@@ -161,6 +161,7 @@ static void rm_node(void)
 {
 	rm_lines = 0;
 	rm_wait = false;
+	pg_ka = ms_now;		// its rows come now: the refresh of those in view waits its time
 	link_menu_node(rm_scr[rm_n - 1u], rm_arg[rm_n - 1u]);
 }
 
@@ -1073,6 +1074,7 @@ static bool rm_tick(void)
 			rm_sel[rm_n - 1u] = 0;
 			rm_lines = 0;
 			sel = top = 0;
+			pg_ka = ms_now;		// its rows come now (rm_node)
 			all_dirty = true;
 		} else if (kind == BT01_RF_GO_BACK) {
 			back();
@@ -1176,7 +1178,7 @@ bool menu_draw(bool all)
 			want = sel >= rm_lines ? (uint16_t)(sel - rm_lines + ROWS) : (uint16_t)ROWS;	// the rows in view
 			first = top > rm_lines ? (uint16_t)(top - rm_lines) : 0u;
 		}
-		if (page != M_MSG && n > 0 && ms_now - pg_more_ms > 700u && !(page == M_RM && rm_wait)) {
+		if (page != M_MSG && n > 0 && ms_now - pg_more_ms > 150u && !(page == M_RM && rm_wait)) {
 			for (uint16_t i = first; i < (uint16_t)n && (page == M_RM || i < PG_MAX) && i <= want; i++) {
 				const pg_row_t *pr = link_page_row(i);
 				if (pr == NULL || (page == M_RM && !pr->fresh)) {

@@ -591,6 +591,22 @@ static void pg_send(uint8_t page, uint8_t op, uint16_t index)
 	pg_send4(page, op, (uint8_t)index, (uint8_t)(index >> 8), 0);
 }
 
+// A list's rows asked for and on their way (fly_from, a page of BT01_RF_PAGE_ROWS): another LIST meanwhile makes the
+// radio start again from there and drop the rest, so none goes until they came or stopped coming (FLY_MS without one)
+#define FLY_MS		400u
+static uint16_t fly_from = 0xFFFFu;
+static uint32_t fly_ms;
+
+static void pg_list(uint16_t from)
+{
+	if (fly_from != 0xFFFFu && MS_STAMP() - fly_ms < FLY_MS) {
+		return;		// rows on their way: the caller asks again later (menu.c) if it still lacks them
+	}
+	fly_from = from;
+	fly_ms = MS_STAMP();
+	pg_send(pg_page, BT01_RF_PO_LIST, from);
+}
+
 // A new screen's copy: nothing of the last one
 static void mn_clear(void)
 {
@@ -605,6 +621,7 @@ static void mn_clear(void)
 	mn.kept = 0;
 	mn.asked = 0;
 	mn.title[0] = '\0';
+	fly_from = 0xFFFFu;
 	pg_gen++;
 }
 
@@ -674,7 +691,7 @@ static void mn_keep(void)
 	}
 	if (n < want && n != 0u && n % BT01_RF_PAGE_ROWS == 0u && mn.asked <= n) {
 		mn.asked = (uint16_t)(n + 1u);
-		pg_send(BT01_RF_P_MENU, BT01_RF_PO_LIST, (uint16_t)n);	// the next page, ahead
+		pg_list((uint16_t)n);	// the next page, ahead
 	}
 	if (n < want && n % BT01_RF_PAGE_ROWS != 0u) {
 		return;		// a page part way: kept when it is whole
@@ -699,6 +716,8 @@ void link_menu_node(uint8_t scr, uint16_t arg)
 	mn_key(scr, arg);
 	mn.go = false;
 	pg_send4(BT01_RF_P_MENU, BT01_RF_PO_NODE, scr, (uint8_t)arg, (uint8_t)(arg >> 8));
+	fly_from = 0;		// the radio sends its head and first page by itself
+	fly_ms = MS_STAMP();
 }
 
 void link_menu_pick(uint16_t index)
@@ -720,6 +739,8 @@ void link_menu_pick(uint16_t index)
 		mn_key(mn.ahead_scr, mn.ahead_arg);
 		mn.go = true;
 	}
+	fly_from = 0;		// a screen it opens comes with its first page, unasked (none: FLY_MS ends the wait)
+	fly_ms = MS_STAMP();
 }
 
 const char *link_menu_title(void)
@@ -757,7 +778,8 @@ void link_page_open(uint8_t page)
 	pg_base = 0;
 	memset(pg_rows, 0, sizeof pg_rows);
 	pg_gen++;
-	pg_send(page, BT01_RF_PO_LIST, 0);
+	fly_from = 0xFFFFu;
+	pg_list(0);
 }
 
 void link_page_more(uint16_t from)
@@ -767,7 +789,7 @@ void link_page_more(uint16_t from)
 		pg_base = from > PG_MAX / 2u ? (uint16_t)(from - PG_MAX / 2u) : 0u;
 		memset(pg_rows, 0, sizeof pg_rows);
 	}
-	pg_send(pg_page, BT01_RF_PO_LIST, from);
+	pg_list(from);
 }
 
 void link_page_text(uint16_t index)
@@ -841,6 +863,8 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 		memcpy(mn.name, r.label, sizeof mn.name);
 		if (r.part == BT01_RF_GO_OPEN) {
 			mn_key((uint8_t)r.index, r.count);	// the screen opened: its copy at once
+			fly_from = 0;		// its first page on its way
+			fly_ms = MS_STAMP();
 		}
 		mn.go = true;
 		pg_gen++;
@@ -866,9 +890,11 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 		if (!mn.pre) {
 			uint8_t ks = mn.key_scr;
 			uint16_t ka = mn.key_arg;
+			uint16_t ff = fly_from;
 			mn_clear();
 			mn.key_scr = ks;
 			mn.key_arg = ka;
+			fly_from = ff;		// its first page still on its way
 		}
 		mn.scr = (uint8_t)r.index;
 		mn.arg = r.count;
@@ -897,6 +923,12 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 		}
 	} else {
 		pg_count = r.count;
+		if (fly_from != 0xFFFFu && r.index >= fly_from && r.index < fly_from + BT01_RF_PAGE_ROWS) {
+			fly_ms = MS_STAMP();	// the page asked for, coming: done at its last row (or the list's)
+			if (r.index + 1u >= fly_from + BT01_RF_PAGE_ROWS || r.index + 1u >= r.count) {
+				fly_from = 0xFFFFu;
+			}
+		}
 		if (r.kind == BT01_RF_PK_ROW && r.index >= pg_base && (unsigned)(r.index - pg_base) < PG_MAX) {
 			pg_row_t *o = &pg_rows[r.index - pg_base];
 			if (strncmp(o->label, r.label, sizeof o->label) != 0) {
