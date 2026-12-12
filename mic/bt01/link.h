@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
 // RadioFoundry BT01 mic test firmware: the link to the radio (RadioFoundry-d578 docs/spec/bt01-mic.md), on the
 // Bluetooth module (USART2, the module's serial tunnel) or the microphone cable (USART1), whichever answers first
 #ifndef LINK_H
@@ -86,6 +87,7 @@ int link_page_count(void);			// its rows (-1 not known yet)
 const pg_row_t *link_page_row(uint16_t i);	// NULL until it came
 const char *link_page_body(bool *whole);	// the message text as it came, *whole when every part did
 uint32_t link_page_gen(void);			// counts each row that came (a redraw)
+uint32_t link_page_changes(void);		// counts each row that came changed (the page is live: menu.c's idle)
 // The radio's own menus (page MENU): a screen by its number and arg (BT01_RF_SCR_MENU: the main menu); its head
 // (title, number, arg) comes first, then the text above its rows, then the rows as for a page
 void link_menu_node(uint8_t scr, uint16_t arg);

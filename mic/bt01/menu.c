@@ -1161,6 +1161,11 @@ bool menu_draw(bool all)
 	if (!open) {
 		return false;
 	}
+	static uint32_t changes;
+	if (changes != link_page_changes()) {
+		changes = link_page_changes();
+		key_ms = ms_now;	// a radio page changing (a search's result): watched, so it stays IDLE_MS more
+	}
 	if (ms_now - key_ms > IDLE_MS && editing == V_NONE) {
 		menu_close();
 		return false;

@@ -592,6 +592,7 @@ static uint16_t pg_base;	// the first row kept: a window of PG_MAX rows that mov
 static char pg_body[PG_TEXT + 1u];
 static uint8_t pg_parts, pg_got;	// the text's parts, and those that came (bit k: part k)
 static uint32_t pg_gen;
+static uint32_t pg_changes;	// rows that came with another label or value than they had (link_page_changes)
 static struct {
 	bool head, go;
 	bool pre, live;		// its copy came from the store; its head came from the radio
@@ -863,6 +864,11 @@ const char *link_page_body(bool *whole)
 	return pg_body;
 }
 
+uint32_t link_page_changes(void)
+{
+	return pg_changes;
+}
+
 uint32_t link_page_gen(void)
 {
 	return pg_gen;
@@ -970,6 +976,10 @@ static void pg_frame(const uint8_t *f, uint16_t n)
 			pg_row_t *o = &pg_rows[r.index - pg_base];
 			if (strncmp(o->label, r.label, sizeof o->label) != 0) {
 				o->go_kind = 0;		// another row: where its OK goes isn't known
+			}
+			if (o->have && (strncmp(o->label, r.label, sizeof o->label) != 0 ||
+					strncmp(o->value, r.value, sizeof o->value) != 0)) {
+				pg_changes++;
 			}
 			memcpy(o->label, r.label, sizeof o->label);
 			memcpy(o->value, r.value, sizeof o->value);
