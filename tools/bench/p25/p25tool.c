@@ -1018,6 +1018,22 @@ static int cmd_disc(const char *in, const opts_t *o)
 	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16,
 				   (uint16_t)opt_double(o, "--slope-hz", 0), sm_out, NULL))
 		die("the soft modem takes 8 to 48 kHz", NULL);
+	// --eq T0,T1,...[@AT]: the tap's receive equalizer (hal_baseband_t.rx_eq), Q14 at the capture's rate
+	if (opt(o, "--eq")) {
+		static int16_t eq[AIR_SOFTMODEM_EQ_MAX];
+		const char *e = opt(o, "--eq");
+		char *end;
+		uint8_t neq = 0, at = 0;
+
+		while (*e && *e != '@' && neq < AIR_SOFTMODEM_EQ_MAX) {
+			eq[neq++] = (int16_t)strtol(e, &end, 10);
+			e = *end == ',' ? end + 1 : end;
+		}
+		if (*e == '@')
+			at = (uint8_t)atoi(e + 1);
+		if (!air_softmodem_rx_eq(&g_m, eq, neq, at))
+			die("the soft modem refuses this --eq", NULL);
+	}
 	g_gain0 = g_m.gain;
 	{
 		size_t from = (size_t)(skip * rate);

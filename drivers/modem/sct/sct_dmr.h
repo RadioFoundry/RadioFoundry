@@ -109,7 +109,7 @@ typedef struct {
 	uint32_t tx_paced;	// voice bursts taken without a frame
 	uint32_t tx_early;	// transmissions ended at the burst line's last fall (port burst_edges)
 	uint32_t rx_frames;	// data frames reported
-	uint32_t rx_fec;	// ... with an FEC error event before them
+	uint32_t rx_fec;	// ... failed: PROP bit 6, or an FEC error event before them
 	uint32_t rx_voice;	// voice bursts reported for calls the chip plays
 	uint32_t rx_bad;	// packets or fields that didn't parse
 	uint32_t naks;		// ACK_MESSAGE codes other than OK, ready and far-end done

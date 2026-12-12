@@ -38,3 +38,11 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
+# Bench knobs (radio_dm32.c): DM32_DMR_AF_RX_GAIN (the modem's AF receive gain, RF_MODE bits 23:16) and
+# DM32_DMR_AF_LEVEL (the FD6818's AF level into the modem in DMR, 0x48 bits 3:0), both on the classic RF section
+ifneq ($(DM32_DMR_AF_RX_GAIN),)
+MCU_DEFS += -DDM32_DMR_AF_RX_GAIN=$(DM32_DMR_AF_RX_GAIN)u
+endif
+ifneq ($(DM32_DMR_AF_LEVEL),)
+MCU_DEFS += -DDM32_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)u
+endif

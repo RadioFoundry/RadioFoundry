@@ -691,9 +691,14 @@ class Radio:
     def long_press(self, name):
         self.press(name, LONG)
 
+    def bands(self):
+        """The radio's bands, "lo-hi,..." in Hz: board.bands, or the core section's bands before view 7. None: neither"""
+        return self.link.view(["board"]).get("board.bands") or self.core().get("bands")
+
     def in_band(self, hz):
-        """True if hz is inside one of the radio's bands (core view bands=). Firmware without the key: True."""
-        bands = self.core().get("bands")
+        """True if hz is inside one of the radio's bands (board view board.bands=, core bands= before view 7).
+        Firmware without the key: True."""
+        bands = self.bands()
         if bands is None:
             return True
         for r in filter(None, bands.split(",")):
@@ -705,7 +710,7 @@ class Radio:
     def skip_out_of_band(self, hz):
         """Skip the test (no_hw) when hz is outside the radio's bands."""
         if not self.in_band(hz):
-            skip("no_hw", f"{hz / 1e6:.4f} MHz is outside the radio's bands ({self.core().get('bands')})")
+            skip("no_hw", f"{hz / 1e6:.4f} MHz is outside the radio's bands ({self.bands()})")
 
     def unlock_key(self, v=None):
         """The key held to unlock: "quick", "back" or "none" (a key map with neither; auto lock never locks it). Firmware
@@ -968,6 +973,25 @@ class Radio:
             L = self.link
             self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
         return self.core()
+
+    def dmr_call_target(self, cc=None, tg=None):
+        """After find_channel: (cc, dst, private) of a bench call the selected DMR channel plays. The channel's own
+        color code; a group call to its group talk target (always listened to), else a private call to the radio's own
+        ID, else the rig's tg (all call without one). A talk group outside the channel's receive list is seen
+        (call.rx_calls) but never played, so a rig value that differs from the channel is printed, not used."""
+        d = self.view(["dmr", "channel"])
+        ch_cc, target, own = d.get("ch.color_code"), int(d.get("dmr.target_id") or 0), int(d.get("dmr.own_id") or 0)
+        use_cc = int(ch_cc) if ch_cc is not None else cc
+        if target and d.get("dmr.target_private") != "1":
+            dst, private = target, False
+        elif own:
+            dst, private = own, True
+        else:
+            dst, private = (tg if tg is not None else 0xFFFFFF), False
+        if (cc is not None and use_cc != cc) or (tg is not None and (private or dst != tg)):
+            print(f"the channel ({d.get('ch.name')!r}) plays CC {use_cc} {'private ' if private else 'TG '}{dst}: the "
+                  f"bench calls that, not the rig's CC {cc} TG {tg}")
+        return use_cc, dst, private
 
     def find_channel(self, rx_hz, mode=None, duplex=None, simplex=False):
         """Select the first channel receiving on rx_hz (None: any frequency), in mode 'fm' / 'dmr' and, with duplex
