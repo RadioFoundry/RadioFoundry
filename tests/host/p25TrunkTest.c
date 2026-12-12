@@ -845,6 +845,86 @@ static void testFollowHand(void)
 	CHECK(view(&f).state == P25_FOLLOW_OFF, "off");
 }
 
+static void testFollowRxListOnly(void)
+{
+	static const uint16_t groups[] = { 200, 300 };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .unit_id = OUR_UNIT, .talk_group = 100,
+				 .list_only = true, .ngroups = 2, .groups = groups, .ncc = 1, .cc = cc };
+	uint8_t b[P25_TSBK_BYTES];
+	unsigned n;
+
+	ntunes = nfallback = 0;
+	now_ms = 1000;
+	cc_alive = false;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "RX list only: control channel held");
+	cc_alive = true;
+	n = ntunes;
+
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 999, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n, "contact and unlisted groups are not followed");
+
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 200, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 200 && ntunes == n + 1,
+	      "first RX-list group followed");
+	retune(&f);
+	unit_duid(&f, P25_DUID_LDU1);
+	unit_duid(&f, P25_DUID_TDULC);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 2, "return to control channel");
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 300 && ntunes == n + 3,
+	      "second RX-list group followed");
+	p25_follow_end(&f);
+
+	cfg.ngroups = 0;
+	cfg.groups = NULL;
+	ntunes = 0;
+	cc_alive = false;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	cc_alive = true;
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n, "empty RX list follows no group calls");
+	p25_follow_end(&f);
+
+	cfg.flags = P25_FOLLOW_ALL_GROUPS;
+	ntunes = 0;
+	cc_alive = false;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	cc_alive = true;
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 999, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 999 && ntunes == n + 1,
+	      "follow every group overrides the RX list");
+	p25_follow_end(&f);
+	cc_alive = false;
+}
+
 // Hold, a plan only, programmed identifiers and control channels by number, any system
 // ── The transmit side: registration, affiliation, voice requests ──
 static struct { uint32_t hz, at; uint8_t blk[P25_TSBK_BYTES]; } sends[64];
@@ -2509,6 +2589,7 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testFollowRxListOnly();
 	testFollowPhase2();
 	testFollowOptions();
 	testAccess();

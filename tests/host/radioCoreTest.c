@@ -8833,6 +8833,9 @@ static void site_chunk(uint8_t *syms)
 
 // The codec's side (p25_codeplug.c, tested in p25CodeplugTest): channel 3's system
 static p25_trunk_cfg_t stored_trunk;
+static uint16_t test_rx_groups[CODEPLUG_LIST_LEN];
+static uint8_t test_rx_group_count;
+static bool test_rx_groups_override;
 static int trunk_loads;
 static bool trunk_load_fails;
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
@@ -8843,6 +8846,21 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	trunk_loads++;
 	*out = stored_trunk;
 	return true;
+}
+
+uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
+{
+	(void)ch;
+	if (groups == NULL || cap == 0u) {
+		return 0;
+	}
+	if (test_rx_groups_override) {
+		uint8_t n = test_rx_group_count < cap ? test_rx_group_count : cap;
+		memcpy(groups, test_rx_groups, n * sizeof groups[0]);
+		return n;
+	}
+	groups[0] = stored_trunk.talk_group;
+	return stored_trunk.talk_group != 0u ? 1u : 0u;
 }
 
 static void p25t_view_text(char *buf, size_t cap)
@@ -8864,6 +8882,7 @@ static void test_p25_trunk(void)
 	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
+	test_rx_groups_override = false;
 	memset(&stored_trunk, 0, sizeof stored_trunk);
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
@@ -8912,6 +8931,31 @@ static void test_p25_trunk(void)
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == keyed);
 	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+	// The channel contact is not implicitly received when it is absent from the RX list.
+	test_rx_groups[0] = 202;
+	test_rx_group_count = 1;
+	test_rx_groups_override = true;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+	far_begin(TS_NAC, 1001, false, 201);
+	site.grant_tg = 201;
+	site.grant_ch = 0x100A;
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(800);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	p25_engine_tx_stop(&far_eng);
+	site.grant_tg = 0;
+	run(600);
+	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	test_rx_groups_override = false;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
 	run(1500);
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
 

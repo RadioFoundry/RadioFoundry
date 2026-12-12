@@ -134,9 +134,10 @@ Keep a codeplug file for them.
 ### P25 and NXDN
 
 Pick **P25**, **P25 Trunking** or **NXDN** in the channel form's **Mode**. Using them on the radio:
-[Channels, zones and the VFO](07-channels-zones-vfo.md#p25-channels). The talk group is the channel's **TX contact**
-(a group contact) and the RX group list works as on DMR. **Own ID** on a channel overrides the radio's ID for that
-channel.
+[Channels, zones and the VFO](07-channels-zones-vfo.md#p25-channels). On P25 trunked channels, the **TX contact**
+sets the talk group used for transmit, and the **RX group list** selects which group calls the radio follows. The
+contact is not added to the receive list. **Follow every group of the system** overrides the list; an empty list
+follows no group calls. Unit calls to this radio are still followed. **Own ID** on a channel overrides the radio's ID.
 
 **P25 channel:**
 
@@ -217,9 +218,10 @@ transmit.
 **Sites** and **Channel plan** (per identifier: base frequency, spacing, TX offset, bandwidth) are optional. Without a
 plan entry the radio uses the plan the control channel sends.
 
-**P25 trunked channel:** pick the **System** and the talk group (**TX contact**). **Follow every group of the system**
-follows calls to every talk group, not just the channel's. **Fallback channel** is kept in the codeplug; the radio
-doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of its own.
+**P25 trunked channel:** pick the **System**, set the talk group used for PTT as the **TX contact**, and select an
+**RX group list** for the talk groups to hear. The radio follows only listed group calls. **Follow every group of the
+system** overrides the list. **Fallback channel** is kept in the codeplug; the radio doesn't use it yet and keeps
+hunting for a control channel. A trunked channel has no frequencies of its own.
 
 ### Files
 

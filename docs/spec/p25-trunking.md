@@ -175,8 +175,9 @@ A candidate without a frequency (a channel number whose identifier is not known 
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
 system but not the WACN: it settles a candidate only when the WACN is any.
 
-Following a grant (group: `talk_group`, the `groups` list, or every group with `P25_FOLLOW_ALL_GROUPS`; unit to unit:
-to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
+Following a grant (group: when `list_only` is set, only the `groups` list; otherwise `talk_group` or the `groups` list;
+`P25_FOLLOW_ALL_GROUPS` follows every group. The channel contact remains the transmit target. Unit to unit: to or from
+`unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 
 | Grant | Result |
 |---|---|
