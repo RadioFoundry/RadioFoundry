@@ -47,6 +47,12 @@ values = [
 ]
 
 
+# The scan bench build (docs/dev/scan-timing.md): a developer tool, out of the maximal build, so ci builds it here
+[ci]
+extra = [
+	{ name = "scan-bench", make = ["CONFIG_SCAN_BENCH=y"] },
+]
+
 [flash]
 family = "usb-dfu"
 keep_codec = true

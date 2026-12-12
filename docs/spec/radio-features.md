@@ -70,15 +70,16 @@ tuned channel or frequency is the core view's as usual.
 - **Priority** (zone scan): the start channel again after every 2 others.
 
 Each stop lasts the dwell, 150 ms from the retune. Its first 50 ms are the settle: readings then belong to the previous
-frequency and are ignored. A signal is "active" when FM squelch opens (with the RX tone if the channel needs one) or DMR plays a call (`dmr.state` rx).
-A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a tone (CTCSS detection takes 100 to
-250 ms), 700 ms on DMR; other FM channels move on at once. These are defaults, as overridable board defines
-(`SCAN_SETTLE_MS`, `RADIO_SCAN_DWELL_MS`, `RADIO_SCAN_FM_PROBE_MS`, `RADIO_SCAN_DMR_PROBE_MS`,
-`RADIO_SCAN_AIR_PROBE_MS`): a board whose receiver was measured on the SDR bench overrides them in its `board.mk`. A value is
-measured, not estimated: the least that catches every call, most of them on the scan's first visit after the key-up,
-plus a margin. It may be slower than the default where the board's receiver decodes more slowly. The scan polls the
-receiver every 25 ms, so a dwell ends on the poll after it: 55, 60 and 75 ms cost the same. On DMR a carrier is the noise reading at the squelch level
-or the signal strength at the DMR scale (level 1 above -112 dBm, 3 dB a level: -100 dBm at the default level; some
+frequency and are ignored. A signal is "active" when FM squelch opens (with the RX tone if the channel needs one) or
+DMR plays a call (`dmr.state` rx). A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a
+tone (CTCSS detection takes 100 to 250 ms), 700 ms on DMR; other FM channels move on at once. These are defaults, as
+overridable board defines (`SCAN_SETTLE_MS`, `RADIO_SCAN_DWELL_MS`, `RADIO_SCAN_FM_PROBE_MS`,
+`RADIO_SCAN_DMR_PROBE_MS`, `RADIO_SCAN_AIR_PROBE_MS`): a board whose receiver was measured on the SDR bench overrides
+them in its `board.mk` ([scan-timing.md](../dev/scan-timing.md)). A value is measured, not estimated: the least that
+catches every call, at least three in four of them on the scan's first visit after the key-up, plus a margin. It may
+be slower than the default where the board's receiver decodes more slowly. The scan polls the receiver every 25 ms, so
+a dwell ends on the poll after it: 55, 60 and 75 ms cost the same. On DMR a carrier is the noise reading at the squelch
+level or the signal strength at the DMR scale (level 1 above -112 dBm, 3 dB a level: -100 dBm at the default level; some
 receivers' noise reading doesn't follow a DMR signal, [gotchas](gotchas.md) 17.3). Level 1 is also at least 6 dB above
 the floor: the lowest strength read past the settle on the last 8 stops (the first stop has none), since a strength
 reading that isn't calibrated can sit above the scale on an empty channel ([gotchas](gotchas.md) 17.4). A carrier seen in the last 150 ms still counts (direct

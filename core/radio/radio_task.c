@@ -61,6 +61,23 @@
 #define RADIO_QUEUE_LEN		16
 
 static radio_sm_t sm RFOUNDRY_CPU_RAM;	// owned by the radio task; CPU only
+#if CONFIG_SCAN_BENCH
+static uint32_t bench_rx_ms;		// radio_bench_rx_ms
+
+// Each poll: when the radio began to hear something (scanning or parked)
+static void bench_rx_watch(void)
+{
+	static bool was;
+	bool now = sm.view.state == RS_RX;
+#if CONFIG_DMR
+	now = now || sm.view.dmr.state == RDMR_RX;
+#endif
+	if (now && !was) {
+		bench_rx_ms = hal_millis();
+	}
+	was = now;
+}
+#endif
 static radio_settings_t pending_settings;	// radio_set_settings -> the radio task, under view_lock
 static radio_settings_t shared_settings;	// the published copy, under view_lock
 // Settings generations, under view_lock: radio_set_settings counts sent, the radio task notes the one it copied
@@ -379,6 +396,9 @@ static void radio_task(void *arg)
 		if ((int32_t)(now - next_poll) >= 0) {
 			radio_sm_poll(&sm, hal_millis());
 			polled = true;
+#if CONFIG_SCAN_BENCH
+			bench_rx_watch();
+#endif
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
 #endif
@@ -910,6 +930,22 @@ bool radio_get_vfo(uint8_t index, channel_t *out)
 	return false;
 #endif
 }
+#if CONFIG_SCAN_BENCH
+void radio_scan_bench(uint32_t out[5])
+{
+	out[0] = sm.scan.steps;		// words written by the radio task only: no lock
+	out[1] = sm.scan.holds;
+	out[2] = sm.scan.probes;
+	out[3] = sm.scan.phase;
+	out[4] = sm.scan.phase_ms;
+}
+
+uint32_t radio_bench_rx_ms(void)
+{
+	return bench_rx_ms;
+}
+#endif
+
 bool radio_get_dual(radio_dual_ref_t ref[2], uint8_t *sel, uint8_t *at)
 {
 #if CONFIG_SCAN
