@@ -265,6 +265,12 @@ the radio-core test checks both PI IDs through to the voice sink.
 | Per frame | frame j of the superframe (burst A frames 0-2 ... burst F frames 15-17) takes the next 7 octets, 7j to 7j+6; their top 49 bits are XORed onto the 49 AMBE+2 parameter bits (after the FEC decode, parameter bit 0 = the most significant keystream bit) |
 | Burst F | the embedded field carries the algorithm's low 3 bits and the key ID (`dmrFecPrivacyField`) in every superframe, for late entry |
 
+Receive keeps what the channel did to each frame (`dmrPrivacyRxOpen` / `dmrPrivacyRxClose`, every scheme): a frame
+whose C0 word failed is left as received, so the voice layer counts it bad and conceals it as in a clear call; a
+corrected one is re-encoded with the same bit errors added back, so the voice layer corrects and counts them
+(`voice.rx_bit_errors`). A clean re-encode once made every encrypted frame read as good: errors counted 0 at any
+level, and a failed frame played as wrong voice instead of being concealed.
+
 What stays readable: the voice LC (source and destination IDs, so the talkgroup), the embedded LC and the talker alias
 are in the clear, as the format has them. Our overs leave out the GPS Info LC on an encrypted over (the position would
 go out in the clear in the embedded LC). The radios measured encrypt whatever their vocoder held before the call in

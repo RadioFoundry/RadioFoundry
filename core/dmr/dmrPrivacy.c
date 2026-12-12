@@ -302,6 +302,32 @@ bool dmrPrivacyDataCrypt(const dmrPrivacyKey_t *key, uint8_t alg, uint32_t mi, u
 	s->dataCrypt(key->key, mi, data, length);
 	return true;
 }
+bool dmrPrivacyRxOpen(const uint8_t *frame, uint8_t *bits, uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES])
+{
+	ambe_fec_result_t r;
+
+	ambeFecDecode(frame, bits, &r);
+	if (r.c0_failed)
+	{
+		return false;
+	}
+	dmrPrivacyAmbeEncode(bits, err);
+	for (int i = 0; i < DMR_PRIVACY_AMBE_FRAME_BYTES; i++)
+	{
+		err[i] ^= frame[i];
+	}
+	return true;
+}
+
+void dmrPrivacyRxClose(const uint8_t *bits, const uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES], uint8_t *frame)
+{
+	dmrPrivacyAmbeEncode(bits, frame);
+	for (int i = 0; i < DMR_PRIVACY_AMBE_FRAME_BYTES; i++)
+	{
+		frame[i] ^= err[i];
+	}
+}
+
 void dmrPrivacyApplyBurst(dmrPrivacyType_t type, uint16_t key, uint8_t *ambe, uint8_t voiceSequence, bool correctErrors)
 {
 	if ((type == DMR_PRIVACY_OFF) || (type >= DMR_PRIVACY_NUM_TYPES) || (voiceSequence >= (FRAMES_PER_SUPERFRAME / DMR_PRIVACY_AMBE_BURST_FRAMES)))
@@ -313,10 +339,14 @@ void dmrPrivacyApplyBurst(dmrPrivacyType_t type, uint16_t key, uint8_t *ambe, ui
 	{
 		uint8_t *frame = &ambe[f * DMR_PRIVACY_AMBE_FRAME_BYTES];
 		uint8_t bits[DMR_PRIVACY_AMBE_FRAME_BITS];
+		uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES];
 
 		if (correctErrors)
 		{
-			ambeFecDecode(frame, bits, NULL);
+			if (!dmrPrivacyRxOpen(frame, bits, err))
+			{
+				continue;
+			}
 		}
 		else
 		{
@@ -324,7 +354,14 @@ void dmrPrivacyApplyBurst(dmrPrivacyType_t type, uint16_t key, uint8_t *ambe, ui
 		}
 
 		scheme(type)->voiceFrame(key, bits, (voiceSequence * DMR_PRIVACY_AMBE_BURST_FRAMES) + f);
-		dmrPrivacyAmbeEncode(bits, frame);
+		if (correctErrors)
+		{
+			dmrPrivacyRxClose(bits, err, frame);
+		}
+		else
+		{
+			dmrPrivacyAmbeEncode(bits, frame);
+		}
 	}
 }
 
