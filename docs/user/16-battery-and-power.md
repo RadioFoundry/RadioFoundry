@@ -39,7 +39,7 @@ level.
 
 | Way to change it | Levels |
 |---|---|
-| **\***, **1** | Three steps: the radio's lowest level, its default, its highest |
+| **\***, **1** | Three steps: the radio's lowest level, its default (or the second level when the default is lowest or highest), its highest |
 | **Power level** key on Home | All of the radio's levels, one per press (radios with that key only) |
 
 Both changes are temporary. Hold **OK** to save the level to the channel.

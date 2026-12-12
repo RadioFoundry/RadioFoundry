@@ -60,6 +60,7 @@ static uint32_t toast_until, entry_last, last_refresh, now;
 #if CONFIG_VOLUME_BAR
 static uint32_t volbar_until;
 static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = none yet: no bar for the first
+static int8_t knob_b_seen;		// the same for a second knob (side B's, radio_view_t.volume_b)
 #endif
 static bool dirty = true;
 static uint32_t draws;
@@ -115,6 +116,12 @@ bool ui_has_action(uint8_t action)
 		if (board.keymap[i].short_action == action || board.keymap[i].long_action == action)
 			return true;
 	return false;
+}
+
+// Without CONFIG_KEY_ASSIGN the board's key map is the one in use; ui_svc_storage.c's definition replaces this one
+__attribute__((weak)) bool ui_svc_ab_key(void)
+{
+	return ui_has_action(ACT_AB);
 }
 
 static void entry_cancel(void)
@@ -642,10 +649,10 @@ static void handle_event(const ui_event_t *ev)
 		{
 			// The banner shows two lines of the message: more than the event carries, from the inbox
 			ui_msg_t m;
-			bool got = ui_svc_msg_get(ev->index, &m);
-			banner(UI_BANNER_MESSAGE, false, ev->id, title, got ? m.text : ev->text);
+			uint16_t id = ui_svc_msg_get(ev->index, &m);
+			banner(UI_BANNER_MESSAGE, false, ev->id, title, id ? m.text : ev->text);
+			ui_st.banner.msg = id;
 		}
-		ui_st.banner.msg = ev->index;
 		if (ui_st.message_tone)
 			ui_svc_beep(UI_BEEP_MESSAGE);
 		vibrate(UI_VIBE_MESSAGE);
@@ -1577,10 +1584,14 @@ static void quick_activate(int tile)
 		break;
 #endif
 	case QT_POWER: {
-		// A cycle tile over three steps, low / the board's default / high, each press the next one up, wrapping
+		// A cycle tile over three steps, low / the board's default / high (or the second level when the
+		// default is lowest or highest and at least three levels exist), each press the next one up, wrapping
 		// (information-architecture.md 5). Other levels come from the channel
 		uint8_t hi = board.power_count ? (uint8_t)(board.power_count - 1u) : 0;
-		uint8_t next = view->power < board.power_default ? board.power_default : view->power < hi ? hi : 0;
+		uint8_t mid = board.power_default;
+		if (board.power_count >= 3u && (mid == 0 || mid >= hi))
+			mid = 1u;
+		uint8_t next = view->power < mid ? mid : view->power < hi ? hi : 0;
 		for (int n = next - view->power; n != 0; n += n > 0 ? -1 : 1)
 			radio_req_power(n > 0 ? 1 : -1);
 		static char msg[16];
@@ -1983,8 +1994,10 @@ void ui_app_init(void)
 #endif
 	memset(&ui_st, 0, sizeof ui_st);
 	ui_st.volbar = -1;
+	ui_st.volbar_b = -1;
 #if CONFIG_VOLUME_BAR
 	knob_seen = -1;
+	knob_b_seen = -1;
 #endif
 	wake_req = false;
 #if CONFIG_DUAL_WATCH
@@ -2218,7 +2231,10 @@ void ui_app_key(const input_event_t *ev)
 	// may be typing a frequency or a filter
 	if (ptt_held && view->state == RS_TX && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9)
 		return;
-	if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)
+	// A/B in dual watch retunes both receivers: its beep goes after the switch (the radio task takes requests in
+	// order), as a retune inside a beep can let the receiver's noise through the speaker
+	bool ab = CONFIG_DUAL_WATCH && ev->action == ACT_AB && ev->gesture == GESTURE_PRESS && !ui_st.locked;
+	if ((ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) && !ab)
 		ui_svc_beep(UI_BEEP_KEY);
 	if (emergency_key(ev))
 		return;
@@ -2229,6 +2245,9 @@ void ui_app_key(const input_event_t *ev)
 		stack[sp].scr == SCR_MESSAGE_TEXT;
 	bool lock_key = has_quick_key ? (ev->action == ACT_QUICK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked)) :
 		(ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && ui_st.locked);
+	// A board whose OK hold is held OK locks with long BACK from Home instead (board.lock_on_back)
+	if (board.lock_on_back && ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked))
+		lock_key = true;
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
 		lock_key = true;
@@ -2241,19 +2260,23 @@ void ui_app_key(const input_event_t *ev)
 		}
 		return;
 	}
-	if (lock_key && (has_quick_key || ev->action == ACT_LOCK)) {
+	if (lock_key && (has_quick_key || board.lock_on_back || ev->action == ACT_LOCK)) {
 		set_locked(true);
 		ui_toast(locked_text(true));
 		return;
 	}
 #if CONFIG_HOTSPOT
 	if (in_hotspot()) {
+		if (ab)
+			ui_svc_beep(UI_BEEP_KEY);	// no switch here: the beep held back above goes now
 		hotspot_key(ev);
 		return;
 	}
 #endif
 #if CONFIG_DMR_TRUNK
 	if (stack[sp].scr == SCR_INCOMING_CALL) {
+		if (ab)
+			ui_svc_beep(UI_BEEP_KEY);	// no switch from here either
 		(void)ui_scr[SCR_INCOMING_CALL]->key(ev);
 		return;
 	}
@@ -2305,6 +2328,8 @@ void ui_app_key(const input_event_t *ev)
 			return;
 		case ACT_AB:
 			ui_dual_ab_key();
+			if (ab)
+				ui_svc_beep(UI_BEEP_KEY);
 			return;
 #endif
 		case ACT_CALL_BACK:
@@ -2506,34 +2531,66 @@ static void knob_moved(const radio_view_t *v)
 // radio that can't set the level (RVOL_NONE) it is the knob's position, or -1 if the knob isn't read. The level is taken
 // from the radio's own view, not dual watch's per-side one. No bar for the first level after power-up, or when the debug
 // link takes over the volume or gives it back. The bar also turns the backlight on, since the user is using the radio
+//
+// A radio with a second knob (side B's, view.volume_b >= 0) shows both bars stacked whichever knob turns; the side
+// whose knob moved is marked. Side A's row shows the level in force (the debug link's too). A radio with one knob
+// never gets there
 #if CONFIG_VOLUME_BAR
 __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 {
 	int8_t lvl = v->volume_src == RVOL_KNOB ? v->volume : v->volume_src == RVOL_NONE ? v->volume_knob : -1;
-	if (lvl >= 0 && knob_seen >= 0 && lvl != knob_seen) {
-		ui_st.volbar = (int8_t)radio_volume_step_of((uint8_t)lvl);
+	int8_t lb = RFOUNDRY_VOLUME_B ? v->volume_b : -1;	// -1: no board in this build has one (hal_traits.h)
+	bool moved_b = lb >= 0 && knob_b_seen >= 0 && lb != knob_b_seen;
+	if ((lvl >= 0 && knob_seen >= 0 && lvl != knob_seen) || moved_b) {
+		if (lb >= 0) {
+			ui_st.volbar_b = (int8_t)radio_volume_step_of((uint8_t)lb);
+			ui_st.volbar_side = moved_b ? 1u : 0u;
+		}
+		ui_st.volbar = (int8_t)(lvl >= 0 ? radio_volume_step_of((uint8_t)lvl) :
+					v->volume >= 0 ? radio_volume_step_of((uint8_t)v->volume) : 0);
 		volbar_until = now + VOLUME_MS;
 		wake_req = true;
 		dirty = true;
 	}
-	if (lvl < 0 && ui_st.volbar >= 0) {	// the debug link took over (or the knob is gone): its old level is wrong
-		ui_st.volbar = -1;
-		dirty = true;
+	// The debug link took over (or the knob is gone): side A's old level is wrong. A two-knob radio keeps a bar side B
+	// moved, with the debug link's level for A, as a turn of B then shows it
+	if (lvl < 0 && ui_st.volbar >= 0) {
+		int8_t a = !RFOUNDRY_VOLUME_B || ui_st.volbar_b < 0 || ui_st.volbar_side == 0 ? -1 :
+			   (int8_t)(v->volume >= 0 ? radio_volume_step_of((uint8_t)v->volume) : 0);
+		if (a != ui_st.volbar) {
+			ui_st.volbar = a;
+			dirty = true;
+		}
 	}
 	knob_seen = lvl;
+	knob_b_seen = lb;
 }
 #endif
 
-bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+// In a frame of its own: the APRS view is a large struct, and inlined it would sit under every event handler
+__attribute__((noinline)) static uint8_t aprs_unread(void)
 {
-	static uint32_t serial_seen;
-	static uint8_t battery_seen;
+	aprs_view_t av;
+	return ui_svc_aprs_view(&av) ? av.unread : 0;
+}
+
+void ui_app_set_view(const radio_view_t *v)
+{
 #if CONFIG_DUAL_WATCH
 	radio_view = v;
 	view = ui_dual_view(v);	// in dual watch, the selected channel's settings wherever the receiver is
 #else
 	view = v;
 #endif
+}
+
+// noinline: LTO inlines it into ui_task or not by how the build's partitions fall, and inlined, its frame (the
+// events' banner text and buffers) sits under every key path as well
+__attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+{
+	static uint32_t serial_seen;
+	static uint8_t battery_seen;
+	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
 #if CONFIG_VOLUME_BAR
@@ -2664,6 +2721,7 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #if CONFIG_VOLUME_BAR
 	if (ui_st.volbar >= 0 && (int32_t)(now - volbar_until) >= 0) {
 		ui_st.volbar = -1;
+		ui_st.volbar_b = -1;
 		dirty = true;
 	}
 #endif
@@ -2684,9 +2742,7 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 	if (ui_st.entry && (now - entry_last >= ENTRY_TIMEOUT_MS || !view->vfo))
 		entry_cancel();
 	uint16_t unread = ui_svc_msg_unread();
-	aprs_view_t aprs_view;
-	if (ui_svc_aprs_view(&aprs_view))
-		unread += aprs_view.unread;
+	unread += aprs_unread();
 	if (unread != ui_st.unread) {
 		ui_st.unread = unread;
 		dirty = true;
@@ -2875,6 +2931,7 @@ void ui_app_status(ui_app_status_t *s)
 	s->locked = ui_st.locked;
 	s->gps = ui_st.gps;
 	s->unlock_key = has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
+	s->ab_key = ui_svc_ab_key();
 	s->field_use = (d->flags & SF_FIELD) != 0;
 	s->banner = ui_st.banner.kind != UI_BANNER_NONE ? ui_st.banner.title : "";
 	s->toast = ui_st.toast != NULL ? ui_st.toast : "";
@@ -2894,5 +2951,7 @@ void ui_app_status(ui_app_status_t *s)
 	s->dual = false;
 #endif
 	s->volbar = ui_st.volbar;
+	s->volbar_b = ui_st.volbar_b;
+	s->volbar_side = ui_st.volbar_side;
 	s->volbar_top = volbar_top;
 }

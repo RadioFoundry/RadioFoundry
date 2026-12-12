@@ -5,7 +5,6 @@
 #include "hrc7000.h"
 #include "hal_dtmf.h"
 
-#define RF_MODE_VALUE		0x03269860u	// AF RX with averaging, gain 2.375, RX IQ invert, dynamic sync, dual RX, two-point TX
 #define RF_CONTROL_VALUE	0x0000001Au	// RF RX interrupt 2.6 ms early; b20:16 from tx_pre_on, b13:8 from rf_tx_lead
 #define RF_CONTROL_TX_LEAD	8u
 #define RF_CONTROL_TX_PRE_ON	16u
@@ -78,14 +77,28 @@ uint8_t hrc7000_dac_code(int db)
 int hrc7000_volume_db(unsigned step, unsigned def_step, unsigned steps, int top_db)
 {
 	if (step == 0) {
-		return HRC7000_DAC_MIN_DB;
+		return HRC7000_VOL_MIN_DB;
 	}
 	if (step > steps) {
 		step = steps;
 	}
 	int db = step <= def_step ? -3 * (int)(def_step - step)
 				  : top_db * (int)(step - def_step) / (int)(steps - def_step);	// step <= steps here
-	return db < HRC7000_DAC_MIN_DB ? HRC7000_DAC_MIN_DB : db > HRC7000_DAC_MAX_DB ? HRC7000_DAC_MAX_DB : db;
+	return db < HRC7000_VOL_MIN_DB ? HRC7000_VOL_MIN_DB : db > HRC7000_DAC_MAX_DB ? HRC7000_DAC_MAX_DB : db;
+}
+
+uint16_t hrc7000_sample_gain_q15(int db)
+{
+	// 10^(-n/20) for n = 0..5 dB, Q15; each further 6 dB halves it
+	static const uint16_t frac[6] = { 32768u, 29205u, 26029u, 23198u, 20675u, 18427u };
+	int below = HRC7000_DAC_MIN_DB - db;
+	if (below <= 0) {
+		return 32768u;
+	}
+	if (below > 90) {
+		below = 90;
+	}
+	return (uint16_t)(frac[below % 6] >> (below / 6));
 }
 
 static void rf_control_wr(hrc7000_t *d)
@@ -128,7 +141,7 @@ void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
 
 	hrc7000_wr(d, C7_SIG_CENTER, hrc7000_sig_center(tx_center));
 	hrc7000_wr(d, C7_RF_MOD_BIAS, hrc7000_mod_bias(tx_center, HRC7000_MODCAL_DEFAULT));
-	hrc7000_wr(d, C7_RF_MODE, RF_MODE_VALUE);
+	hrc7000_wr(d, C7_RF_MODE, HRC7000_RF_MODE_DEFAULT);
 	hrc7000_wr(d, C7_DEV_LIMITER, 0x0000FF00u);
 	hrc7000_wr(d, C7_SYS_SOFT_RSTN, 0x190);
 	hrc7000_wr(d, C7_DAC_CONTROL, 0x8000001Bu);
@@ -287,8 +300,20 @@ void hrc7000_fm_tx(hrc7000_t *d, bool wide)
 	hrc7000_wr(d, C7_FM_PTT, 1);
 }
 
+// PTT is up for the sub-audio tail: the microphone off (the ADC mute) until the tail ends
+static void tail_mic(hrc7000_t *d, bool off)
+{
+	uint8_t adc = hrc7000_codec_rd(d, C7_CODEC_CR_ADC);
+
+	hrc7000_codec_wr(d, C7_CODEC_CR_ADC, (uint8_t)(off ? (adc | 0x80u) : (adc & 0x7Fu)));
+	d->tail_mic_off = off;
+}
+
 void hrc7000_fm_idle(hrc7000_t *d)
 {
+	if (d->tail_mic_off) {
+		tail_mic(d, false);	// tx_off() during the tail
+	}
 	hrc7000_tx_tone(d, 0, 0);
 	hrc7000_wr(d, C7_FM_PTT, 0);
 	hrc7000_audio_bits(d, 0, C7_AUDIO_FM_PLAY);
@@ -356,6 +381,7 @@ bool hrc7000_tx_tail(hrc7000_t *d, bool on)
 		return false;
 	}
 	hrc7000_wr(d, C7_FM_PTT, on ? 0u : 1u);
+	tail_mic(d, on);
 	return true;
 }
 
