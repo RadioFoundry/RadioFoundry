@@ -41,8 +41,8 @@ static const regval_t fm_table[] = {
 };
 
 // 0x48 bits 3:0 in DMR: the AF level into the modem. 8, not the FM table's 15: at 15 a strong carrier put the modem's
-// AF input on its rails and lost sync about 1 kHz off frequency (hardware-dm32.md 8.10). A board's config.mk can define
-// FD6818_DMR_AF_LEVEL from its bench knob (DM32_DMR_AF_LEVEL)
+// AF input on its rails and lost sync about 1 kHz off frequency (hardware-dm32.md 8.10). A board's config.mk can set
+// FD6818_DMR_AF_LEVEL from a bench knob
 #ifndef FD6818_DMR_AF_LEVEL
 #define FD6818_DMR_AF_LEVEL	8
 #endif
