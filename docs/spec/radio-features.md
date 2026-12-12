@@ -738,7 +738,12 @@ silence and not the tone. The guard counts in the tone's length for the tail hol
 three superframes (1080 ms) the over is held for.
 
 On the speaker the start tone follows the board: a board with `CAP_BEEP_NOT_ON_AIR` plays a DMR start tone before keying,
-in the talk permit's hold (`permit_before_key`), and plays the FM start tone on the speaker as it keys (only the DMR engine closes the audio path). A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
+in the talk permit's hold (`permit_before_key`). Its speaker is silent while FM transmits too (the speaker audio would
+mix into the modulator, so the board holds it off for the whole transmission), so an FM start tone on the speaker also
+plays before keying (`fm_lead_before_key`): PTT plays it, `fm_lead_wait_ms` holds the key-up until `beep_busy` and
+`hal_audio_t.spk_pending` are done (at least 40 ms, at most `SIG_MAX_MS` + 40 ms), and a PTT let go in that wait sends
+nothing. Not when the board's sidetone plays it with an on air copy, with the host's audio, or for the satellite arm,
+which keys at once. Other boards play the FM start tone on the speaker as they key. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst
 (`hal_audio_t.speaker_blocked`) a little after that: audio queued while the path is closed is dropped when it opens, so the
 core waits for it, at most `DMR_END_WAIT_MS` (400 ms), and then plays it whole.

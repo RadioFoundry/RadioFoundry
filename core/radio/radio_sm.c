@@ -7167,6 +7167,53 @@ static void air_poll_tx(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_SIG_TONES && CONFIG_BEEP
+#define FM_LEAD_HOLD_MIN_MS	40u	// as PERMIT_HOLD_MIN_MS: covers the tone's start (beep_busy is true from beep_play on)
+
+// The FM start tone on the speaker before keying: a board whose speaker sounds nothing while it transmits FM
+// (CAP_BEEP_NOT_ON_AIR: its speaker audio would go to the modulator, so the board holds it off for the whole
+// transmission) plays it first, as the DMR talk permit does. Not when the board's sidetone plays it with the copy on
+// air (lead_side), with the host's audio, or for the satellite arm
+static bool fm_lead_before_key(const radio_sm_t *sm)
+{
+	if ((board.caps & CAP_BEEP_NOT_ON_AIR) == 0 || sm->host_audio || sm->fm_lead_now ||
+	    sm->view.ch.mode != RADIO_MODE_FM || !sig_local_on(sm, SIG_EV_BEGIN)) {
+		return false;
+	}
+#if CONFIG_FM_TX_TONES
+	if (board.radio->tx_tone != NULL && lead_side(sm)) {
+		return false;
+	}
+#endif
+	return true;
+}
+
+static void fm_key(radio_sm_t *sm, uint32_t now_ms);
+
+// Every poll while the start tone plays before keying: PTT let go ends the wait (nothing was sent); else key once the
+// tone and its tail in the board's buffers are done, or after the longest chain
+static void fm_lead_wait_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->ptt || sm->view.ch.mode != RADIO_MODE_FM) {
+		sm->fm_lead_wait_ms = 0;
+		return;
+	}
+	uint32_t waited = now_ms - sm->fm_lead_wait_ms;
+	const hal_audio_t *a = board.audio;
+	bool busy = beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
+	if ((waited >= FM_LEAD_HOLD_MIN_MS && !busy) || waited >= SIG_MAX_MS + FM_LEAD_HOLD_MIN_MS) {
+		sm->fm_lead_wait_ms = 0;
+		fm_key(sm, now_ms);
+	}
+}
+#else
+static inline bool fm_lead_before_key(const radio_sm_t *sm)
+{
+	(void)sm;
+	return false;
+}
+#endif
+
 static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (sm->ptt) {
@@ -7270,6 +7317,20 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_SIG_TONES && CONFIG_BEEP
+	if (fm_lead_before_key(sm)) {
+		// The start tone on the speaker first: this board's speaker is silent while FM transmits (#1561)
+		sig_local(sm, SIG_EV_BEGIN);
+		sm->fm_lead_wait_ms = now_ms != 0 ? now_ms : 1;
+		return;		// fm_lead_wait_poll keys once it has played
+	}
+#endif
+	fm_key(sm, now_ms);
+}
+
+// Key FM: the transmitter, the start tone on the speaker (unless it played before keying) and on air
+static void fm_key(radio_sm_t *sm, uint32_t now_ms)
+{
 #if CONFIG_NET_USRP
 	// The host's audio replaces the microphone: never key without a way to send it
 	const hal_audio_tap_t *tap = board.audio_tap;
@@ -7298,13 +7359,13 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
-	// The start of transmission tone on the speaker. CAP_BEEP_NOT_ON_AIR is about the DMR engine closing the audio path
-	// while it transmits; the FM transmitter doesn't, so the speaker copy plays on every board
+	// The start of transmission tone on the speaker. A board whose speaker is silent while FM transmits
+	// (CAP_BEEP_NOT_ON_AIR) played it before keying instead (fm_lead_before_key)
 	bool side = false;
 #if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
 	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
 #endif
-	if (!side && sig_local_on(sm, SIG_EV_BEGIN)) {
+	if (!side && sig_local_on(sm, SIG_EV_BEGIN) && !fm_lead_before_key(sm)) {
 		sig_local(sm, SIG_EV_BEGIN);
 	}
 #if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
@@ -7325,7 +7386,13 @@ static void satellite_arm(radio_sm_t *sm, uint32_t now_ms)
 	}
 	subtone_t normal_tone = sm->view.ch.tx_tone;
 	sm->view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 744u };
+#if CONFIG_SIG_TONES && CONFIG_BEEP
+	sm->fm_lead_now = true;		// keyed now: the check below needs the transmission
+#endif
 	ptt_down(sm, now_ms);
+#if CONFIG_SIG_TONES && CONFIG_BEEP
+	sm->fm_lead_now = false;
+#endif
 	sm->view.ch.tx_tone = normal_tone;
 	if (sm->view.state != RS_TX || !sm->ptt) {
 		ptt_release(sm, false, now_ms);
@@ -7348,6 +7415,12 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #endif
 	sm->ptt = false;
 	activity(sm, now_ms);
+#if CONFIG_SIG_TONES && CONFIG_BEEP
+	if (sm->fm_lead_wait_ms != 0) {
+		sm->fm_lead_wait_ms = 0;	// let go while the start tone played before keying: nothing was sent
+		return;
+	}
+#endif
 	if (sm->host_audio) {
 		roger = false;		// the host sends its own audio, tones included
 	}
@@ -10394,6 +10467,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		air_poll_tx(sm, now_ms);
 		outputs(sm);
 		return;		// the state follows the engine (air_tick)
+	}
+#endif
+#if CONFIG_SIG_TONES && CONFIG_BEEP
+	if (sm->fm_lead_wait_ms != 0) {
+		fm_lead_wait_poll(sm, now_ms);	// the start tone before keying FM: key when it has played
 	}
 #endif
 

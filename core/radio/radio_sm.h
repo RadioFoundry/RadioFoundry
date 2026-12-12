@@ -451,6 +451,11 @@ typedef struct {
 	beep_seg_t roger_seg[SIG_STEPS];
 #endif
 #endif
+#if CONFIG_SIG_TONES && CONFIG_BEEP
+	uint32_t fm_lead_wait_ms;	// PTT down in FM: the start tone plays on the speaker before keying (CAP_BEEP_NOT_ON_AIR),
+				// since when; 0 = none
+	bool fm_lead_now;		// key at once, no wait (the satellite arm checks the transmission right after PTT)
+#endif
 #if CONFIG_DTMF
 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
 	char dtmf_next;			// a digit waiting for the one sounding (or the gap) to end, 0 = none

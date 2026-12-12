@@ -219,7 +219,7 @@ pick where the tone sounds, and you build the tone yourself, step by step.
 | On air | In your transmission, so the other stations hear it. DMR sends it as voice; FM as a tone on the carrier |
 | Speaker + air | Both |
 
-The idle tone has no On air choice: nothing is sent at that moment. An FM start tone on air plays right after the radio keys, before your voice goes out; let go of PTT and it stops.
+The idle tone has no On air choice: nothing is sent at that moment. An FM start tone on air plays right after the radio keys, before your voice goes out; let go of PTT and it stops. On a radio whose speaker goes quiet while it transmits FM (the DM-32, the DM-1801 Pro, the DB25-D, the RT10), an FM start tone on the speaker plays first and the radio keys when it ends, as the DMR talk permit does on those radios; let go of PTT during it and nothing is sent.
 
 **The tone itself** is a chain of up to ten steps per event, like the Frequency and Period rows of a CPS alert tone
 page. The rows **Start steps**, **End steps** and **Idle steps** show how many steps each chain has
