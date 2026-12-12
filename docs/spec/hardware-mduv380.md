@@ -378,6 +378,15 @@ there.
 
 This repo: [hardware-dm1701.md](hardware-dm1701.md) (sections cited) and [codec-mduv380.md](codec-mduv380.md). Everything else on this page is unverified.
 
-## Receive past the rated bands
+## Extended bands
 
-134-136, 200-260 and 480-520 MHz: the AT1846S data sheet. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Not measured on the radio.
+The band table (`boards/mduv380/board.c`) is 136-260 and 370-520 MHz, receive and transmit, wider than the factory
+136-174 and 400-480 MHz. The AT1846S data sheet covers the chip's tuning range, but the radio's filters and PA are made
+for the factory bands: output power, spurs and sensitivity toward the edges are not measured on the radio. The
+calibration table holds points only inside the factory bands, so outside them the power and gain rows are extended
+flat from the nearest point. The user must check the output of a transmit frequency on a dummy load and spectrum
+analyzer, and transmit only where the rules allow.
+
+## Receive past the bands
+
+134-136 MHz: the AT1846S data sheet. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Not measured on the radio.
