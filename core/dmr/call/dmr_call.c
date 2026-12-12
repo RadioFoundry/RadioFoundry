@@ -2501,6 +2501,9 @@ static void view_update(uint32_t now)
 void dmr_call_poll(uint32_t now_ms)
 {
 	s.now = now_ms;
+	if (s.reply_set && !before(now_ms, s.reply_until)) {
+		s.reply_set = false;	// run out: its deadline is not compared again (24.8 days later it would read as ahead)
+	}
 	if (s.running) {
 		uint8_t head = __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE);
 
