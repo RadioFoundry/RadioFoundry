@@ -17,6 +17,7 @@
 #include "hrc_afsk.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 
 #define DAC_C_INIT		0x06E2u
 
@@ -101,17 +102,15 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #define FD_RX_GATE_OPEN		0x0B40u
 #define C7_RF_MODE_RX_INVERT	(1u << 15)	// HR_C7000 RF_MODE: RX IQ invert, off on the newer section
 #define C7_RF_MODE_AF_GAIN	(0xFFu << 16)	// HR_C7000 RF_MODE: AF receive gain
-// The classic section's DMR receive levels: the modem's AF receive gain 4.75 (default 2.375) and the FD6818's AF level
-// into the modem 8 (0x48 bits 3:0; the FM table's 15). At 15 a strong carrier put the modem's AF input on its rails and
-// lost sync about 1 kHz off; 8 kept the sensitivity and decoded out to 2.5 kHz off (hardware-dm32.md 8.10)
+// The classic section's DMR receive levels: the modem's AF receive gain 4.75 (default 2.375), with the FD6818's AF level
+// into the modem at 8 from its DMR table (FD6818_DMR_AF_LEVEL). Together they decoded out to 2.5 kHz off
+// (hardware-dm32.md 8.10)
 #ifndef DM32_DMR_AF_RX_GAIN
-#define DM32_DMR_AF_RX_GAIN	0x4Cu
+#define DM32_DMR_AF_RX_GAIN	0x4C
 #endif
-#define C7_AF_GAIN_A		(((uint32_t)DM32_DMR_AF_RX_GAIN << 16) & C7_RF_MODE_AF_GAIN)
-#define C7_AF_GAIN_INIT		(0x26u << 16)	// the gain hrc7000_init() writes, put back for FM
-#ifndef DM32_DMR_AF_LEVEL
-#define DM32_DMR_AF_LEVEL	0x8u
-#endif
+_Static_assert(DM32_DMR_AF_RX_GAIN >= 0 && DM32_DMR_AF_RX_GAIN <= 0xFF, "DM32_DMR_AF_RX_GAIN is RF_MODE bits 23:16 (0-255)");
+#define C7_AF_GAIN_A		((uint32_t)DM32_DMR_AF_RX_GAIN << 16)
+#define C7_AF_GAIN_INIT		(HRC7000_RF_MODE_DEFAULT & C7_RF_MODE_AF_GAIN)	// the start-up gain, put back for FM
 
 static fd6818_t fd;
 static rfbus_3w_t fd_bus;
@@ -130,6 +129,7 @@ static bool tx_wide;
 static volatile bool dmr_keyed;		// DMR transmission on: the burst sequence may key the PA
 static volatile bool tx_uhf;
 static volatile uint16_t tx_drive;	// DAC B value for the transmission
+static volatile uint16_t fm_top;	// an FM transmission's top level drive (hal_radio_t.tx_drive_top), else 0
 static pa_keyup_t ku;			// the transmission's DMR key-up, set before the RF task is armed
 static uint16_t last_rssi_raw, last_noise_raw;
 static bool pcm_on;		// a beep or DMR voice plays through the codec
@@ -485,7 +485,6 @@ static void set_mode(radio_mode_t m)
 		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)), MIC_GAIN_DB);
 		if (!rf_b) {	// set-up B keeps its own words (0x48 = 0xB2FF) and the default gain
 			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
-			fd6818_write(&fd, FD6818_REG_VOLUME, (uint16_t)((fd6818_read(&fd, FD6818_REG_VOLUME) & ~0xFu) | (DM32_DMR_AF_LEVEL & 0xFu)));
 		}
 		mode = RADIO_MODE_DMR;
 		hrc_dmr_enter();
@@ -661,6 +660,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		pa_select();
 		DAC_DATA_B = dm32_ramp_start(tx_drive, ramp_floor, DM32_UP_START_PCT);
 		pa_ramp(true, DM32_UP_START_PCT, DM32_UP_CRAWL_STEPS, DM32_UP_CRAWL_US, DM32_UP_RISE_STEPS, DM32_UP_RISE_US);
+		fm_top = level_drive(hz, DM32_POWER_LEVELS - 1u);	// after the ramp: a drive sweep may start now
 	}
 	ring_play();
 	return true;
@@ -669,6 +669,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 static void tx_end(bool keep)
 {
 	dmr_disarm();
+	fm_top = 0u;	// before the ramp down: a drive sweep's next write is refused
 	fm_key_down();
 	pa_off();
 	fd6818_tx_audio(&fd, false);
@@ -706,6 +707,25 @@ static bool drive_set(uint16_t drive)
 	}
 	drive_override = drive;
 	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the drive at once during an FM transmission, which stays until the transmission
+// ends; the key-down ramps down from it. No timing marker
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool sweep_write(uint16_t drive)
+{
+	DAC_DATA_B = drive;
+	tx_drive = drive;	// the key-down ramps down from the drive on the DAC, not the level's
+	return true;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	return pa_sweep_gate(&fm_top, drive, 4095u, sweep_write);
 }
 
 // hrc_dmr_board_t.tx_end: the burst switch left the FD6818 receiving
@@ -1009,6 +1029,8 @@ const hal_radio_t dm32_radio = {
 #endif
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 };
 
 // The shared PTT line's gate trusts no new press while this is set (drivers/input/sharedptt)

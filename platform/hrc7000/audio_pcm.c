@@ -429,8 +429,13 @@ static void isr_register(void)
 	hrc_irq_restore(s);
 }
 
+// Boards attach the modem before the first beep, RF chips found or not. Should one attach late or never, a beep (the TX
+// deny tone, a key tone) would fault on the NULL modem: start refuses and stop does nothing instead
 bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 {
+	if (modem == NULL) {
+		return false;
+	}
 	if (task == NULL) {
 		isr_register();
 		if (xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
@@ -459,6 +464,9 @@ bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 // the next start drops any remaining queue contents.
 void hrc_audio_pcm_stop(void)
 {
+	if (modem == NULL) {
+		return;
+	}
 	uint32_t s = hrc_irq_save();	// the meter's interrupt decides on the same state
 	running = false;
 	fifo_settling = false;

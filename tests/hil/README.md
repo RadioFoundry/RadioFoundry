@@ -35,7 +35,7 @@ both in every run, not only long ones: a set-up problem costs one test, not doze
 
 | Stops the run | Why |
 |---|---|
-| A rig error (`RigError`): the bench board gone, busy past `--bench-wait-max`, refusing a job, or not answering when `--bench-api` named it; a missing `--allow-rf`, lease or `tx_mhz` frequency; a key-up longer than the bench's `max_key_s` | every bench test after it would fail or skip the same way |
+| A rig error (`RigError`): the bench board gone, busy past `--bench-wait-max`, refusing a job, or not answering when `--bench-api` named it; a missing `--allow-rf`, lease or `tx_mhz` frequency; a key-up longer than the bench's `max_key_s`; a transmit fault the bench board reports in one of the run's own keys (its transmitter sent zeros or fell behind), unless `--continue-on-bench-error` makes it a warning. Zeros in the last 5 s at a session's start only warn, since another session's key may have sent them | every bench test after it would fail or skip the same way; a test judged against a bench that wasn't on the air records a deaf or broken radio |
 | The radio no longer answers a ping after a debug link error (mid-run; with no radio at all every test skips at once) | nothing after it can run |
 | `--same-failure N` tests in a row (default 3) fail with the same error, numbers aside | one set-up problem nobody named yet |
 
