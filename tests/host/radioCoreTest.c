@@ -8855,6 +8855,9 @@ static void test_p25_trunk(void)
 	p25_engine_tx_stop(&far_eng);
 	site.grant_tg = 0;
 	run(600);
+	// The far subscriber sends a simple TDU. Without a site release, wait for voice loss.
+	CHECK(!far_tx && hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE);
+	run(P25_FOLLOW_VOICE_LOST_MS);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
 	p25VoiceGetStats(&vs);
 	radio_p25_stats(&st);
@@ -9207,7 +9210,7 @@ static void test_p25_phase2(void)
 	      v->p2 == RADIO_P25_P2_NONE);
 	p25_engine_tx_stop(&far_eng);
 	site.grant_tg = 0;
-	run(1000);
+	run(P25_FOLLOW_VOICE_LOST_MS + 300);	// simple TDU followed by silence
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 
 	// An encrypted call on slot 1 (encryption skip off): followed, shown encrypted, not played

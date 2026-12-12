@@ -102,9 +102,9 @@ keys (p25t.tx=0). For PLAY_S the first board plays a control channel that grants
 board (--bench-api-2) plays that unit's call there, over and over: the two boards key seconds after their requests
 and not together, so neither the grant nor the call has one moment. The radio must hold the control channel, follow
 a grant (p25t.follows) to the voice channel's frequency (p25t.voice_hz), receive the call (p25.rx_calls, at least one
-LDU pair's voice frames, its unit and talk group from the link control, frames played) and be back on the control
-channel while that still plays. The backup is written back afterwards. Skipped as test_p25_trunk_tx is, and without a
-second transmitter.
+LDU pair's voice frames, its unit and talk group from the link control, frames played) and stay on the grant across
+simple terminators until the voice board stops. The voice loss timer then ends the follow. The backup is written
+back afterwards. Skipped as test_p25_trunk_tx is, and without a second transmitter.
 
 Skipped without CONFIG_P25, on a channel in a listen-only band, and in hotspot mode."""
 import json
@@ -1228,23 +1228,23 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
             (tx, cc_at), (vt, voice_at) = start_together(
                 lambda: play_cc(sdr_bench, cc_mhz, cc[0], cc[1], PLAY_S),
                 lambda: play_cc(sdr_bench_2, voice_mhz, path, n, PLAY_S))
-            held, tuned, back = False, set(), None
+            tuned, first_voice = set(), None
             try:
                 while time.monotonic() < cc_at + PLAY_S - 0.3:
                     x = radio.view(["core", "p25", "p25_trunk"])
                     st = x.get("p25t.state")
                     if st == P25T_VOICE:
                         tuned.add(x.get("p25t.voice_hz"))
-                    elif st == P25T_CONTROL:
-                        held = True
-                        if tuned:
-                            back = x        # on the control channel again after a call
+                        # The boards can start seconds apart. Ignore empty grants before the first call.
+                        if first_voice is None and x.get("p25.rx") == "1":
+                            first_voice = x
                     time.sleep(0.05)
             finally:
                 tx.wait(PLAY_S + 20)
                 vt.wait(PLAY_S + 20)
-            v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25", "p25_trunk"),
-                                what="the reception ended")
+            # The bench repeats a subscriber call with a simple TDU, without a site call release.
+            v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1" and x.get("p25t.state") != P25T_VOICE,
+                                3.0, sections=("core", "p25", "p25_trunk"), what="the voice channel was left")
     radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25t.on") != "1", 6.0,
                    sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
 
@@ -1256,14 +1256,16 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
           f"follows {grew('p25t.follows')} to {sorted(tuned) or 'nowhere'}, voice lost {grew('p25t.voice_lost')}; "
           f"calls {grew('p25.rx_calls')}, voice frames {grew('p25.voice')} ({grew('p25.voice_bad')} bad), played "
           f"{grew('p25v.frames') if 'p25v.frames' in v1 else 'n/a'}, from {v1.get('p25.src')} to {v1.get('p25.dst')}")
-    assert held, "the control channel never held: " + ", ".join(f"{k[5:]} {v1.get(k)}" for k in TRUNK_KEYS)
+    assert first_voice is not None, "never received on the granted voice channel"
     assert grew("p25t.follows") >= 1, f"no grant followed ({grew('p25t.grants')} heard)"
     assert tuned == {str(voice_hz)}, f"followed to {sorted(tuned)}, the voice channel is {voice_hz} Hz"
     assert grew("p25.rx_calls") >= 1, "no reception counted on the voice channel"
     assert grew("p25.voice") >= 18, f"{grew('p25.voice')} voice frames: less than one LDU pair's"
     assert v1.get("p25.src") == str(RX_SRC) and v1.get("p25.dst") == str(tg), \
         f"the call {v1.get('p25.src')} -> {v1.get('p25.dst')}, sent {RX_SRC} -> {tg}"
-    assert back is not None, "never back on the control channel after a call while it still played"
+    assert int(v1["p25.rx_calls"]) > int(first_voice["p25.rx_calls"]), "no repeated transmission"
+    assert v1["p25t.follows"] == first_voice["p25t.follows"], "left the grant and rejoined between transmissions"
+    assert int(v1["p25t.voice_lost"]) == int(first_voice["p25t.voice_lost"]) + 1, "left before voice loss"
     assert grew("p25.tx_calls") == 0 and grew("p25t.bursts") == 0, "the radio sent something"
     if "p25v.frames" in v1 and v1.get("p25v.built") == "1":
         assert grew("p25v.frames") > 0, "no voice frame played"
