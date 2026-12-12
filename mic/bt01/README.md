@@ -3,7 +3,7 @@
 Our own firmware for the BT01 Bluetooth hand mic of the AT-D578UV III Plus. It replaces only the mic's program: the
 mic's own 16 KB startup program (its update mode) is never written, so stock firmware can always go back on.
 
-**Alpha 57.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
+**Alpha 59.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
 
 - start-up with RadioFoundry's splash, then a home screen in RadioFoundry's style (status strip, main band large, the
   other band, the last call, a hint bar);
@@ -26,11 +26,15 @@ mic's own 16 KB startup program (its update mode) is never written, so stock fir
   can pair; the screen says "BT OFF"; the cable still works) or on again (it reconnects to its radio in a few
   seconds). Kept across power-off (Alpha 56).
 - A radio screen whose rows change (a search's result coming in) counts as a key for the menu's 15 s close: the
-  result stays up 15 s after it came (Alpha 57). Settings is the mic's copy of the radio's Settings
+  result stays up 15 s after it came (Alpha 57).
+- Settings > Mic > Volume (Off, 1-10, 5 at first) sets how loud the mic plays: the mic sends it to a radio running
+  RadioFoundry (frame 7B), which sets its own audio level to it while the mic is linked; the radio's knob no longer
+  changes the mic (Alpha 58). The BT module's own gain (AT+SPKGAIN) did nothing. No "Radio" choice for volume any
+  more (Alpha 59). Settings is the mic's copy of the radio's Settings
   groups, then Mic, the mic's own settings. With a stock radio the mic's own small menu (Alpha 50): Zones, Tools,
   Settings.
   MENU opens it, up / down move, MENU picks, EXIT backs out, digits jump to a row (Alpha 21-22). Settings > Mic:
-  speaker volume, mic gain (never 0 from the menu), the noise-reduction chip's level (each "Radio" until
+  speaker volume, mic gain (never 0 from the menu), the noise-reduction chip's level (the last two "Radio" until
   changed), key beep, brightness, dim after, rotate (portrait or landscape for a car mount), About. Zones (a list of
   the radio's zones; the mic steps the radio there one zone key at a time); Tools > Position (the radio's position
   page), Tools > Main band A/B (`menu.c`);
@@ -68,14 +72,14 @@ The first time (or from stock firmware), through the mic's update mode:
 
 1. Mic off. Hold **PTT + PF3**, then press **power**; keep holding until the red light blinks. The mic shows up on USB
    as a serial port (2E3C:5740).
-2. Write `beta/BT01_RF_alpha57.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
+2. Write `beta/BT01_RF_alpha59.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
    BT01 update, or with
    ```
-   python flash_mic.py --keys beta/BT01_RF_alpha57.CDD
+   python flash_mic.py --keys beta/BT01_RF_alpha59.CDD
    ```
    (needs pyserial; it checks the device says `BT-MIC` first, and writes from 0x08004000 only). About 2 s.
 3. Turn the mic off and on: RadioFoundry's splash, then the home screen once it has synced with the radio. The
-   build ("Alpha 57") is on the start screen, in `python bt01_debug.py version` and the console's first line
+   build ("Alpha 59") is on the start screen, in `python bt01_debug.py version` and the console's first line
    (`python bt01_console.py`).
 
 After that, with the mic running Alpha 14 or later and on USB, no keys: `python flash_mic.py FILE.CDD` (or no file:

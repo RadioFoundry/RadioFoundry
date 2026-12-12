@@ -36,6 +36,9 @@
 //                                          (Net: a line of its text, in label), _TEXT part `part` of message index's
 //                                          text (label then value, BT01_RF_PAGE_TEXT bytes a part, count the parts),
 //                                          _EMPTY nothing there (count 0). flags BT01_RF_PF_*
+//   mic   7B level 00 ...                  the mic's own volume, 0 (off) or 1-10, 23 bytes: its module's speaker gain
+//                                          (AT+SPKGAIN) did nothing, so while it is linked the radio plays to it at
+//                                          this level, not its knob's. Sent at the hello and on each change. 03 7B 00 00
 //   mic   79 04 op ...                     page _MENU, the radio's own menus as its screen has them: op _NODE (03) scr
 //                                          arg(2): that screen (the main menu: BT01_RF_SCR_MENU, arg 0) from its
 //                                          first row; _LIST index(2): its rows from index; _PICK (04) index(2): OK on
@@ -73,6 +76,8 @@ enum { BT01_RF_ST_TOGGLE, BT01_RF_ST_LIST, BT01_RF_ST_NUMBER, BT01_RF_ST_ACTION 
 #define BT01_RF_SF_DIM		0x01u	// can't be used now (the radio says why when it is tried)
 #define BT01_RF_SF_LOCKED	0x02u	// behind the key PIN: set on the radio
 #define BT01_RF_PAGE		0x79u
+#define BT01_RF_VOL		0x7Bu
+#define BT01_RF_VOL_MAX		10u
 enum { BT01_RF_P_RECENT = 1, BT01_RF_P_MSGS, BT01_RF_P_NET, BT01_RF_P_MENU };
 enum { BT01_RF_PO_LIST, BT01_RF_PO_OPEN, BT01_RF_PO_TALK, BT01_RF_PO_NODE, BT01_RF_PO_PICK };
 #define BT01_RF_PROW		0x7Au

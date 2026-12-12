@@ -251,7 +251,7 @@ static const uint8_t sync_items[][2] = {
 #define SYNC_N	(sizeof sync_items / sizeof sync_items[0])
 static uint8_t sync_i;
 static bool end_sent;
-static uint8_t mic_level = 16, spk_level = 2, nr_tx_radio, nr_rx_radio;
+static uint8_t mic_level = 16, nr_tx_radio, nr_rx_radio;
 
 // ---- PTT ----
 static uint8_t ptt_step;	// 1..3 +PTT=P lines, 4 the 56 frame; 0 none
@@ -1185,7 +1185,6 @@ static void item(const uint8_t *f, uint16_t n)
 		break;
 	case 0x09:
 		if (n == 163u) {
-			spk_level = d[69];
 			mic_level = d[70];
 			memcpy(L.side, d + 63, 3);
 			memcpy(L.side + 3, d + 80, 3);
@@ -1279,11 +1278,12 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 				if (L.rf) {
 					answered(0x03, f[1]);
 					link_set_sync();	// the radio's settings, a copy for the menu
+					link_levels();		// its volume (BT01_RF_VOL)
 					break;
 				}
 			}
 			bool ours = f[1] == BT01_RF_FN || f[1] == BT01_RF_GO || f[1] == BT01_RF_ZONES ||
-				    f[1] == BT01_RF_SET || f[1] == BT01_RF_PAGE;
+				    f[1] == BT01_RF_SET || f[1] == BT01_RF_PAGE || f[1] == BT01_RF_VOL;
 			if (ours && f[2] != 0u && busy && cur.op == 0x03u && cur.item == f[1]) {
 				job_ms = MS_STAMP() + BUSY_MS;	// the radio still had the last one: again shortly
 				break;
@@ -1480,7 +1480,7 @@ void link_gps_ask(void)
 
 uint8_t link_volume(void)
 {
-	return S.volume != SET_RADIO ? S.volume : (uint8_t)((spk_level > 4u ? 4u : spk_level) + 1u);
+	return S.volume <= 10u ? S.volume : VOLUME_DEFAULT;	// (SET_RADIO, saved by an older build: the default)
 }
 
 uint8_t link_mic_gain(void)
@@ -1518,4 +1518,11 @@ void link_levels(void)
 	put3(b + 8, m == 0u ? 0u : 16u * m - 1u);
 	b[11] = '\0';
 	at(b);
+	if (L.rf) {
+		// The module's speaker gain did nothing (Off and 10 sounded the same, 2026-12-12): our radio plays to the mic at
+		// this level instead (BT01_RF_VOL)
+		uint8_t f[23] = {BT01_RF_VOL, v > BT01_RF_VOL_MAX ? BT01_RF_VOL_MAX : v};
+		f[22] = (uint8_t)(f[0] + f[1]);
+		queue(f, sizeof f, 0x03, BT01_RF_VOL);
+	}
 }

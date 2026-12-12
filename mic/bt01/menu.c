@@ -361,9 +361,9 @@ static void value_text(uint8_t v, char *o, size_t n)
 	switch (v) {
 	case V_VOLUME:
 		if (link_volume() == 0u) {
-			snprintf(o, n, S.volume == SET_RADIO ? "Radio off" : "Off");
+			snprintf(o, n, "Off");
 		} else {
-			snprintf(o, n, S.volume == SET_RADIO ? "Radio %u" : "%u", link_volume());
+			snprintf(o, n, "%u", link_volume());
 		}
 		break;
 	case V_BEEP:
@@ -451,7 +451,10 @@ static void value_step(uint8_t v, bool up)
 {
 	switch (v) {
 	case V_VOLUME:
-		S.volume = step_level(S.volume, link_volume(), 0, 10, up);
+		S.volume = step_level(link_volume(), link_volume(), 0, 10, up);	// no "Radio" below Off
+		if (S.volume == SET_RADIO) {
+			S.volume = 0;
+		}
 		link_levels();
 		break;
 	case V_MIC:

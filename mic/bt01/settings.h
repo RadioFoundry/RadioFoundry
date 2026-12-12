@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
 // RadioFoundry BT01 mic firmware: the mic's own settings, kept across power-off in the last flash sector
 #ifndef SETTINGS_H
 #define SETTINGS_H
@@ -7,12 +8,13 @@
 #include <stdbool.h>
 
 #define SET_RADIO	0xFFu	// a level left to the radio (its item 09)
+#define VOLUME_DEFAULT	5u	// the volume (0-10): the radio follows it (BT01_RF_VOL), so it has no "Radio" choice
 
 typedef struct {
 	uint8_t orient;		// ORIENT_*
 	uint8_t bright;		// 1-5
 	uint8_t dim_s;		// backlight dims after this many seconds without a key; 0 never
-	uint8_t volume;		// mic speaker 0 (off) - 10, or SET_RADIO
+	uint8_t volume;		// mic speaker 0 (off) - 10 (SET_RADIO from an older build: VOLUME_DEFAULT)
 	uint8_t mic_gain;	// 1-16, or SET_RADIO
 	uint8_t nr_tx;		// noise-reduction chip's transmit level 0-15, or SET_RADIO
 	uint8_t updn_vol;	// CH+/CH- set the volume (short power key toggles)

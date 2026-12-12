@@ -31,7 +31,7 @@ typedef struct {
 _Static_assert(sizeof(rec_t) == REC, "record size");
 
 settings_t S = {
-	.orient = ORIENT_UPRIGHT, .bright = 4, .dim_s = 30, .volume = SET_RADIO, .mic_gain = SET_RADIO,
+	.orient = ORIENT_UPRIGHT, .bright = 4, .dim_s = 30, .volume = VOLUME_DEFAULT, .mic_gain = SET_RADIO,
 	.nr_tx = SET_RADIO, .top_pair = PAIR_CHANNEL, .front_pair = PAIR_ZONE,
 };
 static uint32_t due_ms, saves;
