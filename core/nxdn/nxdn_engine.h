@@ -98,6 +98,7 @@ void nxdn_engine_tx_stop(nxdn_engine_t *e);
 void nxdn_engine_tx_abort(nxdn_engine_t *e);
 air_tx_state_t nxdn_engine_tx_state(const nxdn_engine_t *e);
 void nxdn_engine_tx_clear(nxdn_engine_t *e);
+bool nxdn_engine_tx_failed(const nxdn_engine_t *e);	// air_session_tx_failed
 
 // A copy of the state for the radio core's task
 void nxdn_engine_view(const nxdn_engine_t *e, nxdn_engine_view_t *out);

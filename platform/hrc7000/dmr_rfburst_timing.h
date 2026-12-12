@@ -52,6 +52,14 @@ static inline uint32_t hrc_rfburst_late_us(uint32_t elapsed_us, uint8_t lead)
 	uint32_t at = hrc_rfburst_off_at_us(lead);
 	return elapsed_us > at ? elapsed_us - at : 0;
 }
+// The key-down, elapsed_us after the RF TX interrupt, on a board that ends the hold ahead_us early on purpose (its
+// transmitter turns off slowly): the wait still due, and the lateness from the real elapsed time into *late, so the
+// early end never counts as late
+static inline uint32_t hrc_rfburst_off_hold_us(uint32_t elapsed_us, uint8_t lead, uint32_t ahead_us, uint32_t *late)
+{
+	*late = hrc_rfburst_late_us(elapsed_us, lead);
+	return hrc_rfburst_hold_us(elapsed_us + ahead_us, lead);
+}
 
 // --- The first burst against the slot clock ---
 // With a long lead the modem raises the first burst's RF TX interrupt late, at the same point every key-up, while the
