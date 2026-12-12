@@ -214,6 +214,11 @@ airSoftmodemTxTest: airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/
 TESTS   += airTapTest
 airTapTest: airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_tap.h $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.h $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) $(ROOT)/hal/hal_baseband.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) -lm
+# The soft modem's level tracking with no level published, at 8, 16 and 48 kHz (built with NXDN's receive filter, as
+# the boards with a slope tap build it)
+TESTS   += airSoftmodemLevelTest
+airSoftmodemLevelTest: airSoftmodemLevelTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(ROOT)/hal/hal_baseband.h
+	$(CC) $(CFLAGS) -DAIR_SOFTMODEM_NXDN_RX=1 -I$(ROOT)/hal -Wshadow -o $@ airSoftmodemLevelTest.c $(CORE)/air/air_softmodem.c $(NXDN) $(P25) $(FEC) -lm
 
 airFramerTest: airFramerTest.c $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(CORE)/air/air_syms.h $(ROOT)/hal/hal_air.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ airFramerTest.c $(CORE)/air/air_framer.c
@@ -292,6 +297,7 @@ run: $(TESTS)
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./airSoftmodemTest | tail -1
 	./airSoftmodemTxTest | tail -1
+	./airSoftmodemLevelTest > airSoftmodemLevelTest.out; status=$$?; grep -E "^FAIL" airSoftmodemLevelTest.out; tail -1 airSoftmodemLevelTest.out; exit $$status
 	./airTapTest | tail -1
 	./p25EngineTest
 	./nxdnTest | tail -1
@@ -323,7 +329,7 @@ clean:
 	rm -f mdnsTest.pcap tftpTest.pcap netTest.expert hrc7000_test_slot.bin codec_desc_test.bin codec_desc_md380.bin \
 		codec_desc_md9600.bin codec_desc_md9600own.bin
 	rm -rf gen
-	rm -f $(TESTS) dmrDataTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
+	rm -f $(TESTS) dmrDataTest.out airSoftmodemLevelTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
 		ipGatewayTest.expert
 	rm -rf *.dSYM out
 	rm -f *.gcda *.gcno
