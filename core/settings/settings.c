@@ -15,6 +15,7 @@
 #include "config.h"
 #include "settings/settings.h"
 #include "storage/storage.h"
+#include "radio/spectrum.h"
 
 #define SLOT_SIZE	STORAGE_SLOT_SIZE	// the record format is storage.h's (the foreign region guard knows it)
 #define SLOTS		(STORAGE_SECTOR / SLOT_SIZE)
@@ -29,7 +30,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
-_Static_assert(sizeof(settings_t) == 412, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(sizeof(settings_t) == 440, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -71,6 +72,13 @@ void settings_defaults(settings_t *s)
 	s->vfo2_ts = 1;
 	s->satellite_index = SETTINGS_UNSET8;
 	s->power_levels = board.power_count;
+	s->spectrum_step_hz = 12500;
+	s->spectrum_bins = 97;
+	s->spectrum_squelch = 100;
+	s->spectrum_squelch_dbm = INT16_MIN;
+	s->spectrum_dwell_ms = 10;
+	s->spectrum_center_tuner = 1;
+	s->spectrum_keys = spectrum_keys_pack(SPECTRUM_KEY_SQL_UP, SPECTRUM_KEY_SQL_DOWN);
 }
 
 // Power levels stored against another level count (an older record, or a board whose levels changed) may name a

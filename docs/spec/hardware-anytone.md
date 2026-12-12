@@ -49,6 +49,14 @@ A value marked `(datasheet)` is from the Sicomm CT3258 / SCT3258 datasheet and "
 The 868UV ships two firmware lines, 1.xx and 2.xx (package "D868UVE-FW-1.40&2.40"). Which hardware each line is
 for isn't stated in the package. The line probably follows the board version (unverified).
 
+### 1.1 Spectrum memory budget
+
+The GD32F303 AT-D578UV build has 96 KB of RAM. Spectrum does not fit beside its default DMR, P25 and NXDN paths,
+so `CONFIG_SPECTRUM` is off by default. The `spectrum` CI configuration enables it with `CONFIG_P25=n`, retaining
+DMR and NXDN. Build it with `make BOARD=d578uv CONFIG_SPECTRUM=y CONFIG_P25=n`.
+The AT32 build has more RAM and keeps Spectrum enabled. Spectrum is untested on these radios.
+The shared behavior is in [spectrum.md](spectrum.md).
+
 ## 2. SCT3258 baseband
 
 ### 2.1 Chip
