@@ -931,9 +931,9 @@ lock serializes every NAND user (calibration read, storage).
 ### 6.6 RadioFoundry storage on the NAND
 
 RadioFoundry keeps its own data in the **176 blocks ending 96 blocks below the end of the chip** and never programs or
-erases outside them: 1776-1951 on a 2 Gbit NAND (2048 blocks), 752-927 on a 1 Gbit one (1024). The one radio read so
-far has the 1 Gbit part (98 C2); the bring-up notes said 2 Gbit, and whether that was a doc error or another fitted
-part is unknown, so the range is counted from the top and the store works the first block out once the part is known
+erases outside them: 1776-1951 on a 2 Gbit NAND (2048 blocks), 752-927 on a 1 Gbit one (1024). Radios carry either
+part (98 EB, 2 Gbit, and 98 C2, 1 Gbit, have been read), so the range is counted from the top and the store works the
+first block out once the part is known
 (`spi_nand_t.write_from_top`, `DB25D_NAND_FROM_TOP`). The parts known by ID are the 1 and 2 Gbit Kioxia TC58CVG0S3 / TC58CVG1S3, GigaDevice GD5F1GQ4 / GD5F2GQ4 and HeYangTek HYF1GQ4UDACAE (C9 21) / HYF2GQ4UAACAE (C9 52); any other part keeps the 1 Gbit size and window. Both layers share
 one lock and one `hal_flash_t` (`drivers/flash/nand_store`):
 
@@ -942,9 +942,9 @@ one lock and one `hal_flash_t` (`drivers/flash/nand_store`):
 | 1776-1919 / 752-895 (144) | `drivers/flash/nand_blocks` ([nand-blocks.md](nand-blocks.md)): 128 logical 128 KB blocks (16 MB), the rest spares | The DMR ID database, past the 1 MB open-firmware image |
 | 1920-1951 / 896-927 (32, 4 MB) | `drivers/flash/nand_sectors` ([nand-sectors.md](nand-sectors.md)): 4 KB sectors that behave like NOR flash | Settings, codeplugs, staging |
 
-Factory bad blocks in the range are skipped and never touched. The ID database's 16 spares cover them: the one 1 Gbit
-radio read so far has block 768 bad, inside 752-895. A full read of a 2 Gbit radio's NAND found blocks 1538-2037
-erased, except RadioFoundry's sector layer at 1920-1951. The range against the rest of the chip:
+Factory bad blocks in the range are skipped and never touched. The ID database's 16 spares cover them: the 1 Gbit
+radio read has block 768 bad, inside 752-895. A full read of the 2 Gbit radio's NAND found blocks 1538-2037 erased,
+except RadioFoundry's sector layer at 1920-1951. The range against the rest of the chip:
 
 | Area | Where |
 |---|---|

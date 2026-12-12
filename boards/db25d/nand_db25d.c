@@ -76,6 +76,8 @@ static const hal_flash_map_t map = {
 	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,
 };
 _Static_assert(EXT_END == 0x1120000u, "the map's literals (tools/boards.py reads them) follow EXT_END");
+_Static_assert(0x1120000u == EXT_END && 0x1220000u == EXT_END + 0x100000u && 0x125D000u == EXT_END + 0x13D000u,
+	       "native, staging and satellite sit at the sector layer's 0x120000, 0x220000 and 0x25D000, shifted by the range");
 
 // The sector layer's RAM: 2 bytes per sector, 6 per block (1408 bytes)
 static uint16_t sector_map[SECTORS];
