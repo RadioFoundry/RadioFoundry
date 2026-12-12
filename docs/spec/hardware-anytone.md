@@ -289,3 +289,18 @@ the same worked on 2 m. Deviation is not measured.
 The drive word is a calibration, not a level: at `0x360` the voice was gone while the tone still opened a second radio.
 The analog microphone word (`0x10` low bits) is `0x25` at the default gain; the gain steps are `0x1F`, `0x22`, `0x25`,
 `0x2C` and `0x2F`.
+
+### USB reopen on the AT32F43x builds (D578UV PLUS)
+
+A host that opens and closes the debug-link port repeatedly (a CPS, the web editor, a script) lost the reply to every
+second open on a Linux xHCI host controller (measured on one ASMedia controller; 0 of 112 lost on an Intel EHCI port
+behind a hub and 0 of 40 on Windows 11, same radio and image). The host's IN toggle restarts at each open there while the
+endpoint's carries on, so every second reply had the wrong one and was dropped.
+
+The firmware sends one zero-length packet on the CDC IN endpoint when the host raises DTR
+(`usb_port_dtr_rise`, `platform/at32f43x/usb.c`). A host whose toggle differs acknowledges the packet and drops it, which
+moves the endpoint's toggle on; a host whose toggle agrees takes an empty read. Either way both ends agree afterwards.
+Setting the endpoint's toggle to DATA0 at DTR rise was tried and cures the xHCI host but loses the first reply of every
+open on the EHCI one. With the empty packet: 0 of 40 lost on xHCI, EHCI and Windows 11 (40 opens with one PING, and 10
+opens with three). `tests/hil/test_boot.py::test_reopen_loses_no_reply` repeats the check.
+
