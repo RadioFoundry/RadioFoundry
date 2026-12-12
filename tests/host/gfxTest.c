@@ -797,6 +797,53 @@ static void test_text_cut_round_trip(void)
 	}
 }
 
+// The rightmost pixel of the signal meter (its lit or unlit segments) on the rows of the line at y
+static int meter_right(int y, int h)
+{
+	int right = -1;
+	for (int yy = y; yy < y + h; yy++)
+		for (int x = 0; x < gfx_width(); x++) {
+			color_t c = gfx_get_pixel(x, yy);
+			if ((c == ui_col.rx || c == ui_col.line) && x > right)
+				right = x;
+		}
+	return right;
+}
+
+// The signal meter keeps its length when the reading crosses from two digits to three (-99 to -100 dBm), on the FM
+// activity line and the DMR call screen alike: the reading sits in a fixed field, not one as wide as its digits
+static void test_meter_width(void)
+{
+	CHECK(gfx_init(&disp));
+	ui_layout_init();
+	const ui_layout_t *L = &ui_layout;
+	radio_view_t v;
+	ui_state_t st;
+	memset(&st, 0, sizeof st);
+	st.battery_pct = 84;
+	base_view(&v);
+	v.state = RS_RX;
+	int right[2];
+	for (int i = 0; i < 2; i++) {
+		v.rssi_dbm = i ? -100 : -99;
+		ui_draw_home(&v, &st);
+		right[i] = meter_right(L->activity_y, L->small->h);
+	}
+	CHECK(right[0] > 0 && right[0] == right[1]);
+
+	base_view(&v);
+	v.ch.mode = RADIO_MODE_DMR;
+	v.dmr.active = true; v.dmr.codec = true; v.dmr.cc = v.dmr.rx_cc = 1; v.dmr.ts = 1;
+	v.state = RS_RX; v.dmr.state = RDMR_RX;
+	v.dmr.call.src = 9991234; v.dmr.call.dst = 201; v.dmr.call.group = true;
+	for (int i = 0; i < 2; i++) {
+		v.dmr.rssi_dbm = i ? -100 : -99;
+		ui_draw_home(&v, &st);
+		right[i] = meter_right(L->strip_h + 1, L->hint_y - L->strip_h - 1);	// the call screen lays out from the top
+	}
+	CHECK(right[0] > 0 && right[0] == right[1]);
+}
+
 int main(void)
 {
 	mkdir("out", 0755);
@@ -874,6 +921,7 @@ int main(void)
 	// 160x120 color
 	ui_layout_init();
 	render_set("160x120");
+	test_meter_width();
 
 	// Flushing sends only rows whose content changed
 	radio_view_t v;

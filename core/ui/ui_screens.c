@@ -1365,6 +1365,23 @@ static void draw_meter(int x, int y, int w, int h, int16_t dbm)
 	}
 }
 
+// The signal line: the meter, then the reading right-aligned in a fixed field as wide as the widest the meter shows
+// (-120 dBm), so the bar keeps its length when the reading crosses from two digits to three (-99 to -100)
+static void draw_signal_line(const font_t *f, int y, int w, int16_t dbm)
+{
+	char buf[16];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_i32(&b, dbm);
+	sb_str(&b, " dBm");
+	int tw = gfx_text_width(f, buf);
+	int field = gfx_text_width(f, "-120 dBm");
+	if (field < tw)
+		field = tw;
+	gfx_text(f, w - tw, y, buf, ui_col.fg);
+	draw_meter(0, y + f->h / 4, w - field - f->w, f->h / 2, dbm);
+}
+
 // A hardware option the radio still needs from a person (board_hwopt_pending, hal_hwopt.h): what to do, on the home
 // screen and when PTT is refused
 static void hwopt_needed(sbuf_t *b)
@@ -2158,12 +2175,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	}
 	if (y + L->small->h <= L->hint_y) {
 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
-		sb_init(&b, buf, sizeof buf);
-		sb_i32(&b, dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(L->small, buf);
-		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, dbm);
+		draw_signal_line(L->small, y, w, dbm);
 	}
 	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
 		TR(HINT_PTT_REPLIES, "PTT replies"), false);
@@ -2269,11 +2281,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		sb_i32(&b, v->rssi_dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(big, buf);
-		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+		draw_signal_line(big, y, w, v->rssi_dbm);
 		if (!two)
 			break;
 #if CONFIG_AIR
