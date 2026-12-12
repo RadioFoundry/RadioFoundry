@@ -293,8 +293,8 @@ def test_outbound_voice_wrong_cc(radio, sdr_bench, pytestconfig, backup_dir):
     assert d["call.rx_calls"] == 0, f"the radio showed a call sent with another color code: {d}"
 
 
-def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=None, monitor=False):
-    """One long call on TS1 of the outbound. leave(radio), when given, runs once the radio hears the outbound, before
+def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=None, monitor=False, extra=()):
+    """One long call on TS1 of the outbound, and the calls in extra beside it. leave(radio), when given, runs once the radio hears the outbound, before
     the call; change(radio, home, mark) runs CHANGE_S into the call (home() selects the outbound's channel again, on
     TS1; mark() just before the change's last step, so a join during that step counts). Returns
     (radio deltas from the change on, seconds from the change to the late entry or None, the bursts left in the call
@@ -315,11 +315,12 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
 
         call = _call(1, LEAD_S, LONG_SF)
         call["dst"] = tg
-        _speech(pytestconfig, [call])
+        calls = [call] + [dict(c, dst=tg) for c in extra]
+        _speech(pytestconfig, calls)
         if radio.view(["dmr"]).get("dmr.ts") != str(radio_ts):
             radio.link.dmr_fields(ts=radio_ts)
         seconds = round(_span_s(call) + 3.0, 1)
-        voice = json.dumps([call], separators=(",", ":"))
+        voice = json.dumps(calls, separators=(",", ":"))
         keys = ["call.rx_calls", "call.rx_late_entries", "call.rx_calls_resumed", "call.rx_voice_bursts", "modem.crc"]
         latch = _hear_all(radio, monitor or not listened)
         try:
@@ -361,7 +362,7 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
     d = counter_deltas(before, after, keys)
     print(f"after the change: {d}; joined {'%.2f s' % joined if joined is not None else 'never'}; "
           f"{left:.0f} bursts left")
-    return d, joined, left, [call], _records(job)
+    return d, joined, left, calls, _records(job)
 
 
 def _joins(d):
@@ -439,3 +440,34 @@ def test_outbound_voice_monitor_slot_change(radio, sdr_bench, pytestconfig, back
     d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, monitor=True)
     _board_calls(recs, calls)
     _rejoined(d, joined, left)
+
+
+@_marked
+def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_dir):
+    """Digital monitor on and off again mid-call, with a call on each slot: only the modem's slot lock moves, the core
+    keeps its call, so the modem keeps its reception. No new call or late entry, the rest of the TS1 call plays and the
+    radio never shows TS2's talker as the call (an LC from the other slot)."""
+    shown = []
+
+    def look(radio, n):
+        for _ in range(n):
+            shown.append(radio.link.view(["dmr_call"]).get("call.src"))
+            time.sleep(0.25)
+
+    def change(radio, home, mark):
+        if radio.view(["dmr"]).get("dmr.hear_all_latch") == "1":
+            skip("opt_in", "the channel doesn't list the outbound's group, so the test needs digital monitor on")
+        mark()
+        _hear_all(radio, True)
+        look(radio, 6)
+        _hear_all(radio, False)
+        look(radio, 4)
+
+    other = _call(2, LEAD_S + 0.5, LONG_SF - 2)
+    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, extra=[other])
+    _board_calls(recs, calls)
+    print(f"call.src during and after the toggle: {shown}")
+    assert str(SRC[2]) not in shown, f"the radio showed TS2's talker as its call: {shown}"
+    assert str(SRC[1]) in shown, f"the radio showed no TS1 call through the toggle: {shown}"
+    assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the toggle started a new call: {d}"
+    assert d["call.rx_voice_bursts"] >= left - 6, (d, round(left))

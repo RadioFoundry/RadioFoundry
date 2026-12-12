@@ -1182,9 +1182,12 @@ typedef struct {
 				// 0, page 2 holds the mix after every F from step -mix_sf on
 } two_opts_t;
 
-// The next two_slots run only: steps of an rx_lock_slot to TS2 and back to TS1 (0 none), of an rx_forget (0 none),
-// and the step from which lc_late and new_rx count
+// The next two_slots run only: steps of an rx_lock_slot to two_relock_ts and back to TS1 (0 none), each with the
+// core's rx_forget unless two_relock_forget is false (digital monitor on or off: the core keeps its call), of an
+// rx_forget alone (0 none), and the step from which lc_late and new_rx count
 static int two_relock_at, two_relock_back, two_forget_at, two_lc_from;
+static int8_t two_relock_ts = 2;
+static bool two_relock_forget = true;
 
 typedef struct {
 	int sent[3];		// voice bursts per call slot
@@ -1365,10 +1368,16 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 			hrc6000_dmr_rx_restart(&eng);
 		}
 		if (two_relock_at > 0 && k == two_relock_at) {
-			hrc6000_dmr_rx_lock_slot(&eng, 2);
+			hrc6000_dmr_rx_lock_slot(&eng, two_relock_ts);
+			if (two_relock_forget) {
+				hrc6000_dmr_rx_forget(&eng);	// the core ended its call: a slot change
+			}
 		}
 		if (two_relock_back > 0 && k == two_relock_back) {
 			hrc6000_dmr_rx_lock_slot(&eng, 1);
+			if (two_relock_forget) {
+				hrc6000_dmr_rx_forget(&eng);
+			}
 		}
 		if (two_forget_at > 0 && k == two_forget_at) {
 			hrc6000_dmr_rx_forget(&eng);
@@ -1416,6 +1425,8 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 	}
 	res.new_rx = two_lc_from > 0 ? (uint16_t)(eng.st.lc_cap_seq - cap_from) : 0;
 	two_relock_at = two_relock_back = two_forget_at = two_lc_from = 0;
+	two_relock_ts = 2;
+	two_relock_forget = true;
 	return res;
 }
 
@@ -1566,12 +1577,15 @@ static void test_two_slots(void)
 
 	// A call heard from its headers, then a change the core ends its call on while the call goes on (issue 1759): a
 	// new frequency carrying the same call, or the other slot and back. The engine starts a new reception, which
-	// gives the call's LC again for the core's late entry, at the next F as without the change (the call's burst count
-	// goes on, so its LC in page 2 isn't held back as stale). The change came within RX_LOST_TICKS of a burst taken
+	// gives the call's LC again for the core's late entry. On a new frequency that is at the first whole LC read
+	// there: page 2 may still hold the old channel's, and another call there must not play under it. On the other
+	// slot and back (the core's rx_forget, same frequency) the call's burst count goes on, so its LC in page 2 is
+	// taken at the next F. The change came within RX_LOST_TICKS of a burst taken
 	const two_opts_t retuned = { 0, 0, 0, 1, 100, 0, false, 0, 0 };
 	two_lc_from = 100;
 	r = two_slots(&ts1i, &none, 260, &retuned);
-	TWO_CHECK("new frequency mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_first[1] <= 7);
+	TWO_CHECK("new frequency mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_first[1] > 7 &&
+		  r.lc_first[1] <= 13);
 	TWO_CHECK("new frequency mid-call", r, r.heard[1] > r.sent[1] - 12);
 	two_relock_at = 100;
 	two_relock_back = 106;
@@ -1588,6 +1602,17 @@ static void test_two_slots(void)
 	r = two_slots(&ts1i, &none, 260, &both);
 	TWO_CHECK("monitor slot change mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_first[1] <= 7);
 	TWO_CHECK("monitor slot change mid-call", r, r.lc_other[1] == 0 && r.heard[1] > r.sent[1] - 12);
+	// Digital monitor on, then off again, mid-call on a repeater channel with a call on each slot: the core keeps its
+	// call, so the engine keeps its reception. TS1's LC isn't given again, and no burst takes the other slot's LC.
+	// Before rx_forget, the lock change alone started a new reception here
+	two_relock_at = 120;
+	two_relock_ts = 0;
+	two_relock_back = 160;
+	two_relock_forget = false;
+	two_lc_from = 120;
+	r = two_slots(&ts1i, &ts2i, 260, &rpt);
+	TWO_CHECK("monitor on and off mid-call", r, r.new_rx == 0 && r.lc_late[1] == 0 && r.heard[1] == r.sent[1]);
+	TWO_CHECK("monitor on and off mid-call", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
 
 	// A TS2 call that ended with no terminator heard, then a TS1 call with its headers whose talker changes with no
 	// header and no gap: TS2's call may go on unseen, so the new LC may be a mix of the two and TS1 keeps its own

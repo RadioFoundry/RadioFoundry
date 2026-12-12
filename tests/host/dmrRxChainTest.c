@@ -677,10 +677,19 @@ static void test_rx_forget(void)
 	cfg.talk_target.id = 91;
 	dmr_call_configure(&cfg);
 	CHECK(forgets == 3);
-	dmr_call_stop();
-	cfg.ts = 1;		// not running: nothing to tell
+	cfg.listen.both_ts = false;	// digital monitor off: the lock closes, the call stays, so does the reception
 	dmr_call_configure(&cfg);
-	CHECK(forgets == 3);
+	CHECK(forgets == 3 && eng.lock_ts == 2);
+	cfg.ts = 1;		// a slot change with the lock closed: the lock alone no longer forgets
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 4 && eng.lock_ts == 1);
+	cfg.listen.both_ts = true;	// digital monitor on again
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 4 && eng.lock_ts == 0);
+	dmr_call_stop();
+	cfg.ts = 2;		// not running: nothing to tell
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 4);
 	hrc6000_dmr_halt(&eng);
 }
 

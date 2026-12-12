@@ -94,10 +94,10 @@ keep each slot's call LC and check every embedded LC against both before handing
 become a slot's call LC, and alias and GPS blocks wait while the other slot is busy. While a slot's call goes on,
 never hand over another LC beside a call that may go on: page 2 can hold a mix of both that passes the 5-bit
 checksum, steady for as long as both talk (bench, the same day). Forget the slots on a new
-frequency or channel, and start a new reception there and on a change of the slot lock. The call stack ends its call
-on each, so a call still on air across the change needs its LC again, at the next F (issue 1759). The stack's other
-receive changes (a slot change under digital monitor, where the lock stays open; own ID; key) come as `rx_forget`:
-without `rx_forget` the rest of a call stayed silent (bench, HR_C5000). Rules:
+frequency or channel, and start a new reception there. The call stack ends its call on each, so a call still on air
+across the change needs its LC again (issue 1759). The stack's changes on the same channel (slot, own ID, key) come
+as `rx_forget`, and the LC is taken at the next F; without `rx_forget` the rest of a call stayed silent (bench,
+HR_C5000). Digital monitor on or off moves only the slot lock and keeps the call and the reception. Rules:
 [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios: HR_C6000, HR_C5000.
 
 **1.9 Restore reg 0x10 to the driver's value, not the init value.**
