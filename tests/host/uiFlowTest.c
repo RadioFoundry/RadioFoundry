@@ -180,6 +180,14 @@ static const flow_t flows[] = {
 	  "screen=home shows=RX_only hides=Blocked_system hides=Registering hides=Control_channel", 0, false },
 	{ "P25 trunked home: blocked, following a call", "dlmode:p25", "p25t:3,201,8",
 	  "screen=home shows=Following_TG_201 hides=RX_only hides=Blocked_system", 0, false },
+	// A wanted call skipped as Phase 2: said over the idle text (listen only, or what PTT calls), never over a
+	// registration state
+	{ "P25 trunked home: Phase 2 call skipped, listen only", "dlmode:p25", "p25t:2,0,0,0,0,1",
+	  "screen=home shows=Phase_2 hides=RX_only", 0, false },
+	{ "P25 trunked home: Phase 2 call skipped, transmit on", "dlmode:p25", "p25t:2,0,4,1,0,1",
+	  "screen=home shows=Phase_2 hides=TG_1", 0, false },
+	{ "P25 trunked home: registering over Phase 2 call skipped", "dlmode:p25", "p25t:2,0,3,1,0,1",
+	  "screen=home shows=Registering hides=Phase_2", 0, false },
 	// PTT on a blocked system: the reason, and nothing to retry (no setting and no second press changes it)
 	{ "P25 trunked: PTT refused on a blocked system", "dlmode:p25", "p25t:2,0,8,1,11",
 	  "shows=RX-only_system:_no_TX shows=Pick_another_channel hides=Release_PTT", 0, false },
@@ -1171,6 +1179,16 @@ static const flow_t flows[] = {
 	  "screen=message shows=Hello_APRS", 1, false },
 	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2", "ok",
 	  "screen=message shows=Newer", 1, false },
+	{ "DMR arrivals keep the open reply target",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000", "ok",
+	  "sent=1 txid=9991234 text=OK", 1, false },
+	{ "DMR arrivals keep the open delete target",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000",
+	  "down down down ok ok", "screen=message shows=Newest", 5, false },
+	{ "Deleting an evicted DMR message returns to Messages",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:1,One msg:2,Two msg:3,Three msg:4,Four "
+	  "msg:5,Five msg:6,Six msg:7,Seven msg:8,Eight wait:9000",
+	  "down down down ok", "screen=messages toast=Message_deleted", 4, false },
 	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
 	{ "A not in this build", "aprs:off", "ok 6 8 2", "toast=APRS:_not aprs_auto=0", 4, false },
@@ -1370,6 +1388,12 @@ static const flow_t flows_mono[] = {
 	LONG_MESSAGE_FLOWS
 	{ "2 Right steps to the next zone on Home", "", "right", "zone=1 screen=home", 1, false },
 	{ "2 Left steps back a zone", "right", "left", "zone=0 screen=home", 1, false },
+	// Dual watch with an A/B key on the board (SK2): the arrows step the selected channel's zone, as on the single
+	// Home, instead of picking A or B (#1434)
+	{ "11 dual watch: Right moves A to the next zone", "quick 7 ctx 3 5 ok", "right",
+	  "dual=1 sel=A azone=1 apos=1 bzone=0 bpos=5 toast=A_zone:_Simplex", 1, false },
+	{ "11 dual watch: Left moves B to the previous zone", "quick 7 ctx 3 5 ok ctx 1", "left",
+	  "dual=1 sel=B bzone=2 bpos=1 azone=0 apos=3", 1, false },
 	// The talk line on the smallest display (#336): an icon, not "PTT->" or "Reply->", so the label keeps its room
 	{ "2 the talk line: an arrow, no PTT word", "", "", "screen=home shows=TG_3100_USA hides=PTT", 0, false },
 	{ "4 reply window: a long label is cut, not dropped", "call:3101234,201,g", "", "shows=TG_201_Main_O hides=Reply", 0, false },
@@ -1650,6 +1674,22 @@ static const flow_t flows_lb[] = {
 	{ "B long Back on Home locks", "", "long:back", "locked=1", 1, false },
 	{ "B long Back while locked unlocks", "long:back", "long:back", "locked=0", 1, false },
 	{ "B long Back in a menu goes Home, no lock", "ok", "long:back", "screen=home locked=0", 1, false },
+};
+// A radio with no key lock (board.no_key_lock, a mobile): no hold locks and auto lock never fires. A held * is a
+// Quick press and a held # the talk target picker on a DMR channel and Context on an FM one, so a hand mic with Down
+// and Up on * and # reaches both from their holds. Settings keeps the Key lock group's number, dimmed, and OK on it
+// says why
+static const flow_t flows_nl[] = {
+	{ "N held * on Home opens Quick, no lock", "", "long:quick", "screen=quick locked=0", 1, false },
+	{ "N held * in a menu opens Quick", "ok", "long:quick", "screen=quick locked=0", 1, false },
+	{ "N held # on a DMR channel is the talk target picker", "", "long:ctx", "screen=picker locked=0", 1, false },
+	{ "N held # on an FM channel is Context", "dlmode:fm", "long:ctx", "toast=No_calls_heard_yet locked=0", 1, false },
+	{ "N auto lock never fires", "autolock:30", "wait:31000", "locked=0", 0, false },
+	{ "N Settings > Key lock is dimmed and says why", "ok 7", "9", "screen=settings toast=Not_on_this_radio", 1, false },
+	// A side key set to key lock still locks, and a held * unlocks it as the lock toast says ("hold * to unlock")
+	{ "N a side key set to key lock still locks", "", "lockkey", "locked=1", 1, false },
+	{ "N the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },
+	{ "N held * unlocks a side key's lock", "lockkey", "long:quick", "locked=0 screen=home", 1, false },
 };
 // The AnyTone keypad (board.text_star_space): * types a space, held it deletes; 0 starts at + (the signs printed on
 // the keys). The name is cleared with Back first, since * no longer deletes
@@ -2553,6 +2593,10 @@ int main(void)
 	for (size_t i = 0; i < sizeof flows_lb / sizeof flows_lb[0]; i++)
 		run_flow(&flows_lb[i], gf, SIM_MAP_K, "B lock on Back");
 	sim_lock_on_back(false);
+	sim_no_key_lock(true);
+	for (size_t i = 0; i < sizeof flows_nl / sizeof flows_nl[0]; i++)
+		run_flow(&flows_nl[i], gf, SIM_MAP_K, "N no key lock");
+	sim_no_key_lock(false);
 	sim_star_space(true);
 	for (size_t i = 0; i < sizeof flows_ss / sizeof flows_ss[0]; i++)
 		run_flow(&flows_ss[i], sim_geom_find("160x120i5"), SIM_MAP_K, "T AnyTone keypad");

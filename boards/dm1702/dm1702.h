@@ -49,6 +49,10 @@ extern const hal_afsk_t dm1702_afsk;
 #if CONFIG_AUDIO_PROBE
 extern const hal_audio_tap_t dm1702_audio_tap;
 #endif
+#if CONFIG_AIR
+#include "hal_baseband.h"
+extern const hal_baseband_t dm1702_copy;	// the HR_C6000's FM copy (radio_dm1702.c): board.baseband, the glue's air_tap
+#endif
 
 // The receiver's state for the board view (radio_dm1702.c): the chip's ID read at init, the frequency last tuned, the
 // last raw readings (reg 0x1B's rssi and noise bytes, reg 0x1C's flags, the PB1 carrier line), whether the amplifier

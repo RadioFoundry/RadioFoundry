@@ -55,6 +55,9 @@ def pytest_addoption(parser):
     g.addoption("--bench-api-level", type=int, default=(int(os.environ["RFOUNDRY_BENCH_API_LEVEL"])
                                                         if os.environ.get("RFOUNDRY_BENCH_API_LEVEL") else None),
                 metavar="0-255", help="the bench board's transmit level for its jobs and FM (default: the board's own)")
+    g.addoption("--continue-on-bench-error", action="store_true",
+                help="a bench transmit fault (the bench board sent zeros or fell behind) is a warning; without it the "
+                     "run stops there, as for any rig fault")
     g.addoption("--max-foff", type=float, default=500.0, help="Hz: largest carrier offset the TX tests accept")
     g.addoption("--allow-codeplug-write", action="store_true",
                 help="tests may write the radio's codeplug over CPS (marker codeplug_write: backed up first, "

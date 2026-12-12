@@ -652,6 +652,12 @@ static bool dmr_rf_switch(bool tx)
 }
 #endif
 
+#if CONFIG_AIR
+// The HR_C6000's FM copy (modem-hrc6000.md 10.6), the soft modem's input: taken as flat to about 2.75 kHz until its
+// response is measured
+const hal_baseband_t dm1702_copy = STM32_HRC_BASEBAND(2750u, NULL, 0, 0);
+#endif
+
 // The shared DMR glue's view of this board: the modem's interrupt lines on PC0 (timeslot), PC1 (system) and PC2 (RF
 // transmit request) (15.16)
 static const stm32_hrc_dmr_board_t dmr_board = {
@@ -668,7 +674,7 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 	// NXDN receives through the chip's FM copy (modem-hrc6000.md 10.6). The speaker hangs off the codec's line out,
 	// which carries only the chip's FM path in that set-up, so the speaker PCM goes through the prompt tone FIFO then
 	// (audio_dm1702.c); no other receive audio reaches the MCU (hardware-dm1702.md 15.18)
-	.air_tap = true,
+	.air_tap = &dm1702_copy,
 #endif
 };
 
@@ -1295,7 +1301,7 @@ const hal_radio_t dm1702_radio = {
 #if CONFIG_APRS_RX && CONFIG_AIR
 // APRS receive (aprs.md 5.3, the board's own path): in this radio's FM set-up the AT1846S doesn't feed the HR_C6000
 // (its FM copy showed only noise under a strong signal, bench), so while APRS listens the chips run the DMR set-up on
-// the channel and the copy (stm32_hrc_baseband, modem-hrc6000.md 10.6) gives the discriminator at 8 kHz. The core still
+// the channel and the copy (dm1702_copy, modem-hrc6000.md 10.6) gives the discriminator at 8 kHz. The core still
 // sees FM: set_mode(FM) keeps it, a new frequency, set_mode(DMR) or a key-up ends it first. FM audio is silent
 // meanwhile (the speaker's route is the codec's in the DMR set-up, and the squelch no longer turns the amplifier on);
 // beeps play through the prompt FIFO
@@ -1306,7 +1312,7 @@ static bool afsk_rx_start(void)
 	}
 	r.aprs_rx = true;
 	set_chips(true);
-	if (!stm32_hrc_baseband.rx_start()) {
+	if (!dm1702_copy.rx_start()) {
 		aprs_rx_end();
 		return false;
 	}
@@ -1318,7 +1324,7 @@ static bool afsk_rx_start(void)
 
 static uint16_t afsk_rx_read(int16_t *buf, uint16_t max)
 {
-	return r.aprs_rx ? stm32_hrc_baseband.rx_read(buf, max) : 0;
+	return r.aprs_rx ? dm1702_copy.rx_read(buf, max) : 0;
 }
 
 static void aprs_rx_end(void)
@@ -1326,7 +1332,7 @@ static void aprs_rx_end(void)
 	if (!r.aprs_rx) {
 		return;
 	}
-	stm32_hrc_baseband.rx_stop();
+	dm1702_copy.rx_stop();
 	r.aprs_rx = false;
 	set_chips(false);
 	speaker_take();

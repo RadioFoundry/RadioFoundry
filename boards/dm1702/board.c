@@ -280,7 +280,7 @@ const board_t board = {
 	.vocoder = &stm32_vocoder,
 #if CONFIG_AIR
 	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c): P25, NXDN
-	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+	.baseband = &dm1702_copy,	// the HR_C6000's FM copy (radio_dm1702.c), the soft modem's input
 #endif
 	.diag_line = stm32_hrc_dmr_stats_line,	// the slot engine's counters (bring-up: interrupts, bursts, CC, sync)
 	.diag_reset = stm32_hrc_dmr_stats_reset,
