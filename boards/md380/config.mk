@@ -41,11 +41,13 @@ CONFIG_BCAST_FM ?= n
 BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver (docs/spec/airband-and-broadcast.md)
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is a SPI NOR (docs/spec/hardware-md380.md 12)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (docs/user/23-radios.md, What the MD-380 lacks)
+BOARD_UNSUPPORTED += BT_PTT	# no Bluetooth module
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, the one UART the G models' GPS line
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's
 # maximal configuration too
 BOARD_NOT_WRITTEN += FM_TX_TONES	# the TX tone path (through the HR_C5000 or the PC7 PWM) isn't written (above)
 BOARD_NOT_WRITTEN += DTMF	# the DTMF tones need the same TX tone path (above)
+BOARD_NOT_WRITTEN += APRS_AFSK	# no AFSK modem driver (board.afsk) yet: the TX tone path isn't written (above); APRS goes over DMR only
 BOARD_NOT_WRITTEN += APRS_RX	# no APRS receive audio path yet (the HR_C5000's I2S receive audio isn't fed to it)
 BOARD_NOT_WRITTEN += APRS_IGATE	# needs APRS receive (above)
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the split duplex glue is HR_C6000 and HR_C7000 only (docs/spec/split-duplex.md)
@@ -58,14 +60,16 @@ BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
 CONFIG_RX_EXT ?= n
 BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and an IF chain, no single receiver chip)
 
-# A Chinese character is 16 px tall (core/ui/cjk_font.h) and these layouts draw their words in the 6x12 font:
-# there is no room for a 16 px line, and the CJK face must not be built in (docs/build-config.md)
-BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; this layout draws its words in a smaller font
+# Chinese needs a 16x16 glyph for every character it draws (core/ui/cjk_font_data.c): the translation face plus a
+# reviewed list of Chinese names and repeater words is about 27 KB, and this 464 KB region is already 99 % full
+# without it. Chinese must not build here (the 720 KB and 880 KB radios carry it)
+BOARD_UNSUPPORTED += LANG_ZH	# the CJK glyphs won't fit beside the default build in 464 KB
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 # P25 and NXDN transmit on the HR_C5000's physical layer mode (board.air, hardware-md380.md 4.11), but receive isn't
 # written: the chip gives no physical layer records, and NXDN's receive needs a flat discriminator copy, which this
 # radio isn't known to give the MCU (same section). Off until receive works
 BOARD_NOT_WRITTEN += P25	# receive isn't written (hardware-md380.md 4.11)
 BOARD_NOT_WRITTEN += P25_TRUNK	# needs P25
+BOARD_NOT_WRITTEN += P25_PHASE2	# needs P25
 BOARD_NOT_WRITTEN += NXDN	# receive isn't written (hardware-md380.md 4.11)
 BOARD_NOT_WRITTEN += NXDN_SCRAMBLER	# needs NXDN

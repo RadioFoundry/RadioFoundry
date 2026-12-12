@@ -11,7 +11,7 @@ MCU        := stm32f405
 # The 8 MHz reference; the image starts at sector 3, where the bootloader starts it (hardware-mduv380.md 11)
 HSE_VALUE  := 8000000U
 APP_BASE   := 0x0800C000
-# Bench knobs (docs/testing/mduv380-bringup.md), e.g. MDUV380_DEFS="-DMDUV380_10W_CHECK=0"
+# Bench knobs (docs/testing/mduv380-bringup.md): extra defines, MDUV380_DEFS="-DNAME=VALUE"
 MDUV380_DEFS ?=
 MCU_DEFS   += $(MDUV380_DEFS)
 BOARD_DIRS := boards/mduv380 boards/uv380_family platform/stm32f4/hrc platform/stm32f4/spi_flash platform/stm32f4/fsmc_keypad \
@@ -24,3 +24,5 @@ BOARD_HAL_MODULES := hal_i2c
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u -DUVF_LCD_HIDDEN_ROWS=0
 # The TYT images start the HSE as a crystal (hardware-mduv380.md 2); the bypass mode stays the fallback
 MCU_DEFS   += -DUVF_HSE_XTAL_FIRST=1
+# APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
+BOARD_APRS_TAP := y

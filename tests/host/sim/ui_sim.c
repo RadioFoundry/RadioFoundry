@@ -6,7 +6,7 @@
 //
 // Script tokens (separated by spaces):
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
-//   powerkey zone+ zone- scankey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
+//   powerkey zone+ zone- scankey skipkey monkey splitkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
 //   long:<key>          a long press (counted)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
@@ -18,6 +18,8 @@
 //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
 //                       rxaend / rxbend its end
 //   tune:a|b            dual watch: the receiver moves to channel A or B (a call there holds it)
+//   hop:a|b             the same just before the next key, with no UI pass between: the key reads the view as the
+//                       radio left it
 //   busy:a|b|none       dual watch: the radio's mark for a signal found on A / B in the wait after a call
 //   dlpos:<n>           another task (the debug link) asks the radio for position n of the zone
 //   dldual:<n>          the debug link's scan dual: the radio watches the channel it is on (A) and position n
@@ -30,9 +32,12 @@
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
-//   chkind:<n>,p25|nxdn[,<name>]  a stored P25 or NXDN channel, with an optional name (_ = space)
-//   p25t:<state>[,<tg>] the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds), its follower in state
-//                       1 finding the system, 2 on the control channel, 3 following talk group tg
+//   chkind:<n>,p25|nxdn|aes[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
+//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
+//                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
+//                       talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side
+//                       on; why a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11 blocked); p2 the
+//                       Phase 2 state (RADIO_P25_P2_*): 1 a wanted call just skipped, 3 skipped for want of a codec
 //   rx:<src>,<dst>,g|p[,name]   a DMR call starts (g = group, p = private to us); rxend ends it
 //   call:<src>,<dst>,g|p        a 2 s call, then 1 s of quiet
 //   msg:<src>,<text>    a text message arrives (_ = space); alert:<src>; emergency:<src>; privcall:<src>
@@ -49,7 +54,11 @@
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
+//   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
+//   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
+//                       aes_key, not_dmr or data_encrypted
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
+//   variant             the board suspects the image is for another hardware version, until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
@@ -66,6 +75,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ui_sim.h"
+#if CONFIG_SATELLITE_TLE
+#include "satellite/store.h"
+#endif
 // The board is changed at run time here (display, key map): this file defines it writable, the UI sees it const
 #define board board_as_declared
 #include "board.h"
@@ -81,6 +93,7 @@
 #include "hotspot/hotspot.h"
 #include "stubentry/stub_entry.h"
 #include "ui/ui_svc_aprs.h"
+#include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
@@ -161,6 +174,33 @@ int sim_layout_issues(char out[][160], int max)
 	for (int i = 0; i < n; i++)
 		memcpy(out[i], issues[i], sizeof issues[0]);
 	return n;
+}
+
+bool sim_text_has_color(const char *text, uint16_t color)
+{
+	for (int i = 0; i < live_n; i++) {
+		if (strstr(live[i].s, text) == NULL)
+			continue;
+		for (int y = live[i].y0; y < live[i].y1; y++)
+			for (int x = live[i].x0; x < live[i].x1; x++)
+				if (gfx_get_pixel(x, y) == color)
+					return true;
+	}
+	return false;
+}
+
+bool sim_text_bounds(const char *text, int *x, int *y, int *w, int *h)
+{
+	for (int i = 0; i < live_n; i++) {
+		if (strcmp(live[i].s, text) != 0)
+			continue;
+		*x = live[i].x0;
+		*y = live[i].y0;
+		*w = live[i].x1 - live[i].x0;
+		*h = live[i].y1 - live[i].y0;
+		return true;
+	}
+	return false;
 }
 
 void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int clip[4], const char *s)
@@ -273,12 +313,15 @@ void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int
 }
 
 const sim_geom_t sim_geoms[] = {
-	{ "160x120i5", 160, 120, 4, 5, 0, false, false },	// DM-1701: the lens hides 5 px left and right (boards/dm1701/config.mk)
-	{ "160x128", 160, 128, 4, 0, 0, false, false },	// MD-380 / MD-UV380 / MD-9600 class
-	{ "128x64", 128, 64, 1, 0, 0, false, false },	// GD-77 class, mono
-	// DM-32UV: 16 colors, the bezel hides 10 px left and right, 5 top and bottom; FONT_BIG
-	{ "240x320i10x5", 240, 320, 4, 10, 5, true, true },
-	{ "240x320", 240, 320, 16, 0, 0, true, false },	// 240x320 class at full resolution, standard text size
+	{ "160x120i5", 160, 120, 4, 5, 0, false, false, false },	// DM-1701: the lens hides 5 px left and right (boards/dm1701/config.mk)
+	{ "160x128", 160, 128, 4, 0, 0, false, false, false },	// MD-380 / MD-UV380 / MD-9600 class
+	{ "128x64", 128, 64, 1, 0, 0, false, false, false },	// GD-77 class, mono
+	// DM-32UV: 16 colors, the bezel hides 10 px left and right, 5 top and bottom; FONT_BIG; a frame buffer of the
+	// safe area only (boards/dm32/board.mk GFX_FB_SAFE_AREA)
+	{ "240x320i10x5", 240, 320, 4, 10, 5, true, true, true },
+	{ "240x320", 240, 320, 16, 0, 0, true, false, false },	// 240x320 class at full resolution, standard text size
+	{ "320x240", 320, 240, 4, 0, 0, true, true, false },	// GD-88: landscape, 16 colors, the larger text as its build
+	{ "220x176", 220, 176, 4, 0, 0, true, true, false },	// GD-88 with the 220x176 panel: the same build, found at start-up
 };
 const int sim_geom_count = sizeof sim_geoms / sizeof sim_geoms[0];
 
@@ -391,6 +434,7 @@ static void d_flush_indexed(const void *fb, const uint16_t *pal, uint16_t y0, ui
 	(void)fb; (void)pal; (void)y0; (void)y1;
 }
 static void d_backlight(uint8_t p) { (void)p; }
+static void d_fill_insets(uint16_t c) { (void)c; }
 // The backlight tests' raw hooks (CONFIG_BACKLIGHT_TEST): a 4096-count period at 7324 Hz, three rates
 static uint16_t bl_raw;
 static void d_backlight_raw(uint16_t v) { bl_raw = v; }
@@ -412,6 +456,8 @@ static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480
 				{ 108000000, 136000000, false } };
 // "rxonly": a radio whose transmitter isn't written yet, every band receive only
 static const band_t rx_only_bands[] = { { 136000000, 174000000, false }, { 400000000, 480000000, false } };
+// "variant": the board suspects the image is for another hardware version (board_t.variant_mismatch)
+static bool variant_mismatch_yes(void) { return true; }
 static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
 
 static bool afsk_tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
@@ -654,8 +700,9 @@ static const sim_contact_t contacts[] = {
 };
 #define N_CONTACTS	(sizeof contacts / sizeof contacts[0])
 
-// Worst case (sim_worst): the same channels with 16-character names, numbered 985 to 1024; the same contacts with
-// 16-character names, 8-digit talkgroups and 7-digit IDs; three zones of 80 channels with 16-character names
+// Worst case (sim_worst): the same channels with 16-character names, numbered 985 to 1024, on frequencies with four
+// decimals and color code 15; the same contacts with 16-character names, 8-digit talkgroups and 7-digit IDs; three
+// zones of 80 channels with 16-character names
 static const char *const worst_ch[16] = {
 	"Johnson Peak Rpt", "COUNTY FIRE DISP", "Metro DMR Wide 2", "North Link TS2 B",
 	"Harbor Pilots Ch", "Airport Ops DMR1", "Lakeshore Rpt 22", "Ridge DMR Statew",
@@ -857,6 +904,13 @@ bool codeplug_channel(uint16_t number, channel_t *out)
 		out->tx_tone.value = 1000;
 	}
 	out->color_code = 1;
+	if (worst) {
+		// The widest a frequency and a color code print: 453.6375, CC15. A 12.5 kHz channel with four
+		// decimals and a two-digit color code ran off dual watch's third row on the DM-32UV class (#837)
+		out->rx_hz += 12500;
+		out->tx_hz += 12500;
+		out->color_code = 15;
+	}
 	out->timeslot = 1;
 	out->contact = 1;	// TG 3100 USA
 	out->listen_list = 1;
@@ -1202,6 +1256,9 @@ static const char *contact_name(uint32_t id, bool group)
 
 static radio_view_t view;
 static uint32_t serial;
+#if CONFIG_SATELLITE_TLE
+static radio_satellite_view_t satellite_view;
+#endif
 static channel_t ch_saved;	// the channel as stored (temporary changes are on view.ch)
 static uint32_t temp_target;	// temporary talk target (0 = channel default)
 static bool temp_private;
@@ -1369,6 +1426,8 @@ static void load_channel(void)
 	view.power = board.power_default;
 	view.temp = 0;
 	view.temporary = false;
+	view.split = RADIO_SPLIT_OFF;
+	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
 	view.squelch = 5;
 	temp_target = 0;
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
@@ -1384,6 +1443,16 @@ static void load_channel(void)
 	reply_until = 0;
 	default_target();
 	changed();
+}
+
+void sim_lock_on_back(bool on)
+{
+	board.lock_on_back = on;
+}
+
+void sim_star_space(bool on)
+{
+	board.text_star_space = on;
 }
 
 void sim_worst(bool on)
@@ -1443,6 +1512,8 @@ static void sim_vfo(bool on)
 		view.channel_number = 0;
 		view.temp = 0;		// the VFO has no temporary changes
 		view.temporary = false;
+		view.split = RADIO_SPLIT_OFF;
+		view.split_ok = false;
 		temp_target = 0;
 		default_target();
 		changed();
@@ -1566,6 +1637,7 @@ void radio_req_clear_temporary(void)
 	view.squelch = 5;
 	view.temp = 0;
 	view.temporary = false;
+	view.split = RADIO_SPLIT_OFF;
 	view.dmr.active = view.ch.mode == RADIO_MODE_DMR;
 	view.dmr.cc = view.dmr.rx_cc = view.ch.color_code;
 	view.dmr.ts = view.ch.timeslot;
@@ -1591,6 +1663,20 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 	if (which & RADIO_TONE_RX) view.ch.rx_tone = tone;
 	if (!view.vfo)
 		set_temp((which & RADIO_TONE_TX ? RADIO_TEMP_TX_TONE : 0) | (which & RADIO_TONE_RX ? RADIO_TEMP_RX_TONE : 0));
+	changed();
+}
+// Talkaround and reverse, frequencies only (the radio core's tones are tested in radioCoreTest)
+void radio_req_split(uint8_t split)
+{
+	to_selected();
+	if (view.vfo || !view.split_ok || split >= RADIO_SPLIT_COUNT || view.state == RS_TX || view.hotspot ||
+	    (split == RADIO_SPLIT_REVERSE && view.ch.mode == RADIO_MODE_DMR))
+		return;
+	retune();
+	view.split = split;
+	view.ch.rx_hz = split == RADIO_SPLIT_REVERSE ? ch_saved.tx_hz : ch_saved.rx_hz;
+	view.ch.tx_hz = split == RADIO_SPLIT_OFF ? ch_saved.tx_hz : ch_saved.rx_hz;
+	view.temporary = view.temp != 0 || split != RADIO_SPLIT_OFF;
 	changed();
 }
 void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until = 0; default_target(); changed(); }
@@ -1685,9 +1771,9 @@ static void rx_end(void)
 
 // ---------------- services other packages own (ui_svc.h) ----------------
 
-typedef struct { ui_msg_t m; uint32_t at; } sim_msg_t;
+typedef struct { ui_msg_t m; uint32_t at; uint16_t id; } sim_msg_t;
 static sim_msg_t inbox[8];
-static uint16_t n_inbox;
+static uint16_t n_inbox, last_msg_id;
 
 // The volume feature (a radio without a knob: the VOL key, Settings > Sound > Volume) only with the "softvol" token, so
 // the other screens look as on the radios with a knob
@@ -1974,7 +2060,6 @@ bool ui_svc_roam(uint8_t cmd)
 	case RROAM_ZONE_TOGGLE: r->zone_on = !r->zone_on; break;
 	case RROAM_NOW:
 		if (r->state != RROAM_STATE_OFF) {
-			r->searches++;
 			r->roams++;
 			r->state = RROAM_STATE_WATCH;
 		}
@@ -2028,6 +2113,8 @@ bool ui_svc_scan_skip(void) { radio_req_channel_step(1); return true; }
 // keys act on it); `tune:a` / `tune:b` move it to a channel, as the alternating receiver does when a call holds it
 // Each channel keeps its changes for now while the receiver is on the other (as radio_sm.c's dual_keep)
 static uint8_t sim_at = 0xFF;		// the pane the receiver is on
+static int8_t hop_next = -1;		// hop:a|b: the pane the receiver moves to just before the next key (-1: none)
+static void sim_tune(int pane);
 static radio_view_t sim_keep[2];
 static uint32_t sim_keep_target[2];
 static bool sim_keep_ok[2];
@@ -2111,6 +2198,7 @@ static void sim_tune(int pane)
 		view.squelch = k->squelch;
 		view.temp = k->temp;
 		view.temporary = k->temporary;
+		view.split = k->split;
 		view.dmr.hear_all_latch = k->dmr.hear_all_latch;
 		temp_target = sim_keep_target[pane];
 		default_target();
@@ -2122,8 +2210,9 @@ static void sim_tune(int pane)
 static uint8_t sim_receivers = 1;
 static ui_dual_rx_t sim_drx[2];
 uint8_t ui_svc_receivers(void) { return sim_receivers; }
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 {
+	(void)v;
 	if (sim_receivers < 2 || pane > 1)
 		return false;
 	*out = sim_drx[pane];
@@ -2157,18 +2246,32 @@ uint16_t ui_svc_msg_unread(void)
 		n += inbox[i].m.unread;
 	return n;
 }
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 {
 	if (i >= n_inbox)
-		return false;
-	*out = inbox[i].m;
-	out->age_ms = now_ms - inbox[i].at;
-	return true;
+		return 0;
+	if (out != NULL) {
+		*out = inbox[i].m;
+		out->age_ms = now_ms - inbox[i].at;
+	}
+	return inbox[i].id;
 }
-void ui_svc_msg_read(uint16_t i) { if (i < n_inbox) inbox[i].m.unread = false; }
-bool ui_svc_msg_delete(uint16_t i)
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
 {
-	if (i >= n_inbox)
+	for (uint16_t i = 0; i < n_inbox; i++) {
+		if (inbox[i].id == id) {
+			if (mark_read)
+				inbox[i].m.unread = false;
+			(void)ui_svc_msg_get(i, out);
+			return i;
+		}
+	}
+	return -1;
+}
+bool ui_svc_msg_delete(uint16_t id)
+{
+	int i = ui_svc_msg_find(id, NULL, false);
+	if (i < 0)
 		return false;
 	memmove(&inbox[i], &inbox[i + 1], (n_inbox - i - 1u) * sizeof inbox[0]);
 	n_inbox--;
@@ -2182,9 +2285,10 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
 	sim_rec.tx_id = dst;
 	return true;
 }
-bool ui_svc_msg_reply(uint16_t i, const char *text)
+bool ui_svc_msg_reply(uint16_t id, const char *text)
 {
-	return i < n_inbox && ui_svc_msg_send(inbox[i].m.src, false, text);
+	int i = ui_svc_msg_find(id, NULL, false);
+	return i >= 0 && ui_svc_msg_send(inbox[i].m.src, false, text);
 }
 bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 {
@@ -2234,6 +2338,188 @@ bool ui_svc_position(ui_position_t *out)
 	out->utc_hms = 123519;
 	return true;
 }
+
+#if CONFIG_SATELLITE_TLE
+static uint8_t sim_satellite_selected;
+static bool sim_satellite_predicting;
+static bool sim_satellite_no_passes;
+static bool sim_satellite_stop_fails;
+static bool sim_satellite_path_pending;
+static bool sim_satellite_los_pending;
+static bool sim_satellite_future_pass;
+static bool sim_satellite_empty;
+static uint16_t sim_satellite_tle_age_days;
+static uint32_t sim_satellite_test_id_offset;
+static const char *const sim_satellite_names[] = { "ISS", "NOAA 19", "SO-50", "AO-91", "AO-123" };
+static const uint32_t sim_satellite_catalog_ids[] = { 25544u, 33591u, 27607u, 43017u, 58421u };
+static const uint16_t sim_satellite_eta_minutes[] = { 14u, 36u, 53u, 71u, 96u };
+static const uint8_t sim_satellite_max_elevations[] = { 36u, 21u, 35u, 41u, 17u };
+
+uint8_t ui_svc_satellite_count(void)
+{
+	return sim_satellite_empty ? 0u : (uint8_t)(sizeof(sim_satellite_names) / sizeof(sim_satellite_names[0]));
+}
+
+bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record)
+{
+	if (index >= ui_svc_satellite_count() || record == NULL)
+		return false;
+	memset(record, 0, sizeof(*record));
+	record->catalog_id = sim_satellite_catalog_ids[index];
+	record->flags = index == 2u ? SATELLITE_RECORD_NEEDS_ARM : 0u;
+	strcpy(record->name, sim_satellite_names[index]);
+	record->name_length = (uint8_t)strlen(record->name);
+	return true;
+}
+
+bool ui_svc_satellite_summary(uint8_t index, satellite_record_brief_t *summary)
+{
+	if (index >= ui_svc_satellite_count() || summary == NULL)
+		return false;
+	memset(summary, 0, sizeof(*summary));
+	summary->catalog_id = sim_satellite_catalog_ids[index] +
+		(sim_satellite_tle_age_days >= 14u ? sim_satellite_test_id_offset : 0u);
+	summary->flags = index == 2u ? SATELLITE_RECORD_NEEDS_ARM : 0u;
+	summary->epoch = 0u;
+	summary->name_length = (uint8_t)strlen(sim_satellite_names[index]);
+	memcpy(summary->name, sim_satellite_names[index], summary->name_length);
+	return true;
+}
+
+bool ui_svc_satellite_pass_summary(uint8_t record_index, satellite_record_brief_t *summary)
+{
+	return ui_svc_satellite_summary(record_index, summary);
+}
+
+bool ui_svc_satellite_oldest_tle_epoch(uint32_t *epoch)
+{
+	if (epoch == NULL || sim_satellite_empty)
+		return false;
+	*epoch = 0u;
+	return true;
+}
+
+bool ui_svc_satellite_tle_age(uint32_t epoch, uint16_t *age_days)
+{
+	(void)epoch;
+	if (age_days == NULL)
+		return false;
+	*age_days = sim_satellite_tle_age_days;
+	return true;
+}
+
+uint32_t ui_svc_satellite_generation(void)
+{
+	return sim_satellite_test_id_offset;
+}
+
+uint8_t ui_svc_satellite_selected(void)
+{
+	return sim_satellite_selected;
+}
+
+bool ui_svc_satellite_select(uint8_t index)
+{
+	if (index >= ui_svc_satellite_count())
+		return false;
+	sim_satellite_selected = index;
+	return true;
+}
+
+bool ui_svc_satellite_track(bool enabled, uint8_t index)
+{
+	if (!enabled && sim_satellite_stop_fails)
+		return false;
+	if (enabled && index >= ui_svc_satellite_count())
+		return false;
+	if (enabled)
+		sim_satellite_selected = index;
+	satellite_view.tracking.tracking = enabled;
+	satellite_view.tracking.index = index;
+	satellite_view.tracking.status = enabled ? (sim_satellite_path_pending || sim_satellite_future_pass ? 2u : 3u) : 0u;
+	satellite_view.tracking.nominal_rx_hz = enabled ? 145000000u : 0u;
+	satellite_view.tracking.nominal_tx_hz = enabled ? 435000000u : 0u;
+	satellite_view.tracking.rx_offset_hz = enabled ? -1200 : 0;
+	satellite_view.tracking.tx_offset_hz = enabled ? 3600 : 0;
+	return true;
+}
+
+bool ui_svc_satellite_view(radio_satellite_view_t *pass)
+{
+	if (pass == NULL)
+		return false;
+	*pass = satellite_view;
+	pass->valid = satellite_view.tracking.tracking && !sim_satellite_path_pending;
+	pass->visible_now = satellite_view.tracking.tracking && !sim_satellite_path_pending && !sim_satellite_future_pass;
+	pass->los_known = satellite_view.tracking.tracking && !sim_satellite_los_pending;
+	pass->aos_in_s = satellite_view.tracking.tracking && sim_satellite_future_pass ? 61u : 0u;
+	pass->los_in_s = satellite_view.tracking.tracking ? (sim_satellite_future_pass ? 121u :
+			sim_satellite_los_pending ? 0u : 5500u) : 0u;
+	pass->maximum_elevation_tenths = satellite_view.tracking.tracking ? 360u : 0u;
+	pass->elevation_tenths = satellite_view.tracking.tracking ? 330 : 0;
+	return true;
+}
+
+void ui_svc_satellite_arm(void) { }
+
+bool ui_svc_satellite_scan(bool enabled)
+{
+	(void)enabled;
+	return true;
+}
+
+void ui_svc_satellite_poll(void) { }
+
+void ui_svc_satellite_scan_state(uint8_t *status, uint8_t *completed, uint8_t *total, uint8_t *passes)
+{
+	if (status != NULL) *status = sim_satellite_predicting ? RADIO_SAT_SCAN_RUNNING : RADIO_SAT_SCAN_COMPLETE;
+	if (completed != NULL) *completed = sim_satellite_predicting ? 2u : ui_svc_satellite_count();
+	if (total != NULL) *total = ui_svc_satellite_count();
+	if (passes != NULL) *passes = sim_satellite_predicting || sim_satellite_no_passes ? 0u : ui_svc_satellite_count();
+}
+
+bool ui_svc_satellite_pass(uint8_t rank, radio_satellite_pass_t *pass)
+{
+	if (rank >= ui_svc_satellite_count() || pass == NULL)
+		return false;
+	pass->record_index = rank;
+	pass->aos_minutes = sim_satellite_eta_minutes[rank];
+	pass->maximum_elevation_deg = sim_satellite_max_elevations[rank];
+	pass->visible_now = false;
+	return true;
+}
+
+bool ui_svc_satellite_path(satellite_path_view_t *path)
+{
+	if (path == NULL)
+		return false;
+	memset(path, 0, sizeof(*path));
+	if (!satellite_view.tracking.tracking || sim_satellite_path_pending)
+		return false;
+	const uint16_t points[] = {
+		satellite_path_pack(180u, 0u), satellite_path_pack(160u, 8u),
+		satellite_path_pack(140u, 18u), satellite_path_pack(120u, 28u),
+		satellite_path_pack(100u, 35u), satellite_path_pack(80u, 36u),
+		satellite_path_pack(60u, 33u), satellite_path_pack(40u, 26u),
+		satellite_path_pack(24u, 18u), satellite_path_pack(12u, 8u),
+		satellite_path_pack(0u, 0u),
+	};
+	memcpy(path->points, points, sizeof(points));
+	path->count = sizeof(points) / sizeof(points[0]);
+	path->azimuth_deg = 60u;
+	return true;
+}
+
+bool ui_svc_satellite_replace(uint8_t index, const satellite_tle_lines_t *lines)
+{
+	return index == 0u && lines != NULL;
+}
+
+bool ui_svc_satellite_update_busy(void)
+{
+	return false;
+}
+#endif
 
 // The board's GPS and the setting, as stored (the menu's change counts at once)
 uint8_t ui_svc_gps_power(void)
@@ -2302,6 +2588,9 @@ static void add_message(uint32_t src, const char *text)
 	memmove(&inbox[1], &inbox[0], n_inbox * sizeof inbox[0]);
 	n_inbox++;
 	memset(&inbox[0], 0, sizeof inbox[0]);
+	if (++last_msg_id > DMR_DATA_INBOX_ID_MAX)
+		last_msg_id = 1;
+	inbox[0].id = last_msg_id;
 	inbox[0].m.src = src;
 	inbox[0].m.unread = true;
 	inbox[0].at = now_ms;
@@ -2365,6 +2654,7 @@ static void step(void)
 		ui_notify(&ev);
 	}
 	view.hotspot = hotspot_on;
+	view.hs_power = view.power;	// as the radio core with the host's RF level at its default (FF)
 	if (ui_app_tick(&view, now_ms))
 		ui_app_draw();
 	if (tick_hook != NULL)
@@ -2377,6 +2667,30 @@ static void advance(uint32_t ms)
 		step();
 }
 
+#if CONFIG_DMR_AES
+static bool sim_aes_keys;	// aeskeys
+
+// The codeplug's AES keys as ui_svc_storage.c steps them: system 3 (index 2), PI key IDs 0 and 7, then none
+void ui_svc_next_aes_key(channel_t *c)
+{
+	static const uint16_t refs[] = { 1, 8 };	// key ID + 1
+	unsigned i = 0;
+
+	if (c->kind == CODEPLUG_KIND_DMR_AES)
+		while (i < 2 && refs[i] <= c->aes_ref)
+			i++;
+	if (!sim_aes_keys || i == 2) {
+		c->kind = CODEPLUG_KIND_NONE;
+		c->system = CODEPLUG_SYSTEM_NONE;
+		c->aes_ref = 0;
+		return;
+	}
+	c->kind = CODEPLUG_KIND_DMR_AES;
+	c->system = 2;
+	c->aes_ref = refs[i];
+}
+#endif
+
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
 	emergency_on = false;
@@ -2386,6 +2700,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	disp.bpp = g->bpp;
 	disp.inset_left = disp.inset_right = g->inset;
 	disp.inset_top = disp.inset_bottom = g->inset_tb;
+	disp.fb_safe_area = g->safe;
+	disp.fill_insets = d_fill_insets;
 	font_aa_on = g->aa;
 	font_big_on = g->big;
 	worst = false;
@@ -2402,7 +2718,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	power.supply_mv = NULL;
+	board.variant_mismatch = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
 	board.quick_label = map == SIM_MAP_P ? "P1" : NULL;
 	board.context_label = map == SIM_MAP_P ? "P2" : NULL;
@@ -2412,6 +2731,20 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_layout_init();
 	memset(&view, 0, sizeof view);
 	memset(&sim_rec, 0, sizeof sim_rec);
+#if CONFIG_DMR_AES
+	sim_aes_keys = false;
+#endif
+#if CONFIG_SATELLITE_TLE
+	sim_satellite_predicting = false;
+	sim_satellite_no_passes = false;
+	sim_satellite_stop_fails = false;
+	sim_satellite_path_pending = false;
+	sim_satellite_los_pending = false;
+	sim_satellite_future_pass = false;
+	sim_satellite_empty = false;
+	sim_satellite_tle_age_days = 1u;
+	memset(&satellite_view, 0, sizeof satellite_view);
+#endif
 	vfo_mode = RADIO_MODE_FM;	// a fresh VFO
 	vfo_cc = vfo_ts = 1;
 	vfo_bw = RADIO_BW_25K;
@@ -2431,6 +2764,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_index = 0;
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
+	last_msg_id = 0;
 	hotspot_on = rx_on = usb_net = usb_up = false;
 	board.netif = &sim_netif;
 	aprs_sim_reset();
@@ -2456,6 +2790,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	load_channel();
 	soft_volume = false;
 	view.volume = -1;	// no level passed on yet (power-up)
+	view.volume_b = -1;	// one knob, until a "knobb" token
 	view.volume_src = RVOL_KNOB;
 	bcast_rx = false;
 	p25_radio = false;
@@ -2531,6 +2866,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_DUAL_B, 0);
 	memset(sim_dual, 0, sizeof sim_dual);
 	sim_at = 0xFF;
+	hop_next = -1;
 	sim_keep_ok[0] = sim_keep_ok[1] = false;
 #endif
 	memset(&crash_sim, 0, sizeof crash_sim);
@@ -2553,6 +2889,9 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "dualkey", ACT_DUAL_WATCH }, { "abkey", ACT_AB },	// dual watch's side key functions
 	{ "vfokey", ACT_VFO_TOGGLE },		// a VFO/MR key in the board's key map, or a side key set to VFO/Channel
 	{ "labelkey", ACT_TALK_LABEL },
+	{ "skipkey", ACT_SCAN_SKIP },
+	{ "monkey", ACT_MONITOR_TOGGLE },
+	{ "splitkey", ACT_SPLIT },
 	{ "volkey", ACT_VOLUME },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
@@ -2561,7 +2900,8 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 static bool on_map(uint8_t action, bool lng)
 {
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
-	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL)
+	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
+	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -2627,6 +2967,10 @@ static bool press(const char *name, bool lng, char *err, size_t len)
 		}
 		input_event_t ev = { a, (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0 };
 		advance(lng ? LONG_MS : PRESS_MS / 2);
+		if (hop_next >= 0) {	// the radio moved while the UI task waited: the view it reads first (ui.c)
+			sim_tune(hop_next);
+			hop_next = -1;
+		}
 		ui_app_key(&ev);
 		advance(PRESS_MS / 2);
 		return true;
@@ -2666,6 +3010,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "vfo") == 0) snprintf(got, sizeof got, "%u", view.vfo);
 	else if (strcmp(key, "freq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.rx_hz);
 	else if (strcmp(key, "txfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
+#if CONFIG_SATELLITE_TLE
+	else if (strcmp(key, "sattracking") == 0) snprintf(got, sizeof got, "%u", satellite_view.tracking.tracking);
+#endif
 	else if (strcmp(key, "mode") == 0) snprintf(got, sizeof got, "%s", view.ch.mode == RADIO_MODE_DMR ? "dmr" :
 								     view.ch.mode == RADIO_MODE_P25 ? "p25" :
 								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" : "fm");
@@ -2687,6 +3034,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "temporary") == 0) snprintf(got, sizeof got, "%u", view.temporary);
 	else if (strcmp(key, "writes") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.codeplug_writes);
 	else if (strcmp(key, "checks") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.radio_checks);
+	else if (strcmp(key, "alerts") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.call_alerts);
 	else if (strcmp(key, "sent") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.messages_sent);
 	else if (strcmp(key, "text") == 0) snprintf(got, sizeof got, "%s", sim_rec.last_text);
 	else if (strcmp(key, "aprs_to") == 0) snprintf(got, sizeof got, "%s", sim_rec.last_aprs_to);
@@ -2719,6 +3067,8 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "longpress") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.long_press_ms);
 	else if (strcmp(key, "monitor") == 0) snprintf(got, sizeof got, "%u", view.monitor);
+	else if (strcmp(key, "split") == 0) snprintf(got, sizeof got, "%u", view.split);	// RADIO_SPLIT_*
+	else if (strcmp(key, "txhz") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
 	else if (strcmp(key, "beeps") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.beeps);
 	else if (strcmp(key, "beep") == 0) snprintf(got, sizeof got, "%u", sim_rec.last_beep);	// ui_beep_t
 	else if (strcmp(key, "vibes") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.vibes);
@@ -2773,6 +3123,8 @@ static bool check(const char *kv, char *err, size_t len)
 	}
 	else if (strcmp(key, "volbar_at") == 0) snprintf(got, sizeof got, "%s", s.volbar_top ? "top" : "bottom");
 	else if (strcmp(key, "volbar") == 0) snprintf(got, sizeof got, "%d", s.volbar);	// the knob's bar, -1 = none
+	else if (strcmp(key, "volbar_b") == 0) snprintf(got, sizeof got, "%d", s.volbar_b);	// side B's, stacked; -1 = one bar
+	else if (strcmp(key, "volbar_side") == 0) snprintf(got, sizeof got, "%s", s.volbar_side ? "b" : "a");	// the side marked
 	else if (strcmp(key, "pttblock") == 0) snprintf(got, sizeof got, "%u", ptt_blocked);
 	else if (strcmp(key, "poweroff") == 0) snprintf(got, sizeof got, "%u", ui_app_power_off_due());
 	else if (strcmp(key, "wake") == 0) snprintf(got, sizeof got, "%u", ui_app_take_wake());	// the backlight asked for
@@ -2794,6 +3146,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "crash_have") == 0) snprintf(got, sizeof got, "%u", crash_sim.have);
 	else if (strcmp(key, "aprs_auto") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.tx_on);
 	else if (strcmp(key, "aprs_region") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.region);
+	else if (strcmp(key, "aprs_freq") == 0) snprintf(got, sizeof got, "%u", (unsigned)aprs_sim.cfg.freq_hz);
 	else if (strcmp(key, "aprs_interval") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.interval_s);
 	else if (strcmp(key, "aprs_smart") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.smart);
 	else if (strcmp(key, "aprs_via") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.via);
@@ -3146,6 +3499,10 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(100);
 		return true;
 	}
+	if (strcmp(t, "hop") == 0 && arg != NULL && (arg[0] == 'a' || arg[0] == 'b')) {	// the same, just before the
+		hop_next = arg[0] == 'b';	// next key: the UI reads the view the radio left, with no pass between (ui.c)
+		return true;
+	}
 	if (strcmp(t, "busy") == 0 && arg != NULL) {	// dual watch: the looks in the wait found a signal there
 		view.dual_busy = arg[0] == 'a' ? 1 : arg[0] == 'b' ? 2 : 0;
 		changed();
@@ -3186,14 +3543,16 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
-#if CONFIG_P25 || CONFIG_NXDN
-	if (strcmp(t, "chkind") == 0) {		// stored channel n is a P25 or NXDN channel: its tag, over a stand-in record
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_DMR_AES
+	if (strcmp(t, "chkind") == 0) {		// stored channel n's tag, over a stand-in DMR record
 		unsigned n = 0;
 		char k[8] = "";
 		channel_t c;
 		int end = 0;
-		if (arg == NULL || sscanf(arg, "%u,%7[^,]%n", &n, k, &end) != 2 ||
-		    !codeplug_channel((uint16_t)n, &c)) {
+		bool parsed = arg != NULL && sscanf(arg, "%u,%7[^,]%n", &n, k, &end) == 2;
+		if (n == 0)
+			n = view.channel_number;
+		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -3203,7 +3562,8 @@ static bool run_token(char *t, char *err, size_t len)
 				if (*ch == '_')
 					*ch = ' ';
 		}
-		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : CODEPLUG_KIND_P25;
+		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES :
+			strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
 		if (sim_write((uint16_t)n, &c) < 0) {
 			snprintf(err, len, "no room for %s", t);
@@ -3254,17 +3614,25 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #if CONFIG_P25_TRUNK
 	if (strcmp(t, "p25t") == 0) {
-		unsigned st = 0, tg = 0;
-		if (arg == NULL || sscanf(arg, "%u,%u", &st, &tg) < 1 || st > RADIO_P25_TRUNK_VOICE) {
+		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0, p2 = 0;
+		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why, &p2) < 1 ||
+		    st > RADIO_P25_TRUNK_VOICE) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
 		view.ch.mode = RADIO_MODE_P25;
 		view.ch.kind = CODEPLUG_KIND_P25_TRUNK;
 		view.ch.rx_only = true;
-		view.p25.flags = RADIO_P25_ON;
+		view.p25.flags = RADIO_P25_ON | (tx ? RADIO_P25_TRUNK_TX : 0);
 		view.p25.trunk = (uint8_t)st;
+		view.p25.treg = (uint8_t)reg;
+		view.p25.p2 = (uint8_t)p2;
 		view.p25.dst = tg;
+		if (why) {
+			view.state = RS_TX_DENIED;
+			view.tx_deny = TXDENY_TRUNK;
+			view.p25.twhy = (uint8_t)why;
+		}
 		changed();
 		advance(100);
 		return true;
@@ -3424,6 +3792,38 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_DMR_AES
+	if (strcmp(t, "aeskeys") == 0) {
+		sim_aes_keys = true;
+		return true;
+	}
+#endif
+	if (strcmp(t, "datadeny") == 0 && arg != NULL) {
+		static const struct { const char *name; uint8_t code; } codes[] = {
+			{ "none", TXDENY_NONE }, { "aes_key", TXDENY_AES_KEY }, { "not_dmr", TXDENY_NOT_DMR },
+			{ "data_encrypted", TXDENY_DATA_ENCRYPTED },
+		};
+		char *packet = strchr(arg, ',');
+		if (packet != NULL)
+			*packet++ = 0;
+		bool known = false;
+		for (size_t i = 0; i < sizeof codes / sizeof codes[0]; i++) {
+			if (strcmp(arg, codes[i].name) == 0) {
+				view.data_deny = view.packet_deny = codes[i].code;
+				known = true;
+			}
+		}
+		for (size_t i = 0; packet != NULL && i < sizeof codes / sizeof codes[0]; i++) {
+			if (strcmp(packet, codes[i].name) == 0)
+				view.packet_deny = codes[i].code;
+		}
+		if (!known) {
+			snprintf(err, len, "unknown datadeny %s", arg);
+			return false;
+		}
+		changed();
+		return true;
+	}
 	if (strcmp(t, "foreign") == 0) {	// the codeplug is another firmware's: the first edit asks
 		sim_foreign = true;
 		return true;
@@ -3431,6 +3831,10 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "rxonly") == 0) {	// no band may transmit
 		board.bands = rx_only_bands;
 		board.band_count = sizeof rx_only_bands / sizeof rx_only_bands[0];
+		return true;
+	}
+	if (strcmp(t, "variant") == 0) {
+		board.variant_mismatch = variant_mismatch_yes;
 		return true;
 	}
 	if (strcmp(t, "nobattery") == 0) {
@@ -3507,6 +3911,22 @@ static bool run_token(char *t, char *err, size_t len)
 		step();
 		return true;
 	}
+	if (strcmp(t, "knobb") == 0 && arg != NULL) {
+		// A second knob, side B's (hal_power_t.volume_b): its position as the radio core passes it on
+		view.volume_b = (int8_t)atoi(arg);
+		changed();
+		step();
+		return true;
+	}
+	if (strcmp(t, "knobpos") == 0 && arg != NULL) {
+		// A knob the MCU reads on a radio that can't set the level: only the position, volume_src RVOL_NONE
+		view.volume_knob = (int8_t)atoi(arg);
+		view.volume = -1;
+		view.volume_src = RVOL_NONE;
+		changed();
+		step();
+		return true;
+	}
 	if (strcmp(t, "softvol") == 0) {	// this radio has no volume knob: the board sets the speaker volume
 		soft_volume = true;
 		advance(200);
@@ -3560,11 +3980,75 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_SATELLITE_TLE
+	if (strcmp(t, "satempty") == 0) {
+		sim_satellite_empty = true;
+		return true;
+	}
+	if (strcmp(t, "satagestale") == 0) {
+		sim_satellite_tle_age_days = 14u;
+		sim_satellite_test_id_offset++;
+		return true;
+	}
+	if (strcmp(t, "satageadvance") == 0) {
+		sim_satellite_tle_age_days = 14u;
+		return true;
+	}
+	if (strcmp(t, "satagefresh") == 0) {
+		sim_satellite_tle_age_days = 1u;
+		return true;
+	}
+	if (strcmp(t, "satpredict") == 0) {
+		sim_satellite_predicting = true;
+		return true;
+	}
+	if (strcmp(t, "satdone") == 0) {
+		sim_satellite_predicting = false;
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "satdoneok") == 0) {
+		sim_satellite_predicting = false;
+		input_event_t ev = { ACT_SELECT, GESTURE_PRESS, 0 };
+		presses++;
+		ui_app_key(&ev);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "satnopasses") == 0) {
+		sim_satellite_no_passes = true;
+		return true;
+	}
+	if (strcmp(t, "satstopfail") == 0) {
+		sim_satellite_stop_fails = true;
+		return true;
+	}
+	if (strcmp(t, "satpathpending") == 0) {
+		sim_satellite_path_pending = true;
+		return true;
+	}
+	if (strcmp(t, "satlospending") == 0) {
+		sim_satellite_los_pending = true;
+		return true;
+	}
+	if (strcmp(t, "satfuturepass") == 0) {
+		sim_satellite_future_pass = true;
+		return true;
+	}
+#endif
 	if (strcmp(t, "power") == 0 && arg != NULL) {	// power:<level>, the board's level index
 		view.power = (uint8_t)atoi(arg);
 		changed();
 		advance(200);
 		return true;
+	}
+	if (strcmp(t, "powercfg") == 0 && arg != NULL) {	// powercfg:<count>,<default>
+		unsigned n = 0, d = 0;
+		if (sscanf(arg, "%u,%u", &n, &d) == 2 && n > 0 && n <= sizeof power_names / sizeof power_names[0]) {
+			board.power_count = (uint8_t)n;
+			board.power_default = (uint8_t)d;
+			return true;
+		}
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)
 		return check(arg, err, len);

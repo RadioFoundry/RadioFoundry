@@ -8,7 +8,8 @@ input.raw_keys; the radio fixture puts the channel, VFO and settings back afterw
 
 Without --manual, the microphone at the speaker (--microphone, as in test_speaker.py) listens instead: it records the
 room just before the sound starts, then the sound, and the sound is heard when its loudest stretch (the 90th
-percentile of 50 ms windows) is EAR_DB over the room's median. The volume
+percentile of 50 ms windows; the 99th for the repeated key beep, which fills only a few) is EAR_DB over the room's
+median. The volume
 is set over the debug link (an override on a knob radio, given back after); a radio whose volume can't be set asks
 for its own volume turned up.
 
@@ -17,7 +18,8 @@ They also show that the speaker plays with the programming cable in, on a radio 
 
 - test_speaker_beep: a beep, repeated.
 - test_speaker_fm_noise: the FM VFO on --fm-mhz with the squelch held open (monitor): the receiver's noise.
-- test_speaker_dmr_voice (--allow-rf, the bench modem; --ambe for speech): a bench group call on the DMR test channel.
+- test_speaker_dmr_voice (--allow-rf, the bench modem): a bench group call on the DMR test channel, the countdown of
+  tests/data/voice (10.8 s of speech) or the --ambe FILE given.
 - test_speaker_second_receiver (the same): dual watch with the main receiver on another channel, so the call comes
   out of the second receiver (radio-features.md 2.2). On a radio with one receiver, dual watch alternates it and
   stops on the call: the call comes out of the one receiver after that stop."""
@@ -27,7 +29,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import as_int, skip
+from rfoundry_hil import as_int, skip, speech_file
 from hil_config import rig
 
 ANSWER_S = 12.0     # how long a sound plays and the person has to answer
@@ -39,13 +41,14 @@ def _keys(radio):
     return as_int(radio.link.view(["link"]).get("input.raw_keys"), 0)
 
 
-def _heard(radio, ear, what, seconds=ANSWER_S, during=None, start=None):
+def _heard(radio, ear, what, seconds=ANSWER_S, during=None, start=None, pct=90):
     """Ask whether `what` is heard: True once a key goes down within `seconds` (a person), or when the microphone hears
     the speaker EAR_DB over the room (ear, the bench microphone). start(): starts the sound, once the room is
     measured. during(): called every 1.5 s while waiting (a beep again); keys still held from the step before are let
-    go first."""
+    go first. pct: the percentile of the microphone's 50 ms windows that counts as the sound (a short sound repeated
+    fills only a few)."""
     if ear is not None:
-        return _mic_heard(ear, what, seconds, during, start)
+        return _mic_heard(ear, what, seconds, during, start, pct)
     end = time.monotonic() + 5
     while _keys(radio) != 0 and time.monotonic() < end:
         time.sleep(0.1)
@@ -76,7 +79,7 @@ def _levels(path):
     return A.db(np.sqrt((w ** 2).mean(axis=1)))
 
 
-def _mic_heard(mic, what, seconds, during, start):
+def _mic_heard(mic, what, seconds, during, start, pct=90):
     import numpy as np
     p, path = mic.start(ROOM_S)
     room = float(np.median(_levels(mic.finish(p, path))))
@@ -89,7 +92,7 @@ def _mic_heard(mic, what, seconds, during, start):
             during()
             nxt = time.monotonic() + 1.5
         time.sleep(0.1)
-    loud = float(np.percentile(_levels(mic.finish(p, path)), 90))
+    loud = float(np.percentile(_levels(mic.finish(p, path)), pct))
     heard = loud - room >= EAR_DB
     print(f"microphone, {what}: room {room:.1f} dBFS, sound {loud:.1f} dBFS ({loud - room:+.1f} dB, "
           f"{EAR_DB:g} needed): {'heard' if heard else 'not heard'} ({path})", flush=True)
@@ -148,7 +151,8 @@ def test_speaker_beep(ready, ear):
     if as_int(ready.link.view(["features"]).get("set.beep_level"), 0) == 0:
         skip("state", "beep level 0")     # no beep to hear, as in test_speaker.py
     with _loud(ready):
-        assert _heard(ready, ear, "a beep every 1.5 s", during=lambda: ready.link.beep("key")), "no beep heard"
+        # A 25 ms key beep every 1.5 s is in 8 or more of the 240 windows: their loudest 1 % is the beep
+        assert _heard(ready, ear, "a beep every 1.5 s", during=lambda: ready.link.beep("key"), pct=99), "no beep heard"
 
 
 @pytest.mark.feature("fm", "vfo_fm", owner="say whether the speaker plays the FM receiver's noise")
@@ -176,24 +180,24 @@ def test_speaker_fm_noise(ready, ear, pytestconfig):
 
 
 def _call_heard(radio, ear, sdr_bench, pytestconfig, what):
-    """A 20 superframe bench call on the DMR test channel (about 7 s, speech with --ambe) while the person listens."""
+    """A bench call of speech on the DMR test channel (the countdown, cut to what one key-up of the bench holds: 9 s
+    on a 10 s bench) while the person listens."""
     freq, cc, tg = (rig(pytestconfig, o) for o in ("dmr-freq", "dmr-cc", "dmr-tg"))
-    ambe = pytestconfig.getoption("--ambe")
-    if ambe:
-        ambe = sdr_bench.upload(ambe, "hil_speech.ambe")
+    cc, dst, private = radio.dmr_call_target(cc, tg)
+    ambe = sdr_bench.upload(sdr_bench.fit_speech(speech_file(pytestconfig, "--ambe", 9, long=True))[0],
+                            "hil_speech.ambe")
     res = {}
 
     def call():
         try:
-            sdr_bench.voice_call(freq, cc, tg, superframes=20, calls=1, ambe=ambe)
+            sdr_bench.voice_call(freq, cc, dst, private=private, superframes=20, calls=1, ambe=ambe)
         except Exception as e:  # noqa: BLE001 (reported below, after the answer)
             res["error"] = e
 
     t = threading.Thread(target=call, daemon=True)
     with sdr_bench.lease(), _loud(radio):
         try:
-            heard = _heard(radio, ear, what + (" (speech)" if ambe else " (the bench's test frames: a tone or silence)"),
-                           start=t.start)
+            heard = _heard(radio, ear, what + " (speech)", start=t.start)
         finally:
             if t.ident is not None:     # started: the person's or the microphone's wait began
                 t.join(60)

@@ -15,9 +15,10 @@
 // Bench knobs (docs/testing/md380-bringup.md): the tone's share of the PWM swing, and whether the analog path inverts
 // the waveform (DCS polarity only: a CTCSS tone does not care). The transmit path inverts: PC7 enters the oscillator's
 // tuning amplifier on its inverting input (hardware-md380.md 5.2), and D023N went out as D023I on air (2026-11-02).
-// 30 % gives 0.60 kHz of CTCSS deviation and about 0.72 kHz of DCS (2026-11-02)
+// The swing on a 12.5 kHz channel, twice that on a 25 kHz one: the tone enters the oscillator past the modem's
+// deviation setting. 30 % gave 0.60-0.65 kHz of CTCSS deviation, so 17 % gives about 0.37 kHz (narrow) and 0.74 (wide)
 #ifndef MD380_SUBTONE_PERCENT
-#define MD380_SUBTONE_PERCENT	30
+#define MD380_SUBTONE_PERCENT	17
 #endif
 #ifndef MD380_SUBTONE_RX_INVERT
 #define MD380_SUBTONE_RX_INVERT	0
@@ -141,7 +142,7 @@ bool md380_subtone_tx_tail(bool on)
 	return ok && (TIM3->CR1 & TIM_CR1_CEN) != 0;
 }
 
-void md380_subtone_tx_start(const subtone_t *tone)
+void md380_subtone_tx_start(const subtone_t *tone, bool wide)
 {
 	md380_subtone_tx_stop();
 	subaudio_kind_t kind = kind_of(tone);
@@ -152,7 +153,7 @@ void md380_subtone_tx_start(const subtone_t *tone)
 		pwm_setup();
 	}
 	uint32_t rate = timer_clock_hz() / PWM_PSC / (PWM_FULL + 1u) / TX_DIV;
-	subaudio_tx_init(&tx, rate, PWM_FULL, MD380_SUBTONE_PERCENT);
+	subaudio_tx_init(&tx, rate, PWM_FULL, (uint8_t)(MD380_SUBTONE_PERCENT * (wide ? 2u : 1u)));
 	subaudio_tx_start(&tx, kind, tone->value, MD380_SUBTONE_TX_INVERT != 0);
 	tx_count = 0;
 	TIM3->CCR2 = subaudio_tx_next(&tx);

@@ -301,11 +301,11 @@ Bank interrupt vectors: GPIO B = 46, GPIO A = 47, GPIO C = 49.
 | Offset | Use |
 |---|---|
 | 0x00 | write: command byte to the panel (RS low) |
-| 0x04 | write: data byte to the panel (RS high) |
-| 0x10 | configuration; RadioFoundry writes 0x303 |
+| 0x04 | write: data byte to the panel (RS high); read: one byte from the panel (RD strobed) |
+| 0x10 | write timing in controller clocks: bits 23:16 inactive after the strobe, 15:8 strobe low, 7:0 inactive before; reset value 0x010101. RadioFoundry writes 0x010303 |
 | 0x28 | bit 0 enable (set), bit 1 ready (poll until 1 after enabling) |
 
-The bus pins (CS, RS, WR, DB0–DB7) are handed to the controller by clearing IO_DIPLEX2 bits 3–7 and 9–18 (IO_DIPLEX2 &= 0xFFF80107). RD (PTC6) stays a GPIO held high; NRESET is GPIO 0x42. A short delay (a few cycles) after each byte is needed.
+The bus pins (CS, RS, WR, DB0–DB7) are handed to the controller by clearing IO_DIPLEX2 bits 3–7 and 9–18 (IO_DIPLEX2 &= 0xFFF80107). RD (PTC6) stays a GPIO held high; NRESET is GPIO 0x42. Bytes may follow each other with no delay: the controller paces back-to-back writes from the CPU (`platform/hrc7000/lcdc.c`). The cycle after the strobe holds the data past WR's rising edge (the panel's data hold time).
 
 ### 3.11 USB controller (present on the SoC, not usable on the DM-32UV)
 
@@ -414,7 +414,9 @@ PIC_MASK_1 for v ≥ 64.
 Level mode still acts on the line rising (measured with timer 6, source 6, through the debug link's SoC register
 access, debuglink.md 3.24): a rise while the source is masked sets its INT_ST bit and is delivered when it is unmasked;
 after the request is taken, a line still high does not interrupt again, unmasked and with the INT_ST bit still set,
-until it falls and rises. A handler must clear its device's cause, or the source stays silent (gotchas 2.9).
+until it falls and rises. A handler must clear its device's cause, or the source stays silent (gotchas 2.9). Clearing the
+INT_ST bit while the source is masked does not drop a held rise: the request is still delivered at the unmask
+(measured on the modem's system source, 29). A source left masked stays silent.
 
 Dispatch: all 64 user vectors (32–95) point at one common entry; it saves context, writes 0x04 to PIC_COW1, takes the
 vector number from PSR bits 23:16, subtracts 32 and calls through a 64-entry software table.
@@ -486,7 +488,7 @@ ground. Whether F1/F2 are routed anywhere on the DM-32UV board is unknown (3.11)
 | 0x28 | PTB8 | Keypad backlight | out | high = on |
 | 0x2B | PTB11 | PTT | in | low = pressed |
 | 0x2C | PTB12 | GPS power | out | **low = GPS on**, high = off |
-| 0x2E | PTB14 | Audio path select: mic to analog FM path vs to DMR codec | out | 1 = analog (FM TX), 0 = DMR; set at each TX start |
+| 0x2E | PTB14 | Audio path select: mic to analog FM path vs to DMR codec | out | 1 = analog (FM TX), 0 = DMR; set at each TX start, and 0 while APRS tones play in FM TX (9.1) |
 | 0x2F | PTB15 | FD6818 audio switch | out | 1 = the FD6818's audio output to the speaker and away from the C7000's ADC; 0 = the audio into the C7000 (DMR receive needs this) and the speaker on the codec (measured) |
 | 0x31–0x34 | PTB17–20 | Keypad columns 1–4 | in | low = key closed |
 | 0x35 | PTB21 | Audio power amplifier enable | out | high = on |
@@ -565,7 +567,14 @@ Two low scans in a row pass the key debounce, so a host polling the debug link c
 twice, on the bench. A real press holds the line low, which UART0 reads as a break or framing error, never as a good
 byte. So the key scan counts the pin low as PTT only once no good byte has arrived for 50 ms
 (`drivers/input/sharedptt`, `hrc_host_uart_last_rx`), and the pin has read low that way for 20 ms
-(`SHARED_PTT_HOLD_MS`). The diag line `ptt ign N` counts the low scans ignored.
+(`SHARED_PTT_HOLD_MS`) with no flagged character (`hrc_host_uart_line_errors`) in that time: each one starts the
+hold over. The diag line `ptt ign N` counts the low scans ignored.
+
+**Noise on the cable with the radio idle (issue #877).** 0x55 at 6000 baud, a 3 kHz square, while UART0 runs at 115200:
+every character is a framing error, never a good byte, so the quiet-time gate stays open. A 10 ms key scan is exactly 30
+cycles of the square and reads the same phase every time; when that is the low half, the pin reads low on every scan. As
+reported, that pressed PTT and aborted an APRS send before keyup in 2 of 4 runs (`input.ptt_downs` went up). The flagged
+characters are the tell: a held key gives one break (and bounce), then nothing.
 
 The hold is in time because scans aren't always 10 ms apart. With PPP up and the debug link polled over it, the input
 task ran late about 11 times a second and caught up with scans back to back. A logging build caught a press made by
@@ -628,8 +637,11 @@ The case's bezel hides the panel's edges: RadioFoundry's safe-area insets are 10
 was still clipped (measured in a half-resolution frame: 5 px left, 4 px right, 3 px top and 2 px bottom there).
 
 RadioFoundry drives the panel at full resolution in 16 colors: the core's frame buffer holds a 4-bit palette index per pixel
-(37.5 KB; RGB565 would take 150 KB), and each changed row goes out as RGB565 through the palette (`gfx.c`,
-`st7789_write_rows_indexed`).
+of the safe area inside the insets only (220 x 310, 34,100 B, where the whole panel would take 37.5 KB and RGB565 150 KB;
+`GFX_FB_SAFE_AREA` in `board.mk`, `hal_display_t.fb_safe_area`). Each changed row goes out as RGB565 through the
+palette into that window of the panel (`gfx.c`, `st7789_write_window_indexed`), and the insets are filled with the
+background color with the first frame and whenever the background changes (`st7789_fill`). Nothing is drawn in them.
+Screen captures (debug link, web page, screenshots) put them back in the background color.
 
 Reset: NRESET high, wait 120 ms, low, 120 ms, high, 120 ms. Then:
 
@@ -664,7 +676,8 @@ Inverse video is done by toggling 0x21 / 0x20 with 10 ms around it.
 ## 8. FD6818 RF transceiver
 
 Single-chip VHF/UHF transceiver; register-compatible in spirit with the RDA1846S/AT1846S family but with its own
-addresses for frequency and band. **No FD6818 datasheet is available**; the values are the ones that work on the radio.
+addresses for frequency and band. The values are the ones that work on the radio. The chip's datasheet doesn't match every register on this radio: its
+TX gain register (0x28) has no effect here, and the level that reaches the PA is in 0x36 (11.4).
 
 ### 8.1 Bus and timing
 
@@ -723,8 +736,9 @@ like an AGC/gain table).
 **Enter FM**: 30=0000, 13=037E, 47=6042, 7E=302E, 2B=C000, 43=3028, 07=0470, 07=21CE, 51=0000, 3F=0000,
 37=1F0F, 30=0000, 30=BFF1, 47=6042, 48=BBBF.
 
-**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBBF, 7E=B03F, 2B=0700, 43=4048, 78=6968,
-30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140.
+**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B03F, 2B=0700, 43=4048, 78=6968,
+30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140. 48 bits 3:0 (the AF level into the
+modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
 
 ### 8.3 Frequency, band, state, bandwidth
 
@@ -734,7 +748,7 @@ like an AGC/gain table).
 | Order | mute (0x30 = 0000), band select (0x1A and 0x40), 0x38, 0x39, bandwidth (0x43), state (0x30) |
 | State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Always go through idle between RX and TX |
 | Bandwidth 0x43 | 0x3028 = 25 kHz FM; 0x4008 = 12.5 kHz FM; **0x4048 = DMR** (12.5 kHz with bit 6 set) |
-| FM TX extra writes | 0x3F = 0000, 0x40 = 34EA, 0x37 = 1D0F before switching to TX (analog only) |
+| FM TX extra writes | 0x3F = 0000, 0x40 = 34EA, 0x37 = 1D0F before switching to TX (analog only); then 0x24 = 0000 (its receive value back at the next switch to RX) and, with a valid calibration, 0x40 = 0x3400 \| the band's TX deviation byte (calibration +0x1C UHF / +0xAB VHF, the `BF_ROW_REG40` row). 0x50 = 3B18 after the switch to TX, BB18 when the transmission ends |
 
 Band select by frequency (f in 10 Hz units; first matching row wins):
 
@@ -777,7 +791,9 @@ Receive sequences, in the radio's own order. CTCSS: 0x07 = the tone word, 0x07 =
 The C7000 does the FM modulation (two-point, `modem-hrc7000.md`) and makes the TX sub-audio. Receive tones come from
 the FD6818: the speaker switch (PTB15) takes the FD6818's audio away from the C7000's ADC in FM receive, so the C7000's
 detector hears nothing. The FD6818 detects on its own demodulated audio. RadioFoundry turns the FD6818's sub-audio off before
-FM TX because 0x51 b15 also enables its transmitter.
+FM TX because 0x51 b15 also enables its transmitter. Entering DMR turns the sub-audio off too (`fd6818_set_mode`), and
+on set-up B puts 0x2E / 0x2F back to the no-tone pair: an FM channel's receive tone left in 0x51 (0x9045) put the tone
+on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and counted (gotchas 3.19).
 
 ### 8.5 TX/RX switching, PA and LNA
 
@@ -804,18 +820,33 @@ hotspot's downlink, never aligned to it, and its bursts were not taken. The radi
 **Burst TX-on timing.** The per-burst RF task ([modem-hrc7000.md](modem-hrc7000.md) 3.1a) runs the TX-on at points
 counted from the RF TX interrupt. The interrupt comes 2.6 ms ahead of the lead point (`rf_tx_lead` = 26), so the first
 symbol is 3.45 ms after it. The PA keys up from the power cal table ([pa-keyup.md](pa-keyup.md)): the dead
-window is 1.5 ms on both bands. UHF is measured with `tools/bench/pa_cal.py` ([pa-keyup.md](pa-keyup.md) 6) over the
-air on the SDR bench and judged by its shape (`tools/bench/pa_shape.py`): dead zone 79.3 % of the low row's drive, knee
-500 µs, slope 1350 µs, the PA at 0.9 ms and a boost's end at 0.4 ms. Every level boosts. The four lower levels: -3 dB
-point 0.03-0.58 ms before the first symbol, under 1 dB over, 10-symbol mean and RMS within 0.5 dB of the level. The top
-level creeps: -3 dB at 0.12-0.16 ms before the first symbol, then its last 2 dB over about 2 ms (10-symbol mean -1.1 to
--1.2 dB). Its boost is at the 1.2 × top cap, and open-loop drives up to 3000 creep the same way, so the creep is the PA's
-own (the earlier set, knee 574 µs and slope 927 µs, left level 0 2 dB over and the three upper levels creeping).
-The set converted from the earlier form (dead zone 65 %, knee 650 µs, slope 600 µs) keyed the two top levels
-0.27-0.36 ms late. VHF is still that conversion (dead zone 65 %, knee 520 µs, slope 600 µs, the PA at 0.5 ms, a
-boost's end at 0.4 ms; the earlier form: one boost level, 1.2 × top, for a time per step, then a hold at 0.8 × d)
-and is untested on the radio. The measurements below were taken with the earlier form, whose knee was in drive
-counts × ms.
+window is 1.5 ms on both bands. The constants are fitted over the air on the SDR bench at the five levels in watts
+(11.4), at 137.0, 155, 173.975, 400.025, 440, 449.9, 470 and 479.975 MHz: no dead zone and no knee, so every level
+boosts to slope / (window − settle) of its own drive, 1.6 × on UHF (slope 1760 µs) and 1.5 × on VHF (1650 µs), at
+most 1.2 × the top level's, from 1.5 ms to 0.4 ms before the first symbol; the PA at 0.9 ms (UHF) and 0.5 ms (VHF).
+A boost is at least the lift, 2.15 × the knee (`lift_pm` 2150 on `ref` = `dm32_knee_drive`, 0.92 of the 500 mW
+level's drive, at the PA's turn-on, so the lift follows the turn-on over the band and from radio to radio). The
+figures below were measured with a fixed knee within 0.94-1.02 of this one. Only the 500 mW and 1 W levels are lifted.
+Without the lift, 1.6 × the 500 mW drive left the PA dark for the first 8-11 symbols of every burst (−42 to −45 dB at the
+first symbol, −1 dB point 1.8-2.3 ms after the first symbol; the first 2 ms from the first symbol −7 to −8 dB), and a repeater that
+heard the radio weakly lost the wake-up CSBK: 0 of 10 decoded, against 30 of 45 with the lift and 6 of 10 with the
+earlier lowest level (about 2 W) on the same bench. A plain step to the drive (no boost) is later still. The lift costs the overshoot of
+the PA loop's turn-on: once the output comes up at a low drive, the loop overshoots 2-3 dB and settles in about 1 ms,
+so the first 2 ms from the first symbol read +1.6 to +2.2 dB at 500 mW and +0.8 to +0.9 dB at 1 W (451.875 and 146 MHz),
+while the burst's mean stays within 0.4 dB of the call's median. No boost found puts the PA up by the first symbol at
+500 mW without that overshoot, and the lift takes the overshoot: a burst that starts strong and settles is decoded,
+while a late or weak start loses the burst's first symbols. At the levels of 11.4, at those frequencies and 432, 475, 144.01 and 147.99 MHz, the
+mean of a burst's first 2 ms from its −3 dB point is −0.25 to +0.38 dB from the burst's level from 2.5 W to 5 W, and
+the first burst is within 0.47 dB of the call's median (bursts spread 0.11 dB at most). The top level is at the cap and creeps: its first 2 ms
+read 0.2-0.9 dB under its level whatever the boost (a longer boost, window 1.58 ms and settle 0.3 ms, moved the top
+level 0.2 dB and put the lower levels up to 0.7 dB over). The set before (a dead zone at 79.3 % of the low row on UHF, 65 % on VHF) gave every level
+under the dead zone one boost, about twice its drive: the two lowest levels came up 1.0-3.0 dB over for their first 2 ms,
+and the middle levels sagged 0.2-0.6 dB. From 470 MHz up the PA loop is fast: the 1 W and 2.5 W levels peak
+1.6-5.0 dB over for a moment, and the adjacent channel power around a burst's start is −30 to −50 dBc (−44 to −65
+under 450 MHz and on VHF). Without the boost there and with a 0.5 ms ramp from the PA's point instead of a step, the
+peaks fell to 0.7-3.0 dB, but the first 2 ms of 2.5 W to the top came up 0.6-1.1 dB late and 479.975 MHz kept −27 to
+−36 dBc, so the boost stays. The measurements below
+were taken with the earlier form, whose knee was in drive counts × ms.
 
 | Point | Before the first symbol | What |
 |---|---|---|
@@ -967,7 +998,10 @@ burst's interrupt looked early against it. The first burst is now timed from the
 ([modem-hrc7000.md](modem-hrc7000.md) 3.1a); the `up` line's `f` is by how much. The PA
 drops at once, so it is switched off 0.3 ms after the last symbol's point (`off_after_us`): off at the point, the
 carrier was 5 dB down 0.2 ms before the last symbol's end and 10 to 28 dB down at its end, at every level. With
-the delay it holds to within 0.2 dB at the symbol's end and is off the air 0.17 to 0.44 ms after it. The switch moved earlier only
+the delay the carrier holds to within 0.2 dB at the symbol's end. From there the drive goes to 0, the PA loop takes the
+carrier down, and the PA select goes off 0.8 ms later (11.4, the PA ramps); the burst task sleeps on the board timer
+for those 0.8 ms (`hrc_rfburst_board_t.off` gets the wait), where a spin at the top priority took 1.3 % of the CPU from
+the codec. The switch moved earlier only
 on a split channel, where no inbound burst is heard on the TX frequency. On a simplex channel it is at 1.2 ms, after
 the inbound burst before ours, as an SFR needs (8.5, the simplex switch and SFR).
 
@@ -1152,7 +1186,7 @@ at low power and an SDR on the frequency:
 | Codec | the program flash's code window matched the `DM32.NRFB.01.050 program flash` profile's SHA-256 (`8d7f57eb...`, `codec-dm32.md`): a second radio with this build carries the same code there |
 
 Not checked on this radio: CTCSS or DCS on transmit or receive, battery save (the receiver sleep row), registers 0x3D
-and 0x0C read back by hand, and air band AM (which set-up B doesn't have yet, below).
+and 0x0C read back by hand, and air band AM.
 
 | | Classic section (set-up A, 8.2-8.8) | Newer section (set-up B) |
 |---|---|---|
@@ -1160,9 +1194,14 @@ and 0x0C read back by hand, and air band AM (which set-up B doesn't have yet, be
 | 0x37 | 0x1D0F / 0x1D1F / 0x1F0F / 0x1F1F | 0x9D1F (bit 15 set) |
 | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
 | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |
-| DMR 0x47 / 0x48 | 0x0140 / 0xBBBF | 0x6943 / 0xB2FD; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) |
-| 0x50 around each switch to TX | not written | FM: 0xBB20 before, 0x3B20 after (user: after only); DMR burst: 0x3B18 after (user: 0x3B20) |
-| 0x2E / 0x2F at each receive tune | not written | 0x8608 / 0x1890 with CTCSS, 0x9608 / 0x9890 with DCS or none |
+| DMR 0x47 / 0x48 | 0x0140 / 0xBBB8, with the modem's AF receive gain (RF_MODE bits 23:16) at 0x4C. With 8.2's 0xBBBF and the modem's default 0x26, a strong carrier put PHASE_OUT on its rails and DMR lost sync about 1 kHz off frequency, and at -40 dBm a carrier 2.5 kHz low was lost. These decoded every call from -2500 to +2500 Hz (the bench's limit) at -40 dBm, at 0.0-1.1 corrected bits per frame. On frequency they corrected about 0.05 bits per frame, against up to 0.3 before. In seven interleaved rounds each, these decoded 771 bursts in total and the earlier levels 781; the count varied more than that from one round to the next. The bench unit's reference sits about 250 Hz high, so its low edge has less margin | 0x6943 / 0xB2FF; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) on a repeater, but gave no sync at all from an MMDVM hotspot's MS bursts at -101 dBm; 0x48 bits 3:0 (the AF level into the modem) at 0xF took its calls (user, 3) |
+| 0x50 around TX | 0x3B18 after each switch to TX (FM, and each DMR burst), 0xBB18 when the transmission ends (b15 = TX audio mute, b9:0 the limit) | same |
+| 0x40 on FM transmit | 0x3400 \| the calibration byte | 0x3480 + the calibration byte |
+| 0x24 (tone decoder input selects) | 0 on FM transmit, the value before it back at the next switch to RX | same |
+| 0x7D | 0xE35E (receive digital gain b12:8 = 3; the low byte the analog mic step) | 0xE92C (receive digital gain 9; the same mic step, from a 1F 22 26 29 2C table where set-up A's is 16 18 1A 1C 1E) |
+| FD6818 GPIO 5 | not set | function 1: 0x33 b9 and b1 clear, 0x34 b7:4 = 1 |
+| 0x28 | not written | 0x0A40; in FM receive 0x0B40 while the squelch is open or APRS listens (the demodulator needs the audio with the squelch closed), 0x0A40 in transmit (b8 is documented read-only) |
+| 0x2E / 0x2F at each receive tune | not written | 0x9608 / 0x9890 with DCS, 0x8608 / 0x1890 with CTCSS or none |
 | HR_C7000 RF_MODE bit 15 (RX IQ invert) | set | clear (user; set: DMR syncs but decodes nothing usable). Clear: DMR decodes (user, 2) |
 | Receiver sleep (8.8) | 0x37 = 0x1D11 / 0x1D00, wake 0x1F1F, 0x1F0F | 0x37 = 0x9D17 (FM) / 0x9D00 (DMR), wake 0x9D1F (user: idle only) |
 | 0x0C bit 9 (synthesizer locked) on set-up A | set at every frequency tried, 136-520 MHz | never set (user; user, 2: the start-up check chose B) |
@@ -1177,9 +1216,10 @@ for 0x0C bit 9 to read set three times in a row, 1 ms apart (the bit can read se
 settles). No lock: set-up B the same way. Set-up B locks on both sections, so A goes first, and when B locks A is tried
 once more with 60 ms, so a slow lock on the classic section isn't taken for the newer one. Neither locking leaves
 set-up A and refuses every transmission. The diagnostics line `flash ... cal ... rf X` names the result: `A`, `B`, or `-` for
-neither. Set-up B has no AM receive yet (8.7 is set-up A's).
+neither. Air band AM uses the 8.7 writes on both sections; set-up B's FM words for 0x13 and 0x4A (0x03DF, 0x5430) go
+back when AM ends.
 
-With no receive tone RadioFoundry writes the DCS 0x2E / 0x2F pair, which is also the power-on 0x2F.
+With no receive tone RadioFoundry writes the CTCSS 0x2E / 0x2F pair.
 
 ## 9. Audio path
 
@@ -1187,12 +1227,14 @@ With no receive tone RadioFoundry writes the DCS 0x2E / 0x2F pair, which is also
 |---|---|
 | Mic | into the C7000 codec ADC (MIC input 2: CR_MIC2 bit 6 = 1) |
 | Mic routing switch | GPIO 0x2E: 1 = analog FM path, 0 = DMR path |
+| Programming cable's host-to-radio line | Reaches the codec ADC on the DMR path: a 3 kHz square (0x55 at 6000 baud) reads 18 dB over a quiet over. FM transmit shows almost nothing: squares of 500 Hz to 3 kHz on the line add at most about 25 Hz of deviation with 0x2E = 1, and nothing with 0x2E = 0 during APRS tones, the codec's microphone muted or not. The line is the PTT line too: the 6000-baud square reads as framing errors only, and the 10 ms key scan, in step with the square, can see the pin low on every scan. That made a PTT press before the shared PTT gate counted flagged characters (issue #877, 6.2) |
 | Speaker | codec DAC line out 2 (LINEOUT_CTRL bit 0, `line2out_en`) → speaker source switch GPIO 0x2F → audio PA (enable GPIO 0x35) |
 | Speaker source | 0x2F = 1: the FD6818's AF output (and the C7000's AF input disconnected: PHASE_OUT goes flat); 0x2F = 0: the codec line out, AF into the C7000. 0x2E is driven as its complement outside TX. The amplifier (0x35) goes off before 0x2F changes (measured) |
 | FM RX audio while APRS listens | 0x2F stays 0, so the C7000 hears the FD6818 with the squelch open or shut and copies its FM audio to the CPU (`modem-hrc7000.md` 8.5). An open squelch plays FM through the C7000's FM playback (AUDIO_CONTROL bit 6) and the codec line out (`boards/dm32/radio_dm32.c`, `speaker_source`) (measured) |
 | FM RX audio | the FD6818's AF output (0x47 = 0x0140) through 0x2F = 1 while the squelch is open. The C7000's FM playback (AUDIO_CONTROL bit 6, `fm_play_ctrl`) stays off: with 0x2F = 1 its AF input is disconnected. The C7000's sub-audio decode loses its input while the squelch is open (open question) (measured) |
 | DMR RX audio | CPU writes 160 bytes of decoded 8 kHz PCM to 0x180000A0 per 10 ms and sets AUDIO_CONTROL bit 5; PCM_rd interrupt (vector 59) asks for the next block; clear with INTERP_CLEAR bit 5 |
 | Beeps / prompts | 64 bytes (32 samples, low byte first, 8 kHz) at a time to the prompt FIFO 0x16000980 while AUDIO_CONTROL bit 31 (`ring_full_two`) is 0; enable with AUDIO_CONTROL bit 7 (`ring_play_ctrl`). high byte first sounds distorted (`modem-hrc7000.md` 8.4); not yet heard on this radio |
+| Amplifier users | the amplifier (0x35) is on while any user wants it (`amp()` in `boards/dm32/radio_dm32.c`): 0x01 receive audio (an open squelch), 0x02 speaker PCM (a beep, DMR or P25 voice), 0x04 the broadcast receiver, 0x40 the FM TX tone's sidetone. The debug link's `board.amp_users` ([debuglink.md](debuglink.md) 3.7, the `board` section) shows the bits in hex: 0x00 while nothing plays |
 
 ### 9.1 Internal audio codec registers (byte registers at 0x160009C0 + offset)
 
@@ -1217,10 +1259,19 @@ Values written at init; field meanings from the datasheet:
 | 0x30 | DR_ADC_AGC | 0x34 | AGC data byte |
 | modem 0x088 | LINEOUT_CTRL | 0x01 | line out 2 enabled |
 
-APRS AFSK transmit (measured on the SDR bench, 2026-10-16, a UHF test frequency, 25 kHz, lowest power, a canned frame through
-`hal_afsk_t.tx_start`): a valid FCS at every level tried, 29 flags of TX delay, twist about -1.1 dB, 14-15 degrees phase
-residual. Level 50 (PCM amplitude 2750) gives 3.1 kHz peak with 2.2 / 2.5 kHz mark / space deviation; level 75 gives
-4.5 kHz peak; PCM 5850 and up is limited at 5.1 kHz peak. Receive decodes off air. While AFSK receive runs, the
+Mic level at the vocoder (measured 2026-11-19, a person at the mic, an over through this radio's AMBE+2 encoder
+captured on an SDR and decoded in software): speech at -31 dBFS (rms of the loudest 30 % of 100 ms blocks), 13 dB
+under another maker's handheld's digital voice decoded the same way (-18 dBFS); clear, only quiet. The encoder reaches
+full scale (the bench's speech clip on DMR), so the level is lost in the mic path: GCR_ADCL's 11 dB, with no other
+gain. The board leaves the register as it is (it also feeds the VOX meter) and asks for 12 dB on the PCM before the
+AMBE+2 encoder, with the core's peak limiter (`hal_radio_t.mic_pcm_db`, [radio-features.md](radio-features.md) 3.6).
+Expected: about -19 dBFS; not yet measured on air.
+
+APRS AFSK transmit (measured on the SDR bench, a UHF test frequency, 25 kHz, lowest power): the tones go out with
+the microphone on the DMR path (0x2E = 0) and the codec's microphone muted. On the FM path (0x2E = 1) the microphone
+rode on the tones (#828). The FD6818's audio input takes the tones hot, with mark about 4 dB under space: PCM 435
+gives 3.1 kHz peak, 725 gives 4.7 kHz, and 1450 and up limit near 5.2 kHz peak. Level 50 is PCM 450, about 3.2 kHz
+peak with 1.8 / 2.9 kHz mark / space deviation. Receive decodes off air. While AFSK receive runs, the
 speaker plays FM through the HR_C7000 instead of straight from the FD6818. A flat transmitter at a strong level shows
 320-400 Hz 1-10 dB under the tones: 50-80 % decode with one demodulator path, 12 of 12 with both. Both paths take about
 6 % of the CPU at 8 kHz.
@@ -1230,8 +1281,8 @@ speaker plays FM through the HR_C7000 instead of straight from the FD6818. A fla
 For the USB audio design ([usb-audio.md](usb-audio.md) 2). Not measured.
 
 - **Host port**: the SoC's USB controller has no connector (3.11), so the host port is the programming cable's UART0
-  at 115200 baud (3.1). USB audio and the network personality are out; serial audio (USRP in SLIP frames) is the
-  transport.
+  at 115200 baud (3.1). USB audio and the network personality are out. Serial audio (USRP over the link) would be the
+  transport, but its PCM needs more than 115200 baud carries: `NET_USRP` is not written for this radio.
 - **DMR**: the SoC's mic and speaker PCM buffers feed the CPU's AMBE codec, as on the STM32 radios
   ([modem-hrc7000.md](modem-hrc7000.md) 1, 6.2).
 - **FM**: the C7000's FM block demodulates receive audio and plays it through the codec DAC (AUDIO_CONTROL bit 6), and
@@ -1321,9 +1372,164 @@ Read three pieces into a 0x175-byte working image:
 | PA drive points for a TX frequency f | VHF table base 136 MHz, step 9.5 MHz (136, 145.5, 155, 164.5, 174); UHF base 400 MHz, step 17.5 MHz (400, 417.5, 435, 452.5, 470). idx = (f − base) / step capped at 4, linear interpolation to the next point; at idx 4 extrapolate with 2·v4 − v3; clamp 0..4096. f < 136 MHz: VHF point 0, no interpolation. UHF is f > 280 MHz |
 | Power levels | low L, mid M, high H from above. Level 0 = 0.90·L; 1 = L; 2, 3 = L + (M − L)·f1, f2; 4 = M; 5, 6, 7 = M + (H − M)·f3, f4, f5; 8 = H; 9 = user value; clamp 4095 |
 | Fractions f0..f5 | VHF 0.90, 0.41, 0.76, 0.34, 0.60, 0.81; 220 MHz 0.90, 0.42, 0.75, 0.31, 0.55, 0.78; UHF 0.90, 0.43, 0.74, 0.27, 0.51, 0.75 |
-| Fallback without calibration | DAC B = 1408 for every level; SIG_CENTER = 0x6D6C0000, RF_MOD_BIAS_CTRL = 0x01F0FFFF  |
+| Fallback without calibration | DAC B = 1408 (the levels without calibration: 11.4); SIG_CENTER = 0x6D6C0000, RF_MOD_BIAS_CTRL = 0x01F0FFFF  |
 
 For a UHF frequency below 400 MHz an unsigned subtraction gives idx 4. Clamp to 0.
+
+### 11.4 Power levels
+
+RadioFoundry has five levels: 500 mW, 1 W, 2.5 W, 5 W, and the high row H at the top (8 W on UHF, 9 W on VHF). The
+lower four are the same power on both bands. The drives are in `boards/dm32/power_levels.h`
+(`dm32_floor_drive`, `dm32_level_drive`), on the rows of 11.3 with one change: past the last point (470 MHz) the rows
+are held at that point, not extrapolated (`bf_cal_power_held`). Extrapolated, the falling low row put the two lowest
+levels at 479.975 MHz at 639 and 790, where the PA gives nothing.
+
+| Level | UHF drive | VHF drive |
+|---|---|---|
+| 500 mW | 1 W's drive less a third of the step from 1 W to 2.5 W (0.370 · H) | the same (about place 696) |
+| 1 W | 0.418 · H | place 782 (0.782 · L) |
+| 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
+| 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
+| 8 W (UHF), 9 W (VHF) | H | H |
+
+A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
+to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
+every level, because the factory calibration puts each radio's rows at the same powers.
+
+- **The lowest level is extended down from 1 W and 2.5 W** (`dm32_floor_drive`): 1 W's drive less a third of the step
+  from 1 W to 2.5 W, on each radio's own rows. The output is not linear in the drive. Swept top-down in 10-count steps,
+  the output falls off a cliff (under 0.2 W within 10-20 counts) at 820-934 counts, and above the cliff the output bends
+  upward: √P is close to a straight line from 0.3 W to 2 W. A straight line in P through 1 W and 2.5 W therefore puts
+  0.5 W high, at 0.60-0.74 W, and 82-184 counts over the cliff. A curve that hits 0.5 W (√P through the same two drives,
+  0.43-0.58 W) sits only 21-112 counts over the cliff, 21 at 155 MHz: 0.5 W itself lies just over the cliff there.
+  The cliff moves from radio to radio, so the lowest level keeps the margin and reads up to 1.7 dB over 500 mW. On UHF
+  the cliff is 0.31-0.32 · H at every frequency, so the cliff follows the rows, and so does the extended drive.
+- **Why not a fixed drive.** Under the turn-on the PA gives nothing; for the next 25-50 counts the PA comes on and
+  creeps (a key-up there reads 0.3-2 dB under its final power for 130 ms; a 20 ms pulse reads 2 dB under a 100 ms one
+  within 60 counts of the cliff, 0.3 dB elsewhere). The lowest stable output is 0.30-0.46 W on UHF and
+  0.22-0.60 W on VHF, so 100, 200 and 250 mW are not stable everywhere and the lowest level is 500 mW. An earlier
+  lowest level was a fixed drive (1085 at 400 MHz falling to 877 at 480; 925 on VHF), 20-130 counts over one radio's
+  stable edge: 89 counts over the cliff at 440 MHz, 61 at 155 MHz. The turn-on moves from radio to radio with the
+  PA's gain, and the rows move with it: another radio's factory rows are 500-900 counts higher than those of the
+  radio measured here (L 2160-2304 on UHF against 1200-1712). A fixed drive that is over one radio's turn-on can be
+  in another's creep or under its turn-on, and in DMR the PA turns on again for every burst.
+- **Not from L and M on UHF.** The low row doesn't follow the PA there: fitted at each frequency, L reads 1.5-2.6 W
+  and M 4.2-5.0 W, and the line through them put 0.5 W at −0.8 to +1.3 W. 1 W and 2.5 W as parts of H read within
+  0.6 dB, so the line through them is the one extended.
+- **UHF on H, VHF on L and M.** On UHF the low row doesn't follow the PA: as places on the rows, 1 W and 2.5 W were
+  1.0-1.6 dB off over the band at best; as parts of H, 0.6 dB. On VHF the places are within 0.5 dB.
+- **Without calibration** the levels take the rows the levels were measured on (H 2912 on UHF; L 1360, M 1840 on
+  VHF) and are capped at the fallback drive (1408, about 2 W, 11.3), the most an uncalibrated radio was given before
+  (`dm32_level_drive_at`): 500 mW is 1076 at 440 MHz and 946 at 155 MHz, 1 W 1217 and 1064, and 2.5 W, 5 W and the
+  top level are 1408.
+
+Measured on one radio, FM, into a dummy load: a receiver through a 60 dB pad, its readings set by the top level's
+wattmeter reading at each frequency (the path is flat within 0.3 dB against the wattmeter), watts:
+
+| MHz | 500 mW | 1 W | 2.5 W | 5 W | Top |
+|---|---|---|---|---|---|
+| 400.025 | 0.60 | 0.95 | 2.35 | 4.79 | 8.25 |
+| 432 | — | 1.15 | 2.89 | 5.65 | 8.47 |
+| 440 | 0.70 | 1.08 | 2.71 | 5.38 | 8.14 |
+| 449.9 | — | 0.87 | 2.28 | 4.75 | 7.64 |
+| 470 | — | 0.86 | 2.27 | 4.84 | 7.49 |
+| 475 | — | 0.96 | 2.49 | 5.19 | 7.17 |
+| 479.975 | 0.74 | 1.06 | 2.69 | 5.26 | 6.27 |
+| 137 | 0.70 | 1.01 | 2.35 | 4.48 | 8.22 |
+| 144.01 | — | 0.91 | 2.31 | 4.65 | 9.35 |
+| 147.99 | — | 0.96 | 2.47 | 5.04 | 9.00 |
+| 155 | 0.66 | 1.14 | 2.89 | 5.80 | 8.40 |
+| 173.975 | 0.66 | 0.98 | 2.47 | 5.51 | 9.38 |
+
+The 500 mW column is the extended drive from the sweeps (0.5 ms envelope blocks of 100 ms pulses, set by the
+2.5 W reading); — is not swept. The UHF 2.5 W part is 0.563 · H; at 0.584 the level read 0.03 to 1.05 dB high (mean
++0.47 dB), at 0.563 −0.42 to +0.63 dB (mean +0.04 dB). DMR bursts
+read the same as FM within 0.1 dB, and spread 0.11 dB at most.
+
+**The PA ramps.** DAC B moves in two parts on the shared APC ramp's curve (`core/radio/apc_ramp.h`), with the PA
+selected. The crawl runs between a part of the knee and the knee (or the level's own drive, when lower): the PA's
+turn-on lies between them. The knee is 0.92 of the lowest level's drive (`dm32_knee_drive`): swept, the turn-on is
+0.83-0.91 of that drive, and 0.92 puts the knee within 0.94-1.02 of the fixed knee the edges below were measured with.
+The key-up's start (90 % of the knee) is at or under the swept turn-on at every swept frequency, and the key-down's end
+(80 %) under it. The rise runs between the knee and the level's drive. The constants are in
+`boards/dm32/power_levels.h`.
+
+| Edge | Ramp | Then | Time |
+|---|---|---|---|
+| FM key-up | the PA select, 90 % of the knee, the crawl in 60 steps of 250 µs, the rise in 30 of 100 µs | the level's drive | 18 ms |
+| FM key-down | the rise down in 40 steps of 100 µs, the crawl down in 60 of 100 µs to 80 % of the knee, then to 0 in 20 of 100 µs | 0.3 ms for the PA loop's low-pass, the PA select off | 12.3 ms |
+| DMR burst end | 0.3 ms after the last symbol's point (8.5): the drive to 0, the PA select still on | the PA select off 0.8 ms later | 1.1 ms |
+
+The limits are those of ETSI EN 300 113 V3.1.1: the adjacent channel transient power at most 50 dB under the carrier
+for 12.5 kHz channels and 60 dB for 20 and 25 kHz (clauses 7.9.4.2.1 and 7.9.4.2.2, without the need to be under
+−27 dBm, which every level is above), an attack time of at most 25 ms (7.7.3) and a release time of at most 20 ms
+(7.8.3). A DMR burst's edges also sit in the 1.5 ms ramp regions of the burst's power mask (ETSI TS 102 361-1 clause
+10.2.3.1.1, figure 10.3). The measurement follows clause 7.9.3: the SDR bench's receiver behind a 60 dB pad, the
+adjacent channel filter of annex C in software (−6 dB 4.25 kHz from the adjacent channel's center, −26 dB at 5.25 kHz,
+−90 dB from 6.6 kHz; 8 kHz for 25 kHz channels), the peak of 20 µs averages over each edge against the carrier
+through the same filter, the worse side, at least 4 key-ups (FM) or 16 bursts (DMR) a level. The carrier is
+unmodulated for FM. DMR can't be, so the DMR figures include the modulation. Worst edge at the five levels, dBc:
+
+| MHz | FM key-up | FM key-down | FM 25 kHz key-up | FM 25 kHz key-down | DMR burst start | DMR burst end |
+|---|---|---|---|---|---|---|
+| 400.025 | −54.4 to −57.6 | −57.2 to −60.4 | | | −38.9 to −44.7 | −30.6 to −54.8 |
+| 440 | −56.0 to −60.7 | −55.5 to −61.2 | −53.9 to −57.4 | −55.5 to −57.7 | −29.6 to −42.4 | −33.4 to −43.1 |
+| 470 | −55.9 to −59.9 | −55.5 to −59.4 | | | −15.0 to −34.2 | −24.5 to −50.3 |
+| 475 | −57.2 to −58.7 | −57.7 to −60.7 | | | −13.4 to −30.4 | −27.7 to −50.9 |
+| 479.975 | −52.6 to −55.8 | −56.7 to −60.1 | −52.7 to −56.1 | −53.1 to −57.0 | −13.0 to −18.8 | −27.0 to −51.3 |
+| 137 | −59.6 to −62.1 | −59.2 to −61.0 | | | −37.1 to −45.2 | −30.8 to −50.0 |
+| 155 | −59.0 to −61.5 | −59.6 to −62.0 | −56.3 to −57.9 | −56.7 to −57.9 | −32.5 to −44.7 | −27.1 to −53.2 |
+| 173.975 | −55.9 to −59.9 | −58.5 to −61.8 | | | −31.5 to −43.1 | −19.7 to −45.3 |
+
+In each DMR range the low figure is the top level, the high one 500 mW.
+
+Every 12.5 kHz FM edge meets −50 dBc. At 25 kHz the edges read −53 to −58 dBc, against −60. The steady carrier
+reads −50 to −54 dBc on the same peak measure there (−51 to −57 dBc at 12.5 kHz): the edges are no higher than the
+carrier's own adjacent channel noise, and the average adjacent channel power of the steady carrier is −59 to −70
+dBc. Before these ramps (crawl and rise in 50 µs steps, 5 ms each way) the FM key-up read −17 to −30 dBc at 2.5 W
+and over at 479.975 MHz and the key-down −34 to −45 dBc at 400.025 MHz.
+
+- **Why the crawl is long.** DAC B is the PA loop's set point. Under about 0.5 W the loop barely sees the output, so
+  through a short crawl the loop's control winds up while the PA is dark, and when the PA turns on the carrier comes up
+  in 0.1-0.2 ms. A 2 ms wait for the synthesizer before the PA select changed nothing. Lengthening the crawl is what
+  helps: with 200 µs steps a 12 ms crawl read −49 to −53 dBc at 479.975 MHz and a 3 ms one −25 to −50; the rise's
+  length matters little. Starting the crawl at 90 % of the knee instead of 80 % gained 2-3 dB.
+- **Why the key-down goes on to 0.** At 400.025 MHz 80 % of the knee still gave about −12 dB of the 2.5 W level's
+  output, and the step to 0 from there put the adjacent channel 45 dB under the carrier at every level.
+- **A DMR burst's start** misses −50 dBc at every frequency and level (table): −13 dBc at the top levels at the top of
+  the UHF band, −30 to −45 dBc elsewhere. The PA comes up within 40 µs of its turn-on (the loop has
+  wound up while dark), with the carrier pulled up to 13 kHz at 479.975 MHz. Each lever was tried at 479.975 MHz, all
+  within the mask's 1.5 ms: no boost with a 0.8 ms raised-cosine drive ramp from 0 (−8 to −21 dBc); the PA selected
+  between bursts with the drive parked at 80 % or 95 % of the knee (−10 to −27; the output stays dark through the ramp,
+  then rises 44 dB in 40 µs); raised-cosine boost and drive points over 0.3-0.6 ms (−9 to −24); the FD6818 to TX 0.5 ms
+  earlier (−10 to −29); the FD6818's 0x36 level up its 17 values from 0x38 (−4 to −19, with 9.5 dB of overshoot at
+  500 mW). None reached −50 dBc: the PA loop's response to its turn-on is faster than the mask's ramp region allows to
+  shape, and the loop has no input but DAC B. The burst's start stays as 8.5 describes.
+- **A DMR burst's end** meets −50 dBc at 500 mW at most frequencies and misses at 1 W and over (table; the old ramp,
+  0.5 ms of drive down and then the PA select off, read −14 to −36). The loop's own fall with the drive at 0 is fast
+  at 1 W and under (about 40 dB a millisecond) and slow at the top levels (5-12 dB in 0.8-1.3 ms at 8 W, 440 MHz),
+  so the PA select still cuts a carrier 5-12 dB down there. A ramp of the drive in that time left the carrier 1-3 dB
+  down, so the cut came from higher. Starting the fall 0.7-1 ms before the last symbol's point, with the PA select
+  off 1.6 ms after the point, read −40 to −41 dBc at 8 W and 5 W, −47 at 2.5 W and −56 at 500 mW at 440 MHz: better,
+  but short of −50 at the top levels and with the last symbols up to 3 dB down, so that timing isn't used. Holding
+  the carrier longer leaves the mask.
+- **The FD6818's own output level is no second lever.** Under the PA loop's knee the drive has no control, so the
+  FD6818's transmit registers were tried as a second one, each written over the debug link during a key-up at
+  479.975 MHz. 0x28 (all 16 bits, 0x0000 to 0xFFFF; the radio's value is 0x6B38) and the PA bias word 0x19 (bits 3:0)
+  change the output by less than 0.05 dB at 500 mW, under the knee (drive 860) and at the top level. The driver enable,
+  0x30 bit 3 (0xC1FE to 0xC1F6), cuts the carrier by 49 dB. 0x36 (0x003F after power-on) sets the level that reaches
+  the PA: at the top level its bits 2:0 take the output down 11.6 dB in steps of 0.3 to 3.8 dB. At 500 mW the output
+  falls off a cliff, as for the drive: 0x3C reads −0.5 dB, 0x27 −1.5 dB, 0x34 −3.6 dB, 0x26 −5.1 dB, 0x2C −13.9 dB,
+  0x1E −22.7 dB, 0x38 −43.8 dB. Each write of 0x36 also moves the carrier about 1.7 kHz. A ramp of 0x36 through
+  those 17 values made every edge worse, FM and DMR. The ramps stay on DAC B alone, and 0x36 stays 0x003F.
+- **The other slot.** A DMR burst now ends 0.8 ms later than with a cut at once, so the receiver comes back 0.8 ms
+  later. With the simplex repeater (SFR) and split duplex HIL tests on a bench hotspot (`test_sfr_standalone`,
+  `test_hotspot_sfr`, `test_split_duplex`), the radio repeated 32 bursts with none lost and decoded both slots in
+  each receive mode, and the split tests that time the other half (`test_split_align`, `test_split_rx_half_labels`,
+  `test_split_tx_sched`) pass. The two-frequency repeater tests (`test_dmr_repeater_slots`,
+  `test_dmr_repeater_keyup`, `test_dmr_tx_split_repeater`) fail the same way on the firmware before the ramps: the
+  bench repeater heard none of the radio's inbound bursts on either build.
+- Not measured yet: a low battery and other radios.
 
 ---
 
@@ -1509,16 +1715,16 @@ Runs on a radio: `docs/testing/dm32-bringup.md` is the bring-up checklist and li
 |---|---|---|
 | Image | linked at 0x0300C000, crt0 (`Reset_Handler`) is the first byte; wrapped with `tools/serial_loader.py --wrap` for the Baofeng updater | `boards/dm32/memory.ld`, `platform/hrc7000/crt0.S` |
 | Program flash | app 0x0300C000..0x030E8000 (880 KB); codec slot 0x030E8000..0x03100000, filled only on the user's machine by `tools/hrc7000_codec.py` | `boards/dm32/memory.ld` |
-| SRAM | one region, 0x10000..0x43A00 (211,456 B): vector table (VBR = 0x10000), RAM code (interrupt entry, clock set-up, the DMR slot engine and the board's DMR glue), `.ram_lo` (the state the core marks `RFOUNDRY_CPU_RAM`, the zeroed state of the radio task, APRS, hotspot rings and DMR data buffers, and the interrupt stack), data, bss (RTOS heap inside, the network buffers) and the start-up stack. 0x43A00..0x58000 (83,456 B) is the codec window and is not linked. See 17.1 | `boards/dm32/memory.ld`, `platform/hrc7000/common.ld` |
+| SRAM | one region, 0x10000..0x43A00 (211,456 B): vector table (VBR = 0x10000), RAM code (interrupt entry, clock set-up, the DMR slot engine and the board's DMR glue), `.ram_lo` (the state the core marks `RFOUNDRY_CPU_RAM`, the zeroed state of the radio task, APRS, hotspot rings and DMR data buffers, and the interrupt stack), data, bss (the network buffers), and the RTOS heap last, whose top 2 KB is the start-up stack until the scheduler runs. 0x43A00..0x58000 (83,456 B) is the codec window and is not linked. See 17.1 | `boards/dm32/memory.ld`, `platform/hrc7000/common.ld` |
 | Modem SRAM | 0x18000000..0x1800013F PCM buffers; 0x18000E48..0x18003E38 the codec's tables (copied at first use); 0x18004F90..0x18007EF0 `.modem_bss`, the cold state the core marks `RFOUNDRY_COLD_RAM` (17.1); 0x18007EF0..0x18008000 the crash log | `platform/hrc7000/audio_pcm.c`, `platform/hrc7000/vocoder.c`, `boards/dm32/memory.ld`, `platform/hrc7000/crash_hrc.c` |
 | Clocks | XIP quad mode and divider (1.1 steps 2-3) always; the rest of 1.1 only when the bootloader left the system clock on the oscillator; watchdog off (then `main()` starts it, [watchdog.md](watchdog.md)); cache as 1.3 | `platform/hrc7000/clock.c` |
 | Interrupts | PIC sources 0-63 as vectors 32-95 (assumed vectored), level mode, one level, never nested; EOI by writing 0x04 to 0x17000010 in the common entry | `platform/hrc7000/irq.c`, `freertos/portasm.S` |
 | Timers | 1: RTOS tick (1 kHz); 2: free-running cycle clock (microseconds, `hal_millis`); 3: DMR PA one-shot; 4: APRS AFSK, tops up the prompt FIFO every 2 ms while sending | `platform/hrc7000/time.c`, `platform/hrc7000/dmr_glue.c`, `platform/hrc7000/hrc_afsk.c` |
 | RTOS | FreeRTOS, port from the T-HEAD CK802 one: 17-word frame (r0-r13, r15, PSR, PC), switch at interrupt exit or by `vPortYield` | `platform/hrc7000/freertos/` |
 | Host link | UART0 115200 (divisor 46): debug link, CPS, MMDVM hotspot, PPP. Receive by interrupt into a 1,024-byte ring, transmit by polling. No USB: the radio has no USB data port (the USB-C socket is on the battery pack and only charges it; 3.11), so `CONFIG_USB=n`, `CONFIG_HOSTLINK=y` | `platform/hrc7000/uart.c` |
-| Display | 240x320 in 16 colors (a 37.5 KB frame buffer of palette indexes); MADCTL 0xC0, inversion on | `boards/dm32/display_dm32.c`, `drivers/display/st7789` |
+| Display | 240x320 in 16 colors (a 33.3 KB frame buffer of palette indexes for the 220x310 safe area); MADCTL 0xC0, inversion on | `boards/dm32/display_dm32.c`, `drivers/display/st7789` |
 | Keys | matrix 5x4 on LCD DB0-DB4 / GPIO 0x31-0x34 under the LCD bus lock; SK1 / SK2 as column-to-ground keys; encoder on the GPIO B interrupt (B edges, acked); every other input without interrupts | `input_dm32.c`, `drivers/input/keymatrix` |
-| Data flash | SPI0 + manual CS; any JEDEC ID with a known capacity (GD25Q128, Puya, Boya); writes and erases below 0x700000 refused. The core's areas (`hal_flash_map_t`): open-firmware EEPROM image 0x700000, settings ring 0x711000 (8 sectors), journal 0x719000 (2 sectors), open-firmware flash image 0x720000 to 0xF00000, native codeplug 0xF00000 (1 MB); no calibration window, no TFTP staging area | `flash_dm32.c` |
+| Data flash | SPI0 + manual CS; any JEDEC ID with a known capacity (GD25Q128, Puya, Boya); writes and erases below 0x700000 refused. The core's areas (`hal_flash_map_t`): open-firmware EEPROM image 0x700000, settings ring 0x711000 (8 sectors), journal 0x719000 (2 sectors), satellite snapshots 0x71B000 (3 sectors, when `CONFIG_SATELLITE_TLE=y`), open-firmware flash image 0x720000 to 0xF00000, native codeplug 0xF00000 (1 MB); no calibration window, no TFTP staging area. The last two gap sectors, 0x71E000-0x71FFFF, are the stub's 8 KB data-flash write-test range | `flash_dm32.c` |
 | Calibration | 11, read only; a decoded copy at 0x710000 as a fallback; UHF below 400 MHz clamps to the first point | `drivers/cal/baofeng/baofeng_cal.c` |
 | Radio | FD6818 bit-banged (each frame with interrupts off: the DMR interrupts switch it per burst); C7000 FM and TX sub-audio, FD6818 RX sub-audio; PA drive on DAC B from the calibration | `radio_dm32.c`, `drivers/rf/fd6818`, `drivers/modem/hrc7000` |
 | DMR | the HR_C7000 slot engine behind `hal_dmr_modem.h` (`modem-hrc7000.md` 3, 5, 6); FD6818 idle -> TX at the RF TX interrupt, PA keyed 28 ms after each burst is armed, off at the first tick 20 ms after the RF TX interrupt | `drivers/modem/hrc7000/hrc7000_dmr.c`, `platform/hrc7000/dmr_glue.c`, `boards/dm32/radio_dm32.c` (the RF and PA hooks) |
@@ -1536,7 +1742,7 @@ initializer (both are `NOLOAD`: an initial value would be dropped).
 |---|---|
 | `.vectors`, `.ramfunc` | the vector table (512 B) and the RAM code: interrupt entry, clock set-up, the DMR slot engine and the board's DMR glue |
 | `.ram_lo` | the `RFOUNDRY_CPU_RAM` state (radio task, APRS, hotspot rings, DMR data) and the 2 KB interrupt stack |
-| `.data`, `.bss` | frame buffer 40 KB, RTOS heap 33 KB (every task stack and queue; `boards/dm32/freertos_board.h`), vocoder states 13 KB, the network buffers (TCP connections, the network personality's packets and frame, the gateway's bursts and frame), 2 KB start-up stack |
+| `.data`, `.bss`, `.rtos_heap` | frame buffer 33.3 KB, vocoder states 13 KB, the network buffers (TCP connections, the network personality's packets and frame, the gateway's bursts and frame); then the RTOS heap, 33 KB (every task stack and queue; `boards/dm32/freertos_board.h`), last, with the start-up stack in its top 2 KB until the scheduler runs (`platform/hrc7000/common.ld`) |
 | `.modem_bss` (modem SRAM 0x18004F90..0x18007EF0, 12,128 B) | the `RFOUNDRY_COLD_RAM` state: the storage sector buffer (4 KB) and the open-firmware CPS request (2 KB); 5,984 B left |
 
 `.modem_bss` is a separate region (`MODEM_BSS` in `boards/dm32/memory.ld`) in the SRAM shared with the modem. It holds

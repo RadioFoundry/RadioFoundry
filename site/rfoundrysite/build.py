@@ -161,8 +161,10 @@ class Site:
 		for b in self.boards:
 			r = {k: b[k] for k in ("id", "name", "maker", "model", "also", "kind", "order", "status", "bands",
 					       "power", "gallery", "cpu", "display", "docs", "flash", "backup", "unsupported",
-					       "unsupported_reasons", "not_written", "not_written_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
+					       "unsupported_reasons", "not_written", "not_written_reasons", "unconfirmed", "unconfirmed_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
 					       "clock", "variants", "variant_pattern", "variant_check")}
+			if b.get("variant_boards"):
+				r["variant_boards"] = b["variant_boards"]
 			r["support"] = docsmod.plain(b["summary"])
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
 			r["frame_image"] = "static/img/radios/%s-frame.svg" % b["id"]
@@ -224,8 +226,9 @@ class Site:
 		with open(p, "w", encoding="utf-8") as f:
 			f.write(text)
 
-	def page(self, lang, rel, title, content, page_class, description="", scripts="", nav="", footer=""):
-		"""A page of the site: rel is its path inside the language's tree; footer goes above the site footer's line."""
+	def page(self, lang, rel, title, content, page_class, description="", scripts="", nav="", footer="", styles=""):
+		"""A page of the site: rel is its path inside the language's tree; footer goes above the site footer's line.
+		styles: stylesheet links ahead of the site's own, so site.css overrides them"""
 		prefix = self.i18n.prefix(lang)
 		full = prefix + rel
 		depth = full.count("/")
@@ -251,7 +254,7 @@ class Site:
 			alternates += '<link rel="alternate" hreflang="x-default" href="%s">\n' % html.escape(page_url(self.i18n.default))
 		ctx = {"lang": lang, "dir": meta.get("dir", "ltr"), "title": title, "root": root,
 		       "home": root + prefix, "content": content, "page_class": page_class,
-		       "description": description or self.i18n.t(lang, "site.tagline"), "scripts": scripts, "footer": footer,
+		       "description": description or self.i18n.t(lang, "site.tagline"), "scripts": scripts, "styles": styles, "footer": footer,
 		       "languages": langs, "alternates": alternates, "og_locale": meta.get("locale", lang).replace("-", "_"),
 		       "git": self.git, "assets": self.asset_version, "version": self.version, "built": self.built,
 		       "built_at": self.built_at, "built_iso": self.built_iso, "git_full": self.git_full,
@@ -281,9 +284,10 @@ class Site:
 
 	def has_screen(self, board, name):
 		"""The board's build shows this gallery screen: its gallery has the shot and the full build has every switch
-		the screen needs."""
+		the screen needs; a screen with "knobs" (a knob per side, which no switch says) only on a board with as many."""
 		s = self.screen(name)
-		return name in board["screens"] and s is not None and all(x in board["config"]["full"] for x in s["needs"])
+		return (name in board["screens"] and s is not None and all(x in board["config"]["full"] for x in s["needs"])
+			and board.get("knobs", 1) >= s.get("knobs", 1))
 
 	def screen_caption(self, lang, name):
 		page, _, color = name.partition("__")
@@ -322,10 +326,22 @@ class Site:
 		rows = "".join("<li><code>%s</code> %s: <b>%s</b>%s</li>" % (
 			html.escape(v["code"]), html.escape(v["name"]), html.escape(state(v)),
 			" " + html.escape(v["notice"]) if v.get("notice") else "") for v in b["variants"])
+		# "How do I identify my hardware version?": a dialog (site.js data-dialog) with how to read the code, each
+		# variant's identify line and the flasher's Auto-detect
+		ids = "".join("<dt>%s: %s</dt><dd>%s</dd>" % (html.escape(v["code"]), html.escape(v["name"]),
+			html.escape(v.get("identify") or self.t(lang, "flash.identify.no_text"))) for v in b["variants"])
+		dlg_id = "identify-" + b["id"]
 		return ('<div class="radio-variants"><h3>%s</h3><ul class="small">%s</ul>'
-			'<details class="small"><summary>%s</summary><p>%s</p></details></div>'
-			% (html.escape(self.t(lang, "radio.variants_title")), rows, html.escape(self.t(lang, "radio.variant_how")),
-			   html.escape(b["variant_check"] or "")))
+			'<p class="small"><button type="button" class="link-button" data-dialog="%s">%s</button></p>'
+			'<dialog class="confirm" id="%s" aria-labelledby="%s-title"><h2 id="%s-title">%s</h2><p>%s</p>'
+			'<dl class="kv-list">%s</dl><p>%s</p><div class="confirm-actions">'
+			'<a class="btn" href="{{home}}flash/index.html#radio=%s">%s</a>'
+			'<button type="button" class="btn btn-primary" data-dialog-close>%s</button></div></dialog></div>'
+			% (html.escape(self.t(lang, "radio.variants_title")), rows, dlg_id,
+			   html.escape(self.t(lang, "flash.identify.link")), dlg_id, dlg_id, dlg_id,
+			   html.escape(self.t(lang, "flash.identify.title")), html.escape(b["variant_check"] or ""), ids,
+			   html.escape(self.t(lang, "radio.identify_detect")), html.escape(b["id"]),
+			   html.escape(self.t(lang, "radio.identify_detect_go")), html.escape(self.t(lang, "flash.identify.close"))))
 
 	def board_note(self, lang, b):
 		"""A board's line for visitors: board.toml [status] summary. A catalog may translate it (radio.note.<id>)."""
@@ -377,6 +393,7 @@ class Site:
 			self.features_page(lang)
 			self.flash_page(lang)
 			self.tools_page(lang)
+			self.satellite_tle_page(lang)
 			self.support_pages(lang)
 			self.codeplug_page(lang)
 			self.docs_pages(lang)
@@ -625,8 +642,7 @@ class Site:
 				     % (docsmod.site_path(p), html.escape(self.t(lang, "radio.doc." + k)))
 				     for k, p in sorted(b["docs"].items(), key=lambda kv: DOC_ORDER.index(kv[0])))
 		fl = b["flash"]
-		can_flash = ((fl["backend"] == "anyroad-dfu" and bool(self.flash["boards"].get(fl["board"], {}).get("key_sha256")))
-			     or (fl["backend"] == "c7000-stub" and fl["board"] in self.flash["c7000"]["boards"]))
+		can_flash = repo.can_flash(fl, self.flash)
 		g = b["frame_geometry"]
 		pct = g["screen_pct"]
 		# the boot screen over the drawing's display, a note that a click on a shot shows it there, and the shots
@@ -654,8 +670,10 @@ class Site:
 						     {"id": b["id"], "name": b["name"]}, lang),
 		       # the C7000 radios need no keys held: the page meets the chip's boot ROM when the radio is switched on
 		       "bootloader": "".join("<li>%s</li>" % html.escape(s) for s in (
-			       [self.t(lang, "radio.c7_step%d" % i) for i in (1, 2, 3)] if fl["backend"] == "c7000-stub"
-			       else fl.get("bootloader", [])))}
+			       [self.t(lang, "radio.c7_step1"), self.t(lang, "radio.c7_step2"),
+				self.t(lang, "radio.c7_step3" if fl.get("led_hints", True) else "radio.c7_step3_noled")]
+			       if fl["backend"] == "c7000-stub"
+			       else [self.i18n.opt(lang, "flash.bootloader." + s, s) for s in fl.get("bootloader", [])]))}
 		self.page(lang, "radios/%s.html" % b["id"], b["name"], self.tpl.render("radio", ctx, lang), "radio",
 			  description=self.t(lang, "radio.description", name=b["name"]), nav="radios")
 
@@ -766,10 +784,17 @@ class Site:
 		self.page(lang, "tools/index.html", self.t(lang, "tools.title"), self.tpl.render("tools", {}, lang),
 			  "tools", scripts=scripts, nav="tools")
 
+	def satellite_tle_page(self, lang):
+		strings = json.dumps(self.i18n.subset(lang, ("tools.title", "tools.satellite.", "flash.err.no_serial")), ensure_ascii=False).replace("</", "<\\/")
+		scripts = ('<script type="application/json" id="i18n">%s</script>'
+			   '<script type="module" src="{{root}}static/js/tletool.js?v=%s"></script>' % (strings, self.asset_version))
+		self.page(lang, "tools/satellite/index.html", self.t(lang, "tools.satellite.title"),
+			  self.tpl.render("satellite_tle", {}, lang), "tools", scripts=scripts, nav="tools")
+
 	def support_pages(self, lang):
 		"""Support: the FAQ, the reminder to update, and the support download (static/js/supportpage.js) with the About
 		page as the way without a computer (docs/spec/support-info.md)."""
-		strings = json.dumps(self.i18n.subset(lang, ("support.dl.", "flash.err.", "flash.net.")),
+		strings = json.dumps(self.i18n.subset(lang, ("support.dl.", "flash.err.", "flash.net.", "flash.part.incomplete", "flash.progress.", "flash.stay_on_page")),
 				     ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   '<script type="module" src="{{root}}static/js/supportpage.js?v=%s"></script>' % (strings, self.asset_version))
@@ -811,11 +836,15 @@ class Site:
 		return href
 
 	def codeplug_page(self, lang):
-		strings = json.dumps(self.i18n.subset(lang, ("editor.", "flash.part.", "flash.net.", "report.")), ensure_ascii=False).replace("</", "<\\/")
+		strings = json.dumps(self.i18n.subset(lang, ("editor.", "flash.part.", "flash.net.", "report.", "flash.progress.", "flash.stay_on_page")), ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
-			   '<script type="module" src="{{root}}static/js/editor/app.js?v=%s"></script>' % (strings, self.asset_version))
+			   # the searchable lists (editor/combo.js): a classic script, ahead of the editor's module
+			   '<script src="{{root}}static/vendor/tom-select/tom-select.complete.min.js?v=%s"></script>'
+			   '<script type="module" src="{{root}}static/js/editor/app.js?v=%s"></script>' % (strings, self.asset_version, self.asset_version))
+		# ahead of site.css, whose rules give the lists the site's look
+		styles = '<link rel="stylesheet" href="{{root}}static/vendor/tom-select/tom-select.default.css?v=%s">\n' % self.asset_version
 		self.page(lang, "codeplug/index.html", self.t(lang, "editor.title"), self.tpl.render("codeplug", {}, lang),
-			  "codeplug", description=self.t(lang, "editor.lead"), scripts=scripts, nav="codeplug", footer=self.reports_footer(lang))
+			  "codeplug", description=self.t(lang, "editor.lead"), scripts=scripts, styles=styles, nav="codeplug", footer=self.reports_footer(lang))
 
 	def errors_paragraph(self, lang):
 		"""The error tracker's note, folded into the flasher's one privacy note: only when the build has an address."""
@@ -847,7 +876,7 @@ class Site:
 				body, toc, fallback = self.docs.render(p, lang)
 				here = posixpath.dirname(p["out"])
 				side = "".join('<li><a href="%s"%s>%s</a></li>' % (
-					posixpath.relpath(q["out"], here), ' aria-current="page"' if q is p else "",
+					docsmod.relpath(q["out"], here), ' aria-current="page"' if q is p else "",
 					html.escape(self.docs.title_for(q, lang))) for q in pages)
 				toc_html = "".join('<li class="l%d"><a href="#%s">%s</a></li>' % (lvl, hid, html.escape(text))
 						   for lvl, hid, text in toc)
@@ -855,7 +884,7 @@ class Site:
 				if sec == "user":
 					prev = pages[i - 1] if i > 0 else None
 					nxt = pages[i + 1] if i + 1 < len(pages) else None
-					prev_next = "".join('<a class="%s" href="%s">%s</a>' % (cls, posixpath.relpath(q["out"], here),
+					prev_next = "".join('<a class="%s" href="%s">%s</a>' % (cls, docsmod.relpath(q["out"], here),
 										 html.escape(self.docs.title_for(q, lang)))
 						    for cls, q in (("prev", prev), ("next", nxt)) if q)
 				ctx = {"body": body, "side": side, "toc": toc_html, "section": self.t(lang, "docs.section." + sec),

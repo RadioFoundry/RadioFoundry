@@ -9,20 +9,20 @@
 import { be32, concat, le32, sleep, u16be, u16le, u32le, toHex } from "./bytes.js";
 import { wire, note } from "../diag.js";
 import { serialApi, usbSerialNeeded, UsbSerialPort } from "./usbserial.js";
-import { usbSerialChip } from "./adapter.js";
+import { usbSerialChip, CABLE_FILTERS } from "./adapter.js";
 
 export { serialApi };
 
 export const RFOUNDRY_USB = { usbVendorId: 0x1FC9, usbProductId: 0x0094 };
-// USB-serial chips found in programming cables (tools/serial_loader.py USB_SERIAL), for the port chooser on radios
-// that talk over their programming cable
-export const CABLES = [0x0403, 0x1A86, 0x10C4, 0x067B].map((usbVendorId) => ({ usbVendorId }));
+// USB-serial chips found in programming cables (adapter.js CHIPS + AIOC; tools/serial_loader.py USB_SERIAL has them by
+// product id too), for the port chooser on radios that talk over their programming cable
+export const CABLES = CABLE_FILTERS;
 // The same radio as a USB network adapter (CDC-NCM, docs/spec/usb-network.md 1): no serial port, and the OS network
 // driver owns the interfaces, so a page can only see that it is there (WebUSB lists it without claiming it) and ask
 // it for the serial port (netmode.js)
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
-export const CMD = { PING: 0x01, VERSION: 0x02, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25 };
+export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -133,6 +133,7 @@ const SEND_CHECK_BYTES = 8192, SEND_CHECK_CHUNK = 256;
 // going out took no data at all from then on, through every later open, until it was unplugged (that is how a cable
 // "got stuck" after the boot ROM wait, which keeps answers going out). No drain call does this: see sendsData
 const OUT_SETTLE = 150, OUT_WAIT_MAX = 3000;
+const PACE_CHUNK = 128;	// bytes per paced write: a burst at the cable's own rate stays in the radio's FIFOs
 // ms the bytes take on the line at baudRate (8N1: 10 bits a byte)
 const lineMs = (bytes, baudRate) => Math.ceil((bytes * 10 * 1000) / (baudRate || 115200));
 const LATE_GRACE = 500;
@@ -157,6 +158,8 @@ export class SerialStream {
 		this.closed = false;
 		this.lost = false;	// the pump ended without close(): the device is gone
 		this.fault = null;	// a CableError that ended the writing: every later write fails with it at once
+		this.passHome = null;	// the rate to go back to when a stub's pass-through ends (stub.js passRate)
+		this.pace = 0;	// bit/s the writes stay under while a stub passes the cable through (stub.js passRate); 0: none
 		this.lineErrors = 0;	// framing, parity and overrun errors and breaks since the port opened
 		// what came in since the port opened, for a report when nothing answered as expected (silence())
 		this.received = 0;
@@ -230,6 +233,7 @@ export class SerialStream {
 					if (value.length) glitches = 0;
 					this.buf = concat(this.buf, value);
 					this.received += value.length;
+					this.wake();
 					if (this.first.length < 16) this.first = concat(this.first, value.subarray(0, 16 - this.first.length));
 				}
 			} catch (e) {
@@ -255,7 +259,20 @@ export class SerialStream {
 	// the adapter never takes (its driver hung, its USB endpoint stalled) ends as a cable fault after limits.write
 	// and its time on the line, instead of holding the page for good; what is still queued is dropped, and the
 	// stream takes no more writes: the cable is opened afresh
+	// While a stub passes the cable through (pace), in PACE_CHUNK pieces no faster than pace: some cable drivers keep
+	// 115200 when asked for the radio UARTs' 112500, and a long frame 2.3 % fast overflows their FIFOs
 	async write(data) {
+		if (!this.pace || data.length <= PACE_CHUNK) return this.writeNow(data);
+		let due = Date.now();
+		for (let i = 0; i < data.length; i += PACE_CHUNK) {
+			if (due > Date.now()) await sleep(due - Date.now());
+			const part = data.subarray(i, i + PACE_CHUNK);
+			await this.writeNow(part);
+			due = Math.max(due, Date.now()) + (part.length * 10 * 1000) / this.pace;	// never a catch-up burst
+		}
+	}
+
+	async writeNow(data) {
 		if (this.fault) throw this.fault;
 		if (!this.port.writable) throw new DOMException("The device has been lost.", "NetworkError");
 		const w = this.port.writable.getWriter();
@@ -275,6 +292,20 @@ export class SerialStream {
 
 	clear() { this.buf = new Uint8Array(0); }
 
+	// Resolves when bytes arrive or after ms, whichever is first: a protocol that waits for a one-byte answer per
+	// frame (anytone.js) waits for the data, not for a timer's 4 ms clamp
+	arrived(ms) {
+		return new Promise((ok) => {
+			const done = () => { clearTimeout(timer); this.waiters = (this.waiters || []).filter((w) => w !== done); ok(); };
+			const timer = setTimeout(done, ms);
+			(this.waiters ||= []).push(done);
+		});
+	}
+
+	wake() {
+		for (const w of this.waiters || []) w();
+	}
+
 	take(n) {
 		const out = this.buf.slice(0, n);
 		this.buf = this.buf.slice(n);
@@ -293,6 +324,29 @@ export class SerialStream {
 		// a pump that never ends (a browser that doesn't settle the read) must not hang the page's close
 		await Promise.race([this.pumping, sleep(2000)]);
 		try { await this.port.close(); } catch (e) { note("serial port did not close", String(e?.message || e)); }
+	}
+
+	// Another line rate on the same port (a stub's pass-through, stub.js passTo): Web Serial sets the rate only when a
+	// port opens, so what was written leaves first, the pump lets go, and the port opens again at the new rate with
+	// what was already read kept
+	async setBaud(baudRate) {
+		const wait = Math.min(this.outUntil + OUT_SETTLE - Date.now(), OUT_WAIT_MAX);
+		if (wait > 0) await sleep(wait);
+		this.closed = true;
+		try { await this.reader?.cancel(); } catch (e) { /* gone */ }
+		await Promise.race([this.pumping, sleep(2000)]);
+		try {
+			await this.port.close();
+			await this.port.open({ baudRate, bufferSize: 65536 });
+		} catch (e) {
+			// no pump and no port: every later step fails with this at once, as a cable fault, not a silent radio
+			this.lost = true;
+			this.fault = new CableError("dropped", `the port did not open again at ${baudRate} baud (${e?.message || e})`);
+			throw this.fault;
+		}
+		this.closed = false;
+		this.baud = baudRate;
+		this.pumping = this.pump();
 	}
 }
 
@@ -355,7 +409,13 @@ export class Link {
 		this.s.take(reply.end);
 		wire(`cmd 0x${cmd.toString(16)} seq ${seq} len ${payload.length}: status ${reply.payload[0]} len ${reply.payload.length}`);
 		if (!reply.payload.length || reply.payload[0] !== 0) {
-			throw Object.assign(new LinkError(`command 0x${cmd.toString(16)}: status ${reply.payload[0]}`), { status: reply.payload[0] });
+			const satelliteOperation = cmd === CMD.SATELLITE && payload.length ? payload[0] : undefined;
+			const operation = satelliteOperation === undefined ? "" :
+				` operation 0x${satelliteOperation.toString(16).padStart(2, "0")}` +
+				(satelliteOperation === 12 && payload.length >= 6 ?
+					` profiles ${payload[4] + 1}-${payload[4] + payload[5]} of ${payload[3]}` : "");
+			throw Object.assign(new LinkError(`command 0x${cmd.toString(16)}${operation}: status ${reply.payload[0]}`),
+				{ status: reply.payload[0], operation: cmd === CMD.SATELLITE ? payload[0] : undefined });
 		}
 		return reply.payload.subarray(1);
 	}
@@ -618,7 +678,8 @@ export function silence(link) {
 // The open-firmware CPS's radio info (open-firmware-cps.md 4: area 9, little endian): {structVersion, radioType, git,
 // built, flashId, features}, or null when the bytes aren't that structure. Checked field by field, so a reply of another
 // protocol that happens to start with "R" isn't taken for it. The revision or the build date must be there: our shim
-// (core/cps/cps_openfw.c) always fills both, so all zeros after the struct version is not that structure
+// (core/cps/cps_openfw.c) always fills the revision ("unknown" without git) and leaves the date empty when built
+// without git, so all zeros after the struct version is not that structure
 export const RADIO_INFO_LEN = 46;
 // The memory chip's size from the radio info's flash part id, whose low byte is the JEDEC capacity code (log2 of the
 // size: 0x4018 is 16 MB); null when the radio gives none

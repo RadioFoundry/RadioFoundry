@@ -22,7 +22,9 @@ line, add the user's copyright below ours, never in place of it, and tell the us
    datasheets, public standards (ETSI TS 102 361-1..4, the MMDVM protocol) and permissively licensed code. The full
    rules are in [docs/CLEANROOM.md](docs/CLEANROOM.md). If a task seems to need foreign code, stop and ask.
 2. **Never commit** the AMBE codec, stock firmware images, bootloader keys, memory or flash dumps, or audio recordings.
-   `codecs/` and `build/` are ignored for that reason. Don't weaken those ignore rules.
+   `codecs/` and `build/` are ignored for that reason. Don't weaken those ignore rules. The one exception is the
+   synthesized test speech in `tests/data/voice`, tracked by name with `git add -f`
+   ([its README](tests/data/voice/README.md)).
 3. **SPDX header on every new file**, in the style of its neighbors:
    `// SPDX-License-Identifier: MIT` and `// Copyright (c) 2026 The RadioFoundry Authors` (`#` for scripts and
    makefiles, `<!-- -->` for Markdown).
@@ -37,6 +39,11 @@ line, add the user's copyright below ours, never in place of it, and tell the us
    `drivers/`; a board gives only its chip sequences, wiring and calibration. No per-board copies of shared logic: a
    bug on one radio is fixed in the shared layer for all, after checking every board on that path. If a board needs
    to differ, extend the shared interface, don't fork the logic.
+
+   **One way to do a thing.** Use the existing core service or interface for the job: the `/ws` and HTTP API for host
+   control, `position_*` for location, the settings store (`core/settings`) for settings, `dl_text_t`/`sbuf_t` for
+   text. A second mechanism for the same job (another transport, store, format or parser) needs the maintainers'
+   agreement in an issue first; extend the existing one instead.
 
    **Generic docs** never name a radio or its pins. They are `docs/spec/*` other than `hardware-*`, `docs/user/*`
    other than `23-radios.md`, `docs/build-config.md` and `docs/dev/*`. Describe what a board provides (`CAP_*`,
@@ -81,6 +88,9 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
   the radio, add one, opt-in as the README describes. Anything a HIL test needs to see goes in a debug link view key
   (`core/debuglink/debuglink_view*.c`). HIL skips use `rfoundry_hil.skip(kind, reason)`, a new feature gets an entry
   in `tests/hil/features.toml`, and its HIL tests a `@pytest.mark.feature("<id>")` marker.
+- Tests and tools never write a protocol command number. Import it by name: debug link commands from
+  `tools/rfoundry_debug.py`, MMDVM from `tools/bench/mmdvm_cmd.py`. A new command goes in the firmware header and in
+  that module. `tools/check_protocol_ids.py` (in ci.sh) checks both.
 - A behavior change updates its spec in `docs/spec/`. If users see it, it also updates `docs/user/`. Run
   `python3 tools/check_doc_links.py` after editing docs.
 - A UI change regenerates the gallery and commits only the PNGs it meant to change.
@@ -108,13 +118,34 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
   English you changed with a translation left the same is a CI warning (`tools/i18n_changes.py`): say in the PR
   whether each language still fits.
 - Docs read like technical documentation: short sentences, tables, no filler.
+- **Text a user reads** (the site, the radio's screens, error messages, user docs) is natural, professional English, as
+  a native technical writer would write it. "No filler" means no padding, never dropping words a native speaker would
+  use. Don't copy the clipped style of older strings.
+  - Write full sentences with normal connectives (so, then, to, because). Don't join two clauses with a colon to save
+    words: "Turn the radio off and on to start RadioFoundry", not "Turn it off and on: it starts RadioFoundry".
+  - Be direct and concise. Lead with what the user cares about, name things by what they do for the user, and put
+    detail in a trailing phrase, not a second clause: "This installation includes the radio's DMR voice codec,
+    previously saved in this browser", not "This browser saved this radio's codec earlier, and the installation uses
+    it". A last step joins with a comma: "Hold SK1 until the screen shows IAP_B, then select Continue".
+  - Use active verbs and say who acts. The user gets the imperative ("Select Continue"), and the site calls itself
+    "this page". Avoid vague passives and states ("is transferred", "goes on by itself", "keep X as it is").
+  - An instruction names the action and when it ends ("Keep the cable plugged in until this page says the installation
+    is complete").
+  - Keep internal terms out (loader, application area, slot, SoC, probe).
+  - Fit the moment. Say only what the user needs at that point in the flow, from where they are. Don't claim a result
+    before it happens ("FM and DMR voice work" before anything is installed), and don't tell users not to do something
+    they had no reason to do ("You don't need to press any keys").
+  - Read each string aloud. If it sounds translated, rewrite it, and check the rest of the flow it appears in.
 
 ## Git
 
 - Small commits that say what changed and why.
-- `third_party/*` are submodules (mode 160000). In a worktree where they're symlinked to another checkout, never
-  stage them: check `git diff --cached --stat -- third_party` before every commit. ci.sh fails if one became a
-  symlink or a plain directory.
+- `third_party/*` are submodules (mode 160000). Make a worktree with `tools/worktree.sh add <path> ...` and build
+  with `RFOUNDRY_THIRD_PARTY=<a full checkout>/third_party` ([building.md](docs/dev/building.md#worktrees)): the
+  submodules stay uninitialized, `git status` stays clean and `git worktree remove` needs no `--force`. A branch that
+  moves a submodule runs `tools/worktree.sh own <name>`. In an older worktree with symlinks, run
+  `tools/worktree.sh setup`; until then never stage them (check `git diff --cached --stat -- third_party` before every
+  commit). ci.sh fails if one became a symlink or a plain directory.
 - Never force-push, rewrite published history or run destructive cleanup on a shared checkout.
 - **Clean up after yourself.** When a worktree's branch is merged, remove the worktree and its `build/` directories.
   Builds take about 1.5 GB per worktree, and stale ones have filled the disk before.

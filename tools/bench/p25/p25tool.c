@@ -11,6 +11,8 @@
 //   p25tool cc     OUT.dibits EXPECT.json [options]	a trunked system's control channel: signaling blocks (TSDU)
 //
 // decode and disc --trunk also take trunking signaling and multi-block trunking packets, and print their blocks.
+// disc --slope-hz HZ: the samples are the derivative of the deviation (hal_baseband_t.rx_slope_hz), integrated with a
+// leak at about HZ.
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
 #include <math.h>
@@ -255,7 +257,7 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 	uint8_t *syms = malloc(GEN_MAX_SYMS);
 	size_t n = 0;
 	long frames_left, frames_total, nflip = 0;
-	FILE *e = fopen(exp_path, "w");
+	FILE *e = fopen(exp_path, "w"), *vf = NULL;
 	// Voice frames go in ahead of their LDU's head (the transmit path asks for them early): they wait here and go
 	// in the expect file with the LDU that carries them, P25_VOICE_FRAMES each
 	static uint8_t vq[4 * P25_VOICE_FRAMES][P25_IMBE_BYTES];
@@ -292,6 +294,12 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 		parse_hex(opt(o, "--voice"), fixed, sizeof fixed, "--voice");
 	if (seed_voice >= 0)
 		rng_seed((uint64_t)seed_voice);
+	// --voice-file: full-rate frames, 11 bytes each, in order (tests/data/voice); the last one repeats
+	if (opt(o, "--voice-file")) {
+		vf = fopen(opt(o, "--voice-file"), "rb");
+		if (!vf)
+			die("can't read", opt(o, "--voice-file"));
+	}
 
 	fprintf(e, "{\"format\":\"p25-expect/1\",\"nac\":%u,\"ss\":%u,\"lc\":", nac, ss);
 	lc_json(e, &lc);
@@ -348,6 +356,8 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 			if (seed_voice >= 0)
 				for (int i = 0; i < P25_IMBE_BYTES; i++)
 					frame[i] = (uint8_t)rng();
+			else if (vf && fread(frame, 1, sizeof frame, vf) == sizeof frame)
+				memcpy(fixed, frame, sizeof fixed);
 			else
 				memcpy(frame, fixed, sizeof frame);
 			if (vq_n == sizeof vq / sizeof vq[0])
@@ -377,6 +387,8 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 	fprintf(e, "],\"frames\":%ld,\"total_syms\":%zu,\"ber\":%g,\"bit_errors_applied\":%ld}\n", frames_total, n, ber,
 		nflip);
 	fclose(e);
+	if (vf)
+		fclose(vf);
 	write_syms(out_path, syms, n, flag(o, "--unpacked"), idle);
 	printf("{\"ev\":\"gen\",\"syms\":%zu,\"frames\":%ld,\"bit_errors_applied\":%ld}\n", n, frames_total, nflip);
 	free(syms);
@@ -421,7 +433,7 @@ static int cmd_cc(const char *out_path, const char *exp_path, const opts_t *o)
 {
 	static uint8_t unit[P25_UNIT_BYTES_MAX];
 	uint16_t nac = (uint16_t)opt_long(o, "--nac", P25_NAC_DEFAULT, 16);
-	uint32_t wacn = (uint32_t)opt_long(o, "--wacn", 0xBEE00, 16);
+	uint32_t wacn = (uint32_t)opt_long(o, "--wacn", 0xA4C21, 16);
 	uint16_t sysid = (uint16_t)opt_long(o, "--sysid", 0x2F3, 16);
 	uint8_t rfss = (uint8_t)opt_long(o, "--rfss", 1, 10), site = (uint8_t)opt_long(o, "--site", 1, 10);
 	long units = opt_long(o, "--units", 40, 10), grant_at = 10;
@@ -590,7 +602,7 @@ static int cmd_inbound(const char *out_path, const char *exp_path, const opts_t 
 	m[1].opcode = P25_ISP_GRP_AFF_REQ;
 	m[2].opcode = P25_ISP_GRP_V_REQ;
 	for (int i = 0; i < 3; i++) {
-		m[i].wacn = (uint32_t)opt_long(o, "--wacn", 0xBEE00, 16);
+		m[i].wacn = (uint32_t)opt_long(o, "--wacn", 0xA4C21, 16);
 		m[i].sysid = (uint16_t)opt_long(o, "--sysid", 0x2F3, 16);
 		m[i].tg = (uint16_t)opt_long(o, "--tg", 1, 10);
 		m[i].src = (uint32_t)opt_long(o, "--src", 1, 10);
@@ -1003,8 +1015,25 @@ static int cmd_disc(const char *in, const opts_t *o)
 	cpk16 = (uint16_t)lround(g_cpk);
 	g_cpk = cpk16;
 	rx_setup(o);
-	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16, sm_out, NULL))
+	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16,
+				   (uint16_t)opt_double(o, "--slope-hz", 0), sm_out, NULL))
 		die("the soft modem takes 8 to 48 kHz", NULL);
+	// --eq T0,T1,...[@AT]: the tap's receive equalizer (hal_baseband_t.rx_eq), Q14 at the capture's rate
+	if (opt(o, "--eq")) {
+		static int16_t eq[AIR_SOFTMODEM_EQ_MAX];
+		const char *e = opt(o, "--eq");
+		char *end;
+		uint8_t neq = 0, at = 0;
+
+		while (*e && *e != '@' && neq < AIR_SOFTMODEM_EQ_MAX) {
+			eq[neq++] = (int16_t)strtol(e, &end, 10);
+			e = *end == ',' ? end + 1 : end;
+		}
+		if (*e == '@')
+			at = (uint8_t)atoi(e + 1);
+		if (!air_softmodem_rx_eq(&g_m, eq, neq, at))
+			die("the soft modem refuses this --eq", NULL);
+	}
 	g_gain0 = g_m.gain;
 	{
 		size_t from = (size_t)(skip * rate);

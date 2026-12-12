@@ -14,13 +14,9 @@
 #include "board.h"
 #include "spi_flash/spi_flash.h"
 #include "radio/pa_keyup.h"
+#include "rf/at1846s/at1846s.h"
+#include "power_uvf.h"
 
-// One band's five power levels (docs/testing/power-calibration.md): the two low levels are fixed drives, the next two
-// lie between factory rows, the top level is the high row
-typedef struct {
-	uint16_t low[2];	// levels 0 and 1: DAC values
-	uint16_t frac[2];	// per mille: level 2 from the very low row to the low row, level 3 from the low row to the mid row
-} uvf_power_band_t;
 
 // What the family's radios differ in (hardware-mduv380.md 1), one const table in each board's board.c
 typedef struct {
@@ -32,22 +28,25 @@ typedef struct {
 	uint16_t bat_mul, bat_div;
 	// Volume pot (11.2): raw at the bottom stop, at the taper's break (50 %), at the top stop
 	uint16_t vol_min, vol_break, vol_max;
-	// TX power interpolation fractions (7), per mille, f0..f3, [VHF, UHF]
-	uint16_t frac[2][4];
-	// Five levels in place of the nine from frac, [VHF, UHF], or NULL
+	// The two levels between the mid and high rows (7), per mille from mid to high, [VHF, UHF]
+	uint16_t upper[2][2];
+	// Five levels in place of the eight (power_uvf.h), [VHF, UHF], or NULL
 	const uvf_power_band_t *power5;
 	// Factory to working copy power conversion (12.1), per mille, k0..k3 (very low, low, mid, high), [VHF, UHF]
 	uint16_t cal_k[2][4];
 	// DMR key-up constants (radio/pa_keyup.h), [VHF, UHF], measured on the radio; NULL: the PA keyed at the step's
 	// drive 1 ms after the RF TX interrupt, as before the rule
 	const pa_keyup_cfg_t *keyup;
+	// AT1846S 0x05 (at1846s.h, hardware-dm1701.md 5.6): the reference clock / 4 for the special word at its multiples
+	// (6.5 MHz for 26 MHz), or 0 to keep the normal word there; and the radio's own spur channels with their words,
+	// checked first, or NULL
+	uint32_t rf_spur_step_hz;
+	const at1846s_spur_t *rf_spurs;
+	uint8_t rf_spurs_n;
 	// The channel knob counts the other way: the same pins, the A and B phases swapped on the board (10.3)
 	bool enc_reverse;
 	// Board start-up after the shared one (board_init), or NULL: GPS and the radio's own checks
 	void (*init)(void);
-	// Why the transmitter must stay off on this radio, or NULL to allow it (asked on every tx()): a build for the
-	// wrong hardware version
-	const char *(*tx_block)(void);
 	// The radio's own hardware identity lines after the family's (board_t.hw_line), or NULL: cached values only
 	bool (*hw_line)(uint8_t i, uint8_t *role, char *buf, uint8_t len);
 } uvf_variant_t;
@@ -190,5 +189,11 @@ int8_t uvf_ref_trimmed(int8_t ref_offset, int32_t ppb);
 // A DMA stream's memory address must be in main SRAM (0x2000_0000): the DMA controllers can't reach the CCM, where
 // RFOUNDRY_CPU_RAM state and every task stack live. Stops here, at set-up, instead of a silent transfer error later
 #define DMA_RAM_OK(p)	configASSERT(((uintptr_t)(p) >> 24) == 0x20u)
+
+#if CONFIG_AIR
+#include "hal_baseband.h"
+// radio_uvf.c: the HR_C6000's FM copy with its measured inverse (board.baseband, the glue's air_tap)
+extern const hal_baseband_t uvf_copy;
+#endif
 
 #endif

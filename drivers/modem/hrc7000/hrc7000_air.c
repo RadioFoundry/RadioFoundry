@@ -85,7 +85,7 @@ uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias)
 
 // TX_SPACE events in a row are one (the count is tx_space's), and the last place is kept for TX_DONE: the core's TX
 // off waits on it
-static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t)
+static AIR_ISR void ev_push_arg(hrc7000_air_t *a, uint8_t kind, uint32_t t, uint8_t arg)
 {
 	uint8_t used = (uint8_t)(a->ev_head - a->ev_tail);
 	if (kind == AIR_EV_TX_SPACE && used > 0 && a->evq[(uint8_t)(a->ev_head - 1u) % HRC7000_AIR_EVQ].kind == kind) {
@@ -97,9 +97,15 @@ static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t)
 	}
 	hrc7000_air_ev_t *e = &a->evq[a->ev_head % HRC7000_AIR_EVQ];
 	e->kind = kind;
+	e->arg = arg;
 	e->t_us = t;
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	a->ev_head++;
+}
+
+static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t)
+{
+	ev_push_arg(a, kind, t, 0);
 }
 
 static uint8_t txq_count(const hrc7000_air_t *a)
@@ -141,6 +147,7 @@ static AIR_ISR void copy_on(hrc7000_air_t *a)
 	w(a, C7_SYS_INTERP_CLEAR, C7_SYS_FM_RX | SYS_PHY_RDY);
 	w(a, C7_SYS_INTERP_MASK, C7_SYS_FM_RX | SYS_PHY_RDY);
 	a->gap = true;		// the next half does not follow what the ring holds
+	a->t_copy = now(a);
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	a->copy = true;
 }
@@ -180,6 +187,7 @@ static AIR_ISR void take_half(hrc7000_air_t *a, uint32_t t)
 	if (h - a->tail > HRC7000_AIR_RING - HALF) {
 		a->st.overruns++;
 		a->gap = true;		// the samples after the ring's are not the next ones
+		a->t_copy = t;		// a half came: the reader, not the copy, is behind (a tap nobody reads for a while)
 		return;
 	}
 	if (hrc7000_fm_rx_audio(a->dev, &a->buf->ring[h % HRC7000_AIR_RING]) == 0) {
@@ -189,6 +197,7 @@ static AIR_ISR void take_half(hrc7000_air_t *a, uint32_t t)
 	a->t_half[(h / HALF) % 2u] = t - (HALF - 1u) * SAMPLE_US;
 	a->gap_half[(h / HALF) % 2u] = a->gap;	// the task's receiver starts over at this half
 	a->gap = false;
+	a->t_copy = t;		// a half taken holds the watchdog off; an interrupt with no half (no_half) does not
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	a->head = h + HALF;
 	a->st.halves++;
@@ -274,7 +283,8 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 	a->mod_saved = false;
 	a->tx = HRC7000_AIR_RX;
 	a->st.tx_done++;
-	ev_push(a, AIR_EV_TX_DONE, t);
+	ev_push_arg(a, AIR_EV_TX_DONE, t, a->stalled ? 1u : 0u);
+	a->stalled = false;
 }
 
 // A slot boundary: set up the slot that goes on air about 5 ms from now
@@ -384,9 +394,10 @@ AIR_ISR void hrc7000_air_isr_rftx(hrc7000_air_t *a)
 // --- Task side ---
 
 void hrc7000_air_init(hrc7000_air_t *a, hrc7000_t *dev, const hrc7000_dmr_ops_t *ops, hrc7000_air_buf_t *buf,
-		      air_softmodem_t *sm)
+		      air_softmodem_t *sm, const hal_baseband_t *tap_desc)
 {
 	memset(a, 0, sizeof(*a));
+	a->tap_desc = tap_desc;
 	a->dev = dev;
 	a->ops = ops;
 	a->buf = buf;
@@ -464,7 +475,8 @@ bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, ai
 		return false;
 	}
 	if ((fit & AIR_FIT_RX) != 0
-	    && !air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, sm_out, a)) {
+	    && (!air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, 0, sm_out, a)
+		|| (a->tap_desc != NULL && !air_softmodem_rx_path(a->sm, a->tap_desc)))) {
 		return false;
 	}
 	lock(a);
@@ -584,8 +596,18 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 		uint32_t last = a->tick_any ? a->t_tick : a->t_begin;
 		if ((uint32_t)(t - last) > STALL_US || (!a->pa && (uint32_t)(t - a->t_begin) > NO_KEY_US)) {
 			a->st.stalls++;		// no slot clock or no RF TX interrupt: never leave the PA up without them
+			a->stalled = true;
 			tx_stop(a, t, true);
 		}
+	}
+	// A copy request lost for good (modem-hrc7000.md 3.3): a request line still high after the interrupt took the
+	// request never interrupts again, and receive goes deaf. No half for 200 ms: the request cleared, the copy set up
+	// again. The halted slot engine's own check (dmr.modem_stuck) does not run in a session
+	if ((a->open || a->tap) && a->copy && a->tx == HRC7000_AIR_RX && !a->suspended &&
+	    (uint32_t)(now(a) - a->t_copy) > AIR_COPY_STALL_US) {
+		a->st.copy_restarts++;
+		w(a, C7_SYS_INTERP_CLEAR, r(a, C7_SYS_INTERP_LIST));
+		copy_on(a);
 	}
 	unlock(a);
 	if (a->open && !a->tap && (a->fit & AIR_FIT_RX) != 0) {
@@ -595,7 +617,7 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		hrc7000_air_ev_t e = a->evq[a->ev_tail % HRC7000_AIR_EVQ];
 		a->ev_tail++;
-		air_event_t ev = { .kind = e.kind, .t_us = e.t_us, .arg = 0, .chunk = NULL };
+		air_event_t ev = { .kind = e.kind, .t_us = e.t_us, .arg = e.arg, .chunk = NULL };
 		air_event_cb_t cb = a->cb;
 		if (cb != NULL) {
 			cb(&ev, a->cb_ctx);

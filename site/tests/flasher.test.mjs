@@ -13,7 +13,7 @@ import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
 import { verify, segments, ManifestError } from "../static/js/flasher/manifest.js";
 import { Dfu, NormalModeError, WebUsbTransport, dfuRegion, normalMode } from "../static/js/flasher/dfu.js";
-import { Link, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
+import { Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { FakeRadio, simulation } from "../static/js/flasher/fake.js";
 import { zip, unzip } from "../static/js/flasher/zip.js";
 import * as vendorfile from "../static/js/flasher/vendorfile.js";
@@ -21,7 +21,7 @@ import * as explain from "../static/js/flasher/explain.js";
 import { pictureSrc } from "../static/js/flasher/radiotop.js";
 import { readRadio, makeBundle, openBundle, bundleFolder, notBundle, bundleName, CODEPLUG_SPAN } from "../static/js/flasher/backup.js";
 import { targets, planInternal, planStock, codeplugSectors, writeCodeplug } from "../static/js/flasher/restore.js";
-import { Selection } from "../static/js/flasher/select.js";
+import { Selection, secondSelection } from "../static/js/flasher/select.js";
 import { codecPresent, decideCodec, DecisionError } from "../static/js/flasher/decide.js";
 import { findKey, readBootKey } from "../static/js/flasher/bootkey.js";
 import { codecSegments, readCodec } from "../static/js/flasher/codecsave.js";
@@ -304,10 +304,12 @@ test("a known build without a codec map: the version named, the file offered, th
 	assert.deepEqual(explain.supportedFiles(c, "b"), { files: ["B 001 build", "b-002.bin"], also: ["a program flash read of the radio"] });
 	assert.deepEqual(explain.supportedFiles(c, "d"), { files: [], also: ["a program flash read of the radio"] });
 	assert.deepEqual(explain.supportedFiles({ boards: {} }, "q"), { files: [], also: [] });
-	// every C-SKY radio in the data lists at least one stock file, profiles first
+	// every C-SKY radio in the data lists at least one stock file, profiles first: those of the boards whose codec it
+	// takes before its own (codec_boards: the GD-88's B lists A's files first)
 	for (const id of Object.keys(fb.c7000?.boards || {})) {
 		const { files } = explain.supportedFiles(fb, id);
-		const named = (fb.c7000.profiles || []).filter((p) => p.board === id && p.stock_file).map((p) => p.name);
+		const named = (fb.c7000.boards[id].codec_boards || [id]).flatMap((b) =>
+			(fb.c7000.profiles || []).filter((p) => p.board === b && p.stock_file).map((p) => p.name));
 		assert.deepEqual(files.slice(0, named.length), named, id);
 	}
 	// the notice folds a long list, never a short one
@@ -413,6 +415,26 @@ test("every step's nav bar offers Report a Problem", () => {
 	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.match(c7, /t\("report\.something_wrong"\), " ", reportButton\(\)/);
 	assert.match(c7, /class: "notice report-offer" \}[^\n]*\n[^\n]*reportButton\(\{ quiet: false \}\)/);
+});
+
+test("verified satellite installs and updates immediately offer the TLE updater", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const done = src.slice(src.indexOf("function doneView()"));
+	const body = done.slice(0, done.indexOf("\n}\n") + 3);
+	assert.match(body, /\(S\.task === "install" \|\| S\.task === "update"\) && !S\.sim/);
+	assert.match(body, /if \(features\.has\("SATELLITE_TLE"\)\)/);
+	assert.doesNotMatch(body, /satelliteTleAvailable/);
+	assert.match(body, /status\.append\(h\("div", \{ class: "notice info" \}, h\("p", \{\}, t\("flash\.done\.satellite_tle_offer"\)\)/);
+	assert.match(body, /await dropSerial\(\);\s*location\.assign\(`\$\{HOME\}tools\/satellite\/index\.html`\)/);
+	assert.match(body, /const channels = \(\) => bringChannels\(status, \{ finish \}\)/);
+	assert.match(body, /if \(!p\) throw await noAnswer/);
+	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	const c7Done = c7.slice(c7.indexOf("export function doneView()"), c7.indexOf("// After an install over the stock firmware"));
+	assert.match(c7Done, /if \(features\.has\("SATELLITE_TLE"\)\)/);
+	assert.doesNotMatch(c7Done, /satelliteTleAvailable/);
+	assert.match(c7Done, /t\("flash\.done\.satellite_tle_offer"\)/);
+	assert.match(c7Done, /status\.append\(h\("div", \{ class: "notice info" \}/);
+	assert.match(c7Done, /location\.assign\(`\$\{HOME\}tools\/satellite\/index\.html`\)/);
 });
 
 // A report with no error and no step verdict is the user's own ("problem", not a failed flash), and a verdict is
@@ -651,6 +673,27 @@ test("a la carte selection keeps dependencies and finds prebuilt variants", () =
 	assert.ok(m.notWritten("DTMF") && !m.supported("DTMF"));
 	m.set("DTMF", true);
 	assert.ok(!m.on.has("DTMF"), "not written for this radio");
+});
+
+test("a radio's second chip is built with it: its own switches of the same variant, less what the radio's selection turned off", () => {
+	const radio = json("radios.json").radios.find((r) => r.flash.second);
+	const second = radio.flash.second;
+	const features = json("features.json").features, variants = json("variants.json").variants;
+	const s = new Selection(radio, features, variants);
+	for (const v of variants) {
+		s.useVariant(v.id);
+		assert.deepEqual([...secondSelection(s, second).on].sort(), second.config[v.id], `${v.id}: the second board's own configuration`);
+	}
+	s.useVariant("full");
+	// what the radio adds or has beyond the second chip's switches is the radio's alone
+	assert.ok(radio.config.full.some((n) => !second.config.full.includes(n)), "the radio has switches its second chip lacks");
+	assert.ok(second.config.full.includes("DMR") && s.on.has("DMR"));
+	s.set("DMR", false);
+	const b = secondSelection(s, second);
+	assert.ok(!b.on.has("DMR"), "a radio built without DMR gets a second receiver without it");
+	for (const f of features) if (b.on.has(f.name)) assert.ok(!(f.needs?.all || []).includes("DMR"), `${f.name} needs DMR`);
+	assert.ok(second.required.every((n) => b.on.has(n)), "what the second board requires stays");
+	assert.equal(b.radio.id, second.board);
 });
 
 test("codeplug formats", () => {

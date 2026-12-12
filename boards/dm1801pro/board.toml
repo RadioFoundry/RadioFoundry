@@ -11,6 +11,8 @@ also = ["Baofeng DM-1801"]
 kind = "handheld"
 # where the radio appears in the site's lists (the lowest: the home page's radio)
 order = 3
+# RadioFoundry writes only from 0x700000 (docs/spec/hardware-dm1801pro.md 6)
+iddb_small = "RadioFoundry writes only the data flash's top 9 MB (hardware-dm1801pro.md 6)"
 # the sixth character of the APRS tocall, APRDF8 (docs/spec/aprs.md 4.2): one per radio, never reused
 aprs_tocall = "8"
 # Older VERSION board= values that also mean this radio (debug link). The current one is board_t .name (or a
@@ -25,7 +27,7 @@ bringup = "docs/testing/dm1801pro-bringup.md"
 # One-line summaries for the site and the generated tables; the facts are in docs.hardware
 [hardware]
 bands = "136-174 / 400-470 MHz"
-power = "L / M / H"
+power = "0.25 / 1 / 2.5 / 4 / 7 W"
 display = "monochrome, 128 × 64"
 gallery = "128x64"
 clock = { rtc = "backed", note = "the SoC RTC on I2C2 with a 32.768 kHz crystal and a 3 V backup cell (docs/spec/hardware-dm1801pro.md 8.2)" }
@@ -74,16 +76,16 @@ progmem = 0x100000
 tested = true
 # the factory calibration: the 4 KB page of the stock codeplug area whose last byte is 2 (hardware-dm1801pro.md 6.4)
 calibration = { area = 0xC9000, page_id = 2 }
-# stubtool --write-test erases and programs these 16 KB: the gap between the sector journal and the open-firmware
-# flash image in board.c's flash map, which nothing stores in
-write_test = 0x71C000
+# The last two sectors before the open-firmware flash image; the first three are satellite inventory when enabled
+write_test = 0x71E000
+write_test_size = 0x2000
 
 # The codec slot and windows come from boards/dm1801pro/memory.ld (__codec_*). The codec comes from the radio's own program flash
 # (read with stub/stubtool.py), not from a stock file (docs/spec/codec-dm1801pro.md)
 [codec]
 tool = "hrc7000_codec"
 profile = "dm1801pro-049"
-sources = ["a program flash read of the radio"]
+sources = ["a program memory backup of this radio"]
 
 # How the site draws the radio
 [frame]

@@ -31,6 +31,7 @@ typedef enum {
 	UI_BANNER_RESULT,	// result of something we sent (radio check answered, message delivered, ...)
 	UI_BANNER_INFO,		// anything else ("Hotspot started by host. Back to stop.")
 	UI_BANNER_ZONE_OFFER,	// another radio offers a zone or channel: CONTEXT opens the offer
+	UI_BANNER_APRS_MESSAGE,	// APRS message addressed to us: CONTEXT opens the APRS messages screen
 } ui_banner_kind_t;
 
 typedef struct {
@@ -40,7 +41,7 @@ typedef struct {
 	uint8_t name_at;	// where the station's name starts in title (0: none): a title too long breaks there
 	uint32_t until_ms;
 	uint32_t id;		// the station it is about (0 = none)
-	uint16_t msg;		// UI_BANNER_MESSAGE: the message's index in the inbox
+	uint16_t msg;		// UI_BANNER_MESSAGE: the message's inbox ID (sms_inbox_find)
 	char title[UI_BANNER_TEXT];
 	char text[UI_BANNER_TEXT];
 } ui_banner_t;
@@ -128,6 +129,8 @@ typedef struct {
 	uint8_t low_batt_pct;	// warn at this battery percent, 0 = never (Settings > Power saving)
 	uint8_t volume;		// speaker volume step 0..RADIO_VOLUME_MAX of a radio without a knob (the volume screen, Settings > Sound)
 	int8_t volbar;		// the knob was turned: its step in the bar over the screen (ui_draw_volume_bar), -1 = none
+	int8_t volbar_b;	// with a second knob (side B's): its step, both bars stacked (ui_draw_volume_bar); -1 = one bar
+	uint8_t volbar_side;	// ... the side whose knob moved, marked: 0 A, 1 B
 	bool knob_lock;		// the volume knob does nothing while the keys are locked (Knob when locked Off)
 	uint16_t auto_off_min;	// switch off after this long without use, 0 = never (Settings > Power saving)
 	uint16_t unread;	// unread messages
@@ -137,6 +140,8 @@ typedef struct {
 	ui_dual_t dual;
 #endif
 } ui_state_t;
+
+const char *ui_split_word(uint8_t split);	// RPT, DIR or RVS (RADIO_SPLIT_*), the strip's word and the key's toast
 
 // Quick settings tiles. The position of each depends on the mode (information-architecture.md 5): ui_quick_kind()
 enum {
@@ -275,8 +280,13 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_VOLUME_BAR
 // The knob's volume (s->volbar) over whatever screen is drawn: the label, the same bar as the volume screen and the
-// step, in the hint row's place, or the status strip's (top) on a screen that uses the bottom row for itself
+// step, in the hint row's place, or the status strip's (top) on a screen that uses the bottom row for itself. With a
+// second knob's step (s->volbar_b, a radio with a knob per side, whichever knob turns) both, "Vol A"
+// over "Vol B", the side whose knob moved marked: two rows in the smallest font at the bottom of the screen (the hint
+// row and the space above it), or from the top
 void ui_draw_volume_bar(const ui_state_t *s, bool top);
+// Where the two bars start at the bottom: Home's dual watch lays out its last line above it while they show
+int ui_volume_bars_y(void);
 #endif
 // Diagnostics: raw key bits, encoder total, radio readings and the board's own lines
 void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8_t first_line);
@@ -297,6 +307,8 @@ uint32_t ui_freq_entry_hz(const char *digits, uint8_t len);
 uint32_t ui_freq_parse(const char *digits, uint8_t len);
 // Text for the board's bands ("136-174 400-480"), for hints; only the ones that may transmit when tx
 void ui_bands_text(char *out, size_t len, bool tx);
+// Why the radio can't send (why: tx_deny_t), as the user reads it; buf is returned
+const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t len);
 // The board's power level name
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave

@@ -33,11 +33,20 @@ dmr.tx_alias = the radio name; a 4 s over: the alias the SDR decodes from the em
 modem's listener assembles equal dmr.tx_alias (at least one of the two must have heard it complete; both, when they
 did, must agree), call.tx_alias_lcs grew.
 
+test_dmr_tx_after_toned_fm_channel (also --allow-codeplug-write): the zone position next to the test channel becomes
+an FM channel on --dmr-freq with a 233.6 Hz receive CTCSS tone (backed up first, restored and verified afterwards). Three
+times: the radio receives on that FM channel for 1.5 s, goes back to the DMR test channel and keys a 2 s over. Every
+over must reach the air: the SDR decodes voice bursts from the radio's ID, or the bench modem hears its call. The
+radio's own counters (call.tx_calls + 1) are not enough: an FM receive tone left on in the RF chip keyed the chip's
+sub-audio onto the 4FSK, so every burst was sent and counted but none decoded on air (issue 685).
+
 test_dmr_tx_permit_before_key: a 3 s over plays the talk permit (beep.played grew), and on air the over starts with
 three voice LC headers from us that decode, each within 1.5 dB of the over's median burst level, with no burst 2 dB or
 more under it. On a board that holds its beeps off the air (the HR_C7000 TX gate, its "pg" diagnostics line) the
 permit plays before the key-up, and the gate closed (g + 1) and never found the beep still sounding (l) or ring play
-on (ra). Other boards play it once the voice is on air (radio-features.md 4), so the over must be whole around it.
+on (ra). Other boards play it once the voice is on air (radio-features.md 4), so the over must be whole around it, and
+the mic the board hands the vocoder is muted while it plays (the speaker reaches the mic, issue 532): at least
+PERMIT_MUTED_BLOCKS blocks of the over went out as silence (voice.tx_mic_muted).
 
 test_dmr_privacy_tx: Motorola basic privacy key 1 loaded (RADIO op 19), a 3 s over: every voice LC header and
 terminator from us that the SDR or the bench modem decoded carries the privacy service option (so & 0x40), every
@@ -77,6 +86,11 @@ from rfoundry_hil import DebugLinkError, skip
 from hil_config import rig
 
 PTT_S = 3.0
+# test_dmr_tx_bursts_clean: bits corrected in an LC header or terminator, and the voice bursts' mean bit errors, at
+# most (a clean over at low power on the bench reads 0)
+DATA_BITS_MAX = 2
+VOICE_BITS_MAX = 1.0
+DEV_HZ = (1750, 2140)     # the outer symbols' deviation, 1944 Hz +-10% (ETSI TS 102 361-1)
 SOUND_S = 1.5    # the over that measures the carrier for the envelope's threshold
 # dmr_bench.check_tx items that judge the waveform, meaningless in a capture whose ADC clipped
 SDR_WAVEFORM_CHECKS = ("capture not saturated", "sync family", "voice A-F in order", "same-slot spacing", "ramps",
@@ -294,6 +308,46 @@ def _over(radio, sdr_bench, freq, cc, seconds, tag):
     return sdr, heard
 
 
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.radio_tx
+@pytest.mark.sdr_rx
+def test_dmr_tx_bursts_clean(radio, sdr_bench, pytestconfig):
+    """Every burst of an over decodes clean on the bench (bursts decoded there, no raw I/Q): each voice LC header
+    and the terminator pass BPTC and RS with at most DATA_BITS_MAX bits corrected, and the voice bursts carry at most
+    VOICE_BITS_MAX bit errors on average. A PA switched off before the burst's modulation ended left 16 to 25 bit
+    errors in the last 4 ms of every header and terminator, while the voice still decoded. The headers go 60 ms
+    apart, and where the bench reads it the deviation is 1944 Hz +-10% (at 65% of it every burst still decoded)."""
+    freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
+    if not sdr_bench.can_watch(freq):
+        skip("bench", f"the SDR bench can't decode bursts on {freq} MHz (no shared daemon, or outside its window)")
+    with sdr_bench.lease():
+        watch = sdr_bench.bursts_start(freq, PTT_S + 5, cc=cc)
+        radio.ptt_for(PTT_S)
+        radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+        rows, _ = sdr_bench.bursts_result(watch)
+    data = [r for r in rows if r.get("kind") in ("VLC_HDR", "TERM_LC")]
+    voice = [r for r in rows if str(r.get("kind", "")).startswith("VOICE")]
+    for r in data:
+        print(f"{r['t_rel_ms']:8.1f} {r['kind']:8} fec {r['fec']}")
+    errs = [r["fec"].get("bit_err_est") or 0 for r in voice]
+    print(f"{len(voice)} voice bursts, bit errors {errs}")
+    assert [r["kind"] for r in data].count("VLC_HDR") >= 1, f"no voice LC header decoded ({len(rows)} bursts)"
+    assert data[-1]["kind"] == "TERM_LC", "no terminator after the voice"
+    # The headers go one per slot of ours, 60 ms apart (they went a slot in four when each waited for its answer)
+    hdr = [r["t_rel_ms"] for r in data if r["kind"] == "VLC_HDR"]
+    gaps = [round(b - a) for a, b in zip(hdr, hdr[1:])]
+    assert all(abs(g - 60) <= 2 for g in gaps), f"voice LC headers {gaps} ms apart, not 60"
+    bad = [f"{r['kind']} at {r['t_rel_ms']:.0f} ms: {r['fec']}" for r in data
+           if not r["fec"].get("fec_ok") or (r["fec"].get("bit_err_est") or 0) > DATA_BITS_MAX]
+    assert not bad, "LC bursts with FEC errors: " + "; ".join(bad)
+    mean = sum(errs) / max(1, len(errs))
+    assert voice and mean <= VOICE_BITS_MAX, f"voice bursts average {mean:.1f} bit errors"
+    dev = [r["dev_hz"] for r in rows if r.get("dev_hz")]
+    if dev:     # a bench that reports it: the outer symbols' deviation
+        d_mean = sum(dev) / len(dev)
+        assert DEV_HZ[0] <= d_mean <= DEV_HZ[1], f"DMR deviation {d_mean:.0f} Hz, not 1944 Hz +-10%"
+
+
 @pytest.mark.feature("dmr_talker_alias")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
@@ -308,9 +362,17 @@ def test_dmr_tx_talker_alias(radio, sdr_bench, pytestconfig, backup_dir):
     if d.get("dmr.ts") != "1":
         skip("state", "the test channel is on TS2: the edit sets the TS1 flag")
     number = int(radio.core()["channel_number"])
+    call = rig(pytestconfig, "callsign")
+
+    def edit(img):
+        cps_client.set_channel_alias(img, number, ts1=True)
+        # The alias is the radio name: a codeplug without one (a test codeplug made without --call) gets the callsign
+        if call and all(b in (0x00, 0xFF) for b in img[cps_client.GENERAL:cps_client.GENERAL + 8]):
+            raw = call.encode("ascii")[:8]
+            img[cps_client.GENERAL:cps_client.GENERAL + 8] = raw + b"\xff" * (8 - len(raw))
+
     _, before = radio.counters()
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_alias(img, number, ts1=True),
-                         "alias"):
+    with codeplug_edited(radio, backup_dir, edit, "alias"):
         v = radio.wait_for(lambda x: x.get("dmr.alias_tx") == "1", timeout=5, sections=("dmr",),
                            what="talker alias TX on (dmr.alias_tx)")
         alias = v.get("dmr.tx_alias", "")
@@ -329,6 +391,66 @@ def test_dmr_tx_talker_alias(radio, sdr_bench, pytestconfig, backup_dir):
         assert got is None or got == alias, f"{name} heard alias {got!r}, the radio sends {alias!r}"
 
 
+FM_VISITS = 3
+FM_RX_TONE = 0x2336     # 233.6 Hz CTCSS, the codeplug's BCD word
+FM_DWELL_S = 1.5
+VISIT_OVER_S = 2.0
+VISIT_MIN_VOICE = 12    # of the ~33 voice bursts in a 2 s over: the SDR heard the over, not a stray burst
+
+
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_or_modem
+@pytest.mark.codeplug_write
+def test_dmr_tx_after_toned_fm_channel(radio, sdr_bench, pytestconfig, backup_dir):
+    import cps_client
+    from test_cps import codeplug_edited
+    freq, cc, pos, d = _dmr_tx_setup(radio, pytestconfig)
+    own = int(d["dmr.own_id"])
+    size = int(radio.core().get("zone_size") or 0)
+    if size < 2:
+        skip("state", "the test channel's zone has one channel: no FM channel next to it to visit")
+    other = pos + 1 if pos + 1 < size else pos - 1
+    number = int(radio.core()["channel_number"])
+    fm_number = int(radio._req_until(lambda: radio.link.zone_pos(other), lambda x: x.get("zone_pos") == str(other),
+                                     f"position {other}")["channel_number"])
+
+    def edit(img):
+        cps_client.set_channel_fm(img, fm_number, FM_RX_TONE)
+        cps_client.set_channel_rx(img, fm_number, round(freq * 1e6))  # receive only: never keyed here
+        cps_client.set_channel_tx(img, fm_number, round(freq * 1e6))
+
+    def go(p, mode):  # radio.link each time: the CPS session reopens the port as a new link
+        return radio._req_until(lambda: radio.link.zone_pos(p), lambda x: x.get("zone_pos") == str(p) and x.get("mode") == mode,
+                                f"position {p} ({mode})")
+
+    rows = []
+    with codeplug_edited(radio, backup_dir, edit, "fm_tone"):
+        radio.lowest_power()
+        for k in range(FM_VISITS):
+            go(other, "fm")
+            time.sleep(FM_DWELL_S)
+            v = go(pos, "dmr")
+            assert int(v["channel_number"]) == number, f"back on channel {v['channel_number']}, not {number}"
+            time.sleep(1.0)
+            _, before = radio.counters()
+            sdr, heard = _over(radio, sdr_bench, freq, cc, VISIT_OVER_S, f"hil_dmr_after_fm_{k + 1}")
+            _, after = radio.counters()
+            calls = after.get("call.tx_calls", 0) - before.get("call.tx_calls", 0)
+            voice = [b for b in sdr.get("bursts", []) if str(b.get("kind", "")).startswith("VOICE_")]
+            ours = [b for b in sdr.get("bursts", []) if (b.get("lc") or {}).get("src") == own]
+            modem = [r for r in heard if "call" in r and r.get("src") == own]
+            on_air = (bool(ours) and len(voice) >= VISIT_MIN_VOICE) or bool(modem)
+            print(f"over {k + 1} after the FM channel: call.tx_calls +{calls}; SDR {len(voice)} voice bursts, "
+                  f"{len(ours)} with our LC; bench modem {len(modem)} call(s), "
+                  f"{[r.get('voice') for r in modem]} voice bursts{'' if on_air else '  <- not on air'}")
+            rows.append((calls, on_air))
+    bad = [k + 1 for k, (calls, on_air) in enumerate(rows) if calls != 1 or not on_air]
+    assert not bad, (f"after a visit to an FM channel with a receive tone, overs {bad} of {len(rows)} didn't reach the "
+                     f"air (or the radio didn't count them: {rows})")
+
+
 def _gate(radio):
     """The HR_C7000 TX gate's diagnostics line ("pg g<closings> l<late> ra<ring play while gated>", newer firmware
     adds fields after it, such as " un<speaker queue underruns>") as a dict, or None on a board without it (one whose
@@ -339,10 +461,46 @@ def _gate(radio):
     return {"g": int(m.group(1)), "l": int(m.group(2)), "ra": int(m.group(3))} if m else None
 
 
+def _speaker_released(radio, timeout=3.0):
+    """A board's speaker path line ("spk a<amplifier> o<FM audio open> p<PCM route> r<ring play>") once the PCM route
+    is off, or the last one read after timeout s (the beeps after an over hold the route a few blocks), as a dict; None
+    on a board without the line. The talk permit's own stream once left the route on when the voice stream took over,
+    and the amplifier with it, until the radio left DMR."""
+    import re
+    end = time.monotonic() + timeout
+    while True:
+        line = rfoundry_hil.find(rfoundry_hil.diag_lines(radio), "spk ")
+        m = re.fullmatch(r"spk a(\d) o(\d) p(\d) r(\d)(?: .*)?", line.strip()) if line is not None else None
+        if m is None:
+            return None
+        spk = dict(zip("aopr", map(int, m.groups())))
+        if spk["p"] == 0 or time.monotonic() >= end:
+            return spk
+        time.sleep(0.5)
+
+
 PERMIT_LEVEL_DB = 1.5     # a header's level against the over's median (a beep on air or a late gate would dent it)
+PERMIT_MUTED_BLOCKS = 6   # the permit's blocks after its first (7 x 20 ms), at least: its echo after it adds 3 more
 
 
 @pytest.mark.feature("beep")
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+def test_host_link_idle_after_tx(radio, sdr_bench, pytestconfig):
+    """An over leaves the host link in idle mode. Where the host UART's RXD is also the PTT line a transmit burst can
+    arrive as a character with a line error (docs/spec/gotchas.md 2.13), and one handed to the protocols put the link
+    in CPS mode."""
+    _dmr_tx_setup(radio, pytestconfig)
+    radio.wait_for(lambda v: v.get("hostlink") == "idle", timeout=12, sections=("hotspot",),
+                   what="host link idle before the over")
+    with sdr_bench.lease():
+        radio.ptt_for(2.0)
+        radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+    mode = radio.link.view(["hotspot"]).get("hostlink")
+    assert mode == "idle", f"host link mode {mode!r} after the over"
+
+
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_or_modem
@@ -351,20 +509,44 @@ def test_dmr_tx_permit_before_key(radio, sdr_bench, pytestconfig):
     that decode, each at the over's level (within PERMIT_LEVEL_DB of the median burst), and no burst more than 2 dB
     below it. A board that holds its beeps off the air (CAP_BEEP_NOT_ON_AIR, the HR_C7000 TX gate) plays it before it
     keys (docs/spec/dmr-modem.md): the gate closes once and never finds the beep still sounding or ring play on. A
-    board without the gate (no "pg" line) plays it with the voice on air."""
+    board without the gate (no "pg" line) plays it with the voice on air, the mic muted meanwhile (the speaker
+    reaches the mic): voice.tx_mic_muted counts the blocks sent as silence. Where the modem encodes the voice
+    (dmr.modem_voice=1) that gate isn't in the path, and the mute is not judged."""
     gate = _gate(radio)
     freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
     own = int(d["dmr.own_id"])
-    played = int(radio.view().get("beep.played", 0))
-    sdr, heard = _over(radio, sdr_bench, freq, cc, 3.0, "hil_dmr_permit")
-    after = _gate(radio)
-    played = int(radio.view().get("beep.played", 0)) - played
+    # A knob turned down drops the beep before it is counted (test_radio_features.py): hold a volume for the over
+    knob_down = radio.view(["features"]).get("volume.sent") == "0"
+    if knob_down:
+        radio.link.volume(3)
+    try:
+        played = int(radio.view().get("beep.played", 0))
+        sdr, heard = _over(radio, sdr_bench, freq, cc, 3.0, "hil_dmr_permit")
+        after = _gate(radio)
+        played = int(radio.view().get("beep.played", 0)) - played
+    finally:
+        if knob_down:
+            radio.link.volume("knob")
     print(f"beep.played +{played}; gate {gate} -> {after}")
     assert played >= 1, "no beep played for the over: is Settings > Talk permit off?"
     if gate is not None:
         assert after["g"] - gate["g"] >= 1, "the TX gate never closed for the over"
         assert after["l"] == gate["l"], f"the key-up found the beep still sounding ({gate['l']} -> {after['l']})"
         assert after["ra"] == gate["ra"], f"ring play was on while the gate was closed ({gate['ra']} -> {after['ra']})"
+    else:
+        dv = radio.view(["dmr"])
+        muted = dv.get("voice.tx_mic_muted")
+        print(f"voice.tx_mic_muted {muted}")
+        if muted is None:
+            warnings.warn("older firmware without voice.tx_mic_muted: the mic gate is not judged")
+        elif dv.get("dmr.modem_voice") == "1":
+            # The modem encodes its own microphone input: the voice path's mic gate never sees those blocks
+            warnings.warn("the modem encodes the voice (dmr.modem_voice=1): the mic gate is not judged")
+        else:
+            assert int(muted) >= PERMIT_MUTED_BLOCKS, \
+                f"{muted} mic blocks muted for the permit: the speaker's beep reaches the air through the mic"
+    spk = _speaker_released(radio)
+    assert spk is None or spk["p"] == 0, f"the PCM speaker route stayed on after the over (amplifier {spk['a']})"
 
     bursts = sdr.get("bursts", [])
     ours = [b for b in bursts if (b.get("lc") or {}).get("src") == own]

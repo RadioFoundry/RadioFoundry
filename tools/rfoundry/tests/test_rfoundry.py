@@ -150,6 +150,31 @@ class BuildOptions(unittest.TestCase):
         with self.assertRaises(cli.UsageError):
             cli.check_options(self.b, {}, want)		# no build_options: the default build
 
+    def test_a_local_build_is_read_from_its_board_name(self):
+        """#941: make BOARD=<b> <OPTION>=<other> writes no manifest. The image's board_t .name says which build it
+        is: the other value's name makes it that build, no such name the default, and a mismatch is refused"""
+        want = {self.o["name"]: self.other["id"]}
+        other = mf.for_dev_build(self.b, b"\0" * 16 + self.other["board_name"].encode() + b"\0" + b"\0" * 16)
+        self.assertEqual(other["build_options"], want)
+        cli.check_options(self.b, other, want)
+        dflt = mf.for_dev_build(self.b, b"\0" * 16 + self.default["board_name"].encode() + b"\0" + b"\0" * 16)
+        self.assertEqual(dflt["build_options"], {self.o["name"]: self.default["id"]})
+        with self.assertRaises(cli.UsageError):
+            cli.check_options(self.b, dflt, want)
+        # the other name as a prefix of a longer string isn't the board name
+        part = mf.for_dev_build(self.b, self.other["board_name"].encode() + b"X\0")
+        self.assertEqual(part["build_options"], {self.o["name"]: self.default["id"]})
+
+    def test_a_local_build_whose_names_dont_differ_takes_the_given_options(self):
+        o = dict(self.o, values=[dict(v, board_name=self.default["board_name"]) for v in self.o["values"]])
+        with mock.patch.object(self.b, "build_options", [o]):
+            want = {o["name"]: self.other["id"]}
+            dev = mf.for_dev_build(self.b, b"\0" * 64)
+            self.assertNotIn("build_options", dev)
+            with mock.patch.object(cli, "say") as said:
+                cli.check_options(self.b, dev, want)
+            self.assertIn("%s=%s" % (o["name"], self.other["id"]), said.call_args[0][0])
+
 
 class StockPlacement(unittest.TestCase):
     """The registry's stock-file boards ([codec] stock): tools/boards.py leaves their codec windows to stockfw, so the
@@ -289,6 +314,34 @@ class SectorMap(unittest.TestCase):
         self.assertIn("ORIGIN = __app_start, LENGTH = __codec_slot - __app_start", ld)
         self.assertIn("__codec_slot = 0x030E8000;", ld)
         self.assertIs(boards.from_debuglink_name("DM-1801 Pro"), b)
+
+    def test_modem_voice_codec_id(self):
+        """A board with no codec in flash (the modem plays the voice) reports the modem's version as codec="""
+        b = boards.get("d578uv")
+        self.assertIsNone(b.codec_tool)
+        self.assertTrue(b.codec_present("sct3258-V2.01.07BA"))
+        for bad in ("sct3258-unknown", "none", "absent", None, "V2.01.07BA"):
+            self.assertFalse(b.codec_present(bad), bad)
+
+    def test_gd88_boards(self):
+        """Both SoCs: the DB25-D's map (loader below 0x0300C000, first stage, codec slot), each with its own codec
+        maps, and only A answers on the debug link"""
+        from rfoundry import codecmap
+        maps = codecmap.load_maps()
+        db25d = boards.get("db25d")
+        for bid in ("gd88", "gd88b"):
+            b = boards.get(bid)
+            self.assertEqual((b.app_base, b.flash_end, b.family), (0x0300C000, 0x03100000, db25d.family))
+            self.assertEqual(b.codec.windows, db25d.codec.windows)
+            self.assertEqual((b.protected, b.first_stage), (db25d.protected, db25d.first_stage))
+            self.assertIn(b.codec.id, maps)
+            self.assertEqual(maps[b.codec.id]["board"], bid)
+        self.assertEqual(sorted(p for p, m in maps.items() if m["board"] == "gd88"),
+                         ["gd88-2210", "gd88-2303", "gd88-2405", "gd88-2406", "gd88-2501"])
+        self.assertEqual(sorted(p for p, m in maps.items() if m["board"] == "gd88b"),
+                         ["gd88b-2210", "gd88b-2303", "gd88b-2401", "gd88b-2501"])
+        self.assertIs(boards.from_debuglink_name("GD-88"), boards.get("gd88"))
+        self.assertIs(boards.get("GD-88B"), boards.get("gd88b"))
 
     def test_open_firmware_cps_data(self):
         """Every board carries the MCU flash's base (area 5's origin in the open-firmware CPS) and its CPS radio

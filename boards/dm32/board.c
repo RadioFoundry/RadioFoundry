@@ -5,6 +5,7 @@
 #include "config.h"
 #include "dm32.h"
 #include "pins.h"
+#include "power_levels.h"
 #include "platform.h"
 #include "hrc_afsk.h"
 #include "hrc_bcast.h"
@@ -39,9 +40,17 @@ static const band_t bands[] = {
 #endif
 };
 
-// Five of the power levels 0..8 of hardware-dm32.md 11.3: very low, low, mid, a step above mid, high (radio_dm32.c).
-// Labels are nominal: the radio is rated 5 W VHF / 4 W UHF at high power; check against a meter at the bring-up
-static const char *const power_names[] = { "L-", "L", "M", "M+", "H" };
+// The power levels, per band (power_levels.h, hardware-dm32.md 11.4: set with a wattmeter). The lower four are the same
+// on both bands, the top is the high calibration row
+static const char *const power_names[] = { "500mW", "1W", "2.5W", "5W", "8W" };
+static const char *const power_names_vhf[] = { "500mW", "1W", "2.5W", "5W", "9W" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == DM32_POWER_LEVELS &&
+	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == DM32_POWER_LEVELS,
+	       "a name for each level of power_levels.h");
+static const board_power_band_t power_bands[] = {
+	{ 136000000u, 174000000u, power_names_vhf },
+	{ 400000000u, 480000000u, power_names },
+};
 
 // docs/ux/information-architecture.md 7.1 (the DM-32 has no top key; SK1 / SK2 are the side keys below the PTT)
 static const keymap_entry_t keymap[] = {
@@ -100,7 +109,9 @@ const board_t board = {
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_default = 1,	// low
+	.power_bands = power_bands,
+	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
+	.power_default = 1,	// 1 W
 	.display = &dm32_display,
 	.input = &dm32_input,
 	.keymap = keymap,
@@ -118,13 +129,16 @@ const board_t board = {
 	.diag_line = dm32_diag_line,
 	.diag_reset = dm32_diag_reset,
 #endif
+#if CONFIG_DEBUGLINK
+	.view_line = dm32_view_line,
+#endif
 #if CONFIG_DMR
 	.dmr = &hrc_dmr,
 	.audio = &hrc_audio_pcm,
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
-	.baseband = &hrc_baseband,
+	.baseband = &dm32_copy,
 #endif
 #endif
 #if CONFIG_APRS_AFSK
@@ -230,13 +244,15 @@ void board_early_init(void)
 
 // Everything the core stores lives above the write floor (hardware-dm32.md 10.1): the open-firmware codeplug's 64 KB
 // "EEPROM" image at 0x700000, a decoded calibration copy from other firmware left alone at 0x710000, the settings ring
-// and the sector journal after it, the 1 MB open-firmware "flash" image at 0x720000 with room above it for the DMR ID
-// database, the native codeplug in the last 1 MB. The factory calibration is read only, so the open-firmware CPS gets
-// no calibration window
+// and the sector journal after it, optional satellite snapshots at 0x71B000..0x71DFFF, the stub write-test sectors at
+// 0x71E000..0x71FFFF, the 1 MB open-firmware "flash" image at 0x720000 with room above it for the DMR ID database, the
+// native codeplug in the last 1 MB. The factory calibration is read only, so the open-firmware CPS gets no calibration window
 static const hal_flash_map_t flash_map = {
 	.settings_addr = 0x711000u,
 	.settings_size = 0x008000u,	// 8 sectors
 	.journal_addr = 0x719000u,	// 2 sectors
+	.satellite_addr = CONFIG_SATELLITE_TLE ? 0x71B000u : 0u,
+	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,	// 3 sectors; 8 KB remains for the stub write test
 	.openfw_eeprom = 0x700000u,
 	.openfw_flash = 0x720000u,
 	.openfw_end = 0xF00000u,

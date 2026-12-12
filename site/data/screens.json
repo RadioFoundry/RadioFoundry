@@ -583,6 +583,13 @@
     "DUAL_WATCH"
    ]
   },
+  "home_dual_aes": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DMR_AES"
+   ]
+  },
   "home_dual_rx_b": {
    "group": "home",
    "needs": [
@@ -747,6 +754,30 @@
     "APRS_RX"
    ]
   },
+    "satellite": {
+     "group": "tools",
+     "needs": [
+        "SATELLITE_TLE"
+     ]
+    },
+    "satellite_passes": {
+     "group": "tools",
+     "needs": [
+        "SATELLITE_TLE"
+     ]
+    },
+    "satellite_passes_predicting": {
+     "group": "tools",
+     "needs": [
+        "SATELLITE_TLE"
+     ]
+    },
+    "satellite_tle_text": {
+     "group": "tools",
+     "needs": [
+        "SATELLITE_TLE"
+     ]
+    },
   "gps_sky": {
    "group": "tools",
    "needs": [
@@ -845,6 +876,21 @@
    "needs": [
     "VOLUME_BAR"
    ]
+  },
+  "volume_bar_ab": {
+   "group": "home",
+   "needs": [
+    "VOLUME_BAR"
+   ],
+   "knobs": 2
+  },
+  "volume_bar_ab_dual": {
+   "group": "home",
+   "needs": [
+    "VOLUME_BAR",
+    "DUAL_WATCH"
+   ],
+   "knobs": 2
   },
   "factory_reset": {
    "group": "settings",

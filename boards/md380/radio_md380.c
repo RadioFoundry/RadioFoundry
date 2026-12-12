@@ -29,6 +29,7 @@
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "dmr_md380.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
@@ -71,37 +72,32 @@
 #define DMR_KEY_MIN_US		30u	// the key timer's shortest step; closer points run together
 // The earliest key-up point (radio/pa_keyup.h): the timer's first step after the interrupt
 #define KEYUP_MAX_AHEAD_US	(DMR_KEY_INT_AHEAD_US - DMR_KEY_MIN_US)
-// The key-up constants (docs/spec/pa-keyup.md), measured with tools/bench/pa_cal.py on a UHF radio up to its 2.5 W
-// level and judged by the ramp's shape (pa_shape.py). The lowest level, late on its own drive, gets a boost. The
-// window (the boost's) is 0.88 ms after the interrupt, wide enough that the next level comes up on its own drive: at
-// 1.53 ms it was boosted and ran 3.6-4.7 dB past its power, from 1.65 ms it is 0.7 dB over. No approach (ease_pm): it
-// kept the levels from 1 W up on a lower drive from 2.2 ms ahead, a step 6-9 dB down in the guard and the slot before.
-// The PA goes on with the first drive
+// The key-up constants (docs/spec/pa-keyup.md), from tools/bench/pa_cal.py on a UHF radio at 400, 440 and 480 MHz: a
+// compromise, the PA being far slower at a low drive at the top of the band (hardware-md380.md). Under 440 MHz no
+// level is boosted (a boost ran the lowest 4.2 dB over); at 480 MHz only the lowest, small and ending at the 506 us
+// settle (a larger or longer one ran it 3.5-11 dB over). No approach (ease_pm): it brought the levels from 500 mW up
+// after the first symbol. The PA goes on with the first drive
 #if RFOUNDRY_BAND_VHF
 // The VHF radio's PA is not measured, and a band's PA can be several times slower than another's: constants that key
 // the UHF PA just in time could key this one late at every level. So every level at its own drive from the timer's
 // first step after the interrupt, as before the rule, until a VHF radio is measured
 static const pa_keyup_cfg_t keyup_cfg = PA_KEYUP_FIXED(KEYUP_MAX_AHEAD_US);
 #else
-static const pa_keyup_cfg_t keyup_cfg = { .dead_pm = 563, .knee_us = 91, .slope_us = 1003,
+static const pa_keyup_cfg_t keyup_cfg = { .dead_pm = 390, .knee_us = 80, .slope_us = 1100,
 					  .window_us = DMR_KEY_INT_AHEAD_US - 880u, .settle_us = 506,
 					  .pa_us = KEYUP_MAX_AHEAD_US, .ease_pm = 0 };
 #endif
 
-// Receive the repeater's outbound between our bursts (the modem's tx_listen_split): after each burst the synthesizer goes to the receive LO and the receiver on; RF_TX_INTER comes LISTEN_LEAD_STEPS earlier, and
-// there the synthesizer goes back to the carrier, lock detect is waited for, and the PA keys at the slot as before
-#define LISTEN_LEAD_STEPS	25u	// 4:0x12 bits 5-0, about 100 us steps: 2.5 ms
-#define LISTEN_LEAD_US		(LISTEN_LEAD_STEPS * 100u)
+// Receive the repeater's outbound between our bursts (the modem's tx_listen_split): after each burst the synthesizer
+// goes to the receive LO and the receiver on; RF_TX_INTER comes earlier (4:0x12, LISTEN_LEAD_STEPS over its value),
+// and there the synthesizer goes back to the carrier, lock detect is waited for, and the PA keys at the slot as before
+#define LISTEN_LEAD_STEPS	15u	// half symbols over the value 4:0x12 runs with (10 on the bench): about 1.56 ms
 #define LISTEN_LOCK_MAX_US	2000u
 
 // Voice SPI2 (hardware-md380.md 4.4): PB13 SCK, PB14 MISO, PB15 MOSI (AF5), chip select PIN_C5000_VCS
 #define VOICE_SPI_PINS		(GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_15)
 #define VOICE_SPI_TIMEOUT_MS	2
 
-// RSSI and noise from the ADC (hardware-md380.md 5.5): placeholders until a bench measurement gives the curves
-#define RSSI_FLOOR_DBM		(-130)
-#define RSSI_SPAN_DB		90	// full ADC scale above the floor (?)
-#define CARRIER_DBM		(-118)
 
 static struct {
 	sky72310_t pll;
@@ -511,14 +507,23 @@ bool md380_rf_dmr_switch(bool tx)
 		}
 		r.dmr_tx_tuned = true;
 		if (back) {
-			// From the receive LO: lock detect before the PA, normally well inside the lead
+			// From the receive LO: lock detect before the PA, normally well inside the lead (about 60 us). A wait
+			// past the lead keys the PA late on a locked carrier; no lock at all sends nothing for this burst (never
+			// an unlocked carrier), and the next burst retunes
 			while (!PIN_READ(PIN_PLL_LD) && hal_micros() - t0 < LISTEN_LOCK_MAX_US) {
+			}
+			if (!PIN_READ(PIN_PLL_LD)) {
+				r.diag.pll_fails++;
+				r.rf_skipped++;
+				r.dmr_tx_tuned = false;
+				return false;
 			}
 		}
 	}
 	if (r.dmr_lead) {
-		// RF_TX_INTER came LISTEN_LEAD_US early: the PA at the slot, as without the lead
-		while (hal_micros() - t0 < LISTEN_LEAD_US) {
+		// RF_TX_INTER came the lead early: the PA at the slot, as without the lead
+		uint32_t lead_us = hrc5000_tx_lead_us(&r.lead);
+		while (hal_micros() - t0 < lead_us) {
 		}
 	}
 	pa_timer_start();	// the key-up points, then the PA drop
@@ -588,8 +593,30 @@ static void rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx_b
 static void dmr_tx_end(void);
 
 // The shared DMR glue's view of this board: the modem's interrupt lines are PC0-PC2
+// stm32_hrc_dmr_board_t.carrier: the noise detector (BUSY, raw / 16) reads 83-109 on a quiet channel and falls with a
+// signal: 2-7 at -91 dBm, 12-38 at -97, 35-70 at -101 where decoding ends (hardware-md380.md 5.5). Under 64, a
+// carrier down to there, about 20 below the quiet floor. Called with the modem lines masked: no ADC restart here.
+// With no reading (the scan restarting after an overrun), the last one; with none yet, a carrier: the engine then hunts
+// as on a busy channel
+#define CARRIER_NOISE	64u
+static bool busy_carrier(uint16_t raw)
+{
+	return (raw >> 4) < CARRIER_NOISE;
+}
+
+static bool dmr_carrier(void)
+{
+	static uint16_t last;	// the last BUSY reading, 0 before the first
+	uint16_t raw;
+	if (md380_adc_peek(MD380_ADC_BUSY, &raw)) {
+		last = raw;
+	}
+	return busy_carrier(last);
+}
+
 static const stm32_hrc_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
+	.carrier = dmr_carrier,
 	.rf_switch = md380_rf_dmr_switch,
 	.rf_counters = rf_dmr_counters,
 	.tx_prepare = rf_dmr_prepare,
@@ -628,7 +655,11 @@ static void dmr_enter(void)
 // input.
 static bool audio_wanted;
 static bool pcm_wanted;
+static volatile bool knob_muted;
 static SemaphoreHandle_t speaker_lock;
+#if CONFIG_BEEP && CONFIG_DMR
+static uint8_t aux_state;	// SPK_AUX_*: the PC8 PWM path's (spkaux_md380.c) hold on the amplifier
+#endif
 
 static void speaker_apply(void)
 {
@@ -638,6 +669,17 @@ static void speaker_apply(void)
 	}
 	bool pcm = pcm_wanted;
 	bool fm = audio_wanted && !pcm;
+	if (knob_muted) {
+		fm = pcm = false;
+	}
+#if CONFIG_BEEP && CONFIG_DMR
+	if (aux_state != SPK_AUX_OFF && !knob_muted) {
+		// The PWM path while DMR is on air: the amplifier up, the speaker open only while it plays
+		PIN_WRITE(PIN_FM_MUTE, false);
+		PIN_WRITE(PIN_AMP_EN, true);
+		PIN_WRITE(PIN_SPK_MUTE, aux_state != SPK_AUX_OPEN);
+	} else
+#endif
 	if (fm || pcm) {
 		PIN_WRITE(PIN_FM_MUTE, fm);
 		PIN_WRITE(PIN_AMP_EN, true);
@@ -651,6 +693,27 @@ static void speaker_apply(void)
 		xSemaphoreGive(speaker_lock);
 	}
 }
+
+void md380_speaker_knob_mute(bool mute)
+{
+	if (mute != knob_muted) {
+		knob_muted = mute;
+		speaker_apply();
+	}
+}
+
+#if CONFIG_BEEP && CONFIG_DMR
+bool md380_speaker_aux_active(void)
+{
+	return r.tx_on && r.mode == RADIO_MODE_DMR;
+}
+
+void md380_speaker_aux(uint8_t state)
+{
+	aux_state = state;
+	speaker_apply();
+}
+#endif
 
 #ifdef MD380_I2S_PROBE
 // Bench knob (docs/testing/md380-bringup.md): edges on the I2S clock (PC10) and word select (PA15), read from the input
@@ -907,19 +970,13 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
+// An FM transmission's top level drive at its frequency (hal_radio_t.tx_drive_top), 0 otherwise
+static volatile uint16_t fm_top;
 
-// Board power level -> DAC1 value (hardware-md380.md 5.6). Five levels: 2 and 4 are the calibration's 1 W and 5 W
-// rows, 0 and 1 fractions of the 1 W row's drive, 3 between the rows. Draft values, to be set with a wattmeter
+// Board power level -> DAC1 value (md380_cal_level_drive)
 static uint32_t power_to_dac(const md380_cal_point_t *cal, uint8_t level)
 {
-	uint32_t lo = cal->power_dac[0], hi = cal->power_dac[1];
-	switch (level) {
-	case 0: return lo * 565u / 1000u;
-	case 1: return lo * 807u / 1000u;
-	case 2: return lo;
-	case 3: return hi > lo ? lo + (hi - lo) * 45u / 100u : lo;
-	default: return hi;
-	}
+	return md380_cal_level_drive(cal, level);
 }
 
 // Enter FM TX: receiver off, HR_C5000 FM TX, synthesizer to the transmit VCO and locked, then the PA. Refused
@@ -978,21 +1035,35 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		rx(r.rx_hz, r.rx_bw, NULL);
 		return false;
 	}
+	fm_top = (uint16_t)power_to_dac(&cal, (uint8_t)(board.power_count - 1));
 	pa_on(drive);
 	r.tx_on = true;
 #if CONFIG_SUBTONE
 	if (tx_tone != NULL) {
-		md380_subtone_tx_start(tx_tone);	// PWM on PC7 into the modulator (hardware-md380.md 6.4)
+		md380_subtone_tx_start(tx_tone, bw == RADIO_BW_25K);	// PWM on PC7 into the modulator (hardware-md380.md 6.4)
 	}
 #endif
 	return true;
 }
 
 #if CONFIG_SUBTONE
+// PTT is up for the sub-audio tail: the microphone off until the tail or the transmission ends
+static bool tail_mic_off;
+
+static void tail_mic(bool off)
+{
+	count(hrc_mic(hrc5000_hrc(&r.modem), !off));
+	tail_mic_off = off;
+}
+
 // The DCS turn-off tail from the PWM generator (hardware-md380.md 6.4); the core holds the carrier for it
 static bool tx_tail(bool on)
 {
-	return r.tx_on && r.mode == RADIO_MODE_FM && md380_subtone_tx_tail(on);
+	if (!r.tx_on || r.mode != RADIO_MODE_FM || !md380_subtone_tx_tail(on)) {
+		return false;
+	}
+	tail_mic(on);
+	return true;
 }
 #endif
 
@@ -1000,11 +1071,17 @@ static bool tx_tail(bool on)
 static void tx_end(bool keep)
 {
 #if CONFIG_SUBTONE
+	if (tail_mic_off) {
+		tail_mic(false);
+	}
+#endif
+#if CONFIG_SUBTONE
 	md380_subtone_tx_stop();
 #endif
 	if (r.mode == RADIO_MODE_DMR) {
 		dmr_disarm();	// after DMR_EV_TX_DONE this only disarms; before it, the transmission is cut
 	}
+	fm_top = 0u;
 	pa_off();
 	if (r.rx_valid) {
 		rx_set(r.rx_hz, r.rx_bw, NULL, keep);
@@ -1036,6 +1113,29 @@ static bool tx_drive(uint16_t drive)
 	return true;
 }
 
+// The PA drive sweep (radio/pa_sweep.h): DAC1 at once during an FM transmission; the drive stays where the sweep
+// leaves it until the transmission ends
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool sweep_write(uint16_t drive)
+{
+	dac1_set(drive);
+	return true;
+}
+
+// In a critical section: DAC1 is also the receiver's front-end tune, so a write that tx_end's rx_set could follow
+// (or the gate's undo, 0) would leave the receiver detuned. Inside it, fm_top set means tx_end hasn't begun
+static bool tx_drive_now(uint16_t drive)
+{
+	taskENTER_CRITICAL();
+	bool ok = pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
+	taskEXIT_CRITICAL();
+	return ok;
+}
+
 // stm32_hrc_dmr_board_t.tx_end: the TX done left the synthesizer receiving
 static void dmr_tx_end(void)
 {
@@ -1046,9 +1146,9 @@ static void status(radio_status_t *st)
 {
 	uint32_t rssi = md380_adc_raw(MD380_ADC_RSSI);
 	uint32_t busy = md380_adc_raw(MD380_ADC_BUSY);
-	st->rssi_dbm = (int16_t)(RSSI_FLOOR_DBM + (int32_t)(rssi * RSSI_SPAN_DB / 4095u));
-	st->noise = (uint8_t)(busy >> 4);	// noise detector level, larger = more noise (?)
-	st->carrier = st->rssi_dbm >= CARRIER_DBM;
+	st->rssi_dbm = md380_rssi_dbm((uint16_t)rssi);
+	st->noise = (uint8_t)(busy >> 4);	// noise detector level, larger = more noise
+	st->carrier = busy_carrier((uint16_t)busy);	// as the DMR hunt reads it
 #if CONFIG_SUBTONE
 	st->tone_ok = md380_subtone_rx_match();	// true for a channel without an RX tone
 #else
@@ -1072,6 +1172,27 @@ static void rx_sleep(bool sleep)
 	}
 }
 
+#if CONFIG_BEEP
+// The gain the volume knob gives the speaker at each 5 % of its position (hal_radio_t.volume_db10), in tenths of a dB
+// from the top. PA0 reads the wiper of the potentiometer that sets the level; at the speaker the knob gives about 0.79
+// of the wiper's dB (the reading over the top reading, from the position's two lines in power_md380.c volume()),
+// measured with a 1 kHz beep between a quarter turn, mid-rotation and the top (hardware-md380.md 6.1)
+_Static_assert(MD380_VOL_MIN == 2 && MD380_VOL_MID == 327 && MD380_VOL_MAX == 1970, "knob_db10 needs computing again");
+static const int16_t knob_db10[21] = {
+	-474, -279, -233, -206, -187, -172, -159, -149, -140, -132, -125,
+	-96, -76, -61, -48, -37, -28, -20, -13, -6, 0,
+};
+
+static int16_t volume_db10(uint8_t percent)
+{
+	if (percent >= 100) {
+		return 0;
+	}
+	unsigned i = percent / 5u, f = percent % 5u;
+	return (int16_t)(knob_db10[i] + (knob_db10[i + 1] - knob_db10[i]) * (int)f / 5);
+}
+#endif
+
 // The debug link's CHIP_REG (board.chip_reg): chip 1 is the HR_C5000, pages 1 and 4 (2 and 3 are the data and
 // vocoder FIFOs, which a read would drain). Straight on the bus, each access one transaction; the driver's next
 // set-up overwrites a write
@@ -1089,6 +1210,9 @@ bool md380_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool
 
 const hal_radio_t md380_radio = {
 	.init = init,
+#if CONFIG_BEEP
+	.volume_db10 = volume_db10,	// the knob is only read: beeps stop getting louder past the cap step
+#endif
 	.set_mode = set_mode,
 	.rx = rx,
 	.tx = tx,
@@ -1105,6 +1229,8 @@ const hal_radio_t md380_radio = {
 #endif
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 };
 
 void md380_radio_diag(md380_radio_diag_t *d)

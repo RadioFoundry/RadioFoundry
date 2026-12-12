@@ -67,6 +67,9 @@ FAMILIES = {
     # combination, speaking its own file format (tools/serial_loader.py)
     "serial-iap": {"link": "serial-cable", "needs": (), "web": "c7000-stub", "update_mode": "iap"},	# a vendor IAP
     # loader on the cable, through the RAM stub
+    "anytone-update": {"link": "usb", "needs": (), "web": "anytone-update", "update_mode": "anytone"},	# the vendor
+    # update mode on the radio's own USB serial port, which writes the image itself
+    # (tools/rfoundry/rfoundry/anytone.py)
     "boot-rom": {"link": "serial-cable", "needs": (), "web": "c7000-stub", "update_mode": None},	# no vendor loader:
     # the SoC's boot ROM serial window on the cable at every power-on, through the RAM stub
 }
@@ -80,11 +83,18 @@ ORIGINAL_VERSION_READS = ("dfu-info",)
 RFOUNDRY_JSON = "tools/rfoundry/rfoundry/registry.json"	# the flashing tools' view, generated and committed
 # hal_flash_map_t fields (hal/hal_flash.h). The site reads the open-firmware image's data flash address, the end of the
 # room for it and the DMR ID database, and the TFTP staging area (the codeplug editor); the check reads every area, to
-# keep a stub write test out of them. The open-firmware flash image follows the EEPROM image at a fixed offset
+# keep a stub write test out of them. Satellite map expressions are checked conservatively for the feature-on layout.
+# The open-firmware flash image follows the EEPROM image at a fixed offset
 # (docs/spec/cps-fast.md)
 FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_eeprom", "openfw_flash", "openfw_end",
-                    "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size")
+                    "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
+                    "satellite_addr", "satellite_size")
 OPENFW_FLASH_OFFSET = 0x20000
+# The DMR ID database's room (core/codeplug/dmr_iddb.c, docs/spec/iddb-compact.md 2): area 1, 256 KB at this offset in
+# the open-firmware flash image, then area 2 from its offset up to openfw_end. A board's room is at least half its data
+# memory, or 16 MB when that's more (IDDB_ROOM_CAP), unless board.toml iddb_small says why not
+IDDB_AREA1_OFF, IDDB_AREA1_SIZE, IDDB_AREA2_OFF = 0x30000, 0x40000, 0xB8000
+IDDB_ROOM_CAP = 16 << 20
 APP_SLOT = "app+slot"		# [flash] sectors: one sector for the application, one for the codec slot (no geometry)
 NAND_DRIVER = "drivers/flash/spi_nand"	# in BOARD_DIRS: the board's data memory is SPI NAND (the stub's nand flag)
 # The memories a [[flash.protect]] entry names, and what an offset in each means: progmem, the MCU's program flash from
@@ -99,9 +109,10 @@ STUB_WRITE_TEST = 0x4000	# [flash.stub] write_test: the data flash bytes stubtoo
 NO_PIN = 255			# the universal stub's "no pin"
 # board.mk values the registry reads, through make (conditionals and config.mk included)
 MAKE_VARS = ("PLATFORM", "APP_BASE", "LDSCRIPT", "BOOT_STAGE", "BOOT_SIZE", "BOOT_SIGNATURE", "BOARD_DIRS",
-             "BUILD_OPTIONS", "BOARD_UNSUPPORTED", "BOARD_NOT_WRITTEN", "BOARD_DEFAULT_OFF", "HSE_VALUE", "MCU_DEFS")
+             "BUILD_OPTIONS", "BOARD_UNSUPPORTED", "BOARD_NOT_WRITTEN", "BOARD_DEFAULT_OFF", "HSE_VALUE", "MCU_DEFS",
+             "BOARD_T_NAME")
 # The frame buffer core/ui/gfx.h builds when a board's MCU_DEFS don't size it (RGB565, 160x128, at most 160 rows)
-GFX_DEFAULTS = {"GFX_FB_BYTES": 160 * 128 * 2, "GFX_MAX_ROWS": 160, "GFX_INDEXED": 0}
+GFX_DEFAULTS = {"GFX_FB_BYTES": 160 * 128 * 2, "GFX_MAX_ROWS": 160, "GFX_INDEXED": 0, "GFX_FB_SAFE_AREA": 0}
 # The [flash.stub] id every stub keeps for its tools' test profiles (stub/f4stub.py test_board()), so a test record
 # never names a real board
 STUB_TEST_ID = 0xFE
@@ -138,6 +149,9 @@ STR_LIST = ("list", str)
 # The HIL pass limits a board can override ([hil.limits]): name -> the check that reads it
 HIL_LIMITS = {
     "dmr_tx_ramp_ms": "a DMR TX burst's key-up and key-down ramps, each (tools/bench/dmr_bench.py check_tx)",
+    "beep_lead_pops": "pops ahead of a beep's first tone allowed in each beep, the amplifier's own turn-on "
+                      "(tests/hil/test_speaker.py test_speaker_beeps)",
+    "beep_dropouts": "tone dropouts allowed in one run of tests/hil/test_speaker.py test_speaker_beeps",
     "fm_squelch_tail_ms": "the noise heard after an FM carrier ends, until the squelch closes (tests/hil/test_speaker.py "
                           "test_fm_rx_speaker)",
 }
@@ -159,13 +173,19 @@ BOARD_SCHEMA = {
     # the board's page. name is one of also;
     # also lists the radios in that body (each one of the board's also too)
     "looks": _opt(("list", {"id": _req(str), "name": _req(str), "also": _opt(STR_LIST)})),
+    # this board is the image of one hardware variant of another board's radio: one radio to the reader, so only that
+    # board is listed (the site, the README, the manual's index)
+    "variant_of": _opt(str),
     "debuglink_aliases": _opt(STR_LIST),
-    "docs": _req({"hardware": _req(str), "codec": _opt(str), "install": _opt(str), "bringup": _opt(str)}),
+    "docs": _opt({"hardware": _opt(str), "codec": _opt(str), "install": _opt(str), "bringup": _opt(str)}),
     # unconfirmed: a hardware switch (tests/hil/features.toml hardware) that is neither built nor in
     # BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN because no source says yet whether the radio has the part: switch ->
     # what is missing (docs/build-config.md, "Unsupported, not written, unconfirmed")
     "hardware": _req({"cpu": _opt(str), "bands": _req(str), "power": _req(str), "display": _req(str),
                       "gallery": _req(str), "unconfirmed": _opt(("map", str)),
+                      # volume knobs: 2 for a knob per side (side B's, hal_power_t.volume_b); the site shows the screens
+                      # that need it (site/data/screens.json "knobs") only on those
+                      "knobs": _opt(int),
                       # the real-time clock (CLOCKS) and the source of that fact; no driver uses it yet
                       "clock": _req({"rtc": _req(CLOCKS), "note": _req(str)}),
                       # hardware variants sold under this model that the radio itself names (variant_pattern: a regular
@@ -178,6 +198,23 @@ BOARD_SCHEMA = {
                       # before it writes and refuses another image
                       "variants": _opt(("list", {"code": _req(str), "name": _req(str), "level": _opt(LEVELS),
                                                  "notice": _opt(str),
+                                                 # how a user tells this variant from the others (the label, the
+                                                 # version screen, the build years): the site's "How do I identify
+                                                 # my hardware version?" dialog lists it beside variant_check
+                                                 "identify": _opt(str),
+                                                 # asked before every install on this variant, on top of notice: the
+                                                 # installers show title and points and write only once the user
+                                                 # accepts ack (the web flasher's dialog, rfoundry's prompt). For a
+                                                 # variant whose radios may lose a basic function under RadioFoundry
+                                                 "confirm": _opt({"title": _req(str), "points": _req(("list", str)),
+                                                                  "ack": _req(str)}),
+                                                 # the USB ids ("VVVV:PPPP", hex) the radio's original firmware
+                                                 # enumerates with on this variant: the web flasher reads the variant
+                                                 # from the port alone, nothing sent (site detect.js "usb-id")
+                                                 "usb_ids": _opt(("list", str)),
+                                                 # why no installer may write RadioFoundry on this variant yet, though
+                                                 # its image exists; its original firmware can still go back
+                                                 "blocked": _opt(str),
                                                  "runs": _opt({"board": _req(str), "options": _opt(("map", str))})})),
                       "variant_pattern": _opt(str), "variant_check": _opt(str)}),
     # summary: what works, then at most one short clause of what is open; plain text, no links (the README, the
@@ -191,15 +228,25 @@ BOARD_SCHEMA = {
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),
         "sectors": _opt(str),
+        "restore_end": _opt(int),
         "stock_download": _opt(str),
         # a warning the web flasher shows on every step once the radio is picked: a choice the radio can't check itself
         "notice": _opt(str),
+        # false: the web pages describe no LED for this radio (its second SoC's steps too), while what it shows isn't
+        # settled; the steps say what the screen shows instead
+        "led_hints": _opt(bool),
         "stock_versions": _req(STR_LIST),
         "backup": _req({"stock": _req(("none", "full")), "rfoundry": _req(("none", "full")), "spi_size": _req(int)}),
         # hold: the keys held to enter it, by their key names (the board's KEY_* in lower case, as the drawing's
         # key-<name> ids), for the web flasher's picture; steps stays the instructions
         "bootloader": _req({"keys": _opt(str), "steps": _req(STR_LIST), "id": _opt(str), "sign": _opt(str),
-                            "hold": _opt(STR_LIST)}),
+                            "hold": _opt(STR_LIST),
+                            # false: the loader prints no banner when it starts in update mode; the web flasher asks
+                            # it with a read-only request until it answers, instead of listening for one
+                            "banner": _opt(bool)}),
+        # the anytone-update family: the model names the radio's update mode answers (byte 02), per [hardware]
+        # variants code, as the vendor's .spi files for that variant carry them (tools/rfoundry/rfoundry/anytone.py)
+        "anytone": _opt({"models": _req(("map", STR_LIST))}),
         # layout: the bootloader's alt 0 interface string, only once read from a radio in its bootloader. The
         # flashers then accept no other device; without it they refuse a layout of only the bootloader's sectors
         # (rfoundry dfu.py normal_mode)
@@ -230,9 +277,19 @@ BOARD_SCHEMA = {
                       # names, so stubtool --write-app keeps that sector naming this entry
                       "rom_entry": _opt(int),
                       "stock_console": _opt(STOCK_CONSOLES), "read_rate": _opt(int),
-                      # the data flash offset of STUB_WRITE_TEST bytes no area of the flash map, no protected region
-                      # and no other firmware's known data uses: stubtool --write-test erases and programs only there
+                      # the UART the universal stub answers on before CONFIG, and, for a part_of board's second
+                      # SoC, how the main SoC's stub reaches it (PASS, op 0F): the main SoC's UART to pass the cable
+                      # to, and the pin mux bits that give it its pins (address, bits to set). Its LED pins are
+                      # pins.h PIN_LED_RED and PIN_LED_GREEN
+                      "uart": _opt(int),
+                      "bridge": _opt({"uart": _req(int), "mux": _req(("list", int))}),
+                      # the data memory is SPI NAND though the build has no NAND driver (a second SoC that keeps
+                      # nothing on its own NAND); otherwise it follows BOARD_DIRS
+                      "nand": _opt(bool),
+                      # data flash offset and optional length (defaults to STUB_WRITE_TEST) of the blank area
+                      # stubtool --write-test erases and programs; it must not overlap stored or protected data
                       "write_test": _opt(int),
+                      "write_test_size": _opt(int),
                       # where the factory calibration is, for a backup: in a data flash, the 4 KB page of the stock
                       # codeplug area [0, area) whose last byte is page_id; on a radio whose data memory is a NAND,
                       # the 4 KB sectors of the program flash (progmem) and the NAND (nand) that each hold a copy
@@ -243,11 +300,19 @@ BOARD_SCHEMA = {
                       # the STM32F4 stub: the SPI flash's bus (SPIn), mode and fastest clock; the pins come from pins.h
                       # (F4_SPI_PINS), and idle_cs names other chip selects on that bus to hold high
                       "spi": _opt({"bus": _req(int), "mode": _req(int), "hz": _req(int)}),
-                      "idle_cs": _opt(STR_LIST)}),
+                      "idle_cs": _opt(STR_LIST),
+                      # the GD32F30x / AT32F43x stubs: a bit-banged SPI NAND they read as the external memory (its
+                      # size in MB, whether it reads in dual SPI); the pins come from pins.h (PIN_NAND_CS, _CLK,
+                      # _MOSI, _MISO)
+                      "spi_nand": _opt({"mb": _req(int), "dual": _opt(bool)})}),
     }),
-    # stock_version: the stock firmware version whose file carries the codec, as the web flasher asks for the file
-    "codec": _req({"tool": _req(CODEC_TOOLS), "stock": _opt(STR_LIST), "profile": _opt(str), "sources": _opt(STR_LIST),
-                   "installed": _opt(STR_LIST), "stock_version": _opt(str)}),
+    # stock_version: the stock firmware version whose file carries the codec, as the web flasher asks for the file.
+    # from: boards whose codec this board runs too, preferred to its own stock files (a second SoC that takes the first
+    # SoC's codec, so the user supplies one SoC's file): the same codec tool, slot and code window, and each one's
+    # table window inside this board's, so the slot is the same bytes on both.
+    # No [codec]: the radio needs no codec in flash (its DMR modem codes the voice itself)
+    "codec": _opt({"tool": _req(CODEC_TOOLS), "stock": _opt(STR_LIST), "profile": _opt(str), "sources": _opt(STR_LIST),
+                   "installed": _opt(STR_LIST), "stock_version": _opt(str), "from": _opt(STR_LIST)}),
     "frame": _req({"shape": _req(str), "body": _req(str), "accent": _req(str), "lens": _req(RANGE)}),
     # tests/hil: what the health checks expect (test_health.py), and the features built here but not working yet
     # (tools/bringup.py, which checks the feature ids; what the hardware lacks is config.mk's BOARD_UNSUPPORTED, code
@@ -262,6 +327,9 @@ BOARD_SCHEMA = {
     "features": _opt(("map", {"state": _req(("unsupported", "n/a")), "reason": _req(str)})),
     # the open-firmware CPS radio types the board's hal_cps_t reports (docs/spec/cps-protocol.md 2.2, test_cps.py)
     "cps": _opt({"radio_types": _req(("list", int))}),
+    # why the DMR ID database's room (iddb_room) is under half the data memory and 16 MB: tools/boards.py check
+    # refuses that without a reason (docs/dev/board-registry.md)
+    "iddb_small": _opt(str),
     # the stock firmware's codeplug in a data flash backup (tools/backup_codeplug.py, docs/spec/codeplug-port.md 5):
     # dmrconf's driver for it, the span of data flash it sits in, and how its pages map to the addresses the driver
     # takes (block-id: each 4 KB page names its logical block in its last byte)
@@ -333,7 +401,10 @@ def make_vars(root, board, names, args=()):
     import subprocess
     # Without the calling make's variables: run from a build's registry rule, MAKEFLAGS would carry its BUILD and
     # CONFIG_ overrides into this make, which then read another build's values and touched its build directory
-    env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES")}
+    # Command-line feature assignments are also exported individually. Keeping them would apply the current
+    # board's optional features to every other board, even when its base feature is unsupported.
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES") and not k.startswith("CONFIG_")}
     try:
         r = subprocess.run(["make", "-s", "--no-print-directory", "-C", root, "BOARD=" + board, *args,
                             "print-vars", "VARS=" + " ".join(names)], capture_output=True, text=True, timeout=60,
@@ -408,11 +479,12 @@ def _c_sources(board_dir):
 
 def shared_board_dirs(root, bid, mk):
     """The directories under boards/ besides boards/<bid> that the board's BOARD_DIRS builds: code a family of radios
-    shares (boards/uv380_family), which has no board.mk of its own."""
+    shares (boards/uv380_family), which has no board.mk of its own, and a subdirectory such as boards/<radio>/common
+    (code a radio's SoCs share)."""
     out = []
     for d in mk.get("BOARD_DIRS", "").split():
         parts = d.strip("/").split("/")
-        if parts[0] == "boards" and len(parts) == 2 and parts[1] != bid and os.path.isdir(os.path.join(root, d)):
+        if parts[0] == "boards" and parts[1:] != [bid] and len(parts) >= 2 and os.path.isdir(os.path.join(root, d)):
             out.append(os.path.join(root, d))
     return out
 
@@ -457,17 +529,26 @@ def board_t_names(board_dir):
 
 
 def flash_map(board_dir):
-    """The FLASH_MAP_FIELDS of the board's hal_flash_map_t definition, {field: address}. A board has one; a second one
-    that disagrees is an error. A map the board gives its driver for a smaller chip (`.small_map = &name`) isn't it."""
+    """The board's hal_flash_map_t fields as {field: address}, ignoring maps for smaller chips. For satellite
+    ternaries, reserve the feature-on satellite area and the smaller staging size."""
     sources = list(_c_sources(board_dir))
-    small = {n for _, text in sources for n in re.findall(r"\.small_map\s*=\s*&\s*(\w+)", text)}
+    small_maps = {name for _, text in sources
+                  for name in re.findall(r"\.small_map\s*=\s*&\s*(\w+)", text)}
     out, where = {}, None
     for f, text in sources:
         for m in re.finditer(r"\bhal_flash_map_t\s+(\w+)\s*=\s*\{", text):
-            if m.group(1) in small:
+            if m.group(1) in small_maps:
                 continue
-            found = {k: int(v, 0) for k, v in re.findall(r"\.(\w+)\s*=\s*(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*",
-                                                        _braced(text, m.end())) if k in FLASH_MAP_FIELDS}
+            body = _braced(text, m.end())
+            found = {k: int(v, 0) for k, v in re.findall(
+                r"\.(\w+)\s*=\s*(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*", body) if k in FLASH_MAP_FIELDS}
+            for k, _, a, b in re.findall(
+                    r"\.(\w+)\s*=\s*([A-Za-z_]\w*)\s*\?\s*(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*"
+                    r"\s*:\s*(0[xX][0-9A-Fa-f]+|\d+)[uUlL]*", body):
+                if k not in FLASH_MAP_FIELDS:
+                    continue
+                av, bv = int(a, 0), int(b, 0)
+                found[k] = min(av, bv) if k == "staging_size" else max(av, bv) if k == "satellite_size" else av or bv
             if where is not None and found != out:
                 d = board_dir if isinstance(board_dir, str) else board_dir[0]
                 raise RegistryError("%s: hal_flash_map_t in %s and %s differ" % (os.path.relpath(d, ROOT), where, f))
@@ -497,6 +578,26 @@ def openfw_bases(mcu_defs):
 
 
 NAND_FIELDS = ("page_size", "pages_per_block", "blocks")
+
+
+def iddb_room(fm):
+    """The ID database's room in bytes, from a flash map's openfw_flash (or openfw_eeprom + OPENFW_FLASH_OFFSET) and
+    openfw_end: area 1 and area 2 (none past openfw_end)"""
+    fl = fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET)
+    end = fm["openfw_end"]
+    return min(IDDB_AREA1_SIZE, max(0, end - fl - IDDB_AREA1_OFF)) + max(0, end - fl - IDDB_AREA2_OFF)
+
+
+def iddb_room_problem(room, data, reason):
+    """Why the board's ID database room isn't right, or None: under half the data memory (data bytes) and 16 MB
+    without a reason, or a reason the room no longer needs"""
+    want = min(data // 2, IDDB_ROOM_CAP)
+    if room < want and not reason:
+        return ("the DMR ID database's room is %.1f MB, under %.1f MB (half the %d MB data memory, at most 16 MB): "
+                "give it more, or say why in iddb_small" % (room / 2**20, want / 2**20, data >> 20))
+    if room >= want and reason:
+        return "iddb_small: the DMR ID database's room is %.1f MB, enough; drop the reason" % (room / 2**20)
+    return None
 
 
 def nand_geometry(board_dir):
@@ -609,7 +710,7 @@ def default_off_problems(bid, b, built):
 
 def pin_defines(path):
     """{NAME: value} of the pin #defines in a pins.h: an integer (the HR_C7000's port << 4 | pin), or "PB3" for the
-    STM32 form `GPIOB, GPIO_PIN_3`."""
+    STM32 form `GPIOB, GPIO_PIN_3` and the GD32F30x / AT32F43x form `GPIOB, MCU_PIN(3)`."""
     if not os.path.isfile(path):
         return {}
     with open(path, encoding="utf-8") as f:
@@ -623,6 +724,9 @@ def pin_defines(path):
                 for m in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)\s+\(?((?:0[xX][0-9a-fA-F]+|\d+))[uU]?\)?\s*$", text)})
     out.update({m.group(1): "P%s%d" % (m.group(2), int(m.group(3)))
                 for m in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)\s+GPIO([A-K])\s*,\s*GPIO_PIN_(\d+)\s*$", text)})
+    # The GD32F30x / AT32F43x boards' form `GPIOB, MCU_PIN(8)`
+    out.update({m.group(1): "P%s%d" % (m.group(2), int(m.group(3)))
+                for m in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)\s+GPIO([A-K])\s*,\s*MCU_PIN\((\d+)\)\s*$", text)})
     return out
 
 
@@ -734,13 +838,21 @@ class Board:
     def stub(self):
         """The board's profile for its platform's stub (platform.toml board_stub.tool), with what other files say.
         stubtool (the HR_C7000 universal stub): the power latch and key from pins.h when the stub must hold the radio
-        on (a soft power key), else none; the status LEDs from pins.h (PIN_LED_RED, PIN_LED_GREEN), else none. f4stub: the board record's facts, the SPI flash pins from pins.h, the crystal
-        from HSE_VALUE and the bootloader's end from APP_BASE. None without a profile."""
+        on (a soft power key), else none; the status LEDs from pins.h (PIN_LED_RED, PIN_LED_GREEN), else none. f4stub
+        (the STM32F4, GD32F30x and AT32F43x stubs): the bootloader's end from APP_BASE, and where the board names an SPI
+        flash, its pins from pins.h and the crystal from HSE_VALUE. None without a profile."""
         s = self.data["flash"].get("stub")
         bs = self.platform.data.get("board_stub")
         if s is None or bs is None:
             return None
         out = {"tool": bs["tool"], "id": s["id"], "tested": s["tested"]}
+        if bs["tool"] == "f4stub":
+            out.update(boot_end=self.app_base, hse=None, spi=None, spi_nand=None)
+            if "spi_nand" in s:
+                n = s["spi_nand"]
+                out.update(spi_nand={"mb": n["mb"], "dual": bool(n.get("dual", False)),
+                                     "cs": self.pins.get("PIN_NAND_CS"), "clk": self.pins.get("PIN_NAND_CLK"),
+                                     "io0": self.pins.get("PIN_NAND_MOSI"), "io1": self.pins.get("PIN_NAND_MISO")})
         if "spi" in s:
             spi, af = s["spi"], bs.get("spi_af") or []
             pin = {k: self.pins.get(k) for k in F4_SPI_PINS}
@@ -751,14 +863,17 @@ class Board:
         if "hold_power" in s:
             hold = s["hold_power"]
             out.update(latch=self.pins.get("PIN_POWER_LATCH", NO_PIN) if hold else NO_PIN,
-                       key=self.pins.get("PIN_POWER_KEY", NO_PIN) if hold else NO_PIN, nand=self.nand,
+                       key=self.pins.get("PIN_POWER_KEY", NO_PIN) if hold else NO_PIN, nand=s.get("nand", self.nand),
                        progmem=s["progmem"], stock_console=s.get("stock_console"), rom_entry=s.get("rom_entry"),
                        # the status LEDs the stub blinks: a pin the radio uses for something else must never be driven
                        led={"red": self.pins.get("PIN_LED_RED", NO_PIN), "green": self.pins.get("PIN_LED_GREEN", NO_PIN)})
             if "calibration" in s:
                 out["calibration"] = s["calibration"]
-            if "write_test" in s:		# start and end: the length is the registry's alone
-                out["write_test"] = [s["write_test"], s["write_test"] + STUB_WRITE_TEST]
+            if "write_test" in s:		# start and end: the length defaults to 16 KB
+                out["write_test"] = [s["write_test"], s["write_test"] + s.get("write_test_size", STUB_WRITE_TEST)]
+        for k in ("uart", "bridge"):
+            if k in s:
+                out[k] = s[k]
         return out
 
     def map_areas(self):
@@ -775,7 +890,8 @@ class Board:
                             ("open-firmware flash image", fl, m.get("openfw_end", 0) - fl),
                             ("calibration", m.get("calibration_addr", 0), m.get("calibration_size", 0)),
                             ("native codeplug", m.get("native_addr", 0), m.get("native_size", 0)),
-                            ("staging", m.get("staging_addr", 0), m.get("staging_size", 0))):
+                            ("staging", m.get("staging_addr", 0), m.get("staging_size", 0)),
+                            ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0))):
             if n > 0:
                 out.append((lo, lo + n, name))
         return out
@@ -825,12 +941,17 @@ class Board:
         s = self.sectors()
         return s[-1][1] + s[-1][2]
 
+    def restore_end(self):
+        """Where a restored original firmware may end: [flash] restore_end, else flash_end. The original firmware can be
+        larger than flash_end, so a restore is checked against the part's own flash."""
+        return self.data["flash"].get("restore_end", self.flash_end())
+
     def codec(self):
         """{"profile", "windows": [(addr, length)], "sources", "installed", "code"} for a codec in a linker slot, or
         None for a stock-file placement ([codec] stock, the SHA-256 of each stock file the codec merges from: rfoundry
         reads each file's windows from its stock-file tables, and the board's are their union)."""
-        c = self.data["codec"]
-        if c.get("stock"):
+        c = self.data.get("codec")
+        if c is None or c.get("stock"):
             return None
         slot = self.codec_slot
         if slot is None or not c.get("profile"):
@@ -935,7 +1056,10 @@ def load(root=ROOT, only=None):
         if plat is None:
             raise RegistryError("boards/%s: PLATFORM %r has no platform/<p>/platform.toml" % (bid, mk.get("PLATFORM")))
         srcs = [bdir] + shared_board_dirs(root, bid, mk)
-        out[bid] = Board(data, plat, mk, _layout(root, bid, mk), board_t_names(srcs),
+        # .name = BOARD_T_NAME: the Makefile defines it from board.mk, so its value is the board's literal
+        names = [(mk["BOARD_T_NAME"], None) if macro == "BOARD_T_NAME" and mk.get("BOARD_T_NAME") else (lit, macro)
+                 for lit, macro in board_t_names(srcs)]
+        out[bid] = Board(data, plat, mk, _layout(root, bid, mk), names,
                          pin_defines(os.path.join(bdir, "pins.h")),
                          # config/features.mk lists the switches a build rules out for every board (FONT_BIG on a
                          # narrow panel); the platform's config.mk adds its own (no USB on a platform without it);
@@ -973,14 +1097,15 @@ def gallery_classes(root=ROOT):
 
 
 def gallery_geoms(root=ROOT):
-    """{class: (width, height, bpp)} from ui_sim.c's sim_geoms table, or None without it."""
+    """{class: (width, height, bpp, inset left and right, inset top and bottom)} from ui_sim.c's sim_geoms table, or
+    None without it."""
     path = os.path.join(root, UI_SIM)
     if not os.path.isfile(path):
         return None
     with open(path, encoding="utf-8") as f:
         m = re.search(r"sim_geoms\[\]\s*=\s*\{(.*?)\n\};", f.read(), re.S)
-    rows = re.findall(r'\{\s*"([^"]+)",\s*(\d+),\s*(\d+),\s*(\d+),', m.group(1)) if m else []
-    return {n: (int(w), int(h), int(bpp)) for n, w, h, bpp in rows}
+    rows = re.findall(r'\{\s*"([^"]+)",\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),', m.group(1)) if m else []
+    return {n: (int(w), int(h), int(bpp), int(i), int(itb)) for n, w, h, bpp, i, itb in rows}
 
 
 def gfx_defs(mcu_defs):
@@ -993,15 +1118,25 @@ def gfx_defs(mcu_defs):
 
 
 def gfx_problems(geom, gfx):
-    """Why a board's frame buffer can't hold its panel's gallery class geom (width, height, bpp): rows, bytes, and the
-    16-color path for a 4 bpp class."""
-    w, h, bpp = geom
+    """Why a board's frame buffer can't hold its panel's gallery class geom (width, height, bpp[, inset left and right,
+    inset top and bottom]): rows, bytes, and the 16-color path for a 4 bpp class. With GFX_FB_SAFE_AREA the frame
+    buffer holds the class's safe area only (hal_display_t fb_safe_area), a 16-color one."""
+    w, h, bpp = geom[:3]
+    inset, inset_tb = geom[3:5] if len(geom) >= 5 else (0, 0)
     out = []
     if gfx["GFX_MAX_ROWS"] < h:
         out.append("GFX_MAX_ROWS %d is under the panel's %d rows" % (gfx["GFX_MAX_ROWS"], h))
-    need = (w * bpp + 7) // 8 * h
-    if gfx["GFX_FB_BYTES"] < need:
-        out.append("GFX_FB_BYTES %d is under the %d B a %dx%d %d bpp panel needs" % (gfx["GFX_FB_BYTES"], need, w, h, bpp))
+    if gfx["GFX_FB_SAFE_AREA"] and bpp == 4:
+        sw, sh = w - 2 * inset, h - 2 * inset_tb
+        need = (sw * bpp + 7) // 8 * sh
+        if gfx["GFX_FB_BYTES"] < need:
+            out.append("GFX_FB_BYTES %d is under the %d B the %dx%d safe area of a %dx%d %d bpp panel needs" %
+                       (gfx["GFX_FB_BYTES"], need, sw, sh, w, h, bpp))
+    elif gfx["GFX_FB_SAFE_AREA"]:
+        out.append("GFX_FB_SAFE_AREA needs a 16-color panel (bpp 4), not %d bpp" % bpp)
+    elif gfx["GFX_FB_BYTES"] < (w * bpp + 7) // 8 * h:
+        out.append("GFX_FB_BYTES %d is under the %d B a %dx%d %d bpp panel needs" %
+                   (gfx["GFX_FB_BYTES"], (w * bpp + 7) // 8 * h, w, h, bpp))
     if bpp == 4 and not gfx["GFX_INDEXED"]:
         out.append("a 16-color panel needs GFX_INDEXED=1")
     return out
@@ -1016,9 +1151,39 @@ def hardware_switches(root=ROOT):
     return {e["switch"]: e["hardware"] for e in feats.values() if e.get("switch") and e.get("hardware")}
 
 
-def hardware_problems(bid, unsupported, unconfirmed, built, hw):
+def codec_from_problems(bid, b, boards):
+    """[codec] from: each board named exists, isn't this one, uses the same codec tool, has the same codec slot and
+    code window start (the slot's code runs there, so its moved words are the same), and its modem SRAM table window
+    lies inside this board's (the tables go to the donor's stock addresses). Then a slot built for it is a valid slot
+    here, byte for byte."""
+    out = []
+    names = (b.data.get("codec") or {}).get("from", [])
+    if len(set(names)) != len(names):
+        out.append("codec.from lists each board once")
+    for other in names:
+        o = boards.get(other)
+        if o is None or other == bid:
+            out.append("codec.from %r is not another board" % other)
+            continue
+        otool = (o.data.get("codec") or {}).get("tool")
+        if otool != b.data["codec"]["tool"]:
+            out.append("codec.from %r: another codec tool (%s)" % (other, otool))
+            continue
+        run, orun = b.window("__codec_run_lo", "__codec_run_hi"), o.window("__codec_run_lo", "__codec_run_hi")
+        tab, otab = b.window("__codec_tab_lo", "__codec_tab_hi"), o.window("__codec_tab_lo", "__codec_tab_hi")
+        if b.codec_slot is None or b.codec_slot != o.codec_slot or run is None or orun is None or run[0] != orun[0]:
+            out.append("codec.from %r: the codec slot and the code window's start must be the same on both" % other)
+        if run and orun and run[1] - run[0] < orun[1] - orun[0]:
+            out.append("codec.from %r: its code window (0x%X bytes) is bigger than this board's" % (other, orun[1] - orun[0]))
+        if tab is None or otab is None or not (tab[0] <= otab[0] and otab[1] <= tab[1]):
+            out.append("codec.from %r: its table window must lie inside this board's (__codec_tab_lo/hi)" % other)
+    return out
+
+
+def hardware_problems(bid, unsupported, unconfirmed, built, hw, no_room=()):
     """A board's hardware switches that read "off by default": each must be built (built: switch -> "y"/"n"), listed in
-    BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN (unsupported: both, with their reasons), or, while the fact is unknown, in
+    BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN (unsupported: both, with their reasons), in MAXIMAL_SKIP (no_room: written,
+    but the radio has no room for it beside its other features; config.mk says why), or, while the fact is unknown, in
     board.toml [hardware] unconfirmed. That one in either list is also off by default is listed_off_problems' check."""
     out = []
     for s, what in sorted(hw.items()):
@@ -1027,24 +1192,26 @@ def hardware_problems(bid, unsupported, unconfirmed, built, hw):
             if on or gone:
                 out.append("boards/%s/board.toml: hardware.unconfirmed %s, but the board %s: drop the entry"
                            % (bid, s, "builds it" if on else "lists it in BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN"))
-        elif not on and not gone:
+        elif not on and not gone and s not in no_room:
             out.append("boards/%s: %s needs %s and is off by default: build it (config.mk CONFIG_%s ?= y) if the "
                        "radio has it and the code is written; BOARD_NOT_WRITTEN += %s  # <what isn't written> if "
-                       "the radio has it but the code isn't; else BOARD_UNSUPPORTED += %s  # <the reason, from the "
-                       "hardware spec>. A fact no source has yet goes in board.toml [hardware] unconfirmed"
-                       % (bid, s, what, s, s, s))
+                       "the radio has it but the code isn't; MAXIMAL_SKIP if it is written but doesn't fit; else "
+                       "BOARD_UNSUPPORTED += %s  # <the reason, from the hardware spec>. A fact no source has yet goes "
+                       "in board.toml [hardware] unconfirmed" % (bid, s, what, s, s, s))
     for s in sorted(set(unconfirmed) - set(hw)):
         out.append("boards/%s/board.toml: hardware.unconfirmed %s is not a hardware switch (tests/hil/features.toml)"
                    % (bid, s))
     return out
 
 
-def write_test_problems(start, nand, spi_size, areas, protect, floor=0):
-    """Why [flash.stub] write_test can't be the stub's data flash test region [start, start + STUB_WRITE_TEST): a NAND
+def write_test_problems(start, nand, spi_size, areas, protect, floor=0, size=STUB_WRITE_TEST):
+    """Why [flash.stub] write_test can't be the stub's data flash test region [start, start + size): a NAND
     (never written by the stub tool), a negative offset, below the board's write floor (the radio's own data), off the
     sector boundaries, past the chip (an address past it wraps to a low one), or over an area of the flash map or a
     protected region. areas: Board.map_areas(); protect: the data entries; floor: write_floor()."""
-    end = start + STUB_WRITE_TEST
+    if size <= 0 or size % DATA_SECTOR:
+        return ["size is not a positive multiple of 0x%X" % DATA_SECTOR]
+    end = start + size
     if nand:
         return ["the data memory is a NAND, which the stub tool never writes"]
     out = []
@@ -1062,11 +1229,11 @@ def write_test_problems(start, nand, spi_size, areas, protect, floor=0):
     return out
 
 
-def protect_problems(entries, mems, owned=()):
+def protect_problems(entries, mems, owned=(), cite=True):
     """Why a board's [[flash.protect]] entries can't stand: a memory the board lacks, an empty or reversed range, one
     past the memory's end or off its erase boundaries, an overlap with another entry, or with flash the firmware owns
     (owned: [(mem, start, end, what)], the application and the codec slot), which every install would then be refused.
-    mems: Board.memories()."""
+    mems: Board.memories(). cite: the board has a hardware page, so each what cites its section."""
     out = []
     for i, p in enumerate(entries):
         m, lo, hi = p["mem"], p["start"], p["end"]
@@ -1084,7 +1251,9 @@ def protect_problems(entries, mems, owned=()):
         if not (bounds(lo) and bounds(hi)):
             out.append("%s: start and end must be on the %s's erase boundaries (%s)" % (
                 tag, PROTECT_MEMS[m], "0x%X" % step if isinstance(step, int) else "its sectors"))
-        if not p["what"].strip() or not re.search(r"\(.*\d.*\)", p["what"]):
+        if not p["what"].strip():
+            out.append("%s: what names the data" % tag)
+        elif cite and not re.search(r"\(.*\d.*\)", p["what"]):
             out.append("%s: what names the data and cites the spec section, e.g. \"factory calibration "
                        "(hardware-<radio>.md 6.1)\"" % tag)
         for q in entries[:i]:
@@ -1116,22 +1285,36 @@ def variant_problems(bid, d, boards, bad):
     codes = [v["code"] for v in vs]
     if len(set(codes)) != len(codes):
         bad("hardware.variants names a code twice")
+    ids = [u for v in vs for u in v.get("usb_ids", [])]
+    for u in ids:
+        if not re.fullmatch(r"[0-9A-F]{4}:[0-9A-F]{4}", u):
+            bad("hardware.variants usb_ids: %r is not VVVV:PPPP in upper-case hex" % u)
+    if len(set(ids)) != len(ids):
+        bad("hardware.variants: a USB id names two variants (or one twice)")
     if not any(v.get("runs", {}).get("board") == bid and v.get("level") == "supported" for v in vs) \
             and d["status"]["level"] == "supported":
         bad("hardware.variants: a supported board needs a supported variant that runs its image (runs.board = %r)" % bid)
     if not any(v.get("runs", {}).get("board") == bid for v in vs):
         bad("hardware.variants: none runs this board's image (runs.board = %r)" % bid)
+    of = d.get("variant_of")
+    if of and (of not in boards or not any(v.get("runs", {}).get("board") == bid
+                                           for v in boards[of].data["hardware"].get("variants", []))):
+        bad("variant_of: %r is no board with a variant that runs this board's image" % of)
     for v in vs:
         runs = v.get("runs")
+        if "blocked" in v and not runs:
+            bad("hardware.variants %s: blocked goes with runs (a variant no image runs can't be installed anyway)" % v["code"])
         if not runs:
-            if "level" in v or "notice" in v:
-                bad("hardware.variants %s: level and notice go with runs (a variant no image runs is not supported)"
-                    % v["code"])
+            if "level" in v or "notice" in v or "confirm" in v:
+                bad("hardware.variants %s: level, notice and confirm go with runs (a variant no image runs is not "
+                    "supported)" % v["code"])
             continue
         if "level" not in v:
             bad("hardware.variants %s: runs needs a level" % v["code"])
         elif v["level"] != "supported" and not v.get("notice"):
             bad("hardware.variants %s: a level below supported needs a notice (what doesn't work yet)" % v["code"])
+        if "confirm" in v and (v.get("blocked") or not v["confirm"]["points"]):
+            bad("hardware.variants %s: confirm needs points, and a blocked variant is never installed" % v["code"])
         other = boards.get(runs["board"])
         if other is None:
             bad("hardware.variants %s: runs.board %r is no board" % (v["code"], runs["board"]))
@@ -1169,7 +1352,10 @@ def check(root=ROOT):
         names = sorted(set(listed) | set(b.default_off) | set(hw))
         if names:
             try:
-                built = {k[len("CONFIG_"):]: v for k, v in make_vars(root, bid, ["CONFIG_" + s for s in names]).items()}
+                mv = make_vars(root, bid, ["CONFIG_" + s for s in names] + ["MAXIMAL_SKIP"])
+                # written but too big for the radio beside its other features (MAXIMAL_SKIP) is left off on purpose too
+                no_room = mv.pop("MAXIMAL_SKIP", "").split()
+                built = {k[len("CONFIG_"):]: v for k, v in mv.items()}
             except RegistryError as e:
                 problems.append(str(e))
             else:
@@ -1177,8 +1363,8 @@ def check(root=ROOT):
                 if b.default_off:
                     problems += default_off_problems(bid, b, built)
                 if hw:
-                    problems += hardware_problems(bid, listed, d["hardware"].get("unconfirmed", {}), built, hw)
-        for k, p in d["docs"].items():
+                    problems += hardware_problems(bid, listed, d["hardware"].get("unconfirmed", {}), built, hw, no_room)
+        for k, p in d.get("docs", {}).items():
             if not os.path.isfile(os.path.join(root, p)):
                 bad("docs.%s %s doesn't exist" % (k, p))
         variant_problems(bid, d, boards, bad)
@@ -1209,23 +1395,35 @@ def check(root=ROOT):
         # "0" is the host tests' (no radio); the registry lists each character with its radio, so one never moves
         if not re.fullmatch(r"[1-9A-Z]", d["aprs_tocall"]):
             bad("aprs_tocall %r: one character, 1-9 or A-Z" % d["aprs_tocall"])
+        elif d.get("part_of") is not None:
+            # a second SoC is part of its radio: the radio's character, not one of its own
+            if d["part_of"] in boards and d["aprs_tocall"] != boards[d["part_of"]].data.get("aprs_tocall"):
+                bad("aprs_tocall %r: a part_of board has its radio's (%s)" % (d["aprs_tocall"], d["part_of"]))
         elif d["aprs_tocall"] in tocalls:
             bad("aprs_tocall %r is also the %s's" % (d["aprs_tocall"], tocalls[d["aprs_tocall"]]))
         else:
             tocalls[d["aprs_tocall"]] = bid
         fm = b.flash_map
-        if b.codeplug() is None:
+        # a board that is part_of another (a second SoC) keeps no codeplug and draws no screen: the radio's main board
+        # does both, so the codeplug and frame buffer checks are its
+        part = d.get("part_of") is not None
+        if not part and b.codeplug() is None:
             bad("no hal_flash_map_t with openfw_eeprom and openfw_end in boards/%s/*.c" % bid)
-        elif fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET) - fm["openfw_eeprom"] \
+        elif not part and fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET) - fm["openfw_eeprom"] \
                 != OPENFW_FLASH_OFFSET:
             bad("hal_flash_map_t openfw_flash isn't openfw_eeprom + 0x%X (the codeplug editor assumes it)"
                 % OPENFW_FLASH_OFFSET)
-        else:
+        elif not part:
             # the code builds these in where it has no map (core/codeplug), and the DMR ID database's areas always
             built = openfw_bases(b.mk.get("MCU_DEFS"))
             if built != (fm["openfw_eeprom"], fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET)):
                 bad("board.mk CODEPLUG_OPENFW_EEPROM_BASE / _FLASH_BASE (0x%X, 0x%X; 0 and 0x20000 when not set) aren't "
                     "the flash map's openfw_eeprom / openfw_flash" % built)
+            mem = b.memories()
+            why = iddb_room_problem(iddb_room(fm), (mem.get("nand") or mem.get("data") or (0,))[0],
+                                    d.get("iddb_small"))
+            if why:
+                bad(why)
         for lit, macro in b.source_names:
             if macro and not d.get("build_options"):
                 bad("board_t .name is the macro %s: name its values in [[build_options]] board_name" % macro)
@@ -1235,7 +1433,7 @@ def check(root=ROOT):
             # the site links docs/ux/screens/<class>/, which only the classes in sim_geoms get
             bad("hardware.gallery %r is not in %s sim_geoms (make ui-gallery renders only those)"
                 % (d["hardware"]["gallery"], UI_SIM))
-        if d["hardware"]["gallery"] in geoms:
+        if d["hardware"]["gallery"] in geoms and not part:
             # the gallery renders the panel the radio draws; the build's frame buffer (board.mk MCU_DEFS) must hold it
             for why in gfx_problems(geoms[d["hardware"]["gallery"]], gfx_defs(b.mk.get("MCU_DEFS"))):
                 bad("board.mk MCU_DEFS: %s (hardware.gallery %s)" % (why, d["hardware"]["gallery"]))
@@ -1250,7 +1448,7 @@ def check(root=ROOT):
         owned = [("progmem", b.app_base - base, b.app_region[1] - base, "the application")]
         if b.codec_slot:
             owned.append(("progmem", b.codec_slot[0] - base, b.codec_slot[1] - base, "the codec slot"))
-        for why in protect_problems(b.protect, b.memories(), owned):
+        for why in protect_problems(b.protect, b.memories(), owned, cite="hardware" in d.get("docs", {})):
             bad(why)
         for (_, a0, s0), (_, a1, _) in zip(secs, secs[1:]):
             if a0 + s0 > a1:
@@ -1265,20 +1463,23 @@ def check(root=ROOT):
                 if a < b.app_region[1] or a + n > b.flash_end():
                     bad("codec window 0x%08X+0x%X is outside the flash the linker script keeps free (0x%08X..0x%08X)"
                         % (a, n, b.app_region[1], b.flash_end()))
-        cst = d["codec"].get("stock")
+        dc = d.get("codec", {})
+        cst = dc.get("stock")
         if cst is not None:
             if not cst or len(set(cst)) != len(cst):
                 bad("codec.stock lists each stock file once, at least one")
             if any(not re.fullmatch(r"[0-9a-f]{64}(@[a-z0-9]+)?", h) for h in cst):
                 bad("codec.stock entries are SHA-256 digests (64 lowercase hex digits; '@board' after a file placed differently on that board)")
             for k in ("profile", "sources"):
-                if k in d["codec"]:
+                if k in dc:
                     bad("codec.%s comes from the stock files' profiles when codec.stock is set" % k)
-        if not os.path.isfile(os.path.join(root, "tools", d["codec"]["tool"] + ".py")):
-            bad("codec.tool tools/%s.py doesn't exist" % d["codec"]["tool"])
+        if dc and not os.path.isfile(os.path.join(root, "tools", dc["tool"] + ".py")):
+            bad("codec.tool tools/%s.py doesn't exist" % dc["tool"])
         if codec is not None and not codec["profile"].startswith(bid + "-"):
             bad("codec.profile %r must start with %r: the firmware reports <id>-<stock tag> (RFOUNDRY_BOARD_ID)"
                 % (codec["profile"], bid + "-"))
+        for problem in codec_from_problems(bid, b, boards):
+            bad(problem)
         for sym in b.platform.data["codec_symbols"]:
             if sym not in b.symbols:
                 bad("the linker scripts define no %s (platform/%s/platform.toml codec_symbols)" % (sym, b.platform.id))
@@ -1327,9 +1528,12 @@ def check(root=ROOT):
                 for k in set(stub) - {"id", "tested"} - set(bs["keys"]) - set(bs["optional"]):
                     bad("flash.stub %s is not a key of the %s stub (platform.toml board_stub)" % (k, bs["tool"]))
                 wt = stub.get("write_test")
+                if "write_test_size" in stub and wt is None:
+                    bad("flash.stub write_test_size needs write_test")
                 if wt is not None:
                     for why in write_test_problems(wt, b.nand, b.data["flash"]["backup"]["spi_size"], b.map_areas(),
-                                                   [p for p in b.protect if p["mem"] == "data"], b.write_floor):
+                                                   [p for p in b.protect if p["mem"] == "data"], b.write_floor,
+                                                   stub.get("write_test_size", STUB_WRITE_TEST)):
                         bad("flash.stub write_test 0x%X: %s" % (wt, why))
                 cal = stub.get("calibration")
                 if cal is not None and set(cal) not in ({"area", "page_id"}, {"data"}, {"progmem", "nand", "magic"}):
@@ -1344,6 +1548,11 @@ def check(root=ROOT):
                     bad("flash.stub id %d is also the %s's" % (stub["id"], stub_ids[(bs["tool"], stub["id"])]))
                 else:
                     stub_ids[(bs["tool"], stub["id"])] = bid
+            if "nand" in stub and (not stub["nand"] or b.nand):
+                bad("flash.stub nand is only for a board with SPI NAND and no %s in BOARD_DIRS (else it follows "
+                    "BOARD_DIRS)" % NAND_DRIVER)
+            if stub.get("bridge") and d.get("part_of") is None:
+                bad("flash.stub bridge is for a board that is part_of another (its second receiver)")
             if stub.get("hold_power") and not {"PIN_POWER_LATCH", "PIN_POWER_KEY"} <= set(b.pins):
                 bad("flash.stub hold_power needs PIN_POWER_LATCH and PIN_POWER_KEY in boards/%s/pins.h" % bid)
             if "spi" in stub:
@@ -1421,6 +1630,7 @@ def rfoundry_view(boards):
     for bid, b in sorted(boards.items()):
         d, fl = b.data, b.data["flash"]
         codec = b.codec()
+        dc = d.get("codec")
         dfu = fl.get("dfu")
         e = {
             "id": bid, "name": d["name"], "model": d["model"], "part_of": d.get("part_of"),
@@ -1429,17 +1639,21 @@ def rfoundry_view(boards):
             # rom_base: the MCU flash's first byte (the platform's flash_base), where the open-firmware CPS's area 5
             # offsets start (docs/spec/open-firmware-cps.md 3)
             "rom_base": b.platform.data["flash_base"],
-            "app_base": b.app_base, "flash_end": b.flash_end(), "app_region": list(b.app_region),
+            "app_base": b.app_base, "flash_end": b.flash_end(), "restore_end": b.restore_end(),
+            "app_region": list(b.app_region),
             "sectors": [list(s) for s in b.sectors()], "protected": [list(p) for p in b.protected],
             # [[flash.protect]]: what no tool erases or writes, by memory, offsets from the memory's start (rfoundry/protect.py)
             "protect": b.protect,
             "keep_codec_supported": fl["keep_codec"],
             "first_stage": [b.first_stage[0], b.first_stage[1].hex()] if b.first_stage else None,
-            "codec_tool": d["codec"]["tool"], "codec_stock": list(d["codec"].get("stock", [])),
+            # codec_tool None: the radio needs no codec in flash (no [codec]), so the codec has no id and no windows
+            "codec_tool": dc["tool"] if dc else None, "codec_stock": list((dc or {}).get("stock", [])),
+            # the boards whose codec this one runs too ([codec] from), preferred to its own stock files
+            "codec_from": list((dc or {}).get("from", [])),
             # a stock-file placement has no id or windows here: rfoundry reads them from its stock-file tables
             "codec": {"id": codec["profile"] if codec else None,
-                      "windows": [list(w) for w in codec["windows"]] if codec else None,
-                      "installed": d["codec"].get("installed", []), "sources": d["codec"].get("sources")},
+                      "windows": [list(w) for w in codec["windows"]] if codec else None if dc else [],
+                      "installed": (dc or {}).get("installed", []), "sources": (dc or {}).get("sources")},
             "codec_code": codec["code"] if codec else None,
             "codec_slot": list(b.codec_slot) if b.codec_slot else None,
             "codec_run": list(b.window("__codec_run_lo", "__codec_run_hi") or ()) or None,
@@ -1457,6 +1671,12 @@ def rfoundry_view(boards):
             # the backup before the install (origbackup.js), or None
             "original_backup": fl.get("original_backup"),
             "stub": b.stub(),
+            # [hardware] variants: code -> [name, the board whose image it runs or None, why it is blocked or None,
+            # its level, the notice shown before an install, what the user accepts before an install or None]; the
+            # anytone-update family's model names per variant code
+            "variants": {v["code"]: [v["name"], v.get("runs", {}).get("board"), v.get("blocked"), v.get("level"),
+                                     v.get("notice"), v.get("confirm")] for v in d["hardware"].get("variants", [])},
+            "anytone_models": {k: list(v) for k, v in fl.get("anytone", {}).get("models", {}).items()},
             "build_options": d.get("build_options", []),		# rfoundry asks with the same words as the site
             # the radio types another open firmware's CPS radio info reports for this radio (board.toml [cps])
             "cps_radio_types": list(d.get("cps", {}).get("radio_types", [])),
@@ -1529,43 +1749,95 @@ def _product(opts):
     for n, vals in opts:
         combos = [c + [(n, v)] for c in combos for v in vals]
     return combos
+
+
+def _site_flash(b):
+    """A board's flash entry for the site (radios.json flash)."""
+    d, fl = b.data, b.data["flash"]
+    stub = fl.get("stub") or {}
+    flash = {"backend": b.family["web"], "board": b.id, "family": fl["family"], "link": b.link,
+             "bootloader": list(fl["bootloader"]["steps"]), "stock_versions": list(fl["stock_versions"]),
+             # the keys to hold, by key name: the flasher marks them on the radio's picture (radiotop.js)
+             "bootloader_hold": list(fl["bootloader"].get("hold", [])),
+             # the image starts with a first stage of this size, its first word this signature (board.mk BOOT_*)
+             "first_stage": {"size": b.first_stage[0], "head": b.first_stage[1].hex()} if b.first_stage else None,
+             "stock_console": stub.get("stock_console"), "update_mode": b.family["update_mode"],
+             "read_rate": stub.get("read_rate"), "codec_version": (d.get("codec") or {}).get("stock_version"),
+             "build_options": json.loads(json.dumps(d.get("build_options", []))),
+             # what no write may touch ([[flash.protect]], site/static/js/flasher/protect.js)
+             "protect": b.protect}
+    if "stock_download" in fl:
+        flash["stock_download"] = fl["stock_download"]
+    if "notice" in fl:
+        flash["notice"] = fl["notice"]
+    if fl.get("led_hints") is False:
+        flash["led_hints"] = False
+    if fl["bootloader"].get("banner") is False:
+        flash["update_banner"] = False
+    # what the screen shows, drawn for the web flasher's picture: in update mode (site/static/img/update/<board>.svg) and
+    # with the original firmware running (site/static/img/normal/<board>.svg)
+    for key, d in (("update_screen", "update"), ("stock_screen", "normal")):
+        if os.path.isfile(os.path.join(ROOT, "site/static/img", d, f"{b.id}.svg")):
+            flash[key] = f"static/img/{d}/{b.id}.svg"
+    if stub:
+        flash["stub_tested"] = stub["tested"]
+    return flash
+
+
 def site_view(boards, root=ROOT):
     """What the web site and the web flasher read (site/rfoundrysite/repo.py), in the boards' order. The radio entries keep
-    the keys the pages' scripts use (site/data/radios.json)."""
-    out = []
+    the keys the pages' scripts use (site/data/radios.json). A board that is part_of another and has a stub bridge is
+    that radio's second receiver: not listed on its own, but its flash entry is its radio's flash.second (flashed
+    through the radio's bridge)."""
+    out, siblings = [], {}
+    parts = {}
+    for bid, b in sorted(boards.items()):
+        if b.data.get("part_of") is not None:
+            parts.setdefault(b.data["part_of"], []).append(b)
     for bid, b in sorted(boards.items(), key=lambda kv: kv[1].data["order"]):
         d, fl, hw = b.data, b.data["flash"], b.data["hardware"]
-        stub = fl.get("stub") or {}
-        flash = {"backend": b.family["web"], "board": bid, "family": fl["family"], "link": b.link,
-                 "bootloader": list(fl["bootloader"]["steps"]), "stock_versions": list(fl["stock_versions"]),
-                 # the keys to hold, by key name: the flasher marks them on the radio's picture (radiotop.js)
-                 "bootloader_hold": list(fl["bootloader"].get("hold", [])),
-                 # the image starts with a first stage of this size, its first word this signature (board.mk BOOT_*)
-                 "first_stage": {"size": b.first_stage[0], "head": b.first_stage[1].hex()} if b.first_stage else None,
-                 "stock_console": stub.get("stock_console"), "update_mode": b.family["update_mode"],
-                 "read_rate": stub.get("read_rate"), "codec_version": d["codec"].get("stock_version"),
-                 "build_options": json.loads(json.dumps(d.get("build_options", []))),
-                 # what no write may touch ([[flash.protect]], site/static/js/flasher/protect.js)
-                 "protect": b.protect}
-        if "stock_download" in fl:
-            flash["stock_download"] = fl["stock_download"]
-        if "notice" in fl:
-            flash["notice"] = fl["notice"]
-        if stub:
-            flash["stub_tested"] = stub["tested"]
+        flash = _site_flash(b)
+        if d.get("variant_of"):
+            # one radio, one card (the parent's): this board is the image of one of its hardware variants. Only what
+            # differs per board goes with the parent, for the flasher to switch to once the variant is known
+            # (site/static/js/flasher/app.js useVariantBoard)
+            siblings.setdefault(d["variant_of"], []).append({
+                "id": bid, "cpu": b.cpu, "flash": flash, "unsupported": dict(b.unsupported),
+                "not_written": dict(b.not_written), "unconfirmed": dict(hw.get("unconfirmed", {})),
+                "default_off": dict(b.default_off), "volts": b.volts,
+                # the names this variant reports on the debug link: the codeplug is shared by the radio's builds, so
+                # the editor matches a variant's name to the parent's codeplug (the flasher keeps the boards apart)
+                "debuglink_names": b.debuglink_names()})
+            continue
+        if d.get("part_of") is not None:
+            continue
+        second = [p for p in parts.get(bid, []) if (p.data["flash"].get("stub") or {}).get("bridge")]
+        if second:
+            flash["second"] = _site_flash(second[0])
+            if flash.get("led_hints") is False:
+                flash["second"]["led_hints"] = False	# one radio, one LED: the radio's word holds for its second SoC
         out.append({
             "id": bid, "name": d["name"], "maker": d["maker"], "model": d["model"], "also": list(d["also"]),
             "kind": d["kind"], "order": d["order"], "level": d["status"]["level"], "release": d["status"]["release"],
             "summary": d["status"]["summary"], "bands": hw["bands"], "power": hw["power"],
-            "cpu": b.cpu, "display": hw["display"], "gallery": hw["gallery"], "docs": dict(d["docs"]), "flash": flash,
+            "cpu": b.cpu, "display": hw["display"], "gallery": hw["gallery"], "knobs": hw.get("knobs", 1), "docs": dict(d.get("docs", {})), "flash": flash,
             "backup": dict(fl["backup"]), "frame": json.loads(json.dumps(d["frame"])), "codeplug": b.codeplug(),
             "looks": json.loads(json.dumps(d.get("looks", []))),
             "unsupported": dict(b.unsupported), "not_written": dict(b.not_written),
+            "unconfirmed": dict(hw.get("unconfirmed", {})),
             "default_off": dict(b.default_off), "volts": b.volts,
             "clock": hw["clock"]["rtc"],
             # the hardware variants and how the flasher reads them ([hardware] variants)
             "variants": json.loads(json.dumps(hw.get("variants", []))), "variant_pattern": hw.get("variant_pattern"),
             "variant_check": hw.get("variant_check")})
+    for r in out:
+        if r["id"] in siblings:
+            r["variant_boards"] = siblings[r["id"]]
+            # the codeplug is what the radio's builds share: the editor matches a variant's reported name to the
+            # parent's codeplug, but the flasher still tells the boards apart (their own debuglink_names)
+            if r.get("codeplug"):
+                r["codeplug"]["names"] = sorted(set(r["codeplug"]["names"]) |
+                                                {n for s in siblings[r["id"]] for n in s["debuglink_names"]})
     # the survey's radios without a board, planned or in progress (docs/spec/radios.md Port cells)
     rows, problems = registry_docs.survey(root, boards)
     if problems:
@@ -1686,6 +1958,29 @@ def self_test():
             fails.append(what)
         print("%s %s" % ("ok  " if cond else "FAIL", what))
 
+    # the ID database's room: area 1 whole once openfw_end passes it, area 2 from 0xB8000; half the data memory, 16 MB
+    # at most, or a reason, and no reason once it fits
+    ok(iddb_room({"openfw_eeprom": 0, "openfw_end": 0x120000}) == 0x88000 and
+       iddb_room({"openfw_eeprom": 0x700000, "openfw_flash": 0x720000, "openfw_end": 0xF00000}) == 0x768000 and
+       iddb_room({"openfw_eeprom": 0, "openfw_end": 0x60000}) == 0x10000 and
+       iddb_room({"openfw_eeprom": 0, "openfw_end": 0x1120000}) == 0x1088000, "iddb_room: the two areas")
+    ok(iddb_room_problem(0x1088000, 256 << 20, None) is None and iddb_room_problem(8 << 20, 16 << 20, None) is None
+       and "under 16.0 MB" in (iddb_room_problem(0x88000, 256 << 20, None) or "")
+       and "under 8.0 MB" in (iddb_room_problem(0x768000, 16 << 20, None) or "")
+       and iddb_room_problem(0x88000, 256 << 20, "why") is None
+       and "drop the reason" in (iddb_room_problem(16 << 20, 256 << 20, "why") or ""), "iddb_room_problem")
+    # A nested registry query must read the queried board's defaults, not exported feature choices of its caller.
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory(prefix="rfoundry-boards-env-") as tmpenv:
+        with open(os.path.join(tmpenv, "Makefile"), "w", encoding="utf-8") as f:
+            f.write("CONFIG_REGISTRY_PROBE ?= n\nprint-vars:\n\t@echo CONFIG_REGISTRY_PROBE=$(CONFIG_REGISTRY_PROBE)\n")
+        with patch.dict(os.environ, {"CONFIG_REGISTRY_PROBE": "y", "MAKEFLAGS": "CONFIG_REGISTRY_PROBE=y",
+                                    "MAKEOVERRIDES": "CONFIG_REGISTRY_PROBE=y"}):
+            ok(make_vars(tmpenv, "fixture", ["CONFIG_REGISTRY_PROBE"]) == {"CONFIG_REGISTRY_PROBE": "n"},
+               "make_vars ignores inherited feature assignments")
+            ok(make_vars(tmpenv, "fixture", ["CONFIG_REGISTRY_PROBE"], ["CONFIG_REGISTRY_PROBE=y"])
+               == {"CONFIG_REGISTRY_PROBE": "y"}, "make_vars honors explicit query arguments")
+
     # list's selection (ci.sh --platform, the workflows' per-platform jobs)
     from types import SimpleNamespace as NS
     fp = {p: NS(id=p, data={"toolchain": {"id": t}}) for p, t in (("p1", "t1"), ("p2", "t2"), ("p3", "t1"))}
@@ -1739,7 +2034,8 @@ def self_test():
        "board_t_names: only board_t, any whitespace, comments skipped, a macro %r" % board_t_names(tmpc))
     ok(pin_defines(os.path.join(tmpc, "pins.h")) == {"PIN_A": 0x2D, "PIN_B": 12}, "pin_defines: integer defines only")
     ok(gfx_defs("-DX=1 -DGFX_INDEXED=1 -DGFX_FB_BYTES=9600u -DGFX_MAX_ROWS=120u") ==
-       {"GFX_FB_BYTES": 9600, "GFX_MAX_ROWS": 120, "GFX_INDEXED": 1} and gfx_defs(None) == GFX_DEFAULTS,
+       {"GFX_FB_BYTES": 9600, "GFX_MAX_ROWS": 120, "GFX_INDEXED": 1, "GFX_FB_SAFE_AREA": 0} and
+       gfx_defs(None) == GFX_DEFAULTS,
        "gfx_defs: MCU_DEFS values, gfx.h's defaults for the rest")
     ok(gfx_problems((160, 120, 4), gfx_defs("-DGFX_INDEXED=1 -DGFX_FB_BYTES=9600u -DGFX_MAX_ROWS=120u")) == [] and
        gfx_problems((128, 64, 1), gfx_defs("-DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u")) == [] and
@@ -1747,27 +2043,61 @@ def self_test():
                                                        "GFX_FB_BYTES 40960 is under the 153600 B a 240x320 16 bpp panel needs"]
        and gfx_problems((160, 128, 4), GFX_DEFAULTS) == ["a 16-color panel needs GFX_INDEXED=1"],
        "gfx_problems: rows, bytes and the 16-color path")
+    safe = gfx_defs("-DGFX_INDEXED=1 -DGFX_FB_SAFE_AREA=1 -DGFX_FB_BYTES=34100u -DGFX_MAX_ROWS=320u")
+    ok(gfx_problems((240, 320, 4, 10, 5), safe) == [] and
+       gfx_problems((240, 320, 4, 8, 5), safe) == ["GFX_FB_BYTES 34100 is under the 34720 B the 224x310 safe area of "
+                                                   "a 240x320 4 bpp panel needs"] and
+       gfx_problems((240, 320, 16, 10, 5), dict(safe, GFX_FB_BYTES=200000)) ==
+       ["GFX_FB_SAFE_AREA needs a 16-color panel (bpp 4), not 16 bpp"],
+       "gfx_problems: a safe-area frame buffer is sized by the class's insets")
     with open(os.path.join(tmpc, "flash.c"), "w", encoding="utf-8") as f:
         f.write("// hal_flash_map_t old = { .openfw_eeprom = 1 };\n"
                 "static const hal_flash_map_t fmap = {\n\t.openfw_eeprom = 0x00700000u,\t/* { */\n"
                 "\t.openfw_end = 0x00800000UL, .other = 5, .regions = { 1, 2 },\n\t.staging_addr = 0,\n};\n")
     ok(flash_map(tmpc) == {"openfw_eeprom": 0x700000, "openfw_end": 0x800000, "staging_addr": 0},
        "flash_map: the map's fields, suffixes and comments skipped %r" % flash_map(tmpc))
+    ok(flash_map([tmpc]) == flash_map(tmpc), "flash_map: board and family source directories")
+    with open(os.path.join(tmpc, "flash.c"), "w", encoding="utf-8") as f:
+        f.write("static const hal_flash_map_t fmap = {\n"
+                "\t.openfw_eeprom = 0x00700000u,\n"
+                "\t.openfw_end = 0x00800000u,\n"
+                "\t.staging_addr = 0xF00000u,\n"
+                "\t.staging_size = CONFIG_SATELLITE_TLE ? 0x03D000u : 0x040000u,\n"
+                "\t.satellite_addr = CONFIG_SATELLITE_TLE ? 0xF3D000u : 0u,\n"
+                "\t.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,\n};\n")
+    ok(flash_map(tmpc) == {"staging_addr": 0xF00000, "staging_size": 0x3D000,
+                           "satellite_addr": 0xF3D000, "satellite_size": 0x3000,
+                           "openfw_eeprom": 0x700000, "openfw_end": 0x800000},
+       "flash_map: reserves satellite sectors and checks the reduced staging range")
+    fixture_board = Board({"id": "fixture"}, {}, {}, {"symbols": {}, "flash": (0, 0x100000)}, [], {},
+                          fmap=flash_map(tmpc))
+    ok((0xF3D000, 0xF40000, "satellite data") in fixture_board.map_areas() and
+       any("satellite data" in p for p in write_test_problems(0xF3D000, False, 0x1000000,
+                                                               fixture_board.map_areas(), [])),
+       "map_areas: the satellite sectors are protected from stub writes")
     areas = [(0x700000, 0x710000, "EEPROM"), (0x711000, 0x719000, "settings"), (0x719000, 0x71B000, "journal"),
-             (0x720000, 0xF00000, "flash image")]
+             (0x71B000, 0x71E000, "satellite data"), (0x720000, 0xF00000, "flash image")]
     prot = [{"start": 0x1000, "end": 0xC9000, "what": "cal"}]
-    ok(write_test_problems(0x71C000, False, 0x1000000, areas, prot) == [], "write_test: a free gap of the map")
+    ok(write_test_problems(0x71C000, False, 0x1000000, areas, prot) == ["overlaps satellite data (0x71B000-0x71E000)"],
+       "write_test: refuses satellite data")
+    ok(write_test_problems(0x71E000, False, 0x1000000, areas, prot, size=0x2000) == [],
+       "write_test: accepts the remaining two sectors")
+    ok(write_test_problems(0x71E000, False, 0x1000000, areas, prot, size=0x1800) ==
+       ["size is not a positive multiple of 0x1000"], "write_test: requires whole sectors")
     ok(len(write_test_problems(0xC00000, False, 0x1000000, areas, prot)) == 1, "write_test: inside the flash image")
-    ok(len(write_test_problems(0x71A000, False, 0x1000000, areas, prot)) == 1, "write_test: over the journal's end")
+    ok(any("journal" in p for p in write_test_problems(0x71A000, False, 0x1000000, areas, prot)),
+       "write_test: over the journal's end")
     ok(len(write_test_problems(0x2000, False, 0x1000000, areas, prot)) == 1, "write_test: over a protected region")
     ok(any("past the data flash" in w for w in write_test_problems(0x71C000, False, 0x200000, areas, prot)),
        "write_test: past a smaller chip")
-    ok(write_test_problems(0x71B800, False, 0x1000000, areas, prot) == ["not on a 0x1000 sector boundary"],
+    ok(any("not on a 0x1000 sector boundary" in p for p in
+           write_test_problems(0x71B800, False, 0x1000000, areas, prot)),
        "write_test: off a sector boundary")
     ok(write_test_problems(0x71C000, True, 0x1000000, [], []) != [], "write_test: never on a NAND")
     ok(write_test_problems(-0x4000, False, 0x1000000, areas, []) == ["a negative offset"], "write_test: not below 0")
     ok(write_test_problems(0x500000, False, 0x1000000, areas, prot, 0x700000) == ["below the write floor 0x700000 (the "
-       "radio's own data)"] and write_test_problems(0x71C000, False, 0x1000000, areas, prot, 0x700000) == [],
+       "radio's own data)"] and write_test_problems(0x71E000, False, 0x1000000, areas, prot, 0x700000,
+                                                      size=0x2000) == [],
        "write_test: not below the board's write floor")
     ok(openfw_bases("-DX=1 -DCODEPLUG_OPENFW_EEPROM_BASE=0x700000u -DCODEPLUG_OPENFW_FLASH_BASE=0x720000u") ==
        (0x700000, 0x720000) and openfw_bases("-DX=1") == (0, 0x20000) and openfw_bases(None) == (0, 0x20000),
@@ -1775,13 +2105,15 @@ def self_test():
     with open(os.path.join(tmpc, "flash3.c"), "w", encoding="utf-8") as f:
         f.write("static const hal_flash_map_t small = { .openfw_eeprom = 0, .openfw_end = 0x100000 };\n"
                 "static const cfg_t cfg = { .map = &fmap, .small_map = &small };\n")
-    ok(flash_map(tmpc) == {"openfw_eeprom": 0x700000, "openfw_end": 0x800000, "staging_addr": 0},
+    ok(flash_map(tmpc) == {"staging_addr": 0xF00000, "staging_size": 0x3D000,
+                           "satellite_addr": 0xF3D000, "satellite_size": 0x3000,
+                           "openfw_eeprom": 0x700000, "openfw_end": 0x800000},
        "flash_map: a map for a smaller chip (.small_map) is not the board's map")
     os.remove(os.path.join(tmpc, "flash3.c"))
     with open(os.path.join(tmpc, "flash2.c"), "w", encoding="utf-8") as f:
         f.write("const hal_flash_map_t m2 = { .openfw_eeprom = 0x600000 };\n")
     try:
-        flash_map(tmpc)
+        flash_map([tmpc])
         ok(False, "flash_map refuses two maps that differ")
     except RegistryError:
         ok(True, "flash_map refuses two maps that differ")
@@ -1824,10 +2156,13 @@ def self_test():
             ([pe("data", 0x1000, 0x3000), pe("data", 0x2000, 0x4000)], mems, "overlaps the entry"),
             ([pe("progmem", 0xE0000, 0xF0000)], mems, "every install writes"),
             ([pe("secreg", 0x80, 0x100)], mems, "erase boundaries"),
-            ([pe("data", 0, 0x1000, "calibration")], mems, "cites the spec")):
+            ([pe("data", 0, 0x1000, "calibration")], mems, "cites the spec"),
+            ([pe("data", 0, 0x1000, " ")], mems, "names the data")):
         got = protect_problems(ents, ms, owned)
         ok(len(got) == 1 and want in got[0], "protect refuses: %s %r" % (want, got))
     ok(protect_problems([pe("progmem", 0x8000, 0x10000)], geo) == [], "protect: on a geometry's sector boundaries")
+    ok(protect_problems([pe("data", 0, 0x1000, "calibration")], mems, owned, cite=False) == [],
+       "protect: no section to cite on a board without a hardware page")
     tmpm = tempfile.mkdtemp(prefix="rfoundry-boards-mk-")
     with open(os.path.join(tmpm, "config.mk"), "w", encoding="utf-8") as f:
         f.write("# BOARD_UNSUPPORTED += NO\nBOARD_UNSUPPORTED += USB\t# no USB port\nBOARD_UNSUPPORTED += AM_RX\n"
@@ -1912,6 +2247,8 @@ def self_test():
        "hardware switches: in BOARD_UNSUPPORTED but built by default fails (listed_off_problems)")
     ok(hp("x", {"NAND_STORAGE": "the driver isn't written"}, {}, {"VIBRATE": "y", "NAND_STORAGE": "n"}, hw) == [],
        "hardware switches: one in BOARD_NOT_WRITTEN (check() passes both lists) passes off by default")
+    ok(hp("x", {}, {}, {"VIBRATE": "y", "NAND_STORAGE": "n"}, hw, ["NAND_STORAGE"]) == [],
+       "hardware switches: one in MAXIMAL_SKIP (written, no room) passes off by default")
 
     # the survey's Port cells (check 5) and the floor, on a fixture survey
     class Stub:
@@ -1925,7 +2262,9 @@ def self_test():
             with open(os.path.join(tmps, registry_docs.SURVEY), "w", encoding="utf-8") as f:
                 f.write("## Summary table\n\n| Radio | MCU | Port |\n|---|---|---|\n" + "".join(
                     "| %s | x | %s |\n" % r for r in rows))
-            return registry_docs.survey(tmps, {"a": Stub("a", "AB-100")})
+            part = Stub("ab", "AB-100 receiver B")
+            part.data["part_of"] = "a"
+            return registry_docs.survey(tmps, {"a": Stub("a", "AB-100"), "ab": part})
         rows, probs = survey_of([("Maker AB-100, Other", "Supported"), ("Maker CD-9", "In progress, #12. Its note"),
                                  ("Maker EF-1", "Planned, hardware needed"), ("Maker GH-2", "Not planned. No")])
         ok(probs == [] and [(r["board"], r["status"], r["pr"], r["hardware_needed"], r["note"]) for r in rows] ==
@@ -2011,11 +2350,13 @@ def self_test():
         os.makedirs(os.path.dirname(os.path.join(tmp, UI_SIM)))
         shutil.copy(os.path.join(ROOT, UI_SIM), os.path.join(tmp, UI_SIM))
         for b in board_dirs(ROOT):
-            for p in _tomllib().load(open(os.path.join(ROOT, "boards", b, "board.toml"), "rb"))["docs"].values():
+            for p in _tomllib().load(open(os.path.join(ROOT, "boards", b, "board.toml"), "rb")).get("docs", {}).values():
                 os.makedirs(os.path.dirname(os.path.join(tmp, p)), exist_ok=True)
                 open(os.path.join(tmp, p), "w").close()
         ok(check(tmp) == [], "the copied registry is consistent: %s" % check(tmp)[:3])
-        one = board_dirs(tmp)[0]
+        # a board with the keys the cases below break: a universal stub profile ([flash.stub] hold_power)
+        one = next(b for b in board_dirs(tmp) if re.search(r"(?m)^hold_power = ",
+                                                         open(os.path.join(tmp, "boards", b, "board.toml")).read()))
         path = os.path.join(tmp, "boards", one, "board.toml")
         good = open(path, encoding="utf-8").read()
 
@@ -2030,6 +2371,14 @@ def self_test():
         broken(good.replace('id = "%s"' % one, 'id = "other"', 1), "an id that isn't the directory", "directory name")
         broken(re.sub(r'(?m)^family = ".*"$', 'family = "usb-dfu"', good), "a family's missing table", "needs flash.dfu")
         broken(good.replace('hardware = "', 'hardware = "missing/', 1), "a missing docs page", "doesn't exist")
+        with open(path, "w", encoding="utf-8") as f:	# hardware notes kept out of the repository: no pages, name unlinked
+            f.write(re.sub(r"(?ms)^\[docs\]\n.*?(?=^\[)", "", good))
+        b = load(tmp)[one]
+        ok(check(tmp) == [] and registry_docs.board_title(b, "").startswith(b.data["name"])
+           and "](" not in registry_docs.board_title(b, ""),
+           "a board without docs pages: %s" % (check(tmp)[:2] or registry_docs.board_title(b, "")))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(good)
         broken(re.sub(r'(?m)^gallery = ".*"$', 'gallery = "200x100"', good), "a display class the gallery lacks",
                "sim_geoms")
         broken(re.sub(r"(?m)^hold_power = .*$", "", good), "a missing stub key", "needs hold_power")
@@ -2037,13 +2386,23 @@ def self_test():
                "the test profiles' stub id", "reserved for the stub tools' test profiles")
         broken(re.sub(r"(?m)^(hold_power = .*)$", r"\1\nspi = { bus = 1, mode = 0, hz = 1000000 }", good),
                "a key of another platform's stub", "not a key of the stubtool stub")
+        broken(re.sub(r"(?m)^(hold_power = .*)$", r"\1\nbridge = { uart = 0x14090000, mux = [0x11000034, 0x6000] }", good),
+               "a bridged stub on a board that isn't part of another", "bridge is for a board that is part_of")
+        if "hold_power = true" in good:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(re.sub(r"(?m)^(hold_power = .*)$", r'\1\nuart = 7', good))
+            b = load(tmp)[one]
+            prof = b.stub()
+            ok(not [p for p in check(tmp) if "flash.stub" in p] and prof["uart"] == 7, "stub: the UART %r" % prof.get("uart"))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(good)
         broken(re.sub(r"(?m)^(\[flash\.bootloader\]\n)", r'\1hold = ["ptt", "no_such_key"]\n',
                       re.sub(r"(?m)^hold = \[.*\n", "", good)),
                "a key to hold the board doesn't have", "no_such_key is not a key of the board")
         if load(tmp)[one].family["update_mode"]:
             broken(re.sub(r"(?ms)^steps = \[.*?^\]\n", "steps = []\n", good, count=1),
                    "an update mode without the steps into it", "flash.bootloader.steps is empty")
-        two = board_dirs(tmp)[1]
+        two = next(b for b in board_dirs(tmp) if b != one)
         other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["order"]
         broken(re.sub(r"(?m)^order = .*$", "order = %d" % other, good), "an order another board has", "also the")
         other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["aprs_tocall"]
@@ -2125,6 +2484,27 @@ def self_test():
                 ok(any(want in q for q in got), "check finds %s (%s)" % (what, got[:2]))
             with open(sp, "w", encoding="utf-8") as f:
                 f.write(st_good)
+        # a board that runs another board's codec ([codec] from): that board must exist, and its table window must
+        # lie inside this board's
+        fr = next((b for b in board_dirs(tmp) if re.search(r"(?m)^from = \[", open(os.path.join(tmp, "boards", b,
+                                                                                         "board.toml")).read())), None)
+        if fr:
+            ok(not any("codec.from" in p for p in check(tmp)), "a [codec] from whose windows agree passes")
+            fp = os.path.join(tmp, "boards", fr, "board.toml")
+            fr_good = open(fp, encoding="utf-8").read()
+            with open(fp, "w", encoding="utf-8") as f:
+                f.write(re.sub(r"(?m)^from = \[.*\]$", 'from = ["no-such-board"]', fr_good))
+            ok(any("is not another board" in p for p in check(tmp)), "check finds a codec.from naming no board")
+            with open(fp, "w", encoding="utf-8") as f:
+                f.write(fr_good)
+            ld = os.path.join(tmp, "boards", fr, "memory.ld")
+            ld_good = open(ld, encoding="utf-8").read()
+            with open(ld, "w", encoding="utf-8") as f:
+                f.write(re.sub(r"(?m)^(__codec_tab_hi\s*=\s*)0x[0-9A-Fa-f]+;", r"\g<1>0x18000004;", ld_good))
+            ok(any("table window must lie inside" in p for p in check(tmp)),
+               "check finds a codec.from whose tables fall outside this board's window")
+            with open(ld, "w", encoding="utf-8") as f:
+                f.write(ld_good)
         # the build view's file names against the Makefile's
         mkf = os.path.join(tmp, "Makefile")
         mkf_good = open(mkf, encoding="utf-8").read()
