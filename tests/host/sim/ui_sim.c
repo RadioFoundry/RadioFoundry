@@ -6,7 +6,7 @@
 //
 // Script tokens (separated by spaces):
 //   up down left right ok back quick ctx 0..9 tt mon user1..user4 emerg enc+ enc-   a short press (counted);
-//   powerkey zone+ zone- scankey skipkey monkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
+//   powerkey zone+ zone- scankey skipkey monkey splitkey lockkey cbkey homekey dualkey abkey: what a reassigned side key sends
 //   long:<key>          a long press (counted)
 //   ptt / ptt:<ms>      PTT pressed for 1 s / ms (counted); pttdown ... pttup holds it
 //   mondown ... monup   the monitor key held (FM: the squelch held open)
@@ -32,11 +32,12 @@
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
-//   chkind:<n>,p25|nxdn[,<name>]  a stored P25 or NXDN channel, with an optional name (_ = space)
-//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
-//                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
-//                       tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side on; why
-//                       a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11 blocked)
+//   chkind:<n>,p25|nxdn|aes[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
+//   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
+//                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
+//                       talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side
+//                       on; why a PTT the radio just refused, for that reason (RADIO_TRUNK_WHY_*, 11 blocked); p2 the
+//                       Phase 2 state (RADIO_P25_P2_*): 1 a wanted call just skipped, 3 skipped for want of a codec
 //   rx:<src>,<dst>,g|p[,name]   a DMR call starts (g = group, p = private to us); rxend ends it
 //   call:<src>,<dst>,g|p        a 2 s call, then 1 s of quiet
 //   msg:<src>,<text>    a text message arrives (_ = space); alert:<src>; emergency:<src>; privcall:<src>
@@ -92,6 +93,7 @@
 #include "hotspot/hotspot.h"
 #include "stubentry/stub_entry.h"
 #include "ui/ui_svc_aprs.h"
+#include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
@@ -318,6 +320,8 @@ const sim_geom_t sim_geoms[] = {
 	// safe area only (boards/dm32/board.mk GFX_FB_SAFE_AREA)
 	{ "240x320i10x5", 240, 320, 4, 10, 5, true, true, true },
 	{ "240x320", 240, 320, 16, 0, 0, true, false, false },	// 240x320 class at full resolution, standard text size
+	{ "320x240", 320, 240, 4, 0, 0, true, true, false },	// GD-88: landscape, 16 colors, the larger text as its build
+	{ "220x176", 220, 176, 4, 0, 0, true, true, false },	// GD-88 with the 220x176 panel: the same build, found at start-up
 };
 const int sim_geom_count = sizeof sim_geoms / sizeof sim_geoms[0];
 
@@ -1422,6 +1426,8 @@ static void load_channel(void)
 	view.power = board.power_default;
 	view.temp = 0;
 	view.temporary = false;
+	view.split = RADIO_SPLIT_OFF;
+	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
 	view.squelch = 5;
 	temp_target = 0;
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
@@ -1437,6 +1443,16 @@ static void load_channel(void)
 	reply_until = 0;
 	default_target();
 	changed();
+}
+
+void sim_lock_on_back(bool on)
+{
+	board.lock_on_back = on;
+}
+
+void sim_star_space(bool on)
+{
+	board.text_star_space = on;
 }
 
 void sim_worst(bool on)
@@ -1496,6 +1512,8 @@ static void sim_vfo(bool on)
 		view.channel_number = 0;
 		view.temp = 0;		// the VFO has no temporary changes
 		view.temporary = false;
+		view.split = RADIO_SPLIT_OFF;
+		view.split_ok = false;
 		temp_target = 0;
 		default_target();
 		changed();
@@ -1619,6 +1637,7 @@ void radio_req_clear_temporary(void)
 	view.squelch = 5;
 	view.temp = 0;
 	view.temporary = false;
+	view.split = RADIO_SPLIT_OFF;
 	view.dmr.active = view.ch.mode == RADIO_MODE_DMR;
 	view.dmr.cc = view.dmr.rx_cc = view.ch.color_code;
 	view.dmr.ts = view.ch.timeslot;
@@ -1644,6 +1663,20 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 	if (which & RADIO_TONE_RX) view.ch.rx_tone = tone;
 	if (!view.vfo)
 		set_temp((which & RADIO_TONE_TX ? RADIO_TEMP_TX_TONE : 0) | (which & RADIO_TONE_RX ? RADIO_TEMP_RX_TONE : 0));
+	changed();
+}
+// Talkaround and reverse, frequencies only (the radio core's tones are tested in radioCoreTest)
+void radio_req_split(uint8_t split)
+{
+	to_selected();
+	if (view.vfo || !view.split_ok || split >= RADIO_SPLIT_COUNT || view.state == RS_TX || view.hotspot ||
+	    (split == RADIO_SPLIT_REVERSE && view.ch.mode == RADIO_MODE_DMR))
+		return;
+	retune();
+	view.split = split;
+	view.ch.rx_hz = split == RADIO_SPLIT_REVERSE ? ch_saved.tx_hz : ch_saved.rx_hz;
+	view.ch.tx_hz = split == RADIO_SPLIT_OFF ? ch_saved.tx_hz : ch_saved.rx_hz;
+	view.temporary = view.temp != 0 || split != RADIO_SPLIT_OFF;
 	changed();
 }
 void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until = 0; default_target(); changed(); }
@@ -1738,9 +1771,9 @@ static void rx_end(void)
 
 // ---------------- services other packages own (ui_svc.h) ----------------
 
-typedef struct { ui_msg_t m; uint32_t at; } sim_msg_t;
+typedef struct { ui_msg_t m; uint32_t at; uint16_t id; } sim_msg_t;
 static sim_msg_t inbox[8];
-static uint16_t n_inbox;
+static uint16_t n_inbox, last_msg_id;
 
 // The volume feature (a radio without a knob: the VOL key, Settings > Sound > Volume) only with the "softvol" token, so
 // the other screens look as on the radios with a knob
@@ -2027,7 +2060,6 @@ bool ui_svc_roam(uint8_t cmd)
 	case RROAM_ZONE_TOGGLE: r->zone_on = !r->zone_on; break;
 	case RROAM_NOW:
 		if (r->state != RROAM_STATE_OFF) {
-			r->searches++;
 			r->roams++;
 			r->state = RROAM_STATE_WATCH;
 		}
@@ -2166,6 +2198,7 @@ static void sim_tune(int pane)
 		view.squelch = k->squelch;
 		view.temp = k->temp;
 		view.temporary = k->temporary;
+		view.split = k->split;
 		view.dmr.hear_all_latch = k->dmr.hear_all_latch;
 		temp_target = sim_keep_target[pane];
 		default_target();
@@ -2177,8 +2210,9 @@ static void sim_tune(int pane)
 static uint8_t sim_receivers = 1;
 static ui_dual_rx_t sim_drx[2];
 uint8_t ui_svc_receivers(void) { return sim_receivers; }
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 {
+	(void)v;
 	if (sim_receivers < 2 || pane > 1)
 		return false;
 	*out = sim_drx[pane];
@@ -2212,18 +2246,32 @@ uint16_t ui_svc_msg_unread(void)
 		n += inbox[i].m.unread;
 	return n;
 }
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 {
 	if (i >= n_inbox)
-		return false;
-	*out = inbox[i].m;
-	out->age_ms = now_ms - inbox[i].at;
-	return true;
+		return 0;
+	if (out != NULL) {
+		*out = inbox[i].m;
+		out->age_ms = now_ms - inbox[i].at;
+	}
+	return inbox[i].id;
 }
-void ui_svc_msg_read(uint16_t i) { if (i < n_inbox) inbox[i].m.unread = false; }
-bool ui_svc_msg_delete(uint16_t i)
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
 {
-	if (i >= n_inbox)
+	for (uint16_t i = 0; i < n_inbox; i++) {
+		if (inbox[i].id == id) {
+			if (mark_read)
+				inbox[i].m.unread = false;
+			(void)ui_svc_msg_get(i, out);
+			return i;
+		}
+	}
+	return -1;
+}
+bool ui_svc_msg_delete(uint16_t id)
+{
+	int i = ui_svc_msg_find(id, NULL, false);
+	if (i < 0)
 		return false;
 	memmove(&inbox[i], &inbox[i + 1], (n_inbox - i - 1u) * sizeof inbox[0]);
 	n_inbox--;
@@ -2237,9 +2285,10 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
 	sim_rec.tx_id = dst;
 	return true;
 }
-bool ui_svc_msg_reply(uint16_t i, const char *text)
+bool ui_svc_msg_reply(uint16_t id, const char *text)
 {
-	return i < n_inbox && ui_svc_msg_send(inbox[i].m.src, false, text);
+	int i = ui_svc_msg_find(id, NULL, false);
+	return i >= 0 && ui_svc_msg_send(inbox[i].m.src, false, text);
 }
 bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 {
@@ -2539,6 +2588,9 @@ static void add_message(uint32_t src, const char *text)
 	memmove(&inbox[1], &inbox[0], n_inbox * sizeof inbox[0]);
 	n_inbox++;
 	memset(&inbox[0], 0, sizeof inbox[0]);
+	if (++last_msg_id > DMR_DATA_INBOX_ID_MAX)
+		last_msg_id = 1;
+	inbox[0].id = last_msg_id;
 	inbox[0].m.src = src;
 	inbox[0].m.unread = true;
 	inbox[0].at = now_ms;
@@ -2666,6 +2718,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_gps = SIM_GPS_NONE;
 	board.bands = bands;
 	board.band_count = sizeof bands / sizeof bands[0];
+	board.power_count = sizeof power_names / sizeof power_names[0];
+	board.power_default = 4;
 	power.supply_mv = NULL;
 	board.variant_mismatch = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
@@ -2710,6 +2764,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_index = 0;
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
+	last_msg_id = 0;
 	hotspot_on = rx_on = usb_net = usb_up = false;
 	board.netif = &sim_netif;
 	aprs_sim_reset();
@@ -2735,6 +2790,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	load_channel();
 	soft_volume = false;
 	view.volume = -1;	// no level passed on yet (power-up)
+	view.volume_b = -1;	// one knob, until a "knobb" token
 	view.volume_src = RVOL_KNOB;
 	bcast_rx = false;
 	p25_radio = false;
@@ -2835,6 +2891,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "labelkey", ACT_TALK_LABEL },
 	{ "skipkey", ACT_SCAN_SKIP },
 	{ "monkey", ACT_MONITOR_TOGGLE },
+	{ "splitkey", ACT_SPLIT },
 	{ "volkey", ACT_VOLUME },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
@@ -2844,7 +2901,7 @@ static bool on_map(uint8_t action, bool lng)
 {
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE)
+	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -3010,6 +3067,8 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "longpress") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.long_press_ms);
 	else if (strcmp(key, "monitor") == 0) snprintf(got, sizeof got, "%u", view.monitor);
+	else if (strcmp(key, "split") == 0) snprintf(got, sizeof got, "%u", view.split);	// RADIO_SPLIT_*
+	else if (strcmp(key, "txhz") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
 	else if (strcmp(key, "beeps") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.beeps);
 	else if (strcmp(key, "beep") == 0) snprintf(got, sizeof got, "%u", sim_rec.last_beep);	// ui_beep_t
 	else if (strcmp(key, "vibes") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.vibes);
@@ -3064,6 +3123,8 @@ static bool check(const char *kv, char *err, size_t len)
 	}
 	else if (strcmp(key, "volbar_at") == 0) snprintf(got, sizeof got, "%s", s.volbar_top ? "top" : "bottom");
 	else if (strcmp(key, "volbar") == 0) snprintf(got, sizeof got, "%d", s.volbar);	// the knob's bar, -1 = none
+	else if (strcmp(key, "volbar_b") == 0) snprintf(got, sizeof got, "%d", s.volbar_b);	// side B's, stacked; -1 = one bar
+	else if (strcmp(key, "volbar_side") == 0) snprintf(got, sizeof got, "%s", s.volbar_side ? "b" : "a");	// the side marked
 	else if (strcmp(key, "pttblock") == 0) snprintf(got, sizeof got, "%u", ptt_blocked);
 	else if (strcmp(key, "poweroff") == 0) snprintf(got, sizeof got, "%u", ui_app_power_off_due());
 	else if (strcmp(key, "wake") == 0) snprintf(got, sizeof got, "%u", ui_app_take_wake());	// the backlight asked for
@@ -3482,14 +3543,16 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
-#if CONFIG_P25 || CONFIG_NXDN
-	if (strcmp(t, "chkind") == 0) {		// stored channel n is a P25 or NXDN channel: its tag, over a stand-in record
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_DMR_AES
+	if (strcmp(t, "chkind") == 0) {		// stored channel n's tag, over a stand-in DMR record
 		unsigned n = 0;
 		char k[8] = "";
 		channel_t c;
 		int end = 0;
-		if (arg == NULL || sscanf(arg, "%u,%7[^,]%n", &n, k, &end) != 2 ||
-		    !codeplug_channel((uint16_t)n, &c)) {
+		bool parsed = arg != NULL && sscanf(arg, "%u,%7[^,]%n", &n, k, &end) == 2;
+		if (n == 0)
+			n = view.channel_number;
+		if (!parsed || !codeplug_channel((uint16_t)n, &c)) {
 			snprintf(err, len, "bad %s", t);
 			return false;
 		}
@@ -3499,7 +3562,8 @@ static bool run_token(char *t, char *err, size_t len)
 				if (*ch == '_')
 					*ch = ' ';
 		}
-		c.kind = strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : CODEPLUG_KIND_P25;
+		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES :
+			strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
 		if (sim_write((uint16_t)n, &c) < 0) {
 			snprintf(err, len, "no room for %s", t);
@@ -3550,8 +3614,8 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #if CONFIG_P25_TRUNK
 	if (strcmp(t, "p25t") == 0) {
-		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0;
-		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why) < 1 ||
+		unsigned st = 0, tg = 0, reg = 0, tx = 0, why = 0, p2 = 0;
+		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u,%u", &st, &tg, &reg, &tx, &why, &p2) < 1 ||
 		    st > RADIO_P25_TRUNK_VOICE) {
 			snprintf(err, len, "bad %s", t);
 			return false;
@@ -3562,6 +3626,7 @@ static bool run_token(char *t, char *err, size_t len)
 		view.p25.flags = RADIO_P25_ON | (tx ? RADIO_P25_TRUNK_TX : 0);
 		view.p25.trunk = (uint8_t)st;
 		view.p25.treg = (uint8_t)reg;
+		view.p25.p2 = (uint8_t)p2;
 		view.p25.dst = tg;
 		if (why) {
 			view.state = RS_TX_DENIED;
@@ -3846,6 +3911,13 @@ static bool run_token(char *t, char *err, size_t len)
 		step();
 		return true;
 	}
+	if (strcmp(t, "knobb") == 0 && arg != NULL) {
+		// A second knob, side B's (hal_power_t.volume_b): its position as the radio core passes it on
+		view.volume_b = (int8_t)atoi(arg);
+		changed();
+		step();
+		return true;
+	}
 	if (strcmp(t, "knobpos") == 0 && arg != NULL) {
 		// A knob the MCU reads on a radio that can't set the level: only the position, volume_src RVOL_NONE
 		view.volume_knob = (int8_t)atoi(arg);
@@ -3969,6 +4041,14 @@ static bool run_token(char *t, char *err, size_t len)
 		changed();
 		advance(200);
 		return true;
+	}
+	if (strcmp(t, "powercfg") == 0 && arg != NULL) {	// powercfg:<count>,<default>
+		unsigned n = 0, d = 0;
+		if (sscanf(arg, "%u,%u", &n, &d) == 2 && n > 0 && n <= sizeof power_names / sizeof power_names[0]) {
+			board.power_count = (uint8_t)n;
+			board.power_default = (uint8_t)d;
+			return true;
+		}
 	}
 	if (strcmp(t, "expect") == 0 && arg != NULL)
 		return check(arg, err, len);

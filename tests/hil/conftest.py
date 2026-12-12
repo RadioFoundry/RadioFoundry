@@ -9,6 +9,7 @@ import os
 import bringup_plugin
 import hil_config
 import hil_plugin
+import hil_run
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -54,6 +55,9 @@ def pytest_addoption(parser):
     g.addoption("--bench-api-level", type=int, default=(int(os.environ["RFOUNDRY_BENCH_API_LEVEL"])
                                                         if os.environ.get("RFOUNDRY_BENCH_API_LEVEL") else None),
                 metavar="0-255", help="the bench board's transmit level for its jobs and FM (default: the board's own)")
+    g.addoption("--continue-on-bench-error", action="store_true",
+                help="a bench transmit fault (the bench board sent zeros or fell behind) is a warning; without it the "
+                     "run stops there, as for any rig fault")
     g.addoption("--max-foff", type=float, default=500.0, help="Hz: largest carrier offset the TX tests accept")
     g.addoption("--allow-codeplug-write", action="store_true",
                 help="tests may write the radio's codeplug over CPS (marker codeplug_write: backed up first, "
@@ -64,14 +68,21 @@ def pytest_addoption(parser):
     g.addoption("--codeplug-image", default=os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE"),
                 help="the radio's codeplug as a file (env RFOUNDRY_HIL_CODEPLUG_IMAGE): the codeplug_write tests take it "
                      "as the backup instead of reading the radio, and restore and verify it afterwards")
+    g.addoption("--iddb-users", default=os.environ.get("RFOUNDRY_HIL_IDDB_USERS"), metavar="CSV",
+                help="RadioID's user list (user.csv, env RFOUNDRY_HIL_IDDB_USERS): test_iddb_whole_room writes it, "
+                     "each text as the editor's default (callsign, first name, city, state), instead of a synthetic one")
+    g.addoption("--iddb-whole-room", action="store_true",
+                help="run test_iddb_whole_room: the ID database's whole room written and read back (long: about 40 "
+                     "minutes on a radio with a NAND range); with --allow-codeplug-write")
     g.addoption("--firmware-image", default=os.environ.get("RFOUNDRY_HIL_FIRMWARE_IMAGE"),
                 help="the .bin the radio was flashed with (env RFOUNDRY_HIL_FIRMWARE_IMAGE; _install.bin for a board with a "
                      "first stage): test_support_info checks the radio's image hash against its SHA-256")
     g.addoption("--manual", action="store_true",
                 help="a person is at the radio: run the tests that ask for something done by hand (marker manual)")
     g.addoption("--mic-inject", action="store_true",
-                help="test_mic_uart_inject may send test tones on the radio's serial line at a low baud rate (its "
-                     "programming cable's line reaches the mic input on some radios); with --allow-rf")
+                help="test_mic_uart_inject (with --allow-rf) and test_line_noise_no_ptt may send test tones on the "
+                     "radio's serial line at a low baud rate (its programming cable's line reaches the mic input and "
+                     "the PTT pin on some radios)")
     g.addoption("--mic-inject-any", action="store_true",
                 help="test_mic_uart_inject on a board without a measured cable-to-mic path")
     g.addoption("--allow-reboot", action="store_true",
@@ -142,6 +153,7 @@ def pytest_addoption(parser):
                 help="test_debuglink_dmrip over the air: the IP gateway's way to the radio (route: this host's route "
                      "to 12.0.0.0/8; HOST[:PORT]: a relay)")
     hil_config.add_options(g)
+    hil_run.add_options(g)
     bringup_plugin.add_options(parser)
 
 
@@ -152,6 +164,7 @@ def pytest_configure(config):
     # The hooks and fixtures are a plugin, not this conftest, so they also reach the boards' own tests
     # (boards/<id>/hil), which lie outside this directory
     config.pluginmanager.register(hil_plugin, "rfoundry-hil")
+    config.pluginmanager.register(hil_run.Plugin(config), "rfoundry-hil-run")
     config.pluginmanager.register(bringup_plugin.Plugin(config), "rfoundry-bringup")
     # A run of this whole directory also runs every board's own HIL tests; each skips other_board on other radios
     if any(os.path.abspath(str(a).split("::")[0]) == HERE for a in config.args):

@@ -11,6 +11,8 @@
 //   p25tool cc     OUT.dibits EXPECT.json [options]	a trunked system's control channel: signaling blocks (TSDU)
 //
 // decode and disc --trunk also take trunking signaling and multi-block trunking packets, and print their blocks.
+// disc --slope-hz HZ: the samples are the derivative of the deviation (hal_baseband_t.rx_slope_hz), integrated with a
+// leak at about HZ.
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
 #include <math.h>
@@ -1013,8 +1015,25 @@ static int cmd_disc(const char *in, const opts_t *o)
 	cpk16 = (uint16_t)lround(g_cpk);
 	g_cpk = cpk16;
 	rx_setup(o);
-	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16, sm_out, NULL))
+	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16,
+				   (uint16_t)opt_double(o, "--slope-hz", 0), sm_out, NULL))
 		die("the soft modem takes 8 to 48 kHz", NULL);
+	// --eq T0,T1,...[@AT]: the tap's receive equalizer (hal_baseband_t.rx_eq), Q14 at the capture's rate
+	if (opt(o, "--eq")) {
+		static int16_t eq[AIR_SOFTMODEM_EQ_MAX];
+		const char *e = opt(o, "--eq");
+		char *end;
+		uint8_t neq = 0, at = 0;
+
+		while (*e && *e != '@' && neq < AIR_SOFTMODEM_EQ_MAX) {
+			eq[neq++] = (int16_t)strtol(e, &end, 10);
+			e = *end == ',' ? end + 1 : end;
+		}
+		if (*e == '@')
+			at = (uint8_t)atoi(e + 1);
+		if (!air_softmodem_rx_eq(&g_m, eq, neq, at))
+			die("the soft modem refuses this --eq", NULL);
+	}
 	g_gain0 = g_m.gain;
 	{
 		size_t from = (size_t)(skip * rate);

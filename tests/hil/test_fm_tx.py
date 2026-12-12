@@ -74,19 +74,19 @@ def fm_vfo(radio, pytestconfig):
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
     with radio.vfo_session():
-        L = radio.link
+        # radio.link, not a copy: a test may reopen the port (the cable out for an over) and leave the old link closed
         ch = radio.view(["channel"])
         bw0, tone0 = ch["ch.bw"], ch["ch.tx_tone"]
-        L.vfo_set(hz)
+        radio.link.vfo_set(hz)
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
         radio.lowest_power()
         try:
             yield radio
         finally:
-            L.ptt(False)
+            radio.link.ptt(False)
             kind, value = tone0.split(":")
-            L.tone(1, kind, int(value))
-            L.bandwidth(bw0 == "25k")
+            radio.link.tone(1, kind, int(value))
+            radio.link.bandwidth(bw0 == "25k")
             radio.wait_for(lambda v: v.get("ch.bw") == bw0 and v.get("ch.tx_tone") == tone0, sections=("channel",),
                            what="VFO bandwidth and TX tone restored")
 
@@ -231,18 +231,20 @@ def burst_tone(r, want_s):
 
 
 @pytest.mark.feature("tone_burst_key")
+@pytest.mark.needs_switch("KEY_ASSIGN")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.needs_switch("VFO_FM")
 def test_fm_tx_tone_burst_key(fm_vfo, sdr_bench, pytestconfig):
     radio = fm_vfo
-    for feature in ("FM_TX_TONES", "KEY_ASSIGN", "UI_SETTINGS"):
+    for feature in ("FM_TX_TONES", "UI_SETTINGS"):
         if feature not in radio.features():
             skip("not_built", f"built without CONFIG_{feature}")
     before = radio.view(["link"])
-    if "key.first.bit" not in before:
-        skip("not_built", "no key.first view (firmware older than the tone burst key, or no assignable key)")
+    if "key.first.bit" not in before:   # the version's features never list KEY_ASSIGN: this view is its sign
+        skip("not_built", "no key.first view (built without CONFIG_KEY_ASSIGN, firmware older than the tone burst "
+                          "key, or no assignable key)")
     bit, saved = int(before["key.first.bit"]), int(before["key.first.press"])
     assert 0 <= bit < 32, before
     hz = round(rig(pytestconfig, "fm-mhz") * 1e6)

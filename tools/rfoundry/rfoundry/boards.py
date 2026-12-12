@@ -68,7 +68,7 @@ class Board:
         self.codec_layouts = {}
         self.codec_former = []
         self.codec_codes = [self.codec_code] if self.codec_code is not None else []
-        if c["id"] is None:
+        if self.codec_stock:
             # a stock-file placement (STM32): each listed stock file puts its codec where its own layout says. The board's
             # windows are the union of them all: what the image must stay out of and what keeping the codec protects. A
             # merge plans against the layout of the file it merges (merge_windows)
@@ -89,7 +89,33 @@ class Board:
             # where each file's codec code starts (its first word is the codec signature), first file first
             self.codec_codes = [self.codec_layouts[h][0][0] for h in self.codec_stock]
             self.codec_code = self.codec_codes[0]
+        # codec_tool None: the radio needs no codec in flash; the profile has no id and no windows
         self.codec = CodecProfile(c["id"], [tuple(w) for w in c["windows"]], c["installed"], c["sources"] or [])
+
+    @property
+    def variant_boards(self):
+        """{variant code: the board id whose image it runs, or None}"""
+        return {c: v[1] for c, v in self.variants.items()}
+
+    def variant_blocked(self, code):
+        """Why no installer may write RadioFoundry on this variant yet, or None"""
+        v = self.variants.get(code)
+        return v[2] if v and len(v) > 2 else None
+
+    def variant_notice(self, code):
+        """What to tell the user before installing on this variant: its notice unless the variant is supported"""
+        v = self.variants.get(code)
+        if not v or len(v) < 5 or not v[4] or v[3] == "supported":
+            return None
+        return v[4]
+
+    def variant_confirm(self, code):
+        """What the user accepts before an install on this variant ({title, points, ack}), or None"""
+        v = self.variants.get(code)
+        return v[5] if v and len(v) > 5 else None
+
+    def variant_name(self, code):
+        return self.variants[code][0] if code in self.variants else code
 
     @property
     def releasable(self):
@@ -118,9 +144,14 @@ class Board:
         with a stock-file placement (STM32) has the one id of its profile. A board with a codec slot (codec_tool
         hrc7000_codec) reports "<board>-<tag>", the tag being the build number of the stock file the slot was made from
         (<board>-049, <board>-050): every build's slot holds a working codec, so any tag counts, and
-        "<board>-unknown" (no valid slot) does not."""
-        if reported == self.codec.id:
+        "<board>-unknown" (no valid slot) does not. A board with no codec in flash, whose modem plays the voice, reports
+        the modem's version, "<chip>-<version>"; "<chip>-unknown" (no answer yet) does not count."""
+        if reported is not None and reported == self.codec.id:
             return True
+        if self.codec_tool is None and isinstance(reported, str):
+            # no codec in flash: a modem that plays the voice reports its own version, "<chip>-<version>"
+            # ("<chip>-unknown" until it answers)
+            return bool(re.fullmatch(r"[a-z0-9]+-[\w.]+", reported)) and not reported.endswith("-unknown")
         return bool(self.codec_tool == "hrc7000_codec" and isinstance(reported, str)
                     and re.fullmatch(re.escape(self.id) + r"-\d{3,5}", reported))
 
@@ -150,6 +181,18 @@ class Board:
             v = next((v for v in o["values"] if v["board_name"] == name), None)
             if v:
                 out[o["name"]] = v["id"]
+        return out
+
+    def options_in_image(self, image):
+        """The build option values an image says it was built with: each value's board_name is the image's board_t
+        .name, stored NUL-terminated, so a non-default value's name found in the image is that build and none found is
+        the default. Only the options whose values have names of their own: one whose names don't differ isn't here."""
+        out = {}
+        for o in self.build_options:
+            if len({v["board_name"] for v in o["values"]}) < len(o["values"]):
+                continue
+            hit = next((v for v in o["values"][1:] if v["board_name"].encode() + b"\0" in image), None)
+            out[o["name"]] = (hit or o["values"][0])["id"]
         return out
 
     def option_values(self):
