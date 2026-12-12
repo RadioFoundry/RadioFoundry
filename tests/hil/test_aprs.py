@@ -461,7 +461,8 @@ def test_aprs_on_air_beep(radio, sdr_bench, aprs_air):
     """A key beep that starts and ends while the tones play doesn't cut the frame. The beep's end turned the prompt
     FIFO's playback off on boards whose speaker PCM sets it directly, and the rest of the frame went out without tones.
     A status at the longest the firmware sends (APRS_STATUS_MAX) keeps the tones on for about 0.7 s."""
-    text = "RadioFoundry HIL beep test 0123456789AB"[:40]
+    text = "RadioFoundry HIL beep test 0123456789ABC"
+    assert len(text) == 40      # APRS_STATUS_MAX
 
     def send():
         radio.link.aprs_status(text)

@@ -725,7 +725,7 @@ and the main chip's carrier follows the reference. The shared driver is `platfor
 |---|---|
 | Main chip | Microphone off with the carrier and sub-audio kept: 0x70 = 0, 0x30 = 0xC3FA, straight from 0xC3FE as the DCS tail does (`bk4819_mic_off`; the FD6818 batches' `fd6818sh_mic_off`). Back to 0xC3FE after. A tone or the DCS tail running then keeps the state until its end, which goes to 0xC3FA, not back to the microphone |
 | Modem bias | RF_MOD_BIAS_CTRL with the page's modulation byte for the TX frequency around the receive set-up's DC (4.6), so the carrier doesn't move; the receive frequency's byte back after |
-| Modem | FM transmit (`hrc7000_fm_tx`, the channel's bandwidth), the codec's microphone input zeroed in the mix (`hrc7000_codec_dac_to_tx`), the prompt FIFO on (ring play). FM idle after, ring play back to the speaker PCM's |
+| Modem | FM transmit (`hrc7000_fm_tx`, the channel's bandwidth), the codec's microphone input zeroed in the mix (`hrc7000_codec_dac_to_tx`), the prompt FIFO on (ring play). After: FM receive while APRS listens (4.10), else FM idle, and ring play back to the speaker PCM's |
 | FM TX limiter | FM_DEV_COEF b23:16 = 0x0F at both bandwidths, opened by `hrc_afsk_attach` for a board that sets `modem_tx`: only the tones use the modem's FM transmitter here. The default 4 held them near 1.6 kHz peak and compressed the space tone most |
 | Level | `DB25D_AFSK_AMP` (`radio_db25d.c`, default 44; `make DB25D_AFSK_AMP=n` for a sweep): the PCM amplitude per level step, level 50 nominal |
 

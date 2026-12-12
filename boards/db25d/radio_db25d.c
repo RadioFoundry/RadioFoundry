@@ -383,8 +383,10 @@ static void set_mode(radio_mode_t m)
 #endif
 		db25d_dmr_leave();
 		mode = RADIO_MODE_FM;
-#if CONFIG_APRS_AFSK
-		modem_fm();	// leaving DMR left the modem idle
+#if CONFIG_APRS_RX
+		if (aprs_listen) {
+			modem_fm();	// leaving DMR left the modem idle: back to its FM receive copy
+		}
 #endif
 		volume_apply();
 	}

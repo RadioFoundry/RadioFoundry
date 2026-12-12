@@ -410,6 +410,7 @@ static void test_board_set(void)
 	fd6818sh_tx_tune(&c, 446000000);
 	CHECK(!c.mic_muted && regs[0][0x03] != FD6818SH_STATE_TX_TONE);
 	fd6818sh_tx_end(&c);
+	CHECK(regs[0][0x03] == 0xBFF1 && !c.mic_muted);
 
 	// DMR bursts take the same encoding
 	fd6818sh_dmr_mode(&c);
