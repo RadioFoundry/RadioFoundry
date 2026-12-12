@@ -116,10 +116,10 @@ static struct {
 		uint8_t cc;		// its color code, from its start: a junk burst's slot type mid-call changes rx_cc
 		uint8_t index;		// the next burst's index, 0..5 (A..F)
 		uint8_t lc[LC_BYTES];	// its LC
+		bool voiced;		// a voice burst of the call has gone to the stack (in the LC's padding)
 		uint32_t next_ms;
 		uint32_t hold_ms;	// none reported before this: after a header, until the next one is clearly not coming
 		uint32_t slot_n;	// the slot count of its last burst to the stack
-		bool voiced;		// a voice burst of the call has gone to the stack
 	} rv[2];
 	uint32_t counter;	// event counter for event args other than DMR_EV_BURST_RX, never 0
 	uint32_t slot_last[2];	// the last DMR_EV_BURST_RX slot count given on each parity (TS1/none, TS2), 0 none
