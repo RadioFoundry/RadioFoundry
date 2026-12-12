@@ -1810,7 +1810,7 @@ function originalVersionPanel() {
 			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
 			else {
 				if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
-				tr = await WebUsbTransport.request(S.board);
+				tr = await WebUsbTransport.request(S.board, { original: true });
 				useAdapter(adapter.fromUsbDevice(tr.device));
 			}
 			// the interface strings tell the original firmware from the bootloader: nothing is sent to the bootloader
@@ -1862,7 +1862,7 @@ function originalBackupPanel() {
 			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
 			else {
 				if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
-				tr = await WebUsbTransport.request(S.board);
+				tr = await WebUsbTransport.request(S.board, { original: true });
 				useAdapter(adapter.fromUsbDevice(tr.device));
 			}
 			const kind = deviceKind(S.board, await tr.fingerprint?.());
