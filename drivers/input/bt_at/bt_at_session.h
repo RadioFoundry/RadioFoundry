@@ -13,9 +13,12 @@
 //   boot      BT_AT_BOOT_MS for the module to start (its +READY ends the wait early), at power-on and after a
 //             restart
 //   probe     BT_AT_PROBE every BT_AT_PROBE_MS, BT_AT_PROBES times; any line is the module (or the APRS board in
-//             front of it). No line: the supply goes off for BT_AT_CUT_MS and on again, and after BT_AT_BOOT_MS the
-//             probe runs once more (a module that went deaf answers only after a restart). Still none: absent, for
-//             good (a model without the module)
+//             front of it). No line: the hello, then the probe once more. Still none: the supply goes off for
+//             BT_AT_CUT_MS and on again, and after BT_AT_BOOT_MS the probe and the hello run once more (a module that
+//             went deaf answers only after a restart). Still none: absent, for good (a model without the module)
+//   hello     the APRS board stays silent until it gets BT_AT_BOARD_HELLO (measured on an AT-D578UVIII Plus, board
+//             V106: nothing at any rate before it, then an ACK byte and +READY). Sent BT_AT_HELLOS times
+//             BT_AT_HELLO_MS apart; its +READY within BT_AT_BOOT_MS is the board, so the set-up starts with AT+BTON
 //   set-up    with the user's setting on: AT+BTON first when the APRS board is there (it switches the module on
 //             itself), then the module's own set-up (bt_at_setup_steps); each command waits for its reply and is
 //             sent again a few times without one, then the next follows anyway
@@ -39,6 +42,9 @@
 #define BT_AT_RESTART_MS	2500u	// AT+AGHF=0 restarts the module: its +READY
 #define BT_AT_HOLDOFF_MS	3000u	// quiet this long before the session acts (a reply keyed right after an over)
 #define BT_AT_WAKE_MS		3000u	// after a restored supply, the module's +READY within this, else it is asked
+#define BT_AT_BOARD_HELLO	"\xEE\x01\x06"	// the APRS board's wake-up (binary, no line end)
+#define BT_AT_HELLOS		3u
+#define BT_AT_HELLO_MS		50u
 
 typedef enum {
 	BT_AT_S_PROBE,		// asking whether a module is there
@@ -49,6 +55,7 @@ typedef enum {
 	BT_AT_S_ON,
 	BT_AT_S_OFF,
 	BT_AT_S_WAKE,		// the supply restored after a transmission: waiting for the module
+	BT_AT_S_HELLO,		// the APRS board's wake-up sent: waiting for its +READY
 } bt_at_state_t;
 
 typedef struct {
@@ -90,6 +97,8 @@ typedef struct {
 	uint8_t mark;		// the parser's reply count at the send
 	uint8_t readies;	// the parser's +READY count already seen
 	bool restarted;		// the probe already restarted the module (once at most; diagnostics too)
+	bool helloed;		// the hello went since the last supply on
+	bool board;		// the APRS board answered the hello: AT+BTON before the set-up
 	bool want_on;		// the user's setting
 	bool sent;		// the step's command went out (it waits for the reply)
 	uint32_t t;		// when the state or the last send began
@@ -161,7 +170,7 @@ static inline void bt_at_session_found(bt_at_session_t *s, const bt_at_t *b, uin
 {
 	s->readies = b->readies;
 	if (s->want_on) {
-		bt_at_session_go(s, BT_AT_S_SETUP, b->aprs_board ? BT_AT_STEP_BOARD : 0, now);
+		bt_at_session_go(s, BT_AT_S_SETUP, b->aprs_board || s->board ? BT_AT_STEP_BOARD : 0, now);
 	} else {
 		bt_at_session_go(s, BT_AT_S_OFF, 0, now);
 	}
@@ -221,7 +230,12 @@ static inline bt_at_do_t bt_at_session_tick(bt_at_session_t *s, const bt_at_t *b
 				d.cmd = BT_AT_PROBE;
 			}
 		} else if (now - s->t >= BT_AT_PROBE_MS) {
-			if (s->restarted) {
+			if (!s->helloed) {
+				s->helloed = true;
+				s->readies = b->readies;
+				bt_at_session_go(s, BT_AT_S_HELLO, 0, now);
+				return bt_at_session_tick(s, b, now);
+			} else if (s->restarted) {
 				bt_at_session_go(s, BT_AT_S_ABSENT, 0, now);
 			} else {
 				s->restarted = true;
@@ -230,8 +244,25 @@ static inline bt_at_do_t bt_at_session_tick(bt_at_session_t *s, const bt_at_t *b
 			}
 		}
 		break;
+	case BT_AT_S_HELLO:
+		if (b->readies != s->readies) {
+			s->board = true;	// its +READY: the board, holding the module off until AT+BTON
+			bt_at_session_found(s, b, now);
+			return bt_at_session_tick(s, b, now);
+		}
+		if (s->tries < BT_AT_HELLOS) {
+			if (s->tries == 0 || now - s->t >= BT_AT_HELLO_MS) {
+				s->tries++;
+				s->t = now;
+				d.cmd = BT_AT_BOARD_HELLO;
+			}
+		} else if (now - s->t >= BT_AT_BOOT_MS) {
+			bt_at_session_go(s, BT_AT_S_PROBE, 0, now);
+		}
+		break;
 	case BT_AT_S_CUT:
 		if (now - s->t >= BT_AT_CUT_MS) {
+			s->helloed = false;	// a board that restarts wants its hello again
 			bt_at_session_go(s, BT_AT_S_BOOT, 0, now);
 			d.supply = 1;
 		}

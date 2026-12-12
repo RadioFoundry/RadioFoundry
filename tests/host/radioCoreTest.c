@@ -5885,6 +5885,13 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == 2);
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
+	// Time zone: minutes, kept in quarter hours (signed), clamped to UTC-12..UTC+14
+	CHECK(ui_svc_setting_get(UI_SET_TIME_ZONE) == 0);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, -360) && ui_svc_setting_get(UI_SET_TIME_ZONE) == -360);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, 330) && ui_svc_setting_get(UI_SET_TIME_ZONE) == 330);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, -9999) && ui_svc_setting_get(UI_SET_TIME_ZONE) == -720);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, 9999) && ui_svc_setting_get(UI_SET_TIME_ZONE) == 840);
+	CHECK(ui_svc_setting_set(UI_SET_TIME_ZONE, 0));
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 9) && ui_svc_setting_get(UI_SET_THEME) == 3);	// night, the last
 	CHECK(ui_svc_setting_set(UI_SET_THEME, 0));

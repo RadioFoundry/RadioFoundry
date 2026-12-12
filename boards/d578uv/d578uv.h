@@ -192,14 +192,28 @@ void d578uv_flash_ext_stats(nand_blocks_stats_t *st);	// the ID database's range
 #endif
 
 // --- Bluetooth PTT and keys (bt_d578uv.c), with CONFIG_BT_PTT. Input task ---
+// The BT01 display hand mic (bt01_link.h, docs/spec/bt01-mic.md), over the module's tunnel and on the microphone cable:
+// about 1.1 KB of RAM. Off where it doesn't fit (the GD32 build, board.mk): Bluetooth PTT, keys and the menu stay
+#ifndef D578UV_BT01
+#define D578UV_BT01		1
+#endif
 #if CONFIG_BT_PTT
 void d578uv_bt_init(void);
 uint32_t d578uv_bt_scan(void);		// key bits from the module, the probe while nothing has answered
 void d578uv_bt_stats(hal_bt_stats_t *st);
 bool d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply, only while d578uv_bt_quiet
+bool d578uv_bt_linked(void);	// a BT01 linked over Bluetooth
+bool d578uv_bt_rx_audio(void);	// received audio playing (radio_d578uv.c)
 bool d578uv_bt_quiet(void);		// no audio path live (radio_d578uv.c)
+void d578uv_mic_send(const char *s, uint16_t n);	// bytes out on the cable microphone's line (a BT01 there)
+void d578uv_bt_tap(uint8_t c);			// a cable microphone byte: a BT01's frames, and the bench dump
 int8_t d578uv_bt_detents(void);		// the hand mic's channel knob steps (input_d578uv.c encoder)
 void d578uv_bt_enable(bool on);		// the user's Bluetooth setting (hal_input_t.bt_enable)
+uint8_t d578uv_bt_raw_send(const char *line, uint16_t n);	// a line from the bench (hal_input_t.bt_raw_send)
+uint8_t d578uv_bt_link(uint8_t op);		// Settings > Connections > Bluetooth: search, disconnect (hal_input_t.bt_link)
+void d578uv_bt_channel(const hal_bt_channel_t *ch);	// what the radio is on, for the BT01 mic (hal_input_t.bt_channel)
+uint16_t d578uv_bt_raw_read(uint8_t *out, uint16_t cap, hal_bt_raw_t *st);	// hal_input_t.bt_raw_read
+size_t d578uv_bt_bench(uint8_t sub, uint8_t arg, char *out, size_t cap);	// hal_input_t.bt_bench
 // The diagnostics line: the module's state (bt_at_session.h), versions, the APRS board's frames, supply restarts
 typedef struct {
 	const char *state, *module, *board;

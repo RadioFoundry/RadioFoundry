@@ -159,6 +159,10 @@ DETOUR = 0x27                       # temporary changes under a deadline (CONFIG
 DMRIP = 0x28                        # the over-the-air transport: status, key (debuglink.md 7.5)
 SATELLITE = 0x26                    # selected satellite TLE records (CONFIG_SATELLITE_TLE; debuglink.md 3.30)
 UNUSED_COMMAND = 0x7E               # no command has it: for the tests of an unknown command
+BT = 0x2A                           # a raw AT line to the Bluetooth module, its reply (docs/spec/debuglink.md 3.32)
+BT_OP_SEND, BT_OP_READ, BT_OP_BENCH = range(3)
+BT_BENCH = {"line": 0, "probe": 2, "supply": 3, "baud": 4, "listen": 5, "wake": 6}
+BT_READ_WAITING, BT_READ_RECORDING = 0x01, 0x02
 T3 = 0x22                           # a Tier III trunked system: stage, select, leave (docs/spec/debuglink.md 3.26)
 T3_RESET, T3_SYSTEM, T3_CTRL, T3_CHAN, T3_TG, T3_SITE, T3_PLAN, T3_START, T3_STOP, T3_DEREG, T3_END, \
     T3_STATUS, T3_SDATA, T3_AUTH, T3_PS, T3_DIVERT, T3_ALS, T3_INTERRUPT, T3_SDPOLL, T3_POLL_REPLY, T3_LOAD, T3_SUPL, \
@@ -889,6 +893,19 @@ class DebugLink:
     def hwopt_set(self, option, choice):
         """Store a choice; raises DebugLinkError (status 7) when the board refuses it or the radio transmits."""
         self.request(HWOPT, bytes([HWOPT_OP_SET, option, choice]))
+
+    # ── the Bluetooth module's AT lines (CONFIG_BT_PTT, docs/spec/debuglink.md 3.32) ──
+    def bt_at(self, line, wait=2.5):
+        """Send one AT line to the module (no CR LF) and return (bytes it sent back, bytes it sent in all). The
+        radio sends it between its own exchanges with the module and records for 2 s; this reads until then."""
+        self.request(BT, bytes([BT_OP_SEND]) + (line if isinstance(line, bytes) else line.encode("ascii")))
+        end = time.monotonic() + wait + 3.0     # the line may wait for quiet audio before it goes out
+        while True:
+            data = self.request(BT, bytes([BT_OP_READ]))[1]
+            flags, got, kept = data[0], data[1] | data[2] << 8, data[3:]
+            if not flags & (BT_READ_WAITING | BT_READ_RECORDING) or time.monotonic() > end:
+                return kept, got
+            time.sleep(0.2)
 
     # ── the air interface (CONFIG_AIR_RAW, docs/spec/debuglink.md 3.28) ──
     def air_status(self):
@@ -3034,6 +3051,59 @@ def cmd_hwopt(link, a):
     return 0
 
 
+def cmd_bt(link, a):
+    if a.lines and a.lines[0] == "dump":
+        # bt dump [SECONDS [FILE]]: everything the module sends, drained 10 times a second, printed as it comes and
+        # saved raw to FILE
+        secs = float(a.lines[1]) if len(a.lines) > 1 else 30.0
+        path = a.lines[2] if len(a.lines) > 2 else None
+        src = 2 if len(a.lines) > 3 and a.lines[3] == "mic" else 1     # bt dump S FILE mic: the cable microphone
+        print(link.request(BT, bytes([BT_OP_BENCH, 7, src]))[1].decode("ascii", "replace").rstrip())
+        data, lost, end = b"", 0, time.monotonic() + secs
+        try:
+            while time.monotonic() < end:
+                r = link.request(BT, bytes([BT_OP_READ]))[1]
+                lost, chunk = r[1] | r[2] << 8, r[3:]
+                if chunk:
+                    data += chunk
+                    print(f"{time.monotonic() - end + secs:7.2f}s  {chunk.hex(' ')}  {chunk!r}")
+                time.sleep(0.1)
+        finally:
+            print(link.request(BT, bytes([BT_OP_BENCH, 7, 0]))[1].decode("ascii", "replace").rstrip())
+        print(f"dumped {len(data)} bytes, lost {lost}")
+        if path:
+            with open(path, "wb") as f:
+                f.write(data)
+        return 0
+    if a.lines and a.lines[0] in BT_BENCH:
+        arg = int(a.lines[1], 0) if len(a.lines) > 1 else 0
+        wait = 6.0 if a.lines[0] == "wake" else None
+        data = link.request(BT, bytes([BT_OP_BENCH, BT_BENCH[a.lines[0]], arg & 0xFF]), timeout=wait)[1]
+        print(data.decode("ascii", "replace").rstrip())
+        if a.lines[0] in ("listen", "wake"):
+            time.sleep(2.2)
+            data = link.request(BT, bytes([BT_OP_READ]))[1]
+            got, kept = data[1] | data[2] << 8, data[3:]
+            print(f"heard {got} bytes: {kept.hex(' ') if kept else '-'}")
+        return 0
+    if a.lines and a.lines[0] == "adata":
+        # bt adata HEX...: each HEX a payload sent into the serial tunnel (AT+ADATA=01,NNN CR LF and the bytes)
+        a.lines = [b"AT+ADATA=01,%03d\r\n" % len(bytes.fromhex(h)) + bytes.fromhex(h) for h in a.lines[1:]]
+    for line in a.lines:
+        kept, got = link.bt_at(line)
+        line = line if isinstance(line, str) else "AT+ADATA " + line[17:].hex(" ")
+        print(f"> {line}")
+        text = kept.decode("ascii", "backslashreplace").replace("\r\n", "\n").replace("\r", "\n")
+        for out in text.split("\n"):
+            if out:
+                print(f"< {out}")
+        if not got:
+            print("< (no reply)")
+        elif got > len(kept):
+            print(f"< ({got - len(kept)} more bytes not kept)")
+    return 0
+
+
 def cmd_support(link, a):
     for k, v in link.support().items():
         print(f"{k}={v}")
@@ -3556,6 +3626,10 @@ def main(argv=None):
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
+    p = sub.add_parser("bt", help="send AT lines to the Bluetooth module and print its replies "
+                       "(docs/spec/debuglink.md 3.32)")
+    p.add_argument("lines", nargs="+", metavar="LINE", help='an AT line without CR LF, e.g. "AT+VER?"; or a board '
+                   'wiring test: line, probe, supply 0|1, baud N, listen, wake; dump [SECONDS [FILE [mic]]]; adata HEX...')
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_AIR_RAW builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
     p.add_argument("--seconds", type=float, default=5.0, help="tap, rx: how long")
@@ -3700,6 +3774,8 @@ def main(argv=None):
                 return cmd_hwopt(link, a)
             elif a.cmd == "support":
                 return cmd_support(link, a)
+            elif a.cmd == "bt":
+                return cmd_bt(link, a)
             elif a.cmd == "air":
                 return cmd_air(link, a)
             elif a.cmd == "storage":

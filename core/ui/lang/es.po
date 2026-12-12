@@ -3153,6 +3153,86 @@ msgid "Data Services"
 msgstr "Servicios de datos"
 
 #: core/ui/ui_menus.c
+msgctxt "BT_LABEL_STATUS"
+msgid "Status"
+msgstr "Estado"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_STATE_NO_MODULE"
+msgid "No module"
+msgstr "Sin módulo"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_STATE_STARTING"
+msgid "Starting"
+msgstr "Iniciando"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_STATE_CONNECTED"
+msgid "Connected"
+msgstr "Conectado"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_STATE_SEARCHING"
+msgid "Searching"
+msgstr "Buscando"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_LABEL_HAND_MIC"
+msgid "Hand mic"
+msgstr "Micrófono"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_VALUE_NONE"
+msgid "None"
+msgstr "Ninguno"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_LABEL_SEARCH"
+msgid "Search for mic"
+msgstr "Buscar micrófono"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_LABEL_DISCONNECT"
+msgid "Disconnect mic"
+msgstr "Desconectar micrófono"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Sin módulo Bluetooth"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_TURN_ON"
+msgid "Turn Bluetooth on first"
+msgstr "Active Bluetooth primero"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_SEARCHING"
+msgid "Searching for the mic"
+msgstr "Buscando el micrófono"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_DISCONNECTING"
+msgid "Disconnecting"
+msgstr "Desconectando"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_BUSY"
+msgid "Busy: try again"
+msgstr "Ocupado: reintente"
+
+#: core/ui/ui_menus.c
+msgctxt "BT_TOAST_NO_MIC"
+msgid "No mic connected"
+msgstr "Sin micrófono conectado"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_OK_SELECT_BACK"
+msgid "OK select  Back"
+msgstr "OK elegir  Atrás"
+
+#: core/ui/ui_menus.c
 msgctxt "TRIM_TITLE"
 msgid "Freq Trim"
 msgstr "Ajuste frec"
@@ -4118,6 +4198,11 @@ msgid "Save GPS position"
 msgstr "Guardar posición GPS"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME_ZONE"
+msgid "Time zone"
+msgstr "Zona horaria"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
 msgid "Hotspot allowed"
 msgstr "Hotspot permitido"
@@ -4441,11 +4526,6 @@ msgstr "Elige un tipo de clave antes"
 msgctxt "SET_WHY_NO_GPS_ON_RADIO"
 msgid "No GPS on this radio"
 msgstr "Sin GPS en esta radio"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
-msgid "No Bluetooth module found"
-msgstr "Sin módulo Bluetooth"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"

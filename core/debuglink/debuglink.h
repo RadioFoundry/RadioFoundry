@@ -267,6 +267,8 @@ size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, si
 void debuglink_watchdog_service(void);
 // The board's hardware options (debuglink_hwopt.c, docs/spec/debuglink.md 3.25, hal_hwopt.h): DL_CMD_HWOPT
 size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+// A raw AT line to the Bluetooth module and its reply (debuglink_bt.c, docs/spec/debuglink.md 3.32): DL_CMD_BT
+size_t debuglink_cmd_bt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // DL_CMD_SUPPORT: the support info (debuglink_support.c, CONFIG_SUPPORT_INFO)
 size_t debuglink_cmd_support(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 

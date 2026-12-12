@@ -464,6 +464,7 @@ typedef enum {
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
 	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
+	UI_SET_TIME_ZONE,	// the local time's offset from UTC, minutes, -720..840 in 15 (settings_t.tz_q)
 	UI_SET_COUNT
 } ui_setting_t;
 
