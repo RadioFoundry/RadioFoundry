@@ -795,6 +795,60 @@ FM TX because 0x51 b15 also enables its transmitter. Entering DMR turns the sub-
 on set-up B puts 0x2E / 0x2F back to the no-tone pair: an FM channel's receive tone left in 0x51 (0x9045) put the tone
 on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and counted (gotchas 3.19).
 
+**Frequency search** ([radio-features.md](radio-features.md) 2.3). On the radio measured (2026-12-02), register 0x00
+reads 0x4819: the BK4819's chip ID (an FD6818 reads 0x6818), and
+the registers in use here (0x30 state, 0x38 / 0x39 frequency, 0x0C tone status, 0x65 noise, 0x67 RSSI) are at the
+BK4819's addresses. Its chip is a BK4819, or a part that answers as one: the BK4819 datasheet and application note
+(Beken, v1.0) describe it better than the FD6818 programming guide does. Whether other units read 0x6818 is open
+(#433). What the search uses, from the application note (section 20) unless marked:
+
+| Item | Register | Use |
+|---|---|---|
+| Frequency counter | 0x32 bit 0 starts it (write 0 first), bits 15:14 the time: 0.2, 0.4, 0.8, 1.6 s. 0x0D bit 15 = busy; the result is (0x0D bits 10:0 << 16) + 0x0E, in 10 Hz | The strongest carrier at the antenna (the note asks for over -40 dBm). 0x32 is 0x0244 in receive; put it back after (measured) |
+| CTCSS readout | 0x68 bit 15 = 1 busy, 0 found; bits 12:0 = Hz × 20.64888 | Runs in receive with no tone set (measured) |
+| DCS readout | 0x69 bit 15 busy / found, bit 14 24-bit; the word in 0x69 bits 11:0 and 0x6A bits 11:0 | The received bits, in a different rotation at each read (measured) |
+| Broadband level | 0x62 bits 7:0 | Before the channel filter, 1 dB a step: a strong carrier anywhere the band's front end passes raises it, tuned or not (FD6818 guide's `lna_peak_rssi`; measured) |
+| IF level | 0x62 bits 15:8 | Sees a carrier about ±350 kHz either side of the tuning (measured): the sweep's coarse level |
+| RX 300 Hz filter | 0x2B bit 10 = 1 off | Not needed: the chip reads the tones itself (unverified) |
+
+Measured with a second radio (FM, 1 W, about a meter away) on 446.100 MHz, this radio in the VFO tuned to 440.000:
+
+| Test | Result |
+|---|---|
+| Counter, 0.2 / 0.4 / 0.8 s | 446 099 840 Hz each time, in 0.24 / 0.45 / 0.84 s |
+| Counter, 1.6 s | 446 099 850 Hz |
+| Counter, nothing on air | 423 642 720 Hz: a number all the same |
+| CTCSS 100.0 Hz, tuned to the carrier | 0x68 found, 99.8-100.2 Hz over 4 s (0x0811 most often) |
+| DCS 023 | 0x68 busy; 0x69 / 0x6A change at each read (0x004F / 0x0B1C, 0x0813 / 0x0EC7, ...); one read was 0x0F63 / 0x0813, the code word 0x763 0x813 that `fd6818.h` sends for 023 with the halves swapped |
+| The whole search (Tools > Frequency search, image 217a8c41), the second radio on 446.100 | no tone: 446.0998 MHz, None, -3 dBm in 3.2 s; CTCSS 100.0: 446.0999, 100.0 in 2.7 s; D023N: 446.0998, D023N in 3.2 s. Use in VFO: the VFO on 446.0998 with D023N both ways |
+| The same, image 7049a669, the second radio sending D743I on 446.100 (the owner's test) | 446.0998 MHz, D654N (D743I's bits on air); Use in VFO, then this radio transmitting D654N opened the other radio's D743I squelch |
+| The same, the second radio sending D332N | 0x68 read found at 46.7 Hz (the DCS signal locking the CTCSS readout) and the search, taking CTCSS first, kept "46.7": the other radio didn't open. Since, both readouts are read and a decoded DCS word wins (radio-features.md 2.3) |
+| Every standard tone, 2 s each (image f2f40e57; the readouts read every 80 ms) | DCS: all 104 codes decoded, to the code or a twin, 4 or more times in 16 reads; 0x68 never found a tone in 60-260 Hz meanwhile. CTCSS: 67.0-183.5 found; 189.9 and 203.5 found in some reads; 186.2, 192.8-199.5 and 206.5-254.1 never "found" (0x68 b15 stays 1; its frequency bits then hold the tone at times, 206.6 for 206.5, or a stale value, 115.6 with no tone and 120.2 with D023N, so they can't be used). 0x52 in percentage mode (0x128F) changed nothing. 150.0, not standard: 149.2-150.5 |
+| The tone squelch on 254.1 (0x51 = 0x9045), the second radio sending 254.1 | opened after about 1.2 s, 0x0C b10 set: the receiver hears the high tones, only the 0x68 readout misses them |
+| The probe on 254.1, logged, the second radio at about -19 dBm here | the tone squelch locked 0.26-0.27 s after the probe set 254.1, in each of 4 runs |
+| The same with this radio a few cm closer, at -3 dBm | never locked on 254.1: the search ended with None. The receiver overloads; the search now takes 0x13 to 0x0BF (about 20 dB under 0x037E, the gain loop's table) while it reads and probes the tone (`fd6818_gain_cut`) |
+| The same spacing with the gain cut (image 210fd2e3) | the RSSI +20 dBm before the cut, -1 dBm during it; the tone squelch locked on 254.1 0.27 s after it was set, and the search found CTCSS 254.1 |
+| A VHF radio (151.82 MHz, D265N) next to this one, the VFO on UHF | the search reported 455.46 MHz (its 3rd harmonic) with the right DCS code. Tuned to 151.82 the RSSI read +7 to +19 dBm and the counter 151.820000; tuned to 455.46, -35 to -52 dBm and the counter 303.64 MHz (its 2nd harmonic). The counter counts what the band input in use passes; the search now also tries half and a third of a count |
+
+**The sweep's levels.** For a board without a counter, measured the same way, both levels read after each tune with the VFO at 25 kHz:
+
+| Reading | UHF, carrier on 446.100 MHz | VHF, carrier on 146.550 MHz |
+|---|---|---|
+| 0x62 bits 7:0, quiet | 55 (every tune in the band) | 71 |
+| 0x62 bits 7:0, carrier anywhere in the band (tuned 100 kHz to 6.1 MHz away) | 82 (+27) | 78-79 (+7) |
+| 0x62 bits 7:0, the other band's carrier | unchanged | unchanged |
+| 0x62 bits 7:0, tuned to the carrier | 60 (the AGC takes the gain down) | |
+| 0x62 bits 15:8 against the tuning | 33-37 quiet; a hump from about 350 kHz below to 350 kHz above the carrier, 74-84 within 150 kHz | the same shape, 35 quiet, 79-84 within 150 kHz |
+| 0x67 RSSI near the carrier | saturated at -3 dBm from 446.0935 to 446.1065; -60 dBm at ±15 kHz; spurs of -50 to -66 dBm at ±75 and ±125 kHz | saturated, ragged (readings to +20 dBm, dips of 12 dB) from 146.540 to 146.556 |
+| Middle of the RSSI readings within 3 dB of the top | 446.1000 | 146.5485 |
+| Middle of the points 20 dB under the top | 446.1000 | 146.5494 |
+| Off the carrier, during the carrier | 20 to 25 dB under the quiet readings: the AGC holds the gain down for the whole band | |
+| Settle after a tune | 0x62 bits 15:8: right at the first read (16 ms); 0x67: 35-50 ms; 0x62 bits 7:0 reads 0 for about 50 ms, then holds | |
+
+The VHF quiet RSSI read about -80 dBm here, 25 dB over the UHF one; with the carrier on, the same tunings read -110
+to -120 dBm. The settle times include the debug link's 5 ms a read. Not measured: weaker or farther carriers, the
+band edges, a carrier on a 12.5 kHz channel, and whether the 1.5 kHz at VHF is the transmitter's own error.
+
 ### 8.5 TX/RX switching, PA and LNA
 
 | Action | Steps |

@@ -247,6 +247,18 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 }
 #endif
 
+#if CONFIG_FREQ_SEARCH
+bool ui_svc_freq_search_available(void)
+{
+	return board.freq_search != NULL && board.freq_search->available();
+}
+
+void ui_svc_freq_search(uint8_t cmd)
+{
+	radio_req_freq_search(cmd);
+}
+#endif
+
 #if CONFIG_SCAN
 // The UI only asks for "on" when its copy of view.scan says the radio isn't scanning, so TOGGLE starts the zone
 // scan (or the VFO band scan in the VFO) the way the radio core chooses

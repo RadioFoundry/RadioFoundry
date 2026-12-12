@@ -808,6 +808,13 @@ static void outputs(radio_sm_t *sm)
 	bool tx = sm->view.state == RS_TX;
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
+#if CONFIG_FREQ_SEARCH
+	// The frequency search's receiver has no tone until the search is done: the carrier it tunes to opened the
+	// squelch for a moment, a crackle on a DCS signal (#1418). Silent until then, unless the monitor is on
+	if (sm->fsearch.state != FS_OFF && sm->fsearch.state != FS_FOUND && !sm->view.monitor) {
+		open = false;
+	}
+#endif
 	bool green = open;
 	bool digital_rx = false;
 #if CONFIG_P25
@@ -941,6 +948,9 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 
 // Receive on what view.ch says now
 static void dmr_begin(radio_sm_t *sm);
+#if CONFIG_FREQ_SEARCH
+static void fsearch_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms);
+#endif
 static void dmr_end(radio_sm_t *sm);
 #if CONFIG_AIR
 // Not inlined: tune's frame is on the radio task's deepest path
@@ -9709,6 +9719,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 	case RREQ_BANDWIDTH: bandwidth_request(sm, req, busy, now_ms); break;
 	case RREQ_TONE: tone_request(sm, req, busy, now_ms); break;
+#if CONFIG_FREQ_SEARCH
+	case RREQ_FREQ_SEARCH: fsearch_request(sm, req, busy, now_ms); break;
+#endif
 #if CONFIG_DMR
 	case RREQ_REPLY_CANCEL:
 		dmr_call_reply_cancel();
@@ -10227,6 +10240,224 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 }
 #endif
 
+#if CONFIG_FREQ_SEARCH
+// ---- The frequency search (radio-features.md 2.3; the engine is freq_search.c) ----
+
+static void fsearch_publish(radio_sm_t *sm)
+{
+	const freq_search_t *fs = &sm->fsearch;
+	sm->view.fs_state = fs->state;
+	sm->view.fs_hz = fs->hz;
+	sm->view.fs_rssi = fs->rssi;
+	sm->view.fs_tone = fs->tone;
+	sm->view.fs_counts = fs->counts;
+	changed(sm);
+}
+
+static void fsearch_count(radio_sm_t *sm)
+{
+	sm->fs_counting = board.freq_search->count_start();
+}
+
+// The gain cut while the tone is read and probed (hal_freq_search_t.attenuate)
+static void fsearch_cut(radio_sm_t *sm, bool on)
+{
+	if (on != sm->fs_cut && board.freq_search->attenuate != NULL) {
+		board.freq_search->attenuate(on);
+	}
+	sm->fs_cut = on;
+}
+
+static void fsearch_end(radio_sm_t *sm)
+{
+	fsearch_cut(sm, false);
+	if (sm->fs_counting || sm->fsearch.state == FS_COUNT) {
+		board.freq_search->count_stop();
+	}
+	sm->fs_counting = false;
+	freq_search_stop(&sm->fsearch);
+}
+
+// The VFO, FM with no tone, on hz (0: where it is)
+static void fsearch_vfo(radio_sm_t *sm, uint32_t hz, const subtone_t *tone, uint32_t now_ms)
+{
+	if (hz != 0) {
+		vfo_set_hz(sm, hz);
+	}
+	sm->vfo_ch.mode = RADIO_MODE_FM;
+	sm->vfo_ch.rx_tone = sm->vfo_ch.tx_tone = *tone;
+	sm->view.ch = sm->vfo_ch;
+	tune(sm, now_ms);
+}
+
+static void fsearch_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	if (board.freq_search == NULL || !board.freq_search->available() || !VFO_AVAILABLE) {
+		return;
+	}
+	switch (req->arg) {
+	case RFS_START:
+		if (busy) {
+			return;
+		}
+		if (sm->fsearch.state == FS_OFF) {
+#if CONFIG_SCAN
+			if (scan_on(&sm->scan)) {
+				scan_stop(sm, false, now_ms);
+			}
+#endif
+			sm->fs_origin_vfo = sm->view.vfo;
+			sm->fs_origin_vfo_ch = sm->vfo_ch;
+			if (!sm->view.vfo) {
+				enter_vfo(sm, now_ms);
+			}
+			fsearch_vfo(sm, 0, &none, now_ms);
+		} else {
+			fsearch_end(sm);	// again from the start, where the VFO is now
+		}
+		freq_search_start(&sm->fsearch, now_ms);
+		fsearch_count(sm);
+		break;
+	default:
+		if (sm->fsearch.state == FS_OFF) {
+			return;
+		}
+		if (req->arg == RFS_KEEP && sm->fsearch.state == FS_FOUND) {
+			subtone_t t = sm->fsearch.tone;
+			fsearch_end(sm);
+			fsearch_vfo(sm, sm->vfo_ch.rx_hz, &t, now_ms);
+			break;
+		}
+		// STOP, or KEEP with nothing found: back where the search started
+		fsearch_end(sm);
+		sm->vfo_ch = sm->fs_origin_vfo_ch;
+		if (sm->fs_origin_vfo) {
+			sm->view.ch = sm->vfo_ch;
+			tune(sm, now_ms);
+		} else {
+			leave_vfo(sm, now_ms);
+		}
+		break;
+	}
+	fsearch_publish(sm);
+}
+
+// The receiver to the middle of the next band it can transmit on after the one it is in (FS_ACT_BAND): the counter
+// counts through the tuned band's input. False when there is no other such band
+static bool fsearch_next_band(radio_sm_t *sm, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	uint8_t n = board.band_count, here = n;
+	for (uint8_t i = 0; i < n; i++) {
+		if (board.bands[i].tx && sm->view.ch.rx_hz >= board.bands[i].lo_hz && sm->view.ch.rx_hz <= board.bands[i].hi_hz) {
+			here = i;
+		}
+	}
+	for (uint8_t k = 1; k <= n; k++) {
+		uint8_t i = (uint8_t)((here == n ? k - 1u : here + k) % n);
+		const band_t *b = &board.bands[i];
+		if (b->tx && i != here) {
+			fsearch_vfo(sm, b->lo_hz / 2u + b->hi_hz / 2u, &none, now_ms);
+			return true;
+		}
+	}
+	return false;
+}
+
+// The VFO's receive tone for a probe (its transmit tone stays none)
+static void fsearch_probe(radio_sm_t *sm, const subtone_t *t, uint32_t now_ms)
+{
+	sm->vfo_ch.rx_tone = *t;
+	sm->view.ch.rx_tone = *t;
+	tune(sm, now_ms);
+}
+
+// Each poll while it runs (not while transmitting): count, tune to what two counts agree on, check, read the tone
+static void fsearch_service(radio_sm_t *sm, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	freq_search_t *fs = &sm->fsearch;
+	const hal_freq_search_t *b = board.freq_search;
+	uint16_t counts = fs->counts;
+	uint8_t state = fs->state;
+	bool carrier;
+	sm->activity_ms = now_ms;	// the receiver stays awake (battery save)
+	switch (fs->state) {
+	case FS_COUNT: {
+		if (!sm->fs_counting) {
+			fsearch_count(sm);
+			break;
+		}
+		uint32_t hz = 0;
+		int8_t r = b->count_poll(&hz);
+		if (r == 0) {
+			break;
+		}
+		sm->fs_counting = false;
+		fs_act_t a = r > 0 ? freq_search_counted(fs, hz, board_in_band(hz, false), now_ms) : FS_ACT_COUNT;
+		if (a == FS_ACT_TUNE) {
+			fsearch_vfo(sm, fs->hz, &none, now_ms);
+			sm->fs_tuned_ms = now_ms;
+		} else if (a == FS_ACT_BAND && fsearch_next_band(sm, now_ms)) {
+			fsearch_count(sm);	// tuned: count through the new band's input
+		} else {
+			fsearch_count(sm);
+		}
+		break;
+	}
+	case FS_CHECK:
+		if (now_ms - sm->fs_tuned_ms >= FS_SETTLE_MS) {
+			fs_act_t a = freq_search_checked(fs, sm->view.rssi_dbm, now_ms);
+			while (a == FS_ACT_TUNE && !board_in_band(fs->hz, false)) {
+				a = freq_search_checked(fs, INT16_MIN, now_ms);	// a fraction the receiver can't tune
+			}
+			if (a == FS_ACT_COUNT) {
+				fsearch_count(sm);
+			} else if (a == FS_ACT_TUNE) {
+				fsearch_vfo(sm, fs->hz, &none, now_ms);
+				sm->fs_tuned_ms = now_ms;
+			}
+		}
+		break;
+	case FS_TONE:
+		if (now_ms - sm->fs_tone_ms >= 100u) {
+			fs_tone_read_t r = { 0, false, 0 };
+			sm->fs_tone_ms = now_ms;
+			if (!b->tone(&r)) {
+				r = (fs_tone_read_t){ 0, false, 0 };
+			}
+			freq_search_tone(fs, &r, now_ms);
+			if (fs->state == FS_PROBE) {
+				subtone_t t = freq_search_probe_tone(fs);
+				fsearch_probe(sm, &t, now_ms);
+			}
+		}
+		break;
+	case FS_PROBE:
+		// The readouts found no tone: the receiver's tone squelch tries the high CTCSS tones one at a time
+		// The carrier by the noise reading, or by the RSSI allowing for the gain cut: a radio across the room read
+		// under FS_RSSI_MIN with the cut on and the probe waited as if it had let go (#1418)
+		carrier = carrier_heard(sm, sm->view.noise) ||
+			  sm->view.rssi_dbm >= FS_RSSI_MIN - (sm->fs_cut && b->attenuate != NULL ? FS_CUT_DB : 0);
+		if (freq_search_probed(fs, sm->view.tone_ok, carrier, now_ms) == FS_ACT_TONE) {
+			subtone_t t = freq_search_probe_tone(fs);
+			fsearch_probe(sm, &t, now_ms);
+		} else if (fs->state == FS_FOUND && fs->tone.type == TONE_NONE) {
+			fsearch_probe(sm, &none, now_ms);	// none heard: the receiver without a tone again
+		}
+		break;
+	default:
+		break;
+	}
+	// The gain cut is on exactly while the tone is read and probed: the RSSI at the result is read before it
+	fsearch_cut(sm, fs->state == FS_TONE || fs->state == FS_PROBE);
+	if (fs->state != state || fs->counts != counts) {
+		fsearch_publish(sm);
+	}
+}
+#endif
+
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st;
@@ -10355,6 +10586,12 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		scan_talked(&sm->scan, now_ms);	// transmitting: the wait after it starts when it ends
 	}
 #endif
+#endif
+#if CONFIG_FREQ_SEARCH
+	if (sm->fsearch.state != FS_OFF && !sm->ptt && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED &&
+	    !sm->hotspot) {
+		fsearch_service(sm, now_ms);
+	}
 #endif
 #if CONFIG_VOX
 	vox_poll(sm, now_ms);

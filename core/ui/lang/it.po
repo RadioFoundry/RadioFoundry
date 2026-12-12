@@ -3553,6 +3553,56 @@ msgid "Crash report not sent"
 msgstr "Rapporto crash non inviato"
 
 #: core/ui/ui_menus.c
+msgctxt "FSEARCH_LABEL_FREQUENCY"
+msgid "Frequency"
+msgstr "Frequenza"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_LABEL_TONE"
+msgid "Tone"
+msgstr "Tono"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_LABEL_SIGNAL"
+msgid "Signal"
+msgstr "Segnale"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_ROW_USE_IN_VFO"
+msgid "Use in VFO"
+msgstr "Usa nel VFO"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_ROW_SEARCH_AGAIN"
+msgid "Search again"
+msgstr "Cerca di nuovo"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_STATE_SEARCHING"
+msgid "Searching"
+msgstr "Ricerca"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_STATE_READING"
+msgid "Reading"
+msgstr "Lettura"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_TOAST_VFO_SET"
+msgid "VFO set"
+msgstr "VFO impostato"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_BODY_KEY_NEARBY"
+msgid "Key a radio nearby"
+msgstr "Trasmetti con una radio vicina"
+
+#: core/ui/ui_menus.c
+msgctxt "TITLE_FREQ_SEARCH"
+msgid "Frequency search"
+msgstr "Cerca frequenza"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
 msgstr " apri  Indietro"
@@ -3591,6 +3641,11 @@ msgstr "Rete"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "Seriale"
+
+#: core/ui/ui_menus.c
+msgctxt "WHY_FSEARCH_NOT_HERE"
+msgid "Frequency search: not on this radio"
+msgstr "Cerca frequenza: non su questa radio"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"

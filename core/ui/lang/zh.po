@@ -3555,6 +3555,56 @@ msgid "Crash report not sent"
 msgstr "崩溃报告未发送"
 
 #: core/ui/ui_menus.c
+msgctxt "FSEARCH_LABEL_FREQUENCY"
+msgid "Frequency"
+msgstr "频率"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_LABEL_TONE"
+msgid "Tone"
+msgstr "亚音"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_LABEL_SIGNAL"
+msgid "Signal"
+msgstr "信号"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_ROW_USE_IN_VFO"
+msgid "Use in VFO"
+msgstr "用于 VFO"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_ROW_SEARCH_AGAIN"
+msgid "Search again"
+msgstr "重新搜索"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_STATE_SEARCHING"
+msgid "Searching"
+msgstr "搜索中"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_STATE_READING"
+msgid "Reading"
+msgstr "读取中"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_TOAST_VFO_SET"
+msgid "VFO set"
+msgstr "VFO 已设置"
+
+#: core/ui/ui_menus.c
+msgctxt "FSEARCH_BODY_KEY_NEARBY"
+msgid "Key a radio nearby"
+msgstr "请用另一台电台在近处发射"
+
+#: core/ui/ui_menus.c
+msgctxt "TITLE_FREQ_SEARCH"
+msgid "Frequency search"
+msgstr "频率搜索"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
 msgstr " 打开  返回"
@@ -3593,6 +3643,11 @@ msgstr "网络"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "串口"
+
+#: core/ui/ui_menus.c
+msgctxt "WHY_FSEARCH_NOT_HERE"
+msgid "Frequency search: not on this radio"
+msgstr "频率搜索：本机不支持"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"

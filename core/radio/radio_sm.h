@@ -10,6 +10,7 @@
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
 #include "radio/scan.h"
+#include "radio/freq_search.h"
 #include "radio/battery.h"
 #include "radio/morse.h"
 #include "radio/radio_cwid.h"
@@ -209,6 +210,9 @@ typedef enum {
 	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
+#endif
+#if CONFIG_FREQ_SEARCH
+	RREQ_FREQ_SEARCH,	// the frequency search: arg radio_fsearch_cmd_t (radio.h)
 #endif
 	// New request types go above
 
@@ -430,6 +434,18 @@ typedef struct {
 	bool dual_peek_heard;
 	uint32_t dual_wait_ms;
 #endif
+#endif
+#if CONFIG_FREQ_SEARCH
+	// The frequency search (radio-features.md 2.3): the engine, whether a count runs, when the tune settles, and where
+	// the radio was when it started (Back puts it there again)
+	freq_search_t fsearch;
+	bool fs_counting;
+	uint32_t fs_tuned_ms;
+	uint32_t fs_tone_ms;	// the last tone reading
+	bool fs_cut;		// the board's gain cut is on (hal_freq_search_t.attenuate)
+	bool fs_origin_vfo;
+	uint16_t fs_origin_pos;
+	channel_t fs_origin_vfo_ch;
 #endif
 	batt_t batt;
 	uint32_t batt_ms;		// last battery reading

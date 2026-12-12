@@ -754,6 +754,18 @@
     "APRS_RX"
    ]
   },
+    "freq_search": {
+     "group": "tools",
+     "needs": [
+        "FREQ_SEARCH"
+     ]
+    },
+    "freq_search_found": {
+     "group": "tools",
+     "needs": [
+        "FREQ_SEARCH"
+     ]
+    },
     "satellite": {
      "group": "tools",
      "needs": [

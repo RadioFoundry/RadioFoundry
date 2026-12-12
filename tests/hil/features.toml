@@ -41,6 +41,14 @@ spec = "docs/spec/radio-features.md"
 switch = "SUBTONE"
 spec = "docs/spec/radio-features.md"
 
+[feature.freq_search]
+switch = "FREQ_SEARCH"
+hardware = "an RF chip with a frequency counter and tone readout (board.freq_search)"
+spec = "docs/spec/radio-features.md"
+source = ["core/radio/freq_search.c", "core/radio/freq_search.h", "hal/hal_freq_search.h", "drivers/rf/fd6818"]
+planned_tests = ["test_freq_search.py::test_freq_search_finds_carrier_and_tone"]
+manual = "Key a second radio a meter away on low power with a CTCSS tone, then a DCS code: Tools > Frequency search shows its frequency within 1 kHz and the tone or code; Use in VFO keeps both"
+
 [feature.fm_tx_tones]
 switch = "FM_TX_TONES"
 spec = "docs/spec/radio-features.md"

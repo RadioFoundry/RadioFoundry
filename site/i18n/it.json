@@ -419,6 +419,8 @@
  "screen.talk_target_picker": "Destinazione di trasmissione",
  "screen.talk_target_picker_vfo": "Destinazione di trasmissione, VFO DMR",
  "screen.tools": "Strumenti",
+ "screen.freq_search": "Ricerca di frequenza",
+ "screen.freq_search_found": "Risultato della ricerca di frequenza",
  "screen.satellite": "Tracciamento satelliti",
  "screen.satellite_passes": "Prossimi passaggi dei satelliti",
  "screen.satellite_passes_predicting": "Calcolo dei passaggi dei satelliti",
