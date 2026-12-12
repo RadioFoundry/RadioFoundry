@@ -129,6 +129,10 @@ typedef struct {
 	// stores it and applies it at the next transmission start, so any task may call it. NULL = no gain in the board's
 	// audio path: the digital modes then scale the samples before the vocoder and FM stays as it is
 	void (*mic_gain)(int8_t db);
+	// Optional: the hand microphone's speaker: on or off, and whose audio it plays: the selected channel's (other false:
+	// the main receiver's) or the other channel's (the second receiver's). The board stores it and drives it when it can,
+	// so any task may call it. NULL = no such speaker switch on this radio
+	void (*mic_speaker)(bool on, bool other);
 	// Optional: dB of gain on the mic PCM before DMR's vocoder encoder, at the setting's middle step, for a board
 	// whose mic reaches the PCM quieter than other radios send it: one radio's digital voice decoded 13 dB under
 	// another maker's handheld's (measured off air), so the far end heard it faint. The core applies it with a peak

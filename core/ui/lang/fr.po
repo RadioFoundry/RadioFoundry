@@ -3832,6 +3832,16 @@ msgctxt "SIG_VALUE_SPEAKER_AIR"
 msgid "Speaker + air"
 msgstr "HP + émission"
 
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_MIC_SPK_SELECTED"
+msgid "Selected"
+msgstr "Choisi"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_MIC_SPK_OTHER"
+msgid "Other"
+msgstr "Autre"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_VOLUME"
 msgid "Volume"
@@ -3896,6 +3906,11 @@ msgstr "Bip de message"
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "Vibration"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_SPEAKER"
+msgid "Mic speaker"
+msgstr "HP micro"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
