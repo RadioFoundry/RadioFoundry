@@ -281,6 +281,14 @@ static void test_fit(void)
 	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
 	n = fit(0x98, 0xC2, 1024, 0, 128, 32);	// 1 Gbit Kioxia
 	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	// One window for two ranges, an ID database's 144 blocks and then 32 for the sectors, the sectors' still 128 below
+	// the end: 1776-1919 and 1920-1951 on 2 Gbit, 752-895 and 896-927 on 1 Gbit, both short of the top 96 blocks
+	n = fit(0x98, 0xEB, 1024, 0, 272, 176);
+	CHECK(n.blocks == 2048 && n.write_first == 1776 && n.write_first + 144 == 1920 && n.write_blocks == 176);
+	CHECK(n.write_first + n.write_blocks == n.blocks - 96);
+	n = fit(0x98, 0xC2, 1024, 0, 272, 176);
+	CHECK(n.blocks == 1024 && n.write_first == 752 && n.write_first + 144 == 896 && n.write_blocks == 176);
+	CHECK(n.write_first + n.write_blocks == n.blocks - 96);
 	n = fit(SPI_NAND_MFR_GIGADEVICE, 0xD2, 1024, 0, 128, 32);	// 2 Gbit GigaDevice
 	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
 	n = fit(SPI_NAND_MFR_HEYANGTEK, 0x52, 1024, 0, 128, 32);	// 2 Gbit HeYangTek

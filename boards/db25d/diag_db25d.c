@@ -12,9 +12,9 @@
 
 #if CONFIG_DIAG
 
-// Lines 0-11 are always there; the storage lines (12-15) follow when it is built in, then the GPS line, then the DMR
+// Lines 0-11 are always there; the storage lines (12-16) follow when it is built in, then the GPS line, then the DMR
 // lines. The page lists lines until the first missing one, so each group starts right after the one before
-#define DIAG_STORAGE_LINES	(CONFIG_NAND_STORAGE ? 4 : 0)
+#define DIAG_STORAGE_LINES	(CONFIG_NAND_STORAGE ? 5 : 0)
 #define DIAG_GPS_LINE		(12 + DIAG_STORAGE_LINES)
 #define DIAG_DMR_FIRST		(DIAG_GPS_LINE + 1)
 
@@ -197,7 +197,7 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 			if (st.status == NAND_SECTORS_FOREIGN && i == 12) {
 				// Data RadioFoundry didn't write in its range: nothing touched, no storage. The physical block and how many
 				put(&o, "foreign ");
-				put_u(&o, db25d_nand_first_block() + st.foreign_block);
+				put_u(&o, db25d_nand_first_block() + DB25D_NAND_IDDB_BLOCKS + st.foreign_block);
 				put(&o, " n");
 				put_u(&o, st.foreign);
 			} else if (i == 12) {
@@ -248,6 +248,31 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, st.saves);
 		put(&o, " f");
 		put_u(&o, st.failures);
+		break;
+	}
+	case 16: {
+		// The ID database's NAND range (nand-blocks.md): logical blocks holding data, spare blocks, bad blocks, and
+		// pages lost (unreadable when copied); "off" and the mount status when it didn't mount, and the first foreign
+		// block when foreign data stopped it
+		nand_blocks_stats_t st;
+		nand_store_ext_stats(&st);
+		put(&o, "iddb ");
+		if (st.status == NAND_BLOCKS_MOUNTED) {
+			put_u(&o, st.blocks_used);
+			put(&o, " free ");
+			put_u(&o, st.blocks_free);
+			put(&o, " bad ");
+			put_u(&o, st.blocks_bad);
+			put(&o, " lost ");
+			put_u(&o, st.lost);
+		} else {
+			put(&o, "off ");
+			put_u(&o, st.status);
+			if (st.status == NAND_BLOCKS_FOREIGN) {
+				put(&o, " ");
+				put_u(&o, db25d_nand_first_block() + st.foreign_block);
+			}
+		}
 		break;
 	}
 #endif
