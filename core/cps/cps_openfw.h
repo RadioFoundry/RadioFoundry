@@ -1,4 +1,7 @@
-// SPDX-License-Identifier: MIT Copyright (c) 2026 The RadioFoundry Authors The open-firmware CPS protocol shim
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+//
+// The open-firmware CPS protocol shim
 // (docs/spec/open-firmware-cps.md, our behavior in docs/spec/cps-protocol.md 2): lets qdmr's open-firmware drivers and
 // the open-firmware CPS read and write the codeplug over the host port. The radio presents the open-firmware image
 // directly (it is our storage today); writes go through the sector journal (core/storage), and the radio's own areas
@@ -43,6 +46,8 @@ void cps_init(const cps_io_t *io);
 // requests complete, the session times out)
 void cps_feed(const uint8_t *buf, size_t len, uint32_t now_ms);
 void cps_get_stats(cps_stats_t *s);
+// A request can start with this byte (any other is noise on the line)
+bool cps_request_start(uint8_t b);
 // Part of a request is held (waiting for the rest of it, or dropping an overlong one until the gap)
 bool cps_mid_request(void);
 

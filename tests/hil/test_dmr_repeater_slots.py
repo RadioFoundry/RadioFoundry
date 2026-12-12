@@ -13,7 +13,8 @@ hear a radio's BS_Dwn_Act on this bench, so it is kept up by its beacon (a local
 the beacon) or answers a wake-up on a timer.
 
 Every call is judged by the voice bursts the repeater's input heard while the radio was keyed (the events' arrival on
-the host): at least half of what the call's length should give, and at least 90% of them on the radio's timeslot. A
+the host): at least half of what the call's length should give (quick_rekey's second calls 80 %: a wake-up costs about
+0.7 s), and at least 90% of them on the radio's timeslot. A
 call on the other slot, or one the repeater couldn't put on its slot grid, fails the scenario. Calls alternate
 between TS1 and TS2 (a temporary override, cleared afterwards) unless the scenario needs the channel's own.
 
@@ -26,6 +27,8 @@ between TS1 and TS2 (a temporary override, cleared afterwards) unless the scenar
 | long_call | up all along | a 25 s call on each slot |
 | boot | up all along | restarted, keys as soon as the link answers, then again once settled |
 | wake_ts | down at each key-up, answers 0.6 s after it | the timeslot changed 1 s before, 5 calls |
+| mixed_gaps | wakes and drops on the radio's own traffic | 36 calls: back to back, 0.1-4 s apart, and 5-9 s apart so it drops; both slots |
+| quick_rekey | woken by the first call of each pair, drops between pairs | 6 pairs: a 2.5 s call, then a 1.5 s one keyed 0-0.05 s after it, which finds the repeater up: no wake-up |
 
 test_dmr_repeater_burst_offset (the same options, and the SDR bench): where in the slot the radio's inbound bursts
 fall. On a bench board (--bench-api) the reference is the board's idle outbound with no repeater behind it, and the
@@ -38,14 +41,22 @@ must be within OFFSET_MAX_MS, over at least 50 bursts. The HR_C7000 radios set i
 
 test_dmr_repeater_inbound_fec (the same options and bench as the burst offset): the radio's voice through a repeater
 must be as clean as on a simplex channel. A radio that listens to the outbound between its own bursts (the modem's
-tx_listen_split) retunes its synthesizer twice a burst, and a burst keyed before the carrier settled carries bit errors
-a repeater or hotspot passes on (issue 609: 4-5 % BER on a duplex hotspot against 0.2 % before). With the board's
-idle outbound up all along, a 6 s call: the receive board decodes the radio's inbound bursts, and the AMBE bits its FEC
-corrected must be at most INBOUND_FEC_MAX of those sent, with no frame past correction. A radio that doesn't retune
-reads 0 here; a radio that listens read 0.13-0.24 % (worse with a wider split; the board's receiver forgives more than
-a hotspot's).
+tx_listen_split) retunes its synthesizer twice a burst and receives there, and its bursts must still reach the
+repeater clean (issue 609: 4-5 % BER on a duplex hotspot against 0.2 % before). With the board's idle outbound up all
+along, a call of up to 6 s: the receive board decodes the radio's inbound bursts, and the AMBE bits its FEC corrected
+must be at most INBOUND_FEC_MAX of those sent, with no frame past correction. A radio that doesn't listen reads 0
+here. One whose modem followed the outbound's timing while it listened read 0.01-0.12 % on a 50 kHz split (1.3 % on
+18.5 MHz): its bursts stepped by half a symbol every few seconds, and the burst at a step carried the errors (the
+board's receiver forgives more than a hotspot's). With the timing held, a wide split can still leave single bits in a
+burst's first frame while the carrier settles after the retune (0.05 % on 15.4 MHz). call.rx_in_tx shows whether the
+radio heard the outbound between its bursts.
 Use a split like a real repeater's (several MHz) when the receive board can be tuned there: the synthesizer's step is
 part of what is tested.
+
+Both SDR tests key the board's outbound once for the whole call: as long as the board allows (info tx.max_key_s, 10 s
+on some boards) and at most OUTBOUND_S. The call fits in what is left of it after the radio locks to it. A board can't
+decode the radio while it keys the outbound, so they need a second board for receiving (--bench-api-rx) or a full
+duplex one.
 """
 import bisect
 import collections
@@ -65,6 +76,8 @@ OFFSET_MAX_MS = 0.25            # the inbound burst against the outbound + 30 ms
 AMBE_BITS_PER_BURST = 3 * 72   # three AMBE+2 frames in a voice burst
 INBOUND_FEC_MAX = 0.0005       # AMBE bits corrected in the radio's inbound voice (test_dmr_repeater_inbound_fec),
                                # of all bits sent: only the protected ones show a correction, so the true BER is higher
+OUTBOUND_S = 20.0               # the board's idle outbound for the SDR tests, at most (its max_key_s may be shorter)
+CALL_MIN_S = 4.0                # the shortest call the SDR tests judge (about 66 voice bursts)
 
 
 def _voice_by_slot(rpt, t0, t1):
@@ -92,6 +105,7 @@ class _Session:
         self.ts = int(d["dmr.ts"])
         self.calls = []
         self.outbound = False       # the bench's outbound alone, no repeater input to judge the calls by
+        self.woken = []             # quick_rekey: the pairs whose second call woke a repeater that was up
 
     def start(self, seconds, beacon, beacon_len, phase=1.0):
         self.rpt = self.bench.repeater_start(self.split, self.freq, self.cc, seconds=seconds,
@@ -106,21 +120,28 @@ class _Session:
         self.radio.link.dmr_fields(ts=ts)
         self.ts = ts
 
-    def call(self, seconds, what):
-        """A call of seconds on the radio's timeslot; PTT re-armed every second (the debug link's hold is 10 s)."""
+    def call(self, seconds, what, share=0.5, watch=False):
+        """A call of seconds on the radio's timeslot; PTT re-armed every second (the debug link's hold is 10 s). share:
+        of the voice the length should give, what the repeater must hear. watch: polls the phase, True if it woke."""
         radio = self.radio
-        t0 = time.monotonic()
+        t0, rearm, woke = time.monotonic(), 1.0, False
         radio.link.ptt(True, 3000)
         try:
             while time.monotonic() - t0 < seconds:
-                time.sleep(min(1.0, max(0.0, seconds - (time.monotonic() - t0))))
-                if time.monotonic() - t0 < seconds:
+                if watch:
+                    woke |= radio.view(["dmr"]).get("dmr.phase") == "tx_wakeup"
+                    time.sleep(0.03)
+                else:
+                    time.sleep(min(1.0, max(0.0, seconds - (time.monotonic() - t0))))
+                if rearm <= time.monotonic() - t0 < seconds:
                     radio.link.ptt(True, 3000)
+                    rearm += 1.0
         finally:
             radio.link.ptt(False)
         t1 = time.monotonic()
         radio.wait_for(lambda x: x.get("state") != "tx", timeout=5, what="TX ended")
-        self.calls.append({"ts": self.ts, "t0": t0, "t1": t1, "s": seconds, "what": what})
+        self.calls.append({"ts": self.ts, "t0": t0, "t1": t1, "s": seconds, "what": what, "share": share})
+        return woke
 
     def judge(self):
         self.bench.repeater_result(self.rpt, timeout=180)
@@ -130,7 +151,7 @@ class _Session:
         for k, c in enumerate(self.calls):
             got = _voice_by_slot(self.rpt, c["t0"], c["t1"] + 0.8)
             n, want = sum(got.values()), c["s"] * VOICE_PER_S
-            ok = n >= 0.5 * want and got.get(c["ts"], 0) >= 0.9 * n
+            ok = n >= c["share"] * want and got.get(c["ts"], 0) >= 0.9 * n
             print(f"call {k + 1} TS{c['ts']} {c['s']:.1f} s ({c['what']}): repeater input {dict(got)}"
                   f"{'' if ok else '  <- FAIL'}")
             if not ok:
@@ -138,7 +159,8 @@ class _Session:
         keys = [json.loads(x).get("key") for x in self.rpt.lines if x.startswith("{") and '"key"' in x]
         print(f"repeater transmitter: {keys.count(True)} key-ups, {keys.count(False)} drops")
         assert self.calls, "no call was made"
-        assert not bad, f"{len(bad)} of {len(self.calls)} calls not on the radio's slot: {bad}"
+        assert not bad, f"{len(bad)} of {len(self.calls)} calls short or not on the radio's slot: {bad}"
+        assert not self.woken, f"second calls of pairs {self.woken} woke a repeater that was up"
 
 
 def _session(radio, sdr_bench, pytestconfig, backup_dir, body):
@@ -230,7 +252,8 @@ def _channel_change(s, rnd):
         s.radio.wait_for(lambda c: c.get("channel_number") == number, timeout=5, what="back on the test channel")
         delay = rnd.uniform(0.0, 0.5)
         time.sleep(delay)
-        s.call(1.5, f"key-up {delay:.2f} s after coming back from the next channel")
+        # 2.5 s: right after a channel change a key-up can wait up to about 0.8 s for the slot (modem-sct.md 5)
+        s.call(2.5, f"key-up {delay:.2f} s after coming back from the next channel")
         time.sleep(1.0)
 
 
@@ -248,7 +271,7 @@ def _boot(s, rnd):
         s.radio.link.reboot(0, s.radio.link.chip()["token"])
         s.radio.link.close()
         time.sleep(2.0)
-        s.radio.reconnect()
+        s.radio.reconnect(20.0)
         s.radio.wait_for(lambda c: c.get("state") not in (None, "tx"), timeout=15, what="the radio after the restart")
         s.radio.lowest_power()
         s.ts = int(s.radio.view(["dmr"])["dmr.ts"])        # the override is gone with the restart
@@ -268,11 +291,43 @@ def _wake_ts(s, rnd):
         assert s.radio.view(["dmr"]).get("dmr.repeater_up") == "0", "the repeater is up before its answer"
         s.set_ts(3 - s.ts)
         time.sleep(max(0.0, due - time.monotonic()))
-        s.call(1.5, "woke the repeater, timeslot changed 1 s before")
+        # long enough that the wake-up's share of it (up to two attempts) leaves half the voice the check asks for
+        s.call(2.5, "woke the repeater, timeslot changed 1 s before")
+
+
+def _mixed_gaps(s, rnd):
+    # No beacon comes (its first is after the run): the repeater keys only on the radio's wake-up, and a beacon length
+    # is its hang time, so 3 s. Back-to-back calls, close ones at varied gaps and ones the repeater drops between, mixed
+    gaps = [0.0] * 12 + [rnd.uniform(0.1, 4.0) for _ in range(12)] + [rnd.uniform(5.0, 9.0) for _ in range(12)]
+    rnd.shuffle(gaps)
+    s.start(sum(gaps) + 36 * 4.0 + 20, beacon=9000, beacon_len=3.0, phase=9000)
+    for k, gap in enumerate(gaps):
+        time.sleep(gap)
+        s.call(2.5, f"{gap:.2f} s after the last call")
+        s.calls[-1]["what"] += f", tx_error {s.radio.view(['dmr']).get('dmr.tx_error')}"
+        if k % 3 == 2:
+            s.set_ts(3 - s.ts)
+
+
+def _quick_rekey(s, rnd):
+    # No beacon: the first call of each pair wakes the repeater, the second is keyed as the first ends. The repeater
+    # is still echoing the first; a radio deaf through its own over must listen for it, not wake it again (0.7 s)
+    s.start(6 * 15 + 30, beacon=9000, beacon_len=3.0, phase=9000)
+    woken = []
+    for k in range(6):
+        s.call(2.5, "first of a pair, woke the repeater")   # 2.5 s: room for the wake-up, as in wake_ts
+        gap = (0.0, 0.05)[k % 2]
+        time.sleep(gap)
+        if s.call(1.5, f"keyed {gap:.2f} s after the first", share=0.8, watch=True):
+            woken.append(k + 1)
+            s.calls[-1]["what"] += ", woke the repeater"
+        time.sleep(4.0)     # the repeater drops (3 s hang): every pair starts with a wake-up
+    s.woken = woken         # judged with the calls
 
 
 SCENARIOS = {"up_ts_changes": _up_ts_changes, "long_idle": _long_idle, "rekey": _rekey,
-             "channel_change": _channel_change, "long_call": _long_call, "boot": _boot, "wake_ts": _wake_ts}
+             "channel_change": _channel_change, "long_call": _long_call, "boot": _boot, "wake_ts": _wake_ts, "mixed_gaps": _mixed_gaps,
+             "quick_rekey": _quick_rekey}
 
 
 @pytest.mark.feature("dmr_voice")
@@ -280,7 +335,8 @@ SCENARIOS = {"up_ts_changes": _up_ts_changes, "long_idle": _long_idle, "rekey": 
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.codeplug_write
-@pytest.mark.parametrize("scenario", list(SCENARIOS))
+# The boot scenario restarts the radio, so it needs --allow-reboot (marker reboot) like the other restarts
+@pytest.mark.parametrize("scenario", [pytest.param(k, marks=pytest.mark.reboot) if k == "boot" else k for k in SCENARIOS])
 def test_dmr_repeater_slots(radio, sdr_bench, pytestconfig, backup_dir, scenario):
     _session(radio, sdr_bench, pytestconfig, backup_dir, SCENARIOS[scenario])
 
@@ -305,6 +361,34 @@ def burst_offsets_ms(inbound, outbound):
     return offs
 
 
+def _outbound_up(s, freqs):
+    """The board's idle outbound keyed once for the whole call, the radio locked to it: returns (time.monotonic())
+    a second before the outbound ends, for _call_len(). Skips where the bench can't run it."""
+    for f in freqs:
+        if not s.bench.can_watch(f):
+            skip("bench", f"the bench board can't decode bursts on {f} MHz (outside its window)")
+    if not s.bench.hears_while_keyed():
+        skip("bench", "the bench board can't decode the radio while it keys the outbound: give a second board "
+                      "(--bench-api-rx) or a full duplex one")
+    seconds = s.bench.max_key_s(OUTBOUND_S)
+    s.rpt, s.outbound = s.bench.outbound_start(s.freq, s.cc, seconds), True
+    # From the start: outbound_start() returns once the board keyed, after any wait behind another session's job
+    end = time.monotonic() + seconds - 1.0
+    s.wait_up()
+    _call_len(end, CALL_MIN_S)
+    return end
+
+
+def _call_len(end, want):
+    """The call's length, up to want s and ending by end (_outbound_up()); taken again right before the call, as the
+    set-up since then shortens it. Skips under CALL_MIN_S."""
+    left = end - time.monotonic()
+    if left < CALL_MIN_S:
+        skip("bench", f"the outbound (the board's longest key-up) has {left:.1f} s left after the radio locked to it: "
+                      f"under the {CALL_MIN_S:g} s call these tests need")
+    return min(want, left)
+
+
 @pytest.mark.feature("dmr_voice")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
@@ -313,16 +397,14 @@ def burst_offsets_ms(inbound, outbound):
 @pytest.mark.codeplug_write
 def test_dmr_repeater_burst_offset(radio, sdr_bench, pytestconfig, backup_dir):
     def body(s, rnd):
-        for f in (s.split, s.freq):
-            if not s.bench.can_watch(f):
-                skip("bench", f"the bench board can't decode bursts on {f} MHz (outside its window)")
         # The board's idle outbound is the reference (a half-duplex board runs no repeater), and the radio's bursts
         # are judged by the SDR alone
-        s.rpt, s.outbound = s.bench.outbound_start(s.freq, s.cc, 20), True   # a bench keys 20 s at most
-        s.wait_up()
-        ins = s.bench.bursts_start(s.split, 14, cc=s.cc)
-        outs = s.bench.bursts_start(s.freq, 14, cc=s.cc)
-        s.call(8.0, "burst offset")
+        end = _outbound_up(s, (s.split, s.freq))
+        watch_s = _call_len(end, 8.0) + 6
+        ins = s.bench.bursts_start(s.split, watch_s, cc=s.cc)
+        outs = s.bench.bursts_start(s.freq, watch_s, cc=s.cc)
+        call_s = _call_len(end, 8.0)
+        s.call(call_s, "burst offset")
         inbound, in_done = s.bench.bursts_result(ins)
         outbound, out_done = s.bench.bursts_result(outs)
         print(f"inbound {len(inbound)} bursts ({in_done}), outbound {len(outbound)} ({out_done})")
@@ -337,7 +419,9 @@ def test_dmr_repeater_burst_offset(radio, sdr_bench, pytestconfig, backup_dir):
             skip("bench", f"the SDR bench decoded none of the repeater's outbound on {s.freq} MHz")
         offs = burst_offsets_ms(inbound, outbound)
         print(f"matched {len(offs)}")
-        assert len(offs) >= 50, f"only {len(offs)} inbound bursts matched to the outbound (8 s is about 133)"
+        want = 0.375 * call_s * VOICE_PER_S
+        assert len(offs) >= want, f"only {len(offs)} inbound bursts matched to the outbound ({call_s:.1f} s is about " \
+                                  f"{call_s * VOICE_PER_S:.0f})"
         med = statistics.median(offs)
         print(f"inbound vs outbound + 30 ms: median {med:+.3f} ms, min {min(offs):+.3f}, max {max(offs):+.3f}")
         assert abs(med) <= OFFSET_MAX_MS, f"the inbound bursts are {med:+.3f} ms off the outbound's (+-{OFFSET_MAX_MS} ms)"
@@ -359,15 +443,13 @@ def _ambe_errors(b):
 @pytest.mark.codeplug_write
 def test_dmr_repeater_inbound_fec(radio, sdr_bench, pytestconfig, backup_dir):
     def body(s, rnd):
-        if not s.bench.can_watch(s.split):
-            skip("bench", f"the bench board can't decode bursts on {s.split} MHz (outside its window)")
         # The outbound is up all along, so a radio that listens between its bursts (tx_listen_split) does so for the
         # whole call: what it sends must be as clean as on a simplex channel
-        s.rpt, s.outbound = s.bench.outbound_start(s.freq, s.cc, 20), True   # a bench keys 20 s at most
-        s.wait_up()
+        end = _outbound_up(s, (s.split,))
         _, before = radio.counters()
-        ins = s.bench.bursts_start(s.split, 12, cc=s.cc)
-        s.call(6.0, "inbound FEC")
+        ins = s.bench.bursts_start(s.split, _call_len(end, 6.0) + 6, cc=s.cc)
+        call_s = _call_len(end, 6.0)
+        s.call(call_s, "inbound FEC")
         inbound, done = s.bench.bursts_result(ins)
         _, after = radio.counters()
         if done.get("complete") is False:
@@ -387,7 +469,8 @@ def test_dmr_repeater_inbound_fec(radio, sdr_bench, pytestconfig, backup_dir):
               f"{statistics.median(cfo) if cfo else 0:+.0f} Hz, {cfo[0] if cfo else 0:+.0f} to "
               f"{cfo[-1] if cfo else 0:+.0f}; call.rx_in_tx +{listened} (bursts heard while sending)")
         print(f"per burst: {[e[0] for e in errs]}")
-        assert len(voice) >= 60, f"only {len(voice)} voice bursts from us on {s.split} MHz (6 s is about 100)"
+        assert len(voice) >= 0.6 * call_s * VOICE_PER_S, \
+            f"only {len(voice)} voice bursts from us on {s.split} MHz ({call_s:.1f} s is about {call_s * VOICE_PER_S:.0f})"
         assert rate <= INBOUND_FEC_MAX and bad == 0, \
             f"{rate:.2%} of the AMBE bits corrected and {bad} frames past correction through the repeater (at most " \
             f"{INBOUND_FEC_MAX:.2%}, none past correction)"

@@ -26,6 +26,9 @@ typedef enum {
 	ACT_AB,			// dual watch: the other channel (A / B); starts dual watch when it is off
 	ACT_TONE_BURST,		// FM repeater access: raw down / up edges
 	ACT_TALK_LABEL,		// Home's talk line: the talkgroup's name or its number first (a side key function)
+	ACT_SCAN_SKIP,		// skip the channel that stopped the scan, until the scan stops (a side key function)
+	ACT_MONITOR_TOGGLE,	// latch the monitor on / off, as quick tile 5 does (a side key function)
+	ACT_SPLIT,		// repeat, talkaround, reverse in turn on a duplex channel (a side key function)
 	// A home key with a function set (board.home_keys, keyassign.h): the UI turns it into that function on Home and
 	// back into the key's own action elsewhere. The gesture says press or long press
 	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,
@@ -81,6 +84,27 @@ typedef struct {
 	uint32_t stall_gpio_pending, stall_gpio_enabled, stall_gpio_masked;
 } hal_encoder_stats_t;
 
+// A serial hand mic's decoder (a mic with its own MCU that sends its keys as frames), for the debug link
+// (core/input, input_hand_mic_stats)
+typedef struct {
+	bool present;		// frames are arriving
+	bool ptt;		// PTT held, from the frames
+	uint8_t key;		// the key held, in the mic's own codes; 0 for none
+	uint32_t frames;	// frames accepted since start
+	uint32_t errors;	// bytes dropped (no frame, broken frames, UART errors)
+} hal_hand_mic_stats_t;
+
+// A Bluetooth module's PTT and keys (its PTT button, its hand mic), for the debug link (core/input, input_bt_stats)
+typedef struct {
+	bool present;		// the module has answered
+	bool ptt;		// PTT held, from any of the module's sources
+	uint8_t key;		// the last key event, in the module's own codes; 0 for none yet
+	uint32_t keys;		// key events since start
+	uint32_t lines;		// lines taken since start
+	uint32_t errors;	// bytes or lines dropped
+	uint8_t links;		// links up (key fob, hand mic, headset, host)
+} hal_bt_stats_t;
+
 typedef struct {
 	void (*init)(void);
 	// Bit mask of physical keys held now (bits defined by the board, matching its key map)
@@ -90,6 +114,15 @@ typedef struct {
 	int8_t (*encoder)(void);
 	// The decoder's counts (NULL: none)
 	void (*encoder_stats)(hal_encoder_stats_t *st);
+	// The serial hand mic's decoder state (NULL: no serial hand mic)
+	void (*hand_mic_stats)(hal_hand_mic_stats_t *st);
+	// The Bluetooth module's state (NULL: no module, or CONFIG_BT_PTT off)
+	void (*bt_stats)(hal_bt_stats_t *st);
+	// The user's Bluetooth setting (Settings > Connections > Bluetooth): use the module (true) or ignore it, no PTT,
+	// keys or links (false). Never a supply switch: the module keeps its power and set-up either way, since its
+	// supply and state move audio levels on a radio whose module loads an audio line (NULL: no module, or
+	// CONFIG_BT_PTT off). Any task; the board applies it from its key scan
+	void (*bt_enable)(bool on);
 	// The channel knob turns between end stops (a 16-position switch), not endlessly: false for a quadrature encoder
 	bool encoder_limited;
 	// A channel switch read as an absolute position (drivers/input/chswitch), on a radio whose knob picks the zone's

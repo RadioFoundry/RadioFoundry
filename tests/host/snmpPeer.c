@@ -2,16 +2,18 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The radio's SNMP agent (core/snmp, the real MIB on a fixed snapshot) on a UDP socket at 127.0.0.1, for testing with
 // independent managers (tools/rfoundry_snmp.py, and the system's SNMP command line tools when installed):
-//   snmpPeer PORT           answer requests until 1 s passes without one (read community public, write private)
+//   snmpPeer PORT           answer requests until SIGTERM, or 20 s without one (read community public, write private)
 //   snmpPeer --trap PORT    send one rfoundryCallStart and one coldStart notification to 127.0.0.1:PORT
 // snmp_peer_check.sh drives it.
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <unistd.h>
 #include "snmp/snmp.h"
 #include "snmp/snmpMib.h"
@@ -21,6 +23,14 @@ static snmpConfig_t cfg;
 static snmpStats_t stats;
 static snmpMibCtx_t ctx;
 static snmpMib_t mib;
+
+static volatile sig_atomic_t stopping;
+
+static void stop(int sig)
+{
+	(void)sig;
+	stopping = 1;
+}
 
 int main(int argc, char **argv)
 {
@@ -81,21 +91,35 @@ int main(int argc, char **argv)
 		perror("snmpPeer: bind");
 		return 1;
 	}
-	// Up to 20 s for the first request (a loaded machine, e.g. make -j, can take seconds to start the Python
-	// manager), then 1 s idle ends the run
-	struct timeval tv = { .tv_sec = 20 };
-	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	// snmp_peer_check.sh ends the run with SIGTERM once its managers are done. A loaded machine (make -j) can take
+	// seconds to start each Python manager, so the time between requests is no test; 20 s without one only stops
+	// a peer the script left behind. Short polls, not pselect: FD_SET and sigaddset don't link on macOS with the host
+	// CFLAGS (always_inline stripped)
+	signal(SIGTERM, stop);
+	int idle_ms = 0;
+
 	for (;;) {
+		struct pollfd pfd = { .fd = s, .events = POLLIN };
+		int r = poll(&pfd, 1, 100);	// short polls: a SIGTERM during a request ends the run within 100 ms
+
+		if (stopping || idle_ms >= 20000) {
+			break;	// SIGTERM or idle: done
+		}
+		if ((r < 0) && (errno != EINTR)) {
+			perror("snmpPeer: poll");
+			break;
+		}
+		if (r <= 0) {
+			idle_ms += (r == 0) ? 100 : 0;
+			continue;
+		}
+		idle_ms = 0;
 		struct sockaddr_in from;
 		socklen_t fl = sizeof(from);
 		ssize_t n = recvfrom(s, in, sizeof(in), 0, (struct sockaddr *)&from, &fl);
 
 		if (n <= 0) {
-			break;	// idle: done
-		}
-		if (tv.tv_sec != 1) {
-			tv.tv_sec = 1;
-			setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+			break;
 		}
 		snmpRequestCfg_t rc = { .mib = &mib, .readHash = cfg.readHash, .writeHash = cfg.writeHash,
 					.writeAllowed = true, .maxRepetitions = 32, .stats = &stats };

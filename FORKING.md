@@ -26,6 +26,7 @@ That is the whole obligation, and it takes a minute to meet:
 | Part of a file, moved into a file of your own | Our copyright line in that file, and `LICENSE` in your tree. The license speaks of "substantial portions"; when in doubt, keep the line. |
 | Your own changes | Add your copyright line below ours. Please don't replace ours. |
 | A firmware image | The `LICENSE` text with the download, in the release package or its documentation. On the radio, keep the `License:` line of the About page (**Settings > Advanced > About**): it is the copyright notice in the image, next to the third-party licenses. The maintainers listed below it are RadioFoundry's. Replace them with your own, so your users know whom to contact. |
+| The SCT3258 boot block (`drivers/modem/sct/sct3258_boot.c`) | Not MIT: BSD-3-Clause-Attribution ([LICENSES/BSD-3-Clause-Attribution.txt](LICENSES/BSD-3-Clause-Attribution.txt)). Keep the file, its header and the license text unchanged. A firmware image that contains the block ships that license text and the acknowledgment in the file's header with the download, in the release package or its documentation. |
 | Code from `third_party/`, or the fonts | That component's own license and notice. They are in [LICENSES/](LICENSES/), in each submodule's tree and in `platform/<platform>/THIRD_PARTY`. Some of them (BSD-3-Clause, Apache-2.0) also require their license text to accompany a binary. |
 
 Nothing else is required. You don't have to publish your changes, use the MIT license for your own code or tell us.
@@ -44,11 +45,13 @@ Your project can be under any license you choose, including the GPL or a proprie
 with either. Your license then applies to your own files and to the combined work. A file that came from RadioFoundry
 still keeps our notice, with yours added below it:
 
+<!-- REUSE-IgnoreStart: an example header, not this file's -->
 ```c
 // SPDX-License-Identifier: MIT AND GPL-3.0-or-later
 // Copyright (c) 2026 The RadioFoundry Authors (MIT)
 // Copyright (c) 2026 Your Name or Project (changes, GPL-3.0-or-later)
 ```
+<!-- REUSE-IgnoreEnd -->
 
 ### If the notices are already gone
 

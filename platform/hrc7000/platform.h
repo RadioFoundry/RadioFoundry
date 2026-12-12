@@ -8,6 +8,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "hal_system.h"
 #include "hal_flash.h"
 #include "hal_input.h"
@@ -47,6 +48,7 @@
 #define UART0_BASE		0x14030000u
 #define UART1_BASE		0x14040000u
 #define UART2_BASE		0x14050000u
+#define UART3_BASE		0x14090000u	// a link between two SoCs on one board (link_uart.c)
 #define SPI0_BASE		0x140A0000u
 #define SPI2_BASE		0x140E0000u
 #define PWM_BASE		0x140C0000u
@@ -274,6 +276,17 @@ void hrc_backlight_pwm(const hrc_backlight_t *bl, uint8_t percent);
 // PTA15 / PWM0 with the default settings
 void hrc_backlight(uint8_t percent);
 
+// The i8080 LCD controller (lcdc.c). The board hands it the bus pins first. Start once, then bursts of commands and
+// data; drain before the pins go to another user
+void hrc_lcdc_start(void);
+void hrc_lcdc_drain(void);
+void hrc_lcdc_cmd(uint8_t c);
+void hrc_lcdc_data(const uint8_t *d, uint32_t n);
+uint8_t hrc_lcdc_read(void);	// one data byte from the panel (RS high)
+void hrc_lcdc_pixels(const uint16_t *px, uint32_t n);		// RGB565, high byte first
+// n pixels of a 16-color row (two a byte, high nibble left) through a palette of 16 RGB565 colors
+void hrc_lcdc_pixels4(const uint8_t *row, const uint16_t *palette, uint32_t n);
+
 // Timer 1 at configTICK_RATE_HZ for the RTOS (called by the port when the scheduler starts)
 void hrc_tick_start(uint32_t hz);
 
@@ -282,6 +295,10 @@ void hrc_timer_oneshot(uint8_t n, uint32_t us);
 void hrc_timer_stop(uint8_t n);
 // Periodic: an interrupt every us microseconds until hrc_timer_stop (the handler reads EOI)
 void hrc_timer_periodic(uint8_t n, uint32_t us);
+// The AFSK symbol clock on timer 4 (afsk_tonegen.h's timer hooks): fn every us from its interrupt, until the stop.
+// Not with hrc_afsk.c, which has timer 4 for its FIFO
+void hrc_symbol_timer_start(uint32_t us, void (*fn)(void));
+void hrc_symbol_timer_stop(void);
 // Clear a timer's interrupt (read EOI)
 static inline void hrc_timer_ack(uint8_t n)
 {
@@ -318,7 +335,11 @@ void hrc_restart(void) __attribute__((noreturn));
 // Mark the reset to come as software's (hal_crash_soft_mark), by address: the RAM functions that reset can't call into
 // flash
 #if CONFIG_CRASH_LOG
-#define HRC_CRASH_SOFT_MARK()	(*(volatile uint32_t *)(HRC_CRASH_BOOT + 4u) = 0x54464F53u)	// crash_boot_t.soft
+#define HRC_CRASH_SOFT_MARK()	do {	/* crash_boot_t.soft; a reason already set stays */				\
+	volatile uint32_t *soft_ = (volatile uint32_t *)(HRC_CRASH_BOOT + 4u);				\
+	if ((*soft_ & 0xFFFFFF00u) != 0x54464F00u)							\
+		*soft_ = 0x54464F53u;									\
+} while (0)
 #else
 #define HRC_CRASH_SOFT_MARK()	((void)0)
 #endif
@@ -372,7 +393,8 @@ uint32_t hrc_host_uart_line_errors(void);	// characters the UART flagged (its FI
 // When the last byte without a line error arrived (hal_millis()); false if none has yet. A board whose PTT shares the
 // serial line (drivers/input/sharedptt) reads it to tell host data from a press
 bool hrc_host_uart_last_rx(uint32_t *ms);
-// When the radio last sent on the host port (hal_millis()); false if it hasn't. For the same boards: gotchas.md 16.5
+// When the radio last sent on the host port (hal_millis(); now while a write is under way); false if it hasn't. For
+// the same boards: gotchas.md 16.5
 bool hrc_host_uart_last_tx(uint32_t *ms);
 // Host port traffic for the diagnostics page: when the host link stops answering, these tell a dead receiver (rx
 // stops), a stuck transmitter (tx_stalls) and a stuck host link task (waits stops) apart
@@ -385,12 +407,33 @@ void hrc_host_uart_traffic(hrc_uart_traffic_t *t);
 // Any of the SoC's UARTs (UART0_BASE, UART1_BASE, ...; uart.c). setup: baud 8N1 from the APB clock, FIFOs on, receive
 // trigger at one character, interrupts off. rx_irq: the received-data and line-status interrupts (IER = 0x05) on or
 // off. rx_isr, for the UART's interrupt handler: every waiting character (64 at most) to rx, flagged when the UART
-// marked it (FIFO overrun, parity, framing, break), then the line-status and busy-detect interrupts cleared; returns
+// marked it bad (parity, framing, break; not a FIFO overrun, which lost an earlier one), then the line-status and busy-detect interrupts cleared; returns
 // how many came
 void hrc_uart_setup(uint32_t base, uint32_t baud);
 void hrc_uart_rx_irq(uint32_t base, bool on);
 void hrc_uart_rx_clear(uint32_t base);	// drain the RX FIFO, clear line status and busy-detect
 uint32_t hrc_uart_rx_isr(uint32_t base, void (*rx)(uint8_t c, bool flagged));
+bool hrc_uart_poll_rx(uint32_t base, uint8_t *c);	// a character waiting: taken. No interrupts needed
+bool hrc_uart_poll_tx(uint32_t base, uint8_t c);	// false: the TX FIFO is full
+// Write through the TX FIFO: a task with interrupts on sleeps a tick while it is full, other callers spin. A FIFO full
+// for 20 ticks (or the spin limit) counts a stall and ends the write; returns the bytes written
+size_t hrc_uart_write(uint32_t base, const uint8_t *buf, size_t len, volatile uint32_t *stalls);
+
+// A link to another SoC on a UART (link_uart.c), on a board with two SoCs. Receive by
+// interrupt into a ring, transmit by polling the TX FIFO; one writer at a time (the caller serializes). The board muxes
+// the pins first. read takes what has come (never waits); wait blocks the calling task until a byte is there or
+// timeout_ms passes (true: bytes waiting)
+typedef struct {
+	uint32_t rx_bytes, tx_bytes;
+	uint32_t overruns;	// bytes lost because the ring was full
+	uint32_t line_errors;	// characters the UART flagged
+	uint32_t tx_stalls;	// writes cut short: the TX FIFO stayed full
+} hrc_link_uart_stats_t;
+void hrc_link_uart_init(uint32_t base, uint8_t irq, uint32_t baud);
+size_t hrc_link_uart_read(uint8_t *buf, size_t max);
+bool hrc_link_uart_wait(uint32_t timeout_ms);
+size_t hrc_link_uart_write(const uint8_t *buf, size_t len);
+void hrc_link_uart_stats(hrc_link_uart_stats_t *st);
 
 // A GPS module's NMEA output on one of the UARTs, 9600 8N1, receive only (gps_hrc.c; hardware-dm32.md 12, hardware-db25d.md
 // 3.1). The module is powered and listened for for 5 s at start-up; one checksum-valid sentence makes it present (and

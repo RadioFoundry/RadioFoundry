@@ -51,7 +51,7 @@
 #define HRC6000_AIR_RING	512	// copy samples: two halves (a power of two)
 #define HRC6000_AIR_COPY_HZ	8000u
 #define HRC6000_AIR_COPY_LO_HZ	0u	// the copy's band with the filters off, on a flat discriminator (10.6)
-#define HRC6000_AIR_COPY_HI_HZ	3400u
+#define HRC6000_AIR_COPY_HI_HZ	2750u	// its -3 dB edge through the RF chip, flat (10.6)
 #define HRC6000_AIR_COPY_COUNTS_PER_KHZ 0u	// not known: the soft modem fits the level on each sync
 
 typedef struct {
@@ -101,6 +101,7 @@ typedef struct {
 	uint32_t overruns;	// ... dropped: the ring was full (the task was behind)
 	uint32_t half_fixes;	// ... where the RAM showed the other half complete than the one expected
 	uint32_t chunks;	// chunks handed out (records and the soft modem's; not the erasures for a fill)
+	uint32_t copy_restarts;	// no copy half for AIR_COPY_STALL_US while receiving: the copy set up again
 	uint32_t modem_us;	// time in the soft modem ...
 	uint32_t modem_span_us;	// ... for this much signal
 } hrc6000_air_stats_t;
@@ -125,12 +126,16 @@ typedef struct hrc6000_air {
 	// Receive through the FM copy (a tap or a session's soft modem)
 	bool tap;		// the hal_baseband_t tap is open (no session)
 	bool rx_copy;		// the session receives through the copy
+	bool copy_only;		// the board receives through the copy only (hrc6000_air_fit_tap)
 	volatile bool copy;	// the chip is in the copy set-up and the system interrupt takes halves
-	bool copy_saved;
+	bool copy_saved;	// saved_34 and saved_81 hold the registers before the copy
+	bool copy_tried;	// copy_on read them once for this set-up (the board's mode entry or the close ends one)
 	uint8_t saved_34, saved_81;	// FM audio filters and the interrupt mask before the copy set-up
 	uint8_t ram_half;	// the RAM half the next copy interrupt completes
 	bool last_any;
 	uint16_t last_word[2];	// each RAM half's last sample at the last copy interrupt
+	uint32_t t_copy;	// the last copy interrupt or the set-up: the watchdog's start
+	uint8_t copy_lost_flags;	// the system flags (0x82) the last restart found
 	volatile uint32_t rhead, rtail;	// ring samples, free running: the interrupt moves rhead, the task rtail
 	uint32_t t_half[2];	// the time of each ring half's first sample
 	bool cgap;		// the next half taken does not follow the ring's last
@@ -164,6 +169,7 @@ typedef struct hrc6000_air {
 	uint8_t tail;		// idle slots set up after the last chunk
 	bool rx_paused;		// the chip left DMR under the session (suspend): no receive until rx_restart
 	volatile uint8_t txq_head, txq_tail;
+	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;
@@ -182,9 +188,10 @@ typedef struct hrc6000_air {
 // Pure: what the chip can do with a profile (hal_air_t.fit, without AIR_FIT_UNTESTED: the board adds that)
 uint32_t hrc6000_air_fit(const air_profile_t *p);
 // Pure: what chip can do with a profile, with the FM copy's receive (the soft modem's fit on tap) where the correlator
-// gives none. A chip without physical layer receive (air_tx_only) has the copy's receive only; chip NULL: the
-// HR_C6000's. tap NULL: the board has no copy
-uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, const hal_baseband_t *tap);
+// gives none. A chip without physical layer receive (air_tx_only) has the copy's receive only, and so has a board
+// that receives through the copy only (copy_only: its correlator records don't read right, modem-hrc6000.md 10.6);
+// chip NULL: the HR_C6000's. tap NULL: the board has no copy
+uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, const hal_baseband_t *tap, bool copy_only);
 // Pure: the two-point pair for a transmit deviation, from the pair calibrated for DMR (1944 Hz outer)
 void hrc6000_air_mod_pair(const air_profile_t *p, uint8_t cal2, uint8_t cal1, uint8_t *mod2, uint8_t *mod1);
 // Pure: one record (2 bytes per symbol, chip order) to air order without its first skip symbols, soft scaled to
@@ -195,23 +202,26 @@ int16_t hrc6000_air_unpack(const uint8_t *raw, bool synced, uint8_t skip, int16_
 // pattern's +3 and -3 symbols (syms: the correlator's pattern, outer symbols only). 0 when the pattern has one sign
 int16_t hrc6000_air_sync_outer16(const uint8_t *raw, const uint8_t *syms);
 
-// sm and tap: the soft modem's memory and the FM copy's band, both NULL on a board without the copy
+// sm and tap: the soft modem's memory and the FM copy's band, both NULL on a board without the copy. copy_only: every
+// receive goes through the copy (hrc6000_air_fit_tap)
 void hrc6000_air_init(hrc6000_air_t *a, hrc_t *dev, const hrc6000_dmr_ops_t *ops, hrc6000_air_buf_t *buf,
-		      air_softmodem_t *sm, const hal_baseband_t *tap);
+		      air_softmodem_t *sm, const hal_baseband_t *tap, bool copy_only);
 // The chip in DMR and the slot engine halted (task level). Receiving when the profile fits for it
 bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t cb, void *ctx);
 // PA off, the deviation pair back, the chip back in the DMR receive set-up (when chip, else left as it is: the board
 // has it in another mode). The board restarts the slot engine after it. Task level
 void hrc6000_air_close(hrc6000_air_t *a, bool chip);
-// The chip was put in DMR again (a mode change, a retune): the receive set-up again, the next chunk a gap
+// The chip was put in DMR again (a mode change, a retune): the receive set-up (a session's or the tap's copy) again,
+// the next chunk a gap
 void hrc6000_air_rx_restart(hrc6000_air_t *a);
-// The chip leaves DMR under the session: any transmission ends now (PA off, TX_DONE); receive waits for rx_restart
+// The chip leaves DMR under the session or the tap: any transmission ends now (PA off, TX_DONE); receive waits for
+// rx_restart
 void hrc6000_air_suspend(hrc6000_air_t *a);
 
 void hrc6000_air_isr_timeslot(hrc6000_air_t *a);
 void hrc6000_air_isr_sys(hrc6000_air_t *a);
 void hrc6000_air_isr_rftx(hrc6000_air_t *a);
-// The board's modem task: events to the callback, the re-arm's second write, the transmit watchdog
+// The board's modem task: events to the callback, the re-arm's second write, the transmit and copy watchdogs
 void hrc6000_air_poll(hrc6000_air_t *a);
 
 // The tap (hal_baseband_t receive): the chip in DMR with the slot engine halted, no session (task level)

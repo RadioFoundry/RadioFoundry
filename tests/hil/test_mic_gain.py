@@ -87,7 +87,7 @@ def adcl(radio):
 @pytest.mark.sdr_rx
 def test_mic_gain_deviation(fm_vfo, sdr_bench, pytestconfig):
     radio = fm_vfo
-    L = radio.link
+    # radio.link, never a local copy: wait_link() opens a new link when the cable's port went away during an over
     f = features(radio)
     if "set.mic_gain" not in f:
         skip("not_built", "firmware without the mic gain view keys")
@@ -103,11 +103,11 @@ def test_mic_gain_deviation(fm_vfo, sdr_bench, pytestconfig):
     try:
         for n, (wide, step) in enumerate(overs, 1):
             bw_khz = 25.0 if wide else 12.5
-            L.bandwidth(wide)
+            radio.link.bandwidth(wide)
             time.sleep(0.06)
-            L.tone(1, "none", 0)
+            radio.link.tone(1, "none", 0)
             time.sleep(0.06)
-            L.setting("mic_gain", step)
+            radio.link.setting("mic_gain", step)
             radio.wait_for(lambda v: v.get("ch.bw") == ("25k" if wide else "12k5"), sections=("channel",),
                            what="bandwidth")
             radio.wait_for(lambda v: v.get("set.mic_gain") == str(step), sections=("features",), what="mic gain step")
@@ -131,7 +131,7 @@ def test_mic_gain_deviation(fm_vfo, sdr_bench, pytestconfig):
     finally:
         try:
             wait_link(radio, timeout=30.0)
-            L.setting("mic_gain", step0)
+            radio.link.setting("mic_gain", step0)
         except (AssertionError, DebugLinkError):
             pass
 

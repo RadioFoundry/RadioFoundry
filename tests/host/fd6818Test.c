@@ -194,6 +194,28 @@ static void test_helpers(void)
 	// the measured floor (43) stays shut at the loosest squelch level (opens below 64), a strong carrier (8) opens the
 	// tightest (below 40): core/radio/radio_sm.h RADIO_SQL_*
 	CHECK(fd6818_noise(43) >= 64 && fd6818_noise(8) < 40);
+
+	// The carrier limits: glitch over 140 narrow / 120 wide is no carrier
+	CHECK(fd6818_sql_carrier(30, 140, 100, false));
+	CHECK(!fd6818_sql_carrier(30, 141, 100, false));
+	CHECK(!fd6818_sql_carrier(30, 121, 100, true));
+	CHECK(fd6818_sql_carrier(30, 0xAB78, 100, true));	// the glitch count's low byte only
+	// Noise: 82.5 - 0.38 x raw (raw 100, -110 dBm: 44), at most 45, at least 41 narrow / 39 wide
+	CHECK(fd6818_sql_carrier(44, 0, 100, false));
+	CHECK(!fd6818_sql_carrier(45, 0, 100, false));
+	// Raw 104: 42.98, so 43 is over. Raw 105 (an odd raw, half a dB): 42.6
+	CHECK(fd6818_sql_carrier(42, 0, 104, false));
+	CHECK(!fd6818_sql_carrier(43, 0, 104, false));
+	CHECK(!fd6818_sql_carrier(43, 0, 105, false));
+	CHECK(fd6818_sql_carrier(45, 0, 40, false));
+	CHECK(!fd6818_sql_carrier(46, 0, 40, false));
+	CHECK(fd6818_sql_carrier(41, 0, 220, false));
+	CHECK(!fd6818_sql_carrier(42, 0, 220, false));
+	CHECK(fd6818_sql_carrier(39, 0, 220, true));
+	CHECK(!fd6818_sql_carrier(40, 0, 220, true));
+	// All 8 bits of the noise: a reading of 136 is noise, not 8
+	CHECK(!fd6818_sql_carrier(136, 0, 100, false));
+	CHECK(fd6818_sql_carrier(0xFF08, 0, 100, false));
 }
 
 static void test_frames(void)
@@ -625,6 +647,27 @@ static void test_burst_tables(void)
 	CHECK(chip.n >= 2 && chip.log[0].reg == 0x30 && chip.log[0].val == 0);
 }
 
+// The AF level into the modem (0x48) in DMR, per set: 8 in bits 3:0 for the default set (FD6818_DMR_AF_LEVEL), the
+// set-B tables' own words, and each set's FM word back on leaving DMR
+static void test_dmr_af_level(void)
+{
+	static const struct { const fd6818_variant_t *v; uint16_t dmr, fm; } sets[] = {
+		{ &fd6818_variant_default, 0xBBB8, 0xBBBF },
+		{ &fd6818_variant_b, 0xB2F5, 0xB386 },
+		{ &fd6818_variant_b_dmr6943, 0xB2FF, 0xB386 },
+	};
+	for (size_t i = 0; i < sizeof sets / sizeof sets[0]; i++) {
+		fd6818_t dev;
+		reset_chip();
+		fd6818_attach_variant(&dev, bus(), sets[i].v);
+		fd6818_init(&dev);
+		fd6818_set_mode(&dev, FD6818_MODE_DMR);
+		CHECK(chip.regs[0x48] == sets[i].dmr);
+		fd6818_set_mode(&dev, FD6818_MODE_FM);
+		CHECK(chip.regs[0x48] == sets[i].fm);
+	}
+}
+
 // A split DMR channel (RX 443.700 / TX 448.700): the burst switch moves the synthesizer to the TX frequency for a
 // burst and back to the RX frequency after it. Simplex: no frequency frames (issue 72: the radio stayed on the TX
 // frequency between bursts and never heard the hotspot's downlink)
@@ -676,8 +719,12 @@ static void test_setup_b(void)
 	chip.regs[0x0C] = 0x0200;
 	CHECK(fd6818_pll_locked(&dev, 3));
 
+	// 0x48's AF level nibble at its top: at B2FD a hotspot's MS bursts gave the modem no sync (fd6818_setup_b.c)
 	fd6818_set_mode(&dev, FD6818_MODE_DMR);
-	CHECK(chip.regs[0x47] == 0x6943 && chip.regs[0x48] == 0xB2FD);
+	CHECK(chip.regs[0x47] == 0x6943 && chip.regs[0x48] == 0xB2FF);
+	// Back to FM: the FM table's own 0x48, so the DMR level never reaches FM receive
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	CHECK(chip.regs[0x48] == 0xB386);
 	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b);
 	fd6818_set_mode(&dev, FD6818_MODE_DMR);
 	CHECK(chip.regs[0x47] == 0x0140 && chip.regs[0x48] == 0xB2F5);
@@ -748,13 +795,55 @@ static void test_detect(void)
 	chip.css = NULL;
 }
 
+// FM transmit on both set-ups: 0x24 = 0 after the variant's table, 0x40 from the set-up's base plus the calibration
+// byte, and the 0x50 TX audio words
+static void test_fm_tx(void)
+{
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach(&dev, bus());
+	chip.regs[0x24] = 0x8C7E;
+	fd6818_fm_tx_prepare(&dev);
+	CHECK(chip.log[chip.n - 1].reg == 0x24 && chip.regs[0x24] == 0);
+	fd6818_fm_tx_cal(&dev, 0xE9);
+	CHECK(chip.regs[0x40] == 0x34E9);
+	fd6818_tx_audio(&dev, true);
+	CHECK(chip.regs[0x50] == 0x3B18);
+	fd6818_tx_audio(&dev, false);
+	CHECK(chip.regs[0x50] == 0xBB18);
+
+	reset_chip();
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b);
+	chip.regs[0x24] = 0x8C7E;
+	fd6818_fm_tx_prepare(&dev);
+	CHECK(chip.n == 1 && chip.regs[0x24] == 0);	// set-up B has no table of its own
+	fd6818_fm_tx_cal(&dev, 0x90);
+	CHECK(chip.regs[0x40] == 0x3510);		// 0x3480 + 0x90: a sum, the carry reaches bit 8
+	CHECK(fd6818_variant_b_dmr6943.r40_tx == fd6818_variant_b.r40_tx);
+	// A second key-up before any receive keeps the receive word; the RX state puts it back, once
+	fd6818_set_state(&dev, FD6818_STATE_TX);
+	fd6818_fm_tx_prepare(&dev);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	CHECK(chip.regs[0x24] == 0x8C7E);
+	int n = chip.n;
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	bool rewritten = false;
+	for (int i = n; i < chip.n; i++) {
+		rewritten |= chip.log[i].reg == 0x24;
+	}
+	CHECK(!rewritten);
+	CHECK(chip.protocol_errors == 0);
+}
+
 int main(void)
 {
+	test_fm_tx();
 	test_setup_b();
 	test_detect();
 	test_burst_split();
 	test_dm1801pro();
 	test_burst_tables();
+	test_dmr_af_level();
 	test_helpers();
 	test_rssi_cal();
 	test_frames();

@@ -41,7 +41,7 @@
 #define HRC7000_AIR_TIME_US	2000	// t_us accuracy: interrupt latency; the receive delay through the chips is not measured
 #define HRC7000_AIR_RATE_HZ	8000u
 #define HRC7000_AIR_RX_LO_HZ	0u	// with the band-pass off (10.1: not measured)
-#define HRC7000_AIR_RX_HI_HZ	3000u	// the copy's low-pass (10.1: not measured)
+#define HRC7000_AIR_RX_HI_HZ	2650u	// the copy's -3 dB edge through the RF chip, flat (10.1)
 #define HRC7000_AIR_DMR_DEV_HZ	1820u	// outer deviation the board's DMR modulation bytes give (measured, 10.3), not
 					// DMR's nominal 1944 Hz
 
@@ -54,6 +54,7 @@ typedef struct {
 
 typedef struct {
 	uint8_t kind;		// air_event_kind_t
+	uint8_t arg;		// TX_DONE: 1 after a stall
 	uint32_t t_us;
 } hrc7000_air_ev_t;
 
@@ -67,6 +68,7 @@ typedef struct {
 	uint32_t tx_underruns;	// ... of those, idle for want of a chunk mid-transmission
 	uint32_t tx_done;
 	uint32_t stalls;	// no slot boundary for 200 ms while transmitting: dropped
+	uint32_t copy_restarts;	// no copy half for 200 ms while receiving: the copy set up again
 	uint32_t modem_us;	// time in the soft modem ...
 	uint32_t modem_span_us;	// ... for this much signal
 } hrc7000_air_stats_t;
@@ -83,6 +85,7 @@ typedef struct hrc7000_air {
 	const hrc7000_dmr_ops_t *ops;
 	hrc7000_air_buf_t *buf;
 	air_softmodem_t *sm;
+	const hal_baseband_t *tap_desc;	// the copy's path as the board gives it (rx_hp_hz, rx_eq), NULL: flat
 
 	// The receive copy (a tap or a session's receiver)
 	bool tap;		// the hal_baseband_t tap is open (no session)
@@ -93,6 +96,7 @@ typedef struct hrc7000_air {
 	uint32_t t_half[2];	// the time of each ring half's first sample
 	bool gap;		// the next half taken does not follow the ring's last (lost or a new set-up)
 	bool gap_half[2];	// ... per ring half as taken: the session's receiver starts over there
+	uint32_t t_copy;	// the last half that came (taken or dropped for a full ring) or the set-up: the watchdog's start
 
 	// The session
 	bool open;
@@ -112,6 +116,7 @@ typedef struct hrc7000_air {
 	uint8_t last_half;
 	uint8_t last_byte;
 	volatile uint8_t txq_head, txq_tail;
+	bool stalled;		// the next tx_stop is a stall's: its TX_DONE says the path failed
 	bool end_req;		// tx_end with nothing queued: the transmission ends with what went
 	bool underrun;		// idle sent since the last chunk
 	bool pa;
@@ -131,9 +136,10 @@ uint32_t hrc7000_air_tx_fit(const air_profile_t *p);
 // HRC7000_AIR_DMR_DEV_HZ (deviation is linear in them, 10.2), the bias bits kept
 uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias);
 
-// buf and sm: memory the board lends while the chip is held (the slot engine's queues)
+// buf and sm: memory the board lends while the chip is held (the slot engine's queues); tap_desc: the board's
+// description of the copy's path (NULL: flat)
 void hrc7000_air_init(hrc7000_air_t *a, hrc7000_t *dev, const hrc7000_dmr_ops_t *ops, hrc7000_air_buf_t *buf,
-		      air_softmodem_t *sm);
+		      air_softmodem_t *sm, const hal_baseband_t *tap_desc);
 
 // The tap (hal_baseband_t receive). The chip in DMR with the slot engine halted (task level)
 bool hrc7000_air_tap_start(hrc7000_air_t *a);

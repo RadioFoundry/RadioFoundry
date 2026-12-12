@@ -11,7 +11,13 @@ TPORT=$((PORT + 1))
 
 ./snmpPeer $PORT > snmpPeer.out &
 PEER=$!
-fail() { echo "snmp_peer_check: $*"; kill $PEER 2>/dev/null; exit 1; }
+LISTEN=
+fail() {
+	echo "snmp_peer_check: $*"
+	[ -z "$PEER" ] || kill $PEER 2>/dev/null
+	[ -z "$LISTEN" ] || kill $LISTEN 2>/dev/null
+	exit 1
+}
 # Up when it answers (a loaded -j build can take seconds to start it), at most about 5 s
 i=0
 until $PY -p $PORT -t 0.2 get 127.0.0.1 sysName.0 > /dev/null 2>&1; do
@@ -57,7 +63,7 @@ if command -v snmpwalk > /dev/null 2>&1; then
 	else
 	snmpwalk -v2c -c public -t 1 -r 1 -OS -M "+$PWD/../../docs/spec" -m +RFOUNDRY-MIB -Ln 127.0.0.1:$PORT \
 		.1.3.6.1.4.1.32473 > snmpPeer.mwalk 2> snmpPeer.merr || fail "snmpwalk with RFOUNDRY-MIB"
-	U=$(grep -v -c '^RFOUNDRY-MIB::rfoundry[A-Za-z]*\.0 = ' snmpPeer.mwalk || true)
+	U=$(grep -v -c '^RFOUNDRY-MIB::rfoundry[A-Za-z]*\.[0-9][0-9]* = ' snmpPeer.mwalk || true)
 	E=$(wc -l < snmpPeer.mwalk | tr -d ' ')
 	[ "$U" = "0" ] && [ "$E" -ge 40 ] || fail "RFOUNDRY-MIB doesn't name ($E instances): $(grep -v '^RFOUNDRY-MIB::' snmpPeer.mwalk | head -3)"
 	grep -q -i -E "error|unlinked|cannot" snmpPeer.merr && fail "RFOUNDRY-MIB.txt: $(head -3 snmpPeer.merr)"
@@ -66,16 +72,27 @@ if command -v snmpwalk > /dev/null 2>&1; then
 else
 	echo "# system SNMP tools not installed: skipped"
 fi
+kill -TERM $PEER 2>/dev/null || true	# (an exited peer: wait reports it)
 wait $PEER || fail "the agent reported parse errors: $(cat snmpPeer.out)"
+PEER=	# reaped: a later fail() must not signal its PID
 
-# Notifications: two traps to the listener
-$PY -p $TPORT traps -n 2 > snmpPeer.traps &
+# Notifications: two traps to the listener, sent once it says its port is bound. A loaded -j build can take seconds
+# to start Python, and a trap sent before then is lost; -t ends the listener rather than leave the build waiting
+rm -f snmpPeer.listen	# a failed run leaves its "listening" line: the wait below must not see it
+$PY -p $TPORT -t 10 traps -n 2 > snmpPeer.traps 2> snmpPeer.listen &
 LISTEN=$!
-sleep 0.5
+i=0
+until grep -q "^listening" snmpPeer.listen 2>/dev/null; do
+	i=$((i + 1))
+	[ $i -lt 100 ] || fail "the trap listener didn't start"
+	kill -0 $LISTEN 2>/dev/null || fail "the trap listener exited: $(cat snmpPeer.listen)"
+	sleep 0.1
+done
 ./snmpPeer --trap $TPORT
-wait $LISTEN || fail "no traps"
+wait $LISTEN || { LISTEN=; fail "no traps: $(cat snmpPeer.listen)"; }
+LISTEN=
 grep -q "snmpTrapOID.0 = 1.3.6.1.4.1.32473.2.0.1" snmpPeer.traps || fail "traps: $(cat snmpPeer.traps)"
 grep -q "rfoundryEventSource.0 = 9990002" snmpPeer.traps || fail "trap bindings: $(cat snmpPeer.traps)"
 grep -q "snmpTrapOID.0 = 1.3.6.1.6.3.1.1.5.1" snmpPeer.traps || fail "coldStart: $(cat snmpPeer.traps)"
 echo "# notifications: rfoundryCallStart and coldStart decoded"
-rm -f snmpPeer.mwalk snmpPeer.merr snmpPeer.out snmpPeer.get snmpPeer.walk snmpPeer.err snmpPeer.nwalk snmpPeer.bwalk snmpPeer.nget snmpPeer.traps
+rm -f snmpPeer.mwalk snmpPeer.merr snmpPeer.out snmpPeer.get snmpPeer.walk snmpPeer.err snmpPeer.nwalk snmpPeer.bwalk snmpPeer.nget snmpPeer.traps snmpPeer.listen

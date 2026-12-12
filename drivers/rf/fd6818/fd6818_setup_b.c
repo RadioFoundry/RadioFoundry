@@ -38,9 +38,10 @@ static const fd6818_regval_t dmr_table[] = {
 };
 
 // The second variant's DMR words (hardware-dm32.md 8.10): on an RF section where the table above gave the modem no DMR
-// signal (no sync ticks), 0x47 = 6943 and 0x48 = B2FD sync
+// signal (no sync ticks), 0x47 = 6943 and 0x48 = B2FD sync.
+// 0x48 b3:0 (AF level into the modem) at 0xF, its top: 0xD gave no sync from a hotspot's MS bursts (8.10)
 static const fd6818_regval_t dmr_table_6943[] = {
-	{ 0x47, 0x6943 }, { 0x48, 0xB2FD }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
+	{ 0x47, 0x6943 }, { 0x48, 0xB2FF }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 };
 
 // 5.4: 0x37 first, the other HR_C7000 boards' 0x30 steps with a 0x0200 between idle and the final word
@@ -53,7 +54,8 @@ static const fd6818_regval_t tx_seq[] = { { 0x37, 0x9D1F }, { 0x52, 0x028F }, { 
 static const fd6818_regval_t burst_rx[] = { { 0x30, 0xBFF1 } };
 static const fd6818_regval_t burst_tx[] = { { 0x52, 0x028F }, { 0x30, 0xC1FE } };
 
-// 5.2: no 0x1A word; 0x40 is 0x3480 plus a calibration byte (the power-on value, 0x70, until the calibration is read)
+// 5.2: no 0x1A word. 0x40 is 0x3480 plus a calibration byte: the power-on 0x70 here, the band's byte in FM transmit
+// (r40_tx, fd6818_fm_tx_cal)
 static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 {
 	(void)freq_10hz;
@@ -74,7 +76,8 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 	.bw_fm_25k = 0x3028u, .bw_fm_12k5 = 0x3048u, .bw_dmr = 0x3048u, \
 	/* hardware-dm32.md 8.10: the receiver's sleep words */ \
 	.sleep_fm = 0x9D17u, .sleep_dmr = 0x9D00u, .sleep_wake = 0x9D1Fu, \
-	.band_words = band_words
+	.band_words = band_words, \
+	.r40_tx = 0x3480u
 
 const fd6818_variant_t fd6818_variant_b = { SETUP_B(dmr_table) };
 const fd6818_variant_t fd6818_variant_b_dmr6943 = { SETUP_B(dmr_table_6943) };

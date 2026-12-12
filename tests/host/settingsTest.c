@@ -28,7 +28,10 @@ static const hal_flash_map_t map = {
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
 };
 
-const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5 };
+static bool range_foreign(void);
+static bool range_claim(void);
+static const hal_flash_range_t range = { .foreign = range_foreign, .claim = range_claim };
+const board_t board = { .name = "test", .flash = &sim_flash, .flash_range = &range, .power_count = 5 };
 
 static void boot(void)
 {
@@ -375,6 +378,91 @@ static bool boot_any(void)
 	return ok;
 }
 
+// A detour's hold while the settings area is claimed: the release goes back to the state before the hold, and the
+// claimed area then gets that state saved (not the "nothing stored" filler the claim puts in saved)
+static void test_hold_claim(void)
+{
+	settings_stats_t st;
+	settings_t s;
+
+	sim_flash_create(FLASH_SIZE, &map);
+	junk(map.settings_addr + 2 * STORAGE_SECTOR, 3000, 7);
+	CHECK(!boot_any() && storage_region() == STORAGE_REGION_FOREIGN);
+	settings_begin()->squelch = 5;
+	settings_end(100);
+	CHECK(settings_hold());
+	settings_begin()->squelch = 9;		// the detour's change
+	settings_end(200);
+	CHECK(storage_claim_request());
+	settings_poll(6000);			// claimed during the hold: nothing saved yet
+	settings_get_stats(&st);
+	CHECK(st.saves == 0);
+	settings_release(true);
+	settings_read(&s);
+	CHECK(s.squelch == 5 && s.vfo_ts == 1);	// home, not 0xFF
+	settings_get_stats(&st);
+	CHECK(st.dirty);
+	settings_poll(20000);
+	CHECK(boot_any());
+	settings_read(&s);
+	CHECK(s.squelch == 5);
+	CHECK(sim_flash_violations() == 0);
+}
+
+// A range the flash keeps unmounted for foreign data (a NAND ID database range): the region stays ours and usable,
+// and the claim takes the range through board.flash_range, leaving the settings as they are. The other tests see no
+// range (range_is_foreign false)
+static bool range_is_foreign;
+static unsigned range_claims;
+static bool range_foreign(void)
+{
+	return range_is_foreign;
+}
+static bool range_claim(void)
+{
+	if (!range_is_foreign) {
+		return false;
+	}
+	CHECK(storage_claim_pending());		// pending until the claim ends: a host polls it before range_foreign
+	range_claims++;
+	range_is_foreign = false;
+	return true;
+}
+
+static void test_range_claim(void)
+{
+	settings_stats_t st;
+	storage_stats_t ss;
+	uint8_t a[STORAGE_SECTOR];
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_begin()->squelch = 6;
+	settings_end(100);
+	settings_poll(5000);
+	CHECK(!storage_claim_request());		// no foreign range: nothing to claim
+	range_is_foreign = true;
+	range_claims = 0;
+	CHECK(storage_region() == STORAGE_REGION_OURS && storage_ready() && storage_range_foreign());
+	storage_get_stats(&ss);
+	CHECK(ss.range_foreign && !ss.claim_pending);
+	fill(a, 3);
+	CHECK(storage_sector_write(0x3000u, a));	// the region works on
+	settings_get_stats(&st);
+	uint32_t seq = st.seq, saves = st.saves, load = st.load;
+	CHECK(storage_claim_request() && storage_claim_pending());
+	settings_poll(6000);
+	CHECK(range_claims == 1 && !storage_claim_pending() && !storage_range_foreign());
+	settings_get_stats(&st);
+	CHECK(st.seq == seq && st.saves == saves && st.load == load);	// no new settings area
+	CHECK(!storage_claim_request());
+	boot();
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.squelch == 6);
+	CHECK(sim_flash_violations() == 0);
+}
+
 static void test_foreign(void)
 {
 	uint8_t a[STORAGE_SECTOR];
@@ -647,6 +735,23 @@ static void test_settings_power_levels(void)
 	power_record(1, 5);
 	settings_read(&s);
 	CHECK(s.vfo_power == 4 && s.vfo2_power == 3 && s.master_power == 4 && s.aprs_power == 5 && s.power_levels == 5);
+	CHECK(settings_power_levels_loaded() == 5);
+	// The count a record was saved under, for the codeplug's power migration; the board's goes into the next save, so
+	// the next start reads it
+	power_record(1, 2);
+	CHECK(settings_power_levels_loaded() == 2);
+	CHECK(settings_flush());
+	boot();
+	CHECK(settings_power_levels_loaded() == 5);
+	// A migration that failed keeps the old count in every save until a start migrates again
+	power_record(1, 2);
+	settings_power_levels_keep_loaded();
+	settings_begin()->squelch = 4;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(settings_power_levels_loaded() == 2 && s.squelch == 4);
 	// A level chosen after the reset is saved with the count, and kept
 	power_record(1, 0);
 	settings_begin()->master_power = 1;
@@ -925,12 +1030,14 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, t3_stun), 396 },
 		{ offsetof(settings_t, t3_kill), 397 },
 		{ offsetof(settings_t, satellite_index), 398 },
-		{ offsetof(settings_t, reserved10), 399 },
+		{ offsetof(settings_t, aprs_cp_freq), 399 },
 		{ offsetof(settings_t, sig_dmr), 400 },
 		{ offsetof(settings_t, sig_fm), 403 },
-		{ offsetof(settings_t, reserved11), 406 },
+		{ offsetof(settings_t, bt_off), 406 },
+		{ offsetof(settings_t, reserved11), 407 },
+		{ offsetof(settings_t, aes_mi_res), 408 },
 	};
-	CHECK(sizeof(settings_t) == 408);
+	CHECK(sizeof(settings_t) == 412);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1212,6 +1319,42 @@ static void test_write_across_sectors(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// settings_read_field: one field of the settings in force, whatever its width, as the struct holds it
+static void test_read_field(void)
+{
+	sim_flash_create(FLASH_SIZE, &map);
+	CHECK(storage_init());
+	settings_t d, s;
+	settings_read(&d);
+	CHECK(SETTINGS_FIELD(brightness) == d.brightness && SETTINGS_FIELD(vfo_step_hz) == d.vfo_step_hz);
+	settings_t *w = settings_begin();
+	w->brightness = 0xA5;
+	w->auto_lock_s = 0xBEEF;
+	w->vfo_step_hz = 0xDEADBEEFu;
+	w->ref_trim_ppb = -1234;
+	w->lang[0] = 'i';
+	w->lang[1] = 't';
+	w->privacy_key[0] = 0x80000001u;
+	w->privacy_type[0] = 3;
+	settings_end(1);
+	settings_read(&s);
+	CHECK(SETTINGS_FIELD(brightness) == 0xA5 && SETTINGS_FIELD(auto_lock_s) == 0xBEEF &&
+	      SETTINGS_FIELD(vfo_step_hz) == 0xDEADBEEFu);
+	CHECK(SETTINGS_FIELD(ref_trim_ppb) == -1234 && SETTINGS_FIELD(ref_trim_ppb) == s.ref_trim_ppb);	// the sign comes back
+	CHECK(SETTINGS_FIELD(lang[0]) == 'i' && SETTINGS_FIELD(lang[1]) == 't');
+	CHECK(SETTINGS_FIELD(privacy_key[0]) == 0x80000001u && SETTINGS_FIELD(privacy_type[0]) == 3);
+	CHECK(SETTINGS_FIELD(zone_index) == s.zone_index && SETTINGS_FIELD(net_flags) == s.net_flags);
+	// the last byte of the struct, and ranges that aren't a field
+	CHECK(settings_read_field(sizeof(settings_t) - 1, 1) == ((const uint8_t *)&s)[sizeof(settings_t) - 1]);
+	CHECK(settings_read_field(sizeof(settings_t), 1) == 0 && settings_read_field(sizeof(settings_t) - 1, 2) == 0);
+	CHECK(settings_read_field((size_t)-1, 4) == 0 && settings_read_field(0, 3) == 0 && settings_read_field(0, 8) == 0);
+	// the value readers the fields feed give what the struct's do
+	CHECK(settings_theme_of(s.theme) == settings_theme(&s) && settings_updown_home_of(s.updown_home) == settings_updown_home(&s));
+	CHECK(settings_crash_contact_of(s.theme, s.updown_home) == settings_crash_contact(&s) &&
+	      settings_crash_mode_of(s.accent) == settings_crash_mode(&s) &&
+	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
+}
+
 int main(void)
 {
 	test_journal_basic();
@@ -1221,9 +1364,12 @@ int main(void)
 	test_settings_cuts();
 	test_settings_versions();
 	test_foreign();
+	test_range_claim();
+	test_hold_claim();
 	test_native_and_jobs();
 	test_settings_layout();
 	test_crash_bits();
+	test_read_field();
 	test_sound_flags();
 	test_map_end();
 	test_map_for();

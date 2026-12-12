@@ -92,8 +92,11 @@ The short version:
 - Don't open, copy or paraphrase GPL or non-commercial firmware, vendor SDKs or disassembly while writing code
   for this repository. If you have read them, write specs (facts, not code) and let someone else implement.
 - Never add the AMBE codec, a stock firmware image, a bootloader key or a memory dump to the repository.
+<!-- REUSE-IgnoreStart: an example header, not this file's -->
 - Every file carries an SPDX header (`SPDX-License-Identifier: MIT` and the copyright line, in the style of its
-  neighbors). `reuse lint` must not report your files (the whole tree doesn't pass yet, [CI](ci.md)).
+  neighbors). `reuse lint` must pass ([CI](ci.md)): a file that can't hold a comment (data, an image) gets an entry
+  in `REUSE.toml`.
+<!-- REUSE-IgnoreEnd -->
 - Test vectors come from standards or from your own captures.
 
 The checks, all in `tools/ci.sh`: `tools/license_grep.sh` (markers of foreign code), `reuse lint` (when installed),
@@ -111,6 +114,11 @@ the project lead, never in public CI).
 - Follow the style of the file you edit. Comments say why, not what.
 - Keep RTOS calls and blocking waits out of the UI's behavior code and the protocol engines, so the host tests can run them.
 - Read the section of [gotchas.md](../spec/gotchas.md) for the subsystem you change.
+- One way to do a thing. When the firmware already has a service for a job, use it or extend it: the web control
+  WebSocket (`/ws`) and the HTTP API for controlling the radio from a computer, `position_*` for the radio's location,
+  the settings store for settings, `dl_text_t` and `sbuf_t` for building text. Don't add a second transport, store,
+  file format or parser for the same job. Before a new transport, API, mode or file format, open an issue and agree on
+  the design. [Architecture](architecture.md) shows where each service lives.
 
 ## Tests
 
@@ -159,6 +167,11 @@ and the code works when its translation is missing: the English shows.
 - A new setting goes into the user manual's settings reference ([docs/user/](../user/README.md)) with its default and status.
 - A new feature switch goes into [build-config.md](../build-config.md) and [feature-matrix.md](../feature-matrix.md).
 - Docs use US English, short sentences and tables. Links are relative so they work on GitHub and in the PDF.
+- Text a user reads (the site, the radio's screens, error messages) is natural, professional English: full sentences
+  with normal connectives, active verbs and concrete instructions. Short never means dropping words a native speaker
+  would use. Be direct: lead with what the user cares about and put detail in a trailing phrase ("This installation
+  includes the radio's DMR voice codec, previously saved in this browser"). Each text says only what the user needs at that point in the flow, and never claims a result before it
+  happens.
 - `python3 tools/check_doc_links.py` checks every relative link, image and anchor in the docs (ci.sh runs it).
 - `python3 tools/check_keys.py` checks that a codeplug settings area key is listed the same way in the spec, the
   firmware and the Codeplug Editor ([codeplug-settings.md](../spec/codeplug-settings.md) 3; ci.sh runs it).
