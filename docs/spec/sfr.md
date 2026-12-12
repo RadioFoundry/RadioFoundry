@@ -14,6 +14,9 @@ There are two kinds:
 | **MMDVM SFR** | The hotspot repeats; an MMDVM host turns it on and links it to a network (section 2) | Built, passes on air |
 | **Standalone SFR** | A channel set up for SFR in the codeplug, no host: the repeater roles (Rpt, Rpt Moto) and the user roles (User, ERDM) | Experimental: built, host tested, on the SDR bench; not reliable end to end (section 6) |
 
+Measured limits depend on the modem. The HR_C6000 path repeated every inbound burst in 5 of 5 runs and did not show
+the keyed voice-RAM limit. See the [feature matrix](../feature-matrix.md) for each radio's state.
+
 ## 1. Layers
 
 | Layer | File | What it does |
@@ -51,7 +54,10 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
   - late entry: outside a voice call a lone voice A is held; a B 60 ms after it starts the call;
   - while keyed (or for a burst the modem reports out of step) the checksums are checked here, not taken from the
     chip: RS(12,9) of headers and terminators, CRC-CCITT of PI, CSBK, MBC and data headers. A header or terminator
-    that fails and matches the call's LC in its first five bytes is rebuilt from the call's LC (`sfrLcBurstGuess`);
+    that fails and matches the call's LC in its first five bytes is rebuilt from the call's LC (`sfrLcBurstGuess`).
+    The modem driver numbers keyed voice and drops stale voice RAM; the runner keeps that number and uses the open
+    call's inbound color code instead of the unreliable EMB color code, with a 2 s rejoin window while the RF LC is
+    still known;
   - keyed aligned to the inbound call (`DMR_TIMING_ALIGNED`, the outbound TS) when one is being heard, else on its own
     slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem, one engine
     decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
@@ -87,6 +93,11 @@ The runner assumes these of `hal_dmr_modem_t`; they are the open work for each r
    with `host_crc` sent as they are; `DMR_BURST_EMPTY`: nothing sent in that slot (received with `tx_listen`).
 5. `DMR_EV_TX_SLOT_STARTED` once per burst taken from its queue, `DMR_EV_TX_DONE` after `tx_end` has drained it.
 6. An SFR channel never switches to repeater (RMO) mode on BS sync (gotchas 14.7).
+7. Optional, `tx_split(on)`: a radio with a second transmitter on another SoC sends the repeat there, while this modem
+   only receives. The runner turns it on when it starts and off when it stops (`sfr.split` in the view); without it
+   (NULL, or false: the other SoC is down) the runner keys this modem as above. The receiver then never turns around
+   for our bursts: a turnaround on the same chip costs inbound bursts (gotchas 14.13). The link and the other SoC's
+   part: [rx2-link.md](rx2-link.md) 2.4.
 
 Status per modem driver:
 

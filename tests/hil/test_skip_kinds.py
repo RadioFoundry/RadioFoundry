@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def test_kinds():
-    assert set(SKIP_KINDS) == {"not_built", "no_hw", "state", "opt_in", "bench", "other_board"}
+    assert set(SKIP_KINDS) == {"not_built", "no_hw", "state", "opt_in", "bench", "other_board", "inconclusive"}
     assert check_hil_skips.skip_kinds() == set(SKIP_KINDS)
 
 

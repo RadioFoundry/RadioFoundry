@@ -1,17 +1,27 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Anytone AT-D868UV / AT-D878UV / AT-D578UV hardware
 
-Status: facts only. RadioFoundry has no Anytone board. This page collects what is known about the family, what a RadioFoundry port would need, and what is
-still missing. The survey entry is in [radios.md](radios.md). The AT-D868UV pin map in section 4 is not confirmed on a radio (unverified).
+Status: the AT-D578UV runs RadioFoundry (boards `d578uv` for the GD32F303 and `d578uva` for the AT32F43x; what works
+is in [docs/feature-matrix.md](../feature-matrix.md)). The AT-D868UV and AT-D878UV have no board yet. This page
+collects what is known about the family and what a port to the other models would need. The survey entry is in [radios.md](radios.md). The AT-D868UV pin map in section 4 is not confirmed on a radio (unverified).
 
-**Summary.** These radios are a GD32F303 (or, on late D578UVs, an Artery AT32F43x) MCU driving a Sicomm SCT3258 DMR
+**Summary.** These radios are a GD32F303 (or, on late D578UVs, an AT32F43x) MCU driving a Sicomm SCT3258 DMR
 baseband over an 8-bit parallel host port. The SCT3258 runs DMR layers 1 and 2 and the AMBE+2 vocoder itself, and
-voice audio goes codec ↔ SCT3258 over I2S without passing through the MCU. The RF chip is the AT1846S (or a
-compatible QA4818N), which RadioFoundry already drives. On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI
-NAND, the AT1846S and I2C) is bit-banged on GPIO: the vendor firmware uses no SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
-update mode, and SWD pads with no read-out protection on the units documented so far. The cost is the baseband.
-RadioFoundry's burst-level modem and vocoder interfaces don't map onto it directly, and features that need the AMBE bits
-(privacy, the hotspot voice bridge) aren't possible unless a vocoder bypass is found.
+voice audio goes codec ↔ SCT3258 over I2S without passing through the MCU. The handhelds' RF chip is the AT1846S,
+which RadioFoundry already drives; the AT-D578UV has four QA4818N / WX4818N chips with a different register set.
+Each AT-D578UV slot holds a QA4818N or a WX4818N; the Artery builds probe every slot at start-up and drive each chip
+by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the result, `rf qa|wx|no` per chip 0-3). The
+probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
+transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25 and NXDN transmit), and VOX
+never keys. With a WX4818N as side B's LO (chip 3) the air band LO runs above the signal; with a QA4818N in slot 1
+it also stops that chip's tone generator.
+The broadcast FM receiver plays through the speaker gate side A uses, so side A's chips are switched off while it plays
+(`bc_power`); `boards/d578uva/hil/test_bcast_side_a.py` reads chip 0's run state around the broadcast band.
+On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI NAND, the AT1846S and I2C) is bit-banged on GPIO; no bus uses an SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
+update mode, and SWD pads with no read-out protection on the units documented so far. The cost is the baseband:
+it runs the DMR voice itself, so the boards drive it as a packet modem with its own vocoder (`CAP_MODEM_VOICE`,
+[modem-sct.md](modem-sct.md)), and features that need the AMBE bits on the MCU (privacy, the hotspot voice bridge) are
+left out.
 
 A value marked `(datasheet)` is from the Sicomm CT3258 / SCT3258 datasheet and "Packet Interface of CT3258" v1.0 (2015), copies of which are mirrored on hackaday.io; their license is unclear, so cite them, don't copy them into this repository. `(unverified)` is not confirmed on a radio or in a datasheet.
 
@@ -21,11 +31,11 @@ A value marked `(datasheet)` is from the Sicomm CT3258 / SCT3258 datasheet and "
 
 | Item | AT-D868UV | AT-D878UV / UV PLUS, 878UVII PLUS | AT-D578UV / PLUS / PRO (mobile) |
 | --- | --- | --- | --- |
-| MCU | GD32F303VET6 (512 KB flash, 64 KB RAM) on V1 and early V2 boards; GD32F303VGT6 (1 MB, 96 KB) on late V2 | GD32F303VGT6. 878UVII: not found | GD32F303VKT6 (3 MB flash, 96 KB RAM) until 2022-07-01, then Artery AT32F435/437 |
+| MCU | GD32F303VET6 (512 KB flash, 64 KB RAM) on V1 and early V2 boards; GD32F303VGT6 (1 MB, 96 KB) on late V2 | GD32F303VGT6. 878UVII: not found | GD32F303VKT6 (3 MB flash, 96 KB RAM) until 2022-07-01, then AT32F435/437 |
 | DMR baseband | Sicomm SCT3258 (CML Microcircuits sells it as SCT3258TD) | SCT3258 | SCT3258 |
 | Vocoder | AMBE+2 inside the SCT3258. No separate DVSI chip | same | same |
 | Audio codec | TI TLV320AIC3204, I2S to the SCT3258 | same | same |
-| RF transceiver | AT1846S, 26 MHz TCXO | AT1846S | 4× QA4818N (pin-compatible with the AT1846S): two as the VFO A/B local oscillators, two as receivers. True dual receive |
+| RF transceiver | AT1846S, 26 MHz TCXO | AT1846S | 4× QA4818N / WX4818N, the same 3-wire bus as the AT1846S but BK4819-like registers: two as the side A/B local oscillators, two as receivers. True dual receive |
 | External flash | 1 Gbit SPI NAND, Toshiba TC58CVG0S3HRAIG (V2) | 1 Gbit; 878UVII: 2 Gbit (the vendor firmware won't boot on 1 Gbit) | 2 Gbit TC58CVG1S3HRAIG |
 | FM broadcast | RDA5802N | RDA5802N | RDA5802N |
 | PA | 2× NXP AFT05MS006 | same | 2× AFT05MP075N |
@@ -59,14 +69,8 @@ runs them at once. That block normally holds a second-stage loader, which starts
 flash. DMR and dPMR use different boot blocks, and the block chosen sets the chip's mode. On success the chip sends
 the packet `84 A9 61 00 02 20 17 01` (datasheet).
 
-So the MCU firmware must hold this 1024-word block and send it at every power-on. It is Sicomm's code. RadioFoundry can't
-ship it, so like the AMBE codec on other radios, it has to come from the user's own radio.
-
-The vendor firmware keeps it in the application image (internal flash), not in the NAND. The 2048 bytes are the
-same in every image examined (868 V1.40 and V2.40, 878 and 878UVII 3.08n, 578 GD 2.08). SHA-256 of the block:
-`743515b9f7cd90737c1fff29b652b7558bc5a56487ec38df4fdea8877e7a619a`. A mode setting (0–3) makes the firmware
-replace one or two bytes while sending it (offsets 0x34C and 0x352, or 0x45C–0x45D); mode 0 sends it as stored.
-What the modes select isn't known yet. An extraction tool can find the block in any vendor image by its hash.
+The MCU sends the block at every power-on. RadioFoundry sends its own block, built into the image
+([modem-sct.md](modem-sct.md) 2).
 
 Reset sequence on the 868: two enable outputs go high, the PIO1 strap line is driven low (Intel mode), RSTN is
 pulsed high for 100 ms and then held low for at least 500 ms. RSTN then goes high, the strap line is released to a
@@ -130,7 +134,7 @@ confirm on the radio: the `CHAN_D` frame format in DMR mode and its timing again
 | --- | --- |
 | PC link | Native USB on the MCU, a CDC serial port (`/dev/ttyACM*`). The cable is a plain USB cable; the baud setting makes no difference |
 | MCU update mode, 868/878 | Hold PTT + PF3 (top key) at power-on; the red LED blinks |
-| MCU update mode, 578 | Hold MENU + EXIT at power-on (or while switching off); the status LED blinks. The radio stays in update mode until an update is written |
+| MCU update mode, 578 | Hold MENU + EXIT at power-on (or while switching off); the status LED blinks. The radio stays in update mode until an update is written. The bootloader reads it |
 | Vendor tool | CPS → Tool → Firmware and Icon Update ("QX_Firmware_Update"): opens a `.spi` file, shows model and version, 921600 baud, a "Duplex" option and a grayed-out "Encrypt" option |
 | Update files | Three per update: `.spi` (14 or 51 bytes, the file the user opens), `.CDI` (278 bytes for firmware, about 11 KB for icon sets), `.CDD` (the payload). The icon (graphics) update uses the same tool and file set |
 | Image sizes (.CDD) | D878UV 3.08n: 939,168 bytes. D878UVII 3.08n: 939,240. D578UV2 GD 2.08: 1,020,408. D578UV2 AT 2.08: 1,040,008. Icon sets: 3.7 MB (878), 2.1–7.3 MB (578) |
@@ -216,29 +220,32 @@ the user's radio and its calibration.
 
 ## 5. What a port needs
 
+The AT-D578UV port has the GD32F30x platform, the SCT driver, the SPI NAND storage and the update tool. The rest
+of this table is what the handhelds still need.
+
 | Part | RadioFoundry has | New work |
 |---|---|---|
 | MCU | `platform/stm32f4` (a different family) | `platform/gd32f30x` (clock tree, GPIO, timers, DAC, ADC, USART, USB FS device). The AT32F43x for late 578s is a second platform |
-| Baseband | none | `drivers/modem/sct3258`: bit-banged HPI on GPIO, reset and boot block load, packet framing, layer 2 mode, 60 ms pacing, calibration |
-| Boot block | none | A tool that finds the 2048-byte block in the user's vendor image by its hash (2.2) and puts it where our firmware reads it, like the codec tools |
-| RF | `drivers/rf/at1846s` | A bit-banged 3-wire transport; per-radio tuning tables; QA4818N compatibility on the 578 |
+| Baseband | `drivers/modem/sct` ([modem-sct.md](modem-sct.md)): packets, boot, layer 2, 60 ms pacing | Per radio: the bit-banged HPI on GPIO, the reset sequence, calibration |
+| Boot block | RadioFoundry's own, built into the image (2.2) | — |
+| RF | `drivers/rf/at1846s` | A bit-banged 3-wire transport; per-radio tuning tables; on the 578 a driver for the QA4818N, whose registers differ |
 | Audio codec | none | Codec setup sent through the SCT3258 (codec-bypass packets or `I2C_OPERATION`); register values to work out from the TLV320AIC3204 datasheet |
-| Storage | SPI NOR drivers | SPI NAND driver (bit-banged, dual-output read) with bad-block handling; two vendors (also needed by the DB25-D and GD-88) |
+| Storage | `spi_nand` (Toshiba and GigaDevice) and `nand_sectors` | Per radio: the bit-banged bus and a NAND range RadioFoundry may use |
 | Display | `st7735`, `st7789` | An 8080 parallel transport for `st7735`, sharing its data lines with the keypad scan |
-| Flashing | rfoundry (DFU, UART loaders) | The Anytone update protocol over USB CDC, or SWD under reset for the first bring-up |
+| Flashing | The AnyTone update protocol (`tools/anytone_update.py`) | The handhelds' model names; SWD under reset for a first bring-up |
 | Calibration | per-radio readers | A reader for the NAND calibration block (4.4), read-only |
-| Core | — | A capability for "voice frames stay in the modem", in case `CHAN_D` pass-through turns out unusable in DMR |
+| Core | `CAP_MODEM_VOICE`: the voice stays in the modem ([modem-sct.md](modem-sct.md) 7) | — |
 
 ## 6. Open questions
 
 1. **Board version**: the 868UV's version and MCU (VET6 with 64 KB RAM, or VGT6). Read the MCU marking, or read the
    ID code over SWD. The 868 images of both lines fit 64 KB RAM.
 2. **The unidentified 868 outputs** (4.3) and the DAC and PWM roles. Next step: confirm on the radio with a meter.
-3. **878 and 578 pin maps**: not yet recorded. The 878 has a larger display.
+3. **878 pin map**: not yet recorded. The 878 has a larger display. The 578's (GD32F303 radios) is in its
+   board files (`boards/d578uv/pins.h`).
 4. **The .CDD format**: plain, a Cortex-M image linked at 0x08004000 (868/878) or 0x08006000 (578). Still open:
    the 878 trailer after the stated length, how the identity check works, and whether the vendor update mode loads
    any image. The update protocol lives in the bootloader, which isn't in the update files.
-5. **Boot block modes**: what the four patch modes select (DMR or dPMR, clock, HPI options).
 6. **AMBE pass-through in DMR mode.** The vendor firmware uses `VOCODER_IO_SET` and `CHAN_D` in its DMR build
    (2.5). Still to confirm on the radio: the 36-byte `CHAN_D` format and timing in DMR. It decides whether privacy
    and the hotspot voice bridge are possible.
@@ -264,3 +271,21 @@ the user's radio and its calibration.
 - Vendor update packages (Anytone / BridgeCom): D868UVE FW 1.40 and 2.40, D878UV PLUS and D878UVII PLUS 3.08N
   (2025-06-14), D578UV PLUS 2.08 (2024-06-19), AT-D578 PRO 1.21; their "Firmware Update Instructions", "D878UV IC
   3258 Base Band Update" and "D578UV FW Update Including MCU Reboot" PDFs
+
+### WX4818N calibration block (D578UV PLUS)
+
+The WX4818N has its own calibration block, in the same NAND calibration copy as the rest: copy base + `0x680`, 0x30 bytes,
+16-bit little-endian words. Words 0 to 2 are the transmit drive (above 300 MHz, below 200 MHz, 200 to 300 MHz), word 3 the
+CTCSS and no-tone level, word 4 the DCS level; the byte at `0x2E` is `U` when the block is valid. The layout is from the
+discussion on #291, and the values below were read back on one AT-D578UVIII PLUS (AT32, `rf wx wx wx wx`):
+`046C 046C 046C 02AD 0253`, valid. The firmware writes them at key-up (`0x31 = drive | 0x1000`, `0x2E = level | 0xC000`,
+[rf-wx4818n.md](rf-wx4818n.md) section 5); the diagnostics `nand` line shows the first five.
+
+With the QA4818N's bytes instead (drive `0x69`, level `0x48`) the transmitted CTCSS tone never decoded on a second radio, at
+any level or microphone word tried; with these words a second radio's tone squelch opened on 15 of 15 polls, three
+keys in a row, and not at all without the tone (simplex, 1 W, CTCSS 103.5 Hz); the repeater a channel names answered, and
+the same worked on 2 m. Deviation is not measured.
+
+The drive word is a calibration, not a level: at `0x360` the voice was gone while the tone still opened a second radio.
+The analog microphone word (`0x10` low bits) is `0x25` at the default gain; the gain steps are `0x1F`, `0x22`, `0x25`,
+`0x2C` and `0x2F`.
