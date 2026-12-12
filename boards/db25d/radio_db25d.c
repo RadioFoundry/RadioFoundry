@@ -22,10 +22,12 @@
 #include "radio/radio.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "pins.h"
 #include "platform.h"
 #include "hal_time.h"
 #include "rfchip_db25d.h"
+#include "rf/fd6818/fd6818.h"
 #include "rf/bk4819/bk4819.h"
 #include "modem/hrc7000/hrc7000.h"
 
@@ -207,13 +209,12 @@ static void init(void)
 	hrc7000_power_on_init(&modem, db25d_cal_tx_center(), DB25D_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
 
-	supported = db25d_rf_init();
-	if (!supported) {
-		return;
-	}
 #if CONFIG_DMR
+	// Before the chip check: beeps (a key tone, the TX deny tone) play through the modem's PCM even
+	// on a radio whose RF chips weren't found. set_mode(), rx() and tx() still refuse DMR and RF there
 	db25d_dmr_init(&modem);
 #endif
+	supported = db25d_rf_init();
 }
 
 static void volume_apply(void);
@@ -362,16 +363,18 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in)
 static void audio(bool on);
 
 // A power level's PA drive (hardware-db25d.md, power levels): five levels from the calibration's two tables. Level 2
-// is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are fractions of the
-// low table's drive, level 3 is halfway between the tables. Draft values, to be set with a wattmeter
+// is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are parts of the
+// low table's drive per band, from a drive sweep (VHF's PA turns on at 72-80 % of it from 155 MHz, so its parts sit
+// higher); level 3 is halfway between the tables
 static bool level_plan(uint32_t hz, uint8_t power, db25d_tx_plan_t *p)
 {
-	static const uint8_t low_pct[3] = { 75, 87, 100 };
+	static const uint8_t low_pct[2][3] = { { 88, 94, 100 }, { 85, 92, 100 } };	// VHF, UHF
 	if (power >= 4u) {
 		return db25d_cal_tx_plan(hz, true, DB25D_TX_DRIVE_PCT, p);
 	}
 	if (power < 3u) {
-		return db25d_cal_tx_plan(hz, false, (uint8_t)(low_pct[power] * DB25D_TX_DRIVE_PCT / 100u), p);
+		uint8_t pct = low_pct[hz >= UHF_FROM_HZ ? 1 : 0][power];
+		return db25d_cal_tx_plan(hz, false, (uint8_t)(pct * DB25D_TX_DRIVE_PCT / 100u), p);
 	}
 	db25d_tx_plan_t high;
 	if (!db25d_cal_tx_plan(hz, false, DB25D_TX_DRIVE_PCT, p) || !db25d_cal_tx_plan(hz, true, DB25D_TX_DRIVE_PCT, &high)) {
@@ -466,8 +469,9 @@ void db25d_burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // supplies and PA selects off with PTA23 high, the main chip back to the IF and the LO on again, the RX path of the
 // band. The stock's waits between these steps (300, 300 and 200 us) are left out: they kept the receiver off for the
 // start of the next slot's burst, which an SFR repeater has to hear (hardware-db25d.md 4.5)
-void db25d_burst_off(void)
+void db25d_burst_off(hrc_rfburst_wait_fn wait)
 {
+	(void)wait;
 	apc_ramp(tx_pa, false);
 	tx_paths_off();
 	hrc_pin_write(PIN_RX_SUPPLY, true);
@@ -604,14 +608,16 @@ static uint16_t tx_drive_top(void)
 	return fm_top;
 }
 
+static bool sweep_write(uint16_t drive)
+{
+	DAC_DATA_B = drive;
+	tx_pa = drive;	// the key-down ramps down from the drive on the DAC, not the level's
+	return true;
+}
+
 static bool tx_drive_now(uint16_t drive)
 {
-	if (fm_top == 0u || drive > DAC_MAX) {
-		return false;
-	}
-	DAC_DATA_B = drive;
-	tx_pa = drive;	// tx_stop's ramp down starts from the drive on the DAC, not the level's
-	return true;
+	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
 }
 
 static bool tx_mark(int8_t step)
@@ -676,6 +682,39 @@ static bool tx_tone_key(bool down)
 	return true;
 }
 
+// The squelch's reading (radio/sql_rssi.h): the signal strength against the calibration page's thresholds, and on an
+// FD6818 its noise and glitch limits too. Without usable thresholds, the chip's noise reading as before. The thresholds
+// change only with the frequency: read from the page once per tune
+static uint32_t sql_hz;
+static bool sql_known, sql_ok;
+static int16_t sql_open[RADIO_SQUELCH_MAX];
+
+static uint8_t sql_noise(int16_t rssi_dbm)
+{
+	bool fd = db25d_main_is_fd6818();
+	if (!sql_known || sql_hz != rx_hz) {
+		sql_hz = rx_hz;
+		sql_known = true;
+		sql_ok = db25d_cal_squelch_open_dbm(rx_hz, fd, sql_open);
+	}
+	if (!sql_ok) {
+		return (uint8_t)(last_noise_raw & 0x7Fu);
+	}
+	uint8_t n = radio_sql_rssi_noise(sql_open, rssi_dbm);
+	if (n >= RADIO_SQL_NO_CARRIER) {
+		return n;
+	}
+	// Signal strength alone opens on what an antenna picks up on an empty channel: the chip's noise and glitch
+	// verdict has to say carrier too (hardware-db25d.md, squelch). The BK4819's own squelch makes that verdict, its
+	// RSSI threshold (0x78) left at the reset value far below the page's
+	// FM only: in DMR the noise reading doesn't follow the signal (gotchas 17.3), and the hotspot's listen-before-talk
+	// reads this squelch
+	bool carrier = mode != RADIO_MODE_FM
+		       || (fd ? fd6818_sql_carrier(last_noise_raw, db25d_main_glitch(), last_rssi_raw, rx_bw == RADIO_BW_25K)
+			      : (last_css_raw & BK4819_CSS_SQ_LINK) != 0u);
+	return carrier ? n : RADIO_SQL_NO_CARRIER;	// no carrier: over every level's close line, level 1's too
+}
+
 static void status(radio_status_t *st)
 {
 	if (!supported) {
@@ -697,9 +736,10 @@ static void status(radio_status_t *st)
 	// At the main chip's input: the front end's gain isn't taken out yet (needs the calibration page). Both chip
 	// kinds read RSSI as half dB with a 160 dB offset
 	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
-	st->noise = (uint8_t)(last_noise_raw & 0x7Fu);
+	st->noise = sql_noise(st->rssi_dbm);
 	st->carrier = false;
-	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type);
+	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
+	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
 }
 
 // The stock audio-on and audio-off steps (hardware-db25d.md 3.3) with the body speaker only. The mic speaker stays off:
@@ -724,7 +764,7 @@ static void audio(bool on)
 
 // The speaker volume (the radio core passes the step as a percent, no knob here): the chip's AF DAC gain, register 0x48 bits
 // 3:0, stepping with DB25D_VOL_GAIN_TOP. Step 0 closes the chip output as well, as the gain alone isn't known to be
-// silent. DMR: the chip's output is the modem's input (4.5), so it keeps the stock gain; the volume comes back with FM.
+// silent. DMR: the chip's output is the modem's input (4.5), so it keeps DB25D_DMR_AF_GAIN; the volume comes back with FM.
 // The PCM path's gain (vol_dac) is set in volume() in every mode
 static void volume_apply(void)
 {

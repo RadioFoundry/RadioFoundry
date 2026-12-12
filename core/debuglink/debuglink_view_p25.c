@@ -7,8 +7,10 @@
 #if CONFIG_P25
 #include "board.h"
 #include "radio/radio_p25.h"
+#include "p25/p25_engine.h"
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
+#include "dsp/miclimit.h"
 #endif
 #endif
 
@@ -34,6 +36,8 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 			dl_text(t, "p25.rx_work_us=%u\np25.rx_span_us=%u\n", (unsigned)work, (unsigned)span);
 		}
 	}
+	// What the board's air interface gives P25 (AIR_FIT_*: without TX a P25 PTT is refused)
+	dl_text(t, "p25.fit=%u\n", board.air != NULL ? (unsigned)p25_engine_fit(board.air) : 0u);
 	radio_p25_settings(&s);
 	dl_text(t, "p25.rx_nac=%u\np25.tx_nac=%u\np25.rx_tgid=%u\np25.talkaround=%u\np25.unit_call=%u\n", s.rx_nac,
 		s.tx_nac, s.rx_tgid, s.talkaround, s.unit_call);
@@ -55,6 +59,7 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "p25.lc_fail=%u\np25.es_fail=%u\np25.rx_chunks=%u\np25.tx_underruns=%u\np25.tx_syms=%u\n",
 		(unsigned)c.lc_fail, (unsigned)c.es_fail, (unsigned)c.rx_chunks, (unsigned)c.tx_underruns,
 		(unsigned)c.tx_syms);
+	dl_text(t, "p25.tx_failed=%u\n", (unsigned)c.tx_failed);
 #if CONFIG_IMBE
 	p25_voice_stats_t vs;
 
@@ -67,8 +72,10 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 		(unsigned)vs.rx_bit_errors);
 	dl_text(t, "p25v.queue_max=%u\np25v.peak=%u\np25v.tx_frames=%u\n", (unsigned)vs.rx_queue_max,
 		(unsigned)vs.rx_peak, (unsigned)vs.tx_frames);
-	dl_text(t, "p25v.tx_encoded=%u\np25v.tx_dropped=%u\np25v.tx_silent=%u\np25v.tx_mic_peak=%u\n",
-		(unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped, (unsigned)vs.tx_silent, (unsigned)vs.tx_mic_peak);
+	dl_text(t, "p25v.tx_encoded=%u\np25v.tx_dropped=%u\np25v.tx_silent=%u\np25v.tx_mic_peak=%u\np25v.tx_mic_muted=%u\n",
+		(unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped, (unsigned)vs.tx_silent, (unsigned)vs.tx_mic_peak,
+		(unsigned)vs.tx_mic_muted);
+	dl_text(t, "p25v.tx_mic_low_db=%d\n", miclimit_q8_db((uint16_t)vs.tx_mic_low_q8));
 #else
 	dl_text(t, "p25v.built=0\n");
 #endif
@@ -113,6 +120,22 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	dl_text(t, "p25t.denials=%u\np25t.queued=%u\np25t.timeouts=%u\np25t.send_fail=%u\np25t.inb_busy=%u\n",
 		f->denials, f->queued, f->timeouts, f->send_fail, f->inb_busy);
 	dl_text(t, "p25t.bursts=%u\np25t.burst_refused=%u\n", (unsigned)tv.bursts, (unsigned)tv.burst_refused);
+	// Phase 2 (p25-phase2.md 7.2): whether this build and board follow its voice channels, the slot followed (255
+	// none), the radio view's reason (RADIO_P25_P2_*: why not, or what keeps the slot silent)
+	dl_text(t, "p25t.tdma_rx=%u\np25t.slot=%u\np25t.p2_why=%u\n", radio_p25_p2_able() == RADIO_P25_P2_NONE, f->slot,
+		radio_p25_p2_why());
+#if CONFIG_P25_PHASE2
+	const p25p2_stats_t *ps = radio_p25_p2_stats();
+	if (ps != NULL) {
+		// The slot receiver's counters (p25p2_stats_t), kept across voice channels
+		dl_text(t, "p25t.p2_bursts=%u\np25t.p2_isch=%u\np25t.p2_isch_bad=%u\np25t.p2_slips=%u\np25t.p2_duid_bad=%u\n",
+			ps->bursts, ps->isch, ps->isch_bad, ps->slips, ps->duid_bad);
+		dl_text(t, "p25t.p2_pdus=%u\np25t.p2_rs_fail=%u\np25t.p2_crc_fail=%u\np25t.p2_voice=%u\np25t.p2_voice_bad=%u\n",
+			ps->pdus, ps->rs_fail, ps->crc_fail, ps->voice, ps->voice_bad);
+		dl_text(t, "p25t.p2_voice_bits=%u\np25t.p2_ess=%u\np25t.p2_ess_fail=%u\np25t.p2_seeds=%u\np25t.p2_lost=%u\n"
+			"p25t.p2_calls=%u\n", ps->voice_bits, ps->ess, ps->ess_fail, ps->seeds, ps->lost, ps->calls);
+	}
+#endif
 #else
 	dl_text(t, "p25t.built=0\n");
 #endif

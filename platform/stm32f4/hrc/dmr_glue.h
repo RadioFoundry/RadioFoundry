@@ -16,6 +16,9 @@
 #include "hal_air.h"
 #include "hal_baseband.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
+#if CONFIG_AIR
+#include "modem/hrc_common/hrc6000_air.h"
+#endif
 
 typedef struct {
 	// The port whose pins 0, 1, 2 carry the timeslot, system and RF TX interrupts (falling edge)
@@ -51,9 +54,11 @@ typedef struct {
 	bool air_verified;
 	// The RF chip gives the HR_C6000 the flat discriminator in its DMR set-up, so the chip's FM copy carries it
 	// (modem-hrc6000.md 10.6): the provider receives the profiles the correlator can't through the soft modem, and
-	// stm32_hrc_baseband is the board's receive tap
-	bool air_tap;
+	// this is the board's receive tap, board.baseband too (STM32_HRC_BASEBAND: its measured band and rx_eq); NULL none
+	const hal_baseband_t *air_tap;
 #endif
+	// Optional: a carrier on the channel now (hrc6000_dmr_ops_t.carrier), from the board's noise detector
+	bool (*carrier)(void);
 } stm32_hrc_dmr_board_t;
 
 typedef struct {
@@ -98,8 +103,18 @@ extern const hal_dmr_modem_t stm32_hrc_dmr;
 // engine and takes the three interrupt lines and this task; close starts the engine again. The HR_C6000 and the
 // HR_C5000 (the chip description gives what differs)
 extern const hal_air_t stm32_hrc_air;
-// The FM copy as a receive tap (hal_baseband.h): a board with air_tap points board.baseband at it
-extern const hal_baseband_t stm32_hrc_baseband;
+// The FM copy as a receive tap (hal_baseband.h), a board's own (hooks air_tap, board.baseband): its band's -3 dB edge
+// hi_hz with eq, its measured inverse of the copy (n taps, Q14, time 0 at; NULL flat)
+#define STM32_HRC_BASEBAND(hi_hz, eq, n, at) { \
+	.rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_channels = 1, .rx_lo_hz = HRC6000_AIR_COPY_LO_HZ, .rx_hi_hz = (hi_hz), \
+	.rx_counts_per_khz = HRC6000_AIR_COPY_COUNTS_PER_KHZ, .rx_eq = (eq), .rx_eq_n = (n), .rx_eq_at = (at), \
+	.rx_start = stm32_hrc_tap_start, .rx_read = stm32_hrc_tap_read, .rx_stop = stm32_hrc_tap_stop, \
+	.now_us = stm32_hrc_air_now_us, .rx_time_us = stm32_hrc_tap_time }
+bool stm32_hrc_tap_start(void);
+uint16_t stm32_hrc_tap_read(int16_t *buf, uint16_t max);
+void stm32_hrc_tap_stop(void);
+uint32_t stm32_hrc_tap_time(void);
+uint32_t stm32_hrc_air_now_us(void);
 // The chip while the FM copy holds it (a session receiving through the copy, or the tap), else NULL. Its line out
 // carries no I2S PCM then (modem-hrc6000.md 8), so i2s_pcm.c sends the speaker's audio through the prompt FIFO
 hrc_t *stm32_hrc_copy_chip(void);

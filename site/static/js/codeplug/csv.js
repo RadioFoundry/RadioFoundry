@@ -298,7 +298,8 @@ export const TABLES = {
 			c("RX Frequency (MHz)", "rxHz", asFreq(), (r) => mhz(r.rxHz), ["RX Frequency", "RX Freq", "Receive Frequency", "RX"]),
 			c("TX Frequency (MHz)", "txHz", asFreq(), (r) => mhz(r.txHz), ["TX Frequency", "TX Freq", "Transmit Frequency", "TX"]),
 			c("Power", "power", asWord(POWER, 0, 0, 10), (r) => powerText(r.power), ["TX Power"]),
-			c("Timeout (s)", "tot", asInt(0, 3825, 0), undefined, ["Timeout", "TOT"]),
+			// the timeout rounds up to the 15 s steps the record stores, as the editor shows it
+			c("Timeout (s)", "tot", (s) => Math.ceil(asInt(0, 3825, 0)(s) / 15) * 15, undefined, ["Timeout", "TOT"]),
 			c("Bandwidth (kHz)", "bw", (s) => {
 				const v = s.trim().replace(",", ".").replace(/\s*khz$/i, "");
 				if (v === "" || v === "12.5") return 12.5;
@@ -335,6 +336,13 @@ export const TABLES = {
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
+		// A new channel the file gave no TX frequency transmits where it listens, never on the blank channel's default.
+		// With a TX cell that can't be read it is receive only, as a CHIRP row without a usable transmit frequency is
+		fresh: (r, set, bad) => {
+			if (set.has("txHz")) return;
+			r.txHz = r.rxHz;
+			if (bad.has("txHz")) r.rxOnly = true;
+		},
 	},
 	zones: {
 		file: "zones.csv",
@@ -444,11 +452,14 @@ export function importTable(m, text, table = detect(text)) {
 		else taken.add(rec);
 		const work = { ...rec };
 		let skip = false;
+		const set = new Set(), bad = new Set();	// the columns this row gave a value, and those it gave a bad one
 		for (const { col, index } of found) {
 			try {
 				col.set(work, row[index] ?? "", m, (e) => problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params }));
+				set.add(col.key);
 			} catch (e) {
 				if (!(e instanceof Bad)) throw e;
+				bad.add(col.key);
 				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it
 				const lost = fresh && spec.required.includes(col.key);
 				problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost });
@@ -460,6 +471,7 @@ export function importTable(m, text, table = detect(text)) {
 			skip = true;
 		}
 		if (skip) continue;
+		if (fresh && spec.fresh) spec.fresh(work, set, bad);
 		Object.assign(rec, work);
 		if (fresh) added++;
 		else updated++;

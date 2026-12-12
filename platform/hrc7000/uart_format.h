@@ -20,10 +20,18 @@
 #define UART_FMT_DLAB		0x80u
 #define UART_FMT_8N1		0x03u
 #define UART_FMT_LSR_DR		0x01u
+// The character read with this line status is bad: parity, framing, break. Not overrun (0x02): that one says an
+// earlier character was lost for want of room, and the one read with it is good (each reader's own checks find the gap)
+#define UART_FMT_LSR_BAD	0x1Cu
 #define UART_FMT_FIFOS		0x67u	// FIFOs on and reset, RX and TX triggers 4 characters
 // Tries before giving up: a few register accesses each, so about 100 ms. Host frames leave gaps on the line (each
 // request waits for its answer), so a try lands in one long before that
 #define UART_FMT_TRIES		100000u
+
+static inline bool hrc_uart_char_bad(uint32_t lsr)
+{
+	return (lsr & UART_FMT_LSR_BAD) != 0u;
+}
 
 // always_inline: the stub hand-over runs it from RAM and must not branch into XIP flash. The number of the try that
 // took (1 on an idle line), 0 if every try was dropped

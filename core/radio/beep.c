@@ -16,7 +16,7 @@
 // for a few after: switching the amplifier and the speaker source while the tone plays pops, and turning the route off
 // drops the audio still queued (the tail and its fade out)
 #define LEAD_BLOCKS_MAX		10	// 200 ms
-#define ROUTE_HOLD_BLOCKS	4	// 80 ms
+#define ROUTE_HOLD_BLOCKS	BEEP_ROUTE_HOLD_BLOCKS
 #define IDLE_BLOCKS		ROUTE_HOLD_BLOCKS	// silent blocks after a pattern before the own stream stops
 #define STALL_POLLS	8		// beep_service polls (25 ms) without a block: the stream's clock stopped, give up
 
@@ -38,6 +38,11 @@ static const beep_seg_t p_emergency[] = { { 1500, 160 }, { 900, 160 }, { 1500, 1
 static const beep_seg_t p_message[] = { { 1000, 60 }, { 0, 30 }, { 1300, 60 }, { 0, 30 }, { 1700, 90 } };
 // Two rising notes: back on the trunked system
 static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60 } };
+// A fast 1400 / 1100 Hz trill, rung twice like a phone: a call alert paged this radio. Unlike the slow, wide
+// emergency warble
+static const beep_seg_t p_call_alert[] = { { 1400, 40 }, { 1100, 40 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
+					   { 1100, 40 }, { 0, 200 }, { 1400, 40 }, { 1100, 40 }, { 1400, 40 },
+					   { 1100, 40 }, { 1400, 40 }, { 1100, 40 } };
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
@@ -61,6 +66,7 @@ static const struct {
 	[BEEP_TX_PERMIT_SHORT] = PAT(p_permit_short),
 	[BEEP_SWEEP] = PAT(p_sweep),
 	[BEEP_SYSTEM_BACK] = PAT(p_system_back),
+	[BEEP_CALL_ALERT] = PAT(p_call_alert),
 };
 
 // One period of a sine, Q15
@@ -85,6 +91,20 @@ static uint8_t cust_n[2];
 static uint8_t cust_next;
 #endif
 
+#if RFOUNDRY_NO_PCM
+// Tones without PCM (beep_init_tone), radio task only
+static void (*tone_fn)(uint16_t hz, uint8_t level);
+static uint8_t tone_lead_ms;
+static bool tone_on;		// a pattern is playing as tones
+static bool tone_pending;	// beep_play asked for it: beep_tone_run starts it
+static bool tone_lead;		// tone_seg's tone runs silent until tone_at, then sounds
+static const beep_seg_t *tone_segs;	// the pattern's steps (a custom one's copy stays until the next but one)
+static uint8_t tone_n, tone_seg, tone_level;
+static uint32_t tone_at;	// when the lead or the segment ends
+#else
+#define tone_on	false	// no board in this build plays tones (hal_traits.h)
+#endif
+
 // Handed from the radio task to the audio side
 static uint8_t req_pattern;
 #if CONFIG_SIG_TONES
@@ -107,11 +127,87 @@ static uint32_t seen_blocks;
 static uint8_t stall_polls;
 static uint8_t cb_lead;		// lead-in blocks played since the route turned on
 static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pattern (beep_mix)
+static uint8_t mix_echo;	// blocks the mic may still hear the last mixed one (beep_mic_echo)
+static uint8_t mix_hold;	// blocks the voice stream keeps the speaker routed after the last mixed one
 
 void beep_init(const hal_audio_t *audio)
 {
 	aud = audio;
 }
+
+#if RFOUNDRY_NO_PCM
+void beep_init_tone(void (*tone)(uint16_t hz, uint8_t level), uint8_t lead_ms)
+{
+	tone_fn = tone;
+	tone_lead_ms = lead_ms;
+	tone_on = false;
+	tone_pending = false;
+}
+
+// Segment tone_seg from tone_at (its start). A gap before a tone, with a lead, runs that tone silent, and a gap
+// shorter than the lead is stretched to it: the tone gets the whole of its settling time
+static void tone_seg_start(void)
+{
+	const beep_seg_t *s = &tone_segs[tone_seg];
+	tone_at += s->ms;
+	if (s->hz == 0 && tone_lead_ms != 0 && tone_seg + 1u < tone_n &&
+	    tone_segs[tone_seg + 1u].hz != 0) {
+		if (s->ms < tone_lead_ms)
+			tone_at += tone_lead_ms - s->ms;
+		tone_seg++;
+		tone_lead = true;
+		tone_fn(tone_segs[tone_seg].hz, 0);
+		return;
+	}
+	tone_lead = false;
+	tone_fn(s->hz, s->hz != 0 ? tone_level : 0);
+}
+
+void beep_tone_run(uint32_t now_ms)
+{
+	if (!tone_on) {
+		return;
+	}
+	if (tone_pending) {
+		tone_pending = false;
+		tone_at = now_ms;
+		uint16_t hz = tone_segs[0].hz;
+		if (tone_lead_ms != 0 && hz != 0) {
+			tone_lead = true;
+			tone_at += tone_lead_ms;
+			tone_fn(hz, 0);
+		} else {
+			tone_seg_start();
+		}
+	}
+	while ((int32_t)(now_ms - tone_at) >= 0) {
+		if (tone_lead) {
+			tone_lead = false;
+			tone_at += tone_segs[tone_seg].ms;
+			tone_fn(tone_segs[tone_seg].hz, tone_level);
+			continue;
+		}
+		if (++tone_seg >= tone_n) {
+			tone_on = false;
+			tone_fn(0, 0);
+			return;
+		}
+		tone_seg_start();
+	}
+}
+
+int32_t beep_tone_wait(uint32_t now_ms)
+{
+	if (!tone_on) {
+		return -1;
+	}
+	if (tone_pending) {
+		return 0;
+	}
+	int32_t left = (int32_t)(tone_at - now_ms);
+	return left > 0 ? left : 0;
+}
+#endif
 
 // The amplifier held powered (beep_warm): since when, until when, and the last poll's time
 static bool warm_on;
@@ -150,6 +246,23 @@ bool beep_warm_on(void)
 	return warm_on;
 }
 
+bool beep_has_hang(void)
+{
+	return aud != NULL && aud->speaker_warm != NULL && aud->speaker_hang_s != 0;
+}
+
+#if RFOUNDRY_NO_PCM
+bool beep_tone_route(void)
+{
+	return (aud == NULL || aud->start == NULL) && tone_fn != NULL;
+}
+
+uint8_t beep_tone_lead_ms(void)
+{
+	return tone_lead_ms;
+}
+#endif
+
 uint8_t beep_pattern(beep_t b, const beep_seg_t **segs)
 {
 	if (b <= BEEP_NONE || b >= BEEP_COUNT) {
@@ -162,7 +275,7 @@ uint8_t beep_pattern(beep_t b, const beep_seg_t **segs)
 
 bool beep_busy(void)
 {
-	return cb_active || LOAD(req_seq) != cb_seq;
+	return tone_on || cb_active || LOAD(req_seq) != cb_seq;
 }
 
 void beep_play(beep_t b, uint8_t level, bool shared)
@@ -172,7 +285,29 @@ void beep_play(beep_t b, uint8_t level, bool shared)
 	}
 	stats.last = (uint8_t)b;
 	if (aud == NULL || aud->start == NULL) {
+#if RFOUNDRY_NO_PCM
+		if (tone_fn == NULL || b == BEEP_SWEEP) {	// a tone hook plays fixed pitches: no sweep
+			stats.no_stream++;
+			return;
+		}
+#if CONFIG_SIG_TONES
+		if (b == BEEP_CUSTOM) {
+			tone_segs = cust[req_slot];
+			tone_n = cust_n[req_slot];
+		} else
+#endif
+		{
+			tone_segs = patterns[b].segs;
+			tone_n = patterns[b].count;
+		}
+		tone_seg = 0;
+		tone_level = level > 100 ? 100 : level;
+		tone_on = true;		// replaces a pattern still playing
+		tone_pending = true;	// the radio task's loop starts it (beep_tone_run) at once
+		stats.played++;
+#else
 		stats.no_stream++;
+#endif
 		return;
 	}
 	req_pattern = (uint8_t)b;
@@ -243,6 +378,7 @@ void beep_service(bool shared, uint32_t now_ms)
 			aud->speaker_warm(false);
 		}
 	}
+	beep_tone_run(now_ms);
 	if (!own_stream) {
 		return;
 	}
@@ -395,22 +531,51 @@ static bool tone_mix(int16_t *spk)
 	return true;
 }
 
-bool beep_mix(int16_t *spk)
+// What mix_block put in the block
+enum { MIX_NONE, MIX_LEAD, MIX_TONE };
+
+static uint8_t mix_block(int16_t *spk)
 {
 	// A pattern the amplifier isn't ready for (cold, or only just powered): its lead-in in silence with the speaker
-	// routed, as on the own stream. A DMR call leaves the voice stream running until the radio leaves DMR, so most
-	// beeps on a DMR channel come this way. Warm, the route settling is the voice stream's: the tone at once
+	// routed, as on the own stream. A DMR call leaves the voice stream running until the radio leaves DMR, and an NXDN
+	// channel runs it all the time, so most beeps there come this way. Warm, the lead-in is one block unless the route
+	// is up for an earlier beep: the voice stream routes the speaker only while it plays, and a board may drop what is
+	// queued when the route turns on (the tone's start was cut)
 	if (LOAD(req_seq) == cb_seq) {
 		mix_lead = 0;		// nothing pending
 	} else if (!cb_active) {
 		uint8_t want = lead_target;
-		if (want > 1 && mix_lead < want) {
+		if ((want > 1 || mix_hold == 0) && mix_lead < want) {
 			mix_lead++;
 			stats.leads++;
-			return true;
+			return MIX_LEAD;
 		}
 	}
-	return tone_mix(spk);
+	return tone_mix(spk) ? MIX_TONE : MIX_NONE;
+}
+
+bool beep_mix(int16_t *spk)
+{
+	uint8_t got = mix_block(spk);
+	if (got == MIX_TONE) {
+		mix_echo = BEEP_ECHO_BLOCKS;	// a silent lead-in is nothing for the mic to hear
+	} else if (mix_echo != 0) {
+		mix_echo--;
+	}
+	if (got != MIX_NONE) {
+		mix_hold = BEEP_ROUTE_HOLD_BLOCKS;
+		return true;
+	}
+	if (mix_hold != 0) {
+		mix_hold--;		// as the own stream's hold: the route off drops the tail still queued
+		return true;
+	}
+	return false;
+}
+
+bool beep_mic_echo(void)
+{
+	return mix_echo != 0;
 }
 
 void beep_audio_block(const int16_t *mic, int16_t *spk, void *ctx)

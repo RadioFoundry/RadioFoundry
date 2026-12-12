@@ -7,6 +7,10 @@
 
 #include <stdint.h>
 
+// The per-frame path of the codecs (estimate, quantize, synthesize): about half the CPU in a call, so on a part whose
+// flash runs without wait states only at the start, it goes there (.text.hot links first)
+#define MBE_HOT		__attribute__((hot))
+
 extern const int16_t mbe_sin_tab[257];		// sin(pi/2 * i / 256), Q15, one quarter wave
 extern const uint16_t mbe_exp2_tab[65];		// 2^(14 + i/64)
 extern const uint16_t mbe_log2_tab[65];		// 32768 * log2(1 + i/64)
@@ -27,7 +31,7 @@ MBE_INLINE int32_t mbe_sin_idx(uint32_t i)
 // FXP_SPLIT16) from the quarter wave unfolded into a 2 KB table: folding it in the oscillators' per-sample loop cost
 // two branches and a third of that loop's instructions there. Elsewhere folded: an Arm core does it in a few
 // conditional instructions, and the table's 2 KB were what an Arm radio's fullest build had no room for (its P25
-// links this synthesis without Fusion). Nothing was measured on Arm either way
+// links this synthesis without YSF). Nothing was measured on Arm either way
 #if defined(__csky__) || defined(FXP_SPLIT16)
 #define MBE_COS_TAB	1
 extern const int16_t mbe_cos_tab[1024];
@@ -47,7 +51,7 @@ int32_t mbe_log2_q11(uint32_t x);
 int32_t mbe_log2_q11_64(uint64_t x);
 
 // 32-bit xorshift noise
-static inline uint32_t mbe_rand(uint32_t *s)
+static inline MBE_HOT uint32_t mbe_rand(uint32_t *s)
 {
 	uint32_t x = *s;
 
