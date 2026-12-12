@@ -208,7 +208,9 @@ The firmware reads register 0 of each chip at boot and writes the letters into i
 
 RadioFoundry finds the pair in the shared superhet layer (`drivers/rf/superhet/superhet_chips.c`). A 0x7813 main
 transceiver gets the FD6818's main set; no DB25-D with one has been seen, so that path is untested. 0x1846 is not
-driven.
+driven. A radio with a pair not driven here neither receives nor transmits. Such a radio refuses every key-up with the
+TX deny tone and, with `CONFIG_DMR` (the default), still plays its beeps through the modem: the DMR glue is attached
+before the chip check.
 
 The debug link's CHIP_REG ([debuglink.md 3.24](debuglink.md#324-chip_reg)) reaches the main transceiver as chip 0 and
 the LO as chip 1, page 0, registers 0x00-0x7F: `rfoundry_debug.py reg 0 0x0C` reads the main chip's squelch and
