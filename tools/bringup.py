@@ -65,28 +65,33 @@ def die(msg):
 # board.toml [features] (the unsupported marks) and each switch's default (by make).
 
 _BOARDS = None
+_PARTIAL = False	# _BOARDS holds only the boards asked for by name
 
 
-def _boards():
+def _boards(only=None):
     """Every board: id -> {unsupported: {switch: reason}, not_written: {switch: reason}, config, overrides,
-    debuglink_names}."""
-    global _BOARDS
-    if _BOARDS is not None:
+    debuglink_names}. only: one board's id, to load just that one (each board costs a make run); an id that is no
+    board loads them all, so the caller's own "no such board" check still sees the list."""
+    global _BOARDS, _PARTIAL
+    if _BOARDS is not None and (only in _BOARDS if only else not _PARTIAL):
         return _BOARDS
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import boards as registry
     sws = switches() + derived_switches()
     out = {}
     try:
-        for bid, b in registry.load(ROOT).items():
+        if only and only not in registry.board_dirs(ROOT):
+            only = None
+        for bid, b in registry.load(ROOT, only=[only] if only else None).items():
             mk = registry.make_vars(ROOT, bid, [f"CONFIG_{s}" for s in sws])
             out[bid] = {"unsupported": b.unsupported, "not_written": b.not_written,
                         "config": {s: mk.get(f"CONFIG_{s}", "") for s in sws},
                         "overrides": b.get("features", {}), "debuglink_names": b.debuglink_names()}
     except registry.RegistryError as e:
         die(f"board registry: {e}")
-    _BOARDS = out
-    return out
+    _BOARDS = dict(_BOARDS or {}, **out) if only else out
+    _PARTIAL = bool(only)
+    return _BOARDS
 
 
 # ── the checklist ──
@@ -202,7 +207,7 @@ def feature_paths(e):
 
 def resolve(board, e):
     """(state, reason) of a feature on a board."""
-    bd = _boards()[board]
+    bd = _boards(board)[board]
     ov = bd["overrides"].get(e["id"])
     if e["switch"] and e["switch"] in bd["unsupported"]:
         if ov and ov.get("state") == "unsupported":
@@ -229,7 +234,7 @@ def absent_switches(board):
     """The switches a board leaves out by design: n/a, not written, or off in its default build (a derived one
     included: CONFIG_IMBE is off on a board without a PCM path). A test marked
     needs_switch for one of them skips not_built there, and bring-up excuses that (tests/hil/bringup_plugin.py)."""
-    bd = _boards()[board]
+    bd = _boards(board)[board]
     return sorted(set(bd["unsupported"]) | set(bd["not_written"]) | {s for s, v in bd["config"].items() if v != "y"})
 
 
@@ -379,7 +384,7 @@ def feature_status(board, e, records, tests=None):
 
 def cmd_list(args):
     feats = load_features(args.features)
-    boards = _boards()
+    boards = _boards(args.radio)
     if args.radio not in boards:
         die(f"no board {args.radio!r} (boards/*/board.mk)")
     records = load_records(args.results)

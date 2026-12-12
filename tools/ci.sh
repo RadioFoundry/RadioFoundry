@@ -16,6 +16,9 @@
 #                                     similarity; default all)
 #   JOBS=8 tools/ci.sh          parallel make jobs (default: the CPU count)
 #   RFOUNDRY_CI_SANITIZE=1 tools/ci.sh   the host step also runs the host tests under ASan and UBSan (make SANITIZE=1)
+#   RFOUNDRY_CI_CCACHE=0 tools/ci.sh  build without ccache. By default the firmware step puts ccache in front of every
+#                               compile when version 4.10 or later is installed (docs/dev/building.md); the output is the same, and a
+#                               replayed compile reports its warnings again
 #   RFOUNDRY_CI_PRUNE=0 tools/ci.sh  keep every build tree (about 65 MB per configuration). By default each tree is
 #                               removed once its size is in the report and it built clean (the log and the .bin stay;
 #                               a configuration that failed keeps its tree to debug)
@@ -28,7 +31,7 @@
 #   0. registry: boards/*/board.toml and platform/*/platform.toml (tools/boards.py) are well formed and agree
 #      with board.mk, the linker scripts and board_t; tools/rfoundry/rfoundry/registry.json is current; the loader's
 #      self-test
-#   1. host tests (make -C tests/host, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
+#   1. host tests (make -C tests/host -j, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
 #      under ASan and UBSan
 #   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25 and NXDN
 #      tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
@@ -64,6 +67,8 @@
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
+#      The no-<FEATURE>, fm-minimal, option value and extra configurations build with DEBUG_INFO=-g0 (the image is the
+#      same at every level); default and maximal keep -g3.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -183,7 +188,7 @@ fi
 # ── 1. host tests ────────────────────────────────────────────────────────────
 if step host; then
 echo "== host tests"
-if make -C tests/host > "$OUT/host-tests.log" 2>&1; then
+if make -C tests/host -j"$JOBS" > "$OUT/host-tests.log" 2>&1; then
 	ok "host tests ($(grep -cE 'PASS|passed' "$OUT/host-tests.log") suites reported passing)"
 else
 	tail -30 "$OUT/host-tests.log"
@@ -476,6 +481,10 @@ tobytes() {
 	esac
 }
 
+# The configurations nobody debugs or stack-checks (no-<FEATURE>, fm-minimal, the build option values and extras) build
+# without debug info: the image is the same, and the compile is cheaper (Makefile DEBUG_INFO). default and maximal keep -g3.
+DBG0="DEBUG_INFO=-g0"
+
 build() {
 	b=$1; name=$2; shift 2
 	dir="$OUT/$b-$name"
@@ -543,12 +552,39 @@ builds() {
 	reg builds "$@" > "$OUT/$1.builds" || bad "$1: tools/boards.py builds $*"
 	while read -r bname bargs <&3; do
 		# shellcheck disable=SC2086
-		build "$1" "$bname" $bargs
+		build "$1" "$bname" $bargs $DBG0
 	done 3< "$OUT/$1.builds"
 	rm -f "$OUT/$1.builds"
 }
 
 if step firmware; then
+# ccache is optional: used when installed, unless RFOUNDRY_CI_CCACHE=0. Under CI ($CI is set by the runners) a cache
+# directory of its own in $OUT, so a runner that keeps its home between jobs restores nothing (docs/dev/ci.md). The
+# stats are the difference between before and after, so a shared cache dir and a concurrent run don't distort them
+ccache_stat() { ccache --print-stats 2> /dev/null | awk -v k="$1" '$1 == k { v = $2 } END { print v + 0 }'; }
+# From 4.10 ccache stores the -fcallgraph-info output (the .ci files the stack check reads); an older one restores the
+# object on a hit and not its .ci, which weakens the check without failing it. Gets "major minor" of "ccache version X.Y[.Z]"
+cc_ver="$(command -v ccache > /dev/null 2>&1 && ccache --version 2> /dev/null | head -1 | sed -n 's/^[^0-9]*\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')"
+cc_old=0
+if [ -n "$cc_ver" ]; then
+	set -- $cc_ver
+	{ [ "$1" -lt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -lt 10 ]; }; } && cc_old=1
+else
+	cc_old=1
+fi
+if [ "${RFOUNDRY_CI_CCACHE:-1}" != 0 ] && command -v ccache > /dev/null 2>&1 && [ "$cc_old" = 0 ]; then
+	[ -n "${CI:-}" ] && [ -z "${CCACHE_DIR:-}" ] && export CCACHE_DIR="$PWD/$OUT/ccache"
+	export CCACHE=ccache
+	cc_before="$(ccache_stat direct_cache_hit) $(ccache_stat preprocessed_cache_hit) $(ccache_stat cache_miss)"
+	echo "ci: ccache on ($(ccache --version | head -1), cache $(ccache --get-config cache_dir))"
+else
+	unset CCACHE
+	cc_before=""
+	if [ "${RFOUNDRY_CI_CCACHE:-1}" = 0 ]; then cc_why='RFOUNDRY_CI_CCACHE=0'
+	elif ! command -v ccache > /dev/null 2>&1; then cc_why='not installed'
+	else cc_why="$(ccache --version 2> /dev/null | head -1) is older than 4.10: it doesn't cache -fcallgraph-info output"; fi
+	echo "ci: ccache off ($cc_why)"
+fi
 [ -n "$REG_PY" ] || bad "firmware: $(cat "$OUT/rfoundry-python.log") (the build options, extras and stubs come from it)"
 {
 	echo "# Image sizes ($(git rev-parse --short=8 HEAD 2>/dev/null), $(date '+%Y-%m-%d %H:%M'))"
@@ -591,12 +627,12 @@ for bm in boards/*/board.mk boards/*/; do
 		case "$unsupported" in *" $f "*) ;; *) all_on="$all_on CONFIG_$f=y" ;; esac
 		[ "$QUICK" = 1 ] && continue
 		case "$required" in *" $f "*) continue ;; esac
-		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n"
+		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n" $DBG0
 	done
 	if [ "$QUICK" = 0 ]; then
 		# The board's [ci] extra configurations (a diagnostic only one board carries, with what it needs to fit)
 		builds "$b" --extra
-		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n
+		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n $DBG0
 	fi
 	# A switch whose parent is left out (everything that needs DMR on a board where DMR isn't written) is left out too:
 	# config/features.mk's checks name one such switch per pass, until the set passes them
@@ -674,6 +710,12 @@ else
 	git worktree remove --force "$tp_wt" 2>> "$tp_log" || true
 	if [ -z "$tp_fail" ]; then ok "shared third_party: a worktree without submodules builds $tb from $tp_dir"
 	else bad "shared third_party: $tp_fail (see $tp_log)"; fi
+fi
+if [ -n "$cc_before" ]; then
+	set -- $cc_before
+	cc_hit=$(( $(ccache_stat direct_cache_hit) - ${1:-0} + $(ccache_stat preprocessed_cache_hit) - ${2:-0} ))
+	cc_miss=$(( $(ccache_stat cache_miss) - ${3:-0} ))
+	echo "ci: ccache: $cc_hit hits, $cc_miss misses ($(awk "BEGIN { t = $cc_hit + $cc_miss; printf \"%.1f\", t ? 100 * $cc_hit / t : 0 }") % hit rate)"
 fi
 echo
 cat "$REPORT"

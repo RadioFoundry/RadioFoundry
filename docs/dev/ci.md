@@ -60,6 +60,16 @@ application region, also put in the job summary on GitHub) and fails when the ap
 images and logs are workflow artifacts (`firmware-arm`, `firmware-csky`), as are the unit test logs with the screen gallery
 (`host-logs`) and the coverage report (`coverage-report`).
 
+This applies to every run, `--quick` included. `tools/ci.sh` puts ccache in front of the compiles of the firmware step
+when version 4.10 or later is installed (`RFOUNDRY_CI_CCACHE=0` turns it off; an older one stays off, because it
+doesn't cache the `-fcallgraph-info` output the stack check reads), and prints `ci: ccache on` or `ci: ccache off
+(<why>)` and, at the end, the hits and misses of the run. A hit replays the stored object and its warnings, so the
+zero-warning gate sees what a compile shows. The matrix builds at `-g0` for this reason: `-g3` puts every `-DCONFIG_*`
+into the preprocessed text, so no two configurations would share an object. A workflow doesn't have to install it, and
+no cache is restored between jobs: with `$CI` set, ci.sh keeps the cache in `build/ci/ccache`, empty at the start of
+the job, so hits come only from earlier configurations of the same run. See [Compiler
+cache](building.md#compiler-cache).
+
 `reuse lint` is part of the `checks` job only when the repository variable `RFOUNDRY_CI_REUSE` is `true`. The tree
 passes it; with the variable set, a pull request that adds a file without an SPDX header (or a `REUSE.toml` entry)
 fails the job. Without the variable the nightly reports it as a warning.
@@ -199,6 +209,12 @@ one board's builds anyway. Nobody waits on the nightly, so the fewer jobs win.
 recorded and it built clean (the logs and images stay; a configuration that failed keeps its tree), so a run holds one
 tree at a time, not about 65 MB per configuration. `RFOUNDRY_CI_PRUNE=0` keeps them all.
 
+The configurations nobody debugs or stack-checks build with `DEBUG_INFO=-g0` instead of the default `-g3`: each switch
+off alone, `fm-minimal`, the build option values and the `[ci]` extras. These are the `--matrix` builds, and the option
+value and extra builds that `--quick` also makes. The image is byte-identical (the debug level doesn't change code
+generation or diagnostics) and the compile takes about 14 % less CPU. The default and maximal configurations keep `-g3`:
+they carry the static stack check, and their ELF is the one people debug.
+
 **Only when something changed.** A successful run saves a cache entry named `nightly-ok-<commit>` that holds its
 commit. A scheduled run restores the newest such entry and diffs the default branch against that commit:
 
@@ -235,7 +251,7 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 | Step | What it checks |
 |---|---|
 | `registry` | Every `board.toml` and `platform.toml` is well formed and agrees with `board.mk`, the linker scripts and `board_t`; `tools/rfoundry/rfoundry/registry.json` is current; the loader's self-test (`tools/boards.py`) |
-| `host` | `make -C tests/host`, with each board's own tests (`boards/<b>/tests/host.mk`) |
+| `host` | `make -C tests/host -j$JOBS`, with each board's own tests (`boards/<b>/tests/host.mk`) |
 | `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25 and NXDN tools), with zero warnings |
 | `python` | Every Python file parses, the HIL test collection, rfoundry's tests, every tool's `--self-test` (found by searching `tools/` and `stub/`, so a new tool needs no ci.sh change), doc links, the glossary, the web site build and the flasher's tests |
 | `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`) |
