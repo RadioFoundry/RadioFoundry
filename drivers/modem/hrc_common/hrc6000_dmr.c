@@ -1176,6 +1176,20 @@ static void slot_lc_forget(hrc6000_dmr_t *e)
 	memset(e->slot_lc, 0, sizeof(e->slot_lc));
 }
 
+// A new frequency, channel or slot (issue 1759; modem-hrc6000.md 5.2): the core ended its call there, so the next
+// burst starts a new reception that gives its call's LC again. The reception state outlasts receiver restarts, so a
+// call still heard across the change kept the old reception's LC as given, and played nothing until its next over
+static void reception_forget(hrc6000_dmr_t *e)
+{
+	e->heard_any = false;
+	e->scap_valid = false;
+	e->pa_any = false;
+	e->pa_new = false;
+	e->resume_reads = 0;
+	e->lc_given = false;
+	e->lc_kept = false;
+}
+
 // Group or unit voice channel user (FLCO 0 or 3): a call's LC, not an alias or GPS block (the core's dmr_lc_is_voice;
 // the driver doesn't include core headers)
 static bool lc_is_voice(const uint8_t lc[9])
@@ -2502,6 +2516,7 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 	lock(e);
 	if (cfg->cc != e->cfg.cc || cfg->repeater != e->cfg.repeater) {
 		slot_lc_forget(e);	// another channel: its slots carry other calls
+		reception_forget(e);
 	}
 	e->cfg = *cfg;
 	hrc_set_dmr_id(e->dev, cfg->own_id);
@@ -2528,6 +2543,7 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 {
 	lock(e);
 	slot_lc_forget(e);	// a new frequency (or a scan step): its slots carry other calls
+	reception_forget(e);
 	if (e->running) {
 		if (e->tx_state == TXS_IDLE) {
 			do_restart(e, HRC6000_RS_CMD);
@@ -2542,7 +2558,11 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts)
 {
 	lock(e);
+	int8_t was = e->lock_ts;
 	e->lock_ts = ts > 0 && ts <= 2 ? ts : 0;
+	if (was != 0 && e->lock_ts != 0 && e->lock_ts != was) {
+		reception_forget(e);	// the other slot: the core ended its call (a lock opened or closed keeps it)
+	}
 	unlock(e);
 }
 
