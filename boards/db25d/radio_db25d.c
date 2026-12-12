@@ -365,8 +365,8 @@ static void audio(bool on);
 
 // A power level's PA drive (hardware-db25d.md, power levels): five levels from the calibration's two tables. Level 2
 // is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are parts of the
-// low table's drive per band, from a drive sweep: the VHF PA turns on far closer under the low table, level 3 is
-// halfway between the tables
+// low table's drive per band, from a drive sweep (VHF's PA turns on at 72-80 % of it from 155 MHz, so its parts sit
+// higher); level 3 is halfway between the tables
 static bool level_plan(uint32_t hz, uint8_t power, db25d_tx_plan_t *p)
 {
 	static const uint8_t low_pct[2][3] = { { 88, 94, 100 }, { 85, 92, 100 } };	// VHF, UHF
