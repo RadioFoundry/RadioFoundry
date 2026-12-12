@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
 // RadioFoundry BT01 mic test firmware: the link to the radio (RadioFoundry-d578 docs/spec/bt01-mic.md), on the
 // Bluetooth module (USART2, the module's serial tunnel) or the microphone cable (USART1), whichever answers first
 #ifndef LINK_H
@@ -102,6 +101,7 @@ void link_ptt(bool down);
 void link_channel_step(bool up);
 void link_zone_step(bool up);
 void link_at_raw(const char *line);
+void link_bt_power(void);	// S.bt_off changed: the Bluetooth module off (its link dropped) or on again
 // The menus (menu.c)
 void link_band_set(uint8_t b);		// 08 19 b: the radio's main band
 void link_zone_goto(uint8_t z);		// one zone key at a time (08 39) until the radio is on zone z

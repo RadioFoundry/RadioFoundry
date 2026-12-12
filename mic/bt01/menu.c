@@ -30,7 +30,7 @@
 enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RSET, M_RGRP,
        M_RECENT, M_MSGS, M_MSG, M_NET, M_NETG, M_TOOLS, M_RM };
 enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
-       V_LOCK, V_CACHE, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
+       V_LOCK, V_CACHE, V_BT, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
 #define V_GO	0xF0u		// a row that opens a page: V_GO | page
 
 static bool open;
@@ -188,6 +188,28 @@ void menu_open(void)
 	con_trace(TR_KEYS, "menu open");
 }
 
+// The link lost: on the mic's own pages the menu stays (they work without a radio), the radio's pages close
+bool menu_mic_page(void)
+{
+	return open && (page == M_MIC || page == M_DISPLAY || page == M_KEYS || page == M_ABOUT);
+}
+
+// The link lost on a mic page: the radio's pages behind it go (Back closes the menu, as when opened with no link)
+void menu_link_lost(void)
+{
+	if (page != M_MIC) {
+		page = M_MIC;
+		sel = 0;
+	}
+	depth = 0;
+	top = 0;
+	if (editing != V_NONE) {
+		settings_changed();	// a value being changed is kept
+	}
+	editing = V_NONE;
+	all_dirty = true;
+}
+
 void menu_close(void)
 {
 	if (editing != V_NONE) {
@@ -239,9 +261,10 @@ static const char *const net_rows[] = {"Status", "Zeroize keys"};
 static const uint8_t net_go[] = {M_NET, M_ZERO};
 // Settings > Mic: the mic's own settings, after the radio's groups. They act at once and are kept across power-off
 // Menu cache: the radios' screens kept in the mic's flash (mcache.c), how much, and OK forgets them
-static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys", "Menu cache",
-				       "About"};
-static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS, V_CACHE,
+// Bluetooth: OK turns the mic's Bluetooth module off (no radio can find or reach it: another mic can pair) or on
+static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys", "Bluetooth",
+				       "Menu cache", "About"};
+static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS, V_BT, V_CACHE,
 				V_GO | M_ABOUT};
 static const char *const display_rows[] = {"Brightness", "Dim after", "Rotate", "Theme", "Text size", "Bands"};
 static const uint8_t display_v[] = {V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS};
@@ -382,6 +405,9 @@ static void value_text(uint8_t v, char *o, size_t n)
 	}
 	case V_LOCK:
 		snprintf(o, n, S.lock ? "On" : "Off");
+		break;
+	case V_BT:
+		snprintf(o, n, S.bt_off ? "Off" : "On");
 		break;
 	case V_CACHE:
 		if (mc_clearing()) {
@@ -577,6 +603,14 @@ static void pick(void)
 		uint8_t v = row_value(sel);
 		if (editing == V_NONE && (v & V_GO) == V_GO) {
 			go((uint8_t)(v & 0x0Fu));
+			break;
+		}
+		if (v == V_BT) {
+			S.bt_off = !S.bt_off;
+			settings_changed();
+			link_bt_power();
+			ui_note(S.bt_off ? "Bluetooth off" : "Bluetooth on");
+			dirty = true;
 			break;
 		}
 		if (v == V_CACHE) {

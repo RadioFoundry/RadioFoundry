@@ -268,6 +268,7 @@ static void ptt_frame(bool down)
 
 // ---- module and link timing ----
 static uint8_t mod_step;
+static bool mod_run;		// the module's start-up steps running (at power-on, or Bluetooth turned on again)
 static uint32_t mod_ms;
 static uint32_t hello_ms, alive_ms, last_rx_ms, clock_ms;
 static uint8_t misses;
@@ -280,6 +281,7 @@ void link_init(void)
 	L.sync_total = (uint8_t)(SYNC_N + 1u);
 	L.ch[0].number = L.ch[1].number = 0xFFFFu;
 	mod_step = 0;
+	mod_run = true;
 	mod_ms = ms_now + 100u;
 	hello_ms = ms_now + 500u;
 }
@@ -303,9 +305,24 @@ static void restart_hello(void)
 	L.gen++;
 }
 
+// The start-up ends: hellos on the cable (and the module, when it answered) go on; a cable link is never touched
+static void module_done(void)
+{
+	mod_run = false;
+	if (L.state == L_MODULE) {
+		L.state = L_HELLO;
+	}
+	L.gen++;
+}
+
 static void module_step(uint32_t now)
 {
 	if ((int32_t)(now - mod_ms) < 0) {
+		return;
+	}
+	if (S.bt_off) {
+		pin_lo(GPIOA, 7);	// Bluetooth off (Settings > Mic): the module stays unpowered
+		module_done();
 		return;
 	}
 	if (mod_step == 0u) {
@@ -322,8 +339,7 @@ static void module_step(uint32_t now)
 		mod_step++;
 		mod_ms = now + 900u;
 	} else if (mod_step < 20u) {
-		L.state = L_HELLO;	// no module answer: the cable may still have a radio
-		L.gen++;
+		module_done();		// no module answer: the cable may still have a radio
 	} else {
 		static const char *const init[] = {"AGHF=1", "MICGAIN=255", "AUTOCONN=1", "HFDISCOVER=1"};
 		unsigned i = mod_step - 20u;
@@ -332,10 +348,31 @@ static void module_step(uint32_t now)
 			mod_step++;
 			mod_ms = now + 200u;
 		} else {
-			L.state = L_HELLO;
-			L.gen++;
+			module_done();
 		}
 	}
+}
+
+void link_bt_power(void)
+{
+	if (S.bt_off) {
+		pin_lo(GPIOA, 7);	// the module unpowered: its link is gone at once, and no radio can find or reach it
+		L.module = false;
+		link_bt_conn = false;
+		mod_run = false;
+		if (L.port == PORT_BT) {
+			restart_hello();
+		} else if (L.state == L_MODULE) {
+			L.state = L_HELLO;
+		}
+		con_log("Bluetooth off");
+	} else {
+		mod_step = 0;		// powered again and set up as at start; it reconnects to the radio it knew (AUTOCONN)
+		mod_run = true;
+		mod_ms = ms_now + 100u;
+		con_log("Bluetooth on");
+	}
+	L.gen++;
 }
 
 void link_poll(void)
@@ -350,7 +387,7 @@ void link_poll(void)
 		}
 	}
 	uint32_t now = ms_now;
-	if (L.state == L_MODULE) {
+	if (mod_run) {
 		module_step(now);
 	}
 	if (L.state <= L_HELLO && L.port < 0 && (int32_t)(now - hello_ms) >= 0) {

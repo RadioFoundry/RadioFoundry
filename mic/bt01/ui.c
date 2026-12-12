@@ -219,7 +219,7 @@ static void boot_screen(void)
 		strcpy(s, "Starting Bluetooth");
 		break;
 	case L_HELLO:
-		strcpy(s, L.module ? "Looking for the radio" : "No BT module: cable only");
+		strcpy(s, L.module ? "Looking for the radio" : S.bt_off ? "Bluetooth off: cable only" : "No BT module: cable only");
 		c = L.module ? C_FG : C_WARN;
 		break;
 	default:
@@ -295,7 +295,7 @@ static void home_screen(void)
 	bool rx = L.status[1] != 0u || L.audio || (rf && (L.rfi.flags & BT01_RF_RX) != 0u);
 	char sig[12];
 	if (!linked) {
-		word = "NO LINK";
+		word = S.bt_off ? "BT OFF" : "NO LINK";
 		pbg = C_WARN;
 		pfg = C_BG;
 	} else if (tx) {
@@ -683,11 +683,13 @@ void ui_poll(void)
 		ever_linked = true;
 	}
 	// The link lost (three long beeps, "Link lost" on the screen) and back (two short beeps)
-	if (ever_linked && now_linked != was_linked) {
+	if (ever_linked && now_linked != was_linked && !(S.bt_off && !now_linked)) {	// not when turned off by hand
 		beep_play(now_linked ? pat_back : pat_lost);
 		ui_note(now_linked ? "Link back" : "Link lost");
 		wake();
-		if (!now_linked && menu_active()) {
+		if (!now_linked && menu_active() && menu_mic_page()) {
+			menu_link_lost();
+		} else if (!now_linked && menu_active()) {
 			menu_close();
 			home_again();
 		}

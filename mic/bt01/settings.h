@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2026 The RadioFoundry Authors
 // RadioFoundry BT01 mic firmware: the mic's own settings, kept across power-off in the last flash sector
 #ifndef SETTINGS_H
 #define SETTINGS_H
@@ -26,7 +25,7 @@ typedef struct {
 	uint8_t text_small;	// the menus' text size: TEXT_NORMAL, TEXT_SMALL (more rows), TEXT_LARGE
 	uint8_t bands;		// BANDS_*: both bands, the main one, A only, B only
 	uint8_t lock;		// the keys are locked (hold * 1 s)
-	uint8_t pad2;
+	uint8_t bt_off;		// the Bluetooth module powered off (Settings > Mic > Bluetooth): no link but the cable
 } settings_t;
 
 enum { PAIR_CHANNEL, PAIR_ZONE, PAIR_VOLUME, PAIR_N };
