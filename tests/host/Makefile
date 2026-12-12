@@ -282,21 +282,21 @@ run: $(TESTS)
 	./dmrPrivacyTest
 	./lrrpTest
 	./airQueueTest
-	./fecTest | tail -1
+	./fecTest > fecTest.out; status=$$?; grep -E "^FAIL" fecTest.out; tail -1 fecTest.out; exit $$status
 	./airFramerTest
 	./p25Test
 	./fxpTest
-	./mbeTest | tail -1
-	./imbeEncTest | tail -1
-	./mbe2400Test | tail -1
+	./mbeTest > mbeTest.out; status=$$?; grep -E "^FAIL" mbeTest.out; tail -1 mbeTest.out; exit $$status
+	./imbeEncTest > imbeEncTest.out; status=$$?; grep -E "^FAIL" imbeEncTest.out; tail -1 imbeEncTest.out; exit $$status
+	./mbe2400Test > mbe2400Test.out; status=$$?; grep -E "^FAIL" mbe2400Test.out; tail -1 mbe2400Test.out; exit $$status
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
-	./airSoftmodemTest | tail -1
-	./airSoftmodemTxTest | tail -1
-	./airTapTest | tail -1
+	./airSoftmodemTest > airSoftmodemTest.out; status=$$?; grep -E "^FAIL" airSoftmodemTest.out; tail -1 airSoftmodemTest.out; exit $$status
+	./airSoftmodemTxTest > airSoftmodemTxTest.out; status=$$?; grep -E "^FAIL" airSoftmodemTxTest.out; tail -1 airSoftmodemTxTest.out; exit $$status
+	./airTapTest > airTapTest.out; status=$$?; grep -E "^FAIL" airTapTest.out; tail -1 airTapTest.out; exit $$status
 	./p25EngineTest
-	./nxdnTest | tail -1
-	./nxdnEngineTest | tail -1
-	./nxdnEngineTestNxdnRx | tail -1
+	./nxdnTest > nxdnTest.out; status=$$?; grep -E "^FAIL" nxdnTest.out; tail -1 nxdnTest.out; exit $$status
+	./nxdnEngineTest > nxdnEngineTest.out; status=$$?; grep -E "^FAIL" nxdnEngineTest.out; tail -1 nxdnEngineTest.out; exit $$status
+	./nxdnEngineTestNxdnRx > nxdnEngineTestNxdnRx.out; status=$$?; grep -E "^FAIL" nxdnEngineTestNxdnRx.out; tail -1 nxdnEngineTestNxdnRx.out; exit $$status
 	./p25TrunkTest
 	./p25p2Test
 	./p25VoiceTest
@@ -323,7 +323,7 @@ clean:
 	rm -f mdnsTest.pcap tftpTest.pcap netTest.expert hrc7000_test_slot.bin codec_desc_test.bin codec_desc_md380.bin \
 		codec_desc_md9600.bin codec_desc_md9600own.bin
 	rm -rf gen
-	rm -f $(TESTS) dmrDataTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
+	rm -f $(TESTS) dmrDataTest.out fecTest.out mbeTest.out imbeEncTest.out mbe2400Test.out airSoftmodemTest.out airSoftmodemTxTest.out airTapTest.out nxdnTest.out nxdnEngineTest.out nxdnEngineTestNxdnRx.out fxpHalvesTest.out fxpHalvesSplitTest.out mbeExactTest.out mbeExactSplitTest.out mbeExactOptsTest.out mbeExactOptsSplitTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
 		ipGatewayTest.expert
 	rm -rf *.dSYM out
 	rm -f *.gcda *.gcno
@@ -2205,12 +2205,12 @@ mbeExactOptsSplitTest: mbeExactTest.c $(MBE) $(MBE2400) $(FEC) $(wildcard $(CORE
 
 run: run-mbe-halves
 run-mbe-halves: fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest mbeExactOptsTest mbeExactOptsSplitTest
-	./fxpHalvesTest | tail -1
-	./fxpHalvesSplitTest | tail -1
-	./mbeExactTest | tail -1
-	./mbeExactSplitTest | tail -1
-	./mbeExactOptsTest | tail -1
-	./mbeExactOptsSplitTest | tail -1
+	./fxpHalvesTest > fxpHalvesTest.out; status=$$?; grep -E "^FAIL" fxpHalvesTest.out; tail -1 fxpHalvesTest.out; exit $$status
+	./fxpHalvesSplitTest > fxpHalvesSplitTest.out; status=$$?; grep -E "^FAIL" fxpHalvesSplitTest.out; tail -1 fxpHalvesSplitTest.out; exit $$status
+	./mbeExactTest > mbeExactTest.out; status=$$?; grep -E "^FAIL" mbeExactTest.out; tail -1 mbeExactTest.out; exit $$status
+	./mbeExactSplitTest > mbeExactSplitTest.out; status=$$?; grep -E "^FAIL" mbeExactSplitTest.out; tail -1 mbeExactSplitTest.out; exit $$status
+	./mbeExactOptsTest > mbeExactOptsTest.out; status=$$?; grep -E "^FAIL" mbeExactOptsTest.out; tail -1 mbeExactOptsTest.out; exit $$status
+	./mbeExactOptsSplitTest > mbeExactOptsSplitTest.out; status=$$?; grep -E "^FAIL" mbeExactOptsSplitTest.out; tail -1 mbeExactOptsSplitTest.out; exit $$status
 .PHONY: run-mbe-halves
 
 # Each board's own host tests (boards/<id>/tests/host.mk): a fragment adds its tests to TESTS and a run-boards:: rule
