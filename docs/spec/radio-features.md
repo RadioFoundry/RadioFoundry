@@ -346,7 +346,8 @@ speaker.
 
 Settings > Talk & listen > Mic gain: a step 0-10, 2 dB a step, 5 = the board's own levels (`core/radio/mic_gain.c`).
 The UI stores it (`settings_t.mic_gain`) and applies it at start-up and on each change with `radio_set_mic_gain()`;
-the debug link's SETTING op 29 sets it in RAM only.
+the debug link's SETTING op 29 sets it in RAM only. It is the microphone's gain only: transmit audio from a host (USRP)
+is encoded at unity gain ([usrp-adpcm.md](usrp-adpcm.md) 8).
 
 | Board | FM | DMR |
 |---|---|---|

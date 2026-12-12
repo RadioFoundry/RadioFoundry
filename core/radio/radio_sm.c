@@ -11,6 +11,7 @@
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hal_dtmf.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
 #include "codeplug/codeplug_tag.h"	// CODEPLUG_SYSTEM_NONE
@@ -10269,7 +10270,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	host_audio_watch(sm, now_ms);
 #endif
 #if CONFIG_APRS
-	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
+	if (!radio_host_tx())	// nothing to beacon or hear while a host transmits (radio/host_tx.h)
+		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
@@ -10600,7 +10602,11 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_DMR_DATA_CORE
-	data_tick(sm, now_ms);	// also off DMR: requests fail at once, ARS keeps its state. A list it starts is queued
+	// While a host transmits (radio/host_tx.h) the data service waits: it can't send while the host has the
+	// transmitter, and its passes cost the codec time. It still runs for a power off (the ARS deregistration).
+	// Trunking runs (a host key on a trunked channel needs its grant) and so does an emergency in progress
+	if (!radio_host_tx() || sm->power_off_req)
+		data_tick(sm, now_ms);	// also off DMR: requests fail at once, ARS keeps its state. A list it starts is queued
 				// to the modem at once (dmr_call_data_tx)
 #endif
 #if CONFIG_DMR_EMERGENCY

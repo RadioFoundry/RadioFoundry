@@ -123,6 +123,12 @@ void ambeVoiceSetEncodeOptions(uint32_t opts);
 // The options in force (those set that the vocoder takes), and the ones the vocoder takes (0: none, or no vocoder)
 uint32_t ambeVoiceEncodeOptions(void);
 uint32_t ambeVoiceEncodeOptionsSupported(void);
+// The transmit audio comes from a host (USRP), not the microphone: it needs no noise reduction, and the encoder's
+// options cost CPU a serial-linked radio is short of while the host's stream arrives. While on, every frame is encoded
+// with no options and without the microphone's gain (the host's audio is at line level; raised by the mic gain it ran
+// into the limiter, and the encoder took half as long again per frame). The options and gain set stay as they are for
+// the next microphone transmission. Any task
+void ambeVoiceHostAudio(bool on);
 void ambeVoiceGetStats(ambe_voice_stats_t *out);
 // Zero the counters (the debug link's RESET_COUNTERS). Counters only: no state changes. From any task; an increment
 // racing the reset may survive it

@@ -17,6 +17,7 @@ static void *volatile prim_ctx;
 static bool running;				// the board's stream runs (radio task)
 static volatile audio_mux_rx_t host_rx;
 static volatile bool host_tx_dmr;
+static volatile bool host_tx_on;	// a host keyed the radio and supplies its audio (audio_mux_host_tx), any mode
 #define host_rx_on	(host_rx != AUDIO_MUX_RX_OFF)
 static uint32_t retry_ms;
 static bool retry_armed;
@@ -200,6 +201,7 @@ void audio_mux_host_push(const int16_t *pcm, uint32_t n)
 
 void audio_mux_host_tx(bool on, bool dmr)
 {
+	host_tx_on = on;
 	if (on) {
 		pcm_slip_reset(&slip);
 		host_tx_dmr = dmr;
@@ -211,6 +213,11 @@ void audio_mux_host_tx(bool on, bool dmr)
 bool audio_mux_host_mic(void)
 {
 	return host_tx_dmr;
+}
+
+bool audio_mux_host_transmits(void)
+{
+	return host_tx_on;
 }
 
 uint32_t audio_mux_host_pushes(void)

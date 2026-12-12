@@ -207,6 +207,12 @@ void gfx_rows_mark_all(void) { memset(rows_new, 1, sizeof rows_new); }
 // The audio linking and PPP the web control asks about: built in, PPP not running unless a case says so
 void usrp_net_start(void) {}
 void usrp_net_poll(uint32_t t, bool link_up) { (void)t; (void)link_up; }
+static bool fake_host_tx;	// a USRP session keyed the radio (radio/host_tx.h)
+bool audio_mux_host_transmits(void) { return fake_host_tx; }
+#if USRP_ADPCM
+static bool fake_usrp_voice;
+bool usrp_net_voice(void) { return fake_usrp_voice; }
+#endif
 static bool fake_ppp;
 bool ppp_running(void) { return fake_ppp; }
 extern hal_display_t fake_display;
@@ -270,6 +276,23 @@ static const char *body_of(peer_t *p)
 {
 	char *b = strstr((char *)p->rx, "\r\n\r\n");
 	return b ? b + 4 : "";
+}
+
+// While a host transmits (usrp-adpcm.md 8): on a UART link the gateway takes only the USRP port and the services' polls
+// wait, so a web request gets no answer at all; after the unkey the page comes again. Over USB nothing is held
+static void test_host_tx(void)
+{
+	static peer_t a;
+	fake_host_tx = true;
+#if USRP_ADPCM
+	ipGatewayQuiet(34001);
+	CHECK(http_get(&a, 51900, "GET / HTTP/1.0\r\n\r\n") <= 0 && !a.established);
+#else
+	CHECK(http_get(&a, 51900, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
+#endif
+	fake_host_tx = false;
+	ipGatewayQuiet(0);
+	CHECK(http_get(&a, 51901, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
 }
 
 static void test_http(void)
@@ -1559,6 +1582,34 @@ static void test_webctl_ctl(void)
 	run_for(30);
 	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"gps\":1,\"lat\":-0.0000001,\"lon\":-180.0000000,\"sats\":9,"
 		     "\"utc\":123520}") == 0);
+#if USRP_ADPCM
+	// USRP voice on a UART link: a fix every 3 GPS seconds, every second again once the voice stops
+	fake_usrp_voice = true;
+	for (int s = 0; s < 3; s++) {
+		fake_gps.utc_hms++;
+		run_for(1000);
+		CHECK(strcmp(ws_last(&a, &at, m, sizeof m), s < 2 ? "" : "{\"gps\":1,\"lat\":-0.0000001,\"lon\":-180.0000000,"
+			     "\"sats\":9,\"utc\":123523}") == 0);
+	}
+	fake_gps.utc_hms++;
+	run_for(1000);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "") == 0);
+	fake_usrp_voice = false;
+	fake_gps.utc_hms++;
+	run_for(30);
+	CHECK(strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123525}") != NULL);
+	// the seconds counted across the minute: 59, then 00 and 01 held back, 02 sent
+	fake_gps.utc_hms = 123559;
+	run_for(30);
+	CHECK(strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123559}") != NULL);
+	fake_usrp_voice = true;
+	for (int s = 0; s < 3; s++) {
+		fake_gps.utc_hms = 123600u + (uint32_t)s;
+		run_for(1000);
+		CHECK((strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123602}") != NULL) == (s == 2));
+	}
+	fake_usrp_voice = false;
+#endif
 	// no fix or the GPS not heard: nothing
 	fake_gps.fix = false;
 	fake_gps.utc_hms++;
@@ -1604,6 +1655,7 @@ void tests_run(void)
 {
 	test_kiss();
 	test_http();
+	test_host_tx();
 #if CONFIG_NET_WEBCTL
 	test_webctl();
 #endif

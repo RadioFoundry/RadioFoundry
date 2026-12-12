@@ -6,6 +6,7 @@
 #include <string.h>
 #include "board.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hal_time.h"
 #include "input/input.h"
 #include "input/input_engine.h"
@@ -141,9 +142,18 @@ static void input_task(void *arg)
 		uint32_t now = hal_millis();
 		int8_t ienc;
 		uint32_t inj_keys = take_injected(now, &ienc);
-		uint32_t keys = board.input->scan();
+		// While a host transmits (radio/host_tx.h) the keypad isn't scanned: the host keyed the radio and unkeys it, and
+		// the scan's cost goes to the codec. A key held when the host keyed is still scanned until it is released, so
+		// the hold neither releases it nor keeps it held: frozen, a local PTT kept the radio in TX after its release
+		// (the session's tx_lost never fired) and a held key repeated until the unkey. Nothing new is pressed once all
+		// are up. The knob's steps meanwhile are dropped, the carried ones too, not saved up for the unkey
+		bool host_tx = radio_host_tx() && (raw_keys == 0);
+		uint32_t keys = host_tx ? 0 : board.input->scan();
 		int8_t enc = board.input->encoder != NULL ? board.input->encoder() : 0;	// keypad-only radios have none
-		if (board.input->position != NULL) {
+		if (host_tx) {
+			enc = 0;
+			enc_carry = 0;
+		} else if (board.input->position != NULL) {
 			switch_poll(now);
 		}
 		raw_keys = keys;
