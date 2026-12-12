@@ -49,6 +49,10 @@ static bool cb_live, cb_primed, cb_playing, cb_speaker, cb_mixing;
 static bool cb_speaker_unsent;
 static uint8_t cb_lead;			// silent blocks left before the first frame plays
 static uint32_t cb_call_frames;
+static uint8_t cb_settle_n;		// mic blocks settling has seen in transmission cb_tx_gen
+static bool cb_settled;			// the mic path has settled in transmission cb_tx_gen (settling)
+static bool cb_dc_set;			// cb_dc_q8 holds the transmission's mic offset
+static int32_t cb_dc_q8;		// the mic's DC offset, Q8 (tx_block)
 static miclimit_t cb_limit;		// the mic gain's limiter, for the transmission cb_tx_gen
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// p25VoiceSetSpkGainQ8
@@ -221,6 +225,61 @@ static void rx_block(int16_t *spk)
 	}
 }
 
+// The mic's DC offset off a block, in to out (they may be the same buffer): cb_dc_q8 seeded with the mean of the
+// transmission's first block that gets here, then following it with a first-order corner near 20 Hz (1/64 a sample
+// at 8 kHz, an 8 ms time constant). Well below the voice the vocoder codes, and quick enough for the drift a board's
+// path can have at key-up after the speaker played (measured: some 2000 counts, decaying over about 100 ms), which a
+// slower corner passes on as a low thump
+static void dc_off(const int16_t *in, int16_t *out)
+{
+	int32_t dc = cb_dc_q8;
+
+	if (!cb_dc_set) {
+		int32_t sum = 0;
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			sum += in[i];
+		}
+		dc = sum * 256 / AUDIO_BLOCK_SAMPLES;
+		cb_dc_set = true;
+	}
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		int32_t d = (int32_t)in[i] * 256 - dc;
+		int32_t v = d / 256;
+
+		out[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+		dc += d / 64;
+	}
+	cb_dc_q8 = dc;
+}
+
+// The board's mic path at key-up (as measured on a radio): it switches on with a swing to full scale and back, and
+// after the speaker played (a beep, the talk permit) rings for some 80 ms and drifts back for 100 more. That is a
+// thump in the mic, sent as such. A block goes as silence while the path is still moving: until nothing clipped and
+// the means of the block's two halves (10 ms each) are within P25_VOICE_SETTLE_STEP. A drifting path moves the mean
+// from one half to the next; speech swings about the rest level and averages out over a half, so it passes from the
+// second block. At most P25_VOICE_SETTLE_MAX blocks are held back. True: this block is silence
+static bool settling(const int16_t *mic)
+{
+	int32_t half[2] = {0, 0};
+	bool clip = false;
+
+	if (cb_settled) {
+		return false;
+	}
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		half[i >= AUDIO_BLOCK_SAMPLES / 2] += mic[i];
+		clip |= mic[i] >= 32000 || mic[i] <= -32000;
+	}
+	int32_t step = (half[1] - half[0]) / (AUDIO_BLOCK_SAMPLES / 2);
+	bool still = cb_settle_n > 0 && !clip && (step < 0 ? -step : step) < P25_VOICE_SETTLE_STEP;
+
+	if (still || ++cb_settle_n >= P25_VOICE_SETTLE_MAX) {
+		cb_settled = true;
+		return false;
+	}
+	return true;
+}
+
 // One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate).
 // scaled: the block's speaker half, free while transmitting (it may be mic itself, a stream with one block), so no
 // copy on the stack of the task the encoder runs on
@@ -229,16 +288,21 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 	uint16_t gain = LOAD(mic_gain_q8);
 	uint32_t peak = 0;
 
-	// The gain with its limiter (as DMR's, ambeVoice.c): a gain that lifts a quiet mic must not clip a loud one, and
-	// IMBE codes a clipped edge as a buzz just as AMBE+2 does. Skipped at unity: a board at its own level encodes the
-	// samples as delivered
+	// The mic at key-up: silence while the board's path settles (settling); then the offset comes off (dc_off), its
+	// estimate seeded with the first block's mean, so the encoder's high-pass (mbe_est.c) never meets it as a step.
+	// Then the gain with its limiter (as DMR's, ambeVoice.c): a gain that lifts a quiet mic must not clip a loud one,
+	// and IMBE codes a clipped edge as a buzz just as AMBE+2 does. Skipped at unity
+	if (mic != NULL && settling(mic)) {
+		mic = NULL;
+	}
 	if (mic == NULL) {
-		silence(scaled);	// the mic gate: silence, and the limiter holds its state
-	} else if (gain != MICLIMIT_UNITY) {
-		miclimit_block(&cb_limit, gain, mic, scaled, AUDIO_BLOCK_SAMPLES);
-		stats.tx_mic_low_q8 = cb_limit.low_q8;
-	} else if (scaled != mic) {
-		memcpy(scaled, mic, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
+		silence(scaled);	// the mic gate or the settling: silence, and the limiter holds its state
+	} else {
+		dc_off(mic, scaled);
+		if (gain != MICLIMIT_UNITY) {
+			miclimit_block(&cb_limit, gain, scaled, scaled, AUDIO_BLOCK_SAMPLES);
+			stats.tx_mic_low_q8 = cb_limit.low_q8;
+		}
 	}
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		int32_t v = scaled[i];
@@ -282,6 +346,9 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			cb_tx_gen = g;
 			stats.tx_mic_peak = 0;
 			stats.tx_mic_muted = 0;
+			cb_settle_n = 0;
+			cb_dc_set = false;
+			cb_settled = false;
 			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 			stats.tx_mic_low_q8 = cb_limit.low_q8;
 			imbe_enc_init(&enc);
