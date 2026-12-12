@@ -314,9 +314,12 @@ reading lags the noise reading by a poll, the second poll sees the drop and clos
 as before. Wider channels never hold.
 
 The hold needs a carrier `RADIO_SQL_PEAK_FLOOR_DB` (10 dB) over the receiver's floor, so that a weak carrier's drop
-always moves the strength by more than 3 dB. The core learns the floor from idle polls with the noise over the level
-1 close line: the floor follows a lower reading at once and rises 1 dB every `RADIO_SQL_FLOOR_RISE_POLLS` (4) polls.
-Until the first idle poll there is no floor and no hold. A weaker carrier closes on voice peaks as before.
+always moves the strength by more than 3 dB. The core learns the floor per band (VHF, UHF) from idle polls with the
+noise over the level 1 close line, by the rules in `core/radio/sql_floor.h` that the FD6818's FM squelch value uses
+too: the floor goes down only after `SQL_FLOOR_FALL_POLLS` (4) idle polls on one frequency read under it, to the
+highest of them, never takes a reading under -130 dBm (a strength register read as 0 gives -160), and rises 1 dB every
+`RADIO_SQL_FLOOR_RISE_POLLS` (4) idle polls over it. Until a band has its first four idle polls there is no floor and
+no hold. A weaker carrier closes on voice peaks as before.
 
 The core view's `sql_close` gives the number of polls over the line at the last close: 1 or 2 for a carrier that went,
 16 for a hold that ran out. Widening the receive filter also lowered the reading on voice, but raised the reading on

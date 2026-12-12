@@ -1037,6 +1037,9 @@ A floor that went down at once on any lower idle reading was wrong too (2026-12-
 -87 to -97 dBm opened to static. The readings at the time weren't captured, but the rule had a hole that explains it:
 one strength reading far under the real floor (-160 dBm, for example, is the register read as 0) took the floor to
 the bottom, every empty channel then had the full 40 dB of credit, and at 1 dB up every 40 polls the floor took about
-800 polls to come back (`test_fm_sql` reproduces it). So the floor never learns from the first poll after a tune or a reading
-under -130 dBm, and goes down only after 4 idle polls on one channel read under it, to the highest of them; going up
-stays immediate for a band's first reading, since a higher floor only gives less credit.
+800 polls to come back (`sqlFloorTest` reproduces it). So the floor never learns from the first poll after a tune or
+a reading under -130 dBm, and goes down only after 4 idle polls on one channel read under it, to the highest of them;
+going up stays immediate for a band's first reading, since a higher floor only gives less credit. These floor rules
+live in `core/radio/sql_floor.h`, shared with the core's own floor for the voice-peak hold (`track_floor`), which had
+the same hole; the driver keeps only which polls count as idle. AM in FM mode never feeds the floor: its strength is
+read before the AM gain loop's attenuation is added back, and airband polls would drag the VHF floor down.

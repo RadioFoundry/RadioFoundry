@@ -1419,6 +1419,17 @@ static void test_squelch_voice_peak(void)
 	hw.st.rssi_dbm = -125 + RADIO_SQL_PEAK_FLOOR_DB - 3;
 	poll_for(RADIO_POLL_MS);
 	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 1);
+	// One bad idle reading (-160 dBm: a strength register read as 0) doesn't take the floor down (radio/sql_floor.h):
+	// the same carrier still gets no hold. A floor that followed it at once gave every weak carrier the hold
+	hw.st.noise = 120;
+	hw.st.rssi_dbm = -160;
+	poll_for(RADIO_POLL_MS);
+	peak_open(thr, -125 + RADIO_SQL_PEAK_FLOOR_DB - 1);
+	hw.st.noise = peak;
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_RX);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 2);
 	// ... and at RADIO_SQL_PEAK_FLOOR_DB the hold is back
 	peak_open(thr, -125 + RADIO_SQL_PEAK_FLOOR_DB);
 	hw.st.noise = peak;

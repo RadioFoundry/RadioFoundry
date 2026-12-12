@@ -8597,7 +8597,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->speaker_mute_out = -1;
 #endif
 	sm->rx_open_out = -1;
-	sm->sql_floor = INT16_MAX;	// not known yet: no voice peak hold before an idle poll measured it
+	sql_floor_init(&sm->sql_floor, INT16_MAX, RADIO_SQL_FLOOR_RISE_POLLS);	// not known yet: no voice peak hold
 	sm->green_out = -1;
 #if CONFIG_BCAST_FM
 	sm->bcast_audio_out = -1;
@@ -9856,19 +9856,16 @@ static int16_t held_rssi(const radio_status_t *st, uint8_t sq, uint8_t open_belo
 	return sq != 0 && st->noise < open_below + RADIO_SQL_HYST_DB ? st->rssi_dbm : INT16_MAX;
 }
 
-// The receiver's floor (sql_floor), from idle polls whose noise says no carrier at any level: down at once, up
-// 1 dB every RADIO_SQL_FLOOR_RISE_POLLS polls, so a carrier coming up in the poll before the squelch opens moves it
-// by a dB at most
-static void track_floor(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+// The receiver's floor (sql_floor), per band, from idle polls whose noise says no carrier at any level, by the rules
+// radio/sql_floor.h keeps for every user: down only after a few idle polls under it, never to a bad reading, up 1 dB
+// every RADIO_SQL_FLOOR_RISE_POLLS idle polls, so a carrier coming up in the poll before the squelch opens moves it by
+// a dB at most. Not known (INT16_MAX, no hold) until the band has learned
+static void track_floor(radio_sm_t *sm, const radio_status_t *st)
 {
 	if (st->noise < RADIO_SQL_OPEN_L1 + RADIO_SQL_HYST_DB) {
 		return;
 	}
-	if (st->rssi_dbm < sm->sql_floor) {
-		sm->sql_floor = st->rssi_dbm;
-	} else if (st->rssi_dbm > sm->sql_floor && (now_ms / RADIO_POLL_MS) % RADIO_SQL_FLOOR_RISE_POLLS == 0) {
-		sm->sql_floor++;
-	}
+	sql_floor_idle(&sm->sql_floor, sm->view.ch.rx_hz, st->rssi_dbm);
 }
 
 // Polls of noise above the line before the squelch closes on this reading: close_polls(), or RADIO_SQL_PEAK_POLLS
@@ -9881,7 +9878,7 @@ static uint8_t close_need(const radio_sm_t *sm, const radio_status_t *st, uint8_
 	uint8_t polls = close_polls();
 	if (polls == RADIO_SQL_CLOSE_POLLS && sq != 0 && sm->view.tone_ok && sm->view.ch.bw == RADIO_BW_12K5 &&
 	    st->rssi_dbm + RADIO_SQL_PEAK_RSSI_DB >= sm->sql_rssi &&
-	    (int32_t)sm->sql_rssi >= (int32_t)sm->sql_floor + RADIO_SQL_PEAK_FLOOR_DB) {
+	    (int32_t)sm->sql_rssi >= (int32_t)sql_floor_dbm(&sm->sql_floor, sm->view.ch.rx_hz) + RADIO_SQL_PEAK_FLOOR_DB) {
 		return RADIO_SQL_PEAK_POLLS;
 	}
 	return polls;
@@ -10225,7 +10222,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			sm->sql_rssi = held_rssi(&st, sq, open_below);
 			changed(sm);
 		} else {
-			track_floor(sm, &st, now_ms);
+			track_floor(sm, &st);
 		}
 	} else if (holds) {
 		activity(sm, now_ms);

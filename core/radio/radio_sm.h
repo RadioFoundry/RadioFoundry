@@ -14,6 +14,7 @@
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
 #include "radio/sigtone.h"	// SIG_STEPS
+#include "radio/sql_floor.h"
 #if CONFIG_APRS
 #include "aprs/aprs.h"
 #endif
@@ -56,9 +57,10 @@
 // line for 100-300 ms, past the fast close line when the sender deviates wide, while the carrier stays as strong as it
 // was (#906). Noise over the line with the signal strength within RADIO_SQL_PEAK_RSSI_DB of the last poll the squelch
 // held closes only after RADIO_SQL_PEAK_POLLS polls (400 ms: the longest sibilant plus 100 ms; radio-features.md 3.5).
-// Only for a carrier RADIO_SQL_PEAK_FLOOR_DB or more over the receiver's floor (sql_floor, learned on idle polls,
-// rising RADIO_SQL_FLOOR_RISE_POLLS polls a dB): when that carrier goes or fades, its strength falls by more than
-// RADIO_SQL_PEAK_RSSI_DB in the same poll or the next, and the squelch closes as before
+// Only for a carrier RADIO_SQL_PEAK_FLOOR_DB or more over the receiver's floor (sql_floor, learned per band on idle
+// polls by radio/sql_floor.h's rules, rising RADIO_SQL_FLOOR_RISE_POLLS idle polls a dB): when that carrier goes or
+// fades, its strength falls by more than RADIO_SQL_PEAK_RSSI_DB in the same poll or the next, and the squelch closes
+// as before
 #define RADIO_SQL_PEAK_RSSI_DB	3
 #define RADIO_SQL_PEAK_POLLS	16
 #define RADIO_SQL_PEAK_FLOOR_DB	10
@@ -341,7 +343,7 @@ typedef struct {
 	uint8_t tone_count;		// polls in a row disagreeing with view.tone_ok (debounce)
 	int16_t rssi_published;
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
-	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
+	sql_floor_t sql_floor;		// the receiver's floor per band, from idle polls (track_floor); INT16_MAX not known
 #if CONFIG_DMR
 	int16_t rssi_ring[RADIO_RSSI_HOLD_POLLS];	// the last polls' readings while the DMR path runs (peak hold)
 	uint8_t rssi_ring_n;		// readings in the ring (0 outside DMR)

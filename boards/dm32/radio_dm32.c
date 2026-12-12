@@ -756,8 +756,10 @@ static void status(radio_status_t *st)
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
 	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
-	if (mode == RADIO_MODE_FM && !transmitting) {
-		// This receiver's noise reading falls too little on a carrier: noise and strength over the floor together
+	if (mode == RADIO_MODE_FM && !transmitting && !fd6818_am_on(&fd)) {
+		// This receiver's noise reading falls too little on a carrier: noise and strength over the floor together.
+		// Not AM in FM mode: its strength here is read before the AM gain loop's attenuation is added back, and
+		// airband (108-137 MHz) would feed the VHF floor with readings far under the real level
 		st->noise = fd6818_fm_sql_noise(&fm_sql, r65, st->rssi_dbm, rx_hz);
 	}
 #if CONFIG_AM_RX
