@@ -24,7 +24,11 @@ typedef struct {
 	void (*bandwidth)(void *chip, bool wide);		// analog receive: 25 kHz or 12.5 kHz
 	void (*rx_tone)(void *chip, superhet_tone_t type, uint16_t value);	// Hz x 10, or the 9-bit DCS code
 	void (*af)(void *chip, superhet_af_t af);
-	void (*af_gain)(void *chip, uint8_t gain);		// 0..15
+	// The received audio level, in tenths of a dB below the op's top level (0 and below; above 0 gives the top): the
+	// volume curve (radio_volume_db10). The top is the op's choice (the BK4819's init table gain, the FD6818's
+	// loudest level). The chip takes its nearest level at or above the value, whole dB on the BK4819 and 2 dB on the
+	// FD6818, so the curve's 2 dB steps are exact on both
+	void (*af_db10)(void *chip, int16_t db10);
 	// FM transmit: words written while still receiving (pa_gain 0..15, for chips with a PA gain), the tune into TX,
 	// the end back to receive on the TX frequency
 	void (*tx_prepare)(void *chip, superhet_tone_t type, uint16_t value, uint32_t hz, uint8_t pa_gain);

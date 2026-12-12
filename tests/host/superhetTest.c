@@ -71,7 +71,7 @@ static void test_filled(void)
 	const superhet_main_ops_t *m[] = { &bk4819_superhet_main, &fd6818sh_superhet_main };
 	for (unsigned i = 0; i < 2; i++) {
 		CHECK(m[i]->idle && m[i]->rx && m[i]->to_if && m[i]->bandwidth && m[i]->rx_tone && m[i]->af &&
-		      m[i]->af_gain && m[i]->tx_prepare && m[i]->tx_tune && m[i]->tx_end && m[i]->tail && m[i]->tone &&
+		      m[i]->af_db10 && m[i]->tx_prepare && m[i]->tx_tune && m[i]->tx_end && m[i]->tail && m[i]->tone &&
 		      m[i]->tone_on && m[i]->tone_key && m[i]->dtmf && m[i]->dmr_enter && m[i]->dmr_leave &&
 		      m[i]->dmr_tx_prepare && m[i]->burst);
 	}
@@ -124,11 +124,39 @@ static void test_fd6818_dmr_volume(void)
 	reset();
 	fd6818sh_attach(&c, &bus, FD6818SH_MAIN);
 	superhet_main_t m = { &fd6818sh_superhet_main, &c };
-	m.ops->af_gain(m.chip, 8);
+	m.ops->af_db10(m.chip, 15);	// above the top: the loudest level
+	CHECK(regs[0x53] == fd6818sh_volume_word(15));
+	m.ops->af_db10(m.chip, -300);	// the curve's step 1: level 0
+	CHECK(regs[0x53] == fd6818sh_volume_word(0));
+	m.ops->af_db10(m.chip, -320);	// below the range: level 0
+	CHECK(regs[0x53] == fd6818sh_volume_word(0));
+	m.ops->af_db10(m.chip, -140);	// 14 dB down: level 8
 	m.ops->dmr_enter(m.chip, 4);
 	CHECK(regs[0x53] == 0x957D);
 	m.ops->dmr_leave(m.chip);
 	CHECK(regs[0x53] == fd6818sh_volume_word(8));
+}
+
+// The volume curve on a BK4819 main (af_db10): the AF DAC at 15, RX gain 2 down 0.5 dB a code from 0x3B (the init
+// table's), RX gain 1's 6 dB stages below gain 2's floor (0x03), the register's top nibble kept
+static void test_bk4819_af_db10(void)
+{
+	bk4819_t b;
+	reset();
+	bk4819_attach(&b, &bus);
+	superhet_main_t m = { &bk4819_superhet_main, &b };
+	m.ops->af_db10(m.chip, 0);
+	CHECK((b.af_gain & 0x0FFFu) == (0x3Bu << 4 | 0xFu));
+	m.ops->af_db10(m.chip, 15);		// above the top: the top
+	CHECK((b.af_gain & 0x0FFFu) == (0x3Bu << 4 | 0xFu));
+	m.ops->af_db10(m.chip, -20);		// 2 dB: 4 codes
+	CHECK((b.af_gain & 0x0FFFu) == (0x37u << 4 | 0xFu));
+	m.ops->af_db10(m.chip, -280);		// 28 dB: gain 2's floor, gain 1 still 0 dB
+	CHECK((b.af_gain & 0x0FFFu) == (0x03u << 4 | 0xFu));
+	m.ops->af_db10(m.chip, -300);		// the curve's step 1: -6 dB on gain 1, code 11
+	CHECK((b.af_gain & 0x0FFFu) == (1u << 10 | 11u << 4 | 0xFu));
+	m.ops->af_db10(m.chip, -2000);		// below the range: the least gain, never a muting code
+	CHECK((b.af_gain & 0x0FFFu) == (3u << 10 | 3u << 4 | 0xFu));
 }
 
 static void test_bk4819_main(void)
@@ -219,6 +247,7 @@ int main(void)
 	test_filled();
 	test_fd6818_main();
 	test_fd6818_dmr_volume();
+	test_bk4819_af_db10();
 	test_bk4819_main();
 	test_at1141_lo();
 	test_at1141_lo_restart();

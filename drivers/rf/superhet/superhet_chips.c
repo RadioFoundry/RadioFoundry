@@ -10,7 +10,7 @@
 #define ID_RESET_MS	100u		// soft reset, this long, release, this long, read again
 #define REG_ID		0x00
 #define ID_RESET	0x8000u
-#define REG_PAGE	0x7F		// the FD6818 family's page select: page 0 before the reset
+#define REG_PAGE	RFBUS_REG_PAGE	// the FD6818 family's page select: page 0 before the reset
 
 superhet_chip_t superhet_chip_kind(uint16_t id, bool lo)
 {
@@ -182,21 +182,19 @@ bool superhet_chips_tone_heard(superhet_chips_t *c, uint16_t r0c, superhet_tone_
 
 bool superhet_chips_reg(superhet_chips_t *c, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	if (chip > 1 || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu) || c->main.ops == NULL || c->lo.ops == NULL) {
+	if (chip > 1 || page != 0 || c->main.ops == NULL || c->lo.ops == NULL) {
 		return false;	// ops NULL: superhet_chips_init has not set both chips up
 	}
 	superhet_chip_t k = chip == 0 ? c->main_kind : c->lo_kind;
 	rfbus_t *bus = chip == 0 ? c->cfg->bus_main : c->cfg->bus_lo;
-	if (write && reg == REG_PAGE && (k == SUPERHET_CHIP_FD6818 || k == SUPERHET_CHIP_7813)) {
-		return false;
-	}
 	if (write && k == SUPERHET_CHIP_BK4819) {
+		if (reg > 0x7Fu || *val > 0xFFFFu) {
+			return false;
+		}
 		bk4819_write(chip == 0 ? &c->m.bk : &c->lo_dev.bk, reg, (uint16_t)*val);
-	} else if (write) {
-		rfbus_write(bus, reg, (uint16_t)*val);
+		write = false;	// written through the driver: the helper reads it back
 	}
-	*val = rfbus_read(bus, reg);
-	return true;
+	return rfbus_chip_reg(bus, reg, val, write, k == SUPERHET_CHIP_FD6818 || k == SUPERHET_CHIP_7813);
 }
 
 bool superhet_chips_main_is_fd6818(const superhet_chips_t *c)

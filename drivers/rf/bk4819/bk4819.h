@@ -52,7 +52,7 @@ typedef struct {
 #define BK4819_REG_FREQ_HI	0x39
 #define BK4819_REG_BANDWIDTH	0x43
 #define BK4819_REG_AF		0x47
-#define BK4819_REG_AF_GAIN	0x48	// bits 3:0 AF DAC gain
+#define BK4819_REG_AF_GAIN	0x48	// bits 11:10 RX gain 1 (0/-6/-12/-18 dB), 9:4 RX gain 2 (0.5 dB a code), 3:0 AF DAC gain
 #define BK4819_REG_TX_AUDIO	0x50	// bit 15 set: transient while a tone is set up; the stock analog value is 0x3B18 (live)
 #define BK4819_REG_SUBAUDIO	0x51
 #define BK4819_REG_TONE_CTRL	0x70	// bit 15 tone 1 on, bits 14:8 its gain (bit 7 / bits 6:0: tone 2)

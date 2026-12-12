@@ -133,7 +133,7 @@ bool db25d_main_tone_heard(uint16_t r0c, uint8_t type, bool may_clear)
 }
 
 void db25d_main_af(db25d_af_t af) { rf.main.ops->af(rf.main.chip, sh_af(af)); }
-void db25d_main_af_gain(uint8_t gain) { rf.main.ops->af_gain(rf.main.chip, gain); }
+void db25d_main_af_db10(int16_t db10) { rf.main.ops->af_db10(rf.main.chip, db10); }
 
 void db25d_main_status(uint16_t *r67, uint16_t *r65, uint16_t *r0c)
 {
