@@ -28,7 +28,10 @@ static const hal_flash_map_t map = {
 	.calibration_addr = 0x10000u, .calibration_size = 0x200u,
 };
 
-const board_t board = { .name = "test", .flash = &sim_flash, .power_count = 5 };
+static bool range_foreign(void);
+static bool range_claim(void);
+static const hal_flash_range_t range = { .foreign = range_foreign, .claim = range_claim };
+const board_t board = { .name = "test", .flash = &sim_flash, .flash_range = &range, .power_count = 5 };
 
 static void boot(void)
 {
@@ -407,15 +410,19 @@ static void test_hold_claim(void)
 }
 
 // A range the flash keeps unmounted for foreign data (a NAND ID database range): the region stays ours and usable,
-// and the claim takes the range through the flash's hook, leaving the settings as they are
+// and the claim takes the range through board.flash_range, leaving the settings as they are. The other tests see no
+// range (range_is_foreign false)
 static bool range_is_foreign;
 static unsigned range_claims;
-static bool range_foreign_hook(void)
+static bool range_foreign(void)
 {
 	return range_is_foreign;
 }
-static bool range_claim_hook(void)
+static bool range_claim(void)
 {
+	if (!range_is_foreign) {
+		return false;
+	}
 	CHECK(storage_claim_pending());		// pending until the claim ends: a host polls it before range_foreign
 	range_claims++;
 	range_is_foreign = false;
@@ -433,9 +440,7 @@ static void test_range_claim(void)
 	settings_begin()->squelch = 6;
 	settings_end(100);
 	settings_poll(5000);
-	CHECK(!storage_claim_request());		// no hooks: nothing to claim
-	sim_flash.foreign = range_foreign_hook;
-	sim_flash.claim = range_claim_hook;
+	CHECK(!storage_claim_request());		// no foreign range: nothing to claim
 	range_is_foreign = true;
 	range_claims = 0;
 	CHECK(storage_region() == STORAGE_REGION_OURS && storage_ready() && storage_range_foreign());
@@ -455,8 +460,6 @@ static void test_range_claim(void)
 	settings_t s;
 	settings_read(&s);
 	CHECK(s.squelch == 6);
-	sim_flash.foreign = NULL;
-	sim_flash.claim = NULL;
 	CHECK(sim_flash_violations() == 0);
 }
 

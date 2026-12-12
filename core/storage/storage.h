@@ -42,7 +42,7 @@ typedef enum {
 } storage_region_t;
 storage_region_t storage_region(void);
 // The region is ours, but the flash keeps a range of its own unmounted because it holds foreign data (a NAND ID
-// database range, hal_flash_t foreign): the claim below takes that range instead
+// database range, board.flash_range): the claim below takes that range instead
 bool storage_range_foreign(void);
 // Ask for a claim (the debug link, behind the UID token): the housekeeping task erases the settings ring and the
 // journal (settings_poll -> storage_claim) and the region becomes ours, or it claims the foreign range. False if
