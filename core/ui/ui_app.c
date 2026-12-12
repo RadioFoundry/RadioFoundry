@@ -6,6 +6,8 @@
 //
 // Global keys, before any screen sees them:
 // - long BACK: Home, from anywhere (P4). Long QUICK: lock / unlock the keys. Long CONTEXT: the talk target picker.
+//   A mobile with no key lock (board.no_key_lock) is the intended exception: its held QUICK is Quick and its held
+//   CONTEXT off a DMR channel is Context, so a hand mic with Down and Up on * and # keeps both (ui.md, the key rule)
 // - PTT and MONITOR go to the radio core from the input layer; the UI only keeps the focused row's talk target
 //   current (ui_svc_focus_target) so a PTT press on a focused talkgroup or contact talks to it once.
 // - TALK_TARGET: the talk target picker. EMERGENCY (held): start / cancel emergency.
@@ -49,6 +51,8 @@ void ui_crit_exit(void);
 
 ui_state_t ui_st;
 ui_target_t ui_target;
+zone_t ui_tmp_zone;	// ui_nav.h
+channel_t ui_tmp_ch;	// ui_nav.h
 static const radio_view_t *view;
 static const radio_view_t view_none;	// until the first tick (const: flash, not RAM)
 #if CONFIG_DUAL_WATCH
@@ -116,6 +120,12 @@ bool ui_has_action(uint8_t action)
 		if (board.keymap[i].short_action == action || board.keymap[i].long_action == action)
 			return true;
 	return false;
+}
+
+// Without CONFIG_KEY_ASSIGN the board's key map is the one in use; ui_svc_storage.c's definition replaces this one
+__attribute__((weak)) bool ui_svc_ab_key(void)
+{
+	return ui_has_action(ACT_AB);
 }
 
 static void entry_cancel(void)
@@ -643,10 +653,10 @@ static void handle_event(const ui_event_t *ev)
 		{
 			// The banner shows two lines of the message: more than the event carries, from the inbox
 			ui_msg_t m;
-			bool got = ui_svc_msg_get(ev->index, &m);
-			banner(UI_BANNER_MESSAGE, false, ev->id, title, got ? m.text : ev->text);
+			uint16_t id = ui_svc_msg_get(ev->index, &m);
+			banner(UI_BANNER_MESSAGE, false, ev->id, title, id ? m.text : ev->text);
+			ui_st.banner.msg = id;
 		}
-		ui_st.banner.msg = ev->index;
 		if (ui_st.message_tone)
 			ui_svc_beep(UI_BEEP_MESSAGE);
 		vibrate(UI_VIBE_MESSAGE);
@@ -1006,7 +1016,6 @@ static bool target_manual(void)
 // Go to zone zi (leaving the VFO) and say so: "Zone: <name>", or "Home zone: <name>" for the Home zone side key
 static void zone_go(uint16_t zi, bool home)
 {
-	static zone_t z;	// large (80 channels): not on the task's stack
 	static char msg[CODEPLUG_NAME_LEN + 12];
 	if (view->vfo)
 		radio_req_vfo(false);
@@ -1014,8 +1023,9 @@ static void zone_go(uint16_t zi, bool home)
 	sbuf_t b;
 	sb_init(&b, msg, sizeof msg);
 	sb_str(&b, home ? TR(ZONE_TOAST_HOME_ZONE, "Home zone: ") : TR(ZONE_TOAST_ZONE, "Zone: "));
-	if (codeplug_zone(zi, &z))
-		sb_str(&b, z.name);
+	char name[CODEPLUG_NAME_LEN + 1];
+	if (codeplug_zone_name(zi, name))
+		sb_str(&b, name);
 	ui_toast(msg);
 }
 
@@ -2242,6 +2252,10 @@ void ui_app_key(const input_event_t *ev)
 	// A board whose OK hold is held OK locks with long BACK from Home instead (board.lock_on_back)
 	if (board.lock_on_back && ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked))
 		lock_key = true;
+	// A radio with no key lock (board.no_key_lock, a mobile): no hold locks, and those holds reach the screen as presses
+	// below. A side key set to key lock still does, and then a held QUICK unlocks, as the lock toast says
+	if (board_no_key_lock())
+		lock_key = lock_key && ui_st.locked;
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
 		lock_key = true;
@@ -2258,6 +2272,16 @@ void ui_app_key(const input_event_t *ev)
 		set_locked(true);
 		ui_toast(locked_text(true));
 		return;
+	}
+	// A radio with no key lock: a held QUICK is a QUICK press, and a held CONTEXT off a DMR channel a CONTEXT press, so
+	// a keypad with Down and Up on * and # (a mobile's hand mic) reaches Quick and Context from their holds. On a DMR
+	// channel a held CONTEXT stays the talk target picker, as everywhere. Not while typing, where a held * deletes
+	input_event_t held;
+	if (board_no_key_lock() && ev->gesture == GESTURE_LONG && !typing &&
+			(ev->action == ACT_QUICK || (ev->action == ACT_CONTEXT && !(CONFIG_DMR && view->ch.mode == RADIO_MODE_DMR)))) {
+		held = *ev;
+		held.gesture = GESTURE_PRESS;
+		ev = &held;
 	}
 #if CONFIG_HOTSPOT
 	if (in_hotspot()) {
@@ -2796,7 +2820,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		last_key_ms = now;
 		last_use_ms = now;
 	}
-	if (ui_st.auto_lock_s != 0 && has_unlock_key && !ui_st.locked && v->state != RS_TX &&
+	if (ui_st.auto_lock_s != 0 && has_unlock_key && !board_no_key_lock() && !ui_st.locked && v->state != RS_TX &&
 			now - last_key_ms >= (uint32_t)ui_st.auto_lock_s * 1000u) {
 		set_locked(true);
 	}
@@ -2924,7 +2948,8 @@ void ui_app_status(ui_app_status_t *s)
 	s->count = (d->flags & SF_LIST) && d->count != NULL ? d->count() : 0;
 	s->locked = ui_st.locked;
 	s->gps = ui_st.gps;
-	s->unlock_key = has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
+	s->unlock_key = board_no_key_lock() ? "none" : has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
+	s->ab_key = ui_svc_ab_key();
 	s->field_use = (d->flags & SF_FIELD) != 0;
 	s->banner = ui_st.banner.kind != UI_BANNER_NONE ? ui_st.banner.title : "";
 	s->toast = ui_st.toast != NULL ? ui_st.toast : "";

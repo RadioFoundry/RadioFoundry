@@ -237,6 +237,9 @@ BOARD_SCHEMA = {
         "led_hints": _opt(bool),
         "stock_versions": _req(STR_LIST),
         "backup": _req({"stock": _req(("none", "full")), "rfoundry": _req(("none", "full")), "spi_size": _req(int)}),
+        # the largest SPI NAND the radios are fitted with, in blocks, when they carry more than one size and the
+        # spi_nand_t declares the smallest: the NAND is sized by it, so [[flash.protect]] can cover every part
+        "nand_blocks": _opt(int),
         # hold: the keys held to enter it, by their key names (the board's KEY_* in lower case, as the drawing's
         # key-<name> ids), for the web flasher's picture; steps stays the instructions
         "bootloader": _req({"keys": _opt(str), "steps": _req(STR_LIST), "id": _opt(str), "sign": _opt(str),
@@ -819,7 +822,8 @@ class Board:
             out["secreg"] = (SECREG_LEN * SECREG_COUNT, SECREG_LEN)
         geo = getattr(self, "nand_geo", None)
         if self.nand and geo:
-            out["nand"] = (geo[0] * geo[1], geo[0])
+            # the largest part fitted, where the radios carry more than one size ([flash] nand_blocks)
+            out["nand"] = (geo[0] * max(geo[1], self.data["flash"].get("nand_blocks", 0)), geo[0])
         return out
 
     @property
@@ -1551,6 +1555,12 @@ def check(root=ROOT):
             if "nand" in stub and (not stub["nand"] or b.nand):
                 bad("flash.stub nand is only for a board with SPI NAND and no %s in BOARD_DIRS (else it follows "
                     "BOARD_DIRS)" % NAND_DRIVER)
+            nb = fl.get("nand_blocks")
+            if nb is not None and not (b.nand and getattr(b, "nand_geo", None)):
+                bad("flash.nand_blocks is for a board with a spi_nand_t in its sources")
+            elif nb is not None and nb < b.nand_geo[1]:
+                bad("flash.nand_blocks (%d) is below the spi_nand_t's blocks (%d): it is the largest part fitted"
+                    % (nb, b.nand_geo[1]))
             if stub.get("bridge") and d.get("part_of") is None:
                 bad("flash.stub bridge is for a board that is part_of another (its second receiver)")
             if stub.get("hold_power") and not {"PIN_POWER_LATCH", "PIN_POWER_KEY"} <= set(b.pins):

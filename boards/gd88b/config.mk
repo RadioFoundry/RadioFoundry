@@ -61,6 +61,7 @@ BOARD_UNSUPPORTED += BEEP	# B has no speaker path or transmitter of its own: SoC
 BOARD_UNSUPPORTED += FM_TX_TONES	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += VOX	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += VIBRATE	# B has no speaker path or transmitter of its own: SoC A does this
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += BT_PTT	# B has no PTT or host port: SoC A runs the transmit side
 BOARD_UNSUPPORTED += AUDIO_PROBE	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += DTMF	# B has no transmitter
@@ -79,6 +80,7 @@ BOARD_UNSUPPORTED += APRS_IGATE	# the air band, broadcast tuner and APRS are SoC
 BOARD_UNSUPPORTED += GPS_SKY	# the GPS receiver and APRS are SoC A's
 BOARD_NOT_WRITTEN += P25	# B's receiver can; B's app and the link to A take FM and DMR only so far (A alternates)
 BOARD_NOT_WRITTEN += P25_TRUNK	# with P25 on B
+BOARD_NOT_WRITTEN += P25_PHASE2	# with P25 on B
 BOARD_NOT_WRITTEN += NXDN	# B's receiver can; B's app and the link to A take FM and DMR only so far (A alternates)
 BOARD_UNSUPPORTED += AIR_RAW	# B has no host port, only the link to A (UART3)
 # Every unsupported or not written switch defaults off, read before the platform's defaults (CONFIG_HOSTLINK among them)
