@@ -1743,11 +1743,12 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest
 	./settingsTest
 	./spiNorTest
 	./spiNandTest
 	./spiNandLutTest
+	./spiNandBbtTest
 	./nandSectorsTest
 	./nandBlocksTest
 .PHONY: run-settings
@@ -1815,6 +1816,12 @@ TESTS   += spiNandLutTest
 
 spiNandLutTest: spiNandLutTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ spiNandLutTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c
+
+# A per-block bad-block substitution table over an SPI NAND: no entries, a listed block, the offset within it, no table
+TESTS   += spiNandBbtTest
+
+spiNandBbtTest: spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
 
 # NOR-like 4 KB sectors over NAND (drivers/flash/nand_sectors) on a simulated NAND: bad and worn blocks, garbage
 # collection, wear leveling, a power cut at every operation of a write, an erase and a garbage collection (torn pages
