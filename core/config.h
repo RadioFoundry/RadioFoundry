@@ -315,6 +315,9 @@
 #ifndef CONFIG_BT01
 #define CONFIG_BT01			CONFIG_BT
 #endif
+#ifndef CONFIG_BT01_RF
+#define CONFIG_BT01_RF			CONFIG_BT01
+#endif
 #ifndef CONFIG_GPS
 #define CONFIG_GPS			1
 #endif

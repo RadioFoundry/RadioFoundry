@@ -24,6 +24,9 @@
 #if CONFIG_WATCHDOG
 #include "app/watchdog.h"
 #endif
+#if CONFIG_BT01 && CONFIG_BT01_RF
+#include "ui_bt01_rf.h"
+#endif
 
 #ifndef RFOUNDRY_RELEASE
 #define RFOUNDRY_RELEASE ""
@@ -195,7 +198,11 @@ static void ui_task(void *arg)
 	radio_active_ms = hal_millis();
 	for (;;) {
 		uint32_t now = hal_millis();
-		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS, 100);
+		uint32_t idle = 100;
+#if CONFIG_BT01 && CONFIG_BT01_RF
+		idle = ui_bt01_rf_idle_ms(idle);	// a BT01 mic reading a page: its rows a pass each, paced
+#endif
+		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS, idle);
 		ui_rest();
 		// Nothing queued and a wait: input_next blocks until a key or the time-out, and the idle task gets in
 		bool rests = wait != 0 && !input_pending();
@@ -234,6 +241,12 @@ static void ui_task(void *arg)
 			radio_active_ms = now;
 		if (ui_app_tick(&view, now))
 			dirty = true;
+#if CONFIG_BT01 && CONFIG_BT01_RF
+		// A BT01 running RadioFoundry's mic firmware: the radio's state for its screen, and what it asked. Here, not in
+		// ui_app_tick: a menu row picked on the mic runs its screen's action, and under ui_app_tick's frame that
+		// overran the task's stack
+		ui_bt01_rf_tick(&view, now);
+#endif
 		if (ui_app_take_wake())
 			radio_active_ms = now;
 		set_backlight(backlight_target(now));

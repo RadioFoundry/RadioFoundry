@@ -7,6 +7,9 @@
 #include "bt_at_mic.h"
 #include "bt_at_dev.h"
 #include "accessory/bt01.h"
+#if CONFIG_BT01_RF
+#include "accessory/bt01_rf.h"
+#endif
 #include "hal_time.h"
 
 _Static_assert(BT01_OUT <= BT_AT_MIC_OUT, "the BT01's longest payload fits the caller's buffer");
@@ -16,13 +19,37 @@ static hal_bt_mic_view_t view;		// what it shows, the core's copy
 static bt01_zone_t zone = { .index = BT01_NO_ZONE };	// another zone for its zone list, the core's answer
 static hal_bt_mic_fix_t fix = { .alt_m = INT32_MIN, .utc_hms = 0xFFFFFFFFu, .speed_kmh = 0xFFFFu };	// its clock and GPS page
 
+#if CONFIG_BT01_RF
+// RadioFoundry's mic firmware on it (bt01_rf.h): its requests, and the core's latest frame for it
+static bt01_rf_link_t rf;
+static uint8_t rf_out[BT01_RF_INFO_LEN];
+static bool rf_due;		// rf_out waits to go
+_Static_assert(BT01_RF_INFO_LEN <= BT_AT_MIC_OUT, "a frame for RadioFoundry's mic firmware fits the caller's buffer");
+#endif
+
 void bt_at_mic_init(void)
 {
 	bt01_init(&mic);
+#if CONFIG_BT01_RF
+	bt01_rf_reset(&rf);
+#endif
 }
 
 void bt_at_mic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
 {
+#if CONFIG_BT01_RF
+	uint8_t a1, a2;
+	if (kept != 0u && bt01_rf_request(&rf, p, kept, len, &a1, &a2)) {
+		bt01_answer(&mic, p[0], a1);
+		mic.ack_arg2 = a2;
+		mic.fresh = true;
+		return;
+	}
+	if (kept != 0u && p[0] == BT01_ID_OPEN) {
+		bt01_rf_reset(&rf);	// a new link: its hello says again
+		rf_due = false;
+	}
+#endif
 	bt01_payload(&mic, p, kept, len);
 }
 
@@ -31,6 +58,12 @@ bool bt_at_mic_tick(bool on, uint32_t now)
 	if (!on && mic.linked) {
 		bt01_down(&mic);	// no module to tell
 	}
+#if CONFIG_BT01_RF
+	if (!on) {
+		bt01_rf_reset(&rf);
+		rf_due = false;
+	}
+#endif
 	(void)bt01_tick(&mic, now);
 	return mic.ptt;
 }
@@ -40,7 +73,17 @@ uint16_t bt_at_mic_next(bool send_wait, const char *module_ver, uint32_t now, ui
 	if (send_wait && (uint16_t)((uint16_t)now - mic.sent_ms) < BT_AT_MIC_WAIT_MS) {
 		return 0;	// the module answers each send (OK, ERR when busy); one at a time
 	}
-	return bt01_next(&mic, &view, module_ver, &zone, &fix, now, out);
+	uint16_t n = bt01_next(&mic, &view, module_ver, &zone, &fix, now, out);
+#if CONFIG_BT01_RF
+	if (n == 0u && rf_due && rf.rf) {
+		// the core's frame for our mic firmware, its sum its last byte, between the BT01's own payloads
+		rf_due = false;
+		memcpy(out, rf_out, BT01_RF_INFO_LEN);
+		mic.sent_ms = (uint16_t)now;
+		n = BT01_RF_INFO_LEN;
+	}
+#endif
+	return n;
 }
 
 uint8_t bt_at_mic_key(void)
@@ -99,4 +142,27 @@ void bt_at_mic_fix(const hal_bt_mic_fix_t *f)
 	}
 	fix = *f;
 }
+#if CONFIG_BT01_RF
+void bt_at_mic_rf_frame(const uint8_t *f, uint16_t n)
+{
+	if (n != BT01_RF_INFO_LEN || !rf.rf) {
+		return;
+	}
+	memcpy(rf_out, f, n);	// the latest wins: one not sent yet is stale
+	rf_due = true;
+}
+
+uint16_t bt_at_mic_rf_take(uint32_t *arg)
+{
+	uint16_t w = rf.want;
+	*arg = rf.arg;
+	rf.want = 0;
+	return w;
+}
+
+int8_t bt_at_mic_volume(void)
+{
+	return *(volatile const int8_t *)&rf.vol;
+}
+#endif
 #endif

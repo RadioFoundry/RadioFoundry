@@ -626,6 +626,21 @@ uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 }
 #endif
 
+#if CONFIG_BT01 && CONFIG_BT01_RF
+void bt_mic_rf_frame(const uint8_t *f, uint16_t n)
+{
+	if (board.bt != NULL && board.bt->mic_rf_frame != NULL) {
+		board.bt->mic_rf_frame(f, n);
+	}
+}
+
+uint16_t bt_mic_rf_take(uint32_t *arg)
+{
+	*arg = 0;
+	return board.bt != NULL && board.bt->mic_rf_take != NULL ? board.bt->mic_rf_take(arg) : 0u;
+}
+#endif
+
 void bt_tick(void)
 {
 	if (board.bt == NULL) {
