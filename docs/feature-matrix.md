@@ -113,6 +113,7 @@ is `tools/bringup.py list --radio <id>`.
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | not recorded | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not written | off |
+| `hotspot_ms` | off | not written | off | off | not written | off | off | off | off | off |
 | `split_duplex` | pass (seed) | pass (seed) | pass (seed) | not written | not written | not recorded | partial, needs re-run | not written | not written | not written |
 | `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass | partial, needs re-run |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass |
@@ -250,6 +251,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `USB_NETWORK` | ✕ | ● | ✕ | ✕ | ● | ● | ● | ✕ | ○ | ✕ |
 | `NET_PPP` | ● | ○ | ● | ● | ○ | ○ | ○ | ● | ○ | ○ |
 | `HOTSPOT` | ● | ● | ● | ● | ● | ● | ● | ● | … | ○ |
+| `HOTSPOT_MS` | ○ | … | ○ | ○ | … | ○ | ○ | ○ | ○ | ○ |
 | `HOTSPOT_SPLIT` | ● | ● | ● | … | … | ● | ● | … | … | … |
 | `DEBUGLINK` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DEBUGLINK_DMRIP` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
@@ -402,6 +404,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Host link: hotspot, CPS, debug link on the host port | `HOSTLINK` | 199,640 | 171,960 | Includes its children |
 | MMDVM hotspot | `HOTSPOT` | 33,868 | 12,700 | Includes split duplex and MMDVM SFR where built. MD-380: size estimated |
 | Split duplex repeater (two radios, one duplex modem) | `HOTSPOT_SPLIT` | 18,356 | — | MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot |
+| Hotspot MS mode: the host drives the radio as a mobile station on a repeater | `HOTSPOT_MS` | — | — | Both slots, driven by an MMDVM host ([mmdvm-protocol.md](spec/mmdvm-protocol.md) 3.6.1). Needs `HOTSPOT` and a modem with the MS outbound path; a modem without it refuses SET_CONFIG. About 0.5 KB RAM |
 | Debug link | `DEBUGLINK` | 88,944 | 80,128 |  |
 | Task stacks in the debug link view | `TASK_STACKS` | 976 | 944 | Each task's least free stack, the `tasks` view section ([debuglink](spec/debuglink.md) 3.7) |
 | Memory and pin access on the debug link | `DEBUG_MEM` | 928 | 664 | Reads of any address and, armed with a key, writes, bit changes and GPIO pin changes ([debuglink](spec/debuglink.md) 3.24) |

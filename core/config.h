@@ -139,6 +139,17 @@
 #ifndef CONFIG_HOTSPOT_SPLIT
 #define CONFIG_HOTSPOT_SPLIT		0
 #endif
+// Hotspot MS mode (MMDVM_CONFIG_MS): an MS on a repeater, both timeslots. Off by default; a build that wants it passes
+// -DCONFIG_HOTSPOT_MS=1 (config/features.mk: CONFIG_HOTSPOT_MS=y). Like CONFIG_HOTSPOT_SPLIT, every file of a program
+// must see the same value; host tests that want it pass -DCONFIG_HOTSPOT_MS=1 to all
+#ifndef CONFIG_HOTSPOT_MS
+#define CONFIG_HOTSPOT_MS		0
+#endif
+// The modem engine implements the MS outbound path (hal_dmr_modem_t.ms_*): a board's config.mk defines this to compile
+// its driver's ms_* functions and glue. A board without it does not support hotspot MS mode. Internal, not a feature.
+#ifndef HOTSPOT_MS_HW
+#define HOTSPOT_MS_HW			0
+#endif
 #ifndef CONFIG_DEBUGLINK
 #define CONFIG_DEBUGLINK		CONFIG_HOSTLINK
 #endif
@@ -523,6 +534,9 @@
 #endif
 #if CONFIG_HOTSPOT_SPLIT && !CONFIG_HOTSPOT
 #error "CONFIG_HOTSPOT_SPLIT needs CONFIG_HOTSPOT"
+#endif
+#if CONFIG_HOTSPOT_MS && !CONFIG_HOTSPOT
+#error "CONFIG_HOTSPOT_MS needs CONFIG_HOTSPOT"
 #endif
 #if CONFIG_DEBUGLINK && !CONFIG_HOSTLINK
 #error "CONFIG_DEBUGLINK needs CONFIG_HOSTLINK"

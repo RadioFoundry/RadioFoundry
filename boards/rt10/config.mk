@@ -94,3 +94,7 @@ endif
 ifneq ($(RT10_DMR_MIC_DB),)
 MCU_DEFS += -DRT10_DMR_MIC_DB=$(RT10_DMR_MIC_DB)u
 endif
+
+
+# The HR_C7000 engine implements the hotspot MS outbound path (drivers/modem/hrc7000/hrc7000_dmr.c)
+MCU_DEFS += -DHOTSPOT_MS_HW=1

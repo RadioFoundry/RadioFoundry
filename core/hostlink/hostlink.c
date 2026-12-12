@@ -12,6 +12,9 @@
 #if CONFIG_SFR
 #include "hotspot/hotspotSfr.h"
 #endif
+#if CONFIG_HOTSPOT_MS
+#include "hotspot/hotspotMs.h"
+#endif
 #if CONFIG_HOTSPOT_SPLIT
 #include "hotspot/hotspotSplit.h"
 #endif
@@ -708,6 +711,9 @@ static void hostlink_task(void *arg)
 	mmdvm_init(&mmdvm_io);
 #if CONFIG_SFR
 	hotspot_sfr_init();
+#endif
+#if CONFIG_HOTSPOT_MS
+	hotspot_ms_init(hotspot_ms_storage());
 #endif
 #if CONFIG_HOTSPOT_SPLIT
 	hotspot_split_init();		// after the SFR's: the priority extension (docs/spec/split-duplex.md)

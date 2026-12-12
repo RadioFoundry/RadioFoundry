@@ -12,7 +12,8 @@ CONFIG_DISPLAY_INSET_BOTTOM ?= 0
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
-MAXIMAL_VARS := LTO=1
+# The maximal build takes the third-party code through LTO too: about 3 KB less, which its full feature set needs
+MAXIMAL_VARS := LTO=1 LTO_3P=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French and Italian, off
 # by default, so that the maximal build keeps satellite tracking and still fits the app region (both build in the other
@@ -32,6 +33,9 @@ BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (docs/user/23-radios.md, What 
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += BT_PTT	# no Bluetooth module
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and the one UART is the GPS line
+# The HR_C6000 engine has the hotspot MS outbound path, but this radio does not build it (no HOTSPOT_MS_HW), so the
+# core refuses the mode with SET_CONFIG reason 2
+BOARD_NOT_WRITTEN += HOTSPOT_MS	# the board's build leaves the HR_C6000 MS outbound path out
 # GPS stays on: no module from the factory, but owners fit one on PA10 / PA9 (hardware-dm1701.md 14.2). Detected at run
 # time in the background: a radio without one stops listening after 5 s of silence
 

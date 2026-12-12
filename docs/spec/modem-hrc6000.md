@@ -703,6 +703,17 @@ the "our slot" phase is the one the sequence starts in. Single-frequency repeate
 than the one heard: when keyed while hearing the repeater, start the sequence from the step that sets up the slot
 heard, so the first burst lands in the opposite slot.
 
+### 6.8 Hotspot MS outbound (`hal_dmr_modem_t.ms_*`)
+
+The engine implements the optional MS outbound path. `ms_begin` waits for the repeater's timing, then one transmission
+stays in the TX state until `ms_end`; each timeslot takes the next burst from its own queue (`ms_queue(ts, ...)`) and
+sends it in that slot, listening to the slot it does not use. The 0x50/0x41 hand-over and the per-burst PA/keying are
+the normal ones, but `DMR_EV_TX_DONE` is held until `ms_end` drains the queues, so no key-up gap falls between two
+same-slot bursts. A voice A's embedded LC travels with its queued burst and is written before that burst is set up.
+The queue is six bursts per slot (a voice superframe, or a data list the host paces), about 0.5 KB RAM; the core
+keeps the host's 40-frame pool, shared with the standard data list's buffer, while the repeater wakes or the modem is
+out of sync, and the host is paced by GET_STATUS.
+
 ---
 
 ## 7. Timing quirks found on air

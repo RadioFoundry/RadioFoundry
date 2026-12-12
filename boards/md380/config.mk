@@ -74,3 +74,5 @@ BOARD_NOT_WRITTEN += P25_TRUNK	# needs P25
 BOARD_NOT_WRITTEN += P25_PHASE2	# needs P25
 BOARD_NOT_WRITTEN += NXDN	# receive isn't written (hardware-md380.md 4.11)
 BOARD_NOT_WRITTEN += NXDN_SCRAMBLER	# needs NXDN
+
+BOARD_NOT_WRITTEN += HOTSPOT_MS	# the HR_C5000 engine has no MS outbound path (hal_dmr_modem_t.ms_*)

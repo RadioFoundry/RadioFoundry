@@ -28,6 +28,16 @@
 #include "dmr/fec/dmrSoftComb.h"
 #include "hrc_voice_seq.h"
 
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+// Hotspot MS mode's per-slot host queue (hal_dmr_modem.h's ms_* path): a burst and, for voice A, its embedded LC
+#define HRC6000_DMR_MSQ_DEPTH	6
+typedef struct {
+	dmr_tx_burst_t b;
+	uint8_t lc[9];
+	bool lc_valid;
+} hrc6000_ms_item_t;
+#endif
+
 // --- Chip-level helpers (any context that owns the bus; each register write is one atomic transaction) ---
 
 // Section 3.1: DMR modulation pair from calibration, 0x10 = 0x6E, codec, mic gain. Restart the receiver after
@@ -361,6 +371,14 @@ typedef struct {
 	uint8_t last_voice;
 	uint8_t emb_lc[9];
 	bool emb_set, emb_pending;
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+	// Hotspot MS mode: one key-up for the session, each slot's queue sent in its own slot. ms_begin starts it; the
+	// core queues per slot through ms_queue; ms_end drains and TX_DONE follows (hal_dmr_modem.h's ms_* contract)
+	bool ms_active;
+	bool ms_end_req;
+	hrc6000_ms_item_t msq[2][HRC6000_DMR_MSQ_DEPTH];
+	uint8_t ms_head[2], ms_tail[2], ms_count[2];
+#endif
 	// PA
 	bool pa_on;
 	uint32_t t_pa_on;
@@ -439,6 +457,16 @@ bool hrc6000_dmr_tx_queue(hrc6000_dmr_t *e, const dmr_tx_burst_t *b);
 uint8_t hrc6000_dmr_tx_queue_space(const hrc6000_dmr_t *e);
 void hrc6000_dmr_tx_end(hrc6000_dmr_t *e);
 void hrc6000_dmr_tx_abort(hrc6000_dmr_t *e);
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+// Hotspot MS outbound path (hal_dmr_modem.h ms_*): waits for the repeater's timing, then streams each slot's queue
+// through one key-up. ms_queue copies the burst and, for voice A, its embedded LC.
+bool hrc6000_dmr_ms_begin(hrc6000_dmr_t *e, dmr_access_t access);
+bool hrc6000_dmr_ms_queue(hrc6000_dmr_t *e, int8_t ts, const dmr_tx_burst_t *b, const uint8_t lc[9]);
+uint8_t hrc6000_dmr_ms_space(const hrc6000_dmr_t *e, int8_t ts);
+void hrc6000_dmr_ms_end(hrc6000_dmr_t *e);
+void hrc6000_dmr_ms_abort(hrc6000_dmr_t *e);
+bool hrc6000_dmr_ms_keyed(const hrc6000_dmr_t *e);
+#endif
 void hrc6000_dmr_set_embedded_lc(hrc6000_dmr_t *e, const uint8_t lc[9]);
 void hrc6000_dmr_set_cc_filter(hrc6000_dmr_t *e, int8_t cc);
 bool hrc6000_dmr_is_transmitting(const hrc6000_dmr_t *e);
