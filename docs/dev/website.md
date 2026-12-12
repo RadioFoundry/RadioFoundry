@@ -162,6 +162,7 @@ a copy up a little, smoothly. `site/tests/shots_test.py` checks the scaling.
 | `site/static/js/flasher/` | The web flasher (below) |
 | `site/static/js/codeplug/` | Codeplug decoding and encoding, CSV, the radio transport, contacts sources ([codeplug-editor.md](codeplug-editor.md)) |
 | `site/static/js/editor/` | The Codeplug Editor page |
+| `site/rfoundrysite/offline.py`, `site/templates/sw.js`, `site/static/js/offline.js` | The editor's offline copy: the file list and manifest, the service worker, its registration ([Offline editor](#offline-editor)) |
 | `site/rfoundrysite/radioid_regions.py` | Writes `codeplug/sources/regions.js` from a RadioID.net `user.csv` (country and state names only) |
 | `site/static/js/tools.js` | The Tools page (codeplug conversion) |
 | `site/static/img/radios/src/<radio>.svg` | Radio illustrations (below) |
@@ -366,6 +367,62 @@ One more shows on the start page and the first install step: **Beta**, when `sit
 than the release (`--beta`, from `site/cloudflare-build.sh`). It links to the same page with `?version=<beta>`, so the
 user opts in through a version link and the build service builds the tag; the default install stays the release. It is
 hidden while a version link is in use. Text: the `flash.beta.*` strings.
+
+## Offline editor
+
+The Codeplug Editor is an installable web app that loads with no network. A browser that supports service workers
+keeps the editor's files after the first visit, and a Chromium browser offers to install the page as an app. Web Serial
+and WebUSB work in the installed app as they do in a tab. The rest of the site, the flasher included, is not kept.
+
+| Part | What it does |
+|---|---|
+| `<language>/codeplug/manifest.webmanifest` | The web app manifest, one per language beside its page: the page's title and lead, `display: standalone`, and the site's icon at 192 and 512 pixels, which the build draws from `static/img/icon.svg` |
+| `sw.js` at the site's root | The service worker: `site/templates/sw.js` behind the build's file list. At the root so that one worker serves the editor in every language |
+| `static/js/offline.js` | Registers the worker. Only the editor page calls it |
+
+The build makes the file list from its own output (`offline.assets`): each language's editor page, every `static/`
+file the page's markup names, every module those scripts import, and each `${ROOT}data/<name>.json` a module
+fetches. Nothing is listed by hand. The build warns when a listed file is missing, which fails a `--strict` build.
+
+| A request for | Is answered from |
+|---|---|
+| A listed file whose URL has the build's stamp (`?v=`) | The kept copy. The stamp is a hash of `site/static`, so that URL never names other content |
+| A listed page or data file | The network. The kept copy after 4 seconds, on a failed request or on a 5xx status |
+| Anything else | The network, untouched. The worker doesn't answer it |
+
+A cache holds one build. Its name ends in a hash of every listed URL and file (`offline.version`), so any change to
+the editor is a new worker and a new cache.
+
+| Event | The worker |
+|---|---|
+| Install | Fetches every listed file into the new cache. One failure fails the install, and the earlier worker stays |
+| After install | Takes over at once (`skipWaiting`, `clients.claim`). An open editor has loaded its scripts already and keeps running |
+| Activate | Deletes the earlier builds' caches |
+| A request with the cache gone | Asks the network, as if there were no worker |
+
+Nothing is added to a cache after install, so it never mixes two builds. One gap remains: an install that runs
+while the host switches deployments can keep files of the newer build under the older list. The next page load
+installs the newer build's worker, which replaces that cache.
+
+The host must not cache the pages for long, or an online visitor would stay on an earlier build. Cloudflare Pages
+serves pages and data files with `max-age=0, must-revalidate` and scripts with `max-age=14400`; keep the pages so if a
+`_headers` file is ever added. A browser checks `sw.js` past its own cache, so the script's four hours can delay only
+the offline copy, never what an online visitor loads. `--serve` sends `no-cache`.
+
+To remove the worker from visitors' browsers, publish an `sw.js` that deletes the `rfoundry-editor-` caches and
+calls `registration.unregister()`. Deleting the file alone leaves the installed worker in place.
+
+`--serve` on localhost runs the worker too. It answers only the editor's pages and files, and a page or data file
+always comes from the server while it runs. To test without it, unregister it in the browser's developer tools
+(Application, Service workers).
+
+| Test | Checks |
+|---|---|
+| `site/tests/offline_test.py` | The list is closed over the real editor's imports, the version follows every listed file, the worker and manifest carry the build's values |
+| `site/tests/offline.test.mjs` | The worker against a made-up cache and network: install, activate, each kind of request, a slow or failing network |
+
+By hand, after a change to the worker: open the editor, turn the network off in the developer tools, reload, and read
+and write the simulated radio (`#sim`).
 
 ## Error logging and bug reports
 
