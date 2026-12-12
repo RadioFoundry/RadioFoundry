@@ -687,7 +687,7 @@ static void testHole(void)
 }
 
 #if CONFIG_AIR_RX_ADAPT
-// ── The adaptive options (air-interface.md 6.2): a profile's own, in memory its engine lends ──
+// ── The adaptive options (air-interface.md 6.3): a profile's own, in memory its engine lends ──
 static air_softmodem_adapt_t adapt_mem;
 
 // A YSF-like profile: 4800 symbols/s, 2700 Hz, a 20-symbol sync opening every 480-symbol frame
@@ -870,7 +870,7 @@ static void testAdapt(void)
 			CHECK(v.tone_dhz == t[i].dhz, "%.1f Hz tone: found %u", t[i].hz, v.tone_dhz);
 		}
 	}
-	// Every standard tone, at 0.2 and at 0.4 of a level, found as itself (air-interface.md 6.2)
+	// Every standard tone, at 0.2 and at 0.4 of a level, found as itself (air-interface.md 6.3)
 	{
 		const uint16_t *all = tones_ctcss;
 		unsigned found = 0;
@@ -1103,6 +1103,7 @@ static void testAdapt(void)
 	}
 }
 #endif
+
 // A path that loses the top of the band (a 3-tap smear at 8 kHz, -4.3 dB at 2.4 kHz) smears each symbol into the
 // next; the board's inverse of it (rx_eq, a least squares fit over 0-3.4 kHz) takes the symbol errors back to a flat
 // tap's

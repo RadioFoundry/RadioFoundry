@@ -400,7 +400,7 @@
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
 #endif
-// AIR_RX_ADAPT: the soft modem's adaptive receive options a mode's profile may ask for (docs/spec/air-interface.md 6.2)
+// AIR_RX_ADAPT: the soft modem's adaptive receive options a mode's profile may ask for (docs/spec/air-interface.md 6.3)
 #ifndef CONFIG_AIR_RX_ADAPT
 #define CONFIG_AIR_RX_ADAPT		0
 #endif

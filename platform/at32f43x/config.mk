@@ -7,3 +7,6 @@ CONFIG_FONT_XL ?= n
 LTO ?= 1
 # The fault trace needs a host UART the fault handler can drive: these radios' host port is USB
 CONFIG_FAULT_TRACE ?= n
+# Not fitted to the platform yet, one switch per line with the reason (docs/build-config.md, "Unsupported, not
+# written, unconfirmed"): ci's maximal configuration leaves these off
+BOARD_NOT_WRITTEN += AIR_RX_ADAPT	# the soft modem's adaptive options: only on HR_C7000 so far (air-interface.md 6.3)

@@ -45,7 +45,7 @@
 typedef void (*air_softmodem_out_t)(const air_chunk_t *c, void *ctx);
 
 #if CONFIG_AIR_RX_ADAPT
-// The adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.2). Their state is memory the
+// The adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.3). Their state is memory the
 // mode's engine lends for its session (air_softmodem_lend): about 1.6 KB, none for the modes that don't ask
 #define AIR_ADAPT_EQ_TAPS	7			// a symbol apart, centered on the symbol
 #define AIR_ADAPT_TONES		50			// the standard CTCSS tones
@@ -169,13 +169,14 @@ typedef struct {
 	uint16_t gate_mask[AIR_SYNCS_MAX];	// ... and which bits are steps of four levels or more (0: no gate)
 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
 	uint8_t leak;				// a slope tap's: the sum loses 1 / 2^leak a sample (0: a flat tap)
-	uint16_t hp_gain;			// a high-pass undone (rx_hp): the sum's share, 2 pi corner / rate, x 4096 ...
-	// The receive equalizer (rx_eq): its taps (NULL none), their count, time 0, and its input, a ring with the newest
-	// at eq_pos (the state lives in memory lent from the slot engine: a single ring, not a doubled one)
+	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none) ...
+	uint8_t eq_n;				// the receive equalizer's taps (below), here to fill a gap
+	uint16_t hp_gain;			// ... and the sum's share, 2 pi corner / rate, x 4096
+	uint8_t eq_at, eq_pos;			// the equalizer's time 0 and the newest input (below)
+	// The receive equalizer (rx_eq): its taps (NULL none) and its input, a ring with the newest at eq_pos (the state
+	// lives in memory lent from the slot engine: a single ring, not a doubled one). Its bytes sit in the gaps around
+	// hp_gain: the state fills the slot engine's span to the byte on some boards (hrc7000 dmr_glue.c)
 	const int16_t *eq;
-	uint8_t eq_n, eq_at, eq_pos;
-	uint8_t hp_leak;			// ... and its sum's leak (0: none; here so the state packs: it must fit the slot
-						// engine's TX queue, dmr_glue.c)
 	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
 	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it

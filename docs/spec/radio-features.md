@@ -935,7 +935,7 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 `tx_deny=hwopt` (the screen names the option), before the board is asked: a board may still key while a restart is
 due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
 pending, else `tx_deny=refused` ("Radio refused to send"); never `band`. A P25, NXDN or YSF transmission whose provider path fails
-mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.3).
+mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 ### 6.1 Reference trim
 

@@ -218,7 +218,7 @@ through a commercial repeater and through an MMDVM hotspot; `view ysf` showed `y
 
 ### Tones and DCS under C4FM, bench signal (2026-11-28)
 
-The soft modem's receive options ([air-interface.md](../spec/air-interface.md) 6.2) on firmware `b6942a33`. A HackRF
+The soft modem's receive options ([air-interface.md](../spec/air-interface.md) 6.3) on firmware `b6942a33`. A HackRF
 a few meters away sent the same DN call (8.6 s of speech, 89 frames) with a CTCSS tone or a DCS code added to the
 C4FM. Each case ran with the options on, then with `radio ysf eq=off tone=off dcs=off`. Bits per frame are
 `ysf.fec_bits` / `ysf.frames`, the bits the FEC corrected. "Found" is the time from the start of the call until

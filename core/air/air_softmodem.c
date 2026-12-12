@@ -171,10 +171,6 @@ static bool rate_ok(const air_profile_t *p, uint32_t rate_hz, uint16_t *step, ui
 	return true;
 }
 
-#if CONFIG_AIR_RX_ADAPT
-static void adapt_open(air_softmodem_t *m);
-static void adapt_reset(air_softmodem_adapt_t *a, bool tone);
-#endif
 uint8_t air_softmodem_leak(uint32_t rate_hz, uint16_t slope_hz, uint16_t *corner_hz)
 {
 	// The leak of 1 / 2^k a sample puts the corner at rate / (2 pi 2^k): 2^k nearest rate / (2 pi slope), by ratio
@@ -267,6 +263,11 @@ bool air_softmodem_rx_path(air_softmodem_t *m, const hal_baseband_t *bb)
 	return air_softmodem_rx_hp(m, bb->rx_hp_hz) && air_softmodem_rx_eq(m, bb->rx_eq, bb->rx_eq_n, bb->rx_eq_at);
 }
 
+#if CONFIG_AIR_RX_ADAPT
+static void adapt_open(air_softmodem_t *m);
+static void adapt_reset(air_softmodem_adapt_t *a, bool tone);
+#endif
+
 uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 {
 	uint16_t step, den, lo;
@@ -336,13 +337,13 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	m->sync_wait = 0;
 	m->gap = true;
 	m->n = 0;
+	m->integ = 0;
+	m->base = 0;
+	m->two_past = 0;
 #if CONFIG_AIR_RX_ADAPT
 	if (m->ad)
 		adapt_reset(m->ad, false);	// the tone is the channel's, not the signal's: it stays
 #endif
-	m->integ = 0;
-	m->base = 0;
-	m->two_past = 0;
 }
 
 bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t rate_hz, uint16_t counts_per_khz,
@@ -423,7 +424,7 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 }
 
 #if CONFIG_AIR_RX_ADAPT
-// ── The adaptive receive options (air-interface.md 6.2): only for a profile that asks, in memory its engine lends ──
+// ── The adaptive receive options (air-interface.md 6.3): only for a profile that asks, in memory its engine lends ──
 #define EQ_ONE		16384				// a tap of 1
 #define EQ_MID		(AIR_ADAPT_EQ_TAPS / 2)
 #define EQ_MU_SHIFT	6				// the step: 2^-6 of the normalized error
@@ -1437,13 +1438,14 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 
 	for (unsigned i = 0; i < n; i++) {
 		int32_t x = samples[i], v;
+		unsigned at = (m->in_at + 1u) & (TAPS - 1u);
+
 #if CONFIG_AIR_RX_ADAPT
 		if (m->ad && (m->ad->opts & AIR_RX_DCS) && !(air_softmodem_adapt_off & AIR_RX_DCS))
 			x = fxp_sat16(dcs_sample(m->ad, x, m->locked));
 		if (m->ad && m->ad->sel != TONE_UNPICKED && !(air_softmodem_adapt_off & AIR_RX_TONE))
 			x = fxp_sat16(notch(m->ad, x));
 #endif
-		unsigned at = (m->in_at + 1u) & (TAPS - 1u);
 
 		if (leak || hp_leak) {
 			// A slope tap or a high-pass to undo: the tap's offset off (the sum would multiply it; a derivative

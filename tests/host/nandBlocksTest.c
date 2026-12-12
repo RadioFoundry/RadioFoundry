@@ -17,15 +17,16 @@ static int failures;
 #define PAGE		2048u
 #define SPARE		64u
 #define RAW		(PAGE + SPARE)
-#define MAX_BLOCKS	24u
+#define MAX_BLOCKS	144u
 #define MAX_PPB		64u
+#define MAX_PAGES	(24u * MAX_PPB)	// blocks x pages a block: 24 of 64 pages, 144 of 2
 
 typedef enum { TEAR_ECC, TEAR_DATA, TEAR_BLANK, TEAR_MODES } tear_t;
 
 typedef struct {
 	uint16_t ppb, blocks;
-	uint8_t data[MAX_BLOCKS * MAX_PPB][RAW];
-	bool ecc_fail[MAX_BLOCKS * MAX_PPB];
+	uint8_t data[MAX_PAGES][RAW];
+	bool ecc_fail[MAX_PAGES];
 	uint16_t next[MAX_BLOCKS];
 	bool factory_bad[MAX_BLOCKS];
 	bool worn_program[MAX_BLOCKS], worn_erase[MAX_BLOCKS];
@@ -49,6 +50,7 @@ static uint32_t rnd(void)
 
 static void nand_create(uint16_t blocks, uint16_t ppb)
 {
+	CHECK((uint32_t)blocks * ppb <= MAX_PAGES && blocks <= MAX_BLOCKS);
 	memset(&nand, 0, sizeof(nand));
 	nand.blocks = blocks;
 	nand.ppb = ppb;
@@ -226,8 +228,8 @@ static nand_dev_t dev = {
 
 // --- The layer and a model of what it should hold ---
 
-#define MAX_LOGICAL	16u
-#define MAX_BYTES	(MAX_LOGICAL * MAX_PPB * PAGE)
+#define MAX_LOGICAL	128u
+#define MAX_BYTES	(16u * MAX_PPB * PAGE)
 
 static uint16_t map[MAX_LOGICAL];
 static uint8_t flags[MAX_BLOCKS];
@@ -927,6 +929,25 @@ static void test_big_blocks(void)
 	CHECK(nand.violations == 0);
 }
 
+// A range of 144 blocks for 128 logical ones (a 16 MB ID database) with a factory bad block inside: it is skipped, and
+// the spares still hold every logical block
+static void test_bad_block_in_spares(void)
+{
+	nand_create(144, 2);
+	factory_bad(16);
+	memset(model, 0xFF, sizeof(model));
+	CHECK(mount(144, 2, 128));
+	for (uint32_t a = 0; a < nand_blocks_size(&nb); a += NAND_BLOCKS_SECTOR) {
+		CHECK(written(replace(a, a + 3)));
+	}
+	CHECK(nand_blocks_sync(&nb));
+	CHECK(remount() && matches_model());
+	nand_blocks_stats_t st;
+	nand_blocks_get_stats(&nb, &st);
+	CHECK(st.blocks_bad == 1 && st.blocks_used == 128 && st.blocks_free == 15);
+	CHECK(nand.programs != 0 && nand.erases[16] == 0 && nand.violations == 0);
+}
+
 // Wear goes round the region across mounts too: a mount goes on from the block taken last
 static void test_wear_across_mounts(void)
 {
@@ -997,6 +1018,7 @@ static void run_all(void)
 	test_read_errors();
 	test_power_cuts();
 	test_big_blocks();
+	test_bad_block_in_spares();
 }
 
 int main(void)

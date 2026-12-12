@@ -255,8 +255,8 @@ channel written over CPS (opt-in), and a transmission decoded off air by the ben
 A repeater's chain can cut the upper band of the 4FSK (inter-symbol interference; captures of one repeater show no
 more of it than radios direct, [ysf-air.md](ysf-air.md) 10) and some repeaters send a CTCSS tone under C4FM, which
 other YSF radios ignore. A DCS code under C4FM is expected to be extremely rare and may not occur on the air at all
-([air-interface.md](air-interface.md) 6.2). YSF's profile asks a soft modem for its equalizer, tone notch and DCS remover
-(`AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS`, [air-interface.md](air-interface.md) 6.2), and the engine lends their memory
+([air-interface.md](air-interface.md) 6.3). YSF's profile asks a soft modem for its equalizer, tone notch and DCS remover
+(`AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS`, [air-interface.md](air-interface.md) 6.3), and the engine lends their memory
 for its session. A board whose provider receives with its own demodulator ignores them.
 
 Measured on a commercial repeater: it sends its CTCSS tone (127.3 Hz) under the C4FM it repeats, also while set to FM

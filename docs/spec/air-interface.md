@@ -208,7 +208,37 @@ a 64-bit gain product and ring indexes by `%`. The HI/LO unit's multiply-accumul
 eight of the dot product and is not used: the context switch does not save HI and LO. Open: a provider that knows
 the channel is empty (`AIR_CHUNK_NO_SIGNAL`) could stop feeding the modem.
 
-### 6.2 Adaptive receive options
+### 6.2 Transmit on a tap
+
+`air_softmodem_tx` turns symbols into samples for a transmit tap. Each symbol's level goes through the tap's low-end
+filter (`tx_lf`, which undoes high-pass corners below the band, so a run of one level holds), then through one
+polyphase table: the profile's pulse convolved with the tap's equalizer (`tx_eq`) and scaled to `tx_counts_per_khz`.
+The table is built once per transmission.
+
+| Fit (`air_softmodem_tx_fit`) | What the tap must give |
+|---|---|
+| Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0 |
+| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's) |
+| Rate | `tx_rate_hz` 5 or 10 samples a symbol |
+| Band | `tx_hi_hz` at least 0.55 of the symbol rate; `tx_lo_hz` at most a hundredth of it (four levels) or a twentieth (two) |
+| Filters | `tx_eq` up to 255 taps; `tx_lf` at the symbol rate or twice it, within the transmitter's history |
+
+`air_tap` runs the transmitter on the same poll as receive:
+
+| Step | What |
+|---|---|
+| Queue | 4 chunks of 48 symbols; `tx_lead_ms` 20 |
+| Begin | `tx_begin` stops the receive tap (a board may share its memory with the transmit side), writes the first 30 ms of samples, then calls `tx_start`. From that call the board clocks the samples out at `tx_rate_hz` on its `now_us` clock |
+| Settle | `tx_settle_ms` (0: none): the profile's idle symbols go out that long before the first queued symbol, for a path whose deviation ramps up after key-up. `AIR_EV_TX_STARTED` gives the first queued symbol's time, after them |
+| Fill | each poll writes samples until the tap is 30 ms ahead of `now_us`. A queue that runs dry sends idle symbols once the tap is less than 8 ms ahead, with `AIR_EV_TX_UNDERRUN`. A poll that finds the tap behind its clock moves the time base on and reports an underrun |
+| End | after the last chunk, the transmitter's tail (the pulse's look-ahead), then `tx_stop` once `now_us` is `tx_delay_us` past the last sample's time; receive starts again and `AIR_EV_TX_DONE` follows |
+| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with argument 1. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed`, `nxdn.tx_failed` and `ysf.tx_failed` |
+
+The board's `now_us` is the sample clock: a board whose output is taken in blocks by another processor counts the
+samples taken, so the tap's time follows what left, not what was written. `tx_delay_us` covers the way from that
+clock to the air (a buffer in the path after it), so `tx_stop` doesn't cut the last symbols.
+
+### 6.3 Adaptive receive options
 
 A mode may ask the soft modem for more than the plain receiver, in its profile's `rx_opts`. A mode that asks for
 nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
@@ -266,36 +296,6 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | DCS 023, half a level, noise (DCS remover) | 18.7 % | 8.3 % |
 
 Every standard tone is found as itself at 0.2 and at 0.4 of a level. A tone at 0.02 of a level on a clean signal is not picked. With only a CTCSS tone, no DCS code is reported; with only a DCS code and no signal under it, none either.
-
-### 6.3 Transmit on a tap
-
-`air_softmodem_tx` turns symbols into samples for a transmit tap. Each symbol's level goes through the tap's low-end
-filter (`tx_lf`, which undoes high-pass corners below the band, so a run of one level holds), then through one
-polyphase table: the profile's pulse convolved with the tap's equalizer (`tx_eq`) and scaled to `tx_counts_per_khz`.
-The table is built once per transmission.
-
-| Fit (`air_softmodem_tx_fit`) | What the tap must give |
-|---|---|
-| Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0 |
-| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's) |
-| Rate | `tx_rate_hz` 5 or 10 samples a symbol |
-| Band | `tx_hi_hz` at least 0.55 of the symbol rate; `tx_lo_hz` at most a hundredth of it (four levels) or a twentieth (two) |
-| Filters | `tx_eq` up to 255 taps; `tx_lf` at the symbol rate or twice it, within the transmitter's history |
-
-`air_tap` runs the transmitter on the same poll as receive:
-
-| Step | What |
-|---|---|
-| Queue | 4 chunks of 48 symbols; `tx_lead_ms` 20 |
-| Begin | `tx_begin` stops the receive tap (a board may share its memory with the transmit side), writes the first 30 ms of samples, then calls `tx_start`. From that call the board clocks the samples out at `tx_rate_hz` on its `now_us` clock |
-| Settle | `tx_settle_ms` (0: none): the profile's idle symbols go out that long before the first queued symbol, for a path whose deviation ramps up after key-up. `AIR_EV_TX_STARTED` gives the first queued symbol's time, after them |
-| Fill | each poll writes samples until the tap is 30 ms ahead of `now_us`. A queue that runs dry sends idle symbols once the tap is less than 8 ms ahead, with `AIR_EV_TX_UNDERRUN`. A poll that finds the tap behind its clock moves the time base on and reports an underrun |
-| End | after the last chunk, the transmitter's tail (the pulse's look-ahead), then `tx_stop` once `now_us` is `tx_delay_us` past the last sample's time; receive starts again and `AIR_EV_TX_DONE` follows |
-| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with argument 1. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed`, `nxdn.tx_failed` and `ysf.tx_failed` |
-
-The board's `now_us` is the sample clock: a board whose output is taken in blocks by another processor counts the
-samples taken, so the tap's time follows what left, not what was written. `tx_delay_us` covers the way from that
-clock to the air (a buffer in the path after it), so `tx_stop` doesn't cut the last symbols.
 
 ## 7. The session
 
