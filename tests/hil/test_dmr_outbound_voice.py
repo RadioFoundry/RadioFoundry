@@ -54,12 +54,16 @@ def _call(slot, start_s, superframes=3, **fields):
 
 def _speech(pytestconfig, calls):
     """Speech in every call (the test voice set's countdown, or --ambe), repeated to its length: the board's own voice
-    frames are all the same, and the HR_C5000 passes on only the first of a run of identical frames"""
+    frames are all the same, and the HR_C5000 passes on only the first of a run of identical frames. TS2 starts half
+    way into it, else two calls in step carry the same frames and the radio drops its slot's copy as a repeat."""
     with open(speech_file(pytestconfig, "--ambe", 9, long=True), "rb") as f:
         frames = f.read()
+    half = len(frames) // 18 * 9
     for c in calls:
         n = 9 * 18 * c["superframes"]
-        c.setdefault("ambe_hex", (frames * (n // len(frames) + 1))[:n].hex())
+        k = half * (c["slot"] - 1)
+        speech = frames[k:] + frames[:k]
+        c.setdefault("ambe_hex", (speech * (n // len(speech) + 1))[:n].hex())
 
 
 def _records(job):
@@ -354,8 +358,8 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
 
 
 def _rejoined(d, joined, left):
-    """The call went on after the change: joined from its embedded LC within JOIN_S and the rest of it played (two
-    superframes' margin for the join and the job's start time)."""
+    """The call went on after the change: joined from its embedded LC within JOIN_S and the rest of it played (four
+    superframes' margin, 24 bursts or 1.44 s, about JOIN_S: the bursts lost before the join)."""
     assert joined is not None and joined <= JOIN_S, f"joined {joined} s after the change: {d}"
     assert d["call.rx_late_entries"] == 1 and d["call.rx_voice_bursts"] >= left - 24, (d, round(left))
 
