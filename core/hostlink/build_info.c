@@ -26,7 +26,7 @@ const char *build_start_now(void) { return lang_code(lang_find(0)); }
 
 // The air-framed modes, each only where the board runs it (build_modes_now)
 #if CONFIG_P25_TRUNK
-#define P25_FEATURES	"P25,P25_TRUNK,"
+#define P25_FEATURES	"P25,P25_TRUNK,P25_SITE_NAC,"
 #elif CONFIG_P25
 #define P25_FEATURES	"P25,"
 #endif

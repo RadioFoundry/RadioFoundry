@@ -74,8 +74,7 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	errs = p25_nid_get(f->hard, &nac, &duid);
 #if CONFIG_P25_TRUNK
 	if (errs >= 0 && rx->trunk && is_blocks(duid)) {
-		if (rx->nac != P25_NAC_ANY && nac != rx->nac)
-			return 0;
+		// The follower handles a wrong NAC on a control block by hunting again.
 		rx->cur_nac = nac;
 		rx->cur_duid = duid;
 		rx->cur_errs = (int8_t)errs;

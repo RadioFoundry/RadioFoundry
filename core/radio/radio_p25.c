@@ -511,7 +511,7 @@ static bool trunk_send(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx
 
 static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send };	// no fallback yet (p25-trunking.md 7)
 
-// The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
+// The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
 // and a missing unit ID or talk group keep the transmit side off. bad_crc: the channel's Accept invalid CRC
 static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool bad_crc, p25_engine_cfg_t *cfg)
@@ -521,7 +521,6 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	memset(c, 0, sizeof(*c));
 	c->wacn = l->sys.wacn;		// the codeplug's "any" values are the follower's
 	c->sysid = l->sys.sysid;
-	c->nac = l->sys.cc_nac;
 	if (l->sys.options & P25_TSYS_SKIP_ENC)
 		c->flags |= P25_FOLLOW_SKIP_ENC;
 	if (l->sys.options & P25_TSYS_PLAN_ONLY)
@@ -539,7 +538,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	c->ncc = l->ctl_count;
 	for (uint8_t i = 0; i < l->ctl_count; i++)
 		t->cc[i] = (p25_follow_cc_t){ .hz = l->ctl[i].rx_hz, .tx_hz = l->ctl[i].tx_hz, .chan = l->ctl[i].chan,
-					      .site = l->ctl_site[i] };
+					      .nac = l->ctl[i].site_nac };
 	c->cc = t->cc;
 	c->iden_set = l->iden_set;
 	for (uint8_t i = 0; i < P25_FOLLOW_IDENS; i++)
@@ -560,7 +559,6 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->silence = SILENCE;
-	cfg->rx_nac = cfg->tx_nac = l->sys.cc_nac;
 	cfg->unit_id = c->unit_id;
 	talk_lc(&cfg->tx_lc, false, l->talk_group);
 	cfg->trunk = true;
@@ -656,9 +654,10 @@ static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, boo
 {
 	p25_p2_t *p = &m->p2;
 	p25_engine_hooks_t hooks;
-	const p25_follow_view_t *v = &tview.v;
+	// A grant can follow the identity in the same tick. The follower waits for retuned before taking more units.
+	const p25_follow_view_t *v = &m->trunk.f.view;
 	p25p2_sys_t sys = { v->wacn, v->sysid, v->nac };
-	bool known = v->wacn <= 0xFFFFFu && v->sysid <= 0xFFFu && v->nac != 0 && v->nac != P25_NAC_ANY;
+	bool known = v->wacn <= 0xFFFFFu && v->sysid <= 0xFFFu && v->nac != P25_NAC_ANY;
 
 	if (from_p2) {
 		hooks = p->hooks;
@@ -809,6 +808,8 @@ static void trunk_service(p25_mem_t *m)
 		uint32_t hz = t->hz;
 		p25_engine_cfg_t c = *engine_cfg(m);
 
+		// Hunt with the programmed site filter. Voice and the return to control use the acquired NAC.
+		c.rx_nac = c.tx_nac = p25_follow_nac(&t->f);
 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
 #if P25_P2_RX
 		// A call on a two-slot carrier: its slot's receiver instead of the Phase 1 engine, opened after the tune
@@ -858,6 +859,13 @@ static void trunk_service(p25_mem_t *m)
 		p2_follow(m, now);
 #endif
 	p25_follow_tick(&t->f, now);
+	// A wildcard acquires without a retune. Lock both directions before sending any control burst.
+	if (!t->f.tuning && t->f.view.state == P25_FOLLOW_CONTROL && m->eng.cfg.rx_nac == P25_NAC_ANY) {
+		p25_engine_cfg_t c = m->eng.cfg;
+
+		c.rx_nac = c.tx_nac = t->f.view.nac;
+		p25_engine_set(&m->eng, &c);
+	}
 	leave(&t->in_radio);
 	// The copy other tasks read (radio_p25_trunk_view); the provider's task may be writing the follower's view, which
 	// p25_follow_view waits out
@@ -977,17 +985,6 @@ uint32_t radio_p25_trunk_burst_hz(void)
 	return t->burst_done != t->burst_want ? t->burst_hz : 0;
 }
 
-// The NAC we send: the system's, or the one the control channel was heard on where the system's is any
-static void trunk_tx_nac(p25_mem_t *m)
-{
-	if (m->eng.cfg.tx_nac == P25_NAC_ANY && tview.v.nac != 0 && tview.v.nac != P25_NAC_ANY) {
-		p25_engine_cfg_t c = m->eng.cfg;
-
-		c.tx_nac = tview.v.nac;
-		p25_engine_set(&m->eng, &c);
-	}
-}
-
 bool radio_p25_trunk_burst_start(void)
 {
 	p25_trunk_t *t;
@@ -1004,8 +1001,7 @@ bool radio_p25_trunk_burst_start(void)
 #endif
 	want = t->burst_want;
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
-	trunk_tx_nac(mem);
-	bool ok = p25_engine_tx_burst(&mem->eng, t->burst);
+	bool ok = mem->eng.cfg.tx_nac != P25_NAC_ANY && p25_engine_tx_burst(&mem->eng, t->burst);
 	t->burst_done = want;
 	if (ok)
 		stats.trunk_bursts++;
@@ -1085,6 +1081,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		memset(&tview, 0, sizeof(tview));
 		// Before the engine: its first unit may come at once. Its first tune is carried out below
 		p25_follow_begin(&t->f, &t->cfg, &follow_hooks, t, hal_millis());
+		cfg.rx_nac = cfg.tx_nac = p25_follow_nac(&t->f);
 	}
 #endif
 	if (!p25_engine_begin(&mem->eng, board.air, &cfg, hooks, NULL)) {
@@ -1344,12 +1341,8 @@ bool radio_p25_tx_prepare(void)
 	}
 #if CONFIG_P25_TRUNK
 	// On a trunked channel only on the voice channel granted to us
-	if (trunk) {
-		if (tview.v.req != P25_REQ_TALK || tview.v.reg == P25_REG_BLOCKED) {
-			return false;
-		}
-		trunk_tx_nac(mem);
-	}
+	if (trunk && (tview.v.req != P25_REQ_TALK || tview.v.reg == P25_REG_BLOCKED || mem->eng.cfg.tx_nac == P25_NAC_ANY))
+		return false;
 #endif
 	if (!p25_engine_tx_prepare(&mem->eng)) {
 		return false;

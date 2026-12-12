@@ -108,8 +108,8 @@ static void test_vectors(void)
 #if CONFIG_P25_TRUNK
 		} else if (strcmp(w[0], "p25tsys") == 0) {
 			p25_tsys_t s;
-			p25_tsys_decode(b, unhex(w[1], b, sizeof b), &s);
-			CHECK(s.wacn == h(w[2]) && s.sysid == h(w[3]) && s.cc_nac == h(w[4]) && s.options == h(w[5]) &&
+			uint16_t legacy = p25_tsys_decode(b, unhex(w[1], b, sizeof b), &s);
+			CHECK(s.wacn == h(w[2]) && s.sysid == h(w[3]) && legacy == h(w[4]) && s.options == h(w[5]) &&
 			      s.hold_s == h(w[6]) && (uint8_t)s.roam_dbm == h(w[7]));
 		} else if (strcmp(w[0], "p25iden") == 0) {
 			p25_iden_t i;
@@ -316,7 +316,7 @@ static void test_trunk_load(void)
 	hd[11] = (uint8_t)(fbc >> 8);
 	memset(&hd[12], 0xFF, CODEPLUG_NAME_LEN);
 	memcpy(&hd[12], "County", 6);
-	p25_tsys_t s = { 0xBEE00, 0x3A1, P25_NAC_ANY, P25_TSYS_SKIP_ENC, 3, -95 };
+	p25_tsys_t s = { 0xBEE00, 0x3A1, P25_TSYS_SKIP_ENC, 3, -95 };
 	uint8_t blk[P25_CP_TSYS_LEN];
 	p25_tsys_encode(&s, blk);
 	put(CODEPLUG_KEY_SYSTEM + 2, hd, sizeof hd, blk, sizeof blk);
@@ -354,10 +354,11 @@ static void test_trunk_load(void)
 
 	static p25_trunk_cfg_t cfg;
 	CHECK(p25_trunk_load(21, &c, &cfg));
-	CHECK(cfg.sys.wacn == 0xBEE00 && cfg.sys.sysid == 0x3A1 && cfg.sys.cc_nac == P25_NAC_ANY && cfg.sys.hold_s == 3);
+	CHECK(cfg.sys.wacn == 0xBEE00 && cfg.sys.sysid == 0x3A1 && cfg.sys.hold_s == 3);
 	CHECK(cfg.sys.options == P25_TSYS_SKIP_ENC && cfg.sys.roam_dbm == -95 && cfg.listen_only && cfg.unit_id == 0x115);
 	CHECK(cfg.ctl_count == 3 && cfg.ctl[0].rx_hz == 851012500 && cfg.ctl[1].rx_hz == 851025000 &&
 	      cfg.ctl[2].rx_hz == 851500000 && cfg.ctl_site[2] == 1);
+	CHECK(cfg.ctl[0].site_nac == P25_NAC_ANY && cfg.ctl[2].site_nac == P25_NAC_ANY);
 	CHECK(cfg.iden_set == 0x0009 && cfg.iden[0].tx_offset_hz == -45000000 && cfg.iden[3].type == P25_IDEN_TDMA &&
 	      cfg.iden[3].slots == 2);
 	CHECK(cfg.follow_all && cfg.talk_group == P25_CP_TG_DEFAULT && cfg.fallback == 20);
@@ -372,12 +373,47 @@ static void test_trunk_load(void)
 	CHECK(codeplug_set_channel(20, &fb));
 	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.fallback == 0);
 
+	// Old system NAC, before the editor migrates it. Both channels of site 0 change together.
+	blk[5] = 0x23;
+	blk[6] = 0x81;
+	put(CODEPLUG_KEY_SYSTEM + 2, hd, sizeof hd, blk, sizeof blk);
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl[0].site_nac == 0x123 && cfg.ctl[2].site_nac == 0x123);
+	uint8_t site[4] = { 1, 4, 0x56, 0x84 };
+	sh[2] = 0;
+	put(CODEPLUG_KEY_SYS_CHAN, sh, 4, site, sizeof site);
+	// An obsolete control channel suffix cannot override the site.
+	uint8_t ch[4] = { 2, CODEPLUG_ENTRY_CHANNEL, 0, CODEPLUG_ENTRY_CONTROL };
+	uint8_t ctl[12] = { 4, 0x10, [10] = 0x7E, 0x8F };
+	put(CODEPLUG_KEY_SYS_CHAN + 4, ch, 4, ctl, sizeof ctl);
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl[0].site_nac == 0x456 && cfg.ctl[1].site_nac == 0x456 &&
+	      cfg.ctl[2].site_nac == 0x123);
+	site[2] = 0;
+	site[3] = 0x80;
+	put(CODEPLUG_KEY_SYS_CHAN, sh, 4, site, sizeof site);
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl[0].site_nac == 0 && cfg.ctl[1].site_nac == 0);
+	site[2] = 0x7E;
+	site[3] = 0x8F;
+	put(CODEPLUG_KEY_SYS_CHAN, sh, 4, site, sizeof site);
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl[0].site_nac == P25_NAC_ANY && cfg.ctl[1].site_nac == P25_NAC_ANY);
+	// A partial field, a reserved bit or a repeater NAC leaves the old filter alone.
+	put(CODEPLUG_KEY_SYS_CHAN, sh, 4, site, 3);
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl[0].site_nac == 0x123);
+	site[3] = 0x90;
+	put(CODEPLUG_KEY_SYS_CHAN, sh, 4, site, sizeof site);
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl[0].site_nac == 0x123);
+	site[2] = 0x7F;
+	site[3] = 0x8F;
+	put(CODEPLUG_KEY_SYS_CHAN, sh, 4, site, sizeof site);
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl[0].site_nac == 0x123);
+	p25_tsys_encode(&cfg.sys, blk);
+	CHECK(blk[5] == 0 && blk[6] == 0);
+
 	// A zeroed system block: any identity, any NAC, the radio's defaults; the system's transmit side allowed
 	memset(blk, 0, sizeof blk);
 	hd[1] = CODEPLUG_SYS_TX;
 	hd[4] = hd[5] = 0;
 	put(CODEPLUG_KEY_SYSTEM + 2, hd, sizeof hd, blk, 0);
-	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.sys.wacn == 0 && cfg.sys.cc_nac == P25_NAC_ANY && !cfg.listen_only);
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.sys.wacn == 0 && cfg.ctl[0].site_nac == P25_NAC_ANY && !cfg.listen_only);
 	CHECK(cfg.unit_id == 1234567);
 	// No system: no set-up
 	CHECK(codeplug_kv_remove(CODEPLUG_KEY_SYSTEM + 2));

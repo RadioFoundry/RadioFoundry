@@ -109,7 +109,7 @@ The type's block:
 |---|---|---|
 | 0 | 3 | WACN, bits 19-0; 0xFFFFFF = any |
 | 3 | 2 | System ID, bits 11-0; 0xFFFF = any |
-| 5 | 2 | Control channel NAC: bit 15 set = bits 11-0 hold it; clear = any |
+| 5 | 2 | Reserved, write zero. Older files store a system NAC here (3.2). |
 | 7 | 1 | Options: bit 0 skip encrypted calls; bit 1 use only the programmed channel plan (don't learn it from the control channel); bit 2 don't register or affiliate (PTT asks for a voice channel at once). Bits 3-7: 0 |
 | 8 | 1 | Hold time on the voice channel after a call in seconds, 0 = none (back to the control channel at once) |
 | 9 | 1 | Change site below this dBm (signed; 0 = the radio's roaming threshold) |
@@ -120,14 +120,30 @@ Authentication and traffic keys are appended later; keys use the traffic key fam
 ### 3.1 Sites
 
 Generic entries ([channel-modes.md](channel-modes.md) 7.2) of class 1, one per site; the group is the site's number
-in the system (0-254). Body: RFSS (1), site (1), 0xFF = not known. Both are for display and roaming only.
+in the system (0-254). Body: RFSS (1), site (1), 0xFF = not known. An optional two-byte NAC follows at offset 2.
+
+A site has one NAC for all its control and traffic channels. The little-endian field at offset 2 uses
+bit 15 for presence, bits 14–12 zero and bits 11–0 for the NAC. `0x8000` selects NAC 000. An absent field
+or `0x8F7E` allows the radio to search for any NAC. F7F is reserved for fixed stations. After acquisition
+the radio uses the NAC received at the site ([p25-trunking.md](p25-trunking.md) 6).
 
 ### 3.2 Control channels
 
-Entries of class 0, flag bit 0 set, group = the site's. Entry order is the hunt order: the first is the primary.
-Body: the channel number (2: identifier in bits 15-12, channel in bits 11-0; 0 = given by frequency only), RX Hz (4),
-TX Hz (4: the inbound frequency where the radio sends its requests; 0 = from the channel number and the identifier's
-transmit offset).
+Entries of class 0, flag bit 0 set, group = the site's local number. The broadcast site ID does not
+select the row. Entry order is the hunt order, primary first. Body: channel number (2: identifier in bits
+15–12, channel in bits 11–0, 0 = frequency only), RX Hz (4), TX Hz (4: inbound frequency for requests,
+0 = from the channel number and the identifier's transmit offset). The channel carries no NAC.
+
+**Older codeplugs.** Firmware can still read the old system field at offset 5 for channels without a
+programmed site NAC. Bit 15 marks a fixed NAC in bits 11–0. Firmware reports `P25_SITE_NAC` when it
+supports site NACs. Loading a system on the radio does not rewrite it.
+
+On import the Codeplug Editor moves the old system NAC to the sites, creating missing site rows for
+control channels. It also accepts a former control channel NAC at offset 10 in the same two-byte format.
+Each channel contributes its previous effective value (channel, site, system, then any). An explicit
+site value and all its channels must agree. Conflicts and invalid values need a choice in the editor.
+Saving clears the old system field and removes the recognized channel field, leaving any later bytes
+at their original offsets. The settings area version and the five identity bytes stay the same.
 
 ### 3.3 Channel identifier plan
 

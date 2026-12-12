@@ -74,21 +74,23 @@ bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 typedef struct {
 	uint32_t wacn;		// P25_CP_WACN_ANY: any
 	uint16_t sysid;		// P25_CP_SYSID_ANY: any
-	uint16_t cc_nac;	// P25_NAC_ANY: any
 	uint8_t options;
 	uint8_t hold_s;		// 0 = no hold
 	int8_t roam_dbm;	// 0 = the radio's
 } p25_tsys_t;
-void p25_tsys_decode(const uint8_t *b, int len, p25_tsys_t *out);
+// Returns the old system NAC for unmigrated codeplugs. New records leave those two bytes clear.
+uint16_t p25_tsys_decode(const uint8_t *b, int len, p25_tsys_t *out);
 void p25_tsys_encode(const p25_tsys_t *s, uint8_t out[P25_CP_TSYS_LEN]);
 
 // A site entry's body (3.1), a control channel's (3.2) and an identifier plan row's (3.3)
 #define P25_CP_UNKNOWN		0xFFu
 typedef struct {
 	uint8_t rfss, site;	// P25_CP_UNKNOWN: not known
+	uint16_t nac;		// UINT16_MAX: inherit
 } p25_site_t;
 typedef struct {
 	uint16_t chan;		// identifier << 12 | channel, 0 = by frequency only
+	uint16_t site_nac;	// set by p25_trunk_load, never stored on the channel
 	uint32_t rx_hz, tx_hz;
 } p25_ctl_t;
 #define P25_CP_IDEN_LEN		18u
