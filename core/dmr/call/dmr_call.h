@@ -178,7 +178,7 @@ typedef struct {
 	uint8_t pi_alg;		// in the DMRA layout (alg, 0x10, key ID, MI, 3 octets): the algorithm ID
 	uint8_t pi_key;		// ... the key ID
 	uint32_t pi_mi;		// ... and the message indicator
-	char alias[DMR_TA_TEXT_MAX + 1];	// talker alias so far, "" if none
+	char alias[DMR_TA_TEXT_BYTES_MAX + 1];	// talker alias so far, UTF-8, "" if none
 	bool alias_complete;
 	bool gps_valid;		// a GPS Info LC was heard from this talker (CONFIG_DMR_GPS)
 	dmr_gps_t gps;		// ... its position and error code

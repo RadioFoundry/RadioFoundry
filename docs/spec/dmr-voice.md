@@ -166,8 +166,11 @@ channel it stopped on is the one copied).
 ## 3. Talker alias
 
 Receive: header (FLCO 4) and blocks 1-3 (FLCO 5-7) in the embedded LC, in any order, all four formats. 7-bit text
-starts at the header's first data bit; ISO 8-bit, UTF-8 and UTF-16 (big endian) at its second. Characters outside
-printable ASCII show as one `?` each (a UTF-8 multi-byte sequence or a UTF-16 surrogate pair is one character). The
+starts at the header's first data bit; ISO 8-bit, UTF-8 and UTF-16 (big endian) at its second. UTF-8 and
+UTF-16 aliases are decoded to UTF-8 text and kept: a UTF-8 multi-byte sequence or a UTF-16 surrogate pair is one
+character. An undecodable sequence shows as one `?` for that sequence only; ISO 8-bit keeps its printable Latin-1
+bytes. With `LANG_ZH` a character in the CJK table renders, one outside it draws a box; without it, a Chinese alias
+draws as boxes. The
 announced length counts characters, but some senders count UTF-8 bytes or overstate it, so an alias also counts as
 complete at the first zero character (padding) or once all four parts are in. A different header (format or length)
 starts a new alias; a new talker resets it.
