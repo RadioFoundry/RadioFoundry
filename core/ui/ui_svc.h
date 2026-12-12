@@ -474,6 +474,7 @@ typedef enum {
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
 	UI_SET_HANDSET_SPK,
+	UI_SET_TIME_ZONE,	// the local time's offset from UTC, minutes, -720..840 in 30 (settings_t.cp_flags, settings_tz_min)
 	UI_SET_COUNT
 } ui_setting_t;
 
