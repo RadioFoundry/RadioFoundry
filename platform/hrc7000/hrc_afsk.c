@@ -81,6 +81,7 @@ void hrc_afsk_attach(hrc7000_t *m, const hrc_afsk_board_t *b)
 {
 	modem = m;
 	hooks = b;
+	hrc_fm_rx_listen_hook(b->listen);
 }
 
 // The FIFO to the modulator: speaker PCM held off it first, so no beep chunk lands between the tones
@@ -143,39 +144,10 @@ static void tx_stop(void)
 	}
 }
 
-#if CONFIG_APRS_RX && CONFIG_DMR
-static bool rx_start(void)
-{
-	if (hooks->listen != NULL) {
-		hooks->listen(true);
-	}
-	if (!hrc_fm_rx_start()) {
-		if (hooks->listen != NULL) {
-			hooks->listen(false);
-		}
-		return false;
-	}
-	return true;
-}
-
-static void rx_stop(void)
-{
-	hrc_fm_rx_stop();
-	if (hooks->listen != NULL) {
-		hooks->listen(false);
-	}
-}
-#endif
-
 const hal_afsk_t hrc_afsk = {
 	.tx_start = tx_start,
 	.tx_busy = tx_busy,
 	.tx_stop = tx_stop,
-#if CONFIG_APRS_RX && CONFIG_DMR
-	.rx_rate_hz = HRC7000_FM_RX_RATE,
-	.rx_start = rx_start,
-	.rx_read = hrc_fm_rx_read,
-	.rx_stop = rx_stop,
-#endif
+	HRC_FM_RX_AFSK,
 };
 #endif

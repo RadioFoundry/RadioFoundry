@@ -172,7 +172,7 @@ static uint8_t act_list(uint8_t *out)
 			out[n++] = A_POLL;	// short data polling: a trunked system's service (dmr-trunking.md 7.6)
 #endif
 	}
-	if (ui_view()->temporary)
+	if (ui_view()->temp != 0)	// talkaround and reverse are never saved: alone, nothing to save
 		out[n++] = A_SAVE_CHANNEL;
 	return n;
 }
@@ -459,7 +459,7 @@ static void compose_item(uint16_t i, ui_item_t *it)
 	}
 }
 
-static void send_text(const char *text, bool aprs, int reply_index)
+static void send_text(const char *text, bool aprs, int reply_id)
 {
 	static char msg[40];
 	char name[24];
@@ -480,7 +480,7 @@ static void send_text(const char *text, bool aprs, int reply_index)
 	if (!aprs && !data_ready(true, msg, sizeof msg))
 		return;	// the channel changed since the message was opened
 	bool sent = aprs ? ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags) :
-		reply_index >= 0 ? ui_svc_msg_reply((uint16_t)reply_index, text) :
+		reply_id >= 0 ? ui_svc_msg_reply((uint16_t)reply_id, text) :
 		ui_svc_msg_send(ui_target.id, ui_target.group, text);
 	if (!sent) {
 		ui_toast(TR(MSG_TOAST_SEND_FAILED, "Couldn't send: try again"));
@@ -757,6 +757,7 @@ static bool text_page_key(const input_event_t *ev, uint16_t *first, uint16_t max
 #define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG)))
 _Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
 	       "an inbox index must stay under the arg's flag bits");
+_Static_assert(DMR_DATA_INBOX_ID_MAX < MSG_LONG_ARG, "a DMR inbox ID must stay under the arg's flag bits");
 
 static bool aprs_new_available(void)
 {
@@ -856,20 +857,24 @@ static void msgs_select(uint16_t i, bool hold)
 	else {
 		bool aprs;
 		uint16_t index;
-		if (msg_row(i, &aprs, &index))
-			ui_push(SCR_MESSAGE, aprs ? (uint16_t)(MSG_APRS_ARG | index) : index);
+		if (msg_row(i, &aprs, &index)) {
+			uint16_t arg = aprs ? (uint16_t)(MSG_APRS_ARG | index) : ui_svc_msg_get(index, NULL);
+			if (arg != 0)
+				ui_push(SCR_MESSAGE, arg);
+		}
 	}
 }
 
-static void msg_target_of(uint16_t i, ui_target_t *t)
+static bool msg_target_of(uint16_t id, ui_target_t *t)
 {
 	ui_msg_t m;
 	memset(t, 0, sizeof *t);
-	if (ui_svc_msg_get(i, &m)) {
-		t->id = m.src;
-		strcpy(t->name, m.name);
-		t->saved = m.name[0] != 0;
-	}
+	if (ui_svc_msg_find(id, &m, false) < 0)
+		return false;
+	t->id = m.src;
+	strcpy(t->name, m.name);
+	t->saved = m.name[0] != 0;
+	return true;
 }
 
 static void msgs_context(uint16_t i)
@@ -885,8 +890,9 @@ static void msgs_context(uint16_t i)
 		return;
 	}
 	ui_target_t t;
-	msg_target_of(index, &t);
-	ui_open_actions(&t);
+	uint16_t id = ui_svc_msg_get(index, NULL);
+	if (id != 0 && msg_target_of(id, &t))
+		ui_open_actions(&t);
 }
 
 static const ui_scr_def_t messages_screen = {
@@ -902,8 +908,8 @@ static const ui_scr_def_t messages_screen = {
 enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT };
 
 static bool message_aprs(void) { return (ui_frame()->arg & MSG_APRS_ARG) != 0; }
-static uint16_t message_index(void) { return MSG_INDEX(ui_frame()->arg); }
-static uint8_t message_aprs_index(void) { return (uint8_t)message_index(); }
+static uint16_t message_id(void) { return MSG_INDEX(ui_frame()->arg); }
+static uint8_t message_aprs_index(void) { return (uint8_t)message_id(); }
 
 static const char *msg_title(void);
 static const char *msg_body(void);
@@ -921,7 +927,7 @@ static void msg_enter(void)
 		aprs_msg_t m;
 		(void)ui_svc_aprs_msg(message_aprs_index(), &m, true);
 	} else {
-		ui_svc_msg_read(message_index());
+		(void)ui_svc_msg_find(message_id(), NULL, true);
 	}
 	ui_list_t l;
 	memset(&l, 0, sizeof l);
@@ -957,8 +963,10 @@ static void msg_select(uint16_t i, bool hold)
 		return;
 	}
 	i = a;
-	if (!message_aprs())
-		msg_target_of(message_index(), &ui_target);
+	if (!message_aprs() && i != MV_DELETE && !msg_target_of(message_id(), &ui_target)) {
+		ui_toast(TR(MSG_TOAST_DELETED, "Message deleted"));
+		return;
+	}
 	switch (i) {
 	case MV_REPLY_OK:
 	case MV_REPLY_WAY:
@@ -970,22 +978,24 @@ static void msg_select(uint16_t i, bool hold)
 				send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), true, -1);
 			}
 		} else {
-			send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), false, message_index());
+			send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), false, message_id());
 		}
 		break;
 	case MV_CALL:
 		if (!message_aprs())
 			ui_talk(&ui_target, false);
 		break;
-	case MV_DELETE:
-		if (message_aprs() ? ui_svc_aprs_msg_delete(message_aprs_index()) :
-		    ui_svc_msg_delete(message_index())) {
+	case MV_DELETE: {
+		bool deleted = message_aprs() ? ui_svc_aprs_msg_delete(message_aprs_index()) :
+			ui_svc_msg_delete(message_id());
+		if (deleted || (!message_aprs() && ui_svc_msg_find(message_id(), NULL, false) < 0)) {
 			ui_pop();
 			ui_toast(TR(MSG_TOAST_DELETED, "Message deleted"));
 		} else {
 			ui_toast(TR(MSG_TOAST_DELETE_FAILED, "Couldn't delete: try again"));
 		}
 		break;
+	}
 	default:
 		break;
 	}
@@ -996,8 +1006,7 @@ static bool msg_target(uint16_t i, ui_target_t *t)
 	(void)i;
 	if (message_aprs())
 		return false;
-	msg_target_of(message_index(), t);
-	return t->id != 0;
+	return msg_target_of(message_id(), t) && t->id != 0;
 }
 
 static void msg_context(uint16_t i)
@@ -1009,8 +1018,8 @@ static void msg_context(uint16_t i)
 			ui_aprs_compose(m.from);
 	} else {
 		ui_target_t t;
-		msg_target_of(message_index(), &t);
-		ui_open_actions(&t);
+		if (msg_target_of(message_id(), &t))
+			ui_open_actions(&t);
 	}
 }
 
@@ -1021,8 +1030,11 @@ static const char *msg_title(void)
 	sb_init(&b, t, sizeof t);
 	uint16_t row = 0, index;
 	bool aprs;
+	int selected = message_aprs() ? message_aprs_index() : ui_svc_msg_find(message_id(), NULL, false);
+	if (selected < 0)
+		return TR(MSG_TOAST_DELETED, "Message deleted");
 	while (msg_row(row, &aprs, &index) &&
-	       (aprs != message_aprs() || index != message_index()))
+	       (aprs != message_aprs() || index != (uint16_t)selected))
 		row++;
 	sb_u32(&b, row + 1u, 1);
 	sb_str(&b, TR(PART_OF, " of "));
@@ -1047,7 +1059,7 @@ static const char *msg_body(void)
 		return message_buffer;
 	}
 	ui_msg_t m;
-	if (!ui_svc_msg_get(message_index(), &m))
+	if (ui_svc_msg_find(message_id(), &m, false) < 0)
 		return TR(MSG_TOAST_DELETED, "Message deleted");
 	// "From Joe Smith, 2m ago" (the ID where there is no name; # gives the station's actions), then the text
 	sbuf_t b;
@@ -2125,10 +2137,11 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 #if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
-// c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
-// or the pause moves on. In 123 a digit types itself, as a held digit does
+// c); 1 cycles punctuation and 0 a space, 0 and a few signs (+, 0 and a few signs where * is the space). The same key
+// within 1 s takes the next one, another key or the pause moves on. In 123 a digit types itself, as a held digit does
 // in any mode. # cycles ABC -> 123 -> abc. BACK deletes the last character and leaves once the field is empty, without
-// a change (the phone convention; the one exception to P4, principles 4); * or Left delete too. OK keeps. Without a
+// a change (the phone convention; the one exception to P4, principles 4); * or Left delete too (* types a space where
+// board.text_star_space says so; held, it still deletes). OK keeps. Without a
 // keypad Up / Down step the last character (down past the space deletes it), OK adds one and long OK keeps
 
 #define TEXT_MULTI_MS	1000u
@@ -2332,7 +2345,8 @@ static bool text_key_fn(const input_event_t *ev)
 	uint32_t now = hal_millis();
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
 		int8_t k = (int8_t)(ev->action - ACT_DIGIT_0);
-		const char *set = keys[k];
+		// The AnyTone keypad prints + on 0 and the space on * (board.text_star_space): 0 starts at +
+		const char *set = k == 0 && board.text_star_space ? "+0#*" : keys[k];
 		if (text_mode == TEXT_DIGITS || ev->gesture == GESTURE_LONG) {
 			text_append((char)('0' + k));	// 123, or a held digit: the digit itself
 			text_key = -1;
@@ -2375,6 +2389,12 @@ static bool text_key_fn(const input_event_t *ev)
 	}
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && text_len == 0) {
 		ui_pop();	// an empty field: BACK leaves, the name as it was
+		return true;
+	}
+	if (board.text_star_space && ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS) {
+		text_append(' ');	// * is the space bar on this radio (board.text_star_space)
+		text_key = -1;
+		ui_dirty();
 		return true;
 	}
 	if (((ev->action == ACT_BACK || ev->action == ACT_NAV_LEFT) && ev->gesture == GESTURE_PRESS) ||
@@ -5642,7 +5662,7 @@ static const ui_scr_def_t about_screen = {
 #if CONFIG_BACKLIGHT_TEST
 // A bench tool (docs/testing/backlight-curve.md), so its text is untranslated. OK steps through the pages the board
 // has; each draws the boot splash with its reading.
-// 1, the PWM compare value (the board's raw hooks): the knob steps 1; Up / Down 1 on a knob with end stops, else 50;
+// 1, the board's raw duty setting (its raw hooks), 0 off to backlight_raw_max full: the knob steps 1; Up / Down 1 on a knob with end stops, else 50;
 //    digits type a value, applied at as many digits as the maximum has (# applies fewer, BACK takes one back); * the
 //    rate; OK held flips to full and back. Shows the duty and the on and off time a period.
 // 2, the brightness, 0-100 % in 10 % steps: kept as the setting on leaving it (10 % for 0).
@@ -5755,7 +5775,7 @@ static void bt_leave(void)
 
 static void bt_draw(void)
 {
-	char a[24], b[24];
+	char a[24], b[32];
 	sbuf_t sa, sb;
 	sb_init(&sa, a, sizeof a);
 	sb_init(&sb, b, sizeof b);
@@ -5768,42 +5788,45 @@ static void bt_draw(void)
 		sb_u32(&sb, bt_hz, 1);
 		sb_str(&sb, " Hz");
 	} else {
-		// "7324 Hz CV 2137" / "52.1% 71.2/65.3us" (on / off time a period); "CV 21_" while typing; "full" held
+		// "52.1% 7324 Hz" / "2137/4096 71.2/65.3us": the duty and rate, then the board's raw setting over its
+		// maximum and the on / off time a period. "213_/4096" while typing; "full" held
 		uint32_t max = bt_disp()->backlight_raw_max;
 		uint16_t raw = bt_full ? (uint16_t)max : bt_raw;
-		if (bt_hz != 0) {
-			sb_u32(&sa, bt_hz, 1);
-			sb_str(&sa, " Hz ");
-		}
-		sb_str(&sa, "CV ");
-		if (bt_ndig != 0) {
-			sb_u32(&sa, bt_typed, bt_ndig);
-			sb_chr(&sa, '_');
-		} else {
-			sb_u32(&sa, raw, 1);
-		}
 		if (bt_full) {
-			sb_str(&sb, "full");
+			sb_str(&sa, "full");
 		} else {
 			uint32_t pm = (uint32_t)raw * 1000u / max;	// duty, 0.1 %
-			sb_u32(&sb, pm / 10u, 1);
+			sb_u32(&sa, pm / 10u, 1);
+			sb_chr(&sa, '.');
+			sb_u32(&sa, pm % 10u, 1);
+			sb_chr(&sa, '%');
+		}
+		if (bt_hz != 0) {
+			sb_chr(&sa, ' ');
+			sb_u32(&sa, bt_hz, 1);
+			sb_str(&sa, " Hz");
+		}
+		if (bt_ndig != 0) {
+			sb_u32(&sb, bt_typed, bt_ndig);
+			sb_chr(&sb, '_');
+		} else {
+			sb_u32(&sb, raw, 1);
+		}
+		sb_chr(&sb, '/');
+		sb_u32(&sb, max, 1);
+		if (bt_hz != 0 && bt_ndig == 0 && !bt_full) {
+			uint32_t period = 1000000000u / bt_hz;	// ns
+			uint32_t on = (uint32_t)((uint64_t)raw * 1000000000u / ((uint64_t)bt_hz * max));
+			uint32_t off = period > on ? period - on : 0;
+			sb_chr(&sb, ' ');
+			sb_u32(&sb, on / 1000u, 1);
 			sb_chr(&sb, '.');
-			sb_u32(&sb, pm % 10u, 1);
-			sb_chr(&sb, '%');
-			if (bt_hz != 0) {
-				uint32_t period = 1000000000u / bt_hz;	// ns
-				uint32_t on = (uint32_t)((uint64_t)raw * 1000000000u / ((uint64_t)bt_hz * max));
-				uint32_t off = period > on ? period - on : 0;
-				sb_chr(&sb, ' ');
-				sb_u32(&sb, on / 1000u, 1);
-				sb_chr(&sb, '.');
-				sb_u32(&sb, on % 1000u / 100u, 1);
-				sb_chr(&sb, '/');
-				sb_u32(&sb, off / 1000u, 1);
-				sb_chr(&sb, '.');
-				sb_u32(&sb, off % 1000u / 100u, 1);
-				sb_str(&sb, "us");
-			}
+			sb_u32(&sb, on % 1000u / 100u, 1);
+			sb_chr(&sb, '/');
+			sb_u32(&sb, off / 1000u, 1);
+			sb_chr(&sb, '.');
+			sb_u32(&sb, off % 1000u / 100u, 1);
+			sb_str(&sb, "us");
 		}
 	}
 	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
@@ -6643,6 +6666,7 @@ static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 
 // emergency is hold to activate, so a long press only
 static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITOR, KEYFN_TALK_TARGET, KEYFN_POWER,
 					 KEYFN_ZONE_UP, KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
+					 KEYFN_SPLIT,
 					 KEYFN_KEY_LOCK,
 					 KEYFN_HOME_ZONE,
 #if CONFIG_FM_TX_TONES
@@ -6664,6 +6688,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 					TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
 					     TRN(KEYFN_VALUE_SCAN_SKIP, "Scan skip"), TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
+					     TRN(KEYFN_VALUE_TALKAROUND, "Talkaround/Rev"),
 					     TRN(WORD_KEY_LOCK, "Key lock"), TRN(KEYFN_VALUE_HOME_ZONE, "Home zone"),
 #if CONFIG_FM_TX_TONES
 					     TRN(WORD_TONE_BURST, "Tone burst"),
@@ -6682,6 +6707,7 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
+					KEYFN_SPLIT,
 #if CONFIG_DMR_EMERGENCY
 					KEYFN_EMERGENCY,
 #endif
@@ -6701,6 +6727,7 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 					    TRN(KEYFN_VALUE_NEXT_ZONE, "Next zone"),
 					TRN(KEYFN_VALUE_PREV_ZONE, "Prev zone"), TRN(WORD_SCAN, "Scan"),
 					TRN(KEYFN_VALUE_SCAN_SKIP, "Scan skip"), TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
+					TRN(KEYFN_VALUE_TALKAROUND, "Talkaround/Rev"),
 #if CONFIG_DMR_EMERGENCY
 					    TRN(TITLE_EMERGENCY, "Emergency"),
 #endif
@@ -6871,6 +6898,9 @@ static const set_item_t s_talk[] = {
 	NUMBER(TRN(SET_LABEL_REPLY_WINDOW, "Reply window"), NULL, UI_SET_REPLY_S, 0, 30, 1, " s"),
 	LIST(TRN(SET_LABEL_TX_TIMEOUT, "TX timeout"), "TOT", UI_SET_TOT_S, v_tot, n_tot),
 	NUMBER(TRN(SET_LABEL_DEFAULT_SQUELCH, "Default squelch"), NULL, UI_SET_SQUELCH, 0, 9, 1, NULL),
+	// The range is the board's levels (set_range): 15 only sizes the row
+	NUMBER(TRN(SET_LABEL_DEFAULT_POWER, "Default power"), "transmit TX power level watts master",
+		UI_SET_MASTER_POWER, 0, 15, 1, NULL),
 #if CONFIG_VFO
 	LIST(TRN(SET_LABEL_VFO_STEP, "VFO step"), "frequency tuning channel spacing", UI_SET_VFO_STEP, v_step, n_step),
 #endif
@@ -6954,6 +6984,9 @@ static const set_item_t s_connections[] = {
 		UI_SET_PC_ENDPOINT),
 	LIST(TRN(SET_LABEL_USB_ADDRESS, "USB address"), "dispatch IP link", UI_SET_USB_FIXED_LINK, v_netlink,
 		n_netlink),
+#endif
+#if CONFIG_BT_PTT
+	TOGGLE(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob", UI_SET_BLUETOOTH),
 #endif
 #if DATA_IDS	// last, so the rows above keep their places
 	ACTION(TRN(SET_ROW_DATA_SERVICES, "Data services"), "ARS registration presence server IP gateway off-net",
@@ -7459,6 +7492,10 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 		sb_i32(&b, v);
 		break;
 	case ST_NUMBER:
+		if (s->id == UI_SET_MASTER_POWER) {	// the level's name on the current channel's band
+			sb_str(&b, ui_power_name((uint8_t)v, ui_view()->ch.tx_hz));
+			break;
+		}
 #if CONFIG_REF_TRIM
 		if (s->id == UI_SET_REF_TRIM) {
 			sb_ppm(&b, v);
@@ -7524,6 +7561,8 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_MESSAGE_TONE:
 		return (feats() & UI_FEAT_SMS) || CONFIG_APRS_AFSK ? NULL :
 			TR(WHY_MESSAGES_NOT_IN_BUILD, "Messages: not in this build");
+	case UI_SET_MASTER_POWER:
+		return board.power_count > 1 ? NULL : TR(SET_WHY_ONE_POWER_LEVEL, "This radio has one power level");
 	case UI_SET_VIBRATE:
 		return feats() & UI_FEAT_VIBRATE ? NULL :
 			TR(SET_WHY_NO_VIBRATION_MOTOR, "This radio has no vibration motor");
@@ -7563,6 +7602,8 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_POS_FORMAT:
 	case UI_SET_POS_SEND_S:
 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
+	case UI_SET_BLUETOOTH:
+		return board_has_bt() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 	case UI_SET_POS_DMR_CALLS:
 		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
 	default:
@@ -7579,7 +7620,10 @@ static void set_range(const set_item_t *s, int32_t *lo, int32_t *hi)
 		*lo = 0;
 		*hi = 65535;
 	}
-
+	if (s->id == UI_SET_MASTER_POWER) {	// the board's levels, lowest first
+		*lo = 0;
+		*hi = board.power_count > 0 ? board.power_count - 1 : 0;
+	}
 }
 
 static void group_item(uint16_t i, ui_item_t *it)

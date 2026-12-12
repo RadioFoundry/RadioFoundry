@@ -51,6 +51,7 @@ enum { MD380_ADC_VOLUME, MD380_ADC_BATTERY, MD380_ADC_MIC, MD380_ADC_RSSI, MD380
 #endif
 	MD380_ADC_COUNT };
 uint16_t md380_adc_raw(uint8_t ch);
+bool md380_adc_peek(uint8_t ch, uint16_t *raw);
 
 // Sub-audio (subtone_md380.c, docs/spec/hardware-md380.md 6.4): software CTCSS / DCS decode from the ADC and PWM encode
 #if CONFIG_SUBTONE
@@ -61,8 +62,9 @@ uint32_t md380_adc_scan_rate_hz(void);
 // for none)
 void md380_subtone_rx_set(const subtone_t *tone);
 bool md380_subtone_rx_match(void);
-// Transmit: send the tone or code as PWM on PC7 until stopped; a none tone sends nothing
-void md380_subtone_tx_start(const subtone_t *tone);
+// Transmit: send the tone or code as PWM on PC7 until stopped, at twice the swing on a wide channel; a none tone sends
+// nothing
+void md380_subtone_tx_start(const subtone_t *tone, bool wide);
 void md380_subtone_tx_stop(void);
 // The DCS turn-off tail in place of the code (on) or the code again (off); false when no DCS is sent
 bool md380_subtone_tx_tail(bool on);
@@ -98,9 +100,13 @@ typedef struct {
 bool md380_cal_load(void);
 // Calibration values at a frequency (Hz); false if no usable calibration is loaded (safe defaults filled)
 bool md380_cal_at(uint32_t hz, md380_cal_point_t *out);
+// A power level's DAC1 drive from a point's two power rows (hardware-md380.md 5.6); levels past the top are the top
+uint16_t md380_cal_level_drive(const md380_cal_point_t *cal, uint8_t level);
 const char *md380_cal_source(void);	// "factory", "factory/grid" (band ends unreadable) or "none"
 const char *md380_cal_why(void);	// why the table was refused, for the diagnostics page
 uint8_t md380_cal_byte(uint16_t offset);
+// The RSSI line's raw ADC reading in dBm (a bench fit, the same for every radio)
+int16_t md380_rssi_dbm(uint16_t raw);
 
 // GPS (gps_md380.c): the module is listened for at start-up (platform/stm32f4/gps_uart/gps_uart.h has the rest)
 void md380_gps_init(void);

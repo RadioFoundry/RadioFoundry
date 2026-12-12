@@ -60,12 +60,21 @@ transmission.
 
 | Buffer | Without the TNC | With the TNC |
 |---|---|---|
-| Queue | 2 frames | 4 frames |
+| Queue | 2 frames in 480 bytes | 4 frames in 1344 bytes |
 | Tones | 512 bytes (4096 symbols, 3.4 s) | 768 bytes (6144 symbols, 5.1 s) |
 | Host output ring | 512 bytes (256 without `PACKET_RX`) | 1024 bytes |
 
 With the TNC, two frames of 256 bytes of information and no digipeaters (274 bytes with the FCS, at most 2630
-symbols stuffed) fit after a 300 ms TXDELAY (360 symbols). A received 256-byte frame escaped is up to 547 bytes.
+symbols stuffed) fit after a 300 ms TXDELAY (360 symbols).
+
+The queue packs its frames in one pool, each behind a header (length, source, tries; with the TNC also the time it
+was queued), so a short frame takes only its own size. Without the TNC the pool holds the longest frame (8
+digipeaters, 256 bytes of information) and one of APRS's messages with a 3-hop path (121 bytes), but not two of the
+longest; with it, four of the longest. A frame the queue has no room for is refused (`packet_send` returns false):
+APRS counts it in `aprs.txq_dropped` (aprs.md 6).
+
+A failed try's wait (`retry_ms`) ends once, at the first poll after it (`packet_poll`); its time is not compared
+again later, where 24.8 days on it would read as still to come.
 
 How a transmission ends (`packet_tx_done`, `packet_tx_result_t`): sent; busy (no clear slot in 10 s); aborted;
 `no_key`, `no_afsk` or `timeout` (the step that failed). A sent frame is dropped. A failed one is kept for another
@@ -165,10 +174,12 @@ away (aprs.md 5.3).
 
 ## 7. Host output
 
-The KISS bytes for the host (`packet_host_output`) come from one ring: received frames as DATA, and APRS's
-SetHardware 'G' lines. It is on while the KISS setting is (`packet_host_set`). A frame that doesn't fit is dropped
-whole and counted in `host_dropped`; the host retries. The host link sends the ring on the serial or UDP port, the
-network services on TCP (`tcp-services.md`).
+The output for the host comes from one ring of frames: received frames as DATA, and APRS's SetHardware 'G' lines. The
+ring holds each frame as it is, behind its 16-bit length; KISS escaping is done on the way out, so a frame takes its
+own size, not up to twice that. It is on while the KISS setting is (`packet_host_set`). A frame that doesn't fit is
+dropped whole and counted in `host_dropped`; the host retries. The host link sends it KISS encoded on the serial or
+UDP port (`packet_host_output`); the network services on TCP take it a whole frame at a time
+(`packet_host_frame_take`, `tcp-services.md`). A frame the host link has begun is finished on the serial port first.
 
 ## 8. Views and locking
 

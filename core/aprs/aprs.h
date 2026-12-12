@@ -118,6 +118,7 @@ typedef struct {
 	uint32_t dmr_sent, dmr_failed;
 	uint32_t rx_frames, rx_bad;	// frames decoded, rejected (RX builds)
 	uint32_t host_in, host_out, host_dropped;	// KISS frames from / to the host, host frames refused
+	uint32_t txq_dropped;	// frames the full RF transmit queue refused (any source; a message waits instead)
 	uint32_t igated, is_to_rf, digi_sent;
 	uint8_t stations, messages, unread;
 	bool rf_active;		// a transmission is under way (on the APRS frequency, or the channel in packet mode)
@@ -137,17 +138,18 @@ typedef struct {
 #endif
 } aprs_view_t;
 
+// Widest members first and the flags in bits: no padding (APRS_STATIONS of them live in aprs_s)
 typedef struct {
-	char call[AX25_CALL_LEN + 4];	// with SSID
 	uint32_t heard_ms;
-	bool direct;		// heard without a digipeater
-	bool has_pos;
 	int32_t lat, lon;
 	uint32_t pos_ms;	// when the position was heard (heard_ms moves on with every packet; the position only with one)
-	char sym_table, sym_code;
 	uint16_t course, speed_kn;
-	uint8_t type;		// aprs_type_t of the last packet
 	uint16_t count;
+	char call[AX25_CALL_LEN + 4];	// with SSID
+	char sym_table, sym_code;
+	uint8_t type;		// aprs_type_t of the last packet
+	bool direct : 1;	// heard without a digipeater
+	bool has_pos : 1;
 	char text[24];		// comment / status (truncated)
 } aprs_station_t;
 

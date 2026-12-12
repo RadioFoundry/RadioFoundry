@@ -608,6 +608,22 @@ static void test_tx_limit(void)
 #endif
 }
 
+// A board whose AFSK isn't ready (tx_ready false: a part fitted without the tone path) is never keyed for a beacon, so
+// no bare carrier; ready again, the beacon goes
+static bool afsk_not_ready(void) { return false; }
+static void test_afsk_not_ready(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	fake_afsk.tx_ready = afsk_not_ready;
+	configure(60, false);
+	run(70u * 1000u);
+	CHECK(hw.tx_calls == 0 && hw.starts == 0 && !hw.keyed && hw.rx_hz == CH_HZ && sm.view.state == RS_IDLE);
+	fake_afsk.tx_ready = NULL;
+	CHECK(wait_start(1, 70000) && hw.tx_hz == APRS_HZ);
+	wait_idle();
+}
+
 static void test_min_interval(void)
 {
 	reset();
@@ -633,6 +649,41 @@ static void test_busy_channel(void)
 	hw.noise_on_aprs = 120;
 	run(20u * 1000u);	// tried again after the retry wait
 	CHECK(hw.starts == 1);
+}
+
+// The wait after a busy or failed try is only for the try that follows it. Its time stamp is not compared again
+// later: half the clock's range on (24.8 days) it would read as still to come, and nothing would be sent
+static void test_retry_wait_uptime(void)
+{
+	// Never a failed try: the stamp is still 0 when the clock passes 2^31 ms
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	CHECK(wait_start(1, 70000));
+	wait_idle();
+	now = 0x80000000u + 1000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+	// A busy try, then the next one sent: 2^31 ms after that wait the gate is open
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(71u * 1000u);
+	aprs_get_view(&v);
+	CHECK(v.rf_busy == 1 && hw.starts == 0);
+	hw.noise_on_aprs = 120;
+	uint32_t t0 = now;
+	CHECK(wait_start(1, 30000));
+	wait_idle();
+	now = t0 + 0x80000000u + 20000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
 }
 
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
@@ -971,6 +1022,47 @@ static void test_host_kiss_nmea(void)
 	run(1000);
 	CHECK(host_out_has("GQ1TST-7>" APRS_TOCALL ",TCPIP*:!/"));	// compressed, no messaging (no receive path)
 }
+
+// Without the TNC (aprsRadioTestNoTnc): with it the pool holds QUEUE_LEN of the longest frames
+#if !CONFIG_PACKET_TNC
+// The transmit queue is one pool: a frame of near the longest kind and the longest of ours fit, two long ones don't
+static void test_queue_pool(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	char big[400], info[AX25_INFO_MAX + 1];
+	memset(info, 'x', AX25_INFO_MAX);
+	info[AX25_INFO_MAX] = 0;
+	snprintf(big, sizeof(big), "Q1TST>APRS,D1,D2,D3,D4,D5,D6,D7,D8:>%s", info + 2);	// a byte short: hdlc_dec's limit
+	ax25_frame_t f;
+	uint8_t frame[AX25_FRAME_MAX];
+	CHECK(ax25_from_tnc2(big, strlen(big), &f));
+	f.dst.h = true;
+	size_t n = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(n == AX25_FRAME_MAX - 1u);
+	CHECK(aprs_host_frame(frame, n, now));
+	CHECK(!aprs_host_frame(frame, n, now));
+	// Behind it, the longest of ours: a message (67 characters and an ID) with a 3-hop path
+	const char *small = "Q1TST>APRS,WIDE1-1,WIDE2-2,WIDE3-3::Q1ABC-15 :"
+			    "0123456789012345678901234567890123456789012345678901234567890123456{12345";
+	CHECK(ax25_from_tnc2(small, strlen(small), &f));
+	f.dst.h = true;
+	size_t m = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(m == 121u);
+	CHECK(aprs_host_frame(frame, m, now));
+	nframes = 0;
+	for (int i = 0; i < 3 && nframes < 2; i++) {
+		CHECK(wait_start(hw.starts + 1, 15000));
+		wait_idle();
+	}
+	CHECK(nframes == 2 && strcmp(frames[0], big) == 0 && strcmp(frames[1], small) == 0);
+}
+#endif
 
 // The last try's ack wait ends while the frequency is blocked: the message is over, not pending forever
 // APRS mode (the default KISS mode) still takes only UI frames, now that AX.25 decode takes every frame type
@@ -1524,6 +1616,34 @@ static void test_message_replaces_pending(void)
 	CHECK(strstr(frames[2], "::K1ABC-9  :Second{") != NULL);
 }
 
+// The last try's ack wait runs out while APRS is blocked (the call taken away): the message still ends
+static void test_message_ends_while_blocked(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	run(30u * 1000u);
+	CHECK(wait_start(2, 6000));
+	wait_idle();
+	aprs_set_test_call("");		// blocked: no try goes out now
+	run(70u * 1000u);
+	CHECK(hw.starts == 2);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.msg_pending && v.block != APRS_OK);
+	aprs_set_test_call("Q1TST");	// the third try goes out once the call is back
+	CHECK(wait_start(3, 6000));
+	wait_idle();
+	aprs_set_test_call("");
+	run(130u * 1000u);		// past the last try's 120 s ack wait, still blocked
+	aprs_get_view(&v);
+	CHECK(!v.msg_pending && !v.msg_acked && v.msg_tries == APRS_MSG_TRIES);
+	CHECK(hw.starts == 3);
+}
+
 #if CONFIG_APRS_RX
 static void test_message_rejection(void)
 {
@@ -1585,6 +1705,106 @@ static void test_stations_digi_igate(void)
 #endif
 
 #if CONFIG_APRS_RX
+#if !CONFIG_PACKET_TNC
+// A frame the transmit queue has no room for is counted (aprs.txq_dropped): here a digipeat behind a host frame of
+// near the longest kind. Dedup has marked it seen, so its repeat in the window is dropped without a try (aprs.md 6)
+static void test_queue_refused_counted(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.digi = 1;		// fill-in
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	char big[400], info[AX25_INFO_MAX + 1];
+	memset(info, 'x', AX25_INFO_MAX);
+	info[AX25_INFO_MAX] = 0;
+	snprintf(big, sizeof(big), "Q1TST>APRS,D1,D2,D3,D4,D5,D6,D7,D8:>%s", info + 2);
+	ax25_frame_t f;
+	uint8_t frame[AX25_FRAME_MAX];
+	CHECK(ax25_from_tnc2(big, strlen(big), &f));
+	f.dst.h = true;
+	size_t n = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(aprs_host_frame(frame, n, now));
+	aprs_view_t v0, v1;
+	aprs_get_view(&v0);
+	char heard[300];
+	snprintf(heard, sizeof(heard), "Q1ABC-9>APZTST,WIDE1-1:=4903.50N/07201.75W>%.130s", info);	// 187 B digipeated
+	rx_line(heard);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u && v1.digi_sent == v0.digi_sent);
+	rx_line(heard);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u && v1.digi_sent == v0.digi_sent);
+	CHECK(wait_start(1, 15000));
+	wait_idle();
+	CHECK(nframes == 1 && strcmp(frames[0], big) == 0);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u);
+}
+#endif
+
+// The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
+// the serial port had begun is lost to the other, never passed on in part
+static void test_host_output_framing(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	host_out_has("");
+	const char *line = "Q1ABC-9>APZTST:>a\xC0" "b\xDB" "c";
+	ax25_frame_t f;
+	uint8_t want[1 + AX25_FRAME_MAX], got[KISS_FRAME_MAX];
+	CHECK(ax25_from_tnc2(line, strlen(line), &f));
+	f.dst.h = true;
+	want[0] = KISS_CMD_DATA;
+	size_t wn = 1u + ax25_encode(&f, want + 1, sizeof(want) - 1u);
+	// Serial, one byte per read: the same frame back from a decoder, FEND and FESC escaped
+	rx_line(line);
+	static kiss_dec_t k;
+	kiss_dec_init(&k);
+	size_t n = 0, wire = 0;
+	uint8_t b;
+	while (n == 0 && packet_host_output(&b, 1) == 1) {
+		wire++;
+		n = kiss_dec_byte(&k, b);
+	}
+	CHECK(n == wn && memcmp(k.buf, want, wn) == 0 && wire == wn + 4u);	// two FENDs, two escapes
+	CHECK(packet_host_output(&b, 1) == 0);
+	// Whole frames
+	rx_line(line);
+	rx_line(line);
+	CHECK(packet_host_frame_take(got, sizeof(got)) == wn && memcmp(got, want, wn) == 0);
+	CHECK(packet_host_frame_take(got, sizeof(got)) == wn && packet_host_frame_take(got, sizeof(got)) == 0);
+	// The serial port begins one, then net.c takes: the serial host gets that frame whole, net.c the next. Up to the
+	// closing FEND, and on an escape's second byte, net.c waits
+	rx_line(line);
+	rx_line(line);
+	kiss_dec_init(&k);
+	n = 0;
+	bool waited = true;
+	while (n == 0 && packet_host_output(&b, 1) == 1) {
+		n = kiss_dec_byte(&k, b);
+		waited = waited && (n != 0 || packet_host_frame_take(got, sizeof(got)) == 0);
+	}
+	CHECK(waited && n == wn && memcmp(k.buf, want, wn) == 0);
+	CHECK(packet_host_frame_take(got, sizeof(got)) == wn && memcmp(got, want, wn) == 0);
+	CHECK(packet_host_frame_take(got, sizeof(got)) == 0 && packet_host_output(&b, 1) == 0);
+	// A frame longer than the caller's buffer is dropped and counted
+	aprs_view_t v0, v1;
+	aprs_get_view(&v0);
+	rx_line(line);
+	CHECK(packet_host_frame_take(got, wn - 1u) == 0);
+	aprs_get_view(&v1);
+	CHECK(v1.host_dropped == v0.host_dropped + 1u);
+}
+
 static unsigned station_locks, station_unlocks;
 static bool station_locked;
 
@@ -2403,6 +2623,42 @@ static void test_mute(void)
 	mute_case(true);
 }
 
+// The squelch on the APRS frequency while APRS listens: held 300 ms after the carrier (RADIO_SQL_CLOSE_POLLS_APRS), so
+// the decoder hears a packet's end; a board whose decoder audio doesn't follow the squelch (hal_afsk_t.rx_ungated)
+// closes it as on any channel (docs/spec/aprs.md 5.3)
+static void hold_case(bool ungated)
+{
+	fake_afsk.rx_ungated = ungated;
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	memset(&pcm, 0, sizeof(pcm));
+	reset();
+	zone.count = 2;
+	zone.channels[1] = 2;
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	hw.noise_on_aprs = 30;	// a carrier on 144.390
+	run(200);
+	CHECK(spk_on && packet_rx_listening());
+	hw.noise_on_aprs = 120;
+	run(150);
+	CHECK(spk_on == !ungated);	// 150 ms after the carrier
+	run(300);
+	CHECK(!spk_on && packet_rx_listening());
+	CHECK(ungated ? sm.view.sql_close < RADIO_SQL_CLOSE_POLLS_APRS : sm.view.sql_close == RADIO_SQL_CLOSE_POLLS_APRS);
+	req(RREQ_CH_STEP, 1);	// off the APRS frequency: the path stops before the tap goes
+	run(200);
+	CHECK(!packet_rx_listening());
+	fake_tap.caps = 0;
+	fake_afsk.rx_ungated = false;
+}
+
+static void test_aprs_squelch_hold(void)
+{
+	hold_case(false);
+	hold_case(true);
+}
+
 // FM receive audio on the PCM stream (AUDIO_TAP_FM_RX) into the demodulator: only on the APRS frequency, battery saving
 // held off while it listens (docs/spec/aprs.md 5.3)
 static void test_rx_stream(void)
@@ -2587,6 +2843,19 @@ static void test_rx_board_only(void)
 	aprs_set_cfg(&c, now);
 	run(200);
 	CHECK(packet_rx_listening() && brx.starts == 5);
+	// A receive rate over the build's AFSK_RATE_MAX: the demodulator refuses, counted and tried again a second later
+	c.rx_on = false;
+	aprs_set_cfg(&c, now);
+	run(200);
+	fake_afsk.rx_rate_hz = AFSK_RATE_MAX + AFSK_BAUD;
+	brx.starts = 0;
+	packet_rx_stats(&rs);
+	uint32_t fails = rs.start_fails;
+	c.rx_on = true;
+	aprs_set_cfg(&c, now);
+	run(2500);
+	packet_rx_stats(&rs);
+	CHECK(!packet_rx_listening() && brx.starts == 0 && rs.start_fails >= fails + 2u && rs.start_fails <= fails + 4u);
 	fake_afsk = saved;
 }
 #endif
@@ -2653,13 +2922,55 @@ static void test_msg_poll(void)
 }
 #endif
 
+// The serial port and KISS over TCP share one decoder: the source mid-frame keeps it, the other's bytes are dropped,
+// and a source taking it over never passes on part of a frame. TXDELAY frames: decoded, then ignored
+static void test_kiss_shared_decoder(void)
+{
+	static const uint8_t head[] = { KISS_FEND, KISS_CMD_TXDELAY, 5 };
+	static const uint8_t tail[] = { 6, KISS_FEND };
+	static const uint8_t whole[] = { KISS_FEND, KISS_CMD_TXDELAY, 7, KISS_FEND };
+	static const uint8_t cut[] = { 8, 9, KISS_FEND, KISS_CMD_TXDELAY, 7, KISS_FEND };
+	uint32_t t = 500000u;
+	uint32_t c0 = aprs_host_kiss_contended();
+	aprs_host_kiss_end(APRS_KISS_SERIAL);
+	aprs_host_kiss_end(APRS_KISS_TCP);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t) == 0);
+	CHECK(!aprs_host_in_frame());	// TCP's frame doesn't hold the serial port
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 10u) == 0);
+	CHECK(aprs_host_kiss_contended() == c0 + sizeof(whole));
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, tail, sizeof(tail), t + 20u) == 1);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 30u) == 1);
+	// The serial port mid-frame, then silent: TCP waits, then takes over after APRS_KISS_STALE_MS
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, head, sizeof(head), t + 40u) == 0 && aprs_host_in_frame());
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, whole, sizeof(whole), t + 50u) == 0);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, whole, sizeof(whole), t + 40u + APRS_KISS_STALE_MS) == 1);
+	// The serial port's rest after losing it: its tail is no frame; the next whole one is
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, cut, sizeof(cut), t + 60u + APRS_KISS_STALE_MS) == 1);
+	// A TCP client gone mid-frame: its half frame doesn't block the serial port
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t + 3000u) == 0);
+	aprs_host_kiss_end(APRS_KISS_TCP);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 3010u) == 1);
+	// The serial port mid-frame while TCP holds the decoder: still in its frame for the host link, and a '$' inside
+	// starts no NMEA line (which would hold the port past the closing FEND)
+	static const uint8_t ser_head[] = { KISS_FEND, KISS_CMD_DATA, '$', 'G' };
+	static const uint8_t ser_tail[] = { 'P', KISS_FEND };
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t + 4000u) == 0);
+	aprs_host_feed(ser_head, sizeof(ser_head), t + 4010u);
+	CHECK(aprs_host_in_frame());
+	aprs_host_feed(ser_tail, sizeof(ser_tail), t + 4020u);
+	CHECK(!aprs_host_in_frame());
+	aprs_host_kiss_end(APRS_KISS_TCP);
+}
+
 int main(void)
 {
 	test_defaults();
 	test_beacon_on_air();
 	test_tx_limit();
+	test_afsk_not_ready();
 	test_min_interval();
 	test_busy_channel();
+	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH
@@ -2674,6 +2985,10 @@ int main(void)
 	test_tx_power_own();
 	test_host_kiss_nmea();
 	test_kiss_aprs_mode_ui_only();
+	test_kiss_shared_decoder();
+#if !CONFIG_PACKET_TNC
+	test_queue_pool();
+#endif
 #if CONFIG_PACKET_TNC
 	test_packet_basics();
 	test_packet_no_burst_limit();
@@ -2695,6 +3010,7 @@ int main(void)
 	test_third_party_messages();
 	test_message_options();
 	test_message_replaces_pending();
+	test_message_ends_while_blocked();
 #if CONFIG_APRS_RX
 	test_message_rejection();
 	test_msg_poll();
@@ -2714,9 +3030,14 @@ int main(void)
 	test_rf_failures();
 #if CONFIG_APRS_RX
 	test_stations_digi_igate();
+#if !CONFIG_PACKET_TNC
+	test_queue_refused_counted();
+#endif
+	test_host_output_framing();
 	test_rx_stream();
 	test_rx_release_on_retune();
 	test_mute();
+	test_aprs_squelch_hold();
 	test_rx_board_only();
 	test_station_lookup();
 	test_station_range();

@@ -16,16 +16,22 @@
 #include "usbaudio/audio_mux.h"
 #endif
 
-// The queue, one transmission's tones and the host output ring. With the TNC a host's window of frames waits: two
-// frames of 256 bytes of information each, with no digipeater, fit one transmission even fully stuffed after a 300 ms
-// TXDELAY (6144 symbols, 5.1 s: under the radio core's 6 s send limit); a received 256-byte frame escaped is up to
-// 547 bytes
+// The queue, one transmission's tones and the host output ring. The queue packs its frames in one pool, each behind a
+// QUEUE_HDR header, so a short frame takes only its own size. With the TNC a host's window of frames waits: two frames
+// of 256 bytes of information each, with no digipeater, fit one transmission even fully stuffed after a 300 ms TXDELAY
+// (6144 symbols, 5.1 s: under the radio core's 6 s send limit), and the pool holds QUEUE_LEN of the longest. Without
+// it, the longest frame, then one of APRS's own: a message with a 3-hop path is 121 B. The ring holds frames for the
+// host as they are (KISS escaping is done on the way out), each behind its 16-bit length
 #if CONFIG_PACKET_TNC
 #define QUEUE_LEN	4
+#define QUEUE_HDR	8u		// length (16 bits), source, tries, when it was queued (32 bits), then the frame
+#define QUEUE_POOL	(QUEUE_LEN * (QUEUE_HDR + AX25_FRAME_MAX))
 #define TONES_BYTES	768
 #define OUT_RING	1024
 #else
 #define QUEUE_LEN	2
+#define QUEUE_HDR	4u		// length (16 bits), source, tries, then the frame
+#define QUEUE_POOL	(2u * QUEUE_HDR + AX25_FRAME_MAX + 144u)
 #define TONES_BYTES	512		// 4096 symbols, 3.4 s
 #if CONFIG_PACKET_RX
 #define OUT_RING	512		// received frames, iGate lines
@@ -33,6 +39,12 @@
 #define OUT_RING	256		// only APRS's own lines to APRS-IS
 #endif
 #endif
+#define QH_SRC		2u		// the header's source byte
+#define QH_TRIES	3u		// its tries byte
+#define QH_QUEUED	4u		// its queued time (CONFIG_PACKET_TNC)
+// Source slots: the TNC's only in a build with it
+#define SRC_SLOTS	(CONFIG_PACKET_TNC ? (uint8_t)PACKET_SRC_COUNT : 1u)
+#define RX_SPAN		160u		// mux samples demodulated before they are released (20 ms at 8 kHz)
 
 #define TAIL_FLAGS	3
 #define MIN_FLAGS	8
@@ -44,16 +56,9 @@
 #endif
 
 typedef struct {
-	uint16_t len;
-	uint8_t src;
-	uint8_t tries;
-	uint32_t queued_ms;
-	uint8_t data[AX25_FRAME_MAX];
-} qframe_t;
-
-typedef struct {
 	packet_src_cfg_t cfg;
 	uint32_t next_ms;	// nothing of the source before (after a failed transmission)
+	bool waiting;		// the last try was busy or failed: wait for next_ms
 #if CONFIG_PACKET_TNC
 	// The duty cycle: each transmission's start and keyed ms, and the time before which nothing more fits
 	uint32_t duty_at[DUTY_SLOTS];
@@ -68,16 +73,20 @@ typedef struct {
 } source_t;
 
 static struct {
-	source_t src[PACKET_SRC_COUNT];
-	qframe_t q[QUEUE_LEN];
+	source_t src[SRC_SLOTS];
+	uint8_t q[QUEUE_POOL];	// the queue's frames back to back (QUEUE_HDR each), oldest first
+	uint16_t q_used;
 	uint8_t qn;
 	uint8_t taken;		// frames in the transmission under way
 	uint8_t job_src;
 	uint16_t job_ms;	// its keyed time
 	uint8_t tones[TONES_BYTES];
 	bool host_on, host_all;
-	uint8_t ring[OUT_RING];
+	uint8_t ring[OUT_RING];		// frames for the host, each a 16-bit length, the type byte and the data
 	uint16_t r_head, r_len;
+	uint16_t o_left;		// packet_host_output: bytes of the frame under way still to encode
+	uint8_t o_esc;			// its escape's second byte, still to send (0: none)
+	bool o_mid;			// its closing FEND still to send
 	packet_view_t v;
 #if CONFIG_PACKET_RX
 	afsk_demod_t demod;
@@ -87,7 +96,6 @@ static struct {
 	bool rx_retry_wait;			// the last start was refused: wait for rx_retry_ms
 	uint32_t rx_now;
 	uint32_t ch_rx_hz;			// the user's channel at the last poll (PACKET_RX_CHANNEL)
-	int16_t rxbuf[160];
 #endif
 } pk RFOUNDRY_CPU_RAM;	// CPU only, where the APRS engine kept the queue, tones and ring before (aprs.c)
 
@@ -157,7 +165,7 @@ bool packet_band_tx(uint32_t hz)
 
 void packet_src_set(uint8_t src, const packet_src_cfg_t *c)
 {
-	if (src >= PACKET_SRC_COUNT) {
+	if (src >= SRC_SLOTS) {
 		return;
 	}
 	LOCK();
@@ -168,48 +176,104 @@ void packet_src_set(uint8_t src, const packet_src_cfg_t *c)
 	UNLOCK();
 }
 
+// --- The queue: frames packed in one pool (lock held) ---
+
+static uint16_t q_len(size_t at)
+{
+	return (uint16_t)(pk.q[at] | (pk.q[at + 1u] << 8));
+}
+
+// Offset of frame i (i == qn: the end)
+static size_t q_at(uint8_t i)
+{
+	size_t at = 0;
+	while (i-- > 0u) {
+		at += QUEUE_HDR + q_len(at);
+	}
+	return at;
+}
+
+// Room for the next frame's data, after its header: 0 when the queue is full (lock held)
+static size_t q_room(void)
+{
+	size_t left = QUEUE_POOL - pk.q_used;
+	return (pk.qn >= QUEUE_LEN || left <= QUEUE_HDR) ? 0u : left - QUEUE_HDR;
+}
+
+// The next frame's n bytes, already in place after its header, become part of the queue (lock held)
+static void q_commit(uint8_t src, size_t n, uint32_t now_ms)
+{
+	uint8_t *h = &pk.q[pk.q_used];
+	h[0] = (uint8_t)(n & 0xFFu);
+	h[1] = (uint8_t)(n >> 8);
+	h[QH_SRC] = src;
+	h[QH_TRIES] = 0;
+#if CONFIG_PACKET_TNC
+	memcpy(&h[QH_QUEUED], &now_ms, sizeof(now_ms));
+#else
+	(void)now_ms;
+#endif
+	pk.q_used = (uint16_t)(pk.q_used + QUEUE_HDR + n);
+	pk.qn++;
+	changed();
+}
+
 bool packet_send(uint8_t src, const uint8_t *frame, size_t n, uint32_t now_ms)
 {
-	if (src >= PACKET_SRC_COUNT || n == 0 || n > AX25_FRAME_MAX) {
+	if (src >= SRC_SLOTS || n == 0 || n > AX25_FRAME_MAX) {
 		return false;
 	}
 	LOCK();
-	bool ok = pk.qn < QUEUE_LEN;
+	bool ok = n <= q_room();
 	if (ok) {
-		qframe_t *q = &pk.q[pk.qn++];
-		memcpy(q->data, frame, n);
-		q->len = (uint16_t)n;
-		q->src = src;
-		q->tries = 0;
-		q->queued_ms = now_ms;
-		changed();
+		memcpy(&pk.q[pk.q_used + QUEUE_HDR], frame, n);
+		q_commit(src, n, now_ms);
 	}
 	UNLOCK();
 	return ok;
 }
 
-// Keep the frames keep() says, from index from on (lock held)
-static void queue_keep(uint8_t from, bool (*keep)(const qframe_t *q, const void *ctx), const void *ctx)
+bool packet_send_ax25(uint8_t src, const ax25_frame_t *f, uint32_t now_ms)
 {
+	if (src >= SRC_SLOTS) {
+		return false;
+	}
+	LOCK();
+	size_t room = q_room();
+	size_t n = ax25_encode(f, &pk.q[pk.q_used + QUEUE_HDR], room < AX25_FRAME_MAX ? room : AX25_FRAME_MAX);
+	if (n != 0) {
+		q_commit(src, n, now_ms);
+	}
+	UNLOCK();
+	return n != 0;
+}
+
+// Keep the frames keep() says, from index from on (lock held); keep gets each frame's header
+static void queue_keep(uint8_t from, bool (*keep)(const uint8_t *h, const void *ctx), const void *ctx)
+{
+	size_t rd = q_at(from), wr = rd;
 	uint8_t k = from;
 	for (uint8_t i = from; i < pk.qn; i++) {
-		if (!keep(&pk.q[i], ctx)) {
-			continue;
+		size_t sz = QUEUE_HDR + q_len(rd);
+		if (keep(&pk.q[rd], ctx)) {
+			if (wr != rd) {
+				memmove(&pk.q[wr], &pk.q[rd], sz);
+			}
+			wr += sz;
+			k++;
 		}
-		if (k != i) {
-			pk.q[k] = pk.q[i];
-		}
-		k++;
+		rd += sz;
 	}
 	if (k != pk.qn) {
+		pk.q_used = (uint16_t)wr;
 		pk.qn = k;
 		changed();
 	}
 }
 
-static bool other_src(const qframe_t *q, const void *ctx)
+static bool other_src(const uint8_t *h, const void *ctx)
 {
-	return q->src != *(const uint8_t *)ctx;
+	return h[QH_SRC] != *(const uint8_t *)ctx;
 }
 
 void packet_flush(uint8_t src)
@@ -224,18 +288,22 @@ static void queue_drop(uint8_t count)
 	if (count > pk.qn) {
 		count = pk.qn;
 	}
-	memmove(&pk.q[0], &pk.q[count], (size_t)(pk.qn - count) * sizeof(qframe_t));
+	size_t at = q_at(count);
+	memmove(&pk.q[0], &pk.q[at], pk.q_used - at);
+	pk.q_used = (uint16_t)(pk.q_used - at);
 	pk.qn = (uint8_t)(pk.qn - count);
 }
 
 #if CONFIG_PACKET_TNC
 // A source's frames not on the air its stale_ms after they came are dropped (counted busy): the TNC's host retries
 // them on its own timer (lock held)
-static bool fresh(const qframe_t *q, const void *ctx)
+static bool fresh(const uint8_t *h, const void *ctx)
 {
 	uint32_t now = *(const uint32_t *)ctx;
-	uint32_t stale = pk.src[q->src].cfg.stale_ms;
-	if (stale != 0 && now - q->queued_ms >= stale) {
+	uint32_t stale = pk.src[h[QH_SRC]].cfg.stale_ms;
+	uint32_t queued;
+	memcpy(&queued, &h[QH_QUEUED], sizeof(queued));
+	if (stale != 0 && now - queued >= stale) {
 		pk.v.rf_busy++;
 		return false;
 	}
@@ -275,33 +343,37 @@ static bool ring_put(uint8_t b)
 	return true;
 }
 
+static uint8_t ring_get(void)
+{
+	uint8_t b = pk.ring[pk.r_head];
+	pk.r_head = (uint16_t)((pk.r_head + 1u) % OUT_RING);
+	pk.r_len--;
+	return b;
+}
+
+static void ring_skip(size_t n)
+{
+	pk.r_head = (uint16_t)((pk.r_head + n) % OUT_RING);
+	pk.r_len = (uint16_t)(pk.r_len - n);
+}
+
+// One frame into the ring, whole or not at all: its length (type and data), the type, the data. KISS escaping is done
+// on the way out, so a frame takes its own size here, not up to twice that
 static bool host_emit(uint8_t type, const uint8_t *data, size_t n)
 {
 	if (!pk.host_on) {
 		return false;
 	}
-	size_t need = 3u;
-	for (size_t i = 0; i < n; i++) {
-		need += (data[i] == KISS_FEND || data[i] == KISS_FESC) ? 2u : 1u;
-	}
-	if (need + (type == KISS_FEND || type == KISS_FESC ? 1u : 0u) > (size_t)(OUT_RING - pk.r_len)) {
+	if (3u + n > (size_t)(OUT_RING - pk.r_len)) {
 		pk.v.host_dropped++;
 		return false;
 	}
-	ring_put(KISS_FEND);
+	ring_put((uint8_t)((n + 1u) & 0xFFu));
+	ring_put((uint8_t)((n + 1u) >> 8));
 	ring_put(type);
 	for (size_t i = 0; i < n; i++) {
-		if (data[i] == KISS_FEND) {
-			ring_put(KISS_FESC);
-			ring_put(KISS_TFEND);
-		} else if (data[i] == KISS_FESC) {
-			ring_put(KISS_FESC);
-			ring_put(KISS_TFESC);
-		} else {
-			ring_put(data[i]);
-		}
+		ring_put(data[i]);
 	}
-	ring_put(KISS_FEND);
 	pk.v.host_out++;
 	return true;
 }
@@ -332,10 +404,54 @@ size_t packet_host_output(uint8_t *out, size_t max)
 {
 	LOCK();
 	size_t n = 0;
-	while (n < max && pk.r_len > 0) {
-		out[n++] = pk.ring[pk.r_head];
-		pk.r_head = (uint16_t)((pk.r_head + 1u) % OUT_RING);
-		pk.r_len--;
+	while (n < max) {
+		if (pk.o_esc != 0) {
+			out[n++] = pk.o_esc;
+			pk.o_esc = 0;
+		} else if (pk.o_left > 0) {
+			uint8_t b = ring_get();
+			pk.o_left--;
+			if (b == KISS_FEND || b == KISS_FESC) {
+				out[n++] = KISS_FESC;
+				pk.o_esc = b == KISS_FEND ? KISS_TFEND : KISS_TFESC;
+			} else {
+				out[n++] = b;
+			}
+		} else if (pk.o_mid) {
+			out[n++] = KISS_FEND;
+			pk.o_mid = false;
+		} else if (pk.r_len >= 2u) {
+			pk.o_left = ring_get();
+			pk.o_left = (uint16_t)(pk.o_left | (ring_get() << 8));
+			pk.o_mid = true;
+			out[n++] = KISS_FEND;
+		} else {
+			break;
+		}
+	}
+	UNLOCK();
+	return n;
+}
+
+size_t packet_host_frame_take(uint8_t *out, size_t max)
+{
+	LOCK();
+	size_t n = 0;
+	// A frame packet_host_output has begun is the serial host's to finish: cut there, the host would take the next
+	// FEND as the end of a short frame
+	bool begun = pk.o_left > 0 || pk.o_esc != 0 || pk.o_mid;
+	while (!begun && n == 0 && pk.r_len >= 2u) {
+		size_t len = ring_get();
+		len |= (size_t)ring_get() << 8;
+		if (len > max) {
+			ring_skip(len);
+			pk.v.host_dropped++;
+			continue;
+		}
+		for (size_t i = 0; i < len; i++) {
+			out[i] = ring_get();
+		}
+		n = len;
 	}
 	UNLOCK();
 	return n;
@@ -354,19 +470,29 @@ void packet_host_in(bool ok)
 
 // --- The radio task: transmit ---
 
+// The wait after a busy or failed try ends here, once: an old next_ms compared 24.8 days later would read as in the
+// future (lock held)
+static void wait_end(source_t *s, uint32_t now_ms)
+{
+	if (s->waiting && (int32_t)(now_ms - s->next_ms) >= 0) {
+		s->waiting = false;
+	}
+}
+
 // The head frame's source can send now (lock held)
 static bool head_ready(uint32_t now_ms)
 {
 	if (pk.qn == 0 || pk.taken != 0) {
 		return false;
 	}
-	const source_t *s = &pk.src[pk.q[0].src];
+	source_t *s = &pk.src[pk.q[QH_SRC]];
+	wait_end(s, now_ms);
 #if CONFIG_PACKET_TNC
 	if (s->duty_waiting && (int32_t)(now_ms - s->duty_wait_ms) < 0) {
 		return false;
 	}
 #endif
-	return s->cfg.block == PACKET_OK && (int32_t)(now_ms - s->next_ms) >= 0;
+	return s->cfg.block == PACKET_OK && !s->waiting;
 }
 
 bool packet_tx_pending(uint32_t now_ms)
@@ -384,7 +510,7 @@ bool packet_tx_take(packet_job_t *job, uint32_t now_ms)
 		UNLOCK();
 		return false;
 	}
-	uint8_t si = pk.q[0].src;
+	uint8_t si = pk.q[QH_SRC];
 	source_t *s = &pk.src[si];
 	const packet_src_cfg_t *c = &s->cfg;
 #if CONFIG_PACKET_TNC
@@ -401,13 +527,16 @@ bool packet_tx_take(packet_job_t *job, uint32_t now_ms)
 		n = 0;
 		// The source's frames back to back, one flag between them, as many as fit with the tail. A flag leaves the
 		// NRZI level as it found it and resets the stuffing count, so taking the tail's extra flags back off is exact
-		while (ok && n < pk.qn && pk.q[n].src == si) {
+		size_t at = 0;
+		while (ok && n < pk.qn && pk.q[at + QH_SRC] == si) {
 			hdlc_enc_t keep = e;
-			if (!hdlc_enc_frame(&e, pk.q[n].data, pk.q[n].len) || !hdlc_enc_flags(&e, tail)) {
+			uint16_t len = q_len(at);
+			if (!hdlc_enc_frame(&e, &pk.q[at + QUEUE_HDR], len) || !hdlc_enc_flags(&e, tail)) {
 				e = keep;
 				break;
 			}
 			e.nbits -= 8u * (tail - 1u);
+			at += QUEUE_HDR + len;
 			n++;
 		}
 		if (n > 0 || flags <= MIN_FLAGS) {
@@ -484,15 +613,22 @@ void packet_tx_done(packet_tx_result_t r, uint32_t now_ms)
 	if (r == PACKET_TX_SENT || s->cfg.tries <= 1) {
 		queue_drop(pk.taken);	// sent, or a source whose frames get one try (the TNC's host retries)
 	} else {
+		// The frames sent keep their places unless out of tries; the rest move up behind them
 		uint8_t keep = 0;
-		for (uint8_t i = 0; i < pk.taken && i < pk.qn; i++) {
-			if (++pk.q[i].tries < s->cfg.tries) {
-				pk.q[keep++] = pk.q[i];
+		size_t rd = 0, wr = 0;
+		for (uint8_t i = 0; i < pk.qn; i++) {
+			size_t sz = QUEUE_HDR + q_len(rd);
+			if (i >= pk.taken || ++pk.q[rd + QH_TRIES] < s->cfg.tries) {
+				memmove(&pk.q[wr], &pk.q[rd], sz);
+				wr += sz;
+				keep++;
 			}
+			rd += sz;
 		}
-		memmove(&pk.q[keep], &pk.q[pk.taken], (size_t)(pk.qn - pk.taken) * sizeof(qframe_t));
-		pk.qn = (uint8_t)(pk.qn - pk.taken + keep);
+		pk.q_used = (uint16_t)wr;
+		pk.qn = keep;
 		s->next_ms = now_ms + s->cfg.retry_ms;
+		s->waiting = true;
 	}
 	pk.taken = 0;
 	pk.job_ms = 0;
@@ -514,7 +650,7 @@ uint8_t packet_job_power(const packet_job_t *job, uint8_t current)
 
 void packet_rx_listen(uint8_t src, uint32_t hz, packet_rx_fn sink)
 {
-	if (src >= PACKET_SRC_COUNT) {
+	if (src >= SRC_SLOTS) {
 		return;
 	}
 	LOCK();
@@ -527,7 +663,7 @@ void packet_rx_listen(uint8_t src, uint32_t hz, packet_rx_fn sink)
 // Where the receive path listens: the highest source that asks (lock held). PACKET_RX_CHANNEL stays as it is
 static uint32_t want_hz(void)
 {
-	for (uint8_t i = PACKET_SRC_COUNT; i-- > 0;) {
+	for (uint8_t i = SRC_SLOTS; i-- > 0;) {
 		if (pk.src[i].listen_hz != 0) {
 			return pk.src[i].listen_hz;
 		}
@@ -540,7 +676,7 @@ void packet_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 	ax25_frame_t f;
 	bool decoded = ax25_decode(frame, n, &f);
 	bool ui = decoded && f.control == AX25_CONTROL_UI && f.pid == AX25_PID_NONE;
-	packet_rx_fn sinks[PACKET_SRC_COUNT];
+	packet_rx_fn sinks[SRC_SLOTS];
 	LOCK();
 	// With every frame for the host (the TNC) anything well formed counts; else UI with no layer 3 only (APRS)
 	bool ok = pk.host_all ? decoded : ui;
@@ -551,12 +687,12 @@ void packet_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms)
 		pk.v.rx_bad++;
 	}
 	changed();
-	for (uint8_t i = 0; i < PACKET_SRC_COUNT; i++) {
+	for (uint8_t i = 0; i < SRC_SLOTS; i++) {
 		sinks[i] = ok ? pk.src[i].sink : NULL;
 	}
 	UNLOCK();
 	// Outside the lock: a sink takes its own
-	for (uint8_t i = 0; i < PACKET_SRC_COUNT; i++) {
+	for (uint8_t i = 0; i < SRC_SLOTS; i++) {
 		if (sinks[i] != NULL) {
 			sinks[i](frame, n, now_ms);
 		}
@@ -603,7 +739,11 @@ static bool rx_by_board(void)
 
 static bool rx_by_stream(void)
 {
+#if RFOUNDRY_APRS_TAP
 	return board.audio != NULL && board.audio_tap != NULL && (board.audio_tap->caps & AUDIO_TAP_FM_RX) != 0;
+#else
+	return false;	// the stream isn't built for packet receive on this board
+#endif
 }
 #endif
 
@@ -634,7 +774,9 @@ void packet_rx_release(void)
 			board.afsk->rx_stop();
 		}
 	} else {
+#if RFOUNDRY_APRS_TAP
 		audio_mux_aprs_rx(false);
+#endif
 	}
 	pk.rx_running = false;
 #endif
@@ -690,16 +832,20 @@ static void rx_service(const packet_radio_t *r, uint32_t now_ms)
 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
 	if (want && !pk.rx_running && (!pk.rx_retry_wait || (int32_t)(now_ms - pk.rx_retry_ms) >= 0)) {
 		pk.rx_peak = 0;
-		pk.rx_running = afsk_demod_init(&pk.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
-		if (pk.rx_running && own) {
-			pk.rx_running = h->rx_start();
-			pk.rx_retry_wait = !pk.rx_running;
-			if (!pk.rx_running) {
-				pk.rx_start_fails++;
-				pk.rx_retry_ms = now_ms + RX_RETRY_MS;
-			}
-		} else if (pk.rx_running) {
+		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start
+		bool ok = afsk_demod_init(&pk.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
+		if (ok && own) {
+			ok = h->rx_start();
+		} else if (ok) {
+#if RFOUNDRY_APRS_TAP
 			audio_mux_aprs_rx(true);
+#endif
+		}
+		pk.rx_running = ok;
+		pk.rx_retry_wait = !ok;
+		if (!ok) {
+			pk.rx_start_fails++;
+			pk.rx_retry_ms = now_ms + RX_RETRY_MS;
 		}
 	} else if (!want && pk.rx_running) {
 		packet_rx_release();
@@ -707,22 +853,38 @@ static void rx_service(const packet_radio_t *r, uint32_t now_ms)
 	if (!want) {
 		pk.rx_retry_wait = false;	// a refusal's wait is for the try it followed, not a later one
 	}
-	if (pk.rx_running) {
-		uint16_t n = (uint16_t)(sizeof(pk.rxbuf) / sizeof(pk.rxbuf[0]));
+	if (pk.rx_running && own) {
+		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
 		uint16_t k;
-		while ((k = own ? h->rx_read(pk.rxbuf, n) : (uint16_t)audio_mux_aprs_read(pk.rxbuf, n)) != 0) {
-			packet_rx_audio(pk.rxbuf, k, now_ms);
+		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
+			packet_rx_audio(buf, k, now_ms);
 		}
 	}
+#if RFOUNDRY_APRS_TAP
+	else if (pk.rx_running) {
+		const int16_t *pcm;
+		uint32_t k;
+		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
+			k = k < RX_SPAN ? k : RX_SPAN;	// the writer gets the space back a span at a time
+			packet_rx_audio(pcm, k, now_ms);
+			audio_mux_aprs_consume(k);
+		}
+	}
+#endif
 }
 #endif
 
 void packet_poll(const packet_radio_t *r, uint32_t now_ms)
 {
-#if CONFIG_PACKET_TNC
 	LOCK();
+	for (uint8_t i = 0; i < SRC_SLOTS; i++) {
+		wait_end(&pk.src[i], now_ms);	// also with nothing queued, so a stamp never ages past the compare
+	}
+#if CONFIG_PACKET_TNC
 	queue_keep(pk.taken, fresh, &now_ms);
+#endif
 	UNLOCK();
+#if CONFIG_PACKET_TNC
 	packet_tnc_poll(r, now_ms);
 #endif
 #if CONFIG_PACKET_RX

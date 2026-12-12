@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "config.h"
+#include "packet/ax25.h"
 
 #if CONFIG_PACKET
 
@@ -111,6 +112,9 @@ void packet_src_set(uint8_t src, const packet_src_cfg_t *c);
 // One AX.25 frame (no FCS) from src into the queue. False when the queue is full or the frame too long; the source's
 // block is looked at when it is taken, not here
 bool packet_send(uint8_t src, const uint8_t *frame, size_t n, uint32_t now_ms);
+// The same for a frame to encode (ax25_encode), straight into the queue: no copy of it on the caller's side. False
+// when it doesn't fit the queue's room
+bool packet_send_ax25(uint8_t src, const ax25_frame_t *f, uint32_t now_ms);
 // Drop src's frames not yet taken
 void packet_flush(uint8_t src);
 // A KISS data frame from the host was taken (ok) or refused: the clients count them here, for one view
@@ -124,6 +128,10 @@ void packet_host_all(bool all);
 bool packet_host_emit(uint8_t type, const uint8_t *data, size_t n);
 // KISS-encoded bytes for the host: copies up to max, returns the count (0 = nothing waiting)
 size_t packet_host_output(uint8_t *out, size_t max);
+// Or the same output a frame at a time, not KISS-encoded (type byte first): the next frame into out, its length (0 =
+// none waiting). Waits while a frame packet_host_output has begun is still under way (0); one longer than max is
+// dropped and counted
+size_t packet_host_frame_take(uint8_t *out, size_t max);
 
 // In a 2 m, 1.25 m or 70 cm amateur band, and in a band the board transmits in: the checks every source applies to
 // where it transmits (docs/spec/aprs.md 3)
@@ -179,6 +187,7 @@ void packet_rx_release(void);
 #else
 static inline void packet_host_set(bool on) { (void)on; }
 static inline size_t packet_host_output(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
+static inline size_t packet_host_frame_take(uint8_t *out, size_t max) { (void)out; (void)max; return 0; }
 static inline bool packet_tx_pending(uint32_t now_ms) { (void)now_ms; return false; }
 static inline bool packet_can_receive(void) { return false; }
 static inline bool packet_rx_listening(void) { return false; }

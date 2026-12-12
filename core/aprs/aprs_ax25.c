@@ -263,18 +263,16 @@ bool aprs_to_codeplug(void)
 
 // Who we are: the debug link's test call, the settings' radio name, the codeplug's callsign; its first word, upper
 // case, without an SSID (ours comes from the configuration). Reads storage: outside the lock
-void aprs_ax25_identity(void)
+void aprs_ax25_identity_from(const settings_t *st)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
-	settings_t st;
 	codeplug_aprs_t cp;
-	settings_read(&st);
 	bool have_cp = codeplug_aprs(1, &cp);
 	LOCK();
 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
 	UNLOCK();
 	if (name[0] == '\0') {
-		memcpy(name, st.radio_name, SETTINGS_NAME_LEN);
+		memcpy(name, st->radio_name, SETTINGS_NAME_LEN);
 		name[SETTINGS_NAME_LEN] = '\0';
 	}
 	if (name[0] == '\0') {
@@ -314,9 +312,16 @@ void aprs_ax25_identity(void)
 	}
 	aprs_s.cp_serial = codeplug_serial();
 	if (have_cp) {
-		take_codeplug(&st, &cp);
+		take_codeplug(st, &cp);
 	}
 	aprs_ax25_push();	// the callsign and what blocks RF, to the packet layer and the TNC at once
+}
+
+void aprs_ax25_identity(void)
+{
+	settings_t st;
+	settings_read(&st);
+	aprs_ax25_identity_from(&st);
 }
 
 // --- Small helpers (lock held) ---
@@ -342,8 +347,21 @@ static uint8_t rf_block(void)
 	return APRS_OK;
 }
 
-// An AX.25 UI frame from us into the packet layer's queue (lock held); path: a comma list or "" / NULL
-static bool queue_frame(const char *path, const char *info, size_t n)
+// A frame the packet layer's queue had no room for is lost, except our message: aprs_ax25_service offers it again on
+// the next tick, so counting each try would count one message many times. Dedup has already marked a digipeated or
+// IS -> RF frame seen, so a repeat in its window is dropped too (aprs.md 6). The queue is the layer's: a frame of any
+// source may have filled it
+static bool q_refused(bool msg)
+{
+	if (!msg) {
+		aprs_s.v.txq_dropped++;
+	}
+	return false;
+}
+
+// An AX.25 UI frame from us into the packet layer's queue (lock held); path: a comma list or "" / NULL. msg: our
+// message, which is tried again (q_refused)
+static bool queue_frame(bool msg, const char *path, const char *info, size_t n)
 {
 	if (!aprs_s.me_ok) {
 		return false;
@@ -367,9 +385,8 @@ static bool queue_frame(const char *path, const char *info, size_t n)
 	f.pid = AX25_PID_NONE;
 	f.info = (const uint8_t *)info;
 	f.info_len = (uint16_t)n;
-	size_t len = ax25_encode(&f, aprs_s.frame, sizeof(aprs_s.frame));
-	if (len == 0 || !packet_send(PACKET_SRC_APRS, aprs_s.frame, len, aprs_s.now)) {
-		return false;
+	if (!packet_send_ax25(PACKET_SRC_APRS, &f, aprs_s.now)) {
+		return q_refused(msg);	// no room for it
 	}
 	aprs_changed();
 	return true;
@@ -378,8 +395,11 @@ static bool queue_frame(const char *path, const char *info, size_t n)
 // A frame as it is (digipeated, from the host) into the queue (lock held)
 static bool queue_raw(const uint8_t *frame, size_t n)
 {
-	if (!packet_send(PACKET_SRC_APRS, frame, n, aprs_s.now)) {
+	if (n == 0 || n > AX25_FRAME_MAX) {
 		return false;
+	}
+	if (!packet_send(PACKET_SRC_APRS, frame, n, aprs_s.now)) {
+		return q_refused(false);
 	}
 	aprs_changed();
 	return true;
@@ -452,7 +472,7 @@ bool aprs_ax25_beacon(const position_fix_t *f, bool rf)
 		return false;
 	}
 	note_info(n);
-	if (rf && aprs_s.block == APRS_OK && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
+	if (rf && aprs_s.block == APRS_OK && queue_frame(false, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
 		any = true;
 	}
 	if (aprs_s.cfg.to_is && aprs_s.cfg.kiss && aprs_s.me_ok) {
@@ -600,6 +620,9 @@ void aprs_ax25_tick(uint32_t now_ms)
 		aprs_s.host_refill_ms = now_ms;
 	}
 #if CONFIG_APRS_RX
+	aprs_dedup_expire(&aprs_s.dedup_gate, now_ms, APRS_DEDUP_MS);
+	aprs_dedup_expire(&aprs_s.dedup_digi, now_ms, APRS_DEDUP_MS);
+	aprs_dedup_expire(&aprs_s.dedup_is, now_ms, APRS_DEDUP_MS);
 	bool expired = false;
 	for (uint8_t i = 0; i < aprs_s.nst; i++) {
 		if (aprs_s.st[i].has_pos && now_ms - aprs_s.st[i].pos_ms >= STATION_POS_MS) {
@@ -634,11 +657,13 @@ void aprs_ax25_service(void)
 		aprs_changed();
 		return;
 	}
+	// Blocked (no call, no frequency ...): the next try waits; the message's end above doesn't, or a message whose
+	// last ack wait ran out while blocked stays pending for good
 	if (aprs_s.block != APRS_OK) {
 		return;
 	}
 	size_t n = aprs_build_message(aprs_s.out.to, aprs_s.out.text, aprs_s.out.msgno, aprs_s.info, sizeof(aprs_s.info));
-	if (n != 0 && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
+	if (n != 0 && queue_frame(true, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n)) {
 		own_to_is(aprs_s.info, n);
 		aprs_s.out.tries++;
 		aprs_s.out.next_ms = aprs_s.now + (MSG_RETRY_MS << (aprs_s.out.tries - 1u));
@@ -655,6 +680,8 @@ static void addr_text(const ax25_addr_t *x, char *out)
 {
 	ax25_addr_format(x, false, out);
 }
+
+_Static_assert(sizeof(aprs_station_t) <= 60u, "aprs_station_t has padding again");
 
 static aprs_station_t *station_find(const char *call)
 {
@@ -839,7 +866,7 @@ static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
 	if (p->msgno[0] != '\0' && aprs_s.block == APRS_OK) {
 		size_t n = aprs_build_ack(from, p->msgno, false, aprs_s.info, sizeof(aprs_s.info));
 		if (n != 0) {
-			queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
+			queue_frame(false, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
 		}
 	}
 }
@@ -923,7 +950,7 @@ bool aprs_send_status(const char *text)
 {
 	LOCK();
 	size_t n = aprs_build_status(text, aprs_s.info, sizeof(aprs_s.info));
-	bool ok = n != 0 && aprs_s.block == APRS_OK && queue_frame(aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
+	bool ok = n != 0 && aprs_s.block == APRS_OK && queue_frame(false, aprs_path_text(aprs_s.cfg.path), aprs_s.info, n);
 	if (n != 0) {
 		own_to_is(aprs_s.info, n);
 	}
@@ -1132,7 +1159,7 @@ void aprs_host_is_line(const char *line, size_t n, uint32_t now_ms)
 		aprs_igate_env_t env = { heard_direct, heard_rf, NULL };
 		size_t len;
 		if (aprs_igate_is_to_rf(&aprs_s.dedup_is, line, n, &aprs_s.me, &env, now_ms, aprs_s.info, sizeof(aprs_s.info), &len) &&
-		    queue_frame(NULL, aprs_s.info, len)) {
+		    queue_frame(false, NULL, aprs_s.info, len)) {
 			aprs_s.v.is_to_rf++;
 			aprs_changed();
 		}

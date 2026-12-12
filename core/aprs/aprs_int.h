@@ -53,15 +53,20 @@ typedef struct {
 	uint32_t host_refill_ms;
 	uint32_t ident_ms;
 	uint32_t cp_serial;
-	char info[AX25_INFO_MAX + 1];	// scratch for information fields (under the lock)
-	uint8_t frame[AX25_FRAME_MAX];	// scratch for a frame on its way to the packet layer (under the lock)
+	// Scratch, under the lock: each use ends before the next starts (rx_sink queues its ack before it builds the gate
+	// line), so the two share the space
+	union {
+		char info[AX25_INFO_MAX + 1];	// an information field
+#if CONFIG_APRS_RX
+		char gate[AX25_TNC2_MAX + 20];	// a received frame as an APRS-IS line
+#endif
+	};
 #if CONFIG_APRS_RX
 	aprs_station_t st[APRS_STATIONS];
 	uint8_t nst;
 	aprs_msg_t msgs[APRS_MESSAGES];
 	uint8_t nmsg;
 	aprs_dedup_t dedup_gate, dedup_digi, dedup_is;
-	char gate[AX25_TNC2_MAX + 20];
 #endif
 #endif
 } aprs_state_t;
@@ -93,6 +98,8 @@ void aprs_cfg_store_defaults(settings_t *s);
 void aprs_ax25_init(uint32_t now_ms);
 // Who we are, from the settings and the codeplug (reads storage: outside the lock)
 void aprs_ax25_identity(void);
+// The same from settings the caller has read: reload_cfg passes its copy, so the radio task's stack holds one settings_t
+void aprs_ax25_identity_from(const settings_t *st);
 // Every tick, outside the lock: the identity again when the codeplug changed, and now and then
 void aprs_ax25_poll(uint32_t now_ms);
 // Every tick, lock held, before the beacon triggers: the host's rate limit, old station positions, what blocks RF
@@ -112,6 +119,7 @@ void aprs_ax25_view(aprs_view_t *v);
 #else
 static inline void aprs_ax25_init(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_identity(void) {}
+static inline void aprs_ax25_identity_from(const settings_t *st) { (void)st; }
 static inline void aprs_ax25_poll(uint32_t now_ms) { (void)now_ms; }
 static inline void aprs_ax25_tick(uint32_t now_ms) { (void)now_ms; }
 static inline bool aprs_ax25_beacon(const position_fix_t *f, bool rf) { (void)f; (void)rf; return false; }
