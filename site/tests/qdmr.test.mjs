@@ -407,11 +407,11 @@ radioFoundry:
       type: P25T
       name: Ham P25
       transmit: false
-      settings: {wacn: 0xA4321, sysid: 0x2A1, ccNac: ~, holdS: 3}
+      settings: {wacn: 0xA4321, sysid: 0x2A1, ccNac: "293", holdS: 3}
       entries:
         - {cls: 2, group: 1, baseHz: 441 MHz, spacingHz: 12500, txOffsetHz: 5000000, bwHz: 12500}
-        - {cls: 1, group: 0, rfss: 1, site: 1}
-        - {cls: 0, group: 0, control: true, rxHz: 441.2 MHz, txHz: 446.2 MHz, iden: 1, chanNo: 16}
+        - {cls: 1, group: 0, rfss: 1, site: 1, nac: 0x000}
+        - {cls: 0, group: 0, control: true, rxHz: 441.2 MHz, txHz: 446.2 MHz, iden: 1, chanNo: 16, nac: 0x000}
     - {id: sys3, type: NXDN, name: NX Net, ownId: 1234}
   modeSettings:
     P25: {unitId: 9990567}
@@ -434,7 +434,8 @@ test("radioFoundry block: every mode's systems and channels read, save and read 
 	assert.deepEqual([s1.fields.model, s1.fields.net, s1.fields.category, s1.fields.colorCode, s1.fields.registerTalkgroups, s1.fields.sites], [2, 7, "a", 1, true, [1, 2]]);
 	assert.equal(s1.fallback, rep);
 	assert.deepEqual(s1.entries.map((e) => [e.cls, e.chan, e.control, e.rxHz, e.txHz, e.cc]), [[0, 1, true, 441100000, 446100000, 1], [0, 2, true, 441150000, 446150000, null]]);
-	assert.deepEqual([s2.fields.wacn, s2.fields.sysid, s2.fields.ccNac, s2.fields.holdS], [0xA4321, 0x2A1, null, 3]);
+	assert.deepEqual([s2.fields.wacn, s2.fields.sysid, s2.fields.holdS], [0xA4321, 0x2A1, 3]);
+	assert.deepEqual([s2.entries[1].nac, s2.entries[2].nac], [0, undefined]);
 	assert.deepEqual(s2.entries.map((e) => [e.cls, e.group]), [[2, 1], [1, 0], [0, 0]]);
 	assert.deepEqual([s2.entries[0].txOffsetHz, s2.entries[2].iden, s2.entries[2].chanNo], [5000000, 1, 16]);
 	assert.equal(s3.ownId, 1234);
@@ -450,7 +451,9 @@ test("radioFoundry block: every mode's systems and channels read, save and read 
 	// saved: hex fields as 0x numbers, frequencies with units; read again, the same
 	const out = exportQdmr(m);
 	assert.deepEqual(out.notes, []);
-	assert.match(out.text, /wacn: 0xA4321, sysid: 0x2A1, ccNac: ~/);
+	assert.match(out.text, /wacn: 0xA4321, sysid: 0x2A1/);
+	assert.doesNotMatch(out.text, /ccNac|cls: 0,.*nac:/);
+	assert.match(out.text, /nac: 0x000/);
 	assert.match(out.text, /rxNac: 0x293, txNac: 0x34A/);
 	assert.match(out.text, /\{cls: 0, control: true, chan: 1, rxHz: 441\.1 MHz, txHz: 446\.1 MHz, cc: 1\}/);
 	const m2 = empty();
@@ -462,6 +465,28 @@ test("radioFoundry block: every mode's systems and channels read, save and read 
 	const d = decode(encode(m));
 	assert.deepEqual(blockOf(d).channels, blockOf(m).channels);
 	assert.deepEqual(d.systems.map((s) => [s.name, s.fields, s.entries.length]), m.systems.map((s) => [s.name, s.fields, s.entries.length]));
+});
+
+test("P25 YAML imports old defaults and standalone controls but writes only site NACs", () => {
+	const m = empty();
+	const old = MODES.replace(/.*cls: 1, group: 0, rfss: 1.*\n/, "");
+	for (const [value, want] of [["", 0x293], [", nac: 0xF7E", 0xF7E], [', nac: "000"', 0]]) {
+		importQdmr(m, old.replace(", nac: 0x000", value));
+		const site = m.systems[1].entries.find((e) => e.cls === 1);
+		assert.deepEqual([site.group, site.nac], [0, want]);
+		const { text } = exportQdmr(m);
+		assert.doesNotMatch(text, /ccNac|cls: 0,.*nac:/);
+		importQdmr(m, text);
+		assert.equal(exportQdmr(m).text, text);
+	}
+	// Keep a default even if no site or control channel was programmed yet.
+	importQdmr(m, old.replace(/.*chanNo: 16.*\n/, "").replace('ccNac: "293"', "ccNac: 0x000"));
+	assert.equal(m.systems[1].entries.find((e) => e.cls === 1).nac, 0);
+	// A frequency without an override on that same site used the old system default.
+	importQdmr(m, old.replace("chanNo: 16, nac: 0x000}", "chanNo: 16, nac: 0x000}\n        - {cls: 0, group: 0, control: true, rxHz: 441.3 MHz}"));
+	assert.throws(() => exportQdmr(m), (e) => e.code === "p25_nac_conflict" && e.params.values === "000, 293");
+	importQdmr(m, old.replace(", nac: 0x000", "").replace('ccNac: "293"', "ccNac: 0xF7F"));
+	assert.throws(() => exportQdmr(m), (e) => e.code === "p25_nac_conflict" && e.params.values === "F7F");
 });
 
 test("radioFoundry block: keys are never written; a system read back keeps the keys the model had", () => {
@@ -608,6 +633,7 @@ for (const [file, type] of [["ham-tier3.yaml", 1], ["ham-p25-trunked.yaml", 3]])
 		assert.equal(s.type, type);
 		assert.deepEqual(s.fields, want.fields);
 		assert.equal(identityKey(s), identityKey(want));
+		if (type === 3) assert.equal(s.entries.find((e) => e.cls === 1 && e.group === ctl.group).nac, 0x293);
 		assert.deepEqual([s.tx, s.needsKey], [true, false]);
 		const [c] = m.channels;
 		assert.deepEqual([c.kind, c.system, c.tagTx, c.rxHz, c.txHz], [type, s, true, ctl.rxHz, ctl.txHz]);

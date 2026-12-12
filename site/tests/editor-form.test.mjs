@@ -152,11 +152,11 @@ function openSystem(m, s) {
 	let edit = null;
 	const api = { model: m, t, h, change: (name, fn) => fn(), confirmDialog() {},
 		button: (text, fn, opts) => {
-			if (text === t("editor.modes.edit")) edit = fn;
+			if (text === t(s ? "editor.modes.edit" : "editor.modes.add")) edit = fn;
 			return button(text, fn, opts);
 		} };
-	systemsTab(api, null);
-	assert.ok(edit, "the system's Edit button");
+	systemsTab(api, s ? null : "P25,P25_TRUNK,P25_SITE_NAC");
+	assert.ok(edit, "the system form button");
 	edit();
 	const dlg = document.body.children.at(-1);
 	const body = dlg.find((e) => e.tagName === "DIV" && String(e.className).startsWith("form-grid"));
@@ -192,6 +192,50 @@ function trunked() {
 	return { m, s };
 }
 
+test("system form: a new P25 system starts with one site for its first control channel", () => {
+	const m = empty(), form = openSystem(m, null);
+	form.type("name", "County");
+	form.typeCell("editor.col.rx", "451.025");
+	form.typeCell("editor.p25.nac", "000");
+	form.save();
+	assert.equal(form.dlg.open, false);
+	const entries = m.systems[0].entries;
+	assert.deepEqual(entries.map((e) => [e.cls, e.group, e.nac]), [[0, 0, undefined], [1, 0, 0]]);
+});
+
+test("system form: a choice resolves conflicting old channel NACs", () => {
+	const { m, s } = trunked();
+	s.entries.push({ cls: 1, group: 0, rfss: 1, site: 7, nac: null, nacConflict: "293, 000" });
+	const form = openSystem(m, s);
+	form.save();
+	assert.equal(form.dlg.open, true);
+	form.typeCell("editor.p25.nac", "000");
+	form.save();
+	assert.equal(form.dlg.open, false);
+	assert.equal(decode(encode(m)).systems[0].entries.find((e) => e.cls === 1).nac, 0);
+});
+
+test("system form: only the site owns the P25 NAC", () => {
+	const { m, s } = trunked();
+	s.entries.push({ cls: 1, group: 0, rfss: 1, site: 7, nac: 0 });
+	const form = openSystem(m, s);
+	assert.equal(form.input("sys.ccNac"), null);
+	assert.deepEqual(form.heads().filter(Boolean).slice(0, 9), [
+		"editor.col.rx", "editor.col.tx", "editor.p25.iden", "editor.p25.chan_no", "editor.p25.site_no",
+		"editor.p25.site_no", "editor.p25.rfss", "editor.p25.site", "editor.p25.nac",
+	]);
+	assert.deepEqual(all(form.dlg, (e) => e.getAttribute("aria-label") === "editor.p25.nac").map((e) => e.value), ["000"]);
+	form.typeCell("editor.p25.nac", "F7F");
+	form.save();
+	assert.equal(form.dlg.open, true, "a repeater NAC refuses the save");
+	form.typeCell("editor.p25.nac", "f7e");
+	form.save();
+	const back = decode(encode(m)).systems[0];
+	assert.ok(!("ccNac" in back.fields));
+	assert.equal(back.entries.find((e) => e.cls === 1).nac, 0xF7E);
+	assert.ok(!("nac" in back.entries.find((e) => e.cls === 0)));
+});
+
 test("system form: a blocked network ID, as it is typed, locks Transmit and hides what only a transmitter reads (#1062)", () => {
 	const { m, s } = trunked();
 	const form = openSystem(m, s);
@@ -208,10 +252,10 @@ test("system form: a blocked network ID, as it is typed, locks Transmit and hide
 	assert.ok(form.note().includes('editor.p25.no_tx_wacn {"id":"BEE5A"}'), "one notice, naming the WACN as typed");
 	assert.ok(!form.note().some((x) => x.includes("editor.p25.no_tx_sysid")));
 	assert.ok(form.dlg.find((e) => e.className === "form-note notice bad" && !e.hidden), "drawn as a callout");
-	// right under the identity fields that trigger it: after the NAC, before the control channel table and Transmit
-	const order = all(form.dlg, (e) => e.id === "f-sys.ccNac" || e.className === "form-note notice bad" || e.tagName === "TABLE" || e.id === "f-transmit")
+	// right under the identity fields that trigger it: after the system ID, before the control channel table and Transmit
+	const order = all(form.dlg, (e) => e.id === "f-sys.sysid" || e.className === "form-note notice bad" || e.tagName === "TABLE" || e.id === "f-transmit")
 		.map((e) => (e.tagName === "TABLE" ? "table" : e.id || "notice"));
-	assert.deepEqual(order.slice(0, 3), ["f-sys.ccNac", "notice", "table"], "the notice sits between the identity and the control channels");
+	assert.deepEqual(order.slice(0, 3), ["f-sys.sysid", "notice", "table"], "the notice sits between the identity and the control channels");
 	assert.ok(order.indexOf("f-transmit") > order.indexOf("notice"));
 	assert.ok(!form.heads().includes("editor.col.tx") && !form.heads().includes("editor.p25.tx_offset"), "the TX columns are left out");
 	assert.ok(form.heads().includes("editor.col.rx"), "receiving is all still there");

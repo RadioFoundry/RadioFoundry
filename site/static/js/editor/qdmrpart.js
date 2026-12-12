@@ -21,7 +21,14 @@ register({
 });
 
 function save(api) {
-	const { text, notes } = exportQdmr(api.model);
+	let result;
+	try {
+		result = exportQdmr(api.model);
+	} catch (e) {
+		if (!(e instanceof QdmrError)) throw e;
+		return api.say(api.t(`editor.problem.${e.code}`, e.params), "bad");
+	}
+	const { text, notes } = result;
 	api.download(`${datedName(api.fileName)}.yaml`, new TextEncoder().encode(text));
 	if (notes.length) report(api, api.t("editor.qdmr.saved_title"), api.t("editor.qdmr.saved_notes"), notes);
 }

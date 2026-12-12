@@ -108,14 +108,11 @@ export const p25Kind = {
 
 export function decodeTsys(b) {
 	const w = b && b.length >= 3 ? u24(b, 0) : 0;
-	const s = u16(b, 3);
+	const s = u16(b, 3), ccNac = nacField(u16(b, 5), null);
 	return {
 		wacn: w === WACN_ANY ? null : w & 0xFFFFF,
 		sysid: s === SYSID_ANY ? null : s & 0x0FFF,
-		ccNac: (() => {
-			const n = nacField(u16(b, 5), NAC_ANY);
-			return n === NAC_ANY ? null : n;
-		})(),
+		...(ccNac == null ? {} : { ccNac }),	// only until all entries have been read
 		skipEnc: (u8(b, 7) & 1) !== 0,
 		planOnly: (u8(b, 7) & 2) !== 0,
 		noReg: (u8(b, 7) & 4) !== 0,
@@ -128,7 +125,7 @@ export function encodeTsys(s, prev = null) {
 	const v = grow(prev, 10);
 	put24(v, 0, s.wacn == null ? WACN_ANY : s.wacn & 0xFFFFF);
 	put16(v, 3, s.sysid == null ? SYSID_ANY : s.sysid & 0x0FFF);
-	put16(v, 5, s.ccNac == null ? 0 : NAC_SET | (s.ccNac & 0x0FFF));
+	put16(v, 5, 0);	// former system NAC, now reserved
 	v[7] = (v[7] & ~7) | (s.skipEnc ? 1 : 0) | (s.planOnly ? 2 : 0) | (s.noReg ? 4 : 0);
 	v[8] = s.holdS & 0xFF;
 	v[9] = s.roamDbm & 0xFF;
@@ -138,9 +135,70 @@ export function encodeTsys(s, prev = null) {
 const optHex = (key, label, max, digits) => ({ key, label, type: "hex", min: 0, max, digits, any: true, format: (v) => hex(v, digits) });
 const byteOrUnknown = (key, label) => ({ key, label, type: "int", min: 0, max: 254, any: true });
 
+// The site owns the NAC. Blank and F7E both allow a wildcard search. Zero is a fixed value.
+const validNac = (n) => Number.isInteger(n) && n >= 0 && n <= 0xFFF && n !== NAC_REPEAT_ANY;
+const entryNac = { ...nacFieldDef("nac", "editor.p25.nac"), blank: () => null, valid: validNac, error: "editor.problem.p25_entry_nac" };
+const siteRow = (group, nac = null) => ({ cls: 1, group, flags: 0, control: false, rfss: null, site: null, nac, raw: null });
+
+// Retire only a known two-byte field. A longer record retains the bytes after it at their original offset.
+function clearNac(body, at) {
+	if (nacField(u16(body, at), null) == null) return body;
+	if (body.length === at + 2) return body.slice(0, at);
+	put16(body, at, 0);
+	return body;
+}
+
+// Import the old system default and per-channel NACs once, on binary or YAML input. Calculate the old
+// effective NAC of every control channel before discarding its override. A disagreement needs a user choice.
+function migrateNacs(s) {
+	const legacy = s.fields.ccNac;
+	delete s.fields.ccNac;
+	const sites = s.entries.filter((e) => e.cls === 1);
+	const controls = s.entries.filter((e) => e.cls === 0 && (e.control || e.nac != null));
+	const groups = new Set([...sites, ...controls].map((e) => e.group));
+	if (!groups.size && legacy != null) groups.add(0);
+	// An unassigned group needs an unused local site number before it can own a NAC.
+	if (groups.has(0xFF)) {
+		let free = 0;
+		while (free < 0xFF && groups.has(free)) free++;
+		for (const e of [...sites, ...controls]) if (e.group === 0xFF) e.group = free;
+		groups.delete(0xFF);
+		groups.add(free);
+	}
+	for (const group of groups) {
+		const members = controls.filter((c) => c.group === group);
+		let site = sites.find((e) => e.group === group);
+		if (!site) {
+			site = siteRow(group);
+			s.entries.push(site);
+		}
+		const explicit = site.nac != null || legacy != null || members.some((e) => e.nac != null);
+		const values = new Set();
+		if (site.nac != null) values.add(site.nac);
+		for (const c of members) {
+			values.add(c.nac ?? site.nac ?? legacy ?? NAC_ANY);
+			delete c.nac;
+		}
+		if (!values.size && legacy != null) values.add(legacy);
+		const [nac] = values;
+		if (values.size > 1 || (values.size && !validNac(nac))) {
+			site.nacConflict = [...values].map(nacText).join(", ");
+			site.nac = null;
+		} else if (explicit) site.nac = nac;
+	}
+}
+
+function nacIssue(s) {
+	for (const e of s.entries) if (e.cls === 1) {
+		if (e.nacConflict && e.nac == null) return { code: "p25_nac_conflict", params: { site: e.group, values: e.nacConflict } };
+		if (e.nacOpaque && e.nac != null) return { code: "p25_nac_opaque", params: { site: e.group } };
+		if (e.nac != null && !validNac(e.nac)) return { code: "p25_entry_nac" };
+	}
+}
+
 // The recommended ham system (docs/spec/ham-trunking.md 3): WACN 0x32350 (HAM in the Radix-50 code, shifted as WACN
-// names are), any system ID, control channel NAC 0x293, encrypted calls skipped
-export const HAM_P25 = { wacn: 0x32350, ccNac: 0x293 };
+// names are), any system ID, site NAC 0x293, encrypted calls skipped
+export const HAM_P25 = { wacn: 0x32350, nac: 0x293 };
 
 export const p25System = {
 	id: 3,
@@ -150,11 +208,15 @@ export const p25System = {
 	ham: {
 		name: "Ham P25",
 		tx: true,
-		fields: () => ({ wacn: HAM_P25.wacn, sysid: null, ccNac: HAM_P25.ccNac, skipEnc: true, planOnly: false, noReg: false, holdS: 0, roamDbm: 0 }),
+		fields: () => ({ wacn: HAM_P25.wacn, sysid: null, skipEnc: true, planOnly: false, noReg: false, holdS: 0, roamDbm: 0 }),
 		asks: [],
-		entries: (a) => [{ cls: 0, group: 0, flags: 0, control: true, iden: 0, chanNo: 0, rxHz: a.rxHz, txHz: a.txHz, raw: null }],
+		entries: (a) => [{ cls: 0, group: 0, flags: 0, control: true, iden: 0, chanNo: 0, rxHz: a.rxHz, txHz: a.txHz, raw: null }, siteRow(0, HAM_P25.nac)],
 	},
-	newFields: () => ({ wacn: null, sysid: null, ccNac: null, skipEnc: false, planOnly: false, noReg: false, holdS: 0, roamDbm: 0 }),
+	newFields: () => ({ wacn: null, sysid: null, skipEnc: false, planOnly: false, noReg: false, holdS: 0, roamDbm: 0 }),
+	newEntries: () => [siteRow(0)],
+	legacyHex: "ccNac",
+	migrate: migrateNacs,
+	migrationIssue: nacIssue,
 	decode: decodeTsys,
 	encode: encodeTsys,
 	identity: (s) => `WACN ${s.wacn == null ? "*" : s.wacn.toString(16).toUpperCase()} · SYS ${s.sysid == null ? "*" : s.sysid.toString(16).toUpperCase()}`,
@@ -177,7 +239,6 @@ export const p25System = {
 	fields: () => [
 		{ ...optHex("wacn", "editor.p25.wacn", 0xFFFFF, 5), help: "editor.p25.wacn_help", section: "identity" },
 		{ ...optHex("sysid", "editor.p25.sysid", 0xFFF, 3), help: "editor.p25.any_help", section: "identity" },
-		{ ...optHex("ccNac", "editor.p25.cc_nac", 0xFFF, 3), help: "editor.p25.any_help", section: "identity" },
 		{ key: "skipEnc", label: "editor.p25.skip_enc", type: "bool", section: "calls", help: "editor.p25.skip_enc_help" },
 		{ key: "holdS", label: "editor.p25.hold", type: "int", min: 0, max: 255, section: "calls", help: "editor.p25.hold_help" },
 		{ key: "planOnly", label: "editor.p25.plan_only", type: "bool", section: "roaming", help: "editor.p25.plan_only_help" },
@@ -186,22 +247,36 @@ export const p25System = {
 	classes: [
 		{
 			cls: 1, name: "sites", group: true, groupLabel: "editor.p25.site_no", groupMax: 254,
-			newEntry: (list) => ({ group: Math.min(254, list.reduce((n, e) => Math.max(n, e.group + 1), 0)), rfss: null, site: null }),
-			decode: (body) => ({ rfss: u8(body, 0) === P25_UNKNOWN || !body.length ? null : body[0], site: u8(body, 1) === P25_UNKNOWN || body.length < 2 ? null : body[1] }),
+			newEntry: (list) => ({ group: Math.min(254, list.reduce((n, e) => Math.max(n, e.group + 1), 0)), rfss: null, site: null, nac: null }),
+			decode: (body) => ({
+				rfss: u8(body, 0) === P25_UNKNOWN || !body.length ? null : body[0],
+				site: u8(body, 1) === P25_UNKNOWN || body.length < 2 ? null : body[1],
+				nac: nacField(u16(body, 2), null),
+				...(body.length === 3 || (u16(body, 2) && nacField(u16(body, 2), null) == null) ? { nacOpaque: true } : {}),
+			}),
 			encode: (e, body) => {
-				const v = grow(body, 2);
+				const v = grow(body, e.nac == null ? 2 : 4);
+				if (validNac(e.nac) && !e.nacOpaque) put16(v, 2, NAC_SET | e.nac);
 				v[0] = e.rfss ?? P25_UNKNOWN;
 				v[1] = e.site ?? P25_UNKNOWN;
-				return v;
+				return e.nac == null ? clearNac(v, 2) : v;
 			},
-			fields: [{ ...byteOrUnknown("rfss", "editor.p25.rfss"), help: "editor.p25.unknown_help" }, { ...byteOrUnknown("site", "editor.p25.site"), help: "editor.p25.unknown_help" }],
+			fields: [
+				{ ...byteOrUnknown("rfss", "editor.p25.rfss"), help: "editor.p25.unknown_help" },
+				{ ...byteOrUnknown("site", "editor.p25.site"), help: "editor.p25.unknown_help" },
+				entryNac,
+			],
 		},
 		{
 			cls: 0, name: "control", group: true, groupLabel: "editor.p25.site_no", groupMax: 254, control: true,
+			legacyHex: "nac",
 			newEntry: (list) => ({ group: list[list.length - 1]?.group ?? 0, control: true, iden: 0, chanNo: 0, rxHz: 0, txHz: 0 }),
-			decode: (body) => ({ iden: u16(body, 0) >> 12, chanNo: u16(body, 0) & 0x0FFF }),
+			decode: (body) => {
+				const nac = nacField(u16(body, 10), null);
+				return { iden: u16(body, 0) >> 12, chanNo: u16(body, 0) & 0x0FFF, ...(nac == null ? {} : { nac }) };
+			},
 			encode: (e, body) => {
-				const v = grow(body, 10);
+				const v = clearNac(grow(body, 10), 10);
 				put16(v, 0, ((e.iden & 15) << 12) | (e.chanNo & 0x0FFF));
 				return v;
 			},
@@ -241,14 +316,18 @@ export const p25System = {
 	],
 	secret: null,
 	ownedKeys: () => [],
-	validate(s, f, entries, problem) {
+	validate(s, f, entries, problem, features) {
 		const sites = entries.filter((e) => e.cls === 1);
+		const issue = nacIssue(s);
+		if (issue) problem.err("entries", issue.code, issue.params);
+		if (sites.some((e) => e.nac != null) && features?.includes("P25_TRUNK") && !features.includes("P25_SITE_NAC"))
+			problem.warn("entries", "p25_nac_unsupported");
 		const groups = new Set(sites.map((e) => e.group));
 		if (groups.size !== sites.length) problem.err("entries", "p25_site_twice");
 		const plan = entries.filter((e) => e.cls === 2);
 		if (new Set(plan.map((e) => e.group)).size !== plan.length) problem.err("entries", "p25_iden_twice");
 		for (const e of entries.filter((x) => x.cls === 0 && x.control)) {
-			if (sites.length && !groups.has(e.group)) problem.warn("entries", "p25_ctl_no_site", { site: e.group });
+			if (!groups.has(e.group)) problem.err("entries", "p25_ctl_no_site", { site: e.group });
 		}
 	},
 };

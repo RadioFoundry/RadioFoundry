@@ -34,7 +34,7 @@ export const typeRow = (id) => SYSTEM_TYPES.find((k) => k.id === id) ?? null;
 export const kindName = (id) => kindRow(id)?.short ?? "?";
 export const typeName = (id) => typeRow(id)?.short ?? "?";
 
-const featureList = (features) => (features == null ? [] : Array.isArray(features) ? features : String(features).split(","));
+export const featureList = (features) => (features == null ? [] : Array.isArray(features) ? features : String(features).split(","));
 
 // The kinds a new channel may take: those the radio's features name, and those the codeplug already has. Null features
 // (no radio): all of them

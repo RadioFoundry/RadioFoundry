@@ -207,15 +207,27 @@ transmit.
 | Field | Meaning |
 |---|---|
 | WACN, System ID | The system's identity, hex. Blank: any |
-| Control channel NAC | Blank: any |
+| NAC (hex) | Enter one NAC per site under **Sites**. Its control and voice channels use that NAC. |
 | Control channels | RX in MHz, tried top to bottom. TX, identifier and channel number can stay 0 when the control channel announces them |
 | Skip encrypted calls | Don't follow a grant for an encrypted call |
 | Hold after a call | Seconds on the voice channel after a call ends. 0: back to the control channel at once |
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |
 | Change site below (sites and roaming) | Kept in the codeplug; the radio doesn't change site on signal level yet |
 
-**Sites** and **Channel plan** (per identifier: base frequency, spacing, TX offset, bandwidth) are optional. Without a
-plan entry the radio uses the plan the control channel sends.
+The editor starts a new system with one site. Use its **Site** number for each of its control
+channels. Add a site for each additional tower that uses a different NAC. Enter **000** to match
+NAC 000. A blank NAC or **F7E** lets the radio search for any NAC. Once it finds the site, it
+uses the NAC it heard there until it starts a new search.
+
+**Older codeplugs.** Keep a copy of your original file. The editor moves system and control channel
+NACs to the sites when you open the file. If a site has conflicting values, check **Problems** and
+enter the correct NAC for that site. Saving a new file or writing the radio makes the conversion
+permanent in that copy. Update older firmware before writing. A firmware update alone leaves the
+codeplug unchanged. If you used per-channel NACs, convert the codeplug in the editor before using
+it with the new firmware. Conventional P25 channels keep their own receive and transmit NACs.
+
+**Channel plan** is optional. For each identifier you can enter the base frequency, spacing, TX offset
+and bandwidth. Without a plan entry the radio uses the plan the control channel sends.
 
 **P25 trunked channel:** pick the **System** and the talk group (**TX contact**). **Follow every group of the system**
 follows calls to every talk group, not just the channel's. **Fallback channel** is kept in the codeplug; the radio
