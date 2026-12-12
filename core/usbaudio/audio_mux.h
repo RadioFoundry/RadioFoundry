@@ -64,6 +64,9 @@ void audio_mux_host_push(const int16_t *pcm, uint32_t n);
 void audio_mux_host_tx(bool on, bool dmr);
 // Whether the host's samples replace the microphone in DMR now (any task)
 bool audio_mux_host_mic(void);
+// A host keyed the radio and supplies the transmit audio, DMR or FM (between audio_mux_host_tx on and off): the
+// radio runs only that transmission meanwhile (radio/host_tx.h)
+bool audio_mux_host_transmits(void);
 uint32_t audio_mux_host_tx_fill(void);
 // Host transmit pushes so far: the radio task unkeys a host transmission whose audio stopped coming
 uint32_t audio_mux_host_pushes(void);

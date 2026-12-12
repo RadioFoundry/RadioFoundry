@@ -943,6 +943,45 @@ static void testOwnAddress(void)
 	air.calls = airCalls;// the tests after count on from the ones before
 }
 
+// A host transmission's quiet link (ipGatewayQuiet): only UDP to the radio at the held port is taken; every other
+// packet from the host is dropped and counted, with nothing back and nothing over the air; 0 lets all through again
+static void testQuiet(void)
+{
+	uint8_t f[200];
+	const uint8_t req[] = { 'u', 's', 'r', 'p' };
+	int airCalls = air.calls, count = unreachableCount();
+	ipGatewayStats_t st0, st;
+	ipGatewayGetStats(&st0);
+	CHECK(ipGatewayUdpBind(34001, boundHandler));
+	CHECK(ipGatewayUdpBind(161, boundHandler));
+	bound.calls = 0;
+	ipGatewayQuiet(34001);
+	in(f, hostUdp(f, GW_MAC, HOST_IP, RADIO_IP, 32001, 34001, req, sizeof(req)));// the stream
+	CHECK(bound.calls == 1 && bound.dstPort == 34001 && framesSent == 0);
+	in(f, hostUdp(f, GW_MAC, HOST_IP, RADIO_IP, 50000, 161, req, sizeof(req)));// SNMP: bound, but held
+	in(f, hostUdp(f, GW_MAC, HOST_IP, RADIO_IP, 50000, 4191, req, sizeof(req)));// unbound: no unreachable either
+	uint8_t syn[20] = { 0xC3, 0x50, 0x00, 0x50, 0, 0, 0, 1, 0, 0, 0, 0, 0x50, 0x02, 0xFF, 0xFF };
+	in(f, hostIp(f, GW_MAC, HOST_IP, RADIO_IP, 6, syn, sizeof(syn)));// HTTP
+	uint8_t echo[8] = { 8, 0, 0, 0, 0x12, 0x34, 0, 1 };
+	uint16_t c = sum16(echo, sizeof(echo), 0);
+	echo[2] = c >> 8; echo[3] = c;
+	in(f, hostIp(f, GW_MAC, HOST_IP, RADIO_IP, 1, echo, sizeof(echo)));// ping
+	in(f, hostUdp(f, GW_MAC, HOST_IP, IPGW_INDIVIDUAL_NET | 235, 50000, 34001, req, sizeof(req)));// for the air
+	CHECK(bound.calls == 1 && framesSent == 0 && air.calls == airCalls && unreachableCount() == count);
+	ipGatewayGetStats(&st);
+	CHECK(st.quietDrops == st0.quietDrops + 5);
+	// Released: the services answer again
+	ipGatewayQuiet(0);
+	in(f, hostUdp(f, GW_MAC, HOST_IP, RADIO_IP, 50000, 161, req, sizeof(req)));
+	CHECK(bound.calls == 2 && bound.dstPort == 161);
+	in(f, hostIp(f, GW_MAC, HOST_IP, RADIO_IP, 1, echo, sizeof(echo)));
+	CHECK(framesSent == 1 && lastFrame[23] == 1 && lastFrame[34] == 0);
+	ipGatewayGetStats(&st);
+	CHECK(st.quietDrops == st0.quietDrops + 5);
+	CHECK(ipGatewayUdpBind(34001, NULL));
+	CHECK(ipGatewayUdpBind(161, NULL));
+}
+
 // The peripheral network (TS 102 361-3 5.1.1): the host is 13.<ID>, its packets leave with that source (address ID
 // 1 in a compressed header); another radio's host is reached at its 13.x.y.z, and from the air packets to 13.<our ID>
 // (or our radio address) reach the host
@@ -1416,6 +1455,7 @@ int main(void)
 	testOffNet();
 	testSerial();
 	testOwnAddress();
+	testQuiet();
 	testPeripheral();
 	testOtherProtocols();
 	testAirMtu();

@@ -350,6 +350,7 @@ No codec bytes are in the repository or in a release.
 | P25, P25 trunked, NXDN | measured on air (7.3): P25 both ways and trunked transmit; NXDN both ways at 4800 bit/s. NXDN at 9600 bit/s and P25 trunked receive untested |
 | APRS | written (7.2): the radio keys up and sends its frames; deviation, twist and decoding on air not yet measured |
 | Hotspot | written, off: the MMDVM host sends at any time, as pppd does, so it may latch the cable line (3.1). It builds with `CONFIG_HOTSPOT=y`, for that check |
-| Hotspot split, USRP | not written: no continuous base-station outbound; USRP's 8 kHz audio both ways needs more than 115200 baud |
+| Hotspot split | not written: no continuous base-station outbound |
+| USRP | written, off with PPP (3.1): the audio goes as IMA ADPCM on the PPP link ([usrp-adpcm.md](usrp-adpcm.md)), 16-bit PCM needs more than 115200 baud |
 | Screen-only features | left out: no display (`boards/rt10/config.mk`) |
 | Microphone through the programming cable's line | measured: barely couples. FM key-ups on the SDR bench with 0x55 bursts at 6000 and 2400 baud on the line: the audio rose from about 5 Hz rms deviation to 6-8 Hz rms during the bursts, no tone. `tests/hil/test_mic_uart_inject.py` leaves the RT10 out |

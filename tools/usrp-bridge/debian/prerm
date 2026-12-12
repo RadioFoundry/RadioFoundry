@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+set -e
+if [ "$1" = remove ]; then
+	deb-systemd-invoke stop usrp-adpcm-bridge.service 'rfoundry-ppp@*.service' > /dev/null 2>&1 || true
+fi

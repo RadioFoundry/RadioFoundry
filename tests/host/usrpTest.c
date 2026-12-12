@@ -16,6 +16,7 @@ static int checks;
 
 // --- G.711 ---
 
+#if USRP_ULAW
 static void test_ulaw(void)
 {
 	// Known points of the G.711 mu-law table: 0 -> 0xFF, the largest positive -> 0x80, the largest negative -> 0x00
@@ -56,6 +57,140 @@ static void test_ulaw(void)
 	CHECK(bad == 0);
 	CHECK(worst_pct <= 3);
 }
+#endif
+
+// --- IMA / DVI ADPCM ---
+
+#if USRP_ADPCM
+static void hex_bytes(const char *hex, uint8_t *out, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		unsigned v;
+		sscanf(hex + 2 * i, "%2x", &v);
+		out[i] = (uint8_t)v;
+	}
+}
+
+static void test_adpcm(void)
+{
+	// Two frames of a 1 kHz sine (amplitude 8000, phase 0.3 rad) coded by an independent IMA ADPCM encoder (Python's
+	// audioop.lin2adpcm, its nibbles swapped to put the earlier sample low), with the state it ends each frame in
+	int16_t pcm[2 * USRP_FRAME_SAMPLES];
+	for (int i = 0; i < 2 * USRP_FRAME_SAMPLES; i++) {
+		pcm[i] = (int16_t)lround(8000.0 * sin(2.0 * M_PI * 1000.0 * i / 8000.0 + 0.3));
+	}
+	CHECK(pcm[0] == 2364 && pcm[1] == 7076 && pcm[7] == -3732);
+	uint8_t ref1[80], ref2[80];
+	hex_bytes("7777ffcf77a0ab2825a0bc2034b0ad2825a0bc3834b0ad2825a0bc3834b0ad2825a0bc3834b0ad2825a0ad2033b0bd3825a0ad2834b0b"
+		  "c3825a0ad2834b0bc3825a0ad2834b0bc3825a0ad2825a8bb38", ref1, 80);
+	hex_bytes("35b0ad2825a0bc3834b0ad2825a0bc3834b0ad2825a0bc3834b0ad2825a0ad2033b0bd3825a0ad2834b0bc3825a0ad2834b0bc3825a"
+		  "0ad2834b0bc3825a0ad2825a8bb3835b0ad2825a0bc3834b0ad28", ref2, 80);
+	usrp_adpcm_t st = { 0, 0 };
+	uint8_t code[80];
+	usrp_adpcm_encode(&st, pcm, USRP_FRAME_SAMPLES, code);
+	CHECK(memcmp(code, ref1, 80) == 0);
+	CHECK(st.predictor == -3615 && st.index == 66);
+	usrp_adpcm_encode(&st, pcm + USRP_FRAME_SAMPLES, USRP_FRAME_SAMPLES, code);
+	CHECK(memcmp(code, ref2, 80) == 0);
+	CHECK(st.predictor == -3996 && st.index == 68);
+
+	// The decoder ends where the encoder did, and follows the sine once the step has grown (a few samples in)
+	int16_t back[USRP_FRAME_SAMPLES];
+	usrp_adpcm_t ds = { 0, 0 };
+	usrp_adpcm_decode(&ds, ref1, USRP_FRAME_SAMPLES, back);
+	CHECK(ds.predictor == -3615 && ds.index == 66 && back[USRP_FRAME_SAMPLES - 1] == -3615);
+	usrp_adpcm_decode(&ds, ref2, USRP_FRAME_SAMPLES, back);
+	double err = 0, sig = 0;
+	for (int i = 0; i < USRP_FRAME_SAMPLES; i++) {
+		double e = back[i] - pcm[USRP_FRAME_SAMPLES + i];
+		err += e * e;
+		sig += (double)pcm[USRP_FRAME_SAMPLES + i] * pcm[USRP_FRAME_SAMPLES + i];
+	}
+	CHECK(10.0 * log10(sig / err) > 20.0);
+
+	// Out-of-range input from the wire stays in the table, and full-scale swings clamp without wrapping
+	usrp_adpcm_t bad = { 0, 200 };
+	usrp_adpcm_decode(&bad, ref1, USRP_FRAME_SAMPLES, back);
+	CHECK(bad.index <= 88);
+	bad = (usrp_adpcm_t){ 0, 200 };
+	usrp_adpcm_encode(&bad, pcm, USRP_FRAME_SAMPLES, code);
+	CHECK(bad.index <= 88);
+	int16_t square[USRP_FRAME_SAMPLES];
+	for (int i = 0; i < USRP_FRAME_SAMPLES; i++) {
+		square[i] = (i / 8) % 2 ? -32768 : 32767;
+	}
+	st = (usrp_adpcm_t){ 0, 0 };
+	usrp_adpcm_encode(&st, square, USRP_FRAME_SAMPLES, code);
+	ds = (usrp_adpcm_t){ 0, 0 };
+	usrp_adpcm_decode(&ds, code, USRP_FRAME_SAMPLES, back);
+	CHECK(back[USRP_FRAME_SAMPLES - 9] > 16000 && back[USRP_FRAME_SAMPLES - 1] < -16000);
+
+	// Silence from rest is exact zeros
+	st = (usrp_adpcm_t){ 0, 0 };
+	usrp_adpcm_encode(&st, NULL, USRP_FRAME_SAMPLES, code);
+	ds = (usrp_adpcm_t){ 0, 0 };
+	usrp_adpcm_decode(&ds, code, USRP_FRAME_SAMPLES, back);
+	int nonzero = 0;
+	for (int i = 0; i < USRP_FRAME_SAMPLES; i++) {
+		nonzero += back[i] != 0;
+	}
+	CHECK(nonzero == 0 && st.predictor == 0 && st.index == 0);
+}
+
+static void test_adpcm_frames(void)
+{
+	int16_t pcm[2 * USRP_FRAME_SAMPLES];
+	for (int i = 0; i < 2 * USRP_FRAME_SAMPLES; i++) {
+		pcm[i] = (int16_t)lround(8000.0 * sin(2.0 * M_PI * 1000.0 * i / 8000.0 + 0.3));
+	}
+	// Frame 2 of a stream carries the state frame 1 ended in: predictor -3615 (0xF1E1) little endian, index 66
+	usrp_link_t l;
+	usrp_link_init(&l, NULL);
+	uint8_t f1[USRP_MAX_LEN], f2[USRP_MAX_LEN];
+	CHECK(usrp_link_tx(&l, f1, sizeof f1, pcm, true, USRP_TYPE_VOICE_ADPCM) == USRP_ADPCM_LEN);
+	CHECK(usrp_link_tx(&l, f2, sizeof f2, pcm + USRP_FRAME_SAMPLES, true, USRP_TYPE_VOICE_ADPCM) == USRP_ADPCM_LEN);
+	CHECK(f1[23] == USRP_TYPE_VOICE_ADPCM && f1[15] == 1);
+	CHECK(f1[32] == 0 && f1[33] == 0 && f1[34] == 0 && f1[35] == 0);
+	CHECK(f2[32] == 0xE1 && f2[33] == 0xF1 && f2[34] == 66 && f2[35] == 0);
+	CHECK(f1[36] == 0x77 && f1[37] == 0x77 && f2[36] == 0x35);
+	CHECK(usrp_link_tx(&l, f1, USRP_ADPCM_LEN - 1, pcm, true, USRP_TYPE_VOICE_ADPCM) == 0);
+
+	// Each frame decodes on its own: frame 2 parsed without frame 1 gives what a decoder in step would
+	usrp_header_t h;
+	int16_t back[USRP_FRAME_SAMPLES], ref[USRP_FRAME_SAMPLES];
+	size_t samples;
+	CHECK(usrp_parse(f2, USRP_ADPCM_LEN, &h, back, &samples) == USRP_PARSE_OK && samples == USRP_FRAME_SAMPLES);
+	CHECK(h.keyup && h.type == USRP_TYPE_VOICE_ADPCM && h.seq == 1);
+	usrp_adpcm_t ds = { 0, 0 };
+	usrp_adpcm_decode(&ds, f1 + 36, USRP_FRAME_SAMPLES, ref);	// the refused short pack above left f1 as it was
+	usrp_adpcm_decode(&ds, f2 + 36, USRP_FRAME_SAMPLES, ref);
+	CHECK(memcmp(back, ref, sizeof back) == 0);
+
+	// Lengths: header only is a keyup frame; anything else but 116 is refused
+	CHECK(usrp_parse(f2, USRP_HEADER_LEN, &h, back, &samples) == USRP_PARSE_OK && samples == 0);
+	CHECK(usrp_parse(f2, USRP_ADPCM_LEN - 1, &h, back, &samples) == USRP_PARSE_LENGTH);
+	CHECK(usrp_parse(f2, USRP_ADPCM_LEN, &h, NULL, &samples) == USRP_PARSE_OK && samples == USRP_FRAME_SAMPLES);
+
+	// The end of a transmission: keyup 0 with silence from rest, and the next one starts from rest too
+	CHECK(usrp_link_tx(&l, f1, sizeof f1, NULL, false, USRP_TYPE_VOICE_ADPCM) == USRP_ADPCM_LEN);
+	CHECK(f1[15] == 0 && f1[32] == 0 && f1[33] == 0 && f1[34] == 0);
+	CHECK(usrp_parse(f1, USRP_ADPCM_LEN, &h, back, &samples) == USRP_PARSE_OK && back[0] == 0 && back[159] == 0);
+	CHECK(usrp_link_tx(&l, f1, sizeof f1, pcm, true, USRP_TYPE_VOICE_ADPCM) == USRP_ADPCM_LEN);
+	CHECK(f1[32] == 0 && f1[34] == 0 && f1[36] == 0x77);
+
+	// A frame of silence within a transmission (all zeros, keyup 1) is coded from rest too, as the bridge codes it
+	int16_t zeros[USRP_FRAME_SAMPLES] = { 0 };
+	CHECK(usrp_link_tx(&l, f1, sizeof f1, zeros, true, USRP_TYPE_VOICE_ADPCM) == USRP_ADPCM_LEN);
+	CHECK(f1[15] == 1 && f1[32] == 0 && f1[33] == 0 && f1[34] == 0);
+	CHECK(usrp_parse(f1, USRP_ADPCM_LEN, &h, back, &samples) == USRP_PARSE_OK && back[0] == 0 && back[159] == 0);
+
+	// A peer's ADPCM frames key the link and carry voice like PCM ones
+	usrp_link_t rx;
+	usrp_link_init(&rx, NULL);
+	bool voice;
+	CHECK(usrp_link_rx(&rx, f2, USRP_ADPCM_LEN, 0, back, &voice) == USRP_EV_KEY && voice);
+}
+#endif
 
 // --- framing ---
 
@@ -97,6 +232,7 @@ static void test_framing(void)
 	n = usrp_pack(buf, sizeof buf, &h, NULL);
 	CHECK(usrp_parse(buf, USRP_HEADER_LEN, &g, back, &samples) == USRP_PARSE_OK && samples == 0 && !g.keyup);
 
+#if USRP_ULAW
 	// mu-law form
 	h.type = USRP_TYPE_VOICE_ULAW;
 	n = usrp_pack(buf, sizeof buf, &h, pcm);
@@ -108,6 +244,24 @@ static void test_framing(void)
 		worst = e > worst ? e : worst;
 	}
 	CHECK(worst <= 1024);	// top segment step 1024
+#else
+	// an ADPCM build has no mu-law: the frame is refused, so it can't key the radio without audio
+	h.type = USRP_TYPE_VOICE_ULAW;
+	CHECK(usrp_pack(buf, sizeof buf, &h, pcm) == USRP_HEADER_LEN);
+	memset(buf + USRP_HEADER_LEN, 0x55, USRP_ULAW_LEN - USRP_HEADER_LEN);
+	CHECK(usrp_parse(buf, USRP_ULAW_LEN, &g, back, &samples) == USRP_PARSE_FORM && samples == 0);
+	{
+		// keyup 1 doesn't key the link: no dead carrier, and the link counts it bad
+		usrp_link_t ul;
+		bool v = true;
+		usrp_link_init(&ul, NULL);
+		h.keyup = true;
+		CHECK(usrp_pack(buf, sizeof buf, &h, pcm) == USRP_HEADER_LEN);
+		CHECK(usrp_link_rx(&ul, buf, USRP_ULAW_LEN, 0, back, &v) == USRP_EV_NONE);
+		CHECK(!v && !ul.keyed && ul.stats.bad == 1);
+		h.keyup = false;
+	}
+#endif
 
 	// Ping: header only
 	h.type = USRP_TYPE_PING;
@@ -220,9 +374,14 @@ static void test_link(void)
 	usrp_link_init(&l, NULL);
 	usrp_header_t g;
 	size_t samples;
-	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, true, false) == USRP_VOICE_LEN);
-	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, false, true) == USRP_ULAW_LEN);
+	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, true, USRP_TYPE_VOICE) == USRP_VOICE_LEN);
+#if USRP_ULAW
+	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, false, USRP_TYPE_VOICE_ULAW) == USRP_ULAW_LEN);
 	CHECK(usrp_parse(buf, USRP_ULAW_LEN, &g, pcm, &samples) == USRP_PARSE_OK && g.seq == 1 && !g.keyup);
+#else
+	CHECK(usrp_link_tx(&l, buf, sizeof buf, NULL, false, USRP_TYPE_VOICE) == USRP_VOICE_LEN);
+	CHECK(usrp_parse(buf, USRP_VOICE_LEN, &g, pcm, &samples) == USRP_PARSE_OK && g.seq == 1 && !g.keyup);
+#endif
 }
 
 // --- jitter buffer between drifting clocks ---
@@ -329,7 +488,13 @@ static void test_slip(void)
 
 int main(void)
 {
+#if USRP_ULAW
 	test_ulaw();
+#endif
+#if USRP_ADPCM
+	test_adpcm();
+	test_adpcm_frames();
+#endif
 	test_framing();
 	test_link();
 	test_slip();
