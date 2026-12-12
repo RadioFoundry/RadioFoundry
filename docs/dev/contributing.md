@@ -108,6 +108,21 @@ the project lead, never in public CI).
 - `core/` stays radio independent. Radio differences go through `board_t` and the `hal_*` interfaces
   ([Architecture](architecture.md)).
 - Anything that costs flash goes behind a `CONFIG_` switch ([Building](building.md)).
+- RAM is scarce. Write a feature to use as little as it can: size buffers, tables and task stacks to what the feature
+  needs, keep fixed data `const`, and reuse a buffer that is already there before adding one. When you review a
+  change, look at what it adds in static data, stack and heap, and point out where it could be less. Don't give up
+  speed or usability to save a few bytes: a buffer or cache that makes the radio faster or easier to use is worth its
+  RAM.
+- Flash is small. Keep what a feature adds to the image small, with its switch on: use a shared helper or table
+  before adding one, and keep tables, bitmaps and text to what the feature needs. The same goes for what it stores: a
+  settings field or a stored record takes the fewest bytes that hold it. When you review a change, look at the image
+  sizes `tools/ci.sh` reports and at what the change stores, and point out where it could be less. Don't give up speed
+  or usability to save a few bytes.
+- Flash wears out. A sector survives a limited number of erases. Write only when a value changed, never on a timer or
+  once per received frame: keep it in RAM and save it when it settles. Settings go through `settings_save`, which is
+  debounced, and other writes are storage jobs ([settings-store.md](../spec/settings-store.md) 3.0). When you review a
+  change, ask how often each new write can happen at worst, and point out where writes could be fewer or batched.
+  Don't lose what the user changed to save an erase: a setting the user set is saved.
 - A fact about a radio that the build doesn't need goes in its `board.toml`, once ([The board registry](board-registry.md)).
   Tools, tests and docs read the boards from the registry; none keeps a list of radios.
 - C11 (gnu11) with `-Wall -Wextra -Wshadow -Wdouble-promotion`. Zero warnings in every configuration.

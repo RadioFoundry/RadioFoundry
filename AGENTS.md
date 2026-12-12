@@ -102,6 +102,21 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
   definition sits in, and the build fails only with one switch off. After touching guarded code, build each switch you
   touched off: `make BOARD=<b> CONFIG_X=n BUILD=build/t-x` (its sub-features follow it, as in `tools/ci.sh`), or
   `tools/ci.sh --board <b> --matrix --steps firmware` for all of them. Remove the `build/t-*` trees afterwards.
+- **RAM is scarce.** Write a feature to use as little RAM as it can: size buffers, tables and task stacks
+  to what the feature needs, keep fixed data `const`, and reuse a buffer that is already there before adding one.
+  In a code review, look at what the change adds in static data, stack and heap, and point out where it could be
+  less. Don't give up speed or usability to save a few bytes: a buffer or cache that makes the radio faster or
+  easier to use is worth its RAM.
+- **Flash is small.** Keep what a feature adds to the image small, with its switch on: use a shared helper or table
+  before adding one, and keep tables, bitmaps and text to what the feature needs. The same goes for what it stores:
+  a settings field or a stored record takes the fewest bytes that hold it. In a code review, look at the image sizes
+  `tools/ci.sh` reports and at what the change stores, and point out where it could be less. Don't give up speed or
+  usability to save a few bytes.
+- **Flash wears out.** A sector survives a limited number of erases. Write only when a value changed, never on a
+  timer or once per received frame: keep it in RAM and save it when it settles. Settings go through `settings_save`,
+  which is debounced, and other writes are storage jobs ([settings-store.md](docs/spec/settings-store.md) 3.0). In a
+  code review, ask how often each new write can happen at worst, and point out where writes could be fewer or
+  batched. Don't lose what the user changed to save an erase: a setting the user set is saved.
 - Match the file you're editing: tabs, naming, comment density. Comments say why.
 - Keep RTOS calls and blocking waits out of protocol engines and UI behavior code, so the host tests can run them.
 - **Languages.** The radio and the site are translated ([docs/dev/translating.md](docs/dev/translating.md)). Mark text
