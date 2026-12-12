@@ -130,8 +130,37 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | USB network at start | On, Off | Off | The radio starts as a USB network adapter instead of a serial port ([USB network](15-usb-network.md#starting-in-network-mode)) | Works |
 | PC answers data | On, Off | Off | Control station mode: while the computer is connected in USB network mode, it answers the data sent to your radio instead of the radio ([USB network](15-usb-network.md#control-station-for-dispatch-software)) | Works |
 | USB address | By DMR ID, 192.168.10.x | By DMR ID | The addresses of the USB network link: from your DMR ID, or the fixed pair 192.168.10.1 (radio) and 192.168.10.2 (computer) | Works |
-| Bluetooth | On, Off | On | Uses the Bluetooth module, on radios with one ([Radios](23-radios.md)). Off makes the radio ignore a paired PTT button or hand mic; the module stays powered. Dimmed until a module answers | Works |
+| Bluetooth | Menu | | Pairing and Bluetooth settings, on radios with a module ([Radios](23-radios.md)); see [Bluetooth](#bluetooth) below | Works |
 | Data services | ARS server, IP gateway: a DMR ID or Off | Off | Opens a screen with the ARS presence server ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)) and the gateway radio for other networks ([USB network](15-usb-network.md#other-networks-through-a-gateway-radio)). Type an ID and press **OK**; 0 is Off. Both are saved in the codeplug | Works |
+
+#### Bluetooth
+
+| Row | What it does |
+|---|---|
+| Bluetooth | On or Off. Off makes the radio ignore every Bluetooth device; the module stays powered |
+| Pair a device | Searches for devices in pairing mode. Select a device and press **OK** to connect. The radio remembers the last 8 devices |
+| Pair a PTT button | Press the PTT button when the radio asks |
+| Paired devices | The devices the radio remembers. Select one to connect, disconnect or forget the device, and to choose what the device may do: **Auto connect** (connects when Bluetooth comes on), **Audio**, **PTT and keys**, **Computer link** |
+| Disconnect all | Ends every Bluetooth connection |
+| Forget all devices | Clears the paired list and ends every connection, after a question that defaults to **No** |
+| Radio name | The name other devices show for the radio. A new module gets the radio name from the codeplug |
+| Pairing PIN | The 4- or 6-digit code a phone or computer asks for |
+| PTT button press | **Hold** transmits while the button is held; **Toggles** starts and stops with a press each |
+| Headset mic level, Headset volume | 5 steps each, on radios with Bluetooth audio |
+| Radio speaker too | The radio's speaker plays as well while a headset is connected |
+| Computer link | A paired phone or computer gets the same link as the USB cable. Off after every restart, on firmware built with the option |
+
+A device you search for or connect gets the usual choices for its kind: a headset gets audio and PTT, a phone gets PTT
+only. A device that connects without a search first shows **Bluetooth Pairing**: choose **Pair** to keep the device, or
+**Don't pair** (or Back) to turn the device away. Until you answer, the device can't key the radio or use its audio.
+A device turned away gets nothing until the next search or restart. The radio disconnects the device unless that
+would also disconnect another device, since the module ends every classic connection together. **Forget** works the
+same way: the device leaves the list and can't key the radio or use its audio at once, but stays connected while
+another headset, car kit or phone is connected. For the same reason a device's **Disconnect** row reads **Disconnect
+all** while another such device is connected.
+
+Rows that need the module are dimmed until the module is on. A BT01 speaker microphone pairs as a device; its PTT and
+keys work like the radio's own.
 
 ### Power saving (key 7)
 
