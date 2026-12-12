@@ -113,15 +113,20 @@ static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 }
 
 // --- SPI NAND (nand_db25d.c, hardware-db25d.md 6.5) ---
-// RadioFoundry's own block range, the only blocks it programs or erases (hardware-db25d.md 6.6): 32 blocks (4 MB) from block
-// 1920, far above every stock area and below the stock firmware's scratch blocks at the top of the chip
-#define DB25D_NAND_RFOUNDRY_FIRST	1920u
+// RadioFoundry's own block range, the only blocks it programs or erases (hardware-db25d.md 6.6): 32 blocks (4 MB)
+// ending 96 blocks below the end of the chip, far above every stock area and below the stock firmware's scratch
+// blocks at the top. Counted from the top, not from block 0: the radios are fitted with either a 1 Gbit NAND (1024
+// blocks) or a 2 Gbit one (2048), and a fixed first block that suits one is off the end of the other. The store
+// works the first block out once the part is known (spi_nand_t.write_from_top), so a 2 Gbit radio keeps block 1920
+// as before and a 1 Gbit radio gets block 896
+#define DB25D_NAND_RFOUNDRY_FROM_TOP	128u
 #define DB25D_NAND_RFOUNDRY_BLOCKS	32u
 // The lock, the reads and the core's storage (board.flash = nand_store_flash, hardware-db25d.md 6.6) are the shared
 // store's (drivers/flash/nand_store); this file sets the bus up and gives it the geometry and the map
 #include "flash/nand_store/nand_store.h"
 bool db25d_nand_init(void);
 uint32_t db25d_nand_corrected(void);	// pages read with corrected bit errors
+uint16_t db25d_nand_first_block(void);	// the first block of our range, worked out from the part fitted (0 before init)
 
 // --- Diagnostics (diag_db25d.c) ---
 uint32_t db25d_input_raw(void);		// the last key scan before debouncing

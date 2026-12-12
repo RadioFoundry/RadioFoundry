@@ -141,7 +141,7 @@ static struct {
 
 uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 {
-	return p->sym_rate * 5u <= bb->rx_rate_hz * 3u ? AIR_FIT_RX | AIR_FIT_SOFT : 0;
+	return p->sym_rate * 4u <= bb->rx_rate_hz * 3u ? AIR_FIT_RX | AIR_FIT_SOFT : 0;
 }
 
 bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t rate_hz, uint16_t counts_per_khz,
@@ -1049,6 +1049,15 @@ static void test_copy(void)
 	air_profile_t z = q;
 	z.sym_rate = 1200;
 	CHECK(hrc6000_air_fit_tap(&z, NULL, &tap) == 0);	// nothing to send it with: no session
+	// A receive-only shape (Phase 2's H-DQPSK, 6000 symbols/s) the chip can't take: the copy receives it alone
+	z = p;
+	z.sym_rate = 6000;
+	z.shape = AIR_SHAPE_HDQPSK;
+	CHECK(hrc6000_air_fit(&z) == 0);
+	CHECK(hrc6000_air_fit_tap(&z, NULL, NULL) == 0);
+	CHECK(hrc6000_air_fit_tap(&z, NULL, &tap) == (AIR_FIT_RX | AIR_FIT_SOFT));
+	z.shape = AIR_SHAPE_RRC;
+	CHECK(hrc6000_air_fit_tap(&z, NULL, &tap) == 0);	// one a provider could send stays the chip's to refuse
 	// A chip without physical layer receive (air_tx_only) receives through the copy only, a profile its correlator
 	// would take too
 	CHECK(hrc6000_air_fit_tap(&p, &chip_c5, &tap) ==

@@ -15,10 +15,13 @@
 #include "md9600.h"
 #include "rfseq_md9600.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "config.h"
 #include "pins.h"
 #include "periph_md9600.h"
 #include "hal_time.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #if CONFIG_MD9600_DMR_TX
 #include "hrc/dmr_glue.h"
 #endif
@@ -37,7 +40,7 @@
 
 #define PLL_HALF_NS		1000u	// about 500 kHz: well inside every synthesizer's timing
 #define IF_HALF_NS		600u	// the AK2365A needs 500 ns high and low
-#define CARRIER_DBM		(-118)	// placeholder until the RSSI curves are measured
+#define CARRIER_DBM		(-112)	// 8 dB over an empty channel's reading (hardware-md9600.md 5.7)
 
 static const stm32_wire3_t pll_wire = {
 	.clk_port = GPIOD, .clk_pin = GPIO_PIN_11,
@@ -147,6 +150,8 @@ static uint16_t op_rx_tune(void *ctx, uint32_t hz)
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
+// An FM transmission's top level drive at its frequency (hal_radio_t.tx_drive_top), 0 otherwise
+static volatile uint16_t fm_top;
 
 static bool op_apc(void *ctx, uint32_t hz, uint8_t power, uint16_t *dac)
 {
@@ -713,6 +718,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		md9600_c6000_fm_tx_end();
 		return false;
 	}
+#if CONFIG_MD9600_TX
+	uint16_t top;
+	fm_top = md9600_cal_apc(hz, MD9600_POWER_LEVELS - 1u, &top) ? top : 0u;
+#endif
 #if CONFIG_SUBTONE && CONFIG_MD9600_TX
 	if (tx_tone != NULL) {
 		uint8_t band = MD9600_UHF;
@@ -762,9 +771,10 @@ static bool tx_dtmf(char digit)
 #endif
 
 // keep (the end of a DMR transmission, md9600_dmr_tx_end): the TX done already put the receiver back on the RX
-// frequency; only the VHF front-end tune, which shares the DAC with the PA drive, is set again
+// frequency; only the front-end tune, at 0 in transmit, is set again
 static void tx_end(bool keep)
 {
+	fm_top = 0u;	// first: a drive sweep's next write is refused before the PA goes off
 #if CONFIG_SUBTONE && CONFIG_MD9600_TX
 	md9600_subtone_tx_stop();
 #endif
@@ -807,6 +817,28 @@ static bool tx_drive(uint16_t drive)
 	}
 	drive_override = drive;
 	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the APC reference at once during an FM transmission; the drive stays where
+// the sweep leaves it until the transmission ends
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool sweep_write(uint16_t drive)
+{
+	return md9600_rf_pa_drive(&rf, drive) == MD9600_RF_OK;	// out of TX: refused, and the PA goes safe
+}
+
+// In a critical section: the APC DAC is also the receiver's front-end tune, and a write out of TX puts the PA safe,
+// the DAC at 0, after rx() set the tune. Inside it, fm_top set means tx_end hasn't begun, so the state is TX
+static bool tx_drive_now(uint16_t drive)
+{
+	taskENTER_CRITICAL();
+	bool ok = pa_sweep_gate(&fm_top, drive, MD9600_APC_DAC_MAX, sweep_write);
+	taskEXIT_CRITICAL();
+	return ok;
 }
 #endif
 
@@ -909,6 +941,8 @@ const hal_radio_t md9600_radio = {
 #if CONFIG_MD9600_TX
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 	.mic_gain = md9600_c6000_mic_gain,
 #endif
 };

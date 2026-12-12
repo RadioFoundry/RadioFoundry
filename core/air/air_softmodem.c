@@ -150,9 +150,10 @@ static bool rate_ok(const air_profile_t *p, uint32_t rate_hz, uint16_t *step, ui
 {
 	uint32_t out = (uint32_t)p->sym_rate * SPS, g;
 
-	// Below 8 kHz a 4800 symbol/s signal does not fit; above twice the filtered rate the interpolator (which does
-	// not filter for the lower rate) would fold noise in
-	if (!p->sym_rate || rate_hz < 8000 || rate_hz > 2 * out || rate_hz > 48000 || rate_hz < (uint32_t)p->sym_rate * 5 / 3)
+	// Below 8 kHz a 4800 symbol/s signal does not fit, nor one whose symbol rate is past three quarters of the rate
+	// (6000 symbols/s at 8 kHz: a band to about 3.6 kHz, under the 4 kHz Nyquist frequency); above twice the filtered
+	// rate the interpolator (which does not filter for the lower rate) would fold noise in
+	if (!p->sym_rate || rate_hz < 8000 || rate_hz > 2 * out || rate_hz > 48000 || rate_hz < (uint32_t)p->sym_rate * 4 / 3)
 		return false;
 	g = gcd32(rate_hz, out);
 	if (rate_hz / g + out / g > 0xFFFF)
@@ -265,9 +266,9 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 		return 0;
 	if (!rate_ok(p, bb->rx_rate_hz, &step, &den))
 		return 0;
-	// The band: up to a little past half the symbol rate, and down to where a run of one level still holds (four
-	// levels have no room for a sagging baseline)
-	if (bb->rx_hi_hz < (uint32_t)p->sym_rate * 11 / 20)
+	// The band: up to a little past half the symbol rate (H-DQPSK decodes from about 0.52 of it on air), and down to
+	// where a run of one level still holds (four levels have no room for a sagging baseline)
+	if (bb->rx_hi_hz < (uint32_t)p->sym_rate * (p->shape == AIR_SHAPE_HDQPSK ? 31u : 33u) / 60)
 		return 0;
 	lo = bb->rx_lo_hz;
 	below = p->levels == 4 ? 100 : 20;
@@ -345,8 +346,9 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	m->step = step;
 	m->den = den;
 	// The integrate and dump over a symbol is the receive filter the C4FM pulse is made for, and close to a matched
-	// one for a 2-level square pulse. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
-	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ) ? SPS : 3;
+	// one for a 2-level square pulse. For a differential phase pulse it sums the frequency over the symbol, which is
+	// the symbol's phase step. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
+	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ || p->shape == AIR_SHAPE_HDQPSK) ? SPS : 3;
 #if AIR_SOFTMODEM_NXDN_RX
 	// NXDN's pulse gets its own filter, which gives the level itself
 	m->fir = p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;

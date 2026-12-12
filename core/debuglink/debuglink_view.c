@@ -126,12 +126,6 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 		dl_text(t, l ? "/%s" : "%s", board_power_name(l, v->ch.tx_hz));
 	}
 	dl_text(t, "\n");
-	// The board's bands in Hz, so a HIL test skips a frequency the radio can't tune instead of failing on it
-	dl_text(t, "bands=");
-	for (uint8_t i = 0; i < board_band_count(); i++) {
-		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
-	}
-	dl_text(t, "\n");
 	dl_text(t, "temporary=%u\ntemp=0x%02x\n", v->temporary, v->temp);
 	dl_text(t, "split=%u\nsplit_ok=%u\n", v->split, v->split_ok);	// radio-features.md 6.3
 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
@@ -409,8 +403,8 @@ static void link_section(dl_text_t *t)
 	dl_text(t, "ui.screen=%s\n", ui_screen_name());
 	ui_app_status_t u;
 	ui_get_status(&u);
-	dl_text(t, "ui.depth=%u\nui.focus=%u\nui.count=%u\nui.locked=%u\nui.unlock_key=%s\nui.gps=%u\n", (unsigned)u.depth,
-		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
+	dl_text(t, "ui.depth=%u\nui.focus=%u\nui.count=%u\nui.locked=%u\nui.unlock_key=%s\nui.ab_key=%u\nui.gps=%u\n",
+		(unsigned)u.depth, (unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, u.ab_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
 		(unsigned)u.draws, u.dual);
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\n", (unsigned)input_idle_ms(), ui_backlight());
@@ -643,6 +637,13 @@ static void board_section(dl_text_t *t)
 
 	dl_text_kv_str(t, "board.name", board.name);
 	dl_text(t, "board.variant_mismatch=%u\n", board_variant_mismatch() ? 1u : 0u);
+	// The bands in Hz, so a HIL test skips a frequency the radio can't tune. In the core section until view version
+	// 7, where a radio with many bands made it outgrow a reply (truncated=1 before hs_power)
+	dl_text(t, "board.bands=");
+	for (uint8_t i = 0; i < board_band_count(); i++) {
+		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
+	}
+	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
 		if (!board.view_line(i, line, sizeof(line))) {
 			break;

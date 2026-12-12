@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DB25-D display: 1.77" 160x128 ST7735S-class TFT on a 4-wire serial bus (docs/spec/hardware-db25d.md 3.1, 5). ADC 2
 // is a board strap: 50 or more, the bus is bit-banged with data on PTC7; below 50, it's the SPI2 controller with data on
-// PTC8. Clock (PTC4), CS, D/C and reset are the same on both. The backlight is PWM1 on PTA16 and needs PTA15 high.
+// PTC8. Clock (PTC4), CS, D/C and reset are the same on both. The backlight is PWM1 on PTA16. PTA15 was once thought to gate it; re-measured on the owner's radio it does not, and the firmware drives it low on purpose for the hand mic speaker (hardware-db25d.md 3.3a).
 #include "db25d.h"
 #include "config.h"
 #include "pins.h"

@@ -1050,8 +1050,10 @@ function updateView() {
 					" ", t(on ? "flash.update.turn_on" : "flash.update.leave_off"))))))) : null;
 		// a preset's added are the variant's new features; a custom build's are new switches its features need, listed
 		// with the ones it had off and needs now, each with what needs it
-		const added = plan.preset && plan.added.length ? notice(t("flash.update.new_preset", { names: plan.added.map(title).join(", ") }), "info update-note") : null;
-		const needList = plan.preset ? plan.needed : [...plan.added, ...plan.needed];
+		// not the ones the build just left out (leftOutNotice says so)
+		const lo = new Set(leftOut(S.firmware)), newOn = plan.added.filter((n) => !lo.has(n));
+		const added = plan.preset && newOn.length ? notice(t("flash.update.new_preset", { names: newOn.map(title).join(", ") }), "info update-note") : null;
+		const needList = (plan.preset ? plan.needed : [...newOn, ...plan.needed]).filter((n) => !lo.has(n));
 		const neededBy = (n) => S.selection.features.filter((f) => S.selection.on.has(f.name)
 			&& [...(f.needs?.all || []), ...(f.needs?.any || [])].includes(n)).map((f) => f.title || f.name);
 		const needed = !needList.length ? null : h("div", { class: "notice info update-note" },
@@ -1106,7 +1108,10 @@ function updateView() {
 		const go = async () => {
 			if (S.editBuild) return next();
 			if (!S.firmware && S.sim) await ensureFirmware();
-			if (!S.firmware && !S.sim) await requestBuild(draw);
+			if (!S.firmware && !S.sim) {
+				await requestBuild(draw);
+				if (leftOut(S.firmware).length) return;	// stays on the step until its notice was read (leftOutNotice)
+			}
 			if (S.firmware) next();
 		};
 		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(S.editBuild ? "flash.update.to_build" : "flash.update.go"), go,
@@ -1268,7 +1273,10 @@ function buildView() {
 			if (yes === "release") dropVersion(false);	// and go on with the release
 		}
 		if (!S.firmware && S.sim) await ensureFirmware();
-		if (!S.firmware && !S.sim) await requestBuild(draw);
+		if (!S.firmware && !S.sim) {
+			await requestBuild(draw);
+			if (leftOut(S.firmware).length) return;	// stays on the step until its notice was read (leftOutNotice)
+		}
 		if (S.firmware || S.sim) next();
 	};
 	const forward = S.forward;
@@ -1553,7 +1561,8 @@ async function requestBuild(redraw) {
 		// two images of one radio run together: both from the same commit (a branch that moved between the two requests)
 		if (other && other.manifest.git !== first.manifest.git) throw new Error(t("flash.build.second_differs"));
 		// variant: the prebuilt choice this is, for the flash log (the service names every image it builds "custom")
-		const variant = sel.matches(startCode) || "custom";
+		// A build that left features out is not the variant the selection matches
+		const variant = leftOut({ ...first, second: other }).length ? "custom" : sel.matches(startCode) || "custom";
 		S.firmware = { ...first, source: t("flash.build.built", { version: first.manifest.version }), origin: "custom", variant, selection: key, pinned: !!VERSION_REF,
 			second: other ? { ...other, source: t("flash.build.built", { version: other.manifest.version }), origin: "custom", variant } : null };
 		S.build = null;
@@ -1568,9 +1577,21 @@ async function requestBuild(redraw) {
 // one installs the radio's chip only)
 function imageReady() {
 	const fw = S.firmware;
-	if (!S.radio.flash.second) return notice(t("flash.build.image_ready", { what: fw.source }), "ok");
-	return fw.second ? notice(t("flash.build.image_ready_both", { what: fw.source, second: fw.second.source }), "ok")
+	const ready = !S.radio.flash.second ? notice(t("flash.build.image_ready", { what: fw.source }), "ok")
+		: fw.second ? notice(t("flash.build.image_ready_both", { what: fw.source, second: fw.second.source }), "ok")
 		: notice(t("flash.build.image_ready_first_only", { what: fw.source }), "info");
+	return [ready, leftOutNotice(fw)];
+}
+
+// Features the version being built doesn't have yet (the latest release, or a version link to an older one): the build
+// service leaves them out and lists them in the manifest
+const leftOut = (fw) => [...new Set([...(fw?.manifest?.left_out || []), ...(fw?.second?.manifest?.left_out || [])])];
+function leftOutNotice(fw) {
+	const names = leftOut(fw);
+	if (!names.length) return null;
+	return h("div", { class: "notice info", role: "status" },
+		h("p", {}, t("flash.build.left_out", { version: VERSION_REF ? versionShort() : String(fw.manifest.version).replace(/-custom-[^-]+$/, "") })),
+		h("ul", {}, names.map((n) => h("li", {}, S.selection?.byName[n]?.title || n))));
 }
 
 // What to do about a build too big for the radio: turn things off, and a Radio language picked into the build is one

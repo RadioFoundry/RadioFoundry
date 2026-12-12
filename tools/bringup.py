@@ -117,6 +117,9 @@ def load_features(path=FEATURES_TOML):
         e = dict(e, id=fid)
         for k in ("source", "planned_tests", "manual"):
             e.setdefault(k, [])
+            # a plain string here walks character by character wherever these are iterated (print_owner)
+            if not isinstance(e[k], list) or not all(isinstance(x, str) for x in e[k]):
+                raise SystemExit(f"features.toml: [feature.{fid}] {k} must be a list of strings")
         e.setdefault("switch", None)
         e.setdefault("requires", None)
         feats.append(e)

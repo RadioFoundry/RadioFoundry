@@ -41,8 +41,8 @@ byte, `AIR_SOFT_OUTER` (96) for a +3 symbol at the profile's deviation.
 
 | Field | Meaning |
 |---|---|
-| `sym_rate`, `levels` | symbols per second (4800, 2400, 1200), 2 or 4 levels |
-| `shape`, `shape_param` | transmit pulse: root raised cosine, C4FM, Gaussian, square; roll-off or BT x 100 |
+| `sym_rate`, `levels` | symbols per second (6000, 4800, 2400, 1200), 2 or 4 levels |
+| `shape`, `shape_param` | transmit pulse: root raised cosine, C4FM, Gaussian, square, or a differential phase step of n x pi/4 (H-DQPSK, receive only); roll-off or BT x 100 |
 | `dev_outer_hz` | deviation of the outer symbol; the inner one is a third of it |
 | `timing`, `slot_syms` | continuous, or TDMA with this many symbols per slot |
 | `bw` | channel bandwidth the mode wants |
@@ -148,10 +148,10 @@ low-end filter on the symbol levels (`tx_lf`), and one first-order corner with a
 line input) by an integrator on them (`tx_hp_dhz`), which leaks at `tx_hp_hold_dhz` so a long run of one level stays
 bounded.
 
-`air_softmodem` turns a receive tap into the receive half of a provider, for any 2- or 4-level profile the tap's
-band carries (`air_softmodem_rx_fit`: the band must reach a little past half the symbol rate and, for four levels,
-down to a hundredth of it; on a slope tap a fiftieth, from the tap's low edge or the integrator's corner, whichever
-is higher).
+`air_softmodem` turns a receive tap into the receive half of a provider, for any 2- or 4-level profile the tap's band
+carries (`air_softmodem_rx_fit`: the band's -3 dB edge must reach 0.55 of the symbol rate, 31/60 for H-DQPSK, and, for
+four levels, down to a hundredth of it; on a slope tap a fiftieth, from the tap's low edge or the integrator's corner,
+whichever is higher).
 
 | Step | What |
 |---|---|
@@ -160,7 +160,7 @@ is higher).
 | Equalizer | taps with `rx_eq` only, after the slope or high-pass stage: each sample is replaced by the dot product of the taps and the last `rx_eq_n` samples, newest first. The symbol times account for the `rx_eq_at` samples of delay |
 | Offset | a slow average of the input is taken off; it holds while a signal is locked |
 | Resampling | a polyphase interpolator (12 phases, 8 taps) to five samples per symbol |
-| Receive filter | an integrate and dump over one symbol for C4FM and square pulses, a shorter one otherwise. With `AIR_SOFTMODEM_NXDN_RX` (a board's `board.mk` sets it), a profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth |
+| Receive filter | an integrate and dump over one symbol for C4FM, square and differential phase pulses (on a phase pulse the sum of the frequency over a symbol is its phase step), a shorter one otherwise. With `AIR_SOFTMODEM_NXDN_RX` (a board's `board.mk` sets it), a profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth |
 | Sync fit | the newest symbol-spaced samples are fitted to each pattern (level and offset, least squares). Where the error passes through a minimum under the limit, that sample is a symbol center; a parabola through the neighbors places it between samples |
 | Gate | the fit runs only where a pattern can be: per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before), and a pattern is fitted when the steps of four levels or more among its last 17 symbols are all there but one. Two missing steps put a fit over the limit whatever the rest does, so the gate changes no output; it removes the fit from all but a few percent of the samples of noise or data |
 | Output | symbols leave from the far end of a delay line 26 symbols long, sampled on the latest sync's timing and scaled by its level and offset, so a sync is sampled on the timing it gave |
