@@ -152,6 +152,15 @@ receiving to a headset or headphones opens the link and its speaker path. Betwee
 so a reply right after an over doesn't wait for the link. The board routes the radio's audio to the module and
 back (`bt_at_port_t` route). **Radio speaker too** keeps the radio's own speaker playing with a headset linked.
 
+The path's switches (`AT+AUDIO`, `AT+SPKEN`, `AT+MICEN`) go while audio is live: they are the only commands that do
+(the rest wait for quiet), since the radio's transmission or received audio is what opens the path. A speaker
+microphone hears of the path too (`bt_at_mic_audio`): the BT01 turns its speaker amplifier on with 5B 01 while received
+audio goes to it, 5B 00 after (section 8), as a stock radio does with `AT+SPKEN`.
+
+AT-D578UV: chip 1's GPIO7 sends the received audio to the module; without Radio speaker too the receive audio gate is
+off and the radio's speaker stays off, as the stock firmware's Bluetooth mode. The module's microphone is on the
+microphone line, so transmit needs no switch on the radio's side (`d578uv_bt_route`).
+
 ## 6. Host link (`CONFIG_BT_HOSTLINK`)
 
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
@@ -212,7 +221,8 @@ starts the link; the others say "Not on this radio". Settings are stored in `set
 ## 8. BT01 speaker microphone (`CONFIG_BT01`)
 
 A speaker microphone's protocol plugs in behind `drivers/bluetooth/bt_at_mic.h`: binary payloads in, the next payload
-due out, PTT and a key, and the screen view the core gives through `hal_bt_t.mic_view`, `mic_setting` and `mic_zone`.
+due out, PTT and a key, and the screen view the core gives through `hal_bt_t.mic_view`, `mic_setting` and `mic_zone`,
+and the position and time through `mic_fix`.
 `bt_at_dev.c` keeps the module, the lock, the send header and the raw log. A new protocol adds its switch to `BT_AT_MIC`
 and its own `bt_at_mic_<name>.c`; the core and the boards don't change. The BT01 is the one written so far.
 
@@ -231,8 +241,22 @@ of the bytes before it, counted in NNN; the microphone's have none.
 | 0x62 | Radio | `62` + sum: the link ended | |
 
 Each frame restarts a 4.5 s timer. When it runs out the link ends and PTT and the key are let go, so a microphone that
-goes away mid-transmission doesn't hold the transmitter on. Only the first 6 payload bytes are read; longer frames
+goes away mid-transmission doesn't hold the transmitter on. The microphone answers the radio's pushes whether or
+not its PTT is down, so a release lost on the way could hold the transmitter for as long as it stays linked: a hold
+ends 60 s after PTT went down (`BT01_PTT_MAX`), and the microphone's next press keys again. Only the first 6 payload bytes are read; longer frames
 (up to 157 bytes) are counted past. RAM: 16 B for the session, 10 B more for a cable's frame assembler.
+
+On FM the radio sends no call push (0x5E), only the status (0x5A), as a stock radio does: with a call push the
+microphone sends hiss and no voice over Bluetooth (bench: 0 of 5 presses with voice with it, 5 of 5 without).
+
+**Clock and GPS.** The core gives the position and time once a second (`hal_bt_t.mic_fix`, `hal_bt_mic_fix_t`), with
+Settings > Location > Time zone ([position.md](position.md) 5). The status's byte 3 carries the GPS state in bits 3
+(GPS on: Settings > Location > GPS, or a position) and 4 (a position), in every 0x5A push and the 04 5A answer: it is
+all the microphone's GPS Info goes by ("GPS not turned on" without bit 3, "No GPS Position" without bit 4). The clock
+(04 51: hour, minute, second, 0, year little-endian, month, day, 0) is in local time, blank without the GPS time. The GPS
+page (04 52) is zero-padded text: latitude ("30.716093N") at data byte 0, longitude ("097.939455W") at 15, speed
+("V:12.4mph") at 30, altitude ("H:970ft") at 55, local date ("yy-mm-dd") at 65, time ("hh:mm:ss") at 75; blank without
+a position.
 
 Over Bluetooth the BT01 also sends text payloads, `+PTT=P`, `+PTT=R` and `+KEY=`, which the parser reads as for any
 speaker microphone. The cable transport (`bt01_cable_byte`) is written and tested on the host but not yet connected

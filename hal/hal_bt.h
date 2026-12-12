@@ -111,6 +111,19 @@ typedef struct {
 
 #define HAL_BT_MIC_LEVELS	5u
 
+// What a speaker microphone's clock and GPS page show (hal_bt_t.mic_fix; CONFIG_BT01): the radio's position and time
+#define HAL_BT_MIC_GPS_ON	0x01u	// Settings > Location > GPS is on, or there is a position
+#define HAL_BT_MIC_GPS_FIX	0x02u	// there is a position
+typedef struct {
+	int32_t lat, lon;		// 1e-7 degree
+	int32_t alt_m;			// INT32_MIN none
+	uint32_t date;			// ddmmyy, 0 none
+	uint32_t utc_hms;		// hhmmss, 0xFFFFFFFF none
+	uint16_t speed_kmh;		// 0xFFFF none
+	int16_t tz_min;			// the local time's offset from UTC (Settings > Location > Time zone)
+	uint8_t gps;			// HAL_BT_MIC_GPS_*
+} hal_bt_mic_fix_t;
+
 // A setting the speaker microphone's own menu changed (hal_bt_t.mic_setting). CHANNEL: a position in the zone, 0-based.
 // ASK_ZONE: its zone list wants another zone (value its index): the core answers with hal_bt_t.mic_zone
 enum { HAL_BT_MIC_SET_NONE, HAL_BT_MIC_SET_BACKLIGHT, HAL_BT_MIC_SET_ZONE, HAL_BT_MIC_SET_CHANNEL, HAL_BT_MIC_ASK_ZONE };
@@ -145,6 +158,9 @@ typedef struct {
 	// The answer to HAL_BT_MIC_ASK_ZONE: the zone's name (HAL_BT_MIC_NAME bytes, NUL-padded) and channel count, NULL
 	// name for no such zone. The core reads the codeplug, so the board's key scan never does
 	void (*mic_zone)(uint8_t index, const char *name, uint8_t size);
+	// The position and time a linked speaker microphone's clock and GPS page show (CONFIG_BT01; NULL none), once a
+	// second from the core's task: copied at once
+	void (*mic_fix)(const hal_bt_mic_fix_t *f);
 } hal_bt_t;
 
 #endif

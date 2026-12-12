@@ -32,5 +32,9 @@ uint8_t bt_at_mic_key(void);
 void bt_at_mic_view(const hal_bt_mic_view_t *v);
 uint8_t bt_at_mic_setting(uint8_t *value);
 void bt_at_mic_zone(uint8_t index, const char *name, uint8_t size);
+// The hands-free path changed (bt_at_dev.h BT_AT_ROUTE_*): received audio to the microphone or not
+void bt_at_mic_audio(uint8_t route);
+// hal_bt_t.mic_fix, from the core's task
+void bt_at_mic_fix(const hal_bt_mic_fix_t *f);
 
 #endif

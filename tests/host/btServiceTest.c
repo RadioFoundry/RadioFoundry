@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "position/position.h"
 #include "bt/bt.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
@@ -129,6 +130,41 @@ void radio_req_vfo(bool on)
 	vfo_asked = on;
 }
 
+static hal_bt_mic_fix_t fix_seen;
+static int fixes;
+static void fake_mic_fix(const hal_bt_mic_fix_t *f)
+{
+	fix_seen = *f;
+	fixes++;
+}
+
+#if CONFIG_POSITION
+// The position service: a fix once has_fix, and the time zone
+static bool has_fix;
+uint8_t position_fix(position_fix_t *out, uint32_t now)
+{
+	(void)now;
+	memset(out, 0, sizeof(*out));
+	out->lat = 307160930;
+	out->lon = -979394550;
+	out->alt_m = 296;
+	out->speed_kmh = 20;
+	out->date = 120326;
+	out->utc_hms = 13005;
+	return has_fix ? POSITION_SRC_GPS : POSITION_SRC_NONE;
+}
+#if CONFIG_GPS
+bool position_gps_enabled(void)
+{
+	return false;
+}
+#endif
+int16_t position_tz_min(void)
+{
+	return -360;
+}
+#endif
+
 static void fake_mic_zone(uint8_t index, const char *name, uint8_t size)
 {
 	zone_index = index;
@@ -145,7 +181,7 @@ static const hal_bt_t fake = {
 	.status = fake_status, .peers = fake_peers, .config = fake_config, .scan = fake_scan, .connect = fake_connect,
 	.disconnect = fake_disconnect, .set_name = fake_set_name, .allow = fake_allow,
 #if CONFIG_BT01
-	.mic_view = fake_mic_view, .mic_setting = fake_mic_setting, .mic_zone = fake_mic_zone,
+	.mic_view = fake_mic_view, .mic_setting = fake_mic_setting, .mic_zone = fake_mic_zone, .mic_fix = fake_mic_fix,
 #endif
 };
 
@@ -566,6 +602,18 @@ static void test_mic_view(void)
 	strcpy(v.zone_name, "SAE");
 	strcpy(v.ch.name, "Ch 3");
 	CHECK(bt_mic_view(&v, 100) == 0);
+#if CONFIG_POSITION
+	// the position and time go once a second: none, then a fix
+	now_ms += 1000u;
+	int was = fixes;
+	CHECK(bt_mic_view(&v, 100) == 0 && fixes == was + 1 && fix_seen.gps == 0 && fix_seen.utc_hms == 0xFFFFFFFFu &&
+	      fix_seen.alt_m == INT32_MIN && fix_seen.tz_min == -360);
+	CHECK(bt_mic_view(&v, 100) == 0 && fixes == was + 1);
+	has_fix = true;
+	now_ms += 1000u;
+	CHECK(bt_mic_view(&v, 100) == 0 && fixes == was + 2 && fix_seen.gps == (HAL_BT_MIC_GPS_ON | HAL_BT_MIC_GPS_FIX) &&
+	      fix_seen.lat == 307160930 && fix_seen.date == 120326 && fix_seen.speed_kmh == 20);
+#endif
 	CHECK(mic_seen.backlight == 4 && mic_seen.pos == 3 && mic_seen.zone_size == 7 && mic_seen.zones >= 1);
 	CHECK(memcmp(mic_seen.zone_name, "SAE\0", 4) == 0 && memcmp(mic_seen.name, "Ch 3\0", 5) == 0);
 	strcpy(v.zone_name, "Sixteen chars ok");	// a full name: no terminator

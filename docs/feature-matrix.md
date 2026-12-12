@@ -291,7 +291,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `BATTERY_SAVE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ? | ✕ | ✕ |
 | `BT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ |
-| `BT_AUDIO` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | … | ✕ |
+| `BT_AUDIO` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ● | ✕ |
 | `BT_HOSTLINK` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ○ | ✕ |
 | `BT01` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ● | ○ |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ |

@@ -5,6 +5,7 @@
 #if CONFIG_BT && CONFIG_BT01
 #include <string.h>
 #include "bt_at_mic.h"
+#include "bt_at_dev.h"
 #include "accessory/bt01.h"
 #include "hal_time.h"
 
@@ -13,6 +14,7 @@ _Static_assert(BT01_OUT <= BT_AT_MIC_OUT, "the BT01's longest payload fits the c
 static bt01_t mic;			// the microphone's session
 static hal_bt_mic_view_t view;		// what it shows, the core's copy
 static bt01_zone_t zone = { .index = BT01_NO_ZONE };	// another zone for its zone list, the core's answer
+static hal_bt_mic_fix_t fix = { .alt_m = INT32_MIN, .utc_hms = 0xFFFFFFFFu, .speed_kmh = 0xFFFFu };	// its clock and GPS page
 
 void bt_at_mic_init(void)
 {
@@ -38,7 +40,7 @@ uint16_t bt_at_mic_next(bool send_wait, const char *module_ver, uint32_t now, ui
 	if (send_wait && (uint16_t)((uint16_t)now - mic.sent_ms) < BT_AT_MIC_WAIT_MS) {
 		return 0;	// the module answers each send (OK, ERR when busy); one at a time
 	}
-	return bt01_next(&mic, &view, module_ver, &zone, now, out);
+	return bt01_next(&mic, &view, module_ver, &zone, &fix, now, out);
 }
 
 uint8_t bt_at_mic_key(void)
@@ -84,5 +86,17 @@ void bt_at_mic_zone(uint8_t index, const char *name, uint8_t size)
 	}
 	zone.size = name != NULL ? size : 0u;
 	zone.index = index;
+}
+void bt_at_mic_audio(uint8_t route)
+{
+	bt01_speaker(&mic, route == BT_AT_ROUTE_RX);
+}
+
+void bt_at_mic_fix(const hal_bt_mic_fix_t *f)
+{
+	if (((fix.gps ^ f->gps) & (HAL_BT_MIC_GPS_ON | HAL_BT_MIC_GPS_FIX)) != 0u) {
+		bt01_changed(&mic, 0);	// the status push carries the GPS state
+	}
+	fix = *f;
 }
 #endif

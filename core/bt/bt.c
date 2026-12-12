@@ -13,6 +13,9 @@
 #include "storage/storage.h"
 #if CONFIG_BT01
 #include "ui/fmt.h"
+#if CONFIG_POSITION
+#include "position/position.h"
+#endif
 #endif
 
 static volatile bool host_link;
@@ -543,6 +546,35 @@ static void mic_zone(uint8_t index)
 	board.bt->mic_zone(index, found ? name : NULL, (uint8_t)(k < 0xFFu ? k : 0xFFu));
 }
 
+#if CONFIG_POSITION
+// The position and time for the microphone's clock and GPS page, once a second. Off the UI task's stack: its deepest
+// chain has no room for a fix
+static void mic_fix(uint32_t now)
+{
+	static uint32_t sent_ms;
+	static position_fix_t p;
+	static hal_bt_mic_fix_t f;
+	if (board.bt->mic_fix == NULL || now - sent_ms < 1000u) {
+		return;
+	}
+	sent_ms = now;
+	bool have = position_fix(&p, now) != POSITION_SRC_NONE;
+	bool on = have;
+#if CONFIG_GPS
+	on = on || position_gps_enabled();
+#endif
+	f.gps = (uint8_t)((on ? HAL_BT_MIC_GPS_ON : 0u) | (have ? HAL_BT_MIC_GPS_FIX : 0u));
+	f.lat = have ? p.lat : 0;
+	f.lon = have ? p.lon : 0;
+	f.alt_m = have ? p.alt_m : INT32_MIN;
+	f.speed_kmh = have ? p.speed_kmh : 0xFFFFu;
+	f.date = have ? p.date : 0u;
+	f.utc_hms = have ? p.utc_hms : 0xFFFFFFFFu;
+	f.tz_min = position_tz_min();
+	board.bt->mic_fix(&f);
+}
+#endif
+
 uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 {
 	if (board.bt == NULL || board.bt->mic_view == NULL) {
@@ -587,6 +619,9 @@ uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 	m.dst = (tx ? v->dmr.target_id : v->dmr.call.dst) & 0xFFFFFFu;
 #endif
 	board.bt->mic_view(&m);
+#if CONFIG_POSITION
+	mic_fix(hal_millis());
+#endif
 	return want;
 }
 #endif

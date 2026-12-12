@@ -229,22 +229,30 @@ static void audio_tick(uint32_t now, bool on)
 	ctl.audio = bt_at_audio_want(radio, mic, spk, now - audio_ms);
 	uint8_t path = (ctl.audio & BT_AT_AUDIO_MIC) != 0u ? BT_AT_ROUTE_TX :
 		       (ctl.audio & BT_AT_AUDIO_SPK) != 0u ? BT_AT_ROUTE_RX : BT_AT_ROUTE_NONE;
-	if (path != routed && port->route != NULL) {
-		port->route(path, cfg.local_speaker);
+	if (path != routed) {
+		if (port->route != NULL) {
+			port->route(path, cfg.local_speaker);
+		}
+#if BT_AT_MIC
+		lock();
+		bt_at_mic_audio(path);	// a speaker microphone's own speaker follows
+		unlock();
+#endif
 	}
 	routed = path;
 }
 #endif
 
-// A request line, one at a time: after the module's answer to the one before, or BT_AT_REPLY_MS
-static void request(uint32_t now)
+// A request line, one at a time: after the module's answer to the one before, or BT_AT_REPLY_MS. While audio is live
+// (not quiet) only the audio switches go: the radio's own transmission or received audio is what opens the path
+static void request(uint32_t now, bool q)
 {
 	char line[BT_AT_CTL_LINE];
 	if (bt.replies == ctl_mark && now - ctl_ms < BT_AT_REPLY_MS) {
 		return;
 	}
 	lock();
-	uint8_t n = bt_at_ctl_line(&ctl, &bt, line);
+	uint8_t n = bt_at_ctl_line(&ctl, &bt, line, !q);
 	unlock();
 	if (n == 0u) {
 		return;
@@ -341,9 +349,7 @@ uint8_t bt_at_dev_poll(uint32_t now)
 #if CONFIG_BT_AUDIO
 	audio_tick(now, on);
 #endif
-	if (q) {
-		request(now);
-	}
+	request(now, q);
 #if CONFIG_BT_HOSTLINK
 	lock();
 	uint8_t k = bt_at_stream_next(&stream, &bt, now, head);
@@ -380,6 +386,13 @@ static void hal_mic_zone(uint8_t index, const char *name, uint8_t size)
 {
 	lock();
 	bt_at_mic_zone(index, name, size);
+	unlock();
+}
+
+static void hal_mic_fix(const hal_bt_mic_fix_t *f)
+{
+	lock();
+	bt_at_mic_fix(f);
 	unlock();
 }
 
@@ -677,6 +690,7 @@ const hal_bt_t bt_at_dev_hal = {
 	.mic_view = hal_mic_view,
 	.mic_setting = hal_mic_setting,
 	.mic_zone = hal_mic_zone,
+	.mic_fix = hal_mic_fix,
 #endif
 #if CONFIG_BT_HOSTLINK
 	.stream = &bt_stream,

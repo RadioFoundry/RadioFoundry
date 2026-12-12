@@ -38,11 +38,18 @@
 #define BT01_HOME		9u	// the radio's screen byte for its home screen
 #define BT01_ZONE_WAIT		125u	// a zone pick's wait for the radio to show it, 16 ms units (2 s)
 #define BT01_ARG_TX		0xFFu	// an answer's argument filled in when it goes: 1 when the radio transmits
+#define BT01_PTT_MAX		3750u	// the longest PTT hold, 16 ms units (60 s): see bt01_tick
+// The status's byte 3 (the 5A push, the 04 5A answer): bit 0 the radio transmits; the GPS bits are the only thing the
+// microphone's GPS Info goes by: without GPS_ON it says "GPS not turned on", without GPS_FIX "No GPS Position", with
+// both it asks for the GPS page (04 52). Every status the radio sends carries them: one without clears them
+#define BT01_ST_TX		0x01u
+#define BT01_ST_GPS_ON		0x08u
+#define BT01_ST_GPS_FIX		0x10u
 
 enum {
 	BT01_ID_OPEN = 0x01, BT01_ID_ACK = 0x03, BT01_ID_BLOCK = 0x04, BT01_ID_SET = 0x08, BT01_ID_CHSET = 0x2F,
 	BT01_ID_KEYS = 0x56, BT01_ID_ACTION = 0x57, BT01_ID_STATUS = 0x5A, BT01_ID_SCREEN = 0x5C,
-	BT01_ID_CALL = 0x5E, BT01_ID_LEAVE = 0x62, BT01_ID_CHECK_END = 0x64,
+	BT01_ID_SPK = 0x5B, BT01_ID_CALL = 0x5E, BT01_ID_LEAVE = 0x62, BT01_ID_CHECK_END = 0x64,
 };
 
 // Pushes the radio owes (bt01_t.due)
@@ -52,6 +59,7 @@ enum {
 #define BT01_P_LEAVE	0x08u
 #define BT01_P_ZONE	0x10u	// blocks 0x29 and 0x26 (pages 0-2): the zone's name and channels
 #define BT01_P_CHANNEL	0x20u	// blocks 0x2C and 0x50: the channel record and its place in the zone
+#define BT01_P_SPK	0x40u	// 5B: the microphone's speaker amplifier on or off (bt01_t.spk), ahead of the others
 
 // What a request asks of the radio, for the core (bt01_t.act): the microphone's own menu changed a setting, or ran an
 // action. Keys and PTT come through bt01_t.key and .ptt
@@ -70,6 +78,7 @@ typedef struct {
 	bool ptt : 1;			// PTT held (V b1)
 	uint8_t step : 2;		// the next block of a zone or channel push
 	bool again : 1;			// the status push goes once more (a lost one leaves its TX lamp on)
+	bool spk : 1;			// received audio goes to it over the module's voice link: its speaker amplifier on
 	uint8_t key;			// the key code held, 0 none; one byte, read without the lock
 	uint8_t ack_id, ack_arg;
 	uint8_t block;			// a settings block asked for (id 4), BT01_NO_BLOCK none
@@ -82,6 +91,7 @@ typedef struct {
 	bt01_act_t act;
 	uint16_t sent_ms;		// the last payload sent (low 16 bits: the gaps are far shorter)
 	uint16_t last_ms;		// the last frame (low 16 bits: the timeout is far shorter)
+	uint16_t ptt_at;		// when PTT went down, 16 ms units, 0 up (bt01_tick)
 } bt01_t;
 
 // Another zone for the microphone's zone list: the core's answer to the last ask (hal_bt_t.mic_zone), index
@@ -138,6 +148,7 @@ static inline void bt01_down(bt01_t *m)
 	m->zone_to = 0xFFu;
 	m->due = 0;
 	m->again = false;
+	m->spk = false;
 	bt01_release(m);
 }
 
@@ -263,6 +274,18 @@ static inline bool bt01_tick(bt01_t *m, uint32_t now)
 	if (m->zone_to != 0xFFu && (uint8_t)((uint8_t)(now >> 4) - m->zone_at) >= BT01_ZONE_WAIT) {
 		m->zone_to = 0xFFu;	// the radio didn't take the zone: answer with what it shows
 	}
+	// The microphone answers the radio's pushes whether or not its PTT is down, so a release lost on the way would
+	// hold the transmitter for as long as it stays linked: a hold ends BT01_PTT_MAX after PTT went down (bench: two
+	// minutes held). Its next press keys again
+	if (!m->ptt) {
+		m->ptt_at = 0;
+	} else if (m->ptt_at == 0u) {
+		m->ptt_at = (uint16_t)((now >> 4) | 1u);
+	} else if ((uint16_t)((uint16_t)((now >> 4) | 1u) - m->ptt_at) >= BT01_PTT_MAX) {
+		bt01_release(m);
+		m->ptt_at = 0;
+		m->due |= BT01_P_STATUS;	// its TX lamp goes out
+	}
 	if (m->fresh) {
 		m->fresh = false;
 		m->last_ms = (uint16_t)now;
@@ -273,6 +296,18 @@ static inline bool bt01_tick(bt01_t *m, uint32_t now)
 		return true;
 	}
 	return false;
+}
+
+// The module's voice link carries received audio to it (on) or no longer (off): its speaker amplifier follows (5B 01,
+// 5B 00), which a stock radio sends with the module's AT+SPKEN
+static inline void bt01_speaker(bt01_t *m, bool on)
+{
+	if (m->spk != on) {
+		m->spk = on;
+		if (m->linked) {
+			m->due |= BT01_P_SPK;
+		}
+	}
 }
 
 // The link ends on the radio's side (Bluetooth or the microphone turned off): tell the microphone
@@ -356,6 +391,141 @@ static inline void bt01_channel(uint8_t *d, const hal_bt_mic_view_t *s)
 	bt01_text(d + 0x4D, s->name, HAL_BT_MIC_NAME);	// the microphone reads the rest of the tail after a step
 }
 
+// The local date and time from a GPS date (ddmmyy) and UTC (hhmmss) moved by tz_min minutes, into c: hour, minute,
+// second, 0, the year little-endian, month, day (the clock's data, block 0x51)
+static inline __attribute__((always_inline)) void bt01_local(uint8_t c[8], uint32_t date_ddmmyy, uint32_t utc_hms, int32_t tz_min)
+{
+	static const uint8_t mdays[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	int32_t d = (int32_t)(date_ddmmyy / 10000u), mo = (int32_t)(date_ddmmyy / 100u % 100u);
+	int32_t y = 2000 + (int32_t)(date_ddmmyy % 100u);
+	int32_t mins = (int32_t)(utc_hms / 10000u) * 60 + (int32_t)(utc_hms / 100u % 100u) + tz_min;
+	if (mo < 1 || mo > 12) {
+		mo = 1;
+	}
+	while (mins < 0) {			// back a day
+		mins += 1440;
+		if (--d < 1) {
+			if (--mo < 1) {
+				mo = 12;
+				y--;
+			}
+			d = mdays[mo - 1] + (mo == 2 && (y % 4) == 0);
+		}
+	}
+	while (mins >= 1440) {			// on a day
+		mins -= 1440;
+		if (++d > mdays[mo - 1] + (mo == 2 && (y % 4) == 0)) {
+			d = 1;
+			if (++mo > 12) {
+				mo = 1;
+				y++;
+			}
+		}
+	}
+	c[0] = (uint8_t)(mins / 60);
+	c[1] = (uint8_t)(mins % 60);
+	c[2] = (uint8_t)(utc_hms % 100u);
+	c[3] = 0;
+	c[4] = (uint8_t)(y & 0xFF);
+	c[5] = (uint8_t)(y >> 8);
+	c[6] = (uint8_t)mo;
+	c[7] = (uint8_t)d;
+}
+
+static inline bool bt01_has_time(const hal_bt_mic_fix_t *f)
+{
+	return f->date != 0u && f->utc_hms != 0xFFFFFFFFu;
+}
+
+// v in decimal, at least digits long, at o: past its end. No array and no call: it runs in the key scan's deepest
+// frame (a payload's buffer is on that stack)
+static inline __attribute__((always_inline)) char *bt01_put_u(char *o, uint32_t v, uint8_t digits)
+{
+	uint8_t n = 1;
+	for (uint32_t t = v / 10u; t != 0u; t /= 10u) {
+		n++;
+	}
+	n = n < digits ? digits : n;
+	for (uint8_t i = n; i != 0u; i--) {
+		o[i - 1u] = (char)('0' + v % 10u);
+		v /= 10u;
+	}
+	return o + n;
+}
+
+// Degrees (1e-7) as "30.716093N"
+static inline __attribute__((always_inline)) void bt01_put_deg(char *o, int32_t v, uint8_t deg_digits, char pos,
+								char neg)
+{
+	uint32_t a = v < 0 ? (uint32_t)(-(int64_t)v) : (uint32_t)v;
+	a = (a + 5u) / 10u;	// 1e-6
+	o = bt01_put_u(o, a / 1000000u, deg_digits);
+	*o++ = '.';
+	o = bt01_put_u(o, a % 1000000u, 6u);
+	*o = v < 0 ? neg : pos;
+}
+
+// The GPS page (block 0x52, 0x5B bytes after 04 52): zero-padded ASCII fields the microphone shows as they are.
+// Latitude at 0 ("30.716093N"), longitude at 15 ("097.939455W"), speed at 30 ("V:12.4mph"), altitude at 55
+// ("H:970ft"), local date at 65 ("yy-mm-dd") and time at 75 ("hh:mm:ss"). Blank without a position. The local date
+// and time go through d + 65 as scratch first (bt01_local's 8 bytes), so no array of its own
+static inline __attribute__((always_inline)) void bt01_gps_page(uint8_t *d, const hal_bt_mic_fix_t *f)
+{
+	if ((f->gps & HAL_BT_MIC_GPS_FIX) == 0u) {
+		return;
+	}
+	bt01_put_deg((char *)d, f->lat, 2u, 'N', 'S');
+	bt01_put_deg((char *)d + 15, f->lon, 3u, 'E', 'W');
+	if (f->speed_kmh != 0xFFFFu) {
+		uint32_t t = ((uint32_t)f->speed_kmh * 6214u + 500u) / 1000u;	// tenths of a mph
+		char *o = (char *)d + 30;
+		*o++ = 'V';
+		*o++ = ':';
+		o = bt01_put_u(o, t / 10u, 1u);
+		*o++ = '.';
+		o = bt01_put_u(o, t % 10u, 1u);
+		memcpy(o, "mph", 3);
+	}
+	if (f->alt_m != INT32_MIN) {
+		int32_t m = f->alt_m < -100000 ? -100000 : f->alt_m > 100000 ? 100000 : f->alt_m;	// 32-bit math
+		int32_t ft = (m * 3281 + (m < 0 ? -500 : 500)) / 1000;
+		char *o = (char *)d + 55;
+		*o++ = 'H';
+		*o++ = ':';
+		if (ft < 0) {
+			*o++ = '-';
+			ft = -ft;
+		}
+		o = bt01_put_u(o, (uint32_t)(ft > 99999 ? 99999 : ft), 1u);
+		memcpy(o, "ft", 2);
+	}
+	if (bt01_has_time(f)) {
+		uint8_t *c = d + 83;	// past the time's 8 characters: scratch, cleared after
+		bt01_local(c, f->date, f->utc_hms, f->tz_min);
+		uint8_t hh = c[0], mm = c[1], ss = c[2], yy = (uint8_t)((uint32_t)(c[4] | c[5] << 8) % 100u), mo = c[6], dd = c[7];
+		memset(c, 0, 8);
+		char *o = (char *)d + 65;
+		o = bt01_put_u(o, yy, 2u);
+		*o++ = '-';
+		o = bt01_put_u(o, mo, 2u);
+		*o++ = '-';
+		(void)bt01_put_u(o, dd, 2u);
+		o = (char *)d + 75;
+		o = bt01_put_u(o, hh, 2u);
+		*o++ = ':';
+		o = bt01_put_u(o, mm, 2u);
+		*o++ = ':';
+		(void)bt01_put_u(o, ss, 2u);
+	}
+}
+
+// The status byte 3's GPS bits from the radio's (HAL_BT_MIC_GPS_*)
+static inline uint8_t bt01_st_gps(const hal_bt_mic_fix_t *f)
+{
+	return (uint8_t)(((f->gps & HAL_BT_MIC_GPS_ON) != 0u ? BT01_ST_GPS_ON : 0u) |
+			 ((f->gps & HAL_BT_MIC_GPS_FIX) != 0u ? BT01_ST_GPS_FIX : 0u));
+}
+
 // One page of a zone's member list after its page byte: per entries of 16 bits, little-endian, 0xFFFF empty. The
 // channels are numbered by their place in the zone (0-based), so entry i is i. Inlined: no frame of its own on the key
 // scan's stack
@@ -372,7 +542,7 @@ static inline __attribute__((always_inline)) void bt01_members(uint8_t *d, uint8
 // shows it, the rest left 0 (the microphone's own defaults)
 // page, arg: the request's first two arguments; z: another zone's name and size (bt01_ask_zone)
 static inline void bt01_block_data(uint8_t sel, uint8_t page, uint8_t arg, uint8_t *d, const hal_bt_mic_view_t *v,
-				   const char *ver, const bt01_zone_t *z)
+				   const char *ver, const bt01_zone_t *z, const hal_bt_mic_fix_t *f)
 {
 	const hal_bt_mic_view_t *s = v;
 	uint16_t ch = s->pos != 0u ? (uint16_t)(s->pos - 1u) : 0u;
@@ -445,6 +615,17 @@ static inline void bt01_block_data(uint8_t sel, uint8_t page, uint8_t arg, uint8
 	case 0x2D:
 		bt01_channel(d, v);
 		break;
+	case 0x51:	// the clock, in local time: the microphone asks every 18 s and after each call
+		if (bt01_has_time(f)) {
+			bt01_local(d, f->date, f->utc_hms, f->tz_min);
+		}
+		break;
+	case 0x52:
+		bt01_gps_page(d, f);
+		break;
+	case 0x5A:	// the status, as the push's bytes 1 on
+		d[2] = (uint8_t)((v->call == HAL_BT_MIC_TX ? BT01_ST_TX : 0u) | bt01_st_gps(f));
+		break;
 	default:
 		break;
 	}
@@ -468,13 +649,13 @@ static inline void bt01_call_data(uint8_t *d, const hal_bt_mic_view_t *v)
 
 // 04 sel and its data into out, without the sum: its length
 static inline uint16_t bt01_block(uint8_t *out, uint8_t sel, uint8_t page, uint8_t arg, const hal_bt_mic_view_t *v,
-				  const char *ver, const bt01_zone_t *z)
+				  const char *ver, const bt01_zone_t *z, const hal_bt_mic_fix_t *f)
 {
 	uint8_t k = bt01_block_len(sel);
 	out[0] = BT01_ID_BLOCK;
 	out[1] = sel;
 	memset(out + 2, 0, k);
-	bt01_block_data(sel, page, arg, out + 2, v, ver, z);
+	bt01_block_data(sel, page, arg, out + 2, v, ver, z, f);
 	return (uint16_t)(2u + k);
 }
 
@@ -503,9 +684,9 @@ static inline uint8_t bt01_ask_zone(const bt01_t *m, const hal_bt_mic_view_t *v,
 }
 
 // The next payload for the microphone into out (BT01_OUT bytes, its sum included): its length, 0 for nothing now
-// z: another zone's name and size, for the microphone's zone list
+// z: another zone's name and size, for the microphone's zone list; f: the radio's position and time
 static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const char *ver, const bt01_zone_t *z,
-				 uint32_t now, uint8_t *out)
+				 const hal_bt_mic_fix_t *f, uint32_t now, uint8_t *out)
 {
 	uint16_t n = 0;
 	uint8_t sel = BT01_NO_BLOCK, page = 0, arg = 0;	// a block to send, answered or pushed (one call: the input task's stack)
@@ -526,6 +707,11 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 		page = m->page;
 		arg = m->arg;
 		m->block = BT01_NO_BLOCK;
+	} else if (m->linked && (m->due & BT01_P_SPK) != 0u) {
+		m->due = (uint8_t)(m->due & ~BT01_P_SPK);
+		out[0] = BT01_ID_SPK;
+		out[1] = m->spk ? 1u : 0u;
+		n = 2;
 	} else if ((m->due & BT01_P_LEAVE) != 0u) {
 		m->due = 0;
 		out[0] = BT01_ID_LEAVE;
@@ -536,6 +722,11 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 		}
 		uint8_t push = (uint8_t)(m->due & (uint8_t)-m->due);	// the lowest owed
 		m->due = (uint8_t)(m->due & ~push);
+		if (push == BT01_P_CALL && v->mode == RADIO_MODE_FM) {
+			// A stock radio sends no call push on FM, only the status; with one the microphone sends hiss and no
+			// voice over Bluetooth (bench: 0 of 5 presses with voice with it, 5 of 5 without)
+			return 0;
+		}
 		if (push == BT01_P_ZONE || push == BT01_P_CHANNEL) {
 			// a block push like the answer to 04 sel: zone 0x29 then 0x26 pages 0-2; channel 0x2C then 0x50
 			static const uint8_t zseq[] = { 0x29, 0x26, 0x26, 0x26 }, chan[] = { 0x2C, 0x50 };
@@ -558,7 +749,7 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 		} else if (push == BT01_P_STATUS) {
 			out[0] = BT01_ID_STATUS;
 			memset(out + 1, 0, 14);
-			out[3] = v->call == HAL_BT_MIC_TX ? 1u : 0u;
+			out[3] = (uint8_t)((v->call == HAL_BT_MIC_TX ? BT01_ST_TX : 0u) | bt01_st_gps(f));
 			n = 15;
 			if (m->again) {
 				m->again = false;
@@ -572,7 +763,7 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 		}
 	}
 	if (sel != BT01_NO_BLOCK) {
-		n = bt01_block(out, sel, page, arg, v, ver, z);
+		n = bt01_block(out, sel, page, arg, v, ver, z, f);
 	}
 	if (n != 0u) {
 		out[n] = bt01_sum(out, n);

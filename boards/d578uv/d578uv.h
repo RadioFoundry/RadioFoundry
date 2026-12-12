@@ -200,6 +200,7 @@ int8_t d578uv_mic_key_bit(uint8_t code);	// a speaker microphone's key code as a
 bool d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply, only while d578uv_bt_quiet
 bool d578uv_bt_quiet(void);		// no audio path live (radio_d578uv.c)
 uint8_t d578uv_bt_radio_audio(void);	// what the radio's audio does (bt_at_ctl.h BT_AT_RADIO_*; radio_d578uv.c)
+void d578uv_bt_route(uint8_t path, bool local);	// the hands-free path (bt_at_dev.h BT_AT_ROUTE_*; radio_d578uv.c)
 #endif
 
 // --- GPS (gps_d578uv.c) ---

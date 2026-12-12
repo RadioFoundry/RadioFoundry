@@ -49,6 +49,9 @@
 #include "hal_time.h"
 #if CONFIG_BT
 #include "bluetooth/bt_at_ctl.h"
+#if CONFIG_BT_AUDIO
+#include "bluetooth/bt_at_dev.h"
+#endif
 #endif
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
@@ -118,6 +121,9 @@
 // rxtap_d578uv.c), ahead of the squelch and the speaker gate; clear, PC0 is flat (measured on a radio). Set in receive,
 // cleared while transmitting
 #define GPIO_B_RX_TAP		0x0040u
+// Chip 1 GPIO bit 7: set sends the received audio to the Bluetooth module (a hands-free link: a BT01, a headset), as the
+// stock firmware's Bluetooth mode (measured on a radio)
+#define GPIO_B_BT_AUDIO		0x0080u
 
 // Shift register bits (roles inferred)
 #define SR_BOOT			0x02u	// the Bluetooth module's supply, on from boot (bt_d578uv.c); off for a P25 or
@@ -571,6 +577,18 @@ bool d578uv_bt_quiet(void)
 	return bt_quiet();
 }
 
+#if CONFIG_BT_AUDIO
+// The hands-free path the module's driver asked for (bt_at_port_t.route, from the input task): audio_route applies it
+static volatile uint8_t bt_route;
+static volatile bool bt_local;
+
+void d578uv_bt_route(uint8_t path, bool local)
+{
+	bt_local = local;
+	bt_route = path;
+}
+#endif
+
 uint8_t d578uv_bt_radio_audio(void)
 {
 	bool rx = main_audio;
@@ -790,6 +808,27 @@ static void audio_route(void)
 	if (chips_ready && !transmitting) {
 		chip1_gpio(GPIO_B_A_AUDIO, a_rf ? GPIO_B_A_AUDIO : 0);
 	}
+#if CONFIG_BT_AUDIO
+	// Received audio to the module: chip 1's GPIO7 sends it there. Without Radio speaker too the receive audio gate is
+	// off and the speaker stays off, as the stock firmware's Bluetooth mode. The transmit side needs nothing: the
+	// module's microphone is on the microphone line
+	static bool gate_off;
+	bool to_bt = bt_route == BT_AT_ROUTE_RX && !transmitting;
+	bool cut = to_bt && !bt_local;
+	if (cut) {
+		sr_set(0, SR_RX_AUDIO);	// again each time: a receive set-up in between sets it
+	} else if (gate_off && !transmitting) {
+		sr_set(SR_RX_AUDIO, 0);
+	}
+	gate_off = cut;
+	if (chips_ready && !transmitting) {
+		chip1_gpio(GPIO_B_BT_AUDIO, to_bt ? GPIO_B_BT_AUDIO : 0);
+	}
+	if (cut) {
+		amp = false;
+		mcu_pin_write(PIN_SPK_MUTE, true);
+	}
+#endif
 	if (amp) {
 		mcu_pin_write(PIN_SPK_MUTE, false);
 	}
