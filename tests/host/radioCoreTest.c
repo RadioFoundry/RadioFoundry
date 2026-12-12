@@ -1888,7 +1888,7 @@ static void test_rx_save_tone(void)
 	start();
 	req(RREQ_ZONE, 2);
 	req(RREQ_CH_STEP, 1);			// RX DCS 754
-	uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
+	uint8_t thr = radio_squelch_open_below(RADIO_SQUELCH_DEFAULT);
 	fake_radio.rx_sleep = save_rx_sleep;
 	save_asleep_hw = false;
 	save_awake_ms = now;
@@ -1905,19 +1905,21 @@ static void test_rx_save_tone(void)
 	// enough for the detector to report the code
 	save_air(1500, thr - 20, true);
 	CHECK(sm.view.state == RS_RX && sm.view.tone_ok && !save_asleep_hw);
-	// Gone: the saver takes over again after the idle time
-	save_air(4000, 120, false);
-	CHECK(sm.view.state == RS_IDLE && save_asleep_hw);
-	// A carrier with another code: awake while it is there (the code may still come), never opens
+	// Gone: the saver takes over again after the idle time (counted in sleeps: a fixed instant may fall in a window)
 	int sleeps = save_sleeps;
+	save_air(4000, 120, false);
+	CHECK(sm.view.state == RS_IDLE && save_sleeps > sleeps);
+	// A carrier with another code: awake while it is there (the code may still come), never opens
+	sleeps = save_sleeps;
 	save_air(1500, thr - 20, false);
 	CHECK(sm.view.state == RS_IDLE && !save_asleep_hw);
 	save_air(4000, 120, false);
 	CHECK(save_sleeps > sleeps);
 	// A channel without an RX tone opens on the carrier from a listen window
 	req(RREQ_CH_STEP, 1);
+	sleeps = save_sleeps;
 	save_air(4000, 120, false);
-	CHECK(save_asleep_hw);
+	CHECK(save_sleeps > sleeps);
 	save_air(500, thr - 20, false);
 	CHECK(sm.view.state == RS_RX);
 
