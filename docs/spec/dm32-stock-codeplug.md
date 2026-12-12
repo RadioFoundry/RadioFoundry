@@ -41,7 +41,7 @@ stock software leaves old text after the end, so bytes past it carry no meaning.
 | 0x0F | RX group lists (2.4) |
 | 0x11 | Scan lists (not read) |
 | 0x12 | Channels 1-84 (2.2) |
-| 0x13-0x41 | Present on both radios, erased or zero, no channel past 84 seen (section 5) |
+| 0x13 and up | Channels 85 and up, 84 a block, as many as block 0x12's count needs (2.2). Erased or zero on the two radios seen, which have fewer |
 | 0x42 | TX contact per channel (2.2) |
 | 0x44 | Contacts (2.3) |
 | 0x5C | Zones (2.5) |
@@ -51,6 +51,11 @@ stock software leaves old text after the end, so bytes past it carry no meaning.
 ### 2.2 Channel
 
 Block 0x12: +0x00 the channel count (u16), records of 48 bytes from +0x10, channel n at +0x10 + 48 × (n − 1).
+
+Channels 85 and up continue in blocks 0x13, 0x14, ... in the same layout as block 0x12, records from +0x10, 84 a
+block. The count at block 0x12 +0x00 says how many channels there are: the converter reads that many, with no upper
+bound of its own. Blocks need not all be present: a block with no page holds no channel in use, and the read goes on
+past it.
 
 | Offset | Field |
 |---|---|
@@ -131,8 +136,6 @@ with the same note codes.
 | Zones | Zones |
 | Scan lists, roaming, everything else | Not converted. Scan lists are reported |
 
-Channels past the first block are not read; their number is reported as `too_many_channels`.
-
 The web installer runs the conversion as its last step (`c7000ui.js` `bringChannels`, [web-flasher.md](../dev/web-flasher.md)):
 from the stock area its check step read, or read through RadioFoundry's CPS at physical addresses, then written at
 0x700000 by the Codeplug Editor's transport. The stock pages are never written, so the original stays on the radio.
@@ -140,7 +143,8 @@ from the stock area its check step read, or read through RadioFoundry's CPS at p
 ## 5. Open points
 
 - Channels past 84, contacts past 170 and zones past 28: the blocks that hold them (0x13 and up, 0x45 and up,
-  0x5D and up) and whether they carry a header. The two codeplugs seen fit in the first block of each.
+  0x5D and up) and whether they carry a header. The two codeplugs seen fit in the first block of each. Channels
+  continue in the same layout (2.2, #1502); contacts and zones are not read past their first block.
 - TX contact byte 0, and contact numbers above 255.
 - DCS: the polarity bit (bits 12-14 are not read).
 - Squelch, TX timeout, RX only, VOX, admit criterion and talkaround.
