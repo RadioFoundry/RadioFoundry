@@ -127,6 +127,7 @@ enum {
 #define DL_SETTING_TONES_OFF	36u	// Settings > Sound tones (radio_settings_t.tones_off)
 #define DL_SETTING_GPS		37u	// Settings > Location > GPS (settings_t.gps, board_t.gps)
 #define DL_SETTING_BRIGHTNESS	38u	// the backlight brightness over the stored one, RAM only (ui_brightness_override)
+#define DL_SETTING_HANDSET_SPK	39u	// the hand mic speaker on (radio/speaker_out.h), RAM only: the user's setting stays
 enum {
 	DL_OP_SCAN = 20, DL_OP_SCAN_VFO = 21, DL_OP_BEEP = 22, DL_OP_TONE_BURST = 23, DL_OP_SETTING = 24,
 	DL_OP_ROAM = 26, DL_OP_VIBRATE = 29, DL_OP_VOLUME = 30, DL_OP_DMR_FIELDS = 31, DL_OP_VFO_COPY = 32,
