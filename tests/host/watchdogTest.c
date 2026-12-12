@@ -227,6 +227,79 @@ static void test_stall_check(void)
 	watchdog_clear_gap();
 }
 
+static uint32_t link_cause_fn(uint32_t now)
+{
+	(void)now;
+	return 0x02050007u;
+}
+
+// The link watch: armed, every frame moves the limit, a command never trips it however long it runs, then a record of kind LINK with the cause's word; off when stopped
+static void test_link_watch(void)
+{
+	uint32_t saved_now = now_ms;
+	unsigned before = hangs;
+	now_ms = 200000;
+	watchdog_idle(now_ms);
+	watchdog_task_pass(now_ms);
+	CHECK(!watchdog_link_lost(now_ms + 1000000u));		// never armed
+	watchdog_link_watch(now_ms, 5000, link_cause_fn);
+	for (int i = 0; i < 4; i++) {
+		now_ms += 4000;
+		watchdog_idle(now_ms);
+		watchdog_task_pass(now_ms);
+		CHECK(!tick());
+		watchdog_link_busy(true, now_ms);
+		watchdog_link_busy(false, now_ms);
+	}
+	watchdog_link_busy(true, now_ms);			// a slow command: 20 s
+	now_ms += 20000;
+	watchdog_idle(now_ms);
+	watchdog_task_pass(now_ms);
+	CHECK(!tick() && hangs == before);
+	watchdog_link_busy(false, now_ms);			// its end counts as the last frame
+	now_ms += 4999;
+	watchdog_idle(now_ms);
+	watchdog_task_pass(now_ms);
+	CHECK(!tick() && hangs == before);
+	now_ms += 1;
+	watchdog_idle(now_ms);
+	CHECK(tick() && hangs == before + 1 && hang_kind == CRASH_KIND_LINK && hang_ms == 0x02050007u);
+	watchdog_link_watch(now_ms, 0, NULL);			// let go: nothing more
+	now_ms += 100000;
+	watchdog_idle(now_ms);
+	watchdog_task_pass(now_ms);
+	CHECK(!tick() && hangs == before + 1);
+	now_ms = saved_now;
+	watchdog_idle(now_ms);
+	watchdog_task_pass(now_ms);
+	watchdog_clear_gap();
+}
+
+// The rest for work the host asks for without end: none while the idle task runs, longer the longer it is out, bounded,
+// none again once it ran
+static void test_rest(void)
+{
+	uint32_t saved_now = now_ms;
+	now_ms = 500000;
+	watchdog_idle(now_ms);
+	CHECK(watchdog_rest_ms(now_ms) == 0);
+	CHECK(watchdog_rest_ms(now_ms + WATCHDOG_REST_FROM_MS - 1u) == 0);
+	uint32_t last = 0;
+	for (uint32_t out = WATCHDOG_REST_FROM_MS; out < 10000u; out += 10u) {
+		uint32_t r = watchdog_rest_ms(now_ms + out);
+		CHECK(r > 0 && r >= last && r <= WATCHDOG_REST_MAX_MS);
+		last = r;
+	}
+	CHECK(last == WATCHDOG_REST_MAX_MS);
+	watchdog_kick(now_ms + 9000u);		// a long job's feed isn't the idle task running
+	CHECK(watchdog_rest_ms(now_ms + 9000u) == WATCHDOG_REST_MAX_MS);
+	watchdog_idle(now_ms + 9000u);
+	CHECK(watchdog_rest_ms(now_ms + 9001u) == 0);
+	now_ms = saved_now;
+	watchdog_idle(now_ms);
+	watchdog_clear_gap();
+}
+
 // The view: the keys a HIL test reads
 static void test_view(void)
 {
@@ -319,12 +392,15 @@ static void test_load_then_starve(void)
 
 int main(void)
 {
+	CHECK(watchdog_rest_ms(1000000u) == 0);	// the idle task has not run yet
 	test_idle_feeds();
 	test_view();
 	test_refusals();
 	test_ptt_cancels();
 	test_hang_check();
 	test_stall_check();
+	test_link_watch();
+	test_rest();
 	test_load_then_starve();	// last: the starve is for good
 	printf("watchdogTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

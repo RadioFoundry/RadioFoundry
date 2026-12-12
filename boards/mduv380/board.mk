@@ -24,3 +24,5 @@ BOARD_HAL_MODULES := hal_i2c
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u -DUVF_LCD_HIDDEN_ROWS=0
 # The TYT images start the HSE as a crystal (hardware-mduv380.md 2); the bypass mode stays the fallback
 MCU_DEFS   += -DUVF_HSE_XTAL_FIRST=1
+# APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
+BOARD_APRS_TAP := y
