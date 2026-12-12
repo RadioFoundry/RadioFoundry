@@ -329,7 +329,9 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   `rx_restart` (a new frequency or a scan step), another color code or repeater setting, and any change of the slot
   lock end it, so the next burst starts a new one with its own capture and hands over its call's LC again. The call
   stack ends its call on these changes, so a call still on air across the change (the same call on the new channel,
-  or the slot changed and back mid-call) needs that LC for its late entry (issue 1759). The new reception keeps the
+  or the slot changed and back mid-call) needs that LC for its late entry (issue 1759). The stack also ends its call
+  on changes the modem's setup doesn't show (a slot change with the lock open for digital monitor, a new own ID or
+  key) and says so with `rx_forget`, which ends the reception the same way. The new reception keeps the
   ended one's voice burst count when the change came within 13 ticks of a burst taken: the call's LC already in page 2
   is then taken at the next F, not held back as stale for another superframe.
 - The voice header's LC and the terminator's LC are read at their bursts; during voice, the embedded LC appears in

@@ -113,6 +113,8 @@ static void m_stop(void) { stack_cb = NULL; }
 static void m_configure(const dmr_config_t *cfg) { hrc6000_dmr_configure(&eng, cfg); }
 static void m_rx_restart(void) { hrc6000_dmr_rx_restart(&eng); }
 static void m_rx_lock_slot(int8_t ts) { hrc6000_dmr_rx_lock_slot(&eng, ts); }
+static unsigned forgets;
+static void m_rx_forget(void) { forgets++; hrc6000_dmr_rx_forget(&eng); }
 static bool m_tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a) { return hrc6000_dmr_tx_begin(&eng, t, ts, a); }
 static bool m_tx_queue(const dmr_tx_burst_t *b) { return hrc6000_dmr_tx_queue(&eng, b); }
 static uint8_t m_tx_queue_space(void) { return hrc6000_dmr_tx_queue_space(&eng); }
@@ -124,7 +126,7 @@ static bool m_is_transmitting(void) { return hrc6000_dmr_is_transmitting(&eng); 
 
 static const hal_dmr_modem_t modem = {
 	.start = m_start, .stop = m_stop, .configure = m_configure, .rx_restart = m_rx_restart,
-	.rx_lock_slot = m_rx_lock_slot, .tx_begin = m_tx_begin, .tx_queue = m_tx_queue,
+	.rx_lock_slot = m_rx_lock_slot, .rx_forget = m_rx_forget, .tx_begin = m_tx_begin, .tx_queue = m_tx_queue,
 	.tx_queue_space = m_tx_queue_space, .tx_end = m_tx_end, .tx_abort = m_tx_abort,
 	.set_embedded_lc = m_set_embedded_lc, .set_cc_filter = m_set_cc_filter, .is_transmitting = m_is_transmitting,
 };
@@ -641,6 +643,47 @@ static void test_late_entry(void)
 	CHECK(eng.st.lc_n == 3 && strcmp(lc_tr(1), "Fs") == 0 && strcmp(lc_tr(2), "Av") == 0);
 }
 
+// The stack tells the modem when a receive change ended its call (issue 1759): a call still on the air must be
+// reported again with its LC, and with digital monitor on (the slot lock stays open) or a core-only change (own ID,
+// key) nothing else does. A change that keeps the call (digital monitor on or off, a new talk target) doesn't
+static void test_rx_forget(void)
+{
+	memset(rd, 0, sizeof(rd));
+	t_us = 1000000;
+	hrc6000_dmr_init(&eng, &dev, &ops);
+	hrc6000_dmr_run(&eng);
+	dmr_call_init(&modem);
+	dmr_call_config_t cfg;
+	dmr_call_config_default(&cfg);
+	cfg.own_id = 1234;
+	cfg.cc = 2;
+	cfg.ts = 1;
+	cfg.rmo = true;
+	cfg.listen.both_ts = true;
+	dmr_call_configure(&cfg);
+	CHECK(dmr_call_start());
+	forgets = 0;
+	cfg.ts = 2;		// a slot change: the lock stays open
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 1);
+	cfg.own_id = 1235;
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 2);
+	cfg.crypt_ctx = &forgets;	// another key
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 3);
+	cfg.listen.any_cc = true;	// filters only
+	dmr_call_configure(&cfg);
+	cfg.talk_target.id = 91;
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 3);
+	dmr_call_stop();
+	cfg.ts = 1;		// not running: nothing to tell
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 3);
+	hrc6000_dmr_halt(&eng);
+}
+
 // The CACH short LC (DMR_EV_SHORT_LC): read from page 2 0x2B-0x2F while both slots of a BS signal are received,
 // reported when it changes, and its CRC checked by the stack
 static void put_slc(uint32_t slc, uint8_t crc)
@@ -715,6 +758,7 @@ int main(void)
 	test_voice_lost();
 	test_late_reports();
 	test_late_entry();
+	test_rx_forget();
 	test_short_lc();
 	if (failures) {
 		printf("# dmrRxChainTest: %d FAILED\n", failures);

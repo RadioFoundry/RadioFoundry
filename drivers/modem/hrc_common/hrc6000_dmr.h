@@ -431,6 +431,7 @@ void hrc6000_dmr_poll(hrc6000_dmr_t *e);
 void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg);
 void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e);
 void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts);
+void hrc6000_dmr_rx_forget(hrc6000_dmr_t *e);
 // The transmission begun last receives in the slots between its bursts (the SFR's inbound slot); ignored when idle
 void hrc6000_dmr_tx_listen(hrc6000_dmr_t *e);
 // b in place of the oldest queued DMR_BURST_EMPTY; the number of entries queued after it, -1 when there is none

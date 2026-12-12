@@ -2570,6 +2570,14 @@ void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts)
 	unlock(e);
 }
 
+// The stack ended its call with no other change here (a slot change with the lock open, own ID, key)
+void hrc6000_dmr_rx_forget(hrc6000_dmr_t *e)
+{
+	lock(e);
+	reception_forget(e);
+	unlock(e);
+}
+
 bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_access_t access)
 {
 	lock(e);

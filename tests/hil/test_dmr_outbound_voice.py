@@ -412,11 +412,9 @@ def test_outbound_voice_slot_change(radio, sdr_bench, pytestconfig, backup_dir, 
 
 
 @_marked
-@pytest.mark.xfail(reason="issue 1759: with digital monitor on, the modem's slot lock stays open, so a slot change "
-                          "keeps its old reception", strict=False)
 def test_outbound_voice_monitor_slot_change(radio, sdr_bench, pytestconfig, backup_dir):
     """The slot change and back with digital monitor on: the radio hears both slots, the core still ends its call on
-    the change, and the modem's slot lock stays open."""
+    the change, and the modem's slot lock stays open, so the core tells the modem itself (rx_forget)."""
     def change(radio, home):
         radio.link.dmr_fields(ts=2)
         time.sleep(1.5)

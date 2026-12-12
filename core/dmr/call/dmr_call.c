@@ -2360,6 +2360,9 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	s.dirty = true;
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
+	// The call ended above may still be on the air: the modem reports it again, with its LC (issue 1759)
+	if (s.running && rf_change && s.modem->rx_forget)
+		s.modem->rx_forget();
 	if (!rf_change && s.rx == RXC_OTHER)
 		rx_recheck(s.now);
 }
