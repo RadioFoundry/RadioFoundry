@@ -77,6 +77,9 @@ bool dm32_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 const board_t board = {
 	.name = "DM-32UV",
 #include "board_fields.h"
+#if CONFIG_AIR
+	.baseband = &dm32_copy,
+#endif
 	.power_bands = power_bands,
 	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
 };

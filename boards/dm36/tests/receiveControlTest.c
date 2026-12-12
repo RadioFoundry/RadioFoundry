@@ -16,6 +16,7 @@ static uint32_t dac;
 #include "../../dm32/radio_dm32.c"
 
 static uint16_t af, adc;
+static uint32_t regs[C7_RF_MODE / 4u + 1u];
 static bool end_beep, amplifier;
 
 void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
@@ -30,7 +31,14 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
 }
 
 void fd6818_af_mute(fd6818_t *dev, bool mute) { af = mute ? 0x6042 : 0x6142; }
-void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val) { assert(reg == 0x48); }
+void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
+{
+	if (rf_b && reg == FD_REG_RX_GATE) {
+		assert(val == FD_RX_GATE_OPEN || val == FD_RX_GATE_CLOSED);
+		return;
+	}
+	assert(reg == 0x48 || (rf_b && (reg == FD_REG_CSS_A || reg == FD_REG_CSS_B)));
+}
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t m) {}
 void hrc7000_fm_idle(hrc7000_t *d) {}
 void hrc7000_dmr_enter(hrc7000_t *d, uint32_t bias, uint8_t gain) {}
@@ -53,16 +61,22 @@ uint16_t hrc_adc_read(uint8_t ch) { assert(ch == KNOB_ADC_CH); return adc; }
 
 static void test_mode_change(void)
 {
+	modem.regs = regs;
+	regs[C7_RF_MODE / 4u] = HRC7000_RF_MODE_DEFAULT;
 	fd.bus = &fd_bus.bus;
 	rx_audio = true;
 	set_mode(RADIO_MODE_DMR);
+	assert((regs[C7_RF_MODE / 4u] & C7_RF_MODE_AF_GAIN) == C7_AF_GAIN_A);
 	set_mode(RADIO_MODE_FM);
+	assert(regs[C7_RF_MODE / 4u] == HRC7000_RF_MODE_DEFAULT);
+	rf_b = true;	// the newer section keeps its start-up gain
 	speaker_pcm(true);
 	assert(af == 0x6042);
 	end_beep = true;
 	set_mode(RADIO_MODE_DMR);
 	end_beep = false;
 	assert(!pcm_on && af == 0x6943);
+	assert(regs[C7_RF_MODE / 4u] == HRC7000_RF_MODE_DEFAULT);
 	speaker_pcm(true);
 	speaker_pcm(false);
 	assert(af == 0x6943);

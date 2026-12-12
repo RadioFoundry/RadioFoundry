@@ -11,6 +11,12 @@
 // a leak at the tap's corner, and its symbols get a decision-directed baseline: what the leak's high-pass leaves of
 // a run of one level is taken back out between syncs.
 //
+// A flat tap behind a first-order high-pass (hal_baseband_t.rx_hp_hz) gets it undone first: its samples plus their
+// leaky sum, scaled by the corner (air_softmodem_rx_hp).
+//
+// A tap whose path loses the top of the band (hal_baseband_t.rx_eq) gets the board's measured inverse next, a short
+// filter at the tap's rate (air_softmodem_rx_eq).
+//
 // It holds its output back by the length of a sync pattern, so a sync found is already sampled on the timing it
 // gave: the framer (air_framer.h) sees every sync it could have seen. No RTOS or board call: the provider owns the
 // tap, calls air_softmodem_rx with what it read, and passes the chunks on as AIR_EV_RX events.
@@ -27,6 +33,7 @@
 #define AIR_SOFTMODEM_CHUNK	48			// symbols per chunk handed out, at most
 #define AIR_SOFTMODEM_LINE	((AIR_SYNC_SYMS_MAX + 4) * AIR_SOFTMODEM_SPS)	// the delay line: a sync and some
 #define AIR_SOFTMODEM_TAPS	8			// interpolator taps per phase (input samples of history)
+#define AIR_SOFTMODEM_EQ_MAX	8			// receive equalizer taps at the tap's rate, at most (a power of two)
 // NXDN's receive filter (TS 1-A 3.5) in place of the short integrate and dump, for its profile (air_profile_t.shaper). A
 // board turns it on with -DAIR_SOFTMODEM_NXDN_RX=1 in its board.mk, until every soft modem radio has been checked with it
 #ifndef AIR_SOFTMODEM_NXDN_RX
@@ -92,6 +99,13 @@ typedef struct {
 	uint16_t gate_mask[AIR_SYNCS_MAX];	// ... and which bits are steps of four levels or more (0: no gate)
 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
 	uint8_t leak;				// a slope tap's: the sum loses 1 / 2^leak a sample (0: a flat tap)
+	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none) ...
+	uint16_t hp_gain;			// ... and the sum's share, 2 pi corner / rate, x 4096
+	// The receive equalizer (rx_eq): its taps (NULL none), their count, time 0, and its input, a ring with the newest
+	// at eq_pos (the state lives in memory lent from the slot engine: a single ring, not a doubled one)
+	const int16_t *eq;
+	uint8_t eq_n, eq_at, eq_pos;
+	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
 	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
 	int16_t cand_lvl, cand_off;		// x 256
@@ -110,7 +124,7 @@ typedef struct {
 	int16_t sync_at;
 	uint8_t sync_id;
 	uint8_t flags;
-	int16_t base;				// a slope tap's decision-directed baseline, soft units x 16
+	int16_t base;				// a slope or undone high-pass tap's decision-directed baseline, soft units x 16
 	uint32_t t_chunk_us;
 	int8_t soft[AIR_SOFTMODEM_CHUNK];	// (the hard symbols are sliced from these when the chunk goes out)
 } air_softmodem_t;
@@ -125,6 +139,20 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb);
 // leak at about that corner, and the level is always tracked. False when the rate can't be resampled
 bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t rate_hz, uint16_t counts_per_khz,
 			   uint16_t slope_hz, air_softmodem_out_t out, void *ctx);
+// Undo a first-order high-pass of corner hp_hz ahead of a flat tap (hal_baseband_t.rx_hp_hz), after rx_open: the
+// tap's offset comes off, then the samples get their sum (leak near AIR_SOFTMODEM_HP_UNDO_HZ) times 2 pi hp_hz / rate
+// added; until a sync locks, the sum leaks 8 times faster. 0 undoes nothing. False (nothing changed): a slope tap, or
+// a corner out of range for the rate
+#define AIR_SOFTMODEM_HP_UNDO_HZ	5
+bool air_softmodem_rx_hp(air_softmodem_t *m, uint16_t hp_hz);
+// Equalize the tap's path (hal_baseband_t.rx_eq), after rx_open: n taps at the tap's rate, Q14, the board's measured
+// inverse of its receive path, 1 at 1 kHz; tap at is time 0, the taps after it the samples before. NULL: flat. The
+// table is the caller's and must outlive the session. False (nothing changed): more than AIR_SOFTMODEM_EQ_MAX taps,
+// at out of range, or the taps' magnitudes summing to 4.0 or more
+bool air_softmodem_rx_eq(air_softmodem_t *m, const int16_t *taps, uint8_t n, uint8_t at);
+// The tap's path as bb gives it (rx_hp_hz, rx_eq), after rx_open: every provider opening a tap's copy calls this, so
+// each gets the same stages
+bool air_softmodem_rx_path(air_softmodem_t *m, const hal_baseband_t *bb);
 // The integrator's leak for a slope tap at rate_hz: the sum loses 1 / 2^leak a sample, the power of two nearest the
 // corner slope_hz asks for. *corner_hz (may be NULL) the corner that gives. 0: no slope, or none in range
 uint8_t air_softmodem_leak(uint32_t rate_hz, uint16_t slope_hz, uint16_t *corner_hz);
@@ -135,7 +163,7 @@ void air_softmodem_rx_reset(air_softmodem_t *m);
 void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, uint32_t t_us);
 
 // ── Transmit (air_softmodem_tx.c) ──
-// Symbols to samples for a transmit tap: each symbol's level, after the tap's low-end filter (hal_baseband_t.tx_lf),
+// Symbols to samples for a transmit tap: each symbol's level, after the tap's low-end filter (hal_baseband_t.tx_lf, tx_hp_dhz),
 // through one table, the profile's pulse convolved with the tap's equalizer (tx_eq) and scaled to its counts, at the
 // tap's rate. The table holds AIR_SOFTMODEM_TX_COEFS samples of that response: 32 symbols at 5 samples a symbol, 16
 // at 10, placed where it has the most energy; the output lags the input by the part of it that comes before the
@@ -164,6 +192,8 @@ typedef struct {
 	uint8_t sps;				// samples a symbol
 	uint8_t span;				// symbols in the table (a power of two)
 	uint8_t lead;				// symbols the output lags the input
+	int32_t hp_acc;				// the corner's integrator, x16 Q16
+	uint16_t hp_k, hp_leak;			// its gain and leak a symbol, Q16 (0: no corner)
 } air_softmodem_tx_t;
 
 // What transmit through this tap gives a profile: AIR_FIT_TX, or 0 (no transmit tap, its rate not 5 or 10 samples a

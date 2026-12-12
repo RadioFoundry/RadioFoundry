@@ -42,4 +42,7 @@ const hal_flash_map_t board_flash_map = {
 const board_t board = {
 	.name = "Baofeng DM-36",
 #include "../dm32/board_fields.h"
+#if CONFIG_AIR
+	.baseband = &hrc_baseband,
+#endif
 };
