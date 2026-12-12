@@ -209,7 +209,7 @@ static void init(void)
 	write_bias(BIAS_DEFAULT_HZ);
 
 #if CONFIG_DMR
-	// Before the chip check, as on the GD-88: beeps (a key tone, the TX deny tone) play through the modem's PCM even
+	// Before the chip check: beeps (a key tone, the TX deny tone) play through the modem's PCM even
 	// on a radio whose RF chips weren't found. set_mode(), rx() and tx() still refuse DMR and RF there
 	db25d_dmr_init(&modem);
 #endif
