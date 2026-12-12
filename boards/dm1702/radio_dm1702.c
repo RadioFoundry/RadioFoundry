@@ -1,30 +1,30 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 radio, FM and DMR receive, FM transmit in a TX=y image: the AT1846S (drivers/rf/at1846s) on its own bus, PA8/PC9 at 0x2E with PE6 low
-// (hardware-dm1702.md 15, i2c_dm1702.c), the HR_C6000 on its SPI (c6000_dm1702.c, 15.11), the receive path's band
-// enables and the speaker (15.10, 15.12; pins.h). The FM receive state is the stock firmware's (15.12):
+// DM-1702 radio, FM and DMR receive, FM transmit in a TX=y image: the AT1846S (drivers/rf/at1846s) on its own bus,
+// PA8/PC9 at 0x2E with PE6 low (i2c_dm1702.c), the HR_C6000 on its SPI (c6000_dm1702.c), the receive path's band
+// enables and the speaker (pins.h):
 //
 // - Receive: tuned with the driver's tables, then the band's receive path on (PA2 UHF, PA5 VHF, the other off).
-// - Audio: from the AT1846S's own output, not through the HR_C6000 (15.12: the stock firmware keeps the chip's FM audio
-//   feed-through 0x36 off in receive). This board's AT1846S audio registers go over the driver's FM table, which
-//   leaves filtering and de-emphasis to a modem chip (fm_audio): 0x58, 0x3A with its receive audio field (bits 14-12)
-//   at 100, and the RX volume 0x44 in the stock firmware's 16 steps. The HR_C6000 runs the shared driver's power-on init
-//   and FM receive set-up, then the stock FM receive values (c6000_fm_rx).
-// - Squelch (the core's audio()), in the stock order: open clears the codec inputs (HR_C6000 0xE0), unmutes the
-//   AT1846S (0x30 bit 7) and switches the amplifier on (power, 20 ms, unmute); close does the reverse (mute, 10 ms,
-//   power off). The AT1846S's 0x7A is set as the stock firmware does at carrier detect and cleared at carrier loss.
+// - Audio: from the AT1846S's own output, not through the HR_C6000 (the chip's FM audio feed-through 0x36 stays off in
+//   receive). This board's AT1846S audio registers go over the driver's FM table, which leaves filtering and
+//   de-emphasis to a modem chip (fm_audio): 0x58, 0x3A with its receive audio field (bits 14-12) at 100, and the RX
+//   volume 0x44 in 16 steps (volume_steps). The HR_C6000 runs the shared driver's power-on init and FM receive set-up,
+//   then this board's FM receive values (c6000_fm_rx).
+// - Squelch (the core's audio()): open clears the codec inputs (HR_C6000 0xE0), unmutes the AT1846S (0x30 bit 7) and
+//   switches the amplifier on (power, 20 ms, unmute); close does the reverse (mute, 10 ms, power off). The AT1846S's
+//   0x7A is set at carrier detect and cleared at carrier loss.
 // - Transmit (FM): only in an image built with TX=y (board.mk); the default image refuses it, keeps every band receive
 //   only (board.c) and never touches the transmit lines (PC4, PC5, PC6, PA4; pins.h). With TX=y the key-up and key-down
-//   follow the stock firmware's order (15.14), the PA drive (PA4, DAC1) from the radio's own factory calibration
+//   run in a fixed order (tx(), tx_off()), the PA drive (PA4, DAC1) from the radio's own factory calibration
 //   (cal_dm1702.c), read from the stock codeplug's block 0x02 at start-up and never written. No calibration, an erased
-//   or implausible one, or a drive above the build's cap: no transmission at all (the stock firmware checks nothing and
-//   would key an erased block at full drive). High power with TX_HIGH=y (the default image). CTCSS and DCS on transmit.
+//   or implausible one, or a drive above the build's cap: no transmission at all (an erased block reads 0xFF, the full
+//   drive). High power with TX_HIGH=y (the default image). CTCSS and DCS on transmit.
 // - Beeps: PCM over I2S into the HR_C6000's codec (audio_dm1702.c), its line out to the amplifier.
-// - DMR (15.16): set_mode(DMR) puts the AT1846S in the driver's DMR table and the HR_C6000 in the shared
-//   driver's DMR set-up with the calibrated modulation pair unscaled, then the stock firmware's 0x34 = 0xA0 and PE15 low
-//   (the FM route off), and starts the shared slot engine (platform/stm32f4/hrc/dmr_glue.c) on PC0-PC2. DMR receives on
-//   the channel frequency (no offset, 15.16). Transmit is keyed burst by burst (DMR transmit, below); a build without
-//   TX refuses every burst. The same keying serves the air interface (P25, NXDN) in the chip's physical layer mode.
+// - DMR: set_mode(DMR) puts the AT1846S in the driver's DMR table and the HR_C6000 in the shared driver's DMR set-up
+//   with the calibrated modulation pair unscaled, then 0x34 = 0xA0 and PE15 low (the FM route off), and starts the
+//   shared slot engine (platform/stm32f4/hrc/dmr_glue.c) on PC0-PC2. DMR receives on the channel frequency (no offset).
+//   Transmit is keyed burst by burst (DMR transmit, below); a build without TX refuses every burst. The same keying
+//   serves the air interface (P25, NXDN) in the chip's physical layer mode.
 // - RSSI: the chip's reading through the conversion measured on another AT1846S radio (hardware-dm1701.md 5.9),
 //   uncalibrated here.
 #include "dm1702.h"
@@ -57,14 +57,14 @@
 #define UHF_MIN_HZ	400000000u
 #define UHF_MAX_HZ	470000000u
 
-// The amplifier's switching waits (15.10)
+// The amplifier's switching waits: power on to unmute, mute to power off
 #define AMP_ON_WAIT_MS	20u
 #define AMP_OFF_WAIT_MS	10u
 
 // The HR_C6000's microphone gain in its own steps, the shared driver's usual value (nothing transmits here)
 #define DMR_MIC_GAIN	7u
 
-// AT1846S FM receive audio (15.10, 15.12)
+// AT1846S FM receive audio
 #define REG_CTRL		0x30u
 #define CTRL_MUTE		0x0080u	// set while the squelch is closed
 #define REG_FILTERS		0x58u
@@ -76,19 +76,19 @@
 #define RX_AUDIO_WIDE		0x0400u	// 25 kHz
 #define REG_VOLUME		0x44u
 #define VOLUME_BASE		0x0A00u
-#define REG_7A			0x7Au	// set at carrier detect, bit 15 cleared at carrier loss (15.12)
+#define REG_7A			0x7Au	// set at carrier detect, bit 15 cleared at carrier loss
 #define R7A_OPEN		0x8018u
 
-// HR_C6000 codec control 0xE0 (15.12): 0x8B at init; bit 6 (LINEIN1) set while the squelch is closed, bits 6, 5, 2, 1
+// HR_C6000 codec control 0xE0: 0x8B at init; bit 6 (LINEIN1) set while the squelch is closed, bits 6, 5, 2, 1
 // (the inputs) cleared while open; bit 3 (LINEOUT2) on while the volume is above 0
 #define E0_BASE			0x8Bu
 #define E0_LINEIN1		0x40u
 #define E0_INPUTS		0x66u
 #define E0_LINEOUT2		0x08u
 
-#define C6000_34_DMR		0xA0u	// HR_C6000 0x34 on a DMR channel (15.16; FM: 0x20, 0x30 at 25 kHz)
+#define C6000_34_DMR		0xA0u	// HR_C6000 0x34 on a DMR channel (FM: 0x20, 0x30 at 25 kHz)
 
-// Transmit (15.14). The build's switches (board.mk): DM1702_TX keys at all, DM1702_TX_HIGH allows the high power level
+// Transmit. The build's switches (board.mk): DM1702_TX keys at all, DM1702_TX_HIGH allows the high power level
 #ifndef DM1702_TX
 #define DM1702_TX		0
 #endif
@@ -98,15 +98,15 @@
 // The highest PA drive (DAC1, 0-255) this build keys with: well above the calibrated levels of its power level, far
 // below full scale, so a calibration value that slipped past the checks can't run the PA flat out
 #define TX_DAC_CAP		(DM1702_TX_HIGH ? 160u : 64u)
-#define RX_AUDIO_FIELD		0x7000u	// 0x3A bits 14-12: 000 in transmit (15.14)
-#define REG_SUB_FREQ		0x4Au	// TX sub-audio (15.14)
+#define RX_AUDIO_FIELD		0x7000u	// 0x3A bits 14-12: 000 in transmit
+#define REG_SUB_FREQ		0x4Au	// TX sub-audio
 #define REG_SUB_SEL		0x4Eu
 #define REG_SUB_DEV		0x59u	// voice deviation field 0x40 (bits 15-6), sub-audio deviation bits 5-0
 #define SUB_NONE_FREQ		0x157Cu
 #define SUB_NONE_SEL		0x26C2u
 #define SUB_CTCSS_SEL1		0x20C2u
 #define SUB_CTCSS_SEL2		0x26C2u
-#define SUB_DCS_SEL1		0x2082u	// 0x4E for DCS, then the driver's value (0x2482 normal, 0x2582 inverted; 15.14)
+#define SUB_DCS_SEL1		0x2082u	// 0x4E for DCS, then the driver's value (0x2482 normal, 0x2582 inverted)
 #define SUB_DEV_BASE		0x1000u
 #define REG_TX_CAL		0x11u	// 0x3C17 | the TX calibration value << 5
 #define TX_CAL_BASE		0x3C17u
@@ -114,12 +114,12 @@
 #define CTRL_BASE_NARROW	0x4006u
 #define CTRL_BASE_WIDE		0x7006u
 #define CTRL_TX			0x0040u
-#define TX_OFF_WAIT_MS		30u	// PC4 low, then PC5 (15.14)
+#define TX_OFF_WAIT_MS		30u	// PC4 low, then PC5
 #define E0_TX			0xC9u	// MCU control, LINEIN1 (the microphone), LINEOUT2, I2S slave: 0x8B with the inputs
-					// cleared and LINEIN1 set (15.14)
-// FM transmit tones from the AT1846S's tone generator, as the stock firmware's start tone (15.14) and its keyed
-// sidetone routines (15.12): tone 1 (0x35) and tone 2 (0x36) in 0.1 Hz, single tone mode on in 0x79 bits 15-14, the
-// TX voice select (0x3A bits 14-12) on tone 1 or both, the HR_C6000's FM transmit path (0x60, the microphone) closed.
+					// cleared and LINEIN1 set
+// FM transmit tones from the AT1846S's tone generator: tone 1 (0x35) and tone 2 (0x36) in 0.1 Hz, single tone mode on
+// in 0x79 bits 15-14, the TX voice select (0x3A bits 14-12) on tone 1 or both, the HR_C6000's FM transmit path (0x60,
+// the microphone) closed.
 // Sidetone: the AT1846S loops the tone back (0x57 bit 0) and the HR_C6000 passes FM receive voice to its codec (0x36)
 #define REG_TONE1		0x35u
 #define REG_TONE2		0x36u
@@ -130,12 +130,12 @@
 #define VOICE_TONE1		0x1000u	// 0x3A bits 14-12 = 001
 #define VOICE_TONE12		0x3000u	// 011
 #define C6000_60_FM_TX		0x80u	// HR_C6000 0x60: the FM transmit path from the codec open
-// The tone's deviation, 0x59 bits 15-6: the stock 0x40 gave 3.27 kHz peak (SDR, 1750 Hz), right for 25 kHz, too much
+// The tone's deviation, 0x59 bits 15-6: 0x40 gave 3.27 kHz peak (SDR, 1750 Hz), right for 25 kHz, too much
 // for 12.5 kHz, where 0x30 gives about 2.45 kHz
 #define TONE_DEV_WIDE		0x40u
 #define TONE_DEV_NARROW		0x30u
-// The ramp's shape: 40 steps rising from 1 to 248, an S-curve (15.14 gives its form, not the table). High power takes
-// all of them about 3 us apart, low power the last 25 about 15 us apart
+// The ramp's shape: 40 steps rising from 1 to 248, an S-curve. High power takes all of them about 3 us
+// apart, low power the last 25 about 15 us apart
 #if DM1702_TX
 static const uint8_t ramp_shape[40] = {
 	1, 1, 3, 5, 7, 11, 15, 20, 26, 32, 39, 46, 54, 63, 72, 81, 90, 100, 110, 120,
@@ -143,7 +143,7 @@ static const uint8_t ramp_shape[40] = {
 };
 #endif
 
-// The stock firmware's RX volume steps 0-15 (15.10)
+// The RX volume steps 0-15, the low byte of the AT1846S's 0x44
 static const uint8_t volume_steps[16] = {
 	0x00, 0x2B, 0x3D, 0x4E, 0x5E, 0x6E, 0x9D, 0xBD, 0xBE, 0xBF, 0xDE, 0xFC, 0xDF, 0xFD, 0xEF, 0xFF,
 };
@@ -238,9 +238,9 @@ static void fm_audio(void)
 
 // The HR_C6000's PCM gain (0x37) from the volume: -31 dB at the bottom of the knob, 0 dB at about 70 %, +12 dB at the
 // top, the core's beeps and DMR voice both (hal_radio_t.volume_pcm). This board's FM audio doesn't pass through the
-// chip (15.12), so it scales nothing else. The stock firmware leaves 0x37 at 0x00 in FM (15.12), the chip's own
-// level, which the knob doesn't move: DMR talkers played from quiet to too loud with it (bench). The top stops at
-// +12 dB, not the chip's +31: loud talkers were already loud at 0x00. At 0 the amplifier is off (amp_apply)
+// chip, so it scales nothing else. With 0x37 fixed at 0x00, the chip's own level, DMR talkers played from quiet to too
+// loud (bench). The top stops at +12 dB, not the chip's +31: loud talkers were already loud at 0x00. At 0 the
+// amplifier is off (amp_apply)
 #define PCM_DB_MIN	(-31)
 #define PCM_DB_MAX	12
 static void c6000_gain(void)
@@ -262,18 +262,17 @@ static void c6000_e0(void)
 	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0xE0, e0));
 }
 
-// The stock firmware's HR_C6000 state in FM receive (15.12), over the shared driver's FM receive set-up, with one
-// change: 0x10 without its FM bit (7). In FM mode the codec's line out carries only the chip's own FM receive audio,
-// so the core's beeps (PCM over I2S) played silent (bench: pops, no tone); the stock firmware's tones take another
-// path (15.13). This radio's FM audio doesn't pass through the chip (15.12), so the bit only cost the beeps. 0x6A is
-// the stock init value (15.12) and was checked on the radio: beeps sound with it
+// The HR_C6000's state in FM receive, over the shared driver's FM receive set-up, with 0x10 = 0x6A: its FM bit (7)
+// clear. In FM mode the codec's line out carries only the chip's own FM receive audio, so the core's beeps (PCM over
+// I2S) played silent (bench: pops, no tone). This radio's FM audio doesn't pass through the chip, so the bit only cost
+// the beeps. 0x6A was checked on the radio: beeps sound with it
 static void c6000_fm_rx(void)
 {
 	static const uint8_t rows[][2] = {
 		{ 0x10, 0x6A }, { 0x11, 0x80 }, { 0x81, 0x7D }, { 0x60, 0x00 }, { 0x36, 0x00 },
 		{ 0x25, 0x0E }, { 0x26, 0x7D }, { 0x27, 0x40 }, { 0x28, 0x7D }, { 0x06, 0x21 }, { 0xE1, 0x0F },
 		{ 0xE2, 0x06 }, { 0xE3, 0x52 }, { 0xE4, 0x08 }, { 0xE5, 0x1A },
-		// Its I2S to the MCU (15.13): the chip drives CK and WS, running while 0x36 bit 7 is clear
+		// Its I2S to the MCU: the chip drives CK and WS, running while 0x36 bit 7 is clear
 		{ 0x2F, 0x0B }, { 0x30, 0x00 }, { 0x31, 0x17 }, { 0x32, 0x02 }, { 0x33, 0xFF },
 	};
 	for (uint32_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
@@ -325,7 +324,7 @@ static void speaker_give(void)
 
 static void amp_apply(void)
 {
-	// No sidetone in plain FM transmit (15.14); a transmit tone's sidetone keeps it on (15.12). In DMR the PCM route
+	// No sidetone in plain FM transmit; a transmit tone's sidetone keeps it on. In DMR the PCM route
 	// decides alone: tx() arms the keying when PTT goes down, but the stack holds the first burst while the talk permit
 	// plays (CAP_BEEP_NOT_ON_AIR), and that tone must be heard; on air the core keeps beeps off the route
 	bool pcm = r.pcm && (!r.tx_on || r.dmr);
@@ -335,7 +334,7 @@ static void amp_apply(void)
 	}
 }
 
-// The squelch state onto the chips and the amplifier, in the stock order (15.12)
+// The squelch state onto the chips and the amplifier
 static void squelch_apply(void)
 {
 	if (!r.ready) {
@@ -374,7 +373,7 @@ void dm1702_speaker_pcm(bool on)
 }
 
 #if DM1702_TX
-// The transmit lines idle (15.14): PC4, PC5, PC6 low; PA4 the DAC's channel 1, buffer on, at 0 (the stock set-up)
+// The transmit lines idle: PC4, PC5, PC6 low; PA4 the DAC's channel 1, buffer on, at 0
 static void tx_lines_init(void)
 {
 	stm32_pin_out(PIN_PORT(PIN_TX_SWITCH), PIN_MASK(PIN_TX_SWITCH), false, false);
@@ -393,7 +392,7 @@ static void pa_drive(uint8_t v)
 	r.diag.tx_dac = v;
 }
 
-// PA4 up to target in the stock ramp (15.14). A busy wait: safe in the burst switch's interrupt
+// PA4 up to target along ramp_shape. A busy wait: safe in the burst switch's interrupt
 static void pa_ramp_up(uint8_t target, bool high)
 {
 	uint32_t first = high ? 0u : 15u, wait_us = high ? 3u : 15u;
@@ -404,7 +403,7 @@ static void pa_ramp_up(uint8_t target, bool high)
 	pa_drive(target);
 }
 
-// The HR_C6000's transmit calibration for a frequency (15.14, 15.16): deviation 0x35, modulation 0x45 / 0x46 (mod),
+// The HR_C6000's transmit calibration for a frequency: deviation 0x35, modulation 0x45 / 0x46 (mod),
 // bias 0x47 / 0x48, the reference offset 0x02 / 0x04
 static void c6000_tx_cal(int band, uint32_t hz, uint8_t mod)
 {
@@ -422,7 +421,7 @@ static void c6000_tx_cal(int band, uint32_t hz, uint8_t mod)
 #endif
 
 // The factory calibration: the stock codeplug's block 0x02, the 4 KB sector of the codeplug area whose last byte is its
-// ID (11.1, 11.2), read and never written. Any doubt leaves cal_ok false, and nothing transmits
+// ID, read and never written. Any doubt leaves cal_ok false, and nothing transmits
 #define CODEPLUG_START		0x001000u
 #define CODEPLUG_END		0x0C9000u
 static void cal_load(void)
@@ -446,30 +445,30 @@ static void cal_load(void)
 }
 
 #if DM1702_TX && CONFIG_DMR
-// DMR transmit (15.16), keyed burst by burst from the modem's RF transmit interrupt (PC2) as the stock firmware does,
-// with the AT1846S retuned once per transmission instead of around every burst: the glue's one-synthesizer hooks
-// (stm32_hrc_dmr_board_t.tx_prepare, tx_done). Between our bursts the receiver stays off on the TX frequency, so the
-// transmission doesn't listen (listen_split false).
+// DMR transmit, keyed burst by burst from the modem's RF transmit interrupt (PC2), with the AT1846S retuned once per
+// transmission instead of around every burst: the glue's one-synthesizer hooks (stm32_hrc_dmr_board_t.tx_prepare,
+// tx_done). Between our bursts the receiver stays off on the TX frequency, so the transmission doesn't listen
+// (listen_split false).
 //
 // - tx() arms (task): the calibration's drive, the HR_C6000's transmit calibration, the AT1846S's receive values kept.
 // - tx_prepare (the timeslot interrupt for an aligned start, else under the modem lock): the receive paths off, the
 //   AT1846S idle on the TX frequency with its transmit values (0x05, 0x11, 0x58).
 // - A burst (dmr_rf_switch, then TIM7): 600 us after PC2 the AT1846S to TX (0x30 bit 6) and PC4, 400 us later the band
-//   (PC6) and PC5 and the PA4 ramp; the stock hold after PC2 the ramp down, PC4 and PC5 low, the AT1846S idle again.
-//   An unarmed PC2 keys nothing (15.16 hazards: the stock handler keys on any edge).
+//   (PC6) and PC5 and the PA4 ramp; the hold time after PC2 (DMR_PA_HOLD_*) the ramp down, PC4 and PC5 low, the
+//   AT1846S idle again. An unarmed PC2 keys nothing.
 // - An air interface transmission (P25, NXDN; stm32_hrc_dmr_tx_continuous) keys once the same way and holds the PA,
 //   with no drop timer, until the switch back to receive at its end (modem-hrc6000.md 10.3).
 // - tx_done (task, under the lock): the AT1846S back on the receive frequency, the receive path on; tx_end (task)
 //   rewrites everything from the driver's side (tx_off).
 // The AT1846S writes from the interrupts go round the driver (dm1702_rf_isr_write) and are skipped, the burst not
 // keyed, while a task-level frame holds the bus; nothing reads the chip while DMR transmits (status())
-#define DMR_KEY_RF_US		600u	// PC2 to the AT1846S's TX switch and PC4 (15.16)
+#define DMR_KEY_RF_US		600u	// PC2 to the AT1846S's TX switch and PC4
 #define DMR_KEY_PA_US		400u	// then to PC5, PC6 and the ramp
-// The PA held from PC2 to the drop, as the stock firmware's TIM3 (15.16): 32.5 ms at low power, 32 ms at high. A drop
+// The PA held from PC2 to the drop: 32.5 ms at low power, 32 ms at high. A drop
 // 30.1 ms after PC2 (the end of the burst on another HR_C6000 board) gave a carrier a hotspot didn't decode (bench)
 #define DMR_PA_HOLD_LOW_US	32500u
 #define DMR_PA_HOLD_HIGH_US	32000u
-#define DMR_RAMP_DOWN_STEPS	20u	// 15.16
+#define DMR_RAMP_DOWN_STEPS	20u	// the drop's ramp down, 0.2 ms in all
 #define DMR_RAMP_DOWN_US	10u
 
 enum { BURST_IDLE, BURST_RF, BURST_PA, BURST_DROP, BURST_HELD };
@@ -547,9 +546,9 @@ static void dmr_prepare(void)
 }
 
 // The slot engine's burst switch (stm32_hrc_dmr_board_t.rf_switch, interrupt context). tx: start the burst's key-up
-// (TIM7). Else (the timeslot interrupt after the burst) the PA off unless the timer's drop is still to come: the stock
-// hold runs past that interrupt. A held air interface key-up ramps down. The receiver comes back at the transmission's
-// end (tx_done)
+// (TIM7). Else (the timeslot interrupt after the burst) the PA off unless the timer's drop is still to come: the hold
+// (DMR_PA_HOLD_*) runs past that interrupt. A held air interface key-up ramps down. The receiver comes back at the
+// transmission's end (tx_done)
 static bool dmr_rf_switch(bool tx)
 {
 	if (!tx) {
@@ -659,7 +658,7 @@ const hal_baseband_t dm1702_copy = STM32_HRC_BASEBAND(2750u, NULL, 0, 0);
 #endif
 
 // The shared DMR glue's view of this board: the modem's interrupt lines on PC0 (timeslot), PC1 (system) and PC2 (RF
-// transmit request) (15.16)
+// transmit request)
 static const stm32_hrc_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
 	.rf_switch = dmr_rf_switch,
@@ -670,10 +669,10 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 	.tx_end = tx_off,	// receive set up again from the driver's side
 #endif
 #if CONFIG_AIR
-	.air_verified = true,	// P25 and NXDN 4800 both ways through a hotspot, NXDN 9600 both ways with an SDR (dm1702-bringup.md)
+	.air_verified = true,	// P25 and NXDN 4800 both ways through a hotspot, NXDN 9600 both ways with an SDR
 	// NXDN receives through the chip's FM copy (modem-hrc6000.md 10.6). The speaker hangs off the codec's line out,
 	// which carries only the chip's FM path in that set-up, so the speaker PCM goes through the prompt tone FIFO then
-	// (audio_dm1702.c); no other receive audio reaches the MCU (hardware-dm1702.md 15.18)
+	// (audio_dm1702.c); no other receive audio reaches the MCU
 	.air_tap = &dm1702_copy,
 #endif
 };
@@ -685,7 +684,7 @@ static const stm32_hrc_afsk_board_t afsk_board;
 
 static void init(void)
 {
-	// The stock firmware's idle state (15.10): receive path off, amplifier muted and off, FM audio route
+	// The idle state: receive path off, amplifier muted and off, FM audio route
 	stm32_pin_out(PIN_PORT(PIN_RX_UHF), PIN_MASK(PIN_RX_UHF), false, false);
 	stm32_pin_out(PIN_PORT(PIN_RX_VHF), PIN_MASK(PIN_RX_VHF), false, false);
 	stm32_pin_out(PIN_PORT(PIN_AMP_MUTE), PIN_MASK(PIN_AMP_MUTE), true, false);
@@ -701,7 +700,7 @@ static void init(void)
 #endif
 #endif
 	cal_load();	// transmit, and DMR's modulation pair
-	// The HR_C6000 out of power-down first (15.11): the stock firmware does it before the RF bring-up
+	// The HR_C6000 out of power-down first, before the RF bring-up
 	const hrc_bus_t *bus = dm1702_c6000_power_up();
 
 	uint16_t id = 0;
@@ -730,9 +729,9 @@ static void init(void)
 	stm32_hrc_dmr_init(&r.modem, &dmr_board);
 }
 
-// The HR_C6000 into DMR (15.16): the shared driver's set-up with the calibrated modulation pair for the frequency, then
-// the stock firmware's 0x34 and its 0x26-0x29 block (15.17: one block, FM and DMR alike, where the shared set-up has
-// 0x26 = 0xFD). No calibration: 0, which only matters to a transmission, and none is made in DMR
+// The HR_C6000 into DMR: the shared driver's set-up with the calibrated modulation pair for the frequency, then 0x34
+// and this board's 0x26-0x29 values (0x26-0x28 as in FM; the shared set-up has 0x26 = 0xFD). No
+// calibration: 0, which only matters to a transmission, and none is made in DMR
 static void c6000_dmr(void)
 {
 #if CONFIG_DMR
@@ -797,7 +796,7 @@ static void set_mode(radio_mode_t mode)
 #if CONFIG_REF_TRIM
 // The Freq trim (hal_radio_t.ref_trim): the AT1846S tuned off the channel by it, receive and transmit alike, in its
 // 62.5 Hz steps. Taken at the next tune, so the RF bus stays the radio task's: true asks the core for one. On this
-// radio the DMR carrier through the stock calibration came out about 500 Hz low, outside an MMDVM hotspot's window
+// radio the DMR carrier through the factory calibration came out about 500 Hz low, outside an MMDVM hotspot's window
 // (bench: decoded only with the hotspot listening 500 Hz low)
 static volatile int16_t trim_ppb;
 
@@ -842,7 +841,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 	r.diag.hz = hz;
 	rx_path(false, false);	// off while the synthesizer moves
 	if (r.dmr) {
-		// 15.16: the 12.5 kHz control value, the frequency as in FM, no sub-audio, never muted (the HR_C6000 takes
+		// The 12.5 kHz control value, the frequency as in FM, no sub-audio, never muted (the HR_C6000 takes
 		// the baseband from it); the modem searches again on a new channel
 		count(at1846s_set_bandwidth(&r.rf, AT1846S_BW_12K5));
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_DMR));
@@ -869,7 +868,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 }
 
 #if DM1702_TX
-// FM key-up in the stock order (15.14). Everything is checked before the first line moves: a refusal touches nothing
+// FM key-up, in this order. Everything is checked before the first line moves: a refusal touches nothing
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone)
 {
 	int band = dm1702_cal_band(hz);
@@ -928,18 +927,18 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	r.tone_hz = 0;
 	r.side = false;
 	r.rx_cal11 = cal11;
-	amp_apply();								// 1: amplifier off
-	count(at1846s_modify(&r.rf, 0, REG_RX_AUDIO, (uint16_t)~RX_AUDIO_FIELD, 0));	// 2
+	amp_apply();								// amplifier off
+	count(at1846s_modify(&r.rf, 0, REG_RX_AUDIO, (uint16_t)~RX_AUDIO_FIELD, 0));
 	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0x10, 0xEA));			// the FM modulator (0x10 bit 7)
-	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0xE0, E0_TX));			// 3: the microphone on LINEIN1
-	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0x60, 0x80));			// 4: FM transmit path
-	c6000_tx_cal(band, hz, dm1702_cal_mod_fm(&r.cal, band, wide, hz));	// the voice modulation (15.14)
-	rx_path(false, false);							// 5
-	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0x34, wide ? 0x30u : 0x20u));	// 6
-	PIN_WRITE(PIN_TX_SWITCH, true);						// 7
-	PIN_WRITE(PIN_TX_UHF, uhf);						// 8
+	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0xE0, E0_TX));			// the microphone on LINEIN1
+	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0x60, 0x80));			// FM transmit path
+	c6000_tx_cal(band, hz, dm1702_cal_mod_fm(&r.cal, band, wide, hz));	// the voice modulation
+	rx_path(false, false);
+	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0x34, wide ? 0x30u : 0x20u));
+	PIN_WRITE(PIN_TX_SWITCH, true);
+	PIN_WRITE(PIN_TX_UHF, uhf);
 	PIN_WRITE(PIN_TX_ENABLE, true);
-	if (ctcss) {								// 9
+	if (ctcss) {
 		count(at1846s_write(&r.rf, 0, REG_SUB_FREQ, (uint16_t)(tx_tone->value * 10u)));
 		count(at1846s_write(&r.rf, 0, 0x4Du, SUB_NONE_FREQ));
 		count(at1846s_write_force(&r.rf, 0, REG_SUB_SEL, SUB_CTCSS_SEL1));
@@ -958,15 +957,15 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		count(at1846s_write(&r.rf, 0, REG_SUB_SEL, SUB_NONE_SEL));
 	}
 	uint8_t sub_dev = ctcss ? r.cal.sub_dev[0] : dcs ? r.cal.sub_dev[1] : 0u;
-	count(at1846s_write(&r.rf, 0, REG_SUB_DEV, (uint16_t)(SUB_DEV_BASE | sub_dev)));	// 10
-	count(at1846s_write_force(&r.rf, 0, 0x05, 0x8763));			// 11: the TX tune
+	count(at1846s_write(&r.rf, 0, REG_SUB_DEV, (uint16_t)(SUB_DEV_BASE | sub_dev)));
+	count(at1846s_write_force(&r.rf, 0, 0x05, 0x8763));			// the TX tune
 	count(at1846s_write_force(&r.rf, 0, 0x29, (uint16_t)((word >> 16) & 0x3FFFu)));
 	count(at1846s_write_force(&r.rf, 0, 0x2A, (uint16_t)(word & 0xFFFFu)));
 	count(at1846s_write(&r.rf, 0, REG_TX_CAL, (uint16_t)(TX_CAL_BASE | (uint16_t)r.cal.at11_tx << 5)));
 	count(at1846s_write(&r.rf, 0, REG_FILTERS, FILTERS_TX));
 	count(at1846s_write_force(&r.rf, 0, REG_CTRL, base));
 	count(at1846s_write_force(&r.rf, 0, REG_CTRL, (uint16_t)(base | CTRL_TX)));
-	pa_ramp_up(target, high);						// 12
+	pa_ramp_up(target, high);
 	r.diag.tx_keys++;
 	speaker_give();
 	return true;
@@ -1053,7 +1052,7 @@ static bool tx_tail(bool on)
 	return ok;
 }
 
-// The tone on the speaker as well (the stock firmware's keyed sidetone, 15.12)
+// The tone on the speaker as well (the keyed sidetone)
 static void tx_tone_side(bool on)
 {
 	if (on && (!r.tx_on || r.dmr || r.tone_hz == 0)) {
@@ -1071,7 +1070,7 @@ static void tx_tone_side(bool on)
 
 #if CONFIG_APRS_AFSK
 // APRS AFSK through the HR_C6000's MOD1 offset (platform/stm32f4/hrc_afsk): the AT1846S's tone generator didn't follow
-// retunes faster than about every 100 ms (dm1702-bringup.md), so the MCU makes the tones. The microphone (LINEIN1) is
+// retunes faster than about every 100 ms (bench), so the MCU makes the tones. The microphone (LINEIN1) is
 // off for the packet; the FM modulator keeps running
 static bool afsk_begin(void)
 {
@@ -1089,7 +1088,7 @@ static void afsk_end(void)
 	}
 }
 
-// 50 steps: 2.4 kHz peak deviation off air at level 50 (dm1702-bringup.md, APRS transmit)
+// 50 steps: 2.4 kHz peak deviation off air at level 50 (bench)
 static const stm32_hrc_afsk_board_t afsk_board = { .begin = afsk_begin, .end = afsk_end, .nominal_steps = 50 };
 #endif
 
@@ -1107,9 +1106,8 @@ static bool tx_dtmf(char digit)
 }
 #endif
 
-// FM key-down in the stock order (15.14), then receive on the last rx() settings. In DMR: disarmed, a transmission still
-// running dropped, the PA off, and receive set up again with every AT1846S register rewritten (the bursts wrote it
-// round the driver)
+// FM key-down, then receive on the last rx() settings. In DMR: disarmed, a transmission still running dropped, the PA
+// off, and receive set up again with every AT1846S register rewritten (the bursts wrote it round the driver)
 static void tx_off(void)
 {
 	if (!r.tx_on) {
@@ -1133,7 +1131,7 @@ static void tx_off(void)
 			r.rx_valid = false;	// a new channel to rx(): every register again
 			(void)rx(r.rx_hz, r.rx_bw, &r.rx_sub);
 		}
-		count(at1846s_write_force(&r.rf, 0, REG_TX_CAL, r.boot_cal11));	// not in the driver's tables (15.14)
+		count(at1846s_write_force(&r.rf, 0, REG_TX_CAL, r.boot_cal11));	// not in the driver's tables
 		speaker_take();
 		amp_apply();
 		speaker_give();
@@ -1142,18 +1140,18 @@ static void tx_off(void)
 #endif
 	speaker_take();
 	tone_stop();								// a tone still running: the microphone path back
-	pa_drive(0);								// 4: no ramp in FM
-	PIN_WRITE(PIN_TX_SWITCH, false);					// 5
-	hal_delay_ms(TX_OFF_WAIT_MS);						// 6
-	PIN_WRITE(PIN_TX_ENABLE, false);					// 7
+	pa_drive(0);								// no ramp in FM
+	PIN_WRITE(PIN_TX_SWITCH, false);
+	hal_delay_ms(TX_OFF_WAIT_MS);
+	PIN_WRITE(PIN_TX_ENABLE, false);
 	count(at1846s_write_force(&r.rf, 0, REG_CTRL, r.wide ? CTRL_BASE_WIDE : CTRL_BASE_NARROW));	// TX off
 	count(at1846s_write(&r.rf, 0, REG_TX_CAL, r.rx_cal11));
-	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0x60, 0x00));			// 9
+	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0x60, 0x00));
 	count(hrc_write(&r.modem, HRC_PAGE_SYS, 0x10, 0x6A));			// the receive state (c6000_fm_rx)
 	r.tx_on = false;
 	c6000_e0();
 	speaker_give();
-	if (r.rx_valid) {							// 8: receive again
+	if (r.rx_valid) {							// receive again
 		(void)rx(r.rx_hz, r.rx_bw, &r.rx_sub);
 	}
 	speaker_take();
@@ -1161,7 +1159,7 @@ static void tx_off(void)
 	speaker_give();
 }
 #else
-// This image never transmits: refused before anything is touched (15.10 hazards)
+// This image never transmits: refused before anything is touched
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone)
 {
 	(void)hz;

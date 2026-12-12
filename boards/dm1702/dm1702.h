@@ -9,15 +9,14 @@
 #include "board.h"
 #include "modem/hrc_common/hrc.h"
 
-// The keys, as bits of hal_input_t.scan(): the 4 x 4 keypad (hardware-dm1702.md 7, 14.5; input_dm1702.c has the
-// matrix) and PTT. # enters the update mode (7). The side keys SK1, SK2 and the orange top key join once they are
-// traced (14.3 M7). The web control page and the radio's drawing read their names from here
-// (tools/gen_webctl_assets.py)
+// The keys, as bits of hal_input_t.scan(): the 4 x 4 keypad (input_dm1702.c has the matrix) and PTT. # held at
+// power-on enters the update mode. The side keys SK1, SK2 and the orange top key join once they are traced. The web
+// control page and the radio's drawing read their names from here (tools/gen_webctl_assets.py)
 enum {
 	KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
 	KEY_STAR, KEY_HASH, KEY_UP, KEY_DOWN, KEY_MENU, KEY_BACK,
 	KEY_SK1, KEY_SK2, KEY_PTT,	// the side keys under PTT, top to bottom (the up and down arrows), then PTT
-	KEY_TOP,			// the orange top key (the stock firmware's alarm key)
+	KEY_TOP,			// the orange top key (the alarm key in the radio's manual)
 	KEY_COUNT
 };
 
@@ -84,7 +83,7 @@ void dm1702_keypad_raw(uint8_t *idle, uint8_t *a, uint8_t *b, uint8_t *c);
 void dm1702_lcd_wait(uint32_t *ms, uint8_t *tries);
 const uint8_t (*dm1702_lcd_ids(uint8_t *n))[3];
 // The battery divider on PA1, battery voltage / PA1 voltage x 1000: board.mk's BATT_DIV_X1000, measured with a meter.
-// The fallback is the about 1:3 estimate (2.65 V on PA1 from a two-cell pack, hardware-dm1702.md 12 item 10)
+// The fallback is the about 1:3 estimate (2.65 V on PA1 from a two-cell pack)
 #ifndef DM1702_BATT_DIV_X1000
 #define DM1702_BATT_DIV_X1000	3000u
 #endif
@@ -97,7 +96,7 @@ uint32_t dm1702_battery_now_mv(void);
 // The volume pot's raw ADC average on PA0 (power_dm1702.c)
 uint16_t dm1702_volume_raw(void);
 // The AT1846S's bus on PA8/PC9 (i2c_dm1702.c): one 16-bit register per frame at DM1702_RF_ADDR, under a lock that
-// dm1702_rf_bus_init creates (board_init). The first access drives PE6 low (the chip's enable, hardware-dm1702.md 15)
+// dm1702_rf_bus_init creates (board_init). The first access drives PE6 low (the chip's enable)
 #define DM1702_RF_ADDR	0x2Eu
 void dm1702_rf_bus_init(void);
 // The data flash (flash_dm1702.c): probe the W25Q128 and give the core its areas
@@ -115,9 +114,9 @@ bool dm1702_c6000_ram(uint8_t page, uint16_t addr, uint8_t *buf, uint16_t len, b
 #endif
 bool dm1702_rf_write(uint8_t reg, uint16_t val);
 bool dm1702_rf_read(uint8_t reg, uint16_t *val);
-// One AT1846S page 0 register write from a modem interrupt or with them masked (the DMR burst switch): at the stock
-// firmware's push-pull clocking, never waiting. False, nothing written, while a task-level frame holds the bus or the
-// chip may be on another page
+// One AT1846S page 0 register write from a modem interrupt or with them masked (the DMR burst switch): SCL and SDA
+// driven push-pull, never waiting. False, nothing written, while a task-level frame holds the bus or the chip may be on
+// another page
 bool dm1702_rf_isr_write(uint8_t reg, uint16_t val);
 // The bench I2C bus on PB6/PB7 for the debug link's CHIP_REG (i2c_dm1702.c has the numbering)
 bool dm1702_i2c_reg(uint8_t chip, uint8_t addr7, uint8_t reg, uint32_t *val, bool write);

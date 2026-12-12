@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 GPS (the DM-X / DM-1702B case and the GPS variant of the board; hardware-dm1702.md 3, 15.19): an ATGM336H whose
-// NMEA comes in on USART1 RX (PA10) at 9600 baud, its supply switched by PD9 (high = on), through the shared STM32 GPS
-// receiver (platform/stm32f4/gps_uart). Radios with and without the module share an image, so the module is powered
-// for the listen window only and switched off again when nothing is heard; a sentence keeps it on, every sentence goes
-// to the position service, and PD9 follows Settings > Location > GPS from then on. The stock firmware's PCAS
-// configuration (GGA, RMC and VTG; GPS plus BeiDou) is saved in the module, so nothing is sent to it
+// DM-1702 GPS (the DM-X / DM-1702B case and the GPS variant of the board): an ATGM336H whose NMEA comes in on USART1 RX
+// (PA10) at 9600 baud, its supply switched by PD9 (high = on), through the shared STM32 GPS receiver
+// (platform/stm32f4/gps_uart). Radios with and without the module share an image, so the module is powered for the
+// listen window only and switched off again when nothing is heard; a sentence keeps it on, every sentence goes to the
+// position service, and PD9 follows Settings > Location > GPS from then on. The module keeps its configuration (GGA,
+// RMC and VTG; GPS plus BeiDou) saved, so nothing is sent to it
 #include "config.h"
 #include "dm1702.h"
 #include "pins.h"

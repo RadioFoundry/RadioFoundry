@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // DM-1702 PCM audio: the shared I2S3 stream to the HR_C6000's built-in codec (platform/stm32f4/hrc/i2s_pcm.c). The
-// wiring is the shared driver's (hardware-dm1702.md 15.13): the HR_C6000 drives CK (PC10) and WS (PA15), SPI3 receives
-// on PC12, I2S3ext sends on PC11, Philips standard, 16-bit data in 32-bit channels, 8 kHz. This radio's clock idles
-// low (15.13), unlike the boards whose chip set-up leaves it high.
+// wiring is the shared driver's: the HR_C6000 drives CK (PC10) and WS (PA15), SPI3 receives on PC12, I2S3ext sends on
+// PC11, Philips standard, 16-bit data in 32-bit channels, 8 kHz. This radio's clock idles low, unlike the boards whose
+// chip set-up leaves it high.
 //
-// The core plays beeps and key tones through it (CONFIG_BEEP). The stock firmware sends its tones another way, as PCM
-// written into the chip's prompt FIFO over the control bus (15.13); the I2S stream is the one DMR voice will need,
-// so the beeps share it. The speaker routing is the radio's (radio_dm1702.c), which combines it with the FM squelch.
+// The core plays beeps and key tones through it (CONFIG_BEEP). The chip also takes tones as PCM written into its prompt
+// FIFO over the control bus, but the I2S stream is the one DMR voice will need, so the beeps share it. The speaker
+// routing is the radio's (radio_dm1702.c), which combines it with the FM squelch.
 #include "dm1702.h"
 #include "config.h"
 
@@ -29,7 +29,7 @@ static void probe_copy(const int16_t *lr)
 #endif
 
 static const stm32_i2s_pcm_cfg_t i2s_cfg = {
-	.ckpol = false,	// clock idle low (15.13)
+	.ckpol = false,	// clock idle low
 #if CONFIG_AUDIO_PROBE
 	.raw_block = probe_copy,
 #endif
@@ -54,7 +54,7 @@ const hal_audio_t dm1702_audio = {
 	.start = start,
 	.stop = stm32_i2s_pcm_stop,
 	.speaker_pcm = speaker_pcm,
-	// The amplifier unmutes 20 ms after its power (15.10): a beep's stream leads with silence that long and a margin
+	// The amplifier unmutes 20 ms after its power: a beep's stream leads with silence that long and a margin
 	.speaker_lead_ms = 40,
 	.stream_stats = stm32_i2s_pcm_stream_stats,
 	.spk_pending = stm32_i2s_pcm_spk_pending,
@@ -75,7 +75,7 @@ void dm1702_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, bool *on
 
 #if CONFIG_AUDIO_PROBE
 // The audio probe's view of the path (debuglink.md, audio probe): what the codec sends the MCU on I2S, and the
-// HR_C6000's registers. No FM taps: nothing of FM receive reaches the MCU on this radio (hardware-dm1702.md 15.18)
+// HR_C6000's registers. No FM taps: nothing of FM receive reaches the MCU on this radio
 static bool probe_last_block(int16_t *left, int16_t *right, uint32_t *count)
 {
 	if (!stm32_i2s_pcm_running()) {

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 HR_C6000 bus (hardware-dm1702.md 15.11, 15.13) on the shared STM32F4 HR_C6000 ports
+// DM-1702 HR_C6000 bus on the shared STM32F4 HR_C6000 ports
 // (platform/stm32f4/hrc/hrc_bus.c), the same lines as the boards it was written for: the configuration port bit-banged
 // on PE2 (/CS), PE3 (SCK), PE4 (MOSI), PE5 (MISO, pull-up), the voice port on SPI2 (SCK PB13, MISO PB14, MOSI PB15,
 // AF5) with its chip select on PB12. The shared transfers mask the modem interrupts instead of taking a lock, so the
 // DMR engine's interrupt handlers may use the bus as well as the radio task and the debug link's chip 3 (board.c).
 //
-// The stock firmware clocks the configuration port idling low and the voice port in SPI mode 1 at PCLK1 / 128 (15.11,
-// 15.13); the shared code idles the configuration clock high and runs the voice port in mode 2. In both pairs the data
-// is stable at the clock's falling edge, which is where the chip takes it. The voice port runs at PCLK1 / 32 (1.3 MHz):
-// faster than the stock firmware's, well below what another board found to corrupt voice reads.
+// The chip takes the data at the clock's falling edge on both ports, so the configuration clock may idle low or high
+// and the voice port may run in SPI mode 1 or 2; the shared code idles the configuration clock high and runs the voice
+// port in mode 2. The voice port runs at PCLK1 / 32 (1.3 MHz), well below what another board found to corrupt voice
+// reads.
 //
-// PE6 is the chip's power-down line: the stock firmware pulses it high for 100 ms and leaves it low before the RF
-// bring-up (15.11), and the AT1846S answers with it low.
+// PE6 is the chip's power-down line: it is pulsed high for 100 ms and left low before the RF bring-up, and the AT1846S
+// answers with it low.
 #include "dm1702.h"
 #include "pins.h"
 #include "platform.h"
@@ -75,7 +75,7 @@ uint16_t dm1702_c6000_half_ns(uint16_t ns)
 }
 
 // len bytes from reg of a page in one configuration port transaction (the audio probe: the prompt tone FIFO, page 3
-// address 0, which the stock firmware fills this way, 15.13)
+// address 0)
 bool dm1702_c6000_burst(uint8_t page, uint8_t reg, const uint8_t *buf, uint16_t len)
 {
 	if (page > 7) {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 keypad and PTT (hardware-dm1702.md 7, 14.5).
+// DM-1702 keypad and PTT.
 //
 // The keypad's return lines are the LCD data lines D0-D5, read with pull-ups (a closed key reads low); the strobes
 // drive a column low. The shared scan (platform/stm32f4/fsmc_keypad, active low) borrows the lines under the LCD bus
@@ -13,8 +13,8 @@
 //
 // The orange top key on PB10, active low (pins.h).
 //
-// PTT on PE12 and PE11, each active low with the internal pull-up, either one pressed being PTT, as the stock firmware
-// reads it (15.15). PE11 left without its pull-up floats and can't be read, and on the owner's radio the side PTT is
+// PTT on PE12 and PE11, each active low with the internal pull-up, either one pressed being PTT. PE11 left without
+// its pull-up floats and can't be read, and on the tested radio the side PTT is
 // the one that pulls PE11 low (pins.h). The default image's bands are receive only (board.c), so PTT keys nothing there.
 #include "dm1702.h"
 #include "pins.h"
@@ -33,7 +33,7 @@ static const stm32_fsmc_keypad_cfg_t keypad = {
 	.active_low = true,
 };
 
-// [strobe][D0..D7] (14.5). Measured: 1, 4, 7, *, up, MENU on PA6; 2, down, BACK on PD2; 3, #, and the side keys under
+// [strobe][D0..D7]. Measured: 1, 4, 7, *, up, MENU on PA6; 2, down, BACK on PD2; 3, #, and the side keys under
 // PTT (SK1 the upper arrow on D5, SK2 the lower on D7) on PD3. 5, 8, 0, 6 and 9 follow the keypad's layout (a column
 // per strobe, a row per return line) and weren't pressed in a measurement; BACK is the second menu-type key
 static const uint8_t matrix[STROBES][8] = {

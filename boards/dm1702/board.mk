@@ -1,24 +1,22 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Baofeng DM-1702 / DM-X: STM32F405VG + HR_C6000 + AT1846S (docs/spec/hardware-dm1702.md 1.1, 3). Bring-up image:
-# USB, the ST7735S display on the FSMC and its backlight, the keypad on the display's data lines and PTT (7, 14.5),
-# the battery and volume readings, and FM receive on the AT1846S (15).
+# Baofeng DM-1702 / DM-X: STM32F405VG + HR_C6000 + AT1846S. Bring-up image: USB, the ST7735S display on the FSMC and
+# its backlight, the keypad on the display's data lines and PTT, the battery and volume readings, and FM receive on the
+# AT1846S.
 # The radio's other wiring is unknown, so the rest of its interfaces are placeholders in board.c until traced
-# (section 12)
 PLATFORM   := stm32f4
 MCU        := stm32f405
-# The HSE crystal: 8 MHz (hardware-dm1702.md 14.1; the measuring start-up read 8.03 MHz against the HSI). board.c sets
-# the PLL from it
+# The HSE crystal: 8 MHz (the measuring start-up read 8.03 MHz against the HSI). board.c sets the PLL from it
 HSE_VALUE  := 8000000
 # The image starts at sector 2, where the vendor bootloader starts it; sectors 0 (bootloader) and 1 (configuration
-# block with the anti-cloning value) are never written (hardware-dm1702.md 1.3, 10.2)
+# block with the anti-cloning value) are never written
 APP_BASE   := 0x08008000
 BOARD_DIRS := boards/dm1702 platform/stm32f4/fsmc_lcd platform/stm32f4/fsmc_keypad drivers/display/st7735 \
 	drivers/input/keymatrix drivers/bus/i2c_gpio platform/stm32f4/adc_scan \
 	drivers/rf/at1846s drivers/rf/subaudio drivers/modem/hrc6000 drivers/modem/hrc_common \
 	platform/stm32f4/spi_flash drivers/flash/spi_nor platform/stm32f4/hrc platform/stm32f4/hrc_afsk \
 	drivers/gps/nmea_line drivers/gps/gps_rx platform/stm32f4/gps_uart
-# The transmitter (radio_dm1702.c, hardware-dm1702.md 15.14, 15.17): FM and DMR, both power levels, with the PA drive
+# The transmitter (radio_dm1702.c): FM and DMR, both power levels, with the PA drive
 # from the radio's own factory calibration and no transmission without it. TX=n builds an image that never transmits,
 # TX_HIGH=n one that keeps to the low power level; build either into its own directory, e.g.
 # make BOARD=dm1702 TX=n BUILD=build/dm1702-rx
@@ -31,7 +29,7 @@ MCU_DEFS += -DCODEC_DESC_ADDR=0x080F6000u
 # when a driver has no map, kept the same
 MCU_DEFS += -DCODEPLUG_OPENFW_EEPROM_BASE=0xD00000u -DCODEPLUG_OPENFW_FLASH_BASE=0xD20000u
 MCU_DEFS += -DDM1702_TX=$(if $(filter y,$(TX)),1,0) -DDM1702_TX_HIGH=$(if $(filter y,$(TX_HIGH)),1,0)
-# The battery divider on PA1 (power_dm1702.c): battery voltage / PA1 voltage x 1000, measured on the owner's radio
+# The battery divider on PA1 (power_dm1702.c): battery voltage / PA1 voltage x 1000, measured on the tested radio
 # against a meter at two charge levels (board.battery.pin_mv, the average of three readings, receiving): 8.06 V over
 # 2624 gives 3072, 7.92 V over 2588 gives 3060; 3066 is their average, within 0.2 % of both. To check it again, read
 # board.battery.pin_mv in the debug link's board view and the battery with a meter at the same time; BATT_DIV_X1000 =

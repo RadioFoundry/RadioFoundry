@@ -54,8 +54,8 @@ void dm1702_lcdbus_unlock(void)
 	}
 }
 
-// The orange top key, the stock firmware's alarm key: short = power level (user key 3); held 1.5 s = emergency where
-// it is built, else speak status (the power level key's roles, docs/user/23-radios.md)
+// The orange top key, the alarm key in the radio's manual: short = power level (user key 3); held 1.5 s = emergency
+// where it is built, else speak status (the power level key's roles, docs/user/23-radios.md)
 #if CONFIG_DMR_EMERGENCY
 #define TOP_LONG	ACT_EMERGENCY
 #else
@@ -95,8 +95,7 @@ static const char *const side_key_names[] = { "SK1", "SK2", "Orange" };
 // --- Radio: FM receive on the AT1846S (radio_dm1702.c) ---
 
 
-// --- Power: the LED, the battery reading and the volume pot (power_dm1702.c); latch unknown (hardware-dm1702.md 12
-// items 9 and 10) ---
+// --- Power: the LED, the battery reading and the volume pot (power_dm1702.c); latch unknown ---
 
 // --- Data flash: the W25Q128 on SPI1, our areas at the top of the chip above a write floor (flash_dm1702.c) ---
 
@@ -115,8 +114,7 @@ static const hal_cps_t cps = {
 #endif
 
 
-// The FCC grant's bands (hardware-dm1702.md 5): receive only, except in an image built with TX=y (board.mk,
-// radio_dm1702.c)
+// The FCC grant's bands: receive only, except in an image built with TX=y (board.mk, radio_dm1702.c)
 #ifndef DM1702_TX
 #define DM1702_TX	0
 #endif
@@ -223,7 +221,7 @@ static bool view_line(uint8_t i, char *buf, uint8_t len)
 }
 #endif
 
-// The grant's two levels (hardware-dm1702.md 5)
+// The FCC grant's two levels
 static const char *const power_names[] = { "1W", "5W" };
 
 const board_t board = {
@@ -274,7 +272,7 @@ const board_t board = {
 	.gps = &stm32_gps,	// the module on PA10, its supply on PD9 (gps_dm1702.c)
 #endif
 #if CONFIG_USB
-	.host_port = &usb_cdc_stream,	// the debug link (hardware-dm1702.md 14.2)
+	.host_port = &usb_cdc_stream,	// the debug link
 #if CONFIG_NET_PPP
 	.netif = &hostlink_ppp_netif,	// PPP on the USB serial port
 #elif CONFIG_USB_NETWORK
@@ -291,15 +289,15 @@ const board_t board = {
 	.battery_critical_mv = 6400,
 };
 
-// Transmitter off (board.h): nothing to do while no pin is driven. Once the PA and TX supply lines are known
-// (hardware-dm1702.md 12 item 8) they go off here
+// Transmitter off (board.h): nothing to do while no pin is driven. Once the PA and TX supply lines are known they go
+// off here
 void board_rf_safe(void)
 {
 }
 
-// An 8 MHz HSE crystal (hardware-dm1702.md 14.1: measured against the HSI at 8.03 MHz): SYSCLK 168 MHz from a 1 MHz PLL
-// input (M 8, N 336, P 2), USB 48 MHz (Q 7), APB1 42 MHz, APB2 84 MHz, as the measuring start-up ran it. No LSE: whether
-// the radio has the crystal is unconfirmed (1.2), and the RTC isn't used yet
+// An 8 MHz HSE crystal (measured against the HSI at 8.03 MHz): SYSCLK 168 MHz from a 1 MHz PLL input (M 8, N 336,
+// P 2), USB 48 MHz (Q 7), APB1 42 MHz, APB2 84 MHz, as the measuring start-up ran it. No LSE: whether the radio has the
+// crystal is unconfirmed, and the RTC isn't used yet
 static const stm32_clock_t clock_crystal = {
 	.hse_hz = 8000000,
 	.hse_bypass = false,

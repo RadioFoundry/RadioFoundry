@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // DM-1702 display: a 160 x 128 Sitronix ST7735S (RDDID 7C 89 F0, measured) on FSMC bank 1, 8 bits, RS on A17, chip
-// select PD6 as a GPIO (hardware-dm1702.md 6, 15; pins.h), through platform/stm32f4/fsmc_lcd and drivers/display/st7735.
+// select PD6 as a GPIO (pins.h), through platform/stm32f4/fsmc_lcd and drivers/display/st7735.
 // Backlight on PD8, on or off (no timer reaches PD8, so no dimming).
 //
 // The panel gets a hardware reset on PD13 (pins.h), then the software reset (0x01) and the datasheet's 120 ms before
 // the ID reads and the driver's init (sleep out first). The data lines are the keypad's return lines: every burst holds the LCD bus lock
 // (board.c), and they keep their pull-ups between bursts, as the bootloader leaves them.
 //
-// What the datasheet and the panel size can't settle is a build knob (board.mk), for the owner to set from what the
-// screen shows:
+// What the datasheet and the panel size can't settle is a build knob (board.mk), set from what the screen shows:
 //   LCD_MADCTL_XOR   bits flipped in MADCTL on top of the landscape default 0xA0 (MY | MV): 0x80 mirrors left-right,
 //                    0x40 top-bottom, 0xC0 turns the picture 180 degrees, 0x08 swaps red and blue (the RGB/BGR bit)
 //   LCD_INVERT       y: display inversion on (INVON), for a panel whose colors come out as a negative

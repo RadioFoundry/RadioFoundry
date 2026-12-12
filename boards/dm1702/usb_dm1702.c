@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 USB identity: the STM32F4 radios' IDs and serial number (platform.h), not the stock firmware's 0483:5780
-// (hardware-dm1702.md 9.1), so a host never takes RadioFoundry for the vendor protocol or the other way round
+// DM-1702 USB identity: the STM32F4 radios' IDs and serial number (platform.h), not the vendor's 0483:5780, so a host
+// never takes RadioFoundry for the vendor protocol or the other way round
 #include "config.h"
 #if CONFIG_USB	// the whole file
 #include "platform.h"

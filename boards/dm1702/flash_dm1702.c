@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 data flash: W25Q128JV on PB3 (SCK), PB4 (MISO), PB5 (MOSI), chip select PD7, mode 0 (hardware-dm1702.md 3,
-// 15.2; JEDEC ID EF 40 18 read on the radio). The stock firmware bit-bangs these pins; they are SPI1's own (AF5), so
-// the shared driver runs them on SPI1 (platform/stm32f4/spi_flash), at APB2 84 MHz / 16 = 5.25 MHz.
+// DM-1702 data flash: W25Q128JV on PB3 (SCK), PB4 (MISO), PB5 (MOSI), chip select PD7, mode 0 (JEDEC ID EF 40 18
+// read on the radio). These are SPI1's own pins (AF5), so the shared driver runs them on SPI1
+// (platform/stm32f4/spi_flash), at APB2 84 MHz / 16 = 5.25 MHz.
 //
-// The map (hardware-dm1702.md 11.1): every stock area is left alone. On V02 the codeplug, the unexplained 0x0C9000 -
-// 0x0FAFFF data, the font, the logo and the prompts end at 0x185FFF, and the recordings store runs from 0x186000 to the
-// end of the chip; on L02 the CSV contacts run from 0x246000 to the end. The recordings store allocates from its own
-// bitmaps (11.7), and on the owner's radio everything from 0x18B000 up is erased (measured on its full backup). Our
+// The map: every stock area is left alone. On V02 the codeplug, the unexplained 0x0C9000 - 0x0FAFFF data, the font,
+// the logo and the prompts end at 0x185FFF, and the recordings store runs from 0x186000 to the end of the chip; on L02
+// the CSV contacts run from 0x246000 to the end. The recordings store allocates from its own bitmaps, and on the
+// tested radio everything from 0x18B000 up is erased (measured on its full backup). Our
 // areas take 0xD00000 - 0xF5FFFF at the top: a stock firmware that later fills the recordings that far overwrites
 // them, never the reverse, and the core's foreign region guard (settings-store.md 5) refuses to write over bytes that
 // aren't ours. The write floor makes the driver refuse any program or erase below 0xD00000 whatever asks for it.
@@ -24,7 +24,7 @@ static const hal_flash_map_t map = {
 	.journal_addr = AREA_BASE + 0x019000u,		// 2 sectors
 	.openfw_flash = AREA_BASE + 0x020000u,		// the 1 MB image
 	.openfw_end = AREA_BASE + 0x120000u,
-	.calibration_addr = 0,				// the stock calibration stays in the stock codeplug (8.1)
+	.calibration_addr = 0,				// the stock calibration stays in the stock codeplug
 	.calibration_size = 0,
 	.native_addr = AREA_BASE + 0x120000u,
 	.native_size = 0x100000u,

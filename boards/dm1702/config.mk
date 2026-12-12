@@ -14,8 +14,8 @@ MAXIMAL_VARS := LTO=1
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_ZH LANG_DEFAULT_ZH
 
 # What the hardware can't do
-BOARD_UNSUPPORTED += FONT_XL	# the 160 px panel is too small for the large font (it is for 240 px and wider; hardware-dm1702.md 6)
-BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is a 16 MB SPI NOR (hardware-dm1702.md 3)
+BOARD_UNSUPPORTED += FONT_XL	# the 160 px panel is too small for the large font (it is for 240 px and wider)
+BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is a 16 MB SPI NOR
 BOARD_UNSUPPORTED += BT_PTT	# no Bluetooth module
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 

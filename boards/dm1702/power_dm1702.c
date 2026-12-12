@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Baofeng DM-1702 / DM-X power: the two-color LED and the battery reading (docs/spec/hardware-dm1702.md 7, 12 items 9
-// and 10, 14.5). The latch is unknown, so it stays a placeholder.
+// Baofeng DM-1702 / DM-X power: the two-color LED and the battery reading. The latch is unknown, so it stays a
+// placeholder.
 //
 // Battery: PA1 (ADC1 IN1), the candidate divider tap (2.65 V at rest, measured), read with VREFINT (IN17) in one ADC1
 // scan (platform/stm32f4/adc_scan). PA1 is put in analog mode and nothing else; no other pin is touched. The pin
@@ -119,7 +119,7 @@ static void led(uint8_t which, bool on)
 	}
 }
 
-// PA3's raw reading (the board view). Not the VOX level: PA3 follows the speaker, not the microphone (bench, 15.18)
+// PA3's raw reading (the board view). Not the VOX level: PA3 follows the speaker, not the microphone (bench)
 uint16_t dm1702_vox_raw(void)
 {
 	return adc_ok ? stm32_adc1_scan_avg(RANK_VOX) : 0;

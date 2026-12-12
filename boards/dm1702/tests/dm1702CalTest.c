@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The DM-1702 calibration reader (boards/dm1702/cal_dm1702.c, hardware-dm1702.md 15.14) on a made-up block: the
-// fields at their offsets, the five-point and three-point curves, the FM modulation scaling, and every erased or
-// implausible field refused, since the stock firmware would key a blank block at full power.
+// The DM-1702 calibration reader (boards/dm1702/cal_dm1702.c) on a made-up block: the fields at their offsets, the
+// five-point and three-point curves, the FM modulation scaling, and every erased or implausible field refused, since an
+// erased power byte (0xFF) is the PA's full drive.
 #include <stdio.h>
 #include <string.h>
 #include "cal_dm1702.h"
@@ -57,9 +57,9 @@ static void test_fields(void)
 	CHECK(c.offset == 0x21u);
 	CHECK(c.sub_dev[0] == 0x0Bu && c.sub_dev[1] == 0x0Cu);
 	CHECK(c.at11_tx == 12u);
-	blk[0x204] = 40;	// 32 or more: the stock firmware's 9
+	blk[0x204] = 40;	// 32 or more isn't a valid level: the default 9
 	CHECK(dm1702_cal_parse(blk, &c, NULL) && c.at11_tx == 9u);
-	blk[0x16] = 0xFF;	// an erased offset is 0, not refused (15.14)
+	blk[0x16] = 0xFF;	// an erased offset is 0, not refused
 	CHECK(dm1702_cal_parse(blk, &c, NULL) && c.offset == 0u);
 }
 

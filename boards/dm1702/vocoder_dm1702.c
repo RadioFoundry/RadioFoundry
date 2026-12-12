@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // DM-1702 vocoder: the radio's own stock AMBE+2 codec, run from flash (platform/stm32f4/hrc/vocoder.c). The V02.02.023
-// build (hardware-dm1702.md 8.2, 15.16; codec map dm1702-v020223) has the entry offsets, init sequence and state sizes of
-// the other STM32F4 hosts' builds.
+// build (codec map dm1702-v020223) has the entry offsets, init sequence and state sizes of the other STM32F4 hosts'
+// builds.
 //
 // The flashing tools merge it into every image (the vendor update pads each image over the codec's flash, memory.ld):
 // the table window, moved as one block, at the start of sector 10 (0x080C0000 plus the stock address modulo 16), the

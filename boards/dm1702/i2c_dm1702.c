@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // DM-1702 bench I2C: the bus on PB6 (SCL) and PB7 (SDA), both held high by pull-ups on the board, with one device found
-// so far at 0x3D, probably an 8-bit I/O expander (hardware-dm1702.md 14.5, 12 item 18). Host scripts reach it through
-// the debug link's CHIP_REG (docs/spec/debuglink.md 3.24) at full speed: a host bit-banging it over USB held SCL low
-// for milliseconds per edge and read nonsense.
+// so far at 0x3D, probably an 8-bit I/O expander. Host scripts reach it through the debug link's CHIP_REG
+// (docs/spec/debuglink.md 3.24) at full speed: a host bit-banging it over USB held SCL low for milliseconds per edge
+// and read nonsense.
 //
-// chip_reg numbering (the board's own, hardware-dm1702.md 14.4): page is the 7-bit I2C address;
+// chip_reg numbering (the board's own): page is the 7-bit I2C address;
 //   chip 0: 8-bit registers. reg 0xFF is the bare byte with no register (a pointerless part such as an I/O expander):
 //           a read is address + R and one byte, a write is address + W and that byte. Any other reg is written first:
 //           [reg] then a repeated START and one byte read, or [reg, val] for a write
 //   chip 1: 16-bit registers, high byte first (the AT1846S's format): [reg] then two bytes read, or [reg, hi, lo]
-//   chip 2: the AT1846S's own bus (hardware-dm1702.md 15): bit-banged I2C on PA8 (SCL) and PC9 (SDA), 16-bit
-//           registers as chip 1; the stock firmware addresses it at 0x2E. The radio (radio_dm1702.c) drives the chip
-//           through the same bus (dm1702_rf_write, dm1702_rf_read), one frame at a time under a lock.
-//   chip 3: the HR_C6000 on its SPI (c6000_dm1702.c, 15.11): page = the chip's register page (4 the main one), 8-bit
-//           registers Its first access drives PE6 low first, as the
-//           stock firmware does right before the chip's init (15: likely its enable); PE6 stays low after
+//   chip 2: the AT1846S's own bus: bit-banged I2C on PA8 (SCL) and PC9 (SDA), 16-bit registers as chip 1, at address
+//           0x2E. The radio (radio_dm1702.c) drives the chip through the same bus (dm1702_rf_write, dm1702_rf_read),
+//           one frame at a time under a lock.
+//   chip 3: the HR_C6000 on its SPI (c6000_dm1702.c): page = the chip's register page (4 the main one), 8-bit
+//           registers. Its first access drives PE6 low before the chip's init (likely its enable); PE6 stays low
+//           after that.
 // On PB6/PB7 both lines are open drain: pulled low or let go, never driven high, so nothing fights the board's pull-ups
-// or another device. PA8/PC9 may have no pull-ups (the stock firmware drives them push-pull): SCL is driven both ways
-// (one master), SDA is pulled low or let go to the pin's own pull-up. Nothing here runs unless the host asks.
+// or another device. PA8/PC9 may have no pull-ups: SCL is driven both ways (one master), SDA is pulled low or let go
+// to the pin's own pull-up. Nothing here runs unless the host asks.
 #include "dm1702.h"
 #include "platform.h"
 #include "hal_time.h"
@@ -100,16 +100,15 @@ static void rf_enable(void)
 		stm32_gpio_clock(GPIOE);
 		rf_sda(true);
 		rf_scl(true);
-		stm32_pin_out(GPIOE, GPIO_PIN_6, false, false);	// PE6 low (15)
+		stm32_pin_out(GPIOE, GPIO_PIN_6, false, false);	// PE6 low: the AT1846S answers with it low
 		hal_delay_ms(20);
 		done = true;
 	}
 }
 
-// The DMR burst switch writes the AT1846S from the modem interrupts (dm1702_rf_isr_write), at the stock firmware's
-// clocking: SCL and SDA driven push-pull while the master owns SDA (15.3), so the pull-up doesn't limit the clock, SDA
-// released for each ACK. Register access to GPIOA and GPIOC only, nothing that takes a lock. Writes only: a missing ACK
-// may read as one at this speed
+// The DMR burst switch writes the AT1846S from the modem interrupts (dm1702_rf_isr_write): SCL and SDA driven
+// push-pull while the master owns SDA, so the pull-up doesn't limit the clock, SDA released for each ACK. Register
+// access to GPIOA and GPIOC only, nothing that takes a lock. Writes only: a missing ACK may read as one at this speed
 static void fast_scl(bool high)
 {
 	GPIOA->BSRR = high ? GPIO_PIN_8 : (uint32_t)GPIO_PIN_8 << 16;

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1702 factory calibration (cal_dm1702.h): the transmit fields of block 0x02, by the offsets of hardware-dm1702.md
-// 15.14.
+// DM-1702 factory calibration (cal_dm1702.h): the transmit fields of block 0x02, by their offsets in the block.
 #include "cal_dm1702.h"
 #include "radio/cal_curve.h"
 
-// Block offsets (15.14)
+// Block offsets
 #define OFF_RANGE_UHF	0x00u	// low edge, high edge: 2 bytes each
 #define OFF_RANGE_VHF	0xCCu
 #define OFF_POWER_UHF	0x40u	// low power 5 bytes, then high power 5 bytes
@@ -19,7 +18,7 @@
 #define OFF_SUB_DEV	0x201u	// CTCSS, DCS
 #define OFF_AT11_TX	0x204u
 
-// The radio's bands (hardware-dm1702.md 5) and the spans a band's calibration range may plausibly have
+// The radio's bands and the spans a band's calibration range may plausibly have
 #define VHF_LO_KHZ	136000u
 #define VHF_HI_KHZ	174000u
 #define UHF_LO_KHZ	400000u
@@ -42,7 +41,7 @@ static uint32_t bcd(uint8_t b)
 	return hi > 9u || lo > 9u ? 0xFFu : hi * 10u + lo;
 }
 
-// A range edge: 2 bytes BCD, the last byte most significant, in 0.1 MHz, truncated to whole MHz (15.14). 0 if not BCD
+// A range edge: 2 bytes BCD, the last byte most significant, in 0.1 MHz, truncated to whole MHz. 0 if not BCD
 static uint32_t edge_khz(const uint8_t *p)
 {
 	uint32_t lo = bcd(p[0]), hi = bcd(p[1]);
@@ -109,7 +108,7 @@ bool dm1702_cal_parse(const uint8_t *b, dm1702_cal_t *c, const char **why)
 	c->offset = b[OFF_OFFSET] == 0xFFu ? 0u : (uint8_t)(b[OFF_OFFSET] + 1u);
 	c->sub_dev[0] = b[OFF_SUB_DEV] & 0x3Fu;
 	c->sub_dev[1] = b[OFF_SUB_DEV + 1] & 0x3Fu;
-	c->at11_tx = b[OFF_AT11_TX] >= 32u ? 9u : b[OFF_AT11_TX];	// as the stock firmware takes it (15.14)
+	c->at11_tx = b[OFF_AT11_TX] >= 32u ? 9u : b[OFF_AT11_TX];	// 32 and up isn't a valid level: 9 is the default
 	*why = NULL;
 	return true;
 }
