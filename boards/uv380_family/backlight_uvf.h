@@ -19,6 +19,20 @@
 #define UVF_BL_TIMER_HZ		72000000u
 #define UVF_BL_PWM_HZ		2000u
 #define UVF_BL_PERIOD		(UVF_BL_TIMER_HZ / UVF_BL_PWM_HZ)	// timer counts per cycle (36000)
+#define UVF_BL_RATE_STD		0u					// 2 kHz
+
+// Prescaler divisors (PSC + 1), fastest rate first: 2 kHz down to 100 Hz
+static const uint16_t uvf_bl_div[] = { 1, 2, 4, 5, 8, 10, 20 };
+#define UVF_BL_RATES		((uint8_t)(sizeof(uvf_bl_div) / sizeof(uvf_bl_div[0])))
+
+// Rate i's frequency in Hz; an index past the table is the slowest
+static inline uint32_t uvf_bl_rate_hz(uint8_t i)
+{
+	if (i >= UVF_BL_RATES) {
+		i = UVF_BL_RATES - 1u;
+	}
+	return UVF_BL_TIMER_HZ / ((uint32_t)uvf_bl_div[i] * UVF_BL_PERIOD);
+}
 
 // The backlight stage keeps the LEDs lit after the pin falls: about 22 us at full current, then a fall of about 34 us,
 // 38 us of full light in all, at any rate (hardware-dm1701.md 9.4: RF harmonic nulls and the 3.3 V rail agree). That
