@@ -223,3 +223,47 @@ def test_sfr_repeats_bench_call(radio, sdr_bench, pytestconfig):
     else:
         assert len(out_slot) == 1 and len(rep_voice) >= 15, f"only {len(rep_voice)} of 18 voice bursts repeated"
     assert any(b.get("kind") == "TERM_LC" for b in ts2), "no repeated terminator on TS2"
+
+
+@pytest.mark.feature("sfr", optional=True)
+@pytest.mark.rf
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("HOTSPOT")
+def test_sfr_network_expiry_terminator(radio, sdr_bench, pytestconfig):
+    """The modem's local EOT goes out before a late host copy, which must not go out."""
+    if not {"SFR", "HOTSPOT"} <= set(radio.features()):
+        skip("not_built", "built without the SFR hotspot")
+    import mmdvm_hotspot as M
+    from test_split_duplex import CALL
+
+    mhz, cc = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc"))
+    hz = round(mhz * 1e6)
+    radio.go_home()
+    radio.find_channel(hz, "dmr")
+    level = radio.hotspot_rf_level()
+    with sdr_bench.lease():
+        watch = sdr_bench.dmr_watch_start(None, mhz, 8, cc)
+        with radio.released() as port:
+            t = M.Transport(port)
+            hs = M.MmdvmLink(t, hz, cc, level, simplex=False)
+            try:
+                for ctl, frame in CALL[:9]:     # three headers, one complete superframe, no EOT
+                    hs.send(M.frame(M.DMR_DATA2, bytes([ctl]) + frame))
+                    time.sleep(0.06)
+                time.sleep(2.6)
+                ctl, frame = CALL[-1]
+                hs.send(M.frame(M.DMR_DATA2, bytes([ctl]) + frame))
+                time.sleep(0.5)
+            finally:
+                hs.stop = True
+                time.sleep(0.3)
+                t.close()
+        air = sdr_bench.dmr_watch_result(watch)["bursts"]
+    radio.link.hotspot_exit()
+    headers = [b for b in air if b["family"] == "ts2" and b["kind"] == "VLC_HDR"]
+    terms = [b for b in air if b["family"] == "ts2" and b["kind"] == "TERM_LC"]
+    assert headers and len(terms) == 1, (headers, terms)
+    assert terms[0]["lc"]["src"] == 9990301 and terms[0]["lc"]["dst"] == 201, terms
+    assert 0 < terms[0]["t_ms"] - headers[0]["t_ms"] < 2200, terms
