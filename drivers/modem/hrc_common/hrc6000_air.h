@@ -51,7 +51,7 @@
 #define HRC6000_AIR_RING	512	// copy samples: two halves (a power of two)
 #define HRC6000_AIR_COPY_HZ	8000u
 #define HRC6000_AIR_COPY_LO_HZ	0u	// the copy's band with the filters off, on a flat discriminator (10.6)
-#define HRC6000_AIR_COPY_HI_HZ	3400u
+#define HRC6000_AIR_COPY_HI_HZ	2750u	// its -3 dB edge through the RF chip, flat (10.6)
 #define HRC6000_AIR_COPY_COUNTS_PER_KHZ 0u	// not known: the soft modem fits the level on each sync
 
 typedef struct {

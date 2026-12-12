@@ -79,6 +79,7 @@ BOARD_UNSUPPORTED += APRS_IGATE	# the air band, broadcast tuner and APRS are SoC
 BOARD_UNSUPPORTED += GPS_SKY	# the GPS receiver and APRS are SoC A's
 BOARD_NOT_WRITTEN += P25	# B's receiver can; B's app and the link to A take FM and DMR only so far (A alternates)
 BOARD_NOT_WRITTEN += P25_TRUNK	# with P25 on B
+BOARD_NOT_WRITTEN += P25_PHASE2	# with P25 on B
 BOARD_NOT_WRITTEN += NXDN	# B's receiver can; B's app and the link to A take FM and DMR only so far (A alternates)
 BOARD_UNSUPPORTED += AIR_RAW	# B has no host port, only the link to A (UART3)
 # Every unsupported or not written switch defaults off, read before the platform's defaults (CONFIG_HOSTLINK among them)
@@ -104,3 +105,4 @@ MCU_DEFS += -DGD88_DMR_TX=$(GD88B_DMR_TX)
 endif
 # B's IF: A's is 45 MHz
 MCU_DEFS += -DGD88_IF_HZ=51550000u
+BOARD_UNSUPPORTED += RTC	# SoC B keeps no time: the board's clock is on SoC A (board.toml [hardware] clock)

@@ -43,7 +43,7 @@ static const band_t bands[] = {
 
 // The factory calibration holds PA drive points for three power levels (hardware-dm1801pro.md 6.4): low, middle, high.
 // Two more under the low one are fractions of its drive (radio_dm1801pro.c)
-static const char *const power_names[] = { "L--", "L-", "L", "M", "H" };
+static const char *const power_names[] = { "250mW", "1W", "2.5W", "4W", "7W" };
 
 // docs/ux/information-architecture.md 7.6. The key bits are read off the radio (input_dm1801pro.c)
 static const keymap_entry_t keymap[] = {
@@ -55,7 +55,7 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_RIGHT, ACT_NAV_RIGHT, ACT_USER_4, false, true, 0 },
 	{ KEY_VFO_MR, ACT_VFO_TOGGLE, ACT_COPY_VFO, false, false, 0 },
 #if CONFIG_DUAL_WATCH
-	{ KEY_AB, ACT_AB, ACT_DUAL_WATCH, false, false, 0 },	// zones: hold Left / Right, or Zones
+	{ KEY_AB, ACT_AB, ACT_DUAL_WATCH, false, false, 0 },	// zones: Left / Right, or Zones
 #else
 	{ KEY_AB, ACT_ZONE_UP, ACT_ZONE_UP, false, false, 0 },
 #endif
@@ -105,7 +105,7 @@ const board_t board = {
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_default = 2,	// low
+	.power_default = 2,	// 2.5 W, the low row
 	.display = &dm1801pro_display,
 	.input = &dm1801pro_input,
 	.keymap = keymap,
