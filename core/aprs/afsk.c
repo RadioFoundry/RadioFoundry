@@ -35,9 +35,19 @@ void afsk_mod_init(afsk_mod_t *m, uint32_t rate)
 	m->rate = rate;
 }
 
+void afsk_mod_mark_gain(afsk_mod_t *m, uint16_t q12)
+{
+	m->mark_q12 = q12;
+}
+
 size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp, int16_t *out, size_t max)
 {
 	uint32_t inc_mark = phase_inc(AFSK_MARK_HZ, m->rate), inc_space = phase_inc(AFSK_SPACE_HZ, m->rate);
+	int32_t amp_mark = m->mark_q12 ? ((int32_t)amp * m->mark_q12) >> 12 : amp;
+	if (amp_mark > 32767)
+		amp_mark = 32767;	// full scale: the gain never wraps a sample
+	else if (amp_mark < -32767)
+		amp_mark = -32767;
 	size_t n = 0;
 	while (n < max) {
 		uint32_t bit = (uint32_t)(((uint64_t)m->sample * AFSK_BAUD) / m->rate);
@@ -45,8 +55,9 @@ size_t afsk_mod(afsk_mod_t *m, const uint8_t *tones, uint32_t nbits, int16_t amp
 			break;
 		}
 		m->bit = bit;
-		out[n++] = (int16_t)(((int32_t)amp * sine[m->phase >> 24]) / 32767);
-		m->phase += hdlc_tone_bit(tones, bit) ? inc_mark : inc_space;
+		bool mark = hdlc_tone_bit(tones, bit);
+		out[n++] = (int16_t)(((mark ? amp_mark : (int32_t)amp) * sine[m->phase >> 24]) / 32767);
+		m->phase += mark ? inc_mark : inc_space;
 		m->sample++;
 	}
 	return n;

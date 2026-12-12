@@ -1271,7 +1271,9 @@ APRS AFSK transmit (measured on the SDR bench, a UHF test frequency, 25 kHz, low
 the microphone on the DMR path (0x2E = 0) and the codec's microphone muted. On the FM path (0x2E = 1) the microphone
 rode on the tones (#828). The FD6818's audio input takes the tones hot, with mark about 4 dB under space: PCM 435
 gives 3.1 kHz peak, 725 gives 4.7 kHz, and 1450 and up limit near 5.2 kHz peak. Level 50 is PCM 450, about 3.2 kHz
-peak with 1.8 / 2.9 kHz mark / space deviation. Receive decodes off air. While AFSK receive runs, the
+peak with 1.8 / 2.9 kHz mark / space deviation at equal PCM. The board plays the mark tone 1.5 times louder
+(`mark_q12` 6129) so both deviate the same. Measured off air (RTL-SDR, 144.39 MHz, 25 kHz), each tone's deviation:
+2.16 / 3.23 kHz at level 50 before (3.5 dB), 2.95 / 3.00 kHz at level 46 after (0.1 to 0.2 dB), frames decoded. Receive decodes off air. While AFSK receive runs, the
 speaker plays FM through the HR_C7000 instead of straight from the FD6818. A flat transmitter at a strong level shows
 320-400 Hz 1-10 dB under the tones: 50-80 % decode with one demodulator path, 12 of 12 with both. Both paths take about
 6 % of the CPU at 8 kHz.

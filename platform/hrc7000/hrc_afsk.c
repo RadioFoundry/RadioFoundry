@@ -114,6 +114,7 @@ static bool tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark,
 	int32_t a = (int32_t)level * hooks->amp_per_level;
 	amp = (int16_t)(a > 32000 ? 32000 : a);
 	afsk_mod_init(&mod, 8000u);
+	afsk_mod_mark_gain(&mod, hooks->mark_q12);
 	done = false;
 	pending = false;
 	drain = 0;
