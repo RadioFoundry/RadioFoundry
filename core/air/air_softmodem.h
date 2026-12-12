@@ -26,6 +26,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "config.h"
 #include "../../hal/hal_air.h"
 #include "../../hal/hal_baseband.h"
 
@@ -42,6 +43,75 @@
 #define AIR_SOFTMODEM_NXDN_TAPS	31			// its taps: three symbols each side at five samples a symbol
 
 typedef void (*air_softmodem_out_t)(const air_chunk_t *c, void *ctx);
+
+#if CONFIG_AIR_RX_ADAPT
+// The adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.3). Their state is memory the
+// mode's engine lends for its session (air_softmodem_lend): about 1.6 KB, none for the modes that don't ask
+#define AIR_ADAPT_EQ_TAPS	7			// a symbol apart, centered on the symbol
+#define AIR_ADAPT_TONES		50			// the standard CTCSS tones
+#define AIR_ADAPT_PERIOD_MAX	480			// a tone search's frame: the profile's sync spacing, up to this
+#define AIR_ADAPT_DECIM		4			// symbols per tone filter step: 1200 Hz at 4800 symbols/s
+#define AIR_ADAPT_DCS_BINS	184			// the DCS word's waveform: 8 bins a bit, 23 bits
+
+typedef struct {
+	uint8_t opts;				// the profile's options this session runs (AIR_RX_*)
+	// The equalizer: taps x 16384, the oldest symbol first; the symbols before this one, the newest first
+	int16_t eq_w[AIR_ADAPT_EQ_TAPS];
+	int16_t eq_past[AIR_ADAPT_EQ_TAPS / 2];
+	// The tone search: the slicing error of the symbols whose neighborhood differs from the same place a frame
+	// before (what repeats every frame is a comb at the frame rate, not a tone), less its slow mean, through a
+	// second-order CIC that keeps one in AIR_ADAPT_DECIM, into a Goertzel filter per tone over blocks of six frames
+	uint16_t period, at, n;
+	uint8_t hist[AIR_ADAPT_PERIOD_MAX];	// each place's neighborhood a frame before: 3 decided symbols | 0x40
+	uint8_t ctx;				// the last 3 decided symbols, 2 bits each
+	bool e_ok;				// e_prev is a fresh symbol's
+	int8_t e_prev;				// the error of the symbol before (the middle of ctx)
+	int32_t e_mean;				// the errors' slow mean, x 256
+	uint32_t ci1, ci2, cc1, cc2;		// the CIC's integrators (each symbol) and combs (each output), modulo 2^32
+	uint8_t dn;				// symbols since its last output
+	int32_t s1[AIR_ADAPT_TONES], s2[AIR_ADAPT_TONES];
+	int16_t coef[AIR_ADAPT_TONES];		// 2 cos(2 pi f / the summed rate) x 4096
+	uint16_t gain[AIR_ADAPT_TONES];		// the CIC's power gain at the tone, x 4096
+	uint8_t cand;				// the last block's winner, waiting for a second block (0xFF none)
+	uint8_t sel;				// the tone notched (0xFF none)
+	bool sel_ok;				// the notch took the error down: the pick stays
+	int64_t sel_p;				// its power in the block that picked it
+	uint32_t e2, e2_n, e2_pick;		// the error's squares and their count this block; their mean at the pick
+	// The notch on the input samples: its gain x 2^14; 2 - 2 cos w, 2 + a1 and 1 - a2 x 2^20 (each a small
+	// difference from the double zero and double pole at DC, so they keep their precision at the low tones); its state
+	int32_t ng, ndc, nda, ne;
+	int32_t x1, x2, y1, y2;
+	// DCS: the input samples averaged by their place in the 23-bit word (it repeats every 171 ms, the 4FSK doesn't),
+	// the place in bins x 65536 and its step a sample, the words seen, the lock, the words against it running
+	int16_t dcs_avg[AIR_ADAPT_DCS_BINS];
+	uint32_t dcs_pos, dcs_step;
+	uint32_t dcs_w;				// the word read last, bit k from bin dcs_off + 8 k
+	int16_t dcs_shape[8];			// the waveform off a 1 bit, by the place in the bit (a 0 bit's is minus it)
+	uint8_t dcs_off;
+	uint8_t dcs_words, dcs_bad;
+	uint8_t dcs_seen;			// words of the lock that read dcs_cand
+	uint16_t dcs_cand;
+	bool dcs_lock;
+} air_softmodem_adapt_t;
+
+// What they do now, for the debug link (any task reads it; the modem writes it)
+typedef struct {
+	uint8_t opts;				// running: AIR_RX_* of the session less the bench's, 0 without a session
+	uint16_t tone_dhz;			// the tone notched, Hz x 10, 0 none
+	int16_t eq_center;			// the equalizer's center tap x 16384
+	uint16_t eq_resets, tone_blocks, tone_picks;
+	uint16_t dcs_code;			// the DCS code taken off (its 9 bits: octal digits), 0 none; 0x8000 inverted
+	uint16_t dcs_amp;			// its amplitude in input counts
+	uint16_t dcs_locks;
+} air_softmodem_adapt_view_t;
+
+// The memory a session's options run in, from the engine that opens it (NULL after it closes): lent before the
+// provider opens the session, taken back after it closes
+void air_softmodem_lend(air_softmodem_adapt_t *a);
+// Bench A/B (debug link): AIR_RX_* turned off from the next symbol, whatever a profile asks
+extern volatile uint8_t air_softmodem_adapt_off;
+void air_softmodem_adapt_get(air_softmodem_adapt_view_t *out);
+#endif
 
 // The receiver's state: the caller's memory (a provider with no RAM to spare lays it over buffers its idle DMR
 // engine does not use during a session). About 380 bytes
@@ -100,11 +170,13 @@ typedef struct {
 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
 	uint8_t leak;				// a slope tap's: the sum loses 1 / 2^leak a sample (0: a flat tap)
 	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none) ...
+	uint8_t eq_n;				// the receive equalizer's taps (below), here to fill a gap
 	uint16_t hp_gain;			// ... and the sum's share, 2 pi corner / rate, x 4096
-	// The receive equalizer (rx_eq): its taps (NULL none), their count, time 0, and its input, a ring with the newest
-	// at eq_pos (the state lives in memory lent from the slot engine: a single ring, not a doubled one)
+	uint8_t eq_at, eq_pos;			// the equalizer's time 0 and the newest input (below)
+	// The receive equalizer (rx_eq): its taps (NULL none) and its input, a ring with the newest at eq_pos (the state
+	// lives in memory lent from the slot engine: a single ring, not a doubled one). Its bytes sit in the gaps around
+	// hp_gain: the state fills the slot engine's span to the byte on some boards (hrc7000 dmr_glue.c)
 	const int16_t *eq;
-	uint8_t eq_n, eq_at, eq_pos;
 	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
 	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
@@ -127,6 +199,9 @@ typedef struct {
 	int16_t base;				// a slope or undone high-pass tap's decision-directed baseline, soft units x 16
 	uint32_t t_chunk_us;
 	int8_t soft[AIR_SOFTMODEM_CHUNK];	// (the hard symbols are sliced from these when the chunk goes out)
+#if CONFIG_AIR_RX_ADAPT
+	air_softmodem_adapt_t *ad;		// the options' state, NULL: the plain receiver
+#endif
 } air_softmodem_t;
 
 // What receive through this tap gives a profile: AIR_FIT_RX | AIR_FIT_SOFT, or 0 when the tap's band or rate can't
