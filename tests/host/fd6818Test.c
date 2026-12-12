@@ -645,6 +645,11 @@ static void test_burst_tables(void)
 	chip.n = 0;
 	fd6818_dmr_burst(&dev, true, FD6818_BW_DMR);
 	CHECK(chip.n >= 2 && chip.log[0].reg == 0x30 && chip.log[0].val == 0);
+	// The default set's DMR entry leaves the AF level into the modem at 8 (0x48 bits 3:0), FM's 15 back on leaving
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	CHECK(chip.regs[0x48] == 0xBBB8);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	CHECK(chip.regs[0x48] == 0xBBBF);
 }
 
 // A split DMR channel (RX 443.700 / TX 448.700): the burst switch moves the synthesizer to the TX frequency for a

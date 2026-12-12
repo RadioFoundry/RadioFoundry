@@ -51,6 +51,9 @@ void dm32_bcast_audio(bool on);	// the broadcast receiver's audio path (CONFIG_B
 // Who keeps the speaker amplifier on: 0x01 receive audio, 0x02 speaker PCM, 0x04 the broadcast receiver, 0x40 the
 // TX tone's sidetone (radio_dm32.c amp())
 uint8_t dm32_amp_users(void);
+// The DMR receive levels now: the modem's AF receive gain (RF_MODE bits 23:16) and the FD6818's 0x48 (bits 3:0: the AF
+// level into the modem). Read from the chips, task level
+void dm32_af_levels(uint8_t *c7_gain, uint16_t *fd_48);
 #if CONFIG_AIR
 extern const hal_baseband_t dm32_copy;	// radio_dm32.c: the receive copy with its measured inverse (board.baseband)
 #endif
