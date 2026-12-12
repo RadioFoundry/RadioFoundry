@@ -41,6 +41,7 @@ CONFIG_SIG_TONES ?= n	# RAM: about 0.7 KB, which P25 and NXDN take here
 # APRS receive samples the receive audio on PC0 (boards/d578uv/afsk_d578uv.c)
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed")
+BOARD_UNSUPPORTED += DMR_COLD_ACQ	# the modem lacks the tick-read voice port used by the startup probe
 BOARD_UNSUPPORTED += FONT_XL	# the 160x128 panel is too small for the large font (it is for 240 px and wider)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (a mobile)
 # Left out of tools/ci.sh's maximal configuration: what doesn't fit the RAM with DMR on (above), SNMP, P25 trunking (and Phase 2),

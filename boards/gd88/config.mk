@@ -61,3 +61,5 @@ BOARD_NOT_WRITTEN += AM_RX	# the air band isn't wired yet (board.radio->rx_am)
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs
 BOARD_REQUIRED := FM
+
+BOARD_UNSUPPORTED += DMR_COLD_ACQ	# the modem lacks the tick-read voice port used by the startup probe

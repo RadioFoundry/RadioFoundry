@@ -15,6 +15,7 @@ CONFIG_DTMF ?= n
 # The signaling tones (user-defined start, end and idle tone chains, about 6.4 KB) don't fit: the default build has
 # about 3 KB left. The plain beeps stay. Supported, so not in BOARD_NOT_WRITTEN: a leaner build can turn it on
 CONFIG_SIG_TONES ?= n
+CONFIG_DMR_COLD_ACQ ?= $(CONFIG_DMR)
 CONFIG_APRS_RX ?= n
 # SFR needs CRC_MCU_Control, which the HR_C5000 lacks (docs/spec/sfr.md); the split duplex glue is written for the
 # HR_C6000 and HR_C7000 only

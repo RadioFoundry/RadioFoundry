@@ -477,6 +477,19 @@ burst's 48-bit sync / EMB / RC field at 0x30-0x35, then the voice bits. A BS's d
 though it has no sync and the chip reports nothing for it: that is how the engine hears a reverse channel cease while
 sending ([dmr-modem.md](dmr-modem.md), reverse channel).
 
+### 4.9.2 DMR late entry at power-on
+
+MD-380 firmware with DMR enabled arms a receive probe at startup by
+default. Set `CONFIG_DMR_COLD_ACQ=n` to compile it out. When both DMR timeslots are already carrying voice and
+the selected slot has no fresh voice header, the probe can recover the
+call's embedded link control (LC) from raw voice bursts.
+
+For a call opened through this path, the receiver ignores subsequent
+modem-reported embedded voice LC if its source, destination, or link
+control opcode differs from the active call. This preserves the caller
+identity and audio playback. A valid voice LC header can establish a new
+call and clears the guard.
+
 ### 4.10 Codec and audio routing
 
 DMR receive audio plays with the LINEOUT values below (on air, 2026-10-19: our test, not authoritative). This section

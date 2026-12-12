@@ -380,6 +380,10 @@ typedef struct {
 	uint8_t tr_last[27];
 	uint8_t tr_port[DMR_VOICE_BYTES];	// the port as read on entry to this tick's interrupt (tr_tick takes it)
 	bool tr_port_ok;	// read, without a bus error
+#if CONFIG_DMR_COLD_ACQ
+	bool tr_probe_done, tr_probe_baseline, tr_probe_raw;
+	uint32_t tr_probe_tick;
+#endif
 	volatile bool tr_port_read;	// hrc6000_dmr_isr_tick_port read it for the coming timeslot interrupt
 	// The tick phase of the header that started this read (-1: none yet): the call to lock to. While searching, the
 	// phase whose frames still count A-F (-1 none): every frame after a lock was dropped, else each burst skipped

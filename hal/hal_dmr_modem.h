@@ -8,6 +8,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "hal_traits.h"
 #include "hal_audio.h"
 
@@ -68,6 +69,11 @@ typedef struct {
 	uint8_t len;		// payload bytes: 27 voice, 12 rate 1/2 (LC/CSBK/header 9+3 CRC), 18 rate 3/4, 24 rate 1
 	uint8_t payload[DMR_PAYLOAD_MAX];
 	uint8_t lc[9];		// full LC without CRC
+#if CONFIG_DMR_COLD_ACQ
+	bool emb_valid;		// raw middle field sampled during cold acquisition
+	uint8_t emb[6];
+	bool cold_probe_emb;	// raw middle field came from the cold-acquisition probe
+#endif
 } dmr_burst_t;
 
 typedef enum {

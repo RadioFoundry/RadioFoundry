@@ -86,6 +86,9 @@ static struct {
 	// RX
 	uint8_t rx;
 	uint8_t call_lc[DMR_LC_BYTES];
+#if CONFIG_DMR_COLD_ACQ
+	bool le_held_cold_raw, rx_cold_raw, rx_cold_guard_logged;
+#endif
 	int8_t call_ts;
 	bool rx_cc_known;	// view.rx_cc came from a burst that carries a color code (not burst A)
 	bool have_index;
@@ -120,6 +123,11 @@ static struct {
 	bool term_seen;
 	dmr_ta_t ta;
 	// late entry
+#if CONFIG_DMR_COLD_ACQ
+	dmr_emb_rx_t le_emb;
+	uint32_t le_emb_slot;
+	int8_t le_emb_ts;
+#endif
 	bool le_active;
 	bool le_pair;		// two consecutive voice bursts seen
 	uint8_t le_last_index;
@@ -565,6 +573,10 @@ static void le_reset(void)
 	s.le_active = false;
 	s.le_pair = false;
 	s.le_held = false;
+#if CONFIG_DMR_COLD_ACQ
+	dmr_emb_rx_reset(&s.le_emb);
+	s.le_emb_slot = 0;
+#endif
 }
 
 static bool group_listened(uint32_t tg, uint32_t now)
@@ -626,6 +638,9 @@ static void rx_end(uint32_t now)
 	s.rx_cut = true;
 	s.rx_sync_cut = false;
 	s.rx = RXC_NONE;
+#if CONFIG_DMR_COLD_ACQ
+	s.rx_cold_raw = false;
+#endif
 	s.have_index = false;
 	le_reset();
 	s.dirty = true;
@@ -987,6 +1002,29 @@ static void rx_voice(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 // a voice burst is an LC of this reception (docs/spec/dmr-modem.md 2.4, 6.1). Checking again here against the
 // previous call's LC cost a whole superframe more whenever the same talker called again (HIL 2026-10-10: a late entry
 // played from the fourth superframe heard instead of the third)
+#if CONFIG_DMR_COLD_ACQ
+static bool rx_late_emb(const dmr_burst_t *b, uint32_t slot, uint8_t lc[DMR_LC_BYTES])
+{
+	if (!b->emb_valid || !ts_known(b) || b->ts != s.cfg.ts || slot == 0) {
+		dmr_emb_rx_reset(&s.le_emb);
+		s.le_emb_slot = 0;
+		return false;
+	}
+	if (s.le_emb_ts != b->ts || s.le_emb_slot == 0 || slot - s.le_emb_slot != 2u)
+		dmr_emb_rx_reset(&s.le_emb);
+	s.le_emb_ts = b->ts;
+	s.le_emb_slot = slot;
+	uint8_t cc, lcss;
+	bool pi;
+	uint16_t emb = (uint16_t)((uint16_t)b->emb[0] << 8) | b->emb[5];
+	if (dmrFecEmbDecode(emb, &cc, &pi, &lcss) < 0 || cc != s.cfg.cc || lcss == 0) {
+		dmr_emb_rx_reset(&s.le_emb);
+		return false;
+	}
+	return dmr_emb_rx_push(&s.le_emb, b->emb + 1, lcss, lc) && dmr_lc_is_voice(lc);
+}
+#endif
+
 static void rx_late_entry(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	uint8_t i = b->voice_index % 6;
@@ -1008,6 +1046,22 @@ static void rx_late_entry(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	s.le_last_index = i;
 	s.le_last_ms = now;
 
+#if CONFIG_DMR_COLD_ACQ
+	dmr_burst_t decoded;
+	uint8_t lc[DMR_LC_BYTES];
+	bool cold_raw = false;
+	if (rx_late_emb(b, slot, lc)) {
+		cold_raw = b->cold_probe_emb;
+		decoded = *b;
+		memcpy(decoded.lc, lc, sizeof(lc));
+		decoded.lc_valid = true;
+		b = &decoded;
+#if DMR_RX_TRACE
+		dlog("cle raw ts%d @%u", b->ts, (unsigned)slot);
+#endif
+	}
+#endif
+
 	const dmr_burst_t *from = b;	// the burst whose LC starts the call
 
 	if (!b->lc_valid || !dmr_lc_is_voice(b->lc)) {
@@ -1026,10 +1080,17 @@ static void rx_late_entry(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	if (!s.le_pair) {
 		s.le_burst = *b;
 		s.le_burst_slot = slot;
+#if CONFIG_DMR_COLD_ACQ
+		s.le_held_cold_raw = cold_raw;
+#endif
 		s.le_held = true;
 		return;
 	}
 	rx_lc(from->lc, from, true, now);
+#if CONFIG_DMR_COLD_ACQ
+	s.rx_cold_raw = s.rx != RXC_NONE && (from == b ? cold_raw : s.le_held_cold_raw);
+	s.rx_cold_guard_logged = false;
+#endif
 	s.have_index = false;
 	TR_WHAT('o');
 	if (s.rx == RXC_PLAY) {
@@ -1049,6 +1110,25 @@ static void rx_embedded(const dmr_burst_t *b, uint32_t now)
 
 	if (dmr_lc_is_voice(b->lc)) {
 		if (memcmp(b->lc, s.call_lc, DMR_LC_BYTES) != 0) {
+#if CONFIG_DMR_COLD_ACQ
+			if (s.rx_cold_raw) {
+				dmr_lc_t active, candidate;
+				dmr_lc_unpack(s.call_lc, &active);
+				dmr_lc_unpack(b->lc, &candidate);
+				if (active.src != candidate.src || active.dst != candidate.dst ||
+				    active.flco != candidate.flco) {
+#if DMR_RX_TRACE
+					if (!s.rx_cold_guard_logged) {
+						dlog("cle guard ts%d %u>%u held %u>%u", b->ts,
+						     (unsigned)candidate.src, (unsigned)candidate.dst,
+						     (unsigned)active.src, (unsigned)active.dst);
+						s.rx_cold_guard_logged = true;
+					}
+#endif
+					return;
+				}
+			}
+#endif
 			rx_lc(b->lc, b, true, now);	// a new talker without a header (repeater)
 			s.have_index = false;
 		}
@@ -1235,6 +1315,10 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		if (rx_header_lc(b, DMR_RS_MASK_VOICE_HEADER, lc)) {
 			bool was = s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0;
 
+#if CONFIG_DMR_COLD_ACQ
+			if (dmr_lc_is_voice(lc))
+				s.rx_cold_raw = false;
+#endif
 			rx_lc(lc, b, false, now);
 			if (s.rx != RXC_NONE) {
 				s.last_rx_ms = now;
@@ -2340,6 +2424,9 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 		if (s.tx != TX_NONE)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
+#if CONFIG_DMR_COLD_ACQ
+		le_reset();
+#endif
 		s.rpt_seen = s.rpt_bursts = false;
 	}
 	s.cfg = *cfg;

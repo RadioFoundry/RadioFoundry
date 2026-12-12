@@ -11,6 +11,7 @@ CONFIG_DMR ?= y
 CONFIG_WATCHDOG ?= y
 # Peek and poke through A (debuglink.md 3.24), with B's debug link server (board.mk, GD88B_DEBUG)
 CONFIG_DEBUG_MEM ?= $(if $(filter 0,$(GD88B_DEBUG)),n,y)
+BOARD_UNSUPPORTED += DMR_COLD_ACQ	# the modem lacks the tick-read voice port used by the startup probe
 BOARD_UNSUPPORTED += DMR_PRIVACY	# B has no display, keys or host port to use it: SoC A runs it on the bursts B hands over
 BOARD_UNSUPPORTED += DMR_TALKER_ALIAS	# B has no display, keys or host port to use it: SoC A runs it on the bursts B hands over
 BOARD_UNSUPPORTED += DMR_GPS	# B has no display, keys or host port to use it: SoC A runs it on the bursts B hands over
