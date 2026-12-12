@@ -16,6 +16,15 @@ python3 site/build.py --strict              # any warning fails (CI)
 site/tests/run.sh                           # the flasher's and the editor's tests (Node 20+)
 ```
 
+On Windows, load the session helpers first (Git for Windows, Python 3.11 or later, and `ezwinports.make`; see
+[tools/winbin/README.md](../../tools/winbin/README.md)):
+
+```
+. tools/winbin/env.ps1
+py -3 -m pip install -r site/requirements.txt
+py -3 site/build.py --serve
+```
+
 Use `--serve` to test the Satellite TLE Update page locally. A plain static server cannot provide its `/api/amsat-tle` proxy.
 
 The generator needs two Python packages, markdown-it-py and resvg_py (`pip install -r site/requirements.txt`, or prefix the
