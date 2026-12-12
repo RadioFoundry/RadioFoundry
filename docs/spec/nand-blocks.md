@@ -78,9 +78,14 @@ The mount programs and erases nothing. For each physical block:
 | Bad | The bad-block mark (`block_bad`): never touched again |
 | Complete | The last page's tag checks and the page's data matches its data CRC: a complete copy of its logical block. Of the complete copies of a logical block, the one with the highest sequence number is current. A last page whose tag checks but whose data doesn't was cut while it was programmed: counted (`torn`), and the copy before it stays current |
 | Ours | A tag on page 0 or the last page: the block is ours, erased when it's next taken |
-| Foreign | Otherwise, page 0 or the last page readable, programmed and without a tag: the mount fails (`NAND_BLOCKS_FOREIGN`, the first such block in the stats) and the board offers no ID database range. The rules are the sector layer's (nand-sectors.md 4), and the check runs again just before a block not known to be ours is erased |
+| Foreign | Otherwise, page 0 or the last page readable, programmed and without a tag: the mount fails (`NAND_BLOCKS_FOREIGN`, the first such block in the stats) and the board offers no ID database range until a claim (below). The rules are the sector layer's (nand-sectors.md 4), and the check runs again just before a block not known to be ours is erased |
 
 Sequence numbers go on after the highest seen.
+
+**Claim.** `nand_blocks_claim`, after a mount that found foreign data: each block that mount found foreign is erased
+(one whose erase fails is retired), then the region is mounted again. Our copies, the bad blocks and the blank blocks
+stay as they are; the board's device can't reach past the region. The board calls it only on the storage claim
+([settings-store.md](settings-store.md) 5), never on its own.
 
 ## 4. Failures
 
@@ -111,6 +116,8 @@ line), or `off` with the mount's status and the first foreign block.
 `tests/host/nandBlocksTest.c`, on the simulated NAND of the sector layer's tests: whole devices written in order,
 random writes, erases and NOR writes against a model, older copies left in the region, blank pages never programmed,
 factory bad blocks, blocks that wear partway through a copy (and the block taking over wearing too), every spare gone,
-unreadable pages, foreign data at the mount and found later, and a power cut at every operation of a script for each
+unreadable pages, foreign data at the mount and found later, its claim (only the foreign blocks erased, the copies
+already there kept, a factory bad block and the blocks past the region untouched, a block worn by the claim's erase
+retired), and a power cut at every operation of a script for each
 kind of torn page: after each, every logical block holds what it held after some call, whole, and none older than the
 last sync that returned.

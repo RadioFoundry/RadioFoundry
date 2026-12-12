@@ -339,6 +339,14 @@ send it:
 
 `rfoundry_debug.py storage dump` saves the same files without claiming; `storage info` shows the state and addresses.
 
+**A foreign ID database range.** On NAND radios the ID database has a block-mapped range of its own
+([nand-blocks.md](nand-blocks.md)). Foreign data there leaves the range unmounted, while the region stays ours and
+every write to it works: `storage.range_foreign=1` in the view. The same claim, by the same op and token, then takes
+the range instead: the housekeeping task erases the blocks the range's mount found foreign, leaves the range's other
+blocks, its factory bad blocks and everything outside it as they are, and mounts the range. The settings and the
+journal are not touched. Only `rfoundry_debug.py storage claim` sends it for a range; the web tools claim a foreign
+region only.
+
 ## 6. Testing
 
 | Test | What |

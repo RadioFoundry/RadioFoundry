@@ -41,11 +41,16 @@ typedef enum {
 	STORAGE_REGION_FOREIGN,		// someone else's data: hands off
 } storage_region_t;
 storage_region_t storage_region(void);
+// The region is ours, but the flash keeps a range of its own unmounted because it holds foreign data (a NAND ID
+// database range, hal_flash_t foreign): the claim below takes that range instead
+bool storage_range_foreign(void);
 // Ask for a claim (the debug link, behind the UID token): the housekeeping task erases the settings ring and the
-// journal (settings_poll -> storage_claim) and the region becomes ours. False if the region isn't foreign
+// journal (settings_poll -> storage_claim) and the region becomes ours, or it claims the foreign range. False if
+// neither is foreign
 bool storage_claim_request(void);
 bool storage_claim_pending(void);
-// Erase the region and take it (false if not foreign or the flash failed). Slow: some 10 sector erases
+// Erase the region and take it, or the foreign range (false if neither is foreign or the flash failed). Slow: some 10
+// sector erases, or one block erase per foreign block of the range
 bool storage_claim(void);
 // The flash ranges the debug link may read (the settings ring, the journal, the calibration copy): true when the
 // whole of [addr, addr + len) is inside one of them
@@ -123,6 +128,7 @@ typedef struct {
 	uint32_t foreign_refusals;	// writes refused because the region is foreign
 	uint16_t foreign_slots;		// settings slots (and journal sectors) that were neither erased nor ours at boot
 	bool claim_pending;
+	bool range_foreign;		// storage_range_foreign()
 } storage_stats_t;
 
 void storage_get_stats(storage_stats_t *s);

@@ -98,6 +98,12 @@ typedef struct {
 	// Optional (NULL: not known): the chip's ID as init read it, manufacturer << 16 | device (SPI NOR: memory type << 8
 	// | capacity code; SPI NAND: the device byte), 0 when nothing answered. No bus transfer: the support info reads it
 	uint32_t (*jedec)(void);
+	// Optional, both or neither (NULL: none): a range the driver left unmounted because it holds data RadioFoundry
+	// didn't write (a NAND ID database range, docs/spec/nand-blocks.md 3), and its claim (storage_claim): that data
+	// erased, the range's factory bad blocks and everything outside it untouched, then mounted. claim is false when no
+	// range is foreign or it still doesn't mount
+	bool (*foreign)(void);
+	bool (*claim)(void);
 } hal_flash_t;
 
 #endif

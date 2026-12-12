@@ -352,6 +352,24 @@ static bool fl_sync(void)
 	nand_store_unlock();
 	return ok;
 }
+
+// The ID database's range left unmounted by foreign data, and its claim (hal_flash_t foreign, claim): the blocks
+// found foreign erased, inside the range only (dev_erase), then the range mounted and the image end moved back up
+static bool fl_foreign(void)
+{
+	return ext.stats.status == NAND_BLOCKS_FOREIGN;
+}
+
+static bool fl_claim(void)
+{
+	nand_store_lock();
+	ext_up = nand_blocks_claim(&ext);
+	if (ext_up) {
+		map.openfw_end = cfg->map->openfw_end;
+	}
+	nand_store_unlock();
+	return ext_up;
+}
 #endif
 
 // The support line's flash ID: manufacturer << 16 | device, as a SPI NOR's JEDEC ID reads
@@ -371,6 +389,8 @@ hal_flash_t nand_store_flash = {
 	.replace = fl_replace,
 #if NAND_STORE_BLOCKS
 	.sync = fl_sync,
+	.foreign = fl_foreign,
+	.claim = fl_claim,
 #endif
 	.jedec = fl_jedec,
 };

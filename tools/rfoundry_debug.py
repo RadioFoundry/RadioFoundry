@@ -45,7 +45,7 @@
                                                 on the HR_C7000); with --dangerous make it an input or drive it
     rfoundry_debug.py storage info                   the settings / journal region: ours or foreign, its addresses
     rfoundry_debug.py storage dump --out DIR         the region and the calibration copy (SPI flash) to files outside git
-    rfoundry_debug.py storage claim --out DIR        dump first, then let the firmware erase a foreign region and use it
+    rfoundry_debug.py storage claim --out DIR        dump, then the firmware erases a foreign region or ID range and uses it
     rfoundry_debug.py aprobe OP [ARG...]             audio probe (CONFIG_AUDIO_PROBE builds; docs/spec/hardware-dm1701.md 21.3):
                                                 status | reg PAGE REG | wreg PAGE REG VAL | start [HZ [AMP [spk]]] |
                                                 stop | samples [-o FILE.raw] | ram PAGE ADDR LEN [-o FILE] |
@@ -2783,11 +2783,14 @@ def cmd_storage(link, a):
     if a.op == "dump":
         storage_dump(link, a.out, info)
         return 0
-    # claim
-    if info["region"] != "foreign":
+    # claim: the region, else a range of the flash kept unmounted for foreign data (the NAND ID database range,
+    # settings-store.md 5), which the debug link can't read: nothing of it goes in the dump
+    rng = info["region"] == "ours" and link.view_section("storage")[2].get("storage.range_foreign") == "1"
+    if info["region"] != "foreign" and not rng:
         print(f"rfoundry_debug: the region is {info['region']}: nothing to claim", file=sys.stderr)
         return 1
-    storage_dump(link, a.out, info)
+    if not rng:
+        storage_dump(link, a.out, info)
     try:
         link.storage_claim(link.chip()["token"])
     except DebugLinkError as e:
@@ -2795,14 +2798,22 @@ def cmd_storage(link, a):
             print(f"rfoundry_debug: the radio refused: {REBOOT_REASONS.get(e.data[0], e.data[0])}", file=sys.stderr)
             return 1
         raise
-    print("claimed: the radio erases the settings ring and the journal", file=sys.stderr)
+    what = "the foreign blocks of its ID database range" if rng else "the settings ring and the journal"
+    print(f"claimed: the radio erases {what}", file=sys.stderr)
     end = time.monotonic() + 20
     while time.monotonic() < end:
         time.sleep(0.5)
-        if link.storage_info()["region"] == "ours":
+        if rng:
+            kv = link.view_section("storage")[2]
+            if kv.get("storage.claim_pending") == "0":
+                ok = kv.get("storage.range_foreign") == "0"
+                print("range    ours" if ok else "rfoundry_debug: the range still holds foreign data (see `log`)",
+                      file=sys.stdout if ok else sys.stderr)
+                return 0 if ok else 1
+        elif link.storage_info()["region"] == "ours":
             print("region   ours")
             return 0
-    print("rfoundry_debug: the region is not ours after 20 s (see `log`)", file=sys.stderr)
+    print(f"rfoundry_debug: the {'range' if rng else 'region'} is not ours after 20 s (see `log`)", file=sys.stderr)
     return 1
 
 

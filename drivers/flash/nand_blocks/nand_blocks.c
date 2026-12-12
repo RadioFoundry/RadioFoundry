@@ -611,6 +611,26 @@ bool nand_blocks_mount(nand_blocks_t *nb)
 	return true;
 }
 
+bool nand_blocks_claim(nand_blocks_t *nb)
+{
+	if (nb->stats.status != NAND_BLOCKS_FOREIGN) {
+		return false;
+	}
+	for (uint16_t b = 0; b < nb->dev->blocks; b++) {
+		if ((nb->flags[b] & (F_BAD | F_FOREIGN)) != F_FOREIGN) {
+			continue;
+		}
+		busy(nb);
+		nand_result_t r = nb->dev->erase(nb->dev->ctx, b);
+		if (r == NAND_FAILED) {
+			nb->dev->mark_bad(nb->dev->ctx, b);	// worn: retired as any block whose erase fails
+		} else if (r != NAND_OK) {
+			return false;
+		}
+	}
+	return nand_blocks_mount(nb);
+}
+
 uint32_t nand_blocks_size(const nand_blocks_t *nb)
 {
 	return nb->dev == NULL ? 0 : (uint32_t)nb->blocks * block_bytes(nb);

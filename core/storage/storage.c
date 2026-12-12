@@ -408,9 +408,21 @@ storage_region_t storage_region(void)
 	return region;
 }
 
+// A range of the flash the driver keeps unmounted for foreign data (hal_flash_t foreign), claimable with the region
+static bool range_foreign(void)
+{
+	return region == STORAGE_REGION_OURS && board.flash->foreign != NULL && board.flash->claim != NULL &&
+	       board.flash->foreign();
+}
+
+bool storage_range_foreign(void)
+{
+	return board.flash != NULL && range_foreign();
+}
+
 bool storage_claim_request(void)
 {
-	if (region != STORAGE_REGION_FOREIGN) {
+	if (region != STORAGE_REGION_FOREIGN && !storage_range_foreign()) {
 		return false;
 	}
 	claim_pending = true;
@@ -429,6 +441,11 @@ bool storage_claim(void)
 
 	storage_lock();
 	claim_pending = false;
+	if (range_foreign()) {
+		ok = board.flash->claim();
+		storage_unlock();
+		return ok;
+	}
 	if (region != STORAGE_REGION_FOREIGN) {
 		storage_unlock();
 		return false;
@@ -667,4 +684,5 @@ void storage_get_stats(storage_stats_t *s)
 {
 	*s = stats;
 	s->claim_pending = claim_pending;
+	s->range_foreign = storage_range_foreign();
 }

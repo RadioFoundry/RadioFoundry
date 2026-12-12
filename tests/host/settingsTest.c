@@ -406,6 +406,59 @@ static void test_hold_claim(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// A range the flash keeps unmounted for foreign data (a NAND ID database range): the region stays ours and usable,
+// and the claim takes the range through the flash's hook, leaving the settings as they are
+static bool range_is_foreign;
+static unsigned range_claims;
+static bool range_foreign_hook(void)
+{
+	return range_is_foreign;
+}
+static bool range_claim_hook(void)
+{
+	range_claims++;
+	range_is_foreign = false;
+	return true;
+}
+
+static void test_range_claim(void)
+{
+	settings_stats_t st;
+	storage_stats_t ss;
+	uint8_t a[STORAGE_SECTOR];
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_begin()->squelch = 6;
+	settings_end(100);
+	settings_poll(5000);
+	CHECK(!storage_claim_request());		// no hooks: nothing to claim
+	sim_flash.foreign = range_foreign_hook;
+	sim_flash.claim = range_claim_hook;
+	range_is_foreign = true;
+	range_claims = 0;
+	CHECK(storage_region() == STORAGE_REGION_OURS && storage_ready() && storage_range_foreign());
+	storage_get_stats(&ss);
+	CHECK(ss.range_foreign && !ss.claim_pending);
+	fill(a, 3);
+	CHECK(storage_sector_write(0x3000u, a));	// the region works on
+	settings_get_stats(&st);
+	uint32_t seq = st.seq, saves = st.saves, load = st.load;
+	CHECK(storage_claim_request() && storage_claim_pending());
+	settings_poll(6000);
+	CHECK(range_claims == 1 && !storage_claim_pending() && !storage_range_foreign());
+	settings_get_stats(&st);
+	CHECK(st.seq == seq && st.saves == saves && st.load == load);	// no new settings area
+	CHECK(!storage_claim_request());
+	boot();
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.squelch == 6);
+	sim_flash.foreign = NULL;
+	sim_flash.claim = NULL;
+	CHECK(sim_flash_violations() == 0);
+}
+
 static void test_foreign(void)
 {
 	uint8_t a[STORAGE_SECTOR];
@@ -1307,6 +1360,7 @@ int main(void)
 	test_settings_cuts();
 	test_settings_versions();
 	test_foreign();
+	test_range_claim();
 	test_hold_claim();
 	test_native_and_jobs();
 	test_settings_layout();
