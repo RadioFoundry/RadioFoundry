@@ -3818,6 +3818,11 @@ msgid "{16-bit (0-65535)|16-bit}"
 msgstr "{16-bit (0-65535)|16-bit}"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_KEY_TYPE_KENWOOD"
+msgid "{Kenwood (1-32767)|Kenwood}"
+msgstr "{Kenwood (1-32767)|Kenwood}"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_SPEAKER"
 msgid "Speaker"
 msgstr "Altavoz"

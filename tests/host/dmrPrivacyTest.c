@@ -200,6 +200,88 @@ static void testAnytoneBP(void)
 	}
 }
 
+// Kenwood 15-bit scrambler reference (NXDN TS 1-D scrambler, written independently): the 15-bit LFSR restarts at the
+// key each superframe; frame f takes its keystream from offset f*49. Returns the 49 keystream bits for one frame
+static void refKenwoodKeystream(uint16_t key, int frameIndex, uint8_t ks[49])
+{
+	uint16_t s = (uint16_t)(key & 0x7FFF);
+
+	for (int n = 0; n < frameIndex * 49; n++)
+	{
+		s = (uint16_t)((s >> 1) | (((s ^ (s >> 1)) & 1) << 14));
+	}
+	for (int i = 0; i < 49; i++)
+	{
+		ks[i] = s & 1;
+		s = (uint16_t)((s >> 1) | (((s ^ (s >> 1)) & 1) << 14));
+	}
+}
+
+static void testKenwoodScrambler(void)
+{
+	const uint16_t keys[] = { 1, 1028, 32765, 0x7FFF };
+
+	// Key range: 1-32767, nothing outside it (and never key 0)
+	CHECK(!dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD_SCR, 0), "KW-SCR rejects key 0");
+	CHECK(dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD_SCR, 1), "KW-SCR accepts key 1");
+	CHECK(dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD_SCR, 32767), "KW-SCR accepts key 32767");
+	CHECK(!dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD_SCR, 32768), "KW-SCR rejects key 32768");
+	CHECK(dmrPrivacyKeyMax(DMR_PRIVACY_KENWOOD_SCR) == 32767, "KW-SCR key max");
+
+	for (unsigned k = 0; k < sizeof(keys) / sizeof(keys[0]); k++)
+	{
+		uint8_t plain[18][49], burst[6][27], orig[6][27];
+
+		for (int f = 0; f < 18; f++)
+		{
+			randomBits(plain[f]);
+			dmrPrivacyAmbeEncode(plain[f], &burst[f / 3][(f % 3) * 9]);
+		}
+		memcpy(orig, burst, sizeof orig);
+
+		// Scramble each burst (TX direction, no FEC correction) and check every frame against the reference keystream
+		for (int b = 0; b < 6; b++)
+		{
+			uint8_t got[3][49];
+
+			dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD_SCR, keys[k], burst[b], b, false);
+			burstToBits(burst[b], got);
+			for (int i = 0; i < 3; i++)
+			{
+				int f = b * 3 + i;
+				uint8_t expect[49], ks[49];
+
+				memcpy(expect, plain[f], 49);
+				refKenwoodKeystream(keys[k], f, ks);
+				for (int j = 0; j < 49; j++)
+				{
+					expect[j] ^= ks[j];
+				}
+				CHECK(memcmp(got[i], expect, 49) == 0, "KW-SCR key %u frame %d matches the NXDN scrambler", keys[k], f);
+			}
+		}
+
+		// Descramble through the RX path (FEC corrected). Burst 3 first, out of order: absolute A-F positioning means a
+		// burst recovers without the ones before it (a lost burst never shifts the next)
+		uint8_t back[3][49];
+		dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD_SCR, keys[k], burst[3], 3, true);
+		burstToBits(burst[3], back);
+		for (int i = 0; i < 3; i++)
+		{
+			CHECK(memcmp(back[i], plain[9 + i], 49) == 0, "KW-SCR key %u burst D recovers on its own", keys[k]);
+		}
+		for (int b = 0; b < 6; b++)
+		{
+			if (b == 3)
+			{
+				continue;
+			}
+			dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD_SCR, keys[k], burst[b], b, true);
+		}
+		CHECK(memcmp(burst, orig, sizeof orig) == 0, "KW-SCR key %u decrypts back", keys[k]);
+	}
+}
+
 static void testSignaling(void)
 {
 	uint8_t lc[12] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x98, 0x88, 0xFF, 0, 0, 0 };
@@ -281,6 +363,7 @@ int main(void)
 	testFec();
 	testMotorolaBP();
 	testAnytoneBP();
+	testKenwoodScrambler();
 	testSignaling();
 	testData();
 
