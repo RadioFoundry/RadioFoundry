@@ -63,6 +63,22 @@ enum {
 	RADIO_TRUNK_WHY_BLOCKED,	// P25: the system's WACN or system ID is blocked, never transmitted on
 };
 
+// Phase 2 (TDMA) voice channels on a trunked channel (radio_p25_view_t.p2, docs/spec/p25-phase2.md 7.2). On the
+// control channel, a wanted call skipped lately and why (SKIPPED); on a Phase 2 voice channel, following its slot and
+// what keeps it silent, if anything (FOLLOW)
+enum {
+	RADIO_P25_P2_NONE,
+	RADIO_P25_P2_NOT_BUILT,		// skipped: the build has no Phase 2 receiver (CONFIG_P25_PHASE2)
+	RADIO_P25_P2_MODEL,		// skipped: this radio model can't receive Phase 2
+	RADIO_P25_P2_NO_CODEC,		// skipped: nothing plays its voice (no DMR codec)
+	RADIO_P25_P2_FOLLOWING,		// on the slot
+	RADIO_P25_P2_ENCRYPTED,		// ... an encrypted call (not played)
+	RADIO_P25_P2_WEAK,		// ... too garbled to decode
+	RADIO_P25_P2_NO_SEED,		// ... scrambled, the system's identity not known yet
+};
+#define RADIO_P25_P2_SKIPPED(r)	((r) >= RADIO_P25_P2_NOT_BUILT && (r) <= RADIO_P25_P2_NO_CODEC)
+#define RADIO_P25_P2_FOLLOW(r)	((r) >= RADIO_P25_P2_FOLLOWING)
+
 // The radio view's part (radio_view_t.p25): the call heard now, or the last one
 typedef struct {
 	uint8_t flags;		// RADIO_P25_*
@@ -72,6 +88,7 @@ typedef struct {
 	uint8_t trunk;		// RADIO_P25_TRUNK_*
 	uint8_t treg, treq;	// a trunked channel's registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
 	uint8_t twhy;		// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
+	uint8_t p2;		// RADIO_P25_P2_*: a Phase 2 (TDMA) call skipped lately on the control channel, or followed
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
@@ -107,6 +124,15 @@ typedef struct {
 	p25_follow_view_t v;
 } radio_p25_trunk_view_t;
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
+// Phase 2: RADIO_P25_P2_NONE when this build and board follow Phase 2 voice channels, else why not (_NOT_BUILT,
+// _MODEL, _NO_CODEC); the receiver's counters so far, NULL without one (any task; a read may mix two moments)
+uint8_t radio_p25_p2_able(void);
+// ... that, else on a Phase 2 voice channel what keeps it silent (_FOLLOWING: nothing), else _NONE
+uint8_t radio_p25_p2_why(void);
+#if CONFIG_P25_PHASE2
+#include "p25/p25p2_rx.h"
+const p25p2_stats_t *radio_p25_p2_stats(void);
+#endif
 
 // Transmitting on a trunked channel (radio task; docs/spec/p25-trunking.md 7). The follower's transmit side is on
 bool radio_p25_trunk_tx(void);
@@ -129,6 +155,9 @@ void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays
 // The voice plays on the modem's PCM stream (a board with no PCM path of its own): the radio core opens the speaker
 // path for a call, as for NXDN on a modem that plays the voice
 bool radio_p25_modem_pcm(void);
+// The board's speaker path carries the call (view.p2: on a Phase 2 voice channel, a modem that plays the voice
+// itself, as for NXDN; else radio_p25_modem_pcm)
+bool radio_p25_speaker_path(uint8_t p2);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with
