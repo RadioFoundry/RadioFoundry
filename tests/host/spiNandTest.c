@@ -283,6 +283,12 @@ static void test_fit(void)
 	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
 	n = fit(SPI_NAND_MFR_GIGADEVICE, 0xD2, 1024, 0, 128, 32);	// 2 Gbit GigaDevice
 	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(SPI_NAND_MFR_HEYANGTEK, 0x52, 1024, 0, 128, 32);	// 2 Gbit HeYangTek
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(SPI_NAND_MFR_HEYANGTEK, 0x21, 1024, 0, 128, 32);	// 1 Gbit HeYangTek
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	n = fit(0x98, 0xCD, 1024, 0, 128, 32);	// 4 KB-page part: not placed by the table, the board's size
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
 	n = fit(0xEF, 0xAA, 1024, 0, 128, 32);	// unknown: the declared size, inside it
 	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
 	n = fit(0xEF, 0xAA, 64, 0, 128, 32);	// window taller than the chip: read only, not at block 0
@@ -566,6 +572,9 @@ static void test_blocks_of(void)
 	CHECK(spi_nand_blocks_of(0x98, 0xC2) == 1024);
 	CHECK(spi_nand_blocks_of(0x98, 0xCB) == 2048 && spi_nand_blocks_of(0x98, 0xEB) == 2048);
 	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_GIGADEVICE, 0xD1) == 1024);
+	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_HEYANGTEK, 0x21) == 1024);
+	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_HEYANGTEK, 0x52) == 2048);
+	CHECK(spi_nand_blocks_of(0x98, 0xCD) == 0 && spi_nand_blocks_of(0x98, 0xED) == 0);	// 4 KB pages
 	CHECK(spi_nand_blocks_of(0x98, 0x00) == 0 && spi_nand_blocks_of(0xEF, 0xC2) == 0);
 }
 

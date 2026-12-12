@@ -934,7 +934,7 @@ RadioFoundry keeps its own data in the **32 blocks (4 MB) ending 96 blocks below
 a 2 Gbit NAND (2048 blocks), 896-927 on a 1 Gbit one (1024). The one radio read so far has the 1 Gbit part (98 C2);
 the bring-up notes said 2 Gbit, and whether that was a doc error or another fitted part is unknown, so the range is
 counted from the top and the store works the first block out once the part is known
-(`spi_nand_t.write_from_top`, `DB25D_NAND_RFOUNDRY_FROM_TOP`). It runs through `drivers/flash/nand_sectors`
+(`spi_nand_t.write_from_top`, `DB25D_NAND_RFOUNDRY_FROM_TOP`). The parts known by ID are the 1 and 2 Gbit Kioxia TC58CVG0S3 / TC58CVG1S3, GigaDevice GD5F1GQ4 / GD5F2GQ4 and HeYangTek HYF1GQ4UDACAE (C9 21) / HYF2GQ4UAACAE (C9 52); any other part keeps the 1 Gbit size and window. It runs through `drivers/flash/nand_sectors`
 ([nand-sectors.md](nand-sectors.md)), which turns the region into 4 KB sectors that behave like NOR flash. Why these
 blocks are safe from the vendor firmware and the calibration:
 
