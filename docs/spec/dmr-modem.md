@@ -342,9 +342,10 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   `tx_listen_split`; `DMR_CALL_TX_LISTEN`, `dmr_call_set_tx_listen`), a voice over through a repeater listens there.
   A repeater burst is BS sync on our color code: a neighbor's on another one (heard where the modem doesn't filter
   the color code) is not ours. No repeater burst for `DMR_CALL_TX_DROP_MS` (240 ms) once our bursts are on the air
-  means it dropped
-  (`call.tx_rpt_drops`): the over ends with a terminator, not an abort (an abort mid-voice left the next CSBK
-  undecodable on the HR_C5000), the repeater is woken again (2.7, once per key-up) and the voice starts again. After
+  means it dropped (`call.tx_rpt_drops`). If local slots continue, finish the last queued voice superframe through F
+  without a source tail, then send the Terminator with LC (ETSI TS 102 361-1 §5.1.2.3 and TS 102 361-2 §§5.2.1.1,
+  5.2.2.1). An abort mid-voice left the next CSBK undecodable on the HR_C5000. Once the terminator has drained, wake
+  the repeater again (2.7, once per key-up) and restart voice if PTT is still held. After
   that wake-up only the repeater's own bursts count as its answer. Before our first burst the same holds: an aligned
   start waits for the repeater's slot, and one that dropped as we keyed (its last bursts taken as up, or as the
   answer to our wake-up) gives none. With no repeater burst for `DMR_CALL_TX_START_DROP_MS` (540 ms) since the start,

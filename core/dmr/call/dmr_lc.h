@@ -103,15 +103,18 @@ bool dmr_emb_lc_decode_bits(const uint8_t bits[16], uint8_t lc[DMR_LC_BYTES]);
 // The LCSS a voice burst carries when its superframe holds an embedded LC: A 0 (no EMB), B 1, C 3, D 3, E 2, F 0
 uint8_t dmr_emb_lcss(uint8_t voice_index);
 
-// Reassembly of received fragments in LCSS order (first, continuation x 2, last)
+// Reassembly of B-E from one voice superframe in LCSS order (first, continuation x 2, last)
 typedef struct {
+	uint32_t first_ms;	// burst B's time, even if A and F are lost
 	uint8_t bits[16];
 	uint8_t next;		// fragments held, 0 = waiting for a first
 } dmr_emb_rx_t;
 
 void dmr_emb_rx_reset(dmr_emb_rx_t *rx);
-// One burst's 32 embedded bits with its EMB LCSS. True when an LC was completed and checked (written to lc)
-bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES]);
+// Burst position (A=0) and scheduled or received time in ms. A and F discard a partial LC, and need no fragment.
+// True when an LC was completed and checked (written to lc)
+bool dmr_emb_rx_push(dmr_emb_rx_t *rx, uint8_t index, uint32_t burst_ms, const uint8_t frag[4], uint8_t lcss,
+		    uint8_t lc[DMR_LC_BYTES]);
 
 // --- Talker alias (TS 102 361-2 7.1.1.3, 7.1.1.4, 7.2.18) ---
 

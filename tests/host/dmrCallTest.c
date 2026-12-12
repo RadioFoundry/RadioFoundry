@@ -277,18 +277,41 @@ static void test_embedded(void)
 		CHECK(memcmp(frag[0], bits, 4) == 0 && memcmp(frag[3], &bits[12], 4) == 0);
 		dmr_emb_rx_t rx;
 		dmr_emb_rx_reset(&rx);
-		CHECK(!dmr_emb_rx_push(&rx, frag[0], DMR_LCSS_FIRST, out));
-		CHECK(!dmr_emb_rx_push(&rx, frag[1], DMR_LCSS_CONTINUATION, out));
-		CHECK(!dmr_emb_rx_push(&rx, frag[2], DMR_LCSS_CONTINUATION, out));
+		CHECK(!dmr_emb_rx_push(&rx, 1, 60, frag[0], DMR_LCSS_FIRST, out));
+		CHECK(!dmr_emb_rx_push(&rx, 2, 120, frag[1], DMR_LCSS_CONTINUATION, out));
+		CHECK(!dmr_emb_rx_push(&rx, 3, 180, frag[2], DMR_LCSS_CONTINUATION, out));
 		memset(out, 0, 9);
-		CHECK(dmr_emb_rx_push(&rx, frag[3], DMR_LCSS_LAST, out) && memcmp(out, lc, 9) == 0);
+		CHECK(dmr_emb_rx_push(&rx, 4, 240, frag[3], DMR_LCSS_LAST, out) && memcmp(out, lc, 9) == 0);
 		// A missing continuation spoils it
-		CHECK(!dmr_emb_rx_push(&rx, frag[0], DMR_LCSS_FIRST, out));
-		CHECK(!dmr_emb_rx_push(&rx, frag[1], DMR_LCSS_CONTINUATION, out));
-		CHECK(!dmr_emb_rx_push(&rx, frag[3], DMR_LCSS_LAST, out));
+		CHECK(!dmr_emb_rx_push(&rx, 1, 420, frag[0], DMR_LCSS_FIRST, out));
+		CHECK(!dmr_emb_rx_push(&rx, 2, 480, frag[1], DMR_LCSS_CONTINUATION, out));
+		CHECK(!dmr_emb_rx_push(&rx, 4, 600, frag[3], DMR_LCSS_LAST, out));
 	}
 	CHECK(dmr_emb_lcss(0) == 0 && dmr_emb_lcss(1) == 1 && dmr_emb_lcss(2) == 3 && dmr_emb_lcss(3) == 3 &&
 	      dmr_emb_lcss(4) == 2 && dmr_emb_lcss(5) == 0);
+}
+
+static void test_embedded_superframe(void)
+{
+	static const uint8_t LC_A[9] = { 0x00, 0x00, 0x00, 0x72, 0x63, 0x5C, 0x35, 0x63, 0x4F };
+	static const uint8_t LC_B[9] = { 0x00, 0x00, 0x00, 0x72, 0x63, 0x5C, 0x25, 0x69, 0xBE };
+	uint8_t a[4][4], b[4][4], out[9];
+	dmr_emb_rx_t rx;
+
+	dmr_emb_lc_encode(LC_A, a);
+	dmr_emb_lc_encode(LC_B, b);
+	dmr_emb_rx_reset(&rx);
+	// C-E of the first superframe and A-B of the second are lost. F marks the gap even in a batch.
+	CHECK(!dmr_emb_rx_push(&rx, 1, 0, a[0], DMR_LCSS_FIRST, out));
+	CHECK(!dmr_emb_rx_push(&rx, 5, 0, NULL, DMR_LCSS_SINGLE, out));
+	CHECK(!dmr_emb_rx_push(&rx, 2, 0, b[1], DMR_LCSS_CONTINUATION, out));
+	CHECK(!dmr_emb_rx_push(&rx, 3, 0, b[2], DMR_LCSS_CONTINUATION, out));
+	CHECK(!dmr_emb_rx_push(&rx, 4, 0, b[3], DMR_LCSS_LAST, out));
+	// With F lost too, only the burst clock distinguishes this sequence from in-order B-E.
+	CHECK(!dmr_emb_rx_push(&rx, 1, 60, a[0], DMR_LCSS_FIRST, out));
+	CHECK(!dmr_emb_rx_push(&rx, 2, 480, b[1], DMR_LCSS_CONTINUATION, out));
+	CHECK(!dmr_emb_rx_push(&rx, 3, 540, b[2], DMR_LCSS_CONTINUATION, out));
+	CHECK(!dmr_emb_rx_push(&rx, 4, 600, b[3], DMR_LCSS_LAST, out));
 }
 
 // Talker alias LCs for a string: 8-bit format (header 6 characters, blocks 7) or 7-bit (7, 8)
@@ -550,7 +573,7 @@ static void check_tx_burst_sequence(unsigned first, uint8_t expect_lc[9], unsign
 		CHECK(a->voice_index == v % 6);
 		CHECK(a->len == 27 && !a->host_crc);
 		CHECK(a->lcss == dmr_emb_lcss(a->voice_index));
-		if (a->voice_index >= 1 && a->voice_index <= 4 && dmr_emb_rx_push(&rx, a->emb, a->lcss, out)) {
+		if (dmr_emb_rx_push(&rx, a->voice_index, a->slot * 30u, a->emb, a->lcss, out)) {
 			CHECK(memcmp(out, expect_lc, 9) == 0);
 			lcs++;
 		}
@@ -751,6 +774,66 @@ static void test_tx_timeout_and_starve(void)
 	dmr_call_ptt(false);
 	run_ms(20);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+}
+
+// The time-out counts permit time, cuts a busy tail, and does not send another A just because the FIFO has room
+static void test_tx_timeout_boundary(void)
+{
+	static const struct {
+		const char *name;
+		uint16_t tot_s, permit_ms, release_ms, tail_ms, term_ms;
+	} cases[] = {
+		{ "released", 15, 0, 14940, 15420, 15330 },
+		{ "permit", 15, 360, 0, 0, 15330 },
+		{ "busy tail", 1, 0, 940, 0, 1290 },
+		{ "queued ahead", 30, 0, 0, 0, 30090 },
+	};
+
+	for (unsigned j = 0; j < sizeof(cases) / sizeof(cases[0]); j++) {
+		dmr_call_config_t c = base_cfg();
+		unsigned limit = cases[j].tot_s * 1000u, late = 0, late_a = 0, term = 0;
+		uint8_t lc[9];
+		unsigned v;
+
+		c.tot_s = cases[j].tot_s;
+		c.permit_hold_ms = cases[j].permit_ms;
+		setup(&c);
+		dmr_call_ptt(true);
+		dmr_call_poll(now);
+		run_ms(c.permit_hold_ms + 10);
+		src.start_ms -= 240;	// prime the encoder to keep the modem FIFO full
+		if (cases[j].release_ms) {
+			run_ms(cases[j].release_ms - c.permit_hold_ms - 10);
+			src.busy = true;
+			dmr_call_ptt(false);
+			if (cases[j].tail_ms) {
+				run_ms(cases[j].tail_ms - cases[j].release_ms);
+				src.busy = false;
+			}
+		}
+		run_ms(limit + 1500 - (now - 1000));
+		for (unsigned i = 0; i < sim.air_count; i++) {
+			const sim_air_t *a = &sim.air[i];
+			unsigned ms = a->slot * 30;
+
+			if (a->kind == DMR_BURST_VOICE && ms >= limit && (a->voice_index == 0 || late_a)) {
+				late++;
+				if (a->voice_index == 0)
+					late_a++;
+			}
+			if (a->kind == DMR_BURST_TERMINATOR_LC)
+				term = ms;
+		}
+		printf("# TOT %s: %u extra voice bursts (%u A), terminator at %u ms, tx_error=%u\n",
+		       cases[j].name, late, late_a, term, V()->tx_error);
+		CHECK(late == 0 && term == cases[j].term_ms && V()->tx_error == DMR_TX_ERR_TIMEOUT);
+		CHECK(V()->phase == (cases[j].release_ms ? DMR_CALL_PHASE_IDLE : DMR_CALL_PHASE_TX_DENIED));
+		CHECK(sim.underflows == 0);
+		mk_lc(lc, 0, TG_TALK, OWN_ID);
+		check_tx_burst_sequence(0, lc, &v);
+		dmr_call_ptt(false);
+		run_ms(20);
+	}
 }
 
 // A valid cease command shall be obeyed (ETSI TS 102 361-2 6.3.4), though the sender may send it only once (6.3.5).
@@ -2028,6 +2111,7 @@ static void test_rmo_drop_under_over(void)
 	c.rmo = true;
 	c.ts = 2;
 	unsigned d0;
+	const unsigned drop_drain_ms = DMR_CALL_TX_DROP_MS + 7 * 60;
 
 	dmr_call_set_tx_listen(true);
 
@@ -2046,7 +2130,35 @@ static void test_rmo_drop_under_over(void)
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
 
-	// It drops 300 ms into the over: ended within DMR_CALL_TX_DROP_MS and a few slots, woken, the voice again
+	// Drop just after A with enough source frames to keep the FIFO full, even as the local slots continue.
+	setup(&c);
+	sim.held_slot_numbers = true;
+	sim.listen_bursts = true;
+	sim.repeater = true;
+	run_ms(180);
+	d0 = rpt_drops();
+	dmr_call_ptt(true);
+	run_ms(10);
+	src.start_ms -= 240;	// prime the encoder backlog
+	src.busy = true;	// a drop must not extend the over for a source tail
+	for (int i = 0; i < 30 && air_of(DMR_BURST_VOICE) == 0; i++)
+		run_ms(10);
+	CHECK(air_of(DMR_BURST_VOICE) == 1);
+	sim.repeater = false;
+	for (int i = 0; i < 80 && air_of(DMR_BURST_TERMINATOR_LC) == 0; i++)
+		run_ms(10);
+	uint8_t lc[9];
+	unsigned drop_voice;
+
+	mk_lc(lc, 0, TG_TALK, OWN_ID);
+	check_tx_burst_sequence(0, lc, &drop_voice);
+	CHECK(drop_voice == 12 && rpt_drops() == d0 + 1 && sim.tx_aborts == 0);
+	printf("# CallTx drop: %u voice bursts, %u terminator, %u modem aborts\n",
+	       drop_voice, air_of(DMR_BURST_TERMINATOR_LC), sim.tx_aborts);
+	dmr_call_ptt(false);
+	run_ms(100);
+
+	// It drops 300 ms into the over: finish the last superframe, wake the repeater, then start voice again.
 	setup(&c);
 	sim.held_slot_numbers = true;
 	sim.listen_bursts = true;
@@ -2060,8 +2172,9 @@ static void test_rmo_drop_under_over(void)
 	sim.repeater = false;
 	run_ms(200);
 	CHECK(rpt_drops() == d0 && sim.tx_aborts == 0);	// not yet: 240 ms
-	run_ms(150);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && sim.tx_ends == 1);	// ended, not aborted
+	for (unsigned t = 200; t < drop_drain_ms && air_of(DMR_BURST_TERMINATOR_LC) == 0; t += 10)
+		run_ms(10);
+	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && air_of(DMR_BURST_TERMINATOR_LC) == 1);
 	run_ms(400);
 	unsigned v = air_of(DMR_BURST_VOICE);
 	CHECK(csbks_on_air() == 1 && sim.repeater);
@@ -2084,8 +2197,8 @@ static void test_rmo_drop_under_over(void)
 	run_ms(300);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && air_of(DMR_BURST_VOICE) > 0);
 	sim.listen_other_cc = true;	// ours down, the neighbor's on
-	run_ms(DMR_CALL_TX_DROP_MS + 110);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_ends == 1);
+	run_ms(drop_drain_ms);
+	CHECK(rpt_drops() == d0 + 1 && air_of(DMR_BURST_TERMINATOR_LC) == 1);
 	dmr_call_ptt(false);
 	run_ms(4000);
 
@@ -2110,7 +2223,9 @@ static void test_rmo_drop_under_over(void)
 		unsigned fr = 0;
 
 		mk_lc(own, 0, TG_TALK, OWN_ID);
-		run_ms(60);	// the wake-up's CSBK out
+		for (unsigned t = 0; t < drop_drain_ms && csbks_on_air() == 0; t += 10)
+			run_ms(10);
+		CHECK(csbks_on_air() == 1);
 		sim.repeater = true;	// up, sending our over's echo before its own idle bursts are heard
 		sim.listen_bursts = false;
 		rx_header(own, 1, 2, DMR_SYNC_BS, false);
@@ -2196,8 +2311,8 @@ static void test_rmo_drop_under_over(void)
 	run_ms(300);
 	sim.repeater = false;
 	sim.free_ticks = true;
-	run_ms(400);
-	CHECK(rpt_drops() == d0 + 1);
+	run_ms(drop_drain_ms);
+	CHECK(rpt_drops() == d0 + 1 && air_of(DMR_BURST_TERMINATOR_LC) == 1);
 	unsigned v0 = air_of(DMR_BURST_VOICE);
 	run_ms(4000);
 	CHECK(csbks_on_air() == 3);	// every wake-up try, none answered
@@ -2451,6 +2566,71 @@ static void test_slot_change_keeps_modem(void)
 	c.cc = (uint8_t)((c.cc + 1) & 0x0F);	// another channel's settings: the modem is told
 	dmr_call_configure(&c);
 	CHECK(sim.configures == n + 1 && sim.cfg.cc == (int8_t)c.cc);
+}
+
+// A new over after a missed header must not play or show as the previous talker.
+static void test_rx_new_over_after_gap(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t alpha[9], bravo[9];
+
+	mk_lc(alpha, 0, TG_TALK, 9997030);
+	mk_lc(bravo, 3, 9997041, 9997031);
+	for (unsigned missed = 2; missed > 0; missed--) {
+		unsigned frame = 1;
+
+		setup(&c);
+		rx_call(alpha, 1, true, 0, 1, false, &frame);
+		CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && V()->caller.src == 9997030 && sink_log.frames == 18);
+		// The old terminator is missed or omitted by a TX timeout. The new header is missed in both cases.
+		run_ms(missed * 60);
+		rx_voice(0, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+		if (V()->state == DMR_CALL_STATE_RX)
+			printf("# Bravo A after %u missing bursts: caller %u -> %u, %u frames played\n",
+			       missed, V()->caller.src, V()->caller.dst, sink_log.frames - 18);
+		CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.frames == 18);
+		rx_call(bravo, 1, false, 1, 1, false, &frame);
+		CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.src == 9997031 &&
+		      V()->caller.dst == 9997041 && V()->caller.late_entry && sink_log.frames == 18);
+	}
+}
+
+// A modem counter stalled by a quiet channel must not hide the wall-time gap between talkers.
+static void test_rx_new_over_after_stalled_counter(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t alpha[9], bravo[9];
+	unsigned frame = 1;
+
+	c.ts = 2;
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(alpha, 0, TG_TALK, 9997030);
+	mk_lc(bravo, 3, 9997041, 9997031);
+	for (unsigned h = 0; h < 3; h++) {
+		rx_header_at(alpha, 1, 2, DMR_SYNC_TS2, false, 90 + 2 * h);
+		run_ms(60);
+	}
+	for (unsigned i = 0; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 96 + 2 * i);
+		run_ms(60);
+	}
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_VOICE && V()->caller.src == 9997030 && sink_log.frames == 18);
+	run_ms(120);	// 180 ms since A's F
+	rx_voice_at(0, 1, 2, DMR_SYNC_TS2, &frame, NULL, false, 108);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.frames == 18);
+	for (unsigned i = 1; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, i == 5 ? bravo : NULL, false,
+			    108 + 2 * i);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.src == 9997031 &&
+	      V()->caller.dst == 9997041 && V()->caller.late_entry && sink_log.frames == 18);
+	CHECK(st.rx_late_entries == 1);
 }
 
 // The modem reports bursts in batches: the call's last voice bursts can come after its terminator. They must not start
@@ -3461,8 +3641,8 @@ static int air_superframe_lcs(uint8_t out[][9], int max)
 	for (unsigned i = 0; i < sim.air_count && n < max; i++) {
 		sim_air_t *a = &sim.air[i];
 
-		if (a->kind == DMR_BURST_VOICE && a->voice_index >= 1 && a->voice_index <= 4 &&
-		    dmr_emb_rx_push(&rx, a->emb, a->lcss, out[n]))
+		if (a->kind == DMR_BURST_VOICE &&
+		    dmr_emb_rx_push(&rx, a->voice_index, a->slot * 30u, a->emb, a->lcss, out[n]))
 			n++;
 	}
 	return n;
@@ -4276,6 +4456,32 @@ static void test_gps_call(void)
 		CHECK(memcmp(got[k], lc, 9) == 0);
 }
 
+static void test_tx_inband_rotation(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_gps_t g = { .err = 1, .lat = 450000000, .lon = -900000000 };
+	uint8_t got[258][9];
+
+	strcpy(c.tx_alias, "Q0TEST A");	// ISO 8-bit: header and block 1, then GPS makes a six-superframe rotation
+	c.tx_alias_format = DMR_TA_ISO8;
+	c.tot_s = 180;
+	setup(&c);
+	dmr_call_set_tx_gps(&g);
+	dmr_call_ptt(true);
+	run_ms(360 * 259);
+	dmr_call_ptt(false);
+	run_ms(1200);
+	int sfs = air_superframe_lcs(got, 258);
+	CHECK(sfs == 258);
+	if (sfs != 258)
+		return;
+	printf("# FLCO SF255=%02X SF256=%02X SF257=%02X SF258=%02X\n", got[254][0], got[255][0], got[256][0], got[257][0]);
+	CHECK(got[254][0] == DMR_FLCO_GROUP_VOICE);
+	CHECK(got[255][0] == DMR_FLCO_TA_BLOCK1);
+	CHECK(got[256][0] == DMR_FLCO_GROUP_VOICE);
+	CHECK(got[257][0] == DMR_FLCO_GPS);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // SFR user (docs/spec/sfr.md 4)
 
@@ -4717,6 +4923,7 @@ int main(void)
 	test_rs129();
 	test_csbk();
 	test_embedded();
+	test_embedded_superframe();
 	test_accept_bad_lc();
 	test_alias();
 	test_tx_call();
@@ -4725,6 +4932,7 @@ int main(void)
 	test_tx_tail_hold();
 	test_tx_permit_hold();
 	test_tx_timeout_and_starve();
+	test_tx_timeout_boundary();
 	test_tx_rc_cease();
 	test_tx_rc_cease_embedded();
 	test_tx_refused();
@@ -4752,6 +4960,8 @@ int main(void)
 	test_rx_filters();
 	test_rx_bad_emb();
 	test_rx_recheck_on_configure();
+	test_rx_new_over_after_gap();
+	test_rx_new_over_after_stalled_counter();
 	test_rx_no_call_after_terminator();
 	test_slot_change_keeps_modem();
 	test_rx_group_callback();
@@ -4778,6 +4988,7 @@ int main(void)
 	test_basic_privacy();
 	test_gps_lc();
 	test_gps_call();
+	test_tx_inband_rotation();
 	test_sfr_user();
 	test_sfr_missed_sync_expires_slot_timing();
 #if CONFIG_SFR_DUALPATH_RX
