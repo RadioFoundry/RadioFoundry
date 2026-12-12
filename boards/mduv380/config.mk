@@ -12,21 +12,23 @@ CONFIG_DISPLAY_INSET_LEFT ?= 2
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
-# The single frequency repeater (about 20 KB with its SNMP tables) is off by default: since P25 trunking and Phase 2
-# came in, the app region holds YSF and the soft modem's receive options (about 22 KB) only without it. A build that
-# wants it turns it on and makes room elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
+# SNMP (about 7 KB) and the single frequency repeater (about 13 KB) are off by default: since P25 trunking and Phase 2
+# came in, the app region holds YSF and the soft modem's receive options (about 22 KB) only without them. A build that
+# wants one turns it on and makes room elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
+CONFIG_SNMP ?= n
 CONFIG_SFR ?= n
 # Stored uncompressed, web control's page and drawing take about 18.5 KB more flash, and with YSF and the soft modem's
 # options the image has less free than that: CONFIG_NET_HTTP_GZIP=n ran 7.2 KB over the app region. So web control
 # goes with the compression: without it the plain status page is built instead
 CONFIG_NET_WEBCTL ?= $(CONFIG_NET_HTTP_GZIP)
-MAXIMAL_VARS := LTO=1 CONFIG_SNMP=n
+MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
 # default, and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios'
-# maximal builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest). SNMP (about
-# 6 KB) follows the IP gateway, so MAXIMAL_VARS above turns it off, for YSF (the default image keeps it)
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH
+# maximal builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP and the SFR
+# repeater, off by default (above), stay out as well: with every other switch on the image runs 8 KB over the app region
+# with them
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP SFR SFR_DUALPATH_RX SFR_CWID
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off

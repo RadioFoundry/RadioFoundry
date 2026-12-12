@@ -247,19 +247,19 @@ The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
 
-### DM-1701 SFR repeater
+### DM-1701 SNMP and the SFR repeater
 
-The default image leaves out the single frequency repeater (the standalone SFR repeater, the hotspot's SFR mode and
-their SNMP tables, about 20 KB): the app region has no room for it beside YSF and P25 trunking. To have it, build it
-in and make room, without YSF or without Spanish (about 29 KB), then install the image with the web flasher
+The default image leaves out SNMP and the single frequency repeater (the standalone SFR repeater and the hotspot's
+SFR mode): the app region has no room for them beside YSF and P25 trunking. To have one of them, build it in and make
+room, without YSF or without Spanish (about 29 KB), then install the image with the web flasher
 ([Installing](02-installing.md)):
 
 ```
 make BOARD=dm1701 CONFIG_SFR=y CONFIG_YSF=n
-make BOARD=dm1701 CONFIG_SFR=y CONFIG_LANG_ES=n
+make BOARD=dm1701 CONFIG_SNMP=y CONFIG_SFR=y CONFIG_LANG_ES=n
 ```
 
-Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's services.
+Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
 
 ### What the DM-1701 lacks
 
@@ -270,7 +270,7 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - APRS receive needs the squelch open: the radio hears packets strong enough to open the squelch, not weaker ones.
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
-- No SFR repeater in the default image ([DM-1701 SFR repeater](#dm-1701-sfr-repeater)).
+- No SNMP and no SFR repeater in the default image ([DM-1701 SNMP and the SFR repeater](#dm-1701-snmp-and-the-sfr-repeater)).
 
 ### Verified on the DM-1701
 
@@ -434,19 +434,19 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 A 160 x 128 color screen, every row visible.
 
-### MD-UV380 SFR repeater
+### MD-UV380 SNMP and the SFR repeater
 
-The default image leaves out the single frequency repeater (the standalone SFR repeater, the hotspot's SFR mode and
-their SNMP tables, about 20 KB): the app region has no room for it beside YSF and P25 trunking. To have it, build it
-in and make room, without YSF or without Spanish (about 29 KB), then install the image with the web flasher
+The default image leaves out SNMP and the single frequency repeater (the standalone SFR repeater and the hotspot's
+SFR mode): the app region has no room for them beside YSF and P25 trunking. To have one of them, build it in and make
+room, without YSF or without Spanish (about 29 KB), then install the image with the web flasher
 ([Installing](02-installing.md)):
 
 ```
 make BOARD=mduv380 CONFIG_SFR=y CONFIG_YSF=n
-make BOARD=mduv380 CONFIG_SFR=y CONFIG_LANG_ES=n
+make BOARD=mduv380 CONFIG_SNMP=y CONFIG_SFR=y CONFIG_LANG_ES=n
 ```
 
-Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's services.
+Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
 
 ### What the MD-UV380 lacks
 
@@ -454,7 +454,7 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - GPS only on the G models. The radio powers the module for 5 s at start-up and hides the GPS features if it hears
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
-- No SFR repeater in the default image ([MD-UV380 SFR repeater](#md-uv380-sfr-repeater)).
+- No SNMP and no SFR repeater in the default image ([MD-UV380 SNMP and the SFR repeater](#md-uv380-snmp-and-the-sfr-repeater)).
 - Nothing is checked on a radio yet: treat every function as untested.
 
 ## Baofeng DM-32UV

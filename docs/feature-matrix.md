@@ -146,7 +146,7 @@ is `tools/bringup.py list --radio <id>`.
 | `tftp_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off |
 | `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | ✕ |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | fail | pass, needs re-run |
-| `snmp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off |
+| `snmp` | not recorded | off | not recorded | not recorded | not recorded | off | pass, needs re-run | partial, needs re-run | off | off |
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | pass | off | off |
 | `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run |
 | `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ |
@@ -242,7 +242,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `TFTP_IDDB` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ |
 | `IDDB_COMPACT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_CONTROL_STATION` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ |
-| `SNMP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ |
+| `SNMP` | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ○ |
 | `SFR` | ● | ○ | ● | ● | ✕ | ○ | ● | ● | … | ● |
 | `SFR_DUALPATH_RX` | ● | ○ | ● | ● | ✕ | ○ | ● | ● | … | ● |
 | `SFR_CWID` | ● | ○ | ● | ● | ✕ | ○ | ● | ● | … | ● |
