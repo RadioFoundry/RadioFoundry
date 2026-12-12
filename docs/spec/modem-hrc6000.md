@@ -325,6 +325,13 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   call's LC played 8 bursts instead of 12.
   The driver captures page 2 at the first report of a quiet period (a status report before any burst is taken, for a
   late entry), else at the first burst.
+  A reception outlasts a receiver restart: one burst taken within 13 ticks of the last goes on with it. An
+  `rx_restart` (a new frequency or a scan step), another color code or repeater setting, and any change of the slot
+  lock end it, so the next burst starts a new one with its own capture and hands over its call's LC again. The call
+  stack ends its call on these changes, so a call still on air across the change (the same call on the new channel,
+  or the slot changed and back mid-call) needs that LC for its late entry (issue 1759). The new reception keeps the
+  ended one's voice burst count when the change came within 13 ticks of a burst taken: the call's LC already in page 2
+  is then taken at the next F, not held back as stale for another superframe.
 - The voice header's LC and the terminator's LC are read at their bursts; during voice, the embedded LC appears in
   page 2 once the chip has assembled it from bursts B-E. Working conclusion from HIL 2026-10-10 (c8c9b23): not yet at
   F's first report (the EMB one): a new LC was first seen there at the second F. So until a reception has its LC the

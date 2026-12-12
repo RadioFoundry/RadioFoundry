@@ -1087,7 +1087,8 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 			hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->stale_lc, sizeof(e->stale_lc));
 		}
 		e->scap_valid = false;
-		e->voice_since_start = 0;
+		e->voice_since_start = (uint32_t)(e->tick - e->heard_tick) <= RX_LOST_TICKS ? e->vss_carry : 0;
+		e->vss_carry = 0;
 		e->cap_tick = e->tick;
 		e->lc_given = false;
 		e->lc_kept = false;
@@ -1174,6 +1175,23 @@ static bool slot_lc_open(const hrc6000_dmr_t *e, int i)
 static void slot_lc_forget(hrc6000_dmr_t *e)
 {
 	memset(e->slot_lc, 0, sizeof(e->slot_lc));
+}
+
+// A new frequency, channel or slot (issue 1759; modem-hrc6000.md 5.2): the core ended its call there, so the next
+// burst starts a new reception that gives its call's LC again. A call heard across the change keeps its burst count,
+// so its LC is taken at the next F as before the change
+static void reception_forget(hrc6000_dmr_t *e)
+{
+	if (lc_in_reception(e)) {	// a channel change can forget twice (slot lock, then CC or frequency)
+		e->vss_carry = e->voice_since_start;
+	}
+	e->heard_any = false;
+	e->scap_valid = false;
+	e->pa_any = false;
+	e->pa_new = false;
+	e->resume_reads = 0;
+	e->lc_given = false;
+	e->lc_kept = false;
 }
 
 // Group or unit voice channel user (FLCO 0 or 3): a call's LC, not an alias or GPS block (the core's dmr_lc_is_voice;
@@ -2502,6 +2520,7 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 	lock(e);
 	if (cfg->cc != e->cfg.cc || cfg->repeater != e->cfg.repeater) {
 		slot_lc_forget(e);	// another channel: its slots carry other calls
+		reception_forget(e);
 	}
 	e->cfg = *cfg;
 	hrc_set_dmr_id(e->dev, cfg->own_id);
@@ -2528,6 +2547,7 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 {
 	lock(e);
 	slot_lc_forget(e);	// a new frequency (or a scan step): its slots carry other calls
+	reception_forget(e);
 	if (e->running) {
 		if (e->tx_state == TXS_IDLE) {
 			do_restart(e, HRC6000_RS_CMD);
@@ -2542,7 +2562,11 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts)
 {
 	lock(e);
+	int8_t was = e->lock_ts;
 	e->lock_ts = ts > 0 && ts <= 2 ? ts : 0;
+	if (e->lock_ts != was) {
+		reception_forget(e);	// a slot locked, opened or moved: the core may have ended its call
+	}
 	unlock(e);
 }
 
