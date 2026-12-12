@@ -42,10 +42,8 @@ uint16_t ui_svc_msg_unread(void)
 	return (uint16_t)(n < 0 ? 0 : n);
 }
 
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
+static void message_copy(ui_msg_t *out)
 {
-	if (!sms_inbox_get(i, &inbox_message))
-		return false;
 	memset(out, 0, sizeof *out);
 	out->src = inbox_message.src;
 	out->group = inbox_message.group;
@@ -54,17 +52,28 @@ bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 	contact_name(inbox_message.src, false, out->name, sizeof out->name);
 	strncpy(out->text, inbox_message.text, UI_MSG_TEXT_MAX);
 	out->text[UI_MSG_TEXT_MAX] = 0;
-	return true;
 }
 
-void ui_svc_msg_read(uint16_t i)
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 {
-	sms_inbox_mark_read(i);
+	if (!sms_inbox_get(i, &inbox_message))
+		return 0;
+	if (out != NULL)
+		message_copy(out);
+	return inbox_message.inboxId;
 }
 
-bool ui_svc_msg_delete(uint16_t i)
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
 {
-	return sms_inbox_delete(i);
+	int i = sms_inbox_find(id, out != NULL ? &inbox_message : NULL, mark_read);
+	if (i >= 0 && out != NULL)
+		message_copy(out);
+	return i;
+}
+
+bool ui_svc_msg_delete(uint16_t id)
+{
+	return sms_inbox_delete_id(id);
 }
 
 bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
@@ -74,9 +83,10 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
 	return sms_send(dst, group, text, !group, DMR_SMS_FORMAT_DEFAULT);
 }
 
-bool ui_svc_msg_reply(uint16_t i, const char *text)
+bool ui_svc_msg_reply(uint16_t id, const char *text)
 {
-	return sms_inbox_get(i, &inbox_message) && sms_send(inbox_message.src, false, text, true, (dmr_sms_format_t)inbox_message.format);
+	return sms_inbox_find(id, &inbox_message, false) >= 0 &&
+	       sms_send(inbox_message.src, false, text, true, (dmr_sms_format_t)inbox_message.format);
 }
 
 static uint32_t check_sent_ms;

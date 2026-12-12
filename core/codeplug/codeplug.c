@@ -662,27 +662,47 @@ static bool builtin_channel(uint16_t number, channel_t *out)
 	return true;
 }
 
-// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x). A radio with fewer levels gets the scale spread over
-// them, so a 2-level radio runs Min and Low at its low level and Mid and above at its high one. Radios with 9 or more
-// levels read it as level n - 1, clamped to the top level
-static uint8_t power_from_byte(uint8_t n)
+// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x). A radio with fewer than POWER_DIRECT_MIN levels gets
+// the scale spread over them, so a 2-level radio runs Min and Low at its low level and Mid and above at its high one.
+// Radios with more read one byte per level, the top level at 9 (High) and down from there: byte n is level
+// n - 1 - (9 - count), clamped to the levels. A level dropped at the bottom or added at the top then keeps what the
+// channels the radio saved transmit, as spreading would not
+#define POWER_DIRECT_MIN	7u
+
+static uint8_t power_spread(uint8_t count, uint8_t n)
 {
-	uint8_t count = board.power_count;
 	uint8_t step = (uint8_t)(n - 1u);
-	if (count == 0 || count >= 9u) {
-		return count != 0 && step >= count ? (uint8_t)(count - 1u) : step;
-	}
 	if (step > 9u) {
 		step = 9u;
 	}
 	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
 }
 
+static uint8_t power_direct(uint8_t count, uint8_t n)
+{
+	uint8_t skip = count < 9u ? (uint8_t)(9u - count) : 0u;
+	uint8_t step = (uint8_t)(n - 1u);
+	step = step > skip ? (uint8_t)(step - skip) : 0u;
+	return step >= count ? (uint8_t)(count - 1u) : step;
+}
+
+static uint8_t power_from_byte(uint8_t n)
+{
+	uint8_t count = board.power_count;
+	if (count == 0) {
+		return (uint8_t)(n - 1u);
+	}
+	return count >= POWER_DIRECT_MIN ? power_direct(count, n) : power_spread(count, n);
+}
+
 static uint8_t power_to_byte(uint8_t level)
 {
 	uint8_t count = board.power_count;
-	if (count < 2u || count >= 9u) {
+	if (count < 2u) {
 		return (uint8_t)(level + 1u);
+	}
+	if (count >= POWER_DIRECT_MIN) {
+		return (uint8_t)(level + 1u + (count < 9u ? 9u - count : 0u));
 	}
 	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
 }
@@ -1110,6 +1130,72 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch)
 	storage_unlock();
 	// The record first: a cut between the two leaves a harmless record
 	return ok && codeplug_tag_after_write(number, ch, action, &tag);
+}
+
+// The power byte as firmware read it before POWER_DIRECT_MIN: spread under 9 levels, one byte per level from 9
+static uint8_t power_from_byte_legacy(uint8_t count, uint8_t n)
+{
+	return count >= 9u ? power_direct(count, n) : power_spread(count, n);
+}
+
+codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
+{
+	uint8_t old = board.power_legacy_count;
+	if (board.power_legacy == NULL || old == 0 || board.power_count == 0 || old == board.power_count ||
+	    (saved_levels != old && saved_levels != 0u)) {
+		return CODEPLUG_MIGRATE_NONE;
+	}
+	storage_lock();
+	uint8_t *buf = storage_buffer_acquire();
+	bool ok = buf != NULL;
+	bool changed = false;
+	uint32_t base = 0;
+	bool loaded = false, patched = false;
+	// Each sector read once and written once with all its channels: a journaled write per channel would cost two erases
+	for (uint16_t n = 1; ok && source == CODEPLUG_OPENFW && n <= channel_max; n++) {
+		if (!is_used(n)) {
+			continue;
+		}
+		uint32_t addr = channel_addr(n) + CH_POWER;
+		uint32_t sec = addr & ~(uint32_t)(STORAGE_SECTOR - 1u);
+		if (!loaded || sec != base) {
+			if (patched) {
+				ok = storage_sector_write(base, buf);
+				changed = changed || ok;
+				patched = false;
+			}
+			base = sec;
+			loaded = true;
+			ok = ok && flash_read(base, buf, STORAGE_SECTOR);
+			if (!ok) {
+				break;
+			}
+		}
+		uint8_t b = buf[addr - base];
+		if (b == 0) {
+			continue;
+		}
+		uint8_t level = board.power_legacy[power_from_byte_legacy(old, b)];
+		if (level >= board.power_count) {
+			level = (uint8_t)(board.power_count - 1u);
+		}
+		if (power_from_byte(b) != level) {
+			buf[addr - base] = power_to_byte(level);
+			patched = true;
+		}
+	}
+	if (ok && patched) {
+		ok = storage_sector_write(base, buf);
+		changed = changed || ok;
+	}
+	if (buf != NULL) {
+		storage_buffer_release();
+	}
+	if (changed) {
+		serial++;
+	}
+	storage_unlock();
+	return ok ? CODEPLUG_MIGRATE_DONE : CODEPLUG_MIGRATE_FAILED;
 }
 
 bool codeplug_base_copy(uint16_t from, uint16_t to)

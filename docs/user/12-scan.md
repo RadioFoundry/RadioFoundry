@@ -139,13 +139,13 @@ interrupt: when the wait ends, the radio goes to it. Change the wait with **Sett
 Turn on **Settings > Talk > Dual watch talk back** (off by default) and **PTT** follows the call. When a call ends on
 the other channel, that channel becomes the selected one ("Talk back on B"), so **PTT** answers there. The 10 s timer
 starts over with each reply and each call there. After it, the selection goes back ("Talking on A"). **#**, **1**, the
-**A/B** key or **Left** / **Right** go back at once. While it is on, the hint row says "# 1 back to A  Back stop".
+**A/B** key, or **Left** / **Right** on a radio without one, go back at once. While it is on, the hint row says "# 1 back to A  Back stop".
 
 <img src="../ux/screens/240x320/home_dual_talk_back.png" width="200" alt="Talk back on B">
 
 ### Talk on B
 
-Press **#**, **1** ("Talk on B"). B is now the selected channel. On a radio with a Left / Right pair, **Right** selects B and **Left** selects A. A press of the **A/B** key
+Press **#**, **1** ("Talk on B"). B is now the selected channel. On a radio with a Left / Right pair and no **A/B** key, **Right** selects B and **Left** selects A. A press of the **A/B** key
 switches, and so does any side key set to **A/B** (Settings > Keys). With dual watch off, the **A/B** key only says "Turn on dual watch first". Hold **PTT** to talk. The watch goes on after you let go.
 
 <img src="../ux/screens/160x120i5/home_dual_on_b.png" width="200" alt="Dual watch Home with B selected">
@@ -176,9 +176,9 @@ radio remembers both. To set a VFO pane's frequency, select it and type the freq
 as you type; **Back** deletes a digit. Press **OK** or **#** to tune. Dual watch continues on the new frequency. With
 no frequency being typed, **#** opens the dual watch actions. Hotspot mode and a codeplug write don't stop dual watch.
 
-The zone keys (**Previous zone** and **Next zone**) move the selected channel to the
-previous or next zone, on the zone's first channel that isn't the other one ("A zone: Simplex"). Dual watch goes on.
-The **Home zone** key moves it to the first zone. If **Up** / **Down** are set to **Zone** (Settings > Keys), they do
+The zone keys (**Previous zone** and **Next zone**, and **Left** / **Right** on a radio with an **A/B** key) move the
+selected channel to the previous or next zone, on the zone's first channel that isn't the other one ("A zone:
+Simplex"). Dual watch goes on. The **Home zone** key moves it to the first zone. If **Up** / **Down** are set to **Zone** (Settings > Keys), they do
 the same, and the knob still steps the channel.
 
 ### Stop it
@@ -198,8 +198,9 @@ the radio is: "Dual watch off: on COUNTY DMR".
 | **#** | The dual watch actions |
 | **\*** | The quick settings of the selected channel |
 | **Up** / **Down**, the knob | The selected channel moves through its zone (VFO: a step) |
-| **A/B** key (a press, or Settings > Keys), **Left** / **Right** | The other channel / A / B. With dual watch off, the **A/B** key says "Turn on dual watch first" |
-| **Previous zone**, **Next zone**, **Home zone** | The selected channel goes to another zone |
+| **A/B** key (a press, or Settings > Keys) | The other channel. With dual watch off, it says "Turn on dual watch first" |
+| **Left** / **Right**, on a radio without an **A/B** key (a side key set to **A/B** in Settings > Keys counts as one) | A / B |
+| **Previous zone**, **Next zone** (**Left** / **Right** with an **A/B** key), **Home zone** | The selected channel goes to another zone |
 | **Monitor** (held) | Opens the squelch on the selected channel. Dual watch waits there until you let go |
 | **Dual watch** key (Settings > Keys), hold the **A/B** key | Starts (with the last B) and stops |
 | **VFO** | The selected channel to the VFO, and back |

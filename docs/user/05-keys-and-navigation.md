@@ -132,6 +132,11 @@ In menus holding **\*** doesn't lock, so a slow press can't lock the keys in the
 **Settings > Key lock > Auto lock** locks the keys by itself after a time without a key press. A radio with only
 side keys (no keypad, no Back key) never locks by itself: nothing could unlock it.
 
+A mobile radio may have no key lock at all, since nothing presses its keys in a pocket and its hand microphone may be
+its only keypad. On such a radio, holding **\*** opens quick settings and holding **#** opens the talk target picker on
+a DMR channel or the caller's actions on any other, and **Settings > Key lock** is dimmed. The
+[radio reference](23-radios.md) says which radios work this way.
+
 <img src="../ux/screens/160x120i5/home_locked.png" width="200" alt="Home with the keys locked">
 
 ## Toasts and banners

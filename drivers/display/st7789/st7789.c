@@ -184,6 +184,10 @@ void st7789_write_window_indexed(const st7789_t *p, const uint8_t *fb, const uin
 	window(p, x, (uint16_t)(y + y0), (uint16_t)(x + w), (uint16_t)(y + y1));
 	for (uint32_t r = y0; r < y1; r++) {
 		const uint8_t *row = fb + r * stride;
+		if (b->pixels4 != NULL) {
+			b->pixels4(row, palette, w);
+			continue;
+		}
 		for (uint32_t i = 0; i < w; i++) {
 			line[i] = palette[(row[i >> 1] >> ((i & 1u) ? 0 : 4)) & 0x0Fu];
 		}
