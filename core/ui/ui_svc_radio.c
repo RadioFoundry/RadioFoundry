@@ -182,7 +182,7 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 	return radio_ysf_wx_room(i, out);
 }
 
-bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan)
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 {
 	radio_ysf_settings_t s;
 
@@ -192,10 +192,12 @@ bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan)
 	if (chan == 0) {
 		s.tx_dgid = tx;
 		s.rx_dgid = rx;
+		s.tx_vw = vw;
 	} else {
 		s.temp_chan = chan;
 		s.temp_tx_dgid = tx;
 		s.temp_rx_dgid = rx;
+		s.temp_tx_vw = vw;
 	}
 	radio_req_ysf_settings(&s);
 	return true;
@@ -385,6 +387,16 @@ bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 		out->active = out->heard = v->state == RS_RX;
 		out->rssi_dbm = v->rssi_dbm;
 		out->dmr = v->ch.mode == RADIO_MODE_DMR;
+#if CONFIG_YSF
+		if (v->ch.mode == RADIO_MODE_YSF && v->state == RS_RX && v->ysf.src[0]) {
+			out->ysf = true;
+			out->ysf_sub = radio_ysf_sub(&v->ysf);
+			strncpy(out->src_name, v->ysf.src, sizeof out->src_name - 1);
+			out->gps_range = v->ysf.gps_range;
+			out->gps_dist_m = v->ysf.gps_dist_m;
+			out->gps_bearing = v->ysf.gps_bearing;
+		}
+#endif
 #if CONFIG_DMR
 		if (out->dmr) {
 			out->active = out->heard = v->state == RS_RX && v->dmr.state == RDMR_RX;

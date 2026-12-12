@@ -114,9 +114,9 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from);
 void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak);
 // The callsign YSF sends: the codeplug's YSF record; "" = none (PTT refused)
 void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]);
-// Set the DG-IDs (0-99; receive 0 hears every one): in the VFO (chan 0) they stay; on stored channel chan they last
-// until another channel is taken (radio_ysf_settings_t.temp_chan). False: out of range
-bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan);
+// Set the DG-IDs (0-99; receive 0 hears every one) and whether we send VW (else DN): in the VFO (chan 0) they stay;
+// on stored channel chan they last until another channel is taken (radio_ysf_settings_t.temp_chan). False: out of range
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan);
 // Rooms (docs/spec/ysf.md 9): send a command (radio_req_ysf_wx; false: not on a YSF channel), the node's state, a
 // room of the page held
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
@@ -183,6 +183,11 @@ typedef struct {
 	int16_t rssi_dbm;
 	uint32_t src, dst;
 	char src_name[24];
+	bool ysf;		// src_name is a YSF callsign
+	uint8_t ysf_sub;	// ... what the call is (RADIO_YSF_SUB_*)
+	bool gps_range;
+	uint32_t gps_dist_m;
+	uint16_t gps_bearing;
 } ui_dual_rx_t;
 bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
@@ -492,6 +497,9 @@ typedef enum {
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
 	UI_SET_HANDSET_SPK,
+	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
+	// service's, as UI_SET_POS_DMR_CALLS)
+	UI_SET_POS_YSF_CALLS,
 	UI_SET_COUNT
 } ui_setting_t;
 

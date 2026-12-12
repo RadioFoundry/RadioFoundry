@@ -378,7 +378,7 @@
 #define AUDIO_MUX_BUILT			(CONFIG_NET_USRP || (CONFIG_APRS_RX && RFOUNDRY_APRS_TAP))
 // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
 // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
-// board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+// board's provider behind board.air), IMBE the full-rate voice codec, MBE the MBE core it sits on (core/mbe).
 // AIR_RAW: bench access to raw symbols over the debug link
 #ifndef CONFIG_P25
 #define CONFIG_P25			0
@@ -390,7 +390,7 @@
 #ifndef CONFIG_NXDN_SCRAMBLER
 #define CONFIG_NXDN_SCRAMBLER		0
 #endif
-// YSF (C4FM) DN voice (core/ysf, docs/spec/ysf.md)
+// YSF (C4FM) voice, DN and VW (core/ysf, docs/spec/ysf.md)
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
 #endif
@@ -414,7 +414,7 @@
 #define CONFIG_AIR_RX_ADAPT		0
 #endif
 #ifndef CONFIG_IMBE
-#define CONFIG_IMBE			CONFIG_P25
+#define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF)
 #endif
 // The 2400 bit/s MBE voice codec (core/mbe/mbe2400.h), compatible with D-STAR's voice frames; MBE is on with it too
 #ifndef CONFIG_MBE2400
@@ -494,9 +494,9 @@
 					 CONFIG_APRS_DMR)
 #endif
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
-// everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
+// everything that reports our position (DMR GPS Info, LRRP, APRS, YSF), so each works without the others
 #ifndef CONFIG_POSITION
-#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS)
+#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS || CONFIG_YSF)
 #endif
 // ... and its host source: NMEA from a computer comes in through APRS's host link and debug link command only
 #define CONFIG_POSITION_HOST		CONFIG_APRS

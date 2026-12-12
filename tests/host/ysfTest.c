@@ -173,6 +173,8 @@ typedef struct {
 	ysf_call_t call;
 	uint8_t voice[VMAX][YSF_VOICE_BYTES];
 	uint16_t nvoice;
+	uint8_t vw[VMAX][YSF_VW_BYTES];
+	uint16_t nvw, vw_errs;
 } sink_t;
 
 static void s_start(const ysf_call_t *c, void *ctx) { sink_t *x = ctx; x->starts++; x->call = *c; }
@@ -188,7 +190,15 @@ static void s_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
 static ysf_wx_t wx_got;
 static uint8_t wx_n;
 static void s_wx(const ysf_wx_t *w, void *ctx) { (void)ctx; wx_got = *w; wx_n++; }
-static const ysf_call_sink_t call_sink = { s_start, s_update, s_voice, s_end, s_wx };
+static void s_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx)
+{
+	sink_t *x = ctx;
+
+	x->vw_errs += errs & 15;
+	if (x->nvw < VMAX)
+		memcpy(x->vw[x->nvw++], v, YSF_VW_BYTES);
+}
+static const ysf_call_sink_t call_sink = { s_start, s_update, s_voice, s_vw, s_end, s_wx };
 
 static void voice_frame(uint8_t v[YSF_VOICE_BYTES])
 {
@@ -263,6 +273,187 @@ static void testCallThroughFramer(void)
 	CHECK(!memcmp(d, "N0CALL    ", 10), "FN 1: source");
 	ysf_dch_content(&id, 5, d);
 	CHECK(!memcmp(d, "     K7Q2Z", 10), "FN 5: remarks with the radio ID");
+}
+
+// ── A position in a DN call ──
+// Frames first..last of a DN call's cycle from src into c, with a position or not. lost: an FN whose DCH does not decode
+static void pos_frames(ysf_call_rx_t *c, const char *src, bool pos, uint8_t first, uint8_t last, int8_t lost)
+{
+	uint8_t frame[YSF_FRAME_BYTES], dch[8][YSF_DCH_BYTES], m[YSF_POS_BYTES];
+	ysf_tx_id_t id = { .radio_id = "K7Q2Z" };
+
+	strcpy(id.callsign, src);
+	for (uint8_t fn = 0; fn < 8; fn++)
+		ysf_dch_content(&id, fn, dch[fn]);
+	if (pos) {
+		ysf_pos_put(522345000, 210000000, 1, m);
+		memcpy(dch[6], m, YSF_DCH_BYTES);
+		memcpy(dch[7], m + YSF_DCH_BYTES, YSF_DCH_BYTES);
+	}
+	for (uint8_t fn = first; fn <= last; fn++) {
+		ysf_rx_frame_t rf = { .fich = { .fi = YSF_FI_COMMS, .cs = 2, .cm = 1, .fn = fn, .ft = pos ? 7 : 6,
+						.dt = YSF_DT_VD2 }, .hard = frame };
+
+		memset(frame, 0, sizeof frame);
+		ysf_frame_begin(frame);
+		ysf_fich_put(frame, &rf.fich);
+		ysf_dch_put(frame, dch[fn]);
+		if (fn == lost)
+			for (uint8_t k = 30; k < sizeof frame; k++)
+				frame[k] = (uint8_t)rng();
+		c->rx.frame(&rf, c->rx.ctx);
+	}
+}
+
+// A position is its caller's only: calls that follow each other with the terminator and the header between them lost
+static void testPosCallers(void)
+{
+	static const ysf_call_sink_t none = { 0 };
+	static ysf_call_rx_t c;
+
+	ysf_call_rx_init(&c, &none, NULL);
+	pos_frames(&c, "N1AAA", true, 0, 7, -1);
+	CHECK(c.call.has_pos && !strcmp(c.call.src, "N1AAA"), "the first caller's position");
+	pos_frames(&c, "N1AAA", true, 0, 7, 1);
+	CHECK(c.call.has_pos, "the same caller's next cycle, FN 1 lost: the position stays");
+	pos_frames(&c, "N2BBB", false, 0, 6, -1);
+	CHECK(c.stats.calls == 1 && !strcmp(c.call.src, "N2BBB") && !c.call.has_pos, "the next caller, without one, has none");
+	pos_frames(&c, "N3CCC", true, 0, 7, 1);
+	CHECK(!strcmp(c.call.src, "N2BBB") && !c.call.has_pos, "a message whose cycle named nobody is nobody's");
+	pos_frames(&c, "N3CCC", true, 0, 7, -1);
+	CHECK(!strcmp(c.call.src, "N3CCC") && c.call.has_pos, "the next cycle names its caller: theirs");
+	// Joined at FN 5: whose the message is isn't known before the next cycle
+	ysf_call_rx_init(&c, &none, NULL);
+	pos_frames(&c, "N1AAA", true, 5, 7, -1);
+	CHECK(!c.call.has_pos && c.call.src[0] == '\0', "joined late: no position before the caller's name");
+	pos_frames(&c, "N1AAA", true, 0, 7, -1);
+	CHECK(c.call.has_pos, "and with the name, the position");
+}
+
+static void testPos(void)
+{
+	// ysf-app.md 3's example: 52.2345 N, 0.5 W
+	static const uint8_t ex[YSF_POS_BYTES] = { 0x01, 0x22, 0x62, 0x5F, 0x27, 0x55, 0x32, 0x51, 0x54, 0x50, 0x57, 0x76,
+						   0x3A, 0x1C, 0x6C, 0x20, 0x1C, 0x20, 0x03, 0x75 };
+	static const int32_t lons[] = { 0, 5000000, 95000000, 99999000, 100000000, 999999000, 1000000000, 1055000000,
+					1099999000, 1100000000, 1799998000 };
+	uint8_t m[YSF_POS_BYTES];
+	int32_t la, lo;
+
+	CHECK(ysf_pos_get(ex, &la, &lo) && la == 522345000 && lo == -5000000, "the example reads %d %d", la, lo);
+	ysf_pos_put(522345000, -5000000, 1, m);
+	// The same but for the model byte, and so the sum
+	CHECK(m[4] == 0x2B && m[19] == 0x79, "model %02X, sum %02X", m[4], m[19]);
+	m[4] = ex[4];
+	m[19] = ex[19];
+	CHECK(!memcmp(m, ex, sizeof ex), "the example is written as it is");
+	for (uint8_t i = 0; i < sizeof lons / sizeof lons[0]; i++)
+		for (int8_t k = 0; k < 4; k++) {
+			int32_t a = k & 1 ? -335678000 : 899999000, b = k & 2 ? -lons[i] : lons[i];
+
+			ysf_pos_put(a, b, 7, m);
+			la = lo = 0;
+			CHECK(m[0] == 7 && ysf_pos_get(m, &la, &lo), "%d %d is whole", a, b);
+			// 0.01 minute is 1667 units, rounded: at most half off
+			CHECK(abs(la - a) <= 850 && abs(lo - b) <= 850, "%d %d reads %d %d", a, b, la, lo);
+		}
+	ysf_pos_put(900000000, 1800000000, 1, m);
+	CHECK(ysf_pos_get(m, &la, &lo) && la == 900000000 && lo > 1799990000, "the ends of the range: %d %d", la, lo);
+	ysf_pos_put(-900000000, -1800000000, 1, m);
+	CHECK(ysf_pos_get(m, &la, &lo) && la == -900000000 && lo < -1799990000, "and the other ends: %d %d", la, lo);
+	// What isn't a position, whole or in range
+	for (uint8_t i = 0; i < YSF_POS_BYTES; i++) {
+		memcpy(m, ex, sizeof m);
+		m[i] ^= 0x01;
+		CHECK(!ysf_pos_get(m, &la, &lo), "byte %u wrong is refused", i);
+	}
+	static const struct { uint8_t at, v; } bad[] = { { 7, '6' }, { 5, 0x4C }, { 11, 27 }, { 13, 28 + 100 }, { 2, 0x61 }, { 5, 0x59 } };	// (the last: 92 degrees)
+
+	for (uint8_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		memcpy(m, ex, sizeof m);
+		m[19] = (uint8_t)(m[19] + bad[i].v - m[bad[i].at]);
+		m[bad[i].at] = bad[i].v;
+		CHECK(!ysf_pos_get(m, &la, &lo), "byte %u = %02X is refused", bad[i].at, bad[i].v);
+	}
+	memset(m, 0xFF, sizeof m);
+	CHECK(!ysf_pos_get(m, &la, &lo), "noise is refused");
+
+	// A call with a position: FT 7, FN 0 to 7, heard at the second message of the two cycles too
+	static ysf_call_rx_t rx;
+	static ysf_call_tx_t tx;
+	static sink_t s;
+	static air_framer_t fr;
+	static uint8_t fbuf[YSF_FRAME_BYTES];
+	static ysf_fec_work_t w;
+	uint8_t v[YSF_VOICE_BYTES], chunk[36], cut[YSF_FRAME_BYTES];
+
+	for (int8_t lose = -1; lose < 8; lose++) {
+		// lose: -1 all heard, 6 or 7 that FN of the first cycle not (the second brings it)
+		ysf_tx_id_t id = { .callsign = "N0CALL", .radio_id = "K7Q2Z", .has_pos = true, .lat = 522345000, .lon = -5000000 };
+		uint16_t nv = 0, first, frames = 0, with_ft7 = 0;
+		uint8_t seq0 = tx.pos_seq, at = 0;
+		bool early = false;
+
+		if (lose >= 0 && lose < 6)
+			continue;
+		memset(&s, 0, sizeof s);
+		ysf_call_rx_init(&rx, &call_sink, &s);
+		air_framer_init(&fr, &ysf_air_mode, &rx.rx, fbuf, NULL, YSF_FRAME_SYMS);
+		ysf_call_tx_begin(&tx, &id);
+		while (!ysf_call_tx_done(&tx)) {
+			uint16_t n = ysf_call_tx_ready(&tx, &first);
+			air_chunk_t c = { .sync_at = -1 };
+
+			if (!n) {
+				voice_frame(v);
+				if (nv++ < 80)
+					ysf_call_tx_voice(&tx, v);
+				else
+					ysf_call_tx_end(&tx, v);
+				continue;
+			}
+			if (n > 144)
+				n = 144;
+			if (first == 0) {
+				ysf_fich_t f;
+
+				frames++;
+				memcpy(cut, ysf_call_tx_syms(&tx), sizeof cut);
+				if (frames > 1 && ysf_fich_get(cut, NULL, &w, &f) >= 0 && f.fi == YSF_FI_COMMS) {
+					at = f.fn;
+					with_ft7 = (uint16_t)(with_ft7 + (f.ft == YSF_FT_DN_POS));
+				} else {
+					at = 0xFF;
+				}
+			}
+			memset(chunk, 0, sizeof chunk);
+			air_syms_copy(chunk, 0, ysf_call_tx_syms(&tx), first, n);
+			// the lost frame's payload as noise past its FICH (its DCH fails)
+			if (at == (uint8_t)lose && frames <= 10 && first >= 144)
+				for (uint8_t k = 0; k < sizeof chunk; k++)
+					chunk[k] = (uint8_t)rng();
+			c.nsyms = n;
+			c.hard = chunk;
+			air_framer_rx(&fr, &c);
+			ysf_call_tx_sent(&tx, n);
+			if (frames == 11 && s.call.has_pos)
+				early = true;	// the first cycle's message was whole
+		}
+		CHECK(with_ft7 == 16, "every communications frame has FT 7: %u", with_ft7);
+		CHECK(tx.pos_seq == (uint8_t)(seq0 + 2), "two messages, counted on: %u", tx.pos_seq);
+		CHECK(early == (lose < 0), "FN %d lost: the first message %s", lose, early ? "heard" : "not heard");
+		CHECK(s.call.has_pos && s.call.lat == 522345000 && s.call.lon == -5000000, "the position heard: %d %d",
+		      s.call.lat, s.call.lon);
+		CHECK(!strcmp(s.call.src, "N0CALL") && !strcmp(s.call.src_id, "K7Q2Z"), "the fields too");
+	}
+	{
+		ysf_tx_id_t id = { .callsign = "N0CALL", .radio_id = "K7Q2Z" };
+		uint8_t d[YSF_DCH_BYTES];
+
+		ysf_dch_content(&id, 6, d);
+		CHECK(d[2] == 0x61, "FN 6 without a position is the fixed block");
+	}
+	testPosCallers();
 }
 
 // ── Two engines on two providers, each other's far end. A chunk is 30 ms of symbols ──
@@ -383,7 +574,7 @@ PROVIDER(1)
 typedef struct {
 	ysf_engine_t e;
 	sink_t s;
-	uint8_t enc[VMAX][YSF_VOICE_BYTES];
+	uint8_t enc[VMAX][YSF_VW_BYTES];	// (the larger of the two kinds)
 	uint16_t enc_made, enc_taken;
 } radio_t;
 static radio_t r[2];
@@ -393,20 +584,22 @@ static void h_start(const ysf_call_t *c, void *ctx) { s_start(c, &((radio_t *)ct
 static void h_update(const ysf_call_t *c, void *ctx) { s_update(c, &((radio_t *)ctx)->s); }
 static void h_end(void *ctx) { s_end(&((radio_t *)ctx)->s); }
 static void h_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx) { s_voice(v, &((radio_t *)ctx)->s); }
-static bool h_tx_voice(uint8_t v[YSF_VOICE_BYTES], void *ctx)
+static void h_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx) { s_vw(v, errs, &((radio_t *)ctx)->s); }
+static bool h_tx_voice(uint8_t *v, void *ctx)
 {
 	radio_t *x = ctx;
 
 	if (x->enc_taken == x->enc_made)
 		return false;
-	memcpy(v, x->enc[x->enc_taken++], YSF_VOICE_BYTES);
+	memcpy(v, x->enc[x->enc_taken++], x->e.cfg.tx.vw ? YSF_VW_BYTES : YSF_VOICE_BYTES);
 	return true;
 }
-static const ysf_engine_hooks_t hooks = { h_start, h_update, h_voice, h_end, h_tx_voice, NULL };
+static const uint8_t silence_vw[YSF_VW_BYTES] = { 0xD8 };
+static const ysf_engine_hooks_t hooks = { h_start, h_update, h_voice, h_vw, h_end, h_tx_voice, NULL };
 
 static ysf_engine_cfg_t cfg_for(uint8_t i, uint8_t rx_dgid, uint8_t tx_dgid)
 {
-	ysf_engine_cfg_t c = { .rx_dgid = rx_dgid, .silence = silence };
+	ysf_engine_cfg_t c = { .rx_dgid = rx_dgid, .silence = silence, .silence_vw = silence_vw };
 
 	snprintf(c.tx.callsign, sizeof c.tx.callsign, i ? "N1ABC" : "N0CALL");
 	snprintf(c.tx.radio_id, sizeof c.tx.radio_id, i ? "AB123" : "K7Q2Z");
@@ -428,6 +621,19 @@ static void steps(uint16_t n)
 	}
 }
 
+// Radio 0's encoder makes a frame: of the DMR side's voice path, or a full-rate one
+static void made_frame(void)
+{
+	uint8_t *v = r[0].enc[r[0].enc_made++];
+
+	if (!r[0].e.cfg.tx.vw) {
+		voice_frame(v);
+		return;
+	}
+	for (uint8_t i = 0; i < YSF_VW_BYTES; i++)
+		v[i] = (uint8_t)rng();
+}
+
 // Radio 0 transmits: n chunk periods with the key down (the encoder makes 3 frames per 2 periods, none in
 // stall_from..stall_to), then lets go and runs until the air is quiet. Returns the periods it took
 static uint16_t over(uint16_t n_key, uint16_t stall_from, uint16_t stall_to)
@@ -443,7 +649,7 @@ static uint16_t over(uint16_t n_key, uint16_t stall_from, uint16_t stall_to)
 			ysf_engine_tx_stop(&r[0].e);
 		if (n < n_key && !(n >= stall_from && n < stall_to)) {
 			for (uint8_t k = (uint8_t)(1 + (n & 1)); k && r[0].enc_made < VMAX; k--)
-				voice_frame(r[0].enc[r[0].enc_made++]);
+				made_frame();
 		}
 		steps(1);
 		if (ysf_engine_tx_state(&r[0].e) == AIR_TX_DONE) {
@@ -581,6 +787,185 @@ static void testEngines(void)
 	CHECK(!ysf_engine_tx_prepare(&r[0].e), "inhibited: refused");
 	ysf_engine_end(&r[0].e);
 	ysf_engine_end(&r[1].e);
+}
+
+// ── VW (ysf.md 3.5, 4.1) ──
+static void hex_bytes(const char *h, uint8_t *out)
+{
+	for (; *h; h += 2)
+		sscanf(h, "%2hhx", out++);
+}
+
+// The channels against ysf-air.md 12's made-up vectors, and errors
+static void testVwChannels(void)
+{
+	static const struct { const char *in, *air; } V[2] = {
+		{ "101112131415161718191a", "4e60b648e04434367ee14e3a7f97bbdd8ce9" },
+		{ "5a3c96f00f69c3a5817e42", "0b8114f8cc43667db22fb6de15e4818b147d" },
+	};
+	uint8_t frame[YSF_FRAME_BYTES], in[YSF_VW_BYTES], air[45], out[YSF_CSD_BYTES];
+	ysf_fec_work_t w;
+
+	memset(frame, 0xFF, sizeof frame);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
+		hex_bytes(V[n & 1].in, in);
+		hex_bytes(V[n & 1].air, air);
+		ysf_vw_put(frame, n, in);
+		CHECK(!memcmp(frame + 30 + 18 * n, air, 18), "VW frame %u on air", n);
+	}
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
+		hex_bytes(V[n & 1].in, in);
+		CHECK(ysf_vw_get(frame, n, out) == 0 && !memcmp(in, out, YSF_VW_BYTES), "VW frame %u back", n);
+		// Three errors far apart on air: in different words
+		frame[30 + 18 * n] ^= 0x80;
+		frame[30 + 18 * n + 6] ^= 0x10;
+		frame[30 + 18 * n + 12] ^= 0x02;
+		CHECK((ysf_vw_get(frame, n, out) & 15) == 3 && !memcmp(in, out, YSF_VW_BYTES), "VW frame %u, three errors", n);
+	}
+	uint8_t csd3[YSF_CSD_BYTES];
+	ysf_tx_id_t id = { .callsign = "N0CALL", .radio_id = "ABCDE" };
+
+	ysf_csd3(&id, csd3);
+	CHECK(!memcmp(csd3, "               ABCDE", YSF_CSD_BYTES), "CSD3's content");
+	memset(frame, 0xFF, sizeof frame);
+	ysf_csd3_put(frame, csd3);
+	hex_bytes("df2363cd11607f1c859da85aba435f1014be7c5ff77fb821fbf2c63dc0ab84251e4439641373c273fbd5891330", air);
+	CHECK(!memcmp(frame + 30, air, 45), "CSD3 on air");
+	for (uint8_t i = 0; i < 9; i++)
+		CHECK(frame[75 + i] == 0, "the pad");
+	CHECK(frame[84] == 0xFF && frame[29] == 0xFF, "nothing else touched");
+	frame[31] ^= 0x40;
+	frame[60] ^= 0x01;
+	CHECK(ysf_csd3_get(frame, NULL, &w, out) >= 0 && !memcmp(out, csd3, sizeof out), "CSD3 back, two errors");
+}
+
+// The full-rate frames heard against those made, silence (filler) left out. Returns those wrong or out of order
+static uint16_t vw_order(const radio_t *rx, const radio_t *tx, uint16_t *first)
+{
+	uint16_t bad = 0, k = 0, i = 0;
+
+	while (i < rx->s.nvw && !memcmp(rx->s.vw[i], silence_vw, YSF_VW_BYTES))
+		i++;
+	while (k < tx->enc_made && i < rx->s.nvw && memcmp(rx->s.vw[i], tx->enc[k], YSF_VW_BYTES))
+		k++;
+	*first = k;
+	for (; i < rx->s.nvw; i++) {
+		if (!memcmp(rx->s.vw[i], silence_vw, YSF_VW_BYTES))
+			continue;
+		if (k >= tx->enc_made || memcmp(rx->s.vw[i], tx->enc[k++], YSF_VW_BYTES))
+			bad++;
+	}
+	return bad;
+}
+
+static void testVwEngines(void)
+{
+	ysf_engine_cfg_t c0 = cfg_for(0, 0, 12), c1 = cfg_for(1, 0, 0);
+	ysf_engine_view_t v;
+	uint16_t n, first;
+
+	c0.tx.vw = true;
+	begin(0, &c0);
+	begin(1, &c1);		// (the receiver's own DN / VW doesn't matter)
+	over(100, 1000, 1000);
+	ysf_engine_view(&r[1].e, &v);
+	CHECK(prov[0].underruns == 0 && r[0].e.av.session.stats.tx_underruns == 0, "VW: no underrun");
+	CHECK(r[1].s.starts == 1 && r[1].s.ends == 1 && !r[1].s.call.late && v.rx.dt == YSF_DT_VW && v.rx.dgid == 12 &&
+	      !strcmp(v.rx.src, "N0CALL") && !strcmp(v.rx.src_id, "K7Q2Z"), "VW: one call: starts %u src '%s' '%s'",
+	      r[1].s.starts, v.rx.src, v.rx.src_id);
+	CHECK(r[1].s.nvoice == 0 && vw_order(&r[1], &r[0], &first) == 0 && first == 0 && r[1].s.nvw % 5 == 2 &&
+	      r[1].s.nvw + YSF_VW_CSD3_SLOTS >= r[0].enc_made && r[1].s.vw_errs == 0, "VW: voice in order: heard %u made %u first %u", r[1].s.nvw,
+	      r[0].enc_made, first);
+	CHECK(r[1].e.rx.stats.csd_fail == 0 && r[1].e.rx.stats.dch_fail == 0, "VW: no channel failed");
+
+	// Late entry: the voice at once, the callsign at the terminator
+	begin(0, &c0);
+	begin(1, &c1);
+	prov[1].deaf = true;
+	CHECK(ysf_engine_tx_prepare(&r[0].e), "prime");
+	prov[0].keyed = true;
+	CHECK(ysf_engine_tx_go(&r[0].e), "go");
+	for (n = 0; n < 400; n++) {
+		if (n == 20)
+			prov[1].deaf = false;
+		if (n == 119) {
+			ysf_engine_view(&r[1].e, &v);
+			CHECK(v.rx_active && v.rx_played && v.rx.src[0] == '\0' && v.rx.src_id[0] == '\0' && r[1].s.nvw > 20,
+			      "VW late: played, nameless: '%s', %u frames", v.rx.src, r[1].s.nvw);
+		}
+		if (n == 120)
+			ysf_engine_tx_stop(&r[0].e);
+		if (n < 120)
+			for (uint8_t k = (uint8_t)(1 + (n & 1)); k && r[0].enc_made < VMAX; k--)
+				made_frame();
+		steps(1);
+		if (ysf_engine_tx_state(&r[0].e) == AIR_TX_DONE) {
+			prov[0].keyed = false;
+			ysf_engine_tx_clear(&r[0].e);
+			break;
+		}
+	}
+	steps(20);
+	ysf_engine_view(&r[1].e, &v);
+	CHECK(r[1].s.starts == 1 && r[1].s.ends == 1 && v.rx.late && !v.rx_active && !strcmp(v.rx.src, "N0CALL") &&
+	      !strcmp(v.rx.src_id, "K7Q2Z"), "VW late: the terminator names the caller: '%s'", v.rx.src);
+	CHECK(vw_order(&r[1], &r[0], &first) == 0 && first > 0, "VW late: voice in order from %u", first);
+
+	// Let go before a voice frame is in: the header, then the terminator
+	begin(0, &c0);
+	begin(1, &c1);
+	over(0, 0, 0);
+	CHECK(r[1].s.starts == 1 && r[1].s.ends == 1 && r[1].s.nvw == 0, "VW: no voice: %u frames", r[1].s.nvw);
+
+	// A receiver without the full-rate vocoder: seen, not played
+	ysf_engine_hooks_t no_vw = hooks;
+	no_vw.rx_vw = NULL;
+	begin(0, &c0);
+	memset(&r[1], 0, sizeof r[1]);
+	CHECK(ysf_engine_begin(&r[1].e, &air1, &c1, &no_vw, &r[1]), "begins");
+	over(40, 1000, 1000);
+	ysf_engine_view(&r[1].e, &v);
+	CHECK(r[1].s.starts == 0 && r[1].s.nvw == 0 && v.rx_calls == 1 && v.rx.dt == YSF_DT_VW, "no vocoder: seen, not played");
+	ysf_engine_end(&r[0].e);
+	ysf_engine_end(&r[1].e);
+}
+
+// The transmitter's FICH by frame, and frames whose FICH is lost: CSD3's place only right after the header
+static void testVwPattern(void)
+{
+	static ysf_call_tx_t tx;
+	static ysf_call_rx_t rx;
+	static sink_t s;
+	ysf_tx_id_t id = { .callsign = "N0CALL", .radio_id = "K7Q2Z", .vw = true };
+	static const struct { uint8_t fi, fn, ft; } WANT[6] = { { 0, 0, 0 }, { 1, 0, 1 }, { 1, 1, 1 }, { 1, 0, 0 }, { 1, 0, 0 }, { 2, 0, 0 } };
+	ysf_fec_work_t w;
+	uint8_t v[YSF_VW_BYTES] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+	uint16_t first;
+
+	for (uint8_t lose = 0; lose < 2; lose++) {
+		memset(&s, 0, sizeof s);
+		ysf_call_rx_init(&rx, &call_sink, &s);
+		ysf_call_tx_begin(&tx, &id);
+		ysf_call_tx_sent(&tx, YSF_FRAME_SYMS);		// the preamble
+		for (uint8_t k = 0; k < 6; k++) {
+			ysf_rx_frame_t rf = { .hard = ysf_call_tx_syms(&tx) };
+
+			while (ysf_call_tx_wants_voice(&tx))
+				CHECK(ysf_call_tx_voice(&tx, v), "taken");
+			CHECK(ysf_call_tx_ready(&tx, &first) == YSF_FRAME_SYMS, "frame %u whole", k);
+			CHECK(ysf_fich_get(tx.frame, NULL, &w, &rf.fich) == 0 && rf.fich.fi == WANT[k].fi && rf.fich.fn == WANT[k].fn &&
+			      rf.fich.ft == WANT[k].ft && rf.fich.dt == YSF_DT_VW && rf.fich.cm == 1 && rf.fich.cs == 2,
+			      "frame %u: FI %u FN %u FT %u", k, rf.fich.fi, rf.fich.fn, rf.fich.ft);
+			if (lose && k >= 1 && k <= 3)
+				rf.fich_errs = -1;
+			rx.rx.frame(&rf, &rx);
+			if (k == 4)
+				ysf_call_tx_end(&tx, silence_vw);
+			ysf_call_tx_sent(&tx, YSF_FRAME_SYMS);
+		}
+		CHECK(s.nvw == 17 && s.vw_errs == 0 && !strcmp(s.call.src_id, "K7Q2Z"), "lose %u: %u voice frames, '%s'", lose, s.nvw,
+		      s.call.src_id);
+	}
 }
 
 // ── A call with a position (FT 7): frames without their FICH are placed by its own cycle; a radio ID with lower case ──
@@ -781,6 +1166,7 @@ static void testRooms(void)
 	uint8_t cmd[YSF_WX_CMD_MAX];
 	uint8_t n;
 	uint16_t len;
+	uint32_t held, fails;
 
 	// Commands, byte for byte
 	// As a commercial portable sends them (an off-air recording; its sequence byte counts, ours stays 0)
@@ -856,10 +1242,14 @@ static void testRooms(void)
 	      "list: n %u kind %u rooms %u total %u", wx_n, wx_got.kind, wx_got.rooms, wx_got.rooms_total);
 	CHECK(!strcmp(wx_got.room[0].id, "10000") && !strcmp(wx_got.room[19].name, "ROOM-19") && wx_got.room[19].users == 19,
 	      "list: rooms read");
-	// A frame lost: the reply is dropped, not taken half
+	// A frame lost: the reply is dropped, not taken half; the lost frame is not held as voice
 	wx_n = 0;
+	held = rx.stats.voice_held;
+	fails = rx.stats.fich_fail;
 	send_data(&rx, &fr, d, len, 3);
 	CHECK(wx_n == 0, "a lost frame drops the reply");
+	CHECK(rx.stats.fich_fail != fails && rx.stats.voice_held == held, "a lost data frame held no voice: %u",
+	      (unsigned)(rx.stats.voice_held - held));
 	// The list held is the one on the screen (list_keep): another one that comes in is not taken, whole or not
 	rx.wx.list_torn = false;
 	rx.wx.list_keep = true;
@@ -1037,14 +1427,176 @@ static void testRooms(void)
 	      "repeater search: rooms %u of %u", wx_got.rooms, wx_got.rooms_total);
 }
 
+// ── V/D mode 1 (DT 0), received: its DCH by FN (CSD1, CSD2, CSD3, data) and its voice frames as sent ──
+// One frame into c: FN fn of a cycle ending at ft with the DCH d and voice frames v[5], or a header or terminator with
+// CSD1 d. fich_errs -1: its FICH lost, placed by the call's order
+static void vd1_frame(ysf_call_rx_t *c, uint8_t fi, uint8_t fn, uint8_t ft, const uint8_t *d,
+		      uint8_t v[YSF_VCH_PER_FRAME][YSF_VOICE_BYTES], int8_t fich_errs)
+{
+	static uint8_t frame[YSF_FRAME_BYTES];
+	uint8_t sp[YSF_CSD_BYTES];
+	ysf_rx_frame_t rf = { .fich = { .fi = fi, .cs = 2, .fn = fn, .ft = ft, .dt = YSF_DT_VD1, .dgid = 7 },
+			      .fich_errs = fich_errs, .hard = frame };
+
+	memset(frame, 0, sizeof frame);
+	memset(sp, ' ', sizeof sp);
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &rf.fich);
+	if (fi != YSF_FI_COMMS) {
+		ysf_csd_put(frame, d, sp);
+	} else {
+		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+			ysf_vd1_put(frame, n, v[n]);
+		ysf_vd1_dch_put(frame, d);
+	}
+	c->rx.frame(&rf, c->rx.ctx);
+}
+
+static void testVd1(void)
+{
+	static ysf_call_rx_t rx;
+	static sink_t s;
+	static uint8_t frame[YSF_FRAME_BYTES], v[YSF_VCH_PER_FRAME][YSF_VOICE_BYTES], got[YSF_VOICE_BYTES];
+	static ysf_fec_work_t w;
+	uint8_t cyc[3][YSF_VD1_DCH_BYTES], d[YSF_VD1_DCH_BYTES], back[YSF_VD1_DCH_BYTES];
+	uint16_t sent = 0, ok = 0;
+
+	// The channels: the voice frames and the DCH share each block, and neither touches the other
+	for (uint8_t i = 0; i < YSF_VD1_DCH_BYTES; i++)
+		d[i] = (uint8_t)rng();
+	memset(frame, 0, sizeof frame);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
+		voice_frame(v[n]);
+		ysf_vd1_put(frame, n, v[n]);
+	}
+	ysf_vd1_dch_put(frame, d);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
+		ysf_vd1_get(frame, n, got);
+		ok += !memcmp(got, v[n], YSF_VOICE_BYTES);
+	}
+	CHECK(ok == 5 && ysf_vd1_dch_get(frame, NULL, &w, back) == 0 && !memcmp(back, d, sizeof d),
+	      "V/D mode 1 channels: voice %u of 5, DCH back", ok);
+
+	memcpy(cyc[0], "*****K7Q2ZN1ABC     ", YSF_VD1_DCH_BYTES);
+	memset(cyc[1], ' ', YSF_VD1_DCH_BYTES);
+	memcpy(cyc[2], "               K7Q2Z", YSF_VD1_DCH_BYTES);
+
+	// A call from its header: the callsigns from CSD1 and the DCH, the radio ID from CSD3, every voice frame as sent
+	memset(&s, 0, sizeof s);
+	ysf_call_rx_init(&rx, &call_sink, &s);
+	vd1_frame(&rx, YSF_FI_HEADER, 0, 0, (const uint8_t *)"ALL       N1ABC     ", NULL, 0);
+	ok = 0;
+	for (uint8_t k = 0; k < 6; k++) {
+		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+			voice_frame(v[n]);
+		vd1_frame(&rx, YSF_FI_COMMS, k % 3, 2, cyc[k % 3], v, 0);
+		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++, sent++)
+			ok += sent < s.nvoice && !memcmp(s.voice[sent], v[n], YSF_VOICE_BYTES);
+	}
+	CHECK(s.starts == 1 && !s.call.late && s.call.dt == YSF_DT_VD1 && s.call.dgid == 7 &&
+	      !strcmp(s.call.src, "N1ABC") && !strcmp(s.call.src_id, "K7Q2Z"), "V/D mode 1 call: '%s' '%s' DG-ID %u",
+	      s.call.src, s.call.src_id, s.call.dgid);
+	CHECK(ok == 30 && s.nvoice == 30 && rx.stats.vd1 == 30 && rx.stats.vd1_bits == 0 && rx.stats.vd1_bad == 0 &&
+	      rx.stats.voice_held == 0 && rx.stats.dch_fail == 0, "V/D mode 1 voice: %u as sent of %u, held %u", ok,
+	      s.nvoice, rx.stats.voice_held);
+
+	// A frame whose FICH is lost: the next FN's DCH, its voice played
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+		voice_frame(v[n]);
+	vd1_frame(&rx, YSF_FI_COMMS, 0, 2, cyc[0], v, -1);
+	CHECK(s.nvoice == 35 && !memcmp(s.voice[34], v[4], YSF_VOICE_BYTES), "V/D mode 1, FICH lost: voice %u",
+	      s.nvoice);
+
+	// A voice frame's bits hit: counted, and handed on as heard (the vocoder corrects it)
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+		voice_frame(v[n]);
+	v[0][0] ^= 0xC0;	// two bits of the first Golay word (ambeFec.h: air bits 0 and 1)
+	vd1_frame(&rx, YSF_FI_COMMS, 1, 2, cyc[1], v, 0);
+	CHECK(rx.stats.vd1_bits == 2 && rx.stats.vd1_bad == 0 && !memcmp(s.voice[35], v[0], YSF_VOICE_BYTES),
+	      "V/D mode 1, two bits hit: %u corrected", rx.stats.vd1_bits);
+
+	// The sender turns to V/D mode 2 and back in one call (ysf.md 4.3): one call, the voice goes on
+	pos_frames(&rx, "N1ABC", false, 0, 6, -1);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+		voice_frame(v[n]);
+	vd1_frame(&rx, YSF_FI_COMMS, 0, 2, cyc[0], v, 0);
+	CHECK(s.starts == 1 && s.ends == 0 && s.nvoice == 80 && s.call.dt == YSF_DT_VD1 && rx.stats.voice_held == 0,
+	      "V/D mode 1 and 2 in one call: starts %u voice %u held %u", s.starts, s.nvoice, rx.stats.voice_held);
+	vd1_frame(&rx, YSF_FI_TERM, 0, 0, (const uint8_t *)"ALL       N1ABC     ", NULL, 0);
+	CHECK(s.ends == 1, "V/D mode 1: the terminator ends the call");
+
+	// Joined late, without a header: the callsign at FN 0, the radio ID at FN 2
+	memset(&s, 0, sizeof s);
+	ysf_call_rx_init(&rx, &call_sink, &s);
+	for (uint8_t fn = 1; fn <= 2; fn++)
+		vd1_frame(&rx, YSF_FI_COMMS, fn, 2, cyc[fn], v, 0);
+	CHECK(s.starts == 1 && s.call.late && !s.call.src[0] && !strcmp(s.call.src_id, "K7Q2Z") && s.nvoice == 10,
+	      "V/D mode 1 late: the radio ID '%s' first, voice %u", s.call.src_id, s.nvoice);
+	vd1_frame(&rx, YSF_FI_COMMS, 0, 2, cyc[0], v, 0);
+	CHECK(!strcmp(s.call.src, "N1ABC") && !strcmp(s.call.dst, "*****K7Q2Z"), "V/D mode 1 late: then '%s'",
+	      s.call.src);
+}
+
+// ── Test frames (FI 3): no call, no voice, no data; a call that turns into them ends after four (ysf.md 4.3) ──
+static void test_frame(ysf_call_rx_t *c, uint8_t dt)
+{
+	static uint8_t frame[YSF_FRAME_BYTES];
+	uint8_t v[YSF_VOICE_BYTES];
+	ysf_rx_frame_t rf = { .fich = { .fi = YSF_FI_TEST, .cs = 2, .ft = 6, .dt = dt }, .hard = frame };
+
+	memset(frame, 0, sizeof frame);
+	ysf_frame_begin(frame);
+	ysf_fich_put(frame, &rf.fich);
+	voice_frame(v);
+	for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++)
+		ysf_vd1_put(frame, n, v);
+	c->rx.frame(&rf, c->rx.ctx);
+}
+
+static void testTestFrames(void)
+{
+	static ysf_call_rx_t rx;
+	static sink_t s;
+
+	// Alone, of any DT: nothing starts
+	memset(&s, 0, sizeof s);
+	ysf_call_rx_init(&rx, &call_sink, &s);
+	for (uint8_t dt = 0; dt < 4; dt++)
+		test_frame(&rx, dt);
+	CHECK(s.starts == 0 && s.nvoice == 0 && !rx.active && rx.stats.data_frames == 0,
+	      "test frames alone: starts %u voice %u data %u", s.starts, s.nvoice, rx.stats.data_frames);
+
+	// Inside a DN call: three leave it running, its voice going on after them
+	pos_frames(&rx, "N1ABC", false, 0, 3, -1);
+	for (uint8_t k = 0; k < 3; k++)
+		test_frame(&rx, k == 1 ? YSF_DT_DATA : YSF_DT_VD1);
+	pos_frames(&rx, "N1ABC", false, 4, 6, -1);
+	CHECK(s.starts == 1 && s.ends == 0 && rx.active && s.nvoice == 35 && rx.stats.vd1 == 0,
+	      "three test frames in a call: starts %u ends %u voice %u", s.starts, s.ends, s.nvoice);
+
+	// Four in a row end it, and a call after them is a new one
+	for (uint8_t k = 0; k < 4; k++)
+		test_frame(&rx, YSF_DT_VD2);
+	CHECK(s.ends == 1 && !rx.active && s.nvoice == 35, "four test frames end the call: ends %u voice %u", s.ends,
+	      s.nvoice);
+	pos_frames(&rx, "N1ABC", false, 0, 1, -1);
+	CHECK(s.starts == 2 && rx.active && s.call.late, "a call after the test frames: starts %u", s.starts);
+}
+
 int main(void)
 {
 	testRid();
 	testReference();
 	testFec();
 	testCallThroughFramer();
+	testPos();
+	testVd1();
+	testTestFrames();
 	testLongCycle();
 	testEngines();
+	testVwChannels();
+	testVwEngines();
+	testVwPattern();
 	testRooms();
 	printf("# ysfTest %s (%d checks, %d failures)\n", failures ? "FAILED" : "PASSED", checks, failures);
 	return failures != 0;

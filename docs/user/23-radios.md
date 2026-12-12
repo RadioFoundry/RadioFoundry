@@ -235,28 +235,28 @@ manual are this size.
 ### DM-1701 languages
 
 The default image is English and Spanish. Chinese builds beside it: the app region is sectors 3-9, 720 KB, and the
-two languages leave room with the debug link on once satellite tracking and NXDN are left out
+two languages leave room with the debug link on once satellite tracking, NXDN and SNMP are left out
 ([the feature matrix](../feature-matrix.md#whole-images)). Pick Chinese as the Radio language when you install with the
 web flasher ([Installing](02-installing.md)), or build it:
 
 ```
-make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE=n CONFIG_NXDN=n
+make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE=n CONFIG_NXDN=n CONFIG_SNMP=n
 ```
 
 The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 16 pixels high, so while the radio is
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
 
-### DM-1701 SNMP and the SFR repeater
+### DM-1701 SNMP, the SFR repeater and rig control
 
-The default image leaves out SNMP and the single frequency repeater (the standalone SFR repeater and the hotspot's
-SFR mode): the app region has no room for them beside YSF and P25 trunking. To have one of them, build it in and make
-room, without YSF or without Spanish (about 29 KB), then install the image with the web flasher
-([Installing](02-installing.md)):
+The default image leaves out SNMP, the single frequency repeater (the standalone SFR repeater and the hotspot's
+SFR mode) and rig control over the network (rigctld): the app region has no room for them beside YSF (with its VW
+voice and positions) and P25 trunking. To have one of them, build it in and make room, without YSF or without
+Spanish (about 29 KB), then install the image with the web flasher ([Installing](02-installing.md)):
 
 ```
 make BOARD=dm1701 CONFIG_SFR=y CONFIG_YSF=n
-make BOARD=dm1701 CONFIG_SNMP=y CONFIG_SFR=y CONFIG_LANG_ES=n
+make BOARD=dm1701 CONFIG_SNMP=y CONFIG_SFR=y CONFIG_NET_RIGCTL=y CONFIG_LANG_ES=n
 ```
 
 Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
@@ -270,7 +270,7 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - APRS receive needs the squelch open: the radio hears packets strong enough to open the squelch, not weaker ones.
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
-- No SNMP and no SFR repeater in the default image ([DM-1701 SNMP and the SFR repeater](#dm-1701-snmp-and-the-sfr-repeater)).
+- No SNMP, SFR repeater or rig control over the network in the default image ([DM-1701 SNMP, the SFR repeater and rig control](#dm-1701-snmp-the-sfr-repeater-and-rig-control)).
 
 ### Verified on the DM-1701
 
@@ -434,16 +434,16 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 A 160 x 128 color screen, every row visible.
 
-### MD-UV380 SNMP and the SFR repeater
+### MD-UV380 SNMP, the SFR repeater and rig control
 
-The default image leaves out SNMP and the single frequency repeater (the standalone SFR repeater and the hotspot's
-SFR mode): the app region has no room for them beside YSF and P25 trunking. To have one of them, build it in and make
-room, without YSF or without Spanish (about 29 KB), then install the image with the web flasher
-([Installing](02-installing.md)):
+The default image leaves out SNMP, the single frequency repeater (the standalone SFR repeater and the hotspot's
+SFR mode) and rig control over the network (rigctld): the app region has no room for them beside YSF (with its VW
+voice and positions) and P25 trunking. To have one of them, build it in and make room, without YSF or without
+Spanish (about 29 KB), then install the image with the web flasher ([Installing](02-installing.md)):
 
 ```
 make BOARD=mduv380 CONFIG_SFR=y CONFIG_YSF=n
-make BOARD=mduv380 CONFIG_SNMP=y CONFIG_SFR=y CONFIG_LANG_ES=n
+make BOARD=mduv380 CONFIG_SNMP=y CONFIG_SFR=y CONFIG_NET_RIGCTL=y CONFIG_LANG_ES=n
 ```
 
 Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
@@ -454,7 +454,7 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - GPS only on the G models. The radio powers the module for 5 s at start-up and hides the GPS features if it hears
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
-- No SNMP and no SFR repeater in the default image ([MD-UV380 SNMP and the SFR repeater](#md-uv380-snmp-and-the-sfr-repeater)).
+- No SNMP, SFR repeater or rig control over the network in the default image ([MD-UV380 SNMP, the SFR repeater and rig control](#md-uv380-snmp-the-sfr-repeater-and-rig-control)).
 - Nothing is checked on a radio yet: treat every function as untested.
 
 ## Baofeng DM-32UV

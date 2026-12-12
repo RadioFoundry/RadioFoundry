@@ -38,7 +38,8 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 	fr.rssi_dbm = f->rssi_dbm;
 	fr.hard = f->hard;
 	fr.soft = f->soft;
-	if (rx->cur_errs >= 0)
+	// A test frame changes nothing here: the call layer ends a call that turns into test frames
+	if (rx->cur_errs >= 0 && rx->cur.fi != YSF_FI_TEST)
 		rx->in_call = rx->cur.fi == YSF_FI_HEADER || rx->cur.fi == YSF_FI_COMMS;
 	if (rx->frame)
 		rx->frame(&fr, rx->ctx);

@@ -355,7 +355,7 @@ is encoded at unity gain ([usrp-adpcm.md](usrp-adpcm.md) 8).
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder and P25's IMBE encoder (`ambeVoiceSetMicGainQ8` and
-`p25VoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
+`imbeVoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
 with a peak limiter (`core/dsp/miclimit.h`): one gain a
 20 ms block, never more than the set gain, never so much that the block's peak passes 28000 (about -1.4 dBFS). It
 falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied, so a board at its own level encodes the
@@ -562,7 +562,7 @@ speaker queue when the route comes on loses silence, not the tone's start; withi
 the last mixed beep the route is still up and the tone starts in the first block. `beep_mix` keeps the route up for
 those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk permit, which
 sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
-voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `p25VoiceSetMicGate`, with `beep_mic_echo`): from
+voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `imbeVoiceSetMicGate`, with `beep_mic_echo`): from
 the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so
 the beep never goes on air with the voice. The stream's delay from a speaker block to the mic block that hears it is
 two blocks. `voice.tx_mic_muted` (DMR, `dmr` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
@@ -687,7 +687,7 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 **Decoded voice's gain.** A board whose speaker plays decoded digital voice quieter than its FM sets
 `hal_radio_t.spk_voice_db`: that many dB on DMR's, NXDN's and P25's decoded voice at every step, through the peak limiter
 of 3.6 (`core/dsp/miclimit.h`), so loud speech is held under full scale rather than clipped. The gain goes on before
-beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceTest` (`testSpkVoiceGain`).
+beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `imbeVoiceTest` (`testSpkVoiceGain`).
 
 ### 4.2a Speaker outputs (CONFIG_SPEAKER_SELECT)
 

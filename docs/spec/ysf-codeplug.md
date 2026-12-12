@@ -31,8 +31,9 @@ The tag ([channel-modes.md](channel-modes.md) 2): no system, flag bit 0 transmit
 |---|---|---|
 | 0 | 1 | Transmit DG-ID, 0-99. Above 99 reads as 0 |
 | 1 | 1 | Receive DG-ID, 0-99; 0 = every DG-ID. Above 99 reads as 0 |
+| 2 | 1 | Flags. Bit 0: PTT sends VW, else DN. The other bits are written 0 and not read |
 
-A zeroed block, or none, sends DG-ID 0 and hears every DG-ID; with the tag's flag bit 0 clear, receive only.
+A zeroed block, or none, sends DN with DG-ID 0 and hears every DG-ID; a block of two octets (no flags) sends DN. DN and VW are both received whatever the flag says; with the tag's flag bit 0 clear, receive only.
 
 The base record carries:
 
@@ -46,12 +47,12 @@ The base record carries:
 
 A YSF channel the radio saves (the VFO in YSF stored as a channel, a mode changed for now made permanent) is written
 as [channel-modes.md](channel-modes.md) 2.4 gives: the base record as the safe stand-in, then a new tag of kind 103
-with no system, transmit allowed from the channel and a block from the YSF settings (the DG-IDs in force: those
+with no system, transmit allowed from the channel and a block from the YSF settings (the DG-IDs and DN or VW in force: those
 set for now on that channel, else the VFO's). When the channel
-editor changed the DG-ID ([ui.md](ui.md) 2.1) the edited block is written over the front of the tag's, the rest of
-the tag kept. A channel the editor's Mode row made YSF starts with DG-ID 0 both ways.
+editor changed a DG-ID or the voice ([ui.md](ui.md) 2.1) the edited block is written over the front of the tag's, the rest of
+the tag kept. A channel the editor's Mode row made YSF starts with DG-ID 0 both ways and DN.
 
 ## 3. Sharing
 
-A zone share carries a YSF channel's tag as it is ([zone-share.md](zone-share.md) 4.2): the block is 2 octets, inside
+A zone share carries a YSF channel's tag as it is ([zone-share.md](zone-share.md) 4.2): the block is 3 octets, inside
 the share's limit of 64. The radio-wide record (the callsign) is never shared, and there is no radio ID to share.

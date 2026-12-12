@@ -99,7 +99,7 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
 				   (c->messaging ? SETTINGS_APRS2_MESSAGING : 0) |
 				   (c->dmr_udt ? SETTINGS_APRS2_DMR_UDT : 0) | (c->to_is ? SETTINGS_APRS2_TO_IS : 0) |
 				   (c->mute ? SETTINGS_APRS2_MUTE : 0) |
-				   (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS));
+				   (s->aprs_flags2 & (SETTINGS_APRS2_DMR_GPS | SETTINGS_APRS2_YSF_GPS)));
 	s->aprs_region = c->region;
 	s->aprs_ssid = c->ssid;
 	s->aprs_freq_hz = c->freq_hz;

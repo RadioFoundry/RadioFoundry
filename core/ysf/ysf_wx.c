@@ -154,7 +154,7 @@ static void take(ysf_wx_rx_t *r, uint8_t b)
 		r->end = p;		// the 0x03 is at p - 1
 	r->sum = (uint8_t)(r->sum + b);
 	r->prev = b;
-	r->pos = (uint16_t)(p + 1);
+	__atomic_store_n(&r->pos, (uint16_t)(p + 1), __ATOMIC_RELEASE);	// hdr[p] before it (the debug link's copy)
 }
 
 bool ysf_wx_rx_frame(ysf_wx_rx_t *r, uint8_t fn, uint8_t bn, uint8_t ft, const uint8_t c1[20], const uint8_t c2[20],

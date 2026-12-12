@@ -578,6 +578,16 @@ msgid "Timeslot 2 for now"
 msgstr "TS2 actuellement"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "GPS in YSF calls on"
+msgstr "GPS appels YSF activé"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "GPS in YSF calls off"
+msgstr "GPS appels YSF coupé"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
 msgid "Privacy on for now"
 msgstr "Cryptage tempor."
@@ -2251,6 +2261,11 @@ msgstr "Numéro"
 msgctxt "LABEL_MODE"
 msgid "Mode"
 msgstr "Mode"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "Voix"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
@@ -4158,6 +4173,11 @@ msgid "Send in DMR calls"
 msgstr "Pos. dans appels DMR"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "Pos. dans appels YSF"
+
+#: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
 msgid "Save GPS position"
 msgstr "Enregistrer la position GPS"
@@ -5553,11 +5573,6 @@ msgid "Other DG-ID: not played"
 msgstr "Autre DG-ID : non lu"
 
 #: core/ui/ui_screens.c
-msgctxt "CALL_VALUE_DATA"
-msgid "Data"
-msgstr "Données"
-
-#: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
 msgid "Squelch open"
 msgstr "Squelch ouvert"
@@ -5861,6 +5876,11 @@ msgstr "{Fréq TX|FréqTX}"
 msgctxt "QUICK_LABEL_ROOMS"
 msgid "Rooms"
 msgstr "Salons"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_SEND_GPS"
+msgid "{Send GPS|GPS TX}"
+msgstr "{Envoi GPS|GPS TX}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"

@@ -35,13 +35,13 @@ duplex half and the USB network services work on air. Open: standalone SFR and a
 release = "stable"
 
 # The audio tap's probe build: without LTO it no longer fits, so ci keeps it building with LTO=1. The Chinese image is
-# built beside Spanish with the debug link on: the 720 KB app region has room for both once satellite tracking and NXDN
-# are left out, beside YSF (boards/dm1701/memory.ld)
+# built beside Spanish with the debug link on: the 720 KB app region has room for both once satellite tracking, NXDN
+# and SNMP are left out, beside YSF (boards/dm1701/memory.ld). The other two leave SNMP out for room too
 [ci]
 extra = [
-	{ name = "audio-probe", make = ["CONFIG_AUDIO_PROBE=y", "CONFIG_APRS_RX=n", "LTO=1"] },
-	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n"] },
-	{ name = "debuglink-dmrip", make = ["CONFIG_DEBUGLINK_DMRIP=y"] },
+	{ name = "audio-probe", make = ["CONFIG_AUDIO_PROBE=y", "CONFIG_APRS_RX=n", "CONFIG_SNMP=n", "LTO=1"] },
+	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n"] },
+	{ name = "debuglink-dmrip", make = ["CONFIG_DEBUGLINK_DMRIP=y", "CONFIG_SNMP=n"] },
 ]
 
 [flash]

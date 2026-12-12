@@ -413,11 +413,13 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
-	case UI_SET_POS_DMR_CALLS: {
+	case UI_SET_POS_DMR_CALLS:
+	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
 		return id == UI_SET_POS_SOURCE ? pc.pref : id == UI_SET_POS_FIXED_LAT ? pc.fix_lat :
-		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon : pc.dmr_gps;
+		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon :
+		       id == UI_SET_POS_DMR_CALLS ? pc.dmr_gps : pc.ysf_gps;
 	}
 #endif
 	default:
@@ -753,7 +755,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
-	case UI_SET_POS_DMR_CALLS: {
+	case UI_SET_POS_DMR_CALLS:
+	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
 		if (id == UI_SET_POS_SOURCE) {
@@ -768,8 +771,10 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			if (value < -1800000000 || value > 1800000000)
 				return false;
 			pc.fix_lon = value;
-		} else {
+		} else if (id == UI_SET_POS_DMR_CALLS) {
 			pc.dmr_gps = value != 0;
+		} else {
+			pc.ysf_gps = value != 0;
 		}
 		position_set_cfg(&pc, hal_millis());	// in use at once, and saved
 		return true;
@@ -1182,15 +1187,17 @@ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_
 
 #if CONFIG_YSF
 // A plain channel in YSF (the VFO, a mode changed for now) made a stored YSF channel from the radio's YSF settings
-// (ysf-codeplug.md 2.1): the DG-IDs in force on it (its own for now, else the VFO's); the block from given instead when given (the channel editor's). Uses job_ch
+// (ysf-codeplug.md 2.1): the DG-IDs and DN / VW in force on it (its own for now, else the VFO's); the block from given
+// instead when given (the channel editor's). Uses job_ch
 static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t *given)
 {
 	radio_ysf_settings_t s;
 	radio_ysf_settings(&s);
-	ysf_chan_t yc = { .tx_dgid = s.tx_dgid, .rx_dgid = s.rx_dgid };
+	ysf_chan_t yc = { .tx_dgid = s.tx_dgid, .rx_dgid = s.rx_dgid, .tx_vw = s.tx_vw };
 	if (s.temp_chan == number) {
 		yc.tx_dgid = s.temp_tx_dgid;
 		yc.rx_dgid = s.temp_rx_dgid;
+		yc.tx_vw = s.temp_tx_vw;
 	}
 	if (given != NULL)
 		yc = *given;

@@ -3,7 +3,7 @@
 
 # YSF (C4FM)
 
-YSF's digital voice (C4FM, DN mode) on the air interface ([air-interface.md](air-interface.md)): frames,
+YSF's digital voice (C4FM, DN and VW) on the air interface ([air-interface.md](air-interface.md)): frames,
 calls, the radio core's YSF mode and the radio ID. Switch: `CONFIG_YSF`, which also builds the air interface
 ([build-config.md](../build-config.md)). Which radios could carry it: [feature-matrix.md](../feature-matrix.md). The
 codeplug's records: [ysf-codeplug.md](ysf-codeplug.md).
@@ -16,15 +16,17 @@ State:
 
 | Part | State |
 |---|---|
-| Frame codec: sync, FICH, header and terminator channels, DCH, VCH (2, 3) | written, host tested |
+| Frame codec: sync, FICH, header and terminator channels, DCH, VCH, VW voice frames, CSD3 (2, 3) | written, host tested |
 | Receive, the call layer, the engine (4, 5) | written, host tested: header and late entry, the DG-ID squelch |
-| Voice | through the DMR side's voice path to the vocoder the board hosts (`hal_vocoder_t`), or to a baseband that plays the voice itself, as NXDN's (5) |
+| Voice | through the DMR side's voice path to the vocoder the board hosts (`hal_vocoder_t`), or to a baseband that plays the voice itself, as NXDN's (5); VW's through the full-rate one (3.5, 5.5). VW isn't checked on a radio |
 | The radio core: mode, PTT, scan, dual watch, debug link, Home (5) | written, host tested |
 | The radio ID (6) | written, host tested |
 | Codeplug channels, the site's Codeplug Editor ([ysf-codeplug.md](ysf-codeplug.md)) | written, host tested |
 | On air | not checked with this code; see the radio's bring-up record |
 | Rooms: status, connect, disconnect, room list, search (9) | written, host tested |
-| VW (full rate voice), Group Monitor, positions, news, V/D mode 1 | not supported in this first version (8). A VW call shows on Home, not played |
+| Positions in DN calls (4.2, 5.6) | written, host tested, not checked on a radio |
+| V/D mode 1 (3.6) | received, host tested, not heard on air; never sent |
+| Group Monitor, news | not supported in this first version (8) |
 
 ## 1. On air
 
@@ -56,6 +58,8 @@ What a payload block holds depends on the FICH:
 |---|---|
 | Header, terminator | 36 symbols of CSD1, then 36 of CSD2 (3.2) |
 | Communications, DN (DT 2) | 20 symbols of the DCH (3.2), then 52 of one VCH (3.4) |
+| Communications, V/D mode 1 (DT 0) | 36 symbols of the DCH (3.6), then 36 of one voice frame |
+| Communications, VW (DT 3) | one full-rate voice frame (3.5); in the first one, CSD3 over blocks 0-2 and voice in 3 and 4 |
 
 ## 3. Channels
 
@@ -74,7 +78,7 @@ as a data channel of 5 columns, into symbols 20-119 in order.
 | 0 | 1-0 | BN: block number (data mode) |
 | 1 | 7-6 | BT: block total (data mode) |
 | 1 | 5-3 | FN: frame number in the DCH cycle |
-| 1 | 2-0 | FT: the cycle's last FN. We send 6 in DN: FN 0-6. Other radios send 7 with a position ([ysf-air.md](ysf-air.md) 7.2) |
+| 1 | 2-0 | FT: the cycle's last FN. We send 6 in DN: FN 0-6, or 7 with a position (5.6) |
 | 2 | 6 | DEV: narrow deviation. 0 |
 | 2 | 5-3 | MR: message route. 0 direct (radios also send it to a repeater), 1 from a repeater with its uplink idle, 2 with it busy |
 | 2 | 2 | VoIP |
@@ -134,7 +138,30 @@ Received, each of the 27 repeated bits is the sign of the sum of its three copie
 undone by turning a copy's sign); bits 27-48 have no protection. The 49 bits then go to the DMR side's voice path in
 its 72-bit frame (`ambeFecEncode`), which carries them without loss either way.
 
-## 4. A DN call
+### 3.5 VW
+
+A VW voice frame is 20 ms of the full-rate vocoder (7200 bit/s with its code, the vocoder of P25 Phase 1): 88 bits, in
+144 on air by P25's code ([p25.md](p25.md), `core/fec/imbe_frame.c`; the words, scrambling and interleaving are in
+[ysf-air.md](ysf-air.md) 8). It is not whitened. The code never refuses a frame: it says how many bits it corrected,
+and the decoder repeats the last good frame where that is too many ([p25.md](p25.md) 5).
+
+CSD3 (the four remarks, 20 bytes: spaces, the radio ID last) is coded as a CSD (3.2), in one piece over symbols 0-179
+of the payload; the next 36 symbols are zero bits.
+
+### 3.6 V/D mode 1
+
+Received only: RadioFoundry sends DN (V/D mode 2). The standard ([ysf-air.md](ysf-air.md) 9.4) gives each block 72 bits
+of the DCH and one 72-bit voice frame.
+
+| Channel | Rule |
+|---|---|
+| DCH | 20 bytes a frame, coded and placed as a header's CSD1 (3.2): symbols 0-35 of each block. By FN: 0 CSD1 (destination, source), 1 CSD2 (downlink, uplink), 2 CSD3 (the remarks, the radio ID last), 3 to 7 data in 20-byte units; FT 2 without data |
+| Voice | Symbols 36-71 of each block: the AMBE+2 half-rate frame with the codec's own code (49 bits and 23), taken to be the DMR side's 72-bit frame as it is (`core/dmr/ambe/ambeFec.h`), not whitened: the standard whitens only DN's voice (3.4). It goes to the DMR side's voice path unchanged; its code is decoded only to count |
+
+The standard says no more on the voice frame's layout, and no capture has it yet. `ysf.vd1_bits` and `ysf.vd1_bad`
+tell on air: a strong V/D mode 1 signal with many would say the layout differs.
+
+## 4. A DN or VW call
 
 ### 4.1 The transmission
 
@@ -142,7 +169,7 @@ its 72-bit frame (`ambeFecEncode`), which carries them without loss either way.
 |---|---|---|
 | Preamble | 100 ms | `0x77` (+3 -3 +3 -3): the receivers' level and timing reference |
 | Header | 1 | FI 0, FN 0; CSD1 = destination and source, CSD2 = downlink and uplink |
-| Communications | as long as PTT is held | FI 1, DT 2, FN 0, 1 ... 6, 0, 1 ...; the DCH by FN, five VCH |
+| Communications | as long as PTT is held | FI 1, DT 2, FN 0, 1 ... 6, 0, 1 ... (with a position to 7); the DCH by FN, five VCH |
 | Terminator | 1 | FI 2; the header's channels again |
 
 A communications frame goes on air only once its first voice frame is in; an over that ends before then sends the
@@ -159,7 +186,16 @@ The DCH cycle:
 | 3 | uplink: spaces |
 | 4 | remarks 1-2: spaces |
 | 5 | remarks 3-4: five spaces and our radio ID |
-| 6 | the fixed block of 4.2 |
+| 6 | the fixed block of 4.2 (FT 6) |
+| 6, 7 | with a position: its message, 20 bytes (FT 7) |
+
+A VW transmission differs in the frames between header and terminator (which carry DT 3, FN 0, FT 0):
+
+| Frame | FN / FT | Contents |
+|---|---|---|
+| First | 0 / 1 | CSD3, two voice frames |
+| Second | 1 / 1 | five voice frames |
+| The rest | 0 / 0 | five voice frames |
 
 ### 4.2 The fields as one maker's handheld sends them
 
@@ -178,7 +214,8 @@ would leave blank:
 
 The CM and destination layout tell a radio-ID sender from a callsign-only one. The FN 6 block is the radio's data
 message ([ysf-app.md](ysf-app.md) 2): sequence 1, in voice, no position, the recorded portable's model byte `0x2B`,
-the end and the sum. It is sent as recorded, never changed per radio. A receiver reads none of it except the radio ID.
+the end and the sum. It is sent as recorded, never changed per radio. With a position the message of
+[ysf-app.md](ysf-app.md) 3 takes its place (5.6), under the same model byte. A receiver reads none of it except the radio ID and the position.
 
 Received, the caller's radio ID comes from a destination that starts with `*****`, or from the last five characters of
 remarks 3-4, whichever arrives first; five characters that aren't all letters (either case) or digits are no radio ID.
@@ -190,9 +227,11 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 |---|---|
 | Header | A new call (one already running ends: its terminator was lost); the callsigns from CSD1 |
 | Communications frame, no call | A late entry: the call starts, its fields come from the DCH as the FNs pass |
-| Communications frame | The DG-ID, DT and MR from the FICH; the DCH by FN; five voice frames if DT is 2, else none (shown as not DN voice) |
-| A frame whose FICH fails | Taken as the communications frame due, for up to three in a row: its DCH as the next FN, its voice played |
-| Terminator, or 400 ms without a sync | The call ends |
+| Communications frame | The DG-ID, DT and MR from the FICH; the DCH by FN (DN's or V/D mode 1's: 3.6); five voice frames if DT is 0, 2 or 3, else none (shown as not DN voice). A sender may switch between V/D mode 1 and 2 in a call: the call goes on, each frame read by its own DT. A VW frame with FN 0 and FT 1 is the first: CSD3 and two voice frames |
+| A frame whose FICH fails | Taken as the communications frame due, for up to three in a row: its DCH as the next FN, its voice played. In VW it holds CSD3 only straight after the header: its place must not be taken by DN's count |
+| Terminator | The callsigns from its CSD1 if none are known (a VW call joined late: nothing between the first frame and the terminator names the caller), then the call ends |
+| Test frame (FI 3), any DT | Ignored: no call starts and its payload is not read; whether a frame whose FICH fails is placed stays as before it. Four in a row (400 ms) end a call, as a lost signal does |
+| 400 ms without a sync | The call ends |
 
 ## 5. The radio core
 
@@ -202,17 +241,17 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 | Channels | A stored channel of kind 103 runs in YSF with its own DG-IDs ([ysf-codeplug.md](ysf-codeplug.md)); the VFO and a channel in YSF for now take the RAM settings (DG-ID 0 both ways until the debug link sets others) |
 | Memory | The engine runs in P25's memory where P25's isn't lent to the vocoder, else in one block it shares with NXDN (`radio_air_mem.c`): one air mode runs at a time |
 | Voice | The DMR side's voice path, shared with NXDN (`radio_air_voice.c`, [air-interface.md](air-interface.md) 7.1): the vocoder the board hosts, or on a board whose baseband plays the voice (`CAP_MODEM_VOICE`) the modem's play and record hooks, with the speaker path opened while a call plays, as [nxdn.md](nxdn.md) 5 describes (`radioCoreTestAirModemVoice`) |
-| PTT | Refused without a callsign (`TXDENY_NO_CALLSIGN`, 5.2), without the vocoder (`TXDENY_NO_CODEC`), and where the provider can't transmit the profile |
+| PTT | Refused without a callsign (`TXDENY_NO_CALLSIGN`, 5.2), without the vocoder where DN is sent (`TXDENY_NO_CODEC`; VW needs no stock codec), and where the provider can't transmit the profile |
 | Scan, dual watch | As NXDN: a stop holds on a call it would play. Dual watch pairs a YSF channel with any other mode's (FM, DMR, P25, NXDN, YSF): one receiver alternates, each look starts that channel's engine or the DMR stack and stops the other first, never two at once (`radioCoreTestAir`); a radio with a second receiver gives it the FM or DMR channel and alternates the main one only between two air channels |
 
 ### 5.1 The DG-ID squelch
 
 | Receive DG-ID | Played |
 |---|---|
-| 0 | every DN call, whatever its DG-ID |
-| 1-99 | DN calls with that DG-ID only; the rest show as "Other DG-ID: not played" |
+| 0 | every DN and VW call, whatever its DG-ID |
+| 1-99 | DN and VW calls with that DG-ID only; the rest show as "Other DG-ID: not played" |
 
-PTT sends the transmit DG-ID. A channel stores both, and the channel editor, quick settings and the Rooms page set
+PTT sends the transmit DG-ID. A channel stores both, and the channel editor and quick settings set
 them apart: a gateway or a parrot may answer on another DG-ID (often 00) than the one it was called on, so the usual
 setting sends a group's DG-ID and hears 00. Quick settings tile 8 sets the one sent, tile 2 the one heard. On a stored
 channel they hold for now: another channel taken (of any mode, the VFO too) drops them, dual watch's looks don't.
@@ -223,7 +262,7 @@ level matters only where the radio has to judge a channel by its noise reading b
 watch stop on a carrier by that reading (or by signal strength), as on P25 and NXDN. The CTCSS a repeater sends under
 C4FM isn't a squelch here either, nor a DCS code: the receiver finds them and takes them out (5.4), and the channel's tone settings
 aren't used on YSF. What decides whether a call plays is the DG-ID above. A data transmission (room data) shows as a call
-from its callsign ("N0RPT > Data") and goes into Recent, with nothing to play.
+from its callsign ("DATA: N0RPT") and goes into Recent, with nothing to play.
 
 ### 5.2 Callsign
 
@@ -237,13 +276,13 @@ takes effect on the running channel at once; during a transmission, when that en
 
 ### 5.3 Debug link
 
-The `ysf` view section (DL_VIEW_YSF, [debuglink.md](debuglink.md)): the call heard (`ysf.src`, `ysf.src_rid`,
+The `ysf`, `ysf_rx` and `ysf_rooms` view sections ([debuglink.md](debuglink.md) 3.7): the call heard (`ysf.src`, `ysf.src_rid`,
 `ysf.dgid`, `ysf.played`, `ysf.late`, `ysf.not_dn`), who we are (`ysf.callsign`, `ysf.rid`, `ysf.rid_weak`), the
 DG-IDs set and in force, the provider's fit and the counters (`ysf.frames`, `ysf.fich_fail`, `ysf.dch_fail`,
 `ysf.csd_fail`, `ysf.voice`, `ysf.fec_bits`, `ysf.vch_fixed`, ...) and the receive options (5.4: `ysf.rx_eq`,
 `ysf.rx_tone_on`, `ysf.rx_tone` the tone notched, `ysf.rx_eq_center`). RADIO op 44 sets the RAM DG-IDs: u8 transmit,
 u8 receive, 0-99 each, and optionally u8 bench: bit 0 turns the equalizer off, bit 1 the tone notch, bit 2 the DCS
-remover, for an A/B. The
+remover, for an A/B (0xFF: as they are), and optionally u8 vw: 1 sends VW, 0 or left out DN. The
 callsign and the radio ID can't be set there.
 
 The HIL tests (`tests/hil/test_ysf.py`, feature `ysf`) use them: the mode switch, the DG-IDs through op 44, a stored
@@ -266,6 +305,49 @@ and their automatic mode select then finds the C4FM and switches to it. Whatever
 the 4FSK from the discriminator sees the tone as a slow error on every symbol's level: the notch takes it out. With
 the equalizer and the notch the voice bit errors through that repeater fell from 5.6 % to about 1.7 % in the
 recordings (measured with the proof of concept's receiver, the same two methods).
+
+### 5.5 DN and VW
+
+What is received doesn't depend on a setting: a call's DT says which vocoder plays it. What PTT sends does: the
+channel's flag ([ysf-codeplug.md](ysf-codeplug.md) 2), quick settings tile 6 or the channel editor's Voice row, kept as
+the DG-IDs are (5.1).
+
+DN's voice goes through the DMR side's voice path, VW's through the full-rate one (`core/imbe/imbeVoice.c`, P25's too).
+Each owns the PCM stream while it runs, and the full-rate one runs in the memory the DMR vocoder lends
+(`hal_vocoder_t.lend`), so one is on at a time. The radio task hands the stream over:
+
+| When | What |
+|---|---|
+| The channel is taken | DN's path on |
+| A call's header, or its first frame when joined late, is of the other kind | The stream moves at the radio task's next tick. The header comes 100 ms before the first voice, so nothing is lost; of a call joined late, the first frame's voice (100 ms) is (`ysf.voice_waits`) |
+| PTT | The stream is with the path of what is sent before the preamble is queued. It is what is set, whatever is being received, which gives way |
+| While transmitting | It stays |
+
+A call plays once one frame's five voice frames are queued. VW needs only the lent memory, not a codec in flash, and not
+`CONFIG_P25`: YSF links the full-rate codec without it. Which boards play and send VW: [the feature
+matrix](../feature-matrix.md). On a board whose vocoder has no `lend` a VW call shows and isn't played, Home shows DN,
+and PTT sends it.
+
+A VW transmission has 260 ms of air (preamble, header, CSD3) ahead of its first voice, so the encoder's queue holds
+320 ms; what is still queued when PTT is released isn't sent.
+
+### 5.6 Positions in DN calls
+
+The message is [ysf-app.md](ysf-app.md) 3's (`core/ysf/ysf_pos.c`). VW has no data channel after its first frame, so
+it carries none. There are no beacons without voice.
+
+| | Rule |
+|---|---|
+| Sent | With the setting on and a position known (`position_now`, its ambiguity applied), read once, at PTT. Else the fixed block and FT 6 |
+| Setting | One for the radio, On or Off (off by default), saved: Settings > Location > Send in YSF calls, and quick settings tile 5 on a YSF channel ([position.md](position.md) 5) |
+| Speed and course | Not sent: "standing still" |
+| Sequence byte | Counts each message, over the calls on a channel |
+| Received | FN 6 and the FN 7 after it, whole by the end and the sum, kinds `0x62` and `0x64` in voice, after an FN 1 (whose it is) in the same cycle. Either lost: the next cycle (800 ms). Another callsign inside a call (the last call's end was lost) drops the position |
+| Distance | From our position, worked out again every 500 ms during the call, so a fix that comes in meanwhile counts. Without ours nothing is shown, the coordinates neither. A call that isn't played shows none |
+| Kept | Recent keeps the caller's last distance; Home shows the last call's own |
+| APRS | With `CONFIG_APRS_RX` the caller goes into Stations heard by its callsign (`aprs_ysf_heard`, up to 7 characters), played or not, our own call coming back not (our callsign with our radio ID, or with none heard yet: another radio with our callsign is heard, and Recent and Home name it) |
+
+Home's talk line says what goes out: `DN`, `DN+GPS` or `VW`. The resolution is 0.01 minute (about 19 m).
 
 ## 6. The radio ID (RID)
 
@@ -344,24 +426,19 @@ caller's radio ID shows as `ysf.src_rid` on the debug link.
 
 ## 8. Scope: what this first version does and doesn't
 
-This is a first version: it covers the basic use a handheld such as the one in 4.2 gives, DN voice direct and through
+This is a first version: it covers the basic use a handheld such as the one in 4.2 gives, DN and VW voice direct and through
 repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not supported yet:
 
 | Function | Why |
 |---|---|
-| VW (voice at full rate) | Its full-rate voice is not what the radios' vocoder chips run: they carry DMR's half-rate AMBE+2 only. Shown on Home as "Not DN voice", not played. (The software full-rate codec P25 uses, `core/mbe`, decodes recorded VW and encoded a VW transmission that other radios received, on a computer: [ysf-air.md](ysf-air.md) 8. Not in the firmware) |
 | Group Monitor (GM) | Not written |
-| Positions (GPS) in the frames | Our transmissions carry none |
 | News, voice messages and pictures from a repeater or node | Not written |
-| V/D mode 1, data at full rate other than the room commands | Not written |
+| Sending V/D mode 1; data at full rate other than the room commands | Not written. V/D mode 1 is received (3.6) |
 
-Planned next, once this is in the main line (the first two get quick settings tiles 5 and 6, left empty on a YSF
-channel until then):
+Planned next, once this is in the main line:
 
-1. Positions from the GPS in the frames sent to a repeater (Send GPS).
-2. Group Monitor.
-3. A repeater's or node's news: voice messages and pictures.
-4. VW, if its voice can be carried (above).
+1. Group Monitor.
+2. A repeater's or node's news: voice messages and pictures.
 
 ## 9. Rooms (node commands)
 
@@ -416,7 +493,7 @@ reply up to a few seconds later:
 | Item | Rule |
 |---|---|
 | Where | Tools > Rooms (key 0 there, while no zone offer waits), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
-| The page | TX DG-ID (as quick settings tile 8: OK, two digits, OK sets it; BACK leaves it), RX DG-ID (as tile 2), Refresh (asks for the status, as OK on the next three rows does), Node, Room, Room ID (the room the node is in, as it said), Connect (the room ID to go to: digits type it anywhere on the page, kept while the radio runs; OK connects), Disconnect, Rooms (the list, 20 a page), Search (text entry; its result pages like the list) |
+| The page | Refresh (asks for the status, as OK on the next three rows does), Node, Room, Room ID (the room the node is in, as it said), Connect (the room ID to go to: digits type it anywhere on the page, kept while the radio runs; OK connects), Disconnect, Rooms (the list, 20 a page), Search (text entry; its result pages like the list) |
 | Transmitting | As PTT: in dual watch on the selected channel, and a scan ends as PTT ends it |
 | Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 8 s |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count. A list shows once it is whole and its end checked: while one comes in over the list held, and after one that broke off, there is none. The list on the screen stays until another is asked for (another station's answer isn't taken); a page asked for and not answered leaves it, so Next page asks for the same page again |

@@ -44,9 +44,9 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
-#if CONFIG_IMBE
-#include "p25/p25Voice.h"
 #endif
+#if CONFIG_IMBE
+#include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
 #endif
 #if AUDIO_MUX_BUILT
 #include "usbaudio/audio_mux.h"	// the PCM stream shared with a host audio session and APRS
@@ -247,15 +247,15 @@ static void activity(radio_sm_t *sm, uint32_t now_ms)
 #endif
 }
 
-// Whether a voice stream (DMR or P25) owns the PCM audio: beeps are mixed into it
+// Whether a voice stream (DMR or full rate) owns the PCM audio: beeps are mixed into it
 static inline bool voice_streaming(void)
 {
 	bool on = false;
 #if CONFIG_DMR
 	on = ambeVoiceStreaming();
 #endif
-#if CONFIG_P25 && CONFIG_IMBE
-	on = on || p25VoiceStreaming();
+#if CONFIG_IMBE
+	on = on || imbeVoiceStreaming();
 #endif
 	return on;
 }
@@ -7384,8 +7384,8 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_YSF
-	if (sm->view.ch.mode == RADIO_MODE_YSF && !sm->codec) {
-		deny(sm, TXDENY_NO_CODEC);	// its voice is the DMR vocoder's
+	if (sm->view.ch.mode == RADIO_MODE_YSF && !sm->codec && !sm->view.ysf.tx_vw) {
+		deny(sm, TXDENY_NO_CODEC);	// DN's voice is the DMR vocoder's (VW's isn't)
 		return;
 	}
 	if (sm->view.ch.mode == RADIO_MODE_YSF && (sm->view.ysf.flags & RADIO_YSF_NO_CALL) != 0) {
@@ -9034,10 +9034,15 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	radio_ysf_init();
 #endif
 #if CONFIG_P25
-	radio_p25_init(pcm_audio());
-#if CONFIG_IMBE && CONFIG_BEEP
-	p25VoiceSetMixer(beep_mix);
-	p25VoiceSetMicGate(beep_mic_echo);
+	radio_p25_init(pcm_audio());	// starts the full-rate voice path too, on the modem's PCM stream where the board has none
+#elif CONFIG_IMBE
+	imbeVoiceInit(pcm_audio());
+	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
+#endif
+#if CONFIG_IMBE
+#if CONFIG_BEEP
+	imbeVoiceSetMixer(beep_mix);
+	imbeVoiceSetMicGate(beep_mic_echo);
 #endif
 #endif
 
@@ -10842,6 +10847,12 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (air_running()) {
 		air_tick(sm, now_ms);
 	}
+#if CONFIG_YSF
+	// Not running: what Home says PTT sends follows the settings and the position all the same
+	else if (sm->view.ch.mode == RADIO_MODE_YSF && radio_ysf_poll(&sm->view.ysf)) {
+		changed(sm);
+	}
+#endif
 #endif
 #if CONFIG_AIR_RAW
 	if (sm->bench_keyed) {

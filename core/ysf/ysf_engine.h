@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// YSF DN voice on a channel (docs/spec/ysf.md 5): the call layer (ysf.h) on an air interface session
+// YSF voice (DN and VW) on a channel (docs/spec/ysf.md 5): the call layer (ysf.h) on an air interface session
 // (core/air/air_session.h). The radio core begins it on a YSF channel and ends it on leaving; in between it receives
 // calls, hands their voice frames to a sink, and transmits when the radio core says so. No RTOS call: the radio
 // core's task and the provider's task use it as air_session.h describes.
@@ -13,14 +13,16 @@
 
 typedef struct {
 	// Receive, from the provider's task. start: a call we play began (its fields may still fill in: update). voice:
-	// a voice frame of the DMR side's voice path (ysf.h)
+	// a DN call's voice frame, as the DMR side's voice path takes it; vw: a VW call's, full rate, with what its codes
+	// corrected (ysf.h). NULL vw: VW calls show and don't play
 	void (*rx_start)(const ysf_call_t *c, void *ctx);
 	void (*rx_update)(const ysf_call_t *c, void *ctx);
 	void (*rx_voice)(const uint8_t v[YSF_VOICE_BYTES], void *ctx);
+	void (*rx_vw)(const uint8_t imbe[YSF_VW_BYTES], uint8_t errs, void *ctx);
 	void (*rx_end)(void *ctx);
-	// Transmit, from the provider's task: the next voice frame, false when none is ready. NULL: every frame is
-	// `silence`
-	bool (*tx_voice)(uint8_t v[YSF_VOICE_BYTES], void *ctx);
+	// Transmit, from the provider's task: the next voice frame (YSF_VOICE_BYTES, or with cfg.tx.vw YSF_VW_BYTES),
+	// false when none is ready. NULL: every frame is silence
+	bool (*tx_voice)(uint8_t *v, void *ctx);
 	// A room reply heard, from the provider's task (ysf.md 9.3)
 	void (*rx_wx)(const ysf_wx_t *w, void *ctx);
 } ysf_engine_hooks_t;
@@ -30,6 +32,7 @@ typedef struct {
 	ysf_tx_id_t tx;		// what we send: callsign, radio ID, DG-ID, route
 	bool tx_inhibit;	// no callsign: PTT refused
 	const uint8_t *silence;	// a voice frame of silence (YSF_VOICE_BYTES), from the vocoder
+	const uint8_t *silence_vw;	// the full-rate one (YSF_VW_BYTES)
 } ysf_engine_cfg_t;
 
 typedef struct {

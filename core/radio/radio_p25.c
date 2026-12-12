@@ -12,7 +12,11 @@
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_bands.h"
 #if CONFIG_IMBE
-#include "p25/p25Voice.h"
+#include "imbe/imbeVoice.h"
+// the call layer packs what a frame's codes corrected as the decoder reads it
+_Static_assert(P25_VOICE_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1) && P25_VOICE_ERRS(15, 3, 1) != IMBE_ERRS_LOST &&
+	       P25_IMBE_BYTES == IMBE_BYTES, "the voice frame or its error byte differ");
+_Static_assert(P25_VOICE_FRAMES <= IMBE_VOICE_PRIME_MAX, "one LDU primes the voice path");
 #endif
 #if CONFIG_NXDN && !defined(HAL_VOCODER_LEND_BYTES)
 #include "nxdn/nxdn_engine.h"
@@ -99,7 +103,7 @@ typedef struct {
 			p25_engine_t eng;
 			union {
 #if CONFIG_IMBE
-				p25_voice_mem_t voice;
+				imbe_voice_mem_t voice;
 #endif
 				p25_trunk_cfg_t load;
 			};
@@ -117,7 +121,7 @@ typedef struct {
 #else
 	p25_engine_t eng;
 #if CONFIG_IMBE
-	p25_voice_mem_t voice;
+	imbe_voice_mem_t voice;
 #endif
 #endif
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
@@ -156,6 +160,17 @@ static const radio_p25_settings_t defaults = {
 };
 static radio_p25_settings_t set;
 static p25_mem_t *mem;			// while running
+
+#if CONFIG_IMBE
+#define TX_FRAMES	8	// encoded frames held for the engine (160 ms)
+
+// The voice path (imbe/imbeVoice.h) behind the engine's hooks
+static void v_start(const p25_call_t *c, void *ctx) { (void)c; (void)ctx; imbeVoiceRxStart(); }
+static void v_frame(const uint8_t v[P25_IMBE_BYTES], uint8_t errs, void *ctx) { (void)ctx; imbeVoiceRxFrame(v, errs); }
+static void v_end(void *ctx) { (void)ctx; imbeVoiceRxEnd(); }
+static bool v_tx(uint8_t v[P25_IMBE_BYTES], void *ctx) { (void)ctx; return imbeVoiceTxNext(v); }
+static const p25_engine_hooks_t voice_hooks = { .rx_start = v_start, .rx_voice = v_frame, .rx_end = v_end, .tx_voice = v_tx };
+#endif
 static radio_p25_stats_t stats;
 static p25_call_stats_t call_base;	// the call layer's counters when the engine started (they restart with it)
 static air_session_stats_t air_base;
@@ -318,8 +333,8 @@ void radio_p25_init(const hal_audio_t *audio)
 		audio = &modem_pcm;
 #endif
 #if CONFIG_IMBE
-	p25VoiceInit(audio);
-	p25VoiceSetSpkGainQ8(radio_voice_gain_q8());
+	imbeVoiceInit(audio);
+	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
 #else
 	(void)audio;
 #endif
@@ -670,7 +685,7 @@ static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, boo
 		count(&ev);
 		hooks = m->eng.hooks;
 #if CONFIG_IMBE
-		p25VoiceEnd();
+		imbeVoiceEnd();
 #endif
 	}
 	memset(p, 0, sizeof *p);	// (over the engine)
@@ -715,7 +730,7 @@ static void p1_again(p25_mem_t *m, const p25_engine_cfg_t *cfg)
 	p25_engine_cfg_t c = *cfg;
 
 #if CONFIG_IMBE
-	p25VoiceBegin(&m->voice);
+	imbeVoiceBegin(&m->voice, P25_VOICE_FRAMES, TX_FRAMES);
 #endif
 	if (!p25_engine_begin(&m->eng, board.air, &c, &h, NULL))
 		stats.begin_fails++;
@@ -1059,8 +1074,8 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 #endif
 		radio_p25_params(ch, number, own_id, &cfg);
 #if CONFIG_IMBE
-	p25VoiceBegin(&mem->voice);
-	hooks = p25VoiceHooks();
+	imbeVoiceBegin(&mem->voice, P25_VOICE_FRAMES, TX_FRAMES);	// a call plays once a whole LDU is queued
+	hooks = &voice_hooks;
 #endif
 	conv_hz = ch->rx_hz;
 #if CONFIG_P25_TRUNK
@@ -1094,7 +1109,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		trunk = false;
 #endif
 #if CONFIG_IMBE
-		p25VoiceEnd();
+		imbeVoiceEnd();
 #endif
 		mem = NULL;
 		stats.begin_fails++;
@@ -1166,7 +1181,7 @@ void radio_p25_end(void)
 	}
 #endif
 #if CONFIG_IMBE
-	p25VoiceEnd();
+	imbeVoiceEnd();
 #endif
 	mem = NULL;			// the memory goes back (a lending vocoder rebuilds its state at its next call)
 }
@@ -1237,7 +1252,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 		trunk_service(mem);
 #endif
 #if CONFIG_IMBE
-	p25VoicePoll();
+	imbeVoicePoll();
 #endif
 	memset(&ev, 0, sizeof(ev));
 	ev.tx = AIR_TX_IDLE;
@@ -1322,7 +1337,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 static void voice_tx(bool on)
 {
 #if CONFIG_IMBE
-	p25VoiceTx(on);
+	imbeVoiceTx(on);
 #else
 	(void)on;
 #endif

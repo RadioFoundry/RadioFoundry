@@ -32,8 +32,10 @@
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
-//   ysfrx:<call>,<dgid>[,o|v|d] a YSF call: o another DG-ID (not played), v not DN voice (not played), d a data
+//   ysfrx:<call>,<dgid>[,w|o|v|d|e] a YSF call: w VW, e our own echoed, o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
+//   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
+//   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
 //   chkind:<n>,p25|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
@@ -993,10 +995,10 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 	strcpy(out, sim_names[UI_NAME_YSF_CALL][0] ? sim_names[UI_NAME_YSF_CALL] : sim_no_ysf_call ? "" : "N0CALL");
 }
 static radio_view_t view;	// (defined again below: one object)
-// The DG-IDs set (quick settings, the Rooms page): the view shows them at once; dgid (transmit), rxdgid and dgchan
+// The DG-IDs set (quick settings): the view shows them at once; dgid (transmit), rxdgid and dgchan
 // in the results
 static int sim_dgid = -1, sim_rxdgid = -1, sim_dgchan = -1;
-bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan)
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 {
 	if (tx > RADIO_YSF_DGID_MAX || rx > RADIO_YSF_DGID_MAX)
 		return false;
@@ -1005,6 +1007,7 @@ bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan)
 	sim_dgchan = chan;
 	view.ysf.tx_dgid = tx;
 	view.ysf.rx_dgid = rx;
+	view.ysf.tx_vw = vw;
 	return true;
 }
 // Rooms: a command is recorded (wxcmd, wxarg in the results); the node's replies come from the wxdx and wxrooms
@@ -2930,6 +2933,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
 	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
+	ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0);
 	ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 600);	// settings a flow changes start from their defaults
 	ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 0);
 	ui_svc_setting_set(UI_SET_ARS_SERVER, 0);
@@ -3269,6 +3273,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
+	else if (strcmp(key, "pos_ysfgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_YSF_CALLS));
 	else if (strcmp(key, "pos_dmrgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_DMR_CALLS));
 	else if (strcmp(key, "aprs_kiss") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.kiss);
 #if CONFIG_DMR_ROAMING
@@ -3738,6 +3743,26 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(100);
 		return true;
 	}
+	if (strcmp(t, "ysfgps") == 0) {
+		unsigned m = 0, deg = 0;
+		if (arg == NULL || sscanf(arg, "%u,%u", &m, &deg) != 2) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		view.ysf.gps_range = true;
+		view.ysf.gps_dist_m = m;
+		view.ysf.gps_bearing = (uint16_t)deg;
+		changed();
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "ysftxgps") == 0 && arg != NULL) {
+		view.ysf.tx_gps = strcmp(arg, "on") == 0;
+		ui_svc_setting_set(UI_SET_POS_YSF_CALLS, strcmp(arg, "off") != 0);
+		changed();
+		advance(100);
+		return true;
+	}
 	if (strcmp(t, "ysfend") == 0) {		// the YSF call heard ends
 		view.ysf.flags = RADIO_YSF_ON;
 		view.state = RS_IDLE;
@@ -3756,7 +3781,11 @@ static bool run_token(char *t, char *err, size_t len)
 		}
 		view.ysf.flags = (uint8_t)(RADIO_YSF_ON | RADIO_YSF_RX | (kind == 'v' || kind == 'd' ? RADIO_YSF_NOT_DN : 0) |
 			(kind == 'd' ? RADIO_YSF_DATA : 0) | (kind == 'o' || kind == 'v' || kind == 'd' ? 0 : RADIO_YSF_PLAYED));
+		view.ysf.rx_vw = kind == 'w';
+		view.ysf.gps_range = false;
 		strcpy(view.ysf.src, call);
+		strcpy(view.ysf.src_rid, kind == 'e' ? "K7Q2Z" : "AB123");
+		view.ysf.own = kind == 'e';
 		view.ysf.dgid = (uint8_t)dgid;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;

@@ -17,6 +17,9 @@ CONFIG_APRS_IGATE ?= n
 # wants one turns it on and makes room elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
 CONFIG_SNMP ?= n
 CONFIG_SFR ?= n
+# Rig control over the network (rigctld) is a base station's service; off by default here, where YSF's VW voice and
+# positions took the last of the app region (docs/user/23-radios.md)
+CONFIG_NET_RIGCTL ?= n
 # Stored uncompressed, web control's page and drawing take about 18.5 KB more flash, and with YSF and the soft modem's
 # options the image has less free than that: CONFIG_NET_HTTP_GZIP=n ran 7.2 KB over the app region. So web control
 # goes with the compression: without it the plain status page is built instead
@@ -27,8 +30,8 @@ MAXIMAL_VARS := LTO=1
 # default, and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios'
 # maximal builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP and the SFR
 # repeater, off by default (above), stay out as well: with every other switch on the image runs 8 KB over the app region
-# with them
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP SFR SFR_DUALPATH_RX SFR_CWID
+# with them, and rig control (above) stays out for YSF's VW voice and positions
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP SFR SFR_DUALPATH_RX SFR_CWID NET_RIGCTL
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
