@@ -25,8 +25,10 @@ DMR_FREQ_DEFAULT = ("p25-mhz", "nxdn-mhz")
 # option name -> (type, help, the radio or the bench transmits on it)
 RIG = {
     "dmr-freq": (float, "MHz: the DMR test channel (simplex, the radio's channel or VFO on it)", True),
-    "dmr-cc": (int, "the DMR test channel's color code", False),
-    "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list)", False),
+    "dmr-cc": (int, "the DMR test channel's color code; the bench calls use the channel's own color code instead",
+               False),
+    "dmr-tg": (int, "the talkgroup the bench transmitter calls (in the radio channel's RX group list); the bench calls "
+               "go to the channel's own group talk target instead, else a private call to the radio's ID", False),
     "fm-mhz": (float, "MHz: the FM test frequency (the radio's VFO)", True),
     "p25-mhz": (float, "MHz: the P25 test frequency (the radio's VFO; test_p25_tx_off_air; default --dmr-freq)", True),
     "p25-trunk-channel": (str, "the name of a stored P25 trunked channel (kind 3) whose system's control channel is "
@@ -36,6 +38,9 @@ RIG = {
                              "(test_p25_trunk_tx)", True),
     "p25-voice-mhz": (float, "MHz: where the radio transmits on the voice channel the bench's control channel grants "
                              "(its inbound side; test_p25_trunk_tx)", True),
+    "p25-site-mhz": (float, "MHz: the control channel of a P25 site one bench transmitter plays whole; Phase 1 voice "
+                            "12.5 kHz above, two Phase 2 carriers 37.5 and 50 kHz above (test_p25_trunk_phase_mix)",
+                     True),
     "p25-voice-out-mhz": (float, "MHz: where a second bench transmitter plays the call the bench's control channel "
                                  "grants (the voice channel's outbound side; test_p25_trunk_rx)", True),
     "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air; default --dmr-freq)", True),
@@ -83,7 +88,7 @@ RIG = {
 # the transmit frequencies among the other options (None when not given)
 TX_OPTIONS = ("dmr-freq", "fm-mhz", "p25-mhz", "aprs-test-mhz", "sfr-freq", "roam-rx", "roam-tx", "split-out-mhz",
               "split-tx-mhz", "outbound-mhz", "am-mhz", "vhf-fm-mhz", "repeater-in-mhz", "t3-tx-mhz", "p25-cc-mhz",
-              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "nxdn-mhz")
+              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "p25-site-mhz", "nxdn-mhz")
 
 
 def add_options(g):

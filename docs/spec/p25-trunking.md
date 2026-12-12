@@ -22,7 +22,8 @@ State:
 | Inbound requests and their answers (2.1) | yes | yes | the three requests decoded off air by `p25tool.py`; the bench's answers taken |
 | Registration, affiliation, voice request, transmit on the grant, return (5) | yes | yes (`radioCoreTestP25T`, a fake site) | `test_p25_trunk_tx` |
 | Bench control channel and inbound decode (`tools/bench/p25tool.py`, 8) | yes | `p25tool.py selftest` | yes |
-| Unit to unit calls out, emergency, deregistration, location registration, acknowledgements, roaming by signal level, TDMA (Phase 2) voice channels, other multi-block message bodies | no | | |
+| TDMA (Phase 2) voice channels, receive ([p25-phase2.md](p25-phase2.md) 7.2) | yes, with `CONFIG_P25_PHASE2` | yes (`radioCoreTestP25T2`) | `test_p25_trunk_phase_mix`: Phase 1 and Phase 2 calls in turn, each followed and its speech played |
+| Unit to unit calls out, emergency, deregistration, location registration, acknowledgements, roaming by signal level, other multi-block message bodies | no | | |
 
 The radio runs are against a control channel `p25tool.py` writes from the same descriptions as the firmware, so they
 check the radio's timing, retunes and transmissions, not the layouts. Explicit network/RFSS status acquisition has
@@ -181,7 +182,7 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 |---|---|
 | Service options say protected, and `P25_FOLLOW_SKIP_ENC` | not followed (view: refused ENC). Its repeated grants and its updates are skipped while they keep coming (1.5 s apart at most) |
 | Its identifier unknown | not followed (view: refused NO_IDEN); followed once the identifier arrives |
-| A TDMA identifier other than single-slot full rate | not followed (view: refused TDMA): the voice path plays Phase 1 only |
+| A TDMA identifier other than single-slot full rate, and `cfg.phase2` off | not followed (view: refused TDMA; home: "Phase 2 call skipped"). With `cfg.phase2` (the radio receives Phase 2, [p25-phase2.md](p25-phase2.md) 7.2) a two-slot grant is followed and `view.slot` gives the slot |
 | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
 | A call left on its terminator | its updates are not followed for 1.5 s; a new grant is |
 | `hold_ms` after a followed group call | only that group is followed |
@@ -313,6 +314,10 @@ side off, or a blocked system, 5 BLOCKED, whatever the flag says) says "RX only"
 conventional RX-only channel does; a blocked system never reads "Registering". With the transmit side on it says
 "Registering" until registered, "TG 201" when PTT can ask, "Wait" or "Queued" while a request waits, "Denied" or
 "Reg. denied" after a refusal, and "Control channel" when the control channel held has no inbound frequency (NO_TX).
+Idle on the control channel, a wanted call refused as TDMA says "Phase 2 call skipped" in the warning color
+(`p25.p2`, or "No codec: voice off" when only the codec is missing; [p25-phase2.md](p25-phase2.md) 7.2), above the idle text but below a request or registration state. The radio task notes when the
+follower's `tdma` count last moved; the notice lasts 3 s past the last refused grant, so for as long as the call's
+grants and updates repeat.
 PTT on a blocked system says "RX-only system: no TX". The debug link's `p25_trunk` section has the follower's
 view and the retune counters ([debuglink.md](debuglink.md) 3.7).
 

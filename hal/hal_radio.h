@@ -33,6 +33,11 @@ typedef struct {
 	bool tone_ok;		// the RX sub-audio tone or code matches (true when none is set)
 } radio_status_t;
 
+// hal_radio_t.speaker_outputs / speaker_select: a speaker the radio has besides the one in its body, which the user
+// turns on in Settings > Sound. A hand microphone's speaker is wired to the microphone connector and switched by the
+// board; the body speaker keeps playing either way
+#define SPK_OUT_HANDSET		(1u << 0)	// the hand microphone's speaker (a speaker microphone)
+
 typedef struct {
 	void (*init)(void);
 	void (*set_mode)(radio_mode_t mode);
@@ -65,6 +70,12 @@ typedef struct {
 	// reaching a decoder. A board whose decoder reads that audio through the path audio() gates (an I2S tap behind the
 	// FM feed-through) needs it; without it the core mutes with audio(false)
 	void (*speaker_mute)(bool mute);
+	// Optional: speakers the radio has besides its own, which the user switches on beside it (SPK_OUT_* above). The
+	// radio's own speaker is never in the set and always plays. 0 with speaker_select NULL: only its own speaker
+	uint8_t speaker_outputs;
+	// With speaker_outputs: the ones that play now, a subset of it. Called from the UI and at start-up, and the board
+	// drives them from its own speaker path, so a sound already playing moves without a gap
+	void (*speaker_select)(uint8_t outputs);
 	// Optional: receive audio from a signal is open: FM squelch open or monitor, or a DMR, P25 or NXDN call playing
 	// (the green LED's state). Local beeps don't set it. For a board whose own noise reaches the audio only with a
 	// carrier present, such as backlight PWM through the synthesizer

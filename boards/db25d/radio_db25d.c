@@ -15,6 +15,13 @@
 // DMR transmit (make DB25D_DMR_TX=1 with CONFIG_DMR, 4.5): tx() only arms it. The modem's 4FSK goes on the reference
 // oscillator, the main chip sends a carrier with its deviation off, and the whole TX sequence above runs once per burst
 // (db25d_burst_on / db25d_burst_off, from the RF task in dmr_db25d.c).
+//
+// APRS AFSK (CONFIG_APRS_AFSK, 4.9): during an FM transmission the tones take the 4FSK's way onto the reference, from
+// the modem's FM transmitter (platform/hrc7000/hrc_afsk.c), with the main chip's microphone off. APRS receive
+// (CONFIG_APRS_RX): the main chip's FM audio reaches the modem's AF input as it does in DMR, and the modem in FM receive
+// copies it to the CPU while APRS listens (platform/hrc7000/fm_rx_audio.c). The chip's AF gain is the speaker volume
+// otherwise, so while APRS listens it stays at the decoder's level and the speaker plays FM from the modem's line out,
+// where the volume is the line out gain (4.10).
 #include "db25d.h"
 #include "dmr_db25d.h"
 #include "config.h"
@@ -22,6 +29,7 @@
 #include "radio/radio.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "pins.h"
 #include "platform.h"
 #include "hal_time.h"
@@ -29,6 +37,10 @@
 #include "rf/fd6818/fd6818.h"
 #include "rf/bk4819/bk4819.h"
 #include "modem/hrc7000/hrc7000.h"
+#if CONFIG_APRS_AFSK
+#include "hrc_afsk.h"
+#include "fm_rx_audio.h"
+#endif
 
 #define DAC_C_INIT		1762u			// 3.2: at init, and 1780 once receive is set up
 #define DAC_C_RX		1780u
@@ -50,6 +62,12 @@
 // The other fields of 0x48 stay at the stock value. Step 0 is mute. The stock firmware leaves the nibble at 3 after
 // its init and has no volume of its own that was found (hardware-db25d.md 3.3). The dB per nibble step is not
 // measured (INF): lower DB25D_VOL_GAIN_TOP if the top steps distort at the speaker
+// The main chip's AF DAC gain nibble (0x48 bits 3:0) while APRS listens (CONFIG_APRS_RX): the decoder's input level,
+// whatever the volume. 1 put a 3 kHz deviation frame at about 18000 of 32767 on the SDR bench; the volume's gain from
+// step 8 up clipped it (4.10)
+#ifndef DB25D_APRS_AF_GAIN
+#define DB25D_APRS_AF_GAIN	1u
+#endif
 #ifndef DB25D_VOL_GAIN_TOP
 #define DB25D_VOL_GAIN_TOP	15u
 #endif
@@ -115,8 +133,34 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 };
 static pa_keyup_t ku;			// the transmission's, set before the RF task is armed
 #endif
-static uint32_t tx_hz;
 static void dmr_disarm(void);
+#endif
+#if (CONFIG_DMR && DB25D_DMR_TX) || CONFIG_APRS_AFSK
+static uint32_t tx_hz;		// the transmission's frequency: the DMR bursts tune to it, APRS tones take its modulation level
+#endif
+#if CONFIG_APRS_AFSK
+static bool tx_wide;		// the FM transmission's bandwidth: the modem's FM transmitter scales its deviation by it
+static bool afsk_tx;		// APRS tones on the reference (afsk_tx_route)
+static bool afsk_tx_route(bool on);
+static void modem_fm(void);
+#if CONFIG_APRS_RX
+static bool aprs_listen;	// APRS takes the main chip's FM audio through the modem (aprs_listen_route)
+static void aprs_listen_route(bool on);
+#endif
+
+// PCM amplitude per AFSK level step (level 50 is the nominal 3 kHz peak): the reference's modulation slope at the
+// page's modulation level, set on the SDR bench (hardware-db25d.md 4.9)
+#ifndef DB25D_AFSK_AMP
+#define DB25D_AFSK_AMP	44
+#endif
+static const hrc_afsk_board_t afsk_board = {
+	.tx_route = afsk_tx_route,
+#if CONFIG_APRS_RX
+	.listen = aprs_listen_route,
+#endif
+	.amp_per_level = DB25D_AFSK_AMP,
+	.modem_tx = true,
+};
 #endif
 static radio_mode_t mode = RADIO_MODE_FM;	// DMR only with CONFIG_DMR (transmit with DB25D_DMR_TX, dmr_db25d.c)
 static uint16_t last_rssi_raw, last_noise_raw, last_css_raw;
@@ -179,12 +223,17 @@ static bool ref_trim(int16_t ppb)
 // The C7000 modem's DC bias, as the stock firmware writes it at every receive set-up, in FM too (4.6): the TX center byte
 // of the page in SIG_CENTER and the two-point bias level with the modulation balance in RF_MOD_BIAS_CTRL. It is the
 // voltage on the TCXO's control pin, so it sets the frequency of both RF chips (the factory's tune; the user's trim
-// retunes instead: synth_hz)
+// retunes instead: synth_hz). write_mod_bias() alone moves only the modulation balance, to a transmission's frequency
+// (DMR bursts, APRS tones) and back
+static void write_mod_bias(uint32_t hz)
+{
+	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(db25d_cal_tx_center(), db25d_cal_mod(hz)));
+}
+
 static void write_bias(uint32_t hz)
 {
-	uint8_t c = db25d_cal_tx_center();
-	hrc7000_wr(&modem, C7_SIG_CENTER, hrc7000_sig_center_dc(c));
-	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(c, db25d_cal_mod(hz)));
+	hrc7000_wr(&modem, C7_SIG_CENTER, hrc7000_sig_center_dc(db25d_cal_tx_center()));
+	write_mod_bias(hz);
 }
 
 static void init(void)
@@ -207,17 +256,21 @@ static void init(void)
 	hrc7000_set_dac_gain(&modem, vol_dac);	// before the init, which writes it: a volume given before init() holds
 	hrc7000_power_on_init(&modem, db25d_cal_tx_center(), DB25D_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
+#if CONFIG_APRS_AFSK
+	hrc_afsk_attach(&modem, &afsk_board);	// opens the modem's FM limiter for the tones (modem_tx, 4.9)
+	hrc_fm_rx_attach(&modem);	// a no-op without CONFIG_APRS_RX (fm_rx_audio.h)
+#endif
 
-	supported = db25d_rf_init();
-	if (!supported) {
-		return;
-	}
 #if CONFIG_DMR
+	// Before the chip check: beeps (a key tone, the TX deny tone) play through the modem's PCM even
+	// on a radio whose RF chips weren't found. set_mode(), rx() and tx() still refuse DMR and RF there
 	db25d_dmr_init(&modem);
 #endif
+	supported = db25d_rf_init();
 }
 
 static void volume_apply(void);
+static bool fm_af_on(void);
 
 #ifndef DB25D_DMR_SPK_SWITCH
 #define DB25D_DMR_SPK_SWITCH	0	// 1: PTC18 stays high in DMR (the build before the stock trace)
@@ -225,33 +278,55 @@ static void volume_apply(void);
 
 static volatile bool pcm_on;	// the modem plays CPU samples (a beep, DMR voice): db25d_speaker_pcm()
 static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_warm): the amplifier on, the source muted
+static volatile uint8_t spk_outputs;	// Settings > Sound > Hand mic speaker (hal_radio_t.speaker_select): SPK_OUT_*
+
+// APRS listening in FM (aprs_listen_route): the speaker hears the modem's line out, which plays the FM audio
+static bool fm_listen(void)
+{
+#if CONFIG_APRS_RX
+	return aprs_listen && mode == RADIO_MODE_FM;
+#else
+	return false;
+#endif
+}
 
 // PTC18 picks what the speaker amplifier hears (3.3): high for the main chip's AF (FM), low for the modem's line out
-// (DMR voice and beeps, as the stock firmware's call start and beeps do)
+// (DMR voice and beeps, as the stock firmware's call start and beeps do, and FM while APRS listens)
 static void speaker_source(void)
 {
-	hrc_pin_write(PIN_AUDIO_SWITCH, (mode != RADIO_MODE_DMR && !pcm_on) || DB25D_DMR_SPK_SWITCH != 0);
+	hrc_pin_write(PIN_AUDIO_SWITCH, (mode != RADIO_MODE_DMR && !pcm_on && !fm_listen()) || DB25D_DMR_SPK_SWITCH != 0);
 }
 
 // The speaker pins: on for an open squelch (audio()) or while the modem plays samples. DMR voice never opens the
 // squelch path (the radio core leaves the speaker to the PCM stream), so without the PCM term a call played silently.
 // Volume step 0 keeps the amplifier off: the line out's least gain (-31 dB) isn't silent.
 // Off: the amplifier first, so the source switch isn't heard; on: the source first. Warm (the amplifier hang) keeps
-// the amplifier on with the source muted: its enable pops (3.3), so within the hang a beep or call adds no pop
+// the amplifier on with the source muted: its enable pops (3.3), so within the hang a beep or call adds no pop.
+// The hand mic speaker's enable goes with the body one: on the radio it is silent unless PTA24 is low as well, so it
+// is switched in the same two places and pops no more often than the body speaker does (3.3)
 static void speaker_pins(void)
 {
 	bool allowed = !(transmitting && mode != RADIO_MODE_DMR) && !vol_muted;
 	bool on = (audio_open || pcm_on) && allowed;
 	bool amp = (on || warm_on) && allowed;
+	bool handset = (spk_outputs & SPK_OUT_HANDSET) != 0;
 	uint32_t s = hrc_irq_save();	// also called from the audio task (db25d_speaker_pcm): the pin writes are read-modify-write
 	if (!amp) {
 		hrc_pin_write(PIN_SPK_BODY, true);
+		hrc_pin_write(PIN_SPK_MIC, true);
 	}
 	speaker_source();
+#if CONFIG_APRS_RX
+	if (fm_listen() && !transmitting) {
+		// The modem's FM playback for an open squelch; a beep has the codec to itself (as the DMR glue's speaker_pcm)
+		hrc_fm_rx_play(audio_open && !pcm_on);
+	}
+#endif
 	hrc_pin_write(PIN_SPK_SOURCE, !on);
 	hrc_pin_write(PIN_MIC_PATH, on);
 	if (amp) {
 		hrc_pin_write(PIN_SPK_BODY, false);
+		hrc_pin_write(PIN_SPK_MIC, !handset);
 	}
 	hrc_irq_restore(s);
 }
@@ -263,6 +338,18 @@ void db25d_speaker_pcm(bool on)
 		speaker_pins();
 	}
 }
+
+#if CONFIG_SPEAKER_SELECT
+// Settings > Sound > Hand mic speaker (radio/speaker_out.h): the speaker in the hand microphone, on RJ-45 pin 8,
+// plays beside the body speaker. Checked on the owner's radio 2026-12-10: with PTA24 low, PTA15 low adds the hand mic
+// speaker and PTA15 high leaves the body speaker alone; PTA15 low with PTA24 high is silent, so the body speaker's
+// enable gates both (3.3)
+static void speaker_select(uint8_t outputs)
+{
+	spk_outputs = outputs;
+	speaker_pins();		// a sound already playing moves without a gap
+}
+#endif
 
 #if CONFIG_DMR
 static void speaker_warm(bool on)
@@ -296,6 +383,11 @@ static void set_mode(radio_mode_t m)
 #endif
 		db25d_dmr_leave();
 		mode = RADIO_MODE_FM;
+#if CONFIG_APRS_RX
+		if (aprs_listen) {
+			modem_fm();	// leaving DMR left the modem idle: back to its FM receive copy
+		}
+#endif
 		volume_apply();
 	}
 	speaker_source();
@@ -349,6 +441,11 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in, bool
 	rx_paths(hz, true);
 	db25d_main_band(hz);	// every receive set-up; TX prepare sets the transmit band's (4.3)
 	db25d_main_rx_state();
+#if CONFIG_APRS_RX
+	if (aprs_listen) {
+		modem_fm();	// the modem's FM receive at the channel's bandwidth
+	}
+#endif
 	if (from_tx) {
 		hal_delay_us(TX_END_RX_US);
 	}
@@ -363,16 +460,18 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in)
 static void audio(bool on);
 
 // A power level's PA drive (hardware-db25d.md, power levels): five levels from the calibration's two tables. Level 2
-// is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are fractions of the
-// low table's drive, level 3 is halfway between the tables. Draft values, to be set with a wattmeter
+// is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are parts of the
+// low table's drive per band, from a drive sweep (VHF's PA turns on at 72-80 % of it from 155 MHz, so its parts sit
+// higher); level 3 is halfway between the tables
 static bool level_plan(uint32_t hz, uint8_t power, db25d_tx_plan_t *p)
 {
-	static const uint8_t low_pct[3] = { 75, 87, 100 };
+	static const uint8_t low_pct[2][3] = { { 88, 94, 100 }, { 85, 92, 100 } };	// VHF, UHF
 	if (power >= 4u) {
 		return db25d_cal_tx_plan(hz, true, DB25D_TX_DRIVE_PCT, p);
 	}
 	if (power < 3u) {
-		return db25d_cal_tx_plan(hz, false, (uint8_t)(low_pct[power] * DB25D_TX_DRIVE_PCT / 100u), p);
+		uint8_t pct = low_pct[hz >= UHF_FROM_HZ ? 1 : 0][power];
+		return db25d_cal_tx_plan(hz, false, (uint8_t)(pct * DB25D_TX_DRIVE_PCT / 100u), p);
 	}
 	db25d_tx_plan_t high;
 	if (!db25d_cal_tx_plan(hz, false, DB25D_TX_DRIVE_PCT, p) || !db25d_cal_tx_plan(hz, true, DB25D_TX_DRIVE_PCT, &high)) {
@@ -407,7 +506,7 @@ static bool dmr_tx(uint32_t hz, uint8_t power)
 	ku = pa_keyup_plan(tx_pa, top, ref);
 	tx_lead = db25d_dmr_rf_tx_lead(ku.boost != 0u ? ku.boost_us : ku.pa_us, plan.on_us);
 	tx_hz = hz;
-	hrc7000_wr(&modem, C7_RF_MOD_BIAS, hrc7000_mod_bias_dc(db25d_cal_tx_center(), db25d_cal_mod(hz)));
+	write_mod_bias(hz);
 	hrc7000_set_rf_tx_lead(&modem, tx_lead);
 	db25d_main_dmr_tx_prepare(hz);
 	DAC_DATA_B = 0;
@@ -504,6 +603,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	tx_uhf = hz >= UHF_FROM_HZ;
 	tx_pa = drive_override != 0u ? drive_override : plan.pa;
 	tx_off_us = plan.off_us;
+#if CONFIG_APRS_AFSK
+	tx_hz = hz;
+	tx_wide = bw == RADIO_BW_25K;
+#endif
 	// Deviation and sub-audio words go in while the chip is still receiving, as the stock firmware does
 	db25d_main_tx_prepare(tone.type, tone.value, hz, bw);
 
@@ -512,6 +615,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	db25d_main_af(DB25D_AF_MUTE);
 	hrc_pin_write(PIN_SPK_SOURCE, true);
 	hrc_pin_write(PIN_SPK_BODY, true);
+	hrc_pin_write(PIN_SPK_MIC, true);	// both enables high with the audio off (3.3); speaker_pins() puts it back
 	hrc_pin_write(PIN_MIC_PATH, false);
 	// RX paths off (PTA23 stays high until the PA is selected)
 	hrc_pin_write(PIN_RX_FRONT_END, false);
@@ -549,6 +653,11 @@ static bool tx_stop(void)
 		return false;
 	}
 	fm_top = 0u;	// before the ramp down: a drive sweep's next write is refused
+#if CONFIG_APRS_AFSK
+	if (afsk_tx) {
+		hrc_afsk.tx_stop();	// the core stops the tones first; this is the safety net
+	}
+#endif
 	db25d_main_tx_end();	// ends a DCS tail still on
 	hal_delay_us(tx_off_us);
 	apc_ramp(tx_pa, false);
@@ -560,6 +669,9 @@ static bool tx_stop(void)
 	hrc_pin_write(PIN_RX_SUPPLY, true);
 	hrc_dac_b_power(false);
 	transmitting = false;
+#if CONFIG_APRS_RX
+	volume_apply();		// the AF gain: APRS listening may have started or ended during the transmission
+#endif
 	audio(audio_open);
 	return true;
 }
@@ -606,14 +718,16 @@ static uint16_t tx_drive_top(void)
 	return fm_top;
 }
 
+static bool sweep_write(uint16_t drive)
+{
+	DAC_DATA_B = drive;
+	tx_pa = drive;	// the key-down ramps down from the drive on the DAC, not the level's
+	return true;
+}
+
 static bool tx_drive_now(uint16_t drive)
 {
-	if (fm_top == 0u || drive > DAC_MAX) {
-		return false;
-	}
-	DAC_DATA_B = drive;
-	tx_pa = drive;	// tx_stop's ramp down starts from the drive on the DAC, not the level's
-	return true;
+	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
 }
 
 static bool tx_mark(int8_t step)
@@ -678,6 +792,60 @@ static bool tx_tone_key(bool down)
 	return true;
 }
 
+#if CONFIG_APRS_AFSK
+// APRS AFSK (hrc_afsk.c, 4.9). The main chip modulates only its microphone, so the tones go the way the 4FSK does
+// (4.5): the modem's FM transmitter plays the prompt FIFO on MOD1, the TCXO's control voltage, with the page's
+// modulation level for the TX frequency around the receive set-up's bias (the same DC: the carrier doesn't move). The
+// main chip keeps its carrier and sub-audio with the microphone off, and the modem's own microphone input is zeroed in
+// the codec's mix. Off puts back the receive set-up's level and the speaker PCM's ring. False when the radio isn't
+// transmitting FM
+static bool afsk_tx_route(bool on)
+{
+	if (on && (!transmitting || mode != RADIO_MODE_FM)) {
+		return false;
+	}
+	if (on == afsk_tx) {
+		return true;
+	}
+	afsk_tx = on;
+	if (on) {
+		db25d_main_mic_off(true);
+		write_mod_bias(tx_hz);
+		hrc_afsk_modem_tx(true, tx_wide);
+	} else {
+		hrc_afsk_modem_tx(false, tx_wide);
+		modem_fm();
+		write_mod_bias(have_rx ? rx_hz : BIAS_DEFAULT_HZ);
+		db25d_main_mic_off(false);
+	}
+	return true;
+}
+
+// The modem in FM: receiving while APRS listens, its FM playback for an open squelch (the speaker hears the modem's line
+// out then), else idle. DMR and the tones keep the modem's own state
+static void modem_fm(void)
+{
+	if (mode != RADIO_MODE_FM || afsk_tx) {
+		return;
+	}
+	hrc_afsk_modem_fm(fm_listen(), rx_bw == RADIO_BW_25K);
+	speaker_pins();		// the modem's FM playback as the squelch says while listening
+}
+
+#if CONFIG_APRS_RX
+// APRS listens (hrc_afsk.c): the modem copies the main chip's FM audio to the CPU (fm_rx_audio.c), so the chip's AF
+// stays on with the squelch shut and at volume 0, at the decoder's gain; the speaker plays the modem's line out, and
+// its amplifier stays off for those (speaker_pins). During a transmission the gain doesn't move: tx_stop() applies it
+static void aprs_listen_route(bool on)
+{
+	aprs_listen = on;
+	modem_fm();
+	volume_apply();		// the chip's gain: the decoder's level while listening, the volume's after
+	speaker_pins();		// the speaker's source: the modem's line out while listening
+}
+#endif
+#endif
+
 // The squelch's reading (radio/sql_rssi.h): the signal strength against the calibration page's thresholds, and on an
 // FD6818 its noise and glitch limits too. Without usable thresholds, the chip's noise reading as before. The thresholds
 // change only with the frequency: read from the page once per tune
@@ -738,8 +906,20 @@ static void status(radio_status_t *st)
 	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
 }
 
-// The stock audio-on and audio-off steps (hardware-db25d.md 3.3) with the body speaker only. The mic speaker stays off:
-// its pin low also darkens the backlight
+// The main chip's AF output in FM: on for an open squelch at a volume above 0, and whenever APRS listens, whose decoder
+// hears it through the modem; the amplifier stays off for a shut squelch either way (speaker_pins)
+static bool fm_af_on(void)
+{
+#if CONFIG_APRS_RX
+	if (aprs_listen) {
+		return true;
+	}
+#endif
+	return audio_open && !vol_muted;
+}
+
+// The stock audio-on and audio-off steps (hardware-db25d.md 3.3). The body speaker always plays; the hand mic
+// speaker follows Settings > Sound > Hand mic speaker (speaker_select)
 static void audio(bool on)
 {
 	audio_open = on;
@@ -752,7 +932,7 @@ static void audio(bool on)
 		if (mode == RADIO_MODE_DMR) {
 			db25d_main_af(DB25D_AF_DMR);
 		} else {
-			db25d_main_af(on && !vol_muted ? DB25D_AF_FM : DB25D_AF_MUTE);
+			db25d_main_af(fm_af_on() ? DB25D_AF_FM : DB25D_AF_MUTE);
 		}
 	}
 	speaker_pins();
@@ -760,15 +940,15 @@ static void audio(bool on)
 
 // The speaker volume (the radio core passes the step as a percent, no knob here): the chip's AF DAC gain, register 0x48 bits
 // 3:0, stepping with DB25D_VOL_GAIN_TOP. Step 0 closes the chip output as well, as the gain alone isn't known to be
-// silent. DMR: the chip's output is the modem's input (4.5), so it keeps the stock gain; the volume comes back with FM.
+// silent. DMR: the chip's output is the modem's input (4.5), so it keeps DB25D_DMR_AF_GAIN; the volume comes back with FM.
 // The PCM path's gain (vol_dac) is set in volume() in every mode
 static void volume_apply(void)
 {
 	if (!supported || mode == RADIO_MODE_DMR || transmitting) {
 		return;		// during a transmission nothing here moves: tx_stop() runs audio(), and the gain is in place
 	}
-	db25d_main_af_gain(vol_gain);
-	db25d_main_af(audio_open && !vol_muted ? DB25D_AF_FM : DB25D_AF_MUTE);
+	db25d_main_af_gain(fm_listen() ? DB25D_APRS_AF_GAIN : vol_gain);
+	db25d_main_af(fm_af_on() ? DB25D_AF_FM : DB25D_AF_MUTE);
 }
 
 // The step back from its percent
@@ -831,6 +1011,10 @@ const hal_radio_t db25d_radio = {
 #endif
 	.status = status,
 	.audio = audio,
+#if CONFIG_SPEAKER_SELECT
+	.speaker_outputs = SPK_OUT_HANDSET,	// the hand microphone's speaker (3.3)
+	.speaker_select = speaker_select,
+#endif
 	.volume = volume,
 	.volume_pcm = true,	// the modem's line out gain scales DMR voice and beeps (vol_dac)
 	.volume_db10 = volume_db10,
