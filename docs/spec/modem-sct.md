@@ -150,7 +150,10 @@ That ready goes out on noise when nothing answers at once, and the chip then sta
 inside the hold. So when the board's first carrier after it comes `SCT_DMR_CR_LATE_MS` (100 ms) or more later, the
 engine sends lost, then ready again at the next step (counted in `carrier_rearms`), as for a fresh call. A reply inside
 that time keeps the first ready. Measured: an IP gateway answering 100-370 ms after the radio's packet lost every
-second answer before this, none after.
+second answer before this, none after. A lone one-burst reply that late is still at risk: the board reads its carrier
+every 25 ms and the re-arm follows, so the burst (27.5 ms) is often over before the chip is ready again. On the bench
+(2026-12-09) a D578 heard about half of a DM-32's lone link responses 120-300 ms after its packet, and all with one
+preamble CSBK ahead of them (dmr-data.md 12.3). Open: a faster carrier reading while a reply is due.
 
 Byte 3: an engine at the burst level takes every repeat as a burst modem gives it, so a board sets bits 1 and 0
 (LC headers and terminators). With them clear the chip reports a header identical to the last one once; if it keeps
