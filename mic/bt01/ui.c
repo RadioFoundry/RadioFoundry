@@ -638,8 +638,11 @@ bool ui_key(uint8_t k)
 	if (L.state == L_RUN && entry_key(k)) {
 		return true;
 	}
-	if (k == K_MENU && L.state == L_RUN) {
-		menu_open();
+	if (k == K_MENU) {
+		menu_open();	// with no link, the mic's own settings (menu.c)
+		if (L.state != L_RUN) {
+			ui_note("No link: mic settings only");
+		}
 		return true;
 	}
 	return false;		// the home screen's keys: keyfn.c

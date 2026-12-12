@@ -170,7 +170,10 @@ void menu_open(void)
 	open = true;
 	depth = 0;
 	page = M_TOP;
-	if (link_rf()) {
+	if (L.state != L_RUN) {
+		// No radio (out of range, off): the mic's own settings still work; the radio's menus come back with the link
+		page = M_MIC;
+	} else if (link_rf()) {
 		// Our radio: its own main menu
 		page = M_RM;
 		rm_n = 1;
@@ -851,7 +854,7 @@ static void list_draw(const char *t)
 		hint("MENU: talk to", "EXIT: back");
 	} else if (page == M_MSGS) {
 		hint("MENU: read", "EXIT: back");
-	} else if (page == M_TOP || (page == M_RM && rm_n <= 1u)) {
+	} else if (page == M_TOP || (page == M_RM && rm_n <= 1u) || (page == M_MIC && depth == 0u)) {
 		hint("MENU: open", "EXIT: close");
 	} else {
 		hint("MENU: pick", "EXIT: back");
