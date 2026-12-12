@@ -1619,6 +1619,7 @@ static void tx_start_voice(uint32_t now)
 #else
 	bool crypt = false;
 #endif
+	bool protected = crypt || (l.svc & DMR_SVC_PRIVACY) != 0;
 	if ((s.cfg.tx_crypt_required || s.cfg.tx_crypt_alg != 0) && !crypt) {
 		tx_deny(DMR_TX_ERR_CRYPT);
 		return;
@@ -1650,12 +1651,13 @@ static void tx_start_voice(uint32_t now)
 	s.tx_sf = 0;
 	s.tx_ta_n = 0;
 #if CONFIG_DMR_TALKER_ALIAS
-	s.tx_ta_n = (uint8_t)dmr_ta_encode(s.cfg.tx_alias, s.cfg.tx_alias_format, s.tx_ta);
+	if (!protected)
+		s.tx_ta_n = (uint8_t)dmr_ta_encode(s.cfg.tx_alias, s.cfg.tx_alias_format, s.tx_ta);
 #endif
 	s.tx_gps_at = 0xFF;
 #if CONFIG_DMR_GPS
-	// Not on an encrypted over: the embedded LC is sent in the clear, and the position would be too
-	if (s.tx_gps_set && !crypt) {
+	// Metadata embedded LCs are clear, so privacy-protected overs carry only the call's voice LC
+	if (s.tx_gps_set && !protected) {
 		dmr_gps_encode(&s.tx_gps, s.tx_ta[s.tx_ta_n]);
 		s.tx_gps_at = s.tx_ta_n++;
 	}
