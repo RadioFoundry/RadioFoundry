@@ -21,6 +21,8 @@
 #include "radio/ref_trim.h"
 #include "radio/apc_ramp.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
+#include "power_levels.h"
 
 // DAC C biases the modem's AF input. The radio's own value: with the other HR_C7000 boards' 0x06E2 the modem missed the sync of
 // about half of the DMR senders (bench, strong and weak signal); with 0x067E it took every burst
@@ -95,6 +97,7 @@ static pa_keyup_t ku;			// the transmission's DMR key-up, set before the RF task
 static pa_keyup_point_t key_pt[PA_KEYUP_POINTS];
 static uint8_t key_n;
 static volatile uint16_t tx_drive;	// DAC B value at the top of the ramp (FM) or while keyed (DMR)
+static volatile uint16_t fm_top;	// an FM transmission's top level drive (hal_radio_t.tx_drive_top), else 0
 static uint16_t last_rssi_raw, last_noise_raw;
 static volatile int8_t mic_offset_db;	// hal_radio_t.mic_gain: taken at the next transmission start
 
@@ -176,13 +179,12 @@ static volatile uint16_t drive_override;
 // the VHF rows up to 200 MHz and the UHF rows above, as for the TX path select
 uint16_t dm1801pro_pa_drive(uint32_t hz, uint8_t power)
 {
-	// Five levels: 2, 3 and 4 are the low, middle and high rows; 0 and 1 are fractions of the low row's drive
-	// (hardware-dm1801pro.md 5.6: draft values, to be set with a wattmeter)
-	static const uint8_t low_pct[2] = { 37, 65 };
-	if (power < 2u) {
-		return (uint16_t)(((uint32_t)bf_cal_tx_byte(hz, BF_ROW_PA_LOW) << 4) * low_pct[power] / 100u);
-	}
-	return (uint16_t)(bf_cal_tx_byte(hz, power == 2u ? BF_ROW_PA_LOW : power == 3u ? BF_ROW_PA_MID : BF_ROW_PA_HIGH) << 4);
+	bf_cal_power_points_t p = {
+		.low = (uint16_t)(bf_cal_tx_byte(hz, BF_ROW_PA_LOW) << 4),
+		.mid = (uint16_t)(bf_cal_tx_byte(hz, BF_ROW_PA_MID) << 4),
+		.high = (uint16_t)(bf_cal_tx_byte(hz, BF_ROW_PA_HIGH) << 4),
+	};
+	return dm1801pro_level_drive(&p, hz, power);
 }
 
 // RF_MOD_BIAS_CTRL: TX center + 384 in the high half, the band's modulation byte x 0x0101 in the low half. The radio
@@ -428,8 +430,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	if (!board_in_band(hz, true) || !bf_cal_valid()) {
 		return false;
 	}
-	// Levels 0..2 are the factory's low, mid and high rows, as the radio's own power setting picks them
-	// (hardware-dm1801pro.md 6.4)
+	// Levels 2..4 are the factory's low, mid and high rows, as the radio's own power setting picks them; 0 and 1 are
+	// parts of the low row (power_levels.h, hardware-dm1801pro.md 6.4)
 	tx_drive = dm1801pro_pa_drive(hz, power);
 	if (drive_override != 0u) {
 		tx_drive = drive_override;
@@ -487,6 +489,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		hal_delay_ms(1);
 		tx_path(hz, true);
 		pa_ramp(tx_drive, true);
+		fm_top = dm1801pro_pa_drive(hz, 0xFFu);	// after the ramp: a drive sweep may start now
 	}
 	transmitting = true;
 	uint32_t irq = hrc_irq_save();
@@ -501,6 +504,7 @@ static void tx_end(bool keep)
 	if (!transmitting) {
 		return;
 	}
+	fm_top = 0u;	// before the ramp down: a drive sweep's next write is refused
 	tx_tone_side(false);
 	dmr_disarm();
 #if CONFIG_APRS_AFSK
@@ -537,6 +541,25 @@ static void tx_off(void)
 static uint16_t drive_level(uint32_t hz, uint8_t level)
 {
 	return board_in_band(hz, true) ? (bf_cal_valid() ? dm1801pro_pa_drive(hz, level) : 0u) : 0u;
+}
+
+// The PA drive sweep (radio/pa_sweep.h) during an FM transmission: the drive at once, until the next write or the
+// transmission ends; the key-down ramps down from it. No timing marker
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool sweep_write(uint16_t drive)
+{
+	DAC_DATA_B = drive;
+	tx_drive = drive;	// the key-down ramps down from the drive on the DAC, not the level's
+	return true;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	return pa_sweep_gate(&fm_top, drive, 4095u, sweep_write);
 }
 
 static bool drive_set(uint16_t drive)
@@ -811,6 +834,8 @@ const hal_radio_t dm1801pro_radio = {
 #endif
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 };
 
 // The shared PTT line's gate trusts no new press while this is set (drivers/input/sharedptt)
