@@ -364,9 +364,7 @@ void imbeVoiceStart(void)
 
 void imbeVoicePoll(void)
 {
-	if (LOAD(rx_seq) != 0) {
-		imbeVoiceStart();
-	}
+	imbeVoiceStart();	// (which waits for the first call unless the stream is slow to start)
 }
 
 void imbeVoiceTx(bool on)

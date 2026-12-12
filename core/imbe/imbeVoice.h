@@ -92,7 +92,8 @@ void imbeVoiceInit(const hal_audio_t *audio);
 // tx_depth: encoded frames held for the engine at most, 1..IMBE_VOICE_TX_QUEUE
 void imbeVoiceBegin(imbe_voice_mem_t *mem, uint8_t prime, uint8_t tx_depth);
 void imbeVoiceStart(void);
-// Radio task, every tick while it runs: starts the audio stream once a call is heard
+// Radio task, every tick while it runs: starts the audio stream once a call is heard, or at once where the stream is
+// slow to start (hal_audio_t.slow_start: the start is retried until the provider takes it)
 void imbeVoicePoll(void);
 // A transmission starts (the stream starts if it was not running; from the next block the mic is encoded) or ends.
 // Radio task, around the engine's transmit calls

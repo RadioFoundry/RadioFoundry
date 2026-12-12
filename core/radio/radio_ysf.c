@@ -17,6 +17,11 @@
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "imbe/imbeVoice.h"
+#if !CONFIG_IMBE
+// VW's voice path is in every YSF build (features.mk turns CONFIG_IMBE on with YSF where the board has a PCM path or the
+// modem's stream): a board with neither builds YSF off
+#error "CONFIG_YSF needs CONFIG_IMBE: this board has no PCM path for the full-rate voice"
+#endif
 #include "position/position.h"
 #if CONFIG_APRS_RX
 #include "aprs/aprs.h"
@@ -701,12 +706,13 @@ static bool ysf_tx_go(void)
 	return eng != NULL && ysf_engine_tx_go(eng);
 }
 
-// The engine fills the frame on air with silence and asks for no more voice. The modem's encoder ends at tx_clear, with
-// the transmitter off (radio_air.h)
+// The engine fills the frame on air with silence and asks for no more voice. DN on a modem that carries the voice: its
+// encoder ends at tx_clear, with the transmitter off (radio_air.h). VW's encoder is the MCU's, whatever the board: it ends
+// here
 static void ysf_tx_stop(void)
 {
 	if (eng != NULL) {
-		if (!radio_air_voice_modem())
+		if (path == PATH_VW || !radio_air_voice_modem())
 			voice_tx(false);
 		ysf_engine_tx_stop(eng);
 	}

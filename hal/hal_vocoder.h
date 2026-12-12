@@ -49,9 +49,8 @@ typedef struct {
 	// HAL_VOCODER_LEND_BYTES (the size it always lends) for every core file, so the borrower links no copy of its own,
 	// and HAL_VOCODER_DECODE_BYTES: the part its decoder uses, so a borrower that plays voice through it keeps its own
 	// state above. Called again after such a decode, the codec rebuilds its state at its next call as well
-	// The block is HAL_VOCODER_LEND_MIN at least and the lend works without a codec in flash. NULL where the platform
-	// has nothing to lend: YSF then plays and sends DN only.
-	// NULL where the platform has nothing to lend: YSF then plays and sends DN only. A lend that is there always lends
+	// The block is HAL_VOCODER_LEND_MIN at least, and a lend that is there always lends, with or without a codec in
+	// flash. NULL where the platform has nothing to lend: YSF then plays and sends DN only
 	void *(*lend)(size_t *len);
 } hal_vocoder_t;
 
