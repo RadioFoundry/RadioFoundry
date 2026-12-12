@@ -32,8 +32,9 @@
 // the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it), and
 // received from -2500 to +2500 Hz off. make DB25D_DMR_AF_GAIN=N replaces it
 #ifndef DB25D_DMR_AF_GAIN
-#define DB25D_DMR_AF_GAIN	8u
+#define DB25D_DMR_AF_GAIN	8
 #endif
+_Static_assert(DB25D_DMR_AF_GAIN >= 0 && DB25D_DMR_AF_GAIN <= 15, "DB25D_DMR_AF_GAIN is 0x48 bits 3:0 (0-15)");
 
 static hrc7000_t *modem;
 

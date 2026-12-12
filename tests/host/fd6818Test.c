@@ -645,11 +645,27 @@ static void test_burst_tables(void)
 	chip.n = 0;
 	fd6818_dmr_burst(&dev, true, FD6818_BW_DMR);
 	CHECK(chip.n >= 2 && chip.log[0].reg == 0x30 && chip.log[0].val == 0);
-	// The default set's DMR entry leaves the AF level into the modem at 8 (0x48 bits 3:0), FM's 15 back on leaving
-	fd6818_set_mode(&dev, FD6818_MODE_DMR);
-	CHECK(chip.regs[0x48] == 0xBBB8);
-	fd6818_set_mode(&dev, FD6818_MODE_FM);
-	CHECK(chip.regs[0x48] == 0xBBBF);
+}
+
+// The AF level into the modem (0x48) in DMR, per set: 8 in bits 3:0 for the default set (FD6818_DMR_AF_LEVEL), the
+// set-B tables' own words, and each set's FM word back on leaving DMR
+static void test_dmr_af_level(void)
+{
+	static const struct { const fd6818_variant_t *v; uint16_t dmr, fm; } sets[] = {
+		{ &fd6818_variant_default, 0xBBB8, 0xBBBF },
+		{ &fd6818_variant_b, 0xB2F5, 0xB386 },
+		{ &fd6818_variant_b_dmr6943, 0xB2FF, 0xB386 },
+	};
+	for (size_t i = 0; i < sizeof sets / sizeof sets[0]; i++) {
+		fd6818_t dev;
+		reset_chip();
+		fd6818_attach_variant(&dev, bus(), sets[i].v);
+		fd6818_init(&dev);
+		fd6818_set_mode(&dev, FD6818_MODE_DMR);
+		CHECK(chip.regs[0x48] == sets[i].dmr);
+		fd6818_set_mode(&dev, FD6818_MODE_FM);
+		CHECK(chip.regs[0x48] == sets[i].fm);
+	}
 }
 
 // A split DMR channel (RX 443.700 / TX 448.700): the burst switch moves the synthesizer to the TX frequency for a
@@ -827,6 +843,7 @@ int main(void)
 	test_burst_split();
 	test_dm1801pro();
 	test_burst_tables();
+	test_dmr_af_level();
 	test_helpers();
 	test_rssi_cal();
 	test_frames();

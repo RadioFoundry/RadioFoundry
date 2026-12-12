@@ -839,12 +839,6 @@ uint8_t dm32_amp_users(void)
 	return amp_users;
 }
 
-void dm32_af_levels(uint8_t *c7_gain, uint16_t *fd_48)
-{
-	*c7_gain = (uint8_t)((hrc7000_rd(&modem, C7_RF_MODE) & C7_RF_MODE_AF_GAIN) >> 16);
-	*fd_48 = fd.bus != NULL ? fd6818_read(&fd, FD6818_REG_VOLUME) : 0u;	// fd.bus: not attached yet (radio init)
-}
-
 // Set-up B's 0x28 receive gate: open while the squelch is open or APRS listens. The APRS demodulator needs the FM
 // audio with the squelch closed too, and with Mute APRS audio on the core holds audio() off on the APRS frequency
 // (radio_sm.c, aprs_mute_hz). Closed in transmit. Worked out from the state at each change, and again after every FM
