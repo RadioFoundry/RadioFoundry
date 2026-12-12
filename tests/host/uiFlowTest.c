@@ -938,6 +938,41 @@ static const flow_t flows[] = {
 	{ "S DMR ID: past the last is refused", "ok 7 0 ok", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
 	{ "S DMR ID: the refused digit isn't kept", "ok 7 0 ok", "1 6 7 7 6 4 1 6 ok", "set76=1677641", 9, false },
 	{ "S DMR ID 0 is refused", "ok 7 0 ok 3 1 ok", "0 ok", "set76=31 toast=IDs_start screen=dmr-id", 2, false },
+#if CONFIG_BT
+	// Bluetooth (Settings > Connections, the row above Data services): the page, a search, the paired list, a device
+	{ "S Bluetooth opens", "bt:on", "ok 7 6 up up ok", "screen=bluetooth shows=Pair_a_device shows=Paired_devices", 6,
+	  false },
+	{ "S Bluetooth search lists devices", "bt:on ok 7 6 up up ok", "down ok", "screen=bluetooth-found shows=Car_kit", 2,
+	  false },
+	{ "S Bluetooth paired list", "bt:on ok 7 6 up up ok", "down down down ok",
+	  "screen=bluetooth-paired shows=Headset_H5", 4, false },
+	{ "S Bluetooth device actions", "bt:on ok 7 6 up up ok down down down ok", "ok",
+	  "screen=bluetooth-device shows=Disconnect shows=Auto_connect", 1, false },
+	{ "S Bluetooth device choices", "bt:on ok 7 6 up up ok down down down ok ok", "up up",
+	  "screen=bluetooth-device focus=PTT_and_keys", 2, false },
+	{ "S Bluetooth device: Auto connect turns off", "bt:on ok 7 6 up up ok down down down ok ok", "down ok",
+	  "screen=bluetooth-device focus=Auto_connect shows=Off", 2, false },
+	// Forget all devices, on the page below Disconnect all: a question that defaults to No
+	{ "S Bluetooth Forget all asks", "bt:on ok 7 6 up up ok", "down down down down down ok",
+	  "screen=bluetooth-forget-all shows=No,_keep_them shows=Yes,_forget_all", 6, false },
+	{ "S Bluetooth Forget all: No keeps the list", "bt:on ok 7 6 up up ok down down down down down ok", "ok",
+	  "screen=bluetooth focus=Forget_all_devices", 1, false },
+	{ "S Bluetooth Forget all: Yes", "bt:on ok 7 6 up up ok down down down down down ok", "down ok",
+	  "toast=All_devices_forgotten screen=bluetooth", 2, false },
+	// A device the user didn't pair links: the question comes up by itself; Pair keeps it, Back refuses it
+	{ "S Bluetooth asks about a device", "bt:ask", "wait:1500", "screen=bluetooth-ask shows=Stranger shows=Don't_pair",
+	  0, false },
+	{ "S Bluetooth asks about an unnamed device", "bt:ask-unnamed", "wait:1500",
+	  "screen=bluetooth-ask shows=Bluetooth_Pairing shows=Device shows=00:1A:7D:DA:71:09 shows=wants_to_connect", 1, false },
+	{ "S Bluetooth question: Pair", "bt:ask wait:1500", "ok", "toast=Paired screen=home", 1, false },
+	{ "S Bluetooth question: Back refuses", "bt:ask wait:1500", "back wait:1500", "screen=home", 1, false },
+	{ "S Bluetooth serial bridge: connect from the peer", "bt:serial ok 7 6 up up ok", "down ok",
+	  "screen=bluetooth toast=Connect_from_the_phone_or_computer", 2, false },
+	{ "S Bluetooth serial bridge: no pairing", "bt:serial ok 7 6 up up ok", "down down ok",
+	  "screen=bluetooth toast=Not_on_this_radio", 3, false },
+	{ "S Bluetooth without a module says so", "bt:none", "ok 7 6 up up ok",
+	  "toast=No_Bluetooth_module_found", 6, false },
+#endif
 	// Data services (Settings > Connections, the last row; set86 ARS server, set87 IP gateway, the codeplug's settings
 	// area): typed as the DMR ID, 0 turns the service off
 	{ "S data services opens", "", "ok 7 6 up ok", "screen=data-services shows=ARS_server shows=IP_gateway shows=Off", 5,
