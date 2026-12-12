@@ -13,6 +13,7 @@
 #include "ui_svc.h"
 #include "i18n.h"
 #include "config.h"	// the switches that shape the types below
+#include "fmt.h"
 
 typedef enum {
 	SCR_HOME, SCR_QUICK, SCR_HUB, SCR_FIND, SCR_ACTIONS, SCR_CONTACTS, SCR_MESSAGES, SCR_MESSAGE, SCR_COMPOSE,
@@ -142,6 +143,10 @@ void ui_toast(const char *text);
 bool ui_try_save_channel(void);
 void ui_dirty(void);
 bool ui_about_busy(void);	// About is still working out the image hash: redraw it at the fast rate (CONFIG_SUPPORT_INFO)
+// The one buffer for the text a page builds as it draws (a list's body, About): starts *b over it, returns its start.
+// Only a screen's body() or its own draw() calls it (never item(), title() or a hint): the text is rebuilt on every
+// draw and never kept
+char *ui_page_text(sbuf_t *b);
 // The focused row changed: tell the radio what PTT would talk to now
 void ui_focus_changed(void);
 // Open the actions for a target (SCR_ACTIONS)
