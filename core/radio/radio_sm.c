@@ -10268,6 +10268,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_NET_USRP
 	host_audio_watch(sm, now_ms);
 #endif
+#if CONFIG_POSITION
+	position_tick(now_ms);	// before APRS reads the position
+#endif
 #if CONFIG_APRS
 	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif

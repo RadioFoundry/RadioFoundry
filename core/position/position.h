@@ -50,6 +50,8 @@ typedef struct {
 void position_set_lock(void (*lock)(void), void (*unlock)(void));
 // Start-up: no fix, the settings as defaults until position_load
 void position_init(void);
+// Every radio poll: forget each fix, date and time long out of date, whether anything reads it or not
+void position_tick(uint32_t now_ms);
 // The stored position settings (start-up, and when the settings were replaced)
 void position_load(const settings_t *s);
 void position_get_cfg(position_cfg_t *c);
