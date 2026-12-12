@@ -237,6 +237,8 @@ CONFIG_BEEP ?= y
 CONFIG_SIG_TONES ?= $(CONFIG_BEEP)
 # FM transmit tones: roger beep and the 1750 Hz repeater access burst (needs FM)
 CONFIG_FM_TX_TONES ?= $(CONFIG_FM)
+# CTCSS/DCS tone scanner: detect the sub-audio tone in use on a channel (needs FM and the board's rx_tone_test)
+CONFIG_TONE_SCAN ?= $(CONFIG_FM)
 # DTMF transmit: keypad digits send touch tones while PTT is held on FM (needs FM; docs/spec/radio-features.md 3.7)
 CONFIG_DTMF ?= $(CONFIG_FM)
 # FM VOX: voice-operated transmit from the microphone level (needs FM; unverified on the bench)

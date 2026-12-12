@@ -1002,7 +1002,23 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 // 16-bit PCM at -31 dBFS still has 60 dB and more over its quantization, so the analogue gain buys nothing audible
 #define MIC_PCM_DB		12
 
+#if CONFIG_TONE_SCAN
+static bool rx_tone_test(const subtone_t *tone)
+{
+	if (mode != RADIO_MODE_FM || !have_rx || asleep || transmitting)
+		return false;
+	fd6818_write(&fd, FD6818_REG_SUBAUDIO, 0);
+	fd6818_set_rx_tone(&fd, fd_tone(tone->type), tone->value);
+	css_words(tone->type == TONE_DCS || tone->type == TONE_DCS_INV);
+	rx_tone = *tone;
+	return true;
+}
+#endif
+
 const hal_radio_t dm32_radio = {
+#if CONFIG_TONE_SCAN
+	.rx_tone_test = rx_tone_test,
+#endif
 	.mic_pcm_db = MIC_PCM_DB,
 	.init = init,
 	.set_mode = set_mode,

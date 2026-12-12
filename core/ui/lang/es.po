@@ -3573,6 +3573,11 @@ msgid "Diagnostics"
 msgstr "Diagnóstico"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_TONE_SCAN"
+msgid "Tone scan"
+msgstr "Buscar tono"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "Zonas/Can recibidos"
@@ -3591,6 +3596,11 @@ msgstr "Red"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "Serie"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_WHY_FM"
+msgid "Tone scan needs FM mode"
+msgstr "Buscar tono necesita modo FM"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
@@ -4611,6 +4621,66 @@ msgstr "¿Codeplug de otro firmware? Crear nuevo borra contactos, indicativo e I
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Codeplug anterior"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_CTCSS"
+msgid "CTCSS"
+msgstr "CTCSS"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_DCS"
+msgid "DCS"
+msgstr "DCS"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_BOTH"
+msgid "Both"
+msgstr "Ambos"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_RX"
+msgid "Apply to RX"
+msgstr "Aplicar a RX"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_TX"
+msgid "Apply to TX"
+msgstr "Aplicar a TX"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_BOTH"
+msgid "Apply to both"
+msgstr "Aplicar a ambos"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_WAIT"
+msgid "Waiting for carrier..."
+msgstr "Esperando portadora..."
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_CHECK"
+msgid "Checking "
+msgstr "Verificando "
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_FOUND"
+msgid "Found: "
+msgstr "Encontrado: "
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_NONE"
+msgid "No tone detected"
+msgstr "Ningún tono detectado"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_IDLE"
+msgid "Select a tone type to scan"
+msgstr "Seleccione un tipo de tono"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_HINT"
+msgid "OK scan  Back"
+msgstr "OK buscar  Atrás"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"

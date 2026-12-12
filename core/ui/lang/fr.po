@@ -3573,6 +3573,11 @@ msgid "Diagnostics"
 msgstr "Diagnostics"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_TONE_SCAN"
+msgid "Tone scan"
+msgstr "Recherche de tonalité"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "Zones/Canaux reçus"
@@ -3591,6 +3596,11 @@ msgstr "Réseau"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "Série"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_WHY_FM"
+msgid "Tone scan needs FM mode"
+msgstr "Recherche de tonalité : mode FM requis"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
@@ -4611,6 +4621,66 @@ msgstr "Codeplug d'un autre firmware ? Nouveau efface contacts, indicatif et ID 
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Ancien codeplug"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_CTCSS"
+msgid "CTCSS"
+msgstr "CTCSS"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_DCS"
+msgid "DCS"
+msgstr "DCS"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_BOTH"
+msgid "Both"
+msgstr "Les deux"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_RX"
+msgid "Apply to RX"
+msgstr "Appliquer à RX"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_TX"
+msgid "Apply to TX"
+msgstr "Appliquer à TX"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_BOTH"
+msgid "Apply to both"
+msgstr "Appliquer aux deux"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_WAIT"
+msgid "Waiting for carrier..."
+msgstr "En attente de porteuse..."
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_CHECK"
+msgid "Checking "
+msgstr "Vérification "
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_FOUND"
+msgid "Found: "
+msgstr "Trouvé : "
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_NONE"
+msgid "No tone detected"
+msgstr "Aucune tonalité détectée"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_IDLE"
+msgid "Select a tone type to scan"
+msgstr "Sélectionnez un type de tonalité"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_HINT"
+msgid "OK scan  Back"
+msgstr "OK scan  Retour"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"

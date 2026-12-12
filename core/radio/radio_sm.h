@@ -210,6 +210,9 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
+#if CONFIG_TONE_SCAN
+	RREQ_TONE_SCAN,		// arg: radio_tscan_cmd_t
+#endif
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -301,6 +304,12 @@ typedef struct {
 
 typedef struct {
 	radio_view_t view;
+#if CONFIG_TONE_SCAN
+	uint32_t tone_scan_ms, tone_trial_ms;
+	subtone_t tone_scan_saved;
+	uint16_t tone_trial;
+	uint16_t tone_scan_start, tone_scan_limit;
+#endif
 	uint32_t serial;		// bumped on every visible change
 
 	zone_t zone;			// the current zone's channel list

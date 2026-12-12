@@ -6428,7 +6428,7 @@ void ui_crash_tick(uint32_t now_ms)
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_COUNT };
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_TONE_SCAN, T_ZONE_OFFER, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -6437,7 +6437,8 @@ static bool tool_shown(uint16_t i)
 	if (i == T_ZONE_OFFER)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
-	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE);
+	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
+	       (i != T_TONE_SCAN || CONFIG_TONE_SCAN);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6483,7 +6484,8 @@ static void tools_item(uint16_t row, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
-					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
+					 TRN(SATELLITE_2, "Satellite"), TRN(TITLE_TONE_SCAN, "Tone scan"),
+					 TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
@@ -6574,6 +6576,15 @@ static void tools_select(uint16_t row, bool hold)
 	case T_APRS: ui_push(SCR_APRS, 0); break;
 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+#if CONFIG_TONE_SCAN
+	case T_TONE_SCAN:
+		if (ui_view()->ch.mode != RADIO_MODE_FM) {
+			ui_toast(TR(TONE_SCAN_WHY_FM, "Tone scan needs FM mode"));
+		} else {
+			ui_push(SCR_TONE_SCAN, 0);
+		}
+		break;
+#endif
 	default: break;
 	}
 }
@@ -8269,6 +8280,117 @@ static const ui_scr_def_t cpf_screen = {
 	.count = cpf_count, .item = cpf_item, .select = cpf_select, .body = cpf_body,
 };
 
+#if CONFIG_TONE_SCAN
+enum { TS_CTCSS, TS_DCS, TS_BOTH, TS_APPLY_RX, TS_APPLY_TX, TS_APPLY_BOTH, TS_ROW_COUNT };
+
+static uint16_t ts_count(void)
+{
+	const radio_view_t *v = ui_view();
+	if (v->tone_scan_phase == RADIO_TSCAN_FOUND)
+		return TS_ROW_COUNT;
+	return 3;
+}
+
+static void ts_item(uint16_t row, ui_item_t *it)
+{
+	const radio_view_t *v = ui_view();
+	switch (row) {
+	case TS_CTCSS:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_ROW_CTCSS, "CTCSS")));
+		break;
+	case TS_DCS:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_ROW_DCS, "DCS")));
+		break;
+	case TS_BOTH:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_ROW_BOTH, "Both")));
+		break;
+	case TS_APPLY_RX:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_APPLY_RX, "Apply to RX")));
+		break;
+	case TS_APPLY_TX:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_APPLY_TX, "Apply to TX")));
+		break;
+	case TS_APPLY_BOTH:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_APPLY_BOTH, "Apply to both")));
+		break;
+	}
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	if (row >= TS_APPLY_RX && v->tone_scan_phase == RADIO_TSCAN_FOUND) {
+		sb_tone(&b, &v->tone_scan_tone);
+		return;
+	}
+}
+
+static const char *ts_body(void)
+{
+	const radio_view_t *v = ui_view();
+	static char buf[64];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	switch (v->tone_scan_phase) {
+	case RADIO_TSCAN_WAIT:
+		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_WAIT, "Waiting for carrier...")));
+		break;
+	case RADIO_TSCAN_CHECK:
+		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_CHECK, "Checking ")));
+		sb_tone(&b, &v->tone_scan_tone);
+		break;
+	case RADIO_TSCAN_FOUND:
+		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_FOUND, "Found: ")));
+		sb_tone(&b, &v->tone_scan_tone);
+		break;
+	case RADIO_TSCAN_NONE:
+		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_NONE, "No tone detected")));
+		break;
+	default:
+		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_IDLE, "Select a tone type to scan")));
+		break;
+	}
+	return buf;
+}
+
+static void ts_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	switch (row) {
+	case TS_CTCSS:
+		radio_req_tone_scan(RADIO_TSCAN_CTCSS);
+		break;
+	case TS_DCS:
+		radio_req_tone_scan(RADIO_TSCAN_DCS);
+		break;
+	case TS_BOTH:
+		radio_req_tone_scan(RADIO_TSCAN_BOTH);
+		break;
+	case TS_APPLY_RX:
+		radio_req_tone_scan(RADIO_TSCAN_APPLY_RX);
+		ui_go_home();
+		break;
+	case TS_APPLY_TX:
+		radio_req_tone_scan(RADIO_TSCAN_APPLY_TX);
+		ui_go_home();
+		break;
+	case TS_APPLY_BOTH:
+		radio_req_tone_scan(RADIO_TSCAN_APPLY_BOTH);
+		ui_go_home();
+		break;
+	}
+}
+
+static void ts_leave(void)
+{
+	radio_req_tone_scan(RADIO_TSCAN_CANCEL);
+}
+
+static const ui_scr_def_t tone_scan_screen = {
+	.name = "tone-scan", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TITLE_TONE_SCAN, "Tone scan"),
+	.hint = TRN(TONE_SCAN_HINT, "OK scan  Back"),
+	.count = ts_count, .item = ts_item, .select = ts_select, .body = ts_body,
+	.leave = ts_leave,
+};
+#endif
+
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
@@ -8331,6 +8453,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_SATELLITE_PASSES] = &ui_satellite_passes_screen,
 	[SCR_SATELLITE] = &ui_satellite_screen,
 	[SCR_SATELLITE_TEXT] = &satellite_text_screen,
+#endif
+#if CONFIG_TONE_SCAN
+	[SCR_TONE_SCAN] = &tone_scan_screen,
 #endif
 #if CONFIG_CRASH_SCREEN
 	[SCR_CRASH] = &crash_screen,

@@ -3575,6 +3575,11 @@ msgid "Diagnostics"
 msgstr "诊断"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_TONE_SCAN"
+msgid "Tone scan"
+msgstr "扫描亚音"
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "收到的区域/信道"
@@ -3593,6 +3598,11 @@ msgstr "网络"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "串口"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_WHY_FM"
+msgid "Tone scan needs FM mode"
+msgstr "扫描亚音需要FM模式"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
@@ -4613,6 +4623,66 @@ msgstr "其他固件的电台频率？新建会清除联系人、呼号和 ID。
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "旧电台频率"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_CTCSS"
+msgid "CTCSS"
+msgstr "CTCSS"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_DCS"
+msgid "DCS"
+msgstr "DCS"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_BOTH"
+msgid "Both"
+msgstr "全部"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_RX"
+msgid "Apply to RX"
+msgstr "应用到接收"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_TX"
+msgid "Apply to TX"
+msgstr "应用到发射"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_BOTH"
+msgid "Apply to both"
+msgstr "应用到两者"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_WAIT"
+msgid "Waiting for carrier..."
+msgstr "等待载波..."
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_CHECK"
+msgid "Checking "
+msgstr "检测 "
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_FOUND"
+msgid "Found: "
+msgstr "找到: "
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_NONE"
+msgid "No tone detected"
+msgstr "未检测到亚音"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_IDLE"
+msgid "Select a tone type to scan"
+msgstr "选择亚音类型扫描"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_HINT"
+msgid "OK scan  Back"
+msgstr "OK 扫描  返回"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"

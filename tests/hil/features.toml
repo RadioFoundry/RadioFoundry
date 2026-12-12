@@ -53,6 +53,11 @@ source = ["core/input", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/
 switch = "DTMF"
 spec = "docs/spec/radio-features.md"
 
+[feature.tone_scan]
+switch = "TONE_SCAN"
+spec = "docs/spec/radio-features.md"
+source = ["core/radio/radio_sm.c", "core/ui/ui_menus.c"]
+
 [feature.vox]
 switch = "VOX"
 spec = "docs/spec/radio-features.md"
