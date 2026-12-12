@@ -110,6 +110,12 @@ struct dmr_crypt_pos {
 typedef bool (*dmr_crypt_fn)(uint8_t ambe27[DMR_VOICE_BYTES], const struct dmr_crypt_pos *pos, bool tx, void *ctx);
 // A new MI for an over of ours (now_ms: some entropy). Never the same twice for a key: OFB keystream must not repeat
 typedef uint32_t (*dmr_crypt_mi_fn)(uint32_t now_ms, void *ctx);
+// The late-entry field of an MI-based scheme (optional, with crypt): RX only, each burst of an encrypted call before
+// it is decrypted, at pos as the call stack counts it. pos->mi 0 (the call's PI header missed): fills entry (alg, key
+// ID, MI) once the field gives the MI of the superframe after the burst's, entry->mi 0 until then. Otherwise: how many
+// bursts from pos the burst really is (-6..6), 0 when at pos or the field can't tell
+typedef int8_t (*dmr_crypt_sync_fn)(const uint8_t ambe27[DMR_VOICE_BYTES], const struct dmr_crypt_pos *pos,
+				   struct dmr_crypt_pos *entry, void *ctx);
 
 typedef struct {
 	uint32_t own_id;
@@ -131,6 +137,7 @@ typedef struct {
 	void *privacy_ctx;
 	dmr_crypt_fn crypt;		// NULL = none: calls with a PI header are not played
 	void *crypt_ctx;
+	dmr_crypt_sync_fn crypt_sync;	// NULL = none: a call whose PI header was missed is not played
 	// Our overs through crypt (tx_crypt_alg != 0, crypt and crypt_mi set): a PI header after the voice LC headers
 	// with this algorithm, key ID and a new MI, then every voice burst encrypted. tx_fid / tx_svc are the caller's
 	uint8_t tx_crypt_alg;
@@ -331,6 +338,8 @@ typedef struct {
 	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options or a PI header
 	uint32_t rx_pi_headers;		// PI headers with a good CRC on our call's slot
 	uint32_t tx_pi_headers;		// PI headers sent (encrypted overs, tx_crypt_alg)
+	uint32_t rx_crypt_late_mi;	// encrypted calls without their PI header given an MI by the late-entry field
+	uint32_t rx_crypt_moved;	// encrypted voice bursts the late-entry field moved to another place
 	uint32_t rx_alias_complete;	// talker aliases completed
 	uint32_t tx_alias_lcs;		// superframes sent with a talker alias block instead of the voice LC
 	uint32_t rx_gps;		// GPS Info LCs decoded on our call

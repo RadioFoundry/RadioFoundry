@@ -48,6 +48,17 @@ void dmrAesBurstKeystream(const aes256_ctx_t *ctx, const uint8_t iv[16], uint8_t
 // (correctErrors), TX bursts are taken as encoded
 void dmrAesApplyBurst(const uint8_t ks[DMR_AES_BURST_KS_BYTES], uint8_t ambe27[27], bool correctErrors);
 
+// --- Late entry: each superframe carries the next superframe's MI, a nibble in each frame (spec 5.1) ---
+// Bursts whose field matched their place before a burst may be moved by it (dmrAesCallSync)
+#define DMR_AES_LE_TRUST		2
+// The 12 field bits of burst voice_index (frame 0's nibble most significant) in a superframe followed by mi_next's
+uint16_t dmrAesLeBurst(uint32_t mi_next, uint8_t voice_index);
+// The 12 field bits a burst carries (27 bytes, on-air form, before decryption)
+uint16_t dmrAesLeRead(const uint8_t ambe27[27]);
+// A superframe's fields (burst A first) as the MI they carry. False: a word not correctable to within 3 bits, or the
+// CRC fails. *corrected (may be NULL): bits corrected
+bool dmrAesLeDecode(const uint16_t field[6], uint32_t *mi, unsigned *corrected);
+
 // --- The MI sequence (docs/spec/dmr-voice.md 5.1) ---
 // OFB repeats its keystream whenever an IV comes back, and superframe s of an over uses words s..s+3, so overs with
 // different MIs still share keystream when their word ranges meet. A radio's overs therefore walk one sequence: the
@@ -101,6 +112,13 @@ typedef struct {
 typedef struct {
 	dmrAesSeq_t *seq;	// the radio's MI sequence (TX), NULL = our overs can't be encrypted
 	uint32_t iv_mi, iv_sf;
+	uint32_t le_sf;		// RX late entry: the superframe le_field holds
+	uint32_t le_pending;	// an MI decoded with corrections, taken if the next superframe's follows it
+	uint32_t le_pending_sf;
+	uint32_t le_mi;		// the call le_match counts for
+	uint16_t le_field[6];
+	uint8_t le_have;	// bit per burst index of le_sf collected
+	uint8_t le_match;	// bursts of le_mi's call whose field was that of their place
 	uint8_t iv[16];
 	dmrAesKey_t keys[DMR_AES_KEY_SLOTS];
 	aes256_ctx_t aes;
@@ -131,5 +149,10 @@ void dmrAesClearKeys(dmrAesState_t *st);
 // with a provisioned 0x25 key; TX always uses 0x25
 struct dmr_crypt_pos;
 bool dmrAesCallHook(uint8_t ambe27[27], const struct dmr_crypt_pos *pos, bool tx, void *ctx);
+// The call stack's late-entry hook (dmr_crypt_sync_fn), RX only, before dmrAesCallHook. With no MI (a PI header
+// missed): sets entry once a superframe's fields give the next superframe's MI and the call's key. With an MI: the
+// offset in bursts to the burst's real place (0: its place, or the field can't tell)
+int8_t dmrAesCallSync(const uint8_t ambe27[27], const struct dmr_crypt_pos *pos, struct dmr_crypt_pos *entry,
+		      void *ctx);
 
 #endif

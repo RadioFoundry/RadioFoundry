@@ -276,8 +276,18 @@ lost in a row are counted from the modem's slot counter (2 slots a burst) or, wi
 burst). A slot counter difference past the resume window (a counter that restarted) is not a gap in the call: the
 time decides. The hook refuses a superframe past `DMR_AES_SF_MAX` (8192, 49 minutes), so a bad position never turns
 into minutes of LFSR steps. A late entry after the PI header is placed by the time since it, to the nearest burst with
-its index; a PI header is attached to a late entry only when that call's LC has the privacy option. A call whose PI
-header was missed has no MI and is not played until the next over (reading the MI from the late-entry field is #863).
+its index; a PI header is attached to a late entry only when that call's LC has the privacy option.
+
+RX reads the late-entry field (below) through the call stack's sync hook (`dmr_crypt_sync_fn`, `dmrAesCallSync`),
+before each burst is decrypted. The field only adds to what the PI header gives: a burst it can't place is decrypted
+where the call stack placed it, as without the hook.
+
+| Case | What the field does |
+|---|---|
+| PI header missed (a fade past `DMR_CALL_RESUME_MS`, a late entry) on a call whose LC has the privacy option | A superframe's six fields decode to the MI of the next superframe, which becomes the call's MI with superframe 0 at the next burst A (`call.rx_crypt_late_mi`). A superframe that needed no correction is taken at once; one that needed corrections only when the next superframe's MI follows it in the sequence, so noise can't make up an MI. The key is the one burst F named (0x05 taken as 0x25, as for a PI header), else the channel's. The bursts before it are not played |
+| A burst with an MI | Its 12 field bits are compared with those of its place. Once DMR_AES_LE_TRUST bursts of the call matched their place (to 1 bit), a burst 4 or more bits off whose field is exactly that of one other place within a superframe either side is decrypted there (`call.rx_crypt_moved`). This catches a burst numbered by its order alone after one was lost or noise was taken as voice; decrypted at the wrong place it plays as a wrong key. Repeats and lost bursts are still told by the modem's numbering |
+
+Two places' fields can be 1 bit apart (12 bits each), so a burst moved off by such a pair stays where it was placed.
 
 A conventional AES channel selects its own persistent system and PI key ID
 ([channel-modes.md](channel-modes.md) section 4). A missing or invalid traffic key inhibits transmit (`aes_key`).
@@ -298,9 +308,9 @@ In an [on-air test](https://github.com/RadioFoundry/RadioFoundry/pull/758#issuec
 preserved the PI header and MI fragments but replaced burst F's field on its outbound. A late joiner there can
 receive the MI fragments without receiving the algorithm and key ID from burst F.
 
-TX embeds the next superframe's MI after encrypting the voice. Append the four-bit CRC (polynomial 0x13, initial zero,
-final XOR 0xF, MSB first) to the 32-bit MI and split the result into three 12-bit words, most significant first. Each
-frame position carries one word across A-F. Start with the AMBE extended Golay codeword and toggle parity bits 9 and 0
+The late-entry field: TX embeds the next superframe's MI after encrypting the voice. Append the four-bit CRC
+(polynomial 0x13, initial zero, final XOR 0xF, MSB first) to the 32-bit MI and split the result into three 12-bit
+words, most significant first. Each frame position carries one word across A-F. Start with the AMBE extended Golay codeword and toggle parity bits 9 and 0
 (LSB numbered 0) when the data word masked by 0x0DC has odd parity, as measured on air. Send the resulting 24 bits in
 six nibbles, most significant first. Each nibble replaces on-air bits 71, 67, 63, 59 of its 72-bit encrypted voice
 frame in that order (air index 0 first). These four speech bits cannot be recovered by decrypting the frame. Host
