@@ -7197,6 +7197,10 @@ static void test_sfr_roles(void)
 	reload_channel();
 	CHECK(!sm.sfr_rpt && sm.view.dmr.active && sm.view.dmr.sfr_role == SFR_ROLE_USER_STANDARD);
 	CHECK(dmr_call_view()->ts == 2);
+	// The slot is the role's: a timeslot for now is refused, not just marked temporary (Quick 2, the debug link)
+	req(RREQ_DMR_TS, 2);
+	run(20);
+	CHECK(!sm.view.temporary && sm.view.ch.timeslot == 1 && dmr_call_view()->ts == 2);
 	air0 = sim.air_count;
 	tx_once();
 	CHECK(sim.air_count > air0 + 4 && sim.last_ts == 2);

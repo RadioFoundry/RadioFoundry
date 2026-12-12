@@ -213,7 +213,7 @@ On a DMR channel, **\*** opens these tiles:
 | Key | Tile | What it does |
 |---|---|---|
 | **1** | Power | Steps through the radio's lowest level, its default and its highest ([power levels](16-battery-and-power.md#transmit-power)) |
-| **2** | Slot | Switches between timeslot 1 and 2, for now |
+| **2** | Slot | Switches between timeslot 1 and 2, for now. On a channel with an SFR user role, the role's inbound slot is the timeslot, so the slot stays as set |
 | **3** | Color | Opens the color code editor |
 | **4** | Mode | Shows DMR. Press it to listen and talk in FM on the same frequencies, for now |
 | **5** | DMon | Digital monitor on or off |

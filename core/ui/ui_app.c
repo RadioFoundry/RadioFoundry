@@ -33,6 +33,9 @@
 #if CONFIG_HOTSPOT
 #include "hotspot/hotspot.h"
 #endif
+#if CONFIG_SFR
+#include "dmr/sfr.h"
+#endif
 
 #define UI_STACK_MAX		6
 #define TOAST_MS		1800
@@ -1556,6 +1559,12 @@ static void quick_activate(int tile)
 #if CONFIG_DMR
 	case QT_TIMESLOT: {
 		uint8_t ts = view->dmr.ts ? view->dmr.ts : view->ch.timeslot;
+#if CONFIG_SFR
+		if (sfrRoleIsUser(view->dmr.sfr_role)) {
+			ui_toast(TR(QUICK_WHY_TIMESLOT_SFR, "The SFR role sets the timeslot"));
+			break;
+		}
+#endif
 		if (ui_svc_dmr_timeslot(ts == 2 ? 1 : 2))
 			ui_toast(view->vfo ? (ts == 2 ? TR(QUICK_TOAST_TIMESLOT_1, "Timeslot 1") :
 				TR(QUICK_TOAST_TIMESLOT_2, "Timeslot 2")) :

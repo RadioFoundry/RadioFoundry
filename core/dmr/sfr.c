@@ -134,16 +134,6 @@ bool sfrInboundSyncAccepted(const sfrConfig_t *cfg, uint8_t sync)
 	}
 }
 
-bool sfrRoleIsRepeater(uint8_t role)
-{
-	return (role == SFR_ROLE_RPT_STANDARD) || (role == SFR_ROLE_RPT_MOTOROLA) || (role == SFR_ROLE_HOTSPOT);
-}
-
-bool sfrRoleIsUser(uint8_t role)
-{
-	return (role == SFR_ROLE_USER_STANDARD) || (role == SFR_ROLE_USER_ERDM);
-}
-
 const char *sfrRoleName(uint8_t role)
 {
 	static const char *const NAMES[] = { "Off", "User", "ERDM", "Rpt", "Rpt Moto", "Hotspot" };

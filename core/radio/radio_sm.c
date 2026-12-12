@@ -2177,6 +2177,12 @@ static void dmr_set_timeslot(radio_sm_t *sm, int32_t ts, bool busy)
 	if (sm->view.ch.mode != RADIO_MODE_DMR || (ts != 1 && ts != 2)) {
 		return;
 	}
+#if CONFIG_SFR
+	// An SFR user sends on its role's inbound slot whatever the channel says (sfr.md 4): a change would only mark it
+	if (sfrRoleIsUser(sm->view.dmr.sfr_role)) {
+		return;
+	}
+#endif
 	if (busy) {
 		// A data burst list (ARS after a slot change, a position) is not the user's transmission: the change waits
 		// for its end instead of being lost (a TS2 call went out on TS1, 2026-10-27)

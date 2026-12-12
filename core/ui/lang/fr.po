@@ -553,6 +553,11 @@ msgid "VOX on: speak to transmit"
 msgstr "VOX on: parler p/ TX"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_TIMESLOT_SFR"
+msgid "The SFR role sets the timeslot"
+msgstr "Le rôle SFR fixe le TS"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TIMESLOT_1"
 msgid "Timeslot 1"
 msgstr "TS 1"
