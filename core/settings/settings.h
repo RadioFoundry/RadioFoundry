@@ -276,6 +276,21 @@ typedef struct {
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+// Settings > Location > Time zone in cp_flags' free bits 2-7 (not about the codeplug either): the local time's offset
+// from UTC in half hours, signed (-24..+28, UTC-12 to UTC+14); 0 in an older record, UTC
+#define SETTINGS_CP_TZ_SHIFT		2
+#define SETTINGS_TZ_MIN_LO		(-720)
+#define SETTINGS_TZ_MIN_HI		840
+static inline int32_t settings_tz_min(uint8_t cp_flags)
+{
+	return (int32_t)((int8_t)(cp_flags & 0xFCu) >> SETTINGS_CP_TZ_SHIFT) * 30;
+}
+static inline uint8_t settings_tz_set(uint8_t cp_flags, int32_t minutes)
+{
+	int32_t m = minutes < SETTINGS_TZ_MIN_LO ? SETTINGS_TZ_MIN_LO : minutes > SETTINGS_TZ_MIN_HI ? SETTINGS_TZ_MIN_HI : minutes;
+	int32_t h = m >= 0 ? (m + 15) / 30 : -((-m + 15) / 30);	// the nearest half hour
+	return (uint8_t)((cp_flags & 0x03u) | (uint8_t)((uint32_t)h << SETTINGS_CP_TZ_SHIFT));
+}
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
