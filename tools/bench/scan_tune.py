@@ -10,7 +10,8 @@ times set live. Needs a bench build (CONFIG_SCAN_BENCH): docs/dev/scan-timing.md
                  [--reps 3] [--check] [--set dwell=100,150 ...] [--park] [--no-descend] [--out DIR]
 
 1. Backs the codeplug up and writes the bench zone (scan_bench.make_bench_zone) on the rig's transmit frequencies
-   (tx_mhz, as the HIL) within --band, or the part of the radio's band the bench transmits on. Restores the codeplug, the squelch and the scan settings at the end.
+   (tx_mhz, as the HIL) within --band, or the part of the radio's band the bench transmits on. Restores the codeplug,
+   the squelch and the scan settings at the end.
 2. The squelch: the loosest level shut on the band's noise, read on every FM channel (the strictest of them), set for
    the run as test_scan_every_mode does. Recommended as the board's least default squelch.
 3. --park: each channel's decode time with no scan, the floor under any scan's latency.
@@ -19,9 +20,9 @@ times set live. Needs a bench build (CONFIG_SCAN_BENCH): docs/dev/scan-timing.md
 5. The gate (unless --no-gate): each channel parked, a call keyed; FM and CTCSS need the noise reading's median under
    the squelch line and the squelch open through the call, DMR the call heard. A channel failing it is moved as below.
    A bench build only (it needs bench.rx_ms). A baseline at Default: a channel that stops the scan on another has a
-   bench or RF problem, not a timing one: the zone is put back, that frequency moved to a clear one near it, and the
-   run begins again (twice at most). A mode that misses at Default (its channels heard parked) is slower than the
-   defaults assume: its probe climbs in the search.
+   bench or RF problem, not a timing one: the zone is put back, that frequency moved to the nearest clear transmit
+   frequency, and the run begins again (twice at most). A mode that misses at Default (its channels heard parked) is
+   slower than the defaults assume: its probe climbs in the search.
 6. The search (unless --no-descend): each lever on each mode it moves, alone, from the value known to catch calls
    toward its floor (the fastest it could be) on that mode's channels: gross steps, doubling while calls are caught,
    then halving at the first miss down to RES_MS. A probe that misses at Default climbs, doubling up to CEIL, then
@@ -193,11 +194,16 @@ def hardened(max_minutes):
 def rig_tx_mhz(args):
     """The rig's transmit frequencies, MHz, from where the HIL takes them (tests/hil/hil_config.py): --tx-mhz, else
     $RFOUNDRY_HIL_TX_MHZ, else tx_mhz in the rig's file ([board.<id>] before its top level)"""
-    v = args.tx_mhz or os.environ.get("RFOUNDRY_HIL_TX_MHZ")
+    import hil_config
+    v = args.tx_mhz or os.environ.get(hil_config.env_name("tx-mhz"))
     if not v:
-        path = args.hil_config or os.environ.get("RFOUNDRY_HIL_CONFIG") or "~/.config/rfoundry/hil.toml"
-        path = os.path.expanduser(path)
-        if path == "none" or not os.path.exists(path):
+        given = args.hil_config or os.environ.get("RFOUNDRY_HIL_CONFIG")
+        if given == "none":
+            return []
+        path = os.path.expanduser(given or hil_config.DEFAULT_FILE)
+        if not os.path.exists(path):
+            if given:
+                sys.exit(f"the rig's file {path} doesn't exist")
             return []
         import tomllib
         with open(path, "rb") as f:
@@ -295,7 +301,8 @@ def run_tool(args):
         print(f"no {', '.join(stored)}: the codeplug settings area isn't valid, so a channel tag couldn't be removed")
         modes = [m for m in modes if m not in sb.STORED]
     # The zone's channels are the rig's transmit frequencies in the bench's span, as test_scan_timing plans them: the
-    # bench refuses any other, and a busy one moves only to another of them
+    # bench may transmit on no other (the HIL's own refusal only guards a pytest run), so a busy one moves only to
+    # another of them
     tx = [round(f * 1e6) for f in rig_tx_mhz(args) if span[0] <= f <= span[1]]
     if not tx:
         sys.exit(f"no transmit frequency (--tx-mhz, $RFOUNDRY_HIL_TX_MHZ or tx_mhz in the rig's file) in the bench's "
@@ -304,7 +311,8 @@ def run_tool(args):
         hzs = sb.alternate(float(f) for f in args.freqs.split(","))
         off = [h for h in hzs if h not in tx]
         if off:
-            sys.exit("not the rig's transmit frequencies: " + ", ".join(f"{h / 1e6:.4f}" for h in off))
+            sys.exit(f"not among the rig's transmit frequencies in the bench's span {span[0]:g}-{span[1]:g} MHz: " +
+                     ", ".join(f"{h / 1e6:.4f}" for h in off))
     else:
         hzs = sb.alternate(h / 1e6 for h in tx)[:args.channels]
     if not args.keep_freqs:
@@ -323,6 +331,8 @@ def run_tool(args):
             print("failed parked or missed at Default, moving: " +
                   ", ".join(f"{h / 1e6:.4f}" for h in sorted(e.missed)))
             hzs = sb.move_frequencies(radio, hzs, e.missed, avoid=bad, allowed=tx)
+            if len(hzs) < len(modes):
+                sys.exit(f"{len(hzs)} clear transmit frequencies after the move, {len(modes)} modes")
 
 
 REPLANS = 2

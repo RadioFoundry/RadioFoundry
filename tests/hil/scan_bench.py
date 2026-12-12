@@ -48,12 +48,8 @@ def open_below(level):
 def free_channels(img, n, top=False):
     """n channel numbers with no record, the lowest first (top: the highest free ones, every bank searched from the
     top down, clear of a codeplug's own channels)"""
-    if top:
-        out = sorted(k for k in range(8 * cps_client.CHANNELS_PER_BANK, 0, -1) if cps_client.decode_channel(img, k) is None)
-        out = out[-n:] if len(out) >= n else out
-    else:
-        out = [k for k in range(1, 8 * cps_client.CHANNELS_PER_BANK + 1) if cps_client.decode_channel(img, k) is None]
-        out = out[:n]
+    free = [k for k in range(1, 8 * cps_client.CHANNELS_PER_BANK + 1) if cps_client.decode_channel(img, k) is None]
+    out = (free[-n:] if n else []) if top else free[:n]
     if len(out) < n:
         raise SetupError(f"the codeplug has {len(out)} free channels, the zone needs {n}")
     return out
@@ -698,7 +694,6 @@ def alternate(mhz):
 # ── clear frequencies ───────────────────────────────────────────────────
 
 BUSY_DB = 5             # a frequency whose strength with the bench silent is this far over the others' is in use
-SHIFTS_HZ = (25000, -25000, 50000, -50000, 100000, -100000, 200000, -200000)
 
 
 def quiet_levels(radio, hzs, reads=15):
@@ -728,19 +723,23 @@ def quiet_levels(radio, hzs, reads=15):
     return out
 
 
-def move_frequencies(radio, hzs, bad, avoid=(), allowed=None, say=print):
-    """hzs with each one in bad moved by SHIFTS_HZ to the nearest clear one (the bench silent, no stronger than the
-    median of hzs), never to one in avoid; none clear: dropped. allowed: the only frequencies a move may go to (a
-    rig's transmit list), the nearest first"""
+def _clear_alt(radio, hz, used, allowed, floor):
+    """The nearest of allowed to hz, not in used, the radio hears nothing on (no stronger than floor + BUSY_DB with the
+    bench silent); None when there is none"""
+    tries = (a for a in sorted(allowed, key=lambda a: abs(a - hz)) if a not in used)
+    return next((a for a in tries if quiet_levels(radio, [a])[a] <= floor + BUSY_DB), None)
+
+
+def move_frequencies(radio, hzs, bad, allowed, avoid=(), say=print):
+    """hzs with each one in bad moved to the nearest clear one of allowed (a rig's transmit list: the bench silent, no
+    stronger than the median of hzs), never to one in avoid; none clear: dropped"""
     floor = statistics.median(quiet_levels(radio, hzs).values())
     used, out = set(hzs) | set(avoid), []
     for hz in hzs:
         if hz not in bad:
             out.append(hz)
             continue
-        tries = ([a for a in sorted(allowed, key=lambda a: abs(a - hz)) if a not in used] if allowed is not None else
-                 [hz + d for d in SHIFTS_HZ if hz + d not in used])
-        alt = next((a for a in tries if quiet_levels(radio, [a])[a] <= floor + BUSY_DB), None)
+        alt = _clear_alt(radio, hz, used, allowed, floor)
         say(f"  {hz / 1e6:.4f} -> " + (f"{alt / 1e6:.4f}" if alt else "no clear frequency near it, left out"))
         if alt:
             out.append(alt)
@@ -748,10 +747,10 @@ def move_frequencies(radio, hzs, bad, avoid=(), allowed=None, say=print):
     return out
 
 
-def clear_frequencies(radio, hzs, allowed=None, say=print):
+def clear_frequencies(radio, hzs, allowed, say=print):
     """hzs with each one the radio hears something on (a spur, another user: its strength BUSY_DB over the median of
-    them all, the bench silent) moved by SHIFTS_HZ to the first clear one. allowed: the only frequencies a move may go
-    to (a rig's transmit list); none there: dropped. Returns (the frequencies, {hz: what became of it})"""
+    them all, the bench silent) moved to the nearest clear one of allowed (a rig's transmit list); none there: dropped.
+    Returns (the frequencies, {hz: what became of it})"""
     levels = quiet_levels(radio, hzs)
     floor = statistics.median(levels.values())
     out, report, used = [], {}, set(hzs)
@@ -759,13 +758,7 @@ def clear_frequencies(radio, hzs, allowed=None, say=print):
         if levels[hz] <= floor + BUSY_DB:
             out.append(hz)
             continue
-        tries = ([a for a in sorted(allowed, key=lambda a: abs(a - hz)) if a not in used] if allowed is not None else
-                 [hz + d for d in SHIFTS_HZ if hz + d not in used])
-        moved = None
-        for alt in tries:
-            if quiet_levels(radio, [alt])[alt] <= floor + BUSY_DB:
-                moved = alt
-                break
+        moved = _clear_alt(radio, hz, used, allowed, floor)
         report[hz] = {"dbm": levels[hz], "floor": floor, "moved_to": moved}
         say(f"  {hz / 1e6:.4f}: {levels[hz]:.0f} dBm with the bench silent (floor {floor:.0f}): " +
             (f"moved to {moved / 1e6:.4f}" if moved else "no clear frequency near it, left out"))

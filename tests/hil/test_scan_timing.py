@@ -2,8 +2,8 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """The board's scan timing against the SDR bench (radio-features.md 2, docs/dev/scan-timing.md): a zone of every mode
 the radio has, a call keyed on each channel in turn while it scans. Every call is caught on its own channel, three in
-four on the scan's first visit, and the silent bench stops nothing. Runs on a default build (the board's values, timed on
-the host's clock) and on a bench build (CONFIG_SCAN_BENCH: the radio's clock, and each channel checked parked first).
+four on the scan's first visit, and the silent bench stops nothing. Runs on a default build (the board's values, timed
+on the host's clock) and on a bench build (CONFIG_SCAN_BENCH: the radio's clock, and each channel checked parked first).
 The sweep that finds the values is tools/bench/scan_tune.py; this checks them.
 
 Writes the codeplug (a bench zone, put back and checked after) and transmits on the bench: --allow-rf."""
