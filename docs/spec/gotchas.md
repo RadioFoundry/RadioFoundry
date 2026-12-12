@@ -97,7 +97,7 @@ checksum, steady for as long as both talk (bench, the same day). Forget the slot
 frequency or channel, and start a new reception there and on a change of the slot lock. The call stack ends its call
 on each, so a call still on air across the change needs its LC again, at the next F (issue 1759). The stack's other
 receive changes (a slot change under digital monitor, where the lock stays open; own ID; key) come as `rx_forget`:
-without it the rest of a call stayed silent (bench, HR_C5000). Rules:
+without `rx_forget` the rest of a call stayed silent (bench, HR_C5000). Rules:
 [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios: HR_C6000, HR_C5000.
 
 **1.9 Restore reg 0x10 to the driver's value, not the init value.**

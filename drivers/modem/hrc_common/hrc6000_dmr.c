@@ -2262,6 +2262,7 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->cc_held = false;
 	e->cc_matches = 0;
 	e->heard_any = false;
+	e->vss_carry = 0;	// the tick restarts, so heard_tick can't tell a carry's age
 	e->idle_restarted = false;
 	e->tx_hold = false;
 	memset(e->vs, 0, sizeof(e->vs));

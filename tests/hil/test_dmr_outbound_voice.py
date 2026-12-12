@@ -293,10 +293,10 @@ def test_outbound_voice_wrong_cc(radio, sdr_bench, pytestconfig, backup_dir):
     assert d["call.rx_calls"] == 0, f"the radio showed a call sent with another color code: {d}"
 
 
-
 def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=None, monitor=False):
     """One long call on TS1 of the outbound. leave(radio), when given, runs once the radio hears the outbound, before
-    the call; change(radio, home) runs CHANGE_S into the call (home() selects the outbound's channel again). Returns
+    the call; change(radio, home, mark) runs CHANGE_S into the call (home() selects the outbound's channel again, on
+    TS1; mark() just before the change's last step, so a join during that step counts). Returns
     (radio deltas from the change on, seconds from the change to the late entry or None, the bursts left in the call
     after the change, the calls sent, the board's records)."""
     if "DMR" not in radio.features():
@@ -310,6 +310,8 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
         def home():
             radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
             assert radio.core()["channel_number"] == number, "another duplex channel receives the outbound"
+            if radio.view(["dmr"]).get("dmr.ts") != "1":      # a channel change drops the temporary timeslot
+                radio.link.dmr_fields(ts=1)
 
         call = _call(1, LEAD_S, LONG_SF)
         call["dst"] = tg
@@ -330,9 +332,14 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
                 if leave:
                     leave(radio)
                 time.sleep(max(0.0, t0 + call["start_s"] + 3 * 0.06 + CHANGE_S - time.monotonic()))
-                change(radio, home)
+                marked = {}
+
+                def mark():
+                    marked["before"] = radio.counters()[1]
+
+                change(radio, home, mark)
                 t_done = time.monotonic()
-                _, before = radio.counters()
+                before = marked.get("before") or radio.counters()[1]
                 joined = None
                 while joined is None and time.monotonic() - t_done < 4.0:
                     _, now = radio.counters()
@@ -388,10 +395,11 @@ def test_outbound_voice_retune(radio, sdr_bench, pytestconfig, backup_dir, how):
     def away(radio):
         radio.find_channel(other, "dmr")
 
-    def change(radio, home):
+    def change(radio, home, mark):
         if how == "away_back":
             away(radio)
             time.sleep(1.5)
+        mark()
         home()
 
     d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change,
@@ -405,10 +413,11 @@ def test_outbound_voice_retune(radio, sdr_bench, pytestconfig, backup_dir, how):
 def test_outbound_voice_slot_change(radio, sdr_bench, pytestconfig, backup_dir, how):
     """A slot change mid-call (issues 369, 1759): TS1 to TS2 and back 1.5 s later, or from TS2 to TS1, during a TS1
     call. The core ends its call on each change, so the radio joins the TS1 call again from the embedded LC."""
-    def change(radio, home):
+    def change(radio, home, mark):
         if how == "back":
             radio.link.dmr_fields(ts=2)
             time.sleep(1.5)
+        mark()
         radio.link.dmr_fields(ts=1)
 
     d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1 if how == "back" else 2,
@@ -421,9 +430,10 @@ def test_outbound_voice_slot_change(radio, sdr_bench, pytestconfig, backup_dir, 
 def test_outbound_voice_monitor_slot_change(radio, sdr_bench, pytestconfig, backup_dir):
     """The slot change and back with digital monitor on: the radio hears both slots, the core still ends its call on
     the change, and the modem's slot lock stays open, so the core tells the modem itself (rx_forget)."""
-    def change(radio, home):
+    def change(radio, home, mark):
         radio.link.dmr_fields(ts=2)
         time.sleep(1.5)
+        mark()
         radio.link.dmr_fields(ts=1)
 
     d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, monitor=True)
