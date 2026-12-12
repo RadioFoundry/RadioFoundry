@@ -19,7 +19,9 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define INPUT_TASK_PRIORITY	3
-#define INPUT_TASK_STACK	256	// words
+#ifndef INPUT_TASK_STACK
+#define INPUT_TASK_STACK	256	// words; a board short of RAM sizes it to its chain (board.mk)
+#endif
 #define INPUT_QUEUE_LEN		16
 
 static input_engine_t engine;
@@ -282,6 +284,22 @@ bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred)
 		return false;
 	memset(st, 0, sizeof(*st));	// a board fills only the fields it has
 	board.input->encoder_stats(st);
+	return true;
+}
+
+bool input_hand_mic_stats(hal_hand_mic_stats_t *st)
+{
+	if (board.input == NULL || board.input->hand_mic_stats == NULL)
+		return false;
+	board.input->hand_mic_stats(st);
+	return true;
+}
+
+bool input_bt_stats(hal_bt_stats_t *st)
+{
+	if (!CONFIG_BT_PTT || board.input == NULL || board.input->bt_stats == NULL)
+		return false;
+	board.input->bt_stats(st);
 	return true;
 }
 

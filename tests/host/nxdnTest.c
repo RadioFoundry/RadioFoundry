@@ -335,11 +335,74 @@ static void testCalls(void)
 		CHECK(got.voice == 32 && voice_in_order(0, 30), "clear call: %u voice frames", got.voice);
 		CHECK(st.sacch_fail == 0 && st.facch_fail == 0 && st.voice_held == 0, "clear call: fails %u %u", st.sacch_fail, st.facch_fail);
 	}
+	// A superframe's VCALL that differs (another destination) is taken only when the next superframe confirms it: one
+	// alone may be a corrupted SACCH message that passed its 6-bit CRCs. The call's first superframe (frames 1-4) from
+	// the same call to another group, then both (frames 1-8)
+	{
+		nxdn_vcall_t w = v;
+		uint32_t base;
+		uint32_t keep_n = tx_n, sf_at = call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS;
+		static uint8_t orig[8 * NXDN_FRAME_SYMS];
+
+		receive(&nxdn_air_mode, 7, 0, true);
+		base = got.updates;
+		w.dst = 21;
+		make_call(&w, 7, false, 30);
+		memcpy(orig, &tx_air[sf_at], sizeof orig);
+		memcpy(&tx_air[sf_at], &tx_air[keep_n + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS], 4 * NXDN_FRAME_SYMS);
+		tx_n = keep_n;
+		receive(&nxdn_air_mode, 7, 0, true);
+		CHECK(got.starts == 1 && got.updates == base && got.call.vcall.dst == 20,
+		      "one superframe to group 21: %u updates (%u without), the call's %u", got.updates, base, got.call.vcall.dst);
+		memcpy(&tx_air[sf_at], &tx_air[keep_n + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS], 8 * NXDN_FRAME_SYMS);
+		tx_n = keep_n;
+		receive(&nxdn_air_mode, 7, 0, true);
+		CHECK(got.starts == 1 && got.call.vcall.dst == 21, "two superframes to group 21: the call's %u", got.call.vcall.dst);
+		memcpy(&tx_air[sf_at], orig, sizeof orig);
+	}
 	// RAN squelch: another RAN is never heard; RAN 0 hears every one
 	st = receive(&nxdn_air_mode, 8, 0, true);
 	CHECK(got.starts == 0 && got.voice == 0, "RAN 8 heard RAN 7: %u starts", got.starts);
 	st = receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
 	CHECK(got.starts == 1 && got.voice == 32, "RAN 0: %u starts", got.starts);
+	CHECK(got.call.ran == 7, "RAN 0: the call's RAN %u", got.call.ran);
+	// The header frame's SACCH lost (its 30 symbols after the sync word and the LICH): the call starts on the header's
+	// FACCH1 without a RAN, and the next SACCH that passes gives the call's. Heard with RAN 0, nothing else would
+	{
+		uint32_t sacch = call_at + NXDN_PREAMBLE_SYMS + NXDN_FSW_SYMS + 8;
+		uint8_t keep[30];
+
+		memcpy(keep, &tx_air[sacch], sizeof keep);
+		for (uint8_t i = 0; i < sizeof keep; i++)
+			tx_air[sacch + i] ^= (uint8_t)(i & 1 ? 2 : 3);
+		st = receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
+		CHECK(st.sacch_fail >= 1 && got.starts == 1 && got.call.ran == 7, "header SACCH lost: fails %u starts %u RAN %u",
+		      st.sacch_fail, got.starts, got.call.ran);
+		memcpy(&tx_air[sacch], keep, sizeof keep);
+	}
+	// A frame whose SACCH carries another RAN and passes its CRC: the call's RAN stays, nothing updated. Two in a row
+	// change it, and two more of the call's own bring it back
+	{
+		uint32_t keep_n = tx_n, f2 = call_at + NXDN_PREAMBLE_SYMS + 2 * NXDN_FRAME_SYMS;
+		uint32_t o2 = keep_n + NXDN_PREAMBLE_SYMS + 2 * NXDN_FRAME_SYMS;
+		static uint8_t orig[2 * NXDN_FRAME_SYMS];
+		uint32_t base;
+
+		receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
+		base = got.updates;
+		make_call(&v, 5, false, 30);	// past the end: only its frames copied in are received
+		tx_n = keep_n;
+		memcpy(orig, &tx_air[f2], sizeof orig);
+		memcpy(&tx_air[f2], &tx_air[o2], NXDN_FRAME_SYMS);
+		receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
+		CHECK(got.starts == 1 && got.updates == base && got.call.ran == 7, "one SACCH with RAN 5: %u updates (%u without), "
+		      "RAN %u", got.updates, base, got.call.ran);
+		memcpy(&tx_air[f2], &tx_air[o2], 2 * NXDN_FRAME_SYMS);
+		receive(&nxdn_air_mode, NXDN_RAN_ANY, 0, true);
+		CHECK(got.starts == 1 && got.updates == base + 2 && got.call.ran == 7, "two SACCHs with RAN 5: %u updates (%u "
+		      "without), RAN %u", got.updates, base, got.call.ran);
+		memcpy(&tx_air[f2], orig, sizeof orig);
+	}
 	// Late entry at the first superframe's first frame (frame 1): its VCALL is whole with frame 4, whose voice
 	// (frames 12-15) is the first played
 	st = receive(&nxdn_air_mode, 7, call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS, true);
