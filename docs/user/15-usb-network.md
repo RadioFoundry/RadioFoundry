@@ -49,9 +49,10 @@ The computer gets its address from the radio by DHCP:
 | A talkgroup | 225.x.y.z from the talkgroup number |
 
 Packets to another radio's or a talkgroup's address go out over the air on the current DMR channel. Packets from other
-radios arrive on the network adapter. DMR packet data is much slower than any wired network. A packet that can't
-go out within 2 s is dropped. Every address in 12.x.y.z other than your radio's own is another radio, so a packet to
-12.152.116.67 goes over the air. The fixed addresses of
+radios arrive on the network adapter. DMR packet data is much slower than any wired network. The gateway drops a packet
+if the data service won't take it within 2 s. Once accepted, the packet has 10 s to get channel access, including time
+spent waiting behind an earlier transmission. Every address in 12.x.y.z other than your radio's own is another radio,
+so a packet to 12.152.116.67 goes over the air. The fixed addresses of
 [control station mode](#control-station-for-dispatch-software) replace the first two rows.
 
 ## Serial tools in network mode
@@ -337,8 +338,10 @@ tools/rfoundry_debug.py data ip-settings off        # always the full header
 tools/rfoundry_debug.py data ip-settings all        # compress every UDP packet
 ```
 
-Packets to a radio can also go as confirmed data. The other radio acknowledges each packet, and the radio sends again
-what didn't arrive. By default it makes 4 tries in all. Name up to two destinations (DMR IDs) or UDP ports:
+Packets to a radio can also go as confirmed data. The other radio acknowledges each packet, and the sender retries
+if it gets no acknowledgment. On receive, the radio acknowledges a recognized retry again without forwarding another
+copy to the PC. The packet may have arrived even if the acknowledgment did not. By default the sender makes 4 tries
+in all. Name up to two destinations (DMR IDs) or UDP ports:
 
 ```
 tools/rfoundry_debug.py data ip-settings auto rules id=9991234 port=161 tries=4
