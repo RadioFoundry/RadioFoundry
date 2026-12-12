@@ -307,6 +307,7 @@ static bool dmr_heard;			// in DMR side A hears a signal (status()): no beep the
 static int16_t level_code_vol = -1;	// the speaker level code for the volume, -1 until the core sets one
 static bool vol_zero;			// the volume (knob A) is 0: side A and the KTMicro receiver stay silent
 static spk_hang_t amp_hang = { .beep_ms = SPK_HANG_BEEP_MS, .rx_ms = SPK_HANG_RX_MS };	// PA7 (spk_hang())
+static volatile bool amp_held;		// the radio is jumping to the RAM monitor: PA7 stays off (d578uv_stub_entering)
 static int16_t level_code_b = -1;	// side B's level code from knob B, -1 until side B's poll reads it
 static bool vol_b_zero;			// knob B is at 0: side B stays silent
 static uint8_t vol_a_pct, vol_b_pct;	// knob A's percent (the core's volume) and knob B's
@@ -770,7 +771,7 @@ static void audio_route(void)
 	// A beep sounds while either knob is up (beep_level_code())
 	bool beep_loud = (beeping || lead) && !(vol_zero && vol_b_zero);
 	bool want = !spk_amp_off(transmitting, beeping || lead || kt_out || main_audio || b, !zero_a || b_loud || beep_loud);
-	bool amp = spk_hang(&amp_hang, want, beeping || lead, !transmitting && (!vol_zero || beep_loud), hal_millis());
+	bool amp = spk_amp_allowed(spk_hang(&amp_hang, want, beeping || lead, !transmitting && (!vol_zero || beep_loud), hal_millis()), amp_held);
 	// Off before the gate shuts, on after it opens: the gate never switches with the amplifier coming on or going off
 	if (!amp) {
 		mcu_pin_write(PIN_SPK_MUTE, true);
@@ -782,6 +783,17 @@ static void audio_route(void)
 		mcu_pin_write(PIN_SPK_MUTE, false);
 	}
 }
+
+#if CONFIG_STUB_ENTRY
+// board.stub_entering, after tx_off and just before the jump: the monitor drives no audio pin, so the speaker amplifier is
+// turned off for its whole session. Held, so the radio task can't turn it on again in the instant before the jump
+// (audio_route()). A jump the platform then refuses leaves it off until the radio restarts
+void d578uv_stub_entering(void)
+{
+	amp_held = true;
+	mcu_pin_write(PIN_SPK_MUTE, true);
+}
+#endif
 
 // Every status poll: the amplifier off once its hang has run out (with a hang: front_io.h)
 static void amp_service(void)

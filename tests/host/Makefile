@@ -1266,11 +1266,13 @@ dlDmripTest: dlDmripTest.c $(CORE)/debuglink/dl_dmrip.c $(CORE)/debuglink/dl_dmr
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dlDmripTest.c $(CORE)/debuglink/dl_dmrip.c $(CORE)/debuglink/dl_frame.c \
 		$(CORE)/debuglink/dl_fmt.c
 
-# The runtime RAM-monitor loader's portable state machine (core/stubentry/stub_load.c, CONFIG_STUB_ENTRY)
+# The runtime RAM-monitor loader's portable state machine (core/stubentry/stub_load.c, CONFIG_STUB_ENTRY) and the
+# outputs put to rest before the jump (stub_quiet.c)
 TESTS   += stubEntryTest
 stubEntryTest: stubEntryTest.c $(CORE)/stubentry/stub_load.c $(CORE)/stubentry/stub_load.h $(CORE)/debuglink/dl_frame.h \
-		$(ROOT)/stub/stm32f4/f4stub_header.h
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/stm32f4 -o $@ stubEntryTest.c $(CORE)/stubentry/stub_load.c
+		$(ROOT)/stub/stm32f4/f4stub_header.h $(CORE)/stubentry/stub_quiet.c $(CORE)/stubentry/stub_quiet.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -I$(ROOT)/stub/stm32f4 -o $@ stubEntryTest.c $(CORE)/stubentry/stub_load.c \
+		$(CORE)/stubentry/stub_quiet.c
 
 run: run-stubEntry
 run-stubEntry: stubEntryTest

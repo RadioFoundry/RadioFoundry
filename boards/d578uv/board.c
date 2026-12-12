@@ -181,6 +181,9 @@ const board_t board = {
 #endif
 #endif
 	.system = &mcu_system,
+#if CONFIG_STUB_ENTRY
+	.stub_entering = d578uv_stub_entering,
+#endif
 #if CONFIG_NAND_STORAGE
 	.flash = &d578uv_flash,
 #endif
