@@ -4563,6 +4563,140 @@ static void set_sig_idle_local(radio_settings_t *s)
 	sig_chain_put(s, SIG_EV_IDLE, idle_hz, idle_ms, 1);
 }
 
+// The power-on tone (radio-features.md 4.3.1) as the settings store keeps it: one byte, settings_t.sig_power
+static void power_on_store(uint8_t out)
+{
+	settings_t *w = settings_begin();
+	w->sig_power = out;
+	settings_end(now);
+}
+
+static void set_power_on_local(radio_settings_t *s)
+{
+	s->sig_dmr[SIG_EV_POWER_ON] = SIG_POWER_STANDARD;
+}
+
+// A melody of every step in the radio core's copy (as its record would give it): 32 of ms10 x 10 ms, notes and rests
+// in turn
+static void power_melody(uint8_t ms10)
+{
+	for (unsigned i = 0; i < SIG_POWER_STEPS; i++) {
+		sm.melody.hz[i] = (uint16_t)(i % 2 ? 0 : 400 + 20 * i);
+		sm.melody.ms10[i] = ms10;
+	}
+}
+static void set_power_custom(radio_settings_t *s)
+{
+	s->sig_dmr[SIG_EV_POWER_ON] = SIG_POWER_CUSTOM;
+}
+
+// The radio core started again with the store as it is now, its beep counts from zero
+static void restart(void)
+{
+	beep_reset_stats();
+	radio_sm_init(&sm, now);
+}
+
+// The power-on tone: none by default (a radio from before the setting starts as it did) or Off; Standard (the three
+// rising notes) or Custom (the melody of Power-on steps), once, SIG_POWER_ON_DELAY_MS after the start, the same in
+// every mode; never while PTT is held through the start. A change of the setting is saved, and sounds at the next
+// start, not at once
+static void test_sig_power_on(void)
+{
+	beep_stats_t b;
+
+	start();
+	CHECK(sm.set.sig_dmr[SIG_EV_POWER_ON] == SIG_OUT_DEFAULT);
+	restart();
+	CHECK(sm.view.power_tone);	// the boot screen waits until the radio core knows
+	run(SIG_POWER_ON_DELAY_MS + 50);
+	CHECK(!sm.view.power_tone);	// no tone: nothing to wait for
+	run(2000);
+	beep_get_stats(&b);
+	CHECK(b.played == 0);
+	power_on_store(SIG_POWER_OFF);	// Off, as a CPS may write it, reads as none
+	restart();
+	run(2000);
+	beep_get_stats(&b);
+	CHECK(b.played == 0 && sm.set.sig_dmr[SIG_EV_POWER_ON] == SIG_POWER_NONE);
+
+	// Standard: the FM output follows the one setting; nothing before the delay, then the sound on the beep's own stream
+	power_on_store(SIG_POWER_STANDARD);
+	restart();
+	CHECK(sm.set.sig_dmr[SIG_EV_POWER_ON] == SIG_POWER_STANDARD && sm.set.sig_fm[SIG_EV_POWER_ON] == SIG_POWER_STANDARD);
+	run(SIG_POWER_ON_DELAY_MS - 50);
+	beep_get_stats(&b);
+	CHECK(b.played == 0);
+	run(100);
+	beep_get_stats(&b);
+	CHECK(b.played == 1 && b.last == BEEP_CUSTOM && aud.starts >= 1);
+	run(3000);
+	beep_get_stats(&b);
+	CHECK(b.played == 1 && b.blocks <= 30);		// once, the 420 ms of the standard sound
+	// A value the setting can't take (on air: nothing is sent at power-on) reads as none
+	power_on_store(SIG_OUT_BOTH);
+	restart();
+	run(2000);
+	beep_get_stats(&b);
+	CHECK(b.played == 0 && sm.set.sig_dmr[SIG_EV_POWER_ON] == SIG_POWER_NONE);
+
+	// Custom: the melody, all 32 steps (3.84 s); Standard keeps the standard sound with a melody set; Custom with no
+	// step the standard sound too; a melody past SIG_POWER_MAX_MS is cut there
+	// view.power_tone (the boot screen's hold) lasts until the melody has played
+	restart();
+	power_melody(12);	// 3.84 s
+	settings(set_power_custom);
+	run(SIG_POWER_ON_DELAY_MS + 3700);
+	CHECK(sm.view.power_tone);
+	run(300);
+	CHECK(!sm.view.power_tone);
+	run(1000);
+	beep_get_stats(&b);
+	CHECK(b.played == 1 && b.last == BEEP_CUSTOM && b.blocks >= 3840 / 20 && b.blocks <= 3840 / 20 + 10);
+	restart();
+	power_melody(12);
+	settings(set_power_on_local);	// Standard
+	run(SIG_POWER_ON_DELAY_MS + 5000);
+	beep_get_stats(&b);
+	CHECK(b.played == 1 && b.blocks <= 30);
+	restart();
+	settings(set_power_custom);	// no step (the core starts with none)
+	run(SIG_POWER_ON_DELAY_MS + 2000);
+	beep_get_stats(&b);
+	CHECK(b.played == 1 && b.blocks <= 30);
+	restart();
+	power_melody(50);	// 32 of 500 ms: 16 s, cut at 10
+	settings(set_power_custom);
+	run(SIG_POWER_ON_DELAY_MS + 12000);
+	beep_get_stats(&b);
+	CHECK(b.played == 1 && b.blocks >= SIG_POWER_MAX_MS / 20 && b.blocks <= SIG_POWER_MAX_MS / 20 + 10);
+
+	// PTT held through the start: no tone (the speaker would reach the mic), and not later either
+	power_on_store(SIG_POWER_STANDARD);
+	restart();
+	req(RREQ_PTT, 1);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(1000);
+	beep_get_stats(&b);
+	CHECK(b.last != BEEP_CUSTOM);
+
+	// Set from the menu (after the power-on moment, as a menu can't be reached sooner): saved with the settings, no
+	// tone until the next start
+	start();
+	run(SIG_POWER_ON_DELAY_MS);
+	settings(set_power_on_local);
+	run(2000);
+	beep_get_stats(&b);
+	settings_t st;
+	settings_read(&st);
+	CHECK(b.played == 0 && st.sig_power == SIG_POWER_STANDARD);
+	restart();
+	run(SIG_POWER_ON_DELAY_MS + 100);
+	beep_get_stats(&b);
+	CHECK(b.played == 1 && b.last == BEEP_CUSTOM);
+}
+
 static void test_sig_fm(void)
 {
 	beep_stats_t b0, b1;
@@ -5524,6 +5658,7 @@ int main(void)
 	test_battery_save_slotted();
 	test_dmr_beeps();
 	test_dmr_permit_before_key();
+	test_sig_power_on();
 	test_sig_fm();
 	test_sig_dmr();
 	test_sig_dmr_end_gate();

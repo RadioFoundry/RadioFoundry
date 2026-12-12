@@ -87,6 +87,7 @@
 #include "ui/ui_screens.h"
 #include "ui/ui_app.h"
 #include "ui/ui_svc.h"
+#include "radio/sigtone.h"
 #include "ui/ui_nav.h"
 #include "input/input.h"
 #include "hostlink/hostlink.h"
@@ -762,11 +763,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	if (id < UI_SET_RAM_COUNT || id >= UI_SET_COUNT)
 		return ui_svc_ram_set(id, value);
 	if (id == UI_SET_SIG_STEP) {	// a whole step: the firmware writes one record, here its two settings
-		uint32_t ev = (uint32_t)value >> 23 & 3u, k = (uint32_t)value >> 19 & 15u;
-		if (ev >= 3 || k >= 10)
+		uint32_t ev = UI_SIG_STEP_EV(value), k = UI_SIG_STEP_K(value);
+		if (ev >= SIG_EV_COUNT || k >= sig_steps((sig_event_t)ev))
 			return false;
-		sim_late[UI_SET_SIG_HZ + 10 * ev + k - UI_SET_RAM_COUNT] = value & 0xFFF;
-		sim_late[UI_SET_SIG_MS + 10 * ev + k - UI_SET_RAM_COUNT] = (value >> 12 & 0x7F) * 10;
+		sim_late[UI_SET_SIG_HZ + UI_SIG_AT(ev, k) - UI_SET_RAM_COUNT] = value & 0xFFF;
+		sim_late[UI_SET_SIG_MS + UI_SIG_AT(ev, k) - UI_SET_RAM_COUNT] = (value >> 12 & 0x7F) * 10;
 		return true;
 	}
 	sim_late[id - UI_SET_RAM_COUNT] = value;

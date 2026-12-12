@@ -242,7 +242,8 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
   **Set**, with the two outputs and the ten steps. A change from the radio's menu is written to the codeplug as well.
 - The start tone on air goes in front of your voice, which starts a little later. The end tone on air goes after you
   let go of **PTT**, and the radio stays on the air for it (up to about one second) before it ends the transmission.
-- A channel with **Talk permit beeps** off has none of these tones.
+- A channel with **Talk permit beeps** off has none of these tones (the power-on tone below is the radio's, not a
+  channel's, and still plays).
 - The tone is sent as a tone frame of the voice codec. A steady tone passes well; fast sequences may sound rough, and
   other makes of radio may play them differently. Try it with a second radio before you rely on it.
 - An end tone on air counts in the transmit time-out.
@@ -250,6 +251,28 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
   The FM start tone on the speaker comes from the radio's own tone sidetone where it has one: you hear the tone that
   goes on air, as it goes. Without that, such a radio has no FM start tone on the speaker.
 - Output Default always plays the radio's own tone, whatever the chain says: pick Speaker, On air or both to use it.
+
+### Power-on tone
+
+The last two rows of **Settings > Signaling tones**, **Power-on tone** and **Power-on steps**, set a tone that plays on
+your speaker when you switch the radio on, about half a second after it starts. It has one setting for every mode:
+
+| Power-on tone | At power-on |
+|---|---|
+| Off | No tone, as before this setting existed |
+| Standard | A short rising chirp (700, 900 and 1200 Hz) |
+| Custom | Your own melody, from **Power-on steps** |
+
+**Power-on steps** holds a melody of up to 32 steps and 10 seconds in all, entered the same way as the other chains:
+each step is a frequency in Hz (0 for a rest) and a length, at most 900 ms. A step of length 0 ends the melody. With
+no steps set, Custom plays the chirp. Your steps are kept when you switch to Standard or Off, so you can go back to
+them. To write a tune, give each note its frequency (A4 is 440 Hz; round to 10 Hz) and a length, with a short rest
+between repeated notes so they don't run together.
+
+A change is saved and plays the next time you switch the radio on. The start-up screen stays up until the tone has
+played, so a long melody finishes as the radio becomes ready; press any key to skip the wait (the melody plays on).
+The tone is never sent on air, it plays even on a channel with **Talk permit beeps** off, and it is skipped if you
+hold **PTT** while the radio starts.
 
 ## Factory reset
 

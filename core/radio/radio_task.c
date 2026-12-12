@@ -68,6 +68,9 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // settings are the ones in force soon, so radio_get_settings answers with them
 static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
+#if CONFIG_SIG_TONES
+static radio_melody_t shared_melody;	// the published copy, under view_lock
+#endif
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t shared_satellite_view;
 // A static for now, not pvPortMalloc: the RTOS heap holds every task stack and, where it is only the CPU RAM the statics
@@ -185,6 +188,9 @@ static void publish(void)
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
 	settings_published = settings_taken;
+#if CONFIG_SIG_TONES
+	shared_melody = sm.melody;
+#endif
 #if CONFIG_DUAL_WATCH
 	shared_vfo[sm.vfo_idx & 1u] = sm.vfo_ch;
 	shared_vfo_ok[sm.vfo_idx & 1u] = sm.vfo_seeded;
@@ -464,6 +470,9 @@ void radio_core_start(void)
 	shared_view = sm.view;
 	shared_serial = sm.serial;
 	shared_settings = sm.set;
+#if CONFIG_SIG_TONES
+	shared_melody = sm.melody;
+#endif
 #if CONFIG_HOTSPOT
 	radio_hs_init(hs_post);
 #endif
@@ -972,6 +981,23 @@ void radio_get_settings(radio_settings_t *s)
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	*s = settings_published == settings_sent ? shared_settings : pending_settings;
 	xSemaphoreGive(view_lock);
+}
+
+void radio_get_melody_step(unsigned k, uint16_t *hz, uint8_t *ms10)
+{
+	*hz = 0;
+	*ms10 = 0;
+#if CONFIG_SIG_TONES
+	if (view_lock == NULL || k >= sizeof shared_melody.ms10) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*hz = shared_melody.hz[k];
+	*ms10 = shared_melody.ms10[k];
+	xSemaphoreGive(view_lock);
+#else
+	(void)k;
+#endif
 }
 
 void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid)

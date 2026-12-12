@@ -38,8 +38,8 @@ quick changes therefore never reads back a value from before its own last change
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
 | `key_beep` | on | `radio_req_beep(BEEP_KEY)` sounds |
 | `talk_permit` | on | DMR: the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
-| `sig_dmr[3]`, `sig_fm[3]` | default | signaling tones (4.3): where the start of transmission, end of transmission and reception end tones sound, in DMR and in FM: default, off, speaker, on air, speaker + air |
-| `sig_hz[3][10]`, `sig_ms[3][10]` | none | signaling tones: each event's chain of ten steps, a frequency in Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends the chain; no step = the event's standard sound) |
+| `sig_dmr[4]`, `sig_fm[4]` | default | signaling tones (4.3): where the start of transmission, end of transmission and reception end tones sound, in DMR and in FM: default, off, speaker, on air, speaker + air. The power-on tone (4.3.1) has one setting for every mode, `sig_dmr[3]` (none, standard or custom: `SIG_POWER_*`), with `sig_fm[3]` kept the same (stored as `sig_power`) |
+| `sig_hz[4][10]`, `sig_ms[4][10]` | none | signaling tones: each event's chain of ten steps, a frequency in Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends the chain; no step = the event's standard sound) |
 | `vox` | off | off, on channels whose codeplug entry allows it, on every FM channel (CONFIG_VOX) |
 | `vox_level` | 5 | sensitivity 1 (loud voice needed) to 10 |
 | `vox_tail_ms` | 1500 | stays keyed this long after the voice stops |
@@ -690,15 +690,17 @@ beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceT
 
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 
-Short tone sequences at three events, on the speaker, on air or both, set separately for DMR and for FM
-(`core/radio/sigtone.h`, Settings > Sound). Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
-all (`SIG_MAX_MS`), a pause being a step of 0 Hz: the shape of the rows of a CPS alert tone page.
+Short tone sequences at three events, on the speaker, on air or both, set separately for DMR and for FM, and a fourth,
+the power-on tone (4.3.1), on the speaker only (`core/radio/sigtone.h`, Settings > Signaling tones). Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
+all (`SIG_MAX_MS`), a pause being a step of 0 Hz: the shape of the rows of a CPS alert tone page. The power-on melody
+is longer: up to 32 steps and 10 s (4.3.1).
 
 | Event | Where it fires | Default (the output setting 0) |
 |---|---|---|
 | start (`SIG_EV_BEGIN`) | DMR: the talk permit's place. FM: when the transmitter keys | DMR: the talk permit (`talk_permit`). FM: none |
 | end (`SIG_EV_END`) | DMR: our transmission is over. FM: PTT released | DMR: none. FM: the roger beep, if `roger_beep` is on |
 | idle (`SIG_EV_IDLE`) | DMR: a call heard ended. FM: the squelch closed after a reception | DMR: the call end beep. FM: none |
+| power-on (`SIG_EV_POWER_ON`) | once, `SIG_POWER_ON_DELAY_MS` (500 ms) after the radio core starts (4.3.1) | none |
 
 Output (`sig_out_t`): *default* leaves the row above as it was and an older settings record reads it, *off* silences
 the event (the talk permit, the call end beep and the roger beep included), *speaker*, *on air* and *speaker + air*
@@ -710,11 +712,11 @@ two copies of the steps alternate, so a pattern still playing is not rewritten),
 beeps and their Settings > Sound switches (the FM roger beep has none: `roger_beep` is set over the debug link). The sound is the event's chain (`sig_chain`): up to `SIG_STEPS` (10) steps, each a frequency (0 = a pause, up to
 `SIG_HZ_MAX`, 3400 Hz, a multiple of `SIG_HZ_UNIT`, 10 Hz) and a length (multiples of 10 ms), the same shape as the Frequency / Period rows of a CPS alert
 tone page. A step of length 0 ends the chain, and the whole chain is cut to `SIG_MAX_MS` (900 ms: on air the call stack holds the over open for three superframes, about 1.08 s). A chain with no step
-is the event's standard sound (the permit beep at the start, the call end beep otherwise). Settings > Signaling tones
-edits the three chains in `settings_t` (the `sig-chain` screen, [ui.md](ui.md) 2): nothing is built in beyond that standard
-sound.
+is the event's standard sound (the permit beep at the start, the call end beep otherwise, a short rising three-note
+chirp at power-on). Settings > Signaling tones edits the four chains (the `sig-chain` screen, [ui.md](ui.md) 2): nothing
+is built in beyond those standard sounds.
 
-The three events are also keys of the codeplug's settings area (0x0007-0x0009, [codeplug-settings.md](codeplug-settings.md)
+The four events are also keys of the codeplug's settings area (0x0007-0x000A, [codeplug-settings.md](codeplug-settings.md)
 3.3): the outputs and the chain of an event, as one record. A key that is present holds over the radio's own copy, and a
 change from the menu writes the event's record (one write for a step's frequency and length) as every keyed setting
 does (5.2). A record with a value the setting can't take reads as absent. Without `CONFIG_SIG_TONES` the keys are kept
@@ -742,6 +744,42 @@ in the talk permit's hold (`permit_before_key`), and plays the FM start tone on 
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst
 (`hal_audio_t.speaker_blocked`) a little after that: audio queued while the path is closed is dropped when it opens, so the
 core waits for it, at most `DMR_END_WAIT_MS` (400 ms), and then plays it whole.
+
+#### 4.3.1 The power-on tone
+
+A tone on the speaker when the radio is switched on (issue #1131). It is the fourth signaling tone event
+(`SIG_EV_POWER_ON`) and is edited the same way, with three differences:
+
+- **One setting for every mode, of its own values.** Nothing is on air at power-on, so the setting is not an output
+  but what plays (`SIG_POWER_*`): 0 none, 2 standard, 3 custom; 1 (off, the value a writer may take from the other
+  events) reads as none. Its value is `sig_dmr[SIG_EV_POWER_ON]`, and `sig_fm[SIG_EV_POWER_ON]` is kept the same
+  (`clamp_settings`, the menu's `sig_change`). A value over 3 is refused from the menu and a record that holds one
+  reads as absent.
+- **None by default.** A radio from before the setting starts as it always did. Standard plays the standard sound,
+  700, 900 and 1200 Hz (100, 100 and 160 ms, with 30 ms gaps, 420 ms in all), whatever the steps hold. Custom plays
+  the melody of the steps, or the standard sound when it has no step. The steps are kept when the setting changes, so
+  a melody can be set aside and back.
+- **A melody, not a chain.** Up to `SIG_POWER_STEPS` (32) steps and `SIG_POWER_MAX_MS` (10 s) in all, each step at
+  most `SIG_STEP_MAX_MS` (900 ms) as in the other chains. Nothing waits on it, so it can be long; the beep's custom
+  pattern holds 32 steps (`BEEP_CUSTOM_MAX`). In the menu its steps are 32 rows of the same `sig-chain` screen, and
+  the steps' setting ids (`UI_SET_SIG_HZ` / `UI_SET_SIG_MS`, `UI_SIG_AT`) give it 32 places after the other events' ten.
+- **When.** Once, `SIG_POWER_ON_DELAY_MS` (500 ms) after `radio_sm_init`, from `radio_sm_poll` (`power_tone_poll`), so
+  the audio path and the settings are up. Not at all if PTT is held or the radio is transmitting at that moment (the
+  speaker would reach the microphone). A channel's "no beep" does not silence it: the tone belongs to the radio, not to
+  a channel. A change of the setting is saved and sounds at the next power-on.
+- **The boot screen waits for it.** `radio_view_t.power_tone` is set from `radio_sm_init` until the tone has played
+  (its chain's length after it starts), or until `power_tone_poll` finds it won't play. The UI task (`ui.c`) keeps the
+  boot splash up past its 1 s while the flag is set, so a melody ends as the radio becomes ready rather than over the
+  Home screen. A key ends the wait at once (the key is dropped, as during the splash), and it lasts at most 10 s after
+  the splash (`SPLASH_TONE_MAX_MS`). The standard sound ends inside the splash's own second.
+
+The setting is stored in `settings_t.sig_power` (one byte, [settings-store.md](settings-store.md)) and the record in key
+0x000A. The record starts with the others' layout ([codeplug-settings.md](codeplug-settings.md) 3.3) and goes on with
+the steps 11 to 32 (98 bytes): its DMR byte is the setting, and its FM byte is written the same and ignored when read.
+As with the other events, the steps live in the record, not in `settings_t`. The radio core keeps its copy of the
+melody in `radio_melody_t`, apart from `radio_settings_t`: that struct is copied onto task stacks (the UI's, the radio
+task's), and 96 bytes more in each copy would not fit them. The UI reads a step with `radio_get_melody_step`, and a
+change from the menu is a write of the record, which the radio core reads back (`sig_apply`). Nothing is built in beyond the standard sound; a user can enter any melody of up to 32 steps.
 
 
 ### 4.4 The speaker's second output

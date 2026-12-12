@@ -258,7 +258,9 @@ typedef struct {
 	uint8_t sig_fm[3];
 	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; was reserved11[0]: an
 					// older record reads 0, on, as before)
-	uint8_t reserved11;		// 0
+	// The power-on tone (SIG_EV_POWER_ON): one output for every mode, its chain in CODEPLUG_KEY_SIG_POWER_ON (was
+	// reserved11[1]: an older record reads 0, the default, no tone)
+	uint8_t sig_power;
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;

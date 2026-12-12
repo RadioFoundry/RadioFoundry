@@ -6590,7 +6590,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_SIG_POWER_ON };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -6826,6 +6826,9 @@ static const int16_t v_sigout[] = { 0, 1, 2, 3, 4 };
 static const tr_id_t n_sigout[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VALUE_OFF, "Off"), TRN(SIG_VALUE_SPEAKER, "Speaker"), TRN(SIG_VALUE_ON_AIR, "On air"), TRN(SIG_VALUE_SPEAKER_AIR, "Speaker + air") };
 static const int16_t v_sigout_local[] = { 0, 1, 2 };
 static const tr_id_t n_sigout_local[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VALUE_OFF, "Off"), TRN(SIG_VALUE_SPEAKER, "Speaker") };
+// The power-on tone (SIG_POWER_*): none, the standard sound, or the melody of Power-on steps
+static const int16_t v_sigpower[] = { SIG_POWER_NONE, SIG_POWER_STANDARD, SIG_POWER_CUSTOM };
+static const tr_id_t n_sigpower[] = { TRN(VALUE_OFF, "Off"), TRN(SIG_VALUE_STANDARD, "Standard"), TRN(SIG_VALUE_CUSTOM, "Custom") };
 #endif
 
 #define TOGGLE(nm, syn_, sid) { nm, syn_, ST_TOGGLE, sid, 0, { { 0, 1, 1, NULL } } }
@@ -6873,6 +6876,10 @@ static const set_item_t s_sigtones[] = {
 	ACTION(TRN(SIG_ROW_START_STEPS, "Start steps"), "signaling chain frequency length pitch", SA_SIG_BEGIN),
 	ACTION(TRN(SIG_ROW_END_STEPS, "End steps"), "signaling chain frequency length pitch roger", SA_SIG_END),
 	ACTION(TRN(SIG_ROW_IDLE_STEPS, "Idle steps"), "signaling chain frequency length pitch channel free", SA_SIG_IDLE),
+	// The power-on tone, last: one setting for every mode (sigtone.h SIG_POWER_*), Off as before the setting; Custom
+	// plays the melody of up to SIG_POWER_STEPS steps
+	LIST(TRN(SIG_ROW_POWER_ON_TONE, "Power-on tone"), "boot startup melody signaling", UI_SET_SIG_DMR + SIG_EV_POWER_ON, v_sigpower, n_sigpower),
+	ACTION(TRN(SIG_ROW_POWER_ON_STEPS, "Power-on steps"), "boot startup melody tune song chain frequency length pitch", SA_SIG_POWER_ON),
 };
 #endif
 static const set_item_t s_display[] = {
@@ -7227,12 +7234,13 @@ static const ui_scr_def_t settings_screen = {
 
 #if CONFIG_SIG_TONES
 // ======================= Signaling tone steps (Settings > Signaling tones) =======================
-// One event's five steps (the frame's arg is the sig_event_t). OK on a step opens its frequency: digits type it, Up /
+// One event's steps, ten (the power-on melody's SIG_POWER_STEPS; the frame's arg is the sig_event_t). OK on a step opens its frequency: digits type it, Up /
 // Down / the knob step it by 10, OK takes it and opens the length, OK again saves both. BACK leaves the step as it was.
 // A step of length 0 ends the chain (the ones after it are not played), and a chain with no step is the event's
 // standard sound. A step that was off starts at 40 ms
 
-static uint8_t sc_row = SIG_STEPS;	// the step being edited (SIG_STEPS: none)
+#define SC_NONE	0xFFu
+static uint8_t sc_row = SC_NONE;	// the step being edited (SC_NONE: none)
 static uint8_t sc_phase;		// 0: its frequency, 1: its length
 static int32_t sc_hz;			// the frequency taken, while the length is edited
 static int32_t sc_val;			// the value being edited
@@ -7246,19 +7254,19 @@ static uint8_t sc_event(void)
 
 static int32_t sc_get(uint8_t ev, uint8_t k, bool ms)
 {
-	return ui_svc_setting_get((uint8_t)((ms ? UI_SET_SIG_MS : UI_SET_SIG_HZ) + SIG_STEPS * ev + k));
+	return ui_svc_setting_get((uint8_t)((ms ? UI_SET_SIG_MS : UI_SET_SIG_HZ) + UI_SIG_AT(ev, k)));
 }
 
 // How many steps the event's chain has (0: the standard sound)
 static uint8_t sc_steps(uint8_t ev)
 {
 	uint8_t n = 0;
-	while (n < SIG_STEPS && sc_get(ev, n, true) != 0)
+	while (n < sig_steps((sig_event_t)ev) && sc_get(ev, n, true) != 0)
 		n++;
 	return n;
 }
 
-static uint16_t sc_count(void) { return SIG_STEPS; }
+static uint16_t sc_count(void) { return (uint16_t)sig_steps((sig_event_t)sc_event()); }
 
 static void sc_item(uint16_t i, ui_item_t *it)
 {
@@ -7271,7 +7279,7 @@ static void sc_item(uint16_t i, ui_item_t *it)
 	int32_t hz = sc_get(ev, (uint8_t)i, false), ms = sc_get(ev, (uint8_t)i, true);
 	if (sc_row == i) {
 		it->flags |= UI_ITEM_EDIT;
-		sb_i32(&b, sc_phase == 0 ? sc_val : hz);
+		sb_i32(&b, sc_phase == 0 ? sc_val : sc_hz);	// the frequency just taken: the step is saved with its length
 		sb_str(&b, " Hz");
 		if (sc_phase != 0) {
 			sb_str(&b, "  ");
@@ -7295,14 +7303,14 @@ static const char *sc_body(void)
 	sbuf_t b;
 	uint8_t ev = sc_event();
 	int32_t total = 0;
-	for (uint8_t k = 0; k < SIG_STEPS && sc_get(ev, k, true) != 0; k++)
+	for (uint8_t k = 0; k < sig_steps((sig_event_t)ev) && sc_get(ev, k, true) != 0; k++)
 		total += sc_get(ev, k, true);
 	sb_init(&b, sc_text, sizeof sc_text);
 	sb_str(&b, total == 0 ? TR(SIG_VALUE_STANDARD_SOUND, "Standard sound") : TR(SIG_LABEL_LENGTH, "Length: "));
 	if (total != 0) {
 		sb_i32(&b, total);
 		sb_str(&b, " / ");
-		sb_u32(&b, SIG_MAX_MS, 1);
+		sb_u32(&b, sig_max_ms((sig_event_t)ev), 1);
 		sb_str(&b, " ms");
 	}
 	return sc_text;
@@ -7310,7 +7318,8 @@ static const char *sc_body(void)
 
 static const char *sc_title(void)
 {
-	static const tr_id_t names[SIG_EV_COUNT] = { TRN(SIG_TITLE_START_TONE, "Start Tone"), TRN(SIG_TITLE_END_TONE, "End Tone"), TRN(SIG_TITLE_IDLE_TONE, "Idle Tone") };
+	static const tr_id_t names[SIG_EV_COUNT] = { TRN(SIG_TITLE_START_TONE, "Start Tone"), TRN(SIG_TITLE_END_TONE, "End Tone"), TRN(SIG_TITLE_IDLE_TONE, "Idle Tone"),
+						    TRN(SIG_TITLE_POWER_ON_TONE, "Power-on Tone") };
 	return tr(names[sc_event()]);
 }
 
@@ -7333,13 +7342,13 @@ static void sc_store(uint8_t id, int32_t v)
 static void sc_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	if (i >= SIG_STEPS)
+	if (i >= sig_steps((sig_event_t)sc_event()))
 		return;
 	if (sc_row != i) {
 		sc_begin(i);
 		return;
 	}
-	int32_t hi = sc_phase == 0 ? (int32_t)SIG_HZ_MAX : (int32_t)SIG_MAX_MS;
+	int32_t hi = sc_phase == 0 ? (int32_t)SIG_HZ_MAX : (int32_t)SIG_STEP_MAX_MS;
 	if (sc_val < 0 || sc_val > hi || sc_val % (int32_t)SIG_MS_UNIT != 0) {
 		// A value off the steps or out of the range: say what fits instead of guessing
 		static char msg[40];
@@ -7352,7 +7361,7 @@ static void sc_select(uint16_t i, bool hold)
 		sb_str(&b, TR(SET_TOAST_STEPS_OF, ", steps of "));
 		sb_u32(&b, SIG_MS_UNIT, 1);
 		ui_toast(msg);
-		sc_row = SIG_STEPS;
+		sc_row = SC_NONE;
 		return;
 	}
 	uint8_t ev = sc_event();
@@ -7366,15 +7375,15 @@ static void sc_select(uint16_t i, bool hold)
 		return;
 	}
 	sc_store(UI_SET_SIG_STEP, UI_SIG_STEP(ev, i, (uint32_t)sc_hz, (uint32_t)sc_val));	// one write of the record
-	sc_row = SIG_STEPS;
+	sc_row = SC_NONE;
 }
 
 static bool sc_key(const input_event_t *ev)
 {
 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
 	uint16_t focus = ui_frame()->focus;
-	int32_t hi = sc_phase == 0 ? (int32_t)SIG_HZ_MAX : (int32_t)SIG_MAX_MS;
-	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press && focus < SIG_STEPS) {
+	int32_t hi = sc_phase == 0 ? (int32_t)SIG_HZ_MAX : (int32_t)SIG_STEP_MAX_MS;
+	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press && focus < sig_steps((sig_event_t)sc_event())) {
 		if (sc_row != focus)
 			sc_begin(focus);
 		int32_t d = ev->action - ACT_DIGIT_0;
@@ -7384,7 +7393,7 @@ static bool sc_key(const input_event_t *ev)
 		ui_dirty();
 		return true;
 	}
-	if (sc_row == SIG_STEPS)
+	if (sc_row == SC_NONE)
 		return false;
 	int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
@@ -7396,14 +7405,14 @@ static bool sc_key(const input_event_t *ev)
 		return true;
 	}
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
-		sc_row = SIG_STEPS;
+		sc_row = SC_NONE;
 		ui_dirty();
 		return true;
 	}
 	return false;
 }
 
-static void sc_enter(void) { sc_row = SIG_STEPS; }
+static void sc_enter(void) { sc_row = SC_NONE; }
 
 static const ui_scr_def_t sc_screen = {
 	.name = "sig-chain", .flags = SF_LIST, .hint = TRN(SIG_HINT_TYPE_OK_NEXT_BACK, "0-9 type  OK next  Back"),
@@ -7530,7 +7539,7 @@ static bool mic_agc_on(void)
 static const char *set_why_not(const set_item_t *s)
 {
 	if (s->type == ST_ACTION)
-		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
+		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_POWER_ON && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
 	switch (s->id) {
 	case UI_SET_VOICE_PROMPTS:
@@ -7546,9 +7555,10 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_BATTERY_TONE:
 	case UI_SET_TX_DENY_TONE:
 		return CONFIG_BEEP ? NULL : TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build");
-	case UI_SET_SIG_DMR ... UI_SET_SIG_DMR_LAST:
+	case UI_SET_SIG_DMR ... UI_SET_SIG_DMR + SIG_EV_IDLE:
 		return CONFIG_DMR && CONFIG_BEEP ? NULL : CONFIG_BEEP ? TR(WHY_DMR_NOT_IN_BUILD, "DMR: not in this build") :
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build");
+	case UI_SET_SIG_DMR + SIG_EV_POWER_ON:	// the power-on tone's one output: every mode, DMR or not
 	case UI_SET_SIG_FM ... UI_SET_SIG_FM_LAST:
 		return CONFIG_BEEP ? NULL : TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build");
 	case UI_SET_SCAN_TONE:
@@ -7638,7 +7648,7 @@ static void group_item(uint16_t i, ui_item_t *it)
 	else if (s->id == SA_LANGUAGE)
 		str_copy(it->value, sizeof it->value, lang_name(lang_current()));
 #if CONFIG_SIG_TONES
-	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE)
+	else if (s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_POWER_ON)
 		sc_summary(it->value, sizeof it->value, (uint8_t)(s->id - SA_SIG_BEGIN));
 #endif
 	if (s->id == UI_SET_PRIVACY_KEY && s->type == ST_NUMBER && !edit && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
@@ -7722,7 +7732,7 @@ static void group_select(uint16_t i, bool hold)
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
 #if CONFIG_SIG_TONES
-		case SA_SIG_BEGIN ... SA_SIG_IDLE: ui_push(SCR_SIG_CHAIN, (uint16_t)(s->id - SA_SIG_BEGIN)); break;
+		case SA_SIG_BEGIN ... SA_SIG_POWER_ON: ui_push(SCR_SIG_CHAIN, (uint16_t)(s->id - SA_SIG_BEGIN)); break;
 #endif
 #if DATA_IDS
 		case SA_DATA_SERVICES: ui_push(SCR_DATA_SERVICES, 0); break;

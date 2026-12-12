@@ -663,9 +663,9 @@ static void kv_t3_clear(void)
 	kv_serial++;
 }
 // The signaling tones' records (sigtone.h): one per event, kv_sig_len -1 when the key is absent
-static int16_t kv_sig_len[SIG_EV_COUNT] = { -1, -1, -1 };
-static uint8_t kv_sig[SIG_EV_COUNT][SIG_REC_LEN];
-static bool kv_is_sig(uint16_t key) { return key >= CODEPLUG_KEY_SIG_BEGIN && key <= CODEPLUG_KEY_SIG_IDLE; }
+static int16_t kv_sig_len[SIG_EV_COUNT] = { -1, -1, -1, -1 };
+static uint8_t kv_sig[SIG_EV_COUNT][SIG_REC_MAX];
+static bool kv_is_sig(uint16_t key) { return key >= CODEPLUG_KEY_SIG_BEGIN && key <= CODEPLUG_KEY_SIG_POWER_ON; }
 static bool kv_is_tone(uint16_t key) { return key >= CODEPLUG_KEY_CALL_END_TONE && key <= CODEPLUG_KEY_TX_DENY_TONE; }
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
@@ -706,11 +706,11 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 		int e = key - CODEPLUG_KEY_SIG_BEGIN;
 		bool head = (len & CODEPLUG_KV_HEAD) != 0;
 		len &= (uint16_t)~CODEPLUG_KV_HEAD;
-		if (len > SIG_REC_LEN) {
+		if (len > SIG_REC_MAX) {
 			return false;
 		}
 		if (!head || kv_sig_len[e] < 0) {
-			memset(kv_sig[e], 0, SIG_REC_LEN);
+			memset(kv_sig[e], 0, SIG_REC_MAX);
 			kv_sig_len[e] = (int16_t)len;
 		} else if (len > kv_sig_len[e]) {
 			kv_sig_len[e] = (int16_t)len;
@@ -745,7 +745,7 @@ void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 }
 int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
 {
-	for (; !c->done && c->at <= c->hi && c->at <= CODEPLUG_KEY_SIG_IDLE; c->at++) {
+	for (; !c->done && c->at <= c->hi && c->at <= CODEPLUG_KEY_SIG_POWER_ON; c->at++) {
 		int n = codeplug_kv_get(c->at, buf, max);
 		if (n >= 0) {
 			*key = c->at++;
@@ -4554,6 +4554,7 @@ void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
+void radio_get_melody_step(unsigned k, uint16_t *hz, uint8_t *ms10) { *hz = sm.melody.hz[k]; *ms10 = sm.melody.ms10[k]; }
 void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }
 void radio_req_monitor(bool down) { req(RREQ_MONITOR, down); }
 void radio_req_reload(void) { req(RREQ_RELOAD, 0); }
@@ -5222,6 +5223,14 @@ static void test_ui_glue(void)
 	kv_held = false;
 	kv_ars_present = false;
 	n_ev = 0;
+	// ARS off again for what follows: the data service keeps its state from test to test, and a registration still
+	// due would go out at a time that depends on how long the checks below run
+	{
+		dmrDataSettings_t ds;
+		dmrDataServiceGetSettings(&ds);
+		ds.arsServer = 0;
+		dmr_data_set_settings(&ds);
+	}
 	run(100);
 	req(RREQ_CLEAR_TEMP, 0);
 	reload_channel();
@@ -5608,6 +5617,52 @@ static void test_ui_glue(void)
 	CHECK(!ui_svc_setting_set(UI_SET_SIG_FM + SIG_EV_IDLE, SIG_OUT_AIR) && !ui_svc_setting_set(UI_SET_SIG_DMR + SIG_EV_IDLE, SIG_OUT_BOTH) &&
 	      !ui_svc_setting_set(UI_SET_SIG_STEP, UI_SIG_STEP(SIG_EV_END, 12, 800, 40)) && !ui_svc_setting_set(UI_SET_SIG_HZ, 9000) &&
 	      !storage_job_busy());
+	// The power-on tone (one setting for every mode, SIG_POWER_*): set from the menu, its record (key 0x000A, 98 bytes:
+	// 32 steps) holds it in both output bytes, the radio's own copy in both, settings_t in sig_power; no air copy. A
+	// record a CPS wrote with another FM byte reads as its DMR one
+	CHECK(ui_svc_setting_set(UI_SET_SIG_DMR + SIG_EV_POWER_ON, SIG_POWER_STANDARD));
+	storage_job_poll();
+	run(20);
+	settings_read(&sv);
+	CHECK(kv_sig_len[SIG_EV_POWER_ON] == SIG_REC_MAX && kv_sig[SIG_EV_POWER_ON][0] == SIG_POWER_STANDARD &&
+	      kv_sig[SIG_EV_POWER_ON][1] == SIG_POWER_STANDARD && sm.set.sig_dmr[SIG_EV_POWER_ON] == SIG_POWER_STANDARD &&
+	      sm.set.sig_fm[SIG_EV_POWER_ON] == SIG_POWER_STANDARD && sv.sig_power == SIG_POWER_STANDARD &&
+	      ui_svc_setting_get(UI_SET_SIG_FM + SIG_EV_POWER_ON) == SIG_POWER_STANDARD);
+	CHECK(ui_svc_setting_set(UI_SET_SIG_STEP, UI_SIG_STEP(SIG_EV_POWER_ON, 0, 700, 120)));
+	storage_job_poll();
+	run(20);
+	CHECK(sm.melody.hz[0] == 700 && sm.melody.ms10[0] == 12 &&
+	      kv_sig[SIG_EV_POWER_ON][2] == (700 & 0xFF) && kv_sig[SIG_EV_POWER_ON][2 + 2 * SIG_REC_BASE] == 12);
+	// a step past the tenth: the melody's own, after the ten step record's bytes; another event has no such step
+	CHECK(ui_svc_setting_set(UI_SET_SIG_STEP, UI_SIG_STEP(SIG_EV_POWER_ON, 31, 520, 300)));
+	storage_job_poll();
+	run(20);
+	CHECK(sm.melody.hz[31] == 520 && sm.melody.ms10[31] == 30 && sm.melody.hz[0] == 700 &&
+	      kv_sig[SIG_EV_POWER_ON][SIG_REC_LEN + 2 * 21] == (520 & 0xFF) && kv_sig[SIG_EV_POWER_ON][SIG_REC_MAX - 1] == 30 &&
+	      ui_svc_setting_get(UI_SET_SIG_HZ + UI_SIG_AT(SIG_EV_POWER_ON, 31)) == 520 &&
+	      ui_svc_setting_get(UI_SET_SIG_MS + UI_SIG_AT(SIG_EV_POWER_ON, 31)) == 300 &&
+	      ui_svc_setting_get(UI_SET_SIG_HZ + UI_SIG_AT(SIG_EV_POWER_ON, 0)) == 700);
+	CHECK(!ui_svc_setting_set(UI_SET_SIG_STEP, UI_SIG_STEP(SIG_EV_END, 10, 520, 300)) &&
+	      !ui_svc_setting_set(UI_SET_SIG_STEP, UI_SIG_STEP(SIG_EV_POWER_ON, 3, 520, 1000)) && !storage_job_busy());
+	CHECK(ui_svc_setting_set(UI_SET_SIG_DMR + SIG_EV_POWER_ON, SIG_POWER_CUSTOM));
+	storage_job_poll();
+	run(20);
+	CHECK(sm.set.sig_dmr[SIG_EV_POWER_ON] == SIG_POWER_CUSTOM && sm.melody.hz[31] == 520);
+	CHECK(!ui_svc_setting_set(UI_SET_SIG_DMR + SIG_EV_POWER_ON, SIG_POWER_CUSTOM + 1) &&
+	      !ui_svc_setting_set(UI_SET_SIG_FM + SIG_EV_POWER_ON, SIG_OUT_BOTH) && !storage_job_busy());
+	kv_sig[SIG_EV_POWER_ON][0] = SIG_POWER_STANDARD;
+	kv_sig[SIG_EV_POWER_ON][1] = SIG_OUT_BOTH;	// not read
+	kv_serial++;
+	run(20);
+	settings_read(&sv);
+	CHECK(sm.set.sig_dmr[SIG_EV_POWER_ON] == SIG_POWER_STANDARD && sm.set.sig_fm[SIG_EV_POWER_ON] == SIG_POWER_STANDARD &&
+	      sv.sig_power == SIG_POWER_STANDARD && sm.melody.hz[31] == 520);
+	kv_sig[SIG_EV_POWER_ON][0] = SIG_POWER_OFF;	// Off, as a CPS may write it: no tone
+	kv_serial++;
+	run(20);
+	settings_read(&sv);
+	CHECK(sm.set.sig_dmr[SIG_EV_POWER_ON] == SIG_POWER_NONE && sv.sig_power == SIG_POWER_NONE);
+	kv_sig_len[SIG_EV_POWER_ON] = -1;
 	// A record a CPS wrote holds over the radio's own copy, which follows it: a short one (the outputs only) leaves the
 	// chain empty, a longer one (a later version) is read from the front, and one the setting can't take is ignored
 	kv_sig_len[SIG_EV_BEGIN] = 2;
@@ -5620,7 +5675,7 @@ static void test_ui_glue(void)
 	settings_read(&sv);
 	CHECK(sv.sig_dmr[SIG_EV_BEGIN] == SIG_OUT_LOCAL);
 	kv_sig_len[SIG_EV_IDLE] = SIG_REC_LEN;
-	memset(kv_sig[SIG_EV_IDLE], 0, SIG_REC_LEN);
+	memset(kv_sig[SIG_EV_IDLE], 0, SIG_REC_MAX);
 	kv_sig[SIG_EV_IDLE][0] = SIG_OUT_LOCAL;
 	kv_sig[SIG_EV_IDLE][2] = 800 & 0xFF;
 	kv_sig[SIG_EV_IDLE][3] = 800 >> 8;

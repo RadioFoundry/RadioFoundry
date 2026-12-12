@@ -453,13 +453,14 @@ typedef enum {
 	UI_SET_SCAN_TONE,
 	UI_SET_EMERGENCY_TONE,
 	// Signaling tones (Settings > Signaling tones; radio_settings_t.sig_dmr / sig_fm / sig_hz / sig_ms,
-	// core/radio/sigtone.h): per event (start of a transmission, its end, a reception's end) where it sounds in DMR and
-	// in FM (sig_out_t), then the event's chain of ten steps, a frequency in Hz and a length in ms (0 ends it). Each
-	// group is the events in order: UI_SET_SIG_DMR + sig_event_t, UI_SET_SIG_HZ + 10 * event + step
-	UI_SET_SIG_DMR, UI_SET_SIG_DMR_LAST = UI_SET_SIG_DMR + 2,
-	UI_SET_SIG_FM, UI_SET_SIG_FM_LAST = UI_SET_SIG_FM + 2,
-	UI_SET_SIG_HZ, UI_SET_SIG_HZ_LAST = UI_SET_SIG_HZ + 29,
-	UI_SET_SIG_MS, UI_SET_SIG_MS_LAST = UI_SET_SIG_MS + 29,
+	// core/radio/sigtone.h): per event (start of a transmission, its end, a reception's end, power-on) where it sounds
+	// in DMR and in FM (sig_out_t), then the event's chain of ten steps (the power-on melody 32), a frequency in Hz and
+	// a length in ms (0 ends it). Each group is the events in order: UI_SET_SIG_DMR + sig_event_t, UI_SET_SIG_HZ +
+	// UI_SIG_AT(event, step). The power-on tone has one setting (SIG_POWER_*): setting either of its two sets both
+	UI_SET_SIG_DMR, UI_SET_SIG_DMR_LAST = UI_SET_SIG_DMR + 3,
+	UI_SET_SIG_FM, UI_SET_SIG_FM_LAST = UI_SET_SIG_FM + 3,
+	UI_SET_SIG_HZ, UI_SET_SIG_HZ_LAST = UI_SET_SIG_HZ + 61,
+	UI_SET_SIG_MS, UI_SET_SIG_MS_LAST = UI_SET_SIG_MS + 61,
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
@@ -467,8 +468,14 @@ typedef enum {
 	UI_SET_COUNT
 } ui_setting_t;
 
-// The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-22, the event in 23-24
-#define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 15u) << 19) | (((ev) & 3u) << 23)))
+// The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-23, the event in 24-25
+#define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 31u) << 19) | (((ev) & 3u) << 24)))
+#define UI_SIG_STEP_EV(v)		((uint32_t)(v) >> 24 & 3u)
+#define UI_SIG_STEP_K(v)		((uint32_t)(v) >> 19 & 31u)
+// Step k of event ev in the UI_SET_SIG_HZ / UI_SET_SIG_MS groups: ten per event, the power-on melody (the last) 32
+#define UI_SIG_AT(ev, k)		(10u * (ev) + (k))
+_Static_assert(UI_SET_SIG_HZ_LAST - UI_SET_SIG_HZ == 10 * 3 + 32 - 1, "ten steps for three events, 32 for power-on");
+_Static_assert(UI_SET_COUNT <= 255, "setting ids are a byte, and loops over them count in one");
 
 // UI_SET_ACCENT values: the theme's own highlight (blue), or one of seven. Color displays only
 enum {

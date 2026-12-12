@@ -901,27 +901,44 @@ static const flow_t flows[] = {
 	{ "S mic gain while AGC is on", "ok 7 3 down down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },
 	{ "S message tone", "", "msg:9991234,Hi", "beep=2", 0, false },
 	// Settings > Signaling tones (the group before Advanced): six outputs, then a row per event that opens its steps
-	// (screen sig-chain). Start 1 is set100 (Hz) and set130 (ms), step 2 set101 and set131. A step: OK, the frequency,
-	// OK, the length, OK; a value off the 10 steps or past the range is refused with what fits
+	// (screen sig-chain), then the power-on tone's output (set98, one for every mode) and its steps. Start 1 is set103
+	// (Hz) and set165 (ms), step 2 set104 and set166; power-on 1 is set133 and set195. A step: OK, the frequency, OK,
+	// the length, OK; a value off the 10 steps or past the range is refused with what fits
 	{ "S signaling tones group opens", "", "ok 7 up up ok down down down down down down",
 	  "screen=group shows=Start_steps", 11, false },
-	// An action row's id is a number of its own: with Mic AGC on, "Idle steps" (id 13) must not show Mic gain's "AGC"
+	// An action row's id is a number of its own: with Mic AGC on, "Idle steps" (id 14) must not show Mic gain's "AGC"
 	{ "S signaling tones with Mic AGC on: no AGC on the steps rows", "ok 7 3 down down down down down ok back back back back",
 	  "ok 7 up up ok down down down down down down down down", "screen=group shows=Idle_steps hides=AGC", 14, false },
 	{ "S signaling tones: a chain's steps open", "ok 7 up up ok down down down down down down", "ok",
 	  "screen=sig-chain shows=Step_1", 1, false },
 	{ "S signaling tones: a step typed and saved", "ok 7 up up ok down down down down down down ok down",
-	  "ok 1 5 7 0 ok 4 0 ok", "set102=1570 set132=40 shows=1570_Hz__40_ms", 9, false },
+	  "ok 1 5 7 0 ok 4 0 ok", "set104=1570 set166=40 shows=1570_Hz__40_ms", 9, false },
 	{ "S signaling tones: BACK from the steps goes to the group", "ok 7 up up ok down down down down down down ok",
-	  "ok 1 5 7 0 ok 4 0 ok back", "set101=1570 set131=40 screen=group", 10, false },
+	  "ok 1 5 7 0 ok 4 0 ok back", "set103=1570 set165=40 screen=group", 10, false },
 	{ "S signaling tones: a new step starts at 40 ms", "ok 7 up up ok down down down down down down ok down down",
-	  "ok 0 ok 0 ok ok 9 5 0 ok ok", "set103=950 set133=40", 12, false },
+	  "ok 0 ok 0 ok ok 9 5 0 ok ok", "set105=950 set167=40", 12, false },
 	{ "S signaling tones: BACK leaves the step as it was", "ok 7 up up ok down down down down down down ok",
-	  "ok 1 5 7 0 ok 4 0 ok ok 1 2 3 back", "set101=1570 screen=sig-chain", 15, false },
+	  "ok 1 5 7 0 ok 4 0 ok ok 1 2 3 back", "set103=1570 screen=sig-chain", 15, false },
 	{ "S signaling tones: a value off the steps is refused", "ok 7 up up ok down down down down down down ok down down down",
-	  "ok 4 5 ok", "set104=0 toast=Not_changed screen=sig-chain", 4, false },
+	  "ok 4 5 ok", "set106=0 toast=Not_changed screen=sig-chain", 4, false },
+	// while the length is edited the row shows the frequency just typed, not the one saved (1570): the step is saved
+	// with both
+	{ "S signaling tones: the length's row shows the frequency typed", "ok 7 up up ok down down down down down down ok",
+	  "ok 1 2 3 0 ok", "shows=1230_Hz__40_ms set103=1570 screen=sig-chain", 6, false },
 	{ "S signaling tones: Up and Down step the value", "ok 7 up up ok down down down down down down ok down down down down",
-	  "ok 5 0 0 up up ok 6 0 down ok", "set105=520 set135=50", 12, false },
+	  "ok 5 0 0 up up ok 6 0 down ok", "set107=520 set169=50", 12, false },
+	// OK steps the setting: Off, Standard, Custom and round again (the setting stays from flow to flow: back to Off for
+	// the next radio)
+	{ "S signaling tones: the power-on tone's setting", "ok 7 up up ok down down down down down down down down down",
+	  "ok", "screen=group shows=Power-on_tone shows=Standard set98=2", 1, false },
+	{ "S signaling tones: the power-on tone's setting, Custom", "ok 7 up up ok down down down down down down down down down",
+	  "ok", "screen=group set98=3", 1, false },
+	{ "S signaling tones: the power-on tone's setting, round to Off", "ok 7 up up ok down down down down down down down down down",
+	  "ok", "screen=group set98=0", 1, false },
+	{ "S signaling tones: the power-on tone's steps open", "ok 7 up up ok down down down down down down down down down down",
+	  "ok", "screen=sig-chain shows=Power-on_Tone shows=Step_1", 1, false },
+	{ "S signaling tones: a power-on step saved", "ok 7 up up ok down down down down down down down down down down ok",
+	  "ok 7 0 0 ok 1 0 0 ok", "set133=700 set195=100 shows=700_Hz__100_ms", 9, false },
 	// The own DMR ID (Settings > My radio, set76, the codeplug's): digits type it, OK saves, BACK takes the last digit
 	// back and with none typed leaves it; 0 is refused
 	{ "S DMR ID opens", "", "ok 7 0 ok", "screen=dmr-id shows=DMR_ID", 4, false },
