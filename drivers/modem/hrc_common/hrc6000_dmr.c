@@ -1087,7 +1087,8 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 			hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->stale_lc, sizeof(e->stale_lc));
 		}
 		e->scap_valid = false;
-		e->voice_since_start = 0;
+		e->voice_since_start = (uint32_t)(e->tick - e->heard_tick) <= RX_LOST_TICKS ? e->vss_carry : 0;
+		e->vss_carry = 0;
 		e->cap_tick = e->tick;
 		e->lc_given = false;
 		e->lc_kept = false;
@@ -1177,10 +1178,13 @@ static void slot_lc_forget(hrc6000_dmr_t *e)
 }
 
 // A new frequency, channel or slot (issue 1759; modem-hrc6000.md 5.2): the core ended its call there, so the next
-// burst starts a new reception that gives its call's LC again. The reception state outlasts receiver restarts, so a
-// call still heard across the change kept the old reception's LC as given, and played nothing until its next over
+// burst starts a new reception that gives its call's LC again. A call heard across the change keeps its burst count,
+// so its LC is taken at the next F as before the change
 static void reception_forget(hrc6000_dmr_t *e)
 {
+	if (lc_in_reception(e)) {	// a channel change can forget twice (slot lock, then CC or frequency)
+		e->vss_carry = e->voice_since_start;
+	}
 	e->heard_any = false;
 	e->scap_valid = false;
 	e->pa_any = false;
@@ -2560,8 +2564,8 @@ void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts)
 	lock(e);
 	int8_t was = e->lock_ts;
 	e->lock_ts = ts > 0 && ts <= 2 ? ts : 0;
-	if (was != 0 && e->lock_ts != 0 && e->lock_ts != was) {
-		reception_forget(e);	// the other slot: the core ended its call (a lock opened or closed keeps it)
+	if (e->lock_ts != was) {
+		reception_forget(e);	// a slot locked, opened or moved: the core may have ended its call
 	}
 	unlock(e);
 }

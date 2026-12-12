@@ -1200,6 +1200,7 @@ typedef struct {
 	int alias_other[3];	// ... handed over with the other call's alias block
 	int lc_mix[3];		// ... handed over with the mixed LC
 	int lc_late[3];		// ... handed over with an LC, the call's own, from step two_lc_from on
+	int lc_first[3];	// steps from two_lc_from to the first of lc_late
 	int new_rx;		// receptions the engine started from step two_lc_from on (its LC captures)
 	int tc_wrong;		// ticks with a wrong slot number (0, unknown, isn't)
 	int ctr_wrong;		// voice bursts whose slot counter isn't their report's (the tick before their read)
@@ -1389,7 +1390,9 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 						if (b.lc_valid) {
 							int own = res.lc_own[ts];
 							two_count_lc(&res, ts, b.lc);
-							res.lc_late[ts] += k >= two_lc_from && res.lc_own[ts] != own;
+							if (k >= two_lc_from && res.lc_own[ts] != own) {
+								res.lc_first[ts] = res.lc_late[ts]++ == 0 ? k - two_lc_from : res.lc_first[ts];
+							}
 						}
 						res.unknown[ts] += ev.ts == 0;
 						res.wrong[ts] += ev.ts != 0 && ev.ts != ts;
@@ -1415,8 +1418,8 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 
 static void two_print(const char *what, const two_result_t *r)
 {
-	printf("  %s: tc %d wrong, slot counter %d wrong, %d receptions from the mark\n", what, r->tc_wrong, r->ctr_wrong,
-	       r->new_rx);
+	printf("  %s: tc %d wrong, slot counter %d wrong, %d receptions from the mark, TS1 LC %d steps after it\n", what,
+	       r->tc_wrong, r->ctr_wrong, r->new_rx, r->lc_first[1]);
 	for (int ts = 1; ts <= 2; ts++) {
 		printf("    TS%d: %d sent, %d heard, %d unknown, %d wrong; index %d out of step, %d not the call's; LC %d own, "
 		       "%d other's, %d next talker's, %d mixed; alias %d own, %d other's\n", ts, r->sent[ts],
@@ -1560,17 +1563,19 @@ static void test_two_slots(void)
 
 	// A call heard from its headers, then a change the core ends its call on while the call goes on (issue 1759): a
 	// new frequency carrying the same call, or the other slot and back. The engine starts a new reception, which
-	// gives the call's LC again for the core's late entry. The reception before the change outlasted it: the change
-	// came within RX_LOST_TICKS of a burst taken
+	// gives the call's LC again for the core's late entry, at the next F as without the change (the call's burst count
+	// goes on, so its LC in page 2 isn't held back as stale). The change came within RX_LOST_TICKS of a burst taken
 	const two_opts_t retuned = { 0, 0, 0, 1, 100, 0, false, 0, 0 };
 	two_lc_from = 100;
 	r = two_slots(&ts1i, &none, 260, &retuned);
-	TWO_CHECK("new frequency mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.heard[1] > r.sent[1] - 12);
+	TWO_CHECK("new frequency mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_first[1] <= 7);
+	TWO_CHECK("new frequency mid-call", r, r.heard[1] > r.sent[1] - 12);
 	two_relock_at = 100;
 	two_relock_back = 106;
 	two_lc_from = 106;
 	r = two_slots(&ts1i, &none, 260, &rpt);
-	TWO_CHECK("other slot and back mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_other[1] == 0);
+	TWO_CHECK("other slot and back mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_first[1] <= 7);
+	TWO_CHECK("other slot and back mid-call", r, r.lc_other[1] == 0);
 	TWO_CHECK("other slot and back mid-call", r, r.heard[1] > r.sent[1] - 12);
 
 	// A TS2 call that ended with no terminator heard, then a TS1 call with its headers whose talker changes with no
