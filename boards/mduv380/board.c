@@ -99,11 +99,11 @@ const uvf_variant_t uvf_variant = {
 	.bat_mul = 1000, .bat_div = 403,
 #if RFOUNDRY_POWER_10W
 	.vol_min = 26, .vol_break = 308, .vol_max = 2054,
-	.frac = { { 580, 830, 210, 450 }, { 550, 750, 170, 430 } },
+	.upper = { { 210, 450 }, { 170, 430 } },
 	.cal_k = { { 350, 650, 1250, 1400 }, { 400, 700, 1200, 1350 } },
 #else
 	.vol_min = 30, .vol_break = 313, .vol_max = 2020,
-	.frac = { { 350, 700, 340, 610 }, { 400, 700, 250, 550 } },
+	.upper = { { 340, 610 }, { 250, 550 } },
 	.cal_k = { { 630, 1000, 1000, 1100 }, { 720, 1000, 1050, 1250 } },
 #endif
 	.rf_spur_step_hz = 6500000u,	// 26 MHz reference / 4
@@ -128,12 +128,12 @@ static const band_t bands[] = {
 #endif
 };
 
-// The UV380 family's nine levels; the Plus 10 W's top four are 2, 3, 5 and 10 W (hardware-mduv380.md 7)
+// The UV380 family's eight levels (power_uvf.h); the Plus 10 W's top four are 2, 3, 5 and 10 W (hardware-mduv380.md 7)
 #if RFOUNDRY_POWER_10W
-static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "5W", "10W" };
+static const char *const power_names[] = { "250mW", "500mW", "750mW", "1W", "2W", "3W", "5W", "10W" };
 #define BOARD_NAME	"MD-UV380 10W"
 #else
-static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
+static const char *const power_names[] = { "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
 #define BOARD_NAME	"MD-UV380"
 #endif
 
@@ -193,7 +193,7 @@ const board_t board = {
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_default = 4,	// 1 W
+	.power_default = 3,	// 1 W
 	.display = &uvf_display,
 	.input = &uvf_input,
 	.keymap = keymap,
@@ -215,7 +215,7 @@ const board_t board = {
 	.dmr = &stm32_hrc_dmr,
 #if CONFIG_AIR
 	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
-	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+	.baseband = &uvf_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
 #endif
 	.audio = &uvf_audio,
 	.vocoder = &stm32_vocoder,

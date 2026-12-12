@@ -68,6 +68,8 @@ void sim_set_fit_hook(void (*hook)(const char *src, const char *out));
 void sim_worst(bool on);
 // The board locks with long Back from Home (board.lock_on_back), until set back; sim_reset leaves it
 void sim_lock_on_back(bool on);
+// No key lock (board.no_key_lock, a mobile), until set back; sim_reset leaves it
+void sim_no_key_lock(bool on);
 // In text entry * types a space and 0 starts at + (board.text_star_space), until set back; sim_reset leaves it
 void sim_star_space(bool on);
 

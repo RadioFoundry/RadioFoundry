@@ -128,6 +128,11 @@ typedef struct {
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
+// The screens' one zone record for reading a zone and being done with it (a zone is too big for the UI task's stack,
+// and a copy per function took about 1 KB): read into it, use it, and call nothing that reads another zone into it
+// before the last use. A zone kept across calls (a list's, an editor's) has its own. The same for a channel record
+extern zone_t ui_tmp_zone;
+extern channel_t ui_tmp_ch;
 
 const radio_view_t *ui_view(void);
 ui_frame_t *ui_frame(void);
