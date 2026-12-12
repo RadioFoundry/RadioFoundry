@@ -684,6 +684,16 @@ static bool volume_zero = false;	// knob at the bottom: silent (the lowest gain,
 static bool fm_muted;		// the core's speaker_mute: FM silent, its feed-through (and APRS's I2S copy) kept
 static SemaphoreHandle_t speaker_lock;
 
+// FM from a closed speaker: the amp comes on with the speaker still muted, and the mute lifts this much later (at the
+// next status poll after it). Without it the amp's start and the carrier's first moments, before the squelch's
+// reading caught up, played as a burst of noise at the start of every call
+#ifndef UVF_FM_UNMUTE_MS
+#define UVF_FM_UNMUTE_MS	40u
+#endif
+static bool spk_on;		// the amp is on
+static bool unmute_due;		// ... with the speaker muted until unmute_ms
+static uint32_t unmute_ms;
+
 // HR_C6000 codec set for PCM playback: DAC to the line out (4:0xE2 bit 1), and in DMR the codec under MCU control
 // (4:0xE0 = 0xC9) with the I2S mode bits of 4:0x22 (0x06, as at init and in the 0x86 TX start) kept set
 static void pcm_codec_on(void)
@@ -718,11 +728,38 @@ static void speaker_apply(void)
 		}
 		PIN_WRITE(PIN_RX_AUDIO_MUX, true);	// HR_C6000 line out to the amp
 		PIN_WRITE(PIN_AMP_EN, true);
-		PIN_WRITE(PIN_SPK_MUTE, false);
+		if (!spk_on && !pcm && UVF_FM_UNMUTE_MS > 0u) {
+			unmute_due = true;	// FM from silence: the mute lifts in uvf_fm_unmute()
+			unmute_ms = hal_millis() + UVF_FM_UNMUTE_MS;
+		} else if (!unmute_due || pcm) {
+			unmute_due = false;
+			PIN_WRITE(PIN_SPK_MUTE, false);
+		}
 	} else {
+		unmute_due = false;
 		PIN_WRITE(PIN_SPK_MUTE, true);
 		PIN_WRITE(PIN_AMP_EN, false);
 	}
+	spk_on = on;
+	if (locked) {
+		xSemaphoreGive(speaker_lock);
+	}
+}
+
+// The mute lifted once the FM speaker's delay is over (status poll)
+static void fm_unmute(void)
+{
+	if (!unmute_due || (int32_t)(hal_millis() - unmute_ms) < 0) {
+		return;
+	}
+	bool locked = speaker_lock != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
+	if (locked) {
+		xSemaphoreTake(speaker_lock, portMAX_DELAY);
+	}
+	if (unmute_due && spk_on) {
+		PIN_WRITE(PIN_SPK_MUTE, false);
+	}
+	unmute_due = false;
 	if (locked) {
 		xSemaphoreGive(speaker_lock);
 	}
@@ -1162,6 +1199,7 @@ static void dmr_tx_end(void)
 
 static void status(radio_status_t *st)
 {
+	fm_unmute();
 	if (stm32_hrc_dmr_tx_active() || r.afsk) {
 		*st = r.last_status;	// keep I2C3 free for the per-burst switching / the AFSK tone switching
 		return;

@@ -1011,7 +1011,7 @@ Without a valid calibration at the TX frequency RadioFoundry doesn't transmit th
 | DMR TX | mic -> HR_C6000 codec ADC -> PCM over I2S -> MCU codec -> AMBE frames over V_SPI -> HR_C6000 framing and two-point 4FSK modulation |
 | Beeps / prompts | MCU-generated PCM (8 kHz sine synthesis, prompts decoded by the codec) -> I2S -> HR_C6000 DAC -> amp |
 | Mic level / VOX | separate analog tap on PA3 (ADC) |
-| Speaker | amp enable PB9 high and mute PB8 low to hear audio; amp off and mute high otherwise |
+| Speaker | amp enable PB9 high and mute PB8 low to hear audio; amp off and mute high otherwise. FM from a closed speaker: the amp and the feed-through come on with the mute held, and the mute lifts at the first status poll 40 ms or more later (`UVF_FM_UNMUTE_MS`): the amp's start and the carrier's first moments played as a burst of noise at the start of every call. Voice PCM and beeps open at once |
 
 The RX audio mux on PD9 is driven low when the AT1846S output (e.g. its tone generator during audible AFSK) should go
 straight to the amp (unverified).
