@@ -46,7 +46,7 @@ static audio_mux_rx_t rx_source(void)
 	if (hostlink_view.hotspot) {
 		return AUDIO_MUX_RX_OFF;
 	}
-	if (dmr_mode()) {
+	if (hostlink_view.ch.mode != RADIO_MODE_FM) {
 		return AUDIO_MUX_RX_OUTPUT;
 	}
 	return (tap != NULL && (tap->caps & AUDIO_TAP_FM_RX) != 0) ? AUDIO_MUX_RX_INPUT : AUDIO_MUX_RX_SILENT;

@@ -223,7 +223,7 @@ the one 8 kHz stream, so one module should own it and hand each block to its use
 | DMR voice | mic blocks to the encoder (TX) | decoded blocks (RX) |
 | beeps | | mixed into the speaker block |
 | APRS modem | RX tap blocks to the AFSK demodulator | AFSK tone blocks while it transmits (or the RF chip's tone generator) |
-| USB / network audio | RX audio (FM tap, or decoded DMR) to the host; the mic is not sent | host audio to the TX inject (FM) or the encoder (DMR) while host PTT is keyed |
+| USB / network audio | RX audio (FM tap, or decoded digital voice) to the host; the mic is not sent | host audio to the TX inject (FM) or the encoder (DMR) while host PTT is keyed |
 
 The router keeps the stream running whenever any consumer wants it, calls `board.audio_tap->fm_tx_inject()`
 (`hal/hal_audio_tap.h`) as the active consumers need, and resolves conflicts by priority: local PTT
@@ -259,7 +259,7 @@ one 160-sample block each way.
 
 ### 5.4 Squelch and COS
 
-The radio core knows when the receiver is "active": FM squelch open with the right tone, or a DMR call playing
+The radio core knows when the receiver is "active": FM squelch open with the right tone, or a digital call playing
 (`radio_status`, the `state` key of the debug link view). That one bit is the COS:
 
 - USRP: keyup in the radio's frames; frames flow only while it is set, plus a keyup-0 frame at the end.
@@ -413,8 +413,8 @@ What the radio does with the switch on, in the USB network personality (or PPP):
 |---|---|
 | Ports | listens on UDP 34001 at its own address; sends from 34001 to UDP 32001 (`USRP_PORT`, `USRP_PEER_PORT`). An AllStar node's `rxchannel = usrp/<radio address>:34001:32001`, or Analog_Bridge with `txPort = 34001`, `rxPort = 32001` |
 | Peer | the address of the last valid frame received; before one (or 60 s after the last), the host's address on the link. No setting yet |
-| Receive (radio to peer) | a VOICE frame (16-bit PCM) every 20 ms while the radio's receiver is active (`state` rx: FM squelch and tone open, or a DMR call playing), keyup 1; one keyup 0 frame of silence when it closes; nothing in between. Not while transmitting or in hotspot mode |
-| Receive audio | FM: the I2S stream's input (the HR_C6000's FM receive audio, squelch gated, after its de-emphasis and filters). DMR: the decoded voice the speaker gets (beeps mixed in) |
+| Receive (radio to peer) | a VOICE frame (16-bit PCM) every 20 ms while the radio's receiver is active (`state` rx: FM squelch and tone open, or a digital call playing), keyup 1; one keyup 0 frame of silence when it closes; nothing in between. Not while transmitting or in hotspot mode |
+| Receive audio | FM: the I2S stream's input (the HR_C6000's FM receive audio, squelch gated, after its de-emphasis and filters). DMR, P25 and NXDN: the decoded voice the speaker gets (beeps mixed in) |
 | Transmit | a frame with keyup 1 after keyup 0 (or none) keys the radio (`radio_req_ptt_host`); its audio and the following frames' go through a 60 ms jitter buffer. FM: the board's `fm_tx_inject` (refused on a board without `AUDIO_TAP_FM_TX`). DMR: the samples replace the microphone's on the way to the encoder; the call goes to the channel's talk target |
 | Unkey | keyup 0; no keyup frame for 300 ms; 180 s in one transmission (then locked out until keyup 0 or a quiet gap); the radio's TOT; the link going down; and, in the radio task, no host audio for 1 s (`AUDIO_MUX_HOST_STALE_MS`: the network service doesn't run while the USB link is in the serial personality). No roger beep. A transmission keeps the source it started with: local PTT pressed meanwhile doesn't switch to the microphone |
 | Refused | in hotspot mode, and FM on a board without the transmit tap (counted in `usrp.refused`) |
