@@ -15,7 +15,7 @@ and what has been checked on it.
 | [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV | FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings storage work on the radio. The older FD6818 batches run the same image, untested on a radio. Open: the Retevis RT73. |
 | [TYT MD-380](#tyt-md-380) | TYT MD-390, Retevis RT3 | FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, and codeplug and ID database programming work on a UHF radio. Open: DCS, the tone deviation and the untested VHF image. |
 | [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, Retevis RT3S, TYT MD-UV390 Plus 10 W | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
-| [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level checked on a wattmeter on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
+| [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level measured on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
 | [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
@@ -197,13 +197,14 @@ The side keys are, top to bottom, SK1, **PTT**, SK2 and SK3.
 
 ### DM-1701 power levels
 
-Five levels: 100 mW, 500 mW, 1 W, 2.5 W, 5 W. The values are nominal and use the radio's factory calibration. They
-haven't been measured with a wattmeter.
+Five levels: 250 mW, 500 mW, 1 W, 2.5 W, 5 W, all set from the radio's factory calibration. The two levels under 1 W
+vary most over the band: 250 mW reads 0.1-0.6 W and 500 mW 0.3-0.8 W. A radio without a factory calibration for the
+TX frequency doesn't transmit there.
 
 | Way to change it | Levels |
 |---|---|
 | A channel without a power in the codeplug | 1 W |
-| **\***, **1** | 100 mW, 1 W, 5 W |
+| **\***, **1** | 250 mW, 1 W, 5 W |
 | SK3 on Home | All five, one per press |
 
 ### DM-1701 battery
@@ -401,8 +402,9 @@ No **P1**, **P2**, **SK3** or top key, so no **Power level** or zone keys and no
 
 ### MD-UV380 power levels
 
-Nine levels: 50 mW, 250 mW, 500 mW, 750 mW, 1 W, 2 W, 3 W, 4 W, 5 W. On the MD-UV390 Plus 10 W image the top four are
-2, 3, 5 and 10 W. A channel without a power in the codeplug uses 1 W. The radio refuses to transmit without a valid factory calibration.
+Eight levels: 250 mW, 500 mW, 750 mW, 1 W, 2 W, 3 W, 4 W, 5 W. On the MD-UV390 Plus 10 W image the top four are 2, 3,
+5 and 10 W. All are set from the radio's factory calibration; the three under 1 W vary most over the band. A channel
+without a power in the codeplug uses 1 W. The radio refuses to transmit without a valid factory calibration.
 
 ### MD-UV380 battery
 
@@ -698,8 +700,9 @@ installation) or from a codec the browser kept. Untested on a DM-1801 Pro from t
 
 ### DM-1801 Pro power and display
 
-Five power levels: L--, L-, L, M, H. L, M and H are the factory calibration's Low, Middle and High; the two under L are
-set from L and haven't been measured. A channel without a power in the codeplug uses L. The radio refuses to transmit
+Five power levels: 250 mW, 1 W, 2.5 W, 4 W and 7 W. The 2.5 W, 4 W and 7 W levels are the factory calibration's
+Low, Middle and High; the two lower levels are set from Low and measured on every band. A channel without a power
+in the codeplug uses 2.5 W. The radio refuses to transmit
 until RadioFoundry can read its factory calibration. The battery
 reading is scaled from a measurement on one radio. The screen is monochrome; the backlight is on or off.
 The radio vibrates for messages, call alerts and emergencies (**Settings > Sound > Vibrate**).
@@ -963,10 +966,13 @@ the keypad's levels haven't been measured on a radio.
 
 ### MD-9600 bands and power levels
 
-Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Five power levels, measured into a dummy load: UHF
-100 mW, 1 W, 5 W, 25 W and 45 W; VHF 250 mW, 1 W, 5 W, 25 W and 50 W. The top level differs by band, and the screen
-shows the level for the channel's band. The radio runs from a vehicle's 13.8 V supply, so it shows the supply voltage
-instead of a battery level and never warns about a low battery. The voltage's scale isn't checked on a radio yet.
+Both bands on every radio: VHF (136-174 MHz) and UHF (400-480 MHz). Seven power levels, set by the radio's own factory
+calibration: UHF 1 W, 2.5 W, 5 W, 10 W, 15 W, 25 W and 35 W; VHF 1 W, 2.5 W, 5 W, 10 W, 20 W, 25 W and 40 W. The
+default is 5 W. The names give the power mid-band on one radio. The actual power varies across the band and between
+radios: on UHF the 10 W level gave 5.5 W at 420 MHz and 12 W at 450 MHz, and the levels under 10 W vary the same way.
+The screen shows the level for the channel's band. The radio runs
+from a vehicle's 13.8 V supply, so the radio shows the supply voltage instead of a battery level and never warns
+about a low battery. The voltage's scale isn't checked on a radio yet.
 
 ### MD-9600 display
 
