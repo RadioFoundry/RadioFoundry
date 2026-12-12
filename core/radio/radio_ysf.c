@@ -227,18 +227,18 @@ static bool path_set(uint8_t to, uint8_t wait_ms)
 	if (was == PATH_VW)
 		imbeVoiceEnd();
 	else if (was == PATH_DN)
-		ambeVoiceStop();
+		radio_air_voice_close();
 	if (to == PATH_VW) {
 		m = vw_mem();		// after the stop: the vocoder is idle, and rebuilds its state at its next call
 		if (m == NULL) {
-			ambeVoiceStart();
+			radio_air_voice_open();
 			path = PATH_DN;
 			return false;
 		}
 		imbeVoiceBegin(m, VW_PRIME, IMBE_VOICE_TX_QUEUE);
 		imbeVoiceStart();
 	} else if (to == PATH_DN) {
-		ambeVoiceStart();
+		radio_air_voice_open();
 	}
 	if (was != PATH_NONE && to != PATH_NONE)
 		stats.voice_switches++;
@@ -701,10 +701,13 @@ static bool ysf_tx_go(void)
 	return eng != NULL && ysf_engine_tx_go(eng);
 }
 
+// The engine fills the frame on air with silence and asks for no more voice. The modem's encoder ends at tx_clear, with
+// the transmitter off (radio_air.h)
 static void ysf_tx_stop(void)
 {
 	if (eng != NULL) {
-		voice_tx(false);
+		if (!radio_air_voice_modem())
+			voice_tx(false);
 		ysf_engine_tx_stop(eng);
 	}
 }
@@ -730,8 +733,14 @@ static void ysf_tx_clear(void)
 	}
 }
 
+static bool ysf_tx_failed(void)
+{
+	return eng != NULL && ysf_engine_tx_failed(eng);
+}
+
 const radio_air_ops_t radio_ysf_air = {
 	radio_ysf_running, ysf_no_tx, ysf_tx_prepare, ysf_tx_go, ysf_tx_stop, ysf_tx_abort, ysf_tx_state, ysf_tx_clear,
+	ysf_tx_failed,
 };
 
 void radio_ysf_stats(radio_ysf_stats_t *out)

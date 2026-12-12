@@ -17,6 +17,7 @@
 #include "hrc_afsk.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 
 #define DAC_C_INIT		0x06E2u
 
@@ -43,9 +44,9 @@
 // 1.5 ms to 0.4 ms before the first symbol. The dead zone anchored on the low row put the levels under it on one boost,
 // about twice their drive: the two lowest came up 1-3 dB over. The top level is at the cap and creeps its last
 // 0.3-0.9 dB over a few ms whatever the boost (a longer one moved it 0.2 dB and put the lower levels 0.5 dB over).
-// A boost is at least the lift, a part of the 500 mW level's drive (ref: dm32_floor_drive, just over the PA's
-// turn-on): 1.6 x that drive left the PA dark for the first 8-11 symbols of every burst, and a repeater missed the
-// wake-up. The lift brings it up by the first symbol, with the loop's overshoot from the turn-on (8.5)
+// A boost is at least the lift, a part of the knee (ref: dm32_knee_drive, at the PA's turn-on): 1.6 x the knee left
+// the PA dark for the first 8-11 symbols of every burst, and a repeater missed the wake-up. The lift brings the PA up
+// by the first symbol, with the loop's overshoot from the turn-on (8.5)
 #define KEYUP_BOOST_US		1500u
 #define KEYUP_PA_US_VHF		500u
 #define KEYUP_PA_US_UHF		900u
@@ -53,7 +54,7 @@
 #define KEYUP_DRIVE_US_UHF	400u
 #define KEYUP_SLOPE_US_VHF	1650u	// 1.5 x (KEYUP_BOOST_US - KEYUP_DRIVE_US_VHF): the boost's part of the drive
 #define KEYUP_SLOPE_US_UHF	1760u	// 1.6 x (KEYUP_BOOST_US - KEYUP_DRIVE_US_UHF)
-#define KEYUP_LIFT_PM_VHF	2150u	// the least boost, 1/1000 of the 500 mW level's drive (146 MHz: on time)
+#define KEYUP_LIFT_PM_VHF	2150u	// the least boost, 1/1000 of the knee (146 MHz: on time)
 #define KEYUP_LIFT_PM_UHF	2150u
 _Static_assert(KEYUP_BOOST_US <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_VHF <= KEYUP_BOOST_US &&
 	       KEYUP_PA_US_UHF <= KEYUP_BOOST_US && KEYUP_DRIVE_US_VHF <= KEYUP_BOOST_US &&
@@ -100,6 +101,16 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #define FD_RX_GATE_CLOSED	0x0A40u
 #define FD_RX_GATE_OPEN		0x0B40u
 #define C7_RF_MODE_RX_INVERT	(1u << 15)	// HR_C7000 RF_MODE: RX IQ invert, off on the newer section
+#define C7_RF_MODE_AF_GAIN	(0xFFu << 16)	// HR_C7000 RF_MODE: AF receive gain
+// The classic section's DMR receive levels: the modem's AF receive gain 4.75 (default 2.375), with the FD6818's AF level
+// into the modem at 8 from its DMR table (FD6818_DMR_AF_LEVEL). Together they decoded out to 2.5 kHz off
+// (hardware-dm32.md 8.10)
+#ifndef DM32_DMR_AF_RX_GAIN
+#define DM32_DMR_AF_RX_GAIN	0x4C
+#endif
+_Static_assert(DM32_DMR_AF_RX_GAIN >= 0 && DM32_DMR_AF_RX_GAIN <= 0xFF, "DM32_DMR_AF_RX_GAIN is RF_MODE bits 23:16 (0-255)");
+#define C7_AF_GAIN_A		((uint32_t)DM32_DMR_AF_RX_GAIN << 16)
+#define C7_AF_GAIN_INIT		(HRC7000_RF_MODE_DEFAULT & C7_RF_MODE_AF_GAIN)	// the start-up gain, put back for FM
 
 static fd6818_t fd;
 static rfbus_3w_t fd_bus;
@@ -118,6 +129,7 @@ static bool tx_wide;
 static volatile bool dmr_keyed;		// DMR transmission on: the burst sequence may key the PA
 static volatile bool tx_uhf;
 static volatile uint16_t tx_drive;	// DAC B value for the transmission
+static volatile uint16_t fm_top;	// an FM transmission's top level drive (hal_radio_t.tx_drive_top), else 0
 static pa_keyup_t ku;			// the transmission's DMR key-up, set before the RF task is armed
 static uint16_t last_rssi_raw, last_noise_raw;
 static bool pcm_on;		// a beep or DMR voice plays through the codec
@@ -186,7 +198,7 @@ static void pa_key(void)
 	DAC_DATA_B = tx_drive;
 }
 
-// The lowest level's drive at the TX frequency, the FM ramps' knee (power_levels.h), set at the key-up
+// The FM ramps' knee at the TX frequency (dm32_knee_drive), set at the key-up
 static uint16_t ramp_floor;
 
 // DAC B along the ramp between its start (pct of the knee) and tx_drive, with the PA selected: the crawl's steps
@@ -338,10 +350,10 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 // The burst's TX off, after the task's hold to its last symbol: the drive to 0 and the loop's own fall (power_levels.h),
 // then the PA off, the FD6818 and the LNA back to RX, so the radio hears the other slot (the hotspot listens while
 // keyed)
-static void burst_off(void)
+static void burst_off(hrc_rfburst_wait_fn wait)
 {
 	DAC_DATA_B = 0;
-	hal_delay_us(DM32_DMR_FALL_US);
+	wait(DM32_DMR_FALL_US);	// the loop's fall as a sleep: spun here at the top priority, it took 1.3 % of the CPU from the codec
 	pa_off();
 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
 	lna(rx_hz, true);
@@ -355,9 +367,19 @@ static const hrc_rfburst_board_t rf_board = { .on = burst_on, .off = burst_off, 
 static void dmr_tx_end(void);
 
 // burst_off() puts the FD6818 back on the RX frequency: the slots between our bursts hear a repeater's outbound
+#if CONFIG_AIR
+// The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -442 };
+const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
+#endif
+
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
-	.air_verified = true };
+	.air_verified = true,
+#if CONFIG_AIR
+	.copy = &dm32_copy,
+#endif
+};
 
 // Per-burst keying off (task level): waits for the RF task to finish the burst it is in and leave the RF receiving
 static void dmr_disarm(void)
@@ -461,6 +483,9 @@ static void set_mode(radio_mode_t m)
 		css_words(false);
 		hrc_dac_b_power(true);	// FM receive powers DAC B down; DMR needs it (hardware-dm32.md 3.8)
 		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)), MIC_GAIN_DB);
+		if (!rf_b) {	// set-up B keeps its own words (0x48 = 0xB2FF) and the default gain
+			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
+		}
 		mode = RADIO_MODE_DMR;
 		hrc_dmr_enter();
 	} else {
@@ -469,6 +494,7 @@ static void set_mode(radio_mode_t m)
 		pa_off();
 		fd6818_set_mode(&fd, FD6818_MODE_FM);
 		hrc7000_fm_idle(&modem);
+		hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_INIT);	// FM as at start-up
 		mode = RADIO_MODE_FM;
 	}
 	have_rx = false;	// the next rx() retunes everything
@@ -550,8 +576,8 @@ static void retune(bool keep)
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
 
-// A power level's PA drive at the TX frequency: a fixed drive for the lowest, this radio's own calibration rows for
-// the others (power_levels.h, hardware-dm32.md 11.4)
+// A power level's PA drive at the TX frequency from this radio's own calibration rows (power_levels.h,
+// hardware-dm32.md 11.4)
 static uint16_t level_drive(uint32_t hz, uint8_t level)
 {
 	return dm32_level_drive_at(hz, level);
@@ -567,8 +593,8 @@ static void keyup_plan(uint32_t hz)
 		top = v > top ? v : top;
 	}
 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
-	// The anchor: the 500 mW level's fixed drive, just over the PA's turn-on, which the lift is a part of
-	ku = pa_keyup_plan(tx_drive, top, dm32_floor_drive(hz));
+	// The anchor: the knee (ramp_floor, set by tx() first), at the PA's turn-on, which the lift is a part of
+	ku = pa_keyup_plan(tx_drive, top, ramp_floor);
 }
 #endif
 
@@ -580,8 +606,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	wake();
 	tx_uhf = hz >= UHF_FROM_HZ;
 	tx_drive = level_drive(hz, power);
-	// The floor is a fixed drive, so the ramps take the same shape without calibration too
-	ramp_floor = dm32_floor_drive(hz);
+	ramp_floor = dm32_knee_drive(level_drive(hz, 0u));
 	if (drive_override != 0u) {
 		tx_drive = drive_override;
 	}
@@ -635,6 +660,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		pa_select();
 		DAC_DATA_B = dm32_ramp_start(tx_drive, ramp_floor, DM32_UP_START_PCT);
 		pa_ramp(true, DM32_UP_START_PCT, DM32_UP_CRAWL_STEPS, DM32_UP_CRAWL_US, DM32_UP_RISE_STEPS, DM32_UP_RISE_US);
+		fm_top = level_drive(hz, DM32_POWER_LEVELS - 1u);	// after the ramp: a drive sweep may start now
 	}
 	ring_play();
 	return true;
@@ -643,6 +669,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 static void tx_end(bool keep)
 {
 	dmr_disarm();
+	fm_top = 0u;	// before the ramp down: a drive sweep's next write is refused
 	fm_key_down();
 	pa_off();
 	fd6818_tx_audio(&fd, false);
@@ -680,6 +707,25 @@ static bool drive_set(uint16_t drive)
 	}
 	drive_override = drive;
 	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the drive at once during an FM transmission, which stays until the transmission
+// ends; the key-down ramps down from it. No timing marker
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool sweep_write(uint16_t drive)
+{
+	DAC_DATA_B = drive;
+	tx_drive = drive;	// the key-down ramps down from the drive on the DAC, not the level's
+	return true;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	return pa_sweep_gate(&fm_top, drive, 4095u, sweep_write);
 }
 
 // hrc_dmr_board_t.tx_end: the burst switch left the FD6818 receiving
@@ -983,6 +1029,8 @@ const hal_radio_t dm32_radio = {
 #endif
 	.tx_drive_level = drive_level,
 	.tx_drive = drive_set,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 };
 
 // The shared PTT line's gate trusts no new press while this is set (drivers/input/sharedptt)

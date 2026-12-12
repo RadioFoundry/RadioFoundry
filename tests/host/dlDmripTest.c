@@ -218,6 +218,10 @@ static void test_air_policy(void)
 	CHECK(!dl_dmrip_air_allowed(DL_CMD_CHIP_REG, soc_rd, 5), "SoC register read: never");
 	CHECK(!dl_dmrip_air_allowed(DL_CMD_CHIP_REG, soc_wr, 9), "SoC register write: never");
 	CHECK(!dl_dmrip_air_allowed(DL_CMD_CHIP_REG, z, 0), "CHIP_REG empty");
+	// Peek and poke: never, at any length (a 3-byte request is a disarm today; a 7-byte one an item's length)
+	const uint8_t mem3[3] = { DL_CHIP_MEM, DL_MEM_OP_DISARM, 0 }, mem7[7] = { DL_CHIP_MEM, DL_MEM_OP_ARM, 0, 0, 0, 0, 0 };
+	CHECK(!dl_dmrip_air_allowed(DL_CMD_CHIP_REG, mem3, 3), "peek and poke: never");
+	CHECK(!dl_detour_item_allowed(DL_CMD_CHIP_REG, mem7, 7), "peek and poke: not as an item");
 	for (unsigned op = 0; op < 16; op++) {
 		uint8_t p[4] = { (uint8_t)op, 0, 0, 0 };
 		bool want = op == DL_PROBE_OP_STATUS || op == DL_PROBE_OP_REG_READ;

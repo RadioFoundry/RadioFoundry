@@ -518,6 +518,11 @@ msgid "VOX: not on this radio yet"
 msgstr "VOX : non disponible"
 
 #: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "Non utilisé ici"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
 msgstr "Bande 25 kHz"
@@ -736,11 +741,6 @@ msgstr "Volume : via bouton"
 msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
 msgid "Voice prompts: not in this build"
 msgstr "Voix non disponible"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "Non utilisé ici"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
@@ -3793,6 +3793,11 @@ msgid "Monitor toggle"
 msgstr "Moniteur verrouillé"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround/Rev"
+msgstr "Direct/Inverse"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "Verrou clavier"
@@ -3946,6 +3951,11 @@ msgstr "Bip de message"
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "Vibration"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Haut-parleur micro"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
@@ -4353,6 +4363,11 @@ msgid "Advanced"
 msgstr "Avancé"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "Indisponible radio"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 ouvrir  Retour"
@@ -4468,11 +4483,6 @@ msgid "Noise reduction: not in this build"
 msgstr "Réd. bruit indispo"
 
 #: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "Indisponible radio"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
 msgstr "AGC mic indispo"
@@ -4496,6 +4506,11 @@ msgstr "Choisir type de clé"
 msgctxt "SET_WHY_NO_GPS_ON_RADIO"
 msgid "No GPS on this radio"
 msgstr "Pas de GPS sur radio"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Pas de module Bluetooth"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
@@ -4928,6 +4943,21 @@ msgid "Tracking stopped"
 msgstr "Suivi arrêté"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "REL"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "DIR"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "INV"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "IDLE"
@@ -4981,6 +5011,16 @@ msgstr "Enreg. refusé"
 msgctxt "HOME_STATE_P25T_REG"
 msgid "Registering"
 msgstr "Enregistrement"
+
+#: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "Pas codec: voix off"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{Appel Phase 2 ignoré|Phase 2 ignorée}"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
@@ -5068,11 +5108,6 @@ msgid "Mode: not in this build"
 msgstr "Mode non supporté"
 
 #: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "Pas codec: voix off"
-
-#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
 msgid "DMR modem not running"
 msgstr "Modem DMR inactif"
@@ -5091,6 +5126,16 @@ msgstr "Répéteur sans rép."
 msgctxt "DENY_WHY_MODEM_REFUSED"
 msgid "Modem refused to send"
 msgstr "Refus émission modem"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Redémarrage modem DMR"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_BASEBAND_VERSION"
+msgid "Unsupported baseband version"
+msgstr "Version bande de base non prise en charge"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
@@ -5251,6 +5296,11 @@ msgstr "Choisir canal utilis."
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "Arrêter le banc sur PC"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_REPORT_BASEBAND"
+msgid "Report the baseband version"
+msgstr "Signalez la version bande de base"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"

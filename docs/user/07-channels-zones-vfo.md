@@ -176,7 +176,9 @@ second for the next character; another key, or a pause, moves on. **1** types pu
 and 1), **0** a space, 0, `+`, `#` and `*`. The title shows the mode.
 
 **#** switches the mode: ABC (capitals, the start), then 123 (each key types its digit), then abc (lower case), then
-back to ABC. Holding a digit key types the digit in any mode. **Back** deletes the last character (**\*** does too).
+back to ABC. Holding a digit key types the digit in any mode. **Back** deletes the last character (**\*** does too;
+on a radio whose microphone uses **\*** as the space bar it types a space and holding it deletes, and **0** starts at
+`+` (`+`, 0, `#`, `*`): [radio notes](23-radios.md)).
 **OK** keeps the name. To leave without changing it, press **Back** until the field is empty and once more. Names hold
 up to 16 characters.
 
@@ -199,6 +201,28 @@ in quick settings. The radio writes the channel in the background and shows "Sav
 as the radio's default squelch, not in the channel.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
+
+## Talkaround and reverse
+
+On a repeater channel (its transmit frequency differs from its receive frequency) one key leaves the repeater for now.
+Set a key to **Talkaround/Rev** in [Settings > Keys](17-settings.md). Each press steps:
+
+| Press | Toast | Status line | Receive | Transmit |
+|---|---|---|---|---|
+| 1 | DIR | DIR | the repeater's output, as stored | on the receive frequency, to the stations near you |
+| 2 | RVS | RVS | the repeater's input | the repeater's output |
+| 3 | RPT | | as stored | as stored |
+
+- On FM, talkaround sends the channel's receive tone, so radios that listen to the repeater with tone squelch open. A
+  channel without a receive tone keeps its transmit tone. Reverse swaps the two tones. Each press sets the tones from
+  the channel's own, so a tone you picked in quick settings ends with it.
+- On DMR, talkaround talks direct to the other radios, as a direct mode channel does. DMR has no reverse: the key
+  steps between repeat and talkaround.
+- Both are for now only. The stored channel never changes, and **Hold OK** never saves them. Changing the channel (the
+  knob, **Up** / **Down**, a zone or a scan), **Back** on Home or entering the VFO goes back to the stored frequencies.
+- A simplex channel, the VFO or a satellite pass being tracked shows "Not used here". A pass that starts while
+  talkaround or reverse is on ends it. In the VFO, set the split itself
+  ([Split](#split-repeater-offset)).
 
 ## The VFO
 
@@ -350,7 +374,7 @@ silent.
 
 ### P25 trunked channels
 
-On a radio that runs P25 trunking, a channel can belong to a P25 trunked system (Phase 1 voice channels). The system
+On a radio that runs P25 trunking, a channel can belong to a P25 trunked system. The system
 (its control channels, its identity, your unit ID) and its channels (one talkgroup each) come from a codeplug written
 on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A new system is listen only. The channel's settings show "P25T" as the mode.
 
@@ -362,6 +386,7 @@ The configured system identity still has to match; receive-only operation never 
 | Finding system | Trying the system's control channels in turn |
 | RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
 | Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
+| Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
 | TG 201 | Registered. PTT asks the system for a voice channel |
@@ -377,8 +402,8 @@ The configured system identity still has to match; receive-only operation never 
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
 - Calls to one unit and emergency are not there yet.
-- Phase 2 (TDMA) voice channels are not followed, and are unlikely ever to be: the radios' RF transceiver components
-  can't send or receive Phase 2's modulation (H-CPM, H-DQPSK).
+- Calls on Phase 2 (TDMA) voice channels are followed and played, on radios whose firmware includes Phase 2
+  ([feature matrix](../feature-matrix.md)). The radio transmits on Phase 1 voice channels only.
 - Scan skips these channels and dual watch doesn't take them: a trunked channel follows its system instead.
 - Explicit network/site status acquisition has also been checked on a live system in receive-only mode.
 - The editor treats a system with a blocked network ID as listen only as soon as its WACN or system ID is typed. A

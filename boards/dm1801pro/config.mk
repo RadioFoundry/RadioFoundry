@@ -23,6 +23,7 @@ CONFIG_GPS ?= n
 # more than the programming cable's 115200 baud PPP link carries (about 11.5 KB/s each way)
 CONFIG_NET_USRP ?= n
 BOARD_UNSUPPORTED += GPS	# no GPS receiver, and no room inside for one (owner, 2026-10-22)
+BOARD_UNSUPPORTED += BT_PTT	# no Bluetooth module: the SoC's UARTs are unused (docs/spec/hardware-dm1801pro.md 4)
 BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's
 # maximal configuration too
@@ -35,3 +36,4 @@ BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the h
 # gap, not a build-switch or flash one
 BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; this layout draws its words in a smaller font
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio

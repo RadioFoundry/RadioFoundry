@@ -14,7 +14,9 @@
 #include "semphr.h"
 
 #define USB_TASK_PRIORITY	3	// with input; above the UI (core/app/app.c task table)
-#define USB_TASK_STACK		256	// words
+#ifndef USB_TASK_STACK
+#define USB_TASK_STACK		256	// words; a board short of RAM sizes it to its chain (board.mk)
+#endif
 #define WRITE_TIMEOUT_MS	500	// give up on a host that stopped reading (a browser page can pause that long)
 #define POWER_MA		100	// self powered (battery); what it may draw from the bus
 

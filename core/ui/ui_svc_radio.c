@@ -6,6 +6,7 @@
 // These are the strong definitions; ui_svc_stub.c keeps the weak ones for what other packages still have to provide.
 #include "ui_svc.h"
 #include "board.h"
+#include "radio/speaker_out.h"
 #include "radio/radio.h"
 #include "radio/beep.h"
 #include "radio/vibe.h"
@@ -273,6 +274,7 @@ uint32_t ui_svc_feat_radio(void)
 	       (knob ? UI_FEAT_VOLUME_KNOB : 0) |
 	       (radio_bcast_capable() ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
 	       (ref_trim_available() ? UI_FEAT_REF_TRIM : 0) |
+	       (speaker_out_available() != 0 ? UI_FEAT_SPEAKER_SELECT : 0) |
 #if CONFIG_P25
 	       (radio_p25_fits() ? UI_FEAT_P25 : 0) |
 #endif
@@ -370,18 +372,15 @@ uint8_t ui_svc_receivers(void)
 }
 
 // Each pane's own receiver: the main one on the selected pane, the second on the other. False while the second
-// receiver doesn't have its channel (down, or not yet): the screens then show the main receiver alone
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out)
+// receiver doesn't have its channel (down, or not yet): the screens then show the main receiver alone. The main
+// receiver's state comes from the UI task's own copy of the view (v), not a fresh one: a second copy here is 700 bytes
+// of RAM, and the UI's is renewed at every view change
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 {
-	radio_view_t *const v = &ui_svc_view;
 	radio_dual_ref_t ref[2];
 	uint8_t sel, at;
 	memset(out, 0, sizeof(*out));
-	if (board.rx2 == NULL || pane > 1 || !radio_get_dual(ref, &sel, &at)) {
-		return false;
-	}
-	radio_get_view(v);
-	if (!v->rx2) {
+	if (board.rx2 == NULL || pane > 1 || !radio_get_dual(ref, &sel, &at) || !v->rx2) {
 		return false;
 	}
 	if (pane == sel) {
@@ -523,6 +522,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (radio_set_ref_trim(value))
 			radio_req_retune();	// a board that applies it when it tunes
 		return;
+#if CONFIG_SPEAKER_SELECT
+	case UI_SET_HANDSET_SPK:	// the hand microphone's speaker beside the radio's own (radio/speaker_out.h)
+		radio_set_speaker_out(value != 0 ? SPK_OUT_HANDSET : 0u);
+		return;
+#endif
 #if CONFIG_DMR
 	case UI_SET_MIC_AGC:
 	case UI_SET_NOISE_REDUCTION: {	// tone frames stay on (no setting)
@@ -593,6 +597,9 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
+	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
+		board_bt_enable(value != 0);
+		return;
 	case UI_SET_GPS:		// the module's power and the position sources, now (not a radio core setting)
 		board_gps_enable(value != 0);
 #if CONFIG_GPS

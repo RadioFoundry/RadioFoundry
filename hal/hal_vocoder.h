@@ -43,11 +43,14 @@ typedef struct {
 	// Optional: the codec's own word for the options in force, for the debug link only (its meaning is per codec,
 	// docs/spec/codec-*.md)
 	uint32_t (*encode_flags)(void);
-	// Optional: the codec's working memory, lent while no DMR voice runs (another voice path, P25's or YSF's full-rate
-	// one, uses it then). Returns it (8-byte aligned) and its size in *len, HAL_VOCODER_LEND_MIN at least; the codec's
-	// next call rebuilds its own state, so the borrower must be done with it before DMR voice starts again. It works
-	// without a codec in flash. A platform whose block takes all of P25 defines HAL_VOCODER_LEND_BYTES (the size it
-	// always lends) for every core file, so P25 links no copy of its own.
+	// Optional: the codec's working memory, lent while no DMR voice runs (another voice path, P25's decoder, uses it
+	// then). Returns it (8-byte aligned) and its size in *len; the codec's next call rebuilds its own state, so the
+	// borrower must be done with it before DMR voice starts again. A platform that lends defines
+	// HAL_VOCODER_LEND_BYTES (the size it always lends) for every core file, so the borrower links no copy of its own,
+	// and HAL_VOCODER_DECODE_BYTES: the part its decoder uses, so a borrower that plays voice through it keeps its own
+	// state above. Called again after such a decode, the codec rebuilds its state at its next call as well
+	// The block is HAL_VOCODER_LEND_MIN at least and the lend works without a codec in flash. NULL where the platform
+	// has nothing to lend: YSF then plays and sends DN only.
 	// NULL where the platform has nothing to lend: YSF then plays and sends DN only. A lend that is there always lends
 	void *(*lend)(size_t *len);
 } hal_vocoder_t;

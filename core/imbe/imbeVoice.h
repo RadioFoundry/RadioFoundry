@@ -102,6 +102,9 @@ void imbeVoiceTx(bool on);
 // block. Set through radio_set_mic_gain (radio/mic_gain.h), with the same gain DMR gets: the Mic gain step where the
 // board doesn't take it, plus the board's hal_radio_t.mic_pcm_db
 void imbeVoiceSetMicGainQ8(uint16_t q8);
+// Decoded voice's gain on the speaker, Q8 (radio/voice_gain.h: the board's hal_radio_t.spk_voice_db), through a peak
+// limiter before beeps are mixed in. MICLIMIT_UNITY (the default): as decoded. Any task; from the next block
+void imbeVoiceSetSpkGainQ8(uint16_t q8);
 // Stop (radio task, after the engine): the stream stops and mem is free again
 void imbeVoiceEnd(void);
 // Whether the voice stream runs (its callback owns hal_audio_t). Radio task only

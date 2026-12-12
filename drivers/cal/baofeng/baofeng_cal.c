@@ -33,7 +33,7 @@
 #define OFF_K_VHF		0x16Du
 #define OFF_K_UHF		0x171u
 
-#define FALLBACK_DAC		1408u
+#define FALLBACK_DAC		BF_CAL_FALLBACK_DAC
 #define MODCAL_NONE		0x4D4Du
 
 static const uint8_t header[8] = { 0x00, 0x40, 0x00, 0x47, 0xFF, 0xFF, 0xFF, 0xFF };
