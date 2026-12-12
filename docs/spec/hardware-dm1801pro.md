@@ -111,8 +111,9 @@ Bluetooth.
 Three-wire serial, bit-banged: clock PTA7, data PTA8, chip select PTA30. A frame is CS low, an 8-bit address (bit 7 set
 for a read), 16 data bits MSB first, CS high. The radio's wait per half clock is five passes of a short busy loop,
 well under a microsecond at the 168 MHz core clock, so with the GPIO calls a frame takes some tens of microseconds (unverified;
-an earlier reading took the loop for 5 microseconds). RadioFoundry clocks it at 1 us per half clock, still slower than the
-radio; the per-burst switch (5.6) needs the speed.
+an earlier reading took the loop for 5 microseconds). RadioFoundry clocks it at the shared 3-wire timing
+(`drivers/rf/rfbus/rfbus.h`): 1 us per half clock on writes, still slower than the radio, and 4 us for a read's low
+half. The per-burst switch (5.6) needs the speed.
 
 ### 5.2 Frequency and band
 

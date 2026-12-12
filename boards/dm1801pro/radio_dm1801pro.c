@@ -35,7 +35,6 @@
 #define MIC_GAIN_DMR_DB		11u
 #define MIC_GAIN_FM_12K5_DB	11u
 #define MIC_GAIN_FM_25K_DB	11u
-#define RF_BIT_SCALE_US		1u		// 1 us per half clock, still slower than the radio (5.1)
 #define PA_RAMP_STEPS		40u		// 5.4
 #define PA_RAMP_STEP_US		50u
 // DMR bursts on the shared RF-burst task (dmr_rfburst.h), timed from the RF TX interrupt. The RF leaves receive 0.6 ms
@@ -108,7 +107,6 @@ static void rf_clk(bool level) { hrc_pin_write(PIN_RF_CLK, level); }
 static void rf_data_out(bool level) { hrc_pin_out(PIN_RF_DATA, level); }
 static void rf_data_release(void) { hrc_pin_in(PIN_RF_DATA); }
 static bool rf_data_in(void) { return hrc_pin_read(PIN_RF_DATA); }
-static void rf_delay_us(uint32_t us) { hal_delay_us(us * RF_BIT_SCALE_US); }
 
 static const rfbus_3w_pins_t rf_bus_pins = {
 	.cs = rf_cs,
@@ -116,7 +114,7 @@ static const rfbus_3w_pins_t rf_bus_pins = {
 	.data_out = rf_data_out,
 	.data_release = rf_data_release,
 	.data_in = rf_data_in,
-	.delay_us = rf_delay_us,
+	.delay_us = hal_delay_us,	// rfbus.h timing: 1 us per half clock, still slower than the radio (5.1)
 	.crit_enter = hrc_irq_save,
 	.crit_exit = hrc_irq_restore,
 	.delay_ms = hal_delay_ms,

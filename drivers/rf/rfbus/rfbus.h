@@ -51,6 +51,15 @@ void rfbus_write_table(rfbus_t *bus, const rfbus_regval_t *t, size_t n);
 
 // ---- The 3-wire bit-banged bus ----
 
+// Its timing. A board picks it only with rfbus_3w_pins_t.fast (then just the address gap and the read turn-around) and
+// passes its plain microsecond wait as delay_us, never a scaled one, so every board's bus runs these numbers
+#define RFBUS_3W_BIT_US		1u	// clock low and high time, writing: the chip samples a level the CPU set
+// Reading, the chip changes the line on the falling edge, and how long its output takes to settle depends on the
+// board. At 1 us some radios read their chip ID as 0x0008 (#1753); 4 us gives each bit more than it had before #1439
+#define RFBUS_3W_READ_BIT_US	4u	// clock low time, reading (high: RFBUS_3W_BIT_US); a read frame takes about 140 us
+#define RFBUS_3W_READ_TURN_US	2u	// after releasing the data line, before the reply's first bit (then the low time)
+#define RFBUS_3W_ADDR_GAP_US	1u	// fast: after the address's last falling edge, before the data's first rising one
+
 typedef struct {
 	void (*cs)(bool level);		// this chip's enable (low = selected)
 	void (*clk)(bool level);
