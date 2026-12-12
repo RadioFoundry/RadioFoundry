@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The soft modem's transmitter (air_softmodem.h, docs/spec/air-interface.md 6.2).
+// The soft modem's transmitter (air_softmodem.h, docs/spec/air-interface.md 6.3).
 //
 // The response of one symbol at the tap's input is the profile's pulse convolved with the tap's equalizer: built at
 // open into a polyphase table, phase-major, AIR_SOFTMODEM_TX_COEFS samples of it where its energy is. Per output

@@ -192,6 +192,8 @@ static uint8_t shown_mode(const channel_t *c)
 		return RADIO_MODE_P25;
 	case CODEPLUG_KIND_NXDN:
 		return RADIO_MODE_NXDN;
+	case CODEPLUG_KIND_YSF:
+		return RADIO_MODE_YSF;
 	default:
 		return c->mode;
 	}
@@ -231,7 +233,7 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = tmp_ch.rx_hz;
-	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN)
+	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
@@ -847,6 +849,8 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_P25_CALL, "P25 call");
 	if (p->mode == RADIO_MODE_NXDN)
 		return TR(DUAL_VALUE_NXDN_CALL, "NXDN call");
+	if (p->mode == RADIO_MODE_YSF)
+		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 
