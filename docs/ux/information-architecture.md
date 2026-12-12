@@ -45,8 +45,8 @@ Screens consume only these. Each board maps physical inputs to them (`boards/<ra
 | `NAV_LEFT`, `NAV_RIGHT` | Change the focused value / switch tabs. If absent, screens fall back to `NAV_UP`/`NAV_DOWN` after `SELECT` | optional |
 | `SELECT` | Do or open the focused thing. Long: make it permanent (save) | yes |
 | `BACK` | Back one level; on Home clear temporary state. Long: Home | yes |
-| `QUICK` | Quick settings for the current context. Long: key lock (on Home) | strongly recommended; fallback long `SELECT` |
-| `CONTEXT` | Actions for the focused thing; on Home, the last or current caller. Long: Recent | strongly recommended; fallback: first item in Hub |
+| `QUICK` | Quick settings for the current context. Long: key lock (on Home); on a mobile with no key lock, Quick settings | strongly recommended; fallback long `SELECT` |
+| `CONTEXT` | Actions for the focused thing; on Home, the last or current caller. Long: the talk target picker on a DMR channel; on a mobile with no key lock, Context on any other | strongly recommended; fallback: first item in Hub |
 | `DIGIT_0` to `DIGIT_9` | Type (numbers, T9 letters). On Home: start Find. In quick settings and Hub: pick item by number. Long on Home: speed-dial slot | optional (keypad radios) |
 | `PTT` | Transmit to the talk target (or the focused target, one-shot) | yes |
 | `MONITOR` | FM: squelch open while held. DMR: digital monitor (hear all) on / off on each press (#19) | recommended |
@@ -55,6 +55,17 @@ Screens consume only these. Each board maps physical inputs to them (`boards/<ra
 | `CHANNEL_POS(n)` | Absolute channel selector position (1 to 16) | from knob |
 | `ENC_STEP(+/-)` | Encoder detent. Forward (+, clockwise): next channel on Home (as `NAV_UP`), value up in editors, focus **down** in lists and quick tiles (the next row, like a scroll wheel). Back (-): the opposite | from encoder |
 | `USER_1` to `USER_4` | Programmable keys; each has a short and a long function from the assignable list | optional |
+
+**Mobiles.** A mobile is a different usage entirely: it sits in a vehicle, nothing presses its keys in a pocket, and
+it is worked one-handed from its hand microphone while driving. On a mobile, where the key lock is not likely to be
+used, the hold it reserves may serve something else: the Quick menu, as `*` gives it on a handheld, where Quick is
+not otherwise available from that keypad. A mic whose `*` and `#` are also its Up and Down (the DB25-D's: `#` Up,
+`*` Down) has stepping as their primary function, on the tap, so Quick and Context can only be their holds. The held
+`*` keeps the UI's association of Quick with `*` while the tap keeps the Up and Down the mic needs: a good
+compromise, not a loss. Such a radio sets `board.no_key_lock` ([ui.md](../spec/ui.md)): a held `QUICK` is Quick settings and a held `CONTEXT` is
+Context, or the talk target picker on a DMR channel. This is an intended exception to the key lock rule, not a
+deviation to flag in review: a rule that leaves a radio less capable does not apply to it. A mobile carries the
+spirit of this UI and keeps the functions that are critical in a vehicle.
 
 Assignable functions for `USER_n` keys (short and long, chosen in Settings > Keys or in qdmr): Monitor, Talk target, Quick, Context, Recent, Power cycle, Scan on/off, Hear all on/off, Privacy on/off, Zone picker, Speak status, Backlight, Mode FM/DMR (in the VFO), Copy to VFO, Lock, Reply, Radio check last caller, Silent (mute tones and prompts), A/B and Dual watch ([dual-watch.md](dual-watch.md)), None.
 
@@ -84,8 +95,8 @@ Home keys:
 | `NAV_UP` / `NAV_DOWN`, encoder forward / back | Channel +1 / -1 in zone (VFO: frequency step) | repeat |
 | `SELECT` | Open Hub (top-level destinations) | Make temporary changes permanent ("Saved to channel") |
 | `BACK` | Clear temporary state: end reply window, revert temporary TG and fields, dismiss banner | Already Home: tick |
-| `QUICK` | Quick settings | Lock keys |
-| `CONTEXT` | Actions for the last/current caller | Recent |
+| `QUICK` | Quick settings | Lock keys (a mobile with no key lock: Quick settings) |
+| `CONTEXT` | Actions for the last/current caller | Recent (a mobile with no key lock: the talk target picker on DMR, Context otherwise) |
 | Digits | Find (channels, TGs, contacts, settings; in VFO, frequency first) | Speed-dial slot 0-9 |
 | `PTT` | Transmit to talk target | - |
 | `MONITOR` | Monitor while held | - |
