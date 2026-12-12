@@ -283,8 +283,9 @@ keeps four words: 0x82, EXTI_PR, the interrupt port's IDR, and the three lines' 
 0x40=0xC3, then 0x41=0x20, 0x41=0x00, 0x41=0x20, 0x41=0x50. (The manual's recipe: if the received CC doesn't match,
 write 0x20 to drop the sync and search again.) Used after leaving TX in direct mode, after a call ends, after
 color-code changes, and on any loss of state. A color code filter widened to any code, or narrowed back to the code
-in force (digital monitor on or off), is no change and does not restart: the restart's gap ended a call heard across
-it.
+in 0x1F (digital monitor on or off), is no change and does not restart: the restart's gap ended a call heard across
+the change. A chip that deframes any code leaves 0x1F alone while following the codes heard, so the code in 0x1F,
+not the last code heard, decides.
 
 ### 5.2 Per burst (received-data interrupt)
 
@@ -334,12 +335,13 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   late entry (issue 1759). The stack also ends its call on changes on the same channel (a slot change, a new own ID
   or key, digital monitor off with a call heard on the other slot) and when a call fades, and says so with
   `rx_forget`, which ends the reception the same way. A change of the slot lock alone (digital monitor on or off)
-  keeps the stack's call, so it keeps the reception too.
+  keeps the stack's call, so the driver keeps the reception too.
 
   After `rx_forget`, the new reception keeps the ended one's voice burst count when the change came within 13 ticks
   of a burst taken: the call's LC already in page 2 is then taken at the next F, not held back as stale for another
   superframe. After a change of frequency, color code or repeater setting the count starts at 0, so page 2's LC waits
-  for the next whole LC: it may be the old channel's, and a different call there must not play under it.
+  for the next whole LC: page 2 may still hold the old channel's LC, and a different call there must not play under
+  that LC.
 - The voice header's LC and the terminator's LC are read at their bursts; during voice, the embedded LC appears in
   page 2 once the chip has assembled it from bursts B-E. Working conclusion from HIL 2026-10-10 (c8c9b23): not yet at
   F's first report (the EMB one): a new LC was first seen there at the second F. So until a reception has its LC the

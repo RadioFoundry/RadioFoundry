@@ -20,6 +20,7 @@ on an outbound refuses the job (`unsupported`), which is a skip.
 | retune | one 7 s call; the radio comes onto the channel mid-call, or leaves the channel and comes back | the rest of the call, joined from the embedded LC within JOIN_S |
 | slot_change | one 7 s call on TS1; the radio changes to TS2 and back mid-call, or from TS2 to TS1 | the same |
 | monitor_slot_change | the slot change and back, with digital monitor on | the same |
+| monitor_toggle | a 7 s call on TS1 and one on TS2; the radio turns digital monitor on and off mid-call | the rest of the TS1 call, never ended or joined again; never TS2's talker |
 
 Needs --outbound-mhz (or outbound_mhz in the rig's file) and a duplex DMR channel receiving it (retune: also a DMR
 channel on --dmr-freq, another frequency); --dmr-cc is the
@@ -293,10 +294,12 @@ def test_outbound_voice_wrong_cc(radio, sdr_bench, pytestconfig, backup_dir):
     assert d["call.rx_calls"] == 0, f"the radio showed a call sent with another color code: {d}"
 
 
-def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=None, monitor=False, extra=()):
-    """One long call on TS1 of the outbound, and the calls in extra beside it. leave(radio), when given, runs once the radio hears the outbound, before
-    the call; change(radio, home, mark) runs CHANGE_S into the call (home() selects the outbound's channel again, on
-    TS1; mark() just before the change's last step, so a join during that step counts). Returns
+def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=None, monitor=False, extra=(),
+                listened_only=False):
+    """One long call on TS1 of the outbound, and the calls in extra beside it. leave(radio), when given, runs once the
+    radio hears the outbound, before the call; change(radio, home, mark) runs CHANGE_S into the call (home() selects
+    the outbound's channel again, on TS1; mark() just before the change's last step, so a join during that step
+    counts). listened_only: skip, before the bench keys, on a channel that doesn't list the outbound's group. Returns
     (radio deltas from the change on, seconds from the change to the late entry or None, the bursts left in the call
     after the change, the calls sent, the board's records)."""
     if "DMR" not in radio.features():
@@ -305,6 +308,8 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
     radio.go_home()
     with _duplex_channel(radio, pytestconfig, backup_dir, freq):
         cc, tg, listened = _setup(radio, pytestconfig, freq)
+        if listened_only and not listened:
+            skip("opt_in", "the channel doesn't list the outbound's group, so the test needs digital monitor on")
         number = radio.core()["channel_number"]
 
         def home():
@@ -456,8 +461,6 @@ def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_di
             time.sleep(0.25)
 
     def change(radio, home, mark):
-        if radio.view(["dmr"]).get("dmr.hear_all_latch") == "1":
-            skip("opt_in", "the channel doesn't list the outbound's group, so the test needs digital monitor on")
         mark()
         _hear_all(radio, True)
         look(radio, 6)
@@ -465,7 +468,8 @@ def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_di
         look(radio, 4)
 
     other = _call(2, LEAD_S + 0.5, LONG_SF - 2)
-    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, extra=[other])
+    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, extra=[other],
+                                               listened_only=True)
     _board_calls(recs, calls)
     print(f"call.src during and after the toggle: {shown}")
     assert set(shown) == {str(SRC[1])}, f"the radio showed another call than TS1's: {shown}"

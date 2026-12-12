@@ -404,6 +404,13 @@ static void txq_flush(hrc6000_dmr_t *e)
 	e->txq_tail = e->txq_head;
 }
 
+// 0x1F, and the code written there: on a chip that deframes any code, cc_cur follows the code heard without a write
+static void cc_write(hrc6000_dmr_t *e, uint8_t cc)
+{
+	hrc6000_dmr_set_cc(e->dev, cc);
+	e->cc_reg = cc;
+}
+
 static bool cc_any(const hrc6000_dmr_t *e)
 {
 	return e->cc_filter < 0;
@@ -640,7 +647,7 @@ static void tx_finish(hrc6000_dmr_t *e)
 		hrc6000_dmr_set_sync(e->dev, DMR_SYNC_MS);
 		e->sync_cur = DMR_SYNC_MS;
 	}
-	hrc6000_dmr_set_cc(e->dev, e->cc_cur);
+	cc_write(e, e->cc_cur);
 	bool keep_timing = e->tx_timing != DMR_TIMING_OWN && rmo(e) && e->tx_any_setup;
 	e->reg40 = L2_PASSIVE;
 	if (keep_timing) {
@@ -818,7 +825,7 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 		if (e->tx_ts <= 0) {
 			e->tx_ts = e->phase_ts[next_phase];
 		}
-		hrc6000_dmr_set_cc(e->dev, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
+		cc_write(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
 		e->tx_state = TXS_RUN;
 		tx_slot(e);
 		return;
@@ -930,7 +937,7 @@ static void cc_follow(hrc6000_dmr_t *e, uint8_t cc, uint32_t t)
 			// lost the first call after a color code change, its headers and often all of its voice
 			return;
 		}
-		hrc6000_dmr_set_cc(e->dev, cc);
+		cc_write(e, cc);
 		e->restart_pending = true;	// at the next timeslot interrupt: no busy wait here (gotchas 1.7)
 		e->restart_why = HRC6000_RS_CC;
 	}
@@ -963,7 +970,7 @@ static void cc_tick_follow(hrc6000_dmr_t *e, uint8_t ph)
 	}
 	e->cc_tick_n[0] = e->cc_tick_n[1] = 0;
 	e->cc_cur = cc;
-	hrc6000_dmr_set_cc(e->dev, cc);
+	cc_write(e, cc);
 	e->restart_pending = true;	// later in this timeslot interrupt (the idle branch), after the 0x1F write
 	e->restart_why = HRC6000_RS_CC;
 }
@@ -2277,7 +2284,7 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	if (e->cc_filter >= 0) {
 		e->cc_cur = (uint8_t)e->cc_filter;
 	}
-	hrc6000_dmr_set_cc(e->dev, e->cc_cur);
+	cc_write(e, e->cc_cur);
 	do_restart(e, HRC6000_RS_CMD);
 	e->running = true;
 	unlock(e);
@@ -2534,7 +2541,7 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 		e->cc_filter = cfg->cc;
 		e->cc_cur = (uint8_t)cfg->cc;
 		if (e->tx_state == TXS_IDLE) {
-			hrc6000_dmr_set_cc(e->dev, e->cc_cur);	// during TX 0x1F frames our bursts: tx_finish writes it
+			cc_write(e, e->cc_cur);	// during TX 0x1F frames our bursts: tx_finish writes it
 		}
 	}
 	e->cc_held = false;
@@ -2712,12 +2719,13 @@ void hrc6000_dmr_set_cc_filter(hrc6000_dmr_t *e, int8_t cc)
 	e->cc_held = false;
 	e->cc_matches = 0;
 	// Only a new code restarts (5.1). Any code from the code in force, or back to it (digital monitor on or off),
-	// keeps the sync: a restart's gap ended a call heard across it, and the rest of it stayed silent (bench)
+	// keeps the sync: a restart's gap ended a call heard across it, and the rest of it stayed silent (bench). The code
+	// in force is 0x1F's (cc_cur follows any code heard); during TX 0x1F frames our bursts and tx_finish writes cc_cur
 	if (cc >= 0) {
-		bool changed = (uint8_t)cc != e->cc_cur;
+		bool changed = (uint8_t)cc != (e->tx_state == TXS_IDLE ? e->cc_reg : e->cc_cur);
 		e->cc_cur = (uint8_t)cc;
 		if (e->running && e->tx_state == TXS_IDLE) {
-			hrc6000_dmr_set_cc(e->dev, e->cc_cur);
+			cc_write(e, e->cc_cur);
 		}
 		if (e->running && changed) {
 			e->restart_pending = true;	// during TX, once it ends (tx_finish)

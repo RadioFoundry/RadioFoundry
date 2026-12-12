@@ -2358,8 +2358,9 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	s.view.ts = s.cfg.ts;
 	s.view.rmo = s.cfg.rmo;
 	s.dirty = true;
-	// Digital monitor off with a call heard on the other slot: the modem now passes only the channel's slot, so that
-	// call ends here too, and one still on the channel's slot is reported again
+	// Digital monitor off with a call heard on the other slot: only the channel's slot is heard now (the modem's slot
+	// lock through a repeater, the burst filter here), so that call ends, and one still on the channel's slot is
+	// reported again
 	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && !s.cfg.listen.both_ts && s.call_ts != 0 &&
 			s.call_ts != s.cfg.ts && !sfr_user();
 	if (narrowed)

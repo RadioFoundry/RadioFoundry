@@ -318,6 +318,7 @@ typedef struct {
 	} slot_lc[2];
 	// CC acquisition (5.4) when the filter is off
 	uint8_t cc_last, cc_matches, cc_cur;
+	uint8_t cc_reg;		// the code last written to 0x1F
 	uint32_t t_cc;
 	uint32_t cc_hold_tick;
 	bool cc_held;
