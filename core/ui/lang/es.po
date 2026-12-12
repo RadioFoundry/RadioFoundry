@@ -3575,7 +3575,7 @@ msgstr "Diagnóstico"
 #: core/ui/ui_menus.c
 msgctxt "TITLE_TONE_SCAN"
 msgid "Tone scan"
-msgstr ""
+msgstr "Buscar tono"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
@@ -3600,7 +3600,7 @@ msgstr "Serie"
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_WHY_FM"
 msgid "Tone scan needs FM mode"
-msgstr ""
+msgstr "Buscar tono necesita modo FM"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
@@ -4625,47 +4625,47 @@ msgstr "Codeplug anterior"
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_ROW_CTCSS"
 msgid "CTCSS"
-msgstr ""
+msgstr "CTCSS"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_ROW_DCS"
 msgid "DCS"
-msgstr ""
+msgstr "DCS"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_ROW_APPLY"
 msgid "Apply"
-msgstr ""
+msgstr "Aplicar"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_WAIT"
 msgid "Starting..."
-msgstr ""
+msgstr "Iniciando..."
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_CHECK"
 msgid "Checking "
-msgstr ""
+msgstr "Verificando "
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_FOUND"
 msgid "Found: "
-msgstr ""
+msgstr "Encontrado: "
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_NONE"
 msgid "No tone detected"
-msgstr ""
+msgstr "Ningún tono detectado"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_IDLE"
 msgid "Select CTCSS or DCS to scan"
-msgstr ""
+msgstr "Seleccione CTCSS o DCS"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_HINT"
 msgid "OK scan  Back"
-msgstr ""
+msgstr "OK buscar  Atrás"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"

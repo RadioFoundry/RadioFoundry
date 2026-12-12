@@ -508,6 +508,44 @@ transmission. The board answers the hand mic's hello through the tunnel. No core
 a KISS bridge would add a decoder, an inbound ring and a send buffer, more RAM than the boards with a module have
 free.
 
+### 3.9 CTCSS/DCS tone scanner (CONFIG_TONE_SCAN)
+
+Listen on the current FM channel and try each subtone in turn until the squelch opens with one of them, identifying the
+CTCSS or DCS tone a repeater or station is using. The scanner appears under **Tools > Tone scan** when the channel is FM
+and `CONFIG_TONE_SCAN` is on. It needs `CONFIG_FM`.
+
+**State machine** (radio core, `radio_sm.c`):
+
+| Phase | What happens | Next |
+|---|---|---|
+| `IDLE` | no scan running | `WAIT` on request |
+| `WAIT` | trial tone set, waiting for the carrier detector (noise level vs. squelch threshold) to report a signal | `CHECK` when carrier heard, `WAIT` with next tone when settle timer expires without carrier |
+| `CHECK` | carrier heard with the trial tone's squelch gate; `rx_tone_test()` confirms the tone chip or software decoder agrees | `FOUND` when confirmed, `WAIT` with next tone otherwise |
+| `FOUND` | match: `tone_scan_tone` holds the result; the view shows "Found" and the tone name | `IDLE` on cancel or apply |
+| `NONE` | every CTCSS and DCS code tried, none matched | `IDLE` on dismiss |
+
+Each trial sets `sm->view.ch.rx_tone` to the candidate so the existing squelch chain gates on it, and restores the
+original RX tone when the scan ends. The settle time between trials is `TONE_SCAN_SETTLE_MS` (100 ms), enough for the
+tone decoder to lock.
+
+**HAL hook** `hal_radio_t.rx_tone_test(const subtone_t *tone)`: returns true when the receiver's tone decoder confirms
+the given subtone is present on the current signal. The board implements this by reading the tone chip's lock or match
+register.
+
+**Request** `radio_req_tone_scan(radio_tscan_cmd_t cmd)`:
+
+| Command | Effect |
+|---|---|
+| `TSCAN_START` | begin scanning from the first CTCSS tone; ignored when not on an FM channel or already scanning |
+| `TSCAN_CANCEL` | abort the scan and restore the original RX tone |
+| `TSCAN_APPLY` | set the channel's TX tone to the found tone (the RX tone is restored to its original value) |
+
+**View** (debug link `features` section): `tone_scan_phase` (IDLE, WAIT, CHECK, FOUND, NONE), `tone_scan_tone` (the
+found subtone when phase is FOUND).
+
+**Interaction with other features.** A channel change (`tune()`) aborts an active scan and restores the tone. APRS
+transmit is blocked while a scan is active. The scan does not run on DMR or other digital modes.
+
 ## 4. Beeps (CONFIG_BEEP)
 
 | Beep | Sound | When |

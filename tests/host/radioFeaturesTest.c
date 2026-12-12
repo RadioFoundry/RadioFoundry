@@ -188,9 +188,15 @@ static void r_rx_sleep(bool sleep)
 		hw.wakes++;
 	}
 }
+static bool r_rx_tone_test(const subtone_t *tone)
+{
+	hw.rx_tone = *tone;
+	return true;
+}
 static const hal_radio_t fake_radio = {
 	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
 	.audio = r_audio, .tx_tone = r_tx_tone, .tx_dtmf = r_tx_dtmf, .rx_sleep = r_rx_sleep, .tx_tail = r_tx_tail,
+	.rx_tone_test = r_rx_tone_test,
 };
 static const hal_radio_t fake_radio_no_dtmf = {
 	.init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off, .status = r_status,
@@ -5464,6 +5470,91 @@ static void test_host_audio(void)
 	run(500);
 }
 
+#if CONFIG_TONE_SCAN
+static void test_tone_scan_find(void)
+{
+	start();
+	// Place a signal with CTCSS 100.0 Hz on the current channel
+	subtone_t sig_tone = { TONE_CTCSS, 1000 };
+	signal_on(0, 146520000, 30, sig_tone);
+	// Start a CTCSS scan
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_WAIT);
+	run(200);
+	// The scan should be checking tones now
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_CHECK || sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
+	// Run long enough to cycle through tones until it finds the right one
+	run(50 * 150);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
+	CHECK(sm.view.tone_scan_tone.type == TONE_CTCSS && sm.view.tone_scan_tone.value == 1000);
+}
+
+static void test_tone_scan_none(void)
+{
+	start();
+	// Signal with no sub-audio tone
+	signal_on(0, 146520000, 30, no_tone);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_WAIT);
+	run(50 * 200);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_NONE);
+}
+
+static void test_tone_scan_cancel(void)
+{
+	start();
+	signal_on(0, 146520000, 30, (subtone_t){ TONE_CTCSS, 1000 });
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+	run(200);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_WAIT || sm.view.tone_scan_phase == RADIO_TSCAN_CHECK);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CANCEL);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
+	CHECK(sm.view.ch.rx_tone.type == TONE_NONE);
+}
+
+static void test_tone_scan_apply(void)
+{
+	start();
+	subtone_t sig_tone = { TONE_CTCSS, 1000 };
+	signal_on(0, 146520000, 30, sig_tone);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+	run(50 * 150);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_APPLY);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
+	// Found tone applied to TX tone, RX tone restored to original (none)
+	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 1000);
+	CHECK(sm.view.ch.rx_tone.type == TONE_NONE);
+}
+
+static void test_tone_scan_carrier_gate(void)
+{
+	start();
+	// No signal: scan should stay in WAIT, not advance
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+	run(500);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_WAIT);
+	// Bring up a signal with a tone: scan should proceed and find it
+	signal_on(0, 146520000, 30, (subtone_t){ TONE_CTCSS, 885 });
+	run(50 * 150);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
+	CHECK(sm.view.tone_scan_tone.type == TONE_CTCSS && sm.view.tone_scan_tone.value == 885);
+}
+
+static void test_tone_scan_tune_aborts(void)
+{
+	start();
+	signal_on(0, 146520000, 30, (subtone_t){ TONE_CTCSS, 1000 });
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+	run(200);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_WAIT || sm.view.tone_scan_phase == RADIO_TSCAN_CHECK);
+	// Switching channels should abort the scan and restore the tone
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
+}
+#endif
+
 int main(void)
 {
 	test_scan_engine();
@@ -5533,6 +5624,14 @@ int main(void)
 	test_dmr_short_press_wake();
 	test_vibrate();
 	test_host_audio();
+#if CONFIG_TONE_SCAN
+	test_tone_scan_find();
+	test_tone_scan_none();
+	test_tone_scan_cancel();
+	test_tone_scan_apply();
+	test_tone_scan_carrier_gate();
+	test_tone_scan_tune_aborts();
+#endif
 	printf("# radioFeaturesTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }
