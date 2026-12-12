@@ -57,7 +57,8 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_REF_TRIM	(1u << 20)	// a reference trim (hal_radio_t.ref_trim, radio/ref_trim.h): Freq trim setting
 #define UI_FEAT_P25		(1u << 22)	// P25 on this board (CONFIG_P25, radio_p25_fits): the VFO's mode tile offers it
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
-#define UI_FEAT_YSF		(1u << 24)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
+#define UI_FEAT_SPEAKER_SELECT	(1u << 24)	// a speaker besides the radio's own (speaker_out_available): its Sound row
+#define UI_FEAT_YSF		(1u << 25)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -488,6 +489,9 @@ typedef enum {
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
 	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
+	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
+	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
+	UI_SET_HANDSET_SPK,
 	UI_SET_COUNT
 } ui_setting_t;
 

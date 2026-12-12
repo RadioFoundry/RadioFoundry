@@ -3938,6 +3938,11 @@ msgid "Vibrate"
 msgstr "Vibrazione"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Altoparlante micro"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
 msgid "DMR start tone"
 msgstr "Tono inizio DMR"
@@ -4338,6 +4343,11 @@ msgid "Advanced"
 msgstr "Avanzate"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "Non su questa radio"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 apri  Indietro"
@@ -4451,11 +4461,6 @@ msgstr "L'AGC mic imposta il livello"
 msgctxt "WHY_NOISE_REDUCTION_NOT_IN_BUILD"
 msgid "Noise reduction: not in this build"
 msgstr "Riduz. rumore: non in questa build"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "Non su questa radio"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"

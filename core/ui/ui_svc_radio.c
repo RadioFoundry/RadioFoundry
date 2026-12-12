@@ -6,6 +6,7 @@
 // These are the strong definitions; ui_svc_stub.c keeps the weak ones for what other packages still have to provide.
 #include "ui_svc.h"
 #include "board.h"
+#include "radio/speaker_out.h"
 #include "radio/radio.h"
 #include "radio/beep.h"
 #include "radio/vibe.h"
@@ -271,6 +272,7 @@ uint32_t ui_svc_feat_radio(void)
 	       (knob ? UI_FEAT_VOLUME_KNOB : 0) |
 	       (radio_bcast_capable() ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
 	       (ref_trim_available() ? UI_FEAT_REF_TRIM : 0) |
+	       (speaker_out_available() != 0 ? UI_FEAT_SPEAKER_SELECT : 0) |
 #if CONFIG_P25
 	       (radio_p25_fits() ? UI_FEAT_P25 : 0) |
 #endif
@@ -508,6 +510,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (radio_set_ref_trim(value))
 			radio_req_retune();	// a board that applies it when it tunes
 		return;
+#if CONFIG_SPEAKER_SELECT
+	case UI_SET_HANDSET_SPK:	// the hand microphone's speaker beside the radio's own (radio/speaker_out.h)
+		radio_set_speaker_out(value != 0 ? SPK_OUT_HANDSET : 0u);
+		return;
+#endif
 #if CONFIG_DMR
 	case UI_SET_MIC_AGC:
 	case UI_SET_NOISE_REDUCTION: {	// tone frames stay on (no setting)

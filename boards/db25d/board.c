@@ -8,9 +8,16 @@
 #include "pins.h"
 #include "platform.h"
 #include "rfchip_db25d.h"
+#if CONFIG_APRS_AFSK
+#include "hrc_afsk.h"
+#endif
 #include "ui/fmt.h"
 #if CONFIG_NET_PPP
 #include "hostlink/hostlink_ppp.h"
+#endif
+
+#if !RFOUNDRY_HELD_STAR_QUICK
+#error "set BOARD_HELD_STAR_QUICK := y in board.mk: without it the UI ignores .no_key_lock"
 #endif
 
 #if CONFIG_RX_EXT
@@ -53,10 +60,18 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_7, ACT_DIGIT_7, ACT_DIGIT_7, false, false, 0 },
 	{ KEY_MIC_8, ACT_DIGIT_8, ACT_DIGIT_8, false, false, 0 },
 	{ KEY_MIC_9, ACT_DIGIT_9, ACT_DIGIT_9, false, false, 0 },
-	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, '*' },
-	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_NAV_UP, false, true, '#' },
-	{ KEY_MIC_P4, ACT_USER_3, ACT_USER_3, false, false, 'A' },
-	{ KEY_MIC_P5, ACT_USER_4, ACT_USER_4, false, false, 'B' },
+	// The mic has no arrow keys, so * and # step Down and Up on a tap. Held, they are Quick and Context, what * and #
+	// are on every keypad: this radio has no key lock (board.no_key_lock below), so the UI takes a held QUICK as the
+	// Quick menu and a held CONTEXT as the talk target picker on a DMR channel and Context on any other. One hand on
+	// the mic reaches everything. No key repeat on these two: a repeating key sends its long action again on every
+	// tick (input_engine.c), which would reopen Quick or the picker while held
+	{ KEY_MIC_STAR, ACT_NAV_DOWN, ACT_QUICK, false, false, '*' },
+	{ KEY_MIC_HASH, ACT_NAV_UP, ACT_CONTEXT, false, false, '#' },
+	// P4 and P5 are OK and Back so the radio can be worked one-handed from the microphone: with the digits, * and #
+	// for Down and Up and P6 and P7 for Quick and Context, every key the menus need is on the mic. Both are
+	// reassignable in Settings > Keys for anyone who wants the spare user slots back
+	{ KEY_MIC_P4, ACT_SELECT, ACT_SELECT, false, false, 'A' },
+	{ KEY_MIC_P5, ACT_BACK, ACT_BACK, false, false, 'B' },
 	{ KEY_MIC_P6, ACT_QUICK, ACT_QUICK, false, false, 'C' },
 	{ KEY_MIC_P7, ACT_CONTEXT, ACT_CONTEXT, false, false, 'D' },
 	{ KEY_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
@@ -77,9 +92,11 @@ static const hal_cps_t cps = {
 };
 #endif
 
-// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own. P1, P2 and the mic's P6, P7 are QUICK and CONTEXT, which the menus need
-static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5 };
-static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5" };
+// Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the keys with a function of their own,
+// which is all four of the mic's programmable keys. The menus need QUICK and CONTEXT, and the body's P1 and P2 keep
+// them whatever the mic's P6 and P7 are set to, and so do the holds on the mic's * and # (the keymap)
+static const uint8_t side_keys[] = { KEY_P3, KEY_TONE, KEY_MIC_P4, KEY_MIC_P5, KEY_MIC_P6, KEY_MIC_P7 };
+static const char *const side_key_names[] = { "P3", "TONE", "Mic P4", "Mic P5", "Mic P6", "Mic P7" };
 
 // The support info (docs/spec/support-info.md 2): each RF chain's part and ID register as detection read them, then the
 // batch code the pair gives (hardware-db25d.md 4.8); the HR_C7000 is the MCU line
@@ -125,11 +142,17 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_names = side_key_names,
 	.side_key_count = sizeof(side_keys),
+	// A mobile: nothing presses its keys in a pocket, and the hand mic is worked one-handed on the road, so the holds on
+	// its * and # are Quick and Context rather than the key lock (the keymap)
+	.no_key_lock = true,
 	.radio = &db25d_radio,
 	.chip_reg = db25d_chip_reg,
 	.power = &db25d_power,
 #if CONFIG_GPS
 	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
+#endif
+#if CONFIG_APRS_AFSK
+	.afsk = &hrc_afsk,	// through the modem's FM transmitter onto the reference (hardware-db25d.md 4.9)
 #endif
 #if CONFIG_DIAG
 	.diag_line = db25d_diag_line,
@@ -164,6 +187,9 @@ const board_t board = {
 // application never touches the JTAG bits either, 7). Bit = 1 makes a pin a GPIO, 0 gives it to its peripheral
 #define DIPLEX0_UART1		((1u << 9) | (1u << 10))	// UART1 RXD / TXD
 #define DIPLEX1_SPK_GPIO	((1u << 11) | (1u << 12))	// the speaker route pins as GPIOs, as the stock firmware
+// PTA15, the hand mic speaker's enable, as a GPIO. The pad doubles as PWM0's output (platform/hrc7000/backlight.c),
+// and this board's backlight is PWM1 on PTA16, so nothing here ever wants PWM0: set it whatever the loader left
+#define DIPLEX0_SPK_MIC_GPIO	(1u << 17)
 #define DIPLEX2_LCD_GPIO	(0x3Fu << 3)			// the LCD pins (PTC2-PTC7) as GPIOs, as the stock firmware
 // The RF switch and supply pins as GPIOs: DIPLEX1 bits 9-18 (PTA23-PTA27, with the speaker enables' bits 11-12), 23-24
 // (PTA30) and 27-29 (PTB2-PTB4); DIPLEX2 bits 22-23 (PTC18, PTC19). GPIO is the reset value, set in case a loader gave
@@ -180,7 +206,7 @@ static void io_init(void)
 {
 	hrc_pin_out(PIN_POWER_LATCH, true);
 
-	IO_DIPLEX0 &= ~DIPLEX0_UART1;
+	IO_DIPLEX0 = (IO_DIPLEX0 & ~DIPLEX0_UART1) | DIPLEX0_SPK_MIC_GPIO;
 	IO_DIPLEX1 |= DIPLEX1_SPK_GPIO | DIPLEX1_RF_GPIO;
 	// The three DAC outputs on their pins, as the stock firmware
 	IO_DIPLEX2 = (IO_DIPLEX2 | DIPLEX2_LCD_GPIO | DIPLEX2_PTT2_GPIO | DIPLEX2_RF_GPIO) & ~(IO_DIPLEX2_DAC_A | IO_DIPLEX2_DAC_B | IO_DIPLEX2_DAC_C);
@@ -199,7 +225,7 @@ static void io_init(void)
 	hrc_pin_out(PIN_RX_FRONT_END, false);
 	hrc_pin_out(PIN_RX_SUPPLY, true);
 	hrc_pin_out(PIN_SPK_SOURCE, true);
-	hrc_pin_out(PIN_SPK_MIC, true);		// low turns the backlight off too
+	hrc_pin_out(PIN_SPK_MIC, true);		// the hand mic speaker off until the setting asks for it
 	hrc_pin_out(PIN_SPK_BODY, true);
 	hrc_pin_out(PIN_MIC_PATH, false);
 	hrc_pin_out(PIN_AUDIO_SWITCH, true);

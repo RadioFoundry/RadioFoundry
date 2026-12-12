@@ -11,6 +11,7 @@
 #include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
+#include "radio/speaker_out.h"
 #include "radio/beep.h"
 #include "radio/spk_aux.h"
 #include "radio/vibe.h"
@@ -217,6 +218,14 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	if (v->volume_src == RVOL_NONE && v->volume_knob >= 0) {
 		dl_text(t, "volume.knob=%d\n", v->volume_knob);
 	}
+#if CONFIG_SPEAKER_SELECT
+	// The speakers besides the body one (radio/speaker_out.h): what this radio has and which of them play. Sent only
+	// where it has any, so the reply keeps its room on every other radio
+	uint8_t spk_have = speaker_out_available();
+	if (spk_have != 0) {
+		dl_text(t, "speaker.have=%u\nspeaker.outputs=%u\n", spk_have, radio_speaker_out());
+	}
+#endif
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
@@ -768,6 +777,20 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_set_settings(&s);
 			return DL_ST_OK;
 		}
+#if CONFIG_SPEAKER_SELECT
+		if (a[0] == DL_SETTING_HANDSET_SPK) {
+			// RAM only, as the brightness override is: a test switches the speaker and the user's setting stays.
+			// radio_set_speaker_out masks the set, so a radio without the speaker answers unavailable instead
+			if (v > 1) {
+				return DL_ST_BAD_ARG;
+			}
+			if (speaker_out_available() == 0) {
+				return DL_ST_UNAVAILABLE;
+			}
+			radio_set_speaker_out(v != 0 ? SPK_OUT_HANDSET : 0u);
+			return DL_ST_OK;
+		}
+#endif
 		if (a[0] == DL_SETTING_GPS) {
 			// Stored and applied as the menu does (ui_svc_apply): the module's power and the position source
 			if (v > 1) {

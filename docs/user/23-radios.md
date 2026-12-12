@@ -54,12 +54,12 @@ These are the defaults. **Settings > Keys** can give other jobs to every key the
 | MD-380 | SK1, SK2 |
 | MD-UV380 | SK1, SK2 |
 | DM-32UV | SK1, SK2, and P1, P2 on Home |
-| DB25-D PRO | P3, TONE/T.SEL, the microphone's P4 and P5 |
+| DB25-D PRO | P3, TONE/T.SEL, and the microphone's P4, P5, P6 and P7 |
 | DM-1801 Pro | SK1, SK2, SOS, A/B, VFO/MR |
 
 OK, Back, the arrows, the number keys, **\***, **#**, PTT and the volume stay as they are. Where the arrows are
-printed P1 and P2 (DM-32UV), what you set for them works on Home only: in the menus they stay left and right. On the DB25-D PRO that
-includes P1, P2 and the microphone's P6 and P7, which are **\*** and **#** there.
+printed P1 and P2 (DM-32UV), what you set for them works on Home only: in the menus they stay left and right. The
+DB25-D PRO's P1 and P2 are its **\*** and **#**, so they stay as they are too.
 
 The hints at the bottom of the screen use these names. A radio that knows its own name for a key shows that instead
 (the MD-9600 shows "P1 Quick", not "\* Quick"), and a radio without number keys leaves out hints that need them.
@@ -247,19 +247,19 @@ The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
 
-### DM-1701 SNMP and the SFR repeater
+### DM-1701 SFR repeater
 
-The default image leaves out SNMP and the single frequency repeater (the standalone SFR repeater and the hotspot's
-SFR mode): the app region has no room for them beside YSF and P25 trunking. To have one of them, build it in and make
-room, for example without YSF, then install the image with the web flasher ([Installing](02-installing.md)):
+The default image leaves out the single frequency repeater (the standalone SFR repeater, the hotspot's SFR mode and
+their SNMP tables, about 20 KB): the app region has no room for it beside YSF and P25 trunking. To have it, build it
+in and make room, without YSF or without Spanish (about 29 KB), then install the image with the web flasher
+([Installing](02-installing.md)):
 
 ```
 make BOARD=dm1701 CONFIG_SFR=y CONFIG_YSF=n
-make BOARD=dm1701 CONFIG_SNMP=y CONFIG_YSF=n
+make BOARD=dm1701 CONFIG_SFR=y CONFIG_LANG_ES=n
 ```
 
-Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's USRP, rigctld and web
-control.
+Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's services.
 
 ### What the DM-1701 lacks
 
@@ -270,7 +270,7 @@ control.
 - APRS receive needs the squelch open: the radio hears packets strong enough to open the squelch, not weaker ones.
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
-- No SNMP and no SFR repeater in the default image ([DM-1701 SNMP and the SFR repeater](#dm-1701-snmp-and-the-sfr-repeater)).
+- No SFR repeater in the default image ([DM-1701 SFR repeater](#dm-1701-sfr-repeater)).
 
 ### Verified on the DM-1701
 
@@ -434,19 +434,19 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 A 160 x 128 color screen, every row visible.
 
-### MD-UV380 SNMP and the SFR repeater
+### MD-UV380 SFR repeater
 
-The default image leaves out SNMP and the single frequency repeater (the standalone SFR repeater and the hotspot's
-SFR mode): the app region has no room for them beside YSF and P25 trunking. To have one of them, build it in and make
-room, for example without YSF, then install the image with the web flasher ([Installing](02-installing.md)):
+The default image leaves out the single frequency repeater (the standalone SFR repeater, the hotspot's SFR mode and
+their SNMP tables, about 20 KB): the app region has no room for it beside YSF and P25 trunking. To have it, build it
+in and make room, without YSF or without Spanish (about 29 KB), then install the image with the web flasher
+([Installing](02-installing.md)):
 
 ```
 make BOARD=mduv380 CONFIG_SFR=y CONFIG_YSF=n
-make BOARD=mduv380 CONFIG_SNMP=y CONFIG_YSF=n
+make BOARD=mduv380 CONFIG_SFR=y CONFIG_LANG_ES=n
 ```
 
-Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's USRP, rigctld and web
-control.
+Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's services.
 
 ### What the MD-UV380 lacks
 
@@ -454,7 +454,7 @@ control.
 - GPS only on the G models. The radio powers the module for 5 s at start-up and hides the GPS features if it hears
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
-- No SNMP and no SFR repeater in the default image ([MD-UV380 SNMP and the SFR repeater](#md-uv380-snmp-and-the-sfr-repeater)).
+- No SFR repeater in the default image ([MD-UV380 SFR repeater](#md-uv380-sfr-repeater)).
 - Nothing is checked on a radio yet: treat every function as untested.
 
 ## Baofeng DM-32UV
@@ -601,8 +601,8 @@ backup; back them up with the manufacturer's programming software or `tools/cps_
 
 ### DB25-D PRO keys
 
-The front keys' positions in the key matrix are provisional until checked on a radio. The hand microphone's keys
-aren't decoded yet, so there are no number keys.
+The front keys' positions in the key matrix are provisional until checked on a radio. The radio has no number keys
+and no arrow keys of its own: the hand microphone supplies them.
 
 | Key | Role |
 |---|---|
@@ -616,6 +616,24 @@ aren't decoded yet, so there are no number keys.
 | **PTT** on the microphone | **PTT** |
 | Front knob | Channel knob, and **Up** / **Down** in lists |
 | Power key | Press to switch on. Hold 2 s to switch off. Hold P1 while you press it to start the bootloader (the red LED lights and the screen stays blank) |
+
+#### The microphone's keys
+
+| Key | Press | Hold |
+|---|---|---|
+| **0**-**9** | the digit, and DTMF while PTT is held on an FM channel | the same |
+| **\*** | **Down** in lists | **Quick** |
+| **#** | **Up** in lists | the talk target picker on a DMR channel, **Context** on any other |
+| **P4**, **P5** | **OK**, **Back** | the same |
+| **P6**, **P7** | **Quick**, **Context** until you set them | the same |
+
+The radio has no arrow keys, so **\*** and **#** move through lists on a press. Held, they are **Quick** and
+**Context**, as **\*** and **#** are on every RadioFoundry keypad: holding **\*** opens quick settings and holding
+**#** opens the talk target picker on a DMR channel or the caller's actions on any other. With **P4** as **OK**, **P5**
+as **Back** and **P6** and **P7** as **Quick** and **Context** on a press, every key the menus need is on the
+microphone, so you can work the radio one-handed without reaching for the front panel. The two keys don't repeat while
+held, so step through a long list with presses or the front knob. All four P keys can be changed in Settings > Keys.
+This radio has no key lock: nothing presses its keys in a pocket, so **Settings > Key lock** is dimmed.
 
 The microphone's PTT works with the microphone plugged in before or after the radio is switched on. A PTT held while
 the radio switches on doesn't transmit: release PTT, then press PTT again. Switch the radio off before plugging in or
@@ -678,8 +696,8 @@ storage holds another firmware's data (`nst foreign` on the diagnostics page, be
 
 The GPS module is checked at start-up: if it answers within 5 s the radio has GPS (the APRS position source and the Location settings), if not the GPS features are hidden. It stays powered only while **Settings > Location > GPS** is on. The module is heard on the radio (valid NMEA sentences); a fix outdoors hasn't been checked yet.
 
-The build has the MMDVM hotspot (simplex, over the programming cable) and the IP network over PPP with its services, as the DM-32UV does, both checked on this radio. The DMR VFO works on this radio too (receive and transmit checked). There is no single frequency repeater and no split-duplex hotspot role, and no APRS receive or iGate (the radio gives the core no FM receive audio). There is no VOX yet: the board code that reads the microphone level isn't written. DMR voice needs the codec from a supported stock file (8 in the hardware notes), and DMR
-audio from the speaker hasn't been listened to yet. Programming over the cable has been run on one radio. Settings are kept across power off, in a part of the radio's memory that is otherwise unused.
+The build has the MMDVM hotspot (simplex, over the programming cable) and the IP network over PPP with its services, as the DM-32UV does, both checked on this radio. The DMR VFO works on this radio too (receive and transmit checked). APRS works on FM both ways, checked on the radio in the 70 cm band, and positions also go out over DMR. While APRS listens, FM audio on the APRS frequency plays through the same speaker path as DMR voice, so it may sound slightly different. The volume setting doesn't affect decoding. There is no single frequency repeater and no split-duplex hotspot role. There is no VOX yet: the board code that reads the microphone level isn't written. DMR voice needs the codec from a supported stock file (8 in the hardware notes). DMR
+calls play clearly from the speaker but more quietly than with the stock firmware, so turn the volume up further than on other radios. Programming over the cable has been run on one radio. Settings are kept across power off, in a part of the radio's memory that is otherwise unused.
 If RadioFoundry finds data there it didn't write, it leaves it alone and keeps no settings (the diagnostics page shows `nst
 foreign`). Only the PRO (two BK4819 receiver chips) is supported, not the
 earlier batches.
@@ -859,7 +877,7 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   left with DMR on. The AT32 image has it. RadioFoundry decodes the receive audio itself and doesn't use
   the radio's APRS add-on board.
 - The backlight has five levels: **Brightness** picks one per 20 % (10-20 % the dimmest,
-  90-100 % the brightest). By default it dims after 30 s and never goes off (**Backlight Dim/Off** 30s/dim). RadioFoundry doesn't control the status light yet, so its colors don't follow the radio's manual.
+  90-100 % the brightest). By default it stays on: it runs from vehicle power, so there is no battery to save (**Backlight Dim/Off** Never). RadioFoundry doesn't control the status light yet, so its colors don't follow the radio's manual.
 - The hotspot, single frequency repeating, privacy, the USB network and zone sharing are left out: the
   radio's memory is too small for all of them, and the vocoder runs in the DMR chip, out of the processor's reach.
 - NXDN ([NXDN channels](07-channels-zones-vfo.md#nxdn-channels)) receives and transmits voice: the DMR chip

@@ -12,10 +12,9 @@ CONFIG_DISPLAY_INSET_LEFT ?= 2
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
-# SNMP (about 7 KB) and the single frequency repeater (about 13 KB) are off by default: since P25 trunking and Phase 2
-# came in, the app region holds YSF and the soft modem's receive options (about 22 KB) only without them. A build that
-# wants either turns it on and makes room elsewhere, CONFIG_YSF=n for one (docs/user/23-radios.md)
-CONFIG_SNMP ?= n
+# The single frequency repeater (about 20 KB with its SNMP tables) is off by default: since P25 trunking and Phase 2
+# came in, the app region holds YSF and the soft modem's receive options (about 22 KB) only without it. A build that
+# wants it turns it on and makes room elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
 CONFIG_SFR ?= n
 # Stored uncompressed, web control's page and drawing take about 18.5 KB more flash, and with YSF and the soft modem's
 # options the image has less free than that: CONFIG_NET_HTTP_GZIP=n ran 7.2 KB over the app region. So web control
@@ -39,6 +38,7 @@ CONFIG_BCAST_FM ?= n
 BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver (docs/spec/airband-and-broadcast.md)
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is a 16 MB SPI NOR (docs/spec/hardware-mduv380.md, the overview)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (docs/user/23-radios.md, What the MD-UV380 lacks)
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += BT_PTT	# no Bluetooth module
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and the one UART is the G models' GPS line
 

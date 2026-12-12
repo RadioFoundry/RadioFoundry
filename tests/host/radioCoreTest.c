@@ -28,6 +28,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "hotspot/mmdvm.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
+#include "radio/speaker_out.h"
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
 #include "ui/ui_svc.h"
@@ -5850,6 +5851,22 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_get(UI_SET_KEY_TONES) == 1 && ui_svc_setting_get(UI_SET_TONE_VOLUME) == 7);
 	CHECK(ui_svc_setting_get(UI_SET_TOT_S) == 90 && ui_svc_setting_get(UI_SET_BACKLIGHT_S) == 20);
 	CHECK(ui_svc_setting_get(UI_SET_BATTERY_SAVER) == 1);
+	// The defaults a radio starts from (radio_settings_default): a radio on vehicle power (CAP_NO_BATTERY) leaves its
+	// screen on, because it is read at a glance while driving and has no battery to save; a handheld dims after 30 s
+	// and goes dark after 2 minutes
+	uint32_t caps_was = board.caps;
+	radio_settings_t def;
+	board.caps = caps_was & ~(uint32_t)CAP_NO_BATTERY;
+	radio_settings_default(&def);
+	CHECK(def.backlight_dim_s == 30 && def.backlight_off_s == 120);
+	// The menu shows a handheld's pair as its dim time, and a mobile's as "Never" (0)
+	board.caps = caps_was | CAP_NO_BATTERY;
+	radio_settings_default(&def);
+	CHECK(def.backlight_dim_s == 0 && def.backlight_off_s == 0);
+	// Never dims and never goes dark: full brightness however long the radio sits untouched
+	CHECK(batt_backlight_pct(100, def.backlight_dim_s, def.backlight_off_s, 0xFFFFFFFFu, BATT_OK) == 100);
+	board.caps = caps_was;
+
 	// Backlight (EP): > 0 dims then goes off at 4x, 0 always on, < 0 dims after -value and never goes off
 	static const struct { int32_t v; uint16_t dim, off; int32_t back; } bl[] = {
 		{ 30, 30, 120, 30 }, { 0, 0, 0, 0 }, { -30, 30, 0, -30 },
@@ -5935,11 +5952,28 @@ static void test_ui_settings(void)
 		CHECK(ui_svc_setting_get(UI_SET_THEME) == 3 && ui_svc_setting_get(UI_SET_UPDOWN_HOME) == 0);
 		CHECK(ui_svc_setting_get(UI_SET_KNOB_WHEN_LOCKED) == 0 && ui_svc_setting_get(UI_SET_LOW_BATTERY) == 17);
 		CHECK(ui_svc_setting_get(UI_SET_ACCENT) == 5 && ui_svc_setting_get(UI_SET_STRIP) == 0);
+		// The hand mic speaker shares sound_flags with the knob lock (SETTINGS_SOUND_HANDSET_SPK beside
+		// SETTINGS_KNOB_LOCK): an older record (bit clear) reads as off, and setting one leaves the other alone
+		CHECK(ui_svc_setting_get(UI_SET_HANDSET_SPK) == 0);
+		CHECK(ui_svc_setting_set(UI_SET_HANDSET_SPK, 1) && ui_svc_setting_get(UI_SET_HANDSET_SPK) == 1 &&
+		      ui_svc_setting_get(UI_SET_KNOB_WHEN_LOCKED) == 0);
+		settings_t stored;
+		settings_read(&stored);
+		CHECK(stored.sound_flags == (SETTINGS_KNOB_LOCK | SETTINGS_SOUND_HANDSET_SPK));
 		raw = settings_begin();
 		raw->vfo_step_hz = 25000;
 		raw->sound_flags = 0;
 		settings_end(0);
 		CHECK(ui_svc_setting_get(UI_SET_VFO_STEP) == 2500 && ui_svc_setting_get(UI_SET_KNOB_WHEN_LOCKED) == 1);
+		CHECK(ui_svc_setting_get(UI_SET_HANDSET_SPK) == 0);
+#if CONFIG_SPEAKER_SELECT
+		// The fake radio has no speaker besides its own: no Sound row, and the debug link's switch answers unavailable
+		CHECK(speaker_out_available() == 0 && !(ui_svc_feat_radio() & UI_FEAT_SPEAKER_SELECT));
+		CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_HANDSET_SPK, 1, 0 }, 3) ==
+		      DL_ST_UNAVAILABLE);
+		CHECK(debuglink_radio_feature_op(DL_OP_SETTING, (const uint8_t[]){ DL_SETTING_HANDSET_SPK, 2, 0 }, 3) ==
+		      DL_ST_BAD_ARG);
+#endif
 		raw = settings_begin();
 		*raw = keep;
 		settings_end(0);
