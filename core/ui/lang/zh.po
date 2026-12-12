@@ -4635,14 +4635,29 @@ msgid "DCS"
 msgstr "DCS"
 
 #: core/ui/ui_menus.c
-msgctxt "TONE_SCAN_ROW_APPLY"
-msgid "Apply"
-msgstr "应用"
+msgctxt "TONE_SCAN_ROW_BOTH"
+msgid "Both"
+msgstr "全部"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_RX"
+msgid "Apply to RX"
+msgstr "应用到接收"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_TX"
+msgid "Apply to TX"
+msgstr "应用到发射"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_BOTH"
+msgid "Apply to both"
+msgstr "应用到两者"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_WAIT"
-msgid "Starting..."
-msgstr "启动中..."
+msgid "Waiting for carrier..."
+msgstr "等待载波..."
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_CHECK"
@@ -4661,8 +4676,8 @@ msgstr "未检测到亚音"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_IDLE"
-msgid "Select CTCSS or DCS to scan"
-msgstr "选择CTCSS或DCS扫描"
+msgid "Select a tone type to scan"
+msgstr "选择亚音类型扫描"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_HINT"

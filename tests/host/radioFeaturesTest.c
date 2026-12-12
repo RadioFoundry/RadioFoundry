@@ -5512,7 +5512,7 @@ static void test_tone_scan_cancel(void)
 	CHECK(sm.view.ch.rx_tone.type == TONE_NONE);
 }
 
-static void test_tone_scan_apply(void)
+static void test_tone_scan_apply_tx(void)
 {
 	start();
 	subtone_t sig_tone = { TONE_CTCSS, 1000 };
@@ -5520,11 +5520,49 @@ static void test_tone_scan_apply(void)
 	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
 	run(50 * 150);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
-	req(RREQ_TONE_SCAN, RADIO_TSCAN_APPLY);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_APPLY_TX);
 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
-	// Found tone applied to TX tone, RX tone restored to original (none)
 	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 1000);
 	CHECK(sm.view.ch.rx_tone.type == TONE_NONE);
+}
+
+static void test_tone_scan_apply_rx(void)
+{
+	start();
+	subtone_t sig_tone = { TONE_CTCSS, 1000 };
+	signal_on(0, 146520000, 30, sig_tone);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+	run(50 * 150);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_APPLY_RX);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
+	CHECK(sm.view.ch.rx_tone.type == TONE_CTCSS && sm.view.ch.rx_tone.value == 1000);
+	CHECK(sm.view.ch.tx_tone.type == TONE_NONE);
+}
+
+static void test_tone_scan_apply_both(void)
+{
+	start();
+	subtone_t sig_tone = { TONE_CTCSS, 1000 };
+	signal_on(0, 146520000, 30, sig_tone);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+	run(50 * 150);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_APPLY_BOTH);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
+	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 1000);
+	CHECK(sm.view.ch.rx_tone.type == TONE_CTCSS && sm.view.ch.rx_tone.value == 1000);
+}
+
+static void test_tone_scan_both(void)
+{
+	start();
+	subtone_t sig_tone = { TONE_CTCSS, 1000 };
+	signal_on(0, 146520000, 30, sig_tone);
+	req(RREQ_TONE_SCAN, RADIO_TSCAN_BOTH);
+	run(50 * 150);
+	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_FOUND);
+	CHECK(sm.view.tone_scan_tone.type == TONE_CTCSS && sm.view.tone_scan_tone.value == 1000);
 }
 
 static void test_tone_scan_carrier_gate(void)
@@ -5628,7 +5666,10 @@ int main(void)
 	test_tone_scan_find();
 	test_tone_scan_none();
 	test_tone_scan_cancel();
-	test_tone_scan_apply();
+	test_tone_scan_apply_tx();
+	test_tone_scan_apply_rx();
+	test_tone_scan_apply_both();
+	test_tone_scan_both();
 	test_tone_scan_carrier_gate();
 	test_tone_scan_tune_aborts();
 #endif

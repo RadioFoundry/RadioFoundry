@@ -308,7 +308,7 @@ typedef struct {
 	uint32_t tone_scan_ms, tone_trial_ms;
 	subtone_t tone_scan_saved;
 	uint16_t tone_trial;
-	bool tone_scan_dcs;
+	uint16_t tone_scan_start, tone_scan_limit;
 #endif
 	uint32_t serial;		// bumped on every visible change
 

@@ -536,9 +536,13 @@ register.
 
 | Command | Effect |
 |---|---|
-| `TSCAN_START` | begin scanning from the first CTCSS tone; ignored when not on an FM channel or already scanning |
+| `TSCAN_CTCSS` | scan CTCSS tones only |
+| `TSCAN_DCS` | scan DCS codes only |
+| `TSCAN_BOTH` | scan all CTCSS tones then all DCS codes |
 | `TSCAN_CANCEL` | abort the scan and restore the original RX tone |
-| `TSCAN_APPLY` | set the channel's TX tone to the found tone (the RX tone is restored to its original value) |
+| `TSCAN_APPLY_RX` | set the channel's RX tone to the found tone |
+| `TSCAN_APPLY_TX` | set the channel's TX tone to the found tone |
+| `TSCAN_APPLY_BOTH` | set both the channel's RX and TX tones to the found tone |
 
 **View** (debug link `features` section): `tone_scan_phase` (IDLE, WAIT, CHECK, FOUND, NONE), `tone_scan_tone` (the
 found subtone when phase is FOUND).

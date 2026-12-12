@@ -8281,14 +8281,14 @@ static const ui_scr_def_t cpf_screen = {
 };
 
 #if CONFIG_TONE_SCAN
-enum { TS_CTCSS, TS_DCS, TS_APPLY, TS_ROW_COUNT };
+enum { TS_CTCSS, TS_DCS, TS_BOTH, TS_APPLY_RX, TS_APPLY_TX, TS_APPLY_BOTH, TS_ROW_COUNT };
 
 static uint16_t ts_count(void)
 {
 	const radio_view_t *v = ui_view();
 	if (v->tone_scan_phase == RADIO_TSCAN_FOUND)
 		return TS_ROW_COUNT;
-	return 2;
+	return 3;
 }
 
 static void ts_item(uint16_t row, ui_item_t *it)
@@ -8301,13 +8301,22 @@ static void ts_item(uint16_t row, ui_item_t *it)
 	case TS_DCS:
 		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_ROW_DCS, "DCS")));
 		break;
-	case TS_APPLY:
-		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_ROW_APPLY, "Apply")));
+	case TS_BOTH:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_ROW_BOTH, "Both")));
+		break;
+	case TS_APPLY_RX:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_APPLY_RX, "Apply to RX")));
+		break;
+	case TS_APPLY_TX:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_APPLY_TX, "Apply to TX")));
+		break;
+	case TS_APPLY_BOTH:
+		str_copy(it->label, sizeof it->label, tr(TRN(TONE_SCAN_APPLY_BOTH, "Apply to both")));
 		break;
 	}
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
-	if (row == TS_APPLY && v->tone_scan_phase == RADIO_TSCAN_FOUND) {
+	if (row >= TS_APPLY_RX && v->tone_scan_phase == RADIO_TSCAN_FOUND) {
 		sb_tone(&b, &v->tone_scan_tone);
 		return;
 	}
@@ -8321,7 +8330,7 @@ static const char *ts_body(void)
 	sb_init(&b, buf, sizeof buf);
 	switch (v->tone_scan_phase) {
 	case RADIO_TSCAN_WAIT:
-		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_WAIT, "Starting...")));
+		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_WAIT, "Waiting for carrier...")));
 		break;
 	case RADIO_TSCAN_CHECK:
 		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_CHECK, "Checking ")));
@@ -8335,7 +8344,7 @@ static const char *ts_body(void)
 		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_NONE, "No tone detected")));
 		break;
 	default:
-		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_IDLE, "Select CTCSS or DCS to scan")));
+		sb_str(&b, tr(TRN(TONE_SCAN_STATUS_IDLE, "Select a tone type to scan")));
 		break;
 	}
 	return buf;
@@ -8351,8 +8360,19 @@ static void ts_select(uint16_t row, bool hold)
 	case TS_DCS:
 		radio_req_tone_scan(RADIO_TSCAN_DCS);
 		break;
-	case TS_APPLY:
-		radio_req_tone_scan(RADIO_TSCAN_APPLY);
+	case TS_BOTH:
+		radio_req_tone_scan(RADIO_TSCAN_BOTH);
+		break;
+	case TS_APPLY_RX:
+		radio_req_tone_scan(RADIO_TSCAN_APPLY_RX);
+		ui_go_home();
+		break;
+	case TS_APPLY_TX:
+		radio_req_tone_scan(RADIO_TSCAN_APPLY_TX);
+		ui_go_home();
+		break;
+	case TS_APPLY_BOTH:
+		radio_req_tone_scan(RADIO_TSCAN_APPLY_BOTH);
 		ui_go_home();
 		break;
 	}

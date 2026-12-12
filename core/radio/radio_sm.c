@@ -9672,8 +9672,7 @@ static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_m
 
 static void tone_scan_trial(radio_sm_t *sm, uint32_t now_ms)
 {
-	uint16_t limit = sm->tone_scan_dcs ? TONES_PICKER_COUNT : (1u + TONES_CTCSS_COUNT);
-	if (sm->tone_trial >= limit) {
+	if (sm->tone_trial >= sm->tone_scan_limit) {
 		sm->view.tone_scan_phase = RADIO_TSCAN_NONE;
 		sm->view.tone_scan_tone = (subtone_t){ TONE_NONE, 0 };
 		tone_scan_restore(sm);
@@ -9711,7 +9710,7 @@ static void tone_scan_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->view.tone_scan_phase == RADIO_TSCAN_WAIT) {
 		if ((int32_t)(now_ms - sm->tone_scan_ms) < 0)
 			return;
-		sm->tone_trial = sm->tone_scan_dcs ? (1u + TONES_CTCSS_COUNT) : 1u;
+		sm->tone_trial = sm->tone_scan_start;
 		tone_scan_trial(sm, now_ms);
 		return;
 	}
@@ -9739,12 +9738,19 @@ static void tone_scan_request(radio_sm_t *sm, const radio_req_t *req, bool busy,
 		changed(sm);
 		return;
 	}
-	if (cmd == RADIO_TSCAN_APPLY) {
+	if (cmd >= RADIO_TSCAN_APPLY_RX) {
 		tone_scan_restore(sm);
 		if (sm->view.tone_scan_phase == RADIO_TSCAN_FOUND && sm->view.tone_scan_tone.type != TONE_NONE) {
-			sm->view.ch.tx_tone = sm->view.tone_scan_tone;
-			if (sm->view.vfo)
-				sm->vfo_ch.tx_tone = sm->view.tone_scan_tone;
+			if (cmd == RADIO_TSCAN_APPLY_RX || cmd == RADIO_TSCAN_APPLY_BOTH) {
+				sm->view.ch.rx_tone = sm->view.tone_scan_tone;
+				if (sm->view.vfo)
+					sm->vfo_ch.rx_tone = sm->view.tone_scan_tone;
+			}
+			if (cmd == RADIO_TSCAN_APPLY_TX || cmd == RADIO_TSCAN_APPLY_BOTH) {
+				sm->view.ch.tx_tone = sm->view.tone_scan_tone;
+				if (sm->view.vfo)
+					sm->vfo_ch.tx_tone = sm->view.tone_scan_tone;
+			}
 			set_temporary(sm);
 		}
 		tone_scan_end(sm);
@@ -9754,7 +9760,16 @@ static void tone_scan_request(radio_sm_t *sm, const radio_req_t *req, bool busy,
 	if (busy || sm->view.ch.mode != RADIO_MODE_FM || board.radio->rx_tone_test == NULL)
 		return;
 	sm->tone_scan_saved = sm->view.ch.rx_tone;
-	sm->tone_scan_dcs = (cmd == RADIO_TSCAN_DCS);
+	if (cmd == RADIO_TSCAN_BOTH) {
+		sm->tone_scan_start = 1u;
+		sm->tone_scan_limit = TONES_PICKER_COUNT;
+	} else if (cmd == RADIO_TSCAN_DCS) {
+		sm->tone_scan_start = 1u + TONES_CTCSS_COUNT;
+		sm->tone_scan_limit = TONES_PICKER_COUNT;
+	} else {
+		sm->tone_scan_start = 1u;
+		sm->tone_scan_limit = 1u + TONES_CTCSS_COUNT;
+	}
 	sm->view.tone_scan_phase = RADIO_TSCAN_WAIT;
 	sm->view.tone_scan_tone = (subtone_t){ TONE_NONE, 0 };
 	sm->tone_scan_ms = now_ms + 100u;

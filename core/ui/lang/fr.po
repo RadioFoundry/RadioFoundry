@@ -4633,14 +4633,29 @@ msgid "DCS"
 msgstr "DCS"
 
 #: core/ui/ui_menus.c
-msgctxt "TONE_SCAN_ROW_APPLY"
-msgid "Apply"
-msgstr "Appliquer"
+msgctxt "TONE_SCAN_ROW_BOTH"
+msgid "Both"
+msgstr "Les deux"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_RX"
+msgid "Apply to RX"
+msgstr "Appliquer à RX"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_TX"
+msgid "Apply to TX"
+msgstr "Appliquer à TX"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_APPLY_BOTH"
+msgid "Apply to both"
+msgstr "Appliquer aux deux"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_WAIT"
-msgid "Starting..."
-msgstr "Démarrage..."
+msgid "Waiting for carrier..."
+msgstr "En attente de porteuse..."
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_CHECK"
@@ -4659,8 +4674,8 @@ msgstr "Aucune tonalité détectée"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_STATUS_IDLE"
-msgid "Select CTCSS or DCS to scan"
-msgstr "Sélectionnez CTCSS ou DCS"
+msgid "Select a tone type to scan"
+msgstr "Sélectionnez un type de tonalité"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_HINT"

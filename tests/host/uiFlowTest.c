@@ -61,7 +61,7 @@ typedef struct {
 static const flow_t flows[] = {
 #if CONFIG_TONE_SCAN
 	{ "Tone scan opens from Tools on FM", "down", "ok 6 0",
-	  "screen=tone-scan shows=CTCSS shows=DCS", 3, false },
+	  "screen=tone-scan shows=CTCSS shows=DCS shows=Both", 3, false },
 	{ "Tone scan goes back to Tools", "down ok 6 0", "back",
 	  "screen=tools", 1, false },
 #endif
