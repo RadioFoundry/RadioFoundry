@@ -305,8 +305,8 @@ static void testFit(void)
 	CHECK(air_softmodem_rx_fit(&p, &bb) != 0, "48 kHz fits");
 	bb.rx_rate_hz = 96000;
 	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "96 kHz needs a decimator the board must do");
-	CHECK(!air_softmodem_rx_open(&m, &p, 96000, 0, on_chunk, NULL) && air_softmodem_rx_open(&m, &p, 8000, 0, on_chunk, NULL), "open follows the rate");
-	CHECK(sizeof(air_softmodem_t) <= 400, "state is %zu bytes", sizeof(air_softmodem_t));	// (three 8-byte pointers here)
+	CHECK(!air_softmodem_rx_open(&m, &p, 96000, 0, 0, on_chunk, NULL) && air_softmodem_rx_open(&m, &p, 8000, 0, 0, on_chunk, NULL), "open follows the rate");
+	CHECK(sizeof(air_softmodem_t) <= 480, "state is %zu bytes", sizeof(air_softmodem_t));	// (four 8-byte pointers here)
 }
 
 // A stream of P25-shaped symbols at every tap phase and a few tap rates: no symbol wrong, soft values on their
@@ -326,7 +326,7 @@ static void testClean(void)
 			double rms;
 
 			sample_tap(rates[r], phase, 3600, 2000, 0, 0);
-			CHECK(air_softmodem_rx_open(&m, &p, rates[r], 2000, on_chunk, NULL), "open");
+			CHECK(air_softmodem_rx_open(&m, &p, rates[r], 2000, 0, on_chunk, NULL), "open");
 			out_reset();
 			feed(&m, rates[r], 0, tap_n, 256);
 			CHECK(out_nsync == 3, "rate %u phase %u: %u syncs", rates[r], phase, out_nsync);
@@ -378,7 +378,7 @@ static void testLevels(void)
 
 		modulate(&p, t[i].ppm);
 		sample_tap(8000, 11, 3600, t[i].cpk, t[i].off, 0);
-		CHECK(air_softmodem_rx_open(&m, &p, 8000, t[i].told, on_chunk, NULL), "open");
+		CHECK(air_softmodem_rx_open(&m, &p, 8000, t[i].told, 0, on_chunk, NULL), "open");
 		out_reset();
 		feed(&m, 8000, 0, tap_n, t[i].per_call);
 		CHECK(compare(&p, 900, 864, &nerr, &ncmp, &rms), "%s: no sync", t[i].what);
@@ -402,7 +402,7 @@ static void testNoise(void)
 		double rms;
 
 		sample_tap(8000, 17, 3600, 2000, 400, t[i].sigma);
-		air_softmodem_rx_open(&m, &p, 8000, 2000, on_chunk, NULL);
+		air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
 		out_reset();
 		feed(&m, 8000, 0, tap_n, 256);
 		CHECK(compare(&p, 500, 864, &nerr, &ncmp, &rms), "sigma %.0f: no sync", t[i].sigma);
@@ -412,7 +412,7 @@ static void testNoise(void)
 	}
 	// Nothing but noise, 12 s of it, at every scale the level tracker meets: no sync
 	for (uint8_t k = 0; k < 2; k++) {
-		air_softmodem_rx_open(&m, &p, 8000, k ? 0 : 2000, on_chunk, NULL);
+		air_softmodem_rx_open(&m, &p, 8000, k ? 0 : 2000, 0, on_chunk, NULL);
 		out_reset();
 		for (uint8_t rep = 0; rep < 12; rep++) {
 			for (uint32_t i = 0; i < 8000; i++)
@@ -444,7 +444,7 @@ static void testGate(void)
 				double ref_t[64];
 
 				sample_tap(8000, 5 + i, 3600, known ? 2000 : 700, 400, sigma[i]);
-				CHECK(air_softmodem_rx_open(&m, &p, 8000, known ? 2000 : 0, on_chunk, NULL), "open");
+				CHECK(air_softmodem_rx_open(&m, &p, 8000, known ? 2000 : 0, 0, on_chunk, NULL), "open");
 				CHECK(m.gate_mask[0] != 0, "profile %u has a gate", prof);
 				memset(m.gate_mask, 0, sizeof(m.gate_mask));	// no gate: every sample is fitted
 				out_reset();
@@ -457,7 +457,7 @@ static void testGate(void)
 					ref_at[k] = out_sync[k].at;
 					ref_t[k] = out_sync[k].t_us;
 				}
-				air_softmodem_rx_open(&m, &p, 8000, known ? 2000 : 0, on_chunk, NULL);
+				air_softmodem_rx_open(&m, &p, 8000, known ? 2000 : 0, 0, on_chunk, NULL);
 				out_reset();
 				feed(&m, 8000, 0, tap_n, 256);
 				CHECK(out_n == ref_n && out_nsync == ref_nsync, "profile %u sigma %.0f: %u symbols, %u syncs with the gate, %u, %u without",
@@ -487,7 +487,7 @@ static void testShapes(void)
 	air_stream(&p, 1, 3000, 300, 288);
 	modulate(&p, 0);
 	sample_tap(8000, 5, 3600, 2000, -300, 0);
-	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, on_chunk, NULL), "open");
+	CHECK(air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL), "open");
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	CHECK(compare(&p, 300, 288, &nerr, &ncmp, &rms) && out_sync[0].id == 9, "RRC: sync id %u", out_sync[0].id);
@@ -502,7 +502,7 @@ static void testShapes(void)
 	air_stream(&q, 0, 1500, 200, 192);
 	modulate(&q, 0);
 	sample_tap(8000, 5, 3600, 2000, 100, 0);
-	CHECK(air_softmodem_rx_open(&m, &q, 8000, 2000, on_chunk, NULL), "open 2400");
+	CHECK(air_softmodem_rx_open(&m, &q, 8000, 2000, 0, on_chunk, NULL), "open 2400");
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	CHECK(out_nsync == 7, "2400: %u syncs", out_nsync);
@@ -517,7 +517,7 @@ static void testShapes(void)
 	air_stream(&q, 0, 1500, 200, 192);
 	modulate(&q, 0);
 	sample_tap(8000, 5, 3600, 1000, 100, 100);
-	CHECK(air_softmodem_rx_open(&m, &q, 8000, 1000, on_chunk, NULL), "open 2-level");
+	CHECK(air_softmodem_rx_open(&m, &q, 8000, 1000, 0, on_chunk, NULL), "open 2-level");
 	out_reset();
 	feed(&m, 8000, 0, tap_n, 256);
 	CHECK(out_nsync == 7, "2-level: %u syncs", out_nsync);
@@ -622,7 +622,7 @@ static void testCall(void)
 		ngot = nlost = 0;
 		p25_rx_init(&rx, 0x293, on_unit, on_lost, NULL);
 		air_framer_init(&fr, &p25_air_mode, &rx, fbuf, fsoft, P25_UNIT_SYMS_MAX);
-		CHECK(air_softmodem_rx_open(&m, &p, 8000, t[i].told, on_chunk, NULL), "open");
+		CHECK(air_softmodem_rx_open(&m, &p, 8000, t[i].told, 0, on_chunk, NULL), "open");
 		out_reset();
 		out_framer = &fr;
 		for (uint32_t from = 0; from < n; from += 256)
@@ -671,7 +671,7 @@ static void testHole(void)
 	air_stream(&p, 0, 3000, 100, 864);
 	modulate(&p, 0);
 	sample_tap(8000, 0, 3600, 2000, 0, 0);
-	air_softmodem_rx_open(&m, &p, 8000, 2000, on_chunk, NULL);
+	air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
 	out_reset();
 	feed(&m, 8000, 0, 2048, 256);
 	CHECK(out_gap_chunks == 1 && out_nsync == 2, "before: gaps %u syncs %u", out_gap_chunks, out_nsync);
@@ -684,6 +684,104 @@ static void testHole(void)
 	CHECK(out_gap_chunks == 3 && out_nsync == 6, "reset: gaps %u syncs %u", out_gap_chunks, out_nsync);
 }
 
+// A path that loses the top of the band (a 3-tap smear at 8 kHz, -4.3 dB at 2.4 kHz) smears each symbol into the
+// next; the board's inverse of it (rx_eq, a least squares fit over 0-3.4 kHz) takes the symbol errors back to a flat
+// tap's
+static const int16_t eq_smear[7] = { -226, 1239, -5754, 25826, -5754, 1239, -226 };
+
+static void testEq(void)
+{
+	air_profile_t p = p25_air_mode.profile;
+	air_softmodem_t m;
+	uint32_t nerr[3], ncmp[3];
+	double rms;
+
+	CHECK(!air_softmodem_rx_eq(&m, eq_smear, AIR_SOFTMODEM_EQ_MAX + 1, 0), "too many taps taken");
+	CHECK(!air_softmodem_rx_eq(&m, eq_smear, 7, 7), "time 0 past the taps taken");
+	static const int16_t eq_loud[3] = { -16384, 32767, -16385 };
+	CHECK(!air_softmodem_rx_eq(&m, eq_loud, 3, 1), "taps summing to 4.0 taken: the sum could overflow");
+	air_stream(&p, 0, 11000, 500, 864);
+	modulate(&p, 0);
+	for (uint8_t k = 0; k < 3; k++) {
+		sample_tap(8000, 17, 3600, 2000, 400, 300);
+		if (k) {
+			int16_t prev = tap[0], cur;
+
+			for (uint32_t i = 0; i + 1 < tap_n; i++) {
+				cur = tap[i];
+				tap[i] = (int16_t)lround(0.15 * prev + 0.7 * cur + 0.15 * tap[i + 1]);
+				prev = cur;
+			}
+		}
+		air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
+		CHECK(air_softmodem_rx_eq(&m, k == 2 ? eq_smear : NULL, 7, 3), "eq refused");
+		out_reset();
+		feed(&m, 8000, 0, tap_n, 256);
+		CHECK(compare(&p, 500, 864, &nerr[k], &ncmp[k], &rms), "eq %u: no sync", k);
+		printf("  %s: symbol errors %u of %u (%.2f %%)\n", k == 0 ? "flat tap" : k == 1 ? "smeared" : "smeared, equalized",
+		       nerr[k], ncmp[k], ncmp[k] ? 100.0 * nerr[k] / ncmp[k] : 0);
+	}
+	CHECK(nerr[1] > 4 * (nerr[0] + 5), "the smear costs little: %u against %u", nerr[1], nerr[0]);
+	CHECK(nerr[2] * 10 <= ncmp[2] / 100 + 10 * nerr[0] * 3 / 2, "equalized %u errors, flat %u", nerr[2], nerr[0]);
+}
+
+// A flat tap behind a 100 Hz first-order high-pass (rx_hp_hz): four levels lose their low end, and the undo takes the
+// symbol errors back to a flat tap's. The fit and the undo refuse a corner they can't take
+static void testHp(void)
+{
+	air_profile_t p = p25_air_mode.profile;
+	hal_baseband_t bb;
+	air_softmodem_t m;
+	uint32_t nerr[3], ncmp[3];
+	double rms;
+
+	memset(&bb, 0, sizeof bb);
+	bb.rx_rate_hz = 8000;
+	bb.rx_channels = 1;
+	bb.rx_hi_hz = 3400;
+	bb.rx_start = (bool (*)(void))abort;
+	bb.rx_read = (uint16_t (*)(int16_t *, uint16_t))abort;
+	bb.rx_hp_hz = 100;
+	CHECK(air_softmodem_rx_fit(&p, &bb) != 0, "a 100 Hz corner undone at 8 kHz fits");
+	bb.rx_hp_hz = 200;
+	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "a 200 Hz corner at 8 kHz: past the undo's gain");
+	bb.rx_hp_hz = AIR_SOFTMODEM_HP_UNDO_HZ;
+	CHECK(air_softmodem_rx_fit(&p, &bb) == 0, "a corner at the undo's own");
+	air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
+	CHECK(!air_softmodem_rx_hp(&m, 200) && !air_softmodem_rx_hp(&m, AIR_SOFTMODEM_HP_UNDO_HZ) && m.hp_leak == 0,
+	      "the undo refuses what the fit does");
+
+	air_stream(&p, 0, 11000, 500, 864);
+	modulate(&p, 0);
+	for (uint8_t k = 0; k < 3; k++) {
+		sample_tap(8000, 17, 3600, 2000, 400, 300);
+		if (k) {
+			double a = exp(-2 * M_PI * 100 / 8000), xp = tap[0], yp = 0;
+
+			for (uint32_t i = 0; i < tap_n; i++) {
+				double y = a * (yp + tap[i] - xp);
+
+				xp = tap[i];
+				yp = y;
+				tap[i] = (int16_t)lround(y);
+			}
+		}
+		air_softmodem_rx_open(&m, &p, 8000, 2000, 0, on_chunk, NULL);
+		CHECK(air_softmodem_rx_hp(&m, k == 2 ? 100 : 0), "undo refused");
+		out_reset();
+		feed(&m, 8000, 0, tap_n, 256);
+		// Through the high-pass alone the sync may not be found at all: every symbol counts as lost
+		if (!compare(&p, 500, 864, &nerr[k], &ncmp[k], &rms)) {
+			CHECK(k == 1, "hp %u: no sync", k);
+			nerr[k] = ncmp[k] = 10500;
+		}
+		printf("  %s: symbol errors %u of %u (%.2f %%)\n", k == 0 ? "flat tap" : k == 1 ? "100 Hz high-pass" : "high-pass undone",
+		       nerr[k], ncmp[k], ncmp[k] ? 100.0 * nerr[k] / ncmp[k] : 0);
+	}
+	CHECK(nerr[1] > 4 * (nerr[0] + 5), "the high-pass costs little: %u against %u", nerr[1], nerr[0]);
+	CHECK(nerr[2] * 10 <= ncmp[2] / 100 + 10 * nerr[0] * 3 / 2, "undone %u errors, flat %u", nerr[2], nerr[0]);
+}
+
 int main(void)
 {
 	testFit();
@@ -694,6 +792,8 @@ int main(void)
 	testShapes();
 	testCall();
 	testHole();
+	testEq();
+	testHp();
 	printf("airSoftmodemTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
