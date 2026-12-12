@@ -570,3 +570,31 @@ print(json.dumps({b: bringup.resolve(b, e)[0] for b in bringup._BOARDS}))
                 assert row["state"] == own[req], (board, row["id"], row["state"], req, own[req])
                 checked += 1
     print(f"{checked} real board rows checked")
+
+
+def test_list_loads_only_its_radio():
+    """`list --radio B` reads board B and no other: every board costs a make run, and loading all of them made each call
+    take seconds. A second board is loaded only when something asks for it, and an unknown id still names no board."""
+    py = python311()
+    probe = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import boards, bringup
+ids = boards.board_dirs(sys.argv[3])
+real, seen = boards.make_vars, []
+boards.make_vars = lambda root, bid, *a, **k: (seen.append(bid), real(root, bid, *a, **k))[1]
+bringup._boards(sys.argv[2])
+only = sorted(set(seen))
+bringup._boards()
+print(json.dumps({"only": only, "all": sorted(set(seen)), "ids": ids}))
+"""
+    board = next(b for b in sorted(os.listdir(os.path.join(ROOT, "boards")))
+                 if os.path.isfile(os.path.join(ROOT, "boards", b, "board.mk")))
+    r = subprocess.run([py, "-c", probe, os.path.join(ROOT, "tools"), board, ROOT], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = json.loads(r.stdout)
+    assert got["only"] == [board], got
+    assert got["all"] == got["ids"], got
+    r = subprocess.run([py, BRINGUP, "list", "--radio", "no-such-board", "--json"], cwd=ROOT, capture_output=True,
+                       text=True)
+    assert r.returncode != 0 and "no board 'no-such-board'" in r.stderr, r.stdout + r.stderr
