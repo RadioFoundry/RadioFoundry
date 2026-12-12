@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "board.h"
+#include "hal_time.h"
 #include "radio/radio.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
@@ -96,8 +97,8 @@ static __attribute__((noinline)) void zones(uint32_t first, uint8_t f[BT01_RF_IN
 }
 
 // A frame other than the state frame (zone names, a toast, a page's row, a setting): at most one this often (the
-// frame slot is one)
-#define PACE_MS		50u
+// frame slot is one; the input task sends it within INPUT_SCAN_MS, a 64-byte frame takes the module's UART ~6 ms)
+#define PACE_MS		20u
 static uint32_t sent;
 
 // A row's text with its alternates (font.h) resolved: the longest that is at most fit long, else the shortest
@@ -284,8 +285,12 @@ static uint16_t pg_count(uint8_t page)
 	return pg_text[0] != '\0' ? (uint16_t)(n + 1u) : 0u;
 }
 
+static uint32_t pg_asked_ms;	// the mic's last page request: it is in its menus (ui_bt01_rf_idle_ms)
+#define PG_BROWSE_MS	5000u	// ... for this long after (the mic asks for the rows in view every 4 s while it shows them)
+
 static void pg_op(uint32_t a, uint8_t page)
 {
+	pg_asked_ms = hal_millis() | 1u;
 	uint8_t op = (uint8_t)a;
 	uint16_t index = (uint16_t)(a >> 8);
 	if (op == BT01_RF_PO_TALK) {
@@ -558,6 +563,15 @@ static bool pg_tick(uint8_t *f)
 	pg.index++;
 	bt01_rf_prow_frame(&r, f);
 	return true;
+}
+
+uint32_t ui_bt01_rf_idle_ms(uint32_t idle_ms)
+{
+	// A page's rows going to the mic, or the mic in its menus: the UI task's next pass in a pace, not its idle wait
+	// (one row a pass: at the idle 100 ms a screen of rows took a second and more, and the mic's OK waited up to
+	// 100 ms before the UI task saw it)
+	bool browsing = pg_asked_ms != 0u && hal_millis() - pg_asked_ms < PG_BROWSE_MS;
+	return (pg.on || browsing) && idle_ms > PACE_MS ? PACE_MS : idle_ms;
 }
 
 void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)

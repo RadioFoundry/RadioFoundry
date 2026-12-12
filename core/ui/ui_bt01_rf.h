@@ -7,6 +7,7 @@
 #include "input/bt_at/bt01_rf.h"
 #include "ui_screens.h"
 void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now);
+uint32_t ui_bt01_rf_idle_ms(uint32_t idle_ms);	// the UI task's idle wait: shorter while a page's rows go to the mic
 // The mic's copy of the settings (ui_menus.c): a row as Settings lists it, and a change from the mic
 const ui_item_t *ui_set_row(uint8_t g, uint8_t i, bt01_rf_set_t *r);
 bool ui_set_row_put(uint8_t g, uint8_t i, uint8_t id, uint8_t op, int32_t v);
