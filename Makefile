@@ -139,6 +139,9 @@ endif
 ifeq ($(CONFIG_HOSTLINK),y)
 CORE_DIRS += core/hostlink
 endif
+ifeq ($(CONFIG_BT),y)
+CORE_DIRS += core/bt
+endif
 ifeq ($(CONFIG_USB),y)
 CORE_DIRS += $(BOARD_USB_DIRS)
 endif
