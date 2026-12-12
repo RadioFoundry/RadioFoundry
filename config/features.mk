@@ -210,6 +210,8 @@ CONFIG_UI_COLOR ?= y
 CONFIG_UI_SETTINGS ?= y
 # channel / zone scan, VFO band scan, dual watch, nuisance delete (docs/spec/radio-features.md)
 CONFIG_SCAN ?= y
+# Try DMR, P25, NXDN and FM at each VFO scan frequency (docs/spec/radio-features.md 2)
+CONFIG_SCAN_AUTODETECT ?= n
 # the dual watch screens: two channels on Home, which one PTT uses and which one a call came in on; the radio core's
 # dual watch across zones and with the VFO, PTT on the selected channel (needs SCAN; docs/ux/dual-watch.md)
 CONFIG_DUAL_WATCH ?= $(CONFIG_SCAN)
@@ -419,6 +421,14 @@ endif
 ifneq ($(call feature_on,DUAL_WATCH),)
   ifeq ($(call feature_on,SCAN),)
     $(error CONFIG_DUAL_WATCH=y needs CONFIG_SCAN=y)
+  endif
+endif
+ifneq ($(call feature_on,SCAN_AUTODETECT),)
+  ifeq ($(call feature_on,SCAN),)
+    $(error CONFIG_SCAN_AUTODETECT=y needs CONFIG_SCAN=y)
+  endif
+  ifeq ($(and $(call feature_on,VFO_DMR),$(call feature_on,VFO_FM),$(call feature_on,P25),$(call feature_on,NXDN)),)
+    $(error CONFIG_SCAN_AUTODETECT=y needs CONFIG_VFO_DMR=y, CONFIG_VFO_FM=y, CONFIG_P25=y and CONFIG_NXDN=y)
   endif
 endif
 ifneq ($(call feature_on,FONT_BIG),)

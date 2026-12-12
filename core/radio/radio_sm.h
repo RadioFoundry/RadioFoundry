@@ -402,6 +402,11 @@ typedef struct {
 	bool tot_warned;		// the time-out warning sounded for this transmission
 #if CONFIG_SCAN
 	scan_t scan;
+#if CONFIG_SCAN_AUTODETECT
+	uint8_t scan_auto_mode;		// protocol index during a VFO scan
+	uint8_t scan_auto_saved_mode;	// VFO mode before the scan
+	bool scan_auto_hit;		// a protocol was detected at this stop
+#endif
 	radio_dual_ref_t dual[2];	// SCAN_DUAL: the two channels
 	uint8_t dual_sel;		// ... the selected one (PTT)
 	uint8_t dual_at;		// ... the one the receiver is on

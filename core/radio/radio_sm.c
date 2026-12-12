@@ -5126,6 +5126,20 @@ static void scan_publish(radio_sm_t *sm)
 	}
 }
 
+#if CONFIG_SCAN_AUTODETECT
+static void scan_auto_tune(radio_sm_t *sm, uint8_t index, uint32_t now_ms)
+{
+	static const uint8_t modes[] = { RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_FM };
+	sm->scan_auto_mode = index;
+	sm->scan_auto_hit = false;
+	sm->view.ch.mode = radio_listen_band(sm->view.ch.rx_hz) ? RADIO_MODE_FM : modes[index];
+	if (sm->view.ch.mode == RADIO_MODE_DMR && sm->view.ch.timeslot != 2)
+		sm->view.ch.timeslot = 1;
+	tune(sm, now_ms); // Do not change vfo_ch.mode while the scan tests protocols
+	scan_tuned(&sm->scan, now_ms);
+}
+#endif
+
 // End the scan: stay where it is, or (cancel) go back to where it started
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
@@ -5148,6 +5162,12 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 				dual_tune(sm, sm->dual_sel, now_ms);	// dual watch: back on the selected channel
 			}
 		} else if (kind == SCAN_VFO) {
+#if CONFIG_SCAN_AUTODETECT
+			if (sm->view.ch.mode != sm->scan_auto_saved_mode) {
+				sm->view.ch.mode = sm->scan_auto_saved_mode;
+				tune(sm, now_ms);
+			}
+#endif
 			if (sm->view.ch.rx_hz != sc->origin_hz) {
 				vfo_set_hz(sm, sc->origin_hz);
 				tune(sm, now_ms);
@@ -5160,6 +5180,18 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 			}
 		}
 	}
+#if CONFIG_SCAN_AUTODETECT
+	if (!cancel && kind == SCAN_VFO) {
+		if (sm->scan_auto_hit) {
+			sm->vfo_ch.mode = sm->view.ch.mode;
+			sm->vfo_ch.timeslot = sm->view.ch.timeslot;
+		} else if (sm->view.ch.mode != sm->scan_auto_saved_mode) {
+			sm->view.ch.mode = sm->scan_auto_saved_mode;
+			tune(sm, now_ms);
+		}
+	}
+	sm->scan_auto_hit = false;
+#endif
 #if CONFIG_DMR
 	// A scan with digital monitor leaves it on, latched on the channel it ends on (the stack still hears all)
 	sm->scan_hear_all = false;
@@ -5266,7 +5298,11 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 			return false;
 		}
 		vfo_set_hz(sm, hz);
+#if CONFIG_SCAN_AUTODETECT
+		scan_auto_tune(sm, 0, now_ms);
+#else
 		tune(sm, now_ms);
+#endif
 	} else {
 		int pos = scan_next_pos(sc, sm->zone.count, scan_usable, sm);
 		channel_t ch;
@@ -5345,6 +5381,13 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 			    sm->latch_vfo == sm->view.vfo;
 #endif
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;
+#if CONFIG_SCAN_AUTODETECT
+	if (kind == SCAN_VFO) {
+		sm->scan_auto_saved_mode = sm->vfo_ch.mode;
+		sm->scan_auto_mode = 0;
+		sm->scan_auto_hit = false;
+	}
+#endif
 	sc->origin_vfo = sm->view.vfo;
 	sc->origin_pos = sm->view.zone_pos;
 	sc->origin_hz = sm->view.ch.rx_hz;
@@ -5597,6 +5640,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		if (sm->view.dmr.state == RDMR_RX_OTHER) {
 			carrier = sync = false;
 		}
+#if CONFIG_SCAN_AUTODETECT
+		if (sc->kind == SCAN_VFO)
+			active = active || digital;
+#endif
 #if CONFIG_DUAL_WATCH
 		// Dual watch: the reply window holds the selected channel (PTT talks there)
 		active = active || (dual_running(sm) && sm->dual_at == sm->dual_sel && sm->view.dmr.reply_active);
@@ -5614,6 +5661,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		active = h == AIR_HEARD_PLAYED;
 		sync = h == AIR_HEARD_PENDING;
 		digital = h != AIR_HEARD_NONE;
+#if CONFIG_SCAN_AUTODETECT
+		if (sc->kind == SCAN_VFO)
+			active = active || digital;
+#endif
 		if (h == AIR_HEARD_OTHER) {
 			carrier = false;
 		}
@@ -5622,6 +5673,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	{
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
+#if CONFIG_SCAN_AUTODETECT
+	if (sc->kind == SCAN_VFO && active)
+		sm->scan_auto_hit = true;
+#endif
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
 			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
@@ -5634,6 +5689,14 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	}
 	switch (act) {
 	case SCAN_ACT_NEXT:
+#if CONFIG_SCAN_AUTODETECT
+		if (sc->kind == SCAN_VFO && !radio_listen_band(sm->view.ch.rx_hz) &&
+		    sm->scan_auto_mode < 3) {
+			scan_auto_tune(sm, (uint8_t)(sm->scan_auto_mode + 1u), now_ms);
+			scan_publish(sm);
+			return;
+		}
+#endif
 		scan_step(sm, now_ms);
 		return;
 	case SCAN_ACT_STOP:
