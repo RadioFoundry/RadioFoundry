@@ -64,6 +64,10 @@ enum {
 	CAP_LED_RGB	= 1u << 10,
 	// Green flashes while a zone or VFO scan runs and nothing else lights the LED (radio-features.md 5.7)
 	CAP_LED_SCAN_FLASH = 1u << 11,
+	// Beeps can't sound while the radio transmits FM (the speaker is off, or its audio path is held off the modulator).
+	// An FM start tone set to sound on the speaker then plays before keying: the transmitter keys once it has played
+	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in DMR TX
+	CAP_BEEP_NOT_IN_FM_TX = 1u << 12,
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)
