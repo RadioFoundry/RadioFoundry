@@ -230,9 +230,10 @@ are for the microphone only and are not applied to it, so set the level in the p
 well), or turn on its own AGC. Earlier builds raised this audio by the Mic gain; a program set up for them now
 sounds quieter by that much.
 
-While the program transmits, the radio does nothing else: its keys, PTT and knob are ignored, the screen updates once
-a second, and APRS and other background services wait. Its web page, SNMP, TFTP and the debug link don't answer over
-the network until the program unkeys, so a program should not ask the radio anything while it transmits.
+On a radio connected by a serial cable, the radio does nothing else while the program transmits: its keys, PTT and
+knob are ignored, the screen updates once a second, and APRS and other background services wait. Its web page, SNMP,
+TFTP and the debug link don't answer over the network until the program unkeys, so a program should not ask the radio
+anything while it transmits. A radio connected by USB keeps working normally.
 Received audio follows the volume knob. `tools/usrp_client.py` is a small test program
 (`tools/usrp_client.py <radio address> tone 1000 3` transmits a tone for 3 seconds).
 
