@@ -608,11 +608,13 @@ C7_BOARDS = {b.id: dict({"id": b.stub["id"], "name": b.model, "names": tuple(b.d
                          "key": b.stub["key"], "nand": b.stub["nand"], "progmem": b.stub["progmem"],
                          "rom_entry": b.stub.get("rom_entry"), "led": b.stub.get("led") or {"red": LED_RED, "green": LED_GREEN},
                          "protect": b.protect, "write_test": b.stub.get("write_test"), "part_of": getattr(b, "part_of", None),
-                         "pair": getattr(b, "part_of", None) is not None or b.id in _PAIRED},
+                         "pair": getattr(b, "part_of", None) is not None or b.id in _PAIRED,
+                          "first_stage": bool(b.first_stage)},
                         **{k: v for k, v in b.stub.items() if k in ("uart", "bridge")})
              for b in rfoundryboards.BOARDS.values() if b.stub and b.stub["tool"] == "stubtool"}
 GENERIC = {"id": 0, "name": "HR_C7000 radio", "names": (), "latch": 255, "key": 255, "nand": False, "progmem": 0x100000,
-           "rom_entry": None, "led": {"red": 255, "green": 255}, "protect": [], "write_test": None}   # an unknown radio: no pin driven as an LED
+           "rom_entry": None, "led": {"red": 255, "green": 255}, "protect": [], "write_test": None,
+           "first_stage": None}   # an unknown radio: no pin driven as an LED
 # The tool installs at one application start, which every board must use: a radio whose bootloader ends elsewhere has to
 # give this tool and the web flasher a per-board start first, or an install would overwrite the end of that bootloader
 for _b in rfoundryboards.BOARDS.values():
@@ -1621,8 +1623,9 @@ class Radio:
         self.check_writable()
         self.check_write_range(mem, APP_START, end, app=True)
         self.check_id(mem)
-        # The application alone over a first stage leaves the radio in its update loader (white screen, red LED)
-        if not replace_stage and self.read_flash(mem, APP_START, 4) == STAGE_MAGIC and image[:4] != STAGE_MAGIC:
+        # The application alone over a first stage leaves the radio in its update loader (white screen, red LED). Only a
+        # board that has one (or an unknown radio) is checked: stock firmware on other radios can start with the same word
+        if not replace_stage and self.profile.get("first_stage") is not False and self.read_flash(mem, APP_START, 4) == STAGE_MAGIC and image[:4] != STAGE_MAGIC:
             raise DumpError("this radio has RadioFoundry's first stage at 0x%X and the image does not start with it: write the "
                             "install image (rfoundry_<board>_install.bin), not the application alone (--replace-stage "
                             "writes it anyway)" % APP_START)
@@ -3337,6 +3340,12 @@ def self_test():
             radio.images["progmem"] = bytes(pm)
             nw, nk = r.write_image(bytes(pm[APP_START:APP_START + 4 * SECTOR]))
             check(nk == 4, "an install image over a first stage is written")
+        elif b:		# no first stage on this board: stock firmware that starts with the stage's word is no reason to refuse
+            pm = bytearray(radio.images["progmem"])
+            pm[APP_START:APP_START + 4] = STAGE_MAGIC
+            radio.images["progmem"] = bytes(pm)
+            nw, nk = r.write_image(images["progmem"][APP_START:APP_START + 4 * SECTOR])
+            check(nw >= 1, "the %s has no first stage: the application goes over firmware starting with its word" % b.id)
         check(r.mem_size("progmem") == prof["progmem"], "the %s's program flash is %d KB" % (prof["name"], prof["progmem"] >> 10))
         if prof["nand"]:
             out = io.BytesIO()
