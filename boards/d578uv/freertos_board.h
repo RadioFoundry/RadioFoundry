@@ -12,7 +12,12 @@
 // with P25's vocoder task and larger stacks the heap's least free since start was 1216 bytes on the radio after P25
 // calls (the debug link's tasks view, tasks.heap_min_free). With the sizing, 20.5 KB + 64 bytes keeps 2.1 KB after P25
 // calls, above the 2 KB tests/hil/test_task_stacks.py asks for
+#if CONFIG_NXDN_DATA
+// Pay for the larger modem task stack without spending the measured heap reserve.
+#define configTOTAL_HEAP_SIZE	(20 * 1024 + 704)
+#else
 #define configTOTAL_HEAP_SIZE	(20 * 1024 + 576)
+#endif
 #endif
 
 #endif

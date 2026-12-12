@@ -59,12 +59,13 @@ __attribute__((hot)) static void on_event(const air_event_t *ev, void *ctx)
 		s->failed = ev->arg != 0;	// before the state: the owner's task reads failed once it sees DONE
 		if (s->failed)
 			s->stats.tx_failed++;
-		__atomic_thread_fence(__ATOMIC_RELEASE);
-		s->tx = AIR_TX_DONE;
 		// What was on the channel while we sent is not a continuation of what was there before
 		air_framer_rx_reset(&s->fr);
 		if (s->ops.tx_done)
 			s->ops.tx_done(s->ctx);
+		// Publish DONE after mode-specific completion is available to the owner.
+		__atomic_thread_fence(__ATOMIC_RELEASE);
+		s->tx = AIR_TX_DONE;
 		break;
 	default:
 		break;

@@ -373,6 +373,9 @@
 #ifndef CONFIG_NXDN
 #define CONFIG_NXDN			0
 #endif
+#ifndef CONFIG_NXDN_DATA
+#define CONFIG_NXDN_DATA		0
+#endif
 #ifndef CONFIG_NXDN_SCRAMBLER
 #define CONFIG_NXDN_SCRAMBLER		0
 #endif
@@ -623,6 +626,9 @@
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_NXDN_DATA && !CONFIG_NXDN
+#error "CONFIG_NXDN_DATA needs CONFIG_NXDN"
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
