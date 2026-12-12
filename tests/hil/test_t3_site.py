@@ -17,6 +17,8 @@ radio (locks, leases); the tests don't take any.
 
 Pass criteria:
 - test_t3_view: t3.built=1 and every key of T3_KEYS present; t3.on=0 and t3.state=off before a start.
+- test_t3_listen_without_id: a listen-only system staged on a radio with a blank DMR ID starts. Requires no
+  Tier III site and sends nothing.
 - test_t3_camp (receive only: the system is listen-only and the radio's TX stays blocked): within CAMP_S the radio
   camps (t3.state camped, t3.confirmed=1: an Aloha heard) on --t3-rx-mhz with the system code of --t3-system and PAR
   A+B, color code --t3-cc, both slots (t3.slot 0); t3.reg listen. Within LEARN_S more it learns a channel from the
@@ -320,6 +322,23 @@ def test_t3_view(trunk):
     missing = [k for k in T3_KEYS if k not in v]
     assert not missing, f"t3 keys missing: {missing}"
     assert v["t3.on"] == "0" and v["t3.state"] == "off", f"stopped: on {v['t3.on']} state {v['t3.state']}"
+
+
+@pytest.mark.feature("dmr_trunk")
+def test_t3_listen_without_id(trunk):
+    link = trunk.link
+    view = link.view(["core", "dmr"])
+    if view.get("dmr.own_id") != "0":
+        skip("state", "the test needs a radio with no DMR ID programmed")
+    frequency = int(view["rx_hz"])
+    link.t3_reset()
+    link.t3_system(own_id=0, model=0, net=1, par="a", opts=OPT_LISTEN_ONLY, cc=1)
+    link.t3_site(1)
+    link.t3_ctrl(1, frequency, frequency)
+    link.t3("start")
+    view = wait_t3(trunk, lambda v: v.get("t3.on") == "1", 3.0, "listen-only start with no DMR ID")
+    assert view["t3.own_id"] == "0"
+    assert view["t3.sent"] == "0"
 
 
 @pytest.mark.feature("dmr_trunk")

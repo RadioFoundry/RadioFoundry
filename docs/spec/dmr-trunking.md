@@ -911,7 +911,9 @@ channel tagged with a system that isn't usable is **unavailable** (12.4).
 
 **Listen only.** A system record without its transmit flag is listen only: the radio follows the control channel and
 the calls of its talkgroups, and never registers, affiliates or transmits there, whatever a channel's tag says. A
-zeroed or short record is listen only.
+zeroed or short record is listen only. A receive-only channel or a build without `CONFIG_DMR_TRUNK_TX` also runs the
+system listen only. Listening works with both the system's own ID and the radio's DMR ID unset. Transmitting requires
+an own ID for registration from the system record or the radio's DMR ID.
 
 **Authentication is the system's choice.** A system that doesn't authenticate needs no key: the radio registers and
 answers a challenge "not supported". An open system (an amateur one, say) leaves the needs-key flag off and no radio

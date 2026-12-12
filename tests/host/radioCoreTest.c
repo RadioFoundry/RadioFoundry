@@ -12056,6 +12056,32 @@ static void test_t3_no_id(void)
 	t3_cp_done();
 }
 
+// A receiver needs no registration ID to camp or to follow a group grant.
+static void test_t3_receive_without_id(void)
+{
+	own_dmr_id = 0;
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_tag_flags(7, 0, 0);	// An RX-only channel on a transmit-capable system.
+	unsigned air = sim.air_count;
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.on && !radio_t3v.unavail && sm.view.ch.rx_only && radio_t3v.state == T3_CAMPED);
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state != RS_TX && sim.air_count == air);
+	t3_csbk_t grant = { .lb = true, .op = T3_OP_TV_GRANT };
+	grant.u.grant.lpcn = 1;
+	grant.u.grant.slot = 2;
+	grant.u.grant.dst = 201;
+	grant.u.grant.src = 1000001u;
+	t3_csbk_rx(&grant, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 1 && sim.air_count == air);
+	t3_cp_done();
+	own_dmr_id = 9996543;
+}
+
 // Selecting trunked channels: the first starts its system and camps; another of the same system keeps the TSCC; an
 // untagged channel leaves; a renamed channel (its name check no longer matches) is conventional; one whose system
 // authenticates without a key is unavailable and refuses PTT; zone scan passes trunked channels by
@@ -13175,6 +13201,7 @@ int main(void)
 	test_t3_never_keys();
 	test_t3_boot();
 	test_t3_no_id();
+	test_t3_receive_without_id();
 	test_t3_system_late();
 	test_t3_other_system();
 	test_t3_other_kind();
