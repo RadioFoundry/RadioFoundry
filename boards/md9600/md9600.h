@@ -58,12 +58,13 @@ bool md9600_flash_rev_store(md9600_rev_t rev);
 
 // Factory calibration and the hardware option block: cal_md9600.h (docs/spec/hardware-md9600.md 11)
 #include "cal_md9600.h"
-// What the RF code takes from it (rfcal_md9600.c): PA drive per power level, refused level by level where the rows it
-// needs hold no value at the frequency, and the squelch thresholds, used only when their rows look plausible. The power
-// levels: UHF 100 mW, 1 W, 5 W, 25 W, 45 W; VHF 250 mW, 1 W, 5 W, 25 W, 50 W (hardware-md9600.md 5.6)
-#define MD9600_POWER_LEVELS	5u
-#define MD9600_FACTORY_PA_ROWS	4u		// the calibration's PA rows (labeled 5, 10, 25, 40 W; they aren't)
-#define MD9600_APC_MAX		3500u		// the most drive a power level gets: the top level stops here (5.6)
+// What the RF code takes from it (rfcal_md9600.c): PA drive per power level, a part of the lowest factory row under
+// it and one factory row each from 10 W up, refused level by level where its row holds no value at the frequency,
+// and the squelch thresholds, used only when their rows look plausible (hardware-md9600.md 5.6)
+#define MD9600_FACTORY_PA_ROWS	4u		// the calibration's PA rows, lowest first
+#define MD9600_LOW_LEVELS	3u		// levels under the lowest row, from its drive: 1, 2.5 and 5 W
+#define MD9600_POWER_LEVELS	(MD9600_LOW_LEVELS + MD9600_FACTORY_PA_ROWS)
+#define MD9600_APC_MAX		3500u		// the most drive a level or key-up plan sets (the output is flat well before it)
 #define MD9600_APC_DAC_MAX	4095u		// the APC DAC's full scale (12 bit): the debug link override's only bound
 enum { MD9600_CALOK_RX = 1u << 0, MD9600_CALOK_PA = 1u << 1, MD9600_CALOK_SQL = 1u << 2 };
 bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac);	// false: this level can't be set here
