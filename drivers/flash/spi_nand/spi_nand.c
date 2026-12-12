@@ -139,6 +139,26 @@ uint16_t spi_nand_blocks_of(uint8_t manufacturer, uint8_t device)
 	return 0;
 }
 
+void spi_nand_fit(spi_nand_t *nand)
+{
+	uint16_t blocks = spi_nand_blocks_of(nand->manufacturer, nand->device);
+	if (blocks != 0) {
+		nand->blocks = blocks;
+	}
+	// A window taller than the chip makes it read only: falling through would leave write_first as the board gave
+	// it, which for such a board is 0, and put the window on the vendor's own first blocks
+	if (nand->write_from_top != 0) {
+		if (nand->write_from_top <= nand->blocks) {
+			nand->write_first = (uint16_t)(nand->blocks - nand->write_from_top);
+		} else {
+			nand->write_blocks = 0;
+		}
+	}
+	if ((uint32_t)nand->write_first + nand->write_blocks > nand->blocks) {
+		nand->write_blocks = 0;	// read only
+	}
+}
+
 uint32_t spi_nand_size(const spi_nand_t *nand)
 {
 	return (uint32_t)nand->page_size * nand->pages_per_block * nand->blocks;

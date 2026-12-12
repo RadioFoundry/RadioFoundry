@@ -81,6 +81,10 @@ bool spi_nand_probe(spi_nand_t *nand);
 // The block count of a known part from its ID (manufacturer, device): 128 KB blocks of 64 pages of 2048 bytes. 0 for
 // a part not in the table: the board keeps the geometry it set
 uint16_t spi_nand_blocks_of(uint8_t manufacturer, uint8_t device);
+// After a probe: the size from the part's ID (one image serves radios fitted with different parts), then the write
+// window, placed write_from_top blocks below the end where the board asks for that. A window that doesn't fit the
+// chip makes it read only (write_blocks 0), never one that lands elsewhere
+void spi_nand_fit(spi_nand_t *nand);
 // Main-area bytes: page_size x pages_per_block x blocks
 uint32_t spi_nand_size(const spi_nand_t *nand);
 // The chip's 16-byte unique ID (the ID page: Kioxia; other vendors differ). False if no copy checks out or the bus fails
