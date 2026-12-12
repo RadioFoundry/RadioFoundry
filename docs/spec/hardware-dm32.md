@@ -1823,4 +1823,16 @@ calibration (modem-hrc7000.md 10.4).
 
 ## Receive past the rated bands
 
-16-65, 174-400 and 480-740 MHz: the FD6818 band table (8.3). The chip documents give no other range. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Not measured on the radio.
+Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). The ranges are the parts of the FD6818
+band table (8.3, 16 MHz to over 740 MHz) where FM reaches 12 dB SINAD at -85 dBm or less on the radio:
+
+| MHz | 12 dB SINAD |
+|---|---|
+| 16-65 | not measured (below the SDR bench's range) |
+| 174-250 | -110 dBm or better to 220 MHz; -85 to -110 dBm from 230 MHz |
+| 280-400 | -85 to -110 dBm to 320 MHz; -110 dBm or better from 330 MHz |
+| 480-620 | -110 dBm or better to 520 MHz and 550-580 MHz; -85 to -110 dBm at 530-548 and 590-620 MHz |
+
+Left out: 255-275 MHz (worse than -85 dBm), 630-750 MHz (the synthesizer does not lock) and 760 MHz up (worse than -85 dBm).
+Whole-MHz frequencies that are multiples of the clocks (130, 140, 260, 390, 416, 480, 520, 780 MHz and others) read
+6 dB or more worse than their neighbors.
