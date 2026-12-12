@@ -55,6 +55,8 @@ void db25d_main_tone(uint16_t hz, uint8_t gain);	// hz 0 = stop
 bool db25d_main_tone_on(void);
 void db25d_main_tone_key(bool down);
 void db25d_main_dtmf(uint16_t low_hz, uint16_t high_hz);
+// FM TX: the microphone off (another source modulates the reference) or back; the carrier and sub-audio stay
+void db25d_main_mic_off(bool off);
 
 // DMR: the digital set (af_gain = the AF DAC gain the modem hears), its end, the TX words, the per-burst tune
 void db25d_main_dmr_enter(uint8_t af_gain);

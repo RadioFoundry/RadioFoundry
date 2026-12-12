@@ -100,6 +100,33 @@ The 5 W column is reported as PC6 for the VHF/UHF PA switch and PD8 for the back
 dimming of writes BSRR of the backlight pin's port, so on the 10 W radio the DMA target is GPIOC instead
 of GPIOD.
 
+### 3.1 P25 receive on the Plus 10 W
+
+The Plus 10 W receives every air interface profile through the HR_C6000's FM copy
+([modem-hrc6000.md](modem-hrc6000.md) 10.6, `stm32_hrc_dmr_board_t.air_rx_copy`), not its correlator records (10.2).
+Through the correlator, a P25 call played its first two units and then nothing (#1001, #1384).
+
+Measured on one radio, P25 conventional from a DM-32UV at short range:
+
+| What | Correlator records | FM copy |
+|---|---|---|
+| Units decoded | 2, then none for the rest of the call | 72 |
+| Voice frames | 18, 11 bad | 639, 1 bad |
+
+What the correlator records showed (debug link view `air`, and 16 records read as the chip gave them):
+
+- The four levels are clean: peaks at about -25, -8, +9 and +27 counts, so the receiver and its filters are not the
+  cause.
+- The chip's sync detections come where the signal's syncs are, 864 symbols apart.
+- A record with a sync detection does not hold the pattern at air symbols 66-89: those places hold fixed values
+  (31, -1) and saturated runs, and no ordering of the record's places gives the pattern. Records without a detection
+  read right: the one clean sync in the stream was in one of those.
+- So each detection spoils the symbols around it, the NID and the start of the voice unit among them, and the level
+  scale taken from it (`airp.level16` about 186 against the real 416).
+
+Why this radio's chip fills those records differently from the 5 W's is not known. The 5 W radios keep the
+correlator.
+
 Pins those notes list that the DM-1701 spec doesn't (unverified), not used by RadioFoundry today: PB1 AT1846S GPIO0, PB2
 AT1846S GPIO6, PC3 not connected on a stock radio.
 

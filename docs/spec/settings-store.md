@@ -167,7 +167,7 @@ callsign. The own DMR ID is always the codeplug's.
 | receive past the band table | Page 1: `cp_flags` bit 1 (`SETTINGS_CP_RX_EXT`), [radio-features.md](radio-features.md) 6.2. Cleared by a factory reset. |
 | codeplug acceptance | Page 1, after `lang` (was reserved): `cp_flags` bit 0 (`SETTINGS_CP_ACCEPTED`), the user chose Use anyway for another firmware's codeplug ([codeplug-native.md](codeplug-native.md) 2). Cleared when a CPS or TFTP write of the codeplug commits and by a factory reset. 0 (an older record) = not accepted |
 | zone sharing | Page 1: `zs_offers` (zone shares accepted: 0 the default and what an older record reads as, On; 1 On, as the old Ask; 2 Off. A record from before On became the default reads On whatever it stored), then `ref_trim_ppb` (an int16, the reference trim in ppb, -10000..+10000, `radio-features.md` 6.1; in the old `reserved8`, so an older record reads 0, no trim) and `ds_ip_gateway` (DMR data settings). `zs_import[4]` (appended, after the zone journal): the last four zone imports, newest first, each a key (an FNV-1a hash of the sender's ID and the zone ID; 0 unused), the 16-byte name the zone got (not terminated at 16), `sig` (the XOR of the written channels' hashes) and `count` (how many it wrote), then three reserved bytes. Settings > Connections > Zone offers ([zone-share.md](zone-share.md) 5.1, 5.4) |
-| volume knob | Page 1, appended after `zs_import`: `sound_flags` (was `knob_flags`) bit 0 (`SETTINGS_KNOB_LOCK`) ignores the knob while the keys are locked, bits 1..3 reserved (0), bits 4..7 the Settings > Sound tones (below); then the VFO SFR bytes, `power_levels`, `t3_stun`, `t3_kill` and `satellite_index`. 0 (an older record) = the knob works. Settings > Key lock > Knob when locked, shown inverted (On = bit clear), on a radio whose MCU reads the knob |
+| volume knob | Page 1, appended after `zs_import`: `sound_flags` (was `knob_flags`) bit 0 (`SETTINGS_KNOB_LOCK`) ignores the knob while the keys are locked, bit 1 the hand mic speaker (SETTINGS_SOUND_HANDSET_SPK), bits 2..3 reserved (0), bits 4..7 the Settings > Sound tones (below); then the VFO SFR bytes, `power_levels`, `t3_stun`, `t3_kill` and `satellite_index`. 0 (an older record) = the knob works. Settings > Key lock > Knob when locked, shown inverted (On = bit clear), on a radio whose MCU reads the knob |
 | Settings > Sound tones | Page 1, `sound_flags` bits 4..7 (`settings_tones_off`): `radio_settings_t.tones_off`, the radio's own copy of the tone keys of the codeplug's settings area ([codeplug-settings.md](codeplug-settings.md) 3, 5.2). Bit 4 call end, 5 TOT warning, 6 battery, 7 TX denied: set = the tone is off. 0 (an older record) = every tone on. Firmware from before them changes only bit 0, so it keeps them |
 | VFO SFR role | Page 1, after `sound_flags` in the old `reserved9[0..1]`: `vfo_sfr` (the first VFO) and `vfo2_sfr` (the second), each byte A of a codeplug channel's SFR bytes ([sfr.md](sfr.md) 4: role, framing, inbound slot, hang); role bits 0-2 0 = none, as an older record reads. No byte B: the VFO's outbound color code is its own. Written with the VFO, set by RREQ_VFO_SFR and Copy to VFO; then `power_levels` |
 | power level count | Page 1, after `vfo2_sfr` (was `reserved9`): `power_levels`, the board's power level count (`board_t.power_count`) that `vfo_power`, `vfo2_power`, `master_power` and `aprs_power` count against. A level is an index into the board's levels, so when a board's levels change the same index names another power, possibly a higher one. A record whose count isn't the board's, an older record's 0 included, loads with those four back to their defaults (not set, and `aprs_power` 0, the current level) and the board's count, which the next save stores (the record counts as changed). The count the record held also tells the codeplug which channel power bytes to rewrite (`board_t.power_legacy`, [open-firmware-cps.md](open-firmware-cps.md) 7.3.3); the start-up saves the settings right after that rewrite. A rewrite that failed keeps the record's old count in every save, so the next start-up runs the rewrite again |
@@ -339,6 +339,20 @@ send it:
 
 `rfoundry_debug.py storage dump` saves the same files without claiming; `storage info` shows the state and addresses.
 
+**A foreign ID database range.** On NAND radios the ID database has a block-mapped range of its own
+([nand-blocks.md](nand-blocks.md)). Foreign data there leaves the range unmounted, while the region stays ours and every
+write to the region works: `storage.range_foreign=1` in the view and bit 0 of `STORAGE INFO`'s flags byte. The same
+claim, by the same op and token, then takes the range instead: the housekeeping task erases the blocks the range's mount
+found foreign, leaves the range's other blocks, the range's factory bad blocks and everything outside the range as they
+are, and mounts the range. The settings and the journal are not touched. A region and a range both foreign take two
+claims, the region's first (the range reads as ours until the region is). Clients poll INFO until the claim is no
+longer pending, then read the flag. Three clients send the range claim, without asking and without a message: the web
+radio programming utility after an install or update (when the utility checks the radio) and after the region claim, the
+Codeplug Editor before a write (once a connection, after the region claim if one was needed), and
+`rfoundry_debug.py storage claim` (no `--out` needed: nothing is dumped). A build from before the flags byte reports no
+range, so the web tools leave the range alone; an older web tool ignores the byte. The range claim runs outside the
+storage lock: the driver keeps the range to itself until the claim ends.
+
 ## 6. Testing
 
 | Test | What |
@@ -349,6 +363,8 @@ send it:
 | `tests/host/radioCoreTest.c` `test_persist` | the radio core saves the zone, the channel and the VFO and comes back to them after a reboot |
 | `tests/hil/test_cps.py` `test_settings_saved` | on the radio: a channel change is saved within 2 s (the debug link's `storage` view section, `debuglink.md` 3.7) |
 | `settingsTest.c` `test_foreign` | another firmware's bytes in the ring / J0 / J1: foreign, no flash operation at all, writes refused, RAM defaults, the read window's limits; claim erases and saves; junk beside our record, our J0 header beside junk, a cut inside a journal rewrite after the mark, a cut inside the first mark: ours |
+| `settingsTest.c` `test_range_claim` | a flash with a foreign range: the region ours and writable, `storage.range_foreign`; the claim calls `board.flash_range` once, pending until it ends, and leaves the settings as they were |
+| `site/tests/flasher.test.mjs`, `codeplug.test.mjs` | the web tools: a foreign range read from INFO's flags byte and claimed after the region, none from a build without the byte |
 | `cpsTest.c` `test_foreign` | a foreign region: reads answered, `X 1` and codeplug edits refused, flash unchanged; after a claim, CPS writes work |
 | `tests/hil/test_cps.py` `test_storage_region` | on the radio: the region state matches the view, reads inside the window work and outside it are refused (skips with instructions when foreign) |
 | `tests/hil/test_cps.py` `test_settings_survive_restart` | opt-in `--allow-reboot`: the channel position survives a restart |

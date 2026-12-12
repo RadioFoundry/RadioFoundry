@@ -100,4 +100,13 @@ typedef struct {
 	uint32_t (*jedec)(void);
 } hal_flash_t;
 
+// A range of the flash that the driver left unmounted because it holds data RadioFoundry didn't write (a NAND ID
+// database range, docs/spec/nand-blocks.md 3): foreign() true while it does, and its claim (storage_claim): that data
+// erased, the range's factory bad blocks and everything outside the range untouched, then mounted; false when no range
+// is foreign or the range still doesn't mount. Const, apart from hal_flash_t (RAM in every flash driver)
+typedef struct {
+	bool (*foreign)(void);
+	bool (*claim)(void);
+} hal_flash_range_t;
+
 #endif

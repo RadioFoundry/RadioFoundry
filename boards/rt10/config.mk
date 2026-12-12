@@ -72,6 +72,7 @@ BOARD_UNSUPPORTED += CRASH_SCREEN	# no display: the debug link reads the crash l
 BOARD_UNSUPPORTED += CRASH_REPORT	# sent from the crash log's screen
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q16 class (docs/spec/hardware-rt10.md 4)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += AM_RX	# no air band receive path
 BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver
 BOARD_UNSUPPORTED += GPS	# no GPS module
