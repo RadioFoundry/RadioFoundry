@@ -9672,7 +9672,7 @@ static void test_p25(void)
 }
 #endif
 
-#if FAKE_MODEM_VOICE
+#if FAKE_MODEM_VOICE && (CONFIG_NXDN || CONFIG_YSF)
 // A modem that plays the voice itself and can take frames from the MCU (play hooks), for the air modes' tests
 // (test_modem_voice_nxdn, test_modem_voice_ysf)
 static hal_dmr_modem_t mv_modem;
