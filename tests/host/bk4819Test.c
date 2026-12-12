@@ -434,6 +434,52 @@ static void test_sequences(void)
 	CHECK(c->n == 7 && c->log[2].reg == 0x70 && c->log[2].val == 0);
 	CHECK(c->log[5].reg == 0x30 && c->log[5].val == BK4819_STATE_TX_MAIN && m.state == BK4819_STATE_TX_MAIN);
 	CHECK(c->log[6].reg == 0x40 && c->log[6].val == 0x34A8 && m.tone_hz == 0);
+	// The microphone off for APRS AFSK on the reference: the tone generators off and the tone state (0xC3FA), straight
+	// from TX; then back to 0xC3FE. Nothing else moves: the carrier, its deviation (0x40) and sub-audio (0x51) stay
+	chips[0].n = 0;
+	bk4819_mic_off(&m, true);
+	CHECK(c->n == 2 && c->log[0].reg == 0x70 && c->log[0].val == 0 && c->log[1].reg == 0x30 && c->log[1].val == 0xC3FA);
+	CHECK(m.state == BK4819_STATE_TX_TONE && m.tone_hz == 0);
+	chips[0].n = 0;
+	bk4819_mic_off(&m, false);
+	CHECK(c->n == 2 && c->log[1].reg == 0x30 && c->log[1].val == BK4819_STATE_TX_MAIN && m.state == BK4819_STATE_TX_MAIN);
+	// A tone owns the TX state: mic_off leaves it alone, and the tone stop still brings the microphone back
+	bk4819_tone_start(&m, 1750, 0x30);
+	chips[0].n = 0;
+	bk4819_mic_off(&m, true);
+	bk4819_mic_off(&m, false);
+	CHECK(c->n == 0 && m.state == BK4819_STATE_TX_TONE);
+	bk4819_tone_stop(&m);
+	CHECK(m.state == BK4819_STATE_TX_MAIN);
+	// The DCS tail keeps the microphone off: mic_off(false) doesn't turn it back on under the tail
+	bk4819_tx_prepare(&m, BK4819_TONE_DCS, 023);
+	CHECK(bk4819_tx_tail_start(&m));
+	chips[0].n = 0;
+	bk4819_mic_off(&m, false);
+	CHECK(c->n == 0 && m.state == BK4819_STATE_TX_TONE);
+	bk4819_tx_tail_end(&m);
+	CHECK(m.state == BK4819_STATE_TX_MAIN);
+	// Held off under a tone or the tail: their end goes to the tone state (0xC3FA), not back to the microphone
+	bk4819_tone_start(&m, 1750, 0x30);
+	bk4819_mic_off(&m, true);
+	CHECK(m.state == BK4819_STATE_TX_TONE && m.tone_hz == 1750);
+	bk4819_tone_stop(&m);
+	CHECK(m.state == BK4819_STATE_TX_TONE && m.tone_hz == 0 && m.mic_muted);
+	bk4819_mic_off(&m, false);
+	CHECK(m.state == BK4819_STATE_TX_MAIN);
+	CHECK(bk4819_tx_tail_start(&m));
+	bk4819_mic_off(&m, true);
+	bk4819_tx_tail_end(&m);
+	CHECK(m.state == BK4819_STATE_TX_TONE && !m.tail_on);
+	// The next transmission starts with the microphone on
+	bk4819_tx_tune(&m, 446000000);
+	CHECK(m.state == BK4819_STATE_TX_MAIN && !m.mic_muted);
+	// Outside the TX state it writes nothing: a state write there would key the transmitter
+	bk4819_tx_end(&m);
+	chips[0].n = 0;
+	bk4819_mic_off(&m, false);
+	bk4819_mic_off(&m, true);
+	CHECK(c->n == 0 && m.state == BK4819_STATE_RX);
 	CHECK(bk4819_pa_reg(0) == 0 && bk4819_pa_reg(15) == BK4819_PA_MAX && bk4819_pa_reg(99) == BK4819_PA_MAX);
 	CHECK(subaudio_tone_word(697, true) == 7196 && subaudio_tone_word(852, true) == 8796 && subaudio_tone_word(1209, true) == 12482 &&
 	      subaudio_tone_word(1336, true) == 13793 && subaudio_tone_word(1477, true) == 15249 && subaudio_tone_word(1633, true) == 16860);
@@ -525,13 +571,13 @@ static void test_sequences(void)
 	CHECK(chips[0].protocol_errors == 0 && chips[1].protocol_errors == 0);
 }
 
-// DMR receive (hardware-db25d.md 4.5): the stock digital mode set in its order; the end is the stock analog mode set
-// plus 0x27 and 0x48 as they were
+// DMR receive (hardware-db25d.md 4.5): the digital mode set in its order, with 0x43 bit 2 clear (its 6 dB after the
+// demodulator clipped the 4FSK about 1 kHz off frequency); the end is the analog mode set plus 0x27 and 0x48 as they were
 static void test_dmr_rx(void)
 {
 	static const struct { uint8_t reg; uint16_t val; } want[] = {
 		{ 0x2A, 0x4711 }, { 0x51, 0x0000 }, { 0x73, 0x0010 }, { 0x52, 0x028F }, { 0x47, 0x6943 }, { 0x7E, 0x3006 },
-		{ 0x43, 0x4444 }, { 0x40, 0x0000 }, { 0x27, 0x0430 }, { 0x2B, 0x8707 }, { 0x48, 0xB174 }, { 0x47, 0x6143 },
+		{ 0x43, 0x4440 }, { 0x40, 0x0000 }, { 0x27, 0x0430 }, { 0x2B, 0x8707 }, { 0x48, 0xB174 }, { 0x47, 0x6143 },
 	};
 	bk4819_t m;
 	reset_chips();
@@ -547,8 +593,8 @@ static void test_dmr_rx(void)
 		CHECK(c->log[i].reg == want[i].reg && c->log[i].val == want[i].val);
 	}
 	CHECK(m.af_gain == BK4819_AF_GAIN_DMR);
-	bk4819_set_af_gain(&m, 4);		// the board's DMR gain keeps the digital word's upper bits
-	CHECK(c->log[c->n - 1].reg == 0x48 && c->log[c->n - 1].val == 0xB174);
+	bk4819_set_af_gain(&m, 8);		// a board's DMR gain keeps the digital word's upper bits
+	CHECK(c->log[c->n - 1].reg == 0x48 && c->log[c->n - 1].val == 0xB178);
 
 	chips[0].n = 0;
 	bk4819_dmr_rx_enter(&m);		// a second enter must not save the DMR values over the analog ones

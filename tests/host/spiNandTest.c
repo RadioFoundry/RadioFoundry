@@ -261,6 +261,54 @@ static void test_probe(void)
 	CHECK(!spi_nand_probe(&n));
 }
 
+// spi_nand_fit: the size from the part's ID and the write window. A board that declares the smaller of two parts and
+// a window counted from the top (the DB25-D: 1024 blocks, 128 from the top, 32 long) keeps blocks 1920-1951 on a 2 Gbit
+// part, as the fixed window it had before, and gets 896-927 on a 1 Gbit one. An unknown part keeps the declared size,
+// so the window never passes its end; one that can't fit is read only. A fixed window (write_from_top 0) only moves to
+// read only when the part is too small for it
+static spi_nand_t fit(uint8_t mfr, uint8_t dev, uint16_t blocks, uint16_t first, uint16_t from_top, uint16_t len)
+{
+	spi_nand_t n = { .blocks = blocks, .write_first = first, .write_from_top = from_top, .write_blocks = len };
+	n.manufacturer = mfr;
+	n.device = dev;
+	spi_nand_fit(&n);
+	return n;
+}
+
+static void test_fit(void)
+{
+	spi_nand_t n = fit(0x98, 0xEB, 1024, 0, 128, 32);	// 2 Gbit Kioxia
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(0x98, 0xC2, 1024, 0, 128, 32);	// 1 Gbit Kioxia
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	// One window for two ranges, an ID database's 144 blocks and then 32 for the sectors, the sectors' still 128 below
+	// the end: 1776-1919 and 1920-1951 on 2 Gbit, 752-895 and 896-927 on 1 Gbit, both short of the top 96 blocks
+	n = fit(0x98, 0xEB, 1024, 0, 272, 176);
+	CHECK(n.blocks == 2048 && n.write_first == 1776 && n.write_first + 144 == 1920 && n.write_blocks == 176);
+	CHECK(n.write_first + n.write_blocks == n.blocks - 96);
+	n = fit(0x98, 0xC2, 1024, 0, 272, 176);
+	CHECK(n.blocks == 1024 && n.write_first == 752 && n.write_first + 144 == 896 && n.write_blocks == 176);
+	CHECK(n.write_first + n.write_blocks == n.blocks - 96);
+	n = fit(SPI_NAND_MFR_GIGADEVICE, 0xD2, 1024, 0, 128, 32);	// 2 Gbit GigaDevice
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(SPI_NAND_MFR_HEYANGTEK, 0x52, 1024, 0, 128, 32);	// 2 Gbit HeYangTek
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(SPI_NAND_MFR_HEYANGTEK, 0x21, 1024, 0, 128, 32);	// 1 Gbit HeYangTek
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	n = fit(0x98, 0xCD, 1024, 0, 128, 32);	// 4 KB-page part: not placed by the table, the board's size
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	n = fit(0xEF, 0xAA, 1024, 0, 128, 32);	// unknown: the declared size, inside it
+	CHECK(n.blocks == 1024 && n.write_first == 896 && n.write_blocks == 32);
+	n = fit(0xEF, 0xAA, 64, 0, 128, 32);	// window taller than the chip: read only, not at block 0
+	CHECK(n.blocks == 64 && n.write_blocks == 0);
+	n = fit(0x98, 0xC2, 1024, 0, 16, 32);	// window from the top running past the end: read only
+	CHECK(n.write_first == 1008 && n.write_blocks == 0);
+	n = fit(0x98, 0xEB, 2048, 1920, 0, 32);	// a fixed window stays where the board put it
+	CHECK(n.blocks == 2048 && n.write_first == 1920 && n.write_blocks == 32);
+	n = fit(0x98, 0xC2, 2048, 1920, 0, 32);	// a fixed window past a smaller part's end: read only
+	CHECK(n.blocks == 1024 && n.write_first == 1920 && n.write_blocks == 0);
+}
+
 static void test_read(void)
 {
 	chip_reset();
@@ -532,6 +580,9 @@ static void test_blocks_of(void)
 	CHECK(spi_nand_blocks_of(0x98, 0xC2) == 1024);
 	CHECK(spi_nand_blocks_of(0x98, 0xCB) == 2048 && spi_nand_blocks_of(0x98, 0xEB) == 2048);
 	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_GIGADEVICE, 0xD1) == 1024);
+	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_HEYANGTEK, 0x21) == 1024);
+	CHECK(spi_nand_blocks_of(SPI_NAND_MFR_HEYANGTEK, 0x52) == 2048);
+	CHECK(spi_nand_blocks_of(0x98, 0xCD) == 0 && spi_nand_blocks_of(0x98, 0xED) == 0);	// 4 KB pages
 	CHECK(spi_nand_blocks_of(0x98, 0x00) == 0 && spi_nand_blocks_of(0xEF, 0xC2) == 0);
 }
 
@@ -540,6 +591,7 @@ int main(void)
 	test_lock_keep();
 	test_blocks_of();
 	test_probe();
+	test_fit();
 	test_read();
 	test_ecc();
 	test_gigadevice();

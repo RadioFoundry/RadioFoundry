@@ -37,6 +37,12 @@ switch = "REF_TRIM"
 hardware = "a reference oscillator the board can trim (hal_radio_t.ref_trim)"
 spec = "docs/spec/radio-features.md"
 
+[feature.speaker_select]
+switch = "SPEAKER_SELECT"
+hardware = "a speaker besides the one in the radio's body, switched by the board (hal_radio_t.speaker_select)"
+spec = "docs/spec/radio-features.md"
+manual = ["With a speaker microphone plugged in, Settings > Sound > Hand mic speaker On: a received call is heard from the microphone's speaker as well as the radio's, at the volume the radio is set to, and switching it Off leaves the radio's speaker playing alone. No counter can hear this"]
+
 [feature.subtone]
 switch = "SUBTONE"
 spec = "docs/spec/radio-features.md"
@@ -88,6 +94,12 @@ switch = "P25_TRUNK"
 spec = "docs/spec/p25-trunking.md"
 source = ["core/p25/p25_follow.c", "core/p25/p25_tsbk.c", "core/radio/radio_p25.c"]
 
+[feature.p25_phase2]
+switch = "P25_PHASE2"
+spec = "docs/spec/p25-phase2.md"
+source = ["core/p25/p25p2.h", "core/p25/p25p2_burst.c", "core/p25/p25p2_mac.c", "core/p25/p25p2_rx.c",
+          "core/p25/p25p2_rx.h", "core/p25/p25p2_scramble.c"]
+
 [feature.nxdn]
 switch = "NXDN"
 spec = "docs/spec/nxdn.md"
@@ -115,7 +127,7 @@ spec = "docs/spec/dmr-voice.md"
 [feature.dmr_aes]
 switch = "DMR_AES"
 spec = "docs/spec/dmr-voice.md"
-manual = "A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up, simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)"
+manual = ["A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up, simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)"]
 
 [feature.dmr_data_privacy]
 requires = "DMR_PRIVACY"

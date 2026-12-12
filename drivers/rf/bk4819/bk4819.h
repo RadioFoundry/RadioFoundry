@@ -32,6 +32,7 @@ typedef struct {
 	bool rx_inverted;
 	bool tx_dcs;		// the transmission bk4819_tx_prepare() set up sends DCS, so it has a turn-off tail
 	bool tail_on;		// bk4819_tx_tail_start() is in effect
+	bool mic_muted;		// bk4819_mic_off(true) holds for this transmission: a tone's stop or the tail's end keeps it
 } bk4819_t;
 
 // Registers with a known meaning
@@ -82,7 +83,9 @@ typedef struct {
 // 0x43 receive bandwidths (both among the values the stock firmware writes; which is which is INF)
 #define BK4819_BW_25K		0x3028u
 #define BK4819_BW_12K5		0x4048u
-#define BK4819_BW_DMR		0x4444u		// the stock digital set's value
+// DMR receive: the 12.5 kHz filter, without bit 2's 6 dB after the FM demodulator. With that gain the 4FSK's outer
+// symbols clip once the carrier is about 1 kHz off, and the modem loses sync; the board's AF DAC gain makes it up
+#define BK4819_BW_DMR		0x4440u
 // 0x4F goes with the bandwidth in the stock firmware's channel set
 #define BK4819_4F_25K		0x3332u
 #define BK4819_4F_12K5		0x3D3Cu
@@ -211,6 +214,12 @@ void bk4819_tone_deviation(bk4819_t *dev, uint16_t scale);
 void bk4819_tone_key(bk4819_t *dev, bool down);
 // Tone off and the microphone back (TX state 0xC3FE, 0x40 as with CTCSS). No-op without a tone
 void bk4819_tone_stop(bk4819_t *dev);
+// During the TX state: the microphone ADC off (0xC3FA, the tone state with no tone generator on) or back on
+// (0xC3FE), straight from one TX state to the other as the DCS tail does. The carrier and its sub-audio stay, so
+// another source can modulate the carrier (APRS AFSK on the reference oscillator). While a tone or the tail runs it is
+// kept for their end: the tone stop and the tail end go to the state it asks for. Nothing outside the TX state; the next
+// transmission starts with the microphone on
+void bk4819_mic_off(bk4819_t *dev, bool off);
 // A DTMF pair during the TX state, the stock DTMF sequence (hardware-db25d.md 4.4): tone 1 at low, tone 2 at high,
 // both at the stock DTMF gain (0x70 = 0x9090), 0x40 = 0x348A, the microphone ADC off. A second start retunes; stop
 // with bk4819_tone_stop. low = 0 is a stop

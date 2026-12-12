@@ -1725,6 +1725,7 @@ static bool parseHeader(const uint8_t *h, dmrDataPacket_t *p)
 	p->padBits = 0;
 	p->response = 0;
 	p->firstTry = false;
+	p->dataType = 0;
 	memset(&p->privacy, 0, sizeof(p->privacy));
 	p->decrypted = false;
 
@@ -1851,6 +1852,19 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				if (!rxCollecting)
 				{
 					return DMR_DATA_RX_NONE;
+				}
+				if ((p->dataType != 0) && (burst->dataType != p->dataType))
+				{
+					rxCollecting = false;
+					cnf.held = false;
+					return DMR_DATA_RX_ERROR;
+				}
+				p->dataType = burst->dataType;
+				// C_RDATA uses the Rate 1/2 continuation data type (TS 102 361-1 8.2.2.3 and 9.2.5).
+				if ((p->dpf == DMR_DPF_RESPONSE) && (burst->dataType != DMR_TYPE_RATE_1_2))
+				{
+					rxCollecting = false;
+					return DMR_DATA_RX_ERROR;
 				}
 				if (p->dpf == DMR_DPF_CONFIRMED)
 				{

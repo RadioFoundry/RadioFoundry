@@ -248,6 +248,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return radio_volume_step(SETTINGS_FIELD(volume));
 	case UI_SET_KNOB_WHEN_LOCKED:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_KNOB_LOCK) == 0;	// stored as the lock, shown as the knob working
+	case UI_SET_HANDSET_SPK:
+		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
 	case UI_SET_BRIGHTNESS: {
 		uint8_t brightness = SETTINGS_FIELD(brightness);
 		return brightness >= 10 && brightness <= 100 ? brightness : 100;
@@ -584,6 +586,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->sound_flags = (uint8_t)(value == 0 ? st->sound_flags | SETTINGS_KNOB_LOCK :
 							st->sound_flags & ~SETTINGS_KNOB_LOCK);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_HANDSET_SPK:	// ui_svc_apply hands it to radio/speaker_out.h
+		st = settings_begin();
+		st->sound_flags = (uint8_t)(value != 0 ? st->sound_flags | SETTINGS_SOUND_HANDSET_SPK :
+							st->sound_flags & ~SETTINGS_SOUND_HANDSET_SPK);
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_VOLUME:
@@ -1580,6 +1588,7 @@ static uint16_t key_slots[KEYASSIGN_SLOTS];
 static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled only while no job is pending)
 static uint32_t key_serial;
 static bool key_loaded, key_dirty;
+static bool key_ab;	// the map key_apply handed the input task has an A/B key
 
 static void key_apply(void)
 {
@@ -1588,6 +1597,19 @@ static void key_apply(void)
 	keyassign_build(board.keymap, n, board.side_keys, board.side_key_count, key_slots, map);
 	keyassign_build_home(map, n, board.home_keys, board.home_key_count, board.side_key_count, key_slots);
 	input_set_keymap(map);
+	key_ab = false;
+	for (uint8_t i = 0; i < n; i++)
+		key_ab = key_ab || map[i].short_action == ACT_AB || map[i].long_action == ACT_AB;
+}
+
+bool ui_svc_ab_key(void)
+{
+	if (key_loaded)
+		return key_ab;
+	for (uint8_t i = 0; i < board.keymap_len; i++)	// not loaded yet: the board's
+		if (board.keymap[i].short_action == ACT_AB || board.keymap[i].long_action == ACT_AB)
+			return true;
+	return false;
 }
 
 static void key_load(void)

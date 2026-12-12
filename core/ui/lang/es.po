@@ -3898,6 +3898,11 @@ msgid "Vibrate"
 msgstr "Vibrar"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Altavoz del micro"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
 msgid "DMR start tone"
 msgstr "Tono de inicio DMR"
@@ -4298,6 +4303,11 @@ msgid "Advanced"
 msgstr "Avanzado"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "No en esta radio"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 abrir  Atrás"
@@ -4411,11 +4421,6 @@ msgstr "El AGC mic fija el nivel"
 msgctxt "WHY_NOISE_REDUCTION_NOT_IN_BUILD"
 msgid "Noise reduction: not in this build"
 msgstr "Reducción ruido: no disponible"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "No en esta radio"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
@@ -4843,6 +4848,11 @@ msgid "Registering"
 msgstr "Registrando"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "Sin códec: voz apagada"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_PHASE2"
 msgid "{Phase 2 call skipped|Phase 2 skipped}"
 msgstr "{Llamada Fase 2 omitida|Fase 2 omitida}"
@@ -4926,11 +4936,6 @@ msgstr "AES: guardando, reintenta"
 msgctxt "WHY_MODE_NOT_IN_BUILD"
 msgid "Mode: not in this build"
 msgstr "Modo: no disponible"
-
-#: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "Sin códec: voz apagada"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"

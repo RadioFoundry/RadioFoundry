@@ -81,7 +81,38 @@ void hrc_afsk_attach(hrc7000_t *m, const hrc_afsk_board_t *b)
 {
 	modem = m;
 	hooks = b;
+	if (b->modem_tx) {
+		// Only the tones use the modem's FM transmitter here, and the default 4 caps them near 1.65 kHz, the louder
+		// space tone most (modem-hrc7000.md 8.4)
+		m->fm_tx_limit[0] = m->fm_tx_limit[1] = 0x0Fu;
+	}
 	hrc_fm_rx_listen_hook(b->listen);
+}
+
+void hrc_afsk_modem_tx(bool on, bool wide)
+{
+	if (on) {
+		hrc7000_fm_tx(modem, wide);
+		hrc7000_codec_dac_to_tx(modem, true);	// ring play alone sent no tones; the mic's input is zeroed in the mix
+		hrc_audio_pcm_ring_tones(modem, true);
+	} else {
+		hrc_audio_pcm_ring_tones(modem, false);	// back to what the speaker PCM last asked for
+		hrc7000_codec_dac_to_tx(modem, false);
+	}
+}
+
+void hrc_afsk_modem_fm(bool listen, bool wide)
+{
+#if CONFIG_APRS_RX
+	if (listen) {
+		hrc_fm_rx_copy(true, wide);	// FM receive with its playback off in one step: no FM under a beep
+		return;
+	}
+#else
+	(void)listen;
+	(void)wide;
+#endif
+	hrc7000_fm_idle(modem);
 }
 
 // The FIFO to the modulator: speaker PCM held off it first, so no beep chunk lands between the tones

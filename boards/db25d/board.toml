@@ -77,6 +77,11 @@ family = "serial-iap"
 keep_codec = false
 stock_versions = ["909E.DBB.EARSAB.018", "909E.DBB.EARSAB.020"]
 backup = { stock = "full", rfoundry = "full", spi_size = 0 }
+# The one radio read so far has a 1 Gbit NAND (1024 blocks, 98 C2); the bring-up notes said 2 Gbit (2048), and whether
+# that was a doc error or another fitted part is unknown, so everything works with either. nand_db25d.c declares the
+# smaller part, which a recognized chip raises at run time (hardware-db25d.md 6.6); this is the larger, so the
+# protected regions below cover their place on both
+nand_blocks = 2048
 
 # Flash no tool erases or writes (docs/dev/board-registry.md, "Protected regions"): mem, start and end (exclusive)
 # as offsets in that memory, what with the spec section that establishes it
@@ -100,9 +105,15 @@ what = "factory calibration, the NAND copy (logical 0x280000): blocks 20-22, blo
 
 [[flash.protect]]
 mem = "nand"
+start = 0x79C0000
+end = 0x8000000
+what = "the stock firmware's reserve pool on a 1 Gbit part, the top 10 good blocks: blocks 974-1023 hold them with up to 40 bad blocks (hardware-db25d.md 6.6; a radio may carry either part)"
+
+[[flash.protect]]
+mem = "nand"
 start = 0xF9C0000
 end = 0x10000000
-what = "the stock firmware's reserve pool, the top 10 good blocks: blocks 1998-2047 hold them with up to 40 bad blocks (hardware-db25d.md 6.6)"
+what = "the stock firmware's reserve pool on a 2 Gbit part, the top 10 good blocks: blocks 1998-2047 hold them with up to 40 bad blocks (hardware-db25d.md 6.6; a radio may carry either part)"
 
 [flash.bootloader]
 hold = ["p1"]	# then power (no key of the enum: PTB12 on its own, hardware-db25d.md 3.3)

@@ -82,6 +82,7 @@ static uint8_t fifo_gen;
 static uint32_t fifo_ready_at, fifo_poll_at;	// timer context: earliest write, next space check
 static volatile bool tx_gated;		// the DMR engine transmits: no ring play, no pushes
 static bool ring_want;			// the board's ring play (hrc_audio_pcm_ring), applied when not gated
+static bool ring_tones;			// APRS AFSK's tones play (hrc_audio_pcm_ring_tones): ring play on whatever ring_want
 static uint32_t gate_at;		// hrc_micros() at the last close
 // Gate closings; of those, with loud audio still queued or playing; checks that found ring play on while gated
 static volatile uint32_t gates, loud_at_gate, ring_on_air;
@@ -305,7 +306,7 @@ static void spk_drop(void)
 
 static void ring_apply(void)
 {
-	bool on = ring_want && !tx_gated;
+	bool on = (ring_want || ring_tones) && !tx_gated;
 	hrc7000_audio_bits(modem, on ? C7_AUDIO_RING_PLAY : 0, on ? 0 : C7_AUDIO_RING_PLAY);
 }
 
@@ -317,6 +318,16 @@ void hrc_audio_pcm_ring(hrc7000_t *m, bool want)
 	uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
 	modem = m;
 	ring_want = want;
+	gate_check();
+	ring_apply();
+	hrc_irq_restore(s);
+}
+
+void hrc_audio_pcm_ring_tones(hrc7000_t *m, bool on)
+{
+	uint32_t s = hrc_irq_save();
+	modem = m;
+	ring_tones = on;
 	gate_check();
 	ring_apply();
 	hrc_irq_restore(s);
@@ -418,8 +429,13 @@ static void isr_register(void)
 	hrc_irq_restore(s);
 }
 
+// Boards attach the modem before the first beep, RF chips found or not. Should one attach late or never, a beep (the TX
+// deny tone, a key tone) would fault on the NULL modem: start refuses and stop does nothing instead
 bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 {
+	if (modem == NULL) {
+		return false;
+	}
 	if (task == NULL) {
 		isr_register();
 		if (xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
@@ -448,6 +464,9 @@ bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 // the next start drops any remaining queue contents.
 void hrc_audio_pcm_stop(void)
 {
+	if (modem == NULL) {
+		return;
+	}
 	uint32_t s = hrc_irq_save();	// the meter's interrupt decides on the same state
 	running = false;
 	fifo_settling = false;
