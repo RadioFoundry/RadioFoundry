@@ -177,6 +177,7 @@ const board_t board = {
 	.hw_line = hw_line,
 #if CONFIG_NAND_STORAGE
 	.flash = &nand_store_flash,
+	.flash_range = &nand_store_range,
 #endif
 #if CONFIG_CPS_OPENFW
 	.cps = &cps,
