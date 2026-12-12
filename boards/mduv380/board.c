@@ -101,6 +101,9 @@ const uvf_variant_t uvf_variant = {
 	.vol_min = 26, .vol_break = 308, .vol_max = 2054,
 	.upper = { { 210, 450 }, { 170, 430 } },
 	.cal_k = { { 350, 650, 1250, 1400 }, { 400, 700, 1200, 1350 } },
+	// At the driver's 18 a simplex call stronger than about -30 dBm decoded for a second, then the AGC sank to its lowest
+	// gain for the rest of the call; 10 cured that and lost a call at -77 dBm (hardware-mduv380.md 3.1)
+	.rf_dmr_agc = 14,
 #else
 	.vol_min = 30, .vol_break = 313, .vol_max = 2020,
 	.upper = { { 340, 610 }, { 250, 550 } },

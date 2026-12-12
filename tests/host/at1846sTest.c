@@ -100,6 +100,10 @@ static void test_pure(void)
 	CHECK(at1846s_state_value(AT1846S_BW_25K, AT1846S_STATE_DMR_TX) == 0x60C6);
 	CHECK(at1846s_state_value(AT1846S_BW_12K5, AT1846S_STATE_OFF) == 0x4006);
 
+	CHECK(at1846s_dmr_r32(0) == 0x4490 && at1846s_dmr_r32(18) == 0x4490);
+	CHECK(at1846s_dmr_r32(10) == 0x4290 && at1846s_dmr_r32(14) == 0x4390 && at1846s_dmr_r32(28) == 0x4710);
+	CHECK(at1846s_dmr_r32(64) == 0x4490);	// past the field: the driver's
+
 	CHECK(at1846s_tone_match(0, AT1846S_TONE_NONE));
 	CHECK(!at1846s_tone_match(AT1846S_FLAG_SQ, AT1846S_TONE_CTCSS));
 	CHECK(at1846s_tone_match(AT1846S_FLAG_CTCSS2, AT1846S_TONE_CTCSS));
@@ -178,6 +182,17 @@ static void test_init(void)
 	CHECK(last_write(0x40) == 0x0031 && last_write(0x44) == 0x07EF);	// receive audio 1 dB under full
 	// AGC bits 2:0 clear: 2 or more overloads the start of every simplex burst (hardware-dm1701.md 5.5)
 	CHECK(last_write(0x32) == 0x4490 && (last_write(0x32) & 0x7) == 0);
+	// A board's own target replaces bits 11:6 only, from the next mode change; FM keeps the bandwidth table's 0x32
+	at1846s_set_dmr_agc(&dev, 14);
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR));
+	CHECK(last_write(0x32) == 0x4390);
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_FM));
+	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_25K) && at1846s_set_mode(&dev, AT1846S_MODE_DMR));
+	CHECK(last_write(0x32) == 0x4390);	// after the bandwidth table's 0x7564
+	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_12K5) && at1846s_set_mode(&dev, AT1846S_MODE_DMR));
+	CHECK(last_write(0x32) == 0x4390);	// after the bandwidth table's 0x4495
+	at1846s_set_dmr_agc(&dev, 0);
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR) && last_write(0x32) == 0x4490);
 
 	// Sub-audio
 	CHECK(at1846s_set_rx_tone(&dev, AT1846S_TONE_CTCSS, 1000));

@@ -100,6 +100,27 @@ The 5 W column is reported as PC6 for the VHF/UHF PA switch and PD8 for the back
 dimming of writes BSRR of the backlight pin's port, so on the 10 W radio the DMA target is GPIOC instead
 of GPIOD.
 
+### 3.1 DMR AGC target on the Plus 10 W
+
+The Plus 10 W writes AGC target 14 (`uvf_variant_t.rf_dmr_agc`, reg 0x32 = 0x4390) in DMR, not the driver's 18
+(0x4490, [hardware-dm1701.md](hardware-dm1701.md) 5.5). At 18 a strong simplex call decoded for about a second, then
+nothing to its end: the AT1846S's own level (reg 0x1B) read full scale at the call's start, then fell about 60 dB and
+stayed there while the carrier was still on, under the empty channel's reading between bursts. Voice came back only
+with the next call.
+
+Measured on one radio, simplex from another Plus 10 W indoors, AES voice, a call of 7 to 10 s per cell (voice bursts
+received, lost frames). Levels are the radio's `rssi_dbm`, which follows the AGC: the strong calls peaked at -24 to
+-26 dBm.
+
+| AGC target | 8 W, 3 m | 500 mW, 3 m | 50 mW, another room |
+|---|---|---|---|
+| 18 (0x4490) | about 10 bursts, then the rest lost | 180, 0 lost | 120, 0 lost (and from a DM-32UV: 126, 0 lost) |
+| 10 (0x4290) | 162 and 156, 0 lost | 168, 0 lost | 0, every frame lost |
+| 14 (0x4390) | 132 and 114, 0 lost | not measured | 114 and 108, 0 lost (about -76 dBm) |
+
+No call at 14 had a bad frame or a corrected bit. Not measured yet: sensitivity, the 5 W radios (they keep 18) and a
+sweep of the target on the SDR bench (row 9 of the open items).
+
 Pins those notes list that the DM-1701 spec doesn't (unverified), not used by RadioFoundry today: PB1 AT1846S GPIO0, PB2
 AT1846S GPIO6, PC3 not connected on a stock radio.
 
@@ -362,7 +383,7 @@ there.
 | 6 | Battery divider (40.3) | open: no scale in the images; thresholds are raw counts | compare against a meter |
 | 7 | Volume pot ranges per model | open | read the raw value at both ends |
 | 8 | GPS on PA10 / PA9, 9600 baud; PA9 on non-GPS radios | images: 9600 on the wire, PA9 driven only in the GPS images | G model: sentences arrive; non-G: nothing breaks |
-| 9 | AT1846S DMR AF gain, receive offset and AGC | open: 0x07EF, UHF offset 0 and 0x32 = 0x4490, the DM-1701's values | `test_dmr_audio_rx_deviation`, `test_dmr_audio_rx_offset_wide`, `test_dmr_audio_rx_strong`; `tools/dmr_rx_sweep.py --reg 0:0x44` (`--detune` for offsets) for the window, `--reg 0:0x32 --field 2:0` at -75 to -45 dBm for the AGC |
+| 9 | AT1846S DMR AF gain, receive offset and AGC | open: 0x07EF, UHF offset 0 and 0x32 = 0x4490, the DM-1701's values; the Plus 10 W's AGC target 14 from calls on air only (3.1) | `test_dmr_audio_rx_deviation`, `test_dmr_audio_rx_offset_wide`, `test_dmr_audio_rx_strong`; `tools/dmr_rx_sweep.py --reg 0:0x44` (`--detune` for offsets) for the window, `--reg 0:0x32 --field 2:0` at -75 to -45 dBm for the AGC |
 | 10 | Power fractions and k factors | open; the images' power rows are averaged between points (section 8) | power meter at each level, band edges |
 | 11 | Bootloader entry check and stack rule | open; the application has no entry code | dump the loader (RDP 1 allows the application to read it) |
 | 12 | Codec voice on air | open: bit-identical in the emulator for every build ([codec-mduv380.md](codec-mduv380.md)) | DMR TX and RX through the placed codec |

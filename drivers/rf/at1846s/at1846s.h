@@ -69,6 +69,7 @@ typedef struct {
 	int8_t mode;		// at1846s_mode_t applied, -1 none yet
 	uint8_t state;		// at1846s_state_t last set
 	uint8_t tx_tone;	// at1846s_tone_t of the last at1846s_set_tx_tone()
+	uint8_t dmr_agc;	// DMR AGC target of at1846s_set_dmr_agc(), 0: the driver's
 } at1846s_t;
 
 // --- Pure helpers (no chip access) ---
@@ -78,6 +79,10 @@ uint32_t at1846s_freq_word(uint32_t hz);
 // Reg 0x05 word for a channel (cfg NULL: the normal word). Exact frequencies: a channel 2.5 kHz off a harmonic is
 // a normal one
 uint16_t at1846s_r05(const at1846s_spur_cfg_t *cfg, uint32_t hz);
+// Reg 0x32 in DMR for an AGC target (bits 11:6, 2 dB units; 0 or past the field: the driver's), bits 2:0 clear (5.5)
+#define AT1846S_DMR_AGC_DEFAULT	18u
+#define AT1846S_DMR_AGC_MAX	63u
+uint16_t at1846s_dmr_r32(uint8_t target);
 // Reg 0x30 value for a state at a bandwidth (5.3)
 uint16_t at1846s_state_value(at1846s_bw_t bw, at1846s_state_t state);
 // Reg 0x5B match / unmatch threshold byte for a CTCSS register value (Hz x 100)
@@ -93,6 +98,9 @@ void at1846s_attach(at1846s_t *dev, const at1846s_bus_t *bus);
 // The board's special frequencies for reg 0x05 (NULL: none): after at1846s_attach, which clears them, and before
 // at1846s_init
 void at1846s_set_spurs(at1846s_t *dev, const at1846s_spur_cfg_t *cfg);
+// The board's DMR AGC target (0: the driver's, AT1846S_DMR_AGC_DEFAULT): after at1846s_attach, which clears it. Taken
+// at the next at1846s_set_mode
+void at1846s_set_dmr_agc(at1846s_t *dev, uint8_t target);
 // Cached write: skipped when the cache already holds the value
 bool at1846s_write(at1846s_t *dev, uint8_t page, uint8_t reg, uint16_t val);
 // Always written
