@@ -735,9 +735,17 @@ async function fail(stage, e) {
 // A radio fresh from its original firmware may still hold that firmware's data where RadioFoundry keeps its settings: it then
 // refuses every write (settings-store.md 5). Offer to prepare it; true when the radio can take the write
 async function ensureStorage(c) {
-	if (c.storage?.region === "ours") return true;
+	if (c.storage?.region === "ours" && !c.storage.rangeForeign) return true;
 	c.storage = await c.transport.storage();
 	diag.note("storage region", c.storage);
+	if (c.storage?.region === "ours" && c.storage.rangeForeign) {
+		// the ID database's range holds foreign data: claimed without asking, as the flasher does after an update; until
+		// then the radio offers the database less room
+		const done = await c.transport.claimStorage().catch(() => false);
+		diag.note("storage range claim", { done });
+		c.storage = { region: "ours", rangeForeign: !done };
+		return true;
+	}
 	if (c.storage?.region !== "foreign") return true;
 	const go = await new Promise((resolve) => {
 		let ok = false;

@@ -758,7 +758,8 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 		put32(out + 15, 2u * STORAGE_SECTOR);
 		put32(out + 19, m->calibration_addr);
 		put32(out + 23, m->calibration_size);
-		return 27;
+		out[27] = storage_range_foreign() ? 1u : 0u;	// flags; hosts that predate it read 27 bytes
+		return 28;
 	}
 	case DL_STORAGE_OP_READ: {
 		if (len != 7) {

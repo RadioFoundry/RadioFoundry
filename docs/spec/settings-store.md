@@ -341,11 +341,15 @@ send it:
 
 **A foreign ID database range.** On NAND radios the ID database has a block-mapped range of its own
 ([nand-blocks.md](nand-blocks.md)). Foreign data there leaves the range unmounted, while the region stays ours and every
-write to the region works: `storage.range_foreign=1` in the view. The same claim, by the same op and token, then takes
-the range instead: the housekeeping task erases the blocks the range's mount found foreign, leaves the range's other
-blocks, the range's factory bad blocks and everything outside the range as they are, and mounts the range. The settings
-and the journal are not touched. Only `rfoundry_debug.py storage claim` sends the claim for a range (no `--out` needed:
-nothing is dumped); the web tools claim a foreign region only.
+write to the region works: `storage.range_foreign=1` in the view and bit 0 of `STORAGE INFO`'s flags byte. The same
+claim, by the same op and token, then takes the range instead: the housekeeping task erases the blocks the range's mount
+found foreign, leaves the range's other blocks, the range's factory bad blocks and everything outside the range as they
+are, and mounts the range. The settings and the journal are not touched. A region and a range both foreign take two
+claims, the region's first (the range reads as ours until the region is). Clients poll INFO until the claim is no
+longer pending, then read the flag. Three send it, without asking and without a message: the web radio programming
+utility after an install or update (when it checks the radio) and after it claims the region, the Codeplug Editor before
+a write, and `rfoundry_debug.py storage claim` (no `--out` needed: nothing is dumped). A build from before the flags
+byte reports no range, so the web tools leave it alone; an older web tool ignores the byte.
 
 ## 6. Testing
 
@@ -358,6 +362,7 @@ nothing is dumped); the web tools claim a foreign region only.
 | `tests/hil/test_cps.py` `test_settings_saved` | on the radio: a channel change is saved within 2 s (the debug link's `storage` view section, `debuglink.md` 3.7) |
 | `settingsTest.c` `test_foreign` | another firmware's bytes in the ring / J0 / J1: foreign, no flash operation at all, writes refused, RAM defaults, the read window's limits; claim erases and saves; junk beside our record, our J0 header beside junk, a cut inside a journal rewrite after the mark, a cut inside the first mark: ours |
 | `settingsTest.c` `test_range_claim` | a flash with a foreign range: the region ours and writable, `storage.range_foreign`; the claim calls `board.flash_range` once, pending until it ends, and leaves the settings as they were |
+| `site/tests/flasher.test.mjs`, `codeplug.test.mjs` | the web tools: a foreign range read from INFO's flags byte and claimed after the region, none from a build without the byte |
 | `cpsTest.c` `test_foreign` | a foreign region: reads answered, `X 1` and codeplug edits refused, flash unchanged; after a claim, CPS writes work |
 | `tests/hil/test_cps.py` `test_storage_region` | on the radio: the region state matches the view, reads inside the window work and outside it are refused (skips with instructions when foreign) |
 | `tests/hil/test_cps.py` `test_settings_survive_restart` | opt-in `--allow-reboot`: the channel position survives a restart |

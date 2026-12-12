@@ -650,11 +650,13 @@ class DebugLink:
         return bytes(r[4:])
 
     def storage_info(self):
-        """STORAGE INFO: region state and the (address, size) of the settings ring, journal, calibration copy"""
+        """STORAGE INFO: region state, the (address, size) of the settings ring, journal, calibration copy, and whether
+        the ID database range holds foreign data (a flags byte older builds don't send)"""
         _, r = self.request(STORAGE, bytes([STORAGE_OP_INFO]))
         region, pending = r[0], r[1]
         sa, ss, ja, js, ca, cs = struct.unpack_from("<6I", r, 2)
         return {"region": REGIONS.get(region, str(region)), "claim_pending": bool(pending),
+                "range_foreign": len(r) > 26 and bool(r[26] & 1),
                 "ranges": {"settings": (sa, ss), "journal": (ja, js), "calibration": (ca, cs)}}
 
     # ── audio probe (CONFIG_AUDIO_PROBE, docs/spec/debuglink.md 3.14) ──
@@ -2774,13 +2776,14 @@ def cmd_storage(link, a):
     info = link.storage_info()
     # claim: the region, else a range of the flash kept unmounted for foreign data (the NAND ID database range,
     # settings-store.md 5), which the debug link can't read: nothing of it goes in the dump, so no --out
-    rng = (a.op == "claim" and info["region"] == "ours" and
-           link.view_section("storage")[2].get("storage.range_foreign") == "1")
+    rng = a.op == "claim" and info["region"] == "ours" and info["range_foreign"]
     if a.op != "info" and not rng and not a.out:
         print("rfoundry_debug: storage dump and claim need --out DIR (outside any git tree)", file=sys.stderr)
         return 2
     if a.op == "info":
         print(f"region   {info['region']}{' (claim pending)' if info['claim_pending'] else ''}")
+        if info["range_foreign"]:
+            print("range    foreign (the ID database range: `storage claim` takes it)")
         for name, (addr, size) in info["ranges"].items():
             print(f"{name:<11}0x{addr:06X} + 0x{size:X}")
         return 0
@@ -2805,9 +2808,9 @@ def cmd_storage(link, a):
     while time.monotonic() < end:
         time.sleep(0.5)
         if rng:
-            kv = link.view_section("storage")[2]
-            if kv.get("storage.claim_pending") == "0":
-                if kv.get("storage.range_foreign") == "0":
+            now = link.storage_info()
+            if not now["claim_pending"]:
+                if not now["range_foreign"]:
                     print("range    ours")
                     return 0
                 print("rfoundry_debug: the range still holds foreign data (see `log`)", file=sys.stderr)
