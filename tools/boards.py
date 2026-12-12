@@ -94,7 +94,7 @@ RFOUNDRY_JSON = "tools/rfoundry/rfoundry/registry.json"	# the flashing tools' vi
 # (docs/spec/cps-fast.md)
 FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_eeprom", "openfw_flash", "openfw_end",
                     "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
-                    "voice_addr", "voice_size", "satellite_addr", "satellite_size")
+                    "satellite_addr", "satellite_size")
 OPENFW_FLASH_OFFSET = 0x20000
 # The DMR ID database's room (core/codeplug/dmr_iddb.c, docs/spec/iddb-compact.md 2): area 1, 256 KB at this offset in
 # the open-firmware flash image, then area 2 from its offset up to openfw_end. A board's room is at least half its data
@@ -613,20 +613,6 @@ def flash_map(board_dir):
     return out
 
 
-def voice_area_problems(areas, fm):
-    """Why a flash map's voice prompts area can't serve (docs/spec/voice-prompts.md 5): over another area, below the
-    open-firmware image (the fast codeplug protocol addresses it from there), or off the 4 KB blocks"""
-    lo, n = fm.get("voice_addr", 0), fm.get("voice_size", 0)
-    if n == 0:
-        return []
-    out = ["overlaps the %s area" % name for a, e, name in areas if name != "voice prompts" and a < lo + n and lo < e]
-    if lo < fm.get("openfw_eeprom", 0):
-        out.append("below openfw_eeprom, where the fast codeplug protocol can't reach it")
-    if lo % DATA_SECTOR or n % DATA_SECTOR:
-        out.append("not whole 4 KB blocks")
-    return out
-
-
 def write_floor(board_dir):
     """The data flash's write floor a board gives its driver (hrc_flash_cfg_t .write_floor: below it the firmware only
     reads, the radio's own data), 0 without one."""
@@ -971,7 +957,6 @@ class Board:
                             ("calibration", m.get("calibration_addr", 0), m.get("calibration_size", 0)),
                             ("native codeplug", m.get("native_addr", 0), m.get("native_size", 0)),
                             ("staging", m.get("staging_addr", 0), m.get("staging_size", 0)),
-                            ("voice prompts", m.get("voice_addr", 0), m.get("voice_size", 0)),
                             ("satellite data", m.get("satellite_addr", 0), m.get("satellite_size", 0))):
             if n > 0:
                 out.append((lo, lo + n, name))
@@ -1558,8 +1543,6 @@ def check(root=ROOT):
             if built != (fm["openfw_eeprom"], fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET)):
                 bad("board.mk CODEPLUG_OPENFW_EEPROM_BASE / _FLASH_BASE (0x%X, 0x%X; 0 and 0x20000 when not set) aren't "
                     "the flash map's openfw_eeprom / openfw_flash" % built)
-            for why in voice_area_problems(b.map_areas(), fm):
-                bad("hal_flash_map_t voice area: " + why)
             mem = b.memories()
             why = iddb_room_problem(iddb_room(fm), (mem.get("nand") or mem.get("data") or (0,))[0],
                                     d.get("iddb_small"))
@@ -2289,15 +2272,6 @@ def self_test():
        "radio's own data)"] and write_test_problems(0x71E000, False, 0x1000000, areas, prot, 0x700000,
                                                       size=0x2000) == [],
        "write_test: not below the board's write floor")
-    vareas = [(0x700000, 0x710000, "open-firmware EEPROM image"), (0xF00000, 0xF40000, "staging"),
-              (0xF40000, 0xFE0000, "voice prompts")]
-    ok(voice_area_problems(vareas, {"openfw_eeprom": 0x700000, "voice_addr": 0xF40000, "voice_size": 0xA0000}) == []
-       and voice_area_problems([], {}) == [], "voice_area_problems: a clear area, and none")
-    ok(voice_area_problems(vareas[:2] + [(0xF3F000, 0xF50000, "voice prompts")],
-                           {"openfw_eeprom": 0x700000, "voice_addr": 0xF3F000, "voice_size": 0x11000})
-       == ["overlaps the staging area"], "voice_area_problems: over the staging area")
-    ok(len(voice_area_problems([], {"openfw_eeprom": 0x700000, "voice_addr": 0x600000, "voice_size": 0x800})) == 2,
-       "voice_area_problems: below the image, and not whole blocks")
     ok(openfw_bases("-DX=1 -DCODEPLUG_OPENFW_EEPROM_BASE=0x700000u -DCODEPLUG_OPENFW_FLASH_BASE=0x720000u") ==
        (0x700000, 0x720000) and openfw_bases("-DX=1") == (0, 0x20000) and openfw_bases(None) == (0, 0x20000),
        "openfw_bases: board.mk's, else the STM32 defaults")

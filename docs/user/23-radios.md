@@ -191,7 +191,7 @@ Follow [Installing](02-installing.md) with these values:
 | P1, P2 | The two front function keys | **Previous zone**, **Next zone** |
 | SK1 | The top side key, above **PTT** | **Monitor**. Held with **PTT** at power-on, it starts the bootloader |
 | SK2 | The side key below **PTT** | **A/B**: press to switch A / B in dual watch, hold for dual watch on or off. The talk target picker is on hold **#** |
-| SK3 | The lowest side key | **Power level**. Press: the next power level. Hold 1.5 s: emergency. A build without emergency gives the hold to Speak status ([Voice prompts](17-settings.md#voice-prompts)) |
+| SK3 | The lowest side key | **Power level**. Press: the next power level. Hold 1.5 s: emergency. A build without emergency says "Voice prompts: not in this build" on a hold |
 | **PTT** | | **PTT** |
 | Channel knob | | Channel knob |
 
@@ -1125,8 +1125,7 @@ Tested on one DM-1702, through a duplex hotspot and against an SDR where RF is i
 | Programming | Codeplug reads and writes through `tools/cps_client.py` |
 | Installing | Update mode through rfoundry; updates through the flash stub (`--route stub`) |
 | USB network | The switch to network mode, an address from the computer, the status page and the debug link over UDP |
-| VOX | Keys on the voice, not on key presses or beeps (the level from the microphone's digital audio) |
-| Voice prompts | A phrase pack written with `tools/voice_pack.py`; channel, zone and VFO changes and Speak status spoken, PTT stops a sentence |
+| VOX | Keys on the voice (the level from the microphone's digital audio) |
 
 Not tested yet: DMR through a repeater.
 

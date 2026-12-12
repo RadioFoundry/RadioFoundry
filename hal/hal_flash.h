@@ -33,10 +33,6 @@ typedef struct {
 	// docs/spec/tftp.md 4): outside every area above, never written by the open-firmware CPS. 0 size: no staged writes
 	uint32_t staging_addr;
 	uint32_t staging_size;
-	// The voice prompts' phrase pack (docs/spec/voice-prompts.md 1), written whole by tools/voice_pack.py over the fast
-	// codeplug protocol at its offset from openfw_eeprom (so it lies above that). 0 size: no voice prompts
-	uint32_t voice_addr;
-	uint32_t voice_size;
 	// Satellite TLE data (docs/spec/satellite.md): separate from update staging so TFTP and CPS-fast never share it
 	uint32_t satellite_addr;
 	uint32_t satellite_size;
@@ -63,7 +59,6 @@ static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t eras
 		m->calibration_size != 0u ? m->calibration_addr + m->calibration_size : 0u,
 		m->native_size != 0u ? m->native_addr + m->native_size : 0u,
 		m->staging_size != 0u ? m->staging_addr + m->staging_size : 0u,
-		m->voice_size != 0u ? m->voice_addr + m->voice_size : 0u,
 		m->satellite_size != 0u ? m->satellite_addr + m->satellite_size : 0u,
 	};
 	uint32_t end = 0;

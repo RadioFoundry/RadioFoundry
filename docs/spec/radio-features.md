@@ -289,12 +289,8 @@ The board maps the hook to its chip; the core owns the timing. The screen shows 
 
 On FM channels (all, or those with the codeplug VOX flag) the microphone level (`mic_level()`, 0-100 logarithmic) at
 or above `100 - 8 x vox_level` for 2 polls (50 ms) keys up; below it for `vox_tail_ms` unkeys (with the roger beep
-if on). Received audio, MONITOR, and 500 ms after a reception never key VOX (the speaker into the microphone). Nor
-does anything within `RADIO_VOX_SOUND_GUARD_MS` (1 s) of a key going down or up, a key press, or a beep or spoken
-sentence ending: the key's click is next to the microphone, the speaker reaches it. The input task notes each key edge
-(`radio_note_key`: a time the radio task takes at its next poll, not a request); every key press asks for its beep
-(`RREQ_BEEP`), sounding or not, so it counts with key beeps off too; a beep or sentence counts while `beep_busy()`. The
-guard only holds off a key-up: a transmission VOX keyed goes on through a key press. PTT works as usual and wins. The level comes from the board's `board.power->mic_level` hook; a board without it has no
+if on). Received audio, MONITOR, and 500 ms after a reception never key VOX (the speaker into the microphone). PTT
+works as usual and wins. The level comes from the board's `board.power->mic_level` hook; a board without it has no
 VOX. Boards put their reading on the hal's scale with `miclevel_log()` in `drivers/audio/miclevel/miclevel.h` (100 / 12
 steps per bit, about 0.72 dB per step), so a threshold `100 - 8 x vox_level` sits `(8 x vox_level) x 0.72` dB below
 the top of the scale: about 6 dB at sensitivity 1, 29 dB at 5, 58 dB at 10.
@@ -385,8 +381,6 @@ ahead of the codec, so the setting leaves VOX alone. Without
 ### 3.7 DTMF transmit (CONFIG_DTMF)
 
 Touch tones on FM while PTT is held (#54, step 1: manual digits). Stored DTMF codes and DTMF decode are not built.
-A transmission VOX keyed (3.4) sends none: `dtmf_ready` stays clear, so the keys stay the UI's (hands-free, a key
-pressed then is rarely meant as a tone).
 
 **Keys.** With PTT held on an FM channel, 0-9, \* and # (the QUICK and CONTEXT keys on keypad radios) send their DTMF
 pair for as long as the key is held. A key map entry names its digit (`keymap_entry_t.dtmf`); a digit key's is its

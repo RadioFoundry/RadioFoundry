@@ -30,8 +30,6 @@ static const hal_flash_map_t map = {
 	.native_size = 0x100000u,
 	.staging_addr = AREA_BASE + 0x220000u,		// docs/spec/tftp.md 4
 	.staging_size = 0x040000u,
-	.voice_addr = AREA_BASE + 0x260000u,		// docs/spec/voice-prompts.md: to the end of the 16 MB chip
-	.voice_size = 0x0A0000u,
 	// docs/spec/satellite.md: three sectors in the gap between the journal and the open-firmware flash image
 	.satellite_addr = CONFIG_SATELLITE_TLE ? 0xD1C000u : 0u,	// AREA_BASE + 0x01C000
 	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,

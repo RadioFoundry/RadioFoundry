@@ -235,9 +235,6 @@ CONFIG_BEEP ?= y
 # signaling tones: Settings > Signaling tones, a chain of up to ten tones for the start of a transmission, its end and a
 # reception's end, on the speaker, on air or both, in DMR and FM (docs/spec/radio-features.md 4.3; needs BEEP)
 CONFIG_SIG_TONES ?= $(CONFIG_BEEP)
-# voice prompts: sentences spoken from a phrase pack in the data flash, on a board whose flash map has a voice area
-# (docs/spec/voice-prompts.md; needs BEEP). About 0.7 KB RAM. On for radios with a voice area (their config.mk)
-CONFIG_VOICE_PROMPTS ?= n
 # FM transmit tones: roger beep and the 1750 Hz repeater access burst (needs FM)
 CONFIG_FM_TX_TONES ?= $(CONFIG_FM)
 # DTMF transmit: keypad digits send touch tones while PTT is held on FM (needs FM; docs/spec/radio-features.md 3.7)
@@ -544,11 +541,6 @@ endif
 ifneq ($(call feature_on,SIG_TONES),)
   ifeq ($(call feature_on,BEEP),)
     $(error CONFIG_SIG_TONES=y needs CONFIG_BEEP=y)
-  endif
-endif
-ifneq ($(call feature_on,VOICE_PROMPTS),)
-  ifeq ($(call feature_on,BEEP),)
-    $(error CONFIG_VOICE_PROMPTS=y needs CONFIG_BEEP=y)
   endif
 endif
 $(foreach f,FM_TX_TONES DTMF VOX BATTERY_SAVE AM_RX APRS_AFSK,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,FM),,x)),$(error CONFIG_$(f)=y needs CONFIG_FM=y)))

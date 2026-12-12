@@ -23,12 +23,6 @@
    "source": "docs/testing/dm1702-bringup.md",
    "note": "by hand: every keypad key, SK1 and SK2 registered; PTT reads as a key and doesn't transmit (every band is receive only); backlight and the two-color LED seen (hardware-dm1702.md 7, 14.5)"
   },
-  "voice_prompts": {
-   "result": "pass",
-   "commit": "2be841cf",
-   "source": "docs/testing/dm1702-bringup.md",
-   "note": "a pack from Windows SAPI (38 phrases, 75 KB) written over the fast CPS protocol and opened (voice.pack=1, why=0); \"voice prompts on\", channel, zone and VFO changes and Speak status spoken, a scan's stops not, PTT stopped a sentence (the owner)"
-  },
   "gps": {
    "result": "pass",
    "commit": "b39883ba",

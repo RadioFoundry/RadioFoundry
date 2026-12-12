@@ -9,7 +9,6 @@
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
-#include "ui_speak.h"
 #include "ui_screens.h"
 #include "aprs/aprs_fmt.h"
 #include "font.h"
@@ -257,8 +256,7 @@ static void act_item(uint16_t i, ui_item_t *it)
 		break;
 	case A_SPEAK:
 		sb_str(&b, TR(ACT_ROW_SPEAK_STATUS, "Speak status"));
-		if (ui_speak_why_not(true) != NULL)
-			it->flags |= UI_ITEM_DIM;
+		it->flags |= UI_ITEM_DIM;
 		break;
 	case A_SAVE_CHANNEL:
 		sb_str(&b, TR(ACT_ROW_SAVE_TO_CHANNEL, "Save to channel"));
@@ -367,14 +365,9 @@ static void act_select(uint16_t i, bool hold)
 		ui_toast(ui_target.saved ? TR(ACT_TOAST_ALREADY_IN_CONTACTS, "Already in your contacts") :
 			TR(ACT_TOAST_ADD_CONTACTS_IN_QDMR, "Add contacts in qdmr"));
 		break;
-	case A_SPEAK: {
-		const char *why = ui_speak_why_not(true);
-		if (why != NULL)
-			ui_toast(why);
-		else
-			ui_speak_status(ui_view());
+	case A_SPEAK:
+		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
 		break;
-	}
 	case A_SAVE_CHANNEL:
 		if (ui_try_save_channel())
 			ui_go_home();
@@ -7564,7 +7557,7 @@ static const char *set_why_not(const set_item_t *s)
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
 	switch (s->id) {
 	case UI_SET_VOICE_PROMPTS:
-		return ui_speak_why_not(false);
+		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
 	case UI_SET_TALK_PERMIT:
 		return CONFIG_DMR && CONFIG_BEEP ? NULL :
 			TR(WHY_PERMIT_TONE_NOT_IN_BUILD, "Talk permit tone: not in this build");
