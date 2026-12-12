@@ -54,7 +54,7 @@ codeplug is backed up first and put back, and checked, at the end of every run.
 
 1. **Build and flash a bench build**: `make BOARD=<b> CONFIG_SCAN_BENCH=y`. It adds the bench hooks: the stop's times
    set live over the debug link (SCAN op 20, timing) and the view keys the tool reads, on the radio's own clock. A
-   stock build has none of them.
+   default build has none of them.
 2. **Run the search**:
 
    ```
@@ -62,10 +62,11 @@ codeplug is backed up first and put back, and checked, at the end of every run.
        --max-minutes 300 --out <dir>
    ```
 
-   It writes a bench zone over the bench's span of the radio's band, a few channels of each mode the radio has
-   (`--modes`; `--freqs` picks the frequencies), and checks each frequency is clear with the bench silent. Each
-   channel is then checked parked with a call. A channel that fails there, or stops the scan on the wrong channel,
-   is moved to a clear frequency nearby and the run starts again. Then:
+   It writes a bench zone on the rig's transmit frequencies (`tx_mhz`, read as the HIL reads it: `--tx-mhz`,
+   `$RFOUNDRY_HIL_TX_MHZ` or the rig's file) in the bench's span of the radio's band, a few channels of each mode the
+   radio has (`--modes`; `--freqs` picks some of them), and checks each frequency is clear with the bench silent.
+   Each channel is then checked parked with a call. A channel that fails there, or stops the scan on the wrong
+   channel, is moved to another clear transmit frequency and the run starts again. Then:
 
    - **Baseline**: every mode at the defaults. A mode that misses there is slower than the defaults assume: its probe
      may climb above the default.
@@ -85,7 +86,7 @@ codeplug is backed up first and put back, and checked, at the end of every run.
    instance). A recommendation equal to the default is left out.
 5. **Soak them**: on the bench build, `scan_tune.py ... --check` runs the board's values and the defaults on the same
    image, the same channels and calls: the comparison for the pull request.
-6. **Confirm on a stock build**: `make BOARD=<b>`, flashed, then the HIL test:
+6. **Confirm on a default build**: `make BOARD=<b>`, flashed, then the HIL test:
 
    ```
    python3 -m pytest tests/hil -k test_scan_timing --allow-rf --allow-codeplug-write --bench-api <host> \
@@ -95,7 +96,7 @@ codeplug is backed up first and put back, and checked, at the end of every run.
    The zone's channels are the rig's transmit frequencies (`--tx-mhz`, or `tx_mhz` in the rig's file) in the bench's
    span, the clear ones: at least one per mode, three each for a fair check.
 
-   On a stock build the scan is watched from `zone_pos` and `scan_phase` on the host's clock: catches, wrong stops
+   On a default build the scan is watched from `zone_pos` and `scan_phase` on the host's clock: catches, wrong stops
    and first visits are exact, the trip is to a poll (10 to 20 ms) and the stop rate is a lower bound.
 
 ## The pull request

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """The board's scan timing against the SDR bench (radio-features.md 2, docs/dev/scan-timing.md): a zone of every mode
 the radio has, a call keyed on each channel in turn while it scans. Every call is caught on its own channel, three in
-four on the scan's first visit, and the silent bench stops nothing. Runs on a stock build (the board's values, timed on
+four on the scan's first visit, and the silent bench stops nothing. Runs on a default build (the board's values, timed on
 the host's clock) and on a bench build (CONFIG_SCAN_BENCH: the radio's clock, and each channel checked parked first).
 The sweep that finds the values is tools/bench/scan_tune.py; this checks them.
 
@@ -58,7 +58,7 @@ def test_scan_timing(radio, sdr_bench, backup_dir, pytestconfig):
             modes = [m for m in modes if m not in sb.STORED]
         # The zone's channels are the rig's transmit frequencies (tx_mhz) in the bench's span, the clear ones
         tx = [round(f * 1e6) for f in pytestconfig.getoption("tx_mhz") or [] if span[0] <= f <= span[1]]
-        hzs, _ = sb.clear_frequencies(radio, sb.alternate(h / 1e6 for h in tx), say=lambda *a: None)
+        hzs, _ = sb.clear_frequencies(radio, sb.alternate(h / 1e6 for h in tx), allowed=tx, say=lambda *a: None)
         if len(hzs) < len(modes):
             skip("opt_in", f"{len(hzs)} clear transmit frequencies (--tx-mhz) in the bench's span "
                            f"{span[0]:g}-{span[1]:g} MHz; the zone needs one per mode ({len(modes)}), three each "

@@ -46,10 +46,10 @@ def open_below(level):
 # ── test zones in the codeplug image ────────────────────────────────────
 
 def free_channels(img, n, top=False):
-    """n channel numbers with no record, the lowest first (top: from the top of bank 0 down, clear of a codeplug's
-    own channels)"""
+    """n channel numbers with no record, the lowest first (top: the highest free ones, every bank searched from the
+    top down, clear of a codeplug's own channels)"""
     if top:
-        out = sorted(k for k in range(cps_client.CHANNELS_PER_BANK, 0, -1) if cps_client.decode_channel(img, k) is None)
+        out = sorted(k for k in range(8 * cps_client.CHANNELS_PER_BANK, 0, -1) if cps_client.decode_channel(img, k) is None)
         out = out[-n:] if len(out) >= n else out
     else:
         out = [k for k in range(1, 8 * cps_client.CHANNELS_PER_BANK + 1) if cps_client.decode_channel(img, k) is None]
@@ -119,19 +119,6 @@ def bcd_tone(hz):
     return int(f"{round(hz * 10):04d}", 16)
 
 
-def band_plan(lo_mhz, hi_mhz, n, step_hz=12500):
-    """n frequencies (Hz) alternating between the band's low and high halves, 1 MHz in from either end"""
-    mid = (lo_mhz + hi_mhz) / 2
-    per = (n + 1) // 2
-
-    def spread(a, b, k):
-        return [a + (b - a) * i / max(k - 1, 1) for i in range(k)]
-    lows = spread(lo_mhz + 1, mid - 1, per)
-    highs = spread(mid + 1, hi_mhz - 1, n - per)
-    out = [x for pair in itertools.zip_longest(lows, highs) for x in pair if x is not None]
-    return [round(f * 1e6 / step_hz) * step_hz for f in out]
-
-
 def repeater_input(hz, lo_hz, hi_hz):
     """A duplex channel's TX: 5 MHz from its RX, toward the band's other half"""
     return hz + 5_000_000 if hz < (lo_hz + hi_hz) / 2 else hz - 5_000_000
@@ -181,7 +168,7 @@ def has_bench_view(radio):
 def set_levers(radio, values):
     """The live levers (ms; a lever left out, or 0, is the board's own)"""
     if not any(values.values()) and not has_bench_view(radio):
-        return                      # a stock build runs on the board's own
+        return                      # a default build runs on the board's own
     radio.link.scan_timing(None)
     for k, name in enumerate(LEVERS):
         if values.get(name):
@@ -206,9 +193,9 @@ class Watcher(threading.Thread):
     def __init__(self, radio):
         super().__init__(daemon=True)
         self.radio = radio
-        # A stock build (no bench keys): the scan's position and phase from the view, timed on the host's clock (to a
+        # A default build (no bench keys): the scan's position and phase from the view, timed on the host's clock (to a
         # poll), stops counted as the positions seen change (some missed at short dwells: a lower bound)
-        self.stock = not has_bench_view(radio)
+        self.default_build = not has_bench_view(radio)
         self._seen, self._since, self._steps, self._holds = None, 0, 0, 0
         self.events = []            # (pos, phase, since_ms, seen_ms)
         self.latest = None          # (pos, phase, since_ms, now_ms, steps, holds)
@@ -220,15 +207,15 @@ class Watcher(threading.Thread):
         self.lock = threading.Lock()
 
     def read(self):
-        if self.stock:
-            return self._read_stock()
+        if self.default_build:
+            return self._read_default_build()
         x = self.radio.link.view(["channel"])
         self.rx_ms = as_int(x.get("bench.rx_ms"), 0)
         b = [as_int(v, 0) for v in (x.get("scan.bench") or "0,0,0,0,0,0").split(",")]
         phase = SCAN_PHASES[b[2]] if b[2] < len(SCAN_PHASES) else str(b[2])
         return b[5], phase, b[3], b[4], as_int(x.get("scan.steps"), 0), b[0]
 
-    def _read_stock(self):
+    def _read_default_build(self):
         x = self.radio.link.view(["core", "features"])     # zone_pos; scan_phase
         now = round(time.monotonic() * 1000)
         pos, phase = as_int(x.get("zone_pos"), 0), x.get("scan_phase") or "listen"
@@ -741,17 +728,19 @@ def quiet_levels(radio, hzs, reads=15):
     return out
 
 
-def move_frequencies(radio, hzs, bad, avoid=(), say=print):
+def move_frequencies(radio, hzs, bad, avoid=(), allowed=None, say=print):
     """hzs with each one in bad moved by SHIFTS_HZ to the nearest clear one (the bench silent, no stronger than the
-    median of hzs), never to one in avoid; none clear: dropped"""
+    median of hzs), never to one in avoid; none clear: dropped. allowed: the only frequencies a move may go to (a
+    rig's transmit list), the nearest first"""
     floor = statistics.median(quiet_levels(radio, hzs).values())
     used, out = set(hzs) | set(avoid), []
     for hz in hzs:
         if hz not in bad:
             out.append(hz)
             continue
-        alt = next((hz + d for d in SHIFTS_HZ if hz + d not in used and
-                    quiet_levels(radio, [hz + d])[hz + d] <= floor + BUSY_DB), None)
+        tries = ([a for a in sorted(allowed, key=lambda a: abs(a - hz)) if a not in used] if allowed is not None else
+                 [hz + d for d in SHIFTS_HZ if hz + d not in used])
+        alt = next((a for a in tries if quiet_levels(radio, [a])[a] <= floor + BUSY_DB), None)
         say(f"  {hz / 1e6:.4f} -> " + (f"{alt / 1e6:.4f}" if alt else "no clear frequency near it, left out"))
         if alt:
             out.append(alt)

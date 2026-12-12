@@ -6,11 +6,11 @@ scan_tune: recommend a radio's scan settings, lever by lever, against the SDR be
 tests/hil/test_scan_timing.py: the same zone, squelch, watch and calls (tests/hil/scan_bench.py), with the stop's
 times set live. Needs a bench build (CONFIG_SCAN_BENCH): docs/dev/scan-timing.md has the steps for a board.
 
-    scan_tune.py --allow-rf --bench-api ADDR [--band 440:450] [--channels 10] [--modes fm,ctcss,dmr,dmr_rpt,p25,nxdn]
+    scan_tune.py --allow-rf --bench-api ADDR [--tx-mhz MHz,...] [--band 440:450] [--channels 10] [--modes fm,ctcss,dmr,dmr_rpt,p25,nxdn]
                  [--reps 3] [--check] [--set dwell=100,150 ...] [--park] [--no-descend] [--out DIR]
 
-1. Backs the codeplug up and writes the bench zone (scan_bench.make_bench_zone) over --band, or the part of the radio's
-   band the bench transmits on. Restores the codeplug, the squelch and the scan settings at the end.
+1. Backs the codeplug up and writes the bench zone (scan_bench.make_bench_zone) on the rig's transmit frequencies
+   (tx_mhz, as the HIL) within --band, or the part of the radio's band the bench transmits on. Restores the codeplug, the squelch and the scan settings at the end.
 2. The squelch: the loosest level shut on the band's noise, read on every FM channel (the strictest of them), set for
    the run as test_scan_every_mode does. Recommended as the board's least default squelch.
 3. --park: each channel's decode time with no scan, the floor under any scan's latency.
@@ -190,6 +190,23 @@ def hardened(max_minutes):
     signal.alarm(int(max_minutes * 60))
 
 
+def rig_tx_mhz(args):
+    """The rig's transmit frequencies, MHz, from where the HIL takes them (tests/hil/hil_config.py): --tx-mhz, else
+    $RFOUNDRY_HIL_TX_MHZ, else tx_mhz in the rig's file ([board.<id>] before its top level)"""
+    v = args.tx_mhz or os.environ.get("RFOUNDRY_HIL_TX_MHZ")
+    if not v:
+        path = args.hil_config or os.environ.get("RFOUNDRY_HIL_CONFIG") or "~/.config/rfoundry/hil.toml"
+        path = os.path.expanduser(path)
+        if path == "none" or not os.path.exists(path):
+            return []
+        import tomllib
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+        v = data.get("board", {}).get(args.hil_board or "", {}).get("tx_mhz", data.get("tx_mhz", []))
+    items = v if isinstance(v, (list, tuple)) else str(v).replace(",", " ").split()
+    return [float(x) for x in items]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--allow-rf", action="store_true", help="the bench transmits (required)")
@@ -197,8 +214,14 @@ def main(argv=None):
     ap.add_argument("--power-dbm", type=float, default=-10.0, help="the bench's level at its antenna")
     ap.add_argument("--radio-port", default=None)
     ap.add_argument("--band", default=None, help="MHz lo:hi (default: where the bench and the radio overlap)")
-    ap.add_argument("--freqs", default=None, help="MHz,MHz,... (one channel each, alternated low and high) "
-                                                  "instead of a plan over --band")
+    ap.add_argument("--freqs", default=None, help="MHz,MHz,... (one channel each, alternated low and high), each one "
+                                                  "of the rig's transmit frequencies, instead of all of them")
+    ap.add_argument("--tx-mhz", default=None, help="MHz,MHz,...: where the bench may transmit (default "
+                                                   "$RFOUNDRY_HIL_TX_MHZ, else tx_mhz in the rig's file, as the HIL)")
+    ap.add_argument("--hil-config", default=None, help="the rig's file (default $RFOUNDRY_HIL_CONFIG, else "
+                                                       "~/.config/rfoundry/hil.toml)")
+    ap.add_argument("--hil-board", default=os.environ.get("RFOUNDRY_HIL_BOARD"),
+                    help="the [board.<id>] table in the rig's file whose tx_mhz applies (default $RFOUNDRY_HIL_BOARD)")
     ap.add_argument("--channels", type=int, default=10, help="two of each mode by default")
     ap.add_argument("--modes", default=",".join(sb.MODES), help="in turn over the channels (P25, NXDN when built)")
     ap.add_argument("--test-modes", default=None, help="key only these modes' channels (default: all the zone's)")
@@ -246,8 +269,8 @@ def run_tool(args):
         sys.exit("built without CONFIG_SCAN")
     if not sb.has_bench_view(radio):
         if not args.check or args.set:
-            sys.exit("a stock build (no scan bench keys): only --check runs on it; flash a bench build to search")
-        print("a stock build: the board's own times only, timed on the host's clock")
+            sys.exit("a default build (no scan bench keys): only --check runs on it; flash a bench build to search")
+        print("a default build: the board's own times only, timed on the host's clock")
     bench = SdrBench(allow_rf=True, api=args.bench_api, lease_max=1800, wait_max=120)
     bench.power_dbm = args.power_dbm
     span = tuple(float(x) for x in args.band.split(":")) if args.band else sb.bench_span(radio, bench)
@@ -271,11 +294,22 @@ def run_tool(args):
         # one (codeplug-settings.md 6). A radio with no area yet gets one by writing a valid area with no entries
         print(f"no {', '.join(stored)}: the codeplug settings area isn't valid, so a channel tag couldn't be removed")
         modes = [m for m in modes if m not in sb.STORED]
-    hzs = (sb.alternate(float(f) for f in args.freqs.split(",")) if args.freqs else
-           sb.band_plan(span[0], span[1], args.channels))
+    # The zone's channels are the rig's transmit frequencies in the bench's span, as test_scan_timing plans them: the
+    # bench refuses any other, and a busy one moves only to another of them
+    tx = [round(f * 1e6) for f in rig_tx_mhz(args) if span[0] <= f <= span[1]]
+    if not tx:
+        sys.exit(f"no transmit frequency (--tx-mhz, $RFOUNDRY_HIL_TX_MHZ or tx_mhz in the rig's file) in the bench's "
+                 f"span {span[0]:g}-{span[1]:g} MHz")
+    if args.freqs:
+        hzs = sb.alternate(float(f) for f in args.freqs.split(","))
+        off = [h for h in hzs if h not in tx]
+        if off:
+            sys.exit("not the rig's transmit frequencies: " + ", ".join(f"{h / 1e6:.4f}" for h in off))
+    else:
+        hzs = sb.alternate(h / 1e6 for h in tx)[:args.channels]
     if not args.keep_freqs:
         print("clear frequencies, the bench silent:")
-        hzs, _ = sb.clear_frequencies(radio, hzs)
+        hzs, _ = sb.clear_frequencies(radio, hzs, allowed=tx)
         if len(hzs) < len(modes):
             sys.exit(f"{len(hzs)} clear frequencies, {len(modes)} modes")
     bad = set()
@@ -288,7 +322,7 @@ def run_tool(args):
                 sys.exit("channels still miss calls at Default: " + ", ".join(f"{h / 1e6:.4f}" for h in e.missed))
             print("failed parked or missed at Default, moving: " +
                   ", ".join(f"{h / 1e6:.4f}" for h in sorted(e.missed)))
-            hzs = sb.move_frequencies(radio, hzs, e.missed, avoid=bad)
+            hzs = sb.move_frequencies(radio, hzs, e.missed, avoid=bad, allowed=tx)
 
 
 REPLANS = 2
@@ -350,7 +384,7 @@ def zone_run(args, radio, bench, probe, regions, hzs, modes):
                     levers = dict(zip(lists, combo))
                     run.timing(label_of(levers), tested, args.reps, levers=levers, trace=args.trace)
                 if not args.no_gate and not sb.has_bench_view(radio):
-                    print("a stock build: no parked check (it reads when the radio began to hear, a bench key)")
+                    print("a default build: no parked check (it reads when the radio began to hear, a bench key)")
                 elif not args.no_gate:
                     print("channels, parked:")
                     bad = run.gate(tested, sql)
