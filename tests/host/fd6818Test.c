@@ -495,6 +495,174 @@ static void test_am_noise(void)
 	CHECK(fd6818_am_noise(0xFFu, off) == 255 && fd6818_am_noise(240, off) == 255);
 }
 
+// Level 5 opens below 52 and holds below 55; level 1 opens below 64 and holds below 67 (radio_sm.h)
+#define FM_SQL_L5_OPEN	52
+#define FM_SQL_L5_HOLD	55
+#define FM_SQL_L1_OPEN	64
+#define FM_SQL_L1_HOLD	67
+
+static void fm_sql_fresh(fd6818_fm_sql_t *s)
+{
+	s->init = false;
+	fd6818_fm_sql_reset(s);
+}
+
+// fd6818_fm_sql_noise, from readings on two radios (gotchas 17.5): an empty channel stays shut, a NOAA station at
+// -74 / -80 dBm opens the default level 5, and a radio whose empty VHF channels read -65 to -75 dBm stays shut too
+static void test_fm_sql(void)
+{
+	fd6818_fm_sql_t s = { 0 };
+	const uint32_t vhf = 146520000u, noaa = 162550000u, uhf = 446000000u;
+	uint8_t v = 0;
+
+	// Empty 2 m channel: 0x65 75 with a one-poll dip to 49, -86 dBm. The band's first idle poll sets the floor
+	fm_sql_fresh(&s);
+	for (int i = 0; i < 40; i++) {
+		v = fd6818_fm_sql_noise(&s, i == 20 ? 49u : 75u, -86, vhf);
+		CHECK(v >= FM_SQL_L1_HOLD);	// level 1 stays shut, the dip included
+	}
+	CHECK(s.learned[0] && s.floor_dbm[0] == -86 && !s.learned[1]);
+	// Two polls low in a row do come through
+	(void)fd6818_fm_sql_noise(&s, 40u, -86, vhf);
+	CHECK(fd6818_fm_sql_noise(&s, 40u, -86, vhf) == 40 + FD6818_FM_SQL_OFF_VHF);
+
+	// NOAA 162.550 on the air from power-on: 0x65 43-60, -74 dBm. No idle poll, so the floor stays at the start value
+	static const uint8_t noaa_raw[] = { 50, 43, 55, 48, 60, 52, 47, 50, 44, 51 };
+	fm_sql_fresh(&s);
+	for (int r = 0; r < 4; r++) {
+		for (unsigned i = 0; i < sizeof(noaa_raw); i++) {
+			CHECK(fd6818_fm_sql_noise(&s, noaa_raw[i], -74, noaa) < FM_SQL_L5_HOLD);
+		}
+	}
+	CHECK(!s.learned[0] && s.floor_dbm[0] == FD6818_FM_SQL_FLOOR_START_DBM);
+	CHECK(fd6818_fm_sql_noise(&s, 50u, -74, noaa) < FM_SQL_L5_OPEN);
+
+	// The floor: down after FD6818_FM_SQL_FALL_POLLS idle polls (the first poll after a tune doesn't count), up 1 dB
+	// every FD6818_FM_SQL_RISE_POLLS idle polls, with no ceiling
+	fm_sql_fresh(&s);
+	for (unsigned i = 0; i < FD6818_FM_SQL_FALL_POLLS; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -109, vhf);
+		CHECK(!s.learned[0] && s.floor_dbm[0] == FD6818_FM_SQL_FLOOR_START_DBM);
+	}
+	(void)fd6818_fm_sql_noise(&s, 75u, -109, vhf);
+	CHECK(s.learned[0] && s.floor_dbm[0] == -109);
+	for (unsigned i = 0; i < FD6818_FM_SQL_RISE_POLLS; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -100, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -108);
+	for (int i = 0; i < 2000; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -60, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -60);
+	// ... and not on a carrier (noise low)
+	fm_sql_fresh(&s);
+	(void)fd6818_fm_sql_noise(&s, 30u, -120, vhf);
+	CHECK(!s.learned[0] && s.floor_dbm[0] == FD6818_FM_SQL_FLOOR_START_DBM);
+
+	// A carrier gone: over the close line at the first idle poll, past the fast close line at the second
+	fm_sql_fresh(&s);
+	(void)fd6818_fm_sql_noise(&s, 45u, -74, noaa);
+	CHECK(fd6818_fm_sql_noise(&s, 75u, -90, noaa) >= FM_SQL_L5_HOLD);
+	CHECK(fd6818_fm_sql_noise(&s, 75u, -90, noaa) >= FM_SQL_L1_HOLD + 12);
+
+	// UHF idle reads lower (55-65): its own offset keeps it shut
+	fm_sql_fresh(&s);
+	for (int i = 0; i < 10; i++) {
+		CHECK(fd6818_fm_sql_noise(&s, 55u, -105, uhf) >= FM_SQL_L1_HOLD);
+	}
+
+	// A radio whose empty VHF channels read -65 to -75 dBm with 0x65 at 56-77 (issue #1296): from the first idle poll
+	// the floor follows them, and the default level never opens. A start floor of -95 as a ceiling (the first version)
+	// counted 20-30 dB of that as signal
+	static const int8_t hot_dbm[] = { -65, -70, -75, -68, -72, -66, -74, -69, -71, -67 };
+	static const uint8_t hot_raw[] = { 77, 60, 56, 70, 64, 58, 75, 62, 57, 66 };
+	fm_sql_fresh(&s);
+	for (int r = 0; r < 20; r++) {
+		for (unsigned i = 0; i < sizeof(hot_dbm); i++) {
+			v = fd6818_fm_sql_noise(&s, hot_raw[i], hot_dbm[i], vhf);
+			CHECK(v >= FM_SQL_L5_HOLD);
+		}
+	}
+	CHECK(s.learned[0] && s.floor_dbm[0] <= -65 && s.floor_dbm[0] >= -75);
+
+	// The floor stays across tunes, per band: NOAA 162.500 at -80 dBm (0x65 44-57) holds level 5 after a quiet VHF
+	// channel set the floor to -100 dBm; UHF keeps its own start value
+	static const uint8_t n500[] = { 48, 57, 44, 55, 52, 46, 57, 50, 45, 53 };
+	fm_sql_fresh(&s);
+	for (int i = 0; i < 20; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -100, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -100 && s.floor_dbm[1] == FD6818_FM_SQL_FLOOR_START_DBM);
+	fd6818_fm_sql_reset(&s);
+	CHECK(s.floor_dbm[0] == -100);
+	for (int r = 0; r < 4; r++) {
+		for (unsigned i = 0; i < sizeof(n500); i++) {
+			CHECK(fd6818_fm_sql_noise(&s, n500[i], -80, noaa) < FM_SQL_L5_HOLD);
+		}
+	}
+	fd6818_fm_sql_reset(&s);
+	CHECK(fd6818_fm_sql_noise(&s, 55u, -90, uhf) >= FM_SQL_L1_HOLD);
+
+	// The strength credit is capped, the value floored at 0 and capped at 255, and 0x65's high byte is ignored
+	fm_sql_fresh(&s);
+	CHECK(fd6818_fm_sql_noise(&s, 8u, -20, vhf) == 0);
+	fm_sql_fresh(&s);
+	(void)fd6818_fm_sql_noise(&s, 0xFFu, -20, vhf);
+	CHECK(fd6818_fm_sql_noise(&s, 0xFFu, -20, vhf) == 255);	// idle: the floor is -20, no credit
+	fm_sql_fresh(&s);
+	CHECK(fd6818_fm_sql_noise(&s, 40u, -20, vhf) == 40 + FD6818_FM_SQL_OFF_VHF - FD6818_FM_SQL_CREDIT_MAX);
+	fm_sql_fresh(&s);
+	CHECK(fd6818_fm_sql_noise(&s, 0x4B00u | 75u, -95, vhf) == 75 + FD6818_FM_SQL_OFF_VHF);
+
+	// One bad strength reading doesn't take the floor down (the radio, 2026-12-08: empty 2 m repeater channels at
+	// -87 to -97 dBm opened to static). A quiet channel at -105 dBm sets the floor; then a -160 dBm reading (what the
+	// register read as 0 gives) on the first poll after a tune, later on, and a single plausible dip to -125 dBm. With
+	// a floor that went down at once, the first of them set it to -160 and the channel passed level 5 for about 800 polls
+	fm_sql_fresh(&s);
+	for (int i = 0; i < 20; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -105, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -105);
+	fd6818_fm_sql_reset(&s);
+	(void)fd6818_fm_sql_noise(&s, 75u, -160, vhf);	// the first poll after the tune
+	CHECK(s.floor_dbm[0] == -105);
+	(void)fd6818_fm_sql_noise(&s, 75u, -160, vhf);	// under FD6818_FM_SQL_RSSI_MIN_DBM
+	CHECK(s.floor_dbm[0] == -105);
+	(void)fd6818_fm_sql_noise(&s, 75u, -125, vhf);	// one dip, then the channel again
+	CHECK(s.floor_dbm[0] == -105);
+	for (int i = 0; i < 1000; i++) {
+		CHECK(fd6818_fm_sql_noise(&s, 75u, -105, vhf) >= FM_SQL_L1_HOLD);
+	}
+	CHECK(s.floor_dbm[0] == -105);
+	// Dips spread over the channel's readings never add up to a fall: a reading at the floor starts the count again
+	for (int i = 0; i < 40; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, (i % 3) == 0 ? -125 : -105, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -105);
+	// ... nor across tunes: each tune starts the count again
+	for (unsigned t = 0; t < FD6818_FM_SQL_FALL_POLLS * 2; t++) {
+		fd6818_fm_sql_reset(&s);
+		(void)fd6818_fm_sql_noise(&s, 75u, -105, vhf);
+		(void)fd6818_fm_sql_noise(&s, 75u, -125, vhf);
+	}
+	CHECK(s.floor_dbm[0] == -105);
+	// A channel that really reads lower takes the floor down, to the highest of its readings under the floor
+	static const int8_t low_dbm[] = { -112, -114, -111, -113 };
+	fd6818_fm_sql_reset(&s);
+	(void)fd6818_fm_sql_noise(&s, 75u, -112, vhf);	// the first poll after the tune
+	for (unsigned i = 0; i < sizeof(low_dbm); i++) {
+		CHECK(s.floor_dbm[0] == -105);
+		(void)fd6818_fm_sql_noise(&s, 75u, low_dbm[i], vhf);
+	}
+	CHECK(s.floor_dbm[0] == -111);
+	// Under FD6818_FM_SQL_RSSI_MIN_DBM a band never learns
+	fm_sql_fresh(&s);
+	for (int i = 0; i < 20; i++) {
+		(void)fd6818_fm_sql_noise(&s, 75u, -140, vhf);
+	}
+	CHECK(!s.learned[0] && s.floor_dbm[0] == FD6818_FM_SQL_FLOOR_START_DBM);
+}
+
 // RX sub-audio set-up in the radio's own order, and the 0x0C detect bits
 static void test_rx_tones(void)
 {
@@ -854,6 +1022,7 @@ int main(void)
 	test_am();
 	test_am_agc();
 	test_am_noise();
+	test_fm_sql();
 	if (failures) {
 		printf("fd6818Test: %d failures\n", failures);
 		return 1;

@@ -1045,3 +1045,25 @@ level), so every stop counted a carrier and probed for 700 ms instead of the 150
 took about 12 s. Rule: the scale also sits above the floor the scan reads, the lowest strength past the settle on the
 last 8 stops, by 6 dB plus 3 dB a level (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A call 20 dB over that floor
 still holds the scan, by the noise reading or by the strength alone (`test_scan_dmr_high_floor`).
+
+**17.5 An FM noise reading that falls too little on a carrier.**
+Symptom: on one radio (2026-11-30) no FM channel ever opened on its own, at any squelch level: a NOAA station at
+-74 dBm played clearly with the squelch at 0. Read over the debug link, the FD6818's noise (0x65 bits 7:0) was 75
+(49-77) on an empty 2 m channel, 55-65 on idle UHF, and 50 (43-60) on the station. `fd6818_noise` adds 25, measured
+on another radio where a strong carrier reads 8, so the station read 75 and never got under level 1's 64. Changing
+the gain (0x13), 0x4A or 0x7E one at a time moved neither reading much; only the 1.7 kHz filter (0x43 = 0x0048)
+parted them (20 against 67), which wide FM can't use. `fd6818_sql_carrier`'s noise limit (39-45 at this strength)
+rejects the station too. Idle UHF and the station overlap, so no offset parts them. Rule: a board whose FD6818 reads
+like this reports `fd6818_fm_sql_noise` in FM: the mean of two polls' noise readings plus a band offset, less the
+strength over the floor learned on polls that read idle (`test_fm_sql`). The floor is kept per band across tunes: a
+station that never goes off (NOAA 162.500 at -80 dBm) has no idle poll of its own, and with a floor reset at every
+tune its reading sat on the level 5 line and the squelch opened and closed every 250-750 ms. The floor has no
+ceiling: another radio's empty VHF channels read -65 to -75 dBm, and a floor held at -95 dBm would count 20-30 dB of
+that as signal. Only a two-poll mean of 62 or more counts as idle, since a station's single readings reach 60.
+A floor that went down at once on any lower idle reading was wrong too (2026-12-08): empty 2 m repeater channels at
+-87 to -97 dBm opened to static. The readings at the time weren't captured, but the rule had a hole that explains it:
+one strength reading far under the real floor (-160 dBm, for example, is the register read as 0) took the floor to
+the bottom, every empty channel then had the full 40 dB of credit, and at 1 dB up every 40 polls the floor took about
+800 polls to come back (`test_fm_sql` reproduces it). So the floor never learns from the first poll after a tune or a reading
+under -130 dBm, and goes down only after 4 idle polls on one channel read under it, to the highest of them; going up
+stays immediate for a band's first reading, since a higher floor only gives less credit.
