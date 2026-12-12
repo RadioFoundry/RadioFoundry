@@ -915,10 +915,11 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 		if (f->view.state == P25_FOLLOW_VOICE)
 			f->t_good = now;
 		break;
-	case P25_DUID_TDU:
 	case P25_DUID_TDULC:
-		// (on our own voice channel the caller ends it: p25_follow_talk_end)
-		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK)
+		// A simple terminator ends a transmission. Only clear LC_CALL_TRM_CAN releases the voice channel
+		// (TIA-102.AABD-B 3.5, AABF-D 7.3.8). Our own transmission ends in p25_follow_talk_end.
+		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK &&
+		    p25_tdulc_get(u->air, blk) >= 0 && blk[0] == 0x4F)
 			leave(f, LEAVE_TERM, now);
 		break;
 	default:
