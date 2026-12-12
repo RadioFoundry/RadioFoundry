@@ -1129,60 +1129,6 @@ static void note_report(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dm
 	}
 }
 
-// A voice burst's checksum (Fletcher-16): a stale report reads the voice taken last again
-static uint16_t voice_sum(const uint8_t *v)
-{
-	uint16_t a = 0, b = 0;
-	for (int i = 0; i < DMR_VOICE_BYTES; i++) {
-		a = (uint16_t)((a + v[i]) % 255u);
-		b = (uint16_t)((b + a) % 255u);
-	}
-	return (uint16_t)((b << 8) | a);
-}
-
-// The number of a class 0 voice report in a superframe in progress on its slot (modem-hrc6000.md 5.2). The chip's
-// number is not always the burst's: on the bench about one call in two had a burst reported with the number of the
-// burst before it or one further back, no frame missed, so the call stack counted bursts lost that had come and a
-// real burst was dropped as stale. With the timing running, the frames counted since the burst taken last give the
-// number; the chip's is used only without it. False: a stale report (its number and voice both the last burst's), dropped
-static bool seq_by_count(hrc6000_dmr_t *e, const hrc6000_dmr_vstate_t *vs, hrc6000_rx_status_t *s, uint16_t sum)
-{
-	uint32_t gap = e->tick - vs->tick;	// slots: a frame is two
-	// After a header nothing is taken yet: a report without a number is filled, never stale (vs->sum is the last call's)
-	bool last_no = s->voice_index == vs->last && vs->last != HRC6000_INDEX_UNKNOWN;
-	uint8_t want = (uint8_t)((vs->last + gap / 2u) % 6u);
-
-	if (last_no && sum == vs->sum) {
-		e->st.rx_stale++;
-		return false;
-	}
-	// A fresh payload one frame after F can still carry F's status when the chip misses the A sync.
-	bool wrap = vs->last == 5u && gap == 2u && sum != vs->sum;
-	// Count across A only on that next frame, never extrapolate it across a gap.
-	if (!e->timing || vs->last == HRC6000_INDEX_UNKNOWN || gap < 2u || (gap & 1u) != 0u || (want == 0u && !wrap)) {
-		if (s->voice_index == HRC6000_INDEX_UNKNOWN) {
-			s->voice_index = vs->next;
-			e->st.rx_seq_fill++;
-		} else if (last_no) {
-			e->st.rx_stale++;
-			return false;
-		} else if (s->voice_index != vs->next) {
-			e->st.rx_seq_jump++;	// a burst was missed: keep the chip's number
-		}
-		return true;
-	}
-	if (s->voice_index == HRC6000_INDEX_UNKNOWN) {
-		e->st.rx_seq_fill++;
-	} else if (s->voice_index != want) {
-		e->st.rx_seq_fix++;
-	}
-	if (gap > 2u) {
-		e->st.rx_seq_jump++;	// a burst was missed
-	}
-	s->voice_index = want;
-	return true;
-}
-
 static void held_drop(hrc6000_dmr_t *e, hrc6000_dmr_held_t *hd)
 {
 	if (hd->valid) {
@@ -1854,7 +1800,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	bool cc_fix = voice && e->cc_filter >= 0;
 	if (voice) {
 		bool live = vs->active && (uint32_t)(e->tick - vs->tick) <= RX_LOST_TICKS;
-		uint16_t sum = voice_sum(nb.payload);
+		uint16_t sum = hrc_voice_sum(nb.payload);
 		if (s.sync_class == 1) {
 			s.voice_index = 0;
 			if (!live) {
@@ -1881,7 +1827,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			// the frame and new voice say B (seq_by_count numbers the rest). A late entry in another code was missed.
 			// The 0x52 CC can't tell the codes apart (above), so this holds for a call in 0x1F's code too; a stale
 			// repeat of A's report brings no new voice and stays out
-			bool stale_numbers = (rx_ctl(e) & CTL_CC_ANY) != 0u && hd->valid && sum != voice_sum(hd->nb.payload);
+			bool stale_numbers = (rx_ctl(e) & CTL_CC_ANY) != 0u && hd->valid && sum != hrc_voice_sum(hd->nb.payload);
 			if (!(hd->valid && (uint32_t)(e->tick - hd->tick) == 2u && (s.voice_index == 1u || stale_numbers))) {
 				e->st.rx_no_call++;	// stale status on the empty slot, or after the call: never voice
 				capture_early(e);
@@ -1892,8 +1838,15 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			hd->s.cc = cc_fix ? (uint8_t)e->cc_filter : s.cc;
 			take(e, &hd->s, &hd->nb, hd->tick, hd->in_step, hd->on_time, hd->dms, tx);
 			s.voice_index = 1u;	// the superframe state follows below, as for any B
-		} else if (!seq_by_count(e, vs, &s, sum)) {
-			return cc_real;
+		} else {
+			uint8_t seq = hrc_voice_seq_by_count(e->timing, e->tick, vs, &s.voice_index, sum);
+			if (seq & HRC_VOICE_SEQ_STALE) {
+				e->st.rx_stale++;
+				return cc_real;
+			}
+			e->st.rx_seq_fill += (seq & HRC_VOICE_SEQ_FILL) != 0u;
+			e->st.rx_seq_jump += (seq & HRC_VOICE_SEQ_JUMP) != 0u;
+			e->st.rx_seq_fix += (seq & HRC_VOICE_SEQ_FIX) != 0u;
 		}
 		if (s.sync_class != 1) {
 			vs->cc = s.cc;

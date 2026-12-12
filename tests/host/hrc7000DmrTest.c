@@ -453,6 +453,55 @@ static dmr_tx_burst_t voice(uint8_t idx, uint8_t fill)
 	return b;
 }
 
+// While an SFR transmits on TS2, the chip can lose burst A's sync on TS1, report it as F, then report B-F as
+// sync-less EMB-only bursts. Their voice RAM is fresh until the caller leaves; after that it repeats the last burst.
+static void test_keyed_voice_status(void)
+{
+	setup();
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t out = voice(0, 0x11);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &out));
+	hrc7000_dmr_tx_listen(&eng);
+	tick(true);
+	tick(true);
+	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 2, 0, 0));
+	CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 1);
+
+	for (uint8_t n = 0; n < 12; n++) {
+		uint8_t index = (uint8_t)(n % 6u);
+		uint8_t mark = (uint8_t)(0x40u + n);
+		uint32_t info;
+
+		tick(true);
+		tick(true);
+		memset(&buf[C7_VOICE_RAM], mark, DMR_VOICE_BYTES);
+		if (n < 6) {
+			info = rti((uint8_t)(index + 1u), 0, 1, index == 0 ? 2 : 0, 0, 0);
+		} else if (index == 0) {
+			info = rti(6, 0, 5, 2, 0, 0); // fresh A with F's stale number and color code
+		} else {
+			info = rti(0, 0, index & 1u ? 2 : 1, 2, 0, 0) & ~3u; // no number or sync type
+		}
+		deframe(info);
+		dmr_burst_t b;
+		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_VOICE &&
+		      b.voice_index == index && b.payload[0] == mark && b.payload[26] == mark);
+	}
+
+	uint32_t voice_tick = eng.voice_tick;
+	for (int i = 0; i < 6; i++) {
+		tick(true);
+		tick(true);
+		memset(&buf[C7_VOICE_RAM], 0x4B, DMR_VOICE_BYTES);
+		deframe(rti(0, 0, 1, 2, 0, 0) & ~3u); // stale voice RAM: still the last fresh F
+		CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 0);
+	}
+	CHECK(eng.voice_tick == voice_tick);
+}
+
 static void test_tx_color_code(void)
 {
 	setup();
@@ -2158,6 +2207,7 @@ int main(void)
 	test_bs_mode_cleared();
 	test_rx_resync();
 	test_cc_any();
+	test_keyed_voice_status();
 	test_tx_color_code();
 	test_cc_restore();
 	test_tx();

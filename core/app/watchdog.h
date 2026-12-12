@@ -49,7 +49,7 @@ void watchdog_clear_gap(void);
 #define WATCHDOG_REST_FROM_MS	250u
 #define WATCHDOG_REST_MAX_MS	50u
 uint32_t watchdog_rest_ms(uint32_t now_ms);
-// The host link's task, on every pass of its loop (5 ms at most apart while it works)
+// The host link's task, on every pass of its loop (5 ms at most apart while it works, 20 ms while idle)
 void watchdog_task_pass(uint32_t now_ms);
 // The stall check's test: true once the host link's task last passed WATCHDOG_STALL_MS ago or more, after its first
 // pass and unless a bench test starves the watchdog

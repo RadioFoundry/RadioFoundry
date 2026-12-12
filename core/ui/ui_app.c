@@ -118,6 +118,12 @@ bool ui_has_action(uint8_t action)
 	return false;
 }
 
+// Without CONFIG_KEY_ASSIGN the board's key map is the one in use; ui_svc_storage.c's definition replaces this one
+__attribute__((weak)) bool ui_svc_ab_key(void)
+{
+	return ui_has_action(ACT_AB);
+}
+
 static void entry_cancel(void)
 {
 	ui_st.entry = false;
@@ -643,10 +649,10 @@ static void handle_event(const ui_event_t *ev)
 		{
 			// The banner shows two lines of the message: more than the event carries, from the inbox
 			ui_msg_t m;
-			bool got = ui_svc_msg_get(ev->index, &m);
-			banner(UI_BANNER_MESSAGE, false, ev->id, title, got ? m.text : ev->text);
+			uint16_t id = ui_svc_msg_get(ev->index, &m);
+			banner(UI_BANNER_MESSAGE, false, ev->id, title, id ? m.text : ev->text);
+			ui_st.banner.msg = id;
 		}
-		ui_st.banner.msg = ev->index;
 		if (ui_st.message_tone)
 			ui_svc_beep(UI_BEEP_MESSAGE);
 		vibrate(UI_VIBE_MESSAGE);
@@ -2925,6 +2931,7 @@ void ui_app_status(ui_app_status_t *s)
 	s->locked = ui_st.locked;
 	s->gps = ui_st.gps;
 	s->unlock_key = has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
+	s->ab_key = ui_svc_ab_key();
 	s->field_use = (d->flags & SF_FIELD) != 0;
 	s->banner = ui_st.banner.kind != UI_BANNER_NONE ? ui_st.banner.title : "";
 	s->toast = ui_st.toast != NULL ? ui_st.toast : "";

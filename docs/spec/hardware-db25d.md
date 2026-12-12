@@ -208,7 +208,9 @@ The firmware reads register 0 of each chip at boot and writes the letters into i
 
 RadioFoundry finds the pair in the shared superhet layer (`drivers/rf/superhet/superhet_chips.c`). A 0x7813 main
 transceiver gets the FD6818's main set; no DB25-D with one has been seen, so that path is untested. 0x1846 is not
-driven.
+driven. A radio with a pair not driven here neither receives nor transmits. Such a radio refuses every key-up with the
+TX deny tone and, with `CONFIG_DMR` (the default), still plays its beeps through the modem: the DMR glue is attached
+before the chip check.
 
 The debug link's CHIP_REG ([debuglink.md 3.24](debuglink.md#324-chip_reg)) reaches the main transceiver as chip 0 and
 the LO as chip 1, page 0, registers 0x00-0x7F: `rfoundry_debug.py reg 0 0x0C` reads the main chip's squelch and
@@ -282,10 +284,21 @@ The ramp is a 180-entry table in the radio's firmware; RadioFoundry uses a smoot
 steps. `DB25D_TX_DRIVE_PCT` defaults to 100 (the page's value, the PA measured working); the high and low power levels are table
 0x045 and 0x056.
 
-Five power levels: 2 ("L") is table 0x056 and 4 ("H") table 0x045. Levels 0 and 1 are 75 % and 87 % of the low
-table's drive, level 3 is halfway between the tables. Drafts, to be set with a wattmeter
-([power-calibration.md](../testing/power-calibration.md)). On the SDR bench at 445 MHz (DMR bursts, relative to "L",
-drive 999): drive 750 gave -12.9 dB and 600 gave -21.9 dB. Level 1 and level 3 are not measured.
+Five power levels: 2 ("L") is table 0x056 and 4 ("H") table 0x045. Levels 0 and 1 are parts of the low table's
+drive, level 3 is halfway between the tables. The parts come from an FM drive sweep on the SDR bench (dummy load, dB
+relative to "L"):
+
+| Band | Level 0 | Level 1 | Level 0, dB | Level 1, dB | PA turn-on |
+|---|---|---|---|---|---|
+| VHF: 136.5, 140.5, 155.5, 165.5, 173.5 MHz | 88 % | 94 % | -2.6 to -8.2 | -1.2 to -3.4 | under 60 % at 136.5 MHz, 72-80 % from 155.5 MHz up |
+| UHF: 400.5, 420.5, 440.5, 460.5 MHz | 85 % | 92 % | -3.7 to -6.2 | -1.6 to -2.7 | under 60 % |
+
+The parts are fixed, so the margin over turn-on (8-16 % of the drive on VHF) holds for this radio only.
+
+The earlier parts, 75 % and 87 %, gave no output at 173.5 MHz and 19 dB under "L" at 155.5 MHz. Two points don't
+follow the table on the bench radio. Near 145.5 MHz "L" itself reads up to 20 dB under its neighbors, and no part
+under 100 % keys there. At 479.5 MHz the PA's output drops 4 dB between drive 950 and 1000, so "L" (1019) reads 1.6 dB
+under level 1. Watts are not measured ([power-calibration.md](../testing/power-calibration.md)).
 
 **FM TX tone** (`tx_tone` / `tx_tone_key`: the 1750 Hz burst, roger beep, CW ID, a test tone). Single tone, in TX
 with the main chip at 0xC3FE:
@@ -338,7 +351,7 @@ Nothing on the LO chip changes for digital. No switch pin moves for receive; the
 
 | Register | Vendor firmware | RadioFoundry |
 |---|---|---|
-| RF_MODE (0x104) | Built by read-modify-write from the reset value 0x10E0: b7 cleared, b25 and b24 set (AF receive with averaging), **AF gain 0x4C** (4.75) in b23:16, TX mode 3, RX mode 0, b15 = a flag the RF record build sets (the LO is high side; the start-up builds a record before this, so b15 = 1), b11 set (dual receive; cleared only for a channel value of 2 or 3, unverified), b31 / b29 only in a test mode. Result **0x034C9860** | Same word (`DB25D_DMR_RF_MODE`). The DM-32UV's is 0x03269860: only the gain differs |
+| RF_MODE (0x104) | Built by read-modify-write from the reset value 0x10E0: b7 cleared, b25 and b24 set (AF receive with averaging), **AF gain 0x4C** (4.75) in b23:16, TX mode 3, RX mode 0, b15 = a flag the RF record build sets (the LO is high side; the start-up builds a record before this, so b15 = 1), b11 set (dual receive; cleared only for a channel value of 2 or 3, unverified), b31 / b29 only in a test mode. Result **0x034C9860** | Same word (`DB25D_DMR_RF_MODE`). The shared start-up value 0x03269860 ([modem-hrc7000.md](modem-hrc7000.md) 2) differs only in the gain (0x26) |
 | RF_CONTROL (0x110) | Reset 0x00040A0A ORed with 0x1512: 0x00041F1A | Same |
 | DAC_CONTROL (0x070) | Reset ORed with b31, b5 cleared: 0x80000016 | 0x8000001B (b2 and the reserved b3 / b0 differ) |
 | ADC_CONTROL, 0x168, RF_RECV_DELAY, RX / TX_IF_FREQ, THRESHOLD, sync words, CRC masks, LAYER2_SLOT_PRE, interrupt mask | As modem-hrc7000.md 4 (0x41C3 ORed, 0x14, 0x36B0, 0xBB800, 0x0978786F, ...) | Same |
@@ -358,8 +371,9 @@ RadioFoundry (`bk4819_dmr_rx_enter`, `db25d_dmr_enter`, tests/host/bk4819Test.c)
 
 | Item | RadioFoundry |
 |---|---|
-| Main chip | The digital set (4.3), in its order, on entering DMR. Leaving: the analog set, then 0x27 and 0x48 as they were |
-| AF gain | `DB25D_DMR_AF_GAIN` (default 4) over the 0xB174 word, whatever the volume step. A volume of 0 entering DMR left the modem with no input before this |
+| Main chip | The digital set (4.3), in its order, on entering DMR, with the bandwidth word below. Leaving: the analog set, then 0x27 and 0x48 as they were |
+| Bandwidth | 0x43 = 0x4440: the digital set's 0x4444 without bit 2, the 6 dB gain right after the FM demodulator. With that gain the 4FSK's outer symbols clipped once the carrier was about 1 kHz off, and the modem lost sync: the radio received from -800 to +1000 Hz off frequency. Without the gain, from -2500 to +2500 Hz (the bench's limit), with the same sensitivity |
+| AF gain | `DB25D_DMR_AF_GAIN` (default 8; 4 in the digital set) over the 0xB174 word, whatever the volume step: it makes up the 6 dB after the demodulator's limit. A volume of 0 entering DMR left the modem with no input before this |
 | AF output | 0x47 = 0x6143 for as long as the radio is in DMR |
 | RF_MODE | `DB25D_DMR_RF_MODE` (default 0x034C9860), written after the DMR entry |
 | PTC18 | Low in DMR, high in FM; `DB25D_DMR_SPK_SWITCH=1` keeps it high |
@@ -386,7 +400,7 @@ bits corrected); the diagnostics line showed 57 bursts keyed and ended, each end
 | Item | Sequence |
 |---|---|
 | 4FSK path | **Single-point modulation on the reference oscillator.** The modem runs in two-point mode (RF_MODE b6:5 = 3) but only its MOD1 output is used: RF_MOD_BIAS_CTRL b15:8 (MOD2 amplitude) is 0, b7:0 (MOD1 amplitude) is the page's modulation byte for the TX frequency (6.4), and MOD1 drives the control pin of the TCXO both BK4819s run from (the DC level of 4.6). The HR_C7000 user guide describes this case (single-point modulation with an RF chip that has no modulation input). The deviation therefore scales with the carrier frequency, which is why the page holds the modulation byte per frequency point (datasheet) |
-| RF_MODE | Built bit by bit at DMR set-up: bit 7 (TX symbol mapping inverted) **cleared**, bits 25 and 24 set (AF receive with averaging), AF gain field 0x4C, TX mode 3, RX mode 0, bit 15 (RX IQ inverted) set when the LO is on the high side (always here), bit 11 (dual receive) set except for two values of a setting. With the reset value 0x10E0 that gives 0x034C9860. The DM-32UV's 0x03269860 has bit 7 set and AF gain 0x26 (datasheet) |
+| RF_MODE | Built bit by bit at DMR set-up: bit 7 (TX symbol mapping inverted) **cleared**, bits 25 and 24 set (AF receive with averaging), AF gain field 0x4C, TX mode 3, RX mode 0, bit 15 (RX IQ inverted) set when the LO is on the high side (always here), bit 11 (dual receive) set except for two values of a setting. With the reset value 0x10E0 that gives 0x034C9860. The shared start-up value 0x03269860 ([modem-hrc7000.md](modem-hrc7000.md) 2) differs only in the AF gain (0x26) |
 | RF_CONTROL | The reset value (0x00040A0A) OR-ed with 0x1500 and 0x12: 0x00041F1A, the DM-32UV's value (RF TX interrupt 3.1 ms before the burst, RF RX interrupt 2.6 ms before the next slot). With one value of a setting byte, 0x00041A1A instead (datasheet) |
 | Main chip, digital channel | The channel set (0x30 = 0x0200, 0x52 = 0x028F) calls the mode routine with "digital" when the channel's type is 2: 0x2A = 0x4711, 0x51 = 0, 0x73 bit 4 set (AFC off), 0x52 = 0x028F, 0x47 = 0x6943, 0x7E = 0x3006, 0x43 = 0x4444, **0x40 = 0x0000 (TX deviation off)**, 0x27 = 0x0430, 0x2B = 0x8707, 0x48 = 0xB174, 0x47 = 0x6143 (AF on, bit 0 = digital). Only on a change of mode. The receive table above is the same set |
 | Main chip in TX | 0x30 = 0xC3FE (microphone ADC on), 0x36 = 0xBF as always. With 0x40 = 0 the microphone doesn't reach the carrier: the BK4819 sends a plain carrier that the TCXO modulates |

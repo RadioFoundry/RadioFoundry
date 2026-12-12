@@ -25,6 +25,9 @@
 #define C7_LINEOUT_CTRL		0x088u
 #define C7_WORK_MODE		0x100u
 #define C7_RF_MODE		0x104u
+// RF_MODE as hrc7000_power_on_init() writes it: AF RX with averaging, AF receive gain 0x26 (2.375, bits 23:16), RX IQ
+// invert, dynamic sync, dual RX, two-point TX
+#define HRC7000_RF_MODE_DEFAULT	0x03269860u
 #define C7_SIG_CENTER		0x108u
 #define C7_TX_IF_FREQ		0x10Cu
 #define C7_RF_CONTROL		0x110u

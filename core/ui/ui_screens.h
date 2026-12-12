@@ -41,7 +41,7 @@ typedef struct {
 	uint8_t name_at;	// where the station's name starts in title (0: none): a title too long breaks there
 	uint32_t until_ms;
 	uint32_t id;		// the station it is about (0 = none)
-	uint16_t msg;		// UI_BANNER_MESSAGE: the message's index in the inbox
+	uint16_t msg;		// UI_BANNER_MESSAGE: the message's inbox ID (sms_inbox_find)
 	char title[UI_BANNER_TEXT];
 	char text[UI_BANNER_TEXT];
 } ui_banner_t;

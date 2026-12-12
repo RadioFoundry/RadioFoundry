@@ -25,10 +25,11 @@
 #ifndef GD88_DMR_RF_MODE
 #define GD88_DMR_RF_MODE	0x034C9860u
 #endif
-// A BK4819 main chip's AF DAC gain in DMR (0x48 bits 3:0): the modem's input level, whatever the speaker volume. The
-// digital set's value is 4. make GD88_DMR_AF_GAIN=N replaces it. An FD6818 keeps its digital set's own gain
+// A BK4819 main chip's AF DAC gain in DMR (0x48 bits 3:0): the modem's input level, whatever the speaker volume. 9 makes
+// up the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it): 8 lost a carrier 2.5 kHz low, 12 clips the
+// modem's ADC. make GD88_DMR_AF_GAIN=N replaces it. An FD6818 keeps its digital set's own gain
 #ifndef GD88_DMR_AF_GAIN
-#define GD88_DMR_AF_GAIN	4u
+#define GD88_DMR_AF_GAIN	9u
 #endif
 
 static hrc7000_t *modem;

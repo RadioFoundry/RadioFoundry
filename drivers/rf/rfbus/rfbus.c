@@ -4,8 +4,11 @@
 #include "rfbus.h"
 
 #define READ_BIT	0x80u
-#define BIT_US		1u	// clock low and high time
-#define READ_TURN_US	2u	// after releasing the data line, before clocking the reply in
+#define BIT_US		1u	// clock low and high time, writing: the chip samples a level the CPU set
+// Reading, the chip changes the line on the falling edge, and how long its output takes to settle depends on the
+// board. At 1 us some radios read their chip ID as 0x0008 (#1753); 4 us gives each bit more than it had before #1439
+#define READ_BIT_US	4u	// clock low time, reading (the high time stays BIT_US): a read frame takes about 140 us
+#define READ_TURN_US	2u	// after releasing the data line, before clocking the reply in (then READ_BIT_US low)
 #define ADDR_GAP_US	1u	// fast: after the address's last falling edge, before the data's first rising one
 
 void rfbus_write_table(rfbus_t *bus, const rfbus_regval_t *t, size_t n)
@@ -75,7 +78,7 @@ static inline __attribute__((always_inline)) uint16_t read_frame(rfbus_t *bus, u
 	for (int i = 0; i < 16; i++) {
 		p->clk(false);
 		if (!p->fast) {
-			p->delay_us(BIT_US);
+			p->delay_us(READ_BIT_US);
 		}
 		p->clk(true);
 		v = (uint16_t)((v << 1) | (p->data_in() ? 1u : 0u));	// read while the clock is high

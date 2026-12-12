@@ -36,6 +36,7 @@
 #include "hrc7000.h"
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
+#include "modem/hrc_common/hrc_voice_seq.h"
 
 // --- Pure helpers ---
 
@@ -171,6 +172,7 @@ typedef struct {
 				// CACH (none given) the one MS sync would get
 	int8_t voice_chip_slot;	// chip slot of the voice call being received, -1 none
 	uint32_t voice_tick;
+	hrc_voice_seq_t voice_seq[2];	// voice number and RAM checksum by chip slot
 	// Each chip slot with a voice call on it (bit n: chip slot n), and its last voice burst or header: each gets the
 	// voice-access flag. Two at once for an SFR user, who hears the talker's copy and the repeat (modem-hrc7000.md 5.3)
 	uint8_t voice_slots;

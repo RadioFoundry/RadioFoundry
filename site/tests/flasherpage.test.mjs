@@ -5,6 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { openPage, fixture } from "./flasherpage.mjs";
 import { FakeVersionRadio } from "../static/js/flasher/fake.js";
 
@@ -152,4 +153,27 @@ test("the variant corrected at Connect: the page builds again for its board, the
 	await p.until(/can run RadioFoundry/);
 	assert.match(p.text(), new RegExp(`Variant${OTHER.code} \\(`));
 	assert.deepEqual(portCalls(p), []);
+});
+
+test("a version link to an older version: the build leaves out the features that version lacks, and the page says which", async () => {
+	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none");
+	const board = FB.boards[r.flash.board], size = 64;
+	const sha = createHash("sha256").update(new Uint8Array(size)).digest("hex");
+	// the service as odr_build.py answers: built, the manifest naming what this version doesn't have
+	const service = (url) => /\/builds$|\/builds\/b1$/.test(url) ? { id: "b1", status: "done", manifest: "/v1/builds/b1/manifest.json", image: "/v1/builds/b1/image.bin" }
+		: url.endsWith("/manifest.json") ? { format: FB.manifest_format, board: board.id, version: "main-02733b34-custom-1", git: "02733b34",
+			image: { file: "x.bin", size, sha256: sha }, ranges: [{ addr: "0x" + board.app_base.toString(16), size }],
+			codec: { included: false, profile: board.codec.id }, features: "DMR", left_out: ["P25_PHASE2"] }
+		: url.endsWith("/image.bin") ? { size } : undefined;
+	const p = await openPage("", { service, search: "?version=02733b341" });
+	await p.press("Install");
+	await p.press(r.name);
+	await p.press("Build Version", 100);
+	await p.press("Build Version", 300);
+	// the page stays on the step to say so, then goes on as after any build
+	await p.until(/doesn't include/);
+	assert.equal(p.step(), "Build");
+	assert.match(p.text(), /Version 02733b3\S* doesn't include these features, so this build leaves them out:P25 Phase 2/);
+	await p.press("Next", 100);
+	assert.equal(p.step(), "Connect");
 });

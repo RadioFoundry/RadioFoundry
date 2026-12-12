@@ -98,6 +98,15 @@ typedef struct {
 	const board_power_band_t *power_bands;
 	uint8_t power_band_count;
 	uint8_t power_default;
+	// Optional, where a firmware change gave the radio another level count and the channels' saved power bytes would
+	// name other powers now: the count they were saved under, and power_legacy[i], the level now nearest in power to
+	// that count's level i. A settings record of that count (or of 0, from before the count was stored) has the
+	// channels rewritten once at start-up (codeplug_power_migrate), and the new count saved only after a full pass. The
+	// byte of each level power_legacy names must read back as that same level under the old count's rule, so a pass
+	// cut short and run again leaves what it wrote. Other levels' bytes may not: a channel set to one of them between
+	// the two starts can move
+	uint8_t power_legacy_count;
+	const uint8_t *power_legacy;
 	const hal_display_t *display;
 	const hal_input_t *input;
 	const keymap_entry_t *keymap;
