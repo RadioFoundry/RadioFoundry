@@ -3,8 +3,8 @@
 // The 3-wire bit-banged bus (drivers/rf/rfbus): frames on a model chip that samples the data line on each rising clock
 // edge and answers reads on the falling ones, in each configuration a board can pick (normal or fast timing, either
 // address format). Time moves only in the bus's waits, the worst case for a fast MCU. Each frame's waits are recorded
-// in order and checked against the sequence the rfbus.h timing gives, and that timing's values are pinned in main(), so
-// a change to any board's bus timing fails here
+// in order and checked against the sequence the rfbus.h timing gives, and that timing's values are pinned below. A
+// board passes hal_delay_us as delay_us and picks only fast, so a change to the shared timing fails here
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,6 +16,13 @@ static int failures;
 
 #define MAX_WAITS	64u
 #define NS(us)		((us) * 1000u)
+
+// The timing every board runs: a write's half bits 1 us each, a reply bit's settle 4 us (at 1 us some radios read their
+// chip ID wrong, #1753), the fast bus's address gap the BK4819 class's 1 us tNXT
+_Static_assert(RFBUS_3W_BIT_US == 1u, "write half bit");
+_Static_assert(RFBUS_3W_READ_BIT_US == 4u, "read settle");
+_Static_assert(RFBUS_3W_READ_TURN_US == 2u, "read turn-around");
+_Static_assert(RFBUS_3W_ADDR_GAP_US == 1u, "fast address gap");
 
 static struct {
 	bool cs, clk, data, driven;
@@ -32,6 +39,8 @@ static struct {
 	uint32_t drive_ns;		// when the chip last changed the line, reading
 	uint32_t settle_min, settle_max;	// from a change to the sample after it, bits 2-16 of a reply
 	bool reading;
+	bool fast;			// the bus under test is fast (rfbus_3w_pins_t.fast)
+	bool lsb;			// the read flag is address bit 0 (rfbus_3w_attach_lsb), else bit 7
 	uint32_t frames;
 	uint32_t last;			// the last frame's 24 bits (a read's: the address only)
 } m;
@@ -44,6 +53,7 @@ static void cs(bool v)
 		m.reading = false;
 		m.gap_ns = 0;
 		m.n_waits = 0;
+		m.fall_ns = m.rise_ns = m.now_ns;	// bit 1's low time from the frame's start, not the last frame's edge
 		m.low_min = m.high_min = m.settle_min = UINT32_MAX;
 		m.low_max = m.high_max = m.settle_max = 0;
 	} else if (v && !m.cs) {
@@ -72,12 +82,12 @@ static void clk(bool v)
 			}
 			if (!m.reading) {
 				m.shift = m.shift << 1 | (m.data ? 1u : 0u);
-				if (m.bits != 8) {	// the 9th low time is the address gap
+				if (!m.fast || m.bits != 8) {	// fast: only the 9th low time, the address gap, waits
 					span(&m.low_min, &m.low_max, m.now_ns - m.fall_ns);
 				}
 			}
 			m.bits++;
-			if (m.bits == 8 && (m.shift & 0x80u) != 0) {
+			if (m.bits == 8 && (m.shift & (m.lsb ? 0x01u : 0x80u)) != 0) {
 				m.reading = true;
 			}
 			m.rise_ns = m.now_ns;
@@ -161,6 +171,8 @@ static void run(bool fast, bool lsb)
 	rfbus_3w_t b;
 	m.cs = true;
 	m.frames = 0;
+	m.lsb = lsb;
+	m.fast = fast;
 	if (lsb) {
 		rfbus_3w_attach_lsb(&b, &pins);
 	} else {
@@ -176,7 +188,6 @@ static void run(bool fast, bool lsb)
 	CHECK(waits_are_wanted());
 	// The fast bus leaves 1 us between the address's last falling edge and the next rising one (the BK4819 class's
 	// tNXT); the normal bus holds every half bit of a write RFBUS_3W_BIT_US, the gap included
-	CHECK(m.gap_ns >= NS(1u));
 	if (fast) {
 		CHECK(m.gap_ns == NS(RFBUS_3W_ADDR_GAP_US));
 	} else {
@@ -185,10 +196,9 @@ static void run(bool fast, bool lsb)
 		CHECK(m.high_min == NS(RFBUS_3W_BIT_US) && m.high_max == NS(RFBUS_3W_BIT_US));
 	}
 
-	if (!lsb) {
-		rfbus_write(&b.bus, 0xFF, 0x0001);	// a write never sets the read flag
-		CHECK(m.last == (0x7Fu << 16 | 0x0001u));
-	}
+	rfbus_write(&b.bus, 0xFF, 0x0001);	// a write never sets the read flag
+	CHECK(m.frames == 2);
+	CHECK(m.last == ((lsb ? 0x7Fu << 1 : 0x7Fu) << 16 | 0x0001u));
 
 	m.reply = 0x5A3C;
 	uint16_t v = rfbus_read(&b.bus, 0x44);
@@ -212,12 +222,6 @@ static void run(bool fast, bool lsb)
 
 int main(void)
 {
-	// The timing every board runs: a write's half bits 1 us each, a reply bit's settle at least 4 us (#1753), the fast
-	// bus's address gap at least the BK4819 class's 1 us tNXT
-	CHECK(RFBUS_3W_BIT_US == 1u);
-	CHECK(RFBUS_3W_READ_BIT_US == 4u);
-	CHECK(RFBUS_3W_READ_TURN_US == 2u);
-	CHECK(RFBUS_3W_ADDR_GAP_US == 1u);
 	for (int fast = 0; fast < 2; fast++) {
 		for (int lsb = 0; lsb < 2; lsb++) {
 			run(fast != 0, lsb != 0);
