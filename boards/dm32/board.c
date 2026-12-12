@@ -141,7 +141,7 @@ const board_t board = {
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
-	.baseband = &hrc_baseband,
+	.baseband = &dm32_copy,
 #endif
 #endif
 #if CONFIG_APRS_AFSK

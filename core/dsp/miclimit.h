@@ -18,6 +18,7 @@
 #ifndef MICLIMIT_H
 #define MICLIMIT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define MICLIMIT_UNITY		256u	// Q8
@@ -140,6 +141,17 @@ static inline uint16_t miclimit_block(miclimit_t *l, uint16_t set_q8, const int1
 	}
 	l->gain_q8 = (uint16_t)target;
 	return (uint16_t)target;
+}
+
+// A gain on played audio (decoded voice to the speaker): set_q8 on each block while playing; between plays the limiter
+// starts over, so each one starts at the full gain. At or under unity nothing is changed
+static inline void miclimit_play_block(miclimit_t *l, uint16_t set_q8, bool playing, int16_t *buf, uint16_t n)
+{
+	if (!playing || set_q8 <= MICLIMIT_UNITY) {
+		miclimit_reset(l, set_q8);
+		return;
+	}
+	(void)miclimit_block(l, set_q8, buf, buf, n);
 }
 
 #endif

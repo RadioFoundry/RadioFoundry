@@ -143,7 +143,7 @@ class Transport(unittest.TestCase):
         return p
 
     def request(self, p, seq=1):
-        p.write(frame(0x01, seq, b"x"))
+        p.write(frame(dmrip.CMD_PING, seq, b"x"))
         (cmd, rseq, data), = parse_frames(p.read(4096))
         return cmd, rseq, data
 
