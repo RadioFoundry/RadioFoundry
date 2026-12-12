@@ -89,7 +89,9 @@ static void key(void)
 	tx_seen_ms = hal_millis();
 	st.ptt_downs++;
 	ambeVoiceHostAudio(dmr_mode());
-	ipGatewayQuiet(USRP_PORT);	// the stream alone on the host link (radio/host_tx.h)
+#if USRP_ADPCM
+	ipGatewayQuiet(USRP_PORT);	// the stream alone on the UART host link (radio/host_tx.h)
+#endif
 	audio_mux_host_tx(true, dmr_mode());
 	radio_req_ptt_host(true);
 }

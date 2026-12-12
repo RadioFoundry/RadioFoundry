@@ -50,7 +50,7 @@ The USRP service already does goals 2 to 4 with PCM ([usb-audio.md](usb-audio.md
 | Talk target | Transmit to the channel's talk target, or let the subscriber set it | Channel's talk target first; the USRP header's talkgroup field later if peers fill it |
 | Modes (goal 8) | P25 and NXDN have the same decoded-voice path as DMR; FM has the I2S tap and the transmit inject | The service is mode-blind past the audio router: whatever the radio plays, it sends. Transmit per mode as the router allows |
 | UART links | ADPCM fits one direction at a time on 115200 baud PPP | Half duplex: the radio never sends while the subscriber keys, and the reverse |
-| Cost | Encoder and decoder tables and state | **Decided:** built only on radios without USB networking (`USRP_ADPCM` in `core/config.h`, from `CONFIG_NET_USRP` and `CONFIG_USB_NETWORK`); radios with USB networking are unchanged |
+| Cost | Encoder and decoder tables and state | **Decided:** built only on radios whose host port is a UART (`USRP_ADPCM` in `core/config.h`, from `CONFIG_NET_USRP` and the platform's `HAL_HOST_PORT_UART`); radios with a USB host port are unchanged, PPP on USB CDC included |
 
 ## 4. Research: ADPCM in the AllStarLink world (2026-12-02)
 
@@ -103,8 +103,8 @@ The form follows the radio's host link (section 3); there is no setting or switc
 
 | Radio | Sends | Takes |
 |---|---|---|
-| No USB networking: the IP link is PPP on the UART at 115200 baud ([feature-matrix.md](../feature-matrix.md), `USB_NETWORK` off) | IMA / DVI ADPCM, type 5, this section | ADPCM, PCM (a mu-law frame is refused and never keys the radio) |
-| USB networking (CDC-NCM, 12 Mbit/s) | 16-bit PCM, type 0, as before this page | PCM, mu-law |
+| UART host port: the IP link is PPP on the UART at 115200 baud ([feature-matrix.md](../feature-matrix.md), `USB_NETWORK` off) | IMA / DVI ADPCM, type 5, this section | ADPCM, PCM (a mu-law frame is refused and never keys the radio) |
+| USB host port (CDC-NCM, or PPP on CDC; 12 Mbit/s) | 16-bit PCM, type 0, as before this page | PCM, mu-law |
 
 A client answers in the form the radio sends: the type of the radio's frames says which. PCM does not fit the UART
 link (the budget below), so ADPCM is what makes USRP possible there.
@@ -185,8 +185,10 @@ and the radio's background services, all at once. USRP showed the problem first 
 serial stream during a transmission; any steady serial host traffic during a DMR transmission (a CPS or debug link
 session, a busy web page over PPP) could trigger the same reset.
 
-The radio now treats a host transmission as the only job it has
+On a radio whose host port is a UART (`USRP_ADPCM`), the radio now treats a host transmission as the only job it has
 (`core/radio/host_tx.h`, `radio_host_tx()`: the USRP session's host audio is on), and goes back to normal at the unkey.
+Over USB nothing below is held: the CPU has room, the link carries PCM easily, and the radio's keys and network
+services (takRF, the web page) keep working through a host transmission.
 
 | Held | Why it has no use during a host transmission |
 |---|---|

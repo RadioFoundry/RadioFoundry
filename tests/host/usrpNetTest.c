@@ -118,6 +118,7 @@ static bool host_audio;		// ambeVoiceHostAudio
 static uint16_t quiet_port;	// ipGatewayQuiet
 void ambeVoiceHostAudio(bool on) { host_audio = on; }
 void ipGatewayQuiet(uint16_t port) { quiet_port = port; }
+#define QUIET_PORT	(USRP_ADPCM ? USRP_PORT : 0)	// over USB the gateway stays open while the host transmits
 
 // ---- helpers ----
 
@@ -407,7 +408,7 @@ static void test_usrp_tx_lost(void)
 		peer_frame(0x0A000063u, true, seq++, 2000);
 		tick();
 	}
-	CHECK(host_downs == 1 && quiet_port == USRP_PORT && audio_mux_host_transmits());
+	CHECK(host_downs == 1 && quiet_port == QUIET_PORT && audio_mux_host_transmits());
 	for (int i = 0; i < 4700 / 20; i++) {	// still within 5 s of the key
 		peer_frame(0x0A000063u, true, seq++, 2000);
 		tick();
@@ -444,7 +445,7 @@ static void test_usrp_tx(void)
 	}
 	CHECK(host_downs == 1 && keyed);
 	// The host's audio and the quiet link with the key (usrp-adpcm.md 8)
-	CHECK(quiet_port == USRP_PORT && audio_mux_host_transmits());
+	CHECK(quiet_port == QUIET_PORT && audio_mux_host_transmits());
 	CHECK(audio_mux_host_tx_fill() >= AUDIO_MUX_TX_TARGET);
 	int16_t out[40];
 	audio_mux_fm_pull(out, 40);

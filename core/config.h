@@ -128,10 +128,14 @@
 #ifndef CONFIG_USB_NETWORK
 #define CONFIG_USB_NETWORK		1
 #endif
-// USRP voice as IMA ADPCM where the radio's IP link is its UART (PPP at 115200 baud, about 11.5 KB/s each way: PCM
-// needs about 19.4), 16-bit PCM over USB networking (docs/spec/usrp-adpcm.md 5). Not a switch: the host link decides
+// USRP voice as IMA ADPCM where the radio's host port is a UART (PPP at 115200 baud, about 11.5 KB/s each way: PCM
+// needs about 19.4), 16-bit PCM over USB, PPP on CDC included (docs/spec/usrp-adpcm.md 5). Not a switch: the host port
+// decides. The host-transmit holds (radio/host_tx.h) follow it
+#ifndef HAL_HOST_PORT_UART
+#define HAL_HOST_PORT_UART		0
+#endif
 #ifndef USRP_ADPCM
-#define USRP_ADPCM			(CONFIG_NET_USRP && !CONFIG_USB_NETWORK)
+#define USRP_ADPCM			(CONFIG_NET_USRP && HAL_HOST_PORT_UART)
 #endif
 #ifndef CONFIG_NET_PPP
 #define CONFIG_NET_PPP			0

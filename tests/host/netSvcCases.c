@@ -278,14 +278,18 @@ static const char *body_of(peer_t *p)
 	return b ? b + 4 : "";
 }
 
-// While a host transmits (usrp-adpcm.md 8): the gateway takes only the USRP port and the services' polls wait, so a web
-// request gets no answer at all; after the unkey the page comes again
+// While a host transmits (usrp-adpcm.md 8): on a UART link the gateway takes only the USRP port and the services' polls
+// wait, so a web request gets no answer at all; after the unkey the page comes again. Over USB nothing is held
 static void test_host_tx(void)
 {
 	static peer_t a;
 	fake_host_tx = true;
+#if USRP_ADPCM
 	ipGatewayQuiet(34001);
 	CHECK(http_get(&a, 51900, "GET / HTTP/1.0\r\n\r\n") <= 0 && !a.established);
+#else
+	CHECK(http_get(&a, 51900, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
+#endif
 	fake_host_tx = false;
 	ipGatewayQuiet(0);
 	CHECK(http_get(&a, 51901, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
