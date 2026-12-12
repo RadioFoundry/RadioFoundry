@@ -137,7 +137,7 @@ static void enc_start(void)
 static void dec_start(void)
 {
 	void *D = state;
-	memset(state, 0, sizeof state);
+	memset(state, 0, HAL_VOCODER_DECODE_BYTES);	// the decoder's part: a borrower's state may sit above
 	memset(bitbuf, 0, sizeof bitbuf);
 	*h16(D, 0x1152) = 0;
 	*h16(D, 0x116A) = 128;
@@ -284,6 +284,10 @@ static uint32_t encode_flags(void)
 // core asks only with the DMR stack and its audio stopped, so no codec call is running
 #if HAL_VOCODER_LEND_BYTES != STATE_BYTES
 #error "platform.mk's HAL_VOCODER_LEND_BYTES must be STATE_BYTES"
+#endif
+// The decoder keeps to the block's first 0x1400 bytes (codec-dm32.md C, State)
+#if HAL_VOCODER_DECODE_BYTES < 0x13B6 || HAL_VOCODER_DECODE_BYTES > STATE_BYTES
+#error "platform.mk's HAL_VOCODER_DECODE_BYTES must cover the decoder's state"
 #endif
 static void *lend(size_t *len)
 {

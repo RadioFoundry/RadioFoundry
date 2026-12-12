@@ -1051,7 +1051,9 @@ and drop against the chunks.
 ### 10.6 Receive through the FM copy
 
 For a profile the correlator can't take, on a board whose RF chip gives the chip the unfiltered discriminator in its
-DMR set-up (`stm32_hrc_dmr_board_t.air_tap`). The chip's FM receive RAM is a copy of what its FM demodulator hears;
+DMR set-up (`stm32_hrc_dmr_board_t.air_tap`). A board whose correlator records don't read right sets `air_rx_copy`
+as well, and receives every profile this way: the fit drops the correlator's receive, as for a chip without it (10.7).
+Which boards do is on their hardware pages. The chip's FM receive RAM is a copy of what its FM demodulator hears;
 the driver feeds the core's soft modem (`core/air/air_softmodem.c`, [air-interface.md](air-interface.md)) from it.
 Transmit stays 10.3, so a profile the chip can't send gets no fit at all.
 
@@ -1070,7 +1072,8 @@ back at close.
   after it starts the soft modem over, as does the first half after open, `rx_restart` or a transmission.
 - The task runs the soft modem on each half. Its state lies in the halted slot engine's transmit queue, at the first
   address aligned for it (the queue is bytes; an unaligned state faults).
-- The band is 0 to 3400 Hz. The counts per kHz are not known (`rx_counts_per_khz` 0): the soft modem takes the level
+- The band is 0 to 2750 Hz flat (`HRC6000_AIR_COPY_HI_HZ`, the -3 dB edge through the RF chip). A board that gives its
+  measured inverse of the copy (`rx_eq`) states the wider edge it reaches with it. The counts per kHz are not known (`rx_counts_per_khz` 0): the soft modem takes the level
   from each sync. Positive is above the carrier.
 - For a transmission the chip leaves FM for the set-up of 10.3, and `rx_setup` after it is `copy_on` again.
 - No half for 200 ms (`AIR_COPY_STALL_US`) while a session or the tap receives this way, not transmitting and not
@@ -1079,7 +1082,7 @@ back at close.
   and the three lines' NVIC bits (`airp.copy_lost_regs`, laid out as `dmr.modem_lost_regs`). A lost edge on the
   system line alone doesn't get here: the board's check for a line left low keeps running under a session and pends
   the handler. A half dropped for a full ring holds the watchdog off (the copy runs; the task is behind).
-- The same ring is the board's `hal_baseband_t` receive tap while no session is open (`stm32_hrc_baseband`). The
+- The same ring is the board's `hal_baseband_t` receive tap while no session is open (the board's own `hal_baseband_t`, built with `STM32_HRC_BASEBAND`: its measured band and `rx_eq`). The
   board's mode change suspends the tap the same way as a session, and the mode entry (`rx_restart`) sets the tap's
   copy up again. A retune (`rx_restart` with the copy running) leaves a running tap copy unchanged.
 - `rx_load` counts the soft modem's time for a session that receives this way and reports false for one the

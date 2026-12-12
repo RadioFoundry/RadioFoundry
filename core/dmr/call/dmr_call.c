@@ -1160,7 +1160,7 @@ static bool cc_other(const dmr_burst_t *b)
 	       !(sfr_user() && s.cfg.cc2 >= 0 && b->cc == s.cfg.cc2);
 }
 
-static bool rx_voice_gap(const dmr_burst_t *b, uint32_t now, uint32_t slot)
+static bool rx_voice_gap(const dmr_burst_t *b, uint32_t now, uint32_t slot, const evq_item_t *next)
 {
 	if (s.rx_voice_index < 0 || sfr_both())
 		return false;
@@ -1169,12 +1169,18 @@ static bool rx_voice_gap(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	uint32_t slots = slot - s.rx_voice_slot;
 	bool counter_valid = slot && s.rx_voice_slot && (int32_t)slots >= 0;
 
-	// A counter claiming on-time allows one burst of task delivery latency; two extra opportunities are unambiguous.
-	return (counter_valid && slots >= 2 * (steps + 1)) ||
-	       elapsed(now, s.rx_voice_ms, true, (steps + (counter_valid ? 2u : 1u)) * VOICE_PERIOD_MS);
+	if (counter_valid && slots >= 2 * (steps + 1))
+		return true;
+	if (!elapsed(now, s.rx_voice_ms, true, (steps + (counter_valid ? 2u : 1u)) * VOICE_PERIOD_MS))
+		return false;
+	// A stalled task can deliver several consecutive bursts in one poll. Trust the count across that delay
+	// only when the next burst in this batch confirms the same cadence. A lone counter can stall in silence.
+	return !(counter_valid && slots == 2 && steps == 1 && next && next->has_burst &&
+		 next->burst.kind == DMR_BURST_VOICE && next->arg == slot + 2 && !cc_other(&next->burst) &&
+		 next->burst.voice_index == (b->voice_index + 1) % 6);
 }
 
-static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
+static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot, const evq_item_t *next)
 {
 	if (transmitting()) {
 		stats.rx_in_tx++;
@@ -1301,7 +1307,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			break;
 		}
 #endif
-		if (s.rx != RXC_NONE && rx_voice_gap(b, now, slot))
+		if (s.rx != RXC_NONE && rx_voice_gap(b, now, slot, next))
 			rx_end(now);
 		if (s.rx == RXC_NONE) {
 			rx_late_entry(b, now, slot);
@@ -2210,7 +2216,7 @@ static void rc_heard(uint32_t arg, uint32_t now)
 	s.rc_cease_ms = now | 1u;
 }
 
-static void handle_event(const evq_item_t *it, uint32_t now)
+static void handle_event(const evq_item_t *it, const evq_item_t *next, uint32_t now)
 {
 	switch (it->kind) {
 	case DMR_EV_BURST_RX:
@@ -2218,7 +2224,7 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 #if DMR_RX_TRACE
 			tr_begin();
 #endif
-			rx_burst(&it->burst, now, it->arg);
+			rx_burst(&it->burst, now, it->arg, next);
 #if DMR_RX_TRACE
 			tr_add(tr_burst(&it->burst), it->ts, it->arg, now);
 #endif
@@ -2470,10 +2476,13 @@ void dmr_call_set_tx_gps(const dmr_gps_t *gps)
 		s.tx_gps = *gps;
 }
 
+// The view changes only when a window was running: a scan calls this on every step
 void dmr_call_reply_cancel(void)
 {
-	s.reply_set = false;
-	s.dirty = true;
+	if (s.reply_set) {
+		s.reply_set = false;
+		s.dirty = true;
+	}
 }
 
 // Data or CSBK bursts heard lately on our slot: RX in the view, though no call is running (they don't set s.rx)
@@ -2556,8 +2565,11 @@ void dmr_call_poll(uint32_t now_ms)
 		uint8_t head = __atomic_load_n(&evq_head, __ATOMIC_ACQUIRE);
 
 		while (evq_tail != head) {
-			handle_event(&evq[evq_tail & (DMR_CALL_EVQ_DEPTH - 1)], now_ms);
-			__atomic_store_n(&evq_tail, (uint8_t)(evq_tail + 1), __ATOMIC_RELEASE);
+			uint8_t next = (uint8_t)(evq_tail + 1);
+			const evq_item_t *following = next == head ? NULL : &evq[next & (DMR_CALL_EVQ_DEPTH - 1)];
+
+			handle_event(&evq[evq_tail & (DMR_CALL_EVQ_DEPTH - 1)], following, now_ms);
+			__atomic_store_n(&evq_tail, next, __ATOMIC_RELEASE);
 		}
 
 		uint32_t tc = __atomic_load_n(&tick_count, __ATOMIC_ACQUIRE);

@@ -55,7 +55,8 @@ PTT sends to, in order:
 1. the reply target while the reply window runs: after a call we played, its talkgroup (group call) or its caller
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
-   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it.
+   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it, and so
+   does a zone or VFO scan moving on from the stop it was heard on, a skip included (#1515); dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
    back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
    until the channel changes or it is cleared.
@@ -224,8 +225,10 @@ voice LC switches the caller.
 On a single receive stream, a gap longer than the received voice indexes account for leaves room for a missed
 header. The receiver ends the old over and uses late entry before showing or playing the new one. It checks the
 modem's slot counter and the 60 ms burst cadence. A counter gap, or a wall-time gap too long to be task delivery
-latency, ends the old over. A gap accounted for by the indexes still uses voice concealment. The gap check does not
-compare timing across the direct and repeated copies in SFR mode.
+latency, ends the old over. If the next voice burst is already queued in the same poll and both bursts advance
+the slot count by two and the voice index by one, the delay is attributed to batch delivery. A counter gap still
+ends the old over. A gap accounted for by the indexes still uses voice concealment. The gap check does not compare
+timing across the direct and repeated copies in SFR mode.
 See ETSI TS 102 361-1 §§5.1.2 and 7.1.3 and TS 102 361-2 §§5.2.1 and 5.2.2 for voice framing and late entry.
 
 A call lost for a moment, with no terminator heard, ends and has to be joined again. Where the modem can prove the
