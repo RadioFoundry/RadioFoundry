@@ -217,7 +217,7 @@ msgctxt "APRS_BANNER_MSG_FROM"
 msgid "APRS message from "
 msgstr "Mensaje APRS de "
 
-#: core/ui/ui_app.c core/ui/ui_dstar.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
+#: core/ui/ui_app.c core/ui/ui_dstar.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_svc_zone.c
 msgctxt "TOAST_SAVE_FAILED"
 msgid "Couldn't save: try again"
 msgstr "No se guardó: reintenta"
@@ -4808,6 +4808,26 @@ msgid "Search"
 msgstr "Buscar"
 
 #: core/ui/ui_rooms.c
+msgctxt "WX_ROW_FAVORITES"
+msgid "Favorites"
+msgstr "Favoritos"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_TX"
+msgid "No TX seen"
+msgstr "No se vio TX"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_RX"
+msgid "No RX seen"
+msgstr "No se vio RX"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_RX_NO_REPLY"
+msgid "RX, no reply"
+msgstr "RX sin resp."
+
+#: core/ui/ui_rooms.c
 msgctxt "WX_VALUE_WAITING"
 msgid "Waiting..."
 msgstr "Esperando..."
@@ -4866,6 +4886,21 @@ msgstr "Salas"
 msgctxt "HINT_OK_CONNECT_BACK"
 msgid "OK connect  Back"
 msgstr "OK conectar  Atrás"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FAVORITE_SAVED"
+msgid "Favorite saved"
+msgstr "Favorito guardado"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_SAVE_FAVORITE"
+msgid "OK save slot  Back"
+msgstr "OK guardar  Atrás"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_USE_FAVORITE"
+msgid "OK choose  Back"
+msgstr "OK elegir  Atrás"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"

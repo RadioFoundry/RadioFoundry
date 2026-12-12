@@ -71,6 +71,9 @@ extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_scre
 #endif
 #if CONFIG_YSF
 extern const ui_scr_def_t ui_rooms_screen, ui_room_list_screen;	// ui_rooms.c
+#if CONFIG_YSF_FAVORITES
+extern const ui_scr_def_t ui_room_favorites_screen;
+#endif
 #endif
 
 static void item_num(ui_item_t *it, uint16_t n)
@@ -8482,6 +8485,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if CONFIG_YSF
 	[SCR_ROOMS] = &ui_rooms_screen, [SCR_ROOM_LIST] = &ui_room_list_screen,
+#if CONFIG_YSF_FAVORITES
+	[SCR_ROOM_FAVORITES] = &ui_room_favorites_screen,
+#endif
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,

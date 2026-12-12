@@ -2642,6 +2642,10 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+#if CONFIG_YSF
+	if (stack[sp].scr == SCR_ROOMS)
+		ui_rooms_tick();
+#endif
 #if CONFIG_VOLUME_BAR
 	knob_tick(v);
 #endif

@@ -29,8 +29,13 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+#if CONFIG_YSF_FAVORITES
+_Static_assert(offsetof(settings_t, ysf_favorites) == 452u && sizeof(settings_t) == 468u,
+	       "settings_t favorites moved: update docs/spec/settings-store.md 3 and this");
+#else
 _Static_assert(sizeof(settings_t) == 412u + (CONFIG_DSTAR ? 32u : 0u) + (CONFIG_FM_FLAT ? 8u : 0u),
 	       "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+#endif
 
 // Our fork's earlier D-STAR builds (to 0392f1a59) stored a 448-byte settings_t under this same layout 1: main's fields
 // to reserved11 (offset 407), then the D-STAR station and the flat path calibration at 408-447. Main appended
@@ -49,7 +54,8 @@ _Static_assert(offsetof(settings_t, dstar_my) == FORK_DSTAR_TAIL + 4u && sizeof(
 	       "the D-STAR station moved by aes_mi_res alone");
 #endif
 #if CONFIG_FM_FLAT
-_Static_assert(sizeof(settings_t) - offsetof(settings_t, flat_tx_hpf) == 8u, "the flat calibration is the last 8 bytes");
+_Static_assert(offsetof(settings_t, flat_tx_hpf) == 412u + (CONFIG_DSTAR ? 32u : 0u) &&
+	       offsetof(settings_t, reserved12) == offsetof(settings_t, flat_tx_hpf) + 7u, "the flat calibration moved");
 #endif
 
 static settings_t live;			// under the quick lock

@@ -501,16 +501,26 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 |---|---|
 | TX DG-ID, RX DG-ID | The DG-IDs sent and heard (as quick settings tiles 8 and 2) |
 | Refresh | Asks the node where it is. **OK** on Node, Room or Room ID does the same |
-| Node | The node's name; until it answers the row says "Waiting...", and "No answer" after 8 s |
+| Node | The node's name after a valid reply. During Refresh it shows the result below |
 | Room | The room the node is in, or None |
 | Room ID | That room's number, or - |
 | Connect | Type a room's 5-digit number with the digit keys (anywhere on the page; **Back** takes a digit back), then **OK** connects the node to it |
 | Disconnect | Takes the node out of its room |
 | Rooms | The node's list of rooms, 20 a page: **OK** on a room connects to it, **Next page** asks for the next 20 |
 | Search | Type a name or its start: the rooms that match, as a list, 20 a page; the last row asks for the next page |
+| Favorites | When available, select one of four saved room numbers to fill in **Connect** |
 
-Each command is a short transmission (about half a second) with your callsign and radio ID, refused where PTT would be
-(receive only, no callsign, outside the bands). The node answers on its own; the page shows the answer as it comes.
+Each command sends a short transmission with your callsign and radio ID. The radio applies the same checks as PTT.
+On **Refresh**, the **Node** row says **Waiting...** while the radio sends its query and waits for a reply.
+**No TX seen** means the radio did not observe the query transmit. After it transmits, it listens for up to
+eight seconds. **No RX seen** means it detected no signal in that window. **RX, no reply** means it detected a
+signal and received no valid WIRES-X reply. That signal may be other traffic on the channel.
+
+In **Favorites**, select a room to fill in **Connect**, then press **OK** on **Connect** to send the request.
+To replace a favorite, hold **OK** after typing an ID on **Connect** or while a room is selected in the room list
+or search results. Choose which favorite to replace, then press **OK** to save. The radio stores these choices
+in its settings. The starting choices are KC-WIDE (28054), CQ-NW (86043), AMERICA-LINK (21080), and MORAVIA
+(27785). Your local node determines which rooms you can reach.
 
 ### Your radio ID
 

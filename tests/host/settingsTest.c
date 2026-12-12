@@ -971,9 +971,12 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, flat_flags), 450 },
 		{ offsetof(settings_t, reserved12), 451 },
 #endif
+#if CONFIG_YSF_FAVORITES
+		{ offsetof(settings_t, ysf_favorites), 452 },
+#endif
 	};
-	// A radio without D-STAR keeps main's size: the 40 bytes are D-STAR's alone
-	CHECK(sizeof(settings_t) == (CONFIG_DSTAR ? 452u : 412u));
+	CHECK(sizeof(settings_t) == (CONFIG_YSF_FAVORITES ? 468u :
+				     412u + (CONFIG_DSTAR ? 32u : 0u) + (CONFIG_FM_FLAT ? 8u : 0u)));
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1345,6 +1348,10 @@ static void test_settings_fork_dstar(void)
 	CHECK(s.flat_tx_hpf == 301 && s.flat_rx_hpf == 1 && s.flat_tx_1khz == -1234 && s.flat_flags == 0x05 &&
 	      s.reserved12[0] == 0);
 #endif
+#if CONFIG_YSF_FAVORITES
+	CHECK(s.ysf_favorites[0] == 0 && s.ysf_favorites[1] == 0 &&
+	      s.ysf_favorites[2] == 0 && s.ysf_favorites[3] == 0);
+#endif
 	// Saved in this tree's shape, it loads whole and the same
 	settings_begin()->squelch = 6;
 	settings_end(1);
@@ -1380,6 +1387,48 @@ static void test_settings_fork_dstar(void)
 #endif
 	CHECK(sim_flash_violations() == 0);
 }
+
+#if CONFIG_YSF_FAVORITES
+static void test_settings_ysf_favorites(void)
+{
+	settings_t s, old;
+	settings_stats_t st;
+
+	settings_defaults(&old);
+	old.squelch = 4;
+	old.rs_backlight_dim_s = 10;
+	old.rs_backlight_off_s = 30;
+	old.aes_mi_res = 0x12345678u;
+#if CONFIG_DSTAR
+	memcpy(old.dstar_my, "QM0TST  ", sizeof old.dstar_my);
+#endif
+#if CONFIG_FM_FLAT
+	old.flat_tx_hpf = 301;
+	old.flat_rx_hpf = 1;
+	old.flat_tx_1khz = -1234;
+	old.flat_flags = 0x05;
+#endif
+	// A radio saved its settings before favorites. Its page 1 ends at byte 452.
+	sim_flash_create(FLASH_SIZE, &map);
+	put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), 452u - SETTINGS_PAGE_BYTES,
+		   (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
+	put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
+	boot();
+	settings_read(&s);
+	settings_get_stats(&st);
+	CHECK(st.load == SETTINGS_UPGRADED && st.seq == 2 && memcmp(&s, &old, sizeof s) == 0);
+	// A changed slot survives a save and reload, leaving the other slots and prior settings alone.
+	settings_begin()->ysf_favorites[1] = 99999u;
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	settings_get_stats(&st);
+	old.ysf_favorites[1] = 99999u;
+	CHECK(st.load == SETTINGS_LOADED && st.seq == 4 && memcmp(&s, &old, sizeof s) == 0);
+	CHECK(settings_read_field(offsetof(settings_t, ysf_favorites) + sizeof(uint32_t), sizeof(uint32_t)) == 99999u);
+}
+#endif
 
 // t3_kill counts only as exactly SETTINGS_T3_KILLED, and t3_stun only as 0 or a word with SETTINGS_T3_STUN set: what
 // radio_sm.c writes. A real kill and stun survive a restart; other bytes there read as neither, and the next save
@@ -1450,6 +1499,9 @@ int main(void)
 	test_settings_gateway_upgrade();
 	test_settings_power_levels();
 	test_settings_fork_dstar();
+#if CONFIG_YSF_FAVORITES
+	test_settings_ysf_favorites();
+#endif
 	test_settings_t3_strict();
 	test_settings_bad_records();
 	test_settings_worn_sector();

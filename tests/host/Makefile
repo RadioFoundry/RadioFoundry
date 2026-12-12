@@ -796,7 +796,8 @@ TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 \
+		-DCONFIG_YSF_FAVORITES=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
@@ -1596,7 +1597,7 @@ endif
 
 # The sector journal and the settings store on a simulated NOR flash, with power cuts at every point of a write
 STORE   := $(CORE)/storage/storage.c $(CORE)/settings/settings.c sim/sim_flash.c
-TESTS   += settingsTest settingsNoDstarTest
+TESTS   += settingsTest settingsNoDstarTest settingsFavoritesTest
 
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
@@ -1605,10 +1606,16 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 settingsNoDstarTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_DSTAR=0 -o $@ settingsTest.c $(STORE)
 
+# The WIRES-X favorites append to the existing settings record.
+settingsFavoritesTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_YSF=1 \
+		-DCONFIG_YSF_FAVORITES=1 -o $@ settingsTest.c $(STORE)
+
 run: run-settings
-run-settings: settingsTest settingsNoDstarTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest settingsNoDstarTest settingsFavoritesTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
 	./settingsTest
 	./settingsNoDstarTest
+	./settingsFavoritesTest
 	./spiNorTest
 	./spiNandTest
 	./spiNandLutTest

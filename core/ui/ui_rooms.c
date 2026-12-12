@@ -14,17 +14,30 @@
 #include "i18n.h"
 
 #define WX_WAIT_MS	8000u	// no reply this long after a command: "No answer"
+#define WX_TX_WAIT_MS	1500u	// allow the outgoing request to reach the radio task
+#define WX_RX_SETTLE_MS	100u	// wait for a fresh carrier sample after transmit
 #define WX_ID_DIGITS	5
 #define WEAK		__attribute__((weak))
 
 WEAK bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text) { (void)cmd; (void)arg; (void)text; return false; }
 WEAK void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { memset(out, 0, sizeof *out); out->asked_cmd = YSF_WX_NONE; }
 WEAK bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out) { (void)i; (void)out; return false; }
+#if CONFIG_YSF_FAVORITES
+WEAK uint32_t ui_svc_ysf_favorite(uint8_t slot) { (void)slot; return 0; }
+WEAK bool ui_svc_ysf_favorite_save(uint8_t slot, uint32_t id) { (void)slot; (void)id; return false; }
+#endif
 
 static radio_ysf_wx_t wx;		// the radio's state, read at each draw
 static char body[48];			// the body line of whichever page is drawn (one at a time)
 static uint32_t asked_ms;		// when we last sent a command, 0 none
 static uint32_t asked_serial;		// the reply serial then
+enum { DX_NONE, DX_QUEUED, DX_AIR, DX_LISTEN, DX_REPLY, DX_NO_TX, DX_NO_RX, DX_NO_REPLY, DX_STALE };
+static struct {
+	uint32_t asked, rx_hz, tx_hz, started_ms;
+	uint16_t channel;
+	uint8_t phase;
+	bool heard;
+} refresh;
 static uint32_t room_id;		// typed (0 none), kept while the radio runs
 static uint8_t id_len;			// digits typed in the current entry
 static bool id_editing;
@@ -38,6 +51,45 @@ static char search_text[YSF_WX_TEXT_LEN + 1];
 static void wx_read(void)
 {
 	ui_svc_ysf_wx_state(&wx);
+}
+
+// The UI follows the actual DX transmission and looks for receive activity in its reply window.
+void ui_rooms_tick(void)
+{
+	if (refresh.phase == DX_NONE || refresh.phase == DX_STALE)
+		return;
+	const radio_view_t *v = ui_view();
+	uint32_t now = ui_st.now_ms;
+	uint8_t old_phase = refresh.phase;
+	if (v->ch.mode != RADIO_MODE_YSF || v->channel_number != refresh.channel ||
+	    v->ch.rx_hz != refresh.rx_hz || v->ch.tx_hz != refresh.tx_hz) {
+		refresh.phase = DX_STALE;
+	} else if (refresh.phase != DX_REPLY && refresh.phase != DX_NO_TX) {
+		wx_read();
+		if (refresh.phase == DX_QUEUED) {
+			if (wx.asked != refresh.asked && wx.asked_cmd == YSF_WX_DX && v->state == RS_TX) {
+				asked_serial = wx.serial;
+				refresh.phase = DX_AIR;
+			} else if (now - refresh.started_ms >= WX_TX_WAIT_MS) {
+				refresh.phase = DX_NO_TX;
+			}
+		} else if (wx.serial != asked_serial && wx.asked_cmd == YSF_WX_DX && wx.kind == YSF_WX_DX) {
+			refresh.phase = DX_REPLY;
+		} else if (refresh.phase == DX_AIR && v->state != RS_TX) {
+			refresh.started_ms = now;
+			refresh.phase = DX_LISTEN;
+		} else if (refresh.phase == DX_LISTEN) {
+			uint32_t elapsed = now - refresh.started_ms;
+			if (elapsed >= WX_WAIT_MS) {
+				refresh.phase = refresh.heard ? DX_NO_REPLY : DX_NO_RX;
+			} else if (elapsed >= WX_RX_SETTLE_MS && v->state != RS_TX &&
+				   ((v->ysf.flags & RADIO_YSF_RX) != 0 || v->ysf_carrier)) {
+				refresh.heard = true;
+			}
+		}
+	}
+	if (old_phase != refresh.phase)
+		ui_dirty();
 }
 
 // Waiting for the node's answer to what we last asked, and whether it has given up
@@ -62,6 +114,17 @@ static bool send(uint8_t cmd, uint32_t arg, const char *text)
 	}
 	asked_ms = ui_st.now_ms != 0 ? ui_st.now_ms : 1;
 	asked_serial = wx.serial;
+	refresh.phase = DX_NONE;
+	if (cmd == YSF_WX_DX) {
+		const radio_view_t *v = ui_view();
+		refresh.asked = wx.asked;
+		refresh.rx_hz = v->ch.rx_hz;
+		refresh.tx_hz = v->ch.tx_hz;
+		refresh.channel = v->channel_number;
+		refresh.started_ms = ui_st.now_ms;
+		refresh.heard = false;
+		refresh.phase = DX_QUEUED;
+	}
 	ui_dirty();
 	return true;
 }
@@ -70,6 +133,9 @@ static bool send(uint8_t cmd, uint32_t arg, const char *text)
 enum { WX_DGID, WX_RX_DGID, WX_REFRESH, WX_NODE, WX_ROOM, WX_ROOM_ID, WX_CONNECT, WX_DISCONNECT, WX_ROOMS,
 #if CONFIG_CHANNEL_EDIT
 	WX_SEARCH,
+#endif
+#if CONFIG_YSF_FAVORITES
+	WX_FAVORITES,
 #endif
 	WX_COUNT };
 
@@ -87,6 +153,9 @@ static void wx_item(uint16_t i, ui_item_t *it)
 		TRN(WX_ROW_ROOMS, "Rooms"),
 #if CONFIG_CHANNEL_EDIT
 		TRN(WX_ROW_SEARCH, "Search"),
+#endif
+#if CONFIG_YSF_FAVORITES
+		TRN(WX_ROW_FAVORITES, "Favorites"),
 #endif
 	};
 	sbuf_t b;
@@ -106,10 +175,19 @@ static void wx_item(uint16_t i, ui_item_t *it)
 		}
 		break;
 	case WX_NODE:
-		if (waiting() && (wx.asked_cmd == YSF_WX_DX || wx.asked_cmd == YSF_WX_CONNECT ||
-				  wx.asked_cmd == YSF_WX_DISCONNECT))
+		if (refresh.phase == DX_NO_TX)
+			sb_str(&b, TR(WX_VALUE_NO_TX, "No TX seen"));
+		else if (refresh.phase == DX_NO_RX)
+			sb_str(&b, TR(WX_VALUE_NO_RX, "No RX seen"));
+		else if (refresh.phase == DX_NO_REPLY)
+			sb_str(&b, TR(WX_VALUE_RX_NO_REPLY, "RX, no reply"));
+		else if (refresh.phase == DX_STALE)
+			sb_chr(&b, '-');
+		else if ((refresh.phase >= DX_QUEUED && refresh.phase <= DX_LISTEN) ||
+			 (refresh.phase == DX_NONE && waiting() &&
+			  (wx.asked_cmd == YSF_WX_CONNECT || wx.asked_cmd == YSF_WX_DISCONNECT)))
 			sb_str(&b, TR(WX_VALUE_WAITING, "Waiting..."));
-		else if (no_answer())
+		else if (refresh.phase == DX_NONE && no_answer())
 			sb_str(&b, TR(WX_VALUE_NO_ANSWER, "No answer"));
 		else if (wx.serial == 0)
 			sb_str(&b, "-");	// not asked yet
@@ -117,7 +195,7 @@ static void wx_item(uint16_t i, ui_item_t *it)
 			sb_str(&b, wx.node_name[0] ? wx.node_name : wx.node_call);
 		break;
 	case WX_ROOM:
-		if (wx.serial == 0)
+		if (wx.serial == 0 || (refresh.phase != DX_NONE && refresh.phase != DX_REPLY))
 			sb_str(&b, "-");
 		else if (!wx.connected)
 			sb_str(&b, TR(VALUE_NONE, "None"));
@@ -126,7 +204,8 @@ static void wx_item(uint16_t i, ui_item_t *it)
 		break;
 	case WX_ROOM_ID:
 		// The room the node is in, as it said (Room's ID); the room to go to is typed on Connect
-		sb_str(&b, wx.serial != 0 && wx.connected && wx.room_id[0] ? wx.room_id : "-");
+		sb_str(&b, (refresh.phase == DX_NONE || refresh.phase == DX_REPLY) && wx.serial != 0 &&
+		       wx.connected && wx.room_id[0] ? wx.room_id : "-");
 		break;
 	case WX_CONNECT:
 		// The room ID typed (digits anywhere on the page); OK connects to it
@@ -189,6 +268,12 @@ static void wx_select(uint16_t i, bool hold)
 		break;
 	case WX_CONNECT:
 		id_editing = false;
+#if CONFIG_YSF_FAVORITES
+		if (hold && room_id) {
+			ui_push(SCR_ROOM_FAVORITES, 1);
+			break;
+		}
+#endif
 		if (!room_id)
 			ui_toast(TR(WX_TOAST_ROOM_ID_FIRST, "Type a room ID first"));
 		else
@@ -206,6 +291,11 @@ static void wx_select(uint16_t i, bool hold)
 	case WX_SEARCH:
 		search_text[0] = '\0';
 		ui_menus_text(search_text, YSF_WX_TEXT_LEN, search_kept);
+		break;
+#endif
+#if CONFIG_YSF_FAVORITES
+	case WX_FAVORITES:
+		ui_push(SCR_ROOM_FAVORITES, 0);
 		break;
 #endif
 	default:
@@ -259,7 +349,7 @@ static const char *wx_body(void)
 {
 	sbuf_t b;
 
-	if (!wx.serial || !wx.node_call[0])
+	if ((refresh.phase != DX_NONE && refresh.phase != DX_REPLY) || !wx.serial || !wx.node_call[0])
 		return NULL;	// the node's callsign once it answered, else no line
 	sb_init(&b, body, sizeof body);
 	sb_str(&b, TR(WX_BODY_NODE, "Node: "));
@@ -334,6 +424,12 @@ static void rooms_select(uint16_t i, bool hold)
 	room_id = 0;
 	for (const char *p = r.id; *p >= '0' && *p <= '9'; p++)
 		room_id = room_id * 10u + (uint32_t)(*p - '0');
+#if CONFIG_YSF_FAVORITES
+	if (hold && room_id) {
+		ui_push(SCR_ROOM_FAVORITES, 1);
+		return;
+	}
+#endif
 	if (room_id && send(YSF_WX_CONNECT, room_id, NULL))
 		ui_pop();	// back on the page: Node and Room show the answer
 }
@@ -365,6 +461,71 @@ const ui_scr_def_t ui_room_list_screen = {
 	.count = rooms_count, .item = rooms_item, .select = rooms_select, .body = rooms_body,
 };
 
+#if CONFIG_YSF_FAVORITES
+static const struct {
+	uint32_t id;
+	const char *name;
+} favorite_presets[UI_YSF_FAVORITES] = {
+	{ 28054u, "KC-WIDE" }, { 86043u, "CQ-NW" }, { 21080u, "AMERICA-LINK" }, { 27785u, "MORAVIA" },
+};
+
+static uint32_t favorite_id(uint8_t slot)
+{
+	uint32_t saved = ui_svc_ysf_favorite(slot);
+	return saved && saved <= 99999u ? saved : favorite_presets[slot].id;
+}
+
+static uint16_t favorites_count(void) { return UI_YSF_FAVORITES; }
+
+static void favorites_item(uint16_t i, ui_item_t *it)
+{
+	uint32_t id = favorite_id((uint8_t)i);
+	const char *name = NULL;
+	for (uint8_t slot = 0; slot < UI_YSF_FAVORITES; slot++) {
+		if (id == favorite_presets[slot].id) {
+			name = favorite_presets[slot].name;
+			break;
+		}
+	}
+	sbuf_t b;
+	if (name != NULL)
+		str_copy(it->label, sizeof it->label, name);
+	sb_init(&b, name != NULL ? it->value : it->label, name != NULL ? sizeof it->value : sizeof it->label);
+	sb_u32(&b, id, WX_ID_DIGITS);
+}
+
+static void favorites_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i >= UI_YSF_FAVORITES)
+		return;
+	if (ui_frame()->arg != 0) {
+		if (!ui_svc_ysf_favorite_save((uint8_t)i, room_id)) {
+			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			return;
+		}
+		ui_pop();
+		ui_toast(TR(WX_FAVORITE_SAVED, "Favorite saved"));
+		return;
+	}
+	room_id = favorite_id((uint8_t)i);
+	id_editing = false;
+	ui_pop();
+	ui_frame()->focus = WX_CONNECT;
+	ui_dirty();
+}
+
+static const char *favorites_hint(void)
+{
+	return ui_frame()->arg ? TR(WX_HINT_SAVE_FAVORITE, "OK save slot  Back") : TR(WX_HINT_USE_FAVORITE, "OK choose  Back");
+}
+
+const ui_scr_def_t ui_room_favorites_screen = {
+	.name = "room-favorites", .flags = SF_LIST | SF_FIELD | SF_HINT_FN, .prefix = TRN(WX_ROW_FAVORITES, "Favorites"),
+	.hint_fn = favorites_hint, .count = favorites_count, .item = favorites_item, .select = favorites_select,
+};
+#endif
+
 // Tools > Rooms, quick tile 3 on YSF, a key set to Rooms
 void ui_rooms_open(void)
 {
@@ -372,7 +533,11 @@ void ui_rooms_open(void)
 		ui_toast(TR(WX_TOAST_YSF_ONLY, "Rooms: on a YSF channel"));
 		return;
 	}
-	if (ui_frame()->scr == SCR_ROOMS || ui_frame()->scr == SCR_ROOM_LIST)
+	if (ui_frame()->scr == SCR_ROOMS || ui_frame()->scr == SCR_ROOM_LIST
+#if CONFIG_YSF_FAVORITES
+	    || ui_frame()->scr == SCR_ROOM_FAVORITES
+#endif
+	   )
 		return;		// open already (its key pressed again)
 	ui_push(SCR_ROOMS, 0);
 }

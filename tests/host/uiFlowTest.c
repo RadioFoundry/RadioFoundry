@@ -195,7 +195,20 @@ static const flow_t flows[] = {
 	{ "H YSF idle: the last call heard", "dlmode:ysf ysfrx:N1ABC,12 ysfend", "", "screen=home shows=N1ABC shows=DG-ID_12", 0, false },
 	{ "R YSF: our own call echoed stays out", "dlmode:ysf ysfrx:N0CALL,0", "ok 3", "screen=recent hides=N0CALL", 2, false },
 	{ "R YSF call in Recent: no actions", "dlmode:ysf ysfrx:N1ABC,12", "ok 3 ctx", "screen=recent toast=No_actions_here", 3, false },
-	{ "W Rooms: Refresh asks the node", "dlmode:ysf quick 3", "down down ok", "screen=rooms wxcmd=0 shows=Waiting...", 3, false },
+	{ "W Rooms: Refresh asks the node", "dlmode:ysf quick 3", "down down ok wait:850",
+	  "screen=rooms wxcmd=0 shows=Waiting...", 3, false },
+	{ "W Rooms: Refresh with no receive activity", "dlmode:ysf quick 3", "down down ok wait:9200",
+	  "screen=rooms wxcmd=0 shows=No_RX_seen", 3, false },
+	{ "W Rooms: Refresh with carrier but no reply", "dlmode:ysf quick 3",
+	  "down down ok wait:850 wxcarrier wait:8500", "screen=rooms shows=RX,_no_reply", 3, false },
+	{ "W Rooms: Refresh with a YSF call but no reply", "dlmode:ysf quick 3",
+	  "down down ok wait:850 ysfrx:N0RPT,0,d ysfend wait:8500", "screen=rooms shows=RX,_no_reply", 3, false },
+	{ "W Rooms: Refresh never transmitted", "dlmode:ysf quick 3 wxnotx", "down down ok wait:9200",
+	  "screen=rooms wxcmd=0 shows=No_TX_seen", 3, false },
+	{ "W Rooms: Refresh ignores activity before its transmission", "dlmode:ysf quick 3 ysfrx:N0RPT,0,d",
+	  "down down ok wait:9200", "screen=rooms shows=No_RX_seen", 3, false },
+	{ "W Rooms: Refresh ignores carrier during its transmission", "dlmode:ysf quick 3",
+	  "down down ok wxcarrier wait:9200", "screen=rooms shows=No_RX_seen", 3, false },
 	{ "W Rooms: OK on Room ID asks too", "dlmode:ysf quick 3", "down down down down down ok", "screen=rooms wxcmd=0", 6, false },
 	{ "W Rooms: the node's answer", "dlmode:ysf quick 3 down down ok", "wxdx", "screen=rooms shows=NODE", 0, false },
 	{ "W Rooms: the node's room and its ID", "dlmode:ysf quick 3 down down ok wxdx", "down down down", "screen=rooms shows=TEST shows=27299", 3, false },
@@ -210,6 +223,23 @@ static const flow_t flows[] = {
 #if CONFIG_CHANNEL_EDIT
 	{ "W Rooms: a search's next page", "dlmode:ysf quick 3 down down down down down down down down ok wxsearch:20", "down down down down down down down down down down down down down down down down down down down down ok", "wxcmd=4 wxarg=21", 21, false },
 	{ "W Rooms: a search's page counted", "dlmode:ysf quick 3 down down down down down down down down ok wxsearch:20", "", "screen=room-list shows=1-20_of_25", 0, false },
+#endif
+#if CONFIG_YSF_FAVORITES
+#if CONFIG_CHANNEL_EDIT
+#define OPEN_WX_FAVORITES "down down down down down down down down down down ok"
+#else
+#define OPEN_WX_FAVORITES "down down down down down down down down down ok"
+#endif
+	{ "W Rooms: selecting Favorites does not connect", "dlmode:ysf quick 3 " OPEN_WX_FAVORITES,
+	  "expect:screen=room-favorites expect:shows=KC-WIDE ok", "screen=rooms wxcmd=-1", 1, false },
+	{ "W Rooms: connect to the first favorite by explicit confirmation", "dlmode:ysf quick 3 " OPEN_WX_FAVORITES,
+	  "ok ok", "screen=rooms wxcmd=1 wxarg=28054", 2, false },
+	{ "W Rooms: saving a favorite does not connect", "dlmode:ysf quick 3 3 1 4 1 5 long:ok", "ok",
+	  "screen=rooms wxcmd=-1 wxfav=31415", 1, false },
+	{ "W Rooms: saved favorite after restart",
+	  "dlmode:ysf quick 3 3 1 4 1 5 long:ok ok reboot dlmode:ysf quick 3 " OPEN_WX_FAVORITES,
+	  "ok ok", "screen=rooms wxcmd=1 wxarg=31415", 2, false },
+#undef OPEN_WX_FAVORITES
 #endif
 	{ "E YSF DG-ID: saved with the channel", "ysf ok 5 ok down down ok down ok 4 2 ok", "long:ok",
 	  "screen=channel writes=1 shows=42", 1, true },

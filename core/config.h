@@ -405,6 +405,9 @@
 #ifndef CONFIG_YSF_VW
 #define CONFIG_YSF_VW			0
 #endif
+#ifndef CONFIG_YSF_FAVORITES
+#define CONFIG_YSF_FAVORITES		0
+#endif
 #ifndef CONFIG_AIR
 #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR_AIR_TX)
 #endif
@@ -671,6 +674,9 @@
 #endif
 #if CONFIG_YSF_VW && !CONFIG_YSF
 #error "CONFIG_YSF_VW needs CONFIG_YSF (its voice at full rate)"
+#endif
+#if CONFIG_YSF_FAVORITES && !CONFIG_YSF
+#error "CONFIG_YSF_FAVORITES needs CONFIG_YSF"
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"

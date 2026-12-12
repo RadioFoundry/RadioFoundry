@@ -35,6 +35,7 @@
 //   ysfrx:<call>,<dgid>[,o|v|d] a YSF call: o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfend                      the YSF call heard ends
+//   wxcarrier / wxnotx          a brief carrier, or drop the next Fusion Refresh before transmit
 //   chkind:<n>,p25|nxdn[,<name>]  a stored P25 or NXDN channel, with an optional name (_ = space)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
 //                       its follower in state 1 finding the system, 2 on the control channel, 3 following talk group
@@ -78,6 +79,9 @@
 #include <string.h>
 #include "codeplug/codeplug_modes.h"
 #include "ui_sim.h"
+#if CONFIG_YSF
+#include "air/air_session.h"
+#endif
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
 #endif
@@ -1012,6 +1016,24 @@ static radio_ysf_wx_t sim_wx = { .asked_cmd = YSF_WX_NONE };
 static ysf_wx_room_t sim_wx_rooms[YSF_WX_ROOMS];
 static int sim_wx_cmd = -1;
 static uint32_t sim_wx_arg;
+static uint32_t sim_wx_tx_until;	// a DX query spends about 500 ms on air
+static bool sim_wx_drop_next;
+#if CONFIG_YSF_FAVORITES
+static uint32_t sim_wx_favorites[UI_YSF_FAVORITES];
+
+uint32_t ui_svc_ysf_favorite(uint8_t slot)
+{
+	return slot < UI_YSF_FAVORITES ? sim_wx_favorites[slot] : 0;
+}
+
+bool ui_svc_ysf_favorite_save(uint8_t slot, uint32_t id)
+{
+	if (slot >= UI_YSF_FAVORITES || id > YSF_WX_ROOM_ID_MAX)
+		return false;
+	sim_wx_favorites[slot] = id;
+	return true;
+}
+#endif
 static uint16_t sim_wx_first = 1;	// the list asked for: the page's first once the answer is here, as radio_ysf.c
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 {
@@ -1020,6 +1042,13 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 		return false;
 	sim_wx_cmd = cmd;
 	sim_wx_arg = arg;
+	if (cmd == YSF_WX_DX) {
+		if (sim_wx_drop_next) {
+			sim_wx_drop_next = false;
+			return true;	// posted by the UI, never accepted by the radio core
+		}
+		sim_wx_tx_until = now_ms + 500u;
+	}
 	sim_wx.asked++;
 	sim_wx.asked_cmd = cmd;
 	if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH)
@@ -2829,6 +2858,23 @@ void sim_set_tick_hook(void (*hook)(uint32_t now_ms)) { tick_hook = hook; }
 static void step(void)
 {
 	now_ms += TICK_MS;
+#if CONFIG_YSF
+	if (sim_wx_tx_until != 0 && now_ms >= sim_wx_tx_until) {
+		sim_wx_tx_until = 0;
+		view.ysf.tx = AIR_TX_IDLE;
+		view.state = RS_IDLE;
+		changed();
+	} else if (sim_wx_tx_until != 0 && view.ysf.tx != AIR_TX_ON) {
+		if (view.state == RS_RX)
+			view.last_rx_ms = now_ms;	// the command interrupts an over already in progress
+		view.ysf.flags = RADIO_YSF_ON;
+		view.ysf.tx = AIR_TX_ON;
+		view.state = RS_TX;
+		view.last_tx_ms = now_ms;
+		view.tx_elapsed_ms = 0;
+		changed();
+	}
+#endif
 	if (view.state == RS_TX)
 		view.tx_elapsed_ms += TICK_MS;
 	if (ptt_up_at && now_ms >= ptt_up_at) {
@@ -3012,6 +3058,11 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_wx_cmd = -1;
 	sim_dgid = sim_rxdgid = sim_dgchan = -1;
 	sim_wx_arg = 0;
+	sim_wx_tx_until = 0;
+	sim_wx_drop_next = false;
+#if CONFIG_YSF_FAVORITES
+	memset(sim_wx_favorites, 0, sizeof sim_wx_favorites);
+#endif
 #endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
@@ -3246,6 +3297,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "rxdgid") == 0) snprintf(got, sizeof got, "%d", sim_rxdgid);
 	else if (strcmp(key, "dgchan") == 0) snprintf(got, sizeof got, "%d", sim_dgchan);
 	else if (strcmp(key, "wxarg") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_wx_arg);
+#if CONFIG_YSF_FAVORITES
+	else if (strcmp(key, "wxfav") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_wx_favorites[0]);
+#endif
 #endif
 	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
 	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
@@ -3843,7 +3897,22 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_YSF
+	if (strcmp(t, "wxcarrier") == 0) {
+		view.ysf_carrier = true;
+		changed();
+		advance(200);
+		view.ysf_carrier = false;
+		changed();
+		advance(TICK_MS);
+		return true;
+	}
+	if (strcmp(t, "wxnotx") == 0) {
+		sim_wx_drop_next = true;
+		return true;
+	}
 	if (strcmp(t, "wxdx") == 0) {		// the node answers its status: in room 27299 TEST
+		if (sim_wx_tx_until != 0)
+			advance(sim_wx_tx_until - now_ms + 200u);
 		sim_wx.serial++;
 		sim_wx.kind = YSF_WX_DX;
 		sim_wx.connected = true;

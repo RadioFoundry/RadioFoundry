@@ -571,6 +571,7 @@ typedef struct {
 #endif
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same
+	bool ysf_carrier;	// a receive noise sample crosses the channel carrier threshold
 #endif
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;

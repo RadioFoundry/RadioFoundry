@@ -260,9 +260,8 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
-	// Only in builds that use them, so a radio without D-STAR keeps its RAM (each copy of settings_t, several on task
-	// stacks): last, appended (an older record reads none), and before them goes any field every build has, with the
-	// layout number changed (settings-store.md 3)
+	// Omitted in builds that do not use them to keep the copies of settings_t on task stacks small. A build with
+	// WIRES-X favorites reserves any omitted bytes to place its new fields at a fixed offset (settings-store.md 3)
 #if CONFIG_DSTAR
 	// D-STAR (docs/spec/dstar-codeplug.md): the station set on the radio, over the codeplug's D-STAR record (all
 	// spaces or NULs = the codeplug's; an older record reads that way). The suffix and message go with MY: set on the
@@ -279,6 +278,13 @@ typedef struct {
 	int16_t flat_tx_1khz;		// the sample value for 1 kHz deviation
 	uint8_t flat_flags;		// SETTINGS_FLAT_* bits
 	uint8_t reserved12[1];		// 0; keeps settings_t a multiple of 4 with no tail padding
+#endif
+#if CONFIG_YSF_FAVORITES
+#if !CONFIG_DSTAR || !CONFIG_FM_FLAT
+	// Reserve the space of any omitted fields to keep the favorites at offset 452.
+	uint8_t reserved13[(CONFIG_DSTAR ? 0u : 32u) + (CONFIG_FM_FLAT ? 0u : 8u)];
+#endif
+	uint32_t ysf_favorites[4];	// WIRES-X room IDs, 0 = built-in favorite
 #endif
 } settings_t;
 

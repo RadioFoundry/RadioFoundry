@@ -10502,6 +10502,13 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
 	sm->view.noise = st.noise;
+#if CONFIG_YSF
+	bool ysf_carrier = ysf_now(sm) && !sm->air_tx && sm->view.state != RS_TX && carrier_heard(sm, st.noise);
+	if (sm->view.ysf_carrier != ysf_carrier) {
+		sm->view.ysf_carrier = ysf_carrier;
+		changed(sm);
+	}
+#endif
 #if CONFIG_DMR
 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).

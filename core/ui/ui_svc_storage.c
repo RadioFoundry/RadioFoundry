@@ -154,6 +154,31 @@ static uint16_t data_row_key(uint8_t id)
 static bool data_id_post(uint16_t key, uint32_t id);	// a job too: the key's write is the housekeeping task's
 #endif
 
+#if CONFIG_YSF_FAVORITES
+_Static_assert(sizeof(((settings_t *)0)->ysf_favorites) == UI_YSF_FAVORITES * sizeof(uint32_t),
+	       "the menu and settings store use the same favorite count");
+
+uint32_t ui_svc_ysf_favorite(uint8_t slot)
+{
+	if (slot >= UI_YSF_FAVORITES)
+		return 0;
+	return settings_read_field(offsetof(settings_t, ysf_favorites) + slot * sizeof(uint32_t), sizeof(uint32_t));
+}
+
+bool ui_svc_ysf_favorite_save(uint8_t slot, uint32_t room_id)
+{
+	if (slot >= UI_YSF_FAVORITES || room_id == 0 || room_id > 99999u)
+		return false;
+	settings_stats_t stats;
+	settings_get_stats(&stats);
+	if (stats.load == SETTINGS_RAM || stats.load == SETTINGS_FOREIGN)
+		return false;
+	settings_begin()->ysf_favorites[slot] = room_id;
+	settings_end(hal_millis());
+	return true;
+}
+#endif
+
 // The settings the radio core holds (radio_get_settings), apart from those read from flash below: two functions, so
 // the radio_settings_t of this one is not on the stack under the latter's structs (the static stack check). INT32_MIN: not
 // one of these

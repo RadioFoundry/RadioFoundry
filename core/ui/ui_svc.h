@@ -121,6 +121,11 @@ bool ui_svc_ysf_dgid(uint8_t tx, uint8_t rx, uint16_t chan);
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
+#if CONFIG_YSF_FAVORITES
+#define UI_YSF_FAVORITES	4u
+uint32_t ui_svc_ysf_favorite(uint8_t slot);
+bool ui_svc_ysf_favorite_save(uint8_t slot, uint32_t room_id);
+#endif
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // A P25, NXDN or YSF channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
