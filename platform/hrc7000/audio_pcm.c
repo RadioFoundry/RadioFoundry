@@ -418,8 +418,8 @@ static void isr_register(void)
 	hrc_irq_restore(s);
 }
 
-// A radio that never attached the modem (its RF chips weren't found, so the board skipped its DMR init) has no stream:
-// a beep there (the TX deny tone, a key tone) faulted on the NULL modem. Start refuses and stop does nothing instead
+// Boards attach the modem before the first beep, RF chips found or not. Should one attach late or never, a beep (the TX
+// deny tone, a key tone) would fault on the NULL modem: start refuses and stop does nothing instead
 bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 {
 	if (modem == NULL) {
