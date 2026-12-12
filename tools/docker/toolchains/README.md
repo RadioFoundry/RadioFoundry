@@ -62,5 +62,10 @@ tools/docker/toolchains/push.sh rfoundry/arm-gcc15:15.2.rel1-<date>-arm64 ghcr.i
 `push.sh` pushes the image's own tag and `latest` (or `latest-arm64`). Log in to the registry first and out
 afterwards; the scripts never handle a token.
 
+CI's C-SKY image goes up for amd64 and arm64 hosts under one tag. `publish-csky-gcc.sh` builds it on each
+architecture, checks with `csky-firmware-sums.sh` that it builds the same firmware as the pinned image, and pushes it
+with `push.sh`; `multiarch.sh` then joins the two. The steps, and the `csky-image.yml` workflow that runs them, are in
+[docs/dev/ci-runners.md](../../../docs/dev/ci-runners.md#publishing-it-to-github-packages-ghcrio).
+
 On a Mac, `container build` leaves a BuildKit VM running with its cache. Its disk only grows; `container builder
 delete --force` frees it.
