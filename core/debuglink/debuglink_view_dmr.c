@@ -3,6 +3,7 @@
 // The DMR parts of the debug link: the GET_VIEW sections dmr, dmr_call and dmr_stats, the voice path diagnostics
 // lines and their counter reset. Kept apart from debuglink_view.c so DMR work can extend it on its own: add keys
 // freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
+#include <string.h>
 #include "config.h"
 #include "board.h"
 #include "debuglink/debuglink.h"
@@ -32,7 +33,7 @@ static const char *phase_key(uint8_t p)
 static const char *tx_error_key(uint8_t e)
 {
 	static const char *const names[] = { "ok", "no_modem", "busy", "no_repeater", "rejected", "timeout",
-					     "stalled" };
+					     "stalled", "ceased", "crypt", "modem_fault" };
 	return e < sizeof(names) / sizeof(names[0]) ? names[e] : "?";
 }
 
@@ -67,6 +68,8 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 	case 0:
 		dl_text(t, "dmr.built=1\n");
 		dl_text(t, "dmr.active=%u\ndmr.codec=%u\ndmr.killed=%u\n", d->active, d->codec, d->killed);
+		// The modem plays and records the voice itself (CAP_MODEM_VOICE): no frames reach the voice layer
+		dl_text(t, "dmr.modem_voice=%u\n", board_modem_voice() ? 1u : 0u);
 		// The vocoder's TX state: here, as dmr_stats (the counters) fills most of a reply
 		{
 			ambe_voice_stats_t a;
@@ -99,6 +102,7 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		char alias[DMR_TA_TEXT_MAX + 1];
 		dmr_call_tx_alias(alias);
 		dl_text(t, "dmr.tx_alias=%s\n", alias);
+		dl_text(t, "dmr.tx_released=%u\n", (unsigned)d->tx_released);
 		dl_text(t, "dmr.rmo=%u\ndmr.repeater_up=%u\n", d->rmo, d->repeater_up);
 		// The channel's SFR role (sfrRole_t; sfr.md 4) and whether its repeater role has the modem
 		uint8_t sfr_rx, sfr_cwid;
@@ -124,8 +128,10 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		if (board.dmr != NULL && board.dmr->health != NULL) {
 			// Modem interrupts the driver found lost and recovered from; the first one's controller words
 			dmr_modem_health_t h;
+			memset(&h, 0, sizeof h);
 			board.dmr->health(&h);
 			dl_text(t, "dmr.modem_stalls=%u\ndmr.modem_stuck=%u\n", (unsigned)h.stalls, (unsigned)h.stuck);
+			dl_text(t, "dmr.modem_fault=%u\ndmr.modem_recovers=%u\n", h.fault ? 1u : 0u, (unsigned)h.recovers);
 			if (h.first_ms != 0) {
 				dl_text(t, "dmr.modem_lost_ms=%u\ndmr.modem_lost_regs=%x,%x,%x,%x\n", (unsigned)h.first_ms,
 					(unsigned)h.first_regs[0], (unsigned)h.first_regs[1], (unsigned)h.first_regs[2],

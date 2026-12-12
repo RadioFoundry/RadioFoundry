@@ -37,12 +37,9 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench"))
 import dmr_cach  # noqa: E402  (tools/bench/dmr_cach.py: the short LC coding)
 
-FRAME_START = 0xE0
-GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE, SET_FREQ = 0x00, 0x01, 0x02, 0x03, 0x04
-DMR_DATA1, DMR_LOST1, DMR_DATA2, DMR_LOST2 = 0x18, 0x19, 0x1A, 0x1B
-DMR_SHORTLC, DMR_START, DMR_ABORT = 0x1C, 0x1D, 0x1E
-ACK, NAK = 0x70, 0x7F
-RFOUNDRY_SPLIT = 0xD6
+from mmdvm_cmd import (FRAME_START, GET_VERSION, GET_STATUS, SET_CONFIG, SET_MODE, SET_FREQ, DMR_DATA1,  # noqa: E402,F401
+                       DMR_LOST1, DMR_DATA2, DMR_LOST2, DMR_SHORTLC, DMR_START, DMR_ABORT, ACK, NAK, RFOUNDRY_SPLIT,
+                       UNUSED_COMMAND)
 SUB_INFO, SUB_SET_ROLE, SUB_TIME, SUB_GET_EPOCH, SUB_SET_EPOCH, SUB_SET_AT, SUB_STATUS, SUB_ALIGN, SUB_TX_SCHED = range(9)
 EV_RX_META = 0x89       # events (3.10): sent by the radio unasked, sub 0x80 and up
 OPT_RX_META = 0x01      # SET_ROLE byte 7

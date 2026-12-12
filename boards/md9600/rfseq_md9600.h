@@ -161,7 +161,7 @@ void md9600_rf_set_dmr(md9600_rf_t *rf, bool dmr);
 // Receivers and synthesizers powered down (no receive until the next rx)
 void md9600_rf_sleep(md9600_rf_t *rf);
 
-// Transmit on hz at a board power level (0 = 5 W .. 3 = 40 W, labels unverified). Refused unless built, confirmed and
+// Transmit on hz at a board power level (md9600_cal_apc: 1 W .. the top row). Refused unless built, confirmed and
 // calibrated; on any refusal or failure the PA stays off and the receiver returns
 md9600_rf_err_t md9600_rf_tx(md9600_rf_t *rf, uint32_t hz, bool wide, uint8_t power);
 // The transmit side tuned with the PA off (DMR, ahead of the first burst): the same checks as md9600_rf_tx, the
@@ -173,9 +173,10 @@ uint32_t md9600_rf_tx_settle_us(const md9600_rf_t *rf);
 // synthesizer back on the receive LO and the receivers on, without the waits; the IF chip keeps its set-up. The next
 // burst retunes with md9600_rf_tx_tune(settle false) and waits for the lock before its PA
 md9600_rf_err_t md9600_rf_burst_rx(md9600_rf_t *rf);
-// Receiving again after md9600_rf_burst_rx at the end of a DMR transmission, on the same channel: the front-end tune once more (on
-// VHF it shares the DAC with the PA drive, which the end of the transmission set to 0), without synthesizer words or
-// waits, so a reply arriving now isn't cut. E_STATE when not receiving on a valid channel with the PA off
+// Receiving again after md9600_rf_burst_rx at the end of a DMR transmission, on the same channel: the front-end tune
+// once more (on VHF it shares the DAC with the PA drive, which the end of the transmission set to 0; on UHF transmit set
+// it to 0), without synthesizer words or waits, so a reply arriving now isn't cut. E_STATE when not receiving on a
+// valid channel with the PA off
 md9600_rf_err_t md9600_rf_rx_resume(md9600_rf_t *rf);
 // One DMR burst's PA: on, the band's transmitter supply, MD9600_BURST_T5_US, the loop closed and a short APC ramp
 // (MD9600_BURST_RAMP_*); off, the ramp down, the loop open and the supply off. Busy waits only: callable from the
@@ -191,6 +192,9 @@ md9600_rf_err_t md9600_rf_pa_step(md9600_rf_t *rf, uint32_t step, uint32_t *next
 md9600_rf_err_t md9600_rf_pa_supply(md9600_rf_t *rf);
 md9600_rf_err_t md9600_rf_pa_loop(md9600_rf_t *rf);
 md9600_rf_err_t md9600_rf_pa_ref(md9600_rf_t *rf, uint16_t dac);
+// The PA drive sweep (radio/pa_sweep.h): the APC reference at once, the loop closed; 0 opens the loop (the reference
+// alone at 0 would put out about 10 W). Under the floor too, so a sweep finds where the loop loses control
+md9600_rf_err_t md9600_rf_pa_drive(md9600_rf_t *rf, uint16_t dac);
 // While transmitting: the PA alone on or off (the transmitter supply and the loop, the synthesizer stays), for DMR
 // bursts
 md9600_rf_err_t md9600_rf_pa(md9600_rf_t *rf, bool on);

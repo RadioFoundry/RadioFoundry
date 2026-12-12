@@ -957,8 +957,8 @@ static void test_noise_window(void)
 
 static void test_readings(void)
 {
-	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V4, MD9600_VHF, 0) == -135);
-	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V1V3, MD9600_UHF, 0x400) == -145 + 32);
+	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V4, MD9600_VHF, 0) == -130);
+	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V1V3, MD9600_UHF, 0x400) == -128 + 32);
 	CHECK(md9600_rf_rssi_dbm(MD9600_REV_V5, MD9600_UHF, 0x400) == -155 + 64 * 100 / 195);
 	// Uncalibrated: raw / 16
 	CHECK(md9600_rf_noise(0x800, 0, 0) == 0x80);
@@ -992,6 +992,9 @@ static void cal_put(uint32_t off, uint8_t v, uint32_t n)
 	}
 }
 
+// The power level of a factory PA row (the low levels come first)
+#define R(row) ((uint8_t)(MD9600_LOW_LEVELS + (row)))
+
 static void test_cal(void)
 {
 	memset(sec, 0xFF, sizeof(sec));
@@ -1003,6 +1006,13 @@ static void test_cal(void)
 	CHECK(!md9600_cal_apc(446000000u, 0, &dac) && !md9600_cal_squelch(446000000u, &l1, &l9));
 
 	// Front end, PA rising with the level, squelch rows
+	// The grid ends (BCD MHz x 10): UHF 400-480, VHF 136-174
+	static const struct { uint32_t off; uint16_t v; } grid[] = { { 0x1B2, 0x4000 }, { 0x1F2, 0x4800 }, { 0x102, 0x1360 },
+								 { 0x122, 0x1740 } };
+	for (int i = 0; i < 4; i++) {
+		sec[grid[i].off / 256][grid[i].off % 256] = (uint8_t)grid[i].v;
+		sec[(grid[i].off + 1) / 256][(grid[i].off + 1) % 256] = (uint8_t)(grid[i].v >> 8);
+	}
 	cal_put(0x30, 100, 9);
 	cal_put(0x39, 50, 5);
 	// The factory PA rows as one radio has them (hardware-md9600.md 5.6): about 10, 14, 25 and 40 W on UHF
@@ -1025,68 +1035,135 @@ static void test_cal(void)
 	CHECK(md9600_cal_pa_row(400000000u, 0, &dac) && dac == 51 * 16);
 	CHECK(md9600_cal_pa_row(410000000u, 3, &dac) && dac == (110 + 1) * 16);
 	CHECK(md9600_cal_pa_row(136000000u, 1, &dac) && dac == 67 * 16 && !md9600_cal_pa_row(136000000u, 4, &dac));
-	// The power levels: the low three fixed drives, 25 W between the factory rows around it, the top past the top row
-	const uint16_t lv_u[5] = { 456, 509, 680, 1232 + (1760 - 1232) * 8 / 152, 1760 + 337 };
-	const uint16_t lv_v[5] = { 880, 892, 947, 1072 + (1136 - 1072) * 67 / 83, 1760 + 45 };
-	for (uint8_t l = 0; l < 5; l++) {
-		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == lv_u[l]);
-		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == lv_v[l]);
+	// The power levels: one factory row each, as stored at the frequency
+	for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
+		CHECK(md9600_cal_apc(400000000u, R(l), &dac) && dac == row_u[l] * 16);
+		CHECK(md9600_cal_apc(410000000u, R(l), &dac) && dac == (row_u[l] + 1) * 16);
+		CHECK(md9600_cal_apc(136000000u, R(l), &dac) && dac == row_v[l] * 16);
 	}
-	CHECK(md9600_cal_apc(410000000u, 4, &dac) && dac == (110 + 1) * 16 + 337);	// the top follows the rows
-	CHECK(md9600_cal_apc(410000000u, 0, &dac) && dac == 456);			// the low levels don't
-	CHECK(!md9600_cal_apc(446000000u, 5, &dac));
+	CHECK(!md9600_cal_apc(446000000u, MD9600_POWER_LEVELS, &dac));
+	// The levels under the lowest row: parts of its drive, in order, never under the ramp floor + one stored count
+	// (VHF 1 W: 0.875 x 992 = 868 is lifted to 886)
+	const uint16_t low_u[MD9600_LOW_LEVELS] = { 526, 624, 726 }, low_v[MD9600_LOW_LEVELS] = { 886, 903, 937 };
+	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
+		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == low_u[l]);
+		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_v[l]);
+	}
 	CHECK(md9600_cal_apc_floor(MD9600_UHF) == 440 && md9600_cal_apc_floor(MD9600_VHF) == 870);
 	CHECK(md9600_cal_apc_floor(2) == 0);
 	CHECK(md9600_cal_squelch(400000000u, &l1, &l9) && l1 == 140 * 16 && l9 == 60 * 16);
 
-	// A radio whose PA needs more drive at the top than the bench radio: every level still transmits, the top one past
-	// its top row by the same step. Mid-band only (430-470 MHz, the points between the band's ends) as radios in the
-	// field have it, where a fixed drive limit once refused the whole frequency
-	cal_put(0x10 + 3, 125, 5);
+	// A lowest row at the floor: the low levels would drive at or over it and are refused; the rows transmit
+	cal_put(pa_u[0], 28, 9);
 	md9600_cal_load();
-	for (uint8_t l = 0; l < 5; l++) {
-		CHECK(md9600_cal_apc(434050000u, l, &dac));
+	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
+		CHECK(!md9600_cal_apc(400000000u, l, &dac));
 	}
-	uint16_t top_row;
-	CHECK(md9600_cal_pa_row(434050000u, 3, &top_row) && md9600_cal_apc(434050000u, 4, &dac) && dac == top_row + 337);
-	CHECK(md9600_cal_pa_row(440000000u, 3, &dac) && dac == 126 * 16);
-	CHECK(md9600_cal_apc(440000000u, 4, &dac) && dac == 126 * 16 + 337);
-	// A top row near the DAC's full scale: the top level clamps at the most drive and still transmits, 25 W still
-	// between the rows around it. Just under the bound: the full step
-	cal_put(0x10, 197, 3);
+	CHECK(md9600_cal_apc(400000000u, R(0), &dac) && dac == 28 * 16);
+	// An erased lowest row: a band the factory never set up for transmit, so every level is refused, the rows above too
+	for (uint32_t i = 0; i < 9u; i++) {
+		cal_put(pa_u[0] + i, 0xFF, 1);
+	}
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(400000000u, 4, &dac) && dac == 197 * 16 + 337 && dac < MD9600_APC_MAX);
+	for (uint8_t l = 0; l < MD9600_POWER_LEVELS; l++) {
+		CHECK(!md9600_cal_apc(446000000u, l, &dac));
+	}
+	cal_put(pa_u[0], row_u[0], 9);
+	md9600_cal_load();
+	// A low VHF lowest row (57 x 16 = 912): the parts fall under the floor and are lifted one step apart per level;
+	// 5 W would reach the row and is refused
+	cal_put(pa_v[0], 57, 5);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(136000000u, 0, &dac) && dac == 886);
+	CHECK(md9600_cal_apc(136000000u, 1, &dac) && dac == 902);
+	CHECK(!md9600_cal_apc(136000000u, 2, &dac) && md9600_cal_apc(136000000u, R(0), &dac));
+	cal_put(pa_v[0], row_v[0], 5);
+	md9600_cal_load();
+
+	// A radio whose PA needs more drive at the top: the top level follows its row up to MD9600_APC_MAX, no further
+	cal_put(0x10, 210, 3);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(400000000u, R(3), &dac) && dac == 3360);
 	cal_put(0x10, 250, 3);
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(400000000u, 4, &dac) && dac == MD9600_APC_MAX);
-	CHECK(md9600_cal_apc(400000000u, 3, &dac) && dac == 1232 + (4000 - 1232) * 8 / 152);
-	// An erased top row (0xFF) is no value: no level transmits
+	CHECK(md9600_cal_apc(400000000u, R(3), &dac) && dac == MD9600_APC_MAX);
+	CHECK(md9600_cal_apc(400000000u, R(2), &dac) && dac == row_u[2] * 16);
+	// Two rows past MD9600_APC_MAX would send the same drive: the lower one transmits at the most, the top is refused
+	cal_put(pa_u[2], 240, 9);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(400000000u, R(2), &dac) && dac == MD9600_APC_MAX);
+	CHECK(!md9600_cal_apc(400000000u, R(3), &dac));
+	cal_put(pa_u[2], row_u[2], 9);
+	cal_put(0x10, 250, 3);
+	md9600_cal_load();
+	// An erased top row (0xFF, 0x00 at 400-410 MHz) is no value: there, only the top level is refused; every level
+	// transmits where the row holds values
 	cal_put(0x10, 0xFF, 3);
 	md9600_cal_load();
-	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(400000000u, 0, &dac));
-
-	// A PA row that doesn't rise with the level, or rows so low that 25 W falls under 5 W's fixed drive: no level
-	// transmits
-	cal_put(0x10, 30, 9);
-	md9600_cal_load();
-	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(400000000u, 0, &dac));
-	cal_put(0x10, 110, 9);
-	cal_put(0x1A0, 30, 9);
-	cal_put(0x190, 35, 9);
-	cal_put(0x10, 40, 9);
-	cal_put(0x20, 25, 9);
-	md9600_cal_load();
-	CHECK((md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(400000000u, 2, &dac));
+	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA));
+	CHECK(!md9600_cal_pa_row(400000000u, 3, &dac) && !md9600_cal_pa_row(410000000u, 3, &dac));
+	CHECK(!md9600_cal_apc(400000000u, R(3), &dac));
+	for (uint8_t l = 0; l < 3; l++) {
+		CHECK(md9600_cal_apc(400000000u, R(l), &dac) && dac == row_u[l] * 16);
+	}
+	for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
+		CHECK(md9600_cal_apc(446000000u, R(l), &dac));
+	}
 	for (int l = 0; l < 4; l++) {
 		cal_put(pa_u[l], row_u[l], 9);
 	}
+
+	// A row under the row below it: that level is refused there, the rest transmit
+	cal_put(0x10, 30, 9);
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(400000000u, 4, &dac));
-	sec[1][0xA0 + 4] = (uint8_t)(51 + 4);	// the second row at 440 MHz down to the first row's value
+	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA));
+	CHECK(!md9600_cal_apc(400000000u, R(3), &dac));
+	for (uint8_t l = 0; l < 3; l++) {
+		CHECK(md9600_cal_apc(400000000u, R(l), &dac) && dac == row_u[l] * 16);
+	}
+	cal_put(0x10, row_u[3], 9);
+	// Two rows equal at one point (the second row at 440 MHz down to the first row's value): the band no longer looks
+	// plausible as a whole and the second level is refused at that point only; the other band is untouched
+	sec[1][0xA0 + 4] = (uint8_t)(51 + 4);
 	md9600_cal_load();
-	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA) && !md9600_cal_apc(446000000u, 0, &dac));
+	CHECK(!(md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_PA));
 	CHECK((md9600_cal_rf_rows(MD9600_UHF) & MD9600_CALOK_RX) && (md9600_cal_rf_rows(MD9600_VHF) & MD9600_CALOK_PA));
-	CHECK(md9600_cal_apc(136000000u, 0, &dac));	// the other band's rows still count
+	CHECK(!md9600_cal_apc(440000000u, R(1), &dac) && md9600_cal_apc(440000000u, R(2), &dac));
+	CHECK(md9600_cal_apc(400000000u, R(1), &dac));
+	for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
+		CHECK(md9600_cal_apc(136000000u, R(l), &dac) && dac == row_v[l] * 16);
+	}
+	cal_put(0x1A0, row_u[1], 9);
+
+	// VHF as two radios in the field have it (UHF fine, VHF refused at 146.52 MHz on every level): a bad point at the
+	// band's top (174 MHz, equal rows there) refused the whole band. Now 2 m transmits on every level
+	cal_put(0x29 + 4, 70, 1);
+	cal_put(0x1A9 + 4, 70, 1);
+	md9600_cal_load();
+	CHECK(!(md9600_cal_rf_rows(MD9600_VHF) & MD9600_CALOK_PA));
+	for (uint8_t l = 0; l < MD9600_FACTORY_PA_ROWS; l++) {
+		CHECK(md9600_cal_apc(146520000u, R(l), &dac));
+	}
+	// An erased point (0xFF) in a row near the frequency: that row's level and the one above it (which must drive
+	// harder) are refused there, the others transmit
+	cal_put(0x199 + 2, 0xFF, 1);	// the third VHF row at 155 MHz
+	md9600_cal_load();
+	CHECK(!md9600_cal_pa_row(146520000u, 2, &dac) && !md9600_cal_apc(146520000u, R(2), &dac));
+	CHECK(!md9600_cal_apc(146520000u, R(3), &dac));
+	CHECK(md9600_cal_apc(146520000u, R(0), &dac) && md9600_cal_apc(146520000u, R(1), &dac));
+	CHECK(md9600_cal_apc(136000000u, R(2), &dac) && dac == row_v[2] * 16);
+	for (int l = 0; l < 4; l++) {
+		cal_put(pa_v[l], row_v[l], 5);
+	}
+	// No front-end row for a band: nothing says the radio was calibrated there, no level transmits
+	memset(&sec[0][0x39], 0xFF, 5);
+	md9600_cal_load();
+	CHECK(!md9600_cal_apc(146520000u, 0, &dac) && md9600_cal_apc(446000000u, 0, &dac));
+	cal_put(0x39, 50, 5);
+	for (int l = 0; l < 4; l++) {
+		cal_put(pa_v[l], row_v[l], 5);
+	}
+	md9600_cal_load();
 	// The flash unreadable
 	sec_ok = false;
 	md9600_cal_load();

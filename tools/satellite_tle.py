@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-from rfoundry_debug import DebugLink, DebugLinkError
+from rfoundry_debug import SATELLITE as SATELLITE_COMMAND, DebugLink, DebugLinkError
 
 
 DEFAULT_PROVIDER_URL = "https://celestrak.org/NORAD/elements/gp.php"
@@ -32,7 +32,6 @@ SATELLITE_PROTOCOL_VERSION = 7
 REPLACE_PROTOCOL_MIN_VERSION = 4
 PROFILE_PROTOCOL_MIN_VERSION = 3
 LEGACY_SATELLITE_PROTOCOL_VERSION = 2
-SATELLITE_COMMAND = 0x26
 OP_INFO, OP_LIST, OP_BEGIN, OP_DATA, OP_COMMIT, OP_ABORT, OP_SYNC_CHANNELS = range(7)
 OP_PROFILE_GET, OP_PROFILE_SET = 7, 8
 OP_REPLACE_BEGIN = 9
@@ -467,8 +466,12 @@ def radio_inventory(link):
 
 
 def _check_radio_profile_bands(link, profiles):
-    _, _, core = link.view_section("core")
-    bands_text = core.get("bands")
+    # The board section's board.bands; the core section's bands before view version 7
+    _, _, board = link.view_section("board")
+    bands_text = board.get("board.bands")
+    if bands_text is None:
+        _, _, core = link.view_section("core")
+        bands_text = core.get("bands")
     if not isinstance(bands_text, str) or not bands_text:
         raise SatelliteTleError("radio did not report its supported frequency bands")
     # The view includes RX-only ranges; no catalog satellite uplink currently falls in one.
