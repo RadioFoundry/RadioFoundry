@@ -318,7 +318,7 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
             radio.link.dmr_fields(ts=radio_ts)
         seconds = round(_span_s(call) + 3.0, 1)
         voice = json.dumps([call], separators=(",", ":"))
-        keys = ["call.rx_calls", "call.rx_late_entries", "call.rx_voice_bursts", "modem.crc"]
+        keys = ["call.rx_calls", "call.rx_late_entries", "call.rx_calls_resumed", "call.rx_voice_bursts", "modem.crc"]
         latch = _hear_all(radio, monitor or not listened)
         try:
             with bench.lease():
@@ -336,7 +336,7 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
                 joined = None
                 while joined is None and time.monotonic() - t_done < 4.0:
                     _, now = radio.counters()
-                    if counter_deltas(before, now, keys)["call.rx_late_entries"] > 0:
+                    if _joins(counter_deltas(before, now, keys)) > 0:
                         joined = time.monotonic() - t_done
                     time.sleep(0.1)
                 left = (t0 + _span_s(call) - 3 * 0.06 - t_done) / 0.06
@@ -357,11 +357,17 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
     return d, joined, left, [call], _records(job)
 
 
+def _joins(d):
+    """Late entries into the call after the change. The core books one within 1.5 s of the call it ended, with the
+    same LC, as that call resumed (rx_calls_resumed), not as a new one (seen after a monitor slot change)"""
+    return d["call.rx_late_entries"] + d["call.rx_calls_resumed"]
+
+
 def _rejoined(d, joined, left):
     """The call went on after the change: joined from its embedded LC within JOIN_S and the rest of it played (four
     superframes' margin, 24 bursts or 1.44 s, about JOIN_S: the bursts lost before the join)."""
     assert joined is not None and joined <= JOIN_S, f"joined {joined} s after the change: {d}"
-    assert d["call.rx_late_entries"] == 1 and d["call.rx_voice_bursts"] >= left - 24, (d, round(left))
+    assert _joins(d) == 1 and d["call.rx_voice_bursts"] >= left - 24, (d, round(left))
 
 
 def _other_channel(pytestconfig):
