@@ -14,6 +14,7 @@ static uint8_t info[BT01_RF_INFO_LEN];
 static volatile uint8_t info_gen;	// odd while the UI task writes info (a sequence count)
 static volatile uint16_t fn_want;	// KEYFN_* | long << 8, or 0x200 | kind with go_arg; 0 none
 static volatile uint32_t go_arg;
+volatile int8_t d578uv_bt01_vol = -1;	// the mic's own volume (BT01_RF_VOL), -1 none said: the knobs (radio_d578uv.c)
 
 void d578uv_bt_rf_info(const uint8_t *f, uint16_t n)
 {
@@ -38,6 +39,7 @@ uint16_t d578uv_bt_rf_req(const uint8_t *rq, uint16_t n, bool *rf, uint8_t *out)
 		return 0;
 	if (rq[0] == BT01_RF_HELLO && rq[1] == 'R' && rq[2] == 'F') {
 		*rf = true;
+		d578uv_bt01_vol = -1;	// a new link: the knobs until it says (an older mic never does)
 		out[0] = 0x03u;
 		out[1] = BT01_RF_HELLO;
 		out[2] = 'R';
@@ -95,6 +97,14 @@ uint16_t d578uv_bt_rf_req(const uint8_t *rq, uint16_t n, bool *rf, uint8_t *out)
 		out[0] = 0x03u;
 		out[1] = BT01_RF_PAGE;
 		out[2] = busy ? 1u : 0u;
+		out[3] = 0;
+		return bt01_sum(out, 4u);
+	}
+	if (rq[0] == BT01_RF_VOL && *rf) {
+		d578uv_bt01_vol = (int8_t)(rq[1] > BT01_RF_VOL_MAX ? BT01_RF_VOL_MAX : rq[1]);	// the radio task applies it
+		out[0] = 0x03u;
+		out[1] = BT01_RF_VOL;
+		out[2] = 0;
 		out[3] = 0;
 		return bt01_sum(out, 4u);
 	}
