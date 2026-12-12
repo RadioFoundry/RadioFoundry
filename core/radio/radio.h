@@ -529,6 +529,10 @@ typedef struct {
 				// mode instead); 0 none. Set at power-up only
 	codeplug_source_t source;
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
+#if CONFIG_TONE_SCAN
+	subtone_t tone_scan_tone;
+	uint8_t tone_scan_phase;
+#endif
 	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot
 	// Scan (CONFIG_SCAN; all 0 otherwise)
 	uint8_t scan;		// scan_kind_t: 0 off, 1 zone, 2 VFO, 3 dual watch
@@ -622,6 +626,9 @@ typedef struct {
 #define RADIO_TONE_TX		0x01u
 #define RADIO_TONE_RX		0x02u
 #define RADIO_TONE_BOTH		(RADIO_TONE_TX | RADIO_TONE_RX)
+
+typedef enum { RADIO_TSCAN_CANCEL, RADIO_TSCAN_CTCSS, RADIO_TSCAN_DCS, RADIO_TSCAN_APPLY } radio_tscan_cmd_t;
+typedef enum { RADIO_TSCAN_IDLE, RADIO_TSCAN_WAIT, RADIO_TSCAN_CHECK, RADIO_TSCAN_FOUND, RADIO_TSCAN_NONE } radio_tscan_phase_t;
 
 // The locks of the services any task calls. Before board_init: a task it creates (the GPS driver's) that was inside a
 // service without the lock would leave through the unlock
@@ -742,6 +749,9 @@ void radio_req_reload(void);			// the settings' preferences changed (squelch, ma
 // FM bandwidth and sub-audio. On a channel these are temporary changes (P7); in the VFO they change the VFO itself.
 // Refused on DMR channels, while transmitting, and for tones tones_valid() rejects
 void radio_req_bandwidth(radio_bw_t bw);
+#if CONFIG_TONE_SCAN
+void radio_req_tone_scan(radio_tscan_cmd_t cmd);
+#endif
 void radio_req_tone(uint8_t which, subtone_t tone);	// which: RADIO_TONE_TX, RADIO_TONE_RX or RADIO_TONE_BOTH
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN) or YSF
