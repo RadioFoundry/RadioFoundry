@@ -3573,6 +3573,11 @@ msgid "Diagnostics"
 msgstr "Diagnostics"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_TONE_SCAN"
+msgid "Tone scan"
+msgstr ""
+
+#: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "Zones/Canaux reçus"
@@ -3591,6 +3596,11 @@ msgstr "Réseau"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "Série"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_WHY_FM"
+msgid "Tone scan needs FM mode"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
@@ -4611,6 +4621,51 @@ msgstr "Codeplug d'un autre firmware ? Nouveau efface contacts, indicatif et ID 
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
 msgstr "Ancien codeplug"
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_CTCSS"
+msgid "CTCSS"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_DCS"
+msgid "DCS"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_ROW_APPLY"
+msgid "Apply"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_WAIT"
+msgid "Starting..."
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_CHECK"
+msgid "Checking "
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_FOUND"
+msgid "Found: "
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_NONE"
+msgid "No tone detected"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_STATUS_IDLE"
+msgid "Select CTCSS or DCS to scan"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "TONE_SCAN_HINT"
+msgid "OK scan  Back"
+msgstr ""
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"

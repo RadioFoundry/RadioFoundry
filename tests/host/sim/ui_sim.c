@@ -1665,6 +1665,9 @@ void radio_req_tone(uint8_t which, subtone_t tone)
 		set_temp((which & RADIO_TONE_TX ? RADIO_TEMP_TX_TONE : 0) | (which & RADIO_TONE_RX ? RADIO_TEMP_RX_TONE : 0));
 	changed();
 }
+#if CONFIG_TONE_SCAN
+void radio_req_tone_scan(radio_tscan_cmd_t cmd) { (void)cmd; }
+#endif
 // Talkaround and reverse, frequencies only (the radio core's tones are tested in radioCoreTest)
 void radio_req_split(uint8_t split)
 {

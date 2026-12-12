@@ -109,6 +109,9 @@ typedef struct {
 	// RADIO_SUBTONE_TAIL_MS between the two, then calls tx_off(), which also ends a tail still running. PTT is up for
 	// the tail, so the microphone is off from on until off or tx_off()
 	bool (*tx_tail)(bool on);
+	// Optional (CONFIG_TONE_SCAN): program the receiver's sub-audio detector for tone and return true; false when the
+	// board can't (not FM, asleep, transmitting). The core polls tone_ok in status() after a settle time
+	bool (*rx_tone_test)(const subtone_t *tone);
 	// Optional: receiver power saving. true = receiver off (no status until woken), false = receive again with the
 	// last rx() settings
 	void (*rx_sleep)(bool sleep);

@@ -281,6 +281,9 @@
 #ifndef CONFIG_FM_TX_TONES
 #define CONFIG_FM_TX_TONES		CONFIG_FM
 #endif
+#ifndef CONFIG_TONE_SCAN
+#define CONFIG_TONE_SCAN		CONFIG_FM
+#endif
 #ifndef CONFIG_DTMF
 #define CONFIG_DTMF			CONFIG_FM
 #endif
