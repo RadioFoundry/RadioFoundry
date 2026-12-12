@@ -623,7 +623,7 @@ bool nand_blocks_claim(nand_blocks_t *nb)
 		busy(nb);
 		nand_result_t r = nb->dev->erase(nb->dev->ctx, b);
 		if (r == NAND_FAILED) {
-			nb->dev->mark_bad(nb->dev->ctx, b);	// worn: retired as any block whose erase fails
+			retire(nb, b);		// worn: retired as any block whose erase fails
 		} else if (r != NAND_OK) {
 			return false;
 		}

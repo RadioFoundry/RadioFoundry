@@ -408,16 +408,12 @@ storage_region_t storage_region(void)
 	return region;
 }
 
-// A range of the flash the driver keeps unmounted for foreign data (hal_flash_t foreign), claimable with the region
-static bool range_foreign(void)
+// A range of the flash the driver keeps unmounted for foreign data (hal_flash_t foreign), claimable with the region.
+// The region is only ours after storage_init found a flash
+bool storage_range_foreign(void)
 {
 	return region == STORAGE_REGION_OURS && board.flash->foreign != NULL && board.flash->claim != NULL &&
 	       board.flash->foreign();
-}
-
-bool storage_range_foreign(void)
-{
-	return board.flash != NULL && range_foreign();
 }
 
 bool storage_claim_request(void)
@@ -440,27 +436,26 @@ bool storage_claim(void)
 	bool ok = true;
 
 	storage_lock();
-	claim_pending = false;
-	if (range_foreign()) {
+	// Pending until the work is done: a host polling claim_pending then range_foreign must not see the range's
+	// state mid-claim
+	if (storage_range_foreign()) {
 		ok = board.flash->claim();
-		storage_unlock();
-		return ok;
+	} else if (region != STORAGE_REGION_FOREIGN) {
+		ok = false;
+	} else {
+		for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {
+			ok = er(a) && blank(a, STORAGE_SECTOR);
+		}
+		for (uint32_t a = m->journal_addr; ok && a < m->journal_addr + 2u * STORAGE_SECTOR; a += STORAGE_SECTOR) {
+			ok = er(a) && blank(a, STORAGE_SECTOR);
+		}
+		if (ok) {
+			region = STORAGE_REGION_OURS;
+			stats.foreign_slots = 0;
+			mark(m);
+		}
 	}
-	if (region != STORAGE_REGION_FOREIGN) {
-		storage_unlock();
-		return false;
-	}
-	for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {
-		ok = er(a) && blank(a, STORAGE_SECTOR);
-	}
-	for (uint32_t a = m->journal_addr; ok && a < m->journal_addr + 2u * STORAGE_SECTOR; a += STORAGE_SECTOR) {
-		ok = er(a) && blank(a, STORAGE_SECTOR);
-	}
-	if (ok) {
-		region = STORAGE_REGION_OURS;
-		stats.foreign_slots = 0;
-		mark(m);
-	}
+	claim_pending = false;
 	storage_unlock();
 	return ok;
 }

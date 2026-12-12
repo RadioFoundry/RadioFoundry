@@ -84,8 +84,8 @@ Sequence numbers go on after the highest seen.
 
 **Claim.** `nand_blocks_claim`, after a mount that found foreign data: each block that mount found foreign is erased
 (one whose erase fails is retired), then the region is mounted again. Our copies, the bad blocks and the blank blocks
-stay as they are; the board's device can't reach past the region. The board calls it only on the storage claim
-([settings-store.md](settings-store.md) 5), never on its own.
+stay as they are; the board's device can't reach past the region. The board calls `nand_blocks_claim` only on the
+storage claim ([settings-store.md](settings-store.md) 5), never on its own.
 
 ## 4. Failures
 

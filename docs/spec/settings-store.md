@@ -340,12 +340,12 @@ send it:
 `rfoundry_debug.py storage dump` saves the same files without claiming; `storage info` shows the state and addresses.
 
 **A foreign ID database range.** On NAND radios the ID database has a block-mapped range of its own
-([nand-blocks.md](nand-blocks.md)). Foreign data there leaves the range unmounted, while the region stays ours and
-every write to it works: `storage.range_foreign=1` in the view. The same claim, by the same op and token, then takes
+([nand-blocks.md](nand-blocks.md)). Foreign data there leaves the range unmounted, while the region stays ours and every
+write to the region works: `storage.range_foreign=1` in the view. The same claim, by the same op and token, then takes
 the range instead: the housekeeping task erases the blocks the range's mount found foreign, leaves the range's other
-blocks, its factory bad blocks and everything outside it as they are, and mounts the range. The settings and the
-journal are not touched. Only `rfoundry_debug.py storage claim` sends it for a range; the web tools claim a foreign
-region only.
+blocks, the range's factory bad blocks and everything outside the range as they are, and mounts the range. The settings
+and the journal are not touched. Only `rfoundry_debug.py storage claim` sends the claim for a range (no `--out` needed:
+nothing is dumped); the web tools claim a foreign region only.
 
 ## 6. Testing
 
@@ -357,6 +357,7 @@ region only.
 | `tests/host/radioCoreTest.c` `test_persist` | the radio core saves the zone, the channel and the VFO and comes back to them after a reboot |
 | `tests/hil/test_cps.py` `test_settings_saved` | on the radio: a channel change is saved within 2 s (the debug link's `storage` view section, `debuglink.md` 3.7) |
 | `settingsTest.c` `test_foreign` | another firmware's bytes in the ring / J0 / J1: foreign, no flash operation at all, writes refused, RAM defaults, the read window's limits; claim erases and saves; junk beside our record, our J0 header beside junk, a cut inside a journal rewrite after the mark, a cut inside the first mark: ours |
+| `settingsTest.c` `test_range_claim` | a flash with a foreign range: the region ours and writable, `storage.range_foreign`; the claim calls the flash's hook once, pending until it ends, and leaves the settings as they were |
 | `cpsTest.c` `test_foreign` | a foreign region: reads answered, `X 1` and codeplug edits refused, flash unchanged; after a claim, CPS writes work |
 | `tests/hil/test_cps.py` `test_storage_region` | on the radio: the region state matches the view, reads inside the window work and outside it are refused (skips with instructions when foreign) |
 | `tests/hil/test_cps.py` `test_settings_survive_restart` | opt-in `--allow-reboot`: the channel position survives a restart |

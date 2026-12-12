@@ -964,7 +964,7 @@ firmware marked bad at bytes 4-5 counts as foreign.
 
 The ID database's range has the same guard ([nand-blocks.md](nand-blocks.md)): data RadioFoundry didn't write in it
 leaves the range unmounted and untouched, and the image ends at 0x120000 as it did before the range existed. The
-storage claim takes it back on request (`rfoundry_debug.py storage claim`, [settings-store.md](settings-store.md) 5):
+storage claim takes the range back on request (`rfoundry_debug.py storage claim`, [settings-store.md](settings-store.md) 5):
 only the blocks found foreign are erased, inside the range, and the image ends at 0x1120000 again. On a 1 Gbit chip
 that erases recordings the factory firmware made past about 13.6 MB.
 

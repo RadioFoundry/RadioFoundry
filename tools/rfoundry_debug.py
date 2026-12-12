@@ -2771,10 +2771,14 @@ def storage_dump(link, out_dir, info=None):
 
 
 def cmd_storage(link, a):
-    if a.op != "info" and not a.out:
+    info = link.storage_info()
+    # claim: the region, else a range of the flash kept unmounted for foreign data (the NAND ID database range,
+    # settings-store.md 5), which the debug link can't read: nothing of it goes in the dump, so no --out
+    rng = (a.op == "claim" and info["region"] == "ours" and
+           link.view_section("storage")[2].get("storage.range_foreign") == "1")
+    if a.op != "info" and not rng and not a.out:
         print("rfoundry_debug: storage dump and claim need --out DIR (outside any git tree)", file=sys.stderr)
         return 2
-    info = link.storage_info()
     if a.op == "info":
         print(f"region   {info['region']}{' (claim pending)' if info['claim_pending'] else ''}")
         for name, (addr, size) in info["ranges"].items():
@@ -2783,9 +2787,6 @@ def cmd_storage(link, a):
     if a.op == "dump":
         storage_dump(link, a.out, info)
         return 0
-    # claim: the region, else a range of the flash kept unmounted for foreign data (the NAND ID database range,
-    # settings-store.md 5), which the debug link can't read: nothing of it goes in the dump
-    rng = info["region"] == "ours" and link.view_section("storage")[2].get("storage.range_foreign") == "1"
     if info["region"] != "foreign" and not rng:
         print(f"rfoundry_debug: the region is {info['region']}: nothing to claim", file=sys.stderr)
         return 1
@@ -2806,10 +2807,11 @@ def cmd_storage(link, a):
         if rng:
             kv = link.view_section("storage")[2]
             if kv.get("storage.claim_pending") == "0":
-                ok = kv.get("storage.range_foreign") == "0"
-                print("range    ours" if ok else "rfoundry_debug: the range still holds foreign data (see `log`)",
-                      file=sys.stdout if ok else sys.stderr)
-                return 0 if ok else 1
+                if kv.get("storage.range_foreign") == "0":
+                    print("range    ours")
+                    return 0
+                print("rfoundry_debug: the range still holds foreign data (see `log`)", file=sys.stderr)
+                return 1
         elif link.storage_info()["region"] == "ours":
             print("region   ours")
             return 0

@@ -797,7 +797,7 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 		if (!storage_claim_request()) {
 			return status_only(out, DL_ST_UNAVAILABLE);	// not foreign: nothing to claim
 		}
-		dlog("debuglink: storage region claimed, erasing");
+		dlog("debuglink: storage claimed, erasing");
 		out[0] = DL_ST_OK;
 		out[1] = DL_REBOOT_OK;
 		return 2;

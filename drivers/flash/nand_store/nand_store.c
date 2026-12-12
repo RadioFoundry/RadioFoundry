@@ -360,15 +360,18 @@ static bool fl_foreign(void)
 	return ext.stats.status == NAND_BLOCKS_FOREIGN;
 }
 
+// The claim itself runs outside the lock (the device ops take it per page): ext_up is false meanwhile, so nothing else
+// touches the range, and the sector layer's users aren't held up for the whole erase and mount
 static bool fl_claim(void)
 {
+	bool ok = nand_blocks_claim(&ext);
 	nand_store_lock();
-	ext_up = nand_blocks_claim(&ext);
-	if (ext_up) {
+	ext_up = ok;
+	if (ok) {
 		map.openfw_end = cfg->map->openfw_end;
 	}
 	nand_store_unlock();
-	return ext_up;
+	return ok;
 }
 #endif
 

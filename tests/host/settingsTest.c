@@ -416,6 +416,7 @@ static bool range_foreign_hook(void)
 }
 static bool range_claim_hook(void)
 {
+	CHECK(storage_claim_pending());		// pending until the claim ends: a host polls it before range_foreign
 	range_claims++;
 	range_is_foreign = false;
 	return true;
