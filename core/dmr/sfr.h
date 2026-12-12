@@ -170,7 +170,7 @@ typedef enum
 {
 	SFR_TX_NONE = 0,			// not transmitting: the outbound slot stays off
 	SFR_TX_BURST,				// *out to send
-	SFR_TX_IDLE,				// an idle burst (gaps in a call, hang time)
+	SFR_TX_IDLE,				// idle fill (a call or network gap, or non-voice hang time)
 	SFR_TX_END					// the transmission is over (this slot stays off)
 } sfrTxAction_t;
 
@@ -209,9 +209,10 @@ typedef struct
 
 	// The outbound slot
 	bool        keyed;
-	uint32_t    lastTrafficMs;	// last burst sent that wasn't idle
+	uint32_t    lastTrafficMs;	// start of the current hang: the last queued traffic burst sent
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
+	bool        hangVoice;		// the last traffic was voice with a known LC: repeat its terminator through the hang
 } sfrEngine_t;
 
 void          sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg);
