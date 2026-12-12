@@ -73,7 +73,7 @@ mobile) nothing locks: no hold, no auto lock, and Settings > Key lock keeps its 
 "Not on this radio". A held QUICK is then a QUICK press
 and a held CONTEXT off a DMR channel a CONTEXT press, so a hand mic with Down and Up on `*` and `#` reaches Quick and
 Context from their holds; on a DMR channel the hold stays the talk target picker. A side key set to key lock still
-locks. The rule's reasoning: on a mobile the key lock is not likely to be used, so its hold may serve the Quick menu
+locks, and a held QUICK unlocks it, as the lock toast says. The rule's reasoning: on a mobile the key lock is not likely to be used, so its hold may serve the Quick menu
 where that keypad has no other way to it, and a mic whose `*` and `#` are also its Up and Down has stepping as their
 primary function, so Quick and Context can only be their holds ([information-architecture.md](../ux/information-architecture.md),
 Mobiles). On a radio with no digit keys

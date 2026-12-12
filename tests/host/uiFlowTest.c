@@ -1686,6 +1686,10 @@ static const flow_t flows_nl[] = {
 	{ "N held # on an FM channel is Context", "dlmode:fm", "long:ctx", "toast=No_calls_heard_yet locked=0", 1, false },
 	{ "N auto lock never fires", "autolock:30", "wait:31000", "locked=0", 0, false },
 	{ "N Settings > Key lock is dimmed and says why", "ok 7", "9", "screen=settings toast=Not_on_this_radio", 1, false },
+	// A side key set to key lock still locks, and a held * unlocks it as the lock toast says ("hold * to unlock")
+	{ "N a side key set to key lock still locks", "", "lockkey", "locked=1", 1, false },
+	{ "N the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },
+	{ "N held * unlocks a side key's lock", "lockkey", "long:quick", "locked=0 screen=home", 1, false },
 };
 // The AnyTone keypad (board.text_star_space): * types a space, held it deletes; 0 starts at + (the signs printed on
 // the keys). The name is cleared with Back first, since * no longer deletes

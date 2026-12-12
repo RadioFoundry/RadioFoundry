@@ -2251,9 +2251,9 @@ void ui_app_key(const input_event_t *ev)
 	if (board.lock_on_back && ev->action == ACT_BACK && ev->gesture == GESTURE_LONG && (sp == 0 || ui_st.locked))
 		lock_key = true;
 	// A radio with no key lock (board.no_key_lock, a mobile): no hold locks, and those holds reach the screen as presses
-	// below. A side key set to key lock still does
+	// below. A side key set to key lock still does, and then a held QUICK unlocks, as the lock toast says
 	if (board_no_key_lock())
-		lock_key = false;
+		lock_key = lock_key && ui_st.locked;
 	// A side key set to key lock (keyassign.h) locks and unlocks on a press or a long press, as long QUICK does
 	if (ev->action == ACT_LOCK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG))
 		lock_key = true;
