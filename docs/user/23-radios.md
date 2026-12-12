@@ -147,7 +147,7 @@ port and addresses its driver knows.
 | DM-32UV | Programming cable (no USB) | Can't program it directly. RadioFoundry keeps the codeplug 7 MB into the radio's data flash, so the addresses qdmr's driver uses land in the stock area, where RadioFoundry refuses writes. Edit the codeplug in qdmr, save it as YAML, and write it with `dm32_migrate.py restore --yaml FILE` ([Moving from stock DM-32UV firmware](19-moving-from-stock-dm32.md)), which adds the offset. The radio reports radio type 6 (MD-UV380) for now |
 | DB25-D PRO | Programming cable, K1 jack ([below](#programming-the-db25-d-pro-over-the-cable)) | Reports type 6. The codeplug sits at the DM-1701's addresses, so qdmr's MD-UV380 driver should work. Not tried |
 | DM-1801 Pro | Programming cable | Not listed |
-| DM-1702 | USB | Radio type 6. qdmr's driver for the open-firmware MD-UV380 (`-R openuv380` in dmrconf); checked with qdmr 0.15.1, read and write. The radio keeps the codeplug 13 MB into its data flash, above the stock codeplug, and answers qdmr's addresses from there |
+| DM-1702 | USB | Radio type 6. qdmr's driver for the open-firmware MD-UV380 (`-R openuv380` in dmrconf); checked with qdmr 0.15.1, read and write. The radio keeps the codeplug 13 MB into its data flash, above the stock codeplug, and answers qdmr's addresses from there. qdmr can't yet read a codeplug the radio built itself on its first start, because the radio leaves the unused entries of its tables marked as in use |
 
 ### Codeplug files from the original firmware
 
@@ -1013,15 +1013,19 @@ keypad, a volume knob with the power switch, two side keys under **PTT**, an ora
 screen. Some units carry a GPS module.
 
 **In bring-up.** Tested on one radio (the MD1702-V1 bootloader, stock firmware V02.02.023). There are no release images
-yet: build it yourself ([Building it yourself](02-installing.md#building-it-yourself)). Every check is in the
-[bring-up record](../testing/dm1702-bringup.md), and the hardware facts in the [hardware page](../spec/hardware-dm1702.md).
+yet: build it yourself ([Building it yourself](02-installing.md#building-it-yourself)).
+
+RadioFoundry installs only on a radio whose stock firmware is a V02 version, as on the tested radio. The Retevis RT72
+runs L02 firmware, which hasn't been through the install yet, so rfoundry refuses it for now.
 
 ### Installing on the DM-1702
 
 The web installer doesn't install this radio yet. `rfoundry` does
 ([rfoundry on the command line](02-installing.md#advanced-rfoundry-on-the-command-line)), through the radio's own
-update mode. Before anything is erased, rfoundry refuses a radio whose bootloader or stock firmware it doesn't take
-(the MD1702-V2 and MD1706-V2 bootloaders, the L05 firmware).
+update mode. Before anything is erased, rfoundry refuses a radio whose bootloader or stock firmware it doesn't take:
+the MD1702-V2 and MD1706-V2 bootloaders, and any stock firmware other than V02. An update through the MD1702-V2
+bootloader has failed once, and a radio with the MD1706-V2 bootloader and L05 firmware stopped working after a
+reflash.
 
 1. With the radio on its stock firmware and switched on normally, check it and save its application area. The file is
    your way back to stock and the source of the voice codec. Keep it to yourself: it holds Baofeng's firmware.
@@ -1072,7 +1076,7 @@ again the first way.
 | SK1 | The upper key under **PTT**: **Monitor** |
 | SK2 | The lower key under **PTT**: **A/B**. Press to switch A / B in dual watch, hold for dual watch on or off |
 | **PTT** | **PTT** |
-| Orange top key | **Power level**. Press: the next power level. Hold 1.5 s: emergency. A build without emergency gives the hold to Speak status |
+| Orange top key | **Power level**. Press: the next power level. Hold 1.5 s: emergency. A build without emergency says "Voice prompts: not in this build" on a hold |
 
 **Settings > Keys** can give SK1, SK2 and the orange key (shown as "Orange") other jobs. There is no channel knob: channels change with ▲ and ▼.
 

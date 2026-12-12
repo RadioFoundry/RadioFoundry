@@ -2379,8 +2379,8 @@ PROFILES = {
             "placed": {"code": (0x9980744B, "77305ad9e631390a069d5026979679dc81c1f63ad08d1a39c36be2804baa3969"),
                        "tables": (0x9F244E33, "fdfabc8c26120a696e18cc5553e9cf222c2f92f8365ee57e80365969176ba03d")}}],
     },
-    # Baofeng DM-1702 V02.02.023 (docs/spec/hardware-dm1702.md 8.2, 15.16): no vendor file, only a readout of the
-    # radio's own flash. Its vendor update takes plain images (10.3), so the source is the application area as read from
+    # Baofeng DM-1702 V02.02.023: no vendor file, only a readout of the radio's own flash. Its vendor update takes
+    # plain images, so the source is the application area as read from
     # the radio with the stock firmware's program flash read (rfoundry stock-read), 0x08008000 to the end of flash
     # ("plain_base"), unencrypted ("key_sha256" None). The update pads every image over the stock table window and can't
     # write the last 4 KB of flash (registry ymodem "image"), so every install writes the codec again (no keep), moved:
