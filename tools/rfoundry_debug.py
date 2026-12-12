@@ -2807,16 +2807,18 @@ def cmd_storage(link, a):
     end = time.monotonic() + 20
     while time.monotonic() < end:
         time.sleep(0.5)
+        now = link.storage_info()
         if rng:
-            now = link.storage_info()
             if not now["claim_pending"]:
                 if not now["range_foreign"]:
                     print("range    ours")
                     return 0
                 print("rfoundry_debug: the range still holds foreign data (see `log`)", file=sys.stderr)
                 return 1
-        elif link.storage_info()["region"] == "ours":
+        elif now["region"] == "ours":
             print("region   ours")
+            if now["range_foreign"]:    # read as ours only once the region is: a second claim takes it
+                print("range    foreign (the ID database range: `storage claim` again takes it)")
             return 0
     print(f"rfoundry_debug: the {'range' if rng else 'region'} is not ours after 20 s (see `log`)", file=sys.stderr)
     return 1

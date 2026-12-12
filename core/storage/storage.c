@@ -433,12 +433,16 @@ bool storage_claim(void)
 	const hal_flash_map_t *m = storage_map();
 	bool ok = true;
 
-	storage_lock();
 	// Pending until the work is done: a host polling claim_pending then range_foreign must not see the range's
-	// state mid-claim
+	// state mid-claim. The range's claim runs outside the storage lock: the driver keeps the range to itself meanwhile,
+	// and the core's other flash users (a channel read by the UI, CPS) aren't held up while it erases each foreign block
 	if (storage_range_foreign()) {
 		ok = board.flash_range->claim();
-	} else if (region != STORAGE_REGION_FOREIGN) {
+		claim_pending = false;
+		return ok;
+	}
+	storage_lock();
+	if (region != STORAGE_REGION_FOREIGN) {
 		ok = false;
 	} else {
 		for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {

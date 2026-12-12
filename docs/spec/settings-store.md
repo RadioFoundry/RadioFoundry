@@ -346,10 +346,12 @@ claim, by the same op and token, then takes the range instead: the housekeeping 
 found foreign, leaves the range's other blocks, the range's factory bad blocks and everything outside the range as they
 are, and mounts the range. The settings and the journal are not touched. A region and a range both foreign take two
 claims, the region's first (the range reads as ours until the region is). Clients poll INFO until the claim is no
-longer pending, then read the flag. Three send it, without asking and without a message: the web radio programming
-utility after an install or update (when it checks the radio) and after it claims the region, the Codeplug Editor before
-a write, and `rfoundry_debug.py storage claim` (no `--out` needed: nothing is dumped). A build from before the flags
-byte reports no range, so the web tools leave it alone; an older web tool ignores the byte.
+longer pending, then read the flag. Three clients send the range claim, without asking and without a message: the web
+radio programming utility after an install or update (when the utility checks the radio) and after the region claim, the
+Codeplug Editor before a write (once a connection, after the region claim if one was needed), and
+`rfoundry_debug.py storage claim` (no `--out` needed: nothing is dumped). A build from before the flags byte reports no
+range, so the web tools leave the range alone; an older web tool ignores the byte. The range claim runs outside the
+storage lock: the driver keeps the range to itself until the claim ends.
 
 ## 6. Testing
 
