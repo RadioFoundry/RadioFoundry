@@ -1548,6 +1548,17 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
+	if (clearedBitsOn)
+	{
+		// No CRC-9 to tell a bad block (the modem cleared it): what came stays and the rest is asked for; every block
+		// in and the CRC-32 wrong, the whole packet again
+		if (cnf.filled == cnfAll())
+		{
+			cnf.held = false;
+			return DMR_DATA_RX_NACK;
+		}
+		return DMR_DATA_RX_RETRY;
+	}
 	cnf.filled = cnf.good;// the bad ones are replaced by the retry
 	return DMR_DATA_RX_RETRY;
 }
@@ -1571,8 +1582,10 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	uint16_t rxCrc9 = ((burst->payload[0] & 1) << 8) | burst->payload[1];
 	bool ok = (dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9;
 	// A block whose CRC-9 failed can't be trusted for its serial number either: in a first try (blocks in order) it
-	// goes where it arrived, in a selective retry it is dropped
-	int place = ok ? serial : (cnf.retry ? -1 : cnf.arrived);
+	// goes where it arrived, in a selective retry it is dropped. From a modem that clears the CRC-9 (clearedBitsOn) it
+	// always fails, and its serial number is kept: every block goes by it, and the CRC-32 decides. Placed by arrival, a
+	// lost block moved every later one; dropped, no retry could ever complete the packet (an AT-D578UV, 2026-12-10)
+	int place = ok ? serial : (clearedBitsOn ? serial : (cnf.retry ? -1 : cnf.arrived));
 
 	cnf.arrived++;
 	if ((place >= 0) && (place < cnf.total) && !((cnf.good >> place) & 1))
@@ -1595,7 +1608,7 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 
 void dmrDataRxRetryFlags(uint8_t flags[8])
 {
-	uint64_t f = cnf.good | ~cnfAll();
+	uint64_t f = (clearedBitsOn ? cnf.filled : cnf.good) | ~cnfAll();
 
 	for (int i = 0; i < 8; i++)
 	{
