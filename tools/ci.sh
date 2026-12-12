@@ -39,7 +39,8 @@
 #      (tools/stack_check.py); every relative link, image and anchor in the Markdown resolves (tools/check_doc_links.py);
 #      the codeplug settings area's keys agree in the spec, the firmware and the Codeplug Editor (tools/check_keys.py);
 #      the channel-mode kinds and system types agree in the spec, the firmware and the Codeplug Editor
-#      (tools/check_modes.py);
+#      (tools/check_modes.py); host tools and tests name every debug link and MMDVM command and the names agree with
+#      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
 #      pass against rfoundry (site/tests/run.sh, needs Node 20+)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
@@ -159,6 +160,22 @@ if [ -n "$REG_PY" ]; then
 	else
 		cat "$OUT/registry-docs.log"
 		bad "generated docs (run tools/boards.py docs; see $OUT/registry-docs.log)"
+	fi
+	# every board's defaults resolve with DMR or FM off (unless the board requires it), as the nightly's fm-minimal and
+	# no-<F> builds turn them off: a default that needs a backend the radio lacks stops print-config, and pull requests
+	# build only one board per platform
+	cfg_bad=
+	for b in $(reg list); do
+		required=" $(make -s BOARD="$b" print-required 2>/dev/null) "
+		for f in DMR FM; do
+			case "$required" in *" $f "*) continue ;; esac
+			make -s BOARD="$b" CONFIG_$f=n print-config > /dev/null 2> "$OUT/config-$b-$f.log" || cfg_bad="$cfg_bad $b:$f=n"
+		done
+	done
+	if [ -z "$cfg_bad" ]; then
+		ok "switch defaults resolve on every board with DMR or FM off"
+	else
+		bad "switch defaults stop with:$cfg_bad (see $OUT/config-<board>-<switch>.log)"
 	fi
 fi
 fi
@@ -362,6 +379,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/modes.log"
 		bad "channel-mode registry (see $OUT/modes.log)"
+	fi
+	if python3 tools/check_protocol_ids.py > "$OUT/protocol-ids.log" 2>&1; then
+		ok "protocol command numbers: $(tail -1 "$OUT/protocol-ids.log" | sed 's/^check_protocol_ids: //')"
+	else
+		head -20 "$OUT/protocol-ids.log"
+		bad "protocol command numbers (see $OUT/protocol-ids.log)"
 	fi
 	if python3 tools/glossary.py --check > "$OUT/glossary.log" 2>&1; then
 		ok "glossary: $(tail -1 "$OUT/glossary.log" | sed 's/^glossary: //')"

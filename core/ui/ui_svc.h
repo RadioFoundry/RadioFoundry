@@ -148,7 +148,8 @@ bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel);
 // How many channels the radio hears at once: 1 = dual watch alternates between them (no radio in the tree has more)
 uint8_t ui_svc_receivers(void);
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can
-// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates)
+// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates). v is
+// the radio's view the UI task holds (radio_get_view, not the dual watch mix): the selected pane's call is read from it
 typedef struct {
 	bool active;		// a call or a signal now
 	bool heard;		// its audio is the one playing
@@ -158,7 +159,7 @@ typedef struct {
 	uint32_t src, dst;
 	char src_name[24];
 } ui_dual_rx_t;
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out);
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
 bool ui_svc_vfo_get(uint8_t index, channel_t *out);
 
@@ -210,12 +211,12 @@ typedef struct {
 } ui_msg_t;
 uint16_t ui_svc_msg_count(void);		// inbox, newest first
 uint16_t ui_svc_msg_unread(void);
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out);
-void ui_svc_msg_read(uint16_t i);		// mark read
-bool ui_svc_msg_delete(uint16_t i);
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out);	// inbox ID, or zero; out may be NULL
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read);	// current index or -1
+bool ui_svc_msg_delete(uint16_t id);
 // Queue a text message; the result comes back as a ui_notify() event
 bool ui_svc_msg_send(uint32_t dst, bool group, const char *text);
-bool ui_svc_msg_reply(uint16_t i, const char *text);
+bool ui_svc_msg_reply(uint16_t id, const char *text);
 bool ui_svc_radio_check(uint32_t id);
 bool ui_svc_call_alert(uint32_t id);
 // ARS registration with the presence server (Settings > Connections > Data services), as dmrArsState_t
@@ -462,6 +463,7 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -542,5 +544,8 @@ void ui_svc_keys_poll(void);
 uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
+// The key map in use, with Settings > Keys applied, has an A/B key on a press or a hold (without CONFIG_KEY_ASSIGN:
+// the board's key map, ui_has_action)
+bool ui_svc_ab_key(void);
 
 #endif

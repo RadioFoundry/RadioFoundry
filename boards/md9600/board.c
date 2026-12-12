@@ -28,10 +28,16 @@ static const band_t bands[] = {
 	{ 400000000, 480000000, true },
 };
 
-// The power levels, per band (hardware-md9600.md 5.6: measured with a wattmeter). The same steps on both bands, the
-// lowest and the top differ
-static const char *const power_names[] = { "100mW", "1W", "5W", "25W", "45W" };
-static const char *const power_names_vhf[] = { "250mW", "1W", "5W", "25W", "50W" };
+// The power levels, per band: three parts of the lowest factory PA row, then the rows, named by what they put out
+// mid-band (hardware-md9600.md 5.6)
+static const char *const power_names[] = { "1W", "2.5W", "5W", "10W", "15W", "25W", "35W" };
+static const char *const power_names_vhf[] = { "1W", "2.5W", "5W", "10W", "20W", "25W", "40W" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS &&
+	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == MD9600_POWER_LEVELS,
+	       "a name for each level of rfcal_md9600.c");
+// The five levels before (UHF 100 mW, 1, 5, 25, 45 W; VHF 250 mW, 1, 5, 25, 50 W) as the nearest of these, for the
+// channels saved under them (board_t.power_legacy)
+static const uint8_t power_legacy[5] = { 0, 0, 2, 5, 6 };
 static const board_power_band_t power_bands[] = {
 	{ 136000000u, 174000000u, power_names_vhf },
 	{ 400000000u, 480000000u, power_names },
@@ -124,6 +130,8 @@ const board_t board = {
 	.power_bands = power_bands,
 	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
 	.power_default = 2,	// 5 W
+	.power_legacy_count = sizeof(power_legacy),
+	.power_legacy = power_legacy,
 	.display = &md9600_display,
 	.input = &md9600_input,
 	.keymap = keymap,
@@ -142,7 +150,7 @@ const board_t board = {
 	.dmr = &stm32_hrc_dmr,
 #if CONFIG_AIR
 	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
-	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+	.baseband = &md9600_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
 #endif
 	.audio = &md9600_audio,
 	.vocoder = &stm32_vocoder,

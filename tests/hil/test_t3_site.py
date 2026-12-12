@@ -87,6 +87,11 @@ Pass criteria:
   refused with RADIO_TRUNK_WHY_OTHER_SYS (t3.why 7): the radio never transmits (core state never tx) and sends
   nothing (t3.sent unchanged).
 
+- test_t3_bad_crc (the SDR bench, --allow-rf; no site): Accept invalid CRC (T3_OPT_ACCEPT_BAD_CRC) on a system
+  staged on --dmr-freq. The bench sends BAD_CRC_PDUS CSBKs whose CRC fails, each twice, as some trunked systems'
+  control channels send every CSBK: the radio's receiver must pass them up, and the engine takes each repeat
+  (t3.crc_taken >= BAD_CRC_PDUS - 2, the air may lose a few) and drops each first copy (t3.crc_bad grows).
+
 The cp tests write codeplug records over the debug link, so they also need --allow-codeplug-write. They leave the
 codeplug as they found it: they refuse a slot, channel record or tag already there, and remove what they wrote after. On a failure every test prints the last t3 view.
 
@@ -116,6 +121,8 @@ SVC_SECTION = "t3_svc"
 OPT_LISTEN_ONLY = 0x0001
 OPT_PRIVATE = 0x0020
 OPT_REG_TG = 0x0040
+OPT_ACCEPT_BAD_CRC = 0x0800
+BAD_CRC_PDUS = 12
 PAR_AB = 3
 # Reason codes (ETSI TS 102 361-4 table 7.75): registration accepted, and accepted with a talkgroup subscription
 REG_ACCEPTED = (0x62, 0x65)
@@ -344,6 +351,44 @@ def test_t3_camp(trunk, pytestconfig):
     assert v.get("t3.state") == "off"
 
 
+@pytest.mark.feature("dmr_trunk")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_t3_bad_crc(trunk, sdr_bench, pytestconfig):
+    import dmr_burst as B
+    freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
+    hz = round(freq * 1e6)
+    L = trunk.link
+    L.t3_reset()
+    L.t3_system(model=2, net=7, par="a", opts=OPT_LISTEN_ONLY | OPT_PRIVATE | OPT_ACCEPT_BAD_CRC, cc=cc)
+    L.t3_ctrl(1, hz, hz)
+    L.t3("start")
+    bursts = []
+    for i in range(BAD_CRC_PDUS):
+        ten = bytes([0x19, 0x00, 0x00, i, 0x12, 0x34, 0x56, 0x00, 0x00, i])    # C_ALOHA, varied
+        pdu = ten + (B.crc16(ten, 0xA5) ^ 0x1234).to_bytes(2, "big")         # its CRC fails
+        bursts += [B.burst(pdu, 3, cc)] * 2
+    def tv():   # crc_taken is in t3_roam
+        return L.view([SECTION, "t3_roam"])
+
+    v0 = tv()
+    with sdr_bench.lease():
+        sdr_bench.dmr_bursts(freq, cc, bursts)
+    time.sleep(1.0)
+    v = tv()
+    taken = num(v, "t3.crc_taken") - num(v0, "t3.crc_taken")
+    bad = num(v, "t3.crc_bad") - num(v0, "t3.crc_bad")
+    print(f"{len(bursts)} CSBKs with a bad CRC sent: {taken} taken, {bad} dropped")
+    try:
+        assert taken >= BAD_CRC_PDUS - 2, \
+            f"{taken} repeats taken of {BAD_CRC_PDUS}: the receiver dropped bad CRCs ({bad})"
+        assert bad >= BAD_CRC_PDUS - 2, f"only {bad} first copies dropped"
+    except AssertionError:
+        print("t3 view:", v)
+        raise
+
+
 def monitor_key(radio, want):
     """Press and release the monitor key (a DMR channel's digital monitor toggles on the press) until the hear-all
     latch reads want"""
@@ -392,8 +437,9 @@ def test_t3_register(trunk_tx, pytestconfig, by):
         assert num(v, "t3.ax_reason") in REG_ACCEPTED, f"reason {v.get('t3.ax_reason')}"
         print(f"registered by {by}: reason {num(v, 't3.ax_reason'):#04x}, {v['t3.ra_tries']} tries")
         trunk_tx.link.t3("dereg")
-        wait_t3(trunk_tx, lambda x: x.get("t3.ax_svc") == "deregister" and x.get("t3.ax_result") == "done",
-                DEREG_S, "de-registered")
+        v = wait_t3(trunk_tx, lambda x: x.get("t3.ax_svc") == "deregister" and x.get("t3.ax_result") == "done",
+                    DEREG_S, "de-registered")
+        assert num(v, "t3.reg_area") == 0, "de-registration kept the registration area"
     except AssertionError:
         print("t3 view:", t3(trunk_tx))
         raise

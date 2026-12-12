@@ -141,7 +141,7 @@ test("the page refreshes AMSAT before export and retains checked satellites thro
 		linkModule.Link.prototype.chip = async () => null;
 		linkModule.Link.prototype.request = async (command, payload) => {
 			if (command === 0x09) {
-				const text = new TextEncoder().encode("section=core\nbands=136000000-174000000,400000000-480000000\n");
+				const text = new TextEncoder().encode("section=board\nboard.bands=136000000-174000000,400000000-480000000\n");
 				const reply = new Uint8Array(5 + text.length);
 				reply[4] = 1;
 				reply.set(text, 5);
