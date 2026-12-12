@@ -371,16 +371,67 @@ static uint32_t stream_bits(const uint8_t *s, int at, int n)
 	return v;
 }
 
-// One character for the screens: printable ASCII as it is, anything else '?'
-static char ta_char(uint32_t cp)
+// Append one codepoint as UTF-8, whole or not at all. False when it does not fit in the bytes left
+static bool ta_put_utf8(char *text, int *n, uint32_t cp)
 {
-	return (cp >= 0x20 && cp < 0x7F) ? (char)cp : '?';
+	int len = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+	if (*n + len > DMR_TA_TEXT_BYTES_MAX)
+		return false;
+	if (len == 1) {
+		text[(*n)++] = (char)cp;
+	} else if (len == 2) {
+		text[(*n)++] = (char)(0xC0 | (cp >> 6));
+		text[(*n)++] = (char)(0x80 | (cp & 0x3F));
+	} else if (len == 3) {
+		text[(*n)++] = (char)(0xE0 | (cp >> 12));
+		text[(*n)++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+		text[(*n)++] = (char)(0x80 | (cp & 0x3F));
+	} else {
+		text[(*n)++] = (char)(0xF0 | (cp >> 18));
+		text[(*n)++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+		text[(*n)++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+		text[(*n)++] = (char)(0x80 | (cp & 0x3F));
+	}
+	return true;
 }
 
-// The alias text from the contiguous bits received so far. Formats (TS 102 361-2 7.2.18): 7-bit characters from the
-// header's first data bit; ISO 8-bit, UTF-8 and UTF-16 (big endian code units) from its second (the first is unused).
-// The length counts characters; some senders count bytes (UTF-8) or overstate it, so the alias also counts as
-// complete at the first zero character (the padding) or once all four parts are in
+// Decode one UTF-8 sequence starting at the stream bit `at` (the lead byte already read as `lead`).
+// Returns the codepoint, -1 when the sequence is invalid, or -2 when its bytes are not all received yet.
+// On -1, `units` is how many 8-bit units that one '?' eats: 1 for a bad lead or continuation byte (the rest
+// of the alias is kept), the whole sequence for an overlong form, a UTF-8 surrogate or a codepoint above
+// U+10FFFF. On success `units` is the sequence length
+static int32_t ta_utf8_decode(dmr_ta_t *ta, int at, int avail, uint32_t lead, int *units)
+{
+	int len = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+	*units = len;
+	if (len == 1) {
+		*units = 1;
+		return -1;	// a continuation byte, or 0xF8 and above: not a lead byte
+	}
+	if (at + len * 8 > avail)
+		return -2;	// the rest of the sequence is in a part not received yet
+	uint32_t cp = lead & (len == 2 ? 0x1F : len == 3 ? 0x0F : 0x07);
+	for (int i = 1; i < len; i++) {
+		uint32_t cont = stream_bits(ta->stream, at + i * 8, 8);
+		if ((cont & 0xC0) != 0x80) {
+			*units = 1;	// only the lead byte is bad; the byte after it is a character of its own
+			return -1;
+		}
+		cp = (cp << 6) | (cont & 0x3F);
+	}
+	// Overlong forms, UTF-8 surrogates and codepoints above U+10FFFF are not characters
+	if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) || (len == 4 && cp < 0x10000) ||
+	    (cp >= 0xD800 && cp < 0xE000) || cp > 0x10FFFF)
+		return -1;
+	return (int32_t)cp;
+}
+
+// The alias text from the contiguous bits received so far, decoded to UTF-8. Formats (TS 102 361-2 7.2.18):
+// 7-bit characters from the header's first data bit; ISO 8-bit, UTF-8 and UTF-16 (big endian code units) from
+// its second (the first is unused). The length counts characters; some senders count bytes (UTF-8) or overstate
+// it, so the alias also counts as complete at the first zero character (the padding) or once all four parts are
+// in. A character is never split across the end of the text buffer: one that does not fit whole ends the alias
+// there, and the next part does not add it back
 static void ta_render(dmr_ta_t *ta)
 {
 	int avail = 0;	// contiguous alias bits from the start
@@ -396,7 +447,7 @@ static void ta_render(dmr_ta_t *ta)
 	int n = 0, chars = 0;
 	bool ended = false;
 
-	while (chars < ta->length && n < DMR_TA_TEXT_MAX && at + width <= avail) {
+	while (chars < ta->length && at + width <= avail) {
 		uint32_t cp = stream_bits(ta->stream, at, width);
 		int units = 1;
 
@@ -405,29 +456,60 @@ static void ta_render(dmr_ta_t *ta)
 			break;
 		}
 		if (ta->format == DMR_TA_UTF8 && cp >= 0x80) {
-			// A multi-byte sequence is one character: the lead byte says how many continuation bytes follow
-			units = cp >= 0xF0 ? 4 : cp >= 0xE0 ? 3 : cp >= 0xC0 ? 2 : 1;
-			cp = '?';
+			// A multi-byte sequence is one character: decode it, or one '?' for a bad sequence, and keep
+			// the rest of the alias. A sequence whose bytes are not all received yet waits for the next part
+			int32_t decoded = ta_utf8_decode(ta, at, avail, cp, &units);
+			if (decoded == -2)
+				break;
+			if (decoded < 0) {
+				at += units * width;
+				if (!ta_put_utf8(ta->text, &n, '?'))
+					break;
+				chars++;
+				continue;
+			}
+			cp = (uint32_t)decoded;
 		} else if (ta->format == DMR_TA_UTF16 && cp >= 0xD800 && cp < 0xDC00) {
-			units = 2;	// surrogate pair
-			cp = '?';
+			// A surrogate pair is one character: the low surrogate follows in the next code unit
+			if (at + 2 * width > avail)
+				break;	// the low surrogate is in a part not received yet
+			uint32_t low = stream_bits(ta->stream, at + width, width);
+			if (low >= 0xDC00 && low < 0xE000) {
+				cp = 0x10000u + ((cp - 0xD800u) << 10) + (low - 0xDC00u);
+				units = 2;
+			} else {
+				cp = '?';	// a lone high surrogate
+			}
+		} else if (ta->format == DMR_TA_UTF16 && cp >= 0xDC00 && cp < 0xE000) {
+			cp = '?';	// a lone low surrogate
+		} else if (ta->format == DMR_TA_ISO8) {
+			// Printable Latin-1 as it is (the text layer folds it); a control or 0x80-0x9F byte is '?'
+			if (!((cp >= 0x20 && cp < 0x7F) || (cp >= 0xA0 && cp <= 0xFF))) {
+				at += width;
+				ta->text[n++] = '?';
+				chars++;
+				continue;
+			}
+			at += width;
+			ta->text[n++] = (char)cp;
+			chars++;
+			continue;
 		}
-		if (at + units * width > avail)
-			break;	// the rest of the character is in a part not received yet
 		at += units * width;
-		ta->text[n++] = ta_char(cp);
+		if (!ta_put_utf8(ta->text, &n, cp))
+			break;	// does not fit whole: the alias ends here
 		chars++;
 	}
 	ta->text[n] = 0;
 
 	int need = ta->length < DMR_TA_TEXT_MAX ? ta->length : DMR_TA_TEXT_MAX;
-	ta->complete = (ta->have & 1) && (n >= need || ended || ta->have == 0x0F);
+	ta->complete = (ta->have & 1) && (chars >= need || ended || ta->have == 0x0F);
 }
 
 bool dmr_ta_push(dmr_ta_t *ta, const uint8_t lc[DMR_LC_BYTES])
 {
 	uint8_t flco = lc[0] & 0x3F;
-	char before[DMR_TA_TEXT_MAX + 1];
+	char before[DMR_TA_TEXT_BYTES_MAX + 1];
 	bool was_complete = ta->complete;
 
 	memcpy(before, ta->text, sizeof(before));

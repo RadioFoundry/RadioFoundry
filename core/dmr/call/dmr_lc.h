@@ -116,6 +116,7 @@ bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint
 // --- Talker alias (TS 102 361-2 7.1.1.3, 7.1.1.4, 7.2.18) ---
 
 #define DMR_TA_TEXT_MAX			31	// 7-bit format: 7 + 3 x 8 characters
+#define DMR_TA_TEXT_BYTES_MAX		124	// the same 31 characters in UTF-8 bytes: up to 4 bytes each
 #define DMR_TA_ISO8_MAX			27	// 8-bit format: 6 + 3 x 7 characters
 #define DMR_TA_LC_MAX			4	// header and three blocks
 
@@ -126,13 +127,14 @@ typedef struct {
 	uint8_t have;		// bit 0 header, bits 1-3 blocks 1-3
 	uint8_t format;		// dmr_ta_format_t
 	uint8_t length;		// characters announced
-	char text[DMR_TA_TEXT_MAX + 1];	// printable ASCII so far ('?' for others), NUL terminated
+	char text[DMR_TA_TEXT_BYTES_MAX + 1];	// UTF-8 so far (printable ASCII as it is, a '?' for an undecodable character), NUL terminated
 	bool complete;
 } dmr_ta_t;
 
 void dmr_ta_reset(dmr_ta_t *ta);
-// One embedded LC with FLCO 4-7. True when text or completeness changed. Characters outside printable ASCII (ISO 8-bit
-// above 0x7E, UTF-8 multi-byte sequences, UTF-16 above 0x7E and surrogate pairs) show as one '?' each
+// One embedded LC with FLCO 4-7. True when text or completeness changed. UTF-8 and UTF-16 aliases are decoded
+// to UTF-8 text; an undecodable sequence shows as one '?' for that sequence only. ISO 8-bit keeps its printable
+// Latin-1 bytes (0x20-0x7E, 0xA0-0xFF); other bytes show as '?'
 bool dmr_ta_push(dmr_ta_t *ta, const uint8_t lc[DMR_LC_BYTES]);
 // The talker alias LCs for text: header (FLCO 4) and as many blocks (FLCO 5-7) as the text needs, FID 0.
 // format DMR_TA_7BIT (up to 31 characters) or DMR_TA_ISO8 (anything else; up to 27). Returns the LC count, 0 for ""

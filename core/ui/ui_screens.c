@@ -2027,7 +2027,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	const ui_layout_t *L = &ui_layout;
 	const radio_dmr_view_t *d = &v->dmr;
 	int w = gfx_width();
-	char buf[48], title[40];
+	char buf[128], title[40];	// a full UTF-8 alias is 124 bytes plus quotes
 	sbuf_t b;
 
 	sb_init(&b, title, sizeof title);

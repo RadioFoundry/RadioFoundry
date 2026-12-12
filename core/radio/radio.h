@@ -40,6 +40,9 @@ typedef struct {
 } radio_satellite_view_t;
 #endif
 #include "radio/radio_p25.h"
+#if CONFIG_DMR
+#include "dmr/call/dmr_lc.h"	// DMR_TA_TEXT_BYTES_MAX: the alias is UTF-8 bytes, not characters
+#endif
 #include "radio/radio_nxdn.h"
 
 typedef enum {
@@ -158,7 +161,7 @@ typedef enum { RADIO_BATT_OK, RADIO_BATT_LOW, RADIO_BATT_CRITICAL } radio_batt_t
 #define RADIO_DTMF_SHOWN	8	// digits of this transmission the view keeps (the TX screen shows them)
 
 #if CONFIG_DMR
-#define RADIO_ALIAS_MAX		31	// talker alias characters (DMR_TA_TEXT_MAX)
+#define RADIO_ALIAS_MAX		DMR_TA_TEXT_BYTES_MAX	// talker alias bytes: 31 characters in UTF-8
 
 // What the DMR side is doing, for the screens
 typedef enum {
