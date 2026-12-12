@@ -95,7 +95,7 @@ $(error boards/$(BOARD)/board.toml: aprs_tocall "$(APRS_TOCALL_ID)" is not one c
 endif
 MCU_DEFS += -DAPRS_TOCALL_ID='"$(APRS_TOCALL_ID)"'
 # The fastest APRS receive audio the board gives (board.afsk rx_rate_hz; the audio mux's copy is 8 kHz): sizes the
-# demodulator's bit of input (core/aprs/afsk.h). A board with a faster receive path sets it in its board.mk
+# demodulator's bit of input (core/packet/afsk.h). A board with a faster receive path sets it in its board.mk
 AFSK_RATE_MAX ?= 9600
 MCU_DEFS += -DAFSK_RATE_MAX=$(AFSK_RATE_MAX)u
 
@@ -133,6 +133,9 @@ CORE_DIRS += core/stubentry
 endif
 ifeq ($(CONFIG_APRS),y)
 CORE_DIRS += core/aprs
+endif
+ifeq ($(CONFIG_PACKET),y)
+CORE_DIRS += core/packet
 endif
 ifeq ($(CONFIG_AIR),y)
 CORE_DIRS += core/air core/fec

@@ -9,8 +9,10 @@ KISS TNC on the host port (and on TCP port 8001 in USB network mode); the iGate 
 held by a host helper or by the radio's own client (`tcp-services.md` 4, 7); and, on radios that can sample their
 received audio, a demodulator, a station list, messages to us and a digipeater.
 
-Code: `core/aprs` (portable, host tested), the RF part in `core/radio/radio_sm.c` (the APRS block), the board's tone
-path behind `hal/hal_afsk.h`, the UI in `core/ui/ui_aprs.c`, the debug link in `core/debuglink/debuglink_aprs.c`, the
+Code: `core/aprs` (portable, host tested). On FM, APRS is a source of the packet layer (`core/packet`,
+[packet.md](packet.md)): the AX.25, HDLC, AFSK and KISS codecs, the frame queue, the radio core's packet job in
+`core/radio/radio_sm.c`, the receive path and the host's KISS output are the layer's. The board's tone path is behind
+`hal/hal_afsk.h`, the UI in `core/ui/ui_aprs.c`, the debug link in `core/debuglink/debuglink_aprs.c`, the
 host helper `tools/aprs_gate.py`. Build switches: `CONFIG_APRS` (the engine), `CONFIG_APRS_AFSK` and
 `CONFIG_APRS_DMR` (its two ways out, section 2), `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, and on the USB network link
 `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` (`docs/build-config.md`). Where our position comes from is the position
@@ -71,22 +73,25 @@ The engine sends through two backends. Each has its own switch and works without
 | Part | Switch | File | Holds |
 |---|---|---|---|
 | Engine | `CONFIG_APRS` | `aprs.c` | the settings, the beacon triggers, the view, "Send position now" |
-| AX.25 on FM | `CONFIG_APRS_AFSK` (needs `APRS` and `FM`) | `aprs_ax25.c` | the callsign, the frame queue and the AFSK jobs the radio core sends, status and messages, the KISS TNC and APRS-IS lines, receive |
+| AX.25 on FM | `CONFIG_APRS_AFSK` (needs `APRS` and `FM`) | `aprs_ax25.c` | the callsign, our frames for the packet layer, status and messages, the host's frames in APRS mode and APRS-IS lines, what is heard |
 | Positions over DMR | `CONFIG_APRS_DMR` (needs `APRS` and `DMR`) | `aprs_dmr.c` | the LRRP or UDT report to the gateway ID (section 8); turns on the DMR data core |
 
 - `CONFIG_APRS=y` needs at least one backend; the build stops otherwise.
 - `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` need `CONFIG_APRS_AFSK`.
 - The halves share one state block (`aprs_int.h`). The engine calls the AX.25 half through `aprs_ax25_*`, which are
   empty inline functions when it isn't built. Calls other modules make into it (`aprs_send_message`,
-  `aprs_rf_pending`, `aprs_host_frame`, ...) answer "nothing there" the same way, so callers need no switch.
+  `aprs_host_frame`, ...) answer "nothing there" the same way, so callers need no switch.
+- The AX.25 half is the packet layer's APRS source (packet.md 2). Every tick, and whenever the identity or the
+  settings change, it gives the layer how its frames go, where it listens and the TNC's setting
+  (`aprs_ax25_push`).
 - With one backend built, "Send via" is not asked: a beacon goes the way there is, whatever the setting stored by
   another build says. The settings record is the same in every build.
-- Without the AX.25 half: no callsign, APRS frequency, path, messages or station list; the radio core has no APRS
-  RF job; the host port takes NMEA lines only (`$...`, no KISS decoder).
+- Without the AX.25 half: no callsign, APRS frequency, path, messages or station list; no packet layer and no
+  packet job in the radio core; the host port takes NMEA lines only (`$...`, no KISS decoder).
 
-Pure parts, each with host tests in `tests/host/aprsTest.c`: `ax25.c` (addresses, frames, TNC2 text), `hdlc.c` (FCS,
-bit stuffing, NRZI symbols, the receive deframer), `afsk.c` (the tone plan for TX, a correlator demodulator with a PLL
-for RX), `kiss.c`, `aprs_fmt.c` (APRS formats in and out), `aprs_beacon.c` (when to send),
+Pure parts, each with host tests in `tests/host/aprsTest.c`: in `core/packet`, `ax25.c` (addresses, frames, TNC2
+text), `hdlc.c` (FCS, bit stuffing, NRZI symbols, the receive deframer), `afsk.c` (the tone plan for TX, a
+correlator demodulator with a PLL for RX) and `kiss.c`; in `core/aprs`, `aprs_fmt.c` (APRS formats in and out), `aprs_beacon.c` (when to send),
 `aprs_igate.c` (gating and digipeater rules). `tests/host/aprsRadioTest.c` runs the engine with the radio core on a
 fake board whose AFSK output is demodulated back to frames, in a build without DMR; `radioCoreTestAprsDmr` runs it
 with the DMR backend alone.
@@ -103,7 +108,8 @@ with the DMR backend alone.
 - A hard minimum of 30 s between automatic beacons (`AUTO_MIN_S`), 10 s for any configuration
   (`APRS_MIN_INTERVAL_FLOOR_S`), and "send now" pressed again within 5 s is ignored.
 - Frames from the host (KISS) must carry our callsign (any SSID) as the source and are rate limited: a burst of 3,
-  then one per 10 s.
+  then one per 10 s. In packet mode the TNC takes them instead (packet.md 5): any frame type, the same source rule,
+  a duty cycle in place of the burst limit.
 - CSMA before every RF transmission (section 6); our own PTT always wins (an APRS transmission is aborted, the
   channel restored).
 - iGate transmit (IS -> RF) only for messages to stations heard directly in the last 30 minutes (section 9.1).
@@ -189,7 +195,7 @@ section 1).
 
 ### 5.3 Receive
 
-Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
+Received FM audio comes from one of two places (the packet layer's receive path, `packet.c` `rx_service`):
 
 1. The board's own AFSK receive path: `hal_afsk_t.rx_start`, `rx_read`, `rx_stop` at `rx_rate_hz`, set with
    `HAL_AFSK_RX_RATE()`: a rate over the build's `AFSK_RATE_MAX` ([build-config.md](../build-config.md)) fails the build. The HR_C7000 boards
@@ -220,11 +226,11 @@ follow the squelch (`hal_afsk_t.rx_ungated`: the path stays open while it runs) 
 as on any channel. A start the board's path refuses (no memory, its audio busy) is tried again 1 s later (`RX_RETRY_MS`), not on every tick, since each try routes the
 receiver and back; `aprs.rx_start_fails` counts them. On air, a packet's tones
 at full deviation pushed the AT1846S noise reading over the line for a poll or two, the squelch closed, and the
-squelch gated audio cut the packet in pieces: the preamble in one opening, the frame in the next. `aprs_rx_listening()`
-says whether the path runs.
+squelch gated audio cut the packet in pieces: the preamble in one opening, the frame in the next.
+`packet_rx_listening()` says whether the path runs.
 
 The radio core stops the path when it tunes away from the APRS frequency or out of FM, before the board changes mode
-(`radio_sm.c` `tune`, `aprs_rx_release()`): on the HR_C7000 a P25, NXDN or YSF engine can't start while the path
+(`radio_sm.c` `tune`, `packet_rx_release()`): on the HR_C7000 a P25, NXDN or YSF engine can't start while the path
 holds the FM receive copy interrupt (`dmr_glue.c` `air_take`).
 
 The **mute** setting (`aprs_cfg_t.mute`, the APRS page's "Mute APRS audio", `CONFIG_APRS_RX`) keeps the speaker
@@ -239,7 +245,7 @@ silent on the APRS frequency in FM while the squelch is open, unless Monitor hol
 The green LED and Stations heard are unaffected, and a second receiver's speaker isn't held off by a muted carrier.
 Off by default.
 
-The receive setting and messaging default to on when the radio can receive (`aprs_can_receive()`: the build has
+The receive setting and messaging default to on when the radio can receive (`packet_can_receive()`: the build has
 `CONFIG_APRS_RX` and one of the two paths exists).
 
 The demodulator (`afsk.c`): 8-48 kHz samples, a correlator per tone with hysteresis and a PLL that tightens once a
@@ -277,10 +283,10 @@ below the squelch could be decoded. That needs a board receive path (1 above) re
 
 ## 6. RF transmission
 
-The radio core's APRS block (`radio_sm.c`, `aprs_*`): when a frame waits (`aprs_rf_pending`) and the radio is idle
-(no PTT, no call heard or sent, no zone or VFO scan, no hotspot, no monitor, no TX inhibit, battery not critical),
-it takes the job (`aprs_rf_take`: the queued frames, ours and the host's, up to 2 back to back in 480 B (section 9); 1
-flag between them, a TX delay of flags before, 3 after), and:
+APRS's frames go out as the packet layer's retuned job (packet.md 4) with APRS's source settings (packet.md 2). When
+a frame waits and the radio is idle (no PTT, no call heard or sent, no zone or VFO scan, no hotspot, no monitor, no TX
+inhibit, battery not critical), the radio core takes the job (`packet_tx_take`: our queued frames, 1 flag between
+them, a TX delay of flags before, 3 after), and:
 
 1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set), 50 ms to settle, then 100 ms slots with
    p-persistence 64/256 while the squelch is closed; gives up after 10 s (`rf_busy`, retried later).
@@ -387,7 +393,7 @@ UDP port 3334 in USB network mode, where the host port runs over the network). T
 (`HOSTLINK_TNC`) holds while frames flow and ends after 30 s idle, like the hotspot and CPS modes.
 
 Port 0 only. DATA frames are checked (section 3) and queued for RF; TXDELAY, PERSIST and SLOTTIME are accepted and
-ignored (the engine's own CSMA applies); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
+ignored (APRS's own CSMA applies; the TNC honors them, packet.md 5); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
 received frames (RX builds) as KISS DATA, and lines for APRS-IS as SetHardware 'G'.
 
 The serial port and KISS over TCP ([tcp-services.md](tcp-services.md) 4) share one KISS decoder. While one input is
@@ -395,9 +401,9 @@ in the middle of a frame, the other's bytes are dropped and counted (`kiss.conte
 input silent for 1 s, or a TCP client that closes, frees the decoder. The serial port keeps track of its own frames
 meanwhile, so a `$` or a debug link frame is taken only between them.
 
-Frames from the host share the RF queue with our own (section 6): up to 2 frames in 480 B, so the longest frame (8
-digipeaters, 256 B of information) and a message with a 3-hop path fit together, but not two of the longest. A frame
-that doesn't fit is dropped and counted (`aprs.host_dropped` and `aprs.txq_dropped`).
+Frames from the host share the packet layer's RF queue with our own (section 6, packet.md 3): without the KISS TNC
+the longest frame (8 digipeaters, 256 B of information) and a message with a 3-hop path fit together, but not two of
+the longest. A frame that doesn't fit is dropped and counted (`aprs.host_dropped` and `aprs.txq_dropped`).
 
 Output to the host goes to the serial port, or to KISS over TCP or APRS-IS while one of them takes the output. Frames
 change hands only whole: a frame the serial port has begun is finished there first.
@@ -419,6 +425,20 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
   our call inserted before the WIDE entry, marked used (traced), the hop count decremented; duplicates suppressed
   for 30 s.
 
+### 9.2 Packet mode
+
+With KISS mode set to Packet (`CONFIG_PACKET_TNC`), the host port and the air are the packet layer's KISS TNC
+([packet.md](packet.md) 5): any AX.25 frame from the host on the selected channel. What changes for APRS:
+
+- The host's DATA frames, TXDELAY, P, SLOTTIME and TXTAIL go to the TNC (`aprs_host.c`); SetHardware 'G' and 'N'
+  stay APRS's.
+- Automatic beacons, Send position now, messages, iGate (both ways) and the digipeater send nothing: each would key
+  on a channel that isn't APRS's. APRS's block is "packet mode" (`APRS_PACKET`), and the APRS page says so. Setting
+  KISS mode back to APRS restores them; nothing queued in one mode goes out in the other.
+- UI frames with no layer 3 heard on the packet channel still update Stations heard and messages to us.
+- The APRS page and `aprs.pk_block` show why the TNC can't send (its reasons as APRS names them); `aprs.pk_hz` is the
+  channel's frequency.
+
 ## 10. UI
 
 Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothing can be sent (no callsign, no
@@ -439,6 +459,11 @@ position's, `pos_ms`, else the last packet's. An object's or item's position is 
 station's position is dropped at 24 h, `STATION_POS_MS`, so its age never wraps). On a radio without
 `board.afsk`, Power, Path and SSID are dimmed, and so is Frequency unless the build receives APRS. SSID (the last
 row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps down.
+
+With `CONFIG_PACKET_TNC`, **KISS mode** (APRS, Packet; 9.2) is the row above SSID, so the rows above it keep their
+digits; dimmed while KISS on USB is off, and OK then says "KISS on USB is off". In packet mode the body adds
+"Packet mode: APRS waits." and, when the host's frames can't go, the selected channel's reason (`pk_block`:
+not FM, not amateur, scanning). The gallery's `aprs_packet` shows it.
 
 The page shows the rows the build has:
 
@@ -486,7 +511,8 @@ debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native c
 (TX, SmartBeaconing, compressed, after PTT, boot, KISS, narrow, RX), `aprs_flags2` (iGate, iGate TX, messaging, UDT,
 to APRS-IS, mute), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `aprs_interval_s`, `aprs_distance_m`,
 `aprs_symbol`, `aprs_path`, `aprs_level`, `aprs_power` (0 = the radio's current level, n = the board's level n - 1),
-`aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater). The position fields in the same record (`aprs_lat`,
+`aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater), `aprs_flags2` bit 7 (KISS mode Packet, 9.2; where it is
+stored is open, 14). The position fields in the same record (`aprs_lat`,
 `aprs_lon`, `aprs_alt_m`, `aprs_pos_src`, the DMR GPS Info flag, `aprs_misc` bits 4-7) are the position service's
 ([position.md](position.md) 5): APRS never changes them, and its save keeps them. The codeplug's APRS record 1 (EEPROM 0x1588,
 64 bytes each) gives the SSID, path, symbol, comment, frequency and ambiguity when present; its fixed position
@@ -536,7 +562,7 @@ writes `aprs_test_44k1.wav` with three frames) and `aprsRadioTest` (the engine w
 air decoded back, the minimum interval, CSMA on a busy channel, PTT cutting a transmission, the not-amateur block,
 manual and after-PTT triggers, KISS and NMEA from the host, messages with acks, the station list, digipeating and
 the iGate both ways, the DMR position source, a packet as AFSK audio through the PCM stream into the station list
-only on the APRS frequency). `usrpNetTest` checks the stream's APRS ring. `adcPcmTest` checks the ADC ring and a
+only on the APRS frequency; the packet layer and the TNC, packet.md 9). `usrpNetTest` checks the stream's APRS ring. `adcPcmTest` checks the ADC ring and a
 packet sampled as 12-bit readings off mid-scale, decoded by the demodulator at 9600 Hz. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
 when it is installed (a black-box check).
 
@@ -576,6 +602,7 @@ is still to run on the HR_C7000 boards. Per-radio levels and results are in the 
 - The codeplug APRS record's fixed position encoding.
 - Receive from the HR_C6000's ungated RX RAM (5.3).
 - Settings and debug link section / command numbers may need renumbering when merged with other branches.
+- Packet mode: the open decisions are in packet.md 10.
 
 Future, not done:
 

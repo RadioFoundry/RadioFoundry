@@ -247,6 +247,18 @@ The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
 
+### DM-1701 flash
+
+The default image has APRS, the KISS TNC and satellite tracking. A custom build that turns on every feature fits the
+app region only without the French and Italian translations, and then with about 2 to 3 KB to spare. Leave them out,
+or leave out satellite tracking (`CONFIG_SATELLITE_TLE=n`, about 28 KB) if you want a translation:
+
+```
+make BOARD=dm1701 CONFIG_LANG_FR=n CONFIG_LANG_IT=n ...
+```
+
+The CI's every-feature build leaves out both translations ([the feature matrix](../feature-matrix.md)).
+
 ### What the DM-1701 lacks
 
 - No GPS from the factory. LRRP location requests get "no fix". APRS positions come from a computer or a fixed
@@ -418,6 +430,18 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 ### MD-UV380 display
 
 A 160 x 128 color screen, every row visible.
+
+### MD-UV380 flash
+
+The default image has APRS, the KISS TNC and satellite tracking. A custom build that turns on every feature fits the
+app region only without the French and Italian translations, and then with about 2 to 3 KB to spare. Leave them out,
+or leave out satellite tracking (`CONFIG_SATELLITE_TLE=n`, about 28 KB) if you want a translation:
+
+```
+make BOARD=mduv380 CONFIG_LANG_FR=n CONFIG_LANG_IT=n ...
+```
+
+The CI's every-feature build leaves out both translations ([the feature matrix](../feature-matrix.md)).
 
 ### What the MD-UV380 lacks
 

@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include "aprs/ax25.h"
+#include "packet/ax25.h"
 
 #define KISS_FEND		0xC0u
 #define KISS_FESC		0xDBu

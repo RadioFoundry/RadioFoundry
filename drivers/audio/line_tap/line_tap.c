@@ -6,7 +6,7 @@
 #include "../sample_tap/sample_tap.h"
 #include "hal_time.h"
 #if CONFIG_APRS
-#include "aprs/afsk.h"
+#include "packet/afsk.h"
 #endif
 
 static const line_tap_cfg_t *line;

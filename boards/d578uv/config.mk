@@ -41,6 +41,9 @@ CONFIG_BT_PTT ?= y
 # it takes about 11.6 KB (the demodulator, the station list and the 2 KB sample ring) and about 6.4 KB is free. With
 # DMR off it fits with about 3.9 KB to spare, so it stays off there too unless asked for
 CONFIG_APRS_RX ?= n
+# The KISS TNC (docs/spec/packet.md 5) doesn't fit beside DMR either: its queue, tone buffer and host ring take about
+# 2.6 KB more RAM than APRS alone, and the build is about 2.5 KB short with it. Without APRS receive it could only send
+CONFIG_PACKET_TNC ?= n
 # USRP needs PCM both ways (below)
 CONFIG_NET_USRP ?= n
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
@@ -49,10 +52,14 @@ BOARD_UNSUPPORTED += FONT_XL	# the 160x128 panel is too small for the large font
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (a mobile)
 # Left out of tools/ci.sh's maximal configuration: what doesn't fit the RAM with DMR on (above). The USB network adapter
 # and everything that runs on it (about 30 KB together), zone sharing (about 6 KB there), Tier III trunking, P25
-# trunking and Phase 2 on it, satellite tracking, signaling tones and voice capture (off by default, a bench tool; about 330 bytes)
+# trunking and Phase 2 on it, satellite tracking, signaling tones, the KISS TNC, voice capture (off by default, a bench
+# tool; about 330 bytes). The packet layer's state (about 116 bytes beside what APRS had) left the build 120 bytes over,
+# so three more that are off by default stay out too: Chinese (56 bytes of RAM), the anti-aliased font (40) and the
+# backlight test pages (24). That leaves next to nothing: the next byte of RAM here needs another one out
 MAXIMAL_SKIP := USB_NETWORK NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL \
 	NET_APRSIS MDNS TFTP TFTP_IDDB SNMP DMR_CONTROL_STATION ZONE_SHARE APRS_RX APRS_IGATE DMR_TRUNK DMR_TRUNK_TX \
-	DMR_TRUNK_SUPL DMR_TRUNK_GW P25_TRUNK P25_PHASE2 SATELLITE_TLE SIG_TONES VOICE_CAPTURE
+	DMR_TRUNK_SUPL DMR_TRUNK_GW P25_TRUNK P25_PHASE2 SATELLITE_TLE SIG_TONES VOICE_CAPTURE PACKET_TNC \
+	LANG_ZH CJK_GLYPHS LANG_DEFAULT_ZH FONT_AA BACKLIGHT_TEST
 # (those two follow the debug link and beeps by default, so the maximal configuration turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n
 # What the hardware can do but this radio's driver or glue doesn't yet

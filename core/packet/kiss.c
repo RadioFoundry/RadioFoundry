@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // KISS framing (kiss.h)
 #include <string.h>
-#include "aprs/kiss.h"
+#include "packet/kiss.h"
 
 size_t kiss_encode(uint8_t type, const uint8_t *data, size_t n, uint8_t *out, size_t max)
 {

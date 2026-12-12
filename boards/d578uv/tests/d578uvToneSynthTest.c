@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "audio/tone_synth/tone_synth.h"
-#include "aprs/afsk.h"
+#include "packet/afsk.h"
 
 static int failures;
 

@@ -9,7 +9,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "aprs/hdlc.h"
+#include "packet/hdlc.h"
 
 // A quarter sine, 0..255 over 0..90 degrees in 64 steps
 static const uint8_t tone_quarter[65] = {
