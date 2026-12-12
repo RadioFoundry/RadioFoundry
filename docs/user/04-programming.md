@@ -249,6 +249,8 @@ saving it again replaces the date and time.
 CSV files have a header row with the column names, and refer to other records by name (a channel's TX contact, a
 zone's channels). Save a table first to see the columns. An import matches rows to existing records by number, then by
 name. A file can hold only some columns; the others keep their values. Records missing from the file are removed.
+A new channel takes the editor's defaults for the columns the file leaves out, except its TX frequency: without one
+in the file it transmits on its RX frequency, and with one the editor can't read it is receive only.
 Values the editor can't take are listed by row and column after the import. A channel's TX timeout rounds up to the
 next 15 s step, as the radio stores it (100 s becomes 105 s).
 

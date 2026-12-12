@@ -33,8 +33,8 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 		}
 		return false;
 	}
+	uint16_t flagged = (uint16_t)line->flagged;
 	if (s->state == SHARED_PTT_PRESSED) {
-		uint16_t flagged = (uint16_t)line->flagged;
 		if (flagged == s->flagged) {
 			return true;
 		}
@@ -63,13 +63,18 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 		}
 		s->state = SHARED_PTT_LOW;
 		s->low_ms = now_ms;
+		s->flagged = flagged;
+	} else if (flagged != s->flagged) {
+		// A character on the low line: the press's own break or bounce, or noise. The hold counts only quiet low time
+		s->ignored++;
+		s->low_ms = now_ms;
+		s->flagged = flagged;
 	}
 	if ((uint32_t)(now_ms - s->low_ms) < SHARED_PTT_HOLD_MS) {
 		return false;
 	}
 	s->state = SHARED_PTT_PRESSED;
 	s->low_ms = now_ms;	// the settle time runs from the report, however late the scan
-	s->flagged = (uint16_t)line->flagged;
 	return true;
 }
 
