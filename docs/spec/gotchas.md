@@ -98,7 +98,8 @@ frequency or channel, and start a new reception there. The call stack ends its c
 across the change needs its LC again (issue 1759). The stack's changes on the same channel (slot, own ID, key) come
 as `rx_forget`, and the LC is taken at the next F; without `rx_forget` the rest of a call stayed silent (bench,
 HR_C5000). So does a fade. Digital monitor on or off moves only the slot lock and the color code filter, keeps the
-call and the reception, and does not restart the receiver. Rules:
+call and the reception, and does not restart the receiver. When monitor goes off while the call heard is on the
+other slot or in another color code, the stack ends that call and sends `rx_forget`. Rules:
 [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios: HR_C6000, HR_C5000.
 
 **1.9 Restore reg 0x10 to the driver's value, not the init value.**

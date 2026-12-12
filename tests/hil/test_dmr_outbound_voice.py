@@ -21,6 +21,7 @@ on an outbound refuses the job (`unsupported`), which is a skip.
 | slot_change | one 7 s call on TS1; the radio changes to TS2 and back mid-call, or from TS2 to TS1 | the same |
 | monitor_slot_change | the slot change and back, with digital monitor on | the same |
 | monitor_toggle | a 7 s call on TS1 and one on TS2; the radio turns digital monitor on and off mid-call | the rest of the TS1 call, never ended or joined again; never TS2's talker |
+| monitor_off_other_cc | a 7 s call on TS1, heard with digital monitor on a channel of another color code; the radio turns digital monitor off mid-call | the call ends at once (no end by sync loss or fade), never joined again |
 
 Needs --outbound-mhz (or outbound_mhz in the rig's file) and a duplex DMR channel receiving it (retune: also a DMR
 channel on --dmr-freq, another frequency); --dmr-cc is the
@@ -326,7 +327,8 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
             radio.link.dmr_fields(ts=radio_ts)
         seconds = round(_span_s(call) + 3.0, 1)
         voice = json.dumps(calls, separators=(",", ":"))
-        keys = ["call.rx_calls", "call.rx_late_entries", "call.rx_calls_resumed", "call.rx_voice_bursts", "modem.crc"]
+        keys = ["call.rx_calls", "call.rx_late_entries", "call.rx_calls_resumed", "call.rx_voice_bursts", "modem.crc",
+                "call.rx_end_term", "call.rx_end_sync", "call.rx_end_fade"]
         latch = _hear_all(radio, monitor or not listened)
         try:
             with bench.lease():
@@ -475,3 +477,30 @@ def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_di
     assert set(shown) == {str(SRC[1])}, f"the radio showed another call than TS1's: {shown}"
     assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the toggle ended the call: {d}"
     assert d["call.rx_voice_bursts"] >= left - 6, (d, round(left))
+
+
+@_marked
+def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig, backup_dir):
+    """Digital monitor off mid-call while the call heard is in another color code than the channel's: the code filter
+    now drops that call, so the radio ends the call at the change, not seconds later by a sync loss or fade, and
+    doesn't join the call again. The channel takes the next color code (a temporary change) once the radio hears the
+    outbound, before the call starts."""
+    shown = []
+
+    def other_cc(radio):
+        radio.link.dmr_fields(cc=(int(radio.view(["dmr"])["dmr.cc"]) + 1) % 16)
+
+    def change(radio, home, mark):
+        shown.append(radio.link.view(["dmr_call"]).get("call.src"))
+        mark()
+        _hear_all(radio, False)
+        time.sleep(1.0)
+
+    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, leave=other_cc,
+                                               monitor=True)
+    _board_calls(recs, calls)
+    assert shown == [str(SRC[1])], f"the radio didn't hear the call in the other color code: {shown}"
+    ends = d["call.rx_end_term"] + d["call.rx_end_sync"] + d["call.rx_end_fade"]
+    assert ends == 0, f"the call ran on after digital monitor went off, then ended by itself: {d}"
+    assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the radio took the call again: {d}"
+    assert d["call.rx_voice_bursts"] <= 3, f"the call played on after digital monitor went off: {d}"

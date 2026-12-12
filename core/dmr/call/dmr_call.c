@@ -2358,11 +2358,13 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	s.view.ts = s.cfg.ts;
 	s.view.rmo = s.cfg.rmo;
 	s.dirty = true;
-	// Digital monitor off with a call heard on the other slot: only the channel's slot is heard now (the modem's slot
-	// lock through a repeater, the burst filter here), so that call ends, and one still on the channel's slot is
-	// reported again
-	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && !s.cfg.listen.both_ts && s.call_ts != 0 &&
-			s.call_ts != s.cfg.ts && !sfr_user();
+	// Digital monitor off with a call heard on the other slot or in another color code: only the channel's slot and
+	// code are heard now (the modem's slot lock and code filter, the burst filter here), so that call ends, and one
+	// still on the channel's slot and code is reported again
+	bool slot_left = !s.cfg.listen.both_ts && s.call_ts != 0 && s.call_ts != s.cfg.ts && !sfr_user();
+	bool cc_left = !s.cfg.listen.any_cc && s.rx_cc_known && s.view.rx_cc != s.cfg.cc &&
+		       !(sfr_user() && s.cfg.cc2 >= 0 && s.view.rx_cc == s.cfg.cc2);
+	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && (slot_left || cc_left);
 	if (narrowed)
 		rx_end(s.now);
 	if (s.running && (rf_change || filter_change))

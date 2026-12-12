@@ -727,6 +727,22 @@ static void test_rx_forget(void)
 	dmr_call_poll(10000);
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_end_fade == 2 && forgets == 8);	// ended at the change, not by a fade
+	// ... with the call in another color code: the same, the code filter now drops it
+	cfg.listen.both_ts = true;
+	dmr_call_configure(&cfg);
+	h.ts = 1;
+	h.cc = 3;
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(11001);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 4 && forgets == 8);
+	cfg.listen.any_cc = false;
+	cfg.listen.both_ts = false;
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 9);
+	dmr_call_poll(12000);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 2 && forgets == 9);
 	// Any color code from the code in force and back (digital monitor on and off) keeps the sync: no restart, whose
 	// gap would end a call heard across it. Only a new code restarts (5.1)
 	eng.restart_pending = false;
@@ -738,7 +754,7 @@ static void test_rx_forget(void)
 	dmr_call_stop();
 	cfg.ts = 2;		// not running: nothing to tell
 	dmr_call_configure(&cfg);
-	CHECK(forgets == 8);
+	CHECK(forgets == 9);
 	hrc6000_dmr_halt(&eng);
 }
 

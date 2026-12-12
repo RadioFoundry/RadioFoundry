@@ -333,9 +333,9 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   next burst starts a new one with its own capture and hands over its call's LC again. The call stack ends its call
   on these changes, so a call still on air across the change (the same call on the new channel) needs that LC for its
   late entry (issue 1759). The stack also ends its call on changes on the same channel (a slot change, a new own ID
-  or key, digital monitor off with a call heard on the other slot) and when a call fades, and says so with
-  `rx_forget`, which ends the reception the same way. A change of the slot lock alone (digital monitor on or off)
-  keeps the stack's call, so the driver keeps the reception too.
+  or key, digital monitor off with a call heard on the other slot or in another color code) and when a call fades,
+  and says so with `rx_forget`, which ends the reception the same way. A change of the slot lock alone (digital
+  monitor on or off) keeps the stack's call, so the driver keeps the reception too.
 
   After `rx_forget`, the new reception keeps the ended one's voice burst count when the change came within 13 ticks
   of a burst taken: the call's LC already in page 2 is then taken at the next F, not held back as stale for another
