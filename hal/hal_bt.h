@@ -173,6 +173,11 @@ typedef struct {
 	// The position and time a linked speaker microphone's clock and GPS page show (CONFIG_BT01; NULL none), once a
 	// second from the core's task: copied at once
 	void (*mic_fix)(const hal_bt_mic_fix_t *f);
+	// A microphone running RadioFoundry's mic firmware (CONFIG_BT01_RF, drivers/accessory/bt01_rf.h; NULL none): a frame
+	// for it, from the core's task (the latest wins until it goes, BT01_RF_INFO_LEN bytes); and what it asked the radio,
+	// taken once (bt01_rf.h's request word, *arg its value; 0 none)
+	void (*mic_rf_frame)(const uint8_t *f, uint16_t n);
+	uint16_t (*mic_rf_take)(uint32_t *arg);
 } hal_bt_t;
 
 #endif

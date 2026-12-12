@@ -90,6 +90,12 @@ void bt_tick(void);
 // From the UI task, each pass: what a linked speaker microphone shows (hal_bt_mic_view_t), from the radio's view
 // brightness: the radio's, percent. Returns the brightness the microphone's menu set, percent; 0 none
 uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness);
+#if CONFIG_BT01_RF
+// A microphone running RadioFoundry's mic firmware (hal_bt_t.mic_rf_frame, mic_rf_take): a frame for it, and what it
+// asked, 0 none. From the UI task
+void bt_mic_rf_frame(const uint8_t *f, uint16_t n);
+uint16_t bt_mic_rf_take(uint32_t *arg);
+#endif
 #endif
 
 // hal_bt_peer_t flags of a paired device

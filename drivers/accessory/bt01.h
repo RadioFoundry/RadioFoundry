@@ -81,7 +81,7 @@ typedef struct {
 	bool again : 1;			// the status push goes once more (a lost one leaves its TX lamp on)
 	bool spk : 1;			// received audio goes to it over the module's voice link: its speaker amplifier on
 	uint8_t key;			// the key code held, 0 none; one byte, read without the lock
-	uint8_t ack_id, ack_arg;
+	uint8_t ack_id, ack_arg, ack_arg2;	// the answer 03 id arg arg2 (arg2: RadioFoundry's hello, bt01_rf.h)
 	uint8_t block;			// a settings block asked for (id 4), BT01_NO_BLOCK none
 	uint8_t page;			// its first argument (block 0x26: the page; 0x2B, 0x27: the zone)
 	uint8_t arg;			// its second (0x27: the page; 0x26 lookups: the position or number)
@@ -131,6 +131,7 @@ static inline void bt01_answer(bt01_t *m, uint8_t id, uint8_t arg)
 	m->ack_due = true;	// one waiting already: the newest wins, as the microphone moved on
 	m->ack_id = id;
 	m->ack_arg = arg;
+	m->ack_arg2 = 0;
 }
 
 static inline void bt01_release(bt01_t *m)
@@ -695,7 +696,7 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 		out[0] = BT01_ID_ACK;
 		out[1] = m->ack_id;
 		out[2] = m->ack_arg != BT01_ARG_TX ? m->ack_arg : v->call == HAL_BT_MIC_TX ? 1u : 0u;
-		out[3] = 0;
+		out[3] = m->ack_arg2;
 		n = 4;
 		m->ack_due = false;
 	} else if (bt01_ask_zone(m, v, z) != BT01_NO_ZONE) {

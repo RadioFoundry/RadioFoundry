@@ -49,6 +49,12 @@
 #include "hal_time.h"
 #if CONFIG_BT
 #include "bluetooth/bt_dev.h"
+// A BT01 running RadioFoundry's mic firmware sets the received audio's level with its own volume (bt01_rf.h 7B)
+#define BT_MIC_VOL	(CONFIG_BT_AUDIO && CONFIG_BT01 && CONFIG_BT01_RF && D578UV_LEVEL_IC)
+#if CONFIG_BT_AUDIO && CONFIG_BT01 && CONFIG_BT01_RF
+#include "bluetooth/bt_spkmic.h"
+#include "accessory/bt01_rf.h"
+#endif
 #endif
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
@@ -571,6 +577,10 @@ bool d578uv_bt_quiet(void)
 	return bt_quiet();
 }
 
+#if BT_MIC_VOL
+static int8_t bt_vol_done = -1;	// the mic's volume audio_route last applied
+#endif
+
 uint8_t d578uv_bt_radio_audio(void)
 {
 	bool rx = main_audio;
@@ -762,6 +772,17 @@ static void audio_route(void)
 	int16_t code_b = swap ? level_code_vol : kt_out || level_code_b < 0 ? level_code_vol : level_code_b;
 	bool zero_a = swap ? vol_b_zero : vol_zero;
 	bool zero_b = swap ? vol_zero : level_code_b < 0 ? vol_zero : vol_b_zero;
+#if BT_MIC_VOL
+	// Received audio to the hand mic alone: the module takes it after the level device, so a BT01 running our mic
+	// firmware sets it with its own volume (knob A at 6 of 16 was barely heard on it, and the module's speaker gain did
+	// nothing, 2026-12-12). The knobs again once the path or the link goes
+	int8_t bv = bt_spkmic_volume();
+	bt_vol_done = bv;
+	if (bv >= 0 && bt_route == BT_ROUTE_RX && !bt_local && !transmitting) {
+		code_a = code_b = bv == 0 ? 0 : level_code((uint8_t)((bv * 32 + BT01_RF_VOL_MAX / 2) / BT01_RF_VOL_MAX));
+		zero_a = zero_b = bv == 0;
+	}
+#endif
 	// In DMR side A's RF chip audio is the demodulator's 4FSK, which the gate keeps off the speaker but for a beep or
 	// the KTMicro receiver; the baseband's voice reaches the speaker without it
 	// A beep's silent lead (beep_tone(): the chip's output held silent) opens the gate and powers the amplifier ahead
@@ -798,6 +819,13 @@ static void audio_route(void)
 // Every status poll: the amplifier off once its hang has run out (with a hang: front_io.h)
 static void amp_service(void)
 {
+#if BT_MIC_VOL
+	// The hand mic changed its volume: the level device follows (audio_route)
+	if (bt_spkmic_volume() != bt_vol_done) {
+		audio_route();
+		return;
+	}
+#endif
 	if (amp_hang.hanging && (int32_t)(hal_millis() - amp_hang.until) >= 0) {
 		audio_route();
 	}

@@ -562,6 +562,23 @@ static void hal_mic_fix(const hal_bt_mic_fix_t *f)
 	unlock();
 }
 
+#if CONFIG_BT01_RF
+static void hal_mic_rf_frame(const uint8_t *f, uint16_t n)
+{
+	lock();
+	bt_spkmic_rf_frame(f, n);
+	unlock();
+}
+
+static uint16_t hal_mic_rf_take(uint32_t *arg)
+{
+	lock();
+	uint16_t w = bt_spkmic_rf_take(arg);
+	unlock();
+	return w;
+}
+#endif
+
 uint8_t bt_dev_mic_key(void)
 {
 	return (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u ? bt_spkmic_key() : 0u;
@@ -841,6 +858,10 @@ const hal_bt_t bt_dev_hal = {
 	.mic_setting = hal_mic_setting,
 	.mic_zone = hal_mic_zone,
 	.mic_fix = hal_mic_fix,
+#if CONFIG_BT01_RF
+	.mic_rf_frame = hal_mic_rf_frame,
+	.mic_rf_take = hal_mic_rf_take,
+#endif
 #endif
 #if CONFIG_BT_HOSTLINK
 	.stream = &bt_stream,

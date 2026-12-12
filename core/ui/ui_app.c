@@ -66,6 +66,10 @@ static const radio_view_t *radio_view;	// the radio's view as the last tick had 
 #endif
 static ui_frame_t stack[UI_STACK_MAX];
 static uint8_t sp;			// stack[sp] is on screen; stack[0] is Home
+#if CONFIG_BT01 && CONFIG_BT01_RF
+static bool mic_home;			// Home was gone to (ui_app_mic.h)
+static bool mic_built;			// the filtered list is the mic's (ui_app_mic.h)
+#endif
 static uint32_t toast_until, entry_last, last_refresh, now;
 static uint32_t volbar_until;
 static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = none yet: no bar for the first
@@ -254,6 +258,9 @@ void ui_pop(void)
 
 void ui_go_home(void)
 {
+#if CONFIG_BT01 && CONFIG_BT01_RF
+	mic_home = true;
+#endif
 	cp_question_gone(1);
 	left(1);
 	sp = 0;
@@ -332,6 +339,9 @@ void ui_filter_rebuild(void)
 {
 	const ui_filter_def_t *f = ui_scr[stack[sp].scr]->filter;
 	filter_n = 0;
+#if CONFIG_BT01 && CONFIG_BT01_RF
+	mic_built = false;
+#endif
 	if (f == NULL)
 		return;
 	if (f->raw_each != NULL)
@@ -364,6 +374,11 @@ static void filter_type(char key)
 	update_focus_target();
 	dirty = true;
 }
+
+#if CONFIG_BT01 && CONFIG_BT01_RF
+#include "ui_bt01_rf.h"
+#include "ui_app_mic.h"	// a BT01 mic's view of the menus
+#endif
 
 // --- Recent: every call heard and made, newest first ---
 
