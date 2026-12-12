@@ -543,7 +543,9 @@ Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input en
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
 Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
-With dual watch on, Home's arrows pick A or B (a home key left at Default still does).
+With dual watch on, Home's arrows stay the zone keys and move the selected channel to another zone when the key map
+has an A/B key (`ACT_AB`), which switches A and B; without one they pick A or B. A home key left at Default does the
+same as its arrow.
 
 Both places edit the same slots, so there is one copy:
 
@@ -762,7 +764,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - Switching USB to network has no confirmation (P7: reversible); the info page says what stops and how to get back.
 - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
 - Compose offers canned texts only ("OK", "On my way", "Call me", "Can't talk now"), sent in the language in use (2.5); free text is dimmed.
-- Deleting a message has no undo (`sms_inbox_delete` removes it from the RAM inbox).
+- Deleting a message has no undo. An open DMR message keeps its local inbox ID through new arrivals; display, Reply,
+  Call and Delete resolve that ID. An entry evicted from the RAM inbox has no action target; Delete treats it as
+  already gone and returns to Messages.
 - Save to channel and the permanent talk target write the codeplug as a storage job on the housekeeping task, so the
   UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
   once and the job then says "Not a stored contact: for now only".

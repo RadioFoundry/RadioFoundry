@@ -308,9 +308,13 @@ CONFIG_FAULT_TRACE ?= y
 # (docs/feature-matrix.md); off, such a radio runs on the default settings and stores nothing. Radios with SPI NOR don't use it
 CONFIG_NAND_STORAGE ?= n
 
+## CONFIG_APRS's default: FM, where one of its backends can be on. A CONFIG_DMR=n build of a radio whose AFSK is off
+## (APRS_AFSK in BOARD_NOT_WRITTEN or BOARD_UNSUPPORTED, or CONFIG_APRS_AFSK=n) has none, so APRS is off there instead
+## of stopping the build. $(value) reads APRS_AFSK's setting as written, without expanding its default (which depends on
+## APRS); that setting must be a plain y or n. ci.sh's registry step resolves every board with DMR or FM off
 # APRS (core/aprs, docs/spec/aprs.md): our position sent by the beacon triggers, its settings and its page. The engine
 # only: it sends through the two backends below, and needs at least one. Transmit stays off until the user turns it on
-CONFIG_APRS ?= $(CONFIG_FM)
+CONFIG_APRS ?= $(if $(and $(filter y,$(CONFIG_FM)),$(or $(filter-out n,$(value CONFIG_APRS_AFSK)),$(filter y,$(CONFIG_DMR)))),y,n)
 # APRS on FM: position, status and message packets as AX.25 / 1200 baud AFSK through board.afsk, a KISS TNC on the host
 # port (needs APRS and FM). Off, APRS goes over DMR only and nothing of AX.25 is built
 CONFIG_APRS_AFSK ?= $(if $(and $(filter y,$(CONFIG_APRS)),$(filter y,$(CONFIG_FM))),y,n)

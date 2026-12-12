@@ -121,7 +121,7 @@ DMR_CALL_OPTION, from the Packet Interface document (default all 0):
 | 0 | 7 unused slot filled with random bits (else 0); 6 squelch (carrier) detection by the chip; 5 IF IQ receive (else baseband); 4 the chip controls the RF chip; 3 RF slot timing control; 2 RF_TIMING also in receive; 1-0 traffic mode: 0 continuous, 1 direct without the reverse channel, 2 direct with it |
 | 1 | 7 IQ transmit; 6 reserved; 5-0 voice delay, 40 ms steps |
 | 2 | 7-4 good CACH before DMR_SLOT_FOUND reports a verified slot; 3-0 LC header repeats |
-| 3 | 7-6 reserved; report every one, not only the first, of identical: bit 4 SLC, 3 idle frames, 2 CSBKs, 1 LC headers, 0 terminators |
+| 3 | 7-6 reserved; 5 report frames that fail their FEC or CRC (else dropped without a report); report every one, not only the first, of identical: bit 4 SLC, 3 idle frames, 2 CSBKs, 1 LC headers, 0 terminators |
 | 4 | reserved |
 
 Without squelch detection by the chip (byte 0 bit 6), the chip looks for sync only after CARRIER_READY says the
@@ -163,7 +163,8 @@ over each burst's information bits as one `DIGC_DATA_FRAME`.
 
 PROP byte: bit 4 a voice burst (the data is the 9-byte LC for the embedded signaling), bits 3-0 the data type
 (the TS 102 361-1 slot type, the same numbers as the stack's data burst kinds). Received under base station sync, bit 7 is the
-burst's slot: set for TS 2 (reserved in the Packet Interface document; seen on a repeater's outbound).
+burst's slot: set for TS 2 (reserved in the Packet Interface document; seen on a repeater's outbound). Received, bit
+6 says the frame failed its FEC or CRC check; such frames come only with DMR_CALL_OPTION byte 3 bit 5.
 
 Frame lengths by kind:
 
@@ -183,7 +184,7 @@ Start (`start`), all packets TYPE 0x05 (the voice set-up of section 2 ran once a
 | --- | --- |
 | PROCESS_MODE | 2 |
 | REPORT_FIELD | 0xE1 (NEW_EVENT, FLC, CSBK, slot type and EMB) OR the board's `report_field` |
-| DMR_CALL_OPTION | the board's `call_option`, byte 0 bits 1-0 set to traffic mode 1 |
+| DMR_CALL_OPTION | the board's `call_option`, byte 0 bits 1-0 set to traffic mode 1, byte 3 bit 5 set (failed frames reported) |
 | DMR_CC, DMR_OWN_ID_BCD | the channel's |
 | the board's `start_fields` | in order, as given (MODOUT_CONFIG, DMR_OFFSET, SQ_LEVEL, DEMOD_GAIN and the like) |
 
@@ -271,7 +272,13 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   as a late entry. Reported as a header, the call showed as heard from its start.
 - CSBK, MBC header and data header come with the CRC the chip already checked. The engine rebuilds the CRC-CCITT
   with its mask, so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
-  mask 0x6969).
+  mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted
+  so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
+  such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
+  Accept invalid CRC had nothing to accept. Of the PROP bit 6 frames only a CSBK or MBC block goes up, and only while
+  no call plays (on the frame's own slot, with a CACH); the engine drops the rest, as the chip did. A dropped frame
+  still takes its NEW_EVENT 1, so the next frame keeps its own check. Framed with base station sync and no CACH, the empty slot
+  between a direct mode call's bursts comes up as such frames, and passed up they stepped the call's burst count.
 - The chip reports a voice call by its header (each repeat, when the board has DMR_CALL_OPTION report them), or by
   the first superframe's LC on a late entry. From there the engine reports a voice burst without payload every
   60 ms, from burst A (a late entry's LC is burst A itself), at most 4 catching up at once, until the terminator,
@@ -289,8 +296,9 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   bursts, and a privacy or AES call's key stream stays in step. A stall longer than the received frame ring holds
   (about 640 ms) still drops frames without telling the stack. With an event counter instead, every other voice
   burst landed on the other slot and was dropped.
-- An LC after an FEC error (NEW_EVENT 1) starts no call and isn't kept as the call's LC. A header goes to the stack
-  with its CRC failed, which the stack ignores; a superframe's LC is dropped; a terminator still ends the call. The
+- An LC after NEW_EVENT 1 (with PROP bit 6 the engine drops it, as above) starts no call and isn't kept as the call's LC. A header
+  goes to the stack with its CRC failed and `lc_valid` false, which the stack ignores; a superframe's LC is dropped; a
+  terminator, named by its slot type, still ends the call (also `lc_valid` false). The
   call starts from the next LC the chip reports, a superframe later at most, as a late entry. Kept, that LC would
   hold back the chip's next report of it as a repeat, and the call would never show.
 - After a data header with A set (response requested), the chip reports every data block as a confirmed one: it
@@ -446,7 +454,7 @@ call's frames all reach the decoder; an AES over carries the PI header and its f
 | Boot block | RadioFoundry's own, built into the image (section 2) |
 | Modem task | shared (`sct_board.h`): boots the chip, restarts one that stopped answering (section 11), polls the link every 2 ms under the lock the engine sends under (`sct_link`, each packet to the board's hook, then `sct_dmr_packet`), then calls `sct_dmr_poll` and the identity step. The board gives its link, its port, its stack and priority (its own `xTaskCreate` of `sct_board_task`) and hooks for what only it does: a second image, a step before or after the poll, a step every pass. The port's send, ready, lock and unlock and the field slot are shared too |
 | Health | the host port is polled, so no interrupt can be lost; `hal_dmr_modem_t.health` counts the same harm seen from the driver. `stalls`: transmissions with frames sent that ended on the drain time-out with no packet from the chip meanwhile. `stuck`: received voice bursts skipped because a poll came too late for the four bursts one poll catches up (a stalled task). The first one's four words: the transmission state, its queued frames, the last event and NAK codes |
-| `call_option` | DMR_CALL_OPTION, all five bytes but the traffic mode: how the chip is wired (who keys the RF, baseband or IQ, squelch by the chip), CACH count and LC header repeats, which repeats are reported (every LC header and terminator, section 3) |
+| `call_option` | DMR_CALL_OPTION, all five bytes but the traffic mode and the failed-frame report (byte 3 bit 5), which the engine sets: how the chip is wired (who keys the RF, baseband or IQ, squelch by the chip), CACH count and LC header repeats, which repeats are reported (every LC header and terminator, section 3) |
 | `report_field` | REPORT_FIELD bits added to the engine's 0xE1 |
 | `start_fields` | more start fields, such as MODOUT_CONFIG, DMR_OFFSET and the squelch's SQ_LEVEL, with calibrated values where the radio's calibration has them. Without calibration the board sends the factory default |
 | `codec_tx`, `codec_rx` | a codec write at the start of a transmission and its undo on the return to receive, such as an output muted while transmitting |

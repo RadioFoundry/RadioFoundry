@@ -582,9 +582,9 @@ static void test_dmr_start(void)
 	CHECK(d != NULL && d[0] == 2);
 	d = sent_field(1, SCT_F_DMR_OWN_ID, &n);
 	CHECK(d != NULL && n == 4 && d[0] == 0x01 && d[3] == 0x67);
-	// Byte 0's traffic mode is the engine's (1, whatever the board gave); the rest is the board's
+	// Byte 0's traffic mode and byte 3's report of failed frames are the engine's; the rest is the board's
 	d = sent_field(1, SCT_F_DMR_CALL_OPTION, &n);
-	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x00 && d[2] == 0x31 && d[3] == 0x07 && d[4] == 0x00);
+	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x00 && d[2] == 0x31 && d[3] == 0x27 && d[4] == 0x00);
 	d = sent_field(0, SCT_F_REPORT_FIELD, NULL);
 	CHECK(d != NULL && d[0] == 0xE1);
 	CHECK(sent_field(1, SCT_F_DMR_OFFSET, NULL) == NULL && sent_field(0, SCT_F_MODOUT_CONFIG, NULL) == NULL);
@@ -872,7 +872,7 @@ static void test_dmr_options(void)
 	CHECK(m->start(&cfg, on_event, NULL));
 	CHECK(nsent == 4);
 	d = sent_field(1, SCT_F_DMR_CALL_OPTION, &n);
-	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x40 && d[2] == 0x42 && d[3] == 0x47 && d[4] == 0x08);
+	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x40 && d[2] == 0x42 && d[3] == 0x67 && d[4] == 0x08);
 	d = sent_field(0, SCT_F_REPORT_FIELD, NULL);
 	CHECK(d != NULL && d[0] == 0xFF);
 	d = sent_field(0, SCT_F_MODOUT_CONFIG, &n);
@@ -1304,6 +1304,77 @@ static void test_dmr_rx(void)
 	CHECK(st.rx_bad == 1 && st.rx_frames == 11 && st.rx_fec == 1 && st.rx_voice == 16);
 }
 
+// A CSBK that failed its CRC (PROP bit 6, as a trunked control channel's often do) goes up with crc_ok clear and a
+// CRC that fails the stack's own check, the same each time for the same octets
+static void test_dmr_rx_bad_crc(void)
+{
+	start();
+	uint8_t r[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_BAD, 10, 0x19, 0x10, 0x09, 0x00, 0xF6, 0x9C, 0xD1, 0x00, 0x00,
+			  0x00 };
+	chip_packet(r, 13, 0x30, 100);
+	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_CSBK && ev_bursts[0].len == 12 && !ev_bursts[0].crc_ok);
+	uint16_t crc = (uint16_t)(ref_crc(ev_bursts[0].payload, 10) ^ 0xA5A5);
+	CHECK(ev_bursts[0].payload[0] == 0x19 && ((ev_bursts[0].payload[10] << 8) | ev_bursts[0].payload[11]) != crc);
+	chip_packet(r, 13, 0x30, 130);
+	CHECK(nev == 2 && memcmp(ev_bursts[1].payload, ev_bursts[0].payload, 12) == 0);
+	// A superframe's LC that failed starts no call
+	static const uint8_t sf[16] = { 0x43, SCT_PROP_VOICE | SCT_PROP_BAD, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	chip_packet(sf, 12, 0x30, 160);
+	for (uint32_t t = 165; t < 400; t += 5)
+		sct_dmr_poll(t);
+	CHECK(nev == 2);
+	// Junk from an empty slot (base station sync without CACH): a failed data block or header is dropped
+	static const uint8_t blk[16] = { 0x43, 7 | SCT_PROP_BAD | SCT_PROP_TS2, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+	static const uint8_t bhdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_BAD, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52,
+					  0x5C };
+	chip_packet(blk, 15, 0x30, 400);
+	chip_packet(bhdr, 12, 0x30, 430);
+	CHECK(nev == 2);
+	// A dropped frame takes its FEC error event along: the next frame, a good one, goes up good
+	uint8_t p[20] = { SCT_F_NEW_EVENT, SCT_EV_DATA_SYNC_FEC };
+	memcpy(p + 2, blk, 15);
+	chip_packet(p, 17, 0x30, 440);
+	uint8_t good[16];
+	memcpy(good, r, 13);
+	good[1] = DMR_BURST_CSBK;
+	chip_packet(good, 13, 0x30, 450);
+	CHECK(nev == 3 && ev_bursts[2].kind == DMR_BURST_CSBK && ev_bursts[2].crc_ok);
+	// In a call, a failed CSBK is dropped too: it would step the call's burst count
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	chip_packet(hdr, 12, 0x30, 460);
+	int ncall = nev;
+	chip_packet(r, 13, 0x30, 470);
+	bool csbk = false;
+	for (int i = ncall; i < nev; i++)
+		csbk |= ev_bursts[i].kind == DMR_BURST_CSBK;
+	CHECK(ncall == 4 && !csbk);
+	sct_dmr_stats_t st;
+	sct_dmr_get_stats(&st);
+	CHECK(st.rx_frames == 9 && st.rx_fec == 7);
+	sct_dmr_modem.stop();
+}
+
+// A composite control channel (a CACH): a call on TS 2 drops TS 2's failed CSBKs, not the control channel's on TS 1
+static void test_dmr_rx_bad_crc_slotted(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+
+	start();
+	m->configure(&rmo);
+	static const uint8_t hdr2[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0,
+					  0, 0, 0, 0, 0x09, 0x2F, 0x60, 0x5C };
+	uint8_t c[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_BAD, 10, 0x19, 0x10, 0x09, 0x00, 0xF6, 0x9C, 0xD1, 0x00, 0x00,
+			  0x00 };
+	chip_packet(hdr2, 14, 0x30, 100);
+	CHECK(nev == 1 && ev_bursts[0].ts == 2);
+	chip_packet(c, 13, 0x30, 130);
+	CHECK(nev == 2 && ev_bursts[1].kind == DMR_BURST_CSBK && ev_bursts[1].ts == 1 && !ev_bursts[1].crc_ok);
+	c[1] |= SCT_PROP_TS2;
+	chip_packet(c, 13, 0x30, 160);
+	CHECK(nev == 2);
+	sct_dmr_modem.stop();
+}
+
 // CARRIER_READY: the board's value, sent on a change in receive only, and again at each return to receive
 // An LC after an FEC error starts no call: a header goes to the stack with its CRC failed and no voice bursts follow,
 // a superframe's LC is dropped, and the next LC the chip reports (the same one) starts the call as a late entry
@@ -1320,7 +1391,7 @@ static void test_dmr_rx_fec_lc(void)
 	memcpy(p + 2, hdr, 12);
 	chip_packet(p, 14, 0x30, 1000);
 	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_VOICE_LC_HEADER && !ev_bursts[0].crc_ok);
-	CHECK(ev_bursts[0].lc_valid && ev_bursts[0].lc[7] == 0x52);
+	CHECK(!ev_bursts[0].lc_valid && ev_bursts[0].lc[7] == 0x52);
 	for (uint32_t t = 1005; t < 1400; t += 5)
 		sct_dmr_poll(t);
 	CHECK(nev == 1);			// no call: no voice bursts
@@ -1348,7 +1419,7 @@ static void test_dmr_rx_fec_lc(void)
 	// A terminator after an FEC error still ends the call
 	memcpy(p + 2, term, 12);
 	chip_packet(p, 14, 0x30, 1890);
-	CHECK(nev == 6 && ev_bursts[5].kind == DMR_BURST_TERMINATOR_LC && !ev_bursts[5].crc_ok);
+	CHECK(nev == 6 && ev_bursts[5].kind == DMR_BURST_TERMINATOR_LC && !ev_bursts[5].crc_ok && !ev_bursts[5].lc_valid);
 	sct_dmr_poll(2200);
 	CHECK(nev == 6);
 }
@@ -3302,6 +3373,8 @@ int main(void)
 	test_dmr_pi_header_tx();
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
+	test_dmr_rx_bad_crc();
+	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
 	test_dmr_rx_bs_direct();

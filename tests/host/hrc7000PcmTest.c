@@ -262,6 +262,12 @@ int main(void)
 	(void)hrc_timer_ack; (void)hrc_timer_periodic; (void)hrc_timer_oneshot; (void)hrc_timer_stop;
 	static uint32_t regs[0x1000 / 4];
 	hrc7000_t m = { .regs = regs };
+	// Before any attach (a board that skipped its DMR init: RF chips not found), a beep's start, its stop on failure and
+	// the route's release must not touch the modem. They dereferenced NULL (a fault at the TX deny tone)
+	CHECK(!hrc_audio_pcm_start(decode, NULL), "no modem attached: the stream doesn't start");
+	hrc_audio_pcm_stop();
+	hrc_audio_pcm_speaker(false);
+	CHECK(!timer_on && !running, "no modem attached: nothing runs");
 	hrc_audio_pcm_attach(&m, NULL);
 	test_timer(); test_decoder(); test_cancel(); test_callback_edges();
 	hrc_audio_pcm_stop();
