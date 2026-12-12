@@ -683,7 +683,7 @@ codeplugNoCompactTest: codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codepl
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DCONFIG_IDDB_COMPACT=0 -o $@ codeplugTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c -lm
 
 # The power byte on 2-, 3- and 9-level radios
-TESTS   += codeplugPower2Test codeplugPower3Test codeplugPower9Test
+TESTS   += codeplugPower2Test codeplugPower3Test codeplugPower7Test codeplugPower8Test codeplugPower9Test
 
 codeplugPower%Test: codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug.h $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
 	$(CC) $(CFLAGS) $(FLASH_HAL) -DPOWER_COUNT=$* -o $@ codeplugPowerTest.c $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/dmr_iddb.c $(CORE)/storage/storage.c
@@ -697,9 +697,11 @@ sqlRssiTest: sqlRssiTest.c $(CORE)/radio/sql_rssi.c $(CORE)/radio/sql_rssi.h $(C
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ sqlRssiTest.c $(CORE)/radio/sql_rssi.c
 
 run: run-flash
-run-flash: codeplugTest codeplugNoCompactTest calCurveTest sqlRssiTest codeplugPower2Test codeplugPower3Test codeplugPower9Test
+run-flash: codeplugTest codeplugNoCompactTest calCurveTest sqlRssiTest codeplugPower2Test codeplugPower3Test codeplugPower7Test codeplugPower8Test codeplugPower9Test
 	./codeplugPower2Test
 	./codeplugPower3Test
+	./codeplugPower7Test
+	./codeplugPower8Test
 	./codeplugPower9Test
 	./codeplugTest
 	./codeplugNoCompactTest
@@ -1112,7 +1114,7 @@ TESTS   += hrc6000DmrTest
 HRCDMR  := $(ROOT)/drivers/modem/hrc_common
 HRC6K   := $(ROOT)/drivers/modem/hrc6000
 
-hrc6000DmrTest: hrc6000DmrTest.c $(HRCDMR)/hrc6000_dmr.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hrc6000_dmr.h $(HRCDMR)/hrc.h $(HRC6K)/hrc6000.h $(ROOT)/hal/hal_dmr_modem.h
+hrc6000DmrTest: hrc6000DmrTest.c $(HRCDMR)/hrc6000_dmr.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hrc6000_dmr.h $(HRCDMR)/hrc_voice_seq.h $(HRCDMR)/hrc.h $(HRC6K)/hrc6000.h $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ hrc6000DmrTest.c $(HRCDMR)/hrc6000_dmr.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c \
 		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/ambe/ambeFec.c
 
@@ -1467,7 +1469,7 @@ C7RXCHAIN = hrc7000RxChainTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
             $(CORE)/dmr/sfr.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/fec/dmrCach.c $(CORE)/dmr/ambe/ambeFec.c
 hrc7000RxChainTest: $(C7RXCHAIN) $(wildcard $(HRC7)/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $(C7RXCHAIN)
-hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(HRC7)/hrc7000_dmr.h $(HRC7)/hrc7000.h $(ROOT)/hal/hal_dmr_modem.h
+hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(HRC7)/hrc7000_dmr.h $(HRCDMR)/hrc_voice_seq.h $(HRC7)/hrc7000.h $(ROOT)/hal/hal_dmr_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
 
 # The HR_C7000 as an air interface provider and receive tap (drivers/modem/hrc7000/hrc7000_air.c) on a simulated
@@ -1596,6 +1598,12 @@ TESTS   += hrc7000UartIdleTest
 hrc7000UartIdleTest: hrc7000UartIdleTest.c $(ROOT)/platform/hrc7000/uart_idle.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000UartIdleTest.c
 
+# The host port's batching of a stream's characters before a host link pass (platform/hrc7000/uart_batch.h)
+TESTS   += hrc7000UartBatchTest
+
+hrc7000UartBatchTest: hrc7000UartBatchTest.c $(ROOT)/platform/hrc7000/uart_batch.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000UartBatchTest.c
+
 # The per-burst RF task's first-burst timing (platform/hrc7000/dmr_rfburst_timing.h)
 TESTS   += hrc7000RfburstTest
 
@@ -1629,7 +1637,7 @@ hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot
 
 run: run-platform
 run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
-		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000RfburstTest gd32TimeFoldTest rfbus3wTest
+		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest gd32TimeFoldTest rfbus3wTest
 	./bk4819Test
 	./at1141Test
 	./fd6818shTest
@@ -1639,6 +1647,7 @@ run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest 
 	./hrc7000ClockTest
 	./hrc7000UartFormatTest
 	./hrc7000UartIdleTest
+	./hrc7000UartBatchTest
 	./hrc7000IrqStallTest
 	./hrc7000RfburstTest
 	./gd32TimeFoldTest
@@ -1836,9 +1845,16 @@ TESTS   += codeplugEditTest
 codeplugEditTest: codeplugEditTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugEditTest.c $(CPEDIT)
 
+# The channels' power bytes after the board's level count changed (codeplug_power_migrate)
+TESTS   += codeplugPowerMigrateTest
+
+codeplugPowerMigrateTest: codeplugPowerMigrateTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugPowerMigrateTest.c $(CPEDIT)
+
 run: run-cpedit
-run-cpedit: codeplugEditTest
+run-cpedit: codeplugEditTest codeplugPowerMigrateTest
 	./codeplugEditTest
+	./codeplugPowerMigrateTest
 .PHONY: run-cpedit
 
 # The codeplug settings area: keyed values, unknown keys kept, invalid and newer areas, power cuts during a write

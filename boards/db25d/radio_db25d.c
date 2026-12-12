@@ -22,6 +22,7 @@
 #include "radio/radio.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "pins.h"
 #include "platform.h"
 #include "hal_time.h"
@@ -363,16 +364,18 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in)
 static void audio(bool on);
 
 // A power level's PA drive (hardware-db25d.md, power levels): five levels from the calibration's two tables. Level 2
-// is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are fractions of the
-// low table's drive, level 3 is halfway between the tables. Draft values, to be set with a wattmeter
+// is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are parts of the
+// low table's drive per band, from a drive sweep (VHF's PA turns on at 72-80 % of it from 155 MHz, so its parts sit
+// higher); level 3 is halfway between the tables
 static bool level_plan(uint32_t hz, uint8_t power, db25d_tx_plan_t *p)
 {
-	static const uint8_t low_pct[3] = { 75, 87, 100 };
+	static const uint8_t low_pct[2][3] = { { 88, 94, 100 }, { 85, 92, 100 } };	// VHF, UHF
 	if (power >= 4u) {
 		return db25d_cal_tx_plan(hz, true, DB25D_TX_DRIVE_PCT, p);
 	}
 	if (power < 3u) {
-		return db25d_cal_tx_plan(hz, false, (uint8_t)(low_pct[power] * DB25D_TX_DRIVE_PCT / 100u), p);
+		uint8_t pct = low_pct[hz >= UHF_FROM_HZ ? 1 : 0][power];
+		return db25d_cal_tx_plan(hz, false, (uint8_t)(pct * DB25D_TX_DRIVE_PCT / 100u), p);
 	}
 	db25d_tx_plan_t high;
 	if (!db25d_cal_tx_plan(hz, false, DB25D_TX_DRIVE_PCT, p) || !db25d_cal_tx_plan(hz, true, DB25D_TX_DRIVE_PCT, &high)) {
@@ -606,14 +609,16 @@ static uint16_t tx_drive_top(void)
 	return fm_top;
 }
 
+static bool sweep_write(uint16_t drive)
+{
+	DAC_DATA_B = drive;
+	tx_pa = drive;	// the key-down ramps down from the drive on the DAC, not the level's
+	return true;
+}
+
 static bool tx_drive_now(uint16_t drive)
 {
-	if (fm_top == 0u || drive > DAC_MAX) {
-		return false;
-	}
-	DAC_DATA_B = drive;
-	tx_pa = drive;	// tx_stop's ramp down starts from the drive on the DAC, not the level's
-	return true;
+	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
 }
 
 static bool tx_mark(int8_t step)
@@ -760,7 +765,7 @@ static void audio(bool on)
 
 // The speaker volume (the radio core passes the step as a percent, no knob here): the chip's AF DAC gain, register 0x48 bits
 // 3:0, stepping with DB25D_VOL_GAIN_TOP. Step 0 closes the chip output as well, as the gain alone isn't known to be
-// silent. DMR: the chip's output is the modem's input (4.5), so it keeps the stock gain; the volume comes back with FM.
+// silent. DMR: the chip's output is the modem's input (4.5), so it keeps DB25D_DMR_AF_GAIN; the volume comes back with FM.
 // The PCM path's gain (vol_dac) is set in volume() in every mode
 static void volume_apply(void)
 {

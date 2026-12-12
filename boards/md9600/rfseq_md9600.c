@@ -349,6 +349,7 @@ md9600_rf_err_t md9600_rf_tx_tune(md9600_rf_t *rf, uint32_t hz, uint8_t power, b
 	set(o, MD9600_LN_R5_U, false);
 	set(o, MD9600_LN_R5_V, false);
 	set(o, MD9600_LN_FM_SW, false);
+	o->dac(o->ctx, MD9600_DAC_TUNE_U, 0);	// the UHF front-end tune is a receive setting: at 0 in transmit
 	set(o, ln_c5[b], true);
 	set(o, ln_c5[other], !rf->desc->tx_other_c5_off);
 	set(o, MD9600_LN_MOD_VHF, b == MD9600_VHF);
@@ -526,6 +527,24 @@ md9600_rf_err_t md9600_rf_pa_ref(md9600_rf_t *rf, uint16_t dac)
 	return e;
 }
 
+md9600_rf_err_t md9600_rf_pa_drive(md9600_rf_t *rf, uint16_t dac)
+{
+	const md9600_rf_ops_t *o = rf->ops;
+	md9600_rf_err_t e = pa_point_check(rf);
+	if (e != MD9600_RF_OK) {
+		return e;
+	}
+	if (dac == 0u) {
+		set(o, MD9600_LN_APC, false);
+		o->dac(o->ctx, MD9600_DAC_APC_TUNE_V, rf->apc_floor);
+		return MD9600_RF_OK;
+	}
+	o->dac(o->ctx, MD9600_DAC_APC_TUNE_V, dac);
+	set(o, MD9600_LN_APC, true);
+	rf->pa_on = true;
+	return MD9600_RF_OK;
+}
+
 md9600_rf_err_t md9600_rf_burst_rx(md9600_rf_t *rf)
 {
 	const md9600_rf_ops_t *o = rf->ops;
@@ -561,9 +580,7 @@ md9600_rf_err_t md9600_rf_rx_resume(md9600_rf_t *rf)
 	if (rf->state != MD9600_RF_RX || !rf->rx_valid || rf->desc == NULL || rf->pa_on) {
 		return MD9600_RF_E_STATE;
 	}
-	if (rf->band == MD9600_VHF) {
-		o->dac(o->ctx, MD9600_DAC_APC_TUNE_V, o->rx_tune(o->ctx, rf->rx_hz));
-	}
+	o->dac(o->ctx, rf->band == MD9600_VHF ? MD9600_DAC_APC_TUNE_V : MD9600_DAC_TUNE_U, o->rx_tune(o->ctx, rf->rx_hz));
 	return MD9600_RF_OK;
 }
 
@@ -650,9 +667,10 @@ md9600_if_t md9600_rf_if_detect(const md9600_rf_ops_t *o)
 
 // --- Readings ---
 
-// hardware-md9600.md 5.7: dBm = floor + raw8 / 2 (V4A / V5: / 1.95), raw8 = the 12-bit average >> 4. A fit, unverified
-#define RSSI_FLOOR_V		(-135)
-#define RSSI_FLOOR_U		(-145)
+// hardware-md9600.md 5.7: dBm = floor + raw8 / 2 (V4A / V5: / 1.95), raw8 = the 12-bit average >> 4. V1-V4 measured
+// on a V1-V3 radio across both bands (within 4 dB from -115 to -50 dBm); the V4A / V5 fit is unverified
+#define RSSI_FLOOR_V		(-130)
+#define RSSI_FLOOR_U		(-128)
 #define RSSI_FLOOR_V5		(-155)
 
 int16_t md9600_rf_rssi_dbm(md9600_rev_t rev, uint8_t band, uint16_t raw12)

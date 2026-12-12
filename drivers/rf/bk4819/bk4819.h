@@ -82,7 +82,9 @@ typedef struct {
 // 0x43 receive bandwidths (both among the values the stock firmware writes; which is which is INF)
 #define BK4819_BW_25K		0x3028u
 #define BK4819_BW_12K5		0x4048u
-#define BK4819_BW_DMR		0x4444u		// the stock digital set's value
+// DMR receive: the 12.5 kHz filter, without bit 2's 6 dB after the FM demodulator. With that gain the 4FSK's outer
+// symbols clip once the carrier is about 1 kHz off, and the modem loses sync; the board's AF DAC gain makes it up
+#define BK4819_BW_DMR		0x4440u
 // 0x4F goes with the bandwidth in the stock firmware's channel set
 #define BK4819_4F_25K		0x3332u
 #define BK4819_4F_12K5		0x3D3Cu

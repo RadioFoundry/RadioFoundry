@@ -167,6 +167,9 @@ static void hs_post(const radio_req_t *req, bool must)
 }
 #endif
 
+static uint32_t published_serial = UINT32_MAX;	// sm.serial at the last publish
+static uint32_t published_reqs;				// req_handled at the last publish
+
 static void publish(void)
 {
 #if CONFIG_SATELLITE_TLE
@@ -379,6 +382,7 @@ static void radio_task(void *arg)
 		}
 		TickType_t now = xTaskGetTickCount();
 		loop_run(now, tick_period);
+		bool polled = false;
 		if (woken || (int32_t)(now - next_tick) >= 0) {
 			radio_sm_tick(&sm, hal_millis());
 			next_tick += tick_period;
@@ -391,6 +395,7 @@ static void radio_task(void *arg)
 		#endif
 		if ((int32_t)(now - next_poll) >= 0) {
 			radio_sm_poll(&sm, hal_millis());
+			polled = true;
 #if CONFIG_SCAN_BENCH
 			bench_rx_watch();
 #endif
@@ -402,7 +407,15 @@ static void radio_task(void *arg)
 				next_poll = now + period;
 			}
 		}
-		publish();
+		// The copy to the other tasks after a poll (the levels), a wake (a call event) or a change the state machine
+		// counted: not with every tick, where 150 us of copying under the lock 120 times a second showed nothing new
+		// Also after any request (a bench step, settings: their acks are in the copy) and on every pass in hotspot mode
+		// (its carrier and slot state change with the tick)
+		if (polled || woken || req_handled != published_reqs || sm.hotspot || sm.serial != published_serial) {
+			published_reqs = req_handled;
+			published_serial = sm.serial;
+			publish();
+		}
 	}
 }
 

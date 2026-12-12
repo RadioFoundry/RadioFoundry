@@ -605,6 +605,7 @@
  "flash.build.second_differs": "两个固件映像是由不同的版本构建的。请重试。",
  "flash.build.image_ready_both": "已就绪：{what}，以及接收机 B 的固件（{second}）。",
  "flash.build.image_ready_first_only": "已就绪：{what}。没有接收机 B 的固件文件，本页面只安装接收机 A。要同时安装两者，请在下方再选择接收机 B 的文件。",
+ "flash.build.left_out": "版本 {version} 不包含以下功能，因此本次构建不含这些功能：",
  "flash.build.own_second": "接收机 B 固件文件（.bin）",
  "flash.build.own_second_first": "请先选择接收机 A 的固件文件。",
  "flash.build.stock_kept": "那是 {radio} 的原始固件文件，不是 RadioFoundry 镜像。编解码器步骤会使用它，因此不会再次询问。固件请在上述构建中选择。",
