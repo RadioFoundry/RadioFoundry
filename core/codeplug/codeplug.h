@@ -142,6 +142,16 @@ uint32_t codeplug_serial(void);
 // Store a channel at number 1..CODEPLUG_CHANNELS_MAX (new or replaced; fields the model doesn't know are kept)
 bool codeplug_set_channel(uint16_t number, const channel_t *ch);
 bool codeplug_delete_channel(uint16_t number);
+// Once at start-up, before anything reads channels: on a board with power_legacy (board.h), when saved_levels (the
+// level count the settings were saved under) is its power_legacy_count or 0, rewrite each channel's power byte to the
+// level nearest the power it was saved for, one write per flash sector. On DONE the caller saves the new count at
+// once; on FAILED it keeps the old one, so the next start runs the migration again
+typedef enum {
+	CODEPLUG_MIGRATE_NONE,		// nothing to migrate
+	CODEPLUG_MIGRATE_DONE,		// every channel holds its new level
+	CODEPLUG_MIGRATE_FAILED,	// a read or write failed: some channels may still hold their old bytes
+} codeplug_migrate_t;
+codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels);
 // The lowest unused channel number, 0 if all are used
 uint16_t codeplug_free_channel(void);
 // Replace zone index (0..count-1), or add one with index == codeplug_zone_count() (when only the virtual zone

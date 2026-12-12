@@ -161,6 +161,22 @@ if [ -n "$REG_PY" ]; then
 		cat "$OUT/registry-docs.log"
 		bad "generated docs (run tools/boards.py docs; see $OUT/registry-docs.log)"
 	fi
+	# every board's defaults resolve with DMR or FM off (unless the board requires it), as the nightly's fm-minimal and
+	# no-<F> builds turn them off: a default that needs a backend the radio lacks stops print-config, and pull requests
+	# build only one board per platform
+	cfg_bad=
+	for b in $(reg list); do
+		required=" $(make -s BOARD="$b" print-required 2>/dev/null) "
+		for f in DMR FM; do
+			case "$required" in *" $f "*) continue ;; esac
+			make -s BOARD="$b" CONFIG_$f=n print-config > /dev/null 2> "$OUT/config-$b-$f.log" || cfg_bad="$cfg_bad $b:$f=n"
+		done
+	done
+	if [ -z "$cfg_bad" ]; then
+		ok "switch defaults resolve on every board with DMR or FM off"
+	else
+		bad "switch defaults stop with:$cfg_bad (see $OUT/config-<board>-<switch>.log)"
+	fi
 fi
 fi
 
