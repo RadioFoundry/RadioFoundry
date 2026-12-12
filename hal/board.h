@@ -131,12 +131,14 @@ typedef struct {
 	// Optional: the key whose hold sends QUICK (the key lock) when it isn't the quick_label key ("MENU"), for the hints'
 	// "hold *"; NULL: quick_label
 	const char *lock_label;
-	// The backlight's default dims after 30 s and never goes off (Settings > Display > Backlight Dim/Off "30s/dim"),
-	// for a mobile on vehicle power; false: dims at 30 s, off at 2 min
-	bool backlight_dims_only;
 	// The key lock is long BACK from Home (long BACK unlocks it, as long QUICK still does), for a radio whose OK key's
 	// hold is held OK (the save) rather than long QUICK; long BACK elsewhere still goes Home. false: long QUICK only
 	bool lock_on_back;
+	// No key lock at all (a mobile: nothing presses its keys in a pocket, and its hand mic may be its only keypad). No
+	// hold locks and auto lock never fires; a held QUICK is a QUICK press and a held CONTEXT off a DMR channel a CONTEXT
+	// press (on a DMR channel it stays the talk target picker), so a mic with Down and Up on * and # reaches Quick and
+	// Context from their holds. Settings > Key lock is dimmed and says so. A side key set to key lock still locks
+	bool no_key_lock;
 	// In text entry * types a space and 0 starts at + (the AnyTone keypads' printed signs), held * deletes; false:
 	// * deletes and 0 starts at the space
 	bool text_star_space;
@@ -226,6 +228,13 @@ typedef struct {
 } board_t;
 
 extern const board_t board;
+
+// No key lock, the mic's held * and # being Quick and Context (board_t.no_key_lock): constant false in a build
+// without the HELD_STAR_QUICK trait (hal_traits.h), so none of that path is built
+static inline bool board_no_key_lock(void)
+{
+	return RFOUNDRY_HELD_STAR_QUICK && board.no_key_lock;
+}
 
 // The DMR modem plays the voice itself (CAP_MODEM_VOICE): constant false in a build without a packet modem
 // (hal_traits.h), so none of that path is built

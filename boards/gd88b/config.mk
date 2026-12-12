@@ -61,6 +61,7 @@ BOARD_UNSUPPORTED += BEEP	# B has no speaker path or transmitter of its own: SoC
 BOARD_UNSUPPORTED += FM_TX_TONES	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += VOX	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += VIBRATE	# B has no speaker path or transmitter of its own: SoC A does this
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += BT_PTT	# B has no PTT or host port: SoC A runs the transmit side
 BOARD_UNSUPPORTED += AUDIO_PROBE	# B has no speaker path or transmitter of its own: SoC A does this
 BOARD_UNSUPPORTED += DTMF	# B has no transmitter

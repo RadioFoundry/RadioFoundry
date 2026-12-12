@@ -18,7 +18,7 @@ Each fact is in one file. A value another file already holds is derived from it,
 |---|---|
 | `boards/<id>/board.toml` | Identity, status, build option text, CI extras, flashing family, bootloader and stub data, codec route, the site's data |
 | `platform/<p>/platform.toml` | ISA, CPU, toolchain, platform stubs, flash base, sector geometries, codec symbols |
-| `boards/<id>/board.mk` | `PLATFORM`, `APP_BASE` (the image address), `HSE_VALUE` (the crystal, for the STM32F4 stub), `BOOT_*`, `BOARD_DIRS`, `BUILD_OPTIONS` and each option's `<NAME>_VALUES`, read with `make print-vars` so the board's and the platform's `config.mk` and their conditionals count. `LDSCRIPT` defaults to `memory.ld`. `BOARD_HWOPTS := y` on a board with hardware options (`board_t.hwopts`, `hal/hal_hwopt.h`: the others build none of that code) is for the build alone: the registry doesn't read it. The hardware traits (`BOARD_PACKET_MODEM`, `BOARD_SLOPE_TAP`, `BOARD_VOLUME_B`, `BOARD_TEMP`, `hal/hal_traits.h`, [build-config.md](../build-config.md)) work the same way |
+| `boards/<id>/board.mk` | `PLATFORM`, `APP_BASE` (the image address), `HSE_VALUE` (the crystal, for the STM32F4 stub), `BOOT_*`, `BOARD_DIRS`, `BUILD_OPTIONS` and each option's `<NAME>_VALUES`, read with `make print-vars` so the board's and the platform's `config.mk` and their conditionals count. `LDSCRIPT` defaults to `memory.ld`. `BOARD_HWOPTS := y` on a board with hardware options (`board_t.hwopts`, `hal/hal_hwopt.h`: the others build none of that code) is for the build alone: the registry doesn't read it. The hardware traits (`BOARD_PACKET_MODEM`, `BOARD_SLOPE_TAP`, `BOARD_VOLUME_B`, `BOARD_TEMP`, `BOARD_HELD_STAR_QUICK`, `hal/hal_traits.h`, [build-config.md](../build-config.md)) work the same way |
 | `boards/<id>/memory.ld` | The application region (`MEMORY FLASH`, from `__app_start`) and the codec symbols (`__codec_*`). Every `*.ld` in the board directory is read for the codec symbols |
 | `boards/<id>/*.c` | The `board_t` `.name` values: the names the debug link reports. `.name = BOARD_T_NAME` takes the name from `board.mk`'s `BOARD_T_NAME`, so two boards that build one `board_t` (`part_of`) each report their own |
 | `boards/<id>/pins.h` | The pins the stub uses: the power latch and key (HR_C7000), the SPI flash's `PIN_FLASH_SCK`, `_MISO`, `_MOSI`, `_CS` and the `idle_cs` pins (STM32F4), each as `GPIOx, GPIO_PIN_n` on STM32F4 |
@@ -144,6 +144,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | `stock_download` | Optional: where the stock firmware can be downloaded |
 | `stock_versions` | The stock versions the tools know |
 | `backup` | `{ stock, rfoundry, spi_size }`: what a backup reads from stock firmware and from RadioFoundry (`none` or `full`), and the SPI flash size |
+| `nand_blocks` | Optional: the largest SPI NAND the radios are fitted with, in blocks, when they carry more than one size and the board's `spi_nand_t` declares the smallest (which the driver raises once it recognizes the chip). The check sizes the NAND by it, so a protected region can be listed at its place on every part |
 | `notice` | Optional: a warning the web flasher shows on every step once the radio is picked, for a choice the radio can't check itself (two images that differ in hardware the radio can't report, for example) |
 | `led_hints` | Optional, default `true`. `false`: the radio's page and the web flasher's steps (its second SoC's too) describe no LED, only the screen. For a radio whose LED behavior during installation isn't settled |
 
@@ -247,7 +248,8 @@ what = "factory calibration: the page tagged 2 in the stock codeplug area (hardw
 - that overlaps another entry, the application or the codec slot
 - whose `what` is empty, or cites no section on a board with a `hardware` page
 
-A region whose place moves (remapped by a bad-block table, for example) is protected over every place it can be. The
+A region whose place moves (remapped by a bad-block table, for example) is protected over every place it can be, and
+so is one that sits at the top of a NAND the radios carry in more than one size (`nand_blocks`): one entry per part. The
 registry carries the list as `protect` (`registry.json`, `radios.json` `flash`, `flash-boards.json` `boards`, `c7000`
 and `f4stub`).
 

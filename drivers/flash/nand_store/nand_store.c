@@ -49,14 +49,7 @@ bool nand_store_init(const nand_store_cfg_t *c)
 	nand_store_lock();
 	ready = spi_nand_probe(cfg->nand);
 	if (ready) {
-		// The size from the chip: one image serves radios fitted with different parts. The window must still fit
-		uint16_t blocks = spi_nand_blocks_of(cfg->nand->manufacturer, cfg->nand->device);
-		if (blocks != 0) {
-			cfg->nand->blocks = blocks;
-		}
-		if ((uint32_t)cfg->nand->write_first + cfg->nand->write_blocks > cfg->nand->blocks) {
-			cfg->nand->write_blocks = 0;	// read only
-		}
+		spi_nand_fit(cfg->nand);	// the size and the write window from the part fitted
 	}
 	nand_store_unlock();
 	return ready;

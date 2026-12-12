@@ -434,6 +434,52 @@ static void test_sequences(void)
 	CHECK(c->n == 7 && c->log[2].reg == 0x70 && c->log[2].val == 0);
 	CHECK(c->log[5].reg == 0x30 && c->log[5].val == BK4819_STATE_TX_MAIN && m.state == BK4819_STATE_TX_MAIN);
 	CHECK(c->log[6].reg == 0x40 && c->log[6].val == 0x34A8 && m.tone_hz == 0);
+	// The microphone off for APRS AFSK on the reference: the tone generators off and the tone state (0xC3FA), straight
+	// from TX; then back to 0xC3FE. Nothing else moves: the carrier, its deviation (0x40) and sub-audio (0x51) stay
+	chips[0].n = 0;
+	bk4819_mic_off(&m, true);
+	CHECK(c->n == 2 && c->log[0].reg == 0x70 && c->log[0].val == 0 && c->log[1].reg == 0x30 && c->log[1].val == 0xC3FA);
+	CHECK(m.state == BK4819_STATE_TX_TONE && m.tone_hz == 0);
+	chips[0].n = 0;
+	bk4819_mic_off(&m, false);
+	CHECK(c->n == 2 && c->log[1].reg == 0x30 && c->log[1].val == BK4819_STATE_TX_MAIN && m.state == BK4819_STATE_TX_MAIN);
+	// A tone owns the TX state: mic_off leaves it alone, and the tone stop still brings the microphone back
+	bk4819_tone_start(&m, 1750, 0x30);
+	chips[0].n = 0;
+	bk4819_mic_off(&m, true);
+	bk4819_mic_off(&m, false);
+	CHECK(c->n == 0 && m.state == BK4819_STATE_TX_TONE);
+	bk4819_tone_stop(&m);
+	CHECK(m.state == BK4819_STATE_TX_MAIN);
+	// The DCS tail keeps the microphone off: mic_off(false) doesn't turn it back on under the tail
+	bk4819_tx_prepare(&m, BK4819_TONE_DCS, 023);
+	CHECK(bk4819_tx_tail_start(&m));
+	chips[0].n = 0;
+	bk4819_mic_off(&m, false);
+	CHECK(c->n == 0 && m.state == BK4819_STATE_TX_TONE);
+	bk4819_tx_tail_end(&m);
+	CHECK(m.state == BK4819_STATE_TX_MAIN);
+	// Held off under a tone or the tail: their end goes to the tone state (0xC3FA), not back to the microphone
+	bk4819_tone_start(&m, 1750, 0x30);
+	bk4819_mic_off(&m, true);
+	CHECK(m.state == BK4819_STATE_TX_TONE && m.tone_hz == 1750);
+	bk4819_tone_stop(&m);
+	CHECK(m.state == BK4819_STATE_TX_TONE && m.tone_hz == 0 && m.mic_muted);
+	bk4819_mic_off(&m, false);
+	CHECK(m.state == BK4819_STATE_TX_MAIN);
+	CHECK(bk4819_tx_tail_start(&m));
+	bk4819_mic_off(&m, true);
+	bk4819_tx_tail_end(&m);
+	CHECK(m.state == BK4819_STATE_TX_TONE && !m.tail_on);
+	// The next transmission starts with the microphone on
+	bk4819_tx_tune(&m, 446000000);
+	CHECK(m.state == BK4819_STATE_TX_MAIN && !m.mic_muted);
+	// Outside the TX state it writes nothing: a state write there would key the transmitter
+	bk4819_tx_end(&m);
+	chips[0].n = 0;
+	bk4819_mic_off(&m, false);
+	bk4819_mic_off(&m, true);
+	CHECK(c->n == 0 && m.state == BK4819_STATE_RX);
 	CHECK(bk4819_pa_reg(0) == 0 && bk4819_pa_reg(15) == BK4819_PA_MAX && bk4819_pa_reg(99) == BK4819_PA_MAX);
 	CHECK(subaudio_tone_word(697, true) == 7196 && subaudio_tone_word(852, true) == 8796 && subaudio_tone_word(1209, true) == 12482 &&
 	      subaudio_tone_word(1336, true) == 13793 && subaudio_tone_word(1477, true) == 15249 && subaudio_tone_word(1633, true) == 16860);

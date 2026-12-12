@@ -68,7 +68,15 @@ Hints and toasts call the QUICK and CONTEXT keys `*` and `#`. A radio without th
 (`board.quick_label`, `board.context_label`: for example a front panel's own key names), and each `*` or `#` that stands alone is
 drawn as that name ("OK Menu  P1 Quick"). When the key lock is another key's hold, `board.lock_label` names it in
 "hold *" ("hold EXIT to unlock"). With `board.lock_on_back` (a radio whose menu key's hold is held OK) long Back
-locks the keys from Home and unlocks them anywhere; elsewhere long Back still goes Home. On a radio with no digit keys
+locks the keys from Home and unlocks them anywhere; elsewhere long Back still goes Home. With `board.no_key_lock` (a
+mobile) nothing locks: no hold, no auto lock, and Settings > Key lock keeps its number but is dimmed, OK on it saying
+"Not on this radio". A held QUICK is then a QUICK press
+and a held CONTEXT off a DMR channel a CONTEXT press, so a hand mic with Down and Up on `*` and `#` reaches Quick and
+Context from their holds; on a DMR channel the hold stays the talk target picker. A side key set to key lock still
+locks, and a held QUICK unlocks it, as the lock toast says. The rule's reasoning: on a mobile the key lock is not likely to be used, so its hold may serve the Quick menu
+where that keypad has no other way to it, and a mic whose `*` and `#` are also its Up and Down has stepping as their
+primary function, so Quick and Context can only be their holds ([information-architecture.md](../ux/information-architecture.md),
+Mobiles). On a radio with no digit keys
 a hint group that starts with a digit ("0-9 find") is left out. Toasts keep their numbers.
 
 Text is shortened with a middle ellipsis only as a last resort (P5 allows it for names on Home). Before that:
