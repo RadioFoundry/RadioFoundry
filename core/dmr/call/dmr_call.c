@@ -2358,10 +2358,16 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	s.view.ts = s.cfg.ts;
 	s.view.rmo = s.cfg.rmo;
 	s.dirty = true;
+	// Digital monitor off with a call heard on the other slot: the modem now passes only the channel's slot, so that
+	// call ends here too, and one still on the channel's slot is reported again
+	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && !s.cfg.listen.both_ts && s.call_ts != 0 &&
+			s.call_ts != s.cfg.ts && !sfr_user();
+	if (narrowed)
+		rx_end(s.now);
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
 	// The call ended above may still be on the air: the modem reports it again, with its LC (issue 1759)
-	if (s.running && rf_change && s.modem->rx_forget)
+	if (s.running && (rf_change || narrowed) && s.modem->rx_forget)
 		s.modem->rx_forget();
 	if (!rf_change && s.rx == RXC_OTHER)
 		rx_recheck(s.now);
@@ -2542,10 +2548,13 @@ void dmr_call_poll(uint32_t now_ms)
 	if (s.vq_n)
 		dual_drain(now_ms);
 #endif
-	// Fade: no burst on the call for a while ends it
+	// Fade: no burst on the call for a while ends it. The call may still be on the air past a gap (a receiver restart
+	// on a filter change, digital monitor on or off): the modem reports it again, with its LC
 	if (s.rx != RXC_NONE && elapsed(now_ms, s.last_rx_ms, true, fade_ms())) {
 		stats.rx_end_fade++;
 		rx_end(now_ms);
+		if (s.running && s.modem->rx_forget)
+			s.modem->rx_forget();
 	}
 	if (s.le_active && elapsed(now_ms, s.le_last_ms, true, fade_ms()))
 		le_reset();

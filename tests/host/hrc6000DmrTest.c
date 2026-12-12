@@ -1397,9 +1397,9 @@ static void test_rx_bs_direct_hunt(void)
 	// The last burst taken was the BS call's: its sender answers in BS sync, so the first dwell is a full one in BS
 	CHECK(after_tx_dwell() == 0x4F);
 
-	// The color code filter set after start (as the call layer does) on a quiet channel: no timeslot interrupt
-	// comes to make the restart it asks for, and the hunt makes it
-	hrc6000_dmr_set_cc_filter(&eng, 2);
+	// A new color code filter on a quiet channel: no timeslot interrupt comes to make the restart it asks for, and
+	// the hunt makes it (the code in force again asks for none)
+	hrc6000_dmr_set_cc_filter(&eng, (int8_t)((eng.cc_cur + 1) & 15));
 	CHECK(eng.restart_pending);
 	for (int k = 0; k < 200; k++) {
 		t_us += 5000u;

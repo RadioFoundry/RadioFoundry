@@ -2711,15 +2711,18 @@ void hrc6000_dmr_set_cc_filter(hrc6000_dmr_t *e, int8_t cc)
 	e->cc_filter = cc;
 	e->cc_held = false;
 	e->cc_matches = 0;
+	// Only a new code restarts (5.1). Any code from the code in force, or back to it (digital monitor on or off),
+	// keeps the sync: a restart's gap ended a call heard across it, and the rest of it stayed silent (bench)
 	if (cc >= 0) {
+		bool changed = (uint8_t)cc != e->cc_cur;
 		e->cc_cur = (uint8_t)cc;
 		if (e->running && e->tx_state == TXS_IDLE) {
 			hrc6000_dmr_set_cc(e->dev, e->cc_cur);
 		}
-	}
-	if (e->running) {
-		e->restart_pending = true;	// 5.1 after a color code change; during TX, once it ends (tx_finish)
-		e->restart_why = HRC6000_RS_CMD;
+		if (e->running && changed) {
+			e->restart_pending = true;	// during TX, once it ends (tx_finish)
+			e->restart_why = HRC6000_RS_CMD;
+		}
 	}
 	unlock(e);
 }

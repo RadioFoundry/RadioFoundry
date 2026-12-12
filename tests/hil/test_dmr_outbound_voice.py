@@ -444,9 +444,10 @@ def test_outbound_voice_monitor_slot_change(radio, sdr_bench, pytestconfig, back
 
 @_marked
 def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_dir):
-    """Digital monitor on and off again mid-call, with a call on each slot: only the modem's slot lock moves, the core
-    keeps its call, so the modem keeps its reception. No new call or late entry, the rest of the TS1 call plays and the
-    radio never shows TS2's talker as the call (an LC from the other slot)."""
+    """Digital monitor on and off again mid-call, with a call on each slot: only the filters and the modem's slot lock
+    change, on the same color code, so the receiver keeps its sync, the core its call and the modem its reception. No
+    new call or late entry, the rest of the TS1 call plays, and the radio never shows TS2's talker as the call (an LC
+    from the other slot)."""
     shown = []
 
     def look(radio, n):
@@ -467,7 +468,6 @@ def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_di
     d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, extra=[other])
     _board_calls(recs, calls)
     print(f"call.src during and after the toggle: {shown}")
-    assert str(SRC[2]) not in shown, f"the radio showed TS2's talker as its call: {shown}"
-    assert str(SRC[1]) in shown, f"the radio showed no TS1 call through the toggle: {shown}"
-    assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the toggle started a new call: {d}"
+    assert set(shown) == {str(SRC[1])}, f"the radio showed another call than TS1's: {shown}"
+    assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the toggle ended the call: {d}"
     assert d["call.rx_voice_bursts"] >= left - 6, (d, round(left))

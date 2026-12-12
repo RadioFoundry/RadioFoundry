@@ -686,10 +686,59 @@ static void test_rx_forget(void)
 	cfg.listen.both_ts = true;	// digital monitor on again
 	dmr_call_configure(&cfg);
 	CHECK(forgets == 4 && eng.lock_ts == 0);
+	// A call that fades (a gap, such as a receiver restart on a filter change) may still be on the air: the modem
+	// gives its LC again, or the rest of the call stays silent (bench: digital monitor on mid-call)
+	cfg.rmo = false;
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 5);
+	dmr_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .cc = 2, .ts = 1, .sync = DMR_SYNC_MS, .crc_ok = true,
+		.len = 12 };
+	dmr_lc_encode_full(call_lc, DMR_RS_MASK_VOICE_HEADER, h.payload);
+	dmr_event_t ev = { .kind = DMR_EV_BURST_RX, .burst = &h };
+	dmr_call_reset_stats();
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(5001);
+	dmr_call_stats_t st;
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 1 && forgets == 5);
+	dmr_call_poll(6000);	// faded out
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 1 && forgets == 6);
+	// Digital monitor off with the call on the channel's slot: the call stays, nothing to tell
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(7001);
+	cfg.listen.both_ts = false;
+	dmr_call_configure(&cfg);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 2 && forgets == 6);
+	dmr_call_poll(8000);	// faded out
+	CHECK(forgets == 7);
+	// ... with the call on the other slot: the modem now drops that slot, so the call ends and the modem is told
+	cfg.listen.both_ts = true;
+	dmr_call_configure(&cfg);
+	h.ts = 2;
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(9001);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 3 && forgets == 7);
+	cfg.listen.both_ts = false;
+	dmr_call_configure(&cfg);
+	CHECK(forgets == 8);
+	dmr_call_poll(10000);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 2 && forgets == 8);	// ended at the change, not by a fade
+	// Any color code from the code in force and back (digital monitor on and off) keeps the sync: no restart, whose
+	// gap would end a call heard across it. Only a new code restarts (5.1)
+	eng.restart_pending = false;
+	hrc6000_dmr_set_cc_filter(&eng, -1);
+	hrc6000_dmr_set_cc_filter(&eng, (int8_t)eng.cc_cur);
+	CHECK(!eng.restart_pending);
+	hrc6000_dmr_set_cc_filter(&eng, (int8_t)((eng.cc_cur + 1) & 15));
+	CHECK(eng.restart_pending);
 	dmr_call_stop();
 	cfg.ts = 2;		// not running: nothing to tell
 	dmr_call_configure(&cfg);
-	CHECK(forgets == 4);
+	CHECK(forgets == 8);
 	hrc6000_dmr_halt(&eng);
 }
 

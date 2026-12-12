@@ -1613,6 +1613,18 @@ static void test_two_slots(void)
 	r = two_slots(&ts1i, &ts2i, 260, &rpt);
 	TWO_CHECK("monitor on and off mid-call", r, r.new_rx == 0 && r.lc_late[1] == 0 && r.heard[1] == r.sent[1]);
 	TWO_CHECK("monitor on and off mid-call", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
+	// Digital monitor off after the TS1 call faded on the restart monitor on caused and TS2's call was heard in its
+	// place (the core's rx_forget at the fade): the new reception on TS1 carries TS2's burst count, and page 2 still
+	// holds TS2's LC, which must not be taken for TS1's call
+	two_call_t ts2t = { 20, 30, -1, 30, 240 };
+	two_call_t ts1t = { 80, 90, -1, 90, 240 };
+	two_forget_at = 150;
+	two_relock_back = 152;
+	two_relock_forget = false;
+	two_lc_from = 150;
+	r = two_slots(&ts1t, &ts2t, 260, &both);
+	TWO_CHECK("monitor off after a fade", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
+	TWO_CHECK("monitor off after a fade", r, r.heard[1] > 0 && r.lc_own[1] > 0);
 
 	// A TS2 call that ended with no terminator heard, then a TS1 call with its headers whose talker changes with no
 	// header and no gap: TS2's call may go on unseen, so the new LC may be a mix of the two and TS1 keeps its own
