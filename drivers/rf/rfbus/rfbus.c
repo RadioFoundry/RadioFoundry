@@ -5,14 +5,9 @@
 
 #define READ_BIT	0x80u
 #define BIT_US		1u	// clock low and high time, writing: the chip samples a level the CPU set
-// Reading, the chip drives the line: it changes each bit on the falling edge and the CPU samples it on the rising one,
-// so the low time is how long the chip's output has to settle, and that depends on the board (the line's capacitance
-// and pull, the chip batch's drive). At 1 us some radios read the chip ID as 0x0008 and found no RF chips (#1753).
-// That was the time once hal_delay_us() stopped folding the clock (#1439); before, each wait ran several microseconds
-// and every radio read correctly. The high time is as long as the low, the shape that worked before, until a radio
-// shows which edge the chip's output follows. Writes, most of the frames, keep BIT_US. A read frame holds the critical
-// section about three times as long as a write (about 150 us): the ID and setup, and a few registers a status poll
-#define READ_BIT_US	4u	// clock low and high time, reading
+// Reading, the chip drives the line, and how long its output takes to settle depends on the board. At 1 us some
+// radios read their chip ID as 0x0008 (#1753); 4 us gives each bit at least the time it had before #1439
+#define READ_BIT_US	4u	// clock low and high time, reading: a read frame holds the critical section about 200 us
 #define READ_TURN_US	2u	// after releasing the data line, before clocking the reply in (then READ_BIT_US low)
 #define ADDR_GAP_US	1u	// fast: after the address's last falling edge, before the data's first rising one
 
