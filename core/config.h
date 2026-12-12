@@ -301,6 +301,11 @@
 #ifndef CONFIG_REF_TRIM
 #define CONFIG_REF_TRIM			1
 #endif
+
+// A speaker besides the one in the radio's body (hal_radio_t.speaker_select; radio-features.md 4.2a)
+#ifndef CONFIG_SPEAKER_SELECT
+#define CONFIG_SPEAKER_SELECT		1
+#endif
 #ifndef CONFIG_BATTERY_SAVE
 #define CONFIG_BATTERY_SAVE		CONFIG_FM
 #endif

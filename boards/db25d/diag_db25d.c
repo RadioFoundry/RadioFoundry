@@ -197,7 +197,7 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 			if (st.status == NAND_SECTORS_FOREIGN && i == 12) {
 				// Data RadioFoundry didn't write in its range: nothing touched, no storage. The physical block and how many
 				put(&o, "foreign ");
-				put_u(&o, DB25D_NAND_RFOUNDRY_FIRST + st.foreign_block);
+				put_u(&o, db25d_nand_first_block() + st.foreign_block);
 				put(&o, " n");
 				put_u(&o, st.foreign);
 			} else if (i == 12) {

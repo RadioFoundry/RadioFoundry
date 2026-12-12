@@ -46,7 +46,7 @@ quick changes therefore never reads back a value from before its own last change
 | `rx_save` | 0 (off) | receiver battery saving: sleep 200, 400 or 800 ms per 125 ms awake (1-3; 125 ms gives three squelch readings, so a wake hears a DMR portable's carrier, on one slot of two) |
 | `rx_save_idle_s` | 10 | battery saving starts after this long without activity |
 | `battery_off_s` | 0 (never) | switch off after this long with the battery critical |
-| `backlight_dim_s`, `backlight_off_s` | 30, 120 | for the UI's backlight policy (`radio_backlight_pct`, 5.3) |
+| `backlight_dim_s`, `backlight_off_s` | 30, 120; both 0 on a radio with no battery | for the UI's backlight policy (`radio_backlight_pct`, 5.3). A radio on a fixed supply (`CAP_NO_BATTERY`) leaves its screen on: it is read at a glance rather than operated, and has no battery to save. Either way the user sets the times in Settings > Display > Backlight Dim/Off |
 
 TX time-out: one implementation for FM and DMR. A channel's codeplug `tot_s` wins; 0 there means the radio's
 `tot_s`. The value in effect is `tot_s` in the core view, and the DMR call stack gets the same value. Open-firmware
@@ -687,6 +687,35 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 `hal_radio_t.spk_voice_db`: that many dB on DMR's, NXDN's and P25's decoded voice at every step, through the peak limiter
 of 3.6 (`core/dsp/miclimit.h`), so loud speech is held under full scale rather than clipped. The gain goes on before
 beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceTest` (`testSpkVoiceGain`).
+
+### 4.2a Speaker outputs (CONFIG_SPEAKER_SELECT)
+
+Some radios have a speaker besides the one in the body: a speaker microphone's, wired to the microphone connector.
+The body speaker always plays; the other is the user's to switch on beside it, in Settings > Sound > Hand mic speaker.
+Which radios have one is in the [feature matrix](../feature-matrix.md).
+
+A board with one names it in `hal_radio_t.speaker_outputs`, a set of `SPK_OUT_*` bits, and switches the set in
+`hal_radio_t.speaker_select(outputs)`:
+
+| Bit | The speaker |
+|---|---|
+| `SPK_OUT_HANDSET` | the one in the hand microphone |
+
+`speaker_out_available()` (`core/radio/speaker_out.h`) is the set this radio has, 0 where it has none, and the row is
+then left out of Settings (`UI_FEAT_SPEAKER_SELECT`). `radio_set_speaker_out(outputs)` masks the set to that one
+before handing it to the board, so a settings record written on a radio with more outputs, or by a later firmware,
+switches on nothing this board can drive. The UI applies the setting at start-up and on every change
+(`ui_svc_apply`), and the board drives its own pins from its speaker path, so a sound already playing moves without a
+gap.
+
+The body speaker is never in the set: it is not the user's to switch off. How the board carries the audio to the
+other speaker, and whether its amplifier is shared with the body speaker's, is the board's own business
+([feature matrix](../feature-matrix.md) for which radios have one, and the radio's hardware page for its wiring).
+
+This is not 4.4, which is a second path to the *same* amplifier for while the stream's own output can't be heard.
+
+Stored in `settings_t.sound_flags` (`SETTINGS_SOUND_HANDSET_SPK`); a record written before it reads as off. Test:
+`speakerOutTest`.
 
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 

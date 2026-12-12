@@ -1450,6 +1450,11 @@ void sim_lock_on_back(bool on)
 	board.lock_on_back = on;
 }
 
+void sim_no_key_lock(bool on)
+{
+	board.no_key_lock = on;
+}
+
 void sim_star_space(bool on)
 {
 	board.text_star_space = on;

@@ -6849,6 +6849,10 @@ static const set_item_t s_sound[] = {
 #if CONFIG_VIBRATE
 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
 #endif
+#if CONFIG_SPEAKER_SELECT
+	TOGGLE(TRN(SET_LABEL_HANDSET_SPK, "Hand mic speaker"), "speaker mic handset hand microphone external",
+	       UI_SET_HANDSET_SPK),
+#endif
 };
 #if CONFIG_SIG_TONES
 // Settings > Signaling tones: where each event sounds, then a row per event that opens its chain's steps (SCR_SIG_CHAIN:
@@ -7134,7 +7138,13 @@ static bool set_hidden(const set_item_t *s)
 	if (s->type != ST_ACTION && s->id == UI_SET_VOLUME)
 		return !(feats() & UI_FEAT_VOLUME);	// a knob sets the volume on the other radios
 	if (s->type != ST_ACTION && s->id == UI_SET_KNOB_WHEN_LOCKED)
-		return !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
+		return board_no_key_lock() || !(feats() & UI_FEAT_VOLUME_KNOB);	// only where the MCU reads the knob
+	if (s->type != ST_ACTION && (s->id == UI_SET_AUTO_LOCK_S || s->id == UI_SET_PTT_LOCKED))
+		return board_no_key_lock();	// a radio with no key lock (board.no_key_lock)
+#if CONFIG_SPEAKER_SELECT
+	if (s->type != ST_ACTION && s->id == UI_SET_HANDSET_SPK)
+		return !(feats() & UI_FEAT_SPEAKER_SELECT);	// only a radio with a speaker besides its own
+#endif
 	if (s->type != ST_ACTION && s->id == UI_SET_BCAST_STEP)
 		return !(feats() & UI_FEAT_BCAST);
 #if CONFIG_RX_EXT
@@ -7195,6 +7205,11 @@ void ui_open_setting(uint8_t g, uint8_t i)
 	ui_frame()->focus = i;
 }
 
+// Key lock on a radio with no key lock (board.no_key_lock): the group keeps its number (the user docs count the
+// groups, and the digits open them by number), dimmed as the Privacy placeholder is, and OK says why. Its rows are
+// hidden (set_hidden), so Find doesn't offer them either
+static bool group_absent(uint8_t g) { return board_no_key_lock() && groups[g].items == s_lock; }
+
 static uint16_t settings_count(void) { return GROUPS; }
 
 static void settings_item(uint16_t i, ui_item_t *it)
@@ -7205,6 +7220,8 @@ static void settings_item(uint16_t i, ui_item_t *it)
 	if (groups[i].items == NULL)
 		it->flags |= UI_ITEM_DIM;	// the Privacy placeholder
 #endif
+	if (group_absent((uint8_t)i))
+		it->flags |= UI_ITEM_DIM;
 }
 
 static void settings_select(uint16_t i, bool hold)
@@ -7216,6 +7233,10 @@ static void settings_select(uint16_t i, bool hold)
 		return;
 	}
 #endif
+	if (group_absent((uint8_t)i)) {
+		ui_toast(TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio"));
+		return;
+	}
 	ui_push(SCR_GROUP, i);
 }
 
