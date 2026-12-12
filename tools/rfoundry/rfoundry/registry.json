@@ -5156,8 +5156,7 @@
      "MD1702-V2": "an update through it failed once, and whether the vendor tool's later change fixed that is not known (hardware-dm1702.md 10.1)"
     },
     "firmware": [
-     "V02",
-     "L02"
+     "V02"
     ],
     "refuse_firmware": {
      "L05": "the firmware of the radios with the MD1706-V2 bootloader; old firmware on an L05 radio or L05 on an old one can leave it dead (hardware-dm1702.md 10.1)"

@@ -78,8 +78,9 @@ models = [
 ]
 loaders = ["MD1702-V1"]
 refuse_loaders = { "MD1706-V2" = "a radio with this bootloader stopped working after a firmware reflash; its update protocol is not known (hardware-dm1702.md 10.1)", "MD1702-V2" = "an update through it failed once, and whether the vendor tool's later change fixed that is not known (hardware-dm1702.md 10.1)" }
-# The two firmware branches (9.4, 10.1): V02 (model DMR1702, measured on a radio) and L02 (model DM1702S, the RT72's)
-firmware = ["V02", "L02"]
+# V02 (model DMR1702) only: the one branch installed on a radio so far. L02 (model DM1702S, the RT72's) waits for an
+# L02 radio to go through the install
+firmware = ["V02"]
 refuse_firmware = { "L05" = "the firmware of the radios with the MD1706-V2 bootloader; old firmware on an L05 radio or L05 on an old one can leave it dead (hardware-dm1702.md 10.1)" }
 
 # The STM32F4 stub's board record (stub/f4stub.py, stub-stm32f4.md 5.2): its board id (HELLO echoes it), whether
