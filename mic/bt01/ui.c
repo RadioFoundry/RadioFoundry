@@ -1,0 +1,739 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// RadioFoundry BT01 mic test firmware: the screens, laid out as RadioFoundry's home screen on the 240x320 panel, upright or turned (two layouts: tall and wide): the
+// status strip (state pill, mode, link, clock), the main band large, the other band below, the last call, a hint row
+#include <stdio.h>
+#include <string.h>
+#include "hw.h"
+#include "lcd.h"
+#include "link.h"
+#include "keys.h"
+#include "dlink.h"
+#include "ui.h"
+#include "usbdump.h"
+#include "console.h"
+#include "menu.h"
+#include "settings.h"
+
+#define FW_STR2(x)	#x
+#define FW_STR(x)	FW_STR2(x)
+#define FW_VERSION	"Alpha " FW_STR(BUILD_NO)	// "Alpha 14": the build number, as the files (BT01_RF_alpha14)
+#define HINT_Y		(LCD_H - 22)
+#define WIDE		(LCD_W > LCD_H)
+#define P(tall, wide)	(WIDE ? (wide) : (tall))
+
+// A field redrawn only when its text or colors change
+enum { F_PILL, F_MODE, F_LINK, F_CLOCK, F_ZONE, F_CHNUM, F_NAME, F_FREQ, F_MHZ, F_INFO, F_BNAME, F_BFREQ, F_CALL,
+       F_BADGE, F_HINT_L, F_HINT_R, F_HINT_C, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
+static char cache[F_COUNT][40];
+static uint32_t cache_c[F_COUNT];
+static bool home_drawn, boot_drawn;
+static uint32_t seen_gen = 0xFFFFFFFFu, next_ms;
+static uint8_t last_key;
+static uint32_t last_key_ms;
+// Keypad entry on Home (a radio running RadioFoundry, bt01_rf.h 72): the zone's channel by its position, or in the VFO
+// its frequency (digits from the 100 MHz place: 46955 is 469.550 MHz). MENU goes, EXIT clears, 5 s idle drops it
+static char entry[8];
+static uint8_t entry_n;
+static uint32_t entry_ms;
+static bool entry_vfo(void)
+{
+	uint8_t b = S.bands == BANDS_A ? 0u : S.bands == BANDS_B ? 1u : L.rec05[35] != 0u ? 1u : 0u;
+	return L.rec05[13 + b] != 0u;
+}
+static bool entry_key(uint8_t k)
+{
+	if (entry_n != 0u && ms_now - entry_ms > 5000u) {
+		entry_n = 0;
+	}
+	if (k >= 1u && k <= 10u && link_rf()) {
+		unsigned max = entry_vfo() ? 6u : 3u;
+		if (entry_n < max) {
+			entry[entry_n++] = (char)('0' + k - 1u);	// code 1 is the 0 key, 2-10 are 1-9
+			entry[entry_n] = '\0';
+		}
+		entry_ms = ms_now;
+		return true;
+	}
+	if (entry_n == 0u) {
+		return false;
+	}
+	if (k == K_EXIT) {
+		entry_n = 0;
+		return true;
+	}
+	if (k == K_MENU) {
+		unsigned long v = 0;
+		for (unsigned i = 0; i < entry_n; i++) {
+			v = v * 10u + (unsigned long)(entry[i] - '0');
+		}
+		if (entry_vfo()) {
+			for (unsigned i = entry_n; i < 6u; i++) {
+				v *= 10u;	// kHz
+			}
+			link_go(1, (uint32_t)v * 1000u);
+		} else if (v != 0u) {
+			link_go(0, (uint32_t)(v - 1u));
+		}
+		entry_n = 0;
+		return true;
+	}
+	return false;
+}	// when (Home shows it for 5 s)
+static uint32_t act_ms;		// the last key, call or PTT: the backlight dims S.dim_s after it
+static bool dimmed;
+static char note[32];		// a short note on the hint row (the volume, a zone change) until note_ms
+static uint32_t note_ms;
+static char rnote[64];		// the radio's own message (its toast) on the whole hint row, from rnote_ms
+static uint32_t rnote_ms;	// 0: none
+#define RNOTE_PAGE_MS	1600u	// a page of it; a long one has two
+
+static void field(int id, const font_t *f, int x, int y, int w, const char *s, color_t fg, color_t bg)
+{
+	uint32_t c = (uint32_t)fg << 16 | bg;
+	if (cache_c[id] == c && strncmp(cache[id], s, sizeof cache[id] - 1u) == 0) {
+		return;
+	}
+	strncpy(cache[id], s, sizeof cache[id] - 1u);
+	cache[id][sizeof cache[id] - 1u] = '\0';
+	cache_c[id] = c;
+	lcd_field(f, x, y, w, s, fg, bg);
+}
+
+static void forget(void)
+{
+	memset(cache, 0, sizeof cache);
+	memset(cache_c, 0xFF, sizeof cache_c);
+}
+
+static void centered(int id, const font_t *f, int y, const char *s, color_t fg)
+{
+	int w = lcd_text_w(f, s);
+	if (w > LCD_W) {
+		w = LCD_W;
+	}
+	char pad[41];
+	int sp = (LCD_W - w) / 2 / f->w;	// whole cells of space before, so the field can be redrawn as one
+	if (sp > 20) {
+		sp = 20;
+	}
+	memset(pad, ' ', (size_t)sp);
+	strncpy(pad + sp, s, sizeof pad - 1u - (size_t)sp);
+	pad[sizeof pad - 1u] = '\0';
+	field(id, f, (LCD_W - (LCD_W / f->w) * f->w) / 2, y, (LCD_W / f->w) * f->w, pad, fg, C_BG);
+}
+
+static void hint_bar(const char *left, const char *right)
+{
+	char r[24];
+	unsigned rw = P(13u, 18u);
+	snprintf(r, sizeof r, "%*s", (int)rw, right);
+	field(F_HINT_L, &font_8x16, 6, HINT_Y + 4, P(120, 160), left, C_DIM, C_HINT_BG);
+	field(F_HINT_R, &font_8x16, P(130, 166), HINT_Y + 4, P(104, 148), r + strlen(r) - rw, C_DIM, C_HINT_BG);
+}
+
+// The home screen's hint row: what MENU (left, under it) and EXIT (right) do now, a short line between them
+// The radio's message, small, on the whole hint row (the keys' labels off meanwhile): one page, or a long one in two
+// split at a space. False when there is none (or it is over)
+static bool hint_radio_note(void)
+{
+	if (rnote_ms == 0u) {
+		return false;
+	}
+	size_t len = strlen(rnote), n = (size_t)(LCD_W - 12) / 8u, cut = len;
+	if (len > n) {
+		cut = 0;
+		for (size_t k = 1; k <= n; k++) {
+			if (rnote[k] == ' ') {
+				cut = k;
+			}
+		}
+		if (cut == 0u) {
+			cut = n;
+		}
+	}
+	uint32_t t = ms_now - rnote_ms;
+	bool two = cut < len;
+	if (t >= (two ? 2u : 1u) * RNOTE_PAGE_MS) {
+		rnote_ms = 0;
+		return false;
+	}
+	char line[64];
+	if (two && t >= RNOTE_PAGE_MS) {
+		snprintf(line, sizeof line, "%s", rnote + cut + (rnote[cut] == ' ' ? 1u : 0u));
+	} else {
+		snprintf(line, sizeof line, "%.*s", (int)cut, rnote);
+	}
+	field(F_HINT_C, &font_8x16, 6, HINT_Y + 4, 8, "", C_FG, C_HINT_BG);	// the other two empty first
+	field(F_HINT_R, &font_8x16, LCD_W - 14, HINT_Y + 4, 8, "", C_FG, C_HINT_BG);
+	field(F_HINT_L, &font_8x16, 6, HINT_Y + 4, LCD_W - 12, line, C_FG, C_HINT_BG);
+	return true;
+}
+
+void ui_radio_note(const char *t)
+{
+	snprintf(rnote, sizeof rnote, "%s", t);
+	rnote_ms = ms_now | 1u;
+	note_ms = ms_now;	// an older note of the mic's own is done
+	seen_gen = 0xFFFFFFFFu;
+}
+
+static void hint_keys(const char *left, const char *mid, const char *right)
+{
+	const int kw = 48, cw = LCD_W - 2 * kw - 12;
+	char m[32], r[8];
+	unsigned n = (unsigned)cw / 8u, ml = (unsigned)strlen(mid);
+	snprintf(m, sizeof m, "%*s", (int)(ml < n ? (n + ml) / 2u : ml), mid);
+	snprintf(r, sizeof r, "%6s", right);
+	field(F_HINT_L, &font_8x16, 6, HINT_Y + 4, kw, left, C_RX, C_HINT_BG);	// MENU has a green line
+	field(F_HINT_C, &font_8x16, 6 + kw, HINT_Y + 4, cw, m, C_DIM, C_HINT_BG);
+	field(F_HINT_R, &font_8x16, LCD_W - 6 - kw, HINT_Y + 4, kw, r, C_TX, C_HINT_BG);	// EXIT a red one
+}
+
+void ui_init(void)
+{
+	forget();
+}
+
+static void boot_screen(void)
+{
+	if (!boot_drawn) {
+		lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+		forget();
+		// RadioFoundry's splash: the mark, "Radio" in amber and "Foundry" in white, an orange rule
+		lcd_mark(LCD_W / 2, P(80, 52), P(62, 44), C_BG);
+		int w1 = lcd_text_w(&font_16x32, "Radio") + 1, w = w1 + lcd_text_w(&font_16x32, "Foundry");
+		int x = (LCD_W - w) / 2, y = P(150, 102);
+		lcd_text(&font_16x32, x, y, "Radio", C_AMBER, C_BG, 0);
+		lcd_text(&font_16x32, x + w1, y, "Foundry", C_FG, C_BG, 0);
+		lcd_fill(x, y + 36, w, 2, C_ORANGE);
+		centered(F_MODE, &font_8x16, P(196, 144), "BT01 mic firmware " FW_VERSION, C_DIM);
+		lcd_fill(0, HINT_Y, LCD_W, 22, C_HINT_BG);
+		boot_drawn = true;
+		home_drawn = false;
+	}
+	char s[40];
+	color_t c = C_FG;
+	switch (L.state) {
+	case L_MODULE:
+		strcpy(s, "Starting Bluetooth");
+		break;
+	case L_HELLO:
+		strcpy(s, L.module ? "Looking for the radio" : S.bt_off ? "Bluetooth off: cable only" : "No BT module: cable only");
+		c = L.module ? C_FG : C_WARN;
+		break;
+	default:
+		snprintf(s, sizeof s, "Checking data %u/%u", L.sync_done, L.sync_total);
+		break;
+	}
+	centered(F_BOOT1, &font_8x16, P(244, 180), s, c);
+	snprintf(s, sizeof s, "%s%s%s", L.module ? L.module_ver : "", systick_ok ? "" : "  (timer polled)",
+		 hclk_hz == 120000000u ? "" : "  (no crystal: 8 MHz)");
+	centered(F_BOOT2, &font_8x16, P(268, 198), s, C_DIM);
+	centered(F_USB, &font_8x16, P(220, 162), usb_status(), usb_status_good() ? C_RX : C_FOCUS);
+	hint_bar(last_key ? "" : WIDE ? "Hold power 1 s: off" : "Hold power: off", "");
+	if (last_key) {
+		char k[24];
+		snprintf(k, sizeof k, "Key %u %s", last_key, key_name(last_key));
+		hint_bar(k, "");
+	}
+}
+
+static void freq_text(char *o, size_t n, uint32_t f10)
+{
+	// 10 Hz units: MHz with five decimals, trailing zeros past the third dropped (145.500, 446.00625)
+	uint32_t mhz = f10 / 100000u, rest = f10 % 100000u;
+	int dec = 5;
+	while (dec > 3 && rest % 10u == 0u) {
+		rest /= 10u;
+		dec--;
+	}
+	snprintf(o, n, "%lu.%0*lu", (unsigned long)mhz, dec, (unsigned long)rest);
+}
+
+static const char *power_name(uint8_t flags)
+{
+	static const char *const p[] = {"Low", "Mid", "High", "Turbo"};
+	return p[(flags >> 2) & 3u];
+}
+
+static void home_screen(void)
+{
+	if (!home_drawn) {
+		lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+		forget();
+		lcd_fill(0, P(158, 148), LCD_W, 1, C_LINE);
+		lcd_fill(0, HINT_Y, LCD_W, 22, C_HINT_BG);
+		home_drawn = true;
+		boot_drawn = false;
+	}
+	bool linked = L.state == L_RUN;
+	// mb: the band drawn large (the radio's main band, or the one the Bands view fixes), ob the other one
+	uint8_t mb = S.bands == BANDS_A ? 0u : S.bands == BANDS_B ? 1u : L.rec05[35] != 0u ? 1u : 0u;
+	// Single: the band receiving, while it does and 5 s after (our own radio firmware says which, bt01_rf.h)
+	static uint8_t follow = 0xFFu;
+	static uint32_t follow_ms;
+	if (link_rf() && L.rfi.rx_band < 2u) {
+		follow = L.rfi.rx_band;
+		follow_ms = ms_now;
+	} else if (follow != 0xFFu && ms_now - follow_ms > 5000u) {
+		follow = 0xFFu;
+	}
+	if (S.bands == BANDS_SINGLE && follow != 0xFFu) {
+		mb = follow;
+	}
+	uint8_t ob = (uint8_t)(1u - mb);
+	bool single = S.bands != BANDS_DUAL;
+	const chan_t *m = &L.ch[mb], *o = &L.ch[ob];
+	char s[40];
+
+	// The strip: state pill, the main band's mode, the link, the clock
+	const char *word = "IDLE";
+	color_t pbg = C_IDLE, pfg = C_FG;
+	bool rf = link_rf();
+	bool tx = L.ptt || (L.status[3] & 1u) != 0u || (rf && (L.rfi.flags & BT01_RF_TX) != 0u);
+	bool rx = L.status[1] != 0u || L.audio || (rf && (L.rfi.flags & BT01_RF_RX) != 0u);
+	char sig[12];
+	if (!linked) {
+		word = S.bt_off ? "BT OFF" : "NO LINK";
+		pbg = C_WARN;
+		pfg = C_BG;
+	} else if (tx) {
+		word = "TX";
+		pbg = C_TX;
+	} else if (rx) {
+		word = "RX";
+		if (rf && L.rfi.rssi_dbm < 0) {	// S units: S9 at -93 dBm, 6 dB each
+			int db = L.rfi.rssi_dbm + 93;
+			if (db > 0) {
+				snprintf(sig, sizeof sig, "RX S9+%d", db);
+			} else {
+				int su = 9 + (db - 5) / 6;
+				snprintf(sig, sizeof sig, "RX S%d", su < 0 ? 0 : su);
+			}
+			word = sig;
+		}
+		pbg = C_RX;
+		pfg = C_BG;
+	}
+	uint32_t pc = (uint32_t)pfg << 16 | pbg;
+	if (cache_c[F_PILL] != pc || strcmp(cache[F_PILL], word) != 0) {
+		strcpy(cache[F_PILL], word);
+		cache_c[F_PILL] = pc;
+		lcd_fill(0, 0, 100, 28, C_BG);
+		lcd_pill(&font_8x16, 4, 3, 22, 8, word, pfg, pbg, C_BG);
+	}
+	bool vfo = L.rec05[13 + mb] != 0u;
+	field(F_MODE, &font_8x16, P(102, 104), 6, P(32, 64), m->valid ? ((m->flags & 1u) ? "DMR" : "FM") : "", C_FG, C_BG);
+	field(F_LINK, &font_8x16, P(140, 176), 6, P(48, 88), L.port == PORT_BT ? "BT" : L.port == PORT_CABLE ? "CABLE" : "", C_DIM, C_BG);
+	if (L.have_clock) {
+		snprintf(s, sizeof s, "%02u:%02u", L.hour % 24u, L.minute % 60u);
+	} else {
+		s[0] = '\0';
+	}
+	field(F_CLOCK, &font_8x16, P(196, 274), 6, 40, s, C_FG, C_BG);
+
+	// Main band: zone and channel number, name, frequency, details
+	if (L.zname[mb][0] != '\0') {
+		snprintf(s, sizeof s, "%s", L.zname[mb]);
+	} else {
+		snprintf(s, sizeof s, "Zone %u", L.zidx[mb] + 1u);
+	}
+	field(F_ZONE, &font_8x16, 4, 34, P(152, 216), s, C_FG, C_BG);
+	if (vfo || m->number == 0xFFFFu) {
+		s[0] = '\0';
+	} else {
+		char n[12];
+		snprintf(n, sizeof n, "Ch %u", m->number + 1u);
+		snprintf(s, sizeof s, "%*s", P(9, 10), n);
+	}
+	field(F_CHNUM, &font_8x16, P(164, 236), 34, P(72, 80), s, C_DIM, C_BG);
+	if (vfo) {
+		snprintf(s, sizeof s, "VFO %c", mb ? 'B' : 'A');
+	} else if (m->valid && m->name[0] != '\0') {
+		snprintf(s, sizeof s, "%s", m->name);
+	} else if (m->valid) {
+		snprintf(s, sizeof s, "Channel %u", m->number == 0xFFFFu ? 1u : m->number + 1u);
+	} else {
+		s[0] = '\0';
+	}
+	field(F_NAME, &font_16x32, 4, P(56, 54), LCD_W - 8, s, tx ? C_TX : C_FG, C_BG);
+	// A frequency being typed in the VFO goes in the big frequency line, as a DM-32 shows it: 460.8__ in amber
+	bool typing = entry_n != 0u && ms_now - entry_ms <= 5000u, vfo_typing = typing && entry_vfo();
+	if (vfo_typing) {
+		char d[8] = "______";
+		memcpy(d, entry, entry_n);
+		snprintf(s, sizeof s, "%.3s.%.3s", d, d + 3);
+	} else if (m->valid) {
+		freq_text(s, sizeof s, m->freq10);
+	} else {
+		s[0] = '\0';
+	}
+	field(F_FREQ, &font_16x32, 4, P(92, 88), P(160, 176), s, vfo_typing ? C_AMBER : C_FG, C_BG);
+	field(F_MHZ, &font_12x24, P(168, 184), P(99, 95), 48, m->valid ? "MHz" : "", C_DIM, C_BG);
+	if (m->valid) {
+		snprintf(s, sizeof s, "%s  %s  %s", (m->flags & 0x10u) ? "25k" : "12.5k", power_name(m->flags),
+			 (m->flags & 1u) ? "Digital" : "Analog");
+	} else {
+		s[0] = '\0';
+	}
+	// The encryption badge from our own radio firmware, at the end of the details line
+	const char *bd = rf ? L.rfi.badge : "";
+	field(F_INFO, &font_8x16, 4, P(132, 124), LCD_W - 8 - (bd[0] != '\0' ? 64 : 0), s, C_DIM, C_BG);
+	field(F_BADGE, &font_8x16, LCD_W - 4 - 56, P(132, 124), 56, bd,
+	      (L.rfi.flags & BT01_RF_NO_KEY) != 0u ? C_WARN : C_PRIV, C_BG);
+
+	// The other band; in a single band view the last call in its place, larger
+	if (single) {
+		if (L.call[0] != '\0') {
+			snprintf(s, sizeof s, "%s", L.call);
+		} else {
+			snprintf(s, sizeof s, S.bands == BANDS_SINGLE ? "Band %c" : "%c only", mb ? 'B' : 'A');
+		}
+	} else if (L.rec05[13 + ob] != 0u) {
+		snprintf(s, sizeof s, "%c  VFO", ob ? 'B' : 'A');
+	} else if (o->valid) {
+		snprintf(s, sizeof s, "%c  %s", ob ? 'B' : 'A', o->name[0] != '\0' ? o->name : "Channel");
+	} else {
+		s[0] = '\0';
+	}
+	field(F_BNAME, &font_12x24, 4, P(168, 154), LCD_W - 8, s, C_FG, C_BG);
+	if (single) {
+		s[0] = '\0';
+	} else if (o->valid) {
+		char f[16];
+		freq_text(f, sizeof f, o->freq10);
+		if (WIDE) {
+			snprintf(s, sizeof s, "   %s MHz  %s", f, L.zname[ob][0] != '\0' ? L.zname[ob] : "");
+		} else {
+			snprintf(s, sizeof s, "   %s MHz", f);
+		}
+	} else {
+		s[0] = '\0';
+	}
+	field(F_BFREQ, &font_8x16, 4, P(196, 180), LCD_W - 8, s, C_DIM, C_BG);
+
+	// The last call, or the USB dump while there is one to show
+	const char *u = usb_status_home() && L.call[0] == '\0' ? usb_status() : "";
+	if (u[0] != '\0') {
+		field(F_CALL, &font_8x16, 4, P(236, 198), LCD_W - 8, u, usb_status_good() ? C_RX : C_FOCUS, C_BG);
+	} else if (single) {
+		s[0] = '\0';
+	} else if (L.call[0] != '\0') {
+		snprintf(s, sizeof s, "Call %s", L.call);
+	} else {
+		snprintf(s, sizeof s, "%s", linked ? "No activity yet" : "Waiting for the radio");
+	}
+	if (u[0] == '\0') {
+		field(F_CALL, &font_8x16, 4, P(236, 198), LCD_W - 8, s, L.call[0] != '\0' ? C_FG : C_DIM, C_BG);
+	}
+
+	// Hint row: MENU's and EXIT's labels at the ends (over the keys); between them a note (volume, zone change), the
+	// lock, the CH keys' mode, else the radio's supply voltage (a radio running RadioFoundry) or this build
+	if (!typing && hint_radio_note()) {
+		return;
+	}
+	char k[24];
+	if (typing) {
+		if (vfo_typing) {
+			snprintf(k, sizeof k, "Frequency");	// the digits are in the frequency line
+		} else {
+			snprintf(k, sizeof k, "Ch %s_", entry);
+		}
+	} else if (note[0] != '\0' && (int32_t)(ms_now - note_ms) < 0) {
+		snprintf(k, sizeof k, "%s", note);
+	} else if (link_zone_going()) {
+		snprintf(k, sizeof k, "Changing zone");
+	} else if (S.lock) {
+		snprintf(k, sizeof k, "Keys locked");
+	} else if (S.updn_vol) {
+		snprintf(k, sizeof k, "Vol %u", link_volume());
+	} else if (rf && L.rfi.supply_mv != 0u) {
+		snprintf(k, sizeof k, "%u.%u V", L.rfi.supply_mv / 1000u, L.rfi.supply_mv % 1000u / 100u);
+	} else {
+		snprintf(k, sizeof k, "RF %s", FW_VERSION);
+	}
+	hint_keys(S.lock ? "" : typing ? "Go" : "Menu", k, S.lock ? "" : typing ? "Clear" : "Exit");	// locked: neither works
+}
+
+// Turn the screen and draw it again from scratch. Held # steps through the four ways; not kept after power-off yet
+void ui_orient(unsigned o)
+{
+	lcd_orient(o);
+	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+	forget();
+	home_drawn = boot_drawn = false;
+	seen_gen = 0xFFFFFFFFu;
+	next_ms = ms_now;
+}
+
+void ui_orient_next(void)
+{
+	S.orient = (uint8_t)((lcd_orientation() + 1u) % ORIENT_N);
+	settings_changed();
+	ui_orient(S.orient);
+}
+
+static void wake(void)
+{
+	act_ms = ms_now;
+	if (dimmed) {
+		dimmed = false;
+		backlight(bright_level(S.bright));
+	}
+}
+
+static void home_again(void)
+{
+	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+	forget();
+	home_drawn = false;
+	seen_gen = 0xFFFFFFFFu;
+	next_ms = ms_now;
+}
+
+// Beeps: the bench tone (500 Hz on DAC1, the amp on) in a pattern of on / off times; none while transmitting. A key
+// gives one short beep (unless Key beep is off); the link lost three long ones, the link back two short ones
+static const uint16_t *beep_pat;
+static uint8_t beep_i;
+static uint32_t beep_next;
+static const uint16_t pat_key[] = {40, 0};
+static const uint16_t pat_lost[] = {250, 150, 250, 150, 250, 0};
+static const uint16_t pat_back[] = {70, 80, 70, 0};
+
+static void beep_play(const uint16_t *p)
+{
+	if (L.ptt || (L.status[3] & 1u) != 0u) {
+		return;
+	}
+	beep_pat = p;
+	beep_i = 0;
+	test_tone = 3;
+	amp_set(true);
+	beep_next = ms_now + p[0];
+}
+
+static void beep_poll(void)
+{
+	if (beep_pat == 0) {
+		return;
+	}
+	if ((int32_t)(ms_now - beep_next) < 0) {
+		return;
+	}
+	beep_i++;
+	uint16_t d = beep_pat[beep_i];
+	if (d == 0u) {			// done
+		beep_pat = 0;
+		test_tone = 0;
+		amp_set(L.audio && !L.ptt);
+		return;
+	}
+	test_tone = (beep_i & 1u) != 0u ? 0u : 3u;	// odd steps silent, even ones the tone
+	beep_next = ms_now + d;
+}
+
+static void beep(void)
+{
+	if (!S.beep_off) {
+		beep_play(pat_key);
+	}
+}
+
+void ui_note(const char *s)
+{
+	snprintf(note, sizeof note, "%s", s);
+	note_ms = ms_now + 2000u;
+	seen_gen = 0xFFFFFFFFu;
+}
+
+static char ban_big[20], ban_small[28];
+static uint32_t ban_ms;		// 0: no notice
+static bool ban_drawn;
+
+void ui_banner(const char *big, const char *small, uint32_t ms)
+{
+	snprintf(ban_big, sizeof ban_big, "%s", big);
+	snprintf(ban_small, sizeof ban_small, "%s", small);
+	ban_ms = (ms_now + ms) | 1u;
+	ban_drawn = false;
+	wake();
+	seen_gen = 0xFFFFFFFFu;
+}
+
+void ui_banner_end(void)
+{
+	if (ban_ms != 0u) {
+		ban_ms = MS_STAMP();
+		seen_gen = 0xFFFFFFFFu;
+	}
+}
+
+// The notice, while it lasts: drawn once, over whatever is on the screen; true while it is up. When it ends, the
+// screen under it is drawn again in full
+static bool banner_poll(void)
+{
+	if (ban_ms == 0u) {
+		return false;
+	}
+	if ((int32_t)(ms_now - ban_ms) >= 0) {
+		ban_ms = 0;
+		if (menu_active()) {
+			menu_draw(true);
+		} else {
+			home_again();
+		}
+		return false;
+	}
+	if (!ban_drawn) {
+		ban_drawn = true;
+		int w = LCD_W - 24, h = ban_small[0] != '\0' ? 84 : 60, x = 12, y = (LCD_H - h) / 2;
+		lcd_fill(x, y, w, h, C_WARN);
+		lcd_fill(x + 3, y + 3, w - 6, h - 6, C_HINT_BG);
+		lcd_text(&font_16x32, x + (w - lcd_text_w(&font_16x32, ban_big)) / 2, y + 14, ban_big, C_FG, C_HINT_BG, w - 8);
+		if (ban_small[0] != '\0') {
+			lcd_text(&font_8x16, x + (w - lcd_text_w(&font_8x16, ban_small)) / 2, y + 54, ban_small, C_DIM, C_HINT_BG,
+				 w - 8);
+		}
+	}
+	return true;
+}
+
+void ui_refresh(void)
+{
+	home_again();
+}
+
+static bool dark;		// the screen turned off by a key (FN_BACKLIGHT) until the next key
+void ui_backlight_toggle(void)
+{
+	dark = !dark;
+	backlight(dark ? 0u : bright_level(S.bright));
+}
+
+bool ui_key(uint8_t k)
+{
+	beep();
+	bool was_dim = dimmed || dark;
+	dark = false;
+	wake();
+	seen_gen = 0xFFFFFFFFu;
+	if (was_dim) {
+		backlight(bright_level(S.bright));
+		return true;		// the first key only lights the screen
+	}
+	if (S.lock && !menu_active()) {
+		ui_banner("Keys locked", "Hold * for 1 s to unlock", 2000u);
+		return true;		// only * held 1 s (keyfn.c) and PTT work
+	}
+	if (menu_active()) {
+		menu_key(k);
+		if (!menu_active()) {
+			home_again();
+		}
+		return true;
+	}
+	last_key = k;
+	last_key_ms = ms_now;
+	if (L.state == L_RUN && entry_key(k)) {
+		return true;
+	}
+	if (k == K_MENU) {
+		menu_open();	// with no link, the mic's own settings (menu.c)
+		if (L.state != L_RUN) {
+			ui_note("No link: mic settings only");
+		}
+		return true;
+	}
+	return false;		// the home screen's keys: keyfn.c
+}
+
+void ui_power_short(void)
+{
+	wake();
+	if (menu_active() || S.lock) {
+		return;
+	}
+	S.updn_vol = !S.updn_vol;
+	ui_note(S.updn_vol ? "Top keys: volume" : "Top keys: as set");
+}
+
+void ui_poll(void)
+{
+	beep_poll();
+	if (dl_ui_held()) {
+		return;		// a screenshot is being read
+	}
+	if ((int32_t)(ms_now - next_ms) < 0 && seen_gen == L.gen) {
+		return;
+	}
+	if ((int32_t)(ms_now - next_ms) < 0) {
+		// a change: draw now, but not more than every 40 ms
+		static uint32_t last;
+		if (ms_now - last < 40u) {
+			return;
+		}
+		last = ms_now;
+	}
+	next_ms = ms_now + 500u;
+	seen_gen = L.gen;
+	static bool ever_linked, was_linked;
+	bool now_linked = L.state == L_RUN;
+	if (now_linked) {
+		ever_linked = true;
+	}
+	// The link lost (three long beeps, "Link lost" on the screen) and back (two short beeps)
+	if (ever_linked && now_linked != was_linked && !(S.bt_off && !now_linked)) {	// not when turned off by hand
+		beep_play(now_linked ? pat_back : pat_lost);
+		ui_note(now_linked ? "Link back" : "Link lost");
+		wake();
+		if (!now_linked && menu_active() && menu_mic_page()) {
+			menu_link_lost();
+		} else if (!now_linked && menu_active()) {
+			menu_close();
+			home_again();
+		}
+	}
+	was_linked = now_linked;
+	// The backlight dims after S.dim_s without a key, a call or PTT
+	bool tx0 = L.ptt || (L.status[3] & 1u) != 0u, rx0 = L.status[1] != 0u || L.audio;
+	if ((tx0 || rx0 || act_ms == 0u) && !dark) {
+		wake();
+	} else if (!dimmed && S.dim_s != 0u && ms_now - act_ms > S.dim_s * 1000u) {
+		dimmed = true;
+		backlight(bright_level(1) / 4u);
+	}
+	if (banner_poll()) {
+		next_ms = ms_now + 100u;
+	} else if (menu_active()) {
+		if (!menu_draw(false)) {
+			home_again();
+		}
+		next_ms = ms_now + 200u;
+	} else if (ever_linked) {
+		home_screen();
+	} else {
+		boot_screen();
+	}
+	// The LED and the speaker: red while transmitting, green while receiving
+	bool tx = L.ptt || (L.status[3] & 1u) != 0u, rx = L.status[1] != 0u || L.audio;
+	led_set(tx ? 2 : rx ? 1 : 0);
+	amp_set(L.audio && !L.ptt);
+}
+
+// Shown while a new build is copied into place (a second or two), then the mic restarts
+void ui_installing(void)
+{
+	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+	const char *t = "Installing update";
+	lcd_text(&font_12x24, (LCD_W - lcd_text_w(&font_12x24, t)) / 2, LCD_H / 2 - 24, t, C_FG, C_BG, 0);
+	t = "Don't turn off";
+	lcd_text(&font_8x16, (LCD_W - lcd_text_w(&font_8x16, t)) / 2, LCD_H / 2 + 8, t, C_DIM, C_BG, 0);
+}
+
+void ui_off(void)
+{
+	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
+	const char *t = "Turning off";
+	lcd_text(&font_12x24, (LCD_W - lcd_text_w(&font_12x24, t)) / 2, LCD_H / 2 - 12, t, C_FG, C_BG, 0);
+}
