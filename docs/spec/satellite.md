@@ -95,7 +95,8 @@ adjusted RX/TX frequencies available to the user.
 Tracking is an explicit user-selected mode for one satellite. Its nominal RX/TX frequencies and optional TX CTCSS come
 from the persisted catalog-ID frequency profile, independently of the selected VFO or codeplug channel. IDs without a
 stored profile cannot start tracking; do not substitute the selected channel's frequencies. Tracking temporarily
-selects FM mode and 12.5 kHz bandwidth, then restores the prior radio settings when stopped. Optional channel
+selects FM mode and 12.5 kHz bandwidth, as a plain channel even over a P25, NXDN, AES or trunked one (its codeplug
+kind is set aside, so the channel isn't parked and PTT keys), then restores the prior radio settings when stopped. Optional channel
 synchronization only creates editable codeplug entries; those entries are not used by runtime tracking. While enabled,
 update the orbital state and frequency targets at a bounded cadence (nominally once per second). Do not retune the receiver
 for changes smaller than a deadband chosen to avoid audible interruptions and repeated synthesizer programming; the

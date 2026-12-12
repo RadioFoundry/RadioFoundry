@@ -1129,11 +1129,15 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms)
 	if (changed_config) {
 		if (sm->satellite_restore_config_pending) {
 			sm->view.ch.mode = sm->satellite_saved_mode;
+			sm->view.ch.kind = sm->satellite_saved_kind;
 			sm->view.ch.bw = sm->satellite_saved_bw;
 			sm->view.ch.rx_tone = sm->satellite_saved_rx_tone;
 			sm->view.ch.tx_tone = sm->satellite_saved_tx_tone;
 		} else {
 			sm->view.ch.mode = RADIO_MODE_FM;
+			// A plain FM channel while it tracks: a P25, NXDN, AES or trunked channel underneath would park it, keyed
+			// never (parked(), TXDENY_MODE) nor decoded in its own mode
+			sm->view.ch.kind = CODEPLUG_KIND_NONE;
 			sm->view.ch.bw = RADIO_BW_12K5;
 			sm->view.ch.rx_tone = (subtone_t){ TONE_NONE, 0u };
 			sm->view.ch.tx_tone = sm->satellite_profile_tx_tone_tenths != 0u ?
@@ -1204,6 +1208,7 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			sm->satellite_saved_pos = sm->view.zone_pos;
 			sm->satellite_saved_channel = sm->view.channel_number;
 			sm->satellite_saved_mode = sm->view.ch.mode;
+			sm->satellite_saved_kind = sm->view.ch.kind;
 			sm->satellite_saved_bw = sm->view.ch.bw;
 			sm->satellite_saved_rx_tone = split ? sm->base_rx_tone : sm->view.ch.rx_tone;
 			sm->satellite_saved_tx_tone = split ? sm->base_tx_tone : sm->view.ch.tx_tone;
