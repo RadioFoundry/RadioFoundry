@@ -105,12 +105,6 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 | `<id>-stock-cps.md` | One radio's vendor programming protocol, for interoperability |
 | `<id>-stock-codeplug.md` | One radio's vendor codeplug layout, where it isn't a family's: records and conversion |
 
-## Platforms
-
-| Spec | Covers |
-|---|---|
-| [stm32f4-startup.md](stm32f4-startup.md) | STM32F4 start-up: clock plans for a known or a measured HSE, the USB core and its pins, the clock view keys |
-
 ## Flashing and updates
 
 | Spec | Covers |

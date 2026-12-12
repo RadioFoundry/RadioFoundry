@@ -1,11 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# DM-1702 feature defaults (config/features.mk lists them all). Bring-up image: the display, the keypad and PTT are
-# written (docs/spec/hardware-dm1702.md 7, 14.5), so the UI's features stay on; the radio's other wiring is unknown
-# (12), so those interfaces are placeholders and everything that needs their glue is listed below as not written.
-# USB is on: its pins are the chip's (PA11/PA12, or PB14/PB15 with USB_PINS=pb14; hardware-dm1702.md 14.1), and with it
-# the host link and the debug link, so a first boot shows itself over USB (rfoundry detect, the board view's clock
-# keys). The data flash keeps the settings at the top of the chip, above a write floor (flash_dm1702.c)
+# DM-1702 feature defaults (config/features.mk lists them all). The data flash keeps the settings at the top of the
+# chip, above a write floor (flash_dm1702.c)
 
 # FM receive is the radio's base mode (the HR_C6000 also carries its audio and beeps), so the matrix has no FM-less
 # configuration

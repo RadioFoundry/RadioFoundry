@@ -1440,11 +1440,11 @@ run-at32stub: at32stubTest at32stubSim
 	python3 f4stub_wire_check.py --at32 ./at32stubSim
 .PHONY: run-at32stub
 
-# FD6818 frames on a fake three-wire chip, ST7567 and ST7789 init streams and 2x scaling, LCD controller ID reads, key
-# matrix decode with the column-to-ground side keys, the HR_C7000 DMR engine on plain register arrays, the Baofeng
-# factory calibration decoder (modem-hrc7000.md)
+# FD6818 frames on a fake three-wire chip, ST7567 and ST7789 init streams and 2x scaling, key matrix decode with the
+# column-to-ground side keys, the HR_C7000 DMR engine on plain register arrays, the Baofeng factory calibration decoder
+# (modem-hrc7000.md)
 HRC7    := $(ROOT)/drivers/modem/hrc7000
-TESTS   += fd6818Test st7567Test st7735Test st7789Test lcdIdTest keymatrixTest sharedPttTest plugPttTest hrc7000DmrTest baofengCalTest chswitchTest
+TESTS   += fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest plugPttTest hrc7000DmrTest baofengCalTest chswitchTest
 
 fd6818Test: fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(ROOT)/drivers/rf/fd6818/fd6818.h $(SUBAUDIO)
 	$(CC) $(CFLAGS) -Wshadow -o $@ fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(SUBAUDIO)
@@ -1454,9 +1454,6 @@ st7567Test: st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c $(ROOT)/drivers
 
 st7735Test: st7735Test.c $(ROOT)/drivers/display/st7735/st7735.c $(ROOT)/drivers/display/st7735/st7735.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ st7735Test.c $(ROOT)/drivers/display/st7735/st7735.c
-
-lcdIdTest: lcdIdTest.c $(ROOT)/drivers/display/lcd_id/lcd_id.c $(ROOT)/drivers/display/lcd_id/lcd_id.h
-	$(CC) $(CFLAGS) -Wshadow -o $@ lcdIdTest.c $(ROOT)/drivers/display/lcd_id/lcd_id.c
 
 st7789Test: st7789Test.c $(ROOT)/drivers/display/st7789/st7789.c $(ROOT)/drivers/display/st7789/st7789.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ st7789Test.c $(ROOT)/drivers/display/st7789/st7789.c
@@ -1527,7 +1524,7 @@ baofengCalTest: baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(ROO
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c
 
 run: run-drivers
-run-drivers: fd6818Test st7567Test st7735Test st7789Test lcdIdTest keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
+run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
              lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test
 	./ili9341Test
 	./hrc7000BsTest
@@ -1539,7 +1536,6 @@ run-drivers: fd6818Test st7567Test st7735Test st7789Test lcdIdTest keymatrixTest
 	./st7567Test
 	./st7735Test
 	./st7789Test
-	./lcdIdTest
 	./keymatrixTest
 	./sharedPttTest
 	./chswitchTest
@@ -1645,15 +1641,9 @@ TESTS   += hrc7000CodecSlotTest
 hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000CodecSlotTest.c
 
-# The STM32F4 clock arithmetic for a measured HSE (platform/stm32f4/clock_math.h): the capture, the rounding, the PLL plan
-TESTS   += stm32ClockTest
-
-stm32ClockTest: stm32ClockTest.c $(ROOT)/platform/stm32f4/clock_math.h
-	$(CC) $(CFLAGS) -Wshadow -o $@ stm32ClockTest.c
-
 run: run-platform
 run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
-		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest gd32TimeFoldTest rfbus3wTest stm32ClockTest
+		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest gd32TimeFoldTest rfbus3wTest
 	./bk4819Test
 	./at1141Test
 	./fd6818shTest
@@ -1666,7 +1656,6 @@ run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest 
 	./hrc7000UartBatchTest
 	./hrc7000IrqStallTest
 	./hrc7000RfburstTest
-	./stm32ClockTest
 	./gd32TimeFoldTest
 	./rfbus3wTest
 	python3 -I $(ROOT)/tools/hrc7000_codec.py --test-slot hrc7000_test_slot.bin

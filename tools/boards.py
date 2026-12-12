@@ -893,14 +893,6 @@ class Board:
         names += self.data.get("debuglink_aliases", []) + [self.id]
         return list(dict.fromkeys(names))
 
-    def hse_hz(self):
-        """board.mk HSE_VALUE in Hz; 0 when it is missing or "measured" (the start-up code measures the crystal, so no
-        build-time value exists for the stub's board record)."""
-        try:
-            return int((self.mk.get("HSE_VALUE") or "0").rstrip("uUlL") or "0", 0)
-        except ValueError:
-            return 0
-
     def stub(self):
         """The board's profile for its platform's stub (platform.toml board_stub.tool), with what other files say.
         stubtool (the HR_C7000 universal stub): the power latch and key from pins.h when the stub must hold the radio
@@ -922,7 +914,7 @@ class Board:
         if "spi" in s:
             spi, af = s["spi"], bs.get("spi_af") or []
             pin = {k: self.pins.get(k) for k in F4_SPI_PINS}
-            out.update(hse=self.hse_hz(), boot_end=self.app_base,
+            out.update(hse=int((self.mk.get("HSE_VALUE") or "0").rstrip("uUlL") or "0", 0), boot_end=self.app_base,
                        spi=dict(spi, af=af[spi["bus"] - 1] if 0 < spi["bus"] <= len(af) else None,
                                 sck=pin["PIN_FLASH_SCK"], miso=pin["PIN_FLASH_MISO"], mosi=pin["PIN_FLASH_MOSI"],
                                 cs=pin["PIN_FLASH_CS"], idle=[self.pins.get(n) for n in s.get("idle_cs", [])]))

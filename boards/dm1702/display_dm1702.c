@@ -20,9 +20,6 @@
 #include "pins.h"
 #include "hal_time.h"
 #include "fsmc_lcd/fsmc_lcd.h"
-#if DM1702_LCD_PROBE
-#include "fsmc_lcd_probe/fsmc_lcd_probe.h"
-#endif
 
 #ifndef DM1702_LCD_MADCTL_XOR
 #define DM1702_LCD_MADCTL_XOR	0x00
@@ -105,44 +102,10 @@ static const st7735_t panel = {
 static bool ready;
 static hal_display_panel_t panel_id;
 
-#if DM1702_LCD_PROBE
-// The probe image (board.mk LCD_PROBE=y) runs platform/stm32f4/fsmc_lcd_probe before the driver: every FSMC address
-// line A16-A21 as RS, and PE3-PE5 each held low and high as a possible enable pin (hardware-dm1702.md 14.5). A22 (PE6)
-// and A23 (PE2) read held high by something outside the MCU, so they aren't touched
-static const stm32_lcd_pin_t lcd_rs[] = {
-	{ "a16", GPIOD, GPIO_PIN_11, 16 },
-	{ "a17", GPIOD, GPIO_PIN_12, 17 },
-	{ "a18", GPIOD, GPIO_PIN_13, 18 },
-	{ "a19", GPIOE, GPIO_PIN_3, 19 },
-	{ "a20", GPIOE, GPIO_PIN_4, 20 },
-	{ "a21", GPIOE, GPIO_PIN_5, 21 },
-};
-
-static const stm32_lcd_pin_t lcd_en[] = {
-	{ "pe3", GPIOE, GPIO_PIN_3, 0 },
-	{ "pe4", GPIOE, GPIO_PIN_4, 0 },
-	{ "pe5", GPIOE, GPIO_PIN_5, 0 },
-};
-
-static const stm32_lcd_probe_cfg_t lcd_probe = {
-	.rs = lcd_rs,
-	.rs_count = sizeof(lcd_rs) / sizeof(lcd_rs[0]),
-	.en = lcd_en,
-	.en_count = sizeof(lcd_en) / sizeof(lcd_en[0]),
-	.data_rest_pull = GPIO_PULLUP,
-};
-#endif
-
 static void init(void)
 {
 	stm32_pin_out(PIN_PORT(PIN_FLASH_CS), PIN_MASK(PIN_FLASH_CS), true, false);	// the flash deselected
 	stm32_pin_out(PIN_PORT(PIN_BACKLIGHT), PIN_MASK(PIN_BACKLIGHT), false, false);
-#if DM1702_LCD_PROBE
-	PIN_WRITE(PIN_BACKLIGHT, true);
-	dm1702_lcdbus_lock();
-	stm32_fsmc_lcd_probe(&lcd_probe);
-	dm1702_lcdbus_unlock();
-#endif
 	stm32_fsmc_lcd_init(&bus_cfg);
 
 	// Without its hardware reset the panel answers garbage (RDDID 54 5F 5F) and ignores its init (pins.h). Reset it

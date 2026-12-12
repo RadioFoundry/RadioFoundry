@@ -55,24 +55,6 @@ MCU_DEFS += $(if $(LCD_ADDSET),-DDM1702_LCD_ADDSET=$(LCD_ADDSET)) $(if $(LCD_DAT
 	$(if $(LCD_BUSTURN),-DDM1702_LCD_BUSTURN=$(LCD_BUSTURN))
 MCU_DEFS += -DDM1702_LCD_MADCTL_XOR=$(LCD_MADCTL_XOR) -DDM1702_LCD_INVERT=$(if $(filter y,$(LCD_INVERT)),1,0) \
 	-DDM1702_LCD_COL_OFFSET=$(LCD_COL_OFFSET) -DDM1702_LCD_ROW_OFFSET=$(LCD_ROW_OFFSET)
-# LCD_PROBE=y: the display probe image, a bring-up build (hardware-dm1702.md 14.5): before the display driver starts,
-# the LCD controller's ID registers read on FSMC bank 1 through each candidate RS line and enable pin
-# (display_dm1702.c), results in the board view (lcd.*). It drives PE3-PE5 and the address lines A16 and A18-A21, which the
-# default image leaves alone.
-# Build it into its own directory: make BOARD=dm1702 LCD_PROBE=y BUILD=build/dm1702-lcdprobe
-LCD_PROBE ?= n
-ifeq ($(LCD_PROBE),y)
-BOARD_DIRS += platform/stm32f4/fsmc_lcd_probe drivers/display/lcd_id
-MCU_DEFS += -DDM1702_LCD_PROBE=1
-else
-MCU_DEFS += -DDM1702_LCD_PROBE=0
-endif
-# Which USB core the micro USB port is wired to is unknown (hardware-dm1702.md 14.1, 14.3 M9): one image for each.
-# pa11 (the default): the OTG_FS core on PA11/PA12; pb14: the OTG_HS core's full speed PHY on PB14/PB15
-# (build/dm1702-pb14/rfoundry_dm1702-pb14.bin). board.toml [[build_options]] has the words
-BUILD_OPTIONS := USB_PINS
-USB_PINS_VALUES := pa11 pb14
-STM32_USB_CORE = $(if $(filter pb14,$(USB_PINS)),hs_fs,fs)
 # The 160x128 gallery class is drawn in 16 colors: a 4 bpp frame buffer of 10240 B and 128 rows, not the 40 KB / 160 row
 # RGB565 default. A screen has at most 16 colors (core/ui/gfx.h)
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u

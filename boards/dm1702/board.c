@@ -1,21 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Baofeng DM-1702 / DM-X: board descriptor of the bring-up image (docs/spec/hardware-dm1702.md).
+// Baofeng DM-1702 / DM-X: board descriptor.
 //
-// Only the measured pins are driven (hardware-dm1702.md 7, 14.5; pins.h): USB, the display on the FSMC with its
-// backlight (display_dm1702.c), the keypad's PA6/PD2/PD3 strobes, with the return lines on the display's data lines
-// (input_dm1702.c), and the two-color LED on PE0/PE1; PTT is read, and PA1 in analog mode for the battery
-// (power_dm1702.c), with PE13 high for the volume pot; FM receive on the AT1846S and the HR_C6000, with the receive
-// path and the speaker amplifier (radio_dm1702.c, c6000_dm1702.c). Nothing else is touched: a wrong guess could key
-// the transmitter or fight another driver. The data flash holds the settings above a write floor (flash_dm1702.c).
-// The transmitter is a placeholder, and every band is receive only, so the core never asks to transmit. Each one is replaced
-// by the real driver as its wiring is traced (hardware-dm1702.md 12); config.mk lists what isn't written.
-//
-// The first boot (hardware-dm1702.md 14.2): the clocks from a measured HSE (or the HSI without one), then USB on the
-// pins the chip fixes (platform/stm32f4/usb.c; USB_PINS picks the core), and the debug link over it. The display probe
-// image (LCD_PROBE=y) runs the probe before the display driver (display_dm1702.c). The MCU's own flash is never
-// written: the build has no flash stub entry (config.mk), the only code that programs it. The data flash is written
-// only above its write floor (flash_dm1702.c).
+// USB on the OTG_FS core (PA11/PA12) with the debug link over it; the display on the FSMC with its backlight
+// (display_dm1702.c); the keypad's PA6/PD2/PD3 strobes, with the return lines on the display's data lines
+// (input_dm1702.c); the two-color LED on PE0/PE1; PTT, the battery on PA1 and the volume knob, read with PE13 high
+// (power_dm1702.c); the AT1846S and the HR_C6000 for FM, DMR, P25 and NXDN (radio_dm1702.c, c6000_dm1702.c); the GPS
+// module (gps_dm1702.c). The data flash is written only above its write floor (flash_dm1702.c).
 #include "board.h"
 #include "dm1702.h"
 #include "config.h"
@@ -34,9 +25,6 @@
 #include "semphr.h"
 #if CONFIG_DEBUGLINK
 #include "debuglink/dl_fmt.h"
-#endif
-#if DM1702_LCD_PROBE
-#include "fsmc_lcd_probe/fsmc_lcd_probe.h"
 #endif
 #if CONFIG_USB
 #include "usb/usb_device.h"
@@ -137,20 +125,11 @@ static const band_t bands[] = {
 	{ 400000000, 470000000, DM1702_TX },
 };
 
-// Each USB_PINS image names itself (board.mk, board.toml [[build_options]] board_name), so the host tools know which
-// one a radio runs
-#if RFOUNDRY_USB_PINS_PB14
-#define BOARD_NAME	"DM-1702 PB14"
-#else
-#define BOARD_NAME	"DM-1702"
-#endif
-
 #if CONFIG_DEBUGLINK
 // The board view: the key scan's raw reads (keypad=<idle>,<pa6>,<pd2>,<pd3>, a closed key as 1, bit n = Dn), how long
 // the panel took to answer at start-up (lcd.wait_ms, in how many resets), the battery reading to calibrate the
 // divider against a meter (battery.adc: PA1's and VREFINT's raw 12-bit averages; battery.pin_mv: PA1 in mV, the
-// battery's mV through the uncalibrated divider and the divider x 1000), the display probe's keys (lcd.*) in the
-// probe image, then the clock keys the first boot found, which a full reply cuts first
+// battery's mV through the uncalibrated divider and the divider x 1000), then the RF, transmit, mic and AFSK lines
 static bool view_line(uint8_t i, char *buf, uint8_t len)
 {
 	if (i == 0) {
@@ -240,13 +219,6 @@ static bool view_line(uint8_t i, char *buf, uint8_t len)
 	}
 	n++;
 #endif
-#if DM1702_LCD_PROBE
-	for (uint8_t k = 2; stm32_fsmc_lcd_probe_view_line(k, buf, len); k++, n++) {
-		if (n == i) {
-			return true;
-		}
-	}
-#endif
 	return false;
 }
 #endif
@@ -255,7 +227,7 @@ static bool view_line(uint8_t i, char *buf, uint8_t len)
 static const char *const power_names[] = { "1W", "5W" };
 
 const board_t board = {
-	.name = BOARD_NAME,
+	.name = "DM-1702",
 	// CAP_GPS: the GPS variant; board_t.gps says whether this one has the module (gps_dm1702.c)
 	// CAP_BEEP_NOT_ON_AIR: the HR_C6000 mixes the PCM path into the voice it sends, so the talk permit plays before keying
 	.caps = CAP_KEYPAD | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0),
@@ -310,7 +282,7 @@ const board_t board = {
 #endif
 #endif
 #if CONFIG_DEBUGLINK
-	.view_line = view_line,	// board.keypad, lcd.*, battery.*, volume.*, rf.*, tx.*, the display probe's lcd.*, then the clock keys
+	.view_line = view_line,	// board.keypad, lcd.*, battery.*, volume.*, rf.*, tx.*, mic.*, afsk.*
 #endif
 	// Two cells of Li-ion; the spec gives no levels for this radio, so these are our choice: low at 3.4 V a cell (about
 	// 10 % left), critical at 3.2 V a cell (transmit refused). The divider they rest on is measured at two charge

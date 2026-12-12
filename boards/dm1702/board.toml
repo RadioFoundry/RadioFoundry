@@ -29,16 +29,6 @@ clock = { rtc = "unknown", note = "a 32.768 kHz crystal and a backup cell are li
 # No source says yet whether the radio has these (docs/build-config.md, "Unsupported, not written, unconfirmed")
 unconfirmed = { AM_RX = "the RF chip is unverified (hardware-dm1702.md 3)", BCAST_FM = "no source names a broadcast receiver", RX_EXT = "the RF chip is unverified (hardware-dm1702.md 3)", VIBRATE = "no source names a vibration motor" }
 
-# Which USB core the micro USB port is wired to is unknown (hardware-dm1702.md 14.1): an image for each
-[[build_options]]
-name = "USB_PINS"
-title = "USB pins"
-help = "Which of the MCU's USB cores the radio's micro USB port is wired to is not known yet. Try PA11/PA12 first; if the radio doesn't show up on USB, try PB14/PB15."
-values = [
-	{ id = "pa11", title = "PA11/PA12", text = "the OTG_FS core", board_name = "DM-1702" },
-	{ id = "pb14", title = "PB14/PB15", text = "the OTG_HS core's full speed PHY", board_name = "DM-1702 PB14" },
-]
-
 [status]
 level = "bring-up"
 summary = """\

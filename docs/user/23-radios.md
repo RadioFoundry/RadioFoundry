@@ -1058,7 +1058,6 @@ again the first way.
 | Update mode | Hold **#** while you switch the radio on with the volume knob. The screen stays black |
 | USB device in update mode | 0483:5780. On Linux the `usblp` printer driver takes it unless it is blocked |
 | Board name | `dm1702` |
-| USB pins | The default image (PA11/PA12) works on the tested radio. If a radio doesn't appear on USB, try the `USB_PINS=pb14` image |
 | Going back to stock | `rfoundry stock-restore ~/private/dm1702-app.bin --board dm1702`, in update mode. RadioFoundry keeps its own data at the top of the data flash and never writes the stock codeplug, so the stock firmware finds its settings and channels as they were |
 
 ### DM-1702 keys

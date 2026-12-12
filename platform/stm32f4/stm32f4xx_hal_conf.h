@@ -89,14 +89,7 @@
   *        This value is used by the RCC HAL module to compute the system frequency
   *        (when HSE is used as system clock source, directly or through the PLL).  
   */
-/* RadioFoundry: a board whose HSE is measured at start-up (board.mk HSE_VALUE := measured, platform.mk) has it in a
- * variable that platform/stm32f4/clock.c sets, so the HAL's clock arithmetic follows the measurement */
-#if defined(STM32_HSE_MEASURED) && STM32_HSE_MEASURED
-  #include <stdint.h>
-  extern uint32_t stm32_hse_hz;
-  #define HSE_VALUE              stm32_hse_hz
-#endif
-#if !defined  (HSE_VALUE)
+#if !defined  (HSE_VALUE) 
   #define HSE_VALUE              25000000U /*!< Value of the External oscillator in Hz */
 #endif /* HSE_VALUE */
 
