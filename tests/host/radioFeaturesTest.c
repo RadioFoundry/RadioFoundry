@@ -348,7 +348,7 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 	*out = i == 0 ? zone : zone2;
 	return true;
 }
-static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 } };
+static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "Net", 99, CONTACT_GROUP, 0 } };
 uint32_t codeplug_dmr_id(void) { return 9996543; }
 // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
 static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
@@ -394,13 +394,25 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
+	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {
+		return false;
+	}
+	*out = contacts[index - 1];
+	return true;
+}
+// RX group list 1: Local and Net
+bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+{
 	if (index != 1) {
 		return false;
 	}
-	*out = contacts[0];
+	memset(out, 0, sizeof(*out));
+	strcpy(out->name, "Both");
+	out->count = 2;
+	out->contacts[0] = 1;
+	out->contacts[1] = 2;
 	return true;
 }
-bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	if (group && id == 9) {
@@ -1785,6 +1797,68 @@ static void all_dmr(void)
 // the probe ended at once; and the probe (700 ms) was shorter than a late entry that takes its LC from the second
 // superframe. Now: a carrier seen in the last 150 ms counts, and bursts with the channel's color code extend the
 // probe to 1.5 s. The call must hold the scan on the first visit, whatever the superframe phase
+// #1515: skip a DMR stop during its reply window. The stack kept the window across the retune to the next stop, the
+// same repeater and talk group, so the answer on the skipped stop's talk group held the scan there for the whole
+// resume delay. Leaving a stop ends its reply window: the answer is not heard where nothing listens to it
+static uint8_t skip_reply_s;
+static void set_skip_reply(radio_settings_t *s)
+{
+	s->scan_delay_ms = 30000;
+	s->reply_s = skip_reply_s;
+}
+
+static void test_scan_skip_reply_window(void)
+{
+	for (skip_reply_s = 0; skip_reply_s <= 10; skip_reply_s += 10) {
+		start();
+		all_dmr();
+		chans[6].listen_list = 1;		// position 5 also hears talk group 99
+		chans[7].rx_hz = chans[7].tx_hz = 438500000;	// position 6: the same repeater, talk group 9 only
+		settings(set_skip_reply);
+		signal_on(0, 438500000, 30, no_tone);
+		hw.sig[0].tdma = true;
+		air.on = true;
+		air.hz = 438500000;
+		air.t0 = now + 300;
+		air.dst = 99;
+		air.lc_at = 1;
+		req(RREQ_ZONE_POS, 6);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		for (int i = 0; i < 400 && !(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+			run(25);
+		}
+		CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.dmr.state == RDMR_RX);
+		run(2000);
+		air.on = false;
+		hw.sig[0].hz = 0;
+		run(1000);
+		CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_RESUME);
+		CHECK(sm.view.dmr.reply_active == (skip_reply_s != 0));
+		req(RREQ_SCAN, RSCAN_NUISANCE);
+		CHECK(sm.view.zone_pos == 6 && sm.view.scan_phase == SCAN_PH_LISTEN);
+		// The answer on talk group 99, 3 s long: nothing left in the scan listens to it
+		run(500);
+		hw.sig[0].hz = 438500000;
+		air.on = true;
+		air.joined = false;
+		air.sf = 0;
+		air.t0 = now + 100;
+		uint32_t stopped = 0;
+		bool visited = false;
+		for (int i = 0; i < 1600; i++) {
+			run(25);
+			if (i == 120) {
+				air.on = false;
+				hw.sig[0].hz = 0;
+			}
+			stopped += sm.view.scan_phase >= SCAN_PH_HOLD ? 25u : 0u;
+			visited |= sm.view.zone_pos == 5;
+		}
+		CHECK(stopped == 0 && !visited && sm.view.scan == SCAN_ZONE);
+		req(RREQ_SCAN, RSCAN_STOP);
+	}
+}
+
 static void test_scan_dmr_mid_call(void)
 {
 	for (uint8_t lc_at = 1; lc_at <= 2; lc_at++) {
@@ -5479,6 +5553,7 @@ int main(void)
 	test_vfo_scan();
 	test_mixed_scan();
 	test_scan_dmr_mid_call();
+	test_scan_skip_reply_window();
 	test_scan_led();
 	test_scan_dmr_digital_monitor();
 	test_scan_monitor_press_across_stops();
