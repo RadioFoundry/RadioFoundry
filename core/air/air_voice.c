@@ -180,6 +180,11 @@ air_tx_state_t air_voice_tx_state(const air_voice_t *v)
 	return air_session_tx_state(&v->session);
 }
 
+bool air_voice_tx_failed(const air_voice_t *v)
+{
+	return air_session_tx_failed(&v->session);
+}
+
 void air_voice_tx_clear(air_voice_t *v)
 {
 	air_session_tx_clear(&v->session);

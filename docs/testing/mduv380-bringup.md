@@ -56,7 +56,7 @@ Untested in these runs: a repeater, `AIR_RX_ADAPT`.
 ## YSF, the soft modem's receive options
 
 One 5 W radio and an HR_C7000 radio (the DM-32UV) beside it, reading the same SDR transmission at 435 MHz, with
-`AIR_RX_ADAPT` on (air-interface.md 6.1). Eight hours: 1,931 calls of 89 frames for each radio.
+`AIR_RX_ADAPT` on (air-interface.md 6.2). Eight hours: 1,931 calls of 89 frames for each radio.
 
 | Check | HR_C6000 | HR_C7000 |
 |---|---|---|
@@ -76,7 +76,7 @@ The clean calls leave out the 6 of each radio at the weakest level (amplitude 0.
 DCS codes alone (023, 125, 365, 754, each also inverted) at 650 Hz deviation, 40 calls for each radio: 5 calls on the
 HR_C6000 and 8 on the HR_C7000, all with 125 or 365, picked a CTCSS tone that wasn't sent. Each of them received 87 to
 89 of 89 frames, with one FICH failure in the 13 together. DCS under C4FM is expected to be
-extremely rare and may not occur on the air at all (air-interface.md 6.1), so this is left as it is.
+extremely rare and may not occur on the air at all (air-interface.md 6.2), so this is left as it is.
 
 Receive path, share of the CPU (`airp.rx_work_us` / `airp.rx_span_us`), during a call:
 
@@ -145,7 +145,7 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 | Check | Pass | If not |
 |---|---|---|
 | Carrier on frequency, deviation | the bench's FM check | the TX offset in `radio_uvf.c`, the calibration's I/Q rows |
-| Power per level | a power meter at each level, both band edges | unknown 10: `uvf_variant.frac`, `cal_k` |
+| Power per level | a power meter at each level, both band edges | unknown 10: `uvf_variant.upper`, `cal_k` |
 
 ## 7. DMR receive
 

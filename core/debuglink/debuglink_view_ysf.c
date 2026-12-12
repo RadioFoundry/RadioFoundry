@@ -47,7 +47,8 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 	// fec_bits: bits the FICH, CSD and DCH decoders corrected; vch_fixed: voice bits the three copies' vote fixed
 	dl_text(t, "ysf.voice_held=%u\nysf.fec_bits=%u\nysf.vch_fixed=%u\nysf.rx_chunks=%u\n", (unsigned)c.voice_held,
 		(unsigned)c.fec_bits, (unsigned)c.vch_fixed, (unsigned)c.air.rx_chunks);
-	dl_text(t, "ysf.tx_underruns=%u\nysf.tx_syms=%u\n", (unsigned)c.air.tx_underruns, (unsigned)c.air.tx_syms);
+	dl_text(t, "ysf.tx_underruns=%u\nysf.tx_syms=%u\nysf.tx_failed=%u\n", (unsigned)c.air.tx_underruns,
+		(unsigned)c.air.tx_syms, (unsigned)c.air.tx_failed);
 	// Rooms (ysf.md 9): what was asked (wx_asked counts commands sent), the node's last reply (wx_serial counts
 	// them), the page of rooms held
 	radio_ysf_wx_t w;

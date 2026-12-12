@@ -25,6 +25,9 @@ uint16_t bf_cal_modcal(uint32_t hz);
 bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p);
 // The same with the rows held at the last point past it, not extrapolated (hardware-dm32.md 11.4)
 bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p);
+
+// The drive an uncalibrated radio gets at every level (11.3, about 2 W)
+#define BF_CAL_FALLBACK_DAC	1408u
 // DAC value for a power level 0..8 (hardware-dm32.md 11.3), clamped to 4095; the uncalibrated fallback when false
 uint16_t bf_cal_power_level(uint32_t hz, uint8_t level);
 // A drive placed on the radio's own rows (hardware-dm32.md 11.4), pos in thousandths of a row: 0..1000 a part of the

@@ -172,6 +172,11 @@ air_tx_state_t ysf_engine_tx_state(const ysf_engine_t *e)
 	return air_voice_tx_state(&e->av);
 }
 
+bool ysf_engine_tx_failed(const ysf_engine_t *e)
+{
+	return air_voice_tx_failed(&e->av);
+}
+
 void ysf_engine_tx_clear(ysf_engine_t *e)
 {
 	air_voice_tx_clear(&e->av);

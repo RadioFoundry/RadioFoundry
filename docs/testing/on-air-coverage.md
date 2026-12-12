@@ -79,7 +79,7 @@ and 28). The radio ran from the VFO or a stored YSF channel, driven over the deb
 | Through an MMDVM hotspot and a reflector's parrot, TX DG-ID 99, RX 00 | `de2f8fb1` | the answer played, 0 bad or lost voice frames |
 | Rooms through a hotspot: Refresh, Disconnect, Connect by ID, Search with 42 matches over three pages | `376fab18` | all as the spec says |
 | `AIR_RX_ADAPT`: CPU, direct with no tone | `5e958614` | the receive path 26 % of the CPU during a call without the options, 38 % with them; no overruns or late audio |
-| `AIR_RX_ADAPT` through a hotspot that sends no tone | `376fab18` | failed: a false 199.5 Hz pick kept notched broke the receive; fixed after (air-interface.md 6.1), not yet re-run |
+| `AIR_RX_ADAPT` through a hotspot that sends no tone | `376fab18` | failed: a false 199.5 Hz pick kept notched broke the receive; fixed after (air-interface.md 6.2), not yet re-run |
 
 Untested: a repeater with a CTCSS tone or DCS code, a commercial repeater, a QSO with another operator.
 

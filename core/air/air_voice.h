@@ -81,6 +81,8 @@ bool air_voice_tx_go(air_voice_t *v);
 void air_voice_tx_stop(air_voice_t *v);
 void air_voice_tx_abort(air_voice_t *v);
 air_tx_state_t air_voice_tx_state(const air_voice_t *v);
+// At AIR_TX_DONE: the provider's path ended the transmission early (air_session_tx_failed)
+bool air_voice_tx_failed(const air_voice_t *v);
 void air_voice_tx_clear(air_voice_t *v);
 
 // A copy of the view and of the call heard (size bytes from heard into call_out) for the radio core's task

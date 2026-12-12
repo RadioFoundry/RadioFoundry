@@ -163,7 +163,7 @@ static void params(const channel_t *ch, uint16_t number, ysf_engine_cfg_t *c)
 	c->tx_inhibit = c->tx.callsign[0] == '\0';
 }
 
-// ── Voice: the DMR side's voice path (ambeVoice.h), as radio_nxdn.c uses it ──
+// ── Voice: the DMR side's voice path (radio_air_voice.c), as radio_nxdn.c uses it ──
 static void v_start(const ysf_call_t *c, void *ctx) { (void)c; (void)ctx; radio_air_voice_rx_start(); }
 static void v_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx) { (void)ctx; radio_air_voice_rx_frame(v); }
 static void v_end(void *ctx) { (void)ctx; radio_air_voice_rx_end(); }
@@ -276,9 +276,9 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number)
 		stats.begin_fails++;
 		return false;
 	}
-	ambeVoiceStart();
+	radio_air_voice_open();
 	if (!ysf_engine_begin(eng, board.air, &cfg, &voice_hooks, NULL)) {
-		ambeVoiceStop();
+		radio_air_voice_close();
 		eng = NULL;
 		stats.begin_fails++;
 		return false;
@@ -296,7 +296,7 @@ void radio_ysf_end(void)
 	wx_state.rooms = 0;	// the list lived in the engine
 	wx_seq++;
 	ysf_engine_end(eng);
-	ambeVoiceStop();
+	radio_air_voice_close();
 	eng = NULL;
 }
 
@@ -422,10 +422,13 @@ static bool ysf_tx_go(void)
 	return eng != NULL && ysf_engine_tx_go(eng);
 }
 
+// The engine fills the frame on air with silence and asks for no more voice. The modem's encoder ends at tx_clear, with
+// the transmitter off (radio_air.h)
 static void ysf_tx_stop(void)
 {
 	if (eng != NULL) {
-		radio_air_voice_tx(false);
+		if (!radio_air_voice_modem())
+			radio_air_voice_tx(false);
 		ysf_engine_tx_stop(eng);
 	}
 }
@@ -451,8 +454,14 @@ static void ysf_tx_clear(void)
 	}
 }
 
+static bool ysf_tx_failed(void)
+{
+	return eng != NULL && ysf_engine_tx_failed(eng);
+}
+
 const radio_air_ops_t radio_ysf_air = {
 	radio_ysf_running, ysf_no_tx, ysf_tx_prepare, ysf_tx_go, ysf_tx_stop, ysf_tx_abort, ysf_tx_state, ysf_tx_clear,
+	ysf_tx_failed,
 };
 
 void radio_ysf_stats(radio_ysf_stats_t *out)

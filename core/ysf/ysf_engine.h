@@ -75,6 +75,7 @@ bool ysf_engine_tx_go(ysf_engine_t *e);
 void ysf_engine_tx_stop(ysf_engine_t *e);
 void ysf_engine_tx_abort(ysf_engine_t *e);
 air_tx_state_t ysf_engine_tx_state(const ysf_engine_t *e);
+bool ysf_engine_tx_failed(const ysf_engine_t *e);	// at AIR_TX_DONE: the provider's path ended it early
 void ysf_engine_tx_clear(ysf_engine_t *e);
 
 // A copy of the state for the radio core's task

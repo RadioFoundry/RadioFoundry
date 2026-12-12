@@ -50,7 +50,7 @@ Run the first boots with the antenna on and **no PTT**. Transmit only into a dum
 | Look for | Proves | If not |
 |---|---|---|
 | Radio stays on after you let go of the knob (power latch) | crt0 ran, clocks, `board_early_init` (latch first) | Nothing ran at all: check the image starts with `psrclr ie` at 0x0300C000 (`csky-elf-objdump -d build/dm32/rfoundry_dm32.elf | head`); re-enter update mode |
-| Backlight on, then the Home screen | RTOS tick (Timer 1), LCD controller, ST7789 init | Backlight but no picture: `display_dm32.c` (LCDC_CFG 0x303, IO_DIPLEX2 hand-over). Picture upside down or mirrored: MADCTL in `display_dm32.c` (0xC0 now; try 0x00, 0x40, 0x80) |
+| Backlight on, then the Home screen | RTOS tick (Timer 1), LCD controller, ST7789 init | Backlight but no picture: `display_dm32.c` (LCDC_CFG 0x010303, IO_DIPLEX2 hand-over). Picture upside down or mirrored: MADCTL in `display_dm32.c` (0xC0 now; try 0x00, 0x40, 0x80) |
 | Colors right (black background, not white) | inversion on | `st7789_t.invert` |
 | Picture fills the panel, no tearing seams | 2x scaling, window | `st7789_write_rows` |
 | Hangs before the screen | interrupts or the scheduler | `platform/hrc7000/irq.c`: the PIC may deliver all sources on autovector 10 instead of vectors 32+n (open item); the irq entry then reads the wrong source. `freertos/port.c` / `portasm.S` for a hang after the first task switch |
@@ -211,14 +211,14 @@ through a commercial repeater and through an MMDVM hotspot; `view ysf` showed `y
 | `rfoundry_debug.py view ysf` on a YSF channel | `ysf.built=1`, `ysf.on=1`, `ysf.fit` with receive and transmit, `ysf.rid` five characters and `ysf.rid_weak=0` (the HR_C7000's unique ID) | `on=0`: `ysf.begin_fails` (no memory: another air mode holds it; no fit: the provider's answer for 4800 symbols/s at 2700 Hz) |
 | A DN call from another radio, direct | heard; Home shows its callsign and DG-ID; `ysf.frames` rising, `ysf.fich_fail` near 0 | `fich_fail` high: the receive tap's level or polarity (`modem-hrc7000.md` 10) |
 | Our call heard by another radio, direct | its display shows our callsign and radio ID; clean speech | no lock: the deviation (`dev_outer_hz`, the provider's scaling against DMR's) |
-| Through a repeater that sends a CTCSS tone or DCS code under C4FM | heard; `ysf.rx_tone` shows the tone (`airx.dcs` the code) within about a second | `fec_bits` and `vch_fixed` high: the soft modem's receive options are off (`ysf.rx_bench_off`, or a build without `CONFIG_AIR_RX_ADAPT`). On a bench signal with a 127.3 Hz tone or DCS 023 they cut the corrected bits by about 80 %, and with DCS the FICH failures to 0; A/B with `radio ysf eq=off tone=off dcs=off` ([air-interface.md](../spec/air-interface.md) 6.1) |
+| Through a repeater that sends a CTCSS tone or DCS code under C4FM | heard; `ysf.rx_tone` shows the tone (`airx.dcs` the code) within about a second | `fec_bits` and `vch_fixed` high: the soft modem's receive options are off (`ysf.rx_bench_off`, or a build without `CONFIG_AIR_RX_ADAPT`). On a bench signal with a 127.3 Hz tone or DCS 023 they cut the corrected bits by about 80 %, and with DCS the FICH failures to 0; A/B with `radio ysf eq=off tone=off dcs=off` ([air-interface.md](../spec/air-interface.md) 6.2) |
 | Two DM-32UV radios side by side | different `ysf.rid` | the same: report it with both radios' `INFO_CHIP` UIDs |
 | Rooms on a node's channel: Tools > Rooms, OK on Node | `ysf.wx_asked` +1, then `ysf.wx_serial` +1 and the node's name on the page | no answer: the node heard nothing (our signal) or answered what we didn't parse (`ysf.data_frames` / the call layer's `wx_replies`) |
 | Rooms, then a room | the page of rooms; the node connects | the list cut short: a lost frame drops the reply, ask again |
 
 ### Tones and DCS under C4FM, bench signal (2026-11-28)
 
-The soft modem's receive options ([air-interface.md](../spec/air-interface.md) 6.1) on firmware `b6942a33`. A HackRF
+The soft modem's receive options ([air-interface.md](../spec/air-interface.md) 6.2) on firmware `b6942a33`. A HackRF
 a few meters away sent the same DN call (8.6 s of speech, 89 frames) with a CTCSS tone or a DCS code added to the
 C4FM. Each case ran with the options on, then with `radio ysf eq=off tone=off dcs=off`. Bits per frame are
 `ysf.fec_bits` / `ysf.frames`, the bits the FEC corrected. "Found" is the time from the start of the call until

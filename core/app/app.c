@@ -49,8 +49,11 @@
 
 #define START_TASK_PRIORITY	5
 // words: the radio core's set-up runs here at boot (radio_sm_init, 584 bytes of frame on an HR_C7000 radio, then the APRS
-// identity load or a DMR VFO's contact search down to the flash driver); 512 left that radio 88 bytes (make stack-check)
+// identity load or a DMR VFO's contact search down to the flash driver); 512 left that radio 88 bytes (make stack-check).
+// A board whose deepest start chain needs more (tools/stack_check.py) passes its own START_TASK_STACK
+#ifndef START_TASK_STACK
 #define START_TASK_STACK	640
+#endif
 #define HOUSEKEEPING_MS		100
 #define POWER_OFF_TX_MS		200	// after the PTT release, before the latch drops
 #define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)
@@ -99,6 +102,7 @@ static void startup_task(void *arg)
 	board_init();
 	board.display->init();
 	board.display->set_backlight(100);
+	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
 	storage_init();			// finishes a codeplug sector rewrite a power cut interrupted
 	bool written = false;		// a commit below wrote a new codeplug
@@ -117,6 +121,15 @@ static void startup_task(void *arg)
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
 	codeplug_init();
+	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a
+	// second pass would read levels chosen since as former ones. A pass that failed keeps the old count for a rerun
+	codeplug_migrate_t mig = codeplug_power_migrate(settings_power_levels_loaded());
+	if (mig == CODEPLUG_MIGRATE_FAILED) {
+		settings_power_levels_keep_loaded();
+	} else if (mig == CODEPLUG_MIGRATE_DONE && !settings_flush()) {
+		// The record stays dirty, so the periodic save retries the new count. Until it lands, a start reruns the
+		// migration, which leaves the bytes this pass wrote as they are
+	}
 	board.radio->init();
 	radio_core_start();
 	input_start();

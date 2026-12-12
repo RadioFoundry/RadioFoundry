@@ -70,6 +70,8 @@ typedef enum {
 	TXDENY_BENCH, TXDENY_TRUNK, TXDENY_AIR_NO_TX, TXDENY_AES_KEY,
 	TXDENY_AES_WAIT,	// AES: the MI reservation is not saved yet (dmrAesSeq_t)
 	TXDENY_NOT_DMR, TXDENY_DATA_ENCRYPTED,
+	TXDENY_MODEM_FAULT,	// the DMR modem chip stopped answering and is being restarted
+	TXDENY_MODEM_VERSION,	// air modes: the modem's software version is unsupported (board_t.modem_version_unsupported)
 	TXDENY_NO_CALLSIGN,	// YSF: no callsign set (Settings > My radio > YSF callsign)
 } tx_deny_t;
 
@@ -176,7 +178,7 @@ typedef struct {
 	uint32_t src, dst;
 	bool group;		// group call, else private
 	bool to_us;		// private call to our ID
-	bool encrypted;		// privacy service option, PI or a PI header
+	bool encrypted;		// privacy service option or a PI header
 	bool emergency;		// the emergency service option
 	bool pi_header;		// a PI header was heard (an MI-based scheme: we can't decrypt it)
 	char src_name[CODEPLUG_NAME_LEN + 1];	// codeplug contact, else the DMR ID database's text cut short, "" if unknown
@@ -234,6 +236,7 @@ typedef struct {
 	radio_dmr_call_t last;
 	uint32_t last_ms;	// hal_millis() of its last burst, 0 = none yet
 	uint32_t underruns;	// TX voice frames sent as silence (diagnostics)
+	bool tx_released;	// a DMR transmission whose PTT is up, running on to its superframe boundary
 } radio_dmr_view_t;
 #endif
 
@@ -464,6 +467,7 @@ typedef struct {
 
 #define RADIO_LED_GREEN		0x01u	// radio_view_t.leds
 #define RADIO_LED_RED		0x02u
+#define RADIO_LED_BLUE		0x04u	// CAP_LED_RGB
 
 typedef struct {
 	radio_state_t state;
@@ -485,6 +489,9 @@ typedef struct {
 	uint8_t power;		// effective board power level index
 	bool temporary;		// a temporary change (P7) is in effect on this channel
 	uint8_t temp;		// which settings are temporary changes: RADIO_TEMP_* bits (temporary == (temp != 0))
+	uint8_t split;		// talkaround or reverse for now (RADIO_SPLIT_*, radio-features.md 6.3): ch has the
+				// frequencies and tones in effect, the channel keeps its own; temporary is set with it
+	bool split_ok;		// a duplex channel: radio_req_split can change split
 	uint8_t squelch;	// 0 = open .. 9 = tight
 	bool monitor;		// squelch held open by the user
 	bool tone_ok;		// the RX tone or code is heard (debounced; true when the channel has no RX tone)
@@ -531,6 +538,7 @@ typedef struct {
 	bool vox_keyed;		// TX keyed by VOX
 	bool vox_on;		// VOX listens on this channel (the settings' vox, the channel, an FM channel)
 	bool rx_sleeping;	// battery save: the receiver is off for now
+	bool am_fault;		// the air band refused by the board (with am, below)
 	// Battery
 	uint8_t battery;	// radio_batt_t
 	uint8_t battery_pct;	// board.power->battery_pct(), 0 if unknown
@@ -542,9 +550,11 @@ typedef struct {
 	uint8_t volume_step;	// the stored step (0..RADIO_VOLUME_MAX); in force when volume_src is RVOL_SOFT
 	int8_t volume_override;	// the debug link's step in force over the knob (RVOL_OVERRIDE), -1 = none
 	int8_t volume_knob;	// where the volume knob is, 0..100 %, even when it isn't setting the volume; -1 = not read
+	int8_t volume_b;	// a second knob's position 0..100 % (side B, hal_power_t.volume_b), -1 = none
 	// Air band (CONFIG_AM_RX; docs/spec/airband-and-broadcast.md 3): the receiver demodulates AM on this channel or
 	// VFO frequency (an FM channel in 108-137 MHz on a radio that can); receive only. noise then holds the AM
-	// squelch's value from the RSSI (radio/radio_am.h)
+	// squelch's value from the RSSI (radio/radio_am.h). am_fault (above, in a padding hole): the frequency is in the
+	// air band but the board refused AM (no AM receiver on this unit, or not calibrated), so it is received in FM
 	bool am;
 	// Broadcast FM (CONFIG_BCAST_FM; airband-and-broadcast.md 4): an FM channel or the VFO in the broadcast
 	// receiver's range plays on that receiver; receive only. noise and rssi_dbm then come from it (radio_bcast.h).
@@ -558,6 +568,7 @@ typedef struct {
 #if CONFIG_DMR_ROAMING
 	radio_roam_view_t roam;
 #endif
+	bool tx_released;	// FM: PTT is up and the sub-audio tail runs
 #if CONFIG_P25
 	radio_p25_view_t p25;	// P25 conventional (docs/spec/p25.md 7): the call heard, the engine's transmit state
 #endif
@@ -585,6 +596,12 @@ typedef struct {
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
 #define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN <-> YSF (radio_req_mode)
 
+// view.split: on a duplex channel, a transmit and receive frequency other than the channel's, for now
+#define RADIO_SPLIT_OFF		0u	// the channel's own: through the repeater
+#define RADIO_SPLIT_TALKAROUND	1u	// transmit on the receive frequency, the FM TX tone the RX tone
+#define RADIO_SPLIT_REVERSE	2u	// the two frequencies and FM tones swapped
+#define RADIO_SPLIT_COUNT	3u
+
 // Which tone radio_req_tone sets
 #define RADIO_TONE_TX		0x01u
 #define RADIO_TONE_RX		0x02u
@@ -605,6 +622,20 @@ bool radio_get_satellite_pass_summary(uint8_t record_index, satellite_record_bri
 bool radio_get_satellite_oldest_tle_epoch(uint32_t *epoch);
 uint32_t radio_get_satellite_generation(void);
 #endif
+
+// The view as the screen shows it. After PTT release a DMR call still runs to the end of its superframe, up to about
+// half a second, and FM can send a roger beep and a sub-audio tail. The screen follows the key, so the radio does not
+// look stuck in TX; the LED still shows the RF
+static inline void radio_view_for_screen(radio_view_t *v)
+{
+#if CONFIG_DMR
+	if (v->state == RS_TX && v->ch.mode == RADIO_MODE_DMR && v->dmr.tx_released)
+		v->state = RS_IDLE;
+#endif
+	if (v->state == RS_TX && (v->tx_released || v->roger))
+		v->state = RS_IDLE;
+}
+
 // Just the view's state, for a caller short of stack (the view is some 0.7 KB)
 radio_state_t radio_get_state(void);
 // Just the view's zone index and position and the zone's size (0 while none is loaded), likewise. False while the
@@ -678,6 +709,9 @@ void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
+// Talkaround, reverse or the channel's own frequencies (RADIO_SPLIT_*), a temporary change on a duplex channel
+// (view.split_ok). Refused while transmitting
+void radio_req_split(uint8_t split);
 void radio_req_retune(void);			// tune again now, or after the transmission (the reference trim changed)
 void radio_req_reload(void);			// the settings' preferences changed (squelch, master power, DMR ID)
 // FM bandwidth and sub-audio. On a channel these are temporary changes (P7); in the VFO they change the VFO itself.

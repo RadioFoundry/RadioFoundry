@@ -65,11 +65,15 @@ typedef struct {
 	hrc6000_air_buf_t b;
 } __attribute__((may_alias)) air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
-// ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue
-// (a queue of bytes: the state starts at its first address aligned for it, or the first aligned access faults)
+// ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue and
+// last-header buffer (txq through last_hdr, unused while halted; air_close clears txq_head/txq_tail, and tx_begin
+// clears last_kind before last_hdr can be read; aligned for the state, or the first aligned access faults)
 #define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
-_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= sizeof(eng.txq),
-	       "the soft modem no longer fits the slot engine's TX queue");
+#define AIR_SM_SPAN	(offsetof(hrc6000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc6000_dmr_t, txq))
+_Static_assert(offsetof(hrc6000_dmr_t, last_hdr) > offsetof(hrc6000_dmr_t, txq),
+	       "last_hdr no longer follows txq in hrc6000_dmr_t");
+_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
+	       "the soft modem no longer fits the slot engine's TX state");
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
@@ -979,10 +983,10 @@ static void air_event(const air_event_t *ev, void *ctx)
 	}
 }
 
-// The FM copy's band on this board (stm32_hrc_baseband), NULL when its RF chip doesn't feed the flat discriminator
+// The FM copy as this board gives it (its band and rx_eq), NULL when its RF chip doesn't feed the flat discriminator
 static const hal_baseband_t *air_tap(void)
 {
-	return hooks != NULL && hooks->air_tap ? &stm32_hrc_baseband : NULL;
+	return hooks != NULL ? hooks->air_tap : NULL;
 }
 
 // The chip's description (the HR_C5000 has no physical layer receive), NULL before stm32_hrc_dmr_init
@@ -1106,7 +1110,7 @@ static void air_tx_abort(void)
 	}
 }
 
-static uint32_t air_now_us(void)
+uint32_t stm32_hrc_air_now_us(void)
 {
 	return now_us(NULL);
 }
@@ -1141,14 +1145,14 @@ static bool air_rx_counts(air_rx_counts_t *c)
 const hal_air_t stm32_hrc_air = {
 	.fit = air_fit, .open = air_open, .close = air_close, .rx_restart = air_rx_restart, .tx_begin = air_tx_begin,
 	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort,
-	.now_us = air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
+	.now_us = stm32_hrc_air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
 	.tx_chunk_syms = HRC6000_AIR_SYMS,
 	.tx_queue_depth = HRC6000_AIR_TXQ, .tx_lead_ms = HRC6000_AIR_TX_LEAD_MS, .time_accuracy_us = HRC6000_AIR_TIME_US,
 };
 
 // --- hal_baseband_t: the FM copy as the board's receive tap (hrc6000_air.c) ---
 
-static bool tap_start(void)
+bool stm32_hrc_tap_start(void)
 {
 	if (air_tap() == NULL || !active || air_on || hrc6000_dmr_is_transmitting(&eng)) {
 		return false;	// no copy on this board, not in DMR, or a session or a DMR transmission holds the chip
@@ -1168,12 +1172,12 @@ static bool tap_start(void)
 	return true;
 }
 
-static uint16_t tap_read(int16_t *buf, uint16_t max)
+uint16_t stm32_hrc_tap_read(int16_t *buf, uint16_t max)
 {
 	return air_on ? hrc6000_air_tap_read(AIR, buf, max) : 0;
 }
 
-static void tap_stop(void)
+void stm32_hrc_tap_stop(void)
 {
 	if (!air_on || !AIR->tap) {
 		return;
@@ -1191,18 +1195,11 @@ static void tap_stop(void)
 	}
 }
 
-static uint32_t tap_time(void)
+uint32_t stm32_hrc_tap_time(void)
 {
 	return air_on ? hrc6000_air_tap_time(AIR) : now_us(NULL);
 }
 
-// The HR_C6000's FM receive RAM in the copy set-up (modem-hrc6000.md 10.6); no transmit path from the MCU
-const hal_baseband_t stm32_hrc_baseband = {
-	.rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_channels = 1, .rx_lo_hz = HRC6000_AIR_COPY_LO_HZ,
-	.rx_hi_hz = HRC6000_AIR_COPY_HI_HZ, .rx_counts_per_khz = HRC6000_AIR_COPY_COUNTS_PER_KHZ, .rx_start = tap_start,
-	.rx_read = tap_read, .rx_stop = tap_stop, .tx_start = NULL, .tx_write = NULL, .tx_stop = NULL,
-	.now_us = air_now_us, .rx_time_us = tap_time,
-};
 
 hrc_t *stm32_hrc_copy_chip(void)
 {

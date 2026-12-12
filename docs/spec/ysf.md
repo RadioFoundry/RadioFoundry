@@ -18,7 +18,7 @@ State:
 |---|---|
 | Frame codec: sync, FICH, header and terminator channels, DCH, VCH (2, 3) | written, host tested |
 | Receive, the call layer, the engine (4, 5) | written, host tested: header and late entry, the DG-ID squelch |
-| Voice | through the DMR side's voice path to the vocoder the board hosts (`hal_vocoder_t`), as NXDN's (5.2) |
+| Voice | through the DMR side's voice path to the vocoder the board hosts (`hal_vocoder_t`), or to a baseband that plays the voice itself, as NXDN's (5) |
 | The radio core: mode, PTT, scan, dual watch, debug link, Home (5) | written, host tested |
 | The radio ID (6) | written, host tested |
 | Codeplug channels, the site's Codeplug Editor ([ysf-codeplug.md](ysf-codeplug.md)) | written, host tested |
@@ -201,6 +201,7 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 | Mode | `RADIO_MODE_YSF`, a channel's mode only: the board stays in its digital mode, its DMR stack stopped, as for P25 and NXDN. Offered where the board's air interface fits the profile (`radio_ysf_fits`) |
 | Channels | A stored channel of kind 103 runs in YSF with its own DG-IDs ([ysf-codeplug.md](ysf-codeplug.md)); the VFO and a channel in YSF for now take the RAM settings (DG-ID 0 both ways until the debug link sets others) |
 | Memory | The engine runs in P25's memory where P25's isn't lent to the vocoder, else in one block it shares with NXDN (`radio_air_mem.c`): one air mode runs at a time |
+| Voice | The DMR side's voice path, shared with NXDN (`radio_air_voice.c`, [air-interface.md](air-interface.md) 7.1): the vocoder the board hosts, or on a board whose baseband plays the voice (`CAP_MODEM_VOICE`) the modem's play and record hooks, with the speaker path opened while a call plays, as [nxdn.md](nxdn.md) 5 describes (`radioCoreTestAirModemVoice`) |
 | PTT | Refused without a callsign (`TXDENY_NO_CALLSIGN`, 5.2), without the vocoder (`TXDENY_NO_CODEC`), and where the provider can't transmit the profile |
 | Scan, dual watch | As NXDN: a stop holds on a call it would play. Dual watch pairs a YSF channel with any other mode's (FM, DMR, P25, NXDN, YSF): one receiver alternates, each look starts that channel's engine or the DMR stack and stops the other first, never two at once (`radioCoreTestAir`); a radio with a second receiver gives it the FM or DMR channel and alternates the main one only between two air channels |
 
@@ -254,8 +255,8 @@ channel written over CPS (opt-in), and a transmission decoded off air by the ben
 A repeater's chain can cut the upper band of the 4FSK (inter-symbol interference; captures of one repeater show no
 more of it than radios direct, [ysf-air.md](ysf-air.md) 10) and some repeaters send a CTCSS tone under C4FM, which
 other YSF radios ignore. A DCS code under C4FM is expected to be extremely rare and may not occur on the air at all
-([air-interface.md](air-interface.md) 6.1). YSF's profile asks a soft modem for its equalizer, tone notch and DCS remover
-(`AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS`, [air-interface.md](air-interface.md) 6.1), and the engine lends their memory
+([air-interface.md](air-interface.md) 6.2). YSF's profile asks a soft modem for its equalizer, tone notch and DCS remover
+(`AIR_RX_EQ | AIR_RX_TONE | AIR_RX_DCS`, [air-interface.md](air-interface.md) 6.2), and the engine lends their memory
 for its session. A board whose provider receives with its own demodulator ignores them.
 
 Measured on a commercial repeater: it sends its CTCSS tone (127.3 Hz) under the C4FM it repeats, also while set to FM
