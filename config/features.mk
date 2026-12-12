@@ -309,8 +309,10 @@ CONFIG_FAULT_TRACE ?= y
 CONFIG_NAND_STORAGE ?= n
 
 # APRS (core/aprs, docs/spec/aprs.md): our position sent by the beacon triggers, its settings and its page. The engine
-# only: it sends through the two backends below, and needs at least one. Transmit stays off until the user turns it on
-CONFIG_APRS ?= $(CONFIG_FM)
+# only: it sends through the two backends below, and needs at least one. Transmit stays off until the user turns it on.
+# On with FM where one of them can be: off by itself in a CONFIG_DMR=n build of a radio without AFSK (APRS_AFSK in
+# BOARD_NOT_WRITTEN). $(value) reads APRS_AFSK's setting without expanding its default, which depends on APRS
+CONFIG_APRS ?= $(if $(and $(filter y,$(CONFIG_FM)),$(or $(filter-out n,$(value CONFIG_APRS_AFSK)),$(filter y,$(CONFIG_DMR)))),y,n)
 # APRS on FM: position, status and message packets as AX.25 / 1200 baud AFSK through board.afsk, a KISS TNC on the host
 # port (needs APRS and FM). Off, APRS goes over DMR only and nothing of AX.25 is built
 CONFIG_APRS_AFSK ?= $(if $(and $(filter y,$(CONFIG_APRS)),$(filter y,$(CONFIG_FM))),y,n)
