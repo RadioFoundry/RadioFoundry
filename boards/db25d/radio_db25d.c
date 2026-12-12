@@ -364,16 +364,18 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone_in)
 static void audio(bool on);
 
 // A power level's PA drive (hardware-db25d.md, power levels): five levels from the calibration's two tables. Level 2
-// is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are fractions of the
-// low table's drive, level 3 is halfway between the tables. Draft values, to be set with a wattmeter
+// is the low table and level 4 the high one (the calibration page's table 0x045); levels 0 and 1 are parts of the
+// low table's drive per band, from a drive sweep: the VHF PA turns on far closer under the low table, level 3 is
+// halfway between the tables
 static bool level_plan(uint32_t hz, uint8_t power, db25d_tx_plan_t *p)
 {
-	static const uint8_t low_pct[3] = { 75, 87, 100 };
+	static const uint8_t low_pct[2][3] = { { 88, 94, 100 }, { 85, 92, 100 } };	// VHF, UHF
 	if (power >= 4u) {
 		return db25d_cal_tx_plan(hz, true, DB25D_TX_DRIVE_PCT, p);
 	}
 	if (power < 3u) {
-		return db25d_cal_tx_plan(hz, false, (uint8_t)(low_pct[power] * DB25D_TX_DRIVE_PCT / 100u), p);
+		uint8_t pct = low_pct[hz >= UHF_FROM_HZ ? 1 : 0][power];
+		return db25d_cal_tx_plan(hz, false, (uint8_t)(pct * DB25D_TX_DRIVE_PCT / 100u), p);
 	}
 	db25d_tx_plan_t high;
 	if (!db25d_cal_tx_plan(hz, false, DB25D_TX_DRIVE_PCT, p) || !db25d_cal_tx_plan(hz, true, DB25D_TX_DRIVE_PCT, &high)) {
