@@ -205,13 +205,13 @@ void usrp_net_poll(uint32_t now_ms, bool up)
 	if (hostlink_view.hotspot) {
 		unkey();	// hotspot mode owns the modem (usb-audio.md 6.5)
 	}
-	// The radio ended or refused the transmission itself (its TOT, a receive-only channel, the user's PTT taken over):
+	// The radio ended or refused the transmission itself (its TOT, a receive-only channel, a local PTT's release):
 	// unkey, so the host-transmit holds (radio/host_tx.h) don't outlive it. The peer's stream stays locked out until
-	// its keyup 0, as at the 180 s limit
+	// its keyup 0, as at the 180 s limit. usrp_since: key() stamps the clock itself, which can be after a caller's now
 	if (tx_on) {
 		if (hostlink_view.state == RS_TX) {
 			tx_seen_ms = now_ms;
-		} else if ((now_ms - tx_seen_ms) >= USRP_TX_LOST_MS) {
+		} else if (usrp_since(now_ms, tx_seen_ms) >= USRP_TX_LOST_MS) {
 			st.tx_lost++;
 			unkey();
 		}

@@ -27,7 +27,6 @@ runs on), no packages.
     usrp_adpcm_bridge.py --self-test     codec against the spec's vectors, then both directions over loopback
 """
 import argparse
-import fcntl
 import math
 import select
 import socket
@@ -125,12 +124,14 @@ def adpcm_samples(payload):
 
 
 def if_peer(ifname):
-    """The peer address of a point-to-point interface (the radio's end of PPP), None while it is down. Linux only"""
+    """The peer address of a point-to-point interface (the radio's end of PPP), None while it is down. Linux only:
+    fcntl is imported here, so tools/usrp_client.py, which imports this module for the codec, still runs on Windows"""
     try:
+        import fcntl
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             ifr = fcntl.ioctl(s.fileno(), 0x8917, struct.pack("16s24x", ifname.encode()))	# SIOCGIFDSTADDR
         return socket.inet_ntoa(ifr[20:24])
-    except OSError:
+    except (OSError, ImportError):
         return None
 
 

@@ -606,8 +606,13 @@ static bool isMic(const int16_t *p)
 	return true;
 }
 
-// Transmit audio from a host (ambeVoiceHostAudio): encoded as delivered, without the mic gain and with no encoder
-// options; the microphone's gain and options are back for the next transmission
+// The mic gate's answer (a beep on the speaker, which the mic hears): testHostAudio, testMicGate
+static bool gate;
+static bool gateOn(void) { return gate; }
+
+// Transmit audio from a host (ambeVoiceHostAudio): encoded as delivered, without the mic gain, with no encoder
+// options and past the mic gate (a beep isn't in the host's audio); the microphone's gain and options are back for the
+// next transmission
 static void testHostAudio(void)
 {
 	ambeVoiceInit(&audio, &cap_vocoder);
@@ -618,10 +623,14 @@ static void testHostAudio(void)
 	for (int i = 0; i < 160; i++)
 		mic[i] = (int16_t)((i & 1) ? 1000 : -1000);
 	ambeVoiceHostAudio(true);
+	ambeVoiceSetMicGate(gateOn);
+	gate = true;
 	ncap = 0;
 	src->begin(src->ctx);
 	block();
 	block();
+	gate = false;
+	ambeVoiceSetMicGate(NULL);
 	CHECK(ncap == 2, "two blocks encoded (%d)", ncap);
 	CHECK(cap_pcm[0][10] == -1000 && cap_pcm[0][11] == 1000 && cap_pcm[1][11] == 1000, "host audio as delivered (%d)",
 	      cap_pcm[0][11]);
@@ -814,8 +823,6 @@ static void testMicGain(void)
 
 // The mic gate (a beep on the speaker, which the mic hears): the gated block goes to the encoder as silence and is
 // counted; the mic's own figures still see the board's samples
-static bool gate;
-static bool gateOn(void) { return gate; }
 
 static void testMicGate(void)
 {

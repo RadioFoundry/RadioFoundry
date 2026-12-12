@@ -575,8 +575,9 @@ static void tx_block(const int16_t *mic)
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
 	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
-	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either
-	bool replaced = LOAD(test_signal);
+	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either. Nor a host's audio
+	// (ambeVoiceHostAudio): the speaker isn't in it, and it goes out as sent
+	bool replaced = LOAD(test_signal) || host;
 #if CONFIG_SIG_TONES
 	replaced = replaced || tone_active || tone_mute;
 #endif

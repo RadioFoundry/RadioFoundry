@@ -4,9 +4,8 @@
 // the radio runs only that transmission: the stream, the call stack and the transmitter, their housekeeping and the
 // watchdog, trunking (a grant) and an emergency in progress, and the display once a second. The keypad (PTT and knob
 // too), the ancillary services (APRS, satellite passes, DMR data) and the network services other than USRP wait for
-// the unkey: none has a
-// use while the host's stream is on the air, and on a radio whose stock codec takes most of each 20 ms frame their
-// passes added up to the idle task missing the hang check.
+// the unkey: none has a use while the host's stream is on the air, and on a radio whose stock codec takes most of each
+// 20 ms frame their passes added up to the idle task missing the hang check.
 #ifndef RADIO_HOST_TX_H
 #define RADIO_HOST_TX_H
 

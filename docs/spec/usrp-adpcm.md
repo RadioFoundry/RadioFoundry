@@ -204,7 +204,8 @@ the radio's transmit housekeeping (battery, TOT, beeps), the watchdog and the cr
 The holds follow the radio, not only the host: when the radio is keyed by the host but has not transmitted for 5 s
 (its TOT ended it, the channel is receive only, a local PTT already had the transmitter), the session unkeys
 (`usrp.tx_lost`) and the peer is locked out until its keyup 0, as at the 180 s limit. The keypad is not scanned while
-the host transmits but keeps its last state, so a key held when the host keyed is not released by the hold. An APRS
+the host transmits, except that a key held when the host keyed is scanned until it is released: the hold neither
+releases it nor keeps it held, so a local PTT's release ends its transmission and the session unkeys 5 s later. An APRS
 "after PTT" beacon does not follow a host transmission (only the user's PTT).
 
 **The level in is the level out.** A DMR frame from the host goes to the encoder exactly as sent

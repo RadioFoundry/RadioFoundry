@@ -143,11 +143,12 @@ static void input_task(void *arg)
 		int8_t ienc;
 		uint32_t inj_keys = take_injected(now, &ienc);
 		// While a host transmits (radio/host_tx.h) the keypad isn't scanned: the host keyed the radio and unkeys it, and
-		// the scan's cost goes to the codec. The keys stay as last scanned, so a key held at the key (a local PTT) is
-		// not released by the hold, and nothing new is pressed. The knob's steps meanwhile are dropped, the carried
-		// ones too, not saved up for the unkey
-		bool host_tx = radio_host_tx();
-		uint32_t keys = host_tx ? raw_keys : board.input->scan();
+		// the scan's cost goes to the codec. A key held when the host keyed is still scanned until it is released, so
+		// the hold neither releases it nor keeps it held: frozen, a local PTT kept the radio in TX after its release
+		// (the session's tx_lost never fired) and a held key repeated until the unkey. Nothing new is pressed once all
+		// are up. The knob's steps meanwhile are dropped, the carried ones too, not saved up for the unkey
+		bool host_tx = radio_host_tx() && (raw_keys == 0);
+		uint32_t keys = host_tx ? 0 : board.input->scan();
 		int8_t enc = board.input->encoder != NULL ? board.input->encoder() : 0;	// keypad-only radios have none
 		if (host_tx) {
 			enc = 0;
