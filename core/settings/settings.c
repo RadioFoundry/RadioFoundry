@@ -491,8 +491,11 @@ static void attach(uint32_t now_ms)
 
 void settings_poll(uint32_t now_ms)
 {
-	if (storage_claim_pending() && storage_claim()) {
-		attach(now_ms);
+	if (storage_claim_pending()) {
+		bool region = storage_region() == STORAGE_REGION_FOREIGN;	// not a range claim: the settings area is new
+		if (storage_claim() && region) {
+			attach(now_ms);
+		}
 	}
 	if (dirty && have_flash && !held && (now_ms - changed_ms) >= SETTINGS_SAVE_DELAY_MS) {
 		save_now();
