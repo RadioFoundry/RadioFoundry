@@ -267,7 +267,6 @@ static void read_flash(uint32_t addr, uint16_t len)
 		if (overlay) {
 			overlay_vfo(addr + off, c + h, n, vfo);
 		}
-		codeplug_bitmap_overlay(addr + off, c + h, n);	// the radio's view of the in-use bitmaps
 		send(c, h + n);
 		h = 0;
 	}

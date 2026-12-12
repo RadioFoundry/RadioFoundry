@@ -336,12 +336,6 @@ addresses from `openfw_eeprom` up stay physical, as RadioFoundry's tools send th
 image (a stock codeplug) can't be read raw through area 1 then. Only where the image lies above its own span, so the
 two ranges never meet.
 
-Reads through areas 1 and 2 present the in-use tables as the radio reads them (`codeplug_bitmap_overlay`): a channel
-bank's or the zone table's bitmap has a bit only where the record checks out, and an RX group list count that is
-erased (0xFF) or past 32 members reads 0. A codeplug edited on the radio from an erased image keeps 0xFF around the
-bits it set, which says every slot is in use; a tool that trusts the tables alone (qdmr) then decodes erased records and
-stops. The flash keeps its bytes; a write from the tool puts clean tables there.
-
 The rest of this section gives flash image addresses without the offset. For the STM32 family, add 0x20000 to get
 the address on the wire.
 

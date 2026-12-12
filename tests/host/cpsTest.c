@@ -223,7 +223,6 @@ static void populate(void)
 	for (unsigned i = 0; i < 0x200; i++) {
 		sim_flash_data[0x10000 + i] = (uint8_t)i;
 	}
-	memset(sim_flash_data + FL + 0x8D620u, 0, 76);	// the RX group list counts as a CPS writes them: none used
 	codeplug_init();
 }
 
@@ -756,37 +755,6 @@ static void test_bad_requests(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
-// A codeplug edited on the radio from an erased image: its bitmaps 0xFF around the bits it set. A CPS reads the
-// radio's view, a bit only where the record checks out; the flash keeps its bytes (qdmr gave up on the erased records)
-static void test_bitmap_overlay(void)
-{
-	uint8_t b[16], want[16], z[9];
-	memset(sim_flash_data + EE + 0x3780u, 0xFF, 16);		// channel bank 0's bitmap
-	memset(sim_flash_data + EE + 0x8010u, 0xFF, 9);		// the zone table's (68 slots)
-	codeplug_init();
-	memset(want, 0, sizeof(want));
-	for (uint16_t n = 1; n <= 128; n++) {
-		channel_t c;
-		if (codeplug_channel(n, &c)) {
-			want[(n - 1u) / 8u] |= (uint8_t)(1u << ((n - 1u) % 8u));
-		}
-	}
-	CHECK(want[0] != 0 && want[0] != 0xFF);				// some channels, not all
-	CHECK(read_block(1, EE + 0x3780u, 16, b) && memcmp(b, want, 16) == 0);
-	CHECK(read_block(2, 0x3780u, 16, b) && memcmp(b, want, 16) == 0);	// the EEPROM image the same
-	CHECK(read_block(1, EE + 0x8010u, 9, z) && z[0] == 0x01 && z[1] == 0 && z[8] == 0);	// the one zone, slot 0
-	uint8_t big[64];							// a read that starts before the bitmap
-	CHECK(read_block(1, EE + 0x3770u, 64, big) && memcmp(big + 0x10, want, 16) == 0);
-	CHECK(sim_flash_data[EE + 0x3780u] == 0xFF && sim_flash_data[EE + 0x8011u] == 0xFF);	// flash untouched
-	// RX group list counts: erased or past 32 members read as unused, a real count as it is
-	uint32_t lc = FL + 0x8D620u;
-	sim_flash_data[lc] = 3;
-	sim_flash_data[lc + 1] = 0xFF;
-	sim_flash_data[lc + 2] = 40;
-	CHECK(read_block(1, lc, 4, b) && b[0] == 3 && b[1] == 0 && b[2] == 0);
-	CHECK(sim_flash_data[lc + 1] == 0xFF);
-}
-
 // A board whose image lies high in the chip and whose PC tool addresses it from 0 (hal_flash_map_t.openfw_wire_image,
 // qdmr's open-firmware driver on such a radio): wire addresses below the image's span are image addresses, the rest
 // physical, as our own tools send them; the chip's first bytes are never written through the shim
@@ -841,7 +809,6 @@ int main(void)
 	test_stray_reboot();
 	test_foreign();
 	test_settings_area();
-	test_bitmap_overlay();
 	sim_flash_free();
 	test_no_map();
 	test_wire_image();
