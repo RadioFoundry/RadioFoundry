@@ -1346,7 +1346,9 @@ static bool tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
 	e->tr_emb_ok = false;
 	if (own) {
 		memcpy(lc, e->tr_emb_lc, sizeof(e->tr_emb_lc));
-		e->tr_emb_given = true;	// an alias or GPS block too: the tap delivers, so page 2 unchanged is stale
+		// An alias or GPS block too: the tap delivers, so page 2 unchanged is stale for the rest of the reception.
+		// A call whose tap voice LCs are then lost shows no caller until one arrives: better than a stale caller
+		e->tr_emb_given = true;
 	}
 	return own;
 }
@@ -1860,8 +1862,7 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	e->tr_wait = 0;
 	dmr_emb_rx_reset(&e->tr_emb);
 	e->tr_emb_ok = false;
-	e->tr_emb_given = false;
-	e->tr_named = false;
+	e->tr_named = false;	// tr_emb_given stays: it belongs to the reception (capture_if_fresh), not to this read
 	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}

@@ -400,7 +400,9 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   Page 2 stays the fallback for a superframe whose LC didn't complete (a fragment with errors, a lost burst). Once the
   tap gave the reception's LC, page 2 counts only when it changed since the capture, because an unchanged page 2 is the
   last call's LC. A talker alias or GPS block from the tap counts for this rule (the tap works), but as in page 2 only a
-  voice LC ends the look. Counters
+  voice LC ends the look. So a call whose tap voice LCs are lost after such a block shows no caller until the tap gives
+  one, rather than the last call's. The rule holds for the whole reception, also when the tap read restarts inside
+  it. Counters
   `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice indexes the tap corrected), diagnostics line `emb fix cv i
   n`. The same line counts the voice bursts delivered with a CRC error (`cv`, debug link `modem.crc_voice`; `crc`
   counts every kind) and gives the last one's voice index and voice bursts since its reception started.

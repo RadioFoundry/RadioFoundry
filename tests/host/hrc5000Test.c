@@ -1262,8 +1262,11 @@ static void two_page2(int ts, uint32_t sf, int k, uint8_t lc[9])
 	}
 }
 
-// The next two_slots run only: the superframe of the tapped call whose C fragment has bit errors (-1 none)
+// The next two_slots run only: the superframe of the tapped call whose C fragment has bit errors (-1 none), steps
+// whose call bursts are lost (the call goes on: its burst count moves on), and the step of a second report
+// (late_flag's, 0 none)
 static int two_tap_bad = -1;
+static int two_gap_from, two_gap_to, two_gap_ts, two_report2, two_report2_lc;
 
 // The receive tap's 48-bit field for burst n of the call on ts: A's BS voice sync, B-E's EMB (color code 1) around a
 // fragment of the call's embedded LC (or alias block), F's EMB around a null fragment (ETSI TS 102 361-1 9.1.2, B.2.1)
@@ -1361,6 +1364,10 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 		// The port: this tick's call burst, else what the idle slot leaves (no frame that checks)
 		uint32_t t = eng.tick + 1u;
 		int vts = two_voice(c1, 1, k, t) ? 1 : two_voice(c2, 2, k, t) ? 2 : 0;
+		if (vts != 0 && vts == two_gap_ts && k >= two_gap_from && k < two_gap_to) {
+			n_burst[vts]++;
+			vts = 0;
+		}
 		f_ts = vts != 0 && n_burst[vts] % 6u == 5u ? vts : 0;
 		if (vts != 0) {
 			if (o->tap) {
@@ -1401,7 +1408,10 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 			flags = 0x08;
 			rd[0][0x51] = 0x12;
 			two_lc(two_report(c1, 1, k, t) ? 1 : 2, rd[2]);
-		} else if (k == c1->late_at || k == c2->late_at) {
+		} else if (two_report2 > 0 && k == two_report2 && two_report2_lc != 0) {
+			two_lc(two_report2_lc, rd[2]);	// a late entry report: the chip has this call's LC by then
+			flags = 0x10;
+		} else if (k == c1->late_at || k == c2->late_at || (two_report2 > 0 && k == two_report2)) {
 			flags = o->late_flag != 0 ? o->late_flag : 0x10;
 		}
 		if (flags != 0) {
@@ -1473,6 +1483,7 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 	res.new_rx = two_lc_from > 0 ? (uint16_t)(eng.st.lc_cap_seq - cap_from) : 0;
 	two_relock_at = two_relock_back = two_forget_at = two_lc_from = 0;
 	two_tap_bad = -1;
+	two_gap_from = two_gap_to = two_gap_ts = two_report2 = two_report2_lc = 0;
 	two_relock_ts = 2;
 	two_relock_forget = true;
 	return res;
@@ -1746,9 +1757,33 @@ static void test_two_slots(void)
 	const two_opts_t p2alias = { 0, 0, 0, 2, 0, 2, false, 0, 0, -1, true, 0x04 };
 	r = two_slots(&none, &ts2d, 240, &p2alias);
 	TWO_CHECK("no header, tap alias blocks", r, r.lc_new[2] == 0 && r.lc_own[2] > 0 && r.alias[2] > 0);
+	// ... and a late entry report after the first alias block, page 2 then holding the call's LC: the post-access read
+	// keeps it and the next burst has it, not the tap's next superframe 6 bursts on (an alias block from the tap
+	// doesn't end the look)
+	two_report2 = 50;
+	two_report2_lc = 2;
+	two_lc_from = 50;
+	r = two_slots(&none, &ts2d, 240, &p2alias);
+	TWO_CHECK("no header, tap alias block, then a late entry", r, r.lc_new[2] == 0 && r.lc_first[2] <= 2);
 	two_tap_bad = 2;
 	r = two_slots(&none, &ts2d, 240, &p2alias);
 	TWO_CHECK("no header, tap alias blocks, a tap LC lost", r, r.lc_new[2] == 0 && r.lc_own[2] > 0);
+	// The read restarted inside one reception: hearing both slots (a hotspot), TS2's call joined at D loses 6 bursts,
+	// the read ends, and an information report starts it again on TS1's call with the reception going on. The tap
+	// gave the reception an LC before, so page 2 unchanged (the last call's LC) isn't TS1's by count, a TS1 tap LC
+	// lost too
+	two_opts_t p2hear = p2old;
+	p2hear.lock_ts = 0;
+	two_call_t hear1 = { 0, 0, -1, 30, 230, 0 };
+	two_call_t hear2 = { 0, 0, 31, 30, 230, 3 };
+	two_gap_ts = 2;
+	two_gap_from = 61;
+	two_gap_to = 73;
+	two_report2 = 72;
+	two_tap_bad = 4;
+	r = two_slots(&hear1, &hear2, 240, &p2hear);
+	TWO_CHECK("tap read restarted in one reception", r, eng.st.tr_calls == 2 && eng.st.lc_cap_seq == 1);
+	TWO_CHECK("tap read restarted in one reception", r, r.lc_new[1] == 0 && r.lc_new[2] == 0 && r.lc_own[1] > 0);
 }
 
 // A BS-framed direct call (a simplex hotspot), heard in the hunt's BS dwell: the chip reports the header, the voice
