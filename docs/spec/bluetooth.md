@@ -157,9 +157,10 @@ The path's switches (`AT+AUDIO`, `AT+SPKEN`, `AT+MICEN`) go while audio is live:
 microphone hears of the path too (`bt_at_mic_audio`): the BT01 turns its speaker amplifier on with 5B 01 while received
 audio goes to it, 5B 00 after (section 8), as a stock radio does with `AT+SPKEN`.
 
-AT-D578UV: chip 1's GPIO7 sends the received audio to the module; without Radio speaker too the receive audio gate is
-off and the radio's speaker stays off, as the stock firmware's Bluetooth mode. The module's microphone is on the
-microphone line, so transmit needs no switch on the radio's side (`d578uv_bt_route`).
+A board whose received audio can be switched to the module sends it there while the path is live; without Radio
+speaker too its own speaker stays off, as a stock radio's Bluetooth mode. Where the module's microphone shares the
+radio's microphone line, transmit needs no switch on the radio's side. Which radios have the path:
+[feature matrix](../feature-matrix.md) (`bt_audio`).
 
 ## 6. Host link (`CONFIG_BT_HOSTLINK`)
 
@@ -284,7 +285,7 @@ frames.
 | `7A ver page kind flags part count(2) index(2) label(26) value(27)`, 64 bytes | radio | What the mic asked for, one frame a row, in the state frame's place: kind 0 a row (Recent: the station and when; Messages: the sender and when; Net: a line in label), 1 part `part` of a message's text (label then value, 53 bytes a part, count the parts), 2 nothing there. count is the page's rows; flags `01` new (unread, or a call to this radio), `02` this radio's own (sent, or a call it made) |
 | `79 04 op ...`, 23 bytes | mic | Page 4, the radio's own menus as its screen has them, so the mic's menu is the radio's: op 3 `scr arg(2)` opens a screen (`FF 00 00`: the main menu) from its first row; op 0 `index(2)` its rows from index; op 4 `index(2)` OK on that row, as on the radio. The radio's own screen stays as it was: the screen is put on its UI stack for a moment, read or picked, and taken off before anything is drawn. A screen that isn't a list (typing a text, the key PIN) stays open on the radio, where it is finished |
 | `7A ... page 4 ...`, 64 bytes | radio | kind 3 a screen's head: index its number, count its arg, part the parts of the text above its rows (sent next as kind 1), label its title, flags `20` Settings (the mic shows its own copy of them, 77 / 78); the main menu's head has in value whose it is, `<the chip's ID, hashed, 8 hex> <the build>`, so the mic keeps each radio's menus apart and knows a new firmware. Kind 0 its rows (flags `04` not available now, `08` a line of text, `10` a warning). After op 4 first kind 4, part where it went: 0 stayed (its rows again), 1 a screen opened (index / count, its head and rows follow), 2 back, 3 home, 4 open on the radio (label its name) |
-| `7B level`, 23 bytes | mic | Its own volume, 0 off or 1-10, at the hello and on each change. Answer `03 7B`. While received audio goes to the mic alone (section 5) the radio's level follows it, where the board can (the AT-D578UV: its level device, 1-10 onto 3-32); the knobs again once the path goes. A new link starts on the knobs until its mic says (an older mic never does) |
+| `7B level`, 23 bytes | mic | Its own volume, 0 off or 1-10, at the hello and on each change. Answer `03 7B`. While received audio goes to the mic alone (section 5) the radio's level follows it, where the board can (a level device: 1-10 onto its own range); the knobs again once the path goes. A new link starts on the knobs until its mic says (an older mic never does) |
 
 The radio's frames are filled by the UI task (`core/ui/ui_bt01_rf.c`) and handed to the module's driver
 (`hal_bt_t.mic_rf_frame`, `bt_mic_rf_frame`): one slot, the latest wins, sent between the BT01's own payloads. The

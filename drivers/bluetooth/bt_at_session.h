@@ -16,8 +16,8 @@
 //             front of it). No line: the hello, then the probe once more. Still none: the supply goes off for
 //             BT_AT_CUT_MS and on again, and after BT_AT_BOOT_MS the probe and the hello run once more (a module that
 //             went deaf answers only after a restart). Still none: absent, for good (a model without the module)
-//   hello     the APRS board stays silent until it gets BT_AT_BOARD_HELLO (measured on an AT-D578UVIII Plus, board
-//             V106: nothing at any rate before it, then an ACK byte and +READY). Sent BT_AT_HELLOS times
+//   hello     the APRS board stays silent until it gets BT_AT_BOARD_HELLO (measured on an APRS+BT board, V1.06:
+//             nothing at any rate before it, then an ACK byte and +READY). Sent BT_AT_HELLOS times
 //             BT_AT_HELLO_MS apart; its +READY within BT_AT_BOOT_MS is the board, so the set-up starts with AT+BTON
 //   set-up    with the user's setting on: AT+BTON first when the APRS board is there (it switches the module on
 //             itself), then the module's own set-up (bt_at_setup_steps); each command waits for its reply and is

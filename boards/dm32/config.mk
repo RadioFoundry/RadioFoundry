@@ -42,8 +42,11 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
 BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
-BOARD_NOT_WRITTEN += BT_HOSTLINK	# no Bluetooth serial link is given as the host link's second port
-BOARD_NOT_WRITTEN += BT_AUDIO	# no hands-free audio path is switched to a Bluetooth module
+BOARD_UNSUPPORTED += BT	# no Bluetooth module (none fitted on the radios checked)
+BOARD_UNSUPPORTED += BT_AUDIO	# no Bluetooth module (none fitted on the radios checked)
+BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module (none fitted on the radios checked)
+BOARD_UNSUPPORTED += BT01	# no Bluetooth module (none fitted on the radios checked)
+BOARD_UNSUPPORTED += BT01_RF	# no Bluetooth module (none fitted on the radios checked)
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # Bench knobs, both on the classic RF section: DM32_DMR_AF_RX_GAIN (radio_dm32.c: the modem's AF receive gain, RF_MODE
 # bits 23:16, 0-255) and DM32_DMR_AF_LEVEL (the FD6818's AF level into the modem in DMR, 0x48 bits 3:0, 0-15; the

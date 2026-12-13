@@ -26,6 +26,8 @@ BOARD_UNSUPPORTED += GPS	# no GPS receiver, and no room inside for one (owner, 2
 BOARD_UNSUPPORTED += BT	# no Bluetooth module: the SoC's UARTs are unused (docs/spec/hardware-dm1801pro.md 4)
 BOARD_UNSUPPORTED += BT_AUDIO	# no Bluetooth module
 BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module
+BOARD_UNSUPPORTED += BT01	# no Bluetooth module
+BOARD_UNSUPPORTED += BT01_RF	# no Bluetooth module
 BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's
 # maximal configuration too

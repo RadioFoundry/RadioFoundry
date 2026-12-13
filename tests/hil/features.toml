@@ -263,8 +263,15 @@ source = ["drivers/bluetooth/bt_at_stream.h", "drivers/bluetooth/bt_at_dev.c", "
 
 [feature.bt01]
 switch = "BT01"
+hardware = "a Bluetooth module (the BT01 speaker microphone pairs with it)"
 spec = "docs/spec/bluetooth.md"
-source = ["drivers/accessory/bt01.h", "drivers/bluetooth/bt_at_dev.c"]
+source = ["drivers/accessory/bt01.h", "drivers/bluetooth/bt_at_mic_bt01.c", "drivers/bluetooth/bt_at_dev.c"]
+
+[feature.bt01_rf]
+switch = "BT01_RF"
+hardware = "a Bluetooth module (the BT01 speaker microphone pairs with it)"
+spec = "docs/spec/bluetooth.md"
+source = ["drivers/accessory/bt01_rf.h", "drivers/bluetooth/bt_at_mic_bt01.c", "core/ui/ui_bt01_rf.c"]
 
 [feature.gps]
 switch = "GPS"

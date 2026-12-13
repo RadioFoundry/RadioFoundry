@@ -88,10 +88,11 @@ is `tools/bringup.py list --radio <id>`.
 | `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | fail | fail | partial, needs re-run |
 | `signaling_tones` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded |
 | `vibrate` | off | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | off | ✕ | ✕ |
-| `bt_ptt` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | pass, needs re-run | ✕ |
-| `bt_audio` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | not written | ✕ |
-| `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | ✕ |
-| `bt01` | off | off | off | off | off | off | off | off | not recorded | off |
+| `bt_ptt` | ✕ | ✕ | ✕ | off | ✕ | ✕ | off | off | pass | ✕ |
+| `bt_audio` | ✕ | ✕ | ✕ | not written | ✕ | ✕ | not written | off | not recorded | ✕ |
+| `bt_hostlink` | ✕ | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | ✕ |
+| `bt01` | ✕ | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | ✕ |
+| `bt01_rf` | ✕ | ✕ | ✕ | off | ✕ | ✕ | off | off | off | ✕ |
 | `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial | ✕ |
 | `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded |
 | `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ |
@@ -290,11 +291,11 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `SPEAKER_SELECT` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `BATTERY_SAVE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ? | ✕ | ✕ |
-| `BT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ |
-| `BT_AUDIO` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ● | ✕ |
-| `BT_HOSTLINK` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ○ | ✕ |
-| `BT01` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ● | ○ |
-| `BT01_RF` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ● | ○ |
+| `BT` | ✕ | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ |
+| `BT_AUDIO` | ✕ | ✕ | ✕ | … | ✕ | ✕ | … | ? | ● | ✕ |
+| `BT_HOSTLINK` | ✕ | ✕ | ✕ | … | ✕ | ✕ | … | ? | ○ | ✕ |
+| `BT01` | ✕ | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ |
+| `BT01_RF` | ✕ | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ○ | ✕ |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ |
 | `AUDIO_PROBE` | … | ○ | … | … | … | ○ | ○ | … | … | … |
 | `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
