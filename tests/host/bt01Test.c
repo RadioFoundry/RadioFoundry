@@ -94,7 +94,8 @@ static void test_session(void)
 	CHECK(next(&m, 0) == 0);
 	v_frame(&m, 1, 0, 1);
 	CHECK(m.linked && m.checked && m.ptt && is_ack(&m, 0x56, 0));	// linked before the radio started; no TX yet
-	CHECK(next(&m, 1000) == 16 && out[0] == 0x5A);	// the PTT change: status
+	CHECK(next(&m, 1000) == 3 && out[0] == 0x5B && out[1] == 0);	// linked again: the speaker as it is now first
+	CHECK(next(&m, 1000 + BT01_PUSH_GAP_MS) == 16 && out[0] == 0x5A);	// then the PTT change: status
 	uint8_t a5a[3] = { 0x03, 0x5A, 0x00 };
 	pl(&m, a5a, 3);
 	v_frame(&m, 0, 0, 0);
@@ -135,12 +136,12 @@ static void test_session(void)
 	CHECK(is_ack(&m, 0x08, 0));
 	CHECK(m.acts == 1 && m.act.id == 0x08 && m.act.what == 0x3F && m.act.p1 == 1);
 	uint8_t val = 0xFF;
-	CHECK(bt01_setting(&m.act, &val, 5) == HAL_BT_MIC_SET_NONE);
+	CHECK(bt01_setting(&m.act, &val, 5, 0) == HAL_BT_MIC_SET_NONE);
 	// a zone pick as the microphone sends it: selector, value, then bytes the radio ignores
 	const bt01_act_t zone = { 0x08, 0x39, 0x07, 0x88 }, light = { 0x08, 0x0C, 0x03, 0 }, dark = { 0x08, 0x0C, 5, 0 };
-	CHECK(bt01_setting(&zone, &val, 5) == HAL_BT_MIC_SET_ZONE && val == 7);
-	CHECK(bt01_setting(&light, &val, 5) == HAL_BT_MIC_SET_BACKLIGHT && val == 3);
-	CHECK(bt01_setting(&dark, &val, 5) == HAL_BT_MIC_SET_NONE);
+	CHECK(bt01_setting(&zone, &val, 5, 0) == HAL_BT_MIC_SET_ZONE && val == 7);
+	CHECK(bt01_setting(&light, &val, 5, 0) == HAL_BT_MIC_SET_BACKLIGHT && val == 3);
+	CHECK(bt01_setting(&dark, &val, 5, 0) == HAL_BT_MIC_SET_NONE);
 	uint8_t w[145] = { 0x57, 0x3C, 0x01 };
 	pl(&m, w, sizeof(w));
 	CHECK(is_ack(&m, 0x57, 0x3C));		// W comes back with its type
@@ -168,7 +169,7 @@ static void test_blocks(void)
 	CHECK(next(&m, 0) == 0);		// no pushes before COM CHECK END
 	rq[1] = 0x09;
 	pl(&m, rq, 2);
-	CHECK(next(&m, 0) == 2u + 0x9Cu + 1u);
+	CHECK(next(&m, 0) == 2u + 0xA0u + 1u && out[2 + 63] == BT01_SIDE_P1 && out[2 + 70] == BT01_MIC_LEVEL);	// 163 bytes, as stock
 	rq[1] = 0x03;				// only 04 sel
 	pl(&m, rq, 2);
 	CHECK(next(&m, 0) == 3 && out[0] == 0x04 && out[1] == 0x03 && out[2] == 0x07);
@@ -333,11 +334,17 @@ static void test_zone_list(void)
 	pl(&m, up, 6);
 	CHECK(next(&m, 0) == 0 && m.acts == 1);
 	uint8_t val = 0xFF;
-	CHECK(bt01_setting(&m.act, &val, 5) == HAL_BT_MIC_SET_CHANNEL && val == 1);
+	CHECK(bt01_setting(&m.act, &val, 5, 0) == HAL_BT_MIC_SET_CHANNEL && val == 1);
 	const bt01_act_t wrap_up = { 0x04, 0x2C, 5, 1 }, wrap_down = { 0x04, 0x2D, 0xF9, 0 };
-	CHECK(bt01_setting(&wrap_up, &val, 5) == HAL_BT_MIC_SET_CHANNEL && val == 0);
-	CHECK(bt01_setting(&wrap_down, &val, 5) == HAL_BT_MIC_SET_CHANNEL && val == 4);
-	CHECK(bt01_setting(&wrap_down, &val, 0) == HAL_BT_MIC_SET_NONE);	// the VFO: no zone to step
+	CHECK(bt01_setting(&wrap_up, &val, 5, 0) == HAL_BT_MIC_SET_CHANNEL && val == 0);
+	CHECK(bt01_setting(&wrap_down, &val, 5, 0) == HAL_BT_MIC_SET_CHANNEL && val == 4);
+	CHECK(bt01_setting(&wrap_down, &val, 0, 0) == HAL_BT_MIC_SET_NONE);	// the VFO: no zone to step
+	// on a channel: one step from the radio's own place, whatever the microphone asked (its copy may be wrong)
+	const bt01_act_t asks0_up = { 0x04, 0x2C, 0, 1 }, asks0_down = { 0x04, 0x2C, 0, 0 };
+	CHECK(bt01_setting(&asks0_up, &val, 5, 3) == HAL_BT_MIC_SET_CHANNEL && val == 3);
+	CHECK(bt01_setting(&asks0_down, &val, 5, 3) == HAL_BT_MIC_SET_CHANNEL && val == 1);
+	CHECK(bt01_setting(&asks0_up, &val, 5, 5) == HAL_BT_MIC_SET_CHANNEL && val == 0);
+	CHECK(bt01_setting(&asks0_down, &val, 5, 1) == HAL_BT_MIC_SET_CHANNEL && val == 4);
 	// a plain 0x2C read still answers at once
 	const uint8_t rd[6] = { 0x04, 0x2C, 0x07, 0x00, 0x00, 0x00 };
 	pl(&m, rd, 6);
@@ -455,6 +462,17 @@ static void test_speaker(void)
 	CHECK(next(&m, 5000 + BT01_PUSH_GAP_MS) != 0 && out[0] != 0x5B);
 	bt01_speaker(&m, false);
 	CHECK(next(&m, 5000 + BT01_PUSH_GAP_MS) == 3 && out[0] == 0x5B && out[1] == 0);
+	// a reception longer than the link's timeout (the mic sent nothing meanwhile) that ends before the mic is heard
+	// again: the end goes out on the link back, else the mic's RX lamp and speaker stay on
+	bt01_speaker(&m, true);
+	CHECK(next(&m, 6000) == 3 && out[0] == 0x5B && out[1] == 1);
+	bt01_down(&m);
+	bt01_speaker(&m, false);			// not linked: owed
+	CHECK(next(&m, 7000) == 0);
+	const uint8_t ka = 0x61;
+	pl(&m, &ka, 1);
+	CHECK(is_ack(&m, 0x61, 0));
+	CHECK(next(&m, 8000) == 3 && out[0] == 0x5B && out[1] == 0);
 }
 
 // The clock (04 51) in local time, the GPS page (04 52) and the status's GPS bits from the radio's fix
@@ -579,7 +597,7 @@ static void test_power(void)
 	pl(&m, off, sizeof(off));
 	CHECK(is_ack(&m, 0x63, 0));
 	uint8_t value = 0;
-	CHECK(bt01_setting(&m.act, &value, view.zone_size) == HAL_BT_MIC_POWER_OFF && value == 1u);
+	CHECK(bt01_setting(&m.act, &value, view.zone_size, view.pos) == HAL_BT_MIC_POWER_OFF && value == 1u);
 	m.acts = 0;
 	static const uint8_t not_off[] = { 0x63, 0x00 };
 	pl(&m, not_off, sizeof(not_off));
