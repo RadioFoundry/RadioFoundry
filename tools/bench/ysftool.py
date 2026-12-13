@@ -97,6 +97,7 @@ def selftest():
         out = stats["vw_out"] if kind == "vw" else stats["voice_out"]
         ok = call is not None and call["src"] == "N0CALL" and call["dgid"] == 12 and call["src_id"] == "K7Q2Z" and \
             call["dt"] == dt and out >= 80 and stats["call"]["fich_fail"] == 0 and stats["call"]["fec_bits"] == 0 and \
+            stats["vw_bad_pitch"] == 0 and \
             call["pos"] == (pos is not None) and (pos is None or (abs(call["lat"] - pos[0]) < 1e-6 and
                                                                 abs(call["lon"] - pos[1]) < 1e-6))
         if not ok:

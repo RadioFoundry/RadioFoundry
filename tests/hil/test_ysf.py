@@ -37,8 +37,9 @@ bench transmits, the radio only receives): the VFO on --ysf-mhz in YSF hearing e
 call ysftool.py gen writes from the firmware's own code: --callsign as the caller, DG-ID TEST_DGID, RX_VOICE_FRAMES
 voice frames. [dn] DN, [vw] VW, [vd1] V/D mode 1 (received only, ysf.md 3.6), [dn_pos] DN with the position POS.
 The radio must count one call from the callsign with that DG-ID, play it, and take the voice frames on its path
-(DN and V/D mode 1: the DMR side's, `ysf.voice`; VW: the full-rate one, `ysf.vw`) with no bad frames, and with
-[dn_pos] show the position (`ysf.gps_lat`, `ysf.gps_lon`).
+(DN and V/D mode 1: the DMR side's, `ysf.voice`; VW: the full-rate one, `ysf.vw`) with no bad frames (VW: none
+concealed either, as every frame the bench sends has a valid pitch code), and with [dn_pos] show the position
+(`ysf.gps_lat`, `ysf.gps_lon`).
 """
 import contextlib
 import os
