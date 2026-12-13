@@ -7,7 +7,6 @@
 #include "hrc5000.h"
 #include "hal_dmr_modem.h"
 #if !defined(CONFIG_DMR) || CONFIG_DMR
-#include "dmr/ambe/ambeFec.h"
 #define HRC5000_TICK_RX	1	// received voice read at the ticks (4.9); the AMBE code is only built with DMR
 #else
 #define HRC5000_TICK_RX	0
@@ -135,20 +134,9 @@ static bool dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
 // The voice RAM (32 bytes, a longer read wraps) holds a received burst as its three 72-bit AMBE+2 air frames
 // (hardware-md380.md 4.8), once the decoder runs (rx_decode). The port changes at every tick, the other slot's
 // included, so the C0 words say which reads are a call's bursts
-static int rx_voice_read(hrc_t *dev, uint8_t out[27])
+static bool rx_voice_read(hrc_t *dev, uint8_t out[27])
 {
-	if (dev->bus->voice == NULL || !dev->bus->voice(dev->bus->ctx, false, out, 27)) {
-		return -1;
-	}
-	int good = 0;
-	for (int f = 0; f < 3; f++) {
-		uint32_t c[4];
-		uint16_t data;
-		ambeDeinterleave(out + 9 * f, c);
-		int err = ambeGolay24Decode(c[0], &data);
-		good += err >= 0 && err <= 1;
-	}
-	return good;
+	return dev->bus->voice != NULL && dev->bus->voice(dev->bus->ctx, false, out, 27);
 }
 
 // The CPU controls the vocoder (0x06 bit 0), so the decoder runs only when started: without it the voice RAM never

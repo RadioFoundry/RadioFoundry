@@ -96,6 +96,14 @@ def _need_aprs(radio):
         skip("not_built", "built without CONFIG_APRS")
 
 
+def _rx_on(radio):
+    """Wait for APRS receive to run; when it doesn't, say whether its start failed."""
+    try:
+        radio.wait_for(lambda v: v.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+    except AssertionError:
+        raise AssertionError(f"APRS receiver off: aprs.rx_start_fails={_n(_aprs(radio), 'aprs.rx_start_fails')}")
+
+
 def _aprs(radio):
     v = radio.view(["aprs"])
     v.update(radio.view(["aprs_set"]))
@@ -449,6 +457,29 @@ def test_aprs_on_air_status(radio, sdr_bench, aprs_air):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+def test_aprs_on_air_beep(radio, sdr_bench, aprs_air):
+    """A key beep that starts and ends while the tones play doesn't cut the frame. The beep's end turned the prompt
+    FIFO's playback off on boards whose speaker PCM sets it directly, and the rest of the frame went out without tones.
+    A status at the longest the firmware sends (APRS_STATUS_MAX) keeps the tones on for about 0.7 s."""
+    text = "RadioFoundry HIL beep test 0123456789ABC"
+    assert len(text) == 40      # APRS_STATUS_MAX
+
+    def send():
+        radio.link.aprs_status(text)
+        radio.wait_for(lambda x: x.get("aprs.rf_active") == "1", timeout=12, interval=0.02, sections=("aprs",),
+                       what="APRS keyed")
+        time.sleep(0.15)        # into the TX delay's flags: the beep ends before the last of the tones
+        radio.link.beep("key")
+    f = send_and_capture(radio, sdr_bench, aprs_air, send)
+    assert f["info"] == ">" + text, f
+    check_tones(f)
+
+
+@pytest.mark.feature("aprs")
+@pytest.mark.feature("aprs_afsk")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
 def test_aprs_on_air_message(radio, sdr_bench, aprs_air):
     """A message with a message number; then its two retries (no ack can come back to the DM-1701)."""
     to, text = f"{aprs_air.call}-1", "RadioFoundry HIL message test"
@@ -626,7 +657,7 @@ def _rx_on_air(radio, sdr_bench, pytestconfig, mute=False):
         if mute:
             s.set("mute", 1)
             radio.wait_for(lambda v: v.get("set.aprs_mute") == "1", sections=("aprs_set",), what="APRS audio muted")
-        radio.wait_for(lambda v: v.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+        _rx_on(radio)
         v0 = _aprs(radio)
         with sdr_bench.lease():
             done = sdr_bench.fm_transmit(mhz, program, dev_hz=3000, lead_s=0.1, tail_s=0.1)
@@ -689,22 +720,24 @@ def test_aprs_rx_third_party_message(radio, sdr_bench, pytestconfig):
     radio.go_home()
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
-    own = _aprs(radio).get("aprs.call")
-    if not own:
-        skip("state", "the radio has no APRS callsign")
-    inner = f"{call.upper()}-12"
-    if inner == own:
-        skip("state", f"the radio's own call is {own}, the test's inner sender")
-    gate = next(c for c in (f"{call.upper()}-{n}" for n in BENCH_RX_SSIDS) if c != own)
-    text = f"RadioFoundry HIL third party {int(time.time()) % 100000}"     # new each run: not the inbox's last one
-    info = f"}}{inner}>APZTST,TCPIP,{gate}*::{own:<9}:{text}"
-    src, program = bench_frame(call, own, info)
     L = radio.link
     with radio.vfo_session(), aprs_session(radio) as s:
         L.vfo_set(hz)
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO")
         s.rx_setup(hz)
-        radio.wait_for(lambda v: v.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+        # the addressee: --callsign as the radio's RAM-only test call (the session clears it at both ends), so the
+        # test needs no callsign saved on the radio; the radio doesn't transmit, so the call is never keyed
+        L.aprs_test_call(call)
+        own = radio.wait_for(lambda v: v.get("aprs.call", "").startswith(call.upper()), sections=("aprs",),
+                             what="the test call")["aprs.call"]
+        inner = f"{call.upper()}-12"
+        if inner == own:
+            skip("state", f"the radio's own call is {own}, the test's inner sender")
+        gate = next(c for c in (f"{call.upper()}-{n}" for n in BENCH_RX_SSIDS) if c != own)
+        text = f"RadioFoundry HIL third party {int(time.time()) % 100000}"     # new each run: not the inbox's last one
+        info = f"}}{inner}>APZTST,TCPIP,{gate}*::{own:<9}:{text}"
+        src, program = bench_frame(call, own, info)
+        _rx_on(radio)
         v0 = _aprs(radio)
         with sdr_bench.lease():
             done = sdr_bench.fm_transmit(mhz, program, dev_hz=3000, lead_s=0.1, tail_s=0.1)
@@ -871,7 +904,7 @@ def test_aprs_igate_on_air(radio, sdr_bench, pytestconfig, to):
         L.vfo_set(hz)
         radio.wait_for(lambda x: x.get("rx_hz") == str(hz) and x.get("mode") == "fm", what="FM VFO")
         s.rx_setup(hz)
-        radio.wait_for(lambda x: x.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+        _rx_on(radio)
         time.sleep(0.3)
         v0 = _aprs(radio)
         net0 = L.view(["net"])
