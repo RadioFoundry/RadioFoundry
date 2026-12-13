@@ -481,15 +481,24 @@ def test_outbound_voice_slot_change_other_call(radio, sdr_bench, pytestconfig, b
     which the chip's LC register may still hold at the change."""
     shown, seen_at = [], []
 
+    def booked(radio):
+        v = radio.link.view(["dmr_stats"])
+        return int(v["call.rx_calls"]) + int(v["call.rx_calls_resumed"])
+
     def change(radio, home, mark):
         mark()
+        base = booked(radio)
         radio.link.dmr_fields(ts=2)
         t_change = time.monotonic()
         for _ in range(12):
+            # The view keeps the ended call's caller until another call is booked: judge only a call booked since
+            # the change (the counter read first, so the caller read after it is that call's or a later one's)
+            new = booked(radio) > base
             src = radio.link.view(["dmr_call"]).get("call.src")
-            shown.append(src)
-            if src == str(SRC[2]) and not seen_at:
-                seen_at.append(time.monotonic() - t_change)
+            if new:
+                shown.append(src)
+                if src == str(SRC[2]) and not seen_at:
+                    seen_at.append(time.monotonic() - t_change)
             time.sleep(0.2)
 
     other = _call(2, LEAD_S + 0.72, LONG_SF - 2, headers=0, late=0)
@@ -497,7 +506,7 @@ def test_outbound_voice_slot_change_other_call(radio, sdr_bench, pytestconfig, b
                                                listened_only=True)
     _board_calls(recs, calls)
     print(f"call.src after the change: {shown}")
-    assert str(SRC[1]) not in shown, f"the radio showed TS1's talker for the TS2 call: {shown}"
+    assert shown and str(SRC[1]) not in shown, f"the radio showed TS1's talker for the TS2 call: {shown}"
     assert seen_at and seen_at[0] <= JOIN_S, f"TS2's talker shown {seen_at} s after the change: {shown}"
     assert d["call.rx_late_entries"] == 1 and d["call.rx_calls_resumed"] == 0, d
     assert d["call.rx_voice_bursts"] >= left - 24, (d, round(left))
