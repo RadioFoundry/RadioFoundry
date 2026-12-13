@@ -26,6 +26,7 @@
 #include "hrc.h"
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
+#include "dmr/call/dmr_lc.h"
 #include "hrc_voice_seq.h"
 
 // --- Chip-level helpers (any context that owns the bus; each register write is one atomic transaction) ---
@@ -112,7 +113,8 @@ typedef struct {
 			// interrupt, p post-access shortly before the reception started, H voice LC header
 	char res;	// n differs from the capture (taken), s same as the capture (held back), v same but taken (more than
 			// STALE_LC_VOICE voice bursts; at A, after a whole superframe), c CRC error flagged, k kept for the next voice burst, o maybe the
-			// other slot's (held back, modem-hrc6000.md 5.2), r an interrupted call's, read twice (5.6), - not used
+			// other slot's (held back, modem-hrc6000.md 5.2), r an interrupted call's, read twice (5.6), e the slot's own,
+			// put together from the receive tap (5.2), - not used
 	uint8_t tk;	// ticks since the capture (255: 255 or more)
 	uint8_t vss;	// voice bursts taken in this reception at the time
 	uint32_t src;	// page 2's source ID (LC octets 6-8)
@@ -128,6 +130,8 @@ typedef struct {
 	uint32_t tr_bursts;	// voice bursts read at the ticks
 	uint32_t tr_miss_same;	// reads on the call's slot lost because the port had not changed since the last tick
 	uint32_t tr_miss_bad;	// ... because the read changed but no frame checked
+	uint32_t tr_emb_lcs;	// embedded LCs put together from the receive tap (modem-hrc6000.md 5.2)
+	uint32_t tr_index_fix;	// bursts whose voice index the tap's EMB corrected (a call joined past its A)
 	uint32_t lc_resumed;	// interrupted calls taken back from two late entry reports with their LC (modem-hrc6000.md 5.6)
 	uint32_t rx_lc_header;	// voice LC headers
 	uint32_t rx_terminator;
@@ -388,6 +392,14 @@ typedef struct {
 	int8_t tr_hdr_ph;
 	int8_t tr_skip_ph;
 	bool tr_skip_all;
+#if CONFIG_DMR
+	// The read slot's embedded LC, put together from the receive tap's EMB fields (modem-hrc6000.md 5.2): completed at
+	// a superframe's E (tr_emb_tick), given with its F
+	dmr_emb_rx_t tr_emb;
+	uint8_t tr_emb_lc[9];
+	bool tr_emb_ok;
+	uint32_t tr_emb_tick;
+#endif
 
 #if CONFIG_DMR
 	// Soft combining of control bursts whose CRC failed (dmr-modem.md 2.2.1): the glue's task sets it while DMR runs,

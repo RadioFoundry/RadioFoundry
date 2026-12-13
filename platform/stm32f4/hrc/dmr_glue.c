@@ -1444,11 +1444,14 @@ bool stm32_hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		}
 		break;
 	}
-	case 22:	// tick reads: receptions, bursts; reads lost, the port unchanged / changed but no frame checked (a dropout)
+	case 22:	// tick reads: receptions, bursts; reads lost, the port unchanged / changed but no frame checked (a dropout);
+			// embedded LCs put together from the tap, voice indexes the EMB corrected
 		put_kv(&o, "tr c", m->tr_calls);
 		put_kv(&o, " b", m->tr_bursts);
 		put_kv(&o, " same", m->tr_miss_same);
 		put_kv(&o, " bad", m->tr_miss_bad);
+		put_kv(&o, " emb", m->tr_emb_lcs);
+		put_kv(&o, " fix", m->tr_index_fix);
 		break;
 	case 21:	// the split duplex TX half's BS outbound (split-duplex.md 11.6)
 #if CONFIG_HOTSPOT_SPLIT

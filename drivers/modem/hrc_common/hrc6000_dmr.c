@@ -141,6 +141,7 @@
 #define TR_FIND_TICKS		40u	// reads to find the call's slot in (1.2 s) before the call counts as none
 #define TR_END_MISSES		6u	// reads on the call's slot in a row without a new burst (360 ms): the call is over
 #define TR_LOCK_FRAMES		2	// frames of three with a clean C0 word that make a read a burst while searching
+#define TR_SYNC_ERRORS		4	// bit errors of 48 within which the receive tap holds a voice sync: burst A
 
 enum { TXS_IDLE, TXS_START, TXS_RUN, TXS_ENDING };
 
@@ -1334,6 +1335,28 @@ static void lc_post_access(hrc6000_dmr_t *e)
 	e->f_crc_bad = was;
 }
 
+// At a voice burst of the read slot (index idx): at its F, the slot's own embedded LC into lc, when tr_emb put it
+// together from the B-E just before (its E two ticks back). Not page 2's, so neither sticky nor the other slot's
+static bool tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
+{
+#if CONFIG_DMR
+	if (idx != 5u) {
+		return false;
+	}
+	bool own = e->tr_emb_ok && (uint32_t)(e->tick - e->tr_emb_tick) <= 2u;
+	e->tr_emb_ok = false;
+	if (own) {
+		memcpy(lc, e->tr_emb_lc, sizeof(e->tr_emb_lc));
+	}
+	return own;
+#else
+	(void)e;
+	(void)idx;
+	(void)lc;
+	return false;
+#endif
+}
+
 // Deliver a burst taken: reception bookkeeping, slot number, counters, the event. tick: the tick of its report (the
 // slot that ended at tick - 1 ... the report is for the slot that just ended)
 static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst_t *nb, uint32_t tick, bool in_step,
@@ -1438,7 +1461,15 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		bool two = (ts == 1 || ts == 2) && slot_lc_live(e, 2 - ts);
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
 		bool counted = e->voice_since_start > STALE_LC_VOICE;
-		if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
+		if (tr_emb_take(e, s->voice_index, b->lc)) {
+			b->lc_valid = true;
+			e->f_crc_bad = false;
+			e->f_whole = e->voice_since_start >= 6u;
+			if (!e->lc_given) {
+				e->st.lc_f_new++;
+				lc_note(e, 'F', 'e', lc_src(b->lc));
+			}
+		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
 			bool changed = lc_read(e, b->lc);
 			bool mine = lc_slot_ok(e, ts, b->lc, s->crc_ok);
 			b->lc_valid = s->crc_ok && (changed || counted) && mine;
@@ -1832,6 +1863,10 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	e->tr_index = 0;
 	e->tr_miss = 0;
 	e->tr_wait = 0;
+#if CONFIG_DMR
+	dmr_emb_rx_reset(&e->tr_emb);
+	e->tr_emb_ok = false;
+#endif
 	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}
@@ -1851,6 +1886,63 @@ static int frames_good(const uint8_t v[DMR_VOICE_BYTES])
 	}
 	return good;
 }
+
+#if CONFIG_DMR
+// The receive tap holds the 48-bit field of the burst in the voice port (hardware-md380.md 4.9): A's sync, or B-F's
+// EMB around 32 embedded signaling bits. Page 2 doesn't always get the read call's embedded LC: with a call on each
+// slot it kept the other's, and a call joined at D with no header left the last call's there (modem-hrc6000.md 5.2).
+// So the slot's embedded LC is put together here from its own bursts, for its F. The EMB also names B and E: the
+// count starts at the first burst read, which is A only for a call heard from its start
+// Bit errors from the nearest voice sync (ETSI TS 102 361-1 9.1.1: BS, MS, direct TS1, direct TS2)
+static int voice_sync_errors(const uint8_t f[6])
+{
+	static const uint8_t sync[4][6] = {
+		{ 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 }, { 0x7F, 0x7D, 0x5D, 0xD5, 0x7D, 0xFD },
+		{ 0x5D, 0x57, 0x7F, 0x77, 0x57, 0xFF }, { 0x7D, 0xFF, 0xD5, 0xF5, 0x5D, 0x5F },
+	};
+	int best = 48;
+	for (int i = 0; i < 4; i++) {
+		int n = 0;
+		for (int j = 0; j < 6; j++) {
+			n += __builtin_popcount((unsigned)(f[j] ^ sync[i][j]));
+		}
+		best = n < best ? n : best;
+	}
+	return best;
+}
+
+static void tr_emb(hrc6000_dmr_t *e)
+{
+	uint8_t f[6];
+	uint8_t cc, lcss;
+	bool pi;
+	if (!hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x30, f, sizeof(f))) {
+		dmr_emb_rx_reset(&e->tr_emb);
+		return;
+	}
+	int err = dmrFecEmbDecode((uint16_t)((uint16_t)f[0] << 8 | f[5]), &cc, &pi, &lcss);
+	int8_t at = -1;
+	if (voice_sync_errors(f) <= TR_SYNC_ERRORS) {
+		at = 0;
+		err = -1;	// no fragment
+	} else if (err >= 0 && err <= 1 && cc == e->cc_cur) {
+		at = lcss == DMR_LCSS_FIRST ? 1 : lcss == DMR_LCSS_LAST ? 4 : -1;
+	}
+	if (at >= 0 && (uint8_t)at != e->tr_index) {
+		e->tr_index = (uint8_t)at;
+		e->st.tr_index_fix++;
+	}
+	if (err < 0 || cc != e->cc_cur) {
+		dmr_emb_rx_reset(&e->tr_emb);	// A's sync, or a field that can't be trusted: no fragment
+		return;
+	}
+	if (dmr_emb_rx_push(&e->tr_emb, &f[1], lcss, e->tr_emb_lc)) {
+		e->tr_emb_ok = true;
+		e->tr_emb_tick = e->tick;
+		e->st.tr_emb_lcs++;
+	}
+}
+#endif
 
 // A burst is in the port one tick after its slot's report (hardware-md380.md 4.9): the read at tick t is the burst
 // reported at t - 1, so it is named and counted from t - 1, and its phase is the tick's own. Learned from the first read
@@ -1897,6 +1989,10 @@ static void tr_tick(hrc6000_dmr_t *e)
 		bool burst = fresh && good >= TR_LOCK_FRAMES;
 		if (burst && (e->tr_hdr_ph < 0 || ph == (uint8_t)e->tr_hdr_ph) && tr_slot_ok(e, ph)) {
 			e->tr_ph = (int8_t)ph;
+#if CONFIG_DMR
+			dmr_emb_rx_reset(&e->tr_emb);	// fragments of this slot's call only
+			e->tr_emb_ok = false;
+#endif
 		} else {
 			// Frames not taken on the phase still counted (a header's call before its slot is known, a lock
 			// dropped): the index moves on as it would have
@@ -1924,6 +2020,9 @@ static void tr_tick(hrc6000_dmr_t *e)
 		return;
 	}
 	e->tr_miss = 0;
+#if CONFIG_DMR
+	tr_emb(e);
+#endif
 	hrc6000_rx_status_t s;
 	memset(&s, 0, sizeof(s));
 	s.kind = DMR_BURST_VOICE;

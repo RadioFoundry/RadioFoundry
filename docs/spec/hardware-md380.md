@@ -477,6 +477,12 @@ burst's 48-bit sync / EMB / RC field at 0x30-0x35, then the voice bits. A BS's d
 though it has no sync and the chip reports nothing for it: that is how the engine hears a reverse channel cease while
 sending ([dmr-modem.md](dmr-modem.md), reverse channel).
 
+The tap holds a received voice burst's field when the voice port holds its voice bits, at the same tick. The engine
+reads it with each voice burst: the sync names A, the EMB names B and E, and B-E's fragments give the slot's embedded
+LC, which page 2 doesn't always get ([modem-hrc6000.md](modem-hrc6000.md) 5.2). SDR bench, repeater outbound: every
+burst's EMB decoded with the channel's color code, and the LC put together each superframe was the read slot's call's
+while page 2 held the other slot's.
+
 ### 4.10 Codec and audio routing
 
 DMR receive audio plays with the LINEOUT values below (on air, 2026-10-19: our test, not authoritative). This section

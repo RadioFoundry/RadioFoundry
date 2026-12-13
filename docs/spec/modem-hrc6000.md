@@ -378,13 +378,32 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   (and the talk group filter uses them) until its own LC comes. Before this rule it took the other call's LC at once.
   A call with the other slot's LC gets its embedded LC only after those 8 superframes (2.9 s). A talker change with
   no header and no gap while the other slot's call may go on keeps the first talker's LC until the voice pauses.
+  On the HR_C5000 the next item applies instead whenever the receive tap gives the slot's embedded LC.
+- **The HR_C5000 doesn't always assemble the read call's embedded LC.** With a call on each slot, page 2 kept the
+  other slot's LC through a whole call, and the first rule above then gave the call the other slot's caller after 8
+  superframes. With one call joined at burst D with no header, page 2 kept the last call's LC through the call, and
+  the stale rule gave that LC after one superframe (SDR bench, a repeater outbound, both on every run). The chip
+  reports no voice burst, so the engine reads each one from the voice port at the ticks (gotchas 1.16), and with
+  it the receive tap, page 2 from 0x30: the burst's 48-bit sync, or its EMB around 32 embedded signaling bits. From
+  the tap the engine:
+
+  | What | How |
+  |---|---|
+  | Names the burst | A by its voice sync (4 bit errors or fewer of 48), B and E by the EMB's LCSS (1 and 2, 1 bit error or fewer, the channel's color code). The count otherwise starts at the first burst read, which is A only for a call heard from its start |
+  | Puts the slot's embedded LC together | The fragments of B-E in LCSS order, with the Hamming and checksum checks of ETSI TS 102 361-1 B.2.1 (the core's `dmr_emb_rx_push`). Only the locked slot's bursts are read, so the LC is that slot's call's |
+  | Hands it over | With the burst F after the E that completed it, in place of page 2: it is neither sticky nor the other slot's, so the stale and slot checks above don't apply. Talker alias and GPS blocks come the same way, for their own slot |
+
+  Page 2 stays the fallback for a superframe whose LC didn't complete (a fragment with errors, a lost burst). Counters
+  `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice indexes the tap corrected), diagnostics line `tr c b same
+  bad emb fix`.
 - **LC trace** (for the bench): every look at page 2 until the reception's LC is handed over is logged, with the ticks
   since the capture, the voice bursts taken and page 2's source ID. Debug link log lines
   `dle cap<how> <src>` (how: `0` status report, `A` lone burst A, `T` burst taken) and
   `dle <ev><res> @<ticks> v<voice> <src>` (ev: `F` burst F, `f` F's repeated report, `A` the next burst A, `P`
   post-access, `p` post-access just before the reception, `H` header; res: `n` differs from the capture, taken; `s`
   same, held back; `v` same, taken after more than one superframe; `k` differs, kept for the next voice burst; `c` CRC
-  error flagged; `o` the other slot's call's, held back; `r` an interrupted call's, read twice, kept, 5.6). Diagnostics
+  error flagged; `o` the other slot's call's, held back; `r` an interrupted call's, read twice, kept, 5.6; `e` the
+  slot's own, put together from the receive tap, HR_C5000). Diagnostics
   lines `lc n= s= v= c=` (at F), `lc2 a= f= p= k= o= r=` (found at A, at F's repeat, at post-access; kept LCs handed
   over; held back as the other slot's call's; interrupted calls taken back) and `lt <how><capture src> <ev><res><ticks>...` (the last reception).
 - Talker alias and GPS embedded data (FLCO 4-8) appear in the same page 2 location as the embedded LC.
