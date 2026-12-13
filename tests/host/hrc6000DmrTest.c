@@ -2386,6 +2386,13 @@ static void test_idle_restart_once(void)
 		ts_at(t += 30000);
 	}
 	CHECK(eng.st.rs_why[HRC6000_RS_LOST] == 1 && eng.st.rs_why[HRC6000_RS_IDLE] == 1);
+	// A requested restart (a new channel) starts a new quiet period: a chip that then hears nothing gets its one
+	// restart again, never more
+	hrc6000_dmr_rx_restart(&eng);
+	for (int k = 0; k < 100; k++) {
+		ts_at(t += 30000);
+	}
+	CHECK(eng.st.rs_why[HRC6000_RS_IDLE] == 2);
 }
 
 // Bench 2026-10-10, as the radio saw it: one MS sync call (8 headers, 16 superframes, 3 terminators), a report at
