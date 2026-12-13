@@ -662,6 +662,10 @@ __attribute__((noinline)) void ui_bt01_rf_tick(const radio_view_t *v, uint32_t n
 	// The radio's toast, as it shows: the mic shows it too (the state frame waits its turn, the slot is one)
 	static const char *toast;
 	static char said[BT01_RF_NOTE_LEN + 1u];
+	// The driver holds one frame until the module has taken it (about 50 ms a frame): a new one would replace it, so
+	// nothing goes until it has (a menu's rows were lost every other one, the mic asking again and again)
+	if (!bt_mic_rf_free())
+		return;
 	if ((ui_st.toast != toast || (toast != NULL && strncmp(toast, said, BT01_RF_NOTE_LEN) != 0)) &&
 	    now - sent >= PACE_MS) {
 		toast = ui_st.toast;

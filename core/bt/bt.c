@@ -687,6 +687,11 @@ void bt_mic_rf_frame(const uint8_t *f, uint16_t n)
 	}
 }
 
+bool bt_mic_rf_free(void)
+{
+	return board.bt == NULL || board.bt->mic_rf_free == NULL || board.bt->mic_rf_free();
+}
+
 uint16_t bt_mic_rf_take(uint32_t *arg)
 {
 	*arg = 0;

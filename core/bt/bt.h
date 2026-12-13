@@ -105,6 +105,7 @@ bool bt_mic_wakes(void);
 // asked, 0 none. From the UI task
 void bt_mic_rf_frame(const uint8_t *f, uint16_t n);
 uint16_t bt_mic_rf_take(uint32_t *arg);
+bool bt_mic_rf_free(void);	// the last frame has gone to the mic (a list's next row waits for it)
 #endif
 #endif
 
