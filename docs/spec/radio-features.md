@@ -121,7 +121,8 @@ hears both at once. `radio_req_dual(ref, sel)` names the two, A and B: each a
 channel (zone index and position, any zone) or a VFO with its own settings. `ref[sel]` is the selected channel.
 `NULL` stops the watch on the selected channel. The view shows `scan=dual`, and the tuned channel as usual: its
 `zone_index`, `zone_pos` and zone name, or `vfo=1` and `vfo_index`, so the screens can tell which of the two the
-receiver is on.
+receiver is on. A tune closes the speaker before the receiver leaves the channel, so a hop from an open squelch never
+plays the new channel's noise.
 
 There are two VFOs, so each channel can have its own: a VFO ref's `pos` says which (0 or 1). The radio core keeps
 the one in use in `vfo_ch` and the other in `vfo_other`; a hop to a VFO pane swaps them first. Both are saved, with
