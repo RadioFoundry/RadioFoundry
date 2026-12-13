@@ -286,8 +286,11 @@ remover, for an A/B (0xFF: as they are), and optionally u8 vw: 1 sends VW, 0 or 
 callsign and the radio ID can't be set there.
 
 The HIL tests (`tests/hil/test_ysf.py`, feature `ysf`) use them: the mode switch, the DG-IDs through op 44, a stored
-channel written over CPS (opt-in), and a transmission decoded off air by the bench's 4FSK receiver and
-`tools/bench/ysftool.py`, the firmware's own framer and call layer built for the host (opt-in, `--ysf-mhz`).
+channel written over CPS (opt-in), and, opt-in with `--ysf-mhz`, both directions on air through
+`tools/bench/ysftool.py`, the firmware's own framer and call layer built for the host. The radio's DN and VW
+transmissions, and DN with its position, are decoded by the bench's 4FSK receiver; the bench sends DN, VW, V/D mode 1
+and DN with a position for the radio to receive. ysftool builds V/D mode 1 from the frame codec's channels as 3.6
+places them, so that test checks the receiver against this spec's layout, not against another maker's radio.
 
 ### 5.4 Receive through a repeater
 

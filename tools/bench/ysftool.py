@@ -6,7 +6,7 @@ ysftool: YSF DN voice on the bench, through the firmware's own code (core/ysf, c
 host from tools/bench/ysf: `make -C tools/bench/ysf`, done here when the program is missing or older than its sources).
 
     ysftool.py decode IN [--unpacked | --records] [--json]
-    ysftool.py gen OUT.dibits --call N0CALL --dgid 0 --frames 40
+    ysftool.py gen OUT.dibits --call N0CALL --dgid 0 --frames 40 [--vw | --vd1 | --pos LAT,LON]
     ysftool.py selftest
 
 decode reads symbols through the framer and the call layer and prints the call's start, updates and end, then a
@@ -14,7 +14,9 @@ summary: frames, FICH and DCH failures, voice frames. The input is a dibit file 
 bits 7-6, as `fsk4_bench.py rx --out` writes it), one symbol a byte with --unpacked, or the bench receiver's records
 (`fsk4_bench.py rx --records`) with --records. Exit code 0 when a call was heard, else 1.
 
-gen writes a DN voice transmission as the firmware's transmit path builds it (made-up voice frames, radio ID K7Q2Z).
+gen writes a voice transmission (made-up voice frames, radio ID K7Q2Z): DN, VW with --vw, as the firmware's transmit
+path builds them, DN with --pos carrying that position (degrees), or V/D mode 1 with --vd1, which the firmware receives
+but never sends, from the frame codec's channels as the standard places them (docs/spec/ysf.md 3.6).
 """
 import argparse
 import json
@@ -79,15 +81,28 @@ def show(lines, as_json):
                 c["frames"], c["fich_fail"], c["dch_fail"], x["voice_out"], c["fec_bits"]))
 
 
+def gen(path, call, dgid, frames, kind="dn", pos=None):
+    """A voice transmission (kind dn, vw or vd1; pos (lat, lon) in degrees, DN only) into path; its gen line"""
+    args = ["gen", path, call, dgid, frames, kind] + (["%.7f" % pos[0], "%.7f" % pos[1]] if pos else [])
+    return next(x for x in run(args) if x["ev"] == "gen")
+
+
 def selftest():
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "t.dibits")
-        run(["gen", path, "N0CALL", 12, 40])
-        call, stats = summary(decode(path))
-    ok = call is not None and call["src"] == "N0CALL" and call["dgid"] == 12 and call["src_id"] == "K7Q2Z" and \
-        stats["voice_out"] == 40 and stats["call"]["fich_fail"] == 0
-    print("ysftool selftest: %s" % ("ok" if ok else "FAILED %r %r" % (call, stats)))
-    return 0 if ok else 1
+    bad = []
+    for kind, pos, dt in (("dn", None, 2), ("vw", None, 3), ("vd1", None, 0), ("dn", (33.749, -84.388), 2)):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "t.dibits")
+            gen(path, "N0CALL", 12, 80, kind, pos)
+            call, stats = summary(decode(path))
+        out = stats["vw_out"] if kind == "vw" else stats["voice_out"]
+        ok = call is not None and call["src"] == "N0CALL" and call["dgid"] == 12 and call["src_id"] == "K7Q2Z" and \
+            call["dt"] == dt and out >= 80 and stats["call"]["fich_fail"] == 0 and stats["call"]["fec_bits"] == 0 and \
+            call["pos"] == (pos is not None) and (pos is None or (abs(call["lat"] - pos[0]) < 1e-6 and
+                                                                abs(call["lon"] - pos[1]) < 1e-6))
+        if not ok:
+            bad.append((kind, pos, call, stats))
+    print("ysftool selftest: %s" % ("ok" if not bad else "FAILED %r" % bad))
+    return 0 if not bad else 1
 
 
 def main():
@@ -103,12 +118,17 @@ def main():
     g.add_argument("--call", default="N0CALL")
     g.add_argument("--dgid", type=int, default=0)
     g.add_argument("--frames", type=int, default=40)
+    k = g.add_mutually_exclusive_group()
+    k.add_argument("--vw", action="store_true", help="VW (voice at full rate)")
+    k.add_argument("--vd1", action="store_true", help="V/D mode 1")
+    k.add_argument("--pos", metavar="LAT,LON", help="DN carrying this position, degrees")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
         return selftest()
     if a.cmd == "gen":
-        show(run(["gen", a.path, a.call, a.dgid, a.frames]), True)
+        pos = tuple(float(x) for x in a.pos.split(",")) if a.pos else None
+        print(json.dumps(gen(a.path, a.call, a.dgid, a.frames, "vw" if a.vw else "vd1" if a.vd1 else "dn", pos)))
         return 0
     lines = decode(a.path, a.unpacked, a.records)
     show(lines, a.json)

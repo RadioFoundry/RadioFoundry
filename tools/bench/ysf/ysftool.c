@@ -5,8 +5,12 @@
 // opaque: the frames the call layer hands on, never speech.
 //
 //   ysftool decode IN.dibits [--unpacked]	symbols through the framer and the call layer
-//   ysftool gen OUT.dibits CALL DGID FRAMES [vw]	a DN (or VW) voice transmission as the transmit path builds it: CALL with
-//						radio ID K7Q2Z, FRAMES voice frames (made-up patterns), then its end
+//   ysftool gen OUT.dibits CALL DGID FRAMES [dn|vw|vd1 [LAT LON]]
+//						a voice transmission: CALL with radio ID K7Q2Z, FRAMES voice frames (made-up
+//						patterns: DN's and V/D mode 1's valid AMBE+2 frames, VW's full-rate ones), then
+//						its end. DN and VW as the transmit path builds them, DN with LAT LON (degrees)
+//						carrying that position; V/D mode 1, which the firmware never sends, from the
+//						frame codec's channels as the standard places them (docs/spec/ysf.md 3.6)
 //
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
@@ -16,6 +20,7 @@
 
 #include "air/air_framer.h"
 #include "air/air_syms.h"
+#include "dmr/ambe/ambeFec.h"
 #include "ysf/ysf.h"
 
 static void die(const char *msg, const char *arg)
@@ -131,27 +136,124 @@ static int cmd_decode(const char *in, int unpacked)
 	return 0;
 }
 
-static int cmd_gen(const char *out, const char *call, int dgid, int frames, int vw)
+// The symbols out, four to a byte; flush with n = 0 at the end
+static void put_syms(FILE *f, const uint8_t *syms, uint16_t first, uint16_t n, size_t *total, uint8_t *byte)
+{
+	for (uint16_t i = 0; i < n; i++, (*total)++) {
+		*byte = (uint8_t)(*byte << 2 | air_sym_get(syms, (uint16_t)(first + i)));
+		if ((*total & 3) == 3)
+			fputc(*byte, f);
+	}
+	if (n == 0)
+		while (*total & 3) {
+			*byte = (uint8_t)(*byte << 2);
+			if ((++*total & 3) == 0)
+				fputc(*byte, f);
+		}
+}
+
+// Voice frame made of a made-up pattern: a valid AMBE+2 frame (its parameters through the codec's own code) for DN and
+// V/D mode 1, so the receiver's FEC sees a clean frame; 88 bits as they come for VW
+static void made_up(int made, int vw, uint8_t *v)
+{
+	if (vw) {
+		for (unsigned i = 0; i < YSF_VW_BYTES; i++)
+			v[i] = (uint8_t)(made * 37 + i * 11);
+		return;
+	}
+	uint8_t bits[AMBE_PARAM_BITS];
+
+	for (unsigned i = 0; i < AMBE_PARAM_BITS; i++)
+		bits[i] = (uint8_t)(((made * 37 + i * 11) >> (i % 5)) & 1);
+	ambeFecEncode(bits, v);
+}
+
+// V/D mode 1 (DT 0): preamble, header, communications frames FN 0..2 (CSD1, CSD2, CSD3 in the DCH), terminator
+static size_t gen_vd1(FILE *f, const ysf_tx_id_t *id, int frames)
+{
+	static uint8_t frame[YSF_FRAME_BYTES];
+	uint8_t a[YSF_CSD_BYTES], b[YSF_CSD_BYTES], c3[YSF_CSD_BYTES], v[YSF_VOICE_BYTES], byte = 0;
+	const uint8_t *dch[3] = { a, b, c3 };
+	ysf_fich_t fi = { .cs = 2, .cm = 1, .ft = 2, .dt = YSF_DT_VD1, .mr = id->mr, .dgid = id->dgid };
+	size_t total = 0;
+	int made = 0;
+
+	ysf_head_csd(id, a, b);
+	ysf_csd3(id, c3);
+	memset(frame, 0x77, sizeof frame);			// the preamble, as the transmit path's
+	put_syms(f, frame, 0, YSF_FRAME_SYMS, &total, &byte);
+	for (int k = 0; made < frames || k == 0; k++) {
+		ysf_frame_begin(frame);
+		fi.fi = YSF_FI_COMMS;
+		fi.fn = (uint8_t)(k % 3);
+		if (k == 0) {
+			ysf_fich_t h = fi;
+
+			h.fi = YSF_FI_HEADER;
+			h.fn = 0;
+			ysf_fich_put(frame, &h);
+			ysf_csd_put(frame, a, b);
+			put_syms(f, frame, 0, YSF_FRAME_SYMS, &total, &byte);
+			ysf_frame_begin(frame);
+		}
+		ysf_fich_put(frame, &fi);
+		ysf_vd1_dch_put(frame, dch[fi.fn]);
+		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
+			made_up(made++, 0, v);
+			ysf_vd1_put(frame, n, v);
+		}
+		put_syms(f, frame, 0, YSF_FRAME_SYMS, &total, &byte);
+	}
+	ysf_frame_begin(frame);
+	fi.fi = YSF_FI_TERM;
+	fi.fn = 0;
+	ysf_fich_put(frame, &fi);
+	ysf_csd_put(frame, a, b);
+	put_syms(f, frame, 0, YSF_FRAME_SYMS, &total, &byte);
+	put_syms(f, frame, 0, 0, &total, &byte);
+	printf("{\"ev\":\"gen\",\"syms\":%zu,\"voice\":%d}\n", total, made);
+	return total;
+}
+
+static int cmd_gen(const char *out, const char *call, int dgid, int frames, const char *kind, const char *lat,
+		   const char *lon)
 {
 	static ysf_call_tx_t tx;
+	int vw = !strcmp(kind, "vw"), vd1 = !strcmp(kind, "vd1");
 	ysf_tx_id_t id = { .radio_id = "K7Q2Z", .dgid = (uint8_t)dgid, .mr = YSF_MR_DIRECT, .vw = vw != 0 };
-	uint8_t v[YSF_VW_BYTES], silence[YSF_VW_BYTES] = { 0 }, byte = 0;
+	uint8_t v[YSF_VW_BYTES > YSF_VOICE_BYTES ? YSF_VW_BYTES : YSF_VOICE_BYTES], silence[sizeof v] = { 0 }, byte = 0;
 	uint16_t first;
 	size_t total = 0;
 	int made = 0;
-	FILE *f = fopen(out, "wb");
+	FILE *f;
 
+	if (!vw && !vd1 && strcmp(kind, "dn") != 0)
+		die("kind: dn, vw or vd1, not", kind);
+	if (lat && (vw || vd1))
+		die("a position goes in DN only", NULL);
+	f = fopen(out, "wb");
 	if (!f)
 		die("can't write", out);
 	snprintf(id.callsign, sizeof id.callsign, "%s", call);
+	if (lat) {
+		id.has_pos = true;
+		id.lat = (int32_t)(atof(lat) * 1e7 + (atof(lat) < 0 ? -0.5 : 0.5));
+		id.lon = (int32_t)(atof(lon) * 1e7 + (atof(lon) < 0 ? -0.5 : 0.5));
+	}
+	if (vd1) {
+		gen_vd1(f, &id, frames);
+		fclose(f);
+		return 0;
+	}
+	if (!vw)
+		made_up(0, 0, silence);		// (the end's filler: any valid frame)
 	ysf_call_tx_begin(&tx, &id);
 	while (!ysf_call_tx_done(&tx) && total < 4000000u) {
 		uint16_t n = ysf_call_tx_ready(&tx, &first);
 
 		if (!n) {
 			if (made < frames) {
-				for (unsigned i = 0; i < sizeof v; i++)
-					v[i] = (uint8_t)(made * 37 + i * 11);
+				made_up(made, vw, v);
 				if (!ysf_call_tx_voice(&tx, v))
 					die("voice frame refused", NULL);
 				made++;
@@ -160,18 +262,10 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, int 
 			}
 			continue;
 		}
-		for (uint16_t i = 0; i < n; i++, total++) {
-			byte = (uint8_t)(byte << 2 | air_sym_get(ysf_call_tx_syms(&tx), (uint16_t)(first + i)));
-			if ((total & 3) == 3)
-				fputc(byte, f);
-		}
+		put_syms(f, ysf_call_tx_syms(&tx), first, n, &total, &byte);
 		ysf_call_tx_sent(&tx, n);
 	}
-	while (total & 3) {
-		byte = (uint8_t)(byte << 2);
-		if ((++total & 3) == 0)
-			fputc(byte, f);
-	}
+	put_syms(f, NULL, 0, 0, &total, &byte);
 	fclose(f);
 	printf("{\"ev\":\"gen\",\"syms\":%zu,\"voice\":%d}\n", total, made);
 	return 0;
@@ -180,7 +274,8 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, int 
 int main(int argc, char **argv)
 {
 	if (argc >= 6 && !strcmp(argv[1], "gen"))
-		return cmd_gen(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]), argc >= 7 && !strcmp(argv[6], "vw"));
+		return cmd_gen(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]), argc >= 7 ? argv[6] : "dn",
+			       argc >= 9 ? argv[7] : NULL, argc >= 9 ? argv[8] : NULL);
 	if (argc < 3 || strcmp(argv[1], "decode") != 0) {
 		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES [vw]  (tools/bench/ysftool.py)\n");
 		return 2;
