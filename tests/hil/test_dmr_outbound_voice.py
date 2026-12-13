@@ -19,6 +19,7 @@ on an outbound refuses the job (`unsupported`), which is a skip.
 | wrong_cc | one call on the radio's slot, sent with another color code | no call |
 | retune | one 7 s call; the radio comes onto the channel mid-call, or leaves the channel and comes back | the rest of the call, joined from the embedded LC within JOIN_S |
 | slot_change | one 7 s call on TS1; the radio changes to TS2 and back mid-call, or from TS2 to TS1 | the same |
+| slot_change_other_call | a 7 s call on TS1 and one with no headers on TS2 0.72 s later; the radio changes to TS2 mid-call | TS2's call from its own embedded LC within JOIN_S; never TS1's talker |
 | monitor_slot_change | the slot change and back, with digital monitor on | the same |
 | monitor_toggle | a 7 s call on TS1 and one on TS2; the radio turns digital monitor on and off mid-call | the rest of the TS1 call, never ended or joined again; never TS2's talker |
 | monitor_off_other_cc | a 7 s call on TS1, heard with digital monitor on a channel of another color code; the radio turns digital monitor off mid-call | the call ends at once (no end by sync loss or fade), never joined again |
@@ -43,7 +44,7 @@ from hil_config import rig
 SUPERFRAME_S = 0.360
 SRC = {1: 9990301, 2: 9990302}      # talker per slot, so a call heard on the wrong slot shows by its source
 LEAD_S = 5.0                        # the radio locks to the outbound well before the first call
-SETUP_TRIES = 3                     # bench jobs sent for a test's setup (the radio hearing the outbound)
+SETUP_TRIES = 2                     # bench jobs sent for a test's setup (the radio hearing the outbound)
 JOIN_S = 1.5                        # a call joined mid-call plays within this of the change (issue 1759)
 LONG_SF = 20                        # a call to change channel or slot in (7.2 s)
 CHANGE_S = 2.5                      # into that call, when the radio changes
@@ -154,12 +155,26 @@ def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, e
         return _run_on(radio, bench, freq, *_setup(radio, pytestconfig, freq), calls, radio_ts, cc_offset, expect_up)
 
 
+_setup_tries = []        # the current test's setup tries (setup_tries in its result, and a warning past one)
+
+
+@pytest.fixture(autouse=True)
+def _record_setup_tries(request):
+    _setup_tries.clear()
+    yield
+    if _setup_tries:
+        request.node.user_properties.append(("setup_tries", _setup_tries[-1]))
+        print(f"setup tries: {_setup_tries[-1]}")
+
+
 def _send_outbound(radio, bench, freq, cc, seconds, voice, before_try=None):
     """Send the outbound and wait for the radio to report it up; returns (job, its start). Setup only, before anything
     is measured (every call starts LEAD_S in): the radio missed that a few times in a hundred runs (the board's start,
-    the radio's search), so the job is then stopped and sent again, never a call or what follows it. before_try runs
-    before each try (counters taken from the try the radio heard)."""
+    the radio's search), so the job is then stopped and sent once more, never a call or what follows it. A second miss
+    fails the test. The tries go in the test's result (setup_tries). before_try runs before each try (counters taken
+    from the try the radio heard)."""
     for attempt in range(SETUP_TRIES):
+        _setup_tries.append(attempt + 1)
         if before_try:
             before_try()
         job = bench._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound --seconds {seconds} --voice '{voice}'",
@@ -460,9 +475,38 @@ def test_outbound_voice_slot_change(radio, sdr_bench, pytestconfig, backup_dir, 
 
 
 @_marked
+def test_outbound_voice_slot_change_other_call(radio, sdr_bench, pytestconfig, backup_dir):
+    """A slot change mid-call onto another call: a TS1 call, and one with no headers on TS2 0.72 s later. The radio
+    changes from TS1 to TS2 mid-call and joins TS2's call from TS2's own embedded LC: never shown under TS1's talker,
+    which the chip's LC register may still hold at the change."""
+    shown, seen_at = [], []
+
+    def change(radio, home, mark):
+        mark()
+        radio.link.dmr_fields(ts=2)
+        t_change = time.monotonic()
+        for _ in range(12):
+            src = radio.link.view(["dmr_call"]).get("call.src")
+            shown.append(src)
+            if src == str(SRC[2]) and not seen_at:
+                seen_at.append(time.monotonic() - t_change)
+            time.sleep(0.2)
+
+    other = _call(2, LEAD_S + 0.72, LONG_SF - 2, headers=0, late=0)
+    d, _, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, extra=[other],
+                                               listened_only=True)
+    _board_calls(recs, calls)
+    print(f"call.src after the change: {shown}")
+    assert str(SRC[1]) not in shown, f"the radio showed TS1's talker for the TS2 call: {shown}"
+    assert seen_at and seen_at[0] <= JOIN_S, f"TS2's talker shown {seen_at} s after the change: {shown}"
+    assert d["call.rx_late_entries"] == 1 and d["call.rx_calls_resumed"] == 0, d
+    assert d["call.rx_voice_bursts"] >= left - 24, (d, round(left))
+
+
+@_marked
 def test_outbound_voice_monitor_slot_change(radio, sdr_bench, pytestconfig, backup_dir):
     """The slot change and back with digital monitor on: the radio hears both slots, the core still ends its call on
-    the change, and the modem's slot lock stays open, so the core tells the modem itself (rx_forget)."""
+    the change, and the modem's slot lock stays open, so the core tells the modem itself (rx_call_ended)."""
     def change(radio, home, mark):
         radio.link.dmr_fields(ts=2)
         time.sleep(1.5)
