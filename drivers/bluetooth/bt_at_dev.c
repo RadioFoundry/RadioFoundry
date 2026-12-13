@@ -434,7 +434,7 @@ bool bt_at_dev_linked(void)
 	return bt_at_session_on(&ses) && bt_at_linked(&bt);
 }
 
-static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off", "wake" };
+static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off", "wake", "hello" };
 
 void bt_at_dev_diag(bt_at_dev_diag_t *d)
 {

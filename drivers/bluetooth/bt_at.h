@@ -687,7 +687,7 @@ static inline void bt_at_byte(bt_at_t *b, uint8_t c)
 		return;
 	}
 	if (b->n == 0 && c != '+' && c != 'O' && c != 'E') {
-		if (c != '\r' && c != '\n') {
+		if (c != '\r' && c != '\n' && c != 0x06u) {	// 0x06: the APRS board's ACK before its +READY
 			b->errors++;
 		}
 		return;

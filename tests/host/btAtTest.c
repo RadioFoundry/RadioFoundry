@@ -692,7 +692,7 @@ typedef struct {
 	int8_t supply;
 	bool live;		// an audio path is live (the board's quiet check false)
 	bool live_at_send;	// audio goes live between the session's tick and the send (once)
-	unsigned sends, probes, unsent;
+	unsigned sends, probes, hellos, unsent;
 	char last[24];
 } sim_t;
 
@@ -721,6 +721,9 @@ static void sim_tick(sim_t *m)
 		m->sends++;
 		if (strcmp(d.cmd, BT_AT_PROBE) == 0) {
 			m->probes++;
+		}
+		if (strcmp(d.cmd, BT_AT_BOARD_HELLO) == 0) {
+			m->hellos++;
 		}
 		snprintf(m->last, sizeof(m->last), "%s", d.cmd);
 	}
@@ -953,14 +956,42 @@ static void test_session_steps(void)
 	CHECK(bt_at_session_on(&m.s) && m.sends == sends);
 }
 
-// The module behind the APRS board, silent until a restart (the radio in the field): the probe gets nothing, the
-// supply goes off BT_AT_CUT_MS and on, the module's +READY ends the wait, AT+BTON before the set-up
+// hello, then AT+BTON before the set-up; a board that restarts by itself gets AT+BTON again
+static void test_session_hello(void)
+{
+	sim_t m;
+	sim_init(&m, true);
+	CHECK(sim_until(&m, BT_AT_BOARD_HELLO, BT_AT_BOOT_MS + (BT_AT_PROBES + 1u) * BT_AT_PROBE_MS + 20u));
+	CHECK(m.probes == BT_AT_PROBES && m.s.state == BT_AT_S_HELLO);
+	sim_run(&m, (BT_AT_HELLOS - 1u) * BT_AT_HELLO_MS + 20u);
+	CHECK(m.hellos == BT_AT_HELLOS);
+	sim_run(&m, 100);
+	CHECK(m.hellos == BT_AT_HELLOS && m.probes == BT_AT_PROBES);	// waits for the board
+	uint16_t errors = m.b.errors;
+	feed(&m.b, "\x06+READY\r\n");
+	CHECK(sim_until(&m, "AT+BTON\r\n", 100));
+	CHECK(m.b.errors == errors && m.s.board);	// the ACK isn't a bad byte
+	feed(&m.b, "+BTON\r\n");
+	sim_setup_answers(&m);
+	CHECK(!m.s.restarted && m.supply == 1);
+	// the board restarts by itself: AT+BTON and the set-up again
+	feed(&m.b, "\x06+READY\r\n");
+	CHECK(sim_until(&m, "AT+BTON\r\n", 100));
+	feed(&m.b, "+BTON\r\n");
+	sim_setup_answers(&m);
+}
+
+// The module behind the APRS board, silent until a restart (the radio in the field): the probe and the hello get
+// nothing, the supply goes off BT_AT_CUT_MS and on, the module's +READY ends the wait, AT+BTON before the set-up
 static void test_session_restart(void)
 {
 	sim_t m;
 	sim_init(&m, true);
 	sim_run(&m, BT_AT_BOOT_MS + BT_AT_PROBES * BT_AT_PROBE_MS + 100u);
-	CHECK(m.probes == BT_AT_PROBES && m.s.state == BT_AT_S_CUT && m.supply == 0 && m.s.restarted);
+	CHECK(m.probes == BT_AT_PROBES && m.s.state == BT_AT_S_HELLO && m.supply == 1 && !m.s.restarted);
+	sim_run(&m, BT_AT_BOOT_MS + BT_AT_PROBES * BT_AT_PROBE_MS + 100u);
+	CHECK(m.hellos == BT_AT_HELLOS && m.probes == 2u * BT_AT_PROBES);
+	CHECK(m.s.state == BT_AT_S_CUT && m.supply == 0 && m.s.restarted);
 	sim_run(&m, BT_AT_CUT_MS - 120u);
 	CHECK(m.supply == 0);
 	sim_run(&m, 100);
@@ -985,13 +1016,14 @@ static void test_session_restart(void)
 	sim_setup_answers(&m);
 }
 
-// No module: the probe, one restart, the probe again, then nothing more
+// No module: the probe and the hello, one restart, both again, then nothing more
 static void test_session_absent(void)
 {
 	sim_t m;
 	sim_init(&m, true);
 	sim_run(&m, 10000);
-	CHECK(m.s.state == BT_AT_S_ABSENT && m.probes == 2u * BT_AT_PROBES && m.s.restarted && m.supply == 1);
+	CHECK(m.s.state == BT_AT_S_ABSENT && m.probes == 4u * BT_AT_PROBES && m.s.restarted && m.supply == 1);
+	CHECK(m.hellos == 2u * BT_AT_HELLOS);
 	unsigned sends = m.sends;
 	bt_at_session_enable(&m.s, &m.b, false, m.now);
 	bt_at_session_enable(&m.s, &m.b, true, m.now);
@@ -1074,6 +1106,7 @@ int main(void)
 	test_session_restored();
 	test_session_wake();
 	test_session_unsent();
+	test_session_hello();
 	test_session_restart();
 	test_session_absent();
 	test_session_off_at_start();
