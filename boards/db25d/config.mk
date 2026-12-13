@@ -55,11 +55,17 @@ DB25D_TX_CENTER ?=
 ifneq ($(DB25D_TX_CENTER),)
 MCU_DEFS += -DDB25D_TX_CENTER_OVERRIDE=$(DB25D_TX_CENTER)
 endif
-# APRS receive needs the FM receive audio as PCM, which this radio doesn't give the core (its PCM path is the DMR
-# modem's), so the demodulator, the audio mux and the iGate would only take RAM: the application's RAM window ends where
-# the runtime stub's begins (fm_only.ld), and the CPS's request buffer needs the room (2 KB)
+# APRS AFSK's tone level (radio_db25d.c, hardware-db25d.md 4.9): make BOARD=db25d DB25D_AFSK_AMP=n sets the PCM amplitude
+# per level step for a bench sweep. Unset: the bench-set default
+ifneq ($(DB25D_AFSK_AMP),)
+MCU_DEFS += -DDB25D_AFSK_AMP=$(DB25D_AFSK_AMP)
+endif
+# APRS receive takes the main chip's FM audio from the modem's AF input (hardware-db25d.md 4.10), which needs the DMR
+# glue's system interrupt (platform/hrc7000/fm_rx_audio.c). Without DMR it would only take RAM: the application's RAM
+# window ends where the runtime stub's begins (fm_only.ld), and the CPS's request buffer needs the room (2 KB)
+ifneq ($(CONFIG_DMR),y)
 CONFIG_APRS_RX ?= n
-CONFIG_APRS_IGATE ?= n
+endif
 # The RDA5802N (CAP_BCAST_FM) isn't wired yet (the shared glue, platform/hrc7000 hrc_bcast, would carry it); the
 # radio has no air band receive
 CONFIG_BCAST_FM ?= n
@@ -79,9 +85,6 @@ BOARD_UNSUPPORTED += AM_RX	# no air band receive (owner, 2026-10-22)
 # maximal configuration too
 BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud; it stalled the link here
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound yet (above)
-BOARD_NOT_WRITTEN += APRS_AFSK	# no AFSK modem driver (board.afsk) yet; APRS goes over DMR only
-BOARD_NOT_WRITTEN += APRS_RX	# FM receive audio isn't taken from the modem's AF ADC as PCM yet (above)
-BOARD_NOT_WRITTEN += APRS_IGATE	# needs APRS receive (above)
 BOARD_NOT_WRITTEN += BCAST_FM	# the RDA5802N broadcast receiver is fitted, its glue isn't written
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio

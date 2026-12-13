@@ -322,6 +322,7 @@ static const flow_t flows[] = {
 	{ "1 USB network: SCAN wins the strip's word", "usbnet:on", "ok 6 1", "scanning=1 shows=SCAN hides=IP", 3, false },
 	{ "1 USB network from Tools: IP", "", "ok 6 4 ok", "usbnet=1 shows=IP", 4, false },
 	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },
+	{ "2 zone list names the zone chosen", "", "ok 4 down down ok", "zone=2 toast=Zone:_Hotspots", 5, false },
 	{ "3 one-shot TG, 2nd in picker", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
 	{ "3 one-shot typed TG 3100", "", "3 1 0 0 ptt", "txid=3100 txpriv=0", 5, false },
 	{ "3 permanent TG", "", "tt down long:ok", "talk=91 writes=1", 4, true },
@@ -1492,8 +1493,8 @@ static const flow_t flows_k[] = {
 	// The dot marks a temporary power only (RADIO_TEMP_POWER), not a level that is the channel's or the radio's own
 	{ "K a saved power has no dot", "power:3", "", "power=3 hides=\x81", 0, false },
 	{ "K a key set to power: the dot", "", "powerkey", "power=5 shows=\x81", 1, false },
-	{ "K a key set to the next zone", "", "zone+", "zone=1", 1, false },
-	{ "K a key set to the previous zone", "", "zone-", "zone=2", 1, false },
+	{ "K a key set to the next zone", "", "zone+", "zone=1 toast=Zone:_Simplex", 1, false },
+	{ "K a key set to the previous zone", "", "zone-", "zone=2 toast=Zone:_Hotspots", 1, false },
 	{ "K a key set to scan, from a menu", "ok 7", "scankey", "scanning=1", 1, false },
 	// Scan skip (KEYFN_SCAN_SKIP): "Skip channel for now" on a key, a press or a long press, only while scanning
 	{ "K a key set to scan skip, not scanning", "", "skipkey", "scanning=0 toast=Not_scanning", 1, false },
@@ -1690,6 +1691,22 @@ static const flow_t flows_lb[] = {
 	{ "B long Back on Home locks", "", "long:back", "locked=1", 1, false },
 	{ "B long Back while locked unlocks", "long:back", "long:back", "locked=0", 1, false },
 	{ "B long Back in a menu goes Home, no lock", "ok", "long:back", "screen=home locked=0", 1, false },
+};
+// A radio with no key lock (board.no_key_lock, a mobile): no hold locks and auto lock never fires. A held * is a
+// Quick press and a held # the talk target picker on a DMR channel and Context on an FM one, so a hand mic with Down
+// and Up on * and # reaches both from their holds. Settings keeps the Key lock group's number, dimmed, and OK on it
+// says why
+static const flow_t flows_nl[] = {
+	{ "N held * on Home opens Quick, no lock", "", "long:quick", "screen=quick locked=0", 1, false },
+	{ "N held * in a menu opens Quick", "ok", "long:quick", "screen=quick locked=0", 1, false },
+	{ "N held # on a DMR channel is the talk target picker", "", "long:ctx", "screen=picker locked=0", 1, false },
+	{ "N held # on an FM channel is Context", "dlmode:fm", "long:ctx", "toast=No_calls_heard_yet locked=0", 1, false },
+	{ "N auto lock never fires", "autolock:30", "wait:31000", "locked=0", 0, false },
+	{ "N Settings > Key lock is dimmed and says why", "ok 7", "9", "screen=settings toast=Not_on_this_radio", 1, false },
+	// A side key set to key lock still locks, and a held * unlocks it as the lock toast says ("hold * to unlock")
+	{ "N a side key set to key lock still locks", "", "lockkey", "locked=1", 1, false },
+	{ "N the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },
+	{ "N held * unlocks a side key's lock", "lockkey", "long:quick", "locked=0 screen=home", 1, false },
 };
 // The AnyTone keypad (board.text_star_space): * types a space, held it deletes; 0 starts at + (the signs printed on
 // the keys). The name is cleared with Back first, since * no longer deletes
@@ -2593,6 +2610,10 @@ int main(void)
 	for (size_t i = 0; i < sizeof flows_lb / sizeof flows_lb[0]; i++)
 		run_flow(&flows_lb[i], gf, SIM_MAP_K, "B lock on Back");
 	sim_lock_on_back(false);
+	sim_no_key_lock(true);
+	for (size_t i = 0; i < sizeof flows_nl / sizeof flows_nl[0]; i++)
+		run_flow(&flows_nl[i], gf, SIM_MAP_K, "N no key lock");
+	sim_no_key_lock(false);
 	sim_star_space(true);
 	for (size_t i = 0; i < sizeof flows_ss / sizeof flows_ss[0]; i++)
 		run_flow(&flows_ss[i], sim_geom_find("160x120i5"), SIM_MAP_K, "T AnyTone keypad");
