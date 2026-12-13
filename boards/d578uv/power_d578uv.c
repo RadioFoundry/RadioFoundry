@@ -48,8 +48,8 @@ static void init(void)
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
 // the switched rail (backlight, RF chips, audio) down, then nothing but the power key: a one second hold restarts the
 // radio. The scheduler stays held, so no task drives the unpowered chips. With Mic powers radio on, the Bluetooth
-// module keeps its supply and anything from it after the link went (the speaker microphone turned back on and
-// linking) restarts the radio too, as the stock firmware does
+// module keeps its supply and a new link it reports after the old one went (the speaker microphone turned back on)
+// restarts the radio too, as the stock firmware does
 static void latch(bool on)
 {
 	if (on) {
@@ -60,7 +60,7 @@ static void latch(bool on)
 	board_rf_safe();
 #if CONFIG_BT01
 	bool bt_wake = bt_mic_wakes() && d578uv_standby_bt();	// the module never loses its supply: still linkable
-	uint32_t bt_seen = d578uv_bt_rx;
+	uint32_t bt_seen = d578uv_bt_conn;
 	uint32_t settle = 0;
 	if (!bt_wake) {
 		d578uv_outputs_off();
@@ -87,10 +87,10 @@ static void latch(bool on)
 		}
 #if CONFIG_BT01
 		if (bt_wake) {
-			uint32_t n = d578uv_bt_rx;
+			uint32_t n = d578uv_bt_conn;
 			if (settle < STANDBY_BT_SETTLE) {
 				settle++;
-				bt_seen = n;	// the link's end, the module's own notices: not a wake
+				bt_seen = n;	// a link made as the radio went off: not a wake
 			} else if (n != bt_seen) {
 				crash_why(CRASH_WHY_POWER_KEY);
 				NVIC_SystemReset();
