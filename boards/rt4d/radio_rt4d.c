@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// RT-4D radio: the analog BK4819 path over the 3-wire bus (rf_rt4d.c). Receive and analog FM transmit are wired;
+// the DMR baseband and AM receive are not. Transmit power is fixed at the chip's maximum until the board's levels
+// are calibrated.
+#include <stddef.h>
+#include "rt4d.h"
+#include "rt4d_math.h"
+#include "rf_rt4d.h"
+#include "pins.h"
+#include "platform.h"
+#include "hal_time.h"
+#include "hal_radio.h"
+#include "baseband_rt4d.h"
+#include "dmr_rt4d.h"
+#include "rt4d_codeplug.h"
+#include "host_link.h"
+#include "rf/bk4819/bk4819.h"
+#if defined(RT4D_DIAG)
+#include <stdio.h>
+#endif
+
+static bk4819_t dev;
+static bool ready;
+static uint32_t rx_hz;
+static bool rx_on;
+
+// The radio's rated bands (hardware-rt4d.md)
+static bool in_band(uint32_t hz)
+{
+	return (hz >= 136000000u && hz <= 174000000u) || (hz >= 400000000u && hz <= 480000000u);
+}
+
+// The RT-4D's analog front end, as the stock's analog-mode entry writes it. The generic BK4819 power-on table
+// carries the filter set and some of these, but not the VCO/PA bias words this board uses (0x1E, 0x1F, 0x26) and
+// not its front-end switch word (0x33). Without them the receiver is deaf and the PA stays cold.
+static void analog_setup(void)
+{
+	bk4819_write(&dev, 0x00, 0x8000);
+	hal_delay_ms(10);
+	bk4819_write(&dev, 0x00, 0x0000);
+	bk4819_write(&dev, 0x37, 0x1D0F);
+	bk4819_write(&dev, 0x13, 0x03BE);
+	bk4819_write(&dev, 0x12, 0x037B);
+	bk4819_write(&dev, 0x11, 0x027B);
+	bk4819_write(&dev, 0x10, 0x007A);
+	bk4819_write(&dev, 0x14, 0x0019);
+	bk4819_write(&dev, 0x49, 0x2A38);
+	bk4819_write(&dev, 0x7B, 0x8420);
+	bk4819_write(&dev, 0x33, 0x0100);
+	bk4819_write(&dev, 0x34, 0x0000);
+	bk4819_write(&dev, 0x35, 0x0000);
+	bk4819_write(&dev, 0x1E, 0x4C58);
+	bk4819_write(&dev, 0x1F, 0xA656);
+	bk4819_write(&dev, 0x3E, 0xA037);
+	bk4819_write(&dev, 0x7D, 0xE950);
+	bk4819_write(&dev, 0x26, 0x13A0);
+}
+
+#if defined(RT4D_BB_TRACE)
+static void k1_text(const char *s)
+{
+	for (; *s != 0; s++) {
+		at32_uart_put(USART6, (uint8_t)*s);
+	}
+}
+#endif
+
+#if defined(RT4D_BB_PROBE)
+static uint32_t probe_at_ms;
+
+static bool bb_ready;
+
+static void probe_once(void)
+{
+	if (!bb_ready) {
+		rt4d_baseband_init();	// lazy: after the UI is up, so a baseband stall cannot block boot
+		bb_ready = true;
+	}
+#if defined(RT4D_BB_TRACE)
+	k1_text("#PROBE\r\n");
+#endif
+	uint8_t f[32];
+	uint16_t n = rt4d_dmr_build_simple(f, sizeof(f), 0x25u, 1u);
+	if (n != 0u) {
+		(void)rt4d_baseband_send(f, n, 100u);
+	}
+	n = rt4d_dmr_build_key(f, sizeof(f), 0u, 0u);
+	if (n != 0u) {
+		(void)rt4d_baseband_send(f, n, 100u);
+	}
+}
+#endif
+
+static void init(void)
+{
+	rt4d_rf_init();
+	bk4819_attach(&dev, rt4d_bk4819_bus());
+	bk4819_init_main(&dev);
+	analog_setup();
+	// Bench default: PA level 3 of 15 (~0x8C). Was 0xBF (maximum). Not per-transmission.
+	bk4819_write(&dev, 0x36, 0x008Cu);
+	rt4d_audio_set(false);	// analog path
+	rt4d_af_mute(true);
+#if defined(RT4D_DIAG)
+	at32_pin_af(GPIOA, AT32_PIN(11), RT4D_AF_USART6, false);
+	at32_uart_start(USART6, 115200, true);
+#endif
+#if defined(RT4D_BB_TRACE)
+	// K1 UART here, after the clock tree and scheduler, so the divisor is valid and TX cannot stall
+	// the board init.
+	at32_pin_af(GPIOA, AT32_PIN(11), RT4D_AF_USART6, false);
+	at32_uart_start(USART6, 115200, true);
+	k1_text("#BOOT\r\n");
+#endif
+	// K1 programming link. PA12 is shared with PTT, so this build gives the host link the pin: the
+	// recovery/pass-through path is the priority and input_rt4d.c leaves PA12 as USART6_RX while it is
+	// enabled. The radio still receives; PTT is unavailable until the host link is disabled.
+	rt4d_host_init(NULL, NULL, NULL);
+	rt4d_host_enable(true);
+#if defined(RT4D_K1_ECHO)
+	rt4d_k1_echo_boot();
+#endif
+	ready = true;
+#if defined(RT4D_BB_PROBE)
+	probe_at_ms = hal_millis() - 25000u;	// first probe ~5 s after boot, then every 30 s
+#endif
+}
+
+static bool dmr_on;
+
+static void set_mode(radio_mode_t mode)
+{
+	if (mode == RADIO_MODE_DMR) {
+		return;	// the channel hook starts the baseband with its CC/slot/TG
+	}
+	if (dmr_on) {
+		(void)rt4d_dmr_leave();
+		rt4d_audio_set(false);
+		dmr_on = false;
+	}
+}
+
+// The core hands a DMR channel's air parameters here (hal_radio_t.dmr_channel): the HF6853 takes a whole channel,
+// unlike the core's burst modem, so this is the board's high-level DMR entry point.
+static void dmr_channel(uint32_t rx_freq, uint32_t tx_freq, uint8_t cc, uint8_t slot, uint16_t talkgroup,
+			bool high_power)
+{
+	if (!dmr_on) {
+		rt4d_baseband_init();
+		(void)rt4d_dmr_enter(0u, 0u);
+		dmr_on = true;
+	}
+	rt4d_audio_set(true);	// the baseband's digital AF path
+	rt4d_dmr_channel_t ch = {
+		.power = high_power ? 1u : 0u,
+		.cc = (uint8_t)(cc & 0x0Fu),
+		.slot = (uint8_t)(slot == 2u ? 1u : 0u),
+		.tx_hz = tx_freq,
+		.rx_hz = rx_freq,
+		.bw = 1u,
+		.has_offset = tx_freq != rx_freq,
+		.offset_hz = tx_freq > rx_freq ? tx_freq - rx_freq : rx_freq - tx_freq,
+		.flag17 = 0u,
+		.tg_low = (uint8_t)talkgroup,
+	};
+	(void)rt4d_dmr_apply_channel(&ch);
+	// DMR is AES-256 on this board. The stock codeplug's key table (SPI 0xD0000) is the source:
+	// upload the matching channel's key when it is AES-256, else the first AES-256 record, with
+	// 0x81. If the codeplug has no AES-256 key, voice stays clear and rt4d_dmr_sms() refuses.
+	rt4d_stock_channel_t stock;
+	bool matched = rt4d_stock_find_air(rx_freq, tx_freq, (uint8_t)(cc & 0x0Fu),
+					   (uint8_t)(slot == 2u ? 1u : 0u), &stock);
+	(void)rt4d_stock_apply_key_aes256(matched ? &stock : NULL);
+}
+
+static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
+{
+	if (!ready || !in_band(hz)) {
+		return false;
+	}
+	rt4d_rx_audio();
+	bk4819_analog_mode(&dev);
+	bk4819_set_freq(&dev, hz);
+	// The stock's receive power word and its two-step state entry
+	bk4819_write(&dev, 0x37, 0x1F0F);
+	bk4819_write(&dev, 0x30, 0x0200);
+	if (rx_tone != NULL && rx_tone->type != TONE_NONE) {
+		bk4819_set_rx_tone(&dev, (bk4819_tone_t)rx_tone->type, rx_tone->value);
+	} else {
+		bk4819_set_rx_tone(&dev, BK4819_TONE_NONE, 0);
+	}
+	bk4819_set_bandwidth(&dev, bw == RADIO_BW_25K ? BK4819_BW_25K : BK4819_BW_12K5);
+	// The stock's FM audio-on: set_af(1) = 0x6140. Bit 1 is the mute bit
+	// (AF_MUTE is 0x6042), so 0x6142 leaves the audio muted.
+	bk4819_set_state(&dev, BK4819_STATE_RX);
+	// The chip drops the AF word across the RX transition on the first entry;
+	// writing it again after the state change is what a second tune was doing.
+	hal_delay_ms(5);
+	bk4819_write(&dev, BK4819_REG_AF, 0x6140u);
+	rx_hz = hz;
+	rx_on = true;
+	rt4d_af_mute(false);
+	return true;
+}
+
+static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone)
+{
+	if (!ready || !in_band(hz)) {
+		return false;
+	}
+	rt4d_audio_set(false);
+	bk4819_set_bandwidth(&dev, bw == RADIO_BW_25K ? BK4819_BW_25K : BK4819_BW_12K5);
+	if (tx_tone != NULL && tx_tone->type != TONE_NONE) {
+		bk4819_tx_prepare(&dev, (bk4819_tone_t)tx_tone->type, tx_tone->value);
+	} else {
+		bk4819_tx_prepare(&dev, BK4819_TONE_NONE, 0);
+	}
+	(void)power;	// TODO: power levels once the board's levels are calibrated; 0x36 stays at its maximum
+	// The stock's transmit audio path: AF source 0, the microphone on (0x31 bit 2), the modulator's audio word.
+	bk4819_write(&dev, 0x47, 0x6040);
+	bk4819_write(&dev, 0x31, (uint16_t)(bk4819_read(&dev, 0x31) | 0x0004u));
+	bk4819_write(&dev, 0x28, 0x6B38);
+	// The stock's keying sequence: the transmit power word, the sub-audio detector thresholds, the state word 0x0200,
+	// then the transmit state. This radio uses the LO's carrier stage (0xC1FE), not the main transmitter (0xC3FE);
+	// with a tone it is 0xC3FA instead.
+	bk4819_set_freq(&dev, hz);
+	bk4819_write(&dev, 0x37, 0x1D0F);
+	hal_delay_ms(10);
+	bk4819_write(&dev, 0x52, 0x028F);
+	bk4819_write(&dev, 0x30, 0x0200);
+	bk4819_write(&dev, 0x30, tx_tone != NULL && tx_tone->type != TONE_NONE ? 0xC3FA : 0xC1FE);
+	// rx_on stays true: the last receive set-up is still valid, and tx_off()
+	// restores it. Clearing it here skipped the whole restore.
+	return true;
+}
+
+static void tx_off(void)
+{
+	if (!ready) {
+		return;
+	}
+	bk4819_tx_end(&dev);
+	bk4819_write(&dev, 0x31, (uint16_t)(bk4819_read(&dev, 0x31) & ~0x0004u));	// microphone off
+	if (rx_on && rx_hz != 0) {
+		rt4d_rx_audio();	// back to the radio AF at the amplifier, not the microphone
+		bk4819_set_freq(&dev, rx_hz);
+		bk4819_set_state(&dev, BK4819_STATE_RX);
+		hal_delay_ms(5);
+		bk4819_write(&dev, BK4819_REG_AF, 0x6140u);
+		rt4d_af_mute(false);
+	}
+}
+
+static void rx_open(bool on)
+{
+	(void)on;	// no separate receive gate on this board yet
+}
+
+static void speaker_mute(bool mute)
+{
+	rt4d_af_mute(mute);
+}
+
+static bool rx_am(uint32_t hz, radio_bw_t bw)
+{
+	(void)hz; (void)bw;
+	return false;	// AM receive is not wired
+}
+
+static void rx_sleep(bool sleep)
+{
+	(void)sleep;
+}
+
+static bool tx_dtmf(char digit)
+{
+	(void)digit;
+	return false;
+}
+
+static bool tx_tail(bool on)
+{
+	(void)on;
+	return false;
+}
+
+static void audio(bool on)
+{
+	rt4d_af_mute(!on);
+}
+
+static void volume(uint8_t percent)
+{
+	// GD88/GD88B curve for the same BK4819: 16 steps, 3 dB each, step 16 the
+	// stock top (0 dB, 0xB3FF) and step 1 -45 dB; step 0 mute. The RT-4D's
+	// amplifier is quieter than the GD88's and the core defaults to step 8
+	// (-24 dB), so floor the range at -12 dB to keep the default audible.
+	// The physical VR500 knob remains the main loudness control.
+	if (percent > 100) {
+		percent = 100;
+	}
+	unsigned step = rt4d_volume_step(percent);
+	if (step == 0) {
+		bk4819_write(&dev, BK4819_REG_AF, BK4819_AF_MUTE);
+		return;
+	}
+	int db = rt4d_volume_db((int)step);
+	bk4819_write(&dev, BK4819_REG_AF, 0x6140u);
+	bk4819_set_af_level_db(&dev, 15, db);
+}
+
+#if defined(RT4D_DIAG)
+static uint16_t battery_mv_diag(void);
+#endif
+
+#if defined(RT4D_DIAG)
+static uint16_t battery_mv_diag(void)
+{
+	uint32_t c = at32_adc_read(20);
+	return (uint16_t)(c * 3300u / 4095u * 347u / 47u);
+}
+#endif
+
+static void status(radio_status_t *st)
+{
+	if (rt4d_host_enabled()) {
+		rt4d_host_poll();
+	}
+#if defined(RT4D_BB_TRACE)
+	static uint32_t hb_ms;
+	uint32_t now = hal_millis();
+	if (now - hb_ms >= 2000u) {
+		hb_ms = now;
+		k1_text("#ALIVE\r\n");
+	}
+#if defined(RT4D_BB_PROBE)
+	if ((int32_t)(now - probe_at_ms) >= 30000) {
+		probe_at_ms = now;
+		probe_once();
+	}
+#endif
+#endif
+	uint16_t r67 = bk4819_read(&dev, BK4819_REG_RSSI);
+	uint16_t r65 = bk4819_read(&dev, BK4819_REG_NOISE);
+	st->rssi_dbm = bk4819_rssi_dbm(r67);
+	// 0x65's low seven bits: lower is quieter. The core's squelch opens when this
+	// falls under its level's line, so a hard-coded UINT8_MAX kept it shut for good.
+	// A quiet channel must stay closed: below -120 dBm there is no carrier to
+	// squelch on, so report "can't hear" rather than let the noise number open
+	// the audio into static.
+	// The BK4819's 0x65 falls on a quiet channel and rises with a signal, which is the opposite
+	// of the core's squelch scale (open under the line, closed over it). Feeding it raw meant every
+	// quiet channel looked like a carrier: static after every tune, replaced by voice only when a
+	// real signal arrived. Mirror it into the core's 0..255 scale with margin around the 58 line
+	// (level 3): quiet ~60 -> 80, signal ~90 -> 50.
+	// Recovery: inverted 0x65 only (MON fixed, RX audible).
+	st->noise = rt4d_squelch_noise(st->rssi_dbm, r65);
+	st->carrier = st->rssi_dbm > -105;
+	st->tone_ok = true;	// the sub-audio check is the core's
+#if defined(RT4D_DIAG)
+	static uint32_t n;
+	if ((n++ % 60u) == 0) {
+		char line[128];
+		int len = snprintf(line, sizeof(line),
+			"batt=%u raw=%u mv=%u vref=%u sts=%08x c2=%08x s3=%08x r47=%04x r48=%04x r65=%04x r67=%04x r30=%04x pf8=%d pb10=%d pa2=%d rx_on=%d\r\n",
+			(unsigned)at32_adc_read(20), (unsigned)at32_adc_read(20),
+			(unsigned)battery_mv_diag(), (unsigned)at32_adc_read(17),
+			(unsigned)ADC_STS(ADC1_BASE), (unsigned)ADC_CTRL2(ADC1_BASE),
+			(unsigned)ADC_SPT3(ADC1_BASE), (unsigned)bk4819_read(&dev, 0x47),
+			(unsigned)bk4819_read(&dev, 0x48), (unsigned)bk4819_read(&dev, 0x65),
+			(unsigned)bk4819_read(&dev, 0x67), (unsigned)bk4819_read(&dev, 0x30),
+			(int)at32_pin_read(GPIOF, AT32_PIN(8)), (int)at32_pin_read(GPIOB, AT32_PIN(10)),
+			(int)at32_pin_read(GPIOA, AT32_PIN(2)), (int)rx_on);
+		for (int i = 0; i < len; i++) {
+			at32_uart_put(USART6, (uint8_t)line[i]);
+		}
+	}
+#endif
+}
+
+// Not in board_t yet: hal_radio_t's transmit, DMR and tone entries have no implementation
+const hal_radio_t rt4d_radio = {
+	.init = init,
+	.set_mode = set_mode,
+	.rx = rx,
+	.tx = tx,
+	.tx_off = tx_off,
+	.audio = audio,
+	.volume = volume,
+	.status = status,
+	.rx_open = rx_open,
+	.speaker_mute = speaker_mute,
+	.rx_am = rx_am,
+	.rx_sleep = rx_sleep,
+	.tx_dtmf = tx_dtmf,
+	.tx_tail = tx_tail,
+	.dmr_channel = dmr_channel,
+};

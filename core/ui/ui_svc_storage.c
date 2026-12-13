@@ -252,7 +252,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
 	case UI_SET_BRIGHTNESS: {
 		uint8_t brightness = SETTINGS_FIELD(brightness);
-		return brightness >= 10 && brightness <= 100 ? brightness : 100;
+		return brightness >= 10 && brightness <= 100 ? brightness : 10;
 	}
 	case UI_SET_SQUELCH: {
 		uint8_t squelch = SETTINGS_FIELD(squelch);
@@ -603,7 +603,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_BRIGHTNESS:
 		st = settings_begin();
 		st->brightness = (uint8_t)(value < 10 ? 10 : value > 100 ? 100 : value);
+		uint8_t bright = st->brightness;
 		settings_end(hal_millis());
+		// The quick tile only stores; the panel must be told here or the screen never changes.
+		if (board.display != NULL && board.display->set_backlight != NULL) {
+			board.display->set_backlight(bright);
+		}
 		return true;
 	case UI_SET_SQUELCH:
 		st = settings_begin();

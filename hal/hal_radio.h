@@ -163,6 +163,11 @@ typedef struct {
 	// level's again. False: over the board's hardware limit. Any task may call it
 	uint16_t (*tx_drive_level)(uint32_t hz, uint8_t level);
 	bool (*tx_drive)(uint16_t drive);
+	// Optional: a high-level DMR baseband gets the channel's air parameters here, because rx() carries only the
+	// frequency. Called from dmr_configure() when a DMR channel is set up, before its first rx(). NULL = the board
+	// uses the core's burst modem (board.dmr) instead.
+	void (*dmr_channel)(uint32_t rx_hz, uint32_t tx_hz, uint8_t cc, uint8_t slot, uint16_t talkgroup,
+			    bool high_power);
 	// Optional: the radio core gives the board, once at start, a question to ask as it keys each DMR burst: does an SFR
 	// repeat right now (a channel's or the VFO's repeater role, or the hotspot's SFR mode)? While it does, the board may
 	// key straight from RX, keeping the synthesizer locked for the inbound slot, at the cost of a carrier error it

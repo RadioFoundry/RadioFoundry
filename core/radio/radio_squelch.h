@@ -8,7 +8,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifndef RADIO_SQUELCH_DEFAULT
 #define RADIO_SQUELCH_DEFAULT	5
+#endif
 #define RADIO_SQUELCH_MAX	9
 
 // Software squelch on the chip's noise reading (1 dB units, larger = more noise). Level 0 is always open.

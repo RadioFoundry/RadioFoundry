@@ -653,6 +653,9 @@ typedef struct {
 	uint32_t satellite_arm_end_ms;
 #endif
 #endif
+	// A short squelch hold after every tune: the AGC/status settling must not open
+	// the audio into static on a channel change.
+	uint32_t squelch_hold_until;
 } radio_sm_t;
 
 // Start-up: the codeplug and the settings (core/settings): the saved zone, channel or VFO, else zone 0 and its

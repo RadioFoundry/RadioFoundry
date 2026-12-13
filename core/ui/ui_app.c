@@ -1440,6 +1440,10 @@ static void quick_unavailable(uint8_t kind)
 // squelch open (or closes it again), DMR turns digital monitor on or off. kind is QT_MONITOR or QT_HEAR_ALL
 static void quick_monitor(uint8_t kind)
 {
+	if ((board.caps & CAP_NO_MONITOR) != 0) {
+		quick_unavailable(kind);
+		return;
+	}
 #if CONFIG_DMR
 	if (kind == QT_HEAR_ALL) {
 		if (ui_svc_hear_all(!ui_st.hear_all)) {
@@ -2084,7 +2088,13 @@ void ui_apply_setting(uint8_t id, int32_t v)
 			ui_toast(TR(SET_TOAST_RX_PAST_BANDS, "Receive only. Sensitivity not rated"));
 		break;
 #endif
-	case UI_SET_BRIGHTNESS: ui_st.brightness = (uint8_t)(v >= 10 && v <= 100 ? v : 100); break;
+	case UI_SET_BRIGHTNESS:
+		ui_st.brightness = (uint8_t)(v >= 10 && v <= 100 ? v : 10);
+		// Apply the stored value at start-up, not only when the menu is opened.
+		if (board.display != NULL && board.display->set_backlight != NULL) {
+			board.display->set_backlight(ui_st.brightness);
+		}
+		break;
 	case UI_SET_HINTS: ui_st.hints = v != 0; break;
 	case UI_SET_LARGE_TEXT: ui_st.large_text = v != 0; break;
 	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;

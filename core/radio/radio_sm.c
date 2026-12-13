@@ -180,6 +180,9 @@ static void step_update(radio_sm_t *sm)
 
 static void changed(radio_sm_t *sm)
 {
+	if ((board.caps & CAP_NO_MONITOR) != 0) {
+		sm->view.monitor = false;
+	}
 	step_update(sm);	// every change that can move the width comes here
 	sm->serial++;
 }
@@ -813,6 +816,9 @@ static bool channel_read(uint16_t number, channel_t *ch)
 // voice reaches the speaker through the board's path, open while a call is played. The green LED shows a call played
 static void outputs(radio_sm_t *sm)
 {
+	if ((board.caps & CAP_NO_MONITOR) != 0) {
+		sm->view.monitor = false;
+	}
 	bool tx = sm->view.state == RS_TX;
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
@@ -1048,6 +1054,10 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
+	sm->squelch_hold_until = now_ms + 400u;	// no static while the AGC settles
+	// A channel change must never leave (or turn on) monitor. The user can set it
+	// again from the UI; the board's side-key scan no longer reports a monitor key.
+	sm->view.monitor = false;
 #if CONFIG_SFR_CWID
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
@@ -2078,6 +2088,11 @@ static void dmr_configure(radio_sm_t *sm)
 	}
 #endif
 	dmr_call_configure(&cfg);
+	if (board.radio->dmr_channel != NULL && !sm->view.vfo) {
+		board.radio->dmr_channel(ch->rx_hz, ch->tx_hz, cfg.cc, cfg.ts,
+					 (uint16_t)cfg.talk_target.id,
+					 ch->power != CODEPLUG_POWER_DEFAULT && ch->power >= 8u);
+	}
 #if CONFIG_SIG_TONES
 	sm->dmr_end_wait = false;	// a pending end tone belongs to the channel it was sent on
 #endif
@@ -9287,6 +9302,13 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 
 static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+	if ((board.caps & CAP_NO_MONITOR) != 0) {
+		sm->view.monitor = false;	// no latch: a channel change can never leave MON on
+#if CONFIG_DMR
+		sm->dmon_press = false;
+#endif
+		return;
+	}
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	// Before the DMR test: the receiver may be on the other channel, of the other mode
 	if (req->arg == 1 && dual_running(sm)) {
@@ -10405,7 +10427,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
-	sm->view.noise = st.noise;
+	sm->view.noise = now_ms < sm->squelch_hold_until ? UINT8_MAX : st.noise;
 #if CONFIG_DMR
 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).

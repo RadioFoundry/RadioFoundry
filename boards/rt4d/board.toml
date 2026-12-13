@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+# Draft registry entry for the Radtel RT-4D (AT32F423).
+# Status: bring-up skeleton. Values marked TODO are not yet established.
+
+id = "rt4d"
+name = "Radtel RT-4D"
+maker = "Radtel"
+model = "RT-4D"
+also = ["iRadio DM-UV4R"]
+iddb_small = "the stock 16 MB SPI map is not decoded yet; only the codeplug region is reserved so far (hardware-rt4d.md, open items)"
+kind = "handheld"
+order = 50
+# TODO: assign a unique APRS tocall character (1-9/A-Z) before check/release.
+aprs_tocall = "4"
+
+[docs]
+hardware = "docs/spec/hardware-rt4d.md"
+bringup = "docs/testing/rt4d-bringup.md"
+
+[hardware]
+cpu = "AT32F423"
+bands = "136-174 / 400-480 MHz"
+power = "1 / 5 W"
+display = "128 × 64 monochrome"
+# TODO: confirm this gallery class exists in the UI gallery.
+gallery = "128x64"
+clock = { rtc = "unknown", note = "RTC crystal and backup supply not confirmed" }
+
+[status]
+level = "bring-up"
+summary = """\
+Clean-room port started from a verified pinout. Display controller, DMR baseband framing, PLL clock tree and the
+stock flash layout are still open."""
+release = "testing"
+
+[flash]
+family = "serial-loader"
+keep_codec = false
+stock_versions = []
+# 16 MB SPI NOR confirmed by reads at 4/8/12 MB.
+backup = { stock = "full", rfoundry = "full", spi_size = 0x1000000 }
+
+[flash.bootloader]
+steps = [
+    "Power the radio off.",
+    "Hold the menu (four-square) key and power on.",
+    "Keep holding until the update/bootloader screen appears.",
+]
+keys = "MENU"
+# TODO: replace with the loader's actual identify string.
+id = "RT4D"
+
+[frame]
+# TODO: replace with the RT-4D's measured body/lens drawing values.
+shape = "handheld"
+body = "#202226"
+accent = "#c8372d"
+lens = [28, 22]
