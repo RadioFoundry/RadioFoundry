@@ -646,15 +646,16 @@ static bool rx_resuming(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, ui
 		memcmp(lc, s.term_lc, DMR_LC_BYTES) != 0);
 }
 
-// The call's physical slot (other_slot): from a voice burst whose slot is confirmed. Through a repeater a burst with no
-// slot number yet (the TC not locked after a receiver restart) may be the other slot's, and one such burst, carrying
-// this call's LC, set the phase there: the call's own bursts were dropped until it faded (bench, a slot change)
+// The call's physical slot (other_slot): from the call's voice bursts, through a repeater only from numbered ones. There
+// a burst with no slot number yet (the TC not locked after a receiver restart) may be the other slot's, and one such
+// burst, carrying this call's LC, set the phase there: the call's own bursts were dropped until it faded (bench, a slot
+// change). The call's slot label only from a burst whose slot is known (a direct mode label can be a guess)
 static void phase_note(const dmr_burst_t *b, uint32_t slot)
 {
 	if (s.rx == RXC_NONE || slot == 0 || (s.cfg.rmo && !ts_known(b)))
 		return;
 	s.phase_slot = slot;
-	if (s.call_ts == 0 && b->ts != 0)
+	if (s.call_ts == 0 && ts_known(b))
 		s.call_ts = b->ts;
 }
 

@@ -498,6 +498,9 @@ static void forget_slots(hrc6000_dmr_t *e)
 
 static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 {
+	// Also one asked for during TX and made by its end (tx_finish counts it as RS_TX_END)
+	bool asked = why == HRC6000_RS_CMD || (e->restart_pending && e->restart_why == HRC6000_RS_CMD);
+
 	if (why < HRC6000_RS_COUNT) {
 		e->st.rs_why[why]++;
 	}
@@ -513,8 +516,8 @@ static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 	e->out_of_step_run = 0;
 	e->restart_pending = false;
 	e->tx_hold = false;
-	if (why == HRC6000_RS_CMD) {
-		// A requested restart (channel, slot, color code) starts a new quiet period with its own restart. The chip
+	if (asked) {
+		// A requested restart (channel, color code) starts a new quiet period with its own restart. The chip
 		// can keep timing from such a search and report nothing of a carrier that starts later: with the old
 		// period's restart spent, it stayed deaf to an outbound for seconds (bench, after a channel change)
 		e->idle_restarted = false;

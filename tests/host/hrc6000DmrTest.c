@@ -990,6 +990,7 @@ static void test_tx_end_hold(void)
 		uint32_t t = 7000000;
 		int r50, r41;
 		tx_tick(t += 30000, &r50, &r41);
+		eng.idle_restarted = true;	// a quiet period's restart spent before the change
 		hrc6000_dmr_set_cc_filter(&eng, 3);
 		uint32_t rs = eng.st.rx_restarts;
 		for (int k = 0; k < 8 && hrc6000_dmr_is_transmitting(&eng); k++) {
@@ -997,6 +998,7 @@ static void test_tx_end_hold(void)
 		}
 		CHECK(!hrc6000_dmr_is_transmitting(&eng));
 		CHECK(eng.st.rx_holds == 0 && eng.st.rx_restarts == rs + 1 && last_write(4, 0x1F) == 0x30);
+		CHECK(!eng.idle_restarted);	// the requested restart, made by the end: a new quiet period
 	}
 	// No tick after the end (the chip's timing stopped): the restart after HOLD_NO_TICK_US
 	fresh_engine();

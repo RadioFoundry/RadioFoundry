@@ -16,12 +16,12 @@ repeater, no slot lock). The first call heard keeps the voice until it ends: bur
 dropped. On a TDMA direct-mode channel, voice bursts B-F keep the slot established by burst A's TS1 or TS2 sync, even
 though their center field carries embedded signaling instead of sync. Once a call is active, the modem's slot-counter
 phase keeps that slot if a later burst's slot label changes; a burst on the intervening phase is still dropped. The
-phase comes from a voice burst of the call whose slot is confirmed. Through a repeater that is a burst with a slot
-number: after a receiver restart the modem numbers no slot until the CACH is read again, and a burst from that time
-may be the other slot's, even when it carries this call's LC. Turning digital monitor on or off changes only the modem's filters: the call being heard and the reply window stay, and
-a call heard as not ours plays at once. The view gives the call's color code and slot (`rx_cc`, `rx_ts`; the slot 0
-when unknown, the code from the first burst that carries one, never burst A) beside the channel's (`cc`, `ts`), which
-PTT always uses.
+phase comes from the call's voice bursts, and through a repeater only from those with a slot number: after a receiver
+restart the modem numbers no slot until the CACH is read again, and a burst from that time may be the other slot's,
+even when it carries this call's LC. Turning digital monitor on or off changes only the modem's filters: the call
+being heard and the reply window stay, and a call heard as not ours plays at once. The view gives the call's color
+code and slot (`rx_cc`, `rx_ts`; the slot 0 when unknown, the code from the first burst that carries one, never burst
+A) beside the channel's (`cc`, `ts`), which PTT always uses.
 
 | Call | Played when |
 |---|---|
