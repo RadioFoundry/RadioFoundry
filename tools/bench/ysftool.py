@@ -33,7 +33,7 @@ BIN = os.path.join(ROOT, "build", "bench", "ysftool")
 
 def build():
     srcs = [os.path.join(SRC, "ysftool.c"), os.path.join(SRC, "Makefile")]
-    for d in ("core/ysf", "core/air", "core/fec"):
+    for d in ("core/ysf", "core/air", "core/fec", "core/dmr/ambe"):
         p = os.path.join(ROOT, d)
         srcs += [os.path.join(p, f) for f in os.listdir(p) if f.endswith((".c", ".h"))]
     if not os.path.exists(BIN) or os.path.getmtime(BIN) < max(os.path.getmtime(s) for s in srcs):
@@ -121,7 +121,8 @@ def main():
     k = g.add_mutually_exclusive_group()
     k.add_argument("--vw", action="store_true", help="VW (voice at full rate)")
     k.add_argument("--vd1", action="store_true", help="V/D mode 1")
-    k.add_argument("--pos", metavar="LAT,LON", help="DN carrying this position, degrees")
+    k.add_argument("--pos", metavar="LAT,LON", help="DN carrying this position, degrees (a south latitude as "
+                   "--pos=-33.9,151.2)")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":

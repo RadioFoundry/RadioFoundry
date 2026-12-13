@@ -273,11 +273,13 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 
 int main(int argc, char **argv)
 {
-	if (argc >= 6 && !strcmp(argv[1], "gen"))
+	// gen takes a position as LAT and LON together, or none
+	if (argc >= 6 && argc != 8 && argc <= 9 && !strcmp(argv[1], "gen"))
 		return cmd_gen(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]), argc >= 7 ? argv[6] : "dn",
-			       argc >= 9 ? argv[7] : NULL, argc >= 9 ? argv[8] : NULL);
+			       argc == 9 ? argv[7] : NULL, argc == 9 ? argv[8] : NULL);
 	if (argc < 3 || strcmp(argv[1], "decode") != 0) {
-		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES [vw]  (tools/bench/ysftool.py)\n");
+		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES [dn|vw|vd1 [LAT LON]]"
+			"  (tools/bench/ysftool.py)\n");
 		return 2;
 	}
 	return cmd_decode(argv[2], argc > 3 && !strcmp(argv[3], "--unpacked"));
