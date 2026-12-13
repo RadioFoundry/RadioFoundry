@@ -244,7 +244,7 @@ floor, the less wander is left for the demodulator's DC loop.
 Transmit: `tx_invert` flips the bits before the modulator. Receive: the deframer finds the frame sync or the resync
 pattern in either polarity and decodes the rest that way; `rx_invert` only saves it the search.
 
-The receive path's sense says nothing about transmit: on the GD-77 a repeater's 1 arrives as a negative sample, yet the
+The receive path's sense says nothing about transmit: on one radio a repeater's 1 arrives as a negative sample, yet the
 same repeater answers only overs sent as in 2.1, a 1 as the higher frequency (2026-12-11, its echo service). Check
 `tx_invert` with a receiver or an echo, not from what is received.
 

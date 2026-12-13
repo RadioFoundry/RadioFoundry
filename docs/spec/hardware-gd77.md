@@ -641,8 +641,8 @@ and the web flasher write the image into a copy of an update file the user suppl
 A radio already running an RadioFoundry build with `CONFIG_STUB_ENTRY=y` can be updated without update mode, through the K22F
 flash stub (section 16): `stub/stubtool.py PORT --rfoundry-enter --write-app rfoundry_gd77_codec.bin` (or the
 plain `rfoundry_gd77.bin`, which keeps the codec in place). It writes only the 2 KB sectors that changed, never below 0x4000
-or the last sector, and backs up or restores the whole flash and the SPI NOR above its first megabyte. Unverified: it
-has not run on a radio.
+or the last sector, and backs up or restores the whole flash and the SPI NOR above its first megabyte. Checked on a radio (R, 2026-12-09):
+a write takes about 8 s and is CRC checked.
 
 ## 11. Open items
 
@@ -682,25 +682,27 @@ Each needs a radio on the bench.
 | SoC: flash self-programming (15.1) | written, host tested (window, command object), unverified |
 | SoC: I2C controller, DSPI chip select, FTM PWM (4.1) | written, off by default, unverified |
 | SoC: HSRUN target, RUN step, crash capture (2.2, 15) | written, target off by default, unverified |
-| Display, keys, power hold, power switch, backlight, LEDs | written, unverified |
-| FM receive (AT1846S, HR_C6000 FM path) | written, unverified |
-| Audio: PCM stream, speaker amplifier, beeps (8) | written, host tested (framing), unverified |
+| Display, keys, power hold, power switch, backlight | in daily use on one radio (R); the LEDs unverified |
+| FM receive (AT1846S, HR_C6000 FM path) | voice heard by ear (R) |
+| Audio: PCM stream, speaker amplifier, beeps (8) | beeps and received voice heard by ear in FM, DMR, D-STAR and YSF (R) |
 | AT1846S profile, RF switching order, DAC0 ramp (5.1, 5.5) | written, host tested, unverified |
-| Transmit (FM and DMR) | written; refused unless built with `CONFIG_GD77_TX=y` and calibrated. FM voice transmit verified at the 25 % bench cap (5.4); DMR transmit and power not measured |
+| Transmit (FM and DMR) | refused unless built with `CONFIG_GD77_TX=y` and calibrated. FM voice transmit verified at the 25 % bench cap (5.4); DMR voice returned by a repeater's echo with the microphone route (PTC6, 3) (R). Every build so far caps the drive at a fraction of the low power level (`CONFIG_GD77_TX_DRIVE_PCT`); the output power isn't measured |
 | FM TX tones: 1750 Hz burst, roger beep, Morse, DTMF, DCS turn-off tail (the AT1846S tone generator, `at1846s_tonegen_*`) | written, host tested, unverified; the deviation is the MD-UV380's measured value |
 | Frequency trim (Settings > Advanced): the synthesizer retuned by the trim, 62.5 Hz steps | written, unverified |
 | MMDVM hotspot over USB (`CONFIG_HOTSPOT`, simplex) | builds without the debug link (flash); unverified. Split duplex isn't in the DMR glue |
 | APRS: positions over DMR, AFSK beacons on FM (`afsk_gd77.c`: the tone generator retuned from PIT channel 1 at each symbol) | builds without the debug link and dual watch (flash); unverified. No APRS receive: the received FM audio isn't sampled |
 | DMR Tier III trunking (`CONFIG_DMR_TRUNK`, receive and transmit) | builds without the debug link, dual watch and roaming (flash); unverified |
 | P25 and NXDN (`board.air`: the HR_C6000 physical layer mode in `dmr_gd77.c`; P25 through the chip's correlator, NXDN through the FM copy and the soft modem; transmit keys the PA once) | builds without the debug link and dual watch: P25 with its trunking, or P25 conventional with NXDN, both without on-radio channel and zone editing and the diagnostics screen (flash); NXDN alone keeps them. Unverified: every fit carries `AIR_FIT_UNTESTED` |
-| D-STAR receive (`board.audio_tap`, `tap_gd77.c`: the FM copy read by the core's GMSK demodulator, the board in its DMR set-up under an FM channel; the voice codec's memory lent by the DMR encoder) | fits beside the debug link with features left out. Receive only: no route for samples to the modulator. A repeater's overs decoded with their header, message and every voice frame (R, 2026-12-10); the voice not yet heard from the speaker |
-| DMR receive (interrupts, slot engine, voice port) | written, unverified |
-| DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); host checked, unverified |
-| Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | written, host tested, unverified |
-| Factory calibration: both blocks loaded and checked, converted and applied (6.4) | written, host tested, unverified |
-| USB serial: host link, debug link, board view (13, 14) | written, unverified; the network adapter off |
-| Update image packaging and flashing (rfoundry, web flasher) | written and host tested; unverified on a radio |
-| Flash stub entry and the K22F stub (10, 16) | written, host tested, unverified; `CONFIG_STUB_ENTRY` on by default |
+| D-STAR receive (`board.audio_tap`, `tap_gd77.c`: the FM copy read by the core's GMSK demodulator, the board in its DMR set-up under an FM channel; the voice codec's memory lent by the DMR encoder) | a repeater's overs decoded with their header, message and every voice frame (R, 2026-12-10); caller and message on the display, voice heard by ear (R) |
+| D-STAR transmit (`CONFIG_DSTAR_TX`, `CONFIG_DSTAR_AIR_TX`: 12.5 kHz, no tone, `tx_invert` false) | a repeater's Echo returned the header and every frame (R, 2026-12-11) and, with the microphone route (PTC6, 3), the voice (R) |
+| YSF (Fusion) receive and transmit, DN and VW receive (`CONFIG_YSF`, `CONFIG_YSF_VW`) | DN received with the caller on the display (R, 2026-12-10); transmit accepted and answered by a repeater (R, 2026-12-11); VW and room switching in use on one radio (R) |
+| DMR receive (interrupts, slot engine, voice port) | voice heard by ear through a repeater (R) |
+| DMR voice codec (5.6) | the radio's own codec run in place, merged on the user's machine ([codec-gd77.md](codec-gd77.md)); encodes and decodes on the radio for DMR and D-STAR (R) |
+| Storage: settings and codeplug on the data flash (6.2), EEPROM read only (6.3) | on a 1 MB data flash: settings kept across power cycles, codeplug zones written over the CPS and read back identical (R, 2026-12-10) |
+| Factory calibration: both blocks loaded and checked, converted and applied (6.4) | receive and transmit run on the converted values (R); power and deviation not measured on a dummy load |
+| USB serial: host link, debug link, board view (13, 14) | host link, CPS and debug link in use (R); the network adapter off |
+| Update image packaging and flashing (rfoundry, web flasher) | images merged by `rfoundry merge` flashed with the radio's own update tool (R); the web flasher unverified on a radio |
+| Flash stub entry and the K22F stub (10, 16) | an image written from the PC and CRC checked, without update mode (R, 2026-12-09); `CONFIG_STUB_ENTRY` on by default |
 
 ## 13. USB
 
