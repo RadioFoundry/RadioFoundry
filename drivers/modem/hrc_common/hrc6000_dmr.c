@@ -2679,7 +2679,8 @@ void hrc6000_dmr_rx_call_ended(hrc6000_dmr_t *e)
 {
 	lock(e);
 	pa_forget(e);
-	if (lc_in_reception(e)) {	// else the next burst starts a reception, and its look
+	// Else the next burst starts a reception, and its look; halted, the chip is not the engine's
+	if (e->running && lc_in_reception(e)) {
 		hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->stale_lc, sizeof(e->stale_lc));
 		look_open(e, 'E');
 	}

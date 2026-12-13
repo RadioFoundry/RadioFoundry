@@ -286,8 +286,8 @@ color-code changes, and on any loss of state. A color code filter widened to any
 in 0x1F (digital monitor on or off), is no change and does not restart: the restart's gap ended a call heard across
 the change. A chip that deframes any code leaves 0x1F alone while following the codes heard, so the receive code last
 written to 0x1F, not the last code heard, decides. A transmission writes its own code to 0x1F and the receive code
-back after it; its write doesn't count, so a new code set during a transmission (digital monitor off) restarts the
-receiver once the transmission ends.
+back after the transmission; that write doesn't count, so a new code set during a transmission (digital monitor off)
+restarts the receiver once the transmission ends.
 
 ### 5.2 Per burst (received-data interrupt)
 
@@ -330,12 +330,13 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   call's LC played 8 bursts instead of 12.
   The driver captures page 2 at the first report of a quiet period (a status report before any burst is taken, for a
   late entry), else at the first burst.
-  **Reception and look.** A reception is the bursts taken from a capture of page 2 on, with a voice burst count. It
-  outlasts a receiver restart (one burst taken within 13 ticks of the last continues it), and only these end it: an
-  `rx_restart` (a new frequency or a scan step), another color code or repeater setting, or 13 ticks with no burst
-  taken. The next burst then starts a new reception with its own capture. The look for a call's LC runs from a capture
-  until a voice LC is handed over. It opens at each reception's start, and again when the call stack ends its call
-  while the reception goes on (`rx_call_ended`: a slot change, a new own ID or key, digital monitor off with a call
+  **Reception and look.** A reception is the bursts taken from a capture of page 2 on, with a voice burst count. A
+  reception outlasts a receiver restart (one burst taken within 13 ticks of the last continues the reception), and
+  only these end a reception: an `rx_restart` (a new frequency or a scan step), another color code or repeater
+  setting, or 13 ticks with no burst taken. The next burst then starts a new reception with its own capture. The
+  look for a call's LC runs from a capture until a voice LC is handed over. A look opens at each reception's start,
+  and again when the call stack ends its call while the reception goes on (`rx_call_ended`: a slot change, a new own
+  ID or key, digital monitor off with a call
   heard on the other slot or in another color code, a fade). There the driver captures page 2 again and starts the
   count at 0, since the call ended says nothing about the next call heard: a different call on the other slot must
   not take a lagging page 2 by count. The look then gives a call still on the air its LC again, which the stack needs
@@ -389,24 +390,24 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   superframes. With one call joined at burst D with no header, page 2 kept the last call's LC through the call, and
   the stale rule gave that LC after one superframe (SDR bench, a repeater outbound, both on every run). The chip
   reports no voice burst, so the engine reads each one from the voice port at the ticks (gotchas 1.16), and with
-  it the receive tap, page 2 from 0x30: the burst's 48-bit sync, or its EMB around 32 embedded signaling bits. From
-  the tap the engine:
+  each burst the receive tap, page 2 from 0x30: the burst's 48-bit sync, or its EMB around 32 embedded signaling
+  bits. From the tap the engine:
 
   | What | How |
   |---|---|
   | Names the burst | A by its voice sync (4 bit errors or fewer of 48), B and E by the EMB's LCSS (1 and 2, 1 bit error or fewer, the channel's color code). Until one of these names a burst of the lock, a single fragment (LCSS 0) is F, and a continuation (LCSS 3, the same on C and D) is C unless the count is already at C or D. So a call joined past A is never counted from A; a first read at D is counted as C until the next burst |
   | Puts the slot's embedded LC together | The fragments of B-E in LCSS order, with the Hamming and checksum checks of ETSI TS 102 361-1 B.2.1 (the core's `dmr_emb_rx_push`). Only the locked slot's bursts are read, so the LC is that slot's call's |
-  | Hands it over | With the burst F after the E that completed it, in place of page 2: it is neither sticky nor the other slot's, so the stale and slot checks above don't apply. Talker alias and GPS blocks come the same way, for their own slot |
+  | Hands the LC over | With the burst F after the E that completed the LC, in place of page 2: the tap's LC is neither sticky nor the other slot's, so the stale and slot checks above don't apply. Talker alias and GPS blocks come the same way, for their own slot |
 
   Page 2 stays the fallback for a superframe whose LC didn't complete (a fragment with errors, a lost burst). Once the
-  tap gave the reception's LC, page 2 counts only when it changed since the capture (`p2_count_ok` cleared), because
+  tap gave the reception's LC, page 2 counts only when page 2 changed since the capture (`p2_count_ok` cleared), because
   an unchanged page 2 is the last call's LC. A talker alias or GPS block from the tap counts for this rule (the tap
-  works), but as in page 2 only a voice LC ends the look. So a call whose tap voice LCs are lost after such a block shows no caller until the tap gives
-  one, rather than the last call's. The rule holds for the whole reception, also when the tap read restarts inside
-  it. Counters
-  `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice indexes the tap corrected), diagnostics line `emb fix cv i
-  n`. The same line counts the voice bursts delivered with a CRC error (`cv`, debug link `modem.crc_voice`; `crc`
-  counts every kind) and gives the last one's voice index and voice bursts since its reception started.
+  works), but as in page 2 only a voice LC ends the look. So a call whose tap voice LCs are lost after such a block
+  shows no caller until the tap gives one, rather than the last call's. The rule holds for the whole reception, also
+  when the tap read restarts inside the reception. Counters `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice
+  indexes the tap corrected), diagnostics line `emb fix cv i n`. The same line counts the voice bursts delivered with
+  a CRC error (`cv`, debug link `modem.crc_voice`; `crc` counts every kind) and gives the last one's voice index and
+  the voice bursts since its LC look opened.
 - **LC trace** (for the bench): every look at page 2 until the look's LC is handed over is logged, with the ticks
   since the capture, the voice bursts taken and page 2's source ID. Debug link log lines
   `dle cap<how> <src>` (how: `0` status report, `A` lone burst A, `T` burst taken, `E` the stack's `rx_call_ended`) and

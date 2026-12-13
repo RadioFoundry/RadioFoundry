@@ -140,7 +140,7 @@ typedef struct {
 	uint32_t rx_idle;
 	uint32_t rx_crc_err;	// delivered with a CRC error flagged: the receivers check headers and CSBKs themselves
 	uint32_t rx_crc_voice;	// ... of them voice bursts (the rest: headers, terminators, CSBKs, data, idle)
-	uint8_t crc_voice_idx;	// the last of those: its voice index, and voice bursts since its reception started
+	uint8_t crc_voice_idx;	// the last of those: its voice index, and voice bursts since its LC look opened
 	uint8_t crc_voice_n;
 	uint32_t rx_dup;	// second report for one burst (the EMB report, extra reports), dropped
 	uint32_t rx_dup_slot;	// ... of those: a second report in the same tick

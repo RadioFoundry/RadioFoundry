@@ -110,10 +110,10 @@ that call and sends `rx_call_ended`. Rules: [modem-hrc6000.md](modem-hrc6000.md)
 **1.4c The HR_C5000 doesn't always assemble the read call's embedded LC.**
 Symptom: on a repeater outbound, a call with no header beside a call on the other slot showed the other slot's caller,
 and a call with no header joined at burst D showed no call (SDR bench, every run). Cause: page 2 never got the read
-call's embedded LC. It kept the other slot's, which the rule of 1.4b adopts after 8 superframes, or the last call's,
+call's embedded LC. Page 2 kept the other slot's, which the rule of 1.4b adopts after 8 superframes, or the last call's,
 which the stale rule of 1.4a gives after a superframe. The engine also counted the joined call from D as A, since the
 chip reports no voice burst. Rule: on the HR_C5000 put the slot's embedded LC together from the receive tap (page 2
-0x30, read with each burst from the voice port) and name A, B, E and F from it (a first C or D as C); page 2 only
+0x30, read with each burst from the voice port) and name A, B, E and F from the tap (a first C or D as C); page 2 only
 when that fails. A talker alias block from the tap still doesn't end the look (1.4a), but page 2 unchanged no longer
 counts at F or A after one, for the rest of the reception. Rules:
 [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios: HR_C5000.
