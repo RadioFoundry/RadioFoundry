@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
 # Host tests for the RT-4D protocol code (no target, no radio).
 #   sh tests/host/run.sh
 set -e
