@@ -17,12 +17,6 @@ reader can judge the provenance of a constant, a frame layout or a register valu
 
 Where a fact is uncertain, the note says so instead of presenting it as established.
 
-## Warnings
+## Warning
 
-- Flashing firmware can leave a radio temporarily or permanently unusable. Keep a known-good image
-  and the recovery procedure available before writing anything, and never interrupt power during a
-  write.
-- Operating a transmitter requires the appropriate licence; encryption features may be regulated in
-  your jurisdiction. You are responsible for complying with local law.
-- This project is independent and not affiliated with or endorsed by any vendor. See
-  [`DISCLAIMER.md`](../DISCLAIMER.md).
+Alpha software, use at your own risk. See [`DISCLAIMER.md`](../DISCLAIMER.md).
