@@ -354,7 +354,7 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
     with _duplex_channel(radio, pytestconfig, backup_dir, freq):
         cc, tg, listened = _setup(radio, pytestconfig, freq)
         if listened_only and not listened:
-            skip("opt_in", "the channel doesn't list the outbound's group, so the test needs digital monitor on")
+            skip("state", "the channel doesn't list the outbound's group, so the test needs digital monitor on")
         number = radio.core()["channel_number"]
 
         def home():

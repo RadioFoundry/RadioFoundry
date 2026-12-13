@@ -395,7 +395,7 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
 
   | What | How |
   |---|---|
-  | Names the burst | A by its voice sync (4 bit errors or fewer of 48), B and E by the EMB's LCSS (1 and 2, 1 bit error or fewer, the channel's color code). Until one of these names a burst of the lock, a single fragment (LCSS 0) is F, and a continuation (LCSS 3, the same on C and D) is C unless the count is already at C or D. So a call joined past A is never counted from A; a first read at D is counted as C until the next burst |
+  | Names the burst | A by its voice sync (4 bit errors or fewer of 48), B and E by the EMB's LCSS (1 and 2, 1 bit error or fewer, the channel's color code). Until one of these names a burst of the lock, a single fragment (LCSS 0) is F, and a continuation (LCSS 3, the same on C and D) is C unless the count is already at C or D, and one read right after a continuation is D. So a call joined past A is never counted from A; a first read at D is counted as C until the next burst |
   | Puts the slot's embedded LC together | The fragments of B-E in LCSS order, with the Hamming and checksum checks of ETSI TS 102 361-1 B.2.1 (the core's `dmr_emb_rx_push`). Only the locked slot's bursts are read, so the LC is that slot's call's |
   | Hands the LC over | With the burst F after the E that completed the LC, in place of page 2: the tap's LC is neither sticky nor the other slot's, so the stale and slot checks above don't apply. Talker alias and GPS blocks come the same way, for their own slot |
 

@@ -407,6 +407,7 @@ typedef struct {
 				// this reception an LC (an alias or GPS block too), then page 2 counts only when it changed
 	bool tr_named;		// the tap named a burst of this lock (A, B, E or F): its count is the call's
 	uint32_t tr_emb_tick;
+	uint32_t tr_cont_tick;	// tick of the last read whose EMB was a continuation (C or D)
 #endif
 
 #if CONFIG_DMR

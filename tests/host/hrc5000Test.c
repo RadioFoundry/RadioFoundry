@@ -1198,6 +1198,7 @@ typedef struct {
 	int gap_ts, gap_from, gap_to;	// steps whose bursts of the call on gap_ts are lost (its burst count moves on)
 	int report2;		// step of a second report (late_flag's, 0 none) ...
 	int report2_lc;		// ... with this slot's call's LC in page 2 and a late entry's flags (0 neither)
+	int idx_hold;		// while the read searches, its count is held at idx_hold - 1 (a count off; 0 none)
 } two_opts_t;
 
 typedef struct {
@@ -1391,6 +1392,9 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 			rep_bit = (rep_ts_starting(eng.tick + 1u) == 2) != inv ? 0x04 : 0x00;
 		}
 		rd[0][0x52] = (uint8_t)(0x10 | rep_bit);
+		if (o->idx_hold > 0 && eng.tr_active && eng.tr_ph < 0) {
+			eng.tr_index = (uint8_t)(o->idx_hold - 1);
+		}
 		t_us += 30000;
 		nx = 0;
 		hrc6000_dmr_isr_timeslot(&eng);
@@ -1754,6 +1758,12 @@ static void test_two_slots(void)
 	two_call_t ts2jd = { 0, 0, 31, 30, 230, 2 };
 	r = two_slots(&none, &ts2jd, 240, &p2old);
 	TWO_CHECK("no header, first read at D", r, r.idx_off[2] <= 1 && r.idx_a[2] == 0 && r.lc_own[2] > 0);
+	// First read at C with the count one ahead, at D: C goes as D, and D right after it is D again (a repeat to the
+	// stack), never C (the count back to C, a gap of four bursts)
+	o = p2old;
+	o.idx_hold = 4;
+	r = two_slots(&none, &ts2c, 240, &o);
+	TWO_CHECK("no header, first read at C, counted as D", r, r.idx_off[2] <= 1 && r.idx_a[2] == 0 && r.lc_own[2] > 0);
 	// Alias blocks from the tap (superframes 1, 3, 5..., the first whole one an alias block) with page 2 keeping the
 	// last call's LC: an alias block doesn't end the look, but it is the tap's word that page 2 unchanged is stale, at
 	// F and at the A reread, so the call's LC comes from the tap and the last call's never, a voice LC lost too

@@ -1878,6 +1878,7 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	dmr_emb_rx_reset(&e->tr_emb);
 	e->tr_emb_ok = false;
 	e->tr_named = false;	// p2_count_ok stays: it belongs to the reception (capture_if_fresh), not to this read
+	e->tr_cont_tick = e->tick - 3u;	// no continuation read yet: no later read is two ticks after this
 	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}
@@ -1940,8 +1941,14 @@ static void tr_emb(hrc6000_dmr_t *e)
 			at = lcss == DMR_LCSS_FIRST ? 1 : 4;
 		} else if (!e->tr_named) {
 			// The lock's first bursts: a single fragment is F; C and D carry the same EMB, so a count at neither
-			// goes to C, and the next burst (D again, or E) confirms or moves it
-			at = lcss == DMR_LCSS_SINGLE ? 5 : (e->tr_index == 2u || e->tr_index == 3u) ? (int8_t)e->tr_index : 2;
+			// goes to C, and the next burst (D again, or E) confirms or moves it. A continuation read right after
+			// one is D, even when the first was counted as D (else the count went 3, 2: a gap of four to the stack)
+			bool after_cont = lcss == DMR_LCSS_CONTINUATION && (uint32_t)(e->tick - e->tr_cont_tick) == 2u;
+			at = lcss == DMR_LCSS_SINGLE ? 5 : after_cont ? 3
+				: (e->tr_index == 2u || e->tr_index == 3u) ? (int8_t)e->tr_index : 2;
+		}
+		if (lcss == DMR_LCSS_CONTINUATION) {
+			e->tr_cont_tick = e->tick;
 		}
 	}
 	if (at >= 0 && (uint8_t)at != e->tr_index) {
@@ -2663,8 +2670,7 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 	if (e->running && e->tx_state == TXS_IDLE) {
 		do_restart(e, HRC6000_RS_CMD);
 	} else if (e->running) {
-		e->restart_pending = true;	// after the transmission (tx_finish, the idle tick)
-		e->restart_why = HRC6000_RS_CMD;
+		restart_ask(e, HRC6000_RS_CMD);	// after the transmission (tx_finish, the idle tick)
 	}
 	unlock(e);
 }
@@ -2678,8 +2684,7 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 		if (e->tx_state == TXS_IDLE) {
 			do_restart(e, HRC6000_RS_CMD);
 		} else {
-			e->restart_pending = true;
-			e->restart_why = HRC6000_RS_CMD;
+			restart_ask(e, HRC6000_RS_CMD);
 		}
 	}
 	unlock(e);
@@ -2849,8 +2854,7 @@ void hrc6000_dmr_set_cc_filter(hrc6000_dmr_t *e, int8_t cc)
 			cc_write(e, e->cc_cur);
 		}
 		if (e->running && changed) {
-			e->restart_pending = true;	// during TX, once it ends (tx_finish)
-			e->restart_why = HRC6000_RS_CMD;
+			restart_ask(e, HRC6000_RS_CMD);	// during TX, once it ends (tx_finish)
 		}
 	}
 	unlock(e);
