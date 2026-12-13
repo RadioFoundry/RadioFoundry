@@ -2377,8 +2377,9 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	s.dirty = true;
 	// Digital monitor off with a call heard on the other slot or in another color code: only the channel's slot and
 	// code are heard now (the modem's slot lock and code filter, the burst filter here), so that call ends, and one
-	// still on the channel's slot and code is reported again
-	bool slot_left = !s.cfg.listen.both_ts && s.call_ts != 0 && s.call_ts != s.cfg.ts && !sfr_user();
+	// still on the channel's slot and code is reported again. Only a known slot (rx_ts): a direct mode label can be a
+	// guess, and nothing drops such a call after the change, so ending it would only cut it and join it again
+	bool slot_left = !s.cfg.listen.both_ts && s.view.rx_ts != 0 && s.view.rx_ts != s.cfg.ts && !sfr_user();
 	bool cc_left = !s.cfg.listen.any_cc && s.rx_cc_known && s.view.rx_cc != s.cfg.cc &&
 		       !(sfr_user() && s.cfg.cc2 >= 0 && s.view.rx_cc == s.cfg.cc2);
 	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && (slot_left || cc_left);

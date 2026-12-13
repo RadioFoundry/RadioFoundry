@@ -105,7 +105,9 @@ ended call's count must not carry over, because the next call heard can be anoth
 every LC after the change came from the post-access read, which runs only while a look is open). Digital monitor on
 or off moves only the slot lock and the color code filter, keeps the call and the look, and does not restart the
 receiver. When monitor goes off while the call heard is on the other slot or in another color code, the stack ends
-that call and sends `rx_call_ended`. Rules: [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios: HR_C6000, HR_C5000.
+that call and sends `rx_call_ended`. Only a slot the bursts name counts: a direct mode label without a TDMA sync can be
+a guess, and no filter drops that call after the change. Rules: [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios:
+HR_C6000, HR_C5000.
 
 **1.4c The HR_C5000 doesn't always assemble the read call's embedded LC.**
 Symptom: on a repeater outbound, a call with no header beside a call on the other slot showed the other slot's caller,

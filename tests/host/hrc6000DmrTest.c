@@ -1000,6 +1000,28 @@ static void test_tx_end_hold(void)
 		CHECK(eng.st.rx_holds == 0 && eng.st.rx_restarts == rs + 1 && last_write(4, 0x1F) == 0x30);
 		CHECK(!eng.idle_restarted);	// the requested restart, made by the end: a new quiet period
 	}
+	// A color code change just before the transmission, with no tick between to make its restart: the restart stays
+	// pending and the end makes it (else the receiver kept the old code's sync until something else restarted it)
+	{
+		fresh_engine();
+		pending_burst = false;
+		uint32_t cmd = eng.st.rs_why[HRC6000_RS_CMD];
+		hrc6000_dmr_set_cc_filter(&eng, 3);
+		CHECK(eng.restart_pending);
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		CHECK(eng.restart_pending);
+		dmr_tx_burst_t hdr = mk(DMR_BURST_DATA_HEADER, 0, true);
+		hrc6000_dmr_tx_queue(&eng, &hdr);
+		hrc6000_dmr_tx_end(&eng);
+		uint32_t t = 7000000;
+		int r50, r41;
+		for (int k = 0; k < 8 && hrc6000_dmr_is_transmitting(&eng); k++) {
+			tx_tick(t += 30000, &r50, &r41);
+		}
+		CHECK(!hrc6000_dmr_is_transmitting(&eng));
+		CHECK(eng.st.rx_holds == 0 && eng.st.rs_why[HRC6000_RS_CMD] == cmd + 1 && !eng.restart_pending);
+		CHECK(last_write(4, 0x1F) == 0x30);
+	}
 	// No tick after the end (the chip's timing stopped): the restart after HOLD_NO_TICK_US
 	fresh_engine();
 	pending_burst = false;

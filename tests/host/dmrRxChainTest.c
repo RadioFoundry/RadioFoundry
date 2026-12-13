@@ -781,10 +781,11 @@ static void test_rx_call_ended(void)
 	CHECK(st.rx_calls == 2 && call_ends == 6);
 	dmr_call_poll(8000);	// faded out
 	CHECK(call_ends == 7);
-	// ... with the call on the other slot: the modem now drops that slot, so the call ends and the modem is told
+	// ... with the call on the other slot: the stack now drops that slot, so the call ends and the modem is told
 	cfg.listen.both_ts = true;
 	dmr_call_configure(&cfg);
 	h.ts = 2;
+	h.sync = DMR_SYNC_TS2;	// direct mode TS2 sync: the slot is known
 	stack_cb(&ev, stack_ctx);
 	dmr_call_poll(9001);
 	dmr_call_get_stats(&st);
@@ -800,6 +801,7 @@ static void test_rx_call_ended(void)
 	dmr_call_configure(&cfg);
 	h.ts = 1;
 	h.cc = 3;
+	h.sync = DMR_SYNC_MS;
 	stack_cb(&ev, stack_ctx);
 	dmr_call_poll(11001);
 	dmr_call_get_stats(&st);
@@ -811,6 +813,22 @@ static void test_rx_call_ended(void)
 	dmr_call_poll(12000);
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_end_fade == 2 && call_ends == 9);
+	// ... but not a call whose slot label is a guess (direct mode, MS sync): nothing drops it after the change, so
+	// ending it would only cut it and join it again
+	cfg.listen.both_ts = true;
+	dmr_call_configure(&cfg);
+	h.ts = 2;
+	h.cc = 2;
+	stack_cb(&ev, stack_ctx);
+	dmr_call_poll(13001);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 5 && call_ends == 9);
+	cfg.listen.both_ts = false;
+	dmr_call_configure(&cfg);
+	CHECK(call_ends == 9);
+	dmr_call_poll(14000);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 3 && call_ends == 10);	// it went on to its fade
 	// Any color code from the code in force and back (digital monitor on and off) keeps the sync: no restart, whose
 	// gap would end a call heard across it. Only a new code restarts (5.1)
 	eng.restart_pending = false;
@@ -822,7 +840,7 @@ static void test_rx_call_ended(void)
 	dmr_call_stop();
 	cfg.ts = 2;		// not running: nothing to tell
 	dmr_call_configure(&cfg);
-	CHECK(call_ends == 9);
+	CHECK(call_ends == 10);
 	hrc6000_dmr_halt(&eng);
 }
 

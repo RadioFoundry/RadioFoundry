@@ -512,7 +512,9 @@ detector may read our carrier, and the answer is a new sender's). Repeater chann
 Reconfiguration keeps any-CC listening. The receive code stays in 0x1F while an aligned start waits for its slot.
 Before the first TX slot, the driver writes the channel's transmit code; after TX it restores the receive code.
 A receive filter or reconfiguration during TX takes effect when TX finishes: the receiver restarts then (5.1),
-in place of a direct transmission's end hold.
+in place of a direct transmission's end hold. So does one set just before TX whose restart no timeslot interrupt
+made yet: the transmission keeps the restart pending. A repeater transmission that keeps its timing makes the restart
+at the first idle interrupt after the end.
 
 The chip only deframes bursts whose CC matches 0x1F unless 0x41 bit 3 (CC_Match_Ctrl) is set.
 

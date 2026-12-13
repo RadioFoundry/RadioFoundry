@@ -678,7 +678,7 @@ static void tx_finish(hrc6000_dmr_t *e)
 		// color code or frequency change) goes first: the hold would drop it
 		tx_hold(e);
 	} else {
-		do_restart(e, HRC6000_RS_TX_END);
+		do_restart(e, e->restart_pending ? e->restart_why : HRC6000_RS_TX_END);
 	}
 	txq_flush(e);
 	if (e->dev->chip->tx_end != NULL) {
@@ -2735,7 +2735,7 @@ bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		e->tx_wait = 0;
 		e->tx_found = false;
 		e->last_kind = KIND_UNSET;
-		e->restart_pending = false;
+		// A restart still pending (a color code set with no tick since) stays: tx_finish or the idle tick makes it
 		e->tx_state = TXS_START;
 		if (e->hunt_bs) {
 			e->hunt_bs = false;	// a direct transmission keys in the channel's mode, not the hunt's
