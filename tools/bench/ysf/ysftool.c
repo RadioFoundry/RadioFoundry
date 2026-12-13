@@ -153,12 +153,16 @@ static void put_syms(FILE *f, const uint8_t *syms, uint16_t first, uint16_t n, s
 }
 
 // Voice frame made of a made-up pattern: a valid AMBE+2 frame (its parameters through the codec's own code) for DN and
-// V/D mode 1, so the receiver's FEC sees a clean frame; 88 bits as they come for VW
+// V/D mode 1, so the receiver's FEC sees a clean frame; 88 bits as they come for VW, but for the pitch code
+#define VW_PITCH_CODES	208	// full-rate pitch codes 0..207 (TIA-102.BABA): a decoder conceals a frame with another
 static void made_up(int made, int vw, uint8_t *v)
 {
 	if (vw) {
 		for (unsigned i = 0; i < YSF_VW_BYTES; i++)
 			v[i] = (uint8_t)(made * 37 + i * 11);
+		// The pitch code's top 6 bits are the first byte's (its 2 low bits come later): below 208 there, a
+		// frame the receiver plays, so a concealed frame on the radio is the radio's, not the pattern's
+		v[0] = (uint8_t)(v[0] % VW_PITCH_CODES);
 		return;
 	}
 	uint8_t bits[AMBE_PARAM_BITS];
