@@ -35,6 +35,7 @@
 #define BT01_PUSH_GAP_MS	200u	// pushes go once each, this far apart: the microphone never acknowledges them
 #define BT01_SET_BACKLIGHT	0x0Cu	// id 8's setting: the backlight level, settings A 0x1D
 #define BT01_SET_ZONE		0x39u	// id 8's setting: the zone, 0-based, settings A 0x17
+#define BT01_SET_BAND		0x19u	// id 8's setting: the main band, 0 A, 1 B, settings A 0x23
 #define BT01_NO_BLOCK		0xFFu	// bt01_t.block: none asked for
 #define BT01_HOME		9u	// the radio's screen byte for its home screen
 #define BT01_ZONE_WAIT		125u	// a zone pick's wait for the radio to show it, 16 ms units (2 s)
@@ -78,7 +79,7 @@ typedef struct {
 	bool fresh : 1;			// a frame came since the last bt01_tick
 	bool ack_due : 1;		// an answer waits (the microphone sends one request at a time)
 	bool ptt : 1;			// PTT held (V b1)
-	uint8_t step : 2;		// the next block of a zone or channel push
+	uint8_t step : 3;		// the next block of a zone or channel push
 	bool again : 1;			// the status push goes once more (a lost one leaves its TX lamp on)
 	bool spk : 1;			// received audio goes to it over the module's voice link: its speaker amplifier on
 	uint8_t key;			// the key code held, 0 none; one byte, read without the lock
@@ -196,6 +197,8 @@ static inline uint8_t bt01_setting(const bt01_act_t *a, uint8_t *value, uint8_t 
 	*value = a->p1;		// id 8 is selector, value
 	if (a->what == BT01_SET_BACKLIGHT && a->p1 < HAL_BT_MIC_LEVELS)
 		return HAL_BT_MIC_SET_BACKLIGHT;
+	if (a->what == BT01_SET_BAND && a->p1 < 2u)
+		return HAL_BT_MIC_SET_BAND;
 	return a->what == BT01_SET_ZONE ? HAL_BT_MIC_SET_ZONE : HAL_BT_MIC_SET_NONE;
 }
 
@@ -292,6 +295,11 @@ static inline uint8_t bt01_diff(const hal_bt_mic_view_t *was, const hal_bt_mic_v
 	    was->cc != v->cc || was->ts != v->ts || was->power != v->power ||
 	    memcmp(was->name, v->name, sizeof(v->name)) != 0) {
 		what |= BT01_P_CHANNEL;
+	}
+	if (was->dual != v->dual || was->side != v->side) {
+		what |= BT01_P_ZONE | BT01_P_CHANNEL;	// the bands swap places: both records again
+	} else if (v->dual && memcmp(&was->other, &v->other, sizeof(v->other)) != 0) {
+		what |= BT01_P_CHANNEL;			// the push carries the other band's record too
 	}
 	return what;
 }
@@ -392,7 +400,7 @@ static inline void bt01_text(uint8_t *out, const char *s, uint8_t cap)
 // microphone level (0-16), which it gives its module at the end of the start-up check: 0 is a silent microphone
 #define BT01_SIDE_P1	44u
 #define BT01_SIDE_P2	45u
-#define BT01_SIDE_P3	0u
+#define BT01_SIDE_P3	17u	// Main Ch Switch: the dual watch band PTT talks on (the mic's band key)
 #define BT01_SPK_LEVEL	2u
 #define BT01_MIC_LEVEL	16u
 
@@ -434,6 +442,24 @@ static inline void bt01_channel(uint8_t *d, const hal_bt_mic_view_t *s)
 	d[0x45] = at;		// its place in the zone, and the zone's entry there (16 bits, d[0x46] 0)
 	d[0x47] = at;
 	bt01_text(d + 0x4D, s->name, HAL_BT_MIC_NAME);	// the microphone reads the rest of the tail after a step
+}
+
+// The other band's channel record in a dual watch (hal_bt_mic_view_t.other): what the radio's pane shows of it
+static inline void bt01_channel_other(uint8_t *d, const hal_bt_mic_side_t *o)
+{
+	bt01_bcd(d, o->rx_10hz);
+	d[8] = o->mode == RADIO_MODE_FM ? 0u : 1u;
+	bt01_text(d + 0x23, o->name, HAL_BT_MIC_NAME);
+	d[0x43] = (uint8_t)(o->number >> 8);
+	d[0x44] = (uint8_t)o->number;
+	bt01_text(d + 0x4D, o->name, HAL_BT_MIC_NAME);
+}
+
+// The record of band b (0 A: blocks 0x29, 0x2C; 1 B: 0x2A, 0x2D) is the view's own: the selected band, or either one
+// outside a dual watch
+static inline bool bt01_own_band(const hal_bt_mic_view_t *v, uint8_t b)
+{
+	return !v->dual || v->side == b;
 }
 
 // The local date and time from a GPS date (ddmmyy) and UTC (hhmmss) moved by tz_min minutes, into c: hour, minute,
@@ -608,7 +634,7 @@ static inline void bt01_block_data(uint8_t sel, uint8_t page, uint8_t arg, uint8
 		d[0x17] = v->zone;	// the zone of side A and of side B
 		d[0x18] = v->zone;
 		d[0x1D] = v->backlight;
-		d[0x23] = 0;	// side A in use
+		d[0x23] = (uint8_t)(v->dual ? v->side : 0u);	// the main band: B when the dual watch talks on B
 		d[0x24] = 1;	// both sides shown
 		break;
 	case 0x06:	// settings A 0x60..0xBF
@@ -655,17 +681,25 @@ static inline void bt01_block_data(uint8_t sel, uint8_t page, uint8_t arg, uint8
 		break;
 	case 0x29:
 	case 0x2A:	// the zone: its name, its index, the channel's place in it
-		bt01_text(d, s->zone_name, HAL_BT_MIC_NAME);
+		if (bt01_own_band(v, sel == 0x2Au)) {
+			bt01_text(d, s->zone_name, HAL_BT_MIC_NAME);
+			d[0x21] = (uint8_t)ch;
+		} else {
+			bt01_text(d, v->other.zone_name, HAL_BT_MIC_NAME);	// its place in that zone isn't kept
+		}
 		d[0x20] = s->zone;
-		d[0x21] = (uint8_t)ch;
 		break;
 	case 0x50:	// the channel's place in the zone, side A and B
-		d[0] = (uint8_t)ch;
-		d[1] = (uint8_t)ch;
+		d[0] = bt01_own_band(v, 0) ? (uint8_t)ch : 0u;
+		d[1] = bt01_own_band(v, 1) ? (uint8_t)ch : 0u;
 		break;
 	case 0x2C:
 	case 0x2D:
-		bt01_channel(d, v);
+		if (bt01_own_band(v, sel == 0x2Du)) {
+			bt01_channel(d, v);
+		} else {
+			bt01_channel_other(d, &v->other);
+		}
 		break;
 	case 0x51:	// the clock, in local time: the microphone asks every 18 s and after each call
 		if (bt01_has_time(f)) {
@@ -785,10 +819,14 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 			return 0;
 		}
 		if (push == BT01_P_ZONE || push == BT01_P_CHANNEL) {
-			// a block push like the answer to 04 sel: zone 0x29 then 0x26 pages 0-2; channel 0x2C then 0x50
-			static const uint8_t zseq[] = { 0x29, 0x26, 0x26, 0x26 }, chan[] = { 0x2C, 0x50 };
-			const uint8_t *seq = push == BT01_P_ZONE ? zseq : chan;
-			uint8_t len = push == BT01_P_ZONE ? (uint8_t)sizeof(zseq) : (uint8_t)sizeof(chan);
+			// a block push like the answer to 04 sel: zone 0x29 then 0x26 pages 0-2; channel 0x2C then 0x50. In a
+			// dual watch band B's records go too (0x2A, 0x2D), the selected band's first
+			static const uint8_t zseq[] = { 0x29, 0x26, 0x26, 0x26, 0x2A }, chan[] = { 0x2C, 0x2D, 0x50 };
+			static const uint8_t zseq_b[] = { 0x2A, 0x26, 0x26, 0x26, 0x29 }, chan_b[] = { 0x2D, 0x2C, 0x50 };
+			static const uint8_t chan1[] = { 0x2C, 0x50 };
+			bool zp = push == BT01_P_ZONE;
+			const uint8_t *seq = !v->dual ? (zp ? zseq : chan1) : v->side ? (zp ? zseq_b : chan_b) : (zp ? zseq : chan);
+			uint8_t len = zp ? (uint8_t)(v->dual ? 5u : 4u) : (uint8_t)(v->dual ? 3u : 2u);
 			uint8_t i = m->step < len ? m->step : 0u;
 			sel = seq[i];
 			page = (uint8_t)(i != 0u ? i - 1u : 0u);

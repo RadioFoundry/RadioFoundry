@@ -98,6 +98,16 @@ typedef struct {
 #define HAL_BT_MIC_NAME		16u
 enum { HAL_BT_MIC_IDLE, HAL_BT_MIC_RX, HAL_BT_MIC_TX };
 
+// The other channel of a dual watch (hal_bt_mic_view_t.other): the microphone's second band shows it
+typedef struct {
+	uint32_t rx_10hz : 27;
+	uint32_t mode : 4;		// radio_mode_t
+	uint32_t vfo : 1;
+	uint16_t number;		// codeplug channel number, 1-based (0: the VFO)
+	char name[HAL_BT_MIC_NAME];
+	char zone_name[HAL_BT_MIC_NAME];
+} hal_bt_mic_side_t;
+
 // Packed: the board keeps a copy, and RAM is short on some radios. Names are HAL_BT_MIC_NAME bytes, NUL-padded, with
 // no terminator when full
 typedef struct {
@@ -117,6 +127,9 @@ typedef struct {
 	uint8_t zone_size;		// channels in the zone
 	char name[HAL_BT_MIC_NAME];
 	char zone_name[HAL_BT_MIC_NAME];
+	uint8_t dual : 1;		// a dual watch runs: the view is band side's channel, other the other band's
+	uint8_t side : 1;		// the selected band (PTT talks there), 0 A, 1 B
+	hal_bt_mic_side_t other;
 } hal_bt_mic_view_t;
 
 #define HAL_BT_MIC_LEVELS	5u
@@ -136,10 +149,11 @@ typedef struct {
 
 // A setting the speaker microphone's own menu changed (hal_bt_t.mic_setting). CHANNEL: a position in the zone, 0-based.
 // ASK_ZONE: its zone list wants another zone (value its index): the core answers with hal_bt_t.mic_zone.
-// POWER_OFF: the microphone is turning off (value non-zero): the radio follows if the user asked (hal_bt_config_t)
+// POWER_OFF: the microphone is turning off (value non-zero): the radio follows if the user asked (hal_bt_config_t).
+// BAND: its band key picked band value (0 A, 1 B): in a dual watch, the channel PTT talks on
 enum {
 	HAL_BT_MIC_SET_NONE, HAL_BT_MIC_SET_BACKLIGHT, HAL_BT_MIC_SET_ZONE, HAL_BT_MIC_SET_CHANNEL, HAL_BT_MIC_ASK_ZONE,
-	HAL_BT_MIC_POWER_OFF,
+	HAL_BT_MIC_POWER_OFF, HAL_BT_MIC_SET_BAND,
 };
 
 typedef struct {

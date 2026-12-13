@@ -611,6 +611,98 @@ static void test_power(void)
 	CHECK(next(&m, 5000) == 3 && out[0] == 0x5B);	// then the rest, as before
 }
 
+// A dual watch: both bands' records, the selected one's first; the microphone's band key; the bands swap places
+static void test_dual(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	set_view();
+	pl(&m, open_pl, sizeof(open_pl));
+	CHECK(next(&m, 0) == 5);
+	pl(&m, check_end, sizeof(check_end));
+	CHECK(is_ack(&m, 0x64, 0));
+	hal_bt_mic_view_t was = view;
+	view.dual = 1;
+	view.side = 0;
+	view.other.rx_10hz = 46085000;
+	view.other.mode = RADIO_MODE_FM;
+	view.other.number = 12;
+	strcpy(view.other.name, "Farm Mutual");
+	strcpy(view.other.zone_name, "Farms");
+	bt01_changed(&m, bt01_diff(&was, &view));
+	uint32_t t = 1000;
+	uint8_t sels[12];
+	int k = 0;
+	uint16_t n;
+	while (k < 12 && (n = next(&m, t)) != 0u) {
+		t += 1000;
+		if (out[0] != 0x04) {
+			continue;	// the call and status pushes
+		}
+		sels[k++] = out[1];
+		if (out[1] == 0x2Du) {
+			CHECK(memcmp(out + 2 + 0x23, "Farm Mutual", 11) == 0);	// B: the other band
+			CHECK(memcmp(out + 2, "\x46\x08\x50\x00", 4) == 0 && (out[2 + 8] & 1) == 0 && out[2 + 0x44] == 12);
+		} else if (out[1] == 0x2Cu) {
+			CHECK(memcmp(out + 2 + 0x23, "SAE Operations", 14) == 0);	// A: the view
+		} else if (out[1] == 0x2Au) {
+			CHECK(memcmp(out + 2, "Farms", 5) == 0);
+		} else if (out[1] == 0x29u) {
+			CHECK(memcmp(out + 2, "SAE", 3) == 0);
+		}
+	}
+	// zone 0x29, 0x26 x3, 0x2A; then channel 0x2C, 0x2D, 0x50
+	static const uint8_t want_a[] = { 0x29, 0x26, 0x26, 0x26, 0x2A, 0x2C, 0x2D, 0x50 };
+	CHECK(k == 8 && memcmp(sels, want_a, 8) == 0);
+	uint8_t rq[2] = { 0x04, 0x05 };	// settings A: the main band
+	pl(&m, rq, 2);
+	CHECK(next(&m, t) > 0x24u && out[1] == 0x05 && out[2 + 0x23] == 0);
+	// the band key: 08 19 01 asks for B
+	uint8_t band[23] = { 0x08, 0x19, 0x01 };
+	pl(&m, band, sizeof(band));
+	CHECK(is_ack(&m, 0x08, 0));
+	uint8_t val = 0xFF;
+	CHECK(bt01_setting(&m.act, &val, view.zone_size, view.pos) == HAL_BT_MIC_SET_BAND && val == 1);
+	// the UI selected B: the view is B's channel now, A the other
+	was = view;
+	view.side = 1;
+	bt01_changed(&m, bt01_diff(&was, &view));
+	k = 0;
+	while (k < 12 && (n = next(&m, t)) != 0u) {
+		t += 1000;
+		if (out[0] == 0x04) {
+			sels[k++] = out[1];
+			if (out[1] == 0x2Du)
+				CHECK(memcmp(out + 2 + 0x23, "SAE Operations", 14) == 0);
+			if (out[1] == 0x2Cu)
+				CHECK(memcmp(out + 2 + 0x23, "Farm Mutual", 11) == 0);
+		}
+	}
+	static const uint8_t want_b[] = { 0x2A, 0x26, 0x26, 0x26, 0x29, 0x2D, 0x2C, 0x50 };
+	CHECK(k == 8 && memcmp(sels, want_b, 8) == 0);
+	pl(&m, rq, 2);
+	CHECK(next(&m, t) > 0x24u && out[2 + 0x23] == 1);
+	// the other band's channel changes: the channel records again, not the zones
+	was = view;
+	strcpy(view.other.name, "Farm Two");
+	bt01_changed(&m, bt01_diff(&was, &view));
+	k = 0;
+	t += 1000;	// past the gap after the last answer
+	while (k < 12 && (n = next(&m, t)) != 0u) {
+		t += 1000;
+		if (out[0] == 0x04)
+			sels[k++] = out[1];
+	}
+	CHECK(k == 3 && sels[0] == 0x2D && sels[1] == 0x2C && sels[2] == 0x50);
+	// the watch ends: one band again, both records the view's
+	was = view;
+	view.dual = 0;
+	bt01_changed(&m, bt01_diff(&was, &view));
+	rq[1] = 0x2D;
+	pl(&m, rq, 2);
+	CHECK(next(&m, t) == 2u + 0x75u + 1u && memcmp(out + 2 + 0x23, "SAE Operations", 14) == 0);
+}
+
 int main(void)
 {
 	test_session();
@@ -623,6 +715,7 @@ int main(void)
 	test_speaker();
 	test_power();
 	test_cable();
+	test_dual();
 	if (failures) {
 		printf("# bt01Test FAILED (%d)\n", failures);
 		return 1;
