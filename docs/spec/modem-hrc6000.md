@@ -389,15 +389,16 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
 
   | What | How |
   |---|---|
-  | Names the burst | A by its voice sync (4 bit errors or fewer of 48), B and E by the EMB's LCSS (1 and 2, 1 bit error or fewer, the channel's color code). The count otherwise starts at the first burst read, which is A only for a call heard from its start |
+  | Names the burst | A by its voice sync (4 bit errors or fewer of 48), B and E by the EMB's LCSS (1 and 2, 1 bit error or fewer, the channel's color code). Until one of these names a burst of the lock, a single fragment (LCSS 0) is F, and a continuation (LCSS 3, the same on C and D) is C unless the count is already at C or D. So a call joined past A is never counted from A; a first read at D is counted as C until the next burst |
   | Puts the slot's embedded LC together | The fragments of B-E in LCSS order, with the Hamming and checksum checks of ETSI TS 102 361-1 B.2.1 (the core's `dmr_emb_rx_push`). Only the locked slot's bursts are read, so the LC is that slot's call's |
   | Hands it over | With the burst F after the E that completed it, in place of page 2: it is neither sticky nor the other slot's, so the stale and slot checks above don't apply. Talker alias and GPS blocks come the same way, for their own slot |
 
   Page 2 stays the fallback for a superframe whose LC didn't complete (a fragment with errors, a lost burst). Once the
   tap gave the reception's LC, page 2 counts only when it changed since the capture, because an unchanged page 2 is the
   last call's LC. Counters
-  `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice indexes the tap corrected), diagnostics line `tr c b same
-  bad emb fix`.
+  `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice indexes the tap corrected), diagnostics line `emb fix cv i
+  n`. The same line counts the voice bursts delivered with a CRC error (`cv`, debug link `modem.crc_voice`; `crc`
+  counts every kind) and gives the last one's voice index and voice bursts since its reception started.
 - **LC trace** (for the bench): every look at page 2 until the reception's LC is handed over is logged, with the ticks
   since the capture, the voice bursts taken and page 2's source ID. Debug link log lines
   `dle cap<how> <src>` (how: `0` status report, `A` lone burst A, `T` burst taken) and

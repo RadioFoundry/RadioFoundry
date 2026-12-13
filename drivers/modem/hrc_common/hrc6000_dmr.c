@@ -1102,9 +1102,7 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 		e->lc_kept = false;
 		e->f_crc_bad = false;
 		e->f_whole = false;
-#if CONFIG_DMR
 		e->tr_emb_given = false;
-#endif
 		for (int i = 0; i < 2; i++) {	// a new reception: its call's F reads count from here (5.2)
 			e->slot_lc[i].other_reads = 0;
 			e->slot_lc[i].cand_ok = false;
@@ -1334,7 +1332,6 @@ static void lc_post_access(hrc6000_dmr_t *e)
 // together from the B-E just before (its E two ticks back). Not page 2's, so neither sticky nor the other slot's
 static bool tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
 {
-#if CONFIG_DMR
 	if (idx != 5u) {
 		return false;
 	}
@@ -1345,12 +1342,6 @@ static bool tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
 		e->tr_emb_given = true;
 	}
 	return own;
-#else
-	(void)e;
-	(void)idx;
-	(void)lc;
-	return false;
-#endif
 }
 
 // Deliver a burst taken: reception bookkeeping, slot number, counters, the event. tick: the tick of its report (the
@@ -1425,6 +1416,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 	e->st.last_ts = ts_out;
 	if (!s->crc_ok) {
 		e->st.rx_crc_err++;
+		if (voice) {
+			e->st.rx_crc_voice++;
+			e->st.crc_voice_idx = s->voice_index;
+			e->st.crc_voice_n = e->voice_since_start;
+		}
 	}
 	switch (s->kind) {
 	case DMR_BURST_VOICE: e->st.rx_voice++; break;
@@ -1468,11 +1464,9 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
 			bool changed = lc_read(e, b->lc);
 			bool mine = lc_slot_ok(e, ts, b->lc, s->crc_ok);
-#if CONFIG_DMR
 			// The tap gave this reception's LC already: a page 2 unchanged since the capture is the last call's
 			// (modem-hrc6000.md 5.2), not this call's by count
 			counted = counted && !e->tr_emb_given;
-#endif
 			b->lc_valid = s->crc_ok && (changed || counted) && mine;
 			e->st.lc_other_slot += s->crc_ok && (changed || counted) && !mine;
 			e->f_crc_bad = !s->crc_ok;
@@ -1543,10 +1537,8 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 	slot->ev.burst = NULL;
 	slot->dms = dms;
 	slot->soft_tag = 0;
-#if CONFIG_DMR
 	slot->soft_tag = voice ? 0u : e->soft_pending;
 	e->soft_pending = 0;
-#endif
 	ev_commit(e);
 }
 
@@ -1582,7 +1574,6 @@ static void rc_report(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, uint8_t r5
 	}
 }
 
-#if CONFIG_DMR
 // The soft values of a control burst whose CRC failed, for hrc6000_dmr_pop to combine (dmr-modem.md 2.2.1): read over
 // the bus into the staging buffer and converted in place. Not while we send (the tap then holds what the chip heard
 // between our bursts, if anything)
@@ -1605,13 +1596,10 @@ static void soft_stage(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, bool tx)
 	}
 	e->soft_pending = tag;
 }
-#endif
 
 static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 {
-#if CONFIG_DMR
 	e->soft_pending = 0;	// staged for this report's burst only
-#endif
 	uint8_t r51 = r(e->dev, R_RX_TYPE);
 	// The HR_C5000 has no sync type register: the family the channel expects (direct MS, repeater BS)
 	uint8_t r5f = e->dev->chip->sync_reg ? r(e->dev, R_SYNC_TYPE) : (e->cfg.repeater ? 1u : 0u);
@@ -1678,9 +1666,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		hrc6000_dmr_voice(e->dev, false, nb.payload);
 	} else {
 		hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, nb.payload, nb.len);
-#if CONFIG_DMR
 		soft_stage(e, &s, tx);
-#endif
 	}
 
 	// The same burst reported again at the next timeslot interrupt (bench 2026-10-09: every voice burst came twice,
@@ -1864,11 +1850,10 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	e->tr_index = 0;
 	e->tr_miss = 0;
 	e->tr_wait = 0;
-#if CONFIG_DMR
 	dmr_emb_rx_reset(&e->tr_emb);
 	e->tr_emb_ok = false;
 	e->tr_emb_given = false;
-#endif
+	e->tr_named = false;
 	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}
@@ -1889,7 +1874,6 @@ static int frames_good(const uint8_t v[DMR_VOICE_BYTES])
 	return good;
 }
 
-#if CONFIG_DMR
 // The receive tap holds the 48-bit field of the burst in the voice port (hardware-md380.md 4.9): A's sync, or B-F's
 // EMB around 32 embedded signaling bits. Page 2 doesn't always get the read call's embedded LC: with a call on each
 // slot it kept the other's, and a call joined at D with no header left the last call's there (modem-hrc6000.md 5.2).
@@ -1928,11 +1912,20 @@ static void tr_emb(hrc6000_dmr_t *e)
 		at = 0;
 		err = -1;	// no fragment
 	} else if (err >= 0 && err <= 1 && cc == e->cc_cur) {
-		at = lcss == DMR_LCSS_FIRST ? 1 : lcss == DMR_LCSS_LAST ? 4 : -1;
+		if (lcss == DMR_LCSS_FIRST || lcss == DMR_LCSS_LAST) {
+			at = lcss == DMR_LCSS_FIRST ? 1 : 4;
+		} else if (!e->tr_named) {
+			// The lock's first bursts: a single fragment is F; C and D carry the same EMB, so a count at neither
+			// goes to C, and the next burst (D again, or E) confirms or moves it
+			at = lcss == DMR_LCSS_SINGLE ? 5 : (e->tr_index == 2u || e->tr_index == 3u) ? (int8_t)e->tr_index : 2;
+		}
 	}
 	if (at >= 0 && (uint8_t)at != e->tr_index) {
 		e->tr_index = (uint8_t)at;
 		e->st.tr_index_fix++;
+	}
+	if (at >= 0 && (at != 2 && at != 3)) {
+		e->tr_named = true;
 	}
 	if (err < 0 || cc != e->cc_cur) {
 		dmr_emb_rx_reset(&e->tr_emb);	// A's sync, or a field that can't be trusted: no fragment
@@ -1944,7 +1937,6 @@ static void tr_emb(hrc6000_dmr_t *e)
 		e->st.tr_emb_lcs++;
 	}
 }
-#endif
 
 // A burst is in the port one tick after its slot's report (hardware-md380.md 4.9): the read at tick t is the burst
 // reported at t - 1, so it is named and counted from t - 1, and its phase is the tick's own. Learned from the first read
@@ -1991,10 +1983,9 @@ static void tr_tick(hrc6000_dmr_t *e)
 		bool burst = fresh && good >= TR_LOCK_FRAMES;
 		if (burst && (e->tr_hdr_ph < 0 || ph == (uint8_t)e->tr_hdr_ph) && tr_slot_ok(e, ph)) {
 			e->tr_ph = (int8_t)ph;
-#if CONFIG_DMR
 			dmr_emb_rx_reset(&e->tr_emb);	// fragments of this slot's call only
 			e->tr_emb_ok = false;
-#endif
+			e->tr_named = false;
 		} else {
 			// Frames not taken on the phase still counted (a header's call before its slot is known, a lock
 			// dropped): the index moves on as it would have
@@ -2022,9 +2013,7 @@ static void tr_tick(hrc6000_dmr_t *e)
 		return;
 	}
 	e->tr_miss = 0;
-#if CONFIG_DMR
 	tr_emb(e);
-#endif
 	hrc6000_rx_status_t s;
 	memset(&s, 0, sizeof(s));
 	s.kind = DMR_BURST_VOICE;
@@ -2430,12 +2419,10 @@ bool hrc6000_dmr_pop(hrc6000_dmr_t *e, dmr_event_t *ev, dmr_burst_t *burst)
 		*burst = s->burst;
 		ev->burst = burst;
 		e->pop_dms = s->dms;
-#if CONFIG_DMR
 		dmrSoftComb_t *c = e->soft;
 		if (s->soft_tag != 0 && c != NULL) {
 			(void)dmrSoftCombTake(c, s->soft_tag, burst->ts == 2 ? 1u : 0u, burst->payload);
 		}
-#endif
 	}
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	e->evq_tail = (uint8_t)((e->evq_tail + 1u) % EV_N);

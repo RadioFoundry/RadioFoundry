@@ -108,7 +108,8 @@ and a call with no header joined at burst D showed no call (SDR bench, every run
 call's embedded LC. It kept the other slot's, which the rule of 1.4b adopts after 8 superframes, or the last call's,
 which the stale rule of 1.4a gives after a superframe. The engine also counted the joined call from D as A, since the
 chip reports no voice burst. Rule: on the HR_C5000 put the slot's embedded LC together from the receive tap (page 2
-0x30, read with each burst from the voice port) and name A, B and E from it; page 2 only when that fails. Rules:
+0x30, read with each burst from the voice port) and name A, B, E and F from it (a first C or D as C); page 2 only
+when that fails. Rules:
 [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios: HR_C5000.
 
 **1.9 Restore reg 0x10 to the driver's value, not the init value.**

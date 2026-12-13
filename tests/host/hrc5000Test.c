@@ -1202,6 +1202,7 @@ typedef struct {
 	int wrong[3];		// ... taken with the other slot
 	int idx_jump[3];	// ... taken with a burst index out of step with the call's earlier bursts
 	int idx_off[3];		// ... with a burst index that isn't the call's (burst n is index n % 6 from its start)
+	int idx_a[3];		// ... taken as an A that isn't one (index 0 out of place)
 	int lc_own[3];		// ... handed over with an LC, the call's own
 	int lc_other[3];	// ... handed over with the other call's LC
 	int lc_new[3];		// ... handed over with TS1's next talker's LC
@@ -1457,6 +1458,7 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 						res.idx_jump[ts] += (b.voice_index + 6 - first_idx[ts]) % 6 !=
 							((int)n - first_n[ts]) % 6;
 						res.idx_off[ts] += b.voice_index != n % 6u;
+						res.idx_a[ts] += b.voice_index == 0 && n % 6u != 0;
 					}
 				}
 			}
@@ -1478,9 +1480,9 @@ static void two_print(const char *what, const two_result_t *r)
 	       r->tc_wrong, r->ctr_wrong, r->new_rx, r->lc_first[1]);
 	for (int ts = 1; ts <= 2; ts++) {
 		printf("    TS%d: %d sent, %d heard, %d unknown, %d wrong; index %d out of step, %d not the call's; LC %d own, "
-		       "%d other's, %d next talker's, %d mixed; alias %d own, %d other's\n", ts, r->sent[ts],
+		       "%d other's, %d next talker's, %d mixed; alias %d own, %d other's; %d false A\n", ts, r->sent[ts],
 		       r->heard[ts], r->unknown[ts], r->wrong[ts], r->idx_jump[ts], r->idx_off[ts], r->lc_own[ts],
-		       r->lc_other[ts], r->lc_new[ts], r->lc_mix[ts], r->alias[ts], r->alias_other[ts]);
+		       r->lc_other[ts], r->lc_new[ts], r->lc_mix[ts], r->alias[ts], r->alias_other[ts], r->idx_a[ts]);
 	}
 }
 
@@ -1722,6 +1724,18 @@ static void test_two_slots(void)
 	two_tap_bad = 4;
 	r = two_slots(&none, &ts2d, 240, &p2old);
 	TWO_CHECK("no header, joined at D, a tap LC lost", r, r.lc_new[2] == 0 && r.lc_own[2] > 0);
+	// The read locks one burst in. First read at C or F (joined at B or E): every burst has its index from the first.
+	// First read at D (joined at C): D's EMB is C's, so it is counted as C, never as an A, and the next burst moves on
+	// to the right count
+	two_call_t ts2c = { 0, 0, 31, 30, 230, 1 };
+	r = two_slots(&none, &ts2c, 240, &p2old);
+	TWO_CHECK("no header, first read at C", r, r.idx_off[2] == 0 && r.lc_new[2] == 0 && r.lc_own[2] > 0);
+	two_call_t ts2jf = { 0, 0, 31, 30, 230, 4 };
+	r = two_slots(&none, &ts2jf, 240, &p2old);
+	TWO_CHECK("no header, first read at F", r, r.idx_off[2] == 0 && r.lc_new[2] == 0 && r.lc_own[2] > 0);
+	two_call_t ts2jd = { 0, 0, 31, 30, 230, 2 };
+	r = two_slots(&none, &ts2jd, 240, &p2old);
+	TWO_CHECK("no header, first read at D", r, r.idx_off[2] <= 1 && r.idx_a[2] == 0 && r.lc_own[2] > 0);
 }
 
 // A BS-framed direct call (a simplex hotspot), heard in the hunt's BS dwell: the chip reports the header, the voice
