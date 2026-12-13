@@ -82,7 +82,7 @@ static void unlock(void);
 // in the key scan's deepest frame (RAM is short on some radios)
 static void __attribute__((noinline)) mic_send(uint32_t now)
 {
-	uint8_t buf[BT_AT_SEND_HEADER + BT_AT_MIC_OUT];	// the header, then the payload: one part to send
+	uint8_t buf[BT_AT_SEND_HEADER + BT_AT_MIC_OUT + 2u];	// the header, the payload, CR LF: one part to send
 	uint8_t *out = buf + BT_AT_SEND_HEADER;
 	lock();
 	uint16_t n = bt_at_mic_next(bt.send_wait, bt.module_ver, now, out);
@@ -94,7 +94,11 @@ static void __attribute__((noinline)) mic_send(uint32_t now)
 	}
 	unlock();
 	if (n != 0u) {
-		const bt_at_part_t m = { buf, (uint16_t)(BT_AT_SEND_HEADER + n) };
+		// CR LF after the payload, as the stock radio sends: the module passes the payload on only then (bench: a BT01
+		// answered without it never got the answer)
+		out[n] = '\r';
+		out[n + 1u] = '\n';
+		const bt_at_part_t m = { buf, (uint16_t)(BT_AT_SEND_HEADER + n + 2u) };
 		(void)port->send(&m, 1);
 	}
 }
