@@ -29,8 +29,10 @@ clock = { rtc = "unknown", note = "RTC crystal and backup supply not confirmed" 
 [status]
 level = "bring-up"
 summary = """\
-Clean-room port started from a verified pinout. Display controller, DMR baseband framing, PLL clock tree and the
-stock flash layout are still open."""
+In progress ([#1829](https://github.com/RadioFoundry/RadioFoundry/pull/1829)). Display, keypad, SPI NOR, codeplug read, \
+power/battery and audio work; FM receive and transmit work on the radio. DMR is implemented in source but not built into \
+the default image (CONFIG_DMR=n). Open: a startup loop, DMR on air, AES/SMS. The iRadio DM-UV4R is the same hardware and \
+is untested."""
 release = "testing"
 
 [flash]
