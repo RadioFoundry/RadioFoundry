@@ -1184,16 +1184,21 @@ typedef struct {
 				// 0, page 2 holds the mix after every F from step -mix_sf on
 	int page2;		// 1 or 2: page 2 gets only that slot's call's LC; -1 it keeps an earlier call's (TS1's next
 				// talker's LC) throughout; 0 every call's
+	int page2_from;		// step before which page 2 gets no call's embedded LC (keeps what it holds)
 	bool tap;		// the receive tap (page 2 0x30) holds each voice burst's sync, or EMB and embedded LC fragment
 	uint8_t late_flag;	// the report at a call's late_at: 0 a late entry (0x10), else these flags (0x04 information)
+	int relock_at, relock_back;	// steps of an rx_lock_slot to relock_ts and back to TS1 (0 none), each with the
+				// core's rx_call_ended unless relock_keep (digital monitor on or off: the core keeps its call)
+	int8_t relock_ts;
+	bool relock_keep;
+	int call_end_at;	// step of an rx_call_ended alone (0 none)
+	int lc_from;		// step from which lc_late, lc_first and new_rx count
+	bool tap_lost;		// the tapped call's C fragment in superframe tap_lost_sf has bit errors
+	int tap_lost_sf;
+	int gap_ts, gap_from, gap_to;	// steps whose bursts of the call on gap_ts are lost (its burst count moves on)
+	int report2;		// step of a second report (late_flag's, 0 none) ...
+	int report2_lc;		// ... with this slot's call's LC in page 2 and a late entry's flags (0 neither)
 } two_opts_t;
-
-// The next two_slots run only: steps of an rx_lock_slot to two_relock_ts and back to TS1 (0 none), each with the
-// core's rx_forget unless two_relock_forget is false (digital monitor on or off: the core keeps its call), of an
-// rx_forget alone (0 none), and the step from which lc_late and new_rx count
-static int two_relock_at, two_relock_back, two_forget_at, two_lc_from;
-static int8_t two_relock_ts = 2;
-static bool two_relock_forget = true;
 
 typedef struct {
 	int sent[3];		// voice bursts per call slot
@@ -1209,9 +1214,10 @@ typedef struct {
 	int alias[3];		// ... handed over with the call's own alias block
 	int alias_other[3];	// ... handed over with the other call's alias block
 	int lc_mix[3];		// ... handed over with the mixed LC
-	int lc_late[3];		// ... handed over with an LC, the call's own, from step two_lc_from on
-	int lc_first[3];	// steps from two_lc_from to the first of lc_late
-	int new_rx;		// receptions the engine started from step two_lc_from on (its LC captures)
+	int lc_late[3];		// ... handed over with an LC, the call's own, from step lc_from on
+	int lc_first[3];	// steps from lc_from to the first of lc_late
+	int new_rx;		// receptions the engine started from step lc_from on (its LC captures)
+	int new_look;		// LC looks opened by rx_call_ended from step lc_from on (the reception going on)
 	int tc_wrong;		// ticks with a wrong slot number (0, unknown, isn't)
 	int ctr_wrong;		// voice bursts whose slot counter isn't their report's (the tick before their read)
 } two_result_t;
@@ -1262,12 +1268,6 @@ static void two_page2(int ts, uint32_t sf, int k, uint8_t lc[9])
 	}
 }
 
-// The next two_slots run only: the superframe of the tapped call whose C fragment has bit errors (-1 none), steps
-// whose call bursts are lost (the call goes on: its burst count moves on), and the step of a second report
-// (late_flag's, 0 none)
-static int two_tap_bad = -1;
-static int two_gap_from, two_gap_to, two_gap_ts, two_report2, two_report2_lc;
-
 // The receive tap's 48-bit field for burst n of the call on ts: A's BS voice sync, B-E's EMB (color code 1) around a
 // fragment of the call's embedded LC (or alias block), F's EMB around a null fragment (ETSI TS 102 361-1 9.1.2, B.2.1)
 static void two_tap(int ts, uint32_t n, uint8_t f[6])
@@ -1292,7 +1292,7 @@ static void two_tap(int ts, uint32_t n, uint8_t f[6])
 		memset(&f[1], 0, 4);
 	} else {
 		memcpy(&f[1], frag[idx - 1u], 4);
-		if (idx == 2u && (int)(n / 6u) == two_tap_bad) {
+		if (idx == 2u && two_o->tap_lost && (int)(n / 6u) == two_o->tap_lost_sf) {
 			memset(&f[1], 0xA5, 4);	// more errors than the Hamming rows correct: no LC this superframe
 		}
 	}
@@ -1355,16 +1355,16 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 	if (o->page2 < 0) {
 		two_lc_new(rd[2]);
 	}
-	uint16_t cap_from = 0;
+	uint16_t cap_seen = 0;
 	int f_ts = 0;	// the call whose F was in the port at the last step
 	for (int k = 0; k < ticks; k++) {
-		if (f_ts != 0 && o->page2 >= 0 && (o->page2 == 0 || f_ts == o->page2)) {
+		if (f_ts != 0 && o->page2 >= 0 && (o->page2 == 0 || f_ts == o->page2) && k >= o->page2_from) {
 			two_page2(f_ts, (n_burst[f_ts] - 1u) / 6u, k, rd[2]);
 		}
 		// The port: this tick's call burst, else what the idle slot leaves (no frame that checks)
 		uint32_t t = eng.tick + 1u;
 		int vts = two_voice(c1, 1, k, t) ? 1 : two_voice(c2, 2, k, t) ? 2 : 0;
-		if (vts != 0 && vts == two_gap_ts && k >= two_gap_from && k < two_gap_to) {
+		if (vts != 0 && vts == o->gap_ts && k >= o->gap_from && k < o->gap_to) {
 			n_burst[vts]++;
 			vts = 0;
 		}
@@ -1408,10 +1408,10 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 			flags = 0x08;
 			rd[0][0x51] = 0x12;
 			two_lc(two_report(c1, 1, k, t) ? 1 : 2, rd[2]);
-		} else if (two_report2 > 0 && k == two_report2 && two_report2_lc != 0) {
-			two_lc(two_report2_lc, rd[2]);	// a late entry report: the chip has this call's LC by then
+		} else if (o->report2 > 0 && k == o->report2 && o->report2_lc != 0) {
+			two_lc(o->report2_lc, rd[2]);	// a late entry report: the chip has this call's LC by then
 			flags = 0x10;
-		} else if (k == c1->late_at || k == c2->late_at || (two_report2 > 0 && k == two_report2)) {
+		} else if (k == c1->late_at || k == c2->late_at || (o->report2 > 0 && k == o->report2)) {
 			flags = o->late_flag != 0 ? o->late_flag : 0x10;
 		}
 		if (flags != 0) {
@@ -1424,24 +1424,26 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 		if (o->restart_at > 0 && k == o->restart_at) {
 			hrc6000_dmr_rx_restart(&eng);
 		}
-		if (two_relock_at > 0 && k == two_relock_at) {
-			hrc6000_dmr_rx_lock_slot(&eng, two_relock_ts);
-			if (two_relock_forget) {
-				hrc6000_dmr_rx_forget(&eng);	// the core ended its call: a slot change
+		if (o->relock_at > 0 && k == o->relock_at) {
+			hrc6000_dmr_rx_lock_slot(&eng, o->relock_ts);
+			if (!o->relock_keep) {
+				hrc6000_dmr_rx_call_ended(&eng);	// the core ended its call: a slot change
 			}
 		}
-		if (two_relock_back > 0 && k == two_relock_back) {
+		if (o->relock_back > 0 && k == o->relock_back) {
 			hrc6000_dmr_rx_lock_slot(&eng, 1);
-			if (two_relock_forget) {
-				hrc6000_dmr_rx_forget(&eng);
+			if (!o->relock_keep) {
+				hrc6000_dmr_rx_call_ended(&eng);
 			}
 		}
-		if (two_forget_at > 0 && k == two_forget_at) {
-			hrc6000_dmr_rx_forget(&eng);
+		if (o->call_end_at > 0 && k == o->call_end_at) {
+			hrc6000_dmr_rx_call_ended(&eng);
 		}
-		if (k == two_lc_from) {
-			cap_from = eng.st.lc_cap_seq;
+		if (o->lc_from > 0 && k >= o->lc_from && eng.st.lc_cap_seq != cap_seen) {
+			res.new_rx += eng.st.lc_cap_how != 'E';
+			res.new_look += eng.st.lc_cap_how == 'E';
 		}
+		cap_seen = eng.st.lc_cap_seq;
 		dmr_event_t ev;
 		dmr_burst_t b;
 		while (hrc6000_dmr_pop(&eng, &ev, &b)) {
@@ -1459,8 +1461,8 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 						if (b.lc_valid) {
 							int own = res.lc_own[ts];
 							two_count_lc(&res, ts, b.lc);
-							if (k >= two_lc_from && res.lc_own[ts] != own) {
-								res.lc_first[ts] = res.lc_late[ts]++ == 0 ? k - two_lc_from : res.lc_first[ts];
+							if (k >= o->lc_from && res.lc_own[ts] != own) {
+								res.lc_first[ts] = res.lc_late[ts]++ == 0 ? k - o->lc_from : res.lc_first[ts];
 							}
 						}
 						res.unknown[ts] += ev.ts == 0;
@@ -1480,19 +1482,13 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 	}
 	res.sent[1] = (int)n_burst[1] - c1->first;
 	res.sent[2] = (int)n_burst[2] - c2->first;
-	res.new_rx = two_lc_from > 0 ? (uint16_t)(eng.st.lc_cap_seq - cap_from) : 0;
-	two_relock_at = two_relock_back = two_forget_at = two_lc_from = 0;
-	two_tap_bad = -1;
-	two_gap_from = two_gap_to = two_gap_ts = two_report2 = two_report2_lc = 0;
-	two_relock_ts = 2;
-	two_relock_forget = true;
 	return res;
 }
 
 static void two_print(const char *what, const two_result_t *r)
 {
-	printf("  %s: tc %d wrong, slot counter %d wrong, %d receptions from the mark, TS1 LC %d steps after it\n", what,
-	       r->tc_wrong, r->ctr_wrong, r->new_rx, r->lc_first[1]);
+	printf("  %s: tc %d wrong, slot counter %d wrong, %d receptions and %d looks from the mark, TS1 LC %d steps "
+	       "after it\n", what, r->tc_wrong, r->ctr_wrong, r->new_rx, r->new_look, r->lc_first[1]);
 	for (int ts = 1; ts <= 2; ts++) {
 		printf("    TS%d: %d sent, %d heard, %d unknown, %d wrong; index %d out of step, %d not the call's; LC %d own, "
 		       "%d other's, %d next talker's, %d mixed; alias %d own, %d other's; %d false A\n", ts, r->sent[ts],
@@ -1505,7 +1501,7 @@ static void two_print(const char *what, const two_result_t *r)
 
 static void test_two_slots(void)
 {
-	const two_opts_t rpt = { 0, 0, 0, 1, 0, 0, false, 0, 0, 0, false, 0 };
+	const two_opts_t rpt = { .lock_ts = 1 };
 	const two_call_t none = { 0, 0, -1, 0, 0, 0 };
 
 	// TS2 talking first; a TS1 call starts with its headers while TS2 goes on, and outlasts it
@@ -1519,7 +1515,7 @@ static void test_two_slots(void)
 	// One TC read in seven misses its update
 	two_call_t ts2b = { 0, 0, 6, 0, 200, 0 };
 	two_call_t ts1b = { 40, 50, -1, 50, 160, 0 };
-	const two_opts_t stale = { 7, 0, 0, 1, 0, 0, false, 0, 0, 0, false, 0 };
+	const two_opts_t stale = { .stale_every = 7, .lock_ts = 1 };
 	r = two_slots(&ts1b, &ts2b, 200, &stale);
 	TWO_CHECK("TS2 running", r, r.tc_wrong == 0 && r.wrong[1] == 0 && r.wrong[2] == 0);
 	TWO_CHECK("TS2 running", r, r.heard[1] == r.sent[1] && r.idx_off[1] == 0);
@@ -1534,7 +1530,7 @@ static void test_two_slots(void)
 	// locks again, but nothing names the other slot. The call keeps its lock (bursts with no slot number meanwhile)
 	// and its burst index
 	two_call_t ts1d = { 20, 30, -1, 30, 200, 0 };
-	const two_opts_t blip = { 0, 0, 0, 1, 100, 0, false, 0, 0, 0, false, 0 };
+	const two_opts_t blip = { .lock_ts = 1, .restart_at = 100 };
 	r = two_slots(&ts1d, &none, 220, &blip);
 	TWO_CHECK("TC blip", r, r.wrong[1] == 0 && r.heard[1] + r.unknown[1] == r.sent[1] && r.unknown[1] > 0);
 	TWO_CHECK("TC blip", r, r.idx_off[1] == 0);
@@ -1544,13 +1540,13 @@ static void test_two_slots(void)
 	// TS2's header phase go, and TS1's call, already talking, is found
 	two_call_t ts2e = { 10, 20, -1, 20, 240, 0 };
 	two_call_t ts1e = { 50, 60, -1, 60, 240, 0 };
-	const two_opts_t wrong = { 0, 0, 70, 1, 0, 0, false, 0, 0, 0, false, 0 };
+	const two_opts_t wrong = { .inv_to = 70, .lock_ts = 1 };
 	r = two_slots(&ts1e, &ts2e, 260, &wrong);
 	TWO_CHECK("TC wrong at first", r, r.wrong[1] == 0 && r.heard[1] >= 45 && r.idx_jump[1] == 0);
 
 	// Both slots heard (a hotspot, hear all): a TS2 header with no voice after it (the call's voice lost), then a
 	// TS1 call joined by late entry: the late entry frees the read from the header's phase
-	const two_opts_t both = { 0, 0, 0, 0, 0, 0, false, 0, 0, 0, false, 0 };
+	const two_opts_t both = { .lock_ts = 0 };	// both slots heard (a hotspot, hear all)
 	two_call_t ts2f = { 20, 30, -1, 0, 0, 0 };
 	two_call_t ts1f = { 0, 0, 40, 34, 150, 0 };
 	r = two_slots(&ts1f, &ts2f, 160, &both);
@@ -1598,11 +1594,11 @@ static void test_two_slots(void)
 
 	// Talker alias blocks in page 2 every other superframe (FLCO 4). One call with its headers: its alias blocks and
 	// LCs are handed over
-	const two_opts_t alias1 = { 0, 0, 0, 1, 0, 2, false, 0, 0, 0, false, 0 };
+	const two_opts_t alias1 = { .lock_ts = 1, .alias = 2 };
 	r = two_slots(&ts1i, &none, 260, &alias1);
 	TWO_CHECK("one call, alias", r, r.heard[1] == r.sent[1] && r.alias[1] > 0 && r.lc_own[1] > 0);
 	// One call joined late, an alias block in its first superframe: it is never taken for the call's LC
-	const two_opts_t alias0 = { 0, 0, 0, 1, 0, 1, false, 0, 0, 0, false, 0 };
+	const two_opts_t alias0 = { .lock_ts = 1, .alias = 1 };
 	r = two_slots(&ts1c, &none, 140, &alias0);
 	TWO_CHECK("late entry, alias", r, r.heard[1] == 45 && r.lc_own[1] > 0 && r.alias[1] > 0);
 	// Two calls with alias blocks: neither call's go with the other's bursts, and the wanted call keeps its LC
@@ -1617,12 +1613,12 @@ static void test_two_slots(void)
 	TWO_CHECK("TS2 first, own LC", r, r.heard[1] == r.sent[1] && r.lc_own[1] > 0);
 
 	// The same LC on both slots (a group bridged to both): TS1's call, with its headers, gets it
-	const two_opts_t same = { 0, 0, 0, 1, 0, 0, true, 0, 0, 0, false, 0 };
+	const two_opts_t same = { .lock_ts = 1, .same = true };
 	r = two_slots(&ts1, &ts2, 260, &same);
 	TWO_CHECK("same LC on both slots", r, r.heard[1] == r.sent[1] && r.lc_own[1] > 0);
 
 	// Another talker on TS1 with no header (its terminator missed), the other slot quiet: the new LC is handed over
-	const two_opts_t talker = { 0, 0, 0, 1, 0, 0, false, 150, 0, 0, false, 0 };
+	const two_opts_t talker = { .lock_ts = 1, .talker_at = 150 };
 	r = two_slots(&ts1i, &none, 260, &talker);
 	TWO_CHECK("next talker, no header", r, r.heard[1] == r.sent[1] && r.lc_own[1] > 0 && r.lc_new[1] > 0);
 
@@ -1630,60 +1626,64 @@ static void test_two_slots(void)
 	// old frequency's slot LCs are forgotten, so TS1 gets the LC
 	two_call_t ts2m = { 20, 30, -1, 30, 100, 0 };
 	two_call_t ts1m = { 0, 0, 130, 124, 240, 0 };
-	const two_opts_t moved = { 0, 0, 0, 1, 110, 0, true, 0, 0, 0, false, 0 };
+	const two_opts_t moved = { .lock_ts = 1, .restart_at = 110, .same = true };
 	r = two_slots(&ts1m, &ts2m, 260, &moved);
 	TWO_CHECK("new frequency, same call", r, r.heard[1] > 0 && r.lc_own[1] > 0);
 
-	// A call heard from its headers, then a change the core ends its call on while the call goes on (issue 1759): a
-	// new frequency carrying the same call, or the other slot and back. The engine starts a new reception, which
-	// gives the call's LC again for the core's late entry. On a new frequency that is at the first whole LC read
-	// there: page 2 may still hold the old channel's, and another call there must not play under it. On the other
-	// slot and back (the core's rx_forget, same frequency) the call's burst count goes on, so its LC in page 2 is
-	// taken at the next F. The change came within RX_LOST_TICKS of a burst taken
-	const two_opts_t retuned = { 0, 0, 0, 1, 100, 0, false, 0, 0, 0, false, 0 };
-	two_lc_from = 100;
-	r = two_slots(&ts1i, &none, 260, &retuned);
+	// A call heard from its headers, then a change the core ends its call on while the call goes on (issue 1759). A
+	// new frequency (rx_restart) ends the reception: the next one gives the call's LC at its first whole LC read
+	// there, since page 2 may still hold the old channel's and another call there must not play under it
+	two_opts_t o = { .lock_ts = 1, .restart_at = 100, .lc_from = 100 };
+	r = two_slots(&ts1i, &none, 260, &o);
 	TWO_CHECK("new frequency mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_first[1] > 7 &&
 		  r.lc_first[1] <= 13);
 	TWO_CHECK("new frequency mid-call", r, r.heard[1] > r.sent[1] - 12);
-	two_relock_at = 100;
-	two_relock_back = 106;
-	two_lc_from = 106;
-	r = two_slots(&ts1i, &none, 260, &rpt);
-	TWO_CHECK("other slot and back mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_first[1] <= 7);
+	// The other slot and back on the same frequency (the core's rx_call_ended at each): the reception goes on, and a
+	// new LC look starts from page 2 as it is then, which holds this call's LC. Page 2 unchanged is taken by the count
+	// of voice bursts since the look began, so the LC comes at the second F after the change, one superframe later
+	// than the old reception's count would give it. That count is what let another call take a lagging page 2
+	o = (two_opts_t){ .lock_ts = 1, .relock_at = 100, .relock_ts = 2, .relock_back = 106, .lc_from = 106 };
+	r = two_slots(&ts1i, &none, 260, &o);
+	TWO_CHECK("other slot and back mid-call", r, r.new_rx == 0 && r.new_look == 1 && r.lc_late[1] > 0 &&
+		  r.lc_first[1] <= 7 + 12);
 	TWO_CHECK("other slot and back mid-call", r, r.lc_other[1] == 0);
 	TWO_CHECK("other slot and back mid-call", r, r.heard[1] > r.sent[1] - 12);
-	// The same with both slots heard (digital monitor): the slot lock stays open, so the stack says its call ended
-	// (rx_forget), and a new reception gives the LC again. On the bench without it, the reception went on with its LC
-	// handed over and the rest of the call stayed silent (this model still finds the LC at F then)
-	two_forget_at = 106;
-	two_lc_from = 106;
-	r = two_slots(&ts1i, &none, 260, &both);
-	TWO_CHECK("monitor slot change mid-call", r, r.new_rx == 1 && r.lc_late[1] > 0 && r.lc_first[1] <= 7);
+	// The same with both slots heard (digital monitor): the slot lock stays open, and the core's rx_call_ended alone
+	// opens a new look
+	o = (two_opts_t){ .lock_ts = 0, .call_end_at = 106, .lc_from = 106 };
+	r = two_slots(&ts1i, &none, 260, &o);
+	TWO_CHECK("monitor slot change mid-call", r, r.new_rx == 0 && r.new_look == 1 && r.lc_late[1] > 0 &&
+		  r.lc_first[1] <= 7 + 12);
 	TWO_CHECK("monitor slot change mid-call", r, r.lc_other[1] == 0 && r.heard[1] > r.sent[1] - 12);
 	// Digital monitor on, then off again, mid-call on a repeater channel with a call on each slot: the core keeps its
-	// call, so the engine keeps its reception. TS1's LC isn't given again, and no burst takes the other slot's LC.
-	// Before rx_forget, the lock change alone started a new reception here
-	two_relock_at = 120;
-	two_relock_ts = 0;
-	two_relock_back = 160;
-	two_relock_forget = false;
-	two_lc_from = 120;
-	r = two_slots(&ts1i, &ts2i, 260, &rpt);
-	TWO_CHECK("monitor on and off mid-call", r, r.new_rx == 0 && r.lc_late[1] == 0 && r.heard[1] == r.sent[1]);
+	// call, so the engine keeps its look. TS1's LC isn't given again, and no burst takes the other slot's LC
+	o = (two_opts_t){ .lock_ts = 1, .relock_at = 120, .relock_ts = 0, .relock_back = 160, .relock_keep = true,
+			  .lc_from = 120 };
+	r = two_slots(&ts1i, &ts2i, 260, &o);
+	TWO_CHECK("monitor on and off mid-call", r, r.new_rx == 0 && r.new_look == 0 && r.lc_late[1] == 0 &&
+		  r.heard[1] == r.sent[1]);
 	TWO_CHECK("monitor on and off mid-call", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
 	// Digital monitor off after the TS1 call faded on the restart monitor on caused and TS2's call was heard in its
-	// place (the core's rx_forget at the fade): the new reception on TS1 carries TS2's burst count, and page 2 still
-	// holds TS2's LC, which must not be taken for TS1's call
+	// place (the core's rx_call_ended at the fade): page 2 still holds TS2's LC, which must not be taken for TS1's call
 	two_call_t ts2t = { 20, 30, -1, 30, 240, 0 };
 	two_call_t ts1t = { 80, 90, -1, 90, 240, 0 };
-	two_forget_at = 150;
-	two_relock_back = 152;
-	two_relock_forget = false;
-	two_lc_from = 150;
-	r = two_slots(&ts1t, &ts2t, 260, &both);
+	o = (two_opts_t){ .lock_ts = 0, .call_end_at = 150, .relock_back = 152, .relock_keep = true, .lc_from = 150 };
+	r = two_slots(&ts1t, &ts2t, 260, &o);
 	TWO_CHECK("monitor off after a fade", r, r.lc_other[1] == 0 && r.lc_other[2] == 0);
 	TWO_CHECK("monitor off after a fade", r, r.heard[1] > 0 && r.lc_own[1] > 0);
+
+	// A slot change onto another call, page 2 lagging (issue 1759 review): TS1's call heard from its headers ends, and
+	// after its slot's LC lapsed the radio changes to TS2 (rx_call_ended), where a call with no header goes on. Page 2
+	// still holds TS1's LC at TS2's first F after the change, and gets TS2's only later. The reception goes on (TS2's
+	// bursts), so its burst count says nothing about TS2's call: TS1's LC is never handed over with TS2's bursts, and
+	// TS2's own is once page 2 has it. Before, the count carried over and TS1's LC was taken at TS2's first F
+	two_call_t ts1u = { 20, 30, -1, 30, 190, 0 };
+	two_call_t ts2u = { 0, 0, -1, 30, 330, 0 };
+	o = (two_opts_t){ .lock_ts = 1, .page2 = 2, .page2_from = 196, .relock_at = 190, .relock_ts = 2,
+			  .lc_from = 190 };
+	r = two_slots(&ts1u, &ts2u, 340, &o);
+	TWO_CHECK("slot change onto another call", r, r.new_rx == 0 && r.lc_other[2] == 0 && r.lc_late[2] > 0);
+	TWO_CHECK("slot change onto another call", r, r.heard[1] == r.sent[1] && r.lc_own[1] > 0);
 
 	// A TS2 call that ended with no terminator heard, then a TS1 call with its headers whose talker changes with no
 	// header and no gap: TS2's call may go on unseen, so the new LC may be a mix of the two and TS1 keeps its own
@@ -1694,7 +1694,7 @@ static void test_two_slots(void)
 	// ... and a TS1 call with the ended TS2 call's LC, joined by late entry (the same group re-keyed on the other
 	// slot): page 2 shows only that LC at TS1's F, so it is TS1's too after SLOT_LC_ADOPT_READS superframes
 	two_call_t ts1o = { 0, 0, 124, 120, 260, 0 };
-	const two_opts_t same_both = { 0, 0, 0, 0, 0, 0, true, 0, 0, 0, false, 0 };
+	const two_opts_t same_both = { .same = true };
 	r = two_slots(&ts1o, &ts2n, 280, &same);
 	TWO_CHECK("late entry, the ended call's LC", r, r.heard[1] > 0 && r.lc_own[1] > 0);
 	r = two_slots(&ts1o, &ts2n, 280, &same_both);
@@ -1702,15 +1702,15 @@ static void test_two_slots(void)
 
 	// Page 2 once holds neither call's LC (a mix of both), read at TS1's F: a late entry beside the other call, and a
 	// call with its headers, don't take it, and still get their own
-	const two_opts_t mix = { 0, 0, 0, 1, 0, 0, false, 0, 4, 0, false, 0 };
+	const two_opts_t mix = { .lock_ts = 1, .mix_sf = 4 };
 	r = two_slots(&ts1j, &ts2j, 260, &mix);
 	TWO_CHECK("late entry, a mixed LC", r, r.lc_mix[1] == 0 && r.lc_other[1] == 0 && r.lc_own[1] > 0);
-	const two_opts_t mix2 = { 0, 0, 0, 1, 0, 0, false, 0, 9, 0, false, 0 };
+	const two_opts_t mix2 = { .lock_ts = 1, .mix_sf = 9 };
 	r = two_slots(&ts1, &ts2, 260, &mix2);
 	TWO_CHECK("headers, a mixed LC", r, r.lc_mix[1] == 0 && r.heard[1] == r.sent[1] && r.lc_own[1] > 0);
 	// ... and on a repeater channel (TS2's voice unseen, so its busy window lapses) a mix that stays in page 2 from
 	// mid-call on (bench): TS1 keeps the LC its headers gave
-	const two_opts_t mix3 = { 0, 0, 0, 1, 0, 0, false, 0, -160, 0, false, 0 };
+	const two_opts_t mix3 = { .lock_ts = 1, .mix_sf = -160 };
 	two_call_t ts2s = { 20, 30, -1, 30, 330, 0 };
 	two_call_t ts1s = { 80, 90, -1, 90, 330, 0 };
 	r = two_slots(&ts1s, &ts2s, 340, &mix3);
@@ -1719,25 +1719,28 @@ static void test_two_slots(void)
 	// Page 2 without the read call's embedded LC (modem-hrc6000.md 5.2); the receive tap has it. TS2 talking with its
 	// headers, TS1's call 0.72 s later with none: page 2 only ever shows TS2's LC. TS1 took it after
 	// SLOT_LC_ADOPT_READS superframes (HIL: the TS2 caller shown for the TS1 call)
-	const two_opts_t p2ts2 = { 0, 0, 0, 1, 0, 0, false, 0, 0, 2, true, 0 };
+	const two_opts_t p2ts2 = { .lock_ts = 1, .page2 = 2, .tap = true };
 	two_call_t ts2x = { 20, 30, -1, 30, 330, 0 };
 	two_call_t ts1x = { 0, 0, -1, 54, 300, 0 };
-	two_lc_from = 54;
-	r = two_slots(&ts1x, &ts2x, 340, &p2ts2);
+	o = p2ts2;
+	o.lc_from = 54;
+	r = two_slots(&ts1x, &ts2x, 340, &o);
 	TWO_CHECK("no header beside a call, page 2 the other's", r, r.lc_other[1] == 0 && r.lc_own[1] > 0);
 	TWO_CHECK("no header beside a call, page 2 the other's", r, r.heard[1] == r.sent[1] && r.idx_off[1] == 0);
 	TWO_CHECK("no header beside a call, page 2 the other's", r, r.lc_first[1] <= 14);
 	// One TS2 call with no header, joined at its burst D (an information report starts the read), page 2 keeping the
 	// last call's LC: the last call's was handed over by count, and the bursts were counted from D as A
-	const two_opts_t p2old = { 0, 0, 0, 2, 0, 0, false, 0, 0, -1, true, 0x04 };
+	const two_opts_t p2old = { .lock_ts = 2, .page2 = -1, .tap = true, .late_flag = 0x04 };
 	two_call_t ts2d = { 0, 0, 31, 30, 230, 3 };
 	r = two_slots(&none, &ts2d, 240, &p2old);
 	TWO_CHECK("no header, joined at D", r, r.lc_new[2] == 0 && r.lc_own[2] > 0 && r.idx_off[2] <= 1);
 	TWO_CHECK("no header, joined at D", r, r.heard[2] >= r.sent[2] - 2);
 	// ... and one superframe's LC lost in the tap (a fragment with errors): page 2's last call's LC is not handed over
 	// in its place
-	two_tap_bad = 4;
-	r = two_slots(&none, &ts2d, 240, &p2old);
+	o = p2old;
+	o.tap_lost = true;
+	o.tap_lost_sf = 4;
+	r = two_slots(&none, &ts2d, 240, &o);
 	TWO_CHECK("no header, joined at D, a tap LC lost", r, r.lc_new[2] == 0 && r.lc_own[2] > 0);
 	// The read locks one burst in. First read at C or F (joined at B or E): every burst has its index from the first.
 	// First read at D (joined at C): D's EMB is C's, so it is counted as C, never as an A, and the next burst moves on
@@ -1754,34 +1757,38 @@ static void test_two_slots(void)
 	// Alias blocks from the tap (superframes 1, 3, 5..., the first whole one an alias block) with page 2 keeping the
 	// last call's LC: an alias block doesn't end the look, but it is the tap's word that page 2 unchanged is stale, at
 	// F and at the A reread, so the call's LC comes from the tap and the last call's never, a voice LC lost too
-	const two_opts_t p2alias = { 0, 0, 0, 2, 0, 2, false, 0, 0, -1, true, 0x04 };
+	const two_opts_t p2alias = { .lock_ts = 2, .alias = 2, .page2 = -1, .tap = true, .late_flag = 0x04 };
 	r = two_slots(&none, &ts2d, 240, &p2alias);
 	TWO_CHECK("no header, tap alias blocks", r, r.lc_new[2] == 0 && r.lc_own[2] > 0 && r.alias[2] > 0);
 	// ... and a late entry report after the first alias block, page 2 then holding the call's LC: the post-access read
 	// keeps it and the next burst has it, not the tap's next superframe 6 bursts on (an alias block from the tap
 	// doesn't end the look)
-	two_report2 = 50;
-	two_report2_lc = 2;
-	two_lc_from = 50;
-	r = two_slots(&none, &ts2d, 240, &p2alias);
+	o = p2alias;
+	o.report2 = 50;
+	o.report2_lc = 2;
+	o.lc_from = 50;
+	r = two_slots(&none, &ts2d, 240, &o);
 	TWO_CHECK("no header, tap alias block, then a late entry", r, r.lc_new[2] == 0 && r.lc_first[2] <= 2);
-	two_tap_bad = 2;
-	r = two_slots(&none, &ts2d, 240, &p2alias);
+	o = p2alias;
+	o.tap_lost = true;
+	o.tap_lost_sf = 2;
+	r = two_slots(&none, &ts2d, 240, &o);
 	TWO_CHECK("no header, tap alias blocks, a tap LC lost", r, r.lc_new[2] == 0 && r.lc_own[2] > 0);
 	// The read restarted inside one reception: hearing both slots (a hotspot), TS2's call joined at D loses 6 bursts,
 	// the read ends, and an information report starts it again on TS1's call with the reception going on. The tap
 	// gave the reception an LC before, so page 2 unchanged (the last call's LC) isn't TS1's by count, a TS1 tap LC
 	// lost too
-	two_opts_t p2hear = p2old;
-	p2hear.lock_ts = 0;
+	o = p2old;
+	o.lock_ts = 0;
+	o.gap_ts = 2;
+	o.gap_from = 61;
+	o.gap_to = 73;
+	o.report2 = 72;
+	o.tap_lost = true;
+	o.tap_lost_sf = 4;
 	two_call_t hear1 = { 0, 0, -1, 30, 230, 0 };
 	two_call_t hear2 = { 0, 0, 31, 30, 230, 3 };
-	two_gap_ts = 2;
-	two_gap_from = 61;
-	two_gap_to = 73;
-	two_report2 = 72;
-	two_tap_bad = 4;
-	r = two_slots(&hear1, &hear2, 240, &p2hear);
+	r = two_slots(&hear1, &hear2, 240, &o);
 	TWO_CHECK("tap read restarted in one reception", r, eng.st.tr_calls == 2 && eng.st.lc_cap_seq == 1);
 	TWO_CHECK("tap read restarted in one reception", r, r.lc_new[1] == 0 && r.lc_new[2] == 0 && r.lc_own[1] > 0);
 }

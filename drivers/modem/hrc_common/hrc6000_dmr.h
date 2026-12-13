@@ -290,15 +290,16 @@ typedef struct {
 	uint8_t out_of_step_run;
 	uint32_t heard_tick;	// tick of the last burst taken, kept across receiver restarts (stale LC rule)
 	bool heard_any;
-	uint8_t stale_lc[9];
-	uint8_t voice_since_start;	// voice bursts since the reception started (stale LC rule)
-	uint8_t vss_carry;	// voice_since_start of a reception a change ended mid-call, for the next one
+	// The LC look (modem-hrc6000.md 5.2): from a capture of page 2 until a voice LC is handed over. One opens at a
+	// reception's start and again when the stack ends its call (rx_call_ended)
+	uint8_t stale_lc[9];	// the capture (a header's or terminator's LC replaces it)
+	uint8_t voice_since_start;	// voice bursts since the capture
 	uint32_t cap_tick;	// tick of the capture
-	bool lc_given;		// this reception's LC was handed over (a header, a valid embedded voice LC)
-	bool lc_kept;		// lc_keep holds an LC seen outside a voice report, for the next voice burst taken
+	bool lc_given;		// the look's voice LC was handed over (a header, a valid embedded voice LC)
+	bool lc_kept;		// lc_keep holds a voice LC seen outside a voice report, for the next voice burst taken
 	uint8_t lc_keep[9];
 	bool f_crc_bad;		// the last F taken flagged a CRC error (its LC isn't taken at the next A either)
-	bool f_whole;		// the last F taken closed a superframe all of this reception's (B-E heard after an A),
+	bool f_whole;		// the last F taken closed a superframe all of this look's (B-E heard after an A),
 				// with no CRC error: by the next A page 2 holds that superframe's LC
 	uint8_t scap_lc[9];	// page 2 at the first status report of a quiet period (late entry: before any burst taken)
 	uint32_t scap_tick;
@@ -325,7 +326,7 @@ typedef struct {
 	} slot_lc[2];
 	// CC acquisition (5.4) when the filter is off
 	uint8_t cc_last, cc_matches, cc_cur;
-	uint8_t cc_reg;		// the code last written to 0x1F
+	uint8_t cc_reg;		// the receive code last written to 0x1F (a transmission's own write not counted)
 	uint32_t t_cc;
 	uint32_t cc_hold_tick;
 	bool cc_held;
@@ -401,8 +402,8 @@ typedef struct {
 	dmr_emb_rx_t tr_emb;
 	uint8_t tr_emb_lc[9];
 	bool tr_emb_ok;
-	bool tr_emb_given;	// the tap gave this reception an LC (an alias or GPS block too): page 2 counts only
-				// when it changed
+	bool p2_count_ok;	// page 2 unchanged since the capture may be taken by the voice count: until the tap gives
+				// this reception an LC (an alias or GPS block too), then page 2 counts only when it changed
 	bool tr_named;		// the tap named a burst of this lock (A, B, E or F): its count is the call's
 	uint32_t tr_emb_tick;
 #endif
@@ -450,7 +451,7 @@ void hrc6000_dmr_poll(hrc6000_dmr_t *e);
 void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg);
 void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e);
 void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts);
-void hrc6000_dmr_rx_forget(hrc6000_dmr_t *e);
+void hrc6000_dmr_rx_call_ended(hrc6000_dmr_t *e);
 // The transmission begun last receives in the slots between its bursts (the SFR's inbound slot); ignored when idle
 void hrc6000_dmr_tx_listen(hrc6000_dmr_t *e);
 // b in place of the oldest queued DMR_BURST_EMPTY; the number of entries queued after it, -1 when there is none

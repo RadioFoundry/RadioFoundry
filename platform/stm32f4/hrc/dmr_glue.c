@@ -819,9 +819,9 @@ static void rx_lock_slot(int8_t ts)
 	hrc6000_dmr_rx_lock_slot(&eng, ts);
 }
 
-static void rx_forget(void)
+static void rx_call_ended(void)
 {
-	hrc6000_dmr_rx_forget(&eng);
+	hrc6000_dmr_rx_call_ended(&eng);
 }
 
 static bool tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
@@ -955,7 +955,7 @@ static bool bs_keyed(void)
 
 const hal_dmr_modem_t stm32_hrc_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
-	.rx_forget = rx_forget,
+	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen,

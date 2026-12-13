@@ -488,11 +488,11 @@ static bool lc_burst(uint32_t *t, int n, const uint8_t *lc, const uint8_t *pa, c
 	return got;
 }
 
-// A call that sends a talker alias block in every other superframe, ended by the stack mid-call (rx_forget, issue
-// 1759): page 2 holds the alias block at the new reception's capture and at its F, the call's LC only for the
-// post-access read in the slot before that F. Returns the burst number whose LC is the call's (-1: none).
-// block_first: that read saw another alias block instead, still kept when F hands over page 2's, and the call's LC
-// comes at the read before the next A
+// A call that sends a talker alias block in every other superframe, ended by the stack mid-call (rx_call_ended,
+// issue 1759): page 2 holds the alias block at the new look's capture and at its F, the call's LC only for the
+// post-access read in the slot before that F. Returns the first burst after the change handed over with an LC, -1
+// none (lc_burst checks that LC is the call's). block_first: that read saw another alias block instead, and the
+// call's LC comes at the read before the next A
 static int forget_alias_entry(bool block_first)
 {
 	static const uint8_t ta[9] = { 0x04, 0x00, 0x4E, 0x34, 0x4E, 0x51, 0x56, 0x20, 0x20 };	// FLCO 4
@@ -505,7 +505,7 @@ static int forget_alias_entry(bool block_first)
 		joined |= lc_burst(&t, n, n >= 2 && n < 6 ? call : ta, NULL, call);
 	}
 	CHECK(joined);
-	hrc6000_dmr_rx_forget(&eng);
+	hrc6000_dmr_rx_call_ended(&eng);
 	int at = -1;
 	for (int n = 12; n < 24 && at < 0; n++) {
 		const uint8_t *pa = n == 17 ? (block_first ? ta1 : call) : n == 18 && block_first ? call : NULL;
@@ -513,7 +513,7 @@ static int forget_alias_entry(bool block_first)
 			at = n;
 		}
 	}
-	printf("  alias in page 2 after rx_forget%s: LC at burst %d, trace", block_first ? ", a block kept first" : "",
+	printf("  alias in page 2 after rx_call_ended%s: LC at burst %d, trace", block_first ? ", a block kept first" : "",
 	       at);
 	for (unsigned i = 0; i < eng.st.lc_n; i++) {
 		printf(" %c%c@%u", eng.st.lc_tr[i].ev, eng.st.lc_tr[i].res, eng.st.lc_tr[i].tk);
@@ -522,15 +522,16 @@ static int forget_alias_entry(bool block_first)
 	return at;
 }
 
-// The alias block handed over at F (unchanged, counted) is no LC of the call: the LC kept from the post-access read is
-// still handed over, at the next burst (A). Before, the alias block ended the look and the call was never joined
-// (bench: digital monitor slot change on the HR_C6000). A voice LC also takes the place of an alias block kept first
-// (before, the call's LC read then was dropped and the call never joined)
-static void test_rx_forget_alias_in_page2(void)
+// The alias block in page 2 at F is no LC of the call: the call's LC kept from the post-access read is handed over
+// instead. Before, the alias block ended the look and the call was never joined (bench: digital monitor slot change on
+// the HR_C6000). A voice LC also takes the place of an alias block kept first
+static void test_call_ended_alias_in_page2(void)
 {
-	CHECK(forget_alias_entry(false) == 18);
+	int at = forget_alias_entry(false);
+	CHECK(at >= 12 && at <= 17);		// by the F after the change (burst 17)
 	CHECK(eng.st.lc_pa_new >= 1 && eng.st.lc_kept >= 1);
-	CHECK(forget_alias_entry(true) == 18);
+	at = forget_alias_entry(true);
+	CHECK(at >= 12 && at <= 18);		// by the burst after the read that had the call's LC (burst 18)
 }
 
 static void test_rx_stale_lc(void)
@@ -2028,6 +2029,25 @@ static void test_cc_follow(void)
 	for (int i = 0; i < 4; i++)
 		ts_at(t += 30000);
 	CHECK(last_write(4, 0x1F) == 0x90 && eng.st.rx_restarts > restarts);
+	// Digital monitor off during our transmission, with the channel's code the one heard (cc_cur) but 0x1F's receive
+	// code another: 0x1F frames our bursts in the channel's code, and the receiver still listens on the old one, so
+	// the filter is a new code. The receiver restarts once the transmission ends (before, nothing restarted)
+	hrc6000_dmr_set_cc_filter(&eng, -1);
+	const dmr_config_t cfg5 = { .cc = 5 };
+	hrc6000_dmr_configure(&eng, &cfg5);
+	ts_at(t += 30000);
+	CHECK(eng.cc_reg == 9);
+	eng.cc_cur = 5;			// a call in code 5 heard (digital monitor)
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	ts_at(t += 30000);
+	CHECK(last_write(4, 0x1F) == 0x50 && eng.cc_reg == 9);
+	hrc6000_dmr_set_cc_filter(&eng, 5);
+	CHECK(eng.restart_pending);
+	restarts = eng.st.rx_restarts;
+	hrc6000_dmr_tx_abort(&eng);
+	for (int i = 0; i < 4; i++)
+		ts_at(t += 30000);
+	CHECK(eng.cc_reg == 5 && eng.st.rx_restarts > restarts);
 
 	// A fixed filter: written at once, never followed
 	hrc6000_dmr_set_cc_filter(&eng, 5);
@@ -2603,7 +2623,7 @@ int main(void)
 	test_decode();
 	test_rx();
 	test_rx_stale_lc();
-	test_rx_forget_alias_in_page2();
+	test_call_ended_alias_in_page2();
 	test_out_of_step_resync();
 	test_tx_voice_dmo();
 	test_tx_listen();

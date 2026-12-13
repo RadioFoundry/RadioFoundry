@@ -826,7 +826,8 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 		if (e->tx_ts <= 0) {
 			e->tx_ts = e->phase_ts[next_phase];
 		}
-		cc_write(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
+		// Our bursts' code: cc_reg keeps the receive code, which tx_finish writes back
+		hrc6000_dmr_set_cc(e->dev, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
 		e->tx_state = TXS_RUN;
 		tx_slot(e);
 		return;
@@ -1083,6 +1084,26 @@ static void capture_early(hrc6000_dmr_t *e)
 	e->scap_valid = true;
 }
 
+// A look opens on the capture in stale_lc: nothing found or counted yet, a new trace
+static void look_open(hrc6000_dmr_t *e, char how)
+{
+	e->voice_since_start = 0;
+	e->cap_tick = e->tick;
+	e->lc_given = false;
+	e->lc_kept = false;
+	e->f_crc_bad = false;
+	e->f_whole = false;
+	for (int i = 0; i < 2; i++) {	// the look's F reads count from here (5.2)
+		e->slot_lc[i].other_reads = 0;
+		e->slot_lc[i].cand_ok = false;
+	}
+	e->st.lc_n = 0;
+	e->st.lc_cap_how = how;
+	e->st.lc_cap_src = lc_src(e->stale_lc);
+	e->st.lc_cap_seq++;
+	e->st.lc_serial++;
+}
+
 // A new reception: capture the sticky LC so a stale one isn't taken for this call's. Also for a lone burst A held back,
 // so the capture is from the start of the reception and not from when its B confirmed it
 static void capture_if_fresh(hrc6000_dmr_t *e, char how)
@@ -1095,23 +1116,8 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 			hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->stale_lc, sizeof(e->stale_lc));
 		}
 		e->scap_valid = false;
-		e->voice_since_start = (uint32_t)(e->tick - e->heard_tick) <= RX_LOST_TICKS ? e->vss_carry : 0;
-		e->vss_carry = 0;
-		e->cap_tick = e->tick;
-		e->lc_given = false;
-		e->lc_kept = false;
-		e->f_crc_bad = false;
-		e->f_whole = false;
-		e->tr_emb_given = false;
-		for (int i = 0; i < 2; i++) {	// a new reception: its call's F reads count from here (5.2)
-			e->slot_lc[i].other_reads = 0;
-			e->slot_lc[i].cand_ok = false;
-		}
-		e->st.lc_n = 0;
-		e->st.lc_cap_how = how;
-		e->st.lc_cap_src = lc_src(e->stale_lc);
-		e->st.lc_cap_seq++;
-		e->st.lc_serial++;
+		e->p2_count_ok = true;
+		look_open(e, how);
 		if (e->pa_any && (uint32_t)(e->tick - e->pa_tick) <= RX_LOST_TICKS) {
 			lc_note(e, 'p', e->pa_new ? 'k' : e->pa_src != e->st.lc_cap_src ? 'n' : 's', e->pa_src);
 			// A chip whose decoder starts at this interrupt has the LC before its first burst, and the capture
@@ -1128,28 +1134,22 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 	e->heard_any = true;
 }
 
-// Room in the kept LC for lc: nothing kept yet, or a voice LC where only a talker alias or GPS block is kept (the call's
-// LC must not wait behind one)
-static bool keep_room(const hrc6000_dmr_t *e, const uint8_t lc[9])
-{
-	return !e->lc_kept || (dmr_lc_is_voice(lc) && !dmr_lc_is_voice(e->lc_keep));
-}
-
-// Page 2 outside a voice burst's own report (F's repeat, the post-access interrupt): an LC that differs from the
-// capture is kept for the next voice burst taken
+// Page 2 outside a voice burst's own report (F's repeat, the post-access interrupt): a voice LC that differs from the
+// capture is kept for the next voice burst taken. Only a voice LC: an alias or GPS block kept would end nothing
 static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32_t *counter)
 {
 	if (e->lc_given || !lc_in_reception(e)) {
 		return;
 	}
 	bool changed = memcmp(lc, e->stale_lc, 9) != 0;
-	bool keep = changed && !e->f_crc_bad;
-	if (keep && keep_room(e, lc)) {
+	bool voice = dmr_lc_is_voice(lc);
+	bool keep = changed && !e->f_crc_bad && voice;
+	if (keep && !e->lc_kept) {
 		memcpy(e->lc_keep, lc, sizeof(e->lc_keep));
 		e->lc_kept = true;
 		(*counter)++;
 	}
-	lc_note(e, ev, !changed ? 's' : keep ? 'k' : 'c', lc_src(lc));
+	lc_note(e, ev, !changed ? 's' : e->f_crc_bad ? 'c' : !voice ? 'a' : 'k', lc_src(lc));
 }
 
 // Two calls, one on each slot (issue 279; modem-hrc6000.md 5.2): page 2 holds the LC the chip assembled last, of
@@ -1193,24 +1193,23 @@ static void slot_lc_forget(hrc6000_dmr_t *e)
 	memset(e->slot_lc, 0, sizeof(e->slot_lc));
 }
 
-// The core ended its call, or the channel changed (issue 1759; modem-hrc6000.md 5.2): the next burst starts a new
-// reception that gives its call's LC again. carry: same frequency and CC (the core's rx_forget), so a call heard
-// across the change keeps its burst count and its LC is taken at the next F. Another channel carries nothing: a
-// different call there must not play under the old call's LC
-static void reception_forget(hrc6000_dmr_t *e, bool carry)
+// The post-access reads: an LC seen before the look and an interrupted call's reads belong to the look that ends
+static void pa_forget(hrc6000_dmr_t *e)
 {
-	if (!carry) {
-		e->vss_carry = 0;
-	} else if (lc_in_reception(e)) {
-		e->vss_carry = e->voice_since_start;
-	}
-	e->heard_any = false;
-	e->scap_valid = false;
 	e->pa_any = false;
 	e->pa_new = false;
 	e->resume_reads = 0;
+}
+
+// Another channel (issue 1759; modem-hrc6000.md 5.2): the reception ends, and the next burst starts a new one with
+// its own capture
+static void reception_end(hrc6000_dmr_t *e)
+{
+	e->heard_any = false;
+	e->scap_valid = false;
 	e->lc_given = false;
 	e->lc_kept = false;
+	pa_forget(e);
 }
 
 // at_f: the read at this slot's F (once per superframe)
@@ -1322,7 +1321,7 @@ static void lc_post_access(hrc6000_dmr_t *e)
 		memcpy(e->pa_lc, lc, sizeof(e->pa_lc));
 		return;
 	}
-	if (resumed && !e->lc_given && keep_room(e, lc)) {
+	if (resumed && !e->lc_given && !e->lc_kept) {
 		memcpy(e->lc_keep, lc, sizeof(e->lc_keep));
 		e->lc_kept = true;
 		e->st.lc_resumed++;
@@ -1348,7 +1347,7 @@ static bool tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
 		memcpy(lc, e->tr_emb_lc, sizeof(e->tr_emb_lc));
 		// An alias or GPS block too: the tap delivers, so page 2 unchanged is stale for the rest of the reception.
 		// A call whose tap voice LCs are then lost shows no caller until one arrives: better than a stale caller
-		e->tr_emb_given = true;
+		e->p2_count_ok = false;
 	}
 	return own;
 }
@@ -1461,9 +1460,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		int8_t ts = b->ts;
 		bool two = (ts == 1 || ts == 2) && slot_lc_live(e, 2 - ts);
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
-		// Once the tap gave the reception an LC (an alias block too), page 2 unchanged since the capture is the last
-		// call's (modem-hrc6000.md 5.2), not this call's by count, at F and at A alike
-		bool counted = e->voice_since_start > STALE_LC_VOICE && !e->tr_emb_given;
+		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
+		// reception an LC: then it is the last call's (modem-hrc6000.md 5.2), at F and at A alike
+		bool counted = e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok;
+		// The receive tap (HR_C5000) gives the slot's own embedded LC first; page 2 below serves chips without one
+		// and a superframe whose tap LC was lost, so its rules hold for both chips
 		if (tr_emb_take(e, s->voice_index, b->lc)) {
 			b->lc_valid = true;
 			// An alias or GPS block leaves the look open: the A reread trusts page 2 only after a good F
@@ -1488,7 +1489,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_f_crc += res == 'c';
 				lc_note(e, 'F', res, lc_src(b->lc));
 			}
-		} else if (s->voice_index == 0 && looking && (!e->lc_kept || !dmr_lc_is_voice(e->lc_keep))) {
+		} else if (s->voice_index == 0 && looking && !e->lc_kept) {
 			// No LC yet: the last superframe's may have reached page 2 only after its F was read. Unchanged, it is
 			// this call's own once a whole superframe of this reception closed with a good F: the same talker
 			// again (HIL 2026-11-14: held back to the second F, a late entry played 8 bursts instead of 12)
@@ -1512,9 +1513,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_other_slot++;
 			}
 		}
-		// Only the call's own LC ends the look: a talker alias or GPS block left in page 2 (a call that sends one in
-		// every other superframe) handed over as unchanged would otherwise drop the LC kept from the post-access read,
-		// and the call would never be joined (issue 1759, digital monitor slot change on the HR_C6000)
+		// Only a voice LC ends the look: an alias or GPS block names no call (the core starts none from one)
 		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;
@@ -1862,7 +1861,7 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	e->tr_wait = 0;
 	dmr_emb_rx_reset(&e->tr_emb);
 	e->tr_emb_ok = false;
-	e->tr_named = false;	// tr_emb_given stays: it belongs to the reception (capture_if_fresh), not to this read
+	e->tr_named = false;	// p2_count_ok stays: it belongs to the reception (capture_if_fresh), not to this read
 	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}
@@ -2371,7 +2370,6 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->cc_held = false;
 	e->cc_matches = 0;
 	e->heard_any = false;
-	e->vss_carry = 0;	// the tick restarts, so heard_tick can't tell a carry's age
 	e->idle_restarted = false;
 	e->tx_hold = false;
 	memset(e->vs, 0, sizeof(e->vs));
@@ -2628,7 +2626,7 @@ void hrc6000_dmr_configure(hrc6000_dmr_t *e, const dmr_config_t *cfg)
 	lock(e);
 	if (cfg->cc != e->cfg.cc || cfg->repeater != e->cfg.repeater) {
 		slot_lc_forget(e);	// another channel: its slots carry other calls
-		reception_forget(e, false);
+		reception_end(e);
 	}
 	e->cfg = *cfg;
 	hrc_set_dmr_id(e->dev, cfg->own_id);
@@ -2655,7 +2653,7 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 {
 	lock(e);
 	slot_lc_forget(e);	// a new frequency (or a scan step): its slots carry other calls
-	reception_forget(e, false);
+	reception_end(e);
 	if (e->running) {
 		if (e->tx_state == TXS_IDLE) {
 			do_restart(e, HRC6000_RS_CMD);
@@ -2674,12 +2672,17 @@ void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts)
 	unlock(e);
 }
 
-// The stack ended its call with no other change here (a slot change, own ID, key). A lock change alone (digital
-// monitor on or off) keeps the call, so it keeps the reception too
-void hrc6000_dmr_rx_forget(hrc6000_dmr_t *e)
+// The stack ended its call (a slot change, own ID, key, a fade): the reception goes on, and a look opens for the next
+// call's LC on page 2 as it is now. The ended call's capture and count say nothing about the next call (a different
+// call on the other slot must not take a lagging page 2 by count)
+void hrc6000_dmr_rx_call_ended(hrc6000_dmr_t *e)
 {
 	lock(e);
-	reception_forget(e, true);
+	pa_forget(e);
+	if (lc_in_reception(e)) {	// else the next burst starts a reception, and its look
+		hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->stale_lc, sizeof(e->stale_lc));
+		look_open(e, 'E');
+	}
 	unlock(e);
 }
 
@@ -2817,9 +2820,9 @@ void hrc6000_dmr_set_cc_filter(hrc6000_dmr_t *e, int8_t cc)
 	e->cc_matches = 0;
 	// Only a new code restarts (5.1). Any code from the code in force, or back to it (digital monitor on or off),
 	// keeps the sync: a restart's gap ended a call heard across it, and the rest of it stayed silent (bench). The code
-	// in force is 0x1F's (cc_cur follows any code heard); during TX 0x1F frames our bursts and tx_finish writes cc_cur
+	// in force is the receive code written to 0x1F (cc_cur follows any code heard), also while 0x1F frames our bursts
 	if (cc >= 0) {
-		bool changed = (uint8_t)cc != (e->tx_state == TXS_IDLE ? e->cc_reg : e->cc_cur);
+		bool changed = (uint8_t)cc != e->cc_reg;
 		e->cc_cur = (uint8_t)cc;
 		if (e->running && e->tx_state == TXS_IDLE) {
 			cc_write(e, e->cc_cur);

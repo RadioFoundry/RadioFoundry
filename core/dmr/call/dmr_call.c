@@ -2370,8 +2370,8 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
 	// The call ended above may still be on the air: the modem reports it again, with its LC (issue 1759)
-	if (s.running && (rf_change || narrowed) && s.modem->rx_forget)
-		s.modem->rx_forget();
+	if (s.running && (rf_change || narrowed) && s.modem->rx_call_ended)
+		s.modem->rx_call_ended();
 	if (!rf_change && s.rx == RXC_OTHER)
 		rx_recheck(s.now);
 }
@@ -2556,8 +2556,8 @@ void dmr_call_poll(uint32_t now_ms)
 	if (s.rx != RXC_NONE && elapsed(now_ms, s.last_rx_ms, true, fade_ms())) {
 		stats.rx_end_fade++;
 		rx_end(now_ms);
-		if (s.running && s.modem->rx_forget)
-			s.modem->rx_forget();
+		if (s.running && s.modem->rx_call_ended)
+			s.modem->rx_call_ended();
 	}
 	if (s.le_active && elapsed(now_ms, s.le_last_ms, true, fade_ms()))
 		le_reset();

@@ -284,8 +284,10 @@ keeps four words: 0x82, EXTI_PR, the interrupt port's IDR, and the three lines' 
 write 0x20 to drop the sync and search again.) Used after leaving TX in direct mode, after a call ends, after
 color-code changes, and on any loss of state. A color code filter widened to any code, or narrowed back to the code
 in 0x1F (digital monitor on or off), is no change and does not restart: the restart's gap ended a call heard across
-the change. A chip that deframes any code leaves 0x1F alone while following the codes heard, so the code in 0x1F,
-not the last code heard, decides.
+the change. A chip that deframes any code leaves 0x1F alone while following the codes heard, so the receive code last
+written to 0x1F, not the last code heard, decides. A transmission writes its own code to 0x1F and the receive code
+back after it; its write doesn't count, so a new code set during a transmission (digital monitor off) restarts the
+receiver once the transmission ends.
 
 ### 5.2 Per burst (received-data interrupt)
 
@@ -328,29 +330,28 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   call's LC played 8 bursts instead of 12.
   The driver captures page 2 at the first report of a quiet period (a status report before any burst is taken, for a
   late entry), else at the first burst.
-  A reception outlasts a receiver restart: one burst taken within 13 ticks of the last continues the reception. An
-  `rx_restart` (a new frequency or a scan step) and another color code or repeater setting end the reception, so the
-  next burst starts a new one with its own capture and hands over its call's LC again. The call stack ends its call
-  on these changes, so a call still on air across the change (the same call on the new channel) needs that LC for its
-  late entry (issue 1759). The stack also ends its call on changes on the same channel (a slot change, a new own ID
-  or key, digital monitor off with a call heard on the other slot or in another color code) and when a call fades,
-  and says so with `rx_forget`, which ends the reception the same way. A change of the slot lock alone (digital
-  monitor on or off) keeps the stack's call, so the driver keeps the reception too.
-
-  After `rx_forget`, the new reception keeps the ended one's voice burst count when the change came within 13 ticks
-  of a burst taken: the call's LC already in page 2 is then taken at the next F, not held back as stale for another
-  superframe. After a change of frequency, color code or repeater setting the count starts at 0, so page 2's LC waits
-  for the next whole LC: page 2 may still hold the old channel's LC, and a different call there must not play under
-  that LC.
+  **Reception and look.** A reception is the bursts taken from a capture of page 2 on, with a voice burst count. It
+  outlasts a receiver restart (one burst taken within 13 ticks of the last continues it), and only these end it: an
+  `rx_restart` (a new frequency or a scan step), another color code or repeater setting, or 13 ticks with no burst
+  taken. The next burst then starts a new reception with its own capture. The look for a call's LC runs from a capture
+  until a voice LC is handed over. It opens at each reception's start, and again when the call stack ends its call
+  while the reception goes on (`rx_call_ended`: a slot change, a new own ID or key, digital monitor off with a call
+  heard on the other slot or in another color code, a fade). There the driver captures page 2 again and starts the
+  count at 0, since the call ended says nothing about the next call heard: a different call on the other slot must
+  not take a lagging page 2 by count. The look then gives a call still on the air its LC again, which the stack needs
+  for the late entry (issue 1759). On a repeater outbound every LC after the change came from the post-access read
+  after F, none from F (bench; the other slot's idle bursts are thought to overwrite page 2 in between), and the
+  driver makes that read only while a look is open: without `rx_call_ended` the rest of the call stayed silent. The
+  same call again costs up to one superframe: page 2 unchanged since the new capture is taken at the second F. A
+  change of the slot lock alone (digital monitor on or off) keeps the stack's call, so the driver keeps the look too.
 - The voice header's LC and the terminator's LC are read at their bursts; during voice, the embedded LC appears in
   page 2 once the chip has assembled it from bursts B-E. Working conclusion from HIL 2026-10-10 (c8c9b23): not yet at
   F's first report (the EMB one): a new LC was first seen there at the second F. So until a reception has its LC the
   driver also reads page 2 at the next burst A, at F's repeated report and at the post-access interrupt (an LC that
-  differs there is handed over with the next voice burst). Only a voice LC (FLCO 0 or 3) ends that look. A talker
-  alias or GPS block handed over first, such as one an unchanged page 2 gives at F in a call that sends one in every
-  other superframe, leaves the LC kept from the post-access read in place, and the driver hands that LC over with the
-  next voice burst. A voice LC read while only such a block is kept takes its place (issue 1759: a digital monitor
-  slot change on the HR_C6000 was never joined again).
+  differs there is kept and handed over with the next voice burst). Only a voice LC (FLCO 0 or 3) is kept, and only a
+  voice LC ends the look: a talker alias or GPS block names no call. A block handed over at F (a call that sends one
+  in every other superframe) leaves the kept LC in place, which goes with the next voice burst (issue 1759: a digital
+  monitor slot change on the HR_C6000 was never joined again).
 - **Page 2 isn't per slot.** With a call on each slot it holds what the chip assembled last, of either call, so at
   one call's F it can hold the other's. The driver keeps each slot's call LC (a voice LC, FLCO 0 or 3, from its
   header or terminator, or the embedded LC it handed over) and checks each embedded LC it would hand over for a burst
@@ -398,24 +399,24 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   | Hands it over | With the burst F after the E that completed it, in place of page 2: it is neither sticky nor the other slot's, so the stale and slot checks above don't apply. Talker alias and GPS blocks come the same way, for their own slot |
 
   Page 2 stays the fallback for a superframe whose LC didn't complete (a fragment with errors, a lost burst). Once the
-  tap gave the reception's LC, page 2 counts only when it changed since the capture, because an unchanged page 2 is the
-  last call's LC. A talker alias or GPS block from the tap counts for this rule (the tap works), but as in page 2 only a
-  voice LC ends the look. So a call whose tap voice LCs are lost after such a block shows no caller until the tap gives
+  tap gave the reception's LC, page 2 counts only when it changed since the capture (`p2_count_ok` cleared), because
+  an unchanged page 2 is the last call's LC. A talker alias or GPS block from the tap counts for this rule (the tap
+  works), but as in page 2 only a voice LC ends the look. So a call whose tap voice LCs are lost after such a block shows no caller until the tap gives
   one, rather than the last call's. The rule holds for the whole reception, also when the tap read restarts inside
   it. Counters
   `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice indexes the tap corrected), diagnostics line `emb fix cv i
   n`. The same line counts the voice bursts delivered with a CRC error (`cv`, debug link `modem.crc_voice`; `crc`
   counts every kind) and gives the last one's voice index and voice bursts since its reception started.
-- **LC trace** (for the bench): every look at page 2 until the reception's LC is handed over is logged, with the ticks
+- **LC trace** (for the bench): every look at page 2 until the look's LC is handed over is logged, with the ticks
   since the capture, the voice bursts taken and page 2's source ID. Debug link log lines
-  `dle cap<how> <src>` (how: `0` status report, `A` lone burst A, `T` burst taken) and
+  `dle cap<how> <src>` (how: `0` status report, `A` lone burst A, `T` burst taken, `E` the stack's `rx_call_ended`) and
   `dle <ev><res> @<ticks> v<voice> <src>` (ev: `F` burst F, `f` F's repeated report, `A` the next burst A, `P`
   post-access, `p` post-access just before the reception, `H` header; res: `n` differs from the capture, taken; `s`
-  same, held back; `v` same, taken after more than one superframe; `k` differs, kept for the next voice burst; `c` CRC
-  error flagged; `o` the other slot's call's, held back; `r` an interrupted call's, read twice, kept, 5.6; `e` the
+  same, held back; `v` same, taken after more than one superframe; `k` differs, kept for the next voice burst; `a`
+  differs, a talker alias or GPS block, not kept; `c` CRC error flagged; `o` the other slot's call's, held back; `r` an interrupted call's, read twice, kept, 5.6; `e` the
   slot's own, put together from the receive tap, HR_C5000). Diagnostics
   lines `lc n= s= v= c=` (at F), `lc2 a= f= p= k= o= r=` (found at A, at F's repeat, at post-access; kept LCs handed
-  over; held back as the other slot's call's; interrupted calls taken back) and `lt <how><capture src> <ev><res><ticks>...` (the last reception).
+  over; held back as the other slot's call's; interrupted calls taken back) and `lt <how><capture src> <ev><res><ticks>...` (the last look).
 - Talker alias and GPS embedded data (FLCO 4-8) appear in the same page 2 location as the embedded LC.
 
 ### 5.3 Timeslot tracking (repeater signals)

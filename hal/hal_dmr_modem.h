@@ -185,10 +185,10 @@ typedef struct {
 	void (*configure)(const dmr_config_t *cfg);
 	void (*rx_restart)(void);
 	void (*rx_lock_slot)(int8_t ts);	// 1, 2, or 0 for both
-	// Optional (NULL: nothing to do). The stack ended its call for a receive change (slot, own ID, key, digital
-	// monitor off with a call on the other slot...) or a fade: a call still on the air is reported as a new one, its
-	// LC given again (a modem that gives the LC once per reception)
-	void (*rx_forget)(void);
+	// Optional (NULL: nothing to do). A receive change (slot, own ID, key, digital monitor off with a call on the
+	// other slot...) or a fade ended the stack's call, or made what it was given moot: a modem that gives a call's LC
+	// once looks for the next call's afresh, so a call still on the air is reported again with its LC
+	void (*rx_call_ended)(void);
 	bool (*tx_begin)(dmr_timing_t timing, int8_t ts, dmr_access_t access);
 	// Queue one burst for our next free slot; false if the queue is full (depth >= 8)
 	bool (*tx_queue)(const dmr_tx_burst_t *b);
