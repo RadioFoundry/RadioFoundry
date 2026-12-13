@@ -49,20 +49,28 @@ static const ili9341_bus_t bus = {
 };
 
 static const char *source = "dflt";
+static const char *support_source = "default";	// the same in the support info's words (hal_display.h)
 static uint16_t panel_id;
+static int16_t record = -1;	// the panel record's type byte as stored, -1: no record
+static hal_display_panel_t dcs;	// the MIPI IDs, for the support info
 
 static uint8_t panel_variant(void)
 {
 	panel_id = ili9341_read_id(&panel);
+	dcs.id_read = ili9341_read_dcs_ids(&panel, dcs.id, dcs.id_reg);
+	const volatile uint8_t *r = (const volatile uint8_t *)PANEL_RECORD;
+	if (r[0] == 'l' && r[1] == 'c' && r[2] == 'd') {
+		record = r[3];
+	}
 	if (panel_id == ILI9341_ID_REG) {
 		source = "read";
+		support_source = "id";
 		return ILI9341_VARIANT_REG;
 	}
-	const volatile uint8_t *r = (const volatile uint8_t *)PANEL_RECORD;
-	if (r[0] != 'l' || r[1] != 'c' || r[2] != 'd') {
+	if (record < 0) {
 		return PANEL_DEFAULT;
 	}
-	uint8_t t = r[3];
+	uint8_t t = (uint8_t)record;
 	if (t >= '0' && t <= '9') {
 		t = (uint8_t)(t - '0');
 	}
@@ -70,6 +78,7 @@ static uint8_t panel_variant(void)
 		return PANEL_DEFAULT;
 	}
 	source = "rec";
+	support_source = "factory";
 	return t;
 }
 
@@ -86,6 +95,17 @@ const char *gd88_panel_source(void)
 uint16_t gd88_panel_id(void)
 {
 	return panel_id;
+}
+
+// The support info's display line: which init set runs, what chose it, the record byte and the controller's IDs, so a
+// report from a radio with a panel no set fits names the controller
+static void panel_info(hal_display_panel_t *p)
+{
+	*p = dcs;
+	p->factory = record;
+	p->type = panel.variant;
+	p->controller = panel.variant == ILI9341_VARIANT_REG ? "ili932x" : "ili9341";
+	p->source = support_source;
 }
 
 static void lcdc_init(void)
@@ -145,4 +165,5 @@ hal_display_t gd88_display = {	// not const: the panel found at init sets the si
 	.flush_indexed = flush,
 	.set_backlight = set_backlight,
 	.set_key_light = set_key_light,
+	.panel = panel_info,
 };
