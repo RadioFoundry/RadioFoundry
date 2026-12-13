@@ -92,6 +92,7 @@ static struct {
 	uint8_t next_index;
 	uint32_t last_voice_ms;	// last voice burst of the call played (arrival)
 	uint32_t last_voice_slot;	// ... its slot counter from the modem, 0 = none
+	uint32_t phase_slot;	// slot counter of the call's last voice burst whose slot is confirmed, 0 = none
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
 	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC
 	bool activity_seen;
@@ -645,6 +646,18 @@ static bool rx_resuming(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, ui
 		memcmp(lc, s.term_lc, DMR_LC_BYTES) != 0);
 }
 
+// The call's physical slot (other_slot): from a voice burst whose slot is confirmed. Through a repeater a burst with no
+// slot number yet (the TC not locked after a receiver restart) may be the other slot's, and one such burst, carrying
+// this call's LC, set the phase there: the call's own bursts were dropped until it faded (bench, a slot change)
+static void phase_note(const dmr_burst_t *b, uint32_t slot)
+{
+	if (s.rx == RXC_NONE || slot == 0 || (s.cfg.rmo && !ts_known(b)))
+		return;
+	s.phase_slot = slot;
+	if (s.call_ts == 0 && b->ts != 0)
+		s.call_ts = b->ts;
+}
+
 // A voice LC (header, or embedded) for our slot: a new call, or a new talker on the call being heard
 static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool late, uint32_t now)
 {
@@ -671,6 +684,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	s.last_rx_ms = now;
 	if (!continuing) {
 		s.rx_voice_heard = false;
+		s.phase_slot = 0;
 	}
 	if (new_talker) {
 		dmr_ta_reset(&s.ta);
@@ -1205,9 +1219,9 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	}
 	// Once a call is active, slot-counter parity is its physical slot. Some modems relabel that slot mid-call (#509).
-	bool have_call_phase = s.rx != RXC_NONE && s.rx_voice_heard && slot != 0 && s.last_voice_slot != 0;
+	bool have_call_phase = s.rx != RXC_NONE && slot != 0 && s.phase_slot != 0;
 	bool other_slot = have_call_phase
-		? ((slot - s.last_voice_slot) & 1u) != 0
+		? ((slot - s.phase_slot) & 1u) != 0
 		: (!sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts) ||
 			  (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts);
 
@@ -1287,10 +1301,12 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		if (s.rx == RXC_NONE) {
 			rx_late_entry(b, now, slot);
 			s.rx_voice_heard = s.rx != RXC_NONE;	// a late entry opens its call on voice
+			phase_note(b, slot);
 			break;
 		}
 		s.last_rx_ms = now;
 		s.rx_voice_heard = true;
+		phase_note(b, slot);
 		if (b->lc_valid)
 			rx_embedded(b, now);
 		TR_WHAT('o');
