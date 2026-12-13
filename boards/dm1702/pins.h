@@ -47,7 +47,7 @@
 #define PIN_PTT			GPIOE, GPIO_PIN_12
 #define PIN_PTT2		GPIOE, GPIO_PIN_11
 
-// The orange top key, active low (bench 2026-11-22: PB10 low for as long as the key is held, five presses; it reads
+// The orange top key, active low (measured: PB10 low for as long as the key is held, five presses; it reads
 // high with either internal pull, so it has an external pull-up; the internal one is set as well). PB11 dips for about
 // 0.35 s at most presses and is left alone: what it is isn't known
 #define PIN_KEY_TOP		GPIOB, GPIO_PIN_10

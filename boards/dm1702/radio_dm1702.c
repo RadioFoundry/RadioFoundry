@@ -13,9 +13,9 @@
 // - Squelch (the core's audio()): open clears the codec inputs (HR_C6000 0xE0), unmutes the AT1846S (0x30 bit 7) and
 //   switches the amplifier on (power, 20 ms, unmute); close does the reverse (mute, 10 ms, power off). The AT1846S's
 //   0x7A is set at carrier detect and cleared at carrier loss.
-// - Transmit (FM): only in an image built with TX=y (board.mk); the default image refuses it, keeps every band receive
-//   only (board.c) and never touches the transmit lines (PC4, PC5, PC6, PA4; pins.h). With TX=y the key-up and key-down
-//   run in a fixed order (tx(), tx_off()), the PA drive (PA4, DAC1) from the radio's own factory calibration
+// - Transmit (FM): in the default image (board.mk TX ?= y). An image built with TX=n refuses it, keeps every band
+//   receive only (board.c) and never touches the transmit lines (PC4, PC5, PC6, PA4; pins.h). With TX=y the key-up and
+//   key-down run in a fixed order (tx(), tx_off()), the PA drive (PA4, DAC1) from the radio's own factory calibration
 //   (cal_dm1702.c), read from the stock codeplug's block 0x02 at start-up and never written. No calibration, an erased
 //   or implausible one, or a drive above the build's cap: no transmission at all (an erased block reads 0xFF, the full
 //   drive). High power with TX_HIGH=y (the default image). CTCSS and DCS on transmit.

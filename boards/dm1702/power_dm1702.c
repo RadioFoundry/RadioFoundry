@@ -103,7 +103,7 @@ static int8_t volume(void)
 	return (int8_t)((raw - VOLUME_RAW_MIN) * 100u / (VOLUME_RAW_MAX - VOLUME_RAW_MIN));
 }
 
-// The knob's switch cuts the radio's whole supply, USB attached or not (bench 2026-11-22: PA1 steady at 8.06 V to the
+// The knob's switch cuts the radio's whole supply, USB attached or not (measured: PA1 steady at 8.06 V to the
 // last reading, then nothing). There is no power hold and no "off" to read: while the code runs, the knob is on
 static bool switch_on(void)
 {

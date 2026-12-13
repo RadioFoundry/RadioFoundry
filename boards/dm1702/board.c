@@ -84,7 +84,7 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_SK1, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
 	{ KEY_SK2, ACT_AB, ACT_USER_2, false, false, 0 },
 	{ KEY_TOP, ACT_USER_3, TOP_LONG, false, false, 0 },
-	// PTT keys only in a TX=y image (the bands, radio_dm1702.c); the default image's bands are receive only
+	// PTT keys only in a TX=y image, the default (the bands, radio_dm1702.c); a TX=n image's bands are receive only
 	{ KEY_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
 };
 

@@ -15,7 +15,7 @@
 //
 // PTT on PE12 and PE11, each active low with the internal pull-up, either one pressed being PTT. PE11 left without
 // its pull-up floats and can't be read, and on the tested radio the side PTT is
-// the one that pulls PE11 low (pins.h). The default image's bands are receive only (board.c), so PTT keys nothing there.
+// the one that pulls PE11 low (pins.h). A TX=n image's bands are receive only (board.c), so PTT keys nothing there.
 #include "dm1702.h"
 #include "pins.h"
 #include "fsmc_keypad/fsmc_keypad.h"
