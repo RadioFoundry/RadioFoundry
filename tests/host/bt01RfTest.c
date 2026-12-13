@@ -22,6 +22,7 @@ static void round_trip(void)
 	in.rx_band = 1;
 	in.dual = 3;
 	in.unread = 7;
+	strcpy(in.detail, "TG 42001 CC1 TS1");
 	uint8_t f[BT01_RF_INFO_LEN];
 	CHECK(bt01_rf_info_frame(&in, f) == BT01_RF_INFO_LEN);
 	CHECK(f[0] == BT01_RF_INFO && f[1] == BT01_RF_VERSION && f[2] == 0x45u);
@@ -36,14 +37,13 @@ static void round_trip(void)
 	}
 	CHECK(f[BT01_RF_INFO_LEN - 1u] == s);
 	CHECK(f[44] == 7u);		// unread
-	for (unsigned k = 45; k + 1u < BT01_RF_INFO_LEN; k++) {
-		CHECK(f[k] == 0u);		// spare, zero
-	}
+	CHECK(memcmp(f + 45, "TG 42001 CC1 TS1", 17) == 0);	// the channel's line, zero-filled to 18
 	memset(&out, 0x5A, sizeof out);
 	CHECK(bt01_rf_info_parse(f, BT01_RF_INFO_LEN, &out));
 	CHECK(out.flags == in.flags && out.rssi_dbm == -93 && out.supply_mv == 13105u && out.caller_id == 4674719u);
 	CHECK(strcmp(out.badge, "AES256") == 0 && strcmp(out.caller, "ALPHA 1") == 0);
 	CHECK(out.rx_band == 1u && out.dual == 3u && out.unread == 7u);
+	CHECK(strcmp(out.detail, "TG 42001 CC1 TS1") == 0);
 }
 
 static void not_a_frame(void)
