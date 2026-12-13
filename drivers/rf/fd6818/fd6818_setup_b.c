@@ -71,7 +71,7 @@ static const fd6818_regval_t tx_seq[] = { { 0x37, 0x9D1F }, { 0x52, 0x028F }, { 
 static const fd6818_regval_t burst_rx[] = { { 0x30, 0xBFF1 } };
 static const fd6818_regval_t burst_tx[] = { { 0x52, 0x028F }, { 0x30, 0xC1FE } };
 
-// Air band entry of the radio whose stock firmware this set-up with B2F8 comes from (its hardware page, 108-136 MHz
+// Air band entry for this set-up with B2F8 (the radio's hardware page, 108-136 MHz
 // receive): after 0x43 = 0x0048 (the caller's FD6818_BW_AM), the same three AM words as the default's, 0x4A before 0x13.
 // No 0x48 write
 static const fd6818_regval_t am_b2f8[] = {

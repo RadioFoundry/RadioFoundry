@@ -3,10 +3,10 @@
 // The speaker source (PTB15), the PTB14 path pin and the FD6818's AF output for each radio state (radio_dm32.c
 // speaker_source; during a transmission the TX path owns PTB14 and 0x47). Table-free, so the host test
 // (boards/dm32/tests/audioRouteTest.c) checks both boards' levels. The two board options:
-// - by_mode: PTB14 follows the mode (FM low, DMR high), as the stock firmware that sets it only at channel entry;
+// - by_mode: PTB14 follows the mode (FM low, DMR high), set at channel entry;
 //   otherwise it is PTB15's complement
 // - af_gated: in FM the FD6818's AF output is muted (0x47 bits 11:8 cleared) unless the speaker plays FM receive audio
-//   or APRS listens, as stock mutes it before a tone and opens it with the squelch; otherwise it stays on
+//   or APRS listens: muted before a tone, opened with the squelch; otherwise it stays on
 #ifndef DM32_AUDIO_ROUTE_H
 #define DM32_AUDIO_ROUTE_H
 
