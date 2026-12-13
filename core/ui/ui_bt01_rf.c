@@ -20,6 +20,7 @@
 #include "ui_nav.h"
 #include "i18n.h"
 #include "gfx.h"
+#include "fmt.h"
 #include "ui_bt01_rf.h"
 
 #define RF_IDLE_MS	1000u	// the record's rate
@@ -34,6 +35,52 @@ static void put(char *d, size_t cap, const char *s)
 	d[n] = '\0';
 }
 
+
+// The channel's line for the mic's home screen, as Home's chips show it: DMR where PTT goes ("TG 9", "ID 3100123")
+// with the color code and timeslot (the timeslot left out when it doesn't fit); FM the tone ("Tone 100.0", or TX and
+// RX when they differ). "" for anything else
+static __attribute__((noinline)) void detail(const radio_view_t *v, char *d, size_t cap)
+{
+	char buf[32];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR) {
+		if (v->dmr.target_id != 0u) {
+			sb_str(&b, v->dmr.target_private ? "ID " : "TG ");
+			sb_u32(&b, v->dmr.target_id, 1);
+			sb_chr(&b, ' ');
+		}
+		sb_str(&b, "CC");
+		sb_u32(&b, v->dmr.active ? v->dmr.cc : v->ch.color_code, 1);
+		size_t keep = strlen(buf);
+		sb_str(&b, " TS");
+		sb_u32(&b, v->dmr.ts ? v->dmr.ts : v->ch.timeslot, 1);
+		if (strlen(buf) >= cap)
+			buf[keep] = '\0';
+	}
+#endif
+	if (v->ch.mode == RADIO_MODE_FM) {
+		const subtone_t *t = &v->ch.tx_tone, *r = &v->ch.rx_tone;
+		if (t->type == r->type && (t->type == TONE_NONE || t->value == r->value)) {
+			if (t->type != TONE_NONE) {
+				sb_str(&b, "Tone ");
+				sb_tone(&b, t);
+			}
+		} else {
+			if (t->type != TONE_NONE) {
+				sb_str(&b, "TX ");
+				sb_tone(&b, t);
+				sb_chr(&b, ' ');
+			}
+			if (r->type != TONE_NONE) {
+				sb_str(&b, "RX ");
+				sb_tone(&b, r);
+			}
+		}
+	}
+	put(d, cap, buf);
+}
 
 static __attribute__((noinline)) void fill(const radio_view_t *v, uint32_t now, bt01_rf_info_t *i)
 {
@@ -72,6 +119,7 @@ static __attribute__((noinline)) void fill(const radio_view_t *v, uint32_t now, 
 		i->flags |= BT01_RF_ENC;
 		put(i->badge, sizeof i->badge, b);
 	}
+	detail(v, i->detail, sizeof i->detail);
 	(void)now;
 	if (!rx)
 		return;

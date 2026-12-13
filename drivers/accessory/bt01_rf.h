@@ -116,9 +116,10 @@ typedef struct {
 	uint8_t rx_band;	// dual watch: the band receiving, 0 A, 1 B; 0xFF none or no dual watch
 	uint8_t dual;		// dual watch on (1), the selected band in bit 1
 	uint8_t unread;		// messages not read yet (255 at most)
+	char detail[18];	// the channel's line, as the radio writes it: "TG 9 CC1 TS2", the FM tone; "" none
 } bt01_rf_info_t;
 
-// Its frame: 70 ver flags rssi mv(2) caller_id(4) badge(8) caller(24) rx_band dual unread 00... sum
+// Its frame: 70 ver flags rssi mv(2) caller_id(4) badge(8) caller(24) rx_band dual unread detail(18) sum
 static inline uint16_t bt01_rf_info_frame(const bt01_rf_info_t *i, uint8_t out[BT01_RF_INFO_LEN])
 {
 	memset(out, 0, BT01_RF_INFO_LEN);
@@ -136,6 +137,7 @@ static inline uint16_t bt01_rf_info_frame(const bt01_rf_info_t *i, uint8_t out[B
 	out[42] = i->rx_band;
 	out[43] = i->dual;
 	out[44] = i->unread;
+	memcpy(out + 45, i->detail, sizeof i->detail);
 	uint8_t s = 0;
 	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
 		s = (uint8_t)(s + out[k]);
@@ -159,6 +161,8 @@ static inline int bt01_rf_info_parse(const uint8_t *f, uint16_t n, bt01_rf_info_
 	i->rx_band = f[42];
 	i->dual = f[43];
 	i->unread = f[44];
+	memcpy(i->detail, f + 45, sizeof i->detail);
+	i->detail[sizeof i->detail - 1u] = '\0';
 	i->badge[sizeof i->badge - 1u] = '\0';
 	i->caller[sizeof i->caller - 1u] = '\0';
 	return 1;
