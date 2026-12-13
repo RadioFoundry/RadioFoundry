@@ -1042,9 +1042,9 @@ static void test_cal(void)
 		CHECK(md9600_cal_apc(136000000u, R(l), &dac) && dac == row_v[l] * 16);
 	}
 	CHECK(!md9600_cal_apc(446000000u, MD9600_POWER_LEVELS, &dac));
-	// The levels under the lowest row: parts of its drive, in order, never under the ramp floor + one stored count
-	// (VHF 1 W: 0.875 x 992 = 868 is lifted to 886)
-	const uint16_t low_u[MD9600_LOW_LEVELS] = { 526, 624, 726 }, low_v[MD9600_LOW_LEVELS] = { 886, 903, 937 };
+	// The levels under the lowest row: parts of its drive, in order, never under the ramp floor + one stored count. On
+	// VHF that floor is at most 0.8 of the row (794 here), so 1 W stays 0.875 x 992 = 868, under the band's 870
+	const uint16_t low_u[MD9600_LOW_LEVELS] = { 526, 624, 726 }, low_v[MD9600_LOW_LEVELS] = { 868, 903, 937 };
 	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
 		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == low_u[l]);
 		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_v[l]);
@@ -1070,13 +1070,22 @@ static void test_cal(void)
 	}
 	cal_put(pa_u[0], row_u[0], 9);
 	md9600_cal_load();
-	// A low VHF lowest row (57 x 16 = 912): the parts fall under the floor and are lifted one step apart per level;
-	// 5 W would reach the row and is refused
-	cal_put(pa_v[0], 57, 5);
+	// A radio whose VHF lowest row sits under the band's floor of 870 (51 x 16 = 816, #1816): the floor follows the
+	// row down to 0.8 of it (653), so the three levels are their parts of the row, in order and under it
+	cal_put(pa_v[0], 51, 5);
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(136000000u, 0, &dac) && dac == 886);
-	CHECK(md9600_cal_apc(136000000u, 1, &dac) && dac == 902);
-	CHECK(!md9600_cal_apc(136000000u, 2, &dac) && md9600_cal_apc(136000000u, R(0), &dac));
+	const uint16_t low_816[MD9600_LOW_LEVELS] = { 714, 743, 771 };
+	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
+		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_816[l]);
+	}
+	CHECK(md9600_cal_apc(136000000u, R(0), &dac) && dac == 816);
+	// A VHF lowest row so low that the parts fall under the floor (0.8 x 160 = 128): 1 W is lifted one step over it
+	// (144); 2.5 and 5 W would reach the row (160, 176) and are refused, while the row itself transmits
+	cal_put(pa_v[0], 10, 5);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(136000000u, 0, &dac) && dac == 144);
+	CHECK(!md9600_cal_apc(136000000u, 1, &dac) && !md9600_cal_apc(136000000u, 2, &dac));
+	CHECK(md9600_cal_apc(136000000u, R(0), &dac) && dac == 160);
 	cal_put(pa_v[0], row_v[0], 5);
 	md9600_cal_load();
 

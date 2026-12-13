@@ -168,6 +168,9 @@ static bool r_ref_trim(int16_t ppb) { ref_trim_ppb = ppb; return true; }
 static bool (*direct_q)(void);	// hal_radio_t.dmr_direct_query: what the board asks as it keys a burst
 static void r_dmr_direct_query(bool (*q)(void)) { direct_q = q; }
 static int direct_now(void) { return direct_q != NULL ? direct_q() : -1; }	// the board's answer at a burst now
+static uint16_t drive_level;	// hal_radio_t.tx_drive_level's answer, where a test sets the hook
+static uint32_t drive_level_hz;
+static uint16_t r_drive_level(uint32_t hz, uint8_t level) { (void)level; drive_level_hz = hz; return drive_level; }
 static hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off,
 					.status = r_status, .audio = r_audio, .tx_tone = r_tx_tone,
 					.tx_tone_key = r_tx_tone_key, .tx_dtmf = r_tx_dtmf, .ref_trim = r_ref_trim,
@@ -6892,6 +6895,18 @@ static void test_error_paths(void)
 	run(RADIO_LED_DENY_STEPS * RADIO_LED_DENY_STEP_MS);
 	CHECK(!hw.led[LED_RED]);	// after the deny flash: dark, nothing on air
 	req(RREQ_PTT, 0);
+	// A board whose calibration gives this power level no drive here: the refusal says so (#1816), and with a drive
+	// for the level it stays the board's own refusal
+	fake_radio.tx_drive_level = r_drive_level;
+	drive_level = 0;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_PA_CAL && drive_level_hz == 146520000);
+	req(RREQ_PTT, 0);
+	drive_level = 900;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	fake_radio.tx_drive_level = NULL;
 	// A hardware option still unset or not applied: the refusal names it, never the band
 	for (uint8_t st = HWOPT_ST_ASK; st <= HWOPT_ST_RESTART; st++) {
 		fake_hwopt_st = st;

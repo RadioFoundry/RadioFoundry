@@ -27,6 +27,9 @@ static const uint16_t low_part[2][MD9600_LOW_LEVELS] = {
 // so they stay apart and in order on a radio whose lowest row is low. The floor only bounds them from below (the
 // power loop loses control under it); the drives themselves are parts of the radio's own row (radio/pa_level.h)
 #define LOW_FLOOR_STEP	16u
+// The turn-on moves with the PA as the rows do, so that bound is never over this part of the lowest row, per mille: VHF
+// just above the highest turn-on seen (0.79 of the row, 137-174 MHz); UHF's floor is far under every row, so none
+static const uint16_t floor_part[2] = { [MD9600_UHF] = 1000, [MD9600_VHF] = 800 };
 
 static bool pa_ok(uint8_t band)
 {
@@ -113,7 +116,11 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	}
 	if (power < MD9600_LOW_LEVELS) {
 		uint8_t b = band_of_hz(hz);
-		uint16_t d = pa_level_part(row0, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_STEP * (power + 1u));
+		uint16_t floor = pa_level_part(row0, floor_part[b]);
+		if (floor > pa_floor[b]) {
+			floor = pa_floor[b];
+		}
+		uint16_t d = pa_level_part(row0, low_part[b][power]), min = (uint16_t)(floor + LOW_FLOOR_STEP * (power + 1u));
 		*dac = apc_clamp(d > min ? d : min);
 		return *dac < apc_clamp(row0);
 	}

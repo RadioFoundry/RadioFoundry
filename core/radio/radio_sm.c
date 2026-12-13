@@ -1711,11 +1711,17 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	return TXDENY_NONE;
 }
 
-// The board didn't key a frequency tx_check passed: a hardware option it still needs, or its own refusal (no
-// calibration there, for one), never the band
-static uint8_t board_refusal(void)
+// The board didn't key a frequency tx_check passed: a hardware option it still needs, a power level its calibration
+// gives no drive at this frequency (another level may have one), or its own refusal, never the band
+static uint8_t board_refusal(uint32_t hz, uint8_t power)
 {
-	return board_hwopt_pending() != NULL ? TXDENY_HWOPT : TXDENY_REFUSED;
+	if (board_hwopt_pending() != NULL) {
+		return TXDENY_HWOPT;
+	}
+	if (board.radio->tx_drive_level != NULL && board.radio->tx_drive_level(hz, power) == 0u) {
+		return TXDENY_NO_PA_CAL;
+	}
+	return TXDENY_REFUSED;
 }
 
 // A busy refusal over a call the user hears is quiet: the screen says "Channel busy", and no tone covers the call. On
@@ -2848,7 +2854,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		dmr_call_key_listening();
 		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
 			dmr_call_key_refused();
-			deny(sm, board_refusal());
+			deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 			return;
 		}
 		sm->dmr_keyed = true;
@@ -7035,7 +7041,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	outputs(sm);
 	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
 		o->tx_abort();
-		deny(sm, board_refusal());
+		deny(sm, board_refusal(hz, sm->view.power));
 		return;
 	}
 	sm->air_keyed = true;
@@ -7359,7 +7365,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	outputs(sm);
 	const channel_t *ch = &sm->view.ch;
 	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
-		deny(sm, board_refusal());
+		deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 		return;
 	}
 #if CONFIG_NET_USRP
