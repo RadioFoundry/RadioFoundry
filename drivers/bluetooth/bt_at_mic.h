@@ -36,6 +36,8 @@ void bt_at_mic_zone(uint8_t index, const char *name, uint8_t size);
 void bt_at_mic_audio(uint8_t route);
 // hal_bt_t.mic_fix, from the core's task
 void bt_at_mic_fix(const hal_bt_mic_fix_t *f);
+// The radio is turning off: a linked microphone is told to turn off too (hal_bt_t.mic_off)
+void bt_at_mic_off(void);
 #if CONFIG_BT01_RF
 // hal_bt_t.mic_rf_frame and mic_rf_take (hal_bt.h), from the core's task
 void bt_at_mic_rf_frame(const uint8_t *f, uint16_t n);

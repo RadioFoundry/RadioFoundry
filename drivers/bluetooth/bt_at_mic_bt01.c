@@ -130,6 +130,11 @@ void bt_at_mic_zone(uint8_t index, const char *name, uint8_t size)
 	zone.size = name != NULL ? size : 0u;
 	zone.index = index;
 }
+void bt_at_mic_off(void)
+{
+	bt01_power_off(&mic);
+}
+
 void bt_at_mic_audio(uint8_t route)
 {
 	bt01_speaker(&mic, route == BT_AT_ROUTE_RX);

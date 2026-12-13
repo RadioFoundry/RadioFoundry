@@ -19,6 +19,9 @@
 // The main page's rows, in order; those a build leaves out aren't in the enum
 enum {
 	R_ON, R_PAIR, R_PAIR_PTT, R_PAIRED, R_DISCONNECT, R_FORGET_ALL, R_NAME, R_PIN, R_PTT_MODE,
+#if CONFIG_BT01
+	R_MIC_POWER,
+#endif
 #if CONFIG_BT_AUDIO
 	R_MIC, R_SPK, R_LOCAL,
 #endif
@@ -136,6 +139,9 @@ static void bt_item(uint16_t i, ui_item_t *it)
 		[R_NAME] = TRN(BT_ROW_RADIO_NAME, "Radio name"),
 		[R_PIN] = TRN(BT_ROW_PIN, "Pairing PIN"),
 		[R_PTT_MODE] = TRN(BT_ROW_PTT_BUTTON_PRESS, "PTT button press"),
+#if CONFIG_BT01
+		[R_MIC_POWER] = TRN(BT_ROW_MIC_POWERS_RADIO, "Mic powers radio"),
+#endif
 #if CONFIG_BT_AUDIO
 		[R_MIC] = TRN(BT_ROW_HEADSET_MIC, "Headset mic level"),
 		[R_SPK] = TRN(BT_ROW_HEADSET_VOLUME, "Headset volume"),
@@ -151,7 +157,10 @@ static void bt_item(uint16_t i, ui_item_t *it)
 	str_copy(it->label, sizeof it->label, tr(labels[i]));
 	sb_init(&b, it->value, sizeof it->value);
 	switch (i) {
-	case R_ON: on_off(&b, bt_on()); break;
+#if CONFIG_BT01
+	case R_MIC_POWER:
+#endif
+	case R_ON: on_off(&b, i == R_ON ? bt_on() : ui_svc_setting_get(UI_SET_BT_MIC_POWER) != 0); break;
 	case R_PAIRED: sb_u32(&b, list_count(bt_paired), 1); break;
 	case R_DISCONNECT:
 		if (st.links > 0)
@@ -265,6 +274,9 @@ static void bt_select(uint16_t i, bool hold)
 		ui_menus_text(st.pin, HAL_BT_PIN_MAX, pin_kept);
 		break;
 	case R_PTT_MODE: set(UI_SET_BT_PTT_TOGGLE, !ui_svc_setting_get(UI_SET_BT_PTT_TOGGLE)); break;
+#if CONFIG_BT01
+	case R_MIC_POWER: set(UI_SET_BT_MIC_POWER, !ui_svc_setting_get(UI_SET_BT_MIC_POWER)); break;
+#endif
 #if CONFIG_BT_AUDIO
 	case R_MIC:
 	case R_SPK: {

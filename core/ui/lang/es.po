@@ -1193,6 +1193,11 @@ msgid "PTT button press"
 msgstr "Pulsar botón PTT"
 
 #: core/ui/ui_bt.c
+msgctxt "BT_ROW_MIC_POWERS_RADIO"
+msgid "Mic powers radio"
+msgstr "Micro apaga radio"
+
+#: core/ui/ui_bt.c
 msgctxt "BT_ROW_HEADSET_MIC"
 msgid "Headset mic level"
 msgstr "Nivel mic auricular"

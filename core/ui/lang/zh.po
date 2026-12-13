@@ -1195,6 +1195,11 @@ msgid "PTT button press"
 msgstr "PTT按钮按下"
 
 #: core/ui/ui_bt.c
+msgctxt "BT_ROW_MIC_POWERS_RADIO"
+msgid "Mic powers radio"
+msgstr "麦克风关机联动电台"
+
+#: core/ui/ui_bt.c
 msgctxt "BT_ROW_HEADSET_MIC"
 msgid "Headset mic level"
 msgstr "麦克风电平"
