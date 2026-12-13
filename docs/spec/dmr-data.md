@@ -882,7 +882,13 @@ computed over the ciphertext, so a receiver without the key still checks and ack
   goes, in the clear or otherwise. The radio core also refuses data there as it refuses PTT (`TXDENY_AES_KEY`,
   `TXDENY_AES_WAIT`).
 - Counters (debug link section 8): `data.privacy_rx` (decrypted), `data.privacy_rx_dropped`, `data.privacy_tx` (lists
-  sent encrypted), `data.privacy_blocked` (lists refused).
+  sent encrypted), `data.privacy_blocked` (lists refused). `data.privacy_rx` counts packets decrypted with a held key,
+  not packets that decrypted to valid data: it rises even when a wrong key gives garbage the IP checks then drop. A
+  delivered message shows in `sms_received` and the inbox, not in `data.privacy_rx`.
+- Testing with two radios: give them different DMR IDs. A received packet whose source is the radio's own ID is taken
+  for its own echo (`isForUs`), so it is decrypted (`data.privacy_rx` rises) but never counted as addressed to the
+  radio (`rx_for_us`, `sms_received` and the inbox unchanged). Two radios that share one ID look like a decrypt that
+  is never delivered.
 
 ### 13.4 AES data
 
