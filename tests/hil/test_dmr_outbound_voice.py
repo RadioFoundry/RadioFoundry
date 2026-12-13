@@ -43,7 +43,7 @@ from hil_config import rig
 SUPERFRAME_S = 0.360
 SRC = {1: 9990301, 2: 9990302}      # talker per slot, so a call heard on the wrong slot shows by its source
 LEAD_S = 5.0                        # the radio locks to the outbound well before the first call
-SETUP_TRIES = 3                     # bench jobs sent for the setup of a change test (the radio hearing the outbound)
+SETUP_TRIES = 3                     # bench jobs sent for a test's setup (the radio hearing the outbound)
 JOIN_S = 1.5                        # a call joined mid-call plays within this of the change (issue 1759)
 LONG_SF = 20                        # a call to change channel or slot in (7.2 s)
 CHANGE_S = 2.5                      # into that call, when the radio changes
@@ -154,6 +154,32 @@ def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, e
         return _run_on(radio, bench, freq, *_setup(radio, pytestconfig, freq), calls, radio_ts, cc_offset, expect_up)
 
 
+def _send_outbound(radio, bench, freq, cc, seconds, voice, before_try=None):
+    """Send the outbound and wait for the radio to report it up; returns (job, its start). Setup only, before anything
+    is measured (every call starts LEAD_S in): the radio missed that a few times in a hundred runs (the board's start,
+    the radio's search), so the job is then stopped and sent again, never a call or what follows it. before_try runs
+    before each try (counters taken from the try the radio heard)."""
+    for attempt in range(SETUP_TRIES):
+        if before_try:
+            before_try()
+        job = bench._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound --seconds {seconds} --voice '{voice}'",
+                             seconds)
+        t0 = time.monotonic()
+        try:
+            radio.wait_for(lambda x: x.get("dmr.repeater_up") == "1", timeout=LEAD_S - 1.0, sections=("dmr",),
+                           what="the radio hearing the outbound")
+            return job, t0
+        except AssertionError:
+            job.kill()
+            bench.listen_result(job, timeout=10)
+            if attempt == SETUP_TRIES - 1:
+                raise
+            # In the run's summary: a radio that often misses the outbound is a finding of its own
+            warnings.warn(f"setup: the radio didn't report the outbound within {LEAD_S - 1.0:.0f} s; "
+                          f"the bench job sent again (try {attempt + 2})")
+            time.sleep(2.0)
+
+
 def _run_on(radio, bench, freq, cc, tg, listened, calls, radio_ts, cc_offset, expect_up):
     for c in calls:
         c["dst"] = tg
@@ -168,14 +194,15 @@ def _run_on(radio, bench, freq, cc, tg, listened, calls, radio_ts, cc_offset, ex
         # other slot, another color code) would be heard with it on
         latch = _hear_all(radio, not listened)
         with bench.lease():
-            radio.reset_counters()
-            _, before = radio.counters()
-            job = bench._api_job("bench_tx", f"--freq {freq} --cc {sent_cc} outbound --seconds {seconds} "
-                                              f"--voice '{voice}'", seconds)
-            if expect_up:       # another color code is no outbound of ours: the radio never reports it up
-                radio.wait_for(lambda x: x.get("dmr.repeater_up") == "1", timeout=15, sections=("dmr",),
-                               what="the radio hearing the outbound")
-            else:
+            if expect_up:
+                # Counters from the job the radio heard: a retried setup starts them again
+                job, _ = _send_outbound(radio, bench, freq, sent_cc, seconds, voice, radio.reset_counters)
+                _, before = radio.counters()
+            else:               # another color code is no outbound of ours: the radio never reports it up
+                radio.reset_counters()
+                _, before = radio.counters()
+                job = bench._api_job("bench_tx", f"--freq {freq} --cc {sent_cc} outbound --seconds {seconds} "
+                                                  f"--voice '{voice}'", seconds)
                 time.sleep(LEAD_S - 1.0)
             bench.listen_result(job, timeout=seconds + 30)
             time.sleep(1.5)                 # the last call times out in the radio
@@ -334,26 +361,7 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
         latch = _hear_all(radio, monitor or not listened)
         try:
             with bench.lease():
-                # Setup, before anything is measured: the radio reports the outbound up within the lead. It missed
-                # that a few times in a hundred runs (the board's start, the radio's search); the job is then
-                # stopped and sent again, never the change or what follows it
-                for attempt in range(SETUP_TRIES):
-                    job = bench._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound --seconds {seconds} "
-                                                      f"--voice '{voice}'", seconds)
-                    t0 = time.monotonic()
-                    try:
-                        radio.wait_for(lambda x: x.get("dmr.repeater_up") == "1", timeout=LEAD_S - 1.0,
-                                       sections=("dmr",), what="the radio hearing the outbound")
-                        break
-                    except AssertionError:
-                        job.kill()
-                        bench.listen_result(job, timeout=10)
-                        if attempt == SETUP_TRIES - 1:
-                            raise
-                        # In the run's summary: a radio that often misses the outbound is a finding of its own
-                        warnings.warn(f"setup: the radio didn't report the outbound within {LEAD_S - 1.0:.0f} s; "
-                                      f"the bench job sent again (try {attempt + 2})")
-                        time.sleep(2.0)
+                job, t0 = _send_outbound(radio, bench, freq, cc, seconds, voice)
                 if leave:
                     leave(radio)
                 time.sleep(max(0.0, t0 + call["start_s"] + 3 * 0.06 + CHANGE_S - time.monotonic()))
