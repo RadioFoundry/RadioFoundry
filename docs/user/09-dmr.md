@@ -44,8 +44,8 @@ through shows that call's caller and talkgroup, never those of a call on the oth
 
 **PTT** sends to, in this order:
 
-1. The talkgroup or person with the focus in a list, once (one-shot). Until its reply window ends, the radio still
-   plays calls to the talkgroup it would otherwise talk to.
+1. The talkgroup or person with the focus in a list, once (one-shot). Until the reply window ends, the radio still
+   plays calls on the channel's timeslot to the talkgroup that PTT would otherwise go to.
 2. The reply target, while the reply window runs.
 3. A talk target chosen for now.
 4. The channel's talk target from the codeplug. A channel without one talks to the first talkgroup of its RX group

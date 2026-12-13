@@ -2047,6 +2047,7 @@ static void dmr_configure(radio_sm_t *sm)
 		if (id != 0) {
 			cfg.talk_target.id = id;
 			cfg.talk_target.private_call = priv;
+			cfg.listen.base_group = 0;	// the emergency target replaces a one-shot's too
 		}
 		cfg.tx_svc |= DMR_SVC_EMERGENCY;
 		cfg.access = DMR_ACCESS_IMPOLITE;
