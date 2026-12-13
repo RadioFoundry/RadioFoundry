@@ -469,16 +469,23 @@ static void carrier_reset(hrc6000_dmr_t *e, uint32_t t)
 	e->hunt_joined = false;
 }
 
+// A new channel or frequency, the receiver restarted on it: its carrier is classified afresh, and one on already is a
+// transmission joined
+static void chan_set(hrc6000_dmr_t *e, uint32_t t)
+{
+	e->t_hunt = t;
+	e->hunt_ext = false;
+	carrier_reset(e, t);
+	e->t_chan = t;
+	e->hunt_join_open = true;
+}
+
 static void mode_reset(hrc6000_dmr_t *e)
 {
 	e->hunt_bs = false;
-	e->hunt_ext = false;
 	e->bs_last = false;
 	e->hunt_tx = false;
-	e->t_hunt = now(e);
-	carrier_reset(e, e->t_hunt);	// a new channel: its carrier is classified afresh
-	e->t_chan = e->t_hunt;
-	e->hunt_join_open = true;
+	chan_set(e, now(e));
 	if (e->dev->chip->mode_per_channel) {
 		w(e->dev, R_MODE, rx_mode(e));
 	}
@@ -2384,7 +2391,7 @@ void hrc6000_dmr_init(hrc6000_dmr_t *e, hrc_t *dev, const hrc6000_dmr_ops_t *ops
 	e->sync_cur = DMR_SYNC_MS;
 	e->reg40 = L2_PASSIVE;
 	e->last_kind = KIND_UNSET;
-	e->bs_steady = true;	// BS until a steady sender is heard: a simplex hotspot frames its bursts so
+	e->bs_steady = true;	// BS until a steady sender is heard: a simplex hotspot's family
 }
 
 void hrc6000_dmr_run(hrc6000_dmr_t *e)
@@ -2587,7 +2594,7 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		e->hunt_steady = true;
 		if (e->hunt_bs != e->bs_steady) {
 			hunt_switch(e, t, e->bs_steady);
-		} else if (e->hunt_joined) {
+		} else if (e->hunt_joined && !e->restart_pending) {
 			// The channel's own restart was made with this carrier on air: another one would lose the search
 			e->t_hunt = t;
 			e->hunt_ext = false;
@@ -2702,6 +2709,8 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 	slot_lc_forget(e);	// a new frequency (or a scan step): its slots carry other calls
 	reception_end(e);
 	if (e->running) {
+		// A scan step between channels alike (no configure): the hunt's carrier is the new frequency's
+		chan_set(e, now(e));
 		if (e->tx_state == TXS_IDLE) {
 			do_restart(e, HRC6000_RS_CMD);
 		} else {

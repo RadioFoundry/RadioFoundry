@@ -473,7 +473,7 @@ A board with a carrier detector (`hrc6000_dmr_ops_t.carrier`, the board's noise 
 | Carrier with gaps, nothing taken in a first dwell in the direct mode | BS from the gap after the first burst for 60 ms (`HUNT_OTHER_US`): the sender's second burst. A switch on the second burst itself came too late for its sync (the 10 ms poll and the detector's lag) |
 | Carrier with gaps, nothing taken in those dwells | The direct mode (a portable's family), restarted on a burst on air, for 780 ms (`HUNT_MS_US`) |
 | Carrier steady for 80 ms (`HUNT_STEADY_AFTER_US`), first seen after the channel was set | The mode of the last burst taken on a steady carrier on any channel (`bs_steady`; BS until one is taken), for 1.56 s (`HUNT_STEADY_US`); the receiver restarts also when the mode stays. Gaps that come later (a sender keying per burst after its key-up) keep this dwell |
-| Carrier steady for 80 ms, on already within 30 ms of the channel set (`HUNT_JOIN_US`) | That mode for 390 ms (`HUNT_US`): a transmission joined after its key-up, as a scan stop does. No restart when the mode stays, since the channel's own restart was made with the carrier on |
+| Carrier steady for 80 ms, on already within 30 ms of the channel set or a retune (`HUNT_JOIN_US`) | That mode for 390 ms (`HUNT_US`): a transmission joined after its key-up, as a scan stop does. No restart when the mode stays (unless one is pending), since the channel's own restart was made with the carrier on |
 | Carrier, nothing taken after that | Switches every 390 ms, as above |
 
 The two kinds of carrier come from two kinds of sender:

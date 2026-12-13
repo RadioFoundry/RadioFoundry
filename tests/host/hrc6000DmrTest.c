@@ -1988,6 +1988,25 @@ static void test_rx_bs_direct_hunt_joined(void)
 		carrier_from_us = t_us - 1000000u;
 	}
 
+	// A scan step to a channel alike (a new frequency, no configure): the carrier on at the step is a joined one too
+	{
+		uint32_t flips = eng.st.hunt_flips;
+		hrc6000_dmr_rx_restart(&eng);
+		uint32_t rs = eng.st.rx_restarts;
+		c5_mode_track();
+		int first = ms_bursts(1);
+		if (getenv("HUNT_SHOW") || first != 0 || eng.st.hunt_flips != flips || eng.st.rx_restarts != rs ||
+		    !eng.hunt_joined) {
+			printf("bs direct hunt (joined): scan step, first burst %d, switches %u restarts %u joined %d\n",
+			       first, (unsigned)(eng.st.hunt_flips - flips), (unsigned)(eng.st.rx_restarts - rs),
+			       (int)eng.hunt_joined);
+		}
+		CHECK(first == 0 && eng.st.hunt_flips == flips && eng.st.rx_restarts == rs && eng.hunt_joined);
+		carrier_from_us = UINT32_MAX;
+		quiet_for(400);
+		carrier_from_us = t_us - 1000000u;
+	}
+
 	// The carrier stays on and brings nothing in the family heard last (another sender): the other family next,
 	// within a superframe and a slot of the steady time, then the timed hunt
 	cfg.cc = 2;
