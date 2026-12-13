@@ -141,7 +141,8 @@ static inline void bt01_release(bt01_t *m)
 	m->key = 0;
 }
 
-// The link went down (timed out or left): nothing owed any more
+// The link went down (timed out or left): nothing owed any more. The speaker's state (spk) stays what the radio's
+// audio is: a link back gets it again (bt01_relinked), so a reception that ended meanwhile doesn't stay on the mic
 static inline void bt01_down(bt01_t *m)
 {
 	m->linked = false;
@@ -151,8 +152,14 @@ static inline void bt01_down(bt01_t *m)
 	m->zone_to = 0xFFu;
 	m->due = 0;
 	m->again = false;
-	m->spk = false;
 	bt01_release(m);
+}
+
+// Linked again: the speaker and the status as they are now, ahead of anything the microphone asks
+static inline void bt01_relinked(bt01_t *m)
+{
+	m->linked = true;
+	m->due |= (uint8_t)(BT01_P_SPK | BT01_P_STATUS);
 }
 
 static inline void bt01_take_act(bt01_t *m, uint8_t id, const uint8_t *p, uint16_t kept)
@@ -165,12 +172,19 @@ static inline void bt01_take_act(bt01_t *m, uint8_t id, const uint8_t *p, uint16
 }
 
 // The radio setting a request changes (HAL_BT_MIC_SET_*) and its value; NONE for those the radio has no setting for.
-// size: the channels in the zone in use
-static inline uint8_t bt01_setting(const bt01_act_t *a, uint8_t *value, uint8_t size)
+// size: the channels in the zone in use; pos: the channel's place in it, 1-based (0 the VFO)
+static inline uint8_t bt01_setting(const bt01_act_t *a, uint8_t *value, uint8_t size, uint8_t pos)
 {
 	if (a->id == BT01_ID_BLOCK && size != 0u) {
-		// past either end (the microphone steps from 0 to 0xF9 and back) wraps, as the radio's own step does
-		*value = a->p1 < size ? a->p1 : a->p2 != 0u ? 0u : (uint8_t)(size - 1u);
+		if (pos != 0u && pos <= size) {
+			// one step from where the radio is, by the direction alone: the position the microphone asks is its
+			// own copy, wrong in a microphone that misread the channel record or never got one
+			*value = a->p2 != 0u ? (uint8_t)(pos % size) : (uint8_t)(pos >= 2u ? pos - 2u : size - 1u);
+		} else {
+			// from the VFO the asked position; past either end (the microphone steps from 0 to 0xF9 and back)
+			// wraps, as the radio's own step does
+			*value = a->p1 < size ? a->p1 : a->p2 != 0u ? 0u : (uint8_t)(size - 1u);
+		}
 		return HAL_BT_MIC_SET_CHANNEL;
 	}
 	if (a->id == BT01_ID_POWER) {
@@ -194,12 +208,14 @@ static inline void bt01_payload(bt01_t *m, const uint8_t *p, uint16_t kept, uint
 	uint8_t id = p[0];
 	if (id != BT01_ID_OPEN && !m->linked) {
 		bt01_down(m);
-		m->linked = true;	// a microphone already linked before the radio started (or timed out) goes on as it was
+		bt01_relinked(m);	// a microphone already linked before the radio started (or timed out) goes on as it was
 		m->checked = true;	// over Bluetooth it is silent when idle: a timeout is no new start-up
 	}
 	if (id == BT01_ID_OPEN) {
 		bt01_down(m);
-		m->linked = true;
+		m->linked = true;	// a start-up: the microphone starts quiet and reads everything
+		if (m->spk)
+			m->due |= BT01_P_SPK;	// but a reception under way is heard at once
 		bt01_answer(m, BT01_ID_OPEN, 0);
 	} else if (id == BT01_ID_ACK) {
 		// an answer to one of the radio's pushes: nothing to do
@@ -371,11 +387,20 @@ static inline void bt01_text(uint8_t *out, const char *s, uint8_t cap)
 	}
 }
 
+// Block 0x09: the side keys' short press, as the radio's own side key list numbers them (44 Zone Up, 45 Zone Down,
+// 17 Main Ch Switch, 16 Monitor; 0 none), the long press left none; then the microphone's speaker level (0-4) and its
+// microphone level (0-16), which it gives its module at the end of the start-up check: 0 is a silent microphone
+#define BT01_SIDE_P1	44u
+#define BT01_SIDE_P2	45u
+#define BT01_SIDE_P3	0u
+#define BT01_SPK_LEVEL	2u
+#define BT01_MIC_LEVEL	16u
+
 // The data length of settings block sel (id 4), 0 for one that is only 04 sel
 static inline uint8_t bt01_block_len(uint8_t sel)
 {
 	static const uint8_t len[0x5F] = {
-		[0x02] = 0x1E, [0x05] = 0x60, [0x06] = 0x60, [0x07] = 0x24, [0x09] = 0x9C, [0x0A] = 0x80,
+		[0x02] = 0x1E, [0x05] = 0x60, [0x06] = 0x60, [0x07] = 0x24, [0x09] = 0xA0, [0x0A] = 0x80,
 		[0x0B] = 0x80, [0x0C] = 0x21, [0x0D] = 0x78, [0x0E] = 0x8E, [0x10] = 0x3D, [0x11] = 0x40,
 		[0x12] = 0x20, [0x13] = 0x0E, [0x14] = 0x20, [0x15] = 0x20, [0x16] = 0x64, [0x17] = 0x64,
 		[0x18] = 0x64, [0x19] = 0x64, [0x1A] = 0x64, [0x1B] = 0x41, [0x1C] = 0x74, [0x1D] = 0x0F,
@@ -590,6 +615,13 @@ static inline void bt01_block_data(uint8_t sel, uint8_t page, uint8_t arg, uint8
 		d[0xA4 - 0x60] = 1;	// Bluetooth on
 		d[0xA9 - 0x60] = HAL_BT_GAIN_DEFAULT;
 		d[0xAA - 0x60] = HAL_BT_GAIN_DEFAULT;
+		break;
+	case 0x09:	// the side keys and levels (163 bytes whole)
+		d[63] = BT01_SIDE_P1;
+		d[64] = BT01_SIDE_P2;
+		d[65] = BT01_SIDE_P3;
+		d[69] = BT01_SPK_LEVEL;
+		d[70] = BT01_MIC_LEVEL;
 		break;
 	case 0x11:	// which zones exist (none hidden)
 		for (uint16_t i = 0; i < s->zones && i < 0x100u; i++) {

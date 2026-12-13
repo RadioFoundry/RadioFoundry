@@ -108,7 +108,7 @@ uint8_t bt_spkmic_setting(uint8_t *value)
 {
 	uint8_t what = HAL_BT_MIC_SET_NONE;
 	if (mic.acts != 0u) {
-		what = bt01_setting(&mic.act, value, view.zone_size);
+		what = bt01_setting(&mic.act, value, view.zone_size, view.pos);
 	} else if ((*value = bt01_ask_zone(&mic, &view, &zone)) != BT01_NO_ZONE) {
 		what = HAL_BT_MIC_ASK_ZONE;
 	}

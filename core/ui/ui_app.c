@@ -2914,8 +2914,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	}
 #endif
 #if CONFIG_BT01
-	// a speaker microphone's screen follows the call; its backlight setting is the radio's brightness
-	uint8_t mic_bright = bt_mic_view(v, ui_st.brightness);
+	// a speaker microphone's screen follows the call; its backlight setting is the radio's brightness. In dual watch
+	// it shows the selected channel (view), not whichever one the receiver is on at this tick
+	uint8_t mic_bright = bt_mic_view(view, ui_st.brightness);
 	if (mic_bright != 0u && mic_bright != ui_st.brightness && ui_svc_setting_set(UI_SET_BRIGHTNESS, mic_bright))
 		ui_apply_setting(UI_SET_BRIGHTNESS, mic_bright);
 #endif
