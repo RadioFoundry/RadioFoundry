@@ -88,6 +88,10 @@ void bt_tick(void);
 // From the UI task, each pass: what a linked speaker microphone shows (hal_bt_mic_view_t), from the radio's view
 // brightness: the radio's, percent. Returns the brightness the microphone's menu set, percent; 0 none
 uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness);
+// A dual watch (CONFIG_DUAL_WATCH): band side (0 A, 1 B) is the view's, other the other band's channel; NULL other: no
+// watch. Before bt_mic_view. And the band the microphone's band key picked, taken once: 0 A, 1 B, 0xFF none
+void bt_mic_dual(uint8_t side, const hal_bt_mic_side_t *other);
+uint8_t bt_mic_band_take(void);
 // Settings > Connections > Bluetooth > Mic powers radio: a linked speaker microphone that turns off turns the radio
 // off (true once it asked: the start-up task powers off), and the radio turning off tells it (bt_mic_power_off,
 // from the power-off path, before the supply goes)

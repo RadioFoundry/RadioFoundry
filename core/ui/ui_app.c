@@ -2802,7 +2802,30 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_BT01
 	// a speaker microphone's screen follows the call; its backlight setting is the radio's brightness. In dual watch
 	// it shows the selected channel (view), not whichever one the receiver is on at this tick
+#if CONFIG_DUAL_WATCH
+	// in a dual watch the microphone shows both: band sel is the view, the other band its pane, and its band key picks
+	// the band PTT talks on
+	if (ui_st.dual.on) {
+		const ui_dual_pane_t *o = &ui_st.dual.pane[ui_st.dual.sel ^ 1u];
+		static hal_bt_mic_side_t s;	// static: the UI task's stack has no room
+		memset(&s, 0, sizeof(s));
+		s.rx_10hz = o->rx_hz / 10u;
+		s.mode = o->mode & 0x0Fu;
+		s.vfo = o->vfo;
+		s.number = o->number;
+		memcpy(s.name, o->vfo ? "VFO" : o->name, strnlen(o->vfo ? "VFO" : o->name, sizeof(s.name)));
+		memcpy(s.zone_name, o->zone, strnlen(o->zone, sizeof(s.zone_name)));
+		bt_mic_dual(ui_st.dual.sel, &s);
+	} else {
+		bt_mic_dual(0, NULL);
+	}
+#endif
 	uint8_t mic_bright = bt_mic_view(view, ui_st.brightness);
+#if CONFIG_DUAL_WATCH
+	uint8_t mic_band = bt_mic_band_take();
+	if (mic_band != 0xFFu)
+		ui_dual_select(mic_band);	// nothing outside a dual watch
+#endif
 	if (mic_bright != 0u && mic_bright != ui_st.brightness && ui_svc_setting_set(UI_SET_BRIGHTNESS, mic_bright))
 		ui_apply_setting(UI_SET_BRIGHTNESS, mic_bright);
 #endif

@@ -600,6 +600,25 @@ static void mic_fix(uint32_t now)
 }
 #endif
 
+static hal_bt_mic_side_t mic_other;	// the dual watch's other band (bt_mic_dual)
+static uint8_t mic_side = 0xFFu;	// the view's band in a dual watch, 0xFF none
+static uint8_t mic_band = 0xFFu;	// the band the microphone picked, not taken yet
+
+void bt_mic_dual(uint8_t side, const hal_bt_mic_side_t *other)
+{
+	mic_side = other != NULL ? (uint8_t)(side & 1u) : 0xFFu;
+	if (other != NULL) {
+		mic_other = *other;
+	}
+}
+
+uint8_t bt_mic_band_take(void)
+{
+	uint8_t b = mic_band;
+	mic_band = 0xFFu;
+	return b;
+}
+
 uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 {
 	if (board.bt == NULL || board.bt->mic_view == NULL) {
@@ -613,6 +632,8 @@ uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 		radio_req_zone(value);	// the view shows the new zone once the radio took it
 	} else if (set == HAL_BT_MIC_ASK_ZONE && board.bt->mic_zone != NULL) {
 		mic_zone(value);
+	} else if (set == HAL_BT_MIC_SET_BAND) {
+		mic_band = value;	// the UI selects that band of its dual watch (ui_dual_select)
 	} else if (set == HAL_BT_MIC_POWER_OFF && value != 0u && mic_power()) {
 		mic_off_due = true;	// the start-up task powers off (app.c)
 	} else if (set == HAL_BT_MIC_SET_CHANNEL && value < v->zone_size) {
@@ -621,8 +642,13 @@ uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 		}
 		radio_req_zone_pos(value);
 	}
-	hal_bt_mic_view_t m;
+	static hal_bt_mic_view_t m;	// static: the UI task's stack has no room for it
 	memset(&m, 0, sizeof(m));
+	if (mic_side != 0xFFu) {
+		m.dual = 1;
+		m.side = mic_side;
+		m.other = mic_other;
+	}
 	memcpy(m.name, v->ch.name, strnlen(v->ch.name, sizeof(m.name)));
 	m.mode = v->ch.mode & 0x0Fu;
 	m.cc = v->ch.color_code & 0x0Fu;
