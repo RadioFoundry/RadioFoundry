@@ -144,7 +144,7 @@ msgctxt "TALK_TOAST_TALKING_TO"
 msgid "Talking to "
 msgstr "正在呼叫 "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_app.c core/ui/ui_dstar.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
 msgid "No calls heard yet"
 msgstr "暂无通话记录"
@@ -163,6 +163,11 @@ msgstr "已发送至 "
 msgctxt "MSG_BANNER_DELIVERED_TO"
 msgid "Delivered to "
 msgstr "已送达 "
+
+#: core/ui/ui_app.c
+msgctxt "SHARE_BANNER_NOT_SENT_TO"
+msgid "Not sent to "
+msgstr "未发送至 "
 
 #: core/ui/ui_app.c
 msgctxt "BANNER_NO_ANSWER_FROM"
@@ -214,7 +219,7 @@ msgctxt "APRS_BANNER_MSG_FROM"
 msgid "APRS message from "
 msgstr "APRS 信息来自 "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
+#: core/ui/ui_app.c core/ui/ui_dstar.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_svc_zone.c
 msgctxt "TOAST_SAVE_FAILED"
 msgid "Couldn't save: try again"
 msgstr "保存失败：请重试"
@@ -244,12 +249,7 @@ msgctxt "SHARE_BANNER_ZONE_FROM"
 msgid "⤓ Zone from "
 msgstr "⤓ 区域来自 "
 
-#: core/ui/ui_app.c
-msgctxt "SHARE_BANNER_NOT_SENT_TO"
-msgid "Not sent to "
-msgstr "未发送至 "
-
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "SHARE_BANNER_TRY_ON_DMR"
 msgid "Try again on a DMR channel"
 msgstr "请在 DMR 信道重试"
@@ -430,6 +430,21 @@ msgid "Scanning this zone"
 msgstr "正在扫描区域"
 
 #: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_NOT_SCANNING"
+msgid "Not scanning"
+msgstr "未在扫描"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "SCAN_TOAST_SKIPPED_UNTIL_STOP"
+msgid "Skipped until the scan stops"
+msgstr "扫描停止前跳过"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "SCAN_TOAST_NOTHING_TO_SKIP"
+msgid "Nothing to skip yet"
+msgstr "暂无可跳过"
+
+#: core/ui/ui_app.c
 msgctxt "TALK_TOAST_DEFAULT"
 msgid "Default: "
 msgstr "默认： "
@@ -448,6 +463,11 @@ msgstr " 为空：请在 qdmr 设置"
 msgctxt "HOME_TOAST_REPLY_ENDED"
 msgid "Reply ended"
 msgstr "回复已结束"
+
+#: core/ui/ui_app.c core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_CHANNEL_UR"
+msgid "Back to the channel's UR"
+msgstr "恢复信道的 UR"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_CHANGES_UNDONE"
@@ -479,6 +499,11 @@ msgctxt "QUICK_WHY_FM_ONLY_NXDN_CHANNEL"
 msgid "FM only: this is NXDN"
 msgstr "仅 FM：这是 NXDN"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
+msgid "FM only: this is YSF"
+msgstr "仅 FM：这是 YSF"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -498,6 +523,11 @@ msgstr "VFO：本版本仅一种模式"
 msgctxt "WHY_VOX_NOT_ON_RADIO_YET"
 msgid "VOX: not on this radio yet"
 msgstr "VOX：本机尚未支持"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "此处未使用"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
@@ -594,7 +624,7 @@ msgctxt "QUICK_TOAST_TONE_RX_ONLY"
 msgid "Tone for RX only"
 msgstr "仅接收亚音"
 
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TOAST_NO_ACTIONS_HERE"
 msgid "No actions here"
 msgstr "此处无操作"
@@ -710,11 +740,6 @@ msgid "Voice prompts: not in this build"
 msgstr "语音提示：本版本无"
 
 #: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "此处未使用"
-
-#: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
 msgid "Switching off in 1 min"
 msgstr "1 分钟后关机"
@@ -779,7 +804,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 分钟"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_dstar.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "无"
@@ -895,6 +920,16 @@ msgid "  Sent "
 msgstr "  已发 "
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_TYPING"
+msgid "0-9 type  OK set  Back"
+msgstr "0-9 输入  OK 设定  返回"
+
+#: core/ui/ui_aprs.c core/ui/ui_dstar.c
+msgctxt "HINT_0_9_PICK_BACK"
+msgid "0-9 pick  Back"
+msgstr "0-9 选  返回"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_ROW_SEND_NOW"
 msgid "Send position now"
 msgstr "立即发送位置"
@@ -995,11 +1030,6 @@ msgid "This radio can't receive APRS"
 msgstr "本机无法接收 APRS"
 
 #: core/ui/ui_aprs.c
-msgctxt "HINT_0_9_PICK_BACK"
-msgid "0-9 pick  Back"
-msgstr "0-9 选  返回"
-
-#: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
 msgstr "收到"
@@ -1068,6 +1098,121 @@ msgstr "数据包"
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK 选  返回"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_SEND_TO"
+msgid "Send to"
+msgstr "发往"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_CALL_CQ"
+msgid "Call CQ"
+msgstr "呼叫 CQ"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_CALL_CALLER"
+msgid "Call last caller"
+msgstr "呼叫上一呼叫方"
+
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
+msgctxt "DSTAR_ROW_ECHO"
+msgid "Echo test"
+msgstr "回声测试"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_LINK"
+msgid "Link reflector"
+msgstr "连接中继网"
+
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
+msgctxt "DSTAR_ROW_UNLINK"
+msgid "Unlink"
+msgstr "断开"
+
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
+msgctxt "DSTAR_ROW_INFO"
+msgid "Gateway info"
+msgstr "网关信息"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_MY_CALL"
+msgid "My call"
+msgstr "我的呼号"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_SUFFIX"
+msgid "Suffix"
+msgstr "呼号后码"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_MESSAGE"
+msgid "Message"
+msgstr "消息"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_LINK_FORMAT"
+msgid "Reflector and module: REF030C"
+msgstr "格式: REF030C"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_LINK"
+msgid "Link: press PTT once"
+msgstr "连接: 按一次 PTT"
+
+#: core/ui/ui_dstar.c core/ui/ui_menus.c
+msgctxt "TOAST_SAVED"
+msgid "Saved"
+msgstr "已保存"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_WHY_CHANNELS_ONLY"
+msgid "D-STAR channels only"
+msgstr "仅限 D-STAR 信道"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_CQ"
+msgid "Calling CQ"
+msgstr "正在呼叫 CQ"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_NO_CALLER"
+msgid "No caller heard yet"
+msgstr "尚未收到呼叫方"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_CALLER"
+msgid "Calling the last caller"
+msgstr "正在呼叫上一呼叫方"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_ECHO"
+msgid "Echo: talk, then listen"
+msgstr "回声: 先说后听"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_UNLINK"
+msgid "Unlink: press PTT once"
+msgstr "断开: 按一次 PTT"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_INFO"
+msgid "Info: press PTT once"
+msgstr "信息: 按一次 PTT"
+
+#: core/ui/ui_dstar.c
+msgctxt "WHY_DSTAR_NOT_IN_BUILD"
+msgid "D-STAR: not in this build"
+msgstr "D-STAR: 未编入"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_BODY_NOT_HERE"
+msgid "Not a D-STAR channel"
+msgstr "不是 D-STAR 信道"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_BODY_HEARD"
+msgid "Heard "
+msgstr "收到 "
 
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
@@ -1193,6 +1338,11 @@ msgstr "P25 通话"
 msgctxt "DUAL_VALUE_NXDN_CALL"
 msgid "NXDN call"
 msgstr "NXDN 通话"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_YSF_CALL"
+msgid "YSF call"
+msgstr "YSF 通话"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
@@ -1620,24 +1770,29 @@ msgid "Messages: not in this build"
 msgstr "消息：本版本无"
 
 #: core/ui/ui_menus.c
-msgctxt "ACT_TOAST_CHECKING"
-msgid "Checking "
-msgstr "正在检查 "
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_RADIO_CHECK_NOT_IN_BUILD"
 msgid "Radio check: not in this build"
 msgstr "电台检查：本版本无"
 
 #: core/ui/ui_menus.c
-msgctxt "ACT_TOAST_CALL_ALERT_TO"
-msgid "Call alert to "
-msgstr "呼叫提示至 "
+msgctxt "ACT_TOAST_CHECKING"
+msgid "Checking "
+msgstr "正在检查 "
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_TOAST_SEND_FAILED"
+msgid "Couldn't send: try again"
+msgstr "发送失败：请重试"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_CALL_ALERT_NOT_IN_BUILD"
 msgid "Call alert: not in this build"
 msgstr "呼叫提示：本版本无"
+
+#: core/ui/ui_menus.c
+msgctxt "ACT_TOAST_CALL_ALERT_TO"
+msgid "Call alert to "
+msgstr "呼叫提示至 "
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_POS_REQUESTS_NOT_IN_BUILD"
@@ -1708,11 +1863,6 @@ msgstr "请求确认"
 msgctxt "MSG_LABEL_INCLUDE_POSITION"
 msgid "Include position"
 msgstr "APRS 位置"
-
-#: core/ui/ui_menus.c
-msgctxt "MSG_TOAST_SEND_FAILED"
-msgid "Couldn't send: try again"
-msgstr "发送失败：请重试"
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_SENDING_TO"
@@ -2253,6 +2403,11 @@ msgstr "发射亚音"
 msgctxt "WORD_TONE_BURST"
 msgid "Tone burst"
 msgstr "突发音"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_AES_KEY"
+msgid "AES key"
+msgstr "AES 密钥"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_COLOR_CODE"
@@ -3030,6 +3185,16 @@ msgid "Not set"
 msgstr "未设置"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_CALLSIGN"
+msgid "YSF callsign"
+msgstr "YSF 呼号"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_RID"
+msgid "YSF RID"
+msgstr "YSF RID"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
 msgstr "电台名称"
@@ -3055,9 +3220,9 @@ msgid "Radio: "
 msgstr "电台： "
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_SAVED"
-msgid "Saved"
-msgstr "已保存"
+msgctxt "MYID_TOAST_YSF_CALL_CHARS"
+msgid "Letters, digits, - and / only"
+msgstr "仅限字母、数字、- 和 /"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -3068,6 +3233,11 @@ msgstr "ID 从 1 开始"
 msgctxt "MYID_TOAST_SAVED"
 msgid "DMR ID saved"
 msgstr "DMR ID 已保存"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_READ_ONLY"
+msgid "Read only"
+msgstr "只读"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TYPING_NOT_IN_BUILD"
@@ -3198,6 +3368,11 @@ msgstr "构建： "
 msgctxt "ABOUT_BODY_DATE"
 msgid "Date: "
 msgstr "日期： "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_YSF_RID"
+msgid "YSF RID: "
+msgstr "YSF RID： "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
@@ -3554,6 +3729,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "收到的区域/信道"
 
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_TITLE"
+msgid "Rooms"
+msgstr "房间"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -3568,31 +3748,6 @@ msgstr "网络"
 msgctxt "TOOLS_VALUE_USB_SERIAL"
 msgid "Serial"
 msgstr "串口"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
-msgid "10s/dim"
-msgstr "10秒/暗"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_30S_DIM"
-msgid "30s/dim"
-msgstr "30秒/暗"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_1M_DIM"
-msgid "1m/dim"
-msgstr "1分/暗"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_BACKLIGHT_2M_DIM"
-msgid "2m/dim"
-msgstr "2分/暗"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_NEVER"
-msgid "Never"
-msgstr "从不"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_DARK"
@@ -3705,6 +3860,21 @@ msgid "Prev zone"
 msgstr "上一区域"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SCAN_SKIP"
+msgid "Scan skip"
+msgstr "跳过信道"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR_TOGGLE"
+msgid "Monitor toggle"
+msgstr "锁定监听"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround/Rev"
+msgstr "直通/对调"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "按键锁"
@@ -3768,6 +3938,16 @@ msgstr "第一份副本"
 msgctxt "SET_VALUE_SFR_RX_DUAL_PATH"
 msgid "Dual-path RX"
 msgstr "双路接收"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_KEY_TYPE_8_BIT"
+msgid "{8-bit (1-255)|8-bit}"
+msgstr "{8 位 (1-255)|8 位}"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_KEY_TYPE_16_BIT"
+msgid "{16-bit (0-65535)|16-bit}"
+msgstr "{16 位 (0-65535)|16 位}"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_SPEAKER"
@@ -3900,9 +4080,14 @@ msgid "Brightness"
 msgstr "亮度"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_BACKLIGHT_DIM_OFF"
-msgid "Backlight Dim/Off"
-msgstr "背光变暗/关闭"
+msgctxt "SET_LABEL_BACKLIGHT_DIM_AFTER"
+msgid "Dim after"
+msgstr "变暗延时"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_BACKLIGHT_OFF_AFTER"
+msgid "Turn off after"
+msgstr "关闭延时"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_THEME"
@@ -3948,6 +4133,11 @@ msgstr "发射超时"
 msgctxt "SET_LABEL_DEFAULT_SQUELCH"
 msgid "Default squelch"
 msgstr "默认静噪"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DEFAULT_POWER"
+msgid "Default power"
+msgstr "默认功率"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
@@ -4315,6 +4505,11 @@ msgid " steps"
 msgstr " 步"
 
 #: core/ui/ui_menus.c
+msgctxt "VALUE_NEVER"
+msgid "Never"
+msgstr "从不"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
 msgstr "通话许可音：本版本无"
@@ -4323,6 +4518,11 @@ msgstr "通话许可音：本版本无"
 msgctxt "WHY_DMR_NOT_IN_BUILD"
 msgid "DMR: not in this build"
 msgstr "DMR：本版本无"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "本机只有一个功率"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"
@@ -4500,16 +4700,6 @@ msgid "Always skip"
 msgstr "总是跳过"
 
 #: core/ui/ui_menus.c
-msgctxt "SCAN_TOAST_SKIPPED_UNTIL_STOP"
-msgid "Skipped until the scan stops"
-msgstr "扫描停止前跳过"
-
-#: core/ui/ui_menus.c
-msgctxt "SCAN_TOAST_NOTHING_TO_SKIP"
-msgid "Nothing to skip yet"
-msgstr "暂无可跳过"
-
-#: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_STOPPED_HERE"
 msgid "Scan stopped here"
 msgstr "扫描停在此处"
@@ -4573,6 +4763,146 @@ msgstr "经度"
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "北南 90，东西 180"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_YSF_ONLY"
+msgid "Rooms: on a YSF channel"
+msgstr "房间：仅限 YSF 信道"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_REFRESH"
+msgid "Refresh"
+msgstr "更新"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_NODE"
+msgid "Node"
+msgstr "节点"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM"
+msgid "Room"
+msgstr "房间"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM_ID"
+msgid "Room ID"
+msgstr "房间 ID"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_CONNECT"
+msgid "Connect"
+msgstr "连接"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "断开"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "房间列表"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "搜索"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_FAVORITES"
+msgid "Favorites"
+msgstr "收藏"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_TX"
+msgid "No TX seen"
+msgstr "未检测到发射"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_RX"
+msgid "No RX seen"
+msgstr "未检测到接收"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_RX_NO_REPLY"
+msgid "RX, no reply"
+msgstr "收到信号无应答"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_WAITING"
+msgid "Waiting..."
+msgstr "等待中..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "无应答"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_ROOM_ID_FIRST"
+msgid "Type a room ID first"
+msgstr "请先输入房间 ID"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NODE"
+msgid "Node: "
+msgstr "节点： "
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_TYPE_OK_SEND_BACK"
+msgid "0-9 room  OK send  Back"
+msgstr "0-9 房间  OK 发送  返回"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "下一页"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "等待节点..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "未找到"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "尚无列表"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " / "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "房间列表"
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK 连接  返回"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_FAVORITE_SAVED"
+msgid "Favorite saved"
+msgstr "已收藏"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_SAVE_FAVORITE"
+msgid "OK save slot  Back"
+msgstr "OK 保存  返回"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_HINT_USE_FAVORITE"
+msgid "OK choose  Back"
+msgstr "OK 选择  返回"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
@@ -4720,6 +5050,21 @@ msgid "Tracking stopped"
 msgstr "跟踪已停止"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "中继"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "直通"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "对调"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "空闲"
@@ -4743,6 +5088,61 @@ msgstr "扫描"
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
 msgstr "漫游"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_UR_LINK"
+msgid "Link "
+msgstr "连接 "
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_UR_NEXT_OVER"
+msgid " next over"
+msgstr " 下次发射"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_UR_FOR_NOW"
+msgid " for now"
+msgstr " 暂时"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_NO_PATH"
+msgid "D-STAR: radio can't"
+msgstr "D-STAR: 本机不支持"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_NO_CALLSIGN"
+msgid "No callsign set"
+msgstr "未设置呼号"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_CHIP_VIA"
+msgid "via "
+msgstr "经 "
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_CHIP_DIRECT"
+msgid "Direct"
+msgstr "直通"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_NO_VOICE_RAM"
+msgid "No RAM for voice"
+msgstr "无语音内存"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_NO_AUDIO"
+msgid "No audio stream"
+msgstr "无音频"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_RX_REFUSED"
+msgid "Receiver refused"
+msgstr "接收机拒绝"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_NO_CAL"
+msgid "TX not calibrated"
+msgstr "发射未标定"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
@@ -4788,6 +5188,11 @@ msgstr "监听"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "无发射频率"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_NO_CALLSIGN"
+msgid "No callsign"
+msgstr "无呼号"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
@@ -4838,6 +5243,16 @@ msgstr "系统已停止发射"
 msgctxt "DENY_WHY_NO_TX_FREQ"
 msgid "No TX frequency set"
 msgstr "未设发射频率"
+
+#: core/ui/ui_screens.c
+msgctxt "WHY_AES_KEY"
+msgid "AES key or TX disabled"
+msgstr "无 AES 密钥或已禁用发射"
+
+#: core/ui/ui_screens.c
+msgctxt "WHY_AES_WAIT"
+msgid "AES: saving, try again"
+msgstr "AES：正在保存，请重试"
 
 #: core/ui/ui_screens.c
 msgctxt "WHY_MODE_NOT_IN_BUILD"
@@ -4900,6 +5315,11 @@ msgid "This mode: receive only"
 msgstr "此模式：仅接收"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_DATA_ENCRYPTED"
+msgid "Encrypted channels can't send text"
+msgstr "加密信道无法发送消息"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_NO_CC"
 msgid "No control channel"
 msgstr "未找到网络"
@@ -4923,6 +5343,11 @@ msgstr "网络无应答"
 msgctxt "DENY_WHY_P25T_NO_CHAN"
 msgid "Voice channel unusable"
 msgstr "话音信道不可用"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_P25T_WACN_BLOCKED"
+msgid "RX-only system: no TX"
+msgstr "仅接收系统：禁止发射"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_OTHER_SYS"
@@ -4995,6 +5420,11 @@ msgid "Set your DMR ID in qdmr"
 msgstr "在 qdmr 中设置 DMR ID"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
+msgid "Set callsign in My radio"
+msgstr "在“我的电台”中设置呼号"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
 msgid "Tune out of the band"
 msgstr "请调离该频段"
@@ -5018,6 +5448,11 @@ msgstr "检查系统设置"
 msgctxt "DENY_FIX_ASK_TO_ADD_ID"
 msgid "Ask to add your ID"
 msgstr "请添加你的 ID"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_SET_CALLSIGN"
+msgid "Set it: # then My call"
+msgstr "设置: # 然后我的呼号"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
@@ -5270,14 +5705,34 @@ msgid "MON: digital monitor"
 msgstr "MON：数字监听"
 
 #: core/ui/ui_screens.c
-msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
-msgid "Squelch open"
-msgstr "静噪打开"
+msgctxt "CALL_WHY_NOT_DN"
+msgid "Not DN voice: not played"
+msgstr "非 DN 语音：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_DGID"
+msgid "Other DG-ID: not played"
+msgstr "其他 DG-ID：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_VALUE_DATA"
+msgid "Data"
+msgstr "数据"
 
 #: core/ui/ui_screens.c
 msgctxt "STATE_RECEIVING"
 msgid "Receiving"
 msgstr "接收中"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_HINT_ACTIONS"
+msgid "# D-STAR  PTT replies"
+msgstr "# D-STAR  PTT 回复"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
+msgid "Squelch open"
+msgstr "静噪打开"
 
 #: core/ui/ui_screens.c
 msgctxt "STATE_SENDING"
@@ -5570,6 +6025,11 @@ msgid "{TX freq|TXFreq}"
 msgstr "{发射频率|发频}"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_ROOMS"
+msgid "Rooms"
+msgstr "房间"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
 msgid "Tone TX"
 msgstr "发射亚音"
@@ -5583,6 +6043,11 @@ msgstr "接收亚音"
 msgctxt "QUICK_VALUE_COPY"
 msgid "Copy"
 msgstr "复制"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_OPEN"
+msgid "Open"
+msgstr "打开"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_ALL"

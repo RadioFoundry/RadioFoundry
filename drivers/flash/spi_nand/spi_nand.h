@@ -21,6 +21,8 @@
 #define SPI_NAND_STATUS_P_FAIL		0x08u
 #define SPI_NAND_STATUS_ECC_SHIFT	4u	// 2 bits: SPI_NAND_ECC_*
 
+#define SPI_NAND_MFR_GIGADEVICE		0xC8u	// its ECC status is 3 bits and its read from cache takes a 3-byte address
+
 // ECC result of a page read. 3: corrected, at or above the chip's bit-flip threshold (Kioxia; feature 0x10)
 enum { SPI_NAND_ECC_OK, SPI_NAND_ECC_CORRECTED, SPI_NAND_ECC_FAILED, SPI_NAND_ECC_CORRECTED_MANY };
 
@@ -38,6 +40,9 @@ typedef struct {
 	// can't change the array in between (0: the blocks stay unlocked)
 	uint8_t config;
 	uint8_t lock_all;
+	// Bits of feature 0xA0 that aren't block protection on this chip and keep their value: read back and written
+	// unchanged when the driver locks and unlocks (0: the driver writes lock_all and 0x00 as they are)
+	uint8_t lock_keep;
 	// The only blocks program and erase may touch: write_blocks blocks from write_first (0: the chip is read only)
 	uint16_t write_first;
 	uint16_t write_blocks;
@@ -68,6 +73,9 @@ typedef struct {
 // Reset the chip and read its ID (9F and a dummy byte, then manufacturer and device). False if the bus fails, the chip
 // stays busy or nothing answers
 bool spi_nand_probe(spi_nand_t *nand);
+// The block count of a known part from its ID (manufacturer, device): 128 KB blocks of 64 pages of 2048 bytes. 0 for
+// a part not in the table: the board keeps the geometry it set
+uint16_t spi_nand_blocks_of(uint8_t manufacturer, uint8_t device);
 // Main-area bytes: page_size x pages_per_block x blocks
 uint32_t spi_nand_size(const spi_nand_t *nand);
 // The chip's 16-byte unique ID (the ID page: Kioxia; other vendors differ). False if no copy checks out or the bus fails
@@ -80,6 +88,10 @@ bool spi_nand_set_feature(spi_nand_t *nand, uint8_t addr, uint8_t value);
 bool spi_nand_read_page(spi_nand_t *nand, uint32_t page, uint16_t column, void *buf, uint32_t len);
 // The main areas as one linear space (addr = page x page_size + column); spare bytes are skipped
 bool spi_nand_read(spi_nand_t *nand, uint32_t addr, void *buf, uint32_t len);
+// The same, but a page whose ECC failed is passed on as read and counted in *ecc_failed (may be NULL), not refused:
+// data another writer programmed with the chip's ECC off reads back this way (a factory calibration, measured on a
+// radio)
+bool spi_nand_read_any(spi_nand_t *nand, uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
 // The factory bad-block mark: the first spare byte of the block's first page is not 0xFF, read whatever the page's ECC
 // status (a marked page is all 0x00 on the Kioxia parts and can fail ECC)
 bool spi_nand_block_bad(spi_nand_t *nand, uint32_t block, bool *bad);

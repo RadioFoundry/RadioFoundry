@@ -45,10 +45,12 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define RADIO_TASK_PRIORITY	4
-#if CONFIG_DMR
+#if CONFIG_DMR && CONFIG_DSTAR
+#define RADIO_TASK_STACK	780	// words: as below, 4 more for D-STAR's 40 bytes in settings_t (2784 B + margin)
+#elif CONFIG_DMR
 #define RADIO_TASK_STACK	776	// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin)
 #else
-#define RADIO_TASK_STACK	512	// words
+#define RADIO_TASK_STACK	528	// words: a scan step that reads a channel from a NAND codeplug (1912 B + margin)
 #endif
 #define RADIO_QUEUE_LEN		16
 
@@ -74,6 +76,10 @@ static radio_p25_settings_t pending_p25;	// radio_req_p25_settings -> the radio 
 #if CONFIG_NXDN
 static radio_nxdn_settings_t pending_nxdn;	// radio_req_nxdn_settings -> the radio task, under view_lock
 #endif
+#if CONFIG_YSF
+static radio_ysf_settings_t pending_ysf;	// radio_req_ysf_settings -> the radio task, under view_lock
+static struct { uint8_t cmd; uint32_t arg; char text[YSF_WX_TEXT_LEN + 1]; } pending_wx;	// radio_req_ysf_wx
+#endif
 #if CONFIG_AIR_RAW
 static volatile bool bench_held, bench_keyed;	// published sm.air_bench, sm.bench_keyed
 static volatile uint8_t bench_ack;		// published sm.bench_seq
@@ -82,6 +88,9 @@ static const debuglink_air_core_t bench_core;	// below
 #endif
 #if CONFIG_DMR_TRUNK
 static radio_t3_view_t shared_t3;	// ... and the whole trunking view (radio_get_t3_view)
+#endif
+#if CONFIG_DMR_ROAMING
+static radio_roam_detail_t shared_roamd;	// ... and roaming's detail (radio_with_roam_detail)
 #endif
 static volatile bool dtmf_ready;	// shared_view.dtmf_ready, read without the lock (radio_dtmf_ready)
 #if CONFIG_DUAL_WATCH
@@ -149,6 +158,9 @@ static void publish(void)
 #if CONFIG_DMR_TRUNK
 	radio_sm_t3_brief(&sm);
 	shared_t3 = radio_t3v;
+#endif
+#if CONFIG_DMR_ROAMING
+	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
 #if CONFIG_SATELLITE_TLE
@@ -298,6 +310,26 @@ static void radio_task(void *arg)
 					radio_nxdn_set_settings(&n);
 					radio_sm_request(&sm, &req, hal_millis());
 #endif
+#if CONFIG_YSF
+				} else if (req.type == RREQ_YSF_SET) {
+					radio_ysf_settings_t y;
+					xSemaphoreTake(view_lock, portMAX_DELAY);
+					y = pending_ysf;
+					xSemaphoreGive(view_lock);
+					radio_ysf_set_settings(&y);
+					radio_sm_request(&sm, &req, hal_millis());
+				} else if (req.type == RREQ_YSF_WX) {
+					uint8_t wcmd;
+					uint32_t warg;
+					char text[YSF_WX_TEXT_LEN + 1];
+					xSemaphoreTake(view_lock, portMAX_DELAY);
+					wcmd = pending_wx.cmd;
+					warg = pending_wx.arg;
+					memcpy(text, pending_wx.text, sizeof text);
+					xSemaphoreGive(view_lock);
+					if (radio_ysf_wx_arm(wcmd, warg, text))
+						radio_sm_request(&sm, &req, hal_millis());
+#endif
 				} else if (req.type == RREQ_SETTINGS) {
 					apply_pending_settings();
 				}
@@ -396,6 +428,9 @@ void radio_core_start(void)
 #if CONFIG_DMR_TRUNK
 	radio_sm_t3_brief(&sm);
 	shared_t3 = radio_t3v;
+#endif
+#if CONFIG_DMR_ROAMING
+	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
 	shared_serial = sm.serial;
@@ -551,6 +586,19 @@ uint32_t radio_get_satellite_generation(void)
 }
 #endif
 
+#if CONFIG_DMR_ROAMING
+void radio_with_roam_detail(void (*fn)(const radio_roam_detail_t *d, void *ctx), void *ctx)
+{
+	if (view_lock == NULL) {
+		fn(&shared_roamd, ctx);	// all zero: the radio task hasn't started
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	fn(&shared_roamd, ctx);
+	xSemaphoreGive(view_lock);
+}
+#endif
+
 #if CONFIG_DMR_TRUNK
 void radio_with_t3_view(void (*fn)(const radio_t3_view_t *x, void *ctx), void *ctx)
 {
@@ -658,6 +706,7 @@ void radio_req_volume(uint8_t step) { post(RREQ_VOLUME, step, pdMS_TO_TICKS(50))
 void radio_req_volume_override(int8_t step) { post(RREQ_VOLUME_OVERRIDE, step, pdMS_TO_TICKS(50)); }
 void radio_req_volume_hold(bool hold) { post(RREQ_VOLUME_HOLD, hold, pdMS_TO_TICKS(50)); }
 void radio_req_clear_temporary(void) { post(RREQ_CLEAR_TEMP, 0, 0); }
+void radio_req_split(uint8_t split) { post(RREQ_SPLIT, split, 0); }
 void radio_req_retune(void) { post(RREQ_RETUNE, 0, pdMS_TO_TICKS(50)); }
 void radio_req_reload(void) { post(RREQ_RELOAD, 0, pdMS_TO_TICKS(50)); }
 void radio_req_bandwidth(radio_bw_t bw) { post(RREQ_BANDWIDTH, bw, 0); }
@@ -694,8 +743,44 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
-#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
+#endif
+#if CONFIG_RADIO_DETOUR
+bool radio_req_detour(uint8_t op, uint32_t backstop_ms)
+{
+	if (requests == NULL) {
+		return false;
+	}
+	radio_req_t req = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
+	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
+		req_dropped++;
+		return false;	// the caller tries again
+	}
+	return true;
+}
+
+bool radio_detour_armed(void)
+{
+	if (view_lock == NULL) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	bool armed = shared_view.detour.armed;
+	xSemaphoreGive(view_lock);
+	return armed;
+}
+
+void radio_get_detour(radio_detour_view_t *d)
+{
+	if (view_lock == NULL) {
+		memset(d, 0, sizeof(*d));
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*d = shared_view.detour;
+	xSemaphoreGive(view_lock);
+}
 #endif
 #if CONFIG_P25
 void radio_req_p25_settings(const radio_p25_settings_t *s)
@@ -719,6 +804,33 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 	pending_nxdn = *s;
 	xSemaphoreGive(view_lock);
 	post(RREQ_NXDN_SET, 0, pdMS_TO_TICKS(50));
+}
+#endif
+#if CONFIG_YSF
+void radio_req_ysf_settings(const radio_ysf_settings_t *s)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_ysf = *s;
+	xSemaphoreGive(view_lock);
+	post(RREQ_YSF_SET, 0, pdMS_TO_TICKS(50));
+}
+
+void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_wx.cmd = cmd;
+	pending_wx.arg = arg;
+	memset(pending_wx.text, 0, sizeof pending_wx.text);
+	if (text != NULL)
+		strncpy(pending_wx.text, text, YSF_WX_TEXT_LEN);
+	xSemaphoreGive(view_lock);
+	post(RREQ_YSF_WX, 0, pdMS_TO_TICKS(50));
 }
 #endif
 
@@ -756,6 +868,21 @@ static bool bench_tx(bool on, uint16_t max_ms)
 }
 
 static const debuglink_air_core_t bench_core = { bench_enter, bench_leave, bench_tx };
+#endif
+
+#if CONFIG_DSTAR
+// The reflector's seven characters ride in the request itself: three beside the mode, four in the second word
+void radio_req_dstar_ur(uint8_t mode, const char *ref)
+{
+	uint8_t r[7] = { 0 };
+	for (unsigned i = 0; ref != NULL && i < sizeof r && ref[i] != '\0'; i++) {
+		r[i] = (uint8_t)ref[i];
+	}
+	uint32_t a = mode | (uint32_t)r[0] << 8 | (uint32_t)r[1] << 16 | (uint32_t)r[2] << 24;
+	uint32_t b = r[3] | (uint32_t)r[4] << 8 | (uint32_t)r[5] << 16 | (uint32_t)r[6] << 24;
+	post_pair(RREQ_DSTAR_UR, (int32_t)a, b, pdMS_TO_TICKS(20));
+}
+void radio_req_dstar_reload(void) { post(RREQ_DSTAR_RELOAD, 0, pdMS_TO_TICKS(20)); }
 #endif
 
 void radio_req_scan(uint8_t cmd) { post(RREQ_SCAN, cmd, 0); }

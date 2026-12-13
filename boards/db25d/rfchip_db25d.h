@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DB25-D RF chips, whichever the radio has (docs/spec/hardware-db25d.md 4.2, 4.8). One image serves every batch: the
 // main transceiver is a BK4819 (PRO) or an FD6818 (older batches), the LO a BK4819, an FD6818, the 0x7813 part or an
-// AT1141. rfchip_db25d.c reads register 0 of each chip at start-up and drives the pair it finds; radio_db25d.c and
-// dmr_db25d.c only call the functions below.
+// AT1141. The shared superhet layer (rf/superhet/superhet_chips.h) finds and sets up the pair; rfchip_db25d.c adds
+// this radio's wiring (band flags, the sub-audio line) and radio_db25d.c and dmr_db25d.c only call the functions below.
 #ifndef RFCHIP_DB25D_H
 #define RFCHIP_DB25D_H
 
@@ -36,11 +36,15 @@ void db25d_main_to_if(void);
 void db25d_main_bandwidth(radio_bw_t bw);
 // Receive sub-audio, TONE_* of radio.h (value: Hz x 10 or the 9-bit DCS code)
 void db25d_main_rx_tone(uint8_t type, uint16_t value);
-bool db25d_main_tone_heard(uint16_t r0c, uint8_t type);
+bool db25d_main_tone_heard(uint16_t r0c, uint8_t type, bool may_clear);
 void db25d_main_af(db25d_af_t af);
 void db25d_main_af_gain(uint8_t gain);	// 0..15
 // Status registers: RSSI (0x67), noise (0x65), sub-audio flags (0x0C)
 void db25d_main_status(uint16_t *r67, uint16_t *r65, uint16_t *r0c);
+bool db25d_main_is_fd6818(void);		// an FD6818 or 0x7813 main chip (the D4x and D6x batches)
+// The debug link's CHIP_REG (board.chip_reg, hardware-db25d.md 4.2): chip 0 the main transceiver, chip 1 the LO
+bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
+uint16_t db25d_main_glitch(void);		// FD6818 register 0x6A (fd6818_sql_carrier)
 
 // FM transmit: words written while still receiving, then the tune into TX, the end back to RX on the TX frequency
 void db25d_main_tx_prepare(uint8_t type, uint16_t value, uint32_t hz, radio_bw_t bw);

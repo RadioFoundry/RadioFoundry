@@ -5,6 +5,7 @@
 #include "dmr/ambe/ambeFec.h"
 #include "config.h"
 #include "radio/sigtone.h"
+#include "dsp/miclimit.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -18,7 +19,7 @@
 
 typedef struct {
 	uint8_t seq;		// call it belongs to
-	uint8_t bad;		// 1 uncorrectable, 2 lost
+	uint8_t bad;		// 1 uncorrectable, 2 lost, RX_ALT a frame for alt_decode in bits
 	uint8_t bits[VOCODER_BITS];
 } rx_entry_t;
 
@@ -26,6 +27,13 @@ typedef struct {
 	uint8_t seq;
 	uint8_t frame[AMBE_FRAME_BYTES];
 } tx_entry_t;
+
+#define RX_ALT		3
+#if CONFIG_YSF_VW
+_Static_assert(AMBE_VOICE_ALT_BYTES <= VOCODER_BITS, "another coding's frame fits a queue entry");
+static ambe_voice_alt_t alt_decode;	// ambeVoiceSetAlt: while the stream is stopped
+static bool cb_alt, cb_alt_fresh;	// audio callback: the call's frames are alt_decode's; its next one is the first
+#endif
 
 static const hal_audio_t *aud;
 static const hal_vocoder_t *voc;
@@ -59,12 +67,16 @@ static bool have_last;
 
 static ambe_voice_stats_t stats;
 static ambe_voice_mixer_t mixer;
+static ambe_voice_mic_gate_t mic_gate;
 static bool cb_mixing;
 // Simplex: nothing is decoded while a transmission runs. A platform may keep the encoder's and the decoder's state in
 // one block (hal_vocoder_t), so a decode then would cost the transmission its encoder. A call heard meanwhile plays as
 // silence, and the decoder starts fresh once the transmission is over (cb_dec_fresh)
 static bool cb_tx_on, cb_dec_fresh;
-static uint16_t mic_gain_q8 = 256;	// ambeVoiceSetMicGain: the mic samples times this / 256 before encoding
+static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
+static miclimit_t cb_limit;		// its limiter (audio callback)
+static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
+static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetSpkGainQ8
 static bool test_signal;		// ambeVoiceSetTestSignal
 
 #if CONFIG_SIG_TONES
@@ -199,6 +211,25 @@ static void sink_frame(const uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 	rx_push(bits, r.c0_failed ? 1 : 0);
 	rx_place = (uint8_t)((rx_place + 1u) % 3u);
 }
+
+#if CONFIG_YSF_VW
+void ambeVoiceSetAlt(ambe_voice_alt_t alt)
+{
+	alt_decode = alt;
+}
+
+void ambeVoiceAltFrame(const uint8_t *frame, uint8_t len)
+{
+	uint8_t e[VOCODER_BITS] = { 0 };
+
+	if (rx_end_seq == rx_seq) {
+		sink_begin(NULL, NULL);	// frames with no call open: a new call
+	}
+	stats.rx_in++;
+	memcpy(e, frame, len < AMBE_VOICE_ALT_BYTES ? len : AMBE_VOICE_ALT_BYTES);
+	rx_push(e, RX_ALT);
+}
+#endif
 
 static void sink_lost(void *ctx)
 {
@@ -346,6 +377,35 @@ static void conceal(int16_t *spk)
 	}
 }
 
+static void rx_peak(const int16_t *spk)
+{
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		uint32_t a = (uint32_t)(spk[i] < 0 ? -spk[i] : spk[i]);
+		if (a > stats.rx_peak) {
+			stats.rx_peak = a;
+		}
+	}
+}
+
+#if CONFIG_YSF_VW
+// A block of a call in another coding (frame NULL: none came in time); silence while transmitting, as decode()
+static void alt_block(const uint8_t *frame, int16_t *spk)
+{
+	if (cb_tx_on || alt_decode == NULL) {
+		cb_alt_fresh = true;
+		memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
+		return;
+	}
+	if (alt_decode(frame, cb_alt_fresh, spk) != 0) {
+		stats.rx_concealed++;
+	} else {
+		stats.rx_frames++;
+		rx_peak(spk);
+	}
+	cb_alt_fresh = false;
+}
+#endif
+
 static void rx_block(int16_t *spk)
 {
 	uint8_t seq = LOAD(rx_seq);
@@ -359,6 +419,10 @@ static void rx_block(int16_t *spk)
 		cb_bad_run = 0;
 		cb_call_frames = 0;
 		have_last = false;
+#if CONFIG_YSF_VW
+		cb_alt = false;
+		cb_alt_fresh = true;
+#endif
 		stats.rx_peak = 0;
 		if (voc_ok()) {
 			if (cb_tx_on) {
@@ -404,11 +468,26 @@ static void rx_block(int16_t *spk)
 		} else {
 			stats.rx_underruns++;
 			stats.rx_underrun_at = cb_call_frames;
+#if CONFIG_YSF_VW
+			if (cb_alt) {
+				alt_block(NULL, spk);
+				return;
+			}
+#endif
 			conceal(spk);
 		}
 		return;
 	}
 	const rx_entry_t *e = &rxq[t & (AMBE_VOICE_QUEUE - 1)];
+#if CONFIG_YSF_VW
+	cb_alt = e->bad == RX_ALT;
+	if (cb_alt) {
+		cb_call_frames++;
+		alt_block(e->bits, spk);
+		STORE(rx_tail, (uint8_t)(t + 1));	// after the decoder has read the entry
+		return;
+	}
+#endif
 	if (e->bad == 0) {
 		memcpy(last_bits, e->bits, VOCODER_BITS);
 		have_last = true;
@@ -419,12 +498,7 @@ static void rx_block(int16_t *spk)
 		if (voc_ok()) {
 			decode(last_bits, spk);
 			// A decoder fed the wrong bits plays silence with every counter clean (a codec reading stale voice RAM)
-			for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-				uint32_t a = (uint32_t)(spk[i] < 0 ? -spk[i] : spk[i]);
-				if (a > stats.rx_peak) {
-					stats.rx_peak = a;
-				}
-			}
+			rx_peak(spk);
 		} else {
 			memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
 		}
@@ -514,6 +588,10 @@ static void tx_block(const int16_t *mic)
 			voc->reset();	// fresh encoder: the first frame of a transmission
 		}
 		stats.tx_mic_peak = 0;
+		stats.tx_enc_peak = 0;
+		stats.tx_mic_muted = 0;
+		miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
+		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		tx_have_prev = false;
 		test_blocks = 0;
 #if CONFIG_SIG_TONES
@@ -560,17 +638,34 @@ static void tx_block(const int16_t *mic)
 	}
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
+	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
+	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either
+	bool replaced = LOAD(test_signal);
+#if CONFIG_SIG_TONES
+	replaced = replaced || tone_active || tone_mute;
+#endif
+	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
+	if (!replaced && gate != NULL && gate()) {
+		memset(scaled, 0, sizeof(scaled));
+		mic = scaled;
+		stats.tx_mic_muted++;
+	}
 	if (LOAD(test_signal)) {
 		test_block(scaled);
 		mic = scaled;
 	}
+	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered
 	uint16_t g = LOAD(mic_gain_q8);
-	if (g != 256) {
-		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-			int32_t v = ((int32_t)mic[i] * g) / 256;
-			scaled[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-		}
+	if (g != MICLIMIT_UNITY) {
+		miclimit_block(&cb_limit, g, mic, scaled, AUDIO_BLOCK_SAMPLES);
+		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		mic = scaled;
+	}
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		uint32_t a = (uint32_t)(mic[i] < 0 ? -mic[i] : mic[i]);
+		if (a > stats.tx_enc_peak) {
+			stats.tx_enc_peak = a;
+		}
 	}
 #if CONFIG_SIG_TONES
 	// The tone's last block: tone_active stays set until its frame is queued and tone_last_* published below, so
@@ -624,6 +719,8 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 	// DMR is simplex: TX first (a fresh transmission resets the vocoder), then RX playback (silent while transmitting)
 	tx_block(mic);
 	rx_block(spk);
+	// the voice's gain before the beeps are mixed in
+	miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_rx_playing, spk, AUDIO_BLOCK_SAMPLES);
 	ambe_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
 		cb_mixing = true;
@@ -641,11 +738,9 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 
 // --- set-up ---
 
-// 2 dB per step around step 5 (unity): -10 dB .. +10 dB, Q8
-void ambeVoiceSetMicGain(uint8_t step)
+void ambeVoiceSetMicGainQ8(uint16_t q8)
 {
-	static const uint16_t q8[11] = { 81, 102, 128, 161, 203, 256, 322, 406, 511, 643, 810 };
-	STORE(mic_gain_q8, q8[step > 10 ? 10 : step]);
+	STORE(mic_gain_q8, q8);
 }
 
 void ambeVoiceSetEncodeOptions(uint32_t opts)
@@ -717,6 +812,21 @@ bool ambeVoiceStreaming(void)
 void ambeVoiceSetMixer(ambe_voice_mixer_t m)
 {
 	STORE(mixer, m);
+}
+
+void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g)
+{
+	STORE(mic_gate, g);
+}
+
+void ambeVoiceSetSpkGainQ8(uint16_t q8)
+{
+	STORE(spk_gain_q8, q8);
+}
+
+ambe_voice_mic_gate_t ambeVoiceMicGate(void)
+{
+	return LOAD(mic_gate);
 }
 
 #if CONFIG_SIG_TONES

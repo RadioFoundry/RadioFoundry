@@ -12,6 +12,7 @@
 // when its sector is full, the next sector of the ring is erased and used (it only holds older records).
 #include <stddef.h>
 #include <string.h>
+#include "config.h"
 #include "settings/settings.h"
 #include "storage/storage.h"
 
@@ -28,7 +29,34 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
-_Static_assert(sizeof(settings_t) == 408, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+#if CONFIG_YSF_FAVORITES
+_Static_assert(offsetof(settings_t, ysf_favorites) == 452u && sizeof(settings_t) == 468u,
+	       "settings_t favorites moved: update docs/spec/settings-store.md 3 and this");
+#else
+_Static_assert(sizeof(settings_t) == 412u + (CONFIG_DSTAR ? 32u : 0u) + (CONFIG_FM_FLAT ? 8u : 0u),
+	       "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+#endif
+
+// Our fork's earlier D-STAR builds (to 0392f1a59) stored a 448-byte settings_t under this same layout 1: main's fields
+// to reserved11 (offset 407), then the D-STAR station and the flat path calibration at 408-447. Main appended
+// aes_mi_res at 408 since, so here those 40 bytes sit at 412-451, and such a record loaded as it stands puts the
+// callsign in aes_mi_res and every D-STAR field 4 bytes off. Bumping SETTINGS_LAYOUT instead would reset every
+// main radio's settings to fix a handful of ours, so the old shape is told by its page 1 length, which no build of
+// this tree writes (the assert below keeps it so: a settings_t that grows to 448 bytes must drop this first)
+#define FORK_DSTAR_SIZE		448u
+#define FORK_DSTAR_TAIL		408u	// where its D-STAR fields began
+#define FORK_DSTAR_PAGE1	((uint16_t)(FORK_DSTAR_SIZE - SETTINGS_PAGE_BYTES))
+_Static_assert(sizeof(settings_t) != FORK_DSTAR_SIZE, "settings_t is the old fork D-STAR size: its records would migrate");
+_Static_assert(offsetof(settings_t, aes_mi_res) == FORK_DSTAR_TAIL, "the fork's D-STAR fields began where aes_mi_res is");
+#if CONFIG_DSTAR
+_Static_assert(offsetof(settings_t, dstar_my) == FORK_DSTAR_TAIL + 4u && sizeof(((settings_t *)0)->dstar_my) +
+	       sizeof(((settings_t *)0)->dstar_suffix) + sizeof(((settings_t *)0)->dstar_msg) == 32u,
+	       "the D-STAR station moved by aes_mi_res alone");
+#endif
+#if CONFIG_FM_FLAT
+_Static_assert(offsetof(settings_t, flat_tx_hpf) == 412u + (CONFIG_DSTAR ? 32u : 0u) &&
+	       offsetof(settings_t, reserved12) == offsetof(settings_t, flat_tx_hpf) + 7u, "the flat calibration moved");
+#endif
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -39,6 +67,11 @@ static uint32_t changed_ms;
 static settings_stats_t stats;
 static bool inited;			// live holds the defaults or a loaded record
 static uint16_t sectors;		// ring length
+#if CONFIG_RADIO_DETOUR
+static bool held;			// settings_hold: nothing is saved until settings_release
+#else
+#define held	false
+#endif
 
 void settings_defaults(settings_t *s)
 {
@@ -79,6 +112,37 @@ static void power_levels_check(settings_t *s)
 	s->master_power = SETTINGS_UNSET8;
 	s->aprs_power = 0u;	// the radio's current level
 	s->power_levels = board.power_count;
+}
+
+// Page 1 of an old fork D-STAR record (FORK_DSTAR_PAGE1 bytes at p) into s: the fields both share in place, the
+// D-STAR station and calibration 4 bytes up past aes_mi_res, which keeps its default (0: no MI position reserved, as
+// that firmware had none). A build without D-STAR or the flat paths drops those bytes, as it would its own
+static void fork_dstar_page1(settings_t *s, const uint8_t *p)
+{
+	uint8_t *b = (uint8_t *)s;
+
+	memcpy(b + SETTINGS_PAGE_BYTES, p, FORK_DSTAR_TAIL - SETTINGS_PAGE_BYTES);
+#if CONFIG_DSTAR
+	memcpy(s->dstar_my, p + (FORK_DSTAR_TAIL - SETTINGS_PAGE_BYTES), 32u);
+#endif
+#if CONFIG_FM_FLAT
+	memcpy(b + offsetof(settings_t, flat_tx_hpf), p + (FORK_DSTAR_TAIL + 32u - SETTINGS_PAGE_BYTES), 8u);
+#endif
+}
+
+// The Tier III kill and stun as stored hold only what radio_sm.c writes: t3_kill exactly SETTINGS_T3_KILLED, t3_stun 0
+// or a word with SETTINGS_T3_STUN set. Anything else is not ours (another layout's bytes: an old fork record put a
+// callsign's 'M' in t3_kill, whose bit 0 alone used to mean "killed", and DMR stopped until a factory reset), so it
+// reads as no kill and no stun, and the next save writes that. A kill must not be taken lightly from stray bytes:
+// it is the one setting the owner can't undo
+static void t3_check(settings_t *s)
+{
+	if (s->t3_kill != SETTINGS_T3_KILLED) {
+		s->t3_kill = 0;
+	}
+	if ((s->t3_stun & SETTINGS_T3_STUN) == 0) {
+		s->t3_stun = 0;
+	}
 }
 
 // Page k of a settings_t: its offset and length
@@ -222,8 +286,14 @@ settings_load_t settings_init(void)
 			}
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
-				memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR], nk < page_len(k) ? nk : page_len(k));
-				whole = whole && nk == page_len(k) && qk == seq0 - k;
+				if (k == 1u && nk == FORK_DSTAR_PAGE1) {
+					fork_dstar_page1(&live, &r[HDR]);
+					whole = false;	// upgraded: a save writes this tree's shape, each boot till then migrates again
+				} else {
+					memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR],
+					       nk < page_len(k) ? nk : page_len(k));
+					whole = whole && nk == page_len(k) && qk == seq0 - k;
+				}
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
 			} else {
 				whole = false;
@@ -231,6 +301,7 @@ settings_load_t settings_init(void)
 		}
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
 		power_levels_check(&live);
+		t3_check(&live);
 	}
 	storage_unlock();
 	saved = live;
@@ -276,6 +347,20 @@ uint32_t settings_read_field(size_t offset, size_t size)
 	}
 	storage_quick_unlock();
 	return v;
+}
+
+bool settings_u32_is_saved(size_t offset, uint32_t value)
+{
+	if (offset > sizeof(live) - sizeof(value)) {
+		return false;
+	}
+	storage_quick_lock();
+	ensure();
+	bool match = have_flash &&
+		memcmp((const uint8_t *)&live + offset, &value, sizeof(value)) == 0 &&
+		memcmp((const uint8_t *)&saved + offset, &value, sizeof(value)) == 0;
+	storage_quick_unlock();
+	return match;
 }
 
 settings_t *settings_begin(void)
@@ -439,7 +524,11 @@ static void attach(uint32_t now_ms)
 	stats.slot = 0;
 	stats.skipped = 0;
 	stats.load = SETTINGS_DEFAULTS;
-	memset(&saved, 0xFF, sizeof(saved));	// nothing stored: unlike anything live holds, so the first poll saves
+	// Nothing stored: unlike anything live holds, so the first poll saves. Under a hold, saved is the state the
+	// release goes back to: kept, and the release leaves the blank area to be saved (settings_release)
+	if (!held) {
+		memset(&saved, 0xFF, sizeof(saved));
+	}
 	dirty = true;
 	changed_ms = now_ms - SETTINGS_SAVE_DELAY_MS;
 	have_flash = true;
@@ -451,15 +540,54 @@ void settings_poll(uint32_t now_ms)
 	if (storage_claim_pending() && storage_claim()) {
 		attach(now_ms);
 	}
-	if (dirty && have_flash && (now_ms - changed_ms) >= SETTINGS_SAVE_DELAY_MS) {
+	if (dirty && have_flash && !held && (now_ms - changed_ms) >= SETTINGS_SAVE_DELAY_MS) {
 		save_now();
 	}
 }
 
 bool settings_flush(void)
 {
+	if (held) {
+		return false;	// nothing is saved: what is stored is the state before the hold, the one the radio returns to
+	}
 	return save_now() && !dirty;
 }
+
+#if CONFIG_RADIO_DETOUR
+bool settings_hold(void)
+{
+	storage_quick_lock();
+	ensure();
+	// Unsaved changes would be dropped with the hold's: the caller waits for the save. Without a flash nothing is
+	// ever saved: the hold's start is the state a release goes back to
+	bool ok = !dirty || !have_flash;
+	if (ok) {
+		if (!have_flash) {
+			saved = live;
+			dirty = false;
+		}
+		held = true;
+	}
+	storage_quick_unlock();
+	return ok;
+}
+
+void settings_release(bool discard)
+{
+	storage_quick_lock();
+	if (held && discard) {
+		live = saved;
+		dirty = have_flash && !have_newest;	// an area claimed during the hold holds no record yet
+	}
+	held = false;
+	storage_quick_unlock();
+}
+
+bool settings_held(void)
+{
+	return held;
+}
+#endif
 
 void settings_get_stats(settings_stats_t *s)
 {

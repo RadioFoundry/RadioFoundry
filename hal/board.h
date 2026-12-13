@@ -136,6 +136,9 @@ typedef struct {
 	// battery_critical_mv it refuses to transmit (and may switch off). 0 = no warning of that kind
 	uint16_t battery_low_mv;
 	uint16_t battery_critical_mv;
+	// Where the signal meter is full: the strongest level hal_radio_t.status can report, for a receiver whose reading
+	// stops early. 0 = -60 dBm
+	int16_t rssi_full_dbm;
 	// Optional: the open-firmware CPS shim's view of the radio (hal_cps.h)
 	const hal_cps_t *cps;
 	// Optional: the USB network personality (hal_netif.h); NULL when not built
@@ -156,6 +159,9 @@ typedef struct {
 	const hal_gps_t *gps;
 	// Optional: a second receiver, so dual watch hears both channels at once (hal_rx2.h); NULL on one-receiver radios
 	const hal_rx2_t *rx2;
+	// Optional: the radio is about to jump to the RAM monitor (CONFIG_STUB_ENTRY), past the transmit checks and
+	// tx_off, interrupts still on. For what the monitor can't do itself: status LEDs on another SoC show it is running
+	void (*stub_entering)(void);
 	// Optional: bench access to the radio's RF chip registers (the debug link's CHIP_REG, docs/spec/debuglink.md
 	// 3.24). chip and page are the board's numbering (its hardware page lists them), chip below 0xFF (the SoC's).
 	// Writes val when write, then sets *val to the register as read back (a write-only register: the value written).

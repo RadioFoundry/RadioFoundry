@@ -60,6 +60,11 @@ static void part_create(uint32_t size)
 	gd77.erase = g_erase;
 	gd77.map = gd77_storage_map(size);
 	gd77.size = gd77.map != NULL ? size : 0;
+	if (gd77_storage_inplace(gd77.map)) {	// as flash_gd77.c: the read-only window
+		gd77.size = GD77_INPLACE_END;
+		gd77.write = NULL;
+		gd77.erase = NULL;
+	}
 	refusals = 0;
 }
 
@@ -83,8 +88,14 @@ static bool overlaps(uint32_t a, uint32_t alen, uint32_t b, uint32_t blen)
 static void test_map(void)
 {
 	CHECK(gd77_storage_map(0) == NULL);
-	CHECK(gd77_storage_map(1u << 20) == NULL);		// 8 Mbit: no room outside the radio's own megabyte
-	CHECK(gd77_storage_map((2u << 20) - 1u) == NULL);
+	CHECK(gd77_storage_map((1u << 20) - 1u) == NULL);
+	// 8 Mbit: no room outside the radio's own megabyte, so the read-only window over the open firmware's codeplug
+	const hal_flash_map_t *m1 = gd77_storage_map(1u << 20);
+	CHECK(m1 != NULL && gd77_storage_inplace(m1) && gd77_storage_map((2u << 20) - 1u) == m1);
+	CHECK(m1->settings_addr == GD77_INPLACE_SETTINGS && m1->settings_size == GD77_INPLACE_SETTINGS_SIZE &&
+	      m1->native_size == 0 && m1->staging_size == 0);
+	CHECK(m1->openfw_eeprom == GD77_INPLACE_EEPROM && m1->openfw_flash == GD77_INPLACE_FLASH &&
+	      m1->openfw_end == GD77_INPLACE_END && hal_flash_map_end(m1, 0x1000u) == GD77_INPLACE_END);
 	const hal_flash_map_t *m2 = gd77_storage_map(2u << 20);
 	const hal_flash_map_t *m4 = gd77_storage_map(4u << 20);
 	CHECK(m2 != NULL && m4 != NULL && gd77_storage_map(16u << 20) == m4 && gd77_storage_map(8u << 20) == m4);
@@ -195,22 +206,325 @@ static void test_store(uint32_t size)
 		CHECK(storage_native_erase() == STORAGE_NATIVE_BLANK);
 	} else {
 		CHECK(storage_staging_size() == 0);
-		CHECK(storage_native_erase() == STORAGE_NATIVE_FAILED);
+		// no native area in this map: nothing to empty, so a factory reset goes on (storage.h)
+		CHECK(storage_native_erase() == STORAGE_NATIVE_BLANK);
 	}
 	CHECK(factory_intact());
 	sim_flash_free();
 }
 
-// A part too small: the core sees no flash, the settings run from RAM, nothing is touched
+// The window's pieces on a 1 MB part: the EEPROM, the erased gap, the NOR from 0; nothing past them
+static void test_inplace_pieces(void)
+{
+	gd77_inplace_piece_t pc;
+	const uint32_t nor = 1u << 20;
+	CHECK(!gd77_inplace_piece(0x0FFFFFu, 1, nor, &pc) && pc.kind == GD77_INPLACE_NONE);
+	CHECK(!gd77_inplace_piece(GD77_INPLACE_EEPROM, 0, nor, &pc));
+	CHECK(gd77_inplace_piece(GD77_INPLACE_EEPROM + 0x80u, 32, nor, &pc) && pc.kind == GD77_INPLACE_IS_EEPROM &&
+	      pc.addr == 0x80u && pc.len == 32);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_BLANK - 16u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_EEPROM &&
+	      pc.addr == 0xFFF0u && pc.len == 16);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_BLANK, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_BLANK && pc.len == 64);
+	CHECK(gd77_inplace_read_from(&pc) == GD77_READ_BLANK);
+	// The journal with writes on reads back what was written: J0 from the EEPROM, J1 from the NOR scratch sector
+	gd77_inplace_set_writes(true);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_JOURNAL + 0x10u, 16, nor, &pc) && pc.kind == GD77_INPLACE_IS_JOURNAL0 &&
+	      pc.addr == GD77_EEPROM_JOURNAL + 0x10u && gd77_inplace_read_from(&pc) == GD77_READ_EEPROM);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_JOURNAL + 0x1000u, 4096, nor, &pc) && pc.kind == GD77_INPLACE_IS_JOURNAL1 &&
+	      pc.addr == GD77_REWRITE_SCRATCH && pc.len == 4096 && gd77_inplace_read_from(&pc) == GD77_READ_NOR);
+	gd77_inplace_set_writes(false);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_JOURNAL + 0x1000u, 16, nor, &pc) && gd77_inplace_read_from(&pc) == GD77_READ_BLANK);
+	// The settings ring: EEPROM addresses, split at both of its ends
+	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS - 16u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_BLANK &&
+	      pc.len == 16);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS + 0x100u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_SETTINGS &&
+	      pc.addr == GD77_EEPROM_SETTINGS + 0x100u && pc.len == 64);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE - 8u, 64, nor, &pc) &&
+	      pc.kind == GD77_INPLACE_IS_SETTINGS && pc.len == 8);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE, 64, nor, &pc) &&
+	      pc.kind == GD77_INPLACE_IS_BLANK);
+	// Writable: the ring only, whole; the ring's EEPROM range clear of the codeplug (0xB1B4) and of the codeplug's
+	// settings area (0xE000)
+	CHECK(gd77_inplace_writable(GD77_INPLACE_SETTINGS, GD77_INPLACE_SETTINGS_SIZE));
+	CHECK(!gd77_inplace_writable(GD77_INPLACE_SETTINGS - 1u, 2) && !gd77_inplace_writable(GD77_INPLACE_SETTINGS, 0));
+	CHECK(!gd77_inplace_writable(GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE - 1u, 2));
+	CHECK(!gd77_inplace_writable(GD77_INPLACE_EEPROM + 0x3790u, 1) && !gd77_inplace_writable(GD77_INPLACE_BLANK, 1));
+	CHECK(!gd77_inplace_writable(GD77_INPLACE_FLASH + 0x7B1B0u, 1));
+	CHECK(GD77_EEPROM_SETTINGS >= 0xB1B4u && GD77_EEPROM_SETTINGS + GD77_INPLACE_SETTINGS_SIZE <= 0xE000u);
+	CHECK(GD77_INPLACE_SETTINGS >= GD77_INPLACE_BLANK + 2u * STORAGE_SECTOR &&
+	      GD77_INPLACE_SETTINGS + GD77_INPLACE_SETTINGS_SIZE <= GD77_INPLACE_FLASH);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_FLASH + 0x7B1B0u, 0x38, nor, &pc) && pc.kind == GD77_INPLACE_IS_NOR &&
+	      pc.addr == 0x7B1B0u && pc.len == 0x38);
+	CHECK(gd77_inplace_piece(GD77_INPLACE_END - 8u, 64, nor, &pc) && pc.kind == GD77_INPLACE_IS_NOR &&
+	      pc.addr == 0xFFFF8u && pc.len == 8);
+	CHECK(!gd77_inplace_piece(GD77_INPLACE_END, 1, nor, &pc));
+}
+
+// ---- A 1 MB part: the window as flash_gd77.c builds it, simulated flat (the EEPROM and the NOR at their window
+// addresses), writes and erases only inside the settings ring ----
+
+static uint8_t window_byte(uint32_t i)
+{
+	return (uint8_t)(i * 7u + (i >> 10) + 3u);
+}
+
+static bool window_kept(uint32_t i)
+{
+	return i >= GD77_INPLACE_EEPROM && !(i >= GD77_INPLACE_BLANK && i < GD77_INPLACE_FLASH);
+}
+
+// As flash_gd77.c: the settings ring and J0 are EEPROM (any bits, an erase writes 0xFF), the codeplug in the EEPROM
+// takes only its changed bytes, all of them codeplug bytes, and needs no erase; J1 and the codeplug in the NOR are NOR
+static bool w_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	const uint8_t *p = buf;
+	gd77_inplace_piece_t pc;
+	if (!gd77_inplace_writable(addr, len) || !gd77_inplace_piece(addr, len, 1u << 20, &pc) || pc.len != len) {
+		refusals++;
+		return false;
+	}
+	switch (pc.kind) {
+	case GD77_INPLACE_IS_SETTINGS:
+	case GD77_INPLACE_IS_JOURNAL0:
+		return gd77_eeprom_writable(pc.addr, len) && sim_flash_overwrite(addr, buf, len);
+	case GD77_INPLACE_IS_EEPROM:
+		for (uint32_t i = 0; i < len; i++) {
+			if (sim_flash_data[addr + i] != p[i] && !gd77_eeprom_codeplug_byte(pc.addr + i)) {
+				refusals++;
+				return false;
+			}
+		}
+		for (uint32_t i = 0; i < len; ) {
+			uint32_t k = i;
+			while (k < len && sim_flash_data[addr + k] != p[k]) {
+				k++;
+			}
+			if (k > i && !(gd77_eeprom_writable(pc.addr + i, k - i) && sim_flash_overwrite(addr + i, p + i, k - i))) {
+				return false;
+			}
+			i = k > i ? k : i + 1;
+		}
+		return true;
+	case GD77_INPLACE_IS_JOURNAL1:
+	case GD77_INPLACE_IS_NOR:
+		if (!gd77_nor_inplace_writable(pc.addr, len)) {
+			refusals++;
+			return false;
+		}
+		return sim_flash.write(addr, buf, len);
+	default:
+		refusals++;
+		return false;
+	}
+}
+
+static bool w_erase(uint32_t addr)
+{
+	static const uint8_t ff[STORAGE_SECTOR] = { [0 ... STORAGE_SECTOR - 1] = 0xFF };
+	uint32_t base = addr & ~(STORAGE_SECTOR - 1u);
+	gd77_inplace_piece_t pc;
+	if (!gd77_inplace_writable(base, STORAGE_SECTOR) || !gd77_inplace_piece(base, STORAGE_SECTOR, 1u << 20, &pc)) {
+		refusals++;
+		return false;
+	}
+	switch (pc.kind) {
+	case GD77_INPLACE_IS_EEPROM: return !sim_flash_is_cut();
+	case GD77_INPLACE_IS_JOURNAL1:
+	case GD77_INPLACE_IS_NOR: return gd77_nor_inplace_writable(pc.addr, STORAGE_SECTOR) && sim_flash.erase(base);
+	case GD77_INPLACE_IS_SETTINGS:
+	case GD77_INPLACE_IS_JOURNAL0: return sim_flash_overwrite(base, ff, STORAGE_SECTOR);
+	default: refusals++; return false;
+	}
+}
+
+static void window_create(void)
+{
+	sim_flash_create(GD77_INPLACE_END, NULL);
+	for (uint32_t i = 0; i < GD77_INPLACE_END; i++) {
+		if (window_kept(i)) {
+			sim_flash_data[i] = window_byte(i);
+		}
+	}
+	gd77 = sim_flash;
+	gd77.write = w_write;
+	gd77.erase = w_erase;
+	gd77.map = gd77_storage_map(1u << 20);
+	gd77.size = GD77_INPLACE_END;
+	refusals = 0;
+	gd77_inplace_set_writes(false);
+}
+
+static bool window_intact(void)
+{
+	for (uint32_t i = 0; i < GD77_INPLACE_END; i++) {
+		if (window_kept(i) && sim_flash_data[i] != window_byte(i)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// The settings (the VFO frequency among them) survive a power cycle, the ring wraps, and the codeplug in the window,
+// the calibration and the NOR are never written
 static void test_small_part(void)
 {
-	part_create(1u << 20);
-	CHECK(gd77.size == 0 && gd77.map == NULL);
-	CHECK(!storage_init() && settings_init() == SETTINGS_RAM);
-	uint8_t b[4] = { 0 };
-	CHECK(!storage_write(0x100u, b, sizeof(b)));
-	CHECK(factory_intact() && sim_flash_units() == 0);
+	window_create();
+	CHECK(gd77.map != NULL && gd77_storage_inplace(gd77.map));
+	CHECK(storage_init() && storage_region() == STORAGE_REGION_OURS);
+	CHECK(settings_init() == SETTINGS_DEFAULTS);
+	settings_t *st = settings_begin();
+	st->vfo = 1;
+	st->vfo_rx_hz = 466410000u;
+	st->squelch = 0;
+	settings_end(1000);
+	CHECK(settings_flush());
+	boot();
+	settings_t now;
+	settings_read(&now);
+	CHECK(now.vfo == 1 && now.vfo_rx_hz == 466410000u && now.squelch == 0);
+	// Enough saves to go round the 2-sector ring a few times: the newest always comes back
+	for (uint32_t k = 0; k < 100; k++) {
+		st = settings_begin();
+		st->vfo_rx_hz = 430000000u + k * 12500u;
+		settings_end(2000 + k * 1000);
+		CHECK(settings_flush());
+	}
+	boot();
+	settings_read(&now);
+	CHECK(now.vfo_rx_hz == 430000000u + 99u * 12500u);
+	// The codeplug stays read only: the EEPROM image, the NOR image and the journal's place are refused
+	uint8_t rec[56];
+	memset(rec, 0x5A, sizeof(rec));
+	uint32_t r0 = refusals;
+	CHECK(!storage_write(GD77_INPLACE_EEPROM + 0x3790u, rec, sizeof(rec)));
+	CHECK(!storage_write(GD77_INPLACE_FLASH + 0x7B1B0u, rec, sizeof(rec)));
+	CHECK(refusals > r0);
+	CHECK(window_intact() && sim_flash_violations() == 0);
 	sim_flash_free();
+}
+
+// The window's bytes outside [lo, hi) and outside the journal and the settings ring as window_create left them
+static bool window_kept_but(uint32_t lo, uint32_t hi)
+{
+	for (uint32_t i = 0; i < GD77_INPLACE_END; i++) {
+		if (window_kept(i) && !(i >= lo && i < hi) && sim_flash_data[i] != window_byte(i)) {
+			printf("window byte 0x%06x changed\n", (unsigned)i);
+			return false;
+		}
+	}
+	return true;
+}
+
+// Codeplug writes in place: a record in the EEPROM image and one across two NOR sectors are written, read back and
+// survive a boot; the calibration in both chips, the rewrite pointer, the bytes past the logical codeplug, the ring and
+// J0 through the EEPROM image, and the NOR outside the codeplug's sectors are refused and stay as they were
+static void test_inplace_writes(void)
+{
+	window_create();
+	gd77_inplace_set_writes(true);
+	CHECK(gd77.map->journal_addr == GD77_INPLACE_JOURNAL);
+	CHECK(storage_init() && storage_region() == STORAGE_REGION_OURS);
+	settings_init();
+	uint8_t rec[56], back[56];
+	memset(rec, 0x5A, sizeof(rec));
+	const uint32_t ee_rec = GD77_INPLACE_EEPROM + 0x3790u;
+	const uint32_t nor_rec = GD77_INPLACE_FLASH + 0x7BFF0u;		// crosses into the next sector
+	CHECK(storage_write(ee_rec, rec, sizeof(rec)));
+	CHECK(storage_write(nor_rec, rec, sizeof(rec)));
+	boot();
+	CHECK(gd77.read(ee_rec, back, sizeof(back)) && memcmp(back, rec, sizeof(rec)) == 0);
+	CHECK(gd77.read(nor_rec, back, sizeof(back)) && memcmp(back, rec, sizeof(rec)) == 0);
+	// A whole EEPROM sector holding calibration bytes: refused when they would change, taken when only codeplug bytes do
+	static uint8_t sec[STORAGE_SECTOR];
+	const uint32_t cal_sec = GD77_INPLACE_EEPROM + 0x7000u;
+	CHECK(gd77.read(cal_sec, sec, sizeof(sec)));
+	sec[0x10] ^= 0xFF;
+	CHECK(storage_sector_write(cal_sec, sec));
+	sec[GD77_EEPROM_CAL - 0x7000u + 3u] ^= 0xFF;
+	uint32_t r0 = refusals;
+	CHECK(!storage_sector_write(cal_sec, sec));
+	CHECK(refusals > r0);
+	static const uint32_t refused[] = {
+		GD77_INPLACE_EEPROM + GD77_EEPROM_CAL + 8u,	// the calibration in the EEPROM
+		GD77_INPLACE_EEPROM + GD77_REWRITE_PTR,		// the rewrite pointer
+		GD77_INPLACE_EEPROM + 0xB400u,			// past the logical codeplug
+		GD77_INPLACE_EEPROM + GD77_EEPROM_SETTINGS + 16u,	// the ring through the image
+		GD77_INPLACE_EEPROM + GD77_EEPROM_JOURNAL + 16u,	// J0 through the image
+		GD77_INPLACE_FLASH + 0x8F010u,			// the factory calibration in the NOR
+		GD77_INPLACE_FLASH + 0x30000u,			// the DMR ID database
+		GD77_INPLACE_FLASH + GD77_REWRITE_SCRATCH + 16u,	// J1 through the image
+		GD77_INPLACE_FLASH + 0x0F000u,			// the working calibration in the NOR
+	};
+	for (unsigned i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+		r0 = refusals;
+		CHECK(!storage_write(refused[i], rec, 8));
+		CHECK(refusals > r0);
+	}
+	// Only the two records and the one codeplug byte changed (the journal and the ring aside)
+	for (uint32_t i = 0; i < GD77_INPLACE_END; i++) {
+		bool expect = (i >= ee_rec && i < ee_rec + sizeof(rec)) || (i >= nor_rec && i < nor_rec + sizeof(rec)) ||
+			      i == cal_sec + 0x10u;
+		if (window_kept(i) && !expect && sim_flash_data[i] != window_byte(i)) {
+			printf("FAIL gd77 inplace: window byte 0x%06x changed\n", (unsigned)i);
+			failures++;
+			break;
+		}
+	}
+	CHECK(sim_flash_violations() == 0);
+	gd77_inplace_set_writes(false);
+	sim_flash_free();
+}
+
+// A power cut at every unit of a record write in place, in the EEPROM image and across two NOR sectors: after the next
+// boot the record is the old or the new one, never a mix, and nothing else of the codeplug changed
+static void test_inplace_cuts(void)
+{
+	static const uint32_t at[] = { GD77_INPLACE_EEPROM + 0x3790u, GD77_INPLACE_FLASH + 0x7BFF0u };
+	uint8_t rec[56], old[56], back[56];
+	for (unsigned t = 0; t < 2; t++) {
+		window_create();
+		gd77_inplace_set_writes(true);
+		CHECK(storage_init());
+		settings_init();
+		for (unsigned i = 0; i < sizeof(rec); i++) {
+			rec[i] = (uint8_t)(0xA0 + i);
+		}
+		CHECK(gd77.read(at[t], old, sizeof(old)));
+		uint8_t *snap = malloc(GD77_INPLACE_END);
+		memcpy(snap, sim_flash_data, GD77_INPLACE_END);
+		uint32_t u0 = sim_flash_units();
+		CHECK(storage_write(at[t], rec, sizeof(rec)));
+		uint32_t total = sim_flash_units() - u0;
+		int old_seen = 0, new_seen = 0;
+		for (uint32_t cut = 1; cut <= total; cut += (cut < 60 || total - cut < 60 || cut % 97 == 0) ? 1 : 13) {
+			memcpy(sim_flash_data, snap, GD77_INPLACE_END);
+			sim_flash_power_on();
+			CHECK(storage_init());
+			sim_flash_cut_after(cut);
+			(void)storage_write(at[t], rec, sizeof(rec));
+			sim_flash_cut_after(0);
+			boot();
+			CHECK(gd77.read(at[t], back, sizeof(back)));
+			if (memcmp(back, rec, sizeof(rec)) == 0) {
+				new_seen++;
+			} else if (memcmp(back, old, sizeof(old)) == 0) {
+				old_seen++;
+			} else {
+				printf("FAIL gd77 inplace cut: %u of %u units leaves a mixed record\n", cut, total);
+				failures++;
+			}
+			if (!window_kept_but(at[t], at[t] + sizeof(rec))) {
+				printf("FAIL gd77 inplace cut: %u of %u units changed the window elsewhere\n", cut, total);
+				failures++;
+			}
+		}
+		CHECK(old_seen > 0 && new_seen > 0);
+		printf("gd77 inplace %s: old %d new %d (write = %u units)\n", t ? "nor" : "eeprom", old_seen, new_seen,
+		       total);
+		free(snap);
+		gd77_inplace_set_writes(false);
+		sim_flash_free();
+	}
 }
 
 // Someone else's bytes where the settings ring goes (a first boot over unknown data): the core treats the region as
@@ -393,8 +707,11 @@ static void test_cal_check(void)
 	b[0x65] = 0x40;
 	CHECK(!gd77_cal_check(b));
 	make_block(b, 4000, 4800, 0);
-	b[0x66] = 0x10;
+	b[0x66] = 0x80;
 	CHECK(!gd77_cal_check(b));
+	make_block(b, 4000, 4800, 0);
+	b[0x66] = 0x31;		// as measured on a radio
+	CHECK(gd77_cal_check(b));
 	// The range is little endian
 	make_block(b, 4000, 4800, 0);
 	uint8_t t = b[4]; b[4] = b[5]; b[5] = t;
@@ -464,10 +781,13 @@ static void test_cal_load(void)
 int main(void)
 {
 	test_map();
+	test_inplace_pieces();
 	test_logical();
 	test_store(2u << 20);
 	test_store(4u << 20);
 	test_small_part();
+	test_inplace_writes();
+	test_inplace_cuts();
 	test_foreign();
 	test_rewrite_cuts();
 	test_save_cuts();

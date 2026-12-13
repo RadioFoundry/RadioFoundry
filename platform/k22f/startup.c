@@ -4,6 +4,7 @@
 // starts the application at its vector table; nothing here assumes what it left set, so the reset entry sets the stack,
 // switches the watchdog off, points VTOR at this table, turns the FPU on and lays out RAM before main()
 #include "platform.h"
+#include "board.h"
 
 extern uint32_t _estack[];			// the linker script: top of the main stack
 extern uint32_t _sidata[], _sdata[], _edata[];	// .data: load address, run span
@@ -15,11 +16,23 @@ void __libc_init_array(void);
 void Reset_Handler(void);
 void reset_c(void) __attribute__((noreturn, used));
 
-void Default_Handler(void)
+__attribute__((used)) void k22f_fatal_halt(void)
 {
 	__disable_irq();
+	board_rf_safe();
 	for (;;) {
 	}
+}
+
+// The default vector never returns. Restore a known main stack before using C code.
+__attribute__((naked)) void Default_Handler(void)
+{
+	__asm volatile(
+		"cpsid	i\n"
+		"ldr	r0, =_estack\n"
+		"msr	msp, r0\n"
+		"isb\n"
+		"b	k22f_fatal_halt\n");
 }
 
 #define WEAK __attribute__((weak, alias("Default_Handler")))

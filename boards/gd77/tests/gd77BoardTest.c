@@ -56,11 +56,12 @@ static void pin_table(void)
 	CHECK(out_level(PIN_RF_SW3, false));
 	CHECK(out_level(PIN_RF_SW4, false));
 	CHECK(out_level(PIN_AUDIO_EN, false));
+	CHECK(out_level(PIN_AUDIO_SEL, true));		// the speaker source: the AT1846S
 
 	// Chip selects idle inactive; the data flash's is released (an input), never driven high (it is also XTAL0)
 	CHECK(out_level(PIN_LCD_CS, true));
 	CHECK(out_level(PIN_C6K_CS, true));
-	CHECK(flags_of(PIN_NOR_CS) == GPIO_IN);
+	CHECK(flags_of(PIN_NOR_CS) == GPIO_IN_PU);
 
 	// The HR_C6000 stays powered down until the radio code starts it; the LCD stays in reset
 	CHECK(out_level(PIN_C6K_PWD, true));

@@ -47,7 +47,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_vfo", "ok 4 up ok" },
 	{ "home_vfo_entry", "ok 4 up ok 4 4 6" },
 	{ "home_vfo_dmr", "ok 4 up ok quick 4 back" },
-	{ "home_large_text", "ok 7 2 down down down down down ok long:back" },
+	{ "home_large_text", "ok 7 2 down down down down down down ok long:back" },
 	{ "home_monitor", "down mondown" },
 	{ "home_plain", "strip:off" },	// Settings > Display > Filled status bar off
 	{ "home_locked", "long:quick 5" },
@@ -59,6 +59,21 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "tx_aprs", "aprstx" },
 	{ "tx_private", "5 6 3 ok wait:5000 pttdown" },
 	{ "tx_dtmf", "down pttdown dtmf:5551234#" },	// DTMF sent on FM (radio-features.md 3.7)
+#if CONFIG_DSTAR
+	// D-STAR (ui.md 2.6): Home on a D-STAR channel, an over heard and what it leaves, the page behind #, a one-over
+	// command waiting for PTT, sending, and PTT with no callsign
+	{ "home_dstar", "dstar" },
+	{ "home_dstar_repeater", "dstar:rpt" },
+	{ "rx_dstar", "dstar:rpt dstarrx:M0XYZ,5100,CQCQCQ,Hello_from_the_park" },
+	{ "home_dstar_lastheard", "dstar dstarrx:M0XYZ,5100,CQCQCQ,Hello_from_the_park dstarend wait:12000" },
+	{ "dstar", "dstar dstarrx:M0XYZ,5100,CQCQCQ,Hello_from_the_park dstarend ctx" },
+	{ "home_dstar_echo", "dstar ctx 4" },
+	{ "home_dstar_link", "dstar ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 2 2 2 ok" },
+	{ "dstar_link_entry", "dstar ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0" },
+	{ "tx_dstar", "dstar:rpt pttdown" },
+	{ "tx_dstar_nocall", "dstar:nocall pttdown" },
+	{ "home_dstar_noram", "dstar:noram" },
+#endif
 	{ "banner_message", "msg:9991234,Meet_at_the_north_lot_in_15_minutes._Bring_the_spare_battery." },
 	{ "banner_call_alert", "alert:9995678" },
 	{ "banner_radio_check", "call:9991234,91,g wait:11000 ctx 4 wait:1000" },
@@ -193,17 +208,17 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_tx", "quick 7 ctx 3 5 ok wait:3000 pttdown" },
 	{ "home_dual_vfo", "quick 7 ctx 1 vfokey ctx 1 wait:3000" },
 	{ "home_dual_vfo_entry", "quick 7 ctx 1 vfokey tune:a 1 4 6 5" },
-	{ "home_dual_vfo_entry_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey 1 4 6 5" },
+	{ "home_dual_vfo_entry_large_text", "ok 7 2 down down down down down down ok long:back quick 7 ctx 1 vfokey 1 4 6 5" },
 	// A name that needs row 1 whole beside the PTT pill: the pill moves to row 3 where there is one
 	{ "home_dual_pill_row3", "quick 7 ctx 1 wait:3000" },
 	{ "home_dual_other_zone", "quick 7 ctx 1 zone+ ctx 1 wait:3000 tune:b fmrx" },
 	{ "home_dual_fm", "quick 7 ctx 3 2 ok wait:3000" },
-	{ "home_dual_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
+	{ "home_dual_large_text", "ok 7 2 down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
 	// A radio with a receiver per channel: calls on both at once, the second one muted
 	{ "home_dual_two_rx", "receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	// Talking on B while a call arrives on A
 	{ "home_dual_tx_b", "receivers:2 quick 7 ctx 3 5 ok wait:3000 ctx 1 wait:500 rxa:9991234,3100,g wait:1000 pttdown" },
-	{ "home_dual_two_rx_large_text", "ok 7 2 down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
+	{ "home_dual_two_rx_large_text", "ok 7 2 down down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	{ "home_dual_talk_back", "ok 7 3 down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g wait:4000" },
 	{ "dual_actions", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx" },
 #endif
@@ -236,6 +251,7 @@ static const struct { const char *name, *script; } audit_extra[] = {
 	{ "settings_display", "ok 7 2" DOWN12 },
 	{ "settings_talk", "ok 7 3" DOWN12 },
 	{ "settings_privacy", "ok 7 4" DOWN12 },
+	{ "settings_privacy_16", "ok 7 4 ok ok" },	// the 16-bit key type: its long name beside the row's label
 	{ "settings_location", "ok 7 5" DOWN12 },
 	{ "settings_connections", "ok 7 6" DOWN12 },
 	{ "settings_power", "ok 7 7" DOWN12 },
@@ -301,8 +317,8 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_temporary", "quick 1 2 3 1 5 ok back" },
 	{ "w_scan", "ok 6 1" },
 	{ "w_lock_toast", "long:quick 5" },
-	{ "w_large", "ok 7 2 down down down down down ok long:back" },
-	{ "w_large_fm", "ok 7 2 down down down down down ok long:back down" },
+	{ "w_large", "ok 7 2 down down down down down down ok long:back" },
+	{ "w_large_fm", "ok 7 2 down down down down down down ok long:back down" },
 	{ "w_off_banner", "offfailed" },
 	{ "w_low_battery", "battery:5" },
 	{ "w_hub_unread", "msg:9999999,OK msg:9998765,OK wait:9000 ok 6 1 ok" },
@@ -354,7 +370,7 @@ static int run_layout(const char *only)
 		// line on displays 100 px and higher, never squeezed to the font's bare cell to fit one more row
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
 		const ui_layout_t *L = &ui_layout;
-		int pitch = L->small->h + (gfx_width() >= 220 ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
+		int pitch = L->small->h + (gfx_width() >= 220 && gfx_height() >= UI_TALL_PX ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
 		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->small->h + 1)) {
 			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", sim_geoms[g].name,
 				L->row_h, L->strip_h, L->small->h);

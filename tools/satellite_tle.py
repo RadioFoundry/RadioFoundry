@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-from rfoundry_debug import DebugLink, DebugLinkError
+from rfoundry_debug import SATELLITE as SATELLITE_COMMAND, DebugLink, DebugLinkError
 
 
 DEFAULT_PROVIDER_URL = "https://celestrak.org/NORAD/elements/gp.php"
@@ -32,7 +32,6 @@ SATELLITE_PROTOCOL_VERSION = 7
 REPLACE_PROTOCOL_MIN_VERSION = 4
 PROFILE_PROTOCOL_MIN_VERSION = 3
 LEGACY_SATELLITE_PROTOCOL_VERSION = 2
-SATELLITE_COMMAND = 0x26
 OP_INFO, OP_LIST, OP_BEGIN, OP_DATA, OP_COMMIT, OP_ABORT, OP_SYNC_CHANNELS = range(7)
 OP_PROFILE_GET, OP_PROFILE_SET = 7, 8
 OP_REPLACE_BEGIN = 9

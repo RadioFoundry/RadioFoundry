@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Fixed-point helpers of the MBE core (mbe_dsp.h): 2^x, log2, interpolated cosine, and a real FFT built on a radix-2
 // complex FFT with Q15 twiddles from the quarter-wave table.
+#include "config.h"
 #include "mbe_dsp.h"
 #include "../dsp/fxp.h"
 
@@ -64,7 +65,7 @@ static inline __attribute__((always_inline)) int32_t mulq15(int32_t a, int32_t b
 
 // Complex FFT of N points, radix 2, decimation in time, no scaling; the inverse (e^{+i}) when inv. The k = 0 and
 // k = half/2 butterflies of each stage need no multiply.
-static void cfft(int32_t *z, int inv)
+RFOUNDRY_HOT_CODE static void cfft(int32_t *z, int inv)
 {
 	const int n = MBE_FFT_N;
 

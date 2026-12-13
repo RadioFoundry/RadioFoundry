@@ -21,6 +21,11 @@ task prvIdleTask configMINIMAL_STACK_SIZE
 # measured (docs/spec/codec-md380.md), plus the veneer's 20 bytes of registers, up to 8 stack arguments
 # and 4 for alignment (platform/stm32f4/codec_call.c, assembly)
 lib stm32_codec_call 4104
+# K22F: budget 4096 bytes for the codec (docs/spec/codec-gd77.md), 20 for saved registers,
+# 32 for stack arguments, and 4 for alignment (platform/k22f/codec_call.c).
+lib k22f_codec_call 4152
+# A PCM task that reaches the codec through the registered audio block callback.
+file boards/gd77/audio_gd77.c ambeVoiceAudioBlock
 # HR_C7000: the same codec library on C-SKY, called by address (platform/hrc7000/vocoder.c). Not measured on this core:
 # the STM32 figure, rounded up
 extern hrc_codec 4096
@@ -30,6 +35,9 @@ file platform/hrc7000/vocoder.c @hrc_codec
 # with the stack doesn't matter
 extern flash_stub 0
 call enter_stub @flash_stub
+# A board's second SoC enters its first stage the same way for an update through the main one (RX2_STUB)
+extern boot_stage 0
+call enter_stage @boot_stage
 
 # A board whose EEPROM glue wraps I2C bus A's locked calls in an i2c_bus_t of its own (boards/gd77/eeprom_gd77.c): the
 # bus calls look like a cycle through i2c_bus_t. Bus A itself is the software master: there is no recursion
@@ -45,3 +53,9 @@ lib two_way_long_needle 0
 # Floating point conversions (%e %f %g) only: RadioFoundry formats with %d and %s (snprintf in core/dmr). Without them the
 # C-SKY newlib's snprintf needs about 0.6 KB, with them 2 KB
 lib _dtoa_r 0
+
+# The flat FM transmit interrupt (platform/hrc7000/fm_flat_tx.c) pulls samples from D-STAR's modulator, and the modulator
+# pulls bits and voice frames through pointers of its own (core/dstar/dstar_engine.c, core/radio/radio_dstar.c)
+call fill core/radio/radio_dstar.c:tx_pull
+ptr pull core/dstar/dstar_engine.c:pull_bit core/radio/radio_dstar.c:dots_bit
+ptr pull core/dstar/dstar_engine.c:silence_until_stop core/radio/radio_dstar.c:voice_pull

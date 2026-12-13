@@ -46,6 +46,12 @@ typedef enum {
 	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+	SCR_DSTAR,			// D-STAR: UR and its shortcuts, the station (ui_dstar.c)
+	SCR_DSTAR_TEXT,			// its text editor (a reflector, MY, the suffix, the message)
+	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
+#if CONFIG_YSF_FAVORITES
+	SCR_ROOM_FAVORITES,		// four rooms to choose from or overwrite
+#endif
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
@@ -123,6 +129,15 @@ typedef struct {
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
 } ui_scr_def_t;
 
+#if CONFIG_YSF
+// Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
+void ui_rooms_open(void);
+void ui_rooms_tick(void);
+#endif
+#if CONFIG_CHANNEL_EDIT
+// Text entry for another screen's field: target holds max characters; done runs once the text is kept
+void ui_menus_text(char *target, uint8_t max, void (*done)(void));
+#endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
@@ -159,10 +174,17 @@ bool ui_has_action(uint8_t action);
 void ui_apply_setting(uint8_t id, int32_t v);
 // Scan on / off (quick 7, Tools 1, long SK2), with a toast that says what scans: the zone, or the band in the VFO
 void ui_scan_toggle(void);
+void ui_monitor_toggle(void);	// a side key set to Monitor toggle: what quick tile 5 does
+void ui_split_key(void);	// a side key set to Talkaround/Rev: repeat, talkaround, reverse in turn
+void ui_scan_skip(void);	// a side key set to Scan skip: skip the channel that stopped the scan
 // Actions for the last caller (CONTEXT on Home), or a toast when there is none
 void ui_open_caller_actions(void);
 // A list row's number key ('1'..'9', '0')
 void item_num_set(ui_item_t *it, uint16_t n);
+// The text editor (the keypad's letters) on target, at most max characters, done called once the text is kept
+// (ui_menus.c; D-STAR's fields). A radio built without any text entry says so instead
+void ui_text_field(char *target, uint8_t max, void (*done)(void));
+
 
 #if CONFIG_DUAL_WATCH
 // Dual watch (ui_dual.c, docs/ux/dual-watch.md)
@@ -219,7 +241,16 @@ typedef struct {
 	bool gps_range;		// the caller sent its position (ETSI GPS Info) and ours was known: how far, which way
 	uint16_t gps_bearing;
 	uint32_t gps_dist_m;
+#if CONFIG_YSF
+	bool ysf;		// a YSF call heard: name is the caller's callsign, dgid its DG-ID; no IDs, no DMR actions
+	uint8_t dgid;
+#endif
 } ui_recent_t;
+#if CONFIG_YSF
+#define ui_recent_ysf(r)	((r)->ysf)
+#else
+#define ui_recent_ysf(r)	false
+#endif
 uint8_t ui_recent_count(void);
 const ui_recent_t *ui_recent_get(uint8_t i);
 // The recent entry as an actions target (the caller of a heard call, the target of one we made)
@@ -238,6 +269,9 @@ void ui_diag_draw(void);
 bool ui_diag_key(const input_event_t *ev);
 void ui_home_draw(void);
 bool ui_home_key(const input_event_t *ev);
+#if CONFIG_DMR
+bool ui_talk_step(int dir);	// Up / Down set to Talk target: the next talk target (false: nothing to step through)
+#endif
 void ui_quick_draw(void);
 bool ui_quick_key(const input_event_t *ev);
 void ui_quick_enter(void);

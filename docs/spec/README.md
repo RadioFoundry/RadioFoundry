@@ -16,6 +16,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [radio-features.md](radio-features.md) | Scan, the FM transmit extras (tones, burst, roger beep), beeps, battery and power management |
 | [airband-and-broadcast.md](airband-and-broadcast.md) | Air band AM receive and broadcast FM receive, chosen by the frequency |
 | [aprs.md](aprs.md) | APRS on FM and over DMR |
+| [dstar-modem.md](dstar-modem.md) | D-STAR DV: the GMSK modem, the framing, the path a board needs, the RAM budget |
 | [position.md](position.md) | The radio's position: sources, settings, who reads it |
 | [satellite.md](satellite.md) | PC-managed orbital data, satellite passes and Doppler frequency compensation |
 | [ui.md](ui.md) | The user interface as built: screens, keys, the drawing layer ([docs/ux](../ux/) has the design) |
@@ -32,6 +33,14 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [dmr-trunking.md](dmr-trunking.md) | DMR Tier III trunking, mobile station |
 | [sfr.md](sfr.md) | Single frequency repeater |
 | [split-duplex.md](split-duplex.md) | Two radios as one duplex MMDVM modem |
+
+## YSF
+
+| Spec | Covers |
+|---|---|
+| [ysf.md](ysf.md) | YSF (C4FM) in RadioFoundry: DN calls, the radio core, the radio ID, rooms |
+| [ysf-air.md](ysf-air.md) | YSF on the air: every data type (DN, VW, V/D mode 1, data), the standard and what was measured |
+| [ysf-app.md](ysf-app.md) | What YSF carries: the voice codecs, positions, Group Monitor, text messages, rooms |
 
 ## DMR modem chips
 
@@ -74,8 +83,12 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [p25-codeplug.md](p25-codeplug.md) | P25 conventional and trunked channels and systems in the codeplug |
 | [ham-trunking.md](ham-trunking.md) | The recommended ham Tier III and P25 trunked systems, and their templates |
 | [nxdn-codeplug.md](nxdn-codeplug.md) | NXDN conventional channels in the codeplug |
+| [dstar-codeplug.md](dstar-codeplug.md) | D-STAR DV channels and the radio-wide callsign and message in the codeplug |
+| [ysf-codeplug.md](ysf-codeplug.md) | YSF (C4FM) channels in the codeplug |
 | [settings-store.md](settings-store.md) | Settings store and safe flash writes |
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |
+| [nand-blocks.md](nand-blocks.md) | A large block-mapped device over NAND, for the ID database: copies in address order, 2 bytes of RAM per 128 KB |
+| [spi-nand-lut.md](spi-nand-lut.md) | The factory block map over an SPI NAND, for reading factory data |
 
 ## Codecs
 
@@ -83,6 +96,8 @@ DMR voice needs each radio's own codec; the process is in [docs/dev](../dev/code
 
 | Spec | Covers |
 |---|---|
+| [mbe.md](mbe.md) | The MBE voice core: synthesis, analysis and concealment shared by the codecs written here |
+| [mbe-2400.md](mbe-2400.md) | The 2400 bit/s MBE codec: quantizer, dequantizer and the 72-bit frame with FEC |
 | [codec-placement.md](codec-placement.md) | Where RadioFoundry places the codec on each SoC family, descriptors, slots, codec maps |
 | `codec-<id>.md` | One radio's codec: the stock files accepted, their format, the code and table windows, entry points |
 

@@ -89,7 +89,7 @@ typedef struct {
 	uint32_t vibes;			// vibrations asked of the radio (any pattern)
 	uint8_t last_vibe;		// ui_vibe_t of the last one
 	uint32_t tot_s;		// settings handed to the radio core (ui_svc_apply)
-	int32_t backlight_s;	// < 0: dims, never off
+	int32_t backlight_dim_s, backlight_off_s;	// 0 disables the corresponding timeout
 	uint32_t long_press_ms;		// handed to the input layer (ui_svc_apply)
 	uint32_t shortened;		// texts gfx_text_fit shortened with an ellipsis
 } sim_record_t;

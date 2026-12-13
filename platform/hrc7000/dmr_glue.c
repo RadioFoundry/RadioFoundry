@@ -27,6 +27,10 @@
 #include "audio_pcm.h"
 #if CONFIG_AIR
 #include "modem/hrc7000/hrc7000_air.h"
+#if CONFIG_FM_FLAT
+#include "air/air_tx_ring.h"
+static void tx_attach(void);
+#endif
 #endif
 #include "hal_time.h"
 #include "FreeRTOS.h"
@@ -52,11 +56,15 @@ typedef struct {
 	hrc7000_air_buf_t b;
 } air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
-// The soft modem lives in the engine's transmit queue, a queue of bytes: the state starts at its first address aligned
-// for it, or the first word store faults (the queue sits at an odd offset in the engine)
+// The soft modem lives in the engine's transmit queue and last-header buffer (txq through last_hdr, unused while
+// halted; air_give clears txq_head/txq_tail, and tx_begin clears last_kind before last_hdr can be read; aligned for
+// the state, or the first word store faults because the queue sits at an odd offset in the engine)
 #define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
-_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= sizeof(eng.txq),
-	       "the soft modem no longer fits the slot engine's TX queue");
+#define AIR_SM_SPAN	(offsetof(hrc7000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc7000_dmr_t, txq))
+_Static_assert(offsetof(hrc7000_dmr_t, last_hdr) > offsetof(hrc7000_dmr_t, txq),
+	       "last_hdr no longer follows txq in hrc7000_dmr_t");
+_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
+	       "the soft modem no longer fits the slot engine's TX state");
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
@@ -177,9 +185,16 @@ static void isr_pa_timer(void)
 	}
 }
 
+// FM transmit audio uses the system interrupt outside DMR too, as receive audio does (fm_flat_tx.c)
+#if CONFIG_FM_FLAT
+#define FM_TX_HOOKED	(eng.fm_tx != NULL)
+#else
+#define FM_TX_HOOKED	false
+#endif
+
 static void irqs_enable(bool on)
 {
-	hrc_irq_enable(IRQ_MODEM_SYS, on || eng.fm_rx != NULL);	// FM receive audio uses it outside DMR too
+	hrc_irq_enable(IRQ_MODEM_SYS, on || eng.fm_rx != NULL || FM_TX_HOOKED);	// FM audio uses it outside DMR too
 	hrc_irq_enable(IRQ_MODEM_TS_TX, on);
 	hrc_irq_enable(IRQ_MODEM_TS_RX, on);
 	hrc_irq_enable(IRQ_MODEM_RF_TX, on);
@@ -227,23 +242,12 @@ HRC_FLASHFUNC static void lost_check(const uint32_t before[4])
 // The same for an air session or tap, kept apart from the engine's record: dmr.modem_stalls and dmr.modem_stuck count
 // the engine's recoveries only. The air poll set the copy up again (no half for 200 ms, modem-hrc7000.md 3.3): keep the
 // first one's PIC words, and unmask the modem sources again, in case a mask left set and not the chip stopped the halves
-static uint32_t air_lost_seen;	// copy_restarts at the last check (the session's count: 0 again at each take)
-static uint32_t air_lost_ms;
-static uint32_t air_lost_regs[4];
+static air_lost_rec_t air_lost;
 
 HRC_FLASHFUNC static void air_lost_check(const uint32_t before[4])
 {
-	uint32_t n = AIR->st.copy_restarts;
-	if (n == air_lost_seen) {
-		return;
-	}
-	air_lost_seen = n;
-	if (air_lost_ms == 0) {
-		memcpy(air_lost_regs, before, sizeof air_lost_regs);
-		air_lost_ms = hal_millis() | 1u;
-	}
-	uint32_t s = hrc_irq_save();
-	if (active && lock_depth == 0) {
+	uint32_t s = hrc_irq_save();	// against a stats reset and the view, and a close (air_give clears air_on first)
+	if (air_on && air_lost_note(&air_lost, AIR->st.copy_restarts, before, hal_millis()) && active && lock_depth == 0) {
 		irqs_enable(true);
 	}
 	hrc_irq_restore(s);
@@ -288,7 +292,9 @@ HRC_FLASHFUNC static void dmr_task(void *arg)
 			uint32_t pic[4];
 			pic_words(pic);
 			hrc7000_air_poll(AIR);	// the engine is halted, and its queue is the session's memory
-			air_lost_check(pic);
+			if (AIR->st.copy_restarts != air_lost.seen) {
+				air_lost_check(pic);
+			}
 			continue;
 		}
 #endif
@@ -323,6 +329,9 @@ HRC_FLASHFUNC void hrc_dmr_board_init(hrc7000_t *modem, const hrc_dmr_board_t *h
 	if (hooks->burst != NULL) {
 		hrc_rfburst_init(modem, hooks->burst);
 	}
+#if CONFIG_AIR && CONFIG_FM_FLAT
+	tx_attach();
+#endif
 	if (task == NULL) {
 		xTaskCreate(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
 	}
@@ -368,9 +377,27 @@ bool hrc_dmr_fm_rx_hook(void (*fn)(void))
 	uint32_t s = hrc_irq_save();
 	eng.fm_rx = fn;
 	hrc_irq_restore(s);
-	hrc_irq_enable(IRQ_MODEM_SYS, active || fn != NULL);
+	hrc_irq_enable(IRQ_MODEM_SYS, active || fn != NULL || FM_TX_HOOKED);
 	return true;
 }
+
+#if CONFIG_FM_FLAT
+// Task level, so in flash: this file is otherwise placed in RAM whole
+HRC_FLASHFUNC bool hrc_dmr_fm_tx_hook(void (*fn)(void))
+{
+	// The flat transmit and an air session (hrc7000_air.c) both take the system interrupt and the TX RAM: one at a
+	// time, as the FM receive hook above. A session opens only in DMR and the flat paths run in FM, so the radio core
+	// never asks for both; refusing keeps a wrong order from corrupting either
+	if (fn != NULL && AIR_ON()) {
+		return false;
+	}
+	uint32_t s = hrc_irq_save();
+	eng.fm_tx = fn;
+	hrc_irq_restore(s);
+	hrc_irq_enable(IRQ_MODEM_SYS, active || fn != NULL || eng.fm_rx != NULL);
+	return true;
+}
+#endif
 
 bool hrc_dmr_tx_end(void)
 {
@@ -472,6 +499,7 @@ static int8_t tx_fill(const dmr_tx_burst_t *b) { return AIR_ON() ? -1 : hrc7000_
 static void tx_end(void) { if (!AIR_ON()) hrc7000_dmr_tx_end(&eng); }
 static void tx_abort(void) { if (!AIR_ON()) hrc7000_dmr_tx_abort(&eng); }
 static void set_embedded_lc(const uint8_t lc[9]) { if (!AIR_ON()) hrc7000_dmr_set_embedded_lc(&eng, lc); }
+static void set_burst_f(const uint8_t field[4]) { if (!AIR_ON()) hrc7000_dmr_set_burst_f(&eng, field); }
 static void set_cc_filter(int8_t cc) { if (!AIR_ON()) hrc7000_dmr_set_cc_filter(&eng, cc); }
 static bool is_transmitting(void) { return !AIR_ON() && hrc7000_dmr_is_transmitting(&eng); }
 
@@ -539,7 +567,7 @@ const hal_dmr_modem_t hrc_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_listen = tx_listen, .tx_end = tx_end,
 	.tx_listen_split = tx_listen_split,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_fill = tx_fill, .health = health,
 	.tx_rate34_bad = true,	// modem-hrc7000.md 6.4
 	.tx_listen_gaps = true,	// modem-hrc7000.md 5.4
@@ -553,13 +581,13 @@ const hal_dmr_modem_t hrc_dmr = {
 // The chip from the halted engine to the session or the tap: the engine's queues become their memory
 HRC_FLASHFUNC static bool air_take(void)
 {
-	if (!active || air_on || hrc7000_dmr_is_transmitting(&eng) || eng.fm_rx != NULL) {
-		return false;	// not in DMR, a DMR transmission, or FM receive audio (APRS) holds the copy interrupt
+	if (!active || air_on || hrc7000_dmr_is_transmitting(&eng) || eng.fm_rx != NULL || FM_TX_HOOKED) {
+		return false;	// not in DMR, a DMR transmission, or FM audio (APRS, a flat path) holds the interrupt
 	}
 	hrc7000_dmr_halt(&eng);
 	lock(NULL);
 	eng.evq_tail = eng.evq_head;	// what the engine left is dropped
-	air_lost_seen = 0;		// the session's stats start at 0
+	air_lost.seen = 0;		// the session's stats start at 0
 	hrc7000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM);
 	return true;	// locked
 }
@@ -648,19 +676,25 @@ static uint32_t air_now_us(void) { return hrc_micros(); }
 
 static bool air_rx_load(uint32_t *work_us, uint32_t *span_us)
 {
+	uint32_t s = hrc_irq_save();	// as air_rx_counts: a session closing now is not read
 	*work_us = air_on ? AIR->st.modem_us : 0;
 	*span_us = air_on ? AIR->st.modem_span_us : 0;
+	hrc_irq_restore(s);
 	return true;
 }
 
 static bool air_rx_counts(air_rx_counts_t *c)
 {
+	uint32_t s = hrc_irq_save();	// air_give clears air_on first: a session closing now is not read
 	if (!air_on) {
+		hrc_irq_restore(s);
 		return false;
 	}
 	*c = (air_rx_counts_t){ .halves = AIR->st.halves, .overruns = AIR->st.overruns, .chunks = AIR->st.chunks,
-				.copy_restarts = AIR->st.copy_restarts, .lost_ms = air_lost_ms };
-	memcpy(c->lost_regs, air_lost_regs, sizeof c->lost_regs);
+				.copy_restarts = AIR->st.copy_restarts };
+	c->lost_ms = air_lost.ms;
+	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
+	hrc_irq_restore(s);
 	return true;
 }
 
@@ -701,13 +735,77 @@ HRC_FLASHFUNC static void tap_stop(void)
 
 HRC_FLASHFUNC static uint32_t tap_time(void) { return air_on ? hrc7000_air_tap_time(AIR) : hrc_micros(); }
 
-// The receive copy on the RF chip's DMR output (modem-hrc7000.md 10.1); no transmit path from the MCU
-const hal_baseband_t hrc_baseband = {
+// Receive: the copy on the RF chip's DMR output (modem-hrc7000.md 10.1). Transmit: on a board with a flat FM route,
+// the TX RAM (8.6), filled from a queue the caller writes (tap_tx_*); otherwise none
+hal_baseband_t hrc_baseband = {
 	.rx_rate_hz = HRC7000_AIR_RATE_HZ, .rx_channels = 1, .rx_lo_hz = HRC7000_AIR_RX_LO_HZ,
 	.rx_hi_hz = HRC7000_AIR_RX_HI_HZ, .rx_counts_per_khz = 0, .rx_start = tap_start, .rx_read = tap_read,
 	.rx_stop = tap_stop, .tx_start = NULL, .tx_write = NULL, .tx_stop = NULL, .now_us = air_now_us,
 	.rx_time_us = tap_time,
 };
+
+#if CONFIG_FM_FLAT
+// The transmit tap: the caller's samples queue here and the FM TX interrupt pulls each TX RAM half from it through the
+// board's route (its hal_audio_tap_t.fm_tx_inject, the one D-STAR's flat path uses). 1 KB, only in builds with a flat
+// path (D-STAR's)
+static air_tx_ring_t tx_ring;
+static bool tx_on;
+
+static HRC_RAMFUNC void tx_pull(int16_t *pcm, uint16_t n)
+{
+	air_tx_ring_pull(&tx_ring, pcm, n);
+}
+
+// The board's calibration of the route into the tap's fields: the scale, the polarity and what its buffers delay
+HRC_FLASHFUNC static void tx_cal(void)
+{
+	const audio_tap_flat_cal_t *c = brd->flat_tap->flat_cal != NULL ? brd->flat_tap->flat_cal() : NULL;
+	hrc_baseband.tx_counts_per_khz = c != NULL && c->tx_1khz > 0 ? (uint16_t)c->tx_1khz : 0;
+	hrc_baseband.tx_invert = c != NULL && c->tx_invert;
+	hrc_baseband.tx_latency_ms = c != NULL ? c->tx_latency_ms : 0;
+	hrc_baseband.tx_lo_hz = c != NULL ? c->tx_hpf_hz : 0;
+}
+
+// In FM transmit, as fm_tx_inject: the queue starts empty (the first halves hold 0, the carrier's center)
+HRC_FLASHFUNC static bool tap_tx_start(void)
+{
+	if (tx_on) {
+		return false;
+	}
+	air_tx_ring_reset(&tx_ring);
+	tx_cal();
+	tx_on = brd->flat_tap->fm_tx_inject(tx_pull, AUDIO_TAP_FLAT);
+	return tx_on;
+}
+
+HRC_FLASHFUNC static uint16_t tap_tx_write(const int16_t *buf, uint16_t n)
+{
+	return tx_on ? air_tx_ring_write(&tx_ring, buf, n) : 0;
+}
+
+HRC_FLASHFUNC static void tap_tx_stop(void)
+{
+	if (tx_on) {
+		brd->flat_tap->fm_tx_inject(NULL, AUDIO_TAP_FLAT);
+		tx_on = false;
+	}
+}
+
+// From hrc_dmr_board_init: the transmit half when the board has the route
+HRC_FLASHFUNC static void tx_attach(void)
+{
+	const hal_audio_tap_t *t = brd->flat_tap;
+	if (t == NULL || (t->caps & AUDIO_TAP_FM_TX_FLAT) == 0 || t->fm_tx_inject == NULL) {
+		return;
+	}
+	hrc_baseband.tx_rate_hz = HRC7000_FM_RX_RATE;	// the TX RAM plays at the FM audio rate, 8 kHz
+	hrc_baseband.tx_hi_hz = HRC7000_FM_RX_RATE / 2u;	// the samples' own limit: the modulator's response is unmeasured
+	tx_cal();
+	hrc_baseband.tx_start = tap_tx_start;
+	hrc_baseband.tx_write = tap_tx_write;
+	hrc_baseband.tx_stop = tap_tx_stop;
+}
+#endif
 
 HRC_FLASHFUNC void hrc_air_stats(hrc7000_air_stats_t *st)
 {
@@ -730,8 +828,11 @@ HRC_FLASHFUNC void hrc_dmr_stats_reset(void)
 	lost_ms = 0;
 	memset(lost_regs, 0, sizeof lost_regs);
 #if CONFIG_AIR
-	air_lost_ms = 0;
-	memset(air_lost_regs, 0, sizeof air_lost_regs);
+	// lock() masks only the modem's sources, not the dmr task that notes a restart: as air_lost_check does
+	uint32_t s = hrc_irq_save();
+	air_lost.ms = 0;
+	memset(air_lost.regs, 0, sizeof air_lost.regs);
+	hrc_irq_restore(s);
 #endif
 	unlock(NULL);
 	hrc_audio_pcm_gate_reset();	// its line is one of ours

@@ -15,12 +15,14 @@
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
     rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ, power lowest|LEVEL|+1, copy-vfo, ...
-    rfoundry_debug.py radio mode fm|dmr|p25|nxdn     the channel's mode for now (the VFO's own in the VFO)
+    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
     rfoundry_debug.py radio nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N]
                                  [unit_id=N] [emergency=0|1]
                                                 the NXDN settings (CONFIG_NXDN; RAM only, view section nxdn)
+    rfoundry_debug.py radio ysf [dgid=N] [tx_dgid=N] [rx_dgid=N] [eq=on|off] [tone=on|off] [dcs=on|off]
+                                                the YSF DG-IDs (CONFIG_YSF; RAM only, view section ysf)
     rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
     rfoundry_debug.py log [--follow]                 the firmware's dlog() ring
     rfoundry_debug.py chip                           chip ID, flash size, UID, option bytes (RDP, write protection)
@@ -36,6 +38,13 @@
                                                 stop the feeds (docs/spec/watchdog.md 5): the radio resets. starve polls
                                                 until the link goes quiet and prints how long it lasted
     rfoundry_debug.py watchdog load H L [RST]        HR_C7000: re-arm with raw OT_LOAD_H / OT_LOAD_L (RST_LOAD), then starve
+    rfoundry_debug.py mem read ADDR [N] [-w 1|2|4]   peek: N values of the width (CONFIG_DEBUG_MEM; debuglink.md 3.24);
+                                                outside READ_MEM's windows add --dangerous
+    rfoundry_debug.py --dangerous mem write|set|clear ADDR VALUE [-w 1|2|4]
+                                                poke: the value, or its bits set or cleared; prints the read back
+    rfoundry_debug.py pin PIN [--dangerous in|low|high]
+                                                a pin's direction and level (PIN: the platform's index, or PTB9
+                                                on the HR_C7000); with --dangerous make it an input or drive it
     rfoundry_debug.py storage info                   the settings / journal region: ours or foreign, its addresses
     rfoundry_debug.py storage dump --out DIR         the region and the calibration copy (SPI flash) to files outside git
     rfoundry_debug.py storage claim --out DIR        dump first, then let the firmware erase a foreign region and use it
@@ -50,7 +59,19 @@
     rfoundry_debug.py air open --profile p25 [--dev HZ] [--hard-only]  a session on the board's provider
     rfoundry_debug.py air rx --seconds S --out F.jsonl                 its receive chunks
     rfoundry_debug.py air tx --syms F [--max-ms MS]                    send the file's symbols (the radio core keys)
+    rfoundry_debug.py --port dmrip:ID[@HOST[:PORT]] CMD   the debug link over the air (CONFIG_DEBUGLINK_DMRIP;
+                                                debuglink.md 7): reads, and changes only in a detour
+    rfoundry_debug.py view --section S --prefix P    only the keys that start with P, in small pages (over the air)
+    rfoundry_debug.py detour run SECONDS STEP...     temporary changes the radio reverts by itself after SECONDS
+                                                (1..300): STEP is "radio OP ARG...", "wait MS" or "ptt S"
+    rfoundry_debug.py detour status [--wait]|extend SECONDS|return
+    rfoundry_debug.py dmrip status|learn|key HEX|key uid   the over-the-air transport; learn (over the cable)
+                                                keeps the radio's key for its DMR ID in the key file
     rfoundry_debug.py split view                     the split duplex view (role, epoch, offset, buffers, underruns, CACH)
+    rfoundry_debug.py rx2 [info|restart]             the second SoC of a radio with two (debuglink.md 3.22)
+    rfoundry_debug.py --rx2 COMMAND ...              any command above sent to the second SoC through the first
+                                                (RX2 FORWARD): --rx2 version, --rx2 log, --rx2 view, --rx2 dump ...
+    rfoundry_debug.py --self-test                    the request layer against a fake port (no radio)
     rfoundry_debug.py split variant N [REG=VAL ...]  the BS framing experiment's variant for the next TX half key-up
                                                 (docs/spec/split-duplex.md 10.1; raw page 4 pairs with N = 255)
 
@@ -86,6 +107,8 @@ INJECT_MAX_S = 10.0
 PING, VERSION, GET_DIAG, RESET_COUNTERS, SCREENSHOT, KEY, PTT, GET_LOG, GET_VIEW, RADIO, INFO_CHIP, READ_MEM, \
     REBOOT = range(1, 14)
 DMR_DATA = 0x0E
+CODEPLUG = 0x1C                     # the fast codeplug protocol (CONFIG_CPS_FAST; debuglink.md 3.20)
+STUB = 0x1A                         # load and enter the RAM-monitor stub (CONFIG_STUB_ENTRY; debuglink.md 3.18)
 STORAGE = 0x0F
 SPLIT = 0x15                        # split duplex (CONFIG_HOTSPOT_SPLIT builds only; docs/spec/debuglink.md 3.15)
 SPLIT_OP_VARIANT, SPLIT_OP_VIEW = 1, 2
@@ -112,19 +135,38 @@ AIR_PROFILES = {
             "syncs": [{"id": 0, "nsyms": 24, "max_errs": 4, "flags": 0, "frame_at": 0,
                        "syms": bytes([0x55, 0x75, 0xF5, 0xFF, 0x77, 0xFF])}]},
 }
+DSTAR = 0x2A                        # D-STAR: calibration, test signals, UR, station (docs/spec/debuglink.md 3.32)
+DSTAR_OP_CAL, DSTAR_OP_TEST, DSTAR_OP_UR, DSTAR_OP_STATION, DSTAR_OP_KNOB, DSTAR_OP_RESET = range(6)
+DSTAR_CAL = {"tx_1khz": 0, "tx_invert": 1, "rx_invert": 2, "tx_hpf": 3, "rx_hpf": 4}
+DSTAR_TESTS = {"off": 0, "tone": 1, "sweep": 2, "square": 3, "dots": 4, "silent": 5}
+DSTAR_UR = {"channel": 0, "cq": 1, "reply": 2, "link": 3, "unlink": 4, "echo": 5, "info": 6}
+DSTAR_STATION = {"my": 0, "suffix": 1, "msg": 2}
 CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4}
 CRASH_TOKEN = 0x48535243            # 'CRSH'
 WATCHDOG = 0x1D                     # the hardware watchdog's bench tests (CONFIG_WATCHDOG; docs/spec/debuglink.md 3.21)
 WDT_OP_CLEAR_GAP, WDT_OP_TEST, WDT_OP_LOAD = range(3)
 WDT_TESTS = {"starve": 1, "spin": 2, "irq-off": 3}
 WDT_TOKEN = 0x474F4457              # 'WDOG'
+LINK_HOLD = 0x29                    # hold the host port for this client (docs/spec/debuglink.md 3.31)
+MEM_OP_READ, MEM_OP_WRITE, MEM_OP_SET, MEM_OP_CLEAR, MEM_OP_ARM, MEM_OP_DISARM, MEM_OP_PIN = range(7)
+MEM_WRITE_OPS = {"write": MEM_OP_WRITE, "set": MEM_OP_SET, "clear": MEM_OP_CLEAR}
+MEM_PIN_ACTIONS = {"read": 0, "in": 1, "low": 2, "high": 3}
+MEM_PS_OUTPUT, MEM_PS_LEVEL, MEM_PS_LATCH = 1, 2, 4
+MEM_READ_MAX = 64
+MEM_KEY = 0x454B4F50                # 'POKE': sent only with --dangerous
 WDT_LEAVE = 0xFFFFFFFF              # load: keep RST_LOAD
 RX2 = 0x1E                          # the second receiver's SoC: info, update bridge, restart (docs/spec/debuglink.md 3.22)
-RX2_OP_INFO, RX2_OP_BRIDGE, RX2_OP_RESTART = range(3)
+RX2_OP_INFO, RX2_OP_BRIDGE, RX2_OP_RESTART, RX2_OP_FORWARD = range(4)
+RX2_FORWARD_WAIT_S = 1.5             # a forwarded request: the first SoC waits up to 1 s for the second's answer
 RX2_TOKEN = 0x47445242              # 'BRDG'
-RX2_FLAGS = {1: "present", 2: "up", 4: "bridge", 8: "restart"}
+RX2_FLAGS = {1: "present", 2: "up", 4: "bridge", 8: "restart", 16: "forward"}
+RX2_FORWARD_MAX = REQ_MAX - 2        # a forwarded command's payload: the first SoC's request cap less op and command
 IDDB = 0x1F                         # the DMR ID database: format, records, an ID looked up (docs/spec/debuglink.md 3.23)
 CHIP_REG = 0x20                     # an RF chip or SoC register read or written (docs/spec/debuglink.md 3.24)
+DETOUR = 0x27                       # temporary changes under a deadline (CONFIG_DEBUGLINK_DMRIP; debuglink.md 7.4)
+DMRIP = 0x28                        # the over-the-air transport: status, key (debuglink.md 7.5)
+SATELLITE = 0x26                    # selected satellite TLE records (CONFIG_SATELLITE_TLE; debuglink.md 3.30)
+UNUSED_COMMAND = 0x7E               # no command has it: for the tests of an unknown command
 T3 = 0x22                           # a Tier III trunked system: stage, select, leave (docs/spec/debuglink.md 3.26)
 T3_RESET, T3_SYSTEM, T3_CTRL, T3_CHAN, T3_TG, T3_SITE, T3_PLAN, T3_START, T3_STOP, T3_DEREG, T3_END, \
     T3_STATUS, T3_SDATA, T3_AUTH, T3_PS, T3_DIVERT, T3_ALS, T3_INTERRUPT, T3_SDPOLL, T3_POLL_REPLY, T3_LOAD, T3_SUPL, \
@@ -144,6 +186,8 @@ KIND_DMR_TRUNK = SYSTYPE_DMR_TRUNK = 1
 T3_TAG_NO_FALLBACK = 0x10                   # a trunked channel's tag: never fall back
 T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept a stun
 CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
+CHIP_MEM = 0xFE                     # and for peek, poke and pins (CONFIG_DEBUG_MEM; debuglink.md 3.24)
+REG_SETTLE_MS = 300                 # a detour's reg step after a radio step: the radio core's change applied first
 SNMP = 0x19                         # the SNMP agent (CONFIG_SNMP; docs/spec/debuglink.md 3.17, docs/spec/snmp.md)
 SNMP_OP_SET, SNMP_OP_COMMUNITY, SNMP_OP_TEST_TRAP = range(3)
 SNMP_FIELDS = {"flags": 0, "rf_manager": 1, "rf_gap_s": 2, "trap_port": 3}
@@ -196,14 +240,15 @@ SHOT_HDR = 28           # its reply bytes before the palette, status included
 ACTIONS = {"up": 1, "down": 2, "left": 3, "right": 4, "select": 5, "ok": 5, "green": 5, "back": 6, "exit": 6,
            "red": 6, "quick": 7, "star": 7, "context": 8, "hash": 8, "ptt": 19, "monitor": 20, "tt": 21,
            "talk_target": 21, "emergency": 22, "enc": 23, "user1": 24, "user2": 25, "user3": 26, "user4": 27,
-           "vfo_toggle": 37}
+           "vfo_toggle": 37, "split": 44}
 ACTIONS.update({str(d): 9 + d for d in range(10)})
 PRESS, LONG, REPEAT, DOWN, UP = range(5)
 
 VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "link", "features", "dmr_data",
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
-                 "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn"]
+                 "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power",
+                 "dmrip", "ysf", "dstar"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -228,8 +273,9 @@ OP_PA_KEYUP = 37
 OP_VFO_SFR = 38
 OP_P25 = 42
 OP_NXDN = 43
+OP_YSF = 44
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
-CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3}
+CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
 SFR_ROLES = {"off": 0, "user": 1, "user-erdm": 2, "rpt": 3, "rpt-erdm": 4}
 OP_PA_SWEEP = 39
@@ -252,7 +298,7 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "roam_probe": 23, "roam_check_s": 24, "roam_beacon_s": 25, "roam_beacon_len_s": 26, "roam_survey": 27,
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
-            "tones_off": 36, "gps": 37}
+            "tones_off": 36, "gps": 37, "brightness": 38}
 
 
 class DebugLinkError(Exception):
@@ -307,6 +353,15 @@ def find_network_radios():
     return find()
 
 
+def dmrip_module():
+    """The over-the-air transport (tools/rfoundry/rfoundry/dmrip.py)"""
+    pkg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry")
+    if pkg not in sys.path:
+        sys.path.insert(0, pkg)
+    from rfoundry import dmrip
+    return dmrip
+
+
 def low_latency(s):
     """A USB-serial cable's FTDI chip holds received bytes for its latency timer (16 ms) before passing them on; 1 ms
     halves a request's round trip on a radio linked by the programming cable. Linux only; elsewhere, and on ports
@@ -323,19 +378,21 @@ def find_ports():
     return sorted(p.device for p in list_ports.comports() if p.vid == VID and p.pid == PID)
 
 
-# The USB-serial bridges of radios' programming cables (FTDI, Prolific, WCH, Silicon Labs): a radio on one of them has
-# no USB ID of its own, so find_ports() can't see it
-CABLE_VIDS = (0x0403, 0x067B, 0x1A86, 0x10C4)
+# The USB-serial bridges of radios' programming cables (FTDI, Prolific, WCH, Silicon Labs, and RT Systems' FTDI cables
+# under their own id) plus AIOC (exact VID/PID under pid.codes): a radio on one of them has no USB ID of its own, so
+# find_ports() can't see it
+CABLE_VIDS = (0x0403, 0x067B, 0x1A86, 0x10C4, 0x2100)
+CABLE_IDS = ((0x1209, 0x7388),)
 
 
 def find_cables():
     if list_ports is None:
         return []
-    return sorted(p.device for p in list_ports.comports() if p.vid in CABLE_VIDS)
+    return sorted(p.device for p in list_ports.comports() if p.vid in CABLE_VIDS or (p.vid, p.pid) in CABLE_IDS)
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -410,14 +467,31 @@ class UdpPort:
 class DebugLink:
     """One open debug link. All methods raise DebugLinkError on an error status or a time-out."""
 
-    def __init__(self, port=None, timeout=1.0, s=None):
-        """s: an open port-like object (read, write, in_waiting, close) instead of opening one: tests."""
+    hold_session = False                # True: every link opened on a serial port holds it (LINK_HOLD)
+    hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
+    _held = False
+    _hold_t = 0.0
+
+    def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None):
+        """rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
+        (read, write, in_waiting, close) instead of opening one: tests. dmrip_key: the key (hex) for a dmrip: port"""
         self.timeout = timeout
+        self.rx2 = rx2
         self.seq = 0
         self.buf = bytearray()
         self.packed_shots = None                # packed screenshots: None until the firmware says
+        self.air = False
         if s is not None:
             self.port, self.s = str(port or "test"), s
+            return
+        if str(port or "").startswith("dmrip:"):    # dmrip:ID[@HOST[:PORT]]: over the air (debuglink.md 7)
+            m = dmrip_module()
+            try:
+                rid = m.parse_spec(port)[0]
+                self.s = m.DmripPort(port, m.load_key(rid, dmrip_key))
+            except m.DmripError as e:
+                raise DebugLinkError(str(e))
+            self.port, self.air = port, True
             return
         if serial is None and not str(port or "").startswith("udp:"):
             raise DebugLinkError("needs pyserial: pip install pyserial")
@@ -431,8 +505,34 @@ class DebugLink:
             except serial.SerialException as e:
                 raise DebugLinkError(f"can't open {self.port}: {e}")
             low_latency(self.s)
+        if self.hold_session and not self.port.startswith("udp:"):
+            self.hold(True)
+
+    def hold(self, on=True):
+        """Hold the host port for this client, or let go (LINK_HOLD, always the SoC on the cable), with hold_watch_s
+        as the link watch's limit. True if the radio did: a build without the command doesn't. Letting go is retried:
+        a hold left behind keeps the next protocol off the port."""
+        payload = bytes([1 if on else 0])
+        if on and self.hold_watch_s:
+            payload += struct.pack("<H", self.hold_watch_s)
+        ok = False
+        for _ in range(1 if on else 3):
+            try:
+                data = self._exchange(LINK_HOLD, payload, min(self.timeout, 0.5))
+            except (DebugLinkError, OSError):
+                continue
+            ok = bool(data) and data[0] == ST_OK
+            break
+        self._hold_t = time.monotonic()
+        if not on:
+            self._held = False
+        elif ok:
+            self._held = True
+        return ok
 
     def close(self):
+        if self._held:
+            self.hold(False)            # the port is another protocol's from here
         self.s.close()
 
     def __enter__(self):
@@ -468,37 +568,73 @@ class DebugLink:
                 return f[2], f[3], f[HDR:HDR + n]
         return None
 
+    def _exchange(self, cmd, payload, timeout):
+        """One request frame out, its answer's payload (status byte first) back. Raises on a time-out and on an
+        error frame."""
+        self.seq = (self.seq + 1) & 0xFF
+        seq = self.seq
+        try:
+            self.s.write(frame(cmd, seq, payload))
+        except Exception as e:
+            if not self.air:
+                raise
+            raise DebugLinkError(str(e))    # the transport's own: no answer, no key
+        deadline = time.monotonic() + timeout
+        while True:
+            r = self._read_frame(deadline)
+            if r is None:
+                raise DebugLinkError(f"no answer to command 0x{cmd:02X} within {timeout} s on {self.port} "
+                                     "(firmware without the debug link? another program has the port?)")
+            rcmd, rseq, data = r
+            if rseq != seq:
+                continue                # a late answer to an earlier request
+            if rcmd == CMD_ERROR:
+                st = data[0] if data else None
+                raise DebugLinkError(f"command 0x{cmd:02X}: {STATUS.get(st, st)}", st)
+            if rcmd == (cmd | 0x80):
+                return data
+
+    def _forward(self, cmd, payload, timeout):
+        """cmd sent to the second SoC through the first's RX2 FORWARD (debuglink.md 3.22): the second SoC's answer,
+        its own status first, with the first SoC's status taken off."""
+        if cmd == RX2:
+            raise DebugLinkError("RX2 can't be forwarded: the second SoC has no SoC behind it")
+        if len(payload) > RX2_FORWARD_MAX:
+            raise DebugLinkError(f"command 0x{cmd:02X}: a payload of {len(payload)} bytes can't be forwarded to the "
+                                 f"second SoC (at most {RX2_FORWARD_MAX})")
+        # The first SoC waits up to 1 s for the second's last reply part: our wait covers that and the cable
+        data = self._exchange(RX2, bytes([RX2_OP_FORWARD, cmd]) + bytes(payload), max(timeout, RX2_FORWARD_WAIT_S) + 1.0)
+        st = data[0] if data else None
+        if st == ST_BUSY:
+            return bytes([ST_BUSY])         # the first SoC is busy: request() retries as for any busy answer
+        if st == ST_UNAVAILABLE:
+            raise DebugLinkError(f"command 0x{cmd:02X}: the second SoC did not answer through the first (it is down, "
+                                 "missing, or took more than 1 s)", st)
+        if st != ST_OK:
+            raise DebugLinkError(f"RX2 FORWARD of command 0x{cmd:02X}: {STATUS.get(st, st)}", st, bytes(data[1:]))
+        if len(data) < 2:
+            raise DebugLinkError(f"RX2 FORWARD of command 0x{cmd:02X}: an empty answer from the second SoC")
+        return data[1:]
+
     def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0):
         """(status, data) of a command; retries a busy answer for up to busy_wait seconds. Raises on errors other
-        than busy after the wait."""
+        than busy after the wait. With self.rx2 set, the command goes to the second SoC (RX2 FORWARD)."""
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
+        if self._held and time.monotonic() - self._hold_t > 20.0:
+            self.hold(True)             # the radio may have restarted since
         end_busy = time.monotonic() + busy_wait
         while True:
-            self.seq = (self.seq + 1) & 0xFF
-            seq = self.seq
-            self.s.write(frame(cmd, seq, payload))
-            deadline = time.monotonic() + timeout
-            while True:
-                r = self._read_frame(deadline)
-                if r is None:
-                    raise DebugLinkError(f"no answer to command 0x{cmd:02X} within {timeout} s on {self.port} "
-                                         "(firmware without the debug link? another program has the port?)")
-                rcmd, rseq, data = r
-                if rseq != seq:
-                    continue                # a late answer to an earlier request
-                if rcmd == CMD_ERROR:
-                    st = data[0] if data else None
-                    raise DebugLinkError(f"command 0x{cmd:02X}: {STATUS.get(st, st)}", st)
-                if rcmd == (cmd | 0x80):
-                    break
+            data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)
             st = data[0] if data else None
             if st == ST_BUSY and time.monotonic() < end_busy:
                 time.sleep(0.03)
                 continue
             if st != ST_OK:
-                raise DebugLinkError(f"command 0x{cmd:02X}: {STATUS.get(st, st)}", st, bytes(data[1:]))
+                hint = " (over the air: reads and detours only, debuglink.md 7.3)" if self.air and st == ST_REFUSED else ""
+                raise DebugLinkError(f"command 0x{cmd:02X}{' (second SoC)' if self.rx2 else ''}: {STATUS.get(st, st)}{hint}",
+                                     st, bytes(data[1:]))
             return st, data[1:]
 
     # ── commands ──
@@ -688,6 +824,30 @@ class DebugLink:
         """HR_C7000: re-arm the watchdog with raw loads, then starve it (the bench measurement of its clock)."""
         self.request(WATCHDOG, struct.pack("<BIIII", WDT_OP_LOAD, hi, lo, rst, WDT_TOKEN))
 
+    def mem_read(self, addr, width=4, count=1):
+        """count values of width bytes from addr (aligned), as ints."""
+        _, r = self.request(CHIP_REG, struct.pack("<BBBIB", CHIP_MEM, MEM_OP_READ, width, addr, count))
+        return [int.from_bytes(r[i * width:(i + 1) * width], "little") for i in range(len(r) // width)]
+
+    def mem_arm(self):
+        """Allow writes and pin changes for the next minute (the radio refuses them otherwise)."""
+        self.request(CHIP_REG, struct.pack("<BBI", CHIP_MEM, MEM_OP_ARM, MEM_KEY))
+
+    def mem_disarm(self):
+        self.request(CHIP_REG, bytes([CHIP_MEM, MEM_OP_DISARM]))
+
+    def mem_write(self, addr, value, width=4, op="write"):
+        """Write value (op 'write'), or set or clear its bits, at addr; returns the value read back. Needs mem_arm()."""
+        req = struct.pack("<BBBII", CHIP_MEM, MEM_WRITE_OPS[op], width, addr, value & 0xFFFFFFFF)
+        _, r = self.request(CHIP_REG, req)
+        return struct.unpack_from("<I", r)[0]
+
+    def pin(self, pin, action="read"):
+        """A pin's state after the action ('read', or with mem_arm(): 'in', 'low', 'high'): dict output, level, latch."""
+        _, r = self.request(CHIP_REG, bytes([CHIP_MEM, MEM_OP_PIN, pin, MEM_PIN_ACTIONS[action]]))
+        return {"output": bool(r[0] & MEM_PS_OUTPUT), "level": int(bool(r[0] & MEM_PS_LEVEL)),
+                "latch": int(bool(r[0] & MEM_PS_LATCH))}
+
     def rx2_info(self):
         """The second receiver's SoC: a set of RX2_FLAGS names (empty on a radio with one SoC)."""
         flags = self.request(RX2, bytes([RX2_OP_INFO]))[1][0]
@@ -695,7 +855,8 @@ class DebugLink:
 
     def rx2_bridge(self):
         """Hand the cable to the second SoC: about 100 ms after the reply, the port carries its first stage's handshake
-        (stub/stubtool.py --board gd88b). The radio restarts once the host has been quiet for a while."""
+        (stub/stubtool.py --board <the second SoC's board>). The radio restarts once the host has been quiet for a
+        while."""
         self.request(RX2, struct.pack("<BI", RX2_OP_BRIDGE, RX2_TOKEN))
 
     def rx2_restart(self):
@@ -731,6 +892,33 @@ class DebugLink:
             if progress is not None:
                 progress(int(kv.get("image.done", "0")), int(kv.get("image.size", "0")))
         raise DebugLinkError("image hash: no end")
+
+    def dstar(self):
+        """The dstar view section as a dict (dstar.* keys; dstar.built=0 on a build without D-STAR)"""
+        return self.view(["dstar"])
+
+    def dstar_cal(self, field, value):
+        """A flat path calibration value (DSTAR_CAL names; -1 = the board's for the polarities and high-passes)"""
+        self.request(DSTAR, struct.pack("<BBi", DSTAR_OP_CAL, DSTAR_CAL[field], value))
+
+    def dstar_test(self, kind, hz=1000, level=100):
+        """The signal the next transmissions send in place of D-STAR (DSTAR_TESTS names); BUSY while on air"""
+        self.request(DSTAR, struct.pack("<BBHB", DSTAR_OP_TEST, DSTAR_TESTS[kind], hz, level))
+
+    def dstar_ur(self, mode, ref=""):
+        """UR for the next over or for now (DSTAR_UR names); ref: the reflector and module for link (REF030C)"""
+        self.request(DSTAR, bytes([DSTAR_OP_UR, DSTAR_UR[mode]]) + ref.encode("ascii")[:7])
+
+    def dstar_station(self, field, text):
+        """MY, the suffix or the message set on the radio (DSTAR_STATION names); "" = the codeplug's again"""
+        self.request(DSTAR, bytes([DSTAR_OP_STATION, DSTAR_STATION[field]]) + text.encode("ascii")[:20])
+
+    def dstar_knob(self, index, value):
+        """One of the board's flat path knobs, by its index in the view's dstar.knob.* keys"""
+        self.request(DSTAR, struct.pack("<BBi", DSTAR_OP_KNOB, index, value))
+
+    def dstar_reset(self):
+        self.request(DSTAR, bytes([DSTAR_OP_RESET]))
 
     def hwopt_set(self, option, choice):
         """Store a choice; raises DebugLinkError (status 7) when the board refuses it or the radio transmits."""
@@ -1052,6 +1240,52 @@ class DebugLink:
         ms, nxt = struct.unpack_from("<IB", r)
         return ms, nxt, parse_kv(r[5:].decode("ascii", "replace"))
 
+    def view_prefix(self, section, prefix="", limit=200):
+        """The keys of one section that start with prefix, a page of at most limit bytes at a time (3.7): small
+        replies, for the air"""
+        idx = VIEW_SECTIONS.index(section) if isinstance(section, str) else section
+        out, offset = {}, 0
+        while True:
+            _, r = self.request(GET_VIEW, bytes([idx]) + struct.pack("<HH", offset, limit) + prefix.encode())
+            kv = parse_kv(r[5:].decode("ascii", "replace"))
+            kv.pop("section", None)
+            more = kv.pop("more", None)
+            # truncated=1 among them when the radio's reply buffer cut the section. A build without paging
+            # (CONFIG_DEBUGLINK_DMRIP off) sends the whole section: the prefix is applied here too
+            out.update({k: v for k, v in kv.items() if k.startswith(prefix) or k == "truncated"})
+            if more is None:
+                return out
+            if int(more) <= offset:
+                raise DebugLinkError(f"GET_VIEW {section} {prefix!r}: no progress past offset {offset} "
+                                     f"(a line longer than the page)")
+            offset = int(more)
+
+    # ── over the air: the detour and the transport (CONFIG_DEBUGLINK_DMRIP, debuglink.md 7.4, 7.5) ──
+    def detour_run(self, seconds, items):
+        """items: (cmd, payload) pairs, cmd 0 a wait (payload: ms). Returns the deadline in seconds"""
+        _, r = self.request(DETOUR, dmrip_module().detour_run(seconds, items))
+        return struct.unpack_from("<H", r)[0]
+
+    def detour_extend(self, seconds):
+        self.request(DETOUR, struct.pack("<BH", 2, seconds))
+
+    def detour_return(self):
+        self.request(DETOUR, bytes([3]))
+
+    def detour_status(self):
+        _, r = self.request(DETOUR, bytes([4]))
+        return dmrip_module().decode_detour_status(r)
+
+    def dmrip_status(self):
+        _, r = self.request(DMRIP, bytes([0]))
+        port, key, session, rx, answered, bad = struct.unpack_from("<HBIIII", r)
+        return {"port": port, "key": {0: "none", 1: "uid", 2: "set"}.get(key, key), "session": bool(session),
+                "rx": rx, "answered": answered, "bad_auth": bad}
+
+    def dmrip_set_key(self, key):
+        """A 16-byte key, or 16 zero bytes for the chip UID's again (over the cable only)"""
+        self.request(DMRIP, bytes([1]) + bytes(key))
+
     def view(self, sections=None):
         """All sections (or the named ones) merged into one dict; 'section' keys dropped, 'ms' added."""
         out = {}
@@ -1340,7 +1574,7 @@ class DebugLink:
         self.radio(OP_VOLUME, bytes([VOLUME_KNOB if step == "knob" else int(step)]))
 
     def dmr_fields(self, mode=None, cc=None, ts=None):
-        """Mode ("fm" / "dmr" / "p25" / "nxdn"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
+        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
         are temporary changes, in the VFO the VFO's own settings (RADIO op 31). A mode the build lacks raises
         DebugLinkError "unavailable"."""
         m = 0xFF if mode is None else CHANNEL_MODES[mode]
@@ -1394,6 +1628,26 @@ class DebugLink:
                "emergency": v["nxdn.tx_emergency"] == "1"}
         cur.update(kw)
         self.nxdn_settings(**cur)
+
+    def ysf_settings(self, tx_dgid=0, rx_dgid=0, bench=None):
+        """The YSF DG-IDs (RADIO op 44; debuglink.md 3.8; RAM only, the ysf view section shows them): sent and heard,
+        0..99 each, rx_dgid 0 hears every DG-ID. bench: the soft modem's options off for an A/B (bit 0 equalizer,
+        bit 1 tone notch, bit 2 DCS remover), None to leave it. The callsign and the radio ID can't be set here (ysf.md 6)."""
+        if not (0 <= tx_dgid <= 99 and 0 <= rx_dgid <= 99) or (bench is not None and not 0 <= bench <= 7):
+            raise ValueError("ysf_settings: DG-IDs 0..99, bench 0..7")
+        args = struct.pack("<BB", tx_dgid, rx_dgid) + (b"" if bench is None else struct.pack("<B", bench))
+        self.radio(OP_YSF, args)
+
+    def ysf_settings_update(self, **kw):
+        """ysf_settings with the DG-IDs in force (the ysf view section) changed only where kw says. In force means
+        ysf.run.*, not the RAM ones (ysf.tx_dgid): the keypad, the Rooms page and a channel set the DG-IDs without op
+        44, and a bench switch alone (tone=off) reset them to the RAM's 0/0 (#999)."""
+        v = self.view(["ysf"])
+        if v.get("ysf.built") != "1":
+            raise DebugLinkError("unavailable")
+        cur = {"tx_dgid": int(v["ysf.run.tx_dgid"]), "rx_dgid": int(v["ysf.run.rx_dgid"])}
+        cur.update(kw)
+        self.ysf_settings(**cur)
 
     def vfo_sfr(self, role, inbound_ts=1, framing=0, hang=0):
         """The VFO's SFR role (RADIO op 38; sfr.md 4), saved with the VFO: role a SFR_ROLES name or 0..4, the inbound
@@ -1459,16 +1713,17 @@ class DebugLink:
     def tx_drive(self, drive=0):
         """The PA drive of the next transmission (RADIO op 36; power calibration), in the board's own units, in place of
         its power level's; it lasts until that transmission ends. 0: the level's again. Set it before key-up. The core
-        view's tx_drive lists each level's drive. Raises DebugLinkError over the board's limit or without the hook."""
+        view's tx_drive (power section) lists each level's drive. Raises DebugLinkError over the board's limit or without the hook."""
         self.radio(OP_TX_DRIVE, struct.pack("<H", int(drive)))
 
     def pa_keyup(self, dead_pm=None, knee_us=None, slope_us=None, window_us=None, settle_us=None, pa_us=None,
-                 ease_pm=0):
+                 ease_pm=0, lift_pm=0):
         """The DMR PA key-up constants (RADIO op 37; docs/spec/pa-keyup.md), RAM only, from the next key-up: the dead
         zone (1/1000 of the calibration's anchor drive), the knee and the slope (us), the window (the earliest start
         before the first symbol), the boost's end before it (settle), the PA's point and the fastest approach (ease_pm,
-        1/1000 of the anchor over the dead zone; 0: no limit, and then not sent: an older firmware takes six). No arguments: the board's
-        again. The core view shows them (pa_keyup), the board's limits (pa_keyup.limits: the earliest point in us and
+        1/1000 of the anchor over the dead zone; 0: no limit, and then not sent: an older firmware takes six) and a
+        boost's least drive (lift_pm, 1/1000 of the anchor; 0: none, and then not sent). No arguments: the board's
+        again. The power view section shows them (pa_keyup), the board's limits (pa_keyup.limits: the earliest point in us and
         the highest drive) and the last key-up (pa_keyup.last: boost, drive, the boost's, PA's and drive's points in
         us, then the top drive and the anchor it was planned against). Raises DebugLinkError out of range or on a
         radio without it."""
@@ -1478,7 +1733,7 @@ class DebugLink:
             return
         if any(x is None for x in v):
             raise ValueError("pa_keyup: the six values, or none")
-        v = v + (ease_pm,) if ease_pm else v
+        v = v + (ease_pm, lift_pm) if lift_pm else v + (ease_pm,) if ease_pm else v
         self.radio(OP_PA_KEYUP, struct.pack(f"<{len(v)}H", *(int(x) for x in v)))
 
     def pa_sweep(self, start, step, count, on_ms, off_ms, ceiling=100, mark_ms=0):
@@ -1496,7 +1751,8 @@ class DebugLink:
     def pa_keyrun(self, drives, key_ms, gap_ms, constants=None, reattach=False, restart=False):
         """One PA key run (RADIO op 40; docs/spec/pa-keyup.md 7): the radio keys DMR on its channel once per drive, for
         key_ms each with gap_ms between, by itself: the link is quiet until it is done, for a radio whose own RF upsets
-        its USB link. constants: the seven key-up constants set first (as pa_keyup), or None to keep the ones it has.
+        its USB link. constants: the key-up constants set first (as pa_keyup: six to eight; an eighth, lift_pm, only
+        when not 0), or None to keep the ones it has.
         reattach: after the reply the radio's USB port leaves the bus and comes back (what a replug does), for a host
         that gave up on the port while the radio transmitted; the link is then closed here, and the caller opens it
         again and reads pa_keyrun.last itself. restart: the radio restarts after the reply instead (a USB controller
@@ -1506,11 +1762,14 @@ class DebugLink:
         drives = [int(d) for d in drives]
         if not drives or len(drives) > (PA_KEYRUN_MAX if constants is not None else 28):
             raise ValueError(f"pa_keyrun: 1..{PA_KEYRUN_MAX} drives with the constants, 28 without")
-        flags = (1 if constants is not None else 0) | (2 if reattach else 0) | (4 if restart else 0)
+        c = [int(x) for x in constants] + [0] * (8 - len(constants)) if constants is not None else None
+        lift = c is not None and c[7] != 0
+        if lift and len(drives) > PA_KEYRUN_MAX - 1:
+            raise ValueError(f"pa_keyrun: 1..{PA_KEYRUN_MAX - 1} drives with a lift")
+        flags = (1 if c is not None else 0) | (2 if reattach else 0) | (4 if restart else 0) | (8 if lift else 0)
         args = struct.pack("<HHBB", int(key_ms), int(gap_ms), flags, len(drives))
-        if constants is not None:
-            c = [int(x) for x in constants] + [0] * (7 - len(constants))
-            args += struct.pack("<7H", *c[:7])
+        if c is not None:
+            args += struct.pack("<7H", *c[:7]) + (struct.pack("<H", c[7]) if lift else b"")
         args += struct.pack(f"<{len(drives)}H", *drives)
         run_s = len(drives) * (key_ms + gap_ms + 1000) / 1000.0
         self.request(RADIO, bytes([OP_PA_KEYRUN]) + args, timeout=self.timeout + run_s)
@@ -1921,9 +2180,138 @@ def cmd_volume(link, a):
             raise
         time.sleep(0.3)         # the radio core applies it on its next poll
     v = link.view(["features"])
-    for k in ("volume.src", "volume.step", "volume.max", "volume.override", "volume.sent", "volume.soft"):
+    for k in ("volume.src", "volume.step", "volume.max", "volume.override", "volume.sent", "volume.soft",
+              "volume.knob"):
         if k in v:
             print(f"{k}={v[k]}")
+    return 0
+
+
+class ItemRecorder(DebugLink):
+    """Runs a radio command's code against nothing, keeping the requests it makes: a detour's items"""
+
+    def __init__(self):
+        super().__init__("items", s=object())
+        self.items = []
+
+    def request(self, cmd, payload=b"", timeout=None, busy_wait=2.0):
+        if cmd not in (RADIO, PTT, CHIP_REG, AUDIO_PROBE):
+            raise DebugLinkError(f"command 0x{cmd:02X} can't be a detour step (only RADIO, PTT, CHIP_REG, AUDIO_PROBE "
+                                 "and waits)")
+        self.items.append((cmd, bytes(payload)))
+        return ST_OK, bytes(64)
+
+
+def detour_steps(steps):
+    """A detour's items from the command line: "radio OP ARG...", "wait MS", "ptt S" (key S seconds, then release),
+    "reg CHIP REG VALUE [PAGE]" (an RF chip register written in the detour's mode, never the SoC's). A reg step right
+    after a radio step waits REG_SETTLE_MS first: the radio core applies a radio step later, and entering the mode
+    would overwrite the register"""
+    rec = ItemRecorder()
+    last = None
+    for step in steps:
+        w = step.split()
+        if not w:
+            continue
+        if w[0] == "reg" and last == "radio":
+            rec.items.append((0, REG_SETTLE_MS))
+        last = w[0]
+        if w[0] == "wait" and len(w) == 2:
+            rec.items.append((0, int(w[1])))
+        elif w[0] == "ptt" and len(w) == 2:
+            ms = round(float(w[1]) * 1000)
+            if not 0 < ms <= INJECT_MAX_S * 1000:
+                raise DebugLinkError(f"detour step {step!r}: 0 < S <= {INJECT_MAX_S:g}")
+            rec.ptt(True, min(ms + 300, 10000))
+            rec.items.append((0, ms))
+            rec.ptt(False, 0)
+        elif w[0] == "radio" and w[1:2] == ["power"]:
+            # The radio's level can't be read while the items are recorded: a step, which the radio wraps
+            if len(w) != 3 or w[2][:1] not in "+-" or not w[2][1:].isdigit():
+                raise DebugLinkError(f"detour step {step!r}: \"radio power +N\" or \"radio power -N\"")
+            rec.power_step(int(w[2]))
+        elif w[0] == "radio" and len(w) >= 2:
+            cmd_radio(rec, argparse.Namespace(op=w[1], args=w[2:]))
+        elif w[0] == "reg" and len(w) in (4, 5):
+            if int(w[1], 0) == CHIP_SOC:
+                raise DebugLinkError(f"detour step {step!r}: the SoC's registers aren't taken in a detour")
+            rec.chip_reg(int(w[1], 0), int(w[2], 0), int(w[3], 0), int(w[4], 0) if len(w) == 5 else 0)
+        else:
+            raise DebugLinkError(f"detour step {step!r}: \"radio OP ARG...\", \"wait MS\", \"ptt S\" or "
+                                 "\"reg CHIP REG VALUE [PAGE]\"")
+    return rec.items
+
+
+def detour_status_until(link, until):
+    """DETOUR STATUS, asked again until the monotonic time until: over the air the radio doesn't hear the request
+    while a detour has it off the channel"""
+    while True:
+        try:
+            return link.detour_status()
+        except DebugLinkError:
+            if time.monotonic() >= until:
+                raise
+
+
+def cmd_detour(link, a):
+    s = 0
+    if a.op == "run":
+        if len(a.args) < 1:
+            raise DebugLinkError("detour run SECONDS STEP...")
+        s = link.detour_run(int(a.args[0]), detour_steps(a.args[1:]))
+        print(f"detour: back in {s} s at the latest")
+        if link.air and not a.wait:
+            return 0    # the radio may be off the channel now: `detour status` reads the summary once it is back
+    elif a.op == "extend":
+        link.detour_extend(int(a.args[0]))
+        s = int(a.args[0])
+    elif a.op == "return":
+        link.detour_return()
+    # Over the air: until the deadline, the backstop and a margin (the longest detour when the deadline is unknown)
+    until = time.monotonic() + (s or 300) + 10 + 30 if link.air else 0
+    st = detour_status_until(link, until)
+    while a.wait and st["phase"] != "idle":
+        time.sleep(1.0)
+        st = detour_status_until(link, until)
+    for k, v in st.items():
+        if isinstance(v, dict):
+            for k2, v2 in v.items():
+                print(f"{k}.{k2}={v2}")
+        else:
+            print(f"{k}={v}")
+    return 0 if st["failed_item"] == 0 else 1
+
+
+def cmd_dmrip(link, a):
+    m = dmrip_module()
+    if a.op == "status":
+        for k, v in link.dmrip_status().items():
+            print(f"dmrip.{k}={v}")
+    elif a.op == "learn":
+        if link.air:
+            raise DebugLinkError("dmrip learn reads the radio over the cable")
+        v = link.view(["dmrip"])
+        if v.get("dmrip.built") != "1":
+            raise DebugLinkError("this firmware has no over-the-air debug link (CONFIG_DEBUGLINK_DMRIP)")
+        rid = int(v.get("dmrip.id", "0"))
+        if not rid:
+            raise DebugLinkError("the radio has no DMR ID for the air yet")
+        if v.get("dmrip.key") != "uid":
+            raise DebugLinkError(f"the radio's key is {v.get('dmrip.key')}: give it with --dmrip-key instead")
+        c = link.chip()
+        uid = b"".join(struct.pack("<I", u) for u in c["uid"])
+        print(f"DMR ID {rid}: key kept in {m.save_key(rid, m.kdf(uid))}")
+    elif a.op == "key":
+        if not a.args:
+            raise DebugLinkError("dmrip key HEX|uid")
+        if a.args[0] == "uid":
+            link.dmrip_set_key(bytes(16))
+        else:
+            k = bytes.fromhex(a.args[0])
+            if len(k) != 16 or k == bytes(16):
+                raise DebugLinkError("a key is 32 hex digits, not all zero")
+            link.dmrip_set_key(k)
+        print("key set (until the radio restarts)")
     return 0
 
 
@@ -1989,7 +2377,7 @@ def cmd_radio(link, a):
         link.vibrate(args[0] if args else "message")
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
-    elif op == "mode":                # mode fm|dmr|p25|nxdn (the VFO's own in the VFO, else temporary)
+    elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf (the VFO's own in the VFO, else temporary)
         if not args or args[0] not in CHANNEL_MODES:
             raise SystemExit("mode " + "|".join(CHANNEL_MODES))
         link.dmr_fields(mode=args[0])
@@ -2030,6 +2418,21 @@ def cmd_radio(link, a):
             else:
                 raise SystemExit(usage)
         link.nxdn_settings_update(**kw)
+    elif op == "ysf":                 # ysf [dgid=N] [tx_dgid=N] [rx_dgid=N]
+        kw = {}
+        for a in args:
+            k, _, val = a.partition("=")
+            if k == "dgid":
+                kw["tx_dgid"] = kw["rx_dgid"] = int(val, 0)
+            elif k in ("tx_dgid", "rx_dgid"):
+                kw[k] = int(val, 0)
+            elif k in ("eq", "tone", "dcs") and val in ("on", "off"):
+                bit = {"eq": 1, "tone": 2, "dcs": 4}[k]
+                kw.setdefault("bench", 0)
+                kw["bench"] = (kw["bench"] | bit) if val == "off" else (kw["bench"] & ~bit)
+            else:
+                raise SystemExit("ysf [dgid=N] [tx_dgid=N] [rx_dgid=N] [eq=on|off] [tone=on|off] [dcs=on|off]")
+        link.ysf_settings_update(**kw)
     elif op == "cc":                  # cc 0..15
         link.dmr_fields(cc=num(0))
     elif op == "ts":                  # ts 1|2
@@ -2062,8 +2465,8 @@ def cmd_radio(link, a):
     elif op == "pa-sweep":            # pa-sweep START STEP COUNT ON_MS OFF_MS [CEILING_PCT] [MARK_MS] (keys FM itself)
         runs = link.pa_sweep_grid(*[num(i) for i in range(len(args))])
         print("points", sum(n for _, n in runs), "sweeps", " ".join(f"{d}:{n}" for d, n in runs))
-    elif op == "pa-keyup":            # pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM]|default (RAM only)
-        link.pa_keyup(*([] if args[:1] in ([], ["default"]) else [num(i) for i in range(7 if len(args) > 6 else 6)]))
+    elif op == "pa-keyup":            # pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM [LIFT_PM]]|default (RAM only)
+        link.pa_keyup(*([] if args[:1] in ([], ["default"]) else [num(i) for i in range(min(max(len(args), 6), 8))]))
     elif op == "set":                 # set NAME VALUE
         link.setting(args[0], num(1))
     elif op == "usb":                 # usb network|serial
@@ -2334,7 +2737,7 @@ def cmd_dump(link, a):
         f.write(data)
     import hashlib
     print(f"{out}: {len(data)} bytes from 0x{addr:08X}, sha256 {hashlib.sha256(data).hexdigest()}")
-    if addr < 0x0800C000 and addr >= 0x08000000:
+    if family in (None, CHIP_STM32F4) and addr < 0x0800C000 and addr >= 0x08000000:
         print("note: this holds the proprietary stock bootloader: never commit or publish it")
     return 0
 
@@ -2583,6 +2986,56 @@ def watchdog_poll(link, limit_s=120.0):
     return 0
 
 
+def pin_index(text):
+    """A pin by the platform's index, or PTA0-PTC31 as the HR_C7000 numbers them (bank * 32 + bit)."""
+    t = text.upper()
+    if len(t) >= 4 and t.startswith("PT") and t[2] in "ABC" and t[3:].isdigit() and int(t[3:]) < 32:
+        return "ABC".index(t[2]) * 32 + int(t[3:])
+    return int(text, 0)
+
+
+def cmd_mem(link, a):
+    width = a.width
+    addr = int(a.addr, 0)
+    if addr % width:
+        print(f"0x{addr:08X} is not a multiple of the width {width}", file=sys.stderr)
+        return 2
+    if a.op == "read":
+        n = int(a.value, 0) if a.value else 1
+        if not 1 <= n <= MEM_READ_MAX:
+            print(f"N must be 1..{MEM_READ_MAX}", file=sys.stderr)
+            return 2
+        if a.dangerous:
+            link.mem_arm()      # outside READ_MEM's windows a read needs the key too
+        vals = link.mem_read(addr, width, n)
+        per = 16 // width
+        for i in range(0, len(vals), per):
+            print(f"{addr + i * width:08X}: " + " ".join(f"{v:0{2 * width}X}" for v in vals[i:i + per]))
+        return 0
+    if not a.dangerous:
+        print(f"mem {a.op} changes the radio's memory or registers: add --dangerous to send the key", file=sys.stderr)
+        return 2
+    if a.value is None:
+        print(f"mem {a.op} ADDR VALUE", file=sys.stderr)
+        return 2
+    link.mem_arm()
+    back = link.mem_write(addr, int(a.value, 0), width, a.op)
+    print(f"{addr:08X} {a.op} 0x{int(a.value, 0):X}: reads 0x{back:0{2 * width}X}")
+    return 0
+
+
+def cmd_pin(link, a):
+    p = pin_index(a.pin)
+    if a.action != "read":
+        if not a.dangerous:
+            print(f"pin {a.action} changes a pin: add --dangerous to send the key", file=sys.stderr)
+            return 2
+        link.mem_arm()
+    s = link.pin(p, a.action)
+    print(f"pin {a.pin} ({p}): {'output' if s['output'] else 'input'}, level {s['level']}, latch {s['latch']}")
+    return 0
+
+
 def cmd_watchdog(link, a):
     if a.op == "clear-gap":
         link.watchdog_clear_gap()
@@ -2609,6 +3062,44 @@ def cmd_watchdog(link, a):
         for k, v in link.view(["watchdog"]).items():
             if k.startswith("watchdog."):
                 print(f"{k}={v}")
+
+
+def cmd_dstar(link, a):
+    args = a.args
+    if a.op == "view":
+        for k, v in link.dstar().items():
+            if k.startswith("dstar."):
+                print(f"{k}={v}")
+    elif a.op == "cal":
+        if len(args) != 2 or args[0] not in DSTAR_CAL:
+            print(f"dstar cal: FIELD VALUE, FIELD one of {', '.join(DSTAR_CAL)} (-1: the board's)", file=sys.stderr)
+            return 2
+        link.dstar_cal(args[0], int(args[1], 0))
+    elif a.op == "test":
+        if not args or args[0] not in DSTAR_TESTS:
+            print(f"dstar test: KIND [HZ [LEVEL%]], KIND one of {', '.join(DSTAR_TESTS)}", file=sys.stderr)
+            return 2
+        link.dstar_test(args[0], int(args[1]) if len(args) > 1 else 1000, int(args[2]) if len(args) > 2 else 100)
+    elif a.op == "ur":
+        if not args or args[0] not in DSTAR_UR:
+            print(f"dstar ur: MODE [REFLECTOR+MODULE], MODE one of {', '.join(DSTAR_UR)}", file=sys.stderr)
+            return 2
+        link.dstar_ur(args[0], args[1] if len(args) > 1 else "")
+    elif a.op == "station":
+        if not args or args[0] not in DSTAR_STATION:
+            print(f"dstar station: FIELD [TEXT], FIELD one of {', '.join(DSTAR_STATION)}", file=sys.stderr)
+            return 2
+        link.dstar_station(args[0], " ".join(args[1:]))
+    elif a.op == "knob":
+        kv = link.dstar()
+        names = [k[len("dstar.knob."):] for k in kv if k.startswith("dstar.knob.")]
+        if len(args) != 2 or args[0] not in names:
+            print(f"dstar knob: NAME VALUE, NAME one of {', '.join(names) or '(none on this board)'}", file=sys.stderr)
+            return 2
+        link.dstar_knob(names.index(args[0]), int(args[1], 0))
+    elif a.op == "reset":
+        link.dstar_reset()
+    return 0
 
 
 def cmd_hwopt(link, a):
@@ -2750,9 +3241,17 @@ def cmd_air(link, a):
 
 
 def cmd_reboot(link, a):
-    c = link.chip()
-    print_chip(c)
     mode = REBOOT_ROM_DFU if a.rom_dfu else REBOOT_NORMAL
+    try:
+        c = link.chip()
+    except DebugLinkError as e:
+        # a SoC without a chip UID may not answer INFO_CHIP: a plain restart then takes RX2_TOKEN (rx2_dl.c)
+        if mode == REBOOT_ROM_DFU or e.status != ST_UNAVAILABLE:
+            raise
+        print("no chip info (INFO_CHIP unavailable): restarting with the second SoC's token", file=sys.stderr)
+        c = {"family": None, "token": RX2_TOKEN}
+    else:
+        print_chip(c)
     if mode == REBOOT_ROM_DFU and (c["family"] != CHIP_STM32F4 or c["rdp"] != 0):
         print("rfoundry_debug: refusing ROM DFU: not an STM32F4 at RDP level 0", file=sys.stderr)
         return 1
@@ -2769,6 +3268,118 @@ def cmd_reboot(link, a):
     else:
         print("rebooting")
     return 0
+
+
+class _FakeLink:
+    """The self-test's radio: takes request frames, answers each with the next queued reply payload (status first)."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.sent = []
+        self.out = bytearray()
+
+    @property
+    def in_waiting(self):
+        return len(self.out)
+
+    def read(self, n=1):
+        r = bytes(self.out[:n])
+        del self.out[:n]
+        return r
+
+    def write(self, b):
+        b = bytes(b)
+        self.sent.append(b)
+        if self.replies:
+            body = bytes([b[2] | 0x80, b[3]]) + struct.pack("<H", len(self.replies[0])) + self.replies.pop(0)
+            self.out += bytes([SOF1, SOF2]) + body + struct.pack("<H", crc16(body))
+        return len(b)
+
+    def close(self):
+        pass
+
+
+def self_test_rx2():
+    """The request layer against a fake port, no radio: RX2 FORWARD wrapping and unwrapping."""
+    import binascii
+    import contextlib
+    import io
+    fails = []
+
+    def check(c, what):
+        print(("ok   " if c else "FAIL ") + what)
+        if not c:
+            fails.append(what)
+
+    def expect(cmd, seq, payload):
+        # an independent CRC-16/CCITT-FALSE (binascii's XMODEM CRC from 0xFFFF) over cmd..payload end
+        body = bytes([cmd, seq, len(payload) & 0xFF, len(payload) >> 8]) + bytes(payload)
+        return bytes([0xA5, 0x5A]) + body + binascii.crc_hqx(body, 0xFFFF).to_bytes(2, "little")
+
+    check(crc16(b"123456789") == 0x29B1, "CRC-16/CCITT-FALSE check value")
+    # a plain request: unchanged
+    f = _FakeLink([b"\x00board=X\n"])
+    link = DebugLink(s=f)
+    check(link.version() == {"board": "X"} and f.sent == [expect(VERSION, 1, b"")], "a plain VERSION frame")
+    # VERSION through FORWARD: RX2 [3, VERSION] out; A's status, then B's status and its payload back
+    f = _FakeLink([b"\x00\x00board=B\ngit=abc\n"])
+    link = DebugLink(s=f, rx2=True)
+    check(link.version() == {"board": "B", "git": "abc"}, "forwarded VERSION unwrapped (both statuses off)")
+    check(f.sent == [expect(RX2, 1, bytes([3, VERSION]))], "forwarded VERSION frame: " + f.sent[0].hex(" "))
+    # READ_MEM with its payload: the command's payload follows the command byte
+    f = _FakeLink([b"\x00\x00" + struct.pack("<I", 0x0300C000) + bytes([0x2C, 0x11, 0x01, 0xC0])])
+    link = DebugLink(s=f, rx2=True)
+    check(link.read_mem(0x0300C000, 4) == bytes([0x2C, 0x11, 0x01, 0xC0]), "forwarded READ_MEM data")
+    check(f.sent == [expect(RX2, 1, bytes([3, READ_MEM]) + struct.pack("<IH", 0x0300C000, 4))],
+          "forwarded READ_MEM frame: " + f.sent[0].hex(" "))
+    # the largest inner payload: 62 bytes, the outer one 64; one more is refused before anything is sent
+    f = _FakeLink([b"\x00\x00" + bytes(range(62))])
+    link = DebugLink(s=f, rx2=True)
+    link.ping(bytes(range(62)))
+    check(f.sent == [expect(RX2, 1, bytes([3, PING]) + bytes(range(62)))], "forwarded PING of 62 bytes")
+    f = _FakeLink([])
+    try:
+        DebugLink(s=f, rx2=True).ping(bytes(63))
+        check(False, "a 63-byte forwarded payload refused")
+    except DebugLinkError as e:
+        check("at most 62" in str(e) and not f.sent, f"a 63-byte forwarded payload refused: {e}")
+    # the longest answer: B's 1023 bytes (status first) plus A's status, one frame of 1024
+    f = _FakeLink([b"\x00\x00" + struct.pack("<IB", 0, 0) + b"x" * 1017])
+    link = DebugLink(s=f, rx2=True)
+    check(len(link.request(GET_LOG)[1]) == 1022, "a 1024-byte FORWARD answer read")
+    # the first SoC answers UNAVAILABLE: B down or silent
+    link = DebugLink(s=_FakeLink([b"\x04"]), rx2=True)
+    try:
+        link.version()
+        check(False, "UNAVAILABLE raises")
+    except DebugLinkError as e:
+        check(e.status == ST_UNAVAILABLE and "did not answer through the first" in str(e), f"UNAVAILABLE: {e}")
+    # B's own error status
+    link = DebugLink(s=_FakeLink([b"\x00\x01"]), rx2=True)
+    try:
+        link.screenshot_raw()
+        check(False, "B's error status raises")
+    except DebugLinkError as e:
+        check(e.status == 1 and "second SoC" in str(e), f"B's status: {e}")
+    # busy from A, then from B, then the answer: retried
+    f = _FakeLink([b"\x03", b"\x00\x03", b"\x00\x00\x00\x00\x00\x00"])
+    link = DebugLink(s=f, rx2=True)
+    check(link.reset() == 0 and len(f.sent) == 3, "busy answers retried")
+    # nothing nested
+    link = DebugLink(s=_FakeLink([]), rx2=True)
+    try:
+        link.rx2_info()
+        check(False, "RX2 through FORWARD refused")
+    except DebugLinkError as e:
+        check("can't be forwarded" in str(e) and not link.s.sent, "RX2 through FORWARD refused before sending")
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            main(["--rx2", "rx2", "info"])
+        check(False, "--rx2 rx2 refused")
+    except SystemExit as e:
+        check(e.code == 2, "--rx2 rx2 refused by the command line")
+    print(f"rfoundry_debug RX2 self-test {'PASSED' if not fails else 'FAILED'} ({len(fails)} failures)")
+    return not fails
 
 
 def self_test():
@@ -2862,6 +3473,7 @@ def self_test():
           not mem_allowed(0x14030000, 4, CHIP_HRC7000) and not mem_allowed(0x00010000, 4, CHIP_STM32F4) and
           mem_allowed(0xE000ED00, 4, CHIP_STM32F4) and not mem_allowed(0xE000ED02, 2, CHIP_STM32F4),
           "READ_MEM windows by family")
+    ok = self_test_rx2() and ok
     # Restart and write commands never guess between radios: a serial cable may carry one too
     saved = (find_ports, find_cables, find_network_radios, os.environ.pop("RFOUNDRY_PORT", None))
     g = globals()
@@ -2896,6 +3508,29 @@ def self_test():
         g["find_ports"], g["find_cables"], g["find_network_radios"] = saved[:3]
         if saved[3] is not None:
             os.environ["RFOUNDRY_PORT"] = saved[3]
+
+    # A detour's steps (debuglink.md 7.4): the RADIO and PTT requests the radio command would make, and waits
+    items = detour_steps(["radio freq 461.0875", "wait 500", "ptt 2"])
+    check(items == [(RADIO, bytes([5]) + struct.pack("<I", 461087500)), (0, 500), (PTT, struct.pack("<BH", 1, 2300)),
+                    (0, 2000), (PTT, struct.pack("<BH", 0, 0))], "detour steps: frequency, wait, PTT for 2 s")
+    try:
+        detour_steps(["reg 0 1"])
+        refused = False
+    except DebugLinkError:
+        refused = True
+    check(refused, "detour steps: radio, wait, ptt and a full reg step only")
+    check(detour_steps(["reg 1 0x41 0x30 2"]) == [(CHIP_REG, bytes([1, 2, 0x41]) + struct.pack("<I", 0x30))],
+          "detour steps: an RF chip register write")
+    check(detour_steps(["radio freq 461.0875", "reg 1 0x41 0x30"]) ==
+          [(RADIO, bytes([5]) + struct.pack("<I", 461087500)), (0, REG_SETTLE_MS),
+           (CHIP_REG, bytes([1, 0, 0x41]) + struct.pack("<I", 0x30))], "detour steps: reg waits after a radio step")
+    try:
+        detour_steps(["reg 0xFF 0x40 1"])
+        refused = False
+    except DebugLinkError:
+        refused = True
+    check(refused, "detour steps: no SoC register")
+    check(detour_steps(["radio power -2"]) == [(RADIO, bytes([OP_POWER, 0xFE]))], "detour steps: a power step")
     print("rfoundry_debug self-test:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 
@@ -2906,6 +3541,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", help="serial port (default: the radio with USB ID 1FC9:0094, or $RFOUNDRY_PORT)")
     ap.add_argument("--timeout", type=float, default=1.0, help="seconds to wait for each answer")
+    ap.add_argument("--rx2", action="store_true", help="send every request to the second SoC of a radio with two, "
+                    "through the first (RX2 FORWARD, docs/spec/debuglink.md 3.22): --rx2 version, --rx2 log, ...")
+    ap.add_argument("--dangerous", action="store_true", help="allow mem write|set|clear, mem read outside READ_MEM's "
+                    "windows and pin in|low|high: sends the radio the key that arms them (they can switch on a transmitter or damage the hardware)")
+    ap.add_argument("--dmrip-key", help="the key (32 hex digits) for a dmrip: port; default $RFOUNDRY_DMRIP_KEY or "
+                    "the key file `dmrip learn` fills")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("ping")
     sub.add_parser("version")
@@ -2914,6 +3555,7 @@ def main(argv=None):
     p.add_argument("--raw", action="store_true", help="the lines only")
     p = sub.add_parser("view")
     p.add_argument("--section", choices=VIEW_SECTIONS, action="append")
+    p.add_argument("--prefix", help="only the keys that start with this, paged (one --section)")
     p.add_argument("--json", action="store_true")
     sub.add_parser("reset")
     p = sub.add_parser("screenshot")
@@ -2934,6 +3576,11 @@ def main(argv=None):
     sub.add_parser("wake")
     p = sub.add_parser("ptt")
     p.add_argument("--seconds", type=float, required=True)
+    p = sub.add_parser("dstar", help="D-STAR: view, flat path calibration, test signals, UR, station, board knobs "
+                       "(docs/spec/debuglink.md 3.26, docs/testing/dstar-bench.md)")
+    p.add_argument("op", choices=["view", "cal", "test", "ur", "station", "knob", "reset"])
+    p.add_argument("args", nargs="*", help="cal: FIELD VALUE; test: KIND [HZ [LEVEL%%]]; ur: MODE [REFLECTOR+MODULE]; "
+                   "station: FIELD [TEXT]; knob: NAME VALUE")
     p = sub.add_parser("aprs", help="APRS: send now, status, message, test call, settings, NMEA (docs/spec/aprs.md)")
     p.add_argument("op", choices=["send", "status", "msg", "call", "set", "nmea"])
     p.add_argument("args", nargs="*", help="status: TEXT; msg: CALL TEXT; call: [CALLSIGN]; set: FIELD VALUE "
@@ -2952,7 +3599,8 @@ def main(argv=None):
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
                                   "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
-                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn"])
+                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
+                                  "roam"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",
@@ -2985,6 +3633,15 @@ def main(argv=None):
                        "(docs/spec/watchdog.md)")
     p.add_argument("op", nargs="?", default="show", choices=["show", "clear-gap", "test", "load"])
     p.add_argument("args", nargs="*")
+    p = sub.add_parser("mem", help="peek and poke: read (outside READ_MEM's windows with --dangerous), or with --dangerous "
+                       "write|set|clear (docs/spec/debuglink.md 3.24)")
+    p.add_argument("op", choices=["read", "write", "set", "clear"])
+    p.add_argument("addr")
+    p.add_argument("value", nargs="?", help="read: how many values (default 1); write, set, clear: the value or bits")
+    p.add_argument("-w", "--width", type=int, choices=[1, 2, 4], default=4)
+    p = sub.add_parser("pin", help="a pin's direction and level; with --dangerous: in, low or high")
+    p.add_argument("pin", help="the platform's index, or PTA0-PTC31 (HR_C7000)")
+    p.add_argument("action", nargs="?", default="read", choices=list(MEM_PIN_ACTIONS))
     p = sub.add_parser("rx2", help="the second receiver's SoC: info, restart (the update bridge is stubtool's, "
                        "docs/spec/debuglink.md 3.22)")
     p.add_argument("op", nargs="?", default="info", choices=["info", "restart"])
@@ -3056,13 +3713,22 @@ def main(argv=None):
                                      "mod"])
     p.add_argument("args", nargs="*")
     p.add_argument("-o", "--output", help="samples: also write the block as raw 16-bit stereo; ram: the bytes")
+    p = sub.add_parser("detour", help="temporary changes the radio reverts by itself (debuglink.md 7.4)")
+    p.add_argument("op", choices=["run", "extend", "return", "status"])
+    p.add_argument("args", nargs="*", help="run: SECONDS STEP...; extend: SECONDS")
+    p.add_argument("--wait", action="store_true", help="until the radio is back, then the summary")
+    p = sub.add_parser("dmrip", help="the debug link over the air: status, learn (the key file), key HEX|uid")
+    p.add_argument("op", choices=["status", "learn", "key"])
+    p.add_argument("args", nargs="*")
     a = ap.parse_args(argv)
 
+    if a.rx2 and a.cmd == "rx2":
+        ap.error("--rx2 rx2: the second SoC has no SoC behind it (rx2 info|restart go to the first)")
     if a.cmd == "ptt" and not 0 < a.seconds <= INJECT_MAX_S:
         ap.error(f"--seconds must be > 0 and <= {INJECT_MAX_S:g}")
     try:
         port = a.port if a.port else pick_port(None, changes_radio(a))
-        with DebugLink(port, a.timeout) as link:
+        with DebugLink(port, a.timeout, rx2=a.rx2, dmrip_key=a.dmrip_key) as link:
             if a.cmd == "ping":
                 print(f"{link.port}: pong in {link.ping() * 1000:.1f} ms")
             elif a.cmd == "version":
@@ -3070,6 +3736,15 @@ def main(argv=None):
                     print(f"{k}={v}")
             elif a.cmd == "diag":
                 return cmd_diag(link, a)
+            elif a.cmd == "view" and a.prefix is not None:
+                if not a.section or len(a.section) != 1:
+                    ap.error("view --prefix needs one --section")
+                v = link.view_prefix(a.section[0], a.prefix)
+                print(json.dumps(v, indent=1) if a.json else "\n".join(f"{k}={x}" for k, x in v.items()))
+            elif a.cmd == "detour":
+                return cmd_detour(link, a)
+            elif a.cmd == "dmrip":
+                return cmd_dmrip(link, a)
             elif a.cmd == "view":
                 v = link.view(a.section)
                 print(json.dumps(v, indent=1) if a.json else "\n".join(f"{k}={x}" for k, x in v.items()))
@@ -3106,12 +3781,18 @@ def main(argv=None):
                 return cmd_crash(link, a)
             elif a.cmd == "watchdog":
                 return cmd_watchdog(link, a)
+            elif a.cmd == "mem":
+                return cmd_mem(link, a)
+            elif a.cmd == "pin":
+                return cmd_pin(link, a)
             elif a.cmd == "hwopt":
                 return cmd_hwopt(link, a)
             elif a.cmd == "support":
                 return cmd_support(link, a)
             elif a.cmd == "air":
                 return cmd_air(link, a)
+            elif a.cmd == "dstar":
+                return cmd_dstar(link, a)
             elif a.cmd == "storage":
                 return cmd_storage(link, a)
             elif a.cmd == "rx2":

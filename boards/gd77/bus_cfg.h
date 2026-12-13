@@ -29,7 +29,7 @@
 #endif
 // The backlight on PTC4 dimmed by an FTM channel instead of switched on and off (display_gd77.c)
 #ifndef GD77_BACKLIGHT_PWM
-#define GD77_BACKLIGHT_PWM	0
+#define GD77_BACKLIGHT_PWM	1
 #endif
 
 typedef enum {

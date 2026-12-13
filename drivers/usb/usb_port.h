@@ -13,6 +13,10 @@
 void usb_port_init(void);
 // Platform: drop (true) or restore (false) the D+ pull-up, so the host sees an unplug and enumerates again
 void usb_port_soft_disconnect(bool disconnect);
+// Platform, optional (weak, NULL where not written): the controller's state for the bulk endpoints in up to max words,
+// taken when the IN endpoint is found stuck, before the reattach resets it; the count written. Read on the debug
+// link as usb.snap
+uint8_t usb_port_snapshot(uint32_t *out, uint8_t max) __attribute__((weak));
 
 // Board: the identity the radio enumerates with (boards/<board>/usb_<board>.c defines board_usb_ids)
 typedef struct {

@@ -54,6 +54,8 @@ typedef struct {
 	// stm32_hrc_baseband is the board's receive tap
 	bool air_tap;
 #endif
+	// Optional: a carrier on the channel now (hrc6000_dmr_ops_t.carrier), from the board's noise detector
+	bool (*carrier)(void);
 } stm32_hrc_dmr_board_t;
 
 typedef struct {

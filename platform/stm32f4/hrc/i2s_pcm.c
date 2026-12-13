@@ -30,7 +30,7 @@
 #include "task.h"
 #include "debuglink/dlog.h"
 #include "hrc/dmr_glue.h"
-#include "hrc/pcm_ring.h"
+#include "modem/hrc_common/pcm_ring.h"
 
 // The two-argument pin form the boards' pins.h use
 #define PIN_PORT(...)		PIN_PORT2_(__VA_ARGS__)

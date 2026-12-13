@@ -50,7 +50,7 @@ Run the first boots with the antenna on and **no PTT**. Transmit only into a dum
 | Look for | Proves | If not |
 |---|---|---|
 | Radio stays on after you let go of the knob (power latch) | crt0 ran, clocks, `board_early_init` (latch first) | Nothing ran at all: check the image starts with `psrclr ie` at 0x0300C000 (`csky-elf-objdump -d build/dm32/rfoundry_dm32.elf | head`); re-enter update mode |
-| Backlight on, then the Home screen | RTOS tick (Timer 1), LCD controller, ST7789 init | Backlight but no picture: `display_dm32.c` (LCDC_CFG 0x303, IO_DIPLEX2 hand-over). Picture upside down or mirrored: MADCTL in `display_dm32.c` (0xC0 now; try 0x00, 0x40, 0x80) |
+| Backlight on, then the Home screen | RTOS tick (Timer 1), LCD controller, ST7789 init | Backlight but no picture: `display_dm32.c` (LCDC_CFG 0x010303, IO_DIPLEX2 hand-over). Picture upside down or mirrored: MADCTL in `display_dm32.c` (0xC0 now; try 0x00, 0x40, 0x80) |
 | Colors right (black background, not white) | inversion on | `st7789_t.invert` |
 | Picture fills the panel, no tearing seams | 2x scaling, window | `st7789_write_rows` |
 | Hangs before the screen | interrupts or the scheduler | `platform/hrc7000/irq.c`: the PIC may deliver all sources on autovector 10 instead of vectors 32+n (open item); the irq entry then reads the wrong source. `freertos/port.c` / `portasm.S` for a hang after the first task switch |
@@ -116,7 +116,7 @@ MMDVMHost or a CPS on the same serial port: the host link switches by what it re
 | Check | If not |
 |---|---|
 | Carrier on frequency within a few hundred Hz | TX center / SIG_CENTER (factory TX center byte) |
-| Power levels 0-8 rise monotonically; level 8 near 5 W VHF / 4 W UHF | `bf_cal_power_level` and the 11.3 fractions; DAC B must be powered (PD_CTRL bit 1 clear) |
+| The five power levels read 500 mW, 1 W, 2.5 W, 5 W and 8 W (UHF) / 9 W (VHF) (a receiver through a pad under 1 W: a wattmeter reads low there) | the drives in `boards/dm32/power_levels.h` on the rows of 11.3 (hardware-dm32.md 11.4); DAC B must be powered (PD_CTRL bit 1 clear) |
 | Deviation about 2.5 kHz (12.5 kHz channel) with normal speech; no distortion | `hrc7000_fm_tx` deviation, mic gain (GCR_ADCL 11 dB) |
 | CTCSS on the air at the right frequency | C7000 TX sub-audio; or switch to the FD6818's (`fd6818_set_tx_ctcss`) |
 | PA off and receiver back on PTT release | `tx_off()` |
@@ -198,6 +198,75 @@ The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). AP
 
 Manual on-air testing with build `21bf5df8` (firmware source matching `c11d6e83`) confirmed scrambled NXDN voice
 between Baofeng DM-32UV radios and between a DM-32UV and Kenwood 5000-series radios. See [NXDN Scrambler](../spec/nxdn.md).
+
+## 14. D-STAR (a build without the IP gateway)
+
+Only in a build without the IP gateway (`make BOARD=dm32 CONFIG_DMR_IP_GATEWAY=n`). Written, untested: the whole procedure, scripted, is
+[dstar-bench.md](dstar-bench.md); what it settles is the table in `hardware-dm32.md` 9.3. In brief: an Icom radio's
+over received first (`tools/dstar_bench.py watch`), the TX RAM route on the SDR into a dummy load (`txpath`), then our
+over on the SDR and an IC-9700 (`over`), then the echo reflector.
+## YSF (C4FM)
+
+Manual on-air testing with build `d92e9dc2` confirmed DN voice transmit and receive direct with two commercial portables,
+through a commercial repeater and through an MMDVM hotspot; `view ysf` showed `ysf.on=1`,
+`ysf.rid_weak=0` and the callsign from the codeplug. Not yet checked: two DM-32UV radios side by side (different
+`ysf.rid`). The checks, in order, by a person with another YSF radio ([ysf.md](../spec/ysf.md)):
+
+| Check | Expected | If not |
+|---|---|---|
+| `rfoundry_debug.py view ysf` on a YSF channel | `ysf.built=1`, `ysf.on=1`, `ysf.fit` with receive and transmit, `ysf.rid` five characters and `ysf.rid_weak=0` (the HR_C7000's unique ID) | `on=0`: `ysf.begin_fails` (no memory: another air mode holds it; no fit: the provider's answer for 4800 symbols/s at 2700 Hz) |
+| A DN call from another radio, direct | heard; Home shows its callsign and DG-ID; `ysf.frames` rising, `ysf.fich_fail` near 0 | `fich_fail` high: the receive tap's level or polarity (`modem-hrc7000.md` 10) |
+| Our call heard by another radio, direct | its display shows our callsign and radio ID; clean speech | no lock: the deviation (`dev_outer_hz`, the provider's scaling against DMR's) |
+| Through a repeater that sends a CTCSS tone or DCS code under C4FM | heard; `ysf.rx_tone` shows the tone (`airx.dcs` the code) within about a second | `fec_bits` and `vch_fixed` high: the soft modem's receive options are off (`ysf.rx_bench_off`, or a build without `CONFIG_AIR_RX_ADAPT`). On a bench signal with a 127.3 Hz tone or DCS 023 they cut the corrected bits by about 80 %, and with DCS the FICH failures to 0; A/B with `radio ysf eq=off tone=off dcs=off` ([air-interface.md](../spec/air-interface.md) 6.1) |
+| Two DM-32UV radios side by side | different `ysf.rid` | the same: report it with both radios' `INFO_CHIP` UIDs |
+| Rooms on a node's channel: Tools > Rooms, OK on Node | `ysf.wx_asked` +1, then `ysf.wx_serial` +1 and the node's name on the page | no answer: the node heard nothing (our signal) or answered what we didn't parse (`ysf.data_frames` / the call layer's `wx_replies`) |
+| Rooms, then a room | the page of rooms; the node connects | the list cut short: a lost frame drops the reply, ask again |
+
+### Tones and DCS under C4FM, bench signal (2026-11-28)
+
+The soft modem's receive options ([air-interface.md](../spec/air-interface.md) 6.1) on firmware `b6942a33`. A HackRF
+a few meters away sent the same DN call (8.6 s of speech, 89 frames) with a CTCSS tone or a DCS code added to the
+C4FM. Each case ran with the options on, then with `radio ysf eq=off tone=off dcs=off`. Bits per frame are
+`ysf.fec_bits` / `ysf.frames`, the bits the FEC corrected. "Found" is the time from the start of the call until
+`airx.tone_dhz` or `airx.dcs` showed it.
+
+The room isn't shielded. A person moving in it changed the level at the radio by up to 25 dB, so runs where the level
+fell partway through were dropped. The levels are `rssi_dbm`, not calibrated.
+
+Strong signal, about -71 dBm. The tone and DCS deviation is 600 Hz unless stated. For comparison, a
+commercial repeater sends its 127.3 Hz tone at about 650 Hz deviation (read off an SDR recording of its output).
+
+| Under the C4FM | Found | Options on: FICH / DCH failures, bits per frame | Options off |
+|---|---|---|---|
+| Nothing (3 calls) | no tone; DCS 023 locked briefly in one call (below) | 0 / 0, 0.0 to 0.2 | |
+| CTCSS 67, 127.3, 162.2, 199.5, 250.3 Hz | each as itself, 1.1 to 1.8 s | 0 / 0, 2.4 to 5.5 | |
+| CTCSS 100.0 Hz (2 calls) | 199.5 Hz first, 100.0 Hz after 3.5 to 4.7 s (below) | 0 / 0, 10.2 and 14.8 | |
+| CTCSS 67 / 127.3 / 250.3 Hz at 500 Hz | each as itself, 1.1 s | 0 / 0, 2.6 / 1.6 / 1.1 | 0 / 0, 16.4 / 8.5 / 6.0 |
+| CTCSS 127.3 Hz at 300 Hz | 1.1 s | 0 / 0, 0.7 | |
+| DCS 023, 662, 754; 023 inverted (reads 047) | each, 0.7 to 1.1 s | 0 to 1 / 0, 5.4 to 6.4 | DCS 023: 16 / 5, 36.6 |
+| CTCSS 127.3 Hz at 1000 Hz | not found | 26 / 6, 30.4 | 6 / 5 in 47 frames, 43.5 |
+| CTCSS 67 Hz at 1000 Hz | 2.5 s | 15 frames of 89 received | 29 / 35, 25.7 |
+| CTCSS 250.3 Hz at 1000 Hz | | no sync | no sync |
+
+Weak signal, -86 to -90 dBm, 3 calls each way (267 frames):
+
+| Under the C4FM | Options on: frames, FICH / DCH failures, bits per frame | Options off |
+|---|---|---|
+| Nothing | 267, 0 / 0, 1.6 | 267, 0 / 0, 2.1 |
+| CTCSS 67 Hz | 266, 0 / 0, 7.6 | 264, 5 / 13, 33.3 |
+| CTCSS 127.3 Hz | 262, 5 / 6, 7.9 | 265, 0 / 2, 24.4 |
+| DCS 023 | 265, 5 / 8, 10.7 | 259, 75 / 42, 28.1 |
+
+- With a tone or a DCS code up to about 650 Hz deviation, the options cut the corrected bits by 60 to 90 % and keep
+  FICH and DCH failures at or near 0. With nothing under the C4FM, they cost nothing.
+- At 1000 Hz deviation the receive fails with the options on or off.
+- A 100.0 Hz tone was first taken as 199.5 Hz, in both calls. 100.0 Hz is a multiple of the 10 Hz frame rate, and the
+  search leaves out what repeats every frame, so the tone shows only weakly at first.
+- DCS locked for about a second with no code sent in 7 of 83 calls: 023 (4 times), 125, 365 and 777. Six of them came
+  5.8 to 7.0 s into the call, where the speech ends. None had a measurable cost. It didn't happen in the host model,
+  even with the same call's symbols.
+- The receive path took 23 % of the CPU with the options on and 15.5 % with them off (`airp.rx_work_us` /
+  `airp.rx_span_us`).
 
 ## Open items to settle on the bench
 

@@ -28,7 +28,7 @@ These facts set the procedure. Check them again only on a new model.
 |---|---|
 | Labels on the factory calibration rows can be wrong by 3 dB or more (a "5 W" row gave 9-10 W) | Measure every factory row once; never trust the label |
 | Power against drive is steep at the bottom and saturates at the top | Bisect at the bottom, use coarse steps at the top |
-| The bottom of the curve follows the **absolute** drive: the drive where output reaches zero (the zero point, Z) moved 0-10 counts between two frequencies 5-6 MHz apart in the same band | The low levels are fixed drives per band, not fractions of a factory row (a fraction put 1 W at 1.9 W). At the very bottom 10 counts is 2-3 dB, so the lowest level's name must fit both frequencies |
+| The bottom of the curve follows either the **absolute** drive or the factory rows, by model. On one model the drive where output reaches zero (the zero point, Z) moved 0-10 counts between two frequencies 5-6 MHz apart in the same band. On another, one fixed drive's output varied by 30 dB across an 80 MHz band, while the factory rows' low row moved with the PA | On a new model, sweep the bottom at both band edges and the middle. Bottom fixed: the low levels are fixed drives per band, not fractions of a factory row (a fraction put 1 W at 1.9 W). Bottom moving with the rows: every level, Z too, is a place along the line through the rows at each calibration point, negative below the low row. At the very bottom 10 counts is 2-3 dB, so the lowest level's name must fit both frequencies |
 | The top of the curve moves with frequency (the 25 W and top drives differed by up to 50 counts between the same two frequencies) | The upper levels follow the factory rows, which are calibrated at several frequencies |
 | **The cliff:** 5-20 counts below the zero point, the power loop loses control and the PA jumps to about 10 W | A level is never set within the margin below; the lowest level's drive is checked against the cliff, not just the zero point |
 | A drive of 0 is below the cliff | The PA must not be on with the drive at 0: the ramp starts and ends at the zero point (a carrier leak at key-up and a splash at key-down come from this) |
@@ -116,7 +116,7 @@ A level outside its tolerance: run the full procedure for that band on this radi
 | Where | What |
 |---|---|
 | The radio's hardware page | Per band and frequency: factory row drives and watts, Z, C, the hot shift, the margin, the drive and measured watts per level |
-| The board's power table | The low levels' fixed drives per band, the upper levels' place between the factory rows, the top level's offset, Z per band for the ramp |
+| The board's power table | The low levels' fixed drives per band, or each level's place along the factory rows per calibration point (section 1); the upper levels' place between the factory rows, the top level's offset, Z for the ramp |
 | The bring-up records | The short check's readings |
 
 Don't record repeat readings of the same point: the procedure takes each point once.

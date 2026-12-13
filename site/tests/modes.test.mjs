@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The channel-mode layer of the Codeplug Editor (docs/spec/channel-modes.md): static/js/codeplug/channelmodes.js, the
-// registry (modes.js) and the DMR Tier III and P25 modules, against the shared vectors (tests/vectors/channel-modes.txt)
+// registry (modes.js) and the DMR Tier III, P25 and D-STAR modules, against the shared vectors (tests/vectors/channel-modes.txt)
 // the C host tests read too. Run with node --test site/tests/ (site/tests/run.sh).
 
 import { test } from "node:test";
@@ -16,6 +16,8 @@ import { KINDS, SYSTEM_TYPES, offeredKinds, offeredTypes, kindName } from "../st
 import { nameCheck } from "../static/js/codeplug/modebytes.js";
 import { decodeConv, encodeConv, decodeUnit, decodeTsys, p25System, NAC_ANY } from "../static/js/codeplug/mode_p25.js";
 import { t3System, OPTS as T3_OPTS } from "../static/js/codeplug/mode_t3.js";
+import { aesSystem, randomAesKey } from "../static/js/codeplug/mode_aes.js";
+import { decodeChan, encodeChan, decodeStation, encodeStation, dstarKind } from "../static/js/codeplug/mode_dstar.js";
 
 const VECTORS = new URL("../../tests/vectors/channel-modes.txt", import.meta.url);
 const bytes = (s) => (s === "-" ? null : Uint8Array.from(s.match(/../g) ?? [], (x) => parseInt(x, 16)));
@@ -67,6 +69,106 @@ test("vectors: P25 trunked system block and identifier plan rows", () => {
 		const e = plan.decode(bytes(b));
 		assert.deepEqual([e.baseHz, e.spacingHz, e.txOffsetHz >>> 0, e.bwHz, e.tdma ? 1 : 0, e.tdma ? e.slots : 1], [base, sp, off, bw, type, slots], l);
 	}
+});
+
+// A vector's text field: "_" a space, "-" empty; the model holds fields without their trailing spaces
+const text = (s) => (s === "-" ? "" : s.replace(/_/g, " "));
+
+test("vectors: D-STAR channel block and radio-wide record", () => {
+	const chan = vectors("dstarchan"), enc = vectors("dstarenc"), st = vectors("dstarstation");
+	assert.ok(chan.length >= 8 && enc.length >= 5 && st.length >= 5);
+	for (const l of chan) {
+		const [b, ur, rpt1, rpt2, f] = l.split(" ");
+		assert.deepEqual(decodeChan(bytes(b)), { ur: text(ur).trimEnd(), rpt1: text(rpt1).trimEnd(), rpt2: text(rpt2).trimEnd(), viaRepeater: f === "1" }, l);
+	}
+	for (const l of enc) {
+		const [ur, rpt1, rpt2, f, b] = l.split(" ");
+		assert.equal(hexOf(encodeChan({ ur: text(ur), rpt1: text(rpt1), rpt2: text(rpt2), viaRepeater: (parseInt(f, 16) & 1) === 1 })), b, l);
+	}
+	for (const l of st) {
+		const [b, my, suffix, msg] = l.split(" ");
+		assert.deepEqual(decodeStation(bytes(b)), { my: text(my).trimEnd(), suffix: text(suffix).trimEnd(), msg: text(msg).trimEnd() }, l);
+	}
+	// what decodes, encodes back to the same fields
+	for (const l of chan) {
+		const p = decodeChan(bytes(l.split(" ")[0]));
+		assert.deepEqual(decodeChan(encodeChan(p)), p, l);
+	}
+	// an all-blank radio-wide record is none; one with bytes past what the editor knows keeps them
+	assert.equal(encodeStation({ my: "", suffix: "", msg: "" }), null);
+	const long = new Uint8Array(34).fill(0x20);
+	long.set([0xAB, 0xCD], 32);
+	assert.deepEqual([...encodeStation({ my: "", suffix: "", msg: "" }, long).subarray(32)], [0xAB, 0xCD]);
+});
+
+test("D-STAR: a channel and the radio-wide record round-trip, byte for byte unedited; reserved bits kept", () => {
+	const m = empty();
+	const c = newChannel({ name: "DV Rpt", rxHz: 439412500, txHz: 431812500, rxOnly: false });
+	const d2 = newChannel({ name: "DV Simplex", rxHz: 438625000, txHz: 438625000, rxOnly: false });
+	m.channels.push(c, d2);
+	numberAll(m);
+	setKind(m, c, 6);
+	setKind(m, d2, 6);
+	assert.equal(c.tagTx, true, "D-STAR: transmit allowed on a new channel");
+	assert.deepEqual(d2.params, { ur: "CQCQCQ", rpt1: "", rpt2: "", viaRepeater: false });
+	c.params = { ur: "CQCQCQ", rpt1: "n0call b", rpt2: "N0CALL G", viaRepeater: true };
+	m.modeSettings[6] = { my: "N0CALL", suffix: "MOBL", msg: "Hello from the bench" };
+	const img = encode(m);
+	const d = decode(img);
+	const by = (n) => d.channels.find((x) => x.name === n);
+	assert.equal(by("DV Rpt").kind, 6);
+	assert.equal(by("DV Rpt").mode, "dmr");
+	assert.equal(by("DV Rpt").rxOnly, true, "the record is the stand-in");
+	assert.equal(by("DV Rpt").tagTx, true);
+	assert.deepEqual(by("DV Rpt").params, { ur: "CQCQCQ", rpt1: "N0CALL B", rpt2: "N0CALL G", viaRepeater: true });
+	assert.deepEqual(by("DV Simplex").params, { ur: "CQCQCQ", rpt1: "", rpt2: "", viaRepeater: false });
+	assert.deepEqual(d.modeSettings[6], { my: "N0CALL", suffix: "MOBL", msg: "Hello from the bench" });
+	assert.deepEqual(encode(d).bytes, img.bytes);
+	const e = area(img);
+	const tag = decodeTag(getValue(e, MODE_KEY.tag + by("DV Rpt").number - 1));
+	assert.deepEqual([tag.kind, tag.system, tag.flags], [6, 0xFF, 0x01]);
+	assert.equal(hexOf(tag.params), "4351435143512020" + "4E3043414C4C2042" + "4E3043414C4C2047" + "01");
+	assert.equal(hexOf(getValue(e, MODE_KEY.setting + 6)), "4E3043414C4C20204D4F424C48656C6C6F2066726F6D207468652062656E6368");
+	// a block with reserved flag bits and bytes past what the module knows: an edit keeps them
+	const key = MODE_KEY.tag + by("DV Rpt").number - 1;
+	const stored = getValue(e, key);
+	const longer = Uint8Array.from([...stored.subarray(0, stored.length - 1), 0x81, 0x12, 0x34]);
+	putArea(img.bytes, setValue(area(img), key, longer));
+	const d3 = decode(img);
+	d3.channels.find((x) => x.name === "DV Rpt").params.ur = "REF030CL";
+	const t = decodeTag(getValue(area(encode(d3)), key));
+	assert.deepEqual([...t.params.subarray(-3)], [0x81, 0x12, 0x34]);
+	assert.equal(decodeChan(t.params).ur, "REF030CL");
+	// offered: on a radio that reports it
+	assert.deepEqual(offeredKinds(empty(), "FM,DMR,DSTAR").map((k) => k.id), [6]);
+});
+
+test("D-STAR validation: callsign length and characters, message, via a repeater without RPT1", () => {
+	const problems = (fn) => {
+		const out = [];
+		fn({ err: (f, code, p) => out.push(["err", f, code, p?.max]), warn: (f, code) => out.push(["warn", f, code]) });
+		return out;
+	};
+	assert.deepEqual(problems((pr) => dstarKind.validate({}, { ur: "cqcqcq", rpt1: "N0CALL B", rpt2: "N0CALL G", viaRepeater: true }, pr)), []);
+	assert.deepEqual(problems((pr) => dstarKind.validate({}, { ur: "       U", rpt1: "", rpt2: "", viaRepeater: false }, pr)), []);
+	assert.deepEqual(problems((pr) => dstarKind.validate({}, { ur: "TOOLONGCALL", rpt1: "N0-CALL", rpt2: "", viaRepeater: true }, pr)),
+		[["err", "ur", "dstar_call_long", 8], ["err", "rpt1", "dstar_call_chars", undefined]]);
+	assert.deepEqual(problems((pr) => dstarKind.validate({}, { ur: "CQCQCQ", rpt1: " ", rpt2: "", viaRepeater: true }, pr)), [["warn", "rpt1", "dstar_rpt_blank"]]);
+	const st = dstarKind.settings;
+	assert.deepEqual(problems((pr) => st.validate({ my: "N0CALL/P", suffix: "mobl", msg: "Hello, world! (73)" }, pr)), []);
+	assert.deepEqual(problems((pr) => st.validate({ my: "N0CALL/PX", suffix: "ABCDE", msg: "x".repeat(21) }, pr)),
+		[["err", "my", "dstar_call_long", 8], ["err", "suffix", "dstar_call_long", 4], ["err", "msg", "dstar_msg_long", 20]]);
+	assert.deepEqual(problems((pr) => st.validate({ my: "", suffix: "", msg: "café" }, pr)), [["err", "msg", "dstar_msg_chars", undefined]]);
+	// through the model: the problem names the channel
+	const m = empty();
+	const c = newChannel({ name: "DV" });
+	m.channels.push(c);
+	numberAll(m);
+	setKind(m, c, 6);
+	c.params = { ...c.params, rpt2: "N0*CALL" };
+	assert.ok(validate(m).some((x) => x.code === "dstar_call_chars" && x.item === c));
+	assert.ok(validate(m, { features: "FM,DMR" }).some((x) => x.code === "mode_not_in_radio" && x.item === c));
+	assert.ok(!validate(m, { features: "FM,DMR,DSTAR" }).some((x) => x.code === "mode_not_in_radio"));
 });
 
 test("registry: unique ids, names, a module each", () => {
@@ -406,11 +508,45 @@ test("declared fields: hex with any, lists, keys, frequencies", () => {
 	// a field of another mode neither sets nor complains
 	const f = specField({ key: "x", label: "editor.x", type: "int", min: 0, max: 1 }, t, { on: () => false, get: (r) => r.p, put: () => assert.fail() }, "k");
 	assert.equal(f.parse({}, f.key, "9"), undefined);
+	// a select that reads other fields rebuilds its list in the form (#1042); a fixed one doesn't
+	const sel = (x) => specField({ key: "s", label: "editor.s", type: "select", options: () => [], ...x }, t, { get: () => ({}), put() {} }, "k");
+	assert.equal(sel({ dynamic: true }).dynamicOptions, true);
+	assert.equal(sel({}).dynamicOptions, false);
+});
+
+// The UR a D-STAR gateway acts on is all eight bytes: a one-letter command sits in the eighth after seven spaces. The
+// form trimmed what was typed, so "       I" was stored as "I       ", a call to a station named I that no gateway
+// answers. Typed through the channel form as a user would, then encoded as the radio reads it
+test("channel form: D-STAR UR gateway commands reach the stored block as a gateway reads them", () => {
+	const m = empty();
+	const c = newChannel({ name: "DV", rxOnly: false });
+	m.channels.push(c);
+	numberAll(m);
+	setKind(m, c, 6);
+	const form = channelForm(m, t, { features: "FM,DMR,DSTAR" });
+	const ur = form.find((x) => x.key === "k6.ur");
+	const cases = [
+		["       I", "       I"], ["I", "       I"], ["i", "       I"], ["U", "       U"], ["       U", "       U"],
+		["E", "       E"], ["  e", "       E"], ["REF001CL", "REF001CL"], ["ref001cl", "REF001CL"], ["XRF757AL", "XRF757AL"],
+		["DCS933CL", "DCS933CL"], ["CQCQCQ", "CQCQCQ  "], ["Q1ABC", "Q1ABC   "],
+	];
+	for (const [typed, air] of cases) {
+		const work = { ...c, params: { ...c.params } };
+		assert.equal(ur.parse(work, ur.key, typed), undefined, typed);
+		const b = encodeChan(work.params);
+		assert.equal(String.fromCharCode(...b.subarray(0, 8)), air, typed);
+		// the form shows what goes on air (lower case is stored upper-cased, as in every callsign field)
+		assert.equal(ur.format(ur.get(work)).toUpperCase(), air.trimEnd(), typed);
+		const out = [];
+		dstarKind.validate(work, work.params, { err: (f, code) => out.push(code), warn: (f, code) => out.push(code) });
+		assert.deepEqual(out, [], typed);
+	}
 });
 
 // --- NXDN conventional (docs/spec/nxdn-codeplug.md) ---
 
 import * as nxdn from "../static/js/codeplug/mode_nxdn.js";
+import * as ysf from "../static/js/codeplug/mode_ysf.js";
 import { systemOwnIdField, systemsTab } from "../static/js/editor/modesview.js";
 
 test("Systems table leaves control channels and authentication key cells blank for NXDN", () => {
@@ -464,6 +600,37 @@ test("vectors: NXDN conventional block, unit ID record", () => {
 		const u = nxdn.decodeUnit(bytes(b)).unitId;
 		assert.equal(u || nxdn.unitFallback(parseInt(dmr, 16)), parseInt(unit, 16), l);
 	}
+});
+
+// --- YSF (docs/spec/ysf-codeplug.md) ---
+
+test("vectors: YSF channel block, callsign record", () => {
+	assert.ok(vectors("ysfchan").length >= 8);
+	for (const l of vectors("ysfchan")) {
+		const [b, tx, rx] = l.split(" ");
+		assert.deepEqual(ysf.decodeChan(bytes(b) ?? new Uint8Array(0)), { txDgid: parseInt(tx, 16), rxDgid: parseInt(rx, 16) }, l);
+	}
+	for (const l of vectors("ysfenc")) {
+		const [tx, rx, b] = l.split(" ");
+		assert.equal(hexOf(ysf.encodeChan({ txDgid: parseInt(tx, 16), rxDgid: parseInt(rx, 16) })), b, l);
+	}
+	for (const l of vectors("ysfcall")) {
+		const [b, call] = l.split(" ");
+		assert.equal(ysf.decodeRadio(bytes(b) ?? new Uint8Array(0)).callsign, call === "-" ? "" : call, l);
+	}
+});
+
+test("YSF: a channel round-trips, the callsign record too, and no field holds a radio ID", () => {
+	const v = ysf.encodeChan({ txDgid: 12, rxDgid: 0 }, Uint8Array.of(0, 0, 0xAA, 0xBB));
+	assert.equal(hexOf(v), "0C00AABB");	// bytes past the block kept
+	assert.deepEqual(ysf.decodeChan(v), { txDgid: 12, rxDgid: 0 });
+	assert.equal(ysf.encodeRadio({ callsign: "" }), null);	// none: the radio name's
+	assert.equal(hexOf(ysf.encodeRadio({ callsign: "n0call" })), "4E3043414C4C00000000");
+	const keys = [...ysf.ysfKind.fields().map((f) => f.key), ...ysf.ysfKind.settings.fields.map((f) => f.key)];
+	assert.ok(!keys.some((k) => /rid|radio_?id/i.test(k)), keys.join());
+	const probs = [];
+	ysf.ysfKind.settings.validate({ callsign: "SQ5 FOX" }, { err: (f, code) => probs.push(code), warn: () => {} });
+	assert.deepEqual(probs, ["ysf_callsign"]);
 });
 
 // A codeplug with an NXDN channel on a group, one on a unit, and the radio-wide unit ID
@@ -534,6 +701,46 @@ test("NXDN: offered with the radio's feature; group, unit and channel ID ranges"
 	assert.ok(has(validate(m, { features: "FM,DMR,NXDN" }), "nxdn_unit_range", a));
 });
 
+test("AES keys are traffic keys: round-trip by system and ID, stripped exports retain the protected channel", () => {
+	const m = empty(), c = newChannel({ name: "Voice" });
+	m.channels.push(c);
+	for (const name of ["North", "South"]) m.systems.push(newSystem(m, 5, name));
+	numberAll(m);
+	m.systems[0].trafficKeys = [{ id: 0, key: "12".repeat(32) }, { id: 255, key: "34".repeat(32) }];
+	m.systems[1].trafficKeys = [{ id: 0, key: "56".repeat(32) }];
+	setKind(m, c, 5);
+	c.params.id = 0;
+	const keys = (x) => x.systems.map((s) => s.trafficKeys.map(({ id, key }) => ({ id, key })));
+	const img = encode(m), again = decode(img);
+	// system, algorithm 0x25, key ID (u16), flags, the 32 key bytes
+	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic)), "0025000000" + "12".repeat(32));
+	assert.deepEqual(keys(again), keys(m));
+	assert.equal(again.channels[0].params.id, 0);
+	assert.equal(again.channels[0].rxOnly, true);
+	again.systems[0].trafficKeys.shift();
+	const updated = round(again);
+	assert.deepEqual(keys(updated), [keys(m)[0].slice(1), keys(m)[1]]);
+	assert.equal(countSecrets(img.bytes), 3);
+	withoutSecrets(img.bytes);
+	assert.equal(countSecrets(img.bytes), 0);
+	const stripped = decode(img);
+	assert.equal(stripped.channels[0].kind, 5);
+	assert.equal(stripped.channels[0].params.id, 0);
+	assert.ok(stripped.systems.every((s) => s.trafficKeys.length === 0));
+});
+
+test("AES: Generate fills a key from the CSPRNG", () => {
+	const bytes = Uint8Array.from({ length: 32 }, (_, i) => i);
+	const rng = { getRandomValues: (a) => (a.set(bytes.subarray(0, a.length)), a) };
+	assert.equal(randomAesKey(rng), hexOf(bytes));
+	const a = randomAesKey(), b = randomAesKey();
+	assert.match(a, /^[0-9A-F]{64}$/);
+	assert.notEqual(a, b);
+	const col = aesSystem.traffic.columns.find((x) => x.key === "key");
+	assert.ok(col.secret && col.generate);
+	assert.match(col.generate(), /^[0-9A-F]{64}$/);
+});
+
 test("NXDN: traffic keys round-trip, resolve per system, and preserve opaque records", () => {
 	const { m, a, b } = nxdnSample();
 	const system = newSystem(m, 4, "Operations");
@@ -579,6 +786,66 @@ test("NXDN: traffic keys round-trip, resolve per system, and preserve opaque rec
 	assert.equal(first.system, null);
 	assert.ok(has(validate(decoded), "nxdn_missing_tx_key", first));
 	assert.equal(countSecrets(encode(decoded).bytes), 0);
+});
+
+// --- Encrypted TX on amateur frequencies (docs/user/04-programming.md) ---
+
+import { AMATEUR_HZ } from "../static/js/codeplug/channelmodes.js";
+
+test("encrypted TX on amateur frequencies: AES and NXDN scrambler channels warn in 144-148, 222-225 and 420-450 MHz, edges included", () => {
+	assert.deepEqual(AMATEUR_HZ, [[144000000, 148000000], [222000000, 225000000], [420000000, 450000000]]);
+	const m = empty();
+	const aes = newSystem(m, 5, "AES");
+	aes.trafficKeys = [{ id: 1, key: "11".repeat(32) }];
+	const nx = newSystem(m, 4, "NXDN");
+	nx.trafficKeys = [{ id: 2, seed: 100 }];
+	m.systems.push(aes, nx);
+	numberAll(m);
+	const chan = (kind, hz, params, extra = {}) => {
+		const c = newChannel({ name: `C${m.channels.length}`, rxHz: hz, txHz: hz, contact: null, ...extra });
+		m.channels.push(c);
+		setKind(m, c, kind);
+		c.system = kind === 5 ? aes : nx;
+		Object.assign(c.params, params);
+		return c;
+	};
+	const inBand = [144000000, 146520000, 148000000, 222000000, 223500000, 225000000, 420000000, 426250000, 446006250, 450000000];
+	const outBand = [143999999, 148000001, 221999999, 225000001, 419999999, 450000001, 461462500, 902000000];
+	const aesIn = inBand.map((hz) => chan(5, hz, { id: 1 }));
+	const aesOut = outBand.map((hz) => chan(5, hz, { id: 1 }));
+	const nxIn = inBand.map((hz) => chan(4, hz, { txKeyId: 2 }));
+	const nxOut = outBand.map((hz) => chan(4, hz, { txKeyId: 2 }));
+	const aesNone = chan(5, 146520000, { id: null });
+	const nxClear = chan(4, 446006250, {});
+	const rxOnly = chan(5, 146520000, { id: 1 });
+	rxOnly.tagTx = false;
+	const nxRxOnly = chan(4, 446006250, { txKeyId: 2 });
+	nxRxOnly.tagTx = false;
+	// RX in the band, TX outside it: only the TX frequency counts
+	const splitOut = chan(5, 146520000, { id: 1 }, {});
+	splitOut.txHz = 461462500;
+	const splitIn = chan(4, 461462500, { txKeyId: 2 });
+	splitIn.txHz = 446006250;
+	const plain = newChannel({ name: "Plain", mode: "dmr", rxHz: 146520000, txHz: 146520000 });
+	m.channels.push(plain);
+	numberAll(m);
+	const p = validate(m);
+	const warned = (c) => p.some((x) => x.code === "crypto_amateur" && x.item === c && x.level === "warning" && x.field === "txHz");
+	for (const c of [...aesIn, ...nxIn, splitIn]) assert.ok(warned(c), `${c.kind === 5 ? "AES" : "NXDN"} at ${c.txHz} warns`);
+	for (const c of [...aesOut, ...nxOut, splitOut]) assert.ok(!warned(c), `${c.txHz} is outside the bands`);
+	assert.ok(!warned(aesNone), "AES channel with no key: clear");
+	assert.ok(!warned(nxClear), "NXDN channel with a Clear transmit key");
+	assert.ok(!warned(rxOnly) && !warned(nxRxOnly), "receive only: no warning");
+	assert.ok(!warned(plain), "a plain DMR channel");
+	assert.ok(!p.some((x) => x.code === "crypto_amateur" && x.level !== "warning"), "a warning, never an error");
+	// a system that may not transmit makes its channels receive only too
+	aes.tx = false;
+	assert.ok(!validate(m).some((x) => x.code === "crypto_amateur" && x.item.kind === 5));
+	// nothing is blocked: the codeplug still encodes, keys and all
+	aes.tx = true;
+	const back = decode(encode(m));
+	assert.equal(back.channels.find((c) => c.name === aesIn[1].name).params.id, 1);
+	assert.ok(validate(back).some((x) => x.code === "crypto_amateur"));
 });
 
 test("Tier III: follow every talk group and learning the system are option bits 0x0008 and 0x0010; others kept", () => {
@@ -636,4 +903,89 @@ test("Systems tab: the recommended ham system's button is there for a type that 
 	assert.ok(page);
 	// the type list starts on Tier III, which has one
 	assert.deepEqual(labels.find(([x]) => x === "editor.modes.add_ham"), ["editor.modes.add_ham", false]);
+});
+
+// --- Systems the radio never transmits on (core/p25/p25.h: P25_WACN_NO_TX, P25_SYSID_NO_TX) ---
+
+import { systemTx } from "../static/js/codeplug/channelmodes.js";
+import { exportModes } from "../static/js/codeplug/qdmrmodes.js";
+import { liveSystemFields } from "../static/js/editor/modefields.js";
+import { WACN_NO_TX, WACN_NO_TX_MASK, SYSID_NO_TX } from "../static/js/codeplug/mode_p25.js";
+
+test("P25 noTx: the blocked WACN range and system ID, by their boundaries", () => {
+	const no = (wacn, sysid) => p25System.noTx({ wacn, sysid });
+	assert.equal(no(0xBEDFF, null), false);
+	assert.equal(no(0xBEE00, null), true);
+	assert.equal(no(0xBEEFF, null), true);
+	assert.equal(no(0xBEF00, null), false);
+	assert.equal(no(null, 0x00A), true, "system ID 00A with the WACN left blank");
+	assert.equal(no(null, 0x00B), false);
+	assert.equal(no(null, null), false);
+});
+
+test("P25 noTxNote: names the ID that matched, the WACN first, in the field's digits", () => {
+	const note = (wacn, sysid) => p25System.noTxNote({ wacn, sysid });
+	assert.deepEqual(note(0xBEE00, null), { key: "editor.p25.no_tx_wacn", params: { id: "BEE00" } });
+	assert.deepEqual(note(0xBEE5A, 0x00A), { key: "editor.p25.no_tx_wacn", params: { id: "BEE5A" } });
+	assert.deepEqual(note(0x12345, 0x00A), { key: "editor.p25.no_tx_sysid", params: { id: "00A" } });
+	assert.equal(note(0x12345, 0x00B), null);
+});
+
+test("P25 noTx: the constants are the firmware's", () => {
+	const h = readFileSync(new URL("../../core/p25/p25.h", import.meta.url), "utf8");
+	const def = (name) => parseInt(h.match(new RegExp(`#define\\s+${name}\\s+(0x[0-9A-Fa-f]+)`))[1], 16);
+	assert.equal(WACN_NO_TX, def("P25_WACN_NO_TX"));
+	assert.equal(WACN_NO_TX_MASK, def("P25_WACN_NO_TX_MASK"));
+	assert.equal(SYSID_NO_TX, def("P25_SYSID_NO_TX"));
+});
+
+function blockedSystem(fields) {
+	const m = empty();
+	const s = newSystem(m, 3, "Blocked");
+	s.fields = { ...s.fields, ...fields };
+	s.tx = true;
+	s.ownId = 1234;
+	s.entries.push({ cls: 0, group: 0, control: true, flags: 0, iden: 1, chanNo: 0x123, chan: 0, rxHz: 851012500, txHz: 806012500 });
+	s.entries.push({ cls: 2, group: 1, control: false, flags: 0, baseHz: 851006250, spacingHz: 6250, txOffsetHz: -45000000, bwHz: 12500, tdma: false, slots: 2 });
+	m.systems.push(s);
+	numberAll(m);
+	return { m, s };
+}
+
+test("saving a system on a blocked network ID writes the transmit flag off and keeps the rest", () => {
+	for (const [fields, blocked] of [[{ wacn: 0xBEE5A }, true], [{ wacn: 0x12345, sysid: 0x00A }, true], [{ wacn: 0xBEF00, sysid: 0x00B }, false]]) {
+		const { m } = blockedSystem({ noReg: true, ...fields });
+		const back = round(m).systems[0];
+		assert.equal(back.tx, !blocked);
+		assert.equal(back.ownId, 1234, "own ID kept");
+		assert.equal(back.fields.noReg, true, "no-registration bit kept");
+		assert.equal(back.entries.find((e) => e.cls === 0).txHz, 806012500, "control TX kept");
+		assert.equal(back.entries.find((e) => e.cls === 2).txOffsetHz, -45000000, "plan TX offset kept");
+	}
+});
+
+test("systemTx: the system's flag, unless its module says the radio never transmits on it", () => {
+	assert.equal(systemTx(blockedSystem({ wacn: 0xBEE5A }).s), false);
+	assert.equal(systemTx(blockedSystem({ wacn: 0x32350 }).s), true);
+	assert.equal(systemTx({ type: 99, tx: true, fields: {} }), true, "a type with no rule");
+	assert.equal(systemTx({ type: 99, tx: false, fields: {} }), false);
+});
+
+test("qdmr export of a blocked system says transmit: false", () => {
+	const out = (fields) => exportModes(blockedSystem(fields).m, () => null, () => {}, String).top.systems[0].transmit;
+	assert.equal(out({ wacn: 0xBEE5A }), false);
+	assert.equal(out({ wacn: 0x32350 }), true);
+});
+
+test("liveSystemFields: the identity as typed over the stored fields", () => {
+	const stored = { wacn: 0x32350, sysid: null, ccNac: 0x293, skipEnc: true };
+	const live = (typed) => liveSystemFields(p25System, stored, (k) => typed[k], t);
+	assert.equal(p25System.noTx(live({ "sys.wacn": "bee5a" })), true, "typed over a stored WACN that isn't blocked");
+	assert.equal(live({ "sys.wacn": "bee5a" }).wacn, 0xBEE5A);
+	assert.equal(live({ "sys.wacn": "bee5a" }).skipEnc, true, "other fields stay as stored");
+	assert.equal(live({ "sys.wacn": "zz" }).wacn, 0x32350, "text that doesn't parse keeps the stored value");
+	assert.equal(live({}).wacn, 0x32350, "nothing typed yet (first render)");
+	assert.equal(live({ "sys.wacn": "" }).wacn, null, "a cleared field reads as blank");
+	assert.equal(p25System.noTx(live({ "sys.sysid": "00a", "sys.wacn": "" })), true);
+	assert.equal(p25System.noTx(live({ "sys.wacn": "" })), false);
 });

@@ -92,7 +92,7 @@ Names are the manual's. Only the bits we rely on are listed.
 | Reg | Name | Bits / values used |
 |---|---|---|
 | 0x00 | reset (active low per module: DMR, PHY, codec, FM, vocoder IF, MSK, I2S, built-in codec) | 0xFF at init (all running) then 0x2A (partial reset, unexplained) |
-| 0x01 | H/W config | 0xF0 in DMR (two-point modulation TX, IF RX); 0xB0 then 0xF8 during init (unexplained). The same value is used on UHF and VHF. Bit 6 swaps the receive I and Q (the manual: the receive port's mapping to the RF port). With an IF input that inverts the received spectrum, so it must match the radio's mixers: inverted 4FSK flips every symbol, and since the voice and data sync patterns are complements, the chip then sees the odd voice burst as a data sync and tracks no call. A board whose first LO changes side between bands sets the bit per band (`hrc6000_rx_iq_swap()`); the default is set |
+| 0x01 | H/W config | 0xF0 in DMR (two-point modulation TX, IF RX); 0xB0 then 0xF8 during init (unexplained). The same value is used on UHF and VHF. Bit 6 swaps the receive I and Q (the manual: the receive port's mapping to the RF port). With an IF input that inverts the received spectrum, so it must match the radio's mixers: inverted 4FSK flips every symbol, and since the voice and data sync patterns are complements, the chip then sees the odd voice burst as a data sync and tracks no call. A board whose first LO changes side between bands sets the bit per band (`hrc6000_rx_iq_swap()`); the default is set. Bit 7 inverts the transmitted symbols (manual 4.7.1): set by default, cleared by a board whose modulator doesn't invert (`hrc6000_tx_straight()`) |
 | 0x02-0x05 | TX / RX I and Q offsets | 0 at init; 0x04 is rewritten in FM with the calibration "Mod2 offset". In two-point mode 0x04 is the MOD1 (reference crystal) offset and 0x02 the MOD2 (VCO) one (manual 4.7.2; the register table says MOD2 for both): 0x04 moves the FM carrier about 75 Hz a step, signed (bench 2026-10-12) |
 | 0x06 | vocoder select | 0x21 = vocoder over SPI under MCU control; 0x22 = "open music" (used only while flushing page 3); 0x20 = normal |
 | 0x07-0x09 | IF frequency H/M/L | 0x0B, 0xB8, 0x00 (450 kHz) |
@@ -143,7 +143,7 @@ Names are the manual's. Only the bits we rely on are listed.
 | 0xE0 | codec control (MCU control, line in, mic, line out, I2S slave) | **0xC9** in DMR and FM TX (mic on); 0x89 FM RX (mic off). bit 6 = mic input enable |
 | 0xE1, 0xE3, 0xE5 | codec defaults (unexplained) | 0x0F, 0x52, 0x1A |
 | 0xE2 | codec config; bit 1 = DAC to line-out | 0x06 at init; bit 1 cleared mutes the line out |
-| 0xE4 | line-out gain (7-6) / mic gain | 0x20 + mic gain (0..31) |
+| 0xE4 | line-out gain (7-6) / mic gain | 0x20 + mic gain (0..15, 3 dB a step: bits 3-0, the second stage, over the first stage's -12 dB). Above 15, bit 4 is set: the first stage stays at -12 dB and the steps start again, so the driver clamps to 15 |
 
 Page 1 0x04-0x09 holds the 6-byte **data** sync pattern the chip transmits. The chip sends the voice sync as its
 bitwise inverse. Write the MS-sourced data sync for normal operation. The values are the ETSI ones, and the voice syncs
@@ -413,16 +413,51 @@ slot's. The HR_C7000 driver locks its TC by the same rule ([modem-hrc7000.md](mo
 The HR_C5000 (chip flag `bs_by_mode`) finds BS sync only with 0x10 ISRepeater set (0x4F) and MS or direct mode sync
 only with ISRepeater clear (0x6B). On a direct channel 0x6B alone never hears a BS-framed direct sender: no timeslot interrupt
 comes. While nothing is taken, the engine switches 0x10 between the two every 390 ms (`HUNT_US`, `hunt_flips`) and
-restarts the receiver. The chip finds a BS-framed call's sync only at a header or voice A, once a superframe (360 ms),
-so a dwell is longer than a superframe; a timeslot interrupt in a dwell restarts that dwell once. A burst taken keeps
-the mode until the reception has been over for 390 ms. A transmission keys
-in the channel's own mode. The first dwell after the transmission and its answer slot is a full one in the mode of the
-last burst taken before it (`bs_last`): BS sync after a BS-framed sender, the channel's mode after an MS one or when
-nothing was received since the channel was set. The chip has no sync type register, so a direct channel's bursts are
-labeled MS either way; the family is the mode that heard the burst. A BS-framed sender answers in BS sync, so a dwell
-in the direct mode first would miss its headers and first superframe. A switch also
-makes a restart left pending (a color code filter set on a quiet channel, where no timeslot interrupt comes to make the
-restart). Repeater channels keep 0x4F and never hunt.
+restarts the receiver. A switch costs whatever the chip was about to find: a call that keys up during a dwell in the
+other mode loses its headers and its first superframe.
+
+A board with a carrier detector (`hrc6000_dmr_ops_t.carrier`, the board's noise detector) gates the hunt:
+
+| Channel | 0x10 |
+|---|---|
+| Quiet: no carrier for 150 ms (`CARRIER_HOLD_US`) | The mode of the last burst taken (`bs_last`); no switch |
+| Carrier with gaps, first dwell | That mode for 60 ms (`HUNT_FIRST_US`); in the direct mode 40 ms (`HUNT_FIRST_MS_US`): the first burst, then the switch in the gap after the burst |
+| Carrier with gaps, nothing taken in a first dwell in the direct mode | BS from the gap after the first burst for 60 ms (`HUNT_OTHER_US`): the sender's second burst. A switch on the second burst itself came too late for its sync (the 10 ms poll and the detector's lag) |
+| Carrier with gaps, nothing taken in those dwells | The direct mode (a portable's family), restarted on a burst on air, for 780 ms (`HUNT_MS_US`) |
+| Carrier steady for 80 ms (`HUNT_STEADY_AFTER_US`) | The mode of the last burst taken on a steady carrier (`bs_steady`; BS until one is taken), for 1.56 s (`HUNT_STEADY_US`); the receiver restarts also when the mode stays. Gaps that come later (a sender keying per burst after its key-up) keep this dwell |
+| Carrier, nothing taken after that | Switches every 390 ms, as above |
+
+The two kinds of carrier come from two kinds of sender:
+
+| Sender | Carrier | First header | Result |
+|---|---|---|---|
+| Direct-mode portable (MS) | Keyed per burst, 60 ms apart; the detector reads quiet between bursts | At the carrier edge | Same family: first header. Other family: second or third header. A late entry: from its next voice A after the first dwell |
+| Hotspot (MMDVM, BS) | Steady, about 0.55 s ahead of the first header | After the key-up | First header, also right after a portable's call |
+| Simplex hotspot keyed per burst (BS) | Keyed per burst, as a portable | At the carrier edge | After a BS call: first header. After an MS call: second header (in the BS dwell from the gap after the first burst). Straight to the 780 ms direct-mode dwell, such a call lost its headers and a superframe. The BS dwell costs a portable's late entry its next voice A when that falls in the dwell: 2 % of late entries' voice on the bench (6 % with two bursts) |
+| Steady sender in the other family than the last steady one | Steady | After the key-up | From the next voice A after the switch, 1-1.5 s lost |
+
+A switch or restart on a carrier with gaps waits for a burst on air. The restart matters for a late entry: after a call
+the chip finds a header's sync but no MS voice sync until the receiver restarts with a signal on air (a restart on the
+quiet channel does not help). Without the restart a late entry was heard only from the hunt's first switch back, about
+1.25 s after the key-up. A burst counts toward `bs_steady` only once its carrier has been up 80 ms with no gap: a
+portable's first header comes before its first gap. The dwell covers a key-up of up to about 1.2 s and the superframe to
+a late entry's first voice A; with 780 ms, a late entry after a 0.6 s key-up lost two superframes and a 1.1 s key-up
+lost its headers. A longer key-up is heard from a later voice A.
+
+The hold bridges the gaps between a portable's bursts; without the hold the hunt took the gaps for a quiet channel and
+never left the family last heard. The first dwell also follows a carrier that comes back while a reception's hold is
+still on (a call after another one). Without the detector the timed hunt runs on a quiet channel too. The chip finds a
+BS-framed call's sync only at a header or voice A, once a superframe (360 ms), so a dwell is longer than a superframe; a
+timeslot interrupt in a dwell restarts that dwell once. A burst taken keeps the mode until the reception has been over
+for 390 ms. A transmission keys in the channel's own mode. The first dwell after the transmission and its answer slot is
+a full one in the mode of the last burst taken before the transmission (`bs_last`): BS sync after a BS-framed sender, the channel's
+mode after an MS one or when nothing was received since the channel was set. The chip has no sync type register, so a
+direct channel's bursts are labeled MS either way; the family is the mode that heard the burst. A BS-framed sender
+answers in BS sync, so a dwell in the direct mode first would miss its headers and first superframe. A switch also makes
+a restart left pending (a color code filter set on a quiet channel, where no timeslot interrupt comes to make the
+restart); with a carrier detector, which keeps the hunt from switching there, the quiet channel makes the restart
+itself. The detector's state starts afresh at a channel change and during our own transmission and its answer slot (the
+detector may read our carrier, and the answer is a new sender's). Repeater channels keep 0x4F and never hunt.
 
 ### 5.4 Color code acquisition (when the user's CC filter is off)
 
@@ -981,6 +1016,7 @@ receive set-up's slot clock runs on; about 28.7 ms after a stop with 0x40 = 0x03
 - Deviation: Mod1 (0x46) moves the outer deviation linearly, about 23.8 Hz per step, through zero; Mod2 (0x45) must
   keep its ratio to Mod1 (about 0.51). `tx_begin` reads the pair the board set for the channel (calibrated for
   1944 Hz) and scales both by target / 1944: from 0x52 / 0x2A, 1800 Hz is 0x4C / 0x27 and 2400 Hz 0x65 / 0x34.
+  A zero Mod2 register value stays at zero.
   Above Mod1 0x65 is not checked. For C4FM the target is the deviation / 0.946: the chip's pulse is DMR's, and a C4FM
   receiver reads 0.946 of its outer level (measured off air from the SDR bench's I/Q: 0.903 gave 1873-1900 Hz for
   1800 Hz, 104-106 %; 0.946 gives 1783-1793 Hz). 0x04 moves the carrier (about +24 Hz per step); 0x47 and 0x48 do
@@ -1038,7 +1074,15 @@ back at close.
 - The band is 0 to 3400 Hz. The counts per kHz are not known (`rx_counts_per_khz` 0): the soft modem takes the level
   from each sync. Positive is above the carrier.
 - For a transmission the chip leaves FM for the set-up of 10.3, and `rx_setup` after it is `copy_on` again.
-- The same ring is the board's `hal_baseband_t` receive tap while no session is open (`stm32_hrc_baseband`).
+- No half for 200 ms (`AIR_COPY_STALL_US`) while a session or the tap receives this way, not transmitting and not
+  suspended: the poll reads 0x82, runs `copy_on` again (which clears 0x82), and the next half is a gap. Each one counts
+  in `copy_restarts` (`airp.copy_restarts`); the board keeps the first one's 0x82, EXTI_PR, the interrupt port's IDR
+  and the three lines' NVIC bits (`airp.copy_lost_regs`, laid out as `dmr.modem_lost_regs`). A lost edge on the
+  system line alone doesn't get here: the board's check for a line left low keeps running under a session and pends
+  the handler. A half dropped for a full ring holds the watchdog off (the copy runs; the task is behind).
+- The same ring is the board's `hal_baseband_t` receive tap while no session is open (`stm32_hrc_baseband`). The
+  board's mode change suspends the tap the same way as a session, and the mode entry (`rx_restart`) sets the tap's
+  copy up again. A retune (`rx_restart` with the copy running) leaves a running tap copy unchanged.
 - `rx_load` counts the soft modem's time for a session that receives this way and reports false for one the
   correlator serves.
 

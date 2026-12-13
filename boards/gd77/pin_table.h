@@ -25,8 +25,8 @@ static const k22f_pin_cfg_t gd77_pin_table[] = {
 	{ PIN_KEY_ROW0 + 3, GPIO_IN_PU }, { PIN_KEY_ROW0 + 4, GPIO_IN_PU },
 	{ PIN_KEY_B9, GPIO_IN_PU }, { PIN_KEY_B1, GPIO_IN_PU }, { PIN_KEY_A2, GPIO_IN_PU }, { PIN_KEY_A1, GPIO_IN },
 	{ PIN_POWER_SWITCH, GPIO_IN },
-	// Data flash: deselected (released to its pull-up), clock low (mode 0)
-	{ PIN_NOR_CS, GPIO_IN }, { PIN_NOR_MOSI, GPIO_OUT_HIGH }, { PIN_NOR_SCK, GPIO_OUT_LOW },
+	// Data flash: deselected (released to its pull-ups), clock low (mode 0)
+	{ PIN_NOR_CS, GPIO_IN_PU }, { PIN_NOR_MOSI, GPIO_OUT_HIGH }, { PIN_NOR_SCK, GPIO_OUT_LOW },
 	{ PIN_NOR_MISO, GPIO_IN_PU },
 	// The two I2C buses idle: clock high, data released
 	{ PIN_I2CA_SCL, GPIO_OUT_HIGH }, { PIN_I2CA_SDA, GPIO_IN_PU },
@@ -44,8 +44,8 @@ static const k22f_pin_cfg_t gd77_pin_table[] = {
 	{ PIN_TX_EN, GPIO_OUT_LOW }, { PIN_AUDIO_EN, GPIO_OUT_LOW },
 	{ PIN_RF_SW1, GPIO_OUT_LOW }, { PIN_RF_SW2, GPIO_OUT_LOW }, { PIN_RF_SW3, GPIO_OUT_LOW },
 	{ PIN_RF_SW4, GPIO_OUT_LOW },
-	{ PIN_LED_A, GPIO_OUT_LOW }, { PIN_LED_B, GPIO_OUT_LOW },
-	{ PIN_IND_C5, GPIO_OUT_HIGH }, { PIN_IND_C6, GPIO_OUT_LOW },
+	{ PIN_LED_RED, GPIO_OUT_LOW }, { PIN_LED_GREEN, GPIO_OUT_LOW },
+	{ PIN_AUDIO_SEL, GPIO_OUT_HIGH }, { PIN_MIC_SEL, GPIO_OUT_LOW },	// AT1846S audio to the speaker
 };
 
 #define GD77_PIN_COUNT	(sizeof(gd77_pin_table) / sizeof(gd77_pin_table[0]))

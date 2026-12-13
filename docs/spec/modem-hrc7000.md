@@ -314,6 +314,10 @@ embedded LC fragments correctly is unverified; follow the datasheet.
 "CRC good" for a deframed burst = bits 30:24 all zero. Data blocks and MBC continuation blocks have no CRC-16, so do
 not drop them on these flags; check CRC-9/CRC-32 (the MBC's CRC-16 in its last block) in software. RX_INFO (0x394): b24:16 trunking multiframe number, b10:0 received RC.
 
+b17 (pi) clear on an encrypted call does not mean a misread. AES-256 simplex calls measured on air, recorded on the SDR
+bench and their EMBs decoded in software (270 voice bursts B-F, color code and LCSS all as expected), had PI 0 on every
+burst: the sender marks privacy only in the service options and the PI header.
+
 ### 2.8 Buffer layouts
 
 **TX RAM (0x16000000)**, datasheet table 52: 0x00–0x0B the current control burst (PI header 10 + 2 CRC, LC header / terminator
@@ -324,7 +328,9 @@ mode, AUDIO_CONTROL b0 = 1); 0x4B–0x50 embedded RC; 0x495–0x4AF send voice k
 
 **RX RAM (0x160004B0)**, datasheet table 53: the deframed control burst at 0x00 (LC header / terminator 9 + 3, CSBK / headers
 10 + 2, data blocks 12 / 18 / 24, idle 12, C_RC 7 + 2). Embedded LC after late entry also appears at 0x00–0x08; the
-chip keeps the previous call's LC there until a new one is decoded (measured).
+chip keeps the previous call's LC there until a new one is decoded (measured). The LC belongs to the
+chip slot RX_TYPE_INFO shows at its interrupt: through a repeater with a call on each slot, the next burst heard is the
+other slot's, so the driver holds one LC per chip slot and hands each to the next voice burst of that slot.
 0x2B–0x2F: the CACH short LC of a BS signal, 28 bits and the CRC-8 received, the low 4 bits of 0x2F unused; new
 at system interrupt bit 4. The interrupt only counts it, and only while a BS signal is heard (the RAM keeps the last
 one); the event task reads it (`hrc7000_dmr_short_lc`, in flash: a new one comes every 120 ms at most) and reports it
@@ -897,10 +903,12 @@ Standard CTCSS addresses (datasheet table 59; RX uses the same addresses in CTCS
 
 The address order is not ascending; map from frequency, not from a list index. Other tones: USER_DEFINE_CTC. TX
 sub-audio deviation via SUBVOICE_COEF b15:8 (typical 350 Hz narrow, 600 Hz wide). The FM_BANDWIDTH bits don't scale
-it: the reset value 0x28 gives 300 Hz CTCSS at both bandwidths, and RadioFoundry writes 0x50 at 25 kHz (600 Hz) (measured, UHF). DCS gets a third of the deviation from the same value (0x28: 100 Hz), and reads the field as signed:
-0xF0 sent the code inverted at about 40 Hz. RadioFoundry writes three times the CTCSS value for DCS, capped at 0x7F: 0x78 at
-12.5 kHz (305 Hz) and 0x7F at 25 kHz (323 Hz) (measured, UHF). The boot stub's restart doesn't reset the modem, so the field
-keeps the last transmission's value; RadioFoundry's init writes 0x28 rather than reading it back (one board read 0xFF there
+the sub-audio deviation: the reset value 0x28 gives 300 Hz CTCSS at both bandwidths, on both bands (measured).
+RadioFoundry writes 0x32 at 12.5 kHz (375 Hz, 15 % of 2.5 kHz; measured 374-392 Hz on two boards, UHF and VHF) and 0x64
+at 25 kHz (750 Hz expected, unmeasured; 0x50 gave 600 Hz, UHF). DCS gets a third of the deviation from the same value
+(0x28: 100 Hz), and reads the field as signed: 0xF0 sent the code inverted at about 40 Hz. RadioFoundry writes three times the CTCSS value for DCS, capped at 0x7F: 0x7F at
+both bandwidths (323 Hz, measured, UHF; 0x78 gave 305 Hz). The boot stub's restart doesn't reset the modem, so the field
+keeps the last transmission's value; RadioFoundry's init writes 0x32 rather than reading it back (one board read 0xFF there
 after a 25 kHz transmission and sent CTCSS at 1.9 kHz deviation, measured). When FM_PTT drops, the chip sends
 the reverse burst / turn-off code before stopping. FM_MOD b9 (reset 1) enables the CDCSS turn-off: a 134.4 Hz
 tone. RadioFoundry sets b9 with DCS and, for the core's tail (`radio-features.md` 3.3a), drops FM_PTT while the RF stays
@@ -915,7 +923,7 @@ detection uses FM_FUNCTION_COEF1 = 0x7F499D (134.4 Hz).
 |---|---|
 | Tone step | round(f × 2.048) (= f × 65536 / 32000) |
 | Default tone registers | FM_TONE1 = 697 / 770 Hz (0x0593 / 0x0629), FM_TONE2 = 852 / 941 (0x06D1 / 0x0787), FM_TONE3 = 1209 / 1336 (0x09AC / 0x0AB0), FM_TONE4 = 1477 / 1633 (0x0BD1 / 0x0D10); high half = first tone |
-| DTMF deviation (SUBVOICE_COEF b15:8) | Measured (UHF, 1750 Hz single tone): about 5.8 Hz per step, 0x60 = 559 Hz, 0xC0 = 1117 Hz; a value of 0x12 gives about 100 Hz. RadioFoundry uses 0xC0 at 12.5 kHz and 0xFF (the most, about 1.5 kHz) at 25 kHz, on both bands. VHF is unmeasured (a VHF value about 3.25 times the UHF one would match the ratio of the VHF to the UHF modulation calibration bytes, unverified; RadioFoundry applies those bytes per band and keeps the UHF values) |
+| DTMF deviation (SUBVOICE_COEF b15:8) | Measured (UHF, 1750 Hz single tone): about 5.8 Hz per step, 0x60 = 559 Hz, 0xC0 = 1117 Hz; a value of 0x12 gives about 100 Hz. VHF gives the same per step (0xC0: 1107-1124 Hz on two boards). RadioFoundry uses 0xFF, the most the field holds, at both bandwidths and on both bands: 1464-1494 Hz for 1750 Hz on two boards, UHF and VHF (measured), near the 1.5 kHz a 12.5 kHz repeater expects |
 | Send sequence | FM_MOD b1 = 1; FM_PTT = 1; TONE_SEND_CTRL b6 = 0 (mute voice); AUDIO_CONTROL b3 = 1 for sidetone; TONE_SEND_CTRL b3:0 = digit; b7 = 1 to start the digit, b7 = 0 to end it; repeat per digit; finally b6 = 1 to restore voice |
 | Sidetone (`hrc7000_tx_tone_side`) | AUDIO_CONTROL b3 set while a tone is sent: the codec plays the tone the generator sends, so the speaker (amplifier on, source = codec) hears the start tone on air without the prompt path, which would reach the modulator. Used for the FM start tone set to speaker + air. Untested on the radio |
 | Arbitrary single tone | write the tone step into the high halves of FM_TONE1 and FM_TONE3 and send DTMF digit "1" (697 + 1209 pair), restore the defaults after. On air at 1750 Hz (measured): TONE_SEND_CTRL = 0x81 (digit 1 on, voice muted) with FM_MOD b1 set, 0 afterwards (the reset value) |
@@ -1001,7 +1009,7 @@ generator (8.3) needs no PCM, but its deviation field tops out near 1.5 kHz, sho
 The datasheet doesn't document this route. It names two FM transmit audio sources, selected by AUDIO_CONTROL b0 (datasheet 7.2.2.1):
 the codec ADC (0) or the TX RAM (1). As a source, the TX RAM is 0x16000030-0x1600042F, two 512-byte halves of 256
 samples (32 ms at 8 kHz), and FM_ADDR_SW (0x56C) names the half in use (1 low, 2 high); SYS_INTERP b15 is the FM TX
-interrupt. The prompt FIFO is documented only as playback to the codec DAC (datasheet 7.3). LINEOUT_CTRL (0x088) b1 is line
+interrupt. RadioFoundry's driver for it is 8.6. The prompt FIFO is documented only as playback to the codec DAC (datasheet 7.3). LINEOUT_CTRL (0x088) b1 is line
 out 1 and b0 line out 2, the same PWM waveform on both (RadioFoundry sets 0x01). Two-point modulation: SIG_CENTER b31:24
 biases MOD1 (the VC-TCXO) and b23:16 MOD2 (the VCO), 3.3 mV a step; RF_MOD_BIAS b7:0 and b15:8 are the MOD1 and MOD2
 amplitudes; RF_MODE b10 sends a 40 Hz test square. The prompt FIFO path decodes on some boards but not on others,
@@ -1048,7 +1056,50 @@ The audio is not squelched: it carries noise while no signal is present, so a de
 Receiver noise reaches full scale (peak 32767) with the reset AF gain (measured).
 
 RadioFoundry reads it in the system interrupt (`platform/hrc7000/fm_rx_audio.c`): the DMR glue owns that interrupt and calls
-an FM hook for bit 14, in FM too, and the hook copies each half into a 128 ms ring for the APRS demodulator.
+an FM hook for bit 14, in FM too, and the hook copies each half into a 128 ms ring for the APRS demodulator or a data
+modem's flat receive (`hal_audio_tap_t.fm_rx_flat_*`, D-STAR), one at a time: the ring's start fails while the other
+has it. A flat receive also wants the band-pass off (FM_BANDWIDTH b6, `hrc7000_fm_flat_rx`); the RF chip's de-emphasis
+and filters are the board's.
+
+### 8.6 FM transmit audio from the CPU (TX RAM)
+
+The other FM transmit source of AUDIO_CONTROL b0 (datasheet 7.2.2.1): with b0 = 1 the modulator takes its audio from
+the TX RAM instead of the codec ADC. RadioFoundry uses it for a data modem's flat transmit
+(`hal_audio_tap_t.fm_tx_inject` with `AUDIO_TAP_FLAT`, D-STAR); no board has it checked on air yet.
+
+| Item | Value |
+|---|---|
+| Buffer | TX RAM 0x16000030..0x1600042F: two halves of 512 bytes (256 samples, 32 ms at 8 kHz), played in turn |
+| Sample format | 16-bit, high byte at the lower address (as the RX RAM copy, 8.5; datasheet). Not checked on air |
+| Interrupt | SYS_INTERP bit 15 (FM TX) for the next half; its mask bit is off in the power-on mask |
+| Half | FM_ADDR_SW b1:0, 1 the first, 2 the second. Whether it names the half to fill or the one now playing is not settled: the driver fills the half it names, or the other (`hrc7000_fm_tx_audio_due`), a board's choice |
+| Route | in FM transmit: FM_BANDWIDTH b6 (band-pass) and b4 (pre-emphasis) clear, AUDIO_CONTROL b0 set, b7 clear (prompt audio would ride on it, 8.4) |
+| Limiter | whether FM_DEV_COEF's TX coefficient and limiter act on this source is unknown (they don't cap ring play, 8.4) |
+
+Driver (`drivers/modem/hrc7000/hrc7000.h`, `platform/hrc7000/fm_flat_tx.c`):
+
+- `hrc7000_fm_tx_audio_fill` writes a half from the data modem's pull callback in 32-sample chunks through a stack
+  buffer: no half-sized buffer in the CPU's RAM. It runs in the system interrupt, from RAM like the rest of it (9
+  #15); the pull itself is the data modem's code.
+- The DMR glue calls an FM TX hook for bit 15 as it calls the FM receive hook for bit 14 (8.5), in FM too, and
+  keeps the system interrupt enabled outside DMR while either hook is set. The hook and the dispatch exist only in
+  builds with `CONFIG_DSTAR`.
+- Start (task level, in FM transmit): both halves are pulled at once, because which half plays first once b0 sets is
+  unknown, then the route goes on and the mask bit is set. Stop: the codec ADC as the source first, then the mask bit
+  and the hook.
+- The FM_BANDWIDTH bits are cleared and set again rather than saved (`hrc7000_fm_flat_tx`): the next FM set-up writes
+  the register whole.
+- Latency from a pull to the modulator: the half playing (up to 32 ms) and the half just filled (32 ms), 64 ms, before
+  the modulator's own.
+
+Cost per half (estimated from the code, csky-elf-gcc 14 `-Os`, not measured): the write is about 10 instructions per
+sample, some 3-5 k cycles a half with the modem bus's byte writes, every 32 ms; the pull is the data modem's.
+
+The same route is `hrc_baseband`'s transmit half ([air-interface.md](air-interface.md) 6.2) on a board whose glue gives
+it (`hrc_dmr_board_t.flat_tap`, under `CONFIG_AIR` with a flat path built): `tx_write` queues samples in a 64 ms ring
+(`air_tx_ring.h`, 1 KB) and the FM TX hook pulls each half from it, holding the last sample when it runs dry. Its
+scale, polarity, high-pass and latency are the route's calibration, read at each `tx_start`; it needs FM transmit, as
+`fm_tx_inject` does, and refuses while a session or the receive tap holds the chip (10).
 
 ---
 
@@ -1090,7 +1141,7 @@ air (10.4; [feature-matrix.md](../feature-matrix.md) has which radios).
 
 | Item | How |
 |---|---|
-| Ownership | A tap or a session opens only in DMR with no DMR transmission and no FM receive hook (APRS) running. The glue halts the slot engine, and the session lives in the engine's event and TX queues (`_Static_assert`): no RAM of its own. The interrupts go to the session; the modem task polls it instead of the engine. At close the queues are emptied and the engine runs again |
+| Ownership | A tap or a session opens only in DMR with no DMR transmission, no FM receive hook (APRS, a flat receive) and no flat transmit hook (8.6) running, and the flat transmit hook refuses while one is open. The glue halts the slot engine, and the session lives in the engine's event and TX queues (`_Static_assert`): no RAM of its own. The interrupts go to the session; the modem task polls it instead of the engine. At close the queues are emptied and the engine runs again |
 | Interrupts | System (bit 14 copy half, bit 12 PHY_RDY), both timeslot vectors, RF TX. Their handlers run from RAM (9 #15) |
 | Mode changes | Leaving DMR under a session ends any transmission (PA off, `AIR_EV_TX_DONE`) and stops receive; the next DMR entry sets the copy up again |
 | Events | From the interrupts through an 8-entry queue to the modem task, which calls the session's callback. TX_SPACE events in a row merge into one; the last entry is kept for TX_DONE |

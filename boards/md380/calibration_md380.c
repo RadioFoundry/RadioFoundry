@@ -213,3 +213,12 @@ uint8_t md380_cal_byte(uint16_t offset)
 {
 	return offset < CAL_SIZE ? table[offset] : 0;
 }
+
+// The RSSI line (ADC1 IN8, 12-bit raw) in dBm: a straight line fitted against a reference radio's RSSI on a UHF radio
+// (hardware-md380.md 5.5): 28.6 counts per dB, within 3 dB from -102 to -74 dBm. The line flattens above (about 2730,
+// -74 dBm) and the no-signal floor reads 1800-1900 (-107 to -103 dBm), so a reading outside that range only means
+// "at least" or "at most"
+int16_t md380_rssi_dbm(uint16_t raw)
+{
+	return (int16_t)((int32_t)raw * 7 / 200 - 170);
+}

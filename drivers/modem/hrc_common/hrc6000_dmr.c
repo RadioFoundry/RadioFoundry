@@ -7,6 +7,7 @@
 #include "hrc6000_dmr.h"
 #include "config.h"
 #include "dmr/fec/dmrFec.h"
+#include "dmr/ambe/ambeFec.h"
 #include "hrc_soft.h"
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
 #include "hrc6000_bs.h"	// split duplex TX half: the BS outbound takes the chip over (e->bs)
@@ -48,6 +49,16 @@
 #define CTL_NONE	0x00
 #define CTL_SYNC_FAIL	0x20	// drop sync, search again
 #define CTL_CC_ANY	0x08	// CC_Match_Ctrl: deframe whatever the color code (5.4)
+#define CTL_RX_OPEN	0x40	// receive in the next slot, without beginning voice in layer 2 (bit 4)
+
+// A board whose receiver must never have a slot closed (HRC6000_DMR_OPEN_SLOTS): the slot not locked gets CTL_RX_OPEN instead of
+// CTL_NONE, a restart goes 0x41 = 0x20, 0x40 = 0xC3, 0x41 = receive with the ADC words 0x26-0x29 set first, and a
+// quiet receiver is restarted every REARM_TICKS. On the bench radio a closed slot left the chip mute on a repeater
+// within seconds (bench 2026-12-07; the board's hardware spec, DMR receive)
+#ifndef HRC6000_DMR_OPEN_SLOTS
+#define HRC6000_DMR_OPEN_SLOTS	0
+#endif
+#define REARM_TICKS		13u	// HRC6000_DMR_OPEN_SLOTS: no burst taken for this many ticks (390 ms), restart
 
 // 0x82
 #define INT_REJECTED	0x80
@@ -85,6 +96,7 @@
 #define HOLD_REPORT_US		8000u	// a slot's report comes this long after the tick that ends it, if at all
 #define RX_LOST_TICKS		13u	// a reception is over (390 ms)
 #define RX_IDLE_TICKS		20u	// nothing taken while idle: restart the receiver
+#define RX_MUTE_TICKS		100u	// no system interrupt at all for this long (3 s): restart again, at most this often
 #define RX_RESUME_TICKS		50u	// a call with no terminator can come back this long after its voice (1.5 s, 5.6)
 #define CC_MATCH_US		200000u
 #define CC_SET_MATCHES		2u
@@ -98,6 +110,35 @@
 #define BS_RECENT_TICKS		40u
 #define HUNT_US			390000u	// bs_by_mode chip, direct channel: dwell in each receive mode while nothing is taken; more
 					// than a superframe, so each BS dwell holds a voice A (sync) the chip can find
+// The first dwell once a carrier comes, in the family last heard. A carrier with gaps is a direct-mode sender's, keyed
+// for each burst, its first header at the carrier edge: the chip finds the sync in that burst when the family is
+// right; when not, the switch is in time for the second or third header. A carrier steady for HUNT_STEADY_AFTER_US is
+// a sender that keys up ahead of its first header (an MMDVM hotspot's, about 0.55 s): the dwell moves to the family
+// last heard on a steady carrier (BS until one is heard: a simplex hotspot frames its bursts so), so a hotspot's call
+// after a portable's is heard from its first header. It stays 1.56 s: a key-up of up to about 1.2 s and the
+// superframe to a late entry's first voice A (with 780 ms, a late entry after a 0.6 s key-up lost two superframes,
+// and a 1.1 s key-up its headers)
+#define HUNT_FIRST_US		60000u
+// The first dwell in MS on a carrier with gaps: its first burst, then the switch to BS in the gap after that burst, not
+// on the next burst: the poll (10 ms) and the detector's lag made a switch on the burst too late for its sync, and a
+// per-burst BS call lost its second header (and with it the call's start) in 1 of 6 runs
+#define HUNT_FIRST_MS_US	40000u
+#define HUNT_STEADY_AFTER_US	80000u
+#define HUNT_STEADY_US		1560000u
+// A carrier with gaps whose first dwell, in MS, heard nothing: BS from the gap after its first burst for this long,
+// over its second burst, so a BS sender keyed per burst (a simplex hotspot, issue 910) is heard from its second header;
+// then the direct mode, restarted on the third burst, for HUNT_MS_US. A late entry (MS) loses its next voice A when
+// that falls in this dwell: up to the fourth burst cost a portable's late entries 6 % of their voice on the bench, up
+// to the third 2 %
+#define HUNT_OTHER_US		60000u
+// A carrier with gaps (a portable's, MS): the direct mode this long after the first dwell (or the BS one after it),
+// restarted on a burst on air: a late entry's next voice A comes within a superframe
+#define HUNT_MS_US		780000u
+// A carrier is gone only after this long with none: the detector reads quiet between a direct-mode sender's bursts
+// (27.5 ms, 60 ms apart)
+#define CARRIER_HOLD_US		150000u
+#define CARRIER_LONG_US		1000000u	// a carrier on this long is a long one: t_quiet goes no further back
+#define STEADY_DEFER_US		90000u	// three slots: a sync found takes its first report before the steady restart
 #define ALIGN_TIMEOUT_TICKS	50u	// 1.5 s for a slot to align to
 #define ALIGN_DEAF_TICKS	8u	// an aligned start's wait that hears nothing this long searches again
 #define DONE_FALLBACK_TICKS	4u
@@ -153,10 +194,20 @@ bool hrc6000_dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
 
 bool hrc6000_dmr_chip_rx_restart(hrc_t *dev, uint8_t rx_ctl)
 {
+#if HRC6000_DMR_OPEN_SLOTS
+	static const uint8_t adc[4] = { 0x7D, 0x40, 0x7D, 0x40 };
+	bool ok = true;
+	for (uint8_t i = 0; i < 4u; i++) {
+		ok &= w(dev, (uint8_t)(0x26u + i), adc[i]);
+	}
+	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
+	ok &= w(dev, R_L2_CTL, L2_PASSIVE);
+#else
 	bool ok = w(dev, R_L2_CTL, L2_PASSIVE);
 	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
 	ok &= w(dev, R_SLOT_CTL, CTL_NONE);
 	ok &= w(dev, R_SLOT_CTL, CTL_SYNC_FAIL);
+#endif
 	ok &= w(dev, R_SLOT_CTL, rx_ctl != 0 ? rx_ctl : CTL_RX);
 	return ok;
 }
@@ -412,13 +463,27 @@ static uint8_t rx_mode(const hrc6000_dmr_t *e)
 }
 
 // The channel's 0x10 (on a chip where it differs by channel), and the hunt from the start of a direct mode dwell
+// The carrier as if the channel had just been quiet: the next one is a new sender's
+static void carrier_reset(hrc6000_dmr_t *e, uint32_t t)
+{
+	e->hunt_first = e->ops->carrier != NULL;	// with no detector, the timed hunt alone
+	e->carrier_gaps = false;
+	e->hunt_steady = false;
+	e->hunt_other = false;
+	e->hunt_ms = false;
+	e->t_quiet = t;
+	e->t_carrier = t - CARRIER_HOLD_US;
+}
+
 static void mode_reset(hrc6000_dmr_t *e)
 {
 	e->hunt_bs = false;
 	e->hunt_ext = false;
 	e->bs_last = false;
+	e->bs_steady = true;
 	e->hunt_tx = false;
 	e->t_hunt = now(e);
+	carrier_reset(e, e->t_hunt);	// a new channel: its carrier is classified afresh
 	if (e->dev->chip->mode_per_channel) {
 		w(e->dev, R_MODE, rx_mode(e));
 	}
@@ -1370,6 +1435,10 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		if (!tx) {
 			// The family the mode hears (no sync type register: a direct channel's bursts say MS either way)
 			e->bs_last = bs || e->hunt_bs;
+			if (e->ops->carrier != NULL && !e->carrier_gaps &&
+			    (int32_t)(e->t_carrier - e->t_quiet) >= (int32_t)HUNT_STEADY_AFTER_US) {
+				e->bs_steady = e->bs_last;	// a steady sender's (a portable's carrier shows a gap by now)
+			}
 		}
 	}
 	e->tx_hold = false;	// an answer: the reception holds the timing as any does
@@ -1803,10 +1872,24 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	e->tr_index = 0;
 	e->tr_miss = 0;
 	e->tr_wait = 0;
-	if (e->dev->chip->rx_voice_read(e->dev, e->tr_last) < 0) {
+	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}
 	e->st.tr_calls++;
+}
+
+// A read's frames whose C0 code word has at most one bit error (0-3)
+static int frames_good(const uint8_t v[DMR_VOICE_BYTES])
+{
+	int good = 0;
+	for (int f = 0; f < 3; f++) {
+		uint32_t c[4];
+		uint16_t data;
+		ambeDeinterleave(v + 9 * f, c);
+		int err = ambeGolay24Decode(c[0], &data);
+		good += err >= 0 && err <= 1;
+	}
+	return good;
 }
 
 // A burst is in the port one tick after its slot's report (hardware-md380.md 4.9): the read at tick t is the burst
@@ -1835,7 +1918,8 @@ static void tr_tick(hrc6000_dmr_t *e)
 	dmr_burst_t nb;
 	memset(&nb, 0, sizeof(nb));
 	nb.len = DMR_VOICE_BYTES;
-	int good = e->dev->chip->rx_voice_read(e->dev, nb.payload);
+	int good = e->tr_port_ok ? frames_good(e->tr_port) : -1;
+	memcpy(nb.payload, e->tr_port, DMR_VOICE_BYTES);
 	bool fresh = good >= 0 && memcmp(nb.payload, e->tr_last, sizeof(e->tr_last)) != 0;
 	if (good >= 0) {
 		memcpy(e->tr_last, nb.payload, sizeof(e->tr_last));
@@ -1940,10 +2024,37 @@ static void tick_log(hrc6000_dmr_t *e, char kind, uint8_t flags, uint8_t r42, ui
 }
 #endif
 
+// The HR_C5000 holds a burst in the voice port for only about 1 ms after the tick, then overwrites it with bytes that
+// don't check (hardware-md380.md 4.9). Read after the tick's other register work, or behind a system interrupt, bursts
+// were lost at random, and the voice came and went (gotchas 1.16)
+// The port read alone: at the elevated level the board may run it at, nothing else (the frame check is tr_tick's)
+static void tick_port_read(hrc6000_dmr_t *e)
+{
+	e->tr_port_ok = e->running && e->tr_active && e->tx_state == TXS_IDLE &&
+			e->dev->chip->rx_voice_read(e->dev, e->tr_port);
+}
+
+void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e)
+{
+	tick_port_read(e);
+	e->tr_port_read = true;
+}
+
+bool hrc6000_dmr_reads_voice(const hrc6000_dmr_t *e)
+{
+	return e->dev != NULL && e->dev->chip->rx_voice_read != NULL;
+}
+
 void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 {
+	bool port_read = e->tr_port_read;
+	e->tr_port_read = false;
 	if (!e->running) {
 		return;
+	}
+	// The voice port before anything else on the bus, unless the board read it already (gotchas 1.16)
+	if (!port_read) {
+		tick_port_read(e);
 	}
 	BS_HOOK(hrc6000_bs_isr_timeslot(e));
 	uint32_t t = now(e);
@@ -2026,18 +2137,31 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 		} else if (e->rx_any && quiet > RX_LOST_TICKS) {
 			do_restart(e, HRC6000_RS_LOST);		// a reception is over (5.5)
 			e->idle_restarted = true;
+		} else if (HRC6000_DMR_OPEN_SLOTS && !e->rx_any && quiet > REARM_TICKS) {
+			do_restart(e, HRC6000_RS_IDLE);		// sets rx_tick: again REARM_TICKS later while nothing is taken
+			e->idle_restarted = true;
 		} else if (!e->rx_any && !e->idle_restarted && quiet > RX_IDLE_TICKS) {
 			// Once per quiet period, not every 600 ms: a restart drops the sync, and one landing in a call's
 			// header phase cost the headers (bench 2026-10-09: 43 restarts in 21 s, no header taken). A chip that
 			// locked to noise is caught by the out-of-step rule instead
 			do_restart(e, HRC6000_RS_IDLE);
 			e->idle_restarted = true;
+		} else if (!e->rx_any && e->idle_restarted && e->tick - e->sys_tick > RX_MUTE_TICKS &&
+			   e->tick - e->mute_tick > RX_MUTE_TICKS) {
+			// A chip that has gone mute: not one report or flag for 3 s. The quiet-period restart above is done once,
+			// and on a repeater the chip then stopped reporting within seconds and stayed so with the carrier
+			// back, until a retune restarted it (bench 2026-12-07: chip reports in 78 % of the carrier seconds in the
+			// first 10 s after a retune, 26 % after; issue 1177 looks the same on another radio). A chip that hears
+			// anything reports at every slot, so this never lands in a call
+			do_restart(e, HRC6000_RS_IDLE);
+			e->mute_tick = e->tick;
+			e->sys_tick = e->tick;
 		} else {
 			uint8_t ctl = rx_ctl(e);
 			if (e->lock_ts > 0 && !e->dev->chip->tc_last_rx) {	// closing a slot would freeze the HR_C5000's TC
 				int8_t nts = e->phase_ts[ph ^ 1u];
 				if (nts != 0 && nts != e->lock_ts) {
-					ctl = CTL_NONE;
+					ctl = HRC6000_DMR_OPEN_SLOTS ? (uint8_t)(CTL_RX_OPEN | (ctl & CTL_CC_ANY)) : CTL_NONE;
 				}
 			}
 			set_ctl(e, ctl);
@@ -2140,6 +2264,7 @@ void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e)
 	BS_HOOK(hrc6000_bs_isr_sys(e));
 	uint32_t t = now(e);
 	e->st.sys_ints++;
+	e->sys_tick = e->tick;
 	sys_service(e, t, false);
 	isr_done(e);
 }
@@ -2276,13 +2401,8 @@ bool hrc6000_dmr_pop(hrc6000_dmr_t *e, dmr_event_t *ev, dmr_burst_t *burst)
 // keeps the mode (take() moves t_hunt) until the reception has been over for HUNT_US. The slot numbers stay direct mode's:
 // with no CACH on air a BS-sync burst goes up with ts 0 (cach_on_air). Transmissions key in the channel's own mode; the
 // first dwell after one is in the mode of the last burst taken before it, as the answer comes framed as that sender's
-static void hunt_switch(hrc6000_dmr_t *e, uint32_t t, bool bs)
+static void hunt_restart(hrc6000_dmr_t *e)
 {
-	e->t_hunt = t;
-	e->hunt_ext = false;
-	e->hunt_bs = bs;
-	w(e->dev, R_MODE, rx_mode(e));
-	e->st.hunt_flips++;
 	if (e->restart_pending) {
 		// A restart asked for while no timeslot interrupt came to make it (the color code filter set after start,
 		// on a quiet channel): this one makes it, else it stays pending and the hunt with it
@@ -2293,10 +2413,50 @@ static void hunt_switch(hrc6000_dmr_t *e, uint32_t t, bool bs)
 	}
 }
 
+// A new dwell in the mode the hunt is in, the receiver restarted
+static void hunt_dwell_restart(hrc6000_dmr_t *e, uint32_t t)
+{
+	e->t_hunt = t;
+	e->hunt_ext = false;
+	hunt_restart(e);
+}
+
+static void hunt_switch(hrc6000_dmr_t *e, uint32_t t, bool bs)
+{
+	e->t_hunt = t;
+	e->hunt_ext = false;
+	e->hunt_bs = bs;
+	w(e->dev, R_MODE, rx_mode(e));
+	e->st.hunt_flips++;
+	hunt_restart(e);
+}
+
 static void hunt(hrc6000_dmr_t *e, uint32_t t)
 {
 	if (!e->dev->chip->bs_by_mode || !e->dev->chip->mode_per_channel || e->cfg.repeater) {
 		return;
+	}
+	bool quiet = false, on = false;
+	if (e->ops->carrier != NULL && (e->tx_state != TXS_IDLE || e->tx_hold)) {
+		// Our own transmission and its answer slot: the detector may read our carrier. The answer is a new sender's
+		carrier_reset(e, t);
+	} else if (e->ops->carrier != NULL) {
+		if (e->ops->carrier(e->ops->ctx)) {
+			on = true;
+			e->t_carrier = t;
+			if ((uint32_t)(t - e->t_quiet) > CARRIER_LONG_US) {
+				e->t_quiet = t - CARRIER_LONG_US;	// past every test against it, and no wrap (take())
+			}
+		} else if ((uint32_t)(t - e->t_carrier) < CARRIER_HOLD_US) {
+			e->carrier_gaps = true;
+		} else {
+			quiet = true;
+			e->t_carrier = t - CARRIER_HOLD_US;	// stays past the hold however long the quiet (no wrap)
+		}
+	}
+	if (quiet) {
+		// Also while a reception's hold is on: a call after another one keys up before that hold ends
+		carrier_reset(e, t);
 	}
 	if (e->tx_state != TXS_IDLE || e->tx_hold ||
 	    (e->rx_any && e->timing && (uint32_t)(e->tick - e->rx_tick) <= RX_LOST_TICKS)) {
@@ -2314,15 +2474,75 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		}
 		return;
 	}
+	if (quiet) {
+		// A quiet channel: wait in the family last heard, so a call's first header is heard (a switch costs it)
+		if (e->hunt_bs != e->bs_last) {
+			hunt_switch(e, t, e->bs_last);
+		} else if (e->restart_pending) {
+			hunt_restart(e);	// a restart left pending (a color code filter set here): no switch to make it
+		}
+		e->t_hunt = t;
+		e->hunt_ext = false;
+		return;
+	}
 	if (e->timing && !e->hunt_ext && (int32_t)(e->t_tick - e->t_hunt) > 0) {
 		// The chip found a sync in this dwell and ticks: a dwell from here, once, so the engine can take the
 		// burst (a find near the end of a dwell was switched away before the first report was taken)
 		e->t_hunt = e->t_tick;
 		e->hunt_ext = true;
 	}
-	if ((uint32_t)(t - e->t_hunt) < HUNT_US) {
+	if (e->hunt_first && !e->carrier_gaps && !e->hunt_steady && e->ops->carrier != NULL &&
+	    (uint32_t)(t - e->t_quiet) >= HUNT_STEADY_AFTER_US &&
+	    !(e->hunt_ext && (uint32_t)(t - e->t_quiet) < HUNT_STEADY_AFTER_US + STEADY_DEFER_US)) {
+		// (deferred while the chip ticks on a sync found in this dwell: its first report is a slot away, and a
+		// restart now would lose the burst)
+		// A restart also when the mode stays: after a call the chip finds a header's sync but no MS voice sync until
+		// a restart with a signal on air (one on the quiet channel does not help), so a late entry was heard only
+		// from the hunt's first switch back, about 1.25 s after the key-up
+		e->hunt_steady = true;
+		if (e->hunt_bs != e->bs_steady) {
+			hunt_switch(e, t, e->bs_steady);
+		} else {
+			hunt_dwell_restart(e, t);
+		}
 		return;
 	}
+	// A carrier seen steady first stays a steady sender's when gaps come later (a hotspot keying per burst after its
+	// key-up): the long dwell in its family
+	bool to_other = e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs;
+	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_other ? HUNT_OTHER_US :
+			 e->hunt_first && e->hunt_steady ? HUNT_STEADY_US : !e->hunt_first ? HUNT_US :
+			 to_other ? HUNT_FIRST_MS_US : e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
+	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on && !to_other)) {
+		// With gaps, the switch waits for a burst on air: the restart it makes finds no MS voice sync in a gap
+		return;
+	}
+	if (to_other) {
+		// A carrier with gaps, the first dwell in MS over: a BS sender keyed per burst after an MS call (a simplex
+		// hotspot) has its second header in the short BS dwell. Straight to the direct mode, such a call
+		// lost its headers and a superframe (bench runs)
+		e->hunt_first = false;
+		e->hunt_other = true;
+		hunt_switch(e, t, true);
+		return;
+	}
+	if ((e->hunt_first && e->carrier_gaps && !e->hunt_steady) || e->hunt_other) {
+		// A carrier with gaps is most often a direct-mode portable's, MS framed: the first dwells over, the direct
+		// mode for HUNT_MS_US, restarted with a burst on air, so a late entry is heard from its next voice A. Back
+		// and forth every HUNT_US, a third to most late entries lost a superframe (bench runs); a dwell back in
+		// the family last heard after a BS call lost late entries whole
+		e->hunt_first = false;
+		e->hunt_other = false;
+		e->hunt_ms = true;
+		if (e->hunt_bs) {
+			hunt_switch(e, t, false);
+		} else {
+			hunt_dwell_restart(e, t);
+		}
+		return;
+	}
+	e->hunt_ms = false;
+	e->hunt_first = false;
 	hunt_switch(e, t, !e->hunt_bs);
 }
 

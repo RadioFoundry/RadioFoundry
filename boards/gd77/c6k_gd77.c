@@ -60,6 +60,35 @@ bool gd77_c6k_board_init(hrc_t *dev)
 	return ok;
 }
 
+// DMR receive values written after the shared DMR entry, which keeps the FM and power-on values of these registers:
+// the ADC control words, the sync types looked for (MS and BS sync; the TDMA direct ones are off on this radio's
+// channels) and the layer 2 values of this radio (hardware-gd77.md, DMR receive)
+static const gd77_c6k_row_t dmr_rows[] = {
+	{ 4, 0x11, 0x80 },
+	{ 4, 0x13, 0x00 },
+	{ 4, 0x26, 0x7D },
+	{ 4, 0x27, 0x40 },
+	{ 4, 0x28, 0x7D },
+	{ 4, 0x29, 0x40 },
+	{ 4, 0x34, 0xF0 },
+	{ 4, 0x35, 0x28 },
+	{ 4, 0x36, 0x00 },
+	{ 4, 0x37, 0x00 },
+	{ 4, 0x3E, 0x28 },
+	{ 4, 0x3F, 0x10 },
+	{ 4, 0x56, 0x00 },
+	{ 4, 0x5F, 0xC0 },
+};
+
+bool gd77_c6k_dmr_rx(hrc_t *dev)
+{
+	bool ok = true;
+	for (uint8_t i = 0; i < sizeof(dmr_rows) / sizeof(dmr_rows[0]); i++) {
+		ok &= hrc_write(dev, dmr_rows[i].page, dmr_rows[i].reg, dmr_rows[i].val);
+	}
+	return ok;
+}
+
 bool gd77_c6k_pcm_out(hrc_t *dev, bool dmr)
 {
 	uint8_t v;
@@ -67,8 +96,8 @@ bool gd77_c6k_pcm_out(hrc_t *dev, bool dmr)
 	if (ok && (v & 0x02u) == 0) {
 		ok = hrc_write(dev, 4, 0xE2, (uint8_t)(v | 0x02u));
 	}
-	if (ok && hrc_read(dev, 4, 0xE0, &v) && (v & 0x08u) == 0) {
-		ok = hrc_write(dev, 4, 0xE0, (uint8_t)(v | 0x08u));
+	if (ok && hrc_read(dev, 4, 0xE0, &v) && (v & GD77_LINEOUT_BITS) != GD77_LINEOUT_BITS) {
+		ok = hrc_write(dev, 4, 0xE0, (uint8_t)(v | GD77_LINEOUT_BITS));
 	}
 	if (ok && dmr && hrc_read(dev, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
 		ok = hrc_write(dev, 4, 0x22, (uint8_t)(v | 0x06u));

@@ -27,6 +27,9 @@ typedef struct {
 // sits on (the HR_C6000: 4, the HR_C5000: 0)
 enum { HRC_PAGE_AUX = 1, HRC_PAGE_DATA = 2, HRC_PAGE_VOCODER = 3, HRC_PAGE_SYS = 4 };
 
+// The system interrupt mask (0x81) in DMR: post access, received data, PHY
+#define HRC_INT_MASK_DMR	0x19u
+
 typedef struct hrc hrc_t;
 
 // What differs between the chips, as far as the shared code is concerned
@@ -66,10 +69,10 @@ typedef struct {
 	bool (*dmr_enter)(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain);
 	// Received voice that the chip doesn't announce per burst (the HR_C5000): the engine starts the chip's decoder
 	// when a call begins, reads the voice port at the timeslot ticks and stops the decoder when the call ends.
-	// rx_voice_read gives one burst's three AMBE+2 air frames (27 bytes) and returns how many of them have a C0 code
-	// word with at most one bit error (0-3), -1 if the read failed. Both NULL: voice comes with the per-burst reports
-	// (the HR_C6000)
-	int (*rx_voice_read)(hrc_t *dev, uint8_t out[27]);
+	// rx_voice_read reads the voice port, one burst's three AMBE+2 air frames (27 bytes), and nothing else (it may run
+	// from an interrupt above the modem level); false if the read failed. Both NULL: voice comes with the per-burst
+	// reports (the HR_C6000)
+	bool (*rx_voice_read)(hrc_t *dev, uint8_t out[27]);
 	void (*rx_decode)(hrc_t *dev, bool on);
 	// Page 2 address of the last CACH short LC the chip assembled (36 bits, MSB first: 28 bits then the CRC-8); 0 =
 	// not known for this chip, none reported
@@ -91,6 +94,7 @@ struct hrc {
 	uint8_t mic_input;	// HRC_MIC_*: set in 0xE0 whenever the microphone is on
 	uint8_t mic_gain_base;	// HR_C6000 0xE4 = this + the mic gain: the LINEOUT gain and mic stages a board wants (0x20)
 	bool rx_iq_straight;	// HR_C6000: 4:0x01 bit 6 clear, receive I and Q not swapped (hrc6000_rx_iq_swap)
+	bool tx_straight;	// HR_C6000: 4:0x01 bit 7 clear, +3 sent as a positive deviation (hrc6000_tx_straight)
 };
 
 // Bind a chip driver's description to a bus. Called by hrc6000_attach and hrc5000_attach, not by the boards

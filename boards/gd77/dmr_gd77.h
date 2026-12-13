@@ -31,6 +31,11 @@ typedef struct {
 void gd77_dmr_stats(gd77_dmr_stats_t *out);
 
 #if CONFIG_DMR
+#include "modem/hrc_common/hrc6000_dmr.h"
+void gd77_dmr_engine_stats(hrc6000_dmr_stats_t *out);	// the shared engine's own counters, for the diagnostics page
+#endif
+
+#if CONFIG_DMR
 void gd77_dmr_board_init(hrc_t *modem);	// once, from the radio init: pins, voice port, interrupts, task
 void gd77_dmr_enter(void);	// the HR_C6000 has just been put in DMR: engine on, interrupts on
 void gd77_dmr_leave(void);	// leaving DMR: transmission dropped, interrupts off, engine off
@@ -40,16 +45,29 @@ void gd77_dmr_rx_restart(void);	// new channel in DMR
 // last burst, and a retune then misses it. It stays true for a second rx() and is cleared by the next burst, a new
 // channel (gd77_dmr_rx_restart) and entering or leaving DMR, as in the shared glues
 bool gd77_dmr_rf_on_rx(void);
+// The chip while a receive through its FM copy holds it (a session without the correlator, the sample tap): it is in FM
+// mode then, where the I2S stream doesn't reach its line out (audio_gd77.c). NULL otherwise
+hrc_t *gd77_copy_chip(void);
 bool gd77_dmr_tx_active(void);	// the engine's slot state says a transmission is in progress
 void gd77_dmr_tx_drop(void);	// abort a transmission now
 // The voice port (V_SPI) as the HR_C6000 driver's hrc_bus_t.voice
 bool gd77_vspi_xfer(void *ctx, bool write, uint8_t *buf, uint8_t len);
+#if CONFIG_FM_FLAT
+// The discriminator's samples (hal_audio_tap_t fm_rx_flat_*), the board in DMR: radio_gd77.c gd77_flat_rx starts and
+// stops them, the radio task reads
+bool gd77_tap_start(void);
+uint16_t gd77_tap_read(int16_t *buf, uint16_t max);
+void gd77_tap_stop(void);
+// Sample halves (32 ms) taken since the start, dropped for a late reader, and restarts of a copy that stopped
+void gd77_tap_stats(uint32_t *halves, uint32_t *overruns, uint32_t *restarts);
+#endif
 #else
 static inline void gd77_dmr_board_init(hrc_t *modem) { (void)modem; }
 static inline void gd77_dmr_enter(void) {}
 static inline void gd77_dmr_leave(void) {}
 static inline void gd77_dmr_rx_restart(void) {}
 static inline bool gd77_dmr_rf_on_rx(void) { return false; }
+static inline hrc_t *gd77_copy_chip(void) { return NULL; }
 static inline bool gd77_dmr_tx_active(void) { return false; }
 static inline void gd77_dmr_tx_drop(void) {}
 #endif

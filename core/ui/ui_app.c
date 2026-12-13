@@ -51,6 +51,9 @@ ui_state_t ui_st;
 ui_target_t ui_target;
 static const radio_view_t *view;
 static const radio_view_t view_none;	// until the first tick (const: flash, not RAM)
+#if CONFIG_DUAL_WATCH
+static const radio_view_t *radio_view;	// the radio's view as the last tick had it (the UI task refreshes it in place)
+#endif
 static ui_frame_t stack[UI_STACK_MAX];
 static uint8_t sp;			// stack[sp] is on screen; stack[0] is Home
 static uint32_t toast_until, entry_last, last_refresh, now;
@@ -354,6 +357,9 @@ static uint8_t recent_n;
 #if CONFIG_DMR
 static uint32_t recent_seen_ms;
 static bool recent_tx;
+#if CONFIG_YSF
+static bool recent_ysf_in;	// the YSF call heard now is in the list
+#endif
 #endif
 
 uint8_t ui_recent_count(void) { return recent_n; }
@@ -365,7 +371,8 @@ static void recent_add(const ui_recent_t *r)
 	// The same station and destination again: move it to the top instead of repeating it
 	uint8_t i;
 	for (i = 0; i < recent_n; i++)
-		if (recent[i].src == r->src && recent[i].dst == r->dst && recent[i].out == r->out)
+		if (recent[i].src == r->src && recent[i].dst == r->dst && recent[i].out == r->out &&
+		    ui_recent_ysf(&recent[i]) == ui_recent_ysf(r) && (!ui_recent_ysf(r) || strcmp(recent[i].name, r->name) == 0))
 			break;
 	if (i == recent_n && recent_n < UI_RECENT_MAX)
 		recent_n++;
@@ -425,6 +432,36 @@ static void recent_update(const radio_view_t *v)
 			recent_gps(&recent[0], &d->last);
 		}
 	}
+#if CONFIG_YSF
+	// A YSF call: in once its callsign is known (from the header, or later from the DCH), then kept fresh
+	const radio_ysf_view_t *y = &v->ysf;
+	if ((y->flags & RADIO_YSF_RX) && y->src[0]) {
+		char own[RADIO_YSF_CALL_LEN + 1];
+
+		if (!recent_ysf_in)
+			ui_svc_ysf_callsign(own);	// our own call coming back (a hotspot's echo) stays out, as DMR's own ID
+		if (!recent_ysf_in && strcmp(own, y->src) == 0) {
+			recent_ysf_in = true;
+		} else if (!recent_ysf_in) {
+			ui_recent_t r;
+			memset(&r, 0, sizeof r);
+			r.ysf = true;
+			r.dgid = y->dgid;
+			r.ms = now;
+			str_copy(r.name, sizeof r.name, y->src);
+			recent_add(&r);
+			recent_ysf_in = true;
+			str_copy(ui_st.ysf_last, sizeof ui_st.ysf_last, y->src);
+			ui_st.ysf_last_dgid = y->dgid;
+			ui_st.ysf_last_ms = now;
+		} else if (recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
+			recent[0].ms = now;
+			ui_st.ysf_last_ms = now;
+		}
+	} else if (!(y->flags & RADIO_YSF_RX)) {
+		recent_ysf_in = false;
+	}
+#endif
 	bool tx = v->state == RS_TX && d->active;
 	if (tx && !recent_tx && d->target_id != 0) {
 		ui_recent_t r;
@@ -536,7 +573,7 @@ static bool caller_target(ui_target_t *t)
 	}
 #endif
 	for (uint8_t i = 0; i < recent_n; i++) {
-		if (!recent[i].out) {
+		if (!recent[i].out && !ui_recent_ysf(&recent[i])) {
 			ui_recent_target(&recent[i], t);
 			return true;
 		}
@@ -546,6 +583,12 @@ static bool caller_target(ui_target_t *t)
 
 static void open_caller_actions(void)
 {
+#if CONFIG_DSTAR
+	if (view->dstar.on) {
+		ui_push(SCR_DSTAR, 0);	// a D-STAR caller has a callsign, no ID: their actions are UR's (ui_dstar.c)
+		return;
+	}
+#endif
 	ui_target_t t;
 	if (caller_target(&t))
 		ui_open_actions(&t);
@@ -653,6 +696,12 @@ static void handle_event(const ui_event_t *ev)
 				TR(MSG_BANNER_DELIVERED_TO, "Delivered to "));
 			station(&b, ev);
 			banner(UI_BANNER_RESULT, false, ev->id, title, NULL);
+		} else if (ev->index == 2) {
+			char why[UI_BANNER_TEXT];
+			sb_str(&b, TR(SHARE_BANNER_NOT_SENT_TO, "Not sent to "));
+			station(&b, ev);
+			banner(UI_BANNER_RESULT, true, ev->id, title,
+				ui_deny_text(view, TXDENY_DATA_ENCRYPTED, why, sizeof why));
 		} else {
 			sb_str(&b, TR(BANNER_NO_ANSWER_FROM, "No answer from "));
 			station(&b, ev);
@@ -664,6 +713,7 @@ static void handle_event(const ui_event_t *ev)
 		sb_str(&b, TR(ALERT_BANNER_FROM, "Call alert from "));
 		station(&b, ev);
 		banner(UI_BANNER_CALL_ALERT, false, ev->id, title, TR(HINT_PTT_REPLIES, "PTT replies"));
+		ui_svc_beep(UI_BEEP_CALL_ALERT);	// always: a page that rings nowhere is missed (no setting of its own)
 		vibrate(UI_VIBE_CALL);
 		break;
 	case UI_EV_PRIVATE_CALL:
@@ -966,7 +1016,7 @@ bool ui_try_save_channel(void)
 		ui_toast(TR(CHAN_TOAST_VFO_SAVES_ITSELF, "VFO settings save automatically"));
 	} else if (view->hotspot) {
 		ui_toast(TR(CHAN_TOAST_STOP_HOTSPOT_TO_SAVE, "Stop hotspot to save"));
-	} else if (!view->temporary && !ui_st.privacy) {
+	} else if (view->temp == 0 && !ui_st.privacy) {	// talkaround and reverse are never saved
 		ui_toast(TR(CHAN_TOAST_NOTHING_TO_SAVE, "Nothing to save"));
 	} else if (view->channel_number == 0) {
 		ui_toast(TR(CHAN_TOAST_PICK_SAVED_CHANNEL, "Pick a saved channel"));
@@ -1079,10 +1129,23 @@ void ui_scan_toggle(void)
 		TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band") : TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
 }
 
+// A side key set to Scan skip: what the scan action's "Skip channel for now" does, without the menu. Nothing happens
+// (a toast says so) when no scan is running, so the key can't skip a channel of a radio that isn't scanning
+void ui_scan_skip(void)
+{
+	if (!ui_st.scanning) {
+		ui_toast(TR(SCAN_TOAST_NOT_SCANNING, "Not scanning"));
+		return;
+	}
+	ui_toast(ui_svc_scan_skip() ? TR(SCAN_TOAST_SKIPPED_UNTIL_STOP, "Skipped until the scan stops") :
+		TR(SCAN_TOAST_NOTHING_TO_SKIP, "Nothing to skip yet"));
+}
+
 #if CONFIG_DMR
 // Up / Down on Home set to "Talk target" (Settings > Keys): the channel's default talkgroup, then its listen list,
-// each a temporary talk target (the default ends it). False when there is nothing to step through
-static bool talk_step(int dir)
+// each a temporary talk target (the default ends it). False when there is nothing to step through. In dual watch the
+// view and the request are the selected channel's (ui_dual_view, RQ_SELECTED), so the dual watch Home uses it too
+bool ui_talk_step(int dir)
 {
 	static listen_list_t l;		// static: not on the task's stack
 	static uint16_t idx[CODEPLUG_LIST_LEN + 1];
@@ -1146,7 +1209,7 @@ bool ui_home_key(const input_event_t *ev)
 			return true;
 		}
 #if CONFIG_DMR
-		if (arrows && !view->vfo && ui_st.updown == 2 && view->ch.mode == RADIO_MODE_DMR && talk_step(nav_dir(ev)))
+		if (arrows && !view->vfo && ui_st.updown == 2 && view->ch.mode == RADIO_MODE_DMR && ui_talk_step(nav_dir(ev)))
 			return true;
 #endif
 		for (int i = steps(ev); i > 0; i--) {
@@ -1220,6 +1283,11 @@ bool ui_home_key(const input_event_t *ev)
 			ui_st.hear_all = false;
 			ui_toast(dmon_text(false));
 #endif
+#if CONFIG_DSTAR
+		} else if (view->dstar.on && view->dstar.ur_mode != RDSTAR_UR_CHANNEL) {
+			radio_req_dstar_ur(RDSTAR_UR_CHANNEL, NULL);	// UR chosen for now, or the next over's command
+			ui_toast(TR(DSTAR_TOAST_CHANNEL_UR, "Back to the channel's UR"));
+#endif
 		} else if (view->temporary || ui_st.privacy || (CONFIG_DMR && target_manual())) {
 			radio_req_clear_temporary();
 			ui_svc_talk_to(0, false, UI_TALK_DEFAULT);
@@ -1241,6 +1309,10 @@ bool ui_home_key(const input_event_t *ev)
 			entry_commit();		// # tunes the typed frequency, like OK
 		else if (ui_st.scanning)
 			ui_push(SCR_SCAN, 0);	// skip / stay / always skip (task-flows.md 11)
+#if CONFIG_YSF
+		else if (ui_view()->ch.mode == RADIO_MODE_YSF)
+			ui_rooms_open();	// beside * (quick settings): a YSF call has no caller's actions
+#endif
 		else
 			open_caller_actions();
 		return true;
@@ -1359,6 +1431,14 @@ static void quick_change(uint8_t kind, int8_t dir)
 		ui_st.cc_edit = (uint8_t)(c < 0 ? 15 : c > 15 ? 0 : c);
 		break;
 	}
+#if CONFIG_YSF
+	case QT_DGID:
+	case QT_RX_DGID: {
+		int g = ui_st.dgid_edit + dir;
+		ui_st.dgid_edit = (uint8_t)(g < 0 ? 99 : g > 99 ? 0 : g);
+		break;
+	}
+#endif
 	case QT_BRIGHTNESS: {
 		int b = ui_st.brightness + dir * 10;
 		ui_st.brightness = (uint8_t)(b < 10 ? 10 : b > 100 ? 100 : b);
@@ -1379,6 +1459,12 @@ static void quick_close_editor(void)
 		ui_toast(TR(WHY_COLOR_CODE_NOT_IN_BUILD, "Color code: not in this build"));
 	if (kind == QT_BRIGHTNESS)
 		ui_svc_setting_set(UI_SET_BRIGHTNESS, ui_st.brightness);
+#if CONFIG_YSF
+	if (kind == QT_DGID && ui_st.quick_edit)
+		(void)ui_svc_ysf_dgid(ui_st.dgid_edit, view->ysf.rx_dgid, view->vfo ? 0 : view->channel_number);
+	if (kind == QT_RX_DGID && ui_st.quick_edit)
+		(void)ui_svc_ysf_dgid(view->ysf.tx_dgid, ui_st.dgid_edit, view->vfo ? 0 : view->channel_number);
+#endif
 	ui_st.quick_edit = false;
 }
 
@@ -1391,6 +1477,7 @@ static void quick_unavailable(uint8_t kind)
 			TR(QUICK_WHY_FM_ONLY_DMR_CHANNEL, "FM only: this is a DMR channel") :
 			view->ch.mode == RADIO_MODE_P25 ? TR(QUICK_WHY_FM_ONLY_P25_CHANNEL, "FM only: this is a P25 channel") :
 			view->ch.mode == RADIO_MODE_NXDN ? TR(QUICK_WHY_FM_ONLY_NXDN_CHANNEL, "FM only: this is NXDN") :
+			view->ch.mode == RADIO_MODE_YSF ? TR(QUICK_WHY_FM_ONLY_YSF_CHANNEL, "FM only: this is YSF") :
 			TR(WHY_NOT_IN_BUILD, "Not in this build"));
 		break;
 	case QT_PRIVACY: ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build")); break;
@@ -1398,8 +1485,52 @@ static void quick_unavailable(uint8_t kind)
 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
 	case QT_TO_VFO: ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build")); break;
 	case QT_VOX: ui_toast(TR(WHY_VOX_NOT_ON_RADIO_YET, "VOX: not on this radio yet")); break;
+	case QT_NONE: break;	// an empty tile: nothing to say
 	default: ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build")); break;
 	}
+}
+
+// Quick tile 5's action, on its own so a side key set to Monitor toggle runs the very same code: FM latches the
+// squelch open (or closes it again), DMR turns digital monitor on or off. kind is QT_MONITOR or QT_HEAR_ALL
+static void quick_monitor(uint8_t kind)
+{
+#if CONFIG_DMR
+	if (kind == QT_HEAR_ALL) {
+		if (ui_svc_hear_all(!ui_st.hear_all)) {
+			ui_st.hear_all = !ui_st.hear_all;
+			ui_toast(dmon_text(ui_st.hear_all));
+		} else {
+			quick_unavailable(kind);
+		}
+		return;
+	}
+#endif
+	if (!ui_svc_monitor(!view->monitor))
+		quick_unavailable(kind);
+}
+
+// A side key set to Monitor toggle: tile 5 of the quick settings, kept to the channel's mode (also in the VFO, where
+// the tile is TX freq and the monitor stays on its key)
+void ui_monitor_toggle(void)
+{
+	quick_monitor(view->ch.mode == RADIO_MODE_DMR ? QT_HEAR_ALL : QT_MONITOR);
+}
+
+// A side key set to Talkaround/Rev: a duplex channel's repeat, talkaround and reverse in turn, no reverse on DMR
+// (radio-features.md 6.3), with a toast of the status strip's word for the one now in effect
+void ui_split_key(void)
+{
+	if (!view->split_ok) {
+		ui_toast(TR(HOME_TOAST_KEY_NOT_USED, "Not used here"));
+		return;
+	}
+	if (view->state == RS_TX)
+		return;
+	uint8_t next = (uint8_t)((view->split + 1) % RADIO_SPLIT_COUNT);
+	if (next == RADIO_SPLIT_REVERSE && view->ch.mode == RADIO_MODE_DMR)
+		next = RADIO_SPLIT_OFF;
+	radio_req_split(next);
+	ui_toast(ui_split_word(next));
 }
 
 static void quick_activate(int tile)
@@ -1431,18 +1562,25 @@ static void quick_activate(int tile)
 	case QT_TO_VFO:
 		copy_to_vfo();
 		break;
+#if CONFIG_YSF
+	case QT_YSF_ROOMS:
+		ui_rooms_open();
+		break;
+#endif
 	case QT_SPLIT:
 		entry_cancel();
 		ui_st.quick_edit = true;	// the hint row says what Up / Down and the digits do
 		break;
 	case QT_MODE: {
-		// FM, DMR, P25, NXDN in turn: P25 and NXDN where the board runs them (the view may change at once: the
-		// host simulator)
+		// FM, DMR, P25, NXDN, YSF in turn: the air modes where the board runs them (the view may change at once:
+		// the host simulator)
 		uint32_t feat = ui_svc_features();
-		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0;
-		uint8_t to = view->ch.mode == RADIO_MODE_FM ? RADIO_MODE_DMR :
-			view->ch.mode == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
-			(view->ch.mode == RADIO_MODE_DMR || view->ch.mode == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
+		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0, ysf = (feat & UI_FEAT_YSF) != 0;
+		uint8_t m = view->ch.mode;
+		uint8_t to = m == RADIO_MODE_FM ? RADIO_MODE_DMR :
+			m == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
+			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
+			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25 || m == RADIO_MODE_NXDN) && ysf ? RADIO_MODE_YSF :
 			RADIO_MODE_FM;
 		static char msg[12];	// the toast keeps the pointer
 		sbuf_t b;
@@ -1462,8 +1600,7 @@ static void quick_activate(int tile)
 		break;
 	}
 	case QT_MONITOR:
-		if (!ui_svc_monitor(!view->monitor))
-			quick_unavailable(kind);
+		quick_monitor(kind);
 		break;
 	case QT_VOX:
 		if (ui_svc_vox(!view->vox_on))
@@ -1495,13 +1632,15 @@ static void quick_activate(int tile)
 		ui_st.cc_edit = view->dmr.active ? view->dmr.cc : view->ch.color_code;
 		ui_st.quick_edit = true;
 		break;
+#if CONFIG_YSF
+	case QT_DGID:
+	case QT_RX_DGID:
+		ui_st.dgid_edit = kind == QT_DGID ? view->ysf.tx_dgid : view->ysf.rx_dgid;
+		ui_st.quick_edit = true;
+		break;
+#endif
 	case QT_HEAR_ALL:
-		if (ui_svc_hear_all(!ui_st.hear_all)) {
-			ui_st.hear_all = !ui_st.hear_all;
-			ui_toast(dmon_text(ui_st.hear_all));
-		} else {
-			quick_unavailable(kind);
-		}
+		quick_monitor(kind);
 		break;
 	case QT_PRIVACY:
 		if (ui_svc_privacy(!ui_st.privacy)) {
@@ -1517,10 +1656,14 @@ static void quick_activate(int tile)
 		break;
 #endif
 	case QT_POWER: {
-		// A cycle tile over three steps, low / the board's default / high, each press the next one up, wrapping
+		// A cycle tile over three steps, low / the board's default / high (or the second level when the
+		// default is lowest or highest and at least three levels exist), each press the next one up, wrapping
 		// (information-architecture.md 5). Other levels come from the channel
 		uint8_t hi = board.power_count ? (uint8_t)(board.power_count - 1u) : 0;
-		uint8_t next = view->power < board.power_default ? board.power_default : view->power < hi ? hi : 0;
+		uint8_t mid = board.power_default;
+		if (board.power_count >= 3u && (mid == 0 || mid >= hi))
+			mid = 1u;
+		uint8_t next = view->power < mid ? mid : view->power < hi ? hi : 0;
 		for (int n = next - view->power; n != 0; n += n > 0 ? -1 : 1)
 			radio_req_power(n > 0 ? 1 : -1);
 		static char msg[16];
@@ -1566,6 +1709,11 @@ bool ui_quick_key(const input_event_t *ev)
 		} else if (ui_st.quick_edit && kind == QT_CC) {
 			int c = ui_st.cc_edit * 10 + d;
 			ui_st.cc_edit = (uint8_t)(ui_st.cc_edit < 2 && c <= 15 && ui_st.cc_edit != 0 ? c : d);
+#if CONFIG_YSF
+		} else if (ui_st.quick_edit && (kind == QT_DGID || kind == QT_RX_DGID)) {
+			int g = ui_st.dgid_edit * 10 + d;	// two digits; a third starts again
+			ui_st.dgid_edit = (uint8_t)(ui_st.dgid_edit != 0 && ui_st.dgid_edit < 10 && g <= 99 ? g : d);
+#endif
 		} else if (ui_st.quick_edit && kind == QT_BRIGHTNESS) {
 			ui_st.brightness = (uint8_t)(d == 0 ? 100 : d * 10);
 			quick_close_editor();
@@ -1918,6 +2066,9 @@ void ui_app_init(void)
 	roams_known = false;
 #endif
 	view = &view_none;
+#if CONFIG_DUAL_WATCH
+	radio_view = NULL;
+#endif
 	memset(&ui_st, 0, sizeof ui_st);
 	ui_st.volbar = -1;
 #if CONFIG_VOLUME_BAR
@@ -2083,7 +2234,7 @@ static void call_back_key(void)
 {
 	for (uint8_t i = 0; i < ui_recent_count(); i++) {
 		const ui_recent_t *r = ui_recent_get(i);
-		if (r->out)
+		if (r->out || ui_recent_ysf(r))
 			continue;
 		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR) {
 			ui_toast(TR(HOME_WHY_CALL_BACK_DMR_ONLY, "Call back: DMR only"));
@@ -2104,6 +2255,13 @@ static void call_back_key(void)
 
 void ui_app_key(const input_event_t *ev)
 {
+#if CONFIG_DUAL_WATCH
+	// The UI task refreshes the radio's view before a key, in place: where the last tick left the view on it (the
+	// receiver was on the selected channel), the receiver may be on the other one now. The selected channel's
+	// settings again, so VFO digits typed on B don't open Find while the receiver is on A's channel (#1013)
+	if (radio_view != NULL)
+		view = ui_dual_view(radio_view);
+#endif
 	// A programmed home key (P1, P2: board.home_keys): its function on Home, its arrow everywhere else. Home is the
 	// bottom of the stack, not while a frequency is typed there
 	input_event_t home_ev;
@@ -2194,6 +2352,13 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_LONG) {
+#if CONFIG_DSTAR
+		if (view->dstar.on) {
+			if (stack[sp].scr != SCR_DSTAR)
+				ui_push(SCR_DSTAR, 0);	// D-STAR's talk target is UR
+			return;
+		}
+#endif
 		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR)
 			ui_toast(TR(TALK_WHY_DMR_CHANNELS_ONLY, "Talk target: DMR channels only"));
 		else if (stack[sp].scr != SCR_PICKER)
@@ -2201,6 +2366,12 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_TALK_TARGET && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+#if CONFIG_DSTAR
+		if (view->dstar.on) {
+			ui_push(SCR_DSTAR, 0);
+			return;
+		}
+#endif
 		if (CONFIG_DMR && view->ch.mode == RADIO_MODE_DMR)
 			ui_push(SCR_PICKER, 0);
 		else
@@ -2220,6 +2391,15 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_SCAN:
 			ui_scan_toggle();
 			return;
+		case ACT_SCAN_SKIP:
+			ui_scan_skip();
+			return;
+		case ACT_MONITOR_TOGGLE:
+			ui_monitor_toggle();
+			return;
+		case ACT_SPLIT:
+			ui_split_key();
+			return;
 #if CONFIG_DUAL_WATCH
 		case ACT_DUAL_WATCH:
 			ui_dual_key();
@@ -2231,6 +2411,11 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_CALL_BACK:
 			call_back_key();
 			return;
+#if CONFIG_YSF
+		case ACT_YSF_ROOMS:
+			ui_rooms_open();
+			return;
+#endif
 #if CONFIG_DMR
 		case ACT_TALK_LABEL:
 			// Saved like Settings > Display > Talkgroup name first, so the choice survives a power cycle
@@ -2416,19 +2601,21 @@ static void knob_moved(const radio_view_t *v)
 	}
 	bool first = knob_last < 0;
 	knob_last = k;
-	if (!first && ui_st.locked && ui_st.knob_lock) {
+	// Turning the knob while locked shows how to unlock, because the radio is ignoring the knob. A radio that can only
+	// watch its knob can't ignore it (the volume still changes), so it shows nothing
+	if (!first && ui_st.locked && ui_st.knob_lock && (ui_svc_features() & UI_FEAT_VOLUME_KNOB)) {
 		ui_toast(locked_text(has_quick_key));
 	}
 }
 
-// The knob turned (#354): the level the radio core passed on changed, from the knob both times. Read from the radio's
-// own view, not dual watch's per-side one. The first level (power-up) and a change of source (the debug link taking
-// over or giving back) set the reference without a bar. The bar wakes the backlight: turning the knob is using the
-// radio
+// Shows the volume bar after the knob is turned (#354). The level is the one the radio core applied from the knob; on a
+// radio that can't set the level (RVOL_NONE) it is the knob's position, or -1 if the knob isn't read. The level is taken
+// from the radio's own view, not dual watch's per-side one. No bar for the first level after power-up, or when the debug
+// link takes over the volume or gives it back. The bar also turns the backlight on, since the user is using the radio
 #if CONFIG_VOLUME_BAR
 __attribute__((noinline)) static void knob_tick(const radio_view_t *v)
 {
-	int8_t lvl = v->volume_src == RVOL_KNOB ? v->volume : -1;
+	int8_t lvl = v->volume_src == RVOL_KNOB ? v->volume : v->volume_src == RVOL_NONE ? v->volume_knob : -1;
 	if (lvl >= 0 && knob_seen >= 0 && lvl != knob_seen) {
 		ui_st.volbar = (int8_t)radio_volume_step_of((uint8_t)lvl);
 		volbar_until = now + VOLUME_MS;
@@ -2448,12 +2635,17 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 	static uint32_t serial_seen;
 	static uint8_t battery_seen;
 #if CONFIG_DUAL_WATCH
+	radio_view = v;
 	view = ui_dual_view(v);	// in dual watch, the selected channel's settings wherever the receiver is
 #else
 	view = v;
 #endif
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+#if CONFIG_YSF
+	if (stack[sp].scr == SCR_ROOMS)
+		ui_rooms_tick();
+#endif
 #if CONFIG_VOLUME_BAR
 	knob_tick(v);
 #endif

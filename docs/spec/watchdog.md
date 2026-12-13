@@ -18,7 +18,7 @@ A watchdog reset is a chip reset: the radio starts as at power-on. The transmitt
 early-boot RF-off step's job (`board_rf_safe`, [crash-log.md](crash-log.md)), not the watchdog's.
 
 Code: `hal/hal_watchdog.h`, `core/app/watchdog.c` (the feed), `platform/stm32f4/watchdog.c`,
-`platform/hrc7000/watchdog.c`, `core/debuglink/debuglink_watchdog.c` (bench tests).
+`platform/hrc7000/watchdog.c`, `platform/k22f/watchdog.c`, `core/debuglink/debuglink_watchdog.c` (bench tests).
 
 ## 1. The feed
 
@@ -40,6 +40,7 @@ number shows how close legitimate work comes to the timeout.
 |---|---|---|---|
 | STM32F4 | IWDG on the LSI RC oscillator, prescaler 64, reload 2500 | 5 s at the typical 32 kHz; 3.4 s at the data sheet's fastest LSI (47 kHz), 9.4 s at its slowest (17 kHz) | right after `stm32_sysboot_check()` |
 | HR_C7000 | the SoC watchdog at 0x14010000 (`WDT_BASE`, `platform/hrc7000/platform.h`) | 4 s (the 24 MHz crystal, measured; 2.1) | right after `hrc_clock_init()`, which turns off whatever the loader left |
+| K22F | WDOG on the 1 kHz LPO, prescaler 1, TOVAL 4000; counts in RUN and WAIT, not in STOP or while a debugger halts the core | 4 s nominal (the LPO is within a few percent; not yet measured) | in `main()` after `k22f_time_init()`, before the clock switch, which doesn't touch the LPO. Off by default on this platform (`CONFIG_WATCHDOG ?= n` in `platform/k22f/config.mk`) until confirmed on a radio. startup.c leaves the WDOG off with ALLOWUPDATE set, so it can be started and stopped (the stub entry stops it, 3) |
 
 ### 2.1 The HR_C7000 counter
 
@@ -145,7 +146,8 @@ FreeRTOS call after the scheduler starts lets the idle task run and needs nothin
 | Settings saves, codeplug sector rewrites, CPS sessions, fast codeplug commits | `core/settings`, `core/storage`, `core/cps` | through the flash drivers above |
 | The HR_C7000 codec load into RAM at the first DMR call | `platform/hrc7000/vocoder.c` | a memcpy of tens of KB: milliseconds |
 | Internal flash erase and program | the stubs only (`stub/stm32f4`, the HR_C7000 stubs) | RadioFoundry never writes its own program flash; the stubs run after the exits in 3 |
-| UI work while keys come faster than it (Find, a filtered list of 1024 contacts or channels: about 0.1 s a key on a radio with polled SPI flash) | `core/ui/ui.c` | the UI task runs above the idle task and doesn't wait while keys are queued, so after `BUSY_MAX_MS` (250 ms) without waiting it sleeps a tick; a redraw waits while keys are queued, at most `FRAME_DEFER_MS` (300 ms). The longest gap is then one slice, one key's work and one redraw: fast typing on a full codeplug measured 0.6 s at most; before, 1.8 s |
+| UI work while keys come faster than it (Find, a filtered list of 1024 contacts or channels: about 0.1 s a key on a radio with polled SPI flash) | `core/ui/ui.c` | the UI task runs above the idle task and doesn't wait while keys are queued, so after `BUSY_MAX_MS` (250 ms) without waiting it rests until the idle task has run (at most `REST_MAX_MS`, 100 ms: under load a one-tick sleep often ends before the idle task gets in); a redraw waits while keys are queued, at most `FRAME_DEFER_MS` (300 ms). The longest gap is then one slice, one key's work and one redraw: fast typing on a full codeplug measured 0.6 s at most; before, 1.8 s |
+| A redraw while DMR TX keeps the CPU busy (a full frame of a 320x240 panel on an 8-bit bus costs 30-140 ms of CPU, and the vocoder and the radio leave the UI task about a tenth of the CPU) | `core/ui/gfx.c`, `core/ui/ui.c` | `gfx_flush` sends at most `GFX_SEND_ROWS` (16) rows a call and calls the UI task's rest between calls, so a frame rests after every `BUSY_MAX_MS` too. With a 140 ms frame, one frame kept the idle task out 1.1-1.4 s during a key-up and past the hang check with more load; with the rest, 0.3-0.34 s |
 | Critical sections, `vTaskSuspendAll` | `core/input`, `core/radio`, `core/debuglink/dlog.c`, the audio drivers | microseconds; none loops |
 | A CPU fault: the fault trace, then the record and the restart | `platform/hrc7000/irq.c` | one feed before the 3 s trace; the restart is a watchdog reset (3) |
 | A deliberate stop without the crash log (stack overflow or malloc-failed hook, a failed `configASSERT`) | `platform/*/main.c`, `FreeRTOSConfig.h` | none: they spin with interrupts off and the watchdog resets the radio, instead of leaving it stopped |

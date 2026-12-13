@@ -64,6 +64,20 @@ static inline uint32_t k22f_usb_bd_word(uint32_t bc, bool data1, bool dts)
 	       USB_BD_OWN;
 }
 
+// Whether a descriptor whose word was before, and is after once the stack took it back, still held a transfer the
+// controller had not done: owned for data (not to answer STALL), and no PID written over DTS since
+static inline bool k22f_usb_bd_unsent(uint32_t before, uint32_t after)
+{
+	return (before & (USB_BD_OWN | USB_BD_DTS | USB_BD_STALL)) == (USB_BD_OWN | USB_BD_DTS) &&
+	       (after & (USB_BD_OWN | USB_BD_DTS)) == USB_BD_DTS;
+}
+
+// The word with its data toggle set, the rest kept
+static inline uint32_t k22f_usb_bd_toggle(uint32_t w, bool data1)
+{
+	return data1 ? (w | USB_BD_DATA1) : (w & ~USB_BD_DATA1);
+}
+
 static inline uint8_t k22f_usb_bd_pid(uint32_t w)
 {
 	return (uint8_t)((w >> 2) & 0xFu);

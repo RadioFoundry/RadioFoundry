@@ -64,6 +64,8 @@ static struct {
 	uint32_t ops_left;			// program / erase operations before the power goes (0 = not armed)
 	bool cut;				// no power: every transfer fails
 	uint32_t status_reads[3];
+	bool slow_select;			// misses the deselect after a write enable: the next command runs into it
+	bool merged;
 } chip;
 
 // Every command byte seen, over all tests (chip_create doesn't clear it)
@@ -161,12 +163,19 @@ static void bus_select(bool active)
 	if (active) {
 		chip.selects++;
 		chip.selected = true;
+		if (chip.merged) {
+			chip.merged = false;
+			return;		// still the last command's frame
+		}
 		chip.pos = 0;
 		chip.data_len = 0;
 		memset(chip.page_set, 0, sizeof(chip.page_set));
 	} else {
 		chip.deselects++;
-		if (chip.selected && !chip.cut) {
+		if (chip.slow_select && chip.pos == 1 && chip.cmd == 0x06) {
+			chip.merged = true;
+			chip.wel = false;
+		} else if (chip.selected && !chip.cut) {
 			chip_execute();
 		}
 		chip.selected = false;
@@ -386,6 +395,13 @@ static void test_read_program_erase(void)
 	CHECK(!spi_nor_program(&nor, 0xC000, b, 16) && !spi_nor_erase_sector(&nor, 0x1000));
 	CHECK(chip.programs == p0 && chip.erases == e0 && chip.mem[0xC000] == 0xFF);
 	chip.protect = false;
+
+	// The chip select rises too slowly for the chip: the write enable and the status read are one command to it, and
+	// the status reads 0xFF. Refused, not taken for a set latch
+	chip.slow_select = true;
+	CHECK(!spi_nor_program(&nor, 0xC000, b, 16) && !spi_nor_erase_sector(&nor, 0x1000));
+	CHECK(chip.programs == p0 && chip.erases == e0 && chip.mem[0xC000] == 0xFF);
+	chip.slow_select = false;
 
 	// A bus failure in each transfer of a program: false, chip select always released
 	for (uint32_t k = 1; k <= 8; k++) {

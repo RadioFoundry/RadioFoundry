@@ -74,19 +74,19 @@ def fm_vfo(radio, pytestconfig):
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
     with radio.vfo_session():
-        L = radio.link
+        # radio.link, not a copy: a test may reopen the port (the cable out for an over) and leave the old link closed
         ch = radio.view(["channel"])
         bw0, tone0 = ch["ch.bw"], ch["ch.tx_tone"]
-        L.vfo_set(hz)
+        radio.link.vfo_set(hz)
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
         radio.lowest_power()
         try:
             yield radio
         finally:
-            L.ptt(False)
+            radio.link.ptt(False)
             kind, value = tone0.split(":")
-            L.tone(1, kind, int(value))
-            L.bandwidth(bw0 == "25k")
+            radio.link.tone(1, kind, int(value))
+            radio.link.bandwidth(bw0 == "25k")
             radio.wait_for(lambda v: v.get("ch.bw") == bw0 and v.get("ch.tx_tone") == tone0, sections=("channel",),
                            what="VFO bandwidth and TX tone restored")
 

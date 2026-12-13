@@ -3,6 +3,7 @@
 // DMR voice glue (core/dmr/ambe/ambeVoice.c) against a fake audio driver and a fake vocoder
 #include <stdio.h>
 #include <string.h>
+#include "dsp/miclimit.h"
 
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
@@ -32,8 +33,11 @@ static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .spea
 static int resets, decodes;
 static bool fake_present(void) { return true; }
 static void fake_reset(void) { resets++; }
+static int enc_peak;	// the largest sample the encoder was given (after the mic gain)
 static void fake_encode(const int16_t pcm[VOCODER_FRAME_SAMPLES], uint8_t bits[VOCODER_BITS])
 {
+	for (int i = 0; i < VOCODER_FRAME_SAMPLES; i++)
+		enc_peak = pcm[i] > enc_peak ? pcm[i] : -pcm[i] > enc_peak ? -pcm[i] : enc_peak;
 	for (int i = 0; i < VOCODER_BITS; i++)
 		bits[i] = (uint8_t)(pcm[i] & 1);
 }
@@ -725,6 +729,157 @@ static void testRouteTakeover(void)
 	starts = stops = 0;
 }
 
+// One transmission of `blocks` mic blocks, a square wave of +-amp: the largest sample the encoder got
+static int gainOver(int16_t amp, int blocks, ambe_voice_stats_t *st)
+{
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	uint8_t out[9];
+	src->begin(src->ctx);
+	enc_peak = 0;
+	for (int n = 0; n < blocks; n++) {
+		for (int i = 0; i < 160; i++)
+			mic[i] = (int16_t)((i / 10) & 1 ? amp : -amp);
+		block();
+		while (src->next(out, src->ctx))
+			;
+	}
+	ambeVoiceGetStats(st);
+	src->end(src->ctx);
+	block();
+	return enc_peak;
+}
+
+// The mic gain (radio/mic_gain.h pushes it as Q8): a quiet mic lifted 12 dB (one radio's digital voice came out 13 dB
+// faint without it), a shout held under the limiter's ceiling where the old scaling clipped at full scale, unity
+// passing the samples as delivered
+static void testMicGain(void)
+{
+	ambe_voice_stats_t st;
+	int p = gainOver(1000, 3, &st);
+	CHECK(p == 1000 && st.tx_enc_peak == 1000 && st.tx_mic_low_q8 == MICLIMIT_UNITY, "unity: %d %u %u", p,
+	      st.tx_enc_peak, st.tx_mic_low_q8);
+
+	ambeVoiceSetMicGainQ8(miclimit_db_q8(12));
+	p = gainOver(1000, 3, &st);
+	CHECK(p == 1000 * 1019 / 256 && st.tx_enc_peak == (uint32_t)p && st.tx_mic_peak == 1000, "+12 dB: %d", p);
+	CHECK(st.tx_mic_low_q8 == miclimit_db_q8(12), "the limiter idle: lowest %u", st.tx_mic_low_q8);
+
+	p = gainOver(20000, 3, &st);
+	CHECK(p <= MICLIMIT_CEILING && p > MICLIMIT_CEILING - 300, "a shout under the ceiling: %d", p);
+	CHECK(st.tx_mic_peak == 20000 && miclimit_q8_db(st.tx_mic_low_q8) == 3, "cut to %d dB",
+	      miclimit_q8_db(st.tx_mic_low_q8));
+
+	// A change between transmissions is the next one's gain
+	ambeVoiceSetMicGainQ8(miclimit_db_q8(-6));
+	p = gainOver(1000, 3, &st);
+	CHECK(p == 1000 * 128 / 256, "-6 dB: %d", p);
+	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
+}
+
+// The mic gate (a beep on the speaker, which the mic hears): the gated block goes to the encoder as silence and is
+// counted; the mic's own figures still see the board's samples
+static bool gate;
+static bool gateOn(void) { return gate; }
+
+static void testMicGate(void)
+{
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	uint8_t frame[9], bits[49];
+	ambe_voice_stats_t st;
+
+	ambeVoiceSetMicGate(gateOn);
+	src->begin(src->ctx);
+	for (int n = 0; n < 2; n++) {
+		gate = n == 0;
+		for (int i = 0; i < 160; i++)
+			mic[i] = (int16_t)(i & 1 ? 301 : 300);
+		block();
+		CHECK(src->next(frame, src->ctx) && ambeFecDecode(frame, bits, NULL) == 0, "frame %d", n);
+		int ones = 0;
+		for (int i = 0; i < 49; i++)
+			ones += bits[i];
+		CHECK(gate ? ones == 0 : ones == 24, "frame %d: %d bits set, gate %d", n, ones, gate);
+	}
+	ambeVoiceGetStats(&st);
+	CHECK(st.tx_mic_muted == 1 && st.tx_mic_peak == 301, "muted %u, mic peak %u", (unsigned)st.tx_mic_muted,
+	      (unsigned)st.tx_mic_peak);
+	src->end(src->ctx);
+	block();
+	// A new transmission counts from 0
+	src->begin(src->ctx);
+	block();
+	ambeVoiceGetStats(&st);
+	CHECK(st.tx_mic_muted == 0, "muted %u in a new transmission", (unsigned)st.tx_mic_muted);
+	src->end(src->ctx);
+	block();
+	ambeVoiceSetMicGate(NULL);
+}
+
+#if CONFIG_YSF_VW
+// A call in another voice coding on the same path: its frames go to its own decoder in order, the vocoder is left alone,
+// a gap is the decoder's to fill, and a call of the vocoder's after it plays as before
+static int alt_calls, alt_fresh, alt_lost;
+static int fake_alt(const uint8_t *frame, bool fresh, int16_t *out)
+{
+	alt_calls++;
+	alt_fresh += fresh;
+	memset(out, 0, 160 * sizeof(int16_t));
+	if (frame == NULL) {
+		alt_lost++;
+		out[0] = -1;
+		return 1;
+	}
+	out[0] = (int16_t)(frame[0] * 256 + frame[11]);
+	return 0;
+}
+
+static void testAlt(void)
+{
+	const dmr_voice_sink_t *s = ambeVoiceSink();
+	uint8_t f[12] = { 0 }, bits[3][49], frame[9];
+	ambe_voice_stats_t a, b;
+
+	ambeVoiceStop();
+	ambeVoiceSetAlt(fake_alt);
+	ambeVoiceGetStats(&a);
+	s->begin(NULL, s->ctx);
+	for (int n = 0; n < 4; n++) {
+		f[0] = (uint8_t)(n + 1);
+		f[11] = (uint8_t)(0xF0 + n);
+		ambeVoiceAltFrame(f, sizeof f);
+	}
+	int d = decodes;
+	for (int n = 0; n < 4; n++) {
+		block();
+		CHECK(speaker_on && spk[0] == (n + 1) * 256 + 0xF0 + n, "frame %d: %d", n, spk[0]);
+	}
+	CHECK(alt_calls == 4 && alt_fresh == 1 && decodes == d, "its own decoder, fresh once: %d %d", alt_calls, alt_fresh);
+	block();
+	CHECK(alt_lost == 1 && spk[0] == -1 && decodes == d, "a gap is its own to fill");
+	ambeVoiceAltFrame(f, sizeof f);
+	s->end(s->ctx);
+	block();
+	CHECK(spk[0] == 4 * 256 + 0xF3 && alt_fresh == 1, "and goes on after it");
+	block();
+	CHECK(!speaker_on && spkSilent(), "the end");
+	ambeVoiceGetStats(&b);
+	CHECK(b.rx_in - a.rx_in == 5 && b.rx_frames - a.rx_frames == 5 && b.rx_concealed - a.rx_concealed == 1 &&
+	      b.rx_underruns - a.rx_underruns == 1 && b.rx_peak == 4 * 256 + 0xF3, "the counters");
+
+	s->begin(NULL, s->ctx);
+	for (int n = 0; n < 3; n++) {
+		makeFrame(n, bits[n], frame);
+		s->frame(frame, s->ctx);
+	}
+	block();
+	CHECK(spkIs(bits[0]) && alt_calls == 6, "the vocoder's next call is the vocoder's");
+	s->end(s->ctx);
+	for (int n = 0; n < 3; n++)
+		block();
+	ambeVoiceStop();
+}
+#endif
+
 int main(void)
 {
 	ambeVoiceInit(&audio, &vocoder);
@@ -737,6 +892,8 @@ int main(void)
 	testEncodeOptions();
 	testTxTone();
 	testRepeats();
+	testMicGain();
+	testMicGate();
 #if CONFIG_VOICE_CAPTURE
 	testCapture();
 #endif
@@ -744,6 +901,18 @@ int main(void)
 	CHECK(stops == 1 && !speaker_on, "stop");
 	ambeVoiceSink()->begin(NULL, NULL);
 	CHECK(starts == 2, "restarted after stop");
+	// A beep's own stream routed the speaker (a talk permit tone), then the voice stream took the callback over with
+	// nothing to play: its first block gives the route back
+	ambeVoiceStop();
+	fake_speaker(true);
+	ambeVoiceSink()->begin(NULL, NULL);
+	block();
+	CHECK(starts == 3 && !speaker_on, "the route a beep left on is sent off on the stream's first block");
+	block();
+	CHECK(!speaker_on, "and stays off");
+#if CONFIG_YSF_VW
+	testAlt();
+#endif
 	printf("# ambeVoiceTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

@@ -20,6 +20,9 @@
 #include "board.h"
 #include "k22f_usb_regs.h"
 #include "stub_handoff.h"
+#if CONFIG_WATCHDOG
+#include "hal_watchdog.h"
+#endif
 #if CONFIG_USB
 #include "usb/usb_device.h"
 #include "tusb.h"
@@ -98,6 +101,9 @@ bool k22f_enter_stub(uint32_t entry)
 	}
 
 	__disable_irq();
+#if CONFIG_WATCHDOG
+	(void)hal_watchdog_stop();	// the stub never feeds it (watchdog.md 3)
+#endif
 	SysTick->CTRL = 0;
 	for (unsigned i = 0; i < sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0]); i++) {
 		NVIC->ICER[i] = 0xFFFFFFFFu;

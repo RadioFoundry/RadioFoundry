@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The codeplug settings area (docs/spec/codeplug-settings.md). Reads walk the flash a few bytes at a time (no sector
-// in RAM, and nothing of the area kept between calls); a write applies a batch of sets and removes to the sector in
+// in RAM; between calls only which area was found sound is kept, sound below); a write applies a batch of sets and removes to the sector in
 // the storage's shared buffer and rewrites it through the journal in one step, so a power cut leaves the old area or
 // the new one
 #include <string.h>
@@ -125,15 +125,56 @@ void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 	c->done = c->lo > c->hi;
 }
 
-// Where the walk's data starts: the area checked whole at the first call, its header compared at each later one (a
+// The area last checked whole and found sound: its place, its header and the sector writes done until then. The check
+// reads every byte, and a channel change looks up several keys: on a radio with a software data flash bus and tags on
+// some 50 channels that took most of a channel change. A write to the flash or another header has it checked again
+static struct {
+	uint32_t addr, crc, writes;
+	uint16_t len;
+	uint8_t hdr;		// 0: none
+} sound;
+
+static uint32_t flash_writes(void)
+{
+	storage_stats_t st;
+	storage_get_stats(&st);
+	return st.sector_writes + st.errors;	// a write that failed may have left part of itself
+}
+
+static bool area_sound(uint32_t *data, uint16_t *len, uint32_t *crc)
+{
+	uint8_t h[CODEPLUG_KV_HDR];
+	uint32_t a;
+	uint16_t hdr, count;
+	if (!area_addr(&a)) {
+		return false;
+	}
+	if (sound.hdr != 0 && sound.addr == a && sound.writes == flash_writes() && board.flash->read(a, h, sizeof(h)) &&
+	    header(h, &hdr, len, crc) == CODEPLUG_KV_VALID && hdr == sound.hdr && *len == sound.len && *crc == sound.crc) {
+		*data = a + hdr;
+		return true;
+	}
+	sound.hdr = 0;
+	if (check_flash(data, len, &count, crc) != CODEPLUG_KV_VALID) {
+		return false;
+	}
+	sound.addr = a;
+	sound.crc = *crc;
+	sound.writes = flash_writes();
+	sound.len = *len;
+	sound.hdr = (uint8_t)(*data - a);
+	return true;
+}
+
+// Where the walk's data starts: the area found sound at the first call, its header compared at each later one (a
 // rewrite gives it a new CRC or length), so a walk never reads entries at offsets of an area that is gone. Under
 // storage_lock
 static bool walk_data(codeplug_kv_cursor_t *c, uint32_t *data)
 {
 	uint32_t a, crc;
-	uint16_t len, count, hdr;
+	uint16_t len, hdr;
 	if (c->hdr == 0) {
-		if (check_flash(data, &len, &count, &crc) != CODEPLUG_KV_VALID || !area_addr(&a)) {
+		if (!area_sound(data, &len, &crc) || !area_addr(&a)) {
 			return false;
 		}
 		c->crc = crc;

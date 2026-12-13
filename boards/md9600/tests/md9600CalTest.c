@@ -81,6 +81,28 @@ static void test_calblock(void)
 	CHECK(calblock_row_at(&b, &r, 130, &v) && v == 60);		// past the end: the last slope
 	r.flags = 0;
 	CHECK(calblock_row_at(&b, &r, 130, &v) && v == 40);		// or the last value
+	// Near: only when the points the value comes from are measured
+	r.flags = CAL_CURVE_EXTEND;
+	CHECK(calblock_row_near(&b, &r, 115, &v) && v == 30);
+	buf[6] = 0xFF;	// last point erased
+	v = 1234;
+	CHECK(!calblock_row_near(&b, &r, 115, &v) && v == 1234);	// read between 20 and the erased point
+	CHECK(!calblock_row_near(&b, &r, 130, &v));			// extended from it
+	CHECK(calblock_row_near(&b, &r, 105, &v) && v == 15);		// the first segment is whole
+	CHECK(calblock_row_near(&b, &r, 110, &v) && v == 20);		// on a point: that point alone
+	CHECK(calblock_row_at(&b, &r, 115, &v));			// the plain read still interpolates
+	buf[6] = 40;
+	buf[5] = 0x00;	// middle point zeroed
+	CHECK(!calblock_row_near(&b, &r, 105, &v) && !calblock_row_near(&b, &r, 115, &v));
+	CHECK(calblock_row_near(&b, &r, 50, &v) && v == 10);		// below: the first point alone
+	buf[5] = 20;
+	buf[4] = 0xFF;
+	CHECK(!calblock_row_near(&b, &r, 50, &v) && calblock_row_near(&b, &r, 115, &v));
+	buf[4] = 10;
+	r.flags = 0;
+	buf[5] = 0xFF;
+	CHECK(calblock_row_near(&b, &r, 130, &v) && v == 40);		// past the end, held: the last point alone
+	buf[5] = 20;
 	// Blank and out-of-range rows give no value and leave the output alone
 	buf[4] = buf[5] = buf[6] = 0xFF;
 	v = 1234;

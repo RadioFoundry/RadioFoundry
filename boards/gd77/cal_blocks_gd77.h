@@ -12,6 +12,9 @@
 
 #define GD77_CAL_UHF_ADDR	0x7C00u		// EEPROM address of the block for 180 MHz and up
 #define GD77_CAL_VHF_ADDR	0x7C70u		// below 180 MHz
+// The same two blocks in the NOR's first megabyte (read only), where a radio whose EEPROM has none keeps them: the UHF
+// block here, the VHF one 0x70 after it, as in the EEPROM. The open firmware keeps a working copy at 0x00F000
+#define GD77_CAL_NOR_ADDR	0x8F000u
 #define GD77_CAL_BLOCK		0x70u		// bytes per block: 8 header, 103 field bytes, 1 spare
 #define GD77_CAL_HEADER		8u
 #define GD77_CAL_SPLIT_HZ	180000000u	// the band rule: the UHF block from here up
@@ -36,7 +39,7 @@ enum {
 	GD77_CAL_ID_33 = 0x33,	// 2 bytes: CTCSS deviation (25, 12.5 kHz)
 	GD77_CAL_ID_34 = 0x34,	// 2 bytes: DCS deviation (25, 12.5 kHz)
 	GD77_CAL_ID_50 = 0x50,	// 8 bytes: PA driver, mic PGA, voice gain, TX gain, FM deviation (16 bit, 25, 12.5 kHz);
-				// the first three are range checked (below 0x20, 0x40, 0x10)
+				// the first three are range checked (below 0x20, 0x40, 0x80)
 	GD77_CAL_ID_51 = 0x51,	// 3 bytes: RX DAC gain, RX volume, unused
 };
 

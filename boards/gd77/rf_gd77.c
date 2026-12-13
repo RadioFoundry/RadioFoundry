@@ -66,33 +66,20 @@ static const at1846s_bw_row_t bw_rows[] = {
 	{ 1, 0x12, { 0xE0EB, 0xE0EB } },
 };
 
-// Exact frequencies (10 Hz units) that take another reg 0x05 value: multiples of 11.375 MHz
-static const uint32_t reg05_8543[] = {
-	13650000, 14787500, 15925000, 40950000, 42087500, 43225000, 44362500, 46637500, 47775000, 48912500, 50050000,
+// Exact channel frequencies that take another reg 0x05 value (multiples of 11.375 MHz and the board's own spurs);
+// the chip's step rule doesn't apply on this board's 12.288 MHz reference, so the list is the whole rule
+static const at1846s_spur_t r05_spurs[] = {
+	{ 136500000u, 0x8543u }, { 147875000u, 0x8543u }, { 159250000u, 0x8543u }, { 409500000u, 0x8543u },
+	{ 420875000u, 0x8543u }, { 432250000u, 0x8543u }, { 443625000u, 0x8543u }, { 466375000u, 0x8543u },
+	{ 477750000u, 0x8543u }, { 489125000u, 0x8543u }, { 500500000u, 0x8543u },
+	{ 170625000u, 0x8643u }, { 504634170u, 0x8643u }, { 511875000u, 0x8643u },
 };
-static const uint32_t reg05_8643[] = { 17062500, 50463417, 51187500 };
 
-static bool in_list(uint32_t f10, const uint32_t *list, uint32_t n)
-{
-	for (uint32_t i = 0; i < n; i++) {
-		if (list[i] == f10) {
-			return true;
-		}
-	}
-	return false;
-}
-
-uint16_t gd77_at1846s_reg05(uint32_t hz)
-{
-	uint32_t f10 = hz / 10u;
-	if (in_list(f10, reg05_8543, sizeof(reg05_8543) / sizeof(reg05_8543[0]))) {
-		return 0x8543;
-	}
-	if (in_list(f10, reg05_8643, sizeof(reg05_8643) / sizeof(reg05_8643[0]))) {
-		return 0x8643;
-	}
-	return 0x8763;
-}
+const at1846s_spur_cfg_t gd77_at1846s_spurs = {
+	.step_hz = 0u,
+	.spurs = r05_spurs,
+	.spurs_n = (uint8_t)(sizeof(r05_spurs) / sizeof(r05_spurs[0])),
+};
 
 const at1846s_profile_t gd77_at1846s = {
 	.init = init_steps,
@@ -100,17 +87,30 @@ const at1846s_profile_t gd77_at1846s = {
 	.bw = bw_rows,
 	.bw_len = sizeof(bw_rows) / sizeof(bw_rows[0]),
 	// Reg 0x30: bits 13:12 the bandwidth (00 12.5 kHz, 11 25 kHz), bit 14 xtal_mode, bit 2 pdn_reg, bit 1
-	// chip_cal_en; bit 5 rx_on; transmit sets bits 7:6 (tx_on with bit 7) in both modes
+	// chip_cal_en; bit 5 rx_on; bit 6 tx_on. DMR transmit adds bit 7; FM transmit must not: with bit 7 set the chip's
+	// own modulation is off, and neither the microphone nor the 1750 Hz tone generator reached the air (radio,
+	// 2026-12-10: the tone went out only once bit 7 was cleared while keyed)
 	.ctrl = {
 		[AT1846S_STATE_OFF] = { 0x4006, 0x7006 },
 		[AT1846S_STATE_IDLE] = { 0x4006, 0x7006 },
 		[AT1846S_STATE_RX] = { 0x4026, 0x7026 },
-		[AT1846S_STATE_FM_TX] = { 0x40C6, 0x70C6 },
+		[AT1846S_STATE_FM_TX] = { 0x4046, 0x7046 },
 		[AT1846S_STATE_DMR_TX] = { 0x40C6, 0x70C6 },
 	},
 	.no_mode_tables = true,
-	.reg05 = gd77_at1846s_reg05,
 };
+
+// A/B on a VHF repeater 2026-12-07, 0x44 = 0x06CC and 0x5A = 0x0ADD against the init values, about 2 min each with
+// a carrier: data syncs 4063 against 62, idle bursts 3582 against 53, CSBK 313 against 5; calls formed only with them
+// (hardware-gd77.md 8)
+bool gd77_at1846s_mode(at1846s_t *dev, bool dmr)
+{
+	bool ok = at1846s_write(dev, 0, 0x5A, dmr ? 0x0ADDu : 0x4935u);
+	if (dmr) {
+		ok &= at1846s_set_rx_volume(dev, 0x0Cu, 0x0Cu);	// FM: the calibration's (radio_gd77.c)
+	}
+	return ok;
+}
 
 // --- RF path lines (hardware-gd77.md 5.4) ---
 

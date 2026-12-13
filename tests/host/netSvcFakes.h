@@ -11,7 +11,7 @@
 extern int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-extern uint32_t now_ms;
+extern uint32_t clock_ms;
 extern bool net_capture;	// frames go to netSvcTest.pcap (off for the fuzz loop: tshark sees good traffic only)
 
 typedef struct {
@@ -43,6 +43,7 @@ typedef struct {
 extern udp_catch_t udp_catch;
 void udp_to_radio(uint32_t ip, uint16_t sport, uint16_t dport, const char *text);
 void run_for(uint32_t ms);
+extern bool fake_gps_fitted;		// the board's GPS module answers present
 uint32_t net_test_host_ip(void);
 extern uint32_t net_test_radio_ip;	// the address the peers speak to: the radio's own, or IPGW_ANY_RADIO_IP
 void tests_run(void);

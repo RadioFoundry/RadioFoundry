@@ -4,6 +4,8 @@
 #ifndef DB25D_H
 #define DB25D_H
 
+#include "radio/sql_rssi.h"
+
 #include <stdint.h>
 #include <stdbool.h>
 #include "board.h"
@@ -49,7 +51,7 @@ typedef enum { DB25D_CAL_NONE, DB25D_CAL_FLASH, DB25D_CAL_NAND } db25d_cal_sourc
 // Which copy the stock rule picks: "TUNE" and the higher save counter. Either pointer may be NULL; only the first 8
 // bytes are read
 db25d_cal_source_t db25d_cal_choose(const uint8_t *flash_copy, const uint8_t *nand_copy);
-// Reads NAND main-area bytes (db25d_nand_read)
+// Reads NAND main-area bytes (nand_store_read)
 typedef bool (*db25d_cal_read_fn)(uint32_t addr, void *buf, uint32_t len);
 // Copy the chosen page (DB25D_CAL_LEN bytes) into RAM. Either argument may be NULL. A NAND copy that wins on its header
 // but can't be read whole gives way to the flash copy. False if neither copy is usable
@@ -80,6 +82,9 @@ bool db25d_cal_tx_plan(uint32_t hz, bool high, uint8_t drive_pct, db25d_tx_plan_
 uint16_t db25d_apc_level(uint16_t target, uint16_t step);
 // Squelch open threshold for level 0..9, in dB below 0 dBm at the main chip (bk4819_squelch_rssi(-v, 2))
 uint8_t db25d_cal_squelch_db(uint32_t hz, uint8_t level);
+// The open threshold in dBm at the main chip for levels 1..9, as radio_sql_rssi_levels takes them. False without a page
+// or with entries that aren't thresholds
+bool db25d_cal_squelch_open_dbm(uint32_t hz, bool fd6818, int16_t open_dbm[RADIO_SQUELCH_MAX]);
 
 // --- DMR burst timing (hardware-db25d.md 4.5; the arithmetic is platform/hrc7000/dmr_rfburst_timing.h) ---
 // The PA's point (pa_us, the key-up rule's) comes after the TX on sequence: the main chip's tune and the LO off end
@@ -112,24 +117,11 @@ static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 // 1920, far above every stock area and below the stock firmware's scratch blocks at the top of the chip
 #define DB25D_NAND_RFOUNDRY_FIRST	1920u
 #define DB25D_NAND_RFOUNDRY_BLOCKS	32u
+// The lock, the reads and the core's storage (board.flash = nand_store_flash, hardware-db25d.md 6.6) are the shared
+// store's (drivers/flash/nand_store); this file sets the bus up and gives it the geometry and the map
+#include "flash/nand_store/nand_store.h"
 bool db25d_nand_init(void);
-bool db25d_nand_ready(void);
-uint16_t db25d_nand_id(void);		// manufacturer << 8 | device, 0 if nothing answered
 uint32_t db25d_nand_corrected(void);	// pages read with corrected bit errors
-bool db25d_nand_read(uint32_t addr, void *buf, uint32_t len);
-// The NAND's mutex (recursive): taken by every function here, and by the storage around each whole operation
-void db25d_nand_lock(void);
-void db25d_nand_unlock(void);
-// CONFIG_NAND_STORAGE: RadioFoundry's range for the sector layer, and how many programs and erases the chip reported failed
-extern const nand_dev_t db25d_nand_dev;
-uint32_t db25d_nand_program_fails(void);
-
-// --- Data flash (flash_db25d.c, hardware-db25d.md 6.6; CONFIG_NAND_STORAGE): the core's storage as 4 KB sectors
-// over RadioFoundry's NAND range ---
-extern hal_flash_t db25d_flash;
-// Mount the sector layer (after db25d_nand_init). False leaves db25d_flash with size 0: nothing is stored
-bool db25d_flash_init(void);
-void db25d_flash_stats(nand_sectors_stats_t *st);
 
 // --- Diagnostics (diag_db25d.c) ---
 uint32_t db25d_input_raw(void);		// the last key scan before debouncing
@@ -139,7 +131,7 @@ uint8_t db25d_mic_lines(uint16_t *a9_changes, uint16_t *c11_changes);
 void db25d_mic_lines_reset(void);
 uint32_t db25d_input_ptt_ignored(void);	// key scans with PTA9 low that the shared-line gate took for serial data
 bool db25d_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
-bool db25d_input_mic_armed(void);	// PTC11 has read high since power-on: a mic is in the front jack (3.3)
+uint8_t db25d_input_ptt_armed(void);	// bit 0: PTA9, bit 1: PTC11 has idled high since power-on, so a low on it is a press (3.3)
 // The hand mic's key held now (its key number, 0xFF for none; mic_db25d.c)
 uint8_t db25d_mic_key(void);
 // The hand mic's frames as the host UART receives them (miccap_db25d.c, CONFIG_DIAG builds)

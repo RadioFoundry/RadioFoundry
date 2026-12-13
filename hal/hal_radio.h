@@ -8,9 +8,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// RADIO_MODE_P25 and RADIO_MODE_NXDN are a channel's modes only (the radio core runs them with the board in
-// RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6): set_mode never gets them
-typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN } radio_mode_t;
+// RADIO_MODE_P25, RADIO_MODE_NXDN and RADIO_MODE_YSF are a channel's modes only (the radio core runs them with the
+// board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6, docs/spec/ysf.md
+// 5): set_mode never gets them
+typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF } radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
 
 typedef enum { TONE_NONE, TONE_CTCSS, TONE_DCS, TONE_DCS_INV } tone_type_t;
@@ -53,7 +54,7 @@ typedef struct {
 	// reaching a decoder. A board whose decoder reads that audio through the path audio() gates (an I2S tap behind the
 	// FM feed-through) needs it; without it the core mutes with audio(false)
 	void (*speaker_mute)(bool mute);
-	// Optional: receive audio from a signal is open: FM squelch open or monitor, or a DMR, P25 or NXDN call playing
+	// Optional: receive audio from a signal is open: FM squelch open or monitor, or a DMR, P25, NXDN or YSF call playing
 	// (the green LED's state). Local beeps don't set it. For a board whose own noise reaches the audio only with a
 	// carrier present, such as backlight PWM through the synthesizer
 	void (*rx_open)(bool on);
@@ -63,9 +64,10 @@ typedef struct {
 	// path would ignore it, so the core caps each beep at the volume percent (radio_beep_level)
 	bool volume_pcm;
 	// Optional, with volume_pcm: the gain volume(percent) gives the PCM path at the speaker, in tenths of a dB from
-	// any fixed point (percent 1..100). The core plays a beep softer above volume step RADIO_BEEP_VOLUME_STEP by the
-	// gain added over that step's, so beeps stop getting louder there while voice still does (radio_beep_pcm_level).
-	// NULL: beeps follow the volume to the top
+	// any fixed point (percent 1..100). Without volume, on a radio whose analog knob the MCU reads
+	// (hal_power_t.volume): the gain the knob gives the PCM path at that position. The core plays a beep softer above
+	// volume step RADIO_BEEP_VOLUME_STEP by the gain added over that step's, so beeps stop getting louder there while
+	// voice still does (radio_beep_pcm_level). NULL: beeps follow the volume to the top
 	int16_t (*volume_db10)(uint8_t percent);
 	// Optional: during FM TX, send a single audio tone of hz instead of the microphone (1750 Hz burst, roger beep);
 	// 0 = the microphone again. False when the board can't (not in FM TX)
@@ -104,6 +106,17 @@ typedef struct {
 	// start, so any task may call it. NULL = no gain in the board's audio path: DMR then scales the samples before the
 	// vocoder and FM stays as it is
 	void (*mic_gain)(int8_t db);
+	// Optional: dB of gain on the mic PCM before DMR's vocoder encoder, at the setting's middle step, for a board
+	// whose mic reaches the PCM quieter than other radios send it: one radio's digital voice decoded 13 dB under
+	// another maker's handheld's (measured off air), so the far end heard it faint. The core applies it with a peak
+	// limiter (radio/mic_gain.h), so a shout isn't clipped by it. 0 = as the board gives it. Not P25's yet: its voice
+	// path keeps the step alone
+	int8_t mic_pcm_db;
+	// Optional: dB of gain on decoded digital voice (DMR, NXDN, P25) before it reaches the speaker, for a board whose
+	// speaker path plays it quieter than its FM: a call's speech decodes well under full scale. The core applies it with
+	// a peak limiter (radio/voice_gain.h), so loud speech isn't clipped; beeps mixed in afterwards keep their level.
+	// 0 = as decoded
+	int8_t spk_voice_db;
 	// Optional: the reference oscillator trim, parts per billion (the Freq trim setting, -10000..+10000 in steps of
 	// 100; core/radio/ref_trim.h). Positive raises the reference. It moves receive and transmit together, FM and DMR. Any task may call it. The board applies
 	// it now (false) or at the next tune (true: the caller asks the radio task for one, radio_req_retune). NULL = the

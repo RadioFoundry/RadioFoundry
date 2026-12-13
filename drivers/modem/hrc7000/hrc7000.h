@@ -133,6 +133,11 @@
 #define C7_AUDIO_SIDETONE	(1u << 3)	// the modem's tone generator to the codec: the transmitted tone on the speaker
 #define C7_AUDIO_PCM_MIC	(1u << 4)	// mic PCM to the CPU
 #define C7_AUDIO_I2S_SLAVE	(1u << 1)
+#define C7_AUDIO_TX_RAM		(1u << 0)	// the FM (and voice) transmit source: the TX RAM instead of the codec ADC
+
+// FM_BANDWIDTH bits the flat paths clear (8.1)
+#define C7_FM_BW_BANDPASS	(1u << 6)	// the voice band-pass, transmit and receive
+#define C7_FM_BW_PREEMPH	(1u << 4)	// transmit pre-emphasis
 
 // INTERP_CLEAR bits (2.4)
 #define C7_INT_TS_TX		(1u << 0)
@@ -156,7 +161,8 @@ typedef struct {
 	uint32_t audio_ctl;		// shadow of AUDIO_CONTROL (the CPU's bits)
 	uint32_t subvoice;		// SUBVOICE_COEF before a TX tone (hrc7000_tx_tone)
 	bool tone_on;
-	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (the chip's reset value, set by power_on_init)
+	bool tone_dcs;			// DCS was on before the tone (hrc7000_tx_pair): back on after it
+	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (SUBAUDIO_DEV_NARROW, set by power_on_init)
 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
 	uint8_t tx_pre_on;		// here, in the padding before the pointers: no RAM of its own
@@ -237,8 +243,12 @@ void hrc7000_set_dac_gain(hrc7000_t *d, uint8_t code);
 uint8_t hrc7000_dac_code(int db);
 // A soft volume on the line out (radios without a knob, whose DMR voice and beeps play through the codec DAC): volume
 // step 1..steps as dB, 0 dB at def_step (the level before the volume reached the DAC), 3 dB a step below it and top_db
-// spread over the steps above. Step 0 gives the least gain; the board mutes it elsewhere
+// spread over the steps above. Step 0 gives HRC7000_VOL_MIN_DB; the board mutes it elsewhere. Below the DAC's floor the
+// DAC takes HRC7000_DAC_MIN_DB (hrc7000_dac_code clamps) and the samples the rest (hrc7000_sample_gain_q15)
+#define HRC7000_VOL_MIN_DB	(-60)
 int hrc7000_volume_db(unsigned step, unsigned def_step, unsigned steps, int top_db);
+// The part of a level in dB below the DAC's floor as a gain on the samples, Q15 (32768 = 1, at or above the floor)
+uint16_t hrc7000_sample_gain_q15(int db);
 
 // FM receive / transmit (8.2). wide = 25 kHz. FM receive turns the FM audio path to the speaker on
 void hrc7000_fm_rx(hrc7000_t *d, bool wide);
@@ -289,7 +299,8 @@ void hrc7000_tx_tone_side(hrc7000_t *d, bool on);
 void hrc7000_tx_pair(hrc7000_t *d, uint16_t low_hz, uint16_t high_hz, uint8_t dev);
 // A DTMF digit ('0'-'9', '*', '#', 'A'-'D'; hal_dtmf.h) with tx_pair, 0 = the microphone again. False: not a digit
 bool hrc7000_tx_dtmf(hrc7000_t *d, char digit, uint8_t dev);
-// TX tone deviation (SUBVOICE_COEF b15:8) for a TX frequency and bandwidth (8.3)
+// TX tone deviation (SUBVOICE_COEF b15:8) for a TX frequency and bandwidth (8.3): 0xFF, the most the field holds, on
+// every band and bandwidth; the arguments stay for a per-band or per-bandwidth value
 uint8_t hrc7000_dtmf_dev(uint32_t hz, bool wide);
 // --- Prompt FIFO (8.4) ---
 
@@ -333,6 +344,57 @@ static inline uint16_t hrc7000_fm_rx_audio(hrc7000_t *d, int16_t *out)
 		out[i] = (int16_t)(uint16_t)((uint16_t)p[2u * i] << 8 | p[2u * i + 1u]);
 	}
 	return HRC7000_FM_RX_SAMPLES;
+}
+
+// --- FM transmit audio from the CPU (8.6) ---
+
+// With AUDIO_CONTROL b0 set, the FM modulator takes its audio from two 256-sample halves of the TX RAM (8 kHz, high
+// byte first) instead of the codec ADC, and raises SYS_INTERP bit 15 for the next half; FM_ADDR_SW names one. Whether
+// that is the half to fill or the half now playing is not settled on a radio: the caller picks (other)
+#define C7_SYS_FM_TX		(1u << 15)
+#define C7_FM_TX_AUDIO		(C7_TX_RAM + 0x30u)	// two 512-byte halves, 0x16000030..0x1600042F
+#define HRC7000_FM_TX_SAMPLES	256u
+// Samples per pull while a half is filled: a stack buffer in the interrupt, not a half-sized one in RAM
+#define HRC7000_FM_TX_CHUNK	32u
+// The FM_BANDWIDTH bits each flat path clears by default: no band-pass and no pre-emphasis on transmit, no band-pass on
+// receive (the de-emphasis has no bit here; the board's RF chip bypasses its own)
+#define HRC7000_FM_FLAT_TX_CLR	(C7_FM_BW_BANDPASS | C7_FM_BW_PREEMPH)
+#define HRC7000_FM_FLAT_RX_CLR	C7_FM_BW_BANDPASS
+
+// The SYS_INTERP_MASK bit for it (the power-on mask leaves it off)
+void hrc7000_fm_tx_audio_irq(hrc7000_t *d, bool on);
+// The flat transmit route, in FM transmit: on clears the FM_BANDWIDTH bits in clr (HRC7000_FM_FLAT_TX_CLR or a subset)
+// and makes the TX RAM the source; off sets the same bits again and gives the source back to the codec ADC. clr must be
+// bits the FM set-up sets (hrc7000_fm_tx sets both defaults), or off adds one it never had
+void hrc7000_fm_flat_tx(hrc7000_t *d, uint32_t clr, bool on);
+// The same for FM receive (HRC7000_FM_FLAT_RX_CLR or a subset): only FM_BANDWIDTH
+void hrc7000_fm_flat_rx(hrc7000_t *d, uint32_t clr, bool on);
+
+// The half to fill now (0 the first, 1 the second): the one FM_ADDR_SW names, or the other with other. -1 when it
+// names neither
+static inline int hrc7000_fm_tx_audio_due(hrc7000_t *d, bool other)
+{
+	uint32_t sw = hrc7000_rd(d, C7_FM_ADDR_SW) & 3u;
+	if (sw != 1u && sw != 2u) {
+		return -1;
+	}
+	return (int)((sw - 1u) ^ (other ? 1u : 0u));
+}
+
+// Fill one half (0 or 1) from pull, HRC7000_FM_TX_CHUNK samples a call, high byte first. Inline: it runs in the modem's
+// system interrupt, which runs from RAM. pull has audio_tap_pull_t's shape (hal_audio_tap.h)
+static inline void hrc7000_fm_tx_audio_fill(hrc7000_t *d, uint32_t half, void (*pull)(int16_t *pcm, uint16_t n))
+{
+	int16_t chunk[HRC7000_FM_TX_CHUNK];
+	volatile uint8_t *p = &d->buf[C7_FM_TX_AUDIO + (half & 1u) * HRC7000_FM_TX_SAMPLES * 2u];
+	for (uint32_t i = 0; i < HRC7000_FM_TX_SAMPLES; i += HRC7000_FM_TX_CHUNK) {
+		pull(chunk, HRC7000_FM_TX_CHUNK);
+		for (uint32_t j = 0; j < HRC7000_FM_TX_CHUNK; j++) {
+			uint16_t v = (uint16_t)chunk[j];
+			p[2u * (i + j)] = (uint8_t)(v >> 8);
+			p[2u * (i + j) + 1u] = (uint8_t)v;
+		}
+	}
 }
 
 // FM noise measure (FM_SQL bits 15:0, higher = less signal)

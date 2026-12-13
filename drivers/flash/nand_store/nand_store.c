@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// One SPI NAND shared by the radio's tasks, and the core's storage in a window of its blocks (nand_store.h)
+#include "nand_store.h"
+#include "hal_time.h"
+#include "app/watchdog.h"
+#include "FreeRTOS.h"
+#include "semphr.h"
+#include "task.h"
+
+static const nand_store_cfg_t *cfg;
+static bool ready;
+static SemaphoreHandle_t lock;
+#if CONFIG_NAND_STORAGE && NAND_STORE_BLOCKS
+// The board's map, with openfw_end moved down to ext_addr when the ID database's range doesn't mount
+static hal_flash_map_t map;
+#endif
+
+void nand_store_lock(void)
+{
+	if (lock != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+		xSemaphoreTakeRecursive(lock, portMAX_DELAY);
+	}
+}
+
+void nand_store_unlock(void)
+{
+	if (lock != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+		xSemaphoreGiveRecursive(lock);
+	}
+}
+
+bool nand_store_init(const nand_store_cfg_t *c)
+{
+	cfg = c;
+#if CONFIG_NAND_STORAGE && NAND_STORE_BLOCKS
+	if (cfg->ext_blocks != 0) {
+		map = *cfg->map;
+		nand_store_flash.map = &map;
+	} else {
+		nand_store_flash.map = cfg->map;
+	}
+#elif CONFIG_NAND_STORAGE
+	nand_store_flash.map = cfg->map;
+#endif
+	if (lock == NULL) {
+		lock = xSemaphoreCreateRecursiveMutex();
+	}
+	nand_store_lock();
+	ready = spi_nand_probe(cfg->nand);
+	if (ready) {
+		// The size from the chip: one image serves radios fitted with different parts. The window must still fit
+		uint16_t blocks = spi_nand_blocks_of(cfg->nand->manufacturer, cfg->nand->device);
+		if (blocks != 0) {
+			cfg->nand->blocks = blocks;
+		}
+		if ((uint32_t)cfg->nand->write_first + cfg->nand->write_blocks > cfg->nand->blocks) {
+			cfg->nand->write_blocks = 0;	// read only
+		}
+	}
+	nand_store_unlock();
+	return ready;
+}
+
+bool nand_store_ready(void)
+{
+	return ready;
+}
+
+uint16_t nand_store_id(void)
+{
+	return cfg == NULL ? 0 : (uint16_t)(cfg->nand->manufacturer << 8 | cfg->nand->device);
+}
+
+uint32_t nand_store_blocks(void)
+{
+	return ready ? cfg->nand->blocks : 0;
+}
+
+bool nand_store_read(uint32_t addr, void *buf, uint32_t len)
+{
+	nand_store_lock();
+	bool ok = ready && spi_nand_read(cfg->nand, addr, buf, len);
+	nand_store_unlock();
+	return ok;
+}
+
+bool nand_store_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed)
+{
+	nand_store_lock();
+	bool ok = ready && spi_nand_read_any(cfg->nand, addr, buf, len, ecc_failed);
+	nand_store_unlock();
+	return ok;
+}
+
+#if CONFIG_NAND_STORAGE
+// The window's ranges as the layers see them (nand_dev_t): blocks and pages from the range's first block, the range in
+// ctx. The ID database's range (ext) is the window's first ext_blocks, the sector layer's the rest. The driver's write
+// window refuses anything outside both as well
+#define MAX_CHUNKS	2u
+
+typedef struct {
+	uint16_t first, blocks;
+} range_t;
+
+static range_t sectors_range;
+#if NAND_STORE_BLOCKS
+static range_t ext_range;
+#endif
+
+static uint32_t first_page(const range_t *r)
+{
+	return (uint32_t)r->first * cfg->nand->pages_per_block;
+}
+
+static uint32_t pages(const range_t *r)
+{
+	return (uint32_t)r->blocks * cfg->nand->pages_per_block;
+}
+
+static bool dev_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint32_t len)
+{
+	const range_t *r = ctx;
+	nand_store_lock();
+	bool ok = ready && page < pages(r) && spi_nand_read_page(cfg->nand, first_page(r) + page, column, buf, len);
+	nand_store_unlock();
+	return ok;
+}
+
+static nand_result_t result(spi_nand_result_t r)
+{
+	return r == SPI_NAND_DONE ? NAND_OK : r == SPI_NAND_FAILED ? NAND_FAILED : NAND_ERROR;
+}
+
+static nand_result_t dev_program(void *ctx, uint32_t page, uint32_t src, const nand_chunk_t *chunks, unsigned n)
+{
+	const range_t *rg = ctx;
+	spi_nand_chunk_t c[MAX_CHUNKS];
+	if (!ready || page >= pages(rg) || (src != NAND_SECTORS_NO_PAGE && src >= pages(rg)) || n > MAX_CHUNKS) {
+		return NAND_ERROR;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		c[i].column = chunks[i].column;
+		c[i].len = chunks[i].len;
+		c[i].data = chunks[i].data;
+	}
+	nand_store_lock();
+	spi_nand_result_t r = spi_nand_program(cfg->nand, first_page(rg) + page,
+					       src == NAND_SECTORS_NO_PAGE ? SPI_NAND_NO_PAGE : first_page(rg) + src, c, n);
+	nand_store_unlock();
+	return result(r);
+}
+
+static nand_result_t dev_erase(void *ctx, uint16_t block)
+{
+	const range_t *rg = ctx;
+	if (!ready || block >= rg->blocks) {
+		return NAND_ERROR;
+	}
+	nand_store_lock();
+	spi_nand_result_t r = spi_nand_erase(cfg->nand, (uint32_t)rg->first + block);
+	nand_store_unlock();
+	return result(r);
+}
+
+static bool dev_block_bad(void *ctx, uint16_t block, bool *bad)
+{
+	const range_t *rg = ctx;
+	nand_store_lock();
+	bool ok = ready && block < rg->blocks && spi_nand_block_bad(cfg->nand, (uint32_t)rg->first + block, bad);
+	nand_store_unlock();
+	return ok;
+}
+
+static void dev_mark_bad(void *ctx, uint16_t block)
+{
+	const range_t *rg = ctx;
+	if (ready && block < rg->blocks) {
+		nand_store_lock();
+		spi_nand_mark_bad(cfg->nand, (uint32_t)rg->first + block);
+		nand_store_unlock();
+	}
+}
+
+// The layers' long loops keep the CPU with busy waits: the watchdog is fed per block or sector, and every
+// DEV_BUSY_YIELD_MS of such work gives the other tasks one tick (docs/spec/watchdog.md 4)
+#define DEV_BUSY_YIELD_MS	20u
+
+static void dev_busy(void *ctx)
+{
+	static uint32_t last_yield;
+	(void)ctx;
+	uint32_t now = hal_millis();
+#if CONFIG_WATCHDOG
+	watchdog_kick(now);
+#endif
+	if (now - last_yield >= DEV_BUSY_YIELD_MS && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+		vTaskDelay(1);
+		last_yield = hal_millis();
+	}
+}
+
+static nand_dev_t dev = {
+	.ctx = &sectors_range,
+	.read = dev_read,
+	.program = dev_program,
+	.erase = dev_erase,
+	.block_bad = dev_block_bad,
+	.mark_bad = dev_mark_bad,
+	.busy = dev_busy,
+};
+
+static nand_sectors_t layer = { .dev = &dev };
+
+#if NAND_STORE_BLOCKS
+static nand_dev_t ext_dev = {
+	.ctx = &ext_range,
+	.read = dev_read,
+	.program = dev_program,
+	.erase = dev_erase,
+	.block_bad = dev_block_bad,
+	.mark_bad = dev_mark_bad,
+	.busy = dev_busy,
+};
+
+static nand_blocks_t ext = { .dev = &ext_dev };
+static bool ext_up;
+
+static uint32_t ext_size(void)
+{
+	return (uint32_t)cfg->ext_logical * cfg->nand->pages_per_block * NAND_BLOCKS_PAGE;
+}
+
+// A device range in one of the two layers: true for the ID database's range (*a made relative to it), false for the
+// sector layer (*a its address there). Ranges don't straddle the boundaries: the callers split them with span()
+static bool in_ext(uint32_t *a)
+{
+	if (cfg->ext_blocks == 0 || *a < cfg->ext_addr) {
+		return false;
+	}
+	if (*a - cfg->ext_addr < ext_size()) {
+		*a -= cfg->ext_addr;
+		return true;
+	}
+	*a -= ext_size();
+	return false;
+}
+
+// Bytes from addr to the next boundary between the layers
+static uint32_t span(uint32_t addr, uint32_t len)
+{
+	uint32_t edge = cfg->ext_blocks == 0 ? 0xFFFFFFFFu : addr < cfg->ext_addr ? cfg->ext_addr :
+			addr - cfg->ext_addr < ext_size() ? cfg->ext_addr + ext_size() : 0xFFFFFFFFu;
+	return edge - addr < len ? edge - addr : len;
+}
+
+// A change in the sector layer first finishes the ID database's open copy: whatever the core writes there next (an
+// ID database header, a staging record, a setting) may count on what it wrote before
+static bool sync_ext(void)
+{
+	return !ext_up || nand_blocks_sync(&ext);
+}
+#else
+static bool in_ext(uint32_t *a)
+{
+	(void)a;
+	return false;
+}
+
+static uint32_t span(uint32_t addr, uint32_t len)
+{
+	(void)addr;
+	return len;
+}
+
+static bool sync_ext(void)
+{
+	return true;
+}
+#endif
+
+static bool fl_init(void)
+{
+	return nand_store_mount();
+}
+
+static bool fl_read(uint32_t addr, void *buf, uint32_t len)
+{
+	uint8_t *p = buf;
+	bool ok = true;
+	nand_store_lock();
+	while (ok && len > 0) {
+		uint32_t n = span(addr, len), a = addr;
+#if NAND_STORE_BLOCKS
+		ok = in_ext(&a) ? ext_up && nand_blocks_read(&ext, a, p, n) : nand_sectors_read(&layer, a, p, n);
+#else
+		ok = !in_ext(&a) && nand_sectors_read(&layer, a, p, n);
+#endif
+		addr += n;
+		p += n;
+		len -= n;
+	}
+	nand_store_unlock();
+	return ok;
+}
+
+static bool fl_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	const uint8_t *p = buf;
+	bool ok = true;
+	nand_store_lock();
+	while (ok && len > 0) {
+		uint32_t n = span(addr, len), a = addr;
+#if NAND_STORE_BLOCKS
+		ok = in_ext(&a) ? ext_up && nand_blocks_write(&ext, a, p, n) : sync_ext() && nand_sectors_write(&layer, a, p, n);
+#else
+		ok = !in_ext(&a) && sync_ext() && nand_sectors_write(&layer, a, p, n);
+#endif
+		addr += n;
+		p += n;
+		len -= n;
+	}
+	nand_store_unlock();
+	return ok;
+}
+
+static bool fl_erase(uint32_t addr)
+{
+	nand_store_lock();
+#if NAND_STORE_BLOCKS
+	bool ok = in_ext(&addr) ? ext_up && nand_blocks_erase(&ext, addr) : sync_ext() && nand_sectors_erase(&layer, addr);
+#else
+	bool ok = !in_ext(&addr) && sync_ext() && nand_sectors_erase(&layer, addr);
+#endif
+	nand_store_unlock();
+	return ok;
+}
+
+// One sector's new content in one step (nand_sectors_replace, nand_blocks_replace): the core's codeplug sector
+// rewrite uses it, with no journal and no erase first
+static bool fl_replace(uint32_t addr, const void *data)
+{
+	nand_store_lock();
+#if NAND_STORE_BLOCKS
+	bool ok = in_ext(&addr) ? ext_up && nand_blocks_replace(&ext, addr, data) :
+				  sync_ext() && nand_sectors_replace(&layer, addr, data);
+#else
+	bool ok = !in_ext(&addr) && sync_ext() && nand_sectors_replace(&layer, addr, data);
+#endif
+	nand_store_unlock();
+	return ok;
+}
+
+#if NAND_STORE_BLOCKS
+static bool fl_sync(void)
+{
+	nand_store_lock();
+	bool ok = sync_ext();
+	nand_store_unlock();
+	return ok;
+}
+#endif
+
+// The support line's flash ID: manufacturer << 16 | device, as a SPI NOR's JEDEC ID reads
+static uint32_t fl_jedec(void)
+{
+	uint16_t id = nand_store_id();
+	return (uint32_t)(id >> 8) << 16 | (id & 0xFFu);
+}
+
+hal_flash_t nand_store_flash = {
+	.init = fl_init,
+	.size = 0,
+	.erase_size = NAND_SECTORS_SECTOR,
+	.read = fl_read,
+	.write = fl_write,
+	.erase = fl_erase,
+	.replace = fl_replace,
+#if NAND_STORE_BLOCKS
+	.sync = fl_sync,
+#endif
+	.jedec = fl_jedec,
+};
+
+bool nand_store_mount(void)
+{
+	bool ok = false;
+	uint32_t ext_bytes = 0;
+	nand_store_lock();
+	if (ready && cfg->nand->write_blocks > cfg->ext_blocks) {
+		sectors_range.first = (uint16_t)(cfg->nand->write_first + cfg->ext_blocks);
+		sectors_range.blocks = (uint16_t)(cfg->nand->write_blocks - cfg->ext_blocks);
+		dev.pages_per_block = cfg->nand->pages_per_block;
+		dev.blocks = sectors_range.blocks;
+		dev.spare_size = cfg->nand->spare_size;
+		dev.factory_mark = cfg->factory_mark;
+		dev.factory_mark_len = cfg->factory_mark_len;
+		layer.sectors = (uint16_t)cfg->sectors;
+		layer.map = cfg->sector_map;
+		layer.live = cfg->block_live;
+		layer.flags = cfg->block_flags;
+		layer.order = cfg->block_order;
+		ok = nand_sectors_mount(&layer);
+#if NAND_STORE_BLOCKS
+		// The ID database's range: its own mount. Without it (foreign data in the range, a bad setup) the image ends
+		// at ext_addr, as on the NOR radios, and the database keeps that room
+		if (cfg->ext_blocks != 0) {
+			ext_range.first = cfg->nand->write_first;
+			ext_range.blocks = cfg->ext_blocks;
+			ext_dev.pages_per_block = cfg->nand->pages_per_block;
+			ext_dev.blocks = cfg->ext_blocks;
+			ext_dev.spare_size = cfg->nand->spare_size;
+			ext_dev.factory_mark = cfg->factory_mark;
+			ext_dev.factory_mark_len = cfg->factory_mark_len;
+			ext.blocks = cfg->ext_logical;
+			ext.map = cfg->ext_map;
+			ext.flags = cfg->ext_flags;
+			ext.page_buf = cfg->ext_page_buf;
+			ext_up = ok && nand_blocks_mount(&ext);
+			map.openfw_end = ext_up ? cfg->map->openfw_end : cfg->ext_addr;
+			ext_bytes = ext_size();
+		}
+#endif
+	}
+	nand_store_unlock();
+	nand_store_flash.size = ok ? nand_sectors_size(&layer) + ext_bytes : 0;
+	return ok;
+}
+
+void nand_store_stats(nand_sectors_stats_t *st)
+{
+	nand_store_lock();
+	nand_sectors_get_stats(&layer, st);
+	nand_store_unlock();
+}
+
+#if NAND_STORE_BLOCKS
+void nand_store_ext_stats(nand_blocks_stats_t *st)
+{
+	nand_store_lock();
+	nand_blocks_get_stats(&ext, st);
+	nand_store_unlock();
+}
+#endif
+#endif

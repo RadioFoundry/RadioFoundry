@@ -3,6 +3,7 @@
 // AT1846S RF transceiver driver (docs/spec/hardware-dm1701.md section 5; AT1846S datasheet and programming guide)
 #include <stddef.h>
 #include "at1846s.h"
+#include <stddef.h>
 #include "rf/subaudio/subaudio.h"
 
 #define REG_PAGE	0x7F
@@ -42,7 +43,7 @@ static const reg_val_t init_regs[] = {
 	{ 0x5A, 0x06DB },
 	{ 0x63, 0x16AD },	// pre-emphasis bypass threshold
 	{ 0x0F, 0x8A24 },
-	{ 0x05, 0x8763 },
+	{ 0x05, AT1846S_R05_NORMAL },
 	{ 0x30, 0x40A4 },	// prepare calibration
 	{ 0x30, 0x40A6 },	// calibration enable
 };
@@ -142,11 +143,6 @@ uint16_t at1846s_ctrl_value(const at1846s_t *dev, at1846s_bw_t bw, at1846s_state
 	return dev->prof->ctrl[state][bw == AT1846S_BW_25K ? 1 : 0];
 }
 
-uint16_t at1846s_reg05_value(const at1846s_t *dev, uint32_t hz)
-{
-	return dev->prof != NULL && dev->prof->reg05 != NULL ? dev->prof->reg05(hz) : 0x8763u;
-}
-
 uint8_t at1846s_ctcss_threshold(uint16_t tone_reg)
 {
 	if (tone_reg > 24000u) {
@@ -197,10 +193,32 @@ void at1846s_cache_clear(at1846s_t *dev)
 	dev->page = -1;
 }
 
+uint16_t at1846s_r05(const at1846s_spur_cfg_t *cfg, uint32_t hz)
+{
+	if (cfg == NULL) {
+		return AT1846S_R05_NORMAL;
+	}
+	for (uint8_t i = 0; i < cfg->spurs_n; i++) {
+		if (cfg->spurs[i].hz == hz) {
+			return cfg->spurs[i].r05;
+		}
+	}
+	if (cfg->step_hz != 0u && hz % cfg->step_hz == 0u) {
+		return cfg->step_r05;
+	}
+	return AT1846S_R05_NORMAL;
+}
+
+void at1846s_set_spurs(at1846s_t *dev, const at1846s_spur_cfg_t *cfg)
+{
+	dev->spur = cfg;
+}
+
 void at1846s_attach(at1846s_t *dev, const at1846s_bus_t *bus)
 {
 	dev->bus = bus;
 	dev->prof = NULL;
+	dev->spur = NULL;
 	at1846s_cache_clear(dev);
 	dev->bw = -1;
 	dev->mode = -1;
@@ -358,12 +376,12 @@ static at1846s_bw_t cur_bw(const at1846s_t *dev)
 	return dev->bw == AT1846S_BW_25K ? AT1846S_BW_25K : AT1846S_BW_12K5;
 }
 
-bool at1846s_set_freq(at1846s_t *dev, uint32_t hz)
+bool at1846s_set_freq(at1846s_t *dev, uint32_t hz, uint32_t ch_hz)
 {
 	uint32_t word = at1846s_freq_word(hz);
 	bool ok = at1846s_write_force(dev, 0, REG_CTRL, at1846s_ctrl_value(dev, cur_bw(dev), AT1846S_STATE_IDLE));
 	dev->state = AT1846S_STATE_IDLE;
-	ok &= at1846s_write_force(dev, 0, 0x05, at1846s_reg05_value(dev, hz));
+	ok &= at1846s_write_force(dev, 0, 0x05, at1846s_r05(dev->spur, ch_hz));
 	ok &= at1846s_write_force(dev, 0, 0x29, (uint16_t)((word >> 16) & 0x3FFFu));
 	ok &= at1846s_write_force(dev, 0, 0x2A, (uint16_t)(word & 0xFFFFu));
 	ok &= at1846s_write(dev, 0, 0x49, 0x0C15);	// squelch open / shut thresholds
@@ -427,6 +445,65 @@ bool at1846s_tx_tail(at1846s_t *dev, bool on)
 		return at1846s_modify(dev, 0, 0x4E, TX_SEL_KEEP, 0x0600);
 	}
 	return at1846s_modify(dev, 0, 0x4E, TX_DCS_KEEP, dev->tx_tone == AT1846S_TONE_DCS_INV ? TX_DCS_INV : TX_DCS_NORMAL);
+}
+
+bool at1846s_tonegen_start(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t hz, uint16_t high, uint16_t dev10)
+{
+	if (hz == 0) {
+		return at1846s_tonegen_stop(dev, g);
+	}
+	bool ok = true;
+	if (g->hz == 0) {
+		uint16_t v;
+		g->r59 = at1846s_read(dev, 0, 0x59, &v) ? v : 0;
+		g->r79 = at1846s_read(dev, 0, 0x79, &v) ? v : 0;
+		g->r3a = at1846s_read(dev, 0, 0x3A, &v) ? v : 0;
+		g->r7a = at1846s_read(dev, 0, 0x7A, &v) ? v : 0;
+	}
+	ok &= at1846s_write(dev, 0, 0x35, (uint16_t)(hz * 10u));		// tone1 = Hz x 10
+	if (high != 0) {
+		ok &= at1846s_write(dev, 0, 0x36, (uint16_t)(high * 10u));	// tone2 = Hz x 10
+	}
+	// Single tone mode (0x79 bits 15:14: direct, tone generator; 0x7A bit 14) sends tone1 and tone2 for as long as it
+	// is on
+	ok &= at1846s_write(dev, 0, 0x79, 0xC000);
+	ok &= at1846s_write(dev, 0, 0x59, (uint16_t)((dev10 << 6) | (g->r59 & 0x3Fu)));	// tone deviation
+	ok &= at1846s_modify(dev, 0, 0x7A, 0xBFFF, 0x4000);				// single tone enable
+	// voice_sel, 0x3A bits 14:12 = 001: TX the tone1 frequency, 011: tone1 and tone2. Bits 6:4 are squelch and
+	// sub-audio detect enables, not the voice source: left at 000 the voice source is nothing, an unmodulated carrier
+	ok &= at1846s_modify(dev, 0, 0x3A, 0x8FFF, high != 0 ? 0x3000 : 0x1000);
+	g->hz = hz;
+	return ok;
+}
+
+bool at1846s_tonegen_stop(at1846s_t *dev, at1846s_tonegen_t *g)
+{
+	if (g->hz == 0) {
+		return true;
+	}
+	bool ok = at1846s_modify(dev, 0, 0x3A, 0x8FFF, (uint16_t)(g->r3a & 0x7000u));	// voice source back
+	ok &= at1846s_write(dev, 0, 0x7A, g->r7a);
+	ok &= at1846s_write(dev, 0, 0x59, g->r59);
+	ok &= at1846s_write(dev, 0, 0x79, g->r79);
+	g->hz = 0;
+	return ok;
+}
+
+bool at1846s_tonegen_key(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t dev10)
+{
+	if (g->hz == 0) {
+		return false;
+	}
+	return at1846s_write(dev, 0, 0x59, (uint16_t)((dev10 << 6) | (g->r59 & 0x3Fu)));
+}
+
+bool at1846s_tonegen_retune(at1846s_t *dev, at1846s_tonegen_t *g, uint16_t hz)
+{
+	if (g->hz == 0 || hz == 0) {
+		return false;
+	}
+	g->hz = hz;
+	return at1846s_write(dev, 0, 0x35, (uint16_t)(hz * 10u));
 }
 
 bool at1846s_set_rx_tone(at1846s_t *dev, at1846s_tone_t type, uint16_t value)

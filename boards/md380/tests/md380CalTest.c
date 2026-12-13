@@ -106,6 +106,13 @@ int main(void)
 	CHECK(!md380_cal_load());
 	CHECK(!md380_cal_at(448700000u, &c) && !c.valid);
 
+	// The RSSI fit (hardware-md380.md 5.5): the reference radio's readings at three of the bench points, within 3 dB
+	CHECK(md380_rssi_dbm(2563) >= -84 && md380_rssi_dbm(2563) <= -78);	// -81 dBm
+	CHECK(md380_rssi_dbm(2298) >= -92 && md380_rssi_dbm(2298) <= -86);	// -89 dBm
+	CHECK(md380_rssi_dbm(1979) >= -105 && md380_rssi_dbm(1979) <= -99);	// -102 dBm
+	CHECK(md380_rssi_dbm(1850) < -100 && md380_rssi_dbm(2730) > -76);	// the floor, the top
+	CHECK(md380_rssi_dbm(0) == -170 && md380_rssi_dbm(4095) == -27);	// no overflow at the ends
+
 	if (failures) {
 		printf("md380CalTest: %d failure(s)\n", failures);
 		return 1;

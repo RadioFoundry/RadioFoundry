@@ -40,7 +40,8 @@
 #define DAC_MAX				4095u
 
 #define UHF_MIN_HZ		300000000u
-#define FM_MIC_GAIN		7	// 0..31, as the init value 0xE4 = 0x27
+// The levels at Mic gain step 5 (hrc6000_mic_gain: 3 dB a step), as the init value 0xE4 = 0x27
+#define FM_MIC_GAIN		7
 #define DMR_MIC_GAIN		7
 #define I2C_TRIES		3
 #define I2C_TIMEOUT_MS		5
@@ -77,16 +78,17 @@ static struct {
 	uint32_t bus_clears;	// times the AT1846S held SDA and was clocked free (i2c_bus_clear)
 	uvf_radio_diag_t diag;
 	radio_status_t last_status;	// returned without bus traffic while DMR transmits
-	uint16_t tone_hz;		// FM TX tone in place of the microphone (tx_tone), 0 = none
-	uint16_t saved_59, saved_79;	// AT1846S tone deviation and tone select before the tone
-	uint16_t saved_3a, saved_7a;	// AT1846S voice source (0x3A bits 14:12) and single tone enable before the tone
+	at1846s_tonegen_t tone;		// FM TX tone in place of the microphone (tx_tone), and the registers it changed
 	bool asleep;			// rx_sleep(true): receiver off
 	volatile bool afsk;		// APRS AFSK running (afsk_uvf.c): the TIM6 interrupt owns I2C3
 	bool inject;			// FM TX audio from the MCU (fm_tx_inject) instead of the microphone
+	volatile int8_t mic_offset_db;	// hal_radio_t.mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
 
 	// DMR per-burst keying (shared with the modem ISRs)
 	volatile bool dmr_armed;	// tx() in DMR mode: TX frequency and drive known
 	volatile uint32_t dmr_tx_hz;
+	volatile uint16_t dmr_tx_r05;	// AT1846S 0x05 for the TX channel (at1846s_r05)
+	volatile uint16_t rx_r05;	// and for the RX channel: a split channel can need another word
 	volatile uint32_t dmr_drive;
 	volatile bool dmr_uhf;
 	volatile uint32_t rf_tuned_hz;	// what the AT1846S synthesizer holds, 0 unknown
@@ -423,7 +425,8 @@ static bool rf_to_rx(void)
 	if (ok && r.rf_tuned_hz != r.rx_tune_hz) {
 		uint32_t word = at1846s_freq_word(r.rx_tune_hz);
 		r.rf_tuned_hz = 0;
-		ok = rf_isr_write(0x29, (uint16_t)((word >> 16) & 0x3FFFu)) && rf_isr_write(0x2A, (uint16_t)(word & 0xFFFFu));
+		ok = (r.dmr_tx_r05 == r.rx_r05 || rf_isr_write(0x05, r.rx_r05))	// the RX channel's mode word back
+			&& rf_isr_write(0x29, (uint16_t)((word >> 16) & 0x3FFFu)) && rf_isr_write(0x2A, (uint16_t)(word & 0xFFFFu));
 		if (ok) {
 			r.rf_tuned_hz = r.rx_tune_hz;
 		}
@@ -471,6 +474,7 @@ static bool rf_key(void)
 	r.keyed_direct = false;
 	r.keyed_n[0]++;
 	bool ok = rf_isr_write(0x30, at1846s_state_value(rf_bw(r.rx_bw), AT1846S_STATE_IDLE))
+		&& (r.dmr_tx_r05 == r.rx_r05 || rf_isr_write(0x05, r.dmr_tx_r05))	// the TX channel's mode word
 		&& rf_isr_write(0x29, (uint16_t)((word >> 16) & 0x3FFFu))
 		&& rf_isr_write(0x2A, (uint16_t)(word & 0xFFFFu));
 	if (ok) {
@@ -667,7 +671,7 @@ static void rf_resync(void)
 		count(hrc_write(&r.modem, 4, 0x04, (uint8_t)r.rf_ref));
 	}
 	if (r.rx_valid) {
-		count(at1846s_set_freq(&r.rf, r.rx_tune_hz));	// forced writes of 0x30 (idle), 0x29, 0x2A
+		count(at1846s_set_freq(&r.rf, r.rx_tune_hz, r.rx_hz));	// forced writes of 0x30 (idle), 0x05, 0x29, 0x2A
 		r.rf_tuned_hz = r.rx_tune_hz;
 	}
 	count(at1846s_set_state(&r.rf, r.rx_valid ? AT1846S_STATE_RX : AT1846S_STATE_IDLE));	// forced
@@ -686,7 +690,7 @@ static void dmr_enter(void)
 	uvf_cal_point_t cal;
 	uvf_cal_at(r.rx_valid ? r.rx_hz : board.bands[0].lo_hz, &cal);	// on false it fills safe defaults
 #if CONFIG_DMR
-	count(hrc6000_dmr_enter(&r.modem, cal.dmr_i, cal.dmr_q, DMR_MIC_GAIN));
+	count(hrc6000_dmr_enter(&r.modem, cal.dmr_i, cal.dmr_q, hrc6000_mic_gain(DMR_MIC_GAIN, r.mic_offset_db)));
 #endif
 	stm32_hrc_dmr_enter();
 }
@@ -790,13 +794,18 @@ static void init(void)
 	uint32_t pwd_ms = hal_millis();
 
 	at1846s_attach(&r.rf, &rf_bus);
+	static at1846s_spur_cfg_t spur = { .step_r05 = AT1846S_R05_26M };	// the family's 26 MHz reference
+	spur.step_hz = uvf_variant.rf_spur_step_hz;
+	spur.spurs = uvf_variant.rf_spurs;
+	spur.spurs_n = uvf_variant.rf_spurs_n;
+	at1846s_set_spurs(&r.rf, &spur);
 	count(at1846s_init(&r.rf));
 
 	while ((uint32_t)(hal_millis() - pwd_ms) < C6000_PWD_WAIT_MS) {
 		hal_delay_ms(1);
 	}
 	hrc6000_attach(&r.modem, &modem_bus);
-	count(hrc6000_power_on_init(&r.modem, DMR_MIC_GAIN));
+	count(hrc6000_power_on_init(&r.modem, hrc6000_mic_gain(DMR_MIC_GAIN, r.mic_offset_db)));
 	count(at1846s_init_finish(&r.rf));
 
 	r.mode = RADIO_MODE_FM;
@@ -822,7 +831,7 @@ static uint32_t rx_tune(uint32_t hz)
 static void rx_retune(void)
 {
 	if (r.rx_valid && !r.tx_on && !r.asleep && r.rf_tuned_hz != r.rx_tune_hz) {
-		count(at1846s_set_freq(&r.rf, r.rx_tune_hz));
+		count(at1846s_set_freq(&r.rf, r.rx_tune_hz, r.rx_hz));
 		count(at1846s_set_state(&r.rf, AT1846S_STATE_RX));
 		r.rf_tuned_hz = r.rx_tune_hz;
 	}
@@ -863,18 +872,14 @@ static void set_mode(radio_mode_t mode)
 // Back from an FM TX tone (tx_tone): the microphone as the voice source again, the tone registers as they were
 static void tone_restore(void)
 {
-	if (r.tone_hz == 0) {
+	if (r.tone.hz == 0) {
 		return;
 	}
 	uint8_t e0;
-	count(at1846s_modify(&r.rf, 0, 0x3A, 0x8FFF, (uint16_t)(r.saved_3a & 0x7000u)));	// voice source back
-	count(at1846s_write(&r.rf, 0, 0x7A, r.saved_7a));
-	count(at1846s_write(&r.rf, 0, 0x59, r.saved_59));
-	count(at1846s_write(&r.rf, 0, 0x79, r.saved_79));
+	count(at1846s_tonegen_stop(&r.rf, &r.tone));
 	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
 		count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)(e0 | 0x40u)));
 	}
-	r.tone_hz = 0;
 }
 
 #if CONFIG_NET_USRP
@@ -893,6 +898,7 @@ static void inject_stop(void)
 	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
 		count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
 	}
+	count(hrc_set_mic_gain(&r.modem, hrc6000_mic_gain(FM_MIC_GAIN, r.mic_offset_db)));	// at the user's level
 }
 
 bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
@@ -911,6 +917,7 @@ bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	}
 	uvf_pwm_audio(pull);
 	count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)((e0 & ~0x40u) | 0x06u)));
+	count(hrc_set_mic_gain(&r.modem, FM_MIC_GAIN));	// the PWM level is scaled for this gain, not the user's Mic gain
 	r.inject = true;
 	return true;
 }
@@ -953,6 +960,7 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone, bool ke
 	tone_restore();
 	inject_stop();
 	r.rx_hz = hz;
+	r.rx_r05 = at1846s_r05(r.rf.spur, hz);
 	r.rx_tune_hz = tune;
 	r.rx_bw = bw;
 	r.rx_tone = rx_tone != NULL ? *rx_tone : (subtone_t){ TONE_NONE, 0 };
@@ -964,7 +972,7 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone, bool ke
 	count(at1846s_set_bandwidth(&r.rf, rf_bw(bw)));
 	count(at1846s_set_mode(&r.rf, r.mode == RADIO_MODE_DMR ? AT1846S_MODE_DMR : AT1846S_MODE_FM));
 	if (!back) {
-		count(at1846s_set_freq(&r.rf, tune));
+		count(at1846s_set_freq(&r.rf, tune, hz));
 	}
 	apply_rx_tone();
 	if (!back) {
@@ -1025,7 +1033,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		// burst); each burst is keyed from the modem's RF TX interrupt (uvf_rf_dmr_switch)
 		int32_t dmr_offset = bw == RADIO_BW_25K ? UVF_TX_OFFSET_HZ_25K : UVF_TX_OFFSET_HZ_12K5;
 		count(hrc_set_mod_gain(&r.modem, cal.dmr_i, cal.dmr_q));
+		count(hrc_set_mic_gain(&r.modem, hrc6000_mic_gain(DMR_MIC_GAIN, r.mic_offset_db)));
 		r.dmr_tx_hz = (uint32_t)((int32_t)hz + dmr_offset);
+		r.dmr_tx_r05 = at1846s_r05(r.rf.spur, hz);
 		r.dmr_drive = drive;
 		r.dmr_uhf = uhf;
 		// The burst's key-up points from the cal table at the TX frequency (radio/pa_keyup.h)
@@ -1062,14 +1072,14 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		.mod2 = cal.fm_i,
 		.mod1 = cal.fm_q,
 		.ref_offset = uvf_ref_trimmed(cal.ref_offset, trim_ppb),
-		.mic_gain = FM_MIC_GAIN,
+		.mic_gain = hrc6000_mic_gain(FM_MIC_GAIN, r.mic_offset_db),
 	};
 	count(hrc6000_set_mode_fm_tx(&r.modem, &fm));
 
 	count(at1846s_set_bandwidth(&r.rf, rf_bw(bw)));
 	count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
 	count(at1846s_set_tx_tone(&r.rf, tone, tone_value));
-	count(at1846s_set_freq(&r.rf, (uint32_t)((int32_t)hz + offset)));
+	count(at1846s_set_freq(&r.rf, (uint32_t)((int32_t)hz + offset), hz));
 	count(at1846s_set_state(&r.rf, AT1846S_STATE_FM_TX));
 
 	uvf_backlight_tx(true);	// the TX rate before the PA comes on
@@ -1223,31 +1233,10 @@ static bool tone_start(uint16_t hz, uint16_t high, uint16_t dev)
 	}
 	if (hz != 0) {
 		uint8_t e0;
-		bool ok = hrc_read(&r.modem, 4, 0xE0, &e0);
-		if (r.tone_hz == 0) {
-			uint16_t v;
-			r.saved_59 = at1846s_read(&r.rf, 0, 0x59, &v) ? v : 0;
-			r.saved_79 = at1846s_read(&r.rf, 0, 0x79, &v) ? v : 0;
-			r.saved_3a = at1846s_read(&r.rf, 0, 0x3A, &v) ? v : 0;
-			r.saved_7a = at1846s_read(&r.rf, 0, 0x7A, &v) ? v : 0;
-		}
-		if (ok) {
+		if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
 			count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)(e0 & ~0x40u)));	// microphone muted
 		}
-		count(at1846s_write(&r.rf, 0, 0x35, (uint16_t)(hz * 10u)));		// tone1 = Hz x 10
-		if (high != 0) {
-			count(at1846s_write(&r.rf, 0, 0x36, (uint16_t)(high * 10u)));	// tone2 = Hz x 10
-		}
-		// Single tone mode (0x79 bits 15:14: direct, tone generator; 0x7A bit 14) sends tone1 and tone2 for as
-		// long as it is on, where the chip's DTMF mode (0x7A bit 15) would time each digit itself
-		count(at1846s_write(&r.rf, 0, 0x79, 0xC000));
-		count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((dev << 6) | (r.saved_59 & 0x3Fu))));	// tone deviation
-		count(at1846s_modify(&r.rf, 0, 0x7A, 0xBFFF, 0x4000));			// single tone enable
-		// voice_sel, 0x3A bits 14:12 = 001: TX the tone1 frequency, 011: tone1 and tone2 (AT1846S programming guide,
-		// TX voice channel select). Bits 6:4 are squelch and sub-audio detect enables, not the voice source: writing
-		// the tone there left voice_sel at 000 (TX nothing), an unmodulated carrier
-		count(at1846s_modify(&r.rf, 0, 0x3A, 0x8FFF, high != 0 ? 0x3000 : 0x1000));
-		r.tone_hz = hz;
+		count(at1846s_tonegen_start(&r.rf, &r.tone, hz, high, dev));
 	} else {
 		tone_restore();
 	}
@@ -1276,11 +1265,10 @@ static bool tx_dtmf(char digit)
 // stays muted, so the gaps are silent. Unverified on the bench, like tx_tone
 static bool tx_tone_key(bool down)
 {
-	if (!r.tx_on || r.mode != RADIO_MODE_FM || r.tone_hz == 0) {
+	if (!r.tx_on || r.mode != RADIO_MODE_FM || r.tone.hz == 0) {
 		return false;
 	}
-	uint16_t dev = down ? TONE_DEV : 0x00u;
-	count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((dev << 6) | (r.saved_59 & 0x3Fu))));
+	count(at1846s_tonegen_key(&r.rf, &r.tone, down ? TONE_DEV : 0x00u));
 	return true;
 }
 
@@ -1297,7 +1285,7 @@ bool uvf_afsk_begin(uint16_t hz, uint8_t level)
 	if (dev > 0x3FFu) {
 		dev = 0x3FFu;
 	}
-	count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((dev << 6) | (r.saved_59 & 0x3Fu))));
+	count(at1846s_tonegen_key(&r.rf, &r.tone, (uint16_t)dev));
 	r.afsk = true;		// the last writes were on page 0, as rf_isr_write needs
 	return true;
 }
@@ -1312,7 +1300,7 @@ void uvf_afsk_end(void)
 {
 	if (r.afsk) {
 		r.afsk = false;
-		count(at1846s_write_force(&r.rf, 0, 0x35, (uint16_t)(r.tone_hz * 10u)));	// the interrupt wrote it behind
+		count(at1846s_write_force(&r.rf, 0, 0x35, (uint16_t)(r.tone.hz * 10u)));	// the interrupt wrote it behind
 											// the driver's cache
 		tone_restore();
 	}
@@ -1334,6 +1322,13 @@ static void rx_sleep(bool sleep)
 		subtone_t tone = r.rx_tone;
 		rx(r.rx_hz, r.rx_bw, &tone);
 	}
+}
+
+// Settings > Mic gain as a dB offset (hal_radio_t.mic_gain): only stored, since any task may call; the next FM TX
+// start, DMR entry or DMR TX start writes 0xE4 with it
+static void mic_gain(int8_t db)
+{
+	r.mic_offset_db = db;
 }
 
 // SFR only (hal_radio_t.dmr_direct_query): rf_key asks at each burst whether it may key straight from RX
@@ -1378,6 +1373,7 @@ const hal_radio_t uvf_radio = {
 	.dmr_keying = dmr_keying,
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.mic_gain = mic_gain,
 };
 
 void uvf_radio_diag(uvf_radio_diag_t *d)

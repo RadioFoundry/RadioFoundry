@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
 # Channels, Zones and the VFO
 
@@ -199,6 +200,28 @@ as the radio's default squelch, not in the channel.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
+## Talkaround and reverse
+
+On a repeater channel (its transmit frequency differs from its receive frequency) one key leaves the repeater for now.
+Set a key to **Talkaround/Rev** in [Settings > Keys](17-settings.md). Each press steps:
+
+| Press | Toast | Status line | Receive | Transmit |
+|---|---|---|---|---|
+| 1 | DIR | DIR | the repeater's output, as stored | on the receive frequency, to the stations near you |
+| 2 | RVS | RVS | the repeater's input | the repeater's output |
+| 3 | RPT | | as stored | as stored |
+
+- On FM, talkaround sends the channel's receive tone, so radios that listen to the repeater with tone squelch open. A
+  channel without a receive tone keeps its transmit tone. Reverse swaps the two tones. Each press sets the tones from
+  the channel's own, so a tone you picked in quick settings ends with it.
+- On DMR, talkaround talks direct to the other radios, as a direct mode channel does. DMR has no reverse: the key
+  steps between repeat and talkaround.
+- Both are for now only. The stored channel never changes, and **Hold OK** never saves them. Changing the channel (the
+  knob, **Up** / **Down**, a zone or a scan), **Back** on Home or entering the VFO goes back to the stored frequencies.
+- A simplex channel, the VFO or a satellite pass being tracked shows "Not used here". A pass that starts while
+  talkaround or reverse is on ends it. In the VFO, set the split itself
+  ([Split](#split-repeater-offset)).
+
 ## The VFO
 
 The VFO is an FM VFO or, on a radio with DMR, a DMR VFO. It keeps its mode like its frequency. Everything you change in
@@ -353,11 +376,15 @@ On a radio that runs P25 trunking, a channel can belong to a P25 trunked system 
 (its control channels, its identity, your unit ID) and its channels (one talkgroup each) come from a codeplug written
 on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A new system is listen only. The channel's settings show "P25T" as the mode.
 
+Control-channel acquisition accepts both ordinary status broadcasts and explicit multi-block network/site status.
+The configured system identity still has to match; receive-only operation never registers with the system.
+
 | Home says | What the radio is doing |
 |---|---|
 | Finding system | Trying the system's control channels in turn |
-| Control channel | On the control channel, waiting for a call to the channel's talkgroup |
+| RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
 | Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
+| Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
 | TG 201 | Registered. PTT asks the system for a voice channel |
 | Wait, Queued | PTT is held and the request is with the system. Talk when home shows the transmission |
@@ -365,6 +392,9 @@ on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A 
 
 - A system set to listen only, a channel set to RX only, or one without a unit ID or talkgroup never transmits: PTT
   says "RX only".
+- A system whose network ID (WACN) is BEE00 through BEEFF, or whose system ID is 00A, never gets a transmission: PTT
+  says "RX-only system: no TX" until the radio is switched off. The radio still receives the system and follows its
+  calls; home says "RX only" between them. A P25 conventional channel that announces one of them says "This mode: receive only".
 - Calls to other talkgroups are followed only when the channel is set to follow every group of the system.
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
@@ -372,7 +402,12 @@ on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A 
 - Phase 2 (TDMA) voice channels are not followed, and are unlikely ever to be: the radios' RF transceiver components
   can't send or receive Phase 2's modulation (H-CPM, H-DQPSK).
 - Scan skips these channels and dual watch doesn't take them: a trunked channel follows its system instead.
-- This has run against a test control channel only, not yet on a working system.
+- Explicit network/site status acquisition has also been checked on a live system in receive-only mode.
+- The editor treats a system with a blocked network ID as listen only as soon as its WACN or system ID is typed. A
+  notice under the identity fields names the WACN or system ID that matched, and **Transmit** locks to "Never (listen
+  only)". The radio ID, the control channels' TX column and the plan's TX offset column are hidden, and saving writes
+  the system's transmit flag off. The radio ID, TX frequencies and TX offsets you entered stay in the file and come
+  back if you change the ID. **Transmit** stays off until you set it again.
 
 For a ham P25 trunked system, RadioFoundry recommends one identity: WACN 0x32350, any system ID, and NAC 0x293 on the
 control channel. **Add Recommended Ham System** on the editor's **Systems** tab fills a P25 trunked system in with
@@ -409,6 +444,94 @@ squelch and the group (when a contact has that group; else group 1).
   your unit ID (**Own ID**, up to 65519). RAN 0 receives every RAN. The squelch can be changed only from a computer.
 - Scan stops on NXDN channels and holds on a call you would hear there, at a rate the radio can receive. Dual watch
   takes one as A or B.
+
+### YSF in the VFO
+
+On a radio that runs YSF, YSF is one of the VFO's modes, after NXDN ("VFO: YSF"). It is YSF
+digital voice in DN mode (C4FM, 12.5 kHz), through the radio's DMR voice codec. Other YSF radios, repeaters
+and room nodes hear it as they hear a commercial portable.
+
+- It hears DN voice calls with every DG-ID. A data transmission shows on Home but has nothing to play, and so does
+  a call in VW (full rate) ("Not DN voice: not played"), unless the firmware was built to receive it.
+- PTT sends with DG-ID 0, your callsign and your radio ID. The callsign is the one set for YSF, in **Settings > My radio > YSF
+  callsign** or the Codeplug Editor. The radio name isn't used. Without one, Home says "No callsign", and PTT shows
+  "No callsign set".
+- Home shows "YSF", the DG-ID PTT sends ("TX DG-ID 00") and the DG-ID heard ("RX DG-ID 00"). During a
+  call it shows the caller's callsign and the call's DG-ID, or why the call isn't played. Calls heard go into
+  **Recent** with the callsign and DG-ID, and while idle Home shows the last one ("N1ABC", "DG-ID 12 11s ago"). Your
+  own callsign coming back from a hotspot is left out.
+- **Squelch**: YSF doesn't need it. The radio decodes a YSF signal whatever the squelch level and never plays noise;
+  the DG-ID decides what plays. The squelch level only tells scan and dual watch when to stop on the channel, so it
+  isn't in the quick settings on YSF (the radio-wide level is **Settings > Talk & listen > Default squelch**). A
+  room data transmission from a repeater shows its callsign and "Data" and goes into Recent.
+- **TX DG-ID**: quick settings tile **8**, or the first row of the Rooms page (# on Home), sets the DG-ID PTT sends.
+  **RX DG-ID**: quick settings tile **2**, or the second row of the Rooms page, sets the one heard: 00 hears every
+  DG-ID, another value only calls with that DG-ID. Tiles 5 and 6 are empty on a YSF channel: they are kept for
+  sending your GPS position and Group Monitor, planned for a later version. Type two digits or step with Up/Down, **OK** sets it. In the VFO they stay until the radio is
+  switched off; on a stored channel they last until you change channel. To keep a channel's DG-IDs, set them in the
+  channel editor.
+- Through a hotspot or a gateway, leave RX DG-ID at 00: many answer on DG-ID 00 whatever DG-ID called them, and an
+  RX DG-ID of the group would keep the answer silent.
+
+Not in this first version: sending VW (full-rate voice), Group Monitor, sending your position, and a repeater's news (voice messages, pictures). They are planned for later.
+
+### YSF channels
+
+A YSF channel comes from a codeplug written on a computer ([YSF in the editor](04-programming.md#ysf)), a zone shared
+by another radio, the VFO (in YSF, open **Channels**, **New channel from current settings** and save it), or any
+channel: press **OK** on its Mode until it says YSF, set the DG-ID and RX DG-ID, and save. A channel made YSF starts with both at 00.
+
+- **DG-ID** (0-99) is in the channel's settings: the radio sends it and hears only calls with it. 00 sends 0 and hears
+  every DG-ID. (The codeplug can hold different DG-IDs for sending and hearing; the Codeplug Editor sets them apart.)
+- A YSF channel has no TX contact and no Own ID: YSF names you by your callsign and radio ID.
+- **OK** on Mode steps on to FM, then back round to YSF with its settings as they were. Saving the channel as another
+  mode removes its YSF settings: the radio asks first.
+- Scan stops on YSF channels and holds on a call you would hear there. Dual watch takes one as A or B, with a channel
+  of any other mode as the other one (FM, DMR, P25, NXDN or another YSF channel): the radio listens to each in turn
+  and stays on the one where a call you would hear comes in.
+
+### Rooms
+
+On a YSF channel, the radio talks to the room node it hears (a repeater or a gateway linked to a room
+network): it asks the node where it is, connects it to a room, disconnects it, and lists the rooms. Open it from
+**Tools > Rooms** (key **0** in Tools), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
+(Settings > Keys).
+
+| Row | What it does |
+|---|---|
+| TX DG-ID, RX DG-ID | The DG-IDs sent and heard (as quick settings tiles 8 and 2) |
+| Refresh | Asks the node where it is. **OK** on Node, Room or Room ID does the same |
+| Node | The node's name after a valid reply. During Refresh it shows the result below |
+| Room | The room the node is in, or None |
+| Room ID | That room's number, or - |
+| Connect | Type a room's 5-digit number with the digit keys (anywhere on the page; **Back** takes a digit back), then **OK** connects the node to it |
+| Disconnect | Takes the node out of its room |
+| Rooms | The node's list of rooms, 20 a page: **OK** on a room connects to it, **Next page** asks for the next 20 |
+| Search | Type a name or its start: the rooms that match, as a list, 20 a page; the last row asks for the next page |
+| Favorites | When available, select one of four saved room numbers to fill in **Connect** |
+
+Each command sends a short transmission with your callsign and radio ID. The radio applies the same checks as PTT.
+On **Refresh**, the **Node** row says **Waiting...** while the radio sends its query and waits for a reply.
+**No TX seen** means the radio did not observe the query transmit. After it transmits, it listens for up to
+eight seconds. **No RX seen** means it detected no signal in that window. **RX, no reply** means it detected a
+signal and received no valid WIRES-X reply. That signal may be other traffic on the channel.
+
+In **Favorites**, select a room to fill in **Connect**, then press **OK** on **Connect** to send the request.
+To replace a favorite, hold **OK** after typing an ID on **Connect** or while a room is selected in the room list
+or search results. Choose which favorite to replace, then press **OK** to save. The radio stores these choices
+in its settings. The starting choices are KC-WIDE (28054), CQ-NW (86043), AMERICA-LINK (21080), and MORAVIA
+(27785). Your local node determines which rooms you can reach.
+
+### Your radio ID
+
+Every YSF radio sends a radio ID: five letters and digits. Repeaters, room nodes and other radios use it
+to tell radios apart, so no two radios may share one. RadioFoundry makes yours from the radio's own chip, which is
+different in every radio: it is the same every time the radio starts, after every update and every codeplug write,
+and nothing can change it. It is never in the codeplug, so copying a codeplug to another radio never copies it.
+
+See it in **Settings > My radio > YSF RID** and in **Settings > About**. If it shows a **?** after it, this radio
+has no chip ID to make it from and the radio ID comes from your DMR ID and radio name instead: two radios with the same
+codeplug would then share it. Details: [YSF, the radio ID](../spec/ysf.md#6-the-radio-id-rid).
 
 ### Leaving the VFO
 

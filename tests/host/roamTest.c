@@ -908,6 +908,7 @@ static void run(uint32_t ms)
 }
 
 #define RV (&sm.view.roam)
+#define RD (&radio_roamd)
 static uint16_t on_ch(void) { return sm.view.vfo ? 0 : sm.view.channel_number; }
 
 static void start(bool zone_on)
@@ -970,7 +971,7 @@ static void test_sites_and_zone_flag(void)
 	CHECK(RV->zone_on && RV->state == ROAM_WATCH);
 	// Sites: the four repeater channels with TG 9 (not the TG 91 one, the simplex one or the FM one)
 	CHECK(RV->sites == 4 && RV->site == 0 && RV->home == 0);
-	CHECK(RV->site_number[0] == 1 && RV->site_number[1] == 2 && RV->site_number[2] == 3 && RV->site_number[3] == 4);
+	CHECK(RD->site_number[0] == 1 && RD->site_number[1] == 2 && RD->site_number[2] == 3 && RD->site_number[3] == 4);
 	settings_read(&s);
 	CHECK((s.roam_zones[0] & 1) == 1);	// kept across power cycles
 
@@ -1001,7 +1002,7 @@ static void test_sites_and_zone_flag(void)
 	req(RREQ_ZONE_POS, A);
 	req(RREQ_ROAM, RROAM_ZONE_ON);
 	run(50);
-	CHECK(RV->sites == 2 && RV->site_number[0] == 1 && RV->site_number[1] == 3);
+	CHECK(RV->sites == 2 && RD->site_number[0] == 1 && RD->site_number[1] == 3);
 
 	// A new power up reads the zone flag back
 	radio_sm_init(&sm, now);
@@ -1018,10 +1019,10 @@ static void test_weak_roams_to_strongest(void)
 	site(C, -80, true);
 	site(D, -60, true);
 	run(ROAM_DWELL_MS);
-	CHECK(RV->state == ROAM_WATCH && RV->rssi_dbm == -85 && !RV->weak && RV->searches == 0);
+	CHECK(RV->state == ROAM_WATCH && RV->rssi_dbm == -85 && !RV->weak && RD->searches == 0);
 	site(A, -112, true);
 	run(2000);
-	CHECK(RV->weak && RV->searches == 0);	// weak, but not for ROAM_WEAK_MS yet
+	CHECK(RV->weak && RD->searches == 0);	// weak, but not for ROAM_WEAK_MS yet
 	until_search(ROAM_WEAK_MS + 2000);
 	CHECK(sm.roam.state == ROAM_SEARCH && RV->why == ROAM_WHY_WEAK);
 	run(ROAM_SETTLE_MS + 100);
@@ -1029,7 +1030,7 @@ static void test_weak_roams_to_strongest(void)
 	until_watch(15000);
 	CHECK(RV->state == ROAM_WATCH && on_ch() == 3 && RV->site == 2 && RV->roams == 1);
 	CHECK(RV->home == 0);			// home is still the user's site
-	CHECK(RV->site_rssi[3] == 0);		// D's repeater never counted (color code 3)
+	CHECK(RD->site_rssi[3] == 0);		// D's repeater never counted (color code 3)
 	CHECK(hw.rx_hz == 439500000 && sm.view.dmr.state == RDMR_IDLE);
 	settings_t s;
 	settings_read(&s);
@@ -1054,12 +1055,12 @@ static void test_hysteresis_stays(void)
 	site(B, -104, true);	// over the threshold, but only 4 dB better
 	site(C, -120, true);	// under the threshold
 	run(ROAM_DWELL_MS + ROAM_WEAK_MS + 1000);
-	CHECK(RV->searches == 1);
+	CHECK(RD->searches == 1);
 	until_watch(15000);
-	CHECK(on_ch() == 1 && RV->stays == 1 && RV->roams == 0);
+	CHECK(on_ch() == 1 && RD->stays == 1 && RV->roams == 0);
 	// Back off: no new search for ROAM_RETRY_MS
 	run(ROAM_RETRY_MS - 2000);
-	CHECK(RV->searches == 1);
+	CHECK(RD->searches == 1);
 }
 
 // Nothing starts a search during a call, the reply window, a transmission or a temporary override
@@ -1101,7 +1102,7 @@ static void test_block_list(void)
 		run(60);
 		if (k == 100) {
 			CHECK(sm.view.dmr.state == RDMR_RX && RV->pending == ROAM_WHY_WEAK);
-			CHECK(RV->blocked == RROAM_BLOCK_CALL && RV->searches == 0 && on_ch() == 1);
+			CHECK(RV->blocked == RROAM_BLOCK_CALL && RD->searches == 0 && on_ch() == 1);
 		}
 	}
 	{
@@ -1118,36 +1119,36 @@ static void test_block_list(void)
 		sim_rx(&b);
 	}
 	run(500);
-	CHECK(sm.view.dmr.state == RDMR_IDLE && RV->searches == 0);
+	CHECK(sm.view.dmr.state == RDMR_IDLE && RD->searches == 0);
 	CHECK(RV->blocked == RROAM_BLOCK_QUIET || RV->blocked == RROAM_BLOCK_REPLY);
 	// A temporary talk target: an override
 	req(RREQ_DMR_TARGET, 9991234 | (1 << 24));
 	run(ROAM_QUIET_MS + 3000);
-	CHECK(RV->blocked == RROAM_BLOCK_OVERRIDE && RV->searches == 0 && on_ch() == 1);
+	CHECK(RV->blocked == RROAM_BLOCK_OVERRIDE && RD->searches == 0 && on_ch() == 1);
 	req(RREQ_DMR_TARGET_CLEAR, 0);
 	// Hear all latched: an override
 	req(RREQ_DMR_HEAR_ALL, 1);
 	run(500);
-	CHECK(RV->blocked == RROAM_BLOCK_OVERRIDE && RV->searches == 0);
+	CHECK(RV->blocked == RROAM_BLOCK_OVERRIDE && RD->searches == 0);
 	req(RREQ_DMR_HEAR_ALL, 0);
 	// The monitor key (DMR: its press latches digital monitor, a second press ends it, #19)
 	req(RREQ_MONITOR, 1);
 	req(RREQ_MONITOR, 0);
 	run(500);
-	CHECK(RV->searches == 0 && sm.view.dmr.hear_all_latch);
+	CHECK(RD->searches == 0 && sm.view.dmr.hear_all_latch);
 	req(RREQ_MONITOR, 1);
 	req(RREQ_MONITOR, 0);
 	CHECK(!sm.view.dmr.hear_all_latch);
 	// Transmitting (B up, A up: the PTT goes through)
 	req(RREQ_PTT, 1);
 	run(2000);
-	CHECK(RV->blocked == RROAM_BLOCK_TX && RV->searches == 0 && on_ch() == 1);
+	CHECK(RV->blocked == RROAM_BLOCK_TX && RD->searches == 0 && on_ch() == 1);
 	req(RREQ_PTT, 0);
 	run(1000);
-	CHECK(RV->searches == 0);
+	CHECK(RD->searches == 0);
 	// Free: the latched weak trigger runs
 	until_search(ROAM_QUIET_MS + 3000);
-	CHECK(RV->searches == 1);
+	CHECK(RD->searches == 1);
 	until_watch(15000);
 	CHECK(on_ch() == 2);
 }
@@ -1168,7 +1169,7 @@ static void test_ptt_aborts_search(void)
 	CHECK(hw.keyed && hw.tx_hz == 430900000);	// transmitting on the origin's input
 	req(RREQ_PTT, 0);
 	run(ROAM_QUIET_MS + 2000);
-	CHECK(RV->searches == 1 && on_ch() == 1);	// roam now is not kept
+	CHECK(RD->searches == 1 && on_ch() == 1);	// roam now is not kept
 
 	// A channel change during a search: the user's channel wins
 	req(RREQ_ROAM, RROAM_NOW);
@@ -1190,9 +1191,9 @@ static void test_tx_fail_trigger(void)
 	run(4000);
 	req(RREQ_PTT, 0);
 	run(500);
-	CHECK(sm.roam.pending == ROAM_WHY_TX_FAIL || RV->searches == 1);
+	CHECK(sm.roam.pending == ROAM_WHY_TX_FAIL || RD->searches == 1);
 	until_search(ROAM_QUIET_MS + 3000);
-	CHECK(RV->searches == 1 && RV->why == ROAM_WHY_TX_FAIL);
+	CHECK(RD->searches == 1 && RV->why == ROAM_WHY_TX_FAIL);
 	until_watch(15000);
 	CHECK(on_ch() == 2 && RV->roams == 1);
 }
@@ -1209,9 +1210,9 @@ static void test_wake_probe(void)
 	run(1000);
 	req(RREQ_ROAM, RROAM_NOW);
 	until_search(ROAM_QUIET_MS + 500);	// roam now waits out the quiet time after the last activity
-	CHECK(RV->searches == 1);
+	CHECK(RD->searches == 1);
 	until_watch(30000);
-	CHECK(RV->searches == 1 && RV->probes >= 1);
+	CHECK(RD->searches == 1 && RD->probes >= 1);
 	CHECK(hw.rpt[B].wakes >= 1 && hw.rpt[C].wakes == 0);
 	CHECK(on_ch() == 2 && RV->roams == 1);
 	CHECK(!hw.keyed);
@@ -1228,7 +1229,7 @@ static void test_lock_and_roam_now(void)
 	CHECK(RV->state == ROAM_LOCKED);
 	site(A, -120, true);
 	run(ROAM_DWELL_MS + ROAM_WEAK_MS + 2000);
-	CHECK(RV->searches == 0 && on_ch() == 1);	// locked: stays
+	CHECK(RD->searches == 0 && on_ch() == 1);	// locked: stays
 	req(RREQ_ROAM, RROAM_LOCK_TOGGLE);
 	run(50);
 	CHECK(RV->state == ROAM_WATCH);
@@ -1236,7 +1237,7 @@ static void test_lock_and_roam_now(void)
 	run(50);
 	req(RREQ_ROAM, RROAM_NOW);	// roam now ends the lock and searches
 	until_search(500);
-	CHECK(RV->searches == 1);
+	CHECK(RD->searches == 1);
 	until_watch(15000);
 	CHECK(on_ch() == 2 && RV->state == ROAM_WATCH);
 	// A lock ends with the user's channel change
@@ -1257,7 +1258,7 @@ static void test_scan_blocks(void)
 	site(A, -115, true);
 	req2(RREQ_SCAN, RSCAN_ZONE, 0);
 	run(ROAM_WEAK_MS + 4000);
-	CHECK(RV->searches == 0);
+	CHECK(RD->searches == 0);
 	req2(RREQ_SCAN, RSCAN_STOP, 0);
 	run(200);
 #endif
@@ -1342,8 +1343,8 @@ static void test_rc_survey(void)
 	beacon(C, -95, 20000);
 	beacon(D, -70, 20000);	// color code 3: never counted
 	run(60000 - 1000);		// the beacon at 20 s: the window tried, the next one (80 s) not yet here
-	CHECK(RV->win_conf == 1 && RV->win_next_ms != 0 && RV->beacons == 1);
-	CHECK(RV->surveys == 0 && on_ch() == 1);
+	CHECK(RV->win_conf == 1 && RD->win_next_ms != 0 && RD->beacons == 1);
+	CHECK(RD->surveys == 0 && on_ch() == 1);
 	// The next window: a round; the screens keep showing site A while the radio is away
 	until_survey(60000);
 	CHECK(sm.roam.state == ROAM_SURVEY && RV->state == RROAM_STATE_SURVEY && RV->visit != 0xFF);
@@ -1351,12 +1352,12 @@ static void test_rc_survey(void)
 	radio_sm_shown_view(&sm, &v);
 	CHECK(v.channel_number == 1 && strcmp(v.ch.name, "Site A") == 0);
 	run(5000);
-	CHECK(sm.roam.state == ROAM_WATCH && on_ch() == 1 && RV->surveys == 1);
-	CHECK(RV->site_surv[1] == -80 && RV->site_surv[2] == -95 && RV->site_surv[3] == 0);
-	CHECK((RV->site_fresh16 & 0x6) == 0x6);
+	CHECK(sm.roam.state == ROAM_WATCH && on_ch() == 1 && RD->surveys == 1);
+	CHECK(RD->site_surv[1] == -80 && RD->site_surv[2] == -95 && RD->site_surv[3] == 0);
+	CHECK((RD->site_fresh16 & 0x6) == 0x6);
 	run(3 * 60000);
-	CHECK(RV->site_age_s[3] != 0xFFFF && RV->site_surv[3] == 0);	// D: missed twice, "not heard"
-	CHECK(hw.tx_calls == 0 && RV->searches == 0 && RV->roams == 0);	// listening only
+	CHECK(RD->site_age_s[3] != 0xFFFF && RD->site_surv[3] == 0);	// D: missed twice, "not heard"
+	CHECK(hw.tx_calls == 0 && RD->searches == 0 && RV->roams == 0);	// listening only
 	radio_view_t v2 = sm.view;
 	radio_sm_shown_view(&sm, &v2);
 	CHECK(v2.channel_number == 1);	// watching: the view is the radio's own
@@ -1366,7 +1367,7 @@ static void test_rc_survey(void)
 	for (int k = 0; k < 4 * 60 && RV->roams == 0; k++) {
 		run(1000);
 	}
-	CHECK(RV->roams == 1 && on_ch() == 2 && RV->searches == 0 && RV->confirms >= 1);
+	CHECK(RV->roams == 1 && on_ch() == 2 && RD->searches == 0 && RD->confirms >= 1);
 	settings_t s;
 	settings_read(&s);
 	CHECK(s.channel == 2);
@@ -1410,9 +1411,9 @@ static void test_rc_survey_ptt_and_traffic(void)
 	until_survey(70000);
 	run(200);
 	CHECK(sm.roam.state == ROAM_SURVEY && on_ch() != 1);
-	uint32_t cuts = RV->cuts;
+	uint32_t cuts = RD->cuts;
 	uint32_t lat = ptt_latency();
-	CHECK(RV->cuts == cuts + 1 && RV->aborts == 0);
+	CHECK(RD->cuts == cuts + 1 && RD->aborts == 0);
 	CHECK(lat <= base + 100);
 	printf("# roamTest: PTT latency on a survey visit %u ms (on the site, no survey: %u ms)\n", (unsigned)lat,
 	       (unsigned)base);
@@ -1421,7 +1422,7 @@ static void test_rc_survey_ptt_and_traffic(void)
 	until_survey(70000);
 	run(200);
 	CHECK(sm.roam.state == ROAM_SURVEY);
-	cuts = RV->cuts;
+	cuts = RD->cuts;
 	uint8_t lc[9];
 	dmr_lc_t l = { .flco = DMR_FLCO_GROUP_VOICE, .dst = 9, .src = 9991234 };
 	dmr_lc_pack(&l, lc);
@@ -1440,7 +1441,7 @@ static void test_rc_survey_ptt_and_traffic(void)
 		sim_rx(&b);
 		run(60);
 	}
-	CHECK(sm.roam.state == ROAM_WATCH && RV->cuts == cuts + 1 && on_ch() == 1);
+	CHECK(sm.roam.state == ROAM_WATCH && RD->cuts == cuts + 1 && on_ch() == 1);
 }
 
 int main(void)

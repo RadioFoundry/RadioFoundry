@@ -10,6 +10,7 @@
 #include "radio/radio.h"
 #include "font.h"
 #include "gfx.h"
+#include "fmt.h"
 #include "config.h"
 #include "fmt.h"
 #if CONFIG_HOTSPOT
@@ -107,6 +108,12 @@ typedef struct {
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)
 	uint8_t cc_edit;		// Color code editor: the value picked
+#if CONFIG_YSF
+	uint8_t dgid_edit;		// DG-ID editor (YSF): the value picked
+	char ysf_last[11];		// the last YSF call heard (Home's activity when idle): callsign, DG-ID, when
+	uint8_t ysf_last_dgid;
+	uint32_t ysf_last_ms;		// 0: none yet
+#endif
 	uint8_t diag_first;	// first board line on the diagnostics page
 	bool locked;		// keys locked (long QUICK)
 	bool scanning;
@@ -139,12 +146,19 @@ typedef struct {
 #endif
 } ui_state_t;
 
+const char *ui_split_word(uint8_t split);	// RPT, DIR or RVS (RADIO_SPLIT_*), the strip's word and the key's toast
+
 // Quick settings tiles. The position of each depends on the mode (information-architecture.md 5): ui_quick_kind()
 enum {
 	QT_POWER, QT_SQUELCH, QT_TONE, QT_MODE, QT_MONITOR, QT_VOX, QT_SCAN, QT_BANDWIDTH, QT_BRIGHTNESS,
 	QT_TIMESLOT, QT_CC, QT_HEAR_ALL, QT_PRIVACY, QT_TALK_TO,
 	QT_TO_VFO,		// on a channel, in place of QT_MODE: copy the channel to the VFO
 	QT_SPLIT,		// in the VFO, in place of QT_MONITOR (FM) / QT_PRIVACY (DMR): the TX frequency or offset
+	QT_YSF_ROOMS,		// YSF, in place of FM's Tone: the Rooms page
+	QT_DGID,		// YSF, in place of FM's Width: the transmit DG-ID
+	QT_RX_DGID,		// YSF, in place of the squelch (it doesn't gate YSF): the receive DG-ID
+	QT_NONE,		// an empty tile: YSF's 5 and 6 on a channel (Monitor and VOX are FM's), kept for Send GPS
+				// and Group Monitor (ysf.md 8)
 
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
@@ -212,6 +226,11 @@ void ui_draw_hint(const char *text, bool toast);
 void ui_draw_bottom(const ui_state_t *s, const char *hint);
 // The banner, if one is up, over the lower part of the screen
 void ui_draw_banner(const ui_state_t *s);
+
+#if CONFIG_DSTAR
+// What UR is, for Home's talk line and D-STAR's Send to row (ui_dstar.c): longer adds "next over" / "for now"
+void ui_dstar_ur_text(const radio_dstar_view_t *d, sbuf_t *b, bool longer);
+#endif
 
 // One row of a list screen
 #define UI_ITEM_DIM	0x01u	// not available here (shown, explained on SELECT)
@@ -298,6 +317,8 @@ uint32_t ui_freq_entry_hz(const char *digits, uint8_t len);
 uint32_t ui_freq_parse(const char *digits, uint8_t len);
 // Text for the board's bands ("136-174 400-480"), for hints; only the ones that may transmit when tx
 void ui_bands_text(char *out, size_t len, bool tx);
+// Why the radio can't send (why: tx_deny_t), as the user reads it; buf is returned
+const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t len);
 // The board's power level name
 const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave

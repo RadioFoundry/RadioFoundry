@@ -10,11 +10,17 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "config.h"
+#if CONFIG_WATCHDOG
+#include "hal_watchdog.h"
+#include "app/watchdog.h"
+#endif
 
 static uint64_t ms;		// whole milliseconds
 static uint32_t rem;		// cycles past the last whole millisecond
 static uint32_t last;		// DWT->CYCCNT at the last fold
 static uint32_t per_ms = K22F_FEI_HZ / 1000u;
+static volatile uint32_t clock_gen;	// counts the clock changes: a short delay that sees one starts again
 
 // Interrupts off around it: the tick hook and the tasks both fold
 static void fold(void)
@@ -42,6 +48,7 @@ void k22f_time_clock_changed(void)
 	uint32_t next = SystemCoreClock / 1000u;
 	rem = k22f_time_rescale(rem, per_ms, next);
 	per_ms = next;
+	clock_gen++;
 	k22f_irq_restore(s);
 }
 
@@ -68,10 +75,21 @@ uint32_t hal_micros(void)
 	return (uint32_t)micros_now();
 }
 
+// Straight on the cycle counter: the millisecond clock's fold (interrupts off, a division) cost about 1.5 us a look,
+// which made the bit-banged buses' 5 us half periods 7 to 8 (a 100 kHz I2C bus ran near 45 kHz, 2026-12-08). The
+// cycles per us are rounded up, and a clock change during the wait starts it again at the new rate, so it never ends
+// early. Interrupts and task switches can only make it longer
 void hal_delay_us(uint32_t us)
 {
-	uint64_t end = micros_now() + us;
-	while (micros_now() < end) {
+	for (;;) {
+		uint32_t gen = clock_gen;
+		uint32_t cycles = us * ((per_ms + 999u) / 1000u);
+		uint32_t start = DWT->CYCCNT;
+		while (DWT->CYCCNT - start < cycles && clock_gen == gen) {
+		}
+		if (clock_gen == gen) {
+			return;
+		}
 	}
 }
 
@@ -79,9 +97,27 @@ void hal_delay_ms(uint32_t ms_)
 {
 	if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
 		vTaskDelay(pdMS_TO_TICKS(ms_));
-	} else {
-		hal_delay_us(ms_ * 1000u);
+		return;
 	}
+	for (uint32_t i = 0; i < ms_; i++) {
+		hal_delay_us(1000u);
+#if CONFIG_WATCHDOG
+		hal_watchdog_feed();	// before the scheduler no idle task feeds it (watchdog.md 1)
+#endif
+	}
+}
+
+// The tick interrupt: the hang check first (crash-log.md 1.1), here rather than in the tick hook, which xTaskResumeAll
+// also calls from a task for ticks that came while the scheduler was suspended; the check needs the interrupted
+// task's frame on the PSP
+void xPortSysTickHandler(void);
+void SysTick_Handler(void);
+void SysTick_Handler(void)
+{
+#if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+	watchdog_tick();
+#endif
+	xPortSysTickHandler();
 }
 
 void vApplicationTickHook(void)
