@@ -409,6 +409,8 @@ def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
         assert heard.get("ysf.rx_vw") == "1", "the call isn't shown as VW"
         assert d["vw"] >= want, f"{d['vw']} VW voice frames, sent {frames}"
         assert d["vw_bad"] == 0, d
+        # Every frame the bench sends carries a valid pitch code: a concealed one is late or refused by the radio
+        assert d["vw_concealed"] == 0, f"{d['vw_concealed']} VW frames concealed: {d}"
     elif kind == "vd1":
         assert d["vd1"] >= want, f"{d['vd1']} V/D mode 1 voice frames, sent {frames}"
         assert d["vd1_bad"] == 0, d
