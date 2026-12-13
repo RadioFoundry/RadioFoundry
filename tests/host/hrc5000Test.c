@@ -1261,11 +1261,15 @@ static void two_page2(int ts, uint32_t sf, int k, uint8_t lc[9])
 	}
 }
 
-// The receive tap's 48-bit field for burst idx (0-5) of the call on ts: A's BS voice sync, B-E's EMB (color code 1)
-// around a fragment of the call's embedded LC, F's EMB around a null fragment (ETSI TS 102 361-1 9.1.2, B.2.1)
-static void two_tap(int ts, uint32_t idx, uint8_t f[6])
+// The next two_slots run only: the superframe of the tapped call whose C fragment has bit errors (-1 none)
+static int two_tap_bad = -1;
+
+// The receive tap's 48-bit field for burst n of the call on ts: A's BS voice sync, B-E's EMB (color code 1) around a
+// fragment of the call's embedded LC, F's EMB around a null fragment (ETSI TS 102 361-1 9.1.2, B.2.1)
+static void two_tap(int ts, uint32_t n, uint8_t f[6])
 {
 	static const uint8_t sync[6] = { 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 };
+	uint32_t idx = n % 6u;
 	if (idx == 0u) {
 		memcpy(f, sync, 6);
 		return;
@@ -1280,6 +1284,9 @@ static void two_tap(int ts, uint32_t idx, uint8_t f[6])
 		memset(&f[1], 0, 4);
 	} else {
 		memcpy(&f[1], frag[idx - 1u], 4);
+		if (idx == 2u && (int)(n / 6u) == two_tap_bad) {
+			memset(&f[1], 0xA5, 4);	// more errors than the Hamming rows correct: no LC this superframe
+		}
 	}
 }
 
@@ -1352,7 +1359,7 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 		f_ts = vts != 0 && n_burst[vts] % 6u == 5u ? vts : 0;
 		if (vts != 0) {
 			if (o->tap) {
-				two_tap(vts, n_burst[vts] % 6u, &rd[2][0x30]);
+				two_tap(vts, n_burst[vts], &rd[2][0x30]);
 			}
 			vburst(voice_port, TWO_KEY(vts, n_burst[vts]++));
 		} else {
@@ -1459,6 +1466,7 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 	res.sent[2] = (int)n_burst[2] - c2->first;
 	res.new_rx = two_lc_from > 0 ? (uint16_t)(eng.st.lc_cap_seq - cap_from) : 0;
 	two_relock_at = two_relock_back = two_forget_at = two_lc_from = 0;
+	two_tap_bad = -1;
 	two_relock_ts = 2;
 	two_relock_forget = true;
 	return res;
@@ -1709,6 +1717,11 @@ static void test_two_slots(void)
 	r = two_slots(&none, &ts2d, 240, &p2old);
 	TWO_CHECK("no header, joined at D", r, r.lc_new[2] == 0 && r.lc_own[2] > 0 && r.idx_off[2] <= 1);
 	TWO_CHECK("no header, joined at D", r, r.heard[2] >= r.sent[2] - 2);
+	// ... and one superframe's LC lost in the tap (a fragment with errors): page 2's last call's LC is not handed over
+	// in its place
+	two_tap_bad = 4;
+	r = two_slots(&none, &ts2d, 240, &p2old);
+	TWO_CHECK("no header, joined at D, a tap LC lost", r, r.lc_new[2] == 0 && r.lc_own[2] > 0);
 }
 
 // A BS-framed direct call (a simplex hotspot), heard in the hunt's BS dwell: the chip reports the header, the voice

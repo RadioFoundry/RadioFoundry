@@ -1102,6 +1102,9 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 		e->lc_kept = false;
 		e->f_crc_bad = false;
 		e->f_whole = false;
+#if CONFIG_DMR
+		e->tr_emb_given = false;
+#endif
 		for (int i = 0; i < 2; i++) {	// a new reception: its call's F reads count from here (5.2)
 			e->slot_lc[i].other_reads = 0;
 			e->slot_lc[i].cand_ok = false;
@@ -1205,14 +1208,6 @@ static void reception_forget(hrc6000_dmr_t *e, bool carry)
 	e->lc_kept = false;
 }
 
-// Group or unit voice channel user (FLCO 0 or 3): a call's LC, not an alias or GPS block (the core's dmr_lc_is_voice;
-// the driver doesn't include core headers)
-static bool lc_is_voice(const uint8_t lc[9])
-{
-	uint8_t flco = lc[0] & 0x3Fu;
-	return flco == 0x00u || flco == 0x03u;
-}
-
 // at_f: the read at this slot's F (once per superframe)
 static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at_f)
 {
@@ -1220,7 +1215,7 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 		return true;
 	}
 	int me = ts - 1, other = 2 - ts;
-	if (!lc_is_voice(lc)) {
+	if (!dmr_lc_is_voice(lc)) {
 		return !slot_lc_busy(e, other);
 	}
 	bool open = slot_lc_open(e, me);
@@ -1267,7 +1262,7 @@ static bool lc_slot_ok(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool at
 // ts's call has this LC (open: its voice goes on; a terminator closes it). Only voice LCs
 static void lc_slot_set(hrc6000_dmr_t *e, int8_t ts, const uint8_t lc[9], bool open)
 {
-	if ((ts != 1 && ts != 2) || !lc_is_voice(lc)) {
+	if ((ts != 1 && ts != 2) || !dmr_lc_is_voice(lc)) {
 		return;
 	}
 	int i = ts - 1;
@@ -1318,7 +1313,7 @@ static void lc_post_access(hrc6000_dmr_t *e)
 	e->pa_new = false;
 	bool resumed = lc_resume_look(e, lc);
 	if (!lc_in_reception(e)) {
-		e->pa_new = lc_is_voice(lc) && memcmp(lc, e->stale_lc, 9) != 0;
+		e->pa_new = dmr_lc_is_voice(lc) && memcmp(lc, e->stale_lc, 9) != 0;
 		memcpy(e->pa_lc, lc, sizeof(e->pa_lc));
 		return;
 	}
@@ -1347,6 +1342,7 @@ static bool tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
 	e->tr_emb_ok = false;
 	if (own) {
 		memcpy(lc, e->tr_emb_lc, sizeof(e->tr_emb_lc));
+		e->tr_emb_given = true;
 	}
 	return own;
 #else
@@ -1472,6 +1468,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
 			bool changed = lc_read(e, b->lc);
 			bool mine = lc_slot_ok(e, ts, b->lc, s->crc_ok);
+#if CONFIG_DMR
+			// The tap gave this reception's LC already: a page 2 unchanged since the capture is the last call's
+			// (modem-hrc6000.md 5.2), not this call's by count
+			counted = counted && !e->tr_emb_given;
+#endif
 			b->lc_valid = s->crc_ok && (changed || counted) && mine;
 			e->st.lc_other_slot += s->crc_ok && (changed || counted) && !mine;
 			e->f_crc_bad = !s->crc_ok;
@@ -1512,7 +1513,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			e->lc_given = true;
 			e->lc_kept = false;
 		}
-		if (b->lc_valid && lc_is_voice(b->lc)) {
+		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			lc_slot_set(e, ts, b->lc, true);
 		} else if ((ts == 1 || ts == 2) && slot_lc_open(e, ts - 1)) {
 			e->slot_lc[ts - 1].voice_tick = e->tick;
@@ -1866,6 +1867,7 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 #if CONFIG_DMR
 	dmr_emb_rx_reset(&e->tr_emb);
 	e->tr_emb_ok = false;
+	e->tr_emb_given = false;
 #endif
 	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
