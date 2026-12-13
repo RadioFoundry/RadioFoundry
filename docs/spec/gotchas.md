@@ -1069,3 +1069,12 @@ level), so every stop counted a carrier and probed for 700 ms instead of the 150
 took about 12 s. Rule: the scale also sits above the floor the scan reads, the lowest strength past the settle on the
 last 8 stops, by 6 dB plus 3 dB a level (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A call 20 dB over that floor
 still holds the scan, by the noise reading or by the strength alone (`test_scan_dmr_high_floor`).
+
+**17.5 A steady direct-mode sender joined on a scan stop.**
+Symptom: on an HR_C5000 radio the zone scan held on a DMR call from the SDR bench in about half the runs; it held
+only when the call keyed up while the scan sat on its channel. Cause: the bench sends a direct-mode (MS) call on a
+steady carrier. Every channel set reset the remembered steady family to BS, so 80 ms into each stop the hunt moved to
+BS for its 1.56 s key-up dwell, where the chip finds no MS sync; the 700 ms probe ended first, and the dwell went on
+over the next stops on the same frequency. Rule: the steady family is kept across channels, and a carrier already on at
+the channel set dwells 390 ms (`HUNT_JOIN_US`, `modem-hrc6000.md` 5.3), so a joined call in the other family is
+heard within the probe (`test_rx_bs_direct_hunt_joined`).

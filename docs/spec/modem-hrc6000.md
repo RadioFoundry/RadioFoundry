@@ -472,7 +472,8 @@ A board with a carrier detector (`hrc6000_dmr_ops_t.carrier`, the board's noise 
 | Carrier with gaps, first dwell | That mode for 60 ms (`HUNT_FIRST_US`); in the direct mode 40 ms (`HUNT_FIRST_MS_US`): the first burst, then the switch in the gap after the burst |
 | Carrier with gaps, nothing taken in a first dwell in the direct mode | BS from the gap after the first burst for 60 ms (`HUNT_OTHER_US`): the sender's second burst. A switch on the second burst itself came too late for its sync (the 10 ms poll and the detector's lag) |
 | Carrier with gaps, nothing taken in those dwells | The direct mode (a portable's family), restarted on a burst on air, for 780 ms (`HUNT_MS_US`) |
-| Carrier steady for 80 ms (`HUNT_STEADY_AFTER_US`) | The mode of the last burst taken on a steady carrier (`bs_steady`; BS until one is taken), for 1.56 s (`HUNT_STEADY_US`); the receiver restarts also when the mode stays. Gaps that come later (a sender keying per burst after its key-up) keep this dwell |
+| Carrier steady for 80 ms (`HUNT_STEADY_AFTER_US`), first seen after the channel was set | The mode of the last burst taken on a steady carrier on any channel (`bs_steady`; BS until one is taken), for 1.56 s (`HUNT_STEADY_US`); the receiver restarts also when the mode stays. Gaps that come later (a sender keying per burst after its key-up) keep this dwell |
+| Carrier steady for 80 ms, on already within 30 ms of the channel set (`HUNT_JOIN_US`) | That mode for 390 ms (`HUNT_US`): a transmission joined after its key-up, as a scan stop does. No restart when the mode stays, since the channel's own restart was made with the carrier on |
 | Carrier, nothing taken after that | Switches every 390 ms, as above |
 
 The two kinds of carrier come from two kinds of sender:
@@ -483,6 +484,7 @@ The two kinds of carrier come from two kinds of sender:
 | Hotspot (MMDVM, BS) | Steady, about 0.55 s ahead of the first header | After the key-up | First header, also right after a portable's call |
 | Simplex hotspot keyed per burst (BS) | Keyed per burst, as a portable | At the carrier edge | After a BS call: first header. After an MS call: second header (in the BS dwell from the gap after the first burst). Straight to the 780 ms direct-mode dwell, such a call lost its headers and a superframe. The BS dwell costs a portable's late entry its next voice A when that falls in the dwell: 2 % of late entries' voice on the bench (6 % with two bursts) |
 | Steady sender in the other family than the last steady one | Steady | After the key-up | From the next voice A after the switch, 1-1.5 s lost |
+| Steady sender joined after its key-up (a scan stop, a channel change) | Steady, on at the channel set | Past | Same family as the last steady one: the next voice A. Other family: the next voice A after the switch at 390 ms. With the 1.56 s dwell a 700 ms scan probe ended before the switch |
 
 A switch or restart on a carrier with gaps waits for a burst on air. The restart matters for a late entry: after a call
 the chip finds a header's sync but no MS voice sync until the receiver restarts with a signal on air (a restart on the

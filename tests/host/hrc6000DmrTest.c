@@ -1932,6 +1932,87 @@ static void test_rx_bs_direct_hunt_carrier(void)
 	dev.chip = c6;
 }
 
+// A transmission joined mid-way (a scan stop, a channel change), its sender's carrier steady and on already when the
+// channel was set. Its key-up is past, so no long dwell waits for a header: on the radio, a steady MS sender (the SDR
+// bench's) joined while the hunt dwelt 1.56 s in BS, longer than a scan's probe, and the zone scan never stopped on
+// its call. The family last heard on a steady carrier, on any channel, goes first: the next stop's dwell is the
+// sender's own
+static void test_rx_bs_direct_hunt_joined(void)
+{
+	hrc_chip_t c5 = *dev.chip;
+	c5.mode_per_channel = true;
+	c5.bs_by_mode = true;
+	c5.dmr_mode = fake_c5_dmr_mode;
+	const hrc_chip_t *c6 = dev.chip;
+	fresh_ops = &ops_carrier;
+	dmr_config_t cfg = { .own_id = 1, .cc = 2, .access = DMR_ACCESS_POLITE_CC, .repeater = false };
+
+	// Nothing heard yet: BS first (a simplex hotspot's family), for a superframe and a slot, then the direct mode. The
+	// sender's next sync (its voice A) lead ms after the channel was set: heard within 600 ms of the set (with the long
+	// dwell, from 1.64 s)
+	for (uint32_t lead = 0; lead <= 330u; lead += 30u) {
+		fresh_engine();
+		dev.chip = &c5;
+		carrier_from_us = 0;			// on air since long before
+		hrc6000_dmr_configure(&eng, &cfg);
+		c5_mode_track();
+		CHECK(eng.bs_steady);
+		quiet_for(lead);
+		int first = ms_bursts(4);
+		uint32_t heard = lead + (uint32_t)first * 60u;
+		if (getenv("HUNT_SHOW") || first < 0 || heard > 600u || eng.bs_steady) {
+			printf("bs direct hunt (joined): MS sender, next sync %u ms, heard %d ms, steady family %s\n",
+			       (unsigned)lead, first < 0 ? -1 : (int)heard, eng.bs_steady ? "BS" : "MS");
+		}
+		CHECK(first >= 0 && heard <= 600u);
+		CHECK(!eng.bs_steady);			// a steady sender's family, for the next channel
+	}
+
+	// The next channel, the same sender on air: its family from the start, no switch, no restart after the
+	// channel's own
+	for (int cc = 3; cc <= 4; cc++) {
+		cfg.cc = (int8_t)cc;
+		uint32_t flips = eng.st.hunt_flips;
+		hrc6000_dmr_configure(&eng, &cfg);
+		uint32_t rs = eng.st.rx_restarts;
+		c5_mode_track();
+		int first = ms_bursts(1);
+		if (getenv("HUNT_SHOW") || first != 0 || eng.st.hunt_flips != flips || eng.st.rx_restarts != rs) {
+			printf("bs direct hunt (joined): MS sender heard before, CC %d, first burst %d, switches %u "
+			       "restarts %u\n", cc, first, (unsigned)(eng.st.hunt_flips - flips),
+			       (unsigned)(eng.st.rx_restarts - rs));
+		}
+		CHECK(first == 0 && eng.st.hunt_flips == flips && eng.st.rx_restarts == rs);
+		carrier_from_us = UINT32_MAX;
+		quiet_for(400);
+		carrier_from_us = t_us - 1000000u;
+	}
+
+	// The carrier stays on and brings nothing in the family heard last (another sender): the other family next,
+	// within a superframe and a slot of the steady time, then the timed hunt
+	cfg.cc = 2;
+	hrc6000_dmr_configure(&eng, &cfg);
+	c5_mode_track();
+	CHECK(c5_mode == 0x6B);
+	uint32_t flips = quiet_for(500);
+	if (getenv("HUNT_SHOW") || flips != 1 || c5_mode != 0x4F) {
+		printf("bs direct hunt (joined, nothing in MS): switches %u mode %02x\n", (unsigned)flips, c5_mode);
+	}
+	CHECK(flips == 1 && c5_mode == 0x4F);
+
+	// A carrier that comes up after the channel was set keys up: the long steady dwell, as before
+	carrier_from_us = UINT32_MAX;
+	hrc6000_dmr_configure(&eng, &cfg);
+	c5_mode_track();
+	quiet_for(100);
+	carrier_from_us = t_us;
+	CHECK(quiet_for(1400) == 0);
+
+	carrier_from_us = UINT32_MAX;
+	fresh_ops = &ops;
+	dev.chip = c6;
+}
+
 static void test_tx_rejected_and_stall(void)
 {
 	fresh_engine();
@@ -2750,6 +2831,7 @@ int main(void)
 	test_rx_bs_direct_call();
 	test_rx_bs_direct_hunt();
 	test_rx_bs_direct_hunt_carrier();
+	test_rx_bs_direct_hunt_joined();
 	test_tx_rejected_and_stall();
 	test_rx_stall();
 	test_cc_any_rx();

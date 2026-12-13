@@ -127,6 +127,11 @@
 // A carrier is gone only after this long with none: the detector reads quiet between a direct-mode sender's bursts
 // (27.5 ms, 60 ms apart)
 #define CARRIER_HOLD_US		150000u
+// A carrier the detector reads this soon after the channel was set was on already: a transmission joined (a scan stop, a
+// channel change), not a key-up. Its sender is past any lead before its header, so the steady dwell is HUNT_US, not
+// HUNT_STEADY_US: in the wrong family, the long dwell outlasted a scan's probe (700 ms) and the scan never stopped on
+// such a call. The detector reads the new channel about 10 ms after the retune
+#define HUNT_JOIN_US		30000u
 #define CARRIER_LONG_US		1000000u	// a carrier on this long is a long one: t_quiet goes no further back
 #define STEADY_DEFER_US		90000u	// three slots: a sync found takes its first report before the steady restart
 #define ALIGN_TIMEOUT_TICKS	50u	// 1.5 s for a slot to align to
@@ -461,6 +466,7 @@ static void carrier_reset(hrc6000_dmr_t *e, uint32_t t)
 	e->hunt_ms = false;
 	e->t_quiet = t;
 	e->t_carrier = t - CARRIER_HOLD_US;
+	e->hunt_joined = false;
 }
 
 static void mode_reset(hrc6000_dmr_t *e)
@@ -468,10 +474,11 @@ static void mode_reset(hrc6000_dmr_t *e)
 	e->hunt_bs = false;
 	e->hunt_ext = false;
 	e->bs_last = false;
-	e->bs_steady = true;
 	e->hunt_tx = false;
 	e->t_hunt = now(e);
 	carrier_reset(e, e->t_hunt);	// a new channel: its carrier is classified afresh
+	e->t_chan = e->t_hunt;
+	e->hunt_join_open = true;
 	if (e->dev->chip->mode_per_channel) {
 		w(e->dev, R_MODE, rx_mode(e));
 	}
@@ -2377,6 +2384,7 @@ void hrc6000_dmr_init(hrc6000_dmr_t *e, hrc_t *dev, const hrc6000_dmr_ops_t *ops
 	e->sync_cur = DMR_SYNC_MS;
 	e->reg40 = L2_PASSIVE;
 	e->last_kind = KIND_UNSET;
+	e->bs_steady = true;	// BS until a steady sender is heard: a simplex hotspot frames its bursts so
 }
 
 void hrc6000_dmr_run(hrc6000_dmr_t *e)
@@ -2509,9 +2517,14 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 	if (e->ops->carrier != NULL && (e->tx_state != TXS_IDLE || e->tx_hold)) {
 		// Our own transmission and its answer slot: the detector may read our carrier. The answer is a new sender's
 		carrier_reset(e, t);
+		e->hunt_join_open = false;
 	} else if (e->ops->carrier != NULL) {
 		if (e->ops->carrier(e->ops->ctx)) {
 			on = true;
+			if (e->hunt_join_open) {
+				e->hunt_join_open = false;
+				e->hunt_joined = (uint32_t)(t - e->t_chan) <= HUNT_JOIN_US;
+			}
 			e->t_carrier = t;
 			if ((uint32_t)(t - e->t_quiet) > CARRIER_LONG_US) {
 				e->t_quiet = t - CARRIER_LONG_US;	// past every test against it, and no wrap (take())
@@ -2521,6 +2534,9 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		} else {
 			quiet = true;
 			e->t_carrier = t - CARRIER_HOLD_US;	// stays past the hold however long the quiet (no wrap)
+			if ((uint32_t)(t - e->t_chan) > HUNT_JOIN_US) {
+				e->hunt_join_open = false;	// a carrier from here on keys up
+			}
 		}
 	}
 	if (quiet) {
@@ -2571,6 +2587,10 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 		e->hunt_steady = true;
 		if (e->hunt_bs != e->bs_steady) {
 			hunt_switch(e, t, e->bs_steady);
+		} else if (e->hunt_joined) {
+			// The channel's own restart was made with this carrier on air: another one would lose the search
+			e->t_hunt = t;
+			e->hunt_ext = false;
 		} else {
 			hunt_dwell_restart(e, t);
 		}
@@ -2580,7 +2600,8 @@ static void hunt(hrc6000_dmr_t *e, uint32_t t)
 	// key-up): the long dwell in its family
 	bool to_other = e->hunt_first && e->carrier_gaps && !e->hunt_steady && !e->hunt_bs;
 	uint32_t dwell = e->hunt_ms ? HUNT_MS_US : e->hunt_other ? HUNT_OTHER_US :
-			 e->hunt_first && e->hunt_steady ? HUNT_STEADY_US : !e->hunt_first ? HUNT_US :
+			 e->hunt_first && e->hunt_steady ? (e->hunt_joined ? HUNT_US : HUNT_STEADY_US) :
+			 !e->hunt_first ? HUNT_US :
 			 to_other ? HUNT_FIRST_MS_US : e->carrier_gaps ? HUNT_FIRST_US : HUNT_STEADY_US;
 	if ((uint32_t)(t - e->t_hunt) < dwell || (e->carrier_gaps && !on && !to_other)) {
 		// With gaps, the switch waits for a burst on air: the restart it makes finds no MS voice sync in a gap

@@ -256,11 +256,15 @@ typedef struct {
 	bool carrier_gaps;	// the carrier since the quiet came and went (a direct-mode sender keys each burst)
 	uint32_t t_carrier;	// the last poll the board's carrier detector saw a signal (ops.carrier)
 	bool bs_last;		// the last burst taken had BS sync: the first dwell after a transmission hears BS sync
-	bool bs_steady;		// the last burst taken on a steady carrier had BS sync (at the start: a simplex hotspot's)
+	bool bs_steady;		// the last burst taken on a steady carrier, on any channel, had BS sync (at the start: a simplex
+				// hotspot's)
 	bool hunt_other;	// a carrier with gaps after an MS call: the HUNT_OTHER_US dwell in BS (one burst) after the first one
 	bool hunt_ms;		// a carrier with gaps (a portable's): the HUNT_MS_US dwell in the direct mode after the first one
 	bool hunt_steady;	// this carrier has been steady long enough to be a sender keying up ahead of its header
 	uint32_t t_quiet;	// the last poll the carrier detector read a quiet channel (the carrier came after it)
+	uint32_t t_chan;	// now_us when the channel was set (mode_reset)
+	bool hunt_join_open;	// the first carrier since the channel was set is still to come
+	bool hunt_joined;	// that carrier was on already when the channel was set: a transmission joined, its key-up past
 	bool hunt_tx;		// a transmission began: the first dwell after it and its answer slot is still to choose
 	int8_t phase_ts[2];	// slot number of each phase (tick & 1), 0 unknown
 	uint8_t ctl_next;	// 0x41 written for the slot after the current one
