@@ -138,7 +138,7 @@ has flashed a radio yet; the tools it wraps have.
 Some radios speak a vendor protocol on two USB bulk endpoints (`rfoundry/usbymodem.py`; a board with a
 `[flash.ymodem]` table in its `board.toml`, [board-registry.md](../../docs/dev/board-registry.md)). Its stock firmware
 answers a command session in normal mode; its bootloader takes images through a YMODEM-like update. These commands
-only read, and work on a board that has the table even while its `[flash] family` is still `none`:
+only read:
 
 ```
 rfoundry detect --board BOARD --no-probe      USB descriptors (nothing is sent to the firmware); usblp check on Linux

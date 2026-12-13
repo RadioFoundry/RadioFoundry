@@ -75,9 +75,6 @@ FAMILIES = {
     # a vendor protocol on two USB bulk endpoints: the stock firmware's command session (read only here) and the
     # bootloader's YMODEM-like update (rfoundry/usbymodem.py). No web backend yet
     "usb-ymodem": {"link": "usb", "needs": ("flash.ymodem",), "web": None, "update_mode": "ymodem"},
-    # no route yet: a board in bring-up whose update path no tool speaks. rfoundry and the web flasher offer it nothing;
-    # check() keeps it at bring-up and off the release
-    "none": {"link": None, "needs": (), "web": None, "update_mode": None},
 }
 # [flash.stub] stock_console: the debug console a stock firmware answers on the cable, by protocol (the web flasher
 # loads the stub through it before RadioFoundry is installed: site/static/js/flasher/usmart.js)
@@ -273,8 +270,7 @@ BOARD_SCHEMA = {
         # reads (spi) and the quick read's (quick), the bootloader's interface string and the SPI bytes it reads
         "original_backup": _opt({"info": _req(STR_LIST), "mirror": _req(int), "spi": _req(int), "quick": _req(int),
                                  "loader_interface": _req(str), "loader_spi": _req(int)}),
-        # the vendor USB protocol (family usb-ymodem; also allowed on family none, where rfoundry uses it only to
-        # read): the USB ids; read_base, where the stock firmware's program flash reads start; load_base, where the
+        # the vendor USB protocol (family usb-ymodem): the USB ids; read_base, where the stock firmware's program flash reads start; load_base, where the
         # bootloader writes the image (the board's APP_BASE); image, the smallest and largest image the bootloader
         # takes; sp, the initial stack pointers it takes [lo, hi); models, each model string the stock firmware reports
         # with its frame format (length_bytes 1 or 2, chunk bytes per read) and skip_items, the info items that model's
@@ -1012,21 +1008,11 @@ class Board:
         if c is None or c.get("stock"):
             return None
         slot = self.codec_slot
-        if self.codec_unrouted():
-            return None
         if slot is None or not c.get("profile"):
             raise RegistryError("%s: [codec] needs stock (a stock-file placement) or profile with a linker codec slot"
                                 % self.id)
         return {"profile": c["profile"], "windows": [(slot[0], slot[1] - slot[0])], "sources": c.get("sources", []),
                 "installed": c.get("installed", []), "code": slot[0]}
-
-    def codec_unrouted(self):
-        """True for a board with no codec route yet: neither stock files nor a profile, which check() allows only while
-        the board doesn't build DMR (DMR in BOARD_NOT_WRITTEN or BOARD_UNSUPPORTED), so nothing needs the codec. A board
-        with no [codec] table needs no codec in flash: that is a route, not a missing one."""
-        c = self.data.get("codec")
-        return (c is not None and not c.get("stock") and not c.get("profile")
-                and ("DMR" in self.not_written or "DMR" in self.unsupported))
 
     def option_board_names(self):
         return [v["board_name"] for o in self.data.get("build_options", []) for v in o["values"]]
@@ -1394,13 +1380,13 @@ def variant_problems(bid, d, boards, bad):
 
 
 def ymodem_problems(fl, b):
-    """[flash.ymodem]: only on its family (or on family none, read only), and consistent with the board's map."""
+    """[flash.ymodem]: only on its family, and consistent with the board's map."""
     y = fl.get("ymodem")
     if y is None:
         return []
     out = []
-    if fl["family"] not in ("usb-ymodem", "none"):
-        out.append("[flash.ymodem] is for family usb-ymodem (or none, read only), not %s" % fl["family"])
+    if fl["family"] != "usb-ymodem":
+        out.append("[flash.ymodem] is for family usb-ymodem, not %s" % fl["family"])
     if not (0 <= y["vid"] <= 0xFFFF and 0 <= y["pid"] <= 0xFFFF):
         out.append("flash.ymodem vid and pid are 16-bit")
     if y["load_base"] != b.app_base:
@@ -1428,10 +1414,6 @@ def ymodem_problems(fl, b):
     if clash:
         out.append("flash.ymodem firmware %s overlaps a refused prefix" % ", ".join(sorted(set(clash))))
     return out
-
-
-def fl_family_none(d):
-    return d["flash"]["family"] == "none"
 
 
 def check(root=ROOT):
@@ -1516,14 +1498,7 @@ def check(root=ROOT):
         # a board that is part_of another (a second SoC) keeps no codeplug and draws no screen: the radio's main board
         # does both, so the codeplug and frame buffer checks are its
         part = d.get("part_of") is not None
-        bringup = d["status"]["level"] == "bring-up"
-        if fl_family_none(d) and (not bringup or d["status"]["release"] == "stable"):
-            bad('flash.family "none" (no install route yet) is for a board at level bring-up, off the stable release')
-        if b.codec_unrouted() and d["status"]["release"] == "stable":
-            bad("[codec] has no route (neither stock nor profile): a stable release needs one")
-        if not part and b.codeplug() is None and not fm and bringup:
-            pass	# bring-up: where the firmware may store data isn't settled until the data flash map is confirmed
-        elif not part and b.codeplug() is None:
+        if not part and b.codeplug() is None:
             bad("no hal_flash_map_t with openfw_eeprom and openfw_end in boards/%s/*.c" % bid)
         elif not part and fm.get("openfw_flash", fm["openfw_eeprom"] + OPENFW_FLASH_OFFSET) - fm["openfw_eeprom"] \
                 != OPENFW_FLASH_OFFSET:
@@ -2075,8 +2050,8 @@ def _flat(v):
 # self-test: the parsers and the checks on a fixture tree
 
 def ymodem_self_test(tmp, ok):
-    """Family usb-ymodem on a fixture: a board with a [flash.ymodem] table (read only on family none) switched onto the
-    family passes check, and each inconsistency of the table fails it."""
+    """Family usb-ymodem on a fixture: a board with a [flash.ymodem] table switched onto the family passes check, and each
+    inconsistency of the table fails it."""
     loaded = load(tmp)
     yb = [bid for bid in board_dirs(tmp) if loaded[bid].get("flash.ymodem")]
     if not yb:
@@ -2576,18 +2551,6 @@ def self_test():
         if load(tmp)[one].family["update_mode"]:
             broken(re.sub(r"(?ms)^steps = \[.*?^\]\n", "steps = []\n", good, count=1),
                    "an update mode without the steps into it", "flash.bootloader.steps is empty")
-        level = re.sub(r'(?m)^release = ".*"$', 'release = "testing"',
-                       re.sub(r'(?m)^(\[status\]\nlevel = )".*"$', r'\1"bring-up"', good))
-        broken(re.sub(r'(?m)^family = ".*"$', 'family = "none"', good), "no install route past bring-up",
-               'flash.family "none"')
-        broken(re.sub(r'(?m)^release = ".*"$', 'release = "stable"', re.sub(r'(?m)^family = ".*"$', 'family = "none"', level)),
-               "no install route on the stable release", 'flash.family "none"')
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(re.sub(r'(?m)^family = ".*"$', 'family = "none"', level))
-        got = check(tmp)
-        ok(not any('flash.family "none"' in p for p in got), "check lets a bring-up board have no install route (%s)" % got[:3])
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(good)
         ymodem_self_test(tmp, ok)
         two = next(b for b in board_dirs(tmp) if b != one)
         other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["order"]
@@ -2602,29 +2565,10 @@ def self_test():
         with open(fm_c[0], "w", encoding="utf-8") as f:
             f.write(fm_good.replace("hal_flash_map_t", "hal_other_t"))
         ok(any("no hal_flash_map_t" in p for p in check(tmp)), "check finds a board without a flash map")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(level)
-        ok(not any("no hal_flash_map_t" in p for p in check(tmp)), "check lets a bring-up board leave out its flash map")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(good)
         with open(fm_c[0], "w", encoding="utf-8") as f:
             f.write(fm_good)
         mkp = os.path.join(tmp, "boards", one, "config.mk")
         mk_good = open(mkp, encoding="utf-8").read()
-        unrouted = re.sub(r"(?ms)^(stock|profile) = (\[.*?^\]|[^\n]*)\n", "", good)
-        broken(unrouted, "no codec route on a board that builds DMR", "[codec] needs stock")
-        with open(mkp, "w", encoding="utf-8") as f:
-            f.write(mk_good + "CONFIG_DMR ?= n\nBOARD_NOT_WRITTEN += DMR  # test\n")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(unrouted)
-        ok(not any("[codec] needs stock" in p for p in check(tmp)), "check lets a board without DMR have no codec route")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(re.sub(r'(?m)^release = ".*"$', 'release = "stable"', unrouted))
-        ok(any("a stable release needs one" in p for p in check(tmp)), "check finds a stable release without a codec route")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(good)
-        with open(mkp, "w", encoding="utf-8") as f:
-            f.write(mk_good)
         with open(mkp, "w", encoding="utf-8") as f:
             f.write(mk_good + "BOARD_UNSUPPORTED += SCAN\n")
         ok(any("SCAN has no reason" in p for p in check(tmp)), "check finds a BOARD_UNSUPPORTED switch without a reason")

@@ -109,7 +109,6 @@ bool dm1702_c6000_reg(uint8_t page, uint8_t reg, uint32_t *val, bool write);
 void dm1702_c6000_bus_run(void);
 #if CONFIG_AUDIO_PROBE
 bool dm1702_c6000_burst(uint8_t page, uint8_t reg, const uint8_t *buf, uint16_t len);
-uint16_t dm1702_c6000_half_ns(uint16_t ns);	// bench: the configuration clock's half period
 bool dm1702_c6000_ram(uint8_t page, uint16_t addr, uint8_t *buf, uint16_t len, bool write);	// bench (radio_dm1702.c)
 #endif
 bool dm1702_rf_write(uint8_t reg, uint16_t val);

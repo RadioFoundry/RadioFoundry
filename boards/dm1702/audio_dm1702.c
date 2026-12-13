@@ -16,9 +16,6 @@
 #if CONFIG_AUDIO_PROBE
 #include <string.h>
 #include "hal_audio_tap.h"
-#if CONFIG_APRS_AFSK
-#include "hrc_afsk/hrc_afsk.h"
-#endif
 
 static int16_t probe_raw[2 * AUDIO_BLOCK_SAMPLES];	// the last block as received, left / right interleaved
 
@@ -93,21 +90,8 @@ static bool probe_last_block(int16_t *left, int16_t *right, uint32_t *count)
 	return true;
 }
 
-#define PROBE_PAGE_BUS	0x0Fu	// not a chip page: the configuration clock's half period in 10 ns (bench)
-#define PROBE_PAGE_TWIST	0x0Eu	// not a chip page: the AFSK's lower tone in % of the higher (bench)
-
 static bool probe_reg(uint8_t page, uint8_t reg, uint8_t *val, bool write)
 {
-#if CONFIG_APRS_AFSK && DM1702_TX
-	if (page == PROBE_PAGE_TWIST) {
-		*val = stm32_hrc_afsk_twist(*val, write);
-		return true;
-	}
-#endif
-	if (page == PROBE_PAGE_BUS) {
-		*val = (uint8_t)(dm1702_c6000_half_ns(write ? (uint16_t)(*val * 10u) : 0u) / 10u);
-		return true;
-	}
 	uint32_t v = *val;
 	bool ok = dm1702_c6000_reg(page, reg, &v, write);
 	*val = (uint8_t)v;

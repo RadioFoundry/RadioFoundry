@@ -850,9 +850,6 @@ def cmd_flash(args):
         raise UsageError("--skip-firmware-check is for the radios installed through the vendor USB update mode")
     if args.route == serialflash.STUB:
         return cmd_flash_stub(args, board, image, merged)
-    if board.family == "none":	# only the stub route (a radio already running RadioFoundry) reaches it
-        raise UsageError("rfoundry can't install on the %s yet: no tool speaks its update mode (board.toml [flash]); "
-                         "--route stub updates a radio already running RadioFoundry" % board.name)
     if args.route != serialflash.AUTO:
         raise UsageError("--route is for the radios flashed over a programming cable (DM-1801 Pro, DM-32UV) and "
                          "--route stub (radios running RadioFoundry with stub entry)")

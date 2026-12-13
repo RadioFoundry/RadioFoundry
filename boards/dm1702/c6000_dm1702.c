@@ -65,15 +65,6 @@ void dm1702_c6000_bus_run(void)
 }
 
 #if CONFIG_AUDIO_PROBE
-// Bench: the configuration clock's half period (0 keeps it); returns the one in force
-uint16_t dm1702_c6000_half_ns(uint16_t ns)
-{
-	if (ns != 0) {
-		cfg.clk_half_ns = ns;
-	}
-	return cfg.clk_half_ns;
-}
-
 // len bytes from reg of a page in one configuration port transaction (the audio probe: the prompt tone FIFO, page 3
 // address 0)
 bool dm1702_c6000_burst(uint8_t page, uint8_t reg, const uint8_t *buf, uint16_t len)

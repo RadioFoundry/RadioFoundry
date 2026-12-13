@@ -39,8 +39,6 @@ Derived values:
 | Codec windows of a linker slot | The `__codec_slot` symbols |
 | Codec windows of a stock file | The stock file's profile in `tools/rfoundry/rfoundry/stockfw.py` |
 
-The board's `hal_flash_map_t` (where the firmware stores data, read from its `*.c`) is required, except at level `bring-up`: a board may leave it out until the radio's data flash map is confirmed, and the site and the codeplug editor then offer it no codeplug.
-
 ## board.toml
 
 The schema in `tools/boards.py` (`BOARD_SCHEMA`) lists every key; `check` refuses an unknown or missing one. Copy a
@@ -139,7 +137,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 
 | Key | Meaning |
 |---|---|
-| `family` | The flashing route, by protocol: `usb-dfu`, `serial-loader`, `serial-iap`, `boot-rom` or `usb-ymodem`; `none` while no tool speaks the radio's update path (level `bring-up` only, never a stable release: rfoundry and the web flasher offer the radio nothing) |
+| `family` | The flashing route, by protocol: `usb-dfu`, `serial-loader`, `serial-iap`, `boot-rom` or `usb-ymodem` |
 | `keep_codec` | True when an update leaves the codec in place |
 | `sectors` | Optional: a geometry of the platform other than its `default_sectors` |
 | `restore_end` | Optional: where a restored original firmware may end, when it is larger than `flash_end`; defaults to `flash_end` |
@@ -171,9 +169,9 @@ added only once it was read on a radio in its bootloader. The flashers then acce
 refuse a layout that shows only the bootloader's sectors (from 0x08000000, at most 48 KB): that is the radio's own
 firmware switched on normally, which has the bootloader's IDs and strings but whose erase can reach the bootloader.
 
-`[flash.ymodem]` (`usb-ymodem`; also allowed on `none`, where rfoundry uses it only to read): a vendor protocol on
+`[flash.ymodem]` (`usb-ymodem`): a vendor protocol on
 two USB bulk endpoints, the stock firmware's command session in normal mode and the bootloader's YMODEM-like update
-(`tools/rfoundry/rfoundry/usbymodem.py`; the protocol is described in the radio's hardware page). Every write gate
+(`tools/rfoundry/rfoundry/usbymodem.py`, which frames and checks every exchange). Every write gate
 reads this table, so a radio's known-bad bootloaders and firmware go here, each with its reason.
 
 | Key | Meaning |
@@ -309,7 +307,7 @@ firmware keeps its own rules for what it writes (the CPS shim refuses its areas,
 | `sources` | Where a slot codec comes from, for messages |
 | `installed` | Stock versions that leave exactly this codec in place |
 
-A board has either `stock`, or `profile` with a linker codec slot. A board that doesn't build DMR (`DMR` in `BOARD_NOT_WRITTEN` or `BOARD_UNSUPPORTED`) may have neither until its codec is located, but not on a stable release. With `stock`, the profile and sources come from the
+A board has either `stock`, or `profile` with a linker codec slot. With `stock`, the profile and sources come from the
 stock files' profiles. The files must hold the same codec; each may put its tables at other addresses. The board's
 codec windows are the union of every file's layout. The image must stay out of all of them, and keeping the codec keeps
 all of them. A merge writes and checks the layout of the file it merges

@@ -3,8 +3,8 @@
 """A vendor PC protocol over two USB bulk endpoints (boards.py family "usb-ymodem"): the stock firmware's command
 session in normal mode, and the bootloader's YMODEM-like update. No USB class protocol: every exchange is bulk data.
 The radio facts (USB ids, model strings and their frame formats, the accepted and the refused bootloaders) come from
-the board's [flash.ymodem] table (docs/dev/board-registry.md); the protocol itself is described in the radio's
-hardware page (the radios with the table: docs/feature-matrix.md, boards/*/board.toml).
+the board's [flash.ymodem] table (docs/dev/board-registry.md); the frames and the exchanges are built and checked
+here (the radios with the table: boards/*/board.toml).
 
 What this module does, and what it never does:
 

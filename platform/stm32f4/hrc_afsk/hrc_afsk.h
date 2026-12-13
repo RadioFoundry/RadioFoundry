@@ -35,9 +35,6 @@ bool stm32_hrc_afsk_tx_busy(void);
 void stm32_hrc_afsk_tx_stop(void);
 // Since start: samples written, writes the bus refused, the longest interrupt in µs (a board's bring-up view)
 void stm32_hrc_afsk_stats(uint32_t *samples, uint32_t *failed, uint32_t *max_us);
-// Bench: the lower tone's amplitude in % of the higher one's (0: the pre-emphasis ratio, the default), set when set;
-// returns the one in force
-uint8_t stm32_hrc_afsk_twist(uint8_t pct, bool set);
 #endif
 
 #endif

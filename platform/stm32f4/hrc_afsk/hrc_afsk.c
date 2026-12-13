@@ -48,7 +48,6 @@ static int8_t base;
 static bool started;		// a packet set 0x04 up: stop writes the base back
 static volatile bool busy;
 static volatile uint32_t samples, failed, max_cycles;
-static uint8_t twist_pct;	// bench: the lower tone's amplitude in % of the higher one's, 0 = pre-emphasis
 
 static bool symbol(uint16_t i)
 {
@@ -141,7 +140,7 @@ bool stm32_hrc_afsk_tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16
 	// The tone a radio's microphone path sends is pre-emphasized (6 dB an octave): the higher tone louder
 	uint32_t hi = mark > space ? mark : space, lo = mark > space ? space : mark;
 	int32_t peak = (int32_t)hooks->nominal_steps * level / 50;
-	uint32_t ratio_q8 = twist_pct != 0 ? (uint32_t)twist_pct * 256u / 100u : PREEMPH_Q8(lo, hi);
+	uint32_t ratio_q8 = PREEMPH_Q8(lo, hi);
 	int32_t low_peak = (int32_t)((uint32_t)peak * ratio_q8 / 256u);
 	amp_mark = mark >= space ? peak : low_peak;
 	amp_space = space >= mark ? peak : low_peak;
@@ -170,14 +169,6 @@ void stm32_hrc_afsk_tx_stop(void)
 	started = false;
 	(void)hrc_write(dev, HRC_PAGE_SYS, R_MOD1_OFFSET, (uint8_t)base);
 	hooks->end();
-}
-
-uint8_t stm32_hrc_afsk_twist(uint8_t pct, bool set)
-{
-	if (set) {
-		twist_pct = pct;
-	}
-	return twist_pct;
 }
 
 void stm32_hrc_afsk_stats(uint32_t *s, uint32_t *f, uint32_t *max_us)
