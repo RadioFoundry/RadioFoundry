@@ -311,7 +311,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(bt_off) & SETTINGS_BT_OFF) == 0;
 #if CONFIG_BT01
 	case UI_SET_BT_MIC_POWER:
-		return (SETTINGS_FIELD(bt_off) & SETTINGS_BT_MIC_POWER) != 0;
+		return SETTINGS_BT_MIC_POWER_ON(SETTINGS_FIELD(bt_off));
 #endif
 #if CONFIG_BT
 	case UI_SET_BT_PTT_TOGGLE:
@@ -531,7 +531,10 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_BT01
 	case UI_SET_BT_MIC_POWER:
 		st = settings_begin();
-		st->bt_off = (uint8_t)(value != 0 ? st->bt_off | SETTINGS_BT_MIC_POWER : st->bt_off & ~SETTINGS_BT_MIC_POWER);
+		st->bt_off = (uint8_t)(st->bt_off & ~(SETTINGS_BT_MIC_POWER_OLD | SETTINGS_BT_MIC_POWER_OFF));
+		if (value == 0) {
+			st->bt_off |= SETTINGS_BT_MIC_POWER_OFF;
+		}
 		settings_end(hal_millis());
 		return true;
 #endif
