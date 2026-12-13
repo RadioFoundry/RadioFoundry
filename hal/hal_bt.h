@@ -196,9 +196,11 @@ typedef struct {
 	void (*mic_off)(void);
 	// A microphone running RadioFoundry's mic firmware (CONFIG_BT01_RF, drivers/accessory/bt01_rf.h; NULL none): a frame
 	// for it, from the core's task (the latest wins until it goes, BT01_RF_INFO_LEN bytes); and what it asked the radio,
-	// taken once (bt01_rf.h's request word, *arg its value; 0 none)
+	// taken once (bt01_rf.h's request word, *arg its value; 0 none); and whether the last frame has gone (a new one
+	// replaces one still waiting: a list's rows go one at a time, each when the one before has gone)
 	void (*mic_rf_frame)(const uint8_t *f, uint16_t n);
 	uint16_t (*mic_rf_take)(uint32_t *arg);
+	bool (*mic_rf_free)(void);
 } hal_bt_t;
 
 #endif

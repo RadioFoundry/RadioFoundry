@@ -167,6 +167,11 @@ void bt_spkmic_rf_frame(const uint8_t *f, uint16_t n)
 	rf_due = true;
 }
 
+bool bt_spkmic_rf_free(void)
+{
+	return !*(volatile const bool *)&rf_due;
+}
+
 uint16_t bt_spkmic_rf_take(uint32_t *arg)
 {
 	uint16_t w = rf.want;
