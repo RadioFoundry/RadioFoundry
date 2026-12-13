@@ -3810,6 +3810,106 @@ static void test_crypt_hook(void)
 	run_ms(500);
 }
 
+// The late-entry hook (dmr_crypt_sync_fn): a call whose PI header was missed takes the MI it gives, superframe 0 from
+// the next burst A; a call with an MI has a burst it places elsewhere decrypted there
+static uint32_t sync_mi;
+static int8_t sync_move;
+static unsigned sync_calls, sync_no_mi;
+
+static int8_t crypt_sync(const uint8_t ambe27[27], const struct dmr_crypt_pos *pos, struct dmr_crypt_pos *entry,
+			 void *ctx)
+{
+	(void)ambe27;
+	(void)ctx;
+	memset(entry, 0, sizeof(*entry));
+	sync_calls++;
+	if (pos->mi == 0) {
+		sync_no_mi++;
+		if (pos->voice_index == 5 && sync_mi != 0) {
+			entry->alg = 0x25;
+			entry->key_id = 5;
+			entry->mi = sync_mi;
+		}
+		return 0;
+	}
+	return pos->superframe == 1 && pos->voice_index == 2 ? sync_move : 0;
+}
+
+static void test_crypt_sync(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+	dmr_call_stats_t st;
+
+	c.crypt = crypt_hook;
+	c.crypt_sync = crypt_sync;
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_PRIVACY;
+
+	// PI header missed: superframe 0 isn't played, its burst F gives the MI, the rest decrypts from it
+	setup(&c);
+	crypt_n = 0;
+	sync_calls = sync_no_mi = 0;
+	sync_mi = 0x7B451C0A;
+	sync_move = 0;
+	rx_call(lc, 1, true, 0, 3, false, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(V()->caller.pi_header && V()->caller.pi_mi == 0x7B451C0A && V()->caller.pi_key == 5);
+	CHECK(st.rx_crypt_late_mi == 1 && st.rx_enc_dropped == 6 && sync_no_mi == 6);
+	CHECK(crypt_n == 12 && sink_log.frames == 36);
+	for (unsigned n = 0; n < crypt_n && n < 12; n++)
+		CHECK(crypt_log[n].mi == 0x7B451C0A && crypt_log[n].key_id == 5 && crypt_log[n].superframe == n / 6 &&
+		      crypt_log[n].voice_index == n % 6);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// No hook: such a call stays muted
+	c.crypt_sync = NULL;
+	setup(&c);
+	crypt_n = 0;
+	rx_call(lc, 1, true, 0, 3, false, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(!V()->caller.pi_header && st.rx_crypt_late_mi == 0 && st.rx_enc_dropped == 18 && crypt_n == 0);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+	c.crypt_sync = crypt_sync;
+
+	// A clear call never asks the hook
+	setup(&c);
+	sync_calls = 0;
+	uint8_t clear[9];
+
+	mk_lc(clear, 0, TG_TALK, 9997030);
+	rx_call(clear, 1, true, 0, 2, true, &frame);
+	CHECK(sync_calls == 0 && sink_log.frames == 36);
+	run_ms(500);
+
+	// With its PI header: burst C of superframe 1, placed one on by the field, is decrypted as D; the modem's
+	// numbering still tells repeats and losses, so nothing is dropped
+	static const uint8_t info[10] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+
+	setup(&c);
+	crypt_n = 0;
+	sync_move = 1;
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_call(lc, 1, false, 0, 2, false, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_crypt_moved == 1 && st.rx_dup_dropped == 0 && st.rx_crypt_late_mi == 0 && sink_log.frames == 36);
+	CHECK(crypt_n == 12);
+	if (crypt_n == 12)
+		CHECK(crypt_log[8].mi == 0xCD6554E0 && crypt_log[8].superframe == 1 && crypt_log[8].voice_index == 3 &&
+		      crypt_log[7].voice_index == 1);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+	sync_move = 0;
+}
+
 // An encrypted over: voice LC headers with FID 0x10 and the privacy option, our PI header with the new MI, then every
 // voice burst through the hook with its superframe
 static void test_crypt_tx(void)
@@ -4773,6 +4873,7 @@ int main(void)
 	test_pi_header_and_emergency();
 	test_crypt_hook();
 	test_crypt_batched();
+	test_crypt_sync();
 	test_crypt_tx();
 	test_private_calls();
 	test_basic_privacy();

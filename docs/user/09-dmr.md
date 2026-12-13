@@ -324,6 +324,9 @@ default. Including keys produces a file that contains the keys.
 For a couple of seconds after power-up, PTT on an AES channel shows "AES: saving, try again": the radio first saves
 where its encryption sequence stands, so it never reuses one after a restart. Press PTT again.
 
+An encrypted call joined late, or one that faded out and came back, starts playing within about half a second of a
+good signal, the same as when the radio heard its start.
+
 Radios of other makes need a part of the signal that not every radio sends yet. Two radios running RadioFoundry always
 understand each other. Check [Feature matrix](../feature-matrix.md) (the `DMR_AES` row) for which radios can talk AES
 to radios of other makes; on the others another make plays the first moments and then noise.

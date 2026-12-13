@@ -808,6 +808,44 @@ static bool crypt_rx(uint8_t v[DMR_VOICE_BYTES], uint8_t i)
 
 	return s.cfg.crypt(v, &pos, false, s.cfg.crypt_ctx);
 }
+
+// The scheme's late-entry field (crypt_sync), before the burst is decrypted. A call whose PI header was missed takes
+// the MI it gives, superframe 0 from the next burst A, as if its PI header came just now. A call with an MI has a burst
+// the field places elsewhere moved there (*i, the count): a burst numbered by its order alone, after one lost or one
+// of noise taken as voice, would otherwise be decrypted with another place's keystream and play as a wrong key
+static void crypt_sync_rx(const uint8_t v[DMR_VOICE_BYTES], uint8_t *i, uint32_t now)
+{
+	dmr_caller_t *c = &s.view.caller;
+	struct dmr_crypt_pos pos = { .superframe = s.crypt_n / 6, .voice_index = *i }, entry;
+
+	if (c->pi_header) {
+		pos.alg = c->pi_alg;
+		pos.key_id = c->pi_key;
+		pos.mi = c->pi_mi;
+	}
+
+	int8_t k = s.cfg.crypt_sync(v, &pos, &entry, s.cfg.crypt_ctx);
+
+	if (!c->pi_header) {
+		if (entry.mi == 0)
+			return;
+		c->pi_header = true;
+		c->pi_alg = entry.alg;
+		c->pi_key = entry.key_id;
+		c->pi_mi = entry.mi;
+		s.crypt_pi_ms = now;
+		s.crypt_have = false;
+		stats.rx_crypt_late_mi++;
+		s.dirty = true;
+		return;
+	}
+	if (k == 0 || (int32_t)s.crypt_n + k < 0)
+		return;
+	// Only the keystream's place: repeats and lost bursts are still told by the modem's numbering
+	s.crypt_n = (uint32_t)((int32_t)s.crypt_n + k);
+	*i = (uint8_t)(s.crypt_n % 6);
+	stats.rx_crypt_moved++;
+}
 #endif
 
 // slot: the modem's slot counter for the burst (0 = none). Bursts may arrive in batches, so a repeat is told by the
@@ -835,7 +873,12 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		sink_lost((uint8_t)(missing * DMR_AMBE_FRAMES_PER_BURST));
 	}
 #if CONFIG_DMR_AES
-	if (s.view.caller.pi_header)
+	// A call without its PI header is counted too while the late-entry field may still give its MI
+	bool crypt_late = !s.view.caller.pi_header && s.cfg.crypt_sync && (s.view.caller.svc & DMR_SVC_PRIVACY);
+
+	if (crypt_late && !s.crypt_have)
+		s.crypt_pi_ms = now;
+	if (s.view.caller.pi_header || crypt_late)
 		crypt_advance(i, now, slot);
 #endif
 	s.next_index = (uint8_t)((i + 1) % 6);
@@ -858,6 +901,8 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	// A PI header: an MI-based scheme (docs/spec/gotchas.md 6.4) the static key hook can't undo, the crypt hook may.
 	// No key: never play the scrambled voice
 #if CONFIG_DMR_AES
+	if (enc && s.cfg.crypt && s.cfg.crypt_sync && (pi || crypt_late))
+		crypt_sync_rx(v, &i, now);	// a burst that gives the MI is still dropped: pi was read before
 	bool drop = pi ? !s.cfg.crypt || !crypt_rx(v, i) : !s.cfg.privacy;
 #else
 	bool drop = pi || !s.cfg.privacy;
