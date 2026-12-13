@@ -2395,6 +2395,81 @@ static void test_idle_restart_once(void)
 		ts_at(t += 30000);
 	}
 	CHECK(eng.st.rs_why[HRC6000_RS_IDLE] == 2);
+	// Any restart starts one, here the color code follow's (no burst taken before it, as with an aligned start's or
+	// a transmission end's): a chip without any-CC deframing, digital monitor on, a steady code read at the ticks
+	hrc_chip_t c5 = *dev.chip;
+	c5.cc_any_rx = false;
+	const hrc_chip_t *c6 = dev.chip;
+	dev.chip = &c5;
+	hrc6000_dmr_set_cc_filter(&eng, -1);
+	rd[4][0x52] = 0x50;
+	for (int k = 0; k < 12; k++) {
+		ts_at(t += 30000);
+	}
+	rd[4][0x52] = 0;
+	dev.chip = c6;
+	CHECK(eng.st.rs_why[HRC6000_RS_CC] == 1 && eng.cc_cur == 5);
+	for (int k = 0; k < 100; k++) {
+		ts_at(t += 30000);
+	}
+	CHECK(eng.st.rs_why[HRC6000_RS_IDLE] == 3);
+}
+
+// A requested restart pending keeps its reason when the engine's own rules ask in the same slot: a color code filter
+// set, then the out-of-step rule's second report before the timeslot interrupt that makes the restart
+static void test_restart_reason_kept(void)
+{
+	fresh_engine();
+	uint32_t t = 9900000;
+	ts_at(t);
+	report_at(t + 27000, 0x32, 0x20, 0x00);
+	ts_at(t += 30000);
+	uint32_t cmd = eng.st.rs_why[HRC6000_RS_CMD];
+	hrc6000_dmr_set_cc_filter(&eng, 5);
+	report_at(t + 27000, 0x32, 0x20, 0x00);
+	CHECK(eng.restart_pending && eng.restart_why == HRC6000_RS_CMD);
+	ts_at(t += 30000);
+	CHECK(eng.st.rs_why[HRC6000_RS_CMD] == cmd + 1 && eng.st.rs_why[HRC6000_RS_OOS] == 0 && !eng.idle_restarted);
+}
+
+// The idle restart against what the radio core restarts for: scan steps shorter than the quiet period never get one,
+// a stop on a sender the chip reports but nothing is taken from yet (a probe) gets none while it reports, and a Tier
+// III wake that hears its control channel gets none (only the lost one when the channel goes quiet)
+static void test_idle_restart_scan_wake(void)
+{
+	fresh_engine();
+	uint32_t t = 9900000;
+	for (int step = 0; step < 10; step++) {		// 120 ms dwells
+		hrc6000_dmr_rx_restart(&eng);
+		for (int k = 0; k < 4; k++) {
+			ts_at(t += 30000);
+		}
+	}
+	CHECK(eng.st.rs_why[HRC6000_RS_IDLE] == 0);
+	hrc6000_dmr_rx_restart(&eng);			// a probe: reverse channel reports only, nothing taken
+	for (int k = 0; k < 40; k++) {
+		ts_at(t += 30000);
+		report_at(t + 3000, 0x03, 0x20, 0x00);
+	}
+	CHECK(!eng.rx_any && eng.st.rs_why[HRC6000_RS_IDLE] == 0);
+	for (int k = 0; k < 40; k++) {			// ... the sender gone, the chip's timing left: one idle restart
+		ts_at(t += 30000);
+	}
+	CHECK(eng.st.rs_why[HRC6000_RS_IDLE] == 1);
+	hrc6000_dmr_rx_restart(&eng);			// a wake: the control channel's bursts from the eighth slot on
+	for (int k = 0; k < 8; k++) {
+		ts_at(t += 30000);
+	}
+	for (int k = 0; k < 60; k++) {
+		ts_at(t += 30000);
+		report_at(t + 3000, 0x32, 0x20, 0x00);
+	}
+	CHECK(eng.rx_any && eng.st.rs_why[HRC6000_RS_IDLE] == 1);
+	uint32_t lost = eng.st.rs_why[HRC6000_RS_LOST];
+	for (int k = 0; k < 100; k++) {
+		ts_at(t += 30000);
+	}
+	CHECK(eng.st.rs_why[HRC6000_RS_LOST] == lost + 1 && eng.st.rs_why[HRC6000_RS_IDLE] == 1);
 }
 
 // Bench 2026-10-10, as the radio saw it: one MS sync call (8 headers, 16 superframes, 3 terminators), a report at
@@ -2656,6 +2731,8 @@ int main(void)
 	test_rx_repeat_report();
 	test_rx_bs_idles();
 	test_idle_restart_once();
+	test_restart_reason_kept();
+	test_idle_restart_scan_wake();
 	test_rx_bench_call();
 	test_rx_missed_burst();
 	test_rx_wrong_number();

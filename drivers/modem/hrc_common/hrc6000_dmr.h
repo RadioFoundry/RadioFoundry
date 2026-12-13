@@ -334,6 +334,7 @@ typedef struct {
 	bool restart_pending;
 	uint8_t restart_why;
 	bool idle_restarted;	// the quiet-period restart has been done
+	uint32_t report_any_tick;	// tick of the last report of any kind, taken or not (the idle restart waits for quiet)
 	bool hold_due;		// ... its answer slot is over: the restart once the slot's report is no longer due
 	bool tx_hold;		// a direct transmission ended on our slot timing: restart if nothing comes (tx_hold)
 	// The burst taken last (repeat check)

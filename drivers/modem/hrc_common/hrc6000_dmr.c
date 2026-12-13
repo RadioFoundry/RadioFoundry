@@ -496,11 +496,18 @@ static void forget_slots(hrc6000_dmr_t *e)
 	e->cach_seen = false;
 }
 
+// A restart at the next timeslot interrupt. A requested one (RS_CMD) already pending keeps its reason: the engine's own
+// rules (color code follow, out of step) ask in the same slot only for what that restart does anyway
+static void restart_ask(hrc6000_dmr_t *e, uint8_t why)
+{
+	if (!e->restart_pending || e->restart_why != HRC6000_RS_CMD) {
+		e->restart_why = why;
+	}
+	e->restart_pending = true;
+}
+
 static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 {
-	// Also one asked for during TX and made by its end (tx_finish counts it as RS_TX_END)
-	bool asked = why == HRC6000_RS_CMD || (e->restart_pending && e->restart_why == HRC6000_RS_CMD);
-
 	if (why < HRC6000_RS_COUNT) {
 		e->st.rs_why[why]++;
 	}
@@ -516,10 +523,11 @@ static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 	e->out_of_step_run = 0;
 	e->restart_pending = false;
 	e->tx_hold = false;
-	if (asked) {
-		// A requested restart (channel, color code) starts a new quiet period with its own restart. The chip
-		// can keep timing from such a search and report nothing of a carrier that starts later: with the old
-		// period's restart spent, it stayed deaf to an outbound for seconds (bench, after a channel change)
+	// Every restart starts a new quiet period with its own idle restart, as the HR_C7000 driver's stale count does. The
+	// chip can keep timing from a search and report nothing of a carrier that starts later: with the old period's
+	// restart spent, it stayed deaf to an outbound for seconds (bench, after a channel change). The idle and lost
+	// restarts are the period's own (their callers set idle_restarted again); a hunt dwell restarts on its own schedule
+	if (why != HRC6000_RS_COUNT) {
 		e->idle_restarted = false;
 	}
 	e->st.rx_restarts++;
@@ -949,8 +957,7 @@ static void cc_follow(hrc6000_dmr_t *e, uint8_t cc, uint32_t t)
 			return;
 		}
 		cc_write(e, cc);
-		e->restart_pending = true;	// at the next timeslot interrupt: no busy wait here (gotchas 1.7)
-		e->restart_why = HRC6000_RS_CC;
+		restart_ask(e, HRC6000_RS_CC);	// at the next timeslot interrupt: no busy wait here (gotchas 1.7)
 	}
 	if (e->cc_matches >= CC_HOLD_MATCHES && !e->dev->chip->cc_any_rx) {
 		e->cc_held = true;
@@ -982,8 +989,7 @@ static void cc_tick_follow(hrc6000_dmr_t *e, uint8_t ph)
 	e->cc_tick_n[0] = e->cc_tick_n[1] = 0;
 	e->cc_cur = cc;
 	cc_write(e, cc);
-	e->restart_pending = true;	// later in this timeslot interrupt (the idle branch), after the 0x1F write
-	e->restart_why = HRC6000_RS_CC;
+	restart_ask(e, HRC6000_RS_CC);	// later in this timeslot interrupt (the idle branch), after the 0x1F write
 }
 
 // Raw evidence for the bench, before anything is dropped: status class and type, sync type, report timing
@@ -1628,6 +1634,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 	uint32_t dt = t - e->t_tick;
 	uint32_t dms = dt / 1000u;
 	rx_evidence(e, r51, r5f, dt);
+	e->report_any_tick = e->tick;
 	e->st.last_report_ms = (uint8_t)(at_tick || dms > 255u ? 255u : dms);
 	bool in_step = !at_tick && e->timing && dt >= IN_STEP_MIN_US && dt <= IN_STEP_MAX_US;
 	// Within the slot it belongs to, early or late: good enough to name the slot (in_step is only the chip's normal
@@ -1656,8 +1663,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		e->st.rx_out_of_step++;
 		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5)
 		if (!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) {
-			e->restart_pending = true;
-			e->restart_why = HRC6000_RS_OOS;
+			restart_ask(e, HRC6000_RS_OOS);
 			e->out_of_step_run = 0;
 		}
 	} else if (in_step) {
@@ -2204,10 +2210,12 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 		} else if (e->rx_any && quiet > RX_LOST_TICKS) {
 			do_restart(e, HRC6000_RS_LOST);		// a reception is over (5.5)
 			e->idle_restarted = true;
-		} else if (!e->rx_any && !e->idle_restarted && quiet > RX_IDLE_TICKS) {
+		} else if (!e->rx_any && !e->idle_restarted && quiet > RX_IDLE_TICKS &&
+			   e->tick - e->report_any_tick > RX_IDLE_TICKS) {
 			// Once per quiet period, not every 600 ms: a restart drops the sync, and one landing in a call's
 			// header phase cost the headers (bench 2026-10-09: 43 restarts in 21 s, no header taken). A chip that
-			// locked to noise is caught by the out-of-step rule instead
+			// locked to noise is caught by the out-of-step rule instead. Not while the chip reports anything, taken or
+			// not: a scan stop or a wake hearing a sender is left to acquire it
 			do_restart(e, HRC6000_RS_IDLE);
 			e->idle_restarted = true;
 		} else {
