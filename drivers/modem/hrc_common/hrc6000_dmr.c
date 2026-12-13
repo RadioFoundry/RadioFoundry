@@ -86,6 +86,7 @@
 #define HOLD_REPORT_US		8000u	// a slot's report comes this long after the tick that ends it, if at all
 #define RX_LOST_TICKS		13u	// a reception is over (390 ms)
 #define RX_IDLE_TICKS		20u	// nothing taken while idle: restart the receiver
+#define RX_IDLE_HEARD_TICKS	40u	// ... put off while the chip reports anything, at most this long (past a scan probe)
 #define RX_RESUME_TICKS		50u	// a call with no terminator can come back this long after its voice (1.5 s, 5.6)
 #define CC_MATCH_US		200000u
 #define CC_SET_MATCHES		2u
@@ -496,11 +497,11 @@ static void forget_slots(hrc6000_dmr_t *e)
 	e->cach_seen = false;
 }
 
-// A restart at the next timeslot interrupt. A requested one (RS_CMD) already pending keeps its reason: the engine's own
-// rules (color code follow, out of step) ask in the same slot only for what that restart does anyway
+// A restart at the next timeslot interrupt. One already pending keeps its reason (a requested one, or the color code
+// follow that rewrote 0x1F): a later ask in the same slot only asks for what that restart does anyway
 static void restart_ask(hrc6000_dmr_t *e, uint8_t why)
 {
-	if (!e->restart_pending || e->restart_why != HRC6000_RS_CMD) {
+	if (!e->restart_pending) {
 		e->restart_why = why;
 	}
 	e->restart_pending = true;
@@ -2211,11 +2212,12 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 			do_restart(e, HRC6000_RS_LOST);		// a reception is over (5.5)
 			e->idle_restarted = true;
 		} else if (!e->rx_any && !e->idle_restarted && quiet > RX_IDLE_TICKS &&
-			   e->tick - e->report_any_tick > RX_IDLE_TICKS) {
+			   (e->tick - e->report_any_tick > RX_IDLE_TICKS || quiet > RX_IDLE_HEARD_TICKS)) {
 			// Once per quiet period, not every 600 ms: a restart drops the sync, and one landing in a call's
 			// header phase cost the headers (bench 2026-10-09: 43 restarts in 21 s, no header taken). A chip that
-			// locked to noise is caught by the out-of-step rule instead. Not while the chip reports anything, taken or
-			// not: a scan stop or a wake hearing a sender is left to acquire it
+			// locked to noise is caught by the out-of-step rule instead. Put off while the chip reports anything, taken
+			// or not, so a scan stop or a wake hearing a sender is left to acquire it; not for good, since a chip on
+			// junk timing (the HR_C5000 has no out-of-step rule) reports junk
 			do_restart(e, HRC6000_RS_IDLE);
 			e->idle_restarted = true;
 		} else {
@@ -2388,6 +2390,7 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->cc_matches = 0;
 	e->heard_any = false;
 	e->idle_restarted = false;
+	e->report_any_tick = 0;	// from before the tick restarted
 	e->tx_hold = false;
 	memset(e->vs, 0, sizeof(e->vs));
 	memset(e->held, 0, sizeof(e->held));

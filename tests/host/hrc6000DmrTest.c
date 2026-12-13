@@ -2446,13 +2446,18 @@ static void test_idle_restart_scan_wake(void)
 		}
 	}
 	CHECK(eng.st.rs_why[HRC6000_RS_IDLE] == 0);
-	hrc6000_dmr_rx_restart(&eng);			// a probe: reverse channel reports only, nothing taken
-	for (int k = 0; k < 40; k++) {
+	hrc6000_dmr_rx_restart(&eng);			// a 700 ms probe: reverse channel reports only, nothing taken
+	for (int k = 0; k < 24; k++) {
 		ts_at(t += 30000);
 		report_at(t + 3000, 0x03, 0x20, 0x00);
 	}
 	CHECK(!eng.rx_any && eng.st.rs_why[HRC6000_RS_IDLE] == 0);
-	for (int k = 0; k < 40; k++) {			// ... the sender gone, the chip's timing left: one idle restart
+	for (int k = 0; k < 40; k++) {			// ... junk reports go on (a chip on junk timing): one restart, by 1.2 s
+		ts_at(t += 30000);
+		report_at(t + 3000, 0x03, 0x20, 0x00);
+	}
+	CHECK(eng.st.rs_why[HRC6000_RS_IDLE] == 1);
+	for (int k = 0; k < 60; k++) {			// ... the sender gone: none more
 		ts_at(t += 30000);
 	}
 	CHECK(eng.st.rs_why[HRC6000_RS_IDLE] == 1);
