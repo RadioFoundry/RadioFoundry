@@ -349,7 +349,8 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   differs there is handed over with the next voice burst). Only a voice LC (FLCO 0 or 3) ends that look. A talker
   alias or GPS block handed over first, such as one an unchanged page 2 gives at F in a call that sends one in every
   other superframe, leaves the LC kept from the post-access read in place, and the driver hands that LC over with the
-  next voice burst (issue 1759: a digital monitor slot change on the HR_C6000 was never joined again).
+  next voice burst. A voice LC read while only such a block is kept takes its place (issue 1759: a digital monitor
+  slot change on the HR_C6000 was never joined again).
 - **Page 2 isn't per slot.** With a call on each slot it holds what the chip assembled last, of either call, so at
   one call's F it can hold the other's. The driver keeps each slot's call LC (a voice LC, FLCO 0 or 3, from its
   header or terminator, or the embedded LC it handed over) and checks each embedded LC it would hand over for a burst

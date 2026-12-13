@@ -33,6 +33,7 @@ A call to a group the channel doesn't listen to is heard but never played: no vo
 import contextlib
 import json
 import time
+import warnings
 
 import pytest
 
@@ -349,7 +350,9 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
                         bench.listen_result(job, timeout=10)
                         if attempt == SETUP_TRIES - 1:
                             raise
-                        print(f"setup: the radio didn't report the outbound within {LEAD_S - 1.0:.0f} s; again")
+                        # In the run's summary: a radio that often misses the outbound is a finding of its own
+                        warnings.warn(f"setup: the radio didn't report the outbound within {LEAD_S - 1.0:.0f} s; "
+                                      f"the bench job sent again (try {attempt + 2})")
                         time.sleep(2.0)
                 if leave:
                     leave(radio)

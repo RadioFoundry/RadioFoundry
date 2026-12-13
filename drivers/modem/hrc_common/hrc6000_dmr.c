@@ -1126,6 +1126,21 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 	e->heard_any = true;
 }
 
+// Group or unit voice channel user (FLCO 0 or 3): a call's LC, not an alias or GPS block (the core's dmr_lc_is_voice;
+// the driver doesn't include core headers)
+static bool lc_is_voice(const uint8_t lc[9])
+{
+	uint8_t flco = lc[0] & 0x3Fu;
+	return flco == 0x00u || flco == 0x03u;
+}
+
+// Room in the kept LC for lc: nothing kept yet, or a voice LC where only a talker alias or GPS block is kept (the call's
+// LC must not wait behind one)
+static bool keep_room(const hrc6000_dmr_t *e, const uint8_t lc[9])
+{
+	return !e->lc_kept || (lc_is_voice(lc) && !lc_is_voice(e->lc_keep));
+}
+
 // Page 2 outside a voice burst's own report (F's repeat, the post-access interrupt): an LC that differs from the
 // capture is kept for the next voice burst taken
 static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32_t *counter)
@@ -1135,7 +1150,7 @@ static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32
 	}
 	bool changed = memcmp(lc, e->stale_lc, 9) != 0;
 	bool keep = changed && !e->f_crc_bad;
-	if (keep && !e->lc_kept) {
+	if (keep && keep_room(e, lc)) {
 		memcpy(e->lc_keep, lc, sizeof(e->lc_keep));
 		e->lc_kept = true;
 		(*counter)++;
@@ -1202,14 +1217,6 @@ static void reception_forget(hrc6000_dmr_t *e, bool carry)
 	e->resume_reads = 0;
 	e->lc_given = false;
 	e->lc_kept = false;
-}
-
-// Group or unit voice channel user (FLCO 0 or 3): a call's LC, not an alias or GPS block (the core's dmr_lc_is_voice;
-// the driver doesn't include core headers)
-static bool lc_is_voice(const uint8_t lc[9])
-{
-	uint8_t flco = lc[0] & 0x3Fu;
-	return flco == 0x00u || flco == 0x03u;
 }
 
 // at_f: the read at this slot's F (once per superframe)
@@ -1321,7 +1328,7 @@ static void lc_post_access(hrc6000_dmr_t *e)
 		memcpy(e->pa_lc, lc, sizeof(e->pa_lc));
 		return;
 	}
-	if (resumed && !e->lc_given && !e->lc_kept) {
+	if (resumed && !e->lc_given && keep_room(e, lc)) {
 		memcpy(e->lc_keep, lc, sizeof(e->lc_keep));
 		e->lc_kept = true;
 		e->st.lc_resumed++;
@@ -1453,7 +1460,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_f_crc += res == 'c';
 				lc_note(e, 'F', res, lc_src(b->lc));
 			}
-		} else if (s->voice_index == 0 && looking && !e->lc_kept) {
+		} else if (s->voice_index == 0 && looking && (!e->lc_kept || !lc_is_voice(e->lc_keep))) {
 			// No LC yet: the last superframe's may have reached page 2 only after its F was read. Unchanged, it is
 			// this call's own once a whole superframe of this reception closed with a good F: the same talker
 			// again (HIL 2026-11-14: held back to the second F, a late entry played 8 bursts instead of 12)
@@ -1478,8 +1485,8 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			}
 		}
 		// Only the call's own LC ends the look: a talker alias or GPS block left in page 2 (a call that sends one in
-		// every other superframe) handed over as unchanged would else drop the LC kept from the post-access read, and
-		// the call would never be joined (issue 1759, digital monitor slot change on the HR_C6000)
+		// every other superframe) handed over as unchanged would otherwise drop the LC kept from the post-access read,
+		// and the call would never be joined (issue 1759, digital monitor slot change on the HR_C6000)
 		if (b->lc_valid && lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;

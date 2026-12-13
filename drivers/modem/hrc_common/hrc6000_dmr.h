@@ -287,7 +287,7 @@ typedef struct {
 	uint8_t voice_since_start;	// voice bursts since the reception started (stale LC rule)
 	uint8_t vss_carry;	// voice_since_start of a reception a change ended mid-call, for the next one
 	uint32_t cap_tick;	// tick of the capture
-	bool lc_given;		// this reception's LC was handed over (a header, a valid embedded LC)
+	bool lc_given;		// this reception's LC was handed over (a header, a valid embedded voice LC)
 	bool lc_kept;		// lc_keep holds an LC seen outside a voice report, for the next voice burst taken
 	uint8_t lc_keep[9];
 	bool f_crc_bad;		// the last F taken flagged a CRC error (its LC isn't taken at the next A either)
