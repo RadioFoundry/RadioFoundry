@@ -50,7 +50,7 @@
 enum {
 	BT01_ID_OPEN = 0x01, BT01_ID_ACK = 0x03, BT01_ID_BLOCK = 0x04, BT01_ID_SET = 0x08, BT01_ID_CHSET = 0x2F,
 	BT01_ID_KEYS = 0x56, BT01_ID_ACTION = 0x57, BT01_ID_STATUS = 0x5A, BT01_ID_SCREEN = 0x5C,
-	BT01_ID_SPK = 0x5B, BT01_ID_CALL = 0x5E, BT01_ID_LEAVE = 0x62, BT01_ID_CHECK_END = 0x64,
+	BT01_ID_SPK = 0x5B, BT01_ID_CALL = 0x5E, BT01_ID_LEAVE = 0x62, BT01_ID_POWER = 0x63, BT01_ID_CHECK_END = 0x64,
 };
 
 // Pushes the radio owes (bt01_t.due)
@@ -61,6 +61,7 @@ enum {
 #define BT01_P_ZONE	0x10u	// blocks 0x29 and 0x26 (pages 0-2): the zone's name and channels
 #define BT01_P_CHANNEL	0x20u	// blocks 0x2C and 0x50: the channel record and its place in the zone
 #define BT01_P_SPK	0x40u	// 5B: the microphone's speaker amplifier on or off (bt01_t.spk), ahead of the others
+#define BT01_P_POWER	0x80u	// 63 01: the radio is turning off, the microphone too (ahead of everything)
 
 // What a request asks of the radio, for the core (bt01_t.act): the microphone's own menu changed a setting, or ran an
 // action. Keys and PTT come through bt01_t.key and .ptt
@@ -172,6 +173,10 @@ static inline uint8_t bt01_setting(const bt01_act_t *a, uint8_t *value, uint8_t 
 		*value = a->p1 < size ? a->p1 : a->p2 != 0u ? 0u : (uint8_t)(size - 1u);
 		return HAL_BT_MIC_SET_CHANNEL;
 	}
+	if (a->id == BT01_ID_POWER) {
+		*value = a->p1;
+		return HAL_BT_MIC_POWER_OFF;
+	}
 	if (a->id != BT01_ID_SET)
 		return HAL_BT_MIC_SET_NONE;
 	*value = a->p1;		// id 8 is selector, value
@@ -230,6 +235,11 @@ static inline void bt01_payload(bt01_t *m, const uint8_t *p, uint16_t kept, uint
 			bt01_take_act(m, id, p, kept);
 		} else if (id == BT01_ID_CHECK_END) {
 			m->checked = true;
+		} else if (id == BT01_ID_POWER && kept > 1u && p[1] != 0u) {
+			// 63 01: it is turning off (a stock BT01 sends it with Shut Rf Syn on, then waits 300 ms)
+			const bt01_act_t off = { BT01_ID_POWER, 0, p[1], 0 };
+			m->act = off;
+			m->acts++;
 		}
 		bt01_answer(m, id, 0);	// every other request: taken
 	}
@@ -309,6 +319,14 @@ static inline void bt01_speaker(bt01_t *m, bool on)
 		if (m->linked) {
 			m->due |= BT01_P_SPK;
 		}
+	}
+}
+
+// The radio is turning off: the microphone is told to turn off too (63 01), before anything else owed
+static inline void bt01_power_off(bt01_t *m)
+{
+	if (m->linked) {
+		m->due |= BT01_P_POWER;
 	}
 }
 
@@ -709,6 +727,11 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 		page = m->page;
 		arg = m->arg;
 		m->block = BT01_NO_BLOCK;
+	} else if (m->linked && (m->due & BT01_P_POWER) != 0u) {
+		m->due = (uint8_t)(m->due & ~BT01_P_POWER);
+		out[0] = BT01_ID_POWER;
+		out[1] = 1u;
+		n = 2;
 	} else if (m->linked && (m->due & BT01_P_SPK) != 0u) {
 		m->due = (uint8_t)(m->due & ~BT01_P_SPK);
 		out[0] = BT01_ID_SPK;

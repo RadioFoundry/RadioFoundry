@@ -562,6 +562,13 @@ static void hal_mic_fix(const hal_bt_mic_fix_t *f)
 	unlock();
 }
 
+static void hal_mic_off(void)
+{
+	lock();
+	bt_spkmic_off();
+	unlock();
+}
+
 #if CONFIG_BT01_RF
 static void hal_mic_rf_frame(const uint8_t *f, uint16_t n)
 {
@@ -858,6 +865,7 @@ const hal_bt_t bt_dev_hal = {
 	.mic_setting = hal_mic_setting,
 	.mic_zone = hal_mic_zone,
 	.mic_fix = hal_mic_fix,
+	.mic_off = hal_mic_off,
 #if CONFIG_BT01_RF
 	.mic_rf_frame = hal_mic_rf_frame,
 	.mic_rf_take = hal_mic_rf_take,

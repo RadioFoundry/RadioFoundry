@@ -90,6 +90,11 @@ void bt_tick(void);
 // From the UI task, each pass: what a linked speaker microphone shows (hal_bt_mic_view_t), from the radio's view
 // brightness: the radio's, percent. Returns the brightness the microphone's menu set, percent; 0 none
 uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness);
+// Settings > Connections > Bluetooth > Mic powers radio: a linked speaker microphone that turns off turns the radio
+// off (true once it asked: the start-up task powers off), and the radio turning off tells it (bt_mic_power_off,
+// from the power-off path, before the supply goes)
+bool bt_mic_power_off_due(void);
+void bt_mic_power_off(void);
 #if CONFIG_BT01_RF
 // A microphone running RadioFoundry's mic firmware (hal_bt_t.mic_rf_frame, mic_rf_take): a frame for it, and what it
 // asked, 0 none. From the UI task

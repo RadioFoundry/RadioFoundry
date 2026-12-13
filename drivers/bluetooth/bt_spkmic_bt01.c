@@ -132,6 +132,11 @@ void bt_spkmic_zone(uint8_t index, const char *name, uint8_t size)
 	zone.index = index;
 }
 
+void bt_spkmic_off(void)
+{
+	bt01_power_off(&mic);
+}
+
 void bt_spkmic_audio(uint8_t route)
 {
 	bt01_speaker(&mic, route == BT_ROUTE_RX);

@@ -566,6 +566,33 @@ static void test_cable(void)
 	CHECK(bt01_cable_head(h, 172) == 15 && memcmp(h, "+ADATA:00,172\r\n", 15) == 0);
 }
 
+// Turning off together (Mic powers radio): the microphone's 63 01 asks the core, the radio's own goes ahead of the rest
+static void test_power(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	set_view();
+	bt01_power_off(&m);			// not linked: nothing
+	CHECK(next(&m, 0) == 0);
+	pl(&m, open_pl, sizeof(open_pl));
+	pl(&m, check_end, sizeof(check_end));
+	m.ack_due = false;
+	static const uint8_t off[] = { 0x63, 0x01 };
+	pl(&m, off, sizeof(off));
+	CHECK(is_ack(&m, 0x63, 0));
+	uint8_t value = 0;
+	CHECK(bt01_setting(&m.act, &value, view.zone_size) == HAL_BT_MIC_POWER_OFF && value == 1u);
+	m.acts = 0;
+	static const uint8_t not_off[] = { 0x63, 0x00 };
+	pl(&m, not_off, sizeof(not_off));
+	CHECK(m.acts == 0 && is_ack(&m, 0x63, 0));
+	bt01_changed(&m, BT01_P_ZONE);
+	bt01_speaker(&m, true);
+	bt01_power_off(&m);
+	CHECK(next(&m, 5000) == 3 && out[0] == 0x63 && out[1] == 1 && out[2] == 0x64);
+	CHECK(next(&m, 5000) == 3 && out[0] == 0x5B);	// then the rest, as before
+}
+
 int main(void)
 {
 	test_session();
@@ -576,6 +603,7 @@ int main(void)
 	test_fm_call();
 	test_gps();
 	test_speaker();
+	test_power();
 	test_cable();
 	if (failures) {
 		printf("# bt01Test FAILED (%d)\n", failures);

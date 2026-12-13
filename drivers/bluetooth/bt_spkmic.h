@@ -33,6 +33,8 @@ uint8_t bt_spkmic_key(void);
 void bt_spkmic_view(const hal_bt_mic_view_t *v);
 uint8_t bt_spkmic_setting(uint8_t *value);
 void bt_spkmic_zone(uint8_t index, const char *name, uint8_t size);
+// The radio is turning off: a linked microphone is told to turn off too (hal_bt_t.mic_off)
+void bt_spkmic_off(void);
 // The hands-free path changed (bt_dev.h BT_ROUTE_*): received audio to the microphone or not
 void bt_spkmic_audio(uint8_t route);
 // hal_bt_t.mic_fix, from the core's task

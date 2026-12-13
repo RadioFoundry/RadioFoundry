@@ -89,6 +89,7 @@ typedef struct {
 	bool ptt_toggle;		// a PTT button press toggles transmit, else transmit while held
 	bool local_speaker;		// the radio's speaker plays too while a headset is linked
 	bool host_link;			// the host link may run over a serial data link (CONFIG_BT_HOSTLINK)
+	bool mic_power;			// a speaker microphone and the radio turn off together (CONFIG_BT01)
 	uint8_t mic_gain, spk_gain;	// 0..HAL_BT_GAIN_LEVELS - 1
 	bool has_paired;		// the paired list holds a device: a module that reconnects at start-up tries
 } hal_bt_config_t;
@@ -134,8 +135,12 @@ typedef struct {
 } hal_bt_mic_fix_t;
 
 // A setting the speaker microphone's own menu changed (hal_bt_t.mic_setting). CHANNEL: a position in the zone, 0-based.
-// ASK_ZONE: its zone list wants another zone (value its index): the core answers with hal_bt_t.mic_zone
-enum { HAL_BT_MIC_SET_NONE, HAL_BT_MIC_SET_BACKLIGHT, HAL_BT_MIC_SET_ZONE, HAL_BT_MIC_SET_CHANNEL, HAL_BT_MIC_ASK_ZONE };
+// ASK_ZONE: its zone list wants another zone (value its index): the core answers with hal_bt_t.mic_zone.
+// POWER_OFF: the microphone is turning off (value non-zero): the radio follows if the user asked (hal_bt_config_t)
+enum {
+	HAL_BT_MIC_SET_NONE, HAL_BT_MIC_SET_BACKLIGHT, HAL_BT_MIC_SET_ZONE, HAL_BT_MIC_SET_CHANNEL, HAL_BT_MIC_ASK_ZONE,
+	HAL_BT_MIC_POWER_OFF,
+};
 
 typedef struct {
 	void (*status)(hal_bt_status_t *st);
@@ -173,6 +178,8 @@ typedef struct {
 	// The position and time a linked speaker microphone's clock and GPS page show (CONFIG_BT01; NULL none), once a
 	// second from the core's task: copied at once
 	void (*mic_fix)(const hal_bt_mic_fix_t *f);
+	// The radio is turning off (CONFIG_BT01; NULL none): a linked speaker microphone is told to turn off too
+	void (*mic_off)(void);
 	// A microphone running RadioFoundry's mic firmware (CONFIG_BT01_RF, drivers/accessory/bt01_rf.h; NULL none): a frame
 	// for it, from the core's task (the latest wins until it goes, BT01_RF_INFO_LEN bytes); and what it asked the radio,
 	// taken once (bt01_rf.h's request word, *arg its value; 0 none)

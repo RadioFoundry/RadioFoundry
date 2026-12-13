@@ -448,7 +448,8 @@ void bt_apply(void)
 	uint8_t f = SETTINGS_FIELD(bt_flags);
 	hal_bt_peer_t p;
 	hal_bt_config_t c = {
-		.on = SETTINGS_FIELD(bt_off) == 0,
+		.on = (SETTINGS_FIELD(bt_off) & SETTINGS_BT_OFF) == 0,
+		.mic_power = CONFIG_BT01 && (SETTINGS_FIELD(bt_off) & SETTINGS_BT_MIC_POWER) != 0,
 		.ptt_toggle = (f & BT_FLAG_PTT_TOGGLE) != 0,
 		.local_speaker = (f & BT_FLAG_LOCAL_SPK) != 0,
 		.host_link = CONFIG_BT_HOSTLINK && host_link,
@@ -592,6 +593,25 @@ static void auto_step(void)
 }
 
 #if CONFIG_BT01
+static volatile bool mic_off_due;	// the microphone turned off, and the user asked the radio to follow
+
+static bool mic_power(void)
+{
+	return (SETTINGS_FIELD(bt_off) & SETTINGS_BT_MIC_POWER) != 0;
+}
+
+bool bt_mic_power_off_due(void)
+{
+	return mic_off_due;
+}
+
+void bt_mic_power_off(void)
+{
+	if (mic_power() && board.bt != NULL && board.bt->mic_off != NULL) {
+		board.bt->mic_off();
+	}
+}
+
 // The microphone's backlight levels as the radio's brightness, percent
 static const uint8_t mic_backlight_pct[HAL_BT_MIC_LEVELS] = { 10, 30, 50, 80, 100 };
 
@@ -650,6 +670,8 @@ uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 		radio_req_zone(value);	// the view shows the new zone once the radio took it
 	} else if (set == HAL_BT_MIC_ASK_ZONE && board.bt->mic_zone != NULL) {
 		mic_zone(value);
+	} else if (set == HAL_BT_MIC_POWER_OFF && value != 0u && mic_power()) {
+		mic_off_due = true;	// the start-up task powers off (app.c)
 	} else if (set == HAL_BT_MIC_SET_CHANNEL && value < v->zone_size) {
 		if (v->vfo) {
 			radio_req_vfo(false);	// the microphone steps the zone's channels only
