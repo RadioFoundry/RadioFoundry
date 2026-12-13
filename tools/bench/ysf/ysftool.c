@@ -64,9 +64,11 @@ static uint8_t *read_syms(const char *path, int unpacked, size_t *nsyms)
 	return s;
 }
 
+#define VW_PITCH_CODES	208	// full-rate pitch codes 0..207 (TIA-102.BABA): a decoder conceals a frame with any other
+
 static ysf_call_rx_t g_call;
 static air_framer_t g_fr;
-static uint32_t g_voice_out, g_vw_out;
+static uint32_t g_voice_out, g_vw_out, g_vw_bad_pitch;
 
 static void call_json(const char *ev, const ysf_call_t *c)
 {
@@ -85,10 +87,14 @@ static void on_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
 }
 static void on_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx)
 {
-	(void)v;
+	// the pitch code: the first byte's top six bits, then bits 85 and 86 (core/mbe/imbe_dec.c); 216..219 is silence
+	int b0 = (v[0] & 0xFC) | ((v[10] >> 1) & 3);
+
 	(void)errs;
 	(void)ctx;
 	g_vw_out++;
+	if (b0 >= VW_PITCH_CODES && (b0 < 216 || b0 > 219))
+		g_vw_bad_pitch++;
 }
 static void on_end(void *ctx) { (void)ctx; printf("{\"ev\":\"call_end\"}\n"); }
 
@@ -129,9 +135,10 @@ static int cmd_decode(const char *in, int unpacked)
 
 	printf("{\"ev\":\"stats\",\"syms\":%zu,\"framer\":{\"syncs\":%u,\"frames\":%u},\"call\":{\"calls\":%u,"
 	       "\"frames\":%u,\"fich_fail\":%u,\"csd_fail\":%u,\"dch_fail\":%u,\"voice\":%u,\"fec_bits\":%u,"
-	       "\"vch_fixed\":%u,\"vw\":%u,\"vw_bits\":%u,\"data_frames\":%u},\"voice_out\":%u,\"vw_out\":%u}\n", n, g_fr.stats.syncs, g_fr.stats.frames,
+	       "\"vch_fixed\":%u,\"vw\":%u,\"vw_bits\":%u,\"data_frames\":%u},\"voice_out\":%u,\"vw_out\":%u,"
+	       "\"vw_bad_pitch\":%u}\n", n, g_fr.stats.syncs, g_fr.stats.frames,
 	       st->calls, st->frames, st->fich_fail, st->csd_fail, st->dch_fail, st->voice, st->fec_bits, st->vch_fixed,
-	       st->vw, st->vw_bits, st->data_frames, g_voice_out, g_vw_out);
+	       st->vw, st->vw_bits, st->data_frames, g_voice_out, g_vw_out, g_vw_bad_pitch);
 	free(s);
 	return 0;
 }
@@ -154,7 +161,6 @@ static void put_syms(FILE *f, const uint8_t *syms, uint16_t first, uint16_t n, s
 
 // Voice frame made of a made-up pattern: a valid AMBE+2 frame (its parameters through the codec's own code) for DN and
 // V/D mode 1, so the receiver's FEC sees a clean frame; 88 bits as they come for VW, but for the pitch code
-#define VW_PITCH_CODES	208	// full-rate pitch codes 0..207 (TIA-102.BABA): a decoder conceals a frame with another
 static void made_up(int made, int vw, uint8_t *v)
 {
 	if (vw) {
