@@ -24,8 +24,23 @@ for the host) decodes the symbols. Pass criteria:
 - voice frames handed on; at most MAX_FICH_FAIL FICH failures;
 - on the radio: ysf.tx_calls one more, no ysf.tx_underruns.
 Skipped where the radio's air interface can't transmit YSF (`ysf.fit` without TX) or the radio has no callsign
-(`ysf.callsign` empty: PTT is refused, ysf.md 5.2).
+(`ysf.callsign` empty: PTT is refused, ysf.md 5.2). Parametrized by what PTT sends: [dn] DN (DT 2), [vw] VW (DT 3,
+ysf.md 5.5: the full-rate vocoder encodes the mic; `ysf.vw_tx_encoded` grows, no `ysf.vw_tx_dropped`).
+
+test_ysf_tx_position (opt-in as test_ysf_tx_off_air): the position source set to the computer, Send in YSF calls on
+and no ambiguity (put back afterwards), the radio given a fix over the debug link's NMEA (the host half of the position
+service), then a DN over: the bench's decode must show the call's position (DCH FN 6 and 7, ysf.md 4.2) within
+POS_TOL degrees of the fix. Skipped in a build without the host half (`pos.host_built=0`).
+
+test_ysf_rx_from_bench[dn|vw|vd1|dn_pos] (opt-in: --allow-rf --allow-service-stop --ysf-mhz MHz --callsign CALL; the
+bench transmits, the radio only receives): the VFO on --ysf-mhz in YSF hearing every DG-ID while the bench plays one
+call ysftool.py gen writes from the firmware's own code: --callsign as the caller, DG-ID TEST_DGID, RX_VOICE_FRAMES
+voice frames. [dn] DN, [vw] VW, [vd1] V/D mode 1 (received only, ysf.md 3.6), [dn_pos] DN with the position POS.
+The radio must count one call from the callsign with that DG-ID, play it, and take the voice frames on its path
+(DN and V/D mode 1: the DMR side's, `ysf.voice`; VW: the full-rate one, `ysf.vw`) with no bad frames, and with
+[dn_pos] show the position (`ysf.gps_lat`, `ysf.gps_lon`).
 """
+import contextlib
 import os
 import tempfile
 import json
@@ -45,6 +60,15 @@ TEST_DGID = 23
 YSF_SYNC = "D471C9634D"     # the frame sync, 20 symbols (ysf.md 2)
 SYNC_LEN = 20
 BAUD, DEV_HZ = 4800, 2700   # ysf_air_mode: 4800 symbols/s, outer deviation
+FSK4_HEX_MAX = 8192         # symbols the bench takes in the request itself (fsk4_bench.py)
+RX_VOICE_FRAMES = 40        # a call the bench plays: 8 communications frames
+RX_POS_FRAMES = 70          # ... with a position: FN 0 to 7, then 0 to 5, so the position (FN 6 and 7) shows for 600 ms
+                            # before the call ends, and the call (17 frames with preamble, header and terminator) still
+                            # fits FSK4_HEX_MAX
+RX_LATE = 10                # voice frames of the call's start a receiver may miss while its sync settles
+POS = (33.7490, -84.3880)   # the bench caller's position (a test value)
+POS_TOL = 1e-4              # degrees: the position message carries 1e-7 degree less its own rounding (ysf-app.md 3)
+TX_KINDS = {"dn": 2, "vw": 3}   # what PTT sends -> its DT
 
 
 def ysf_view(radio):
@@ -193,7 +217,99 @@ def ysf_decode(job, done=None):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.needs_switch("VFO")
-def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig):
+@pytest.mark.parametrize("kind", list(TX_KINDS))
+def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig, kind):
+    lines, stats, v0, grew = tx_over(radio, sdr_bench, pytestconfig, vw=kind == "vw")
+    calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
+    assert sum(1 for x in lines if x["ev"] == "call_start") == 1, f"not one call: {calls}"
+    last = calls[-1]
+    assert last["src"] == v0.get("ysf.callsign") and last["src_id"] == v0.get("ysf.rid"), last
+    assert last["dgid"] == TEST_DGID and last["dt"] == TX_KINDS[kind], last
+    want = int(PTT_S * 1000 / FRAME_MS) - MISSING_FRAMES
+    assert stats["call"]["frames"] >= want, f"{stats['call']['frames']} frames, want {want} or more"
+    if kind == "vw":
+        assert stats["vw_out"] > 0, "no VW voice frames handed on"
+        assert grew["vw_tx_encoded"] > 0 and grew["vw_tx_dropped"] == 0, grew
+    else:
+        assert stats["voice_out"] > 0, "no voice frames handed on"
+    assert stats["call"]["fich_fail"] <= MAX_FICH_FAIL, stats
+    assert grew["tx_calls"] == 1 and grew["tx_underruns"] == 0, grew
+
+
+@pytest.mark.feature("ysf")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO")
+def test_ysf_tx_position(radio, sdr_bench, pytestconfig):
+    import rfoundry_gps
+    from rfoundry_debug import APRS_POS_SRCS
+    fix = {"lat": POS[0] + 0.01, "lon": POS[1] - 0.01, "alt_m": 300.0, "sats": 8, "hdop": 0.9}
+    if radio.view(["aprs"]).get("pos.host_built") != "1":
+        skip("not_built", "the radio takes no position from the computer (CONFIG_POSITION_HOST)")
+    s0 = radio.view(["aprs_set"])
+
+    def give_fix():
+        fix["utc"] = int(time.strftime("%H%M%S", time.gmtime()))
+        for s in rfoundry_gps.fix_to_nmea(fix).splitlines():
+            radio.link.aprs_nmea(s.strip())
+        radio.wait_for(lambda x: x.get("pos.src") == "host" and x.get("ysf.run.tx_gps") == "1", 4.0,
+                       sections=("aprs", "ysf"), what="the computer's position going out with the next DN call")
+
+    # Auto would send a GPS fix or the saved position ahead of the computer's, and an ambiguity would blur it
+    L = radio.link
+    try:
+        L.aprs_set("pos_src", APRS_POS_SRCS["host"])
+        L.aprs_set("ambiguity", 0)
+        L.aprs_set("ysf_gps", 1)
+        lines, stats, v0, grew = tx_over(radio, sdr_bench, pytestconfig, vw=False, before=give_fix)
+    finally:
+        L.aprs_set("ysf_gps", as_int(s0.get("set.ysf_gps")) or 0)
+        L.aprs_set("ambiguity", as_int(s0.get("set.pos_ambiguity")) or 0)
+        L.aprs_set("pos_src", as_int(s0.get("set.aprs_pos_src")) or 0)
+    calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
+    print(f"position sent: {fix['lat']:.5f} {fix['lon']:.5f}; heard: "
+          f"{[(x['lat'], x['lon']) for x in calls if x['pos']][-1:]}")
+    pos = [x for x in calls if x["pos"]]
+    assert pos, f"no position in the call: {calls[-1:] or stats}"
+    assert abs(pos[-1]["lat"] - fix["lat"]) < POS_TOL and abs(pos[-1]["lon"] - fix["lon"]) < POS_TOL, pos[-1]
+    assert grew["tx_calls"] == 1, grew
+
+
+@contextlib.contextmanager
+def ysf_on_vfo(radio, v, hz, tx_dgid, rx_dgid, vw=False):
+    """The VFO on hz in YSF, sending DG-ID tx_dgid (VW when vw, else DN) and hearing rx_dgid; yields the view (core,
+    ysf, ysf_rx) once that runs. v: ysf_view's, whose settings are put back afterwards. VW asked of a radio whose
+    vocoder lends no memory for it skips (ysf.md 5.5)"""
+    old = settings_of(v)
+    want = {"mode": "ysf", "ysf.on": "1", "ysf.run.tx_dgid": str(tx_dgid), "ysf.run.rx_dgid": str(rx_dgid),
+            "ysf.run.tx_vw": "1" if vw else "0"}
+    with radio.vfo_session():
+        L = radio.link
+        try:
+            L.vfo_set(hz)
+            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
+            L.ysf_settings(tx_dgid=tx_dgid, rx_dgid=rx_dgid, vw=vw)
+            if radio.core().get("mode") != "ysf":
+                L.dmr_fields(mode="ysf")
+            try:
+                v0 = radio.wait_for(lambda x: all(x.get(k) == w for k, w in want.items()), 3.0,
+                                    sections=("core", "ysf", "ysf_rx"), what="YSF on the VFO")
+            except AssertionError:
+                x = radio.view(["ysf"])
+                if vw and x.get("ysf.tx_vw") == "1" and x.get("ysf.run.tx_vw") == "0" and \
+                        x.get("ysf.run.tx_dgid") == str(tx_dgid):
+                    skip("no_hw", "the radio sends DN only: its vocoder lends no memory for VW (ysf.md 5.5)")
+                raise
+            yield v0
+        finally:
+            L.ysf_settings(**old)
+
+
+def tx_over(radio, sdr_bench, pytestconfig, vw, before=None):
+    """The VFO on --ysf-mhz in YSF at the lowest power sending DN (or VW) with DG-ID TEST_DGID, keyed for PTT_S while
+    the bench's 4FSK receiver slices it; before(), when given, runs once YSF runs, ahead of the PTT. Returns (ysftool's
+    lines for it, its stats line, the view before, the radio's counters' growth)"""
     mhz = rig(pytestconfig, "ysf-mhz")
     hz = round(mhz * 1e6)
     v = ysf_view(radio)
@@ -203,41 +319,102 @@ def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig):
         skip("state", "the radio has no YSF callsign: PTT is refused (ysf.md 5.2)")
     if not sdr_bench.can_fsk4_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
-    old = settings_of(v)
-    with radio.vfo_session():
-        L = radio.link
-        try:
-            L.vfo_set(hz)
-            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
-            L.ysf_settings(tx_dgid=TEST_DGID, rx_dgid=0)
-            if radio.core().get("mode") != "ysf":
-                L.dmr_fields(mode="ysf")
-            v0 = radio.wait_for(lambda x: x.get("mode") == "ysf" and x.get("ysf.on") == "1" and
-                                x.get("ysf.run.tx_dgid") == str(TEST_DGID), 3.0, sections=("core", "ysf"),
-                                what="YSF on the VFO")
-            assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
-            radio.lowest_power()
-            with sdr_bench.lease():
-                job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=BAUD, shape="rrc", sync=YSF_SYNC,
-                                              sync_len=SYNC_LEN, nominal_dev_hz=DEV_HZ)
-                time.sleep(0.5)
-                radio.ptt_for(PTT_S)
-                radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
-                done = job.wait(PTT_S + 20)
-            v1 = radio.view(["ysf"])
-        finally:
-            L.ysf_settings(**old)
-    grew = {k: (as_int(v1.get(f"ysf.{k}")) or 0) - (as_int(v0.get(f"ysf.{k}")) or 0) for k in ("tx_calls", "tx_underruns")}
+    with ysf_on_vfo(radio, v, hz, TEST_DGID, 0, vw) as v0:
+        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        radio.lowest_power()
+        if before is not None:
+            before()
+        v0.update(radio.view(["ysf", "ysf_rx"]))
+        with sdr_bench.lease():
+            job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=BAUD, shape="rrc", sync=YSF_SYNC,
+                                          sync_len=SYNC_LEN, nominal_dev_hz=DEV_HZ)
+            time.sleep(0.5)
+            radio.ptt_for(PTT_S)
+            radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
+            done = job.wait(PTT_S + 20)
+        v1 = radio.view(["ysf", "ysf_rx"])
+    grew = {k: (as_int(v1.get(f"ysf.{k}")) or 0) - (as_int(v0.get(f"ysf.{k}")) or 0)
+            for k in ("tx_calls", "tx_underruns", "vw_tx_encoded", "vw_tx_dropped")}
     lines = ysf_decode(job, done)
-    calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
     stats = next(x for x in lines if x["ev"] == "stats")
-    print(f"\nysf tx: radio {grew}; bench {done.get('summary')}; decoded {stats}")
-    assert sum(1 for x in lines if x["ev"] == "call_start") == 1, f"not one call: {calls}"
-    last = calls[-1]
-    assert last["src"] == v0.get("ysf.callsign") and last["src_id"] == v0.get("ysf.rid"), last
-    assert last["dgid"] == TEST_DGID and last["dt"] == 2, last      # DN voice (V/D mode 2)
-    want = int(PTT_S * 1000 / FRAME_MS) - MISSING_FRAMES
-    assert stats["call"]["frames"] >= want, f"{stats['call']['frames']} frames, want {want} or more"
-    assert stats["voice_out"] > 0, "no voice frames handed on"
-    assert stats["call"]["fich_fail"] <= MAX_FICH_FAIL, stats
-    assert grew["tx_calls"] == 1 and grew["tx_underruns"] == 0, grew
+    print(f"\nysf tx ({'VW' if vw else 'DN'}): radio {grew}; bench {done.get('summary')}; decoded {stats}")
+    return lines, stats, v0, grew
+
+
+# --- Receive, from the bench ---
+
+RX_KINDS = {"dn": ("dn", None), "vw": ("vw", None), "vd1": ("vd1", None), "dn_pos": ("dn", POS)}    # kind, position
+
+
+@pytest.mark.feature("ysf")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+@pytest.mark.parametrize("variant", list(RX_KINDS))
+def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
+    import ysftool
+    kind, pos = RX_KINDS[variant]
+    frames = RX_POS_FRAMES if pos else RX_VOICE_FRAMES
+    mhz = rig(pytestconfig, "ysf-mhz")
+    call = rig(pytestconfig, "callsign").upper()
+    hz = round(mhz * 1e6)
+    v = ysf_view(radio)
+    if (as_int(v.get("ysf.fit")) or 0) & AIR_FIT_RX == 0:
+        skip("no_hw", "the radio's air interface can't receive YSF")
+    with ysf_on_vfo(radio, v, hz, 0, 0) as v0:
+        with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
+            path = os.path.join(tmp, "call.dibits")
+            try:
+                ysftool.gen(path, call, TEST_DGID, frames, kind, pos)
+            except SystemExit as e:
+                pytest.fail(f"ysftool: {e}")
+            with open(path, "rb") as f:
+                data = f.read()
+            n = len(data) * 4
+            assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
+            tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / BAUD + 2, symbols=n, hex=data.hex(), shape="rrc",
+                                    baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064)
+            # The call's flags (played, VW) and the caller's position show while it is heard only: the last view
+            # during the call that has it. The ysf section alone holds them, so each poll is one quick request
+            heard = {}
+            end = time.monotonic() + n / BAUD + 1.0
+            while time.monotonic() < end and not tx.over.is_set():
+                x = radio.view(["ysf"])
+                if x.get("ysf.rx") == "1":
+                    heard = x
+                time.sleep(0.1)
+            tx.wait(n / BAUD + 30)
+        time.sleep(0.6)
+        v1 = radio.view(["core", "ysf", "ysf_rx"])
+    keys = ("rx_calls", "frames", "voice", "voice_held", "fich_fail", "csd_fail", "dch_fail", "fec_bits", "vch_fixed",
+            "vw", "vw_bits", "vw_bad", "vw_frames", "vw_concealed", "vd1", "vd1_bits", "vd1_bad", "voice_switches",
+            "voice_waits")
+    d = {k: (as_int(v1.get("ysf." + k)) or 0) - (as_int(v0.get("ysf." + k)) or 0) for k in keys}
+    print(f"\nysf {variant} from the bench: " + ", ".join(f"{k} +{x}" for k, x in d.items() if x) +
+          f"; src {v1.get('ysf.src')} dgid {v1.get('ysf.dgid')}; during the call: played {heard.get('ysf.played')} "
+          f"rx_vw {heard.get('ysf.rx_vw')} not_dn {heard.get('ysf.not_dn')} gps {heard.get('ysf.gps')} "
+          f"{heard.get('ysf.gps_lat')} {heard.get('ysf.gps_lon')}")
+    if kind == "vw" and heard.get("ysf.not_dn") == "1":
+        skip("no_hw", "the radio shows VW calls without playing them: its vocoder lends no memory for VW (ysf.md 5.5)")
+    assert d["rx_calls"] == 1, f"{d['rx_calls']} calls received, sent one"
+    assert v1.get("ysf.src") == call, f"the caller {v1.get('ysf.src')!r}, sent {call}"
+    assert v1.get("ysf.dgid") == str(TEST_DGID), f"DG-ID {v1.get('ysf.dgid')}, sent {TEST_DGID}"
+    assert heard, "the radio never showed the call as heard (ysf.rx) while the bench sent it"
+    assert heard.get("ysf.played") == "1", "the call wasn't played"
+    assert heard.get("ysf.not_dn") == "0", "the call is shown as one the radio can't play"
+    assert d["fich_fail"] <= MAX_FICH_FAIL, d
+    want = frames - RX_LATE
+    if kind == "vw":
+        assert heard.get("ysf.rx_vw") == "1", "the call isn't shown as VW"
+        assert d["vw"] >= want, f"{d['vw']} VW voice frames, sent {frames}"
+        assert d["vw_bad"] == 0, d
+    elif kind == "vd1":
+        assert d["vd1"] >= want, f"{d['vd1']} V/D mode 1 voice frames, sent {frames}"
+        assert d["vd1_bad"] == 0, d
+    else:
+        assert d["voice"] >= want, f"{d['voice']} DN voice frames, sent {frames}"
+    if pos is not None:
+        assert heard.get("ysf.gps") == "1", "no position shown for the caller"
+        lat, lon = float(heard["ysf.gps_lat"]), float(heard["ysf.gps_lon"])
+        assert abs(lat - pos[0]) < POS_TOL and abs(lon - pos[1]) < POS_TOL, f"position {lat} {lon}, sent {pos}"
