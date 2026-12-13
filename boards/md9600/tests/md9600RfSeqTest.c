@@ -1043,26 +1043,28 @@ static void test_cal(void)
 		CHECK(md9600_cal_apc(136000000u, R(l), &dac) && dac == row_v[l] * 16);
 	}
 	CHECK(!md9600_cal_apc(446000000u, MD9600_POWER_LEVELS, &dac));
-	// The levels under the lowest row: parts of its drive, in order, never under the ramp floor + one stored count. On
-	// VHF that floor is at most 0.8 of the row (794 here), so 1 W stays 0.875 x 992 = 868, under the band's 870
+	// The levels under the lowest row: parts of its drive, in order, never under the ramp floor + one stored count. The
+	// floor is a part of the row: UHF 0.45 (367 of 816 here), VHF 0.8 (794 of 992)
 	const uint16_t low_u[MD9600_LOW_LEVELS] = { 526, 624, 726 }, low_v[MD9600_LOW_LEVELS] = { 868, 903, 937 };
 	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
 		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == low_u[l]);
 		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_v[l]);
 	}
-	// The ramp's floor: the band's under the drive; for a drive under it, 0.8 of the lowest row (VHF), else none
-	CHECK(md9600_cal_apc_floor(400000000u, 1000) == 440 && md9600_cal_apc_floor(136000000u, 900) == 870);
+	// The ramp's floor: the same part of the lowest row, under any drive over it, else none
+	CHECK(md9600_cal_apc_floor(400000000u, 1000) == 367 && md9600_cal_apc_floor(136000000u, 900) == 794);
+	CHECK(md9600_cal_apc_floor(400000000u, low_u[0]) == 367 && md9600_cal_apc_floor(400000000u, 367) == 0);
 	CHECK(md9600_cal_apc_floor(136000000u, low_v[0]) == 794 && md9600_cal_apc_floor(136000000u, 794) == 0);
-	CHECK(md9600_cal_apc_floor(400000000u, 440) == 0);
 	CHECK(md9600_cal_squelch(400000000u, &l1, &l9) && l1 == 140 * 16 && l9 == 60 * 16);
 
-	// A lowest row at the floor: the low levels would drive at or over it and are refused; the rows transmit
+	// A low UHF lowest row (28 x 16 = 448): the floor follows it (202), so the low levels are still their parts
 	cal_put(pa_u[0], 28, 9);
 	md9600_cal_load();
+	const uint16_t low_448[MD9600_LOW_LEVELS] = { 289, 343, 399 };
 	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
-		CHECK(!md9600_cal_apc(400000000u, l, &dac));
+		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == low_448[l]);
 	}
 	CHECK(md9600_cal_apc(400000000u, R(0), &dac) && dac == 28 * 16);
+	CHECK(md9600_cal_apc_floor(400000000u, 448) == 202);
 	// An erased lowest row: a band the factory never set up for transmit, so every level is refused, the rows above too
 	for (uint32_t i = 0; i < 9u; i++) {
 		cal_put(pa_u[0] + i, 0xFF, 1);
@@ -1073,8 +1075,8 @@ static void test_cal(void)
 	}
 	cal_put(pa_u[0], row_u[0], 9);
 	md9600_cal_load();
-	// A radio whose VHF lowest row sits under the band's floor of 870 (51 x 16 = 816, #1816): the floor follows the
-	// row down to 0.8 of it (653), so the three levels are their parts of the row, in order and under it
+	// A radio with a low VHF lowest row (51 x 16 = 816, #1816): the floor is 0.8 of it (653), so the three levels are
+	// their parts of the row, in order and under it
 	cal_put(pa_v[0], 51, 5);
 	md9600_cal_load();
 	const uint16_t low_816[MD9600_LOW_LEVELS] = { 714, 743, 771 };
