@@ -84,7 +84,9 @@ has its LC, look at page 2 again at the next burst A (and at F's repeated report
 driver logs every look (`dle` lines, `lt` diagnostics line) so the next HIL run shows exactly when the LC appeared.
 An unchanged page 2 at that A, after a whole superframe of this reception with a good F, is this call's LC: the same
 talker again (HIL 2026-11-14 on the HR_C5000: held back to the second F, 8 bursts played instead of 12; traced `Av`).
-Radios: HR_C6000, HR_C5000.
+Only a voice LC ends the look. An unchanged page 2 at F can hold a talker alias or GPS block, and handing that over
+as the LC dropped the call's LC just read at the post-access interrupt, so the call was never joined (issue 1759,
+bench: traced `Pk` then `Fv`, and the core never took the `Fv` block as a call's LC). Radios: HR_C6000, HR_C5000.
 
 **1.4b Page 2 isn't per slot.**
 Symptom: with a call on each slot, the wanted call went quiet with the other call's source shown (23 of 78 bursts

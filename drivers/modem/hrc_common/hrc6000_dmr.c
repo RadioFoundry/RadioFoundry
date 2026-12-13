@@ -1477,11 +1477,12 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_other_slot++;
 			}
 		}
-		if (b->lc_valid) {
+		// Only the call's own LC ends the look: a talker alias or GPS block left in page 2 (a call that sends one in
+		// every other superframe) handed over as unchanged would else drop the LC kept from the post-access read, and
+		// the call would never be joined (issue 1759, digital monitor slot change on the HR_C6000)
+		if (b->lc_valid && lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;
-		}
-		if (b->lc_valid && lc_is_voice(b->lc)) {
 			lc_slot_set(e, ts, b->lc, true);
 		} else if ((ts == 1 || ts == 2) && slot_lc_open(e, ts - 1)) {
 			e->slot_lc[ts - 1].voice_tick = e->tick;

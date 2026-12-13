@@ -452,6 +452,74 @@ static int stale_lc_entry(const uint8_t *old_lc, const uint8_t *new_lc, int afte
 	return first;
 }
 
+// One voice burst n of a call (A-F by n % 6), page 2 holding lc for its report. pa: the slot before it reports the
+// late entry flag (the post-access read), page 2 holding want for that report only. Returns whether a burst
+// delivered carries want as a valid LC
+static bool lc_burst(uint32_t *t, int n, const uint8_t *lc, bool pa, const uint8_t want[9])
+{
+	ts_at(*t);
+	if (pa) {
+		memcpy(&rd[2][0], want, 9);
+		t_us = *t + 4000;
+		rd[4][0x82] = 0x18;
+		rd[4][0x51] = 0x00;
+		rd[4][0x52] = 0x20;
+		rd[4][0x5F] = 0x00;
+		hrc6000_dmr_isr_sys(&eng);
+	}
+	memcpy(&rd[2][0], lc, 9);
+	*t += 30000;
+	ts_at(*t);
+	t_us = *t + 4000;
+	rd[4][0x82] = 0x08;
+	rd[4][0x51] = (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0));
+	rd[4][0x52] = 0x20;
+	rd[4][0x5F] = 0x00;
+	hrc6000_dmr_isr_sys(&eng);
+	rd[4][0x82] = 0;
+	*t += 30000;
+	drain();
+	bool got = false;
+	for (int i = 0; i < nev; i++) {
+		got |= evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE && bursts[i].lc_valid &&
+		       memcmp(bursts[i].lc, want, 9) == 0;
+	}
+	nev = 0;
+	return got;
+}
+
+// A call that sends a talker alias block in every other superframe, ended by the stack mid-call (rx_forget, issue
+// 1759): page 2 holds the alias block at the new reception's capture and at its F, the call's LC only for the
+// post-access read in the slot before that F. The alias block handed over at F (unchanged, counted) is no LC of the call: the LC
+// kept from the post-access read is still handed over, at the next burst. Before, the alias block ended the look and
+// the call was never joined (bench: digital monitor slot change on the HR_C6000)
+static void test_rx_forget_alias_in_page2(void)
+{
+	static const uint8_t ta[9] = { 0x04, 0x00, 0x4E, 0x34, 0x4E, 0x51, 0x56, 0x20, 0x20 };	// FLCO 4
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0, 9, 0x23, 0x45, 0x67 };
+	fresh_engine();
+	uint32_t t = 3000000;
+	bool joined = false;
+	for (int n = 0; n < 12; n++) {		// the call heard, its LC at the first F
+		joined |= lc_burst(&t, n, n >= 2 && n < 6 ? call : ta, false, call);
+	}
+	CHECK(joined);
+	hrc6000_dmr_rx_forget(&eng);
+	int at = -1;
+	for (int n = 12; n < 24 && at < 0; n++) {
+		if (lc_burst(&t, n, ta, n == 17, call)) {
+			at = n;
+		}
+	}
+	printf("  alias in page 2 after rx_forget: LC at burst %d, lc_n %u:", at, eng.st.lc_n);
+	for (unsigned i = 0; i < eng.st.lc_n; i++) {
+		printf(" %c%c@%u", eng.st.lc_tr[i].ev, eng.st.lc_tr[i].res, eng.st.lc_tr[i].tk);
+	}
+	printf(" cap %c\n", eng.st.lc_cap_how);
+	CHECK(at == 18);	// the A after F
+	CHECK(eng.st.lc_pa_new >= 1 && eng.st.lc_kept >= 1);
+}
+
 static void test_rx_stale_lc(void)
 {
 	static const uint8_t old_lc[9] = { 0, 0, 0, 0, 0, 9, 0, 0, 1 };
@@ -2522,6 +2590,7 @@ int main(void)
 	test_decode();
 	test_rx();
 	test_rx_stale_lc();
+	test_rx_forget_alias_in_page2();
 	test_out_of_step_resync();
 	test_tx_voice_dmo();
 	test_tx_listen();

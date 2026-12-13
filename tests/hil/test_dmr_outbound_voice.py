@@ -42,6 +42,7 @@ from hil_config import rig
 SUPERFRAME_S = 0.360
 SRC = {1: 9990301, 2: 9990302}      # talker per slot, so a call heard on the wrong slot shows by its source
 LEAD_S = 5.0                        # the radio locks to the outbound well before the first call
+SETUP_TRIES = 3                     # bench jobs sent for the setup of a change test (the radio hearing the outbound)
 JOIN_S = 1.5                        # a call joined mid-call plays within this of the change (issue 1759)
 LONG_SF = 20                        # a call to change channel or slot in (7.2 s)
 CHANGE_S = 2.5                      # into that call, when the radio changes
@@ -332,11 +333,24 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
         latch = _hear_all(radio, monitor or not listened)
         try:
             with bench.lease():
-                job = bench._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound --seconds {seconds} "
-                                                  f"--voice '{voice}'", seconds)
-                t0 = time.monotonic()
-                radio.wait_for(lambda x: x.get("dmr.repeater_up") == "1", timeout=LEAD_S - 1.0, sections=("dmr",),
-                               what="the radio hearing the outbound")
+                # Setup, before anything is measured: the radio reports the outbound up within the lead. It missed
+                # that a few times in a hundred runs (the board's start, the radio's search); the job is then
+                # stopped and sent again, never the change or what follows it
+                for attempt in range(SETUP_TRIES):
+                    job = bench._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound --seconds {seconds} "
+                                                      f"--voice '{voice}'", seconds)
+                    t0 = time.monotonic()
+                    try:
+                        radio.wait_for(lambda x: x.get("dmr.repeater_up") == "1", timeout=LEAD_S - 1.0,
+                                       sections=("dmr",), what="the radio hearing the outbound")
+                        break
+                    except AssertionError:
+                        job.kill()
+                        bench.listen_result(job, timeout=10)
+                        if attempt == SETUP_TRIES - 1:
+                            raise
+                        print(f"setup: the radio didn't report the outbound within {LEAD_S - 1.0:.0f} s; again")
+                        time.sleep(2.0)
                 if leave:
                     leave(radio)
                 time.sleep(max(0.0, t0 + call["start_s"] + 3 * 0.06 + CHANGE_S - time.monotonic()))

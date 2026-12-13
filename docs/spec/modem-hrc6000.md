@@ -346,7 +346,10 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   page 2 once the chip has assembled it from bursts B-E. Working conclusion from HIL 2026-10-10 (c8c9b23): not yet at
   F's first report (the EMB one): a new LC was first seen there at the second F. So until a reception has its LC the
   driver also reads page 2 at the next burst A, at F's repeated report and at the post-access interrupt (an LC that
-  differs there is handed over with the next voice burst).
+  differs there is handed over with the next voice burst). Only a voice LC (FLCO 0 or 3) ends that look. A talker
+  alias or GPS block handed over first, such as one an unchanged page 2 gives at F in a call that sends one in every
+  other superframe, leaves the LC kept from the post-access read in place, and the driver hands that LC over with the
+  next voice burst (issue 1759: a digital monitor slot change on the HR_C6000 was never joined again).
 - **Page 2 isn't per slot.** With a call on each slot it holds what the chip assembled last, of either call, so at
   one call's F it can hold the other's. The driver keeps each slot's call LC (a voice LC, FLCO 0 or 3, from its
   header or terminator, or the embedded LC it handed over) and checks each embedded LC it would hand over for a burst
