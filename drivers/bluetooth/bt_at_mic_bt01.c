@@ -182,5 +182,11 @@ int8_t bt_at_mic_volume(void)
 {
 	return *(volatile const int8_t *)&rf.vol;
 }
+
+int8_t bt_at_mic_volume_b(void)
+{
+	int8_t b = *(volatile const int8_t *)&rf.vol_b;
+	return b >= 0 ? b : bt_at_mic_volume();
+}
 #endif
 #endif

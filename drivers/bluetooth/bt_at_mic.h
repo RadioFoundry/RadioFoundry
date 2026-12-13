@@ -46,6 +46,8 @@ uint16_t bt_at_mic_rf_take(uint32_t *arg);
 // The microphone's own volume, 0 off or 1-BT01_RF_VOL_MAX (bt01_rf.h 7B); -1 none said: the radio's knobs. Any task:
 // a single byte, no lock
 int8_t bt_at_mic_volume(void);
+// Band B's in a dual watch (7B): its own, or band A's (an older mic, or none said). The same rules
+int8_t bt_at_mic_volume_b(void);
 #endif
 
 #endif

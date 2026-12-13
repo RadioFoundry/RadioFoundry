@@ -603,6 +603,7 @@ static volatile bool bt_local;
 static uint8_t bt_route_done;	// bt_route | bt_local << 7 as audio_route last applied
 #if BT_MIC_VOL
 static int8_t bt_vol_done = -1;	// the mic's volume audio_route last applied
+static int8_t bt_vol_b_done = -1;	// and its band B's
 #endif
 
 void d578uv_bt_route(uint8_t path, bool local)
@@ -807,11 +808,17 @@ static void audio_route(void)
 	// Received audio to the hand mic alone: the module takes it after the level device, so a BT01 running our mic
 	// firmware sets it with its own volume (knob A at 6 of 16 was barely heard on it, and the module's speaker gain did
 	// nothing, 2026-12-12). The knobs again once the path or the link goes
-	int8_t bv = bt_at_mic_volume();
+	// In a dual watch each band has its own (bt_at_mic_volume_b, as the stock mic): chip 0 takes the band it is on
+	// (knobs_swapped: band B), chip 1 the other; the KTMicro receiver band A's
+	int8_t bv = bt_at_mic_volume(), bvb = bt_at_mic_volume_b();
 	bt_vol_done = bv;
+	bt_vol_b_done = bvb;
 	if (bv >= 0 && bt_route == BT_AT_ROUTE_RX && !bt_local && !transmitting) {
-		code_a = code_b = bv == 0 ? 0 : level_code((uint8_t)((bv * 32 + BT01_RF_VOL_MAX / 2) / BT01_RF_VOL_MAX));
-		zero_a = zero_b = bv == 0;
+		int8_t v0 = knobs_swapped && !kt_out ? bvb : bv, v1 = knobs_swapped || kt_out ? bv : bvb;
+		code_a = v0 == 0 ? 0 : level_code((uint8_t)((v0 * 32 + BT01_RF_VOL_MAX / 2) / BT01_RF_VOL_MAX));
+		code_b = v1 == 0 ? 0 : level_code((uint8_t)((v1 * 32 + BT01_RF_VOL_MAX / 2) / BT01_RF_VOL_MAX));
+		zero_a = v0 == 0;
+		zero_b = v1 == 0;
 	}
 #endif
 	// In DMR side A's RF chip audio is the demodulator's 4FSK, which the gate keeps off the speaker but for a beep or
@@ -876,7 +883,7 @@ static void amp_service(void)
 	// The module's driver changed the hands-free path (d578uv_bt_route, the input task), or the hand mic its volume
 	bool bt_new = bt_route_done != (uint8_t)(bt_route | (bt_local ? 0x80u : 0u));
 #if BT_MIC_VOL
-	bt_new = bt_new || bt_at_mic_volume() != bt_vol_done;
+	bt_new = bt_new || bt_at_mic_volume() != bt_vol_done || bt_at_mic_volume_b() != bt_vol_b_done;
 #endif
 	if (bt_new) {
 		audio_route();

@@ -297,8 +297,20 @@ static void requests(void)
 	      (l.arg >> 30) == BT01_RF_S_STEP);
 	rq[0] = BT01_RF_VOL;
 	rq[1] = 99;
+	rq[2] = 0;		// an older mic: one volume
 	CHECK(bt01_rf_request(&l, rq, 23, 23, &a1, &a2));	// busy or not, the volume goes at once
-	CHECK(l.vol == BT01_RF_VOL_MAX);
+	CHECK(l.vol == BT01_RF_VOL_MAX && l.vol_b == -1);
+	rq[1] = 7;
+	rq[2] = 3 + 1;		// a dual watch: band A at 7, band B at 3
+	CHECK(bt01_rf_request(&l, rq, 23, 23, &a1, &a2));
+	CHECK(l.vol == 7 && l.vol_b == 3);
+	rq[2] = 0 + 1;		// band B off
+	CHECK(bt01_rf_request(&l, rq, 23, 23, &a1, &a2));
+	CHECK(l.vol_b == 0);
+	rq[2] = 200;		// past the top: the top
+	CHECK(bt01_rf_request(&l, rq, 23, 23, &a1, &a2));
+	CHECK(l.vol_b == BT01_RF_VOL_MAX);
+	rq[1] = BT01_RF_VOL_MAX;
 	l.want = 0;
 	memset(rq, 0, sizeof rq);
 	rq[0] = BT01_RF_ZONES;
