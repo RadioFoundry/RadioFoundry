@@ -100,6 +100,11 @@ static uint32_t meter_fail_ms;		// when the last start found no clock, 0: none
 #define FIFO_TASK_STACK		176	// words: 704 B, the stack check's 336 deepest + 208 port + 128 margin, and a few
 _Static_assert(AUDIO_BLOCK_SAMPLES % PCM_RING_CHUNK == 0, "a block is whole chunks");
 _Static_assert(PCM_RING_CHUNK == HRC_PROMPT_CHUNK, "a ring chunk is one FIFO write");
+// A failed pvPortMalloc() doesn't return: the malloc-failed hook stops the radio. So the ring and the feeder are taken
+// only when the largest free block holds them, and a short heap leaves the FIFO silent (as dmr_glue.c's soft_alloc).
+// Unlike the soft combiner, no spare on top: the FIFO is the only speaker path in the FM copy (NXDN), so it takes what
+// fits. Per allocation, the heap's block header and its rounding to portBYTE_ALIGNMENT (8 + 7 bytes)
+#define FIFO_HEAP_MARGIN	16u
 static pcm_ring_t *ring;		// from the heap with the feeder, on the first FIFO use
 static TaskHandle_t feeder;
 static hrc_t *volatile fifo_chip;	// the chip whose FIFO the speaker blocks go to, NULL: none
@@ -394,19 +399,45 @@ static void feeder_task(void *arg)
 	}
 }
 
-// The feeder and its ring back to the heap, once the FIFO is off and the feeder parked (it waits for a notification
-// with no chip): a board whose chip uses the FIFO only in the FM copy (no FM receive report) holds them only while the
-// copy runs, so the small heaps fit the next mode's needs. The next use creates them again. Not while a chip in FM
-// receive may want them for its next beep: a board that reports one keeps them, as before
+// The feeder and its ring back to the heap on a board that asks for it (cfg->prompt_fifo_free), once the FIFO is off
+// and the feeder parked (it waits for a notification with no chip). A board whose chip uses the FIFO only in the FM
+// copy (no FM receive report) then holds them only while the copy runs, so its small heap fits the next mode's needs.
+// The next use creates them again. Not while a chip in FM receive may want them for its next beep
 static void fifo_free(void)
 {
-	if (feeder == NULL || fifo_chip != NULL) {
+	if (!cfg->prompt_fifo_free || feeder == NULL || fifo_chip != NULL) {
 		return;
 	}
 	vTaskDelete(feeder);
 	feeder = NULL;
 	vPortFree(ring);
 	ring = NULL;
+}
+
+// The largest free heap block takes allocations of n bytes in all, count of them (FIFO_HEAP_MARGIN)
+static bool fifo_heap_room(size_t n, size_t count)
+{
+	HeapStats_t hs;
+	vPortGetHeapStats(&hs);
+	return hs.xSizeOfLargestFreeBlockInBytes >= n + count * FIFO_HEAP_MARGIN;
+}
+
+// The ring and the feeder, each only when the heap holds it (fifo_heap_room). False: neither taken. The scheduler is
+// suspended from each check to its allocation, so another task's allocation (DMR's soft combiner) can't come between
+static bool fifo_alloc(void)
+{
+	vTaskSuspendAll();
+	ring = fifo_heap_room(sizeof *ring, 1) ? pvPortMalloc(sizeof *ring) : NULL;
+	// The feeder's stack and its task control block, two allocations: room for both together in the largest block
+	bool ok = ring != NULL && fifo_heap_room(FIFO_TASK_STACK * sizeof(StackType_t) + sizeof(StaticTask_t), 2)
+		  && xTaskCreate(feeder_task, "fifo", FIFO_TASK_STACK, NULL, FIFO_TASK_PRIORITY, &feeder) == pdPASS;
+	if (!ok) {
+		vPortFree(ring);
+		ring = NULL;
+		feeder = NULL;
+	}
+	(void)xTaskResumeAll();
+	return ok;
 }
 
 // The FIFO off. fifo_chip first: the feeder runs above any caller, and one let in between would write page 3 with the
@@ -431,12 +462,7 @@ static void fifo_follow(void)
 		return;
 	}
 	if (chip != NULL && feeder == NULL) {
-		ring = pvPortMalloc(sizeof *ring);
-		if (ring == NULL || xTaskCreate(feeder_task, "fifo", FIFO_TASK_STACK, NULL, FIFO_TASK_PRIORITY,
-						&feeder) != pdPASS) {
-			vPortFree(ring);
-			ring = NULL;
-			feeder = NULL;
+		if (!fifo_alloc()) {
 			static bool told;	// tried again each block; said once
 			if (!told) {
 				told = true;

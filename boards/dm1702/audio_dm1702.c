@@ -36,6 +36,8 @@ static const stm32_i2s_pcm_cfg_t i2s_cfg = {
 	// While the FM copy holds the chip (NXDN receive) it is in FM mode, where I2S doesn't reach the line out: the speaker
 	// blocks go through its prompt FIFO, at the volume's gain (radio_dm1702.c c6000_gain)
 	.prompt_fifo = true,
+	// The feeder and its ring only while the FIFO runs: DMR's soft combiner needs that heap
+	.prompt_fifo_free = true,
 };
 
 // The route to the driver too: the prompt FIFO carries the speaker blocks only while it is on

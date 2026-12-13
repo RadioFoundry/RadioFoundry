@@ -27,6 +27,10 @@ typedef struct {
 	// line out (the FM copy, stm32_hrc_copy_chip, or FM receive, stm32_i2s_pcm_fm_chip), the speaker blocks go there
 	// too (i2s_pcm.c). CONFIG_AIR or CONFIG_BEEP builds
 	bool prompt_fifo;
+	// The prompt FIFO's feeder task and ring go back to the heap whenever no chip uses the FIFO, and are taken again at
+	// the next use: for a board whose heap needs that space for another mode (DMR's soft combiner). Off: taken once, at
+	// the first use, and kept
+	bool prompt_fifo_free;
 } stm32_i2s_pcm_cfg_t;
 
 typedef struct {

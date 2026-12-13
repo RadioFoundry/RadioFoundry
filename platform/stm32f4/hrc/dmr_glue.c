@@ -577,7 +577,7 @@ static void sys_line_check(void)
 // the one that combines. It improves decoding; DMR runs without it. So it is taken only from a free block that holds it
 // and SOFT_HEAP_SPARE more, else left for the next poll (dmrSoftHoldSet tries again): never through the malloc-failed
 // hook, which restarts the radio. On a board with a small heap the space can still be another mode's for a moment
-// (the prompt FIFO's ring, freed when its path ends: i2s_pcm.c)
+// (the prompt FIFO's ring, freed when its path ends on a board that asks for it: i2s_pcm.c, prompt_fifo_free)
 #define SOFT_HEAP_SPARE		1024u
 
 static void *soft_alloc(size_t n)
