@@ -773,6 +773,21 @@ test("after the backup, the stock data in RadioFoundry's settings area is claime
 	assert.ok(radio.events.includes("storage claimed"));
 });
 
+test("a foreign ID database range is claimed after the settings area; a build without the flags byte has none", async () => {
+	const { radio } = await simulated("rfoundry");
+	radio.rangeForeign = true;
+	const link = new Link(radio.serialStream());
+	assert.deepEqual([(await link.storageInfo()).region, (await link.storageInfo()).rangeForeign], ["foreign", false]);
+	assert.equal(await link.storageClaim(), true);
+	assert.deepEqual([(await link.storageInfo()).region, (await link.storageInfo()).rangeForeign], ["ours", true]);
+	assert.equal(await link.storageClaim(), true);
+	assert.equal((await link.storageInfo()).rangeForeign, false);
+	assert.deepEqual(radio.events.filter((e) => e.startsWith("storage")), ["storage claimed", "storage range claimed"]);
+	radio.rangeForeign = null;	// an older build: INFO as before, nothing more to claim
+	const st = await link.storageInfo();
+	assert.deepEqual([st.region, st.rangeForeign, st.calibration], ["ours", false, { addr: 0x10000, size: 0x200 }]);
+});
+
 test("a read whose reply lost its tail is asked again", async () => {
 	const { radio } = await simulated("rfoundry");
 	const answer = radio.serialAnswer.bind(radio);

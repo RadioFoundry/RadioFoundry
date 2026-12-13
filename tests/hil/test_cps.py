@@ -298,6 +298,8 @@ def test_storage_region(radio):
     info = radio.link.storage_info()
     s = storage(radio)
     assert s.get("storage.region") == info["region"], (s, info)
+    if "storage.range_foreign" in s:     # INFO's flags byte says the same as the view
+        assert info["range_foreign"] == (s["storage.range_foreign"] == "1"), (s, info)
     if info["region"] == "foreign":
         assert s.get("settings.load") == "foreign" and s.get("storage.journal") == "foreign", s
         skip("state", "the settings / journal region holds another firmware's data: dump and claim it with "

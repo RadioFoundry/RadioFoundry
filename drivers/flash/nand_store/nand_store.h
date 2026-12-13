@@ -70,6 +70,7 @@ void nand_store_stats(nand_sectors_stats_t *st);
 #if NAND_STORE_BLOCKS
 #include "flash/nand_blocks/nand_blocks.h"
 void nand_store_ext_stats(nand_blocks_stats_t *st);	// the ID database's range
+extern const hal_flash_range_t nand_store_range;	// its claim, for board.flash_range (settings-store.md 5)
 #endif
 #endif
 

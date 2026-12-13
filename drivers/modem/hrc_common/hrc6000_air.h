@@ -126,6 +126,7 @@ typedef struct hrc6000_air {
 	// Receive through the FM copy (a tap or a session's soft modem)
 	bool tap;		// the hal_baseband_t tap is open (no session)
 	bool rx_copy;		// the session receives through the copy
+	bool copy_only;		// the board receives through the copy only (hrc6000_air_fit_tap)
 	volatile bool copy;	// the chip is in the copy set-up and the system interrupt takes halves
 	bool copy_saved;	// saved_34 and saved_81 hold the registers before the copy
 	bool copy_tried;	// copy_on read them once for this set-up (the board's mode entry or the close ends one)
@@ -187,9 +188,10 @@ typedef struct hrc6000_air {
 // Pure: what the chip can do with a profile (hal_air_t.fit, without AIR_FIT_UNTESTED: the board adds that)
 uint32_t hrc6000_air_fit(const air_profile_t *p);
 // Pure: what chip can do with a profile, with the FM copy's receive (the soft modem's fit on tap) where the correlator
-// gives none. A chip without physical layer receive (air_tx_only) has the copy's receive only; chip NULL: the
-// HR_C6000's. tap NULL: the board has no copy
-uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, const hal_baseband_t *tap);
+// gives none. A chip without physical layer receive (air_tx_only) has the copy's receive only, and so has a board
+// that receives through the copy only (copy_only: its correlator records don't read right, modem-hrc6000.md 10.6);
+// chip NULL: the HR_C6000's. tap NULL: the board has no copy
+uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, const hal_baseband_t *tap, bool copy_only);
 // Pure: the two-point pair for a transmit deviation, from the pair calibrated for DMR (1944 Hz outer)
 void hrc6000_air_mod_pair(const air_profile_t *p, uint8_t cal2, uint8_t cal1, uint8_t *mod2, uint8_t *mod1);
 // Pure: one record (2 bytes per symbol, chip order) to air order without its first skip symbols, soft scaled to
@@ -200,9 +202,10 @@ int16_t hrc6000_air_unpack(const uint8_t *raw, bool synced, uint8_t skip, int16_
 // pattern's +3 and -3 symbols (syms: the correlator's pattern, outer symbols only). 0 when the pattern has one sign
 int16_t hrc6000_air_sync_outer16(const uint8_t *raw, const uint8_t *syms);
 
-// sm and tap: the soft modem's memory and the FM copy's band, both NULL on a board without the copy
+// sm and tap: the soft modem's memory and the FM copy's band, both NULL on a board without the copy. copy_only: every
+// receive goes through the copy (hrc6000_air_fit_tap)
 void hrc6000_air_init(hrc6000_air_t *a, hrc_t *dev, const hrc6000_dmr_ops_t *ops, hrc6000_air_buf_t *buf,
-		      air_softmodem_t *sm, const hal_baseband_t *tap);
+		      air_softmodem_t *sm, const hal_baseband_t *tap, bool copy_only);
 // The chip in DMR and the slot engine halted (task level). Receiving when the profile fits for it
 bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t cb, void *ctx);
 // PA off, the deviation pair back, the chip back in the DMR receive set-up (when chip, else left as it is: the board

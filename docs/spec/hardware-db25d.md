@@ -963,7 +963,11 @@ spare bytes 8-23 of each page and leaves 0-7 alone (the factory mark and the ven
 firmware marked bad at bytes 4-5 counts as foreign.
 
 The ID database's range has the same guard ([nand-blocks.md](nand-blocks.md)): data RadioFoundry didn't write in it
-leaves the range unmounted and untouched, and the image ends at 0x120000 as it did before the range existed.
+leaves the range unmounted and untouched, and the image ends at 0x120000 as it did before the range existed. The
+storage claim takes the range back: the web radio programming utility after an install or update, the Codeplug Editor
+before a write, or `rfoundry_debug.py storage claim` ([settings-store.md](settings-store.md) 5). Only the blocks found
+foreign are erased, inside the range, and the image ends at 0x1120000 again. On a 1 Gbit chip
+that erases recordings the factory firmware made past about 13.6 MB.
 
 Logical map (the core's `storage_map_t`, [settings-store.md](settings-store.md)): the sector layer's 608 sectors
 (2.375 MB), with the ID database's 16 MB at 0x120000. The sector layer's addresses from 0x120000 show above that range, so

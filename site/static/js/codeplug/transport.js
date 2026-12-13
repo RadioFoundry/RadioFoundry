@@ -283,9 +283,12 @@ export class CpsSerial {
 		}
 	}
 
-	// Erase a foreign region and take it; true once the radio reports it ours
+	// Erase a foreign region, or a foreign ID database range, and take it; true once the radio reports it ours. A range
+	// claimed moves the image's end: the fast protocol's INFO is read again
 	async claimStorage() {
-		return this.link.storageClaim();
+		const done = await this.link.storageClaim();
+		if (done && this.fl) this.fast = await this.fl.info().catch(() => this.fast);
+		return done;
 	}
 
 	// One sector, tried twice: a sector left pending by an interrupted session is refused once and then dropped, and a

@@ -671,6 +671,34 @@ test("a radio still holding another firmware's settings data is prepared, then w
 	await tr.verify(want, res.plan);
 });
 
+test("an ID database range holding foreign data is claimed through the same op; an older build reports none", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", rangeForeign: true });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	const st = await tr.storage();
+	assert.equal(st.region, "ours");
+	assert.equal(st.rangeForeign, true);
+	assert.equal(await tr.claimStorage(), true);
+	assert.equal(radio.claims, 1);
+	assert.equal((await tr.storage()).rangeForeign, false);
+	// a build that ends INFO before the flags byte: no range to claim, the region read as before
+	const old = new CpsSerial(new FakeCpsRadio({ board: "DM-1701" }).stream());
+	await old.identify(RADIOS);
+	assert.deepEqual([(await old.storage()).region, (await old.storage()).rangeForeign], ["ours", false]);
+});
+
+test("with both the settings region and the range foreign, the region is claimed first, then the range", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", foreign: true, rangeForeign: true });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	assert.deepEqual([(await tr.storage()).region, (await tr.storage()).rangeForeign], ["foreign", false]);
+	assert.equal(await tr.claimStorage(), true);
+	assert.deepEqual([(await tr.storage()).region, (await tr.storage()).rangeForeign], ["ours", true]);
+	assert.equal(await tr.claimStorage(), true);
+	assert.equal(radio.claims, 2);
+	assert.equal((await tr.storage()).rangeForeign, false);
+});
+
 test("a sector left pending by an interrupted write is retried; verify skips the live VFOs", async () => {
 	const radio = new FakeCpsRadio({ board: "DM-1701" });
 	const tr = new CpsSerial(radio.stream());

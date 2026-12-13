@@ -408,9 +408,15 @@ storage_region_t storage_region(void)
 	return region;
 }
 
+// A range of the flash the driver keeps unmounted for foreign data (board.flash_range), claimable with the region
+bool storage_range_foreign(void)
+{
+	return region == STORAGE_REGION_OURS && board.flash_range != NULL && board.flash_range->foreign();
+}
+
 bool storage_claim_request(void)
 {
-	if (region != STORAGE_REGION_FOREIGN) {
+	if (region != STORAGE_REGION_FOREIGN && !storage_range_foreign()) {
 		return false;
 	}
 	claim_pending = true;
@@ -427,23 +433,31 @@ bool storage_claim(void)
 	const hal_flash_map_t *m = storage_map();
 	bool ok = true;
 
+	// Pending until the work is done: a host polling claim_pending then range_foreign must not see the range's
+	// state mid-claim. The range's claim runs outside the storage lock: the driver keeps the range to itself meanwhile,
+	// and the core's other flash users (a channel read by the UI, CPS) aren't held up while it erases each foreign block
+	if (storage_range_foreign()) {
+		ok = board.flash_range->claim();
+		claim_pending = false;
+		return ok;
+	}
 	storage_lock();
-	claim_pending = false;
 	if (region != STORAGE_REGION_FOREIGN) {
-		storage_unlock();
-		return false;
+		ok = false;
+	} else {
+		for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {
+			ok = er(a) && blank(a, STORAGE_SECTOR);
+		}
+		for (uint32_t a = m->journal_addr; ok && a < m->journal_addr + 2u * STORAGE_SECTOR; a += STORAGE_SECTOR) {
+			ok = er(a) && blank(a, STORAGE_SECTOR);
+		}
+		if (ok) {
+			region = STORAGE_REGION_OURS;
+			stats.foreign_slots = 0;
+			mark(m);
+		}
 	}
-	for (uint32_t a = m->settings_addr; ok && a < m->settings_addr + m->settings_size; a += STORAGE_SECTOR) {
-		ok = er(a) && blank(a, STORAGE_SECTOR);
-	}
-	for (uint32_t a = m->journal_addr; ok && a < m->journal_addr + 2u * STORAGE_SECTOR; a += STORAGE_SECTOR) {
-		ok = er(a) && blank(a, STORAGE_SECTOR);
-	}
-	if (ok) {
-		region = STORAGE_REGION_OURS;
-		stats.foreign_slots = 0;
-		mark(m);
-	}
+	claim_pending = false;
 	storage_unlock();
 	return ok;
 }
@@ -667,4 +681,5 @@ void storage_get_stats(storage_stats_t *s)
 {
 	*s = stats;
 	s->claim_pending = claim_pending;
+	s->range_foreign = storage_range_foreign();
 }

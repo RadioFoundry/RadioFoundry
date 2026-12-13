@@ -73,6 +73,9 @@ typedef struct {
 // logical block counts. Programs and erases nothing. False if the geometry is unusable, or if any block holds data
 // the layer didn't write (first or last page programmed, readable, without the layer's tag): the stats say which
 bool nand_blocks_mount(nand_blocks_t *nb);
+// After a mount that found foreign data: erase the blocks it found foreign (our copies and the bad blocks stay as
+// they are) and mount again. False if the last mount found none, an erase didn't complete, or the mount fails again
+bool nand_blocks_claim(nand_blocks_t *nb);
 uint32_t nand_blocks_size(const nand_blocks_t *nb);
 // Reads see every write so far, committed or not
 bool nand_blocks_read(nand_blocks_t *nb, uint32_t addr, void *buf, uint32_t len);
