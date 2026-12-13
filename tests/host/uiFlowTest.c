@@ -306,6 +306,7 @@ static const flow_t flows[] = {
 	{ "1 USB network: SCAN wins the strip's word", "usbnet:on", "ok 6 1", "scanning=1 shows=SCAN hides=IP", 3, false },
 	{ "1 USB network from Tools: IP", "", "ok 6 4 ok", "usbnet=1 shows=IP", 4, false },
 	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },
+	{ "2 zone list names the zone chosen", "", "ok 4 down down ok", "zone=2 toast=Zone:_Hotspots", 5, false },
 	{ "3 one-shot TG, 2nd in picker", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
 	{ "3 one-shot typed TG 3100", "", "3 1 0 0 ptt", "txid=3100 txpriv=0", 5, false },
 	{ "3 permanent TG", "", "tt down long:ok", "talk=91 writes=1", 4, true },
@@ -1476,8 +1477,8 @@ static const flow_t flows_k[] = {
 	// The dot marks a temporary power only (RADIO_TEMP_POWER), not a level that is the channel's or the radio's own
 	{ "K a saved power has no dot", "power:3", "", "power=3 hides=\x81", 0, false },
 	{ "K a key set to power: the dot", "", "powerkey", "power=5 shows=\x81", 1, false },
-	{ "K a key set to the next zone", "", "zone+", "zone=1", 1, false },
-	{ "K a key set to the previous zone", "", "zone-", "zone=2", 1, false },
+	{ "K a key set to the next zone", "", "zone+", "zone=1 toast=Zone:_Simplex", 1, false },
+	{ "K a key set to the previous zone", "", "zone-", "zone=2 toast=Zone:_Hotspots", 1, false },
 	{ "K a key set to scan, from a menu", "ok 7", "scankey", "scanning=1", 1, false },
 	// Scan skip (KEYFN_SCAN_SKIP): "Skip channel for now" on a key, a press or a long press, only while scanning
 	{ "K a key set to scan skip, not scanning", "", "skipkey", "scanning=0 toast=Not_scanning", 1, false },
