@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# The DM-1702's registry entry (tools/boards.py, docs/dev/adding-a-radio.md): everything the tools, CI, the docs and the
+# web site know about this radio. Build facts stay in board.mk and config.mk, the memory layout in memory.ld.
+
+id = "dm1702"
+name = "Baofeng DM-1702"
+maker = "Baofeng"
+model = "DM-1702"
+also = ["Baofeng DM-X", "Baofeng DM-1702B", "Retevis RT72"]
+kind = "handheld"
+# where the radio appears in the site's lists (the lowest: the home page's radio)
+order = 21
+# the sixth character of the APRS tocall, APRDFX (docs/spec/aprs.md 4.2): one per radio, never reused
+aprs_tocall = "X"
+iddb_small = "RadioFoundry writes only the data flash's top 3 MB, above the stock recordings store"
+
+# One-line summaries for the site and the generated tables
+[hardware]
+bands = "136-174 / 400-470 MHz"
+power = "1 / 5 W"
+display = "1.8\" color, 160 × 128"
+gallery = "160x128"
+clock = { rtc = "unknown", note = "a 32.768 kHz crystal and a backup cell are likely, neither confirmed" }
+# No source says yet whether the radio has these (docs/build-config.md, "Unsupported, not written, unconfirmed")
+unconfirmed = { AM_RX = "not checked on this radio", BCAST_FM = "no source names a broadcast receiver", RX_EXT = "not checked on this radio", VIBRATE = "no source names a vibration motor" }
+
+[status]
+level = "bring-up"
+summary = """\
+Bring-up: runs on a radio with USB, the debug link, the display, the keys, PTT, the LED, the volume knob and settings \
+kept in the data flash. FM and DMR receive and transmit work, DMR at low and high power through a hotspot, DMR voice with \
+the codec merged from the radio's own stock firmware. P25 Phase 1 and NXDN (4800 bit/s) voice work both ways through a \
+hotspot. APRS transmits and receives, GPS gets a fix, and rfoundry installs it and updates it through the flash \
+stub. Open: the high power level (unmeasured), a repeater test."""
+# no release images: the schema needs a value, and only stable releases are built
+release = "testing"
+
+# The vendor update through rfoundry (rfoundry/usbymodem.py): the bootloader's YMODEM-like transfer, after checks of
+# the stock firmware and of the bootloader's name. Used for every bring-up image on the tested radio (MD1702-V1
+# bootloader, V02.02.023 stock firmware), from stock and from RadioFoundry alike
+[flash]
+family = "usb-ymodem"
+keep_codec = false
+stock_versions = []
+backup = { stock = "none", rfoundry = "none", spi_size = 0x1000000 }
+
+# The vendor bootloader and its configuration block sit below the image (flash_base up to APP_BASE), which the registry
+# protects already
+# How to enter the update mode; rfoundry loader-info, flash and stock-restore print these
+[flash.bootloader]
+steps = [
+	"Switch the radio off with the volume knob.",
+	"Hold # and switch it on; the screen stays black.",
+]
+
+# The vendor USB protocol (rfoundry/usbymodem.py): the read-only checks (rfoundry stock-info, loader-info, stock-read),
+# the install (rfoundry flash) and the stock restore (rfoundry stock-restore)
+[flash.ymodem]
+vid = 0x0483
+pid = 0x5780
+# program flash reads ('G') are offsets from the configuration block; the bootloader writes from sector 2
+read_base = 0x08004000
+load_base = 0x08008000
+# the images the bootloader takes: their size, and an initial stack pointer below 0x20020000
+image = [0x9EF00, 0xF7000]
+sp = [0x20000000, 0x20020000]
+# the model string selects the frame format
+models = [
+	# skip_items: item 15 (CSV contacts) exists only on the DM1702S firmware
+	{ name = "DMR1702", length_bytes = 1, chunk = 40, skip_items = [15] },
+	{ name = "DM1702S", length_bytes = 2, chunk = 256 },
+]
+loaders = ["MD1702-V1"]
+refuse_loaders = { "MD1706-V2" = "a radio with this bootloader stopped working after a firmware reflash; its update protocol is not known", "MD1702-V2" = "an update through it failed once, and whether the vendor tool's later change fixed that is not known" }
+# V02 (model DMR1702) only: the one branch installed on a radio so far. L02 (model DM1702S, the RT72's) waits for an
+# L02 radio to go through the install
+firmware = ["V02"]
+refuse_firmware = { "L05" = "the firmware of the radios with the MD1706-V2 bootloader; old firmware on an L05 radio or L05 on an old one can leave it dead" }
+
+# The STM32F4 stub's board record (stub/f4stub.py, stub-stm32f4.md 5.2): its board id (HELLO echoes it), whether
+# protocol 4 has run on this radio, and the SPI flash's bus, mode and clock (its pins: pins.h PIN_FLASH_*). The
+# record's bootloader end is APP_BASE, 0x08008000: sector 2 is the commit sector. With the commit word erased, whether
+# the vendor bootloader stays in its update mode by itself is unknown; holding # at power-on
+# reaches it either way, so an install cut short is finished through the bootloader route
+[flash.stub]
+id = 8
+tested = true
+spi = { bus = 1, mode = 0, hz = 4500000 }
+
+# The codec from a readout of the radio's own flash on its stock firmware (rfoundry stock-read),
+# merged into every image: the table window moved to sector 10, the code and the descriptor in sector 11
+# (stockfw.py's DM-1702 profile, memory.ld). No vendor file: the vendor's files are encrypted and not supported
+[codec]
+tool = "codec_extract"
+stock = [
+	"f76bd53c6d4dae86d84efb6fde17343376c3813dfbfbb3a2b70ef9fb7c3bbd1a",	# V02.02.023, the application area read from the radio
+]
+
+# How the site draws the radio (no drawing yet: the generic frame)
+[frame]
+shape = "handheld"
+body = "#232427"
+accent = "#2f8fd8"
+lens = [36, 30]
+
+# Built but known not to work yet (tools/bringup.py)
+[features]
+codeplug_foreign = { state = "unsupported", reason = "the stock codeplug isn't read: the core keeps its own codeplug at the top of the data flash" }
+channel_knob = { state = "n/a", reason = "no channel knob: channels change with the arrow keys, the only knob is volume" }

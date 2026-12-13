@@ -15,6 +15,7 @@
 typedef struct {
 	GPIO_TypeDef *port;	// the configuration port's four lines
 	uint16_t cs, clk, mosi, miso;	// pin masks on port (MOSI: MCU to chip)
+	uint16_t clk_half_ns;	// the configuration clock's half period; 0 for the short default (a few MHz on a fast MCU)
 	SPI_TypeDef *voice_spi;	// voice port: SPI master, clock idle high, data on the first edge
 	uint8_t voice_br;	// its clock: PCLK / 2^(br + 1)
 	GPIO_TypeDef *voice_cs_port;

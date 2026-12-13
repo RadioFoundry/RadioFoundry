@@ -18,6 +18,20 @@ static inline void line(GPIO_TypeDef *port, uint16_t pin, bool level)
 	port->BSRR = level ? pin : (uint32_t)pin << 16;
 }
 
+// Half a clock period: the short default, or the board's own where its wiring needs a slower clock (a busy wait on the
+// cycle counter, safe with interrupts masked)
+static inline void half_period(const stm32_hrc_bus_cfg_t *c)
+{
+	if (c->clk_half_ns != 0) {
+		uint32_t cycles = (uint32_t)c->clk_half_ns * (SystemCoreClock / 1000000u) / 1000u;
+		uint32_t t0 = DWT->CYCCNT;
+		while (DWT->CYCCNT - t0 < cycles) {
+		}
+	} else {
+		bus_delay();
+	}
+}
+
 // Clock idles high; MOSI set, clock low, sample MISO, clock high (the chip latches on the rising edge)
 static uint8_t cfg_byte(const stm32_hrc_bus_cfg_t *c, uint8_t out)
 {
@@ -26,10 +40,10 @@ static uint8_t cfg_byte(const stm32_hrc_bus_cfg_t *c, uint8_t out)
 		line(c->port, c->mosi, (out & 0x80u) != 0);
 		out = (uint8_t)(out << 1);
 		line(c->port, c->clk, false);
-		bus_delay();
+		half_period(c);
 		in = (uint8_t)((in << 1) | ((c->port->IDR & c->miso) ? 1u : 0u));
 		line(c->port, c->clk, true);
-		bus_delay();
+		half_period(c);
 	}
 	return in;
 }
@@ -42,7 +56,7 @@ static bool cfg_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const u
 	UBaseType_t mask = portSET_INTERRUPT_MASK_FROM_ISR();
 	line(c->port, c->clk, true);
 	line(c->port, c->cs, false);
-	bus_delay();
+	half_period(c);
 	for (uint8_t i = 0; i < hdr_len; i++) {
 		cfg_byte(c, hdr[i]);
 	}
@@ -52,7 +66,7 @@ static bool cfg_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const u
 			rx[i] = in;
 		}
 	}
-	bus_delay();
+	half_period(c);
 	line(c->port, c->cs, true);
 	portCLEAR_INTERRUPT_MASK_FROM_ISR(mask);
 	return true;

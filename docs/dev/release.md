@@ -248,6 +248,19 @@ the slot. Each radio's route, slot and keep rule are in its hardware spec (`hard
 [docs/testing/](../testing/README.md). Host tests (`tools/rfoundry/tests/test_serialflash.py`) run `write_image` against
 stubtool's simulated radio and the update mode protocol against serial_loader's simulated loader.
 
+## The vendor USB route (`usb-ymodem`)
+
+A radio on the `usb-ymodem` family is installed through its bootloader's YMODEM-like update over USB
+(`rfoundry/usbymodem.py`, [tools/rfoundry/README.md](../../tools/rfoundry/README.md)). The bootloader writes from its
+own fixed base (`[flash.ymodem] load_base`, the board's `APP_BASE`); which sectors it erases is not known, so rfoundry
+treats the whole area from there to the end of flash as erased: a `[[flash.protect]]` region in it refuses the install,
+and the codec can't be kept (a board with a codec route is refused on this route for now). The image goes as it is,
+padded with 0xFF to the table's smallest size (the length the header gives) and then to whole 4 KB units (what the
+blocks carry). `rfoundry stock-restore` writes a stock application readout back the same way, its trailing 0xFF cut
+to a size the table allows. A board at level `bring-up` may be on this family: rfoundry installs a development build
+with `--board`, and nothing is released for it until its `release` allows. Host tests
+(`tools/rfoundry/tests/test_usbymodem.py`) run the session, the update and every gate against `rfoundry/fakeymodem.py`.
+
 ## Testing rfoundry on a radio
 
 Host tests cover the planning, manifests, the codec library, key derivation, the codec decision and complete runs

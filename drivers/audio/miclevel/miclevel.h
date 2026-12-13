@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Microphone level for VOX (hal_power_t.mic_level, docs/spec/radio-features.md 3.4). miclevel_log() is the hal's
 // scale for every board: a mic level tap on a 12-bit ADC passes its reading straight in. Radios whose microphone
-// reaches the CPU only as PCM (HR_C7000: the codec ADC's 10 ms blocks, modem-hrc7000.md 3) use the block functions.
+// reaches the CPU only as PCM (HR_C7000: the codec ADC's 10 ms blocks, modem-hrc7000.md 3; an HR_C6000's codec over
+// I2S on the STM32F4, platform/stm32f4/hrc/i2s_pcm.c) use the block functions.
 //
 // The level is the hal's scale: 0..100, 100 / 12 steps per bit (about 0.72 dB per step), 100 = a full-scale 16-bit
 // peak or 12-bit reading, 0 = 72 dB below it or silence. The peak of a block is measured from the block's mean, so a DC offset in the
@@ -38,15 +39,16 @@ static inline uint8_t miclevel_log(uint32_t x, uint8_t bits)
 	return (uint8_t)(level > 100u ? 100u : level);
 }
 
-// The largest distance of a sample from the block's mean, 0..32767 (n = 0: 0)
-static inline uint16_t miclevel_peak(const volatile int16_t *pcm, uint32_t n)
+// The largest distance of a sample from the block's mean, 0..32767 (n = 0: 0), over n samples `step` apart (2: one
+// channel of interleaved stereo)
+static inline uint16_t miclevel_peak_step(const volatile int16_t *pcm, uint32_t n, uint32_t step)
 {
 	if (n == 0) {
 		return 0;
 	}
 	int32_t sum = 0, lo = INT16_MAX, hi = INT16_MIN;
 	for (uint32_t i = 0; i < n; i++) {
-		int32_t s = pcm[i];
+		int32_t s = pcm[i * step];
 		sum += s;
 		lo = s < lo ? s : lo;
 		hi = s > hi ? s : hi;
@@ -54,6 +56,11 @@ static inline uint16_t miclevel_peak(const volatile int16_t *pcm, uint32_t n)
 	int32_t mean = sum / (int32_t)n;
 	int32_t pk = hi - mean > mean - lo ? hi - mean : mean - lo;
 	return (uint16_t)(pk > INT16_MAX ? INT16_MAX : pk);
+}
+
+static inline uint16_t miclevel_peak(const volatile int16_t *pcm, uint32_t n)
+{
+	return miclevel_peak_step(pcm, n, 1u);
 }
 
 // Level of one block's peak, on the hal's scale
@@ -68,10 +75,10 @@ static inline void miclevel_reset(miclevel_t *m)
 	m->peak = 0;
 }
 
-// One PCM block in: the envelope rises to its level or falls by MICLEVEL_DECAY towards it
-static inline void miclevel_block(miclevel_t *m, const volatile int16_t *pcm, uint32_t n)
+// One PCM block in (n samples `step` apart): the envelope rises to its level or falls by MICLEVEL_DECAY towards it
+static inline void miclevel_block_step(miclevel_t *m, const volatile int16_t *pcm, uint32_t n, uint32_t step)
 {
-	uint16_t pk = miclevel_peak(pcm, n);
+	uint16_t pk = miclevel_peak_step(pcm, n, step);
 	uint8_t now = miclevel_of_peak(pk), env = m->level;
 	if (now >= env) {
 		env = now;
@@ -81,6 +88,11 @@ static inline void miclevel_block(miclevel_t *m, const volatile int16_t *pcm, ui
 	m->level = env;
 	m->peak = pk;
 	m->blocks++;
+}
+
+static inline void miclevel_block(miclevel_t *m, const volatile int16_t *pcm, uint32_t n)
+{
+	miclevel_block_step(m, pcm, n, 1u);
 }
 
 #endif

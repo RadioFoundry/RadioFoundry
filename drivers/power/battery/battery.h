@@ -47,4 +47,29 @@ static inline uint8_t battery_linear_pct(uint32_t mv, uint32_t empty_mv, uint32_
 	return (uint8_t)((mv - empty_mv) * 100u / (full_mv - empty_mv));
 }
 
+// A two-cell Li-ion pack's charge from its resting voltage: per cell 3.20 V empty to 4.10 V full, doubled, the
+// discharge curve's knee and plateau as straight segments between the points
+static inline uint8_t battery_2s_liion_pct(uint32_t mv)
+{
+	static const struct {
+		uint16_t mv;
+		uint8_t pct;
+	} curve[] = {
+		{ 6400, 0 }, { 6800, 4 }, { 7000, 10 }, { 7200, 22 }, { 7400, 42 },
+		{ 7600, 60 }, { 7800, 75 }, { 8000, 88 }, { 8200, 100 },
+	};
+	const uint32_t n = sizeof(curve) / sizeof(curve[0]);
+	if (mv <= curve[0].mv) {
+		return 0;
+	}
+	for (uint32_t i = 1; i < n; i++) {
+		if (mv < curve[i].mv) {
+			uint32_t span = curve[i].mv - curve[i - 1].mv;
+			uint32_t rise = curve[i].pct - curve[i - 1].pct;
+			return (uint8_t)(curve[i - 1].pct + (mv - curve[i - 1].mv) * rise / span);
+		}
+	}
+	return 100;
+}
+
 #endif

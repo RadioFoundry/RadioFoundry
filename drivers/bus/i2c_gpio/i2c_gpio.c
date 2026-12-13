@@ -8,14 +8,24 @@ static void wait(const i2c_gpio_t *b)
 	b->delay_us(b->half_us);
 }
 
+// SDA as the master sets it: driven both ways where the bus says so, else low or released
+static void out(const i2c_gpio_t *b, bool high)
+{
+	if (b->sda_drive != NULL) {
+		b->sda_drive(high);
+	} else {
+		b->sda(high);
+	}
+}
+
 static void start(const i2c_gpio_t *b)
 {
 	// From idle (both high) or after a byte (SCL low, SDA released): SDA high, SCL high, then SDA falls
-	b->sda(true);
+	out(b, true);
 	wait(b);
 	b->scl(true);
 	wait(b);
-	b->sda(false);
+	out(b, false);
 	wait(b);
 	b->scl(false);
 	wait(b);
@@ -23,10 +33,11 @@ static void start(const i2c_gpio_t *b)
 
 static void stop(const i2c_gpio_t *b)
 {
-	b->sda(false);
+	out(b, false);
 	wait(b);
 	b->scl(true);
 	wait(b);
+	out(b, true);	// a driven rising edge, then the line let go for the bus's idle
 	b->sda(true);
 	wait(b);
 }
@@ -35,7 +46,7 @@ static void stop(const i2c_gpio_t *b)
 static bool put(const i2c_gpio_t *b, uint8_t v)
 {
 	for (int i = 7; i >= 0; i--) {
-		b->sda(((v >> i) & 1u) != 0);
+		out(b, ((v >> i) & 1u) != 0);
 		wait(b);
 		b->scl(true);
 		wait(b);
@@ -62,7 +73,11 @@ static uint8_t get(const i2c_gpio_t *b, bool ack)
 		v = (uint8_t)((v << 1) | (b->sda_in() ? 1u : 0u));
 		b->scl(false);
 	}
-	b->sda(!ack);
+	if (ack) {
+		out(b, false);
+	} else {
+		b->sda(true);
+	}
 	wait(b);
 	b->scl(true);
 	wait(b);

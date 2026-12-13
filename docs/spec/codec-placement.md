@@ -96,7 +96,9 @@ The runtime stub's window (`HRC_STUB_BASE`) follows the codec window. The slot t
 ## STM32 radios
 
 The codec runs in place from internal flash, so it moves at the merge, and the firmware finds it through a
-**descriptor**: 128 bytes at 0x080FFF80, the end of sector 11.
+**descriptor**: 128 bytes at 0x080FFF80, the end of sector 11. A board whose flashing route can't write there gives
+its own address (`CODEC_DESC_ADDR` in its `board.mk`), and its stock profiles' placement names the same one (`desc`);
+the merge tools take it from there.
 
 | Field | Content |
 |---|---|

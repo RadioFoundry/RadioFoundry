@@ -186,6 +186,8 @@ void at1846s_cache_clear(at1846s_t *dev)
 		}
 	}
 	dev->page = -1;
+	dev->bw = -1;		// the bandwidth and mode tables are written again too
+	dev->mode = -1;
 }
 
 uint16_t at1846s_r05(const at1846s_spur_cfg_t *cfg, uint32_t hz)

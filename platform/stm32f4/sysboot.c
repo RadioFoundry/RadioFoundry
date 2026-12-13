@@ -71,7 +71,7 @@ static bool mem_window(unsigned i, hal_mem_window_t *w)
 // its fault, if any, is precise and lands here rather than after FAULTMASK is lifted
 static bool reg(uint32_t addr, uint32_t *val, bool write)
 {
-	if (!stm32_reg_allowed(addr)) {
+	if (!(write ? stm32_reg_write_allowed(addr) : stm32_reg_allowed(addr))) {
 		return false;
 	}
 	uint32_t fm = __get_FAULTMASK();

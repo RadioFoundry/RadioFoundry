@@ -13,7 +13,11 @@
 #include <stdint.h>
 #include <string.h>
 
+// At the end of sector 11, unless the board's flashing route can't write there and its build moves it (board.mk; the
+// merge tools take the address from the stock profile's placement, stockfw.py "desc")
+#ifndef CODEC_DESC_ADDR
 #define CODEC_DESC_ADDR		0x080FFF80u
+#endif
 #define CODEC_DESC_MAGIC	0x43534544u	// "DESC" little-endian
 #define CODEC_DESC_VERSION	1u
 #define CODEC_DESC_WINDOWS	5u		// table windows: the most a stock file needs, its tables and four small ones

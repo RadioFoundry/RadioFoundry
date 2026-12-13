@@ -202,7 +202,7 @@ The magic is `0x46345342` ("F4SB").
 The stub image is the same for every radio; what differs goes in a 24-byte record the host sends with CONFIG (layout
 in `stub/stm32f4/f4stub.h`, the values from the board registry, read into `stub/f4stub.py` `BOARDS`). The host picks the profile from the running RadioFoundry's
 VERSION `board=` (or `--board`), sends it, reads HELLO again and checks that the echo is byte for byte what it sent and
-that the application base is 0x0800C000. Only then does it write.
+that the application base is the board's (its `APP_BASE`, the record's bootloader end). Only then does it write.
 
 | Bytes | Field | Checked by the stub |
 |---|---|---|
@@ -268,9 +268,9 @@ The stub enforces these, so a host bug can't break them:
 | Rule | Effect |
 |---|---|
 | Nothing is erased or programmed before a board record is accepted (status `11`) | a host that skipped CONFIG, or sent a record the stub refused, writes nothing |
-| Nothing below the record's application base is erased or programmed; no record can put that base in sector 0, below 0x08004000 or off a sector start | sectors 0-2 (0x08000000-0x0800BFFF), the bootloader, always survive on every radio, whose `APP_BASE` is 0x0800C000 |
+| Nothing below the record's application base is erased or programmed; no record can put that base in sector 0, below 0x08004000 or off a sector start | the bootloader's sectors below the board's `APP_BASE` (sectors 0-2 under 0x0800C000, 0-1 under 0x08008000) always survive |
 | Nothing writes FLASH_OPTCR or its key | RDP and write protection never change |
-| The interlock: ERASE of any sector but the one holding the application base (sector 3), and PROGRAM of anything outside it, need the word at the application base (0x0800C000) to read 0xFFFFFFFF | while any application sector is half written, the application looks invalid to the bootloader (section 7) |
+| The interlock: ERASE of any sector but the one holding the application base (the commit sector), and PROGRAM of anything outside it, need the word at the application base to read 0xFFFFFFFF | while any application sector is half written, the application looks invalid to the bootloader (section 7) |
 | PROGRAM only goes to words that read erased; nothing is written if one doesn't | no silent AND with old data |
 | Every programmed word is read back | a weak cell shows up as status `10` |
 | ERASE and RESET carry the magic | a stray frame can't erase or reset |
@@ -322,14 +322,17 @@ and its program leaves it erased: the saved file puts it back.
 
 ## 7. Update order and recovery
 
-The bootloader stays in DFU mode when the application's initial stack pointer at 0x0800C000 fails `(SP & 0x2FFE0000) == 0x20000000`; an erased word does. The host uses that as the commit flag:
+The commit sector is the one the board's application base starts: sector 3 for 0x0800C000, sector 2 for 0x08008000
+(`commit_sector()` in `f4stub.py`, `commitSector()` in `f4stub.js`). The bootloader stays in DFU mode when the
+application's initial stack pointer, the first word there, fails `(SP & 0x2FFE0000) == 0x20000000`; an erased word
+does. The host uses that word as the commit flag:
 
 1. HELLO; the board from the radio's VERSION reply before the entry.
 2. SUMS over every sector that holds firmware-owned flash; plan the new content (section 8). Stop if nothing changed.
 3. Save any sector that also holds bytes the firmware doesn't own (an HR_C5000 board's sector 6) to a file outside git.
-4. ERASE sector 3. From here on the bootloader stays in DFU at every power-on.
+4. ERASE the commit sector. From here on the bootloader stays in DFU at every power-on.
 5. ERASE and PROGRAM every other changed sector (4 KB pieces, blank pieces skipped).
-6. PROGRAM sector 3 from 0x0800C004.
+6. PROGRAM the commit sector from the application base + 4.
 7. SUMS over everything written, with the first word expected erased.
 8. PROGRAM the first word (the commit). SUMS of its block.
 9. RESET, or leave it to a power cycle.
@@ -340,7 +343,7 @@ The bootloader stays in DFU mode when the application's initial stack pointer at
 | steps 4 to 8 | the bootloader in DFU, with no keys held | `rfoundry flash` (it needs the key: from the stock firmware file, since the radio can't run RadioFoundry to read it from the bootloader) |
 | after step 8 | the new RadioFoundry | none needed |
 
-The bootloader (sectors 0-2) is never touched, so the bootloader route always stays.
+The bootloader (the sectors below the application base) is never touched, so the bootloader route always stays.
 
 On the bench, a host USB controller fault at step 5 dropped the link and the radio came back in DFU (the stub reset,
 nothing committed). The host reports any failure from step 4 on as one error (`UncommittedError` in `f4stub.py`): the
@@ -358,9 +361,10 @@ For step 8 it reads the first word back: still erased, it programs it again; wri
 second failure in the same sector ends the install as above. On the bench the first PROGRAM after an erase went
 unanswered on two runs in a row, and the third run went through.
 
-HR_C5000 boards: whether the bootloader checks the stack pointer the same way is **unverified**. If it does not, an
-interrupted update makes the radio jump to an erased vector. The power-on key combination still reaches DFU, so
-recovery is the same with the keys held.
+HR_C5000 boards, and a board whose bootloader isn't a DFU one (its `board.toml` `[flash.stub]` says so): whether the
+bootloader checks the stack pointer the same way is **unverified**. If it does not, an interrupted update makes the
+radio jump to an erased vector. The power-on key combination still reaches the bootloader's update mode, so recovery
+is the same with the keys held.
 
 ## 8. The codec and the other bytes in a sector
 
@@ -368,7 +372,7 @@ The host knows which flash the firmware owns (`f4stub.BOARDS`, from the board re
 
 | Radio | Owned | Sectors touched by an update | Codec |
 |---|---|---|---|
-| HR_C6000 boards | 0x0800C000-0x080BFFFF (sectors 3-9) | those of 3-9 the image covers | sectors 10 and 11: written only from an image merged with the codec, otherwise never erased, so the installed codec stays (rfoundry's keep mode) |
+| HR_C6000 boards | the application base to 0x080BFFFF (sectors 3-9, or 2-9 from 0x08008000) | those of them the image covers | sectors 10 and 11: written only from an image merged with the codec, otherwise never erased, so the installed codec stays (rfoundry's keep mode) |
 | HR_C5000 boards | 0x0800C000-0x080DFFFF (sectors 3-10) | those of 3-10 the image covers | sector 11: written only from an image merged with the codec, otherwise never erased |
 
 Inside an owned range, bytes past the image end become 0xFF, so an older, longer build leaves nothing behind. An image

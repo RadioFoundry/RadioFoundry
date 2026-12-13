@@ -25,6 +25,7 @@ body:
         - Radioddity GD-88 / Kydera DR-880UV
         - AnyTone AT-D578UV / AT-D578UV PRO / AT-D578UV PLUS
         - Retevis RT10
+        - Baofeng DM-1702 / DM-X / DM-1702B / Retevis RT72
         # end generated
         - Not radio-specific (tools, web site, docs)
         - Other (say which below)

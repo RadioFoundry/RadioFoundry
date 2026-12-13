@@ -1,0 +1,36 @@
+{
+ "format": 1,
+ "kind": "seed",
+ "board": "dm1702",
+ "source": "docs/user/23-radios.md",
+ "date": "2026-11-20",
+ "note": "From the bring-up before the first recorded run, on the tested radio: by hand and through the debug link (tools/rfoundry_debug.py)",
+ "features": {
+  "usb": {
+   "result": "pass",
+   "note": "enumerates on OTG_FS (PA11/PA12) as a CDC serial port, from the 8 MHz HSE with the PLL at 168 MHz (first image, commit 93d6589e)"
+  },
+  "debuglink": {
+   "result": "pass",
+   "note": "the board view read over USB: the key scan and the display start-up; 187 s up with no reset"
+  },
+  "ui_color": {
+   "result": "pass",
+   "note": "ST7735S on the FSMC: orientation, colors and offsets confirmed by eye, no edge artifacts"
+  },
+  "ui_navigation": {
+   "result": "pass",
+   "note": "by hand: every keypad key, SK1 and SK2 registered; PTT read as a key and didn't transmit (every band was receive only then); backlight and the two-color LED seen"
+  },
+  "gps": {
+   "result": "pass",
+   "commit": "b39883ba",
+   "note": "ATGM336H on USART1 RX at 9600 baud, powered from PD9: NMEA flowing, outdoors a fix with 10 satellites"
+  },
+  "vox": {
+   "result": "pass",
+   "commit": "a33c8207",
+   "note": "the level from the HR_C6000's mic PCM over I2S (the meter): on air at sensitivity 5 quiet read 33-52 and never keyed, talking 58-78 keyed and unkeyed after the tail"
+  }
+ }
+}

@@ -329,6 +329,13 @@ again after every write.
 | STM32 (radio types 5-10) | Flash address = EEPROM image address (offset 0; this occupies flash 0x00000..0x0FFFF) | Flash address = flash image address + 0x20000 (the "128 KB offset") | `R` 1 or 2 / `X` 1-3 (flash sector writes). qdmr's OpenUV380 driver puts everything in its flash bank |
 | HR_C7000 | As STM32 at the physical offset EEPROM image + 0x700000 (7.4) | flash image + 0x20000 + 0x700000, the STM32 mapping | `R` 1 or 2 / `X` 1-3 |
 
+A board whose image lies higher in the flash (`hal_flash_map_t.openfw_eeprom` not 0) sets
+`hal_flash_map_t.openfw_wire_image` when PC tools that know only the STM32 layout must reach it: area 1 and `X` 1-2 then
+take wire addresses below the image's span (`openfw_end - openfw_eeprom`) as image addresses and add `openfw_eeprom`;
+addresses from `openfw_eeprom` up stay physical, as RadioFoundry's tools send them. The chip's first bytes below the
+image (a stock codeplug) can't be read raw through area 1 then. Only where the image lies above its own span, so the
+two ranges never meet.
+
 The rest of this section gives flash image addresses without the offset. For the STM32 family, add 0x20000 to get
 the address on the wire.
 

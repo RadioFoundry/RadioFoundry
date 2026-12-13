@@ -17,6 +17,10 @@ typedef struct {
 	bool (*sda_in)(void);		// the SDA line level
 	void (*delay_us)(uint32_t us);
 	uint32_t half_us;		// half a clock period: 5 = 100 kHz
+	// Optional, for a bus whose SDA has only a weak pull-up, which limits the clock: drive SDA both ways while the
+	// master owns it (its address and data bits, START, STOP). It is still released (sda(true)) for every ACK and read
+	// bit, so the slave can pull it low. NULL: sda() for everything
+	void (*sda_drive)(bool high);
 } i2c_gpio_t;
 
 // Write n bytes to the 7-bit address. True when the address and every byte were acknowledged

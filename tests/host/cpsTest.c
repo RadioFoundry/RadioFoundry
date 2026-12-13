@@ -788,6 +788,45 @@ static void test_bad_requests(void)
 	CHECK(sim_flash_violations() == 0);
 }
 
+// A board whose image lies high in the chip and whose PC tool addresses it from 0 (hal_flash_map_t.openfw_wire_image,
+// qdmr's open-firmware driver on such a radio): wire addresses below the image's span are image addresses, the rest
+// physical, as our own tools send them; the chip's first bytes are never written through the shim
+#define HI_BASE		0x600000u
+static const hal_flash_map_t map_hi = {
+	.settings_addr = HI_BASE + 0x11000u, .settings_size = 0x8000u, .journal_addr = HI_BASE + 0x19000u,
+	.openfw_eeprom = HI_BASE, .openfw_flash = HI_BASE + 0x20000u, .openfw_end = HI_BASE + 0x120000u,
+	.native_addr = HI_BASE + 0x120000u, .native_size = 0x40000u, .openfw_wire_image = true,
+};
+
+static void test_wire_image(void)
+{
+	uint8_t b[32], d[32];
+	sim_flash_create(0x800000u, &map_hi);
+	for (unsigned i = 0; i < 32; i++) {
+		sim_flash_data[0x3790u + i] = (uint8_t)(0x10 + i);		// the chip's own first bytes (a stock codeplug)
+		sim_flash_data[HI_BASE + 0x3790u + i] = (uint8_t)(0x80 + i);	// the image's
+		sim_flash_data[0x200000u + i] = (uint8_t)(0x50 + i);		// between: neither
+	}
+	boot();
+	CHECK(read_block(1, 0x3790u, 32, b) && b[0] == 0x80 && b[31] == 0x9F);		// qdmr's address: the image
+	CHECK(read_block(1, HI_BASE + 0x3790u, 32, b) && b[0] == 0x80);		// ours, base added: the same bytes
+	CHECK(read_block(2, 0x3790u, 32, b) && b[0] == 0x80);				// the EEPROM image as before
+	CHECK(read_block(1, 0x200000u, 32, b) && b[0] == 0x50);				// past the span: physical
+	CHECK(r_nak(1, 0x11FFF0u, 0x20));						// from the image past its span
+	// A sector write at qdmr's address lands in the image; the chip's first bytes keep theirs
+	memset(d, 0x33, sizeof(d));
+	CHECK(x_prepare(0x3) && x_data(0x3000, d, 32, 0) && x_commit() && control(5, 0));
+	CHECK(sim_flash_data[HI_BASE + 0x3000u] == 0x33 && sim_flash_data[HI_BASE + 0x301Fu] == 0x33);
+	CHECK(sim_flash_data[0x3000u] != 0x33 && sim_flash_data[0x3790u] == 0x10);
+	// The same through our own tools' addresses
+	memset(d, 0x44, sizeof(d));
+	CHECK(x_prepare((HI_BASE + 0x3000u) / STORAGE_SECTOR) && x_data(HI_BASE + 0x3020u, d, 32, 0) && x_commit() &&
+	      control(5, 0));
+	CHECK(sim_flash_data[HI_BASE + 0x3020u] == 0x44 && sim_flash_data[HI_BASE + 0x3000u] == 0x33);
+	CHECK(sim_flash_violations() == 0);
+	sim_flash_free();
+}
+
 int main(void)
 {
 	populate();
@@ -805,6 +844,7 @@ int main(void)
 	test_settings_area();
 	sim_flash_free();
 	test_no_map();
+	test_wire_image();
 	printf("# cpsTest %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;
 }

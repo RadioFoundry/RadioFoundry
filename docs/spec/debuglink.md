@@ -906,7 +906,7 @@ hook answers unavailable (4).
 |---|---|
 | HR_C7000 (`platform/hrc7000/mem_window.h`) | READ_MEM's register windows (3.10: system block, GPIO A-C, PIC), plus the timers `0x14000000-0x14000077` |
 | GD32F30x, AT32F43x (`platform/cortexm/sys_windows.h`) | READ_MEM's register windows (3.10: NVIC, SCB) |
-| STM32F4 (`platform/stm32f4/mem_window.h`) | the peripheral buses `0x40000000-0x5FFFFFFF`, the FSMC control registers `0xA0000000-0xA0000FFF` and the Cortex-M4 private peripheral bus `0xE0000000-0xE00FFFFF` (SCB, NVIC, SysTick, DWT, DBGMCU). The access runs with bus faults ignored: a reserved address that faults is refused (7) |
+| STM32F4 (`platform/stm32f4/mem_window.h`) | the peripheral buses `0x40000000-0x5FFFFFFF`, the FSMC control registers `0xA0000000-0xA0000FFF` and the Cortex-M4 private peripheral bus `0xE0000000-0xE00FFFFF` (SCB, NVIC, SysTick, DWT, DBGMCU). The access runs with bus faults ignored: a reserved address that faults is refused (7). Writes to the flash key registers `FLASH_KEYR` (`0x40023C04`) and `FLASH_OPTKEYR` (`0x40023C08`) are refused (7): without their keys flash and the option bytes stay locked, so no register write can program, erase or change protection |
 
 Writes are logged. `rfoundry_debug.py reg CHIP REG [VALUE] [--page N] [--len N | --write HEX]`, or `reg soc ADDR [VALUE]` for
 the SoC.

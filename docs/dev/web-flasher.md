@@ -411,7 +411,7 @@ a radio, such as another bootloader protocol or a stock firmware's own read-back
 | `anyroad-dfu` | `usb-dfu` family (STM32F4 radios) | `app.js` (`dfu.js`, `f4stub.js`) |
 | `c7000-stub` | `serial-loader`, `serial-iap` and `boot-rom` families (HR_C7000 radios) | `c7000ui.js` (`stub.js`, `c7000.js`) |
 | `anytone-update` | `anytone-update` family (the vendor update mode on the radio's USB serial port) | `anytoneui.js` (`anytone.js`; `fakeanytone.js` for tests) |
-| `none` | any other | none: the radio is listed but grayed out |
+| `none` | any other, `usb-ymodem` among them (rfoundry only, no WebUSB backend yet) | none: the radio is listed but grayed out |
 
 A radio without a backend the page knows gets `none`, so a family can come before its module. The
 contract tests are in `site/tests/backends.test.mjs`.
