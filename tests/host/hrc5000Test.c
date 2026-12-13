@@ -1266,7 +1266,7 @@ static void two_page2(int ts, uint32_t sf, int k, uint8_t lc[9])
 static int two_tap_bad = -1;
 
 // The receive tap's 48-bit field for burst n of the call on ts: A's BS voice sync, B-E's EMB (color code 1) around a
-// fragment of the call's embedded LC, F's EMB around a null fragment (ETSI TS 102 361-1 9.1.2, B.2.1)
+// fragment of the call's embedded LC (or alias block), F's EMB around a null fragment (ETSI TS 102 361-1 9.1.2, B.2.1)
 static void two_tap(int ts, uint32_t n, uint8_t f[6])
 {
 	static const uint8_t sync[6] = { 0x75, 0x5F, 0xD7, 0xDF, 0x75, 0xF7 };
@@ -1276,7 +1276,11 @@ static void two_tap(int ts, uint32_t n, uint8_t f[6])
 		return;
 	}
 	uint8_t lc[9], frag[4][4];
-	two_lc(ts, lc);
+	if (two_o->alias != 0 && (n / 6u) % 2u == (uint32_t)(two_o->alias - 1)) {
+		two_alias(ts, lc);	// the superframes whose page 2 holds an alias block send one
+	} else {
+		two_lc(ts, lc);
+	}
 	dmr_emb_lc_encode(lc, frag);
 	uint16_t emb = dmrFecEmbEncode(1, false, dmr_emb_lcss((uint8_t)idx));
 	f[0] = (uint8_t)(emb >> 8);
@@ -1736,6 +1740,15 @@ static void test_two_slots(void)
 	two_call_t ts2jd = { 0, 0, 31, 30, 230, 2 };
 	r = two_slots(&none, &ts2jd, 240, &p2old);
 	TWO_CHECK("no header, first read at D", r, r.idx_off[2] <= 1 && r.idx_a[2] == 0 && r.lc_own[2] > 0);
+	// Alias blocks from the tap (superframes 1, 3, 5..., the first whole one an alias block) with page 2 keeping the
+	// last call's LC: an alias block doesn't end the look, but it is the tap's word that page 2 unchanged is stale, at
+	// F and at the A reread, so the call's LC comes from the tap and the last call's never, a voice LC lost too
+	const two_opts_t p2alias = { 0, 0, 0, 2, 0, 2, false, 0, 0, -1, true, 0x04 };
+	r = two_slots(&none, &ts2d, 240, &p2alias);
+	TWO_CHECK("no header, tap alias blocks", r, r.lc_new[2] == 0 && r.lc_own[2] > 0 && r.alias[2] > 0);
+	two_tap_bad = 2;
+	r = two_slots(&none, &ts2d, 240, &p2alias);
+	TWO_CHECK("no header, tap alias blocks, a tap LC lost", r, r.lc_new[2] == 0 && r.lc_own[2] > 0);
 }
 
 // A BS-framed direct call (a simplex hotspot), heard in the hunt's BS dwell: the chip reports the header, the voice

@@ -1128,6 +1128,13 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 	e->heard_any = true;
 }
 
+// Room in the kept LC for lc: nothing kept yet, or a voice LC where only a talker alias or GPS block is kept (the call's
+// LC must not wait behind one)
+static bool keep_room(const hrc6000_dmr_t *e, const uint8_t lc[9])
+{
+	return !e->lc_kept || (dmr_lc_is_voice(lc) && !dmr_lc_is_voice(e->lc_keep));
+}
+
 // Page 2 outside a voice burst's own report (F's repeat, the post-access interrupt): an LC that differs from the
 // capture is kept for the next voice burst taken
 static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32_t *counter)
@@ -1137,7 +1144,7 @@ static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32
 	}
 	bool changed = memcmp(lc, e->stale_lc, 9) != 0;
 	bool keep = changed && !e->f_crc_bad;
-	if (keep && !e->lc_kept) {
+	if (keep && keep_room(e, lc)) {
 		memcpy(e->lc_keep, lc, sizeof(e->lc_keep));
 		e->lc_kept = true;
 		(*counter)++;
@@ -1315,7 +1322,7 @@ static void lc_post_access(hrc6000_dmr_t *e)
 		memcpy(e->pa_lc, lc, sizeof(e->pa_lc));
 		return;
 	}
-	if (resumed && !e->lc_given && !e->lc_kept) {
+	if (resumed && !e->lc_given && keep_room(e, lc)) {
 		memcpy(e->lc_keep, lc, sizeof(e->lc_keep));
 		e->lc_kept = true;
 		e->st.lc_resumed++;
@@ -1339,7 +1346,7 @@ static bool tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
 	e->tr_emb_ok = false;
 	if (own) {
 		memcpy(lc, e->tr_emb_lc, sizeof(e->tr_emb_lc));
-		e->tr_emb_given = true;
+		e->tr_emb_given = true;	// an alias or GPS block too: the tap delivers, so page 2 unchanged is stale
 	}
 	return own;
 }
@@ -1452,21 +1459,20 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		int8_t ts = b->ts;
 		bool two = (ts == 1 || ts == 2) && slot_lc_live(e, 2 - ts);
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
-		bool counted = e->voice_since_start > STALE_LC_VOICE;
+		// Once the tap gave the reception an LC (an alias block too), page 2 unchanged since the capture is the last
+		// call's (modem-hrc6000.md 5.2), not this call's by count, at F and at A alike
+		bool counted = e->voice_since_start > STALE_LC_VOICE && !e->tr_emb_given;
 		if (tr_emb_take(e, s->voice_index, b->lc)) {
 			b->lc_valid = true;
 			e->f_crc_bad = false;
 			e->f_whole = e->voice_since_start >= 6u;
 			if (!e->lc_given) {
-				e->st.lc_f_new++;
+				e->st.lc_f_new += dmr_lc_is_voice(b->lc);
 				lc_note(e, 'F', 'e', lc_src(b->lc));
 			}
 		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
 			bool changed = lc_read(e, b->lc);
 			bool mine = lc_slot_ok(e, ts, b->lc, s->crc_ok);
-			// The tap gave this reception's LC already: a page 2 unchanged since the capture is the last call's
-			// (modem-hrc6000.md 5.2), not this call's by count
-			counted = counted && !e->tr_emb_given;
 			b->lc_valid = s->crc_ok && (changed || counted) && mine;
 			e->st.lc_other_slot += s->crc_ok && (changed || counted) && !mine;
 			e->f_crc_bad = !s->crc_ok;
@@ -1479,7 +1485,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_f_crc += res == 'c';
 				lc_note(e, 'F', res, lc_src(b->lc));
 			}
-		} else if (s->voice_index == 0 && looking && !e->lc_kept) {
+		} else if (s->voice_index == 0 && looking && (!e->lc_kept || !dmr_lc_is_voice(e->lc_keep))) {
 			// No LC yet: the last superframe's may have reached page 2 only after its F was read. Unchanged, it is
 			// this call's own once a whole superframe of this reception closed with a good F: the same talker
 			// again (HIL 2026-11-14: held back to the second F, a late entry played 8 bursts instead of 12)
@@ -1503,11 +1509,12 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_other_slot++;
 			}
 		}
-		if (b->lc_valid) {
+		// Only the call's own LC ends the look: a talker alias or GPS block left in page 2 (a call that sends one in
+		// every other superframe) handed over as unchanged would otherwise drop the LC kept from the post-access read,
+		// and the call would never be joined (issue 1759, digital monitor slot change on the HR_C6000)
+		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			e->lc_given = true;
 			e->lc_kept = false;
-		}
-		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			lc_slot_set(e, ts, b->lc, true);
 		} else if ((ts == 1 || ts == 2) && slot_lc_open(e, ts - 1)) {
 			e->slot_lc[ts - 1].voice_tick = e->tick;
