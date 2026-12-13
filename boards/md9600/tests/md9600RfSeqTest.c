@@ -173,10 +173,11 @@ static bool f_apc(void *ctx, uint32_t hz, uint8_t power, uint16_t *dac)
 #if CONFIG_MD9600_TX
 static uint16_t apc_floor_value;
 
-static uint16_t f_apc_floor(void *ctx, uint8_t band)
+static uint16_t f_apc_floor(void *ctx, uint32_t hz, uint16_t apc)
 {
 	(void)ctx;
-	(void)band;
+	(void)hz;
+	(void)apc;
 	return apc_floor_value;
 }
 #endif
@@ -1049,8 +1050,10 @@ static void test_cal(void)
 		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == low_u[l]);
 		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_v[l]);
 	}
-	CHECK(md9600_cal_apc_floor(MD9600_UHF) == 440 && md9600_cal_apc_floor(MD9600_VHF) == 870);
-	CHECK(md9600_cal_apc_floor(2) == 0);
+	// The ramp's floor: the band's under the drive; for a drive under it, 0.8 of the lowest row (VHF), else none
+	CHECK(md9600_cal_apc_floor(400000000u, 1000) == 440 && md9600_cal_apc_floor(136000000u, 900) == 870);
+	CHECK(md9600_cal_apc_floor(136000000u, low_v[0]) == 794 && md9600_cal_apc_floor(136000000u, 794) == 0);
+	CHECK(md9600_cal_apc_floor(400000000u, 440) == 0);
 	CHECK(md9600_cal_squelch(400000000u, &l1, &l9) && l1 == 140 * 16 && l9 == 60 * 16);
 
 	// A lowest row at the floor: the low levels would drive at or over it and are refused; the rows transmit
@@ -1079,6 +1082,8 @@ static void test_cal(void)
 		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_816[l]);
 	}
 	CHECK(md9600_cal_apc(136000000u, R(0), &dac) && dac == 816);
+	// and its ramps start there too, never from 0, where the loop loses control
+	CHECK(md9600_cal_apc_floor(136000000u, low_816[0]) == 653 && md9600_cal_apc_floor(136000000u, 816) == 653);
 	// A VHF lowest row so low that the parts fall under the floor (0.8 x 160 = 128): 1 W is lifted one step over it
 	// (144); 2.5 and 5 W would reach the row (160, 176) and are refused, while the row itself transmits
 	cal_put(pa_v[0], 10, 5);

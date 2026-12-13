@@ -352,7 +352,9 @@ PA's output turns on, plus one stored step (16 counts) per level: one step for 1
 step over the floor gives 0.3 to 0.8 W. The turn-on moves with the PA as the rows do: on VHF it was 0.72 to 0.79 of the
 lowest row from 137 to 174 MHz, so for the low levels the VHF floor is never over 0.8 of the lowest row. On a radio whose
 lowest row sits under the band's floor (a lowest VHF row of 816 has been seen), the low levels are then still their parts
-of the row. The UHF floor is far under every lowest row seen and stays fixed. A low level that would not drive under the
+of the row. The same floor is where the PA's ramps start and end for a drive under the band's floor, so the reference
+never waits under the turn-on, where the power loop loses control. The UHF floor is far under every lowest row seen and
+stays fixed. A low level that would not drive under the
 lowest row is refused, with `tx_deny=no_pa_cal`. The lowest
 row's output varies by about 3 dB over a band, and the low levels carry that error: in the sweep, 1 W read within 2.1 dB
 on UHF and 2.9 dB on VHF, and 5 W within 1.7 and 0.4 dB.

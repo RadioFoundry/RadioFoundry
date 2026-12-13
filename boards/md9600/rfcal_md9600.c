@@ -31,6 +31,13 @@ static const uint16_t low_part[2][MD9600_LOW_LEVELS] = {
 // just above the highest turn-on seen (0.79 of the row, 137-174 MHz); UHF's floor is far under every row, so none
 static const uint16_t floor_part[2] = { [MD9600_UHF] = 1000, [MD9600_VHF] = 800 };
 
+// The floor where the lowest row is at hz: the band's, never over floor_part of that row
+static uint16_t floor_of_row(uint8_t b, uint16_t row0)
+{
+	uint16_t f = pa_level_part(row0, floor_part[b]);
+	return f < pa_floor[b] ? f : pa_floor[b];
+}
+
 static bool pa_ok(uint8_t band)
 {
 	for (uint8_t i = 0; i < md9600_cal_points(band); i++) {
@@ -116,11 +123,8 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	}
 	if (power < MD9600_LOW_LEVELS) {
 		uint8_t b = band_of_hz(hz);
-		uint16_t floor = pa_level_part(row0, floor_part[b]);
-		if (floor > pa_floor[b]) {
-			floor = pa_floor[b];
-		}
-		uint16_t d = pa_level_part(row0, low_part[b][power]), min = (uint16_t)(floor + LOW_FLOOR_STEP * (power + 1u));
+		uint16_t d = pa_level_part(row0, low_part[b][power]);
+		uint16_t min = (uint16_t)(floor_of_row(b, row0) + LOW_FLOOR_STEP * (power + 1u));
 		*dac = apc_clamp(d > min ? d : min);
 		return *dac < apc_clamp(row0);
 	}
@@ -133,9 +137,14 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	return *dac > apc_clamp(below);
 }
 
-uint16_t md9600_cal_apc_floor(uint8_t band)
+uint16_t md9600_cal_apc_floor(uint32_t hz, uint16_t apc)
 {
-	return band < 2u ? pa_floor[band] : 0u;
+	uint8_t b = band_of_hz(hz);
+	uint16_t row0, f = pa_floor[b];
+	if (f >= apc && md9600_cal_pa_row(hz, 0, &row0)) {
+		f = floor_of_row(b, row0);	// a drive under the band's floor: this radio's PA turns on lower (5.6)
+	}
+	return f < apc ? f : 0u;
 }
 
 bool md9600_cal_squelch(uint32_t hz, uint16_t *l1_open, uint16_t *l9_open)

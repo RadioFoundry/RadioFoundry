@@ -373,7 +373,7 @@ md9600_rf_err_t md9600_rf_tx_tune(md9600_rf_t *rf, uint32_t hz, uint8_t power, b
 	rf->tx_hz = hz;
 	rf->tx_band = b;
 	rf->apc = apc;
-	rf->apc_floor = o->apc_floor != NULL ? o->apc_floor(o->ctx, b) : 0u;
+	rf->apc_floor = o->apc_floor != NULL ? o->apc_floor(o->ctx, hz, apc) : 0u;
 	if (rf->apc_floor >= apc) {
 		rf->apc_floor = 0;	// a level under the floor (none in the table): ramp from 0 as before
 	}

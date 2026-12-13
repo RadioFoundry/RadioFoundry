@@ -1711,17 +1711,29 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	return TXDENY_NONE;
 }
 
+// The power level has no drive at hz while another level has one, so another level would transmit
+static bool level_uncalibrated(uint32_t hz, uint8_t power)
+{
+	uint16_t (*drive)(uint32_t, uint8_t) = board.radio->tx_drive_level;
+	if (drive == NULL || !tx_limit_allows(hz) || drive(hz, power) != 0u) {
+		return false;
+	}
+	for (uint8_t l = 0; l < board.power_count; l++) {
+		if (l != power && drive(hz, l) != 0u) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // The board didn't key a frequency tx_check passed: a hardware option it still needs, a power level its calibration
-// gives no drive at this frequency (another level may have one), or its own refusal, never the band
+// gives no drive at this frequency while another level has one, or its own refusal, never the band
 static uint8_t board_refusal(uint32_t hz, uint8_t power)
 {
 	if (board_hwopt_pending() != NULL) {
 		return TXDENY_HWOPT;
 	}
-	if (board.radio->tx_drive_level != NULL && board.radio->tx_drive_level(hz, power) == 0u) {
-		return TXDENY_NO_PA_CAL;
-	}
-	return TXDENY_REFUSED;
+	return level_uncalibrated(hz, power) ? TXDENY_NO_PA_CAL : TXDENY_REFUSED;
 }
 
 // A busy refusal over a call the user hears is quiet: the screen says "Channel busy", and no tone covers the call. On
