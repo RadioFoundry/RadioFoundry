@@ -605,6 +605,11 @@ bool bt_mic_power_off_due(void)
 	return mic_off_due;
 }
 
+bool bt_mic_wakes(void)
+{
+	return mic_power() && board.bt != NULL;
+}
+
 void bt_mic_power_off(void)
 {
 	if (mic_power() && board.bt != NULL && board.bt->mic_off != NULL) {

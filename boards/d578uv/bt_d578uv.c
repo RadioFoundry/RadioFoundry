@@ -20,9 +20,12 @@
 #define BT_BAUD			115200u
 #define BT_IRQ_PRIORITY		6
 
+volatile uint32_t d578uv_bt_rx;	// the module's bytes so far: the standby wakes on new ones (power_d578uv.c)
+
 void MCU_UART4_HANDLER(void)
 {
 	int32_t c = mcu_uart_take(MCU_UART4);
+	d578uv_bt_rx++;
 	if (c == MCU_UART_ERROR) {
 		bt_dev_error();
 	} else if (c != MCU_UART_NONE) {

@@ -561,6 +561,19 @@ void d578uv_outputs_off(void)
 }
 
 #if CONFIG_BT
+// The standby with the Bluetooth module still powered (Mic powers radio): every other output off. False when the
+// module's supply was held off (no link to wake on)
+bool d578uv_standby_bt(void)
+{
+	if (bt_supply_off) {
+		return false;
+	}
+	sr_set(SR_BOOT, (uint8_t)~SR_BOOT);
+	return true;
+}
+#endif
+
+#if CONFIG_BT
 // No audio path live: not keyed, no receive audio to the speaker. The module loads the microphone line: its supply or
 // state changes only then, so a level never moves under a transmission or a call
 static bool bt_quiet(void)

@@ -15,11 +15,16 @@
 #include "radio/power_key.h"
 #include "crash/crash.h"
 #include "app/watchdog.h"
+#if CONFIG_BT01
+// core/bt/bt.h's, declared here: that header's bt_linked is not the Bluetooth driver's, which d578uv.h brings
+bool bt_mic_wakes(void);
+#endif
 #include "FreeRTOS.h"
 #include "task.h"
 
 #define STANDBY_POLL_US		10000u
 #define STANDBY_WAKE_POLLS	100u	// the power key held this many polls (1 s) wakes the radio from standby
+#define STANDBY_BT_SETTLE	300u	// polls (3 s) the module may still report the link going before its bytes wake
 #define SUPPLY_SAMPLES		4u
 // mV per count: 3.3 V reference, 12 bits, 11:1 divider (363 / 4096 in 0.1 V)
 #define SUPPLY_MV_NUM		36300u
@@ -41,7 +46,9 @@ static void init(void)
 
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
 // the switched rail (backlight, RF chips, audio) down, then nothing but the power key: a one second hold restarts the
-// radio. The scheduler stays held, so no task drives the unpowered chips
+// radio. The scheduler stays held, so no task drives the unpowered chips. With Mic powers radio on, the Bluetooth
+// module keeps its supply and anything from it after the link went (the speaker microphone turned back on and
+// linking) restarts the radio too, as the stock firmware does
 static void latch(bool on)
 {
 	if (on) {
@@ -50,7 +57,16 @@ static void latch(bool on)
 	}
 	vTaskSuspendAll();
 	board_rf_safe();
+#if CONFIG_BT01
+	bool bt_wake = bt_mic_wakes() && d578uv_standby_bt();	// the module never loses its supply: still linkable
+	uint32_t bt_seen = d578uv_bt_rx;
+	uint32_t settle = 0;
+	if (!bt_wake) {
+		d578uv_outputs_off();
+	}
+#else
 	d578uv_outputs_off();
+#endif
 	mcu_pin_write(PIN_RAIL, false);
 	bool released = false;
 	uint32_t polls = 0;
@@ -66,6 +82,18 @@ static void latch(bool on)
 			crash_why(CRASH_WHY_POWER_KEY);
 			NVIC_SystemReset();
 		}
+#if CONFIG_BT01
+		if (bt_wake) {
+			uint32_t n = d578uv_bt_rx;
+			if (settle < STANDBY_BT_SETTLE) {
+				settle++;
+				bt_seen = n;	// the link's end, the module's own notices: not a wake
+			} else if (n != bt_seen) {
+				crash_why(CRASH_WHY_POWER_KEY);
+				NVIC_SystemReset();
+			}
+		}
+#endif
 	}
 }
 
