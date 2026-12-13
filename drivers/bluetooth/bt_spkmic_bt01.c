@@ -12,6 +12,13 @@
 #endif
 #include "hal_time.h"
 
+// The radio's version in block 02, which the mic shows (ours under Mic > About as "Radio ..."): this build's commit, as
+// the boot screen and Settings > About show it, so a user can tell what the radio runs from the mic as well
+#ifndef RFOUNDRY_GIT
+#define RFOUNDRY_GIT "unknown"
+#endif
+static const char radio_ver[] = RFOUNDRY_GIT;
+
 _Static_assert(BT01_OUT <= BT_SPKMIC_OUT, "the BT01's longest payload fits the caller's buffer");
 
 static bt01_t mic;			// the microphone's session
@@ -74,7 +81,8 @@ __attribute__((noinline)) uint16_t bt_spkmic_next(bool send_wait, const char *mo
 	if (send_wait && (uint16_t)((uint16_t)now - mic.sent_ms) < BT_SPKMIC_WAIT_MS) {
 		return 0;	// the module answers each send (OK, ERR when busy); one at a time
 	}
-	uint16_t n = bt01_next(&mic, &view, module_ver, &zone, &fix, now, out);
+	(void)module_ver;	// the Bluetooth module's own version is not the radio's
+	uint16_t n = bt01_next(&mic, &view, radio_ver, &zone, &fix, now, out);
 #if CONFIG_BT01_RF
 	if (n == 0u && rf_due && rf.rf) {
 		// the core's frame for our mic firmware, its sum its last byte, between the BT01's own payloads
