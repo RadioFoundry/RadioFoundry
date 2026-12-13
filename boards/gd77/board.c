@@ -87,9 +87,10 @@ const board_t board = {
 #if CONFIG_USB
 	.host_port = &usb_cdc_stream,
 #endif
-	// No thresholds until the battery channel's scale is measured (power_gd77.c)
-	.battery_low_mv = 0,
-	.battery_critical_mv = 0,
+	// 0 % on power_gd77.c's 6.6-8.2 V scale, and 3.1 V a cell: the scale isn't measured with a meter, so the
+	// level that refuses to transmit stays at the low end
+	.battery_low_mv = 6600,
+	.battery_critical_mv = 6200,
 	.rssi_full_dbm = -82,	// the AT1846S reading stops at 70 (hardware-gd77.md 5.1)
 };
 

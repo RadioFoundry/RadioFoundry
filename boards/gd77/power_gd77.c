@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 power hold (PTE26) and power knob switch (PTA13), battery on ADC0, LEDs (docs/spec/hardware-gd77.md 9). The
-// battery channel and its scale are unverified: the reading is the ADC pin voltage times a provisional divider, and the
-// board sets no low-battery thresholds until a radio has been measured. The LED pins are the likelier pair of two
+// battery scale is the ADC pin voltage times a 3:1 divider. Not measured with a meter: one radio with a freshly charged
+// pack read raw 3448, 8.34 V on this scale, where two full Li-ion cells sit (2026-12-13). The reading is averaged, so a
+// transmission's dip doesn't reach the low-battery thresholds (board.c) at once. The LED pins are the likelier pair of two
 #include "gd77.h"
 #include "pins.h"
 #include "platform.h"
@@ -10,7 +11,7 @@
 #include "power/battery/battery.h"
 
 #define ADC_REF_MV		3300u	// VDDA (unverified)
-#define BAT_DIVIDER_X10		30u	// provisional 3:1 divider: replace with the radio's measured scale
+#define BAT_DIVIDER_X10		30u	// 3:1, consistent with a full pack (above); not measured with a meter
 #define BAT_FULL_MV		8200u	// two Li-ion cells
 #define BAT_EMPTY_MV		6600u
 #define BAT_CACHE_MS		500u
@@ -23,6 +24,7 @@ static uint16_t bat_raw;
 static uint16_t dp2_raw = 0xFFFFu, dp3_raw = 0xFFFFu;	// the two open analog roles, read with the battery
 static uint32_t bat_ms;
 static bool bat_valid;
+static battery_avg_t bat_avg;
 static uint8_t off_count;
 static bool on_level;	// the knob switch level that means on: the level read at start-up
 
@@ -34,6 +36,7 @@ static void init(void)
 	on_level = k22f_pin_read(PIN_POWER_SWITCH);
 	adc_ok = k22f_adc_init(0) == K22F_OK;
 	bat_valid = false;
+	bat_avg.valid = false;
 	off_count = 0;
 }
 
@@ -68,7 +71,7 @@ uint16_t gd77_adc_raw(uint8_t ch)
 	return ch == ADC_CH_BATTERY ? bat_raw : (ch == ADC_CH_DP2 ? dp2_raw : (ch == ADC_CH_DP3 ? dp3_raw : 0xFFFFu));
 }
 
-static uint16_t battery_mv(void)
+static uint16_t battery_raw_mv(void)
 {
 	uint32_t now = hal_millis();
 	if (adc_ok && (!bat_valid || now - bat_ms >= BAT_CACHE_MS)) {
@@ -86,6 +89,20 @@ static uint16_t battery_mv(void)
 		return 0;
 	}
 	return (uint16_t)((uint32_t)bat_raw * ADC_REF_MV * BAT_DIVIDER_X10 / (4095u * 10u));
+}
+
+static uint32_t read_mv(void)
+{
+	return battery_raw_mv();
+}
+
+// 0 until the ADC gave a reading; then the running average, so a reading never pulls it to 0
+static uint16_t battery_mv(void)
+{
+	if (battery_raw_mv() == 0u) {
+		return 0;
+	}
+	return battery_avg_mv(&bat_avg, hal_millis(), read_mv);
 }
 
 static uint8_t battery_pct(void)

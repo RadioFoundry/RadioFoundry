@@ -625,8 +625,9 @@ The pins of the four direct keys were checked in the same key test; the roles ar
 PTE26 holds power. The power knob switch is on PTA13 (R). Its on level is not assumed: the level read at start-up,
 when the knob is necessarily on, is taken as on, and three polls in a row at the other level start the shutdown. With
 a fixed high = on, a first radio (2026-12-06) switched itself off right after start-up, restarted once and stayed
-dark. The battery reading takes ADC0_DP1 (channel 1) with a provisional 3:1 divider and a 3.3 V reference (?), so the
-board sets no low-battery thresholds yet. The LEDs are the PTC14 / PTB18 pair (?), red on PTB18 in the code. The
+dark. The battery reading takes ADC0_DP1 (channel 1) with a 3:1 divider and a 3.3 V reference (?), averaged; a freshly
+charged pack read 8.34 V on that scale (R, 2026-12-13), so the board warns below 6.6 V and refuses to transmit below
+6.2 V. The LEDs are the PTC14 / PTB18 pair (?), red on PTB18 in the code. The
 power-off sequence is in 15.3.
 
 ## 10. Update path and image packaging
@@ -657,7 +658,7 @@ Each needs a radio on the bench.
 | Navigation keys | positions nav A..F | the `keys` diagnostics line |
 | PTE0 / PTE1 | which is reset, which is power-down | the HR_C6000 answering (`c6000 ok`) with each order |
 | K22F package | 100-pin class, suffix unknown | read the part marking |
-| Battery divider | channel and scale | measure the pack against the raw reading (`bat raw`) |
+| Battery divider | channel and scale; a freshly charged pack read raw 3448, 8.34 V on the 3:1 scale (R, 2026-12-13), so the low-battery thresholds (6.6 V, 6.2 V) are set | measure the pack with a meter against the raw reading (`bat raw`) |
 | Data flash chip select | PTA19 released to a pull-up | the `nor` diagnostics line shows a JEDEC ID |
 | Transmit path | PTA17, RF switches, DAC0 as in 5.4 and 5.5 | with the radio on a dummy load, after the receive path works |
 | Voice port | SPI1 on PTB10, PTB11, PTB16, PTB17 | the `vp` count on the diagnostics page stays 0 during DMR receive |
