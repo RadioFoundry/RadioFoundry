@@ -36,9 +36,11 @@
 //                                          (Net: a line of its text, in label), _TEXT part `part` of message index's
 //                                          text (label then value, BT01_RF_PAGE_TEXT bytes a part, count the parts),
 //                                          _EMPTY nothing there (count 0). flags BT01_RF_PF_*
-//   mic   7B level 00 ...                  the mic's own volume, 0 (off) or 1-10, 23 bytes: its module's speaker gain
+//   mic   7B level b ...                   the mic's own volume, 0 (off) or 1-10, 23 bytes: its module's speaker gain
 //                                          (AT+SPKGAIN) did nothing, so while it is linked the radio plays to it at
-//                                          this level, not its knob's. Sent at the hello and on each change. 03 7B 00 00
+//                                          this level, not its knob's. In a dual watch level is band A's and b band B's
+//                                          + 1 (each band its own, as the stock mic); b 0 (an older mic): band A's for
+//                                          both. Sent at the hello and on each change. 03 7B 00 00
 //   mic   79 04 op ...                     page _MENU, the radio's own menus as its screen has them: op _NODE (03) scr
 //                                          arg(2): that screen (the main menu: BT01_RF_SCR_MENU, arg 0) from its
 //                                          first row; _LIST index(2): its rows from index; _PICK (04) index(2): OK on
@@ -371,7 +373,8 @@ static inline bool bt01_rf_prow_parse(const uint8_t *f, uint16_t n, bt01_rf_prow
 
 typedef struct {
 	bool rf;		// the mic said RadioFoundry's hello: it takes the frames
-	int8_t vol;		// its own volume (7B), -1 not said: the radio's knobs
+	int8_t vol;		// its own volume (7B), -1 not said: the radio's knobs; band A's in a dual watch
+	int8_t vol_b;		// band B's in a dual watch (7B), -1: as band A's
 	uint16_t want;		// what it asked, BT01_RF_W_*, 0 none: the core takes it
 	uint32_t arg;
 } bt01_rf_link_t;
@@ -380,6 +383,7 @@ static inline void bt01_rf_reset(bt01_rf_link_t *l)
 {
 	l->rf = false;
 	l->vol = -1;
+	l->vol_b = -1;
 	l->want = 0;
 }
 
@@ -417,6 +421,7 @@ static inline bool bt01_rf_request(bt01_rf_link_t *l, const uint8_t *rq, uint16_
 	}
 	if (id == BT01_RF_VOL) {
 		l->vol = (int8_t)(rq[1] > BT01_RF_VOL_MAX ? BT01_RF_VOL_MAX : rq[1]);
+		l->vol_b = rq[2] == 0u ? -1 : (int8_t)(rq[2] - 1u > BT01_RF_VOL_MAX ? BT01_RF_VOL_MAX : rq[2] - 1u);
 		return true;
 	}
 	if (l->want != 0u) {

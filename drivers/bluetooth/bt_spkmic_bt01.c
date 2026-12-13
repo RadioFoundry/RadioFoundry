@@ -184,5 +184,11 @@ int8_t bt_spkmic_volume(void)
 {
 	return *(volatile const int8_t *)&rf.vol;
 }
+
+int8_t bt_spkmic_volume_b(void)
+{
+	int8_t b = *(volatile const int8_t *)&rf.vol_b;
+	return b >= 0 ? b : bt_spkmic_volume();
+}
 #endif
 #endif
