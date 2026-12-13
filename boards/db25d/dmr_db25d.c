@@ -60,8 +60,8 @@ static const hrc_dmr_board_t dmr_board = {
 };
 
 // The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM audio path
-// isn't used on this board (the main chip's audio goes by its own route, 3.3), so it stays off. The modem's line out
-// reaches the speaker amplifier with PTC18 low (radio_db25d.c speaker_pins())
+// is off for it: FM plays there only while APRS listens, and radio_db25d.c speaker_pins() turns it back on after the
+// beep. The modem's line out reaches the speaker amplifier with PTC18 low (radio_db25d.c speaker_pins())
 static void speaker_pcm(bool on)
 {
 	// beep.c repeats the call every block: rewriting AUDIO_CONTROL 50 times a second made its tones scratchy
