@@ -1176,8 +1176,8 @@ typedef struct {
 	int inv_from, inv_to;	// steps whose TC reads name the other slot
 	int8_t lock_ts;		// rx_lock_slot: 1 a repeater channel on TS1, 0 both slots (a hotspot, hear all)
 	int restart_at;		// step of an rx_restart from the stack (0 none): the slots are forgotten
-	int alias;		// page 2 holds a talker alias block (FLCO 4) for each call's superframes 0, 2, 4... (1) or
-				// 1, 3, 5... (2) instead of its LC (0 never)
+	int alias;		// page 2 (and the tap, with tap) holds a talker alias block (FLCO 4) for each call's
+				// superframes 0, 2, 4... (1) or 1, 3, 5... (2) instead of its LC (0 never)
 	bool same;		// both calls have the same LC (a group bridged to both slots)
 	int talker_at;		// step from which TS1's call has another talker, with no header (0 never)
 	int mix_sf;		// TS2's superframe after which page 2 holds a mix of both calls' LCs, once (0 never); below

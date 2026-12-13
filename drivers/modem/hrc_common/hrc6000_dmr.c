@@ -1464,10 +1464,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		bool counted = e->voice_since_start > STALE_LC_VOICE && !e->tr_emb_given;
 		if (tr_emb_take(e, s->voice_index, b->lc)) {
 			b->lc_valid = true;
-			e->f_crc_bad = false;
+			// An alias or GPS block leaves the look open: the A reread trusts page 2 only after a good F
+			e->f_crc_bad = !dmr_lc_is_voice(b->lc) && !s->crc_ok;
 			e->f_whole = e->voice_since_start >= 6u;
 			if (!e->lc_given) {
-				e->st.lc_f_new += dmr_lc_is_voice(b->lc);
+				e->st.lc_f_new++;
 				lc_note(e, 'F', 'e', lc_src(b->lc));
 			}
 		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F

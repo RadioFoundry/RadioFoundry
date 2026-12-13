@@ -401,7 +401,8 @@ typedef struct {
 	dmr_emb_rx_t tr_emb;
 	uint8_t tr_emb_lc[9];
 	bool tr_emb_ok;
-	bool tr_emb_given;	// this reception's LC came from the tap: page 2 counts only when it changed
+	bool tr_emb_given;	// the tap gave this reception an LC (an alias or GPS block too): page 2 counts only
+				// when it changed
 	bool tr_named;		// the tap named a burst of this lock (A, B, E or F): its count is the call's
 	uint32_t tr_emb_tick;
 #endif
