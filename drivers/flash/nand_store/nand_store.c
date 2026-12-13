@@ -49,14 +49,7 @@ bool nand_store_init(const nand_store_cfg_t *c)
 	nand_store_lock();
 	ready = spi_nand_probe(cfg->nand);
 	if (ready) {
-		// The size from the chip: one image serves radios fitted with different parts. The window must still fit
-		uint16_t blocks = spi_nand_blocks_of(cfg->nand->manufacturer, cfg->nand->device);
-		if (blocks != 0) {
-			cfg->nand->blocks = blocks;
-		}
-		if ((uint32_t)cfg->nand->write_first + cfg->nand->write_blocks > cfg->nand->blocks) {
-			cfg->nand->write_blocks = 0;	// read only
-		}
+		spi_nand_fit(cfg->nand);	// the size and the write window from the part fitted
 	}
 	nand_store_unlock();
 	return ready;
@@ -359,6 +352,29 @@ static bool fl_sync(void)
 	nand_store_unlock();
 	return ok;
 }
+
+// The ID database's range left unmounted by foreign data, and its claim (hal_flash_range_t): the blocks
+// found foreign erased, inside the range only (dev_erase), then the range mounted and the image end moved back up
+static bool range_foreign(void)
+{
+	return ext.stats.status == NAND_BLOCKS_FOREIGN;
+}
+
+// The claim itself runs outside the lock (the device ops take it per page): ext_up is false meanwhile, so nothing else
+// touches the range, and the sector layer's users aren't held up for the whole erase and mount
+static bool range_claim(void)
+{
+	bool ok = nand_blocks_claim(&ext);
+	nand_store_lock();
+	ext_up = ok;
+	if (ok) {
+		map.openfw_end = cfg->map->openfw_end;
+	}
+	nand_store_unlock();
+	return ok;
+}
+
+const hal_flash_range_t nand_store_range = { .foreign = range_foreign, .claim = range_claim };
 #endif
 
 // The support line's flash ID: manufacturer << 16 | device, as a SPI NOR's JEDEC ID reads

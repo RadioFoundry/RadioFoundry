@@ -21,15 +21,12 @@ static void test_mic_speaker(void)
 {
 	CHECK(MIC_SPK_BIT == 0x0010u && MIC_SPK_SEL_A == 0x0080u);	// chip 1's output bits 4 and 7
 	CHECK(MIC_SPK_BITS == 0x0090u);
-	// Receive: connected (bit 4 low) and on side A's route (bit 7 high)
-	CHECK(mic_speaker_out(false, true, false) == MIC_SPK_SEL_A);
-	// Transmit: off (bit 4 high), the route bit low
-	CHECK(mic_speaker_out(true, true, false) == MIC_SPK_BIT);
+	// Receive, on: connected (bit 4 low) and on side A's route (bit 7 high)
+	CHECK(mic_speaker_out(false, true) == MIC_SPK_SEL_A);
+	// Off, receiving or transmitting: bit 4 high, the route bit low; transmitting beats the setting
+	CHECK(mic_speaker_out(false, false) == MIC_SPK_BIT && mic_speaker_out(true, true) == MIC_SPK_BIT);
 	// Only the two bits are ever driven
-	CHECK((mic_speaker_out(false, true, false) & ~MIC_SPK_BITS) == 0 && (mic_speaker_out(true, true, true) & ~MIC_SPK_BITS) == 0);
-	// The settings: off is off, side B is the route bit low, transmitting beats both
-	CHECK(mic_speaker_out(false, false, false) == MIC_SPK_BIT && mic_speaker_out(false, true, true) == 0);
-	CHECK(mic_speaker_out(true, true, true) == MIC_SPK_BIT);
+	CHECK((mic_speaker_out(false, true) & ~MIC_SPK_BITS) == 0 && (mic_speaker_out(true, false) & ~MIC_SPK_BITS) == 0);
 }
 
 static void test_backlight(void)
