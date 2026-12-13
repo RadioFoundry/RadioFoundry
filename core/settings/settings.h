@@ -307,10 +307,13 @@ static inline uint8_t settings_tz_set(uint8_t cp_flags, int32_t minutes)
 static inline bool settings_zs_accept_of(uint8_t zs_offers) { return zs_offers != SETTINGS_ZS_OFF; }
 static inline bool settings_zs_accept(const settings_t *s) { return settings_zs_accept_of(s->zs_offers); }
 
-// settings_t.bt_off: bit 0 Bluetooth off, bit 1 a speaker microphone and the radio turn off together (Settings >
-// Connections > Bluetooth > Mic powers radio; an older record reads 0, off)
-#define SETTINGS_BT_OFF		0x01u
-#define SETTINGS_BT_MIC_POWER	0x02u
+// settings_t.bt_off: bit 0 Bluetooth off; bit 2 Settings > Connections > Bluetooth > Mic powers radio turned off (on by
+// default: a speaker microphone and the radio turn off and on together; an older record reads 0, on). Bit 1, the
+// setting's first form (set = on), is no longer read and is cleared when the setting is written
+#define SETTINGS_BT_OFF			0x01u
+#define SETTINGS_BT_MIC_POWER_OLD	0x02u
+#define SETTINGS_BT_MIC_POWER_OFF	0x04u
+#define SETTINGS_BT_MIC_POWER_ON(v)	(((v) & SETTINGS_BT_MIC_POWER_OFF) == 0u)
 
 // The DMR VFO's talk target (docs/spec/settings-store.md 3): a 24-bit ID and a private call flag, packed into bytes
 // that were reserved or held a small value, so the record stays 236 bytes and an older record reads as "none" (0).
