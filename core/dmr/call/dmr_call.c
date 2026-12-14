@@ -92,6 +92,7 @@ static struct {
 	uint8_t next_index;
 	uint32_t last_voice_ms;	// last voice burst of the call played (arrival)
 	uint32_t last_voice_slot;	// ... its slot counter from the modem, 0 = none
+	uint32_t phase_slot;	// slot counter of the call's last voice burst whose slot is confirmed, 0 = none
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
 	uint32_t rx_voice_ms, rx_voice_slot;	// last received voice, also for calls not played
 	int8_t rx_voice_index;	// -1 until voice follows the header
@@ -647,6 +648,19 @@ static bool rx_resuming(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, ui
 		memcmp(lc, s.term_lc, DMR_LC_BYTES) != 0);
 }
 
+// The call's physical slot (other_slot): from the call's voice bursts, through a repeater only from numbered ones. There
+// a burst with no slot number yet (the TC not locked after a receiver restart) may be the other slot's, and one such
+// burst, carrying this call's LC, set the phase there: the call's own bursts were dropped until it faded (bench, a slot
+// change). The call's slot label only from a burst whose slot is known (a direct mode label can be a guess)
+static void phase_note(const dmr_burst_t *b, uint32_t slot)
+{
+	if (s.rx == RXC_NONE || slot == 0 || (s.cfg.rmo && !ts_known(b)))
+		return;
+	s.phase_slot = slot;
+	if (s.call_ts == 0 && ts_known(b))
+		s.call_ts = b->ts;
+}
+
 // A voice LC (header, or embedded) for our slot: a new call, or a new talker on the call being heard
 static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool late, uint32_t now)
 {
@@ -673,6 +687,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	s.last_rx_ms = now;
 	if (!continuing) {
 		s.rx_voice_heard = false;
+		s.phase_slot = 0;
 	}
 	if (new_talker) {
 		dmr_ta_reset(&s.ta);
@@ -1227,9 +1242,9 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot, const ev
 		return;
 	}
 	// Once a call is active, slot-counter parity is its physical slot. Some modems relabel that slot mid-call (#509).
-	bool have_call_phase = s.rx != RXC_NONE && s.rx_voice_heard && slot != 0 && s.last_voice_slot != 0;
+	bool have_call_phase = s.rx != RXC_NONE && slot != 0 && s.phase_slot != 0;
 	bool other_slot = have_call_phase
-		? ((slot - s.last_voice_slot) & 1u) != 0
+		? ((slot - s.phase_slot) & 1u) != 0
 		: (!sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts) ||
 			  (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts);
 
@@ -1311,8 +1326,10 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot, const ev
 			rx_end(now);
 		if (s.rx == RXC_NONE) {
 			rx_late_entry(b, now, slot);
+			phase_note(b, slot);
 		} else {
 			s.last_rx_ms = now;
+			phase_note(b, slot);
 			if (b->lc_valid)
 				rx_embedded(b, now);
 			TR_WHAT('o');
@@ -2418,8 +2435,21 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	s.view.ts = s.cfg.ts;
 	s.view.rmo = s.cfg.rmo;
 	s.dirty = true;
+	// Digital monitor off with a call heard on the other slot or in another color code: only the channel's slot and
+	// code are heard now (the modem's slot lock and code filter, the burst filter here), so that call ends, and one
+	// still on the channel's slot and code is reported again. Only a known slot (rx_ts): a direct mode label can be a
+	// guess, and nothing drops such a call after the change, so ending it would only cut it and join it again
+	bool slot_left = !s.cfg.listen.both_ts && s.view.rx_ts != 0 && s.view.rx_ts != s.cfg.ts && !sfr_user();
+	bool cc_left = !s.cfg.listen.any_cc && s.rx_cc_known && s.view.rx_cc != s.cfg.cc &&
+		       !(sfr_user() && s.cfg.cc2 >= 0 && s.view.rx_cc == s.cfg.cc2);
+	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && (slot_left || cc_left);
+	if (narrowed)
+		rx_end(s.now);
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
+	// The call ended above may still be on the air: the modem reports it again, with its LC (issue 1759)
+	if (s.running && (rf_change || narrowed) && s.modem->rx_call_ended)
+		s.modem->rx_call_ended();
 	if (!rf_change && s.rx == RXC_OTHER)
 		rx_recheck(s.now);
 }
@@ -2605,10 +2635,13 @@ void dmr_call_poll(uint32_t now_ms)
 	if (s.vq_n)
 		dual_drain(now_ms);
 #endif
-	// Fade: no burst on the call for a while ends it
+	// Fade: no burst on the call for a while ends it. The call may still be on the air past a gap (a receiver restart
+	// on a filter change, digital monitor on or off): the modem reports it again, with its LC
 	if (s.rx != RXC_NONE && elapsed(now_ms, s.last_rx_ms, true, fade_ms())) {
 		stats.rx_end_fade++;
 		rx_end(now_ms);
+		if (s.running && s.modem->rx_call_ended)
+			s.modem->rx_call_ended();
 	}
 	if (s.le_active && elapsed(now_ms, s.le_last_ms, true, fade_ms()))
 		le_reset();
