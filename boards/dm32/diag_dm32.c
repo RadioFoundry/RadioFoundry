@@ -148,10 +148,18 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 #endif
 		break;
 	}
-	case 9:	// key scans with the PTT pin low taken for host serial data (hardware-dm32.md 6.2)
+	case 9: {	// key scans with the PTT pin low taken for host serial data, the gate's state (0 up, 1 low, 2 pressed,
+			// 3 released by noise) and the held presses a flagged character ended (hardware-dm32.md 6.2)
+		uint8_t st, nr;
+		dm32_input_ptt_gate(&st, &nr);
 		put(&o, "ptt ign ");
 		put_u(&o, dm32_input_ptt_ignored());
+		put(&o, " st ");
+		put_u(&o, st);
+		put(&o, " nr ");
+		put_u(&o, nr);
 		break;
+	}
 #if CONFIG_DMR
 	case 10: {
 		uint32_t b, ov, un;
