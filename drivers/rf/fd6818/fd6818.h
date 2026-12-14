@@ -17,10 +17,10 @@
 
 typedef rfbus_regval_t fd6818_regval_t;
 
-// The noise reading (0x65 bits 7:0) at 6, 12 and 20 dB SINAD under one receive filter width: where the squelch levels
-// go (fd6818_noise_dev). sq6 0: none
+// Where squelch levels 1, 5 and 9 open on the noise reading (0x65 bits 7:0) under one receive filter width: each opens
+// on a reading under its value (fd6818_noise_dev). l1 0: none
 typedef struct {
-	uint8_t sq6, sq12, sq20;
+	uint8_t l1, l5, l9;
 } fd6818_sq_cal_t;
 // One row of a set-up's receive band table: from this frequency up, FM and DMR receive take this 0x13 word. The noise
 // reading reads lower at the weak-signal filter width (weak_rssi set) than at the normal one, so each has its own
@@ -194,16 +194,16 @@ static inline uint8_t fd6818_noise_plus(uint16_t r65, uint8_t offset)
 	return n > 255u ? 255u : (uint8_t)n;
 }
 static inline uint8_t fd6818_noise(uint16_t r65) { return fd6818_noise_plus(r65, FD6818_NOISE_OFFSET); }
-// The core's level 1 and level 9 lines (radio_squelch.h). A band with a squelch calibration maps the raw reading so
-// its 6 dB SINAD reading lands on the first and its 20 dB reading on the second, straight through its 12 dB reading on
-// each side (the reading falls slowly under 12 dB, fast over): the levels step about 1.75 dB SINAD apart, and the
-// core's hysteresis (one level) is about the same
+// The core's level 1, 5 and 9 lines (radio_squelch.h). A band with a squelch calibration maps the raw reading so its
+// l1, l5 and l9 values land on those lines, straight between them and on past the ends, rounded down: a level opens
+// exactly on a reading under the straight line, so no rounding merges two levels
 #define FD6818_NOISE_L1		64
+#define FD6818_NOISE_L5		52
 #define FD6818_NOISE_L9		40
 // The noise for the core's squelch at the tuned frequency, from 0x65 and 0x0C: the band's calibration for the filter
 // width in use in FM and DMR receive, fd6818_noise where there is none and in AM
 uint8_t fd6818_noise_dev(const fd6818_t *dev, uint16_t r65, uint16_t r0c);
-// The mapping itself, for a calibration with sq6 > sq12 > sq20
+// The mapping itself, for a calibration with l1 > l5 > l9
 uint8_t fd6818_noise_map(fd6818_sq_cal_t cal, uint8_t raw);
 // The chip's own carrier limits for a squelch that opens on signal strength: the glitch count (0x6A low byte) at most
 // 140 on a 12.5 kHz or digital channel, 120 on a 25 kHz one, and the noise (0x65 low byte) at most

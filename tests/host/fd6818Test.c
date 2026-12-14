@@ -994,25 +994,43 @@ static void test_rx_gain(void)
 	CHECK(gain_written(n) == 0 && chip.regs[FD6818_REG_GAIN] == 0x03DF);
 }
 
-// The squelch calibration (fd6818_noise_dev, hardware-dm32.md 8.4): each band's 6 dB SINAD reading lands on the core's
-// level 1 line, its 12 dB reading 6 dB (3.4 levels) over that and its 20 dB reading on level 9's, for whichever filter
-// width the chip reports (weak_rssi); a band without one, AM and set-up B keep the fixed offset
+// The quietest no-signal reading seen on set-up A (hardware-dm32.md 8.4): level 1 must neither open nor hold there
+#define IDLE_NOISE_MIN	57
+
+// The highest raw reading a level opens on under a calibration: the core opens on a mapped reading under the level's
+// line (radio_squelch.h)
+static int open_raw(fd6818_sq_cal_t c, uint8_t level, uint8_t extra)
+{
+	int top = -1;
+	for (int raw = 0; raw < 256; raw++) {
+		if (fd6818_noise_map(c, (uint8_t)raw) < radio_squelch_open_below(level) + extra) {
+			top = raw;
+		}
+	}
+	return top;
+}
+
+// The squelch calibration (fd6818_noise_dev, hardware-dm32.md 8.4): the readings levels 1, 5 and 9 open under land on
+// the core's lines, every level opens on a lower reading than the one before (two never share a reading), and level 1
+// holds at least 3 counts under the quietest no-signal reading, for whichever filter width the chip reports
+// (weak_rssi); a band without one, AM and set-up B keep the fixed offset
 static void test_squelch_cal(void)
 {
-	CHECK(FD6818_NOISE_L1 == radio_squelch_open_below(1) && FD6818_NOISE_L9 == radio_squelch_open_below(9));
+	CHECK(FD6818_NOISE_L1 == radio_squelch_open_below(1) && FD6818_NOISE_L5 == radio_squelch_open_below(5));
+	CHECK(FD6818_NOISE_L9 == radio_squelch_open_below(9));
 	const fd6818_variant_t *a = &fd6818_variant_default;
 	for (uint8_t i = 0; i < a->rx_band_n; i++) {
 		const fd6818_rx_band_t *row = &a->rx_band[i];
 		const fd6818_sq_cal_t *cals[2] = { &row->weak, &row->normal };
 		for (int k = 0; k < 2; k++) {
 			fd6818_sq_cal_t c = *cals[k];
-			if (c.sq6 == 0) {
+			if (c.l1 == 0) {
 				continue;
 			}
-			CHECK(c.sq6 > c.sq12 && c.sq12 > c.sq20);
-			CHECK(fd6818_noise_map(c, c.sq6) == FD6818_NOISE_L1);
-			CHECK(fd6818_noise_map(c, c.sq12) == 54);	// 64 - 6 dB x 24/14
-			CHECK(fd6818_noise_map(c, c.sq20) == FD6818_NOISE_L9);
+			CHECK(c.l1 > c.l5 && c.l5 > c.l9);
+			CHECK(fd6818_noise_map(c, c.l1) == FD6818_NOISE_L1 && fd6818_noise_map(c, c.l1 - 1) < FD6818_NOISE_L1);
+			CHECK(fd6818_noise_map(c, c.l5) == FD6818_NOISE_L5 && fd6818_noise_map(c, c.l5 - 1) < FD6818_NOISE_L5);
+			CHECK(fd6818_noise_map(c, c.l9) == FD6818_NOISE_L9 && fd6818_noise_map(c, c.l9 - 1) < FD6818_NOISE_L9);
 			uint8_t last = 0;
 			for (int raw = 0; raw < 256; raw++) {
 				uint8_t v = fd6818_noise_map(c, (uint8_t)raw);
@@ -1021,14 +1039,24 @@ static void test_squelch_cal(void)
 			}
 			CHECK(fd6818_noise_map(c, 0) < radio_squelch_open_below(9));
 			CHECK(fd6818_noise_map(c, 255) == 255);
+			CHECK(open_raw(c, 1, 0) == c.l1 - 1);
+			for (uint8_t lv = 2; lv <= 9; lv++) {
+				CHECK(open_raw(c, lv, 0) < open_raw(c, lv - 1, 0));
+			}
+			if (k == 0) {
+				CHECK(open_raw(c, 1, RADIO_SQL_HYST_DB) + 3 <= IDLE_NOISE_MIN);
+			}
 		}
 	}
-	// A hand-made calibration: each segment straight, rounded to nearest, and carried on past its ends
-	fd6818_sq_cal_t c = { 50, 47, 32 };
-	CHECK(fd6818_noise_map(c, 49) == 61);		// 2 dB over 6: 60.57
-	CHECK(fd6818_noise_map(c, 41) == 48);		// 3.2 dB over 12: 48.23
-	CHECK(fd6818_noise_map(c, 62) == 105);		// 12 counts over the 6 dB reading: 24 dB under 6
-	CHECK(fd6818_noise_map(c, 20) == 29);		// 12 counts under the 20 dB reading: 6.4 dB over 20, 29.03
+	// A hand-made calibration: each segment straight, rounded down, and carried on past its ends
+	fd6818_sq_cal_t c = { 52, 42, 28 };
+	CHECK(fd6818_noise_map(c, 51) == 62);		// 52 + 12 x 9 / 10 = 62.8
+	CHECK(fd6818_noise_map(c, 47) == 58);		// 52 + 12 x 5 / 10
+	CHECK(fd6818_noise_map(c, 41) == 51);		// 52 - 12 / 14 = 51.14
+	CHECK(fd6818_noise_map(c, 62) == 76);		// 10 counts over level 1's reading: 12 over its line
+	CHECK(fd6818_noise_map(c, 27) == 39);		// 40 - 12 / 14 = 39.14
+	CHECK(fd6818_noise_map(c, 14) == 28);		// 14 counts under level 9's reading: 12 under its line
+	CHECK(open_raw(c, 1, 0) == 51 && open_raw(c, 2, 0) == 49 && open_raw(c, 3, 0) == 46);
 
 	// The width in use picks the calibration; AM and a band without one keep the offset
 	fd6818_t dev;
@@ -1039,10 +1067,10 @@ static void test_squelch_cal(void)
 	fd6818_set_freq(&dev, 430287500u);
 	fd6818_set_state(&dev, FD6818_STATE_RX);
 	const fd6818_rx_band_t *row = fd6818_rx_band(a, 43028750u);
-	CHECK(row != NULL && row->weak.sq6 != 0 && row->normal.sq6 != 0);
-	CHECK(fd6818_noise_dev(&dev, row->weak.sq6, FD6818_CSS_WEAK) == FD6818_NOISE_L1);
-	CHECK(fd6818_noise_dev(&dev, row->normal.sq20, 0) == FD6818_NOISE_L9);
-	CHECK(fd6818_noise_dev(&dev, 0xAB00u | row->weak.sq20, FD6818_CSS_WEAK | FD6818_CSS_PLL_LOCK) == FD6818_NOISE_L9);
+	CHECK(row != NULL && row->weak.l1 != 0 && row->normal.l1 != 0);
+	CHECK(fd6818_noise_dev(&dev, row->weak.l1, FD6818_CSS_WEAK) == FD6818_NOISE_L1);
+	CHECK(fd6818_noise_dev(&dev, row->normal.l9, 0) == FD6818_NOISE_L9);
+	CHECK(fd6818_noise_dev(&dev, 0xAB00u | row->weak.l9, FD6818_CSS_WEAK | FD6818_CSS_PLL_LOCK) == FD6818_NOISE_L9);
 	fd6818_t b;
 	reset_chip();
 	fd6818_attach_variant(&b, bus(), &fd6818_variant_b);

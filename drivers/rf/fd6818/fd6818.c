@@ -82,11 +82,13 @@ bool fd6818_band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 
 // Set-up A's receive gain and squelch calibration (hardware-dm32.md 8.4), measured through a cable: full gain from
 // 761 MHz, where the receiver's own noise rules. 0x13 is the top of the chip's own AGC ladder (0x10-0x13), which still
-// steps down from it on a strong signal. The noise at 6 / 12 / 20 dB SINAD: weak-signal filter, then normal filter
+// steps down from it on a strong signal. Squelch levels 1, 5 and 9 open on a noise reading under l1, l5 and l9
+// (weak-signal filter, then normal filter): level 1 about 3 dB SINAD, holding 3 counts under the quietest no-signal
+// reading, level 9 about 20 dB, level 5 halfway
 static const fd6818_rx_band_t rx_band_default[] = {
-	{ 0, 0x037E, { 48, 45, 29 }, { 67, 62, 53 } },
-	{ 300, 0x037E, { 49, 46, 32 }, { 67, 62, 53 } },
-	{ 761, 0x03FF, { 49, 45, 29 }, { 67, 62, 53 } },
+	{ 0, 0x037E, { 52, 42, 28 }, { 65, 59, 52 } },
+	{ 300, 0x037E, { 52, 44, 31 }, { 65, 59, 52 } },
+	{ 761, 0x03FF, { 52, 42, 28 }, { 65, 59, 52 } },
 };
 
 static const regval_t rx_default[] = { { 0x30, FD6818_STATE_RX } };
@@ -157,25 +159,18 @@ bool fd6818_rx_gain_word(const fd6818_variant_t *v, uint32_t freq_10hz, uint16_t
 	return true;
 }
 
-// The core's line per dB SINAD, in sevenths of a count: level 1 to 9 spans 6 to 20 dB
-#define SQ_PER_DB7	((FD6818_NOISE_L1 - FD6818_NOISE_L9) * 7 / (20 - 6))
-
-static int32_t div_round(int32_t n, int32_t d)
+static int32_t div_floor(int32_t n, int32_t d)
 {
-	return n >= 0 ? (n + d / 2) / d : -((-n + d / 2) / d);
+	return n >= 0 ? n / d : -((-n + d - 1) / d);
 }
 
 uint8_t fd6818_noise_map(fd6818_sq_cal_t cal, uint8_t raw)
 {
-	int32_t v;
-	if (raw >= cal.sq12) {	// 6-12 dB, and on above 6
-		int32_t span = cal.sq6 - cal.sq12;
-		v = div_round(FD6818_NOISE_L1 * 7 * span - 6 * SQ_PER_DB7 * ((int32_t)cal.sq6 - raw), 7 * span);
-	} else {		// 12-20 dB, and on under 20
-		int32_t span = cal.sq12 - cal.sq20;
-		v = div_round((FD6818_NOISE_L1 * 7 - 6 * SQ_PER_DB7) * span - 8 * SQ_PER_DB7 * ((int32_t)cal.sq12 - raw),
-			      7 * span);
-	}
+	// Four levels a segment: levels 1-5 over l1..l5, 5-9 over l5..l9
+	bool loose = raw >= cal.l5;
+	int32_t lo = loose ? cal.l5 : cal.l9, span = (loose ? cal.l1 : cal.l5) - lo;
+	int32_t base = loose ? FD6818_NOISE_L5 : FD6818_NOISE_L9, step = FD6818_NOISE_L1 - FD6818_NOISE_L5;
+	int32_t v = base + div_floor(step * ((int32_t)raw - lo), span);
 	return v < 0 ? 0u : v > 255 ? 255u : (uint8_t)v;
 }
 
@@ -186,7 +181,7 @@ uint8_t fd6818_noise_dev(const fd6818_t *dev, uint16_t r65, uint16_t r0c)
 		return fd6818_noise(r65);
 	}
 	fd6818_sq_cal_t cal = (r0c & FD6818_CSS_WEAK) != 0u ? row->weak : row->normal;
-	if (cal.sq6 <= cal.sq12 || cal.sq12 <= cal.sq20) {
+	if (cal.l1 <= cal.l5 || cal.l5 <= cal.l9) {
 		return fd6818_noise(r65);
 	}
 	return fd6818_noise_map(cal, (uint8_t)(r65 & 0xFFu));
