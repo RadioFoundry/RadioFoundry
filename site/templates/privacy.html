@@ -1,0 +1,51 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<section class="wrap section page-head">
+	<p class="eyebrow"><a href="{{home}}support/index.html">{{t support.title}}</a></p>
+	<h1>{{t privacy.title}}</h1>
+	<p class="lead">{{t privacy.lead}}</p>
+</section>
+<section class="wrap section privacy-page">
+	<p>{{t privacy.intro}} <a href="{{home}}flash/index.html#privacy">{{t privacy.intro_link}}</a></p>
+	<p>{{t privacy.ids}}</p>
+</section>
+<section class="wrap section privacy-page" id="erase">
+	<h2>{{t privacy.erase.title}}</h2>
+	<p>{{t privacy.erase.text}}</p>
+	<form id="privacy-erase" novalidate>
+		<fieldset class="privacy-saved">
+			<legend>{{t privacy.erase.saved}}</legend>
+			<div id="privacy-saved-list"><p class="small muted">{{t privacy.erase.none_saved}}</p></div>
+		</fieldset>
+		<label class="report-label">{{t privacy.erase.other}}
+			<textarea class="report-text" id="privacy-ids" rows="3" spellcheck="false" autocomplete="off"></textarea>
+		</label>
+		<p class="small muted">{{t privacy.erase.other_hint}}</p>
+		<label class="report-check"><input type="checkbox" id="privacy-my-ip"> <span>{{t privacy.erase.my_ip}}</span></label>
+		<p class="small muted">{{t privacy.erase.my_ip_hint}}</p>
+		<p><button class="btn btn-primary" type="submit" id="privacy-erase-go">{{t privacy.erase.go}}</button></p>
+		<div id="privacy-erase-result" aria-live="polite"></div>
+	</form>
+</section>
+<section class="wrap section privacy-page" id="ask">
+	<h2>{{t privacy.ask.title}}</h2>
+	<p>{{t privacy.ask.text}}</p>
+	<form id="privacy-ask" novalidate>
+		<label class="report-label">{{t privacy.ask.kind}}
+			<select id="privacy-kind">
+				<option value="copy">{{t privacy.ask.kind_copy}}</option>
+				<option value="object">{{t privacy.ask.kind_object}}</option>
+				<option value="other">{{t privacy.ask.kind_other}}</option>
+			</select>
+		</label>
+		<label class="report-label">{{t privacy.ask.message}}
+			<textarea class="report-text" id="privacy-message" rows="5" maxlength="4000" placeholder="{{t privacy.ask.message_hint}}"></textarea>
+		</label>
+		<label class="report-label">{{t privacy.ask.email}}
+			<input class="report-email" type="email" id="privacy-email" autocomplete="email" maxlength="254">
+		</label>
+		<p class="small muted">{{t privacy.ask.email_note}}</p>
+		<p><button class="btn btn-primary" type="submit" id="privacy-ask-go">{{t privacy.ask.go}}</button></p>
+		<div id="privacy-ask-result" aria-live="polite"></div>
+	</form>
+</section>
