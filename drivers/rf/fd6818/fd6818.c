@@ -40,8 +40,17 @@ static const regval_t fm_table[] = {
 	{ 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
 };
 
+// 0x48 bits 3:0 in DMR: the AF level into the modem. 8, not the FM table's 15: at 15 a strong carrier put the modem's
+// AF input on its rails and lost sync about 1 kHz off frequency (hardware-dm32.md 8.10). A board's config.mk can set
+// FD6818_DMR_AF_LEVEL from a bench knob
+#ifndef FD6818_DMR_AF_LEVEL
+#define FD6818_DMR_AF_LEVEL	8
+#endif
+_Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
+
 static const regval_t dmr_table[] = {
-	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
+	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 },
+	{ 0x48, 0xBBB0 | FD6818_DMR_AF_LEVEL },
 	{ 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
 	{ 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
 };
@@ -385,7 +394,6 @@ bool fd6818_rx_tone_ok(fd6818_t *dev, fd6818_tone_t type)
 	return type == FD6818_TONE_NONE || fd6818_tone_found(fd6818_read(dev, FD6818_REG_CSS_STATUS), type);
 }
 
-#if CONFIG_AM_RX
 static bool last_in(const regval_t *t, uint16_t n, uint8_t reg, uint16_t *val)
 {
 	for (uint16_t i = n; i > 0; i--) {
@@ -397,6 +405,15 @@ static bool last_in(const regval_t *t, uint16_t n, uint8_t reg, uint16_t *val)
 	return false;
 }
 
+// Unmuting selects FM on the output while retaining the other fields from FM entry.
+static uint16_t fm_af_on(const fd6818_t *dev)
+{
+	uint16_t word = FD6818_AF_FM;
+	last_in(dev->variant->fm, dev->variant->fm_n, FD6818_REG_AF, &word);
+	return (uint16_t)((word & ~FD6818_AF_TYPE) | (FD6818_AF_FM & FD6818_AF_TYPE));
+}
+
+#if CONFIG_AM_RX
 // What FM receive has in reg: the FM table's last write, else post-init's, else init's
 static bool fm_value(const fd6818_variant_t *v, uint8_t reg, uint16_t *val)
 {
@@ -422,13 +439,19 @@ void fd6818_set_am(fd6818_t *dev, bool am)
 			}
 			dev->am_noise_off = fd6818_am_noise_offset(r4f);
 		}
-		fd6818_write(dev, FD6818_REG_AF, FD6818_AF_AM);
-		fd6818_write(dev, FD6818_REG_GAIN, FD6818_GAIN_AM_FULL);
-		fd6818_write(dev, FD6818_REG_AM_4A, FD6818_AM_4A);
-		fd6818_agc_reset(&dev->agc);
+		static const regval_t am_default[] = {
+			{ FD6818_REG_AF, FD6818_AF_AM }, { FD6818_REG_GAIN, FD6818_GAIN_AM_FULL }, { FD6818_REG_AM_4A, FD6818_AM_4A },
+		};
+		const fd6818_variant_t *v = dev->variant;
+		if (v->am != NULL) {
+			write_table(dev, v->am, v->am_n);
+		} else {
+			write_table(dev, am_default, TBL_N(am_default));
+		}
+		fd6818_agc_reset(&dev->agc);	// the tables leave 0x13 at full gain, the top of the loop's table
 	} else if (dev->am) {
 		fd6818_write(dev, FD6818_REG_GAIN, dev->r13);
-		fd6818_write(dev, FD6818_REG_AF, FD6818_AF_FM);
+		fd6818_write(dev, FD6818_REG_AF, fm_af_on(dev));
 		fd6818_write(dev, FD6818_REG_AM_4A, dev->r4a);
 	}
 	dev->am = am;
@@ -514,6 +537,12 @@ uint8_t fd6818_agc_atten_db(const fd6818_agc_t *a)
 	return (uint8_t)-agc_table[a->idx].db;
 }
 #endif	// CONFIG_AM_RX
+
+void fd6818_af_mute(fd6818_t *dev, bool mute)
+{
+	uint16_t on = fd6818_am_on(dev) ? FD6818_AF_AM : fm_af_on(dev);
+	fd6818_write(dev, FD6818_REG_AF, mute ? (uint16_t)(on & ~FD6818_AF_TYPE) : on);
+}
 
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t mode)
 {

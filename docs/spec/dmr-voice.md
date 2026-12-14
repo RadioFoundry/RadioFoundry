@@ -15,11 +15,13 @@ and either timeslot (`dmr_listen_filter_t.any_cc`, `.both_ts`; the modem gets no
 repeater, no slot lock). The first call heard keeps the voice until it ends: bursts on the other slot meanwhile are
 dropped. On a TDMA direct-mode channel, voice bursts B-F keep the slot established by burst A's TS1 or TS2 sync, even
 though their center field carries embedded signaling instead of sync. Once a call is active, the modem's slot-counter
-phase keeps that slot if a later burst's slot label changes; a burst on the intervening phase is still dropped. Turning
-digital monitor on or off changes only the modem's filters: the call being heard and the reply window stay, and
-a call heard as not ours plays at once. The view gives the call's color code and slot (`rx_cc`, `rx_ts`; the slot 0
-when unknown, the code from the first burst that carries one, never burst A) beside the channel's (`cc`, `ts`), which
-PTT always uses.
+phase keeps that slot if a later burst's slot label changes; a burst on the intervening phase is still dropped. The
+phase comes from the call's voice bursts, and through a repeater only from those with a slot number: after a receiver
+restart the modem numbers no slot until the CACH is read again, and a burst from that time may be the other slot's,
+even when it carries this call's LC. Turning digital monitor on or off changes only the modem's filters: the call
+being heard and the reply window stay, and a call heard as not ours plays at once. The view gives the call's color
+code and slot (`rx_cc`, `rx_ts`; the slot 0 when unknown, the code from the first burst that carries one, never burst
+A) beside the channel's (`cc`, `ts`), which PTT always uses.
 
 | Call | Played when |
 |---|---|
@@ -55,7 +57,8 @@ PTT sends to, in order:
 1. the reply target while the reply window runs: after a call we played, its talkgroup (group call) or its caller
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
-   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it.
+   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it, and so
+   does a zone or VFO scan moving on from the stop it was heard on, a skip included (#1515); dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
    back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
    until the channel changes or it is cleared.

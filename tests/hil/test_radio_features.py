@@ -42,6 +42,8 @@ Pass criteria:
   select b: dual.sel=b within 1 s; ZONE_POS +2: the watch again within 3 s with dual.b the new position, dual.a
   unchanged, dual.sel=b; SCAN stop: scan=off within 1 s, still off 2 s later (the UI didn't start it again), and
   zone_pos the new B.
+- test_dual_watch_zone_keys: (zone of 2+ channels, 2+ zones, a build with ui.ab_key) dual watch; with ui.ab_key=1 Right
+  puts dual.a on another zone and Left back on its own, dual.sel and dual.b unchanged; with ui.ab_key=0 Right selects B.
 - test_dual_watch_second_receiver_bench (rf, a radio with dual.receivers=2, a bench that sends FM): dual watch of the
   two VFOs, B on --fm-mhz and A 25 kHz above, both FM; while the bench sends FM on B the second receiver shows
   rx2.active=1 and rx2.heard=1 (its audio on the speaker) and dual.at stays a; after it, rx2.active=0.
@@ -498,6 +500,54 @@ def test_dual_watch_debug_link(radio):
         if features(radio).get("scan") != "off":
             scan_off(radio)
     radio.link.zone_pos(a)
+
+
+@pytest.mark.feature("dual_watch")
+def test_dual_watch_zone_keys(radio):
+    """Left / Right in dual watch (issue #1434): with an A/B action in the key map they move the selected channel to
+    the next / previous zone and the selection stays; without one they select B / A."""
+    need_scan(radio)
+    on_channel(radio, 2)
+    f = features(radio)
+    if f.get("dual.built") != "1" or "dual.stops" not in f:
+        skip("not_built", "built without CONFIG_DUAL_WATCH, or a build before dual.stops")
+    ab_key = radio.link.view(["link"]).get("ui.ab_key")
+    if ab_key is None:
+        skip("not_built", "a build before ui.ab_key")
+    if as_int(radio.core().get("zone_count"), 0) < 2:
+        skip("state", "the codeplug has one zone, the test needs 2")
+    zone = radio.core().get("zone_index")
+    a = as_int(radio.core()["zone_pos"], 0)
+    radio.link.scan("dual", (a + 1) % as_int(radio.core()["zone_size"], 2))
+    try:
+        wait_features(radio, lambda v: v.get("scan") == "dual", 1.0, "scan=dual")
+        wait_ui_dual(radio)
+        f0 = features(radio)
+        zone_of = lambda v: v["dual.a"].split(":")[0]
+        radio.link.key("right")
+        if ab_key == "1":
+            # the zone step passes over zones with no channel; with none elsewhere A stays where it is
+            deadline = time.monotonic() + 2.0
+            while True:
+                f1 = features(radio)
+                if f1.get("dual.a", "").split(":")[0] not in ("", zone_of(f0)) or f1.get("dual.sel") == "b":
+                    break
+                if time.monotonic() > deadline:
+                    skip("state", "no other zone has a channel")
+                time.sleep(0.1)
+            assert (f1["dual.sel"], f1["dual.b"]) == ("a", f0["dual.b"]), f1
+            radio.link.key("left")
+            f2 = wait_features(radio, lambda v: v.get("dual.a", "").split(":")[0] == zone_of(f0), 2.0,
+                               "A back on its zone")
+            assert (f2["dual.sel"], f2["dual.b"], f2["scan"]) == ("a", f0["dual.b"], "dual"), f2
+        else:
+            f1 = wait_features(radio, lambda v: v.get("dual.sel") == "b", 1.0, "B selected")
+            assert (f1["dual.a"], f1["dual.b"]) == (f0["dual.a"], f0["dual.b"]), f1
+    finally:
+        if features(radio).get("scan") != "off":
+            scan_off(radio)
+        radio.link.zone(as_int(zone, 0))
+        radio.link.zone_pos(a)
 
 # ── the radio transmits (FM VFO, lowest power) ─────────────────────────────
 
