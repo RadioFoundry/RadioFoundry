@@ -365,7 +365,10 @@ HW_SECOND_SOC := $(if $(shell sed -n 's/^part_of = .*/x/p' boards/$(BOARD)/board
 # The parts of other features (below) that the hardware rules out, each with its reason (tools/boards.py reads these)
 ifeq ($(HW_TX),n)
 BOARD_UNSUPPORTED += DMR_SIGNALING	# no transmitter: a call alert can't be sent nor a radio check answered
-BOARD_UNSUPPORTED += CRASH_REPORT	# no transmitter to send the report
+endif
+# a radio without the crash log's screen (no display) has nowhere to send the report from
+ifneq ($(HW_TX)$(filter CRASH_SCREEN,$(BOARD_UNSUPPORTED)),y)
+BOARD_UNSUPPORTED += CRASH_REPORT	# no transmitter to send the report, or no crash log screen to send it from
 endif
 ifeq ($(HW_DISPLAY)$(HW_TX),nn)
 BOARD_UNSUPPORTED += DMR_TALKER_ALIAS	# no display to show the caller's alias and no transmitter to send ours

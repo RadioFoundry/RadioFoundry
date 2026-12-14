@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """USB audio feasibility on the DM-1701: which HR_C6000 settings put FM audio on the I2S link between the chip and the
-MCU (docs/spec/hardware-dm1701.md 21.3). Needs firmware built with CONFIG_AUDIO_PROBE=y (skipped otherwise): the debug
+MCU (docs/spec/hardware-dm1701.md 21.3). Needs firmware built with CONFIG_BENCH_DIAG=y (skipped otherwise): the debug
 link's audio probe (docs/spec/debuglink.md 3.14) reads and writes HR_C6000 registers and reports the PCM levels of
 both I2S channels. These are measurements, not regression tests: they print a table, and assert only that the
 measurement ran. Every register they touch is read first and written back in a finally block; the radio's own
@@ -176,7 +176,7 @@ def probe(radio):
     try:
         radio.link.probe_status()
     except DebugLinkError as e:
-        skip("not_built", f"firmware without the audio probe (build with CONFIG_AUDIO_PROBE=y): {e}")
+        skip("not_built", f"firmware without the audio probe (build with CONFIG_BENCH_DIAG=y): {e}")
     radio.go_home()
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
