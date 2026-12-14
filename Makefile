@@ -190,6 +190,11 @@ endif
 ifeq ($(CONFIG_DMR)$(CONFIG_AIR),yn)
 APP_SRC += core/fec/rx_seen.c
 endif
+# The CRC-CCITT DMR, P25, YSF and a modem driver share (TS 102 361-1 B.3.7): in every build, --gc-sections drops it
+# where nothing calls it
+ifneq ($(CONFIG_AIR),y)
+APP_SRC += core/fec/crc16.c
+endif
 # The 2400 bit/s MBE codec (core/mbe is globbed with the MBE core) only with its own switch; its frame's Golay code
 # from core/fec, which is globbed with the air interface only
 ifneq ($(CONFIG_MBE2400),y)

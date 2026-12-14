@@ -4061,7 +4061,7 @@ static void test_dmr_voice_features(void)
 			memcpy(b.payload, a->payload, a->len);
 			if (short_alg && b.kind == DMR_BURST_PI_HEADER) {
 				b.payload[0] = 0x05;
-				uint16_t crc = (uint16_t)(dmr_crc_ccitt(b.payload, 10) ^ DMR_CRC_MASK_PI);
+				uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ DMR_CRC_MASK_PI);
 				b.payload[10] = (uint8_t)(crc >> 8);
 				b.payload[11] = (uint8_t)crc;
 			}
