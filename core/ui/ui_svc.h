@@ -429,8 +429,8 @@ typedef enum {
 	// (UI_FEAT_VOLUME_KNOB; settings_t.sound_flags bit SETTINGS_KNOB_LOCK, stored inverted)
 	UI_SET_KNOB_WHEN_LOCKED,
 	// The position service's settings (Settings > Location, CONFIG_POSITION; core/position/position.h): where our
-	// position comes from (position_pref_t), the fixed position in 1e-7 degree (both 0 = not set), our position
-	// sent in DMR voice calls 0 / 1 (ETSI GPS Info, CONFIG_DMR_GPS)
+	// position comes from (position_pref_t), the fixed position in 1e-7 degree (both 0 = not set) and altitude in
+	// meters (INT16_MIN = not set), our position sent in DMR voice calls 0 / 1 (ETSI GPS Info, CONFIG_DMR_GPS)
 	UI_SET_POS_SOURCE, UI_SET_POS_FIXED_LAT, UI_SET_POS_FIXED_LON, UI_SET_POS_DMR_CALLS,
 	// The power of channels set to the radio's (Settings > Talk; settings_t.master_power): a board power level index,
 	// board.power_default when not set
@@ -468,6 +468,8 @@ typedef enum {
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
 	UI_SET_HANDSET_SPK,
+	// Fixed-position altitude in meters (core/position; appended to keep existing setting ids stable)
+	UI_SET_POS_FIXED_ALT,
 	UI_SET_COUNT
 } ui_setting_t;
 

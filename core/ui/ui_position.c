@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 pumatrax
 // Settings > Location > Fixed position (docs/spec/position.md 4): the latitude and longitude the position service
 // reports when the radio has no GPS fix, or when the source is set to Fixed. For every protocol that sends our
 // position (DMR GPS Info, LRRP, APRS).
 //
 // Latitude and longitude are typed as decimal degrees to 4 places (about 11 m): the digits fill "DD.DDDD" or
 // "DDD.DDDD" from the left (a longitude's first digit of 2-9 gets its leading zero by itself), Up / Down (or the knob)
-// switch N / S or E / W, BACK takes the last digit back, OK saves (the digits not typed are zeros). Opening the editor
-// shows the stored value; the first digit starts over.
+// switch N / S or E / W. Altitude is typed in meters; Up / Down changes its sign. BACK takes the last digit back, OK
+// saves (the digits not typed are zeros). Opening the editor shows the stored value; the first digit starts over.
 
 #include "config.h"
 #if CONFIG_POSITION
@@ -16,7 +17,7 @@
 #include "fmt.h"
 #include "i18n.h"
 
-enum { PP_LAT, PP_LON, PP_COUNT };
+enum { PP_LAT, PP_LON, PP_ALT, PP_COUNT };
 #define POS_DEC		4u		// decimal places typed
 #define POS_DIGITS_MAX	7u
 
@@ -29,7 +30,10 @@ static bool pos_neg;			// south / west
 static uint8_t pos_int_digits(uint16_t row) { return row == PP_LAT ? 2u : 3u; }
 static uint32_t pos_max(uint16_t row) { return row == PP_LAT ? 900000u : 1800000u; }	// 1e-4 degree
 
-static uint8_t pos_id(uint16_t row) { return row == PP_LAT ? UI_SET_POS_FIXED_LAT : UI_SET_POS_FIXED_LON; }
+static uint8_t pos_id(uint16_t row)
+{
+	return row == PP_LAT ? UI_SET_POS_FIXED_LAT : row == PP_LON ? UI_SET_POS_FIXED_LON : UI_SET_POS_FIXED_ALT;
+}
 
 // 1e-7 degree to the 1e-4 degree typed, without the sign
 static uint32_t pos_e4(int32_t e7) { return ((e7 < 0 ? 0u - (uint32_t)e7 : (uint32_t)e7) + 500u) / 1000u; }
@@ -72,12 +76,31 @@ static uint16_t pos_count(void) { return PP_COUNT; }
 
 static void pos_item(uint16_t i, ui_item_t *it)
 {
-	static const tr_id_t names[] = { TRN(POS_LABEL_LATITUDE, "Latitude"), TRN(POS_LABEL_LONGITUDE, "Longitude") };
+	static const tr_id_t names[] = { TRN(POS_LABEL_LATITUDE, "Latitude"), TRN(POS_LABEL_LONGITUDE, "Longitude"),
+					 TRN(GPS_LABEL_ALT, "Alt") };
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	it->num = (char)('1' + i);
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	bool edit = pos_editing && i == ui_frame()->focus;
+	if (i == PP_ALT) {
+		int32_t alt = ui_svc_setting_get(UI_SET_POS_FIXED_ALT);
+		if (edit) {
+			uint32_t v = pos_n ? 0u : pos_stored;
+			for (uint8_t k = 0; k < pos_n; k++) {
+				v = v * 10u + (uint32_t)(pos_digits[k] - '0');
+			}
+			if (pos_neg && v != 0) sb_chr(&b, '-');
+			sb_u32(&b, v, 1);
+			it->flags |= UI_ITEM_EDIT;
+		} else if (alt == INT16_MIN) {
+			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));
+		} else {
+			sb_i32(&b, alt);
+			sb_str(&b, " m");
+		}
+		return;
+	}
 	if (edit) {
 		pos_text(&b, i, pos_n != 0 ? pos_typed(i) : pos_stored, pos_neg, true, pos_n != 0);
 		it->flags |= UI_ITEM_EDIT;
@@ -93,15 +116,27 @@ static void pos_item(uint16_t i, ui_item_t *it)
 
 static void pos_open(uint16_t row)
 {
-	int32_t e7 = ui_svc_setting_get(pos_id(row));
+	int32_t value = ui_svc_setting_get(pos_id(row));
 	pos_editing = true;
 	pos_n = 0;
-	pos_neg = e7 < 0;
-	pos_stored = pos_e4(e7);
+	pos_neg = value < 0 && (row != PP_ALT || value != INT16_MIN);
+	pos_stored = row == PP_ALT ? (value == INT16_MIN ? 0u : (uint32_t)(value < 0 ? -value : value)) :
+		     pos_e4(value);
 }
 
 static void pos_save(uint16_t row)
 {
+	if (row == PP_ALT) {
+		uint32_t v = pos_n ? 0u : pos_stored;
+		for (uint8_t k = 0; k < pos_n; k++) {
+			v = v * 10u + (uint32_t)(pos_digits[k] - '0');
+		}
+		if (pos_n != 0 || ui_svc_setting_get(UI_SET_POS_FIXED_ALT) != INT16_MIN) {
+			(void)ui_svc_setting_set(UI_SET_POS_FIXED_ALT, (int32_t)v * (pos_neg ? -1 : 1));
+		}
+		pos_editing = false;
+		return;
+	}
 	uint32_t v = pos_n != 0 ? pos_typed(row) : pos_stored;
 	int32_t e7 = (int32_t)(v * 1000u) * (pos_neg ? -1 : 1);
 	(void)ui_svc_setting_set(pos_id(row), e7);
@@ -134,6 +169,14 @@ static bool pos_key(const input_event_t *ev)
 		return true;
 	}
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
+		if (row == PP_ALT) {
+			uint32_t v = 0;
+			for (uint8_t k = 0; k < pos_n; k++) v = v * 10u + (uint32_t)(pos_digits[k] - '0');
+			uint8_t digit = (uint8_t)(ev->action - ACT_DIGIT_0);
+			if (pos_n < 5u && v * 10u + digit <= INT16_MAX) pos_digits[pos_n++] = (char)('0' + digit);
+			ui_dirty();
+			return true;
+		}
 		uint8_t total = (uint8_t)(pos_int_digits(row) + POS_DEC);
 		char d = (char)('0' + (ev->action - ACT_DIGIT_0));
 		if (row == PP_LON && pos_n == 0 && d >= '2') {
