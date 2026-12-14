@@ -273,8 +273,8 @@ version that can't carry the air modes' voice (`board_t.modem_version_unsupporte
 
 ## 9. Bench access
 
-`CONFIG_AIR_RAW` adds debug link commands that open a session and move raw symbols and tap samples, for bench tests
-([debuglink.md](debuglink.md)). Off by default. While the bench holds the modem, PTT is refused with
+`CONFIG_BENCH_DIAG` adds, with P25 or NXDN, debug link commands that open a session and move raw symbols and tap
+samples, for bench tests ([debuglink.md](debuglink.md)). Off by default. While the bench holds the modem, PTT is refused with
 `tx_deny=bench` ("Air bench: PTT off").
 
 ## 10. Tests

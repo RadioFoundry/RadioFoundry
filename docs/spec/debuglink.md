@@ -101,7 +101,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x0D` | REBOOT | mode u8 + token u32 | reason u8 (3.11) |
 | `0x0E` | DMR_DATA | operation u8 + arguments (3.12) | none, or an inbox message (3.12) |
 | `0x0F` | STORAGE | operation u8 + arguments (3.13) | region info, SPI flash bytes, or a reason (3.13) |
-| `0x10` | AUDIO_PROBE | operation u8 + arguments (3.14); `CONFIG_AUDIO_PROBE` builds only, else status 4 | levels, a register value, or a PCM block (3.14) |
+| `0x10` | AUDIO_PROBE | operation u8 + arguments (3.14); `CONFIG_BENCH_DIAG` builds with DMR only, else status 4 | levels, a register value, or a PCM block (3.14) |
 | `0x11` | APRS | operation u8 + arguments (3.16) | none (3.16) |
 | `0x15` | SPLIT | operation u8 + arguments (3.15); only in `CONFIG_HOTSPOT_SPLIT` builds, unknown otherwise | none, or the split view text (3.15) |
 | `0x19` | SNMP | operation u8 + arguments (3.17) | none (3.17) |
@@ -115,7 +115,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x21` | HWOPT | operation u8 + arguments (3.25) | the options as key=value text, or none (3.25) |
 | `0x22` | T3 | operation u8 + arguments (3.26); `CONFIG_DMR_TRUNK` builds, else status 4 | none |
 | `0x23` | CPKV | operation u8, key u16 + arguments (3.27); builds with the DMR data core or Tier III trunking, else status 4 | GET: the value (3.27) |
-| `0x24` | AIR | operation u8 + arguments (3.28); `CONFIG_AIR_RAW` builds, else status 1 | samples, receive chunks, the session's fit, or none (3.28) |
+| `0x24` | AIR | operation u8 + arguments (3.28); `CONFIG_BENCH_DIAG` builds with P25 or NXDN, else status 1 | samples, receive chunks, the session's fit, or none (3.28) |
 | `0x25` | SUPPORT | operation u8 (3.29); `CONFIG_SUPPORT_INFO` builds, else status 4 | key=value text (3.29) |
 | `0x26` | SATELLITE | operation u8 + arguments (3.30); `CONFIG_SATELLITE_TLE` builds only | capability, inventory, or transaction result (3.30) |
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
@@ -146,7 +146,7 @@ inject_max_ms=10000     longest hold of an injected key, PTT included
 tone_burst_max_ms=10000 longest tone burst (RADIO op 23); only in builds with CONFIG_FM_TX_TONES
 start=en                the language the radio starts in until the user picks one (ISO 639-1)
 preset=amateur          the build's preset: full, a release variant, or custom
-off=AUDIO_PROBE,FONT_AA  the switches the radio could have that this build left off; may be empty
+off=BENCH_DIAG,FONT_AA  the switches the radio could have that this build left off; may be empty
 ```
 
 `release=` is the release name (`RFOUNDRY_RELEASE`, [release.md](../dev/release.md#release-names)), present only when
@@ -648,9 +648,8 @@ ID database range can't be read through the window, so a range claim has no dump
 
 ### 3.14 AUDIO_PROBE
 
-A bench tool for the audio path, only in firmware built with
-`CONFIG_AUDIO_PROBE=y` (off by default, never for a release). It reads and writes registers of the chip that owns
-the audio path (`board.audio_tap->modem_reg`; on a board with an HR_C6000 the HR_C6000, pages and registers as in
+A bench tool for the audio path, only in firmware built with `CONFIG_BENCH_DIAG=y` and DMR (off by default, never for a
+release). It reads and writes registers of the chip that owns the audio path (`board.audio_tap->modem_reg`; on a board with an HR_C6000 the HR_C6000, pages and registers as in
 `modem-hrc6000.md`), runs the board's PCM stream with its own block callback, which sends a test tone, and measures
 both I2S channels (`core/debuglink/debuglink_audio_probe.c`, `hal/hal_audio_tap.h`). Only boards with an HR_C6000 whose audio path is open provide
 `board.audio_tap` today (one board at the moment); on other boards the ops that need it answer UNAVAILABLE. The page, register and RAM
@@ -1087,8 +1086,8 @@ system's.
 Bench access to the air interface (`hal/hal_air.h`): the board's receive tap
 (`board.baseband`, `hal/hal_baseband.h`) as raw samples, and a session on its provider (`board.air`, `hal/hal_air.h`)
 with a profile the host sends: its receive chunks, and a transmission of the host's symbols. One tap or one session at
-a time. `CONFIG_AIR_RAW` builds only (it needs `CONFIG_AIR` and `CONFIG_DEBUGLINK`); other builds answer unknown
-command (1). A board without a tap or a provider answers unavailable (4). Little endian throughout.
+a time. Only in `CONFIG_BENCH_DIAG` builds with P25 or NXDN (`CONFIG_AIR_RAW`, which needs `CONFIG_AIR` and
+`CONFIG_DEBUGLINK`); other builds answer unknown command (1). A board without a tap or a provider answers unavailable (4). Little endian throughout.
 
 The radio core hands the radio over through `debuglink_air_core_t` (`core/debuglink/debuglink_air.h`): enter (the DMR
 call stack and P25 stopped, the radio receiving in DMR on the channel's frequency; refused while transmitting or

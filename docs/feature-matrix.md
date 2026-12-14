@@ -16,7 +16,7 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
     strings of the code a build compiles ([translating.md](dev/translating.md)).
   - `*` = off by default; measured by turning it on in that radio's default build.
   - The figures for switches these two radios don't build now (`AM_RX`, `BCAST_FM`, `VIBRATE`, `FONT_XL`; `P25` on the
-    MD-380) and for `AUDIO_PROBE` are older, from before the language tables held only the compiled strings.
+    MD-380) and for the audio probe in `BENCH_DIAG` are older, from before the language tables held only the compiled strings.
 - **Radios:** which switches each radio builds by default is in
   [Built by default on each radio](#built-by-default-on-each-radio), generated from the build. A — in a bytes column
   means not built there, so not measured.
@@ -122,7 +122,7 @@ is `tools/bringup.py list --radio <id>`.
 | `stub_entry` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `crash_log` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
-| `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
+| `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | fail | not recorded | not recorded |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | off | not recorded | not recorded |
@@ -171,9 +171,10 @@ is `tools/bringup.py list --radio <id>`.
 | `codeplug_foreign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `nand_storage` | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded | ✕ | ✕ |
 | `codec_check` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
+| `bench_diag` | off | off | off | off | off | off | off | off | off | off | off |
 | `air_raw` | off | off | off | off | off | off | off | off | off | off | off |
 | `debuglink_dmrip` | off | off | off | off | off | off | off | off | off | off | off |
-| `audio_probe` | not written | off | not written | not written | not written | off | off | not written | not written | not written | not written |
+| `audio_probe` | off | off | off | off | off | off | off | off | off | off | off |
 <!-- end generated -->
 
 What the records don't hold yet: limits and known problems from the bring-up pages.
@@ -209,13 +210,11 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `DMR` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_PRIVACY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_AES` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
-| `DMR_TALKER_ALIAS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_GPS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
 | `DMR_SMS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `DMR_TMS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `DMR_ARS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_LRRP` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● |
-| `DMR_SIGNALING` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_EMERGENCY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_ROAMING` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `DMR_TRUNK` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
@@ -254,7 +253,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `CPS_FAST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `VFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `DIAG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `BACKLIGHT_TEST` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ✕ | ○ |
+| `BENCH_DIAG` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | `FONT_XL` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
 | `FONT_AA` | ● | ○ | ○ | ○ | ○ | ○ | ✕ | ● | ○ | ✕ | ● |
 | `FONT_BIG` | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ● |
@@ -279,16 +278,13 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `VOX` | … | ● | ● | … | ● | ● | ● | ● | ● | … | … |
 | `REF_TRIM` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SPEAKER_SELECT` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
-| `BATTERY_SAVE` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ? | ✕ | ✕ | … |
 | `BT_PTT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | ? |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ | ✕ |
-| `AUDIO_PROBE` | … | ○ | … | … | … | ○ | ○ | … | … | … | … |
 | `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `NAND_STORAGE` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ● | ● | ✕ | ✕ |
 | `CRASH_LOG` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CRASH_SCREEN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
-| `CRASH_REPORT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `SUPPORT_INFO` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `FAULT_TRACE` | ● | ✕ | ● | ● | ✕ | ✕ | ✕ | ● | ○ | ● | ● |
 | `AM_RX` | ● | ✕ | ● | ✕ | ✕ | ✕ | ✕ | … | ● | ✕ | ● |
@@ -309,7 +305,6 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `P25_PHASE2` | ● | ● | ● | ● | … | ● | ● | ● | ○ | ● | ● |
 | `NXDN` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
 | `NXDN_SCRAMBLER` | ● | ● | ● | ● | … | ● | ● | ● | ● | ● | ● |
-| `AIR_RAW` | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Voltage reading (board, no switch) | Battery | Battery | Battery | None | Battery | Battery | Supply | Battery | Supply | Battery | Battery |
 | Clock kept through power-off (board, no switch) | Yes | ? | Yes | ? | ? | ? | ? | ? | ? | No (only while on) | Yes |
 <!-- end generated -->
@@ -323,7 +318,6 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | FM TX tones: roger beep, 1750 Hz burst | `FM_TX_TONES` | 1,616 | — | MD-380: TX tone path not written |
 | DTMF transmit from the keys | `DTMF` | 916 | — | MD-380: TX tone path not written |
 | FM VOX | `VOX` | 352 | 356 |  |
-| Receiver battery saver | `BATTERY_SAVE` | 272 | 228 |  |
 | Frequency trim, Settings > Advanced | `REF_TRIM` | 2,012 | 2,356 | The hook on each radio, the page and the setting |
 | Air band AM receive (108-137 MHz) | `AM_RX` | 408* | — | Needs a receiver that does AM |
 | Broadcast FM receiver | `BCAST_FM` | ~0* | — | Needs a second receiver chip (DM-32's RDA5807M); glue not written yet |
@@ -335,11 +329,9 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
 | AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |
-| Talker alias receive and send | `DMR_TALKER_ALIAS` | 1,088 | 1,068 |  |
 | ETSI GPS Info in the embedded LC | `DMR_GPS` | 992 | 892 |  |
 | DMR emergency (alarm, emergency call, hot mic) | `DMR_EMERGENCY` | 3,564 | 3,456 |  |
 | Repeater roaming | `DMR_ROAMING` | 12,136 | 12,196 |  |
-| CSBK signaling: call alert, radio check | `DMR_SIGNALING` | 1,044 | 988 |  |
 | Tier III trunked systems: control channel, registration, following calls | `DMR_TRUNK` | 37,800 | 42,208 | Includes its children. Off, a trunked channel is shown as a mode not in this build ([dmr-trunking](spec/dmr-trunking.md)). |
 | Trunked calls and services: voice, status, short data, packet data, authentication | `DMR_TRUNK_TX` | 12,456 | 11,948 | Needs `DMR_TRUNK`. Includes its children. Off, the radio follows a system and never transmits there |
 | Trunked supplementary data and the short data poll | `DMR_TRUNK_SUPL` | 708 | 808 | Needs `DMR_TRUNK_TX` |
@@ -396,7 +388,6 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Crash log | `CRASH_LOG` | 6,240 | 5,928 | A fault, stack overflow, heap exhaustion or failed assertion keeps a record across the restart; the debug link shows it ([crash-log.md](spec/crash-log.md)) |
 | Fault trace on the host UART | `FAULT_TRACE` | — | — | A CPU fault's registers in three framed lines before the restart, about 600 B ([crash-log.md](spec/crash-log.md) 2.3). The STM32 radios' host port is USB |
 | Crash log screen | `CRASH_SCREEN` | 3,384 | 3,176 | Settings > Advanced > Crash log: the record's summary and Clear |
-| Crash report over DMR | `CRASH_REPORT` | 1,564 | 1,268 | Sends the crash record as one UDP datagram to a codeplug contact, from the menu or after the restart (Off, Ask, Auto) ([crash-log.md](spec/crash-log.md) 5). Needs the screen |
 
 ## Network (USB network adapter and IP over DMR)
 
@@ -428,7 +419,6 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Diagnostics page | `DIAG` | 4,216 | 4,556 |  |
 | Satellite TLE catalog, pass prediction and Doppler compensation | `SATELLITE_TLE` | 28,184 | 27,724 | Needs `DEBUGLINK`. RAM: 1,280 B on DM-1701 (656 B linked, 624 B from the existing heap), 1,272 B on MD-380 (648 B linked, 624 B heap), and 1,264 B on DM-32UV (656 B linked, 608 B heap). Heap figures include allocation overhead and are already reserved in linked RAM. The DM-1701 and MD-UV380 maximal builds keep it on; the MD-9600 maximal build leaves it off to fit app flash. The AT-D578UV AT32 build leaves it off by default and in its maximal build, for RAM. Other default builds keep it on ([satellite.md](spec/satellite.md)). |
 | Support info on About and the debug link (build source, chips, image hash) | `SUPPORT_INFO` | 3,016 | 2,572 | About 515 bytes of RAM, most of it About's longer text. Read only when About opens or a host asks ([support-info.md](spec/support-info.md)) |
-| Backlight test pages | `BACKLIGHT_TEST` | 1,320* | 1,196* | Off by default; bench work ([backlight-curve.md](testing/backlight-curve.md)) |
 | Color screen settings (theme, highlight color, filled status bar) | `UI_COLOR` | 1,088 | 1,040 | Off on the DM-1801 Pro (monochrome screen) |
 | 16x32 font | `FONT_XL` | 6,352* | — | Only useful at 240 px and wider (MD-380 is 160 px). Anti-aliased on the DM-32 (7.4 KB of glyphs) |
 | Anti-aliased fonts | `FONT_AA` | 6,040* | 6,032* | Smooth text on color panels; the DM-32's image grew 9.5 KB with it and `FONT_XL` |
@@ -453,8 +443,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 
 | Feature | Switch | Bytes DM-1701 | Bytes MD-380 | Notes |
 |---|---|---:|---:|---|
-| Audio path probe (debug link 0x10) | `AUDIO_PROBE` | 1,176* | — | Bench only, never in a release |
-| Air interface bench: raw symbols and tap samples (debug link 0x24) | `AIR_RAW` | 3,560* | — | Bench only, never in a release ([debuglink.md](spec/debuglink.md) 3.28) |
+| Bench diagnostics: the audio path probe (debug link 0x10), raw air interface sessions (debug link 0x24), backlight test pages | `BENCH_DIAG` | 6,056* | 1,196* | Bench only, never in a release. The sum of its parts, each measured on its own: the probe 1,176, raw air sessions 3,560, the backlight pages 1,320 ([debuglink.md](spec/debuglink.md) 3.14 and 3.28, [backlight-curve.md](testing/backlight-curve.md)). Talker alias (1,088), signaling (1,044), the battery saver (272) and the crash report (1,564) are parts of DMR, FM and the crash screen now ([build-config.md](build-config.md#switches)) |
 | Debug link over the air (UDP 3335 over DMR IP) and the detour (debug link 0x27, 0x28) | `DEBUGLINK_DMRIP` | 6,836* | 6,524* | Bench only, never in a release. About 0.8 KB RAM ([debuglink.md](spec/debuglink.md) 7) |
 | Voice capture for receive tests: the next 32 voice frames received, read over the debug link | `VOICE_CAPTURE` | 264* | 284* | Bench only, never in a release ([debuglink](spec/debuglink.md)) |
 
@@ -510,7 +499,7 @@ of RAM (TCP, HTTP, rigctld).
 
 Same SoC and glue as the DM-32UV, with 876 KB of code space and 165,424 bytes of main RAM above the codec window plus
 52,912 in RAM_LO (`boards/db25d/memory.ld`). The network buffers stay in RAM_LO. Left off: split duplex, USRP (PCM does not fit the 115200 baud host port), SFR, APRS receive and
-iGate, USB, broadcast FM, air band AM, `FONT_XL`, `AUDIO_PROBE` (`boards/db25d/config.mk`).
+iGate, USB, broadcast FM, air band AM and `FONT_XL` (`boards/db25d/config.mk`).
 
 | DB25-D build | Image | RAM (165,424 B) | RAM_LO (52,912 B) |
 |---|---:|---:|---:|

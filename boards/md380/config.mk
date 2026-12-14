@@ -42,7 +42,6 @@ BOARD_NOT_WRITTEN += APRS_AFSK	# no AFSK modem driver (board.afsk) yet: the TX t
 BOARD_NOT_WRITTEN += APRS_RX	# no APRS receive audio path yet (the HR_C5000's I2S receive audio isn't fed to it)
 BOARD_NOT_WRITTEN += APRS_IGATE	# needs APRS receive (above)
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the split duplex glue is HR_C6000 and HR_C7000 only (docs/spec/split-duplex.md)
-BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
 # When the default build runs out of room, the IP services go first, the weakest here first: APRS-IS (NET_APRSIS, about
 # 2.7 KB: with no APRS receive it only gates RF positions out), then KISS over TCP (NET_KISS, about 0.75 KB, transmit
 # only for the same reason), then USRP or SNMP. Each serves its own kind of user over the same USB network link, so

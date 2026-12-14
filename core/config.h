@@ -174,8 +174,13 @@
 #ifndef CONFIG_DIAG
 #define CONFIG_DIAG			1
 #endif
+#ifndef CONFIG_BENCH_DIAG
+#define CONFIG_BENCH_DIAG		0
+#endif
+// The bench diagnostics' parts, the parts of other features (DMR_TALKER_ALIAS, DMR_SIGNALING, BATTERY_SAVE,
+// CRASH_REPORT) and their hardware facts are set by config/features.mk; these defaults are for the host tests
 #ifndef CONFIG_BACKLIGHT_TEST
-#define CONFIG_BACKLIGHT_TEST		0
+#define CONFIG_BACKLIGHT_TEST		CONFIG_BENCH_DIAG
 #endif
 #ifndef CONFIG_FONT_XL
 #define CONFIG_FONT_XL			1

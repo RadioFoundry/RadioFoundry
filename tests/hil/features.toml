@@ -10,7 +10,9 @@
 # config/features.mk has no entry or a test marks a feature this file doesn't have.
 #
 # [feature.<id>]    the id: stable, snake case, what the tests' feature markers name
-#   switch          the CONFIG_ switch without the prefix; left out for a feature without one
+#   switch          the CONFIG_ switch without the prefix, or a part config/features.mk derives from one and the
+#                   radio's hardware (FEATURE_DEFS: DMR_SIGNALING is DMR on a radio that transmits); left out for a
+#                   feature without one
 #   requires        for a feature without a switch that is part of another's (DMR data within DMR): that switch. Where a
 #                   board leaves it out (n/a, not written, off), the feature follows it instead of being required
 #   hardware        what the switch needs that some radios physically lack. tools/boards.py check fails on a board
@@ -617,6 +619,10 @@ spec = "docs/spec/codec-placement.md"
 source = ["tools/rfoundry/rfoundry"]
 
 # ── Bench ──
+
+[feature.bench_diag]
+switch = "BENCH_DIAG"
+spec = "docs/build-config.md"
 
 [feature.air_raw]
 switch = "AIR_RAW"
