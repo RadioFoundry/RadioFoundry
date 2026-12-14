@@ -217,6 +217,10 @@ void fd6818_attach(fd6818_t *dev, rfbus_t *bus);	// the default variant
 void fd6818_attach_variant(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *variant);
 void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val);
 uint16_t fd6818_read(fd6818_t *dev, uint8_t reg);
+// The debug link's CHIP_REG (board_t.chip_reg) for a board whose chip 0 is this FD6818: page 0, registers 0x00-0x7F.
+// Straight on the bus: the driver's copies of the state and bandwidth words don't follow a write, and its next set-up
+// overwrites it. False: another chip or page, out of range, or not attached yet
+bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 
 // --- Sequences ---
 

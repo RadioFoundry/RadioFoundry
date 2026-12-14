@@ -1793,4 +1793,4 @@ calibration (modem-hrc7000.md 10.4).
 Measured on set-up A, cabled, FM 12 dB SINAD: -109 to -114 dBm at 550-580 MHz, -89 to -92 at 620-625, -68 to -74 at
 760-790, falling to -48 at 880. The front end's filters cost that sensitivity, so past 590 MHz only strong nearby
 signals are heard. From 761 MHz set-up A receives at full gain (8.4), 2.6 to 5.9 dB more sensitive than at the normal
-gain (median 3.8 dB). Set-up B is not measured; its synthesizer is the same chip.
+gain (median 3.8 dB). Set-up B locks over different edges and gains nothing from full gain; its radios' hardware pages give the figures.

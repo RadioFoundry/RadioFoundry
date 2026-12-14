@@ -804,6 +804,12 @@ uint8_t dm1801pro_codec_byte(uint8_t reg)
 	return hrc7000_codec_rd(&modem, reg);
 }
 
+// The debug link's CHIP_REG (board.chip_reg): chip 0 is the FD6818
+bool dm1801pro_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	return fd6818_chip_reg(&fd, chip, page, reg, val, write);
+}
+
 const hal_radio_t dm1801pro_radio = {
 	.init = init,
 	.set_mode = set_mode,

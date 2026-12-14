@@ -235,6 +235,19 @@ uint16_t fd6818_read(fd6818_t *dev, uint8_t reg)
 	return rfbus_read(dev->bus, reg);
 }
 
+// A frame is atomic (rfbus.h), so the radio task's frames and this one don't mix
+bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	if (chip != 0 || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu) || dev->bus == NULL) {
+		return false;
+	}
+	if (write) {
+		rfbus_write(dev->bus, reg, (uint16_t)*val);
+	}
+	*val = rfbus_read(dev->bus, reg);
+	return true;
+}
+
 static void write_table(fd6818_t *dev, const regval_t *t, size_t n)
 {
 	for (size_t i = 0; i < n; i++) {
