@@ -6,6 +6,7 @@
 // These are the strong definitions; ui_svc_stub.c keeps the weak ones for what other packages still have to provide.
 #include "ui_svc.h"
 #include "board.h"
+#include "hal_time.h"
 #include "radio/speaker_out.h"
 #include "radio/radio.h"
 #include "radio/beep.h"
@@ -181,16 +182,23 @@ bool ui_svc_privacy(bool on)
 		radio_req_dmr_privacy(DMR_PRIVACY_OFF, 0);
 		return true;
 	}
-	static settings_t st;	// too big for the UI task's stack
-	settings_read(&st);
+	// The key slots alone, read in place: a settings_t copy is too big for the UI task's stack, and a static one
+	// cost its RAM for this one read
+	uint32_t keys[SETTINGS_PRIVACY_KEYS];
+	uint8_t types[SETTINGS_PRIVACY_KEYS];
+	const settings_t *st = settings_begin();
+	memcpy(keys, st->privacy_key, sizeof keys);
+	memcpy(types, st->privacy_type, sizeof types);
+	uint8_t active = st->privacy_active;
+	settings_end(hal_millis());	// nothing changed: nothing to save
 	for (int pass = 0; pass < 2; pass++) {
 		for (uint8_t i = 0; i < SETTINGS_PRIVACY_KEYS; i++) {
-			if (pass == 0 && i + 1u != st.privacy_active) {
+			if (pass == 0 && i + 1u != active) {
 				continue;
 			}
-			uint8_t type = st.privacy_type[i];
-			uint16_t key = (uint16_t)st.privacy_key[i];
-			if (type != DMR_PRIVACY_OFF && type < DMR_PRIVACY_NUM_TYPES && st.privacy_key[i] <= 0xFFFFu &&
+			uint8_t type = types[i];
+			uint16_t key = (uint16_t)keys[i];
+			if (type != DMR_PRIVACY_OFF && type < DMR_PRIVACY_NUM_TYPES && keys[i] <= 0xFFFFu &&
 					dmrPrivacyKeyIsValid((dmrPrivacyType_t)type, key)) {
 				radio_req_dmr_privacy(type, key);
 				return true;

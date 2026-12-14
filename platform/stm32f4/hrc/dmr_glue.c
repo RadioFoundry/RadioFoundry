@@ -819,6 +819,11 @@ static void rx_lock_slot(int8_t ts)
 	hrc6000_dmr_rx_lock_slot(&eng, ts);
 }
 
+static void rx_call_ended(void)
+{
+	hrc6000_dmr_rx_call_ended(&eng);
+}
+
 static bool tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 {
 	if (!active) {
@@ -992,6 +997,7 @@ static bool bs_keyed(void)
 
 const hal_dmr_modem_t stm32_hrc_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
+	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
@@ -1032,6 +1038,11 @@ static const hal_baseband_t *air_tap(void)
 	return hooks != NULL ? hooks->air_tap : NULL;
 }
 
+static bool air_copy_only(void)
+{
+	return air_tap() != NULL && hooks->air_rx_copy;
+}
+
 // The chip's description (the HR_C5000 has no physical layer receive), NULL before stm32_hrc_dmr_init
 static const hrc_chip_t *air_chip(void)
 {
@@ -1040,7 +1051,7 @@ static const hrc_chip_t *air_chip(void)
 
 static uint32_t air_fit(const air_profile_t *p)
 {
-	uint32_t f = hrc6000_air_fit_tap(p, air_chip(), air_tap());
+	uint32_t f = hrc6000_air_fit_tap(p, air_chip(), air_tap(), air_copy_only());
 	if (f != 0 && (hooks == NULL || !hooks->air_verified)) {
 		f |= AIR_FIT_UNTESTED;
 	}
@@ -1056,7 +1067,7 @@ static void air_take(void)
 	eng.txq_tail = eng.txq_head;
 	air_lost.seen = 0;	// the session's stats start at 0
 	hrc6000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM,
-			 air_tap());
+			 air_tap(), air_copy_only());
 }
 
 // Rule 1 (hal_air.h): in DMR the speaker carries only the codec's PCM, and in the FM copy set-up the chip's FM
@@ -1065,7 +1076,7 @@ static void air_take(void)
 static bool air_open(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
 	if (hooks == NULL || !active || air_on || hrc6000_dmr_is_transmitting(&eng)
-	    || hrc6000_air_fit_tap(p, air_chip(), air_tap()) == 0) {
+	    || hrc6000_air_fit_tap(p, air_chip(), air_tap(), air_copy_only()) == 0) {
 		return false;
 	}
 	air_cb = cb;
@@ -1486,6 +1497,14 @@ bool stm32_hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " b", m->tr_bursts);
 		put_kv(&o, " same", m->tr_miss_same);
 		put_kv(&o, " bad", m->tr_miss_bad);
+		break;
+	case 24:	// embedded LCs put together from the tap, voice indexes the EMB corrected; voice bursts with a CRC
+			// error, the last one's voice index and its place in the LC look
+		put_kv(&o, "emb", m->tr_emb_lcs);
+		put_kv(&o, " fix", m->tr_index_fix);
+		put_kv(&o, " cv", m->rx_crc_voice);
+		put_kv(&o, " i", m->crc_voice_idx);
+		put_kv(&o, " n", m->crc_voice_n);
 		break;
 	case 21:	// the split duplex TX half's BS outbound (split-duplex.md 11.6)
 #if CONFIG_HOTSPOT_SPLIT
