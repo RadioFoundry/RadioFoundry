@@ -69,8 +69,17 @@ bool sct_health_due(const sct_health_t *h, uint32_t now_ms)
 	return h->fault != SCT_FAULT_NONE && (int32_t)(now_ms - h->next_ms) >= 0;
 }
 
+bool sct_health_due_soon(const sct_health_t *h, uint32_t now_ms)
+{
+	// A chip that doesn't boot, or keeps failing, gets the back-off's waits: no reset loop
+	return sct_health_due(h, now_ms) ||
+	       (h->fault != SCT_FAULT_NONE && h->fault != SCT_FAULT_BOOT && h->tries < SCT_HEALTH_SOON_TRIES &&
+		(h->tries == 0 || (uint32_t)(now_ms - h->tried_ms) >= SCT_HEALTH_SOON_MS));
+}
+
 void sct_health_tried(sct_health_t *h, bool booted, uint32_t now_ms)
 {
+	h->tried_ms = now_ms;
 	if (h->tries < 0xFFu) {
 		h->tries++;
 	}

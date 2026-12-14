@@ -16,6 +16,8 @@
 #include <stdbool.h>
 
 #define SCT_HEALTH_MISSES	3	// unanswered requests in a row that make a fault
+#define SCT_HEALTH_SOON_MS	2000u	// sct_health_due_soon: the longest wait after a restart (a boot takes about 3 s)
+#define SCT_HEALTH_SOON_TRIES	6	// ... for this many restarts in a row, about 30 s; then the back-off's waits
 #define SCT_HEALTH_STABLE_MS	60000u	// healthy this long after a restart: the next fault's tries start at once again
 
 typedef enum {
@@ -34,6 +36,7 @@ typedef struct {
 	uint32_t recovers;	// restarts after which the chip answered again
 	uint32_t next_ms;	// the next restart's time
 	uint32_t ok_ms;		// when the last fault ended
+	uint32_t tried_ms;	// when the last restart ended
 } sct_health_t;
 
 void sct_health_init(sct_health_t *h);
@@ -48,6 +51,9 @@ void sct_health_fail(sct_health_t *h, sct_fault_t why, uint32_t now_ms);
 // within SCT_HEALTH_STABLE_MS of the last one's end goes on with that one's back-off: a chip that boots and then fails
 // again at once is not restarted in a loop
 bool sct_health_due(const sct_health_t *h, uint32_t now_ms);
+// sct_health_due, but no more than SCT_HEALTH_SOON_MS after the last restart for the first SCT_HEALTH_SOON_TRIES
+// restarts, a failed boot excepted: for a fault that silences what the user hears, such as P25 or NXDN voice
+bool sct_health_due_soon(const sct_health_t *h, uint32_t now_ms);
 // The board restarted the chip: booted says whether its boot went through. The fault stays until the chip answers
 // (sct_health_answer); a failed boot is a fault of its own. A restart that ends a fault counts in recovers
 void sct_health_tried(sct_health_t *h, bool booted, uint32_t now_ms);
