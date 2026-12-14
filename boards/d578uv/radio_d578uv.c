@@ -1982,12 +1982,20 @@ static void b_knob(void)
 	audio_route();
 }
 
+#if CONFIG_BT && CONFIG_BT_AUDIO
+#define BT_ONE_RX	bt_at_dev_audio_out()
+#else
+#define BT_ONE_RX	false
+#endif
+
 // The radio task polls the chip and runs the squelch (the core's levels: open below the level's noise, closed after
 // RADIO_SQL_CLOSE_POLLS polls RADIO_SQL_HYST_DB above it, or without the tone); any other task gets the last copy
 static void b_status(rx2_status_t *st)
 {
 	if (b_task != NULL && xTaskGetCurrentTaskHandle() == b_task) {
-		rx2_status_t n = { .up = true, .tuned = b_on, .rssi_dbm = -160, .noise = 127 };
+		// The Bluetooth module hears chip 0 only (on the bench chip 1 reached it faint): while a linked device plays
+		// the received audio the second receiver is down, so dual watch alternates chip 0 onto the active channel
+		rx2_status_t n = { .up = !BT_ONE_RX, .tuned = b_on, .rssi_dbm = -160, .noise = 127 };
 		if (b_on && !transmitting && !AM_ON) {
 			// Which side chip 0 is on: the core's dual watch state, read here (not under the bus lock)
 			radio_dual_ref_t ref[2];

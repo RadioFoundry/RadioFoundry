@@ -31,6 +31,7 @@ static volatile bool cfg_new = true;	// cfg changed since the poll took it
 #if CONFIG_BT_AUDIO
 static uint32_t audio_ms;		// the last time the radio's audio was live
 static uint8_t routed = BT_AT_ROUTE_NONE;
+static volatile bool audio_out;	// a linked device plays the received audio
 #endif
 #if CONFIG_BT_HOSTLINK
 static bt_at_stream_t stream;
@@ -226,6 +227,7 @@ static void audio_tick(uint32_t now, bool on)
 		mic = mic || k->audio_in;
 		spk = spk || k->audio_out;
 	}
+	audio_out = spk;
 	uint8_t radio = port->radio_audio != NULL ? port->radio_audio() : BT_AT_RADIO_IDLE;
 	if (radio != BT_AT_RADIO_IDLE) {
 		audio_ms = now;
@@ -448,6 +450,15 @@ int8_t bt_at_dev_detents(void)
 bool bt_at_dev_linked(void)
 {
 	return bt_at_session_on(&ses) && bt_at_linked(&bt);
+}
+
+bool bt_at_dev_audio_out(void)
+{
+#if CONFIG_BT_AUDIO
+	return audio_out;
+#else
+	return false;
+#endif
 }
 
 static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off", "wake", "hello" };
