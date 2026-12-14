@@ -60,7 +60,7 @@ enum {
 	// BOARD_PACKET_MODEM := y in board.mk too (hal_traits.h; the core tests board_modem_voice())
 	CAP_MODEM_VOICE	= 1u << 9,
 	// No monitor latch on this board: its only monitor source is a UI latch/quick tile
-	CAP_NO_MONITOR	= 1u << 10,
+	CAP_NO_MONITOR	= 1u << 11,
 	// The status LED mixes red, green and blue. The core then shows cyan for a digital reception and orange for a
 	// repeater role, and sends LED_BLUE to board.power->led (radio-features.md 5.7)
 	CAP_LED_RGB	= 1u << 10,
@@ -188,7 +188,7 @@ typedef struct {
 	uint16_t battery_low_mv;
 	uint16_t battery_critical_mv;
 	// Settings > Display brightness at first boot, percent. 0 = the core's default (100); a board whose panel is
-	// already bright there can start dimmer (RT-4D: 10)
+	// already bright there can start dimmer
 	uint8_t default_brightness;
 	// Optional: the open-firmware CPS shim's view of the radio (hal_cps.h)
 	const hal_cps_t *cps;

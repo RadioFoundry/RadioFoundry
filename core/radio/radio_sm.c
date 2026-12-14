@@ -1054,10 +1054,12 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
-	sm->squelch_hold_until = now_ms + 400u;	// no static while the AGC settles
-	// A channel change must never leave (or turn on) monitor. The user can set it
-	// again from the UI; the board's side-key scan no longer reports a monitor key.
-	sm->view.monitor = false;
+	if ((board.caps & CAP_NO_MONITOR) != 0) {
+		sm->squelch_hold_until = now_ms + 400u;	// no static while the AGC settles
+		// A channel change must never leave (or turn on) monitor. The user can set it
+		// again from the UI; the board's side-key scan no longer reports a monitor key.
+		sm->view.monitor = false;
+	}
 #if CONFIG_SFR_CWID
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif

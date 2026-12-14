@@ -292,9 +292,9 @@ static void audio(bool on)
 
 static void volume(uint8_t percent)
 {
-	// GD88/GD88B curve for the same BK4819: 16 steps, 3 dB each, step 16 the
+	// The stock audio curve for this BK4819: 16 steps, 3 dB each, step 16 the
 	// stock top (0 dB, 0xB3FF) and step 1 -45 dB; step 0 mute. The RT-4D's
-	// amplifier is quieter than the GD88's and the core defaults to step 8
+	// amplifier is quieter than the reference board's and the core defaults to step 8
 	// (-24 dB), so floor the range at -12 dB to keep the default audible.
 	// The physical VR500 knob remains the main loudness control.
 	if (percent > 100) {
