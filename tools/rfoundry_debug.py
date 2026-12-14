@@ -270,7 +270,8 @@ OP_PA_KEYUP = 37
 OP_VFO_SFR = 38
 OP_P25 = 42
 OP_NXDN = 43
-OP_YSF = 44
+OP_DMR_FOCUS = 44
+OP_YSF = 45
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
@@ -1504,6 +1505,10 @@ class DebugLink:
     def dmr_target_clear(self):
         self.radio(OP_DMR_TARGET_CLEAR)
 
+    def dmr_focus(self, dmr_id, private=False):
+        """The focused row's target (0 = none): the next PTT calls it once, then the reply window."""
+        self.radio(OP_DMR_FOCUS, struct.pack("<I", (int(dmr_id) & 0xFFFFFF) | (1 << 24 if private else 0)))
+
     def dmr_privacy(self, kind, key=0):
         """Load a basic privacy key in RAM: kind off | moto (key 1-255) | anytone (key 0-65535)."""
         self.radio(OP_DMR_PRIVACY, struct.pack("<BH", PRIVACY_TYPES[kind] if isinstance(kind, str) else kind, key))
@@ -1616,7 +1621,7 @@ class DebugLink:
         self.nxdn_settings(**cur)
 
     def ysf_settings(self, tx_dgid=0, rx_dgid=0, bench=None, vw=None):
-        """The YSF DG-IDs (RADIO op 44; debuglink.md 3.8; RAM only, the ysf view section shows them): sent and heard,
+        """The YSF DG-IDs (RADIO op 45; debuglink.md 3.8; RAM only, the ysf view section shows them): sent and heard,
         0..99 each, rx_dgid 0 hears every DG-ID. bench: the soft modem's options off for an A/B (bit 0 equalizer,
         bit 1 tone notch, bit 2 DCS remover), None to leave it. vw: send VW (None: DN). The callsign and the radio ID can't be set here (ysf.md 6)."""
         if not (0 <= tx_dgid <= 99 and 0 <= rx_dgid <= 99) or (bench is not None and not 0 <= bench <= 7):
@@ -2350,6 +2355,8 @@ def cmd_radio(link, a):
         link.dmr_call_back()
     elif op == "target-clear":
         link.dmr_target_clear()
+    elif op == "focus":               # focus ID [private], 0 = none
+        link.dmr_focus(num(0), args[1:2] == ["private"])
     elif op == "privacy":             # privacy off | moto KEY | anytone KEY
         link.dmr_privacy(args[0], int(args[1], 0) if len(args) > 1 else 0)
     elif op == "scan":                # scan stop|zone|vfo|dual POS|cancel|nuisance|toggle|select a|b
@@ -3568,7 +3575,7 @@ def main(argv=None):
     p = sub.add_parser("radio")
     p.add_argument("op", choices=["channel", "pos", "zone", "vfo", "freq", "step", "power", "squelch", "bw", "tone",
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
-                                  "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
+                                  "target-clear", "focus", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
                                   "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
                                   "roam"])

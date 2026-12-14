@@ -280,12 +280,12 @@ The `ysf`, `ysf_rx` and `ysf_rooms` view sections ([debuglink.md](debuglink.md) 
 `ysf.dgid`, `ysf.played`, `ysf.late`, `ysf.not_dn`), who we are (`ysf.callsign`, `ysf.rid`, `ysf.rid_weak`), the
 DG-IDs set and in force, the provider's fit and the counters (`ysf.frames`, `ysf.fich_fail`, `ysf.dch_fail`,
 `ysf.csd_fail`, `ysf.voice`, `ysf.fec_bits`, `ysf.vch_fixed`, ...) and the receive options (5.4: `ysf.rx_eq`,
-`ysf.rx_tone_on`, `ysf.rx_tone` the tone notched, `ysf.rx_eq_center`). RADIO op 44 sets the RAM DG-IDs: u8 transmit,
+`ysf.rx_tone_on`, `ysf.rx_tone` the tone notched, `ysf.rx_eq_center`). RADIO op 45 sets the RAM DG-IDs: u8 transmit,
 u8 receive, 0-99 each, and optionally u8 bench: bit 0 turns the equalizer off, bit 1 the tone notch, bit 2 the DCS
 remover, for an A/B (0xFF: as they are), and optionally u8 vw: 1 sends VW, 0 or left out DN. The
 callsign and the radio ID can't be set there.
 
-The HIL tests (`tests/hil/test_ysf.py`, feature `ysf`) use them: the mode switch, the DG-IDs through op 44, a stored
+The HIL tests (`tests/hil/test_ysf.py`, feature `ysf`) use them: the mode switch, the DG-IDs through op 45, a stored
 channel written over CPS (opt-in), and, opt-in with `--ysf-mhz`, both directions on air through
 `tools/bench/ysftool.py`, the firmware's own framer and call layer built for the host. The radio's DN and VW
 transmissions, and DN with its position, are decoded by the bench's 4FSK receiver; the bench sends DN, VW, V/D mode 1
