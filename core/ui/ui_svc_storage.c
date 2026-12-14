@@ -15,6 +15,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_svc.h"
+#include "ui_nav.h"	// ui_dual_view
 #include "i18n.h"
 #include "radio/radio.h"
 #include "settings/settings.h"
@@ -1238,13 +1239,25 @@ static void save_channel_job(void *ctx)
 	radio_req_clear_temporary();
 }
 
+// The radio's view in ui_svc_view, in dual watch with the selected channel's settings wherever the receiver is: a
+// save acts on that channel, as the requests after it do (#1843)
+static void selected_view(void)
+{
+	radio_get_view(&ui_svc_view);
+#if CONFIG_DUAL_WATCH
+	const radio_view_t *v = ui_dual_view(&ui_svc_view);
+	if (v != &ui_svc_view)
+		ui_svc_view = *v;
+#endif
+}
+
 // Whether the radio is on a stored channel (its view in ui_svc_view)
 static bool take_channel(void)
 {
 	if (job_busy()) {
 		return false;	// the last write is still going on
 	}
-	radio_get_view(&ui_svc_view);
+	selected_view();
 	if (ui_svc_view.vfo || ui_svc_view.channel_number == 0 || ui_svc_view.hotspot) {
 		return false;
 	}
@@ -1329,7 +1342,7 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	if (number == 0 || number > CODEPLUG_CHANNELS_MAX || job_busy()) {
 		return false;
 	}
-	radio_get_view(&ui_svc_view);
+	selected_view();
 	job.channel = number;
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
@@ -1481,7 +1494,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 {
 	if (id == 0)
 		return false;
-	radio_get_view(&ui_svc_view);
+	selected_view();
 	if (ui_svc_view.vfo) {
 		if (!CONFIG_VFO_DMR || ui_svc_view.hotspot)
 			return false;
