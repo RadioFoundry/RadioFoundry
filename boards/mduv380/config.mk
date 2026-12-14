@@ -22,6 +22,10 @@ MAXIMAL_VARS := LTO=1
 # split duplex, off by default (above), stay out as well
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT
 
+# The status server's files stored uncompressed are about 19 KB more flash, and the region has about 7 KB left: this
+# board can't build without them gzipped, so ci builds no "no-NET_HTTP_GZIP" configuration
+BOARD_REQUIRED += NET_HTTP_GZIP
+
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
 BOARD_UNSUPPORTED += FONT_XL	# the 160x128 panel is too small for the large font (it is for 240 px and wider)
