@@ -1001,6 +1001,20 @@ Ranges are separate entries, so a gap between them (where the synthesizer can't 
 outside the table. Front-end filters may cut sensitivity well inside a range, and spurs aren't specified. A radio's
 ranges, and which of them are measured, are on its hardware page.
 
+### 6.2.1 Synthesizer lock
+
+An edge can drift with temperature, and units differ, so the radio also watches the lock itself. A board whose RF chip
+reports lock sets `radio_status_t.unlocked` from its status poll; a board that can't tell leaves it false.
+
+| Rule | Detail |
+|---|---|
+| Debounce | Lost after `RADIO_UNLOCK_POLLS` status polls in a row without lock (100 ms), so a synthesizer still settling after a retune doesn't count. Back at the first poll with lock. |
+| View | `radio_view_t.rx_unlocked`, debug link `rx_unlocked`. |
+| Screen | Home shows "Can't tune this frequency" in place of the meter and last activity, while the radio isn't transmitting. |
+| Transmit | Refused with `TXDENY_UNLOCKED`: the transmitter shares the synthesizer and would key off frequency. |
+| Scope | Any frequency, rated bands included. |
+| Build | `CONFIG_SYNTH_LOCK`, derived: on with `CONFIG_RX_EXT` on a board that sets `BOARD_SYNTH_LOCK := y` in its `config.mk` (its driver fills `unlocked`). Other builds have none of the code; `unlocked` stays in `radio_status_t` as the hook for any RF driver. |
+
 ### 6.3 Talkaround and reverse
 
 On a duplex channel (its TX frequency set and not its RX frequency), the radio can leave the repeater for now:

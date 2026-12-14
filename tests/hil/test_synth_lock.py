@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+"""The synthesizer lock watch (docs/spec/radio-features.md 6.2.1): the receiver's synthesizer pushed to a frequency it
+can't lock by register writes, then the VFO tuned back. Radio only, receive only: nothing keys. The host tests cover the
+transmit refusal (radioCoreTest) and the recalibration (fd6818Test)."""
+import pytest
+
+from rfoundry_hil import skip
+
+HOME_HZ = 145500000  # in every FD6818 radio's VHF band, receive only here
+GAP_HZ = 700000000  # in the gap between the synthesizer's two halves on every FD6818 RF section measured
+FD6818_CHIP = 0  # the RF chip's index for CHIP_REG on these radios
+FD6818_STATE, FD6818_FREQ_LO, FD6818_FREQ_HI = 0x30, 0x38, 0x39
+FD6818_IDLE, FD6818_RX = 0x0200, 0xBFF1  # 0x30: a bit 15 edge from idle to RX calibrates the VCO
+
+
+def tune(radio, hz):
+    radio.link.vfo_set(hz)
+    return radio.wait_for(lambda v: v.get("rx_hz") == str(hz), 3.0, what=f"VFO at {hz}")
+
+
+@pytest.mark.feature("synth_lock")
+@pytest.mark.needs_switch("SYNTH_LOCK")
+def test_lock_lost_and_back(radio):
+    rf = radio.link.support().get("hw.rf", "")
+    if not rf.startswith("FD6818 "):
+        skip("no_hw", f"no lock watch written for this RF chip ({rf or 'none named'})")
+    if "VFO_FM" not in radio.features():
+        skip("not_built", "built without the FM VFO")
+    if radio.core().get("rx_unlocked") is None:
+        skip("not_built", "built without the lock watch (CONFIG_SYNTH_LOCK: no rx_unlocked view key)")
+    radio.go_home()
+    with radio.vfo_session():
+        tune(radio, HOME_HZ)
+        radio.wait_for(lambda v: v.get("rx_unlocked") == "0", 2.0, what="locked at the start")
+        f = GAP_HZ // 10
+        L = radio.link
+        L.chip_reg(FD6818_CHIP, FD6818_STATE, FD6818_IDLE)
+        L.chip_reg(FD6818_CHIP, FD6818_FREQ_LO, f & 0xFFFF)
+        L.chip_reg(FD6818_CHIP, FD6818_FREQ_HI, f >> 16)
+        L.chip_reg(FD6818_CHIP, FD6818_STATE, FD6818_RX)
+        try:
+            # 8 polls of 25 ms, a recalibration that doesn't help, then lost: well inside 2 s
+            radio.wait_for(lambda v: v.get("rx_unlocked") == "1", 2.0, what="lock lost reported")
+        finally:
+            tune(radio, HOME_HZ + 25000)  # a retune writes the frequency and calibrates again
+            tune(radio, HOME_HZ)
+        radio.wait_for(lambda v: v.get("rx_unlocked") == "0", 2.0, what="locked again after the retune")

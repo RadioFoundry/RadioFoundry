@@ -1698,6 +1698,11 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
 		return TXDENY_BAND;
 	}
+#if CONFIG_SYNTH_LOCK
+	if (sm->view.rx_unlocked) {
+		return TXDENY_UNLOCKED;	// the transmitter shares the synthesizer: it would key off frequency
+	}
+#endif
 	if (board_hwopt_pending() != NULL) {
 		// Unset, or stored but not applied until a restart: the transmitter may be set up for the wrong hardware
 		return TXDENY_HWOPT;
@@ -10344,6 +10349,9 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st;
+#if CONFIG_SYNTH_LOCK
+	st.unlocked = false;	// a board that can't tell leaves it
+#endif
 	sm->led_now = now_ms;
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
@@ -10430,6 +10438,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
 	sm->view.noise = st.noise;
+#if CONFIG_SYNTH_LOCK
+	// A synthesizer still settling after a retune can read unlocked once: lost is RADIO_UNLOCK_POLLS polls in a row
+	sm->unlock_polls = st.unlocked ? (uint8_t)(sm->unlock_polls + (sm->unlock_polls < RADIO_UNLOCK_POLLS)) : 0u;
+	if ((sm->unlock_polls >= RADIO_UNLOCK_POLLS) != sm->view.rx_unlocked) {
+		sm->view.rx_unlocked = !sm->view.rx_unlocked;
+		changed(sm);
+	}
+#endif
 #if CONFIG_DMR
 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).
