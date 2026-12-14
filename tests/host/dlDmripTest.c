@@ -194,7 +194,7 @@ static void test_air_policy(void)
 	const uint8_t beep[2] = { DL_OP_BEEP, 1 };
 	CHECK(dl_dmrip_air_allowed(DL_CMD_RADIO, beep, 2), "RADIO BEEP: a sound, taken directly");
 	static const uint8_t direct_ops[] = { 7, 8, 10, 11, 13, 14, 15, 16, 17, 18, DL_OP_BEEP, DL_OP_VIBRATE, DL_OP_VOLUME,
-					      DL_OP_VOICE_CAPTURE };
+					      DL_OP_VOICE_CAPTURE, DL_OP_DMR_FOCUS };
 	for (unsigned i = 0; i < sizeof direct_ops; i++) {
 		uint8_t p[2] = { direct_ops[i], 0 };
 		CHECK(dl_dmrip_air_allowed(DL_CMD_RADIO, p, 2), "RADIO op %u directly", direct_ops[i]);

@@ -3113,6 +3113,42 @@ static void test_dmo_slot_label_flip(void)
 	CHECK(V()->state == DMR_CALL_STATE_IDLE);
 }
 
+// Through a repeater, a slot change mid-call onto another call (HIL test_outbound_voice_slot_change_other_call): the
+// receiver restarts, and until the TC locks again the modem numbers no slot, so both slots' bursts come with ts 0. The
+// LC of the call on our slot (TS2) came with a TS1 burst. That burst set the call's phase, so TS2's own bursts were
+// dropped as the other slot's until the call faded, and it came back as resumed a superframe later
+static void test_rmo_phase_from_unnumbered_burst(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1, other = 500;
+
+	c.rmo = true;
+	c.ts = 2;
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	// TS2's C, then TS1's D with TS2's call's LC, both with no slot number (TS2 on even slot counters)
+	rx_voice_at(2, 1, 0, DMR_SYNC_NONE, &frame, NULL, false, 100);
+	run_ms(30);
+	rx_voice_at(3, 1, 0, DMR_SYNC_NONE, &other, lc, false, 101);
+	run_ms(30);
+	CHECK(V()->state == DMR_CALL_STATE_RX && sink_log.begins == 1);
+	// The TC locked: TS2's bursts numbered, TS1's closed off by the modem
+	for (int k = 0; k < 16; k++) {
+		uint8_t i = (uint8_t)((3 + k) % 6);
+		rx_voice_at(i, 1, 2, i == 0 ? DMR_SYNC_BS : DMR_SYNC_NONE, &frame, i == 5 ? lc : NULL, false,
+			    (uint32_t)(102 + 2 * k));
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	printf("# slot change, phase from an unnumbered burst: dropped %u, faded %u, resumed %u, %u frames\n",
+	       (unsigned)st.rx_ts_dropped, (unsigned)st.rx_end_fade, (unsigned)st.rx_calls_resumed, sink_log.frames);
+	CHECK(st.rx_ts_dropped == 0 && st.rx_end_fade == 0 && st.rx_calls_resumed == 0 && st.rx_calls == 1);
+	CHECK(sink_log.begins == 1 && sink_log.frames >= 3u * 16u);
+}
+
 static void test_alias_and_privacy(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -4793,6 +4829,7 @@ int main(void)
 	test_late_entry();
 	test_dmo_other_slot_late_entry();
 	test_dmo_slot_label_flip();
+	test_rmo_phase_from_unnumbered_burst();
 	test_alias_and_privacy();
 	test_privacy_hook();
 	test_emb_pi_not_privacy();

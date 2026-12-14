@@ -168,6 +168,14 @@ static bool r_ref_trim(int16_t ppb) { ref_trim_ppb = ppb; return true; }
 static bool (*direct_q)(void);	// hal_radio_t.dmr_direct_query: what the board asks as it keys a burst
 static void r_dmr_direct_query(bool (*q)(void)) { direct_q = q; }
 static int direct_now(void) { return direct_q != NULL ? direct_q() : -1; }	// the board's answer at a burst now
+static uint16_t drive_level, drive_other;	// hal_radio_t.tx_drive_level's answers (level drive_lv, the others)
+static uint8_t drive_lv;
+static uint32_t drive_level_hz;
+static uint16_t r_drive_level(uint32_t hz, uint8_t level)
+{
+	drive_level_hz = hz;
+	return level == drive_lv ? drive_level : drive_other;
+}
 static hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off,
 					.status = r_status, .audio = r_audio, .tx_tone = r_tx_tone,
 					.tx_tone_key = r_tx_tone_key, .tx_dtmf = r_tx_dtmf, .ref_trim = r_ref_trim,
@@ -4599,6 +4607,55 @@ static void test_ui_requests(void)
 	CHECK(!d->one_shot);
 	req(RREQ_DMR_FOCUS, 0);
 	CHECK(d->focus_id == 0);
+	// While a one-shot private call's window runs, the talkgroup it stands in for is still heard, though it is in no
+	// RX group list (TG 3100, chosen for now), and other talkgroups still aren't (#1814)
+	req(RREQ_DMR_TARGET, 3100);
+	req(RREQ_DMR_FOCUS, (int32_t)(9992222u | (1u << 24)));
+	tx_once();
+	req(RREQ_DMR_FOCUS, 0);
+	CHECK(d->one_shot && d->reply_active && d->target_id == 9992222);
+	hear_call(true, 3200, 9997777, 2, 1, false);
+	CHECK(d->state == RDMR_RX_OTHER);
+	run(500);
+	hear_call(true, 3100, 9995555, 2, 1, false);
+	CHECK(d->state == RDMR_RX);
+	run(500);
+	req(RREQ_REPLY_CANCEL, 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	CHECK(!d->one_shot && d->target_id == 201);
+	// The same for the channel's own talk target: no RX group list, so TG 9 is heard only as the talk target
+	chans[4].contact = 0;
+	chans[4].listen_list = 0;
+	reload_channel();
+	CHECK(d->target_id == 9 && !d->target_private);
+	req(RREQ_DMR_FOCUS, (int32_t)(9992222u | (1u << 24)));
+	tx_once();
+	req(RREQ_DMR_FOCUS, 0);
+	CHECK(d->one_shot && d->target_id == 9992222);
+	hear_call(true, 9, 9995555, 2, 1, false);
+	CHECK(d->state == RDMR_RX);
+	run(500);
+	req(RREQ_REPLY_CANCEL, 0);
+	chans[4].contact = 1;
+	chans[4].listen_list = 1;
+	reload_channel();
+	run(20);
+	CHECK(!d->one_shot && d->target_id == 201);
+	// A private target stands in for no talkgroup: a group call to the same number isn't heard
+	req(RREQ_DMR_TARGET, (int32_t)(9993333u | (1u << 24)));
+	CHECK(d->target_id == 9993333 && d->target_private);
+	req(RREQ_DMR_FOCUS, (int32_t)(9992222u | (1u << 24)));
+	tx_once();
+	req(RREQ_DMR_FOCUS, 0);
+	CHECK(d->one_shot && d->target_id == 9992222);
+	hear_call(true, 9993333, 9995555, 2, 1, false);
+	CHECK(d->state == RDMR_RX_OTHER);
+	run(500);
+	req(RREQ_REPLY_CANCEL, 0);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	CHECK(!d->one_shot && d->target_id == 201);
 
 	// The reply window setting replaces the codeplug's hang time (and the stack's 10 s)
 	radio_settings_t rs = sm.set;
@@ -6892,6 +6949,24 @@ static void test_error_paths(void)
 	run(RADIO_LED_DENY_STEPS * RADIO_LED_DENY_STEP_MS);
 	CHECK(!hw.led[LED_RED]);	// after the deny flash: dark, nothing on air
 	req(RREQ_PTT, 0);
+	// A board whose calibration gives this power level no drive here, but another level one: the refusal says so
+	// (#1816). With a drive for the level, or none for any level, it stays the board's own refusal
+	fake_radio.tx_drive_level = r_drive_level;
+	drive_lv = sm.view.power;
+	drive_level = 0;
+	drive_other = 900;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_PA_CAL && drive_level_hz == 146520000);
+	req(RREQ_PTT, 0);
+	drive_other = 0;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	drive_level = 900;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	fake_radio.tx_drive_level = NULL;
 	// A hardware option still unset or not applied: the refusal names it, never the band
 	for (uint8_t st = HWOPT_ST_ASK; st <= HWOPT_ST_RESTART; st++) {
 		fake_hwopt_st = st;

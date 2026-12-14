@@ -1052,6 +1052,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
 	end_reception(sm, now_ms);
+	outputs(sm);		// the speaker closes before the receiver leaves the channel
 #if CONFIG_APRS_RX
 	// Off the APRS frequency (or out of FM): APRS lets go of the FM receive audio before the board changes mode. A
 	// P25, NXDN or YSF engine can't start while it holds it (HR_C7000: air_take), and nothing retries the start until
@@ -1710,11 +1711,29 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	return TXDENY_NONE;
 }
 
-// The board didn't key a frequency tx_check passed: a hardware option it still needs, or its own refusal (no
-// calibration there, for one), never the band
-static uint8_t board_refusal(void)
+// The power level has no drive at hz while another level has one, so another level would transmit
+static bool level_uncalibrated(uint32_t hz, uint8_t power)
 {
-	return board_hwopt_pending() != NULL ? TXDENY_HWOPT : TXDENY_REFUSED;
+	uint16_t (*drive)(uint32_t, uint8_t) = board.radio->tx_drive_level;
+	if (drive == NULL || !tx_limit_allows(hz) || drive(hz, power) != 0u) {
+		return false;
+	}
+	for (uint8_t l = 0; l < board.power_count; l++) {
+		if (l != power && drive(hz, l) != 0u) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The board didn't key a frequency tx_check passed: a hardware option it still needs, a power level its calibration
+// gives no drive at this frequency while another level has one, or its own refusal, never the band
+static uint8_t board_refusal(uint32_t hz, uint8_t power)
+{
+	if (board_hwopt_pending() != NULL) {
+		return TXDENY_HWOPT;
+	}
+	return level_uncalibrated(hz, power) ? TXDENY_NO_PA_CAL : TXDENY_REFUSED;
 }
 
 // A busy refusal over a call the user hears is quiet: the screen says "Channel busy", and no tone covers the call. On
@@ -1985,6 +2004,11 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.talk_target.id = sm->one_shot ? sm->one_shot_id : sm->manual ? sm->manual_id : sm->talk_id;
 	cfg.talk_target.private_call = sm->one_shot ? sm->one_shot_private : sm->manual ? sm->manual_private :
 		sm->talk_private;
+	// A one-shot target stands in for the channel's (or the chosen) target for a call and its reply window: that
+	// talkgroup is still heard meanwhile, so a call to it isn't missed and joined late (#1814)
+	if (sm->one_shot && !(sm->manual ? sm->manual_private : sm->talk_private)) {
+		cfg.listen.base_group = sm->manual ? sm->manual_id : sm->talk_id;
+	}
 	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
 	cfg.listen.any_cc = cfg.listen.both_ts = cfg.listen.hear_all;
@@ -2041,6 +2065,7 @@ static void dmr_configure(radio_sm_t *sm)
 		if (id != 0) {
 			cfg.talk_target.id = id;
 			cfg.talk_target.private_call = priv;
+			cfg.listen.base_group = 0;	// the emergency target replaces a one-shot's too
 		}
 		cfg.tx_svc |= DMR_SVC_EMERGENCY;
 		cfg.access = DMR_ACCESS_IMPOLITE;
@@ -2847,7 +2872,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		dmr_call_key_listening();
 		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
 			dmr_call_key_refused();
-			deny(sm, board_refusal());
+			deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 			return;
 		}
 		sm->dmr_keyed = true;
@@ -7034,7 +7059,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	outputs(sm);
 	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
 		o->tx_abort();
-		deny(sm, board_refusal());
+		deny(sm, board_refusal(hz, sm->view.power));
 		return;
 	}
 	sm->air_keyed = true;
@@ -7358,7 +7383,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	outputs(sm);
 	const channel_t *ch = &sm->view.ch;
 	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
-		deny(sm, board_refusal());
+		deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 		return;
 	}
 #if CONFIG_NET_USRP
