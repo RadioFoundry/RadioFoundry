@@ -216,8 +216,10 @@ typedef struct {
 	bool sf_vcall_seen;
 	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
+#if CONFIG_NXDN_SCRAMBLER
 	int8_t sr_part;			// the frame's superframe part: its SACCH's, carried on over a failed one; -1 none
-	bool sr_sure;			// the last two SACCHs agreed: sr_part may be carried on
+	bool sr_sure;			// the last valid SACCH followed the one before in sequence: sr_part may be carried on
+#endif
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;
 

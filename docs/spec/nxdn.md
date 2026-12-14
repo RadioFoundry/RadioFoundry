@@ -136,8 +136,8 @@ Receive:
 Voice is handed on only once the VCALL is in, no VCALL_IV was seen, the voice option is half rate (4800 or 9600 EHR),
 and the cipher is clear or scramble with a configured key. Everything else is counted (`voice_held`), not played.
 Scrambled voice takes its superframe position from the frame's SACCH. A frame whose SACCH fails, and whose LICH was
-read, carries the position on from the last valid one once two SACCHs in a row have agreed. Other scrambled voice
-without a valid SACCH is held.
+read, carries the position on from the last valid one once a valid SACCH has followed the one before it in sequence.
+Other scrambled voice without a valid SACCH is held.
 
 Transmit (TS 1-B 4.1.3): preamble, a header frame (SACCH IDLE, VCALL in both FACCH1), superframe frames (SACCH VCALL
 part 1/4 to 4/4, four VCH), and a release frame (SACCH IDLE, TX_REL in both FACCH1). Frames go out symbol by symbol:
@@ -175,8 +175,8 @@ FACCH1 frames are skipped. The VCALL identifies the scramble cipher and key ID. 
 NXDN Conventional system channel the receiver selects the system key by those fields, and holds scrambled voice
 when no matching key is available. Transmit uses the channel's selected key and refuses PTT if it is unavailable.
 See [NXDN in the codeplug](nxdn-codeplug.md). RX corrects FEC before descrambling and keeps
-the channel errors it corrected, so the vocoder still sees them. A frame with uncorrectable protected bits is
-passed on as heard, and the vocoder conceals the frame. TX drops a vocoder frame that fails FEC and uses scrambled silence if the air
+the channel errors it corrected, so the vocoder still sees them. A frame whose protected bits can't be corrected is
+held, as the scrambled bits could play as noise. TX drops a vocoder frame that fails FEC and uses scrambled silence if the air
 queue needs a replacement frame. DES and AES remain unsupported. The scrambling is unauthenticated and an
 incorrect key cannot be detected. Scrambled voice was checked on air against another radio running RadioFoundry and a commercial portable. See the [feature matrix](../feature-matrix.md).
 

@@ -43,8 +43,10 @@ static void call_end(nxdn_call_rx_t *c)
 {
 	c->sf_parts = 0;
 	c->sf_next = -1;
+#if CONFIG_NXDN_SCRAMBLER
 	c->sr_part = -1;
 	c->sr_sure = false;
+#endif
 	if (!c->active)
 		return;
 	c->active = false;
@@ -195,8 +197,9 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 	}
 #if CONFIG_NXDN_SCRAMBLER
 	// The superframe part the scrambler's sequence follows. A failed SACCH takes the one after the last, as frames
-	// come one after another until the framer loses the call (a refused frame ends it), but only once two SACCHs in a
-	// row agreed (one can pass its 6-bit CRC by chance) and with the frame's LICH read (else it may be no voice frame)
+	// come one after another until the framer loses the call (a refused frame ends it), but only once a valid SACCH
+	// has followed the one before it in sequence (one can pass its 6-bit CRC by chance) and with the frame's LICH read
+	// (else it may be no voice frame)
 	bool part_ok = false;
 	if (!sf) {
 		c->sr_part = -1;
@@ -224,12 +227,12 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		nxdn_vch_get(f->hard, n, ehr);
 #if CONFIG_NXDN_SCRAMBLER
 		if (c->call.vcall.cipher == NXDN_CIPHER_SCRAMBLE) {
-			if (!part_ok || c->scramble_key == 0 || c->scramble_key > 0x7fff) {
+			// No part, no key or an uncorrectable C0 word: held, since a modem vocoder could play the scrambled
+			// bits as noise
+			if (!part_ok || !nxdn_scramble_vch(c->scramble_key, (uint8_t)c->sr_part, n, ehr, true)) {
 				c->stats.voice_held++;
 				continue;
 			}
-			// An uncorrectable frame goes on as heard: the voice path conceals it, as in a clear call
-			(void)nxdn_scramble_vch(c->scramble_key, (uint8_t)c->sr_part, n, ehr, true);
 		}
 #endif
 		c->stats.voice++;
@@ -249,7 +252,9 @@ void nxdn_call_rx_init(nxdn_call_rx_t *c, uint8_t ran, const nxdn_call_sink_t *s
 	c->sink = sink;
 	c->ctx = ctx;
 	c->sf_next = -1;
+#if CONFIG_NXDN_SCRAMBLER
 	c->sr_part = -1;
+#endif
 	// (on_frame's context is c; the framer's is c->rx, the same address)
 	nxdn_rx_init(&c->rx, ran, on_frame, on_lost, c);
 }

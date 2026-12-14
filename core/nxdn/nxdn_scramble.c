@@ -19,7 +19,8 @@ bool nxdn_scramble_vch(uint16_t key, uint8_t frame, uint8_t vch, uint8_t ehr[9],
 	ambeFecDecode(ehr, bits, &result);
 	if (result.c0_failed)
 		return false;
-	ambeFecEncode(bits, heard);
+	if (keep_errors)
+		ambeFecEncode(bits, heard);
 	nxdn_scramble_ehr(key, frame, vch, bits);
 	ambeFecEncode(bits, out);
 	// Received, the frame's channel errors go on with it, so the voice path counts and conceals them as in a clear call

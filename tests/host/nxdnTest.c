@@ -520,8 +520,8 @@ static void testScrambled(void)
 	CHECK(got.voice == 28 && st.voice_held == 4, "scrambled call, an early SACCH lost: %u voice, %u held", got.voice,
 	      st.voice_held);
 	memcpy(&tx_air[f2 + NXDN_SACCH_SYM], keep, 30);
-	// Three LICHs lost in a row: the framer refuses the third frame, which ends the call, so frame 6's failed SACCH
-	// carries nothing on. Whatever plays is a frame as sent
+	// Three LICHs lost in a row: the framer refuses the third frame, which ends the call. The late entry that follows
+	// starts on frame 6, whose failed SACCH carries nothing from the first call. Whatever plays is a frame as sent
 	for (uint8_t k = 0; k < 3; k++)
 		flip_syms(f3 + (uint32_t)k * NXDN_FRAME_SYMS + NXDN_LICH_SYM, 8, keepl[k]);
 	flip_syms(f3 + 3u * NXDN_FRAME_SYMS + NXDN_SACCH_SYM, 30, keep2);
@@ -533,18 +533,20 @@ static void testScrambled(void)
 			any = any || !memcmp(got.frames[i], voice[j], NXDN_EHR_BYTES);
 		known = known && any;
 	}
-	CHECK(known && got.voice < 32, "scrambled call, frames refused: %u voice, all as sent %u", got.voice, known);
+	CHECK(known && got.starts == 2 && got.voice == 16 && st.voice_held == 12,
+	      "scrambled call, frames refused: %u starts, %u voice, %u held, all as sent %u", got.starts, got.voice,
+	      st.voice_held, known);
 	for (uint8_t k = 0; k < 3; k++)
 		memcpy(&tx_air[f3 + (uint32_t)k * NXDN_FRAME_SYMS + NXDN_LICH_SYM], keepl[k], 8);
 	memcpy(&tx_air[f3 + 3u * NXDN_FRAME_SYMS + NXDN_SACCH_SYM], keep2, 30);
 	flip_syms(f2 + NXDN_VCH_SYM(1), 36, keep);
 	st = receive(&nxdn_air_mode, 7, 0, true);
-	ambeFecDecode(got.frames[5], bits, &r);
+	// Its C0 word can't be corrected: held, since a modem vocoder could play the scrambled bits as noise
 	bool rest = true;
-	for (uint8_t i = 6; i < 30; i++)
-		rest = rest && !memcmp(got.frames[i], voice[i], NXDN_EHR_BYTES);
-	CHECK(got.voice == 32 && st.voice_held == 0 && r.c0_failed && voice_in_order(0, 5) && rest,
-	      "scrambled call, a voice frame lost: %u voice, %u held, C0 failed %u", got.voice, st.voice_held, r.c0_failed);
+	for (uint8_t i = 5; i < 29; i++)
+		rest = rest && !memcmp(got.frames[i], voice[i + 1], NXDN_EHR_BYTES);
+	CHECK(got.voice == 31 && st.voice_held == 1 && voice_in_order(0, 5) && rest,
+	      "scrambled call, a voice frame lost: %u voice, %u held", got.voice, st.voice_held);
 	memcpy(&tx_air[f2 + NXDN_VCH_SYM(1)], keep, 36);
 	flip_syms(f2 + NXDN_VCH_SYM(1) + 3, 1, keep);
 	receive(&nxdn_air_mode, 7, 0, true);
