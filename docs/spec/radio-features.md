@@ -121,7 +121,8 @@ hears both at once. `radio_req_dual(ref, sel)` names the two, A and B: each a
 channel (zone index and position, any zone) or a VFO with its own settings. `ref[sel]` is the selected channel.
 `NULL` stops the watch on the selected channel. The view shows `scan=dual`, and the tuned channel as usual: its
 `zone_index`, `zone_pos` and zone name, or `vfo=1` and `vfo_index`, so the screens can tell which of the two the
-receiver is on.
+receiver is on. A tune closes the speaker before the receiver leaves the channel, so a hop from an open squelch never
+plays the new channel's noise.
 
 There are two VFOs, so each channel can have its own: a VFO ref's `pos` says which (0 or 1). The radio core keeps
 the one in use in `vfo_ch` and the other in `vfo_other`; a hop to a VFO pane swaps them first. Both are saved, with
@@ -940,7 +941,10 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 (`board_hwopt_pending`, `hal/hal_hwopt.h`: unset, or stored and waiting for a restart) the core refuses PTT itself with
 `tx_deny=hwopt` (the screen names the option), before the board is asked: a board may still key while a restart is
 due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
-pending, else `tx_deny=refused` ("Radio refused to send"); never `band`. A P25 or NXDN transmission whose provider path fails
+pending, then `tx_deny=no_pa_cal` ("Power level not calibrated", hint "Pick another power level") when the board's
+`tx_drive_level` gives the power level no drive at the frequency but another level one, else `tx_deny=refused` ("Radio
+refused to send"); never
+`band`. A P25 or NXDN transmission whose provider path fails
 mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 ### 6.1 Reference trim

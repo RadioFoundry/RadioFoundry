@@ -1673,7 +1673,7 @@
  "editor.chirp.err.img_class": "{name} 标明为 {model}，但 CHIRP 将其保存为另一种电台类型（{rclass}），目前还无法读取其格式。请从 CHIRP 将信道导出为 CSV 文件。",
  "editor.chirp.err.empty": "{name} 中没有电台可用的信道，因此未导入任何内容。信道和区域保持不变。",
  "editor.chirp.empty_notes": "文件中的内容：",
- "editor.chirp.note.mode": "{n} 个信道的模式不是 FM 或 NFM(AM、DV、SSB 等),已略过。",
+ "editor.chirp.note.mode": "已跳过 {n} 个模式不受支持的信道。编辑器支持 FM 和 NFM，仅在航空波段支持 AM。",
  "editor.chirp.note.bad_frequency": "{n} 行没有可用的频率或频差。",
  "editor.chirp.note.bad_tone": "{n} 个电台不支持的亚音(或反向亚音静噪);其信道已不带亚音导入。",
  "editor.chirp.note.unreadable": "{n} 行无法读取：单元格不足，或引号未闭合而包含了文件的其余部分。",
