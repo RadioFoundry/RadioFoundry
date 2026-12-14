@@ -85,7 +85,7 @@ static bool start(audio_block_cb_t cb, void *ctx)
 const hal_audio_t uvf_audio = { .start = start, .stop = stm32_i2s_pcm_stop, .speaker_pcm = speaker_pcm,
 				.stream_stats = stm32_i2s_pcm_stream_stats };
 
-#if CONFIG_NET_USRP
+#if UVF_PWM_AUDIO
 // --- FM transmit audio: PWM on PC8 into the HR_C6000's microphone input (hardware-dm1701.md 21.3.1, "PWM audio") ---
 //
 // PC8 (the stock beep PWM, TIM8 CH3 on AF3) reaches MIC_P / MIC_N; radio_uvf.c switches those inputs on and the

@@ -18,6 +18,7 @@
 #include "pins.h"
 #include "hal_time.h"
 #include "hal_dtmf.h"
+#include "audio/tone_synth/tone_synth.h"
 #include "rf/at1846s/at1846s.h"
 #include "modem/hrc6000/hrc6000.h"
 #include "radio/ref_trim.h"
@@ -868,7 +869,11 @@ static void tone_restore(void)
 	r.tone_hz = 0;
 }
 
-#if CONFIG_NET_USRP
+#if UVF_PWM_AUDIO
+#if CONFIG_DTMF
+static bool dtmf_on;		// the injection is DTMF's (tx_dtmf); inject_stop ends it
+#endif
+
 // FM TX audio from the MCU (hardware-dm1701.md 21.3.1, "PWM audio on PC8"): PWM on PC8 reaches the HR_C6000's
 // differential microphone input, so MIC_P / MIC_N (4:0xE0 bits 1-2) go on and the microphone (LINEIN1, bit 6) off.
 // The chip's FM chain does the rest as for the microphone: pre-emphasis, limiter, sub-audio tone. The mode tables
@@ -879,6 +884,9 @@ static void inject_stop(void)
 		return;
 	}
 	r.inject = false;
+#if CONFIG_DTMF
+	dtmf_on = false;
+#endif
 	uvf_pwm_audio(NULL);
 	uint8_t e0;
 	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
@@ -1297,7 +1305,44 @@ static bool tx_tone(uint16_t hz)
 	return tone_start(hz, 0, TONE_DEV);
 }
 
-#if CONFIG_DTMF
+#if CONFIG_DTMF && UVF_PWM_AUDIO
+// DTMF (radio-features.md 3.7) as PWM audio (fm_tx_inject): the AT1846S's two-tone generator puts third-order products
+// 10 dB under the tones, which decoders refuse (#1705). Peaks per tone in PCM units, the high tone lower because the
+// chip's pre-emphasis lifts it
+#define DTMF_PCM_LOW	9900
+#define DTMF_PCM_HIGH	13100
+static dtmf_synth_t dtmf_synth = { .amp_low = DTMF_PCM_LOW, .amp_high = DTMF_PCM_HIGH };
+
+static void dtmf_pull(int16_t *pcm, uint16_t n)
+{
+	for (uint16_t i = 0; i < n; i++) {
+		pcm[i] = dtmf_synth_next(&dtmf_synth);
+	}
+}
+
+// A new digit while one sounds only changes the pair
+static bool tx_dtmf(char digit)
+{
+	uint16_t low = 0, high = 0;
+	if (digit == 0) {
+		if (dtmf_on) {
+			inject_stop();
+		}
+		return true;
+	}
+	if (!dtmf_pair(digit, &low, &high) || (r.inject && !dtmf_on)) {
+		return false;	// host audio holds the transmitter
+	}
+	dtmf_synth_set(&dtmf_synth, low, high, AUDIO_RATE_HZ);
+	if (!dtmf_on) {
+		if (!uvf_fm_tx_inject(dtmf_pull, AUDIO_TAP_VOICE)) {
+			return false;
+		}
+		dtmf_on = true;
+	}
+	return true;
+}
+#elif CONFIG_DTMF
 // DTMF (radio-features.md 3.7): tone1 the low tone, tone2 the high one. A new digit while one sounds only retunes
 static bool tx_dtmf(char digit)
 {

@@ -79,4 +79,27 @@ static inline int32_t afsk_tx_next(afsk_tx_t *t)
 	return duty;
 }
 
+// --- DTMF as 16-bit PCM: the pair summed in software, for a board that feeds the FM modulator from MCU audio
+// (hal_audio_tap_t.fm_tx_inject). A chip's two-tone generator can sum like a limiter, its third-order products within
+// 10 dB of the tones, more than a decoder takes. The radio task changes the pair while the sample interrupt runs:
+// each step is one 16-bit store ---
+typedef struct {
+	uint16_t phase_low, phase_high;
+	volatile uint16_t step_low, step_high;
+	int32_t amp_low, amp_high;	// peaks in sample units
+} dtmf_synth_t;
+
+static inline void dtmf_synth_set(dtmf_synth_t *t, uint16_t low_hz, uint16_t high_hz, uint32_t rate_hz)
+{
+	t->step_low = tone_step(low_hz, 1, rate_hz);
+	t->step_high = tone_step(high_hz, 1, rate_hz);
+}
+
+static inline int16_t dtmf_synth_next(dtmf_synth_t *t)
+{
+	t->phase_low = (uint16_t)(t->phase_low + t->step_low);
+	t->phase_high = (uint16_t)(t->phase_high + t->step_high);
+	return (int16_t)(tone_sine(t->phase_low, t->amp_low) + tone_sine(t->phase_high, t->amp_high));
+}
+
 #endif

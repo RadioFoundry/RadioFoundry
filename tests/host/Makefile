@@ -133,6 +133,15 @@ TESTS   += p25EngineTest
 p25EngineTest: p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/p25/p25_engine.h $(CORE)/air/air_session.c $(CORE)/air/air_session.h $(CORE)/air/air_framer.c $(P25) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(P25) $(FEC)
 
+# DTMF as PCM for boards that feed the FM modulator from MCU audio (tone_synth.h)
+TESTS   += dtmfSynthTest
+dtmfSynthTest: dtmfSynthTest.c $(ROOT)/drivers/audio/tone_synth/tone_synth.h $(ROOT)/hal/hal_dtmf.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dtmfSynthTest.c -lm
+run: run-dtmf-synth
+run-dtmf-synth: dtmfSynthTest
+	./dtmfSynthTest
+.PHONY: run-dtmf-synth
+
 # NXDN frames, their FEC and calls through the framer (core/nxdn); the engine on two made-up providers
 NXDN    := $(CORE)/nxdn/nxdn_frame.c $(CORE)/nxdn/nxdn_rx.c $(CORE)/nxdn/nxdn_call.c
 TESTS   += nxdnTest nxdnEngineTest
