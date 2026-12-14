@@ -76,10 +76,10 @@ function api(reply) {
 }
 
 test("erase: ids in batches of ERASE_MAX, my_ip once, counts added", async () => {
-	const a = api(() => [200, { uses: 2, reports: 1, samples: 0, builds: 1 }]);
+	const a = api(() => [200, { uses: 2, reports: 1, addressed: 1 }]);
 	const ids = Array.from({ length: ERASE_MAX + 3 }, (_, i) => id(i));
 	const c = await eraseData({ api: API, ids, myIp: true, fetchFn: a.fetchFn });
-	assert.deepEqual(c, { uses: 4, reports: 2, samples: 0, builds: 2 });
+	assert.deepEqual(c, { uses: 4, reports: 2, addressed: 2 });
 	assert.equal(a.calls.length, 2);
 	assert.equal(a.calls[0].url, `${API}privacy/erase`);
 	assert.equal(a.calls[0].method, "POST");
@@ -88,7 +88,7 @@ test("erase: ids in batches of ERASE_MAX, my_ip once, counts added", async () =>
 });
 
 test("erase by address alone", async () => {
-	const a = api(() => [200, { uses: 0, reports: 0, samples: 0, builds: 0 }]);
+	const a = api(() => [200, { uses: 0, reports: 0, addressed: 0 }]);
 	await eraseData({ api: API, myIp: true, fetchFn: a.fetchFn });
 	assert.deepEqual(a.calls.map((x) => x.body), [{ my_ip: true }]);
 });

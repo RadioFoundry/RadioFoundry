@@ -807,7 +807,7 @@ class Site:
 			  "support", description=self.t(lang, "faq.lead"), nav="support")
 
 	def privacy_page(self, lang):
-		"""Privacy requests: delete the data of the flash log and problem reports by ID or internet address, ask a
+		"""Privacy requests: delete flash-log and problem-report data by ID, remove an internet address, ask a
 		question or request a copy (static/js/privacy.js)."""
 		strings = json.dumps(self.i18n.subset(lang, ("privacy.", "flash.task.", "report.email_bad", "flash.part.incomplete", "flash.progress.", "flash.stay_on_page")),
 				     ensure_ascii=False).replace("</", "<\\/")

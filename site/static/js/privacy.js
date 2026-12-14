@@ -30,16 +30,18 @@ function savedList() {
 		const when = new Date(x.date);
 		const what = [x.kind === "report" ? t("privacy.erase.report") : taskName(x.task), x.radio,
 			isNaN(when) ? "" : date(when, { dateStyle: "medium", timeStyle: "short" })].filter(Boolean).join(" · ");
-		return h("label", { class: "report-check" }, h("input", { type: "checkbox", value: x.id, checked: true }),
+		return h("label", { class: "report-check" }, h("input", { type: "checkbox", value: x.id }),
 			h("span", {}, what, " ", h("span", { class: "privacy-id" }, x.id)));
 	}));
 }
 
-// The counts in one sentence, each with its plural form
+// What happened, a sentence per kind (each with its plural form): reports deleted, uses anonymized, address removed
 function erased(c) {
-	if (!(c.uses || c.reports || c.samples || c.builds)) return t("privacy.erase.done_none");
-	return t("privacy.erase.done", { flashes: t("privacy.count.flashes", { n: c.uses }), reports: t("privacy.count.reports", { n: c.reports }),
-		samples: t("privacy.count.samples", { n: c.samples }), builds: t("privacy.count.builds", { n: c.builds }) });
+	const parts = [];
+	if (c.reports) parts.push(t("privacy.erase.done_reports", { reports: t("privacy.count.reports", { n: c.reports }) }));
+	if (c.uses) parts.push(t("privacy.erase.done_uses", { uses: t("privacy.count.flashes", { n: c.uses }) }));
+	if (c.addressed) parts.push(t("privacy.erase.done_addressed", { records: t("privacy.count.records", { n: c.addressed }) }));
+	return parts.length ? parts.join(" ") : t("privacy.erase.done_none");
 }
 
 $("privacy-erase")?.addEventListener("submit", async (ev) => {

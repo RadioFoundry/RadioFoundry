@@ -233,7 +233,7 @@ The flash log and problem reports are deleted or asked about on the Privacy Requ
 |---|---|
 | Use ID | When a use ends, `flashFinished()` shows its flash log id under the step (`useIdLine()`), with a link to the page. Nothing with reporting off or in a simulation |
 | Remembered IDs | `localStorage` `rfoundry.privacy.ids`: `{id, kind: "use"\|"report", task, radio, date}`, newest first, 20 at most. A use's id when the use ends, a report's when Report a Problem sent it (a practice id is not a UUID and isn't kept). Storage errors are ignored |
-| Delete | `POST /v1/privacy/erase` with `{ids, my_ip}`: the remembered IDs the user leaves checked, the IDs typed (use and report IDs) and, if ticked, everything from the current IP address. 50 IDs a request. The answer's counts (`flashes`, `reports`, `samples`, `builds`) are shown in one sentence; the deleted IDs leave the list |
+| Delete | `POST /v1/privacy/erase` with `{ids, my_ip}`: the remembered IDs the user checks (none are checked at first), the IDs typed (use and report IDs) and, if ticked, the current IP address. 50 IDs a request. The answer counts the uses anonymized (`uses`), the reports deleted (`reports`, by ID only) and the records that lost only the address (`addressed`); the page shows a sentence for each count above zero, and the erased IDs leave the list |
 | Ask | `POST /v1/privacy/requests` with `{kind: "copy"\|"object"\|"other", message, reply_to}`. A copy needs an email address. The maintainers answer by hand |
 
 A 422 shows the API's `detail`, a 429 asks the user to wait, and a network failure says the page couldn't reach the
