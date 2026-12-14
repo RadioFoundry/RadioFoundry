@@ -238,6 +238,9 @@ band, one fixed gain and a ceiling the hello gives (`micmax`, from the tap's `fm
 radio's own hand microphone, a fixed gain gave the steady level; a gate, a compressor or a limiter in front made the
 level go in and out. The page shows the radio's keying (`Keying`, then `ON AIR`) because speech before the
 transmitter is on the air is lost.
+The page lets the user choose the computer's microphone (remembered), hold the button or latch it (one click starts, the
+next stops; a latched transmission ends by itself at 170 s, before the radio's 3 minute limit), talk with the T key, and
+test the level on the button without transmitting.
 
 ### 5.2 USB personalities
 
