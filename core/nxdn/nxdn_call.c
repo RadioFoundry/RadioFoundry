@@ -44,6 +44,7 @@ static void call_end(nxdn_call_rx_t *c)
 	c->sf_parts = 0;
 	c->sf_next = -1;
 	c->sr_part = -1;
+	c->sr_sure = false;
 	if (!c->active)
 		return;
 	c->active = false;
@@ -192,14 +193,24 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		// (both halves are read: an encrypted call's header carries its VCALL_IV in the second, TS 1-B 4.1.5)
 		on_msg(c, f, msg, !sf, false);
 	}
-	// The superframe part the scrambler's sequence follows: a failed SACCH takes the one after the last, as the
-	// frames come one after another until the framer loses the call
-	if (!sf)
+#if CONFIG_NXDN_SCRAMBLER
+	// The superframe part the scrambler's sequence follows. A failed SACCH takes the one after the last, as frames
+	// come one after another until the framer loses the call (a refused frame ends it), but only once two SACCHs in a
+	// row agreed (one can pass its 6-bit CRC by chance) and with the frame's LICH read (else it may be no voice frame)
+	bool part_ok = false;
+	if (!sf) {
 		c->sr_part = -1;
-	else if (f->sacch_errs >= 0)
-		c->sr_part = (int8_t)NXDN_SR_PART(f->sacch[0]);
-	else if (c->sr_part >= 0)
+		c->sr_sure = false;
+	} else if (f->sacch_errs >= 0) {
+		int8_t p = (int8_t)NXDN_SR_PART(f->sacch[0]);
+		c->sr_sure = c->sr_part >= 0 && p == ((c->sr_part + 1) & 3);
+		c->sr_part = p;
+		part_ok = true;
+	} else if (c->sr_part >= 0) {
 		c->sr_part = (int8_t)((c->sr_part + 1) & 3);
+		part_ok = c->sr_sure && f->lich >= 0;
+	}
+#endif
 	// Voice in the halves not taken
 	for (uint8_t n = 0; n < NXDN_VOICE_FRAMES; n++) {
 		uint8_t ehr[NXDN_EHR_BYTES];
@@ -213,12 +224,12 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		nxdn_vch_get(f->hard, n, ehr);
 #if CONFIG_NXDN_SCRAMBLER
 		if (c->call.vcall.cipher == NXDN_CIPHER_SCRAMBLE) {
-			if (c->sr_part < 0 || c->scramble_key == 0 || c->scramble_key > 0x7fff) {
+			if (!part_ok || c->scramble_key == 0 || c->scramble_key > 0x7fff) {
 				c->stats.voice_held++;
 				continue;
 			}
 			// An uncorrectable frame goes on as heard: the voice path conceals it, as in a clear call
-			(void)nxdn_scramble_vch(c->scramble_key, (uint8_t)c->sr_part, n, ehr);
+			(void)nxdn_scramble_vch(c->scramble_key, (uint8_t)c->sr_part, n, ehr, true);
 		}
 #endif
 		c->stats.voice++;
@@ -369,7 +380,7 @@ bool nxdn_call_tx_voice(nxdn_call_tx_t *t, const uint8_t ehr[NXDN_EHR_BYTES])
 	if (t->scramble_key) {
 		uint8_t scrambled[NXDN_EHR_BYTES];
 		memcpy(scrambled, ehr, sizeof scrambled);
-		if (!nxdn_scramble_vch(t->scramble_key, t->sf_frame, t->nvoice, scrambled))
+		if (!nxdn_scramble_vch(t->scramble_key, t->sf_frame, t->nvoice, scrambled, false))
 			return false;
 		nxdn_vch_put(t->frame, t->nvoice, scrambled);
 	} else

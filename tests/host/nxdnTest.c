@@ -480,9 +480,9 @@ static void testScrambled(void)
 {
 	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 20, NXDN_CIPHER_SCRAMBLE, 0 };
 	nxdn_call_stats_t st;
-	uint8_t bits[AMBE_PARAM_BITS], keep[36];
+	uint8_t bits[AMBE_PARAM_BITS], keep[36], keep2[30], keepl[3][8];
 	ambe_fec_result_t r;
-	uint32_t f2;
+	uint32_t f2, f3;
 
 	for (uint8_t i = 0; i < 64; i++) {
 		for (uint8_t b = 0; b < AMBE_PARAM_BITS; b++)
@@ -493,16 +493,50 @@ static void testScrambled(void)
 	tx_n = 0;
 	noise_syms(500);
 	f2 = tx_n + NXDN_PREAMBLE_SYMS + 2 * NXDN_FRAME_SYMS;	// frame 2: voice 4-7, superframe part 1
+	f3 = f2 + NXDN_FRAME_SYMS;				// frame 3: voice 8-11, part 2
 	make_call(&v, 7, false, 30);
 	noise_syms(1000);
 	st = receive(&nxdn_air_mode, 7, 0, true);
 	CHECK(got.starts == 1 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
 	      "scrambled call: %u voice, %u held", got.voice, st.voice_held);
-	flip_syms(f2 + NXDN_FSW_SYMS + 8, 30, keep);
+	// Frames 1 and 2 agreed on the part, so frame 3 carries it on
+	flip_syms(f3 + NXDN_SACCH_SYM, 30, keep);
 	st = receive(&nxdn_air_mode, 7, 0, true);
 	CHECK(st.sacch_fail == 1 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
 	      "scrambled call, a SACCH lost: fails %u, %u voice, %u held", st.sacch_fail, got.voice, st.voice_held);
-	memcpy(&tx_air[f2 + NXDN_FSW_SYMS + 8], keep, 30);
+	// Its LICH lost as well: the frame may be no voice frame, so its voice is held
+	flip_syms(f3 + NXDN_LICH_SYM, 8, keepl[0]);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	bool known = true;
+	for (uint8_t i = 0; i < 26; i++)	// voice 0-7 and 12-29 (the call's 30, then silence)
+		known = known && !memcmp(got.frames[i], voice[i < 8 ? i : i + 4], NXDN_EHR_BYTES);
+	CHECK(got.voice == 28 && st.voice_held == 4 && known,
+	      "scrambled call, LICH and SACCH lost: %u voice, %u held", got.voice, st.voice_held);
+	memcpy(&tx_air[f3 + NXDN_LICH_SYM], keepl[0], 8);
+	memcpy(&tx_air[f3 + NXDN_SACCH_SYM], keep, 30);
+	// Only one SACCH before the failed one (frame 2): nothing confirms the part yet, so its voice is held
+	flip_syms(f2 + NXDN_SACCH_SYM, 30, keep);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.voice == 28 && st.voice_held == 4, "scrambled call, an early SACCH lost: %u voice, %u held", got.voice,
+	      st.voice_held);
+	memcpy(&tx_air[f2 + NXDN_SACCH_SYM], keep, 30);
+	// Three LICHs lost in a row: the framer refuses the third frame, which ends the call, so frame 6's failed SACCH
+	// carries nothing on. Whatever plays is a frame as sent
+	for (uint8_t k = 0; k < 3; k++)
+		flip_syms(f3 + (uint32_t)k * NXDN_FRAME_SYMS + NXDN_LICH_SYM, 8, keepl[k]);
+	flip_syms(f3 + 3u * NXDN_FRAME_SYMS + NXDN_SACCH_SYM, 30, keep2);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	known = true;
+	for (uint8_t i = 0; i < got.voice; i++) {
+		bool any = false;
+		for (uint8_t j = 0; j < 32; j++)
+			any = any || !memcmp(got.frames[i], voice[j], NXDN_EHR_BYTES);
+		known = known && any;
+	}
+	CHECK(known && got.voice < 32, "scrambled call, frames refused: %u voice, all as sent %u", got.voice, known);
+	for (uint8_t k = 0; k < 3; k++)
+		memcpy(&tx_air[f3 + (uint32_t)k * NXDN_FRAME_SYMS + NXDN_LICH_SYM], keepl[k], 8);
+	memcpy(&tx_air[f3 + 3u * NXDN_FRAME_SYMS + NXDN_SACCH_SYM], keep2, 30);
 	flip_syms(f2 + NXDN_VCH_SYM(1), 36, keep);
 	st = receive(&nxdn_air_mode, 7, 0, true);
 	ambeFecDecode(got.frames[5], bits, &r);

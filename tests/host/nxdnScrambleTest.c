@@ -64,17 +64,22 @@ int main(void)
 		ambeFecEncode(bits, original);
 		for (uint8_t pos = 0; pos < 16; pos++) {
 			memcpy(voice, original, sizeof voice);
-			if (!nxdn_scramble_vch(1, pos / 4, pos % 4, voice) ||
+			if (!nxdn_scramble_vch(1, pos / 4, pos % 4, voice, true) ||
 			    memcmp(voice, expected_voice[pos], sizeof voice))
 				return puts("FAIL standard EHR vector"), 1;
-			if (!nxdn_scramble_vch(1, pos / 4, pos % 4, voice) || memcmp(voice, original, sizeof voice))
+			if (!nxdn_scramble_vch(1, pos / 4, pos % 4, voice, true) || memcmp(voice, original, sizeof voice))
 				return puts("FAIL voice round trip"), 1;
 		}
 		// A corrected bit error stays in the frame, for the voice path to count
 		voice[0] ^= 0x80;
-		if (!nxdn_scramble_vch(1, 0, 0, voice) || voice[0] != (expected_voice[0][0] ^ 0x80) ||
+		if (!nxdn_scramble_vch(1, 0, 0, voice, true) || voice[0] != (expected_voice[0][0] ^ 0x80) ||
 		    memcmp(voice + 1, expected_voice[0] + 1, sizeof voice - 1))
 			return puts("FAIL voice FEC correction"), 1;
+		// Transmit encodes it clean
+		memcpy(voice, original, sizeof voice);
+		voice[0] ^= 0x80;
+		if (!nxdn_scramble_vch(1, 0, 0, voice, false) || memcmp(voice, expected_voice[0], sizeof voice))
+			return puts("FAIL voice FEC correction, transmit"), 1;
 	}
 	memset(bits, 0x5a, sizeof bits);
 	memcpy(before, bits, sizeof bits);
