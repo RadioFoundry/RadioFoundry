@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 #include <assert.h>
 #include <stdio.h>
+#define BOARD_BANDS_ALT
 #include "board.h"
 #include "fuzz.h"
 #include "../pins.h"
@@ -16,12 +17,17 @@ _Static_assert(PIN_LCD_RESET == 0x42 && PIN_LCD_RD == 0x46 && PIN_KEY_ROW0 == 0x
 #define CONFIG_AM_RX 1
 #define CONFIG_BCAST_FM 1
 #define CONFIG_RX_EXT 1
-#include "../bands.h"
-static bool rx_ext_on;
+#include "../../dm32/bands.h"
+static bool rx_ext_on, bands_b_on;
 const board_t board = {
 	.bands = bands, .band_count = sizeof bands / sizeof bands[0],
 	.rx_ext_count = BANDS_RX_EXT_COUNT, .rx_ext_on = &rx_ext_on,
 };
+const band_t *board_bands(void)
+{
+	return bands_b_on ? bands_b : bands;
+}
+
 // Transmit only inside the two rated bands (hardware-dm36.md 8), edges included; never in the receive-only bands
 static bool rated(uint32_t hz)
 {

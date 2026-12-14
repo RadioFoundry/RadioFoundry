@@ -29,6 +29,18 @@ static bool rx_ext_on;
 
 #include "bands.h"
 
+static bool bands_b_on;
+
+void bands_rf_section(bool setup_b)
+{
+	bands_b_on = setup_b;
+}
+
+const band_t *board_bands(void)
+{
+	return bands_b_on ? bands_b : bands;
+}
+
 // The power levels, per band (power_levels.h, hardware-dm32.md 11.4: set with a wattmeter). The lower four are the same
 // on both bands, the top is the high calibration row
 static const char *const power_names[] = { "500mW", "1W", "2.5W", "5W", "8W" };

@@ -45,7 +45,7 @@ The shared ST7789-class display driver drives the 240 × 320 panel over the i808
 
 ## 8. Radio
 
-The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 136–174 and 400–470 MHz. The board's UHF tuning table extends to 480 MHz. Airband, broadcast and extended coverage entries are receive-only. [FD6818 bus timing](rf-fd6818.md#bus-timing)
+The FD6818B provides the RF path for the HR_C7000 baseband. The rated bands are 136–174 and 400–470 MHz. The board's UHF tuning table extends to 480 MHz. Airband, broadcast and extended coverage entries are receive-only. The extended coverage beside the synthesizer's gap follows the RF section start-up finds: 480-628 and 760-880 MHz on set-up A, 480-584 and 740-880 MHz on set-up B ([synthesizer lock](rf-fd6818.md#synthesizer-lock)); no DM-36 has been measured. [FD6818 bus timing](rf-fd6818.md#bus-timing)
 
 ### 8.3 DMR receive and key-up
 

@@ -642,7 +642,7 @@ static void board_section(dl_text_t *t)
 	// 7, where a radio with many bands made it outgrow a reply (truncated=1 before hs_power)
 	dl_text(t, "board.bands=");
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
+		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board_bands()[i].lo_hz, (unsigned)board_bands()[i].hi_hz);
 	}
 	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {

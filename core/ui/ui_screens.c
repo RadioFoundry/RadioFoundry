@@ -276,13 +276,13 @@ void ui_bands_text(char *out, size_t len, bool tx)
 	sbuf_t b;
 	sb_init(&b, out, len);
 	for (int i = 0; i < board_band_count(); i++) {
-		if (tx && !board.bands[i].tx)
+		if (tx && !board_bands()[i].tx)
 			continue;	// a TX refusal lists only where it can transmit, not the receive-only ranges
 		if (b.p != out)
 			sb_chr(&b, ' ');
-		sb_u32(&b, board.bands[i].lo_hz / 1000000u, 1);
+		sb_u32(&b, board_bands()[i].lo_hz / 1000000u, 1);
 		sb_chr(&b, '-');
-		sb_u32(&b, board.bands[i].hi_hz / 1000000u, 1);
+		sb_u32(&b, board_bands()[i].hi_hz / 1000000u, 1);
 	}
 }
 
