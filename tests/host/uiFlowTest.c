@@ -2549,6 +2549,37 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+// Measure the actual menu text, including after scrolling and switching Large text off again.
+static void large_menu_checks(void)
+{
+#if CONFIG_UI_COLOR
+	const char *toggle = "ok 7 2 down down down down down ok long:back ok 7";
+#else
+	const char *toggle = "ok 7 2 down down ok long:back ok 7";
+#endif
+	for (int i = 0; i < sim_geom_count; i++) {
+		const sim_geom_t *g = &sim_geoms[i];
+		sim_reset(g, SIM_MAP_K);
+		int x, y, w, h = 0;
+		char err[120] = "", issues[1][160] = { "" };
+		bool wide = gfx_width() >= 220 && gfx_height() >= UI_TALL_PX;
+		int height = wide ? 24 : ui_layout.small->h;
+		if (!sim_run(toggle, err, sizeof err) || !sim_text_bounds("Sound", &x, &y, &w, &h) ||
+		    h != height || sim_layout_issues(issues, 1) ||
+		    !sim_run("up expect:focus=Advanced", err, sizeof err) ||
+		    !sim_text_bounds("Advanced", &x, &y, &w, &h) || h != height || sim_layout_issues(issues, 1) ||
+		    (g == sim_geom_find("240x320i10x5") &&
+		     (!sim_run("2", err, sizeof err) || !sim_text_bounds("Brightness", &x, &y, &w, &h) || h != height ||
+		      !sim_text_bounds("Backlight Dim/Off", &x, &y, &w, &h) || h != ui_layout.small->h ||
+		      sim_layout_issues(issues, 1))) ||
+		    !sim_run("long:back", err, sizeof err) || !sim_run(toggle, err, sizeof err) ||
+		    !sim_text_bounds("Sound", &x, &y, &w, &h) || h != ui_layout.small->h) {
+			printf("FAIL Large text menu [%s]: %s %s (text height %d)\n", g->name, err, issues[0], h);
+			fails++;
+		}
+	}
+}
+
 int main(void)
 {
 	if (check_name_is_id() != 0)
@@ -2603,6 +2634,7 @@ int main(void)
 		run_flow(&flows_ss[i], sim_geom_find("160x120i5"), SIM_MAP_K, "T AnyTone keypad");
 	sim_star_space(false);
 	printf("# %d flows run\n", flows_run);
+	large_menu_checks();
 	about_checks();
 	call_screen_checks();
 #if CONFIG_DMR_TRUNK

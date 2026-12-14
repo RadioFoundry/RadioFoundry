@@ -3431,19 +3431,33 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l)
 	return true;
 }
 
-int ui_list_rows(const ui_list_t *l)
+// Use the next font up for menus in the 240 px class. Keep the line spacing and leave text pages
+// with actions below them (messages and confirmations) at their usual size.
+static const font_t *list_font(const ui_state_t *s, const ui_list_t *l)
+{
+	return s->large_text && !l->body && gfx_width() >= 220 && gfx_height() >= UI_TALL_PX ?
+		ui_layout.medium : ui_layout.small;
+}
+
+static int list_row_height(const font_t *f)
+{
+	return ui_layout.row_h + f->h - ui_layout.small->h;
+}
+
+int ui_list_rows(const ui_state_t *s, const ui_list_t *l)
 {
 	int y = list_top(NULL, NULL, l, false);
 	if (l->body != NULL)
 		y = wrap_text(ui_layout.small, l->body, y, y + (ui_layout.hint_y - y) / 2 + ui_layout.small->h, false, 0) + 2;
-	int n = (ui_layout.hint_y - y) / ui_layout.row_h;
+	int n = (ui_layout.hint_y - y) / list_row_height(list_font(s, l));
 	return n < 1 ? 1 : n;
 }
 
 void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
 {
 	const ui_layout_t *L = &ui_layout;
-	const font_t *f = L->small;
+	const font_t *f = list_font(s, l);
+	int row_h = list_row_height(f);
 	int w = gfx_width();
 	gfx_clear(ui_col.bg);
 	int y = list_top(v, s, l, true);
@@ -3455,7 +3469,7 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 			y += 2;
 		}
 	}
-	int rows = (y_end - y) / L->row_h;
+	int rows = (y_end - y) / row_h;
 	if (rows < 1)
 		rows = 1;
 	uint16_t top = l->top != NULL ? *l->top : 0;
@@ -3469,7 +3483,6 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 		*l->top = top;
 	if (l->count == 0 && l->empty != NULL)
 		wrap_text(f, l->empty, y + 1, y_end, true, ui_col.dim);
-	int pad = (L->row_h - f->h) / 2;
 	for (int r = 0; r < rows && top + r < l->count; r++) {
 		uint16_t i = (uint16_t)(top + r);
 		ui_item_t it;
@@ -3477,7 +3490,7 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 		it.num = 0;
 		it.flags = 0;
 		l->item(i, &it);
-		int ry = y + r * L->row_h;
+		int ry = y + r * row_h;
 		bool focus = i == l->focus && !(it.flags & UI_ITEM_INFO);
 		color_t fg = (it.flags & UI_ITEM_DIM) ? ui_col.line : (it.flags & UI_ITEM_WARN) ? ui_col.warn : ui_col.fg;
 		if (gfx_bpp() == 1)
@@ -3489,16 +3502,9 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 			vfg = ui_col.warn;
 		if (focus) {
 			color_t bg = (it.flags & UI_ITEM_EDIT) ? ui_col.warn : ui_col.focus;
-			gfx_fill(0, ry, w, L->row_h, bg);
+			gfx_fill(0, ry, w, row_h, bg);
 			fg = gfx_bpp() == 1 ? ui_col.bg : (it.flags & UI_ITEM_EDIT) ? ui_col.pill_dark_fg : ui_col.focus_fg;
 			vfg = fg;
-		}
-		int x = 1;
-		if (gfx_bpp() == 1 && !focus)
-			x = gfx_text(f, 0, ry + pad, " ", fg);
-		if (it.num) {
-			char n[3] = { it.num, ' ', 0 };
-			x = gfx_text(f, x, ry + pad, n, focus ? fg : (gfx_bpp() == 1 ? fg : ui_col.dim));
 		}
 		char val[48];
 		if (it.flags & UI_ITEM_EDIT) {
@@ -3510,13 +3516,30 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 		} else {
 			str_copy(val, sizeof val, it.value);
 		}
-		row_text(f, x, ry + pad, w, it.label, val, fg, vfg, (it.flags & UI_ITEM_PREVIEW) != 0);
+		// Keep long settings legible. A row that would lose text at the larger size keeps its usual font.
+		const font_t *rf = f;
+		if (f != L->small) {
+			int need = 1 + (it.num ? 2 * f->w : 0) + gfx_text_width(f, it.label);
+			if (val[0])
+				need += f->w / 2 + 1 + gfx_text_width(f, val);
+			if (need > w)
+				rf = L->small;
+		}
+		int pad = (row_h - rf->h) / 2;
+		int x = 1;
+		if (gfx_bpp() == 1 && !focus)
+			x = gfx_text(rf, 0, ry + pad, " ", fg);
+		if (it.num) {
+			char n[3] = { it.num, ' ', 0 };
+			x = gfx_text(rf, x, ry + pad, n, focus ? fg : (gfx_bpp() == 1 ? fg : ui_col.dim));
+		}
+		row_text(rf, x, ry + pad, w, it.label, val, fg, vfg, (it.flags & UI_ITEM_PREVIEW) != 0);
 	}
 	// Scroll marks: more above / below
 	if (top > 0)
 		gfx_fill(w - 3, y, 3, 2, ui_col.dim);
 	if (top + rows < l->count)
-		gfx_fill(w - 3, y + rows * L->row_h - 2, 3, 2, ui_col.dim);
+		gfx_fill(w - 3, y + rows * row_h - 2, 3, 2, ui_col.dim);
 	ui_draw_banner(s);
 	ui_draw_bottom(s, l->hint);
 }
