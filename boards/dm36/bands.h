@@ -16,3 +16,4 @@ static const band_t bands[] = {
 	{ 480000000, 625000000, false },	// the FD6818 synthesizer locks to 625 MHz, not from there to 760 MHz
 #endif
 };
+#define BANDS_RX_EXT_COUNT	3	// the entries under CONFIG_RX_EXT (board_t.rx_ext_count)

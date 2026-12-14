@@ -12,7 +12,7 @@
 static bool rx_ext_on;
 const board_t board = {
 	.bands = bands, .band_count = sizeof bands / sizeof bands[0],
-	.rx_ext_count = 4, .rx_ext_on = &rx_ext_on,
+	.rx_ext_count = BANDS_RX_EXT_COUNT, .rx_ext_on = &rx_ext_on,
 };
 
 static int failures;

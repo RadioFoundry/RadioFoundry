@@ -19,3 +19,4 @@ static const band_t bands[] = {
 	{ 761000000, 880000000, false },
 #endif
 };
+#define BANDS_RX_EXT_COUNT	4	// the entries under CONFIG_RX_EXT (board_t.rx_ext_count)
