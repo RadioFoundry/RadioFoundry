@@ -119,6 +119,7 @@ typedef struct {
 	dmr_target_t talk_target;
 	dmr_listen_filter_t listen;
 	dmr_access_t access;		// voice PTT policy
+	uint16_t memory;		// stored channel number, 0 outside ordinary memory operation
 	uint16_t access_wait_ms;	// polite and busy: wait this long for the channel (0 = refuse at once)
 	uint8_t reply_window_s;		// group calls: 0 = off, up to 30
 	uint8_t reply_window_private_s;	// private calls: 0 = reply_window_s, up to 30

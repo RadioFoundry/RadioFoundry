@@ -3768,6 +3768,35 @@ static void tx_once(void)
 	run(1000);
 }
 
+// A private caller stays in Recent, but the reply belongs to the memory on which the call was heard.
+static void test_dmr_reply_channel_change(void)
+{
+	for (int ended = 0; ended < 2; ended++) {
+		dmr_start(true);
+		chans[1] = chans[4];	// same contact, slot, color code and access policy
+		chans[1].rx_hz = chans[1].tx_hz = 439500000;
+		zones[0].count = 2;
+		zones[0].channels[1] = 4;
+		req(RREQ_ZONE, 1);
+		req(RREQ_ZONE, 0);
+		run(50);
+		CHECK(sm.view.channel_number == 1 && hw.rx_hz == chans[1].rx_hz);
+		hear_call(false, 9996543, 9995555, 2, 1, ended);
+		CHECK(ended ? sm.view.dmr.reply_active : sm.view.dmr.state == RDMR_RX);
+		if (!ended)
+			chans[4].contact = 3;	// a late RX end must not override even a different default
+		req(ended ? RREQ_ZONE_POS : RREQ_CH_STEP, 1);
+		run(1500);
+		CHECK(sm.view.channel_number == 4 && hw.rx_hz == chans[4].rx_hz);
+		CHECK(sm.view.dmr.last.src == 9995555 && !sm.view.dmr.reply_active);
+		unsigned first = sim.air_count;
+		tx_once();
+		dmr_lc_t l;
+		air_lc(first, &l);
+		CHECK(sim.air_count > first && l.flco == DMR_FLCO_GROUP_VOICE && l.dst == (ended ? 201u : 9u));
+	}
+}
+
 static void test_dmr_voice_features(void)
 {
 	const radio_dmr_view_t *d = &sm.view.dmr;
@@ -13309,6 +13338,7 @@ int main(void)
 	test_dmr_denied();
 	test_dmr_rpt_ticks_alone();
 	test_dmr_wake_leds();
+	test_dmr_reply_channel_change();
 	test_dmr_voice_features();
 	test_dmr_contact_added();
 	test_ui_requests();

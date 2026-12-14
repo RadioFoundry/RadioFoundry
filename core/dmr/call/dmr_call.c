@@ -2336,7 +2336,9 @@ static void modem_apply(void)
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
 {
-	bool rf_change = !s.configured || cfg->cc != s.cfg.cc || cfg->ts != s.cfg.ts || cfg->rmo != s.cfg.rmo ||
+	// End reception before dropping its reply, even when the next memory has the same modem settings.
+	bool moved = cfg->memory && s.cfg.memory && cfg->memory != s.cfg.memory;
+	bool rf_change = !s.configured || moved || cfg->cc != s.cfg.cc || cfg->ts != s.cfg.ts || cfg->rmo != s.cfg.rmo ||
 			 cfg->access != s.cfg.access || cfg->crypt_ctx != s.cfg.crypt_ctx ||
 			 cfg->tx_crypt_alg != s.cfg.tx_crypt_alg || cfg->tx_crypt_key_id != s.cfg.tx_crypt_key_id ||
 			 cfg->own_id != s.cfg.own_id || cfg->sfr_user != s.cfg.sfr_user || cfg->tx_sync != s.cfg.tx_sync ||

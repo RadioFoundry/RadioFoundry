@@ -1962,6 +1962,11 @@ static void dmr_configure(radio_sm_t *sm)
 	const channel_t *ch = &sm->view.ch;
 	dmr_call_config_t cfg;
 	dmr_call_config_default(&cfg);
+#if CONFIG_SCAN
+	// Scan steps manage their own reply windows. In particular, dual watch keeps a reply across hops.
+	if (sm->scan.kind == SCAN_OFF)
+#endif
+		cfg.memory = sm->view.channel_number;
 	cfg.own_id = ch->dmr_id != 0 ? ch->dmr_id : sm->own_id;
 	cfg.cc = ch->color_code & 0x0Fu;
 	// The talk target: a one-shot target (the focused row PTT went to), else one chosen for now, else the channel's.
