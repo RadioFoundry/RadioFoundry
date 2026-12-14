@@ -32,7 +32,6 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
 #include "ui/ui_svc.h"
-#include "ui/ui_nav.h"	// ui_dual_view
 #include "storage/storage.h"
 #include "codeplug/codeplug_kv.h"
 #include "dmr/dmrPrivacy.h"
@@ -4797,14 +4796,6 @@ bool ui_notify(const ui_event_t *ev) { last_ev = *ev; n_ev++; return true; }
 // Zone sharing's events are formatted by ui_svc_zone.c, not built here: passed on as they are
 bool ui_svc_zone_event(uint8_t kind, uint32_t id, ui_event_t *ev) { (void)kind; ev->id = id; return true; }
 static int cp_writes;
-#if CONFIG_DUAL_WATCH
-// The UI's dual watch view (ui_dual.c, not linked here): set, the selected channel's while the receiver is elsewhere
-static const radio_view_t *dual_sel_view;
-const radio_view_t *ui_dual_view(const radio_view_t *v)
-{
-	return dual_sel_view != NULL ? dual_sel_view : v;
-}
-#endif
 static bool cp_write_fails;
 // Another firmware's codeplug (codeplug.h): the UI's writes ask first (ui_svc_storage.c)
 static bool cp_foreign, cp_accepted;
@@ -5319,14 +5310,14 @@ static void test_ui_glue(void)
 		b.ch = chans[6];
 		b.temp = RADIO_TEMP_POWER;
 		b.power = (uint8_t)(chans[6].power == 0 ? 1 : 0);
-		dual_sel_view = &b;
+		ui_svc_selected_view(&b);
 		CHECK(ui_svc_save_talk_target(9, false));
 		storage_job_poll();
 		CHECK(chans[6].contact == 3 && chans[4].contact == a4.contact);
 		CHECK(ui_svc_save_channel());
 		storage_job_poll();
 		CHECK(chans[6].power == b.power && chans[4].power == a4.power);
-		dual_sel_view = NULL;
+		ui_svc_selected_view(NULL);
 		chans[4] = a4;
 		chans[6] = b6;
 		run(20);

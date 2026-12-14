@@ -15,7 +15,6 @@
 #include <string.h>
 #include "board.h"
 #include "ui_svc.h"
-#include "ui_nav.h"	// ui_dual_view
 #include "i18n.h"
 #include "radio/radio.h"
 #include "settings/settings.h"
@@ -1239,15 +1238,23 @@ static void save_channel_job(void *ctx)
 	radio_req_clear_temporary();
 }
 
-// The radio's view in ui_svc_view, in dual watch with the selected channel's settings wherever the receiver is: a
-// save acts on that channel, as the requests after it do (#1843)
+#if CONFIG_DUAL_WATCH
+static const radio_view_t *selected;	// ui_svc_selected_view: the UI's, NULL the radio's
+
+void ui_svc_selected_view(const radio_view_t *v)
+{
+	selected = v;
+}
+#endif
+
+// The view a save acts on, in ui_svc_view: in dual watch the selected channel's wherever the receiver is, as the
+// requests after it do (RQ_SELECTED, #1843)
 static void selected_view(void)
 {
 	radio_get_view(&ui_svc_view);
 #if CONFIG_DUAL_WATCH
-	const radio_view_t *v = ui_dual_view(&ui_svc_view);
-	if (v != &ui_svc_view)
-		ui_svc_view = *v;
+	if (selected != NULL)
+		ui_svc_view = *selected;
 #endif
 }
 
