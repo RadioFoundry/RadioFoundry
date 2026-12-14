@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# HR_C7000 (C-SKY CK803S): csky-elf GCC 14 with newlib built for ck803s (tools/build-csky-toolchain.sh), FreeRTOS on
+# HR_C7000 (C-SKY CK803S): csky-elf GCC 15 with newlib built for ck803s (tools/build-csky-toolchain.sh), FreeRTOS on
 # our port of the CDK CK802 port (platform/hrc7000/freertos)
 # ~/toolchains/csky-elf (the build script's default), else csky-elf-gcc on PATH (the CI image), else /usr/bin
 CSKY_GCC_DIR ?= $(firstword $(wildcard $(HOME)/toolchains/csky-elf/bin/) \

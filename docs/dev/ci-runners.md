@@ -54,10 +54,13 @@ own copy of a workflow, so bringing one back takes `tools/ci-runner/job-gate.sh`
 ## The csky-elf image
 
 The C-SKY jobs use the image `platform/hrc7000/platform.toml` `[toolchain] image` names,
-`ghcr.io/radiofoundry/rfoundry-csky-gcc14:<date>`, a public package: anyone can pull it, with no login. The repository
-variable `RFOUNDRY_CSKY_IMAGE` overrides it in `ci.yml`, `nightly.yml` and `release.yml` (`pr-tests.yml` reads no
-variable). `tools/docker/csky-toolchain/build.sh` builds the image (local tag `rfoundry/csky-gcc14:<date>` and
-`:latest`; `<date>-arm64` and `:latest-arm64` on an arm64 host) and `push.sh` publishes it. `run.sh` uses an image
+`ghcr.io/radiofoundry/rfoundry-csky-gcc15:<version>-<date>`, pinned by digest, a public package: anyone can pull it,
+with no login. The repository variable `RFOUNDRY_CSKY_IMAGE` overrides it in `ci.yml`, `nightly.yml` and `release.yml`
+(`pr-tests.yml` reads no variable): leave it unset to follow the pin. `tools/docker/toolchains/build-csky-gcc.sh` builds
+the image (local tag `rfoundry/csky-gcc<major>:<version>-<date>`, with `-arm64` on an arm64 host) and
+`tools/docker/toolchains/push.sh` publishes it. `tools/docker/csky-toolchain/build.sh` builds an Ubuntu-based image of
+the same pinned GCC (local tag `rfoundry/csky-gcc<major>:<date>` and `:latest`; `<date>-arm64` and `:latest-arm64` on
+an arm64 host), and its `push.sh` publishes that one. `run.sh` uses an image
 already on the Docker host, and pulls one only when the name starts with a registry host (`ghcr.io/...`,
 `docker.io/...`), never a bare name from Docker Hub. When the image
 can't be had, a CI or nightly job ends with a notice instead of failing; the release job fails.
@@ -70,15 +73,15 @@ stdin (it never appears in a command line, a file in the repository or a log), p
 ```
 gh auth refresh -h github.com -s write:packages
 gh auth token | ssh <runner-vm> 'docker login ghcr.io -u <github-user> --password-stdin'
-ssh <runner-vm> 'cd <a checkout> && tools/docker/csky-toolchain/push.sh ghcr.io/<owner>/rfoundry-csky-gcc14'
+ssh <runner-vm> 'cd <a checkout> && tools/docker/csky-toolchain/push.sh ghcr.io/<owner>/rfoundry-csky-gcc15'
 ssh <runner-vm> 'docker logout ghcr.io'
 gh auth refresh -h github.com -r write:packages          # optional: drop the scope again
 ```
 
-`push.sh REPO [TAG...]` tags the local image (`SRC`, default `rfoundry/csky-gcc14:latest`) as `REPO:<its dated tag>`
+`push.sh REPO [TAG...]` tags the local image (`SRC`, default `rfoundry/csky-gcc<major>:latest`, the pinned GCC's) as `REPO:<its dated tag>`
 and `REPO:latest` (`REPO:latest-arm64` for an `-arm64` image), pushes both and prints the digest. It never handles a
 credential: log in before and out after.
-The same script pushes to Docker Hub (`push.sh docker.io/<user>/rfoundry-csky-gcc14` after `docker login`).
+The same script pushes to Docker Hub (`push.sh docker.io/<user>/rfoundry-csky-gcc15` after `docker login`).
 
 A new package on ghcr.io is **private**: make it public (the package's settings, "Change visibility"), then set
 `[toolchain] image` in `platform/hrc7000/platform.toml` to the new dated tag (a fixed tag keeps CI reproducible;
