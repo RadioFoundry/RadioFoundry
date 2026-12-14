@@ -263,6 +263,9 @@ int main(void)
 	flagged++;
 	CHECK(!gate(&k, true, true, 0, 960000));
 	CHECK(k.noise_releases == 1u);
+#if CONFIG_DIAG
+	CHECK(k.data_releases == 0u);
+#endif
 	for (uint32_t t = 960010; t < 961000; t += 10) {
 		flagged++;
 		CHECK(!gate(&k, true, true, 0, t));
@@ -457,7 +460,21 @@ int main(void)
 		CHECK(!shared_ptt_stuck(&held, 73000));
 		tx_seen = false;
 		CHECK(!gate(&held, false, true, 70427, 73010));	// let go, then a new press keys
-		CHECK(press_after(&held, true, 70427, 73020, 10, 100) == SHARED_PTT_HOLD_MS);
+#if CONFIG_DIAG
+		// A read after letting go sees UP again. The release still counts once, even with the cable active.
+		CHECK(held.state == SHARED_PTT_UP && held.data_releases == 1u && held.noise_releases == 0u);
+		CHECK(!gate(&held, true, true, 73011, 73011));
+		CHECK(held.data_releases == 1u);
+		CHECK(!gate(&held, false, true, 73011, 73012));
+#endif
+		CHECK(press_after(&held, true, 73011, 73100, 10, 100) == SHARED_PTT_HOLD_MS);
+#if CONFIG_DIAG
+		held.data_releases = 0xFFu;
+		keyed = true;
+		CHECK(!gate(&held, true, true, 73127, 73130));
+		CHECK(held.data_releases == 0xFFu);
+		keyed = false;
+#endif
 	}
 
 	if (failures == 0) {

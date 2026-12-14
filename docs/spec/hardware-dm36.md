@@ -19,6 +19,10 @@ The NRFB.01.020 codec profile identifies the code and tables by hash. Tables loa
 
 The programming jack uses UART0 at 115200 baud. Power up on the cable and use the debug link to read the board name and revision. The battery's USB-C socket provides no data link. For the first install, use the supervised boot-ROM stub procedure with verified backups of both flashes. The DM-36 board profile excludes the factory updater. [Board installation instructions](../../boards/dm36/board.toml)
 
+The programming cable shares the PTT line. In `diag`, `ptt st` returns to 0 when the line goes high. Compare
+`nr` and `dr` before and after one press with the host silent during the press. A flagged character ending a held
+press increments `nr`. A good byte ending a held press during transmit increments `dr`. Both stop at 255.
+
 ## 4. GPIO
 
 ### 4.1 Boot state
