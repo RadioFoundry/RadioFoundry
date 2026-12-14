@@ -59,10 +59,12 @@ It runs, and reports each as ok / FAIL / skip (exit status 0 only when nothing f
    the stack check: every task's deepest call chain fits its stack ([docs/dev/stack-check.md](../dev/stack-check.md)).
    A board without its compiler (the DM-32's
    csky GCC comes from `tools/build-csky-toolchain.sh` or the Docker image, [docs/dev/ci-runners.md](../dev/ci-runners.md#the-csky-elf-image))
-   is skipped with a notice. Build trees are `build/ci/<board>-<config>/`, each
-   with its log next to it. The sizes go to `build/ci/size-report.md`: image bytes, the change against the board's
-   default, and the space left in the linker's application region (the codec windows lie outside it, so "free" is
-   what code can still grow into).
+   is skipped with a notice. Every configuration of every board is a target of one `make -j$JOBS`
+   (`tools/ci_build_one.sh` builds one), so one build's link and checks overlap the next one's compiles; the console
+   lists the results in plan order. Build trees are `build/ci/<board>-<config>/`, each with its log and its `.result`
+   next to it (a tree is removed once it built clean). The sizes go to `build/ci/size-report.md`: image bytes, the
+   change against the board's default, and the space left in the linker's application region (the codec windows lie
+   outside it, so "free" is what code can still grow into).
 4. **Licenses**: `tools/license_grep.sh` (markers of code that must not be here, `docs/CLEANROOM.md`) and
    `reuse lint`. Without `reuse` installed the lint is skipped with a notice; install it with `pipx install reuse`
    (or `pip install --user reuse`).

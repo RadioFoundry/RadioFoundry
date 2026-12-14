@@ -28,7 +28,7 @@
 #   0. registry: boards/*/board.toml and platform/*/platform.toml (tools/boards.py) are well formed and agree
 #      with board.mk, the linker scripts and board_t; tools/rfoundry/rfoundry/registry.json is current; the loader's
 #      self-test
-#   1. host tests (make -C tests/host, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
+#   1. host tests (make -C tests/host -j, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
 #      under ASan and UBSan
 #   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25 and NXDN
 #      tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
@@ -64,6 +64,11 @@
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin.
+#      Every configuration of every board builds in one pool: all are targets of one `make -j$JOBS` (tools/ci_build_one.sh
+#      builds and checks one), so one build's serial tail overlaps the next one's compiles. The results are printed in the
+#      order of the list above, as they come.
+#      The no-<FEATURE>, fm-minimal, option value and extra configurations build with DEBUG_INFO=-g0 (the image is the
+#      same at every level); default and maximal keep -g3.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -88,7 +93,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,69p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -183,7 +188,7 @@ fi
 # ── 1. host tests ────────────────────────────────────────────────────────────
 if step host; then
 echo "== host tests"
-if make -C tests/host > "$OUT/host-tests.log" 2>&1; then
+if make -C tests/host -j"$JOBS" > "$OUT/host-tests.log" 2>&1; then
 	ok "host tests ($(grep -cE 'PASS|passed' "$OUT/host-tests.log") suites reported passing)"
 else
 	tail -30 "$OUT/host-tests.log"
@@ -465,87 +470,98 @@ fi
 fi
 
 # ── 3. firmware: every board, the feature matrix, sizes ──────────────────────
-# build BOARD NAME [make variables...]: one configuration; appends a row to the size report
-# "205744" "B" / "880" "KB" / "1" "MB" (the linker's --print-memory-usage units) to bytes; empty when unknown
-tobytes() {
-	case "$2" in
-	B) echo "$1" ;;
-	KB) echo $(($1 * 1024)) ;;
-	MB) echo $(($1 * 1048576)) ;;
-	*) echo "" ;;
-	esac
-}
+# Three phases, so that one build's serial tail (the Makefile parse, the link, the stack check) overlaps the next
+# build's compiles: plan every configuration, build them all as the targets of one `make -j` (one pool of JOBS job
+# slots; tools/ci_build_one.sh builds one), then print each one's result in plan order, so the console reads as if they
+# had been built one after another.
+#
+# The plan ($OUT/plan.txt) is what the console shows, in order, one line each: "TYPE TEXT"
+#   echo TEXT, skip TEXT, bad TEXT   printed as they are (ci.sh's echo, skip and bad)
+#   board B                          "== firmware: B"; starts the board's size deltas over
+#   build N B NAME VARS...           configuration N (the target cN of plan.mk), whose result is $OUT/B-NAME.result
+PLAN="$OUT/plan.txt"
+PLAN_MK="$OUT/plan.mk"
+NBUILDS=0
+plan() { printf '%s\n' "$*" >> "$PLAN"; }
 
+# The configurations nobody debugs or stack-checks (no-<FEATURE>, fm-minimal, the build option values and extras) build
+# without debug info: the image is the same, and the compile is cheaper (Makefile DEBUG_INFO). default and maximal keep -g3.
+DBG0="DEBUG_INFO=-g0"
+
+# build BOARD NAME [make variables...]: plans one configuration. The recipe is a `+` one, so the make inside shares the
+# pool's job slots (the script has no -j). It ends in `|| true`: a failed configuration is in its .result and must not
+# stop the pool. (make -k would do that too, but it reaches the make inside as well, and its first error would no
+# longer stop it.)
 build() {
-	b=$1; name=$2; shift 2
-	dir="$OUT/$b-$name"
-	log="$dir.log"
-	failed_before=$FAILED
-	target=$(make -s BOARD="$b" BUILD="$dir" "$@" print-vars VARS=TARGET | sed 's/^TARGET=//')	# build options name it
-	rm -f "$target.elf"		# always relink: the size report reads the linker's memory-usage lines
-	if ! make BOARD="$b" BUILD="$dir" -j"$JOBS" "$@" > "$log" 2>&1; then
-		grep -E 'error|undefined' "$log" | head -10
-		bad "$b $name: build failed ($*; see $log)"
-		echo "| $b | $name | build failed | | | | |" >> "$REPORT"
-		return
-	fi
-	if grep -qi 'warning:' "$log"; then
-		grep -i 'warning:' "$log" | sort -u | head -10
-		bad "$b $name: warnings ($*; see $log)"
-	fi
-	# the static stack check (docs/dev/stack-check.md) on the default and the maximal configuration
-	if [ "$name" = default ] || [ "$name" = maximal ]; then
-		if make -s BOARD="$b" BUILD="$dir" "$@" stack-check > "$dir.stack.log" 2>&1; then
-			ok "$b $name: $(grep -E '^stack check .*: every task fits' "$dir.stack.log" | sed 's/^stack check [^:]*: //')"
-		else
-			grep -E '^  [^ ]+ +(OVER|\?) ' "$dir.stack.log"
-			bad "$b $name: stack check (see $dir.stack.log)"
-		fi
-	fi
-	# double and libm in a release image: a warning, not a failure (docs/spec/gotchas.md 13.12)
-	if [ "$name" = default ] || [ "$name" = maximal ]; then
-		cross=$(make -s BOARD="$b" BUILD="$dir" "$@" print-vars VARS=CROSS | sed 's/^CROSS=//')
-		soft=$("${cross}nm" "$target.elf" 2>/dev/null | awk '$2 ~ /^[TtWw]$/ { print $3 }' |
-			grep -E '^(__aeabi_(d[a-z]+|[iu]?l?2d|f2d|d2[a-z]+)|__(add|sub|mul|div|extendsf|truncdf|float[a-z]*|fix[a-z]*)df[0-9]?|(sin|cos|tan|asin|acos|atan2?|sqrt|pow|exp|log|log10|floor|ceil|fmod|round|hypot)f?)$' |
-			sort -u | tr '\n' ' ')
-		if [ -n "$soft" ]; then warn "$b $name: links double or libm code: $soft(docs/spec/gotchas.md 13.12)"; fi
-	fi
-	bin=$target.bin
-	bytes=$(wc -c < "$bin" | tr -d ' ')
-	# --print-memory-usage: "FLASH:  123024 B  336 KB  35.76%" (the app region, codec sectors excluded)
-	set -- $(grep -E '^ *FLASH:' "$log" | head -1)
-	used=$(tobytes "${2:-}" "${3:-}"); size=$(tobytes "${4:-}" "${5:-}")
-	if [ -n "$size" ] && [ "$used" -le "$size" ] 2>/dev/null; then
-		free=$((size - used))
-		pct=$(awk "BEGIN { printf \"%.1f\", 100 * $used / $size }")
-	else
-		free="?"; pct="?"
-		# the app region's fit: the linker fails on an overflow; this catches a log it couldn't be read from
-		[ -n "$size" ] && [ -n "$used" ] && bad "$b $name: $used bytes used in a $size byte app region"
-	fi
-	delta=""
-	if [ "$name" = default ]; then
-		default_bytes=$bytes
-	elif [ -n "${default_bytes:-}" ]; then
-		delta=$((bytes - default_bytes))
-	fi
-	echo "| $b | $name | $bytes | $delta | $free | $pct % |" >> "$REPORT"
-	ok "$b $name: $bytes bytes, $free bytes free in the app region"
-	# a tree that failed (warnings, stack check) stays for debugging
-	if [ "${RFOUNDRY_CI_PRUNE:-1}" != 0 ] && [ "$FAILED" = "$failed_before" ]; then
-		cp "$bin" "$dir.bin" && rm -rf "$dir"
-	fi
+	NBUILDS=$((NBUILDS + 1))
+	plan "build $NBUILDS $*"
+	{
+		echo ".PHONY: c$NBUILDS"
+		echo "all: c$NBUILDS"
+		printf 'c%s:\n\t+@tools/ci_build_one.sh %s %s || true\n' "$NBUILDS" "$OUT" "$(printf '%s' "$*" | sed 's/\$/$$/g')"
+	} >> "$PLAN_MK"
 }
 
-# builds BOARD [--extra]: each "name VAR=value..." line tools/boards.py builds prints, built. Read from a file, not a
-# pipe: a pipe's loop runs in a subshell, and build's ok / bad would be lost with it
+# builds BOARD [--extra]: each "name VAR=value..." line tools/boards.py builds prints, planned. Read from a file, not a
+# pipe: a pipe's loop runs in a subshell, and NBUILDS would be lost with it
 builds() {
-	reg builds "$@" > "$OUT/$1.builds" || bad "$1: tools/boards.py builds $*"
+	reg builds "$@" > "$OUT/$1.builds" || plan "bad $1: tools/boards.py builds $*"
 	while read -r bname bargs <&3; do
 		# shellcheck disable=SC2086
-		build "$1" "$bname" $bargs
+		build "$1" "$bname" $bargs $DBG0
 	done 3< "$OUT/$1.builds"
 	rm -f "$OUT/$1.builds"
+}
+
+# collect: prints the plan in order. A configuration's lines come once its result is there (the pool is still building
+# the later ones), and its row goes to the size report with the delta against its board's default, which may finish
+# after the others of its board
+collect() {
+	default_bytes=""
+	while IFS= read -r pline <&3; do
+		ptype=${pline%% *}
+		prest=${pline#* }
+		case "$ptype" in
+		echo) printf '%s\n' "$prest" ;;
+		skip) skip "$prest" ;;
+		bad) bad "$prest" ;;
+		board) echo "== firmware: $prest"; default_bytes="" ;;
+		build)
+			set -- $prest
+			pb=$2; pname=$3
+			res="$OUT/$pb-$pname.result"
+			while [ ! -f "$res" ] && kill -0 "$POOL_PID" 2>/dev/null; do sleep 1; done
+			if [ ! -f "$res" ]; then
+				bad "$pb $pname: no result (the build pool stopped first; see $OUT/pool.log)"
+				echo "| $pb | $pname | build failed | | | | |" >> "$REPORT"
+				continue
+			fi
+			while IFS= read -r rline <&4; do
+				rtype=${rline%% *}
+				rrest=${rline#* }
+				case "$rtype" in
+				raw) printf '%s\n' "$rrest" ;;
+				ok) ok "$rrest" ;;
+				bad) bad "$rrest" ;;
+				warn) warn "$rrest" ;;
+				failed) echo "| $pb | $pname | build failed | | | | |" >> "$REPORT" ;;
+				size)
+					set -- $rrest
+					bytes=$1; free=$2; pct=$3
+					delta=""
+					if [ "$pname" = default ]; then
+						default_bytes=$bytes
+					elif [ -n "$default_bytes" ]; then
+						delta=$((bytes - default_bytes))
+					fi
+					echo "| $pb | $pname | $bytes | $delta | $free | $pct % |" >> "$REPORT"
+					ok "$pb $pname: $bytes bytes, $free bytes free in the app region"
+					;;
+				esac
+			done 4< "$res"
+			;;
+		esac
+	done 3< "$PLAN"
 }
 
 if step firmware; then
@@ -559,23 +575,25 @@ if step firmware; then
 	echo "| Board | Config | Image bytes | Delta | Free | Used |"
 	echo "|---|---|---|---|---|---|"
 } > "$REPORT"
+rm -f "$OUT"/*.result "$OUT"/*.result.tmp
+: > "$PLAN"
+printf 'all:\n' > "$PLAN_MK"
 
 for bm in boards/*/board.mk boards/*/; do
 	case "$bm" in
 	*/board.mk) ;;
-	*) [ -f "$bm/board.mk" ] || skip "$(basename "$bm"): no boards/$(basename "$bm")/board.mk yet (its platform hasn't landed)"
+	*) [ -f "$bm/board.mk" ] || plan "skip $(basename "$bm"): no boards/$(basename "$bm")/board.mk yet (its platform hasn't landed)"
 	   continue ;;
 	esac
 	b=$(basename "$(dirname "$bm")")
 	[ -n "$ONLY" ] && case ",$ONLY," in *",$b,"*) false ;; *) true ;; esac && continue
-	echo "== firmware: $b"
+	plan "board $b"
 	cc=$(make -s BOARD="$b" print-cc 2>/dev/null)
 	if [ -z "$cc" ] || ! command -v "$cc" > /dev/null 2>&1; then
-		skip "$b: compiler ${cc:-?} not installed ($(reg platform "$(reg get "$b" platform)" toolchain.build 2>/dev/null))"
+		plan "skip $b: compiler ${cc:-?} not installed ($(reg platform "$(reg get "$b" platform)" toolchain.build 2>/dev/null))"
 		continue
 	fi
 	SELECTED_PLATFORMS="${SELECTED_PLATFORMS:-} $(reg get "$b" platform)"
-	default_bytes=""
 	if [ "$MATRIX" = 0 ]; then
 		build "$b" default
 		# Each build option value besides the default (a band): its image, default config
@@ -591,12 +609,12 @@ for bm in boards/*/board.mk boards/*/; do
 		case "$unsupported" in *" $f "*) ;; *) all_on="$all_on CONFIG_$f=y" ;; esac
 		[ "$QUICK" = 1 ] && continue
 		case "$required" in *" $f "*) continue ;; esac
-		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n"
+		[ "${kv#*=}" = y ] && build "$b" "no-$f" "CONFIG_$f=n" $DBG0
 	done
 	if [ "$QUICK" = 0 ]; then
 		# The board's [ci] extra configurations (a diagnostic only one board carries, with what it needs to fit)
 		builds "$b" --extra
-		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n
+		build "$b" fm-minimal CONFIG_DMR=n CONFIG_USB=n CONFIG_VFO=n CONFIG_DIAG=n CONFIG_SUBTONE=n CONFIG_FONT_XL=n $DBG0
 	fi
 	# A switch whose parent is left out (everything that needs DMR on a board where DMR isn't written) is left out too:
 	# config/features.mk's checks name one such switch per pass, until the set passes them
@@ -610,11 +628,25 @@ for bm in boards/*/board.mk boards/*/; do
 		all_on=" $(printf '%s ' $all_on | sed "s/ CONFIG_$f=y / /;s/^CONFIG_$f=y //")"
 		dropped="$dropped $f"
 	done
-	[ -n "$dropped" ] && echo "ci: $b maximal: off, their parent left out:$dropped"
+	[ -n "$dropped" ] && plan "echo ci: $b maximal: off, their parent left out:$dropped"
 	# Maximal with --quick too: its flash and the stack check's deepest chains are where a pull request runs out first
 	# shellcheck disable=SC2086
 	build "$b" maximal $all_on $maximal_vars
 done
+# Build every planned configuration in one pool, and print their results in plan order as they come. A build's own
+# trees and logs are where they were ($OUT/<board>-<name>*); the pool's own output (make's complaints) is $OUT/pool.log
+POOL_PID=0
+if [ "$NBUILDS" -gt 0 ]; then
+	make -f "$PLAN_MK" -j"$JOBS" > "$OUT/pool.log" 2>&1 &
+	POOL_PID=$!
+	trap 'kill "$POOL_PID" 2> /dev/null; exit 130' INT TERM HUP
+fi
+collect
+if [ "$POOL_PID" != 0 ]; then
+	wait "$POOL_PID" || bad "firmware: the build pool failed (see $OUT/pool.log)"
+	trap - INT TERM HUP
+fi
+rm -f "$PLAN" "$PLAN_MK"
 # Each platform's flash stubs (platform.toml stubs), once, when any board on the platform was built: one image serves
 # every board on it. Built with that platform's compiler (the first board's print-cc), then the stub's own check target
 for p in $(for x in ${SELECTED_PLATFORMS:-}; do echo "$x"; done | sort -u); do

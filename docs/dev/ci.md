@@ -196,8 +196,18 @@ repeats the checkout, the submodules and the toolchain set-up for every board, a
 one board's builds anyway. Nobody waits on the nightly, so the fewer jobs win.
 
 `--matrix` leaves out the default builds the per-push run already made. Each build tree is removed once its size is
-recorded and it built clean (the logs and images stay; a configuration that failed keeps its tree), so a run holds one
-tree at a time, not about 65 MB per configuration. `RFOUNDRY_CI_PRUNE=0` keeps them all.
+recorded and it built clean (the logs and images stay; a configuration that failed keeps its tree), so a run holds at
+most `JOBS` trees at a time, not about 65 MB per configuration. `RFOUNDRY_CI_PRUNE=0` keeps them all.
+
+The firmware step builds all configurations of all boards as targets of one `make -j"$JOBS"`, each through
+`tools/ci_build_one.sh`, so one build's link and checks overlap the next one's compiles. Results print in plan order;
+the pool's own output is in `build/ci/pool.log`.
+
+The configurations nobody debugs or stack-checks build with `DEBUG_INFO=-g0` instead of the default `-g3`: each switch
+off alone, `fm-minimal`, the build option values and the `[ci]` extras. These are the `--matrix` builds, and the option
+value and extra builds that `--quick` also makes. The image is byte-identical (the debug level doesn't change code
+generation or diagnostics) and the compile takes about 14 % less CPU. The default and maximal configurations keep `-g3`:
+they carry the static stack check, and their ELF is the one people debug.
 
 **Only when something changed.** A successful run saves a cache entry named `nightly-ok-<commit>` that holds its
 commit. A scheduled run restores the newest such entry and diffs the default branch against that commit:
@@ -235,7 +245,7 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 | Step | What it checks |
 |---|---|
 | `registry` | Every `board.toml` and `platform.toml` is well formed and agrees with `board.mk`, the linker scripts and `board_t`; `tools/rfoundry/rfoundry/registry.json` is current; the loader's self-test (`tools/boards.py`) |
-| `host` | `make -C tests/host`, with each board's own tests (`boards/<b>/tests/host.mk`) |
+| `host` | `make -C tests/host -j$JOBS`, with each board's own tests (`boards/<b>/tests/host.mk`) |
 | `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25 and NXDN tools), with zero warnings |
 | `python` | Every Python file parses, the HIL test collection, rfoundry's tests, every tool's `--self-test` (found by searching `tools/` and `stub/`, so a new tool needs no ci.sh change), doc links, the glossary, the web site build and the flasher's tests |
 | `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`) |
