@@ -37,7 +37,7 @@ static const band_t bands[] = {
 	// Receive only past the rated bands, while the user turns it on: the FD6818 band table. Keep these last
 	{ 16000000, 65000000, false },
 	{ 174000000, 400000000, false },
-	{ 470000000, 740000000, false },
+	{ 470000000, 625000000, false },	// the FD6818 synthesizer locks to 625 MHz, not from there to 760 MHz
 #endif
 };
 

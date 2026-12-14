@@ -992,9 +992,10 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 | Modes | FM only, as in any receive-only band: the channel editor refuses DMR there. |
 | Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune. |
 
-A board's ranges come from its receiver chip's documents. Nothing past the rated bands is
-measured: front-end filters may cut sensitivity well inside the chip's range, and spurs aren't specified.
-A radio's ranges are on its hardware page.
+A board's ranges come from its receiver chip's documents and, where measured, from where its synthesizer locks.
+Ranges are separate entries, so a gap between them (where the synthesizer can't lock) is refused like any frequency
+outside the table. Front-end filters may cut sensitivity well inside a range, and spurs aren't specified. A radio's
+ranges, and which of them are measured, are on its hardware page.
 
 ### 6.3 Talkaround and reverse
 
