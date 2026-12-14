@@ -327,6 +327,9 @@ static bool vol_b_zero;			// knob B is at 0: side B stays silent
 static uint8_t vol_a_pct, vol_b_pct;	// knob A's percent (the core's volume) and knob B's
 static uint8_t beep_pct = 100;		// the beep level setting's percent, the loudest a beep gets
 static bool knobs_swapped;		// dual watch with chip 0 on side B: chip 0 takes knob B, chip 1 knob A
+#if BT_MIC_VOL
+static bool bt_one_on_b;		// dual watch on chip 0 alone (BT_ONE_RX) at band B: it takes the mic's band B volume
+#endif
 #if D578UV_LEVEL_IC
 static int16_t level_last[2] = { -1, -1 };	// level codes written, side A and B; -1 = none
 #endif
@@ -814,7 +817,8 @@ static void audio_route(void)
 	bt_vol_done = bv;
 	bt_vol_b_done = bvb;
 	if (bv >= 0 && bt_route == BT_AT_ROUTE_RX && !bt_local && !transmitting) {
-		int8_t v0 = knobs_swapped && !kt_out ? bvb : bv, v1 = knobs_swapped || kt_out ? bv : bvb;
+		bool on_b = knobs_swapped || bt_one_on_b;
+		int8_t v0 = on_b && !kt_out ? bvb : bv, v1 = on_b || kt_out ? bv : bvb;
 		code_a = v0 == 0 ? 0 : level_code((uint8_t)((v0 * 32 + BT01_RF_VOL_MAX / 2) / BT01_RF_VOL_MAX));
 		code_b = v1 == 0 ? 0 : level_code((uint8_t)((v1 * 32 + BT01_RF_VOL_MAX / 2) / BT01_RF_VOL_MAX));
 		zero_a = v0 == 0;
@@ -1996,6 +2000,17 @@ static void b_status(rx2_status_t *st)
 		// The Bluetooth module hears chip 0 only (on the bench chip 1 reached it faint): while a linked device plays
 		// the received audio the second receiver is down, so dual watch alternates chip 0 onto the active channel
 		rx2_status_t n = { .up = !BT_ONE_RX, .tuned = b_on, .rssi_dbm = -160, .noise = 127 };
+#if BT_MIC_VOL
+		// Chip 0 alone follows the watch onto band B: the mic's volume for it is band B's (knobs_swapped only
+		// changes while chip 1 runs)
+		radio_dual_ref_t r1[2];
+		uint8_t s1 = 0, a1 = 0;
+		bool one_b = !b_on && radio_get_dual(r1, &s1, &a1) && a1 == 1;
+		if (one_b != bt_one_on_b) {
+			bt_one_on_b = one_b;
+			audio_route();
+		}
+#endif
 		if (b_on && !transmitting && !AM_ON) {
 			// Which side chip 0 is on: the core's dual watch state, read here (not under the bus lock)
 			radio_dual_ref_t ref[2];
