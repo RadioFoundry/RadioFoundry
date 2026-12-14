@@ -158,7 +158,7 @@ typedef enum {
 	RREQ_BANDWIDTH,		// arg: radio_bw_t
 	RREQ_TONE,		// arg: radio_tone_arg()
 	RREQ_REPLY_CANCEL,	// DMR: end the reply window
-	RREQ_DMR_TARGET,	// DMR: arg = ID (bits 23:0) | private (bit 24)
+	RREQ_DMR_TARGET,	// DMR: arg = ID (bits 23:0) | private (bit 24) | saving as default (bit 25)
 	RREQ_DMR_CONTACT,	// DMR: arg = contact index
 	RREQ_DMR_CALL_BACK,	// DMR: talk to the last call heard
 	RREQ_DMR_TARGET_CLEAR,	// DMR: back to the channel's talk target
@@ -215,6 +215,12 @@ typedef enum {
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
 } radio_req_type_t;
 
+// RREQ_DMR_TARGET's argument
+static inline int32_t radio_dmr_target_arg(uint32_t id, bool private_call, bool saving)
+{
+	return (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u) | (saving ? 1u << 25 : 0u));
+}
+
 // RREQ_TONE's argument: which (RADIO_TONE_*) in bits 25:24, the tone type in 23:16, the value in 15:0
 static inline int32_t radio_tone_arg(uint8_t which, subtone_t t)
 {
@@ -269,7 +275,7 @@ typedef struct {
 	uint8_t bw, mode, color_code, timeslot;
 	subtone_t rx_tone, tx_tone;
 	uint8_t split;			// talkaround or reverse
-	bool manual, manual_private, hear_all_latch;	// DMR: a talk target for now, hear all latched
+	bool manual, manual_private, manual_saving, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
 	uint32_t manual_id;
 } radio_dual_keep_t;
@@ -520,7 +526,7 @@ typedef struct {
 	// A talk target chosen for now (RREQ_DMR_TARGET / _CONTACT / _CALL_BACK), on channel manual_ch
 	bool manual;
 	uint32_t manual_id;
-	bool manual_private;
+	bool manual_private, manual_saving;
 	uint8_t manual_ts;
 	uint16_t manual_ch;
 	bool manual_vfo;

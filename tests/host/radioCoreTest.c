@@ -4692,7 +4692,10 @@ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 	radio_sm_request(&sm, &r, now);
 }
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
-void radio_req_dmr_target(uint32_t id, bool p) { req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0))); }
+void radio_req_dmr_target(uint32_t id, bool p, bool saving)
+{
+	req(RREQ_DMR_TARGET, radio_dmr_target_arg(id, p, saving));
+}
 void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }
 void radio_req_dmr_timeslot(uint8_t ts) { req(RREQ_DMR_TS, ts); }
 void radio_req_dmr_color_code(uint8_t cc) { req(RREQ_DMR_CC, cc); }
@@ -5140,6 +5143,41 @@ static void test_position(void)
 	CHECK(position_fix(&saved_fix, now) == POSITION_SRC_HOST && saved_fix.alt_m == 545 &&
 	      saved_fix.date == 230394u && saved_fix.utc_hms == 123519u);
 #endif
+}
+
+// A permanent choice is live before the storage job runs. The job owns the write, not the next call.
+static void test_pending_talk_target(void)
+{
+	for (int other = 0; other < 2; other++) {
+		dmr_start(true);
+		chans[1] = chans[4];
+		CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+		if (other) {
+			req(RREQ_ZONE_POS, 0);
+			run(50);
+		}
+		// Same number, different call type on the original channel, another contact on a second channel.
+		uint32_t id = other ? 9991234 : 9;
+		CHECK(ui_svc_talk_to(id, true, UI_TALK_TEMPORARY));
+		run(20);
+		CHECK(sm.view.dmr.target_manual && sm.view.dmr.target_id == id && sm.view.dmr.target_private);
+		storage_job_poll();
+		run(100);
+		CHECK(chans[4].contact == 3 && chans[1].contact == 1);
+		CHECK(sm.view.dmr.target_manual && sm.view.dmr.target_id == id && sm.view.dmr.target_private);
+		unsigned first = sim.air_count;
+		tx_once();
+		dmr_lc_t l;
+		air_lc(first, &l);
+		CHECK(sim.air_count > first && l.flco == DMR_FLCO_UNIT_VOICE && l.dst == id);
+	}
+	// Choosing the same group again for now still overrides the new default.
+	dmr_start(true);
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_TEMPORARY));
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].contact == 3 && sm.view.dmr.target_manual && sm.view.dmr.target_id == 9);
 }
 
 static void test_ui_glue(void)
@@ -13312,6 +13350,7 @@ int main(void)
 	test_dmr_voice_features();
 	test_dmr_contact_added();
 	test_ui_requests();
+	test_pending_talk_target();
 	test_ui_glue();
 	test_position();
 #if CONFIG_DUAL_WATCH

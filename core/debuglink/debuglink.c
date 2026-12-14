@@ -552,7 +552,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		break;
 #if CONFIG_DMR
 	case DL_OP_DMR_TARGET:	// u32 LE: ID in bits 23:0, bit 24 private
-		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u);
+		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u, false);
 		break;
 	case DL_OP_DMR_CONTACT:
 		radio_req_dmr_contact(get16(a));
