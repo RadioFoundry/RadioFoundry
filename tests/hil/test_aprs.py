@@ -99,7 +99,7 @@ def _need_aprs(radio):
 def _rx_on(radio):
     """Wait for APRS receive to run; when it doesn't, say whether its start failed."""
     try:
-        radio.wait_for(lambda v: v.get("aprs.rx_listening") == "1", sections=("aprs",), what="APRS receiver on")
+        radio.wait_for(lambda v: v.get("aprs.rx_listening") == "1", sections=("aprs_rx",), what="APRS receiver on")
     except AssertionError:
         raise AssertionError(f"APRS receiver off: aprs.rx_start_fails={_n(_aprs(radio), 'aprs.rx_start_fails')}")
 
@@ -107,6 +107,10 @@ def _rx_on(radio):
 def _aprs(radio):
     v = radio.view(["aprs"])
     v.update(radio.view(["aprs_set"]))
+    try:
+        v.update(radio.view(["aprs_rx"]))     # what was received (in aprs before view version 8)
+    except DebugLinkError:
+        pass                                  # older firmware: no aprs_rx section
     return v
 
 
@@ -664,7 +668,7 @@ def _rx_on_air(radio, sdr_bench, pytestconfig, mute=False):
         print(f"bench: {done}")
         try:
             v = radio.wait_for(lambda x: _n(x, "aprs.rx_frames") > _n(v0, "aprs.rx_frames"), timeout=5,
-                               sections=("aprs",), what="the bench's frame decoded")
+                               sections=("aprs", "aprs_rx"), what="the bench's frame decoded")
         except AssertionError:
             v = _aprs(radio)
             raise AssertionError("no frame decoded: " + " ".join(
@@ -743,8 +747,8 @@ def test_aprs_rx_third_party_message(radio, sdr_bench, pytestconfig):
             done = sdr_bench.fm_transmit(mhz, program, dev_hz=3000, lead_s=0.1, tail_s=0.1)
         print(f"bench: {src}: {info}: {done}")
         v = radio.wait_for(lambda x: _n(x, "aprs.rx_frames") > _n(v0, "aprs.rx_frames"), timeout=5,
-                           sections=("aprs",), what="the bench's frame decoded")
-        v = radio.wait_for(lambda x: x.get("aprs.msg_text") == text, timeout=2, sections=("aprs",),
+                           sections=("aprs", "aprs_rx"), what="the bench's frame decoded")
+        v = radio.wait_for(lambda x: x.get("aprs.msg_text") == text, timeout=2, sections=("aprs", "aprs_rx"),
                            what="the wrapped message kept")
         assert v.get("aprs.msg_from") == inner, f"the message isn't from the inner sender {inner}: {v}"
         assert _n(v, "aprs.rf_sent") == _n(v0, "aprs.rf_sent"), f"the radio transmitted: {v}"
@@ -913,7 +917,7 @@ def test_aprs_igate_on_air(radio, sdr_bench, pytestconfig, to):
         print(f"bench: {done}")
         try:
             v = radio.wait_for(lambda x: _n(x, "aprs.igated") > _n(v0, "aprs.igated"), timeout=5,
-                               sections=("aprs",), what="the bench's frame gated")
+                               sections=("aprs", "aprs_rx"), what="the bench's frame gated")
         except AssertionError:
             v = _aprs(radio)
             raise AssertionError("not gated: " + " ".join(
