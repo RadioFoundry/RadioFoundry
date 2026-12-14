@@ -1110,7 +1110,7 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 	bool ok = b->crc_ok;
 
 	if (b->len >= 12) {
-		uint16_t crc = (uint16_t)(dmr_crc_ccitt(b->payload, 10) ^ DMR_CRC_MASK_PI);
+		uint16_t crc = (uint16_t)(fec_crc_ccitt(b->payload, 10) ^ DMR_CRC_MASK_PI);
 
 		ok = b->payload[10] == (uint8_t)(crc >> 8) && b->payload[11] == (uint8_t)crc;
 	}
@@ -1509,7 +1509,7 @@ static void tx_pi_header(uint8_t pi[12])
 	pi[8] = (uint8_t)(dst >> 8);
 	pi[9] = (uint8_t)dst;
 
-	uint16_t crc = (uint16_t)(dmr_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI);
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI);
 
 	pi[10] = (uint8_t)(crc >> 8);
 	pi[11] = (uint8_t)crc;

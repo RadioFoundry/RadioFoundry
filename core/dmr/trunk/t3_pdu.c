@@ -49,14 +49,14 @@ static bool flag(br_t *r)
 
 void t3_crc_append(uint8_t pdu[T3_CSBK_BYTES], uint16_t mask)
 {
-	uint16_t crc = dmr_crc_ccitt(pdu, 10) ^ mask;
+	uint16_t crc = fec_crc_ccitt(pdu, 10) ^ mask;
 	pdu[10] = (uint8_t)(crc >> 8);
 	pdu[11] = (uint8_t)crc;
 }
 
 bool t3_crc_ok(const uint8_t pdu[T3_CSBK_BYTES], uint16_t mask)
 {
-	uint16_t crc = dmr_crc_ccitt(pdu, 10) ^ mask;
+	uint16_t crc = fec_crc_ccitt(pdu, 10) ^ mask;
 	return pdu[10] == (uint8_t)(crc >> 8) && pdu[11] == (uint8_t)crc;
 }
 
@@ -404,7 +404,7 @@ bool t3_fid08_pd_cdef_parse(const uint8_t first[T3_CSBK_BYTES], const uint8_t la
 	uint8_t data[2 * T3_CSBK_BYTES - 2];
 	memcpy(data, first, T3_CSBK_BYTES);
 	memcpy(data + T3_CSBK_BYTES, last, T3_CSBK_BYTES - 2);
-	uint16_t crc = dmr_crc_ccitt(data, sizeof data);
+	uint16_t crc = fec_crc_ccitt(data, sizeof data);
 	return last[10] == (uint8_t)(crc >> 8) && last[11] == (uint8_t)crc &&
 	       cdef_parse(first, T3_OP_PD_GRANT, false, out);
 }
@@ -511,7 +511,7 @@ uint8_t t3_udt_pack(const uint8_t *data, uint8_t len, uint8_t fill, uint8_t blk[
 	uint8_t *flat = &blk[0][0];
 	memcpy(flat, data, len);
 	memset(flat + len, fill, (size_t)(room - len));
-	uint16_t crc = dmr_crc_ccitt(flat, room);
+	uint16_t crc = fec_crc_ccitt(flat, room);
 	flat[room] = (uint8_t)(crc >> 8);
 	flat[room + 1u] = (uint8_t)crc;
 	*pad_nibbles = (uint8_t)(2u * (room - len));
@@ -525,6 +525,6 @@ bool t3_udt_crc_ok(const uint8_t blk[][T3_UDT_BLOCK], uint8_t n)
 	}
 	const uint8_t *flat = &blk[0][0];
 	uint8_t room = (uint8_t)(n * T3_UDT_BLOCK - 2u);
-	uint16_t crc = dmr_crc_ccitt(flat, room);
+	uint16_t crc = fec_crc_ccitt(flat, room);
 	return flat[room] == (uint8_t)(crc >> 8) && flat[room + 1u] == (uint8_t)crc;
 }

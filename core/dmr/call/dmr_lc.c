@@ -139,23 +139,11 @@ int dmr_lc_decode_full(const uint8_t in[DMR_LC_FULL_BYTES], uint8_t mask, uint8_
 	return result;
 }
 
-// --- CRC-CCITT ---
-
-uint16_t dmr_crc_ccitt(const uint8_t *buf, uint8_t len)
-{
-	uint16_t crc = 0;
-
-	for (uint8_t i = 0; i < len; i++) {
-		crc ^= (uint16_t)(buf[i] << 8);
-		for (int b = 0; b < 8; b++)
-			crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
-	}
-	return (uint16_t)~crc;
-}
+// --- CRC-CCITT (fec/crc16.h) ---
 
 void dmr_crc16_append(uint8_t buf[12], uint16_t mask)
 {
-	uint16_t crc = dmr_crc_ccitt(buf, 10) ^ mask;
+	uint16_t crc = fec_crc_ccitt(buf, 10) ^ mask;
 
 	buf[10] = (uint8_t)(crc >> 8);
 	buf[11] = (uint8_t)crc;
