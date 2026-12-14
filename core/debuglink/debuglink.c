@@ -469,7 +469,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		[DL_OP_POWER] = 1, [DL_OP_SQUELCH] = 1, [DL_OP_BANDWIDTH] = 1, [DL_OP_TONE] = 4, [DL_OP_MONITOR] = 1, [DL_OP_CLEAR_TEMP] = 0,
 		[DL_OP_REPLY_CANCEL] = 0, [DL_OP_HOTSPOT_EXIT] = 0,
 		[DL_OP_DMR_TARGET] = 4, [DL_OP_DMR_CONTACT] = 2, [DL_OP_DMR_CALL_BACK] = 0, [DL_OP_DMR_TARGET_CLEAR] = 0,
-		[DL_OP_DMR_PRIVACY] = 3, [DL_OP_USB_NETWORK] = 1, [DL_OP_USB_NET_SETTINGS] = 5, [DL_OP_DMR_FOCUS] = 4,
+		[DL_OP_DMR_PRIVACY] = 3, [DL_OP_USB_NETWORK] = 1, [DL_OP_USB_NET_SETTINGS] = 5,
 #if CONFIG_NET_PPP
 		[DL_OP_PPP] = 1,
 #endif
@@ -563,15 +563,11 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 	case DL_OP_DMR_TARGET_CLEAR:
 		radio_req_dmr_target_clear();
 		break;
-	case DL_OP_DMR_FOCUS:	// u32 LE as DMR_TARGET, 0 = none
-		radio_req_dmr_focus(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u);
-		break;
 #else
 	case DL_OP_DMR_TARGET:
 	case DL_OP_DMR_CONTACT:
 	case DL_OP_DMR_CALL_BACK:
 	case DL_OP_DMR_TARGET_CLEAR:
-	case DL_OP_DMR_FOCUS:
 		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
 	case DL_OP_DMR_PRIVACY:	// type u8, key u16 LE (RAM only, never stored)

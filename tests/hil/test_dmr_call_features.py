@@ -218,7 +218,6 @@ def test_pi_bit(radio, sdr_bench, pytestconfig, family):
     assert v["last.encrypted"] == "0", v
 
 
-
 ONE_SHOT_TG = 9990777       # a talkgroup chosen for now, in no RX group list
 ONE_SHOT_PEER = 9990555     # the private ID the one-shot calls
 
@@ -256,6 +255,7 @@ def test_one_shot_keeps_talkgroup(radio, sdr_bench, pytestconfig):
         L.reply_cancel()
         L.dmr_target_clear()
         L.setting("reply_s", 0xFF if reply_s in (None, "codeplug") else int(reply_s))
+
 
 @pytest.mark.feature("dmr_voice")
 def test_talk_target_requests(radio, pytestconfig):
