@@ -23,7 +23,7 @@
 #endif
 #define BANDS_TABLE(gap_lo, gap_hi)	{ { 136000000, 174000000, true }, { 400000000, 480000000, true }, \
 					  BANDS_AM BANDS_BCAST BANDS_EXT(gap_lo, gap_hi) }
-static const band_t bands[] = BANDS_TABLE(628000000, 760000000);	// set-up A: locks to 629.75, from 759 MHz
+static const band_t bands[] = BANDS_TABLE(628000000, 761000000);	// set-up A: locks to 629.75, from 759-760.3 MHz
 static const band_t bands_b[] = BANDS_TABLE(584000000, 740000000);	// set-up B (board_bands): to 585, from 738.25
 _Static_assert(sizeof bands == sizeof bands_b, "board_bands() has band_count entries");
 #define BANDS_RX_EXT_COUNT	4	// the entries under CONFIG_RX_EXT (board_t.rx_ext_count)

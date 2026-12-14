@@ -53,11 +53,11 @@ static void check_setup(bool setup_b, const uint32_t *ext_only, unsigned n_ext, 
 
 int main(void)
 {
-	// Set-up A: locks to 629.75 MHz and from 759 MHz
+	// Set-up A: locks to 629.75 MHz and from 759.0-760.3 MHz
 	static const uint32_t a_ext[] = { 16000000u, 50000000u, 200000000u, 480000001u, 600000000u, 628000000u,
-					  760000000u, 851000000u, 880000000u };
+					  761000000u, 851000000u, 880000000u };
 	static const uint32_t a_never[] = { 15999999u, 628000001u, 650000000u, 700000000u, 740000000u, 759000000u,
-					    759999999u, 880000001u, 927250000u, 1120000000u, 1300000000u };
+					    760999999u, 880000001u, 927250000u, 1120000000u, 1300000000u };
 	// Set-up B: locks to 585 MHz and from 738.25 MHz
 	static const uint32_t b_ext[] = { 16000000u, 200000000u, 480000001u, 584000000u, 740000000u, 760000000u,
 					  880000000u };
