@@ -2621,7 +2621,7 @@
  "privacy.erase.other": "其他 ID",
  "privacy.erase.other_hint": "输入使用 ID 或问题报告 ID，每行一个，或用空格或逗号分隔。",
  "privacy.erase.my_ip": "从我当前的互联网地址发送的所有数据",
- "privacy.erase.my_ip_hint": "这也会删除与您共用互联网地址的其他人的记录，例如同一家庭或办公网络中的其他人。",
+ "privacy.erase.my_ip_hint": "与您共用互联网地址的其他人（例如同一家庭或办公网络中的其他人）的记录中，该地址也会被删除。",
  "privacy.erase.go": "删除数据",
  "privacy.erase.nothing": "请选择或输入至少一个 ID，或选择您的互联网地址选项。",
  "privacy.erase.bad_ids": "以下内容不是有效的 ID：{ids}。请检查后重试。",

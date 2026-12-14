@@ -78,9 +78,9 @@ async function post(api, path, body, fetchFn) {
 }
 
 // Delete the data of these IDs, and with myIp everything sent from this address: ERASE_MAX IDs a request. Returns the
-// counts added up: {flashes, reports, samples, builds}
+// counts added up: {uses, reports, samples, builds}
 export async function eraseData({ api, ids = [], myIp = false, fetchFn = globalThis.fetch }) {
-	const total = { flashes: 0, reports: 0, samples: 0, builds: 0 };
+	const total = { uses: 0, reports: 0, samples: 0, builds: 0 };
 	const batches = [];
 	for (let i = 0; i < ids.length; i += ERASE_MAX) batches.push(ids.slice(i, i + ERASE_MAX));
 	if (!batches.length) batches.push([]);

@@ -2621,7 +2621,7 @@
  "privacy.erase.other": "Other IDs",
  "privacy.erase.other_hint": "Enter use IDs or problem report IDs, one per line or separated by spaces or commas.",
  "privacy.erase.my_ip": "Everything sent from my current internet address",
- "privacy.erase.my_ip_hint": "This also deletes the records of anyone else who shares your internet address, such as other people on the same home or office network.",
+ "privacy.erase.my_ip_hint": "Anyone else who shares your internet address, such as other people on the same home or office network, also has that address removed from their records.",
  "privacy.erase.go": "Delete data",
  "privacy.erase.nothing": "Select or enter at least one ID, or select the option for your internet address.",
  "privacy.erase.bad_ids": "These entries aren't valid IDs: {ids}. Check them and try again.",

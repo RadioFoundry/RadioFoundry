@@ -37,8 +37,8 @@ function savedList() {
 
 // The counts in one sentence, each with its plural form
 function erased(c) {
-	if (!(c.flashes || c.reports || c.samples || c.builds)) return t("privacy.erase.done_none");
-	return t("privacy.erase.done", { flashes: t("privacy.count.flashes", { n: c.flashes }), reports: t("privacy.count.reports", { n: c.reports }),
+	if (!(c.uses || c.reports || c.samples || c.builds)) return t("privacy.erase.done_none");
+	return t("privacy.erase.done", { flashes: t("privacy.count.flashes", { n: c.uses }), reports: t("privacy.count.reports", { n: c.reports }),
 		samples: t("privacy.count.samples", { n: c.samples }), builds: t("privacy.count.builds", { n: c.builds }) });
 }
 

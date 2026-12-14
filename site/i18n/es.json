@@ -2621,7 +2621,7 @@
  "privacy.erase.other": "Otros ID",
  "privacy.erase.other_hint": "Introduce ID de uso o ID de informes de problemas, uno por línea o separados por espacios o comas.",
  "privacy.erase.my_ip": "Todo lo enviado desde mi dirección de internet actual",
- "privacy.erase.my_ip_hint": "Esto también elimina los registros de cualquier otra persona que comparta tu dirección de internet, como otras personas de la misma red doméstica o de oficina.",
+ "privacy.erase.my_ip_hint": "A cualquier otra persona que comparta tu dirección de internet, como otras personas de la misma red doméstica o de oficina, también se le quita esa dirección de sus registros.",
  "privacy.erase.go": "Eliminar datos",
  "privacy.erase.nothing": "Selecciona o introduce al menos un ID, o selecciona la opción de tu dirección de internet.",
  "privacy.erase.bad_ids": "Estas entradas no son ID válidos: {ids}. Revísalas e inténtalo de nuevo.",
