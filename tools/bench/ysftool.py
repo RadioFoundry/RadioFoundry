@@ -106,7 +106,7 @@ def selftest():
                                                                 abs(call["lon"] - pos[1]) < 1e-6))
         if not ok:
             bad.append((kind, pos, call, stats))
-    # DN carrying speech: every frame of the file's start handed on as it was read
+    # DN carrying speech: the file's first frames all handed on, none needing a FEC fix (their content isn't compared)
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "s.dibits")
         gen(path, "N0CALL", 12, 60, "dn", None, SPEECH)

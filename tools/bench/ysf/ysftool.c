@@ -274,12 +274,15 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 
 		if (!n) {
 			if (made < frames) {
-				if (!vf || fread(v, 1, YSF_VOICE_BYTES, vf) != YSF_VOICE_BYTES) {
-					if (vf && made == 0)
-						die("no whole voice frame in", voice_file);
-					if (!vf)
-						made_up(made, vw, v);
-				}
+				uint8_t r[YSF_VOICE_BYTES];
+
+				// A partial frame at the file's end is left out: v keeps the last whole one
+				if (vf && fread(r, 1, sizeof r, vf) == sizeof r)
+					memcpy(v, r, sizeof r);
+				else if (vf && made == 0)
+					die("no whole voice frame in", voice_file);
+				else if (!vf)
+					made_up(made, vw, v);
 				if (!ysf_call_tx_voice(&tx, v))
 					die("voice frame refused", NULL);
 				made++;
@@ -312,7 +315,7 @@ int main(int argc, char **argv)
 	if (argc >= 6 && argc != 8 && argc <= 9 && !strcmp(argv[1], "gen"))
 		return cmd_gen(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]), argc >= 7 ? argv[6] : "dn",
 			       argc == 9 ? argv[7] : NULL, argc == 9 ? argv[8] : NULL, voice_file);
-	if (argc < 3 || strcmp(argv[1], "decode") != 0) {
+	if (voice_file || argc < 3 || strcmp(argv[1], "decode") != 0) {
 		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES [dn|vw|vd1 [LAT LON]] "
 			"[--voice-file F]"
 			"  (tools/bench/ysftool.py)\n");

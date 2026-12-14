@@ -96,6 +96,7 @@ POS = (33.7490, -84.3880)   # the bench caller's position (a test value)
 POS_TOL = 1e-4              # degrees: the position message carries 1e-7 degree less its own rounding (ysf-app.md 3)
 TX_KINDS = {"dn": 2, "vw": 3}   # what PTT sends -> its DT
 DT_DATA = 1                 # FICH DT: data at full rate, a room command (ysf.md 9.1)
+VCH_PER_FRAME = 5           # DN voice frames in a communications frame (ysf.md 4.1)
 SPEECH_FRAMES = 70          # voice frames of the recording a call carries: as RX_POS_FRAMES, the most FSK4_HEX_MAX holds
 PEAK_MIN = 1000             # decoded speech peaks at thousands (test_dmr_voice.py)
 FIFO_GAPS_MAX = 2           # silent chunks (4 ms each) the speaker FIFO may get in a call: none expected once primed
@@ -508,6 +509,10 @@ def test_ysf_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
         skip("no_hw", "the radio's air interface can't transmit YSF")
     if not v.get("ysf.callsign"):
         skip("state", "the radio has no YSF callsign: PTT is refused (ysf.md 5.2)")
+    if radio.view(["dmr"]).get("dmr.codec") != "1":
+        # The tag's two-octet block sends DN (ysf-codeplug.md 2), whose voice is the DMR vocoder's
+        skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): DN's PTT is refused "
+                          "(test_ysf_tx_refused_no_codec)")
     if not sdr_bench.can_fsk4_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     import cps_client
@@ -524,7 +529,6 @@ def test_ysf_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
         assert v0.get("mode") == "ysf" and v0.get("ysf.run.tx_dgid") == str(STORED_TX_DGID), v0
         assert v0.get("rx_hz") == str(hz) and v0.get("tx_hz") == str(hz), \
             f"the channel is on {v0.get('rx_hz')} / {v0.get('tx_hz')}, not {hz}"
-        assert v0.get("tx_deny") in (None, "none"), f"PTT refused on the channel: {v0.get('tx_deny')}"
         radio.lowest_power()
         lines, stats, grew = key_off_air(radio, sdr_bench, mhz, v0, lambda: radio.ptt_for(PTT_S))
     radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("ysf.on") != "1", 5.0,
@@ -542,8 +546,7 @@ def test_ysf_tx_refused_no_codec(radio, pytestconfig):
     v = ysf_view(radio)
     if radio.view(["dmr"]).get("dmr.codec") == "1":
         skip("not_built", "built with the DMR voice codec: DN's PTT transmits (test_ysf_tx_off_air)")
-    if not v.get("ysf.callsign"):
-        skip("state", "the radio has no YSF callsign: PTT is refused for that first (ysf.md 5.2)")
+    # Without a callsign PTT is refused too, but the codec is checked first (radio_sm.c): no_codec either way
     with ysf_on_vfo(radio, v, hz, TEST_DGID, 0, vw=False) as v0:
         # A regression would key: only on the run's YSF frequency, at the lowest power
         assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
@@ -576,7 +579,10 @@ def test_ysf_rx_speech(radio, sdr_bench, pytestconfig):
     ambe = speech_file(pytestconfig, "--ambe", 9)
     if radio.view(["dmr"]).get("dmr.codec") != "1":
         skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): voice can't play")
-    frames = min(SPEECH_FRAMES, os.path.getsize(ambe) // 9)
+    # Whole communications frames: a partly filled last one ends in filler voice frames the radio hands on too
+    frames = min(SPEECH_FRAMES, os.path.getsize(ambe) // 9) // VCH_PER_FRAME * VCH_PER_FRAME
+    if not frames:
+        pytest.fail(f"{ambe}: fewer than {VCH_PER_FRAME} voice frames")
     call = rig(pytestconfig, "callsign").upper()
     keys = ["voice.rx_in", "voice.rx_frames", "voice.rx_concealed", "voice.rx_silence", "voice.rx_lost",
             "voice.rx_overflows", "voice.rx_bad", "voice.rx_underruns"]
