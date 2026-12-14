@@ -6,7 +6,7 @@ ysftool: YSF DN voice on the bench, through the firmware's own code (core/ysf, c
 host from tools/bench/ysf: `make -C tools/bench/ysf`, done here when the program is missing or older than its sources).
 
     ysftool.py decode IN [--unpacked | --records] [--json]
-    ysftool.py gen OUT.dibits --call N0CALL --dgid 0 --frames 40 [--vw | --vd1 | --pos LAT,LON]
+    ysftool.py gen OUT.dibits --call N0CALL --dgid 0 --frames 40 [--vw | --vd1 | --pos LAT,LON] [--voice-file F]
     ysftool.py selftest
 
 decode reads symbols through the framer and the call layer and prints the call's start, updates and end, then a
@@ -16,7 +16,8 @@ bits 7-6, as `fsk4_bench.py rx --out` writes it), one symbol a byte with --unpac
 
 gen writes a voice transmission (made-up voice frames, radio ID K7Q2Z): DN, VW with --vw, as the firmware's transmit
 path builds them, DN with --pos carrying that position (degrees), or V/D mode 1 with --vd1, which the firmware receives
-but never sends, from the frame codec's channels as the standard places them (docs/spec/ysf.md 3.6).
+but never sends, from the frame codec's channels as the standard places them (docs/spec/ysf.md 3.6). With
+--voice-file, DN's voice frames are speech from that file of 9-byte AMBE+2 frames (tests/data/voice/*.ambe).
 """
 import argparse
 import json
@@ -27,6 +28,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+SPEECH = os.path.join(ROOT, "tests", "data", "voice", "test_transmission.ambe")
 SRC = os.path.join(HERE, "ysf")
 BIN = os.path.join(ROOT, "build", "bench", "ysftool")
 
@@ -81,9 +83,11 @@ def show(lines, as_json):
                 c["frames"], c["fich_fail"], c["dch_fail"], x["voice_out"], c["fec_bits"]))
 
 
-def gen(path, call, dgid, frames, kind="dn", pos=None):
-    """A voice transmission (kind dn, vw or vd1; pos (lat, lon) in degrees, DN only) into path; its gen line"""
-    args = ["gen", path, call, dgid, frames, kind] + (["%.7f" % pos[0], "%.7f" % pos[1]] if pos else [])
+def gen(path, call, dgid, frames, kind="dn", pos=None, voice_file=None):
+    """A voice transmission (kind dn, vw or vd1; pos (lat, lon) in degrees, DN only; voice_file: DN's voice frames
+    from that file of 9-byte AMBE+2 frames) into path; its gen line"""
+    args = ["gen", path, call, dgid, frames, kind] + (["%.7f" % pos[0], "%.7f" % pos[1]] if pos else []) \
+        + (["--voice-file", voice_file] if voice_file else [])
     return next(x for x in run(args) if x["ev"] == "gen")
 
 
@@ -102,6 +106,13 @@ def selftest():
                                                                 abs(call["lon"] - pos[1]) < 1e-6))
         if not ok:
             bad.append((kind, pos, call, stats))
+    # DN carrying speech: every frame of the file's start handed on as it was read
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "s.dibits")
+        gen(path, "N0CALL", 12, 60, "dn", None, SPEECH)
+        call, stats = summary(decode(path))
+        if call is None or stats["voice_out"] < 60 or stats["call"]["fec_bits"] or stats["call"]["fich_fail"]:
+            bad.append(("dn speech", call, stats))
     print("ysftool selftest: %s" % ("ok" if not bad else "FAILED %r" % bad))
     return 0 if not bad else 1
 
@@ -124,13 +135,15 @@ def main():
     k.add_argument("--vd1", action="store_true", help="V/D mode 1")
     k.add_argument("--pos", metavar="LAT,LON", help="DN carrying this position, degrees (a south latitude as "
                    "--pos=-33.9,151.2)")
+    g.add_argument("--voice-file", help="DN's voice frames from this file of 9-byte AMBE+2 frames (tests/data/voice)")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
         return selftest()
     if a.cmd == "gen":
         pos = tuple(float(x) for x in a.pos.split(",")) if a.pos else None
-        print(json.dumps(gen(a.path, a.call, a.dgid, a.frames, "vw" if a.vw else "vd1" if a.vd1 else "dn", pos)))
+        print(json.dumps(gen(a.path, a.call, a.dgid, a.frames, "vw" if a.vw else "vd1" if a.vd1 else "dn", pos,
+                             a.voice_file)))
         return 0
     lines = decode(a.path, a.unpacked, a.records)
     show(lines, a.json)

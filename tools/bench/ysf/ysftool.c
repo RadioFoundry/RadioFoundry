@@ -5,12 +5,15 @@
 // opaque: the frames the call layer hands on, never speech.
 //
 //   ysftool decode IN.dibits [--unpacked]	symbols through the framer and the call layer
-//   ysftool gen OUT.dibits CALL DGID FRAMES [dn|vw|vd1 [LAT LON]]
+//   ysftool gen OUT.dibits CALL DGID FRAMES [dn|vw|vd1 [LAT LON]] [--voice-file F.ambe]
 //						a voice transmission: CALL with radio ID K7Q2Z, FRAMES voice frames (made-up
 //						patterns: DN's and V/D mode 1's valid AMBE+2 frames, VW's full-rate ones), then
 //						its end. DN and VW as the transmit path builds them, DN with LAT LON (degrees)
 //						carrying that position; V/D mode 1, which the firmware never sends, from the
-//						frame codec's channels as the standard places them (docs/spec/ysf.md 3.6)
+//						frame codec's channels as the standard places them (docs/spec/ysf.md 3.6).
+//						--voice-file: DN's voice frames from F, 9-byte AMBE+2 frames as the DMR side's
+//						voice path takes them (tests/data/voice), instead of the patterns; past its end,
+//						its last frame again
 //
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
@@ -226,7 +229,7 @@ static size_t gen_vd1(FILE *f, const ysf_tx_id_t *id, int frames)
 }
 
 static int cmd_gen(const char *out, const char *call, int dgid, int frames, const char *kind, const char *lat,
-		   const char *lon)
+		   const char *lon, const char *voice_file)
 {
 	static ysf_call_tx_t tx;
 	int vw = !strcmp(kind, "vw"), vd1 = !strcmp(kind, "vd1");
@@ -241,6 +244,14 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 		die("kind: dn, vw or vd1, not", kind);
 	if (lat && (vw || vd1))
 		die("a position goes in DN only", NULL);
+	FILE *vf = NULL;
+	if (voice_file) {
+		if (vw || vd1)
+			die("a voice file goes in DN only", NULL);
+		vf = fopen(voice_file, "rb");
+		if (!vf)
+			die("can't open", voice_file);
+	}
 	f = fopen(out, "wb");
 	if (!f)
 		die("can't write", out);
@@ -263,7 +274,12 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 
 		if (!n) {
 			if (made < frames) {
-				made_up(made, vw, v);
+				if (!vf || fread(v, 1, YSF_VOICE_BYTES, vf) != YSF_VOICE_BYTES) {
+					if (vf && made == 0)
+						die("no whole voice frame in", voice_file);
+					if (!vf)
+						made_up(made, vw, v);
+				}
 				if (!ysf_call_tx_voice(&tx, v))
 					die("voice frame refused", NULL);
 				made++;
@@ -277,18 +293,28 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 	}
 	put_syms(f, NULL, 0, 0, &total, &byte);
 	fclose(f);
+	if (vf)
+		fclose(vf);
 	printf("{\"ev\":\"gen\",\"syms\":%zu,\"voice\":%d}\n", total, made);
 	return 0;
 }
 
 int main(int argc, char **argv)
 {
+	const char *voice_file = NULL;
+
+	// --voice-file F last, after the positional arguments
+	if (argc >= 4 && !strcmp(argv[argc - 2], "--voice-file")) {
+		voice_file = argv[argc - 1];
+		argc -= 2;
+	}
 	// gen takes a position as LAT and LON together, or none
 	if (argc >= 6 && argc != 8 && argc <= 9 && !strcmp(argv[1], "gen"))
 		return cmd_gen(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]), argc >= 7 ? argv[6] : "dn",
-			       argc == 9 ? argv[7] : NULL, argc == 9 ? argv[8] : NULL);
+			       argc == 9 ? argv[7] : NULL, argc == 9 ? argv[8] : NULL, voice_file);
 	if (argc < 3 || strcmp(argv[1], "decode") != 0) {
-		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES [dn|vw|vd1 [LAT LON]]"
+		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES [dn|vw|vd1 [LAT LON]] "
+			"[--voice-file F]"
 			"  (tools/bench/ysftool.py)\n");
 		return 2;
 	}

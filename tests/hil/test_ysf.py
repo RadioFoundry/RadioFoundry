@@ -40,6 +40,31 @@ The radio must count one call from the callsign with that DG-ID, play it, and ta
 (DN and V/D mode 1: the DMR side's, `ysf.voice`; VW: the full-rate one, `ysf.vw`) with no bad frames (VW: none
 concealed either, as every frame the bench sends has a valid pitch code), and with [dn_pos] show the position
 (`ysf.gps_lat`, `ysf.gps_lon`).
+
+test_ysf_stored_channel_tx (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --ysf-mhz MHz): the channel
+on view made a stored YSF channel as test_ysf_stored_channel's, but simplex on --ysf-mhz with the tag's transmit flag
+(the record stays the receive-only stand-in), then an over of PTT_S at the lowest power decoded off air. Pass criteria
+as test_ysf_tx_off_air's, with the channel's transmit DG-ID STORED_TX_DGID.
+
+test_ysf_tx_refused_no_codec (opt-in: --allow-rf --ysf-mhz MHz; runs only on firmware without the DMR voice codec,
+dmr.codec=0): DN on the VFO, PTT held 2 s: the radio must never key, say why (`tx_deny=no_codec`: DN's voice is the
+DMR vocoder's) and count no call.
+
+test_ysf_rx_speech (opt-in as test_ysf_rx_from_bench, --ambe FILE): a DN call whose voice frames are speech, the first
+SPEECH_FRAMES frames of tests/data/voice/test_transmission.ambe. Pass criteria: one call played, the DN voice frames
+less RX_LATE; then, unless the modem plays the voice itself (dmr.modem_voice=1), as test_nxdn_rx_speech's on the voice
+path: the frames into it, none silent, bad, lost or overflowed, the decoded PCM peaking at PEAK_MIN or more, and the
+speaker FIFO without gaps where the radio uses one.
+
+test_ysf_scan_from_bench[zone|dual] (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --ysf-mhz MHz
+--callsign CALL): the channel on view made a stored YSF channel on --ysf-mhz, a zone scan or dual watch with the next
+channel started, and the bench keys a DN call to the channel's receive DG-ID, repeated for SCAN_KEY_S, up to
+SCAN_CALLS times (more for a zone scan): the scan must hold on that channel.
+
+test_ysf_room_command_tx (opt-in as test_ysf_tx_off_air): on the VFO in YSF, # on Home opens the Rooms page and OK on
+Refresh asks the node where it is (ysf.md 9) while the bench decodes. Pass criteria: the radio counts one command, a
+status request (`ysf.wx_asked`, `ysf.wx_asked_cmd=0`), and the bench hears one data transmission (DT 1) from the
+radio's callsign and radio ID, with two data frames or more and no FICH failure. A node's answer isn't checked here.
 """
 import contextlib
 import os
@@ -49,7 +74,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import as_int, skip
+from rfoundry_hil import as_int, counter_deltas, scan_calls, skip, speech_file
 from hil_config import rig
 
 AIR_FIT_RX, AIR_FIT_TX = 0x1, 0x2
@@ -70,6 +95,14 @@ RX_LATE = 10                # voice frames of the call's start a receiver may mi
 POS = (33.7490, -84.3880)   # the bench caller's position (a test value)
 POS_TOL = 1e-4              # degrees: the position message carries 1e-7 degree less its own rounding (ysf-app.md 3)
 TX_KINDS = {"dn": 2, "vw": 3}   # what PTT sends -> its DT
+DT_DATA = 1                 # FICH DT: data at full rate, a room command (ysf.md 9.1)
+SPEECH_FRAMES = 70          # voice frames of the recording a call carries: as RX_POS_FRAMES, the most FSK4_HEX_MAX holds
+PEAK_MIN = 1000             # decoded speech peaks at thousands (test_dmr_voice.py)
+FIFO_GAPS_MAX = 2           # silent chunks (4 ms each) the speaker FIFO may get in a call: none expected once primed
+SCAN_CALLS = 4              # keyings the bench sends while the scan comes round to the YSF channel (a zone scan: more,
+                            # rfoundry_hil.scan_calls)
+SCAN_KEY_S = 8.0            # each repeats the call this long: a round of a 16-channel zone with two probes takes 5-6 s
+ROOM_ASK_S = 3.0            # a room command's transmission (about 500 ms) and the end of the bench's recording
 
 
 def ysf_view(radio):
@@ -145,15 +178,19 @@ STORED_TX_DGID = 17
 STORED_RX_DGID = 42
 
 
-def make_ysf(img, number):
-    """Channel number of img made a stored YSF channel, receive only: the stand-in record, then its tag"""
+def make_ysf(img, number, tx_hz=None):
+    """Channel number of img made a stored YSF channel: the stand-in record, then its tag. Receive only on the
+    record's frequencies, or with tx_hz a simplex channel there that transmits"""
     import cps_client
-    from test_p25 import area_with, name_check
+    from test_p25 import area_with, bcd_hz, name_check
     from test_nxdn import new_area
     _, a = cps_client.channel_addr(number)
     img[a + 0x18] = 1                   # DMR
     img[a + 0x33] |= 0x04               # receive only: the stand-in, whatever the tag allows
-    tag = bytes([KIND_YSF, 0xFF]) + name_check(img[a:a + 16]).to_bytes(2, "little") + bytes([0])
+    if tx_hz is not None:
+        img[a + 0x10:a + 0x14] = img[a + 0x14:a + 0x18] = bcd_hz(tx_hz)
+    tag = bytes([KIND_YSF, 0xFF]) + name_check(img[a:a + 16]).to_bytes(2, "little") \
+        + bytes([0x01 if tx_hz is not None else 0])     # flag bit 0: transmit allowed
     lo, hi = cps_client.SETTINGS_AREA
     area = img[lo:hi]
     if cps_client.area_state(area) != "valid":
@@ -221,20 +258,9 @@ def ysf_decode(job, done=None):
 @pytest.mark.parametrize("kind", list(TX_KINDS))
 def test_ysf_tx_off_air(radio, sdr_bench, pytestconfig, kind):
     lines, stats, v0, grew = tx_over(radio, sdr_bench, pytestconfig, vw=kind == "vw")
-    calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
-    assert sum(1 for x in lines if x["ev"] == "call_start") == 1, f"not one call: {calls}"
-    last = calls[-1]
-    assert last["src"] == v0.get("ysf.callsign") and last["src_id"] == v0.get("ysf.rid"), last
-    assert last["dgid"] == TEST_DGID and last["dt"] == TX_KINDS[kind], last
-    want = int(PTT_S * 1000 / FRAME_MS) - MISSING_FRAMES
-    assert stats["call"]["frames"] >= want, f"{stats['call']['frames']} frames, want {want} or more"
+    check_over(lines, stats, grew, v0.get("ysf.callsign"), v0.get("ysf.rid"), TEST_DGID, TX_KINDS[kind])
     if kind == "vw":
-        assert stats["vw_out"] > 0, "no VW voice frames handed on"
         assert grew["vw_tx_encoded"] > 0 and grew["vw_tx_dropped"] == 0, grew
-    else:
-        assert stats["voice_out"] > 0, "no voice frames handed on"
-    assert stats["call"]["fich_fail"] <= MAX_FICH_FAIL, stats
-    assert grew["tx_calls"] == 1 and grew["tx_underruns"] == 0, grew
 
 
 @pytest.mark.feature("ysf")
@@ -326,55 +352,86 @@ def tx_over(radio, sdr_bench, pytestconfig, vw, before=None):
         if before is not None:
             before()
         v0.update(radio.view(["ysf", "ysf_rx"]))
-        with sdr_bench.lease():
-            job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=BAUD, shape="rrc", sync=YSF_SYNC,
-                                          sync_len=SYNC_LEN, nominal_dev_hz=DEV_HZ)
-            time.sleep(0.5)
-            radio.ptt_for(PTT_S)
-            radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
-            done = job.wait(PTT_S + 20)
-        v1 = radio.view(["ysf", "ysf_rx"])
+        lines, stats, grew = key_off_air(radio, sdr_bench, mhz, v0, lambda: radio.ptt_for(PTT_S))
+    print(f"\nysf tx ({'VW' if vw else 'DN'}): radio {grew}; decoded {stats}")
+    return lines, stats, v0, grew
+
+
+def key_off_air(radio, sdr_bench, mhz, v0, key, listen_s=PTT_S):
+    """key() makes the radio transmit while the bench's 4FSK receiver slices mhz for listen_s and more. Returns
+    (ysftool's lines, its stats line, how much the radio's counters grew since the view v0)"""
+    with sdr_bench.lease():
+        job = sdr_bench.fsk4_rx_start(mhz, listen_s + 4, baud=BAUD, shape="rrc", sync=YSF_SYNC,
+                                      sync_len=SYNC_LEN, nominal_dev_hz=DEV_HZ)
+        time.sleep(0.5)
+        key()
+        radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
+        done = job.wait(listen_s + 20)
+    v1 = radio.view(["ysf", "ysf_rx"])
     grew = {k: (as_int(v1.get(f"ysf.{k}")) or 0) - (as_int(v0.get(f"ysf.{k}")) or 0)
             for k in ("tx_calls", "tx_underruns", "vw_tx_encoded", "vw_tx_dropped")}
     lines = ysf_decode(job, done)
     stats = next(x for x in lines if x["ev"] == "stats")
-    print(f"\nysf tx ({'VW' if vw else 'DN'}): radio {grew}; bench {done.get('summary')}; decoded {stats}")
-    return lines, stats, v0, grew
+    print(f"\nbench {done.get('summary')}")
+    return lines, stats, grew
+
+
+def check_over(lines, stats, grew, call, rid, dgid, dt):
+    """The pass criteria of a voice over decoded off air: one call from call (radio ID rid) to DG-ID dgid with DT dt,
+    about as many frames as the over is long, voice handed on, at most MAX_FICH_FAIL FICH failures, one call counted
+    and the air never dry"""
+    calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
+    assert sum(1 for x in lines if x["ev"] == "call_start") == 1, f"not one call: {calls}"
+    last = calls[-1]
+    assert last["src"] == call and last["src_id"] == rid, last
+    assert last["dgid"] == dgid and last["dt"] == dt, last
+    want = int(PTT_S * 1000 / FRAME_MS) - MISSING_FRAMES
+    assert stats["call"]["frames"] >= want, f"{stats['call']['frames']} frames, want {want} or more"
+    assert (stats["vw_out"] if dt == TX_KINDS["vw"] else stats["voice_out"]) > 0, "no voice frames handed on"
+    assert stats["call"]["fich_fail"] <= MAX_FICH_FAIL, stats
+    assert grew["tx_calls"] == 1 and grew["tx_underruns"] == 0, grew
 
 
 # --- Receive, from the bench ---
 
 RX_KINDS = {"dn": ("dn", None), "vw": ("vw", None), "vd1": ("vd1", None), "dn_pos": ("dn", POS)}    # kind, position
+RX_KEYS = ("rx_calls", "frames", "voice", "voice_held", "fich_fail", "csd_fail", "dch_fail", "fec_bits", "vch_fixed",
+           "vw", "vw_bits", "vw_bad", "vw_frames", "vw_concealed", "vd1", "vd1_bits", "vd1_bad", "voice_switches",
+           "voice_waits")
 
 
-@pytest.mark.feature("ysf")
-@pytest.mark.rf
-@pytest.mark.bench_service
-@pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
-@pytest.mark.parametrize("variant", list(RX_KINDS))
-def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
+def bench_call(tmp, call, kind, frames, dgid, pos=None, voice_file=None):
+    """One call ysftool.py gen writes (from call to dgid: frames voice frames of kind, pos its position, voice_file
+    its DN speech) as the bench's 4FSK symbols: (the hex, the symbol count)"""
     import ysftool
-    kind, pos = RX_KINDS[variant]
-    frames = RX_POS_FRAMES if pos else RX_VOICE_FRAMES
+    path = os.path.join(tmp, "call.dibits")
+    try:
+        ysftool.gen(path, call, dgid, frames, kind, pos, voice_file)
+    except SystemExit as e:
+        pytest.fail(f"ysftool: {e}")
+    with open(path, "rb") as f:
+        data = f.read()
+    n = len(data) * 4
+    assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
+    return data.hex(), n
+
+
+def rx_call(radio, sdr_bench, pytestconfig, call, kind, frames, pos=None, voice_file=None, before=None):
+    """The VFO on --ysf-mhz in YSF hearing every DG-ID while the bench plays one call (bench_call's, to TEST_DGID).
+    before(), when given, runs once YSF runs, ahead of the call. Returns (the view before, after, the last view while
+    the call was heard (ysf.rx), the YSF counters' growth)"""
     mhz = rig(pytestconfig, "ysf-mhz")
-    call = rig(pytestconfig, "callsign").upper()
     hz = round(mhz * 1e6)
     v = ysf_view(radio)
     if (as_int(v.get("ysf.fit")) or 0) & AIR_FIT_RX == 0:
         skip("no_hw", "the radio's air interface can't receive YSF")
     with ysf_on_vfo(radio, v, hz, 0, 0) as v0:
+        if before is not None:
+            before()
+            v0 = radio.view(["core", "ysf", "ysf_rx"])     # before() may reset the counters
         with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
-            path = os.path.join(tmp, "call.dibits")
-            try:
-                ysftool.gen(path, call, TEST_DGID, frames, kind, pos)
-            except SystemExit as e:
-                pytest.fail(f"ysftool: {e}")
-            with open(path, "rb") as f:
-                data = f.read()
-            n = len(data) * 4
-            assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
-            tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / BAUD + 2, symbols=n, hex=data.hex(), shape="rrc",
+            data, n = bench_call(tmp, call, kind, frames, TEST_DGID, pos, voice_file)
+            tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / BAUD + 2, symbols=n, hex=data, shape="rrc",
                                     baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064)
             # The call's flags (played, VW) and the caller's position show while it is heard only: the last view
             # during the call that has it. The ysf section alone holds them, so each poll is one quick request
@@ -388,10 +445,21 @@ def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
             tx.wait(n / BAUD + 30)
         time.sleep(0.6)
         v1 = radio.view(["core", "ysf", "ysf_rx"])
-    keys = ("rx_calls", "frames", "voice", "voice_held", "fich_fail", "csd_fail", "dch_fail", "fec_bits", "vch_fixed",
-            "vw", "vw_bits", "vw_bad", "vw_frames", "vw_concealed", "vd1", "vd1_bits", "vd1_bad", "voice_switches",
-            "voice_waits")
-    d = {k: (as_int(v1.get("ysf." + k)) or 0) - (as_int(v0.get("ysf." + k)) or 0) for k in keys}
+    d = {k: (as_int(v1.get("ysf." + k)) or 0) - (as_int(v0.get("ysf." + k)) or 0) for k in RX_KEYS}
+    return v0, v1, heard, d
+
+
+@pytest.mark.feature("ysf")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+@pytest.mark.parametrize("variant", list(RX_KINDS))
+def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
+    kind, pos = RX_KINDS[variant]
+    frames = RX_POS_FRAMES if pos else RX_VOICE_FRAMES
+    call = rig(pytestconfig, "callsign").upper()
+    v0, v1, heard, d = rx_call(radio, sdr_bench, pytestconfig, call, kind, frames, pos)
     print(f"\nysf {variant} from the bench: " + ", ".join(f"{k} +{x}" for k, x in d.items() if x) +
           f"; src {v1.get('ysf.src')} dgid {v1.get('ysf.dgid')}; during the call: played {heard.get('ysf.played')} "
           f"rx_vw {heard.get('ysf.rx_vw')} not_dn {heard.get('ysf.not_dn')} gps {heard.get('ysf.gps')} "
@@ -421,3 +489,246 @@ def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
         assert heard.get("ysf.gps") == "1", "no position shown for the caller"
         lat, lon = float(heard["ysf.gps_lat"]), float(heard["ysf.gps_lon"])
         assert abs(lat - pos[0]) < POS_TOL and abs(lon - pos[1]) < POS_TOL, f"position {lat} {lon}, sent {pos}"
+
+
+# --- A stored channel that transmits, PTT refused without the codec ---
+
+@pytest.mark.feature("ysf")
+@pytest.mark.radio_tx
+@pytest.mark.codeplug_write
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+def test_ysf_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
+    mhz = rig(pytestconfig, "ysf-mhz")
+    hz = round(mhz * 1e6)
+    v = ysf_view(radio)
+    if "YSF" not in radio.features():
+        skip("not_built", "YSF isn't in the radio's feature list")
+    if (as_int(v.get("ysf.fit")) or 0) & AIR_FIT_TX == 0:
+        skip("no_hw", "the radio's air interface can't transmit YSF")
+    if not v.get("ysf.callsign"):
+        skip("state", "the radio has no YSF callsign: PTT is refused (ysf.md 5.2)")
+    if not sdr_bench.can_fsk4_rx():
+        skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
+    import cps_client
+    from test_cps import codeplug_edited, read_backup, stored_channel
+    regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
+    probe, _ = read_backup(radio, backup_dir, "ysftxprobe", regions)
+    lo, hi = cps_client.SETTINGS_AREA
+    if cps_client.area_state(probe[lo:hi]) != "valid":
+        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
+    with codeplug_edited(radio, backup_dir, lambda img: make_ysf(img, number, hz), "ysftx", regions):
+        v0 = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_YSF) and x.get("ysf.on") == "1", 5.0,
+                            sections=("core", "channel", "ysf", "ysf_rx"), what="the stored YSF channel running")
+        assert v0.get("mode") == "ysf" and v0.get("ysf.run.tx_dgid") == str(STORED_TX_DGID), v0
+        assert v0.get("rx_hz") == str(hz) and v0.get("tx_hz") == str(hz), \
+            f"the channel is on {v0.get('rx_hz')} / {v0.get('tx_hz')}, not {hz}"
+        assert v0.get("tx_deny") in (None, "none"), f"PTT refused on the channel: {v0.get('tx_deny')}"
+        radio.lowest_power()
+        lines, stats, grew = key_off_air(radio, sdr_bench, mhz, v0, lambda: radio.ptt_for(PTT_S))
+    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("ysf.on") != "1", 5.0,
+                   sections=("core", "channel", "ysf"), what="the channel back as it was, YSF stopped")
+    print(f"\nysf stored channel tx: radio {grew}; decoded {stats}")
+    dt = TX_KINDS["vw" if v0.get("ysf.run.tx_vw") == "1" else "dn"]
+    check_over(lines, stats, grew, v0.get("ysf.callsign"), v0.get("ysf.rid"), STORED_TX_DGID, dt)
+
+
+@pytest.mark.feature("ysf")
+@pytest.mark.radio_tx
+def test_ysf_tx_refused_no_codec(radio, pytestconfig):
+    mhz = rig(pytestconfig, "ysf-mhz")
+    hz = round(mhz * 1e6)
+    v = ysf_view(radio)
+    if radio.view(["dmr"]).get("dmr.codec") == "1":
+        skip("not_built", "built with the DMR voice codec: DN's PTT transmits (test_ysf_tx_off_air)")
+    if not v.get("ysf.callsign"):
+        skip("state", "the radio has no YSF callsign: PTT is refused for that first (ysf.md 5.2)")
+    with ysf_on_vfo(radio, v, hz, TEST_DGID, 0, vw=False) as v0:
+        # A regression would key: only on the run's YSF frequency, at the lowest power
+        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        radio.lowest_power()
+        calls0 = as_int(v0.get("ysf.tx_calls")) or 0
+        deny = None
+        L = radio.link
+        L.ptt(True, 3000)
+        try:
+            end = time.monotonic() + 2.0
+            while time.monotonic() < end:
+                c = radio.core()
+                assert str(c.get("state", "")).lower() != "tx", "PTT keyed DN without the DMR voice codec"
+                deny = c.get("tx_deny") or deny
+                time.sleep(0.1)
+        finally:
+            L.ptt(False)
+        assert deny == "no_codec", f"tx_deny {deny!r}, not no_codec"
+        assert (as_int(radio.view(["ysf"]).get("ysf.tx_calls")) or 0) == calls0, "a YSF call was counted"
+
+
+# --- Speech from the bench, a scan that stops on YSF ---
+
+@pytest.mark.feature("ysf")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+def test_ysf_rx_speech(radio, sdr_bench, pytestconfig):
+    ambe = speech_file(pytestconfig, "--ambe", 9)
+    if radio.view(["dmr"]).get("dmr.codec") != "1":
+        skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): voice can't play")
+    frames = min(SPEECH_FRAMES, os.path.getsize(ambe) // 9)
+    call = rig(pytestconfig, "callsign").upper()
+    keys = ["voice.rx_in", "voice.rx_frames", "voice.rx_concealed", "voice.rx_silence", "voice.rx_lost",
+            "voice.rx_overflows", "voice.rx_bad", "voice.rx_underruns"]
+    got = {}
+
+    def before():
+        radio.reset_counters()
+        got["before"] = radio.counters()[1]
+        got["audio"] = radio.view(["audio"])
+
+    v0, v1, heard, d = rx_call(radio, sdr_bench, pytestconfig, call, "dn", frames, voice_file=ambe, before=before)
+    time.sleep(1.5)                     # playback drains
+    vp = counter_deltas(got["before"], radio.counters()[1], keys)
+    stats = radio.view(["dmr_stats"])
+    print(f"\nysf speech: sent {frames} voice frames; ysf {', '.join(f'{k} +{x}' for k, x in d.items() if x)}; "
+          f"voice path: {vp}; peak {stats.get('voice.rx_peak')}, bit errors {stats.get('voice.rx_bit_errors')}")
+    assert d["rx_calls"] == 1, f"{d['rx_calls']} calls received, sent one"
+    assert heard.get("ysf.played") == "1", "the call wasn't played"
+    assert d["voice"] >= frames - RX_LATE, f"{d['voice']} DN voice frames, sent {frames}"
+    assert d["fich_fail"] <= MAX_FICH_FAIL and d["dch_fail"] == 0, d
+    if radio.view(["dmr"]).get("dmr.modem_voice") == "1":
+        # The modem plays the voice itself (radio_air_voice_modem): the frames go to it, past the voice path's
+        # counters and its peak
+        print("modem voice: the voice path's counters don't see the call")
+        return
+    assert frames - RX_LATE <= vp["voice.rx_in"] <= frames, f"frames into the voice layer {vp['voice.rx_in']} of {frames}: {vp}"
+    assert vp["voice.rx_frames"] >= vp["voice.rx_in"] - 3, f"frames played {vp['voice.rx_frames']}: {vp}"
+    for k in ("voice.rx_silence", "voice.rx_bad", "voice.rx_lost", "voice.rx_overflows"):
+        assert vp[k] == 0, f"{k} = {vp[k]}: {vp}"
+    peak = stats.get("voice.rx_peak")
+    assert peak is not None and int(peak) >= PEAK_MIN, \
+        f"decoded speech peaks at {peak} (silent output: wrong bits into the decoder?): {vp}"
+    # A board whose chip keeps I2S off the speaker in the FM copy plays through its prompt FIFO (gotchas.md 1.14): every
+    # block of the call goes there, with no gaps after the first block and none refused
+    a0, a1 = got["audio"], radio.view(["audio"])
+    fifo = {k: (as_int(a1.get(f"audio.fifo_{k}")) or 0) - (as_int(a0.get(f"audio.fifo_{k}")) or 0)
+            for k in ("chunks", "gaps", "full")}
+    print(f"speaker FIFO: {fifo}" if fifo["chunks"] else "speaker FIFO: not used on this radio")
+    if fifo["chunks"]:
+        assert fifo["chunks"] >= vp["voice.rx_frames"] * 5 * 9 // 10, f"FIFO chunks for {vp['voice.rx_frames']} frames: {fifo}"
+        assert fifo["gaps"] <= FIFO_GAPS_MAX and fifo["full"] == 0, f"speaker FIFO: {fifo}"
+
+
+@pytest.mark.feature("ysf")
+@pytest.mark.feature("scan")
+@pytest.mark.needs_switch("YSF")    # "scan" is required on a radio without YSF: its skip there is excused
+@pytest.mark.rf
+@pytest.mark.codeplug_write
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.parametrize("kind", ["zone", "dual"])
+def test_ysf_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
+    import cps_client
+    from test_cps import codeplug_edited, read_backup, stored_channel
+    mhz = rig(pytestconfig, "ysf-mhz")
+    call = rig(pytestconfig, "callsign").upper()
+    v = ysf_view(radio)
+    if "YSF" not in radio.features():
+        skip("not_built", "YSF isn't in the radio's feature list")
+    if (as_int(v.get("ysf.fit")) or 0) & AIR_FIT_RX == 0:
+        skip("no_hw", "the radio's air interface can't receive YSF")
+    if as_int(radio.link.view(["features"]).get("scan.built"), 0) != 1:
+        skip("not_built", "built without CONFIG_SCAN")
+    regions = cps_client.REGIONS["radio"]
+    probe, _ = read_backup(radio, backup_dir, "ysfscan", regions)
+    lo, hi = cps_client.SETTINGS_AREA
+    if cps_client.area_state(probe[lo:hi]) != "valid":
+        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
+    core = radio.core()
+    if as_int(core.get("zone_size"), 0) < 2:
+        skip("state", "the current zone needs two channels or more to scan")
+    held = None
+    calls = 0
+    with codeplug_edited(radio, backup_dir, lambda img: make_ysf(img, number, round(mhz * 1e6)), "ysfscan", regions):
+        radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_YSF) and x.get("ysf.on") == "1", 5.0,
+                       sections=("core", "channel", "ysf"), what="the stored YSF channel running")
+        if kind == "dual":
+            radio.link.scan("dual", (as_int(core.get("zone_pos"), 0) + 1) % as_int(core.get("zone_size"), 1))
+        else:
+            radio.link.scan("zone")
+        # a second receiver (dual.both) takes the other channel and the main one stays here: no hold phase, the call
+        # playing on this channel is the stop
+        calls0 = as_int(radio.link.view(["ysf"]).get("ysf.rx_calls"), 0)
+        try:
+            radio.wait_for(lambda x: x.get("scan") == kind, 1.0, sections=("features",), what=f"scan={kind}")
+            with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
+                # To the channel's receive DG-ID: a call it filters out would never stop the scan
+                data, n = bench_call(tmp, call, "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
+                # The call repeats for a zone round or more (a stop mid-call takes it as a late entry), inside the
+                # board's key-up
+                key_s = min(SCAN_KEY_S, sdr_bench.max_key_s(SCAN_KEY_S + 2) - 2)
+                reps = max(1, int(key_s * BAUD / n))
+                calls = scan_calls(kind, as_int(core.get("zone_size"), 0), SCAN_CALLS)
+                for _ in range(calls):
+                    tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=reps * n / BAUD + 1, symbols=n, hex=data,
+                                            shape="rrc", baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064, repeat=reps)
+                    while held is None and not tx.req.done.is_set():
+                        x = radio.link.view(["core", "features", "ysf"])
+                        both = x.get("dual.both") == "1"
+                        stop = x.get("scan_phase") == "hold" or (both and (x.get("ysf.rx") == "1" or
+                                                                    as_int(x.get("ysf.rx_calls"), 0) > calls0))
+                        if stop and x.get("channel_number") == str(number):
+                            held = x
+                    tx.wait(reps * n / BAUD + 30)
+                    if held is not None:
+                        break
+        finally:
+            radio.link.scan("cancel")
+            radio.wait_for(lambda x: x.get("scan") == "off", 3.0, sections=("features",), what="scan off")
+    assert held is not None, f"the {kind} scan never held on channel {number} in {calls} keyings"
+    print(f"\n{kind} scan held on channel {number}: {held.get('ysf.src')} DG-ID {held.get('ysf.dgid')}")
+
+
+# --- A room command (Rooms page, ysf.md 9) ---
+
+@pytest.mark.feature("ysf")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO")
+def test_ysf_room_command_tx(radio, sdr_bench, pytestconfig):
+    mhz = rig(pytestconfig, "ysf-mhz")
+    hz = round(mhz * 1e6)
+    v = ysf_view(radio)
+    if (as_int(v.get("ysf.fit")) or 0) & AIR_FIT_TX == 0:
+        skip("no_hw", "the radio's air interface can't transmit YSF")
+    if not v.get("ysf.callsign"):
+        skip("state", "the radio has no YSF callsign: a room command is refused (ysf.md 9)")
+    if not sdr_bench.can_fsk4_rx():
+        skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
+    L = radio.link
+    with ysf_on_vfo(radio, v, hz, 0, 0) as v0:
+        assert v0.get("tx_hz") == str(hz), f"the VFO transmits on {v0.get('tx_hz')}, not {hz}"
+        radio.lowest_power()
+        # Home's # opens Rooms on a YSF channel (user manual, Rooms); its first row, Refresh, asks the node where it is
+        L.key("hash")
+        try:
+            radio.wait_for(lambda x: x.get("ui.screen") == "rooms", 3.0, sections=("link",), what="the Rooms page")
+            w0 = radio.view(["ysf", "ysf_rx", "ysf_rooms"])
+            lines, stats, grew = key_off_air(radio, sdr_bench, mhz, w0, lambda: L.key("ok"), listen_s=ROOM_ASK_S)
+            w1 = radio.view(["ysf_rooms"])
+        finally:
+            radio.go_home()
+    asked = (as_int(w1.get("ysf.wx_asked")) or 0) - (as_int(w0.get("ysf.wx_asked")) or 0)
+    calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
+    print(f"\nysf room command: asked +{asked}, command {w1.get('ysf.wx_asked_cmd')}; radio {grew}; decoded {stats}; "
+          f"{calls[-1:]}")
+    assert asked == 1 and w1.get("ysf.wx_asked_cmd") == "0", f"the radio asked {asked} (command {w1.get('ysf.wx_asked_cmd')})"
+    assert sum(1 for x in lines if x["ev"] == "call_start") == 1, f"not one transmission: {calls}"
+    last = calls[-1]
+    assert last["dt"] == DT_DATA, f"DT {last['dt']}: not data at full rate"
+    assert last["src"] == v0.get("ysf.callsign") and last["src_id"] == v0.get("ysf.rid"), last
+    # A header, FN 0 and FN 1 at least (ysf.md 9.1): the decoder counts the data frames it took
+    assert stats["call"]["data_frames"] >= 2 and stats["call"]["fich_fail"] == 0, stats
