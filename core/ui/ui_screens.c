@@ -742,9 +742,7 @@ static const char *key_names(const char *text, char *out, size_t cap, bool hint)
 // takes a second line above it, so it is never shortened
 void ui_draw_hint(const char *text, bool toast)
 {
-#if CONFIG_VOLUME_BAR
 	ui_hint_draws++;
-#endif
 	// The key names go into each alternate once it is picked, in buffers this function has anyway: no static (RAM is
 	// tight on some radios) and no more stack (the UI task's deepest chain runs through here, docs/dev/stack-check.md)
 	const ui_layout_t *L = &ui_layout;
@@ -3067,11 +3065,9 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 		gfx_hline(0, top + ph + gap / 2, w, ui_col.line);
 		dual_pane(v, s, 1, top + ph + gap, ph, pad, ft);
 		int ay = top + 2 * ph + gap + 2, bottom = L->hint_y;
-#if CONFIG_VOLUME_BAR
 		// The two volume bars on the bottom reach above the hint row: a line less, not a line cut
 		if (RFOUNDRY_VOLUME_B && s->volbar_b >= 0 && ui_volume_bars_y() < bottom)
 			bottom = ui_volume_bars_y();
-#endif
 		dual_activity(v, s, ay, ft->act ? (bottom - ay) / sm->h : 0);
 	}
 	ui_draw_banner(s);
@@ -3573,7 +3569,6 @@ static void volume_segments(int x, int y, int w, int h, int step)
 	}
 }
 
-#if CONFIG_VOLUME_BAR
 int ui_volume_bars_y(void)
 {
 	return gfx_height() - 2 * (ui_layout.tiny->h + 1);
@@ -3616,7 +3611,6 @@ __attribute__((noinline)) void ui_draw_volume_bar(const ui_state_t *s, bool top)
 		volume_segments(lw + 6, y + 1, w - lw - nw - 12, f->h - 2, step);
 	}
 }
-#endif
 
 // The volume screen: the step as a number (a word at 0) over a bar of RADIO_VOLUME_MAX segments.
 // Large type, no scale to read

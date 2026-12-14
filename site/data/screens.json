@@ -866,34 +866,26 @@
   },
   "volume_bar": {
    "group": "home",
-   "needs": [
-    "VOLUME_BAR"
-   ]
+   "needs": []
   },
   "volume_bar_call": {
    "group": "calls",
    "needs": [
-    "VOLUME_BAR",
     "DMR"
    ]
   },
   "volume_bar_quick": {
    "group": "home",
-   "needs": [
-    "VOLUME_BAR"
-   ]
+   "needs": []
   },
   "volume_bar_ab": {
    "group": "home",
-   "needs": [
-    "VOLUME_BAR"
-   ],
+   "needs": [],
    "knobs": 2
   },
   "volume_bar_ab_dual": {
    "group": "home",
    "needs": [
-    "VOLUME_BAR",
     "DUAL_WATCH"
    ],
    "knobs": 2

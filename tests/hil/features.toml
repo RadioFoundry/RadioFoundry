@@ -208,7 +208,6 @@ switch = "CONTACT_EDIT"
 spec = "docs/spec/ui.md"
 
 [feature.volume_bar]
-switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
 [feature.talkaround]

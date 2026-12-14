@@ -208,8 +208,6 @@
  "feature.ZONE_EDIT.help": "区域列表中的区域编辑器：添加、移动、复制到此处、移除信道；重命名、复制、删除区域（docs/spec/ui.md 2.2）：配合信道编辑器",
  "feature.CONTACT_EDIT.title": "联系人编辑器：从查找或呼叫操作新建联系人（名称、ID、类型、时隙）",
  "feature.CONTACT_EDIT.help": "联系人编辑器：从查找、呼叫操作或手动输入的号码新建联系人，设置名称、ID、类型和时隙（docs/spec/ui.md 2.4）：配合信道编辑器（其文本输入）和 DMR",
- "feature.VOLUME_BAR.title": "旋钮转动时屏幕上的音量条",
- "feature.VOLUME_BAR.help": "MCU 读取的旋钮转动时覆在屏幕上的音量条（docs/spec/radio-features.md 4.2）",
  "feature.P25.title": "P25 Phase 1 常规：空中接口、引擎、P25 信道模式与全速率语音解码",
  "feature.P25.help": "P25 Phase 1 常规（core/p25，docs/spec/p25.md）：一个开关涵盖 P25 所需的一切。它带来空中接口（core/air：成帧器、软调制解调器、共享 FEC，以及 board.air 后面的板级提供者）、引擎和 P25 信道模式、全速率语音解码器及其所在的 MBE 核心（core/mbe）。没有空中接口提供者（board.air）的板子在 BOARD_NOT_WRITTEN 中列出。需要 DMR：其通话组是电台频率的联系人和接收组列表",
  "feature.P25_TRUNK.title": "P25 集群系统：系统信道的编解码器",

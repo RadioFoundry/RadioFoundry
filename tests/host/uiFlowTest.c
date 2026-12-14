@@ -2254,7 +2254,6 @@ static void dark_key_checks(void)
 // power-up, for an unchanged level, a radio without a knob or the debug link taking over. A radio that only reads the
 // knob's position ("knobpos") shows it too. EP and BVA cases, then a seeded property run: the bar shows exactly when the
 // knob's level changed in the last 3 s, at that level
-#if CONFIG_VOLUME_BAR
 static bool vol_run(const sim_geom_t *g, const char *script, const char *expect, char *err, size_t len)
 {
 	char buf[600];
@@ -2365,7 +2364,6 @@ static void volume_bar_checks(void)
 		}
 	}
 }
-#endif
 
 // A page's title is centered on every display class. Where it shares the status strip (displays under UI_TALL_PX)
 // the battery gives way to it; on tall displays the strip above the title row keeps the battery
@@ -2614,9 +2612,7 @@ int main(void)
 	fm_duplex_home_checks();
 	no_battery_checks();
 	dark_key_checks();
-#if CONFIG_VOLUME_BAR
 	volume_bar_checks();
-#endif
 	title_row_checks();
 #if CONFIG_UI_COLOR
 	night_checks();
