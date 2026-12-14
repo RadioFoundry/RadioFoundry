@@ -375,7 +375,7 @@ md9600_rf_err_t md9600_rf_tx_tune(md9600_rf_t *rf, uint32_t hz, uint8_t power, b
 	rf->apc = apc;
 	rf->apc_floor = o->apc_floor != NULL ? o->apc_floor(o->ctx, hz, apc) : 0u;
 	if (rf->apc_floor >= apc) {
-		rf->apc_floor = 0;	// a level under the floor (none in the table): ramp from 0 as before
+		rf->apc_floor = 0;	// a drive under the floor (a tx_drive override, never a level): ramp from 0
 	}
 	rf->lo_hz = p.lo_hz;
 	rf->band = b;

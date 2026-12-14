@@ -24,9 +24,10 @@ static const uint16_t low_part[2][MD9600_LOW_LEVELS] = {
 // so they stay apart and in order on a radio whose lowest row is low. The floor only bounds them from below (the
 // power loop loses control under it); the drives themselves are parts of the radio's own row (radio/pa_level.h)
 #define LOW_FLOOR_STEP	16u
-// The floor is a part of the lowest row, per mille, as the turn-on moves with the PA as the rows do: just above the
-// highest turn-on seen, UHF 0.44 of the row (400-480 MHz), VHF 0.79 (137-174 MHz). A fixed drive can't follow it
-static const uint16_t floor_part[2] = { [MD9600_UHF] = 450, [MD9600_VHF] = 800 };
+// The floor is a part of the lowest row, per mille, as the turn-on moves with the PA as the rows do: 5 % over the
+// highest turn-on seen, UHF 0.44 of the row (400-480 MHz), VHF 0.79 (137-174 MHz), for the spread between radios.
+// A fixed drive can't follow it
+static const uint16_t floor_part[2] = { [MD9600_UHF] = 470, [MD9600_VHF] = 830 };
 
 static uint16_t floor_of_row(uint8_t b, uint16_t row0)
 {
