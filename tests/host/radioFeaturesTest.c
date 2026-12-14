@@ -2412,6 +2412,22 @@ static void test_dual_hop_quiet(void)
 	}
 }
 
+// Digital monitor belongs to one side. Stopping while listening to A must not turn it on for B.
+static void test_dual_stop_monitor(void)
+{
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 5 };
+	start();
+	all_dmr();
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	dual(a, b, 1);
+	CHECK(wait_on(b, 1000) && !sm.view.dmr.hear_all);
+	CHECK(wait_on(a, 1000) && sm.view.dmr.hear_all);
+	dual_stop();
+	CHECK(sm.view.scan == SCAN_OFF && on_ref(b));
+	CHECK(!sm.view.dmr.hear_all_latch && !sm.view.dmr.hear_all);
+}
+
 static void test_dual_watch(void)
 {
 	start();
@@ -5700,6 +5716,7 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_dual_hop_quiet();
 	test_dual_wait();
+	test_dual_stop_monitor();
 	test_dual_requests();
 	test_dual_rx2();
 	test_dual_rx2_sense();
