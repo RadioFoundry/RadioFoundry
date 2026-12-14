@@ -1479,7 +1479,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		s.pcm_heard_ms = now_ms;
 		s.pcm_timed = true;
 		s.pcm_stall_run = 0;
-		sct_health_answer(&s.health, false, now_ms);
+		sct_health_answer(&s.health, s.health.fault == SCT_FAULT_STREAM, now_ms);
 		return;
 	}
 	while (sct_fields_next(&it, &id, &d, &n, &ack)) {
@@ -2133,8 +2133,8 @@ static void pcm_watch(void)
 	if (s.pcm_stall_run < 0xFFu)
 		s.pcm_stall_run++;
 	if (s.pcm_stall_run >= SCT_HEALTH_MISSES) {
-		// Left to the restart: a setup's ack would end the fault and the next stall raise it again
-		sct_health_fail(&s.health, SCT_FAULT_SILENT, s.now);
+		// Left to the restart: only the stream or a restart ends this fault, not a setup's or a codec write's ack
+		sct_health_fail(&s.health, SCT_FAULT_STREAM, s.now);
 		return;
 	}
 	pcm_setup();

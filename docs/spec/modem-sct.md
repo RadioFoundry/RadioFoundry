@@ -404,7 +404,7 @@ DMR start ends the stream first. A board gives the data memory word of the chip'
 | Release | `pcm_tx(false)`: the board's `codec_rec_end` writes |
 | End | control: `MEMORY_RW` of `pcm_ctl` to 0; DMR: `WORK_MODE` 00 00 00; during a transmission, then `codec_rec_end` |
 | Chip restart | the switch clears: the driver sends Begin again, after `codec_rec` during a transmission |
-| Stall | no microphone block or speaker request for 200 ms (`PCM_STALL_MS`): the driver sends Begin again and counts `pcm_stalls` and a miss (section 11). The third stall in a row is a silent fault, even when the chip acks Begin: the driver then sends nothing more and leaves the stream to the restart |
+| Stall | no microphone block or speaker request for 200 ms (`PCM_STALL_MS`): the driver sends Begin again and counts `pcm_stalls` and a miss (section 11). The third stall in a row is a stream fault: the driver then sends nothing more and leaves the stream to the restart |
 
 In this work mode the codec's outputs carry more than the MCU's speaker blocks. Where those outputs also feed the RF
 chip's modulation, the room's sound went out with a transmission at about three times the normal deviation while the
@@ -533,7 +533,8 @@ the board restarts the chip when they stop.
 | Any packet from the chip (an ack, a field answer) | Ends a silent fault; resets the miss count |
 | The DMR start answered | Ends any fault, a mode fault included |
 | A request unanswered in its time (a mode change, a drain, a field read) | One miss |
-| The PCM stream stalled (section 7.3) | One miss; the third stall in a row is a silent fault, whatever else the chip answers |
+| The PCM stream stalled (section 7.3) | One miss; the third stall in a row is a stream fault |
+| A microphone block or speaker request | Ends a stream fault; other answers don't, so only the stream or a restart ends it |
 | A request the board waited on outside DMR (analog mode, a codec write: `sct_dmr_board_answer`), answered or not | An answer or a miss as above: in analog mode the engine sends nothing |
 | 3 misses in a row (`SCT_HEALTH_MISSES`) | Silent fault |
 | The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll after the start) | Mode fault at once |

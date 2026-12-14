@@ -39,8 +39,8 @@ void sct_health_init(sct_health_t *h)
 void sct_health_answer(sct_health_t *h, bool mode, uint32_t now_ms)
 {
 	h->misses = 0;
-	if (h->fault == SCT_FAULT_NONE || (h->fault == SCT_FAULT_MODE && !mode)) {
-		return;		// a refused mode change ends only when a mode change is taken
+	if (h->fault == SCT_FAULT_NONE || ((h->fault == SCT_FAULT_MODE || h->fault == SCT_FAULT_STREAM) && !mode)) {
+		return;		// a refused mode change ends only when a mode change is taken, a stalled stream with the stream
 	}
 	if (h->restarted) {
 		h->recovers++;		// answered after a restart: that restart worked
@@ -93,7 +93,7 @@ void sct_health_tried(sct_health_t *h, bool booted, uint32_t now_ms)
 
 const char *sct_fault_name(uint8_t fault)
 {
-	static const char *const names[] = { "ok", "silent", "mode", "boot" };
+	static const char *const names[] = { "ok", "silent", "mode", "boot", "stream" };
 
 	return fault < sizeof(names) / sizeof(names[0]) ? names[fault] : "?";
 }

@@ -2984,7 +2984,7 @@ static void test_pcm_stall(void)
 	CHECK(!sct_dmr_restart_due(620));
 	sct_dmr_poll(820);
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_SILENT && sct_dmr_restart_due(820));
+	CHECK(sh.fault == SCT_FAULT_STREAM && sct_dmr_restart_due(820));
 	// Restarts that don't hold: the back-off reaches 5 s, the open stream's restarts come after SCT_HEALTH_SOON_MS
 	uint32_t t = 4000;
 	for (int k = 0; k < 2; k++) {
@@ -2997,7 +2997,7 @@ static void test_pcm_stall(void)
 		t += 1600;
 	}
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_SILENT && sh.tries == 2);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 2);
 	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS - 1) && sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS));
 	m->pcm_stop();	// no stream: the back-off's own wait
 	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS) && sct_dmr_restart_due(6200 + 5000));
@@ -3032,14 +3032,22 @@ static void test_pcm_stall(void)
 	nsent = 0;
 	sct_dmr_poll(3 * PCM_STALL_MS_TEST);
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_SILENT && sh.faults == 1 && nsent == 0 && sct_dmr_restart_due(3 * PCM_STALL_MS_TEST));
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && nsent == 0 && sct_dmr_restart_due(3 * PCM_STALL_MS_TEST));
 	sct_dmr_poll(4 * PCM_STALL_MS_TEST);	// no setup to ack: the fault stands until the restart
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_SILENT && sh.faults == 1 && nsent == 0);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && nsent == 0);
 	m->pcm_tx(true);
 	CHECK(!sct_dmr_restart_due(4 * PCM_STALL_MS_TEST));
 	m->pcm_tx(false);
 	CHECK(sct_dmr_restart_due(4 * PCM_STALL_MS_TEST));
+	// Other answers (a codec write, a field) don't end it, and stalls don't raise it again; the stream does
+	sct_dmr_board_answer(true, 4 * PCM_STALL_MS_TEST + 1);
+	sct_dmr_poll(5 * PCM_STALL_MS_TEST);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && sct_dmr_restart_due(5 * PCM_STALL_MS_TEST));
+	mic_run(300, 5 * PCM_STALL_MS_TEST + 1);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE);
 	m->pcm_stop();
 }
 

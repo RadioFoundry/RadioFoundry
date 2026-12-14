@@ -25,6 +25,7 @@ typedef enum {
 	SCT_FAULT_SILENT,	// SCT_HEALTH_MISSES requests in a row unanswered
 	SCT_FAULT_MODE,		// a mode change (the DMR start, analog) not taken
 	SCT_FAULT_BOOT,		// the last restart's boot failed
+	SCT_FAULT_STREAM,	// the PCM stream stalled SCT_HEALTH_MISSES times in a row: other answers don't end it
 } sct_fault_t;
 
 typedef struct {
@@ -57,7 +58,7 @@ bool sct_health_due_soon(const sct_health_t *h, uint32_t now_ms);
 // The board restarted the chip: booted says whether its boot went through. The fault stays until the chip answers
 // (sct_health_answer); a failed boot is a fault of its own. A restart that ends a fault counts in recovers
 void sct_health_tried(sct_health_t *h, bool booted, uint32_t now_ms);
-// The name of a fault for the debug link: "ok", "silent", "mode", "boot"
+// The name of a fault for the debug link: "ok", "silent", "mode", "boot", "stream"
 const char *sct_fault_name(uint8_t fault);
 
 #endif
