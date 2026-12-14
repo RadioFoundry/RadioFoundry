@@ -241,6 +241,7 @@ static void s_end(void *ctx) { (void)ctx; got.ends++; }
 static const nxdn_call_sink_t sink = { s_start, s_update, s_voice, s_end };
 
 static uint8_t voice[64][NXDN_EHR_BYTES];
+static uint16_t scramble_key;	// the calls made and heard: 0 clear
 
 // A call of nvoice voice frames: its symbols to tx_air
 static void make_call(const nxdn_vcall_t *v, uint8_t ran, bool rate9600, uint16_t nvoice)
@@ -251,6 +252,7 @@ static void make_call(const nxdn_vcall_t *v, uint8_t ran, bool rate9600, uint16_
 	bool ended = false;
 
 	nxdn_call_tx_begin(&t, v, ran, NXDN_DIR_INBOUND, rate9600);
+	t.scramble_key = scramble_key;
 	while (!nxdn_call_tx_done(&t)) {
 		uint16_t first, n = nxdn_call_tx_ready(&t, &first);
 
@@ -289,6 +291,7 @@ static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t f
 
 	memset(&got, 0, sizeof got);
 	nxdn_call_rx_init(&c, ran, &sink, NULL);
+	c.scramble_key = scramble_key;
 	air_framer_init(&fr, mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
 	for (uint32_t at = from; at < tx_n; at += 48) {
 		uint8_t hard[12] = { 0 };
@@ -462,6 +465,64 @@ static void testCalls(void)
 	      "9600: starts %u voice %u facch fails %u", got.starts, got.voice, st.facch_fail);
 }
 
+// tx_air[at..at+n): one bit of each symbol flipped (a 4FSK symbol error to the next level)
+static void flip_syms(uint32_t at, uint16_t n, uint8_t *keep)
+{
+	memcpy(keep, &tx_air[at], n);
+	for (uint16_t i = 0; i < n; i++)
+		tx_air[at + i] ^= 2;
+}
+
+// A scrambled call (TS 1-D 5.3): every voice frame played descrambled through a lost SACCH (the superframe part is
+// carried on from the frame before), an uncorrectable frame passed on as heard for the voice path to conceal, and a
+// corrected frame's channel errors kept for the voice path (#1853)
+static void testScrambled(void)
+{
+	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 20, NXDN_CIPHER_SCRAMBLE, 0 };
+	nxdn_call_stats_t st;
+	uint8_t bits[AMBE_PARAM_BITS], keep[36];
+	ambe_fec_result_t r;
+	uint32_t f2;
+
+	for (uint8_t i = 0; i < 64; i++) {
+		for (uint8_t b = 0; b < AMBE_PARAM_BITS; b++)
+			bits[b] = (uint8_t)(rng() & 1);
+		ambeFecEncode(bits, voice[i]);
+	}
+	scramble_key = 0x1234;
+	tx_n = 0;
+	noise_syms(500);
+	f2 = tx_n + NXDN_PREAMBLE_SYMS + 2 * NXDN_FRAME_SYMS;	// frame 2: voice 4-7, superframe part 1
+	make_call(&v, 7, false, 30);
+	noise_syms(1000);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call: %u voice, %u held", got.voice, st.voice_held);
+	flip_syms(f2 + NXDN_FSW_SYMS + 8, 30, keep);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(st.sacch_fail == 1 && got.voice == 32 && voice_in_order(0, 30) && st.voice_held == 0,
+	      "scrambled call, a SACCH lost: fails %u, %u voice, %u held", st.sacch_fail, got.voice, st.voice_held);
+	memcpy(&tx_air[f2 + NXDN_FSW_SYMS + 8], keep, 30);
+	flip_syms(f2 + NXDN_VCH_SYM(1), 36, keep);
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	ambeFecDecode(got.frames[5], bits, &r);
+	bool rest = true;
+	for (uint8_t i = 6; i < 30; i++)
+		rest = rest && !memcmp(got.frames[i], voice[i], NXDN_EHR_BYTES);
+	CHECK(got.voice == 32 && st.voice_held == 0 && r.c0_failed && voice_in_order(0, 5) && rest,
+	      "scrambled call, a voice frame lost: %u voice, %u held, C0 failed %u", got.voice, st.voice_held, r.c0_failed);
+	memcpy(&tx_air[f2 + NXDN_VCH_SYM(1)], keep, 36);
+	flip_syms(f2 + NXDN_VCH_SYM(1) + 3, 1, keep);
+	receive(&nxdn_air_mode, 7, 0, true);
+	uint8_t want[AMBE_PARAM_BITS];
+	ambeFecDecode(voice[5], want, &r);
+	ambeFecDecode(got.frames[5], bits, &r);
+	CHECK(got.voice == 32 && !r.c0_failed && r.errors == 1 && !memcmp(bits, want, sizeof bits),
+	      "scrambled call, a bit error: %u errors kept", r.errors);
+	memcpy(&tx_air[f2 + NXDN_VCH_SYM(1) + 3], keep, 1);
+	scramble_key = 0;
+}
+
 int main(void)
 {
 	testScrambler();
@@ -471,6 +532,7 @@ int main(void)
 	testVch();
 	testMessages();
 	testCalls();
+	testScrambled();
 	printf("nxdnTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

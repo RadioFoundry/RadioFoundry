@@ -70,8 +70,10 @@ int main(void)
 			if (!nxdn_scramble_vch(1, pos / 4, pos % 4, voice) || memcmp(voice, original, sizeof voice))
 				return puts("FAIL voice round trip"), 1;
 		}
+		// A corrected bit error stays in the frame, for the voice path to count
 		voice[0] ^= 0x80;
-		if (!nxdn_scramble_vch(1, 0, 0, voice) || memcmp(voice, expected_voice[0], sizeof voice))
+		if (!nxdn_scramble_vch(1, 0, 0, voice) || voice[0] != (expected_voice[0][0] ^ 0x80) ||
+		    memcmp(voice + 1, expected_voice[0] + 1, sizeof voice - 1))
 			return puts("FAIL voice FEC correction"), 1;
 	}
 	memset(bits, 0x5a, sizeof bits);
