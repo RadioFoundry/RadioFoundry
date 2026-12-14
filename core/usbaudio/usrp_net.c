@@ -218,6 +218,9 @@ void usrp_net_view(dl_text_t *t)
 		(unsigned)m.starts, (unsigned)m.start_fails, (unsigned)audio_mux_host_tx_fill());
 	dl_text(t, "slip.pushed=%u\nslip.underruns=%u\nslip.drops=%u\nslip.repeats=%u\nslip.primes=%u\n",
 		(unsigned)s.pushed, (unsigned)s.underruns, (unsigned)s.drops, (unsigned)s.repeats, (unsigned)s.primes);
+#if CONFIG_NET_WEBCTL
+	webctl_mic_view(t);
+#endif
 }
 
 #endif	// CONFIG_NET_USRP

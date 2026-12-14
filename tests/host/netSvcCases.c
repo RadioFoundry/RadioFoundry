@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "netSvcFakes.h"
+#include "board.h"
+#include "hostlink/hostlink_view.h"
+extern hal_audio_tap_t fake_tap;
 #include "fuzz.h"
 #include "net/net.h"
 #include "net/net_svc.h"
@@ -503,6 +506,14 @@ static int ptt_downs;
 void radio_req_vfo(bool on) { req_vfo_on += on; req_vfo_off += !on; }
 void radio_req_vfo_set(uint32_t hz) { req_vfo_set++; req_hz = hz; }
 void radio_req_ptt(bool down) { ptt_downs += down && !req_ptt; req_ptt = down; }
+bool host_ptt;			// radio_req_ptt_host's last request
+int host_ptt_downs, host_pushed;
+int16_t host_first;
+bool host_tx_on;
+void radio_req_ptt_host(bool down) { host_ptt_downs += down && !host_ptt; host_ptt = down; }
+void audio_mux_host_tx(bool on, bool dmr) { (void)dmr; host_tx_on = on; }
+void audio_mux_host_push(const int16_t *pcm, uint32_t n) { if (host_pushed++ == 0) { host_first = pcm[0]; } (void)n; }
+uint32_t audio_mux_host_tx_fill(void) { return 0; }
 void radio_req_bandwidth(radio_bw_t bw) { req_bw = bw; }
 void radio_req_mode(uint8_t mode) { req_mode = mode; }
 
@@ -957,15 +968,23 @@ input_inject_t input_inject_action(uint8_t action, uint8_t gesture, int8_t value
 // A client frame, masked (RFC 6455 5.3)
 static void ws_send(peer_t *p, uint8_t op, const void *data, int len)
 {
-	uint8_t f[200];
+	uint8_t f[400];
 	static const uint8_t mask[4] = { 0x12, 0x34, 0x56, 0x78 };
+	int h = 2;
 	f[0] = (uint8_t)(0x80 | op);
-	f[1] = (uint8_t)(0x80 | len);
-	memcpy(f + 2, mask, 4);
-	for (int i = 0; i < len; i++) {
-		f[6 + i] = ((const uint8_t *)data)[i] ^ mask[i & 3];
+	if (len < 126) {
+		f[1] = (uint8_t)(0x80 | len);
+	} else {		// the 16-bit length (5.2): a microphone frame
+		f[1] = 0x80 | 126;
+		f[2] = (uint8_t)(len >> 8);
+		f[3] = (uint8_t)len;
+		h = 4;
 	}
-	peer_send(p, f, 6 + len);
+	memcpy(f + h, mask, 4);
+	for (int i = 0; i < len; i++) {
+		f[h + 4 + i] = ((const uint8_t *)data)[i] ^ mask[i & 3];
+	}
+	peer_send(p, f, h + 4 + len);
 }
 
 static void ws_text(peer_t *p, const char *s)
@@ -1135,6 +1154,97 @@ static void test_webctl_screen(void)
 	fake_display.width = 160;
 }
 
+// The computer microphone: m1 keys with host audio, 'T' frames carry it, m0, a closed page and the hold limit end it
+static bool fake_inject(audio_tap_pull_t pull, audio_tap_mode_t mode) { (void)pull; (void)mode; return true; }
+
+static void test_webctl_mic(void)
+{
+	static peer_t a;
+	char m[1024];
+	int at, len;
+	uint8_t frame[2 + 2 * 160] = { 'T', 0 };
+
+	frame[2] = 0x34;
+	frame[3] = 0x12;
+	// Without a transmit hook: no "mic" in the hello, m1 refused
+	CHECK(ws_open(&a, net_test_host_ip(), 53140, ""));
+	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && !strstr(m, "\"mic\""));
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(!host_ptt && host_ptt_downs == 0);
+	peer_close(&a);
+	run_for(3000);
+
+	fake_tap.caps = AUDIO_TAP_FM_TX;
+	fake_tap.fm_tx_inject = fake_inject;
+	CHECK(ws_open(&a, net_test_host_ip(), 53141, ""));
+	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"audio\":true,\"mic\":true,\"keys\""));
+	// A frame before the key is dropped, the page stays
+	ws_send(&a, 0x2, frame, sizeof frame);
+	run_for(10);
+	CHECK(host_pushed == 0);
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(host_ptt && host_tx_on && host_ptt_downs == 1);
+	ws_send(&a, 0x2, frame, sizeof frame);
+	run_for(10);
+	CHECK(host_pushed == 1 && host_first == 0x1234);
+	// A binary frame of any other size ends the page's connection (1003)
+	ws_send(&a, 0x2, frame, 100);
+	run_for(10);
+	CHECK(!host_ptt && !host_tx_on);		// the close released the key
+	peer_close(&a);
+	run_for(3000);
+
+	// m0 unkeys; the page closing while keyed does too
+	host_pushed = 0;
+	CHECK(ws_open(&a, net_test_host_ip(), 53142, ""));
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(host_ptt);
+	ws_text(&a, "m0");
+	run_for(10);
+	CHECK(!host_ptt && !host_tx_on);
+	ws_send(&a, 0x2, frame, sizeof frame);
+	run_for(10);
+	CHECK(host_pushed == 0);
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(host_ptt);
+	peer_close(&a);
+	run_for(3000);
+	CHECK(!host_ptt && !host_tx_on);
+
+	// The hold limit ends it, and it stays ended until the page lets go; a transmission in progress refuses the key
+	CHECK(ws_open(&a, net_test_host_ip(), 53143, ""));
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(host_ptt);
+	for (uint32_t t = 0; t < WEBCTL_PTT_MAX_MS + 2000; t += 5000) {
+		run_for(5000);
+		ws_send(&a, 0xA, "", 0);	// a pong: the page is there (nothing for 15 s drops it)
+	}
+	CHECK(!host_ptt);
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(!host_ptt);
+	ws_text(&a, "m0");
+	hostlink_view.state = RS_TX;
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(!host_ptt);
+	hostlink_view.state = RS_IDLE;
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(host_ptt);
+	peer_close(&a);
+	run_for(3000);
+	fake_tap.caps = 0;
+	fake_tap.fm_tx_inject = NULL;
+}
+
 static void test_webctl(void)
 {
 	static peer_t a, b, far;
@@ -1271,6 +1381,8 @@ static void test_webctl(void)
 	CHECK(ws_next(&a, &at, m, sizeof m, &len) < 0);
 	peer_close(&a);
 	run_for(3000);
+
+	test_webctl_mic();
 
 	test_webctl_screen();
 

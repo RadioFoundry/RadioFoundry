@@ -191,7 +191,7 @@ until it goes. The radio's rules:
 | Rule | Value |
 |---|---|
 | Client frames | masked, unfragmented, payload up to 125 bytes; else close 1002 (protocol) or 1009 (too big) |
-| Binary from the client | close 1003 (nothing takes it yet) |
+| Binary from the client | a microphone frame (`'T'`, a reserved 0, then 160 samples of 8 kHz PCM16 little-endian, 20 ms) while the client holds `m1`: its samples go to the host audio ring that the board's FM transmit path plays (`usb-audio.md`). One sent without `m1` is dropped. Any other binary frame: close 1003 |
 | Close | the client's close code is sent back, then the connection closes |
 | Ping | one every 5 s; nothing from the client for 15 s and it is dropped |
 | Status | `/status`'s JSON as a text frame, rendered every 250 ms and sent when it changed; after `status?changes` only when the zone or channel changed (below) |
@@ -200,7 +200,7 @@ until it goes. The radio's rules:
 | Audio | 20 ms binary frames (`'A'`, a reserved 0, then 160 samples of 8 kHz PCM16 little-endian), while the client asked and the squelch is open; needs `CONFIG_NET_USRP` (the frames USRP reads, `usb-audio.md`); a frame that doesn't fit in TCP's buffer is dropped. Not while PPP carries the link: its 128 kbit/s doesn't fit a 115200 baud UART ([ppp.md](ppp.md) 6), so the hello says `audio:false` and `a1` is refused; keys, status and the screen work as on USB |
 
 The first frame is the hello:
-`{"hello":1,"proto":1,"caps":["select","step","status","gps"],"control":true,"audio":true,"keys":[0,1,...],"ptt":21,"encoder":true,"screen":[160,128,4,0,0,160,128]}`
+`{"hello":1,"proto":1,"caps":["select","step","status","gps"],"control":true,"audio":true,"mic":true,"keys":[0,1,...],"ptt":21,"encoder":true,"screen":[160,128,4,0,0,160,128]}`
 (`proto` the protocol's version, `caps` the requests in words this radio takes, `gps` only on a radio with a GPS: a
 client checks these instead of guessing from the firmware version; then the keymap's bits, the PTT key's bit or -1,
 whether the radio has an encoder). `screen` is the panel's width, height
@@ -213,6 +213,7 @@ can't be sent (as `/api/screen.bmp`'s 404) or a raw row doesn't fit a frame. Com
 | `d<ptt bit>` | PTT for 4 s; the page repeats it every 2 s while held. Released after 3 minutes whatever the page sends, and not keyed again until a `u` |
 | `e<n>` | n encoder detents, -127..127 (forward is positive) |
 | `a1` / `a0` | receive audio on / off |
+| `m1` / `m0` | the client's microphone: `m1` keys the transmitter with host audio in place of the radio's microphone (`radio_req_ptt_host`), `m0` unkeys. Refused without `"mic":true` in the hello (a board whose audio tap has no FM transmit path, a link that doesn't carry audio, view only), while a hotspot runs or the radio already transmits. The key ends on `m0`, on the connection closing, when no microphone frame comes (`AUDIO_MUX_HOST_STALE_MS`) and at `WEBCTL_PTT_MAX_MS`, after which `m1` is refused until `m0` |
 | `s1` / `s0` | the screen on / off; `s1` sends every row again |
 | `select?zone=Z[&pos=P]` | to zone Z, its first channel or position P, leaving the VFO (8) |
 | `step?channel=N` / `step?zone=N` | N channels or zones on, negative back, as 8 |

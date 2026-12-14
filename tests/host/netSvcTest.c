@@ -82,7 +82,8 @@ static const hal_input_t fake_input = { .encoder = fake_encoder };	// the web co
 bool fake_gps_fitted = true;
 static bool fake_gps_present(void) { return fake_gps_fitted; }
 static const hal_gps_t fake_gps_hal = { .present = fake_gps_present };	// the web control's fixes (webctl.c)
-const board_t board = { .name = "fake", .caps = CAP_GPS, .gps = &fake_gps_hal, .input = &fake_input, .netif = &fake_netif, .display = &fake_display, .power_count = 2,
+hal_audio_tap_t fake_tap;	// a case gives it a transmit hook (the web control's microphone)
+const board_t board = { .name = "fake", .audio_tap = &fake_tap, .caps = CAP_GPS, .gps = &fake_gps_hal, .input = &fake_input, .netif = &fake_netif, .display = &fake_display, .power_count = 2,
 			.power_names = power_names, .bands = bands, .band_count = 6, .keymap = keymap, .keymap_len = 2 };
 
 // ---- what the gateway needs from its user ----

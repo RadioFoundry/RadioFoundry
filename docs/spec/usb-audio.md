@@ -230,6 +230,14 @@ The router keeps the stream running whenever any consumer wants it, calls `board
 and emergency over host PTT, DMR voice over APRS, APRS transmit only on an idle channel. `hal_audio_tap.h` is the
 interface the USB audio and APRS packages share; the APRS agent should use it rather than adding its own audio hooks.
 
+The web control page's microphone (`m1` / `m0` and `'T'` frames, [tcp-services.md](tcp-services.md) 5.1) feeds the same
+host transmit ring as a USRP peer, so it takes the same jitter buffer and the board's `fm_tx_inject`. A full-scale
+sample is the largest deviation the board's inject gives, so the client limits its level: the page uses a 300-3000 Hz
+band, one fixed gain and a ceiling at 0.36 of full scale (about 2.5 kHz where full scale is 7 kHz). Measured against a
+radio's own hand microphone, a fixed gain gave the steady level; a gate, a compressor or a limiter in front made the
+level go in and out. The page shows the radio's keying (`Keying`, then `ON AIR`) because speech before the
+transmitter is on the air is lost.
+
 ### 5.2 USB personalities
 
 The serial / network switch ([usb-network.md](usb-network.md) 1) grows into a choice of personalities, each with its
