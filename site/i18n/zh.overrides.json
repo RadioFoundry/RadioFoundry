@@ -194,8 +194,6 @@
  "feature.APRS.help": "APRS（core/aprs，docs/spec/aprs.md）：在 FM 上以 AX.25 / 1200 波特 AFSK 收发位置、状态和消息包，经 DMR（LRRP / UDT）发送位置，主机口上提供 KISS TNC。用户开启前不发射（需要 FM）",
  "feature.APRS_AFSK.title": "FM 上的 APRS：AX.25 / AFSK 包、消息、KISS TNC",
  "feature.APRS_AFSK.help": "FM 上的 APRS：经 board.afsk 以 AX.25 / 1200 波特 AFSK 发送位置、状态和消息包，主机口上提供 KISS TNC（需要 APRS 和 FM）。关闭时 APRS 只走 DMR，不构建任何 AX.25 内容",
- "feature.APRS_DMR.title": "DMR 上的 APRS：向网关 ID 发送 LRRP 或 UDT 位置",
- "feature.APRS_DMR.help": "DMR 上的 APRS：以 LRRP 或 UDT 报告的形式向网关 ID 发送位置（core/aprs/aprs_dmr.c；需要 APRS 和 DMR）。它自身会构建 DMR 数据服务",
  "feature.APRS_RX.title": "APRS 接收：解调器、台站列表、数字中继",
  "feature.APRS_RX.help": "APRS 接收：AFSK 解调器、台站列表、发给本台的消息、数字中继（需要 APRS；仅在 board.afsk 能采样接收音频的板子上有用）",
  "feature.APRS_IGATE.title": "APRS iGate 规则（配合 tools/aprs_gate.py）",

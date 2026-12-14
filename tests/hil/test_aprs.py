@@ -558,7 +558,7 @@ def _link_answers(radio, aprs_air, send):
 @pytest.mark.feature("dmr_lrrp")
 @pytest.mark.feature("aprs", optional=True)
 @pytest.mark.feature("aprs_dmr")
-@pytest.mark.needs_switch("APRS_DMR", "DMR_LRRP")
+@pytest.mark.needs_switch("APRS", "DMR", "DMR_LRRP")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
@@ -567,8 +567,8 @@ def test_aprs_dmr_position(radio, sdr_bench, pytestconfig, form):
     """The position as an LRRP report or a UDT location over DMR at the lowest power, decoded from the bench modem."""
     _need_aprs(radio)
     feats = radio.features()
-    if "APRS_DMR" not in feats:
-        skip("not_built", "built without CONFIG_APRS_DMR (APRS over DMR)")
+    if not {"APRS", "DMR"} <= feats:
+        skip("not_built", "built without APRS over DMR (CONFIG_APRS and CONFIG_DMR)")
     if form == "lrrp" and "DMR_LRRP" not in feats:
         skip("not_built", "built without CONFIG_DMR_LRRP")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")

@@ -327,7 +327,7 @@ switch = "APRS_AFSK"
 spec = "docs/spec/aprs.md"
 
 [feature.aprs_dmr]
-switch = "APRS_DMR"
+requires = "APRS"
 spec = "docs/spec/aprs.md"
 
 [feature.aprs_rx]

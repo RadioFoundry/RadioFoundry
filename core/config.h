@@ -342,9 +342,6 @@
 #ifndef CONFIG_APRS_AFSK
 #define CONFIG_APRS_AFSK		(CONFIG_APRS && CONFIG_FM)
 #endif
-#ifndef CONFIG_APRS_DMR
-#define CONFIG_APRS_DMR			(CONFIG_APRS && CONFIG_DMR)
-#endif
 #ifndef CONFIG_APRS_RX
 #define CONFIG_APRS_RX			CONFIG_APRS_AFSK
 #endif
@@ -455,7 +452,7 @@
 #ifndef CONFIG_DMR_DATA_CORE
 #define CONFIG_DMR_DATA_CORE		(CONFIG_DMR_SMS || CONFIG_DMR_ARS || CONFIG_DMR_LRRP || CONFIG_DMR_SIGNALING || \
 					 CONFIG_DMR_EMERGENCY || CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE || CONFIG_CRASH_REPORT || \
-					 CONFIG_APRS_DMR)
+					 (CONFIG_APRS && CONFIG_DMR))
 #endif
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
 // everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
@@ -599,11 +596,11 @@
 #if CONFIG_STUB_ENTRY && !CONFIG_HOSTLINK
 #error "CONFIG_STUB_ENTRY needs CONFIG_HOSTLINK"
 #endif
-#if (CONFIG_APRS_AFSK && !(CONFIG_APRS && CONFIG_FM)) || (CONFIG_APRS_DMR && !(CONFIG_APRS && CONFIG_DMR))
-#error "an APRS backend is on without its parents (APRS_AFSK needs APRS and FM; APRS_DMR needs APRS and DMR)"
+#if CONFIG_APRS_AFSK && !(CONFIG_APRS && CONFIG_FM)
+#error "CONFIG_APRS_AFSK needs CONFIG_APRS and CONFIG_FM"
 #endif
-#if CONFIG_APRS && !CONFIG_APRS_AFSK && !CONFIG_APRS_DMR
-#error "CONFIG_APRS needs a backend: CONFIG_APRS_AFSK or CONFIG_APRS_DMR"
+#if CONFIG_APRS && !CONFIG_APRS_AFSK && !CONFIG_DMR
+#error "CONFIG_APRS needs a backend: CONFIG_APRS_AFSK or CONFIG_DMR (APRS over DMR)"
 #endif
 #if CONFIG_GPS_SKY && !CONFIG_GPS
 #error "CONFIG_GPS_SKY needs CONFIG_GPS"
