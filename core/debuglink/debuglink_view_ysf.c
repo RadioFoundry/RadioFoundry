@@ -71,7 +71,7 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 	}
 #if CONFIG_AIR_RX_ADAPT
 	// The soft modem's equalizer and tone notch (ysf.md 5.4): running now (rx_eq, rx_tone_on), the tone notched in
-	// Hz (0.0 none), the center tap, and what the bench turned off (op 44's third byte)
+	// Hz (0.0 none), the center tap, and what the bench turned off (op 45's third byte)
 	air_softmodem_adapt_view_t a;
 
 	air_softmodem_adapt_get(&a);

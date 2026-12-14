@@ -6,7 +6,7 @@ test_ysf_mode_switch: the channel on view becomes YSF by a temporary mode change
 debuglink.md 3.8 op 31); the ysf view section must show the engine running (`ysf.on=1`, no new `begin_fails`).
 Undoing the change brings the channel's own mode back with the engine stopped. Nothing is sent.
 
-test_ysf_settings: the YSF DG-IDs (op 44, RAM only) round trip through the ysf view and are put back.
+test_ysf_settings: the YSF DG-IDs (op 45, RAM only) round trip through the ysf view and are put back.
 
 test_ysf_stored_channel (opt-in: --allow-codeplug-write; nothing is sent): the channel on view is made a stored YSF
 channel over CPS (ysf-codeplug.md 2): its record the safe stand-in (DMR, receive only), a tag of kind 103 with no

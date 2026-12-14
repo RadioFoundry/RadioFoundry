@@ -1673,7 +1673,7 @@
  "editor.chirp.err.img_class": "{name} indica il {model}, ma CHIRP l'ha salvato come un altro tipo di radio ({rclass}), il cui formato non si può ancora leggere. Esporta i canali da CHIRP come file CSV.",
  "editor.chirp.err.empty": "{name} non contiene canali utilizzabili dalla radio, quindi non è stato importato nulla. Canali e zone sono rimasti come prima.",
  "editor.chirp.empty_notes": "Cosa contiene il file:",
- "editor.chirp.note.mode": "{n} canali in una modalità diversa da FM o NFM (AM, DV, SSB e così via); sono stati omessi.",
+ "editor.chirp.note.mode": "Sono stati ignorati {n} canali con modalità non supportate. L’editor accetta FM e NFM, e AM solo nella banda aeronautica.",
  "editor.chirp.note.bad_frequency": "{n} righe senza una frequenza o uno shift utilizzabile.",
  "editor.chirp.note.bad_tone": "{n} toni che la radio non gestisce (o squelch a tono inverso); i loro canali sono stati importati senza.",
  "editor.chirp.note.unreadable": "{n} righe non leggibili: celle mancanti, oppure una virgoletta mai chiusa che include il resto del file.",
