@@ -39,7 +39,7 @@ level.
 
 | Way to change it | Levels |
 |---|---|
-| **\***, **1** | Three steps: the radio's lowest level, its default, its highest |
+| **\***, **1** | Three steps: the radio's lowest level, its default (or the second level when the default is lowest or highest), its highest |
 | **Power level** key on Home | All of the radio's levels, one per press (radios with that key only) |
 
 Both changes are temporary. Hold **OK** to save the level to the channel.
@@ -69,8 +69,8 @@ The backlight also comes on for what needs you:
 ## Battery saver
 
 **Settings > Power saving > Battery saver** puts the receiver to sleep on an idle FM channel. After 10 s without activity the
-receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully. It is off
-by default.
+receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully, also on a
+channel with a receive tone, where the radio stays awake while it checks the tone. It is off by default.
 
 These stop the battery saver:
 

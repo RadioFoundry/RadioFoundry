@@ -53,6 +53,17 @@ bool spi_nand_set_feature(spi_nand_t *nand, uint8_t addr, uint8_t value)
 	return command(nand, hdr, sizeof(hdr), NULL, 0);
 }
 
+// Feature 0xA0 with the protection bits replaced by prot, the bits lock_keep names as the chip holds them
+static bool set_lock(spi_nand_t *nand, uint8_t prot)
+{
+	uint8_t v = 0;
+	if (nand->lock_keep != 0 && !spi_nand_get_feature(nand, SPI_NAND_FEATURE_LOCK, &v)) {
+		return false;
+	}
+	return spi_nand_set_feature(nand, SPI_NAND_FEATURE_LOCK,
+				    (uint8_t)((v & nand->lock_keep) | (prot & (uint8_t)~nand->lock_keep)));
+}
+
 // Poll until the operation in progress ends; the last status in *status
 static bool wait_ready(spi_nand_t *nand, uint32_t polls, uint8_t *status)
 {
@@ -66,6 +77,17 @@ static bool wait_ready(spi_nand_t *nand, uint32_t polls, uint8_t *status)
 		hal_delay_us(POLL_US);
 	}
 	return false;
+}
+
+// The status register's ECC field as SPI_NAND_ECC_*. Most parts: 2 bits (bits 5-4). GigaDevice: 3 bits (6-4), 0 no
+// errors, 7 uncorrectable, anything else corrected
+static uint8_t ecc_of(const spi_nand_t *nand, uint8_t status)
+{
+	if (nand->manufacturer == SPI_NAND_MFR_GIGADEVICE) {
+		uint8_t e = (status >> SPI_NAND_STATUS_ECC_SHIFT) & 7u;
+		return e == 0 ? SPI_NAND_ECC_OK : e == 7 ? SPI_NAND_ECC_FAILED : SPI_NAND_ECC_CORRECTED;
+	}
+	return (status >> SPI_NAND_STATUS_ECC_SHIFT) & 3u;
 }
 
 bool spi_nand_probe(spi_nand_t *nand)
@@ -90,10 +112,54 @@ bool spi_nand_probe(spi_nand_t *nand)
 	// The configuration (a feature keeps its value until power off, through resets), and every block locked until a
 	// program or erase needs it open
 	if ((nand->config != 0 && !spi_nand_set_feature(nand, SPI_NAND_FEATURE_CONFIG, nand->config)) ||
-	    (nand->lock_all != 0 && !spi_nand_set_feature(nand, SPI_NAND_FEATURE_LOCK, nand->lock_all))) {
+	    (nand->lock_all != 0 && !set_lock(nand, nand->lock_all))) {
 		return false;
 	}
 	return true;
+}
+
+// From the makers' data sheets: Kioxia (0x98) TC58CVG0S3HRAIG / -RAIJ (1 Gbit), TC58CVG1S3HRAIG / -RAIJ (2 Gbit);
+// GigaDevice (0xC8) GD5F1GQ4 / GD5F2GQ4 (1 and 2 Gbit); HeYangTek (0xC9) HYF1GQ4UDACAE (C9 21, 1 Gbit),
+// HYF2GQ4UAACAE (C9 52, 2 Gbit). Only parts with 2 KB pages and 64 pages per block: the driver addresses the chip with
+// the board's page geometry, so a 4 KB-page part (Kioxia's 4 Gbit TC58CVG2S0, 98 CD / ED) isn't listed and keeps the
+// board's size
+uint16_t spi_nand_blocks_of(uint8_t manufacturer, uint8_t device)
+{
+	static const struct {
+		uint8_t mfr, dev;
+		uint16_t blocks;
+	} parts[] = {
+		{ 0x98, 0xC2, 1024 }, { 0x98, 0xE2, 1024 },
+		{ 0x98, 0xCB, 2048 }, { 0x98, 0xEB, 2048 },
+		{ SPI_NAND_MFR_GIGADEVICE, 0xD1, 1024 }, { SPI_NAND_MFR_GIGADEVICE, 0xD2, 2048 },
+		{ SPI_NAND_MFR_HEYANGTEK, 0x21, 1024 }, { SPI_NAND_MFR_HEYANGTEK, 0x52, 2048 },
+	};
+	for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+		if (parts[i].mfr == manufacturer && parts[i].dev == device) {
+			return parts[i].blocks;
+		}
+	}
+	return 0;
+}
+
+void spi_nand_fit(spi_nand_t *nand)
+{
+	uint16_t blocks = spi_nand_blocks_of(nand->manufacturer, nand->device);
+	if (blocks != 0) {
+		nand->blocks = blocks;
+	}
+	// A window taller than the chip makes it read only: falling through would leave write_first as the board gave
+	// it, which for such a board is 0, and put the window on the vendor's own first blocks
+	if (nand->write_from_top != 0) {
+		if (nand->write_from_top <= nand->blocks) {
+			nand->write_first = (uint16_t)(nand->blocks - nand->write_from_top);
+		} else {
+			nand->write_blocks = 0;
+		}
+	}
+	if ((uint32_t)nand->write_first + nand->write_blocks > nand->blocks) {
+		nand->write_blocks = 0;	// read only
+	}
 }
 
 uint32_t spi_nand_size(const spi_nand_t *nand)
@@ -115,7 +181,7 @@ static bool load(spi_nand_t *nand, uint32_t page, bool any_ecc)
 	if (!command(nand, hdr, sizeof(hdr), NULL, 0) || !wait_ready(nand, PAGE_READ_POLLS, &status)) {
 		return false;
 	}
-	nand->ecc = (uint8_t)((status >> SPI_NAND_STATUS_ECC_SHIFT) & 3u);
+	nand->ecc = ecc_of(nand, status);
 	if (nand->ecc == SPI_NAND_ECC_FAILED) {
 		return any_ecc;	// left uncached, so a retry reads the array again
 	}
@@ -128,7 +194,13 @@ static bool load(spi_nand_t *nand, uint32_t page, bool any_ecc)
 
 static bool read_cache(const spi_nand_t *nand, uint16_t column, void *buf, uint32_t len)
 {
-	const uint8_t hdr[4] = { CMD_READ_CACHE, (uint8_t)(column >> 8), (uint8_t)column, 0x00 };	// dummy byte
+	// Most parts: the column, then a dummy byte. GigaDevice: a 3-byte address (the column in the low 16 bits), then the
+	// dummy byte
+	if (nand->manufacturer == SPI_NAND_MFR_GIGADEVICE) {
+		const uint8_t hdr[5] = { CMD_READ_CACHE, 0x00, (uint8_t)(column >> 8), (uint8_t)column, 0x00 };
+		return command(nand, hdr, sizeof(hdr), buf, len);
+	}
+	const uint8_t hdr[4] = { CMD_READ_CACHE, (uint8_t)(column >> 8), (uint8_t)column, 0x00 };
 	return command(nand, hdr, sizeof(hdr), buf, len);
 }
 
@@ -180,7 +252,7 @@ bool spi_nand_read_uid(spi_nand_t *nand, uint8_t id[SPI_NAND_UID_LEN])
 	return found && restored;
 }
 
-bool spi_nand_read(spi_nand_t *nand, uint32_t addr, void *buf, uint32_t len)
+static bool read_range(spi_nand_t *nand, uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed)
 {
 	uint8_t *p = buf;
 	if (nand->page_size == 0 || addr > spi_nand_size(nand) || len > spi_nand_size(nand) - addr) {
@@ -193,14 +265,34 @@ bool spi_nand_read(spi_nand_t *nand, uint32_t addr, void *buf, uint32_t len)
 		if (n > len) {
 			n = len;
 		}
-		if (!spi_nand_read_page(nand, page, column, p, n)) {
-			return false;
+		if (ecc_failed == NULL) {
+			if (!spi_nand_read_page(nand, page, column, p, n)) {
+				return false;
+			}
+		} else {
+			if (!load(nand, page, true) || !read_cache(nand, column, p, n)) {
+				return false;
+			}
+			if (nand->ecc == SPI_NAND_ECC_FAILED) {
+				(*ecc_failed)++;
+			}
 		}
 		addr += n;
 		p += n;
 		len -= n;
 	}
 	return true;
+}
+
+bool spi_nand_read(spi_nand_t *nand, uint32_t addr, void *buf, uint32_t len)
+{
+	return read_range(nand, addr, buf, len, NULL);
+}
+
+bool spi_nand_read_any(spi_nand_t *nand, uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed)
+{
+	uint32_t none = 0;
+	return read_range(nand, addr, buf, len, ecc_failed != NULL ? ecc_failed : &none);
 }
 
 bool spi_nand_block_bad(spi_nand_t *nand, uint32_t block, bool *bad)
@@ -235,12 +327,12 @@ static bool load_buffer(const spi_nand_t *nand, uint8_t cmd, uint16_t column, co
 
 static bool unlock(spi_nand_t *nand)
 {
-	return nand->lock_all == 0 || spi_nand_set_feature(nand, SPI_NAND_FEATURE_LOCK, 0x00);
+	return nand->lock_all == 0 || set_lock(nand, 0x00);
 }
 
 static bool relock(spi_nand_t *nand)
 {
-	return nand->lock_all == 0 || spi_nand_set_feature(nand, SPI_NAND_FEATURE_LOCK, nand->lock_all);
+	return nand->lock_all == 0 || set_lock(nand, nand->lock_all);
 }
 
 // After a failure: lock again, but only if the chip is idle (while it's busy, only 0F and a reset may be sent). Left
@@ -307,7 +399,7 @@ spi_nand_result_t spi_nand_program(spi_nand_t *nand, uint32_t page, uint32_t src
 		const uint8_t hdr[4] = { CMD_PAGE_READ, (uint8_t)(src >> 16), (uint8_t)(src >> 8), (uint8_t)src };
 		uint8_t status = 0;
 		ok = command(nand, hdr, sizeof(hdr), NULL, 0) && wait_ready(nand, PAGE_READ_POLLS, &status) &&
-		     ((status >> SPI_NAND_STATUS_ECC_SHIFT) & 3u) != SPI_NAND_ECC_FAILED;
+		     ecc_of(nand, status) != SPI_NAND_ECC_FAILED;
 		ok = ok && command(nand, &wren, 1, NULL, 0);
 	}
 	for (; ok && i < n; i++) {

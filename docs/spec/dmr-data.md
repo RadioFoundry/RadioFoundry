@@ -77,7 +77,8 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
   and counts disagreements with the modem's flag (`data.rx_crc_flag_mismatch`); its own check decides.
 - Blocks count only within 400 ms of the previous header, CSBK or block (gotcha 5.4); others are dropped
   (`data.rx_blocks_stale`). Rate 1/2, 3/4 and 1 blocks, confirmed (serial number and CRC-9 skipped) and unconfirmed;
-  the packet's CRC-32 decides.
+  the packet's CRC-32 decides. Every block in a packet must use the same rate (TS 102 361-3 5.3.0). Response data
+  blocks are accepted only at Rate 1/2 (TS 102 361-1 8.2.2.3, 9.2.5).
 - Addressed to us: our ID, or a group that is the channel's talkgroup or in its listen list.
 - Confirmed data to us gets an ETSI response (ACK with its N(S)) before anything else (gotcha 5.6); bad or lost
   blocks a selective ACK, a CRC-32 failure with good blocks a NACK, a repeat of the packet we ACKed last (same N(S)
@@ -321,6 +322,14 @@ with N(S) 0 within 20 s.
   computed from those clauses apart from this code (`dmrDataChainTest`, "ETSI TXT 541"); a commercial radio is still
   to be tried (open point). HIL 2026-10-10: the bench tool sent ISO 8859-1 text marked 0x02 (its bug, fixed), and the
   radio showed it, correctly for that code, as 7-bit characters.
+- Cleared CRC-9 bits: a modem that takes every block after a header with A set for a confirmed one clears octet 0
+  bit 0 and octet 1 of each block (`modem-sct.md` 6), and the CRC-32 fails. When it fails on a rate 1/2 packet with
+  A set whose blocks all read zero there, the receiver solves those bits from the CRC-32, which is affine in the
+  data: 9 unknown bits a block against its 32 bits, Gaussian elimination over GF(2). It keeps the result only when
+  the solution is unique and the spare equations agree, so up to 3 blocks (27 bits; 32 octets of text). A longer
+  packet stays a CRC error. Only with a modem that clears them (`hal_dmr_modem_t.clears_crc9`, set by the SCT
+  driver): with another, a damaged packet that reads zero there would pass about 1 time in 32 (`dmrDataTest`,
+  `testClearedBits`).
 - Also read: UDT text (TS 102 361-4, UDT header formats 3 ISO 7-bit, 4 ISO 8-bit, 7 UTF-16BE; CRC-CCITT
   unmasked, the pad nibbles in octet 8).
 - Received to us: into the inbox with format ETSI (`dmrDataMessage_t.format`); with the response bit set the ETSI
