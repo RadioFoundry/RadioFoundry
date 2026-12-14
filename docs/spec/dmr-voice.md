@@ -443,7 +443,8 @@ last one's slot timing can be decoded at that timing to its end.
 - The codeplug's hang time unit is not confirmed. The interop spec lists the group and private hang bytes
   (general settings 0x18, 0x19) only as vendor layout that the open-firmware layout does not use
   (`open-firmware-cps.md` 7.3.2), and neither the reference notes nor the vendor guide give a unit.
-  Assumed: 500 ms steps (`codeplug.c`, `GEN_HANG_UNIT_MS`), so a stored 6 is 3 s. Confirm with the vendor CPS
+  Assumed: 500 ms steps (`codeplug.c`, `GEN_HANG_UNIT_MS`), so a stored 6 is 3 s. A byte above 131 is more than
+  the 16-bit millisecond field holds and reads as the longest time, 65.5 s. Confirm with the vendor CPS
   (set a known hang time, read the byte) on the bench; the reply time setting (`rs_reply_s`) overrides it meanwhile.
 - DMR ID database plain format: the 4-byte BCD ID is read as a little-endian word (the spec doesn't say).
 - A codeplug TOT of 0 means "off" in the vendor layout; here it falls back to the radio's TOT.
