@@ -10156,7 +10156,7 @@ _Static_assert(RADIO_SQL_CLOSE_POLLS * RADIO_POLL_MS == RADIO_SQL_CLOSE_MS, "the
 static uint8_t close_polls(void)
 {
 #if CONFIG_APRS_RX
-	if (packet_rx_listening() && !(board.afsk != NULL && board.afsk->rx_ungated)) {
+	if (packet_rx_squelch_hold() && !(board.afsk != NULL && board.afsk->rx_ungated)) {
 		return RADIO_SQL_CLOSE_POLLS_APRS;
 	}
 #endif

@@ -175,8 +175,11 @@ void packet_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 // The radio can receive packets: a build with CONFIG_PACKET_RX on a board with an AFSK receive path (board.afsk->rx_*)
 // or FM receive audio on its PCM stream (AUDIO_TAP_FM_RX)
 bool packet_can_receive(void);
-// The receive path is running (the receiver must stay awake: no battery saving; the squelch holds)
+// The receive path is running (the receiver must stay awake: no battery saving)
 bool packet_rx_listening(void);
+// The squelch holds after a carrier so the decoder hears a packet's end (aprs.md 5.3): always on a packet frequency, on
+// the user's channel only while the demodulator is inside a transmission (radio task)
+bool packet_rx_squelch_hold(void);
 // The receive path hears a packet transmission (afsk_demod_dcd): an on-channel job's carrier sense (radio task)
 bool packet_rx_dcd(void);
 // The frequency the receive path decodes on, 0 when receiving is off or the radio can't (radio task)
@@ -191,6 +194,7 @@ static inline size_t packet_host_frame_take(uint8_t *out, size_t max) { (void)ou
 static inline bool packet_tx_pending(uint32_t now_ms) { (void)now_ms; return false; }
 static inline bool packet_can_receive(void) { return false; }
 static inline bool packet_rx_listening(void) { return false; }
+static inline bool packet_rx_squelch_hold(void) { return false; }
 static inline bool packet_rx_dcd(void) { return false; }
 static inline uint32_t packet_rx_freq(void) { return 0u; }
 static inline void packet_rx_release(void) {}

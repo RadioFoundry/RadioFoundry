@@ -2659,6 +2659,54 @@ static void test_aprs_squelch_hold(void)
 	hold_case(true);
 }
 
+#if CONFIG_PACKET_TNC
+// In packet mode the TNC listens on the user's channel, a voice channel too: the squelch closes 50 ms after a voice
+// transmission, as without packet mode (a 300 ms hold played noise after every one and covered the reply's start). A
+// packet under way (the demodulator's data carrier detect) still holds it, so the decoder hears the packet's end
+static void test_packet_channel_squelch(void)
+{
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	memset(&pcm, 0, sizeof(pcm));
+	packet_setup();
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.rx_on = true;
+	aprs_set_cfg(&c, now);
+	run(200);
+	CHECK(packet_rx_listening() && hw.rx_hz == CH_HZ);
+	// Voice: no packet, the squelch closes as on any channel
+	hw.noise_on_ch = 20;
+	run(300);
+	CHECK(spk_on && !packet_rx_dcd());
+	hw.noise_on_ch = 0;
+	run(100);
+	CHECK(!spk_on && sm.view.state == RS_IDLE);
+	// A packet's preamble flags: the demodulator is inside a transmission, so the squelch holds past the carrier
+	static uint8_t tones[256];
+	static int16_t audio[8000];
+	hdlc_enc_t e;
+	hdlc_enc_init(&e, tones, sizeof(tones));
+	CHECK(hdlc_enc_flags(&e, 100));
+	afsk_mod_t m;
+	afsk_mod_init(&m, 8000);
+	size_t k = afsk_mod(&m, tones, e.nbits, 8000, audio, sizeof(audio) / sizeof(audio[0]));
+	CHECK(k >= 4 * AUDIO_BLOCK_SAMPLES);
+	hw.noise_on_ch = 20;
+	run(100);
+	for (size_t i = 0; i + AUDIO_BLOCK_SAMPLES <= k; i += AUDIO_BLOCK_SAMPLES) {
+		feed(audio + i);	// whole blocks only: a block of silence would end the data carrier
+	}
+	run(20);
+	CHECK(spk_on && packet_rx_dcd());
+	hw.noise_on_ch = 0;
+	run(150);
+	CHECK(spk_on);		// 150 ms after the carrier: held
+	run(300);
+	CHECK(!spk_on && sm.view.state == RS_IDLE);
+	fake_tap.caps = 0;
+}
+#endif
+
 // FM receive audio on the PCM stream (AUDIO_TAP_FM_RX) into the demodulator: only on the APRS frequency, battery saving
 // held off while it listens (docs/spec/aprs.md 5.3)
 static void test_rx_stream(void)
@@ -3038,6 +3086,9 @@ int main(void)
 	test_rx_release_on_retune();
 	test_mute();
 	test_aprs_squelch_hold();
+#if CONFIG_PACKET_TNC
+	test_packet_channel_squelch();
+#endif
 	test_rx_board_only();
 	test_station_lookup();
 	test_station_range();

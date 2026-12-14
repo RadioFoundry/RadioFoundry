@@ -159,7 +159,8 @@ sends plain AX.25 only.
 `CONFIG_PACKET_RX`. Each source says where it listens and gives a sink for frames (`packet_rx_listen`): 0 for
 nowhere, a frequency, or `PACKET_RX_CHANNEL` for the user's channel as it is tuned. The highest source that listens
 picks the frequency (the TNC over APRS). The path runs while the radio receives FM there with no retuned job under
-way. Where the audio comes from, the squelch hold, battery saving and the mute are in aprs.md 5.3.
+way. Where the audio comes from, the squelch hold, battery saving and the mute are in aprs.md 5.3. On the user's
+channel the squelch hold applies only while DCD is set, so voice there closes in 50 ms as on any channel.
 
 A decoded frame (`packet_rx_frame`) counts as good when the host gets every frame (the TNC on) and it is well
 formed, or otherwise when it is a UI frame with no layer 3. A good frame goes to the host as KISS DATA and to every

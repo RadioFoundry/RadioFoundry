@@ -96,6 +96,7 @@ static struct {
 	bool rx_retry_wait;			// the last start was refused: wait for rx_retry_ms
 	uint32_t rx_now;
 	uint32_t ch_rx_hz;			// the user's channel at the last poll (PACKET_RX_CHANNEL)
+	bool rx_on_channel;			// the receive path listens on the user's channel (PACKET_RX_CHANNEL)
 #endif
 } pk RFOUNDRY_CPU_RAM;	// CPU only, where the APRS engine kept the queue, tones and ring before (aprs.c)
 
@@ -815,6 +816,18 @@ bool packet_rx_listening(void)
 #endif
 }
 
+bool packet_rx_squelch_hold(void)
+{
+#if CONFIG_PACKET_RX
+	// On a packet frequency nobody talks, so the hold costs nothing. On the user's channel (the TNC) it is a voice
+	// channel too: held after every voice transmission, the speaker played 300 ms of noise after each one and could
+	// cover the start of the reply (a tester's report, 2026-12). There only a packet under way holds it
+	return pk.rx_running && (!pk.rx_on_channel || afsk_demod_dcd(&pk.demod));
+#else
+	return false;
+#endif
+}
+
 #if CONFIG_PACKET_RX
 // The receive path: on while receiving FM on the frequency a source listens on (radio task, outside the lock)
 static void rx_service(const packet_radio_t *r, uint32_t now_ms)
@@ -825,7 +838,8 @@ static void rx_service(const packet_radio_t *r, uint32_t now_ms)
 	LOCK();
 	uint32_t hz = want_hz();
 	UNLOCK();
-	if (hz == PACKET_RX_CHANNEL) {
+	pk.rx_on_channel = hz == PACKET_RX_CHANNEL;
+	if (pk.rx_on_channel) {
 		hz = r->rx_hz;		// the user's channel as it is tuned now
 	}
 	bool want = hz != 0 && r->fm_rx && r->rx_hz != 0 && r->rx_hz == hz && (own || rx_by_stream());
