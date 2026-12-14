@@ -60,6 +60,9 @@ typedef struct {
 	int32_t buf[MBE_BUF_WORDS];
 } p25_voice_mem_t;
 
+#define P25_VOICE_SETTLE_MAX	10	// mic blocks (20 ms) at most sent as silence at key-up while the board's path settles
+#define P25_VOICE_SETTLE_STEP	300	// a block's two half means within this of each other: the path has settled
+
 typedef struct {
 	uint32_t rx_in;		// frames the engine handed in
 	uint32_t rx_frames;	// good frames decoded and played

@@ -15,6 +15,9 @@
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+// A steady mic's settling at key-up (p25Voice.c settling): only its first block goes as silence
+#define STEADY_SETTLE	1
+
 // ── The board's PCM stream ──
 static bool running, spk_on;
 static int starts, stops;
@@ -296,6 +299,10 @@ static void testTransmit(void)
 	CHECK(!hk->tx_voice(f, NULL), "a frame after the end");
 	p25VoiceTx(true);
 	CHECK(!hk->tx_voice(f, NULL), "a frame of the last transmission in a new one");
+	// A transmission's first blocks go as silence, whatever the mic gives (the path settling at key-up)
+	tx_blocks(STEADY_SETTLE, 6000);
+	for (int i = 0; i < STEADY_SETTLE; i++)
+		CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "settling block %d is not silence", i);
 	// An all-zero mic (the route off) gives silence frames
 	{
 		int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 }, spk[AUDIO_BLOCK_SAMPLES];
@@ -303,14 +310,15 @@ static void testTransmit(void)
 	}
 	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "a zero block is not a silence frame");
 	p25VoiceGetStats(&s);
-	CHECK(s.tx_silent == 1, "silent frames %u", (unsigned)s.tx_silent);
+	CHECK(s.tx_silent == 2 * STEADY_SETTLE + 1, "silent frames %u (two settlings and the zero one)",
+	      (unsigned)s.tx_silent);
 	// The mic gate on (a beep on the speaker): the mic's block goes out as a silence frame, and is counted
 	p25VoiceSetMicGate(gate_on);
 	tx_blocks(1, 6000);
 	p25VoiceSetMicGate(NULL);
 	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "a gated block is not a silence frame");
 	p25VoiceGetStats(&s);
-	CHECK(s.tx_silent == 2 && s.tx_mic_muted == 1, "gated: silent %u, muted %u", (unsigned)s.tx_silent,
+	CHECK(s.tx_silent == 2 * STEADY_SETTLE + 2 && s.tx_mic_muted == 1, "gated: silent %u, muted %u", (unsigned)s.tx_silent,
 	      (unsigned)s.tx_mic_muted);
 	tx_blocks(1, 6000);
 	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) != 0, "the gate held after it went off");
@@ -318,14 +326,14 @@ static void testTransmit(void)
 	p25VoiceTx(false);
 	p25VoiceTx(true);
 	mic_n = 0;
-	tx_blocks(2, 1000);
+	tx_blocks(STEADY_SETTLE + 2, 1000);	// (the settling blocks are silence)
 	p25VoiceGetStats(&s);
 	uint32_t unity = s.tx_mic_peak;
 	p25VoiceTx(false);
 	p25VoiceSetMicGainQ8(miclimit_db_q8(6));
 	p25VoiceTx(true);
 	mic_n = 0;
-	tx_blocks(2, 1000);
+	tx_blocks(STEADY_SETTLE + 2, 1000);	// (the settling blocks are silence)
 	p25VoiceGetStats(&s);
 	CHECK(unity > 1000 && s.tx_mic_peak >= 2 * unity - 16 && s.tx_mic_peak <= 2 * unity, "mic peak %u, with gain %u",
 	      (unsigned)unity, (unsigned)s.tx_mic_peak);
@@ -450,6 +458,140 @@ static void testSpkVoiceGain(void)
 	p25VoiceSetSpkGainQ8(MICLIMIT_UNITY);
 }
 
+#define KEYUP_BLOCKS	18
+
+// A radio's mic at key-up right after the talk permit, its first six blocks as the board delivered them (the path
+// switching on, swinging to full scale both ways and drifting back to its rest level of about 2320)
+static const int16_t keyup_real[6 * AUDIO_BLOCK_SAMPLES] = {
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2223, 2179, 2232,
+	2162, 2234, 2202, 2160, 2320, 1948, 2684, 1262, 4095, -25151, -32768, -31966, -32768, -32706, -32768, -32768,
+	-32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
+	-32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768,
+	-32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32202, -31253, -30325, -29427, -28553, -27705, -26881,
+	-26080, -25305, -24548, -23815, -23102, -22408, -21733, -21081, -20443, -19827, -19230, -18648, -18081, -17531, -16994, -16475,
+	-15973, -15483, -15005, -14545, -14091, -13653, -13227, -12812, -12416, -12024, -11646, -11273, -10913, -10566, -10225, -9897,
+	-9577, -9267, -8964, -8668, -8381, -8104, -7835, -7573, -7319, -7071, -6829, -6592, -6361, -6141, -5924, -5712,
+	-5510, -5310, -5117, -4930, -4744, -4566, -4395, -4222, -4062, -3904, -3749, -3599, -3452, -3310, -3167, -3035,
+	-2901, -2776, -2649, -2529, -2414, -2300, -2187, -2079, -1973, -1873, -1770, -1673, -1585, -1490, -1402, -1314,
+	-1229, -1147, -1068, -986, -908, -839, -767, -696, -626, -561, -497, -430, -376, -311, -263, -195,
+	-144, -104, -40, 6, 51, 96, 158, 198, 244, 289, 329, 371, 408, 449, 488, 525,
+	560, 597, 628, 661, 696, 729, 759, 788, 819, 846, 870, 898, 923, 952, 979, 999,
+	1028, 1050, 1071, 1094, 1113, 1135, 1158, 1174, 1195, 1213, 1231, 1253, 1267, 1284, 1304, 1316,
+	1334, 1349, 1362, 1381, 1393, 1408, 1421, 1432, 1449, 1461, 1473, 1484, 1499, 1510, 1518, 1529,
+	1542, 1555, 1562, 1570, 1581, 1590, 1603, 1613, 1620, 1628, 1634, 1645, 1649, 1658, 1665, 1671,
+	1681, 1682, 1702, 1687, 1721, 1745, 3500, 5847, 7311, 9219, 11126, 12920, 14635, 16255, 17805, 19277,
+	20684, 22023, 23298, 24524, 25693, 26804, 27878, 28889, 29840, 30732, 31583, 32346, 32767, 32767, 32767, 32767,
+	32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767,
+	32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767,
+	32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32767, 32761,
+	32439, 32115, 31797, 31472, 31151, 30819, 30486, 30148, 29811, 29474, 29145, 28824, 28501, 28176, 27851, 27525,
+	27189, 26854, 26531, 26220, 25908, 25598, 25282, 24970, 24655, 24340, 24027, 23721, 23433, 23140, 22860, 22565,
+	22273, 21983, 21690, 21415, 21134, 20873, 20607, 20336, 20071, 19805, 19539, 19283, 19034, 18789, 18554, 18308,
+	18071, 17833, 17594, 17357, 17127, 16908, 16693, 16481, 16268, 16054, 15844, 15637, 15428, 15225, 15032, 14842,
+	14654, 14475, 14290, 14109, 13924, 13744, 13573, 13405, 13243, 13083, 12925, 12763, 12608, 12446, 12294, 12142,
+	11996, 11858, 11720, 11584, 11450, 11318, 11175, 11043, 10917, 10792, 10669, 10554, 10443, 10325, 10203, 10089,
+	9973, 9865, 9762, 9659, 9567, 9469, 9369, 9266, 9158, 9068, 8973, 8892, 8805, 8725, 8641, 8556,
+	8466, 8374, 8299, 8221, 8146, 8070, 8005, 7937, 7864, 7786, 7710, 7642, 7579, 7512, 7450, 7392,
+	7337, 7272, 7206, 7148, 7085, 7034, 6979, 6928, 6882, 6832, 6777, 6714, 6661, 6616, 6573, 6527,
+	6486, 6448, 6404, 6350, 6299, 6257, 6222, 6187, 6148, 6111, 6084, 6041, 5990, 5946, 5910, 5882,
+	5853, 5819, 5791, 5761, 5725, 5685, 5645, 5620, 5595, 5568, 5543, 5519, 5488, 5454, 5419, 5388,
+	5361, 5346, 5326, 5301, 5277, 5256, 5226, 5191, 5168, 5149, 5131, 5112, 5092, 5072, 5052, 5024,
+	4996, 4981, 4963, 4947, 4929, 4909, 4895, 4878, 4846, 4825, 4817, 4802, 4787, 4770, 4754, 4739,
+	4716, 4691, 4675, 4667, 4655, 4645, 4626, 4618, 4604, 4580, 4560, 4550, 4540, 4532, 4521, 4504,
+	4493, 4475, 4457, 4442, 4434, 4429, 4419, 4410, 4398, 4384, 4372, 4352, 4338, 4339, 4335, 4324,
+	4315, 4299, 4288, 4271, 4258, 4244, 4244, 4239, 4232, 4216, 4204, 4197, 4179, 4170, 4163, 4158,
+	4156, 4145, 4138, 4125, 4113, 4107, 4087, 4083, 4081, 4078, 4074, 4059, 4053, 4041, 4024, 4011,
+	4012, 4011, 4011, 4004, 3993, 3984, 3967, 3956, 3946, 3949, 3944, 3944, 3937, 3925, 3915, 3903,
+	3893, 3886, 3886, 3885, 3883, 3876, 3867, 3858, 3849, 3833, 3831, 3832, 3832, 3832, 3824, 3812,
+	3800, 3787, 3784, 3781, 3785, 3784, 3777, 3770, 3759, 3747, 3741, 3735, 3736, 3734, 3730, 3724,
+	3714, 3707, 3700, 3691, 3688, 3688, 3684, 3684, 3676, 3668, 3659, 3648, 3642, 3639, 3641, 3644,
+	3639, 3632, 3625, 3615, 3606, 3597, 3595, 3598, 3596, 3592, 3589, 3578, 3566, 3558, 3549, 3551,
+	3552, 3553, 3551, 3541, 3534, 3531, 3519, 3513, 3517, 3514, 3513, 3506, 3507, 3496, 3486, 3477,
+	3475, 3480, 3475, 3474, 3464, 3463, 3458, 3447, 3438, 3433, 3437, 3441, 3433, 3431, 3425, 3417,
+	3409, 3400, 3399, 3402, 3398, 3397, 3395, 3391, 3385, 3377, 3371, 3368, 3371, 3370, 3367, 3366,
+	3360, 3351, 3337, 3334, 3334, 3334, 3336, 3334, 3329, 3326, 3315, 3305, 3299, 3301, 3303, 3302,
+	3299, 3297, 3291, 3280, 3276, 3271, 3267, 3271, 3269, 3266, 3265, 3257, 3255, 3246, 3242, 3243,
+	3246, 3243, 3241, 3238, 3232, 3226, 3217, 3216, 3213, 3216, 3218, 3214, 3211, 3203, 3191, 3187,
+	3185, 3187, 3192, 3189, 3187, 3176, 3172, 3163, 3156, 3160, 3161, 3163, 3159, 3157, 3150, 3142,
+	3134, 3131, 3131, 3131, 3130, 3129, 3127, 3122, 3114, 3106, 3103, 3105, 3107, 3105, 3101, 3098,
+	3089, 3086, 3081, 3080, 3082, 3081, 3083, 3080, 3075, 3064, 3064, 3059, 3057, 3060, 3057, 3052,
+	3050, 3048, 3044, 3036, 3030, 3029, 3028, 3031, 3029, 3024, 3017, 3015, 3013, 3012, 3009, 3007,
+	3010, 3004, 3001, 2999, 2994, 2989, 2988, 2986, 2988, 2985, 2981, 2981, 2974, 2973, 2967, 2965,
+	2967, 2966, 2966, 2958, 2956, 2954, 2950, 2946, 2945, 2946, 2945, 2940, 2936, 2934, 2933, 2932,
+};
+// A quiet mic that rests off zero, with the board's path settling at key-up (as measured on a radio: 2330 at rest, a
+// spike up to full scale in the first block, its tail into the next two): encoded and played back, the
+// transmission's start is as quiet as the rest. Before, the encoder's high-pass met the offset as a step, and the
+// tail as a slow ramp: a thump
+static int keyup_peak(int drift, bool real)
+{
+	static uint8_t frames[KEYUP_BLOCKS][P25_IMBE_BYTES];
+	int n = 0, fed = 0, peak = 0;
+	uint32_t seed = 1;
+	p25_voice_stats_t s;
+
+	begin();
+	p25VoiceTx(true);
+	for (int b = 0; b < KEYUP_BLOCKS; b++) {
+		int16_t mic[AUDIO_BLOCK_SAMPLES], spk[AUDIO_BLOCK_SAMPLES];
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			seed = seed * 1103515245u + 12345u;
+			int v = 2330 + (int)((seed >> 16) % 41) - 20;	// the rest level and a little hiss
+			int t = b * AUDIO_BLOCK_SAMPLES + i, nr = (int)(sizeof keyup_real / sizeof keyup_real[0]);
+			if (real && t < nr) {
+				v = keyup_real[t];
+			} else if (real) {
+				v += (int)((keyup_real[nr - 1] - 2330) * exp(-(t - nr) / 260.0));	// the rest of its drift back
+			} else {
+				v += (int)(30000 * exp(-t / 60.0));	// the path settling: a spike and its tail
+				v += (int)(drift * exp(-t / 800.0));	// after the speaker played: a slow drift (100 ms)
+			}
+			mic[i] = (int16_t)v;
+		}
+		p25VoiceAudioBlock(mic, spk, NULL);
+		while (n < KEYUP_BLOCKS && hk->tx_voice(frames[n], NULL))
+			n++;
+	}
+	p25VoiceTx(false);
+	CHECK(n == KEYUP_BLOCKS, "frames taken %d of %d", n, KEYUP_BLOCKS);
+	hk->rx_start(NULL, NULL);
+	for (int b = 0; b < 4 * KEYUP_BLOCKS; b++) {
+		int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 }, spk[AUDIO_BLOCK_SAMPLES];
+		while (fed < n && fed < 2 * P25_VOICE_FRAMES)
+			hk->rx_voice(frames[fed++], 0, NULL);
+		p25VoiceAudioBlock(mic, spk, NULL);
+		for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++) {
+			int a = spk[k] < 0 ? -spk[k] : spk[k];
+			peak = a > peak ? a : peak;
+		}
+		p25VoiceGetStats(&s);
+		if (s.rx_frames == (uint32_t)n)
+			break;
+		if (fed < n)
+			hk->rx_voice(frames[fed++], 0, NULL);
+	}
+	hk->rx_end(NULL);
+	CHECK(s.rx_frames == (uint32_t)n, "frames played %u of %d", (unsigned)s.rx_frames, n);
+	return peak;
+}
+
+static void testKeyUpThump(void)
+{
+	int peak = keyup_peak(0, false);
+	CHECK(peak < 300, "the key-up of a mic at rest off zero played back at %d", peak);
+	// Keyed right after a beep or the talk permit (as measured: the level drifts some 2000 counts for 100 ms)
+	peak = keyup_peak(2000, false);
+	CHECK(peak < 300, "the key-up after a beep played back at %d", peak);
+	// The radio's own capture of that
+	peak = keyup_peak(0, true);
+	CHECK(peak < 300, "the captured key-up after the talk permit played back at %d", peak);
+}
+
 // A beep's own stream left the speaker route on and the transmission took the running stream over (#705): the
 // first block gives the route back
 static void testRouteTakeover(void)
@@ -475,6 +617,7 @@ int main(void)
 	testMicGainLimiter();
 	testSpkVoiceGain();
 	testRouteTakeover();
+	testKeyUpThump();
 	printf("p25VoiceTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
