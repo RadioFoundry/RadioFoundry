@@ -16,7 +16,6 @@ extern const hal_flash_map_t rt4d_flash_map;
 #define MOSI	AT32_PIN(15)
 #define CS	AT32_PIN(12)
 
-static spi_nor_t nor;
 hal_flash_t rt4d_flash;	// defined with its callbacks below; init fills .size
 
 static void cs(bool active)
@@ -32,7 +31,9 @@ static bool xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 		// Start-up scans the codeplug through this bit-banged bus before the idle task runs; feed the
 		// watchdog here or a long read resets the chip and the radio never boots.
 		if ((i & 0xFFFu) == 0u) {
+#if CONFIG_WATCHDOG
 			hal_watchdog_feed();
+#endif
 		}
 		uint8_t out = tx ? tx[i] : 0xFFu;
 		uint8_t in = 0;
@@ -55,6 +56,9 @@ static bool xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
 }
 
 static const spi_bus_t bus = { .select = cs, .xfer = xfer };
+
+// spi_nor dereferences nor.bus on every command, so it has to point at the bus above before probe runs
+static spi_nor_t nor = { .bus = &bus };
 
 static bool flash_init(void)
 {

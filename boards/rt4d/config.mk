@@ -22,22 +22,19 @@ CONFIG_DMR_TALKER_ALIAS ?= n
 CONFIG_DMR_GPS ?= n
 CONFIG_DMR_UDP_COMPRESS ?= n
 CONFIG_FM ?= y
-CONFIG_SUBTONE ?= y
 CONFIG_BEEP ?= y
-CONFIG_DTMF ?= y
 CONFIG_VFO ?= y
-CONFIG_VFO_FM ?= y
 CONFIG_VFO_DMR ?= n
 CONFIG_SCAN ?= y
-CONFIG_DUAL_WATCH ?= y
+# DUAL_WATCH is derived from SCAN in config/features.mk; pinning it here made "CONFIG_SCAN=n" an
+# invalid combination in the CI matrix.
 CONFIG_CHANNEL_LIST ?= y
-CONFIG_CHANNEL_EDIT ?= y
-CONFIG_ZONE_EDIT ?= y
+# CHANNEL_EDIT and ZONE_EDIT are derived from CHANNEL_LIST in config/features.mk. Setting them here as
+# well made "CONFIG_CHANNEL_LIST=n" (a CI matrix entry) fail the dependency check.
 CONFIG_CONTACT_EDIT ?= n
 CONFIG_KEY_ASSIGN ?= y
 CONFIG_UI_SETTINGS ?= y
 CONFIG_VOLUME_BAR ?= y
-CONFIG_BATTERY_SAVE ?= y
 CONFIG_CRASH_LOG ?= y
 CONFIG_CRASH_REPORT ?= n	# its screen and report cost about 40 KB of flash
 CONFIG_CRASH_SCREEN ?= n
@@ -104,3 +101,29 @@ BOARD_UNSUPPORTED += APRS_RX	# no receive-audio path to the MCU: the baseband ow
 BOARD_UNSUPPORTED += GPS	# no GPS receiver on this radio
 BOARD_UNSUPPORTED += GPS_SKY	# no GPS receiver on this radio
 BOARD_UNSUPPORTED += UI_COLOR	# the panel is 1 bpp monochrome
+BOARD_UNSUPPORTED += USB	# no USB data port: PA11/PA12 are USART6, the K1 host link
+BOARD_UNSUPPORTED += USB_NETWORK	# the network adapter needs that USB port
+BOARD_UNSUPPORTED += NET_PPP	# PPP runs over that USB port
+
+# The port has no working digital path yet; FM is the mode it must build with.
+BOARD_REQUIRED := FM
+
+# Left out of tools/ci.sh's maximal configuration because the port does not carry them yet.
+# Hardware could, the glue does not: the voice frames never reach the MCU (the HF6853 owns them).
+BOARD_NOT_WRITTEN += HOTSPOT	# needs voice frames on the MCU: the baseband owns them
+BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
+BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
+BOARD_NOT_WRITTEN += SFR_DUALPATH_RX	# needs SFR (above)
+BOARD_NOT_WRITTEN += SFR_CWID	# needs SFR (above)
+BOARD_NOT_WRITTEN += VOICE_CAPTURE	# needs an audio tap: the voice stays in the baseband
+# Not implemented for this port at all (no network path, no P25/NXDN stack wired to this radio).
+BOARD_NOT_WRITTEN += NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS MDNS
+BOARD_NOT_WRITTEN += TFTP TFTP_IDDB IDDB_COMPACT SNMP DMR_CONTROL_STATION ZONE_SHARE
+BOARD_NOT_WRITTEN += APRS APRS_AFSK APRS_DMR APRS_IGATE SATELLITE_TLE
+BOARD_NOT_WRITTEN += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW DMR_IP_GATEWAY DMR_UDP_COMPRESS
+BOARD_NOT_WRITTEN += P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER
+
+# Left out of the maximal configuration for flash budget only (246 KB): these build, but not all at once.
+MAXIMAL_SKIP := LANG_ZH CJK_GLYPHS LANG_DEFAULT_ZH LANG_ES LANG_IT LANG_FR LANG_DEFAULT_ES \
+	LANG_DEFAULT_IT LANG_DEFAULT_FR FONT_XL FONT_AA DEBUGLINK DEBUG_MEM CPS_OPENFW CPS_FAST \
+	TASK_STACKS CRASH_SCREEN FAULT_TRACE SUPPORT_INFO BACKLIGHT_TEST

@@ -21,7 +21,6 @@
 #define BL	AT32_PIN(3)	// PA3
 
 static bool ready;
-static void backlight_init(void);
 
 // Data is set while the clock is low and taken on the rising edge (UC1701/ST7565 serial timing). Port B's other pins are written
 // with interrupts off, so a task or handler that drives them cannot lose its write to this read-modify-write
@@ -142,38 +141,9 @@ static void flush(const void *fb, uint16_t y0, uint16_t y1)
 	at32_pin_write(GPIOA, CS, true);
 }
 
-// PA3 is TMR9_CH2 on MUX2 (AT32F423 RM table 6-1). TMR9 sits on APB2 (144 MHz), so a 720-count
-// period gives a 200 kHz PWM with 1 % steps: C2DT = percent * 720 / 100. The earlier dark-panel
-// attempt configured the pin before the display init, whose plain GPIO set-up then put PA3 back in
-// output mode and disconnected the timer; the pin is configured here instead, and init() no longer
-// writes it as a GPIO.
-#define TMR9_BASE	0x40014000u
-#define TMR9_CTRL1	(*(volatile uint32_t *)(TMR9_BASE + 0x00u))
-#define TMR9_CCM1	(*(volatile uint32_t *)(TMR9_BASE + 0x18u))
-#define TMR9_CCER	(*(volatile uint32_t *)(TMR9_BASE + 0x20u))
-#define TMR9_DIV	(*(volatile uint32_t *)(TMR9_BASE + 0x28u))
-#define TMR9_PR		(*(volatile uint32_t *)(TMR9_BASE + 0x2Cu))
-#define TMR9_C2DT	(*(volatile uint32_t *)(TMR9_BASE + 0x38u))
-#define TMR9_BRK	(*(volatile uint32_t *)(TMR9_BASE + 0x44u))
-#define TMR9_EVEG	(*(volatile uint32_t *)(TMR9_BASE + 0x14u))
-
-static void backlight_init(void)
-{
-	CRM_APB2EN |= (1u << 16);		// TMR9EN
-	(void)CRM_APB2EN;
-	at32_pin_af(GPIOA, BL, 2, false);	// PA3 = TMR9_CH2, MUX2
-	TMR9_CTRL1 = 0;
-	TMR9_CCM1 = (6u << 12);			// C2OCTRL = PWM mode A, C2C = 0 (output)
-	TMR9_CCM1 |= (1u << 11);		// C2OBEN
-	TMR9_CCER = (1u << 4);			// C2EN, active high
-	TMR9_DIV = 0;
-	TMR9_PR = RT4D_BACKLIGHT_PERIOD - 1u;
-	TMR9_C2DT = RT4D_BACKLIGHT_PERIOD;	// full on until the first set_backlight
-	TMR9_BRK = (1u << 15);			// OEN: the advanced timer's main output enable
-	TMR9_EVEG = 1u;				// load PR/DIV now
-	TMR9_CTRL1 = (1u << 0);			// TMREN
-}
-
+// PA3 drives the backlight. An earlier attempt used TMR9_CH2 PWM on MUX2 for dimming, but the panel
+// stayed dark and the plain GPIO path in init() was reliable, so the timer set-up was dropped. Dimming
+// would go here, gated on a brightness setting, rather than back in init().
 static void set_backlight(uint8_t percent)
 {
 	(void)percent;

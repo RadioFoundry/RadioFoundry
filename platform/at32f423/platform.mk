@@ -28,7 +28,9 @@ LDSCRIPT ?= boards/$(BOARD)/memory.ld
 
 # The USB device stack, built only with CONFIG_USB. TinyUSB reads at32f435_437.h (here) for the core's interrupts
 BOARD_USB_DIRS ?= drivers/usb
-MCU_DEFS += -DCFG_TUSB_MCU=OPT_MCU_AT32F435_437
+MCU_DEFS += -DCFG_TUSB_MCU=OPT_MCU_AT32F423
+# tinyusb's F423 port spells the clock system_core_clock; Artery's CMSIS header calls it SystemCoreClock
+MCU_DEFS += -Dsystem_core_clock=SystemCoreClock
 TUSB_SRC := $(TUSB)/tusb.c $(TUSB)/common/tusb_fifo.c $(TUSB)/device/usbd.c \
 	$(TUSB)/class/cdc/cdc_device.c $(TUSB)/portable/synopsys/dwc2/dcd_dwc2.c \
 	$(TUSB)/portable/synopsys/dwc2/dwc2_common.c \

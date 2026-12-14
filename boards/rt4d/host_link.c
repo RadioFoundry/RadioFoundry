@@ -284,7 +284,9 @@ void rt4d_k1_echo_boot(void)
 	uint32_t count = 0;
 	uint32_t tick = start;
 	while ((uint32_t)(hal_millis() - start) < 10000u) {
+#if CONFIG_WATCHDOG
 		hal_watchdog_feed();
+#endif
 		uint32_t now = hal_millis();
 		uint32_t st = USART6->STS;
 		if ((st & (USART_STS_RDBF | USART_STS_ROERR | USART_STS_FERR | USART_STS_NERR)) != 0u) {
@@ -355,10 +357,10 @@ static void uart_send(const uint8_t *data, size_t len, void *ctx)
 // ---------------------------------------------------------------------------------------------------------------
 // Public
 
-void rt4d_host_init(rt4d_host_send_cb send, rt4d_host_frame_cb frame, void *ctx)
+void rt4d_host_init(rt4d_host_send_cb send, rt4d_host_frame_cb on_frame, void *ctx)
 {
 	send_cb = send != NULL ? send : uart_send;
-	frame_cb = frame;
+	frame_cb = on_frame;
 	frame_ctx = ctx;
 	rx_head = rx_tail = 0u;
 	frame_len = 0u;
