@@ -276,13 +276,13 @@ void ui_bands_text(char *out, size_t len, bool tx)
 	sbuf_t b;
 	sb_init(&b, out, len);
 	for (int i = 0; i < board_band_count(); i++) {
-		if (tx && !board.bands[i].tx)
+		if (tx && !board_bands()[i].tx)
 			continue;	// a TX refusal lists only where it can transmit, not the receive-only ranges
 		if (b.p != out)
 			sb_chr(&b, ' ');
-		sb_u32(&b, board.bands[i].lo_hz / 1000000u, 1);
+		sb_u32(&b, board_bands()[i].lo_hz / 1000000u, 1);
 		sb_chr(&b, '-');
-		sb_u32(&b, board.bands[i].hi_hz / 1000000u, 1);
+		sb_u32(&b, board_bands()[i].hi_hz / 1000000u, 1);
 	}
 }
 
@@ -1440,6 +1440,9 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 	case TXDENY_HWOPT: hwopt_needed(&b); break;
 	case TXDENY_REFUSED: sb_str(&b, TR(DENY_WHY_RADIO_REFUSED, "Radio refused to send")); break;
 	case TXDENY_NO_PA_CAL: sb_str(&b, TR(DENY_WHY_POWER_NOT_CALIBRATED, "Power level not calibrated")); break;
+#if CONFIG_SYNTH_LOCK
+	case TXDENY_UNLOCKED: sb_str(&b, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency")); break;
+#endif
 	case TXDENY_BENCH: sb_str(&b, TR(DENY_WHY_AIR_BENCH, "Air bench: PTT off")); break;
 	case TXDENY_AIR_NO_TX: sb_str(&b, TR(DENY_WHY_AIR_NO_TX, "This mode: receive only")); break;
 	case TXDENY_NOT_DMR: sb_str(&b, TR(SHARE_BANNER_TRY_ON_DMR, "Try again on a DMR channel")); break;
@@ -2261,6 +2264,13 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 
 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
 	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
+#if CONFIG_SYNTH_LOCK
+	if (v->rx_unlocked && v->state != RS_TX && v->state != RS_TX_DENIED) {	// in place of the meter and last call
+		gfx_text_fit(sm, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency"), w, fit, sizeof fit);
+		gfx_text(sm, 0, y + (L->activity_h - sm->h) / 2, fit, ui_col.warn);
+		return;
+	}
+#endif
 	switch (meter ? RS_RX : v->state) {
 	case RS_RX: {
 #if CONFIG_AIR

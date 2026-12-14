@@ -6967,6 +6967,24 @@ static void test_error_paths(void)
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
 	req(RREQ_PTT, 0);
 	fake_radio.tx_drive_level = NULL;
+	// The synthesizer can't lock here (radio-features.md 6.2.1): the view says so and PTT is refused before the
+	// board keys, since the transmitter would key off frequency; the lock back clears both
+	tx_fail = false;
+	hw.st.unlocked = true;
+	run((RADIO_UNLOCK_POLLS - 1) * RADIO_POLL_MS);
+	CHECK(!sm.view.rx_unlocked);		// a read while the synthesizer settles isn't a lost lock
+	run(2 * RADIO_POLL_MS);
+	CHECK(sm.view.rx_unlocked);
+	int unlocked_calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_UNLOCKED && hw.tx_calls == unlocked_calls);
+	req(RREQ_PTT, 0);
+	hw.st.unlocked = false;
+	run((RADIO_UNLOCK_POLLS - 1) * RADIO_POLL_MS);
+	CHECK(sm.view.rx_unlocked);		// one locked read while it hunts isn't a lock either
+	run(2 * RADIO_POLL_MS);
+	CHECK(!sm.view.rx_unlocked);
+	tx_fail = true;
 	// A hardware option still unset or not applied: the refusal names it, never the band
 	for (uint8_t st = HWOPT_ST_ASK; st <= HWOPT_ST_RESTART; st++) {
 		fake_hwopt_st = st;

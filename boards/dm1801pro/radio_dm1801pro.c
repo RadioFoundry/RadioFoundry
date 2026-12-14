@@ -637,6 +637,7 @@ static void status(radio_status_t *st)
 {
 	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
 	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
+	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = (int16_t)(fd6818_rssi_dbm(r67) + fd6818_rssi_cal_db(rssi_cal, sizeof(rssi_cal) / sizeof(rssi_cal[0]),
@@ -646,7 +647,11 @@ static void status(radio_status_t *st)
 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif
 	st->carrier = false;
-	st->tone_ok = mode != RADIO_MODE_FM || fd6818_rx_tone_ok(&fd, fd_tone(rx_tone.type));
+	fd6818_tone_t tt = fd_tone(rx_tone.type);
+	st->tone_ok = mode != RADIO_MODE_FM || tt == FD6818_TONE_NONE || fd6818_tone_found(r0c, tt);	// 0x0C above
+#if CONFIG_SYNTH_LOCK
+	st->unlocked = fd.state == FD6818_STATE_RX && (r0c & FD6818_CSS_PLL_LOCK) == 0u;	// idle or TX: says nothing
+#endif
 }
 
 // Receiver battery saving: the FD6818 idle and the RX path off; waking tunes again as rx() did. On a DMR channel

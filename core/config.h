@@ -343,6 +343,10 @@
 #ifndef CONFIG_RX_EXT
 #define CONFIG_RX_EXT			1
 #endif
+// derived in config/features.mk (RX_EXT on a board with BOARD_SYNTH_LOCK); on here for the host tests
+#ifndef CONFIG_SYNTH_LOCK
+#define CONFIG_SYNTH_LOCK		CONFIG_RX_EXT
+#endif
 #ifndef CONFIG_APRS
 #define CONFIG_APRS			CONFIG_FM
 #endif
