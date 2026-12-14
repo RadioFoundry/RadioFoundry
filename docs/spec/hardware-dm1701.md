@@ -658,12 +658,12 @@ DTMF (`tx_dtmf`, `radio-features.md` 3.7) doesn't use the AT1846S tone generator
 (voice_sel 011), the chip sums the pair like a limiter: third-order products (2 x low - high, 2 x high - low) come out
 about 11 dB under the tones, and decoders refuse the digit (#1705). Instead the radio synthesizes the pair as PCM
 (`dtmf_synth_t`, `drivers/audio/tone_synth`) and sends it through the PWM audio path of 21.3.1 (`fm_tx_inject`, PC8 into
-MIC_P / MIC_N, voice tap, so the HR_C6000's pre-emphasis applies). Peaks are 9900 (low tone) and 13100 (high tone) in
-PCM units: the high tone 2.4 dB above the low one, so that the pair arrives near equal after a receiver's de-emphasis. On the SDR bench, at 12.5 kHz the digits go out at 970-1090 Hz deviation (rms x sqrt 2), 1930-2170
-Hz at 25 kHz. Every other line in the audio is at least 33 dB under the strongest tone at 12.5 kHz and 37 dB at 25
-kHz. Twist is +3.8 to +6.3 dB on the carrier and -0.4 to +1.8 dB received. Host FM audio and DTMF share the path, so a
-digit is refused while the host holds the transmitter. Builds without DMR, which have no HR_C6000 audio path, keep the AT1846S
-two-tone sender.
+MIC_P / MIC_N, voice tap, so the HR_C6000's pre-emphasis applies). Peaks are `DTMF_SYNTH_PEAK_LOW` 9900 and
+`DTMF_SYNTH_PEAK_HIGH` 13100 in PCM units, the high tone 2.4 dB above the low one, so that the pair arrives near equal
+after a receiver's de-emphasis. On the SDR bench, at 12.5 kHz the digits go out at 970-1090 Hz deviation (rms x sqrt 2),
+1930-2170 Hz at 25 kHz. Every other line in the audio is at least 33 dB under the strongest tone at 12.5 kHz and 37 dB
+at 25 kHz. Twist is +3.8 to +6.3 dB on the carrier and -0.4 to +1.8 dB received. Host FM audio and DTMF share the path,
+so a digit is refused while the host holds the transmitter.
 
 ### 5.9 RSSI, noise, squelch
 

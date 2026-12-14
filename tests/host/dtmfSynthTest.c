@@ -37,7 +37,7 @@ static double db(double a, double ref)
 int main(void)
 {
 	const char *digits = "123A456B789C*0#D";
-	dtmf_synth_t t = { .amp_low = 13000, .amp_high = 10200 };
+	dtmf_synth_t t = { .amp_low = DTMF_SYNTH_PEAK_LOW, .amp_high = DTMF_SYNTH_PEAK_HIGH };
 
 	for (const char *d = digits; *d; d++) {
 		uint16_t lo, hi;
@@ -54,6 +54,8 @@ int main(void)
 		      "digit %c: %u Hz at %.0f (want %d), %u Hz at %.0f (want %d)", *d, lo, a_lo, (int)t.amp_low, hi, a_hi,
 		      (int)t.amp_high);
 		CHECK(peak <= t.amp_low + t.amp_high, "digit %c: peak %d", *d, (int)peak);
+		CHECK(t.amp_low + t.amp_high <= 32767 && t.amp_high > t.amp_low, "levels %d, %d", (int)t.amp_low,
+		      (int)t.amp_high);
 		const double products[] = { 2.0 * hi - lo, 2.0 * lo - hi, 2.0 * lo + hi, 2.0 * hi + lo, 3.0 * lo };
 		for (unsigned k = 0; k < sizeof products / sizeof products[0]; k++) {
 			double f = products[k];

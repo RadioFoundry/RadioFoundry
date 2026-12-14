@@ -425,7 +425,7 @@ again); false when the board can't (not in FM TX). The pairs (`hal/hal_dtmf.h`, 
 | Chip | How | Deviation |
 |---|---|---|
 | HR_C7000 | the DTMF sender as for `tx_tone` (`modem-hrc7000.md` 8.3): the low tone's step in FM_TONE1's high half, the high tone's in FM_TONE3's, digit "1" sent; TONE_SEND_CTRL b6 = 0 mutes the microphone | SUBVOICE_COEF b15:8 as for the 1750 Hz burst (`hrc7000_dtmf_dev`) |
-| AT1846S (HR_C6000 radios) | the pair synthesized as PCM (`dtmf_synth_t`) into the HR_C6000 microphone input by the board's PWM audio path, because the AT1846S two-tone generator adds third-order products 11 dB under the tones. Builds without DMR use that generator: tone1 = low, tone2 = high, voice_sel 011 | PCM peaks `DTMF_PCM_LOW` / `DTMF_PCM_HIGH`; the generator: reg 0x59 bits 15:6 = `DTMF_DEV` |
+| AT1846S (HR_C6000 radios) | the pair synthesized as PCM (`dtmf_synth_t`) into the HR_C6000 microphone input by the board's PWM audio path, because the AT1846S two-tone generator adds third-order products 11 dB under the tones | PCM peaks `DTMF_SYNTH_PEAK_LOW` / `DTMF_SYNTH_PEAK_HIGH` |
 | BK4819 | tone 1 and tone 2 on (0x70), frequencies in 0x71 / 0x72, microphone ADC off | levels 0x70 = 0x9090, 0x40 = 0x348A |
 | HR_C5000 boards | none: no FM TX tone path yet | |
 

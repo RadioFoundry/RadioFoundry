@@ -80,25 +80,31 @@ static inline int32_t afsk_tx_next(afsk_tx_t *t)
 }
 
 // --- DTMF as 16-bit PCM: the pair summed in software, for a board that feeds the FM modulator from MCU audio
-// (hal_audio_tap_t.fm_tx_inject). A chip's two-tone generator can sum like a limiter, its third-order products within
-// 10 dB of the tones, more than a decoder takes. The radio task changes the pair while the sample interrupt runs:
-// each step is one 16-bit store ---
+// (hal_audio_tap_t.fm_tx_inject). A chip's two-tone generator can sum like a limiter, its third-order products about
+// 11 dB under the tones, more than a decoder takes. The radio task changes the pair while the sample interrupt runs, so
+// both steps travel in one 32-bit store ---
+
+// Peaks for PCM that goes through the transmitter's pre-emphasis: the high tone 2.4 dB above the low one, so the pair
+// arrives near equal after a receiver's de-emphasis. Their sum stays within int16
+#define DTMF_SYNTH_PEAK_LOW	9900
+#define DTMF_SYNTH_PEAK_HIGH	13100
+
 typedef struct {
 	uint16_t phase_low, phase_high;
-	volatile uint16_t step_low, step_high;
+	volatile uint32_t steps;	// low tone's step in bits 15:0, high tone's in 31:16
 	int32_t amp_low, amp_high;	// peaks in sample units
 } dtmf_synth_t;
 
 static inline void dtmf_synth_set(dtmf_synth_t *t, uint16_t low_hz, uint16_t high_hz, uint32_t rate_hz)
 {
-	t->step_low = tone_step(low_hz, 1, rate_hz);
-	t->step_high = tone_step(high_hz, 1, rate_hz);
+	t->steps = tone_step(low_hz, 1, rate_hz) | (uint32_t)tone_step(high_hz, 1, rate_hz) << 16;
 }
 
 static inline int16_t dtmf_synth_next(dtmf_synth_t *t)
 {
-	t->phase_low = (uint16_t)(t->phase_low + t->step_low);
-	t->phase_high = (uint16_t)(t->phase_high + t->step_high);
+	uint32_t steps = t->steps;
+	t->phase_low = (uint16_t)(t->phase_low + (uint16_t)steps);
+	t->phase_high = (uint16_t)(t->phase_high + (uint16_t)(steps >> 16));
 	return (int16_t)(tone_sine(t->phase_low, t->amp_low) + tone_sine(t->phase_high, t->amp_high));
 }
 
