@@ -102,10 +102,10 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 #endif
 
 // Simplex frequencies tried, in order, for the VFO when there is nothing better to start from
-// The VFO is analog (CONFIG_VFO_FM), digital (CONFIG_VFO_DMR) or both, with the mode a setting of the VFO itself
-#define VFO_AVAILABLE	(CONFIG_VFO_FM || CONFIG_VFO_DMR)
+// The VFO (CONFIG_VFO) is analog (with CONFIG_FM), digital (with CONFIG_DMR) or both, with the mode a setting of the VFO itself
+#define VFO_AVAILABLE	CONFIG_VFO
 // The mode a VFO starts in
-#define VFO_MODE_DEFAULT	(CONFIG_VFO_FM ? RADIO_MODE_FM : RADIO_MODE_DMR)
+#define VFO_MODE_DEFAULT	((CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM : RADIO_MODE_DMR)
 
 // P25 on this board: built, and the air interface can receive it
 static inline bool p25_ok(void)
@@ -1436,7 +1436,7 @@ radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo)
 	if (in_vfo) {
 		return VFO_COPY_ALREADY;
 	}
-	if (ch->kind != CODEPLUG_KIND_NONE || (ch->mode == RADIO_MODE_DMR ? !CONFIG_VFO_DMR : !CONFIG_VFO_FM)) {
+	if (ch->kind != CODEPLUG_KIND_NONE || (ch->mode == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : !(CONFIG_VFO && CONFIG_FM))) {
 		return VFO_COPY_NO_MODE;	// the VFO holds plain FM and DMR only
 	}
 	if (!board_in_band(ch->rx_hz, false) || (ch->tx_hz != 0 && !board_in_band(ch->tx_hz, false))) {
@@ -1472,7 +1472,7 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 	v->bw = c->bw;
 	v->power = sm->temp_power ? sm->view.power : c->power;
 	if (c->mode == RADIO_MODE_DMR) {
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 		uint8_t over = sm->one_shot ? 0 : sm->manual ? sm->manual_ts : sm->talk_ts;
 		if (sm->temp_ts != 0) {
 			over = sm->temp_ts;
@@ -2152,7 +2152,7 @@ static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8
 		return;
 	}
 	if (sm->view.vfo && keep) {
-		if (CONFIG_VFO_DMR) {
+		if (CONFIG_VFO && CONFIG_DMR) {
 			vfo_set_talk(sm, id, private_call);
 		}
 		return;
@@ -8096,7 +8096,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 {
 	vfo_saved_t v;
 	vfo_saved_get(st, idx, &v);
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	uint32_t id = v.talk & 0xFFFFFFu;
 	sm->vfo_talk_id = id <= DMR_ID_MAX ? id : 0;
 	sm->vfo_talk_private = sm->vfo_talk_id != 0 && (v.talk & 0x80000000u) != 0;
@@ -8107,8 +8107,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 	sm->vfo_ch.rx_hz = v.rx_hz;
 	sm->vfo_ch.tx_hz = v.tx_hz != 0 ? v.tx_hz : v.rx_hz;
 	// The saved mode if this build has that VFO (P25: and the board runs it); an older record holds FM
-	sm->vfo_ch.mode = v.mode == RADIO_MODE_DMR && CONFIG_VFO_DMR ? RADIO_MODE_DMR :
-		v.mode == RADIO_MODE_FM && CONFIG_VFO_FM ? RADIO_MODE_FM :
+	sm->vfo_ch.mode = v.mode == RADIO_MODE_DMR && (CONFIG_VFO && CONFIG_DMR) ? RADIO_MODE_DMR :
+		v.mode == RADIO_MODE_FM && (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM :
 		v.mode == RADIO_MODE_P25 && p25_ok() ? RADIO_MODE_P25 :
 		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN : VFO_MODE_DEFAULT;
 	if (sm->vfo_ch.mode != v.mode) {
@@ -8146,7 +8146,7 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 			st->vfo2_tx_tone = v->tx_tone.value;
 			st->vfo2_sfr = v->sfr_a;
 		}
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 		st->vfo2_talk = sm->vfo_talk_id | (sm->vfo_talk_private ? 0x80000000u : 0);
 #endif
 		return;
@@ -8165,7 +8165,7 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 		st->vfo_tx_tone = v->tx_tone.value;
 		st->vfo_sfr = v->sfr_a;
 	}
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	settings_set_vfo_talk(st, sm->vfo_talk_id, sm->vfo_talk_private);
 #endif
 }
@@ -9549,9 +9549,9 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 	}
 	switch (mode) {
 	case RADIO_MODE_FM:
-		return sm->view.vfo ? CONFIG_VFO_FM : CONFIG_FM;
+		return sm->view.vfo ? (CONFIG_VFO && CONFIG_FM) : CONFIG_FM;
 	case RADIO_MODE_DMR:
-		return !radio_listen_band(sm->view.ch.rx_hz) && !(sm->view.vfo && !CONFIG_VFO_DMR);
+		return !radio_listen_band(sm->view.ch.rx_hz) && !(sm->view.vfo && !(CONFIG_VFO && CONFIG_DMR));
 	case RADIO_MODE_P25:
 		return p25_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	case RADIO_MODE_NXDN:

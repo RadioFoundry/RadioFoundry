@@ -161,12 +161,6 @@ static const char features[] =
 #if CONFIG_VFO
 	"VFO,"
 #endif
-#if CONFIG_VFO_FM
-	"VFO_FM,"
-#endif
-#if CONFIG_VFO_DMR
-	"VFO_DMR,"
-#endif
 #if CONFIG_AM_RX
 	"AM_RX,"
 #endif

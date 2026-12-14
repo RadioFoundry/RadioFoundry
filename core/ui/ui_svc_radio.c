@@ -290,7 +290,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		r[i] = (radio_dual_ref_t){ ref[i].vfo, ref[i].vfo ? 0 : ref[i].zone,
 					   ref[i].vfo ? (uint16_t)(ref[i].pos & 1u) : ref[i].pos };	// a VFO: which
 		if (r[i].vfo) {
-			if (!(CONFIG_VFO_FM || CONFIG_VFO_DMR))
+			if (!CONFIG_VFO)
 				return false;
 		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !codeplug_zone(r[i].zone, &z) || r[i].pos >= z.count ||
 			   !codeplug_channel(z.channels[r[i].pos], &ch) || codeplug_kind_trunked(ch.kind)) {

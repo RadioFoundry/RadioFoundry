@@ -132,12 +132,9 @@ CONFIG_HOTSPOT ?= $(if $(and $(filter y,$(CONFIG_DMR)),$(filter y,$(CONFIG_HOSTL
 # split duplex repeater: two radios as one duplex MMDVM modem through the hotspot's vendor command 0xD6 (needs
 # HOTSPOT; core/hotspot/hotspotSplit.c, core/dmr/bsOutbound.c, core/dmr/slotEpoch.c, docs/spec/split-duplex.md)
 CONFIG_HOTSPOT_SPLIT ?= $(CONFIG_HOTSPOT)
-# VFO: tune a frequency by hand (off: programmed channels only)
+# VFO: tune a frequency by hand, analog with FM and digital with DMR (color code, timeslot and talk target typed in,
+# the Mode tile switches it FM / DMR). Off: programmed channels only
 CONFIG_VFO ?= y
-# analog FM VFO (needs VFO and FM)
-CONFIG_VFO_FM ?= $(if $(and $(filter y,$(CONFIG_VFO)),$(filter y,$(CONFIG_FM))),y,n)
-# digital DMR VFO: color code, timeslot and talk target typed in, the Mode tile switches it FM / DMR (needs VFO and DMR)
-CONFIG_VFO_DMR ?= $(if $(and $(filter y,$(CONFIG_VFO)),$(filter y,$(CONFIG_DMR))),y,n)
 # the debug link: framed commands on the host port for bench automation (docs/spec/debuglink.md; needs HOSTLINK)
 CONFIG_DEBUGLINK ?= $(CONFIG_HOSTLINK)
 # the debug link over the air: authenticated requests on UDP 3335 of the radio's DMR IP address, through a bench IP
@@ -366,7 +363,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
 	RX_EXT VOX REF_TRIM SPEAKER_SELECT BATTERY_SAVE VIBRATE BT_PTT GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER AIR_RAW
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
@@ -511,22 +508,6 @@ endif
 ifneq ($(call feature_on,DEBUGLINK_DMRIP),)
   ifneq ($(call feature_on,DEBUGLINK)$(call feature_on,DMR_IP_GATEWAY),yy)
     $(error CONFIG_DEBUGLINK_DMRIP=y needs CONFIG_DEBUGLINK=y and CONFIG_DMR_IP_GATEWAY=y)
-  endif
-endif
-ifneq ($(call feature_on,VFO_FM),)
-  ifeq ($(call feature_on,VFO),)
-    $(error CONFIG_VFO_FM=y needs CONFIG_VFO=y)
-  endif
-  ifeq ($(call feature_on,FM),)
-    $(error CONFIG_VFO_FM=y needs CONFIG_FM=y)
-  endif
-endif
-ifneq ($(call feature_on,VFO_DMR),)
-  ifeq ($(call feature_on,VFO),)
-    $(error CONFIG_VFO_DMR=y needs CONFIG_VFO=y)
-  endif
-  ifeq ($(call feature_on,DMR),)
-    $(error CONFIG_VFO_DMR=y needs CONFIG_DMR=y)
   endif
 endif
 ifneq ($(call feature_on,SIG_TONES),)

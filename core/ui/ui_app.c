@@ -1071,7 +1071,7 @@ static void copy_to_vfo(void)
 // The VFO/MR key: between the channel and the VFO
 static void vfo_key(void)
 {
-	if (!CONFIG_VFO_FM && !CONFIG_VFO_DMR) {
+	if (!CONFIG_VFO) {
 		ui_toast(TR(WHY_VFO_NOT_IN_BUILD, "VFO: not in this build"));
 		return;
 	}

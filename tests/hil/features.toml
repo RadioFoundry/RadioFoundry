@@ -184,11 +184,11 @@ switch = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.vfo_fm]
-switch = "VFO_FM"
+requires = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.vfo_dmr]
-switch = "VFO_DMR"
+requires = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.channel_list]

@@ -1483,7 +1483,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 		return false;
 	radio_get_view(&ui_svc_view);
 	if (ui_svc_view.vfo) {
-		if (!CONFIG_VFO_DMR || ui_svc_view.hotspot)
+		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
 			return false;
 		radio_req_dmr_target(id, private_call);	// the VFO's own target: kept with its settings, nothing to write
 		return true;

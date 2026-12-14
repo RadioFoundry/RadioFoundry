@@ -323,7 +323,7 @@ def test_vfo_toggle_key(home):
     to VFO (the host flows check the long press). Nothing is transmitted or written."""
     r = home
     feats = r.features()
-    if "VFO_FM" not in feats and "VFO_DMR" not in feats:
+    if "VFO" not in feats:
         skip("not_built", "built without a VFO")
     chan = r.leave_vfo()    # a session that found the radio in the VFO puts it back there before each test
     try:
@@ -345,7 +345,7 @@ def test_quick_copy_to_vfo(home):
     r = home
     feats = r.features()
     mode = r.core().get("mode")
-    if "VFO_FM" not in feats or (mode == "dmr" and "VFO_DMR" not in feats):
+    if not {"VFO", "FM"} <= feats or (mode == "dmr" and not {"VFO", "DMR"} <= feats):
         skip("not_built", f"built without a {mode} VFO")
     L = r.link
     chan = r.core()

@@ -171,12 +171,6 @@
 #ifndef CONFIG_VFO
 #define CONFIG_VFO			1
 #endif
-#ifndef CONFIG_VFO_FM
-#define CONFIG_VFO_FM			(CONFIG_VFO && CONFIG_FM)
-#endif
-#ifndef CONFIG_VFO_DMR
-#define CONFIG_VFO_DMR			(CONFIG_VFO && CONFIG_DMR)
-#endif
 #ifndef CONFIG_DIAG
 #define CONFIG_DIAG			1
 #endif
@@ -577,9 +571,6 @@
 #endif
 #if CONFIG_USB_NETWORK && !CONFIG_USB
 #error "CONFIG_USB_NETWORK needs CONFIG_USB"
-#endif
-#if (CONFIG_VFO_FM && !(CONFIG_VFO && CONFIG_FM)) || (CONFIG_VFO_DMR && !(CONFIG_VFO && CONFIG_DMR))
-#error "a VFO kind is on without CONFIG_VFO or its mode"
 #endif
 #if (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_VOX || CONFIG_BATTERY_SAVE || CONFIG_AM_RX) && !CONFIG_FM
 #error "an FM feature is on without CONFIG_FM"

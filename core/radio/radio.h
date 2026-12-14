@@ -683,7 +683,7 @@ void radio_req_satellite_arm(void);
 typedef enum {
 	VFO_COPY_OK,
 	VFO_COPY_NO_VFO,	// the build has no VFO
-	VFO_COPY_NO_MODE,	// the channel's mode has no VFO in this build (CONFIG_VFO_FM / CONFIG_VFO_DMR)
+	VFO_COPY_NO_MODE,	// the channel's mode has no VFO in this build (with CONFIG_VFO: FM with CONFIG_FM, DMR with CONFIG_DMR)
 	VFO_COPY_OUT_OF_BAND,	// a frequency outside the board's bands: the VFO can't hold it
 	VFO_COPY_ALREADY,	// already in the VFO (the VFO is not a channel)
 } radio_vfo_copy_t;
@@ -733,7 +733,7 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s);
 void radio_req_reply_cancel(void);		// BACK on Home: end the DMR reply window
 // Talk to someone else for now (until the channel changes or radio_req_dmr_target_clear): a typed ID or talkgroup,
 // a codeplug contact, or back to whoever was heard last (their ID for a private call, the talkgroup for a group call).
-// In the VFO a typed ID or a contact is the VFO's own talk target, kept with its settings (CONFIG_VFO_DMR); the call
+// In the VFO a typed ID or a contact is the VFO's own talk target, kept with its settings (CONFIG_VFO with CONFIG_DMR); the call
 // back is for now as on a channel
 void radio_req_dmr_target(uint32_t id, bool private_call);
 void radio_req_dmr_contact(uint16_t index);
@@ -743,7 +743,7 @@ void radio_req_dmr_target_clear(void);
 // Refused while transmitting and in hotspot mode. Timeslot and color code only on a DMR channel (or in the DMR VFO);
 // the timeslot beats a contact's timeslot override. The mode change retunes (the call stack starts or stops). In the
 // VFO these are the VFO's own settings, kept with it (not temporary, no dot on Home); the mode needs both
-// CONFIG_VFO_FM and CONFIG_VFO_DMR
+// CONFIG_FM and CONFIG_DMR
 void radio_req_dmr_timeslot(uint8_t ts);	// 1 or 2
 void radio_req_dmr_color_code(uint8_t cc);	// 0..15
 // The VFO's SFR role (CONFIG_SFR, docs/spec/sfr.md 4): a as a codeplug channel's SFR byte A, role bits 0 = none; the
