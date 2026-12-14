@@ -55,3 +55,7 @@ endif
 ifneq ($(DM32_DMR_AF_LEVEL),)
 MCU_DEFS += -DFD6818_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)
 endif
+# Left out of tools/ci.sh's maximal configuration: Chinese (about 48 KB, 27 KB of it the glyphs). With every other
+# language and YSF the maximal image doesn't fit the app region; the maximal builds of the radios with room still
+# carry Chinese
+MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
