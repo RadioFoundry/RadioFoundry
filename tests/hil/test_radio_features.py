@@ -59,6 +59,8 @@ Pass criteria:
   txlim.last_hz is the VFO's tx_hz. The harness's own limit is put back.
 - test_tot_warning (radio_tx): tot_s 6, tot_warn_s 3: tot_warning=1 between 2.5 and 4.5 s after key-up, then
   tx_deny=timeout and the state leaves tx between 5.4 and 7.5 s.
+- test_dmr_timeout_setting (radio_tx): change the radio time-out to 3 s on a simplex DMR channel that inherits
+  it. Without reselecting, the next call must end with tx_deny=timeout.
 - test_roger_beep (radio_tx): roger_beep 1, 1.5 s over: roger=1 is seen after PTT release while still transmitting,
   then the state returns to rx within 1 s.
 - test_tone_burst (radio_tx): TONE_BURST 1: state tx and tone_burst=1 within 1 s; TONE_BURST 0: rx within 1 s.
@@ -697,6 +699,35 @@ def test_tot_warning(fm_tx):
     assert 2.5 <= t_warn <= 4.5, t_warn
     assert 5.4 <= t_end <= 7.5, t_end     # nominally 6 s; the host clock starts just before the PTT request
     assert deny == "timeout", deny
+
+
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.radio_tx
+@pytest.mark.needs_switch("DMR")
+def test_dmr_timeout_setting(radio, pytestconfig):
+    """Change just the time-out after tuning. Any other call reconfiguration could hide #1554."""
+    if "DMR" not in radio.features():
+        skip("not_built", "built without DMR")
+    radio.go_home()
+    radio.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr", simplex=True)
+    radio.lowest_power(absolute=True)
+    if int(radio.view(["dmr"])["dmr.own_id"]) == 0:
+        skip("state", "the radio has no DMR ID")
+    if 0 < int(radio.core()["tot_s"]) <= 6:
+        skip("state", "need an initial time-out longer than the test or off")
+    with settings(radio, tot_s=3):
+        if radio.core()["tot_s"] != "3":
+            skip("state", "the channel has its own time-out")
+        start = time.monotonic()
+        try:
+            radio.link.ptt(True, max_ms=6000)
+            radio.wait_for(lambda v: v.get("state") == "tx", 1.0, what="DMR TX")
+            end = radio.wait_for(lambda v: v.get("state") != "tx", 4.5, what="the new DMR time-out")
+            elapsed = time.monotonic() - start
+            assert end.get("tx_deny") == "timeout", end.get("tx_deny")
+            assert 2.7 <= elapsed <= 5.0, elapsed
+        finally:
+            radio.link.ptt(False)
 
 
 @pytest.mark.feature("fm_tx_tones")
