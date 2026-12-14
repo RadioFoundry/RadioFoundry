@@ -252,7 +252,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
 	case UI_SET_BRIGHTNESS: {
 		uint8_t brightness = SETTINGS_FIELD(brightness);
-		return brightness >= 10 && brightness <= 100 ? brightness : 100;
+		return brightness >= 10 && brightness <= 100 ? brightness : (board.default_brightness != 0 ? board.default_brightness : 100);
 	}
 	case UI_SET_SQUELCH: {
 		uint8_t squelch = SETTINGS_FIELD(squelch);

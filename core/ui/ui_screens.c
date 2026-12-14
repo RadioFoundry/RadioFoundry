@@ -559,7 +559,8 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	// Talkaround and reverse: the frequencies aren't the channel's (radio-features.md 6.3)
 	else if (v->split != RADIO_SPLIT_OFF && !v->aprs_tx && strip_fits(f, lx, rx, ui_split_word(v->split)))
 		lx = gfx_text(f, lx + f->w, ty, ui_split_word(v->split), swarn);
-	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
+	else if (v->monitor && (board.caps & CAP_NO_MONITOR) == 0 && !v->aprs_tx &&
+		 strip_fits(f, lx, rx, "MON"))
 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
 #if CONFIG_USB_NETWORK && CONFIG_HOSTLINK
 	// USB as a network adapter (Tools > USB network): the serial tools are off. IP, and once the PC has the link up an

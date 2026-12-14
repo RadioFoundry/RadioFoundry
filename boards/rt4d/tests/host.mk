@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# The RT-4D's host tests, included by tests/host/Makefile and run from there. HERE is this directory, read while the
+# file is included; recipes use $< and $^, which keep the paths they were given.
+HERE := $(dir $(lastword $(MAKEFILE_LIST)))
+RT4D_TEST_CFLAGS := -DRT4D_HOST_TEST -I$(HERE)..
+
+# The HF6853 framing and checksum (baseband_rt4d.c)
+TESTS   += rt4dBasebandTest
+rt4dBasebandTest: $(HERE)basebandTest.c $(HERE)../baseband_rt4d.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dBasebandTest
+	./rt4dBasebandTest
+
+# The 0x68 command builders (dmr_rt4d.c, baseband_rt4d.c)
+TESTS   += rt4dDmrFrameTest
+rt4dDmrFrameTest: $(HERE)dmrFrameTest.c $(HERE)../dmr_rt4d.c $(HERE)../baseband_rt4d.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dDmrFrameTest
+	./rt4dDmrFrameTest
+
+# The codeplug records and key table (rt4d_codeplug.c)
+TESTS   += rt4dCodeplugTest
+rt4dCodeplugTest: $(HERE)codeplugRt4dTest.c $(HERE)../rt4d_codeplug.c $(HERE)../dmr_rt4d.c $(HERE)../baseband_rt4d.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dCodeplugTest
+	./rt4dCodeplugTest
+
+# KISS framing and the AX.25 helpers (host_link.c)
+TESTS   += rt4dKissTest
+rt4dKissTest: $(HERE)kissTest.c $(HERE)../host_link.c $(HERE)../baseband_rt4d.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dKissTest
+	./rt4dKissTest
+
+# The board's own arithmetic (boardMathTest.c)
+TESTS   += rt4dBoardMathTest
+rt4dBoardMathTest: $(HERE)boardMathTest.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dBoardMathTest
+	./rt4dBoardMathTest
+
+# AES-256-CTR + CMAC round trip, tamper and key rejection (dmr_data_crypto.c, core/dmr/dmrAes.c)
+TESTS   += rt4dDataCryptoTest
+rt4dDataCryptoTest: $(HERE)dataCryptoTest.c $(HERE)../dmr_data_crypto.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/dmrPrivacy.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -I$(CORE) -I$(CORE)/../hal -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dDataCryptoTest
+	./rt4dDataCryptoTest

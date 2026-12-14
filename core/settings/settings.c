@@ -53,7 +53,7 @@ void settings_defaults(settings_t *s)
 	s->vfo_power = SETTINGS_UNSET8;
 	s->vfo_ts = 1;
 	s->vfo_cc = 1;
-	s->brightness = 100;
+	s->brightness = board.default_brightness != 0 ? board.default_brightness : 100;
 	s->backlight_s = SETTINGS_UNSET8;
 	s->beeps = 1;
 	s->hotspot_allowed = 1;

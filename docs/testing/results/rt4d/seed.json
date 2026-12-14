@@ -1,0 +1,12 @@
+{
+  "kind": "seed",
+  "board": "rt4d",
+  "date": "2026-12-13",
+  "source": "bench",
+  "features": {
+    "fm": {
+      "result": "pass",
+      "note": "Analog FM receive and transmit verified on VHF and UHF on the radio."
+    }
+  }
+}
