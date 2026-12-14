@@ -630,7 +630,7 @@ Open item: identify the part and the GPIO that drives it, then add `hal_power_t.
 240 × 320 color TFT with an ST7789-class controller on the 8-bit i8080 bus (command set matches ST7789; no datasheet is available). RGB565, two bytes per pixel.
 
 The case's bezel hides the panel's edges: RadioFoundry's safe-area insets are 10 px left and right and 5 px top and bottom
-(`CONFIG_DISPLAY_INSET_*` in `boards/dm32/config.mk`, `ui.md` 1). At bring-up text 6 px from the left or right edge
+(`DISPLAY_INSET_*` in `boards/dm32/board.mk`, `ui.md` 1). At bring-up text 6 px from the left or right edge
 was still clipped (measured in a half-resolution frame: 5 px left, 4 px right, 3 px top and 2 px bottom there).
 
 RadioFoundry drives the panel at full resolution in 16 colors: the core's frame buffer holds a 4-bit palette index per pixel

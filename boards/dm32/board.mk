@@ -17,3 +17,9 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_SAFE_AREA=1 -DGFX_MAX_ROWS=320u
 # squelch 5, the least value catching every call plus a margin. The dwell is set by CTCSS (70 ms; the scan's 25 ms
 # poll makes 55-75 one cost); the probes keep the defaults (a shorter FM probe leaves before the CTCSS decode)
 MCU_DEFS   += -DSCAN_SETTLE_MS=45 -DRADIO_SCAN_DWELL_MS=75
+# The bezel hides the panel's edges, in panel pixels: text 6 px from the left or right edge was still clipped on the
+# radio, so 10 px left and right (the 8 px measured on the right leaves no more 8 px columns), 5 px top and bottom
+DISPLAY_INSET_LEFT := 10
+DISPLAY_INSET_RIGHT := 10
+DISPLAY_INSET_TOP := 5
+DISPLAY_INSET_BOTTOM := 5

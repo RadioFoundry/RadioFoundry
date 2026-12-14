@@ -564,22 +564,3 @@ CONFIG_DMR_DATA_CORE := $(if $(strip $(foreach f,DMR_SMS DMR_ARS DMR_LRRP DMR_SI
 CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS,$(call feature_on,$(f)))),y,n)
 
 FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_DATA_CORE POSITION AIR IMBE MBE,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))
-
-## Numeric build values (board config.mk sets the defaults; the command line overrides)
-# Display safe area in pixels: edges hidden by the bezel or lens. CONFIG_DISPLAY_INSET sets all four
-CONFIG_DISPLAY_INSET ?= 0
-CONFIG_DISPLAY_INSET_TOP ?= $(CONFIG_DISPLAY_INSET)
-CONFIG_DISPLAY_INSET_BOTTOM ?= $(CONFIG_DISPLAY_INSET)
-CONFIG_DISPLAY_INSET_LEFT ?= $(CONFIG_DISPLAY_INSET)
-CONFIG_DISPLAY_INSET_RIGHT ?= $(CONFIG_DISPLAY_INSET)
-# The air queue's buffer in octets (IP gateway and zone sharing, docs/spec/dmr-data.md 12): queued packets take
-# their own length plus a 36-octet header. 2048 holds two longest packets (612) with room to spare, a zone's four
-# fragments, or about thirteen 120-octet datagrams
-CONFIG_DMR_AIR_QUEUE_BYTES ?= 2048
-# The gap the data service keeps after our own data transmission before it keys up for another, in ms (0: none;
-# docs/spec/dmr-data.md 12.6). A workaround: receivers lost a packet that came in a new transmission right after
-# ours ended, cause not yet known; packets to the same destination go in one transmission instead, with no gap
-CONFIG_DMR_DATA_TX_GUARD_MS ?= 250
-VALUES := DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT DMR_AIR_QUEUE_BYTES \
-	  DMR_DATA_TX_GUARD_MS
-FEATURE_DEFS += $(foreach v,$(VALUES),-DCONFIG_$(v)=$(strip $(CONFIG_$(v))))

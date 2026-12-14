@@ -1047,7 +1047,7 @@ After each burst RadioFoundry writes 0x00 to the data address so the shared data
 is scanned.
 
 The case's lens hides about 5 px at the left and right edges. RadioFoundry's safe-area insets default to 5 px left and right,
-none top and bottom (`CONFIG_DISPLAY_INSET*` in `boards/dm1701/config.mk`, `ui.md` 1).
+none top and bottom (`DISPLAY_INSET*` in `boards/dm1701/board.mk`, `ui.md` 1).
 
 ### 9.2 Controller type and orientation
 

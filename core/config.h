@@ -452,24 +452,24 @@
 // The air queue (core/dmr/dmrAirQueue.c): what the IP gateway and zone sharing send, in order with the guard
 #define CONFIG_DMR_AIR_QUEUE		(CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE)
 
-// Numeric build values
-#ifndef CONFIG_DMR_AIR_QUEUE_BYTES
-#define CONFIG_DMR_AIR_QUEUE_BYTES	2048
+// Board values (the Makefile and board.mk, docs/build-config.md): the defaults here serve builds without the Makefile
+#ifndef DMR_AIR_QUEUE_BYTES
+#define DMR_AIR_QUEUE_BYTES	2048
 #endif
-#ifndef CONFIG_DMR_DATA_TX_GUARD_MS
-#define CONFIG_DMR_DATA_TX_GUARD_MS	250
+#ifndef DMR_DATA_TX_GUARD_MS
+#define DMR_DATA_TX_GUARD_MS	250
 #endif
-#ifndef CONFIG_DISPLAY_INSET_TOP
-#define CONFIG_DISPLAY_INSET_TOP	0
+#ifndef DISPLAY_INSET_TOP
+#define DISPLAY_INSET_TOP	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_BOTTOM
-#define CONFIG_DISPLAY_INSET_BOTTOM	0
+#ifndef DISPLAY_INSET_BOTTOM
+#define DISPLAY_INSET_BOTTOM	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_LEFT
-#define CONFIG_DISPLAY_INSET_LEFT	0
+#ifndef DISPLAY_INSET_LEFT
+#define DISPLAY_INSET_LEFT	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_RIGHT
-#define CONFIG_DISPLAY_INSET_RIGHT	0
+#ifndef DISPLAY_INSET_RIGHT
+#define DISPLAY_INSET_RIGHT	0
 #endif
 
 #if CONFIG_SUBTONE && !CONFIG_FM

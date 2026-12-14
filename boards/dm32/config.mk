@@ -14,19 +14,13 @@ CONFIG_FONT_XL ?= y
 CONFIG_FONT_AA ?= y
 # FONT_BIG needs FONT_AA: off with it
 CONFIG_FONT_BIG ?= $(CONFIG_FONT_AA)
-# The bezel hides the panel's edges, in panel pixels: text 6 px from the left or right edge was still clipped on the
-# radio, so 10 px left and right (the 8 px measured on the right leaves no more 8 px columns), 5 px top and bottom
-CONFIG_DISPLAY_INSET_LEFT ?= 10
-CONFIG_DISPLAY_INSET_RIGHT ?= 10
-CONFIG_DISPLAY_INSET_TOP ?= 5
-CONFIG_DISPLAY_INSET_BOTTOM ?= 5
 # The frame buffer holds only the safe area inside those insets, 4 bits a pixel with each row rounded up to whole bytes:
 # 220 x 310, 34,100 B at the defaults instead of the whole panel's 38,400. Nothing is drawn in the insets; the panel's
-# own memory keeps their background. It is worked out here rather than written in board.mk because board.mk is read
-# before this file, so a fixed number there fitted only the default insets: larger ones wasted RAM and smaller ones
-# failed display_dm32.c's build-time check. tools/boards.py reads the number from MCU_DEFS, so it must be a literal
-DM32_FB_BYTES := $(shell echo $$(( (240 - $(CONFIG_DISPLAY_INSET_LEFT) - $(CONFIG_DISPLAY_INSET_RIGHT) + 1) / 2 * \
-	(320 - $(CONFIG_DISPLAY_INSET_TOP) - $(CONFIG_DISPLAY_INSET_BOTTOM)) )))
+# own memory keeps their background. It is worked out from the insets (board.mk) rather than written as a number,
+# which fitted only the default insets: larger ones wasted RAM and smaller ones failed display_dm32.c's build-time
+# check. tools/boards.py reads the number from MCU_DEFS, so it must be a literal
+DM32_FB_BYTES := $(shell echo $$(( (240 - $(DISPLAY_INSET_LEFT) - $(DISPLAY_INSET_RIGHT) + 1) / 2 * \
+	(320 - $(DISPLAY_INSET_TOP) - $(DISPLAY_INSET_BOTTOM)) )))
 MCU_DEFS += -DGFX_FB_BYTES=$(DM32_FB_BYTES)u
 # USRP voice over UDP: received audio alone is 352 B every 20 ms (about 17.6 KB/s before PPP, IP and UDP headers),
 # more than the programming cable's 115200 baud PPP link carries (about 11.5 KB/s each way)

@@ -44,6 +44,24 @@ $(error say which radio: make BOARD=<board>, one of: $(sort $(patsubst boards/%/
 endif
 else
 include boards/$(BOARD)/board.mk
+# Board values, not feature switches (docs/build-config.md, Board build variables): board.mk sets them where the radio
+# differs, the command line overrides. The display's safe area in pixels, the edges the bezel or lens hides
+# (DISPLAY_INSET sets all four)
+DISPLAY_INSET ?= 0
+DISPLAY_INSET_TOP ?= $(DISPLAY_INSET)
+DISPLAY_INSET_BOTTOM ?= $(DISPLAY_INSET)
+DISPLAY_INSET_LEFT ?= $(DISPLAY_INSET)
+DISPLAY_INSET_RIGHT ?= $(DISPLAY_INSET)
+# The DMR data service's air queue in octets (docs/spec/dmr-data.md 12.6.1): queued packets take their own length plus
+# a 36-octet header. 2048 holds two longest packets (612) with room to spare, a zone's four fragments, or about
+# thirteen 120-octet datagrams
+DMR_AIR_QUEUE_BYTES ?= 2048
+# The gap the data service keeps after our own data transmission before it keys up for another, in ms (0: none;
+# docs/spec/dmr-data.md 12.6). A workaround: receivers lost a packet that came in a new transmission right after
+# ours ended, cause not yet known; packets to the same destination go in one transmission instead, with no gap
+DMR_DATA_TX_GUARD_MS ?= 250
+BOARD_VALUE_DEFS := $(foreach v,DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT \
+	DMR_AIR_QUEUE_BYTES DMR_DATA_TX_GUARD_MS,-D$(v)=$(strip $($(v))))
 # A release variant (config/variants/<name>.mk): a preset that turns features off. Read before the board's defaults,
 # so it wins over them and the command line wins over it. Empty: the full default build (docs/build-config.md)
 VARIANT ?=
@@ -331,7 +349,7 @@ RFOUNDRY_GIT_REPO := $(word 2,$(RFOUNDRY_SOURCE_INFO))
 $(if $(RFOUNDRY_GIT_SOURCE),,$(error tools/build_source.py failed (above)))
 # RFOUNDRY_BOARD_ID: the board's id (boards/<id>), for platform code that names things after the board (the HR_C7000 codec
 # host's profile ids, "<id>-<stock tag>"); core/ never uses it
-DEFS := $(MCU_DEFS) $(FEATURE_DEFS) -DRFOUNDRY_BOARD_ID=\"$(BOARD)\"
+DEFS := $(MCU_DEFS) $(FEATURE_DEFS) $(BOARD_VALUE_DEFS) -DRFOUNDRY_BOARD_ID=\"$(BOARD)\"
 # BOARD_T_NAME (board.mk): board_t .name for boards that build one board_t between them (part_of), so each reports its
 # own name over the debug link; the registry reads it from board.mk (tools/boards.py). No spaces: the flags pass through
 # shell words (make stack-check)

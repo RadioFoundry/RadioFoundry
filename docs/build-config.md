@@ -11,7 +11,7 @@ before the platform's: both use `?=`, which keeps the first value set, so the bo
 make BOARD=<id>                          # the board's defaults
 make BOARD=<id> CONFIG_DMR=n             # FM only
 make BOARD=<id> CONFIG_VFO=n             # programmed channels only
-make BOARD=<id> CONFIG_DISPLAY_INSET=3   # smaller screen margins
+make BOARD=<id> DISPLAY_INSET=3          # smaller screen margins
 make BOARD=<id> BAND=vhf                 # a build option, on a board that has one: build/<id>-vhf
 ```
 
@@ -213,24 +213,20 @@ carries channels of a kind and their systems (`docs/spec/zone-share.md` 4.2), on
 `CONFIG_RADIO_DETOUR` (`core/config.h`): the radio core's and the settings store's part of the detour, on with
 `CONFIG_DEBUGLINK_DMRIP`.
 
-## Values
+## Board values and variables
 
-| Value | Default | Meaning |
-|---|---|---|
-| `CONFIG_DMR_AIR_QUEUE_BYTES` | 2048 | octets in the data service's TX queue: each queued packet takes its length plus a 36-octet record header, rounded up to 4 (`docs/spec/dmr-data.md` 12.6.1). At least 1296 (two longest packets) |
-| `CONFIG_DMR_DATA_TX_GUARD_MS` | 250 | the gap the data service leaves after our own transmission before it starts another that isn't a reply. A workaround for receivers that lose a packet sent right after ours ended; the cause is open (`docs/spec/dmr-data.md` 12.6.3). 0 turns it off |
-| `CONFIG_DISPLAY_INSET` | 0 (a board sets its own) | pixels hidden by the bezel or lens at each edge; the UI draws inside them. A board may set the top and bottom to 0 when only the sides are covered |
-| `CONFIG_DISPLAY_INSET_TOP` / `_BOTTOM` / `_LEFT` / `_RIGHT` | = `CONFIG_DISPLAY_INSET` | one edge |
-
-### Board build variables
-
-Not feature switches: they pick the hardware variant or set bench knobs, and `print-config` doesn't list them.
+Not feature switches: they pick the hardware variant, size a buffer or set bench knobs, and `print-config` doesn't list
+them. A board sets its own in `board.mk`; the command line overrides.
 
 | Variable | Board | Meaning |
 |---|---|---|
 | `BAND` | boards with a band option | A build option (`board.toml` `[[build_options]]`, `board.mk` `BUILD_OPTIONS`): a band such as `uhf` (the default) or `vhf`, which picks the band table, the frequency plan and the board name. Given on the command line, it adds its value to the build directory (`build/<id>-vhf`) |
 | bench defines | a board's `board.mk` | A board may take extra `-D` defines for the bench (panel type, switch polarity, battery divider, keeping the debug pins); they are listed in its bring-up page under [docs/testing](testing/README.md) |
 | `CFG_TUD_CDC_RX_BUFSIZE`, `CFG_TUD_CDC_TX_BUFSIZE` | a board's `board.mk` (`MCU_DEFS`) | the USB serial port's receive and transmit FIFOs in bytes, 512 each by default (`drivers/usb/tusb_config.h`). A board short of RAM may set less; a smaller transmit FIFO slows large replies |
+| `DMR_AIR_QUEUE_BYTES` | 2048 | octets in the data service's TX queue: each queued packet takes its length plus a 36-octet record header, rounded up to 4 (`docs/spec/dmr-data.md` 12.6.1). At least 1296 (two longest packets) |
+| `DMR_DATA_TX_GUARD_MS` | 250 | the gap the data service leaves after our own transmission before it starts another that isn't a reply. A workaround for receivers that lose a packet sent right after ours ended; the cause is open (`docs/spec/dmr-data.md` 12.6.3). 0 turns it off |
+| `DISPLAY_INSET` | 0 (a board sets its own in `board.mk`) | pixels hidden by the bezel or lens at each edge; the UI draws inside them. A board may set the top and bottom to 0 when only the sides are covered |
+| `DISPLAY_INSET_TOP` / `_BOTTOM` / `_LEFT` / `_RIGHT` | = `DISPLAY_INSET` | one edge |
 | `LTO` | 0 (STM32F4 platform: 1) | link time optimization (`-flto=auto` at compile and link): about 17 KB smaller (20 KB with `LTO_3P=1`). The STM32F4 boards needed it while their application areas were small; since the codec moved ([codec-placement.md](spec/codec-placement.md)) they have 464 KB or more, and it stays on for the smaller image. The csky builds don't use it |
 | `LTO_3P` | 0 (a board turns it on to fit) | with `LTO=1`, the third-party code too (HAL, CMSIS, FreeRTOS, TinyUSB): about 3 KB more. FreeRTOS marks what its port's assembly reaches `portDONT_DISCARD`; the vectors are referenced from the assembly start-up. `LTO_EXCLUDE` lists files kept out (file-scope assembly: `platform/stm32f4/codec_call.c`) |
 | `AFSK_RATE_MAX` | 9600 (host tests: 57600) | the fastest APRS receive audio the board gives (`board.afsk` `rx_rate_hz`; the audio mux's copy is 8 kHz): sizes the AFSK demodulator's bit of input. A board with a faster receive path sets `AFSK_RATE_MAX` in `board.mk`: `HAL_AFSK_RX_RATE()` fails the build otherwise |
