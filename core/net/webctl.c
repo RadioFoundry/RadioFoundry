@@ -276,6 +276,24 @@ static bool audio_ok(void)
 	return CONFIG_NET_USRP != 0;
 }
 
+// The ceiling the page keeps its microphone audio under, in thousandths of full scale: the channel's largest deviation
+// (nominal is 60 % of it, hal_audio_tap_t.fm_tx_nominal_peak) as a share of the sample range; 360 where the board
+// doesn't say (about 2.5 kHz on a board whose full scale is 7 kHz)
+#define MIC_MAX_DEFAULT	360
+static uint16_t mic_max(void)
+{
+#if CONFIG_NET_USRP
+	const hal_audio_tap_t *t = board.audio_tap;
+
+	if (t != NULL && t->fm_tx_nominal_peak > 0) {
+		uint32_t m = (uint32_t)t->fm_tx_nominal_peak * 5u * 1000u / (3u * 32768u);	// peak / 0.6 / full scale
+
+		return (uint16_t)(m > 1000u ? 1000u : m < 100u ? 100u : m);
+	}
+#endif
+	return MIC_MAX_DEFAULT;
+}
+
 // The hello's "mic": the page may offer its microphone
 static bool mic_cap(void)
 {
@@ -614,9 +632,12 @@ static void hello(void)
 
 	dl_text_init(&t, json, sizeof(json));
 	// proto and caps: what this radio takes, so a client checks instead of guessing from the version
-	dl_text(&t, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\"%s],\"control\":%s,\"audio\":%s%s,"
-		"\"keys\":[", gps_ok() ? ",\"gps\"" : "", w.control ? "true" : "false", audio_ok() ? "true" : "false",
-		mic_cap() ? ",\"mic\":true" : "");
+	dl_text(&t, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\"%s],\"control\":%s,\"audio\":%s",
+		gps_ok() ? ",\"gps\"" : "", w.control ? "true" : "false", audio_ok() ? "true" : "false");
+	if (mic_cap()) {
+		dl_text(&t, ",\"mic\":true,\"micmax\":%u", (unsigned)mic_max());
+	}
+	dl_text(&t, ",\"keys\":[");
 	for (uint8_t i = 0; i < board.keymap_len; i++) {
 		dl_text(&t, "%s%u", (i > 0) ? "," : "", board.keymap[i].bit);
 		if (board.keymap[i].short_action == ACT_PTT) {

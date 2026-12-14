@@ -1180,7 +1180,7 @@ static void test_webctl_mic(void)
 	fake_tap.fm_tx_inject = fake_inject;
 	CHECK(ws_open(&a, net_test_host_ip(), 53141, ""));
 	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
-	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"audio\":true,\"mic\":true,\"keys\""));
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"audio\":true,\"mic\":true,\"micmax\":360,\"keys\""));
 	// A frame before the key is dropped, the page stays
 	ws_send(&a, 0x2, frame, sizeof frame);
 	run_for(10);
@@ -1197,6 +1197,20 @@ static void test_webctl_mic(void)
 	CHECK(!host_ptt && !host_tx_on);		// the close released the key
 	peer_close(&a);
 	run_for(3000);
+
+	// The hello's ceiling follows the board's nominal level: its channel peak (nominal / 0.6) as thousandths of full scale
+	static const struct { int16_t nominal; const char *want; } lvl[] = {
+		{ 13800, "\"micmax\":701," }, { 7000, "\"micmax\":356," }, { 26000, "\"micmax\":1000," }, { 1000, "\"micmax\":100," },
+	};
+	for (unsigned i = 0; i < sizeof lvl / sizeof lvl[0]; i++) {
+		fake_tap.fm_tx_nominal_peak = lvl[i].nominal;
+		CHECK(ws_open(&a, net_test_host_ip(), (uint16_t)(53150 + i), ""));
+		at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
+		CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, lvl[i].want));
+		peer_close(&a);
+		run_for(3000);
+	}
+	fake_tap.fm_tx_nominal_peak = 0;
 
 	// m0 unkeys; the page closing while keyed does too
 	host_pushed = 0;

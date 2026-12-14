@@ -58,7 +58,7 @@ const KB = {ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left', 'fn_left']
 	a: ['ab'], '*': ['star', 'mic_star'], '#': ['hash', 'mic_hash'], ' ': ['ptt']}, KNOB = {'[': -1, PageUp: -1, ']': 1, PageDown: 1};
 for (let d = 0; d < 10; d++) KB[d] = [d + '', 'mic_' + d];
 const micText = $('mic').textContent;
-let mgain, mic, mctx, keyed, held, mbuf = new Int16Array(160), mfill = 0, mph = 0, msum = 0, mcnt = 0, mpeak = 0;
+let mknee = .3, mwide = .06, mgain, mic, mctx, keyed, held, mbuf = new Int16Array(160), mfill = 0, mph = 0, msum = 0, mcnt = 0, mpeak = 0;
 let ws, hi, names = {}, bits = {}, ctl, scr, shown = -1, busy, ptt = -1, pt, au, gn, next = 0, poll, txAt, live, img, cv, raf;
 const down = new Set(), els = {};
 
@@ -358,12 +358,12 @@ function micFrames(ev) {
 		msum += x[i]; mcnt++;
 		if (++mph < r) continue;
 		mph -= r;
-		// A ceiling in front of the radio's own: a full-scale sample is the board's largest deviation (about 7 kHz where
-		// it was measured), so 0.36 is about 2.5 kHz, what a 12.5 kHz channel takes. A soft knee from 0.30 keeps ordinary
-		// speech undistorted
+		// A ceiling in front of the radio's own: a full-scale sample is the board's largest deviation, which differs by
+		// radio (the hello's micmax is the share of it that is the 2.5 kHz a 12.5 kHz channel takes). A soft knee from
+		// five sixths of it keeps ordinary speech undistorted
 		let v = msum / mcnt;
 		const m = Math.abs(v);
-		if (m > .3) v = Math.sign(v) * (.3 + .06 * Math.tanh((m - .3) / .06));
+		if (m > mknee) v = Math.sign(v) * (mknee + mwide * Math.tanh((m - mknee) / mwide));
 		msum = mcnt = 0;
 		mpeak = Math.max(mpeak * .995, Math.abs(v));
 		mbuf[mfill++] = v * 32767;
@@ -425,6 +425,8 @@ function connect() {
 		document.body.className = 'on';
 		$('ls').hidden = !j.audio;
 		$('mic').hidden = $('mgl').hidden = !(j.mic && j.control);
+		mwide = Math.min(1, (j.micmax || 360) / 1000) / 6;
+		mknee = 5 * mwide;
 		$('mic').disabled = !(window.isSecureContext && navigator.mediaDevices);
 		$('mic').title = $('mic').disabled ? 'The microphone works on localhost or https pages only' : '';
 		if (au) send('a1');

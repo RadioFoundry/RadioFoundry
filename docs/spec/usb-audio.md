@@ -233,7 +233,8 @@ interface the USB audio and APRS packages share; the APRS agent should use it ra
 The web control page's microphone (`m1` / `m0` and `'T'` frames, [tcp-services.md](tcp-services.md) 5.1) feeds the same
 host transmit ring as a USRP peer, so it takes the same jitter buffer and the board's `fm_tx_inject`. A full-scale
 sample is the largest deviation the board's inject gives, so the client limits its level: the page uses a 300-3000 Hz
-band, one fixed gain and a ceiling at 0.36 of full scale (about 2.5 kHz where full scale is 7 kHz). Measured against a
+band, one fixed gain and a ceiling the hello gives (`micmax`, from the tap's `fm_tx_nominal_peak`: 2.5 kHz on a
+12.5 kHz channel, 0.36 of full scale where full scale is 7 kHz). Measured against a
 radio's own hand microphone, a fixed gain gave the steady level; a gate, a compressor or a limiter in front made the
 level go in and out. The page shows the radio's keying (`Keying`, then `ON AIR`) because speech before the
 transmitter is on the air is lost.

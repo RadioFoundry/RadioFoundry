@@ -200,10 +200,12 @@ until it goes. The radio's rules:
 | Audio | 20 ms binary frames (`'A'`, a reserved 0, then 160 samples of 8 kHz PCM16 little-endian), while the client asked and the squelch is open; needs `CONFIG_NET_USRP` (the frames USRP reads, `usb-audio.md`); a frame that doesn't fit in TCP's buffer is dropped. Not while PPP carries the link: its 128 kbit/s doesn't fit a 115200 baud UART ([ppp.md](ppp.md) 6), so the hello says `audio:false` and `a1` is refused; keys, status and the screen work as on USB |
 
 The first frame is the hello:
-`{"hello":1,"proto":1,"caps":["select","step","status","gps"],"control":true,"audio":true,"mic":true,"keys":[0,1,...],"ptt":21,"encoder":true,"screen":[160,128,4,0,0,160,128]}`
+`{"hello":1,"proto":1,"caps":["select","step","status","gps"],"control":true,"audio":true,"mic":true,"micmax":360,"keys":[0,1,...],"ptt":21,"encoder":true,"screen":[160,128,4,0,0,160,128]}`
 (`proto` the protocol's version, `caps` the requests in words this radio takes, `gps` only on a radio with a GPS: a
 client checks these instead of guessing from the firmware version; then the keymap's bits, the PTT key's bit or -1,
-whether the radio has an encoder). `screen` is the panel's width, height
+whether the radio has an encoder). `mic` says the page may transmit its microphone (5.1, `m1`); `micmax` is the
+ceiling for its samples, in thousandths of full scale: the channel's largest deviation (the tap's `fm_tx_nominal_peak` is
+60 % of it) as a share of the sample range, 360 where the board doesn't say. `screen` is the panel's width, height
 and bpp, then the visible part inside the insets: left, top, width, height. It is left out when the frame buffer
 can't be sent (as `/api/screen.bmp`'s 404) or a raw row doesn't fit a frame. Commands are text frames:
 
