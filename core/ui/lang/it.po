@@ -3898,6 +3898,11 @@ msgid "Vibrate"
 msgstr "Vibrazione"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Altoparlante micro"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
 msgid "DMR start tone"
 msgstr "Tono inizio DMR"
@@ -4298,6 +4303,11 @@ msgid "Advanced"
 msgstr "Avanzate"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "Non su questa radio"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 apri  Indietro"
@@ -4413,11 +4423,6 @@ msgid "Noise reduction: not in this build"
 msgstr "Riduz. rumore: non in questa build"
 
 #: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "Non su questa radio"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
 msgstr "AGC mic: non in questa build"
@@ -4441,6 +4446,11 @@ msgstr "Scegli prima il tipo"
 msgctxt "SET_WHY_NO_GPS_ON_RADIO"
 msgid "No GPS on this radio"
 msgstr "Niente GPS su questa radio"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Nessun modulo Bluetooth"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
@@ -4838,6 +4848,16 @@ msgid "Registering"
 msgstr "Registrazione"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "Niente codec: voce off"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{Chiamata Fase 2 saltata|Fase 2 saltata}"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
 msgstr "Canale di controllo"
@@ -4918,11 +4938,6 @@ msgid "Mode: not in this build"
 msgstr "Modo: non in questa build"
 
 #: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "Niente codec: voce off"
-
-#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
 msgid "DMR modem not running"
 msgstr "Modem DMR non attivo"
@@ -4943,6 +4958,16 @@ msgid "Modem refused to send"
 msgstr "Il modem non ha inviato"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Modem DMR in riavvio"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_BASEBAND_VERSION"
+msgid "Unsupported baseband version"
+msgstr "Versione banda base non supportata"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
 msgstr "Modo hotspot: PTT off"
@@ -4961,6 +4986,11 @@ msgstr "Canale ripetitore: PTT off"
 msgctxt "DENY_WHY_RADIO_REFUSED"
 msgid "Radio refused to send"
 msgstr "La radio ha rifiutato di trasmettere"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
+msgid "Power level not calibrated"
+msgstr "Potenza non calibrata"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
@@ -5088,9 +5118,19 @@ msgid "Pick a user channel to talk"
 msgstr "Scegli un canale utente per parlare"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_ANOTHER_POWER"
+msgid "Pick another power level"
+msgstr "Scegli un'altra potenza"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "Termina il banco sul PC"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_REPORT_BASEBAND"
+msgid "Report the baseband version"
+msgstr "Segnala la versione banda base"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"

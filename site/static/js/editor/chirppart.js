@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// CHIRP CSV in the Codeplug Editor: Open File takes a channel list CHIRP saved (CSV, or an image of a supported radio), replaces the codeplug's channels and
-// zones with its FM channels, and Save offers the FM channels as a CHIRP CSV. Both list what it left out. One undoable change.
+// Open File replaces channels and zones with the supported analog channels from a CHIRP CSV or image in one undoable
+// change. Save exports FM, NFM and air band AM to CHIRP CSV. Both list what they left out.
 
 import { register } from "./extensions.js";
 import { importChirp, exportChirp, ChirpError } from "../codeplug/chirp.js";

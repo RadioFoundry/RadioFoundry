@@ -3,6 +3,7 @@
 // The idle task's watchdog feed (watchdog.h, docs/spec/watchdog.md). Built only with CONFIG_WATCHDOG, which also turns
 // on configUSE_IDLE_HOOK in every platform's FreeRTOSConfig.h.
 #include "config.h"
+#include <stdatomic.h>
 #include "app/watchdog.h"
 #include "hal_time.h"
 #include "hal_watchdog.h"
@@ -11,6 +12,7 @@
 #endif
 
 static watchdog_state_t st;
+static uint32_t (*link_cause)(uint32_t now_ms);
 
 void watchdog_idle(uint32_t now_ms)
 {
@@ -39,6 +41,19 @@ void watchdog_kick(uint32_t now_ms)
 	st.last_fed_ms = now_ms;
 }
 
+uint32_t watchdog_rest_ms(uint32_t now_ms)
+{
+	if (!st.seen) {
+		return 0;
+	}
+	uint32_t out = now_ms - st.last_idle_ms;
+	if (out < WATCHDOG_REST_FROM_MS) {
+		return 0;
+	}
+	uint32_t rest = out / 50u;
+	return rest > WATCHDOG_REST_MAX_MS ? WATCHDOG_REST_MAX_MS : rest;
+}
+
 bool watchdog_hung(uint32_t now_ms, uint32_t timeout_ms)
 {
 	if (!st.seen || st.starving || timeout_ms == 0) {
@@ -58,6 +73,25 @@ bool watchdog_stalled(uint32_t now_ms)
 	return st.passed && !st.starving && now_ms - st.last_pass_ms >= WATCHDOG_STALL_MS;
 }
 
+void watchdog_link_watch(uint32_t now_ms, uint32_t limit_ms, uint32_t (*cause)(uint32_t now_ms))
+{
+	link_cause = cause;
+	st.link_last_ms = now_ms;
+	atomic_signal_fence(memory_order_seq_cst);	// the tick interrupt reads the limit first: it goes last
+	st.link_limit_ms = limit_ms;
+}
+
+void watchdog_link_busy(bool busy, uint32_t now_ms)
+{
+	st.link_last_ms = now_ms;
+	st.link_busy = busy;
+}
+
+bool watchdog_link_lost(uint32_t now_ms)
+{
+	return (st.link_limit_ms != 0) && !st.starving && !st.link_busy && ((now_ms - st.link_last_ms) >= st.link_limit_ms);
+}
+
 #if CONFIG_CRASH_LOG
 void watchdog_tick(void)
 {
@@ -68,6 +102,9 @@ void watchdog_tick(void)
 	}
 	if (watchdog_stalled(now) && hal_watchdog_timeout_ms() != 0) {	// as the hang check: not with the watchdog stopped
 		hal_crash_hang(CRASH_KIND_STALL, now - st.last_pass_ms);
+	}
+	if (watchdog_link_lost(now)) {
+		hal_crash_hang(CRASH_KIND_LINK, (link_cause != NULL) ? link_cause(now) : 0u);
 	}
 }
 #endif
