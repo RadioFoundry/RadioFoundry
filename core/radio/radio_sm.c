@@ -2004,6 +2004,11 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.talk_target.id = sm->one_shot ? sm->one_shot_id : sm->manual ? sm->manual_id : sm->talk_id;
 	cfg.talk_target.private_call = sm->one_shot ? sm->one_shot_private : sm->manual ? sm->manual_private :
 		sm->talk_private;
+	// A one-shot target stands in for the channel's (or the chosen) target for a call and its reply window: that
+	// talkgroup is still heard meanwhile, so a call to it isn't missed and joined late (#1814)
+	if (sm->one_shot && !(sm->manual ? sm->manual_private : sm->talk_private)) {
+		cfg.listen.base_group = sm->manual ? sm->manual_id : sm->talk_id;
+	}
 	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
 	cfg.listen.any_cc = cfg.listen.both_ts = cfg.listen.hear_all;
@@ -2060,6 +2065,7 @@ static void dmr_configure(radio_sm_t *sm)
 		if (id != 0) {
 			cfg.talk_target.id = id;
 			cfg.talk_target.private_call = priv;
+			cfg.listen.base_group = 0;	// the emergency target replaces a one-shot's too
 		}
 		cfg.tx_svc |= DMR_SVC_EMERGENCY;
 		cfg.access = DMR_ACCESS_IMPOLITE;

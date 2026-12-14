@@ -480,6 +480,17 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		return DL_ST_UNAVAILABLE;
 #endif
 	}
+	case DL_OP_DMR_FOCUS:
+		// target u32 LE as DMR_TARGET (bit 24: private), 0 none: the focused row's target, which PTT calls once
+		if (len < 4) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_DMR
+		radio_req_dmr_focus((uint32_t)a[0] | (uint32_t)a[1] << 8 | (uint32_t)a[2] << 16, (a[3] & 1u) != 0);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
 	case DL_OP_NXDN: {
 		// The NXDN settings (radio_nxdn_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 flags (bit 0: 9600
 		// bit/s, else 4800; bit 1: PTT calls a unit; bit 2: emergency), u8 rx_ran (0 any), u8 tx_ran, u16 rx_gid (0: the

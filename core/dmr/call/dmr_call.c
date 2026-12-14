@@ -576,6 +576,8 @@ static bool group_listened(uint32_t tg, uint32_t now)
 		return true;
 	if (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id)
 		return true;
+	if (f->base_group != 0 && tg == f->base_group)
+		return true;
 	if (reply_running(now) && !s.reply.private_call && tg == s.reply.id)
 		return true;
 	for (uint16_t i = 0; f->groups && i < f->group_count; i++)
