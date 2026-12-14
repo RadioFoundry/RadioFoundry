@@ -349,7 +349,11 @@ OPT ?= -Os
 # Every function's frame size and calls, next to each object (or each LTO partition, next to the .elf), for the stack
 # check (make stack-check, tools/stack_check.py). Output files only: the image is the same with or without it
 STACK_INFO := -fcallgraph-info=su
-COMMON := $(CPUFLAGS) $(OPT) -g3 -ffunction-sections -fdata-sections -fno-common -MMD -MP $(STACK_INFO) $(TP_PREFIX_MAP)
+# Keep bitwise CRC loops as written: GCC 15's -foptimize-crc makes each a 256-entry table, which costs flash. GCC 14 and
+# older reject the option, so it goes only to a compiler that takes it
+NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1 && echo -fno-optimize-crc)
+COMMON := $(CPUFLAGS) $(OPT) $(NO_CRC_OPT) -g3 -ffunction-sections -fdata-sections -fno-common -MMD -MP \
+	$(STACK_INFO) $(TP_PREFIX_MAP)
 CFLAGS_APP := $(COMMON) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wshadow -Wdouble-promotion -Werror=date-time \
 	$(DEFS) $(INCLUDES)
 CFLAGS_3P := $(COMMON) -std=gnu11 -w $(DEFS) $(INCLUDES)
