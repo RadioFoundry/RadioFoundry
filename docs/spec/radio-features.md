@@ -943,7 +943,8 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
 pending, then `tx_deny=no_pa_cal` ("Power level not calibrated", hint "Pick another power level") when the board's
 `tx_drive_level` gives the power level no drive at the frequency but another level one, else `tx_deny=refused` ("Radio
-refused to send"); never `band`. A P25, NXDN or YSF transmission whose provider path fails mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
+refused to send"); never `band`. A P25, NXDN or YSF transmission whose provider path fails mid-call ends with
+`tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 ### 6.1 Reference trim
 
