@@ -74,6 +74,11 @@ endif
 -include boards/$(BOARD)/config.mk
 # The platform's defaults, after the board's: ?= keeps the first value, so the board's wins
 -include platform/$(PLATFORM)/config.mk
+# The board values' old switch-style names (CONFIG_DISPLAY_INSET_LEFT ...): a board, variant or command line that still
+# sets one stops the build, which would otherwise take the default without a word
+$(foreach v,DISPLAY_INSET DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT DMR_AIR_QUEUE_BYTES \
+	DMR_DATA_TX_GUARD_MS,$(if $(filter-out undefined,$(origin CONFIG_$(v))),$(error CONFIG_$(v) is a board value now: \
+	$(v) in board.mk or on the command line (docs/build-config.md))))
 # What the board or platform lists as unsupported or not written is off by default: the list is enough, no
 # CONFIG_X ?= n beside it (docs/build-config.md). A command-line CONFIG_X=y still builds it
 $(foreach f,$(sort $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN)),$(eval CONFIG_$(f) ?= n))
