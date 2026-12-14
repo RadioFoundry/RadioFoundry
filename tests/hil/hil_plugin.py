@@ -105,9 +105,11 @@ def radio(pytestconfig):
 def keep_radio_held(request):
     """The open radio link holds the port only for tests that use the radio. A test that doesn't (some run make on
     every board for minutes) would otherwise outlast the hold's link watch: the radio would restart and the next
-    test would find the port gone."""
+    test would find the port gone. Not over the air (each frame is a burst on the channel, and the radio never holds
+    for it) nor while a SERIAL_OFF fixture has the port: a debug link frame would end test_ppp_link's PPP."""
     link = _session_radio.link if _session_radio is not None else None
-    if link is not None and link.hold_session and not str(link.port).startswith("udp:"):
+    if link is not None and link.hold_session and not getattr(link, "air", False) and \
+            not str(link.port).startswith("udp:") and not any(f in request.fixturenames for f in SERIAL_OFF):
         uses = "radio" in request.fixturenames
         try:
             if uses != link._held:
