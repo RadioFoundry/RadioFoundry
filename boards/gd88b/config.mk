@@ -27,7 +27,6 @@ BOARD_UNSUPPORTED += DMR_CONTROL_STATION	# B has no display, keys or host port t
 BOARD_UNSUPPORTED += NET_TCP	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += NET_KISS	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += NET_HTTP	# B has no host port, only the link to A: SoC A runs the network
-BOARD_UNSUPPORTED += NET_HTTP_GZIP	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += NET_RIGCTL	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += NET_APRSIS	# B has no host port, only the link to A: SoC A runs the network
 BOARD_UNSUPPORTED += NET_USRP	# B has no host port, only the link to A: SoC A runs the network
