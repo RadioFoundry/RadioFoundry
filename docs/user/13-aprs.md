@@ -144,9 +144,11 @@ The position comes from:
 
 Auto takes a fresh GPS position, else the computer's, else the fixed one.
 
-The position is not only APRS's: DMR calls and location requests (LRRP) use the same one. Its settings are under
-**Settings > Location**: **Position source** (Auto, GPS, Computer, Fixed) and **Fixed position**, a page with
-**Latitude** and **Longitude**. To set the fixed position:
+APRS, DMR calls and replies to location requests (LRRP) use the same position. Choose the source under
+**Settings > Location > Position source**. Firmware without GPS support skips GPS in this list and omits
+**Tools > Position**. You can still enter a fixed position or use a computer that supplies one.
+
+To enter a fixed position, follow these steps.
 
 1. Open Settings > Location > Fixed position, select Latitude and press OK. The value opens for editing.
 2. Type the degrees with the digits, decimal places included: `3`,`3`,`7`,`4`,`9`,`0` is 33.7490. The decimal point is

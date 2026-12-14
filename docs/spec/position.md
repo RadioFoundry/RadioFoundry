@@ -26,8 +26,10 @@ the UI in `core/ui/ui_position.c` and Settings > Location, the debug link in `co
 | `CONFIG_POSITION_HOST` | derived: `APRS` | the host half: a fix from NMEA sent by a computer. Its feeders are APRS's host port and the debug link's NMEA command |
 | `CONFIG_GPS_SKY` | the build (needs `GPS`) | the satellite table (section 4) |
 
-A radio without a GPS receiver, or a build with `CONFIG_GPS=n`, still has a position when one of the reporting
-switches is on: the fixed position.
+With `CONFIG_GPS=n`, Tools omits Position and reserves shortcut 2. Settings > Location omits GPS, Position format
+and Send position. Position source skips GPS, keeping Auto, Computer (with `CONFIG_POSITION_HOST`) and Fixed.
+A saved GPS-only preference stays visible until the user changes it. The menu never changes the source on its own.
+A fixed or computer position can still supply DMR calls, replies to location requests and APRS reports.
 
 ## 2. Sources
 
