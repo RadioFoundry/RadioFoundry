@@ -55,6 +55,13 @@ class WebControl:
             bytes([0x80 | OP_TEXT, 0x80 | 126]) + struct.pack(">H", len(data))
         self.s.sendall(hdr + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
 
+    def send_binary(self, data):
+        """A binary frame, masked (the page's 'T' microphone frames, tcp-services.md 5.1)"""
+        mask = os.urandom(4)
+        hdr = bytes([0x80 | OP_BINARY, 0x80 | len(data)]) if len(data) < 126 else \
+            bytes([0x80 | OP_BINARY, 0x80 | 126]) + struct.pack(">H", len(data))
+        self.s.sendall(hdr + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
     def _need(self, n, end):
         while len(self.buf) < n:
             self.s.settimeout(max(0.01, end - time.monotonic()))

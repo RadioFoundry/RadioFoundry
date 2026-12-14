@@ -8,14 +8,20 @@ docs/spec/tcp-services.md 5.1), in the USB network personality or over PPP on a 
                             where it was
   test_webctl_gps           "gps": one fix per GPS second near the position the radio reports, none after "gps?off".
                             Needs a fix (the radio sees the sky)
+  test_webctl_mic_tx        radio_tx: the page's microphone: "m1" keys the FM VFO on --fm-mhz at the lowest power, 'T'
+                            frames of a 1 kHz tone go on air (the SDR bench measures it), "m0" unkeys, and so does a
+                            client that goes away mid-transmission
 
-Everything goes to the radio's own address on the link. Nothing is transmitted."""
+The tests other than test_webctl_mic_tx go to the radio's own address on the link and transmit nothing."""
+import math
 import os
 import sys
 import time
 
 import pytest
 
+import fm_measure
+from hil_config import rig
 from rfoundry_hil import skip
 from test_net_services import network_mode
 
@@ -128,3 +134,62 @@ def test_webctl_gps(ws, radio):
         if m is not None and "lat" in m:
             late.append(m)
     assert not late, f"fixes after gps?off: {late}"
+
+
+def _mic_frames(hz, seconds, peak=9800):
+    """A sine in the page's 'T' frames: 'T', 0, 160 samples of 8 kHz PCM16 little-endian (20 ms)"""
+    for k in range(int(seconds * 50)):
+        pcm = b"".join(int(peak * math.sin(2 * math.pi * hz * (k * 160 + i) / 8000)).to_bytes(2, "little", signed=True)
+                       for i in range(160))
+        yield b"T\x00" + pcm
+
+
+@pytest.mark.feature("net_webctl")
+@pytest.mark.radio_tx
+@pytest.mark.usb_switch
+def test_webctl_mic_tx(ws, radio, sdr_bench, pytestconfig):
+    w, link = ws
+    if not w.hello.get("mic"):
+        skip("board", "the radio has no host transmit audio path (hello without \"mic\")")
+    if "VFO_FM" not in radio.features():
+        skip("not_built", "built without the FM VFO")
+    mhz = rig(pytestconfig, "fm-mhz")
+    hz = round(mhz * 1e6)
+    serial = radio.link
+    radio.link = link
+    try:
+        with radio.vfo_session():
+            link.vfo_set(hz)
+            radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
+            radio.lowest_power()
+            before = link.view(["usrp"])
+            with sdr_bench.lease():
+                job = sdr_bench.fm_over_start(mhz, 10, audio=True)
+                time.sleep(1.0)
+                w.send("m1")
+                radio.wait_for(lambda v: v.get("state") == "tx", 3, what="keyed by m1")
+                for f in _mic_frames(1000, 3.0):
+                    w.send_binary(f)
+                    time.sleep(0.02)
+                w.send("m0")
+                radio.wait_for(lambda v: v.get("state") != "tx", 2, what="unkeyed by m0")
+                time.sleep(1.0)
+                # The page goes away mid-transmission: the radio unkeys when the client's socket closes
+                w.send("m1")
+                radio.wait_for(lambda v: v.get("state") == "tx", 3, what="keyed again")
+                for f in _mic_frames(1000, 0.6):
+                    w.send_binary(f)
+                    time.sleep(0.02)
+                w.s.close()
+                radio.wait_for(lambda v: v.get("state") != "tx", 3, what="unkeyed by the closed socket")
+                r = sdr_bench.fm_over_result(job)
+            after = link.view(["usrp"])
+    finally:
+        radio.link = serial
+    print("\n" + fm_measure.describe(r))
+    assert int(after["webctl.mic_keyings"]) - int(before.get("webctl.mic_keyings", 0)) == 2, after
+    assert int(after["webctl.mic_frames"]) - int(before.get("webctl.mic_frames", 0)) >= 150, after
+    tones = [t[0] for t in r["tones"]]
+    assert any(abs(f - 1000) < 15 for f in tones), f"no 1 kHz tone on air: {tones}"
+    rms = r["voice"][0].get("rms") if r["voice"] else None
+    assert rms is not None and 300 <= rms <= 2500, f"voice band rms deviation out of range: {r['voice']}"
