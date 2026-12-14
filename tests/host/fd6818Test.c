@@ -6,6 +6,7 @@
 #include <string.h>
 #include "rf/fd6818/fd6818.h"
 #include "rf/subaudio/subaudio.h"
+#include "radio/radio_squelch.h"
 
 
 static int failures;
@@ -267,10 +268,10 @@ static void test_sequences(void)
 	CHECK(chip.log[4].reg == 0x39 && chip.log[4].val == 0x00DB);		// 144.000 MHz = 0x00DBBA00
 	CHECK(dev.freq_10hz == 14400000u);
 
-	// RX -> TX goes through idle; idle -> RX doesn't add an extra write
+	// RX -> TX goes through idle; idle -> RX doesn't add an extra write (only the receive gain word, test_rx_gain)
 	chip.n = 0;
 	fd6818_set_state(&dev, FD6818_STATE_RX);
-	CHECK(chip.n == 1 && chip.log[0].val == FD6818_STATE_RX);
+	CHECK(chip.n == 2 && chip.log[0].reg == FD6818_REG_GAIN && chip.log[1].val == FD6818_STATE_RX);
 	chip.n = 0;
 	fd6818_set_state(&dev, FD6818_STATE_TX);
 	CHECK(chip.n == 2 && chip.log[0].val == FD6818_STATE_IDLE && chip.log[1].val == FD6818_STATE_TX);
@@ -288,7 +289,8 @@ static void test_sequences(void)
 	CHECK(i >= 0 && chip.log[i].val == 0x4048);
 	i = find_last(0x47);
 	CHECK(i >= 0 && chip.log[i].val == 0x0140);
-	CHECK(chip.log[chip.n - 1].reg == 0x51 && chip.log[chip.n - 1].val == 0);	// sub-audio off (test_dmr_tone_off)
+	i = find_last(0x51);
+	CHECK(i >= 0 && chip.log[i].val == 0);	// sub-audio off (test_dmr_tone_off)
 	for (int k = 0; k < chip.n; k++) {
 		CHECK(chip.log[k].reg < 0x80);	// the earlier 0xC7 entry was a read cycle
 	}
@@ -901,8 +903,165 @@ static void test_fm_tx(void)
 	CHECK(chip.protocol_errors == 0);
 }
 
+// The receive gain table (hardware-dm32.md 8.4): set-up A's word by frequency, written at every entry to RX and every
+// mode change, back after FM TX and after AM; AM's own loop keeps 0x13 in AM. Set-up B has no table and writes none
+static uint16_t gain_written(int from)
+{
+	for (int i = chip.n - 1; i >= from; i--) {
+		if (chip.log[i].reg == FD6818_REG_GAIN) {
+			return chip.log[i].val;
+		}
+	}
+	return 0;
+}
+
+static void test_rx_gain(void)
+{
+	uint16_t w = 0;
+	const fd6818_variant_t *a = &fd6818_variant_default;
+	CHECK(fd6818_rx_gain_word(a, 0, &w) && w == 0x037E);
+	CHECK(fd6818_rx_gain_word(a, 14653500u, &w) && w == 0x037E);
+	CHECK(fd6818_rx_gain_word(a, 43028750u, &w) && w == 0x037E);
+	CHECK(fd6818_rx_gain_word(a, 76099999u, &w) && w == 0x037E);
+	CHECK(fd6818_rx_gain_word(a, 76100000u, &w) && w == 0x03FF);
+	CHECK(fd6818_rx_gain_word(a, 92725000u, &w) && w == 0x03FF);
+	CHECK(fd6818_rx_gain_word(a, 112000000u, &w) && w == 0x03FF);
+	for (uint8_t i = 1; i < a->rx_band_n; i++) {
+		CHECK(a->rx_band[i].mhz > a->rx_band[i - 1].mhz);
+	}
+	CHECK(a->rx_band[0].mhz == 0);
+	w = 0x1234;
+	CHECK(!fd6818_rx_gain_word(&fd6818_variant_b, 92725000u, &w) && w == 0x1234);
+	CHECK(!fd6818_rx_gain_word(&fd6818_variant_b_dmr6943, 92725000u, &w));
+	CHECK(!fd6818_rx_gain_word(&fd6818_variant_b_dmr_b2f8, 92725000u, &w));
+
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach(&dev, bus());
+	fd6818_init(&dev);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	// Tune into the hot band, then out of it
+	int n = chip.n;
+	fd6818_set_freq(&dev, 927250000u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	CHECK(gain_written(n) == 0x03FF && chip.regs[FD6818_REG_GAIN] == 0x03FF);
+	n = chip.n;
+	fd6818_set_freq(&dev, 430287500u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	CHECK(gain_written(n) == 0x037E);
+	// A mode change: the DMR and FM tables write the normal word, the table's follows
+	fd6818_set_freq(&dev, 927250000u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	CHECK(chip.regs[FD6818_REG_GAIN] == 0x03FF);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	CHECK(chip.regs[FD6818_REG_GAIN] == 0x03FF);
+	// FM TX doesn't need the word; the next RX state has it again
+	fd6818_fm_tx_prepare(&dev);
+	fd6818_set_state(&dev, FD6818_STATE_TX);
+	chip.regs[FD6818_REG_GAIN] = 0;
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	CHECK(chip.regs[FD6818_REG_GAIN] == 0x03FF);
+	// DMR per-burst switching writes no gain word
+	n = chip.n;
+	fd6818_dmr_burst_at(&dev, true, FD6818_BW_DMR, 927250000u);
+	fd6818_dmr_burst_at(&dev, false, FD6818_BW_DMR, 927250000u);
+	CHECK(gain_written(n) == 0);
+#if CONFIG_AM_RX
+	// AM: full gain and its loop; none of the table's writes reach 0x13 meanwhile
+	fd6818_set_freq(&dev, 120000000u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	fd6818_set_am(&dev, true);
+	CHECK(chip.regs[FD6818_REG_GAIN] == FD6818_GAIN_AM_FULL);
+	n = chip.n;
+	fd6818_set_freq(&dev, 925000000u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	CHECK(gain_written(n) == 0);
+	// Leaving AM gives the table's word for where it is, not the tables' normal one
+	fd6818_set_am(&dev, false);
+	CHECK(chip.regs[FD6818_REG_GAIN] == 0x03FF);
+#endif
+	CHECK(chip.protocol_errors == 0);
+
+	// Set-up B: the tables' own word (init's 0x03DF) everywhere
+	reset_chip();
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b_dmr6943);
+	fd6818_init(&dev);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	n = chip.n;
+	fd6818_set_freq(&dev, 927250000u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	CHECK(gain_written(n) == 0 && chip.regs[FD6818_REG_GAIN] == 0x03DF);
+}
+
+// The squelch calibration (fd6818_noise_dev, hardware-dm32.md 8.4): each band's 6 dB SINAD reading lands on the core's
+// level 1 line, its 12 dB reading 6 dB (3.4 levels) over that and its 20 dB reading on level 9's, for whichever filter
+// width the chip reports (weak_rssi); a band without one, AM and set-up B keep the fixed offset
+static void test_squelch_cal(void)
+{
+	CHECK(FD6818_NOISE_L1 == radio_squelch_open_below(1) && FD6818_NOISE_L9 == radio_squelch_open_below(9));
+	const fd6818_variant_t *a = &fd6818_variant_default;
+	for (uint8_t i = 0; i < a->rx_band_n; i++) {
+		const fd6818_rx_band_t *row = &a->rx_band[i];
+		const fd6818_sq_cal_t *cals[2] = { &row->weak, &row->normal };
+		for (int k = 0; k < 2; k++) {
+			fd6818_sq_cal_t c = *cals[k];
+			if (c.sq6 == 0) {
+				continue;
+			}
+			CHECK(c.sq6 > c.sq12 && c.sq12 > c.sq20);
+			CHECK(fd6818_noise_map(c, c.sq6) == FD6818_NOISE_L1);
+			CHECK(fd6818_noise_map(c, c.sq12) == 54);	// 64 - 6 dB x 24/14
+			CHECK(fd6818_noise_map(c, c.sq20) == FD6818_NOISE_L9);
+			uint8_t last = 0;
+			for (int raw = 0; raw < 256; raw++) {
+				uint8_t v = fd6818_noise_map(c, (uint8_t)raw);
+				CHECK(v >= last);
+				last = v;
+			}
+			CHECK(fd6818_noise_map(c, 0) < radio_squelch_open_below(9));
+			CHECK(fd6818_noise_map(c, 255) == 255);
+		}
+	}
+	// A hand-made calibration: each segment straight, rounded to nearest, and carried on past its ends
+	fd6818_sq_cal_t c = { 50, 47, 32 };
+	CHECK(fd6818_noise_map(c, 49) == 61);		// 2 dB over 6: 60.57
+	CHECK(fd6818_noise_map(c, 41) == 48);		// 3.2 dB over 12: 48.23
+	CHECK(fd6818_noise_map(c, 62) == 105);		// 12 counts over the 6 dB reading: 24 dB under 6
+	CHECK(fd6818_noise_map(c, 20) == 29);		// 12 counts under the 20 dB reading: 6.4 dB over 20, 29.03
+
+	// The width in use picks the calibration; AM and a band without one keep the offset
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach(&dev, bus());
+	fd6818_init(&dev);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	fd6818_set_freq(&dev, 430287500u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	const fd6818_rx_band_t *row = fd6818_rx_band(a, 43028750u);
+	CHECK(row != NULL && row->weak.sq6 != 0 && row->normal.sq6 != 0);
+	CHECK(fd6818_noise_dev(&dev, row->weak.sq6, FD6818_CSS_WEAK) == FD6818_NOISE_L1);
+	CHECK(fd6818_noise_dev(&dev, row->normal.sq20, 0) == FD6818_NOISE_L9);
+	CHECK(fd6818_noise_dev(&dev, 0xAB00u | row->weak.sq20, FD6818_CSS_WEAK | FD6818_CSS_PLL_LOCK) == FD6818_NOISE_L9);
+	fd6818_t b;
+	reset_chip();
+	fd6818_attach_variant(&b, bus(), &fd6818_variant_b);
+	fd6818_init(&b);
+	fd6818_set_freq(&b, 430287500u);
+	CHECK(fd6818_noise_dev(&b, 40, FD6818_CSS_WEAK) == fd6818_noise(40));
+#if CONFIG_AM_RX
+	fd6818_set_freq(&dev, 120000000u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	fd6818_set_am(&dev, true);
+	CHECK(fd6818_noise_dev(&dev, 40, FD6818_CSS_WEAK) == fd6818_noise(40));
+	fd6818_set_am(&dev, false);
+#endif
+}
+
 int main(void)
 {
+	test_rx_gain();
+	test_squelch_cal();
 	test_fm_tx();
 	test_setup_b();
 	test_detect();

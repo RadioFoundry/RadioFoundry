@@ -17,6 +17,20 @@
 
 typedef rfbus_regval_t fd6818_regval_t;
 
+// The noise reading (0x65 bits 7:0) at 6, 12 and 20 dB SINAD under one receive filter width: where the squelch levels
+// go (fd6818_noise_dev). sq6 0: none
+typedef struct {
+	uint8_t sq6, sq12, sq20;
+} fd6818_sq_cal_t;
+// One row of a set-up's receive band table: from this frequency up, FM and DMR receive take this 0x13 word. The noise
+// reading reads lower at the weak-signal filter width (weak_rssi set) than at the normal one, so each has its own
+// calibration
+typedef struct {
+	uint16_t mhz;
+	uint16_t word;
+	fd6818_sq_cal_t weak, normal;
+} fd6818_rx_band_t;
+
 // What differs between the boards' chip set-ups: the register tables, the 0x30 sequences and the band words. The
 // default set is fd6818_variant_default; a board with other tables defines its own and passes it to
 // fd6818_attach_variant
@@ -53,6 +67,10 @@ typedef struct {
 	const fd6818_regval_t *am;
 	uint16_t am_n;
 	uint16_t r40_tx;			// FM transmit 0x40: this plus the band's calibration byte (fd6818_fm_tx_cal)
+	// Receive gain (0x13) and squelch calibration by frequency, rows rising, the first from 0; NULL = the tables' own
+	// word everywhere and fd6818_noise
+	const fd6818_rx_band_t *rx_band;
+	uint8_t rx_band_n;
 } fd6818_variant_t;
 
 extern const fd6818_variant_t fd6818_variant_default;
@@ -92,6 +110,7 @@ typedef struct {
 #define FD6818_REG_DCS_CODE	0x08	// DCS word, low then high 12 bits (bit 15 marks the high half)
 #define FD6818_REG_CSS_STATUS	0x0C	// b10 CTCSS, b14 DCS normal, b15 DCS inverted detected; b9 synthesizer locked
 #define FD6818_CSS_PLL_LOCK	0x0200u
+#define FD6818_CSS_WEAK		0x0080u	// weak_rssi: the receive filter is at its weak-signal width (0x43 bits 11:9)
 #define FD6818_REG_BAND_A	0x1A
 #define FD6818_REG_STATE	0x30
 // Receiver gain: the variant sets it in FM and DMR; in AM the gain loop uses its table (fd6818_am_status).
@@ -175,6 +194,17 @@ static inline uint8_t fd6818_noise_plus(uint16_t r65, uint8_t offset)
 	return n > 255u ? 255u : (uint8_t)n;
 }
 static inline uint8_t fd6818_noise(uint16_t r65) { return fd6818_noise_plus(r65, FD6818_NOISE_OFFSET); }
+// The core's level 1 and level 9 lines (radio_squelch.h). A band with a squelch calibration maps the raw reading so
+// its 6 dB SINAD reading lands on the first and its 20 dB reading on the second, straight through its 12 dB reading on
+// each side (the reading falls slowly under 12 dB, fast over): the levels step about 1.75 dB SINAD apart, and the
+// core's hysteresis (one level) is about the same
+#define FD6818_NOISE_L1		64
+#define FD6818_NOISE_L9		40
+// The noise for the core's squelch at the tuned frequency, from 0x65 and 0x0C: the band's calibration for the filter
+// width in use in FM and DMR receive, fd6818_noise where there is none and in AM
+uint8_t fd6818_noise_dev(const fd6818_t *dev, uint16_t r65, uint16_t r0c);
+// The mapping itself, for a calibration with sq6 > sq12 > sq20
+uint8_t fd6818_noise_map(fd6818_sq_cal_t cal, uint8_t raw);
 // The chip's own carrier limits for a squelch that opens on signal strength: the glitch count (0x6A low byte) at most
 // 140 on a 12.5 kHz or digital channel, 120 on a 25 kHz one, and the noise (0x65 low byte) at most
 // 82.5 - 0.38 x the RSSI raw value (0x67 bits 8:0), capped at 45 and floored at 41 (narrow) or 39 (wide). False: no
@@ -198,6 +228,10 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode);
 // Mute (0x30 = idle), band select, frequency (8.3 order). The state stays idle: set_state next
 void fd6818_set_freq(fd6818_t *dev, uint32_t hz);
 void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg);
+// The variant's receive gain word at hz (10 Hz units); false where it has no table. A pure function of the two
+bool fd6818_rx_gain_word(const fd6818_variant_t *v, uint32_t freq_10hz, uint16_t *word);
+// The variant's band row at hz (10 Hz units); NULL where it has no table
+const fd6818_rx_band_t *fd6818_rx_band(const fd6818_variant_t *v, uint32_t freq_10hz);
 void fd6818_set_state(fd6818_t *dev, uint16_t state);
 // Polls 0x0C bit 9 for up to timeout_ms after a tune; true once the synthesizer is locked (FD6818_LOCK_READS reads
 // in a row, 1 ms apart)
