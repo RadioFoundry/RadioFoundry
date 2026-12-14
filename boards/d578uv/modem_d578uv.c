@@ -386,8 +386,9 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // The P25 voice codec on the baseband's PCM stream (sct_dmr_pcm_run): about 8 ms a 20 ms block, too long for the
 // modem task's 2 ms poll, so a task of its own just below the modem's: the poll preempts an encode. At the radio
 // task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
-// (make stack-check); with the overhead and margin, 372 words, from the RTOS heap at boot (freertos_board.h)
-#define VOCODER_TASK_STACK	372
+// (make stack-check); with the overhead, margin and 32 bytes to spare, 380 words, from the RTOS heap at boot
+// (freertos_board.h)
+#define VOCODER_TASK_STACK	380
 #define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
 static TaskHandle_t vocoder;
 
