@@ -157,7 +157,8 @@ and starts empty after a restart.
 <img src="../ux/screens/160x120i5/recent.png" width="200" alt="Recent">
 
 **PTT** talks to the focused entry (the talkgroup a station was heard on). **OK** uses it for now. Holding **OK** makes
-it permanent. **#** opens its actions.
+it permanent. **#** opens its actions. If a call moves entries while Recent is open, **PTT** uses the entry
+now highlighted.
 
 ## Contacts
 

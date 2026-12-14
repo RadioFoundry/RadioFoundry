@@ -387,6 +387,8 @@ static void recent_add(const ui_recent_t *r)
 		i = recent_n - 1;
 	memmove(&recent[1], &recent[0], i * sizeof recent[0]);
 	recent[0] = *r;
+	if (stack[sp].scr == SCR_RECENT)
+		update_focus_target();	// the entry under the cursor may have changed
 	dirty = true;
 }
 #endif
