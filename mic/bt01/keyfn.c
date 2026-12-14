@@ -63,13 +63,13 @@ uint8_t keyfn_effective(uint8_t slot)
 
 static void volume_step(bool up)
 {
-	uint8_t v = link_volume();
-	S.volume = up ? (uint8_t)(v < 10u ? v + 1u : 10u) : (uint8_t)(v > 0u ? v - 1u : 0u);
+	uint8_t v = link_volume();	// the main band's in a dual watch (each band keeps its own)
+	v = up ? (uint8_t)(v < 10u ? v + 1u : 10u) : (uint8_t)(v > 0u ? v - 1u : 0u);
+	link_volume_set(v);
 	link_levels();
 	settings_changed();
-	char n[20];
-	snprintf(n, sizeof n, "Volume %u", S.volume);
-	ui_note(n);
+	ui_volume(v);		// the overlay with its bricks
+	con_log("volume %u", v);
 }
 
 void keyfn_run(uint8_t fn)

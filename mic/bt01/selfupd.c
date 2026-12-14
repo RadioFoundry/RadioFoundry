@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include "hw.h"
 #include "selfupd.h"
+#include "settings.h"
 
 #define REG32(a)	(*(volatile uint32_t *)(a))
 // The flash controller: bank 1 (0x08000000-0x0807FFFF) and bank 2 (0x08080000-), F1 XL-style register pairs
@@ -67,6 +68,7 @@ static void fl_unlock(unsigned b)
 
 static bool stage_erase(uint32_t a)
 {
+	flash2_settle();	// a menu cache erase still running on bank 2
 	if (!stage_addr_ok(a, SECTOR)) {
 		return false;
 	}

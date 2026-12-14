@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# Packs a BT01 mic image into the three files the mic's update mode takes (the layout of AnyTone's own BT01 files):
-#
+# Packs a BT01 mic image into the three files the mic's update mode takes (the layout of AnyTone's own BT01 files,
+# bt01-mic-firmware-feasibility.md 1):
 #   .CDD  the raw image, loaded at 0x08004000
 #   .CDI  one 278-byte entry: a 256-byte name (zero-ended, space-padded), then little-endian load address, length,
 #         six zero bytes, a flag word 0x0001, six zero bytes

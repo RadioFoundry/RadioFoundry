@@ -28,6 +28,8 @@ typedef struct {
 	uint8_t bands;		// BANDS_*: both bands, the main one, A only, B only
 	uint8_t lock;		// the keys are locked (hold * 1 s)
 	uint8_t bt_off;		// the Bluetooth module powered off (Settings > Mic > Bluetooth): no link but the cable
+	// version 3
+	uint8_t volume_b;	// band B's volume in a dual watch, 0-10 (volume is band A's); 0xFF: as band A's
 } settings_t;
 
 enum { PAIR_CHANNEL, PAIR_ZONE, PAIR_VOLUME, PAIR_N };
@@ -36,11 +38,15 @@ enum { BANDS_DUAL, BANDS_SINGLE, BANDS_A, BANDS_B, BANDS_N };
 
 extern settings_t S;
 void settings_load(void);
+void settings_reset(void);	// every mic setting to its default, saved (the caller applies them)
 void settings_changed(void);	// saved a couple of seconds after the last change
 void settings_poll(void);
 uint32_t settings_saves(void);	// records written since start (the bench)
 // Bank 2's flash: a 2 KB sector erased, words programmed (and read back); the settings' and the menu store's (mcache.c)
 bool flash2_erase(uint32_t a);
+void flash2_erase_start(uint32_t a);	// an erase left running: flash2_erase_busy says when it is done
+bool flash2_erase_busy(void);
+void flash2_settle(void);		// waits for an erase still running: before bank 2 is read or written
 bool flash2_program(uint32_t a, const uint32_t *w, unsigned n);
 
 #endif

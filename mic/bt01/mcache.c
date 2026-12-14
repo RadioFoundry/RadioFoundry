@@ -4,7 +4,7 @@
 // radio's rows then bring it up to date. 254 KB of bank 2 between the update staging area and the settings
 // (0x080C0000-0x080FF7FF, 127 sectors): records one after another, each a head, the screen's text and its rows; the
 // last for a screen counts. When it is full, or Settings > Mic > Menu cache clears it, the sectors are erased one a
-// main loop pass (mc_poll: the program runs from bank 1, so keys and the screen go on meanwhile) and screens are kept
+// main loop pass, left running (mc_poll: the program runs from bank 1, so keys and the screen go on meanwhile) and screens are kept
 // again as they are opened. A record is written only when what a screen says changed (a radio's new firmware, a
 // contact added, more of a list come), not for a value such as a call's age
 #include <string.h>
@@ -58,8 +58,8 @@ void mc_init(void)
 
 void mc_poll(void)
 {
-	if (clear_at == 0u) {
-		return;
+	if (clear_at == 0u || flash2_erase_busy()) {
+		return;		// nothing to clear, or the last sector's erase still going (bank 2 not read meanwhile)
 	}
 	// a sector not erased already (most of a store is never used)
 	while (clear_at < MC_END) {
@@ -73,13 +73,12 @@ void mc_poll(void)
 		clear_at += MC_SECTOR;
 	}
 	if (clear_at < MC_END) {
-		(void)flash2_erase(clear_at);
+		flash2_erase_start(clear_at);
 		clear_at += MC_SECTOR;
+		return;		// done once a later pass finds it finished
 	}
-	if (clear_at >= MC_END) {
-		clear_at = 0;
-		end = MC_BASE;
-	}
+	clear_at = 0;
+	end = MC_BASE;
 }
 
 void mc_clear(void)

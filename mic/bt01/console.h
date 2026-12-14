@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define BUILD_NO	59
+#define BUILD_NO 76
 
 enum { TR_AT = 1, TR_LINK = 2, TR_KEYS = 4 };
 
@@ -36,6 +36,7 @@ extern noinit_t noinit;
 
 void con_init(void);			// first thing in hw_init: reset cause, what the previous run left
 void con_stage(unsigned st, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+#define CON_LOG_RING	4096u	// the boot log ring (console.c): a drive's link and audio events, read on the BT01 page
 void con_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));	// kept in the boot log
 void con_trace(unsigned kind, const char *fmt, ...) __attribute__((format(printf, 2, 3)));	// live only
 void con_hex(unsigned kind, const char *what, const uint8_t *p, unsigned n);
@@ -48,6 +49,6 @@ unsigned con_usb_take(uint8_t *b, unsigned max);	// USB interrupt: the next byte
 bool con_usb_pending(void);
 void con_usb_open(bool open);			// the PC opened (DTR on) or closed the port
 
-void power_off(void);			// main.c
+void power_off(bool radio);		// main.c; radio: the radio turned off, so the mic follows
 
 #endif

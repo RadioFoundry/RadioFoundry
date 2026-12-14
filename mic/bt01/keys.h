@@ -20,9 +20,8 @@
 #define K_P2	21
 #define K_P3	22
 
-// The two key pairs the user sets (Mic settings > Keys). NOT YET CHECKED by a press on the mic: the manual puts
-// CH-/DN, power, CH+/UP on the top edge, so the top pair is taken as CH+/CH- and the front pair as the arrows. If a
-// press shows otherwise, swap them here and nowhere else
+// The two key pairs the user sets (Mic settings > Keys): the top pair CH+/CH- (codes 18/19), the front pair the arrows
+// (16/17), checked by presses on the mic (BT01-HARDWARE.md, Alpha 25; key trace Alpha 63)
 #define KEY_TOP_UP	K_CHUP
 #define KEY_TOP_DN	K_CHDN
 #define KEY_FRONT_UP	K_UP

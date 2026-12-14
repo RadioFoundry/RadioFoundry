@@ -26,7 +26,7 @@ extern uint32_t _sidata, _sdata, _edata;
 #define REQ_MAX		64u
 #define REP_MAX		1024u
 #define FRAME_MS	200u
-#define LOGN		2048u		// console.c's log ring
+#define LOGN		CON_LOG_RING	// console.c's log ring
 
 enum { ST_OK, ST_UNKNOWN, ST_BAD_ARG, ST_BUSY, ST_UNAVAIL, ST_BAD_CRC, ST_TOO_LONG, ST_REFUSED };
 enum {
@@ -616,6 +616,9 @@ static unsigned handle(uint8_t c, const uint8_t *r, unsigned n, uint8_t *o)
 		return ptt_set(r[0] != 0u, n == 3u ? (uint32_t)(r[1] | r[2] << 8) : 10000u, o);
 	case C_LOG: {
 		static uint32_t cur;
+		if (n >= 1u && r[0] == 1u) {
+			cur = 0;	// from the oldest line kept (the BT01 page's "Save the mic's log": every read whole)
+		}
 		uint32_t dropped = 0, lo = log_total > LOGN ? log_total - LOGN : 0u;
 		if (cur < lo) {
 			dropped = 1;		// at least one line lost: the ring went round

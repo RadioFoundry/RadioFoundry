@@ -4,7 +4,7 @@
 //
 // Output never waits: lines go into a 1 KB queue that the USB interrupt empties; with the PC not reading, what doesn't
 // fit is dropped (and counted). The boot log is a separate 2 KB ring that keeps the latest lines whether or not a PC
-// is there; it's sent when the PC opens the port and on "log".
+// is there (4 KB: a drive's link and audio events); it's sent when the PC opens the port and on "log".
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -31,7 +31,7 @@ static const char *const stage_name[ST_N] = {
 };
 
 // ---- the boot log ring ----
-#define LOGN 2048u
+#define LOGN CON_LOG_RING
 static char logr[LOGN];
 uint32_t log_total;		// bytes ever written; the ring holds the last LOGN
 
@@ -491,7 +491,7 @@ static void cmd_run(char *s)
 	} else if (strcmp(s, "off") == 0) {
 		outs("Turning off. On USB power the chip keeps running until unplugged (power key restarts it)\r\n");
 		flush_out(200);
-		power_off();
+		power_off(false);
 	} else if (strcmp(s, "dump") == 0) {
 		if (!usb_dump_start()) {
 			outs("dump: busy\r\n");

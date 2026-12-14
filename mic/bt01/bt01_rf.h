@@ -105,6 +105,12 @@ enum { BT01_RF_GO_STAY, BT01_RF_GO_OPEN, BT01_RF_GO_BACK, BT01_RF_GO_HOME, BT01_
 #define BT01_RF_NO_KEY		0x08u	// encrypted, but the key isn't there (badge "NO KEY")
 #define BT01_RF_EMERGENCY	0x20u	// the call heard is an emergency
 #define BT01_RF_DIGITAL		0x40u	// the call heard is digital: caller_id is its source
+#define BT01_RF_LAST		0x10u	// idle: the last call heard, as Home shows it: caller its caller (name or ID),
+					// caller_id where it went (a talk group, else BT01_RF_LAST_PRIV | 1 to this radio),
+					// rssi_dbm its age (bt01_rf_age_code)
+#define BT01_RF_LASTS		0x80u	// idle on a digital channel: the radio says its last call (none without _LAST: "No
+					// calls heard yet"). An older radio never sets it
+#define BT01_RF_LAST_PRIV	0x80000000u
 
 typedef struct {
 	uint8_t flags;
@@ -116,9 +122,46 @@ typedef struct {
 	uint8_t rx_band;	// dual watch: the band receiving, 0 A, 1 B; 0xFF none or no dual watch
 	uint8_t dual;		// dual watch on (1), the selected band in bit 1
 	uint8_t unread;		// messages not read yet (255 at most)
+	char detail[18];	// the channel's line, as the radio writes it: "TG 9 CC1 TS2", the FM tone; "" none
 } bt01_rf_info_t;
 
-// Its frame: 70 ver flags rssi mv(2) caller_id(4) badge(8) caller(24) rx_band dual unread 00... sum
+// The last call's age in one byte (bt01_rf_info_t.rssi_dbm with BT01_RF_LAST), as Home writes it: 0-59 seconds, then
+// minutes, hours, and days (114 at most)
+static inline uint8_t bt01_rf_age_code(uint32_t s)
+{
+	if (s < 60u) {
+		return (uint8_t)s;
+	}
+	if (s < 3600u) {
+		return (uint8_t)(59u + s / 60u);		// 60-118
+	}
+	if (s < 86400u) {
+		return (uint8_t)(118u + s / 3600u);		// 119-141
+	}
+	uint32_t d = s / 86400u;
+	return (uint8_t)(141u + (d < 114u ? d : 114u));	// 142-255
+}
+
+// Back to its number and unit letter: 45 's', 14 'm', 3 'h', 2 'd'
+static inline uint8_t bt01_rf_age(uint8_t code, char *unit)
+{
+	if (code < 60u) {
+		*unit = 's';
+		return code;
+	}
+	if (code < 119u) {
+		*unit = 'm';
+		return (uint8_t)(code - 59u);
+	}
+	if (code < 142u) {
+		*unit = 'h';
+		return (uint8_t)(code - 118u);
+	}
+	*unit = 'd';
+	return (uint8_t)(code - 141u);
+}
+
+// Its frame: 70 ver flags rssi mv(2) caller_id(4) badge(8) caller(24) rx_band dual unread detail(18) sum
 static inline uint16_t bt01_rf_info_frame(const bt01_rf_info_t *i, uint8_t out[BT01_RF_INFO_LEN])
 {
 	memset(out, 0, BT01_RF_INFO_LEN);
@@ -136,6 +179,7 @@ static inline uint16_t bt01_rf_info_frame(const bt01_rf_info_t *i, uint8_t out[B
 	out[42] = i->rx_band;
 	out[43] = i->dual;
 	out[44] = i->unread;
+	memcpy(out + 45, i->detail, sizeof i->detail);
 	uint8_t s = 0;
 	for (unsigned k = 0; k + 1u < BT01_RF_INFO_LEN; k++) {
 		s = (uint8_t)(s + out[k]);
@@ -159,6 +203,8 @@ static inline int bt01_rf_info_parse(const uint8_t *f, uint16_t n, bt01_rf_info_
 	i->rx_band = f[42];
 	i->dual = f[43];
 	i->unread = f[44];
+	memcpy(i->detail, f + 45, sizeof i->detail);
+	i->detail[sizeof i->detail - 1u] = '\0';
 	i->badge[sizeof i->badge - 1u] = '\0';
 	i->caller[sizeof i->caller - 1u] = '\0';
 	return 1;

@@ -3,9 +3,9 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # Builds the RadioFoundry BT01 mic test firmware and its update files (run in WSL from this folder)
 set -e
-CROSS=${CROSS:-arm-none-eabi-}
+CROSS=${CROSS:-$HOME/opt/arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-}
 mkdir -p build
-CFLAGS="-I../../core/ui -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-format-zero-length \
+CFLAGS="-mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-format-zero-length \
 	-ffunction-sections -fdata-sections -ffreestanding -fno-common -fno-tree-loop-distribute-patterns -g -fstack-usage"
 ${CROSS}gcc $CFLAGS -c startup.c -o build/startup.o
 for f in minilibc hw lcd keys link ui usbdump console dlink selfupd audiotest nr settings menu keyfn batlog mcache main; do

@@ -6,6 +6,7 @@
 // list costs one record. Version 1 records (Alpha 21-22) are 16 bytes and hold the first 8 settings; version 2
 // records are 32 bytes
 #include <string.h>
+#include <stddef.h>
 #include "hw.h"
 #include "settings.h"
 #include "lcd.h"
@@ -19,6 +20,7 @@
 #define REC		32u
 #define REC_V1		16u
 #define SET_V1		8u
+#define SET_V2		offsetof(settings_t, volume_b)	// a version 2 record's settings: those before band B's volume
 #define MAGIC		0x5346u		// "FS"
 #define SAVE_MS		2000u
 
@@ -30,10 +32,11 @@ typedef struct {
 } rec_t;
 _Static_assert(sizeof(rec_t) == REC, "record size");
 
-settings_t S = {
-	.orient = ORIENT_UPRIGHT, .bright = 4, .dim_s = 30, .volume = VOLUME_DEFAULT, .mic_gain = SET_RADIO,
-	.nr_tx = SET_RADIO, .top_pair = PAIR_CHANNEL, .front_pair = PAIR_ZONE,
-};
+#define SETTINGS_DEFAULTS { \
+	.orient = ORIENT_UPRIGHT, .bright = 4, .dim_s = 30, .volume = VOLUME_DEFAULT, .mic_gain = SET_RADIO, \
+	.nr_tx = SET_RADIO, .top_pair = PAIR_CHANNEL, .front_pair = PAIR_ZONE, .volume_b = VOLUME_DEFAULT, \
+}
+settings_t S = SETTINGS_DEFAULTS;
 static uint32_t due_ms, saves;
 static bool due;
 
@@ -58,23 +61,23 @@ static bool sane(const settings_t *s)
 	       ((s->mic_gain >= 1u && s->mic_gain <= 16u) || s->mic_gain == SET_RADIO) &&
 	       (s->nr_tx <= 15u || s->nr_tx == SET_RADIO) && s->updn_vol <= 1u && s->beep_off <= 1u &&
 	       s->top_pair < PAIR_N && s->front_pair < PAIR_N && s->theme < THEME_N && s->text_small < TEXT_N &&
-	       s->bands < BANDS_N && s->lock <= 1u;
+	       s->bands < BANDS_N && s->lock <= 1u && (s->volume_b <= 10u || s->volume_b == 0xFFu);
 }
 
 void settings_load(void)
 {
 	for (uint32_t a = SEC; a < SEC + SEC_SIZE;) {
 		const rec_t *r = (const rec_t *)a;
-		if (r->magic != MAGIC || (r->ver != 1u && r->ver != 2u)) {
+		if (r->magic != MAGIC || r->ver < 1u || r->ver > 3u) {
 			break;		// the end of the records (erased), or something unknown: stop there
 		}
 		settings_t t = S;
-		if (r->ver == 1u) {
-			memcpy(&t, &r->s, SET_V1);	// the rest keeps its default
-		} else {
-			t = r->s;
+		unsigned n = r->ver == 1u ? SET_V1 : r->ver == 2u ? SET_V2 : sizeof r->s;
+		memcpy(&t, &r->s, n);	// an older record: the rest keeps its default (band B's volume: as band A's)
+		if (r->ver == 2u) {
+			t.volume_b = 0xFFu;
 		}
-		if (r->sum == sum_n(r, r->ver == 1u ? SET_V1 : sizeof r->s) && sane(&t)) {
+		if (r->sum == sum_n(r, n) && sane(&t)) {
 			S = t;
 		}
 		a += r->ver == 1u ? REC_V1 : REC;
@@ -105,8 +108,51 @@ static void unlock(void)
 	}
 }
 
+// The menu cache's erases run in the background (flash2_erase_start): a sector takes a few hundred ms, and the main
+// loop waiting on it held keys, the screen and the link up as long. Bank 2 is not read or written meanwhile: whoever
+// needs it calls flash2_settle first, which waits for the erase still going (the program runs from bank 1)
+static bool erasing;
+
+static void erase_end(void)
+{
+	FL_CTRL &= ~(1u << 1);
+	FL_CTRL |= 1u << 7;
+	erasing = false;
+}
+
+void flash2_settle(void)
+{
+	if (erasing) {
+		(void)fl_wait();
+		erase_end();
+	}
+}
+
+void flash2_erase_start(uint32_t a)
+{
+	flash2_settle();
+	unlock();
+	FL_CTRL |= 1u << 1;
+	FL_ADDR = a;
+	FL_CTRL |= 1u << 6;
+	erasing = true;
+}
+
+bool flash2_erase_busy(void)
+{
+	if (!erasing) {
+		return false;
+	}
+	if ((FL_STS & 1u) != 0u) {
+		return true;
+	}
+	erase_end();
+	return false;
+}
+
 bool flash2_erase(uint32_t a)
 {
+	flash2_settle();
 	unlock();
 	FL_CTRL |= 1u << 1;
 	FL_ADDR = a;
@@ -119,6 +165,7 @@ bool flash2_erase(uint32_t a)
 
 bool flash2_program(uint32_t a, const uint32_t *w, unsigned n)
 {
+	flash2_settle();
 	unlock();
 	FL_CTRL |= 1u;
 	bool ok = true;
@@ -133,10 +180,11 @@ bool flash2_program(uint32_t a, const uint32_t *w, unsigned n)
 
 static void save(void)
 {
+	flash2_settle();	// the sector is read below: not while the menu cache erases
 	rec_t r;
 	memset(&r, 0xFF, sizeof r);
 	r.magic = MAGIC;
-	r.ver = 2;
+	r.ver = 3;
 	r.s = S;
 	r.s.updn_vol = 0;
 	r.sum = sum(&r);
@@ -155,6 +203,14 @@ static void save(void)
 	if (flash2_program(a, w, REC / 4u)) {
 		saves++;
 	}
+}
+
+// Every mic setting back to its default (Settings > Mic > Reset to defaults), saved: the caller applies them
+void settings_reset(void)
+{
+	static const settings_t d = SETTINGS_DEFAULTS;
+	S = d;
+	settings_changed();
 }
 
 void settings_changed(void)

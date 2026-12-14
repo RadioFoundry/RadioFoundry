@@ -24,7 +24,7 @@
 
 // A field redrawn only when its text or colors change
 enum { F_PILL, F_MODE, F_LINK, F_CLOCK, F_ZONE, F_CHNUM, F_NAME, F_FREQ, F_MHZ, F_INFO, F_BNAME, F_BFREQ, F_CALL,
-       F_BADGE, F_HINT_L, F_HINT_R, F_HINT_C, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
+       F_CALL2, F_BADGE, F_HINT_L, F_HINT_R, F_HINT_C, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
 static char cache[F_COUNT][40];
 static uint32_t cache_c[F_COUNT];
 static bool home_drawn, boot_drawn;
@@ -38,7 +38,7 @@ static uint8_t entry_n;
 static uint32_t entry_ms;
 static bool entry_vfo(void)
 {
-	uint8_t b = S.bands == BANDS_A ? 0u : S.bands == BANDS_B ? 1u : L.rec05[35] != 0u ? 1u : 0u;
+	uint8_t b = S.bands == BANDS_A ? 0u : S.bands == BANDS_B ? 1u : link_main_band();
 	return L.rec05[13 + b] != 0u;
 }
 static bool entry_key(uint8_t k)
@@ -257,6 +257,44 @@ static const char *power_name(uint8_t flags)
 	return p[(flags >> 2) & 3u];
 }
 
+// Our radio's last call heard, as its Home's activity lines (BT01_RF_LAST): the caller, then where it went and how
+// long ago ("TG 91 11s ago"), on two lines upright; sideways one line, the caller's name giving way first. None yet: "No
+// calls heard yet"; nothing while a call is on (the line above has it)
+static void last_heard(void)
+{
+	const bt01_rf_info_t *r = &L.rfi;
+	char who[24] = "", where[24] = "", one[48];
+	if ((r->flags & (BT01_RF_RX | BT01_RF_TX)) != 0u) {
+		// a call on: its caller is on the line above
+	} else if ((r->flags & BT01_RF_LAST) == 0u) {
+		snprintf(where, sizeof where, "No calls heard yet");
+	} else {
+		char unit;
+		unsigned age = bt01_rf_age((uint8_t)r->rssi_dbm, &unit);
+		snprintf(who, sizeof who, "%s", r->caller);
+		if ((r->caller_id & BT01_RF_LAST_PRIV) == 0u) {
+			snprintf(where, sizeof where, "TG %lu %u%c ago", (unsigned long)r->caller_id, age, unit);
+		} else {
+			snprintf(where, sizeof where, "%s %u%c ago", (r->caller_id & 1u) != 0u ? "To you" : "Private", age,
+				 unit);
+		}
+	}
+	if (!WIDE) {
+		field(F_CALL, &font_8x16, 4, 236, LCD_W - 8, who[0] != '\0' ? who : where, who[0] != '\0' ? C_FG : C_DIM,
+		      C_BG);
+		field(F_CALL2, &font_8x16, 4, 256, LCD_W - 8, who[0] != '\0' ? where : "", C_DIM, C_BG);
+		return;
+	}
+	// One line: where and when whole, the caller cut to what is left
+	int room = (LCD_W - 8) / 8 - (int)strlen(where) - 2;
+	if (who[0] != '\0' && room > 0) {
+		snprintf(one, sizeof one, "%.*s  %s", room, who, where);
+	} else {
+		snprintf(one, sizeof one, "%s", where);
+	}
+	field(F_CALL, &font_8x16, 4, 198, LCD_W - 8, one, who[0] != '\0' ? C_FG : C_DIM, C_BG);
+}
+
 static void home_screen(void)
 {
 	if (!home_drawn) {
@@ -269,7 +307,7 @@ static void home_screen(void)
 	}
 	bool linked = L.state == L_RUN;
 	// mb: the band drawn large (the radio's main band, or the one the Bands view fixes), ob the other one
-	uint8_t mb = S.bands == BANDS_A ? 0u : S.bands == BANDS_B ? 1u : L.rec05[35] != 0u ? 1u : 0u;
+	uint8_t mb = S.bands == BANDS_A ? 0u : S.bands == BANDS_B ? 1u : link_main_band();
 	// Single: the band receiving, while it does and 5 s after (our own radio firmware says which, bt01_rf.h)
 	static uint8_t follow = 0xFFu;
 	static uint32_t follow_ms;
@@ -283,7 +321,9 @@ static void home_screen(void)
 		mb = follow;
 	}
 	uint8_t ob = (uint8_t)(1u - mb);
-	bool single = S.bands != BANDS_DUAL;
+	// Dual shows both bands only while the radio watches both: our own radio firmware says so (bt01_rf.h, dual bit 0),
+	// and with it off the radio's one channel fills the screen as on the radio. A stock radio doesn't say: both
+	bool single = S.bands != BANDS_DUAL || (link_rf() && (L.rfi.dual & 1u) == 0u);
 	const chan_t *m = &L.ch[mb], *o = &L.ch[ob];
 	char s[40];
 
@@ -303,7 +343,7 @@ static void home_screen(void)
 		pbg = C_TX;
 	} else if (rx) {
 		word = "RX";
-		if (rf && L.rfi.rssi_dbm < 0) {	// S units: S9 at -93 dBm, 6 dB each
+		if (rf && L.rfi.rssi_dbm < 0 && (L.rfi.flags & BT01_RF_LAST) == 0u) {	// S units: S9 at -93 dBm, 6 dB each
 			int db = L.rfi.rssi_dbm + 93;
 			if (db > 0) {
 				snprintf(sig, sizeof sig, "RX S9+%d", db);
@@ -339,15 +379,36 @@ static void home_screen(void)
 	} else {
 		snprintf(s, sizeof s, "Zone %u", L.zidx[mb] + 1u);
 	}
-	field(F_ZONE, &font_8x16, 4, 34, P(152, 216), s, C_FG, C_BG);
-	if (vfo || m->number == 0xFFFFu) {
-		s[0] = '\0';
-	} else {
-		char n[12];
+	// The encryption badge from our own radio firmware rides the zone line just left of the channel number, a filled
+	// block as on the radio's Home (the warning color for NO KEY); the zone name gives it the room
+	char n[12] = "";
+	if (!vfo && m->number != 0xFFFFu) {
 		snprintf(n, sizeof n, "Ch %u", m->number + 1u);
-		snprintf(s, sizeof s, "%*s", P(9, 10), n);
 	}
-	field(F_CHNUM, &font_8x16, P(164, 236), 34, P(72, 80), s, C_DIM, C_BG);
+	const char *bd = rf ? L.rfi.badge : "";
+	color_t bc = (L.rfi.flags & BT01_RF_NO_KEY) != 0u ? C_WARN : C_PRIV;
+	int bw = bd[0] != '\0' ? lcd_text_w(&font_8x16, bd) + 8 : 0;
+	int nw = lcd_text_w(&font_8x16, n), nx = P(164, 236) + P(72, 80) - nw;	// the number right-aligned, its own width
+	int bx = nx - (n[0] != '\0' ? 8 : 0) - bw;
+	char bk[24];
+	snprintf(bk, sizeof bk, "%s|%d", bd, bx);
+	if (cache_c[F_BADGE] != bc || strcmp(cache[F_BADGE], bk) != 0) {
+		strcpy(cache[F_BADGE], bk);
+		cache_c[F_BADGE] = bc;
+		lcd_fill(0, 32, LCD_W, 20, C_BG);	// the whole line: the zone name's room changed with it
+		cache_c[F_ZONE] = cache_c[F_CHNUM] = 0xFFFFFFFFu;
+		if (bw != 0) {
+			lcd_pill(&font_8x16, bx, 33, 18, 4, bd, C_BG, bc, C_BG);
+		}
+	}
+	int zw = P(152, 216);
+	if (bw != 0 && bx - 12 < zw) {
+		zw = bx - 12;
+	}
+	field(F_ZONE, &font_8x16, 4, 34, zw, s, C_FG, C_BG);
+	if (nw != 0) {
+		field(F_CHNUM, &font_8x16, nx, 34, nw, n, C_DIM, C_BG);
+	}
 	if (vfo) {
 		snprintf(s, sizeof s, "VFO %c", mb ? 'B' : 'A');
 	} else if (m->valid && m->name[0] != '\0') {
@@ -377,18 +438,22 @@ static void home_screen(void)
 	} else {
 		s[0] = '\0';
 	}
-	// The encryption badge from our own radio firmware, at the end of the details line
-	const char *bd = rf ? L.rfi.badge : "";
-	field(F_INFO, &font_8x16, 4, P(132, 124), LCD_W - 8 - (bd[0] != '\0' ? 64 : 0), s, C_DIM, C_BG);
-	field(F_BADGE, &font_8x16, LCD_W - 4 - 56, P(132, 124), 56, bd,
-	      (L.rfi.flags & BT01_RF_NO_KEY) != 0u ? C_WARN : C_PRIV, C_BG);
+	field(F_INFO, &font_8x16, 4, P(132, 124), LCD_W - 8, s, C_DIM, C_BG);
 
-	// The other band; in a single band view the last call in its place, larger
+	// The other band; in a single band view the last call in its place, larger, else the channel's line our own radio
+	// firmware sends (talk group, color code and timeslot; the FM tone)
+	// Our radio's last call heard (BT01_RF_LASTS) goes on the lines below, as on its Home: the channel's line stays
+	bool lasts = rf && (L.rfi.flags & BT01_RF_LASTS) != 0u;
 	if (single) {
-		if (L.call[0] != '\0') {
+		if (L.call[0] != '\0' && !lasts) {
 			snprintf(s, sizeof s, "%s", L.call);
+		} else if (rf && L.rfi.detail[0] != '\0') {
+			snprintf(s, sizeof s, "%s", L.rfi.detail);
+		} else if (!rf || (L.rfi.dual & 1u) != 0u) {
+			// which band this is, only while the radio watches two (a stock radio doesn't say: shown)
+			snprintf(s, sizeof s, S.bands == BANDS_A || S.bands == BANDS_B ? "%c only" : "Band %c", mb ? 'B' : 'A');
 		} else {
-			snprintf(s, sizeof s, S.bands == BANDS_SINGLE ? "Band %c" : "%c only", mb ? 'B' : 'A');
+			s[0] = '\0';	// single watch: one band, nothing to tell apart
 		}
 	} else if (L.rec05[13 + ob] != 0u) {
 		snprintf(s, sizeof s, "%c  VFO", ob ? 'B' : 'A');
@@ -414,9 +479,14 @@ static void home_screen(void)
 	field(F_BFREQ, &font_8x16, 4, P(196, 180), LCD_W - 8, s, C_DIM, C_BG);
 
 	// The last call, or the USB dump while there is one to show
-	const char *u = usb_status_home() && L.call[0] == '\0' ? usb_status() : "";
+	// (our radio's last call heard has the place over it: a mic on USB power would never show it)
+	const char *u = usb_status_home() && L.call[0] == '\0' && !(single && lasts) ? usb_status() : "";
+	bool done = false;	// last_heard drew its lines
 	if (u[0] != '\0') {
 		field(F_CALL, &font_8x16, 4, P(236, 198), LCD_W - 8, u, usb_status_good() ? C_RX : C_FOCUS, C_BG);
+	} else if (single && lasts) {
+		last_heard();
+		done = true;
 	} else if (single) {
 		s[0] = '\0';
 	} else if (L.call[0] != '\0') {
@@ -424,8 +494,11 @@ static void home_screen(void)
 	} else {
 		snprintf(s, sizeof s, "%s", linked ? "No activity yet" : "Waiting for the radio");
 	}
-	if (u[0] == '\0') {
+	if (u[0] == '\0' && !done) {
 		field(F_CALL, &font_8x16, 4, P(236, 198), LCD_W - 8, s, L.call[0] != '\0' ? C_FG : C_DIM, C_BG);
+	}
+	if (!done && !WIDE) {
+		field(F_CALL2, &font_8x16, 4, 256, LCD_W - 8, "", C_DIM, C_BG);
 	}
 
 	// Hint row: MENU's and EXIT's labels at the ends (over the keys); between them a note (volume, zone change), the
@@ -550,15 +623,57 @@ void ui_note(const char *s)
 static char ban_big[20], ban_small[28];
 static uint32_t ban_ms;		// 0: no notice
 static bool ban_drawn;
+static int8_t ban_vol = -1;	// the notice is the volume overlay: its level, 0-10; -1 a text notice
 
 void ui_banner(const char *big, const char *small, uint32_t ms)
 {
 	snprintf(ban_big, sizeof ban_big, "%s", big);
 	snprintf(ban_small, sizeof ban_small, "%s", small);
+	ban_vol = -1;
 	ban_ms = (ms_now + ms) | 1u;
 	ban_drawn = false;
 	wake();
 	seen_gen = 0xFFFFFFFFu;
+}
+
+// The volume, as a radio shows it: a box over the screen with the level and ten bricks rising left to right, lit up to
+// the level. Each change draws it again (only the box) and keeps it up 1.5 s more
+#define VOL_STEPS	10
+void ui_volume(uint8_t level)
+{
+	bool was = ban_ms != 0u && ban_vol >= 0;
+	ban_vol = (int8_t)(level < VOL_STEPS ? level : VOL_STEPS);
+	ban_ms = (ms_now + 1500u) | 1u;
+	if (!was || ban_drawn) {
+		ban_drawn = false;	// the box again with the new level
+	}
+	wake();
+	seen_gen = 0xFFFFFFFFu;
+}
+
+static void volume_draw(void)
+{
+	int w = LCD_W - 24, h = 104, x = 12, y = (LCD_H - h) / 2;
+	lcd_fill(x, y, w, h, C_FOCUS);
+	lcd_fill(x + 3, y + 3, w - 6, h - 6, C_HINT_BG);
+	char n[4];
+	snprintf(n, sizeof n, "%d", ban_vol);
+	// in a dual watch each band keeps its own volume: the title names the band the keys set
+	uint8_t band = link_volume_band();
+	char t[12];
+	snprintf(t, sizeof t, "%s%s", ban_vol == 0 ? "MUTED" : "VOLUME", band > 1u ? "" : band != 0u ? " B" : " A");
+	lcd_text(&font_8x16, x + 12, y + 10, t, C_DIM, C_HINT_BG, w / 2);
+	lcd_text(&font_16x32, x + w - 12 - lcd_text_w(&font_16x32, n), y + 6, n, C_FG, C_HINT_BG, 40);
+	// the bricks: equal widths with a gap, the left one a quarter of the full height, the right one all of it
+	int bx = x + 12, bw = w - 24, gap = 4, step = (bw + gap) / VOL_STEPS, cw = step - gap;
+	int base = y + h - 12, full = 50;
+	for (int i = 0; i < VOL_STEPS; i++) {
+		int bh = full / 4 + (full - full / 4) * i / (VOL_STEPS - 1);
+		bool on = i < ban_vol;
+		color_t c = !on ? C_LINE : i >= 8 ? C_WARN : i >= 6 ? C_AMBER : C_RX;
+		lcd_fill(bx + i * step, base - full, cw, full - bh, C_HINT_BG);
+		lcd_fill(bx + i * step, base - bh, cw, bh, c);
+	}
 }
 
 void ui_banner_end(void)
@@ -578,6 +693,7 @@ static bool banner_poll(void)
 	}
 	if ((int32_t)(ms_now - ban_ms) >= 0) {
 		ban_ms = 0;
+		ban_vol = -1;
 		if (menu_active()) {
 			menu_draw(true);
 		} else {
@@ -585,7 +701,10 @@ static bool banner_poll(void)
 		}
 		return false;
 	}
-	if (!ban_drawn) {
+	if (!ban_drawn && ban_vol >= 0) {
+		ban_drawn = true;
+		volume_draw();
+	} else if (!ban_drawn) {
 		ban_drawn = true;
 		int w = LCD_W - 24, h = ban_small[0] != '\0' ? 84 : 60, x = 12, y = (LCD_H - h) / 2;
 		lcd_fill(x, y, w, h, C_WARN);
@@ -731,9 +850,12 @@ void ui_installing(void)
 	lcd_text(&font_8x16, (LCD_W - lcd_text_w(&font_8x16, t)) / 2, LCD_H / 2 + 8, t, C_DIM, C_BG, 0);
 }
 
-void ui_off(void)
+void ui_off(const char *why)
 {
 	lcd_fill(0, 0, LCD_W, LCD_H, C_BG);
 	const char *t = "Turning off";
-	lcd_text(&font_12x24, (LCD_W - lcd_text_w(&font_12x24, t)) / 2, LCD_H / 2 - 12, t, C_FG, C_BG, 0);
+	lcd_text(&font_12x24, (LCD_W - lcd_text_w(&font_12x24, t)) / 2, LCD_H / 2 - (why != NULL ? 24 : 12), t, C_FG, C_BG, 0);
+	if (why != NULL) {
+		lcd_text(&font_8x16, (LCD_W - lcd_text_w(&font_8x16, why)) / 2, LCD_H / 2 + 8, why, C_DIM, C_BG, 0);
+	}
 }

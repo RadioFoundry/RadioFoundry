@@ -23,15 +23,23 @@
 #define POWER_WARN_MS	500u
 #define POWER_OFF_MS	2000u
 
-void power_off(void)
+void power_off(bool radio)
 {
 	con_stage(ST_OFF, "");
 	link_ptt(false);
+	if (!radio) {
+		link_power_off();	// the radio follows if asked to (stock 63 01; the stock mic waits 300 ms too)
+	}
 	for (uint32_t t0 = ms_now; ms_now - t0 < 300u;) {
 		link_poll();	// the PTT release out first, if one was due
 		wdg_kick();
 	}
-	ui_off();
+	ui_off(radio ? "The radio turned off" : NULL);
+	if (radio) {
+		for (uint32_t t0 = ms_now; ms_now - t0 < 1400u;) {	// time to read why
+			wdg_kick();
+		}
+	}
 	led_set(0);
 	amp_set(false);
 	delay_ms(600);
@@ -115,6 +123,9 @@ int main(void)
 		} else {
 			hash_ms = 0;
 		}
+		if (link_radio_off) {
+			power_off(true);
+		}
 		bool ptt = key_ptt() || dl_ptt();
 		if (ptt != L.ptt && (L.state == L_RUN || !ptt)) {
 			con_trace(TR_KEYS, "PTT %s sent", ptt ? "down" : "up");
@@ -126,7 +137,7 @@ int main(void)
 			if (pwr_ms == 0u) {
 				pwr_ms = MS_STAMP();
 			} else if (ms_now - pwr_ms >= POWER_OFF_MS) {
-				power_off();
+				power_off(false);
 			} else if (!pwr_warned && ms_now - pwr_ms >= POWER_WARN_MS) {
 				pwr_warned = true;
 				ui_banner("Turning off", "Keep holding, or let go", POWER_OFF_MS);

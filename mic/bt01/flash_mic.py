@@ -26,7 +26,8 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOLS = os.environ.get("RFOUNDRY_TOOLS") or os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
+TOOLS = os.environ.get("RFOUNDRY_TOOLS") or os.path.normpath(os.path.join(HERE, "..", "..", "RadioFoundry-d578",
+                                                                          "tools"))
 sys.path.insert(0, os.path.join(TOOLS, "rfoundry"))
 from rfoundry import anytone as at  # noqa: E402
 

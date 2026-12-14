@@ -3,7 +3,7 @@
 Our own firmware for the BT01 Bluetooth hand mic of the AT-D578UV III Plus. It replaces only the mic's program: the
 mic's own 16 KB startup program (its update mode) is never written, so stock firmware can always go back on.
 
-**Alpha 59.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
+**Alpha 76.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
 
 - start-up with RadioFoundry's splash, then a home screen in RadioFoundry's style (status strip, main band large, the
   other band, the last call, a hint bar);
@@ -38,6 +38,11 @@ mic's own 16 KB startup program (its update mode) is never written, so stock fir
   changed), key beep, brightness, dim after, rotate (portrait or landscape for a car mount), About. Zones (a list of
   the radio's zones; the mic steps the radio there one zone key at a time); Tools > Position (the radio's position
   page), Tools > Main band A/B (`menu.c`);
+- Home follows the radio: with dual watch off the one channel fills the screen, with the radio's channel line
+  (talk group, color code, slot, or the tone) under it and the encryption badge on the zone line (Alpha 60-62).
+  Menu cache space is cleared in the background, so the mic never pauses while it is (Alpha 72). In a dual
+  watch each band plays at its own volume; the keys and Settings > Mic > Volume set the main band's (Alpha 73). Idle, Home shows the
+  last call heard and how long ago, as the radio's Home does (Alpha 76).
 - (Alpha 23-24) the P1-P3 keys (press, long, 3 s) and the top and front keys, each set in Keys; key lock; three long
   beeps when the link is lost, two short ones when it is back; themes (dark, light, night, high contrast); text size
   (normal, small, large); a Bands view (dual, single, A or B); a battery log kept in RAM (`batlog.c`);
@@ -72,14 +77,14 @@ The first time (or from stock firmware), through the mic's update mode:
 
 1. Mic off. Hold **PTT + PF3**, then press **power**; keep holding until the red light blinks. The mic shows up on USB
    as a serial port (2E3C:5740).
-2. Write `beta/BT01_RF_alpha59.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
+2. Write `beta/BT01_RF_alpha76.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
    BT01 update, or with
    ```
-   python flash_mic.py --keys beta/BT01_RF_alpha59.CDD
+   python flash_mic.py --keys beta/BT01_RF_alpha76.CDD
    ```
    (needs pyserial; it checks the device says `BT-MIC` first, and writes from 0x08004000 only). About 2 s.
 3. Turn the mic off and on: RadioFoundry's splash, then the home screen once it has synced with the radio. The
-   build ("Alpha 59") is on the start screen, in `python bt01_debug.py version` and the console's first line
+   build ("Alpha 76") is on the start screen, in `python bt01_debug.py version` and the console's first line
    (`python bt01_console.py`).
 
 After that, with the mic running Alpha 14 or later and on USB, no keys: `python flash_mic.py FILE.CDD` (or no file:

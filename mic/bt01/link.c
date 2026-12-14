@@ -20,6 +20,8 @@
 #include "settings.h"
 #include "mcache.h"
 #include "ui.h"
+#include "menu.h"
+#include "lcd.h"
 
 link_t L;
 bool link_bt_conn;
@@ -141,6 +143,16 @@ static void send(const void *p, uint16_t n)
 {
 	if (L.port >= 0) {
 		send_on(L.port, p, n);
+	}
+}
+
+volatile bool link_radio_off;
+
+void link_power_off(void)
+{
+	if (L.state == L_RUN && L.rf) {
+		static const uint8_t off[3] = {0x63, 0x01, 0x64};
+		send(off, sizeof off);
 	}
 }
 
@@ -294,9 +306,13 @@ static void hello(int port)
 
 static void restart_hello(void)
 {
+	if (L.state == L_RUN || L.audio) {
+		con_log("link: lost the radio%s", L.audio ? " (speaker was on: cut off)" : "");
+	}
 	L.state = L_HELLO;
 	L.port = -1;
 	L.rf = false;
+	L.audio = false;	// a reception's end may be lost with the link: a new one starts quiet
 	L.rf_ms = 0;
 	memset(zn_have, 0, sizeof zn_have);	// another radio, or its zones changed: asked for again
 	zn_fetch = false;
@@ -426,12 +442,19 @@ void link_poll(void)
 		zn_poll(now);
 	}
 	if (L.state == L_RUN) {
-		// Keep-alive: a 61 after a second without a radio frame; six unanswered and the link is gone
-		if (now - last_rx_ms > 1000u && now - alive_ms > 1000u) {
+		// Keep-alive: a 61 after a second without a radio frame, and at least every 1.5 s while the radio talks:
+		// the radio's link timer runs on what the mic sends, so a reception over 4.5 s without one dropped the
+		// link there and the end of the reception never came (the RX pill stayed). Six sent with no radio frame
+		// between them and the link is gone
+		bool quiet = now - last_rx_ms > 1000u;
+		if ((quiet && now - alive_ms > 1000u) || now - alive_ms > 1500u) {
 			alive_ms = now;
 			uint8_t k = 0x61;
 			send(&k, 1);
-			if (++misses >= 6u) {
+			if (quiet && ++misses >= 2u) {
+				con_log("link: no radio frame for %lu ms (%u keep-alives)", (unsigned long)(now - last_rx_ms), misses);
+			}
+			if (quiet && misses >= 6u) {
 				restart_hello();
 			}
 		}
@@ -553,6 +576,31 @@ uint32_t link_set_gen(void)
 	return rs_gen;
 }
 
+// The radio's Theme row (Settings > Display): the mic takes the radio's colors when it first sees them and each time
+// they change there. The mic's own Theme setting holds until then. The radio lists Dark, Light, High contrast, Night
+static void follow_theme(const bt01_rf_set_t *r)
+{
+	static const uint8_t from_radio[4] = {THEME_DARK, THEME_LIGHT, THEME_CONTRAST, THEME_NIGHT};
+	static int32_t seen = -1;
+	if (r->type != BT01_RF_ST_LIST || strcmp(r->label, "Theme") != 0 || r->value < 0 || r->value > 3 ||
+	    r->value == seen) {
+		return;
+	}
+	seen = r->value;
+	uint8_t t = from_radio[r->value];
+	if (S.theme == t) {
+		return;
+	}
+	S.theme = t;
+	lcd_theme(t);
+	settings_changed();
+	if (menu_active()) {
+		menu_draw(true);
+	} else {
+		ui_refresh();
+	}
+}
+
 static void rs_frame(const uint8_t *f, uint16_t n)
 {
 	static bt01_rf_set_t r;
@@ -580,6 +628,7 @@ static void rs_frame(const uint8_t *f, uint16_t n)
 			rs_rows[k] = r;
 			rs_ms[k] = MS_STAMP();
 		}
+		follow_theme(&r);
 	}
 	rs_gen++;
 }
@@ -1095,6 +1144,7 @@ void link_ptt(bool down)
 	}
 	ptt_want = down;
 	L.ptt = down;
+	con_log("PTT %s", down ? "down" : "up");
 	ptt_step = down ? 1u : 4u;
 	ptt_tries = 0;
 	ptt_acked = false;
@@ -1102,8 +1152,13 @@ void link_ptt(bool down)
 	L.gen++;
 }
 
+// The main band: in our radio's dual watch the band PTT talks on (its info frame, bt01_rf.h dual bit 1, current at
+// once); otherwise settings A byte 0x23 as read
 static uint8_t main_band(void)
 {
+	if (link_rf() && (L.rfi.dual & 1u) != 0u) {
+		return (L.rfi.dual >> 1) & 1u;
+	}
 	return L.rec05[35] != 0u ? 1u : 0u;
 }
 
@@ -1113,7 +1168,10 @@ void link_channel_step(bool up)
 		return;
 	}
 	uint8_t b = main_band();
-	uint8_t f[6] = {0x04, b ? 0x2D : 0x2C, 0x01, 0x55, L.ch[b].pos, up ? 1u : 0u};
+	// the position to go to, as the stock mic sends it: one past either end (0xFF below the first, the count above the
+	// last) and the radio wraps it. The current one made the radio stay where it was
+	uint8_t to = (uint8_t)(up ? L.ch[b].pos + 1u : L.ch[b].pos - 1u);
+	uint8_t f[6] = {0x04, b ? 0x2D : 0x2C, 0x01, 0x55, to, up ? 1u : 0u};
 	queue(f, 6, 0x04, f[1]);
 }
 
@@ -1163,7 +1221,10 @@ static void channel(uint8_t b, const uint8_t *f, uint16_t n)
 	copy_str(c->name, d + 35, 16);
 	if (n >= 120u) {
 		c->pos = f[72];
-		c->number = (uint16_t)(f[73] << 8 | f[74]);
+		// the channel's number, 1-based, most significant byte first at d[0x43] (the D578 numbers them by their place
+		// in the zone, as its Home's "2/4"); read one byte on (d[0x47], the zone's entry) it showed "Ch 257"
+		uint16_t no = (uint16_t)(d[0x43] << 8 | d[0x44]);
+		c->number = no != 0u ? (uint16_t)(no - 1u) : 0xFFFFu;
 	}
 	c->valid = true;
 }
@@ -1173,7 +1234,7 @@ static void item(const uint8_t *f, uint16_t n)
 	const uint8_t *d = f + 2;
 	switch (f[1]) {
 	case 0x02:
-		copy_str(L.radio_ver, d, n > 3u && n - 3u < 7u ? n - 3u : 7u);
+		copy_str(L.radio_ver, d, n > 3u && n - 3u < 15u ? n - 3u : 15u);
 		break;
 	case 0x05:
 		if (n == 99u) {
@@ -1252,6 +1313,7 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 	if (L.port < 0) {
 		if (f[0] == 0x03u && f[1] == 0x01u) {
 			L.port = port;	// a radio answered the hello here
+			L.audio = false;
 			L.state = L_SYNC;
 			sync_i = 0;
 			end_sent = false;
@@ -1340,6 +1402,9 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 		}
 		break;
 	case 0x5B:
+		if (L.audio != (f[1] != 0u)) {
+			con_log("radio: speaker %s (volume %u)", f[1] != 0u ? "on" : "off", link_volume());
+		}
 		L.audio = f[1] != 0u;
 		L.gen++;
 		break;
@@ -1377,8 +1442,16 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 	case 0x60:
 		ack(op);
 		break;
+	case 0x63:		// the radio is turning off, and the user asked the mic to follow
+		ack(op);
+		con_log("radio: turning off%s", n >= 3u && f[1] != 0u ? ", the mic follows" : "");
+		if (n >= 3u && f[1] != 0u) {
+			link_radio_off = true;
+		}
+		break;
 	case 0x62:		// the radio went away
 		ack(op);
+		con_log("radio: left the link");
 		restart_hello();
 		break;
 	default:
@@ -1399,9 +1472,13 @@ static void on_line(int port, const char *s)
 	} else if (strncmp(s, "+CONN", 5) == 0 && strchr(s, '?') == NULL) {
 		link_bt_conn = true;
 		L.gen++;
+		con_log("module: linked (%s)", s);
 	} else if (strncmp(s, "+DISC", 5) == 0) {
 		link_bt_conn = false;
 		L.gen++;
+		con_log("module: link ended (%s)", s);
+	} else if (strncmp(s, "+AUDIO", 6) == 0 || strncmp(s, "+SCO", 4) == 0 || strncmp(s, "+HF", 3) == 0) {
+		con_log("module: %s", s);	// its voice link
 	}
 }
 
@@ -1478,9 +1555,35 @@ void link_gps_ask(void)
 	}
 }
 
+// Band A's volume (SET_RADIO, saved by an older build: the default)
+static uint8_t volume_a(void)
+{
+	return S.volume <= 10u ? S.volume : VOLUME_DEFAULT;
+}
+
+// In a dual watch each band keeps its own volume, as the stock mic: the keys and the menu set the main band's
+static bool volume_on_b(void)
+{
+	return link_rf() && (L.rfi.dual & 1u) != 0u && main_band() == 1u;
+}
+
 uint8_t link_volume(void)
 {
-	return S.volume <= 10u ? S.volume : VOLUME_DEFAULT;	// (SET_RADIO, saved by an older build: the default)
+	return volume_on_b() && S.volume_b <= 10u ? S.volume_b : volume_a();	// band B's not set yet: as band A's
+}
+
+uint8_t link_volume_band(void)
+{
+	return link_rf() && (L.rfi.dual & 1u) != 0u ? main_band() : 0xFFu;
+}
+
+void link_volume_set(uint8_t v)
+{
+	if (volume_on_b()) {
+		S.volume_b = v;
+	} else {
+		S.volume = v;
+	}
 }
 
 uint8_t link_mic_gain(void)
@@ -1520,9 +1623,11 @@ void link_levels(void)
 	at(b);
 	if (L.rf) {
 		// The module's speaker gain did nothing (Off and 10 sounded the same, 2026-12-12): our radio plays to the mic at
-		// this level instead (BT01_RF_VOL)
-		uint8_t f[23] = {BT01_RF_VOL, v > BT01_RF_VOL_MAX ? BT01_RF_VOL_MAX : v};
-		f[22] = (uint8_t)(f[0] + f[1]);
+		// this level instead (BT01_RF_VOL): band A's, then band B's + 1 for a dual watch (0: as band A's)
+		uint8_t a = muted ? 0u : volume_a();
+		uint8_t b = muted ? 0u : S.volume_b <= 10u ? S.volume_b : a;
+		uint8_t f[23] = {BT01_RF_VOL, a, (uint8_t)(b + 1u)};
+		f[22] = (uint8_t)(f[0] + f[1] + f[2]);
 		queue(f, sizeof f, 0x03, BT01_RF_VOL);
 	}
 }

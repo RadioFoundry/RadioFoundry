@@ -28,9 +28,9 @@
 #define MAX_ROWS	24
 
 enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RSET, M_RGRP,
-       M_RECENT, M_MSGS, M_MSG, M_NET, M_NETG, M_TOOLS, M_RM };
+       M_RECENT, M_MSGS, M_MSG, M_NET, M_NETG, M_TOOLS, M_RM, M_RESET };
 enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
-       V_LOCK, V_CACHE, V_BT, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
+       V_LOCK, V_CACHE, V_BT, V_RESET, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
 #define V_GO	0xF0u		// a row that opens a page: V_GO | page
 
 static bool open;
@@ -262,10 +262,11 @@ static const uint8_t net_go[] = {M_NET, M_ZERO};
 // Settings > Mic: the mic's own settings, after the radio's groups. They act at once and are kept across power-off
 // Menu cache: the radios' screens kept in the mic's flash (mcache.c), how much, and OK forgets them
 // Bluetooth: OK turns the mic's Bluetooth module off (no radio can find or reach it: another mic can pair) or on
+// Reset to defaults: every mic setting back as it came (after a yes on its own page), for troubleshooting
 static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys", "Bluetooth",
-				       "Menu cache", "About"};
+				       "Menu cache", "Reset to defaults", "About"};
 static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS, V_BT, V_CACHE,
-				V_GO | M_ABOUT};
+				V_RESET, V_GO | M_ABOUT};
 static const char *const display_rows[] = {"Brightness", "Dim after", "Rotate", "Theme", "Text size", "Bands"};
 static const uint8_t display_v[] = {V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS};
 static const char *const keys_rows[] = {"Top keys", "Front keys", "P1", "P1 long", "P1 3 s", "P2", "P2 long",
@@ -451,11 +452,11 @@ static void value_step(uint8_t v, bool up)
 {
 	switch (v) {
 	case V_VOLUME:
-		S.volume = step_level(link_volume(), link_volume(), 0, 10, up);	// no "Radio" below Off
-		if (S.volume == SET_RADIO) {
-			S.volume = 0;
-		}
+	{
+		uint8_t nv = step_level(link_volume(), link_volume(), 0, 10, up);	// no "Radio" below Off
+		link_volume_set(nv == SET_RADIO ? 0u : nv);	// the main band's in a dual watch
 		link_levels();
+	}
 		break;
 	case V_MIC:
 		S.mic_gain = step_level(S.mic_gain, link_mic_gain(), 1, 16, up);
@@ -567,6 +568,18 @@ static void pick(void)
 		link_page_talk(pg_msg);
 		menu_close();
 		break;
+	case M_RESET:
+		// Every mic setting to its default, and in use at once: the screen, the light, the levels, Bluetooth on
+		settings_reset();
+		lcd_theme(S.theme);
+		ui_orient(S.orient);
+		backlight(bright_level(S.bright));
+		link_bt_power();
+		link_levels();
+		con_log("mic settings reset to defaults");
+		menu_close();
+		ui_note("Mic reset to defaults");
+		break;
 	case M_ZERO:
 		// The mic's confirmation done: the radio opens its own (OK there wipes), so a slip on the mic wipes nothing
 		if (link_rf()) {
@@ -614,6 +627,10 @@ static void pick(void)
 			link_bt_power();
 			ui_note(S.bt_off ? "Bluetooth off" : "Bluetooth on");
 			dirty = true;
+			break;
+		}
+		if (v == V_RESET) {
+			go(M_RESET);
 			break;
 		}
 		if (v == V_CACHE) {
@@ -1305,6 +1322,12 @@ bool menu_draw(bool all)
 	case M_ABOUT:
 		about_draw();
 		break;
+	case M_RESET: {
+		const char *rl[4] = {"Reset every mic setting", "to its default?", "The radio and its", "pairing are kept."};
+		lines("Reset mic", rl, 4);
+		hint("MENU: yes", "EXIT: no");
+		break;
+	}
 	case M_ZERO: {
 		const char *zl[4] = {"Zeroize all keys?", "The radio asks again:", "OK there wipes them.", ""};
 		if (!link_rf()) {

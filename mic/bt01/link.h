@@ -26,7 +26,7 @@ typedef struct {
 	bool module;		// the BT module answered at start
 	char module_ver[24];
 	uint8_t sync_done, sync_total;
-	char radio_ver[8];
+	char radio_ver[16];	// block 02: stock "V209", our radio its build ("573a8c47", "-dirty" after it)
 	uint8_t rec05[96];
 	bool have05;
 	uint8_t zones[64];	// item 11: zones there are (0-31), hidden (32-63)
@@ -100,6 +100,11 @@ bool link_menu_go(uint8_t *kind, uint8_t *scr, uint16_t *arg, const char **name,
 void link_radio_fn(uint8_t keyfn, bool long_press);	// a radio key function (bt01_rf.h 71)	// a state frame from our own radio firmware in the last 6 s (L.rfi)
 void link_poll(void);
 void link_ptt(bool down);
+// Turning off together (the radio's Settings > Connections > Bluetooth > Mic powers radio, the stock 63 01): tell
+// a RadioFoundry radio the mic is turning off (it follows if the user asked it to). link_radio_off: the radio said
+// it is turning off, so the mic turns off too (main.c)
+void link_power_off(void);
+extern volatile bool link_radio_off;
 void link_channel_step(bool up);
 void link_zone_step(bool up);
 void link_at_raw(const char *line);
@@ -110,7 +115,9 @@ void link_zone_goto(uint8_t z);		// one zone key at a time (08 39) until the rad
 bool link_zone_going(void);
 void link_gps_ask(void);		// 04 52: the GPS page
 void link_levels(void);			// the module's MICGAIN / SPKGAIN and the chip's level, from the radio or the mic's own
-uint8_t link_volume(void);		// the speaker level in use, 0-10
+uint8_t link_volume(void);		// the speaker level in use, 0-10: the main band's in a dual watch
+void link_volume_set(uint8_t v);
+uint8_t link_volume_band(void);		// the band the volume is for in a dual watch (0 A, 1 B); 0xFF one volume	// sets it (S.volume or, band B the main band in a dual watch, S.volume_b)
 uint8_t link_mic_gain(void);		// the mic level in use, 0-16
 uint8_t link_nr_tx(void);		// the chip's transmit level in use, 0-15
 uint8_t link_main_band(void);

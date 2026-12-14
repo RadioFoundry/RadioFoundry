@@ -12,14 +12,15 @@
     python bt01_debug.py live                 trace on and log --follow until Ctrl+C, then trace off
 
 Keys: up down left (CH-) right (CH+) select (MENU) back (EXIT) quick (*) context (#) 0-9 user1-3 (P1-P3) ptt.
-Uses the repository's tools/rfoundry_debug.py (or set RFOUNDRY_TOOLS to another tools folder). Needs pyserial.
+Finds rfoundry_debug.py in ..\\..\\RadioFoundry-d578\\tools, or set RFOUNDRY_TOOLS to its folder. Needs pyserial.
 """
 import os
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOLS = os.environ.get("RFOUNDRY_TOOLS") or os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
+TOOLS = os.environ.get("RFOUNDRY_TOOLS") or os.path.normpath(os.path.join(HERE, "..", "..", "RadioFoundry-d578",
+                                                                          "tools"))
 VID, PID = 0x1209, 0x0001
 TRACE_CMD = 0x40            # the mic's own command: the trace's kinds
 TRACE_BITS = {"at": 1, "link": 2, "keys": 4}
