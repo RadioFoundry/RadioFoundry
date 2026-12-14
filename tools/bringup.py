@@ -611,7 +611,7 @@ def check(feats, boards, records, found, all_switches):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", e["id"]):
             errs.append(f"{where}: the id is not snake case")
         if e["switch"]:
-            if e["switch"] not in all_switches:
+            if e["switch"] not in all_switches and e["switch"] not in derived_switches():	# derived: SYNTH_LOCK
                 errs.append(f"{where}: switch {e['switch']} is not in config/features.mk")
             by_switch.setdefault(e["switch"], []).append(e["id"])
         if e["requires"] and e["requires"] not in all_switches:

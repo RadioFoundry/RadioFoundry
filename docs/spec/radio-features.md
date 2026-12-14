@@ -1008,10 +1008,10 @@ reports lock sets `radio_status_t.unlocked` from its status poll; a board that c
 
 | Rule | Detail |
 |---|---|
-| Debounce | Lost after `RADIO_UNLOCK_POLLS` status polls in a row without lock (100 ms), so a synthesizer still settling after a retune doesn't count. Back at the first poll with lock. |
+| Debounce | A change counts after `RADIO_UNLOCK_POLLS` status polls in a row (100 ms), lost or back, so one wrong read while the synthesizer settles or hunts doesn't. |
 | View | `radio_view_t.rx_unlocked`, debug link `rx_unlocked`. |
 | Screen | Home shows "Can't tune this frequency" in place of the meter and last activity, while the radio isn't transmitting. |
-| Transmit | Refused with `TXDENY_UNLOCKED`: the transmitter shares the synthesizer and would key off frequency. |
+| Transmit | Refused with `TXDENY_UNLOCKED` on a channel that transmits on its receive frequency: the transmitter shares the synthesizer and would key off frequency. A split channel keys (its transmit frequency may lock). |
 | Scope | Any frequency, rated bands included. |
 | Build | `CONFIG_SYNTH_LOCK`, derived: on with `CONFIG_RX_EXT` on a board that sets `BOARD_SYNTH_LOCK := y` in its `config.mk` (its driver fills `unlocked`). Other builds have none of the code; `unlocked` stays in `radio_status_t` as the hook for any RF driver. |
 

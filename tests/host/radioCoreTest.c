@@ -6980,7 +6980,9 @@ static void test_error_paths(void)
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_UNLOCKED && hw.tx_calls == unlocked_calls);
 	req(RREQ_PTT, 0);
 	hw.st.unlocked = false;
-	run(3 * RADIO_POLL_MS);
+	run((RADIO_UNLOCK_POLLS - 1) * RADIO_POLL_MS);
+	CHECK(sm.view.rx_unlocked);		// one locked read while it hunts isn't a lock either
+	run(2 * RADIO_POLL_MS);
 	CHECK(!sm.view.rx_unlocked);
 	tx_fail = true;
 	// A hardware option still unset or not applied: the refusal names it, never the band

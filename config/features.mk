@@ -356,6 +356,9 @@ CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
 # The synthesizer lock watch (radio_status_t.unlocked, docs/spec/radio-features.md 6.2.1): on with RX_EXT on a board whose
 # RF driver reports lock (BOARD_SYNTH_LOCK := y in its config.mk), where the extended ranges reach the synthesizer's edges
 CONFIG_SYNTH_LOCK := $(if $(filter y,$(BOARD_SYNTH_LOCK)),$(CONFIG_RX_EXT),n)
+ifneq ($(BOARD_SYNTH_LOCK),y)
+BOARD_UNSUPPORTED += SYNTH_LOCK	# the RF driver reports no lock (BOARD_SYNTH_LOCK)
+endif
 # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
 # air-framed mode such as P25 or NXDN, and DEBUGLINK; docs/spec/debuglink.md)
 CONFIG_AIR_RAW ?= n

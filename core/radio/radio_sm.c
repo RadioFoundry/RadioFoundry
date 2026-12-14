@@ -1699,8 +1699,8 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_BAND;
 	}
 #if CONFIG_SYNTH_LOCK
-	if (sm->view.rx_unlocked) {
-		return TXDENY_UNLOCKED;	// the transmitter shares the synthesizer: it would key off frequency
+	if (sm->view.rx_unlocked && ch->tx_hz == ch->rx_hz) {
+		return TXDENY_UNLOCKED;	// keying the frequency the synthesizer can't lock: off frequency (split: unknown)
 	}
 #endif
 	if (board_hwopt_pending() != NULL) {
@@ -10439,10 +10439,12 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
 	sm->view.noise = st.noise;
 #if CONFIG_SYNTH_LOCK
-	// A synthesizer still settling after a retune can read unlocked once: lost is RADIO_UNLOCK_POLLS polls in a row
-	sm->unlock_polls = st.unlocked ? (uint8_t)(sm->unlock_polls + (sm->unlock_polls < RADIO_UNLOCK_POLLS)) : 0u;
-	if ((sm->unlock_polls >= RADIO_UNLOCK_POLLS) != sm->view.rx_unlocked) {
-		sm->view.rx_unlocked = !sm->view.rx_unlocked;
+	// The lock bit can read wrong once while the synthesizer settles or hunts: a change counts after
+	// RADIO_UNLOCK_POLLS polls in a row that disagree with the view, either way
+	sm->unlock_polls = st.unlocked != sm->view.rx_unlocked ? (uint8_t)(sm->unlock_polls + 1u) : 0u;
+	if (sm->unlock_polls >= RADIO_UNLOCK_POLLS) {
+		sm->unlock_polls = 0;
+		sm->view.rx_unlocked = st.unlocked;
 		changed(sm);
 	}
 #endif

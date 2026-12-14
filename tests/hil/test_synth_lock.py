@@ -22,13 +22,13 @@ def tune(radio, hz):
 @pytest.mark.feature("synth_lock")
 @pytest.mark.needs_switch("SYNTH_LOCK")
 def test_lock_lost_and_back(radio):
-    rf = radio.link.support().get("hw.rf", "")
-    if not rf.startswith("FD6818 "):
-        skip("no_hw", f"no lock watch written for this RF chip ({rf or 'none named'})")
-    if "VFO_FM" not in radio.features():
-        skip("not_built", "built without the FM VFO")
     if radio.core().get("rx_unlocked") is None:
         skip("not_built", "built without the lock watch (CONFIG_SYNTH_LOCK: no rx_unlocked view key)")
+    if "VFO_FM" not in radio.features():
+        skip("not_built", "built without the FM VFO")
+    rf = radio.link.support().get("hw.rf", "")
+    if not rf.startswith("FD6818 "):
+        skip("no_hw", f"this test forces a lost lock by FD6818 register writes; the RF chip is {rf or 'not named'}")
     radio.go_home()
     with radio.vfo_session():
         tune(radio, HOME_HZ)
