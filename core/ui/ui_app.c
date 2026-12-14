@@ -1995,6 +1995,7 @@ void ui_app_init(void)
 	view = &view_none;
 #if CONFIG_DUAL_WATCH
 	radio_view = NULL;
+	ui_svc_selected_view(NULL);
 #endif
 	memset(&ui_st, 0, sizeof ui_st);
 	ui_st.volbar = -1;
