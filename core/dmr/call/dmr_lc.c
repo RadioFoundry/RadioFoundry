@@ -149,6 +149,13 @@ void dmr_crc16_append(uint8_t buf[12], uint16_t mask)
 	buf[11] = (uint8_t)crc;
 }
 
+bool dmr_crc16_ok(const uint8_t buf[12], uint16_t mask)
+{
+	uint16_t crc = fec_crc_ccitt(buf, 10) ^ mask;
+
+	return buf[10] == (uint8_t)(crc >> 8) && buf[11] == (uint8_t)crc;
+}
+
 void dmr_csbk_bs_activation(uint32_t own_id, uint8_t out[12])
 {
 	memset(out, 0, 12);

@@ -49,15 +49,12 @@ static bool flag(br_t *r)
 
 void t3_crc_append(uint8_t pdu[T3_CSBK_BYTES], uint16_t mask)
 {
-	uint16_t crc = fec_crc_ccitt(pdu, 10) ^ mask;
-	pdu[10] = (uint8_t)(crc >> 8);
-	pdu[11] = (uint8_t)crc;
+	dmr_crc16_append(pdu, mask);
 }
 
 bool t3_crc_ok(const uint8_t pdu[T3_CSBK_BYTES], uint16_t mask)
 {
-	uint16_t crc = fec_crc_ccitt(pdu, 10) ^ mask;
-	return pdu[10] == (uint8_t)(crc >> 8) && pdu[11] == (uint8_t)crc;
+	return dmr_crc16_ok(pdu, mask);
 }
 
 t3_ack_class_t t3_ack_class(uint8_t reason)
