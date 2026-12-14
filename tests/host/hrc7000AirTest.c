@@ -183,7 +183,7 @@ static void phy_rdy(void)
 static void slot(void)
 {
 	now += 30000;
-	hrc7000_air_isr_timeslot(A);
+	hrc7000_air_isr_timeslot(A, true);
 }
 
 static const volatile uint8_t *ram_half(int h) { return &buf[C7_TX_RAM + (h == 0 ? 0x00u : 0x24u)]; }
@@ -426,6 +426,11 @@ static void test_rx_session(void)
 	CHECK(got[33 * HALF] == (int16_t)((35 * HALF) & 0x7FFF));
 	CHECK(bad_times == 0 && lock_max == 1);
 
+	hrc7000_air_isr_timeslot(A, true);
+	CHECK(REG(C7_INTERP_CLEAR) == C7_INT_TS_TX);
+	hrc7000_air_isr_timeslot(A, false);
+	CHECK(REG(C7_INTERP_CLEAR) == C7_INT_TS_RX);
+
 	hrc7000_air_close(A, true);
 	CHECK(dmr_set_up());
 	int before = nevs;
@@ -461,7 +466,7 @@ static void test_tx(void)
 	// A boundary before the RF TX interrupt: idle, the queue waits
 	REG(C7_LAYER2_TXRX_CTRL) = 0;
 	now = t_begin + 10000;
-	hrc7000_air_isr_timeslot(A);
+	hrc7000_air_isr_timeslot(A, true);
 	CHECK(half_full(0, NULL) && half_full(1, NULL) && REG(C7_LAYER2_TXRX_CTRL) == 0x80u);
 	CHECK(hrc7000_air_tx_space(A) == 0);
 
@@ -825,7 +830,7 @@ static void test_fuzz(void)
 				break;
 			case 4:
 				now += fuzz_below(&f, 40000);
-				hrc7000_air_isr_timeslot(A);
+				hrc7000_air_isr_timeslot(A, true);
 				break;
 			case 5:
 				now += fuzz_below(&f, 2000);

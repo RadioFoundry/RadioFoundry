@@ -620,11 +620,12 @@ static void test_tx(void)
 	// RX vector ticks don't drive a transmission
 	uint32_t t = eng.tick;
 	tick(false);
-	CHECK(eng.tick == t);
+	CHECK(eng.tick == t && REG(C7_INTERP_CLEAR) == C7_INT_TS_RX);
 
 	// Tick 1: the header is armed (TX RAM: 9 LC bytes and 3 zeros), PA one-shot started
 	tick(true);
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x80 && REG(C7_LAYER2_SEND_TYPE) == 0x10 && pa_arms == 1);
+	CHECK(REG(C7_INTERP_CLEAR) == C7_INT_TS_TX);
 	CHECK(buf[C7_TX_RAM + 5] == 9 && buf[C7_TX_RAM + 8] == 1 && buf[C7_TX_RAM + 9] == 0);
 	// The RF TX interrupt switches the RF chip to TX
 	hrc7000_dmr_isr_rftx(&eng);

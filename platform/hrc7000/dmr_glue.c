@@ -162,8 +162,8 @@ static const hrc7000_dmr_ops_t ops = {
 
 #if CONFIG_AIR
 static void isr_sys(void) { if (air_on) hrc7000_air_isr_sys(AIR); else hrc7000_dmr_isr_sys(&eng); }
-static void isr_ts_tx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR); else hrc7000_dmr_isr_timeslot(&eng, true); }
-static void isr_ts_rx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR); else hrc7000_dmr_isr_timeslot(&eng, false); }
+static void isr_ts_tx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR, true); else hrc7000_dmr_isr_timeslot(&eng, true); }
+static void isr_ts_rx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR, false); else hrc7000_dmr_isr_timeslot(&eng, false); }
 static void isr_rftx(void) { if (air_on) hrc7000_air_isr_rftx(AIR); else hrc7000_dmr_isr_rftx(&eng); }
 #else
 static void isr_sys(void) { hrc7000_dmr_isr_sys(&eng); }
