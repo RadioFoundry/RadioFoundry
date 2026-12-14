@@ -34,6 +34,7 @@ button{font:inherit;color:inherit;background:var(--b);border:1px solid var(--l);
 padding:6px 12px;cursor:pointer}button:hover{border-color:var(--a)}button:disabled{opacity:.4}
 button.dn,[aria-pressed=true]{background:var(--a);color:#fff}#ptt{min-height:64px;font-size:18px;font-weight:650;background:var(--c)}
 #ptt.dn{background:var(--r)}#mic{min-height:48px;background:linear-gradient(90deg,color-mix(in srgb,var(--r) 65%,transparent) var(--lvl,0%),var(--c) var(--lvl,0%))}
+#mdev{flex:1;min-width:0;font:inherit;color:inherit;background:var(--b);border:1px solid var(--l);border-radius:8px;min-height:42px}
 #mic.dn{border-color:var(--r)}#mgl{display:flex;gap:8px;align-items:center;flex:1}#mg{flex:1;accent-color:var(--a)}#vol{flex:1;accent-color:var(--a)}#note{color:var(--y);margin:0}
 kbd{font:12px ui-monospace,monospace;padding:0 5px;border:1px solid var(--l);border-bottom-width:2px;border-radius:4px;margin-right:3px}
 td{padding:0 12px 0 0;font-size:13px;overflow-wrap:anywhere}
@@ -46,6 +47,7 @@ td{padding:0 12px 0 0;font-size:13px;overflow-wrap:anywhere}
 <div class=mt id=bm hidden><span>Battery</span><div><i id=bt></i></div><span id=btt></span></div></div>
 <button id=ptt hidden>Hold to talk</button>
 <button id=mic hidden>Hold to talk with this computer's microphone</button>
+<div class=row id=mrow hidden><select id=mdev aria-label='Microphone'><option value=''>Default microphone</option></select><label><input type=checkbox id=mlatch> Latch</label><button id=mtest aria-pressed=false>Test</button></div>
 <div class=row><button id=ls hidden aria-pressed=false>Listen</button><input id=vol type=range max=2 step=.05 value=1 aria-label=Volume hidden><label id=mgl hidden>Mic <input id=mg type=range min=1 max=10 step=.1 value=3 aria-label='Microphone gain'></label></div>
 <div id=keys></div><p id=note></p><div id=help></div>
 <details><summary>All status</summary><table id=t></table></details></div></main>
@@ -58,7 +60,7 @@ const KB = {ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left', 'fn_left']
 	a: ['ab'], '*': ['star', 'mic_star'], '#': ['hash', 'mic_hash'], ' ': ['ptt']}, KNOB = {'[': -1, PageUp: -1, ']': 1, PageDown: 1};
 for (let d = 0; d < 10; d++) KB[d] = [d + '', 'mic_' + d];
 const micText = $('mic').textContent;
-let mknee = .3, mwide = .06, mgain, mic, mctx, keyed, held, mbuf = new Int16Array(160), mfill = 0, mph = 0, msum = 0, mcnt = 0, mpeak = 0;
+let testing, latchT, mknee = .3, mwide = .06, mgain, mic, mctx, keyed, held, mbuf = new Int16Array(160), mfill = 0, mph = 0, msum = 0, mcnt = 0, mpeak = 0;
 let ws, hi, names = {}, bits = {}, ctl, scr, shown = -1, busy, ptt = -1, pt, au, gn, next = 0, poll, txAt, live, img, cv, raf;
 const down = new Set(), els = {};
 
@@ -336,7 +338,8 @@ async function micOpen() {
 		// suppression make a voice hollow). The level is a fixed gain, like a radio's own microphone: any adaptive stage
 		// (gate, compressor, limiter) made the level go in and out. Behind a 300-3000 Hz band, a fixed gain (the slider) and
 		// the ceiling in micFrames. Measured against a hand microphone, a close cardioid mic needed no pre-emphasis or shelf
-		mic = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+		mic = await navigator.mediaDevices.getUserMedia({audio: {...micDev(), channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+		listMics();
 		mctx = new AudioContext();
 		mctx.resume();
 		const n = mctx.createScriptProcessor(512, 1, 1), f = (t, o) => new BiquadFilterNode(mctx, Object.assign({type: t}, o));
@@ -353,7 +356,7 @@ async function micOpen() {
 
 function micFrames(ev) {
 	const x = ev.inputBuffer.getChannelData(0), r = mctx.sampleRate / 8000;
-	if (!keyed) return mfill = mph = msum = mcnt = mpeak = 0;
+	if (!keyed && !testing) return mfill = mph = msum = mcnt = mpeak = 0;
 	for (let i = 0; i < x.length; i++) {
 		msum += x[i]; mcnt++;
 		if (++mph < r) continue;
@@ -371,7 +374,9 @@ function micFrames(ev) {
 			const f = new Uint8Array(322);
 			f.set([84, 0]);
 			f.set(new Uint8Array(mbuf.buffer), 2);
-			ws && ws.readyState === 1 && ws.send(f);
+			if (keyed) {
+				ws && ws.readyState === 1 && ws.send(f);
+			}
 			mfill = 0;
 		}
 	}
@@ -386,25 +391,66 @@ function micKey(on) {
 	if (on && mctx) mctx.resume();	// a context the browser held back starts on this press
 	send(on ? 'm1' : 'm0');
 	$('mic').classList.toggle('dn', on);
+	clearTimeout(latchT);
+	if (on) setTest(false);
+	// The radio stops a transmission at 3 minutes: a latched one ends first, here
+	if (on && $('mlatch').checked) latchT = setTimeout(() => micKey(false), 170000);
 	if (!on) {
 		$('mic').style.removeProperty('--lvl');
 		$('mic').textContent = micText;
 	}
 }
 
-{
-	const b = $('mic'), up = () => { held = 0; micKey(false); };
-	nofocus(b);
-	b.onpointerdown = async ev => {
-		ev.preventDefault();
-		b.setPointerCapture(ev.pointerId);
-		held = 1;
-		if (!await micOpen()) return;
-		if (held && ctl) micKey(true);	// the first press only asks for the microphone: hold again to talk
-		else if (!held) $('note').textContent = 'Microphone ready: hold the button to talk.';
-	};
-	b.onpointerup = b.onpointercancel = up;
+// The microphone button: hold to talk, or with Latch one click starts and the next stops. The T key does the same
+async function micDown() {
+	if (keyed) return $('mlatch').checked && micKey(false);
+	held = 1;
+	if (!await micOpen()) return;
+	if ((held || $('mlatch').checked) && ctl) micKey(true);	// the first press only asks for the microphone: hold again to talk
+	else if (!held) $('note').textContent = 'Microphone ready: hold the button to talk.';
 }
+function micUp() {
+	held = 0;
+	if (!$('mlatch').checked) micKey(false);
+}
+{
+	const b = $('mic');
+	nofocus(b);
+	b.onpointerdown = ev => { ev.preventDefault(); b.setPointerCapture(ev.pointerId); micDown(); };
+	b.onpointerup = b.onpointercancel = micUp;
+	addEventListener('keydown', ev => {
+		if (ev.key === 't' && !ev.repeat && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.target.closest('input,select,textarea') &&
+		    !b.hidden && !b.disabled) { ev.preventDefault(); micDown(); }
+	});
+	addEventListener('keyup', ev => ev.key === 't' && micUp());
+}
+
+// Which microphone: the browser's default until one is chosen; the choice is remembered. A level test shows the meter on the
+// button without transmitting
+const micDev = () => { const id = $('mdev').value || localStorage.getItem('micdev'); return id ? {deviceId: {exact: id}} : {}; };
+async function listMics() {
+	const d = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'audioinput'), s = $('mdev'),
+		cur = s.value || localStorage.getItem('micdev') || '';
+	s.textContent = '';
+	el('option', s, 'Default microphone', {value: ''});
+	d.forEach(x => el('option', s, x.label || 'Microphone', {value: x.deviceId}));
+	s.value = cur;
+}
+function setTest(on) {
+	testing = on;
+	$('mtest').setAttribute('aria-pressed', !!on);
+	$('mtest').textContent = on ? 'Stop test' : 'Test';
+	if (!on) $('mic').style.removeProperty('--lvl');
+}
+$('mtest').onclick = async () => setTest(testing ? false : !keyed && await micOpen());
+$('mdev').onchange = () => {
+	localStorage.setItem('micdev', $('mdev').value);
+	setTest(false);
+	micKey(false);
+	if (mic) mic.getTracks().forEach(t => t.stop());
+	if (mctx) mctx.close();
+	mic = mctx = 0;
+};
 $('mg').oninput = () => mgain && (mgain.gain.value = $('mg').value);
 
 const status = () => fetch('/status').then(r => r.json()).then(show).catch(() => 0);
@@ -424,7 +470,7 @@ function connect() {
 		$('st').textContent = ctl ? 'Connected' : 'View only';
 		document.body.className = 'on';
 		$('ls').hidden = !j.audio;
-		$('mic').hidden = $('mgl').hidden = !(j.mic && j.control);
+		$('mic').hidden = $('mgl').hidden = $('mrow').hidden = !(j.mic && j.control);
 		mwide = Math.min(1, (j.micmax || 360) / 1000) / 6;
 		mknee = 5 * mwide;
 		$('mic').disabled = !(window.isSecureContext && navigator.mediaDevices);
