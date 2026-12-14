@@ -3,6 +3,7 @@
 // The PCM stream shared between the radio's users and a host audio session (audio_mux.h)
 #include "config.h"
 #include "usbaudio/audio_mux.h"
+#include "usbaudio/tx_interp.h"
 #include "radio/spk_aux.h"
 
 #include <string.h>
@@ -144,6 +145,10 @@ static void w_speaker_pcm(bool on)
 
 const hal_audio_t *audio_mux_wrap(const hal_audio_t *board_audio)
 {
+	// The host's transmit buffer is for the board's FM transmit path too (hal_audio_tap_t.fm_tx_inject), which a board
+	// with no PCM stream has: set it up before that board's early return, or its target and block stay 0 (no cushion,
+	// a sample dropped every pull)
+	pcm_slip_init(&slip, AUDIO_MUX_TX_TARGET, AUDIO_BLOCK_SAMPLES);
 	if (board_audio == NULL) {
 		return NULL;
 	}
@@ -154,7 +159,6 @@ const hal_audio_t *audio_mux_wrap(const hal_audio_t *board_audio)
 	wrapped.speaker_lead_ms = board_audio->speaker_lead_ms;	// the beep player reads these through the wrapper
 	wrapped.speaker_warm = board_audio->speaker_warm;
 	wrapped.speaker_hang_s = board_audio->speaker_hang_s;
-	pcm_slip_init(&slip, AUDIO_MUX_TX_TARGET, AUDIO_BLOCK_SAMPLES);
 	return &wrapped;
 }
 
@@ -198,10 +202,15 @@ void audio_mux_host_push(const int16_t *pcm, uint32_t n)
 	st.tx_pushes++;
 }
 
+// audio_mux_fm_pull_matched's interpolator, started again at each transmission
+static tx_interp_t fm_match;
+static volatile bool fm_match_on;
+
 void audio_mux_host_tx(bool on, bool dmr)
 {
 	if (on) {
 		pcm_slip_reset(&slip);
+		fm_match_on = false;
 		host_tx_dmr = dmr;
 	} else {
 		host_tx_dmr = false;
@@ -284,6 +293,22 @@ void audio_mux_fm_pull(int16_t *pcm, uint16_t n)
 {
 	pcm_slip_pull(&slip, pcm, n);
 	st.fm_pulls += n;
+}
+
+void audio_mux_fm_pull_steady(int16_t *pcm, uint16_t n)
+{
+	pcm_slip_pull_steady(&slip, pcm, n);
+	st.fm_pulls += n;
+}
+
+void audio_mux_fm_pull_matched(int16_t *pcm, uint16_t n)
+{
+	if (!fm_match_on) {
+		tx_interp_start_1x(&fm_match, audio_mux_fm_pull_steady);
+		tx_interp_rate_match(&fm_match, audio_mux_host_tx_fill, AUDIO_MUX_TX_TARGET);
+		fm_match_on = true;
+	}
+	tx_interp_fill(&fm_match, pcm, n);
 }
 
 void audio_mux_stats(audio_mux_stats_t *out)

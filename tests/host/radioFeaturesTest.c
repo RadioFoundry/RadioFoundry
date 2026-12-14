@@ -5637,7 +5637,7 @@ static void test_host_audio(void)
 	settings(set_roger);
 	int16_t pcm[AUDIO_BLOCK_SAMPLES] = { 0 };
 	req(RREQ_PTT, 2);
-	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && tap_hw.calls == 1 && tap_hw.pull == audio_mux_fm_pull);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && tap_hw.calls == 1 && tap_hw.pull == audio_mux_fm_pull_matched);
 	for (int i = 0; i < 50; i++) {
 		audio_mux_host_push(pcm, AUDIO_BLOCK_SAMPLES);
 		run(20);

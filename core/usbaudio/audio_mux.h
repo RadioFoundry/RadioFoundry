@@ -82,6 +82,12 @@ void audio_mux_service(uint32_t now_ms);
 
 // FM transmit audio for hal_audio_tap_t.fm_tx_inject (the board's interrupt)
 void audio_mux_fm_pull(int16_t *pcm, uint16_t n);
+// The same without the buffer's sample slip, for a consumer that keeps the fill by its own rate (tx_interp_rate_match)
+void audio_mux_fm_pull_steady(int16_t *pcm, uint16_t n);
+// What a board that pulls 8 kHz samples in blocks of its own size (a PWM refill) should be given: the samples at the same
+// rate, kept in step with the host's clock by a continuous time stretch of up to about 1000 ppm instead of a sample
+// dropped or repeated, which was heard as crackle. Any n; starts again at each transmission
+void audio_mux_fm_pull_matched(int16_t *pcm, uint16_t n);
 
 void audio_mux_stats(audio_mux_stats_t *out);
 // The jitter buffer's counters (pcm_slip_stats_t), for the debug link

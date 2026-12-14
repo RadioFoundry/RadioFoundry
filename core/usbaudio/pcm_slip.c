@@ -47,7 +47,7 @@ void pcm_slip_push(pcm_slip_t *p, const int16_t *pcm, size_t n)
 	p->stats.pushed += (uint32_t)n;
 }
 
-bool pcm_slip_pull(pcm_slip_t *p, int16_t *out, size_t n)
+static bool pull(pcm_slip_t *p, int16_t *out, size_t n, bool slipping)
 {
 	uint32_t fill = pcm_slip_fill(p);
 	p->stats.pulled += (uint32_t)n;
@@ -72,6 +72,12 @@ bool pcm_slip_pull(pcm_slip_t *p, int16_t *out, size_t n)
 		return false;
 	}
 
+	if (!slipping) {
+		for (size_t i = 0; i < n; i++) {
+			out[i] = p->buf[p->rd++ & MASK];
+		}
+		return true;
+	}
 	p->avg_x16 += (int32_t)fill - (p->avg_x16 >> AVG_SHIFT);
 	int32_t avg = p->avg_x16 >> AVG_SHIFT;
 	// Between pushes and pulls the fill swings by about a block above the target; outside that, slip one sample
@@ -106,4 +112,14 @@ bool pcm_slip_pull(pcm_slip_t *p, int16_t *out, size_t n)
 		p->avg_x16 += 1 << AVG_SHIFT;
 	}
 	return true;
+}
+
+bool pcm_slip_pull(pcm_slip_t *p, int16_t *out, size_t n)
+{
+	return pull(p, out, n, true);
+}
+
+bool pcm_slip_pull_steady(pcm_slip_t *p, int16_t *out, size_t n)
+{
+	return pull(p, out, n, false);
 }
