@@ -120,6 +120,25 @@ static __attribute__((noinline)) void fill(const radio_view_t *v, uint32_t now, 
 		put(i->badge, sizeof i->badge, b);
 	}
 	detail(v, i->detail, sizeof i->detail);
+#if CONFIG_DMR
+	// Idle on a digital channel: the last call heard, as Home's activity line (who, where it went, how long ago)
+	if (!rx && !tx && v->ch.mode == RADIO_MODE_DMR) {
+		const radio_dmr_view_t *dm = &v->dmr;
+		i->flags |= BT01_RF_LASTS;
+		if (dm->last_ms != 0u) {
+			const radio_dmr_call_t *c = &dm->last;
+			sbuf_t sb;
+			i->flags |= BT01_RF_LAST;
+			i->caller_id = c->group ? c->dst : BT01_RF_LAST_PRIV | (c->to_us ? 1u : 0u);
+			i->rssi_dbm = (int8_t)bt01_rf_age_code((now - dm->last_ms) / 1000u);
+			sb_init(&sb, i->caller, sizeof i->caller);
+			if (c->src_name[0] != '\0')
+				sb_str(&sb, c->src_name);
+			else if (!ui_sb_gw_caller(&sb, c->src))
+				sb_u32(&sb, c->src, 1);
+		}
+	}
+#endif
 	(void)now;
 	if (!rx)
 		return;

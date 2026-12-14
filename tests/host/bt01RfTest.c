@@ -326,10 +326,39 @@ static void requests(void)
 	CHECK(!bt01_rf_request(&l, rq, 23, 23, &a1, &a2));
 }
 
+// The last call's age in a byte (BT01_RF_LAST): each unit's ends, as Home writes them
+static void last_age(void)
+{
+	static const struct {
+		uint32_t s;
+		uint8_t v;
+		char unit;
+	} t[] = {
+		{0, 0, 's'}, {59, 59, 's'}, {60, 1, 'm'}, {3599, 59, 'm'}, {3600, 1, 'h'}, {86399, 23, 'h'},
+		{86400, 1, 'd'}, {114u * 86400u, 114, 'd'}, {400u * 86400u, 114, 'd'},
+	};
+	for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+		char unit = 0;
+		CHECK(bt01_rf_age(bt01_rf_age_code(t[k].s), &unit) == t[k].v && unit == t[k].unit);
+	}
+	bt01_rf_info_t in, out;
+	uint8_t f[BT01_RF_INFO_LEN];
+	memset(&in, 0, sizeof in);
+	in.flags = BT01_RF_LAST | BT01_RF_LASTS;
+	in.caller_id = BT01_RF_LAST_PRIV | 1u;
+	in.rssi_dbm = (int8_t)bt01_rf_age_code(150);	// 2m, past 127: rides the signed byte whole
+	bt01_rf_info_frame(&in, f);
+	CHECK(bt01_rf_info_parse(f, BT01_RF_INFO_LEN, &out));
+	char unit = 0;
+	CHECK(out.flags == in.flags && out.caller_id == in.caller_id);
+	CHECK(bt01_rf_age((uint8_t)out.rssi_dbm, &unit) == 2u && unit == 'm');
+}
+
 int main(void)
 {
 	requests();
 	round_trip();
+	last_age();
 	not_a_frame();
 	full_names();
 	zone_names();
