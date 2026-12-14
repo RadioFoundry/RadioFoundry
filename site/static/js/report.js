@@ -9,6 +9,7 @@ import * as diag from "./diag.js";
 import { h, t, num, ROOT, button, download, stopBars } from "./flasher/dom.js";
 import { zip } from "./flasher/zip.js";
 import { reportBody, sendProblemReport, contactOk, practiceFetch } from "./problemreport.js";
+import { rememberId } from "./privacydata.js";
 
 // The Sentry browser bundle, loaded only when the site has a reporting address
 const SENTRY_JS = "https://browser.sentry-cdn.com/10.75.3/bundle.min.js";
@@ -249,6 +250,8 @@ export function reportDialog() {
 			const body = reportBody(meta, { message: text.value, contact: email.value, result: meta.result || "failed" });
 			const r = await sendProblemReport({ api: backend.api, body, files: picked(), ...(backend.practice?.() ? { fetchFn: practiceFetch } : {}) });
 			diag.note("problem report sent", { id: r.id, files: r.sent.length, refused: r.refused.map((x) => x.why) });
+			// for the privacy page (support/privacy.html); a practice run's id is no UUID and isn't kept
+			rememberId({ id: r.id, kind: "report", task: meta.task, radio: meta.radio_name });
 			result.replaceChildren(h("div", { class: "notice ok" }, h("p", {}, t("report.sent_backend", { id: r.id })),
 				r.refused.length ? h("ul", {}, r.refused.map((x) => h("li", {}, t("report.file_refused", { name: x.name, why: t(`report.refused.${x.why}`) })))) : null));
 		} catch (e) {

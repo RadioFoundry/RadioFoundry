@@ -223,6 +223,22 @@ and the events don't. Both requests carry `adapter`, and the PATCH carries `trai
 | `adapter` | `{vid, pid, chip, product}` of the USB device in use (`adapter.js`). `chip` from the vendor id: `FTDI` (0403, and 2100 for RT Systems cables), `CH340` (1a86), `CP210x` (10c4), `PL2303` (067b), `AIOC` (1209:7388), `radio USB` (the radio's own port), `DFU bootloader`, else `other`. `product` only from WebUSB. Never a serial number |
 | `trail` | The newest 200 breadcrumbs (`diag.trail()`, scrubbed, 300 characters each), the oldest dropped to keep the keepalive request under 64 KB |
 
+### Privacy requests
+
+The flash log and problem reports are deleted or asked about on the Privacy Requests page (`/support/privacy.html`,
+`static/js/privacy.js`). The data and requests live in `privacydata.js`, which has no DOM; the API base is
+`static/js/api.js`, shared with the flasher.
+
+| Part | What |
+|---|---|
+| Use ID | When a use ends, `flashFinished()` shows its flash log id under the step (`useIdLine()`), with a link to the page. Nothing with reporting off or in a simulation |
+| Remembered IDs | `localStorage` `rfoundry.privacy.ids`: `{id, kind: "use"\|"report", task, radio, date}`, newest first, 20 at most. A use's id when the use ends, a report's when Report a Problem sent it (a practice id is not a UUID and isn't kept). Storage errors are ignored |
+| Delete | `POST /v1/privacy/erase` with `{ids, my_ip}`: the remembered IDs the user leaves checked, the IDs typed (use and report IDs) and, if ticked, everything from the current IP address. 50 IDs a request. The answer's counts (`flashes`, `reports`, `samples`, `builds`) are shown in one sentence; the deleted IDs leave the list |
+| Ask | `POST /v1/privacy/requests` with `{kind: "copy"\|"object"\|"other", message, reply_to}`. A copy needs an email address. The maintainers answer by hand |
+
+A 422 shows the API's `detail`, a 429 asks the user to wait, and a network failure says the page couldn't reach the
+server.
+
 ### Breadcrumbs
 
 `diag.note()` lines record what the page decided, built in `trail.js` (names, sizes, hashes and reasons; never bytes):
