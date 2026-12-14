@@ -35,7 +35,10 @@ def test_line_noise_no_mode_change(radio):
             link.s.close()
     v = radio.view(["hotspot"])
     assert v.get("hostlink") == "idle", v
-    assert int(v["hostlink.noise_bytes"]) > int(before["hostlink.noise_bytes"]), v
+    # Counted as noise either way: a UART port's probe counts the bytes (noise_bytes); on a USB port a lone 0xE0 opens
+    # a hotspot trial that takes the bytes after it and ends unanswered (noise)
+    count = lambda x: int(x["hostlink.noise_bytes"]) + int(x.get("hostlink.noise", 0))
+    assert count(v) > count(before), v
 
 
 @pytest.mark.feature("hotspot")
