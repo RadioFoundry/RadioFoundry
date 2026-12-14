@@ -514,11 +514,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		}
 		break;
 #if CONFIG_SFR
-	case UI_SET_SFR_RX:		// the radio core clamps (dual-path RX only with CONFIG_SFR_DUALPATH_RX)
+	case UI_SET_SFR_RX:		// the radio core clamps (dual-path RX only with CONFIG_SFR)
 		rs.sfr_rx = (uint8_t)(v16 > 2 ? 0 : v16);
 		break;
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:		// off, 5, 10, 15 or 30 min (radio_cwid.h)
 		rs.sfr_cwid = (uint8_t)(v16 >= RADIO_CWID_CODES ? 0 : v16);
 		break;

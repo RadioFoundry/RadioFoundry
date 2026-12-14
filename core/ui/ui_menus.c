@@ -6799,14 +6799,14 @@ static const tr_id_t n_netlink[] = { TRN(SET_VALUE_USB_ADDR_BY_DMR_ID, "By DMR I
 #endif
 #if CONFIG_SFR
 static const int16_t v_sfrrx[] = { 0, 1,	// dmr_sfr_rx_t
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 				   2,
 #endif
 };
 static const tr_id_t n_sfrrx[] = { TRN(SFR_VALUE_REPEATER, "Repeater"), TRN(SET_VALUE_SFR_RX_FIRST_COPY, "First copy"),
 	TRN(SET_VALUE_SFR_RX_DUAL_PATH, "Dual-path RX") };
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 static const int16_t v_sfrcwid[] = { 0, 1, 2, 3, 4 };	// radio_cwid_interval_ms codes
 static const tr_id_t n_sfrcwid[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_5_MIN, "5 min"), TRN(VALUE_10_MIN, "10 min"),
 	TRN(VALUE_15_MIN, "15 min"), TRN(VALUE_30_MIN, "30 min") };
@@ -6929,7 +6929,7 @@ static const set_item_t s_talk[] = {
 	LIST(TRN(SET_LABEL_SFR_RECEIVE, "SFR receive"), "single frequency repeater both copies dual-path rx",
 		UI_SET_SFR_RX, v_sfrrx, n_sfrrx),
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	LIST(TRN(SET_LABEL_SFR_CW_ID, "SFR CW ID"), "single frequency repeater morse callsign identify",
 		UI_SET_SFR_CWID, v_sfrcwid, n_sfrcwid),
 #endif

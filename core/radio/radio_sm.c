@@ -66,7 +66,7 @@
 #if CONFIG_HOTSPOT
 #include "radio/radio_hotspot.h"	// the CW ID handover
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 static void cw_cancel(radio_sm_t *sm);
 #endif
 #if CONFIG_DMR_IP_GATEWAY
@@ -1048,7 +1048,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
 	end_reception(sm, now_ms);
@@ -2267,7 +2267,7 @@ static bool sfr_rpt_wait(radio_sm_t *sm)
 	return tx_check(sm) != TXDENY_NONE;
 }
 
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 #define SFR_RPT_RESUMING(sm)	((sm)->cw_sfr)	// back from its CW ID: the same role, its counters carry on
 #else
 #define SFR_RPT_RESUMING(sm)	false
@@ -2308,7 +2308,7 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 		radio_sfr_stop();	// the board refused the keying: no repeater that can't send
 		return false;
 	}
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (!sm->cw_sfr) {
 		memset(&sm->cwid, 0, sizeof(sm->cwid));	// a new role (not back from its ID): the first ID after its first
 	}						// transmission
@@ -7613,7 +7613,7 @@ static void hotspot_follow_power(radio_sm_t *sm)
 
 #if RADIO_SM_CW
 // --- CW IDs: the hotspot's (SEND_CWID, docs/spec/mmdvm-protocol.md 2.11; the hotspot is idle, mmdvm.c accepts it only
-// then) and the standalone SFR repeater's (CONFIG_SFR_CWID, docs/spec/sfr.md 4, CW ID). The DMR keying is released, the
+// then) and the standalone SFR repeater's (CONFIG_SFR, docs/spec/sfr.md 4, CW ID). The DMR keying is released, the
 // board goes to FM and keys a carrier on the TX frequency, the board's TX tone is keyed in Morse (core/radio/morse.c)
 // at the settings' speed, then FM is left: set_mode(DMR) sets up the modem again (gotcha 8.13), the receiver goes
 // back to the RX frequency and the hotspot's keying is armed again, or the repeater role starts again ---
@@ -7636,7 +7636,7 @@ static void cw_key(radio_sm_t *sm, bool down)
 static void cw_ended(radio_sm_t *sm, bool sent, uint32_t ms)
 {
 	(void)ms;
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (sm->cw_sfr) {
 		if (sent) {
 			sm->view.dmr.sfr_cwid_sent++;
@@ -7664,7 +7664,7 @@ static void cw_restore(radio_sm_t *sm)
 	sm->cw_key = false;
 	sm->board_mode = RADIO_MODE_DMR;
 	board.radio->set_mode(RADIO_MODE_DMR);
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (sm->cw_sfr) {
 		board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
 		dmr_begin(sm);		// the role again (sfr_rpt still set; cw_sfr keeps the ID schedule), or the call
@@ -7742,7 +7742,7 @@ static void cw_start(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 // The SFR repeater's ID, idle and due (sfr_rpt_tick): the runner lets go of the modem, sfr_rpt stays set (PTT stays
 // refused, the poll leaves the state alone) and the callsign is keyed on the channel's frequency
 static void cw_start_sfr(radio_sm_t *sm, uint32_t now_ms)
@@ -7813,7 +7813,7 @@ static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 		return;		// the air interface bench has the modem
 	}
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	cw_cancel(sm);
 #endif
 	scan_stop(sm, false, now_ms);
@@ -7911,7 +7911,7 @@ static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->air_bench || sm->hotspot || sm->ptt || sm->view.state == RS_TX || keyed) {
 		return;
 	}
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	cw_cancel(sm);
 #endif
 	scan_stop(sm, false, now_ms);
@@ -8346,13 +8346,13 @@ static void clamp_settings(radio_settings_t *s)
 	if (s->roam_survey > 2) {
 		s->roam_survey = 1;
 	}
-	// 0 repeat only, 1 both (first arrival), 2 both (dual-path RX, CONFIG_SFR_DUALPATH_RX; else first arrival)
+	// 0 repeat only, 1 both (first arrival), 2 both (dual-path RX, CONFIG_SFR; else first arrival)
 	if (s->sfr_rx > 2) {
 		s->sfr_rx = 0;
-	} else if (s->sfr_rx == 2 && !CONFIG_SFR_DUALPATH_RX) {
+	} else if (s->sfr_rx == 2 && !CONFIG_SFR) {
 		s->sfr_rx = 1;
 	}
-	if (s->sfr_cwid > 4 || !CONFIG_SFR_CWID) {
+	if (s->sfr_cwid > 4 || !CONFIG_SFR) {
 		s->sfr_cwid = 0;
 	}
 }
@@ -10648,7 +10648,7 @@ static void sfr_rpt_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_sfr_view_t v;
 
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (sm->cw_phase != 0) {
 		return;		// the ID is being keyed (cw_service); the role starts again after it
 	}
@@ -10661,7 +10661,7 @@ static void sfr_rpt_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 	radio_sfr_poll(now_ms);
 	radio_sfr_get_view(&v);
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (radio_cwid_due(&sm->cwid, radio_cwid_interval_ms(sm->set.sfr_cwid), v.keyed || v.inbound_busy, now_ms)) {
 		cw_start_sfr(sm, now_ms);
 		return;

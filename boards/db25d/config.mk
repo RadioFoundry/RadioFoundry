@@ -18,7 +18,7 @@ CONFIG_NET_USRP ?= n
 # The split-duplex roles need a continuous base-station outbound that the per-burst TX path doesn't have: the core
 # would refuse the role, so the 1.8 KB of RAM stays free
 CONFIG_HOTSPOT_SPLIT ?= n
-# The single frequency repeater (CONFIG_SFR, with SFR_DUALPATH_RX and SFR_CWID) follows the default: RX and TX switch
+# The single frequency repeater (CONFIG_SFR, with dual-path RX and the CW ID) follows the default: RX and TX switch
 # every slot on the per-burst retune, with the RF TX interrupt's lead and the TX off timed for it (hardware-db25d.md
 # 4.5), checked on the SDR bench
 # With DMR: the platform's linker script with the codec window at the top of SRAM and the modem SRAM table window
