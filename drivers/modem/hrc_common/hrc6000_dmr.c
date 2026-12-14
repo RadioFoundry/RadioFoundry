@@ -1493,6 +1493,12 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
 		// reception an LC: then it is the last call's (modem-hrc6000.md 5.2), at F and at A alike
 		bool counted = e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok;
+#ifdef BOARD_DMR_COLD_ACQ
+		b->cold_probe_emb = e->tr_probe_raw && ts == e->lock_ts &&
+				    (uint32_t)(e->tick - e->tr_probe_tick) < 48u;
+		if (b->cold_probe_emb && e->cfg.repeater && (ts == 1 || ts == 2))
+			b->emb_valid = hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x30, b->emb, sizeof(b->emb));
+#endif
 		// The receive tap (HR_C5000) gives the slot's own embedded LC first; page 2 below serves chips without one
 		// and a superframe whose tap LC was lost, so its rules hold for both chips
 		if (tr_emb_take(e, s->voice_index, b->lc)) {
@@ -1857,6 +1863,10 @@ static void tr_end(hrc6000_dmr_t *e)
 	if (e->tr_active) {
 		e->dev->chip->rx_decode(e->dev, false);
 		e->tr_active = false;
+#ifdef BOARD_DMR_COLD_ACQ
+		e->tr_probe_raw = false;
+		e->tr_probe_baseline = false;
+#endif
 	}
 }
 
@@ -1864,7 +1874,7 @@ static void tr_end(hrc6000_dmr_t *e)
 // starts the decoder again and restarts the search window. What the port holds when the decoder starts is the last
 // burst of an earlier call: it is no burst of this one, or it would lock a slot and end the call once it never changes
 // late: a late entry report, a call already in its voice: no longer only the phase of a header heard before it
-static void tr_begin(hrc6000_dmr_t *e, bool late)
+static void tr_begin(hrc6000_dmr_t *e, bool late, bool probe)
 {
 	if (e->dev->chip->rx_voice_read == NULL || e->tx_state != TXS_IDLE) {
 		return;
@@ -1893,7 +1903,16 @@ static void tr_begin(hrc6000_dmr_t *e, bool late)
 	e->tr_emb_ok = false;
 	e->tr_named = false;	// p2_count_ok stays: it belongs to the reception (capture_if_fresh), not to this read
 	e->tr_cont_tick = e->tick - 3u;	// no continuation read yet: no later read is two ticks after this
-	if (!e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
+#ifdef BOARD_DMR_COLD_ACQ
+	e->tr_probe_done = true;
+	e->tr_probe_baseline = probe;
+	e->tr_probe_raw = probe;
+	e->tr_probe_tick = e->tick;
+#else
+	(void)probe;
+#endif
+	// For the probe, the first successful scheduled read seeds the stale-port baseline.
+	if (!probe && !e->dev->chip->rx_voice_read(e->dev, e->tr_last)) {
 		memset(e->tr_last, 0, sizeof(e->tr_last));
 	}
 	e->st.tr_calls++;
@@ -2011,6 +2030,12 @@ static void tr_tick(hrc6000_dmr_t *e)
 	nb.len = DMR_VOICE_BYTES;
 	int good = e->tr_port_ok ? frames_good(e->tr_port) : -1;
 	memcpy(nb.payload, e->tr_port, DMR_VOICE_BYTES);
+#ifdef BOARD_DMR_COLD_ACQ
+	if (e->tr_probe_baseline && good >= 0) {
+		memcpy(e->tr_last, nb.payload, sizeof(e->tr_last));
+		e->tr_probe_baseline = false;
+	}
+#endif
 	bool fresh = good >= 0 && memcmp(nb.payload, e->tr_last, sizeof(e->tr_last)) != 0;
 	if (good >= 0) {
 		memcpy(e->tr_last, nb.payload, sizeof(e->tr_last));
@@ -2204,6 +2229,14 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 	if (idle && (tc_ctl & CTL_RX) != 0 && (tc_prev & CTL_RX) != 0 && cach_on_air(e)) {
 		track_tc(e);
 	}
+#ifdef BOARD_DMR_COLD_ACQ
+	// After stable slot timing, give a silent repeater acquisition one scheduled voice-port search.
+	if (!e->tr_probe_done && !e->tr_active && e->tx_state == TXS_IDLE &&
+	    e->dev->chip->rx_voice_read != NULL && e->cfg.repeater && e->lock_ts > 0 &&
+	    e->tick >= 48u && e->phase_ts[0] > 0 && e->phase_ts[1] > 0 && e->tc_agree > TC_STABLE) {
+		tr_begin(e, false, true);
+	}
+#endif
 	uint8_t ph = (uint8_t)(e->tick & 1u);
 	if (idle && (ctl_ended & CTL_RX) != 0) {
 		cc_tick_follow(e, ph);
@@ -2298,7 +2331,7 @@ static void sys_service(hrc6000_dmr_t *e, uint32_t t, bool at_tick)
 #endif
 		// A call's header, late entry or information report: its voice is read at the ticks from now on
 		if ((flags & (INT_RX_DATA | INT_RX_INFO | INT_LATE_ENTRY)) != 0) {
-			tr_begin(e, (flags & INT_LATE_ENTRY) != 0);
+			tr_begin(e, (flags & INT_LATE_ENTRY) != 0, false);
 		}
 		if ((flags & INT_REJECTED) != 0 && e->tx_state != TXS_IDLE && e->tx_access != DMR_ACCESS_IMPOLITE
 		    && !e->tx_abort_req) {
@@ -2400,6 +2433,11 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	txq_flush(e);
 	e->tick = 0;
+#ifdef BOARD_DMR_COLD_ACQ
+	e->tr_probe_done = false;
+	e->tr_probe_baseline = false;
+	e->tr_probe_raw = false;
+#endif
 	e->timing = false;
 	e->pa_on = false;
 	e->rmo_seen = false;
@@ -2723,7 +2761,12 @@ void hrc6000_dmr_rx_restart(hrc6000_dmr_t *e)
 void hrc6000_dmr_rx_lock_slot(hrc6000_dmr_t *e, int8_t ts)
 {
 	lock(e);
-	e->lock_ts = ts > 0 && ts <= 2 ? ts : 0;
+	int8_t next = ts > 0 && ts <= 2 ? ts : 0;
+#ifdef BOARD_DMR_COLD_ACQ
+	if (next != e->lock_ts)
+		e->tr_probe_raw = false;
+#endif
+	e->lock_ts = next;
 	unlock(e);
 }
 
