@@ -1138,6 +1138,16 @@ static void test_copy(void)
 	hrc6000_air_isr_sys(AIR);
 	CHECK(AIR->st.halves == halves);
 
+	// A transmission on the copy's session: own timing while it sends, then back on the copy with the passive timing a
+	// session opens on. Left in own timing, the copy's samples come garbled until the channel is entered again
+	air_tx_chunk_t c = chunk(0x11, 144, 0);
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	CHECK(last_write(4, 0x40) == 0xE3);
+	hrc6000_air_tx_abort(AIR);
+	hrc6000_air_poll(AIR);
+	CHECK(!hrc6000_air_tx_active(AIR) && AIR->copy && last_write(4, 0x10) == 0x80);
+	CHECK(last_write(4, 0x40) == 0xC3);
+
 	// The board's mode entry rewrote the chip: the copy set up again, and a gap
 	nx = 0;
 	resets = smg.resets;

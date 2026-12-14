@@ -358,6 +358,9 @@ static void copy_on(hrc6000_air_t *a)
 		a->saved_81 = m;
 	}
 	w(a, R_SLOT_CTL, CTL_NONE);
+	// The passive timing a session opens on: a transmission's own timing (tx_begin) left on garbles the copy's samples
+	// until the channel is entered again (modem-hrc6000.md 10.6)
+	w(a, R_L2_CTL, L2_PASSIVE);
 	w(a, R_FM_AUDIO, 0x00);		// rule 1 (hal_air.h) before the mode changes: FM receive never to the line out
 	w(a, R_FM_TX, 0x00);
 	w(a, R_FM_FILT, FILT_COPY);
