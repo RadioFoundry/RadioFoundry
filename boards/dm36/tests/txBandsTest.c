@@ -20,7 +20,7 @@ _Static_assert(PIN_LCD_RESET == 0x42 && PIN_LCD_RD == 0x46 && PIN_KEY_ROW0 == 0x
 static bool rx_ext_on;
 const board_t board = {
 	.bands = bands, .band_count = sizeof bands / sizeof bands[0],
-	.rx_ext_count = 3, .rx_ext_on = &rx_ext_on,
+	.rx_ext_count = BANDS_RX_EXT_COUNT, .rx_ext_on = &rx_ext_on,
 };
 // Transmit only inside the two rated bands (hardware-dm36.md 8), edges included; never in the receive-only bands
 static bool rated(uint32_t hz)
@@ -47,6 +47,10 @@ int main(void)
 		assert(board_in_band(146520000, true) && board_in_band(446000000, true));
 		assert(!board_in_band(121500000, true) && !board_in_band(98000000, true));
 		assert(!board_in_band(0, true) && !board_in_band(UINT32_MAX, true));
+		// Receive: the air and broadcast bands always, the receive-only ranges only while turned on, never the gap
+		assert(board_in_band(121500000, false) && board_in_band(98000000, false));
+		assert(board_in_band(50000000, false) == (ext != 0) && board_in_band(200000000, false) == (ext != 0));
+		assert(board_in_band(600000000, false) == (ext != 0) && !board_in_band(700000000, false));
 		for (long i = 0; i < fuzz_iters(10000); i++) {
 			uint32_t hz = fuzz_next(&f);
 			assert(board_in_band(hz, true) == rated(hz));

@@ -872,4 +872,15 @@ after RF on. Fixed by switching the FD6818 straight between RX and TX per burst 
 
 ## Receive past the rated bands
 
-16-65, 174-400 and 470-740 MHz: the FD6818 band table. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Not measured on the radio.
+16-65, 174-400, 470-580 and 761-880 MHz. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2).
+
+| Range | Basis |
+|---|---|
+| 16-65, 174-400, 470-580 MHz | The synthesizer's lower half. This radio writes no band word (5.2), so the chip picks its own divider. The bench unit locks to 585.0 MHz; the 5 MHz margin is for temperature and other units. |
+| 581-760 MHz | Not listed: the synthesizer never locks from 585.5 to 738 MHz on the bench unit. |
+| 761-880 MHz | The synthesizer's upper half (VCO divided by 2), which locks from 738.5 MHz. The top is the last frequency that reaches 12 dB SINAD. |
+
+Measured on the bench unit, cabled, FM 12 dB SINAD (in band, 430.2875 MHz: -123 dBm): -122 at 180 MHz, -114 to -116 at
+220-300, -122 at 350, -108.5 at 580, -70.5 at 761, -59.5 at 790, -50 to -54 at 820-880. Past 761 MHz only strong nearby
+signals are heard. The receiver's gain word (0x13) reads 0x03DF in every band; full gain (0x03FF) changes nothing
+from 180 to 851 MHz, so this radio keeps one word. 16-65 MHz is not measured.
