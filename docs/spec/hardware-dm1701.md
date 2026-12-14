@@ -1613,7 +1613,7 @@ records are in `open-firmware-cps.md`.
 | RTC | LSE 32.768 kHz, 24 h format; keeps time while the MCU has power (no separate backup battery confirmed, unverified) |
 | LEDs | PE0 green, PE1 red, active high |
 | Backup SRAM | unused |
-| Watchdog | RadioFoundry starts the IWDG and feeds it from the idle task (`CONFIG_WATCHDOG`, [watchdog.md](watchdog.md)) |
+| Watchdog | RadioFoundry starts the IWDG and feeds it from the idle task ([watchdog.md](watchdog.md)) |
 
 ### 14.1 Geehy APM32F407 in place of the STM32F405
 

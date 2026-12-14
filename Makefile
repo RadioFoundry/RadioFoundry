@@ -204,11 +204,6 @@ endif
 ifneq ($(CONFIG_TASK_STACKS),y)
 APP_SRC := $(filter-out core/app/task_stack.c,$(APP_SRC))
 endif
-# The idle task's watchdog feed (core/app is always globbed): only with its switch, which also turns on the idle hook in
-# the platforms' FreeRTOSConfig.h
-ifneq ($(CONFIG_WATCHDOG),y)
-APP_SRC := $(filter-out core/app/watchdog.c,$(APP_SRC))
-endif
 # Single files of core/dmr, whose other files belong to other features
 ifeq ($(CONFIG_DMR_PRIVACY),y)
 APP_SRC += core/dmr/dmrPrivacy.c

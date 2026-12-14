@@ -178,8 +178,6 @@
  "feature.CRASH_SCREEN.help": "崩溃日志的屏幕：Settings > Advanced > Crash log、记录摘要和 Clear（需要 CRASH_LOG）。关闭时调试链路仍可显示记录",
  "feature.CRASH_REPORT.title": "经 DMR 的崩溃报告",
  "feature.CRASH_REPORT.help": "崩溃报告：把崩溃日志的记录打包（76–124 字节），作为一条 UDP 数据报经 DMR 分组数据发往电台频率中的联系人，可从崩溃日志屏幕或重启后发送（关闭 / 询问 / 自动；docs/spec/crash-log.md 5）（需要 CRASH_SCREEN 和 DMR）",
- "feature.WATCHDOG.title": "硬件看门狗",
- "feature.WATCHDOG.help": "硬件看门狗：在 main() 中启动，由空闲任务喂狗，因此几秒钟的挂起或系统饥饿会复位芯片（STM32F4 上的 IWDG，HR_C7000 上 SoC 的看门狗；docs/spec/watchdog.md）。配合调试链路还有台架测试（命令 0x1D）。关闭时没有看门狗，与以前一样。不依赖其他功能",
  "feature.FAULT_TRACE.title": "主机 UART 上的故障跟踪",
  "feature.FAULT_TRACE.help": "故障跟踪：CPU 故障时在主机 UART 上打印寄存器，三行分帧、间隔一秒，然后重启（core/crash/crash_trace.c，tools/rfoundry_fault_trace.py；docs/spec/crash-log.md 2.3）。仅用于主机口是 UART、故障处理程序可轮询驱动的电台：HR_C7000 系列（STM32 电台的 config.mk 将其关闭：只有 USB）。关闭时直接记录并重启。不依赖其他功能",
  "feature.AM_RX.title": "航空波段 AM 接收（108-137 MHz）",

@@ -412,7 +412,6 @@ switch = "CRASH_REPORT"
 spec = "docs/spec/crash-log.md"
 
 [feature.watchdog]
-switch = "WATCHDOG"
 spec = "docs/spec/watchdog.md"
 
 [feature.support_info]

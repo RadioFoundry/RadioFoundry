@@ -108,7 +108,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x1A` | STUB | operation u8 + arguments (3.18); `CONFIG_STUB_ENTRY` builds on a supported SoC, else status 4 | region info, progress, or a reason (3.18) |
 | `0x1B` | CRASH | operation u8 + arguments (3.19); `CONFIG_CRASH_LOG` builds, else status 4 | none (3.19) |
 | `0x1C` | CODEPLUG | operation u8 + arguments (3.20); `CONFIG_CPS_FAST` builds, else status 4 | layout, block sums, an LZ4 stream, or a reason (3.20) |
-| `0x1D` | WATCHDOG | operation u8 + arguments (3.21); `CONFIG_WATCHDOG` builds, else status 4 | none (3.21) |
+| `0x1D` | WATCHDOG | operation u8 + arguments (3.21); status 4 only from an older build without the watchdog | none (3.21) |
 | `0x1E` | RX2 | operation u8 + arguments (3.22) | flags, or the second SoC's reply (3.22) |
 | `0x1F` | IDDB | DMR ID u32 (3.23); `CONFIG_DMR` builds, else status 4 | format u8, records u32, found u8, text (3.23) |
 | `0x20` | CHIP_REG | chip u8, page u8, register u8 [+ value u32 or length u8]; or chip `0xFF`, address u32 [+ value u32]; or chip `0xFE`, operation u8 + arguments (3.24) | the register's value u32, or its bytes; for chip `0xFE`, the value read back or a pin's state (3.24) |
@@ -792,7 +792,7 @@ test can check the capture. Built without the switch, every operation answers `D
 | Op | Name | Arguments | Effect |
 |---|---|---|---|
 | 0 | CLEAR | none | the record kept from before this start is forgotten (the store too) |
-| 1 | TEST | kind u8, token u32 | after the reply, about 100 ms later: kind 1 runs a trap instruction (a CPU exception: CM4 UsageFault escalated to HardFault, CK803 breakpoint vector 7), kind 2 fails an assertion, kind 3 spins in the host link's task with interrupts on until the hang check fires ([crash-log.md](crash-log.md) 1.1, about three quarters of the watchdog's timeout), kind 4 makes that task wait for good until the stall check fires (1.1.1, 60 s, the link silent until then); kinds 3 and 4 answer status 4 without `CONFIG_WATCHDOG`. The radio keeps the record and restarts |
+| 1 | TEST | kind u8, token u32 | after the reply, about 100 ms later: kind 1 runs a trap instruction (a CPU exception: CM4 UsageFault escalated to HardFault, CK803 breakpoint vector 7), kind 2 fails an assertion, kind 3 spins in the host link's task with interrupts on until the hang check fires ([crash-log.md](crash-log.md) 1.1, about three quarters of the watchdog's timeout), kind 4 makes that task wait for good until the stall check fires (1.1.1, 60 s, the link silent until then); an older build without the watchdog answers status 4 to kinds 3 and 4. The radio keeps the record and restarts |
 
 The token is `'CRSH'` (`0x48535243`, little endian in the payload); another value, or a transmitting radio, is answered
 refused (7). The test is dropped if PTT went down between the reply and the crash. The record shows in view section 21
@@ -823,8 +823,8 @@ written, 3 no staging area, 4 staging full, 5 staging busy, 6 out of order, 7 CR
 
 ### 3.21 WATCHDOG
 
-The hardware watchdog's bench tests (`CONFIG_WATCHDOG`, [watchdog.md](watchdog.md) 6). Every test ends in a watchdog
-reset. Built without the switch, every operation answers `DL_ST_UNAVAILABLE`.
+The hardware watchdog's bench tests ([watchdog.md](watchdog.md) 6). Every test ends in a watchdog
+reset. A build from before the watchdog was always on, built without it, answers `DL_ST_UNAVAILABLE` to every operation.
 
 | Op | Name | Arguments | Effect |
 |---|---|---|---|
@@ -1174,7 +1174,7 @@ With watch seconds (5 or more; 0 or absent is off), the radio restarts if no val
 that long, and the crash record says why ([crash-log.md](crash-log.md) 1.1.2). The time counts from the end of
 the last request's command, so a slow one (a flash write) never trips the watch. Requests over the air (7) don't
 count: the hold and the watch follow the cable only. On = 0, or a hold without a watch, stops it. A build
-without `CONFIG_WATCHDOG` and `CONFIG_CRASH_LOG` answers unavailable to a watch.
+without `CONFIG_CRASH_LOG` answers unavailable to a watch.
 
 ## 4. Safety
 
