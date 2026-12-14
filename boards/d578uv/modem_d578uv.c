@@ -27,9 +27,11 @@
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
 // NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare. A YSF DN frame goes deeper:
-// its voice starts the baseband's PCM path from this task (sct_dmr.c pcm_setup and pcm_switch), 1720 bytes at worst,
-// so 518 words, 16 bytes to spare
+// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare. With YSF the check finds a
+// deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
+// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1720 bytes at worst. This board plays the
+// frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 518 words, 16 bytes to
+// spare
 #if CONFIG_YSF
 #define MODEM_TASK_STACK	518
 #elif CONFIG_AIR

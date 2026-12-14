@@ -16,6 +16,3 @@ BOARD_UNSUPPORTED += NAND_STORAGE # 16 MiB SPI NOR data flash
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# one speaker, in the radio
 BOARD_NOT_WRITTEN += VOX # the board has no microphone level hook
 BOARD_NOT_WRITTEN += AUDIO_PROBE # the board has no audio tap hook
-# Left out of tools/ci.sh's maximal configuration: Chinese and its glyphs (about 27 KB). With every other language
-# and YSF the maximal image doesn't fit the app region; the maximal builds of the radios with room still carry Chinese
-MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS

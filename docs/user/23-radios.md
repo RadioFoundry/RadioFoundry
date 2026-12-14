@@ -886,7 +886,8 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 - P25 ([P25 channels](07-channels-zones-vfo.md#p25-channels)) receives and transmits voice: the DMR chip passes
   the microphone and speaker samples to the processor, which runs P25's voice codec. P25 trunking is left out: it
   doesn't fit the memory.
-- YSF ([YSF channels](07-channels-zones-vfo.md#ysf-channels)) is built in, on the same soft modem as P25 and NXDN.
+- YSF ([YSF channels](07-channels-zones-vfo.md#ysf-channels)) is built in and uses the same path as NXDN, with the
+  DMR chip playing and encoding the speech. It hasn't been tested on this radio yet.
 
 ## AnyTone AT-D578UV (AT32)
 
