@@ -44,7 +44,8 @@ through shows that call's caller and talkgroup, never those of a call on the oth
 
 **PTT** sends to, in this order:
 
-1. The talkgroup or person with the focus in a list, once (one-shot).
+1. The talkgroup or person with the focus in a list, once (one-shot). Focusing the channel's default in the
+   picker also takes priority over a reply.
 2. The reply target, while the reply window runs.
 3. A talk target chosen for now.
 4. The channel's talk target from the codeplug. A channel without one talks to the first talkgroup of its RX group

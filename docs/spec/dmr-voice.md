@@ -54,6 +54,7 @@ PTT sends to, in order:
    by the UI as the focus moves). PTT talks to it once; after the call the radio follows it (plays its calls and
    sends to it on PTT) for the reply window, then goes back to the channel's target. A channel change, Reply cancel,
    a new manual target, or the focus moving to the talk target itself end it (`dmr.one_shot`, `dmr.focus_id`).
+   The focused row takes precedence even when it names the configured target and a reply would go elsewhere.
 1. the reply target while the reply window runs: after a call we played, its talkgroup (group call) or its caller
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
