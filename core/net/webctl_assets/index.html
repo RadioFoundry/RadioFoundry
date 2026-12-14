@@ -33,7 +33,8 @@ svg .k:focus-visible,svg .k.dn{filter:brightness(1.7) drop-shadow(0 0 4px var(--
 button{font:inherit;color:inherit;background:var(--b);border:1px solid var(--l);border-radius:8px;min-height:42px;min-width:52px;
 padding:6px 12px;cursor:pointer}button:hover{border-color:var(--a)}button:disabled{opacity:.4}
 button.dn,[aria-pressed=true]{background:var(--a);color:#fff}#ptt{min-height:64px;font-size:18px;font-weight:650;background:var(--c)}
-#ptt.dn{background:var(--r)}#vol{flex:1;accent-color:var(--a)}#note{color:var(--y);margin:0}
+#ptt.dn{background:var(--r)}#mic{min-height:48px;background:linear-gradient(90deg,color-mix(in srgb,var(--r) 65%,transparent) var(--lvl,0%),var(--c) var(--lvl,0%))}
+#mic.dn{border-color:var(--r)}#mgl{display:flex;gap:8px;align-items:center;flex:1}#mg{flex:1;accent-color:var(--a)}#vol{flex:1;accent-color:var(--a)}#note{color:var(--y);margin:0}
 kbd{font:12px ui-monospace,monospace;padding:0 5px;border:1px solid var(--l);border-bottom-width:2px;border-radius:4px;margin-right:3px}
 td{padding:0 12px 0 0;font-size:13px;overflow-wrap:anywhere}
 </style>
@@ -44,7 +45,8 @@ td{padding:0 12px 0 0;font-size:13px;overflow-wrap:anywhere}
 <div class=mt><span>Signal</span><div><i id=sg></i></div><span id=sgt></span></div>
 <div class=mt id=bm hidden><span>Battery</span><div><i id=bt></i></div><span id=btt></span></div></div>
 <button id=ptt hidden>Hold to talk</button>
-<div class=row><button id=ls hidden aria-pressed=false>Listen</button><input id=vol type=range max=2 step=.05 value=1 aria-label=Volume hidden></div>
+<button id=mic hidden>Hold to talk with this computer's microphone</button>
+<div class=row><button id=ls hidden aria-pressed=false>Listen</button><input id=vol type=range max=2 step=.05 value=1 aria-label=Volume hidden><label id=mgl hidden>Mic <input id=mg type=range min=1 max=10 step=.1 value=3 aria-label='Microphone gain'></label></div>
 <div id=keys></div><p id=note></p><div id=help></div>
 <details><summary>All status</summary><table id=t></table></details></div></main>
 <script>
@@ -55,6 +57,8 @@ const KB = {ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left', 'fn_left']
 	Enter: ['green', 'menu'], Escape: ['red', 'back'], Backspace: ['back', 'red'], m: ['menu', 'green'], v: ['vfo_mr'],
 	a: ['ab'], '*': ['star', 'mic_star'], '#': ['hash', 'mic_hash'], ' ': ['ptt']}, KNOB = {'[': -1, PageUp: -1, ']': 1, PageDown: 1};
 for (let d = 0; d < 10; d++) KB[d] = [d + '', 'mic_' + d];
+const micText = $('mic').textContent;
+let mgain, mic, mctx, keyed, held, mbuf = new Int16Array(160), mfill = 0, mph = 0, msum = 0, mcnt = 0, mpeak = 0;
 let ws, hi, names = {}, bits = {}, ctl, scr, shown = -1, busy, ptt = -1, pt, au, gn, next = 0, poll, txAt, live, img, cv, raf;
 const down = new Set(), els = {};
 
@@ -87,7 +91,7 @@ function release(b) {
 	if (b === ptt) clearInterval(pt);
 }
 
-const releaseAll = () => down.forEach(release);
+const releaseAll = () => { down.forEach(release); micKey(false); };
 
 // e works the key b while held, by pointer or by Enter / Space when focused; dn and up replace pressing the key
 function bind(e, b, name, dn = () => press(b), up = () => release(b)) {
@@ -182,7 +186,7 @@ async function panel() {
 		nofocus(b);
 		b.onclick = () => step(v);
 	}
-	document.querySelectorAll('#side button').forEach(b => b.disabled = !ctl && b.id !== 'ls');
+	document.querySelectorAll('#side button').forEach(b => b.id !== 'mic' && (b.disabled = !ctl && b.id !== 'ls'));
 	if (!ctl) return $('note').textContent = 'View only: the keys work from the computer the radio is plugged into.';
 	// The keyboard keys: in each key's aria-keyshortcuts, and listed beside the panel (one per radio key)
 	const help = $('help'), seen = {}, item = (ks, what) => {
@@ -230,6 +234,8 @@ function show(j) {
 	$('name').textContent = j.radio;
 	document.title = j.radio + ' · OpenDigitalRadio';
 	txAt = st === 'tx' ? txAt || Date.now() : 0;
+	// The radio takes a moment to key: speech before it is on the air is lost, so the button says when to talk
+	if (keyed) $('mic').textContent = st === 'tx' ? 'ON AIR: talk now' : 'Keying: wait for ON AIR';
 	$('bd').className = st === 'idle' ? '' : st;
 	$('bd').textContent = ({idle: 'Idle', rx: 'Receiving', tx: 'Transmitting', tx_denied: 'TX denied'})[st] +
 		(txAt ? ' ' + Math.round((Date.now() - txAt) / 1000) + ' s' : '');
@@ -321,6 +327,86 @@ $('ls').onclick = () => {
 };
 $('vol').oninput = () => gn.gain.value = $('vol').value;
 
+// The computer's microphone (the radio's own stays out of it): held button, 300-3000 Hz, a fixed gain, 8 kHz PCM16 in 20 ms
+// 'T' frames while the radio is keyed (m1 / m0). Browsers give the microphone to localhost and https pages only
+async function micOpen() {
+	if (mic) return true;
+	try {
+		// The browser's own processing stays off (automatic gain lifts the room between words; echo cancelling and noise
+		// suppression make a voice hollow). The level is a fixed gain, like a radio's own microphone: any adaptive stage
+		// (gate, compressor, limiter) made the level go in and out. Behind a 300-3000 Hz band, a fixed gain (the slider) and
+		// the ceiling in micFrames. Measured against a hand microphone, a close cardioid mic needed no pre-emphasis or shelf
+		mic = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+		mctx = new AudioContext();
+		mctx.resume();
+		const n = mctx.createScriptProcessor(512, 1, 1), f = (t, o) => new BiquadFilterNode(mctx, Object.assign({type: t}, o));
+		n.onaudioprocess = micFrames;
+		[mctx.createMediaStreamSource(mic), f('highpass', {frequency: 300}), f('highpass', {frequency: 300}), f('lowpass', {frequency: 3000}), f('lowpass', {frequency: 3000}),
+			mgain = new GainNode(mctx, {gain: $('mg').value}), n, mctx.destination].reduce((a, b) => a.connect(b));
+		return true;
+	} catch (e) {
+		mic = 0;
+		$('note').textContent = 'Microphone: ' + (e.message || e.name);
+		return false;
+	}
+}
+
+function micFrames(ev) {
+	const x = ev.inputBuffer.getChannelData(0), r = mctx.sampleRate / 8000;
+	if (!keyed) return mfill = mph = msum = mcnt = mpeak = 0;
+	for (let i = 0; i < x.length; i++) {
+		msum += x[i]; mcnt++;
+		if (++mph < r) continue;
+		mph -= r;
+		// A ceiling in front of the radio's own: a full-scale sample is the board's largest deviation (about 7 kHz where
+		// it was measured), so 0.36 is about 2.5 kHz, what a 12.5 kHz channel takes. A soft knee from 0.30 keeps ordinary
+		// speech undistorted
+		let v = msum / mcnt;
+		const m = Math.abs(v);
+		if (m > .3) v = Math.sign(v) * (.3 + .06 * Math.tanh((m - .3) / .06));
+		msum = mcnt = 0;
+		mpeak = Math.max(mpeak * .995, Math.abs(v));
+		mbuf[mfill++] = v * 32767;
+		if (mfill === 160) {
+			const f = new Uint8Array(322);
+			f.set([84, 0]);
+			f.set(new Uint8Array(mbuf.buffer), 2);
+			ws && ws.readyState === 1 && ws.send(f);
+			mfill = 0;
+		}
+	}
+	$('mic').style.setProperty('--lvl', Math.round(mpeak * 100) + '%');
+}
+
+function micKey(on) {
+	if (!!on === !!keyed) return;
+	keyed = on;
+	mfill = 0;
+	if (on) $('mic').textContent = 'Keying: wait for ON AIR';
+	if (on && mctx) mctx.resume();	// a context the browser held back starts on this press
+	send(on ? 'm1' : 'm0');
+	$('mic').classList.toggle('dn', on);
+	if (!on) {
+		$('mic').style.removeProperty('--lvl');
+		$('mic').textContent = micText;
+	}
+}
+
+{
+	const b = $('mic'), up = () => { held = 0; micKey(false); };
+	nofocus(b);
+	b.onpointerdown = async ev => {
+		ev.preventDefault();
+		b.setPointerCapture(ev.pointerId);
+		held = 1;
+		if (!await micOpen()) return;
+		if (held && ctl) micKey(true);	// the first press only asks for the microphone: hold again to talk
+		else if (!held) $('note').textContent = 'Microphone ready: hold the button to talk.';
+	};
+	b.onpointerup = b.onpointercancel = up;
+}
+$('mg').oninput = () => mgain && (mgain.gain.value = $('mg').value);
+
 const status = () => fetch('/status').then(r => r.json()).then(show).catch(() => 0);
 
 function connect() {
@@ -338,6 +424,9 @@ function connect() {
 		$('st').textContent = ctl ? 'Connected' : 'View only';
 		document.body.className = 'on';
 		$('ls').hidden = !j.audio;
+		$('mic').hidden = $('mgl').hidden = !(j.mic && j.control);
+		$('mic').disabled = !(window.isSecureContext && navigator.mediaDevices);
+		$('mic').title = $('mic').disabled ? 'The microphone works on localhost or https pages only' : '';
 		if (au) send('a1');
 		if (live = !!j.screen) {
 			const [w, h, , , , vw, vh] = j.screen;
@@ -348,6 +437,7 @@ function connect() {
 		if (first) panel();
 	};
 	ws.onclose = () => {
+		keyed = 0;
 		releaseAll();
 		live = 0;
 		$('st').textContent = hi ? 'Reconnecting' : 'Status only';
