@@ -149,6 +149,16 @@ GPIO index used by RadioFoundry: `0–31` A, `32–63` B, `64–95` C, `96–127
 - Open: none for the link itself. The host link is USART6 on PA11/PA12 at
   MUX8, also 115200.
 
+### Optional HF6853 baseband patch (P25/NXDN)
+
+Stock DMR is handled entirely by the HF6853. A user-supplied patched HF6853
+image adds a calibration-mode symbol tap/feeder for the RadioFoundry P25/NXDN
+stacks over the same USART3 link. The vendor image
+(`FM100B_V1.2.0.24_20251010.bin`, SHA-256 `e4b679d3…`) is a dependency the user
+downloads from Radtel and is not redistributed. See
+[rt4d-hf6853-patch.md](rt4d-hf6853-patch.md) and
+`boards/rt4d/hf6853/README.md`.
+
 ## Open items
 
 1. ~~**LCD controller and init sequence**~~ — resolved: UC1701/ST7565-class,
