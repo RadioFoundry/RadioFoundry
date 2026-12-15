@@ -483,6 +483,13 @@ LC, which page 2 doesn't always get ([modem-hrc6000.md](modem-hrc6000.md) 5.2). 
 burst's EMB decoded with the channel's color code, and the LC put together each superframe was the read slot's call's
 while page 2 held the other slot's.
 
+### 4.9.2 DMR late entry at power-on
+
+MD-380 firmware with DMR enabled arms a receive probe at startup.
+When both DMR timeslots are already carrying voice and
+the selected slot has no fresh voice header, the probe can recover the
+call's embedded link control (LC) from raw voice bursts.
+
 ### 4.10 Codec and audio routing
 
 DMR receive audio plays with the LINEOUT values below (on air, 2026-10-19: our test, not authoritative). This section
