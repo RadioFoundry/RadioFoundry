@@ -28,11 +28,13 @@
 #ifndef DB25D_DMR_RF_MODE
 #define DB25D_DMR_RF_MODE	0x034C9860u
 #endif
-// The main chip's AF DAC gain in DMR (0x48 bits 3:0): the modem's input level, whatever the speaker volume. The stock
-// digital set's value is 4. make DB25D_DMR_AF_GAIN=N replaces it
+// The main chip's AF DAC gain in DMR (0x48 bits 3:0): the modem's input level, whatever the speaker volume. 8 makes up
+// the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it), and
+// received from -2500 to +2500 Hz off. make DB25D_DMR_AF_GAIN=N replaces it
 #ifndef DB25D_DMR_AF_GAIN
-#define DB25D_DMR_AF_GAIN	4u
+#define DB25D_DMR_AF_GAIN	8
 #endif
+_Static_assert(DB25D_DMR_AF_GAIN >= 0 && DB25D_DMR_AF_GAIN <= 15, "DB25D_DMR_AF_GAIN is 0x48 bits 3:0 (0-15)");
 
 static hrc7000_t *modem;
 
@@ -42,15 +44,24 @@ static hrc7000_t *modem;
 static const hrc_rfburst_board_t rf_board = { .on = db25d_burst_on, .off = db25d_burst_off };
 #endif
 
+#if CONFIG_AIR
+// The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -573, 1664, -6427, 27833, -7438, 1919, -463, -130 };
+const hal_baseband_t db25d_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
+#endif
+
 static const hrc_dmr_board_t dmr_board = {
 #if DB25D_DMR_TX
 	.burst = &rf_board, .tx_end = db25d_dmr_tx_end,
 #endif
+#if CONFIG_AIR
+	.copy = &db25d_copy,
+#endif
 };
 
 // The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM audio path
-// isn't used on this board (the main chip's audio goes by its own route, 3.3), so it stays off. The modem's line out
-// reaches the speaker amplifier with PTC18 low (radio_db25d.c speaker_pins())
+// is off for it: FM plays there only while APRS listens, and radio_db25d.c speaker_pins() turns it back on after the
+// beep. The modem's line out reaches the speaker amplifier with PTC18 low (radio_db25d.c speaker_pins())
 static void speaker_pcm(bool on)
 {
 	// beep.c repeats the call every block: rewriting AUDIO_CONTROL 50 times a second made its tones scratchy
