@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "audio_bridge.h"
 
 #define RT4D_BB_START	0x68u
 #define RT4D_BB_END	0x10u
@@ -40,6 +41,9 @@ bool rt4d_baseband_last_reply(uint8_t *cmd, const uint8_t **payload, uint16_t *l
 
 // One 36-byte symbol record queued by the 5F5F tap parser, or false when none is ready.
 bool rt4d_baseband_rx_pop(uint8_t out[RT4D_TAP_BYTES]);
+
+// One 80-byte 8 kSa/s G.711 mu-law record queued from a 5F5F D1 08 audio frame.
+bool rt4d_baseband_audio_pop(uint8_t out[RT4D_AUDIO_SAMPLES]);
 
 // The frame's checksum: big-endian 16-bit words summed with carries folded, then inverted. The caller leaves bytes 4
 // and 5 at 0xFF while building

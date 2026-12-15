@@ -71,3 +71,11 @@ rt4dHf6853MockTest: $(RT4D_MOCK_DIR)/test_hf6853_mock.py $(RT4D_MOCK_DIR)/hf6853
 
 run-boards:: rt4dHf6853MockTest
 	python3 $(RT4D_MOCK_DIR)/test_hf6853_mock.py
+
+# HF6853 G.711 mu-law audio bridge helpers and D1 08/B5 opt 7 payloads
+TESTS   += rt4dAudioBridgeTest
+rt4dAudioBridgeTest: $(HERE)audioBridgeTest.c $(HERE)../audio_bridge.c $(HERE)../audio_bridge.h $(HERE)../baseband_rt4d.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dAudioBridgeTest
+	./rt4dAudioBridgeTest

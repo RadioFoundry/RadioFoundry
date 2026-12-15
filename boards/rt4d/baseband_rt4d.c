@@ -4,6 +4,7 @@
 // and the PB1 power order. Interoperability facts; the implementation is original.
 #include <string.h>
 #include "baseband_rt4d.h"
+#include "audio_bridge.h"
 #if !defined(RT4D_HOST_TEST)
 #include "pins.h"
 #include "platform.h"
@@ -156,6 +157,10 @@ static volatile uint32_t pt_last_ms;
 #define TAP_FRAMES	4u
 static uint8_t tap_frames[TAP_FRAMES][RT4D_TAP_BYTES];
 static volatile uint8_t tap_head, tap_tail, tap_count;
+// Audio capture queue (10 ms / 80 mu-law bytes per D1 08 frame; 40 ms total).
+#define AUDIO_FRAMES	4u
+static uint8_t audio_frames[AUDIO_FRAMES][RT4D_AUDIO_SAMPLES];
+static volatile uint8_t audio_head, audio_tail, audio_count;
 
 void USART3_IRQHandler(void)
 {
@@ -188,6 +193,7 @@ void rt4d_baseband_init(void)
 	rx_len = 0u;
 	replies = 0u;
 	tap_head = tap_tail = tap_count = 0u;
+	audio_head = audio_tail = audio_count = 0u;
 }
 
 static bool take_frame(void)
@@ -205,12 +211,20 @@ static bool take_frame(void)
 		if (n > RT4D_BB_MAX_PAYLOAD || rx_len < total) {
 			return false;
 		}
-		if (rx_frame[4u + n] == 0x55u && rx_frame[5u + n] == 0xAAu && n >= 2u &&
-		    rx_frame[4] == 0xD1u && rx_frame[5] == 0x06u) {
-			if (tap_count < TAP_FRAMES) {
-				memcpy(tap_frames[tap_head], rx_frame + 6u, RT4D_TAP_BYTES);
-				tap_head = (uint8_t)((tap_head + 1u) % TAP_FRAMES);
-				tap_count++;
+		if (rx_frame[4u + n] == 0x55u && rx_frame[5u + n] == 0xAAu && n >= 2u && rx_frame[4] == 0xD1u) {
+			if (rx_frame[5] == 0x06u && n == 2u + RT4D_TAP_BYTES) {
+				if (tap_count < TAP_FRAMES) {
+					memcpy(tap_frames[tap_head], rx_frame + 6u, RT4D_TAP_BYTES);
+					tap_head = (uint8_t)((tap_head + 1u) % TAP_FRAMES);
+					tap_count++;
+				}
+			} else {
+				uint8_t audio[RT4D_AUDIO_SAMPLES];
+				if (rt4d_audio_tap_payload(rx_frame + 4u, n, audio) && audio_count < AUDIO_FRAMES) {
+					memcpy(audio_frames[audio_head], audio, RT4D_AUDIO_SAMPLES);
+					audio_head = (uint8_t)((audio_head + 1u) % AUDIO_FRAMES);
+					audio_count++;
+				}
 			}
 		}
 		rx_len = 0u;
@@ -278,6 +292,17 @@ bool rt4d_baseband_rx_pop(uint8_t out[RT4D_TAP_BYTES])
 	memcpy(out, tap_frames[tap_tail], RT4D_TAP_BYTES);
 	tap_tail = (uint8_t)((tap_tail + 1u) % TAP_FRAMES);
 	tap_count--;
+	return true;
+}
+
+bool rt4d_baseband_audio_pop(uint8_t out[RT4D_AUDIO_SAMPLES])
+{
+	if (audio_count == 0u) {
+		return false;
+	}
+	memcpy(out, audio_frames[audio_tail], RT4D_AUDIO_SAMPLES);
+	audio_tail = (uint8_t)((audio_tail + 1u) % AUDIO_FRAMES);
+	audio_count--;
 	return true;
 }
 
@@ -390,6 +415,11 @@ bool rt4d_baseband_last_reply(uint8_t *cmd, const uint8_t **payload, uint16_t *l
 	return false;
 }
 bool rt4d_baseband_rx_pop(uint8_t out[RT4D_TAP_BYTES])
+{
+	(void)out;
+	return false;
+}
+bool rt4d_baseband_audio_pop(uint8_t out[RT4D_AUDIO_SAMPLES])
 {
 	(void)out;
 	return false;
