@@ -29,9 +29,12 @@ patched hooks execute at the usual +4 offset).
 
 | Piece | Compact offset | Link address | Size | Hook / role |
 |---|---:|---:|---:|---|
-| RX symbol cave | `0xC8A50` | `0xD8A4C` | 684 B | Hooked at state-machine entry `0x42FB0` (original `ldrsh r3,[r8]`) |
-| TX 4FSK cave | `0xC8D00` | `0xD8CFC` | 320 B | Hooked at `0x4071C` (modulator scaling entry) |
-| UART 0xB5 feeder | `0xC8E40` | `0xD8E3C` | 544 B | Hooked at B5 dispatcher `0x24054` |
+| RX symbol cave | `0xC8A50` | `0xD8A4C` | 900 B | Hooked at state-machine entry `0x42FB0` (original `ldrsh r3,[r8]`) |
+| TX 4FSK cave | `0xCB600` | `0xDB5FC` | 320 B | Hooked at `0x4071C` (modulator scaling entry) |
+| UART 0xB5 feeder | `0xCB800` | `0xDB7FC` | 544 B | Hooked at B5 dispatcher `0x24054` |
+
+The RX cave grew for symbol-timing recovery; TX and feeder moved from the old
+`0xC8D00`/`0xC8E40` slots into the large zero-padding run (`0xCB5A1..0xCC632`).
 
 ### RX cave: `5F 5F` symbol stream
 
@@ -49,8 +52,11 @@ block of the 24 kSa/s ring (`0x419858`, write pointer `0x41a93a`) into:
 - The cave reads from the ring write pointer (newest complete block), not the
   stock DMR read pointer, so it stays aligned to the 3 × 240-sample ring-writer
   blocks.
-- Symbol timing/phase recovery is still required for arbitrary clock phase;
-  see the validation notes below.
+- Symbol-timing recovery: 4800 sym/s scans all 5 half-sample phases per block
+  using a squared-magnitude metric. 2400 sym/s acquires with a full 10-phase
+  scan, then tracks the previous phase ±1 per block. Tracking state is packed
+  in `TX_SYM_STATE+0x98`: bit 8 = acquired, bits 16..23 = previous phase; B5
+  opt 6 rewrites that word and clears the tracker on enable/disable.
 
 ### TX / feeder caves: `B5` options
 
@@ -80,7 +86,7 @@ path.
 Expected patched flashable application image:
 
 - `build/rt4d/hf6853/hf6853_patch.bin`, 1,527,808 bytes
-- SHA-256 `099526a534fda852c2f4967dc060cbb4c1c4fd2e9dc9d00454fd3f61d7465e76`
+- SHA-256 `d5c2cd8f43409f9b8572db7b9d35d48b5b9ab10ff70a74b0fb2f25a966489207`
 
 ## Validation and hardware status
 
@@ -89,17 +95,20 @@ Expected patched flashable application image:
     (18/18 voice frames), NXDN 9600 1760/1760 (16/16), native NXDN 4800
     1184/1184 (16/16), all `disc` rc=0 with 0 FEC errors.
   - RX symbol cave emits 23 frames; the earlier symbol-92 discontinuity was
-    removed by using the ring write pointer. Steady 4800 sym/s frames match
-    136–140/144 synthetic random symbols (residual errors are threshold
-    imbalance/filter warm-up plus emulator staging gaps). 2400 sym/s frames
-    (72 symbols, zeroed tail) are structurally correct; half-symbol phase shift
-    gives 68–72/72 matches, exposing the need for symbol-timing recovery.
+    removed by using the ring write pointer. With timing tracking, steady
+    4800 sym/s frames match 136–140/144 synthetic random symbols (sum
+    2896/3024) and 2400 sym/s frames match 56–72/72 unshifted (sum 1465/1512)
+    and 67–72/72 with a half-symbol input shift (sum 1478/1512, previously
+    1424/1512 with a 47/72 outlier). Residual errors are concentrated at the
+    first few symbols of a block (filter/block-boundary warm-up and threshold
+    imbalance); the tracking cave was validated in the emulator.
 - **Hardware:**
   - An early combined cave image was flashed on a physical RT-4D with the stock
     Windows OEM DMR Upgrade Tool (CRC matched); the radio boots and operates
     normally as DMR on 145.500 MHz and is detected by a DM-32UV.
-  - The latest RX read-pointer/timing-fix image (`099526a5…`) is
-    emulator-validated and awaiting the next approved bench flash.
+  - The timing-recovery image (`d5c2cd8f…`) is emulator-validated and awaiting
+    the next approved bench flash. The prior `099526a5…` image was also
+    emulator-validated.
 
 ## Related RT-4D code
 

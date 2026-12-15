@@ -32,7 +32,10 @@ patches three hooks and caves, and re-interleaves it with CRC-16/CMS block tags:
 
 - Output: `build/rt4d/hf6853/hf6853_patch.bin` (1,527,808 bytes)
 - Expected output SHA-256:
-  `099526a534fda852c2f4967dc060cbb4c1c4fd2e9dc9d00454fd3f61d7465e76`
+  `d5c2cd8f43409f9b8572db7b9d35d48b5b9ab10ff70a74b0fb2f25a966489207`
+- Caves: RX 900 B at `0xC8A50` (app compact offset), TX 320 B at `0xCB600`,
+  UART feeder 544 B at `0xCB800`; the TX/feeder caves moved to the large
+  application zero-padding run to make room for RX timing recovery.
 
 The builder fails if the input or output hash differs from these tested values.
 

@@ -10,10 +10,17 @@
    5F 5F 00 26 D1 06 <36 packed dibits> 55 AA frame:
      4800 sym/s: 144 symbols, stride 5, 36 bytes
      2400 sym/s:  72 symbols, stride 10, first 18 bytes valid (tail zeroed)
-   Samples are linearly interpolated at half-sample offset (filter group delay). */
+   Samples are linearly interpolated at half-sample offset (filter group delay).
+   Symbol-timing recovery:
+     4800 sym/s scans all 5 half-sample phases on every block (reliable with
+     the squared-magnitude metric).
+     2400 sym/s acquires with a full 10-phase scan, then tracks last phase
+     +/-1 phase per block. Tracking state lives in TX_SYM_STATE+0x98:
+     bit 8 = acquired, bits 16..23 = previous phase. B5 opt 6 rewrites +0x98,
+     so enabling/disabling the stream clears the tracker. */
 _start:
     push    {r0-r12, lr}
-    sub     sp, sp, #16             /* [sp]=stride, [sp, #4]=symbols, [sp, #8]=recip */
+    sub     sp, sp, #32             /* [sp]=stride, [sp, #4]=symbols, [sp, #8]=recip, [sp,#12]=block, [sp,#16]=start */
 
     ldr     r3, =0x0043f000
     ldr     r0, [r3]
@@ -66,13 +73,76 @@ mode_set:
 blk_low:
     mov     r4, #1440               /* newest complete block starts at 1440 */
 blk_done:
-    add     r4, r4, #1              /* half-sample interp offset */
-    str     r4, [sp, #12]           /* block start + 1 */
+    str     r4, [sp, #12]           /* block start */
+    ldr     r12, [sp]               /* stride */
+
+    /* Phase search with tracking: first block scans all half-sample phases;
+       later blocks search only previous-1..previous+1 (mod stride) so a
+       noisy block cannot jump to a spurious phase. Tracking state is packed in
+       TX_SYM_STATE+0x98: bit 8 = acquired, bits 16..23 = last phase. */
+    ldr     r3, =0x0043f000
+    ldr     r2, [r3, #0x98]
+    cmp     r12, #5
+    beq     phase_full              /* 4800 sym/s: full scan is reliable */
+    tst     r2, #0x100
+    beq     phase_full
+    mov     r4, r2, lsr #16
+    and     r4, r4, #0xff
+    subs    r4, r4, #1
+    addlt   r4, r4, r12
+    mov     r10, #3
+    b       phase_init
+phase_full:
+    mov     r4, #0                  /* phase offset k */
+    mov     r10, r12
+phase_init:
+    mov     r8, #0                  /* best phase */
+    mov     r9, #0                  /* best metric */
+phase_outer:
+    mov     r0, #0                  /* metric */
+    ldr     r1, [sp, #4]            /* symbols */
+    ldr     r2, [sp, #12]
+    add     r2, r2, r4
+phase_inner:
+    add     r3, r6, r2, lsl #1
+    ldrsh   r3, [r3]
+    add     r5, r2, #1
+    cmp     r5, #2160
+    subge   r5, r5, #2160
+    add     r5, r6, r5, lsl #1
+    ldrsh   r5, [r5]
+    add     r3, r3, r5
+    asr     r3, r3, #1
+    asr     r3, r3, #2
+    mla     r0, r3, r3, r0
+    add     r2, r2, r12
+    cmp     r2, #2160
+    subge   r2, r2, #2160
+    subs    r1, r1, #1
+    bne     phase_inner
+    cmp     r0, r9
+    movgt   r9, r0
+    movgt   r8, r4
+    add     r4, r4, #1
+    cmp     r4, r12
+    subge   r4, r4, r12
+    subs    r10, r10, #1
+    bne     phase_outer
+    ldr     r3, =0x0043f000
+    ldr     r2, [r3, #0x98]
+    bic     r2, r2, #0x00ff0000
+    bic     r2, r2, #0x0000ff00
+    orr     r2, r2, #0x100
+    orr     r2, r2, r8, lsl #16
+    str     r2, [r3, #0x98]
+    ldr     r4, [sp, #12]
+    add     r4, r4, r8
+    str     r4, [sp, #16]           /* chosen block index */
 
     /* mean: half-sample interpolation over one block */
     mov     r0, #0
     ldr     r1, [sp, #4]
-    mov     r2, r4
+    ldr     r2, [sp, #16]
     ldr     r12, [sp]
 mean_loop:
     add     r3, r6, r2, lsl #1
@@ -97,7 +167,7 @@ mean_loop:
     /* mean absolute deviation */
     mov     r0, #0
     ldr     r1, [sp, #4]
-    mov     r2, r4
+    ldr     r2, [sp, #16]
     ldr     r12, [sp]
 abs_loop:
     add     r3, r6, r2, lsl #1
@@ -146,7 +216,7 @@ zero_loop:
     cmp     r1, #42
     bne     zero_loop
 
-    ldr     r4, [sp, #12]           /* block start index */
+    ldr     r4, [sp, #16]           /* chosen block index */
     mov     r1, #6
     mov     r2, #0
     mov     r3, #0
@@ -204,7 +274,7 @@ next_sym:
     mov     r0, r7
     bl      free_buffer
 done:
-    add     sp, sp, #16
+    add     sp, sp, #32
     pop     {r0-r12, lr}
     ldrsh   r3, [r8]
     bx      lr

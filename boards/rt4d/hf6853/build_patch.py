@@ -12,9 +12,11 @@ The output is build/rt4d/hf6853/hf6853_patch.bin, a 1,527,808-byte flashable
 application image for the stock OEM DMR Upgrade Tool.
 
 Caves (compact app offsets):
-  RX symbol stream  0xC8A50 (link 0xD8A4C, 684 B)
-  TX 4FSK feeder    0xC8D00 (link 0xD8CFC, 320 B)
-  UART 0xB5 feeder  0xC8E40 (link 0xD8E3C, 544 B)
+  RX symbol stream  0xC8A50 (link 0xD8A4C, up to 1,678 B; currently ~900 B)
+  TX 4FSK cave      0xCB600 (link 0xDB5FC, up to 384 B; currently 320 B)
+  UART 0xB5 feeder  0xCB800 (link 0xDB7FC, up to 640 B; currently 544 B)
+The TX and feeder caves live in the large application zero-padding run
+(0xCB5A1..0xCC632) so the timing-recovery RX cave can grow.
 Hooks (compact app offsets): RX state machine 0x42FB0; TX 0x4071C;
 B5 dispatcher 0x24054.
 
@@ -39,16 +41,16 @@ from hf6853_deinterleave import detect_file_base, deinterleave  # noqa: E402
 from hf6853_reinterleave import reinterleave  # noqa: E402
 
 EXPECTED_INPUT_SHA256 = "e4b679d39c972d07123dad62b6a50830f06bb73f91a4cdafa11ee958ed5cddb4"
-EXPECTED_OUTPUT_SHA256 = "099526a534fda852c2f4967dc060cbb4c1c4fd2e9dc9d00454fd3f61d7465e76"
+EXPECTED_OUTPUT_SHA256 = "d5c2cd8f43409f9b8572db7b9d35d48b5b9ab10ff70a74b0fb2f25a966489207"
 APP_BYTES = 0x175000
 FOOTER_BYTES = 102
 CROSS = os.environ.get("CROSS_COMPILE", "arm-none-eabi-")
 
-RX_VMA, TX_VMA, FD_VMA = 0xD8A4C, 0xD8CFC, 0xD8E3C
+RX_VMA, TX_VMA, FD_VMA = 0xD8A4C, 0xDB5FC, 0xDB7FC
 CAVES = (
-    (0xC8A50, "RX", 0x2B0),
-    (0xC8D00, "TX", 0x140),
-    (0xC8E40, "FEEDER", 0x220),
+    (0xC8A50, "RX", 0x68E),
+    (0xCB600, "TX", 0x180),
+    (0xCB800, "FEEDER", 0x280),
 )
 HOOKS = (
     (0x42FB0, bytes.fromhex("f030d8e1"), "RX state machine"),
