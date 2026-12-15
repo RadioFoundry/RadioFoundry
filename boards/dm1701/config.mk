@@ -4,11 +4,6 @@
 # 0x0800C000 to 0x080BFFFF; the codec runs in place in sectors 10 and 11, which the app never links into
 # (boards/dm1701/memory.ld, docs/spec/codec-dm1701.md). docs/feature-matrix.md has the image's size
 # 160x120 display. The fault trace, the large font and LTO follow the platform (platform/stm32f4/config.mk)
-# Safe area: the lens hides about 5 px left and right (bench, 2026-10-09). Top and bottom are 0: the 5 px there were
-# dead space on the radio (owner, 2026-10-11). Left and right stay 5 until checked on the radio the same way
-CONFIG_DISPLAY_INSET ?= 5
-CONFIG_DISPLAY_INSET_TOP ?= 0
-CONFIG_DISPLAY_INSET_BOTTOM ?= 0
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
