@@ -54,7 +54,7 @@ A discriminator signal is flat (before de-emphasis and the voice filters). Voice
 pass in software; 9600 baud packet and AFSK use the flat signal directly. A timer-triggered ADC samples it at 8-48 kHz
 on a second ADC, so the existing ADC scan stays as it is.
 
-The probe (`CONFIG_AUDIO_PROBE`, [debuglink.md](debuglink.md) 3.14) measures a board's paths on the bench.
+The probe (`CONFIG_BENCH_DIAG`, [debuglink.md](debuglink.md) 3.14) measures a board's paths on the bench.
 
 ### 2.1 Budgets
 
@@ -368,7 +368,7 @@ Effort in working days for one developer who knows the code base, including host
 
 | Phase | Content | Switch | Flash / RAM (STM32F405 build) | Effort |
 |---|---|---|---|---|
-| 0 | the probe and a bench session per board family; done for one HR_C6000 board | `CONFIG_AUDIO_PROBE` (diagnostic) | 6 KB / 2 KB, diagnostic builds only | 1 (bench) |
+| 0 | the probe and a bench session per board family; done for one HR_C6000 board | `CONFIG_BENCH_DIAG` (diagnostic) | 6 KB / 2 KB, diagnostic builds only | 1 (bench) |
 | 1 | audio router (5.1) with the DMR voice and beep consumers moved onto it; each board's audio tap; APRS can build on it | (part of DMR / FM) | 1-2 KB / 0.5 KB | 4-6 |
 | 2 | network audio: USRP on the IP gateway's address, COS and keyup PTT with the watchdogs, the jitter buffer; a USRP reference client (rigctld is already on the radio, [tcp-services.md](tcp-services.md) 6) for tests; HIL test against the SDR bench. **Done** (9.1); the stream sharing it needed is the part of phase 1 that is built | `CONFIG_NET_USRP` (needs `CONFIG_DMR_IP_GATEWAY`) | 4.5 KB / 5.6 KB | 6-8 |
 | 3 | sound card: the composite personalities with UAC1 (descriptors, alternate settings, resampler, adaptive OUT into the jitter buffer), CDC SERIAL_STATE, RTS/DTR PTT with its arming rules, the Kenwood CAT subset and the host link's second side protocol; HIL test with a host audio loopback | `CONFIG_USB_AUDIO` (needs `CONFIG_USB`) | 9-11 KB / 3 KB | 10-14 |
@@ -403,7 +403,7 @@ over USB.
 | audio tap: FM transmit audio from the MCU | `hal/hal_audio_tap.h`; the HR_C6000 board's audio file (PWM) and radio file (`<id>_fm_tx_inject`) under `boards/` | HIL `test_usrp.py` |
 | the probe: registers, PCM levels, HR_C6000 RAM, FM flag watch | `core/debuglink/debuglink_audio_probe.c`, the board's audio and radio files (`CONFIG_AUDIO_PROBE` parts), `hrc6000_ram()`, `tools/rfoundry_debug.py aprobe` | `tests/hil/test_audio_probe.py` |
 
-Running the probe: `tools/rfoundry_debug.py aprobe`, on a board with `CONFIG_AUDIO_PROBE`.
+Running the probe: `tools/rfoundry_debug.py aprobe`, in a `CONFIG_BENCH_DIAG` build.
 
 ### 9.1 USRP on the network (CONFIG_NET_USRP)
 

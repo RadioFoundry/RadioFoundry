@@ -404,6 +404,7 @@ DMR start ends the stream first. A board gives the data memory word of the chip'
 | Release | `pcm_tx(false)`: the board's `codec_rec_end` writes |
 | End | control: `MEMORY_RW` of `pcm_ctl` to 0; DMR: `WORK_MODE` 00 00 00; during a transmission, then `codec_rec_end` |
 | Chip restart | the switch clears: the driver sends Begin again, after `codec_rec` during a transmission |
+| Stall | no microphone block or speaker request for 200 ms (`PCM_STALL_MS`): the driver sends Begin again and counts `pcm_stalls` and a miss (section 11). The third stall in a row is a stream fault: the driver then sends nothing more and leaves the stream to the restart |
 
 In this work mode the codec's outputs carry more than the MCU's speaker blocks. Where those outputs also feed the RF
 chip's modulation, the room's sound went out with a transmission at about three times the normal deviation while the
@@ -532,6 +533,8 @@ the board restarts the chip when they stop.
 | Any packet from the chip (an ack, a field answer) | Ends a silent fault; resets the miss count |
 | The DMR start answered | Ends any fault, a mode fault included |
 | A request unanswered in its time (a mode change, a drain, a field read) | One miss |
+| The PCM stream stalled (section 7.3) | One miss; the third stall in a row is a stream fault |
+| A microphone block or speaker request | Ends a stream fault; other answers don't, so only the stream or a restart ends it |
 | A request the board waited on outside DMR (analog mode, a codec write: `sct_dmr_board_answer`), answered or not | An answer or a miss as above: in analog mode the engine sends nothing |
 | 3 misses in a row (`SCT_HEALTH_MISSES`) | Silent fault |
 | The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll after the start) | Mode fault at once |
@@ -545,7 +548,10 @@ While a fault stands:
 - A DMR key-up is refused: `dmr.tx_error=modem_fault`, `tx_deny=modem_fault`, and the screen says "DMR modem is
   restarting". A data send (`dmr_call_data_tx`) is refused too.
 - The board's modem task restarts the chip (its reset line and the boot, section 2) when `sct_dmr_restart_due`
-  says so: never while transmitting. Restarts back off: at once, then after 1 s, 5 s, and every 30 s after that.
+  says so: never while transmitting, on the PCM stream (`pcm_tx`) included. Restarts back off: at once, then after
+  1 s, 5 s, and every 30 s after that. While the PCM stream is open (P25 or NXDN voice), the first 6 restarts
+  (`SCT_HEALTH_SOON_TRIES`) wait no more than 2 s after the last one (`SCT_HEALTH_SOON_MS`), so the voice comes back
+  sooner. A failed boot keeps the back-off's waits.
 - After the restart the board calls `sct_dmr_restarted`. A transmission begun during the boot is rejected. If the boot
   went through and the engine was started, the engine starts DMR again with its last configuration and slot lock, and
   the fault ends when the chip answers. If the engine was stopped (FM), the boot ends the fault: nothing else would be

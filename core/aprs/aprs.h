@@ -7,7 +7,7 @@
 //
 // CONFIG_APRS is the engine: the settings, the beacon triggers, the view. It sends through two backends, each built
 // by its own switch and working without the other: AX.25 / AFSK on FM with everything packet (CONFIG_APRS_AFSK:
-// messages, KISS, APRS-IS, receive) and position reports over DMR (CONFIG_APRS_DMR).
+// messages, KISS, APRS-IS, receive) and position reports over DMR (with CONFIG_DMR).
 //
 // Nothing is transmitted until the user turns APRS transmit on (or presses "send now"), the callsign is set and the
 // APRS frequency is in an amateur band the radio may transmit in (docs/spec/aprs.md 3).

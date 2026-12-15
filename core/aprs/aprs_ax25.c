@@ -330,7 +330,7 @@ void aprs_ax25_identity(void)
 static bool band_tx(uint32_t hz)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		if (board.bands[i].tx && hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz) {
+		if (board_bands()[i].tx && hz >= board_bands()[i].lo_hz && hz <= board_bands()[i].hi_hz) {
 			return true;
 		}
 	}

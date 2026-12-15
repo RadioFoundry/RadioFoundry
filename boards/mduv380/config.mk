@@ -4,11 +4,6 @@
 # the codec sectors 10 and 11 are never linked into (boards/mduv380/memory.ld, docs/spec/codec-placement.md).
 # 160x128 display, every row visible. The fault trace, the large font and LTO follow the platform
 # (platform/stm32f4/config.mk)
-# Safe area: the TYT housing's edge crowds the top row and the two left columns; unconfirmed on this radio
-# (hardware-mduv380.md 4)
-CONFIG_DISPLAY_INSET ?= 0
-CONFIG_DISPLAY_INSET_TOP ?= 1
-CONFIG_DISPLAY_INSET_LEFT ?= 2
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
@@ -20,10 +15,6 @@ CONFIG_SFR ?= n
 # Rig control over the network (rigctld) is a base station's service; off by default here, where YSF's VW voice and
 # positions took the last of the app region (docs/user/23-radios.md)
 CONFIG_NET_RIGCTL ?= n
-# Stored uncompressed, web control's page and drawing take about 18.5 KB more flash, and with YSF and the soft modem's
-# options the image has less free than that: CONFIG_NET_HTTP_GZIP=n ran 7.2 KB over the app region. So web control
-# goes with the compression: without it the plain status page is built instead
-CONFIG_NET_WEBCTL ?= $(CONFIG_NET_HTTP_GZIP)
 MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by
@@ -31,7 +22,7 @@ MAXIMAL_VARS := LTO=1
 # maximal builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP and the SFR
 # repeater, off by default (above), stay out as well: with every other switch on the image runs 8 KB over the app region
 # with them, and rig control (above) stays out for YSF's VW voice and positions
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP SFR SFR_DUALPATH_RX SFR_CWID NET_RIGCTL
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP SFR NET_RIGCTL
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off

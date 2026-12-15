@@ -186,7 +186,7 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.sfr_rx;
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:
 		radio_get_settings(&rs);
 		return rs.sfr_cwid;
@@ -461,7 +461,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:
 #endif
 #if CONFIG_DUAL_WATCH
@@ -1527,7 +1527,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 		return false;
 	radio_get_view(&ui_svc_view);
 	if (ui_svc_view.vfo) {
-		if (!CONFIG_VFO_DMR || ui_svc_view.hotspot)
+		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
 			return false;
 		radio_req_dmr_target(id, private_call);	// the VFO's own target: kept with its settings, nothing to write
 		return true;
