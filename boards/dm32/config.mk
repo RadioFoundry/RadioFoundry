@@ -52,5 +52,10 @@ endif
 # language and YSF the maximal image doesn't fit the app region; the maximal builds of the radios with room still
 # carry Chinese
 MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+# Test branch only (test/combined-zh): with YSF and the 1,567-glyph Chinese table the default image no longer
+# fits, so this personal test build leaves out SNMP (about 8 KB flash) and the satellite TLE catalog (about
+# 28 KB flash, 1.3 KB RAM) to make room. Not for upstream.
+CONFIG_SNMP ?= n
+CONFIG_SATELLITE_TLE ?= n
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y
