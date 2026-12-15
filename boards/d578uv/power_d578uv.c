@@ -14,9 +14,7 @@
 #include "hal_time.h"
 #include "radio/power_key.h"
 #include "crash/crash.h"
-#if CONFIG_WATCHDOG
 #include "app/watchdog.h"
-#endif
 #if CONFIG_BT01
 #include "bt/bt.h"
 #endif
@@ -72,11 +70,9 @@ static void latch(bool on)
 	bool released = false;
 	uint32_t polls = 0;
 	for (;;) {
-#if CONFIG_WATCHDOG
 		uint32_t now = hal_millis();
 		watchdog_kick(now);		// the idle task never runs here: the hang check counts from this feed
 		watchdog_task_pass(now);	// nor the host link's task: the stall check would restart the radio
-#endif
 		hal_delay_us(STANDBY_POLL_US);
 		if (mcu_pin_read(PIN_POWER_KEY)) {
 			released = true;

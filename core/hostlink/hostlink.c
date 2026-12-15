@@ -46,9 +46,7 @@
 #endif
 #include "debuglink/dlog.h"
 #include "settings/settings.h"
-#if CONFIG_WATCHDOG
 #include "app/watchdog.h"
-#endif
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -778,13 +776,11 @@ uint32_t hostlink_port_drops(void)
 // the CPU nearly full (P25 trunking on a soft modem), the hang check restarted the radio in the middle of one
 static void rest_if_idle_starved(void)
 {
-#if CONFIG_WATCHDOG
 	uint32_t ms = watchdog_rest_ms(hal_millis());
 
 	if (ms != 0) {
 		vTaskDelay(pdMS_TO_TICKS(ms));
 	}
-#endif
 }
 
 static void hostlink_task(void *arg)
@@ -834,9 +830,7 @@ static void hostlink_task(void *arg)
 		uint32_t now = hal_millis();
 		bool exit_now = exit_requested;
 
-#if CONFIG_WATCHDOG
 		watchdog_task_pass(now);	// the stall check (watchdog.h): a pass that never comes back keeps a record
-#endif
 
 		exit_requested = false;
 		(void)exit_now;

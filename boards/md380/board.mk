@@ -22,3 +22,8 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u
 # squelch 5, the least value catching every call plus a margin. The dwell is set by CTCSS (105 ms to catch calls on the
 # scan's first visit; FM needs 30, DMR 40), the DMR probe by DMR simplex (625 ms); the FM probe keeps the default
 MCU_DEFS   += -DSCAN_SETTLE_MS=30 -DRADIO_SCAN_DWELL_MS=120 -DRADIO_SCAN_DMR_PROBE_MS=690
+# Safe area: the case edge crowds the top row and the two left columns (seen on the radio, 2026-10-16); right and
+# bottom are close but usable (hardware-md380.md 7)
+DISPLAY_INSET := 0
+DISPLAY_INSET_TOP := 1
+DISPLAY_INSET_LEFT := 2

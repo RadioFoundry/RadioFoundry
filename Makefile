@@ -44,6 +44,24 @@ $(error say which radio: make BOARD=<board>, one of: $(sort $(patsubst boards/%/
 endif
 else
 include boards/$(BOARD)/board.mk
+# Board values, not feature switches (docs/build-config.md, Board build variables): board.mk sets them where the radio
+# differs, the command line overrides. The display's safe area in pixels, the edges the bezel or lens hides
+# (DISPLAY_INSET sets all four)
+DISPLAY_INSET ?= 0
+DISPLAY_INSET_TOP ?= $(DISPLAY_INSET)
+DISPLAY_INSET_BOTTOM ?= $(DISPLAY_INSET)
+DISPLAY_INSET_LEFT ?= $(DISPLAY_INSET)
+DISPLAY_INSET_RIGHT ?= $(DISPLAY_INSET)
+# The DMR data service's air queue in octets (docs/spec/dmr-data.md 12.6.1): queued packets take their own length plus
+# a 36-octet header. 2048 holds two longest packets (612) with room to spare, a zone's four fragments, or about
+# thirteen 120-octet datagrams
+DMR_AIR_QUEUE_BYTES ?= 2048
+# The gap the data service keeps after our own data transmission before it keys up for another, in ms (0: none;
+# docs/spec/dmr-data.md 12.6). A workaround: receivers lost a packet that came in a new transmission right after
+# ours ended, cause not yet known; packets to the same destination go in one transmission instead, with no gap
+DMR_DATA_TX_GUARD_MS ?= 250
+BOARD_VALUE_DEFS := $(foreach v,DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT \
+	DMR_AIR_QUEUE_BYTES DMR_DATA_TX_GUARD_MS,-D$(v)=$(strip $($(v))))
 # A release variant (config/variants/<name>.mk): a preset that turns features off. Read before the board's defaults,
 # so it wins over them and the command line wins over it. Empty: the full default build (docs/build-config.md)
 VARIANT ?=
@@ -56,6 +74,11 @@ endif
 -include boards/$(BOARD)/config.mk
 # The platform's defaults, after the board's: ?= keeps the first value, so the board's wins
 -include platform/$(PLATFORM)/config.mk
+# The board values' old switch-style names (CONFIG_DISPLAY_INSET_LEFT ...): a board, variant or command line that still
+# sets one stops the build, which would otherwise take the default without a word
+$(foreach v,DISPLAY_INSET DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT DMR_AIR_QUEUE_BYTES \
+	DMR_DATA_TX_GUARD_MS,$(if $(filter-out undefined,$(origin CONFIG_$(v))),$(error CONFIG_$(v) is a board value now: \
+	$(v) in board.mk or on the command line (docs/build-config.md))))
 # What the board or platform lists as unsupported or not written is off by default: the list is enough, no
 # CONFIG_X ?= n beside it (docs/build-config.md). A command-line CONFIG_X=y still builds it
 $(foreach f,$(sort $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN)),$(eval CONFIG_$(f) ?= n))
@@ -146,8 +169,14 @@ endif
 ifeq ($(CONFIG_NXDN),y)
 CORE_DIRS += core/nxdn
 endif
+ifeq ($(CONFIG_YSF),y)
+CORE_DIRS += core/ysf
+endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
+endif
+ifeq ($(CONFIG_IMBE),y)
+CORE_DIRS += core/imbe
 endif
 ifeq ($(CONFIG_POSITION),y)
 CORE_DIRS += core/position
@@ -187,6 +216,11 @@ endif
 ifeq ($(CONFIG_DMR)$(CONFIG_AIR),yn)
 APP_SRC += core/fec/rx_seen.c
 endif
+# The CRC-CCITT DMR, P25, YSF and a modem driver share (TS 102 361-1 B.3.7): in every build, --gc-sections drops it
+# where nothing calls it
+ifneq ($(CONFIG_AIR),y)
+APP_SRC += core/fec/crc16.c
+endif
 # The 2400 bit/s MBE codec (core/mbe is globbed with the MBE core) only with its own switch; its frame's Golay code
 # from core/fec, which is globbed with the air interface only
 ifneq ($(CONFIG_MBE2400),y)
@@ -206,11 +240,6 @@ endif
 # turns on the kernel's trace hooks in the platforms' FreeRTOSConfig.h
 ifneq ($(CONFIG_TASK_STACKS),y)
 APP_SRC := $(filter-out core/app/task_stack.c,$(APP_SRC))
-endif
-# The idle task's watchdog feed (core/app is always globbed): only with its switch, which also turns on the idle hook in
-# the platforms' FreeRTOSConfig.h
-ifneq ($(CONFIG_WATCHDOG),y)
-APP_SRC := $(filter-out core/app/watchdog.c,$(APP_SRC))
 endif
 # Single files of core/dmr, whose other files belong to other features
 ifeq ($(CONFIG_DMR_PRIVACY),y)
@@ -339,7 +368,7 @@ RFOUNDRY_GIT_REPO := $(word 2,$(RFOUNDRY_SOURCE_INFO))
 $(if $(RFOUNDRY_GIT_SOURCE),,$(error tools/build_source.py failed (above)))
 # RFOUNDRY_BOARD_ID: the board's id (boards/<id>), for platform code that names things after the board (the HR_C7000 codec
 # host's profile ids, "<id>-<stock tag>"); core/ never uses it
-DEFS := $(MCU_DEFS) $(FEATURE_DEFS) -DRFOUNDRY_BOARD_ID=\"$(BOARD)\"
+DEFS := $(MCU_DEFS) $(FEATURE_DEFS) $(BOARD_VALUE_DEFS) -DRFOUNDRY_BOARD_ID=\"$(BOARD)\"
 # BOARD_T_NAME (board.mk): board_t .name for boards that build one board_t between them (part_of), so each reports its
 # own name over the debug link; the registry reads it from board.mk (tools/boards.py). No spaces: the flags pass through
 # shell words (make stack-check)
@@ -449,7 +478,7 @@ ifneq ($(filter i18n-failed,$(shell python3 tools/i18n.py --keys $(BUILD)/gen ||
 $(error tools/i18n.py --keys failed (above))
 endif
 # The HTTP status server's static files (core/net/http_assets/*, tools/gen_http_assets.py): a table in the gen
-# directory, gzip compressed with CONFIG_NET_HTTP_GZIP; http.o is rebuilt when it changed
+# directory, gzip compressed; http.o is rebuilt when it changed
 ifeq ($(CONFIG_NET_HTTP),y)
 HTTP_ASSETS := $(sort $(wildcard core/net/http_assets/*))
 # With web control, its front panel page (core/net/webctl_assets) replaces the files of the same name, and the radio's
@@ -458,7 +487,7 @@ ifeq ($(CONFIG_NET_WEBCTL),y)
 WEBCTL_ASSETS := $(sort $(wildcard core/net/webctl_assets/*)) $(shell python3 tools/gen_webctl_assets.py $(BOARD) $(BUILD)/gen/webctl)
 HTTP_ASSETS := $(filter-out $(addprefix core/net/http_assets/,$(notdir $(WEBCTL_ASSETS))),$(HTTP_ASSETS)) $(WEBCTL_ASSETS)
 endif
-$(shell python3 tools/gen_http_assets.py $(if $(filter y,$(CONFIG_NET_HTTP_GZIP)),--gzip) $(BUILD)/gen/http_assets_gen.h \
+$(shell python3 tools/gen_http_assets.py $(BUILD)/gen/http_assets_gen.h \
 	$(HTTP_ASSETS) | grep -q changed && rm -f $(BUILD)/core/net/http.o)
 endif
 endif

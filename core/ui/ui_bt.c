@@ -268,10 +268,10 @@ static void bt_select(uint16_t i, bool hold)
 		break;
 	case R_FORGET_ALL: ui_push(SCR_BT_FORGET_ALL, 0); break;
 	case R_NAME:
-		ui_menus_text(st.name, HAL_BT_NAME_MAX, name_kept);
+		ui_menus_text_ask(st.name, HAL_BT_NAME_MAX, name_kept);
 		break;
 	case R_PIN:
-		ui_menus_text(st.pin, HAL_BT_PIN_MAX, pin_kept);
+		ui_menus_text_ask(st.pin, HAL_BT_PIN_MAX, pin_kept);
 		break;
 	case R_PTT_MODE: set(UI_SET_BT_PTT_TOGGLE, !ui_svc_setting_get(UI_SET_BT_PTT_TOGGLE)); break;
 #if CONFIG_BT01

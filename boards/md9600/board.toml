@@ -21,7 +21,7 @@ codec = "docs/spec/codec-md9600.md"
 
 # One-line summaries for the site and the generated tables; the facts are in docs.hardware
 [hardware]
-unconfirmed = { BT = "whether a Bluetooth module is fitted is not known; the hardware page does not say (docs/spec/hardware-md9600.md)", BT01 = "whether a Bluetooth module is fitted is not known; the hardware page does not say (docs/spec/hardware-md9600.md)", BT01_RF = "whether a Bluetooth module is fitted is not known; the hardware page does not say (docs/spec/hardware-md9600.md)" }
+unconfirmed = { BT = "whether a Bluetooth module is fitted is not known; the hardware page does not say (docs/spec/hardware-md9600.md)", BT01 = "whether a Bluetooth module is fitted is not known; the hardware page does not say (docs/spec/hardware-md9600.md)" }
 bands = "136-174 / 400-480 MHz"
 power = "1-40 W VHF / 1-35 W UHF"
 display = "monochrome, 128 × 64"
