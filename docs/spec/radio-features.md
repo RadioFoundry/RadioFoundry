@@ -37,7 +37,7 @@ quick changes therefore never reads back a value from before its own last change
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
 | `key_beep` | on | `radio_req_beep(BEEP_KEY)` sounds |
-| `talk_permit` | on | DMR: the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
+| `talk_permit` | on | DMR, P25 and NXDN: the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
 | `sig_dmr[3]`, `sig_fm[3]` | default | signaling tones (4.3): where the start of transmission, end of transmission and reception end tones sound, in DMR and in FM: default, off, speaker, on air, speaker + air |
 | `sig_hz[3][10]`, `sig_ms[3][10]` | none | signaling tones: each event's chain of ten steps, a frequency in Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends the chain; no step = the event's standard sound) |
 | `vox` | off | off, on channels whose codeplug entry allows it, on every FM channel (CONFIG_VOX) |
@@ -515,7 +515,7 @@ free.
 |---|---|---|
 | key | 1000 Hz 25 ms | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
 | error | 400 Hz 150 ms | UI errors |
-| TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
+| TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted. P25 and NXDN: the transmitter keys (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
 | TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while DMR transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). The same conditions as the TX permit |
 | TX deny | 300 Hz 400 ms | any TX refusal but a busy channel (3.1), unless Settings > Sound > TX denied tone is off (settings area key 0x0006) |
 | call end | 1200 Hz 50 ms, 900 Hz 70 ms | DMR: a played call ended (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
@@ -721,12 +721,13 @@ Stored in `settings_t.sound_flags` (`SETTINGS_SOUND_HANDSET_SPK`); a record writ
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 
 Short tone sequences at three events, on the speaker, on air or both, set separately for DMR and for FM
-(`core/radio/sigtone.h`, Settings > Sound). Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
+(`core/radio/sigtone.h`, Settings > Sound). The air modes (P25, NXDN) take DMR's row: their start is a digital voice's
+talk permit, as DMR's is. Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
 all (`SIG_MAX_MS`), a pause being a step of 0 Hz: the shape of the rows of a CPS alert tone page.
 
 | Event | Where it fires | Default (the output setting 0) |
 |---|---|---|
-| start (`SIG_EV_BEGIN`) | DMR: the talk permit's place. FM: when the transmitter keys | DMR: the talk permit (`talk_permit`). FM: none |
+| start (`SIG_EV_BEGIN`) | DMR: the talk permit's place. P25, NXDN: when the transmitter keys (on the speaker only). FM: when the transmitter keys | DMR, P25, NXDN: the talk permit (`talk_permit`). FM: none |
 | end (`SIG_EV_END`) | DMR: our transmission is over. FM: PTT released | DMR: none. FM: the roger beep, if `roger_beep` is on |
 | idle (`SIG_EV_IDLE`) | DMR: a call heard ended. FM: the squelch closed after a reception | DMR: the call end beep. FM: none |
 
@@ -768,7 +769,10 @@ silence and not the tone. The guard counts in the tone's length for the tail hol
 three superframes (1080 ms) the over is held for.
 
 On the speaker the start tone follows the board. A board with `CAP_BEEP_NOT_ON_AIR` plays a DMR start tone before
-keying, in the talk permit's hold (`permit_before_key`). A board with `CAP_BEEP_NOT_IN_FM_TX` plays the FM start tone on
+keying, in the talk permit's hold (`permit_before_key`). On these boards P25 and NXDN wait for the speaker and
+queued audio for at least 40 ms and up to `SIG_MAX_MS` + 300 ms. A trunked P25 call starts the tone at the grant.
+Releasing PTT during the tone cancels key-up and returns any grant. During the hold, the VFO rejects TX frequency
+changes and the radio defers reference trim retuning. A board with `CAP_BEEP_NOT_IN_FM_TX` plays the FM start tone on
 the speaker before keying (`fm_start_before_key`): it can't play the speaker while it transmits FM (it gates the codec's
 speaker PCM because the ring playback mixes into the modulator, or it switches the speaker amplifier off). The two flags
 are independent: a radio can play beeps in one mode's transmission and not the other's, and the flag is set whether or
@@ -975,7 +979,8 @@ The hook returns whether the board takes the trim at the next tune. A board that
 one that applies it when it tunes returns true, and the caller (the UI, the debug link) then asks the radio task to
 tune again (`radio_req_retune`, the `RREQ_RETUNE` request). A tune ends a reception in progress, so the radio task tunes
 once the trim has held still `RADIO_RETUNE_SETTLE_MS` (400 ms), not at each step: when idle, after an APRS
-transmission, or at the end of a transmission or the hotspot. Until then the hotspot or a transmission in progress
+transmission, after a P25 or NXDN talk permit before keying (4.3: the tune would end it), or at the end of a
+transmission or the hotspot. Until then the hotspot or a transmission in progress
 keeps the trim it started with on receive. The RF chips' bus stays the radio task's.
 
 The value is a correction to enter by hand: measure the carrier against a reference (a frequency counter, a service
