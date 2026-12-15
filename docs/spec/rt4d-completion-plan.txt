@@ -1,6 +1,6 @@
 RT-4D / HF6853 COMPLETION PLAN
 ==============================
-Last updated: 2026-12-15 (session 2)
+Last updated: 2026-12-15 (session 3)
 Working branch: radio/rt4d-port (fork: KC1WSO/RadioFoundry)
 Companion docs: docs/spec/rt4d-hf6853-patch.md, docs/spec/hardware-rt4d.md
 Secondary repo: RadioFoundry-RT-4D (staging notes and specs)
@@ -74,7 +74,7 @@ TASK LIST (15 work packages)
     Exit: clean branch, reproducible build, CI green, public test tag.
     Next step: prepare Drop 1 tag + tester checklist (bench flash pending).
 
-03. HF6853 RX symbol stream + timing/phase closure         [ 90% ]
+03. HF6853 RX symbol stream + timing/phase closure         [ 95% ]
     Depends: none
     Scope: continuous 24 kSa/s RX tap; 4800 sym/s (144 symbols) and 2400
     sym/s (72 symbols, 18 valid bytes) framing; phase/timing recovery;
@@ -85,11 +85,12 @@ TASK LIST (15 work packages)
     Emulator: 4800 136-140/144 (sum 2896/3024), 2400 unshifted 56-72/72 (sum
     1465/1512), shifted 67-72/72 (sum 1478/1512, previously 1424 with 47/72
     outlier); docs updated.
-    Remaining: add HF6853 V1.2.0.32 as a second patch target from the same cave
-    sources (tool package 260204, input SHA f8f84eaf…; radio testers run
-    AT32 V3.25 + DMR V1.2.0.32), optional reduction of residual block-start
-    symbol errors, and full-engine RX FEC-lock check; hardware validation
-    belongs to Task 05.
+    Added second HF6853 V1.2.0.32 target (tool package 260204, input SHA
+    f8f84eaf…; stock AT32 V3.25 pairing) from same cave sources; profile hash
+    d62b52a3…; emulator boots/acks, RX 4800/2400 and TX loopback 1000/1000
+    validation passed.
+    Remaining: optional reduction of residual block-start symbol errors, and
+    full-engine RX FEC-lock check; hardware validation belongs to Task 05.
     Exit: T1 4800 + 2400 + shifted-phase regressions pass; patch builder
     reproduces final hash; docs updated.
     Next step: carry final image into Task 05 bench cycle.
@@ -292,7 +293,7 @@ TASK LIST (15 work packages)
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 41% (16 tasks; last updated 2026-12-15 session 2, VFO auto-detect added).
+Unweighted average of task percentages: 42% (16 tasks; last updated 2026-12-15 session 3, HF6853 V1.2.0.32 target added).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.

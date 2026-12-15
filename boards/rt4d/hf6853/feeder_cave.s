@@ -17,7 +17,7 @@ _start:
     cmp     r0, #6
     beq     handle_cmd
     /* Stock B5 (opt 0 stop / opt 1 start): restore r1 and resume at 0x34054 */
-    ldr     r1, =0x1302
+    ldr     r1, =HF_B5_START_ARG
     b       stock_b5_resume
 
 handle_cmd:

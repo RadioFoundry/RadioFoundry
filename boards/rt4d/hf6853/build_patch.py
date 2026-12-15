@@ -3,22 +3,25 @@
 """Build a patched HF6853 (BK7252) baseband image for the Radtel RT-4D.
 
 The vendor app image is a user-supplied dependency and is NOT in this tree.
-Download the Radtel RT-4D DMR Upgrade Tool package (V1.2.0.24, 251010) which
-contains FM100B_V1.2.0.24_20251010.bin (1,527,808 bytes), then run:
+Build the patch for the HF6853/DMR version your radio is running:
 
+  V1.2.0.24 (package DMR Upgrade Tool 251010):
+    FM100B_V1.2.0.24_20251010.bin
     python3 boards/rt4d/hf6853/build_patch.py /path/to/FM100B_V1.2.0.24_20251010.bin
 
-The output is build/rt4d/hf6853/hf6853_patch.bin, a 1,527,808-byte flashable
-application image for the stock OEM DMR Upgrade Tool.
+  V1.2.0.32 (package DMR Upgrade Tool 260204; pairs with AT32 V3.25):
+    FM100B_V1.2.0.32_20260130.bin
+    python3 boards/rt4d/hf6853/build_patch.py /path/to/FM100B_V1.2.0.32_20260130.bin
 
-Caves (compact app offsets):
-  RX symbol stream  0xC8A50 (link 0xD8A4C, up to 1,678 B; currently ~900 B)
-  TX 4FSK cave      0xCB600 (link 0xDB5FC, up to 384 B; currently 320 B)
-  UART 0xB5 feeder  0xCB800 (link 0xDB7FC, up to 640 B; currently 544 B)
-The TX and feeder caves live in the large application zero-padding run
-(0xCB5A1..0xCC632) so the timing-recovery RX cave can grow.
-Hooks (compact app offsets): RX state machine 0x42FB0; TX 0x4071C;
-B5 dispatcher 0x24054.
+The input hash selects the version profile. Output is written as
+build/rt4d/hf6853/hf6853_patch_<version>.bin, a 1,527,808-byte flashable
+application image for the stock OEM DMR Upgrade Tool. Never flash a patch
+built for one HF6853 version onto a radio running another version.
+
+Hooks are three 4-byte branch patches at the RX state-machine entry, TX
+modulator loop and stock B5 dispatcher. The RX/TX/feeder caves are assembled
+from the same sources for each profile; only the hook offsets, helper
+addresses, RAM globals and B5 stock-start argument differ per version.
 
 The vendor image is de-interleaved (32 code + 2 CRC-16/CMS bytes per 34-byte
 block), patched, then re-interleaved. No vendor bytes are shipped here.
@@ -40,23 +43,55 @@ sys.path.insert(0, str(HERE))
 from hf6853_deinterleave import detect_file_base, deinterleave  # noqa: E402
 from hf6853_reinterleave import reinterleave  # noqa: E402
 
-EXPECTED_INPUT_SHA256 = "e4b679d39c972d07123dad62b6a50830f06bb73f91a4cdafa11ee958ed5cddb4"
-EXPECTED_OUTPUT_SHA256 = "d5c2cd8f43409f9b8572db7b9d35d48b5b9ab10ff70a74b0fb2f25a966489207"
 APP_BYTES = 0x175000
 FOOTER_BYTES = 102
 CROSS = os.environ.get("CROSS_COMPILE", "arm-none-eabi-")
+VMA_BIAS = 0xFFFC
 
-RX_VMA, TX_VMA, FD_VMA = 0xD8A4C, 0xDB5FC, 0xDB7FC
-CAVES = (
-    (0xC8A50, "RX", 0x68E),
-    (0xCB600, "TX", 0x180),
-    (0xCB800, "FEEDER", 0x280),
-)
-HOOKS = (
-    (0x42FB0, bytes.fromhex("f030d8e1"), "RX state machine"),
-    (0x4071C, bytes.fromhex("0010a0e3"), "TX modulator"),
-    (0x24054, bytes.fromhex("18169fe5"), "B5 dispatcher"),
-)
+# Profile values are derived from the stock image disassembly. Compact offsets
+# are file offsets within the de-interleaved application; ld/as labels use
+# runtime addresses (compact + 0x10000) and the link VMA is compact + 0xFFFC,
+# matching the ARM BL/branch arithmetic of the OEM image.
+PROFILES = {
+    "1.2.0.24": {
+        "package": "Radtel RT-4D DMR Upgrade Tool 251010",
+        "filename": "FM100B_V1.2.0.24_20251010.bin",
+        "input_sha256": "e4b679d39c972d07123dad62b6a50830f06bb73f91a4cdafa11ee958ed5cddb4",
+        "compact_sha256": "fcb6a3589033bfe4651dc7bf7099a521924620a906737b03a60df24975f8cf62",
+        "output_sha256": "d5c2cd8f43409f9b8572db7b9d35d48b5b9ab10ff70a74b0fb2f25a966489207",
+        "out_name": "hf6853_patch_1.2.0.24.bin",
+        "rx_app": 0xC8A50, "tx_app": 0xCB600, "fd_app": 0xCB800,
+        "rx_limit": 0x68E, "tx_limit": 0x180, "fd_limit": 0x280,
+        "rx_hook": (0x42FB0, bytes.fromhex("f030d8e1"), "RX state machine"),
+        "tx_hook": (0x4071C, bytes.fromhex("0010a0e3"), "TX modulator"),
+        "b5_hook": (0x24054, bytes.fromhex("18169fe5"), "B5 dispatcher"),
+        "defs": {
+            "malloc": 0x9F424, "submit_direct": 0x4CB9C, "free_buffer": 0x9F494,
+            "stock_b5_resume": 0x34054, "dispatcher_done": 0x33660,
+            "HF_RING_BASE": 0x00419858, "HF_RING_WR": 0x0041A93A,
+            "HF_CAL_STATE": 0x0041C06B, "HF_B5_START_ARG": 0x1302,
+        },
+    },
+    "1.2.0.32": {
+        "package": "Radtel RT-4D DMR Upgrade Tool 260204",
+        "filename": "FM100B_V1.2.0.32_20260130.bin",
+        "input_sha256": "f8f84eaf8779fad28914204d75732bb48390aec57679a91f61129420d75d7c01",
+        "compact_sha256": "d751fe2899febd5b45c151816836307bb46bb623cc512f0f5f7612ce16827e90",
+        "output_sha256": "d62b52a39584a4470ca7d64957cc6f0a7adf43e85364e8c2ba2c602d6ba472e6",
+        "out_name": "hf6853_patch_1.2.0.32.bin",
+        "rx_app": 0xC8AC0, "tx_app": 0xCB620, "fd_app": 0xCB820,
+        "rx_limit": 0x684, "tx_limit": 0x180, "fd_limit": 0x280,
+        "rx_hook": (0x4358C, bytes.fromhex("f030d8e1"), "RX state machine"),
+        "tx_hook": (0x40CF8, bytes.fromhex("0010a0e3"), "TX modulator"),
+        "b5_hook": (0x243B0, bytes.fromhex("dc159fe5"), "B5 dispatcher"),
+        "defs": {
+            "malloc": 0xA09FC, "submit_direct": 0x4D234, "free_buffer": 0xA0A6C,
+            "stock_b5_resume": 0x343B0, "dispatcher_done": 0x339BC,
+            "HF_RING_BASE": 0x00418EE8, "HF_RING_WR": 0x00419FCA,
+            "HF_CAL_STATE": 0x0041B6FB, "HF_B5_START_ARG": 0x1302,
+        },
+    },
+}
 
 
 def sha256(data: bytes) -> str:
@@ -78,61 +113,96 @@ def asm_link(src: Path, work: Path, name: str, vma: int, defs: dict[str, int]) -
 
 
 def arm_bl(off: int, target_nominal: int) -> bytes:
-    disp = (target_nominal - (off + 0xFFFC + 8)) >> 2
+    disp = (target_nominal - (off + VMA_BIAS + 8)) >> 2
     return struct.pack("<I", 0xEB000000 | (disp & 0xFFFFFF))
+
+
+def arm_b(off: int, target_nominal: int) -> bytes:
+    disp = (target_nominal - (off + VMA_BIAS + 8)) >> 2
+    return struct.pack("<I", 0xEA000000 | (disp & 0xFFFFFF))
+
+
+def find_profile(raw: bytes) -> tuple[str, dict] | None:
+    if len(raw) != APP_BYTES:
+        return None
+    digest = sha256(raw)
+    for version, profile in PROFILES.items():
+        if digest == profile["input_sha256"]:
+            return version, profile
+    return None
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("firmware", type=Path,
-                    help="Radtel FM100B_V1.2.0.24_20251010.bin (user-supplied)")
+                    help="Radtel FM100B_V1.2.0.24_20251010.bin or FM100B_V1.2.0.32_20260130.bin")
     ap.add_argument("--out-dir", type=Path, default=REPO / "build/rt4d/hf6853",
                     help="output directory (default: build/rt4d/hf6853)")
     args = ap.parse_args(argv)
 
     raw = args.firmware.read_bytes()
+    found = find_profile(raw)
     digest = sha256(raw)
-    if len(raw) != APP_BYTES or digest != EXPECTED_INPUT_SHA256:
-        print(f"error: {args.firmware} is not the expected RT-4D V1.2.0.24 baseband image", file=sys.stderr)
-        print(f"  expected: {APP_BYTES} bytes, sha256 {EXPECTED_INPUT_SHA256}", file=sys.stderr)
+    if found is None:
+        print(f"error: {args.firmware} is not a supported RT-4D baseband image", file=sys.stderr)
         print(f"  observed: {len(raw)} bytes, sha256 {digest}", file=sys.stderr)
-        print("Download the Radtel RT-4D DMR Upgrade Tool package (251010) and use "
-              "FM100B_V1.2.0.24_20251010.bin. See boards/rt4d/hf6853/README.md.", file=sys.stderr)
+        print("Supported user-supplied inputs:", file=sys.stderr)
+        for version, p in PROFILES.items():
+            print(f"  V{version}: {p['filename']} ({APP_BYTES} bytes, sha256 {p['input_sha256']})", file=sys.stderr)
+            print(f"    from {p['package']}; see boards/rt4d/hf6853/README.md", file=sys.stderr)
         return 1
+    version, profile = found
+    print(f"target           HF6853 V{version} ({profile['package']})")
 
     file_base = detect_file_base(raw)
     compact, meta = deinterleave(raw, file_base)
+    compact_hash = sha256(compact)
+    if compact_hash != profile["compact_sha256"]:
+        print("error: de-interleaved image hash differs from profile", file=sys.stderr)
+        print(f"  expected: {profile['compact_sha256']}", file=sys.stderr)
+        print(f"  observed: {compact_hash}", file=sys.stderr)
+        return 1
     if reinterleave(compact, FOOTER_BYTES)[0] != raw:
         print("error: de-interleave/re-interleave round-trip failed", file=sys.stderr)
         return 1
-    print(f"stock compact    {len(compact)} bytes  sha256 {sha256(compact)}")
+    print(f"stock compact    {len(compact)} bytes  sha256 {compact_hash}")
+
+    rx_app, tx_app, fd_app = profile["rx_app"], profile["tx_app"], profile["fd_app"]
+    rx_vma = rx_app + VMA_BIAS
+    tx_vma = tx_app + VMA_BIAS
+    fd_vma = fd_app + VMA_BIAS
+    caves = (
+        (rx_app, "RX", profile["rx_limit"]),
+        (tx_app, "TX", profile["tx_limit"]),
+        (fd_app, "FEEDER", profile["fd_limit"]),
+    )
 
     with tempfile.TemporaryDirectory(prefix="rt4d_hf6853_") as td:
         work = Path(td)
-        rx = asm_link(HERE / "rx_stream.s", work, "rx", RX_VMA,
-                      {"malloc": 0x9F424, "submit_direct": 0x4CB9C, "free_buffer": 0x9F494})
-        tx = asm_link(HERE / "tx_cave.s", work, "tx", TX_VMA, {})
-        fd = asm_link(HERE / "feeder_cave.s", work, "feeder", FD_VMA,
-                      {"malloc": 0x9F424, "submit_direct": 0x4CB9C, "free_buffer": 0x9F494,
-                       "stock_b5_resume": 0x34054, "dispatcher_done": 0x33660})
+        defs = profile["defs"]
+        rx = asm_link(HERE / "rx_stream.s", work, "rx", rx_vma, defs)
+        tx = asm_link(HERE / "tx_cave.s", work, "tx", tx_vma, defs)
+        fd = asm_link(HERE / "feeder_cave.s", work, "feeder", fd_vma, defs)
         blobs = {"RX": rx, "TX": tx, "FEEDER": fd}
-        for _, tag, limit in CAVES:
+        for _, tag, limit in caves:
             if len(blobs[tag]) > limit:
                 print(f"error: {tag} cave is {len(blobs[tag])} bytes, limit {limit}", file=sys.stderr)
                 return 1
 
         app = bytearray(compact)
-        for off, original, label in HOOKS:
+        hook_specs = (profile["rx_hook"], profile["tx_hook"], profile["b5_hook"])
+        for off, original, label in hook_specs:
             if app[off:off + 4] != original:
                 print(f"error: unexpected {label} bytes at app 0x{off:x}", file=sys.stderr)
                 return 1
-        app[0x42FB0:0x42FB4] = arm_bl(0x42FB0, RX_VMA)
-        app[0x4071C:0x40720] = arm_bl(0x4071C, TX_VMA)
-        off = 0x24054
-        disp = (FD_VMA - (off + 0xFFFC + 8)) >> 2
-        app[off:off + 4] = struct.pack("<I", 0xEA000000 | (disp & 0xFFFFFF))
-        for base, tag, _ in CAVES:
+        rx_off, _, _ = profile["rx_hook"]
+        tx_off, _, _ = profile["tx_hook"]
+        b5_off, _, _ = profile["b5_hook"]
+        app[rx_off:rx_off + 4] = arm_bl(rx_off, rx_vma)
+        app[tx_off:tx_off + 4] = arm_bl(tx_off, tx_vma)
+        app[b5_off:b5_off + 4] = arm_b(b5_off, fd_vma)
+        for base, tag, _ in caves:
             blob = blobs[tag]
             if app[base:base + len(blob)] != b"\0" * len(blob):
                 print(f"error: {tag} cave target 0x{base:x} is not empty", file=sys.stderr)
@@ -144,15 +214,20 @@ def main(argv: list[str]) -> int:
             print(f"error: output is {len(flash)} bytes, expected {APP_BYTES}", file=sys.stderr)
             return 1
         out_hash = sha256(flash)
-        if out_hash != EXPECTED_OUTPUT_SHA256:
+        expected = profile["output_sha256"]
+        if not expected:
+            print("error: no tested output hash is pinned for this profile yet", file=sys.stderr)
+            print(f"  observed: {out_hash}", file=sys.stderr)
+            return 1
+        if out_hash != expected:
             print("error: patched image hash differs from the tested build", file=sys.stderr)
-            print(f"  expected: {EXPECTED_OUTPUT_SHA256}", file=sys.stderr)
+            print(f"  expected: {expected}", file=sys.stderr)
             print(f"  observed: {out_hash}", file=sys.stderr)
             return 1
         args.out_dir.mkdir(parents=True, exist_ok=True)
-        out = args.out_dir / "hf6853_patch.bin"
+        out = args.out_dir / profile["out_name"]
         out.write_bytes(flash)
-        print(f"caves            RX {len(rx)} B, TX {len(tx)} B, feeder {len(fd)} B")
+        print(f"caves            RX {len(rx)} B @0x{rx_app:x}, TX {len(tx)} B @0x{tx_app:x}, feeder {len(fd)} B @0x{fd_app:x}")
         print(f"patch blocks     {rmeta['blocks']} (32 + 2 CRC-16/CMS), erased {rmeta['erased_blocks']}")
         print(f"output           {out} ({len(flash)} bytes)")
         print(f"output sha256    {out_hash}")

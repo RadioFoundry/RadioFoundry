@@ -8,18 +8,18 @@ P25 and NXDN stacks.
 ## Firmware dependency (user-supplied)
 
 The vendor image is **not shipped in this tree** and must be downloaded from
-Radtel's RT-4D support package (DMR Upgrade Tool 251010). This builder targets
-**V1.2.0.24 only**; do not flash this patched image onto V1.2.0.32 radios or mix
-it with AT32 V3.25 (which ships with DMR V1.2.0.32). A V1.2.0.32 patch target
-using `FM100B_V1.2.0.32_20260130.bin` (SHA-256 `f8f84eaf…`, package 260204)
-must be rebuilt/validated separately.
+Radtel's RT-4D support package matching the radio's HF6853/DMR version. The
+builder supports both current targets and selects the profile from the input
+SHA-256; never cross-flash a V1.2.0.24 image onto V1.2.0.32 or vice versa
+(V1.2.0.32 pairs with AT32 V3.25 and changed the default `0x82`/`0x83`
+parameter order).
 
-| Item | Value |
-|---|---|
-| File | `FM100B_V1.2.0.24_20251010.bin` |
-| Size | 1,527,808 bytes (`0x175000`) |
-| SHA-256 | `e4b679d39c972d07123dad62b6a50830f06bb73f91a4cdafa11ee958ed5cddb4` |
-| License | Vendor firmware, all rights reserved; not redistributed |
+| Version | Package | File | Size | SHA-256 |
+|---|---|---|---|---|
+| V1.2.0.24 | DMR Upgrade Tool 251010 | `FM100B_V1.2.0.24_20251010.bin` | 1,527,808 bytes (`0x175000`) | `e4b679d39c972d07123dad62b6a50830f06bb73f91a4cdafa11ee958ed5cddb4` |
+| V1.2.0.32 | DMR Upgrade Tool 260204 | `FM100B_V1.2.0.32_20260130.bin` | 1,527,808 bytes (`0x175000`) | `f8f84eaf8779fad28914204d75732bb48390aec57679a91f61129420d75d7c01` |
+
+Vendor firmware is all rights reserved and is not redistributed.
 
 The builder in `boards/rt4d/hf6853/` de-interleaves the vendor container
 (32 code bytes + 2 CRC-16/CMS tag bytes per 34-byte block), patches the logical
@@ -31,14 +31,18 @@ command.
 All offsets are compact application offsets; link addresses are +0x10000 (the
 patched hooks execute at the usual +4 offset).
 
-| Piece | Compact offset | Link address | Size | Hook / role |
-|---|---:|---:|---:|---|
-| RX symbol cave | `0xC8A50` | `0xD8A4C` | 900 B | Hooked at state-machine entry `0x42FB0` (original `ldrsh r3,[r8]`) |
-| TX 4FSK cave | `0xCB600` | `0xDB5FC` | 320 B | Hooked at `0x4071C` (modulator scaling entry) |
-| UART 0xB5 feeder | `0xCB800` | `0xDB7FC` | 544 B | Hooked at B5 dispatcher `0x24054` |
+Same cave sources, three version profiles (sizes identical; offsets differ):
 
-The RX cave grew for symbol-timing recovery; TX and feeder moved from the old
-`0xC8D00`/`0xC8E40` slots into the large zero-padding run (`0xCB5A1..0xCC632`).
+| Target | RX cave (900 B) | TX cave (320 B) | UART B5 feeder (544 B) | Hooks / RAM globals |
+|---|---|---|---|---|
+| V1.2.0.24 | `0xC8A50` (link `0xD8A4C`) | `0xCB600` (link `0xDB5FC`) | `0xCB800` (link `0xDB7FC`) | RX hook `0x42FB0`, TX hook `0x4071C`, B5 hook `0x24054`; ring base `0x419858`, ring write ptr `0x41A93A`, calibration byte `0x41C06B`, B5 start arg `0x1302` |
+| V1.2.0.32 | `0xC8AC0` (link `0xD8ABC`) | `0xCB620` (link `0xDB61C`) | `0xCB820` (link `0xDB81C`) | RX hook `0x4358C`, TX hook `0x40CF8`, B5 hook `0x243B0`; ring base `0x418EE8`, ring write ptr `0x419FCA`, calibration byte `0x41B6FB`, B5 start arg `0x1302` |
+
+The TX/feeder caves live in the large application zero-padding run
+(`0xCB5A1..0xCC632` in V1.2.0.24; `0xCB607..0xCC698` in V1.2.0.32) so the RX
+timing-recovery cave has room. In V1.2.0.32 the TX hook is at the final
+modulator scaling loop (`0x50CF4` label) after the stock pre-processing; the
+earlier V1.2.0.24-equivalent loop position differs.
 
 ### RX cave: `5F 5F` symbol stream
 
@@ -89,8 +93,10 @@ path.
 
 Expected patched flashable application image:
 
-- `build/rt4d/hf6853/hf6853_patch.bin`, 1,527,808 bytes
-- SHA-256 `d5c2cd8f43409f9b8572db7b9d35d48b5b9ab10ff70a74b0fb2f25a966489207`
+- V1.2.0.24: `build/rt4d/hf6853/hf6853_patch_1.2.0.24.bin`, 1,527,808 bytes,
+  SHA-256 `d5c2cd8f43409f9b8572db7b9d35d48b5b9ab10ff70a74b0fb2f25a966489207`
+- V1.2.0.32: `build/rt4d/hf6853/hf6853_patch_1.2.0.32.bin`, 1,527,808 bytes,
+  SHA-256 `d62b52a39584a4470ca7d64957cc6f0a7adf43e85364e8c2ba2c602d6ba472e6`
 
 ## Validation and hardware status
 
@@ -110,9 +116,15 @@ Expected patched flashable application image:
   - An early combined cave image was flashed on a physical RT-4D with the stock
     Windows OEM DMR Upgrade Tool (CRC matched); the radio boots and operates
     normally as DMR on 145.500 MHz and is detected by a DM-32UV.
-  - The timing-recovery image (`d5c2cd8f…`) is emulator-validated and awaiting
-    the next approved bench flash. The prior `099526a5…` image was also
-    emulator-validated.
+  - The timing-recovery images (`d5c2cd8f…` for V1.2.0.24, `d62b52a3…` for
+    V1.2.0.32) are emulator-validated and awaiting the next approved bench
+    flash. The prior `099526a5…` image was also emulator-validated.
+  - V1.2.0.32 emulator validation: boot/command replies work (commands are
+    serviced later than V1.2.0.24; bench emulator schedule uses ~40 ms); RX
+    streams 28 frames (4800: 135–140/144 steady, one 117 outlier; 2400
+    shifted-half-symbol: 48–72/72 with one startup outlier); TX loopback
+    1000/1000 symbols at 4800 sym/s with extended B5 ACKs; cave layout and
+    helper addresses verified.
 
 ## Related RT-4D code
 

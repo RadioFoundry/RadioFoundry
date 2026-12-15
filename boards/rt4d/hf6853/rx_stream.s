@@ -11,6 +11,9 @@
      4800 sym/s: 144 symbols, stride 5, 36 bytes
      2400 sym/s:  72 symbols, stride 10, first 18 bytes valid (tail zeroed)
    Samples are linearly interpolated at half-sample offset (filter group delay).
+   HF_RING_BASE / HF_RING_WR / HF_CAL_STATE are supplied by build_patch.py's
+   per-version profile; RING_WR is the ring write-pointer global that advances
+   in 720-sample blocks, not the stock DMR read pointer.
    Symbol-timing recovery:
      4800 sym/s scans all 5 half-sample phases on every block (reliable with
      the squared-magnitude metric).
@@ -30,7 +33,7 @@ _start:
     ldr     r0, [r3, #0x98]         /* rx stream enable */
     cmp     r0, #0
     beq     done
-    ldr     r3, =0x0041c06b
+    ldr     r3, =HF_CAL_STATE
     ldrb    r3, [r3]
     cmp     r3, #2                  /* calibration digital RX active */
     bne     done
@@ -58,11 +61,11 @@ mode_set:
     str     r1, [sp, #4]
     str     r2, [sp, #8]
 
-    ldr     r6, =0x00419858         /* ring base */
+    ldr     r6, =HF_RING_BASE        /* ring base (profile) */
     /* Read the newest complete 720-sample block ending at the ring write
        pointer (0x41a93a), not the stock DMR read pointer (0x41a938), which
        advances by DMR timing and is not aligned to our 3x240-sample blocks. */
-    ldr     r3, =0x0041a93a
+    ldr     r3, =HF_RING_WR
     ldrsh   r4, [r3]
     cmp     r4, #720
     blt     blk_low
