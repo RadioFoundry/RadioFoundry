@@ -185,8 +185,8 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 	settings_t *st = settings_begin();
 	st->vfo_rx_hz = ch.rx_hz;
 	st->vfo_tx_hz = ch.tx_hz;
-	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && CONFIG_VFO_DMR ? RADIO_MODE_DMR :
-				 CONFIG_VFO_FM ? RADIO_MODE_FM : RADIO_MODE_DMR, ch.bw);
+	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && (CONFIG_VFO && CONFIG_DMR) ? RADIO_MODE_DMR :
+				 (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM : RADIO_MODE_DMR, ch.bw);
 	st->vfo_rx_tone_type = ch.rx_tone.type;
 	st->vfo_rx_tone = ch.rx_tone.value;
 	st->vfo_tx_tone_type = ch.tx_tone.type;

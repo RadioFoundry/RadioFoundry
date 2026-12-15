@@ -4589,7 +4589,7 @@ static void test_accept_bad_lc(void)
 	}
 }
 
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 // Dual-path RX needs real voice frames: frame n of the call is the FEC encoding of parameters made from n, and a bad copy of
 // it has four bits of its C0 word flipped (detected, not corrected: the vocoder would conceal it)
 static void dual_frame(unsigned n, bool bad, uint8_t out[9])
@@ -4817,7 +4817,7 @@ int main(void)
 	test_gps_call();
 	test_sfr_user();
 	test_sfr_missed_sync_expires_slot_timing();
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	test_sfr_dualpath_rx();
 #endif
 	printf("# dmrCallTest: %d checks, %d failures\n", checks, failures);

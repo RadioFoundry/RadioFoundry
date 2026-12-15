@@ -16,9 +16,9 @@ radio until a power cycle, as before.
 | Stack overflow | 2 | FreeRTOS's stack check (`configCHECK_FOR_STACK_OVERFLOW` 2), at a context switch. Also the interrupt stack's canary, at every tick: its lowest 4 words no longer hold the fill (HR_C7000: its own interrupt stack, `platform/hrc7000/irq_stack.h`; STM32F4: the main stack, the handlers' once the scheduler runs, down to the end of `.bss`, `platform/stm32f4/irq_stack.c`) | 0 | in the kernel or the tick; `task` names the task, `irq` for the interrupt stack |
 | Out of heap | 3 | FreeRTOS's malloc-failed hook | 0 | in the kernel |
 | Assert | 4 | `configASSERT` (the platforms' `FreeRTOSConfig.h`) | the line | the caller of the assertion |
-| Hang | 5 | the hang check in the tick interrupt (1.1), with `CONFIG_WATCHDOG` | ms since the last watchdog feed | where the interrupted task was |
-| Stall | 6 | the stall check in the tick interrupt (1.1.1), with `CONFIG_WATCHDOG` | ms since the host link's task last passed its loop | where the interrupted task was (often the idle task's): the stalled task's wait is in the snapshot (1.2) |
-| Link lost | 7 | the link watch in the tick interrupt (1.1.2), with `CONFIG_WATCHDOG` | the port's state (1.1.2) | where the interrupted task was |
+| Hang | 5 | the hang check in the tick interrupt (1.1) | ms since the last watchdog feed | where the interrupted task was |
+| Stall | 6 | the stall check in the tick interrupt (1.1.1) | ms since the host link's task last passed its loop | where the interrupted task was (often the idle task's): the stalled task's wait is in the snapshot (1.2) |
+| Link lost | 7 | the link watch in the tick interrupt (1.1.2) | the port's state (1.1.2) | where the interrupted task was |
 
 The capture runs with interrupts off, on a stack of its own (1 KB), and calls nothing that waits. It turns the
 transmitter off first (8), with or without the crash log. It adds the running
