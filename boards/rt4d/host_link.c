@@ -23,9 +23,10 @@
 // Vendor command (not in KISS): payload [1] enters the raw HF6853 recovery pass-through, [0] leaves it.
 #define CMD_RT4D_PASSTHROUGH	0x0Eu
 // Diagnostic build vendor commands: 0x0F [1] enters the clean K1<->HF6853 DMR update bridge (red LED);
-// 0x10 "AT32" enters the resident K1 AT32 flash updater (never returns; resets after REBOOT).
+// 0x0B "AT32" enters the resident K1 AT32 flash updater (never returns; resets after REBOOT). The KISS
+// command byte's high nibble is the port and must be 0 here, so commands are limited to 0x00..0x0F.
 #define CMD_RT4D_DMR_UPDATE	0x0Fu
-#define CMD_RT4D_AT32_UPDATE	0x10u
+#define CMD_RT4D_AT32_UPDATE	0x0Bu
 // Vendor command (not in KISS): payload is one complete compact TLV fragment (rt4d_tlv.c).
 #define CMD_RT4D_TLV		0x0Du
 
@@ -59,6 +60,9 @@ static uint8_t txtail = 5u;
 
 // ---------------------------------------------------------------------------------------------------------------
 // KISS / SLIP
+
+_Static_assert((CMD_RT4D_DMR_UPDATE & ~0x0Fu) == 0u, "KISS command must fit the low nibble");
+_Static_assert((CMD_RT4D_AT32_UPDATE & ~0x0Fu) == 0u, "KISS command must fit the low nibble");
 
 static void dispatch(void)
 {

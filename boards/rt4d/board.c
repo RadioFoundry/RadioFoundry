@@ -62,10 +62,15 @@ const board_t board = {
 	.keymap_len = sizeof(keymap) / sizeof(keymap[0]),
 };
 
-// Before the clocks: hold the RF and the baseband off so nothing transmits while the pins are still inputs
+// Before the clocks: hold the RF and the baseband off so nothing transmits while the pins are still inputs.
+// Then bring up the RT-4D's 144 MHz PLL and publish it in SystemCoreClock: the factory loader leaves the
+// hardware running fast, but RadioFoundry's own SystemCoreClock reset value is 8 MHz HICK. Without this,
+// every UART divider (K1 USART6 and HF6853 USART3) and every FreeRTOS/DWT delay is off by 18x.
 void board_early_init(void)
 {
 	board_rf_safe();
+	static const at32_clock_t clk = { .sys_hz = 144000000u };
+	(void)at32_clock_init(&clk);
 }
 
 // Start-up: the LEDs are outputs from the first instruction; the panel sets itself up in its own init

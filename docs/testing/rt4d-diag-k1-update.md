@@ -1,6 +1,15 @@
 # RT-4D K1 diagnostic / no-button update build
 
-Status: **built and protocol-tested on the host; awaiting one green-loader install on the bench radio.**
+Status: **rebuilt after the first bench install found two bugs; awaiting one green-loader reinstall.**
+
+Bench note (2026-12-15): the first diagnostic image flashed over the green loader
+(246/246 chunks) but its K1 output came out at 347,826 baud instead of 115,200.
+`board_early_init` never called `at32_clock_init`; the 144 MHz clock was left
+unset and every UART divisor was ~3x off, which also explains the silent HF6853
+(`calok=0 rep=0`) and failed VFO auto-detect. Also, KISS commands live in the
+low nibble, so `0x10 "AT32"` was parsed as port 1 and ignored; the updater
+command is now `0x0B "AT32"`. The rebuilt image was required because the old
+image could not be steered into its own updater.
 
 Build (from `RadioFoundry-full/`):
 
@@ -44,7 +53,7 @@ Diagnostic text is suppressed while the DMR update bridge is active.
 
 ## AT32 firmware update + flash read
 
-`flash_firmware_k1.py` sends K1 KISS `0x10 "AT32"`; the app jumps to the
+`flash_firmware_k1.py` sends K1 KISS `0x0B "AT32"`; the app jumps to the
 resident updater (red LED, USART6 polled, watchdog fed). Protocol frame:
 `A5 5A type len_lo len_hi payload crc32_le` over type..payload; reply uses
 `type | 0x80`. Ops: INFO (01), ERASE (02), WRITE (03, addr+<=512 B, read back),
