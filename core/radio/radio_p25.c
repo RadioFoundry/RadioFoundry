@@ -21,6 +21,9 @@ _Static_assert(P25_VOICE_FRAMES <= IMBE_VOICE_PRIME_MAX, "one LDU primes the voi
 #if CONFIG_NXDN && !defined(HAL_VOCODER_LEND_BYTES)
 #include "nxdn/nxdn_engine.h"
 #endif
+#if CONFIG_YSF && !defined(HAL_VOCODER_LEND_BYTES)
+#include "ysf/ysf_engine.h"
+#endif
 #if CONFIG_P25_TRUNK
 #include "hal_time.h"
 #include "p25/p25_follow.h"
@@ -136,12 +139,15 @@ _Static_assert(offsetof(p25_mem_t, trunk) >= HAL_VOCODER_DECODE_BYTES, "the foll
 // The platform's DMR vocoder lends its memory while P25 runs (hal_vocoder_t.lend): no copy here
 _Static_assert(sizeof(p25_mem_t) <= HAL_VOCODER_LEND_BYTES, "P25 does not fit the memory the vocoder lends");
 #else
-// NXDN runs in this memory while P25 is idle (radio_p25_idle_mem): room for its engine too, which can be the larger
-// (a build without the voice decoder or trunking)
+// NXDN and YSF run in this memory while P25 is idle (radio_p25_idle_mem): room for their engines too, which can be
+// the larger (a build without the voice decoder or trunking)
 static union {
 	p25_mem_t p25;
 #if CONFIG_NXDN
 	nxdn_engine_t nxdn;
+#endif
+#if CONFIG_YSF
+	ysf_engine_t ysf;
 #endif
 } own_mem __attribute__((aligned(8)));
 #endif

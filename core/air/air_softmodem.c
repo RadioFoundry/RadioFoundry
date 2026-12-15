@@ -266,6 +266,8 @@ bool air_softmodem_rx_path(air_softmodem_t *m, const hal_baseband_t *bb)
 #if CONFIG_AIR_RX_ADAPT
 static void adapt_open(air_softmodem_t *m);
 static void adapt_reset(air_softmodem_adapt_t *a, bool tone);
+static void dcs_reset(air_softmodem_adapt_t *a);
+static void dcs_unlock(air_softmodem_adapt_t *a);
 #endif
 
 uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
@@ -341,8 +343,10 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	m->base = 0;
 	m->two_past = 0;
 #if CONFIG_AIR_RX_ADAPT
-	if (m->ad)
+	if (m->ad) {
 		adapt_reset(m->ad, false);	// the tone is the channel's, not the signal's: it stays
+		dcs_unlock(m->ad);		// the word's place moved with the samples: none off until it reads
+	}
 #endif
 }
 
@@ -547,6 +551,20 @@ static void adapt_reset(air_softmodem_adapt_t *a, bool tone)
 	a->e2 = a->e2_n = 0;
 	a->x1 = a->x2 = a->y1 = a->y2 = 0;
 	adapt_view.tone_dhz = 0;
+	dcs_reset(a);
+}
+
+// The DCS word's lock: the averages stay and follow the word's new place, the lock waits for a word that reads
+static void dcs_unlock(air_softmodem_adapt_t *a)
+{
+	a->dcs_lock = false;
+	a->dcs_seen = a->dcs_bad = 0;
+	adapt_view.dcs_code = 0;
+}
+
+// The DCS word's averages and lock: with the tone
+static void dcs_reset(air_softmodem_adapt_t *a)
+{
 	memset(a->dcs_avg, 0, sizeof a->dcs_avg);
 	a->dcs_pos = 0;
 	a->dcs_w = 0;
@@ -573,6 +591,8 @@ static void adapt_open(air_softmodem_t *m)
 	a->period = period <= AIR_ADAPT_PERIOD_MAX ? period : 0;
 	if (!a->period)
 		a->opts &= (uint8_t)~AIR_RX_TONE;	// no frame to difference against
+	if (RFOUNDRY_SLOPE_TAP && m->leak)
+		a->opts &= (uint8_t)~AIR_RX_EQ;		// the line holds sums: the symbols ahead can't be read off it
 	for (uint8_t k = 0; k < AIR_ADAPT_TONES; k++) {
 		int64_t c = cos_turn(turn_of(tones_ctcss[k], m->p->sym_rate, AIR_ADAPT_DECIM));
 		int64_t gs = AIR_ADAPT_DECIM * Q30;				// the sum's, |sum of e^-jwn|^2 x 2^30
@@ -1005,7 +1025,8 @@ RFOUNDRY_HOT_CODE static int32_t soft_at(const air_softmodem_t *m, unsigned back
 		x += m->sub * (line_back(m, back - 1u) - line_back(m, back));
 	else if (m->sub < 0)
 		x -= m->sub * (line_back(m, back + 1u) - line_back(m, back));
-	return ((x - m->off / 16) * (int32_t)m->scale) / 4096;
+	x = ((x - m->off / 16) * (int32_t)m->scale) / 4096;
+	return m->hp_leak ? x - m->base / 16 : x;	// emit's baseline (a slope tap runs no equalizer)
 }
 
 // The equalizer on the symbol whose soft value is v (due samples back): the symbols before it from its own memory,
@@ -1187,7 +1208,7 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 	if (m->since_sync != 0xFFFF)
 		m->since_sync++;
 #if CONFIG_AIR_RX_ADAPT
-	if (m->ad && m->since_sync == (uint32_t)m->p->sym_rate * ADAPT_FORGET_S)
+	if (m->ad && m->ad->quiet != 0xFFFF && ++m->ad->quiet == (uint32_t)m->p->sym_rate * ADAPT_FORGET_S)
 		adapt_reset(m->ad, true);
 #endif
 	if (m->n == AIR_SOFTMODEM_CHUNK)
@@ -1245,6 +1266,10 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->sync_wait = (uint8_t)((m->due - first) / SPS + 1);
 	m->sync_wait_id = s->id;
 	m->since_sync = 0;
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad)
+		m->ad->quiet = 0;
+#endif
 	m->locked = true;
 	m->cand_q = Q_NONE;
 	m->hold = SPS;
@@ -1253,7 +1278,11 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 // The worst fit taken as a sync (Q_MAX, Q_MAX_TONE)
 static uint16_t q_max(const air_softmodem_t *m)
 {
-	return m->p->rx_opts & AIR_RX_TONE ? Q_MAX_TONE : Q_MAX;
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad && (m->ad->opts & ~air_softmodem_adapt_off & AIR_RX_TONE))
+		return Q_MAX_TONE;	// only while the notch runs: the looser fit is for the tone it takes out
+#endif
+	return Q_MAX;
 }
 
 // Fit the symbol-spaced samples that end `back` samples before the line's newest to every pattern; returns the

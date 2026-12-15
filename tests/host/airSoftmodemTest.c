@@ -980,6 +980,17 @@ static void testAdapt(void)
 	run_adapt(&tone, true, &ns1);
 	printf("  250.3 Hz tone, 0.75 of a level: %u syncs without the notch, %u with it\n", ns0, ns1);
 	CHECK(ns1 >= 22 && ns1 > ns0, "syncs under a tone: %u, %u without the notch", ns1, ns0);
+	// ... only while the notch runs: without the memory for it, or turned off on the bench, the profile that asks
+	// for it takes the plain receiver's syncs, as nothing takes out the tone that made the looser fit worth it
+	{
+		uint32_t ns2, ns3;
+
+		run_adapt(&tone, false, &ns2);
+		air_softmodem_adapt_off = AIR_RX_TONE;
+		run_adapt(&tone, true, &ns3);
+		air_softmodem_adapt_off = 0;
+		CHECK(ns2 == ns0 && ns3 == ns0, "no notch running: %u and %u syncs, %u plain", ns2, ns3, ns0);
+	}
 	// No DCS under the signal: one word in 1000 off noise is a codeword, and none of them is reported
 	{
 		air_profile_t dcs = c4fm_like(AIR_RX_DCS);
@@ -1054,6 +1065,63 @@ static void testAdapt(void)
 		CHECK(v.tone_dhz == 0 && v.dcs_code == 0, "forgotten after the signal: %u, %03o", v.tone_dhz, v.dcs_code);
 	}
 
+	// The same with samples lost first (a reset with no sync after it): forgotten all the same, as the timing that
+	// counted the silence went with the reset
+	{
+		air_profile_t td = c4fm_like(AIR_RX_TONE);
+		air_softmodem_t m;
+		uint32_t half;
+
+		air_stream(&td, 0, 23500, 200, 480);
+		modulate(&td, 0);
+		sample_tap(8000, 17, 3600, 2000, 300, 250);
+		add_tone(127.3, 0.4 * 1800);
+		half = tap_n / 2;
+		for (uint32_t k = half; k < tap_n; k++)
+			tap[k] = (int16_t)lround(1500 * gauss());
+		air_softmodem_lend(&adapt_mem);
+		air_softmodem_rx_open(&m, &td, 8000, 2000, 0, on_chunk, NULL);
+		out_reset();
+		feed(&m, 8000, 0, half, 256);
+		air_softmodem_adapt_get(&v);
+		CHECK(v.tone_dhz == 1273, "before the reset: %u", v.tone_dhz);
+		feed(&m, 8000, half + 400, tap_n, 256);	// 50 ms lost: the modem resets itself
+		air_softmodem_adapt_get(&v);
+		CHECK(v.tone_dhz == 0, "forgotten after a reset and silence: %u", v.tone_dhz);
+	}
+
+	// DCS across lost samples: the word's place moved with them, so the lock waits for a word that reads at the
+	// new place (the averages follow it in a word or two); kept, the waveform taken off is the old place's and adds
+	// errors
+	{
+		air_profile_t dcs = c4fm_like(AIR_RX_DCS);
+		uint32_t hole, nerr, ncmp;
+		double rms, ep, ed;
+
+		air_stream(&dcs, 0, 11000, 200, 480);	// 1.1 s each side of the hole
+		modulate(&dcs, 0);
+		sample_tap(8000, 17, 3600, 2000, 300, 450);
+		add_dcs(023, false, 0.5 * 1800);
+		hole = tap_n / 2;
+		for (unsigned k = 0; k < 2; k++) {
+			air_softmodem_t m;
+
+			air_softmodem_lend(&adapt_mem);
+			air_softmodem_rx_open(&m, k ? &dcs : &plain, 8000, 2000, 0, on_chunk, NULL);
+			feed(&m, 8000, 0, hole, 256);
+			out_reset();
+			feed(&m, 8000, hole + 333, tap_n, 256);	// 41.6 ms lost: half a DCS word's bit off, and more
+			CHECK(compare(&dcs, 200, 480, &nerr, &ncmp, &rms) && ncmp, "DCS hole: no sync after it");
+			if (k)
+				ed = (double)nerr / ncmp;
+			else
+				ep = (double)nerr / ncmp;
+		}
+		printf("  DCS 023 across lost samples: symbol errors %.2f %% plain, %.2f %% with DCS taken off\n",
+		       100 * ep, 100 * ed);
+		CHECK(ed < ep * 0.7, "DCS across lost samples: %.4f against %.4f plain", ed, ep);
+	}
+
 	// DCS with no signal to receive (a carrier with its code and nothing under it, or noise): no lock
 	{
 		air_profile_t dcs = c4fm_like(AIR_RX_DCS);
@@ -1067,6 +1135,17 @@ static void testAdapt(void)
 		run_adapt(&dcs, true, &ns1);
 		air_softmodem_adapt_get(&v);
 		CHECK(v.dcs_locks == 0, "DCS without a signal: %u locks (%03o)", v.dcs_locks, v.dcs_code);
+	}
+
+	// A slope tap's line holds sums, so the symbols ahead can't be read off it: no equalizer there, the rest runs
+	{
+		air_softmodem_t m;
+
+		air_softmodem_lend(&adapt_mem);
+		CHECK(air_softmodem_rx_open(&m, &both, 8000, 2000, 25, on_chunk, NULL), "slope tap refused");
+		air_softmodem_adapt_get(&v);
+		CHECK(v.opts == AIR_RX_TONE, "slope tap: opts %u", v.opts);
+		air_softmodem_lend(NULL);
 	}
 
 	// The bench turns an option off at once
@@ -1200,6 +1279,53 @@ static void testHp(void)
 	}
 	CHECK(nerr[1] > 4 * (nerr[0] + 5), "the high-pass costs little: %u against %u", nerr[1], nerr[0]);
 	CHECK(nerr[2] * 10 <= ncmp[2] / 100 + 10 * nerr[0] * 3 / 2, "undone %u errors, flat %u", nerr[2], nerr[0]);
+#if CONFIG_AIR_RX_ADAPT
+	// The equalizer behind the undo, on runs of one level that the undo lets sag: the symbols ahead it weighs lose
+	// the baseline as the symbol itself does. With it on them, the taps learned the sag (one past 0.2) and cost a
+	// fifth more errors
+	{
+		air_profile_t pe = p;
+		air_softmodem_adapt_view_t v;
+		uint32_t ne[2], nc;
+		int side = 0;
+
+		air_stream(&p, 0, 11000, 500, 864);
+		for (uint32_t k = 600; k + 530 < air_n; k += 864)
+			for (uint32_t j = 0; j < 500; j++)
+				air[k + j] = (k / 864) & 1 ? 1 : 3;
+		modulate(&p, 0);
+		sample_tap(8000, 17, 3600, 2000, 400, 350);
+		{
+			double a = exp(-2 * M_PI * 100 / 8000), xp = tap[0], yp = 0;
+
+			for (uint32_t i = 0; i < tap_n; i++) {
+				double y = a * (yp + tap[i] - xp);
+
+				xp = tap[i];
+				yp = y;
+				tap[i] = (int16_t)lround(y);
+			}
+		}
+		for (unsigned e = 0; e < 2; e++) {
+			pe.rx_opts = e ? AIR_RX_EQ : 0;
+			air_softmodem_lend(&adapt_mem);
+			air_softmodem_rx_open(&m, &pe, 8000, 2000, 0, on_chunk, NULL);
+			CHECK(air_softmodem_rx_hp(&m, 100), "undo refused");
+			out_reset();
+			feed(&m, 8000, 0, tap_n, 256);
+			air_softmodem_adapt_get(&v);
+			CHECK(compare(&pe, 500, 864, &ne[e], &nc, &rms), "hp, equalizer %u: no sync", e);
+			air_softmodem_lend(NULL);
+		}
+		for (unsigned k = 0; k < AIR_ADAPT_EQ_TAPS; k++)
+			if (k != AIR_ADAPT_EQ_TAPS / 2 && abs(adapt_mem.eq_w[k]) > side)
+				side = abs(adapt_mem.eq_w[k]);
+		printf("  high-pass undone, long runs: symbol errors %u plain, %u equalized (largest side tap %.3f)\n",
+		       ne[0], ne[1], side / 16384.0);
+		CHECK(ne[1] * 100 <= ne[0] * 112 && side < 16384 / 8,
+		      "equalizer behind the undo: %u errors against %u, side tap %d", ne[1], ne[0], side);
+	}
+#endif
 }
 
 int main(void)
