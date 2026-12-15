@@ -6,9 +6,9 @@ superframes each (8 voice LC headers, 60 voice bursts and 3 terminators per call
 counters must show exactly that.
 
 Tolerances (documented in README.md): voice bursts 120 - 0 / + 0, headers 14..16 (the first header of a call can
-fall in the receiver's acquisition), terminators 5..6, CRC errors 0, two calls seen by the call stack. A build without
-the board's diagnostics lines (CONFIG_DIAG off) has no modem counters: the call stack's voice bursts are counted
-instead, 120 with none lost."""
+fall in the receiver's acquisition), terminators 5..6, CRC errors 0, two calls seen by the call stack. Without modem.*
+counters (a baseband that plays the voice, or a build without the board's diagnostics lines, CONFIG_DIAG off), the call
+stack's voice bursts are counted instead, 120 with none lost."""
 import time
 
 import pytest
@@ -30,11 +30,12 @@ def test_dmr_rx_counters(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
+    cc, tg, private = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)                      # the call stack settles on the channel
     radio.reset_counters()
     _, before = radio.counters()
     with sdr_bench.lease():
-        recs = sdr_bench.voice_call(freq, cc, tg, superframes=SUPERFRAMES, calls=CALLS, headers=HEADERS,
+        recs = sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=HEADERS,
                                terminators=TERMINATORS, gap_ms=500)
     time.sleep(1.5)                      # the last call times out / ends in the radio
     _, after = radio.counters()
@@ -50,7 +51,7 @@ def test_dmr_rx_counters(radio, sdr_bench, pytestconfig):
         assert CALLS * HEADERS - 2 <= d["modem.headers"] <= CALLS * HEADERS, d
         assert CALLS * TERMINATORS - 1 <= d["modem.terminators"] <= CALLS * TERMINATORS, d
         assert d["modem.crc"] == 0, d
-    else:                                # no board diagnostics lines in this build: the call stack's count
+    else:   # no modem counters (a baseband that plays the voice, or no board diagnostics lines): the call stack's count
         assert d["call.rx_voice_bursts"] == CALLS * SUPERFRAMES * 6 and d["call.rx_lost_frames"] == 0, d
     assert d["call.rx_calls"] == CALLS, d
 
@@ -69,10 +70,11 @@ def test_dmr_rx_bs_direct(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
+    cc, tg, private = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)
     _, before = radio.counters()
     with sdr_bench.lease():
-        sdr_bench.voice_call(freq, cc, tg, superframes=SUPERFRAMES, calls=CALLS, headers=3, terminators=TERMINATORS,
+        sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=3, terminators=TERMINATORS,
                              gap_ms=500, family="bs")
     time.sleep(1.5)
     _, after = radio.counters()
@@ -114,13 +116,14 @@ def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
+    cc, tg, private = radio.dmr_call_target(cc, tg)
     time.sleep(1.0)
     keys = ["call.rx_calls", "call.rx_voice_bursts", "call.rx_late_entries"]
     short = []
     with sdr_bench.lease():
         for i, (family, lead, late) in enumerate(SENDERS):
             _, before = radio.counters()
-            sdr_bench.voice_call(freq, cc, tg, superframes=SENDER_SUPERFRAMES, headers=3, family=family, late=late,
+            sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SENDER_SUPERFRAMES, headers=3, family=family, late=late,
                                  lead_ms=lead, src=3100100 + i)
             time.sleep(1.5)
             _, after = radio.counters()

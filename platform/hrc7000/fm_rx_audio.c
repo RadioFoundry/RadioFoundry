@@ -89,4 +89,56 @@ void hrc_fm_rx_stats(uint32_t *h, uint32_t *d)
 	*h = halves;
 	*d = dropped;
 }
+
+static void (*listen_fn)(bool on);
+
+void hrc_fm_rx_play(bool on)
+{
+	if (modem == NULL) {
+		return;
+	}
+	uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
+	hrc7000_audio_bits(modem, on ? C7_AUDIO_FM_PLAY : 0, on ? 0 : C7_AUDIO_FM_PLAY);
+	hrc_irq_restore(s);
+}
+
+void hrc_fm_rx_copy(bool on, bool wide)
+{
+	if (modem == NULL) {
+		return;
+	}
+	uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
+	if (on) {
+		hrc7000_fm_rx(modem, wide);
+	}
+	hrc7000_audio_bits(modem, 0, C7_AUDIO_FM_PLAY);
+	hrc_irq_restore(s);
+}
+
+void hrc_fm_rx_listen_hook(void (*listen)(bool on))
+{
+	listen_fn = listen;
+}
+
+bool hrc_fm_rx_afsk_start(void)
+{
+	if (listen_fn != NULL) {
+		listen_fn(true);
+	}
+	if (!hrc_fm_rx_start()) {
+		if (listen_fn != NULL) {
+			listen_fn(false);
+		}
+		return false;
+	}
+	return true;
+}
+
+void hrc_fm_rx_afsk_stop(void)
+{
+	hrc_fm_rx_stop();
+	if (listen_fn != NULL) {
+		listen_fn(false);
+	}
+}
 #endif
