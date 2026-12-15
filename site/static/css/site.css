@@ -737,6 +737,11 @@ body > .ts-dropdown { font-size: var(--text-sm); z-index: 60; }
 .sig-r-pause { fill: var(--muted); opacity: 0.6; }
 .sig-steps tbody tr:last-child th, .sig-steps tbody tr:last-child td { border-bottom: 0; }
 
+.ed-one-key { max-width: 72rem; margin-top: var(--space-5); }
+.ed-one-key select { max-width: 14rem; }
+.ed-quick-texts { max-width: 48rem; }
+.ed-one-key select, .ed-one-key input[type="text"] { font: inherit; padding: 2px var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+.ed-one-key input:disabled, .ed-one-key select:disabled { opacity: 0.5; }
 .members { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--space-3); align-items: start; }
 .members h3 { font-size: var(--text-sm); margin-bottom: var(--space-1); }
 .members input[type="search"] { width: 100%; margin-bottom: var(--space-1); }
