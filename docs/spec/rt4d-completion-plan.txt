@@ -255,6 +255,9 @@ TASK LIST (15 work packages)
     Also handle rate detection (NXDN48 2400 sym/s vs NXDN96/P25/DMR 4800),
     sync confirmation/debounce, filter/bandwidth setup, and fast re-arm when
     the carrier drops.
+    Staging: 16a = DMR sync-detect + fast handoff to stock HF6853 DMR (land
+    early, alongside Drop 1/2, to unblock DM-32UV/DMR testing); 16b = P25
+    Phase 1 + NXDN48/96 auto-detect with FM fallback (after voice paths land).
     Done: requirement captured; protocol/sync structure known; no detector
     or mode-handoff code yet.
     Remaining: host/emulator sync-correlator prototype (DMR/P25/NXDN),
