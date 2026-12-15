@@ -111,3 +111,11 @@ rt4dAudioStreamTest: $(HERE)audioStreamTest.c $(HERE)../audio_stream.c $(HERE)..
 
 run-boards:: rt4dAudioStreamTest
 	./rt4dAudioStreamTest
+
+# HF6853 audio service glue: D1 08 queue -> 20 ms stream -> paced B5 opt 7 + FIFO free query (audio_service.c)
+TESTS   += rt4dAudioServiceTest
+rt4dAudioServiceTest: $(HERE)audioServiceTest.c $(HERE)../audio_service.c $(HERE)../audio_service.h $(HERE)../audio_stream.c $(HERE)../audio_stream.h $(HERE)../audio_bridge.c $(HERE)../audio_bridge.h $(HERE)../baseband_rt4d.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dAudioServiceTest
+	./rt4dAudioServiceTest

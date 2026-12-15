@@ -66,3 +66,13 @@ uint16_t rt4d_audio_build_playback(uint8_t *out, uint16_t cap, const uint8_t *ul
 	memcpy(payload + 1u, ulaw, len);
 	return rt4d_baseband_build(out, 0xB5u, 1u, 1u, payload, plen);
 }
+
+uint16_t rt4d_audio_build_mode(uint8_t *out, uint16_t cap, bool mode2400)
+{
+	uint8_t payload[2] = { 0x05u, mode2400 ? 1u : 0u };
+
+	if (out == NULL || cap < (uint16_t)(sizeof(payload) + RT4D_BB_OVERHEAD)) {
+		return 0u;
+	}
+	return rt4d_baseband_build(out, 0xB5u, 1u, 1u, payload, sizeof(payload));
+}

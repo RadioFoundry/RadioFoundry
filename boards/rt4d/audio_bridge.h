@@ -25,4 +25,8 @@ bool rt4d_audio_tap_payload(const uint8_t *payload, uint16_t len,
 // len is 1..120; out needs RT4D_AUDIO_PLAYBACK_MAX + 10 bytes.
 uint16_t rt4d_audio_build_playback(uint8_t *out, uint16_t cap, const uint8_t *ulaw, uint8_t len);
 
+// Build the B5 opt 5 TX/RX symbol-mode request (0xB5, payload [5, mode];
+// mode 0 = 4800 sym/s, 1 = 2400 sym/s). The ACK carries the FIFO free count.
+uint16_t rt4d_audio_build_mode(uint8_t *out, uint16_t cap, bool mode2400);
+
 #endif

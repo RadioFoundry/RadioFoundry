@@ -71,6 +71,10 @@ uint16_t rt4d_dmr_build_monitor(uint8_t *out, uint16_t cap, bool enabled, bool r
 bool rt4d_dmr_rssi_query(uint8_t kind);
 bool rt4d_dmr_monitor(bool enabled, bool rx_call);
 bool rt4d_dmr_audio_send(const uint8_t *ulaw, uint8_t len);
+// As rt4d_dmr_audio_send, also returning the FIFO free byte count from the extended B5 ACK.
+bool rt4d_dmr_audio_send_ex(const uint8_t *ulaw, uint8_t len, uint8_t *free_out);
+// Refresh the FIFO free byte count with B5 opt 5 (mode 0=4800, 2400 mode otherwise).
+bool rt4d_dmr_audio_query_free(bool mode2400, uint8_t *free_out);
 
 // Runtime sequence, in the stock's order. False when a reply times out.
 bool rt4d_dmr_enter(uint8_t key_a, uint8_t key_b);

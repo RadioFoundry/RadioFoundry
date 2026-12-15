@@ -254,11 +254,46 @@ bool rt4d_dmr_monitor(bool enabled, bool rx_call)
 	return n != 0u && rt4d_baseband_send(f, n, 100u);
 }
 
-bool rt4d_dmr_audio_send(const uint8_t *ulaw, uint8_t len)
+bool rt4d_dmr_audio_send_ex(const uint8_t *ulaw, uint8_t len, uint8_t *free_out)
 {
 	uint8_t f[RT4D_AUDIO_PLAYBACK_MAX + 16u];
 	uint16_t n = rt4d_audio_build_playback(f, sizeof(f), ulaw, len);
-	return n != 0u && rt4d_baseband_send(f, n, 100u);
+
+	if (n == 0u || !rt4d_baseband_send(f, n, 100u)) {
+		return false;
+	}
+	if (free_out != NULL) {
+		uint8_t cmd = 0;
+		const uint8_t *cp = NULL;
+		uint16_t plen = 0;
+		if (rt4d_baseband_last_reply(&cmd, &cp, &plen) && cmd == 0xB5u && plen >= 1u && cp != NULL) {
+			*free_out = (uint8_t)(cp[0] & 0x7Fu);
+		}
+	}
+	return true;
+}
+
+bool rt4d_dmr_audio_send(const uint8_t *ulaw, uint8_t len)
+{
+	return rt4d_dmr_audio_send_ex(ulaw, len, NULL);
+}
+
+bool rt4d_dmr_audio_query_free(bool mode2400, uint8_t *free_out)
+{
+	uint8_t f[16];
+	uint16_t n = rt4d_audio_build_mode(f, sizeof(f), mode2400);
+
+	if (n == 0u || free_out == NULL || !rt4d_baseband_send(f, n, 100u)) {
+		return false;
+	}
+	uint8_t cmd = 0;
+	const uint8_t *cp = NULL;
+	uint16_t plen = 0;
+	if (!rt4d_baseband_last_reply(&cmd, &cp, &plen) || cmd != 0xB5u || plen < 1u || cp == NULL) {
+		return false;
+	}
+	*free_out = (uint8_t)(cp[0] & 0x7Fu);
+	return true;
 }
 
 bool rt4d_dmr_apply_channel(const rt4d_dmr_channel_t *ch)

@@ -52,6 +52,19 @@ int main(void)
 	assert(rt4d_audio_build_playback(f, sizeof(f), ulaw, 0) == 0u);
 	assert(rt4d_audio_build_playback(f, sizeof(f), ulaw, RT4D_AUDIO_PLAYBACK_MAX + 1u) == 0u);
 
+	// B5 opt 5 symbol-mode request: 0xB5 payload [5, mode], ACK carries FIFO free.
+	uint8_t mf[16];
+	uint16_t mn = rt4d_audio_build_mode(mf, sizeof(mf), false);
+	assert(mn == 2u + RT4D_BB_OVERHEAD);
+	assert(rt4d_baseband_parse(mf, mn, &cmd, &b2, &b3, &p, &plen));
+	assert(cmd == 0xB5u && b2 == 1u && b3 == 1u && plen == 2u && p[0] == 5u && p[1] == 0u);
+	mn = rt4d_audio_build_mode(mf, sizeof(mf), true);
+	assert(mn == 2u + RT4D_BB_OVERHEAD);
+	assert(rt4d_baseband_parse(mf, mn, &cmd, &b2, &b3, &p, &plen));
+	assert(p[0] == 5u && p[1] == 1u);
+	assert(rt4d_audio_build_mode(mf, 10, true) == 0u);
+	assert(rt4d_audio_build_mode(NULL, sizeof(mf), true) == 0u);
+
 	puts("audioBridgeTest: ok");
 	return 0;
 }
