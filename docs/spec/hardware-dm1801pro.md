@@ -111,8 +111,8 @@ Bluetooth.
 Three-wire serial, bit-banged: clock PTA7, data PTA8, chip select PTA30. A frame is CS low, an 8-bit address (bit 7 set
 for a read), 16 data bits MSB first, CS high. The radio's wait per half clock is five passes of a short busy loop,
 well under a microsecond at the 168 MHz core clock, so with the GPIO calls a frame takes some tens of microseconds (unverified;
-an earlier reading took the loop for 5 microseconds). RadioFoundry clocks it at 1 us per half clock, still slower than the
-radio; the per-burst switch (5.6) needs the speed.
+an earlier reading took the loop for 5 microseconds). RadioFoundry clocks it at the shared 3-wire timing
+(`RFBUS_3W_*_US` in `drivers/rf/rfbus/rfbus.h`), fast enough for the per-burst switch (5.6).
 
 ### 5.2 Frequency and band
 
@@ -872,4 +872,15 @@ after RF on. Fixed by switching the FD6818 straight between RX and TX per burst 
 
 ## Receive past the rated bands
 
-16-65, 174-400 and 470-740 MHz: the FD6818 band table. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Not measured on the radio.
+16-65, 174-400, 470-584 and 740-880 MHz. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2).
+
+| Range | Basis |
+|---|---|
+| 16-65, 174-400, 470-584 MHz | The synthesizer's lower half ([rf-fd6818.md](rf-fd6818.md#synthesizer-lock)). This radio writes no band word (5.2), so the chip picks its own divider. The bench unit locks from 15.5 MHz to 585.0 MHz; the 1 MHz margin is for temperature. |
+| 585-739 MHz | Not listed: the synthesizer never locks from 585.25 to 738.0 MHz on the bench unit, whatever the band words. |
+| 740-880 MHz | The synthesizer's upper half, which locks from 738.25 MHz to 1262.5 MHz. The top is the last frequency that reaches 12 dB SINAD. |
+
+Measured on the bench unit, cabled, FM 12 dB SINAD (in band, 430.2875 MHz: -123 dBm): -122 at 180 MHz, -114 to -116 at
+220-300, -122 at 350, -108.5 at 580, -71 at 740, -70.5 at 761, -59.5 at 790, -50 to -54 at 820-880. Past 740 MHz only strong nearby
+signals are heard. The receiver's gain word (0x13) reads 0x03DF in every band; full gain (0x03FF) changes nothing
+from 180 to 851 MHz, so this radio keeps one word. 16-65 MHz is not measured.

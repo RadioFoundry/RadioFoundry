@@ -244,6 +244,9 @@ CONFIG_VOX ?= $(CONFIG_FM)
 # reference oscillator trim: Settings > Advanced > Freq trim moves receive and transmit together (needs the board's
 # hal_radio_t.ref_trim; docs/spec/radio-features.md 6.1)
 CONFIG_REF_TRIM ?= y
+# a speaker the radio has besides the one in its body: Settings > Sound > Hand mic speaker turns it on beside it
+# (needs the board's hal_radio_t.speaker_select; docs/spec/radio-features.md 4.2a)
+CONFIG_SPEAKER_SELECT ?= y
 # receiver battery saving: FM receiver duty cycling while idle (needs FM)
 CONFIG_BATTERY_SAVE ?= $(CONFIG_FM)
 # vibration alerts on the board's motor (hal_power_t.vibrate) for messages, call alerts, private calls and emergencies,
@@ -308,9 +311,13 @@ CONFIG_FAULT_TRACE ?= y
 # (docs/feature-matrix.md); off, such a radio runs on the default settings and stores nothing. Radios with SPI NOR don't use it
 CONFIG_NAND_STORAGE ?= n
 
+## CONFIG_APRS's default: FM, where one of its backends can be on. A CONFIG_DMR=n build of a radio whose AFSK is off
+## (APRS_AFSK in BOARD_NOT_WRITTEN or BOARD_UNSUPPORTED, or CONFIG_APRS_AFSK=n) has none, so APRS is off there instead
+## of stopping the build. $(value) reads APRS_AFSK's setting as written, without expanding its default (which depends on
+## APRS); that setting must be a plain y or n. ci.sh's registry step resolves every board with DMR or FM off
 # APRS (core/aprs, docs/spec/aprs.md): our position sent by the beacon triggers, its settings and its page. The engine
 # only: it sends through the two backends below, and needs at least one. Transmit stays off until the user turns it on
-CONFIG_APRS ?= $(CONFIG_FM)
+CONFIG_APRS ?= $(if $(and $(filter y,$(CONFIG_FM)),$(or $(filter-out n,$(value CONFIG_APRS_AFSK)),$(filter y,$(CONFIG_DMR)))),y,n)
 # APRS on FM: position, status and message packets as AX.25 / 1200 baud AFSK through board.afsk, a KISS TNC on the host
 # port (needs APRS and FM). Off, APRS goes over DMR only and nothing of AX.25 is built
 CONFIG_APRS_AFSK ?= $(if $(and $(filter y,$(CONFIG_APRS)),$(filter y,$(CONFIG_FM))),y,n)
@@ -341,7 +348,7 @@ CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
 # interface, on with any air-framed mode (P25, NXDN); IMBE the full-rate voice decoder, with P25; MBE2400 the 2400
 # bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames, with the
 # first mode that uses it (none yet; the host tests build it); MBE the MBE core, with IMBE or MBE2400
-$(foreach f,AIR IMBE MBE2400 MBE,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived \
+$(foreach f,AIR IMBE MBE2400 MBE SYNTH_LOCK,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived \
 	from CONFIG_P25 and CONFIG_NXDN ($(origin CONFIG_$(f))): set those instead)))
 CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),y,n)
 # A board with no PCM path from the MCU to its speaker (BOARD_NO_PCM := y in its config.mk) has nothing to play the
@@ -350,6 +357,12 @@ CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),y,n)
 CONFIG_IMBE := $(if $(filter y,$(BOARD_NO_PCM)),$(if $(filter y,$(BOARD_MODEM_PCM)),$(CONFIG_P25),n),$(CONFIG_P25))
 CONFIG_MBE2400 := n
 CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
+# The synthesizer lock watch (radio_status_t.unlocked, docs/spec/radio-features.md 6.2.1): on with RX_EXT on a board whose
+# RF driver reports lock (BOARD_SYNTH_LOCK := y in its config.mk), where the extended ranges reach the synthesizer's edges
+CONFIG_SYNTH_LOCK := $(if $(filter y,$(BOARD_SYNTH_LOCK)),$(CONFIG_RX_EXT),n)
+ifneq ($(BOARD_SYNTH_LOCK),y)
+BOARD_UNSUPPORTED += SYNTH_LOCK	# the RF driver reports no lock (BOARD_SYNTH_LOCK)
+endif
 # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
 # air-framed mode such as P25 or NXDN, and DEBUGLINK; docs/spec/debuglink.md)
 CONFIG_AIR_RAW ?= n
@@ -372,7 +385,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM BATTERY_SAVE VIBRATE BT_PTT GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PACKET_TNC GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER AIR_RAW
+	RX_EXT VOX REF_TRIM SPEAKER_SELECT BATTERY_SAVE VIBRATE BT_PTT GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE PACKET_TNC GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER AIR_RAW
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -607,7 +620,7 @@ CONFIG_PACKET_RX := $(if $(call feature_on,APRS_RX),y,n)
 # Derived: the position service (core/position) is built for the GPS and for everything that reports our position
 CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS,$(call feature_on,$(f)))),y,n)
 
-FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_DATA_CORE POSITION AIR IMBE MBE PACKET PACKET_RX,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))
+FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_DATA_CORE POSITION AIR IMBE MBE PACKET PACKET_RX SYNTH_LOCK,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))
 
 ## Numeric build values (board config.mk sets the defaults; the command line overrides)
 # Display safe area in pixels: edges hidden by the bezel or lens. CONFIG_DISPLAY_INSET sets all four

@@ -35,7 +35,6 @@
 #define MIC_GAIN_DMR_DB		11u
 #define MIC_GAIN_FM_12K5_DB	11u
 #define MIC_GAIN_FM_25K_DB	11u
-#define RF_BIT_SCALE_US		1u		// 1 us per half clock, still slower than the radio (5.1)
 #define PA_RAMP_STEPS		40u		// 5.4
 #define PA_RAMP_STEP_US		50u
 // DMR bursts on the shared RF-burst task (dmr_rfburst.h), timed from the RF TX interrupt. The RF leaves receive 0.6 ms
@@ -108,7 +107,6 @@ static void rf_clk(bool level) { hrc_pin_write(PIN_RF_CLK, level); }
 static void rf_data_out(bool level) { hrc_pin_out(PIN_RF_DATA, level); }
 static void rf_data_release(void) { hrc_pin_in(PIN_RF_DATA); }
 static bool rf_data_in(void) { return hrc_pin_read(PIN_RF_DATA); }
-static void rf_delay_us(uint32_t us) { hal_delay_us(us * RF_BIT_SCALE_US); }
 
 static const rfbus_3w_pins_t rf_bus_pins = {
 	.cs = rf_cs,
@@ -116,7 +114,7 @@ static const rfbus_3w_pins_t rf_bus_pins = {
 	.data_out = rf_data_out,
 	.data_release = rf_data_release,
 	.data_in = rf_data_in,
-	.delay_us = rf_delay_us,
+	.delay_us = hal_delay_us,	// the shared timing, RFBUS_3W_*_US in rfbus.h (5.1)
 	.crit_enter = hrc_irq_save,
 	.crit_exit = hrc_irq_restore,
 	.delay_ms = hal_delay_ms,
@@ -639,6 +637,7 @@ static void status(radio_status_t *st)
 {
 	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
 	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
+	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = (int16_t)(fd6818_rssi_dbm(r67) + fd6818_rssi_cal_db(rssi_cal, sizeof(rssi_cal) / sizeof(rssi_cal[0]),
@@ -648,7 +647,11 @@ static void status(radio_status_t *st)
 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif
 	st->carrier = false;
-	st->tone_ok = mode != RADIO_MODE_FM || fd6818_rx_tone_ok(&fd, fd_tone(rx_tone.type));
+	fd6818_tone_t tt = fd_tone(rx_tone.type);
+	st->tone_ok = mode != RADIO_MODE_FM || tt == FD6818_TONE_NONE || fd6818_tone_found(r0c, tt);	// 0x0C above
+#if CONFIG_SYNTH_LOCK
+	st->unlocked = fd.state == FD6818_STATE_RX && (r0c & FD6818_CSS_PLL_LOCK) == 0u;	// idle or TX: says nothing
+#endif
 }
 
 // Receiver battery saving: the FD6818 idle and the RX path off; waking tunes again as rx() did. On a DMR channel
@@ -804,6 +807,12 @@ void dm1801pro_radio_diag(dm1801pro_radio_diag_t *d)
 uint8_t dm1801pro_codec_byte(uint8_t reg)
 {
 	return hrc7000_codec_rd(&modem, reg);
+}
+
+// The debug link's CHIP_REG (board.chip_reg): chip 0 is the FD6818
+bool dm1801pro_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	return fd6818_chip_reg(&fd, chip, page, reg, val, write);
 }
 
 const hal_radio_t dm1801pro_radio = {

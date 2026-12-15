@@ -204,8 +204,16 @@ void radio_settings_default(radio_settings_t *s)
 	s->rx_save = 0;		// off until the board's receiver sleep is verified on the bench
 	s->rx_save_idle_s = 10;
 	s->battery_off_s = 0;
-	s->backlight_dim_s = 30;
-	s->backlight_off_s = board.backlight_dims_only ? 0 : 120;
+	// A radio on vehicle power leaves its screen on (the menu's "Never"): it is read at a glance while driving, and
+	// there is no battery to save. A handheld dims after 30 s and goes dark after 2 minutes.
+	// This is keyed on the radio having no battery, so it holds for every mobile, the ones added later included:
+	// don't make it a per-board opt-in (`CAP_NO_BATTERY` already says which radios these are). It is only the
+	// default, and it is overridden two ways: the user picks any dim and off pair in Settings > Display > Backlight
+	// Dim/Off, and once a value is stored (settings_t.rs_stored) that is what the radio starts with instead. A board
+	// that needs to differ should say why here rather than add a flag of its own
+	bool fixed_supply = !board_has_battery();
+	s->backlight_dim_s = fixed_supply ? 0 : 30;
+	s->backlight_off_s = fixed_supply ? 0 : 120;
 	s->reply_s = RADIO_REPLY_CODEPLUG;
 	s->roam_rssi_dbm = -105;	// ROAM_RSSI_DEFAULT
 	s->roam_hyst_db = 6;		// ROAM_HYST_DEFAULT
@@ -1061,6 +1069,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
 	end_reception(sm, now_ms);
+	outputs(sm);		// the speaker closes before the receiver leaves the channel
 #if CONFIG_PACKET_RX
 	// Off the packet receive frequency (or out of FM): the layer lets go of the FM receive audio before the board
 	// changes mode. A
@@ -1372,12 +1381,12 @@ static uint32_t vfo_default_hz(void)
 		}
 	}
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		if (board.bands[i].tx) {
-			uint32_t mid = board.bands[i].lo_hz + (board.bands[i].hi_hz - board.bands[i].lo_hz) / 2;
+		if (board_bands()[i].tx) {
+			uint32_t mid = board_bands()[i].lo_hz + (board_bands()[i].hi_hz - board_bands()[i].lo_hz) / 2;
 			return mid - mid % RADIO_VFO_STEP_HZ;
 		}
 	}
-	return board_band_count() > 0 ? board.bands[0].lo_hz : 0;
+	return board_band_count() > 0 ? board_bands()[0].lo_hz : 0;
 }
 
 // A new RX frequency. A split VFO keeps its offset within one transmit band (board_offset_carries); otherwise it is
@@ -1519,7 +1528,7 @@ static uint32_t band_wrap(uint32_t hz, int dir)
 	bool found = false;
 	uint32_t best = 0;
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		if (dir > 0 && b->lo_hz > hz && (!found || b->lo_hz < best)) {
 			best = b->lo_hz;
 			found = true;
@@ -1532,7 +1541,7 @@ static uint32_t band_wrap(uint32_t hz, int dir)
 		return best;
 	}
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		uint32_t edge = dir > 0 ? b->lo_hz : b->hi_hz;
 		if (!found || (dir > 0 ? edge < best : edge > best)) {
 			best = edge;
@@ -1707,6 +1716,11 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
 		return TXDENY_BAND;
 	}
+#if CONFIG_SYNTH_LOCK
+	if (sm->view.rx_unlocked && ch->tx_hz == ch->rx_hz) {
+		return TXDENY_UNLOCKED;	// keying the frequency the synthesizer can't lock: off frequency (split: unknown)
+	}
+#endif
 	if (board_hwopt_pending() != NULL) {
 		// Unset, or stored but not applied until a restart: the transmitter may be set up for the wrong hardware
 		return TXDENY_HWOPT;
@@ -1720,11 +1734,29 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	return TXDENY_NONE;
 }
 
-// The board didn't key a frequency tx_check passed: a hardware option it still needs, or its own refusal (no
-// calibration there, for one), never the band
-static uint8_t board_refusal(void)
+// The power level has no drive at hz while another level has one, so another level would transmit
+static bool level_uncalibrated(uint32_t hz, uint8_t power)
 {
-	return board_hwopt_pending() != NULL ? TXDENY_HWOPT : TXDENY_REFUSED;
+	uint16_t (*drive)(uint32_t, uint8_t) = board.radio->tx_drive_level;
+	if (drive == NULL || !tx_limit_allows(hz) || drive(hz, power) != 0u) {
+		return false;
+	}
+	for (uint8_t l = 0; l < board.power_count; l++) {
+		if (l != power && drive(hz, l) != 0u) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The board didn't key a frequency tx_check passed: a hardware option it still needs, a power level its calibration
+// gives no drive at this frequency while another level has one, or its own refusal, never the band
+static uint8_t board_refusal(uint32_t hz, uint8_t power)
+{
+	if (board_hwopt_pending() != NULL) {
+		return TXDENY_HWOPT;
+	}
+	return level_uncalibrated(hz, power) ? TXDENY_NO_PA_CAL : TXDENY_REFUSED;
 }
 
 // A busy refusal over a call the user hears is quiet: the screen says "Channel busy", and no tone covers the call. On
@@ -1766,6 +1798,20 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 		beep(sm, BEEP_TOT_WARN);
 	}
 }
+
+#if CONFIG_DMR || CONFIG_SIG_TONES
+// A beep is playing or its audio is still in the board's buffers: a hold before keying (the DMR talk permit, the FM
+// start tone) waits for it, so none of it is left to reach the modulator
+static bool permit_busy(void)
+{
+#if CONFIG_BEEP
+	const hal_audio_t *a = board.audio;
+	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
+#else
+	return false;
+#endif
+}
+#endif
 
 // --- DMR: the call stack on DMR channels (core/dmr/call), voice through core/dmr/ambe ---
 #if CONFIG_DMR
@@ -1888,16 +1934,6 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 // Longest our DMR end tone waits for the audio path to open after the transmission (the engine's last burst)
 #define DMR_END_WAIT_MS		400u
 
-static bool permit_busy(void)
-{
-#if CONFIG_BEEP
-	const hal_audio_t *a = board.audio;
-	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
-#else
-	return false;
-#endif
-}
-
 // Whether the DMR talk permit sounds on the speaker: the radio's own tone when the setting is the default (and the
 // talk permit is on), else the start of transmission tone's sequence when it is set to sound there
 static bool permit_local(const radio_sm_t *sm)
@@ -1991,6 +2027,11 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.talk_target.id = sm->one_shot ? sm->one_shot_id : sm->manual ? sm->manual_id : sm->talk_id;
 	cfg.talk_target.private_call = sm->one_shot ? sm->one_shot_private : sm->manual ? sm->manual_private :
 		sm->talk_private;
+	// A one-shot target stands in for the channel's (or the chosen) target for a call and its reply window: that
+	// talkgroup is still heard meanwhile, so a call to it isn't missed and joined late (#1814)
+	if (sm->one_shot && !(sm->manual ? sm->manual_private : sm->talk_private)) {
+		cfg.listen.base_group = sm->manual ? sm->manual_id : sm->talk_id;
+	}
 	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
 	cfg.listen.any_cc = cfg.listen.both_ts = cfg.listen.hear_all;
@@ -2047,6 +2088,7 @@ static void dmr_configure(radio_sm_t *sm)
 		if (id != 0) {
 			cfg.talk_target.id = id;
 			cfg.talk_target.private_call = priv;
+			cfg.listen.base_group = 0;	// the emergency target replaces a one-shot's too
 		}
 		cfg.tx_svc |= DMR_SVC_EMERGENCY;
 		cfg.access = DMR_ACCESS_IMPOLITE;
@@ -2853,7 +2895,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		dmr_call_key_listening();
 		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
 			dmr_call_key_refused();
-			deny(sm, board_refusal());
+			deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 			return;
 		}
 		sm->dmr_keyed = true;
@@ -5271,6 +5313,15 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;	// a mixed frequency's check ends with its stop (scan_mixed)
+#if CONFIG_DMR
+	// A zone or VFO scan leaving a stop leaves the call heard there: its reply window ends, as it does with a
+	// channel change. The stack only ends it on a new frequency, color code, timeslot or talk target, so a later stop
+	// on the same repeater would hear the left call's talkgroup and hold for the whole resume delay (#1515). Dual
+	// watch keeps it: the reply window holds its selected channel
+	if (sc->kind != SCAN_DUAL) {
+		dmr_call_reply_cancel();
+	}
+#endif
 	if (sc->kind == SCAN_DUAL) {
 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
 			scan_stop(sm, false, now_ms);
@@ -5335,16 +5386,16 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 		if (lo_hz == 0 && hi_hz == 0) {
 			// The band the VFO is in
 			for (uint8_t i = 0; i < board_band_count(); i++) {
-				if (sm->view.ch.rx_hz >= board.bands[i].lo_hz && sm->view.ch.rx_hz <= board.bands[i].hi_hz) {
-					lo_hz = board.bands[i].lo_hz;
-					hi_hz = board.bands[i].hi_hz;
+				if (sm->view.ch.rx_hz >= board_bands()[i].lo_hz && sm->view.ch.rx_hz <= board_bands()[i].hi_hz) {
+					lo_hz = board_bands()[i].lo_hz;
+					hi_hz = board_bands()[i].hi_hz;
 				}
 			}
 		}
 		// Both ends in one band, and room for two stops
 		bool same_band = false;
 		for (uint8_t i = 0; i < board_band_count(); i++) {
-			const band_t *b = &board.bands[i];
+			const band_t *b = &board_bands()[i];
 			if (lo_hz >= b->lo_hz && hi_hz <= b->hi_hz) {
 				same_band = true;
 			}
@@ -6832,6 +6883,45 @@ static void fm_lead_start(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_SIG_TONES
+// The longest the keying waits for the FM start tone to play out: the longest chain (900 ms) and some margin
+#define FM_PREKEY_MAX_MS	1200u
+// ... and the shortest: the tone's first block is only queued by then (as PERMIT_HOLD_MIN_MS)
+#define FM_PREKEY_MIN_MS	40u
+
+// Whether the FM start tone's speaker copy plays before the transmitter keys. A board with CAP_BEEP_NOT_IN_FM_TX can't
+// play the speaker while it transmits FM: its modem mixes the speaker PCM into the modulator, so the codec doesn't play
+// it then, or its speaker amplifier is off. So the copy plays in a short receive-only hold, as the DMR talk permit does
+// (permit_before_key), and the carrier follows. Not when the modem's sidetone plays it with the
+// on-air copy (lead_side), nor with the host's audio, which has no start tone
+static bool fm_start_before_key(const radio_sm_t *sm)
+{
+	if ((board.caps & CAP_BEEP_NOT_IN_FM_TX) == 0 || sm->host_audio || !sig_local_on(sm, SIG_EV_BEGIN)) {
+		return false;
+	}
+#if CONFIG_FM_TX_TONES
+	if (board.radio->tx_tone != NULL && lead_side(sm)) {
+		return false;
+	}
+#endif
+	return true;
+}
+
+// The hold's end: the tone has played out, and the keying goes on in ptt_down's second pass, which checks the channel again
+static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint32_t held = now_ms - sm->fm_pre_ms;
+	if (held < FM_PREKEY_MIN_MS || (held < FM_PREKEY_MAX_MS && permit_busy())) {
+		return;
+	}
+	sm->fm_pre_ms = 0;
+	sm->ptt = false;
+	sm->fm_pre_go = 1;
+	ptt_down(sm, now_ms);
+	sm->fm_pre_go = 0;
+}
+#endif
+
 #if CONFIG_P25
 // --- P25 conventional: radio_p25.c runs the engine and the voice; the transmitter is the air modes' (below) ---
 
@@ -7035,7 +7125,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	outputs(sm);
 	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
 		o->tx_abort();
-		deny(sm, board_refusal());
+		deny(sm, board_refusal(hz, sm->view.power));
 		return;
 	}
 	sm->air_keyed = true;
@@ -7339,6 +7429,17 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_SIG_TONES
+	// The start tone on the speaker plays first on a board that can't play it while it transmits FM (fm_start_before_key)
+	uint8_t pre = sm->fm_pre_go;
+	sm->fm_pre_go = 0;
+	if (pre == 0 && fm_start_before_key(sm)) {
+		sm->fm_pre_ms = now_ms != 0 ? now_ms : 1;	// fm_prekey_poll keys once it has played
+		sig_local(sm, SIG_EV_BEGIN);
+		changed(sm);
+		return;
+	}
+#endif
 	sm->view.state = RS_TX;		// speaker off, red LED on, before keying
 	sm->view.tx_auto = false;
 	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
@@ -7348,7 +7449,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	outputs(sm);
 	const channel_t *ch = &sm->view.ch;
 	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
-		deny(sm, board_refusal());
+		deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 		return;
 	}
 #if CONFIG_NET_USRP
@@ -7359,11 +7460,16 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
-	// The start of transmission tone on the speaker. CAP_BEEP_NOT_ON_AIR is about the DMR engine closing the audio path
-	// while it transmits; the FM transmitter doesn't, so the speaker copy plays on every board
+	// The start of transmission tone on the speaker, now that it is keyed. On a board with CAP_BEEP_NOT_IN_FM_TX it already
+	// played before keying (above): none of them plays the speaker while it transmits FM
 	bool side = false;
 #if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
 	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
+#endif
+#if CONFIG_SIG_TONES
+	if (pre == 1) {
+		side = true;	// played before keying
+	}
 #endif
 	if (!side && sig_local_on(sm, SIG_EV_BEGIN)) {
 		sig_local(sm, SIG_EV_BEGIN);
@@ -7386,7 +7492,13 @@ static void satellite_arm(radio_sm_t *sm, uint32_t now_ms)
 	}
 	subtone_t normal_tone = sm->view.ch.tx_tone;
 	sm->view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 744u };
+#if CONFIG_SIG_TONES
+	sm->fm_pre_go = 2;	// it needs the carrier at once
+#endif
 	ptt_down(sm, now_ms);
+#if CONFIG_SIG_TONES
+	sm->fm_pre_go = 0;
+#endif
 	sm->view.ch.tx_tone = normal_tone;
 	if (sm->view.state != RS_TX || !sm->ptt) {
 		ptt_release(sm, false, now_ms);
@@ -7409,6 +7521,13 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #endif
 	sm->ptt = false;
 	activity(sm, now_ms);
+#if CONFIG_SIG_TONES
+	if (sm->fm_pre_ms != 0) {
+		sm->fm_pre_ms = 0;	// let go before it keyed: nothing went on air, so no end tone
+		changed(sm);
+		return;
+	}
+#endif
 	if (sm->host_audio) {
 		roger = false;		// the host sends its own audio, tones included
 	}
@@ -10294,6 +10413,9 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st;
+#if CONFIG_SYNTH_LOCK
+	st.unlocked = false;	// a board that can't tell leaves it
+#endif
 	sm->led_now = now_ms;
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
@@ -10380,6 +10502,16 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
 	sm->view.noise = st.noise;
+#if CONFIG_SYNTH_LOCK
+	// The lock bit can read wrong once while the synthesizer settles or hunts: a change counts after
+	// RADIO_UNLOCK_POLLS polls in a row that disagree with the view, either way
+	sm->unlock_polls = st.unlocked != sm->view.rx_unlocked ? (uint8_t)(sm->unlock_polls + 1u) : 0u;
+	if (sm->unlock_polls >= RADIO_UNLOCK_POLLS) {
+		sm->unlock_polls = 0;
+		sm->view.rx_unlocked = st.unlocked;
+		changed(sm);
+	}
+#endif
 #if CONFIG_DMR
 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).
@@ -10464,6 +10596,15 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 
+#if CONFIG_SIG_TONES
+	if (sm->fm_pre_ms != 0) {
+		fm_prekey_poll(sm, now_ms);
+		if (sm->fm_pre_ms != 0) {
+			outputs(sm);
+			return;		// still playing the start tone
+		}
+	}
+#endif
 	if (sm->view.state == RS_TX) {
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
 		if (sm->satellite_arm_active && (int32_t)(now_ms - sm->satellite_arm_end_ms) >= 0) {
@@ -10547,6 +10688,13 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			sm->sql_rssi = held_rssi(&st, sq, open_below);
 			changed(sm);
 		} else {
+#if CONFIG_BATTERY_SAVE
+			// A carrier the RX tone holds back: the receiver stays awake while it lasts. The chip's tone detector
+			// takes longer than a battery-save listen window to report (#1237)
+			if (sq != 0 && st.noise < open_below && !sm->view.tone_ok) {
+				sm->activity_ms = now_ms;	// not activity(): no speaker warm-up for a call the tone holds back
+			}
+#endif
 			track_floor(sm, &st, now_ms);
 		}
 	} else if (holds) {
