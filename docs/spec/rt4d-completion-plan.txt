@@ -1,6 +1,6 @@
 RT-4D / HF6853 COMPLETION PLAN
 ==============================
-Last updated: 2026-12-15
+Last updated: 2026-12-15 (session 2)
 Working branch: radio/rt4d-port (fork: KC1WSO/RadioFoundry)
 Companion docs: docs/spec/rt4d-hf6853-patch.md, docs/spec/hardware-rt4d.md
 Secondary repo: RadioFoundry-RT-4D (staging notes and specs)
@@ -56,31 +56,36 @@ TASK LIST (15 work packages)
     Exit: T0/T2 checklist for all retained stock features passes.
     Next step: fold remaining board checks into Drop 1 regression list.
 
-02. Repository baseline, commits, CI and docs               [ 40% ]
+02. Repository baseline, commits, CI and docs               [ 70% ]
     Depends: 01, 03
     Scope: commit all WIP on radio/rt4d-port, keep fork snapshot coherent,
     update README/config comments, CI build coverage, patch dependency docs.
-    Done: HF6853 builder/tooling/docs committed (dcd1a2004); host tests exist.
-    Remaining: commit current WIP (AES wrappers, air provider, DMR policy),
-    fix stale config.mk/README statements, push a tagged test build, keep
-    known-good builder hashes in docs.
+    Done: HF6853 builder/tooling/docs committed; WIP baseline (AES wrappers,
+    air provider, DMR policy, config comments, AES host tests wired into
+    tests/host/Makefile) committed and pushed as 7508a7160; timing patch as
+    142ed711c; host AES tests pass; make BOARD=rt4d builds 197,184 B flash /
+    43,928 B RAM.
+    Remaining: tag Drop 1 build, publish tester checklist/recovery notes,
+    confirm CI/clean-tree build, keep hashes current.
     Exit: clean branch, reproducible build, CI green, public test tag.
-    Next step: commit/push WIP baseline and tag Drop 1.
+    Next step: prepare Drop 1 tag + tester checklist (bench flash pending).
 
-03. HF6853 RX symbol stream + timing/phase closure         [ 75% ]
+03. HF6853 RX symbol stream + timing/phase closure         [ 90% ]
     Depends: none
     Scope: continuous 24 kSa/s RX tap; 4800 sym/s (144 symbols) and 2400
     sym/s (72 symbols, 18 valid bytes) framing; phase/timing recovery;
     minimize residual block-start symbol errors so FEC locks reliably.
-    Done: ring write-pointer fix removed symbol-92 jump; phase-search cave
-    tested; tracking search improved 2400 sym/s shifted case to 67-72/72;
-    4800 sym/s 136-140/144 in emulator.
-    Remaining: finish robust phase tracking/scoring (reduce boundary errors
-    and any residual symbol mismatches), settle cave space placement, fold
-    into build_patch.py with deterministic hash, rerun all emulator cases.
+    Done: ring write-pointer fix removed symbol-92 jump; tracking cave folded
+    into build_patch.py: RX 900 B @0xC8A50, TX cave 320 B @0xCB600, feeder
+    544 B @0xCB800; deterministic patch hash d5c2cd8f... (full 50ee6fb7...).
+    Emulator: 4800 136-140/144 (sum 2896/3024), 2400 unshifted 56-72/72 (sum
+    1465/1512), shifted 67-72/72 (sum 1478/1512, previously 1424 with 47/72
+    outlier); docs updated.
+    Remaining: optional reduction of residual block-start symbol errors and
+    full-engine RX FEC-lock check; hardware validation belongs to Task 05.
     Exit: T1 4800 + 2400 + shifted-phase regressions pass; patch builder
     reproduces final hash; docs updated.
-    Next step: integrate tracking cave into fork builder and run regressions.
+    Next step: carry final image into Task 05 bench cycle.
 
 04. HF6853 TX/feeder and dual-rate symbol path             [ 85% ]
     Depends: none
@@ -99,8 +104,8 @@ TASK LIST (15 work packages)
     P25 C4FM deviation/pulse shaping, NXDN48 6.25 kHz filter/occupied BW,
     symbol clock tolerance, foreign DMR radio interoperability.
     Done: early cave image flashed successfully with CRC match; radio boots
-    and works DMR on 145.500 MHz, DM-32UV detects it; latest 099526a5 image
-    built and emulator-tested.
+    and works DMR on 145.500 MHz, DM-32UV detects it; latest timing-recovery
+    image d5c2cd8f built and emulator-tested.
     Remaining: flash final timing-fix image, verify DMR regression, run
     on-air P25/NXDN symbol tests, RF/audio measurements, record recovery
     procedure and bench results.
@@ -236,7 +241,7 @@ TASK LIST (15 work packages)
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 41% (15 tasks; last updated 2026-12-15).
+Unweighted average of task percentages: 44% (15 tasks; last updated 2026-12-15 session 2).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 15 tests.
@@ -329,12 +334,13 @@ Drop 6:
 ---------------------------------------------------------------------------
 IMMEDIATE NEXT ACTIONS (WORK QUEUE)
 ---------------------------------------------------------------------------
-1. Commit current RT-4D WIP + clean stale config comments/README (Task 02).
-2. Fold tracking RX cave into build_patch.py, update docs/hash, run all
-   emulator symbol regressions (Task 03).
-3. Prepare Drop 1 tag and test checklist; bench flash final HF6853 image and
-   run DMR regression + AES/SMS bench checks (Tasks 05, 11).
-4. Prototype HF6853 audio bridge in emulator (Task 08), starting with P25
+1. DONE (session 2): commit/push WIP baseline + timing-recovery HF6853
+   builder/docs/hash (Tasks 02/03).
+2. Prepare Drop 1 tag + tester checklist; bench flash final HF6853 image
+   (d5c2cd8f) and run DMR regression + AES/SMS bench checks (Tasks 05, 11).
+3. Prototype HF6853 audio bridge in emulator (Task 08), starting with P25
    PCM path so P25 voice can land in Drop 2.
-5. In parallel, define compact TLV/KISS layout and P25/NXDN data framing
-   host-test skeletons (Tasks 13/14).
+4. Add host tests/prototype compact TLV/KISS layout and P25/NXDN data framing
+   skeletons (Tasks 13/14).
+5. Keep Task 03 residual boundary errors on watch; validate RX FEC lock once
+   full P25/NXDN engines run on the final image.
