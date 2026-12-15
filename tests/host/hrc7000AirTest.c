@@ -21,6 +21,8 @@ static int failures, checks;
 #define PHY_RDY		(1u << 12)
 #define HALF		HRC7000_FM_RX_SAMPLES
 #define DMR_MOD_BIAS	0x01E94A4Au	// a board's DMR value: modulation bytes 0x4A
+#define DMR_RF_CONTROL	0x000B0B1Au	// a board's tx_pre_on 1.1 ms and RF TX lead 1.1 ms
+#define AIR_RF_CONTROL	0x00040B1Au	// the same with the chip's tx_pre_on 0.4 ms
 #define IDLE		0x77u
 
 static uint32_t regs[0x600 / 4];
@@ -254,6 +256,9 @@ static void setup(void)
 	REG(C7_FM_DEV_COEF) = 0x33500u;
 	REG(C7_WORK_MODE) = C7_WORK_MODE_DMR;
 	REG(C7_RF_MOD_BIAS) = DMR_MOD_BIAS;
+	dev.tx_pre_on = 11;
+	dev.rf_tx_lead = 11;
+	REG(C7_RF_CONTROL) = DMR_RF_CONTROL;
 	hrc7000_audio_bits(&dev, C7_AUDIO_FM_PLAY | 1u, 0);
 	hrc7000_air_init(A, &dev, &ops, B, SM, NULL);
 
@@ -449,7 +454,11 @@ static void test_tx(void)
 
 	CHECK(hrc7000_air_tx_begin(A));
 	CHECK(REG(C7_WORK_MODE) == C7_WORK_MODE_PHY && REG(C7_LAYER2_CONTROL) == 0x82u && REG(C7_AUDIO_BUFFER_CLR) == 3);
-	CHECK(REG(C7_RF_MOD_BIAS) == 0x01E94949u);
+	CHECK(REG(C7_RF_MOD_BIAS) == 0x01E94949u && REG(C7_RF_CONTROL) == AIR_RF_CONTROL);
+	// A board that sets its lead in tx() (a retune during the transmission): the chip's tx_pre_on stays
+	hrc7000_set_rf_tx_lead(&dev, 16);
+	CHECK(REG(C7_RF_CONTROL) == 0x0004101Au);
+	hrc7000_set_rf_tx_lead(&dev, 11);
 	CHECK(half_is(0, NULL) && half_is(1, NULL));
 	CHECK(!hrc7000_air_tx_begin(A) && hrc7000_air_tx_active(A));
 	uint32_t t_begin = now;
@@ -495,7 +504,7 @@ static void test_tx(void)
 	CHECK(A->st.tx_slots == slots0 + 5 && A->st.tx_underruns == 0);
 	slot();
 	CHECK(!rf_state && rf_off == 1 && !hrc7000_air_tx_active(A));
-	CHECK(REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && copy_set_up());
+	CHECK(REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL && copy_set_up());
 
 	hrc7000_air_poll(A);
 	CHECK(count_ev(AIR_EV_TX_STARTED) == 1 && count_ev(AIR_EV_TX_SPACE) == 1 && count_ev(AIR_EV_TX_DONE) == 1);	// in a row: one
@@ -509,7 +518,7 @@ static void test_tx(void)
 	hrc7000_air_poll(A);
 	CHECK(ngot == HALF && nresets == resets + 1 && lock_depth == 0);
 	hrc7000_air_close(A, true);
-	CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+	CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 }
 
 static void test_underrun_and_end(void)
@@ -575,7 +584,7 @@ static void test_abort_watchdog_suspend(void)
 	hrc7000_air_isr_rftx(A);
 	slot();
 	hrc7000_air_tx_abort(A);
-	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && copy_set_up());
+	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL && copy_set_up());
 	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 	hrc7000_air_poll(A);
 	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].arg == 0);	// a normal end
@@ -599,14 +608,15 @@ static void test_abort_watchdog_suspend(void)
 	CHECK(rf_state);
 	now += 2000;
 	hrc7000_air_poll(A);
-	CHECK(!rf_state && A->st.stalls == 2 && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+	CHECK(!rf_state && A->st.stalls == 2 && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 
 	// The board leaves DMR under the session: the transmission ends, nothing taken until it is back
 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
 	hrc7000_air_isr_rftx(A);
 	slot();
+	CHECK(REG(C7_RF_CONTROL) == AIR_RF_CONTROL);
 	hrc7000_air_suspend(A);
-	CHECK(!rf_state && !hrc7000_air_tx_active(A));
+	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 	CHECK(!hrc7000_air_tx_queue(A, &c0) || !hrc7000_air_tx_begin(A));
 	hrc7000_air_tx_abort(A);
 	REG(C7_WORK_MODE) = 0x55;	// the board's FM set-up
@@ -749,7 +759,7 @@ static void test_open_close_dmr(void)
 	hrc7000_air_isr_rftx(A);
 	slot();
 	hrc7000_air_close(A, true);
-	CHECK(!rf_state && dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+	CHECK(!rf_state && dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 	hrc7000_air_poll(A);
 	CHECK(count_ev(AIR_EV_TX_DONE) == 0);	// the session is over: nothing goes out
 	slot();
@@ -866,7 +876,7 @@ static void test_fuzz(void)
 		hrc7000_air_poll(A);
 		CHECK(continuous(0) && bad_times == 0);
 		CHECK(count_ev(AIR_EV_TX_DONE) == begun && count_ev(AIR_EV_TX_STARTED) <= begun);
-		CHECK(!rf_state && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+		CHECK(!rf_state && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 		hrc7000_air_close(A, true);
 		CHECK(dmr_set_up());
 		if (failures != 0) {

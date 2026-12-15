@@ -1135,6 +1135,10 @@ back at close.
   after it starts the soft modem over, as does the first half after open, `rx_restart` or a transmission.
 - The task runs the soft modem on each half. Its state lies in the halted slot engine's transmit queue, at the first
   address aligned for it (the queue is bytes; an unaligned state faults).
+- While a transmission is queued and not yet begun (`tx_queue` before `tx_begin`), the task drops each half instead,
+  and the first half after starts the soft modem over. The voice encoder starts at that point, and the encoder and
+  the soft modem together can take more CPU than the radio has, so the task that begins the transmission never runs. A
+  `tx_begin` that refuses drops the queue, so receive comes back.
 - The band is 0 to 2750 Hz flat (`HRC6000_AIR_COPY_HI_HZ`, the -3 dB edge through the RF chip). A board that gives its
   measured inverse of the copy (`rx_eq`) states the wider edge it reaches with it. The counts per kHz are not known (`rx_counts_per_khz` 0): the soft modem takes the level
   from each sync. Positive is above the carrier.
