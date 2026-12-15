@@ -29,6 +29,24 @@ static void call_end(p25_call_rx_t *c)
 		c->sink->end(c->ctx);
 }
 
+static bool voice_lc(const p25_call_rx_t *c, uint8_t *raw, p25_lc_t *lc)
+{
+#if CONFIG_P25_TRUNK
+	// AABH 5.2.1 uses the standard group address and source positions.
+	if (c->rx.trunk && raw[0] == P25_LCF_GROUP && raw[1] == 0x90) {
+		raw[1] = 0;
+		p25_lc_parse(raw, lc);
+		lc->mfid = 0x90;
+		lc->emergency = false;
+		lc->regroup_enc = (raw[2] & 0x40) != 0;
+		return true;
+	}
+#else
+	(void)c;
+#endif
+	return p25_lc_parse(raw, lc);
+}
+
 static void on_unit(const p25_rx_unit_t *u, void *ctx)
 {
 	p25_call_rx_t *c = ctx;
@@ -68,7 +86,7 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 
 			if (p25_ldu_lc_get(u->air, raw) < 0) {
 				c->stats.lc_fail++;
-			} else if (p25_lc_parse(raw, &lc)) {
+			} else if (voice_lc(c, raw, &lc)) {
 				if (!c->call.have_lc || memcmp(&lc, &c->call.lc, sizeof lc))
 					changed = true;
 				c->call.lc = lc;
@@ -109,6 +127,10 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 		return;
 	// Encrypted voice decodes to noise: it stays here. (A late entry learns the algorithm with its first LDU2;
 	// an LDU1 before that is taken as clear, as a call without encryption sync is)
+#if CONFIG_P25_TRUNK
+	if (c->call.have_lc && c->call.lc.regroup_enc)
+		return;
+#endif
 	if (c->call.algid != P25_ALGID_CLEAR)
 		return;
 	for (uint8_t n = 0; n < P25_VOICE_FRAMES; n++) {

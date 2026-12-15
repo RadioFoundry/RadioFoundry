@@ -29,6 +29,7 @@
 #define P25_FOLLOW_CC_LOST_MS	1000	// nothing decoded on the control channel held: hunt again
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
+#define P25_FOLLOW_REGROUP_MS	20000	// Tgrp_rgrp, AABH Annex A
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000
@@ -196,12 +197,12 @@ typedef struct {
 	uint32_t rng;
 	uint8_t pend;		// the inbound opcode waiting to go or for its answer, 0xFF none
 	uint8_t tries;
-	bool sent;		// pend went: waiting for its answer
-	bool heard;		// a block decoded since the last tune
-	bool site_heard;	// the site's identity heard on the control channel held
-	bool busy;		// the last outbound status symbol said the inbound channel is busy
-	bool ptt;		// PTT is held
-	bool blocked;		// a blocked system heard or programmed: silent until p25_follow_begin
+	bool sent : 1;		// pend went: waiting for its answer
+	bool heard : 1;		// a block decoded since the last tune
+	bool site_heard : 1;	// the site's identity heard on the control channel held
+	bool busy : 1;		// the last outbound status symbol said the inbound channel is busy
+	bool ptt : 1;		// PTT is held
+	bool blocked : 1;		// a blocked system heard or programmed: silent until p25_follow_begin
 	uint16_t talk_ch;	// our granted channel
 	uint16_t cc_chan;	// the control channel's own number, from its broadcasts
 	uint8_t reg_rfss, reg_site;	// where registration was accepted
@@ -219,15 +220,19 @@ typedef struct {
 	uint32_t t_hold;	// the talk group hold began
 	uint32_t t_left;	// left a call on its terminator
 	uint32_t backoff;	// ms
+	uint32_t t_regroup;	// last announcement or return to control
+	uint16_t supergroup;	// receive only, for cfg->talk_group
 	uint16_t hold_tg, left_tg, left_ch;
 	uint16_t learn[P25_FOLLOW_LEARN];
 	uint8_t nlearn;
 	uint8_t good;		// the last control channel that answered, 0xFF none
 	uint8_t tried;		// candidates tried in this pass
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
-	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
-	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
-	bool have_id;		// the candidate's system identity matched
+	uint8_t regroup_opts;	// A4 options including SSN, zero for MFID 90
+	bool left_wrong : 1;
+	bool left_enc : 1;		// left_ch / left_tg is an encrypted call skipped
+	bool tuning : 1;		// a tune was asked: units are of the old channel until p25_follow_retuned
+	bool have_id : 1;		// the candidate's system identity matched
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
 	rx_seen_t seen;		// P25_FOLLOW_BAD_CRC: blocks that failed their CRC lately
@@ -241,6 +246,8 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 void p25_follow_end(p25_follow_t *f);
 // The receiver is on the frequency of the last tune
 void p25_follow_retuned(p25_follow_t *f, uint32_t now);
+// An additional group accepted on a member grant during simulselect.
+uint16_t p25_follow_alias(const p25_follow_t *f);
 // A unit the receiver took (p25_engine_hooks_t.rx_unit), and a call's fields (rx_call)
 void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now);
 void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now);

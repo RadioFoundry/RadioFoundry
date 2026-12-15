@@ -809,6 +809,7 @@ static void trunk_service(p25_mem_t *m)
 		uint32_t hz = t->hz;
 		p25_engine_cfg_t c = *engine_cfg(m);
 
+		c.rx_alias = t->what == P25_FOLLOW_TUNE_GROUP ? p25_follow_alias(&t->f) : 0;
 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
 #if P25_P2_RX
 		// A call on a two-slot carrier: its slot's receiver instead of the Phase 1 engine, opened after the tune

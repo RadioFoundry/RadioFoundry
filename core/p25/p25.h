@@ -110,6 +110,9 @@ typedef struct {
 	uint8_t lcf;
 	uint8_t mfid;
 	bool emergency;		// group calls
+#if CONFIG_P25_TRUNK
+	bool regroup_enc;	// protected MFID 90 group voice
+#endif
 	uint16_t tgid;		// group calls
 	uint32_t dst;		// unit to unit calls
 	uint32_t src;

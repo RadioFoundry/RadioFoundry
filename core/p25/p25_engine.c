@@ -21,6 +21,10 @@ static void view_end(p25_engine_t *e) { e->seq++; }
 // The squelch on top of the NAC: every call, or only the ones to our talk group, to everyone or to us
 static bool wanted(const p25_engine_t *e, const p25_call_t *c)
 {
+#if CONFIG_P25_TRUNK
+	if (c->have_lc && c->lc.regroup_enc)
+		return false;
+#endif
 	if (!e->cfg.rx_tgid)
 		return true;
 	if (c->have_lc && c->lc.lcf == P25_LCF_UNIT)
@@ -28,6 +32,10 @@ static bool wanted(const p25_engine_t *e, const p25_call_t *c)
 	// Before the link control is in, the header's talk group decides; a late entry waits for its first LDU1
 	if (!c->have_lc && c->late)
 		return false;
+#if CONFIG_P25_TRUNK
+	if (e->cfg.trunk && e->cfg.rx_alias && c->lc.tgid == e->cfg.rx_alias)
+		return true;
+#endif
 	return c->lc.tgid == e->cfg.rx_tgid || c->lc.tgid == P25_TGID_EVERYONE;
 }
 
