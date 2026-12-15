@@ -1,0 +1,340 @@
+RT-4D / HF6853 COMPLETION PLAN
+==============================
+Last updated: 2026-12-15
+Working branch: radio/rt4d-port (fork: KC1WSO/RadioFoundry)
+Companion docs: docs/spec/rt4d-hf6853-patch.md, docs/spec/hardware-rt4d.md
+Secondary repo: RadioFoundry-RT-4D (staging notes and specs)
+
+HOW TO USE THIS FILE
+--------------------
+- Update percentages and "next step" lines after every work session.
+- A task may only be marked 100% when its exit criteria AND test gates pass.
+- Keep test drops small and frequent. Every drop must include:
+  radio firmware hash or patch hash, what changed, what to test, known limits,
+  and recovery instructions.
+- No vendor firmware, extracted vendor code, or reference implementation code
+  is committed to the MIT tree or binaries. Keep licenses clean.
+- Bench flashing requires an explicit go-ahead and a recovery image on hand.
+
+TARGET FEATURE SET
+------------------
+- DMR Tier II conventional voice + data; DMR Tier III trunking wired where
+  required (stock HF6853 handles conventional DMR; Tier III is core/board work).
+- P25 Phase 1: voice (IMBE) + packet data, C4FM 4800 sym/s.
+- NXDN48/96: voice (AMBE+2) + data, 2400 and 4800 sym/s.
+- Optional per-channel AES-256 for voice and data: clear when the channel
+  selects no key, AES-256 when a key is selected; no frequency/band gating,
+  no forced fallback key. Standard DMR SMS stays interoperable when clear.
+- Efficient ATAK/CoT KISS bridge over DMR/P25/NXDN data bearers, with
+  standard DMR SMS as the legacy fallback (e.g. Retevis NR30D).
+- Scan, dual-watch, VFO and existing FM features retained.
+- Release build keeps CONFIG_CRASH_LOG and CONFIG_SUPPORT_INFO cut; a
+  diagnostic build may re-enable crash logging.
+- Out of scope for the HF6853 path: P25 Phase 2 (different H-DQPSK/TDMA modem;
+  would need a different baseband or pre-demod I/Q on future hardware).
+
+TERMINOLOGY / GATES
+-------------------
+T0 Host/unit test: pure logic on the Mac, assertion-based.
+T1 Emulator test: BekenEmulator BK7252 audio/GDMA + HF6853 firmware.
+T2 Single-radio bench: flash, boot, RF loopback, audio, recovery.
+T3 Two-radio / interop bench: RT-4D to RT-4D and cross-brand peers.
+T4 Release gate: clean build, full host/CI tests, bench checklist, docs.
+
+---------------------------------------------------------------------------
+TASK LIST (15 work packages)
+---------------------------------------------------------------------------
+
+01. RT-4D board foundation and stock DMR baseline          [ 85% ]
+    Depends: none
+    Scope: clocks, display, keypad, SPI NOR, codeplug, RF RX/TX, audio,
+    storage/settings, scan/dual-watch/VFO, stock DMR voice.
+    Done: board boots, FM RX/TX proven, display/keypad/NOR/codeplug paths,
+    RF/audio proven, stock DMR works with patched/stock baseband.
+    Remaining: codeplug write path/zone persistence checks, RF PA level
+    calibration, final regression on release configs, update stale comments.
+    Exit: T0/T2 checklist for all retained stock features passes.
+    Next step: fold remaining board checks into Drop 1 regression list.
+
+02. Repository baseline, commits, CI and docs               [ 40% ]
+    Depends: 01, 03
+    Scope: commit all WIP on radio/rt4d-port, keep fork snapshot coherent,
+    update README/config comments, CI build coverage, patch dependency docs.
+    Done: HF6853 builder/tooling/docs committed (dcd1a2004); host tests exist.
+    Remaining: commit current WIP (AES wrappers, air provider, DMR policy),
+    fix stale config.mk/README statements, push a tagged test build, keep
+    known-good builder hashes in docs.
+    Exit: clean branch, reproducible build, CI green, public test tag.
+    Next step: commit/push WIP baseline and tag Drop 1.
+
+03. HF6853 RX symbol stream + timing/phase closure         [ 75% ]
+    Depends: none
+    Scope: continuous 24 kSa/s RX tap; 4800 sym/s (144 symbols) and 2400
+    sym/s (72 symbols, 18 valid bytes) framing; phase/timing recovery;
+    minimize residual block-start symbol errors so FEC locks reliably.
+    Done: ring write-pointer fix removed symbol-92 jump; phase-search cave
+    tested; tracking search improved 2400 sym/s shifted case to 67-72/72;
+    4800 sym/s 136-140/144 in emulator.
+    Remaining: finish robust phase tracking/scoring (reduce boundary errors
+    and any residual symbol mismatches), settle cave space placement, fold
+    into build_patch.py with deterministic hash, rerun all emulator cases.
+    Exit: T1 4800 + 2400 + shifted-phase regressions pass; patch builder
+    reproduces final hash; docs updated.
+    Next step: integrate tracking cave into fork builder and run regressions.
+
+04. HF6853 TX/feeder and dual-rate symbol path             [ 85% ]
+    Depends: none
+    Scope: B5 opt 2/3/4/5/6 feeder and TX cave; native 4800 and 2400 sym/s;
+    stock DMR pass-through; free-space ACK.
+    Done: TX/feeder caves validated in emulator; P25 2228/2228, NXDN9600
+    1760/1760, NXDN4800 1184/1184 loopbacks, 0 FEC errors.
+    Remaining: confirm TX timing/level on real hardware, handle any buffer
+    underruns/restarts, validate with final RX cave and main firmware.
+    Exit: T1 loopbacks + T2 on-air symbol checks pass for all three modes.
+    Next step: pair final RX cave and bench-test TX via AT32 air provider.
+
+05. HF6853 hardware flash and RF/baseband validation       [ 40% ]
+    Depends: 03, 04
+    Scope: OEM Windows DMR Upgrade Tool flash/recovery, DMR regression,
+    P25 C4FM deviation/pulse shaping, NXDN48 6.25 kHz filter/occupied BW,
+    symbol clock tolerance, foreign DMR radio interoperability.
+    Done: early cave image flashed successfully with CRC match; radio boots
+    and works DMR on 145.500 MHz, DM-32UV detects it; latest 099526a5 image
+    built and emulator-tested.
+    Remaining: flash final timing-fix image, verify DMR regression, run
+    on-air P25/NXDN symbol tests, RF/audio measurements, record recovery
+    procedure and bench results.
+    Exit: final HF6853 image proven on hardware; stock DMR unchanged; recovery
+    reflash tested.
+    Next step: approved bench flash of final image + DMR regression report.
+
+06. P25 Phase 1 protocol and air integration (RT-4D)       [ 45% ]
+    Depends: 03, 04
+    Scope: P25 Phase 1 conventional engine/call layer on RT-4D symbol air
+    provider; sync/FEC framing, NAC/TGID, talkaround, call control.
+    Done: P25 engine/protocol core and HF6853 air provider glue in WIP;
+    host bench tools and TX/RX symbol loopbacks validated in emulator.
+    Remaining: integrate P25 channel flow with AT32 WIP, commit/test config,
+    end-to-end call state on hardware, PTT/end-of-call behavior.
+    Exit: T1 + T2 P25 Phase 1 signaling and call state pass.
+    Next step: build tagged P25 symbol test firmware after RX cave freeze.
+
+07. NXDN48/96 protocol and air integration (RT-4D)         [ 45% ]
+    Depends: 03, 04
+    Scope: NXDN48 (2400 sym/s) and NXDN96 (4800 sym/s) engine/call layer on
+    RT-4D symbol air provider; RAN, group/individual calls, scrambler off,
+    conventional channel flow.
+    Done: NXDN engine/call/frame core and shared air provider WIP; emulator
+    loopbacks for both rates pass.
+    Remaining: integrate channel flow on AT32 WIP, commit/test config,
+    on-air call state, rate switch/filter checks.
+    Exit: T1 + T2 NXDN48/96 signaling and call state pass.
+    Next step: include both rates in P25/NXDN test drop.
+
+08. HF6853 audio/vocoder bridge                           [ 10% ]
+    Depends: 05
+    Scope: exchange audio/codec data between AT32 and HF6853 over USART3
+    since AT32 has no PCM link to the codec; support P25 companded 8 kSa/s
+    PCM and NXDN AMBE+2 frame path; half-duplex timing/jitter/gain/mute.
+    Done: architecture and protocol constraints identified; 8-bit companded
+    voice fits 115200, raw 16-bit does not; emulator audio/GDMA model ready.
+    Remaining: choose and implement cave/command bridge (PCM bridge for P25;
+    AMBE+2 frame bridge for NXDN reusing HF6853 codec if frame formats match,
+    else user-supplied vocoder route), test in emulator, then bench.
+    Exit: T1 audio loopback and T2 intelligible audio at both ends.
+    Next step: prototype bridge cave in emulator; start with P25 PCM path.
+
+09. P25 IMBE voice and memory overlay integration         [ 25% ]
+    Depends: 06, 08
+    Scope: enable in-tree IMBE encode/decode, wire PCM audio between voice
+    path and HF6853 bridge; lend 4096 B storage.c sector buffer to P25 voice
+    state while active; defer storage jobs; stop/drain voice before power-off
+    settings_flush(); keep mic/speaker gains and call boundaries clean.
+    Done: P25 voice code and IMBE codec in tree, host tests/compile sizing;
+    measured ~+4416 B RAM / +13484 B flash gross; overlay strategy chosen.
+    Remaining: enable CONFIG_IMBE in RT-4D configuration, implement overlay
+    lock/drain, integrate audio bridge and PTT/mute/gain, tests.
+    Exit: T1 encode/decode roundtrip; T2/T3 P25 Phase 1 voice heard clearly.
+    Next step: implement storage lend + P25 voice path once bridge skeleton
+    exists.
+
+10. NXDN AMBE+2 voice integration                         [ 15% ]
+    Depends: 07, 08
+    Scope: NXDN voice frames (49-bit parameters around FEC), silence frame,
+    vocoder bridge, audio path, PTT/mute/gain, call boundaries.
+    Done: NXDN engine voice hooks and frame/FEC path in tree; AMBE+2 frame
+    format/rates mapped; bridge not implemented.
+    Remaining: implement/reuse vocoder bridge, integrate engine voice hooks,
+    memory placement, test encode/decode and on-air voice.
+    Exit: T1 + T2 NXDN48/96 voice intelligible both directions.
+    Next step: verify HF6853 codec frame compatibility against NXDN frames
+    before choosing reuse vs user-supplied vocoder.
+
+11. DMR per-channel AES-256 and SMS policy                [ 70% ]
+    Depends: 01, 05
+    Scope: channel-selected AES-256 upload/clear via HF6853 0x81, no
+    frequency/band gating, no fallback key; DMR SMS follows active channel
+    key (clear or AES-256); standard clear SMS interoperates with NR30D.
+    Done: key decode/policy and dmr_rt4d key upload/clear/SMS logic implemented;
+    host rt4dCodeplugTest / rt4dDmrFrameTest pass.
+    Remaining: bench-validate 0x81 upload/clear, encrypted/clear voice and SMS
+    on air, check interop with NR30D/DM-32UV, integrate into tagged build.
+    Exit: T2/T3 clear vs AES-256 behavior and SMS interop pass.
+    Next step: add to Drop 1 bench checklist.
+
+12. P25/NXDN AES-256 call/data layer integration          [ 30% ]
+    Depends: 06, 07, 11
+    Scope: P25 ALGID 0x84 (KID, LDU2 MI/IV, 9x88-bit IMBE frames); NXDN
+    cipher type 3 (KID, 64-bit VCALL_IV, 49 bits per VCH around FEC);
+    same per-channel key policy and clear/no-key behavior; carry into data.
+    Done: radio_aes_ofb, p25_aes, nxdn_aes recovered and host tests pass
+    (AES-256-OFB ok, P25/NXDN AES ok); call-layer hooks not wired.
+    Remaining: wire call layers, codeplug key selection into P25/NXDN, tests
+    for known vectors/roundtrip, bench on-air clear/encrypted calls.
+    Exit: T0 vectors + T2/T3 encrypted/clear voice and data pass.
+    Next step: wire P25/NXDN encryption hooks after voice path works.
+
+13. DMR large data, SMS fallback, KISS/ATAK bridge        [ 20% ]
+    Depends: 01, 11
+    Scope: compact TLV/KISS container on K1 serial; DMR large data packet
+    bearer (~596 B MTU / ~612 B buffer) through HF6853 exposure; standard
+    DMR SMS (0x07 mode 9, <=145 B) fallback; ATAK/CoT protobuf/CoT payloads;
+    per-channel key policy; minimal board-level SMS/TAK bridge (core SMS
+    stack ~6.6 KB RAM does not fit).
+    Done: protocol/architecture design, KISS framing considerations, data
+    crypto codec scaffolding/tests in tree; data bearer not exposed.
+    Remaining: expose HF6853 large data packets, implement compact TLV
+    fragmentation/reassembly/ACK/CRC, K1 gateway, Android gateway app,
+    bench with DM-32UV/DB25-D PRO peers and NR30D SMS.
+    Exit: T3 ATAK/CoT exchange over DMR large data + SMS fallback verified.
+    Next step: define TLV layout and HF6853 data-packet cave requirements.
+
+14. P25 Phase 1 and NXDN packet-data layers               [ 5% ]
+    Depends: 06, 07, 12, 13 (shared container)
+    Scope: packet-data framing on P25 Phase 1 C4FM symbol path and NXDN
+    9600/4800 frame/superframe path; fragmentation/reassembly; bind both to
+    shared TLV/KISS/ATAK container; per-channel AES applies.
+    Done: requirement added to plan; core voice paths and symbol transport
+    are prerequisites being built.
+    Remaining: implement P25 Phase 1 packet-data framing/CRC/ARQ, NXDN data
+    frames, payload mapping to TLV container, host tests, bench data calls.
+    Exit: T0/T1/T2/T3 text and ATAK payload exchange over P25 and NXDN data.
+    Next step: study core frame hooks and draft data-layer host tests.
+
+15. Integration, test drops and release validation        [ 20% ]
+    Depends: all
+    Scope: system regression, memory/flash budget, storage overlay stress,
+    DMR T3 trunking if required (currently CONFIG_DMR_TRUNK=n), scan/VFO,
+    power/settings, CI/host tests, release cuts, docs, tagged test builds.
+    Done: lean release config measured (RAM ~43.9/48.9 KB, flash ~197/252 KB);
+    host tests and early board checks; HF6853 dependency docs committed.
+    Remaining: full regression matrix, T3 trunking scope decision/wiring,
+    release notes, repeatable test drops, final sign-off.
+    Exit: T4 release gate passes for stated feature set.
+    Next step: publish Drop 1 test tag/checklist from Tasks 01-05/11.
+
+---------------------------------------------------------------------------
+WEIGHTED / OVERALL STATUS SNAPSHOT
+---------------------------------------------------------------------------
+Unweighted average of task percentages: 41% (15 tasks; last updated 2026-12-15).
+Note: percentages are task-completion estimates, not a schedule promise.
+Critical path: 03 -> 05 -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 15.
+Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 15 tests.
+
+---------------------------------------------------------------------------
+TEST PLAN
+---------------------------------------------------------------------------
+T0 HOST / UNIT TESTS
+- Build and run existing host tests after every change:
+  rt4dCodeplugTest, rt4dDmrFrameTest, aesOfbTest, aesP25NxdnTest,
+  dataCryptoTest, boardMathTest, DMR/P25/NXDN codec/frame tests, KISS/TLV.
+- Add tests for: key policy (no key/clear vs selected AES, no fallback),
+  storage overlay lend/defer/drain, power-off settings flush, packet
+  fragmentation/reassembly/CRC/ACK/MTU, KISS/SLIP framing, TLV codec,
+  audio bridge ring/jitter, P25/NXDN AES vectors and roundtrips.
+- Gate: all host tests pass; no new compiler warnings on release config.
+
+T1 EMULATOR TESTS (BekenEmulator + patched HF6853 image)
+- Clean emulator suite remains green (currently 45,115 checks / 73 suites).
+- HF6853 patch builder: deterministic output hash, cave size checks, stock
+  image hash/dependency check, deinterleave/reinterleave roundtrip.
+- RX symbol stream: 4800 sym/s random stream, 2400 sym/s pattern, phase
+  shifted inputs, block boundaries; track symbol match/BER and no crashes.
+- TX/feeder loopbacks: P25 2228 symbols / 18 voice frames; NXDN9600 1760
+  symbols / 16 frames; NXDN4800 1184 symbols / 16 frames; 0 FEC errors.
+- Audio bridge: scripted PCM/codec loopback, underrun/overrun, PTT/mute.
+- AES/packet tests run in host + emulator where feasible.
+
+T2 SINGLE-RADIO BENCH TESTS
+- Recovery: stock HF6853 FM100B_V1.2.0.24_20251010.bin reflash via OEM tool;
+  AT32 recovery image via K1 bootloader; confirm recovery before each flash.
+- DMR regression: boot, RX/TX voice on known simplex/repeater, scan/VFO,
+  keypad/display/volume/battery, power cycle, settings persistence.
+- HF6853 final patch: flash CRC match, stock DMR untouched, no boot loop;
+  symbol loopback/capture with bench tools or second radio.
+- DMR AES/SMS: clear channel clear; keyed channel AES-256; key upload/clear
+  0x81; no fallback; standard SMS to NR30D; optional encrypted SMS.
+- P25 Phase 1: voice intelligibility, call setup/end, audio level, FEC/BER,
+  deviation/pulse shaping; packet data error-free.
+- NXDN48/96: voice, call setup/end, 6.25 kHz occupied BW at 4800 mode,
+  data frames, cipher type 3 AES.
+- Audio bridge: mic/speaker gain, no echo/feedback, PTT mute, power-off
+  voice drain before settings flush, storage jobs safe while lent.
+
+T3 TWO-RADIO / INTEROP BENCH TESTS
+- RT-4D to RT-4D: DMR, P25 Phase 1, NXDN48/96 voice and data; AES on/off;
+  clear vs encrypted channel selection; packet fragmentation/ATAK CoT.
+- Cross-brand: DM-32UV and DB25-D PRO RadioFoundry peers for DMR voice/data
+  and AES; Retevis NR30D for standard DMR SMS; additional DMR radios for
+  DMR regression comparisons.
+- Android gateway over K1 serial KISS (or external Bluetooth SPP-UART):
+  ATAK PLI/GeoChat/CoT transfer, large payload fallback, reconnect, ACK/loss.
+- Trunking if in scope: DMR T3 control/voice behavior; otherwise documented
+  follow-up with T2 baseline proven.
+
+T4 RELEASE GATE
+- Clean build from tagged tree; host/CI suite green.
+- Release build config: CONFIG_CRASH_LOG=n, CONFIG_SUPPORT_INFO=n, no
+  reference/vendor blobs, dependency docs/hashes present.
+- Bench checklist signed off on at least one RT-4D; recovery tested.
+- Test results and known limitations written in release notes.
+
+---------------------------------------------------------------------------
+TEST DROPS / REGULAR FEATURE CADENCE
+---------------------------------------------------------------------------
+Drop 1 (short term):
+- Final HF6853 timing/RX patch builder + docs; repo baseline committed/tagged.
+- AT32 test build with DMR/AES/SMS policy and air provider WIP as far as safe.
+- Testers: HF6853 flash + DMR regression + DM-32UV/NR30D cross-checks.
+
+Drop 2:
+- P25 Phase 1 voice path (IMBE + PCM bridge) + P25 AES; first on-air P25 voice.
+- Testers: single-radio loopback, RT-4D to peer/SDR, audio/BER/AES checks.
+
+Drop 3:
+- NXDN48/96 voice path (AMBE+2 bridge) + NXDN AES; both rates.
+- Testers: NXDN voice, 6.25 kHz filter check, AES checks.
+
+Drop 4:
+- DMR large data bear + standard SMS fallback + K1 KISS/ATAK gateway.
+- Testers: ATAK/CoT exchange, legacy DMR SMS, Android gateway reliability.
+
+Drop 5:
+- P25 Phase 1 and NXDN packet-data layers sharing TLV container.
+- Testers: text/CoT over P25 and NXDN data, fragmentation/ACK/CRC.
+
+Drop 6:
+- Release candidate: full regression, optional DMR T3 status, docs, images.
+
+---------------------------------------------------------------------------
+IMMEDIATE NEXT ACTIONS (WORK QUEUE)
+---------------------------------------------------------------------------
+1. Commit current RT-4D WIP + clean stale config comments/README (Task 02).
+2. Fold tracking RX cave into build_patch.py, update docs/hash, run all
+   emulator symbol regressions (Task 03).
+3. Prepare Drop 1 tag and test checklist; bench flash final HF6853 image and
+   run DMR regression + AES/SMS bench checks (Tasks 05, 11).
+4. Prototype HF6853 audio bridge in emulator (Task 08), starting with P25
+   PCM path so P25 voice can land in Drop 2.
+5. In parallel, define compact TLV/KISS layout and P25/NXDN data framing
+   host-test skeletons (Tasks 13/14).
