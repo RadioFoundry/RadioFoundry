@@ -24,7 +24,9 @@ Vendor firmware is all rights reserved and is not redistributed.
 The builder in `boards/rt4d/hf6853/` de-interleaves the vendor container
 (32 code bytes + 2 CRC-16/CMS tag bytes per 34-byte block), patches the logical
 image, and re-interleaves it. See `boards/rt4d/hf6853/README.md` for the build
-command.
+command and flashing order. Because the RadioFoundry AT32 firmware does not
+implement DMR update mode, restore stock AT32 before flashing the HF6853 patch
+with the OEM tool, then reflash the RadioFoundry AT32 build over K1.
 
 ## Patch layout
 
