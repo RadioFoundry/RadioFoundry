@@ -119,3 +119,11 @@ rt4dAudioServiceTest: $(HERE)audioServiceTest.c $(HERE)../audio_service.c $(HERE
 
 run-boards:: rt4dAudioServiceTest
 	./rt4dAudioServiceTest
+
+# Voice-memory overlay state: storage buffer lend, power-off drain and release (voice_overlay.c)
+TESTS   += rt4dOverlayTest
+rt4dOverlayTest: $(HERE)overlayTest.c $(HERE)../voice_overlay.c $(HERE)../voice_overlay.h
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dOverlayTest
+	./rt4dOverlayTest

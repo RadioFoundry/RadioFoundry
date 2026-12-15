@@ -212,7 +212,7 @@ TASK LIST (15 work packages)
     Exit: T1 audio loopback and T2 intelligible audio at both ends.
     Next step: prototype bridge cave in emulator; start with P25 PCM path.
 
-09. P25 IMBE voice and memory overlay integration         [ 30% ]
+09. P25 IMBE voice and memory overlay integration         [ 40% ]
     Depends: 06, 08
     Scope: enable in-tree IMBE encode/decode, wire PCM audio between voice
     path and HF6853 bridge; lend 4096 B storage.c sector buffer to P25 voice
@@ -225,9 +225,16 @@ TASK LIST (15 work packages)
     covers post -> poll while lent (job stays pending, buffer untouched) ->
     release -> poll runs. Audio-stream data plane (Task 08) now provides the
     20 ms block framing needed by the voice path.
-    Remaining: enable CONFIG_IMBE in RT-4D configuration, implement overlay
-    lock/drain state and voice-memory binding, integrate audio bridge and
-    PTT/mute/gain, tests.
+    Added voice-memory overlay state machine `boards/rt4d/voice_overlay.c/.h`:
+    acquire/idempotent hold of the 4 KB buffer, release, power-off drain gate
+    (request stop once, wait while voice active, release only once idle,
+    timeout never frees memory under an active voice). `rt4dOverlayTest`
+    covers idempotent acquire/release, refused borrow, idle/inactive power-off,
+    active drain, acquire refusal while draining, timeout with late drain,
+    and stats.
+    Remaining: enable CONFIG_IMBE in RT-4D configuration, bind overlay to P25
+    voice memory/storage acquire/release and power-off/audio service runtime,
+    integrate audio bridge and PTT/mute/gain, tests.
     Exit: T1 encode/decode roundtrip; T2/T3 P25 Phase 1 voice heard clearly.
     Next step: implement storage lend + P25 voice path once bridge skeleton
     exists.
@@ -404,7 +411,7 @@ TASK LIST (15 work packages)
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 53% (16 tasks; last updated 2026-12-15 session 3, audio service/FIFO free glue added).
+Unweighted average of task percentages: 54% (16 tasks; last updated 2026-12-15 session 3, voice overlay state machine added).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.
