@@ -14,7 +14,7 @@
 #define HOUR_MS			(60UL * 60UL * 1000UL)
 
 // A send puts all its fragments in the TX queue at once (records round up to 4 octets)
-_Static_assert(ZS_SEND_FRAGMENTS_MAX * (AIRQ_RECORD_HEADER + ((UDP_HEADER + ZS_MSG_HEADER + ZS_SEND_CHUNK + 3) & ~3)) <= CONFIG_DMR_AIR_QUEUE_BYTES,
+_Static_assert(ZS_SEND_FRAGMENTS_MAX * (AIRQ_RECORD_HEADER + ((UDP_HEADER + ZS_MSG_HEADER + ZS_SEND_CHUNK + 3) & ~3)) <= DMR_AIR_QUEUE_BYTES,
 			   "the TX queue holds a whole record's fragments");
 
 static uint32_t nowMs;
