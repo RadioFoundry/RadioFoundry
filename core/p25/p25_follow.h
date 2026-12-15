@@ -130,6 +130,7 @@ enum {
 	P25_REG_RETRY,		// no answer, or a failure: tried again later
 	P25_REG_NO_TX,		// no inbound frequency for this control channel
 	P25_REG_BLOCKED,	// a blocked WACN or system ID: nothing is sent until the follower restarts
+	P25_REG_LEAVING,	// awaiting deregistration on the old control channel
 };
 // A voice request (view.req)
 enum {
@@ -196,7 +197,8 @@ typedef struct {
 	uint32_t rng;
 	uint8_t pend;		// the inbound opcode waiting to go or for its answer, 0xFF none
 	uint8_t tries;
-	bool sent;		// pend went: waiting for its answer
+	bool acked : 1;		// interim acknowledgment of deregistration
+	bool sent : 1;		// pend went: waiting for its answer
 	bool heard;		// a block decoded since the last tune
 	bool site_heard;	// the site's identity heard on the control channel held
 	bool busy;		// the last outbound status symbol said the inbound channel is busy
@@ -238,6 +240,9 @@ typedef struct {
 // Begin hunting (the first tune is asked from here). cfg and hooks stay the caller's until end
 void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_follow_hooks_t *hooks, void *ctx,
 		      uint32_t now);
+// Radio task, with the same exclusion as tick. The caller has updated cfg for the selected group.
+void p25_follow_reselect(p25_follow_t *f, uint32_t now);
+bool p25_follow_deregister(p25_follow_t *f, uint32_t now);
 void p25_follow_end(p25_follow_t *f);
 // The receiver is on the frequency of the last tune
 void p25_follow_retuned(p25_follow_t *f, uint32_t now);

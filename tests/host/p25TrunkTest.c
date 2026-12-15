@@ -1242,6 +1242,43 @@ static void testAccess(void)
 	p25_follow_ptt(&f, false, now_ms);
 	p25_follow_end(&f);
 
+	// Same registration, different groups. A stale reply for the previous selection cannot restore it.
+	p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	run_ms(&f, 300);
+	answer_reg(&f, P25_RV_ACCEPT);
+	run_ms(&f, 200);
+	answer_aff(&f, P25_RV_ACCEPT, 100);
+	n = nsends;
+	cfg.talk_group = 200;
+	p25_follow_reselect(&f, now_ms);
+	run_ms(&f, 200);
+	answer_aff(&f, P25_RV_ACCEPT, 100);
+	CHECK(nsends == n + 1 && last_isp().tg == 200 && !view(&f).aff_tg && view(&f).reg == P25_REG_AFF,
+	      "a different group replaces the old affiliation");
+	answer_aff(&f, P25_RV_REFUSED, 0);
+	CHECK(view(&f).reg == P25_REG_DENIED && !view(&f).aff_tg, "null-group refusal clears the prior affiliation");
+	cfg.talk_group = 100;
+	p25_follow_reselect(&f, now_ms);
+	run_ms(&f, 200);
+	answer_aff(&f, P25_RV_ACCEPT, 100);
+	CHECK(view(&f).reg == P25_REG_READY && nsends == n + 2, "new group after refusal");
+	CHECK(p25_follow_deregister(&f, now_ms), "registered unit leaves");
+	run_ms(&f, 200);
+	m = last_isp();
+	CHECK(m.opcode == 0x2B && m.src == OUR_UNIT && m.sysid == SYSID && m.wacn == WACN, "deregistration identity");
+	answer_rsp(&f, P25_TSBK_ACK, 0x2B, 0);
+	run_ms(&f, 1600);
+	CHECK(nsends == n + 3 && view(&f).reg == P25_REG_LEAVING, "interim ACK stops retries");
+	p25_tsbk_t done = { .kind = P25_TSBK_DEREG_ACK, .u.dereg = { .wacn = WACN, .sysid = SYSID, .id = OUR_UNIT + 1 } };
+	answer(&f, &done);
+	CHECK(view(&f).reg == P25_REG_LEAVING, "ignore another unit's departure");
+	done.u.dereg.id = OUR_UNIT;
+	answer(&f, &done);
+	CHECK(view(&f).reg == P25_REG_OFF && !view(&f).aff_tg, "matching final ACK ends registration");
+	p25_follow_end(&f);
+
 	// Requests without registration (P25_FOLLOW_NO_REG); a send the caller refuses counts and is retried
 	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_NO_REG;
 	nsends = 0;

@@ -45,8 +45,10 @@ void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
 #define P25_OP_UU_V_GRANT	0x04
 #define P25_OP_UU_V_UPDT	0x06
 #define P25_OP_QUE_RSP		0x21
+#define P25_OP_ACK_RSP_FNE	0x20
 #define P25_OP_DENY_RSP		0x27
 #define P25_OP_GRP_AFF_RSP	0x28
+#define P25_OP_U_DE_REG_ACK	0x2F
 #define P25_OP_U_REG_RSP	0x2C
 #define P25_OP_SCCB_EXP		0x29
 #define P25_OP_IDEN_UP_TDMA	0x33
@@ -78,6 +80,8 @@ enum {
 	P25_TSBK_AFF_RSP,	// group affiliation response: aff
 	P25_TSBK_DENY,		// deny response: rsp
 	P25_TSBK_QUEUED,	// queued response: rsp
+	P25_TSBK_ACK,		// acknowledgment from the network: rsp
+	P25_TSBK_DEREG_ACK,	// unit de-registration: dereg
 };
 
 // The answer values of a registration and an affiliation response
@@ -142,6 +146,10 @@ typedef struct {
 			uint32_t id, addr;	// the unit that asked, and the address the system gives it
 		} reg;
 		struct {
+			uint32_t wacn, id;
+			uint16_t sysid;
+		} dereg;
+		struct {
 			bool global;
 			uint8_t gav;		// P25_RV_*
 			uint16_t ann, tg;	// the announcement group, the group affiliated
@@ -166,6 +174,7 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES]);
 // Inbound opcodes share numbers with outbound ones of another meaning: they have their own parse
 #define P25_ISP_GRP_V_REQ	0x00	// group voice service request
 #define P25_ISP_GRP_AFF_REQ	0x28	// group affiliation request
+#define P25_ISP_U_DE_REG_REQ	0x2B
 #define P25_ISP_U_REG_REQ	0x2C	// unit registration request
 typedef struct {
 	uint8_t opcode, mfid;

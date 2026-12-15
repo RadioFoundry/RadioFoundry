@@ -23,7 +23,8 @@ State:
 | Registration, affiliation, voice request, transmit on the grant, return (5) | yes | yes (`radioCoreTestP25T`, a fake site) | `test_p25_trunk_tx` |
 | Bench control channel and inbound decode (`tools/bench/p25tool.py`, 8) | yes | `p25tool.py selftest` | yes |
 | TDMA (Phase 2) voice channels, receive ([p25-phase2.md](p25-phase2.md) 7.2) | yes, with `CONFIG_P25_PHASE2` | yes (`radioCoreTestP25T2`) | `test_p25_trunk_phase_mix`: Phase 1 and Phase 2 calls in turn, each followed and its speech played |
-| Unit to unit calls out, emergency, deregistration, location registration, acknowledgements, roaming by signal level, other multi-block message bodies | no | | |
+| Group changes, deregistration on manual channel selection and power-off | yes | yes (simulated site) | untested |
+| Unit to unit calls out, emergency, location registration, acknowledgments other than an interim response to deregistration, roaming by signal level, other multi-block message bodies | no | | |
 
 The radio runs are against a control channel `p25tool.py` writes from the same descriptions as the firmware, so they
 check the radio's timing, retunes and transmissions, not the layouts. Explicit network/RFSS status acquisition has
@@ -85,6 +86,8 @@ Answers to one unit, read when the transmit side is on (5):
 
 | Opcode | Message | Fields read (bit offsets in the arguments) |
 |---|---|---|
+| `0x20` | network acknowledgment of deregistration | service type, additional information and target |
+| `0x2F` | unit deregistration acknowledgment | WACN 20 @8, system 12 @28, unit ID 24 @40 |
 | `0x2C` | unit registration response | reserved 2, RV 2 @2, system 12 @4, unit ID 24 @16, address 24 @40 |
 | `0x28` | group affiliation response | LG 1 @0, reserved 5, GAV 2 @6, announcement group 16 @8, group 16 @24, target 24 @40 |
 | `0x27` | deny response | AIV 1 @0, EX 1 @1, service type 6 @2, reason 8 @8, additional information 24 @16, target 24 @40 |
@@ -111,6 +114,7 @@ MFID `0x00`, LB set.
 | Opcode | Request | Fields sent (bit offsets in the arguments) |
 |---|---|---|
 | `0x2C` | unit registration request | reserved 8, WACN 20 @8, system 12 @28, unit ID 24 @40 |
+| `0x2B` | unit deregistration request | reserved 8, WACN 20 @8, system 12 @28, unit ID 24 @40 |
 | `0x28` | group affiliation request | reserved 12, system 12 @12, group 16 @24, unit ID 24 @40 |
 | `0x00` | group voice service request | service options 8 @0, reserved 16, group 16 @24, unit ID 24 @40 |
 
@@ -227,6 +231,21 @@ Registration (`view.reg`, `P25_REG_*`):
 | DENIED | final: PTT says why | a channel restart or another site |
 | NO_TX | the control channel has no inbound frequency | |
 | BLOCKED | the system's WACN is in BEE00..BEEFF (`p25_wacn_no_tx`) or its system ID is 00A (`p25_sysid_no_tx`), named by the network status broadcast, the RFSS status broadcast of the control channel held, voice channel link control (LCO 35, 36, 41) or the programming; an adjacent site's status blocks nothing: nothing is sent, a request in hand is dropped, answers are ignored, PTT says why | a follower restart only; the radio core then starts that system blocked until power off (7) |
+| LEAVING | sends a deregistration request on the old site | matching final acknowledgment, loss of the site or timeout |
+
+Selecting a channel with the same programmed system, unit identity and transmit permissions keeps the follower.
+A group change clears the previous group hold and local affiliation and requests the new group. The site removes
+the old affiliation as part of processing the request (AABD-B 6.7.2.1). Selecting the same group sends nothing.
+The follow-all setting still permits listening to other groups.
+
+On a manual switch away from a registered system, the radio task defers the selection while the old site processes
+the request (AABD-B 6.9, AABC-E 6.1.17 and 6.2.22). An interim acknowledgment stops retries. The final answer
+must match the WACN, system and unit. The local wait limit is 3.5 seconds plus any burst already in progress.
+An inhibited transmitter or unavailable site can prevent delivery. This procedure covers manual channel, zone and
+VFO selection. On normal power-off the radio releases PTT, finishes any voice transmission and uses the same
+procedure before dropping the power latch. Shutdown takes precedence over a pending channel change and reuses
+its deregistration. The radio limits the total P25 wait to 3.5 seconds. If automatic power-off fails, it starts
+the selected channel again to restore registration. Sudden loss of power bypasses this procedure.
 
 Losing the control channel and finding the same site again keeps the registration. Hunting resets the site to unknown.
 

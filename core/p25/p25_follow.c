@@ -359,14 +359,14 @@ static void acc_queue(p25_follow_t *f, uint8_t op, uint32_t now, uint32_t wait)
 {
 	f->acc.pend = op;
 	f->acc.tries = 0;
-	f->acc.sent = false;
+	f->acc.sent = f->acc.acked = false;
 	f->acc.t_next = now + wait;
 }
 
 static void acc_drop(p25_follow_t *f)
 {
 	f->acc.pend = NO_OP;
-	f->acc.sent = false;
+	f->acc.sent = f->acc.acked = false;
 }
 
 // A blocked system (p25_wacn_no_tx, p25_sysid_no_tx): the transmit side goes silent until p25_follow_begin, whatever
@@ -404,6 +404,7 @@ static void reg_start(p25_follow_t *f, uint32_t now)
 
 static void aff_start(p25_follow_t *f, uint32_t now)
 {
+	f->view.aff_tg = 0;
 	if (!f->cfg->talk_group) {
 		f->view.reg = P25_REG_READY;	// nothing to affiliate to
 		acc_drop(f);
@@ -419,6 +420,8 @@ static void acc_lost(p25_follow_t *f)
 {
 	p25_follow_acc_t *a = &f->acc;
 
+	if (f->view.reg == P25_REG_LEAVING)
+		f->view.reg = P25_REG_OFF;
 	a->site_heard = false;
 	a->cc_chan = 0;
 	f->view.sys_ok = false;	// (the next control channel is verified again)
@@ -488,7 +491,7 @@ static void acc_send(p25_follow_t *f, uint32_t now)
 		count8(&f->view.reg_tx);
 	else if (a->pend == P25_ISP_GRP_AFF_REQ)
 		count8(&f->view.aff_tx);
-	else
+	else if (a->pend == P25_ISP_GRP_V_REQ)
 		count8(&f->view.req_tx);
 	a->sent = true;
 	a->t_sent = now;
@@ -501,7 +504,9 @@ static void acc_no_answer(p25_follow_t *f, uint32_t now)
 
 	acc_drop(f);
 	count8(&f->view.timeouts);
-	if (op == P25_ISP_GRP_V_REQ) {
+	if (op == P25_ISP_U_DE_REG_REQ) {
+		f->view.reg = P25_REG_OFF;
+	} else if (op == P25_ISP_GRP_V_REQ) {
 		f->view.req = P25_REQ_TIMEOUT;
 	} else {
 		f->view.reg = P25_REG_RETRY;
@@ -527,7 +532,7 @@ static void acc_tick(p25_follow_t *f, uint32_t now)
 	if (a->pend == NO_OP)
 		return;
 	if (a->sent) {
-		bool queued = f->view.req == P25_REQ_QUEUED;
+		bool queued = a->acked || f->view.req == P25_REQ_QUEUED;
 
 		if (!elapsed(now, a->t_sent, queued ? P25_ACC_QUEUE_MS : P25_ACC_ANSWER_MS))
 			return;
@@ -567,6 +572,14 @@ static void acc_block(p25_follow_t *f, const p25_tsbk_t *m, uint32_t now)
 	if (f->acc.blocked)
 		return;
 	switch (m->kind) {
+	case P25_TSBK_DEREG_ACK:
+		if (acc_asked(f, P25_ISP_U_DE_REG_REQ) && m->u.dereg.id == c->unit_id &&
+		    m->u.dereg.wacn == f->view.wacn && m->u.dereg.sysid == f->view.sysid) {
+			acc_drop(f);
+			f->view.reg = P25_REG_OFF;
+			f->view.aff_tg = 0;
+		}
+		break;
 	case P25_TSBK_REG_RSP:
 		if (m->u.reg.id != c->unit_id || f->view.reg != P25_REG_WAIT || !acc_asked(f, P25_ISP_U_REG_REQ))
 			return;
@@ -584,8 +597,10 @@ static void acc_block(p25_follow_t *f, const p25_tsbk_t *m, uint32_t now)
 			denied(f, P25_ISP_U_REG_REQ, m->u.reg.rv);
 		}
 		break;
-	case P25_TSBK_AFF_RSP:
-		if (m->u.aff.dst != c->unit_id || f->view.reg != P25_REG_AFF || m->u.aff.tg != c->talk_group ||
+	case P25_TSBK_AFF_RSP: {
+		bool null_denial = !m->u.aff.tg && (m->u.aff.gav == P25_RV_DENY || m->u.aff.gav == P25_RV_REFUSED);
+
+		if (m->u.aff.dst != c->unit_id || f->view.reg != P25_REG_AFF || (!null_denial && m->u.aff.tg != c->talk_group) ||
 		    !acc_asked(f, P25_ISP_GRP_AFF_REQ))
 			return;
 		acc_drop(f);
@@ -599,6 +614,16 @@ static void acc_block(p25_follow_t *f, const p25_tsbk_t *m, uint32_t now)
 		} else {
 			f->view.reg = P25_REG_DENIED;
 			denied(f, P25_ISP_GRP_AFF_REQ, m->u.aff.gav);
+		}
+		break;
+	}
+	case P25_TSBK_ACK:
+		// A matching interim response stops retries. Only the final response completes departure.
+		if (m->u.rsp.svc == P25_ISP_U_DE_REG_REQ && m->u.rsp.dst == c->unit_id &&
+		    acc_asked(f, P25_ISP_U_DE_REG_REQ) &&
+		    (!(m->u.rsp.aiv && m->u.rsp.ex) || m->u.rsp.info == ((f->view.wacn << 12) | f->view.sysid))) {
+			a->acked = true;
+			a->sent = true;
 		}
 		break;
 	case P25_TSBK_DENY:
@@ -667,6 +692,15 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	p25_tsbk_t m;
 	bool known = p25_tsbk_parse(blk, &m);
 
+	// Never carry a departure request to a different network while waiting for its answer.
+	if (f->view.reg == P25_REG_LEAVING && (nac != f->view.nac ||
+	    (known && m.kind == P25_TSBK_NET && (m.u.net.wacn != f->view.wacn || m.u.net.sysid != f->view.sysid)) ||
+	    (known && m.kind == P25_TSBK_RFSS && (m.u.site.sysid != f->view.sysid ||
+	     m.u.site.rfss != f->view.rfss || m.u.site.site != f->view.site)))) {
+		acc_drop(f);
+		f->view.reg = P25_REG_OFF;
+		return;
+	}
 	if (st != P25_FOLLOW_HUNT && st != P25_FOLLOW_CONTROL)
 		return;
 	if (c->nac != P25_NAC_ANY && nac != c->nac) {
@@ -751,6 +785,8 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		const p25_grant_t *g = &m.u.grant;
 
 		count(&f->view.grants);
+		if (f->view.reg == P25_REG_LEAVING)
+			break;
 		// While we ask for a channel, nothing else is followed
 		if (acc_grant(f, m.opcode, g, now) || f->view.req == P25_REQ_WAIT || f->view.req == P25_REQ_QUEUED)
 			break;
@@ -759,8 +795,10 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 			consider(f, m.opcode, false, g->ch2, g->tg2, 0, 0, false, 0, now);
 		break;
 	}
+	case P25_TSBK_DEREG_ACK:
 	case P25_TSBK_REG_RSP:
 	case P25_TSBK_AFF_RSP:
+	case P25_TSBK_ACK:
 	case P25_TSBK_DENY:
 	case P25_TSBK_QUEUED:
 		if (tx_on(f))
@@ -823,6 +861,41 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	f->seq = 1;
 	hunt_start(f, now);
 	f->seq = 2;
+}
+
+// AABD-B 6.7: a group change on the same site needs affiliation only.
+void p25_follow_reselect(p25_follow_t *f, uint32_t now)
+{
+	view_begin(f);
+	if (f->view.state == P25_FOLLOW_VOICE)
+		leave(f, LEAVE_OTHER, now);
+	f->hold_tg = 0;
+	f->left_tg = 0;
+	if (f->view.reg == P25_REG_AFF || (f->view.reg == P25_REG_READY && f->view.aff_tg != f->cfg->talk_group) ||
+	    (f->view.reg == P25_REG_DENIED && f->view.deny_svc == P25_ISP_GRP_AFF_REQ))
+		aff_start(f, now);
+	view_end(f);
+}
+
+// AABD-B 6.9: keep using the old site's access rules until the radio task completes the switch.
+bool p25_follow_deregister(p25_follow_t *f, uint32_t now)
+{
+	if (!tx_on(f) || !f->view.sys_ok || f->acc.blocked ||
+	    (f->view.reg != P25_REG_READY && f->view.reg != P25_REG_AFF &&
+	     !(f->view.reg == P25_REG_DENIED && f->view.deny_svc == P25_ISP_GRP_AFF_REQ)) ||
+	    (f->view.state != P25_FOLLOW_CONTROL && f->view.state != P25_FOLLOW_VOICE) ||
+	    f->view.req == P25_REQ_TALK)
+		return false;
+	view_begin(f);
+	if (f->view.state == P25_FOLLOW_VOICE)
+		leave(f, LEAVE_OTHER, now);
+	if (f->view.state == P25_FOLLOW_CONTROL && f->view.sys_ok) {
+		f->view.req = P25_REQ_IDLE;
+		f->view.reg = P25_REG_LEAVING;
+		acc_queue(f, P25_ISP_U_DE_REG_REQ, now, acc_rand(f, P25_ACC_GAP_MS));
+	}
+	view_end(f);
+	return f->view.reg == P25_REG_LEAVING;
 }
 
 void p25_follow_end(p25_follow_t *f)

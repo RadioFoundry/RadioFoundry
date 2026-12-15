@@ -174,7 +174,7 @@ typedef enum {
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
 	RREQ_SETTINGS,		// radio_task.c: the pending settings were copied with radio_sm_set_settings
-	RREQ_POWER_OFF,		// switching off: ARS deregistration (radio_power_off_busy until done); arg 1 = canceled
+	RREQ_POWER_OFF,		// switching off: deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
 	RREQ_DMR_TS,		// DMR: arg = timeslot 1 / 2 (temporary)
 	RREQ_DMR_CC,		// DMR: arg = color code 0..15 (temporary)
@@ -386,6 +386,10 @@ typedef struct {
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
+	bool p25_keep, p25_pending, p25_power_off;
+	uint8_t p25_next_type;
+	uint16_t p25_next_index;
+	uint32_t p25_depart_ms;
 	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant
 	bool p25_talk;			// the transmission runs on the voice channel granted to us
 #endif

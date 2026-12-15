@@ -345,7 +345,8 @@ static struct {
 	uint8_t ans_reg, ans_aff, ans_req;
 	uint8_t in[P25_UNIT_BYTES_MAX];
 	uint16_t in_n;
-	uint16_t reg_rx, aff_rx, req_rx, bad_rx;
+	uint16_t reg_rx, aff_rx, req_rx, bad_rx, dereg_rx;
+	bool ignore_dereg;
 	p25_isp_t last;
 	uint8_t out[P25_TSBK_BYTES];	// an answer, sent as the first block of the next out_reps units
 	uint8_t out_reps;
@@ -8879,7 +8880,15 @@ static void site_inbound(const uint8_t *syms, uint16_t n, bool last)
 	}
 	site.last = q;
 	p25_tsbk_t m = { 0 };
-	if (q.opcode == P25_ISP_U_REG_REQ) {
+	if (q.opcode == P25_ISP_U_DE_REG_REQ) {
+		site.dereg_rx++;
+		if (site.ignore_dereg)
+			return;
+		m.kind = P25_TSBK_DEREG_ACK;
+		m.u.dereg.wacn = q.wacn;
+		m.u.dereg.sysid = q.sysid;
+		m.u.dereg.id = q.src;
+	} else if (q.opcode == P25_ISP_U_REG_REQ) {
 		site.reg_rx++;
 		if (site.ans_reg == SITE_ANS_NONE) {
 			return;
@@ -8928,6 +8937,13 @@ static void site_chunk(uint8_t *syms)
 static p25_trunk_cfg_t stored_trunk;
 static int trunk_loads;
 static bool trunk_load_fails;
+void p25_trunk_target(uint16_t number, const channel_t *ch, uint16_t *group, bool *all)
+{
+	(void)ch;
+	*group = number == 4 ? 202 : stored_trunk.talk_group;
+	*all = stored_trunk.follow_all;
+}
+
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 {
 	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || number != 3 || trunk_load_fails) {
@@ -9505,6 +9521,26 @@ static void test_p25_trunk_tx(void)
 	radio_p25_stats(&st);
 	CHECK(st.trunk_bursts == site.reg_rx + site.aff_rx && st.trunk_burst_refused == 0 && st.tx_calls == 0);
 
+	// Select another group on the live site and then the same group again.
+	uint16_t registered = site.reg_rx;
+	chans[4] = chans[3];
+	req(RREQ_CH_STEP, 1);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.aff_tg=0\n") != NULL);
+	site.grant_tg = 201;
+	site.grant_ch = 0x100A;
+	run(800);
+	CHECK(sm.view.channel_number == 4 && site.reg_rx == registered && site.aff_rx == 2 &&
+	      site.last.tg == 202 && site.dereg_rx == 0 && v->treg == P25_REG_READY);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	site.grant_tg = 0;
+	req(RREQ_ZONE_POS, 3);
+	run(800);
+	CHECK(site.reg_rx == registered && site.aff_rx == 2 && site.dereg_rx == 0);
+	req(RREQ_ZONE_POS, 2);
+	run(800);
+	CHECK(site.reg_rx == registered && site.aff_rx == 3 && site.last.tg == 201 && v->treg == P25_REG_READY);
+
 	// PTT: the request, the grant, the call on the voice channel's transmit frequency, then back
 	site.ans_req = SITE_ANS_ACCEPT;
 	req(RREQ_PTT, 1);
@@ -9567,9 +9603,59 @@ static void test_p25_trunk_tx(void)
 	req(RREQ_PTT, 0);
 	sm.set.tx_inhibit = false;
 
+	// Leaving for FM: send on the old control channel and wait for the matching answer.
+	req(RREQ_ZONE_POS, 0);
+	CHECK(sm.p25_pending && hw.rx_hz == TS_CC1);
+	run(700);
+	CHECK(site.dereg_rx == 1 && site.last.src == 4321 && site.last.wacn == TS_WACN &&
+	      site.last.sysid == TS_SYSID && site.last.opcode == 0x2B && hw.tx_hz == TS_CC1 + TS_OFFSET);
+	CHECK(!sm.p25_pending && !hw.keyed && sm.view.channel_number == 1 && !radio_p25_trunked());
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(site.reg_rx == registered + 1 && v->treg == P25_REG_READY);
+	site.ignore_dereg = true;
+	req(RREQ_ZONE_POS, 0);
+	run(4000);
+	CHECK(site.dereg_rx == 4 && sm.view.channel_number == 1 && !sm.p25_pending && !hw.keyed);
+
+	// The knob releases PTT first. Wait through the voice tail, then deregister once.
+	site.ignore_dereg = false;
+	site.ans_req = SITE_ANS_ACCEPT;
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	req(RREQ_PTT, 1);
+	run(800);
+	CHECK(hw.keyed && sm.p25_talk);
+	req(RREQ_PTT, 0);
+	req(RREQ_POWER_OFF, 0);
+	run(50);
+	CHECK(sm.power_off_busy);
+	run(1100);
+	CHECK(site.dereg_rx == 5 && site.last.src == 4321 && hw.tx_hz == TS_CC1 + TS_OFFSET);
+	CHECK(!sm.power_off_busy && !hw.keyed && !radio_p25_trunked());
+	// Failed auto power off: register again. Shutdown during a switch must not retune.
+	req(RREQ_POWER_OFF, 1);
+	run(1500);
+	CHECK(v->treg == P25_REG_READY && site.reg_rx == registered + 3);
+	site.ignore_dereg = true;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_POWER_OFF, 0);
+	run(700);
+	CHECK(sm.power_off_busy && site.dereg_rx == 6);
+	run(2900);
+	CHECK(!sm.power_off_busy && !hw.keyed && site.dereg_rx == 8 && !sm.view.vfo && sm.view.channel_number == 3);
+	req(RREQ_POWER_OFF, 1);
+	run(1500);
+	sm.set.tx_inhibit = true;
+	req(RREQ_POWER_OFF, 0);
+	run(200);
+	CHECK(!sm.power_off_busy && site.dereg_rx == 8 && !hw.keyed);
+	req(RREQ_POWER_OFF, 1);
+	req(RREQ_ZONE_POS, 0);
+	sm.set.tx_inhibit = false;
+
 	// A listen-only system: receive only as before, nothing sent
 	stored_trunk.listen_only = true;
-	req(RREQ_ZONE_POS, 0);
 	sent = site.reg_rx;
 	keyed = hw.tx_calls;
 	req(RREQ_ZONE_POS, 2);
@@ -9578,6 +9664,10 @@ static void test_p25_trunk_tx(void)
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == keyed);
 	req(RREQ_PTT, 0);
+	req(RREQ_POWER_OFF, 0);
+	run(200);
+	CHECK(!sm.power_off_busy && hw.tx_calls == keyed);
+	req(RREQ_POWER_OFF, 1);
 	stored_trunk.listen_only = false;
 	req(RREQ_ZONE_POS, 0);
 	far_stop();

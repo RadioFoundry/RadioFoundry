@@ -879,7 +879,7 @@ void radio_get_settings(radio_settings_t *s);
 void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid);
 // view.power_off without copying the view (the housekeeping task polls it)
 bool radio_power_off_wanted(void);
-// Switching off: the radio core sends what has to go out first (the ARS deregistration). radio_power_off_busy() is
+// Switching off: the radio core sends what has to go out first (DMR ARS or P25 deregistration). radio_power_off_busy() is
 // true until that is done; the caller gives up after a few seconds (gotcha 7.4)
 void radio_req_power_off(void);
 bool radio_power_off_busy(void);

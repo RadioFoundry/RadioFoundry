@@ -4823,6 +4823,16 @@ msgid "Finding system"
 msgstr "Ricerca sistema"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_LEAVING"
+msgid "Leaving system"
+msgstr "Uscita dal sistema"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_AFF"
+msgid "Affiliating"
+msgstr "Affiliazione"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_WAIT"
 msgid "Wait"
 msgstr "Attendere"

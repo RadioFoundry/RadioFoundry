@@ -71,7 +71,9 @@ typedef struct {
 	uint32_t burst_hz;
 	uint8_t burst[P25_TSBK_BYTES];
 	// PTT and the end of our transmission, for the follower at the radio task's next turn inside it
-	bool ptt, talk_end;
+	bool ptt, talk_end, depart;
+	uint16_t next_group;		// channel selection applied under the follower exclusion
+	uint8_t next_flags;
 	uint8_t ptt_seq, ptt_done;
 	bool nogo_kept;			// this system's control channels are in nogo_hz
 	uint8_t tdma_seen;		// the follower's TDMA refusal count (low byte) last seen
@@ -849,6 +851,26 @@ static void trunk_service(p25_mem_t *m)
 		t->talk_end = false;
 		p25_follow_talk_end(&t->f, now);
 	}
+	if (t->next_group) {
+		t->cfg.flags = (uint8_t)((t->cfg.flags & ~(P25_FOLLOW_ALL_GROUPS | P25_FOLLOW_BAD_CRC)) | t->next_flags);
+		if (t->cfg.talk_group != t->next_group) {
+			t->cfg.talk_group = t->next_group;
+#if P25_P2_RX
+			if (p2_on)
+				m->p2.cfg.tx_lc.tgid = t->next_group;
+			else
+#endif
+				m->eng.cfg.tx_lc.tgid = t->next_group;
+			t->burst_done = t->burst_want;
+			p25_follow_reselect(&t->f, now);
+		}
+		t->next_group = 0;
+	}
+	if (t->depart) {
+		t->depart = false;
+		t->burst_done = t->burst_want;
+		p25_follow_deregister(&t->f, now);
+	}
 	if (t->ptt_done != t->ptt_seq) {
 		t->ptt_done = t->ptt_seq;
 		p25_follow_ptt(&t->f, t->ptt, now);
@@ -895,6 +917,35 @@ void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
 	out->tx = trunk && ttx;
 	out->bursts = stats.trunk_bursts;
 	out->burst_refused = stats.trunk_burst_refused;
+}
+
+// Only a channel selection inside the running system can take this path. Keep the site,
+// frequency plan and registration. The next PTT and the receive filter both use the new group.
+bool radio_p25_reselect(const channel_t *ch, uint16_t number)
+{
+	if (!radio_p25_trunked())
+		return false;
+	p25_trunk_t *t = &mem->trunk;
+	bool all;
+
+	p25_trunk_target(number, ch, &t->next_group, &all);
+	t->next_flags = (all ? P25_FOLLOW_ALL_GROUPS : 0) | (ch->accept_bad_crc ? P25_FOLLOW_BAD_CRC : 0);
+	return t->next_group != 0;
+}
+
+bool radio_p25_depart(void)
+{
+	if (!radio_p25_trunk_tx() || !tview.v.sys_ok || tview.v.unverified ||
+	    (tview.v.reg != P25_REG_READY && tview.v.reg != P25_REG_AFF &&
+	     !(tview.v.reg == P25_REG_DENIED && tview.v.deny_svc == P25_ISP_GRP_AFF_REQ)))
+		return false;
+	mem->trunk.depart = true;
+	return true;
+}
+
+bool radio_p25_departing(void)
+{
+	return radio_p25_trunked() && (mem->trunk.depart || tview.v.reg == P25_REG_LEAVING);
 }
 
 bool radio_p25_trunk_tx(void)
@@ -1073,7 +1124,8 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		hooks = &th;
 		t->want = t->done = 0;
 		t->burst_want = t->burst_done = 0;
-		t->ptt = t->talk_end = false;
+		t->ptt = t->talk_end = t->depart = false;
+		t->next_group = 0;
 		t->ptt_seq = t->ptt_done = 0;
 		twhy = RADIO_TRUNK_WHY_NONE;
 		t->owed = false;
