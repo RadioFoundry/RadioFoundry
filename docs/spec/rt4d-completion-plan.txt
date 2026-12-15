@@ -243,7 +243,10 @@ TASK LIST (15 work packages)
     Next step: publish Drop 1 test tag/checklist from Tasks 01-05/11.
 
 16. VFO modulation auto-detect (REQUIRED)                 [ 5% ]
-    Depends: 03, 04, 05, 06, 07, 11, 13
+    Depends: 16a = 03, 04, 05 (early prototype, Drop 1b/2);
+             16b = 06, 07, 11, 13 (after P25/NXDN voice paths)
+    Priority: 16a moved ahead of the audio bridge/voice work to unblock
+    DM-32UV/DMR testers; 16b follows the voice paths.
     Scope: in VFO, monitor the patched HF6853 digital symbol stream (or
     stock DMR state when available) and detect FM / DMR / P25 Phase 1 /
     NXDN48/96 without the operator pre-selecting the channel mode. On a
@@ -252,6 +255,8 @@ TASK LIST (15 work packages)
              (or stock DMR monitor) quickly enough to capture the call;
       P25 Phase 1 / NXDN -> keep symbol stream and start the P25/NXDN engine;
       no digital sync after dwell -> fall back to FM analog receive.
+    Early delivery (16a): DMR detection + automatic handoff + 10 s re-arm
+    default; P25/NXDN detection/full FM fallback in 16b.
     Also handle rate detection (NXDN48 2400 sym/s vs NXDN96/P25/DMR 4800),
     sync confirmation/debounce, filter/bandwidth setup, and fast re-arm when
     the carrier drops.
@@ -286,7 +291,7 @@ WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
 Unweighted average of task percentages: 41% (16 tasks; last updated 2026-12-15 session 2, VFO auto-detect added).
 Note: percentages are task-completion estimates, not a schedule promise.
-Critical path: 03 -> 05 -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16 -> 15.
+Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.
 
 ---------------------------------------------------------------------------
@@ -361,13 +366,18 @@ Drop 1 (short term):
 - AT32 test build with DMR/AES/SMS policy and air provider WIP as far as safe.
 - Testers: HF6853 flash + DMR regression + DM-32UV/NR30D cross-checks.
 
+Drop 1b (moved up):
+- Hoisted from Task 16a: VFO DMR sync detection + automatic handoff to stock
+  HF6853 DMR, 10 s configurable re-arm hold, false-lock rejection.
+- Testers: leave RT-4D in VFO/FM, key DM-32UV (and other DMR radios), verify
+  automatic DMR decode without manually selecting DMR, re-arm after 10 s,
+  no false locks on noise. P25/NXDN auto-detect follows in 16b.
+
 Drop 2:
 - P25 Phase 1 voice path (IMBE + PCM bridge) + P25 AES; first on-air P25 voice.
-- VFO auto-detect prototype/first drop (at least DMR/P25/NXDN sync detect
-  and DMR handoff) so testers can leave the radio in VFO while another radio
-  transmits; refine in Drop 3.
+- P25/NXDN sync-detect prototype (16b), refining VFO auto-detect with FM fallback.
 - Testers: single-radio loopback, RT-4D to peer/SDR, audio/BER/AES checks,
-  DM-32UV/P25/NXDN VFO auto-detect test.
+  P25/NXDN VFO auto-detect test.
 
 Drop 3:
 - NXDN48/96 voice path (AMBE+2 bridge) + NXDN AES; both rates.
@@ -391,11 +401,13 @@ IMMEDIATE NEXT ACTIONS (WORK QUEUE)
    builder/docs/hash (Tasks 02/03).
 2. Prepare Drop 1 tag + tester checklist; bench flash final HF6853 image
    (d5c2cd8f) and run DMR regression + AES/SMS bench checks (Tasks 05, 11).
-3. Prototype HF6853 audio bridge in emulator (Task 08), starting with P25
+3. MOVED UP: prototype 16a VFO DMR sync-detect + fast stock-DMR handoff
+   (10 s re-arm, false-lock rejection) and measure DM-32UV capture latency
+   for Drop 1b.
+4. Prototype HF6853 audio bridge in emulator (Task 08), starting with P25
    PCM path so P25 voice can land in Drop 2.
-4. Add host tests/prototype compact TLV/KISS layout and P25/NXDN data framing
+5. Add host tests/prototype compact TLV/KISS layout and P25/NXDN data framing
    skeletons (Tasks 13/14).
-5. Keep Task 03 residual boundary errors on watch; validate RX FEC lock once
-   full P25/NXDN engines run on the final image.
-6. Prototype VFO auto-detect sync correlators/handoff (Task 16, required)
-   and measure DMR capture latency for DM-32UV test transmissions.
+6. Keep Task 03 residual boundary errors on watch; validate RX FEC lock once
+   full P25/NXDN engines run on the final image; add P25/NXDN auto-detect
+   (16b) once voice paths land.
