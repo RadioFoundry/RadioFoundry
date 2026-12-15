@@ -130,6 +130,24 @@ uint16_t rt4d_dmr_build_simple(uint8_t *out, uint16_t cap, uint8_t cmd, uint8_t 
 	return rt4d_baseband_build(out, cmd, 1u, 1u, &value, 1u);
 }
 
+uint16_t rt4d_dmr_build_rssi(uint8_t *out, uint16_t cap, uint8_t kind)
+{
+	if (cap < FRAME_BYTES(1u)) {
+		return 0u;
+	}
+	return rt4d_baseband_build(out, 0x05u, 1u, 1u, &kind, 1u);
+}
+
+uint16_t rt4d_dmr_build_monitor(uint8_t *out, uint16_t cap, bool enabled, bool rx_call)
+{
+	uint8_t p[2] = { enabled ? 1u : 0u, rx_call ? 1u : 0u };
+
+	if (cap < FRAME_BYTES(2u)) {
+		return 0u;
+	}
+	return rt4d_baseband_build(out, 0x62u, 1u, 1u, p, 2u);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Runtime sequence (the stock's order and timeouts). On the host build these only frame; they do not touch UART.
 

@@ -61,6 +61,12 @@ uint16_t rt4d_dmr_build_sms(uint8_t *out, uint16_t cap, uint32_t dest_id, const 
 // A one-byte command (0x02, 0x0B, 0x0C, 0x25, 0x45, 0x48, 0x4C, 0x4D, 0x62).
 uint16_t rt4d_dmr_build_simple(uint8_t *out, uint16_t cap, uint8_t cmd, uint8_t value);
 
+// 0x05: RSSI/noise query. kind 1 = level, 2 = value, 3 = RSSI + noise.
+uint16_t rt4d_dmr_build_rssi(uint8_t *out, uint16_t cap, uint8_t kind);
+
+// 0x62: monitor set/clear (enable, receive-call reports).
+uint16_t rt4d_dmr_build_monitor(uint8_t *out, uint16_t cap, bool enabled, bool rx_call);
+
 // Runtime sequence, in the stock's order. False when a reply times out.
 bool rt4d_dmr_enter(uint8_t key_a, uint8_t key_b);
 // 0x57 on its own: send the two-byte key/slot word. The stock only uses [0,0] at mode entry.

@@ -30,6 +30,12 @@ python3 boards/rt4d/mock/hf6853_mock.py --pty --rssi 0xA6 --noise 0x2B
 The same vectors are exercised in CI by `boards/rt4d/mock/test_hf6853_mock.py`
 (target `rt4dHf6853MockTest` in `boards/rt4d/tests/host.mk`).
 
+Frozen host<->mock contract vectors are also asserted by the C host test
+`rt4dDmrFrameTest` via `rt4d_dmr_build_rssi()` / `rt4d_dmr_build_monitor()`:
+- RSSI query kind 3: `68 05 01 01 93 e8 00 01 03 10`
+- Monitor set (on, no rx_call): `68 62 01 01 85 9a 00 02 01 00 10`
+- Monitor set (off, rx_call): `68 62 01 01 86 99 00 02 00 01 10`
+
 ## Status
 
 Model-derived only. Analog RF/discriminator/audio levels, normal-mode AT32↔module

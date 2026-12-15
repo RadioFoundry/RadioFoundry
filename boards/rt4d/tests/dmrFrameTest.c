@@ -88,6 +88,25 @@ int main(void)
 	uint8_t want_simple[1] = { 1 };
 	check_frame(f, n, 0x25, 1, 1, want_simple, sizeof(want_simple));
 
+	// 0x05: RSSI/noise query; frozen contract vector (matches hf6853 mock/rt4d_v52).
+	n = rt4d_dmr_build_rssi(f, sizeof(f), 3);
+	{
+		const uint8_t want_rssi[] = { 0x68, 0x05, 0x01, 0x01, 0x93, 0xE8, 0x00, 0x01, 0x03, 0x10 };
+		assert(n == sizeof(want_rssi) && memcmp(f, want_rssi, n) == 0);
+	}
+
+	// 0x62: monitor set (enabled, rx_call); frozen contract vectors.
+	n = rt4d_dmr_build_monitor(f, sizeof(f), true, false);
+	{
+		const uint8_t want_mon_on[] = { 0x68, 0x62, 0x01, 0x01, 0x85, 0x9A, 0x00, 0x02, 0x01, 0x00, 0x10 };
+		assert(n == sizeof(want_mon_on) && memcmp(f, want_mon_on, n) == 0);
+	}
+	n = rt4d_dmr_build_monitor(f, sizeof(f), false, true);
+	{
+		const uint8_t want_mon_off[] = { 0x68, 0x62, 0x01, 0x01, 0x86, 0x99, 0x00, 0x02, 0x00, 0x01, 0x10 };
+		assert(n == sizeof(want_mon_off) && memcmp(f, want_mon_off, n) == 0);
+	}
+
 	// 0x07: call setup, 150-byte payload (mode + BE32 + 145-byte record).
 	uint8_t rec[145];
 	memset(rec, 0x5A, sizeof(rec));
