@@ -12,7 +12,10 @@ ROOT := ../..
 TP_ROOT := $(ROOT)
 include $(ROOT)/platform/third_party.mk
 $(TP_CHECK)
-ARM_GCC_DIR ?= $(or $(lastword $(sort $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/))),/usr/bin/)
+# The pinned release in ~/opt (platform.toml [toolchain] version), else the last one there by name,
+# else /usr/bin
+ARM_GCC_PIN := $(shell $(ROOT)/tools/platform_toolchain.sh stm32f4 version 2>/dev/null)
+ARM_GCC_DIR ?= $(or $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-$(ARM_GCC_PIN)-*-arm-none-eabi/bin/)),$(lastword $(sort $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/))),/usr/bin/)
 CROSS ?= $(ARM_GCC_DIR)arm-none-eabi-
 CC := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
