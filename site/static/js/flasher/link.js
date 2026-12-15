@@ -636,6 +636,41 @@ export async function probe(link) {
 	}
 }
 
+// The browser's port chooser can close without an answer. Chrome on Android (158, bench 2026-12-14) never settles
+// requestDevice when the device picked leaves the bus, as a programming cable back-powered by the radio's serial lines
+// does about once a second, so a page waiting on the chooser waits for good. The chooser covers the page while it is
+// open, so a click on the page while choosePort() is still pending means the chooser closed: abandonChooser() then
+// ends the wait with ChooserLost. A port the browser grants after that stays granted, and the next try finds it
+// (grantedPorts).
+export class ChooserLost extends Error {
+	constructor() {
+		super("the port chooser closed without an answer");
+		this.name = "ChooserLost";
+	}
+}
+
+let chooser = null;	// the pending choosePort(): {lost}
+
+// requestPort, with a wait abandonChooser() can end
+export function choosePort(options, api = serialApi()) {
+	const mine = {};
+	const lost = new Promise((_, reject) => { mine.lost = () => reject(new ChooserLost()); });
+	const asked = api.requestPort(options);
+	asked.catch(() => {});	// settled after it was abandoned: nobody waits on it
+	chooser = mine;
+	return Promise.race([asked, lost]).finally(() => {
+		if (chooser === mine) chooser = null;
+	});
+}
+
+// Ends a choosePort() that is still waiting; true when there was one
+export function abandonChooser() {
+	const c = chooser;
+	chooser = null;
+	c?.lost();
+	return !!c;
+}
+
 // Ports this site was granted before and that are plugged in now (the browser's chooser marks them paired), as a
 // chooser with these filters would list them
 export async function grantedPorts(filters) {

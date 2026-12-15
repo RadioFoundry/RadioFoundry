@@ -2396,6 +2396,7 @@
  "editor.radio_err.no_serial": "Questo browser non può raggiungere una radio. Usa un browser basato su Chromium come Chrome, Edge o Opera.",
  "editor.radio_err.no_answer": "La radio non ha risposto. Controlla che sia accesa e che esegua RadioFoundry, e che sia stata scelta la porta giusta.",
  "editor.radio_err.no_answer_cable": "La radio non ha risposto tramite il cavo di programmazione. Spingi a fondo lo spinotto nel jack accessori, accendi la radio e controlla che esegua RadioFoundry e che sia stata scelta la porta del cavo.",
+ "editor.radio_err.chooser_lost": "Il browser non ha aperto il cavo scelto. Scollega il cavo, collegalo prima a questo telefono o computer e poi alla radio, quindi riprova.",
  "editor.radio_err.not_rfoundry": "Qualcosa ha risposto su questa porta, ma non RadioFoundry. L'editor codeplug legge radio che eseguono RadioFoundry: se la radio esegue ancora il firmware originale, installa prima RadioFoundry con l'installatore. Altrimenti scegli la porta della radio.",
  "editor.radio_err.openfw": "Questa radio esegue un altro firmware open, oppure una build di RadioFoundry senza il collegamento di debug. L'editor codeplug legge radio che eseguono RadioFoundry con il collegamento di debug. Installalo con l'installatore, scegliendo “Un altro firmware open” come firmware attuale.",
  "editor.radio_err.unknown_radio": "La radio si identifica come {board}, che l'editor codeplug non conosce. Ricarica la pagina per avere l'ultima versione. Se la radio resta sconosciuta, segnala il problema.",
