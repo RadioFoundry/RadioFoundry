@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The HR_C7000 watchdog (hal_watchdog.h, CONFIG_WATCHDOG; docs/spec/hardware-dm32.md 3.5, docs/spec/watchdog.md 3.2).
+// The HR_C7000 watchdog (hal_watchdog.h, docs/spec/hardware-dm32.md 3.5, docs/spec/watchdog.md 3.2).
 // Every register write goes through LOCK: the unlock key first, LOCK = 0 after. The counter counts up from the load
 // and the timeout is its overflow (see WDT_LOAD).
 #include "config.h"
 
-#if CONFIG_WATCHDOG
 #include <stddef.h>
 #include "platform.h"
 #include "hal_watchdog.h"
@@ -123,4 +122,3 @@ bool hal_watchdog_test_load(const uint32_t arg[3])
 	return true;
 }
 
-#endif	// CONFIG_WATCHDOG

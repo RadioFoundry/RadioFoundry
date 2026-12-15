@@ -100,7 +100,7 @@ __attribute__((section(".stub_header"), used)) const at32stub_header_t at32stub_
 	.flags = AT32STUB_FLAG_FEEDS_WDT,
 };
 
-// The watchdog (WDT): RadioFoundry started it (CONFIG_WATCHDOG) and nothing but a reset stops it, so the stub feeds it
+// The watchdog (WDT): RadioFoundry started it and nothing but a reset stops it, so the stub feeds it
 // everywhere it can spend time. A write to its control register while it isn't running does nothing
 void stub_feed(void)
 {
