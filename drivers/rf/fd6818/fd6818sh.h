@@ -17,7 +17,7 @@
 #include "rf/rfbus/rfbus.h"
 
 #define FD6818SH_ID		0x6818u
-#define FD6818SH_ID_7813	0x7813u		// the sibling part, seen only as an LO
+#define FD6818SH_ID_7813	0x7813u		// the sibling part: its own LO set; as a main chip, the FD6818 set
 
 #define FD6818SH_REG_STATE	0x03
 #define FD6818SH_REG_PAGE	0x7F		// 1 = page 1, for the registers a table marks so
@@ -64,6 +64,7 @@ typedef struct {
 	uint32_t freq_10hz;	// last frequency written (0 = none)
 	uint16_t state;		// last 0x03 value
 	uint16_t r25;		// the GPIO output register as last written
+	uint8_t gpio_sel;	// pins whose output select was written since the reset (fd6818sh_gpio makes the rest plain)
 	uint16_t r7e;		// main: 0x7E after the init, the base of the digital value
 	uint16_t r53;		// main: the analog audio gain word (the volume)
 	uint16_t tone_hz;	// TX tone running, 0 = the microphone is live
@@ -72,6 +73,7 @@ typedef struct {
 	bool wide;		// analog bandwidth, kept across the digital mode
 	bool digital;		// the DMR set is in effect
 	bool tx_sub, tail_on;	// the transmission sends sub-audio; its tail is on
+	bool mic_muted;		// fd6818sh_mic_off(true) holds for this transmission: a tone's stop or the tail's end keeps it
 	bool rx_inverted;	// set by the board: a high-side LO turns the IF spectrum over, so DCS arrives inverted
 	fd6818sh_tone_t rx_type;	// the receive sub-audio fd6818sh_set_rx_tone last set, as the board passed it
 	uint16_t rx_value;
@@ -106,7 +108,7 @@ uint16_t fd6818sh_tx_dev(uint32_t hz, bool subaudio);
 uint16_t fd6818sh_pa_word(uint8_t v);
 // Page-1 0x17 microphone gain word for a level 0..63
 uint16_t fd6818sh_mic_word(uint8_t v);
-// 0x53 audio gain word for a volume 0..15
+// 0x53 audio gain word for a volume 0..15, quietest to loudest (0: the lowest gain)
 uint16_t fd6818sh_volume_word(uint8_t v);
 // CTCSS and tone words: subaudio_ctcss_word() (truncated, as the working firmware's) and subaudio_tone_word()
 // (truncated for a tone, rounded for DTMF)
@@ -153,7 +155,9 @@ void fd6818sh_tone_key(fd6818sh_t *dev, bool down);
 void fd6818sh_tone_stop(fd6818sh_t *dev);
 void fd6818sh_dtmf_start(fd6818sh_t *dev, uint16_t low_hz, uint16_t high_hz);	// low 0 = stop
 // In FM TX: the microphone off (the tone state with no tone, the carrier kept) or back on. For a modulation the board
-// puts on the reference instead (APRS tones through the modem). Nothing while a tone runs
+// puts on the reference instead (APRS tones through the modem). While a tone or the tail runs it is kept for their end:
+// the tone stop and the tail end go to the state it asks for. Nothing outside the TX state; the next transmission starts
+// with the microphone on
 void fd6818sh_mic_off(fd6818sh_t *dev, bool off);
 // DMR TX: the PA gain for the bursts, then the per-burst tune (TX on hz, or back to receive at hz). With the board's
 // af_dmr_tx, TX writes it first; receive writes the digital AF word before the state

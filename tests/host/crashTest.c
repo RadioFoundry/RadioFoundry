@@ -36,6 +36,10 @@ static uint8_t chip_cause = CRASH_RESET_UNKNOWN;
 static uint32_t chip_raw;
 crash_boot_t *hal_crash_boot(void) { return have_boot ? &boot_words : NULL; }
 uint8_t hal_crash_reset_flags(uint32_t *raw) { *raw = chip_raw; return chip_cause; }
+// A platform whose reboot fails: crash_reboot must take its reason back
+static int failing_calls;
+static bool failing_reboot(uint8_t mode) { (void)mode; failing_calls++; return false; }
+static const hal_system_t failing_system = { .reboot = failing_reboot };
 
 static uint32_t get32(const uint8_t *p)
 {
@@ -216,16 +220,48 @@ static void test_reset(void)
 	hal_crash_soft_mark();
 	crash_init();
 	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->uptime_ms == 700 && x->warm == 2 && boot_words.soft == 0);
+	CHECK(x->why == CRASH_WHY_OTHER && strcmp(crash_why_name(x->why), "other") == 0);
 
 	// The next one isn't marked again: the mark is for one reset only
 	crash_init();
-	CHECK(x->cause == CRASH_RESET_WARM && x->warm == 3);
+	CHECK(x->cause == CRASH_RESET_WARM && x->warm == 3 && x->why == CRASH_WHY_NONE);
+	CHECK(strcmp(crash_why_name(x->why), "none") == 0);
+
+	// A caller that names itself: the platform's mark after it keeps the name
+	crash_why(CRASH_WHY_CPS);
+	hal_crash_soft_mark();
+	crash_init();
+	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->why == CRASH_WHY_CPS && strcmp(crash_why_name(x->why), "cps") == 0);
+	// A reboot that returned took its name back: a reset after it is nobody's
+	crash_why(CRASH_WHY_DEBUGLINK);
+	crash_why_undo(CRASH_WHY_DEBUGLINK);
+	crash_init();
+	CHECK(x->cause == CRASH_RESET_WARM && x->why == CRASH_WHY_NONE);
+	// Its undo leaves another caller's name that came in meanwhile
+	crash_why(CRASH_WHY_DEBUGLINK);
+	crash_why(CRASH_WHY_KEYRUN);
+	crash_why_undo(CRASH_WHY_DEBUGLINK);
+	crash_init();
+	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->why == CRASH_WHY_KEYRUN);
+	// A failed platform reboot through the helper: nothing left behind
+	CHECK(!crash_reboot(&failing_system, HAL_REBOOT_NORMAL, CRASH_WHY_CPS) && failing_calls == 1 && boot_words.soft == 0);
+	CHECK(!crash_reboot(NULL, HAL_REBOOT_NORMAL, CRASH_WHY_CPS) && boot_words.soft == 0);
+	// The boot stubs write the plain mark
+	boot_words.soft = CRASH_BOOT_SOFT;
+	crash_init();
+	CHECK(x->cause == CRASH_RESET_SOFTWARE && x->why == CRASH_WHY_OTHER);
+	// Each name has its word
+	CHECK(strcmp(crash_why_name(CRASH_WHY_CAPTURE_FAULT), "capture_fault") == 0);
+	CHECK(strcmp(crash_why_name(CRASH_WHY_POWER_KEY), "power_key") == 0);
+	CHECK(strcmp(crash_why_name('?'), "other") == 0);
 
 	// A chip with flags: they come through as read
 	chip_cause = CRASH_RESET_WATCHDOG;
 	chip_raw = 0x24000000u;
+	crash_why(CRASH_WHY_CPS);	// the watchdog came between the mark and the reset: nobody asked for this one
 	crash_init();
-	CHECK(x->cause == CRASH_RESET_WATCHDOG && x->flags == 0x24000000u && x->warm == 4);
+	CHECK(x->why == CRASH_WHY_NONE);
+	CHECK(x->cause == CRASH_RESET_WATCHDOG && x->flags == 0x24000000u && x->warm == 8);
 	chip_cause = CRASH_RESET_UNKNOWN;
 	chip_raw = 0;
 
@@ -316,6 +352,10 @@ static void test_summary(void)
 	r.cause = 60005;
 	crash_summary(&r, s, sizeof s);
 	CHECK(strcmp(s, "Stall at 0802C4A9 for 60005 ms in radio") == 0);
+	r.kind = CRASH_KIND_LINK;
+	r.cause = 0x02050007u;
+	crash_summary(&r, s, sizeof s);
+	CHECK(strcmp(s, "Link lost at 0802C4A9 port 2 last byte 5 s bad 7 in radio") == 0);
 	CHECK(strcmp(crash_kind_name(0), "Crash") == 0);
 
 	// Cut to the buffer, always terminated
@@ -570,7 +610,7 @@ static void test_debuglink(void)
 		debuglink_view_reset(&rt);
 		rtext[rt.len] = 0;
 		CHECK(strcmp(rtext, "reset.built=1\nreset.cause=software\nreset.flags=0x00000000\nreset.uptime_ms=4242\n"
-				    "reset.warm=1\n") == 0);
+				    "reset.warm=1\nreset.why=other\n") == 0);
 	}
 	CHECK(strstr(text, "crash.pc=0x0802c4a9\ncrash.lr=0x0803082d\ncrash.sp=0x20004f00\ncrash.psr=0x21000000\n"));
 	CHECK(strstr(text, "crash.status=0x00008200,0x00000000,0x00000000,0xdeadbeef\n"));

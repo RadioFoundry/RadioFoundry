@@ -312,6 +312,13 @@ static void inject_stop(void)
 }
 #endif
 
+void md9600_c6000_mic(bool on)
+{
+	if (fm_tx) {
+		count(hrc_mic(&modem, on));
+	}
+}
+
 void md9600_c6000_fm_tx_end(void)
 {
 	if (!fm_tx) {
@@ -413,6 +420,12 @@ static bool rf_switch(bool tx)
 #endif
 }
 
+#if CONFIG_AIR
+// The FM copy: flat to about 3.15 kHz, and to 3.4 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -603, 2233, -8301, 27283, -6570, 3729, -2076, 689 };
+const hal_baseband_t md9600_copy = STM32_HRC_BASEBAND(3400u, copy_eq, 8, 3);
+#endif
+
 static const stm32_hrc_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
 	.rf_switch = rf_switch,
@@ -425,7 +438,7 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 #endif
 #if CONFIG_AIR
 	// the chip demodulates the IF itself, so its FM copy is the discriminator (hardware-md9600.md 19.11)
-	.air_tap = true,
+	.air_tap = &md9600_copy,
 #endif
 };
 

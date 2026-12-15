@@ -45,6 +45,23 @@ typedef struct {
 	void (*delay_ms)(uint32_t ms);
 } pa_sweep_io_t;
 
+// A board's hal_radio_t.tx_drive_now: write(drive) while *top (the board's tx_drive_top, 0 once its transmission ends)
+// is set and drive <= max; false when the write refuses. A transmission ending between the check and the write
+// (another task) leaves no drive: the board clears *top before its PA goes off, and the write is undone with write(0)
+// when *top is 0 after it. A board whose drive DAC also holds a receive value runs the gate in a critical section, so
+// neither the write nor its undo can land after the board's receive write
+static inline bool pa_sweep_gate(const volatile uint16_t *top, uint16_t drive, uint16_t max, bool (*write)(uint16_t))
+{
+	if (*top == 0u || drive > max || !write(drive)) {
+		return false;
+	}
+	if (*top == 0u) {
+		(void)write(0u);
+		return false;
+	}
+	return true;
+}
+
 // Runs r against top (the top level's drive at the transmission's frequency) and max; returns the points run. The
 // drive is 0 and the marker centered at the end, also when the board refuses a write (the transmission ended)
 uint8_t pa_sweep_run(const pa_sweep_req_t *r, uint16_t top, uint16_t max, const pa_sweep_io_t *io);

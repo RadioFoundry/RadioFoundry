@@ -62,10 +62,6 @@ Only your radio's programming cable. To connect it to an Android phone or tablet
 
 It has been tested against real RadioFoundryGateway Tier III repeaters, duplex hotspots and software simulators, with the protocol implementations compared and validated against packet captures from commercial Tier III systems. Open an issue with the specifics: the system, its control and traffic channels, the system's settings in your codeplug and what the radio shows, with the support info from the Support page. [More](../../docs/user/09-dmr.md#trunked-systems)
 
-## Will RadioFoundry support P25 Phase 2?
-
-No. The RF transceiver components in these radios can't send or receive Phase 2's modulation (H-CPM and H-DQPSK). The same goes for TETRA. [More](../../docs/user/07-channels-zones-vfo.md#p25-trunked-channels)
-
 ## Can an FM-only radio do DMR or the other digital modes?
 
 In general, no. It doesn't have the chips they need. [More](../../docs/user/23-radios.md)
