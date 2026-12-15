@@ -460,7 +460,9 @@ The two channels of a frame are coded as CSD1 and CSD2 (3.2). FT is the last FN,
 wrapping), each block's FN 1 starting with a 0x00 before its 19 bytes (259 a block).
 
 A command is a transmission the radio core keys like a short PTT (about 500 ms: preamble, header, FN 0, FN 1,
-terminator) and the engine ends by itself; it is refused as PTT would be.
+terminator) and the engine ends by itself; it is refused as PTT would be. On a board whose baseband carries the voice
+(`CAP_MODEM_VOICE`), the baseband's encoder runs for a command too and its frames are discarded: a soft modem that
+transmits through the baseband's record path gets its samples onto the air only while that path runs.
 
 ### 9.2 Commands
 

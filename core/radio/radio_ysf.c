@@ -344,10 +344,14 @@ static bool v_tx(uint8_t *v, void *ctx)
 
 static void voice_tx(bool on)
 {
-	if (path == PATH_VW)
+	if (path == PATH_VW) {
 		imbeVoiceTx(on);
-	else
+		// A room command's modem encoder runs whatever the path (ysf_tx_prepare)
+		if (!on && radio_air_voice_modem())
+			radio_air_voice_tx(false);
+	} else {
 		radio_air_voice_tx(on);
+	}
 }
 
 // Radio task, every tick: the stream to the path the call heard wants. Never while we transmit
@@ -673,8 +677,15 @@ static bool ysf_tx_prepare(void)
 		uint8_t cmd = wx_cmd;
 
 		wx_cmd = YSF_WX_NONE;
-		if (!ysf_engine_tx_prepare_data(eng, wx_buf, wx_len))
+		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
+		// path): started for a room command too, its frames never read. tx_clear and tx_abort end it
+		if (radio_air_voice_modem() && !radio_air_voice_tx(true))
 			return false;
+		if (!ysf_engine_tx_prepare_data(eng, wx_buf, wx_len)) {
+			if (radio_air_voice_modem())
+				radio_air_voice_tx(false);
+			return false;
+		}
 		wx_seq++;
 		wx_state.asked++;
 		wx_state.asked_cmd = cmd;

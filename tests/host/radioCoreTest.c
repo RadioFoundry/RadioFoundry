@@ -11820,6 +11820,26 @@ static void test_modem_voice_ysf(void)
 		run(5);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio && mv_begins == 1 && mv_ends == 1);
 	yfar_stop();
+	// A room command: the modem's encoder runs for the data transmission too (a soft modem on its record path takes
+	// its samples only then), its frames unread, and ends with the transmitter off
+	mv_modem.rec_begin = mv_rec_begin;
+	mv_modem.rec_frame = mv_rec_frame;
+	mv_modem.rec_end = mv_rec_end;
+	mv_rec_begins = mv_rec_ends = mv_rec_frames = 0;
+	mv_rec_end_keyed = false;
+	run(300);
+	yfar_begin(0);
+	uint32_t data0 = yfar.rx.stats.data_frames;
+	radio_req_ysf_wx(YSF_WX_CONNECT, 27299, NULL);
+	CHECK(sm.view.state == RS_TX && hw.keyed && mv_rec_begins == 1 && mv_rec_ends == 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	CHECK(sm.view.state != RS_TX && !hw.keyed && mv_rec_begins == 1 && mv_rec_ends == 1 && !mv_rec_end_keyed);
+	CHECK(yfar.rx.stats.data_frames >= data0 + 4 && yfar.rx.call.dt == YSF_DT_DATA);
+	yfar_stop();
+	mv_modem.rec_begin = NULL;
+	mv_modem.rec_frame = NULL;
+	mv_modem.rec_end = NULL;
 	far_hz = 0;
 	board.dmr = &sim_modem;
 	CHECK(!radio_air_voice_modem());	// no play hooks: the DMR side's voice path, as before
