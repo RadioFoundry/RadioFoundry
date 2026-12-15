@@ -28,6 +28,10 @@ TARGET FEATURE SET
 - Efficient ATAK/CoT KISS bridge over DMR/P25/NXDN data bearers, with
   standard DMR SMS as the legacy fallback (e.g. Retevis NR30D).
 - Scan, dual-watch, VFO and existing FM features retained.
+- VFO modulation auto-detect (required, not optional): automatically recognise
+  FM / DMR / P25 Phase 1 / NXDN48/96 while in VFO and hand off to the right
+  decoder; needed so the radio can receive a transmission from another radio
+  (e.g. DM-32UV keying DMR) without manually pre-selecting the mode.
 - Release build keeps CONFIG_CRASH_LOG and CONFIG_SUPPORT_INFO cut; a
   diagnostic build may re-enable crash logging.
 - Out of scope for the HF6853 path: P25 Phase 2 (different H-DQPSK/TDMA modem;
@@ -238,13 +242,38 @@ TASK LIST (15 work packages)
     Exit: T4 release gate passes for stated feature set.
     Next step: publish Drop 1 test tag/checklist from Tasks 01-05/11.
 
+16. VFO modulation auto-detect (REQUIRED)                 [ 5% ]
+    Depends: 03, 04, 05, 06, 07, 11, 13
+    Scope: in VFO, monitor the patched HF6853 digital symbol stream (or
+    stock DMR state when available) and detect FM / DMR / P25 Phase 1 /
+    NXDN48/96 without the operator pre-selecting the channel mode. On a
+    digital sync hit, hand off automatically:
+      DMR -> leave calibration stream, enter stock HF6853 DMR with CC/slot/TG
+             (or stock DMR monitor) quickly enough to capture the call;
+      P25 Phase 1 / NXDN -> keep symbol stream and start the P25/NXDN engine;
+      no digital sync after dwell -> fall back to FM analog receive.
+    Also handle rate detection (NXDN48 2400 sym/s vs NXDN96/P25/DMR 4800),
+    sync confirmation/debounce, filter/bandwidth setup, and fast re-arm when
+    the carrier drops.
+    Done: requirement captured; protocol/sync structure known; no detector
+    or mode-handoff code yet.
+    Remaining: host/emulator sync-correlator prototype (DMR/P25/NXDN),
+    VFO state-machine integration, fast DMR handoff, squelch/dwell tuning,
+    bench validation with DM-32UV/DM-32/DMR/P25/NXDN transmitters; add to
+    Drop 2/3 test builds.
+    Exit: T1 sync detection tests + T2/T3 VFO auto-detect captures DM-32UV
+    DMR, P25 Phase 1 and NXDN48/96 transmissions without manual mode
+    selection, and still falls back to FM on analog carriers.
+    Next step: prototype a host sync detector on captured symbol streams
+    and measure DMR handoff latency.
+
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 44% (15 tasks; last updated 2026-12-15 session 2).
+Unweighted average of task percentages: 41% (16 tasks; last updated 2026-12-15 session 2, VFO auto-detect added).
 Note: percentages are task-completion estimates, not a schedule promise.
-Critical path: 03 -> 05 -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 15.
-Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 15 tests.
+Critical path: 03 -> 05 -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16 -> 15.
+Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.
 
 ---------------------------------------------------------------------------
 TEST PLAN
@@ -285,6 +314,10 @@ T2 SINGLE-RADIO BENCH TESTS
   data frames, cipher type 3 AES.
 - Audio bridge: mic/speaker gain, no echo/feedback, PTT mute, power-off
   voice drain before settings flush, storage jobs safe while lent.
+- VFO auto-detect: start in VFO/FM, key DM-32UV (DMR), P25 and NXDN radios
+  without pre-selecting mode; verify automatic decode/handoff, fallback to
+  FM on analog signals, squelch re-arm after carrier drop, and no false
+  digital locks on noise.
 
 T3 TWO-RADIO / INTEROP BENCH TESTS
 - RT-4D to RT-4D: DMR, P25 Phase 1, NXDN48/96 voice and data; AES on/off;
@@ -314,7 +347,11 @@ Drop 1 (short term):
 
 Drop 2:
 - P25 Phase 1 voice path (IMBE + PCM bridge) + P25 AES; first on-air P25 voice.
-- Testers: single-radio loopback, RT-4D to peer/SDR, audio/BER/AES checks.
+- VFO auto-detect prototype/first drop (at least DMR/P25/NXDN sync detect
+  and DMR handoff) so testers can leave the radio in VFO while another radio
+  transmits; refine in Drop 3.
+- Testers: single-radio loopback, RT-4D to peer/SDR, audio/BER/AES checks,
+  DM-32UV/P25/NXDN VFO auto-detect test.
 
 Drop 3:
 - NXDN48/96 voice path (AMBE+2 bridge) + NXDN AES; both rates.
@@ -344,3 +381,5 @@ IMMEDIATE NEXT ACTIONS (WORK QUEUE)
    skeletons (Tasks 13/14).
 5. Keep Task 03 residual boundary errors on watch; validate RX FEC lock once
    full P25/NXDN engines run on the final image.
+6. Prototype VFO auto-detect sync correlators/handoff (Task 16, required)
+   and measure DMR capture latency for DM-32UV test transmissions.
