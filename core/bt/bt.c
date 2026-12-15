@@ -13,6 +13,9 @@
 #include "storage/storage.h"
 #if CONFIG_BT01
 #include "ui/fmt.h"
+#if CONFIG_POSITION
+#include "position/position.h"
+#endif
 #endif
 
 static volatile bool host_link;
@@ -409,7 +412,8 @@ void bt_apply(void)
 	}
 	uint8_t f = SETTINGS_FIELD(bt_flags);
 	hal_bt_config_t c = {
-		.on = SETTINGS_FIELD(bt_off) == 0,
+		.on = (SETTINGS_FIELD(bt_off) & SETTINGS_BT_OFF) == 0,
+		.mic_power = CONFIG_BT01 && SETTINGS_BT_MIC_POWER_ON(SETTINGS_FIELD(bt_off)),
 		.ptt_toggle = (f & BT_FLAG_PTT_TOGGLE) != 0,
 		.local_speaker = (f & BT_FLAG_LOCAL_SPK) != 0,
 		.host_link = CONFIG_BT_HOSTLINK && host_link,
@@ -527,6 +531,30 @@ static void auto_step(void)
 }
 
 #if CONFIG_BT01
+static volatile bool mic_off_due;	// the microphone turned off, and the user asked the radio to follow
+
+static bool mic_power(void)
+{
+	return SETTINGS_BT_MIC_POWER_ON(SETTINGS_FIELD(bt_off));
+}
+
+bool bt_mic_power_off_due(void)
+{
+	return mic_off_due;
+}
+
+bool bt_mic_wakes(void)
+{
+	return mic_power() && board.bt != NULL;
+}
+
+void bt_mic_power_off(void)
+{
+	if (mic_power() && board.bt != NULL && board.bt->mic_off != NULL) {
+		board.bt->mic_off();
+	}
+}
+
 // The microphone's backlight levels as the radio's brightness, percent
 static const uint8_t mic_backlight_pct[HAL_BT_MIC_LEVELS] = { 10, 30, 50, 80, 100 };
 
@@ -543,6 +571,54 @@ static void mic_zone(uint8_t index)
 	board.bt->mic_zone(index, found ? name : NULL, (uint8_t)(k < 0xFFu ? k : 0xFFu));
 }
 
+#if CONFIG_POSITION
+// The position and time for the microphone's clock and GPS page, once a second. Off the UI task's stack: its deepest
+// chain has no room for a fix
+static void mic_fix(uint32_t now)
+{
+	static uint32_t sent_ms;
+	static position_fix_t p;
+	static hal_bt_mic_fix_t f;
+	if (board.bt->mic_fix == NULL || now - sent_ms < 1000u) {
+		return;
+	}
+	sent_ms = now;
+	bool have = position_fix(&p, now) != POSITION_SRC_NONE;
+	bool on = have;
+#if CONFIG_GPS
+	on = on || position_gps_enabled();
+#endif
+	f.gps = (uint8_t)((on ? HAL_BT_MIC_GPS_ON : 0u) | (have ? HAL_BT_MIC_GPS_FIX : 0u));
+	f.lat = have ? p.lat : 0;
+	f.lon = have ? p.lon : 0;
+	f.alt_m = have ? p.alt_m : INT32_MIN;
+	f.speed_kmh = have ? p.speed_kmh : 0xFFFFu;
+	f.date = have ? p.date : 0u;
+	f.utc_hms = have ? p.utc_hms : 0xFFFFFFFFu;
+	f.tz_min = position_tz_min();
+	board.bt->mic_fix(&f);
+}
+#endif
+
+static hal_bt_mic_side_t mic_other;	// the dual watch's other band (bt_mic_dual)
+static uint8_t mic_side = 0xFFu;	// the view's band in a dual watch, 0xFF none
+static uint8_t mic_band = 0xFFu;	// the band the microphone picked, not taken yet
+
+void bt_mic_dual(uint8_t side, const hal_bt_mic_side_t *other)
+{
+	mic_side = other != NULL ? (uint8_t)(side & 1u) : 0xFFu;
+	if (other != NULL) {
+		mic_other = *other;
+	}
+}
+
+uint8_t bt_mic_band_take(void)
+{
+	uint8_t b = mic_band;
+	mic_band = 0xFFu;
+	return b;
+}
+
 uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 {
 	if (board.bt == NULL || board.bt->mic_view == NULL) {
@@ -556,14 +632,23 @@ uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 		radio_req_zone(value);	// the view shows the new zone once the radio took it
 	} else if (set == HAL_BT_MIC_ASK_ZONE && board.bt->mic_zone != NULL) {
 		mic_zone(value);
+	} else if (set == HAL_BT_MIC_SET_BAND) {
+		mic_band = value;	// the UI selects that band of its dual watch (ui_dual_select)
+	} else if (set == HAL_BT_MIC_POWER_OFF && value != 0u && mic_power()) {
+		mic_off_due = true;	// the start-up task powers off (app.c)
 	} else if (set == HAL_BT_MIC_SET_CHANNEL && value < v->zone_size) {
 		if (v->vfo) {
 			radio_req_vfo(false);	// the microphone steps the zone's channels only
 		}
 		radio_req_zone_pos(value);
 	}
-	hal_bt_mic_view_t m;
+	static hal_bt_mic_view_t m;	// static: the UI task's stack has no room for it
 	memset(&m, 0, sizeof(m));
+	if (mic_side != 0xFFu) {
+		m.dual = 1;
+		m.side = mic_side;
+		m.other = mic_other;
+	}
 	memcpy(m.name, v->ch.name, strnlen(v->ch.name, sizeof(m.name)));
 	m.mode = v->ch.mode & 0x0Fu;
 	m.cc = v->ch.color_code & 0x0Fu;
@@ -587,7 +672,30 @@ uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness)
 	m.dst = (tx ? v->dmr.target_id : v->dmr.call.dst) & 0xFFFFFFu;
 #endif
 	board.bt->mic_view(&m);
+#if CONFIG_POSITION
+	mic_fix(hal_millis());
+#endif
 	return want;
+}
+#endif
+
+#if CONFIG_BT01 && CONFIG_BT01_RF
+void bt_mic_rf_frame(const uint8_t *f, uint16_t n)
+{
+	if (board.bt != NULL && board.bt->mic_rf_frame != NULL) {
+		board.bt->mic_rf_frame(f, n);
+	}
+}
+
+bool bt_mic_rf_free(void)
+{
+	return board.bt == NULL || board.bt->mic_rf_free == NULL || board.bt->mic_rf_free();
+}
+
+uint16_t bt_mic_rf_take(uint32_t *arg)
+{
+	*arg = 0;
+	return board.bt != NULL && board.bt->mic_rf_take != NULL ? board.bt->mic_rf_take(arg) : 0u;
 }
 #endif
 

@@ -14,14 +14,16 @@
 #include "hal_time.h"
 #include "radio/power_key.h"
 #include "crash/crash.h"
-#if CONFIG_WATCHDOG
 #include "app/watchdog.h"
+#if CONFIG_BT01
+#include "bt/bt.h"
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
 
 #define STANDBY_POLL_US		10000u
 #define STANDBY_WAKE_POLLS	100u	// the power key held this many polls (1 s) wakes the radio from standby
+#define STANDBY_BT_SETTLE	300u	// polls (3 s) the module may still report the link going before its bytes wake
 #define SUPPLY_SAMPLES		4u
 // mV per count: 3.3 V reference, 12 bits, 11:1 divider (363 / 4096 in 0.1 V)
 #define SUPPLY_MV_NUM		36300u
@@ -43,7 +45,9 @@ static void init(void)
 
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
 // the switched rail (backlight, RF chips, audio) down, then nothing but the power key: a one second hold restarts the
-// radio. The scheduler stays held, so no task drives the unpowered chips
+// radio. The scheduler stays held, so no task drives the unpowered chips. With Mic powers radio on, the Bluetooth
+// module keeps its supply and a new link it reports after the old one went (the speaker microphone turned back on)
+// restarts the radio too, as the stock firmware does
 static void latch(bool on)
 {
 	if (on) {
@@ -52,16 +56,23 @@ static void latch(bool on)
 	}
 	vTaskSuspendAll();
 	board_rf_safe();
+#if CONFIG_BT01
+	bool bt_wake = bt_mic_wakes() && d578uv_standby_bt();	// the module never loses its supply: still linkable
+	uint32_t bt_seen = d578uv_bt_conn;
+	uint32_t settle = 0;
+	if (!bt_wake) {
+		d578uv_outputs_off();
+	}
+#else
 	d578uv_outputs_off();
+#endif
 	mcu_pin_write(PIN_RAIL, false);
 	bool released = false;
 	uint32_t polls = 0;
 	for (;;) {
-#if CONFIG_WATCHDOG
 		uint32_t now = hal_millis();
 		watchdog_kick(now);		// the idle task never runs here: the hang check counts from this feed
 		watchdog_task_pass(now);	// nor the host link's task: the stall check would restart the radio
-#endif
 		hal_delay_us(STANDBY_POLL_US);
 		if (mcu_pin_read(PIN_POWER_KEY)) {
 			released = true;
@@ -70,6 +81,18 @@ static void latch(bool on)
 			crash_why(CRASH_WHY_POWER_KEY);
 			NVIC_SystemReset();
 		}
+#if CONFIG_BT01
+		if (bt_wake) {
+			uint32_t n = d578uv_bt_conn;
+			if (settle < STANDBY_BT_SETTLE) {
+				settle++;
+				bt_seen = n;	// a link made as the radio went off: not a wake
+			} else if (n != bt_seen) {
+				crash_why(CRASH_WHY_POWER_KEY);
+				NVIC_SystemReset();
+			}
+		}
+#endif
 	}
 }
 

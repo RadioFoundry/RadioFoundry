@@ -424,7 +424,7 @@ static void test_kinds(void)
 static bool line_is(bt_at_ctl_t *c, bt_at_t *b, const char *want)
 {
 	char out[BT_AT_CTL_LINE];
-	uint8_t n = bt_at_ctl_line(c, b, out);
+	uint8_t n = bt_at_ctl_line(c, b, out, false);
 	size_t w = strlen(want);
 	if (n != w + 2u || memcmp(out, want, w) != 0 || out[w] != '\r' || out[w + 1u] != '\n') {
 		printf("  got \"%.*s\" want \"%s\"\n", n > 2u ? n - 2 : 0, out, want);
@@ -444,7 +444,7 @@ static void test_ctl(void)
 	b.audio = false;
 	c.audio = 0;
 	c.audio_sent = 0;
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
 	strcpy(b.name, "N4 radio");
 	strcpy(b.pin, "123456");
 	c.mic = 7;
@@ -471,27 +471,37 @@ static void test_ctl(void)
 	CHECK(line_is(&c, &b, "AT+CONN?"));
 	CHECK(line_is(&c, &b, "AT+MICGAIN=7"));
 	CHECK(line_is(&c, &b, "AT+SPKGAIN=230"));
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
 	// The longest name still fits the line
 	memset(b.name, 'x', HAL_BT_NAME_MAX);
 	b.name[HAL_BT_NAME_MAX] = '\0';
 	bt_at_ctl_ask(&c, BT_AT_DO_LENAME);
-	CHECK(bt_at_ctl_line(&c, &b, out) == 11u + HAL_BT_NAME_MAX + 1u + 2u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 11u + HAL_BT_NAME_MAX + 1u + 2u);
 	// The audio path: the link first when it opens, last when it closes
 	c.audio = BT_AT_AUDIO_LINK | BT_AT_AUDIO_SPK;
 	CHECK(line_is(&c, &b, "AT+AUDIO=1"));
 	CHECK(line_is(&c, &b, "AT+SPKEN=1"));
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
 	c.audio = 0;
 	CHECK(line_is(&c, &b, "AT+SPKEN=0"));
 	CHECK(line_is(&c, &b, "AT+AUDIO=0"));
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
+	// While audio is live only the switches go: a scan asked waits, the microphone path opens
+	bt_at_ctl_ask(&c, BT_AT_DO_SCAN);
+	c.audio = BT_AT_AUDIO_LINK | BT_AT_AUDIO_MIC;
+	CHECK(bt_at_ctl_line(&c, &b, out, true) == 12u && memcmp(out, "AT+AUDIO=1\r\n", 12) == 0);
+	CHECK(bt_at_ctl_line(&c, &b, out, true) == 12u && memcmp(out, "AT+MICEN=1\r\n", 12) == 0);
+	CHECK(bt_at_ctl_line(&c, &b, out, true) == 0u);
+	CHECK(line_is(&c, &b, "AT+SCAN=1"));		// quiet again: the scan
+	c.audio = 0;
+	CHECK(line_is(&c, &b, "AT+MICEN=0"));
+	CHECK(line_is(&c, &b, "AT+AUDIO=0"));
 	// Unknown after a restart: every switch goes out once
 	bt_at_ctl_reset(&c);
 	CHECK(line_is(&c, &b, "AT+SPKEN=0"));
 	CHECK(line_is(&c, &b, "AT+MICEN=0"));
 	CHECK(line_is(&c, &b, "AT+AUDIO=0"));
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
 	// What the path should be
 	CHECK(bt_at_audio_want(BT_AT_RADIO_TX, true, true, 0) == (BT_AT_AUDIO_LINK | BT_AT_AUDIO_MIC));
 	CHECK(bt_at_audio_want(BT_AT_RADIO_TX, false, true, 0) == BT_AT_AUDIO_LINK);
@@ -682,7 +692,7 @@ typedef struct {
 	int8_t supply;
 	bool live;		// an audio path is live (the board's quiet check false)
 	bool live_at_send;	// audio goes live between the session's tick and the send (once)
-	unsigned sends, probes, unsent;
+	unsigned sends, probes, hellos, unsent;
 	char last[24];
 } sim_t;
 
@@ -711,6 +721,9 @@ static void sim_tick(sim_t *m)
 		m->sends++;
 		if (strcmp(d.cmd, BT_AT_PROBE) == 0) {
 			m->probes++;
+		}
+		if (strcmp(d.cmd, BT_AT_BOARD_HELLO) == 0) {
+			m->hellos++;
 		}
 		snprintf(m->last, sizeof(m->last), "%s", d.cmd);
 	}
@@ -943,14 +956,42 @@ static void test_session_steps(void)
 	CHECK(bt_at_session_on(&m.s) && m.sends == sends);
 }
 
-// The module behind the APRS board, silent until a restart (the radio in the field): the probe gets nothing, the
-// supply goes off BT_AT_CUT_MS and on, the module's +READY ends the wait, AT+BTON before the set-up
+// hello, then AT+BTON before the set-up; a board that restarts by itself gets AT+BTON again
+static void test_session_hello(void)
+{
+	sim_t m;
+	sim_init(&m, true);
+	CHECK(sim_until(&m, BT_AT_BOARD_HELLO, BT_AT_BOOT_MS + (BT_AT_PROBES + 1u) * BT_AT_PROBE_MS + 20u));
+	CHECK(m.probes == BT_AT_PROBES && m.s.state == BT_AT_S_HELLO);
+	sim_run(&m, (BT_AT_HELLOS - 1u) * BT_AT_HELLO_MS + 20u);
+	CHECK(m.hellos == BT_AT_HELLOS);
+	sim_run(&m, 100);
+	CHECK(m.hellos == BT_AT_HELLOS && m.probes == BT_AT_PROBES);	// waits for the board
+	uint16_t errors = m.b.errors;
+	feed(&m.b, "\x06+READY\r\n");
+	CHECK(sim_until(&m, "AT+BTON\r\n", 100));
+	CHECK(m.b.errors == errors && m.s.board);	// the ACK isn't a bad byte
+	feed(&m.b, "+BTON\r\n");
+	sim_setup_answers(&m);
+	CHECK(!m.s.restarted && m.supply == 1);
+	// the board restarts by itself: AT+BTON and the set-up again
+	feed(&m.b, "\x06+READY\r\n");
+	CHECK(sim_until(&m, "AT+BTON\r\n", 100));
+	feed(&m.b, "+BTON\r\n");
+	sim_setup_answers(&m);
+}
+
+// The module behind the APRS board, silent until a restart (the radio in the field): the probe and the hello get
+// nothing, the supply goes off BT_AT_CUT_MS and on, the module's +READY ends the wait, AT+BTON before the set-up
 static void test_session_restart(void)
 {
 	sim_t m;
 	sim_init(&m, true);
 	sim_run(&m, BT_AT_BOOT_MS + BT_AT_PROBES * BT_AT_PROBE_MS + 100u);
-	CHECK(m.probes == BT_AT_PROBES && m.s.state == BT_AT_S_CUT && m.supply == 0 && m.s.restarted);
+	CHECK(m.probes == BT_AT_PROBES && m.s.state == BT_AT_S_HELLO && m.supply == 1 && !m.s.restarted);
+	sim_run(&m, BT_AT_BOOT_MS + BT_AT_PROBES * BT_AT_PROBE_MS + 100u);
+	CHECK(m.hellos == BT_AT_HELLOS && m.probes == 2u * BT_AT_PROBES);
+	CHECK(m.s.state == BT_AT_S_CUT && m.supply == 0 && m.s.restarted);
 	sim_run(&m, BT_AT_CUT_MS - 120u);
 	CHECK(m.supply == 0);
 	sim_run(&m, 100);
@@ -975,13 +1016,14 @@ static void test_session_restart(void)
 	sim_setup_answers(&m);
 }
 
-// No module: the probe, one restart, the probe again, then nothing more
+// No module: the probe and the hello, one restart, both again, then nothing more
 static void test_session_absent(void)
 {
 	sim_t m;
 	sim_init(&m, true);
 	sim_run(&m, 10000);
-	CHECK(m.s.state == BT_AT_S_ABSENT && m.probes == 2u * BT_AT_PROBES && m.s.restarted && m.supply == 1);
+	CHECK(m.s.state == BT_AT_S_ABSENT && m.probes == 4u * BT_AT_PROBES && m.s.restarted && m.supply == 1);
+	CHECK(m.hellos == 2u * BT_AT_HELLOS);
 	unsigned sends = m.sends;
 	bt_at_session_enable(&m.s, &m.b, false, m.now);
 	bt_at_session_enable(&m.s, &m.b, true, m.now);
@@ -1041,11 +1083,34 @@ static void test_mic_bin(void)
 	CHECK(bin_id == 0 && b.mic_ptt);
 }
 
+// A BT01's data link names no address: the one unknown device linked is the mic, in either order; two, no guess
+static void test_mic_is(void)
+{
+	static const uint8_t f[] = "+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n";
+	bt_at_t b;
+	bt_at_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	uint8_t gen = b.link_gen;
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC && b.link_gen != gen);
+	bt_at_init(&b);
+	feed_n(&b, f, sizeof(f) - 1u);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_MIC);
+	bt_at_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER && b.linked[1].kind == HAL_BT_KIND_OTHER);
+}
+
 int main(void)
 {
 	test_stall();
 	test_a55a();
 	test_mic_bin();
+	test_mic_is();
 	test_stream();
 	test_session_steps();
 	test_presence();
@@ -1064,6 +1129,7 @@ int main(void)
 	test_session_restored();
 	test_session_wake();
 	test_session_unsent();
+	test_session_hello();
 	test_session_restart();
 	test_session_absent();
 	test_session_off_at_start();

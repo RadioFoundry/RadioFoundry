@@ -313,6 +313,28 @@ static inline bool bt_at_mic_line(bt_at_t *b, const char *s)
 	return true;
 }
 
+// A speaker mic's data link names no address: its tunnel rides the mic's own hands-free link. The one linked device
+// of no known kind (never found by a search) is the mic, so it gets a mic's choices; with two, no guess
+static inline void bt_at_mic_is(bt_at_t *b)
+{
+	int at = -1;
+	for (uint8_t i = 0; i < b->links; i++) {
+		if (b->linked[i].kind == HAL_BT_KIND_MIC) {
+			return;
+		}
+		if (b->linked[i].kind == HAL_BT_KIND_OTHER) {
+			if (at >= 0) {
+				return;
+			}
+			at = (int)i;
+		}
+	}
+	if (at >= 0 && bt_at_addr_zero(b->data_addr)) {
+		b->linked[at].kind = HAL_BT_KIND_MIC;
+		b->link_gen++;
+	}
+}
+
 // A whole payload: the hand mic's lines (each ended by CR, LF or the payload's end), else data
 static inline void bt_at_payload(bt_at_t *b, bool mic)
 {
@@ -324,6 +346,7 @@ static inline void bt_at_payload(bt_at_t *b, bool mic)
 	}
 	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {
 		b->data_kind = HAL_BT_KIND_MIC;	// a speaker mic opens its link with id 1 and its text
+		bt_at_mic_is(b);
 		return;
 	}
 	if (!mic || b->n >= BT_AT_LINE_KEEP) {
@@ -440,6 +463,9 @@ static inline void bt_at_link(bt_at_t *b, const char *s)
 	}
 	if (name[0] != '\0' && !bt_at_is_profile(name)) {
 		bt_at_name(p->name, name);
+	}
+	if (b->data_kind == HAL_BT_KIND_MIC) {
+		bt_at_mic_is(b);	// the mic's data came first
 	}
 	b->link_gen++;
 }
@@ -687,7 +713,7 @@ static inline void bt_at_byte(bt_at_t *b, uint8_t c)
 		return;
 	}
 	if (b->n == 0 && c != '+' && c != 'O' && c != 'E') {
-		if (c != '\r' && c != '\n') {
+		if (c != '\r' && c != '\n' && c != 0x06u) {	// 0x06: the APRS board's ACK before its +READY
 			b->errors++;
 		}
 		return;

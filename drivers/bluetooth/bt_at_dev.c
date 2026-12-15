@@ -31,6 +31,7 @@ static volatile bool cfg_new = true;	// cfg changed since the poll took it
 #if CONFIG_BT_AUDIO
 static uint32_t audio_ms;		// the last time the radio's audio was live
 static uint8_t routed = BT_AT_ROUTE_NONE;
+static volatile bool audio_out;	// a linked device plays the received audio
 #endif
 #if CONFIG_BT_HOSTLINK
 static bt_at_stream_t stream;
@@ -82,7 +83,7 @@ static void unlock(void);
 // in the key scan's deepest frame (RAM is short on some radios)
 static void __attribute__((noinline)) mic_send(uint32_t now)
 {
-	uint8_t buf[BT_AT_SEND_HEADER + BT_AT_MIC_OUT];	// the header, then the payload: one part to send
+	uint8_t buf[BT_AT_SEND_HEADER + BT_AT_MIC_OUT + 2u];	// the header, the payload, CR LF: one part to send
 	uint8_t *out = buf + BT_AT_SEND_HEADER;
 	lock();
 	uint16_t n = bt_at_mic_next(bt.send_wait, bt.module_ver, now, out);
@@ -94,7 +95,11 @@ static void __attribute__((noinline)) mic_send(uint32_t now)
 	}
 	unlock();
 	if (n != 0u) {
-		const bt_at_part_t m = { buf, (uint16_t)(BT_AT_SEND_HEADER + n) };
+		// CR LF after the payload, as the stock radio sends: the module passes the payload on only then (bench: a BT01
+		// answered without it never got the answer)
+		out[n] = '\r';
+		out[n + 1u] = '\n';
+		const bt_at_part_t m = { buf, (uint16_t)(BT_AT_SEND_HEADER + n + 2u) };
 		(void)port->send(&m, 1);
 	}
 }
@@ -222,6 +227,7 @@ static void audio_tick(uint32_t now, bool on)
 		mic = mic || k->audio_in;
 		spk = spk || k->audio_out;
 	}
+	audio_out = spk;
 	uint8_t radio = port->radio_audio != NULL ? port->radio_audio() : BT_AT_RADIO_IDLE;
 	if (radio != BT_AT_RADIO_IDLE) {
 		audio_ms = now;
@@ -229,22 +235,30 @@ static void audio_tick(uint32_t now, bool on)
 	ctl.audio = bt_at_audio_want(radio, mic, spk, now - audio_ms);
 	uint8_t path = (ctl.audio & BT_AT_AUDIO_MIC) != 0u ? BT_AT_ROUTE_TX :
 		       (ctl.audio & BT_AT_AUDIO_SPK) != 0u ? BT_AT_ROUTE_RX : BT_AT_ROUTE_NONE;
-	if (path != routed && port->route != NULL) {
-		port->route(path, cfg.local_speaker);
+	if (path != routed) {
+		if (port->route != NULL) {
+			port->route(path, cfg.local_speaker);
+		}
+#if BT_AT_MIC
+		lock();
+		bt_at_mic_audio(path);	// a speaker microphone's own speaker follows
+		unlock();
+#endif
 	}
 	routed = path;
 }
 #endif
 
-// A request line, one at a time: after the module's answer to the one before, or BT_AT_REPLY_MS
-static void request(uint32_t now)
+// A request line, one at a time: after the module's answer to the one before, or BT_AT_REPLY_MS. While audio is live
+// (not quiet) only the audio switches go: the radio's own transmission or received audio is what opens the path
+static void request(uint32_t now, bool q)
 {
 	char line[BT_AT_CTL_LINE];
 	if (bt.replies == ctl_mark && now - ctl_ms < BT_AT_REPLY_MS) {
 		return;
 	}
 	lock();
-	uint8_t n = bt_at_ctl_line(&ctl, &bt, line);
+	uint8_t n = bt_at_ctl_line(&ctl, &bt, line, !q);
 	unlock();
 	if (n == 0u) {
 		return;
@@ -341,9 +355,7 @@ uint8_t bt_at_dev_poll(uint32_t now)
 #if CONFIG_BT_AUDIO
 	audio_tick(now, on);
 #endif
-	if (q) {
-		request(now);
-	}
+	request(now, q);
 #if CONFIG_BT_HOSTLINK
 	lock();
 	uint8_t k = bt_at_stream_next(&stream, &bt, now, head);
@@ -383,6 +395,42 @@ static void hal_mic_zone(uint8_t index, const char *name, uint8_t size)
 	unlock();
 }
 
+static void hal_mic_fix(const hal_bt_mic_fix_t *f)
+{
+	lock();
+	bt_at_mic_fix(f);
+	unlock();
+}
+
+static void hal_mic_off(void)
+{
+	lock();
+	bt_at_mic_off();
+	unlock();
+}
+
+#if CONFIG_BT01_RF
+static void hal_mic_rf_frame(const uint8_t *f, uint16_t n)
+{
+	lock();
+	bt_at_mic_rf_frame(f, n);
+	unlock();
+}
+
+static uint16_t hal_mic_rf_take(uint32_t *arg)
+{
+	lock();
+	uint16_t w = bt_at_mic_rf_take(arg);
+	unlock();
+	return w;
+}
+
+static bool hal_mic_rf_free(void)
+{
+	return bt_at_mic_rf_free();
+}
+#endif
+
 uint8_t bt_at_dev_mic_key(void)
 {
 	return (bt_at_data_uses(&bt) & HAL_BT_USE_PTT) != 0u ? bt_at_mic_key() : 0u;
@@ -404,7 +452,16 @@ bool bt_at_dev_linked(void)
 	return bt_at_session_on(&ses) && bt_at_linked(&bt);
 }
 
-static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off", "wake" };
+bool bt_at_dev_audio_out(void)
+{
+#if CONFIG_BT_AUDIO
+	return audio_out;
+#else
+	return false;
+#endif
+}
+
+static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off", "wake", "hello" };
 
 void bt_at_dev_diag(bt_at_dev_diag_t *d)
 {
@@ -677,6 +734,13 @@ const hal_bt_t bt_at_dev_hal = {
 	.mic_view = hal_mic_view,
 	.mic_setting = hal_mic_setting,
 	.mic_zone = hal_mic_zone,
+	.mic_fix = hal_mic_fix,
+	.mic_off = hal_mic_off,
+#if CONFIG_BT01_RF
+	.mic_rf_frame = hal_mic_rf_frame,
+	.mic_rf_take = hal_mic_rf_take,
+	.mic_rf_free = hal_mic_rf_free,
+#endif
 #endif
 #if CONFIG_BT_HOSTLINK
 	.stream = &bt_stream,

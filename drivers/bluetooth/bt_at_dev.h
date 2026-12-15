@@ -70,6 +70,8 @@ uint8_t bt_at_dev_mic_key(void);
 int8_t bt_at_dev_detents(void);
 // A link is up and the module is in use: its supply stays on
 bool bt_at_dev_linked(void);
+// A linked device plays the received audio (hands-free speaker; CONFIG_BT_AUDIO, else false)
+bool bt_at_dev_audio_out(void);
 // For the board's diagnostics: the session's state name, versions, the APRS board's frames, supply restarts
 typedef struct {
 	const char *state, *module, *board;

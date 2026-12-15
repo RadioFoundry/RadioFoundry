@@ -118,10 +118,11 @@ static inline uint8_t bt_at_audio_want(uint8_t radio, bool mic, bool spk, uint32
 }
 
 // The next line to send into out (BT_AT_CTL_LINE), CR LF included; 0 for none. b: the scan's list is emptied when a
-// scan goes out; the name and PIN to send are its
-static inline uint8_t bt_at_ctl_line(bt_at_ctl_t *c, bt_at_t *b, char *out)
+// scan goes out; the name and PIN to send are its. audio_only: only an audio switch, the rest wait (audio is live: a
+// hands-free path opens and closes then)
+static inline uint8_t bt_at_ctl_line(bt_at_ctl_t *c, bt_at_t *b, char *out, bool audio_only)
 {
-	uint16_t w = __atomic_load_n(&c->want, __ATOMIC_ACQUIRE);
+	uint16_t w = audio_only ? 0u : __atomic_load_n(&c->want, __ATOMIC_ACQUIRE);
 	uint8_t k = 0;
 	unsigned what = 0;
 	while (what < BT_AT_DO_COUNT && (w & (1u << what)) == 0u) {

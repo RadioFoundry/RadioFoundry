@@ -35,6 +35,7 @@ typedef struct {
 	int16_t fix_alt_m;		// INT16_MIN = none
 	uint8_t ambiguity;		// 0-4: the blur DMR reports get (APRS101 ch. 8; APRS encodes its own)
 	bool dmr_gps;			// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
+	bool ysf_gps;			// ... in YSF DN calls (CONFIG_YSF)
 } position_cfg_t;
 
 typedef struct {
@@ -83,6 +84,12 @@ void position_blur(int32_t *lat, int32_t *lon, uint8_t src, uint32_t *err_m);
 // Its position only (DMR GPS Info): false when there is none. dmr_gps the "send position in DMR calls" setting (set
 // even when false)
 bool position_now(int32_t *lat, int32_t *lon, uint32_t *err_m, bool *dmr_gps, uint32_t now_ms);
+// Settings > Location > Time zone: the local time's offset from UTC in minutes, for a clock shown in local time (a
+// hand mic's). The GPS gives UTC only; daylight saving is the owner's change of the offset
+#define POSITION_TZ_MIN_LO	(-720)
+#define POSITION_TZ_MIN_HI	840
+void position_tz_set(int32_t minutes);
+int16_t position_tz_min(void);
 #if CONFIG_GPS
 // Settings > Location > GPS: off drops the board GPS fix and ignores its sentences, so the position falls back at once
 void position_gps_enable(bool on);

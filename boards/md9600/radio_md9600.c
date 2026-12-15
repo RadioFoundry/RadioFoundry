@@ -168,10 +168,10 @@ static bool op_apc(void *ctx, uint32_t hz, uint8_t power, uint16_t *dac)
 	return md9600_cal_apc(hz, power, dac);
 }
 
-static uint16_t op_apc_floor(void *ctx, uint8_t band)
+static uint16_t op_apc_floor(void *ctx, uint32_t hz, uint16_t apc)
 {
 	(void)ctx;
-	return md9600_cal_apc_floor(band);
+	return md9600_cal_apc_floor(hz, apc);
 }
 
 static uint16_t op_noise(void *ctx, uint8_t band)
@@ -327,10 +327,7 @@ static void keyup_plan(uint32_t hz, uint8_t power)
 	if (!op_apc(NULL, hz, power, &d) || !md9600_cal_apc(hz, MD9600_POWER_LEVELS - 1u, &top)) {
 		return;
 	}
-	ku_floor = md9600_cal_apc_floor(band);
-	if (ku_floor >= d) {
-		ku_floor = 0;	// as the RF sequence takes it (md9600_rf_tx_tune)
-	}
+	ku_floor = md9600_cal_apc_floor(hz, d);	// as the RF sequence takes it (md9600_rf_tx_tune)
 	// The dead zone's anchor: the drive where the band's loop gives no output
 	ku = pa_keyup_plan(d, top, ku_floor);
 	// The loop closed at the first drive T5 ahead of the PA's point, which is the band's supply (key_point)

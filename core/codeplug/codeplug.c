@@ -1860,6 +1860,13 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 	return codeplug_contact_find_index(id, group, out) != 0;
 }
 
+// A stored hang time in ms. A byte above 131 is more than the field holds: the longest time, not what is left of it
+static uint16_t hang_ms(uint8_t v)
+{
+	uint32_t ms = v * GEN_HANG_UNIT_MS;
+	return (uint16_t)(ms > UINT16_MAX ? UINT16_MAX : ms);
+}
+
 bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 {
 	uint8_t g[0x1A];
@@ -1878,10 +1885,10 @@ bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 	}
 	out->radio_name[n] = '\0';
 	if (g[GEN_GROUP_HANG] != 0xFF) {
-		out->group_hang_ms = (uint16_t)(g[GEN_GROUP_HANG] * GEN_HANG_UNIT_MS);
+		out->group_hang_ms = hang_ms(g[GEN_GROUP_HANG]);
 	}
 	if (g[GEN_PRIV_HANG] != 0xFF) {
-		out->private_hang_ms = (uint16_t)(g[GEN_PRIV_HANG] * GEN_HANG_UNIT_MS);
+		out->private_hang_ms = hang_ms(g[GEN_PRIV_HANG]);
 	}
 	return true;
 }
