@@ -2,8 +2,9 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # MD-9600 feature defaults (config/features.mk lists them all). State: docs/spec/hardware-md9600.md 19. Every
 # board revision is built; V1-V3 is the one checked on a radio. Transmit is refused until the board revision is
-# confirmed (detected on V4A / V5, else set once by a person or the installer) and the PA calibration is plausible. DMR receive is built (the HR_C6000 glue, the radio's own stock codec where the user's
-# machine merged it); DMR transmit is refused like FM. The switches that are off are listed below
+# confirmed (detected on V4A / V5, else set once by a person or the installer) and the calibration gives the power
+# level at the frequency (hardware-md9600.md 5.6). DMR receive is built (the HR_C6000 glue, the radio's own stock codec
+# where the user's machine merged it); DMR transmit is refused like FM. The switches that are off are listed below
 #
 # Every board revision's synthesizer driver, so one image runs on any MD-9600; turn revisions off for a smaller image
 # for one board (rfplan_md9600.h)
@@ -14,7 +15,8 @@ ifeq ($(CONFIG_MD9600_V1V3)$(CONFIG_MD9600_V4)$(CONFIG_MD9600_V5),nnn)
 $(error the MD-9600 needs at least one of CONFIG_MD9600_V1V3, CONFIG_MD9600_V4 and CONFIG_MD9600_V5)
 endif
 # Transmit: FM and DMR, both bands, checked off air (docs/spec/hardware-md9600.md 19.8, 19.9). Built, it still needs
-# the run-time arm for the power cycle, a stored board revision and plausible PA rows. n leaves a receive-only image
+# the run-time arm for the power cycle, a stored board revision and calibration for the level. n leaves a receive-only
+# image
 CONFIG_MD9600_TX ?= y
 CONFIG_MD9600_DMR_TX ?= y
 # No DMR, no DMR transmit: its per-burst keying uses the DMR key-up rule (core/radio/pa_keyup.c)
@@ -49,6 +51,7 @@ BOARD_UNSUPPORTED += FONT_AA	# a monochrome panel draws anti-aliased fonts as pl
 BOARD_UNSUPPORTED += AM_RX	# no air band receiver (docs/spec/airband-and-broadcast.md)
 BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver (docs/spec/airband-and-broadcast.md)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and the one UART is the GPS receive line
 # FM receive is the checked path: the matrix has no FM-less configuration
@@ -60,6 +63,8 @@ BOARD_REQUIRED := FM
 # enabled, so only the maximal build turns it off; the default build keeps it on.
 MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_ZH
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n
+# Key fill (about 12 KB) is off by default: the app region has no room for it beside the rest. Key check stays on
+CONFIG_KEY_FILL ?= n
 # English only (the owner's choice, 2026-11-03)
 CONFIG_LANG_ES ?= n
 # The maximal configuration leaves the other languages and their fonts (about 110 KB) out of its flash check.

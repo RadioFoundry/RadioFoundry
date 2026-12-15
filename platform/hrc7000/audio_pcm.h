@@ -16,12 +16,23 @@
 // Once, from the radio init, after the modem is attached. speaker_pcm(on) switches the modem's speaker source between
 // its FM demodulator and the CPU's PCM buffer (the radio owns the AUDIO_CONTROL bits); it runs with interrupts on
 void hrc_audio_pcm_attach(hrc7000_t *modem, void (*speaker_pcm)(bool on));
+// Optional: sound(true), from the timer interrupt, as the first chunk with a sample other than 0 goes to the FIFO after
+// one without (a beep's tone after its lead-in, voice after silence; it plays within the FIFO's depth, 8 ms), and
+// sound(false) once silence has followed long enough for the last of it to have played. A board whose amplifier pops
+// can switch it with these, against the sound, not as the route opens and closes around it
+void hrc_audio_pcm_on_sound(void (*sound)(bool on));
 // Keep speaker PCM out of the prompt FIFO while another user owns it (APRS AFSK); what is queued plays after
 void hrc_audio_pcm_hold(bool on);
+// A gain on the speaker samples, Q15 (32768 = as they come), for a volume below the codec DAC's floor
+// (hrc7000_sample_gain_q15). From the next block on
+void hrc_audio_pcm_spk_gain(uint16_t q15);
 
 // The board's AUDIO_CONTROL b7 (ring play: speaker PCM, APRS AFSK), held clear while the gate is closed. Interrupts on
 // or off
 void hrc_audio_pcm_ring(hrc7000_t *modem, bool want);
+// APRS AFSK's tones own ring play while they play: on whatever the board's speaker PCM asks meanwhile (a beep ending
+// mid-frame would cut the tones), then back to the board's last hrc_audio_pcm_ring. Interrupts on or off
+void hrc_audio_pcm_ring_tones(hrc7000_t *modem, bool on);
 // From the DMR glue as the engine starts to transmit. The prompt FIFO also feeds the modulator (modem-hrc7000.md 8.4):
 // while the gate is closed, ring play is clear and nothing is pushed. It opens once the engine has stopped; on either
 // edge the speaker queue is emptied. Task context
@@ -65,10 +76,16 @@ void hrc_audio_pcm_mic_stats(uint8_t *level, uint16_t *peak, uint32_t *halves, b
 #if !CONFIG_DMR
 static inline void hrc_audio_pcm_attach(hrc7000_t *modem, void (*speaker_pcm)(bool on)) { (void)modem; (void)speaker_pcm; }
 static inline void hrc_audio_pcm_hold(bool on) { (void)on; }
+static inline void hrc_audio_pcm_on_sound(void (*sound)(bool on)) { (void)sound; }
+static inline void hrc_audio_pcm_spk_gain(uint16_t q15) { (void)q15; }
 // No DMR, no gate: ring play is the board's alone (APRS AFSK)
 static inline void hrc_audio_pcm_ring(hrc7000_t *modem, bool want)
 {
 	hrc7000_audio_bits(modem, want ? C7_AUDIO_RING_PLAY : 0, want ? 0 : C7_AUDIO_RING_PLAY);
+}
+static inline void hrc_audio_pcm_ring_tones(hrc7000_t *modem, bool on)
+{
+	hrc_audio_pcm_ring(modem, on);
 }
 #endif
 

@@ -194,7 +194,7 @@ static void test_air_policy(void)
 	const uint8_t beep[2] = { DL_OP_BEEP, 1 };
 	CHECK(dl_dmrip_air_allowed(DL_CMD_RADIO, beep, 2), "RADIO BEEP: a sound, taken directly");
 	static const uint8_t direct_ops[] = { 7, 8, 10, 11, 13, 14, 15, 16, 17, 18, DL_OP_BEEP, DL_OP_VIBRATE, DL_OP_VOLUME,
-					      DL_OP_VOICE_CAPTURE };
+					      DL_OP_VOICE_CAPTURE, DL_OP_DMR_FOCUS };
 	for (unsigned i = 0; i < sizeof direct_ops; i++) {
 		uint8_t p[2] = { direct_ops[i], 0 };
 		CHECK(dl_dmrip_air_allowed(DL_CMD_RADIO, p, 2), "RADIO op %u directly", direct_ops[i]);
@@ -205,7 +205,7 @@ static void test_air_policy(void)
 					      DL_OP_VOICE_TEST,
 					      DL_OP_TONE_BURST, DL_OP_ROAM, DL_OP_DMR_FIELDS, DL_OP_VFO_COPY, DL_OP_DTMF, DL_OP_TX_DRIVE,
 					      DL_OP_PA_KEYUP, DL_OP_VFO_SFR, DL_OP_PA_SWEEP, DL_OP_PA_KEYRUN, DL_OP_P25,
-					      DL_OP_NXDN };
+					      DL_OP_NXDN, DL_OP_YSF };
 	for (unsigned i = 0; i < sizeof detour_ops; i++) {
 		uint8_t p[2] = { detour_ops[i], 0 };
 		CHECK(!dl_dmrip_air_allowed(DL_CMD_RADIO, p, 2), "RADIO op %u not directly", detour_ops[i]);
@@ -218,6 +218,10 @@ static void test_air_policy(void)
 	CHECK(!dl_dmrip_air_allowed(DL_CMD_CHIP_REG, soc_rd, 5), "SoC register read: never");
 	CHECK(!dl_dmrip_air_allowed(DL_CMD_CHIP_REG, soc_wr, 9), "SoC register write: never");
 	CHECK(!dl_dmrip_air_allowed(DL_CMD_CHIP_REG, z, 0), "CHIP_REG empty");
+	// Peek and poke: never, at any length (a 3-byte request is a disarm today; a 7-byte one an item's length)
+	const uint8_t mem3[3] = { DL_CHIP_MEM, DL_MEM_OP_DISARM, 0 }, mem7[7] = { DL_CHIP_MEM, DL_MEM_OP_ARM, 0, 0, 0, 0, 0 };
+	CHECK(!dl_dmrip_air_allowed(DL_CMD_CHIP_REG, mem3, 3), "peek and poke: never");
+	CHECK(!dl_detour_item_allowed(DL_CMD_CHIP_REG, mem7, 7), "peek and poke: not as an item");
 	for (unsigned op = 0; op < 16; op++) {
 		uint8_t p[4] = { (uint8_t)op, 0, 0, 0 };
 		bool want = op == DL_PROBE_OP_STATUS || op == DL_PROBE_OP_REG_READ;

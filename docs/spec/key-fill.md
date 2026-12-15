@@ -17,7 +17,7 @@ protocols (as in RFC 6189, ZRTP 4.4.1). The message format and the key schedule 
 
 | Item | Where |
 |---|---|
-| Switch | `CONFIG_KEY_FILL`, on by default where DMR and `CONFIG_KEY_CHECK` are built ([build-config.md](../build-config.md)). It also builds the TX queue (`CONFIG_DMR_AIR_QUEUE`) |
+| Switch | `CONFIG_KEY_FILL`, on by default where DMR and `CONFIG_KEY_CHECK` are built, except where a board turns it off for RAM ([build-config.md](../build-config.md)). It also builds the TX queue (`CONFIG_DMR_AIR_QUEUE`) |
 | Protocol engine | `core/keyfill/keyfill.c` (`keyfill.h`): the messages, the key schedule, the states. No RTOS, no allocation: the session is the caller's |
 | Transport | `core/keyfill/keyfill_svc.c` (`keyfill_api.h`): the UDP port, the air queue, one received message held for the UI |
 | Randomness | `core/support/entropy.c` (`entropy.h`): the pool the private keys and the session ID come from (6) |

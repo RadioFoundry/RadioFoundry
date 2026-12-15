@@ -25,7 +25,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// The buffer is CONFIG_DMR_AIR_QUEUE_BYTES; each packet takes its own length rounded up to 4 plus AIRQ_RECORD_HEADER.
+// The buffer is DMR_AIR_QUEUE_BYTES; each packet takes its own length rounded up to 4 plus AIRQ_RECORD_HEADER.
 // No limit on the number of packets but the bytes: a put is refused only when the packet doesn't fit
 #define AIRQ_RECORD_HEADER		36
 
@@ -90,7 +90,7 @@ typedef struct
 	uint16_t bytes;						// ... their octets, record headers and padding to 4 included
 	uint16_t highWater;					// the most packets at once
 	uint16_t highWaterBytes;			// the most octets at once
-	uint16_t capacity;					// CONFIG_DMR_AIR_QUEUE_BYTES
+	uint16_t capacity;					// DMR_AIR_QUEUE_BYTES
 } airqStats_t;
 
 typedef void (*airqDoneFn)(const airqItem_t *item, airqResult_t result);
