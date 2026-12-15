@@ -144,16 +144,21 @@ TASK LIST (15 work packages)
     Exit: T1 + T2 NXDN48/96 signaling and call state pass.
     Next step: include both rates in P25/NXDN test drop.
 
-08. HF6853 audio/vocoder bridge                           [ 10% ]
+08. HF6853 audio/vocoder bridge                           [ 15% ]
     Depends: 05
     Scope: exchange audio/codec data between AT32 and HF6853 over USART3
     since AT32 has no PCM link to the codec; support P25 companded 8 kSa/s
     PCM and NXDN AMBE+2 frame path; half-duplex timing/jitter/gain/mute.
     Done: architecture and protocol constraints identified; 8-bit companded
     voice fits 115200, raw 16-bit does not; emulator audio/GDMA model ready.
-    Remaining: choose and implement cave/command bridge (PCM bridge for P25;
-    AMBE+2 frame bridge for NXDN reusing HF6853 codec if frame formats match,
-    else user-supplied vocoder route), test in emulator, then bench.
+    Prototyped .24 ADC mic-capture cave: hooks stock staging loop (0x3E4B0)
+    after 240-sample block, emits `5F 5F D1 08 <80 samples>` (1-of-3 to
+    8 kSa/s, 10 ms frames) gated on feeder magic; emulator with 100 Hz sine
+    emitted 66 frames × 80 bytes, identical 80-sample period proving rate and
+    framing. Prototype uses 8-bit linear; early-boot gate avoids pre-heap call.
+    Remaining: mu-law/A-law companding, .32 addresses/profile, 30 ms framing
+    choice, DAC playback cave, P25 PCM/NXDN AMBE bridge integration/host tests,
+    emulator loopback, then bench.
     Exit: T1 audio loopback and T2 intelligible audio at both ends.
     Next step: prototype bridge cave in emulator; start with P25 PCM path.
 
