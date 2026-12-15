@@ -70,7 +70,7 @@ export function drawer({ label, header, sections, current, pick, links = [] }) {
 					close();
 					pick(key);
 				} }, h("span", {}, text), count != null ? h("span", { class: "ed-drawer-count" }, String(count)) : null))),
-		links.length ? h("div", { class: "ed-drawer-links" }, ...links) : null);
+		...(links.length ? [h("div", { class: "ed-drawer-links" }, ...links)] : []));	// append() would add a null as text
 	d.addEventListener("click", (e) => {
 		if (e.target === d) close();	// the backdrop: the dialog's own box outside its content
 	});
