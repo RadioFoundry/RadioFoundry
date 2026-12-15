@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The soft modem's transmitter (core/air/air_softmodem_tx.c): what it fits, its samples against the pulses computed
-// here in floating point, an equalizer's look-ahead and polarity, a low-end filter's look-ahead, and a whole P25 call
+// here in floating point (P25, NXDN and YSF), an equalizer's look-ahead and polarity, a low-end filter's look-ahead, and a whole P25 call
 // and an NXDN stream sent through it and received by the soft modem's receiver, flat and through a path with two
-// high-pass corners undone by the low-end filter.
+// high-pass corners undone by the low-end filter, and through one corner undone by the integrator.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +14,7 @@
 #include "air/air_syms.h"
 #include "nxdn/nxdn.h"
 #include "p25/p25.h"
+#include "ysf/ysf.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -54,8 +55,9 @@ static hal_baseband_t tap_of(uint32_t rate)
 }
 
 // The pulse at sps samples a symbol, eight symbols each side, its taps summing to sps (floating point, from the
-// standards' frequency responses: raised cosine or root raised cosine 0.2 times a shaper)
-static void ref_pulse(double *h, int sps, bool nxdn)
+// standards' frequency responses: raised cosine or root raised cosine 0.2, times a shaper but for YSF)
+enum { PULSE_C4FM, PULSE_NXDN, PULSE_RRC };
+static void ref_pulse(double *h, int sps, int kind)
 {
 	double sum = 0, f1 = 0.4, f2 = 0.6;
 
@@ -65,8 +67,10 @@ static void ref_pulse(double *h, int sps, bool nxdn)
 		for (double f = 1.0 / 1920; f < f2; f += 1.0 / 960) {
 			double hf = f < f1 ? 1 : 0.5 + 0.5 * cos(M_PI * (f - f1) / (f2 - f1)), x = M_PI * f;
 
-			if (nxdn)
+			if (kind == PULSE_NXDN)
 				hf = sqrt(hf) * sin(x) / x;
+			else if (kind == PULSE_RRC)
+				hf = sqrt(hf);
 			else
 				hf *= x / sin(x);
 			v += hf * cos(2 * M_PI * f * t);
@@ -119,11 +123,9 @@ static const int16_t lf_path[LF_TAPS] = {
 };
 
 // wave[] through the corners at rate (first-order sections, matched z, unity gain at half the rate)
-static void highpass(uint32_t rate)
+static void highpass_at(uint32_t rate, const double *corners, int n)
 {
-	static const double corners[2] = { 72.6, 124.6 };
-
-	for (int c = 0; c < 2; c++) {
+	for (int c = 0; c < n; c++) {
 		double z = exp(-2 * M_PI * corners[c] / rate), xp = 0, yp = 0;
 
 		for (uint32_t j = 0; j < wave_n; j++) {
@@ -136,6 +138,13 @@ static void highpass(uint32_t rate)
 	}
 }
 
+static void highpass(uint32_t rate)
+{
+	static const double corners[2] = { 72.6, 124.6 };
+
+	highpass_at(rate, corners, 2);
+}
+
 static void testFit(void)
 {
 	air_profile_t p = p25_air_mode.profile, q;
@@ -145,6 +154,7 @@ static void testFit(void)
 	CHECK(air_softmodem_tx_fit(&p, &bb) == AIR_FIT_TX, "P25 at 24 kHz");
 	CHECK(air_softmodem_tx_fit(&nxdn_air_mode.profile, &bb) == AIR_FIT_TX, "NXDN 4800 at 24 kHz (10 a symbol)");
 	CHECK(air_softmodem_tx_fit(&nxdn_air_mode_9600.profile, &bb) == AIR_FIT_TX, "NXDN 9600 at 24 kHz");
+	CHECK(air_softmodem_tx_fit(&ysf_air_mode.profile, &bb) == AIR_FIT_TX, "YSF at 24 kHz");
 	bb.tx_rate_hz = 48000;
 	CHECK(air_softmodem_tx_fit(&p, &bb) == AIR_FIT_TX, "P25 at 48 kHz");
 	CHECK(air_softmodem_tx_fit(&nxdn_air_mode.profile, &bb) == 0, "NXDN 4800 at 48 kHz: 20 a symbol");
@@ -193,6 +203,18 @@ static void testFit(void)
 	bb.tx_lf_n = 200;
 	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "200 taps a symbol: past the ring");
 	CHECK(air_softmodem_tx_fit(&nxdn_air_mode.profile, &bb) == AIR_FIT_TX, "200 taps in pairs: 100 symbols");
+	// A high-pass corner to undo: up to a tenth of the symbol rate, its leak below it and not 0
+	bb = tap_of(24000);
+	bb.tx_hp_dhz = 136;
+	bb.tx_hp_hold_dhz = 20;
+	CHECK(air_softmodem_tx_fit(&p, &bb) == AIR_FIT_TX, "a 13.6 Hz corner, held at 2 Hz");
+	bb.tx_hp_hold_dhz = 0;
+	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "a corner with no leak");
+	bb.tx_hp_hold_dhz = 136;
+	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "a leak at the corner");
+	bb.tx_hp_dhz = 4810;
+	bb.tx_hp_hold_dhz = 20;
+	CHECK(air_softmodem_tx_fit(&p, &bb) == 0, "a corner past a tenth of 4800 symbols/s");
 	// The size the header gives (a board lays it over memory its receive tap leaves)
 	CHECK(sizeof(air_softmodem_tx_t) <= 540, "transmit state %zu bytes", sizeof(air_softmodem_tx_t));
 }
@@ -200,13 +222,17 @@ static void testFit(void)
 // Random symbols at 5 and 10 samples a symbol against the floating point pulse: the error far under a level
 static void testWave(void)
 {
-	static const struct { const air_mode_t *mode; uint32_t rate; bool nxdn; const char *what; } t[] = {
-		{ &p25_air_mode, 24000, false, "P25, 5 a symbol" },
-		{ &p25_air_mode, 48000, false, "P25, 10 a symbol" },
-		{ &nxdn_air_mode, 24000, true, "NXDN 4800, 10 a symbol" },
-		{ &nxdn_air_mode_9600, 24000, true, "NXDN 9600, 5 a symbol" },
+	static const struct { const air_mode_t *mode; uint32_t rate; int pulse; const char *what; } t[] = {
+		{ &p25_air_mode, 24000, PULSE_C4FM, "P25, 5 a symbol" },
+		{ &p25_air_mode, 48000, PULSE_C4FM, "P25, 10 a symbol" },
+		{ &nxdn_air_mode, 24000, PULSE_NXDN, "NXDN 4800, 10 a symbol" },
+		{ &nxdn_air_mode_9600, 24000, PULSE_NXDN, "NXDN 9600, 5 a symbol" },
+		{ &ysf_air_mode, 24000, PULSE_RRC, "YSF, 5 a symbol" },
+		{ &ysf_air_mode, 48000, PULSE_RRC, "YSF, 10 a symbol" },
 	};
 	static double h[16 * SPS_MAX + 1];
+	// The calls after this take the random symbols they had before YSF's rows came
+	uint32_t rng_after = 0;
 
 	for (uint8_t i = 0; i < sizeof t / sizeof t[0]; i++) {
 		const air_profile_t *p = &t[i].mode->profile;
@@ -215,12 +241,14 @@ static void testWave(void)
 		double unit = p->dev_outer_hz / 3.0 * CPK / 1000, se = 0, ss = 0;
 		uint8_t lead;
 
+		if (t[i].pulse == PULSE_RRC && !rng_after)
+			rng_after = rng_state;
 		air_n = 2000;
 		for (uint32_t k = 0; k < air_n; k++)
 			air[k] = (uint8_t)(rng() & 3);
 		lead = send(p, &bb);
 		CHECK(lead != 0xFF && wave_n == (air_n + 16u * 10 / (unsigned)sps - 1) * (unsigned)sps, "%s: open, %u samples", t[i].what, wave_n);
-		ref_pulse(h, sps, t[i].nxdn);
+		ref_pulse(h, sps, t[i].pulse);
 		// Output sample j is at time j - lead x sps from symbol 0's center
 		for (uint32_t j = 0; j < wave_n; j++) {
 			double want = 0;
@@ -238,6 +266,8 @@ static void testWave(void)
 		printf("  %s: lead %u symbols, waveform SNR %.1f dB\n", t[i].what, lead, snr);
 		CHECK(snr > 40, "%s: waveform SNR %.1f dB", t[i].what, snr);
 	}
+	if (rng_after)
+		rng_state = rng_after;
 	// A run of +3 sits at the outer deviation
 	{
 		const air_profile_t *p = &p25_air_mode.profile;
@@ -529,6 +559,51 @@ static void testLfPath(void)
 	       "NXDN 4800 %u syncs of 12 (without %u)\n", n, bad, n0, bad0, s, s0);
 }
 
+// A 13.6 Hz high-pass corner undone by the integrator (held at 2 Hz): a 20 ms run of +3 keeps its level, which the
+// corner alone drops to a fifth, and random symbols come out as through a flat path
+static void testHpUndo(void)
+{
+	static int16_t flat[(SYMS_MAX + 64 + 100) * SPS_MAX];
+	static const double corner[1] = { 13.6 };
+	const air_profile_t *p = &p25_air_mode.profile;
+	hal_baseband_t bb = tap_of(24000);
+	uint32_t n, run0 = 600, run = 96, sps = 5;
+	uint8_t plus3 = 0, lead;
+	double held[2], err = 0, ref = 0;
+
+	while (air_sym_level(plus3) != 3)
+		plus3++;
+	air_n = 3000;
+	for (uint32_t k = 0; k < air_n; k++)
+		air[k] = k >= run0 && k < run0 + run ? plus3 : (uint8_t)(rng() & 3);
+	lead = send(p, &bb);
+	n = wave_n;
+	memcpy(flat, wave, n * sizeof flat[0]);
+	for (int u = 0; u < 2; u++) {
+		bb.tx_hp_dhz = u ? 136 : 0;
+		bb.tx_hp_hold_dhz = u ? 20 : 0;
+		CHECK(send(p, &bb) == lead, "the corner's undo adds no lead");
+		highpass_at(24000, corner, 1);
+		// The run's last 20 symbols against the flat path's
+		double a = 0, b = 0;
+		for (uint32_t j = (lead + run0 + run - 20) * sps; j < (lead + run0 + run) * sps; j++) {
+			a += wave[j];
+			b += flat[j];
+		}
+		held[u] = a / b;
+	}
+	CHECK(held[0] < 0.3, "a 20 ms run of +3 through the corner alone holds %.2f of its level", held[0]);
+	CHECK(held[1] > 0.8 && held[1] < 1.1, "with the corner undone it holds %.2f", held[1]);
+	// Random symbols after the run: the error against the flat path, relative to its level
+	for (uint32_t j = (lead + run0 + run + 400) * sps; j < (lead + air_n - 50) * sps; j++) {
+		err += (double)(wave[j] - flat[j]) * (wave[j] - flat[j]);
+		ref += (double)flat[j] * flat[j];
+	}
+	CHECK(sqrt(err / ref) < 0.1, "random symbols through the undone corner: %.3f rms error", sqrt(err / ref));
+	printf("  one high-pass corner at 13.6 Hz: a 20 ms run of +3 holds %.2f of its level (%.2f undone); random symbols "
+	       "%.3f rms error undone\n", held[0], held[1], sqrt(err / ref));
+}
+
 // The level through the corners with the low-end filter, against none of either: one at the filter's rate (P25) and
 // at half it (NXDN 4800, 2400 symbols/s). A filter with a step at its symbol's tap, its taps summed in plain pairs,
 // came out about 1 dB high at half the rate on a radio (air_softmodem_tx.c, lf_level)
@@ -578,6 +653,7 @@ int main(void)
 	testNxdn();
 	testLfDelay();
 	testLfPath();
+	testHpUndo();
 	testLfLevel();
 	printf("airSoftmodemTxTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

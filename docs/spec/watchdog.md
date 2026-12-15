@@ -3,10 +3,10 @@
 
 # Hardware watchdog
 
-`CONFIG_WATCHDOG` (default on). The platform starts the SoC's watchdog in `main()` and the FreeRTOS idle task feeds
+Every build has the watchdog (no switch). The platform starts the SoC's watchdog in `main()` and the FreeRTOS idle task feeds
 it. The idle task runs only when every other task waits, so a feed says the whole system still gets through its work.
 A task that spins, a critical section that never ends, an interrupt storm or a hang with interrupts off stops the
-feeds, and the chip resets within a few seconds. Off: no watchdog runs, as before.
+feeds, and the chip resets within a few seconds.
 
 With the crash log, the hang check in the tick interrupt keeps a record of the task that kept the idle task out, a
 quarter of the timeout before the reset would come, and restarts the radio itself ([crash-log.md](crash-log.md) 1.1).
@@ -22,7 +22,7 @@ Code: `hal/hal_watchdog.h`, `core/app/watchdog.c` (the feed), `platform/stm32f4/
 
 ## 1. The feed
 
-`vApplicationIdleHook` (`configUSE_IDLE_HOOK` follows `CONFIG_WATCHDOG` in every platform's `FreeRTOSConfig.h`) calls
+`vApplicationIdleHook` (`configUSE_IDLE_HOOK` is on in every platform's `FreeRTOSConfig.h`) calls
 `watchdog_idle(hal_millis())` on every pass of the idle loop. It feeds the watchdog and notes how long the idle task
 was away since its last pass: the longest such gap since start is `watchdog.max_gap_ms` on the debug link (6). That
 number shows how close legitimate work comes to the timeout.
