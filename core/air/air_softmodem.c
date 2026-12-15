@@ -1281,6 +1281,8 @@ static uint16_t q_max(const air_softmodem_t *m)
 #if CONFIG_AIR_RX_ADAPT
 	if (m->ad && (m->ad->opts & ~air_softmodem_adapt_off & AIR_RX_TONE))
 		return Q_MAX_TONE;	// only while the notch runs: the looser fit is for the tone it takes out
+#else
+	(void)m;
 #endif
 	return Q_MAX;
 }
