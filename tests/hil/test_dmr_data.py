@@ -32,6 +32,7 @@ from hil_config import rig
 
 BENCH_SRC = 9990301
 CSBK_CALL_ALERT, CSBK_CALL_ALERT_ACK, CSBK_RADIO_CHECK = 0x1F, 0x20, 0x24
+BEEP_CALL_ALERT = 15      # core/radio/beep.h
 FID_MOTOROLA = 0x10
 DT_CSBK, DT_DATA_HEADER = 3, 6
 
@@ -242,6 +243,10 @@ def test_sms_rx(radio, sdr_bench, pytestconfig):
     after = radio.data_view()
     d = _deltas(before, after, ["data.sms_received", "data.tms_acks_sent", "data.tx_ok", "data.tx_failed"])
     print("radio deltas:", d, "event:", after["data.event"], after["data.event_id"])
+    # A confirmed ACK (the IP confirmation setting) waits for a response the bench never sends and goes again, up to
+    # its tries: wait it out, or it keys over the next test's message
+    if "ip.busy" in radio.link.view(["dmr_ip"]):
+        radio.wait_for(lambda v: v.get("ip.busy") == "0", timeout=20, sections=("dmr_ip",), what="TMS ACK tries over")
     assert d["data.sms_received"] == 1, d
     m = radio.link.inbox(0)
     assert m is not None and m["text"] == text and m["src"] == BENCH_SRC and m["unread"], m
@@ -264,11 +269,16 @@ def test_sms_rx(radio, sdr_bench, pytestconfig):
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 def test_call_alert_rx(radio, sdr_bench, pytestconfig, data_settings):
-    """A call alert CSBK to our ID: the user is alerted (event call_alert from the bench) and, with the ack setting
-    on, a call alert ack (opcode 0x20, octets 4-6 the caller, 7-9 us) goes back."""
+    """A call alert CSBK to our ID: the user is alerted (event call_alert from the bench, and the call alert tone,
+    counted by beep.played) and, with the ack setting on, a call alert ack (opcode 0x20, octets 4-6 the caller, 7-9
+    us) goes back."""
     freq, cc, own, feats = _setup(radio, pytestconfig)
     _need(feats, "DMR_SIGNALING")
     radio.link.data_settings(0, radio_check_reply=False, call_alert_ack=True)
+    f = radio.view(["features"])
+    # Tone volume 0 mutes every tone, and so does a volume of 0 on a radio whose beeps follow the volume
+    tone = f.get("beep.built") == "1" and f.get("set.beep_level", "0") != "0" and f.get("volume.sent") != "0"
+    played = int(f.get("beep.played", 0))
     before = radio.data_view()
     with sdr_bench.lease():
         heard = sdr_bench.csbk(freq, cc, own, opcode=CSBK_CALL_ALERT, fid=0, src=BENCH_SRC, listen_after=3)
@@ -278,6 +288,10 @@ def test_call_alert_rx(radio, sdr_bench, pytestconfig, data_settings):
     print("radio deltas:", d)
     assert d["data.call_alerts_received"] == 1, d
     assert after["data.event"] in ("call_alert",) and after["data.event_id"] == BENCH_SRC, after
+    if tone:
+        assert int(radio.view(["features"])["beep.played"]) - played >= 1, "no call alert tone"
+        last = radio.view(["audio"]).get("beep.last")
+        assert last == str(BEEP_CALL_ALERT), f"the last beep was {last}, not the call alert"
     need_radio_tx(radio)
     assert d["data.csbk_answers_sent"] == 1 and d["data.tx_ok"] >= 1, d
     _soft(any(a == BENCH_SRC and b == own for _o3, a, b in _heard_csbks(heard, CSBK_CALL_ALERT_ACK)),
@@ -557,9 +571,13 @@ def _lrrp_ask(radio, sdr_bench, freq, cc, own):
         heard = sdr_bench.data(freq, cc, own, udp_port=D.LRRP_PORT, udp_src_port=D.LRRP_PORT,
                                udp_payload=D.lrrp_immediate_request(req_id), src=src, listen_after=4)
     radio.wait_for(lambda v: v.get("data.busy", "0") == "0", 10, sections=("dmr_data",), what="the answer sent")
-    d = _deltas(before, radio.data_view(), ["data.rx_for_us", "data.lrrp_requests", "data.lrrp_answers",
-                                            "data.lrrp_no_fix", "data.tx_ok", "data.tx_failed"])
+    after = radio.data_view()
+    d = _deltas(before, after, ["data.rx_for_us", "data.lrrp_requests", "data.lrrp_answers",
+                                "data.lrrp_no_fix", "data.tx_ok", "data.tx_failed"])
     print("radio deltas:", d)
+    # What the radio's data service got of the request, for a miss: nothing (no bursts), or a packet broken on the way
+    print("radio receive deltas:", _deltas(before, after, ["data.rx_bursts", "data.rx_headers", "data.rx_blocks",
+                                                           "data.rx_crc_errors", "data.rx_packets"]))
     pk = [p for p in D.data_packets(heard) if p["src"] == own and p["dst"] == src and p["crc_ok"]]
     print(f"data headers heard: {[(p['src'], p['dst'], p['dpf'], p['sap'], len(p['blocks'])) for p in D.data_packets(heard)]}")
     answers = []

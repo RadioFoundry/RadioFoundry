@@ -12,6 +12,7 @@
 #include <string.h>
 #include "dmr/sfr.h"
 #include "dmr/dmrData.h"
+#include "fec/crc16.h"
 
 // ETSI TS 102 361-1 table D.2, I(95) first
 const uint8_t SFR_IDLE_INFO[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91 };
@@ -86,8 +87,8 @@ uint8_t sfrResolveFraming(uint8_t role, uint8_t framing)
 		case SFR_ROLE_USER_ERDM:
 			return SFR_FRAMING_BS;
 		default:
-			// The ETSI direct mode sync of the outbound slot: what the AnyTone D578 relay (DCDM) and, most likely, the
-			// Hytera ones send, and the hotspot's host needs the slot in the burst
+			// The ETSI direct mode sync of the outbound slot: what dual capacity direct mode (DCDM) relays in mobiles
+			// send, and the hotspot's host needs the slot in the burst
 			return SFR_FRAMING_TS;
 	}
 }
@@ -675,21 +676,10 @@ static bool rs129Ok(const uint8_t *info, uint8_t mask)
 	return ((info[9] ^ mask) == parity[2]) && ((info[10] ^ mask) == parity[1]) && ((info[11] ^ mask) == parity[0]);
 }
 
-// CRC-CCITT of the first 10 octets (B.3.7), inverted, masked, stored MSB first
+// CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), masked, stored MSB first
 static bool crc16Ok(const uint8_t *info, uint8_t mask)
 {
-	uint16_t crc = 0;
-
-	for (int i = 0; i < 10; i++)
-	{
-		crc ^= (uint16_t)(info[i] << 8);
-		for (int bit = 0; bit < 8; bit++)
-		{
-			crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
-		}
-	}
-
-	crc = (uint16_t)(~crc ^ ((mask << 8) | mask));
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(info, 10) ^ ((mask << 8) | mask));
 
 	return (info[10] == (crc >> 8)) && (info[11] == (crc & 0xFF));
 }

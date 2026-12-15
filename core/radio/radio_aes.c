@@ -51,7 +51,8 @@ static bool load_key(uint16_t key_id, const uint8_t *key, int len, void *ctx)
 	return l->next < DMR_AES_KEY_SLOTS || (l->tx_id >= 0 && channel_keys.keys[0].alg == 0);
 }
 
-bool radio_aes_configure(const channel_t *ch, dmr_call_config_t *cfg)
+// noinline: inlined, its key work sat in dmr_configure's frame, under the radio task's deepest path (a name lookup)
+__attribute__((noinline)) bool radio_aes_configure(const channel_t *ch, dmr_call_config_t *cfg)
 {
 	// The call stack refuses an over it can't encrypt, even if it gets past the radio task's TX check.
 	cfg->tx_crypt_required = ch->kind == CODEPLUG_KIND_DMR_AES;

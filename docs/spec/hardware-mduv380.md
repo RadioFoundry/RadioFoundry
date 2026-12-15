@@ -74,9 +74,10 @@ The AT1846S register tables of [hardware-dm1701.md](hardware-dm1701.md) apply, w
 - **Init.** The same registers and values, plus one write, 0x0F = 0x8A24 (the DM-1701's init step 27 lists it too).
   0x44 is 0x07FF at init (DMR 100 %) and 0x04FF in a second mode function, as on the DM-1701. The shared driver
   sets 0x44 = 0x07EF in DMR (1 dB under full, the DM-1701's receive level window, 5.5); open item 9 checks it here.
-- **Frequency set.** The routine writes reg 0x05 from 0x8443, 0x8543, 0x8643 or 0x8763, chosen by testing the frequency
-  against multiples of 26 MHz and 182 MHz (spur avoidance), where the DM-1701 image writes 0x8643 once. It ends with
-  reg 0x30 = 0x4026 (RX on, band bits 00); the DM-1701 image writes that only in its callers.
+- **Frequency set.** Reg 0x05 follows the 26 MHz rule (hardware-dm1701.md 5.6) plus 36 single channels of
+  this board: 0x8543 at 31 of them (408.1-468.3 MHz), 0x8643 at 405.4, 439.6, 454.9 and 455.1 MHz, 0x8443 at 407.1 MHz
+  (`rf_spurs` in `boards/mduv380/board.c`), the same on the 5 W and 10 W builds. A frequency set ends with
+  reg 0x30 = 0x4026 (RX on, band bits 00).
 
 HR_C6000: as the DM-1701, including the calibration-driven reference oscillator and modulation. The register sequences
 in the images equal the DM-1701's except: extra 0xE4 = 0x27 writes in the FM TX setup; no 0xE4 = 0x24 / 0x23 writes in
@@ -98,6 +99,33 @@ Only two pins differ, and only on the Plus 10 W:
 The 5 W column is reported as PC6 for the VHF/UHF PA switch and PD8 for the backlight (unverified). The backlight
 dimming of writes BSRR of the backlight pin's port, so on the 10 W radio the DMA target is GPIOC instead
 of GPIOD.
+
+### 3.1 P25 receive on the Plus 10 W
+
+The Plus 10 W receives every air interface profile through the HR_C6000's FM copy
+([modem-hrc6000.md](modem-hrc6000.md) 10.6, `stm32_hrc_dmr_board_t.air_rx_copy`), not its correlator records (10.2).
+Through the correlator, a P25 call played its first two units and then nothing (#1001, #1384).
+
+Measured on one radio, P25 conventional from a DM-32UV at short range:
+
+| What | Correlator records | FM copy |
+|---|---|---|
+| Units decoded | 2, then none for the rest of the call | 72 |
+| Voice frames | 18, 11 bad | 639, 1 bad |
+
+What the correlator records showed (debug link view `air`, and 16 records read as the chip gave them):
+
+- The four levels are clean: peaks at about -25, -8, +9 and +27 counts, so the receiver and its filters are not the
+  cause.
+- The chip's sync detections come where the signal's syncs are, 864 symbols apart.
+- A record with a sync detection does not hold the pattern at air symbols 66-89: those places hold fixed values
+  (31, -1) and saturated runs, and no ordering of the record's places gives the pattern. Records without a detection
+  read right: the one clean sync in the stream was in one of those.
+- So each detection spoils the symbols around it, the NID and the start of the voice unit among them, and the level
+  scale taken from it (`airp.level16` about 186 against the real 416).
+
+Why this radio's chip fills those records differently from the 5 W's is not known. The 5 W radios keep the
+correlator.
 
 Pins those notes list that the DM-1701 spec doesn't (unverified), not used by RadioFoundry today: PB1 AT1846S GPIO0, PB2
 AT1846S GPIO6, PC3 not connected on a stock radio.
@@ -209,16 +237,17 @@ raw counts), so it is not confirmed.
 
 ## 7. TX power
 
-Same DAC (PA4) and level scheme as, with these interpolation fractions (220 MHz rows are the old
-firmware's untested estimates):
+Same DAC (PA4) and eight levels as the family ([hardware-dm1701.md](hardware-dm1701.md) 7): 250, 500 and 750 mW
+from the 1 W and 2 W drives, then the factory rows. The levels between the mid and high rows take these fractions
+(220 MHz rows are the old firmware's untested estimates):
 
-| Radio | Band | f0 | f1 | f2 | f3 |
-|---|---|---|---|---|---|
-| 5 W | VHF | 0.35 | 0.70 | 0.34 | 0.61 |
-| 5 W | 220 MHz | 0.38 | 0.70 | 0.30 | 0.59 |
-| 5 W | UHF | 0.40 | 0.70 | 0.25 | 0.55 |
-| Plus 10 W | VHF / 220 MHz | 0.58 | 0.83 | 0.21 | 0.45 |
-| Plus 10 W | UHF | 0.55 | 0.75 | 0.17 | 0.43 |
+| Radio | Band | u0 | u1 |
+|---|---|---|---|
+| 5 W | VHF | 0.34 | 0.61 |
+| 5 W | 220 MHz | 0.30 | 0.59 |
+| 5 W | UHF | 0.25 | 0.55 |
+| Plus 10 W | VHF / 220 MHz | 0.21 | 0.45 |
+| Plus 10 W | UHF | 0.17 | 0.43 |
 
 On the 10 W radio the top four levels are 2, 3, 5 and 10 W ([hardware-dm1701.md](hardware-dm1701.md) 7). Measured output (one radio) UHF 1.4 / 2.6 / 5.1 W,
 VHF 1.1 / 2.1 / 4.3 W (unverified).

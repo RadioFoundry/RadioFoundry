@@ -15,6 +15,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 
 #define SETTINGS_LAYOUT		1	// bumped only when a field changes meaning or moves (old records then reset)
 #define SETTINGS_SAVE_DELAY_MS	2000
@@ -105,7 +106,7 @@ typedef struct {
 	// Appended for the UI's settings (docs/spec/ui.md 4). The radio core's DMR reply window belongs with the rs_
 	// fields (taken only when rs_stored is 1); the others are the UI's
 	uint8_t rs_reply_s;		// radio_settings_t.reply_s: 0-30 s, SETTINGS_UNSET8 = the codeplug's hang times
-	uint8_t mic_gain;		// 0-10 (5 = as the board sets it); kept only: no board takes it yet
+	uint8_t mic_gain;		// 0-10 (5 = as the board sets it); radio_set_mic_gain() at start-up and on each change
 	uint16_t auto_lock_s;		// lock the keys after this long without a key press, 0 = never
 	uint16_t long_press_ms;		// long press threshold for core/input, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;		// key repeat period, 0 = INPUT_REPEAT_MS
@@ -245,7 +246,9 @@ typedef struct {
 	// SETTINGS_T3_KILLED set, no DMR at all until a factory reset
 	uint8_t t3_kill;
 	uint8_t satellite_index;	// reserved10[0]: selected TLE record; older records select the first
-	uint8_t reserved10[1];		// 0
+	uint8_t aprs_cp_freq;		// APRS: the frequency last taken from the codeplug APRS record or written there
+					// (aprs.md 11), as settings_aprs_freq_mark; 0 = none yet (was reserved10[1]: older
+					// records read none), SETTINGS_APRS_FREQ_EMPTY = a record without one seen
 	// Signaling tones (core/radio/sigtone.h), appended at the end so a record written before reads them as 0:
 	// per event (start of a transmission, its end, a reception's end) where it sounds in DMR and in FM (sig_out_t).
 	// 0 = the default output, as an older record reads. The event's chain of steps is only in its codeplug record
@@ -253,7 +256,9 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t reserved11[2];		// 0
+	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; was reserved11[0]: an
+					// older record reads 0, on, as before)
+	uint8_t reserved11;		// 0
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
@@ -321,6 +326,21 @@ static inline void settings_set_vfo_talk(settings_t *s, uint32_t id, bool privat
 	s->vfo_ts = (uint8_t)((s->vfo_ts & 0x03u) | (((id >> 20) & 0x0Fu) << 2) | (private_call ? 0x80u : 0));
 }
 
+// settings_t.aprs_cp_freq once a record without a frequency was seen: a frequency a CPS writes there later is a change,
+// not the first take of a record from before the marker
+#define SETTINGS_APRS_FREQ_EMPTY	1u
+
+// settings_t.aprs_cp_freq for a frequency: a hash of its 10 Hz steps, 2-255; 0 for none. Two frequencies with one
+// mark only cost a CPS change to the second one being missed (the radio keeps its own)
+static inline uint8_t settings_aprs_freq_mark(uint32_t hz)
+{
+	if (hz == 0) {
+		return 0;
+	}
+	uint8_t m = (uint8_t)(((hz / 10u) * 2654435761u) >> 24);
+	return m >= 2u ? m : (uint8_t)(m + 2u);
+}
+
 // settings_t.aprs_cp_path: the codeplug APRS record's path (bits 0-2) and SSID (bits 3-7) last taken, each + 1 so 0
 // is "none yet", as an older record reads the SSID
 static inline uint8_t settings_aprs_cp_path(const settings_t *s) { return s->aprs_cp_path & 0x07u; }
@@ -379,8 +399,10 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
 }
 
-// settings_t.sound_flags (bits 1..3 reserved, 0)
+// settings_t.sound_flags (bits 2..3 reserved, 0)
 #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
+#define SETTINGS_SOUND_HANDSET_SPK	0x02u	// the hand microphone's speaker plays beside the radio's own (Settings > Sound > Hand mic
+						// speaker; 0 = off, as an older record reads). radio_set_speaker_out, SPK_OUT_HANDSET
 #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
 #define SETTINGS_TONES_OFF_MASK		0xF0u
 
@@ -469,8 +491,9 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 #define SETTINGS_APRS2_TO_IS		0x10u	// our own beacons to APRS-IS through the host helper
 #define SETTINGS_APRS2_DMR_GPS		0x20u	// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
 #define SETTINGS_APRS2_MUTE		0x40u	// the speaker stays off on the APRS frequency (decoding goes on)
+#define SETTINGS_APRS2_YSF_GPS		0x80u	// our position in YSF DN calls (CONFIG_YSF)
 // aprs_misc bit 7: the position service's settings are set (core/position: aprs_lat, aprs_lon, aprs_alt_m,
-// aprs_pos_src, the ambiguity and SETTINGS_APRS2_DMR_GPS). They are also taken when aprs_stored is 1
+// aprs_pos_src, the ambiguity, SETTINGS_APRS2_DMR_GPS and _YSF_GPS). They are also taken when aprs_stored is 1
 #define SETTINGS_APRS_MISC_POSITION	0x80u
 
 typedef enum {
@@ -484,19 +507,25 @@ typedef enum {
 typedef struct {
 	uint8_t load;		// settings_load_t
 	bool dirty;		// changes not saved yet
+	uint16_t skipped;	// unusable slots seen at load (torn writes); here, as padding after the bytes would cost RAM
 	uint32_t seq;		// sequence number of the newest page 0 record, the set in force (0 = none)
 	uint32_t saves;		// records written since boot
 	uint32_t erases;	// sectors erased since boot
 	uint32_t failures;	// saves that failed
 	uint16_t sector;	// ring sector holding the newest record (of any page: where the next save follows)
 	uint16_t slot;		// its slot in the sector
-	uint16_t skipped;	// unusable slots seen at load (torn writes)
 } settings_stats_t;
 
 void settings_defaults(settings_t *s);
 
 // Load the newest valid record (after storage_init). Call once, before anything reads the settings
 settings_load_t settings_init(void);
+// The power level count the loaded record was saved under (0: a record from before the count was stored); the board's
+// count when no record was loaded
+uint8_t settings_power_levels_loaded(void);
+// After a channel power migration that failed (codeplug_power_migrate): saves keep the loaded count, so the next start
+// runs the migration again
+void settings_power_levels_keep_loaded(void);
 
 // A consistent copy
 void settings_read(settings_t *out);
@@ -505,8 +534,14 @@ void settings_read(settings_t *out);
 // fit; 0 for any other size or a range outside the struct. SETTINGS_FIELD(brightness) says it with the field's name and
 // type: a signed field comes back with its sign
 uint32_t settings_read_field(size_t offset, size_t size);
-#define SETTINGS_FIELD(f) ((__typeof__(((settings_t *)0)->f))settings_read_field(offsetof(settings_t, f), \
-							      sizeof(((settings_t *)0)->f)))
+
+// A field of another size (an array, a struct member) fails to compile instead of reading as 0
+#define SETTINGS_FIELD_SIZE_OK(f) (sizeof(((settings_t *)0)->f) == 1 || sizeof(((settings_t *)0)->f) == 2 || \
+				   sizeof(((settings_t *)0)->f) == 4)
+#define SETTINGS_FIELD(f) ((__typeof__(((settings_t *)0)->f))((void)sizeof(char[SETTINGS_FIELD_SIZE_OK(f) ? 1 : -1]), \
+							      settings_read_field(offsetof(settings_t, f), \
+										  sizeof(((settings_t *)0)->f))))
+
 // A 32-bit field equals value both in force and in the last saved record, checked under one lock.
 bool settings_u32_is_saved(size_t offset, uint32_t value);
 // Change: begin returns the live copy (under a short lock), end releases it and notes the time if anything changed
@@ -515,8 +550,24 @@ void settings_end(uint32_t now_ms);
 
 // Save once the changes have rested SETTINGS_SAVE_DELAY_MS (call it every 100 ms or so)
 void settings_poll(uint32_t now_ms);
-// Save now if anything changed; true when nothing is left unsaved
+// Save now if anything changed; true when nothing is left unsaved. False while held (settings_hold): nothing is saved,
+// so a caller that needs the change stored (a factory reset, a zone add or delete) doesn't go on
 bool settings_flush(void);
+
+#if CONFIG_RADIO_DETOUR
+// The detour's hold (docs/spec/debuglink.md 7.4): from settings_hold to settings_release nothing is saved, neither by
+// settings_poll nor by settings_flush (a power-off keeps the stored state from before the hold). Hold fails (false)
+// while changes wait for their save. Release with discard puts the live copy back to what is stored, dropping every
+// change made during the hold
+bool settings_hold(void);
+void settings_release(bool discard);
+bool settings_held(void);
+#else
+static inline bool settings_held(void)
+{
+	return false;
+}
+#endif
 
 void settings_get_stats(settings_stats_t *s);
 

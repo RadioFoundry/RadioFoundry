@@ -22,9 +22,9 @@
 #define DMR_AES_ALG_AES256		0x25	// PI header algorithm ID
 #define DMR_AES_KEY_BYTES		32
 // The keys of a channel's system it holds: its TX key and the others its calls may be heard with, chosen by the PI
-// header's key ID (CONFIG_DMR_AES_KEYS, 34 bytes each)
-#define DMR_AES_KEY_SLOTS		CONFIG_DMR_AES_KEYS
-_Static_assert(DMR_AES_KEY_SLOTS >= 1 && DMR_AES_KEY_SLOTS <= 16, "CONFIG_DMR_AES_KEYS: 1 to 16");
+// header's key ID (DMR_AES_KEYS, 34 bytes each)
+#define DMR_AES_KEY_SLOTS		DMR_AES_KEYS
+_Static_assert(DMR_AES_KEY_SLOTS >= 1 && DMR_AES_KEY_SLOTS <= 16, "DMR_AES_KEYS: 1 to 16");
 #define DMR_AES_SF_FRAMES		18	// vocoder frames in a superframe
 #define DMR_AES_FRAME_KS_BYTES		7	// keystream bytes a frame takes (49 bits used)
 #define DMR_AES_SF_SKIP_BYTES		16	// keystream bytes skipped at the start of each superframe
@@ -133,7 +133,8 @@ void dmrAesClearKeys(dmrAesState_t *st);
 // The call stack's crypt hook (dmr_crypt_fn, core/dmr/call/dmr_call.h): ctx is a dmrAesState_t. RX takes whichever slot
 // holds the call's algorithm and key ID, TX only the TX slot. False: no key for the call's algorithm and key ID (the
 // burst is not played), a superframe past DMR_AES_SF_MAX, or (TX) another key than the TX slot's, a burst of another
-// MI than the over's or past its reservation (the burst is not sent encrypted)
+// MI than the over's or past its reservation (the burst is not sent encrypted).
+// RX also accepts PI algorithm 0x05 with a provisioned 0x25 key; TX always uses 0x25
 struct dmr_crypt_pos;
 bool dmrAesCallHook(uint8_t ambe27[27], const struct dmr_crypt_pos *pos, bool tx, void *ctx);
 
