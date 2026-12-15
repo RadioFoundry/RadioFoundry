@@ -27,6 +27,7 @@ typedef struct {
 	uint8_t mod1;		// 4:0x46 (calibration "Q", FM pair)
 	int8_t ref_offset;	// reference oscillator tune - 128 for the TX band
 	uint8_t mic_gain;	// 0..HRC6000_MIC_GAIN_MAX (hrc6000_mic_gain)
+	uint8_t voice_dev;	// 4:0x35, the board's measured voice deviation coefficient; 0: the band's (hrc6000_fm_deviation)
 } hrc6000_fm_tx_t;
 
 // Microphone gain, 4:0xE4 = 0x20 + gain (modem-hrc6000.md 2): bits 5-4 = 10 put the first stage at -12 dB and the
@@ -67,6 +68,19 @@ bool hrc6000_rx_iq_swap(hrc_t *dev, bool swap, bool dmr);
 // Power-on initialization, modem-hrc6000.md section 3 steps 1-14. The board has already taken PWD low and waited
 // 10 ms. Leaves the chip in its DMR layer 2 receive set-up; call a hrc6000_set_mode_*() next
 bool hrc6000_power_on_init(hrc_t *dev, uint8_t dmr_mic_gain);
+// The 4:0xE0 input bits the board's microphone is wired to (HRC6000_E0_*), before hrc6000_power_on_init. Without a
+// call, LINEIN1
+#define HRC6000_E0_LINEIN1	0x40u
+#define HRC6000_E0_LINEIN2	0x20u
+#define HRC6000_E0_MIC_N	0x04u
+#define HRC6000_E0_MIC_P	0x02u
+void hrc6000_mic_input(hrc_t *dev, uint8_t e0_bits);
+// The codec's input during FM or DMR transmit: e0_bits (HRC6000_E0_*) in place of the microphone, or 0 for the
+// microphone again. The mode set-ups put the microphone back
+bool hrc6000_codec_input(hrc_t *dev, uint8_t e0_bits);
+// RF_TX_INTER's advance (4:0x12 bits 5-0): the RF TX interrupt this many steps ahead of the slot, for a board that
+// retunes its one synthesizer per burst (gotchas 14.6); 0 puts it back
+bool hrc6000_tx_lead(hrc_t *dev, uint8_t steps);
 
 // FM receive (modem-hrc6000.md 8). The audio feed-through is left as it was: see hrc6000_fm_audio()
 bool hrc6000_set_mode_fm_rx(hrc_t *dev);

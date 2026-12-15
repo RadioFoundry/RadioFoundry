@@ -52,7 +52,7 @@ typedef struct {
 	// Optional (DMR): the end of a DMR transmission, once the stack is off the air. Ends it as tx_off() does, but
 	// leaves the receiver as the last burst's switch left it when that is on the last rx() settings: a reply can come
 	// 30 ms after our terminator, in our own timeslot, and a receive set-up then misses it. The modem glue implements
-	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
+	// it (hrc_dmr_tx_end, hrc_glue_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
 	// Optional (DMR): for a board whose tx() leaves the receiver deaf between bursts (RF chips held on the transmit
 	// frequency). true: a repeater wake-up burst has gone, or a key-up waits for the modem's slot_verified: receive on
