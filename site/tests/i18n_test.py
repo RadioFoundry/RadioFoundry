@@ -164,7 +164,8 @@ class SecondLanguage(unittest.TestCase):
 			look = c7[b["flash"]["board"]]["stub_board"]["led"]["look"]
 			looks.append(look)
 			page = self.read("radios/%s.html" % b["id"])
-			key = "radio.c7_step3_green" if look == "green" else "radio.c7_step3"
+			key = ("radio.c7_step3_noled" if not b["flash"].get("led_hints", True)
+			       else "radio.c7_step3_green" if look == "green" else "radio.c7_step3")
 			self.assertIn(html.escape(en[key]), page, b["id"])
 		self.assertIn("green", looks)
 		self.assertIn("yellow", looks)

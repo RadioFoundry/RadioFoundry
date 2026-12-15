@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "config.h"
 #include "codeplug/codeplug.h"
+#include "radio/radio_air.h"
 
 // The NXDN settings (RAM only, reset at start-up; nxdn.md 6.2): the VFO's, and the shape of what is in force
 typedef struct {
@@ -56,10 +57,12 @@ typedef struct {
 
 // Counters for the debug link (any task reads them; the radio task writes them while NXDN runs)
 typedef struct {
-	uint32_t rx_calls, tx_calls, tx_filler;
+	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	uint32_t frames, lich_fail, sacch_fail, facch_fail, voice, voice_held, fec_bits, ran_rejects;	// the call layer's
-	uint32_t rx_chunks, tx_underruns, tx_syms;	// the session's
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit, no memory)
+	// A modem that plays the voice itself (radio_nxdn_modem_voice): frames handed to it, calls it wouldn't play.
+	// Written by the provider's task
+	uint32_t modem_frames, modem_refused, modem_tx_frames;
 } radio_nxdn_stats_t;
 
 #if CONFIG_NXDN
@@ -100,6 +103,8 @@ bool radio_nxdn_poll(radio_nxdn_view_t *v);
 
 void radio_nxdn_stats(radio_nxdn_stats_t *out);
 void radio_nxdn_reset_stats(void);
+// The modem plays NXDN voice itself (CAP_MODEM_VOICE with play hooks): the core opens the speaker path for a call
+bool radio_nxdn_modem_voice(void);
 #endif
 
 #endif

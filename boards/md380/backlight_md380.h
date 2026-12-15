@@ -27,10 +27,29 @@ static inline uint32_t md380_bl_rate_hz(uint8_t i)
 	return MD380_BL_TIMER_HZ / ((uint32_t)md380_bl_div[i] * MD380_BL_PERIOD);
 }
 
-// The core's percent as a CV: linear, 0 off, 100 or more full
+// The core's percent as a CV, by eye on the radio: the first light shows at CV 18. 10 % is just above it (20), readable
+// by dark-adapted eyes in a dark room. Even ratios looked too steep at the low end and too flat at the top, so each
+// setting's step grows from about 1.35 times the last (10 % to 20 %) to about 2 times (90 % to full), 100 % being full.
+// Percents between the settings interpolate; below 10 % (the dim level is a fifth of the brightness) they stay at the
+// first light, never dark
+#define MD380_BL_FIRST_LIGHT	18u
+static const uint16_t md380_bl_level[] = { 0, 20, 27, 38, 57, 90, 148, 256, 466, 894, MD380_BL_PERIOD };
+
 static inline uint16_t md380_bl_cv(uint8_t percent)
 {
-	return percent >= 100u ? (uint16_t)MD380_BL_PERIOD : (uint16_t)(percent * (MD380_BL_PERIOD / 100u));
+	if (percent == 0u) {
+		return 0u;
+	}
+	if (percent >= 100u) {
+		return (uint16_t)MD380_BL_PERIOD;	// above ARR: on through the whole period
+	}
+	if (percent < 10u) {
+		return (uint16_t)MD380_BL_FIRST_LIGHT;
+	}
+	uint8_t i = (uint8_t)(percent / 10u);
+	uint16_t lo = md380_bl_level[i], hi = md380_bl_level[i + 1u];
+
+	return (uint16_t)(lo + (uint32_t)(percent % 10u) * (hi - lo) / 10u);
 }
 
 #endif

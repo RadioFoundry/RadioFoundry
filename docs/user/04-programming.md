@@ -39,7 +39,7 @@ server: files, the codeplug and your RadioID API key stay on your computer.
 After a read, the editor says when a newer RadioFoundry release is out for the radio, and what it adds to reading and
 writing (faster transfers, the compact ID database). **Update Firmware** opens the [web installer's Update](02-installing.md#updating-radiofoundry)
 in a new tab and lets go of the radio's port, so the installer can connect. The codeplug and settings stay on the radio
-through the update. If the update changes the radio's power levels, the power picked in Settings, for the VFOs and for
+through the update. If the update changes the radio's power levels, the power picked in Settings (Default power), for the VFOs and for
 APRS goes back to the radio's default: check it before you transmit. A channel's power in the codeplug maps to the
 nearest new level.
 
@@ -221,6 +221,28 @@ plan entry the radio uses the plan the control channel sends.
 follows calls to every talk group, not just the channel's. **Fallback channel** is kept in the codeplug; the radio
 doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of its own.
 
+### YSF
+
+Pick **YSF** in the channel form's **Mode** for YSF (C4FM voice, DN or VW). Using it on the radio:
+[Channels, zones and the VFO](07-channels-zones-vfo.md#ysf-channels). A YSF channel has no contact or Own ID.
+
+**YSF channel:**
+
+| Field | Meaning |
+|---|---|
+| TX DG-ID | DG-ID sent, 0-99 |
+| RX DG-ID | DG-ID heard, 0-99. 0 hears every DG-ID |
+| TX voice | What PTT sends: DN, or VW (full-rate voice). Both are received |
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| YSF callsign | The callsign YSF sends, up to 10 letters, digits, - and /. Blank: none, and the radio won't transmit on YSF |
+
+There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
+never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
+
 ### Files
 
 **Open File** takes:
@@ -249,6 +271,8 @@ saving it again replaces the date and time.
 CSV files have a header row with the column names, and refer to other records by name (a channel's TX contact, a
 zone's channels). Save a table first to see the columns. An import matches rows to existing records by number, then by
 name. A file can hold only some columns; the others keep their values. Records missing from the file are removed.
+A new channel takes the editor's defaults for the columns the file leaves out, except its TX frequency: without one
+in the file it transmits on its RX frequency, and with one the editor can't read it is receive only.
 Values the editor can't take are listed by row and column after the import. A channel's TX timeout rounds up to the
 next 15 s step, as the radio stores it (100 s becomes 105 s).
 
@@ -372,11 +396,15 @@ To carry a stock codeplug over while you install, see [Moving from the stock fir
 - The calibration area accepts writes only to its own bytes. Don't edit calibration with a CPS.
 
 A CHIRP CSV file replaces the channels and zones in one change, so one **Undo** reverses it; contacts, settings and the
-DMR ID database stay as they were. The channels are the file's FM and NFM rows, numbered in file order and put in zones
-named after the file, 80 channels to a zone. Offsets (`+`, `-`, split), CTCSS and DCS tones (including cross modes),
-bandwidth, skip and power are carried over. The editor lists what it left out: rows in other modes (AM, DV, SSB),
-rows without a usable frequency, tones the radio can't hold, and names it shortened. Saving as CHIRP CSV writes the FM
-channels only, since CHIRP has no DMR.
+DMR ID database stay as they were. The editor imports FM, NFM and air band AM channels in file order. It groups
+them into zones named after the file, with up to 80 channels per zone. For FM and NFM it carries over offsets
+(`+`, `-`, split), CTCSS and DCS tones (including cross modes), bandwidth, skip and power.
+
+Keep **AM** in the CSV for [air band](07-channels-zones-vfo.md#air-band-and-fm-broadcast) channels from 108 MHz
+up to but excluding 137 MHz. The editor makes these channels **RX Only** and ignores offsets and tones. Saving
+as CHIRP CSV writes them as **AM** with **Duplex** set to **off**, including air band channels already in your
+codeplug. The editor skips AM outside this range and other unsupported modes such as DV and SSB. It also reports
+unusable frequencies, unsupported tones and shortened names. CHIRP CSV export omits DMR channels.
 
 A CHIRP image is one radio's memory, so each radio model needs its own reader and the editor reads only the models it
 lists ([CHIRP images the editor reads](../spec/hardware-uv5r-chirp-image.md)). It imports those channels the same

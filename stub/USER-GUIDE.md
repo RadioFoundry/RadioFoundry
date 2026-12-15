@@ -155,6 +155,9 @@ Yellow is the red and the green LED both full on. On the DM-32UV the green one o
 green there (board.toml `[flash.stub] led_look`, which the web flasher follows). The tool drives each radio's own LED pins (its `pins.h`); `--led-red` and
 `--led-green` override them. Without `--board` on the boot ROM route the radio is not known, so no LED blinks.
 
+On the GD-88 the LED isn't a guide yet: what it shows during an installation is still changing. Follow the tool's
+messages and the screen.
+
 ## Transfer speed
 
 With a current loader (protocol 7), writes and backups pick the fastest serial speed your cable and radio manage, by

@@ -189,6 +189,10 @@ static void on_frame(const uint8_t *f, size_t n, void *ctx)
 // 5.3 dB under 1200 Hz), or a pre-emphasizing transmitter heard flat (2200 Hz 5.3 dB over)
 enum { EMPH_NONE, EMPH_DE, EMPH_PRE };
 
+// Full scale square wave before the frames (afsk_run_emph): the high passed path's largest values (near twice full
+// scale) through its mixer, then the frames decode as usual
+static bool loud_lead;
+
 // Audio below the tones on the channel (afsk_run_emph): a 350 Hz tone this many dB under the AFSK tones, 0 = none.
 // A radio receiving a flat transmitter heard 320-400 Hz there 1-10 dB under the tones (BENCH)
 static float lf_db;
@@ -210,6 +214,13 @@ static int afsk_run_emph(uint32_t mod_rate, uint32_t demod_rate, float snr_db, f
 	afsk_demod_t d;
 	if (!afsk_demod_init(&d, demod_rate, on_frame, NULL)) {
 		return -1;
+	}
+	if (loud_lead) {
+		static int16_t sq[4000];
+		for (size_t i = 0; i < sizeof(sq) / sizeof(sq[0]); i++) {
+			sq[i] = (i / 4u) & 1u ? -32768 : 32767;
+		}
+		afsk_demod(&d, sq, sizeof(sq) / sizeof(sq[0]));
 	}
 	frames_found = 0;
 	want_frame = frame;
@@ -287,8 +298,13 @@ static void test_afsk(void)
 	n = afsk_run_emph(8000, 8000, 20.0f, 0.0f, EMPH_DE, 50);
 	CHECK(n >= 47, "350 Hz 3 dB under, de-emphasized: %d of 50", n);
 	lf_db = 0.0f;
+	loud_lead = true;
+	n = afsk_run(48000, 48000, 20.0f, 0.0f, 20);
+	CHECK(n >= 19, "after a full scale square wave: %d of 20", n);
+	loud_lead = false;
 	afsk_demod_t d;
 	CHECK(!afsk_demod_init(&d, 6000, NULL, NULL), "rate too low");
+	CHECK(!afsk_demod_init(&d, AFSK_RATE_MAX + AFSK_BAUD, NULL, NULL), "rate over AFSK_RATE_MAX");
 }
 
 // --- APRS formats ---
@@ -1196,6 +1212,34 @@ static void test_igate(void)
 	CHECK(!aprs_igate_is_to_rf(&d, cmt, strlen(cmt), &me, &env, 53000, info, sizeof(info), &len), "comment");
 }
 
+// The dedup table across the clock's wraps (32-bit ms, 16-bit ticks of 256 ms) and at its window's edge
+static void test_dedup(void)
+{
+	static const uint32_t starts[] = { 0u, 0xFFFFF000u, 65535u * 256u - 3000u, 1000000u };
+	for (size_t k = 0; k < sizeof(starts) / sizeof(starts[0]); k++) {
+		aprs_dedup_t d;
+		memset(&d, 0, sizeof(d));
+		uint32_t t = starts[k];
+		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t, APRS_DEDUP_MS), "first %zu", k);
+		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 5000u, APRS_DEDUP_MS), "again %zu", k);
+		CHECK(!aprs_dedup_seen(&d, 0x87654321u, t + 6000u, APRS_DEDUP_MS), "another %zu", k);
+		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 27000u, APRS_DEDUP_MS), "inside the window %zu", k);
+		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t + 33000u, APRS_DEDUP_MS), "after the window %zu", k);
+		// Never under 30 s, wherever the tick boundaries fall
+		for (uint32_t off = 0; off < 256u; off += 23u) {
+			memset(&d, 0, sizeof(d));
+			CHECK(!aprs_dedup_seen(&d, 0x5555AAAAu, t + off, APRS_DEDUP_MS), "first %zu/%u", k, (unsigned)off);
+			CHECK(aprs_dedup_seen(&d, 0x5555AAAAu, t + off + APRS_DEDUP_MS - 1u, APRS_DEDUP_MS), "29.999 s %zu/%u", k,
+			      (unsigned)off);
+		}
+		// 16-bit ticks wrap after 65,536 of them: expired first, an old slot doesn't read as new
+		memset(&d, 0, sizeof(d));
+		CHECK(!aprs_dedup_seen(&d, 0x0F0F0F0Fu, t, APRS_DEDUP_MS), "wrap first %zu", k);
+		aprs_dedup_expire(&d, t + 60000u, APRS_DEDUP_MS);
+		CHECK(!aprs_dedup_seen(&d, 0x0F0F0F0Fu, t + 65536u * 256u + 2000u, APRS_DEDUP_MS), "wrap %zu", k);
+	}
+}
+
 static void test_digi(void)
 {
 	aprs_dedup_t d;
@@ -1497,6 +1541,7 @@ int main(int argc, char **argv)
 	test_kiss();
 	test_beacon();
 	test_igate();
+	test_dedup();
 	test_digi();
 
 	printf("# aprsTest %s\n", failures ? "FAILED" : "PASSED");
