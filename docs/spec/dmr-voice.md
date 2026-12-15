@@ -101,7 +101,7 @@ the last bursts queued, so without the margin the stall cut comes first.
 
 ### 2.1 The DMR VFO
 
-With `CONFIG_VFO_DMR` the VFO has a mode, FM or DMR, as a setting of its own, next to its frequency, bandwidth and
+With `CONFIG_VFO` and `CONFIG_DMR` the VFO has a mode, FM or DMR, as a setting of its own, next to its frequency, bandwidth and
 tones. In DMR it works like a DMR channel that has no codeplug record behind it:
 
 | What | In the DMR VFO |
@@ -120,15 +120,14 @@ These are the VFO's own settings, so they are not temporary changes: no dot on H
 they stay while the radio is on a channel, and they are kept across power cycles with the VFO's frequency
 (`settings-store.md` 3). Squelch has no VFO value: changed in the VFO it becomes the radio's default squelch at once,
 so it is not temporary either. The requests are the ones a channel uses and the radio core gives them the VFO meaning:
-`radio_req_mode` (needs both `CONFIG_VFO_FM` and `CONFIG_VFO_DMR`; on a channel the mode is no longer a quick menu change, Copy to VFO (2.2) is the way in), `radio_req_dmr_color_code`,
+`radio_req_mode` (needs `CONFIG_FM` and `CONFIG_DMR`; on a channel the mode is no longer a quick menu change, Copy to VFO (2.2) is the way in), `radio_req_dmr_color_code`,
 `radio_req_dmr_timeslot`, and `radio_req_dmr_target` / `radio_req_dmr_contact` for the talk target. A typed or
 chosen target is the VFO's from then on (`dmr.target_manual` stays 0); "call back" is for now as on a channel and
 `radio_req_dmr_target_clear` returns to the VFO's target. All are refused while transmitting.
 
 A mode change retunes the same frequency. FM to DMR starts the call stack and sets the board to DMR; DMR to FM stops
 it, and the VFO's FM bandwidth and tones come back. No sub-audio squelch is set while in DMR, whatever tone the VFO
-holds. A build with only `CONFIG_VFO_DMR` has a DMR VFO and no mode change; one with only `CONFIG_VFO_FM` is as
-before.
+holds. A build without `CONFIG_FM` has a DMR VFO and no mode change; one without `CONFIG_DMR` has an FM VFO only.
 
 A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quick tile TX freq, [information-architecture.md](../ux/information-architecture.md) 5): any frequency in a transmit band, 0 for simplex, in the VFO only, not while transmitting or in hotspot mode. The receiver isn't retuned. It is saved with the VFO's settings (`vfo_tx_hz`).
 
@@ -136,8 +135,7 @@ A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quic
 
 From a channel (FM or DMR), Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) makes the channel's settings the VFO's
 own and opens the VFO. It is in the channel's quick menu (tile 4, "To VFO"), on the assignable key function "Copy to
-VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). It needs `CONFIG_VFO_FM` or
-`CONFIG_VFO_DMR`.
+VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). It needs `CONFIG_VFO`.
 
 What is copied is what is in effect now, so a temporary change on the channel (bandwidth, tone, mode, color code,
 timeslot, power, a talk target chosen for now) goes along. The channel itself is unchanged: leaving the VFO brings
@@ -163,7 +161,7 @@ Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 | Reason | Toast | Debug link status |
 |---|---|---|
 | No VFO in the build | "VFO: not in this build" | UNAVAILABLE |
-| A DMR channel without `CONFIG_VFO_DMR`, or an FM channel without `CONFIG_VFO_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
+| A DMR channel without `CONFIG_DMR`, or an FM channel without `CONFIG_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
 | RX or TX frequency outside the board's bands | "VFO: frequency outside its bands" | REFUSED |
 | Already in the VFO | "Already in VFO" | UNAVAILABLE |
 

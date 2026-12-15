@@ -136,7 +136,7 @@ typedef struct {
 	uint8_t roam_survey;	// 0 off, 1 the sites beacon together (one window), 2 each on its own schedule
 	bool rpt_beacon;	// our repeater roles (SFR) key an idle beacon on that interval and duration
 	uint8_t sfr_rx;		// SFR user channels hear: dmr_sfr_rx_t (0 the repeat only, 1 both first arrival, 2 dual-path RX)
-	uint8_t sfr_cwid;	// our SFR repeater's CW ID interval: 0 off, 1 5 min, 2 10, 3 15, 4 30 (CONFIG_SFR_CWID)
+	uint8_t sfr_cwid;	// our SFR repeater's CW ID interval: 0 off, 1 5 min, 2 10, 3 15, 4 30 (CONFIG_SFR)
 	// Broadcast FM (CONFIG_BCAST_FM)
 	uint8_t bcast_step;	// the VFO's automatic step there: RADIO_BCAST_STEP_200_ODD or RADIO_BCAST_STEP_100
 } radio_settings_t;
@@ -222,7 +222,7 @@ typedef struct {
 	bool sfr_rpt;
 	bool sfr_keyed;
 	bool sfr_busy;
-	bool sfr_cw;		// the repeater role keys its CW ID now (CONFIG_SFR_CWID, sfr.md 4, CW ID)
+	bool sfr_cw;		// the repeater role keys its CW ID now (CONFIG_SFR, sfr.md 4, CW ID)
 	uint16_t sfr_cwid_sent, sfr_cwid_cut;	// its IDs keyed to the end, and cut or skipped (no callsign, retuned)
 	bool focus_private;
 	bool one_shot;		// PTT went to the focused target: it stays the talk target for the reply window
@@ -687,7 +687,7 @@ void radio_req_satellite_arm(void);
 typedef enum {
 	VFO_COPY_OK,
 	VFO_COPY_NO_VFO,	// the build has no VFO
-	VFO_COPY_NO_MODE,	// the channel's mode has no VFO in this build (CONFIG_VFO_FM / CONFIG_VFO_DMR)
+	VFO_COPY_NO_MODE,	// the channel's mode has no VFO in this build (with CONFIG_VFO: FM with CONFIG_FM, DMR with CONFIG_DMR)
 	VFO_COPY_OUT_OF_BAND,	// a frequency outside the board's bands: the VFO can't hold it
 	VFO_COPY_ALREADY,	// already in the VFO (the VFO is not a channel)
 } radio_vfo_copy_t;
@@ -737,7 +737,7 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s);
 void radio_req_reply_cancel(void);		// BACK on Home: end the DMR reply window
 // Talk to someone else for now (until the channel changes or radio_req_dmr_target_clear): a typed ID or talkgroup,
 // a codeplug contact, or back to whoever was heard last (their ID for a private call, the talkgroup for a group call).
-// In the VFO a typed ID or a contact is the VFO's own talk target, kept with its settings (CONFIG_VFO_DMR); the call
+// In the VFO a typed ID or a contact is the VFO's own talk target, kept with its settings (CONFIG_VFO with CONFIG_DMR); the call
 // back is for now as on a channel
 void radio_req_dmr_target(uint32_t id, bool private_call);
 void radio_req_dmr_contact(uint16_t index);
@@ -747,7 +747,7 @@ void radio_req_dmr_target_clear(void);
 // Refused while transmitting and in hotspot mode. Timeslot and color code only on a DMR channel (or in the DMR VFO);
 // the timeslot beats a contact's timeslot override. The mode change retunes (the call stack starts or stops). In the
 // VFO these are the VFO's own settings, kept with it (not temporary, no dot on Home); the mode needs both
-// CONFIG_VFO_FM and CONFIG_VFO_DMR
+// CONFIG_FM and CONFIG_DMR
 void radio_req_dmr_timeslot(uint8_t ts);	// 1 or 2
 void radio_req_dmr_color_code(uint8_t cc);	// 0..15
 // The VFO's SFR role (CONFIG_SFR, docs/spec/sfr.md 4): a as a codeplug channel's SFR byte A, role bits 0 = none; the
