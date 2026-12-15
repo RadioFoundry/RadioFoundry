@@ -54,26 +54,25 @@ static bool privacy_entry(uint16_t n, key_entry_t *e, uint8_t *key, uint16_t *co
 typedef struct {
 	uint8_t n;
 	uint8_t id[4];
-	bool ok[4];
-	uint8_t type[4];			// only what an entry takes from its system: the type and the name (a whole
-	char name[4][CODEPLUG_NAME_LEN + 1];	// codeplug_system_t each was on the UI task's deepest path; stack-check.md)
+	uint8_t type[4];			// 0: no such system. Only what an entry takes from its system, the type and the
+	char name[4][CODEPLUG_NAME_LEN];	// name, not terminated when full (the UI task's deepest path; stack-check.md)
 } sys_cache_t;
 
-// System id's slot in the cache, looked up once per walk; -1 when the system doesn't exist
-static int cached_system(sys_cache_t *c, uint8_t id)
+// System id's slot in the cache, looked up once per walk; -1 when the system doesn't exist. scratch holds the record
+// while it is read: the entry the walk fills next, so the lookup needs no buffer of its own on the UI task's stack
+static int cached_system(sys_cache_t *c, uint8_t id, key_entry_t *scratch)
 {
 	for (uint8_t i = 0; i < c->n; i++) {
 		if (c->id[i] == id)
-			return c->ok[i] ? i : -1;
+			return c->type[i] != 0 ? i : -1;
 	}
 	codeplug_system_t s;
-	uint8_t block[CODEPLUG_SYS_HDR];
+	_Static_assert(sizeof *scratch >= CODEPLUG_SYS_HDR, "a system's header fits an entry");
 	memset(&s, 0, sizeof s);	// the name's tail too: an entry copies it whole
-	bool ok = codeplug_system(id, &s, block, 0) >= 0;
+	bool ok = codeplug_system(id, &s, (uint8_t *)scratch, 0) >= 0;
 	uint8_t slot = c->n < 4u ? c->n++ : (uint8_t)(id & 3u);
 	c->id[slot] = id;
-	c->ok[slot] = ok;
-	c->type[slot] = s.type;
+	c->type[slot] = ok ? s.type : 0;	// a stored type is never 0 (codeplug_system)
 	memcpy(c->name[slot], s.name, sizeof c->name[slot]);
 	return ok ? slot : -1;
 }
@@ -93,7 +92,7 @@ static void traffic_fill(key_entry_t *e, const sys_cache_t *sc, int si, const ui
 	e->flags = v[4];
 	e->record = k;
 	e->len = (uint16_t)(len - (int)CODEPLUG_TRAFFIC_HDR);
-	memcpy(e->name, sc->name[si], sizeof e->name);
+	memcpy(e->name, sc->name[si], sizeof sc->name[si]);	// the memset terminated it
 	// A key longer than the walk copied has no check value here (none in this tree is)
 	e->kcv_ok = e->len <= KEY_STORE_MAX_LEN && kcv_traffic(e->type, e->alg, &v[CODEPLUG_TRAFFIC_HDR], e->len, e->kcv);
 }
@@ -111,7 +110,7 @@ static bool traffic_entry(uint16_t n, key_entry_t *e, uint8_t *key, uint16_t *co
 	codeplug_kv_begin(&c, CODEPLUG_KEY_TRAFFIC, (uint16_t)(CODEPLUG_KEY_TRAFFIC + TRAFFIC_RECORDS - 1u));
 	while (!found && (len = codeplug_kv_next(&c, &k, v, sizeof v)) >= 0) {
 		int si;
-		if (len <= (int)CODEPLUG_TRAFFIC_HDR || (si = cached_system(&sc, v[0])) < 0)
+		if (len <= (int)CODEPLUG_TRAFFIC_HDR || (si = cached_system(&sc, v[0], e)) < 0)
 			continue;
 		if (seen++ != n)
 			continue;
@@ -201,7 +200,7 @@ uint16_t key_store_window(uint16_t first, key_row_t *out, uint16_t max, uint16_t
 	codeplug_kv_begin(&c, CODEPLUG_KEY_TRAFFIC, (uint16_t)(CODEPLUG_KEY_TRAFFIC + TRAFFIC_RECORDS - 1u));
 	while ((len = codeplug_kv_next(&c, &k, v, sizeof v)) >= 0) {
 		int si;
-		if (len <= (int)CODEPLUG_TRAFFIC_HDR || (si = cached_system(&sc, v[0])) < 0)
+		if (len <= (int)CODEPLUG_TRAFFIC_HDR || (si = cached_system(&sc, v[0], &e)) < 0)
 			continue;
 		uint16_t n = at++;
 		if (n < first || filled >= max)

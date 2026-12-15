@@ -96,7 +96,11 @@ export function totOptions(t) {
 	return out;
 }
 
-const rxOnlySet = (r, v) => (r.kind ? (r.tagTx = !v) : (r.rxOnly = !!v));
+// no return value: a grid column's set returns an error text, and the assigned true would read as one
+const rxOnlySet = (r, v) => {
+	if (r.kind) r.tagTx = !v;
+	else r.rxOnly = !!v;
+};
 
 const tone = (t) => (r, k, v) => {
 	const s = parseTone(v);
@@ -261,7 +265,7 @@ export function columns(table, m, t, { features = null } = {}) {
 					return;
 				}
 				return freq(t)(r, k, v);
-			}, { format: (v) => (v ? mhz(v) : t("editor.aprs.channel_freq")), numeric: true }),
+			}, { format: (v) => (v ? mhz(v) : t("editor.aprs.radio_freq")), numeric: true }),
 		];
 	}
 	return [];

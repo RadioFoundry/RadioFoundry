@@ -20,6 +20,7 @@
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
 #include "storage/storage.h"
+#include "crash/crash.h"
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/radio_keys.h"
@@ -58,6 +59,10 @@
 #if CONFIG_NXDN
 #include "nxdn/nxdn_codeplug.h"
 #include "radio/radio_nxdn.h"
+#endif
+#if CONFIG_YSF
+#include "ysf/ysf_codeplug.h"
+#include "radio/radio_ysf.h"
 #endif
 #if CONFIG_KEY_ASSIGN
 #include "input/input.h"
@@ -198,7 +203,7 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 		radio_get_settings(&rs);
 		return rs.sfr_rx;
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:
 		radio_get_settings(&rs);
 		return rs.sfr_cwid;
@@ -264,6 +269,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return radio_volume_step(SETTINGS_FIELD(volume));
 	case UI_SET_KNOB_WHEN_LOCKED:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_KNOB_LOCK) == 0;	// stored as the lock, shown as the knob working
+	case UI_SET_HANDSET_SPK:
+		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
 	case UI_SET_BRIGHTNESS: {
 		uint8_t brightness = SETTINGS_FIELD(brightness);
 		return brightness >= 10 && brightness <= 100 ? brightness : 100;
@@ -271,6 +278,10 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_SQUELCH: {
 		uint8_t squelch = SETTINGS_FIELD(squelch);
 		return squelch <= 9 ? squelch : ui_svc_ram_get(id);
+	}
+	case UI_SET_MASTER_POWER: {
+		uint8_t power = SETTINGS_FIELD(master_power);
+		return power < board.power_count ? power : board.power_default;
 	}
 #if CONFIG_RX_EXT
 	case UI_SET_RX_EXT:
@@ -310,6 +321,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	}
 	case UI_SET_GPS:
 		return SETTINGS_FIELD(gps) != 0;
+	case UI_SET_BLUETOOTH:
+		return SETTINGS_FIELD(bt_off) == 0;
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= 2 ? format : 0;
@@ -417,11 +430,13 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
-	case UI_SET_POS_DMR_CALLS: {
+	case UI_SET_POS_DMR_CALLS:
+	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
 		return id == UI_SET_POS_SOURCE ? pc.pref : id == UI_SET_POS_FIXED_LAT ? pc.fix_lat :
-		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon : pc.dmr_gps;
+		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon :
+		       id == UI_SET_POS_DMR_CALLS ? pc.dmr_gps : pc.ysf_gps;
 	}
 #endif
 	default:
@@ -463,7 +478,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #if CONFIG_SFR
 	case UI_SET_SFR_RX:
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:
 #endif
 #if CONFIG_DUAL_WATCH
@@ -502,6 +517,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->ui_flags = (uint8_t)(value != 0 ? st->ui_flags & ~SETTINGS_UI_NO_VIBRATE :
 					 st->ui_flags | SETTINGS_UI_NO_VIBRATE);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_BLUETOOTH:
+		st = settings_begin();
+		st->bt_off = value == 0;
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_THEME:
@@ -591,6 +611,12 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 							st->sound_flags & ~SETTINGS_KNOB_LOCK);
 		settings_end(hal_millis());
 		return true;
+	case UI_SET_HANDSET_SPK:	// ui_svc_apply hands it to radio/speaker_out.h
+		st = settings_begin();
+		st->sound_flags = (uint8_t)(value != 0 ? st->sound_flags | SETTINGS_SOUND_HANDSET_SPK :
+							st->sound_flags & ~SETTINGS_SOUND_HANDSET_SPK);
+		settings_end(hal_millis());
+		return true;
 	case UI_SET_VOLUME:
 		st = settings_begin();
 		st->volume = radio_volume_stored((uint8_t)clamp16(value, 0, RADIO_VOLUME_MAX));
@@ -607,6 +633,14 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st->squelch = (uint8_t)(value < 0 ? 0 : value > 9 ? 9 : value);
 		settings_end(hal_millis());
 		radio_req_reload();	// the default squelch is a preference the radio core reads on reload
+		return true;
+	case UI_SET_MASTER_POWER:
+		if (board.power_count == 0)
+			return false;
+		st = settings_begin();
+		st->master_power = (uint8_t)clamp16(value, 0, board.power_count - 1);
+		settings_end(hal_millis());
+		radio_req_reload();	// so is the power of channels set to the radio's
 		return true;
 #if CONFIG_RX_EXT
 	case UI_SET_RX_EXT:
@@ -738,7 +772,8 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
-	case UI_SET_POS_DMR_CALLS: {
+	case UI_SET_POS_DMR_CALLS:
+	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
 		if (id == UI_SET_POS_SOURCE) {
@@ -753,8 +788,10 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 			if (value < -1800000000 || value > 1800000000)
 				return false;
 			pc.fix_lon = value;
-		} else {
+		} else if (id == UI_SET_POS_DMR_CALLS) {
 			pc.dmr_gps = value != 0;
+		} else {
+			pc.ysf_gps = value != 0;
 		}
 		position_set_cfg(&pc, hal_millis());	// in use at once, and saved
 		return true;
@@ -797,7 +834,7 @@ static struct {
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
 #endif
@@ -1165,6 +1202,28 @@ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_
 }
 #endif
 
+#if CONFIG_YSF
+// A plain channel in YSF (the VFO, a mode changed for now) made a stored YSF channel from the radio's YSF settings
+// (ysf-codeplug.md 2.1): the DG-IDs and DN / VW in force on it (its own for now, else the VFO's); the block from given
+// instead when given (the channel editor's). Uses job_ch
+static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t *given)
+{
+	radio_ysf_settings_t s;
+	radio_ysf_settings(&s);
+	ysf_chan_t yc = { .tx_dgid = s.tx_dgid, .rx_dgid = s.rx_dgid, .tx_vw = s.tx_vw };
+	if (s.temp_chan == number) {
+		yc.tx_dgid = s.temp_tx_dgid;
+		yc.rx_dgid = s.temp_rx_dgid;
+		yc.tx_vw = s.temp_tx_vw;
+	}
+	if (given != NULL)
+		yc = *given;
+	if (ch != &job_ch)
+		job_ch = *ch;
+	return ysf_chan_save(number, &job_ch, &yc);
+}
+#endif
+
 // A plain channel in an air mode written as a stored channel of its kind (the VFO, a mode changed for now); false in
 // *ok's place when it isn't one: the caller writes it as a plain channel
 static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
@@ -1180,6 +1239,12 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 #if CONFIG_NXDN
 	if (ch->mode == RADIO_MODE_NXDN) {
 		*ok = nxdn_save_now(number, ch, NULL);
+		return true;
+	}
+#endif
+#if CONFIG_YSF
+	if (ch->mode == RADIO_MODE_YSF) {
+		*ok = ysf_save_now(number, ch, NULL);
 		return true;
 	}
 #endif
@@ -1250,22 +1315,25 @@ bool ui_svc_save_channel(void)
 	return take_channel() && cp_post(save_channel_job);
 }
 
-#if CONFIG_P25 || CONFIG_NXDN
-// The channel editor's P25 or NXDN channel with its block: a plain one in that mode becomes a stored one as in
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+// The channel editor's P25, NXDN or YSF channel with its block: a plain one in that mode becomes a stored one as in
 // air_save_now; one of the kind is written with the block over its tag's, the rest of the tag kept. A copy (from: the
 // source, another number) takes the source's tag first, so it keeps the same; where that fails its tag is new. False
 // in *ok's place when ch is neither: the caller writes it as usual
 static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, const ui_air_conv_t *conv, bool *ok)
 {
 	bool plain = ch->kind == CODEPLUG_KIND_NONE;
-	bool p25 = false, nxdn = false;
+	bool p25 = false, nxdn = false, ysf = false;
 #if CONFIG_P25
 	p25 = plain ? ch->mode == RADIO_MODE_P25 : ch->kind == CODEPLUG_KIND_P25;
 #endif
 #if CONFIG_NXDN
 	nxdn = plain ? ch->mode == RADIO_MODE_NXDN : ch->kind == CODEPLUG_KIND_NXDN;
 #endif
-	if (!p25 && !nxdn)
+#if CONFIG_YSF
+	ysf = plain ? ch->mode == RADIO_MODE_YSF : ch->kind == CODEPLUG_KIND_YSF;
+#endif
+	if (!p25 && !nxdn && !ysf)
 		return false;
 	if (!plain && from != 0 && from != number && codeplug_set_channel(number, ch))
 		(void)codeplug_tag_copy(from, number, ch);
@@ -1276,6 +1344,10 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 #if CONFIG_NXDN
 	if (nxdn)
 		*ok = plain ? nxdn_save_now(number, ch, &conv->nxdn) : nxdn_conv_save(number, ch, &conv->nxdn);
+#endif
+#if CONFIG_YSF
+	if (ysf)
+		*ok = plain ? ysf_save_now(number, ch, &conv->ysf) : ysf_chan_save(number, ch, &conv->ysf);
 #endif
 	return true;
 }
@@ -1292,7 +1364,7 @@ static void write_channel_job(void *ctx)
 	bool ok = false;
 	uint16_t from = (uint16_t)job.id;
 	bool done = false;
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
 	if (!done && !air_save_now(job.channel, &job.now, &ok))
@@ -1312,7 +1384,7 @@ static void write_channel_job(void *ctx)
 	}
 }
 
-// conv: the block of a P25 or NXDN channel (the channel editor's), NULL: none given
+// conv: the block of a P25, NXDN or YSF channel (the channel editor's), NULL: none given
 static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t from, const void *conv)
 {
 	if (number == 0 || number > CODEPLUG_CHANNELS_MAX || job_busy()) {
@@ -1323,7 +1395,7 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
 	job.id = from;
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	job.air_set = conv != NULL;	// before the post: the job may run at once on its own task
 	if (conv != NULL)
 		job.air = *(const ui_air_conv_t *)conv;
@@ -1338,7 +1410,7 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 	return write_channel_post(number, ch, from, NULL);
 }
 
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	return write_channel_post(number, ch, from, conv);
@@ -1472,7 +1544,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 		return false;
 	radio_get_view(&ui_svc_view);
 	if (ui_svc_view.vfo) {
-		if (!CONFIG_VFO_DMR || ui_svc_view.hotspot)
+		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
 			return false;
 		radio_req_dmr_target(id, private_call);	// the VFO's own target: kept with its settings, nothing to write
 		return true;
@@ -1512,7 +1584,7 @@ static void factory_reset_job(void *ctx)
 		return;
 	}
 	if (board.system != NULL && board.system->reboot != NULL) {
-		board.system->reboot(HAL_REBOOT_NORMAL);	// does not return when it works
+		(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_SETTINGS_RESET);	// returns only when it failed
 	}
 	radio_req_reload();	// no restart: the radio core takes the defaults now
 }
@@ -1536,6 +1608,14 @@ void ui_svc_name_get(uint8_t which, char out[17])
 		codeplug_boot_text(out, other);
 	else if (which == UI_NAME_BOOT2)
 		codeplug_boot_text(other, out);
+#if CONFIG_YSF
+	else if (which == UI_NAME_YSF_CALL) {
+		ysf_radio_t r;
+
+		ysf_radio_load(&r);	// as stored; "" none
+		memcpy(out, r.callsign, sizeof r.callsign);
+	}
+#endif
 	else
 		out[0] = '\0';
 }
@@ -1548,6 +1628,28 @@ static void name_job(void *ctx)
 	bool ok;
 	if (job.channel == UI_NAME_RADIO) {
 		ok = codeplug_set_radio_name(job.name);
+#if CONFIG_YSF
+	} else if (job.channel == UI_NAME_YSF_CALL) {
+		// The YSF record (ysf-codeplug.md 1): the callsign, upper case, over the front of the record: what a later
+		// version keeps past it stays. Empty with nothing past it: removed
+		ysf_radio_t r;
+		uint8_t rec[YSF_CP_RADIO_MAX];
+		uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_YSF);
+		int len = codeplug_kv_get(key, rec, sizeof rec);
+
+		memset(&r, 0, sizeof r);
+		for (uint8_t i = 0; i < YSF_CP_CALL_LEN && job.name[i]; i++)
+			r.callsign[i] = (char)(job.name[i] >= 'a' && job.name[i] <= 'z' ? job.name[i] - 'a' + 'A' : job.name[i]);
+		ysf_radio_encode(&r, rec);
+		if (len < (int)YSF_CP_CALL_LEN)
+			len = YSF_CP_CALL_LEN;
+		if (len > (int)sizeof rec)
+			ok = false;	// longer than any version's: not cut short
+		else if (r.callsign[0] || len > (int)YSF_CP_CALL_LEN)
+			ok = codeplug_kv_set(key, rec, (uint16_t)len);
+		else
+			ok = codeplug_kv_remove(key);
+#endif
 	} else {
 		codeplug_boot_text(l1, l2);
 		ok = codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
@@ -1577,6 +1679,7 @@ static uint16_t key_slots[KEYASSIGN_SLOTS];
 static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled only while no job is pending)
 static uint32_t key_serial;
 static bool key_loaded, key_dirty;
+static bool key_ab;	// the map key_apply handed the input task has an A/B key
 
 static void key_apply(void)
 {
@@ -1585,6 +1688,19 @@ static void key_apply(void)
 	keyassign_build(board.keymap, n, board.side_keys, board.side_key_count, key_slots, map);
 	keyassign_build_home(map, n, board.home_keys, board.home_key_count, board.side_key_count, key_slots);
 	input_set_keymap(map);
+	key_ab = false;
+	for (uint8_t i = 0; i < n; i++)
+		key_ab = key_ab || map[i].short_action == ACT_AB || map[i].long_action == ACT_AB;
+}
+
+bool ui_svc_ab_key(void)
+{
+	if (key_loaded)
+		return key_ab;
+	for (uint8_t i = 0; i < board.keymap_len; i++)	// not loaded yet: the board's
+		if (board.keymap[i].short_action == ACT_AB || board.keymap[i].long_action == ACT_AB)
+			return true;
+	return false;
 }
 
 static void key_load(void)
