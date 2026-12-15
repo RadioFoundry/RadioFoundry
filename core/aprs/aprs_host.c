@@ -7,8 +7,10 @@
 #include "aprs/aprs.h"
 #include "position/nmea.h"
 #include "position/position.h"
+#include "packet/packet.h"	// the host output: nothing without the AX.25 half
 #if CONFIG_APRS_AFSK
-#include "aprs/kiss.h"
+#include "packet/kiss.h"
+#include "packet/packet_tnc.h"
 #endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
@@ -74,6 +76,13 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms)
 	}
 	switch (type & 0x0Fu) {
 	case KISS_CMD_DATA:
+		// Packet mode's frames are the TNC's (packet.md 5), APRS mode's APRS's (aprs.md 9)
+#if CONFIG_PACKET_TNC
+		if (packet_tnc_on()) {
+			packet_tnc_frame(f + 1, n - 1u, now_ms);
+			break;
+		}
+#endif
 		aprs_host_frame(f + 1, n - 1u, now_ms);
 		break;
 	case KISS_CMD_SETHW:
@@ -83,8 +92,19 @@ void aprs_host_kiss_frame(const uint8_t *f, size_t n, uint32_t now_ms)
 			position_nmea((const char *)f + 2, n - 2u, false, now_ms);
 		}
 		break;
+	case KISS_CMD_TXDELAY:
+	case KISS_CMD_PERSIST:
+	case KISS_CMD_SLOTTIME:
+	case KISS_CMD_TXTAIL:
+		// The TNC uses them (packet.md 5); APRS mode ignores them: its own settings and CSMA apply (aprs.md 9)
+#if CONFIG_PACKET_TNC
+		if (n >= 2) {
+			packet_tnc_param((uint8_t)(type & 0x0Fu), f[1]);
+		}
+#endif
+		break;
 	default:
-		break;		// TXDELAY, persistence, slot time: the radio's own settings and CSMA apply (aprs.md 9)
+		break;		// FULLDUPLEX: the radio is half duplex
 	}
 }
 
@@ -167,7 +187,7 @@ static const hostlink_tnc_t tnc = {
 	.claims = aprs_host_claims,
 	.feed = aprs_host_feed,
 	.in_frame = aprs_host_in_frame,
-	.output = aprs_host_output,
+	.output = packet_host_output,
 };
 
 void aprs_host_start(void)

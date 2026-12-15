@@ -38,7 +38,8 @@ const radio_view_t *net_radio_view(void)
 
 #if CONFIG_NET_KISS || CONFIG_NET_APRSIS
 #include "aprs/aprs.h"
-#include "aprs/kiss.h"
+#include "packet/kiss.h"
+#include "packet/packet.h"
 #if CONFIG_NET_APRSIS
 #include "net/aprsis.h"
 #else
@@ -75,7 +76,7 @@ static void tnc_route(const uint8_t *f, size_t n)
 	}
 }
 
-// What the APRS engine has for the host goes to the TCP services while one takes it, instead of the serial / UDP
+// What the packet layer has for the host goes to the TCP services while one takes it, instead of the serial / UDP
 // port (hostlink.c leaves the output alone then)
 static void tnc_pump(void)
 {
@@ -85,7 +86,7 @@ static void tnc_pump(void)
 	if (!net_tnc_taken()) {
 		return;
 	}
-	while (tnc_room() && ((n = aprs_host_frame_take(f, sizeof(f))) != 0)) {
+	while (tnc_room() && ((n = packet_host_frame_take(f, sizeof(f))) != 0)) {
 		tnc_route(f, n);
 	}
 }

@@ -23,13 +23,14 @@
 #include "net/webctl.h"
 #include "aprs/aprs.h"
 #include "aprs/aprs_host.h"
-#include "aprs/kiss.h"
+#include "packet/kiss.h"
+#include "packet/packet.h"
 #include "net/aprsis.h"
 #include "position/position.h"
 #include "net/http_assets.h"
 #include "http_assets_gen.h"	// generated here by the Makefile (gzip, as the firmware's default)
 
-// ---- fake APRS engine (aprs.h / aprs_host.h) ----
+// ---- fake APRS engine and packet layer output (aprs.h / aprs_host.h / packet.h) ----
 static bool kiss_on = true;
 static uint8_t got[1024];
 static size_t got_n;
@@ -76,10 +77,10 @@ uint32_t aprs_host_kiss_contended(void)
 	return 0;
 }
 
-// The engine's output a frame at a time; the tests queue it KISS-encoded, as the serial port sees it
+// The packet layer's output a frame at a time; the tests queue it KISS-encoded, as the serial port sees it
 static kiss_dec_t fake_out;
 
-size_t aprs_host_frame_take(uint8_t *out, size_t max)
+size_t packet_host_frame_take(uint8_t *out, size_t max)
 {
 	size_t used = 0, n = 0;
 	while (n == 0 && used < ring_n) {

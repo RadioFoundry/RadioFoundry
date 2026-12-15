@@ -16,7 +16,7 @@
 #if D578UV_PB9
 #include "audio/sample_tap/sample_tap.h"
 #if CONFIG_APRS
-#include "aprs/afsk.h"
+#include "packet/afsk.h"
 #endif
 
 #define PWM_TIM_N		4u

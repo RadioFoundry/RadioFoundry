@@ -18,7 +18,7 @@
 #include "audio_pcm.h"
 #include "prompt_fifo.h"
 #include "fm_rx_audio.h"
-#include "aprs/afsk.h"
+#include "packet/afsk.h"
 
 #define TICK_US		2000u	// FIFO top-up period: 16 samples' time, half a chunk
 #define DRAIN_TICKS	8u	// after the last chunk: 16 ms for what the FIFO still holds

@@ -8,9 +8,9 @@
 #include <stdint.h>
 #include <string.h>
 #include "audio/adc_pcm/adc_pcm.h"
-#include "aprs/afsk.h"
-#include "aprs/ax25.h"
-#include "aprs/hdlc.h"
+#include "packet/afsk.h"
+#include "packet/ax25.h"
+#include "packet/hdlc.h"
 
 static int failures;
 

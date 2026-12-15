@@ -357,6 +357,7 @@
  "screen.aprs_station": "Heard station details",
  "screen.aprs_station_evicted": "Heard station no longer in the list",
  "screen.aprs_station_text": "Heard station with its status text",
+ "screen.aprs_packet": "APRS page in KISS mode Packet",
  "screen.gps_sky": "GPS sky plot",
  "screen.gps_signal": "GPS signal bars",
  "screen.gps_grid": "Grid locator",

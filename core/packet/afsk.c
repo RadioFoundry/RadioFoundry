@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Bell 202 AFSK on PCM (afsk.h)
 #include <string.h>
-#include "aprs/afsk.h"
+#include "packet/afsk.h"
 
 // sin(2 pi i / 256) x 32767
 static const int16_t sine[256] = {
@@ -240,4 +240,14 @@ uint32_t afsk_demod_aborts(const afsk_demod_t *d)
 		n += d->path[p].hdlc.aborts;
 	}
 	return n;
+}
+
+bool afsk_demod_dcd(const afsk_demod_t *d)
+{
+	for (int p = 0; p < AFSK_PATHS; p++) {
+		if (d->path[p].hdlc.dcd) {
+			return true;
+		}
+	}
+	return false;
 }
