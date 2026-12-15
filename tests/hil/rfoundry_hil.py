@@ -823,9 +823,11 @@ class Radio:
 
     # ── radio state: every test leaves the radio as it found it ──
     def snapshot(self):
-        v = self.view(["core", "dmr"])
+        v = self.view(["core", "dmr", "channel"])
+        if "sql_adaptive_level" in v and _temp_bits(v.get("temp")) & 0x02:
+            skip("state", "save or undo the temporary squelch before testing; its adaptive level cannot be restored")
         return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
-                                      "monitor", "channel_number", "hotspot")}
+                                      "monitor", "channel_number", "hotspot", "sql_adaptive_level")}
 
     def _req_until(self, action, pred, what, timeout=6.0):
         """Send the request until pred holds. Right after a TX or an emergency the radio can take a zone or VFO
@@ -844,6 +846,10 @@ class Radio:
         The VFO's own frequency is not known while on a channel; tests that change it restore it themselves
         (vfo_session)."""
         L = self.link
+        if snap.get("sql_adaptive_level") is not None:
+            current = self.view(["channel"]).get("sql_adaptive_level")
+            if current != snap["sql_adaptive_level"]:
+                raise AssertionError("adaptive squelch changed; restore it manually before continuing")
         cur = self.core()
         if cur.get("monitor") != snap["monitor"]:
             L.monitor(snap["monitor"] == "1")

@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 ChrisVDev -->
 
 # USB debug link
 
@@ -347,6 +348,16 @@ short. View 5: the `cps.*` and `cpsf.*` keys moved from `storage` to `cps` (27),
 `codeplug.accepted` outgrew a reply. View 7: `bands` moved from `core` to `board` (28) as `board.bands`, as a radio
 with many bands made `core` outgrow a reply. Each request takes a fresh snapshot
 (`radio_get_view()`), so sections may be a few ms apart: compare `serial=` in the core section when that matters.
+
+With `CONFIG_ADAPTIVE_SQL`, the `channel` section's `sql_open_below` is the current FM carrier opening threshold: `noise` must be strictly below
+its numeric value. It is `always` at level 0, `adaptive` when the adaptive mode controls reception and `unavailable`
+without a current applicable FM reading. When built, `sql_mode` is `fixed`, `waiting`, `learning`, `adaptive` or
+`unavailable`; during scan it is `fixed`. The `channel` section has `sql_floor_valid` and, when valid, the learned
+`sql_floor_rssi`, `sql_floor_noise` and current `sql_bucket`. The RX tone,
+monitor, hysteresis and close timing also affect reception; see [radio-features.md](radio-features.md) 3.5.
+With adaptive squelch built, `sql_fixed_level` and `sql_adaptive_level` in `channel` give the separate current levels.
+The core's `squelch` remains the fixed level, and the temporary squelch bit marks a change to either level.
+Adaptive level 0 reports `sql_mode=adaptive` without a valid learned floor.
 
 | # | Section | Keys |
 |---|---|---|

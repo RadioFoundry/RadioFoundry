@@ -18,6 +18,9 @@
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
+#if CONFIG_ADAPTIVE_SQL
+#include "radio/radio_bcast.h"
+#endif
 
 #define START_GRACE_MS	500	// the radio view may still show no watch this soon after asking for one
 #define BACK_AGAIN_MS	2000	// Back on Home, then Back again within this: the watch stops
@@ -54,6 +57,10 @@ typedef struct {
 	char zone_name[CODEPLUG_NAME_LEN + 1];
 	channel_t ch;
 	uint8_t power, temp, squelch, split;	// split: talkaround or reverse (RADIO_SPLIT_*), the key's next step
+#if CONFIG_ADAPTIVE_SQL
+	uint8_t adaptive_squelch;
+	bool bcast, fixed_squelch_temp, adaptive_squelch_temp;
+#endif
 #if CONFIG_DMR
 	bool active, rmo, alias_tx, target_private, target_manual, hear_all_latch;
 	uint8_t cc, ts;
@@ -298,6 +305,12 @@ static void snap_take(uint8_t i, const radio_view_t *v)
 	s->power = v->power;
 	s->temp = v->temp;
 	s->squelch = v->squelch;
+#if CONFIG_ADAPTIVE_SQL
+	s->bcast = v->bcast;
+	s->adaptive_squelch = v->adaptive_squelch;
+	s->fixed_squelch_temp = v->fixed_squelch_temp;
+	s->adaptive_squelch_temp = v->adaptive_squelch_temp;
+#endif
 	s->split = v->split;
 	s->split_ok = v->split_ok;
 #if CONFIG_DMR
@@ -346,6 +359,12 @@ static void snap_put(uint8_t i, radio_view_t *v)
 	v->power = s->power;
 	v->temp = s->temp;
 	v->squelch = s->squelch;
+#if CONFIG_ADAPTIVE_SQL
+	v->bcast = s->bcast;
+	v->adaptive_squelch = s->adaptive_squelch;
+	v->fixed_squelch_temp = s->fixed_squelch_temp;
+	v->adaptive_squelch_temp = s->adaptive_squelch_temp;
+#endif
 	v->split = s->split;
 	v->split_ok = s->split_ok;
 #if CONFIG_DMR
@@ -390,6 +409,10 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 	s->tot_s = v->tot_s;
 	s->power = s->ch.power != CODEPLUG_POWER_DEFAULT ? s->ch.power : v->power;	// the default level, as on the other
 	s->squelch = v->squelch;
+#if CONFIG_ADAPTIVE_SQL
+	s->bcast = radio_bcast_channel(&s->ch);
+	s->adaptive_squelch = (uint8_t)ui_svc_setting_get(UI_SET_ADAPTIVE_SQUELCH_LEVEL);
+#endif
 	// A stored duplex channel (radio-features.md 6.3), for the key's toast until the receiver visits it; the radio
 	// core has the last word (a trunked channel). No split yet (memset)
 	s->split_ok = !s->vfo && !s->ch.rx_only && s->ch.tx_hz != s->ch.rx_hz;

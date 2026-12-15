@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // The UI's behavior (docs/ux/information-architecture.md, docs/spec/ui.md): the navigation stack, the keys with
 // one meaning everywhere (P3), Home, quick settings, banners and interruptions, key lock, Recent. No RTOS: ui.c
 // runs it in the UI task and the host simulator runs it on a PC.
@@ -1376,8 +1377,15 @@ static void quick_change(uint8_t kind, int8_t dir)
 		radio_req_power(dir);
 		break;
 	case QT_SQUELCH:
-		if ((dir > 0 && view->squelch < 9) || (dir < 0 && view->squelch > 0))
-			radio_req_squelch(dir);
+		if ((dir > 0 && radio_view_squelch_level(view) < 9) ||
+		    (dir < 0 && radio_view_squelch_level(view) > 0)) {
+#if CONFIG_ADAPTIVE_SQL
+			if (radio_view_adaptive_squelch_selected(view))
+				radio_req_adaptive_squelch(dir);
+			else
+#endif
+				radio_req_squelch(dir);
+		}
 		break;
 	case QT_TONE:
 		ui_st.tone_edit = tones_step(&ui_st.tone_edit, dir);
@@ -1628,8 +1636,18 @@ bool ui_quick_key(const input_event_t *ev)
 	}
 	if (d >= 0 && (press || ev->gesture == GESTURE_LONG)) {
 		if (ui_st.quick_edit && kind == QT_SQUELCH) {
-			for (int n = d - view->squelch; n != 0; n += n > 0 ? -1 : 1)
-				radio_req_squelch(n > 0 ? 1 : -1);
+			int n = d - radio_view_squelch_level(view);
+#if CONFIG_ADAPTIVE_SQL
+			bool adaptive = radio_view_adaptive_squelch_selected(view);
+#endif
+			for (; n != 0; n += n > 0 ? -1 : 1) {
+#if CONFIG_ADAPTIVE_SQL
+				if (adaptive)
+					radio_req_adaptive_squelch(n > 0 ? 1 : -1);
+				else
+#endif
+					radio_req_squelch(n > 0 ? 1 : -1);
+			}
 			ui_st.quick_edit = false;
 		} else if (ui_st.quick_edit && kind == QT_SPLIT) {
 			if (ui_st.entry_len >= UI_ENTRY_MAX)
@@ -2336,6 +2354,28 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_SPLIT:
 			ui_split_key();
 			return;
+#if CONFIG_ADAPTIVE_SQL
+		case ACT_ADAPTIVE_SQL_TOGGLE: {
+			int32_t on = !ui_svc_setting_get(UI_SET_ADAPTIVE_SQL);
+			if (!ui_svc_setting_set(UI_SET_ADAPTIVE_SQL, on)) {
+				ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			} else {
+				ui_apply_setting(UI_SET_ADAPTIVE_SQL, on);
+				ui_svc_apply(UI_SET_ADAPTIVE_SQL, on);
+				ui_toast(on ? TR(SQL_TOAST_ADAPTIVE_ON, "Adaptive squelch on") :
+					 TR(SQL_TOAST_ADAPTIVE_OFF, "Adaptive squelch off"));
+			}
+			return;
+		}
+		case ACT_ADAPTIVE_SQL_RELEARN:
+			if (view->adaptive_sql == RADIO_ADAPTIVE_SQL_FIXED || view->adaptive_squelch == 0)
+				ui_toast(TR(SQL_WHY_RELEARN_UNAVAILABLE, "SQL relearn unavailable"));
+			else if (!radio_req_adaptive_sql_relearn())
+				ui_toast(TR(SQL_TOAST_RELEARN_FAILED, "SQL relearn failed: try again"));
+			else
+				ui_toast(TR(SQL_TOAST_RELEARN_REQUESTED, "SQL relearn requested"));
+			return;
+#endif
 #if CONFIG_DUAL_WATCH
 		case ACT_DUAL_WATCH:
 			ui_dual_key();

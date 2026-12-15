@@ -6682,6 +6682,10 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_DUAL_WATCH
 					 KEYFN_AB, KEYFN_DUAL_WATCH,
 #endif
+#if CONFIG_ADAPTIVE_SQL
+					 KEYFN_ADAPTIVE_SQL_RELEARN,
+					 KEYFN_ADAPTIVE_SQL_TOGGLE,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -6705,6 +6709,10 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_DUAL_WATCH
 					     TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
 #endif
+#if CONFIG_ADAPTIVE_SQL
+					     TRN(KEYFN_VALUE_SQL_RELEARN, "Relearn SQL"),
+					     TRN(KEYFN_VALUE_SQL_ADAPTIVE_TOGGLE, "Adaptive SQL toggle"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -6721,6 +6729,10 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #endif
 #if CONFIG_DUAL_WATCH
 					KEYFN_AB, KEYFN_DUAL_WATCH,
+#endif
+#if CONFIG_ADAPTIVE_SQL
+					KEYFN_ADAPTIVE_SQL_RELEARN,
+					KEYFN_ADAPTIVE_SQL_TOGGLE,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -6743,6 +6755,10 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 #if CONFIG_DUAL_WATCH
 					    TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
+#endif
+#if CONFIG_ADAPTIVE_SQL
+					    TRN(KEYFN_VALUE_SQL_RELEARN, "Relearn SQL"),
+					    TRN(KEYFN_VALUE_SQL_ADAPTIVE_TOGGLE, "Adaptive SQL toggle"),
 #endif
 };
 #endif
@@ -6902,7 +6918,7 @@ static const set_item_t s_display[] = {
 static const set_item_t s_talk[] = {
 	NUMBER(TRN(SET_LABEL_REPLY_WINDOW, "Reply window"), NULL, UI_SET_REPLY_S, 0, 30, 1, " s"),
 	LIST(TRN(SET_LABEL_TX_TIMEOUT, "TX timeout"), "TOT", UI_SET_TOT_S, v_tot, n_tot),
-	NUMBER(TRN(SET_LABEL_DEFAULT_SQUELCH, "Default squelch"), NULL, UI_SET_SQUELCH, 0, 9, 1, NULL),
+	NUMBER(TRN(SET_LABEL_DEFAULT_FIXED_SQUELCH, "Default fixed squelch"), NULL, UI_SET_SQUELCH, 0, 9, 1, NULL),
 	// The range is the board's levels (set_range): 15 only sizes the row
 	NUMBER(TRN(SET_LABEL_DEFAULT_POWER, "Default power"), "transmit TX power level watts master",
 		UI_SET_MASTER_POWER, 0, 15, 1, NULL),
@@ -6932,6 +6948,11 @@ static const set_item_t s_talk[] = {
 #if CONFIG_SFR
 	LIST(TRN(SET_LABEL_SFR_CW_ID, "SFR CW ID"), "single frequency repeater morse callsign identify",
 		UI_SET_SFR_CWID, v_sfrcwid, n_sfrcwid),
+#endif
+#if CONFIG_ADAPTIVE_SQL
+	TOGGLE(TRN(SET_LABEL_ADAPTIVE_SQUELCH, "Adaptive squelch"), "experimental FM noise", UI_SET_ADAPTIVE_SQL),
+	NUMBER(TRN(SET_LABEL_ADAPTIVE_SQUELCH_LEVEL, "Default adaptive squelch"), NULL,
+		UI_SET_ADAPTIVE_SQUELCH_LEVEL, 0, 9, 1, NULL),
 #endif
 };
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY

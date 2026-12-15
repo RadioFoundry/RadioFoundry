@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // The radio core's state machine, without the RTOS: it takes requests and the time, polls board.radio and keeps
 // the view. radio_task.c runs it in a task; the host tests run it against a fake board.
 #ifndef RADIO_SM_H
@@ -9,6 +10,9 @@
 #include <stdbool.h>
 #include "radio/radio.h"
 #include "radio/radio_squelch.h"
+#if CONFIG_ADAPTIVE_SQL
+#include "radio/radio_adaptive_squelch.h"
+#endif
 #include "radio/scan.h"
 #include "radio/battery.h"
 #include "radio/morse.h"
@@ -29,6 +33,7 @@
 #define RADIO_SM_CW		(CONFIG_HOTSPOT || CONFIG_SFR)	// the CW keyer (radio_sm.c)
 #define RADIO_POLL_MS		25	// status poll and squelch period
 #define RADIO_UNLOCK_POLLS	4	// polls in a row before a synthesizer lock change shows in the view (CONFIG_SYNTH_LOCK)
+#define RADIO_ADAPTIVE_TX_TRACK_HOLD_MS 50	// provisional: measured RX settling after FM TX
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
 // The LEDs on a repeater wake-up and a TX deny (docs/spec/radio-features.md 5.7): while the radio waits for a
@@ -208,6 +213,10 @@ typedef enum {
 	RREQ_AIR_TX,		// ... arg 1 key (arg2: the longest time in ms), 0 unkey
 	RREQ_NXDN_SET,		// radio_task.c: the pending NXDN settings were copied (radio_nxdn_set_settings); applied here
 	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
+#if CONFIG_ADAPTIVE_SQL
+	RREQ_ADAPTIVE_SQL_RELEARN,
+	RREQ_ADAPTIVE_SQUELCH,
+#endif
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -267,6 +276,10 @@ typedef struct {
 	bool valid;
 	bool temp_power, temp_squelch;
 	uint8_t power, squelch, temp_ts;
+#if CONFIG_ADAPTIVE_SQL
+	bool temp_adaptive_squelch;
+	uint8_t adaptive_squelch;
+#endif
 	uint8_t bw, mode, color_code, timeslot;
 	subtone_t rx_tone, tx_tone;
 	uint8_t split;			// talkaround or reverse
@@ -350,6 +363,13 @@ typedef struct {
 	int16_t rssi_published;
 	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
 	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
+#if CONFIG_ADAPTIVE_SQL
+	radio_adaptive_squelch_t adaptive_sql;
+	radio_squelch_t adaptive_fixed;
+	uint8_t adaptive_level;
+	uint8_t base_adaptive_squelch;
+	bool adaptive_squelch_save;
+#endif
 #if CONFIG_DMR
 	int16_t rssi_ring[RADIO_RSSI_HOLD_POLLS];	// the last polls' readings while the DMR path runs (peak hold)
 	uint8_t rssi_ring_n;		// readings in the ring (0 outside DMR)

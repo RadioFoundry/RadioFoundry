@@ -165,7 +165,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s 
 | New Contact | `contactedit` | New contact in Contacts, Find's "Create contact 3100", or Save as contact in a station's or talkgroup's actions (`CONFIG_CONTACT_EDIT`): the contact editor (2.4) |
 | List picker | `chpick` | OK on a channel's TX contact or RX group list row: "None", then every stored contact or list, T9 filtered |
 | Talk target picker | `picker` | long CONTEXT on a DMR channel (else "Talk target: DMR channels only"), TALK_TARGET (a side key set to it), Quick 8. Its last rows: "Type a number..." (Find) and "Select contact..." (Contacts, whose keys are the picker's) |
-| Diagnostics | `diag` | Tools 7, Settings > Advanced |
+| Diagnostics | `diag` | Tools 7, Settings > Advanced. The FM squelch line shows the fixed level and carrier opening threshold, always open at level 0, or the adaptive mode's waiting, learning or active state; unavailable when the reading is not applicable ([radio-features.md](radio-features.md) 3.5) |
 | Share | `zone_share` | without `CONFIG_ZONE_EDIT`: CONTEXT in a zone's channels (`zone`): Share zone to..., Share channel to... ([zone-share.md](zone-share.md) 7). With the zone editor these are rows of Zone options and Channel actions (2.2) |
 | Share To | `zone_share_to` | a pick in Share, Channel actions, Zone options or the channel editor: the contacts, T9 filtered. Digits that make an ID add "Private ID 9991234" and "TG 9991234" after the contacts ("Not saved"), so a station that isn't a contact can be sent to. OK sends and returns to the zone's list (to the channel editor from there) |
 | Zone Share Received | `zone_offer` | CONTEXT on the offer's banner, or Tools > Zones/Chs Received while one waits; titled Channel Share Received (shorter where it doesn't fit) for one channel: the offer's text, then Import, Preview, Reject ([zone-share.md](zone-share.md) 5.2) |
@@ -522,6 +522,22 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Scan skip (20) | SCAN_SKIP: what the scan action's "Skip channel for now" does, without the menu: the nuisance delete of the channel that stopped the scan, until the scan stops. Toast "Skipped until the scan stops", "Nothing to skip yet" when the radio has no channel to skip, "Not scanning" (and nothing else) when no scan is running. Allowed on a home key like Scan: it is a plain press or long press function | yes | yes |
 | Monitor toggle (21) | MONITOR_TOGGLE: what quick tile 5 does, on one key: on an FM channel it latches the squelch open (status line MON) or closes it again; on a DMR channel it turns digital monitor on or off (toast "Digital monitor on" / "Digital monitor off"). It is not the Monitor key: that one still opens the squelch only while held, and the retired values 9 and 10 stay retired. Allowed on a home key like Scan: it is a plain press or long press function, and works in the VFO too | yes | yes |
 | Talkaround/Rev (22) | SPLIT: on a duplex channel, repeat, talkaround, reverse (FM only) and round again, for now ([radio-features.md](radio-features.md) 6.3). Toast DIR, RVS, RPT, the status strip's word (DIR or RVS). "Not used here" on a simplex channel and in the VFO; nothing while transmitting. Never saved: when it is the only temporary change Home's hint is the normal one and Hold OK says "Nothing to save". Allowed on a home key | yes | yes |
+| Relearn SQL (23) | ADAPTIVE_SQL_RELEARN: discard the adaptive reference and wait to learn again | yes | yes |
+| Adaptive SQL toggle (24) | ADAPTIVE_SQL_TOGGLE: toggle the saved adaptive squelch setting, with an on/off toast or a save error | yes | yes |
+
+Both adaptive functions are offered with `CONFIG_ADAPTIVE_SQL`. The status strip shows a localized abbreviation
+(`AS` in English, `SA` in Spanish) after the mode and any existing status word when the adaptive squelch controls FM
+reception. Monitor, fixed mode, waiting, learning, scan, dual watch and transmission hide it. Existing status words,
+icons and titles have priority: the abbreviation is omitted when it does not fit or when a title shares the strip on
+a short display. Receiver sleep does not clear an active reference.
+
+The FM squelch quick editor and Home display the adaptive level when the adaptive setting is enabled, including
+waiting, learning, scanning, dual watch and APRS reception; otherwise they display the fixed level. AM and DMR keep
+the fixed level. The localized FS/AS editor label identifies the selected level and follows a setting change even
+while editing. Selection does not change the fixed fallback used for reception. Settings has separate fixed and
+adaptive defaults. A channel's quick changes are
+temporary; Save to channel writes each changed level as its radio-wide default, not into the channel. A VFO change
+updates that mode's default automatically. The temporary squelch bit covers either level.
 
 POWER, ZONE_UP, ZONE_DOWN, SCAN, SCAN_SKIP, MONITOR_TOGGLE, SPLIT, CALL_BACK, HOME_ZONE, COPY_VFO, VFO_TOGGLE and TALK_LABEL do the same on a press and a long
 press and work on any screen. LOCK also gets through while the keys are locked, to unlock them. TALK_TARGET opens the picker on

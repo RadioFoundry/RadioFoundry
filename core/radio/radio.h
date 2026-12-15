@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // The radio core: owns the channel / VFO state, squelch, PTT and the TX timer, and drives board.radio.
 // It runs in its own task. The UI reads a snapshot and posts requests; it never touches the hardware.
 #ifndef RADIO_CORE_H
@@ -469,6 +470,15 @@ typedef struct {
 #define RADIO_LED_RED		0x02u
 #define RADIO_LED_BLUE		0x04u	// CAP_LED_RGB
 
+#if CONFIG_ADAPTIVE_SQL
+enum {
+	RADIO_ADAPTIVE_SQL_FIXED,
+	RADIO_ADAPTIVE_SQL_WAITING,
+	RADIO_ADAPTIVE_SQL_LEARNING,
+	RADIO_ADAPTIVE_SQL_ACTIVE,
+};
+#endif
+
 typedef struct {
 	radio_state_t state;
 	uint8_t tx_deny;	// tx_deny_t, while RS_TX_DENIED
@@ -502,6 +512,20 @@ typedef struct {
 	uint8_t noise;
 	uint8_t sql_close;	// polls over the close line the squelch's last close took (1 or 2 as a carrier goes, more
 				// after a voice peak hold); 0 none yet
+#if CONFIG_ADAPTIVE_SQL
+	uint8_t adaptive_sql;	// RADIO_ADAPTIVE_SQL_*
+	bool adaptive_enabled;	// the applied preference, independent of the current reception state
+	uint8_t adaptive_squelch;
+	bool adaptive_squelch_temp;
+	bool fixed_squelch_temp;
+#if CONFIG_DIAG || CONFIG_DEBUGLINK
+	int16_t adaptive_rssi_floor;
+	uint8_t adaptive_noise_floor, adaptive_bucket;
+#endif
+#endif
+#if CONFIG_ADAPTIVE_SQL && (CONFIG_DIAG || CONFIG_DEBUGLINK)
+	bool sql_diag_valid;	// the last noise reading belongs to the current FM receiver
+#endif
 	uint32_t tx_elapsed_ms;	// time in TX, while RS_TX
 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
@@ -585,6 +609,25 @@ typedef struct {
 	radio_detour_view_t detour;
 #endif
 } radio_view_t;
+
+static inline bool radio_view_adaptive_squelch_selected(const radio_view_t *v)
+{
+#if CONFIG_ADAPTIVE_SQL
+	return v->adaptive_enabled && v->ch.mode == RADIO_MODE_FM && !v->am && !v->bcast;
+#else
+	(void)v;
+	return false;
+#endif
+}
+
+static inline uint8_t radio_view_squelch_level(const radio_view_t *v)
+{
+#if CONFIG_ADAPTIVE_SQL
+	if (radio_view_adaptive_squelch_selected(v))
+		return v->adaptive_squelch;
+#endif
+	return v->squelch;
+}
 
 // view.temp bits
 #define RADIO_TEMP_POWER	0x01u
@@ -708,6 +751,10 @@ void radio_req_monitor(bool down);
 void radio_req_monitor_held_up(void);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
+#if CONFIG_ADAPTIVE_SQL
+void radio_req_adaptive_squelch(int8_t dir);
+bool radio_req_adaptive_sql_relearn(void);
+#endif
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
 // Talkaround, reverse or the channel's own frequencies (RADIO_SPLIT_*), a temporary change on a duplex channel
 // (view.split_ok). Refused while transmitting

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // APRS through the radio core (docs/spec/aprs.md 6, 7, 9): the engine (core/aprs/aprs.c) and radio_sm.c's APRS block
 // in an FM-only build, against a fake board with an AFSK transmitter whose tones are decoded back to AX.25 frames.
 // Defaults (nothing sent), the amateur and callsign rules, beacon triggers and the hard minimum, CSMA on a busy
@@ -611,13 +612,23 @@ static void test_min_interval(void)
 static void test_busy_channel(void)
 {
 	reset();
+	settings_begin()->adaptive_sql = 1;
+	settings_end(now);
+	req(RREQ_RELOAD, 0);
+	run(100);
+	CHECK(sm.view.sql_diag_valid);
 	aprs_set_test_call("Q1TST");
 	configure(60, false);
 	hw.noise_on_aprs = 30;	// a carrier on 144.390
 	run(61u * 1000u);
 	CHECK(hw.rx_hz == APRS_HZ && hw.tx_calls == 0);	// listening
+	CHECK(!sm.view.sql_diag_valid);
+	CHECK(sm.view.adaptive_sql == 0);
 	run(10u * 1000u);
 	CHECK(hw.tx_calls == 0 && hw.rx_hz == CH_HZ);	// gave up, back on the channel
+	CHECK(sm.view.sql_diag_valid);
+	CHECK(sm.view.adaptive_sql == RADIO_ADAPTIVE_SQL_LEARNING ||
+	      sm.view.adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE);
 	aprs_view_t v;
 	aprs_get_view(&v);
 	CHECK(v.rf_busy == 1);

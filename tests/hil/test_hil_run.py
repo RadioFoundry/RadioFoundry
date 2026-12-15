@@ -7,7 +7,26 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+from _pytest.outcomes import Skipped
+
+from rfoundry_hil import Radio
+
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def test_snapshot_rejects_unrestorable_squelch():
+    radio = Radio.__new__(Radio)
+    radio.view = lambda sections: {"temp": "0x02", "sql_adaptive_level": "4"}
+    with pytest.raises(Skipped, match="temporary squelch"):
+        radio.snapshot()
+
+    radio.view = lambda sections: {"temp": "0x00", "sql_adaptive_level": "4"}
+    snap = radio.snapshot()
+    radio.link = object()
+    radio.view = lambda sections: {"sql_adaptive_level": "5"}
+    with pytest.raises(AssertionError, match="restore it manually"):
+        radio.restore(snap)
 
 CONFTEST = """
 import hil_run

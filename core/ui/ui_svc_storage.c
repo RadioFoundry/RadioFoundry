@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // The ui_svc.h calls storage-cps answers (docs/spec/settings-store.md, core/codeplug editing):
 //   - settings: each UI setting is read from where it is kept across power cycles. The radio core's own settings
 //     (key tones, tone volume, TX timeout, backlight time, battery saver) from radio_get_settings, which the radio
@@ -17,6 +18,7 @@
 #include "ui_svc.h"
 #include "i18n.h"
 #include "radio/radio.h"
+#include "radio/radio_squelch.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
 #include "storage/storage.h"
@@ -258,6 +260,14 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		uint8_t squelch = SETTINGS_FIELD(squelch);
 		return squelch <= 9 ? squelch : ui_svc_ram_get(id);
 	}
+#if CONFIG_ADAPTIVE_SQL
+	case UI_SET_ADAPTIVE_SQL:
+		return SETTINGS_FIELD(adaptive_sql) == 1;
+	case UI_SET_ADAPTIVE_SQUELCH_LEVEL: {
+		uint8_t level = SETTINGS_FIELD(adaptive_squelch);
+		return level >= 1 && level <= 10 ? level - 1 : RADIO_SQUELCH_DEFAULT;
+	}
+#endif
 	case UI_SET_MASTER_POWER: {
 		uint8_t power = SETTINGS_FIELD(master_power);
 		return power < board.power_count ? power : board.power_default;
@@ -611,6 +621,20 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		settings_end(hal_millis());
 		radio_req_reload();	// the default squelch is a preference the radio core reads on reload
 		return true;
+#if CONFIG_ADAPTIVE_SQL
+	case UI_SET_ADAPTIVE_SQUELCH_LEVEL:
+		st = settings_begin();
+		st->adaptive_squelch = (uint8_t)(clamp16(value, 0, 9) + 1);
+		settings_end(hal_millis());
+		radio_req_reload();
+		return true;
+	case UI_SET_ADAPTIVE_SQL:
+		st = settings_begin();
+		st->adaptive_sql = value != 0;
+		settings_end(hal_millis());
+		radio_req_reload();
+		return true;
+#endif
 	case UI_SET_MASTER_POWER:
 		if (board.power_count == 0)
 			return false;
@@ -795,6 +819,11 @@ static struct {
 	uint8_t temp;
 	uint8_t power;
 	uint8_t squelch;
+#if CONFIG_ADAPTIVE_SQL
+	uint8_t adaptive_squelch;
+	bool adaptive_squelch_temp;
+	bool fixed_squelch_temp;
+#endif
 	uint8_t held;		// a write held for the foreign codeplug question: cp_jobs[held - 1], 0 none (in padding)
 	union {
 		channel_t now;		// the channel as the radio has it now (temporary changes included)
@@ -1232,7 +1261,14 @@ static void save_channel_job(void *ctx)
 	}
 	if (job.temp & RADIO_TEMP_SQUELCH) {
 		settings_t *st = settings_begin();
+#if CONFIG_ADAPTIVE_SQL
+		if (job.fixed_squelch_temp)
+			st->squelch = job.squelch;
+		if (job.adaptive_squelch_temp)
+			st->adaptive_squelch = job.adaptive_squelch + 1;
+#else
 		st->squelch = job.squelch;
+#endif
 		settings_end(hal_millis());
 	}
 	radio_req_clear_temporary();
@@ -1252,6 +1288,11 @@ static bool take_channel(void)
 	job.temp = ui_svc_view.temp;
 	job.power = ui_svc_view.power;
 	job.squelch = ui_svc_view.squelch;
+#if CONFIG_ADAPTIVE_SQL
+	job.fixed_squelch_temp = ui_svc_view.fixed_squelch_temp;
+	job.adaptive_squelch_temp = ui_svc_view.adaptive_squelch_temp;
+	job.adaptive_squelch = ui_svc_view.adaptive_squelch;
+#endif
 	job.now = ui_svc_view.ch;
 	return true;
 }

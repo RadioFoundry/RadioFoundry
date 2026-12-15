@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // Side key assignment (keyassign.h, docs/spec/ui.md 3.1)
 #include "config.h"
 #if CONFIG_KEY_ASSIGN
@@ -20,6 +21,10 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_VFO_TOGGLE] = ACT_VFO_TOGGLE,
 	[KEYFN_TALK_LABEL] = ACT_TALK_LABEL, [KEYFN_SCAN_SKIP] = ACT_SCAN_SKIP,
 	[KEYFN_MONITOR_TOGGLE] = ACT_MONITOR_TOGGLE, [KEYFN_SPLIT] = ACT_SPLIT,
+#if CONFIG_ADAPTIVE_SQL
+	[KEYFN_ADAPTIVE_SQL_RELEARN] = ACT_ADAPTIVE_SQL_RELEARN,
+	[KEYFN_ADAPTIVE_SQL_TOGGLE] = ACT_ADAPTIVE_SQL_TOGGLE,
+#endif
 };
 
 bool keyassign_allowed(uint8_t fn, bool hold)
@@ -32,6 +37,11 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 	}
 #if !CONFIG_FM_TX_TONES
 	if (fn == KEYFN_TONE_BURST) {
+		return false;
+	}
+#endif
+#if !CONFIG_ADAPTIVE_SQL
+	if (fn == KEYFN_ADAPTIVE_SQL_RELEARN || fn == KEYFN_ADAPTIVE_SQL_TOGGLE) {
 		return false;
 	}
 #endif

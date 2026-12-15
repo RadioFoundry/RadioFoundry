@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // Side key assignment (core/input/keyassign.c, docs/spec/ui.md 3.1): the quick-key slots with and without our marker,
 // what each slot may hold, and the key map built from them, run through the gesture engine
 #include <stdio.h>
@@ -101,6 +102,31 @@ static void test_allowed(void)
 	CHECK(KEYFN_TONE_BURST == 18);
 	CHECK(keyassign_allowed(KEYFN_TONE_BURST, false) && !keyassign_allowed(KEYFN_TONE_BURST, true));
 	CHECK(!keyassign_allowed(KEYFN_COUNT, false));
+#if CONFIG_ADAPTIVE_SQL
+	uint16_t relearn[KEYASSIGN_SLOTS] = { 0 };
+	CHECK(keyassign_allowed(KEYFN_ADAPTIVE_SQL_RELEARN, false));
+	CHECK(keyassign_allowed(KEYFN_ADAPTIVE_SQL_RELEARN, true));
+	keyassign_set(relearn, 1, false, KEYFN_ADAPTIVE_SQL_RELEARN);
+	keyassign_set(relearn, 1, true, KEYFN_ADAPTIVE_SQL_RELEARN);
+	CHECK(keyassign_get(relearn, 1, false) == KEYFN_ADAPTIVE_SQL_RELEARN);
+	CHECK(keyassign_get(relearn, 1, true) == KEYFN_ADAPTIVE_SQL_RELEARN);
+	keyassign_build(base, N, side, 3, relearn, map);
+	CHECK(entry(K_SK2)->short_action == ACT_ADAPTIVE_SQL_RELEARN);
+	CHECK(entry(K_SK2)->long_action == ACT_ADAPTIVE_SQL_RELEARN);
+	keyassign_set(relearn, 1, false, KEYFN_ADAPTIVE_SQL_TOGGLE);
+	keyassign_set(relearn, 1, true, KEYFN_ADAPTIVE_SQL_TOGGLE);
+	CHECK(keyassign_get(relearn, 1, false) == KEYFN_ADAPTIVE_SQL_TOGGLE);
+	CHECK(keyassign_get(relearn, 1, true) == KEYFN_ADAPTIVE_SQL_TOGGLE);
+	CHECK(keyassign_home_allowed(KEYFN_ADAPTIVE_SQL_TOGGLE, false));
+	CHECK(keyassign_home_allowed(KEYFN_ADAPTIVE_SQL_TOGGLE, true));
+	keyassign_build(base, N, side, 3, relearn, map);
+	CHECK(entry(K_SK2)->short_action == ACT_ADAPTIVE_SQL_TOGGLE);
+	CHECK(entry(K_SK2)->long_action == ACT_ADAPTIVE_SQL_TOGGLE);
+#else
+	CHECK(!keyassign_allowed(KEYFN_ADAPTIVE_SQL_RELEARN, false));
+	CHECK(!keyassign_allowed(KEYFN_ADAPTIVE_SQL_TOGGLE, false));
+	CHECK(!keyassign_allowed(KEYFN_ADAPTIVE_SQL_TOGGLE, true));
+#endif
 	// Emergency on a press would go off by accident; monitor on a long press can't be held
 	keyassign_set(s, 0, false, KEYFN_EMERGENCY);
 	keyassign_set(s, 0, true, KEYFN_MONITOR);
@@ -159,7 +185,8 @@ static void test_toggles(void)
 	// Stored in the codeplug's slots: append only, so every value that shipped keeps its number
 	CHECK(KEYFN_DEFAULT == 0 && KEYFN_NONE == 1 && KEYFN_MONITOR == 2 && KEYFN_TALK_TARGET == 3 &&
 	      KEYFN_POWER == 4 && KEYFN_ZONE_UP == 5 && KEYFN_ZONE_DOWN == 6 && KEYFN_SCAN == 7 && KEYFN_EMERGENCY == 8);
-	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_COUNT == 23);
+	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_SPLIT == 22 &&
+	      KEYFN_ADAPTIVE_SQL_RELEARN == 23 && KEYFN_ADAPTIVE_SQL_TOGGLE == 24 && KEYFN_COUNT == 25);
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };
 		CHECK(t[i].fn == t[i].value);
