@@ -37,8 +37,8 @@ re-interleaves it with CRC-16/CMS block tags:
 
 | Target | Output (1,527,808 bytes) | Expected output SHA-256 |
 |---|---|---|
-| V1.2.0.24 | `build/rt4d/hf6853/hf6853_patch_1.2.0.24.bin` | `32cc875492a683db6ea76e5da6b77ff424ff8f23dd161a80d45ad787c317e872` |
-| V1.2.0.32 | `build/rt4d/hf6853/hf6853_patch_1.2.0.32.bin` | `63b0f2894d96c8343bc14ec14ffb293aa182934f131c50e9ad7e859f31c48072` |
+| V1.2.0.24 | `build/rt4d/hf6853/hf6853_patch_1.2.0.24.bin` | `13f03fc1e23bb1362389f910c9ec3d2dd23efc00e0bc729c731e8994d2879c04` |
+| V1.2.0.32 | `build/rt4d/hf6853/hf6853_patch_1.2.0.32.bin` | `0d3ad09d4ebed6529165ccd41059ed5003833ee14f9cc20cc30dee53036e5745` |
 
 The builder fails if the input or output hash differs from these tested
 values. Both targets are built from the same cave sources; the v1.2.0.32

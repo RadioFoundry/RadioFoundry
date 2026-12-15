@@ -58,13 +58,15 @@ PROFILES = {
         "filename": "FM100B_V1.2.0.24_20251010.bin",
         "input_sha256": "e4b679d39c972d07123dad62b6a50830f06bb73f91a4cdafa11ee958ed5cddb4",
         "compact_sha256": "fcb6a3589033bfe4651dc7bf7099a521924620a906737b03a60df24975f8cf62",
-        "output_sha256": "32cc875492a683db6ea76e5da6b77ff424ff8f23dd161a80d45ad787c317e872",
+        "output_sha256": "13f03fc1e23bb1362389f910c9ec3d2dd23efc00e0bc729c731e8994d2879c04",
         "out_name": "hf6853_patch_1.2.0.24.bin",
         "rx_app": 0xC8A50, "tx_app": 0xCB600, "fd_app": 0xCB800,
-        "rx_limit": 0x68E, "tx_limit": 0x200, "fd_limit": 0x280,
+        "audio_app": 0xCBB00,
+        "rx_limit": 0x68E, "tx_limit": 0x200, "fd_limit": 0x280, "audio_limit": 0x300,
         "rx_hook": (0x42FB0, bytes.fromhex("f030d8e1"), "RX state machine"),
         "tx_hook": (0x4071C, bytes.fromhex("0010a0e3"), "TX modulator"),
         "b5_hook": (0x24054, bytes.fromhex("18169fe5"), "B5 dispatcher"),
+        "audio_hook": (0x2E4B4, bytes.fromhex("060054e1"), "Audio capture staging loop"),
         "defs": {
             "malloc": 0x9F424, "submit_direct": 0x4CB9C, "free_buffer": 0x9F494,
             "stock_b5_resume": 0x34054, "dispatcher_done": 0x33660,
@@ -77,13 +79,15 @@ PROFILES = {
         "filename": "FM100B_V1.2.0.32_20260130.bin",
         "input_sha256": "f8f84eaf8779fad28914204d75732bb48390aec57679a91f61129420d75d7c01",
         "compact_sha256": "d751fe2899febd5b45c151816836307bb46bb623cc512f0f5f7612ce16827e90",
-        "output_sha256": "63b0f2894d96c8343bc14ec14ffb293aa182934f131c50e9ad7e859f31c48072",
+        "output_sha256": "0d3ad09d4ebed6529165ccd41059ed5003833ee14f9cc20cc30dee53036e5745",
         "out_name": "hf6853_patch_1.2.0.32.bin",
         "rx_app": 0xC8AC0, "tx_app": 0xCB620, "fd_app": 0xCB820,
-        "rx_limit": 0x684, "tx_limit": 0x200, "fd_limit": 0x280,
+        "audio_app": 0xCBB00,
+        "rx_limit": 0x684, "tx_limit": 0x200, "fd_limit": 0x280, "audio_limit": 0x300,
         "rx_hook": (0x4358C, bytes.fromhex("f030d8e1"), "RX state machine"),
         "tx_hook": (0x40CF8, bytes.fromhex("0010a0e3"), "TX modulator"),
         "b5_hook": (0x243B0, bytes.fromhex("dc159fe5"), "B5 dispatcher"),
+        "audio_hook": (0x2E9A8, bytes.fromhex("060054e1"), "Audio capture staging loop"),
         "defs": {
             "malloc": 0xA09FC, "submit_direct": 0x4D234, "free_buffer": 0xA0A6C,
             "stock_b5_resume": 0x343B0, "dispatcher_done": 0x339BC,
@@ -169,13 +173,16 @@ def main(argv: list[str]) -> int:
     print(f"stock compact    {len(compact)} bytes  sha256 {compact_hash}")
 
     rx_app, tx_app, fd_app = profile["rx_app"], profile["tx_app"], profile["fd_app"]
+    audio_app = profile["audio_app"]
     rx_vma = rx_app + VMA_BIAS
     tx_vma = tx_app + VMA_BIAS
     fd_vma = fd_app + VMA_BIAS
+    audio_vma = audio_app + VMA_BIAS
     caves = (
         (rx_app, "RX", profile["rx_limit"]),
         (tx_app, "TX", profile["tx_limit"]),
         (fd_app, "FEEDER", profile["fd_limit"]),
+        (audio_app, "AUDIO", profile["audio_limit"]),
     )
 
     with tempfile.TemporaryDirectory(prefix="rt4d_hf6853_") as td:
@@ -184,14 +191,16 @@ def main(argv: list[str]) -> int:
         rx = asm_link(HERE / "rx_stream.s", work, "rx", rx_vma, defs)
         tx = asm_link(HERE / "tx_cave.s", work, "tx", tx_vma, defs)
         fd = asm_link(HERE / "feeder_cave.s", work, "feeder", fd_vma, defs)
-        blobs = {"RX": rx, "TX": tx, "FEEDER": fd}
+        audio = asm_link(HERE / "audio_capture.s", work, "audio", audio_vma, defs)
+        blobs = {"RX": rx, "TX": tx, "FEEDER": fd, "AUDIO": audio}
         for _, tag, limit in caves:
             if len(blobs[tag]) > limit:
                 print(f"error: {tag} cave is {len(blobs[tag])} bytes, limit {limit}", file=sys.stderr)
                 return 1
 
         app = bytearray(compact)
-        hook_specs = (profile["rx_hook"], profile["tx_hook"], profile["b5_hook"])
+        hook_specs = (profile["rx_hook"], profile["tx_hook"], profile["b5_hook"],
+                      profile["audio_hook"])
         for off, original, label in hook_specs:
             if app[off:off + 4] != original:
                 print(f"error: unexpected {label} bytes at app 0x{off:x}", file=sys.stderr)
@@ -199,9 +208,11 @@ def main(argv: list[str]) -> int:
         rx_off, _, _ = profile["rx_hook"]
         tx_off, _, _ = profile["tx_hook"]
         b5_off, _, _ = profile["b5_hook"]
+        audio_off, _, _ = profile["audio_hook"]
         app[rx_off:rx_off + 4] = arm_bl(rx_off, rx_vma)
         app[tx_off:tx_off + 4] = arm_bl(tx_off, tx_vma)
         app[b5_off:b5_off + 4] = arm_b(b5_off, fd_vma)
+        app[audio_off:audio_off + 4] = arm_bl(audio_off, audio_vma)
         for base, tag, _ in caves:
             blob = blobs[tag]
             if app[base:base + len(blob)] != b"\0" * len(blob):
@@ -227,7 +238,7 @@ def main(argv: list[str]) -> int:
         args.out_dir.mkdir(parents=True, exist_ok=True)
         out = args.out_dir / profile["out_name"]
         out.write_bytes(flash)
-        print(f"caves            RX {len(rx)} B @0x{rx_app:x}, TX {len(tx)} B @0x{tx_app:x}, feeder {len(fd)} B @0x{fd_app:x}")
+        print(f"caves            RX {len(rx)} B @0x{rx_app:x}, TX {len(tx)} B @0x{tx_app:x}, feeder {len(fd)} B @0x{fd_app:x}, audio {len(audio)} B @0x{audio_app:x}")
         print(f"patch blocks     {rmeta['blocks']} (32 + 2 CRC-16/CMS), erased {rmeta['erased_blocks']}")
         print(f"output           {out} ({len(flash)} bytes)")
         print(f"output sha256    {out_hash}")

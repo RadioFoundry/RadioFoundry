@@ -33,16 +33,32 @@ patched hooks execute at the usual +4 offset).
 
 Same cave sources, three version profiles (sizes identical; offsets differ):
 
-| Target | RX cave (900 B) | TX/audio cave (468 B) | UART B5 feeder (588 B) | Hooks / RAM globals |
-|---|---|---|---|---|
-| V1.2.0.24 | `0xC8A50` (link `0xD8A4C`) | `0xCB600` (link `0xDB5FC`) | `0xCB800` (link `0xDB7FC`) | RX hook `0x42FB0`, TX hook `0x4071C`, B5 hook `0x24054`; ring base `0x419858`, ring write ptr `0x41A93A`, calibration byte `0x41C06B`, B5 start arg `0x1302` |
-| V1.2.0.32 | `0xC8AC0` (link `0xD8ABC`) | `0xCB620` (link `0xDB61C`) | `0xCB820` (link `0xDB81C`) | RX hook `0x4358C`, TX hook `0x40CF8`, B5 hook `0x243B0`; ring base `0x418EE8`, ring write ptr `0x419FCA`, calibration byte `0x41B6FB`, B5 start arg `0x1302` |
+| Target | RX cave (900 B) | TX/audio cave (468 B) | UART B5 feeder (588 B) | Audio capture cave (284 B) | Hooks / RAM globals |
+|---|---|---|---|---|---|
+| V1.2.0.24 | `0xC8A50` (link `0xD8A4C`) | `0xCB600` (link `0xDB5FC`) | `0xCB800` (link `0xDB7FC`) | `0xCBB00` (link `0xDBBFC`) | RX hook `0x42FB0`, TX hook `0x4071C`, B5 hook `0x24054`, audio hook `0x2E4B4`; ring base `0x419858`, ring write ptr `0x41A93A`, calibration byte `0x41C06B`, B5 start arg `0x1302` |
+| V1.2.0.32 | `0xC8AC0` (link `0xD8ABC`) | `0xCB620` (link `0xDB61C`) | `0xCB820` (link `0xDB81C`) | `0xCBB00` (link `0xDBBFC`) | RX hook `0x4358C`, TX hook `0x40CF8`, B5 hook `0x243B0`, audio hook `0x2E9A8`; ring base `0x418EE8`, ring write ptr `0x419FCA`, calibration byte `0x41B6FB`, B5 start arg `0x1302` |
 
-The TX/feeder caves live in the large application zero-padding run
-(`0xCB5A1..0xCC632` in V1.2.0.24; `0xCB607..0xCC698` in V1.2.0.32) so the RX
-timing-recovery cave has room. In V1.2.0.32 the TX hook is at the final
+The TX/feeder/audio-capture caves live in the large application zero-padding
+run (`0xCB5A1..0xCC632` in V1.2.0.24; `0xCB607..0xCC698` in V1.2.0.32) so the
+RX timing-recovery cave has room. In V1.2.0.32 the TX hook is at the final
 modulator scaling loop (`0x50CF4` label) after the stock pre-processing; the
 earlier V1.2.0.24-equivalent loop position differs.
+
+### Audio capture/playback caves (Task 08 prototype)
+
+- **Capture:** hooks the stock ADC staging loop after each packed 240-sample
+  block (label `0x3E4B0`/compact `0x2E4B4` in `.24`; `0x3E9A4`/`0x2E9A8` in
+  `.32`), gated on the B5 feeder magic so it does not run before the heap is
+  ready. Every 240 input samples (10 ms at 24 kSa/s) it decimates 1-of-3 to 80
+  samples at 8 kSa/s, G.711 μ-law encodes them, and emits
+  `5F 5F 00 52 D1 08 <80 bytes> 55 AA` (88 bytes total). It runs only after
+  the feeder has initialized the shared state block (B5 opt 2–7).
+- **Playback:** B5 opt 7 appends μ-law bytes to the same 128-byte FIFO and
+  sets `TX_SYM_STATE+0xA0`; the TX cave at its scaling loop decodes each byte
+  and writes three copies per sample into the 360-sample/15 ms half-slot
+  buffer (120 bytes per half-slot).
+- Emulator regression tool: `boards/rt4d/mock/emulator_audio_test.py` runs both
+  directions against a patched full image (`--bekensim`, `--image`, `--t0`).
 
 ### RX cave: `5F 5F` symbol stream
 
@@ -102,9 +118,9 @@ instead.
 Expected patched flashable application image:
 
 - V1.2.0.24: `build/rt4d/hf6853/hf6853_patch_1.2.0.24.bin`, 1,527,808 bytes,
-  SHA-256 `32cc875492a683db6ea76e5da6b77ff424ff8f23dd161a80d45ad787c317e872`
+  SHA-256 `13f03fc1e23bb1362389f910c9ec3d2dd23efc00e0bc729c731e8994d2879c04`
 - V1.2.0.32: `build/rt4d/hf6853/hf6853_patch_1.2.0.32.bin`, 1,527,808 bytes,
-  SHA-256 `63b0f2894d96c8343bc14ec14ffb293aa182934f131c50e9ad7e859f31c48072`
+  SHA-256 `0d3ad09d4ebed6529165ccd41059ed5003833ee14f9cc20cc30dee53036e5745`
 
 ## Validation and hardware status
 
@@ -124,16 +140,18 @@ Expected patched flashable application image:
   - An early combined cave image was flashed on a physical RT-4D with the stock
     Windows OEM DMR Upgrade Tool (CRC matched); the radio boots and operates
     normally as DMR on 145.500 MHz and is detected by a DM-32UV.
-  - Current builder images (`32cc8754…` for V1.2.0.24, `63b0f289…` for
-    V1.2.0.32) add the audio playback cave (B5 opt 7) to the timing-recovery
-    symbol patch and are emulator-validated; awaiting the next approved bench
-    flash. The prior timing-only `d5c2cd8f…`/`d62b52a3…` and `099526a5…`
-    images were also emulator-validated.
+  - Current builder images (`13f03fc1…` for V1.2.0.24, `0d3ad09d…` for
+    V1.2.0.32) include the timing-recovery symbol cave, audio capture cave,
+    and B5 opt 7 audio playback; emulator-validated and awaiting the next
+    approved bench flash. The prior `32cc8754…`/`63b0f289…` (playback only),
+    `d5c2cd8f…`/`d62b52a3…` and `099526a5…` images were also validated.
   - Audio bridge prototype (both versions): ADC capture emits `5F 5F D1 08`
     with 80 μ-law bytes per 10 ms (1-of-3 decimation to 8 kSa/s); playback
     B5 opt 7 feeds 120 μ-law bytes to the TX cave and produces 360 DAC samples
     per 15 ms half-slot (e.g. decoded 0,924,1884 -> DAC 2850,3391,3953 =
     2850 + 0.5859375*decoded). Symbol loopback regression still 1000/1000.
+    `emulator_audio_test.py`: capture 63 frames x 80 bytes (periodic 100 Hz)
+    and playback 117 x 3-sample triples on both versions.
   - V1.2.0.32 emulator validation: boot/command replies work (commands are
     serviced later than V1.2.0.24; bench emulator schedule uses ~40 ms); RX
     streams 28 frames (4800: 135–140/144 steady, one 117 outlier; 2400

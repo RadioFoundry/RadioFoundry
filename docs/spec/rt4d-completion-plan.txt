@@ -149,7 +149,7 @@ TASK LIST (15 work packages)
     Exit: T1 + T2 NXDN48/96 signaling and call state pass.
     Next step: include both rates in P25/NXDN test drop.
 
-08. HF6853 audio/vocoder bridge                           [ 65% ]
+08. HF6853 audio/vocoder bridge                           [ 75% ]
     Depends: 05
     Scope: exchange audio/codec data between AT32 and HF6853 over USART3
     since AT32 has no PCM link to the codec; support P25 companded 8 kSa/s
@@ -179,8 +179,13 @@ TASK LIST (15 work packages)
     D1 08 payload decode, B5 opt7 playback builder; extended baseband parser
     with 4x80 B audio queue + `rt4d_baseband_audio_pop`; host `audioBridgeTest`
     passes; target build 197,256 B flash / 43,928 B RAM.
+    Audio capture cave (mu-law, 88-byte D1 08 frame) also folded into both
+    builder profiles (`audio_capture.s`, 284 B at 0xCBB00; hooks 0x2E4B4 /
+    0x2E9A8); outputs 13f03fc1… / 0d3ad09d…. `boards/rt4d/mock/emulator_audio_test.py`
+    reproducible regression passes on both versions: capture 63 frames x80
+    and playback 117 x3 triples; symbol loopback 1000/1000 preserved.
     Remaining: 30 ms framing choice, voice path integration/loopback (P25 IMBE
-    / NXDN AMBE), storage-buffer overlay, then bench.
+    / NXDN AMBE) + hal_audio glue, storage-buffer overlay, then bench.
     Exit: T1 audio loopback and T2 intelligible audio at both ends.
     Next step: prototype bridge cave in emulator; start with P25 PCM path.
 
