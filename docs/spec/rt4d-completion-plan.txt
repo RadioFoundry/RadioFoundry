@@ -152,7 +152,7 @@ TASK LIST (15 work packages)
     Exit: T1 + T2 NXDN48/96 signaling and call state pass.
     Next step: include both rates in P25/NXDN test drop.
 
-08. HF6853 audio/vocoder bridge                           [ 75% ]
+08. HF6853 audio/vocoder bridge                           [ 85% ]
     Depends: 05
     Scope: exchange audio/codec data between AT32 and HF6853 over USART3
     since AT32 has no PCM link to the codec; support P25 companded 8 kSa/s
@@ -187,8 +187,18 @@ TASK LIST (15 work packages)
     0x2E9A8); outputs 13f03fc1… / 0d3ad09d…. `boards/rt4d/mock/emulator_audio_test.py`
     reproducible regression passes on both versions: capture 63 frames x80
     and playback 117 x3 triples; symbol loopback 1000/1000 preserved.
-    Remaining: 30 ms framing choice, voice path integration/loopback (P25 IMBE
-    / NXDN AMBE) + hal_audio glue, storage-buffer overlay, then bench.
+    Added audio-stream framing data plane `boards/rt4d/audio_stream.c/.h`:
+    two 80-byte/10 ms D1 08 capture frames decode to one 160-sample/20 ms
+    hal_audio block; speaker output is μ-law encoded into a 320-byte/40 ms
+    ring and paced as <=80-byte B5 opt 7 chunks (one per 10 ms capture
+    frame). Partial/zero baseband acceptance leaves the remainder queued in
+    order; speaker route off/stop discards queued playback; overflow/blocked
+    stats tracked. Host `rt4dAudioStreamTest` covers mic decode/order, 80-byte
+    pacing, callback turning the route on, partial/blocked retry with no loss
+    or reorder, ring overflow, route-off discard and stop.
+    Remaining: hal_audio glue to baseband D1 08 queue / rt4d_dmr_audio_send
+    with FIFO free accounting, enabling CONFIG_IMBE on RT-4D, voice
+    path/loopback (P25 IMBE / NXDN AMBE), storage-buffer overlay, then bench.
     Exit: T1 audio loopback and T2 intelligible audio at both ends.
     Next step: prototype bridge cave in emulator; start with P25 PCM path.
 
@@ -372,7 +382,7 @@ TASK LIST (15 work packages)
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 52% (16 tasks; last updated 2026-12-15 session 3, TLV data bridge host tests added).
+Unweighted average of task percentages: 53% (16 tasks; last updated 2026-12-15 session 3, audio-stream framing host tests added).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.

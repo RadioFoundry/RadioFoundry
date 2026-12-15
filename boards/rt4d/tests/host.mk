@@ -103,3 +103,11 @@ rt4dDataBridgeTest: $(HERE)dataBridgeTest.c $(HERE)../rt4d_data.c $(HERE)../rt4d
 
 run-boards:: rt4dDataBridgeTest
 	./rt4dDataBridgeTest
+
+# HF6853 audio stream framing: D1 08 capture -> 20 ms block -> paced B5 opt 7 playback (audio_stream.c)
+TESTS   += rt4dAudioStreamTest
+rt4dAudioStreamTest: $(HERE)audioStreamTest.c $(HERE)../audio_stream.c $(HERE)../audio_stream.h $(HERE)../audio_bridge.c $(HERE)../audio_bridge.h $(HERE)../baseband_rt4d.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dAudioStreamTest
+	./rt4dAudioStreamTest
