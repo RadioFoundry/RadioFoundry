@@ -95,3 +95,11 @@ rt4dVfoAutoTest: $(HERE)vfoAutoTest.c $(HERE)../vfo_auto.c $(HERE)../vfo_auto.h 
 
 run-boards:: rt4dVfoAutoTest
 	./rt4dVfoAutoTest
+
+# Compact data bridge helpers: TLV MTU fragmentation/reassembly and ACK (rt4d_data.c)
+TESTS   += rt4dDataBridgeTest
+rt4dDataBridgeTest: $(HERE)dataBridgeTest.c $(HERE)../rt4d_data.c $(HERE)../rt4d_data.h $(HERE)../rt4d_tlv.c $(HERE)../rt4d_tlv.h
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dDataBridgeTest
+	./rt4dDataBridgeTest
