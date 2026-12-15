@@ -2977,6 +2977,7 @@ static void mic_run(int16_t first, uint32_t now)
 static void test_pcm_stall(void)
 {
 	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4 };
+	static const uint8_t wm_ack[] = { SCT_F_WORK_MODE, SCT_ACK_OK };
 	static int16_t buf[HAL_DMR_PCM_WORDS];
 	sct_dmr_port_t pr = port;
 	sct_dmr_stats_t st;
@@ -3029,24 +3030,52 @@ static void test_pcm_stall(void)
 	CHECK(sh.fault == SCT_FAULT_SILENT && sct_dmr_restart_due(6200 + 30000));
 	sct_dmr_restarted(true, 6200);	// not started (FM): the boot answers
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	// The chip acks each setup, only the stream stalls. Stalls after the fault send nothing, so they are no misses
 	sct_dmr_poll(6250);
 	sct_dmr_poll(6450);
+	chip_packet(wm_ack, sizeof(wm_ack), SCT_TYPE_DMR, 6451);
 	sct_dmr_poll(6650);
+	chip_packet(wm_ack, sizeof(wm_ack), SCT_TYPE_DMR, 6651);
 	sct_dmr_poll(6850);
-	sct_dmr_board_answer(true, 6900);	// the chip answers the rest, only the stream stalls
+	sct_dmr_poll(7050);
+	sct_dmr_poll(7250);
+	sct_dmr_poll(7450);
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 3);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 3 && sh.misses == 1);
 	m->pcm_stop();	// the stream closed (FM, say): its fault ends, no restart
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_NONE && !sct_dmr_restart_due(6900 + 60000));
+	CHECK(sh.fault == SCT_FAULT_NONE && !sct_dmr_restart_due(7450 + 60000));
 	// Open again and silent within SCT_HEALTH_STABLE_MS: the back-off goes on from where it was
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
-	sct_dmr_poll(7000);
-	sct_dmr_poll(7200);
-	sct_dmr_poll(7400);
-	sct_dmr_poll(7600);
+	sct_dmr_poll(7500);
+	sct_dmr_poll(7700);
+	sct_dmr_poll(7900);
+	sct_dmr_poll(8100);
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 3 && !sct_dmr_restart_due(7600));
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 3 && !sct_dmr_restart_due(8100));
+	m->pcm_stop();
+
+	// A mode fault (the DMR start unanswered) stays through the stream's stalls, and the stream's audio ends it
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	sct_dmr_init(&pr);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_poll(0);
+	sct_dmr_poll(SCT_DMR_START_WAIT_MS);
+	m->stop();
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_MODE);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	for (uint32_t at = 2000; at <= 2000 + 3 * PCM_STALL_MS_TEST; at += PCM_STALL_MS_TEST)
+		sct_dmr_poll(at);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_MODE);
+	m->pcm_stop();
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_MODE);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	mic_run(400, 3000);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE);
 	m->pcm_stop();
 
 	// A start long after the last poll: the stall time counts from the first poll after the start
@@ -3065,7 +3094,6 @@ static void test_pcm_stall(void)
 
 	// The chip acks each setup but sends no stream: the acks reset the misses, the stall run still makes a fault. No
 	// restart during the stream's transmission
-	static const uint8_t wm_ack[] = { SCT_F_WORK_MODE, SCT_ACK_OK };
 	sct_dmr_init(&pr);
 	sct_dmr_poll(0);
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));

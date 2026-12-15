@@ -533,8 +533,8 @@ the board restarts the chip when they stop.
 | Any packet from the chip (an ack, a field answer) | Ends a silent fault; resets the miss count |
 | The DMR start answered | Ends any fault, a mode fault included |
 | A request unanswered in its time (a mode change, a drain, a field read) | One miss |
-| The PCM stream stalled (section 7.3) | One miss; the third stall in a row is a stream fault |
-| A microphone block or speaker request | Ends a stream fault; other answers don't |
+| The PCM stream stalled (section 7.3) | One miss; the third stall in a row is a stream fault. Stalls after that send nothing and count no miss |
+| A microphone block or speaker request | Ends a stream or mode fault, because the stream's setup is a mode change the chip took. Other answers don't end a stream fault |
 | The PCM stream closed (a mode or channel change, a trunked call changing phase) | Ends a stream fault, so a chip that answers everything else is not restarted in the next mode. After 3 misses in a row the fault stays, as a silent fault. A fault soon after keeps the restart time the ended one had |
 | A request the board waited on outside DMR (analog mode, a codec write: `sct_dmr_board_answer`), answered or not | An answer or a miss as above: in analog mode the engine sends nothing |
 | 3 misses in a row (`SCT_HEALTH_MISSES`) | Silent fault |

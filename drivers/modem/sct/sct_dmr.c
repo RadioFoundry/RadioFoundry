@@ -1468,7 +1468,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		s.pcm_heard_ms = now_ms;
 		s.pcm_timed = true;
 		s.pcm_stall_run = 0;
-		sct_health_answer(&s.health, s.health.fault == SCT_FAULT_STREAM, now_ms);
+		sct_health_answer(&s.health, true, now_ms);	// the stream's setup is a mode change, and the chip took it
 		return;
 	}
 	while (sct_fields_next(&it, &id, &d, &n, &ack)) {
@@ -2119,9 +2119,10 @@ static void pcm_watch(void)
 		return;
 	s.st.pcm_stalls++;
 	s.pcm_heard_ms = s.now;
+	if (s.pcm_stall_run >= SCT_HEALTH_MISSES)
+		return;		// the fault stands, and no setup went out that the chip could have missed
 	sct_health_miss(&s.health, s.now);
-	if (s.pcm_stall_run < 0xFFu)
-		s.pcm_stall_run++;
+	s.pcm_stall_run++;
 	if (s.pcm_stall_run >= SCT_HEALTH_MISSES) {
 		// Left to the restart: only the stream, its close or a restart ends this fault, not a setup's or a codec write's ack
 		sct_health_fail(&s.health, SCT_FAULT_STREAM, s.now);
