@@ -12,7 +12,7 @@ whatever RadioFoundry sends or receives of it today. The voice codecs, positions
 
 | Mark | Meaning |
 |---|---|
-| **S** | The maker's published standard, "Amateur Radio Digital Standards", rev. 1.02 (2015, 38 pages), read for this document; section numbers as S 4.4. Public copies exist (rcqsl.com/manuals/78.pdf); none was found on the maker's own site, and no later revision |
+| **S** | The maker's published standard, "Amateur Radio Digital Standards", rev. 1.02 (2015, 38 pages), read for this document; section numbers as S 4.4. No copy was found on the maker's own site, and no later revision |
 | **P** | TIA-102.BAAA (P25 full-rate voice frame) and TIA-102.BABA (its vocoder) |
 | **B** | Measured by PR #833 (MIT), which found VW's voice frame: one commercial portable, 2 m, 511 VW and 619 DN frames |
 | **M** | Measured for this document, 1.1 |
