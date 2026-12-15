@@ -87,3 +87,11 @@ rt4dTlvTest: $(HERE)tlvTest.c $(HERE)../rt4d_tlv.c $(HERE)../rt4d_tlv.h
 
 run-boards:: rt4dTlvTest
 	./rt4dTlvTest
+
+# VFO auto-detect controller: handoff/re-arm/FM-fallback state machine (vfo_auto.c)
+TESTS   += rt4dVfoAutoTest
+rt4dVfoAutoTest: $(HERE)vfoAutoTest.c $(HERE)../vfo_auto.c $(HERE)../vfo_auto.h $(HERE)../vfo_detect.c $(HERE)../vfo_detect.h
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dVfoAutoTest
+	./rt4dVfoAutoTest
