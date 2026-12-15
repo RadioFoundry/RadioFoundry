@@ -255,6 +255,17 @@ TASK LIST (15 work packages)
     Also handle rate detection (NXDN48 2400 sym/s vs NXDN96/P25/DMR 4800),
     sync confirmation/debounce, filter/bandwidth setup, and fast re-arm when
     the carrier drops.
+    Re-arm behavior: while a digital call is active keep the detected mode;
+    after carrier/call drop hold that mode for a re-arm/hang timeout
+    (configurable, default 10 s) so immediate replies or re-keys are still
+    caught in the locked mode, then return to auto-detect listening (FM
+    fallback). A manual retune/channel change re-arms immediately; squelch
+    carrier loss and call-end markers both start the hold timer.
+    False-lock rejection: require repeated sync confirmation (e.g. two
+    consecutive valid syncs, or sync + valid header/FEC/CRC where available),
+    plus RSSI/signal-quality gating; reject noise-only candidates and abort a
+    lock if no valid frames arrive. Measure false-lock rate on noise/analog
+    carriers.
     Staging: 16a = DMR sync-detect + fast handoff to stock HF6853 DMR (land
     early, alongside Drop 1/2, to unblock DM-32UV/DMR testing); 16b = P25
     Phase 1 + NXDN48/96 auto-detect with FM fallback (after voice paths land).
@@ -319,8 +330,10 @@ T2 SINGLE-RADIO BENCH TESTS
   voice drain before settings flush, storage jobs safe while lent.
 - VFO auto-detect: start in VFO/FM, key DM-32UV (DMR), P25 and NXDN radios
   without pre-selecting mode; verify automatic decode/handoff, fallback to
-  FM on analog signals, squelch re-arm after carrier drop, and no false
-  digital locks on noise.
+  FM on analog signals, carrier-drop re-arm hold (default 10 s, configurable)
+  catches immediate replies then returns to auto-detect, manual retune
+  re-arms immediately, and false-lock rejection keeps noise/analog carriers
+  from locking any digital mode.
 
 T3 TWO-RADIO / INTEROP BENCH TESTS
 - RT-4D to RT-4D: DMR, P25 Phase 1, NXDN48/96 voice and data; AES on/off;
