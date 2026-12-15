@@ -144,7 +144,7 @@ TASK LIST (15 work packages)
     Exit: T1 + T2 NXDN48/96 signaling and call state pass.
     Next step: include both rates in P25/NXDN test drop.
 
-08. HF6853 audio/vocoder bridge                           [ 40% ]
+08. HF6853 audio/vocoder bridge                           [ 50% ]
     Depends: 05
     Scope: exchange audio/codec data between AT32 and HF6853 over USART3
     since AT32 has no PCM link to the codec; support P25 companded 8 kSa/s
@@ -165,11 +165,13 @@ TASK LIST (15 work packages)
     audio flag + FIFO; TX scaling hook decodes G.711 mu-law -> s16, 3x samples
     (120 bytes -> 360-sample/15 ms half-slot). Emulator both versions captured
     DAC exactly 3x repeated decoded levels (e.g. 0,924,1884 -> 2850,3391,3953),
-    proving full capture->UART D1 08 and B5 opt7->DAC loops. Cave blobs grew to
-    TX 464 B / feeder 588 B (builder limits/layout update pending).
-    Remaining: fold cave changes into fork builder, AT32 D1 08 parser/mu-law
-    decode + host tests, 30 ms framing choice, voice path integration/loopback,
-    then bench.
+    proving full capture->UART D1 08 and B5 opt7->DAC loops. Folded cave changes
+    into fork builder: TX 468 B / feeder 588 B, TX limit 0x200; outputs
+    32cc8754… (.24) and 63b0f289… (.32). Revalidated symbol loopback (1000/1000
+    both) and audio playback both versions after fixing fallthrough from symbol
+    store_rd to done (caught by regression).
+    Remaining: AT32 D1 08 parser/mu-law decode + host tests, 30 ms framing
+    choice, voice path integration/loopback, then bench.
     Exit: T1 audio loopback and T2 intelligible audio at both ends.
     Next step: prototype bridge cave in emulator; start with P25 PCM path.
 

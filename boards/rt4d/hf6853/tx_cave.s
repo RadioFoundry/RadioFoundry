@@ -14,6 +14,10 @@ _start:
     cmp     r2, r3
     bne     done
 
+    ldr     r2, [r0, #0xa0]         /* audio bridge mode */
+    cmp     r2, #0
+    bne     audio_mode
+
     ldr     r4, [r0, #4]            /* wr_idx */
     ldr     r5, [r0, #8]            /* rd_idx */
     add     r7, r0, #0x0c           /* s16 lut_4fsk[4] */
@@ -105,6 +109,48 @@ next_byte2:
 store_rd:
     ldr     r0, =0x0043F000
     str     r5, [r0, #8]
+    b       done
+
+    /* --- playback bridge: 8 kSa/s G.711 mu-law bytes -> 24 kSa/s DAC samples ---
+       One B5 half-slot is 360 samples = 120 mu-law bytes, each held 3 samples.
+       State +0xa0 selects this mode; the feeder B5 opt 7 fills the FIFO. */
+audio_mode:
+    add     r7, r0, #0x14            /* fifo[128] */
+    mov     r1, r6                   /* 360-sample half-slot buffer */
+    ldr     r4, [r0, #4]             /* wr_idx */
+    ldr     r5, [r0, #8]             /* rd_idx */
+    mov     lr, #120
+audio_byte:
+    cmp     r5, r4
+    beq     audio_silence
+    ldrb    r2, [r7, r5]
+    add     r5, r5, #1
+    and     r5, r5, #0x7f
+    mvn     r2, r2
+    and     r2, r2, #0xff            /* inverted G.711 code */
+    mov     r3, r2, lsr #4
+    and     r3, r3, #7               /* segment */
+    and     r8, r2, #0x0f
+    lsl     r8, r8, #3
+    add     r8, r8, #132
+    mov     r8, r8, lsl r3           /* (mant<<3 + 132) << seg */
+    sub     r8, r8, #132
+    tst     r2, #0x80
+    rsbne   r8, r8, #0               /* sign */
+    strh    r8, [r1], #2
+    strh    r8, [r1], #2
+    strh    r8, [r1], #2
+    b       audio_next
+audio_silence:
+    mov     r8, #0
+    strh    r8, [r1], #2
+    strh    r8, [r1], #2
+    strh    r8, [r1], #2
+audio_next:
+    subs    lr, lr, #1
+    bne     audio_byte
+    str     r5, [r0, #8]
+    b       done
 
 done:
     mov     r1, #0

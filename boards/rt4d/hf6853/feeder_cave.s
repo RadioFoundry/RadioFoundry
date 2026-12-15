@@ -16,6 +16,8 @@ _start:
     beq     handle_cmd
     cmp     r0, #6
     beq     handle_cmd
+    cmp     r0, #7
+    beq     handle_cmd
     /* Stock B5 (opt 0 stop / opt 1 start): restore r1 and resume at 0x34054 */
     ldr     r1, =HF_B5_START_ARG
     b       stock_b5_resume
@@ -33,6 +35,7 @@ handle_cmd:
     str     r2, [r6, #4]            /* wr_idx */
     str     r2, [r6, #8]            /* rd_idx */
     str     r2, [r6, #0x94]         /* mode = 4800 sym/s */
+    str     r2, [r6, #0xa0]         /* audio bridge mode = 0 */
     b       ack
 not_disable:
     /* Lazy init if magic != "P25T" */
@@ -46,6 +49,7 @@ not_disable:
     str     r2, [r6, #0x94]         /* mode = 4800 sym/s */
     str     r2, [r6, #0x98]         /* rx stream enable = 0 */
     str     r2, [r6, #0x9c]         /* rx symbol rate mode = 0 */
+    str     r2, [r6, #0xa0]         /* audio bridge mode = 0 */
     ldr     r3, =1200
     strh    r3, [r6, #0x0c]         /* lut[0] = +1200 */
     ldr     r3, =3600
@@ -70,6 +74,8 @@ init_done:
     beq     do_mode
     cmp     r0, #6
     beq     do_rx
+    cmp     r0, #7
+    beq     do_audio
     b       do_push
 
     /* opt 3: update lut_4fsk[4] from up to 8 payload bytes */
@@ -102,7 +108,15 @@ do_rx:
     b       ack
 
 do_push:
-    /* opt 2: append payload[1..len-1] to fifo[128] */
+    /* opt 2: append payload[1..len-1] to fifo[128], symbol mode */
+    mov     r7, #0
+    str     r7, [r6, #0xa0]         /* audio bridge mode = 0 */
+    b       push_begin
+do_audio:
+    /* opt 7: append G.711 mu-law audio bytes to fifo[128], playback mode */
+    mov     r7, #1
+    str     r7, [r6, #0xa0]         /* audio bridge mode = 1 */
+push_begin:
     ldr     r2, [r6, #4]            /* wr_idx */
     add     r3, r6, #0x14           /* fifo */
     add     r5, r4, #9              /* src */

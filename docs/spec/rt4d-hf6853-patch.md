@@ -33,7 +33,7 @@ patched hooks execute at the usual +4 offset).
 
 Same cave sources, three version profiles (sizes identical; offsets differ):
 
-| Target | RX cave (900 B) | TX cave (320 B) | UART B5 feeder (544 B) | Hooks / RAM globals |
+| Target | RX cave (900 B) | TX/audio cave (468 B) | UART B5 feeder (588 B) | Hooks / RAM globals |
 |---|---|---|---|---|
 | V1.2.0.24 | `0xC8A50` (link `0xD8A4C`) | `0xCB600` (link `0xDB5FC`) | `0xCB800` (link `0xDB7FC`) | RX hook `0x42FB0`, TX hook `0x4071C`, B5 hook `0x24054`; ring base `0x419858`, ring write ptr `0x41A93A`, calibration byte `0x41C06B`, B5 start arg `0x1302` |
 | V1.2.0.32 | `0xC8AC0` (link `0xD8ABC`) | `0xCB620` (link `0xDB61C`) | `0xCB820` (link `0xDB81C`) | RX hook `0x4358C`, TX hook `0x40CF8`, B5 hook `0x243B0`; ring base `0x418EE8`, ring write ptr `0x419FCA`, calibration byte `0x41B6FB`, B5 start arg `0x1302` |
@@ -78,8 +78,15 @@ DMR symbol start/stop. New options:
 | `0x04` | — | Disable custom TX and clear indices |
 | `0x05` | `[mode]` | Set TX symbol mode (0 = 4800 sym/s, nonzero = 2400 sym/s) |
 | `0x06` | `[enable, mode]` | Enable/disable RX symbol stream and select RX mode (0 = 4800, nonzero = 2400) |
+| `0x07` | G.711 μ-law bytes | Append 8 kSa/s voice bytes to the same FIFO and select audio playback mode |
 
-Options 2–6 return an extended ACK with the free FIFO byte count:
+Option 7 sets an audio flag in `TX_SYM_STATE+0xA0`; the TX cave decodes each μ-law byte to
+s16 and writes it three times to the 24 kSa/s half-slot buffer (120 bytes = 15 ms =
+360 samples). B5 opt 2 clears the flag (symbol mode); opt 4 clears it with the rest of
+the state. This is the playback half of the emulator-proven audio bridge (the AT32
+voice path integration and D1 08 audio capture parser are still being wired).
+
+Options 2–7 return an extended ACK with the free FIFO byte count:
 
 ```
 68 B5 00 00 CK CK 00 01 <free> 10
@@ -87,16 +94,17 @@ Options 2–6 return an extended ACK with the free FIFO byte count:
 
 The TX cave emits 4800 sym/s at 5 samples/symbol (18 bytes per 15 ms) or
 2400 sym/s at 10 samples/symbol (9 bytes per 15 ms) into the 24 kSa/s output
-path.
+path; in option 7 audio mode it emits the μ-law-playback 360-sample half-slot
+instead.
 
 ## Build output
 
 Expected patched flashable application image:
 
 - V1.2.0.24: `build/rt4d/hf6853/hf6853_patch_1.2.0.24.bin`, 1,527,808 bytes,
-  SHA-256 `d5c2cd8f43409f9b8572db7b9d35d48b5b9ab10ff70a74b0fb2f25a966489207`
+  SHA-256 `32cc875492a683db6ea76e5da6b77ff424ff8f23dd161a80d45ad787c317e872`
 - V1.2.0.32: `build/rt4d/hf6853/hf6853_patch_1.2.0.32.bin`, 1,527,808 bytes,
-  SHA-256 `d62b52a39584a4470ca7d64957cc6f0a7adf43e85364e8c2ba2c602d6ba472e6`
+  SHA-256 `63b0f2894d96c8343bc14ec14ffb293aa182934f131c50e9ad7e859f31c48072`
 
 ## Validation and hardware status
 
@@ -116,9 +124,16 @@ Expected patched flashable application image:
   - An early combined cave image was flashed on a physical RT-4D with the stock
     Windows OEM DMR Upgrade Tool (CRC matched); the radio boots and operates
     normally as DMR on 145.500 MHz and is detected by a DM-32UV.
-  - The timing-recovery images (`d5c2cd8f…` for V1.2.0.24, `d62b52a3…` for
-    V1.2.0.32) are emulator-validated and awaiting the next approved bench
-    flash. The prior `099526a5…` image was also emulator-validated.
+  - Current builder images (`32cc8754…` for V1.2.0.24, `63b0f289…` for
+    V1.2.0.32) add the audio playback cave (B5 opt 7) to the timing-recovery
+    symbol patch and are emulator-validated; awaiting the next approved bench
+    flash. The prior timing-only `d5c2cd8f…`/`d62b52a3…` and `099526a5…`
+    images were also emulator-validated.
+  - Audio bridge prototype (both versions): ADC capture emits `5F 5F D1 08`
+    with 80 μ-law bytes per 10 ms (1-of-3 decimation to 8 kSa/s); playback
+    B5 opt 7 feeds 120 μ-law bytes to the TX cave and produces 360 DAC samples
+    per 15 ms half-slot (e.g. decoded 0,924,1884 -> DAC 2850,3391,3953 =
+    2850 + 0.5859375*decoded). Symbol loopback regression still 1000/1000.
   - V1.2.0.32 emulator validation: boot/command replies work (commands are
     serviced later than V1.2.0.24; bench emulator schedule uses ~40 ms); RX
     streams 28 frames (4800: 135–140/144 steady, one 117 outlier; 2400
