@@ -2007,6 +2007,17 @@ static bool hear_all_on(const radio_sm_t *sm)
 	return sm->hear_all_latch;
 }
 
+// A P25 trunked channel: its monitor key is digital monitor, as DMR's is (every talk group of the system followed)
+static inline bool p25_trunk_chan(const radio_sm_t *sm)
+{
+#if CONFIG_P25_TRUNK
+	return sm->view.ch.mode == RADIO_MODE_P25 && sm->view.ch.kind == CODEPLUG_KIND_P25_TRUNK;
+#else
+	(void)sm;
+	return false;
+#endif
+}
+
 #if CONFIG_DMR_PRIVACY
 // A modem with its own vocoder, on a channel with privacy or a key: the voice frames through the MCU, so the stack
 // scrambles and descrambles them (hal_vf_mode_t). The hotspot sets its own route
@@ -2246,6 +2257,9 @@ static void set_hear_all_latch(radio_sm_t *sm, bool on)
 	sm->latch_ch = sm->view.channel_number;
 	sm->latch_vfo = sm->view.vfo;
 	sm->view.dmr.hear_all_latch = on;
+#if CONFIG_P25
+	radio_p25_trunk_monitor(on && p25_trunk_chan(sm));
+#endif
 	dmr_reconfigure(sm);
 }
 
@@ -7099,6 +7113,8 @@ static void air_begin(radio_sm_t *sm)
 	}
 #endif
 #if CONFIG_P25
+	radio_p25_trunk_monitor(p25_trunk_chan(sm) && hear_all_on(sm));	// digital monitor stays with its channel
+	radio_p25_roam_cfg(sm->set.roam_rssi_dbm, sm->set.roam_hyst_db);	// a trunked system's roaming threshold
 	radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
 	radio_p25_poll(&sm->view.p25);
 #endif
@@ -9478,20 +9494,21 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 	// all latch) on its release, so a hold can do something else (#19); FM: the squelch is open while the key is
 	// held. A key held across a change to DMR is still released here
 	if (req->arg == 1) {
-		sm->dmon_press = sm->view.ch.mode == RADIO_MODE_DMR && !sm->view.monitor;
+		sm->dmon_press = (sm->view.ch.mode == RADIO_MODE_DMR || p25_trunk_chan(sm)) && !sm->view.monitor;
 	}
 	if (sm->dmon_press) {
 		// A press that starts on DMR is a digital monitor press, released wherever: a scan's stop is shorter than a
 		// press, so the release often comes on the next stop, which may be FM. Off a scan, only on DMR
 		if (req->arg != 1) {
 			sm->dmon_press = false;
-			if (req->arg == 0 && (sm->view.ch.mode == RADIO_MODE_DMR || scan_carries_hear_all(sm))) {
+			if (req->arg == 0 &&
+			    (sm->view.ch.mode == RADIO_MODE_DMR || p25_trunk_chan(sm) || scan_carries_hear_all(sm))) {
 				set_hear_all_latch(sm, !hear_all_on(sm));
 			}
 		}
 		return;
 	}
-	if (sm->view.ch.mode == RADIO_MODE_DMR && !sm->view.monitor) {
+	if ((sm->view.ch.mode == RADIO_MODE_DMR || p25_trunk_chan(sm)) && !sm->view.monitor) {
 		if (req->arg == 0) {
 			set_hear_all_latch(sm, !hear_all_on(sm));
 		}
@@ -10083,8 +10100,20 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_HS_CWID: cw_start(sm, now_ms); break;
 #endif
 #endif
+#if CONFIG_DMR_ROAMING || CONFIG_P25_TRUNK
+	case RREQ_ROAM:
+#if CONFIG_P25_TRUNK
+		// A P25 trunked channel roams between its system's sites (p25-trunking.md 4.1): roam now and the lock only
+		if (p25_trunk_chan(sm)) {
+			if (radio_p25_trunk_roam((uint8_t)req->arg))
+				changed(sm);
+			break;
+		}
+#endif
 #if CONFIG_DMR_ROAMING
-	case RREQ_ROAM: roam_request(sm, (uint8_t)req->arg, now_ms); break;
+		roam_request(sm, (uint8_t)req->arg, now_ms);
+#endif
+		break;
 #endif
 #if CONFIG_DMR_TRUNK
 	case RREQ_T3: t3_request(sm, (uint8_t)req->arg, now_ms); break;
@@ -10652,6 +10681,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
+#if CONFIG_P25_TRUNK
+	if (p25_trunk_chan(sm) && own_rx)
+		radio_p25_level(st.rssi_dbm);	// the trunked system's roaming measures the control channel (4.1)
+#endif
 	sm->view.noise = st.noise;
 #if CONFIG_SYNTH_LOCK
 	// The lock bit can read wrong once while the synthesizer settles or hunts: a change counts after

@@ -272,7 +272,7 @@ bool ui_svc_privacy(bool on)
 #endif
 #endif
 
-#if CONFIG_DMR_ROAMING
+#if CONFIG_DMR_ROAMING || CONFIG_P25_TRUNK
 bool ui_svc_roam(uint8_t cmd)
 {
 	radio_req_roam(cmd);

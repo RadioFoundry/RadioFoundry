@@ -23,7 +23,8 @@ State:
 | Registration, affiliation, voice request, transmit on the grant, return (5) | yes | yes (`radioCoreTestP25T`, a fake site) | `test_p25_trunk_tx` |
 | Bench control channel and inbound decode (`tools/bench/p25tool.py`, 8) | yes | `p25tool.py selftest` | yes |
 | TDMA (Phase 2) voice channels, receive ([p25-phase2.md](p25-phase2.md) 7.2) | yes, with `CONFIG_P25_PHASE2` | yes (`radioCoreTestP25T2`) | `test_p25_trunk_phase_mix`: Phase 1 and Phase 2 calls in turn, each followed and its speech played |
-| Unit to unit calls out, emergency, deregistration, location registration, acknowledgements, roaming by signal level, other multi-block message bodies | no | | |
+| Roaming between the system's sites by signal level, roam now, site lock (4.1) | yes | yes (`p25TrunkTest` testRoaming, `radioCoreTestP25T`) | no |
+| Unit to unit calls out, emergency, deregistration, location registration, acknowledgements, other multi-block message bodies | no | | |
 
 The radio runs are against a control channel `p25tool.py` writes from the same descriptions as the firmware, so they
 check the radio's timing, retunes and transmissions, not the layouts. Explicit network/RFSS status acquisition has
@@ -175,6 +176,29 @@ A candidate without a frequency (a channel number whose identifier is not known 
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
 system but not the WACN: it settles a candidate only when the WACN is any.
 
+### 4.1 Roaming between sites
+
+The radio core hands the follower the receiver's signal level at each poll (`p25_follow_signal`; readings within
+`P25_ROAM_SETTLE_MS`, 150 ms, of a retune are dropped). On the control channel held they make an exponential average
+(1/8 a reading), started again on every site taken; the view has it (`roam_dbm`) and whether it is below
+`cfg.roam_dbm` (`roam_weak`).
+
+| Trigger | When | Choice |
+|---|---|---|
+| Weak | the average has been below `cfg.roam_dbm` for `P25_ROAM_WEAK_MS` (5 s) with at least 20 readings, the site held for at least `P25_ROAM_STAY_MS` (30 s) and the back-off passed, not locked, the transmit side idle, another control channel known | a site at least `cfg.roam_hyst_db` stronger than the average held, else back |
+| Roam now (`p25_follow_roam_now`) | on the control channel, the transmit side idle, another control channel known; ends a lock | the strongest site, the one held included (a candidate must beat its average) |
+
+The search (state SEARCH) tunes every other control channel in the hunt order (programmed, then learned), each once,
+skipping any on the held one's frequency. On each: nothing of the system's NAC within the dwell (600 ms), or
+signaling without the system's identity within `P25_ROAM_ID_MS` (1.5 s), or another system: the next. Its identity
+heard (or any identity configured): the mean of its readings over `P25_ROAM_MEAS_MS` (400 ms). Grants heard while
+searching are not followed. Then the follower tunes the chosen control channel and holds it as after a hunt: a new
+site is learned there again (its RFSS status; the transmit side re-registers when the site differs) and its average
+starts again; back on the one held, the next automatic search waits `P25_ROAM_BACKOFF_MS` (60 s), doubled each search
+that stays, up to 5 min (a roam now waits only the stay time). PTT pressed during a search ends it on the site held.
+A lock (`p25_follow_lock`) stops automatic searches until unlocked; roam now still searches. A search takes about 2 s
+per site at most.
+
 Following a grant (group: `talk_group`, the `groups` list, or every group with `P25_FOLLOW_ALL_GROUPS`; unit to unit:
 to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 
@@ -273,9 +297,10 @@ caller refused, and waits on a busy inbound channel.
 | `iden_set`, `iden[]`: base, spacing, slots, TDMA, transmit offset | `iden_set`, `iden[]` (bandwidth is not used) |
 | `hold_ms` | `sys.hold_s` x 1000 (0: no hold) |
 | `fallback_ms` | none yet: 0, never (the fallback channel is read, not used) |
-| `groups[]`, `voice_lost_ms`, `call_max_ms`, `P25_FOLLOW_NO_UNIT` | none yet |
+| `groups[]` | the channel's RX group list: its talk groups (1 to 0xFFFF; units, all call and `talk_group` left out, no repeats; `p25_trunk_cfg_t.groups`) |
+| `roam_dbm`, `roam_hyst_db` | `sys.roam_dbm` when below 0, else the radio's roaming threshold (`radio_settings_t.roam_rssi_dbm`, -105 dBm); the radio's hysteresis (`roam_hyst_db`, 6 dB) |
+| `voice_lost_ms`, `call_max_ms`, `P25_FOLLOW_NO_UNIT` | none yet |
 
-Not used: `sys.roam_dbm`.
 
 ## 7. The radio core
 
@@ -321,7 +346,13 @@ grants and updates repeat.
 PTT on a blocked system says "RX-only system: no TX". The debug link's `p25_trunk` section has the follower's
 view and the retune counters ([debuglink.md](debuglink.md) 3.7).
 
-Not used yet: the fallback channel, an RX group list (`groups`), the system's `roam_dbm`.
+Roaming (4.1): `radio_p25_level` hands the follower the receiver's level at every poll of a trunked channel;
+`radio_req_roam` on a trunked channel is `radio_p25_trunk_roam` (roam now, lock, unlock, lock toggle), not DMR
+roaming. The view's `p25.troam` has the lock, the weak average and whether another site is known, `p25.troam_dbm`
+the average. Home: "Searching sites" on the talk line during a search (the site chip keeps the site held), "Lock" in
+the chips while locked. Side key functions Roam now (23) and Site lock (24) ([ui.md](ui.md) 3.1).
+
+Not used yet: the fallback channel.
 
 Memory: the transmit side adds 120 bytes to the follower (lent with it) and 28 bytes to the radio task's copy of the
 view, plus the radio core's request state (`p25_trunk_t`: the burst in hand, 12 bytes, and a few flags).

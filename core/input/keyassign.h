@@ -45,6 +45,8 @@ typedef enum {
 	KEYFN_MONITOR_TOGGLE,	// latch the monitor on / off, as quick tile 5 does (FM: the squelch held open; DMR: digital monitor)
 	KEYFN_SPLIT,		// a duplex channel's repeat, talkaround, reverse in turn, for now (radio-features.md 6.3)
 	KEYFN_YSF_ROOMS,	// the Rooms page (CONFIG_YSF; on a YSF channel)
+	KEYFN_ROAM_NOW,		// roaming: search the sites now and move to the strongest (DMR roaming, P25 trunked)
+	KEYFN_SITE_LOCK,	// roaming: lock to the site held, or roam again
 	KEYFN_COUNT
 } keyfn_t;
 

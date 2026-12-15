@@ -180,6 +180,39 @@ void p25_site_decode(const uint8_t *b, int len, p25_site_t *out)
 {
 	out->rfss = len >= 1 ? b[0] : P25_CP_UNKNOWN;
 	out->site = len >= 2 ? b[1] : P25_CP_UNKNOWN;
+	out->name[0] = '\0';
+	// The name came later than the IDs: a body without it, or with a field the CPS rules refuse, has none
+	int n = len - (int)P25_CP_SITE_NAME_AT;
+	if (n > (int)CODEPLUG_NAME_LEN) {
+		n = CODEPLUG_NAME_LEN;
+	}
+	bool empty;
+	if (n > 0 && name_field_ok(&b[P25_CP_SITE_NAME_AT], (unsigned)n, &empty) && !empty) {
+		const uint8_t *p = &b[P25_CP_SITE_NAME_AT];
+		int i = 0;
+		while (i < n && p[i] != 0x00u && p[i] != 0xFFu) {
+			out->name[i] = (char)p[i];
+			i++;
+		}
+		out->name[i] = '\0';
+	}
+}
+
+bool p25_site_find(uint8_t n, uint8_t rfss, uint8_t site, p25_site_t *out)
+{
+	uint8_t b[P25_CP_SITE_LEN];
+	codeplug_sys_entry_t e;
+	int at = -1;
+	if (site == P25_CP_UNKNOWN) {
+		return false;
+	}
+	while (codeplug_sys_entry_next(&at, n, CODEPLUG_ENTRY_SITE, &e, b, sizeof b) >= 0) {
+		p25_site_decode(b, e.len < sizeof b ? (int)e.len : (int)sizeof b, out);
+		if (out->site == site && (out->rfss == rfss || out->rfss == P25_CP_UNKNOWN)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 void p25_ctl_decode(const uint8_t *b, int len, p25_ctl_t *out)
@@ -247,6 +280,23 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	bool unit;
 	talk_target(ch, &tg, &unit);
 	out->talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
+	// The RX group list's talk groups, followed beside it (a unit or all call in the list is not a group to follow)
+	out->ngroups = 0;
+	listen_list_t gl;
+	if (ch->listen_list != 0u && codeplug_listen_list(ch->listen_list, &gl)) {
+		for (uint8_t i = 0; i < gl.count && i < CODEPLUG_LIST_LEN; i++) {
+			contact_t c;
+			if (gl.contacts[i] == 0u || !codeplug_contact(gl.contacts[i], &c) || c.type != CONTACT_GROUP ||
+			    c.id < 1u || c.id > 0xFFFFu || c.id == out->talk_group) {
+				continue;
+			}
+			bool dup = false;
+			for (uint8_t k = 0; k < out->ngroups; k++)
+				dup = dup || out->groups[k] == (uint16_t)c.id;
+			if (!dup)
+				out->groups[out->ngroups++] = (uint16_t)c.id;
+		}
+	}
 	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
 	int n = codeplug_tag_params(number, ch, p, 1);
 	out->follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;

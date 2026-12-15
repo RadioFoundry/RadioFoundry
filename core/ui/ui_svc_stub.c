@@ -78,6 +78,16 @@ WEAK void ui_svc_t3_poll(uint32_t id) { (void)id; }
 WEAK void ui_svc_t3_dial(const char *digits) { (void)digits; }
 WEAK bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len) { (void)gw; (void)out; (void)len; return false; }
 #endif
+#if CONFIG_P25_TRUNK
+WEAK bool ui_svc_p25_site_name(uint8_t n, uint8_t rfss, uint8_t site, char *name)
+{
+	(void)n;
+	(void)rfss;
+	(void)site;
+	name[0] = '\0';
+	return false;
+}
+#endif
 WEAK bool ui_svc_scan_skip(void) { return false; }
 WEAK bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel) { (void)ref; (void)sel; return false; }
 WEAK bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel) { (void)ref; (void)sel; return false; }

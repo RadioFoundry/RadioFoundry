@@ -5,11 +5,11 @@
 //
 // Field types: "int" (min..max; blank: the field's blank value, or "any" (null) with any), "hex" (the same in hex),
 // "freq" (MHz to Hz; zero: blank is 0), "bool", "select" (options: [value, label or i18n key]), "list" (whole numbers
-// split on spaces or commas, at most count), "hexbytes" (bytes octets in hex, or blank), "text".
+// split on spaces or commas, at most count), "hexbytes" (bytes octets in hex, or blank), "text" (maxBytes: at most that many octets as a name field stores them).
 // A select whose options(r) read other fields of the record (a key list from the channel's system) sets dynamic: the
 // form then rebuilds its list as those fields change, instead of keeping the one built when the form opened.
 
-import { parseFreq, mhz } from "../codeplug/fields.js";
+import { parseFreq, mhz, nameBytes } from "../codeplug/fields.js";
 
 const lim = (v, r) => (typeof v === "function" ? v(r) : v);
 export const label = (t, s) => (typeof s === "string" && s.startsWith("editor.") ? t(s) : s);
@@ -43,6 +43,7 @@ export function parseSpec(spec, raw, t, r = {}) {
 		return { value: xs };
 	}
 	default:
+		if (spec.maxBytes != null && nameBytes(s) > spec.maxBytes) return { error: t("editor.err.too_long", { max: spec.maxBytes }) };
 		return { value: s };
 	}
 }

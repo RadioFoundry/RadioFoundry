@@ -384,7 +384,8 @@ The configured system identity still has to match; receive-only operation never 
 | Home says | What the radio is doing |
 |---|---|
 | Finding system | Trying the system's control channels in turn |
-| RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
+| TG 201 and a small "RX only" | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroups. "RX only" is in the row of channel details, in the warning color |
+| Searching sites | Measuring the system's other sites, to move to a stronger one (see roaming below). It takes about 2 seconds a site |
 | Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
 | Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
@@ -393,12 +394,39 @@ The configured system identity still has to match; receive-only operation never 
 | Wait, Queued | PTT is held and the request is with the system. Talk when home shows the transmission |
 | Denied, Reg. denied | The system refused the request or the registration |
 
+Digital monitor works on a trunked channel as on DMR. Press **Monitor** (a short press; it acts when you let go), or
+use quick settings tile 5. While it is on, the radio follows calls on every talkgroup of the system, not only the
+channel's, and home shows "DMon". A call already playing when you turn it off plays to its end. Changing the channel
+turns it off. **Monitor by default** in Settings applies to DMR channels only.
+
+#### Roaming between sites
+
+With more than one control channel programmed (or learned from the system), the radio moves between the system's sites
+by itself. While it waits on the control channel it averages the signal. When the average stays below the roaming
+threshold for 5 seconds, it measures each other site in turn and moves to one at least 6 dB stronger, or comes back.
+Calls that start during a search are missed, so it searches at most once a minute after a search that stayed, and
+then less often. Pressing PTT ends a search at once. The threshold is the system's **Change site below** in the editor,
+or the radio's roaming threshold (-105 dBm) when that is 0.
+
+Two side key functions in [Settings > Keys](17-settings.md) do it by hand:
+
+- **Roam now** measures every site now and moves to the strongest, the one you're on included.
+- **Site lock** keeps the radio on the site it's on: home shows "Lock". Press again to roam again. Roam now still
+  works while locked, and ends the lock.
+
+Once the radio hears the control channel announce its site, home shows the site in the row of channel details, after
+the power level. It shows the name you gave the site in the codeplug, or "Site" and the site ID (for example "Site 40") when the
+codeplug has no name for it. The site appears only after the radio is on a control channel. It updates when the radio
+moves to another site.
+
 - A system set to listen only, a channel set to RX only, or one without a unit ID or talkgroup never transmits: PTT
   says "RX only".
 - A system whose network ID (WACN) is BEE00 through BEEFF, or whose system ID is 00A, never gets a transmission: PTT
   says "RX-only system: no TX" until the radio is switched off. The radio still receives the system and follows its
-  calls; home says "RX only" between them. A P25 conventional channel that announces one of them says "This mode: receive only".
-- Calls to other talkgroups are followed only when the channel is set to follow every group of the system.
+  calls; home shows "RX only" between them. A P25 conventional channel that announces one of them says "This mode: receive only".
+- The channel follows its talkgroup (its **Contact**, or else the first talkgroup of its **RX group list**) and every
+  other talkgroup in its RX group list. For one talkgroup, set **Contact** and leave **RX group list** empty. Calls to
+  other talkgroups are followed only with digital monitor on, or when the channel is set to follow every group.
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
 - Calls to one unit and emergency are not there yet.

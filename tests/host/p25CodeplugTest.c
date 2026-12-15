@@ -111,6 +111,18 @@ static void test_vectors(void)
 			p25_tsys_decode(b, unhex(w[1], b, sizeof b), &s);
 			CHECK(s.wacn == h(w[2]) && s.sysid == h(w[3]) && s.cc_nac == h(w[4]) && s.options == h(w[5]) &&
 			      s.hold_s == h(w[6]) && (uint8_t)s.roam_dbm == h(w[7]));
+		} else if (strcmp(w[0], "p25site") == 0) {
+			// the name is the rest of the line, rebuilt from its words
+			char name[64] = "";
+			for (int i = 4; i < n; i++) {
+				if (i > 4) {
+					strcat(name, " ");
+				}
+				strcat(name, w[i]);
+			}
+			p25_site_t st;
+			p25_site_decode(b, unhex(w[1], b, sizeof b), &st);
+			CHECK(st.rfss == h(w[2]) && st.site == h(w[3]) && strcmp(st.name, name) == 0);
 		} else if (strcmp(w[0], "p25iden") == 0) {
 			p25_iden_t i;
 			int len = unhex(w[1], b, sizeof b);
@@ -320,12 +332,18 @@ static void test_trunk_load(void)
 	uint8_t blk[P25_CP_TSYS_LEN];
 	p25_tsys_encode(&s, blk);
 	put(CODEPLUG_KEY_SYSTEM + 2, hd, sizeof hd, blk, sizeof blk);
-	// Two sites, three control channels in hunt order (stored out of order), two plan rows
-	uint8_t sh[4] = { 2, CODEPLUG_ENTRY_SITE, 0, 0 }, sb[2] = { 1, 4 };
+	// Two sites, three control channels in hunt order (stored out of order), two plan rows. Site 0 has the IDs alone,
+	// as before names; site 1 a name
+	uint8_t sh[4] = { 2, CODEPLUG_ENTRY_SITE, 0, 0 }, sb[P25_CP_SITE_LEN] = { 1, 4 };
 	put(CODEPLUG_KEY_SYS_CHAN + 0, sh, 4, sb, 2);
 	sh[2] = 1;
 	sb[1] = 7;
-	put(CODEPLUG_KEY_SYS_CHAN + 1, sh, 4, sb, 2);
+	memset(&sb[P25_CP_SITE_NAME_AT], 0xFF, CODEPLUG_NAME_LEN);
+	memcpy(&sb[P25_CP_SITE_NAME_AT], "Hilltop", 7);
+	put(CODEPLUG_KEY_SYS_CHAN + 1, sh, 4, sb, sizeof sb);
+	// Another system's site with the same IDs: never matched for system 2
+	uint8_t oh[4] = { 5, CODEPLUG_ENTRY_SITE, 0, 0 };
+	put(CODEPLUG_KEY_SYS_CHAN + 30, oh, 4, sb, sizeof sb);
 	put_ctl(9, 1, 851500000);
 	put_ctl(3, 0, 851012500);
 	put_ctl(4, 0, 851025000);
@@ -361,6 +379,51 @@ static void test_trunk_load(void)
 	CHECK(cfg.iden_set == 0x0009 && cfg.iden[0].tx_offset_hz == -45000000 && cfg.iden[3].type == P25_IDEN_TDMA &&
 	      cfg.iden[3].slots == 2);
 	CHECK(cfg.follow_all && cfg.talk_group == P25_CP_TG_DEFAULT && cfg.fallback == 20);
+
+	// The site the radio hears, by its broadcast IDs: a named one, one without a name, an RFSS that differs, none
+	p25_site_t st;
+	CHECK(p25_site_find(2, 1, 7, &st) && strcmp(st.name, "Hilltop") == 0);
+	CHECK(p25_site_find(2, 1, 4, &st) && st.name[0] == '\0');
+	CHECK(!p25_site_find(2, 2, 7, &st));
+	CHECK(!p25_site_find(2, 1, 9, &st));
+	CHECK(!p25_site_find(2, 1, P25_CP_UNKNOWN, &st));
+	CHECK(!p25_site_find(3, 1, 7, &st));
+	// A site whose RFSS isn't known matches any RFSS
+	sb[0] = P25_CP_UNKNOWN;
+	sb[1] = 9;
+	memset(&sb[P25_CP_SITE_NAME_AT], 0xFF, CODEPLUG_NAME_LEN);
+	memcpy(&sb[P25_CP_SITE_NAME_AT], "Valley", 6);
+	sh[2] = 2;
+	put(CODEPLUG_KEY_SYS_CHAN + 2, sh, 4, sb, sizeof sb);
+	CHECK(p25_site_find(2, 3, 9, &st) && strcmp(st.name, "Valley") == 0);
+
+	// An RX group list: its talk groups are followed beside the talk group (its first, with no contact); a unit, an
+	// all call, a talk group over 16 bits and a repeat are not
+	contact_t ct = { .type = CONTACT_GROUP, .id = 201 };
+	strcpy(ct.name, "TG 201");
+	CHECK(codeplug_set_contact(1, &ct));
+	ct.id = 202;
+	strcpy(ct.name, "TG 202");
+	CHECK(codeplug_set_contact(2, &ct));
+	ct.type = CONTACT_PRIVATE;
+	ct.id = 5555;
+	strcpy(ct.name, "Unit");
+	CHECK(codeplug_set_contact(3, &ct));
+	ct.type = CONTACT_GROUP;
+	ct.id = 70000;
+	strcpy(ct.name, "Wide");
+	CHECK(codeplug_set_contact(4, &ct));
+	listen_list_t gl = { .count = 5, .contacts = { 1, 2, 3, 4, 2 } };
+	strcpy(gl.name, "PSN");
+	CHECK(codeplug_set_listen_list(1, &gl));
+	c.listen_list = 1;
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.talk_group == 201 && cfg.ngroups == 1 && cfg.groups[0] == 202);
+	// With a contact of its own, the list's first is followed too
+	c.contact = 2;
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.talk_group == 202 && cfg.ngroups == 1 && cfg.groups[0] == 201);
+	c.contact = 0;
+	c.listen_list = 0;
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ngroups == 0);
 
 	// The channel's own "no fallback"; a fallback renamed under the system: none
 	t.flags = P25_TAG_NO_FALLBACK;

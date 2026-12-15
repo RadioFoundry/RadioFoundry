@@ -8,6 +8,7 @@
 #include "board.h"
 #include "radio/voice_gain.h"
 #include "radio/radio_p25.h"
+#include "radio/radio.h"	// RROAM_*
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_bands.h"
@@ -66,6 +67,7 @@ typedef struct {
 	p25_follow_cfg_t cfg;
 	p25_follow_cc_t cc[P25_CP_CTL_MAX];
 	p25_follow_iden_t iden[P25_FOLLOW_IDENS];
+	uint16_t groups[CODEPLUG_LIST_LEN];	// the channel's RX group list: followed beside its talk group
 	// The last retune the follower asked (its tune hook, from either task): want moves past done until the radio
 	// task has carried it out
 	volatile uint8_t want, done;
@@ -80,6 +82,10 @@ typedef struct {
 	// PTT and the end of our transmission, for the follower at the radio task's next turn inside it
 	bool ptt, talk_end;
 	uint8_t ptt_seq, ptt_done;
+	// Roaming: the receiver's level and the requests, for the follower at the radio task's next turn inside it
+	int16_t level;
+	bool level_new, lock;
+	uint8_t roam_seq, roam_done, lock_seq, lock_done;
 	bool nogo_kept;			// this system's control channels are in nogo_hz
 	uint8_t tdma_seen;		// the follower's TDMA refusal count (low byte) last seen
 	uint16_t t_tdma;		// ... when it last moved: hal_millis() in 64 ms steps
@@ -89,7 +95,8 @@ typedef struct {
 } p25_trunk_t;
 _Static_assert(P25_CP_IDEN_MAX == P25_FOLLOW_IDENS, "one identifier plan size");
 _Static_assert(RADIO_P25_TRUNK_HUNT == P25_FOLLOW_HUNT && RADIO_P25_TRUNK_CONTROL == P25_FOLLOW_CONTROL &&
-	       RADIO_P25_TRUNK_VOICE == P25_FOLLOW_VOICE, "the view's trunking states are the follower's");
+	       RADIO_P25_TRUNK_VOICE == P25_FOLLOW_VOICE && RADIO_P25_TRUNK_SEARCH == P25_FOLLOW_SEARCH,
+	       "the view's trunking states are the follower's");
 #endif
 #ifndef P25_P2_RX
 #define P25_P2_RX	0
@@ -183,6 +190,14 @@ static air_session_stats_t air_base;
 static uint32_t rx_calls_base, tx_calls_base, filler_base;
 #if CONFIG_P25_TRUNK
 static bool trunk;			// the engine runs a trunked channel
+#if CONFIG_P25_TRUNK
+// Roaming's threshold and hysteresis from the radio's settings (a system's own threshold goes first)
+static int8_t roam_dbm = -105;
+static uint8_t roam_hyst = 6;
+// Digital monitor (the radio core's hear all latch): every talk group of the system is followed while it is on, as
+// DMR's monitor hears every talk group. trunk_all: the codeplug's own follow all, which stays when it ends
+static bool trunk_mon, trunk_all;
+#endif
 static radio_p25_trunk_view_t tview;	// the radio task's copy, for any task
 static uint8_t twhy;			// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
 static bool ttx;			// the follower's transmit side is on
@@ -547,7 +562,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 		c->flags |= P25_FOLLOW_SKIP_ENC;
 	if (l->sys.options & P25_TSYS_PLAN_ONLY)
 		c->flags |= P25_FOLLOW_PLAN_ONLY;
-	if (l->follow_all)
+	trunk_all = l->follow_all;
+	if (trunk_all || trunk_mon)
 		c->flags |= P25_FOLLOW_ALL_GROUPS;
 	if (bad_crc)
 		c->flags |= P25_FOLLOW_BAD_CRC;
@@ -569,6 +585,16 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 						  .tdma = l->iden[i].type == P25_IDEN_TDMA };
 	c->iden = t->iden;
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
+	// The channel's RX group list beside its talk group; roaming below the system's threshold, else the radio's
+	c->ngroups = l->ngroups;
+	memcpy(t->groups, l->groups, sizeof(t->groups));
+	c->groups = t->groups;
+	c->roam_dbm = l->sys.roam_dbm < 0 ? l->sys.roam_dbm : roam_dbm;	// 0 (or above): the radio's
+	c->roam_hyst_db = roam_hyst;
+	t->lock = false;
+	t->level_new = false;
+	t->roam_done = t->roam_seq;
+	t->lock_done = t->lock_seq;
 	c->phase2 = radio_p25_p2_able() == RADIO_P25_P2_NONE;
 	t->nogo_kept = false;
 	t->tdma_seen = 0;	// the follower's counts start again
@@ -873,6 +899,18 @@ static void trunk_service(p25_mem_t *m)
 	if (t->ptt_done != t->ptt_seq) {
 		t->ptt_done = t->ptt_seq;
 		p25_follow_ptt(&t->f, t->ptt, now);
+	}
+	if (t->level_new) {
+		t->level_new = false;
+		p25_follow_signal(&t->f, t->level, now);
+	}
+	if (t->lock_done != t->lock_seq) {
+		t->lock_done = t->lock_seq;
+		p25_follow_lock(&t->f, t->lock);
+	}
+	if (t->roam_done != t->roam_seq) {
+		t->roam_done = t->roam_seq;
+		p25_follow_roam_now(&t->f, now);
 	}
 #if P25_P2_RX
 	if (p2_on)
@@ -1248,6 +1286,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 		n.tx = AIR_TX_IDLE;
 		n.trunk = RADIO_P25_TRUNK_OFF;
 		n.p2 = RADIO_P25_P2_NONE;
+		n.rfss = n.site = 0xFF;
 		settings_view(&n);
 		bool changed = memcmp(&n, v, sizeof(n)) != 0;
 		*v = n;
@@ -1268,6 +1307,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 	}
 	memset(&n, 0, sizeof(n));
 	n.flags = RADIO_P25_ON;
+	n.rfss = n.site = 0xFF;
 	n.tx = ev.tx;
 #if P25_P2_RX
 	if (p2_on) {
@@ -1316,6 +1356,15 @@ bool radio_p25_poll(radio_p25_view_t *v)
 			n.flags |= RADIO_P25_TRUNK_TX;
 		n.treg = tview.v.reg;
 		n.treq = tview.v.req;
+		// The site is the one heard on the control channel held: none while hunting, kept on a voice channel
+		if (n.trunk != RADIO_P25_TRUNK_HUNT) {
+			n.rfss = tview.v.rfss;
+			n.site = tview.v.site;
+		}
+		n.troam = (uint8_t)((tview.v.roam_locked ? RADIO_P25_ROAM_LOCKED : 0) |
+				    (tview.v.roam_weak ? RADIO_P25_ROAM_WEAK : 0) |
+				    (mem->trunk.cfg.ncc + tview.v.learned >= 2 ? RADIO_P25_ROAM_SITES : 0));
+		n.troam_dbm = tview.v.roam_dbm;
 		n.twhy = twhy;
 		// Grants and updates of a Phase 2 call repeat while it lasts: the notice stays that long, then a moment. Not
 		// the view's last refusal: another wanted call refused for another reason would make the notice flicker
@@ -1344,6 +1393,80 @@ static void voice_tx(bool on)
 {
 #if CONFIG_IMBE
 	imbeVoiceTx(on);
+#else
+	(void)on;
+#endif
+}
+
+void radio_p25_roam_cfg(int8_t dbm, uint8_t hyst_db)
+{
+#if CONFIG_P25_TRUNK
+	roam_dbm = dbm < 0 ? dbm : -105;
+	roam_hyst = hyst_db;
+#else
+	(void)dbm;
+	(void)hyst_db;
+#endif
+}
+
+void radio_p25_level(int16_t dbm)
+{
+#if CONFIG_P25_TRUNK
+	if (mem == NULL || !trunk)
+		return;
+	mem->trunk.level = dbm;
+	mem->trunk.level_new = true;
+#else
+	(void)dbm;
+#endif
+}
+
+bool radio_p25_trunk_roam(uint8_t cmd)
+{
+#if CONFIG_P25_TRUNK
+	if (mem == NULL || !trunk)
+		return false;
+	p25_trunk_t *t = &mem->trunk;
+	switch (cmd) {
+	case RROAM_NOW: {
+		// What the follower will take: on a control channel with another site, nothing in hand (the view's copy)
+		bool can = tview.v.state == P25_FOLLOW_CONTROL && (t->cfg.ncc + tview.v.learned) >= 2 &&
+			   tview.v.req != P25_REQ_WAIT && tview.v.req != P25_REQ_QUEUED && tview.v.req != P25_REQ_TALK;
+		if (can) {
+			t->lock = false;	// roam now ends a lock (the follower's too)
+			t->roam_seq++;
+		}
+		return can;
+	}
+	case RROAM_LOCK:
+	case RROAM_UNLOCK:
+	case RROAM_LOCK_TOGGLE:
+		t->lock = cmd == RROAM_LOCK || (cmd == RROAM_LOCK_TOGGLE && !t->lock);
+		t->lock_seq++;
+		return true;
+	default:
+		return false;
+	}
+#else
+	(void)cmd;
+	return false;
+#endif
+}
+
+void radio_p25_trunk_monitor(bool on)
+{
+#if CONFIG_P25_TRUNK
+	trunk_mon = on;
+	if (mem == NULL || !trunk)
+		return;
+	// The follower reads the flags at each grant: a call already followed plays to its end. One byte, so a read from
+	// the other task sees the old flags or the new
+	uint8_t flags = mem->trunk.cfg.flags;
+	if (trunk_all || on)
+		flags |= P25_FOLLOW_ALL_GROUPS;
+	else
+		flags &= (uint8_t)~P25_FOLLOW_ALL_GROUPS;
+	__atomic_store_n(&mem->trunk.cfg.flags, flags, __ATOMIC_RELAXED);
 #else
 	(void)on;
 #endif

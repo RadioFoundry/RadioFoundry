@@ -84,8 +84,11 @@ void p25_tsys_encode(const p25_tsys_t *s, uint8_t out[P25_CP_TSYS_LEN]);
 
 // A site entry's body (3.1), a control channel's (3.2) and an identifier plan row's (3.3)
 #define P25_CP_UNKNOWN		0xFFu
+#define P25_CP_SITE_NAME_AT	2u	// a site's name follows its RFSS and site IDs
+#define P25_CP_SITE_LEN		(P25_CP_SITE_NAME_AT + CODEPLUG_NAME_LEN)
 typedef struct {
 	uint8_t rfss, site;	// P25_CP_UNKNOWN: not known
+	char name[CODEPLUG_NAME_LEN + 1];	// "" none (a body of two octets, or a name field that isn't valid)
 } p25_site_t;
 typedef struct {
 	uint16_t chan;		// identifier << 12 | channel, 0 = by frequency only
@@ -105,6 +108,9 @@ void p25_site_decode(const uint8_t *b, int len, p25_site_t *out);
 void p25_ctl_decode(const uint8_t *b, int len, p25_ctl_t *out);
 void p25_iden_decode(const uint8_t *b, int len, p25_iden_t *out);
 void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN]);
+// The site of system n the radio is on, by the RFSS and site IDs its control channel broadcasts: the first site entry
+// with that site ID and that RFSS (or the RFSS not known) into *out. False when no entry matches
+bool p25_site_find(uint8_t n, uint8_t rfss, uint8_t site, p25_site_t *out);
 
 // A trunked channel's parameter block (4)
 #define P25_TCH_FOLLOW_ALL	0x01u
@@ -126,6 +132,9 @@ typedef struct {
 	uint16_t talk_group;
 	bool follow_all;
 	uint16_t fallback;		// channel number, 0 = none
+	// The channel's RX group list: its talk groups (1 .. 0xFFFF, not talk_group), followed beside talk_group
+	uint8_t ngroups;
+	uint16_t groups[CODEPLUG_LIST_LEN];
 } p25_trunk_cfg_t;
 // Channel number's set-up from its tag, its system and its record ch; false when it isn't a live P25 trunked channel
 // or its system is missing
