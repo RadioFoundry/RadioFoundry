@@ -195,7 +195,7 @@ static UPDATE_SECTION bool upd_erase_page(uint32_t addr)
 static UPDATE_SECTION bool upd_program_words(uint32_t addr, const uint8_t *data, uint16_t len)
 {
 	if ((addr < RT4D_KUPD_APP_BASE) || (addr + len > RT4D_KUPD_APP_LIMIT) ||
-	    (addr & 3u) != 0u || (len == 0u) || (len & 3u) != 0u) {
+	    (addr & 1u) != 0u || (len == 0u) || (len & 1u) != 0u) {
 		return false;
 	}
 	if ((FLASH_STS & F_STS_BUSY) != 0u) {
@@ -205,14 +205,18 @@ static UPDATE_SECTION bool upd_program_words(uint32_t addr, const uint8_t *data,
 		return false;
 	}
 	bool ok = true;
-	for (uint16_t i = 0; i < len && ok; i += 4u) {
-		uint32_t w = get32(data + i);
+	/* Halfword program, FPRGM set around each store and cleared after the
+	 * wait: the vendor bootloader does exactly this (strh), and a 32-bit
+	 * store here leaves the flash controller in a bad state. */
+	for (uint16_t i = 0; i < len && ok; i += 2u) {
+		uint16_t h = (uint16_t)(data[i] | ((uint16_t)data[i + 1u] << 8));
 		FLASH_STS = F_STS_CLEAR;
-		FLASH_CTRL = F_CTRL_FPRGM;
-		*(volatile uint32_t *)(addr + i) = w;
+		FLASH_CTRL |= F_CTRL_FPRGM;
+		*(volatile uint16_t *)(addr + i) = h;
 		__DSB();
 		ok = upd_flash_wait(20u);
-		if (ok && *(const volatile uint32_t *)(addr + i) != w) {
+		FLASH_CTRL &= ~F_CTRL_FPRGM;
+		if (ok && *(const volatile uint16_t *)(addr + i) != h) {
 			ok = false;
 		}
 	}
