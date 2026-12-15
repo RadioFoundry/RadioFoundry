@@ -1,6 +1,8 @@
 # RT-4D bring-up checklist
 
 Status: draft. Do not flash until the factory SPI backup is verified.
+Related: `docs/testing/rt4d-winvm-dmr-update.md` for the Windows UTM VM
+HF6853/DMR OEM update runbook (relay, VNC, ACK verification).
 
 ## 0. Preservation
 

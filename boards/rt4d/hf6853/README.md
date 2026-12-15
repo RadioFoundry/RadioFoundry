@@ -71,4 +71,6 @@ HF6853 recovery image. Do not interrupt the flash. Flashing is a radio-writing
 operation; only flash a radio you own and can recover.
 
 See `docs/spec/rt4d-hf6853-patch.md` for the patch layout, protocol, emulator
-results and current hardware validation status.
+results and current hardware validation status. For the step-by-step UTM
+Windows VM / OEM DMR Upgrade Tool procedure, relay command, VNC access and
+write-ACK verification checklist, see `docs/testing/rt4d-winvm-dmr-update.md`.
