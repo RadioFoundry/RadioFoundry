@@ -117,6 +117,8 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]);
 // Set the DG-IDs (0-99; receive 0 hears every one) and whether we send VW (else DN): in the VFO (chan 0) they stay;
 // on stored channel chan they last until another channel is taken (radio_ysf_settings_t.temp_chan). False: out of range
 bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan);
+// The board sends VW (radio_ysf_vw_can); without it the view says DN whatever is set
+bool ui_svc_ysf_vw_can(void);
 // Rooms (docs/spec/ysf.md 9): send a command (radio_req_ysf_wx; false: not on a YSF channel), the node's state, a
 // room of the page held
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);

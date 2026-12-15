@@ -2977,12 +2977,13 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 #if CONFIG_YSF
 	if (ced_is_ysf(ch)) {
 		ysf_chan_t *c = &ced_air.ysf;
+		if (!ysf_chan_load(number, ch, c))
+			ced_air_default(RADIO_MODE_YSF);
 		if (v->ch.mode == RADIO_MODE_YSF && here) {
 			c->rx_dgid = v->ysf.rx_dgid;
 			c->tx_dgid = v->ysf.tx_dgid;
-			c->tx_vw = v->ysf.tx_vw;
-		} else if (!ysf_chan_load(number, ch, c)) {
-			ced_air_default(RADIO_MODE_YSF);
+			if (ui_svc_ysf_vw_can())	// else the view says DN whatever the channel holds
+				c->tx_vw = v->ysf.tx_vw;
 		}
 	}
 #endif

@@ -11498,6 +11498,44 @@ static void yfar_list(void)
 
 // The DG-IDs for now of a stored channel go with it, whatever the next channel's mode; dual watch's looks at another
 // channel don't take them
+// A board whose vocoder lends nothing sends DN only, and the view says DN: a DG-ID set from the screen keeps the VW
+// choice set (a VW channel's flag isn't lost to an edit on a radio that can't send VW)
+static void test_ysf_no_vw(void)
+{
+	static hal_vocoder_t no_lend;
+	const hal_vocoder_t *keep = board.vocoder;
+	radio_ysf_settings_t s;
+
+	setup_codeplug();
+	start();
+	run(100);
+	no_lend = *keep;
+	no_lend.lend = NULL;
+	board.vocoder = &no_lend;
+	CHECK(!radio_ysf_vw_can() && !ui_svc_ysf_vw_can());
+	radio_ysf_settings(&s);
+	s.tx_vw = true;
+	s.temp_chan = 3;
+	s.temp_tx_vw = true;
+	radio_req_ysf_settings(&s);
+	run(50);
+	CHECK(ui_svc_ysf_set(5, 6, false, 0));	// the VFO's, as a DG-ID tile passes the view's DN
+	CHECK(ui_svc_ysf_set(7, 8, false, 3));	// a channel's for now
+	run(50);
+	radio_ysf_settings(&s);
+	CHECK(s.tx_dgid == 5 && s.rx_dgid == 6 && s.tx_vw);
+	CHECK(s.temp_chan == 3 && s.temp_tx_dgid == 7 && s.temp_rx_dgid == 8 && s.temp_tx_vw);
+	board.vocoder = keep;
+	CHECK(radio_ysf_vw_can());
+	CHECK(ui_svc_ysf_set(5, 6, false, 0));	// with VW to send, the choice passed is taken
+	run(50);
+	radio_ysf_settings(&s);
+	CHECK(!s.tx_vw);
+	s = (radio_ysf_settings_t){ 0 };
+	radio_req_ysf_settings(&s);
+	run(50);
+}
+
 static void test_ysf_temp_dgid(void)
 {
 	radio_ysf_settings_t s;
@@ -14499,6 +14537,7 @@ int main(void)
 	test_ysf_gps();
 #endif
 	test_ysf_temp_dgid();
+	test_ysf_no_vw();
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_wx_dual();
 #endif

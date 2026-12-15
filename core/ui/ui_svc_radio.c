@@ -183,6 +183,11 @@ bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
 	return radio_ysf_wx_room(i, out);
 }
 
+bool ui_svc_ysf_vw_can(void)
+{
+	return radio_ysf_vw_can();
+}
+
 bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 {
 	radio_ysf_settings_t s;
@@ -190,6 +195,8 @@ bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 	if (tx > RADIO_YSF_DGID_MAX || rx > RADIO_YSF_DGID_MAX)
 		return false;
 	radio_ysf_settings(&s);
+	if (!radio_ysf_vw_can())	// the view's DN is the board's, not a choice: the one set stays
+		vw = chan == 0 ? s.tx_vw : s.temp_chan == chan && s.temp_tx_vw;
 	if (chan == 0) {
 		s.tx_dgid = tx;
 		s.rx_dgid = rx;

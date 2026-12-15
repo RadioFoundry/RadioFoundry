@@ -123,7 +123,7 @@ bool radio_ysf_take(channel_t *ch)
 }
 
 // The board's vocoder lends VW its memory (hal_vocoder_t.lend)
-static bool vw_can(void)
+bool radio_ysf_vw_can(void)
 {
 	return board.vocoder != NULL && board.vocoder->lend != NULL;
 }
@@ -181,7 +181,7 @@ static void params(const channel_t *ch, uint16_t number, ysf_engine_cfg_t *c)
 		c->tx.dgid = set.tx_dgid;
 		c->tx.vw = set.tx_vw;
 	}
-	if (!vw_can())
+	if (!radio_ysf_vw_can())
 		c->tx.vw = false;
 	c->tx.mr = YSF_MR_DIRECT;
 	radio_ysf_callsign(c->tx.callsign);
@@ -485,7 +485,7 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number)
 	path_want = fed = PATH_NONE;
 	path_feeding = false;
 	(void)path_set(PATH_DN, 0);
-	if (!ysf_engine_begin(eng, board.air, &cfg, vw_can() ? &voice_hooks : &dn_hooks, NULL)) {
+	if (!ysf_engine_begin(eng, board.air, &cfg, radio_ysf_vw_can() ? &voice_hooks : &dn_hooks, NULL)) {
 		(void)path_set(PATH_NONE, 0);
 		eng = NULL;
 		stats.begin_fails++;
@@ -615,7 +615,7 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 		n.tx = AIR_TX_IDLE;
 		n.rx_dgid = set.rx_dgid;
 		n.tx_dgid = set.tx_dgid;
-		n.tx_vw = set.tx_vw && vw_can();
+		n.tx_vw = set.tx_vw && radio_ysf_vw_can();
 		n.tx_gps = own_goes_out(n.tx_vw);
 	} else {
 		path_poll();
@@ -629,7 +629,7 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 				n.flags |= RADIO_YSF_PLAYED;
 			if (ev.rx.late)
 				n.flags |= RADIO_YSF_LATE;
-			if (!ysf_dt_dn(ev.rx.dt) && !(ev.rx.dt == YSF_DT_VW && vw_can()))
+			if (!ysf_dt_dn(ev.rx.dt) && !(ev.rx.dt == YSF_DT_VW && radio_ysf_vw_can()))
 				n.flags |= RADIO_YSF_NOT_DN;
 			if (ev.rx.dt == YSF_DT_DATA)
 				n.flags |= RADIO_YSF_DATA;

@@ -119,6 +119,8 @@ extern const radio_air_ops_t radio_ysf_air;
 void radio_ysf_init(void);
 // The board's provider gives YSF something (receive or transmit; any task)
 bool radio_ysf_fits(void);
+// Any task: the board can send and play VW (its vocoder lends the memory); without it PTT sends DN
+bool radio_ysf_vw_can(void);
 uint32_t radio_ysf_fit(void);
 // A channel read from the codeplug, as the radio runs it: a live YSF channel (kind 0x67) becomes RADIO_MODE_YSF where
 // the board carries YSF and its frequency allows a digital mode. False: left as read (parked)
