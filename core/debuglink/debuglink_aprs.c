@@ -39,6 +39,36 @@ static void view_settings(dl_text_t *t)
 		c.mute);
 }
 
+// The aprs_rx section: what was received (frames, gated, repeated, the decoder's counters, the newest message), apart
+// from aprs, which outgrew a reply with them on radios with GPS and APRS receive (truncated=1 before pos.*)
+static void view_rx(dl_text_t *t)
+{
+	dl_text(t, "aprs.rx_built=%u\n", CONFIG_APRS_RX);
+#if CONFIG_APRS_RX
+	aprs_view_t v;
+	aprs_get_view(&v);
+	dl_text(t, "aprs.rx_listening=%u\naprs.rx_frames=%u\naprs.rx_bad=%u\n", aprs_rx_listening() ? 1u : 0u,
+		(unsigned)v.rx_frames, (unsigned)v.rx_bad);
+	dl_text(t, "aprs.igated=%u\naprs.is_to_rf=%u\naprs.digi_sent=%u\n", (unsigned)v.igated, (unsigned)v.is_to_rf,
+		(unsigned)v.digi_sent);
+	aprs_rx_stats_t rs;
+	aprs_rx_stats(&rs);
+	dl_text(t, "aprs.rx_peak=%u\naprs.rx_bits=%u\naprs.rx_hdlc_frames=%u\naprs.rx_fcs_errors=%u\naprs.rx_aborts=%u\n"
+		"aprs.rx_start_fails=%u\n", rs.peak, (unsigned)rs.bits, (unsigned)rs.frames, (unsigned)rs.fcs_errors,
+		(unsigned)rs.aborts, (unsigned)rs.start_fails);
+	uint32_t src_blocks = 0, src_lost = 0;	// the board's receive audio (hal_afsk_t.rx_stats), 0 where not counted
+	if (board.afsk != NULL && board.afsk->rx_stats != NULL) {
+		board.afsk->rx_stats(&src_blocks, &src_lost);
+	}
+	dl_text(t, "aprs.rx_src_blocks=%u\naprs.rx_src_lost=%u\n", (unsigned)src_blocks, (unsigned)src_lost);
+	aprs_msg_t m;	// the newest message received (the inbox is small: its count stops at full)
+	if (aprs_msg_peek(0, &m)) {
+		dl_text_kv_str(t, "aprs.msg_from", m.from);
+		dl_text_kv_str(t, "aprs.msg_text", m.text);
+	}
+#endif
+}
+
 void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 {
 	static const char *const blocks[] = { "ok", "no_call", "no_freq", "not_amateur", "no_position", "no_afsk",
@@ -50,6 +80,10 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 
 	if (part == 1) {
 		view_settings(t);
+		return;
+	}
+	if (part == 2) {
+		view_rx(t);
 		return;
 	}
 	aprs_get_view(&v);
@@ -69,30 +103,10 @@ void debuglink_view_aprs(uint8_t part, dl_text_t *t)
 	dl_text(t, "aprs.rf_sent=%u\naprs.rf_failed=%u\naprs.rf_fail=%s\naprs.rf_busy=%u\naprs.dmr_sent=%u\n"
 		"aprs.dmr_failed=%u\n", (unsigned)v.rf_sent, (unsigned)v.rf_failed, word(v.rf_fail, fails, 6),
 		(unsigned)v.rf_busy, (unsigned)v.dmr_sent, (unsigned)v.dmr_failed);
-	dl_text(t, "aprs.rx_frames=%u\naprs.rx_bad=%u\naprs.host_in=%u\naprs.host_out=%u\naprs.host_dropped=%u\n"
-		"aprs.txq_dropped=%u\n", (unsigned)v.rx_frames, (unsigned)v.rx_bad, (unsigned)v.host_in,
-		(unsigned)v.host_out, (unsigned)v.host_dropped, (unsigned)v.txq_dropped);
-	dl_text(t, "aprs.igated=%u\naprs.is_to_rf=%u\naprs.digi_sent=%u\naprs.stations=%u\naprs.messages=%u\n",
-		(unsigned)v.igated, (unsigned)v.is_to_rf, (unsigned)v.digi_sent, v.stations, v.messages);
-	dl_text(t, "aprs.msg_pending=%u\naprs.msg_tries=%u\naprs.msg_acked=%u\naprs.rx_listening=%u\n", v.msg_pending,
-		v.msg_tries, v.msg_acked, aprs_rx_listening() ? 1u : 0u);
-#if CONFIG_APRS_RX
-	aprs_rx_stats_t rs;
-	aprs_rx_stats(&rs);
-	dl_text(t, "aprs.rx_peak=%u\naprs.rx_bits=%u\naprs.rx_hdlc_frames=%u\naprs.rx_fcs_errors=%u\naprs.rx_aborts=%u\n"
-		"aprs.rx_start_fails=%u\n", rs.peak, (unsigned)rs.bits, (unsigned)rs.frames, (unsigned)rs.fcs_errors,
-		(unsigned)rs.aborts, (unsigned)rs.start_fails);
-	uint32_t src_blocks = 0, src_lost = 0;	// the board's receive audio (hal_afsk_t.rx_stats), 0 where not counted
-	if (board.afsk != NULL && board.afsk->rx_stats != NULL) {
-		board.afsk->rx_stats(&src_blocks, &src_lost);
-	}
-	dl_text(t, "aprs.rx_src_blocks=%u\naprs.rx_src_lost=%u\n", (unsigned)src_blocks, (unsigned)src_lost);
-	aprs_msg_t m;	// the newest message received (the inbox is small: its count stops at full)
-	if (aprs_msg_peek(0, &m)) {
-		dl_text_kv_str(t, "aprs.msg_from", m.from);
-		dl_text_kv_str(t, "aprs.msg_text", m.text);
-	}
-#endif
+	dl_text(t, "aprs.host_in=%u\naprs.host_out=%u\naprs.host_dropped=%u\naprs.txq_dropped=%u\n",
+		(unsigned)v.host_in, (unsigned)v.host_out, (unsigned)v.host_dropped, (unsigned)v.txq_dropped);
+	dl_text(t, "aprs.stations=%u\naprs.messages=%u\n", v.stations, v.messages);
+	dl_text(t, "aprs.msg_pending=%u\naprs.msg_tries=%u\naprs.msg_acked=%u\n", v.msg_pending, v.msg_tries, v.msg_acked);
 }
 
 static uint32_t get32(const uint8_t *p)

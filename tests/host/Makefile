@@ -1006,6 +1006,18 @@ run-t3view: t3ViewTest
 	./t3ViewTest
 .PHONY: run-t3view
 
+# The debug link's APRS sections (core/debuglink/debuglink_aprs.c, debuglink_position.c): each fits a reply at its widest
+TESTS   += aprsViewTest
+aprsViewTest: aprsViewTest.c $(CORE)/debuglink/debuglink_aprs.c $(CORE)/debuglink/debuglink_position.c \
+	      $(CORE)/debuglink/dl_fmt.c $(wildcard $(CORE)/debuglink/*.h) $(CORE)/aprs/aprs.h $(CORE)/position/position.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ aprsViewTest.c $(CORE)/debuglink/debuglink_aprs.c \
+		$(CORE)/debuglink/debuglink_position.c $(CORE)/debuglink/dl_fmt.c
+
+run: run-aprsview
+run-aprsview: aprsViewTest
+	./aprsViewTest
+.PHONY: run-aprsview
+
 # The debug link's hardware options command (core/debuglink/debuglink_hwopt.c), with options and without
 TESTS   += hwoptTest hwoptTestNone
 HWOPTT  := hwoptTest.c $(CORE)/debuglink/debuglink_hwopt.c $(CORE)/debuglink/dl_fmt.c
