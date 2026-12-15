@@ -107,6 +107,16 @@ int main(void)
 		assert(n == sizeof(want_mon_off) && memcmp(f, want_mon_off, n) == 0);
 	}
 
+	// Runtime wrappers need the USART3 baseband; on the host they fail cleanly.
+	{
+		uint8_t tone[RT4D_AUDIO_PLAYBACK_MAX];
+		memset(tone, 0xFF, sizeof(tone));
+		assert(!rt4d_dmr_rssi_query(3));
+		assert(!rt4d_dmr_monitor(true, false));
+		assert(!rt4d_dmr_audio_send(tone, sizeof(tone)));
+		assert(!rt4d_dmr_audio_send(NULL, 1));
+	}
+
 	// 0x07: call setup, 150-byte payload (mode + BE32 + 145-byte record).
 	uint8_t rec[145];
 	memset(rec, 0x5A, sizeof(rec));

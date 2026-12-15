@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // RT-4D DMR frame construction (docs/spec/rt4d-dmr.md). Pure builders so they can be checked on the host.
 #include "dmr_rt4d.h"
+#include "audio_bridge.h"
 #include "baseband_rt4d.h"
 
 #include <string.h>
@@ -237,6 +238,27 @@ uint8_t rt4d_dmr_active_key_type(void)
 bool rt4d_dmr_leave(void)
 {
 	return send_simple(0x4Cu, 1u, 100u);
+}
+
+bool rt4d_dmr_rssi_query(uint8_t kind)
+{
+	uint8_t f[16];
+	uint16_t n = rt4d_dmr_build_rssi(f, sizeof(f), kind);
+	return n != 0u && rt4d_baseband_send(f, n, 100u);
+}
+
+bool rt4d_dmr_monitor(bool enabled, bool rx_call)
+{
+	uint8_t f[16];
+	uint16_t n = rt4d_dmr_build_monitor(f, sizeof(f), enabled, rx_call);
+	return n != 0u && rt4d_baseband_send(f, n, 100u);
+}
+
+bool rt4d_dmr_audio_send(const uint8_t *ulaw, uint8_t len)
+{
+	uint8_t f[RT4D_AUDIO_PLAYBACK_MAX + 16u];
+	uint16_t n = rt4d_audio_build_playback(f, sizeof(f), ulaw, len);
+	return n != 0u && rt4d_baseband_send(f, n, 100u);
 }
 
 bool rt4d_dmr_apply_channel(const rt4d_dmr_channel_t *ch)

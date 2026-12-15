@@ -15,7 +15,7 @@ run-boards:: rt4dBasebandTest
 
 # The 0x68 command builders (dmr_rt4d.c, baseband_rt4d.c)
 TESTS   += rt4dDmrFrameTest
-rt4dDmrFrameTest: $(HERE)dmrFrameTest.c $(HERE)../dmr_rt4d.c $(HERE)../baseband_rt4d.c
+rt4dDmrFrameTest: $(HERE)dmrFrameTest.c $(HERE)../dmr_rt4d.c $(HERE)../audio_bridge.c $(HERE)../baseband_rt4d.c
 	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
 run-boards:: rt4dDmrFrameTest
@@ -23,7 +23,7 @@ run-boards:: rt4dDmrFrameTest
 
 # The codeplug records and key table (rt4d_codeplug.c)
 TESTS   += rt4dCodeplugTest
-rt4dCodeplugTest: $(HERE)codeplugRt4dTest.c $(HERE)../rt4d_codeplug.c $(HERE)../dmr_rt4d.c $(HERE)../baseband_rt4d.c
+rt4dCodeplugTest: $(HERE)codeplugRt4dTest.c $(HERE)../rt4d_codeplug.c $(HERE)../dmr_rt4d.c $(HERE)../audio_bridge.c $(HERE)../baseband_rt4d.c
 	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
 run-boards:: rt4dCodeplugTest

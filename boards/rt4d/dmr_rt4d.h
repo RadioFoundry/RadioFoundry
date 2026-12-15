@@ -67,6 +67,11 @@ uint16_t rt4d_dmr_build_rssi(uint8_t *out, uint16_t cap, uint8_t kind);
 // 0x62: monitor set/clear (enable, receive-call reports).
 uint16_t rt4d_dmr_build_monitor(uint8_t *out, uint16_t cap, bool enabled, bool rx_call);
 
+// Runtime wrappers: send the 0x05/0x62/0xB5-opt7 frames over the USART3 link.
+bool rt4d_dmr_rssi_query(uint8_t kind);
+bool rt4d_dmr_monitor(bool enabled, bool rx_call);
+bool rt4d_dmr_audio_send(const uint8_t *ulaw, uint8_t len);
+
 // Runtime sequence, in the stock's order. False when a reply times out.
 bool rt4d_dmr_enter(uint8_t key_a, uint8_t key_b);
 // 0x57 on its own: send the two-byte key/slot word. The stock only uses [0,0] at mode entry.
