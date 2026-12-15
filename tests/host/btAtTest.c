@@ -602,7 +602,7 @@ static void test_session_direct(void)
 	CHECK(m.supply == 1);
 }
 
-// The APRS board as an AT-D578UVIII Plus has it (board V106): silent to the probe, its ACK and +READY after the
+// The APRS board as measured (board V106): silent to the probe, its ACK and +READY after the
 // hello, then AT+BTON before the set-up; a board that restarts by itself gets AT+BTON again
 static void test_session_hello(void)
 {

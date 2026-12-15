@@ -61,7 +61,7 @@ typedef struct {
 	uint8_t cc;
 	int8_t ts;		// 1 or 2, 0 = unknown
 	bool crc_ok;
-	bool pi;
+	bool pi;		// EMB pre-emption and power control indicator (RC in burst F's field), not privacy
 	bool in_step;		// reported in time to be trusted (HR_C6000: unreliable while we transmit)
 	bool lc_valid;		// lc[] holds a complete embedded LC (voice F) or the header / terminator LC
 	int16_t rssi_dbm;	// 0 = unknown
@@ -185,6 +185,10 @@ typedef struct {
 	void (*configure)(const dmr_config_t *cfg);
 	void (*rx_restart)(void);
 	void (*rx_lock_slot)(int8_t ts);	// 1, 2, or 0 for both
+	// Optional (NULL: nothing to do). A receive change (slot, own ID, key, digital monitor off with a call on the
+	// other slot...) or a fade ended the stack's call, or made what it was given moot: a modem that gives a call's LC
+	// once looks for the next call's afresh, so a call still on the air is reported again with its LC
+	void (*rx_call_ended)(void);
 	bool (*tx_begin)(dmr_timing_t timing, int8_t ts, dmr_access_t access);
 	// Queue one burst for our next free slot; false if the queue is full (depth >= 8)
 	bool (*tx_queue)(const dmr_tx_burst_t *b);

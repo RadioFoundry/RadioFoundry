@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 # AnyTone BT01 display hand mic
 
-Status: on the AT-D578UVIII Plus (board `d578uva`, and `d578uv` where it fits) the BT01 syncs over Bluetooth and on
+Status: on the boards with a Bluetooth module ([feature-matrix.md](../feature-matrix.md)) the BT01 syncs over Bluetooth and on
 the microphone cable. It shows the radio's channel, zone, mode and power and follows changes live. PTT and the mic's
 channel, zone and band keys work. Voice goes both ways on the cable. Over Bluetooth, received audio plays on the mic;
-the mic's voice doesn't reach the transmitter yet (9). The code is `drivers/input/bt_at/bt01_link.h` (frames) and `boards/d578uv/bt_d578uv.c` (the link).
+the mic's voice doesn't reach the transmitter yet (9). The code is `drivers/input/bt_at/bt01_link.h` (frames) and the board's Bluetooth file (the link).
 
 Facts here come from the serial traffic between a radio and a BT01 (both directions, on the module's UART and on the
-microphone cable), from bench tests on an AT-D578UVIII Plus with a BT01 on its firmware 1.03, and from a study of
+microphone cable), from bench tests on a mobile radio with a BT01 on its firmware 1.03, and from a study of
 that firmware's image. "Unconfirmed" marks what was seen once.
 
 ## 1. Hardware and set-up
@@ -41,7 +41,7 @@ The mic shows ALL DATA CHECKING and asks for the radio's set-up item by item.
 
 | Mic sends | Radio answers |
 |---|---|
-| `01` "D578UV COM MODE" (16 bytes, the hello) | `03 01 00 00 04` |
+| `01`, the radio's model name and " COM MODE" (16 bytes, the hello; `BT01_HELLO`) | `03 01 00 00 04` |
 | `04 nn ii 00 00 00` (item `nn`; `ii` a part of item `26`, or flag `01` for a channel's long form, 4) | `04 nn [ii]` data, sum, at the item's length |
 | `64` "COM CHECK END" (14 bytes) | `03 64 00 00 67`. PTT and keys follow |
 | `61` (a keep-alive) | `03 61 00 00 64` |
@@ -190,8 +190,8 @@ live.
 ## 9. Audio over Bluetooth
 
 The module carries the mic's audio over its own Bluetooth voice link to its codec, which the radio's audio path takes
-in and gives out as analog. The radio opens and closes that link; the mic never does. What works on the AT-D578UVIII
-Plus (bench and on air, 446.000 FM to a DM-32):
+in and gives out as analog. The radio opens and closes that link; the mic never does. What works (bench and
+on air, 446.000 FM to a handheld):
 
 - **Mic to radio.** At the mic's PTT press the radio sends `AT+AUDIO=1` (if the link isn't open) and `AT+MICEN=1`;
   at its release `AT+MICEN=0`, and `AT+AUDIO=0` 12 s after the last voice. On an FM channel the radio sends the mic
@@ -200,7 +200,7 @@ Plus (bench and on air, 446.000 FM to a DM-32):
   presses with voice); without them its voice goes out (5 of 5, repeated). A press right after the mic restarts
   could carry voice either way, which hid the cause for a while. A DMR transmission still sends the 58 and 5E for
   the mic's call screen. Tested with the BT01's stock firmware 1.03, wired hand mic unplugged, 446.000 FM to a
-  DM-32 and an SDR.
+  handheld and an SDR.
 - **Radio to mic.** While a signal plays with a BT01 linked: chip 1's GPIO7 sends the received audio to the module,
   the shift register's receive audio gate (0x40) is off, and the radio's own speaker stays off. The mic gets
   `AT+AUDIO=1`, `AT+SPKEN=1` and the tunnel frame `5B 01`, which turns its speaker amplifier on; after the signal

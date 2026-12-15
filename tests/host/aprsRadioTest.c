@@ -626,6 +626,41 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
+// The wait after a busy or failed try is only for the try that follows it. Its time stamp is not compared again
+// later: half the clock's range on (24.8 days) it would read as still to come, and nothing would be sent
+static void test_retry_wait_uptime(void)
+{
+	// Never a failed try: the stamp is still 0 when the clock passes 2^31 ms
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	CHECK(wait_start(1, 70000));
+	wait_idle();
+	now = 0x80000000u + 1000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+	// A busy try, then the next one sent: 2^31 ms after that wait the gate is open
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(71u * 1000u);
+	aprs_get_view(&v);
+	CHECK(v.rf_busy == 1 && hw.starts == 0);
+	hw.noise_on_aprs = 120;
+	uint32_t t0 = now;
+	CHECK(wait_start(1, 30000));
+	wait_idle();
+	now = t0 + 0x80000000u + 20000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+}
+
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
 static void test_bcast_channel(void)
 {
@@ -834,7 +869,7 @@ static void test_manual_and_ptt_trigger(void)
 	req(RREQ_PTT, 0);
 	run(5000);
 	CHECK(hw.starts == 2);
-#if !CONFIG_APRS_DMR
+#if !(CONFIG_APRS && CONFIG_DMR)
 	// A build without the DMR backend (this one) has one way out: "Send via: DMR" left in the settings by another
 	// build is not asked, and the beacon goes out on RF
 	c.tx_on = false;
@@ -1555,6 +1590,17 @@ static void test_dmr_position(void)
 	CHECK(aprs_station(1, &st) && strcmp(st.call, "9990001") == 0);
 	CHECK(aprs_station(2, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 1 && st.lat == 337490000 &&
 	      st.pos_ms == now);	// the position's time, as for RF stations
+	// A YSF caller's: what is before the sign, the same station as DMR's; no callsign, no station
+	aprs_ysf_heard("QD9XYZ/P", 337500000, -843880000, now);
+	aprs_ysf_heard("QD9XYZ-7", 337500000, -843880000, now);
+	aprs_ysf_heard("LONGNAME1", 337500000, -843880000, now);
+	aprs_ysf_heard("ROOM", 337500000, -843880000, now);
+	// A 4 letter suffix: 7 characters, which AX.25 can't carry and a list can
+	aprs_ysf_heard("QD9WXYZ/M", 337600000, -843880000, now);
+	CHECK(!aprs_callsign_ok("QD9WXYZ") && aprs_callsign_ok("QD9XYZ"));
+	CHECK(aprs_station_count() == n0 + 4 && aprs_station(0, &st) && strcmp(st.call, "QD9WXYZ") == 0 && st.lat == 337600000);
+	CHECK(aprs_station(1, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 2 &&
+	      st.lat == 337500000 && strcmp(st.text, "YSF") == 0);
 #endif
 }
 
@@ -2537,6 +2583,7 @@ int main(void)
 	test_afsk_not_ready();
 	test_min_interval();
 	test_busy_channel();
+	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH

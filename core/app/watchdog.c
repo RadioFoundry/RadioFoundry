@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The idle task's watchdog feed (watchdog.h, docs/spec/watchdog.md). Built only with CONFIG_WATCHDOG, which also turns
-// on configUSE_IDLE_HOOK in every platform's FreeRTOSConfig.h.
+// The idle task's watchdog feed (watchdog.h, docs/spec/watchdog.md): configUSE_IDLE_HOOK is on in every platform's
+// FreeRTOSConfig.h for it.
 #include "config.h"
 #include <stdatomic.h>
 #include "app/watchdog.h"
@@ -39,6 +39,19 @@ void watchdog_kick(uint32_t now_ms)
 	}
 	hal_watchdog_feed();
 	st.last_fed_ms = now_ms;
+}
+
+uint32_t watchdog_rest_ms(uint32_t now_ms)
+{
+	if (!st.seen) {
+		return 0;
+	}
+	uint32_t out = now_ms - st.last_idle_ms;
+	if (out < WATCHDOG_REST_FROM_MS) {
+		return 0;
+	}
+	uint32_t rest = out / 50u;
+	return rest > WATCHDOG_REST_MAX_MS ? WATCHDOG_REST_MAX_MS : rest;
 }
 
 bool watchdog_hung(uint32_t now_ms, uint32_t timeout_ms)

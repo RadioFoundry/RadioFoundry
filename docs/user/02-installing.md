@@ -172,7 +172,8 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
    - A custom build's feature that the new release can't build for this radio (it now needs something the radio
      doesn't have) is listed with what it needs. Press **Disable These Features** to update without them, or
      **Edit Build** to change the build.
-   - Firmware too old to report its build gets the build step, starting from the closest match.
+   - If the installer can't tell which features the radio has, it asks you to check them on the next screen. It
+     starts with the closest match, and future updates remember what you choose.
    - The radio keeps the language it starts in. If an earlier update may have changed it by mistake, the installer
      asks whether to keep that language or start in English.
 3. **Save a backup first** is optional and off. An update keeps the channels, settings, calibration and codec.

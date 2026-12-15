@@ -120,6 +120,8 @@ static inline bool sct_field_is_dmr(uint8_t id)
 // (voice LC). The chip refuses a voice frame without it (ACK 0x01) and sends no traffic at all (Packet Interface 2.5.2.5)
 #define SCT_PROP_VOICE_LC	0x11
 #define SCT_PROP_TYPE		0x0F
+// Received: the frame failed its FEC or CRC check (reported only with DMR_CALL_OPTION byte 3 bit 5)
+#define SCT_PROP_BAD		0x40
 // Received, under base station sync: the burst's slot, set for TS 2 (reserved in the Packet Interface document; seen
 // on a repeater's outbound, where the chip reports both slots' frames in turn and DMR_SLOT_FOUND only now and then)
 #define SCT_PROP_TS2		0x80
