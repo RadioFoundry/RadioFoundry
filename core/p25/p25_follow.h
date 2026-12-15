@@ -255,7 +255,7 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now);
 // the talker), the call's end (MAC_END_PTT, MAC_IDLE, MAC_HANGTIME: back as on a terminator) or an encrypted call
 // (skipped as P25_FOLLOW_SKIP_ENC says). Bursts too weak or still unscrambled send nothing: the voice-lost timer ends
 // such a call
-enum { P25_FOLLOW_SLOT_VOICE, P25_FOLLOW_SLOT_END, P25_FOLLOW_SLOT_ENC };
+enum { P25_FOLLOW_SLOT_VOICE, P25_FOLLOW_SLOT_END, P25_FOLLOW_SLOT_ENC, P25_FOLLOW_SLOT_WRONG };
 void p25_follow_slot(p25_follow_t *f, uint8_t ev, uint32_t src, uint32_t now);
 // One block whose CRC held, from a control channel of this NAC (p25_follow_unit calls it for each)
 void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now);

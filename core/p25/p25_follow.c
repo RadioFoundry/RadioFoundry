@@ -300,7 +300,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		return false;
 	}
 	// Phase 2 receive takes two-slot carriers only; other TDMA channel types stay refused
-	if ((i->flags & IDEN_TDMA) && (!c->phase2 || i->slots != 2 || (!unit && tg == f->supergroup && tg != c->talk_group))) {
+	if ((i->flags & IDEN_TDMA) && (!c->phase2 || i->slots != 2)) {
 		f->view.tdma++;	// wraps, never sticks: the radio task's Phase 2 notice watches it move
 		refuse(f, P25_REFUSE_TDMA, tg);
 		return false;
@@ -1038,7 +1038,7 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 
 uint16_t p25_follow_alias(const p25_follow_t *f)
 {
-	return (f->regroup_opts & 0x80) && f->view.tg == f->cfg->talk_group && f->view.slot == 0xFF ?
+	return (f->regroup_opts & 0x80) && f->view.tg == f->cfg->talk_group ?
 		f->supergroup : 0;
 }
 
@@ -1076,6 +1076,10 @@ void p25_follow_slot(p25_follow_t *f, uint8_t ev, uint32_t src, uint32_t now)
 		f->t_good = now;
 		if (src && !f->view.src)
 			f->view.src = src;
+		break;
+	case P25_FOLLOW_SLOT_WRONG:
+		count(&f->view.wrong_call);
+		leave(f, LEAVE_WRONG, now);
 		break;
 	case P25_FOLLOW_SLOT_END:
 		leave(f, LEAVE_TERM, now);

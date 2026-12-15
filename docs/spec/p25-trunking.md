@@ -175,12 +175,13 @@ A candidate without a frequency (a channel number whose identifier is not known 
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
 system but not the WACN: it settles a candidate only when the WACN is any.
 
-**Phase 1 group regrouping (TIA-102.AABH, sections 2 through 5 and Annex A).** The follower tracks one
+**Group regrouping (TIA-102.AABH, sections 2 through 6 and Annex A).** The follower tracks one
 supergroup for the selected talkgroup. It learns membership from CRC-verified MFID `0x90` add/delete commands
 or an MFID `0xA4` group-targeted regroup command with a nonzero sequence number. It follows MFID `0x90`
 grants (including single-block AMBTC with both CRCs valid) and updates, or ordinary group grants and updates
 for the learned supergroup. MFID `0x90` group user link control identifies the group and source on late entry.
-A protected regroup call stays muted. Neither affiliation nor the PTT destination changes.
+Two-slot grants use the same membership and the assigned slot on receivers that support
+[Phase 2](p25-phase2.md). A protected regroup call stays muted. Neither affiliation nor the PTT destination changes.
 
 A matching deletion, cancellation, replacement, new hunt, system change or 20 seconds without a refresh on
 control ends membership. Time on voice does not count. An ordinary grant for the member ends a two-way patch.
