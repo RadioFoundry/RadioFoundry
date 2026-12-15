@@ -20,14 +20,22 @@ static void found(sct_health_t *h, sct_fault_t why, uint32_t now_ms)
 		h->faults++;
 		h->restarted = false;
 		if (h->tries != 0 && (uint32_t)(now_ms - h->ok_ms) < SCT_HEALTH_STABLE_MS) {
-			h->next_ms = now_ms + backoff(h->tries);	// back again soon after a restart: its back-off goes on
+			// Back again soon after a restart: its back-off goes on. After the stream's close the restart owed
+			// stays when it was, so a stream that reopens often can't put it off for good
+			if (!h->closed) {
+				h->next_ms = now_ms + backoff(h->tries);
+			}
 		} else {
 			h->tries = 0;
 			h->next_ms = now_ms;
 		}
 	}
-	if (h->fault == SCT_FAULT_NONE || why != SCT_FAULT_SILENT) {
-		h->fault = (uint8_t)why;	// misses don't turn a mode fault into one any answer ends
+	// Misses don't turn a mode fault into one any answer ends, and a stall doesn't hide a mode or boot fault from the
+	// stream's close (sct_health_stream_end)
+	if (h->fault == SCT_FAULT_NONE ||
+	    (why != SCT_FAULT_SILENT &&
+	     !(why == SCT_FAULT_STREAM && (h->fault == SCT_FAULT_MODE || h->fault == SCT_FAULT_BOOT)))) {
+		h->fault = (uint8_t)why;
 	}
 }
 
@@ -47,6 +55,7 @@ void sct_health_answer(sct_health_t *h, bool mode, uint32_t now_ms)
 	}
 	h->fault = SCT_FAULT_NONE;
 	h->ok_ms = now_ms;
+	h->closed = false;
 }
 
 void sct_health_miss(sct_health_t *h, uint32_t now_ms)
@@ -66,10 +75,16 @@ void sct_health_fail(sct_health_t *h, sct_fault_t why, uint32_t now_ms)
 
 void sct_health_stream_end(sct_health_t *h, uint32_t now_ms)
 {
-	if (h->fault == SCT_FAULT_STREAM) {
-		h->fault = SCT_FAULT_NONE;
-		h->ok_ms = now_ms;
+	if (h->fault != SCT_FAULT_STREAM) {
+		return;
 	}
+	if (h->misses >= SCT_HEALTH_MISSES) {
+		h->fault = SCT_FAULT_SILENT;	// nothing answered the stream's setups either: the chip is silent
+		return;
+	}
+	h->fault = SCT_FAULT_NONE;
+	h->ok_ms = now_ms;
+	h->closed = true;
 }
 
 bool sct_health_due(const sct_health_t *h, uint32_t now_ms)
@@ -93,6 +108,7 @@ void sct_health_tried(sct_health_t *h, bool booted, uint32_t now_ms)
 	}
 	h->misses = 0;
 	h->restarted = true;
+	h->closed = false;
 	h->next_ms = now_ms + backoff(h->tries);
 	if (!booted) {
 		h->fault = SCT_FAULT_BOOT;

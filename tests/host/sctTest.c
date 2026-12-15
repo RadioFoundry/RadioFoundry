@@ -1678,6 +1678,29 @@ static void test_health_tracker(void)
 	sct_health_tried(&h, false, 6000);	// the boot failed: the next wait 5 s
 	CHECK(h.fault == SCT_FAULT_BOOT && !sct_health_due_soon(&h, 6000 + SCT_HEALTH_SOON_MS) &&
 	      sct_health_due_soon(&h, 11000));
+	// A stalled stream doesn't take a mode fault's place, so the stream's close doesn't end it
+	sct_health_init(&h);
+	sct_health_fail(&h, SCT_FAULT_MODE, 100);
+	sct_health_fail(&h, SCT_FAULT_STREAM, 200);
+	sct_health_stream_end(&h, 300);
+	CHECK(h.fault == SCT_FAULT_MODE);
+	// A stream that closes and reopens (a trunked call changing phase) can't put off the restart owed: each new
+	// fault keeps the time the one its close ended had, past SCT_HEALTH_SOON_TRIES too
+	sct_health_init(&h);
+	sct_health_fail(&h, SCT_FAULT_STREAM, 1000);
+	for (int k = 0; k < SCT_HEALTH_SOON_TRIES; k++)
+		sct_health_tried(&h, true, 1000);
+	for (uint32_t at = 2000; at < 6000; at += 2000) {
+		sct_health_stream_end(&h, at);
+		CHECK(h.fault == SCT_FAULT_NONE);
+		sct_health_fail(&h, SCT_FAULT_STREAM, at + 1000);
+		CHECK(!sct_health_due_soon(&h, 30999) && sct_health_due_soon(&h, 31000));
+	}
+	// A restart ends that: the next fault after it gets its own back-off again
+	sct_health_tried(&h, true, 31000);
+	sct_health_answer(&h, true, 32000);
+	sct_health_fail(&h, SCT_FAULT_STREAM, 33000);
+	CHECK(!sct_health_due(&h, 33000 + 29999) && sct_health_due(&h, 33000 + 30000));
 }
 
 static void answer_start(uint32_t now)
@@ -3000,17 +3023,30 @@ static void test_pcm_stall(void)
 	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 2);
 	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS - 1) && sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS));
 	sct_dmr_poll(6200);
+	// The stream closed with nothing answered since the stalls: the chip is silent, the fault stays
+	m->pcm_stop();
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_SILENT && sct_dmr_restart_due(6200 + 30000));
+	sct_dmr_restarted(true, 6200);	// not started (FM): the boot answers
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	sct_dmr_poll(6250);
+	sct_dmr_poll(6450);
+	sct_dmr_poll(6650);
+	sct_dmr_poll(6850);
+	sct_dmr_board_answer(true, 6900);	// the chip answers the rest, only the stream stalls
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 3);
 	m->pcm_stop();	// the stream closed (FM, say): its fault ends, no restart
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_NONE && !sct_dmr_restart_due(6200 + 30000));
+	CHECK(sh.fault == SCT_FAULT_NONE && !sct_dmr_restart_due(6900 + 60000));
 	// Open again and silent within SCT_HEALTH_STABLE_MS: the back-off goes on from where it was
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
-	sct_dmr_poll(6400);
-	sct_dmr_poll(6600);
-	sct_dmr_poll(6800);
 	sct_dmr_poll(7000);
+	sct_dmr_poll(7200);
+	sct_dmr_poll(7400);
+	sct_dmr_poll(7600);
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 2 && !sct_dmr_restart_due(7000));
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 3 && !sct_dmr_restart_due(7600));
 	m->pcm_stop();
 
 	// A start long after the last poll: the stall time counts from the first poll after the start
