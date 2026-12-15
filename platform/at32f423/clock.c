@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT32F423 system clock: the 48 MHz HICK through the PLL (AT32F423 reference manual, CRM and PWC chapters). MS 1,
-// NS 96, FR /16 and the PLL's /2 output make 144 MHz. AHB and APB2 stay at 144 MHz, APB1 runs at half, 72 MHz. The
-// stock firmware runs this same tree, and its FLASH->PSR write (0x154) is four wait states, the 129-150 MHz step.
+// AT32F423 system clock: the 8 MHz HICK through the PLL (AT32F423 reference manual / SDK system_at32f423.c). MS 1,
+// NS 72, FR /2 and the PLL's /2 output make 144 MHz. AHB and APB2 stay at 144 MHz, APB1 runs at half, 72 MHz. The
+// FLASH->PSR write (0x154) is four wait states, the 129-150 MHz step.
 #include "platform.h"
 #include "../cortexm/dwt_clock.h"
 
@@ -12,24 +12,6 @@ uint32_t dwt_ns_q8 = 3u;	// 8 MHz, as SystemCoreClock (dwt_clock_hz)
 #define SPINS	200000u
 #define MHZ	1000000u
 #define SYS_HZ	(144u * MHZ)
-
-// The HICK's 48 MHz output (AT32F423 reference manual, CRM chapter): hick_to_sclk_div at /16, a pulse on
-// hick_to_sclk, and hickdiv set. The pulse latches the divider setting; without it the 8 MHz output stays selected and
-// the PLL would run from the wrong reference.
-static void hick_48mhz(void)
-{
-	uint32_t m1 = CRM_MISC1;
-	uint32_t m2 = CRM_MISC2;
-	uint32_t div = (m2 >> 16) & 7u;
-
-	CRM_MISC2 = (m2 & ~(7u << 16)) | (4u << 16);	// /16 while the output changes
-	for (volatile uint32_t i = 0; i < 40u; i++) {
-	}
-	CRM_MISC1 = m1 | (1u << 14);			// hick_to_sclk
-	CRM_MISC1 = m1 | (1u << 14) | (1u << 12);	// hickdiv: 48 MHz
-	CRM_MISC1 = m1;
-	CRM_MISC2 = (CRM_MISC2 & ~(7u << 16)) | (div << 16);
-}
 
 static bool wait_set(volatile uint32_t *reg, uint32_t bit)
 {
@@ -65,9 +47,12 @@ bool at32_clock_init(const at32_clock_t *c)
 	PWC_LDOOV = (PWC_LDOOV & ~PWC_LDOOV_MASK) | 3u;
 	FLASH_PSR = 0x154u;
 
-	// 48 MHz HICK into the PLL, MS 1, NS 96, FR /16, /2: 48 x 96 / 16 / 2 = 144 MHz
-	hick_48mhz();
-	CRM_PLLCFG = CRM_PLLCFG_MS(1u) | CRM_PLLCFG_NS(96u) | CRM_PLLCFG_FR(4u);
+	// The PLL takes the HICK's 8 MHz output (the SDK system_at32f423.c tree): MS 1, NS 72,
+	// FR /2, /2 = 8 x 72 / 2 / 2 = 144 MHz. Force the 8 MHz path explicitly; the 48 MHz
+	// hickdiv/hick_to_sclk pulse sequence left the PLL reference at 8 MHz anyway.
+	CRM_MISC1 &= ~((1u << 12) | (1u << 14));
+	CRM_MISC2 &= ~(7u << 16);
+	CRM_PLLCFG = CRM_PLLCFG_MS(1u) | CRM_PLLCFG_NS(72u) | CRM_PLLCFG_FR(1u);
 	CRM_CTRL |= CRM_CTRL_PLLEN;
 	if (!wait_set(&CRM_CTRL, CRM_CTRL_PLLSTBL)) {
 		return false;
