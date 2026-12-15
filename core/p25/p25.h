@@ -190,6 +190,9 @@ typedef struct {
 	const p25_call_sink_t *sink;
 	void *ctx;
 	bool active;
+#if CONFIG_P25_TRUNK
+	bool control_only;	// pass units to the follower without opening a voice call
+#endif
 	p25_call_t call;
 	p25_call_stats_t stats;
 } p25_call_rx_t;

@@ -8990,6 +8990,20 @@ static void test_p25_trunk(void)
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.run.rx_nac=659\n") != NULL && strstr(buf, "p25.run.unit_id=4321\n") != NULL);
 
+	// A stray voice header on the control frequency, then signaling again without a terminator.
+	// No grant was followed, so it must never open the speaker or leave the radio showing a call.
+	site.on = false;
+	far_begin(TS_NAC, 1001, false, 0);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(180);
+	far_stop();
+	site.on = true;
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
+	CHECK(!hw.led[LED_GREEN] && !hw.audio && !(v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)));
+	run(600);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
+
 	// PTT on a trunked channel: refused, nothing keyed
 	int keyed = hw.tx_calls;
 	req(RREQ_PTT, 1);
@@ -9024,6 +9038,7 @@ static void test_p25_trunk(void)
 	site.grant_tg = 0;
 	run(600);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
+	CHECK(!hw.led[LED_GREEN] && !hw.audio);
 	p25VoiceGetStats(&vs);
 	radio_p25_stats(&st);
 	CHECK(vs.rx_calls == 1 && vs.rx_in > 0 && st.trunk_retunes >= 2 && st.trunk_untuned == 0 && st.tx_calls == 0);

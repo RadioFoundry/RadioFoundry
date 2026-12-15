@@ -39,6 +39,7 @@ typedef struct {
 	bool talkaround;	// status symbols say direct (P25_SS_TALKAROUND); else unknown, as to a repeater
 	const uint8_t *silence;	// a voice frame of silence (P25_IMBE_BYTES), from the vocoder
 #if CONFIG_P25_TRUNK
+	bool control_only;	// hunting or holding a control channel
 	bool trunk;		// trunking signaling is received too (a control channel, or a voice channel it granted)
 #endif
 } p25_engine_cfg_t;
