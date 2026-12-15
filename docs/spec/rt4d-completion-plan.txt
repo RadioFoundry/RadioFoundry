@@ -144,7 +144,7 @@ TASK LIST (15 work packages)
     Exit: T1 + T2 NXDN48/96 signaling and call state pass.
     Next step: include both rates in P25/NXDN test drop.
 
-08. HF6853 audio/vocoder bridge                           [ 20% ]
+08. HF6853 audio/vocoder bridge                           [ 25% ]
     Depends: 05
     Scope: exchange audio/codec data between AT32 and HF6853 over USART3
     since AT32 has no PCM link to the codec; support P25 companded 8 kSa/s
@@ -159,9 +159,11 @@ TASK LIST (15 work packages)
     Ported capture hook to V1.2.0.32 (staging hook label 0x3E9A4/compact
     0x2E9A8; cave 0xCBB00 VMA 0xDBBFC; .32 helpers); emulator emitted 81 x
     80-byte frames with identical 80-sample sine period, matching .24 (66).
-    Remaining: mu-law/A-law companding, 30 ms framing/accumulator choice, DAC
-    playback cave, P25 PCM/NXDN AMBE bridge integration/host tests, emulator
-    loopback, then bench.
+    Implemented G.711 mu-law encode in capture cave (matching usrp_ulaw_encode)
+    on both .24/.32; emulator periodic 80-sample frames decode to sine periods
+    (.24 65 frames, .32 81 frames). Remaining: 30 ms framing/accumulator
+    choice, AT32 decode/ISP, DAC playback cave, P25 PCM/NXDN AMBE bridge
+    integration/host tests, emulator loopback, then bench.
     Exit: T1 audio loopback and T2 intelligible audio at both ends.
     Next step: prototype bridge cave in emulator; start with P25 PCM path.
 
