@@ -142,7 +142,8 @@ below are for an STM32F4 radio.
 | `CONFIG_P25_PHASE2` | = P25_TRUNK | P25 Phase 2 (TDMA) voice channel receive (`docs/spec/p25-phase2.md`): the follower takes a grant on a two-slot carrier, and the receive engine on the soft modem decodes the slot's signaling and voice, which plays through the DMR vocoder. Needs P25_TRUNK and DMR |
 | `CONFIG_NXDN` | = DMR | NXDN conventional voice at 4800 and 9600 bit/s (`docs/spec/nxdn.md`): the frame codec, receive, the call layer and its engine, and the air interface under them. The radio core's NXDN mode (the VFO's mode tile, a temporary mode change, the debug link), RAM settings, the home screen; NXDN conventional channels in the codeplug (`docs/spec/nxdn-codeplug.md`); voice through the DMR side's vocoder path. Needs `DMR`. With P25 on and no lending vocoder it shares P25's engine memory |
 | `CONFIG_NXDN_SCRAMBLER` | = NXDN | 15-bit NXDN Scrambler for conventional voice calls. Needs `NXDN`. |
-| `CONFIG_AIR_RX_ADAPT` | n | the soft modem's adaptive receive options: an equalizer and a CTCSS / DCS remover that a mode's profile asks for in `rx_opts`, in memory its engine lends (`docs/spec/air-interface.md` 6.3). Off until a mode asks for them; P25 and NXDN don't. Needs P25 or NXDN (an air-framed mode) and `SUBTONE` (the standard tone and code lists) |
+| `CONFIG_YSF` | = DMR | YSF (C4FM) voice (`docs/spec/ysf.md`) in both of its submodes, DN and VW, which have no switches of their own: the frame codec, receive, the call layer and its engine, and the air interface under them. The radio core's YSF mode (the VFO's mode tile, a temporary mode change, the debug link), RAM DG-IDs, the home screen, positions in DN calls, the radio ID made from the MCU's unique ID; YSF channels in the codeplug (`docs/spec/ysf-codeplug.md`); DN's voice through the DMR side's vocoder path, VW's through the full-rate codec and voice path P25 uses too, which YSF brings where P25 is off. Needs `DMR`. Runs in P25's memory, or with no lending vocoder in a block it shares with NXDN |
+| `CONFIG_AIR_RX_ADAPT` | = YSF | the soft modem's adaptive receive options: an equalizer and a CTCSS / DCS remover that a mode's profile asks for in `rx_opts`, in memory its engine lends (`docs/spec/air-interface.md` 6.3). On with YSF, the mode that asks for them; P25 and NXDN don't. Needs P25, NXDN or YSF (an air-framed mode) and `SUBTONE` (the standard tone and code lists) |
 | `CONFIG_SFR` | = DMR (n where the modem can't) | single frequency repeater: MMDVM SFR (the hotspot, duplex with RX = TX) and Standalone SFR (the repeater and user roles of a channel, `docs/spec/sfr.md`), with the user's Dual-path RX mode and the repeater's periodic CW ID (`sfr.md` 4) |
 | `CONFIG_AM_RX` | = `CONFIG_FM` | air band AM receive: an FM channel or the VFO in 108-137 MHz is received in AM on a board with `CAP_AM_RX` and `rx_am`, transmit there refused, the board's AM squelch value, 8.33 kHz steps (`docs/spec/airband-and-broadcast.md` 3); needs FM. Off on boards whose receiver has no AM (`BOARD_UNSUPPORTED`) |
 | `CONFIG_BCAST_FM` | y | broadcast FM receive: an FM channel or the VFO in the range of a second receiver chip (`hal_bcast.h`) plays on it, transmit there refused, the FM broadcast step setting (`core/radio/radio_bcast.c`, the board's tuner glue; `docs/spec/airband-and-broadcast.md` 4). Off on boards without one |
@@ -195,8 +196,8 @@ below are for an STM32F4 radio.
 
 Derived (not set by hand): `CONFIG_DMR_DATA_CORE`, the shared packet data / CSBK code, on when any data feature is;
 `CONFIG_DMR_AIR_QUEUE`, the data service's TX queue (`docs/spec/dmr-data.md` 12.6), on with `CONFIG_DMR_IP_GATEWAY` or
-`CONFIG_ZONE_SHARE`. `CONFIG_AIR` (the air interface) is on with `CONFIG_P25` or `CONFIG_NXDN`; `CONFIG_IMBE` (the
-full-rate voice decoder) follows `CONFIG_P25` (except on a board with `BOARD_NO_PCM` and without `BOARD_MODEM_PCM`,
+`CONFIG_ZONE_SHARE`. `CONFIG_AIR` (the air interface) is on with `CONFIG_P25`, `CONFIG_NXDN` or `CONFIG_YSF`; `CONFIG_IMBE` (the
+full-rate voice codec and its voice path) follows `CONFIG_P25` or `CONFIG_YSF` (VW; except on a board with `BOARD_NO_PCM` and without `BOARD_MODEM_PCM`,
 below), `CONFIG_MBE2400` (the 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames,
 `docs/spec/mbe-2400.md`) the first mode that uses it (none yet: off in every firmware build, built by the host tests),
 `CONFIG_MBE` (the MBE core) `CONFIG_IMBE` or `CONFIG_MBE2400`, `CONFIG_SYNTH_LOCK` (the synthesizer lock watch,
@@ -204,7 +205,7 @@ below), `CONFIG_MBE2400` (the 2400 bit/s MBE voice codec, compatible with D-STAR
 line or a board's `config.mk` that sets one stops the build. `CONFIG_MBE_OPTS` (the MBE core's per-frame options,
 `docs/spec/mbe.md` 1.1) is on with `CONFIG_MBE2400`, derived in `core/config.h`. `CONFIG_ZONE_SHARE_MODES`: zone sharing
 carries channels of a kind and their systems (`docs/spec/zone-share.md` 4.2), on with `CONFIG_ZONE_SHARE` and
-`CONFIG_P25`, `CONFIG_NXDN` or `CONFIG_DMR_TRUNK`. `CONFIG_LANG_ANY`
+`CONFIG_P25`, `CONFIG_NXDN`, `CONFIG_YSF` or `CONFIG_DMR_TRUNK`. `CONFIG_LANG_ANY`
 (`core/config.h`): on when any `CONFIG_LANG_*` is, the translation lookup and the fonts' Latin-1 glyphs.
 `CONFIG_RADIO_DETOUR` (`core/config.h`): the radio core's and the settings store's part of the detour, on with
 `CONFIG_DEBUGLINK_DMRIP`.
