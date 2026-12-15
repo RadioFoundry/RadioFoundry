@@ -126,7 +126,7 @@ static bool hf_b5_stock(bool start)
 	return send_payload(0xB5u, p, sizeof(p), 40u);
 }
 
-static bool hf_init(void)
+static bool hf_init(bool mode2400)
 {
 	uint8_t v = 1u;
 	if (!send_payload(0xB0u, &v, 1u, 60u)) {
@@ -135,7 +135,7 @@ static bool hf_init(void)
 	if (!send_payload(0xB1u, b1_payload, sizeof(b1_payload), 60u)) {
 		return false;
 	}
-	if (!send_b5_opt(5u, s.mode2400 ? 1u : 0u, 0u, false)) {
+	if (!send_b5_opt(5u, mode2400 ? 1u : 0u, 0u, false)) {
 		return false;
 	}
 	return true;
@@ -200,7 +200,7 @@ static bool tx_begin(void)
 		return false;
 	}
 	// Calibration/TX init and initial FIFO fill in the radio task.
-	if (!hf_init()) {
+	if (!hf_init(s.mode2400)) {
 		return false;
 	}
 	// Fill up to the FIFO's initial capacity, then start the digital calibration transmitter.
@@ -259,7 +259,7 @@ static bool open_air(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 	rt4d_baseband_init();
 	rt4d_audio_set(true);
 	hal_delay_ms(60);	// baseband boot after PB1 release
-	if (!hf_init()) {
+	if (!hf_init(s.mode2400)) {
 		return false;
 	}
 	uint8_t rx_on[3] = { 6u, 1u, s.mode2400 ? 1u : 0u };
@@ -289,6 +289,29 @@ static void close_air(void)
 static void rx_restart(void)
 {
 	s.rx_have_next = false;
+}
+
+// Standalone calibration RX stream for VFO auto-detect (not an air session: s.open stays false, so
+// rt4d_air_service only drains baseband frames and the VFO service consumes the 5F5F symbol records).
+bool rt4d_air_calibration_start(bool mode2400)
+{
+	bool booted = rt4d_baseband_ensure_init();
+	rt4d_audio_set(true);
+	if (booted) {
+		hal_delay_ms(60);	// baseband boot after PB1 release
+	}
+	if (!hf_init(mode2400)) {
+		return false;
+	}
+	uint8_t rx_on[3] = { 6u, 1u, mode2400 ? 1u : 0u };
+	return send_b5(rx_on, 3u, 40u) && hf_be(true);
+}
+
+void rt4d_air_calibration_stop(void)
+{
+	uint8_t off[3] = { 6u, 0u, 0u };
+	(void)send_b5(off, 3u, 30u);
+	(void)hf_be(false);
 }
 
 static uint8_t tx_space(void)

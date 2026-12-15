@@ -161,6 +161,7 @@ static volatile uint8_t tap_head, tap_tail, tap_count;
 #define AUDIO_FRAMES	4u
 static uint8_t audio_frames[AUDIO_FRAMES][RT4D_AUDIO_SAMPLES];
 static volatile uint8_t audio_head, audio_tail, audio_count;
+static bool baseband_ready;
 
 void USART3_IRQHandler(void)
 {
@@ -194,6 +195,16 @@ void rt4d_baseband_init(void)
 	replies = 0u;
 	tap_head = tap_tail = tap_count = 0u;
 	audio_head = audio_tail = audio_count = 0u;
+	baseband_ready = true;
+}
+
+bool rt4d_baseband_ensure_init(void)
+{
+	if (baseband_ready) {
+		return false;
+	}
+	rt4d_baseband_init();
+	return true;
 }
 
 static bool take_frame(void)
@@ -401,6 +412,7 @@ bool rt4d_baseband_last_reply(uint8_t *cmd, const uint8_t **payload, uint16_t *l
 #else
 
 void rt4d_baseband_init(void) {}
+bool rt4d_baseband_ensure_init(void) { return false; }
 void rt4d_baseband_poll(void) {}
 void rt4d_baseband_passthrough(bool on) { (void)on; }
 bool rt4d_baseband_passthrough_active(void) { return false; }

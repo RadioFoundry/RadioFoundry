@@ -13,6 +13,7 @@
 #include "hal_radio.h"
 #include "baseband_rt4d.h"
 #include "dmr_rt4d.h"
+#include "vfo_auto.h"
 #include "rt4d_codeplug.h"
 #include "host_link.h"
 #include "config.h"
@@ -133,8 +134,177 @@ static void init(void)
 
 static bool dmr_on;
 
+// ---------------------------------------------------------------------------------------------------------------
+// VFO modulation auto-detect (Task 16a): HF6853 calibration symbol stream -> controller handoff.
+// 16a only auto-enters stock DMR; P25/NXDN remain manual channels until their voice/data path lands.
+static rt4d_vfo_dmr_hint_t vfo_dmr_hint = { .cc = 1u, .slot = 1u, .talkgroup = 9u };
+static const rt4d_vfo_auto_config_t vfo_auto_cfg = {
+	.hold_ms = RT4D_VFO_HOLD_MS_DEFAULT,
+	.dwell_ms = 1000u,
+	.rate_hz = RT4D_VFO_AUTO_RATE_DEFAULT,
+	.dmr = { .cc = 1u, .slot = 1u, .talkgroup = 9u },
+};
+static rt4d_vfo_auto_t vfo_auto;
+static bool vfo_auto_inited, vfo_auto_started, vfo_auto_paused;
+static uint32_t vfo_auto_hz;
+
+static bool vfo_start_cal_rx(void *ctx)
+{
+	(void)ctx;
+	if (rt4d_baseband_passthrough_active()) {
+		return false;
+	}
+#if CONFIG_AIR
+	return rt4d_air_calibration_start(false);
+#else
+	return false;
+#endif
+}
+
+static void vfo_stop_cal_rx(void *ctx)
+{
+	(void)ctx;
+#if CONFIG_AIR
+	rt4d_air_calibration_stop();
+#endif
+}
+
+static bool vfo_enter_dmr(uint32_t hz, const rt4d_vfo_dmr_hint_t *hint, void *ctx)
+{
+	(void)ctx;
+	uint8_t cc = hint != NULL && hint->cc != 0u ? hint->cc : vfo_dmr_hint.cc;
+	uint8_t slot = hint != NULL && hint->slot != 0u ? hint->slot : vfo_dmr_hint.slot;
+	uint16_t tg = hint != NULL && hint->talkgroup != 0u ? hint->talkgroup : vfo_dmr_hint.talkgroup;
+	if (cc > 15u) {
+		cc = 15u;
+	}
+	if (!rt4d_dmr_enter(0u, 0u)) {
+		return false;
+	}
+	rt4d_dmr_channel_t ch = {
+		.power = 0u,
+		.cc = cc,
+		.slot = (uint8_t)(slot == 2u ? 1u : 0u),
+		.tx_hz = hz,
+		.rx_hz = hz,
+		.bw = 1u,
+		.has_offset = false,
+		.offset_hz = 0u,
+		.flag17 = 0u,
+		.tg_low = (uint8_t)tg,
+	};
+	if (!rt4d_dmr_apply_channel(&ch)) {
+		(void)rt4d_dmr_leave();
+		return false;
+	}
+	dmr_on = true;
+	rt4d_audio_set(true);
+	return true;
+}
+
+static void vfo_leave_dmr(void *ctx)
+{
+	(void)ctx;
+	if (dmr_on) {
+		(void)rt4d_dmr_leave();
+		dmr_on = false;
+	}
+}
+
+static bool vfo_enter_p25(uint32_t hz, uint32_t rate_hz, void *ctx)
+{
+	(void)hz;
+	(void)rate_hz;
+	(void)ctx;
+	return false;	// Task 16b: auto-start the P25 air engine when its voice path lands
+}
+
+static bool vfo_enter_nxdn(uint32_t hz, uint32_t rate_hz, void *ctx)
+{
+	(void)hz;
+	(void)rate_hz;
+	(void)ctx;
+	return false;	// Task 16b: auto-start the NXDN air engine when its voice path lands
+}
+
+static void vfo_leave_digital(void *ctx)
+{
+	(void)ctx;
+}
+
+static void vfo_fm_listen(bool on, void *ctx)
+{
+	(void)ctx;
+	if (on) {
+		rt4d_rx_audio();
+	} else {
+		rt4d_audio_set(true);
+	}
+}
+
+static const rt4d_vfo_auto_ops_t vfo_auto_ops = {
+	.start_cal_rx = vfo_start_cal_rx,
+	.stop_cal_rx = vfo_stop_cal_rx,
+	.enter_dmr = vfo_enter_dmr,
+	.leave_dmr = vfo_leave_dmr,
+	.enter_p25 = vfo_enter_p25,
+	.enter_nxdn = vfo_enter_nxdn,
+	.leave_digital = vfo_leave_digital,
+	.fm_listen = vfo_fm_listen,
+};
+
+static bool vfo_auto_ensure_init(void)
+{
+	if (!vfo_auto_inited) {
+		vfo_auto_inited = rt4d_vfo_auto_init(&vfo_auto, &vfo_auto_ops, NULL, &vfo_auto_cfg);
+	}
+	return vfo_auto_inited;
+}
+
+static void vfo_auto_stop(bool restore_analog)
+{
+	if (vfo_auto_started) {
+		rt4d_vfo_auto_stop(&vfo_auto);
+		vfo_auto_started = false;
+		vfo_auto_paused = false;
+	}
+	if (restore_analog) {
+		rt4d_rx_audio();
+	}
+}
+
+// hal_radio_t.vfo_auto: called by the core after tune() on every VFO/channel change.
+static void vfo_auto_hook(bool on, uint32_t hz)
+{
+	if (!on) {
+		vfo_auto_stop(true);
+		return;
+	}
+	if (!vfo_auto_ensure_init()) {
+		return;
+	}
+	uint32_t now = hal_millis();
+	rt4d_vfo_auto_event_t ev;
+	if (vfo_auto_started && vfo_auto_hz == hz) {
+		// tune() ran rx() (analog AF) again; restore the route the current auto state needs.
+		if (rt4d_vfo_auto_locked(&vfo_auto)) {
+			rt4d_audio_set(true);
+		} else if (rt4d_vfo_auto_fm_fallback(&vfo_auto)) {
+			rt4d_rx_audio();
+		} else {
+			rt4d_audio_set(true);
+		}
+		return;
+	}
+	rt4d_vfo_auto_tune(&vfo_auto, hz, now, &ev);
+	vfo_auto_started = true;
+	vfo_auto_paused = false;
+	vfo_auto_hz = hz;
+}
+
 static void set_mode(radio_mode_t mode)
 {
+	vfo_auto_stop(false);
 	if (mode == RADIO_MODE_DMR) {
 		return;	// the channel hook starts the baseband with its CC/slot/TG
 	}
@@ -217,6 +387,12 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (!ready || !in_band(hz)) {
 		return false;
 	}
+	if (vfo_auto_started) {
+		rt4d_vfo_auto_stop(&vfo_auto);
+		vfo_auto_started = false;
+		vfo_auto_paused = true;
+		rt4d_rx_audio();
+	}
 	rt4d_audio_set(false);
 	bk4819_set_bandwidth(&dev, bw == RADIO_BW_25K ? BK4819_BW_25K : BK4819_BW_12K5);
 	if (tx_tone != NULL && tx_tone->type != TONE_NONE) {
@@ -257,6 +433,13 @@ static void tx_off(void)
 		hal_delay_ms(5);
 		bk4819_write(&dev, BK4819_REG_AF, 0x6140u);
 		rt4d_af_mute(false);
+		if (vfo_auto_paused && vfo_auto_ensure_init() && rx_hz != 0) {
+			rt4d_vfo_auto_event_t ev;
+			rt4d_vfo_auto_tune(&vfo_auto, rx_hz, hal_millis(), &ev);
+			vfo_auto_started = true;
+			vfo_auto_paused = false;
+			vfo_auto_hz = rx_hz;
+		}
 	}
 }
 
@@ -330,11 +513,26 @@ static uint16_t battery_mv_diag(void)
 }
 #endif
 
+static void vfo_auto_service(void)
+{
+	if (!vfo_auto_started) {
+		return;
+	}
+	uint32_t now = hal_millis();
+	uint8_t frame[RT4D_TAP_BYTES];
+	rt4d_vfo_auto_event_t ev;
+	while (rt4d_baseband_rx_pop(frame)) {
+		(void)rt4d_vfo_auto_feed(&vfo_auto, frame, (uint16_t)(RT4D_TAP_BYTES * 4u), now, &ev);
+	}
+	(void)rt4d_vfo_auto_tick(&vfo_auto, now, &ev);
+}
+
 static void status(radio_status_t *st)
 {
 #if CONFIG_AIR
 	rt4d_air_service();
 #endif
+	vfo_auto_service();
 	if (rt4d_host_enabled()) {
 		rt4d_host_poll();
 	}
@@ -369,6 +567,15 @@ static void status(radio_status_t *st)
 	st->noise = rt4d_squelch_noise(st->rssi_dbm, r65);
 	st->carrier = st->rssi_dbm > -105;
 	st->tone_ok = true;	// the sub-audio check is the core's
+	if (vfo_auto_started && rt4d_vfo_auto_locked(&vfo_auto) &&
+	    rt4d_vfo_auto_mode(&vfo_auto) == RT4D_VFO_MODE_DMR) {
+		// Stock DMR audio comes from the HF6853, not the BK4819 squelch; keep the core's speaker open.
+		if (st->rssi_dbm < -90) {
+			st->rssi_dbm = -90;
+		}
+		st->noise = 0u;
+		st->carrier = true;
+	}
 #if defined(RT4D_DIAG)
 	static uint32_t n;
 	if ((n++ % 60u) == 0) {
@@ -407,4 +614,5 @@ const hal_radio_t rt4d_radio = {
 	.tx_dtmf = tx_dtmf,
 	.tx_tail = tx_tail,
 	.dmr_channel = dmr_channel,
+	.vfo_auto = vfo_auto_hook,
 };

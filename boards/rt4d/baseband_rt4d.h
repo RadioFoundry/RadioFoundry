@@ -24,6 +24,9 @@ void rt4d_baseband_power_on(void);
 
 // Configure USART3 (PA6 RX / PA7 TX, 115200 8N1) and the receive ring. Call power_on first.
 void rt4d_baseband_init(void);
+// Same once per power-on/reset; later calls keep the running link and queues intact (VFO auto-detect tunes).
+// Returns true when this call initialized the link (caller may need the baseband boot delay).
+bool rt4d_baseband_ensure_init(void);
 
 // Raw recovery pass-through: USART6 (K1) <-> USART3 (HF6853), bytes forwarded in the interrupts, while the
 // normal 0x68 parser and poll are suspended. Entering pulses PB1 (power_on) so the BK7252 bootloader sees the

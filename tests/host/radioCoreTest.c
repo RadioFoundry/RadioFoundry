@@ -168,10 +168,13 @@ static bool r_ref_trim(int16_t ppb) { ref_trim_ppb = ppb; return true; }
 static bool (*direct_q)(void);	// hal_radio_t.dmr_direct_query: what the board asks as it keys a burst
 static void r_dmr_direct_query(bool (*q)(void)) { direct_q = q; }
 static int direct_now(void) { return direct_q != NULL ? direct_q() : -1; }	// the board's answer at a burst now
+// hal_radio_t.vfo_auto: the last auto-detect request after tune() (on: analog FM VFO)
+static struct { bool on; uint32_t hz; int calls; } vfo_auto;
+static void r_vfo_auto(bool on, uint32_t hz) { vfo_auto.on = on; vfo_auto.hz = hz; vfo_auto.calls++; }
 static hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off,
 					.status = r_status, .audio = r_audio, .tx_tone = r_tx_tone,
 					.tx_tone_key = r_tx_tone_key, .tx_dtmf = r_tx_dtmf, .ref_trim = r_ref_trim,
-					.dmr_direct_query = r_dmr_direct_query };
+					.dmr_direct_query = r_dmr_direct_query, .vfo_auto = r_vfo_auto };
 
 // (fake_radio.volume is set by test_soft_volume only)
 static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
@@ -1631,9 +1634,12 @@ static void test_vfo(void)
 {
 	setup_codeplug();
 	start();
+	int va_calls = vfo_auto.calls;
 	req(RREQ_VFO, 1);
 	CHECK(sm.view.vfo && sm.view.channel_number == 0 && strcmp(sm.view.ch.name, "VFO") == 0);
 	CHECK(sm.view.ch.rx_hz == 146520000 && hw.rx_hz == 146520000);	// from the channel
+	// hal_radio_t.vfo_auto: the FM VFO asks the board to auto-detect on the tuned frequency
+	CHECK(vfo_auto.calls > va_calls && vfo_auto.on && vfo_auto.hz == 146520000);
 	req(RREQ_VFO_STEP, 1);
 	CHECK(sm.view.ch.rx_hz == 146532500 && sm.view.ch.tx_hz == 146532500 && hw.rx_hz == 146532500);
 	req(RREQ_CH_STEP, -1);			// channel step in the VFO steps the frequency
@@ -1653,17 +1659,20 @@ static void test_vfo(void)
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BAND && hw.tx_calls == 0);
 	req(RREQ_PTT, 0);
 	req(RREQ_VFO_SET, 446000000);
+	CHECK(vfo_auto.on && vfo_auto.hz == 446000000);	// retune moves the auto-detect receiver
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX && hw.tx_hz == 446000000);
 	req(RREQ_PTT, 0);
 
 	req(RREQ_VFO, 0);			// back to the channel
 	CHECK(!sm.view.vfo && sm.view.channel_number == 1 && hw.rx_hz == 146520000);
+	CHECK(!vfo_auto.on);			// a programmed channel is not auto-detect
 	req(RREQ_VFO, 1);			// the VFO remembers its frequency
 	CHECK(sm.view.ch.rx_hz == 446000000);
 	req(RREQ_VFO, 0);
 	req(RREQ_VFO_SET, 440000000);		// typing a frequency on a channel goes to the VFO
 	CHECK(sm.view.vfo && sm.view.ch.rx_hz == 440000000);
+	CHECK(vfo_auto.on && vfo_auto.hz == 440000000);
 	req(RREQ_ZONE_POS, 1);			// picking a channel leaves it
 	CHECK(!sm.view.vfo && sm.view.channel_number == 2);
 

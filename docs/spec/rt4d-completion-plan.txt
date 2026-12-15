@@ -339,7 +339,7 @@ TASK LIST (15 work packages)
     Exit: T4 release gate passes for stated feature set.
     Next step: publish Drop 1 test tag/checklist from Tasks 01-05/11.
 
-16. VFO modulation auto-detect (REQUIRED)                 [ 50% ]
+16. VFO modulation auto-detect (REQUIRED)                 [ 65% ]
     Depends: 16a = 03, 04, 05 (early prototype, Drop 1b/2);
              16b = 06, 07, 11, 13 (after P25/NXDN voice paths)
     Priority: 16a moved ahead of the audio bridge/voice work to unblock
@@ -397,11 +397,22 @@ TASK LIST (15 work packages)
     handoff ordering, hold/activity/re-arm, FM fallback, failed handoff
     restore, P25 stream retention + sync-refreshed hold, NXDN48 2400 lock,
     manual retune reset, noise no-lock and stop.
-    Remaining: bind the controller seam to `radio_rt4d.c`/`air_rt4d.c`/HF6853
-    B5 calibration stream and core VFO state, decode DMR CC/slot/TG from air
-    for the handoff hint (or stock monitor), P25/NXDN 16b rate scanning,
-    squelch/dwell tuning, hardware validation with DM-32UV/DM-32/P25/NXDN
-    transmitters.
+    Board/core seam integrated: added optional `hal_radio_t.vfo_auto(on,hz)`
+    called from `tune()` for analog FM VFO only; RT-4D `radio_rt4d.c` binds
+    `vfo_auto` to `rt4d_air_calibration_start(false)`/stop (B5 opt 6 + BE),
+    drains `5F5F D1 06` taps into the controller, hands off to stock DMR with
+    the current VFO frequency + default CC=1/TS1/TG=9 hint, restores FM at
+    dwell fallback, forces squelch open while DMR-locked, pauses for FM PTT
+    and resumes after `tx_off`, and stops on channel/set_mode changes.
+    `rt4d_baseband_ensure_init()` keeps the USART3 link across VFO retunes.
+    `radioCoreTest` now asserts the hook is driven on VFO tune/retune and off
+    on programmed channels (7320 checks pass); board host suite passes; target
+    build 199,864 B flash / 44,360 B RAM. Feature/tester checklist recorded
+    in `docs/spec/rt4d-vfo-auto.md` for Drop 1b visibility.
+    Remaining: decode DMR CC/slot/TG from air for the handoff hint (currently
+    fixed default), UI indication while auto-locked DMR, P25/NXDN 16b
+    auto-start/rate scanning, dwell/squelch tuning, hardware validation with
+    DM-32UV/DM-32/P25/NXDN transmitters.
     Exit: T1 sync detection tests + T2/T3 VFO auto-detect captures DM-32UV
     DMR, P25 Phase 1 and NXDN48/96 transmissions without manual mode
     selection, and still falls back to FM on analog carriers.
@@ -411,7 +422,7 @@ TASK LIST (15 work packages)
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 54% (16 tasks; last updated 2026-12-15 session 3, voice overlay state machine added).
+Unweighted average of task percentages: 55% (16 tasks; last updated 2026-12-15 session 3, VFO auto board/core seam integrated).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.

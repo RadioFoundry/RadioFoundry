@@ -1126,6 +1126,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	if (!sm->view.am && !sm->view.bcast)
 		board.radio->rx(sm->view.ch.rx_hz, air ? RADIO_BW_12K5 : (radio_bw_t)sm->view.ch.bw,
 				mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone);
+	if (board.radio->vfo_auto != NULL) {
+		bool vfo_auto_on = sm->view.vfo && mode == RADIO_MODE_FM && !sm->view.am &&
+				   !sm->view.bcast && !sm->hotspot && !sm->ptt;
+		board.radio->vfo_auto(vfo_auto_on, sm->view.ch.rx_hz);
+	}
 	if (mode == RADIO_MODE_DMR) {
 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
 	}

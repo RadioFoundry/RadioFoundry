@@ -168,6 +168,11 @@ typedef struct {
 	// uses the core's burst modem (board.dmr) instead.
 	void (*dmr_channel)(uint32_t rx_hz, uint32_t tx_hz, uint8_t cc, uint8_t slot, uint16_t talkgroup,
 			    bool high_power);
+	// Optional (VFO modulation auto-detect): called after tune() sets the receiver up. on is true in the analog
+	// FM VFO (not AM, broadcast FM or hotspot): the board may listen for digital syncs (DMR/P25/NXDN) and hand
+	// off receive automatically; false asks it to leave auto-detect and restore the normal analog path. The board
+	// still owns the actual RF/audio switches and returns to FM on its own dwell/re-arm.
+	void (*vfo_auto)(bool on, uint32_t rx_hz);
 	// Optional: the radio core gives the board, once at start, a question to ask as it keys each DMR burst: does an SFR
 	// repeat right now (a channel's or the VFO's repeater role, or the hotspot's SFR mode)? While it does, the board may
 	// key straight from RX, keeping the synthesizer locked for the inbound slot, at the cost of a carrier error it
