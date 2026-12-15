@@ -204,6 +204,7 @@ static bool radio_op_direct(const uint8_t *p, uint16_t len)
 	case DL_OP_DMR_CONTACT:
 	case DL_OP_DMR_CALL_BACK:
 	case DL_OP_DMR_TARGET_CLEAR:
+	case DL_OP_DMR_FOCUS:		// the one-shot target, which ends with the reply window
 	case DL_OP_BEEP:		// a sound that ends by itself
 	case DL_OP_VIBRATE:
 	case DL_OP_VOLUME:		// the speaker's level, for tuning it against a microphone
@@ -219,11 +220,11 @@ static bool radio_op_direct(const uint8_t *p, uint16_t len)
 }
 
 // A chip register request the air may send: never the SoC's (its windows hold the flash controller and the reset
-// register), and on the RF chips a write only as a detour item, whose return sets the mode's registers again. A wrong
+// register) nor peek and poke (any address, the pins), and on the RF chips a write only as a detour item, whose return sets the mode's registers again. A wrong
 // write outside a detour could leave the radio deaf to the link until someone restarts it by hand
 static bool chip_reg_air(const uint8_t *p, uint16_t len, bool detour)
 {
-	return len >= 1 && p[0] != DL_CHIP_SOC && (len == 3 || (detour && len == 7));
+	return len >= 1 && p[0] != DL_CHIP_SOC && p[0] != DL_CHIP_MEM && (len == 3 || (detour && len == 7));
 }
 
 // AUDIO_PROBE: its status and the audio path's level registers (a write as a detour item, as chip_reg_air). Not the

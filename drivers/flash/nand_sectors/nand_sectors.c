@@ -38,7 +38,7 @@
 #define F_DONE		0x10u	// the mount has scanned it
 #define F_FOREIGN	0x20u	// holds data the layer didn't write: never touched
 
-#define CHUNK		128u
+#define CHUNK		NAND_SECTORS_CHUNK
 #define ATTEMPTS	3u
 // Static wear leveling: after this many blocks opened, the block holding the oldest data is emptied into the stream,
 // so blocks full of data that never changes (a codeplug) take their turn too. Costs at most one block's copy per
@@ -62,7 +62,7 @@ static const uint32_t crc_nibble[16] = {
 	0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu, 0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu,
 };
 
-static uint32_t crc_raw(uint32_t crc, const void *buf, uint32_t len)
+uint32_t nand_sectors_crc(uint32_t crc, const void *buf, uint32_t len)
 {
 	const uint8_t *p = buf;
 	while (len-- > 0) {
@@ -73,13 +73,13 @@ static uint32_t crc_raw(uint32_t crc, const void *buf, uint32_t len)
 	return crc;
 }
 
-static uint32_t crc_ff(uint32_t crc, uint32_t len)
+uint32_t nand_sectors_crc_ff(uint32_t crc, uint32_t len)
 {
 	static const uint8_t ff[16] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
 					0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 	while (len > 0) {
 		uint32_t n = len < sizeof(ff) ? len : sizeof(ff);
-		crc = crc_raw(crc, ff, n);
+		crc = nand_sectors_crc(crc, ff, n);
 		len -= n;
 	}
 	return crc;
@@ -102,7 +102,7 @@ static uint32_t meta_crc(const uint8_t *b)
 {
 	uint8_t magic[4];
 	put32(magic, META_MAGIC);
-	return ~crc_raw(crc_raw(~0u, magic, 4), b, 12);
+	return ~nand_sectors_crc(nand_sectors_crc(~0u, magic, 4), b, 12);
 }
 
 static void meta_encode(const meta_t *m, uint8_t b[META_LEN])
@@ -165,13 +165,13 @@ static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
 // CRC-32 of a page's data as the chip reads it now
 static bool page_crc(nand_sectors_t *ns, uint32_t page, uint32_t *out)
 {
-	uint8_t c[CHUNK];
+	uint8_t *c = ns->chunk;
 	uint32_t crc = ~0u;
 	for (uint32_t col = 0; col < P; col += CHUNK) {
 		if (!ns->dev->read(ns->dev->ctx, page, (uint16_t)col, c, CHUNK)) {
 			return false;
 		}
-		crc = crc_raw(crc, c, CHUNK);
+		crc = nand_sectors_crc(crc, c, CHUNK);
 	}
 	*out = ~crc;
 	return true;
@@ -237,8 +237,10 @@ static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
 	if (st == META_VALID) {
 		return PAGE_OURS;
 	}
-	// The whole page, data and spare area, must be erased to count as blank
-	uint8_t c[CHUNK];
+	// The whole page, data and spare area, must be erased to count as blank, but for the device's factory mark
+	const uint8_t *mark = ns->dev->factory_mark;
+	uint32_t mark_len = mark != NULL ? ns->dev->factory_mark_len : 0u;
+	uint8_t *c = ns->chunk;
 	uint32_t end = P + ns->dev->spare_size;
 	for (uint32_t col = 0; col < end; col += CHUNK) {
 		uint32_t n = end - col < CHUNK ? end - col : CHUNK;
@@ -246,7 +248,8 @@ static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
 			return PAGE_UNREADABLE;
 		}
 		for (uint32_t i = 0; i < n; i++) {
-			if (c[i] != 0xFFu) {
+			uint32_t at = col + i;
+			if (c[i] != 0xFFu && !(at < mark_len && c[i] == mark[at])) {
 				return PAGE_OTHER;
 			}
 		}
@@ -790,7 +793,7 @@ static bool half_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, ui
 		*crc_out = m.dcrc;
 		return true;
 	}
-	uint8_t c[CHUNK];
+	uint8_t *c = ns->chunk;
 	uint32_t crc = ~0u;
 	for (uint32_t col = 0; col < P; col += CHUNK) {
 		if (is_data(e)) {
@@ -812,7 +815,7 @@ static bool half_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, ui
 			*changed = *changed || o != w;
 			c[i - col] = w;
 		}
-		crc = crc_raw(crc, c, CHUNK);
+		crc = nand_sectors_crc(crc, c, CHUNK);
 	}
 	*crc_out = ~crc;
 	return true;
@@ -913,7 +916,7 @@ static bool put_erased(nand_sectors_t *ns, uint16_t s, bool may_collect)
 			return false;
 		}
 		uint32_t dst = ns->open * ppb(ns) + ns->next;
-		meta_t m = { .seq = ns->seq++, .sector = s, .half = 0, .kind = KIND_ERASED, .dcrc = ~crc_ff(~0u, P) };
+		meta_t m = { .seq = ns->seq++, .sector = s, .half = 0, .kind = KIND_ERASED, .dcrc = ~nand_sectors_crc_ff(~0u, P) };
 		nand_result_t r = put_page(ns, dst, NAND_SECTORS_NO_PAGE, NULL, &m);
 		if (r == NAND_OK) {
 			ns->next++;

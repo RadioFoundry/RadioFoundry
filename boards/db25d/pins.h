@@ -5,7 +5,8 @@
 #define DB25D_PINS_H
 
 #define PIN_MIC_RXD		0x09	// UART1 RXD; the mic's PTT pulls it low
-#define PIN_SPK_MIC		0x0F	// mic speaker, low = on. Also must stay high for the LCD backlight (hardware-db25d.md 3)
+#define PIN_SPK_MIC		0x0F	// hand mic speaker, low = on, with PIN_SPK_BODY low too (hardware-db25d.md 3.3). Also
+					// PWM0's pad: io_init gives it to the GPIO (board.c DIPLEX0_SPK_MIC_GPIO)
 #define PIN_NAND_CS		0x12	// SPI NAND chip select, low = selected
 #define PIN_BCAST_AUDIO		0x13	// FM broadcast audio enable
 #define PIN_RX_SUPPLY		0x17	// high in RX, low in TX
@@ -35,6 +36,7 @@
 #define GPS_POWER_ON_LEVEL	true
 #define PIN_RF_DATA		0x38	// BK4819 serial data, bidirectional
 #define PIN_RF_SEN_MAIN		0x39	// main BK4819 enable, low = selected
+#define PIN_RF_SQ		0x3A	// PTB26, from the main chip's GPIO6; FD6818: its squelch, high = open
 #define PIN_RF_CSS		0x3B	// PTB27, from the main chip's GPIO0; FD6818: the sub-audio compare result, high = heard
 
 #define PIN_LCD_RESET		0x42	// low = reset

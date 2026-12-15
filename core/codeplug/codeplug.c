@@ -574,6 +574,7 @@ codeplug_source_t codeplug_init(void)
 
 codeplug_source_t codeplug_reload(void)
 {
+	storage_sync();		// every write session ends here: what it left pending in the flash is finished first
 	storage_lock();
 	codeplug_source_t s = index_all();
 	serial++;
@@ -661,27 +662,47 @@ static bool builtin_channel(uint16_t number, channel_t *out)
 	return true;
 }
 
-// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x). A radio with fewer levels gets the scale spread over
-// them, so a 2-level radio runs Min and Low at its low level and Mid and above at its high one. Radios with 9 or more
-// levels read it as level n - 1, clamped to the top level
-static uint8_t power_from_byte(uint8_t n)
+// The power byte is qdmr's 10-step scale (1 min ... 10 max, 7.x). A radio with fewer than POWER_DIRECT_MIN levels gets
+// the scale spread over them, so a 2-level radio runs Min and Low at its low level and Mid and above at its high one.
+// Radios with more read one byte per level, the top level at 9 (High) and down from there: byte n is level
+// n - 1 - (9 - count), clamped to the levels. A level dropped at the bottom or added at the top then keeps what the
+// channels the radio saved transmit, as spreading would not
+#define POWER_DIRECT_MIN	7u
+
+static uint8_t power_spread(uint8_t count, uint8_t n)
 {
-	uint8_t count = board.power_count;
 	uint8_t step = (uint8_t)(n - 1u);
-	if (count == 0 || count >= 9u) {
-		return count != 0 && step >= count ? (uint8_t)(count - 1u) : step;
-	}
 	if (step > 9u) {
 		step = 9u;
 	}
 	return (uint8_t)((step * (count - 1u) + 4u) / 9u);
 }
 
+static uint8_t power_direct(uint8_t count, uint8_t n)
+{
+	uint8_t skip = count < 9u ? (uint8_t)(9u - count) : 0u;
+	uint8_t step = (uint8_t)(n - 1u);
+	step = step > skip ? (uint8_t)(step - skip) : 0u;
+	return step >= count ? (uint8_t)(count - 1u) : step;
+}
+
+static uint8_t power_from_byte(uint8_t n)
+{
+	uint8_t count = board.power_count;
+	if (count == 0) {
+		return (uint8_t)(n - 1u);
+	}
+	return count >= POWER_DIRECT_MIN ? power_direct(count, n) : power_spread(count, n);
+}
+
 static uint8_t power_to_byte(uint8_t level)
 {
 	uint8_t count = board.power_count;
-	if (count < 2u || count >= 9u) {
+	if (count < 2u) {
 		return (uint8_t)(level + 1u);
+	}
+	if (count >= POWER_DIRECT_MIN) {
+		return (uint8_t)(level + 1u + (count < 9u ? 9u - count : 0u));
 	}
 	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
 }
@@ -1111,6 +1132,72 @@ bool codeplug_set_channel(uint16_t number, const channel_t *ch)
 	return ok && codeplug_tag_after_write(number, ch, action, &tag);
 }
 
+// The power byte as firmware read it before POWER_DIRECT_MIN: spread under 9 levels, one byte per level from 9
+static uint8_t power_from_byte_legacy(uint8_t count, uint8_t n)
+{
+	return count >= 9u ? power_direct(count, n) : power_spread(count, n);
+}
+
+codeplug_migrate_t codeplug_power_migrate(uint8_t saved_levels)
+{
+	uint8_t old = board.power_legacy_count;
+	if (board.power_legacy == NULL || old == 0 || board.power_count == 0 || old == board.power_count ||
+	    (saved_levels != old && saved_levels != 0u)) {
+		return CODEPLUG_MIGRATE_NONE;
+	}
+	storage_lock();
+	uint8_t *buf = storage_buffer_acquire();
+	bool ok = buf != NULL;
+	bool changed = false;
+	uint32_t base = 0;
+	bool loaded = false, patched = false;
+	// Each sector read once and written once with all its channels: a journaled write per channel would cost two erases
+	for (uint16_t n = 1; ok && source == CODEPLUG_OPENFW && n <= channel_max; n++) {
+		if (!is_used(n)) {
+			continue;
+		}
+		uint32_t addr = channel_addr(n) + CH_POWER;
+		uint32_t sec = addr & ~(uint32_t)(STORAGE_SECTOR - 1u);
+		if (!loaded || sec != base) {
+			if (patched) {
+				ok = storage_sector_write(base, buf);
+				changed = changed || ok;
+				patched = false;
+			}
+			base = sec;
+			loaded = true;
+			ok = ok && flash_read(base, buf, STORAGE_SECTOR);
+			if (!ok) {
+				break;
+			}
+		}
+		uint8_t b = buf[addr - base];
+		if (b == 0) {
+			continue;
+		}
+		uint8_t level = board.power_legacy[power_from_byte_legacy(old, b)];
+		if (level >= board.power_count) {
+			level = (uint8_t)(board.power_count - 1u);
+		}
+		if (power_from_byte(b) != level) {
+			buf[addr - base] = power_to_byte(level);
+			patched = true;
+		}
+	}
+	if (ok && patched) {
+		ok = storage_sector_write(base, buf);
+		changed = changed || ok;
+	}
+	if (buf != NULL) {
+		storage_buffer_release();
+	}
+	if (changed) {
+		serial++;
+	}
+	storage_unlock();
+	return ok ? CODEPLUG_MIGRATE_DONE : CODEPLUG_MIGRATE_FAILED;
+}
+
 bool codeplug_base_copy(uint16_t from, uint16_t to)
 {
 	uint8_t r[CH_SIZE];
@@ -1386,6 +1473,9 @@ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
 	copy_name(out->comment, &b[0x1F], CODEPLUG_APRS_COMMENT);
 	uint8_t amb = magic == APRS_MAGIC ? (uint8_t)(b[0x3D] >> 5) : (uint8_t)((b[0x3D] >> 4) & 7u);
 	out->ambiguity = amb <= 4 ? amb : 4;
+	if (!freq(&b[0x37], &out->tx_hz)) {
+		out->tx_hz = 0;
+	}
 	return true;
 }
 
@@ -1408,7 +1498,8 @@ static void put_aprs_path(uint8_t *p, const char *text)
 	}
 }
 
-bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
+// Rewrite len bytes at off of configuration n's record, after checking it holds a configuration
+static bool aprs_patch(uint8_t n, uint8_t off, const uint8_t *bytes, uint8_t len)
 {
 	uint8_t b[APRS_SIZE];
 	if (n < 1 || n > CODEPLUG_APRS_CONFIGS) {
@@ -1418,12 +1509,8 @@ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
 	storage_lock();
 	bool ok = source == CODEPLUG_OPENFW && flash_read(addr, b, sizeof(b));
 	uint16_t magic = le16(&b[0x3E]);
-	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u);
-	if (ok) {
-		put_aprs_path(&b[0x0F], path1);
-		put_aprs_path(&b[0x16], path2);
-		ok = flash_write(addr + 0x0Fu, &b[0x0F], 14);
-	}
+	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u) &&
+	     flash_write(addr + off, bytes, len);
 	if (ok) {
 		serial++;
 	}
@@ -1431,26 +1518,24 @@ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
 	return ok;
 }
 
+bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
+{
+	uint8_t p[14];
+	put_aprs_path(&p[0], path1);
+	put_aprs_path(&p[7], path2);
+	return aprs_patch(n, 0x0Fu, p, sizeof(p));
+}
+
 bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
 {
-	uint8_t b[APRS_SIZE];
-	if (n < 1 || n > CODEPLUG_APRS_CONFIGS || ssid > 15) {
-		return false;
-	}
-	uint32_t addr = APRS_BASE + (uint32_t)(n - 1u) * APRS_SIZE;
-	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && flash_read(addr, b, sizeof(b));
-	uint16_t magic = le16(&b[0x3E]);
-	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u);
-	if (ok) {
-		b[0x08] = ssid;
-		ok = flash_write(addr + 0x08u, &b[0x08], 1);
-	}
-	if (ok) {
-		serial++;
-	}
-	storage_unlock();
-	return ok;
+	return ssid <= 15 && aprs_patch(n, 0x08u, &ssid, 1);
+}
+
+bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
+{
+	uint8_t f[4];
+	put_freq(f, hz);
+	return aprs_patch(n, 0x37u, f, sizeof(f));
 }
 #endif
 
@@ -1553,11 +1638,19 @@ static bool contact_decode(const uint8_t *r, contact_t *out)
 	return true;
 }
 
+// The contacts are read on the built-in set too: the first contact saved from the keypad (a new or a sanitized radio)
+// needs its free slot and duplicate check, and a contact the CPS stored beside no channels is still there. Not
+// another firmware's: codeplug_start_new clears them before the first edit
+static bool contacts_shown(void)
+{
+	return source == CODEPLUG_OPENFW || (source == CODEPLUG_BUILTIN && !codeplug_foreign());
+}
+
 bool codeplug_contact(uint16_t index, contact_t *out)
 {
 	uint8_t r[CONTACT_SIZE];
 	storage_lock();
-	bool ok = source == CODEPLUG_OPENFW && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
+	bool ok = contacts_shown() && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
 		  flash_read(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
 	storage_unlock();
 	return ok && contact_decode(r, out);
@@ -1566,7 +1659,13 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 
 bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 {
-	if (source != CODEPLUG_OPENFW) {
+	if (source == CODEPLUG_BUILTIN && codeplug_foreign()) {
+		// Another firmware's contacts: none shown, every slot free (the first edit clears them)
+		for (uint16_t index = 1; index <= CODEPLUG_CONTACTS_MAX && fn(index, NULL, ctx); index++) {
+		}
+		return true;
+	}
+	if (!contacts_shown()) {
 		return false;
 	}
 	contact_t c;
@@ -1733,6 +1832,13 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 	return codeplug_contact_find_index(id, group, out) != 0;
 }
 
+// A stored hang time in ms. A byte above 131 is more than the field holds: the longest time, not what is left of it
+static uint16_t hang_ms(uint8_t v)
+{
+	uint32_t ms = v * GEN_HANG_UNIT_MS;
+	return (uint16_t)(ms > UINT16_MAX ? UINT16_MAX : ms);
+}
+
 bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 {
 	uint8_t g[0x1A];
@@ -1751,10 +1857,10 @@ bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 	}
 	out->radio_name[n] = '\0';
 	if (g[GEN_GROUP_HANG] != 0xFF) {
-		out->group_hang_ms = (uint16_t)(g[GEN_GROUP_HANG] * GEN_HANG_UNIT_MS);
+		out->group_hang_ms = hang_ms(g[GEN_GROUP_HANG]);
 	}
 	if (g[GEN_PRIV_HANG] != 0xFF) {
-		out->private_hang_ms = (uint16_t)(g[GEN_PRIV_HANG] * GEN_HANG_UNIT_MS);
+		out->private_hang_ms = hang_ms(g[GEN_PRIV_HANG]);
 	}
 	return true;
 }

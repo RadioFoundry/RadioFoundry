@@ -27,17 +27,41 @@ registry: $(REGISTRY_JSON)
 # the rule above is the first in the file: plain make still means all
 .DEFAULT_GOAL := all
 
+# The standalone /ws demo page carries a copy of the radio page's screen and audio decoders; this brings the copy up
+# to date (site/tests/wsdemo.test.mjs fails until it is)
+ws-demo:
+	python3 -I tools/sync_ws_demo.py
+.PHONY: ws-demo
+
 # No default radio: an image for the wrong one is easy to miss. Without BOARD, only the host tests run; anything else
 # lists the boards
 ifeq ($(BOARD),)
 test: $(REGISTRY_JSON)
 	$(MAKE) -C tests/host
 .PHONY: test
-ifneq ($(filter-out test registry,$(or $(MAKECMDGOALS),all)),)
+ifneq ($(filter-out test registry ws-demo,$(or $(MAKECMDGOALS),all)),)
 $(error say which radio: make BOARD=<board>, one of: $(sort $(patsubst boards/%/board.mk,%,$(wildcard boards/*/board.mk))))
 endif
 else
 include boards/$(BOARD)/board.mk
+# Board values, not feature switches (docs/build-config.md, Board build variables): board.mk sets them where the radio
+# differs, the command line overrides. The display's safe area in pixels, the edges the bezel or lens hides
+# (DISPLAY_INSET sets all four)
+DISPLAY_INSET ?= 0
+DISPLAY_INSET_TOP ?= $(DISPLAY_INSET)
+DISPLAY_INSET_BOTTOM ?= $(DISPLAY_INSET)
+DISPLAY_INSET_LEFT ?= $(DISPLAY_INSET)
+DISPLAY_INSET_RIGHT ?= $(DISPLAY_INSET)
+# The DMR data service's air queue in octets (docs/spec/dmr-data.md 12.6.1): queued packets take their own length plus
+# a 36-octet header. 2048 holds two longest packets (612) with room to spare, a zone's four fragments, or about
+# thirteen 120-octet datagrams
+DMR_AIR_QUEUE_BYTES ?= 2048
+# The gap the data service keeps after our own data transmission before it keys up for another, in ms (0: none;
+# docs/spec/dmr-data.md 12.6). A workaround: receivers lost a packet that came in a new transmission right after
+# ours ended, cause not yet known; packets to the same destination go in one transmission instead, with no gap
+DMR_DATA_TX_GUARD_MS ?= 250
+BOARD_VALUE_DEFS := $(foreach v,DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT \
+	DMR_AIR_QUEUE_BYTES DMR_DATA_TX_GUARD_MS,-D$(v)=$(strip $($(v))))
 # A release variant (config/variants/<name>.mk): a preset that turns features off. Read before the board's defaults,
 # so it wins over them and the command line wins over it. Empty: the full default build (docs/build-config.md)
 VARIANT ?=
@@ -50,6 +74,11 @@ endif
 -include boards/$(BOARD)/config.mk
 # The platform's defaults, after the board's: ?= keeps the first value, so the board's wins
 -include platform/$(PLATFORM)/config.mk
+# The board values' old switch-style names (CONFIG_DISPLAY_INSET_LEFT ...): a board, variant or command line that still
+# sets one stops the build, which would otherwise take the default without a word
+$(foreach v,DISPLAY_INSET DISPLAY_INSET_TOP DISPLAY_INSET_BOTTOM DISPLAY_INSET_LEFT DISPLAY_INSET_RIGHT DMR_AIR_QUEUE_BYTES \
+	DMR_DATA_TX_GUARD_MS,$(if $(filter-out undefined,$(origin CONFIG_$(v))),$(error CONFIG_$(v) is a board value now: \
+	$(v) in board.mk or on the command line (docs/build-config.md))))
 # What the board or platform lists as unsupported or not written is off by default: the list is enough, no
 # CONFIG_X ?= n beside it (docs/build-config.md). A command-line CONFIG_X=y still builds it
 $(foreach f,$(sort $(BOARD_UNSUPPORTED) $(BOARD_NOT_WRITTEN)),$(eval CONFIG_$(f) ?= n))
@@ -73,6 +102,14 @@ MCU_DEFS += $(OPTION_DEFS)
 # Hardware options (hal/hal_hwopt.h): a board that has some says BOARD_HWOPTS := y in its board.mk. The others build
 # none of the code that lists, asks for and stores them
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
+# Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
+# (BOARD_NO_PCM in its config.mk). The others build none of the code for it
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK
+MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
+# APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
+# AUDIO_TAP_FM_RX) says BOARD_APRS_TAP := y in its board.mk. The others receive through board.afsk and build no stream
+# for APRS (its buffers cost about 6.5 KB of RAM)
+MCU_DEFS += -DRFOUNDRY_APRS_TAP=$(if $(filter y,$(BOARD_APRS_TAP)),1,0)
 # The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
 # (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
 APRS_TOCALL_ID := $(shell sed -n "s/^aprs_tocall[ 	]*=[ 	]*[\"']\([^\"']*\)[\"'].*/\1/p" boards/$(BOARD)/board.toml 2>/dev/null)
@@ -80,11 +117,18 @@ ifeq ($(filter $(APRS_TOCALL_ID),1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O
 $(error boards/$(BOARD)/board.toml: aprs_tocall "$(APRS_TOCALL_ID)" is not one character 1-9 or A-Z (docs/dev/board-registry.md))
 endif
 MCU_DEFS += -DAPRS_TOCALL_ID='"$(APRS_TOCALL_ID)"'
+# The fastest APRS receive audio the board gives (board.afsk rx_rate_hz; the audio mux's copy is 8 kHz): sizes the
+# demodulator's bit of input (core/aprs/afsk.h). A board with a faster receive path sets it in its board.mk
+AFSK_RATE_MAX ?= 9600
+MCU_DEFS += -DAFSK_RATE_MAX=$(AFSK_RATE_MAX)u
 
 BUILD := build/$(BOARD)$(if $(VARIANT),-$(VARIANT))$(OPTION_SUFFIX)
 TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
 
-CORE_DIRS := core/app core/radio core/ui core/input core/codeplug core/settings core/storage
+# The radio core every radio runs. A board that runs none of it (a receiver-only second SoC with its own start-up in
+# its board directory, boards/gd88b) sets CORE_BASE_DIRS empty in its board.mk
+CORE_BASE_DIRS ?= core/app core/radio core/ui core/input core/codeplug core/settings core/storage
+CORE_DIRS := $(CORE_BASE_DIRS)
 ifeq ($(CONFIG_DMR),y)
 CORE_DIRS += core/dmr/call core/dmr/ambe core/dmr/fec
 endif
@@ -122,8 +166,14 @@ endif
 ifeq ($(CONFIG_NXDN),y)
 CORE_DIRS += core/nxdn
 endif
+ifeq ($(CONFIG_YSF),y)
+CORE_DIRS += core/ysf
+endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
+endif
+ifeq ($(CONFIG_IMBE),y)
+CORE_DIRS += core/imbe
 endif
 ifeq ($(CONFIG_POSITION),y)
 CORE_DIRS += core/position
@@ -137,12 +187,18 @@ endif
 ifeq ($(CONFIG_CRASH_LOG),y)
 CORE_DIRS += core/crash
 endif
+# Core directories only some boards use (BOARD_CORE_DIRS in their board.mk: core/rx2 on a radio with two SoCs)
+CORE_DIRS += $(BOARD_CORE_DIRS)
 ifeq ($(CONFIG_SUPPORT_INFO),y)
 CORE_DIRS += core/support
 endif
 # The storage layer over SPI NAND, for the boards that list it (BOARD_NAND_DIRS in their board.mk)
 ifeq ($(CONFIG_NAND_STORAGE),y)
 BOARD_DIRS += $(BOARD_NAND_DIRS)
+# drivers/flash/nand_store's ID database range, on the boards that build its layer
+ifneq ($(filter drivers/flash/nand_blocks,$(BOARD_NAND_DIRS)),)
+MCU_DEFS += -DNAND_STORE_BLOCKS=1
+endif
 endif
 APP_DIRS := $(CORE_DIRS) $(PLATFORM_DIRS) $(BOARD_DIRS)
 # Sorted: the link order steers LTO's code, and $(wildcard)'s order depends on the make (gotchas 13.10)
@@ -157,6 +213,18 @@ endif
 ifeq ($(CONFIG_DMR)$(CONFIG_AIR),yn)
 APP_SRC += core/fec/rx_seen.c
 endif
+# The CRC-CCITT DMR, P25, YSF and a modem driver share (TS 102 361-1 B.3.7): in every build, --gc-sections drops it
+# where nothing calls it
+ifneq ($(CONFIG_AIR),y)
+APP_SRC += core/fec/crc16.c
+endif
+# The 2400 bit/s MBE codec (core/mbe is globbed with the MBE core) only with its own switch; its frame's Golay code
+# from core/fec, which is globbed with the air interface only
+ifneq ($(CONFIG_MBE2400),y)
+APP_SRC := $(filter-out core/mbe/mbe2400%.c,$(APP_SRC))
+else ifneq ($(CONFIG_AIR),y)
+APP_SRC += core/fec/golay.c
+endif
 # The fast codeplug protocol (core/cps is globbed with CPS_OPENFW): only with its own switch
 ifneq ($(CONFIG_CPS_FAST),y)
 APP_SRC := $(filter-out core/cps/cps_fast.c core/cps/cps_lz4.c,$(APP_SRC))
@@ -169,11 +237,6 @@ endif
 # turns on the kernel's trace hooks in the platforms' FreeRTOSConfig.h
 ifneq ($(CONFIG_TASK_STACKS),y)
 APP_SRC := $(filter-out core/app/task_stack.c,$(APP_SRC))
-endif
-# The idle task's watchdog feed (core/app is always globbed): only with its switch, which also turns on the idle hook in
-# the platforms' FreeRTOSConfig.h
-ifneq ($(CONFIG_WATCHDOG),y)
-APP_SRC := $(filter-out core/app/watchdog.c,$(APP_SRC))
 endif
 # Single files of core/dmr, whose other files belong to other features
 ifeq ($(CONFIG_DMR_PRIVACY),y)
@@ -236,7 +299,7 @@ NET_SRC-$(CONFIG_NET_USRP) += core/net/net.c core/usbaudio/usrp_net.c core/usbau
 APP_SRC += $(sort $(NET_SRC-y))
 # The PCM stream shared between the radio's users, a host audio session (USRP) and APRS receive
 MUX_SRC-$(CONFIG_NET_USRP) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
-MUX_SRC-$(CONFIG_APRS_RX) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
+MUX_SRC-$(if $(filter y,$(BOARD_APRS_TAP)),$(CONFIG_APRS_RX)) += core/usbaudio/audio_mux.c core/usbaudio/pcm_slip.c
 APP_SRC += $(sort $(MUX_SRC-y))
 # Their text formatting (key=value views, JSON, protocol lines) is the debug link's dl_fmt.c, built here without it.
 # The crash log's summary line uses it too
@@ -245,8 +308,11 @@ ifneq ($(CONFIG_DEBUGLINK),y)
 APP_SRC += core/debuglink/dl_fmt.c
 endif
 endif
+# Single core files a board takes without their whole directory (BOARD_CORE_FILES in its board.mk: the debug link's
+# text, log and crash view files for a second SoC's server, which runs without the debug link)
+APP_SRC += $(sort $(filter-out $(APP_SRC),$(BOARD_CORE_FILES)))	# after every other list: none twice
 
-INCLUDES := $(call TP_INCLUDES,-Ihal -Icore -Idrivers -Iboards/$(BOARD) -Iplatform/$(PLATFORM) -I$(BUILD)/gen $(PLATFORM_INC))
+INCLUDES := $(call TP_INCLUDES,-Ihal -Icore -Idrivers -Iboards/$(BOARD) $(addprefix -I,$(BOARD_INC)) -Iplatform/$(PLATFORM) -I$(BUILD)/gen $(PLATFORM_INC))
 
 # Firmware version: the commit, with -dirty when tracked files differ from it or untracked sources sit in the built
 # directories (both end up in the image). Only the files that use RFOUNDRY_GIT or RFOUNDRY_RELEASE get it, through
@@ -299,7 +365,14 @@ RFOUNDRY_GIT_REPO := $(word 2,$(RFOUNDRY_SOURCE_INFO))
 $(if $(RFOUNDRY_GIT_SOURCE),,$(error tools/build_source.py failed (above)))
 # RFOUNDRY_BOARD_ID: the board's id (boards/<id>), for platform code that names things after the board (the HR_C7000 codec
 # host's profile ids, "<id>-<stock tag>"); core/ never uses it
-DEFS := $(MCU_DEFS) $(FEATURE_DEFS) -DRFOUNDRY_BOARD_ID=\"$(BOARD)\"
+DEFS := $(MCU_DEFS) $(FEATURE_DEFS) $(BOARD_VALUE_DEFS) -DRFOUNDRY_BOARD_ID=\"$(BOARD)\"
+# BOARD_T_NAME (board.mk): board_t .name for boards that build one board_t between them (part_of), so each reports its
+# own name over the debug link; the registry reads it from board.mk (tools/boards.py). No spaces: the flags pass through
+# shell words (make stack-check)
+ifneq ($(BOARD_T_NAME),)
+$(if $(word 2,$(BOARD_T_NAME)),$(error BOARD_T_NAME '$(BOARD_T_NAME)' has a space: the build flags can't carry it))
+DEFS += -DBOARD_T_NAME=\"$(BOARD_T_NAME)\"
+endif
 
 OPT ?= -Os
 # Every function's frame size and calls, next to each object (or each LTO partition, next to the .elf), for the stack
@@ -314,7 +387,7 @@ LDSPECS ?= --specs=nano.specs --specs=nosys.specs -Wl,--no-warn-rwx-segments
 # The image address (board.mk APP_BASE) reaches the linker scripts as __app_base, and the application's first byte, after
 # a first stage when there is one, as __app_start. A board's memory.ld INCLUDEs the platform's common.ld (-L)
 APP_START := $(APP_BASE)$(if $(BOOT_STAGE),+$(BOOT_SIZE))
-LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Wl,--defsym=__app_base=$(APP_BASE) \
+LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -Wl,--defsym=__app_base=$(APP_BASE) \
 	-Wl,--defsym=__app_start=$(APP_START) -Wl,--gc-sections -Wl,-Map=$(TARGET).map -Wl,--print-memory-usage $(LDSPECS)
 # Link time optimization: LTO=1 compiles our sources to GCC's IR and optimizes them together at the link (inlining and
 # dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A board's config.mk may default
@@ -390,7 +463,7 @@ $(shell echo '$(RFOUNDRY_PRESET) $(RFOUNDRY_OFF)' | cmp -s - $(BUILD)/build_info
 ABOUT_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -l rfoundry_about.h $(APP_SRC) 2>/dev/null))
 # A feature built from third-party code adds its own list
 ABOUT_MORE :=
-ifeq ($(CONFIG_IMBE),y)
+ifeq ($(CONFIG_MBE),y)
 ABOUT_MORE += core/mbe/THIRD_PARTY
 endif
 $(shell python3 tools/gen_about.py AUTHORS platform/$(PLATFORM)/THIRD_PARTY $(BUILD)/gen/rfoundry_about.h $(ABOUT_MORE) | grep -q changed \
@@ -402,7 +475,7 @@ ifneq ($(filter i18n-failed,$(shell python3 tools/i18n.py --keys $(BUILD)/gen ||
 $(error tools/i18n.py --keys failed (above))
 endif
 # The HTTP status server's static files (core/net/http_assets/*, tools/gen_http_assets.py): a table in the gen
-# directory, gzip compressed with CONFIG_NET_HTTP_GZIP; http.o is rebuilt when it changed
+# directory, gzip compressed; http.o is rebuilt when it changed
 ifeq ($(CONFIG_NET_HTTP),y)
 HTTP_ASSETS := $(sort $(wildcard core/net/http_assets/*))
 # With web control, its front panel page (core/net/webctl_assets) replaces the files of the same name, and the radio's
@@ -411,7 +484,7 @@ ifeq ($(CONFIG_NET_WEBCTL),y)
 WEBCTL_ASSETS := $(sort $(wildcard core/net/webctl_assets/*)) $(shell python3 tools/gen_webctl_assets.py $(BOARD) $(BUILD)/gen/webctl)
 HTTP_ASSETS := $(filter-out $(addprefix core/net/http_assets/,$(notdir $(WEBCTL_ASSETS))),$(HTTP_ASSETS)) $(WEBCTL_ASSETS)
 endif
-$(shell python3 tools/gen_http_assets.py $(if $(filter y,$(CONFIG_NET_HTTP_GZIP)),--gzip) $(BUILD)/gen/http_assets_gen.h \
+$(shell python3 tools/gen_http_assets.py $(BUILD)/gen/http_assets_gen.h \
 	$(HTTP_ASSETS) | grep -q changed && rm -f $(BUILD)/core/net/http.o)
 endif
 endif
@@ -442,7 +515,7 @@ endif
 # Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
 # unrolling and scheduling pay for their flash. LTO keeps each function's level
 OPT_HOT ?= -O2
-HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c
+HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c core/air/air_softmodem_tx.c
 $(filter $(HOT_SRC:%.c=$(BUILD)/%.o),$(APP_OBJ)): CFLAGS_APP += $(OPT_HOT)
 
 $(filter %.o,$(APP_SRC:%.c=$(BUILD)/%.o)): $(BUILD)/%.o: %.c

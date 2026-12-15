@@ -98,6 +98,7 @@ Knobs for the DMR and audio bring-up (issue 3):
 | `-DHRC5000_INT_LOG` | records the first 40 system interrupts (flags 0x82, 0x51, 0x52, 0x42, microseconds after the tick) and writes them to the log once a second (needs `MD380_I2S_PROBE`, whose task prints them) |
 | `-DHRC5000_I2S_CTL_ON=<v>` | the 0x36 value written while a PCM stream runs (default 0x00: 0x70 left the clocks stopped, [hardware-md380.md](../spec/hardware-md380.md) 4.8) |
 | `-DHRC5000_I2S_CYCLE` | each PCM stream that starts takes the next 0x36 value of 0x00, 0x10 ... 0x60, logged as `0x36 now NN` (needs `MD380_I2S_PROBE`); key the other radio once per value |
+| `-DHRC5000_DAC_GAIN_KEEP` | a received DMR call keeps the speaker DAC gain (0x37) written before it (`rfoundry_debug.py reg 1 0x37 V --page 4`, over the air too) instead of the driver's `DAC_GAIN` (neither the DMR path set-up nor the speaker route writes 0x37), to tune the decoded voice level; only the FM TX set-up still writes `DAC_GAIN`. Entering a mode (the chip's set-up burst) writes 0x00 there: write the value again after a channel or mode change |
 | `-DHRC5000_TICK_LOG` | one call's timeline: every timeslot tick with the voice port's 27 bytes, and the system interrupts, 120 entries from a call's first interrupt; two 240-byte voice RAM snapshots mid-call (needs `MD380_I2S_PROBE`) |
 | `-DMD380_VOICE_SPI_PRESCALER=<v>` | the voice port's SPI2 prescaler (default `SPI_BAUDRATEPRESCALER_32`, 1.125 MHz; 8 gave bad reads, 4.4) |
 | `-DMD380_I2S_CKPOL=1` | I2S clock polarity high (default low) |
@@ -120,7 +121,7 @@ With SNMP off by default (`boards/md380/config.mk`) all of them fit together.
 |---|---|---|
 | Backlight on | TIM8 CH1 on PC6 | `display_md380.c` backlight set-up; the LAMP pin may be plain GPIO, not PWM |
 | The Home screen, right side up, black background, red and blue right | FSMC timing, controller init, the factory panel type (hardware-md380.md 7) | Note the `display.panel_*` keys (debug link `link` section: controller, ID bytes, factory byte, type), then rebuild with `MD380_PANEL_TYPE` set to another of the st7735 driver's types, then `MD380_PANEL_MADCTL_XOR` (0x40, 0x80, 0xC0) for orientation. Unknown 2 |
-| No band of garbage at the edges | 160 x 128 window, no inset | `CONFIG_DISPLAY_INSET` in `config.mk`, the panel's row offset in `display_md380.c` |
+| No band of garbage at the edges | 160 x 128 window, no inset | `DISPLAY_INSET` in `board.mk`, the panel's row offset in `display_md380.c` |
 
 ## 3. Keys, channel switch, power, flash
 
@@ -133,7 +134,7 @@ Open Diagnostics (Menu > Settings > Diagnostics, or `rfoundry_debug.py diag`). T
 | "ch x" changes by one per detent across all 16 positions, the channel steps the right way | Settled: the Gray code table in `input_md380.c` (hardware-md380.md 9.2) |
 | PTT (and the accessory PTT) key the PTT bit | PE11 / PE12 pulls in `input_md380.c` |
 | "vol" follows the knob (two models examined: 2 to 1970, or 2 to 2019); the red LED lights on TX later | PA0 / PE1 (the sources disagree). Unknown 5 |
-| The volume bar follows the knob: step 8 near mid-rotation ("vol" about 327 there), 16 at the top, the lowest step is 1 (the bottom stop is not silent), nothing at power-up or switch-off | `volume()` in `power_md380.c` (the midpoint 327) |
+| The volume bar follows the knob: step 8 near mid-rotation ("vol" about 327 there), 16 at the top, nothing at power-up or switch-off; the bottom stop reads 0 and the speaker is silent there (the knob alone leaves faint audio) | `volume()` in `power_md380.c` (the midpoint 327) |
 | "bat raw R NNNNmV" matches a meter within 2 % | `MD380_BATT_COUNTS_X10` in `power_md380.c`. Unknown 6 |
 | Switching off with the knob: the radio dies at once | if it stays on, the switch is sensed, not direct: `switch_on()` in `power_md380.c`. Unknown 7 |
 | "flash EF4018 16384K" (W25Q128) or a 1 MB part | `flash_md380.c` accepts any JEDEC type 0x40. Unknown 8 |
@@ -173,7 +174,7 @@ With `CONFIG_SUBTONE` (on by default; sub-audio, [hardware-md380.md](../spec/har
 |---|---|
 | Receive: a generator sending 100.0 Hz CTCSS at about 15 % deviation opens a channel with that RX tone and no other (try 97.4 and 103.5); the Home screen shows "tone" | `MD380_SUBTONE_MIN_AMP` (the level on PA2: read `md380_adc_raw` of IN2 with and without the tone), the ADC rate (`md380_adc_scan_rate_hz`), whether PA2 sees the audio at all |
 | Receive: DCS 023N and 023I from a generator each open only their own channel | `MD380_SUBTONE_RX_INVERT=1` if they are swapped |
-| Transmit: CTCSS 100.0 Hz on a dummy load, an SDR or service monitor shows the tone at 0.5 to 0.75 kHz deviation (CTCSS) and the channel's DCS decodes on another radio | `MD380_SUBTONE_PERCENT` for the deviation; no tone at all: whether PC7 reaches the modulator (scope on PC7 first, 17.6 kHz PWM with a 100 Hz envelope), `MD380_SUBTONE_TX_INVERT=0` if the DCS polarity is swapped (on by default: this radio inverts) |
+| Transmit: CTCSS 100.0 Hz on a dummy load, an SDR or service monitor shows the tone at about 0.37 kHz deviation on a 12.5 kHz channel and 0.74 kHz on a 25 kHz one (CTCSS) and the channel's DCS decodes on another radio | `MD380_SUBTONE_PERCENT` for the deviation; no tone at all: whether PC7 reaches the modulator (scope on PC7 first, 17.6 kHz PWM with a 100 Hz envelope), `MD380_SUBTONE_TX_INVERT=0` if the DCS polarity is swapped (on by default: this radio inverts) |
 | Voice still clean with the tone on, and the squelch tail short | the tone level; the turn-off burst is not written |
 
 ## 7. DMR receive

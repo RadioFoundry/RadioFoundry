@@ -198,7 +198,7 @@ class SatelliteTleTest(unittest.TestCase):
         record = satellite_tle.validate_record(self.iss, now=self.now)
         profile = {"catalog_id": 25544, "rx_hz": 437800000, "tx_hz": 145990000, "tx_tone_tenths": 670}
         link = mock.Mock()
-        link.view_section.return_value = (0, 1, {"bands": "400000000-480000000"})
+        link.view_section.return_value = (0, 1, {"board.bands": "400000000-480000000"})
         calls = []
 
         def request(_link, operation, _payload=b""):
@@ -212,9 +212,9 @@ class SatelliteTleTest(unittest.TestCase):
             with self.assertRaisesRegex(satellite_tle.SatelliteTleError, "single-band radio"):
                 satellite_tle.install_records(link, [record], profiles=[profile])
         self.assertEqual(calls, [satellite_tle.OP_INFO])
-        link.view_section.assert_called_once_with("core")
+        link.view_section.assert_called_once_with("board")
 
-        link.view_section.return_value = (0, 1, {"bands": "400000000-480000000"})
+        link.view_section.return_value = (0, 1, {"board.bands": "400000000-480000000"})
         with mock.patch.object(satellite_tle, "_utc_now", return_value=self.now), \
                 mock.patch.object(satellite_tle, "_request", side_effect=request):
             with self.assertRaisesRegex(satellite_tle.SatelliteTleError, "single-band radio"):
@@ -238,6 +238,15 @@ class SatelliteTleTest(unittest.TestCase):
                                         r"above 99999 \(101101\) require satellite protocol version 8"):
                 satellite_tle.install_records(object(), [self.iss, alpha5])
         self.assertEqual(calls, [satellite_tle.OP_INFO])
+
+    def test_bands_from_core_before_view_7(self):
+        # Firmware before view version 7 reports the bands in the core section only
+        link = mock.Mock()
+        link.view_section.side_effect = lambda s: (0, 1, {"board.name": "X"} if s == "board"
+                                                   else {"bands": "136000000-174000000,400000000-480000000"})
+        profile = {"catalog_id": 25544, "rx_hz": 437800000, "tx_hz": 145990000, "tx_tone_tenths": 670}
+        satellite_tle._check_radio_profile_bands(link, [profile])
+        self.assertEqual([c.args[0] for c in link.view_section.call_args_list], ["board", "core"])
 
 
 if __name__ == "__main__":
