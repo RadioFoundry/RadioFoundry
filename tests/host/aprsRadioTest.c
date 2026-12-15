@@ -869,7 +869,7 @@ static void test_manual_and_ptt_trigger(void)
 	req(RREQ_PTT, 0);
 	run(5000);
 	CHECK(hw.starts == 2);
-#if !CONFIG_APRS_DMR
+#if !(CONFIG_APRS && CONFIG_DMR)
 	// A build without the DMR backend (this one) has one way out: "Send via: DMR" left in the settings by another
 	// build is not asked, and the beacon goes out on RF
 	c.tx_on = false;

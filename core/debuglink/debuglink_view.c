@@ -74,7 +74,11 @@ static const char *deny_key(uint8_t d)
 					     "no_dmr", "busy", "no_repeater", "rejected", "hotspot", "no_id", "inhibit",
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
-					     "data_encrypted", "modem_fault", "modem_version" };
+					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal",
+#if CONFIG_SYNTH_LOCK
+					     "unlocked",
+#endif
+	};
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -130,6 +134,9 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "split=%u\nsplit_ok=%u\n", v->split, v->split_ok);	// radio-features.md 6.3
 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
+#if CONFIG_SYNTH_LOCK
+	dl_text(t, "rx_unlocked=%u\n", v->rx_unlocked ? 1u : 0u);
+#endif
 	// The second receiver's last status (hal_rx2.h): all 0 on a radio with one receiver
 	rx2_status_t r2 = { 0 };
 	if (board.rx2 != NULL) {
@@ -403,8 +410,8 @@ static void link_section(dl_text_t *t)
 	dl_text(t, "ui.screen=%s\n", ui_screen_name());
 	ui_app_status_t u;
 	ui_get_status(&u);
-	dl_text(t, "ui.depth=%u\nui.focus=%u\nui.count=%u\nui.locked=%u\nui.unlock_key=%s\nui.gps=%u\n", (unsigned)u.depth,
-		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
+	dl_text(t, "ui.depth=%u\nui.focus=%u\nui.count=%u\nui.locked=%u\nui.unlock_key=%s\nui.ab_key=%u\nui.gps=%u\n",
+		(unsigned)u.depth, (unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, u.ab_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
 		(unsigned)u.draws, u.dual);
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\n", (unsigned)input_idle_ms(), ui_backlight());
@@ -556,6 +563,7 @@ static void storage_section(dl_text_t *t)
 		rg == STORAGE_REGION_FOREIGN ? "foreign" : (rg == STORAGE_REGION_OURS ? "ok" : "none"));
 	dl_text(t, "storage.foreign_slots=%u\nstorage.foreign_refusals=%u\nstorage.claim_pending=%u\n",
 		st.foreign_slots, (unsigned)st.foreign_refusals, st.claim_pending);
+	dl_text(t, "storage.range_foreign=%u\n", st.range_foreign);
 	dl_text(t, "codeplug.source=%s\ncodeplug.serial=%u\n", (unsigned)src < 3 ? sources[src] : "?",
 		(unsigned)codeplug_serial());
 	uint16_t ev_good, ev_bad;
@@ -641,7 +649,7 @@ static void board_section(dl_text_t *t)
 	// 7, where a radio with many bands made it outgrow a reply (truncated=1 before hs_power)
 	dl_text(t, "board.bands=");
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
+		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board_bands()[i].lo_hz, (unsigned)board_bands()[i].hi_hz);
 	}
 	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {

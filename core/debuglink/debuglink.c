@@ -17,9 +17,7 @@
 #include "debuglink/dlog.h"
 #include "hostlink/build_info.h"
 #include "hostlink/hostlink.h"
-#if CONFIG_WATCHDOG
 #include "app/watchdog.h"
-#endif
 #include "hostlink/hostlink_view.h"
 #include "stubentry/stub_entry.h"
 #if CONFIG_HOTSPOT
@@ -758,7 +756,8 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 		put32(out + 15, 2u * STORAGE_SECTOR);
 		put32(out + 19, m->calibration_addr);
 		put32(out + 23, m->calibration_size);
-		return 27;
+		out[27] = storage_range_foreign() ? 1u : 0u;	// flags; hosts that predate it read 27 bytes
+		return 28;
 	}
 	case DL_STORAGE_OP_READ: {
 		if (len != 7) {
@@ -797,7 +796,7 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 		if (!storage_claim_request()) {
 			return status_only(out, DL_ST_UNAVAILABLE);	// not foreign: nothing to claim
 		}
-		dlog("debuglink: storage region claimed, erasing");
+		dlog("debuglink: storage claimed, erasing");
 		out[0] = DL_ST_OK;
 		out[1] = DL_REBOOT_OK;
 		return 2;
@@ -809,7 +808,7 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 
 // --- dispatch ---
 
-#define LINK_WATCH	(CONFIG_WATCHDOG && CONFIG_CRASH_LOG)	// the tick that acts on it needs both
+#define LINK_WATCH	CONFIG_CRASH_LOG	// the tick that acts on it needs the crash log
 #define LINK_WATCH_MIN_S	5u	// a typo must not become a restart loop
 
 #if LINK_WATCH

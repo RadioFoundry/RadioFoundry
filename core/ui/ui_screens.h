@@ -41,7 +41,7 @@ typedef struct {
 	uint8_t name_at;	// where the station's name starts in title (0: none): a title too long breaks there
 	uint32_t until_ms;
 	uint32_t id;		// the station it is about (0 = none)
-	uint16_t msg;		// UI_BANNER_MESSAGE: the message's index in the inbox
+	uint16_t msg;		// UI_BANNER_MESSAGE: the message's inbox ID (sms_inbox_find)
 	char title[UI_BANNER_TEXT];
 	char text[UI_BANNER_TEXT];
 } ui_banner_t;
@@ -278,7 +278,6 @@ void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const cha
 void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name);
 // Volume (the VOL key, a radio without a knob): the step 0 (mute) .. RADIO_VOLUME_MAX as a bar and a number
 void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
-#if CONFIG_VOLUME_BAR
 // The knob's volume (s->volbar) over whatever screen is drawn: the label, the same bar as the volume screen and the
 // step, in the hint row's place, or the status strip's (top) on a screen that uses the bottom row for itself. With a
 // second knob's step (s->volbar_b, a radio with a knob per side, whichever knob turns) both, "Vol A"
@@ -287,7 +286,6 @@ void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
 void ui_draw_volume_bar(const ui_state_t *s, bool top);
 // Where the two bars start at the bottom: Home's dual watch lays out its last line above it while they show
 int ui_volume_bars_y(void);
-#endif
 // Diagnostics: raw key bits, encoder total, radio readings and the board's own lines
 void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8_t first_line);
 // The first board line of the page after the one starting at first_line (wraps to 0)

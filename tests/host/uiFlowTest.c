@@ -306,6 +306,7 @@ static const flow_t flows[] = {
 	{ "1 USB network: SCAN wins the strip's word", "usbnet:on", "ok 6 1", "scanning=1 shows=SCAN hides=IP", 3, false },
 	{ "1 USB network from Tools: IP", "", "ok 6 4 ok", "usbnet=1 shows=IP", 4, false },
 	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },
+	{ "2 zone list names the zone chosen", "", "ok 4 down down ok", "zone=2 toast=Zone:_Hotspots", 5, false },
 	{ "3 one-shot TG, 2nd in picker", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
 	{ "3 one-shot typed TG 3100", "", "3 1 0 0 ptt", "txid=3100 txpriv=0", 5, false },
 	{ "3 permanent TG", "", "tt down long:ok", "talk=91 writes=1", 4, true },
@@ -784,7 +785,7 @@ static const flow_t flows[] = {
 	{ "13 unlock", "long:quick", "long:quick", "locked=0", 1, false },
 	{ "14 GPS details", "", "ok 6 2", "screen=gps", 3, false },
 	{ "15 hotspot page", "", "ok 6 3", "screen=info", 4, false },
-#if CONFIG_SFR && CONFIG_VFO_DMR
+#if CONFIG_SFR && CONFIG_VFO
 	// Tools > Single-freq repeater in the VFO sets its role (docs/spec/sfr.md 4): SELECT steps Role and Inbound slot
 	{ "15 VFO SFR page", "ok 4 up ok", "ok 6 5", "screen=info focus=Role shows=Off", 3, false },
 	{ "15 VFO SFR role: User, then TS2", "ok 4 up ok ok 6 5", "ok down ok", "screen=info shows=User shows=TS2", 3,
@@ -1084,6 +1085,12 @@ static const flow_t flows[] = {
 	{ "T a known incoming caller is identified by name", "t3 dlpos:3", "t3ring:9991234",
 	  "screen=incoming-call shows=9991234 shows=Joe", 0, false },
 	{ "T Home while hunting", "t3 dlpos:3 t3state:hunt", "", "screen=home shows=Searching", 0, false },
+	{ "Home says when the radio can't tune a channel", "unlocked:on", "",
+	  "screen=home shows=Can't_tune_this_frequency", 0, false },
+	{ "PTT refused on a frequency the radio can't tune", "unlocked:on ptt", "",
+	  "shows=Can't_tune_this_frequency", 0, false },
+	{ "The warning goes once the radio tunes", "unlocked:on unlocked:off", "",
+	  "screen=home hides=Can't_tune_this_frequency", 0, false },
 	{ "T Home hearing another system says so", "t3 dlpos:3 t3state:other", "",
 	  "screen=home shows=Other_system hides=Searching", 0, false },
 	{ "T PTT refused for another system says so", "t3 dlpos:3 t3state:denyother", "",
@@ -1205,6 +1212,16 @@ static const flow_t flows[] = {
 	  "screen=message shows=Hello_APRS", 1, false },
 	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2", "ok",
 	  "screen=message shows=Newer", 1, false },
+	{ "DMR arrivals keep the open reply target",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000", "ok",
+	  "sent=1 txid=9991234 text=OK", 1, false },
+	{ "DMR arrivals keep the open delete target",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:9995678,Newer msg:9992222,Newest wait:9000",
+	  "down down down ok ok", "screen=message shows=Newest", 5, false },
+	{ "Deleting an evicted DMR message returns to Messages",
+	  "msg:9991234,Opened wait:9000 ok 2 ok msg:1,One msg:2,Two msg:3,Three msg:4,Four "
+	  "msg:5,Five msg:6,Six msg:7,Seven msg:8,Eight wait:9000",
+	  "down down down ok", "screen=messages toast=Message_deleted", 4, false },
 	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
 	{ "A not in this build", "aprs:off", "ok 6 8 2", "toast=APRS:_not aprs_auto=0", 4, false },
@@ -1324,7 +1341,7 @@ static const flow_t flows[] = {
 	{ "26 delete dual watch's B zone: B's channel is in no other zone, the watch ends", "quick 7 ctx 1 zone+",
 	  "ok 4 ctx up up ok " ZO_DELETE_KEY " down ok back wait:500", "dual=0 zone=1 writes=1 toast=Dual_watch_off", 11, true },
 #endif
-#if CONFIG_VFO_FM || CONFIG_VFO_DMR
+#if CONFIG_VFO
 	// Find's Tune VFO row (#275): the digits as VFO entry reads them, inside a band only, first after a channel number
 	{ "12 a frequency typed on Home tunes the VFO", "", "4 6 3 2 5 0 ok", "vfo=1 freq=463250000 screen=home", 7, false },
 	{ "F the Tune VFO row", "", "1 4 6 5 2", "screen=find focus=Tune_VFO_to_146.520", 5, false },
@@ -1404,6 +1421,12 @@ static const flow_t flows_mono[] = {
 	LONG_MESSAGE_FLOWS
 	{ "2 Right steps to the next zone on Home", "", "right", "zone=1 screen=home", 1, false },
 	{ "2 Left steps back a zone", "right", "left", "zone=0 screen=home", 1, false },
+	// Dual watch with an A/B key on the board (SK2): the arrows step the selected channel's zone, as on the single
+	// Home, instead of picking A or B (#1434)
+	{ "11 dual watch: Right moves A to the next zone", "quick 7 ctx 3 5 ok", "right",
+	  "dual=1 sel=A azone=1 apos=1 bzone=0 bpos=5 toast=A_zone:_Simplex", 1, false },
+	{ "11 dual watch: Left moves B to the previous zone", "quick 7 ctx 3 5 ok ctx 1", "left",
+	  "dual=1 sel=B bzone=2 bpos=1 azone=0 apos=3", 1, false },
 	// The talk line on the smallest display (#336): an icon, not "PTT->" or "Reply->", so the label keeps its room
 	{ "2 the talk line: an arrow, no PTT word", "", "", "screen=home shows=TG_3100_USA hides=PTT", 0, false },
 	{ "4 reply window: a long label is cut, not dropped", "call:3101234,201,g", "", "shows=TG_201_Main_O hides=Reply", 0, false },
@@ -1486,8 +1509,8 @@ static const flow_t flows_k[] = {
 	// The dot marks a temporary power only (RADIO_TEMP_POWER), not a level that is the channel's or the radio's own
 	{ "K a saved power has no dot", "power:3", "", "power=3 hides=\x81", 0, false },
 	{ "K a key set to power: the dot", "", "powerkey", "power=5 shows=\x81", 1, false },
-	{ "K a key set to the next zone", "", "zone+", "zone=1", 1, false },
-	{ "K a key set to the previous zone", "", "zone-", "zone=2", 1, false },
+	{ "K a key set to the next zone", "", "zone+", "zone=1 toast=Zone:_Simplex", 1, false },
+	{ "K a key set to the previous zone", "", "zone-", "zone=2 toast=Zone:_Hotspots", 1, false },
 	{ "K a key set to scan, from a menu", "ok 7", "scankey", "scanning=1", 1, false },
 	// Scan skip (KEYFN_SCAN_SKIP): "Skip channel for now" on a key, a press or a long press, only while scanning
 	{ "K a key set to scan skip, not scanning", "", "skipkey", "scanning=0 toast=Not_scanning", 1, false },
@@ -1684,6 +1707,22 @@ static const flow_t flows_lb[] = {
 	{ "B long Back on Home locks", "", "long:back", "locked=1", 1, false },
 	{ "B long Back while locked unlocks", "long:back", "long:back", "locked=0", 1, false },
 	{ "B long Back in a menu goes Home, no lock", "ok", "long:back", "screen=home locked=0", 1, false },
+};
+// A radio with no key lock (board.no_key_lock, a mobile): no hold locks and auto lock never fires. A held * is a
+// Quick press and a held # the talk target picker on a DMR channel and Context on an FM one, so a hand mic with Down
+// and Up on * and # reaches both from their holds. Settings keeps the Key lock group's number, dimmed, and OK on it
+// says why
+static const flow_t flows_nl[] = {
+	{ "N held * on Home opens Quick, no lock", "", "long:quick", "screen=quick locked=0", 1, false },
+	{ "N held * in a menu opens Quick", "ok", "long:quick", "screen=quick locked=0", 1, false },
+	{ "N held # on a DMR channel is the talk target picker", "", "long:ctx", "screen=picker locked=0", 1, false },
+	{ "N held # on an FM channel is Context", "dlmode:fm", "long:ctx", "toast=No_calls_heard_yet locked=0", 1, false },
+	{ "N auto lock never fires", "autolock:30", "wait:31000", "locked=0", 0, false },
+	{ "N Settings > Key lock is dimmed and says why", "ok 7", "9", "screen=settings toast=Not_on_this_radio", 1, false },
+	// A side key set to key lock still locks, and a held * unlocks it as the lock toast says ("hold * to unlock")
+	{ "N a side key set to key lock still locks", "", "lockkey", "locked=1", 1, false },
+	{ "N the side key unlocks", "lockkey", "lockkey", "locked=0", 1, false },
+	{ "N held * unlocks a side key's lock", "lockkey", "long:quick", "locked=0 screen=home", 1, false },
 };
 // The AnyTone keypad (board.text_star_space): * types a space, held it deletes; 0 starts at + (the signs printed on
 // the keys). The name is cleared with Back first, since * no longer deletes
@@ -2319,7 +2358,6 @@ static void dark_key_checks(void)
 // power-up, for an unchanged level, a radio without a knob or the debug link taking over. A radio that only reads the
 // knob's position ("knobpos") shows it too. EP and BVA cases, then a seeded property run: the bar shows exactly when the
 // knob's level changed in the last 3 s, at that level
-#if CONFIG_VOLUME_BAR
 static bool vol_run(const sim_geom_t *g, const char *script, const char *expect, char *err, size_t len)
 {
 	char buf[600];
@@ -2430,7 +2468,6 @@ static void volume_bar_checks(void)
 		}
 	}
 }
-#endif
 
 // A page's title is centered on every display class. Where it shares the status strip (displays under UI_TALL_PX)
 // the battery gives way to it; on tall displays the strip above the title row keeps the battery
@@ -2659,6 +2696,10 @@ int main(void)
 	for (size_t i = 0; i < sizeof flows_lb / sizeof flows_lb[0]; i++)
 		run_flow(&flows_lb[i], gf, SIM_MAP_K, "B lock on Back");
 	sim_lock_on_back(false);
+	sim_no_key_lock(true);
+	for (size_t i = 0; i < sizeof flows_nl / sizeof flows_nl[0]; i++)
+		run_flow(&flows_nl[i], gf, SIM_MAP_K, "N no key lock");
+	sim_no_key_lock(false);
 	sim_star_space(true);
 	for (size_t i = 0; i < sizeof flows_ss / sizeof flows_ss[0]; i++)
 		run_flow(&flows_ss[i], sim_geom_find("160x120i5"), SIM_MAP_K, "T AnyTone keypad");
@@ -2681,9 +2722,7 @@ int main(void)
 	fm_duplex_home_checks();
 	no_battery_checks();
 	dark_key_checks();
-#if CONFIG_VOLUME_BAR
 	volume_bar_checks();
-#endif
 	title_row_checks();
 #if CONFIG_UI_COLOR
 	night_checks();

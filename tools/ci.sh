@@ -52,7 +52,7 @@
 #        fm-minimal         FM only: no DMR, USB, VFO, diagnostics, sub-audio tones
 #        maximal            every switch on, except those the board lists as unsupported (BOARD_UNSUPPORTED: the
 #                           hardware can't), not written yet (BOARD_NOT_WRITTEN) or not needed (the board's MAXIMAL_SKIP: NET_PPP on the radios with the USB network adapter)
-#                           and the bench diagnostics (MAXIMAL_SKIP here: AUDIO_PROBE, AIR_RAW, DEBUGLINK_DMRIP), with the board's MAXIMAL_VARS
+#                           and the bench diagnostics (MAXIMAL_SKIP here: BENCH_DIAG, DEBUGLINK_DMRIP), with the board's MAXIMAL_VARS
 #                           (the DM-1701: LTO=1). A switch that needs one of those is off too (config/features.mk's
 #                           checks: all of DMR's family where DMR isn't written)
 #        <value>            each build option value but the first (board.toml [[build_options]], e.g. a band),
@@ -71,7 +71,7 @@
 # Build trees: build/ci/<board>-<config>/ (logs next to them). The exit status is 0 only when nothing failed.
 set -u
 # Switches the maximal configuration leaves off on every board: bench diagnostics, never in a release
-MAXIMAL_SKIP="AUDIO_PROBE AIR_RAW DEBUGLINK_DMRIP"
+MAXIMAL_SKIP="BENCH_DIAG DEBUGLINK_DMRIP"
 cd "$(dirname "$0")/.." || exit 2
 
 QUICK=0
@@ -160,6 +160,22 @@ if [ -n "$REG_PY" ]; then
 	else
 		cat "$OUT/registry-docs.log"
 		bad "generated docs (run tools/boards.py docs; see $OUT/registry-docs.log)"
+	fi
+	# every board's defaults resolve with DMR or FM off (unless the board requires it), as the nightly's fm-minimal and
+	# no-<F> builds turn them off: a default that needs a backend the radio lacks stops print-config, and pull requests
+	# build only one board per platform
+	cfg_bad=
+	for b in $(reg list); do
+		required=" $(make -s BOARD="$b" print-required 2>/dev/null) "
+		for f in DMR FM; do
+			case "$required" in *" $f "*) continue ;; esac
+			make -s BOARD="$b" CONFIG_$f=n print-config > /dev/null 2> "$OUT/config-$b-$f.log" || cfg_bad="$cfg_bad $b:$f=n"
+		done
+	done
+	if [ -z "$cfg_bad" ]; then
+		ok "switch defaults resolve on every board with DMR or FM off"
+	else
+		bad "switch defaults stop with:$cfg_bad (see $OUT/config-<board>-<switch>.log)"
 	fi
 fi
 fi

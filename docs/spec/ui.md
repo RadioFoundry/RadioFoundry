@@ -68,7 +68,15 @@ Hints and toasts call the QUICK and CONTEXT keys `*` and `#`. A radio without th
 (`board.quick_label`, `board.context_label`: for example a front panel's own key names), and each `*` or `#` that stands alone is
 drawn as that name ("OK Menu  P1 Quick"). When the key lock is another key's hold, `board.lock_label` names it in
 "hold *" ("hold EXIT to unlock"). With `board.lock_on_back` (a radio whose menu key's hold is held OK) long Back
-locks the keys from Home and unlocks them anywhere; elsewhere long Back still goes Home. On a radio with no digit keys
+locks the keys from Home and unlocks them anywhere; elsewhere long Back still goes Home. With `board.no_key_lock` (a
+mobile) nothing locks: no hold, no auto lock, and Settings > Key lock keeps its number but is dimmed, OK on it saying
+"Not on this radio". A held QUICK is then a QUICK press
+and a held CONTEXT off a DMR channel a CONTEXT press, so a hand mic with Down and Up on `*` and `#` reaches Quick and
+Context from their holds; on a DMR channel the hold stays the talk target picker. A side key set to key lock still
+locks, and a held QUICK unlocks it, as the lock toast says. The rule's reasoning: on a mobile the key lock is not likely to be used, so its hold may serve the Quick menu
+where that keypad has no other way to it, and a mic whose `*` and `#` are also its Up and Down has stepping as their
+primary function, so Quick and Context can only be their holds ([information-architecture.md](../ux/information-architecture.md),
+Mobiles). On a radio with no digit keys
 a hint group that starts with a digit ("0-9 find") is left out. Toasts keep their numbers.
 
 Text is shortened with a middle ellipsis only as a last resort (P5 allows it for names on Home). Before that:
@@ -517,7 +525,7 @@ position in the list is its role. Each role has a press and a long press, and ea
 | Key lock (11) | LOCK: lock, and unlock while locked (as long QUICK) | yes | yes |
 | Call back (12) | CALL_BACK: talk for now to the last call heard, its talkgroup or, for a private call, its caller (`dmr-voice.md` 2) | yes | yes |
 | Home zone (13) | HOME_ZONE: the codeplug's first zone (the CPS's zone order picks it; no setting, the settings record has no byte to spare). Leaves the VFO; "Home zone: <name>" | yes | yes |
-| Copy to VFO (14) | COPY_VFO: copy the channel in effect to the VFO and open it (`dmr-voice.md` 2.2). In the VFO: "Already in VFO". A channel the VFO can't hold gets a "VFO: ..." toast and nothing changes. Offered in builds with a VFO (`CONFIG_VFO_FM` or `CONFIG_VFO_DMR`) | yes | yes |
+| Copy to VFO (14) | COPY_VFO: copy the channel in effect to the VFO and open it (`dmr-voice.md` 2.2). In the VFO: "Already in VFO". A channel the VFO can't hold gets a "VFO: ..." toast and nothing changes. Offered in builds with a VFO (`CONFIG_VFO`) | yes | yes |
 | VFO/Channel (17) | VFO_TOGGLE: between the channel and the VFO, as a VFO / MR key does ("VFO", "Back to channels"; in dual watch, the selected side). Offered in builds with a VFO | yes | yes |
 | Tone burst (18) | TONE_BURST raw edges: FM repeater access, at least 1 s; offered with `CONFIG_FM_TX_TONES` | yes | no |
 | TG name / number (19) | TALK_LABEL: Home's talk line puts the talkgroup's name first, or back to its number first; the same as Settings > Display > Talkgroup name first, and saved. Toast "Talkgroup name first" / "Talkgroup number first". Offered in builds with DMR | yes | yes |
@@ -553,7 +561,9 @@ Monitor and Tone burst need raw edges, and Emergency the 1.5 s hold the input en
 is Emergency (a home key's long action is its home key action, so its hold would fire at the ordinary long press). None
 of the three can go on a home key (`keyassign_home_allowed`): Settings skips them and a slot holding one reads as
 Default. Settings shows Default as what the key does on Home ("Prev zone", "Next zone").
-With dual watch on, Home's arrows pick A or B (a home key left at Default still does).
+With dual watch on, Home's arrows stay the zone keys and move the selected channel to another zone when the key map
+has an A/B key (`ACT_AB`), which switches A and B; without one they pick A or B. A home key left at Default does the
+same as its arrow.
 
 Both places edit the same slots, so there is one copy:
 
@@ -627,7 +637,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
 | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
 | `CONFIG_UI_COLOR` | y (n on a board with a monochrome panel) | Settings > Display has no Theme, Highlight color or Filled status bar row and the screen keeps the dark theme's colors (about 600 B). For radios whose only screen is monochrome |
 
-Screens for features that are off (`CONFIG_DMR`, `CONFIG_HOTSPOT`, `CONFIG_VFO_FM`, `CONFIG_VFO_DMR`, `CONFIG_SCAN`, data features) are
+Screens for features that are off (`CONFIG_DMR`, `CONFIG_HOTSPOT`, `CONFIG_VFO`, `CONFIG_SCAN`, data features) are
 left out or dimmed with the feature. Some radios' default images have only a few KB free (`docs/feature-matrix.md`); the UI was about 50 KB when last measured (`gfx` + fonts about 11 KB, screens and behavior the rest). The frame buffer (40 KB by default) bounds the display: 240x320 at
 16 bpp renders only in the simulator, which overrides `GFX_FB_BYTES` and `GFX_MAX_ROWS`. Every color board builds the 16-color frame buffer instead
 (`GFX_INDEXED`, bpp 4): 37.5 KB at 240x320, 9.6 KB at 160x120 and 10 KB at 160x128, against 150, 37.5 and 40 KB at
@@ -772,7 +782,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - Switching USB to network has no confirmation (P7: reversible); the info page says what stops and how to get back.
 - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
 - Compose offers canned texts only ("OK", "On my way", "Call me", "Can't talk now"), sent in the language in use (2.5); free text is dimmed.
-- Deleting a message has no undo (`sms_inbox_delete` removes it from the RAM inbox).
+- Deleting a message has no undo. An open DMR message keeps its local inbox ID through new arrivals; display, Reply,
+  Call and Delete resolve that ID. An entry evicted from the RAM inbox has no action target; Delete treats it as
+  already gone and returns to Messages.
 - Save to channel and the permanent talk target write the codeplug as a storage job on the housekeeping task, so the
   UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
   once and the job then says "Not a stored contact: for now only".

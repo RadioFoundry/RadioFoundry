@@ -31,7 +31,7 @@
     rfoundry_debug.py crash [show|clear|test trap|test assert|test hang|test stall]
                                                 the crash log (CONFIG_CRASH_LOG): the record kept from before this
                                                 start, forget it, or crash on purpose (the radio restarts)
-    rfoundry_debug.py watchdog [show|clear-gap]      the hardware watchdog (CONFIG_WATCHDOG): timeout, feeds, longest idle gap
+    rfoundry_debug.py watchdog [show|clear-gap]      the hardware watchdog: timeout, feeds, longest idle gap
     rfoundry_debug.py watchdog test starve|spin|irq-off
                                                 stop the feeds (docs/spec/watchdog.md 5): the radio resets. starve polls
                                                 until the link goes quiet and prints how long it lasted
@@ -45,14 +45,14 @@
                                                 on the HR_C7000); with --dangerous make it an input or drive it
     rfoundry_debug.py storage info                   the settings / journal region: ours or foreign, its addresses
     rfoundry_debug.py storage dump --out DIR         the region and the calibration copy (SPI flash) to files outside git
-    rfoundry_debug.py storage claim --out DIR        dump first, then let the firmware erase a foreign region and use it
-    rfoundry_debug.py aprobe OP [ARG...]             audio probe (CONFIG_AUDIO_PROBE builds; docs/spec/hardware-dm1701.md 21.3):
+    rfoundry_debug.py storage claim --out DIR        dump, then the firmware erases a foreign region or ID range and uses it
+    rfoundry_debug.py aprobe OP [ARG...]             audio probe (CONFIG_BENCH_DIAG builds; docs/spec/hardware-dm1701.md 21.3):
                                                 status | reg PAGE REG | wreg PAGE REG VAL | start [HZ [AMP [spk]]] |
                                                 stop | samples [-o FILE.raw] | ram PAGE ADDR LEN [-o FILE] |
                                                 wram PAGE ADDR HEXBYTES | watch MS MASK [RAMADDR] |
                                                 mod MS HZ STEPS [PAGE REG] |
                                                 music MS HZ AMP [le]
-    rfoundry_debug.py air status|close|restart|abort  the air interface on the bench (CONFIG_AIR_RAW; debuglink.md 3.28)
+    rfoundry_debug.py air status|close|restart|abort  the air interface on the bench (CONFIG_BENCH_DIAG; debuglink.md 3.28)
     rfoundry_debug.py air tap --seconds S --out F.raw [--bits 8|16]   the receive tap's samples
     rfoundry_debug.py air open --profile p25 [--dev HZ] [--hard-only]  a session on the board's provider
     rfoundry_debug.py air rx --seconds S --out F.jsonl                 its receive chunks
@@ -135,7 +135,7 @@ AIR_PROFILES = {
 }
 CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4}
 CRASH_TOKEN = 0x48535243            # 'CRSH'
-WATCHDOG = 0x1D                     # the hardware watchdog's bench tests (CONFIG_WATCHDOG; docs/spec/debuglink.md 3.21)
+WATCHDOG = 0x1D                     # the hardware watchdog's bench tests (docs/spec/debuglink.md 3.21)
 WDT_OP_CLEAR_GAP, WDT_OP_TEST, WDT_OP_LOAD = range(3)
 WDT_TESTS = {"starve": 1, "spin": 2, "irq-off": 3}
 WDT_TOKEN = 0x474F4457              # 'WDOG'
@@ -267,6 +267,7 @@ OP_PA_KEYUP = 37
 OP_VFO_SFR = 38
 OP_P25 = 42
 OP_NXDN = 43
+OP_DMR_FOCUS = 44
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
@@ -291,7 +292,7 @@ SETTINGS = {"tot_s": 1, "tot_warn_s": 2, "bcl": 3, "roger_beep": 4, "tx_inhibit"
             "roam_probe": 23, "roam_check_s": 24, "roam_beacon_s": 25, "roam_beacon_len_s": 26, "roam_survey": 27,
             "rpt_beacon": 28, "mic_gain": 29, "dual_delay_ms": 30, "enc_options": 31,
             "zs_offers": 32, "sfr_cwid": 33, "sfr_rx": 34, "ref_trim": 35,
-            "tones_off": 36, "gps": 37, "brightness": 38}
+            "tones_off": 36, "gps": 37, "brightness": 38, "handset_spk": 39}
 
 
 class DebugLinkError(Exception):
@@ -650,11 +651,13 @@ class DebugLink:
         return bytes(r[4:])
 
     def storage_info(self):
-        """STORAGE INFO: region state and the (address, size) of the settings ring, journal, calibration copy"""
+        """STORAGE INFO: region state, the (address, size) of the settings ring, journal, calibration copy, and whether
+        the ID database range holds foreign data (a flags byte older builds don't send)"""
         _, r = self.request(STORAGE, bytes([STORAGE_OP_INFO]))
         region, pending = r[0], r[1]
         sa, ss, ja, js, ca, cs = struct.unpack_from("<6I", r, 2)
         return {"region": REGIONS.get(region, str(region)), "claim_pending": bool(pending),
+                "range_foreign": len(r) > 26 and bool(r[26] & 1),
                 "ranges": {"settings": (sa, ss), "journal": (ja, js), "calibration": (ca, cs)}}
 
     # ── audio probe (CONFIG_AUDIO_PROBE, docs/spec/debuglink.md 3.14) ──
@@ -1498,6 +1501,10 @@ class DebugLink:
     def dmr_target_clear(self):
         self.radio(OP_DMR_TARGET_CLEAR)
 
+    def dmr_focus(self, dmr_id, private=False):
+        """The focused row's target (0 = none): the next PTT calls it once, then the reply window."""
+        self.radio(OP_DMR_FOCUS, struct.pack("<I", (int(dmr_id) & 0xFFFFFF) | (1 << 24 if private else 0)))
+
     def dmr_privacy(self, kind, key=0):
         """Load a basic privacy key in RAM: kind off | moto (key 1-255) | anytone (key 0-65535)."""
         self.radio(OP_DMR_PRIVACY, struct.pack("<BH", PRIVACY_TYPES[kind] if isinstance(kind, str) else kind, key))
@@ -2026,12 +2033,12 @@ def write_png(path, w, h, rows, scale=1):
 
 def parse_counters(lines):
     """Counters from the diagnostics lines as a flat dict: 'k=v' tokens (prefixed by the line's first word, e.g.
-    call.rx, voice.play), the HR_C6000 boards' tokens (V H T I C D crc rc, as modem.voice etc.) and its audio line
+    call.rx, voice.play), the HR_C6000 boards' tokens (V H T I C D crc cv rc, as modem.voice etc.) and its audio line
     (audio.blk, audio.ov, audio.dr) and BS outbound line (bs.slots, bs.cach, ...)."""
     import re
     out = {}
     board = {"V": "modem.voice", "H": "modem.headers", "T": "modem.terminators", "I": "modem.idle",
-             "C": "modem.csbk", "D": "modem.data", "crc": "modem.crc", "rc": "modem.rc", "tk": "modem.ticks",
+             "C": "modem.csbk", "D": "modem.data", "crc": "modem.crc", "cv": "modem.crc_voice", "rc": "modem.rc", "tk": "modem.ticks",
              "si": "modem.sys_ints"}
     for line in lines:
         words = line.split()
@@ -2320,6 +2327,8 @@ def cmd_radio(link, a):
         link.dmr_call_back()
     elif op == "target-clear":
         link.dmr_target_clear()
+    elif op == "focus":               # focus ID [private], 0 = none
+        link.dmr_focus(num(0), args[1:2] == ["private"])
     elif op == "privacy":             # privacy off | moto KEY | anytone KEY
         link.dmr_privacy(args[0], int(args[1], 0) if len(args) > 1 else 0)
     elif op == "scan":                # scan stop|zone|vfo|dual POS|cancel|nuisance|toggle|select a|b
@@ -2771,23 +2780,28 @@ def storage_dump(link, out_dir, info=None):
 
 
 def cmd_storage(link, a):
-    if a.op != "info" and not a.out:
+    info = link.storage_info()
+    # claim: the region, else a range of the flash kept unmounted for foreign data (the NAND ID database range,
+    # settings-store.md 5), which the debug link can't read: nothing of it goes in the dump, so no --out
+    rng = a.op == "claim" and info["region"] == "ours" and info["range_foreign"]
+    if a.op != "info" and not rng and not a.out:
         print("rfoundry_debug: storage dump and claim need --out DIR (outside any git tree)", file=sys.stderr)
         return 2
-    info = link.storage_info()
     if a.op == "info":
         print(f"region   {info['region']}{' (claim pending)' if info['claim_pending'] else ''}")
+        if info["range_foreign"]:
+            print("range    foreign (the ID database range: `storage claim` takes it)")
         for name, (addr, size) in info["ranges"].items():
             print(f"{name:<11}0x{addr:06X} + 0x{size:X}")
         return 0
     if a.op == "dump":
         storage_dump(link, a.out, info)
         return 0
-    # claim
-    if info["region"] != "foreign":
+    if info["region"] != "foreign" and not rng:
         print(f"rfoundry_debug: the region is {info['region']}: nothing to claim", file=sys.stderr)
         return 1
-    storage_dump(link, a.out, info)
+    if not rng:
+        storage_dump(link, a.out, info)
     try:
         link.storage_claim(link.chip()["token"])
     except DebugLinkError as e:
@@ -2795,14 +2809,25 @@ def cmd_storage(link, a):
             print(f"rfoundry_debug: the radio refused: {REBOOT_REASONS.get(e.data[0], e.data[0])}", file=sys.stderr)
             return 1
         raise
-    print("claimed: the radio erases the settings ring and the journal", file=sys.stderr)
+    what = "the foreign blocks of its ID database range" if rng else "the settings ring and the journal"
+    print(f"claimed: the radio erases {what}", file=sys.stderr)
     end = time.monotonic() + 20
     while time.monotonic() < end:
         time.sleep(0.5)
-        if link.storage_info()["region"] == "ours":
+        now = link.storage_info()
+        if rng:
+            if not now["claim_pending"]:
+                if not now["range_foreign"]:
+                    print("range    ours")
+                    return 0
+                print("rfoundry_debug: the range still holds foreign data (see `log`)", file=sys.stderr)
+                return 1
+        elif now["region"] == "ours":
             print("region   ours")
+            if now["range_foreign"]:    # read as ours only once the region is: a second claim takes it
+                print("range    foreign (the ID database range: `storage claim` again takes it)")
             return 0
-    print("rfoundry_debug: the region is not ours after 20 s (see `log`)", file=sys.stderr)
+    print(f"rfoundry_debug: the {'range' if rng else 'region'} is not ours after 20 s (see `log`)", file=sys.stderr)
     return 1
 
 
@@ -3505,7 +3530,7 @@ def main(argv=None):
     p = sub.add_parser("radio")
     p.add_argument("op", choices=["channel", "pos", "zone", "vfo", "freq", "step", "power", "squelch", "bw", "tone",
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
-                                  "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
+                                  "target-clear", "focus", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
                                   "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn"])
     p.add_argument("args", nargs="*")
@@ -3556,7 +3581,7 @@ def main(argv=None):
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
-    p = sub.add_parser("air", help="the air interface on the bench (CONFIG_AIR_RAW builds; docs/spec/debuglink.md 3.28)")
+    p = sub.add_parser("air", help="the air interface on the bench (CONFIG_BENCH_DIAG builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
     p.add_argument("--seconds", type=float, default=5.0, help="tap, rx: how long")
     p.add_argument("--out", help="tap: raw samples; rx: one JSON chunk per line")
@@ -3619,7 +3644,7 @@ def main(argv=None):
     p = sub.add_parser("storage", help="the settings / journal region: info, dump, claim (docs/spec/settings-store.md 5)")
     p.add_argument("op", choices=["info", "dump", "claim"])
     p.add_argument("--out", help="dump directory outside any git tree (required for dump and claim)")
-    p = sub.add_parser("aprobe", help="audio probe: chip registers and PCM levels (CONFIG_AUDIO_PROBE builds)")
+    p = sub.add_parser("aprobe", help="audio probe: chip registers and PCM levels (CONFIG_BENCH_DIAG builds)")
     p.add_argument("op", choices=["status", "reg", "wreg", "start", "stop", "samples", "ram", "wram", "watch", "music",
                                      "mod"])
     p.add_argument("args", nargs="*")

@@ -95,7 +95,7 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 | Check | Pass | If not |
 |---|---|---|
 | Carrier on frequency, deviation | the bench's FM check | the TX offset in `radio_uvf.c`, the calibration's I/Q rows |
-| Power per level | a power meter at each level, both band edges | unknown 10: `uvf_variant.frac`, `cal_k` |
+| Power per level | a power meter at each level, both band edges | unknown 10: `uvf_variant.upper`, `cal_k` |
 
 ## 7. DMR receive
 

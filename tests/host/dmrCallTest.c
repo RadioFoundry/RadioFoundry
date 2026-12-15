@@ -3081,6 +3081,42 @@ static void test_dmo_slot_label_flip(void)
 	CHECK(V()->state == DMR_CALL_STATE_IDLE);
 }
 
+// Through a repeater, a slot change mid-call onto another call (HIL test_outbound_voice_slot_change_other_call): the
+// receiver restarts, and until the TC locks again the modem numbers no slot, so both slots' bursts come with ts 0. The
+// LC of the call on our slot (TS2) came with a TS1 burst. That burst set the call's phase, so TS2's own bursts were
+// dropped as the other slot's until the call faded, and it came back as resumed a superframe later
+static void test_rmo_phase_from_unnumbered_burst(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1, other = 500;
+
+	c.rmo = true;
+	c.ts = 2;
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	// TS2's C, then TS1's D with TS2's call's LC, both with no slot number (TS2 on even slot counters)
+	rx_voice_at(2, 1, 0, DMR_SYNC_NONE, &frame, NULL, false, 100);
+	run_ms(30);
+	rx_voice_at(3, 1, 0, DMR_SYNC_NONE, &other, lc, false, 101);
+	run_ms(30);
+	CHECK(V()->state == DMR_CALL_STATE_RX && sink_log.begins == 1);
+	// The TC locked: TS2's bursts numbered, TS1's closed off by the modem
+	for (int k = 0; k < 16; k++) {
+		uint8_t i = (uint8_t)((3 + k) % 6);
+		rx_voice_at(i, 1, 2, i == 0 ? DMR_SYNC_BS : DMR_SYNC_NONE, &frame, i == 5 ? lc : NULL, false,
+			    (uint32_t)(102 + 2 * k));
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	printf("# slot change, phase from an unnumbered burst: dropped %u, faded %u, resumed %u, %u frames\n",
+	       (unsigned)st.rx_ts_dropped, (unsigned)st.rx_end_fade, (unsigned)st.rx_calls_resumed, sink_log.frames);
+	CHECK(st.rx_ts_dropped == 0 && st.rx_end_fade == 0 && st.rx_calls_resumed == 0 && st.rx_calls == 1);
+	CHECK(sink_log.begins == 1 && sink_log.frames >= 3u * 16u);
+}
+
 static void test_alias_and_privacy(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -3651,6 +3687,56 @@ static uint32_t crypt_mi_none(uint32_t now_ms, void *ctx)
 	(void)now_ms;
 	(void)ctx;
 	return 0;	// no position usable
+}
+
+// A modem that voices a call itself (SCT) gives the stack its bursts late and in batches after a stalled task, their
+// slot counts one burst (two slots) apart from the header, whenever they arrive (issue 1731). Every burst plays, at its
+// own superframe: a batch isn't taken as bursts lost, nor a step of two as the other slot
+static void test_crypt_batched(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	static const uint8_t info[10] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+
+	c.crypt = crypt_hook;
+	setup(&c);
+	crypt_n = 0;
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_PRIVACY;
+	for (int h = 0; h < 3; h++) {
+		rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, 995u + 2u * (unsigned)h);
+		run_ms(60);
+	}
+	rx_pi_header_burst(info, 1, true);	// no slot count: the stack times it
+	run_ms(60);
+	dmr_call_stats_t st0;
+
+	dmr_call_get_stats(&st0);
+	for (uint8_t i = 0; i < 18; i++) {
+		dmr_burst_t b;
+
+		memset(&b, 0, sizeof(b));
+		b.kind = DMR_BURST_VOICE;
+		b.voice_index = (uint8_t)(i % 6);
+		b.cc = 1;
+		b.crc_ok = true;
+		b.in_step = true;
+		b.len = 27;
+		sim_rx_at(&b, 1001u + 2u * i);
+		if (i % 4 == 3)
+			run_ms(240);	// four at once, four bursts' time apart
+		if (i == 11)
+			run_ms(120);	// a longer stall the driver gave up catching up on: the count goes on a burst apart
+	}
+	run_ms(120);
+	dmr_call_stats_t st;
+
+	dmr_call_get_stats(&st);
+	CHECK(crypt_n == 18 && st.rx_ts_dropped == st0.rx_ts_dropped && st.rx_lost_frames == st0.rx_lost_frames);
+	for (unsigned n = 0; n < crypt_n && n < 18; n++)
+		CHECK(crypt_log[n].voice_index == n % 6 && crypt_log[n].superframe == n / 6);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
 }
 
 static void test_crypt_hook(void)
@@ -4503,7 +4589,7 @@ static void test_accept_bad_lc(void)
 	}
 }
 
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 // Dual-path RX needs real voice frames: frame n of the call is the FEC encoding of parameters made from n, and a bad copy of
 // it has four bits of its C0 word flipped (detected, not corrected: the vocoder would conceal it)
 static void dual_frame(unsigned n, bool bad, uint8_t out[9])
@@ -4710,6 +4796,7 @@ int main(void)
 	test_late_entry();
 	test_dmo_other_slot_late_entry();
 	test_dmo_slot_label_flip();
+	test_rmo_phase_from_unnumbered_burst();
 	test_alias_and_privacy();
 	test_privacy_hook();
 	test_emb_pi_not_privacy();
@@ -4722,6 +4809,7 @@ int main(void)
 	test_alias_formats();
 	test_pi_header_and_emergency();
 	test_crypt_hook();
+	test_crypt_batched();
 	test_crypt_tx();
 	test_private_calls();
 	test_basic_privacy();
@@ -4729,7 +4817,7 @@ int main(void)
 	test_gps_call();
 	test_sfr_user();
 	test_sfr_missed_sync_expires_slot_timing();
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	test_sfr_dualpath_rx();
 #endif
 	printf("# dmrCallTest: %d checks, %d failures\n", checks, failures);
