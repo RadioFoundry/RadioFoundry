@@ -28,6 +28,7 @@
 
 #define RADIO_SM_CW		(CONFIG_HOTSPOT || CONFIG_SFR)	// the CW keyer (radio_sm.c)
 #define RADIO_POLL_MS		25	// status poll and squelch period
+#define RADIO_UNLOCK_POLLS	4	// polls in a row before a synthesizer lock change shows in the view (CONFIG_SYNTH_LOCK)
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
 // The LEDs on a repeater wake-up and a TX deny (docs/spec/radio-features.md 5.7): while the radio waits for a
@@ -652,6 +653,9 @@ typedef struct {
 	bool satellite_arm_active;
 	uint32_t satellite_arm_end_ms;
 #endif
+#endif
+#if CONFIG_SYNTH_LOCK
+	uint8_t unlock_polls;	// status polls in a row whose lock disagrees with view.rx_unlocked
 #endif
 } radio_sm_t;
 

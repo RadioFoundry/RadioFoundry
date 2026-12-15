@@ -4993,6 +4993,11 @@ msgid "Power level not calibrated"
 msgstr "Potenza non calibrata"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_CANT_TUNE"
+msgid "Can't tune this frequency"
+msgstr "Impossibile sintonizzare questa frequenza"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
 msgid "Air bench: PTT off"
 msgstr "Banco aria: PTT off"

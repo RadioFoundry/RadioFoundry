@@ -860,7 +860,7 @@ bool ui_freq_entry_digit(char *digits, uint8_t *len, char d)
 	uint32_t lo, hi;
 	entry_range(digits, *len + 1, &lo, &hi);
 	for (int i = 0; i < board_band_count(); i++) {
-		if (lo <= board.bands[i].hi_hz && hi >= board.bands[i].lo_hz) {
+		if (lo <= board_bands()[i].hi_hz && hi >= board_bands()[i].lo_hz) {
 			digits[++*len] = 0;
 			return true;
 		}

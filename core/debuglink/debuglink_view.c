@@ -74,7 +74,11 @@ static const char *deny_key(uint8_t d)
 					     "no_dmr", "busy", "no_repeater", "rejected", "hotspot", "no_id", "inhibit",
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
-					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal" };
+					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal",
+#if CONFIG_SYNTH_LOCK
+					     "unlocked",
+#endif
+	};
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -130,6 +134,9 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "split=%u\nsplit_ok=%u\n", v->split, v->split_ok);	// radio-features.md 6.3
 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
+#if CONFIG_SYNTH_LOCK
+	dl_text(t, "rx_unlocked=%u\n", v->rx_unlocked ? 1u : 0u);
+#endif
 	// The second receiver's last status (hal_rx2.h): all 0 on a radio with one receiver
 	rx2_status_t r2 = { 0 };
 	if (board.rx2 != NULL) {
@@ -642,7 +649,7 @@ static void board_section(dl_text_t *t)
 	// 7, where a radio with many bands made it outgrow a reply (truncated=1 before hs_power)
 	dl_text(t, "board.bands=");
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
+		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board_bands()[i].lo_hz, (unsigned)board_bands()[i].hi_hz);
 	}
 	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {

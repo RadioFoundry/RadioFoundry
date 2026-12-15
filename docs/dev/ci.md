@@ -19,13 +19,14 @@ so one set serves the self-hosted Gitea runner and GitHub.
 | `ui-gallery-comment.yml` | `ubuntu-24.04` | when `ui-gallery.yml` finishes on a pull request | posts the pull request's gallery comment with the changed screens attached |
 | `beep-reel.yml` | `ubuntu-24.04` | a pull request that changes the beeps (`core/radio/beep.c`, `beep.h`, the reel) | makes the beep reel with the base's beeps and with the pull request's, and uploads both videos and the changed beeps |
 | `manual.yml` | `ubuntu-24.04` | docs changes pushed to `main`, `v*` tags | the user manual PDF ([manual-pdf.md](manual-pdf.md)) |
+| `csky-image.yml` | `ubuntu-24.04`, `ubuntu-24.04-arm` | by hand on `main`, when the C-SKY toolchain changes | builds, checks and pushes the C-SKY image for amd64 and arm64 hosts under one tag ([runners](ci-runners.md#publishing-it-to-github-packages-ghcrio)) |
 | `release.yml` | `ubuntu-24.04`, and for rfoundry the hosted macOS / Windows runners | `v*` tags; pull requests that change rfoundry or this workflow (no release gate; `pr-tests.yml` runs the firmware packaging) | release images and rfoundry ([release.md](release.md)) |
 | `discord-release-notify.yml` | `ubuntu-24.04` | every push to upstream GitHub `main` that changes `ci.yml`'s source paths; by hand on `main` | posts a release notification with merged PRs and a `?version=<sha>` flasher link to Discord `#firmware-releases` (`DISCORD_FIRMWARE_RELEASES_WEBHOOK_URL`) |
 
 On GitHub, `ci.yml` and `nightly.yml` run only when the repository variable `RFOUNDRY_CI_GITHUB` is `true` (on a
 private copy, hosted runners use paid minutes). On Gitea they always run.
 
-Every job on GitHub runs on GitHub's hosted runners; only `hil.yml` has a runner of its own
+Every job on GitHub runs on GitHub's hosted runners (`csky-image.yml` on the arm64 one too); only `hil.yml` has a runner of its own
 ([runners](ci-runners.md)).
 
 Each change is checked once. A branch is tested through its pull request (`pr-tests.yml`), and `main` again after

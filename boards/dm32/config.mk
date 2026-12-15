@@ -45,3 +45,5 @@ endif
 ifneq ($(DM32_DMR_AF_LEVEL),)
 MCU_DEFS += -DFD6818_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)
 endif
+# the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
+BOARD_SYNTH_LOCK := y
