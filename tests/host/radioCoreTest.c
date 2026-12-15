@@ -2588,8 +2588,8 @@ static void test_split_dmr(void)
 	CHECK(sm.view.split == RADIO_SPLIT_OFF && d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
 }
 
-#if !CONFIG_VFO_DMR
-// Without the DMR VFO (CONFIG_VFO_DMR=0) the VFO is analog and every DMR request in it is refused
+#if !(CONFIG_VFO && CONFIG_DMR)
+// Without the DMR VFO (a build with CONFIG_DMR off) the VFO is analog and every DMR request in it is refused
 static void test_vfo_no_dmr(void)
 {
 	dmr_start(true);
@@ -2620,7 +2620,7 @@ static void test_vfo_no_dmr(void)
 	setup_codeplug();
 }
 #else
-// The DMR VFO (CONFIG_VFO_DMR): mode, color code, slot and talk target are the VFO's own settings, kept across
+// The DMR VFO (CONFIG_VFO with CONFIG_DMR): mode, color code, slot and talk target are the VFO's own settings, kept across
 // restarts, and receive and transmit follow them like a DMR channel's
 static void test_vfo_dmr(void)
 {
@@ -2891,7 +2891,7 @@ static void test_vfo_copy(void)
 	CHECK(ui_svc_vfo_copy(&sm.view) == VFO_COPY_ALREADY);
 	req(RREQ_VFO, 0);
 	// An FM channel leaves the VFO's DMR values alone
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	req(RREQ_VFO, 1);
 	req(RREQ_VFO_SET, 440000000);
 	req(RREQ_MODE, RADIO_MODE_DMR);
@@ -2908,7 +2908,7 @@ static void test_vfo_copy(void)
 	setup_codeplug();
 }
 
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 // A DMR channel: color code, timeslot and the talk target (a contact is its ID and the group / private flag)
 static void test_vfo_copy_dmr(void)
 {
@@ -4173,7 +4173,7 @@ static void test_dmr_contact_added(void)
 	memset(&added_contact, 0, sizeof(added_contact));
 }
 
-#if CONFIG_APRS_DMR
+#if CONFIG_APRS && CONFIG_DMR
 // APRS over DMR (docs/spec/aprs.md 8): a beacon goes to the data service as a position report, from a build with
 // the AX.25 backend and from one without it (radioCoreTestAprsDmr: no callsign, no APRS frequency, nothing of FM
 // APRS in the way). Where there is no choice the stored "Send via" is not asked
@@ -6209,7 +6209,7 @@ static void test_ui_settings(void)
 	req(RREQ_VFO, 1);
 	run(50);
 	CHECK(sm.view.vfo && !ui_svc_save_channel());
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	CHECK(ui_svc_save_talk_target(3100, false) && cp_writes == w);	// the VFO's own target: nothing to write
 	run(20);
 	CHECK(sm.vfo_talk_id == 3100 && !sm.vfo_talk_private);
@@ -6634,7 +6634,7 @@ static void test_power_off_ars(void)
 	CHECK(!dmrDataServiceIsBusy() && dmrDataServiceArsState() == DMR_ARS_STATE_OFF);
 }
 
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 // Data from a DMR VFO (docs/spec/dmr-data.md 6): ARS, an IP packet as the IP gateway's air path sends it and a CSBK
 // answer go out as on a DMR channel, with the VFO's own color code, and an emergency starts. A retune re-registers once
 // it has settled, not on every step. Nothing goes out from an FM VFO, nor on a frequency outside the transmit bands
@@ -7379,7 +7379,7 @@ static void test_sfr_roles(void)
 	chans[4].sfr_a = 0;
 }
 
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 // The VFO's SFR role (RREQ_VFO_SFR, sfr.md 4): a channel's SFR bytes, taken as a channel's and saved with the VFO
 static void test_sfr_vfo(void)
 {
@@ -7436,7 +7436,7 @@ static void test_sfr_vfo(void)
 	req(RREQ_VFO_SFR, SFR_ROLE_RPT_STANDARD);
 	run(50);
 	CHECK(sm.sfr_rpt && hw.tx_off_calls == offs);
-#if CONFIG_VFO_FM
+#if CONFIG_VFO && CONFIG_FM
 	// FM: no role in force, the stored one kept for DMR
 	req(RREQ_MODE, RADIO_MODE_FM);
 	run(50);
@@ -7478,7 +7478,7 @@ static void test_sfr_vfo(void)
 	CHECK(!sm.sfr_rpt);
 }
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 // A call through the repeater role: the repeater transmits, its hang ends and it goes quiet
 static void sfr_call_through(void)
 {
@@ -13392,7 +13392,7 @@ int main(void)
 	test_dmr_modem_fault();
 	test_dmr_list_talk_target();
 	test_split_dmr();
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	test_vfo_dmr();
 #else
 	test_vfo_no_dmr();
@@ -13423,22 +13423,22 @@ int main(void)
 #if CONFIG_SFR
 	test_sfr_led();
 	test_sfr_roles();
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	test_sfr_vfo();
 #endif
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	test_sfr_cwid();
 #endif
 	test_dmr_emergency();
-#if CONFIG_APRS_DMR
+#if CONFIG_APRS && CONFIG_DMR
 	test_aprs_dmr_beacon();
 #endif
 #if CONFIG_APRS_RX
 	test_dmr_aprs_position();
 #endif
 	test_power_off_ars();
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	test_vfo_dmr_data();
 #endif
 #if CONFIG_P25

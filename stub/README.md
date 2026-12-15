@@ -190,7 +190,7 @@ The STM32F4 stub is linked for the SRAM base. RadioFoundry stages it in an 8 KB 
 checks it differently from the HR_C7000 monitors: it must start with the STM32F4 stub's entry code, and the base RadioFoundry
 reports must be 0x20000000.
 
-The IWDG can't be stopped once RadioFoundry starts it (`CONFIG_WATCHDOG`), so the stub feeds it: at start-up, in every wait loop
+The IWDG can't be stopped once RadioFoundry starts it, so the stub feeds it: at start-up, in every wait loop
 (through `stub_ms()`, including the flash erase busy wait), at every request and once per 4 KB block of a long read
 or checksum. Its image has a 16-byte header at offset 0x10 (magic, stub version 5, flags with bit 0 "feeds the
 IWDG"; `stm32f4/f4stub_header.h`, the one definition the stub and RadioFoundry share, layout in

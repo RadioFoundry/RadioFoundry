@@ -24,7 +24,7 @@ def tune(radio, hz):
 def test_lock_lost_and_back(radio):
     if radio.core().get("rx_unlocked") is None:
         skip("not_built", "built without the lock watch (CONFIG_SYNTH_LOCK: no rx_unlocked view key)")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     rf = radio.link.support().get("hw.rf", "")
     if not rf.startswith("FD6818 "):

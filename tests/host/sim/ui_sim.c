@@ -1575,7 +1575,7 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
 	if (v->vfo)
 		return VFO_COPY_ALREADY;
-	if (v->ch.mode == RADIO_MODE_DMR ? !CONFIG_VFO_DMR : !CONFIG_VFO_FM)
+	if (v->ch.mode == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : !(CONFIG_VFO && CONFIG_FM))
 		return VFO_COPY_NO_MODE;
 	if (v->ch.rx_hz < 136000000 || v->ch.rx_hz > 480000000 || (v->ch.rx_hz > 174000000 && v->ch.rx_hz < 400000000))
 		return VFO_COPY_OUT_OF_BAND;
