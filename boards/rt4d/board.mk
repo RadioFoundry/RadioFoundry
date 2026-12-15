@@ -32,6 +32,12 @@ MCU_DEFS += -DGFX_INDEXED=0 -DGFX_MAX_ROWS=64u -DGFX_FB_BYTES=1024u
 # The RT-4D's receiver is hot: level 3 is the usable default here, not the core's 5
 MCU_DEFS += -DRADIO_SQUELCH_DEFAULT=3
 
+# Diagnostic build with K1 diagnostics + no-button updater (retains the resident updater at top of app flash).
+ifeq ($(K1_UPDATE),y)
+MCU_DEFS += -DRT4D_K1_UPDATE -DRT4D_DIAG
+EXTRA_BIN_SECTIONS := .updater
+endif
+
 # Diagnostic: mirror HF6853 USART3 frames to the K1 port (USART6). Build with BB_TRACE=y.
 ifeq ($(BB_TRACE),y)
 MCU_DEFS += -DRT4D_BB_TRACE

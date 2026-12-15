@@ -33,6 +33,13 @@ bool rt4d_baseband_ensure_init(void);
 // host's connect frame. Call from the host link, not from an interrupt.
 void rt4d_baseband_passthrough(bool on);
 bool rt4d_baseband_passthrough_active(void);
+// Clean DMR update bridge for the diagnostic build: no debug text, red LED, auto-reset on idle.
+void rt4d_baseband_dmr_update_enter(void);
+void rt4d_baseband_dmr_update_exit(void);
+bool rt4d_baseband_passthrough_clean(void);
+// Diagnostic counters (K1 diagnostics).
+uint32_t rt4d_baseband_replies_count(void);
+uint32_t rt4d_baseband_tap_seen_count(void);
 
 // Write a whole frame and wait up to timeout_ms for a reply carrying the same command. False on timeout.
 bool rt4d_baseband_send(const uint8_t *frame, uint16_t len, uint16_t timeout_ms);

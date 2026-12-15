@@ -126,7 +126,7 @@ static bool hf_b5_stock(bool start)
 	return send_payload(0xB5u, p, sizeof(p), 40u);
 }
 
-static bool hf_init(bool mode2400)
+static bool hf_init_once(bool mode2400)
 {
 	uint8_t v = 1u;
 	if (!send_payload(0xB0u, &v, 1u, 60u)) {
@@ -139,6 +139,19 @@ static bool hf_init(bool mode2400)
 		return false;
 	}
 	return true;
+}
+
+static bool hf_init(bool mode2400)
+{
+	// Retry across the HF6853 boot window instead of giving up after the first 60 ms timeout. A failed
+	// init used to leave VFO auto-detect in ACQUIRE forever while the UI had already fallen back to FM.
+	for (uint8_t attempt = 0; attempt < 12u; attempt++) {
+		if (hf_init_once(mode2400)) {
+			return true;
+		}
+		hal_delay_ms(50);
+	}
+	return false;
 }
 
 static void txq_reset(void)
@@ -298,13 +311,20 @@ bool rt4d_air_calibration_start(bool mode2400)
 	bool booted = rt4d_baseband_ensure_init();
 	rt4d_audio_set(true);
 	if (booted) {
-		hal_delay_ms(60);	// baseband boot after PB1 release
+		hal_delay_ms(60);	// settle after the boot wait in rt4d_baseband_init
 	}
-	if (!hf_init(mode2400)) {
-		return false;
+	for (uint8_t attempt = 0; attempt < 3u; attempt++) {
+		if (!hf_init(mode2400)) {
+			hal_delay_ms(50);
+			continue;
+		}
+		uint8_t rx_on[3] = { 6u, 1u, mode2400 ? 1u : 0u };
+		if (send_b5(rx_on, 3u, 40u) && hf_be(true)) {
+			return true;
+		}
+		hal_delay_ms(50);
 	}
-	uint8_t rx_on[3] = { 6u, 1u, mode2400 ? 1u : 0u };
-	return send_b5(rx_on, 3u, 40u) && hf_be(true);
+	return false;
 }
 
 void rt4d_air_calibration_stop(void)

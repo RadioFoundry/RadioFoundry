@@ -147,6 +147,9 @@ static const rt4d_vfo_auto_config_t vfo_auto_cfg = {
 static rt4d_vfo_auto_t vfo_auto;
 static bool vfo_auto_inited, vfo_auto_started, vfo_auto_paused;
 static uint32_t vfo_auto_hz;
+#if defined(RT4D_DIAG)
+static uint32_t diag_cal_ok, diag_cal_fail, diag_tap_frames, diag_dmr_locks, diag_fm_fallbacks;
+#endif
 
 static bool vfo_start_cal_rx(void *ctx)
 {
@@ -155,10 +158,18 @@ static bool vfo_start_cal_rx(void *ctx)
 		return false;
 	}
 #if CONFIG_AIR
-	return rt4d_air_calibration_start(false);
+	bool ok = rt4d_air_calibration_start(false);
 #else
-	return false;
+	bool ok = false;
 #endif
+#if defined(RT4D_DIAG)
+	if (ok) {
+		diag_cal_ok++;
+	} else {
+		diag_cal_fail++;
+	}
+#endif
+	return ok;
 }
 
 static void vfo_stop_cal_rx(void *ctx)
@@ -522,9 +533,26 @@ static void vfo_auto_service(void)
 	uint8_t frame[RT4D_TAP_BYTES];
 	rt4d_vfo_auto_event_t ev;
 	while (rt4d_baseband_rx_pop(frame)) {
-		(void)rt4d_vfo_auto_feed(&vfo_auto, frame, (uint16_t)(RT4D_TAP_BYTES * 4u), now, &ev);
+#if defined(RT4D_DIAG)
+		diag_tap_frames++;
+#endif
+		uint32_t dmask = rt4d_vfo_auto_feed(&vfo_auto, frame, (uint16_t)(RT4D_TAP_BYTES * 4u), now, &ev);
+#if defined(RT4D_DIAG)
+		if ((dmask & RT4D_VFO_AUTO_EV_LOCK_DMR) != 0u) {
+			diag_dmr_locks++;
+		}
+#else
+		(void)dmask;
+#endif
 	}
-	(void)rt4d_vfo_auto_tick(&vfo_auto, now, &ev);
+	uint32_t tmask = rt4d_vfo_auto_tick(&vfo_auto, now, &ev);
+#if defined(RT4D_DIAG)
+	if ((tmask & RT4D_VFO_AUTO_EV_FM_FALLBACK) != 0u) {
+		diag_fm_fallbacks++;
+	}
+#else
+	(void)tmask;
+#endif
 }
 
 static void status(radio_status_t *st)
@@ -578,18 +606,17 @@ static void status(radio_status_t *st)
 	}
 #if defined(RT4D_DIAG)
 	static uint32_t n;
-	if ((n++ % 60u) == 0) {
-		char line[128];
+	if ((n++ % 60u) == 0 && !rt4d_baseband_passthrough_active()) {
+		char line[256];
 		int len = snprintf(line, sizeof(line),
-			"batt=%u raw=%u mv=%u vref=%u sts=%08x c2=%08x s3=%08x r47=%04x r48=%04x r65=%04x r67=%04x r30=%04x pf8=%d pb10=%d pa2=%d rx_on=%d\r\n",
-			(unsigned)at32_adc_read(20), (unsigned)at32_adc_read(20),
-			(unsigned)battery_mv_diag(), (unsigned)at32_adc_read(17),
-			(unsigned)ADC_STS(ADC1_BASE), (unsigned)ADC_CTRL2(ADC1_BASE),
-			(unsigned)ADC_SPT3(ADC1_BASE), (unsigned)bk4819_read(&dev, 0x47),
-			(unsigned)bk4819_read(&dev, 0x48), (unsigned)bk4819_read(&dev, 0x65),
-			(unsigned)bk4819_read(&dev, 0x67), (unsigned)bk4819_read(&dev, 0x30),
-			(int)at32_pin_read(GPIOF, AT32_PIN(8)), (int)at32_pin_read(GPIOB, AT32_PIN(10)),
-			(int)at32_pin_read(GPIOA, AT32_PIN(2)), (int)rx_on);
+			"batt=%u mv=%u r65=%04x r67=%04x rssi=%d noise=%u run=%d st=%u mode=%u hz=%u calok=%u calfail=%u taps=%u ataps=%u rep=%u locks=%u fb=%u rx_on=%d\r\n",
+			(unsigned)at32_adc_read(20), (unsigned)battery_mv_diag(),
+			(unsigned)r65, (unsigned)r67, (int)st->rssi_dbm, (unsigned)st->noise,
+			(int)vfo_auto_started, (unsigned)rt4d_vfo_auto_state(&vfo_auto),
+			(unsigned)rt4d_vfo_auto_mode(&vfo_auto), (unsigned)vfo_auto_hz,
+			(unsigned)diag_cal_ok, (unsigned)diag_cal_fail, (unsigned)rt4d_baseband_tap_seen_count(),
+			(unsigned)diag_tap_frames, (unsigned)rt4d_baseband_replies_count(),
+			(unsigned)diag_dmr_locks, (unsigned)diag_fm_fallbacks, (int)rx_on);
 		for (int i = 0; i < len; i++) {
 			at32_uart_put(USART6, (uint8_t)line[i]);
 		}

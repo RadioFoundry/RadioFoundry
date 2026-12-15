@@ -22,8 +22,17 @@
 #define CMD_RETURN	0xFFu
 // Vendor command (not in KISS): payload [1] enters the raw HF6853 recovery pass-through, [0] leaves it.
 #define CMD_RT4D_PASSTHROUGH	0x0Eu
+// Diagnostic build vendor commands: 0x0F [1] enters the clean K1<->HF6853 DMR update bridge (red LED);
+// 0x10 "AT32" enters the resident K1 AT32 flash updater (never returns; resets after REBOOT).
+#define CMD_RT4D_DMR_UPDATE	0x0Fu
+#define CMD_RT4D_AT32_UPDATE	0x10u
 // Vendor command (not in KISS): payload is one complete compact TLV fragment (rt4d_tlv.c).
 #define CMD_RT4D_TLV		0x0Du
+
+#if defined(RT4D_K1_UPDATE)
+extern void rt4d_k1_updater_main(void) __attribute__((noreturn));
+extern void rt4d_baseband_dmr_update_enter(void);
+#endif
 
 #define RX_RING_SIZE	512u
 #define RX_RING_MASK	(RX_RING_SIZE - 1u)
@@ -86,6 +95,20 @@ static void dispatch(void)
 		if (frame_len >= 2u) {
 			rt4d_baseband_passthrough(frame[1] != 0u);
 		}
+		break;
+	case CMD_RT4D_DMR_UPDATE:
+#if defined(RT4D_K1_UPDATE)
+		if (frame_len >= 2u && frame[1] != 0u) {
+			rt4d_baseband_dmr_update_enter();
+		}
+#endif
+		break;
+	case CMD_RT4D_AT32_UPDATE:
+#if defined(RT4D_K1_UPDATE)
+		if (frame_len == 5u && frame[1] == 'A' && frame[2] == 'T' && frame[3] == '3' && frame[4] == '2') {
+			rt4d_k1_updater_main();	// does not return
+		}
+#endif
 		break;
 	case CMD_RT4D_TLV:
 		if (frame_len > 1u && tlv_cb != NULL) {
@@ -222,8 +245,10 @@ static void host_task(void *arg)
 		uint32_t now = hal_millis();
 		if ((uint32_t)(now - last) > 2000u) {
 			last = now;
-			for (const char *m = "\r\n#K1\r\n"; *m != 0; m++) {
-				at32_uart_put(USART6, (uint8_t)*m);
+			if (!rt4d_baseband_passthrough_active()) {
+				for (const char *m = "\r\n#K1\r\n"; *m != 0; m++) {
+					at32_uart_put(USART6, (uint8_t)*m);
+				}
 			}
 		}
 		rt4d_host_poll();
@@ -394,7 +419,7 @@ void rt4d_host_enable(bool on)
 		// The echo build enables the IRQ only after its poll phase, so phase 1 runs with no interrupt at all.
 		NVIC_EnableIRQ(USART6_IRQn);
 		if (!host_task_started) {
-			host_task_started = xTaskCreate(host_task, "k1", 192, NULL, 1, NULL) == pdPASS;
+			host_task_started = xTaskCreate(host_task, "k1", 256, NULL, 1, NULL) == pdPASS;
 		}
 #endif
 	} else {

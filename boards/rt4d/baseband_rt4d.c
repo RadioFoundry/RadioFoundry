@@ -152,7 +152,9 @@ static uint8_t last_payload[RT4D_BB_MAX_PAYLOAD];
 static uint16_t last_len;
 static volatile uint32_t replies;
 static volatile bool pt_active;
+static volatile bool pt_clean;
 static volatile uint32_t pt_last_ms;
+static volatile uint32_t tap_seen;
 // Symbol frame queue (radio task drains; baseband parser runs on the K1 host task or status poll)
 #define TAP_FRAMES	4u
 static uint8_t tap_frames[TAP_FRAMES][RT4D_TAP_BYTES];
@@ -186,6 +188,10 @@ void rt4d_baseband_init(void)
 {
 	trace_init();
 	rt4d_baseband_power_on();
+	// The HF6853 bootloader/application needs a few hundred ms after PB1 rises before it services 0x68
+	// frames. The old code sent B0 immediately (or after 60 ms), so the first init sequence timed out and
+	// VFO auto-detect ran with no symbol stream. Keep the boot wait here for every normal init.
+	hal_delay_ms(250);
 	at32_pin_af(GPIOA, AT32_PIN(7), RT4D_AF_USART3, false);
 	at32_pin_rx(GPIOA, AT32_PIN(6), RT4D_AF_USART3, AT32_PULL_UP);
 	at32_uart_start(USART3, 115200, true);
@@ -228,6 +234,7 @@ static bool take_frame(void)
 					memcpy(tap_frames[tap_head], rx_frame + 6u, RT4D_TAP_BYTES);
 					tap_head = (uint8_t)((tap_head + 1u) % TAP_FRAMES);
 					tap_count++;
+					tap_seen++;
 				}
 			} else {
 				uint8_t audio[RT4D_AUDIO_SAMPLES];
@@ -317,39 +324,68 @@ bool rt4d_baseband_audio_pop(uint8_t out[RT4D_AUDIO_SAMPLES])
 	return true;
 }
 
-void rt4d_baseband_passthrough(bool on)
+static void passthrough_start(bool clean)
 {
-	if (on) {
-		static const uint8_t connect[5] = { 0x01u, 0xE0u, 0xFCu, 0x01u, 0x00u };
-		pt_active = true;
-		rx_head = rx_tail = 0u;
-		rx_len = 0u;
-		// The BK7252 bootloader samples UART1 only briefly after reset, so have USART3 ready *before*
-		// the PB1 release, then send the Beken connect frame immediately. The host may send it again;
-		// the bootloader tolerates repeats (the OEM tool retries it too).
+	static const uint8_t connect[5] = { 0x01u, 0xE0u, 0xFCu, 0x01u, 0x00u };
+	pt_clean = clean;
+	pt_active = true;
+	rx_head = rx_tail = 0u;
+	rx_len = 0u;
+	// The BK7252 bootloader samples UART1 only briefly after reset, so have USART3 ready *before*
+	// the PB1 release, then send the Beken connect frame immediately. The host may send it again;
+	// the bootloader tolerates repeats (the OEM tool retries it too).
+	if (!clean) {
 		for (const char *m = "#PT\r\n"; *m != 0; m++) {
 			at32_uart_put(USART6, (uint8_t)*m);
 		}
-		at32_uart_start(USART3, 115200, true);
-		rt4d_baseband_power_on();
-		// The bootloader in the HF6853 samples UART1 for only a short window. Send the connect frame
-		// repeatedly for ~200 ms (the OEM tool retries it too) instead of a single shot.
-		for (uint16_t n = 0; n < 100u; n++) {
-			for (uint8_t i = 0; i < sizeof(connect); i++) {
-				at32_uart_put(USART3, connect[i]);
-			}
-			hal_delay_ms(10);
+	}
+	at32_uart_start(USART3, 115200, true);
+	rt4d_baseband_power_on();
+	// The bootloader in the HF6853 samples UART1 for only a short window. Send the connect frame
+	// repeatedly for ~1 s (the OEM tool retries it too) instead of a single shot.
+	for (uint16_t n = 0; n < 100u; n++) {
+		for (uint8_t i = 0; i < sizeof(connect); i++) {
+			at32_uart_put(USART3, connect[i]);
 		}
+		hal_delay_ms(10);
+	}
+	if (!clean) {
 		for (const char *m = "#PD\r\n"; *m != 0; m++) {
 			at32_uart_put(USART6, (uint8_t)*m);
 		}
-		pt_last_ms = hal_millis();
 	} else {
-		pt_active = false;
-		rx_head = rx_tail = 0u;
-		rx_len = 0u;
-		at32_uart_start(USART3, 115200, true);
+		at32_pin_write(GPIOA, AT32_PIN(13), true);	// red LED: DMR update bridge
+		at32_pin_write(GPIOA, AT32_PIN(14), false);
 	}
+	pt_last_ms = hal_millis();
+}
+
+static void passthrough_stop(void)
+{
+	pt_active = false;
+	pt_clean = false;
+	rx_head = rx_tail = 0u;
+	rx_len = 0u;
+	at32_uart_start(USART3, 115200, true);
+}
+
+void rt4d_baseband_passthrough(bool on)
+{
+	if (on) {
+		passthrough_start(false);
+	} else {
+		passthrough_stop();
+	}
+}
+
+void rt4d_baseband_dmr_update_enter(void)
+{
+	passthrough_start(true);
+}
+
+void rt4d_baseband_dmr_update_exit(void)
+{
+	passthrough_stop();
 }
 
 bool rt4d_baseband_passthrough_active(void)
@@ -357,12 +393,37 @@ bool rt4d_baseband_passthrough_active(void)
 	return pt_active;
 }
 
+bool rt4d_baseband_passthrough_clean(void)
+{
+	return pt_active && pt_clean;
+}
+
+uint32_t rt4d_baseband_replies_count(void)
+{
+	return replies;
+}
+
+uint32_t rt4d_baseband_tap_seen_count(void)
+{
+	return tap_seen;
+}
+
 void rt4d_baseband_poll(void)
 {
 	if (pt_active) {
+		if (pt_clean) {
+			at32_pin_write(GPIOA, AT32_PIN(13), true);
+			at32_pin_write(GPIOA, AT32_PIN(14), false);
+		}
 		// Safety net: a host that walks away (or a finished flash) must not leave the link in raw mode.
-		if ((uint32_t)(hal_millis() - pt_last_ms) > 30000u) {
-			rt4d_baseband_passthrough(false);
+		// The clean DMR update bridge reboots the radio on idle after a completed flash, leaving the
+		// HF6853 bootloader timeout to reboot the module.
+		uint32_t idle = (uint32_t)(hal_millis() - pt_last_ms);
+		if (pt_clean ? (idle > 6000u) : (idle > 30000u)) {
+			if (pt_clean) {
+				NVIC_SystemReset();
+			}
+			passthrough_stop();
 		}
 		return;	// the USART3 interrupt forwards to USART6
 	}
@@ -416,6 +477,11 @@ bool rt4d_baseband_ensure_init(void) { return false; }
 void rt4d_baseband_poll(void) {}
 void rt4d_baseband_passthrough(bool on) { (void)on; }
 bool rt4d_baseband_passthrough_active(void) { return false; }
+bool rt4d_baseband_passthrough_clean(void) { return false; }
+void rt4d_baseband_dmr_update_enter(void) {}
+void rt4d_baseband_dmr_update_exit(void) {}
+uint32_t rt4d_baseband_replies_count(void) { return 0u; }
+uint32_t rt4d_baseband_tap_seen_count(void) { return 0u; }
 bool rt4d_baseband_send(const uint8_t *frame, uint16_t len, uint16_t timeout_ms)
 {
 	(void)frame; (void)len; (void)timeout_ms;
