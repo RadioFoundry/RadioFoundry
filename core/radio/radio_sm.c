@@ -66,7 +66,7 @@
 #if CONFIG_HOTSPOT
 #include "radio/radio_hotspot.h"	// the CW ID handover
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 static void cw_cancel(radio_sm_t *sm);
 #endif
 #if CONFIG_DMR_IP_GATEWAY
@@ -102,10 +102,10 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 #endif
 
 // Simplex frequencies tried, in order, for the VFO when there is nothing better to start from
-// The VFO is analog (CONFIG_VFO_FM), digital (CONFIG_VFO_DMR) or both, with the mode a setting of the VFO itself
-#define VFO_AVAILABLE	(CONFIG_VFO_FM || CONFIG_VFO_DMR)
+// The VFO (CONFIG_VFO) is analog (with CONFIG_FM), digital (with CONFIG_DMR) or both, with the mode a setting of the VFO itself
+#define VFO_AVAILABLE	CONFIG_VFO
 // The mode a VFO starts in
-#define VFO_MODE_DEFAULT	(CONFIG_VFO_FM ? RADIO_MODE_FM : RADIO_MODE_DMR)
+#define VFO_MODE_DEFAULT	((CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM : RADIO_MODE_DMR)
 
 // P25 on this board: built, and the air interface can receive it
 static inline bool p25_ok(void)
@@ -1048,7 +1048,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	#endif
 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	cw_cancel(sm);		// the repeater's ID: the board is set up for the channel below
 #endif
 	end_reception(sm, now_ms);
@@ -1363,12 +1363,12 @@ static uint32_t vfo_default_hz(void)
 		}
 	}
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		if (board.bands[i].tx) {
-			uint32_t mid = board.bands[i].lo_hz + (board.bands[i].hi_hz - board.bands[i].lo_hz) / 2;
+		if (board_bands()[i].tx) {
+			uint32_t mid = board_bands()[i].lo_hz + (board_bands()[i].hi_hz - board_bands()[i].lo_hz) / 2;
 			return mid - mid % RADIO_VFO_STEP_HZ;
 		}
 	}
-	return board_band_count() > 0 ? board.bands[0].lo_hz : 0;
+	return board_band_count() > 0 ? board_bands()[0].lo_hz : 0;
 }
 
 // A new RX frequency. A split VFO keeps its offset within one transmit band (board_offset_carries); otherwise it is
@@ -1436,7 +1436,7 @@ radio_vfo_copy_t radio_vfo_copy_check(const channel_t *ch, bool in_vfo)
 	if (in_vfo) {
 		return VFO_COPY_ALREADY;
 	}
-	if (ch->kind != CODEPLUG_KIND_NONE || (ch->mode == RADIO_MODE_DMR ? !CONFIG_VFO_DMR : !CONFIG_VFO_FM)) {
+	if (ch->kind != CODEPLUG_KIND_NONE || (ch->mode == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : !(CONFIG_VFO && CONFIG_FM))) {
 		return VFO_COPY_NO_MODE;	// the VFO holds plain FM and DMR only
 	}
 	if (!board_in_band(ch->rx_hz, false) || (ch->tx_hz != 0 && !board_in_band(ch->tx_hz, false))) {
@@ -1472,7 +1472,7 @@ static void vfo_copy(radio_sm_t *sm, uint32_t now_ms)
 	v->bw = c->bw;
 	v->power = sm->temp_power ? sm->view.power : c->power;
 	if (c->mode == RADIO_MODE_DMR) {
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 		uint8_t over = sm->one_shot ? 0 : sm->manual ? sm->manual_ts : sm->talk_ts;
 		if (sm->temp_ts != 0) {
 			over = sm->temp_ts;
@@ -1510,7 +1510,7 @@ static uint32_t band_wrap(uint32_t hz, int dir)
 	bool found = false;
 	uint32_t best = 0;
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		if (dir > 0 && b->lo_hz > hz && (!found || b->lo_hz < best)) {
 			best = b->lo_hz;
 			found = true;
@@ -1523,7 +1523,7 @@ static uint32_t band_wrap(uint32_t hz, int dir)
 		return best;
 	}
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		uint32_t edge = dir > 0 ? b->lo_hz : b->hi_hz;
 		if (!found || (dir > 0 ? edge < best : edge > best)) {
 			best = edge;
@@ -1698,6 +1698,11 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
 		return TXDENY_BAND;
 	}
+#if CONFIG_SYNTH_LOCK
+	if (sm->view.rx_unlocked && ch->tx_hz == ch->rx_hz) {
+		return TXDENY_UNLOCKED;	// keying the frequency the synthesizer can't lock: off frequency (split: unknown)
+	}
+#endif
 	if (board_hwopt_pending() != NULL) {
 		// Unset, or stored but not applied until a restart: the transmitter may be set up for the wrong hardware
 		return TXDENY_HWOPT;
@@ -1711,11 +1716,29 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	return TXDENY_NONE;
 }
 
-// The board didn't key a frequency tx_check passed: a hardware option it still needs, or its own refusal (no
-// calibration there, for one), never the band
-static uint8_t board_refusal(void)
+// The power level has no drive at hz while another level has one, so another level would transmit
+static bool level_uncalibrated(uint32_t hz, uint8_t power)
 {
-	return board_hwopt_pending() != NULL ? TXDENY_HWOPT : TXDENY_REFUSED;
+	uint16_t (*drive)(uint32_t, uint8_t) = board.radio->tx_drive_level;
+	if (drive == NULL || !tx_limit_allows(hz) || drive(hz, power) != 0u) {
+		return false;
+	}
+	for (uint8_t l = 0; l < board.power_count; l++) {
+		if (l != power && drive(hz, l) != 0u) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The board didn't key a frequency tx_check passed: a hardware option it still needs, a power level its calibration
+// gives no drive at this frequency while another level has one, or its own refusal, never the band
+static uint8_t board_refusal(uint32_t hz, uint8_t power)
+{
+	if (board_hwopt_pending() != NULL) {
+		return TXDENY_HWOPT;
+	}
+	return level_uncalibrated(hz, power) ? TXDENY_NO_PA_CAL : TXDENY_REFUSED;
 }
 
 // A busy refusal over a call the user hears is quiet: the screen says "Channel busy", and no tone covers the call. On
@@ -1986,6 +2009,11 @@ static void dmr_configure(radio_sm_t *sm)
 	cfg.talk_target.id = sm->one_shot ? sm->one_shot_id : sm->manual ? sm->manual_id : sm->talk_id;
 	cfg.talk_target.private_call = sm->one_shot ? sm->one_shot_private : sm->manual ? sm->manual_private :
 		sm->talk_private;
+	// A one-shot target stands in for the channel's (or the chosen) target for a call and its reply window: that
+	// talkgroup is still heard meanwhile, so a call to it isn't missed and joined late (#1814)
+	if (sm->one_shot && !(sm->manual ? sm->manual_private : sm->talk_private)) {
+		cfg.listen.base_group = sm->manual ? sm->manual_id : sm->talk_id;
+	}
 	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
 	cfg.listen.any_cc = cfg.listen.both_ts = cfg.listen.hear_all;
@@ -2042,6 +2070,7 @@ static void dmr_configure(radio_sm_t *sm)
 		if (id != 0) {
 			cfg.talk_target.id = id;
 			cfg.talk_target.private_call = priv;
+			cfg.listen.base_group = 0;	// the emergency target replaces a one-shot's too
 		}
 		cfg.tx_svc |= DMR_SVC_EMERGENCY;
 		cfg.access = DMR_ACCESS_IMPOLITE;
@@ -2128,7 +2157,7 @@ static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8
 		return;
 	}
 	if (sm->view.vfo && keep) {
-		if (CONFIG_VFO_DMR) {
+		if (CONFIG_VFO && CONFIG_DMR) {
 			vfo_set_talk(sm, id, private_call);
 		}
 		return;
@@ -2243,7 +2272,7 @@ static bool sfr_rpt_wait(radio_sm_t *sm)
 	return tx_check(sm) != TXDENY_NONE;
 }
 
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 #define SFR_RPT_RESUMING(sm)	((sm)->cw_sfr)	// back from its CW ID: the same role, its counters carry on
 #else
 #define SFR_RPT_RESUMING(sm)	false
@@ -2284,7 +2313,7 @@ static bool sfr_rpt_begin(radio_sm_t *sm)
 		radio_sfr_stop();	// the board refused the keying: no repeater that can't send
 		return false;
 	}
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (!sm->cw_sfr) {
 		memset(&sm->cwid, 0, sizeof(sm->cwid));	// a new role (not back from its ID): the first ID after its first
 	}						// transmission
@@ -2848,7 +2877,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		dmr_call_key_listening();
 		if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none)) {
 			dmr_call_key_refused();
-			deny(sm, board_refusal());
+			deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 			return;
 		}
 		sm->dmr_keyed = true;
@@ -5339,16 +5368,16 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 		if (lo_hz == 0 && hi_hz == 0) {
 			// The band the VFO is in
 			for (uint8_t i = 0; i < board_band_count(); i++) {
-				if (sm->view.ch.rx_hz >= board.bands[i].lo_hz && sm->view.ch.rx_hz <= board.bands[i].hi_hz) {
-					lo_hz = board.bands[i].lo_hz;
-					hi_hz = board.bands[i].hi_hz;
+				if (sm->view.ch.rx_hz >= board_bands()[i].lo_hz && sm->view.ch.rx_hz <= board_bands()[i].hi_hz) {
+					lo_hz = board_bands()[i].lo_hz;
+					hi_hz = board_bands()[i].hi_hz;
 				}
 			}
 		}
 		// Both ends in one band, and room for two stops
 		bool same_band = false;
 		for (uint8_t i = 0; i < board_band_count(); i++) {
-			const band_t *b = &board.bands[i];
+			const band_t *b = &board_bands()[i];
 			if (lo_hz >= b->lo_hz && hi_hz <= b->hi_hz) {
 				same_band = true;
 			}
@@ -7035,7 +7064,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	outputs(sm);
 	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
 		o->tx_abort();
-		deny(sm, board_refusal());
+		deny(sm, board_refusal(hz, sm->view.power));
 		return;
 	}
 	sm->air_keyed = true;
@@ -7359,7 +7388,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	outputs(sm);
 	const channel_t *ch = &sm->view.ch;
 	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
-		deny(sm, board_refusal());
+		deny(sm, board_refusal(ch->tx_hz, sm->view.power));
 		return;
 	}
 #if CONFIG_NET_USRP
@@ -7589,7 +7618,7 @@ static void hotspot_follow_power(radio_sm_t *sm)
 
 #if RADIO_SM_CW
 // --- CW IDs: the hotspot's (SEND_CWID, docs/spec/mmdvm-protocol.md 2.11; the hotspot is idle, mmdvm.c accepts it only
-// then) and the standalone SFR repeater's (CONFIG_SFR_CWID, docs/spec/sfr.md 4, CW ID). The DMR keying is released, the
+// then) and the standalone SFR repeater's (CONFIG_SFR, docs/spec/sfr.md 4, CW ID). The DMR keying is released, the
 // board goes to FM and keys a carrier on the TX frequency, the board's TX tone is keyed in Morse (core/radio/morse.c)
 // at the settings' speed, then FM is left: set_mode(DMR) sets up the modem again (gotcha 8.13), the receiver goes
 // back to the RX frequency and the hotspot's keying is armed again, or the repeater role starts again ---
@@ -7612,7 +7641,7 @@ static void cw_key(radio_sm_t *sm, bool down)
 static void cw_ended(radio_sm_t *sm, bool sent, uint32_t ms)
 {
 	(void)ms;
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (sm->cw_sfr) {
 		if (sent) {
 			sm->view.dmr.sfr_cwid_sent++;
@@ -7640,7 +7669,7 @@ static void cw_restore(radio_sm_t *sm)
 	sm->cw_key = false;
 	sm->board_mode = RADIO_MODE_DMR;
 	board.radio->set_mode(RADIO_MODE_DMR);
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (sm->cw_sfr) {
 		board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
 		dmr_begin(sm);		// the role again (sfr_rpt still set; cw_sfr keeps the ID schedule), or the call
@@ -7718,7 +7747,7 @@ static void cw_start(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 // The SFR repeater's ID, idle and due (sfr_rpt_tick): the runner lets go of the modem, sfr_rpt stays set (PTT stays
 // refused, the poll leaves the state alone) and the callsign is keyed on the channel's frequency
 static void cw_start_sfr(radio_sm_t *sm, uint32_t now_ms)
@@ -7789,7 +7818,7 @@ static void hotspot_enter(radio_sm_t *sm, uint32_t rx_hz, uint32_t now_ms)
 		return;		// the air interface bench has the modem
 	}
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	cw_cancel(sm);
 #endif
 	scan_stop(sm, false, now_ms);
@@ -7887,7 +7916,7 @@ static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->air_bench || sm->hotspot || sm->ptt || sm->view.state == RS_TX || keyed) {
 		return;
 	}
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	cw_cancel(sm);
 #endif
 	scan_stop(sm, false, now_ms);
@@ -8072,7 +8101,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 {
 	vfo_saved_t v;
 	vfo_saved_get(st, idx, &v);
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	uint32_t id = v.talk & 0xFFFFFFu;
 	sm->vfo_talk_id = id <= DMR_ID_MAX ? id : 0;
 	sm->vfo_talk_private = sm->vfo_talk_id != 0 && (v.talk & 0x80000000u) != 0;
@@ -8083,8 +8112,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 	sm->vfo_ch.rx_hz = v.rx_hz;
 	sm->vfo_ch.tx_hz = v.tx_hz != 0 ? v.tx_hz : v.rx_hz;
 	// The saved mode if this build has that VFO (P25: and the board runs it); an older record holds FM
-	sm->vfo_ch.mode = v.mode == RADIO_MODE_DMR && CONFIG_VFO_DMR ? RADIO_MODE_DMR :
-		v.mode == RADIO_MODE_FM && CONFIG_VFO_FM ? RADIO_MODE_FM :
+	sm->vfo_ch.mode = v.mode == RADIO_MODE_DMR && (CONFIG_VFO && CONFIG_DMR) ? RADIO_MODE_DMR :
+		v.mode == RADIO_MODE_FM && (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM :
 		v.mode == RADIO_MODE_P25 && p25_ok() ? RADIO_MODE_P25 :
 		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN : VFO_MODE_DEFAULT;
 	if (sm->vfo_ch.mode != v.mode) {
@@ -8122,7 +8151,7 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 			st->vfo2_tx_tone = v->tx_tone.value;
 			st->vfo2_sfr = v->sfr_a;
 		}
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 		st->vfo2_talk = sm->vfo_talk_id | (sm->vfo_talk_private ? 0x80000000u : 0);
 #endif
 		return;
@@ -8141,7 +8170,7 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 		st->vfo_tx_tone = v->tx_tone.value;
 		st->vfo_sfr = v->sfr_a;
 	}
-#if CONFIG_VFO_DMR
+#if CONFIG_VFO && CONFIG_DMR
 	settings_set_vfo_talk(st, sm->vfo_talk_id, sm->vfo_talk_private);
 #endif
 }
@@ -8322,13 +8351,13 @@ static void clamp_settings(radio_settings_t *s)
 	if (s->roam_survey > 2) {
 		s->roam_survey = 1;
 	}
-	// 0 repeat only, 1 both (first arrival), 2 both (dual-path RX, CONFIG_SFR_DUALPATH_RX; else first arrival)
+	// 0 repeat only, 1 both (first arrival), 2 both (dual-path RX, CONFIG_SFR; else first arrival)
 	if (s->sfr_rx > 2) {
 		s->sfr_rx = 0;
-	} else if (s->sfr_rx == 2 && !CONFIG_SFR_DUALPATH_RX) {
+	} else if (s->sfr_rx == 2 && !CONFIG_SFR) {
 		s->sfr_rx = 1;
 	}
-	if (s->sfr_cwid > 4 || !CONFIG_SFR_CWID) {
+	if (s->sfr_cwid > 4 || !CONFIG_SFR) {
 		s->sfr_cwid = 0;
 	}
 }
@@ -9525,9 +9554,9 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 	}
 	switch (mode) {
 	case RADIO_MODE_FM:
-		return sm->view.vfo ? CONFIG_VFO_FM : CONFIG_FM;
+		return sm->view.vfo ? (CONFIG_VFO && CONFIG_FM) : CONFIG_FM;
 	case RADIO_MODE_DMR:
-		return !radio_listen_band(sm->view.ch.rx_hz) && !(sm->view.vfo && !CONFIG_VFO_DMR);
+		return !radio_listen_band(sm->view.ch.rx_hz) && !(sm->view.vfo && !(CONFIG_VFO && CONFIG_DMR));
 	case RADIO_MODE_P25:
 		return p25_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	case RADIO_MODE_NXDN:
@@ -10320,6 +10349,9 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st;
+#if CONFIG_SYNTH_LOCK
+	st.unlocked = false;	// a board that can't tell leaves it
+#endif
 	sm->led_now = now_ms;
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
@@ -10406,6 +10438,16 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
 	sm->view.noise = st.noise;
+#if CONFIG_SYNTH_LOCK
+	// The lock bit can read wrong once while the synthesizer settles or hunts: a change counts after
+	// RADIO_UNLOCK_POLLS polls in a row that disagree with the view, either way
+	sm->unlock_polls = st.unlocked != sm->view.rx_unlocked ? (uint8_t)(sm->unlock_polls + 1u) : 0u;
+	if (sm->unlock_polls >= RADIO_UNLOCK_POLLS) {
+		sm->unlock_polls = 0;
+		sm->view.rx_unlocked = st.unlocked;
+		changed(sm);
+	}
+#endif
 #if CONFIG_DMR
 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).
@@ -10624,7 +10666,7 @@ static void sfr_rpt_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_sfr_view_t v;
 
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (sm->cw_phase != 0) {
 		return;		// the ID is being keyed (cw_service); the role starts again after it
 	}
@@ -10637,7 +10679,7 @@ static void sfr_rpt_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 	radio_sfr_poll(now_ms);
 	radio_sfr_get_view(&v);
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	if (radio_cwid_due(&sm->cwid, radio_cwid_interval_ms(sm->set.sfr_cwid), v.keyed || v.inbound_busy, now_ms)) {
 		cw_start_sfr(sm, now_ms);
 		return;

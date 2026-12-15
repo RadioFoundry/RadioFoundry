@@ -72,7 +72,7 @@ void debuglink_view_air(dl_text_t *t)
 	airqStats_t q;
 
 	airqGetStats(&q);
-	// Depth in packets and in octets now, and the most of each since start: what sizes CONFIG_DMR_AIR_QUEUE_BYTES
+	// Depth in packets and in octets now, and the most of each since start: what sizes DMR_AIR_QUEUE_BYTES
 	dl_text(t, "airq.built=1\nairq.depth=%u\nairq.bytes=%u\nairq.high=%u\nairq.high_bytes=%u\nairq.capacity=%u\n",
 		q.depth, q.bytes, q.highWater, q.highWaterBytes, q.capacity);
 	dl_text(t, "airq.queued=%u\nairq.full=%u\nairq.sent=%u\nairq.failed=%u\n", (unsigned)q.queued,
