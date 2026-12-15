@@ -12,11 +12,11 @@ static const band_t bands[] = {
 #endif
 #if CONFIG_RX_EXT
 	// Receive only past the rated bands, while the user turns it on (hardware-dm1801pro.md, Receive past the rated
-	// bands). The synthesizer locks to 585 MHz and from 738.5 MHz, never between. Keep these last
+	// bands). The synthesizer locks to 585 MHz and from 738.25 MHz, never between: 1 MHz inside each. Keep these last
 	{ 16000000, 65000000, false },
 	{ 174000000, 400000000, false },
-	{ 470000000, 580000000, false },
-	{ 761000000, 880000000, false },
+	{ 470000000, 584000000, false },
+	{ 740000000, 880000000, false },
 #endif
 };
 #define BANDS_RX_EXT_COUNT	4	// the entries under CONFIG_RX_EXT (board_t.rx_ext_count)

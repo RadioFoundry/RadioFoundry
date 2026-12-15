@@ -26,10 +26,10 @@ static bool rated(uint32_t hz)
 
 int main(void)
 {
-	static const uint32_t ext_only[] = { 16000000u, 50000000u, 200000000u, 470000001u, 580000000u, 761000000u,
-					     851000000u, 880000000u };
-	static const uint32_t never[] = { 15999999u, 580000001u, 600000000u, 625000000u, 700000000u, 740000000u,
-					  760999999u, 880000001u, 927250000u };
+	static const uint32_t ext_only[] = { 16000000u, 50000000u, 200000000u, 470000001u, 584000000u, 740000000u,
+					     761000000u, 851000000u, 880000000u };
+	static const uint32_t never[] = { 15999999u, 584000001u, 600000000u, 625000000u, 700000000u, 739999999u,
+					  880000001u, 927250000u };
 	for (unsigned ext = 0; ext < 2; ext++) {
 		board_rx_ext_set(ext != 0);
 		for (unsigned i = 0; i < sizeof ext_only / sizeof ext_only[0]; i++) {
