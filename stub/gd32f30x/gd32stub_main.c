@@ -99,7 +99,7 @@ __attribute__((section(".stub_header"), used)) const gd32stub_header_t gd32stub_
 	.flags = GD32STUB_FLAG_FEEDS_FWDGT,
 };
 
-// The free watchdog: RadioFoundry started it (CONFIG_WATCHDOG) and nothing but a reset stops it, so the stub feeds it
+// The free watchdog: RadioFoundry started it and nothing but a reset stops it, so the stub feeds it
 // everywhere it can spend time. A write to its control register while it isn't running does nothing
 void stub_feed(void)
 {

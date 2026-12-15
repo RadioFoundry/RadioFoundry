@@ -14,6 +14,9 @@ There are two kinds:
 | **MMDVM SFR** | The hotspot repeats; an MMDVM host turns it on and links it to a network (section 2) | Built, passes on air |
 | **Standalone SFR** | A channel set up for SFR in the codeplug, no host: the repeater roles (Rpt, Rpt Moto) and the user roles (User, ERDM) | Experimental: built, host tested, on the SDR bench; not reliable end to end (section 6) |
 
+Measured limits depend on the modem. The HR_C6000 path repeated every inbound burst in 5 of 5 runs and did not show
+the keyed voice-RAM limit. See the [feature matrix](../feature-matrix.md) for each radio's state.
+
 ## 1. Layers
 
 | Layer | File | What it does |
@@ -51,7 +54,10 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
   - late entry: outside a voice call a lone voice A is held; a B 60 ms after it starts the call;
   - while keyed (or for a burst the modem reports out of step) the checksums are checked here, not taken from the
     chip: RS(12,9) of headers and terminators, CRC-CCITT of PI, CSBK, MBC and data headers. A header or terminator
-    that fails and matches the call's LC in its first five bytes is rebuilt from the call's LC (`sfrLcBurstGuess`);
+    that fails and matches the call's LC in its first five bytes is rebuilt from the call's LC (`sfrLcBurstGuess`).
+    The modem driver numbers keyed voice and drops stale voice RAM; the runner keeps that number and uses the open
+    call's inbound color code instead of the unreliable EMB color code, with a 2 s rejoin window while the RF LC is
+    still known;
   - keyed aligned to the inbound call (`DMR_TIMING_ALIGNED`, the outbound TS) when one is being heard, else on its own
     slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem, one engine
     decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
@@ -142,12 +148,12 @@ each.
 |---|---|
 | 0 Repeater (default) | The repeat only. The talker's copy is dropped (`dmr_call` stat `rx_sfr_direct`) |
 | 1 First copy | Both copies; each voice burst once, whichever comes first (`sfrDedupVoice`, stat `rx_sfr_dup`). The second copy of a header doesn't restart the burst sequence |
-| 2 Dual-path RX (`CONFIG_SFR_DUALPATH_RX`) | As first copy, but a voice burst with a frame whose C0 Golay check fails (`ambeFecDecode`) is held up to `DMR_SFR_DUALPATH_MS` (120 ms) for the other copy, and each failed frame is taken from it when its own check passes (stats `rx_sfr_held`, `rx_sfr_fixed`). A pass/fail check per frame, nothing ranked. No other copy in time: the burst plays as it came. Encrypted voice is never held |
+| 2 Dual-path RX | As first copy, but a voice burst with a frame whose C0 Golay check fails (`ambeFecDecode`) is held up to `DMR_SFR_DUALPATH_MS` (120 ms) for the other copy, and each failed frame is taken from it when its own check passes (stats `rx_sfr_held`, `rx_sfr_fixed`). A pass/fail check per frame, nothing ranked. No other copy in time: the burst plays as it came. Encrypted voice is never held |
 
 The setting is stored in bits 1-2 of the settings record's `rpt_beacon` byte (`settings-store.md`), set in
 Settings > Talk & listen > SFR receive and by debug link setting 30.
 
-CW ID (`CONFIG_SFR_CWID`, `core/radio/radio_cwid.c`): the repeater role can identify itself in Morse. The setting
+CW ID (`core/radio/radio_cwid.c`): the repeater role can identify itself in Morse. The setting
 `sfr_cwid` picks the interval: 0 off (default), 1 5 min, 2 10 min, 3 15 min, 4 30 min. It is stored in bits 3-5 of
 `rpt_beacon`, set in Settings > Talk & listen > SFR CW ID and by debug link setting 32.
 

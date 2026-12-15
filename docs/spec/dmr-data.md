@@ -77,7 +77,8 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
   and counts disagreements with the modem's flag (`data.rx_crc_flag_mismatch`); its own check decides.
 - Blocks count only within 400 ms of the previous header, CSBK or block (gotcha 5.4); others are dropped
   (`data.rx_blocks_stale`). Rate 1/2, 3/4 and 1 blocks, confirmed (serial number and CRC-9 skipped) and unconfirmed;
-  the packet's CRC-32 decides.
+  the packet's CRC-32 decides. Every block in a packet must use the same rate (TS 102 361-3 5.3.0). Response data
+  blocks are accepted only at Rate 1/2 (TS 102 361-1 8.2.2.3, 9.2.5).
 - Addressed to us: our ID, or a group that is the channel's talkgroup or in its listen list.
 - Confirmed data to us gets an ETSI response (ACK with its N(S)) before anything else (gotcha 5.6); bad or lost
   blocks a selective ACK, a CRC-32 failure with good blocks a NACK, a repeat of the packet we ACKed last (same N(S)
@@ -624,12 +625,12 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   Every block good and the CRC-32 wrong: a NACK (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before
   the header's count (lost bursts): the selective ACK 300 ms after the last one.
 - Every response (ACK, NACK, selective ACK) goes with one preamble CSBK in front (`DMR_DATA_REPLY_PREAMBLES`). An
-  AT-D578UV's modem (SCT3258), back on receive after its packet, missed most lone response headers sent 120-300 ms
+  SCT3258 modem ([modem-sct.md](modem-sct.md)), back on receive after its packet, missed most lone response headers sent 120-300 ms
   later: 4 ACKs heard for 8 packets on the bench (2026-12-09, both radios at 1 W or less), every one of 9 with the
-  preamble. A DM-32 heard every lone header. Spacing the response 100 ms further from the packet did not help. The
-  likely cause (modem-sct.md 3): a response 100 ms or more after the D578's packet meets the late-carrier re-arm, and
+  preamble. A radio with an HR_C7000 heard every lone header. Spacing the response 100 ms further from the packet did not help. The
+  likely cause (modem-sct.md 3): a response 100 ms or more after that radio's packet meets the late-carrier re-arm, and
   the board's carrier reading comes every 25 ms (`RADIO_POLL_MS`), so a 27.5 ms burst is often over before the chip
-  is ready again; the preamble's 60 ms covers it. A MOTOTRBO radio's lone ACK to a D578 would still be at risk.
+  is ready again; the preamble's 60 ms covers it. A MOTOTRBO radio's lone ACK to a radio with this modem would still be at risk.
 - A selective retry for a packet we don't hold (another packet came between): a NACK, so the sender sends it whole.
 - The packet again with the N(S) and the data (a 16-bit fold of its CRC-32) we ACKed last from that radio, within
   20 s of the last copy: ACKed, not passed on (`ip.rx_duplicates`). The standard keys on N(S) alone; BrandMeister
@@ -672,7 +673,7 @@ gateway's one-packet mailbox (#154): a host that sent a second datagram while th
 | Property | Value |
 |---|---|
 | Producers | the IP gateway (the host link task), zone sharing (any task); `airqPut`, `airqPutBatch` (all or none) |
-| Buffer | a static byte ring of `CONFIG_DMR_AIR_QUEUE_BYTES` octets (default 2048); no allocation |
+| Buffer | a static byte ring of `DMR_AIR_QUEUE_BYTES` octets (default 2048); no allocation |
 | Record | a 36-octet header, then the packet, rounded up to 4 octets. Each packet takes its own length, not a fixed slot |
 | Count | no limit but the bytes: a put is refused only when the packet doesn't fit |
 | Layout | a record never wraps. When the end of the buffer has no room, the end is left unused and the record goes at the start, so the data service reads the oldest in place while others are added |
@@ -685,7 +686,7 @@ gateway's one-packet mailbox (#154): a host that sent a second datagram while th
 datagrams. The RAM is the buffer only: raw (SAP 10) packets are built in the data service's burst list (12.8). Measured on one
 board's build: RAM use rose from 101,664 to 108,056 bytes of 131,068 with the queue, zone sharing and its screens,
 which leaves about 22 KB. A packet may come in two pieces (`airqItem_t.tail`), copied into the queue one after the
-other, so a zone share fragment needs no buffer of its own before the queue; boards with less headroom set a smaller `CONFIG_DMR_AIR_QUEUE_BYTES` (at least 2 x (36 + 612)).
+other, so a zone share fragment needs no buffer of its own before the queue; boards with less headroom set a smaller `DMR_AIR_QUEUE_BYTES` (at least 2 x (36 + 612)).
 
 #### 12.6.2 Chaining
 
@@ -716,7 +717,7 @@ ETSI DMR doesn't need a gap between data packets: each has its own data header, 
 
 #### 12.6.3 The guard
 
-Between separate transmissions the service waits `CONFIG_DMR_DATA_TX_GUARD_MS` (default 250 ms) after our own
+Between separate transmissions the service waits `DMR_DATA_TX_GUARD_MS` (default 250 ms) after our own
 transmission ended before it starts another that isn't a reply. Replies (ETSI responses, CSBK answers) are not held:
 the sender waits for them. The end is stamped at the first tick after the stack reports it, never before the real end.
 Lists held back are counted (`data.tx_guarded`).

@@ -34,7 +34,9 @@ MODEM_EXTRA = 1     # modem-voice radios: bursts counted past a late entry's 20 
 def _bench_call(radio, sdr_bench, pytestconfig, **kw):
     """One bench call with the given a bench_tx voice job options; returns (counter deltas, dmr + dmr_call view)."""
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
-    kw.setdefault("dst", tg)
+    cc, dst, private = radio.dmr_call_target(cc, tg)
+    if "dst" not in kw:
+        kw.update(dst=dst, private=private)
     kw.setdefault("src", BENCH_SRC)
     kw.setdefault("superframes", 4)
     radio.reset_counters()
@@ -214,6 +216,45 @@ def test_pi_bit(radio, sdr_bench, pytestconfig, family):
     assert d["call.rx_calls"] == 1 and d["call.rx_encrypted_calls"] == 0, d
     assert d["call.rx_enc_dropped"] == 0 and d["call.rx_voice_bursts"] >= 22, d
     assert v["last.encrypted"] == "0", v
+
+
+ONE_SHOT_TG = 9990777       # a talkgroup chosen for now, in no RX group list
+ONE_SHOT_PEER = 9990555     # the private ID the one-shot calls
+
+
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.rf
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_one_shot_keeps_talkgroup(radio, sdr_bench, pytestconfig):
+    """A one-shot private call (a focused row, PTT once) keeps the talkgroup it stands in for heard during its reply
+    window, on the channel's slot; another talkgroup still isn't played (#1814)."""
+    _on_dmr_channel(radio, pytestconfig)
+    L = radio.link
+    reply_s = radio.view(["features"]).get("set.reply_s")
+    try:
+        L.setting("reply_s", 30)        # room for the bench calls inside the window
+        L.dmr_target(ONE_SHOT_TG, private=False)
+        radio.wait_for(lambda x: x.get("dmr.target_id") == str(ONE_SHOT_TG), sections=("dmr",), what="TG for now")
+        L.dmr_focus(ONE_SHOT_PEER, private=True)
+        with sdr_bench.lease():
+            radio.ptt_for(1.0)
+            radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+        L.dmr_focus(0)
+        v = radio.wait_for(lambda x: x.get("dmr.one_shot") == "1" and x.get("dmr.reply_active") == "1",
+                           sections=("dmr",), what="one-shot reply window")
+        assert v["dmr.target_id"] == str(ONE_SHOT_PEER), v
+        d, _ = _bench_call(radio, sdr_bench, pytestconfig, dst=ONE_SHOT_TG + 1, private=False)
+        assert d["call.rx_calls"] == 1 and d["call.rx_calls_played"] == 0, d
+        d, _ = _bench_call(radio, sdr_bench, pytestconfig, dst=ONE_SHOT_TG, private=False)
+        assert d["call.rx_calls"] == 1 and d["call.rx_calls_played"] == 1, d
+        assert radio.view(["dmr"]).get("dmr.one_shot") == "1", "the reply window ended before the bench call"
+    finally:
+        L.dmr_focus(0)
+        L.reply_cancel()
+        L.dmr_target_clear()
+        L.setting("reply_s", 0xFF if reply_s in (None, "codeplug") else int(reply_s))
 
 
 @pytest.mark.feature("dmr_voice")

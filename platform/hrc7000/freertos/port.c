@@ -18,7 +18,7 @@
 #include "task.h"
 #include "platform.h"
 #include "config.h"
-#if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+#if CONFIG_CRASH_LOG
 #include "app/watchdog.h"
 #endif
 
@@ -106,7 +106,7 @@ void vPortExitCritical(void)
 void vPortTickHandler(void)
 {
 	hrc_timer_ack(TIMER_TICK);
-#if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+#if CONFIG_CRASH_LOG
 	watchdog_tick();	// a record before the watchdog's reset (crash-log.md 1.1)
 #endif
 	if (xTaskIncrementTick() != pdFALSE) {
