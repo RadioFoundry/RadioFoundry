@@ -218,7 +218,7 @@ The table is built once per transmission.
 | Fit (`air_softmodem_tx_fit`) | What the tap must give |
 |---|---|
 | Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0 |
-| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's) |
+| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's, root raised cosine 0.2 without a shaper for YSF) |
 | Rate | `tx_rate_hz` 5 or 10 samples a symbol |
 | Band | `tx_hi_hz` at least 0.55 of the symbol rate; `tx_lo_hz` at most a hundredth of it (four levels) or a twentieth (two) |
 | Filters | `tx_eq` up to 255 taps; `tx_lf` at the symbol rate or twice it, within the transmitter's history |
