@@ -48,6 +48,9 @@ void sct_health_answer(sct_health_t *h, bool mode, uint32_t now_ms);
 void sct_health_miss(sct_health_t *h, uint32_t now_ms);
 // The chip refused or ignored a mode change: a fault at once
 void sct_health_fail(sct_health_t *h, sct_fault_t why, uint32_t now_ms);
+// The PCM stream closed: its fault ends with it, so a chip that answers the rest is not restarted in another mode. A
+// fault soon after goes on with the back-off (SCT_HEALTH_STABLE_MS)
+void sct_health_stream_end(sct_health_t *h, uint32_t now_ms);
 // A restart is due: a fault, its back-off over. The caller adds its own conditions (not while transmitting). A fault
 // within SCT_HEALTH_STABLE_MS of the last one's end goes on with that one's back-off: a chip that boots and then fails
 // again at once is not restarted in a loop

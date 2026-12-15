@@ -2999,8 +2999,19 @@ static void test_pcm_stall(void)
 	sct_dmr_get_health(&sh);
 	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 2);
 	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS - 1) && sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS));
-	m->pcm_stop();	// no stream: the back-off's own wait
-	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS) && sct_dmr_restart_due(6200 + 5000));
+	sct_dmr_poll(6200);
+	m->pcm_stop();	// the stream closed (FM, say): its fault ends, no restart
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE && !sct_dmr_restart_due(6200 + 30000));
+	// Open again and silent within SCT_HEALTH_STABLE_MS: the back-off goes on from where it was
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	sct_dmr_poll(6400);
+	sct_dmr_poll(6600);
+	sct_dmr_poll(6800);
+	sct_dmr_poll(7000);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 2 && !sct_dmr_restart_due(7000));
+	m->pcm_stop();
 
 	// A start long after the last poll: the stall time counts from the first poll after the start
 	sct_dmr_init(&pr);

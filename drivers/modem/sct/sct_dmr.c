@@ -1777,6 +1777,7 @@ static void x_pcm_stop(void)
 	send(&p);
 	s.pcm_tx = false;
 	pcm_mute(false);
+	sct_health_stream_end(&s.health, s.now);
 }
 
 static void x_pcm_tx(bool on)
@@ -2122,7 +2123,7 @@ static void pcm_watch(void)
 	if (s.pcm_stall_run < 0xFFu)
 		s.pcm_stall_run++;
 	if (s.pcm_stall_run >= SCT_HEALTH_MISSES) {
-		// Left to the restart: only the stream or a restart ends this fault, not a setup's or a codec write's ack
+		// Left to the restart: only the stream, its close or a restart ends this fault, not a setup's or a codec write's ack
 		sct_health_fail(&s.health, SCT_FAULT_STREAM, s.now);
 		return;
 	}

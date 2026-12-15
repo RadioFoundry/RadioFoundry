@@ -64,6 +64,14 @@ void sct_health_fail(sct_health_t *h, sct_fault_t why, uint32_t now_ms)
 	found(h, why, now_ms);
 }
 
+void sct_health_stream_end(sct_health_t *h, uint32_t now_ms)
+{
+	if (h->fault == SCT_FAULT_STREAM) {
+		h->fault = SCT_FAULT_NONE;
+		h->ok_ms = now_ms;
+	}
+}
+
 bool sct_health_due(const sct_health_t *h, uint32_t now_ms)
 {
 	return h->fault != SCT_FAULT_NONE && (int32_t)(now_ms - h->next_ms) >= 0;
