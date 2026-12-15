@@ -39,6 +39,17 @@ patches three hooks and caves, and re-interleaves it with CRC-16/CMS block tags:
 
 The builder fails if the input or output hash differs from these tested values.
 
+## Version compatibility (important)
+
+This builder/source targets **HF6853/DMR firmware V1.2.0.24 only**. Do not flash
+the V1.2.0.24 patched image onto a radio running V1.2.0.32, and do not downgrade
+the main AT32 firmware just to use it: AT32 V3.25 ships with DMR V1.2.0.32
+(which changed the default parameter order for commands `0x82`/`0x83`), so
+mixing V1.2.0.24 with a V3.25 main firmware is not a tested combination.
+Support for V1.2.0.32 (`FM100B_V1.2.0.32_20260130.bin`, SHA-256
+`f8f84eaf8779fad28914204d75732bb48390aec57679a91f61129420d75d7c01`) is a
+separate patch target to be built and validated from the same cave sources.
+
 ## Flashing and recovery
 
 Use the stock **Windows OEM DMR Upgrade Tool** (from the same Radtel package)

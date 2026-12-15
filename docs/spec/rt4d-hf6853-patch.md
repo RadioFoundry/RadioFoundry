@@ -8,7 +8,11 @@ P25 and NXDN stacks.
 ## Firmware dependency (user-supplied)
 
 The vendor image is **not shipped in this tree** and must be downloaded from
-Radtel's RT-4D support package (DMR Upgrade Tool 251010):
+Radtel's RT-4D support package (DMR Upgrade Tool 251010). This builder targets
+**V1.2.0.24 only**; do not flash this patched image onto V1.2.0.32 radios or mix
+it with AT32 V3.25 (which ships with DMR V1.2.0.32). A V1.2.0.32 patch target
+using `FM100B_V1.2.0.32_20260130.bin` (SHA-256 `f8f84eaf…`, package 260204)
+must be rebuilt/validated separately.
 
 | Item | Value |
 |---|---|

@@ -85,8 +85,11 @@ TASK LIST (15 work packages)
     Emulator: 4800 136-140/144 (sum 2896/3024), 2400 unshifted 56-72/72 (sum
     1465/1512), shifted 67-72/72 (sum 1478/1512, previously 1424 with 47/72
     outlier); docs updated.
-    Remaining: optional reduction of residual block-start symbol errors and
-    full-engine RX FEC-lock check; hardware validation belongs to Task 05.
+    Remaining: add HF6853 V1.2.0.32 as a second patch target from the same cave
+    sources (tool package 260204, input SHA f8f84eaf…; radio testers run
+    AT32 V3.25 + DMR V1.2.0.32), optional reduction of residual block-start
+    symbol errors, and full-engine RX FEC-lock check; hardware validation
+    belongs to Task 05.
     Exit: T1 4800 + 2400 + shifted-phase regressions pass; patch builder
     reproduces final hash; docs updated.
     Next step: carry final image into Task 05 bench cycle.
