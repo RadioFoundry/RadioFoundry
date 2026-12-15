@@ -5,6 +5,7 @@
 #include "sct_dmr.h"
 #include "sct_pkt.h"
 #include "debuglink/dlog.h"
+#include "fec/crc16.h"
 
 #define TXQ_DEPTH	8
 #define LC_BYTES	9
@@ -779,18 +780,6 @@ static void tx_step(void)
 
 // --- RX ---
 
-static uint16_t crc_ccitt(const uint8_t *buf, uint8_t len)
-{
-	uint16_t crc = 0;
-
-	for (uint8_t i = 0; i < len; i++) {
-		crc ^= (uint16_t)(buf[i] << 8);
-		for (int b = 0; b < 8; b++)
-			crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
-	}
-	return (uint16_t)~crc;
-}
-
 // TS 102 361-1 B.3.12 CRC masks of the 10-octet kinds
 static uint16_t crc_mask(uint8_t kind)
 {
@@ -976,7 +965,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		if (mask != 0 && n == 10) {
 			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
 			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
-			uint16_t crc = (uint16_t)(crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
+			uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
 
 			b.payload[10] = (uint8_t)(crc >> 8);
 			b.payload[11] = (uint8_t)crc;

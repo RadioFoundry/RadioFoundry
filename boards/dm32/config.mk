@@ -31,6 +31,9 @@ CONFIG_VOX ?= n
 # every switch but USB and USB_NETWORK (platform/hrc7000/config.mk), and NAND_STORAGE (below), and keeps about
 # 520 B free
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (docs/spec/hardware-dm32.md 10)
+# SNMP (about 6 KB) follows the IP gateway, so the maximal configuration turns it off here, for YSF's VW and
+# positions: with it the maximal image ran past the 880 KB of code space (the default image keeps SNMP)
+MAXIMAL_VARS := CONFIG_SNMP=n
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
@@ -49,5 +52,9 @@ endif
 
 # The HR_C7000 engine implements the hotspot MS outbound path (drivers/modem/hrc7000/hrc7000_dmr.c)
 MCU_DEFS += -DHOTSPOT_MS_HW=1
+# Left out of tools/ci.sh's maximal configuration: Chinese (about 48 KB, 27 KB of it the glyphs). With every other
+# language and YSF the maximal image doesn't fit the app region; the maximal builds of the radios with room still
+# carry Chinese
+MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y

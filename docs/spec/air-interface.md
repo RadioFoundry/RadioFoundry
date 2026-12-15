@@ -218,7 +218,7 @@ The table is built once per transmission.
 | Fit (`air_softmodem_tx_fit`) | What the tap must give |
 |---|---|
 | Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0 |
-| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's) |
+| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's, root raised cosine 0.2 without a shaper for YSF) |
 | Rate | `tx_rate_hz` 5 or 10 samples a symbol |
 | Band | `tx_hi_hz` at least 0.55 of the symbol rate; `tx_lo_hz` at most a hundredth of it (four levels) or a twentieth (two) |
 | Filters | `tx_eq` up to 255 taps; `tx_lf` at the symbol rate or twice it, within the transmitter's history |
@@ -232,7 +232,7 @@ The table is built once per transmission.
 | Settle | `tx_settle_ms` (0: none): the profile's idle symbols go out that long before the first queued symbol, for a path whose deviation ramps up after key-up. `AIR_EV_TX_STARTED` gives the first queued symbol's time, after them |
 | Fill | each poll writes samples until the tap is 30 ms ahead of `now_us`. A queue that runs dry sends idle symbols once the tap is less than 8 ms ahead, with `AIR_EV_TX_UNDERRUN`. A poll that finds the tap behind its clock moves the time base on and reports an underrun |
 | End | after the last chunk, the transmitter's tail (the pulse's look-ahead), then `tx_stop` once `now_us` is `tx_delay_us` past the last sample's time; receive starts again and `AIR_EV_TX_DONE` follows |
-| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with argument 1. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed` and `nxdn.tx_failed` |
+| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with argument 1. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed`, `nxdn.tx_failed` and `ysf.tx_failed` |
 
 The board's `now_us` is the sample clock: a board whose output is taken in blocks by another processor counts the
 samples taken, so the tap's time follows what left, not what was written. `tx_delay_us` covers the way from that
@@ -246,7 +246,7 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | | |
 |---|---|
 | Switch | `CONFIG_AIR_RX_ADAPT`, turned on by a mode that asks; needs an air-framed mode and `CONFIG_SUBTONE` (the tone and code lists, `core/radio/tones.h`) |
-| Boards | HR_C7000 only so far ([feature-matrix.md](../feature-matrix.md)) |
+| Boards | HR_C7000 and HR_C6000 radios; what is tested on each: [feature-matrix.md](../feature-matrix.md) |
 | State | Lent by the mode's engine for its session (`air_softmodem_lend`, about 1.6 KB). The soft modem grows by a pointer |
 | Per-sample path | 32 bits, no divide (section 6). The equalizer divides once a symbol, the DCS search once a word |
 | Coefficients | Worked out in integers at open and at a pick (a series cosine). No floating point |
@@ -284,6 +284,8 @@ nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
 | Lock | A standard code's codeword locks, only while the receiver is locked to a signal (on noise alone a few words' average can pass for a codeword); three words that are not unlock. The code is reported once it has been read twice; until then one word that isn't it ends the lock. Lost samples unlock it (the word's place moved; the averages stay and follow it). Forgotten with the tone after 2 s with no sync |
 | Removal | While locked, the word read times one bit's shape (at each of the 8 places in a bit, the mean of the 23 bits' bins, each with its bit's sign), interpolated between bins, off each sample before the CTCSS notch |
 | Code | Read as a standard code (`tones_dcs`) from any rotation; an inverted code reads as its pair (023 inverted is 047) |
+| Occurrence | Expected to be extremely rare, and may not occur on the air at all: no repeater that sends DCS under C4FM is on record here. Every DCS result is from a model or a bench signal |
+| Limits | With only a DCS code under the signal, the tone search can pick a CTCSS tone that isn't there: 13 of 80 bench calls at 650 Hz deviation, all with 125 or 365 (192.8 or 210.7 Hz, some then 199.5 Hz), 87 to 89 of 89 frames received in each. Left as it is, for how rare the case is |
 
 **Modeled channel** (`airSoftmodemTest`, a C4FM profile at 4800 symbols/s, 8 kHz tap), symbol errors:
 
@@ -310,6 +312,10 @@ Before `air_session_tx_go` only the radio core's task touches the transmit side,
 A mode that has nothing ready in `tx_fill` adds nothing and is asked again one chunk later; it must add something
 before the queue falls under the provider's lead, or the provider sends idle symbols and reports an underrun.
 
+A transmission ends the reception in hand, as the receiver hears nothing meanwhile: at `AIR_EV_TX_STARTED` the mode's
+`rx_lost` is called, in the provider's task, and at `AIR_EV_TX_DONE` once more for anything taken in between. A far
+end still sending after it is a new reception, joined late.
+
 Transmit states: idle, priming, on, ending (the last symbol is queued), done.
 
 In the radio core each mode on the air interface fills one table of these steps (`radio_air_ops_t`,
@@ -319,12 +325,31 @@ before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A bo
 version that can't carry the air modes' voice (`board_t.modem_version_unsupported`) refuses PTT the same way:
 `tx_deny=modem_version` ("Unsupported baseband version").
 
+### 7.1 The shared voice engine
+
+NXDN and YSF run their engines on `air_voice` (`core/air/air_voice.h`): the session, the call in hand and whether it
+plays, the view the radio core reads (published under a sequence count), and transmit, where `tx_fill` takes the
+encoder's voice frames into the mode's call layer and sends silence once the encoder falls behind the provider's lead.
+A mode gives what differs:
+
+| The mode gives | NXDN | YSF |
+|---|---|---|
+| Its call layer's transmit steps (`air_voice_tx_ops_t`: ready, symbols, sent, done, voice, end) | `nxdn_call_tx_*` | `ysf_call_tx_*` |
+| Which calls play (`air_voice_rx_fields(..., play)`) | RAN, group or unit, the traffic key | the DG-ID, DN voice only |
+| What a transmission sends (before `air_voice_tx_prime`) | the VCALL | the header's fields, or a room command |
+| Its typed hooks, called on the event `air_voice` returns (start, update, end) | `nxdn_engine_hooks_t` | `ysf_engine_hooks_t` |
+
+On the radio core's side both use `radio_air_voice.c`: the DMR side's voice path as sink and source, the engine's
+memory (`radio_air_engine_get`) and the counters every such mode keeps (`radio_air_counts_t`). P25's engine is not on
+it yet.
+
 ## 8. Users
 
 | User | State |
 |---|---|
 | P25 Phase 1 conventional voice | written, host tested ([p25.md](p25.md)) |
-| NXDN conventional voice, 4800 and 9600 bit/s | written, host tested, in the radio core ([nxdn.md](nxdn.md) 6) |
+| NXDN conventional voice, 4800 and 9600 bit/s | written, host tested, in the radio core ([nxdn.md](nxdn.md) 6), on `air_voice` (7.1) |
+| YSF DN voice | written, host tested, in the radio core ([ysf.md](ysf.md)), on `air_voice` (7.1) |
 | A DMR engine on symbols | not written. The interface carries TDMA (slot length, slot events, the slot clock, per-slot transmit chunks, syncs inside the burst); today's DMR runs on the modem chip's own layer 2 |
 | 2-level modes | carried (the dibit map, the soft modem's fit) |
 | AFSK (APRS) | not a symbol mode: its tones ride the audio band. The sample taps can feed a demodulator for it; nothing uses them for that yet |
