@@ -5,8 +5,23 @@ import time
 
 import pytest
 
+import struct
+
 from rfoundry_hil import LONG, as_int, skip
+from rfoundry_debug import DebugLinkError
+from satellite_tle import OP_INFO, SATELLITE_COMMAND
 from test_task_stacks import HEAP_MIN_FREE, tasks_section
+
+
+def installed_tle_count(radio):
+    """TLEs in the radio's store, from the satellite INFO command; None if the store can't be read."""
+    try:
+        _, reply = radio.link.request(SATELLITE_COMMAND, bytes([OP_INFO]))
+    except DebugLinkError:
+        return None
+    if len(reply) != 5:
+        return None
+    return struct.unpack("<BHH", reply)[2]
 
 
 @pytest.mark.feature(
@@ -59,6 +74,11 @@ def test_satellite_exit_restores_channel(radio):
         skip("state", "the radio must be idle and not tracking")
     keys = ("vfo", "vfo_index", "zone_index", "zone_pos", "channel_number", "channel_name",
             "mode", "rx_hz", "tx_hz", "ch.bw", "ch.rx_tone", "ch.tx_tone")
+    # An empty store never yields a pass, so the focus wait below would only run out its 120 s. Loading TLEs
+    # is the owner's step (tools/satellite_tle.py sync): a TLE file in the tree would expire and could not
+    # be written to the radio's flash from a test.
+    if installed_tle_count(radio) == 0:
+        skip("state", "no TLEs in the radio's store: load them with tools/satellite_tle.py sync")
     try:
         for key in ("ok", "6", "9"):
             radio.press(key)

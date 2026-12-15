@@ -62,17 +62,37 @@ bool calblock_row_blank(const calblock_t *b, const calblock_row_t *r)
 	return all_same(p, r->points, 0xFFu) || all_same(p, r->points, 0x00u);
 }
 
-bool calblock_row_at(const calblock_t *b, const calblock_row_t *r, uint32_t hz, int32_t *out)
+// The row's value at hz; with near, only when the points the value comes from are measured (not 0xFF or 0x00)
+static bool row_read(const calblock_t *b, const calblock_row_t *r, uint32_t hz, int32_t *out, bool near)
 {
 	if (!calblock_ok(b) || r->points > CAL_CURVE_MAX_POINTS || calblock_row_blank(b, r)) {
 		return false;
 	}
+	const uint8_t *p = b->data + r->offset;
+	if (near) {
+		uint8_t lo, n = cal_curve_grid_points(r->first_hz, r->step_hz, r->points, hz, r->flags, &lo);
+		for (uint8_t k = lo; k < lo + n; k++) {
+			if (p[k] == 0xFFu || p[k] == 0x00u) {
+				return false;
+			}
+		}
+	}
 	int32_t v[CAL_CURVE_MAX_POINTS];
 	for (uint8_t i = 0; i < r->points; i++) {
-		v[i] = b->data[r->offset + i];
+		v[i] = p[i];
 	}
 	*out = cal_curve_grid_at(r->first_hz, r->step_hz, v, r->points, hz, r->flags);
 	return true;
+}
+
+bool calblock_row_at(const calblock_t *b, const calblock_row_t *r, uint32_t hz, int32_t *out)
+{
+	return row_read(b, r, hz, out, false);
+}
+
+bool calblock_row_near(const calblock_t *b, const calblock_row_t *r, uint32_t hz, int32_t *out)
+{
+	return row_read(b, r, hz, out, true);
 }
 
 uint8_t calblock_byte(const calblock_t *b, uint16_t offset)

@@ -50,7 +50,7 @@ size_t kiss_dec_byte(kiss_dec_t *k, uint8_t b);
 // Between frames: the next byte would start a new one (the host link may give the port to another protocol here)
 static inline bool kiss_dec_idle(const kiss_dec_t *k)
 {
-	return !k->in_frame || k->len == 0;
+	return !k->in_frame || (k->len == 0 && !k->esc);	// an escape's first byte is part of a frame
 }
 
 #endif
