@@ -307,6 +307,10 @@ memory the board places for P25 (the vocoder's, where it lends it); the system r
 path's part, which it needs only until the voice path starts. The radio task keeps a copy of the follower's view for
 other tasks (about 150 bytes).
 
+While hunting or holding a control channel, the call layer passes units to the follower but ignores voice
+headers and voice frames. Only a tune to a granted voice channel enables call reception. A stray voice unit
+therefore cannot open the speaker, light the receive LED or leave Home showing RX on a control channel.
+
 What the user sees: `p25.trunk` in the radio view (`RADIO_P25_TRUNK_*`: finding the system, on the control channel,
 following a call). Home's talk line says "Finding system" or "Following TG 201" (the grant's group until the call's
 own fields are in) instead of what PTT calls. Idle on the control channel, a system that can't transmit (the transmit
