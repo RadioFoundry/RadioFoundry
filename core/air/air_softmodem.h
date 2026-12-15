@@ -62,6 +62,7 @@ typedef struct {
 	// before (what repeats every frame is a comb at the frame rate, not a tone), less its slow mean, through a
 	// second-order CIC that keeps one in AIR_ADAPT_DECIM, into a Goertzel filter per tone over blocks of six frames
 	uint16_t period, at, n;
+	uint16_t quiet;				// symbols since a sync (saturates), the forget's: a reset keeps it
 	uint8_t hist[AIR_ADAPT_PERIOD_MAX];	// each place's neighborhood a frame before: 3 decided symbols | 0x40
 	uint8_t ctx;				// the last 3 decided symbols, 2 bits each
 	bool e_ok;				// e_prev is a fresh symbol's
