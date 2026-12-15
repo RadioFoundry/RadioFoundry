@@ -43,7 +43,8 @@ static UPDATE_SECTION void upd_feed(void)
 
 static UPDATE_SECTION bool upd_elapsed(uint32_t start, uint32_t ms)
 {
-	return (uint32_t)(DWT->CYCCNT - start) >= ms * CYCLES_PER_MS;
+	uint64_t elapsed = (uint32_t)(DWT->CYCCNT - start);
+	return elapsed >= (uint64_t)ms * CYCLES_PER_MS;
 }
 
 static UPDATE_SECTION void upd_delay_ms(uint32_t ms)
@@ -361,13 +362,16 @@ static UPDATE_SECTION int upd_recv_frame(uint8_t *type_out, uint16_t *len_out)
 			return 0;
 		}
 	}
-	crc = upd_crc32(crc, rxbuf, len) ^ 0xFFFFFFFFu;
 	uint8_t cb[4];
 	for (uint8_t i = 0; i < 4u; i++) {
 		if (!upd_get(&cb[i], 500u)) {
 			return 0;
 		}
 	}
+	/* Compute the payload CRC after the trailing bytes are already in RAM:
+	 * the bitwise CRC takes long enough that doing it before reading cb[]
+	 * lets the UART overrun on larger WRITE frames. */
+	crc = upd_crc32(crc, rxbuf, len) ^ 0xFFFFFFFFu;
 	if (crc != get32(cb)) {
 		return 0;
 	}

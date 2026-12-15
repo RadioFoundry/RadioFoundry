@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 // Resident flash updater (linked in the .updater region; never erased by the K1 self-update).
-// Entered from the KISS vendor command 0x10 with payload "AT32". Does not return.
+// Entered from the KISS vendor command 0x0B with payload "AT32". Does not return.
 void rt4d_k1_updater_main(void) __attribute__((noreturn));
 
 // Clean K1 <-> HF6853 bootloader bridge for DMR-module firmware update; red LED on, no debug text.
