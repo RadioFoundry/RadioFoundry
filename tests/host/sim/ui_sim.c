@@ -32,7 +32,12 @@
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
-//   chkind:<n>,p25|nxdn|aes[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
+//   ysfrx:<call>,<dgid>[,w|o|v|d|e] a YSF call: w VW, e our own echoed, o another DG-ID (not played), v not DN voice (not played), d a data
+//                               transmission (room data: shown, no voice)
+//   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
+//   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
+//   ysfend                      the YSF call heard ends
+//   chkind:<n>,p25|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current), with an optional name (_ = space)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
 //                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
 //                       talk group tg; reg the registration state (p25_reg_t, 8 blocked); tx 1 turns the transmit side
@@ -50,6 +55,7 @@
 //   hotspot:on|off      the host link enters / leaves hotspot mode
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
+//   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
@@ -93,6 +99,7 @@
 #include "hotspot/hotspot.h"
 #include "stubentry/stub_entry.h"
 #include "ui/ui_svc_aprs.h"
+#include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
@@ -100,6 +107,7 @@
 #endif
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"
+static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
 #endif
 
 #define TICK_MS		50
@@ -777,7 +785,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 static struct {
 	uint16_t number;
 	channel_t ch;
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	bool air_set;		// saved with a block (ui_svc_write_channel_air)
 	ui_air_conv_t air;
 #endif
@@ -803,7 +811,7 @@ static int sim_write(uint16_t number, const channel_t *ch)
 		n_edits++;
 	sim_edits[i].number = number;
 	sim_edits[i].ch = *ch;
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	sim_edits[i].air_set = false;
 #endif
 	sim_rec.codeplug_writes++;
@@ -818,7 +826,7 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 	return sim_write(number, ch) >= 0;
 }
 
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The block goes with the channel: a plain channel in P25 or NXDN becomes one of the kind, as the storage job makes it
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
@@ -827,7 +835,8 @@ bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t fro
 		return sim_held;
 	channel_t c = *ch;
 	if (c.kind == CODEPLUG_KIND_NONE) {
-		c.kind = c.mode == RADIO_MODE_P25 ? CODEPLUG_KIND_P25 : CODEPLUG_KIND_NXDN;
+		c.kind = c.mode == RADIO_MODE_P25 ? CODEPLUG_KIND_P25 : c.mode == RADIO_MODE_YSF ? CODEPLUG_KIND_YSF :
+			 CODEPLUG_KIND_NXDN;
 		c.mode = RADIO_MODE_DMR;	// the stand-in record
 	}
 	int i = sim_write(number, &c);
@@ -955,6 +964,79 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 		out->conv = sim_air(number)->nxdn;
 	out->unit_id = 1;
 	out->target = 1;
+	return true;
+}
+#endif
+
+#if CONFIG_YSF
+static bool ysf_radio;		// below: the "ysf" token
+bool radio_ysf_fits(void) { return ysf_radio; }
+// A stored YSF channel's DG-IDs (ysf_codeplug.c): 0 and 0, unless the editor saved a block
+bool ysf_chan_load(uint16_t number, const channel_t *ch, ysf_chan_t *out)
+{
+	if (ch->kind != CODEPLUG_KIND_YSF)
+		return false;
+	memset(out, 0, sizeof *out);
+	if (sim_air(number) != NULL)
+		*out = sim_air(number)->ysf;
+	return true;
+}
+// Who this radio is on air: a fixed radio ID, as a chip's would be, and the callsign from the radio name
+void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
+{
+	strcpy(out, "K7Q2Z");
+	if (weak)
+		*weak = false;
+}
+// The codeplug's YSF callsign: "N0CALL" in the simulated codeplug, none after the noysfcall token
+static bool sim_no_ysf_call;
+void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
+{
+	// The typed one (My radio), else the codeplug's. Never the radio name's (ysf.md 5.2)
+	strcpy(out, sim_names[UI_NAME_YSF_CALL][0] ? sim_names[UI_NAME_YSF_CALL] : sim_no_ysf_call ? "" : "N0CALL");
+}
+static radio_view_t view;	// (defined again below: one object)
+// The DG-IDs set (quick settings): the view shows them at once; dgid (transmit), rxdgid and dgchan
+// in the results
+static int sim_dgid = -1, sim_rxdgid = -1, sim_dgchan = -1;
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
+{
+	if (tx > RADIO_YSF_DGID_MAX || rx > RADIO_YSF_DGID_MAX)
+		return false;
+	sim_dgid = tx;
+	sim_rxdgid = rx;
+	sim_dgchan = chan;
+	view.ysf.tx_dgid = tx;
+	view.ysf.rx_dgid = rx;
+	view.ysf.tx_vw = vw;
+	return true;
+}
+// Rooms: a command is recorded (wxcmd, wxarg in the results); the node's replies come from the wxdx and wxrooms
+// tokens
+static radio_ysf_wx_t sim_wx = { .asked_cmd = YSF_WX_NONE };
+static ysf_wx_room_t sim_wx_rooms[YSF_WX_ROOMS];
+static int sim_wx_cmd = -1;
+static uint32_t sim_wx_arg;
+static uint16_t sim_wx_first = 1;	// the list asked for: the page's first once the answer is here, as radio_ysf.c
+bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
+{
+	(void)text;
+	if (view.ch.mode != RADIO_MODE_YSF)
+		return false;
+	sim_wx_cmd = cmd;
+	sim_wx_arg = arg;
+	sim_wx.asked++;
+	sim_wx.asked_cmd = cmd;
+	if (cmd == YSF_WX_ALL || cmd == YSF_WX_SEARCH)
+		sim_wx_first = (uint16_t)(arg ? arg : 1);
+	return true;
+}
+void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { *out = sim_wx; }
+bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
+{
+	if (i >= sim_wx.rooms)
+		return false;
+	*out = sim_wx_rooms[i];
 	return true;
 }
 #endif
@@ -1449,6 +1531,11 @@ void sim_lock_on_back(bool on)
 	board.lock_on_back = on;
 }
 
+void sim_no_key_lock(bool on)
+{
+	board.no_key_lock = on;
+}
+
 void sim_star_space(bool on)
 {
 	board.text_star_space = on;
@@ -1568,7 +1655,7 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 {
 	if (v->vfo)
 		return VFO_COPY_ALREADY;
-	if (v->ch.mode == RADIO_MODE_DMR ? !CONFIG_VFO_DMR : !CONFIG_VFO_FM)
+	if (v->ch.mode == RADIO_MODE_DMR ? !(CONFIG_VFO && CONFIG_DMR) : !(CONFIG_VFO && CONFIG_FM))
 		return VFO_COPY_NO_MODE;
 	if (v->ch.rx_hz < 136000000 || v->ch.rx_hz > 480000000 || (v->ch.rx_hz > 174000000 && v->ch.rx_hz < 400000000))
 		return VFO_COPY_OUT_OF_BAND;
@@ -1684,12 +1771,20 @@ static void ptt(bool down)
 {
 	if (down) {
 		to_selected();	// the radio core transmits on the selected channel
-		if (view.ch.rx_only) {
+		if (view.ch.rx_only || view.rx_unlocked) {
 			view.state = RS_TX_DENIED;
-			view.tx_deny = TXDENY_RX_ONLY;
+			view.tx_deny = view.ch.rx_only ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
 			changed();
 			return;
 		}
+#if CONFIG_YSF
+		if (view.ch.mode == RADIO_MODE_YSF && (view.ysf.flags & RADIO_YSF_NO_CALL) != 0) {
+			view.state = RS_TX_DENIED;	// as the radio core: no YSF callsign set (ysf.md 5.2)
+			view.tx_deny = TXDENY_NO_CALLSIGN;
+			changed();
+			return;
+		}
+#endif
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
 		if (view.scan != 3)
@@ -1770,18 +1865,20 @@ static void rx_end(void)
 
 // ---------------- services other packages own (ui_svc.h) ----------------
 
-typedef struct { ui_msg_t m; uint32_t at; } sim_msg_t;
+typedef struct { ui_msg_t m; uint32_t at; uint16_t id; } sim_msg_t;
 static sim_msg_t inbox[8];
-static uint16_t n_inbox;
+static uint16_t n_inbox, last_msg_id;
 
 // The volume feature (a radio without a knob: the VOL key, Settings > Sound > Volume) only with the "softvol" token, so
 // the other screens look as on the radios with a knob
 static bool soft_volume;
 // The broadcast receiver (Settings > Talk & listen > FM broadcast step) only with the "bcast" token, the same way
 static bool bcast_rx;
-// P25 on this radio (UI_FEAT_P25: the VFO's mode tile offers it) only with the "p25" token; NXDN with "nxdn"
+// P25 on this radio (UI_FEAT_P25: the VFO's mode tile offers it) only with the "p25" token; NXDN with "nxdn", YSF
+// with "ysf"
 static bool p25_radio;
 static bool nxdn_radio;
+static bool ysf_radio;
 // Hardware options (Settings > Advanced > Hardware, hal_hwopt.h) only with the "hwopt" token: a revision that starts
 // unset and a plain option
 static int8_t hwopt_val[2];
@@ -1806,7 +1903,7 @@ uint32_t ui_svc_features(void)
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
-	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN);
+	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF);
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
@@ -1815,6 +1912,7 @@ static void sim_names_reset(void)
 	strcpy(sim_names[UI_NAME_RADIO], "Q0TEST");
 	strcpy(sim_names[UI_NAME_BOOT1], "Q0TEST");
 	strcpy(sim_names[UI_NAME_BOOT2], "Jamie Thompson");
+	sim_names[UI_NAME_YSF_CALL][0] = '\0';
 }
 void ui_svc_name_get(uint8_t which, char out[17])
 {
@@ -2245,18 +2343,32 @@ uint16_t ui_svc_msg_unread(void)
 		n += inbox[i].m.unread;
 	return n;
 }
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out)
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out)
 {
 	if (i >= n_inbox)
-		return false;
-	*out = inbox[i].m;
-	out->age_ms = now_ms - inbox[i].at;
-	return true;
+		return 0;
+	if (out != NULL) {
+		*out = inbox[i].m;
+		out->age_ms = now_ms - inbox[i].at;
+	}
+	return inbox[i].id;
 }
-void ui_svc_msg_read(uint16_t i) { if (i < n_inbox) inbox[i].m.unread = false; }
-bool ui_svc_msg_delete(uint16_t i)
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read)
 {
-	if (i >= n_inbox)
+	for (uint16_t i = 0; i < n_inbox; i++) {
+		if (inbox[i].id == id) {
+			if (mark_read)
+				inbox[i].m.unread = false;
+			(void)ui_svc_msg_get(i, out);
+			return i;
+		}
+	}
+	return -1;
+}
+bool ui_svc_msg_delete(uint16_t id)
+{
+	int i = ui_svc_msg_find(id, NULL, false);
+	if (i < 0)
 		return false;
 	memmove(&inbox[i], &inbox[i + 1], (n_inbox - i - 1u) * sizeof inbox[0]);
 	n_inbox--;
@@ -2270,9 +2382,10 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
 	sim_rec.tx_id = dst;
 	return true;
 }
-bool ui_svc_msg_reply(uint16_t i, const char *text)
+bool ui_svc_msg_reply(uint16_t id, const char *text)
 {
-	return i < n_inbox && ui_svc_msg_send(inbox[i].m.src, false, text);
+	int i = ui_svc_msg_find(id, NULL, false);
+	return i >= 0 && ui_svc_msg_send(inbox[i].m.src, false, text);
 }
 bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 {
@@ -2572,6 +2685,9 @@ static void add_message(uint32_t src, const char *text)
 	memmove(&inbox[1], &inbox[0], n_inbox * sizeof inbox[0]);
 	n_inbox++;
 	memset(&inbox[0], 0, sizeof inbox[0]);
+	if (++last_msg_id > DMR_DATA_INBOX_ID_MAX)
+		last_msg_id = 1;
+	inbox[0].id = last_msg_id;
 	inbox[0].m.src = src;
 	inbox[0].m.unread = true;
 	inbox[0].at = now_ms;
@@ -2745,6 +2861,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	view.zone_index = 0;
 	view.zone_pos = 2;	// 3 COUNTY DMR
 	n_inbox = 0;
+	last_msg_id = 0;
 	hotspot_on = rx_on = usb_net = usb_up = false;
 	board.netif = &sim_netif;
 	aprs_sim_reset();
@@ -2775,6 +2892,17 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	bcast_rx = false;
 	p25_radio = false;
 	nxdn_radio = false;
+	ysf_radio = false;
+#if CONFIG_YSF
+	sim_no_ysf_call = false;
+#endif
+#if CONFIG_YSF
+	memset(&sim_wx, 0, sizeof sim_wx);
+	sim_wx.asked_cmd = YSF_WX_NONE;
+	sim_wx_cmd = -1;
+	sim_dgid = sim_rxdgid = sim_dgchan = -1;
+	sim_wx_arg = 0;
+#endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
 	view.nxdn.flags = RADIO_NXDN_9600;	// the NXDN settings' defaults (radio_nxdn.c): 9600 bit/s, RAN 1, group 1
@@ -2806,6 +2934,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
 	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
+	ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0);
 	ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 600);	// settings a flow changes start from their defaults
 	ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 0);
 	ui_svc_setting_set(UI_SET_ARS_SERVER, 0);
@@ -2873,6 +3002,7 @@ static const struct { const char *name; uint8_t action; } keys[] = {
 	{ "monkey", ACT_MONITOR_TOGGLE },
 	{ "splitkey", ACT_SPLIT },
 	{ "volkey", ACT_VOLUME },
+	{ "roomskey", ACT_YSF_ROOMS },
 	{ "0", ACT_DIGIT_0 }, { "1", ACT_DIGIT_1 }, { "2", ACT_DIGIT_2 }, { "3", ACT_DIGIT_3 }, { "4", ACT_DIGIT_4 },
 	{ "5", ACT_DIGIT_5 }, { "6", ACT_DIGIT_6 }, { "7", ACT_DIGIT_7 }, { "8", ACT_DIGIT_8 }, { "9", ACT_DIGIT_9 },
 };
@@ -2881,7 +3011,7 @@ static bool on_map(uint8_t action, bool lng)
 {
 	if ((action >= ACT_POWER && action <= ACT_VOLUME) || action == ACT_VFO_TOGGLE || action == ACT_DUAL_WATCH ||
 	    action == ACT_AB || action == ACT_TALK_TARGET || action == ACT_TALK_LABEL ||
-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT)
+	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_SPLIT || action == ACT_YSF_ROOMS)
 		// any side key can be set to send these; the few-key map has none, but a radio with side keys and no QUICK key
 		// is the case the key lock needs on it
 		return board.side_key_count != 0 || cur_map == SIM_MAP_F;
@@ -2995,8 +3125,16 @@ static bool check(const char *kv, char *err, size_t len)
 #endif
 	else if (strcmp(key, "mode") == 0) snprintf(got, sizeof got, "%s", view.ch.mode == RADIO_MODE_DMR ? "dmr" :
 								     view.ch.mode == RADIO_MODE_P25 ? "p25" :
-								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" : "fm");
+								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" :
+								     view.ch.mode == RADIO_MODE_YSF ? "ysf" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
+#if CONFIG_YSF
+	else if (strcmp(key, "wxcmd") == 0) snprintf(got, sizeof got, "%d", sim_wx_cmd);
+	else if (strcmp(key, "dgid") == 0) snprintf(got, sizeof got, "%d", sim_dgid);
+	else if (strcmp(key, "rxdgid") == 0) snprintf(got, sizeof got, "%d", sim_rxdgid);
+	else if (strcmp(key, "dgchan") == 0) snprintf(got, sizeof got, "%d", sim_dgchan);
+	else if (strcmp(key, "wxarg") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_wx_arg);
+#endif
 	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
 	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
@@ -3136,6 +3274,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
+	else if (strcmp(key, "pos_ysfgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_YSF_CALLS));
 	else if (strcmp(key, "pos_dmrgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_DMR_CALLS));
 	else if (strcmp(key, "aprs_kiss") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.kiss);
 #if CONFIG_DMR_ROAMING
@@ -3216,6 +3355,12 @@ static bool run_token(char *t, char *err, size_t len)
 		input_event_t ev = { ACT_PTT, GESTURE_UP, 0 };
 		ui_app_key(&ev);
 		ptt(false);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "unlocked") == 0 && arg != NULL) {	// the synthesizer can't lock on the frequency
+		view.rx_unlocked = strcmp(arg, "on") == 0;
+		changed();
 		advance(200);
 		return true;
 	}
@@ -3491,6 +3636,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {	// the debug link sets the mode (DMR_FIELDS): fm, dmr, p25 or nxdn
 		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
+			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :
 			    strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
 		advance(100);
 		return true;
@@ -3523,7 +3669,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_DMR_AES
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_DMR_AES || CONFIG_YSF
 	if (strcmp(t, "chkind") == 0) {		// stored channel n's tag, over a stand-in DMR record
 		unsigned n = 0;
 		char k[8] = "";
@@ -3542,7 +3688,7 @@ static bool run_token(char *t, char *err, size_t len)
 				if (*ch == '_')
 					*ch = ' ';
 		}
-		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES :
+		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
 			strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
 		if (sim_write((uint16_t)n, &c) < 0) {
@@ -3566,6 +3712,88 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'e' ? 0 : RADIO_NXDN_PLAYED));
 		view.nxdn.src = (uint16_t)src;
 		view.nxdn.dst = (uint16_t)dst;
+		view.state = RS_RX;
+		view.rssi_dbm = -84;
+		changed();
+		advance(300);
+		return true;
+	}
+#endif
+#if CONFIG_YSF
+	if (strcmp(t, "wxdx") == 0) {		// the node answers its status: in room 27299 TEST
+		sim_wx.serial++;
+		sim_wx.kind = YSF_WX_DX;
+		sim_wx.connected = true;
+		strcpy(sim_wx.node_name, "NODE");
+		strcpy(sim_wx.node_call, "N0RPT");
+		strcpy(sim_wx.room_id, "27299");
+		strcpy(sim_wx.room_name, "TEST");
+		changed();
+		advance(100);
+		return true;
+	}
+	// The node answers a list of N rooms (of 40), or a search's result of N (of 25 matches)
+	if ((strcmp(t, "wxrooms") == 0 || strcmp(t, "wxsearch") == 0) && arg != NULL) {
+		unsigned n = (unsigned)atoi(arg);
+		sim_wx.serial++;
+		sim_wx.kind = YSF_WX_ALL;
+		sim_wx.search = t[2] == 's';
+		sim_wx.rooms_first = sim_wx_first;
+		sim_wx.rooms = (uint8_t)(n > YSF_WX_ROOMS ? YSF_WX_ROOMS : n);
+		sim_wx.rooms_total = sim_wx.search ? 25 : 40;
+		for (unsigned i = 0; i < sim_wx.rooms; i++) {
+			snprintf(sim_wx_rooms[i].id, sizeof sim_wx_rooms[i].id, "%05u", 20000 + i);
+			snprintf(sim_wx_rooms[i].name, sizeof sim_wx_rooms[i].name, "ROOM%u", i);
+			sim_wx_rooms[i].users = (uint8_t)i;
+		}
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "ysfgps") == 0) {
+		unsigned m = 0, deg = 0;
+		if (arg == NULL || sscanf(arg, "%u,%u", &m, &deg) != 2) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		view.ysf.gps_range = true;
+		view.ysf.gps_dist_m = m;
+		view.ysf.gps_bearing = (uint16_t)deg;
+		changed();
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "ysftxgps") == 0 && arg != NULL) {
+		view.ysf.tx_gps = strcmp(arg, "on") == 0;
+		ui_svc_setting_set(UI_SET_POS_YSF_CALLS, strcmp(arg, "off") != 0);
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "ysfend") == 0) {		// the YSF call heard ends
+		view.ysf.flags = RADIO_YSF_ON;
+		view.state = RS_IDLE;
+		view.last_rx_ms = now_ms;
+		changed();
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "ysfrx") == 0) {
+		char call[RADIO_YSF_CALL_LEN + 1] = "";
+		unsigned dgid = 0;
+		char kind = 'p';
+		if (arg == NULL || sscanf(arg, "%10[^,],%u,%c", call, &dgid, &kind) < 2) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		view.ysf.flags = (uint8_t)(RADIO_YSF_ON | RADIO_YSF_RX | (kind == 'v' || kind == 'd' ? RADIO_YSF_NOT_DN : 0) |
+			(kind == 'd' ? RADIO_YSF_DATA : 0) | (kind == 'o' || kind == 'v' || kind == 'd' ? 0 : RADIO_YSF_PLAYED));
+		view.ysf.rx_vw = kind == 'w';
+		view.ysf.gps_range = false;
+		strcpy(view.ysf.src, call);
+		strcpy(view.ysf.src_rid, kind == 'e' ? "K7Q2Z" : "AB123");
+		view.ysf.own = kind == 'e';
+		view.ysf.dgid = (uint8_t)dgid;
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();
@@ -3929,6 +4157,19 @@ static bool run_token(char *t, char *err, size_t len)
 		nxdn_radio = true;
 		return true;
 	}
+	if (strcmp(t, "ysf") == 0) {		// this radio runs YSF
+		ysf_radio = true;
+		return true;
+	}
+#if CONFIG_YSF
+	if (strcmp(t, "noysfcall") == 0) {	// no YSF callsign set: Home says so, PTT on YSF is refused
+		sim_no_ysf_call = true;
+		view.ysf.flags |= RADIO_YSF_NO_CALL;
+		changed();
+		return true;
+	}
+#endif
+
 	if (strcmp(t, "hwopt") == 0) {		// this radio has hardware options (sim_hwopts)
 		board.hwopts = sim_hwopts;
 		board.hwopt_count = 2;

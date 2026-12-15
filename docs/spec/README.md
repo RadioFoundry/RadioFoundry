@@ -34,6 +34,14 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [sfr.md](sfr.md) | Single frequency repeater |
 | [split-duplex.md](split-duplex.md) | Two radios as one duplex MMDVM modem |
 
+## YSF
+
+| Spec | Covers |
+|---|---|
+| [ysf.md](ysf.md) | YSF (C4FM) in RadioFoundry: DN calls, the radio core, the radio ID, rooms |
+| [ysf-air.md](ysf-air.md) | YSF on the air: every data type (DN, VW, V/D mode 1, data), the standard and what was measured |
+| [ysf-app.md](ysf-app.md) | What YSF carries: the voice codecs, positions, Group Monitor, text messages, rooms |
+
 ## DMR modem chips
 
 | Spec | Covers |
@@ -77,6 +85,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [p25-codeplug.md](p25-codeplug.md) | P25 conventional and trunked channels and systems in the codeplug |
 | [ham-trunking.md](ham-trunking.md) | The recommended ham Tier III and P25 trunked systems, and their templates |
 | [nxdn-codeplug.md](nxdn-codeplug.md) | NXDN conventional channels in the codeplug |
+| [ysf-codeplug.md](ysf-codeplug.md) | YSF (C4FM) channels in the codeplug |
 | [settings-store.md](settings-store.md) | Settings store and safe flash writes |
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |
 | [nand-blocks.md](nand-blocks.md) | A large block-mapped device over NAND, for the ID database: copies in address order, 2 bytes of RAM per 128 KB |
@@ -125,6 +134,9 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 
 | Spec | Covers |
 |---|---|
+| [platform-hrc7000.md](platform-hrc7000.md) | HR_C7000 CPU, microphone level, data flash layout and factory serial loader |
+| [rf-fd6818.md](rf-fd6818.md) | FD6818 three-wire register bus |
+| [display-st7789.md](display-st7789.md) | ST7789-class panel reset and i8080 initialization |
 | [radios.md](radios.md) | The hardware survey: every radio's chips and the port order |
 | `hardware-<id>.md` | One radio: MCU and memory map, pins, chips, keys, display, power, bootloader and image format, calibration |
 

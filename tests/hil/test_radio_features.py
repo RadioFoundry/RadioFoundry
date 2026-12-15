@@ -42,6 +42,8 @@ Pass criteria:
   select b: dual.sel=b within 1 s; ZONE_POS +2: the watch again within 3 s with dual.b the new position, dual.a
   unchanged, dual.sel=b; SCAN stop: scan=off within 1 s, still off 2 s later (the UI didn't start it again), and
   zone_pos the new B.
+- test_dual_watch_zone_keys: (zone of 2+ channels, 2+ zones, a build with ui.ab_key) dual watch; with ui.ab_key=1 Right
+  puts dual.a on another zone and Left back on its own, dual.sel and dual.b unchanged; with ui.ab_key=0 Right selects B.
 - test_dual_watch_second_receiver_bench (rf, a radio with dual.receivers=2, a bench that sends FM): dual watch of the
   two VFOs, B on --fm-mhz and A 25 kHz above, both FM; while the bench sends FM on B the second receiver shows
   rx2.active=1 and rx2.heard=1 (its audio on the speaker) and dual.at stays a; after it, rx2.active=0.
@@ -394,10 +396,10 @@ def test_zone_scan_nuisance(radio):
 
 
 @pytest.mark.feature("scan")
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_vfo_scan(radio):
     need_scan(radio)
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     with radio.vfo_session() as hz:
@@ -499,11 +501,59 @@ def test_dual_watch_debug_link(radio):
             scan_off(radio)
     radio.link.zone_pos(a)
 
+
+@pytest.mark.feature("dual_watch")
+def test_dual_watch_zone_keys(radio):
+    """Left / Right in dual watch (issue #1434): with an A/B action in the key map they move the selected channel to
+    the next / previous zone and the selection stays; without one they select B / A."""
+    need_scan(radio)
+    on_channel(radio, 2)
+    f = features(radio)
+    if f.get("dual.built") != "1" or "dual.stops" not in f:
+        skip("not_built", "built without CONFIG_DUAL_WATCH, or a build before dual.stops")
+    ab_key = radio.link.view(["link"]).get("ui.ab_key")
+    if ab_key is None:
+        skip("not_built", "a build before ui.ab_key")
+    if as_int(radio.core().get("zone_count"), 0) < 2:
+        skip("state", "the codeplug has one zone, the test needs 2")
+    zone = radio.core().get("zone_index")
+    a = as_int(radio.core()["zone_pos"], 0)
+    radio.link.scan("dual", (a + 1) % as_int(radio.core()["zone_size"], 2))
+    try:
+        wait_features(radio, lambda v: v.get("scan") == "dual", 1.0, "scan=dual")
+        wait_ui_dual(radio)
+        f0 = features(radio)
+        zone_of = lambda v: v["dual.a"].split(":")[0]
+        radio.link.key("right")
+        if ab_key == "1":
+            # the zone step passes over zones with no channel; with none elsewhere A stays where it is
+            deadline = time.monotonic() + 2.0
+            while True:
+                f1 = features(radio)
+                if f1.get("dual.a", "").split(":")[0] not in ("", zone_of(f0)) or f1.get("dual.sel") == "b":
+                    break
+                if time.monotonic() > deadline:
+                    skip("state", "no other zone has a channel")
+                time.sleep(0.1)
+            assert (f1["dual.sel"], f1["dual.b"]) == ("a", f0["dual.b"]), f1
+            radio.link.key("left")
+            f2 = wait_features(radio, lambda v: v.get("dual.a", "").split(":")[0] == zone_of(f0), 2.0,
+                               "A back on its zone")
+            assert (f2["dual.sel"], f2["dual.b"], f2["scan"]) == ("a", f0["dual.b"], "dual"), f2
+        else:
+            f1 = wait_features(radio, lambda v: v.get("dual.sel") == "b", 1.0, "B selected")
+            assert (f1["dual.a"], f1["dual.b"]) == (f0["dual.a"], f0["dual.b"]), f1
+    finally:
+        if features(radio).get("scan") != "off":
+            scan_off(radio)
+        radio.link.zone(as_int(zone, 0))
+        radio.link.zone_pos(a)
+
 # ── the radio transmits (FM VFO, lowest power) ─────────────────────────────
 
 @pytest.fixture
 def fm_tx(radio, pytestconfig):
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -523,7 +573,7 @@ def fm_tx(radio, pytestconfig):
 
 @pytest.mark.feature("radio_controls")
 @pytest.mark.radio_tx
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_tx_inhibit(fm_tx):
     with settings(fm_tx, tx_inhibit=1):
         fm_tx.link.log()            # empty the ring
@@ -544,7 +594,7 @@ def test_tx_inhibit(fm_tx):
 
 @pytest.mark.feature("debuglink")
 @pytest.mark.radio_tx
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_tx_limit(fm_tx):
     """PTT under the test TX limit: if the limit failed, the radio keys on the FM VFO at its lowest power."""
     core = fm_tx.core()
@@ -629,7 +679,7 @@ def test_pa_keyup_op(radio):
 
 @pytest.mark.feature("radio_controls")
 @pytest.mark.radio_tx
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_tot_warning(fm_tx):
     with settings(fm_tx, tot_s=6, tot_warn_s=3):
         t0 = time.monotonic()
@@ -651,7 +701,7 @@ def test_tot_warning(fm_tx):
 
 @pytest.mark.feature("fm_tx_tones")
 @pytest.mark.radio_tx
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_roger_beep(fm_tx):
     if "FM_TX_TONES" not in fm_tx.features():
         skip("not_built", "built without CONFIG_FM_TX_TONES")
@@ -675,7 +725,7 @@ def test_roger_beep(fm_tx):
 
 @pytest.mark.feature("fm_tx_tones")
 @pytest.mark.radio_tx
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_tone_burst(fm_tx):
     if "FM_TX_TONES" not in fm_tx.features():
         skip("not_built", "built without CONFIG_FM_TX_TONES")
@@ -691,7 +741,7 @@ def test_tone_burst(fm_tx):
 
 @pytest.mark.feature("fm_tx_tones")
 @pytest.mark.radio_tx
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_tone_burst_time_limit(fm_tx):
     """A burst whose "off" never comes (the host went away) ends by itself at its time limit. The radio's own
     transmission may jam the link while it is keyed, so the over is read once the link answers again."""
@@ -1187,10 +1237,10 @@ def _bench_call_watch(radio, sdr_bench, pytestconfig, call=None, keys=("core", "
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig):
     need_scan(radio)
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     if features(radio).get("rx_save.hw") == "0":
         skip("no_hw", "this radio's driver can't switch the receiver off (no rx_sleep)")
@@ -1346,7 +1396,7 @@ def test_dual_watch_second_receiver_bench(radio, sdr_bench, pytestconfig):
     need_scan(radio)
     if features(radio).get("dual.receivers") != "2":
         skip("no_hw", "one receiver: dual watch alternates (test_dual_watch)")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     if not hasattr(sdr_bench, "fm_tx_start"):
         skip("bench", "this bench can't send FM")
@@ -1417,7 +1467,7 @@ def _battery_save(radio, pytestconfig, mhz=None):
     """The FM VFO on mhz (None: the DMR test frequency) with the receiver asleep"""
     if "BATTERY_SAVE" not in radio.features():
         skip("not_built", "built without CONFIG_BATTERY_SAVE")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     if features(radio).get("rx_save.hw") == "0":
         skip("no_hw", "this radio's driver can't switch the receiver off (no rx_sleep)")
@@ -1436,7 +1486,7 @@ def _battery_save(radio, pytestconfig, mhz=None):
 
 
 @pytest.mark.feature("battery_save")
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_battery_save(radio, pytestconfig):
     with _battery_save(radio, pytestconfig):
         seen, _ = collect(radio, "rx_sleeping", 2.0, sections=("features",))
@@ -1456,7 +1506,7 @@ def test_battery_save(radio, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_battery_save_wakes_for_signal(radio, sdr_bench, pytestconfig):
     mhz = rig(pytestconfig, "fm-mhz")
     with _battery_save(radio, pytestconfig, mhz):

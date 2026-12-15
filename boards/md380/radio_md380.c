@@ -29,6 +29,7 @@
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "dmr_md380.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
@@ -71,19 +72,18 @@
 #define DMR_KEY_MIN_US		30u	// the key timer's shortest step; closer points run together
 // The earliest key-up point (radio/pa_keyup.h): the timer's first step after the interrupt
 #define KEYUP_MAX_AHEAD_US	(DMR_KEY_INT_AHEAD_US - DMR_KEY_MIN_US)
-// The key-up constants (docs/spec/pa-keyup.md), measured with tools/bench/pa_cal.py on a UHF radio up to its 2.5 W
-// level and judged by the ramp's shape (pa_shape.py). The lowest level, late on its own drive, gets a boost. The
-// window (the boost's) is 0.88 ms after the interrupt, wide enough that the next level comes up on its own drive: at
-// 1.53 ms it was boosted and ran 3.6-4.7 dB past its power, from 1.65 ms it is 0.7 dB over. No approach (ease_pm): it
-// kept the levels from 1 W up on a lower drive from 2.2 ms ahead, a step 6-9 dB down in the guard and the slot before.
-// The PA goes on with the first drive
+// The key-up constants (docs/spec/pa-keyup.md), from tools/bench/pa_cal.py on a UHF radio at 400, 440 and 480 MHz: a
+// compromise, the PA being far slower at a low drive at the top of the band (hardware-md380.md). Under 440 MHz no
+// level is boosted (a boost ran the lowest 4.2 dB over); at 480 MHz only the lowest, small and ending at the 506 us
+// settle (a larger or longer one ran it 3.5-11 dB over). No approach (ease_pm): it brought the levels from 500 mW up
+// after the first symbol. The PA goes on with the first drive
 #if RFOUNDRY_BAND_VHF
 // The VHF radio's PA is not measured, and a band's PA can be several times slower than another's: constants that key
 // the UHF PA just in time could key this one late at every level. So every level at its own drive from the timer's
 // first step after the interrupt, as before the rule, until a VHF radio is measured
 static const pa_keyup_cfg_t keyup_cfg = PA_KEYUP_FIXED(KEYUP_MAX_AHEAD_US);
 #else
-static const pa_keyup_cfg_t keyup_cfg = { .dead_pm = 563, .knee_us = 91, .slope_us = 1003,
+static const pa_keyup_cfg_t keyup_cfg = { .dead_pm = 390, .knee_us = 80, .slope_us = 1100,
 					  .window_us = DMR_KEY_INT_AHEAD_US - 880u, .settle_us = 506,
 					  .pa_us = KEYUP_MAX_AHEAD_US, .ease_pm = 0 };
 #endif
@@ -970,19 +970,13 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
+// An FM transmission's top level drive at its frequency (hal_radio_t.tx_drive_top), 0 otherwise
+static volatile uint16_t fm_top;
 
-// Board power level -> DAC1 value (hardware-md380.md 5.6). Five levels: 2 and 4 are the calibration's 1 W and 5 W
-// rows, 0 and 1 fractions of the 1 W row's drive, 3 between the rows. Draft values, to be set with a wattmeter
+// Board power level -> DAC1 value (md380_cal_level_drive)
 static uint32_t power_to_dac(const md380_cal_point_t *cal, uint8_t level)
 {
-	uint32_t lo = cal->power_dac[0], hi = cal->power_dac[1];
-	switch (level) {
-	case 0: return lo * 565u / 1000u;
-	case 1: return lo * 807u / 1000u;
-	case 2: return lo;
-	case 3: return hi > lo ? lo + (hi - lo) * 45u / 100u : lo;
-	default: return hi;
-	}
+	return md380_cal_level_drive(cal, level);
 }
 
 // Enter FM TX: receiver off, HR_C5000 FM TX, synthesizer to the transmit VCO and locked, then the PA. Refused
@@ -1041,11 +1035,12 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		rx(r.rx_hz, r.rx_bw, NULL);
 		return false;
 	}
+	fm_top = (uint16_t)power_to_dac(&cal, (uint8_t)(board.power_count - 1));
 	pa_on(drive);
 	r.tx_on = true;
 #if CONFIG_SUBTONE
 	if (tx_tone != NULL) {
-		md380_subtone_tx_start(tx_tone);	// PWM on PC7 into the modulator (hardware-md380.md 6.4)
+		md380_subtone_tx_start(tx_tone, bw == RADIO_BW_25K);	// PWM on PC7 into the modulator (hardware-md380.md 6.4)
 	}
 #endif
 	return true;
@@ -1086,6 +1081,7 @@ static void tx_end(bool keep)
 	if (r.mode == RADIO_MODE_DMR) {
 		dmr_disarm();	// after DMR_EV_TX_DONE this only disarms; before it, the transmission is cut
 	}
+	fm_top = 0u;
 	pa_off();
 	if (r.rx_valid) {
 		rx_set(r.rx_hz, r.rx_bw, NULL, keep);
@@ -1115,6 +1111,29 @@ static bool tx_drive(uint16_t drive)
 	}
 	drive_override = drive;
 	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): DAC1 at once during an FM transmission; the drive stays where the sweep
+// leaves it until the transmission ends
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool sweep_write(uint16_t drive)
+{
+	dac1_set(drive);
+	return true;
+}
+
+// In a critical section: DAC1 is also the receiver's front-end tune, so a write that tx_end's rx_set could follow
+// (or the gate's undo, 0) would leave the receiver detuned. Inside it, fm_top set means tx_end hasn't begun
+static bool tx_drive_now(uint16_t drive)
+{
+	taskENTER_CRITICAL();
+	bool ok = pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
+	taskEXIT_CRITICAL();
+	return ok;
 }
 
 // stm32_hrc_dmr_board_t.tx_end: the TX done left the synthesizer receiving
@@ -1210,6 +1229,8 @@ const hal_radio_t md380_radio = {
 #endif
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 };
 
 void md380_radio_diag(md380_radio_diag_t *d)

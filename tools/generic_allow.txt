@@ -143,3 +143,6 @@ site/tests/stocklayouts.test.mjs a build named by its stock file in a comment
 
 # One section of a generic doc that names radios on purpose (owner-approved): path#anchor, that section only.
 docs/spec/sfr.md#6-known-issues-by-radio the per-radio known issues of the experimental standalone SFR
+
+# A protocol string, not prose: the bytes the microphone sends.
+drivers/input/bt_at/bt01_link.h the hand mic's hello is a fixed string with a radio's name in it

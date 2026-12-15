@@ -161,6 +161,7 @@ const board_t board = {
 	.chip_reg = gd88_chip_reg,
 #if CONFIG_NAND_STORAGE
 	.flash = &nand_store_flash,
+	.flash_range = &nand_store_range,
 #endif
 #if CONFIG_CPS_OPENFW
 	.cps = &cps,

@@ -235,6 +235,7 @@ static struct {
 } pg;
 static char pg_text[UI_MSG_TEXT_MAX + 1u > 386u ? UI_MSG_TEXT_MAX + 1u : 386u];	// a message's text, or the Net's
 static ui_msg_t pg_msg;
+static uint16_t pg_msg_id;	// OPEN: the message's inbox ID (the list may move while it goes)
 
 // MENU: the mic's screen on top for a moment (ui_app_mic.h); false: not one to show
 static bool menu_begin(void)
@@ -371,7 +372,8 @@ static void pg_op(uint32_t a, uint8_t page)
 	}
 	if (op == BT01_RF_PO_OPEN) {
 		pg_text[0] = '\0';
-		if (page == BT01_RF_P_MSGS && ui_svc_msg_get(index, &pg_msg))
+		pg_msg_id = page == BT01_RF_P_MSGS ? ui_svc_msg_get(index, &pg_msg) : 0u;
+		if (pg_msg_id != 0u)
 			put(pg_text, sizeof pg_text, pg_msg.text);
 		size_t n = strlen(pg_text);
 		pg.parts = (uint8_t)(n == 0u ? 1u : (n + BT01_RF_PAGE_TEXT - 1u) / BT01_RF_PAGE_TEXT);
@@ -510,8 +512,8 @@ static bool pg_tick(uint8_t *f)
 			memcpy(r.value, t + BT01_RF_PROW_LABEL, strnlen(t + BT01_RF_PROW_LABEL, BT01_RF_PROW_VALUE));
 		if (++pg.part >= pg.parts) {
 			pg.on = false;
-			if (pg.page == BT01_RF_P_MSGS)
-				ui_svc_msg_read(pg.index);	// read on the mic: the radio's list says so too
+			if (pg.page == BT01_RF_P_MSGS && pg_msg_id != 0u)
+				(void)ui_svc_msg_find(pg_msg_id, NULL, true);	// read on the mic: the radio's list says so too
 		}
 		bt01_rf_prow_frame(&r, f);
 		return true;
@@ -574,7 +576,8 @@ uint32_t ui_bt01_rf_idle_ms(uint32_t idle_ms)
 	return (pg.on || browsing) && idle_ms > PACE_MS ? PACE_MS : idle_ms;
 }
 
-void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
+// noinline: inlined, its frame (the pages' and menus' work) sat under every key path of ui_app_tick as well
+__attribute__((noinline)) void ui_bt01_rf_tick(const radio_view_t *v, uint32_t now)
 {
 	static uint32_t last;
 	static bt01_rf_info_t info;

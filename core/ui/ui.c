@@ -21,11 +21,9 @@
 #include "radio/radio.h"
 #include "radio/battery.h"
 #include "config.h"
-#if CONFIG_WATCHDOG
 #include "app/watchdog.h"
 #if CONFIG_BT_PTT && CONFIG_BT01_RF
 #include "ui_bt01_rf.h"	// the fork's
-#endif
 #endif
 
 #ifndef RFOUNDRY_RELEASE
@@ -76,13 +74,9 @@ static void ui_rest(void)
 {
 	if (xTaskGetCurrentTaskHandle() != ui_handle || hal_millis() - rested < BUSY_MAX_MS)
 		return;
-#if CONFIG_WATCHDOG
 	uint32_t feeds = watchdog_state()->feeds;
 	for (uint32_t t0 = hal_millis(); watchdog_state()->feeds == feeds && hal_millis() - t0 < REST_MAX_MS;)
 		vTaskDelay(1);
-#else
-	vTaskDelay(1);
-#endif
 	rested = hal_millis();
 }
 
@@ -241,6 +235,12 @@ static void ui_task(void *arg)
 			radio_active_ms = now;
 		if (ui_app_tick(&view, now))
 			dirty = true;
+#if CONFIG_BT_PTT && CONFIG_BT01_RF
+		// A BT01 running RadioFoundry's mic firmware: the radio's state for its screen, and what it asked. Here, not in
+		// ui_app_tick: a menu row picked on the mic runs its screen's action, and under ui_app_tick's frame that
+		// overran the task's stack
+		ui_bt01_rf_tick(&view, now);
+#endif
 		if (ui_app_take_wake())
 			radio_active_ms = now;
 		set_backlight(backlight_target(now));
