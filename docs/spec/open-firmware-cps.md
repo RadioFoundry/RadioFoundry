@@ -289,7 +289,8 @@ header, 5 MBC continuation, 6 data header, 7 Rate 1/2 data, 8 Rate 3/4 data, 9 i
 
 The MMDVM protocol itself is public and is specified separately. The switch works as follows:
 
-- **Entering.** In programming mode, a request whose first byte is 0xE0 and that is at least 3 bytes long switches
+- **Entering.** In programming mode, a request whose first byte is 0xE0, at least 3 bytes long with a plausible
+  MMDVM length and command (on a UART host port a lone 0xE0 is line noise and is dropped), switches
   the radio to hotspot mode, if a hotspot type is configured (MMDVM or BlueDV) and DMR isn't disabled. There is no
   CPS reply. The request is queued as the first MMDVM frame. The radio also stops GPS NMEA output, so MMDVMHost
   doesn't see stray text.
@@ -425,7 +426,7 @@ assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that 
 | 0x10 | 4 | RX frequency: BCD of the frequency in 10 Hz units, stored as a LE 32-bit word (438.500 MHz = 43850000 -> 0x43850000 -> bytes 00 00 85 43) |
 | 0x14 | 4 | TX frequency, same encoding |
 | 0x18 | 1 | Mode: 0 FM, 1 DMR |
-| 0x19 | 1 | Power: 0 = use the radio's master power; n = power level n-1. qdmr maps 1 min, 3 low, 6 mid, 9 high, 10 max; the levels themselves are per radio. Radios with 9 or more levels read n as level n-1; radios with fewer spread the scale over their levels (2 levels: 1-5 low, 6-10 high) |
+| 0x19 | 1 | Power: 0 = use the radio's master power; n = power level n-1. qdmr maps 1 min, 3 low, 6 mid, 9 high, 10 max; the levels themselves are per radio. Radios with 7 or more levels read one byte per level, the top level at 9 and down from there (level n-1-(9-levels), at least 0; 9 or more levels: n-1), so a level dropped at the bottom or added at the top keeps what the channels the radio saved transmit; radios with fewer spread the scale over their levels (2 levels: 1-5 low, 6-10 high). When a firmware update changes a radio's level count so that saved bytes would name other powers, the board lists each former level's nearest new level (`board_t.power_legacy`), and the first start-up rewrites the channels' bytes to those levels, once, one flash write per sector of channels. The new count is saved only after every write succeeded; a start-up cut short or a failed write leaves the old count, and the next start-up runs the rewrite again. Each byte the rewrite writes reads back as the same level under the old count's rule, so a second pass leaves those bytes as they are. A codeplug restored over the CPS after the rewrite is not rewritten again: the CPS cannot write the settings store, which holds the count ([settings-store.md](settings-store.md): the count the settings were saved under) |
 | 0x1A | 1 | Fixed location latitude, low byte |
 | 0x1B | 1 | TX timeout in 15 s units; 0 = the radio's own TX time-out (the TOT setting), which zone sharing's imported channels use |
 | 0x1C | 2 | Latitude, middle and high bytes |

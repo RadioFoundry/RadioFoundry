@@ -46,6 +46,7 @@ typedef enum {
 	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
 	SCR_MSG_NEW, SCR_MSG_TO,	// Messages > New message: whom to (CONFIG_DMR_SMS); a contact or a typed ID
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
@@ -124,9 +125,22 @@ typedef struct {
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
 } ui_scr_def_t;
 
+#if CONFIG_YSF
+// Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
+void ui_rooms_open(void);
+#endif
+#if CONFIG_CHANNEL_EDIT
+// Text entry for another screen's field: target holds max characters; done runs once the text is kept
+void ui_menus_text(char *target, uint8_t max, void (*done)(void));
+#endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
+// The screens' one zone record for reading a zone and being done with it (a zone is too big for the UI task's stack,
+// and a copy per function took about 1 KB): read into it, use it, and call nothing that reads another zone into it
+// before the last use. A zone kept across calls (a list's, an editor's) has its own. The same for a channel record
+extern zone_t ui_tmp_zone;
+extern channel_t ui_tmp_ch;
 
 const radio_view_t *ui_view(void);
 ui_frame_t *ui_frame(void);
@@ -163,6 +177,7 @@ void ui_apply_setting(uint8_t id, int32_t v);
 // Scan on / off (quick 7, Tools 1, long SK2), with a toast that says what scans: the zone, or the band in the VFO
 void ui_scan_toggle(void);
 void ui_monitor_toggle(void);	// a side key set to Monitor toggle: what quick tile 5 does
+void ui_split_key(void);	// a side key set to Talkaround/Rev: repeat, talkaround, reverse in turn
 void ui_scan_skip(void);	// a side key set to Scan skip: skip the channel that stopped the scan
 // Actions for the last caller (CONTEXT on Home), or a toast when there is none
 void ui_open_caller_actions(void);
@@ -224,7 +239,16 @@ typedef struct {
 	bool gps_range;		// the caller sent its position (ETSI GPS Info) and ours was known: how far, which way
 	uint16_t gps_bearing;
 	uint32_t gps_dist_m;
+#if CONFIG_YSF
+	bool ysf;		// a YSF call heard: name is the caller's callsign; no IDs, no DMR actions
+	uint8_t ysf_sub;	// ... what it was (RADIO_YSF_SUB_*)
+#endif
 } ui_recent_t;
+#if CONFIG_YSF
+#define ui_recent_ysf(r)	((r)->ysf)
+#else
+#define ui_recent_ysf(r)	false
+#endif
 uint8_t ui_recent_count(void);
 const ui_recent_t *ui_recent_get(uint8_t i);
 // The recent entry as an actions target (the caller of a heard call, the target of one we made)
