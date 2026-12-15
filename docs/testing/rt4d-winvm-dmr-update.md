@@ -4,15 +4,26 @@ How to drive the UTM Windows VM that flashes the RT-4D HF6853 (BK7252) baseband
 with the stock `DMR Upgrade Tool`. This is the only working HF6853 update path
 today; the RadioFoundry AT32 firmware does not implement DMR update mode.
 
-> **Status warning (2026-12-15): the last bench burn did NOT complete.**
-> The OEM tool was pointed at `F:\FM100B_V1.2.0.24_20251010.bin` (stock), not
-> the patch. `vm_relay_new.log` shows 43 erase ACKs and only 149 write ACKs,
-> from `0x11000` to `0xA5000`; a full 1,527,808-byte image needs **373** write
-> ACKs through `0x185000`. The tool's "success / 0% / sent: 0" display was
-> misleading. The VM was stopped and the relay killed. The radio still has
-> stock AT32 V3.22, but its HF6853 must be treated as partially written:
-> redo the OEM DMR update (red mode) before flashing AT32 again. Do **not**
-> put the radio in green AT32-loader mode until the HF6853 burn verifies.
+> **Bench status (2026-12-15): HF6853 patch flash COMPLETE.**
+> After two earlier partial/aborted captures (see failure notes below), a clean
+> red-mode retry with `Z:\hf6853_patch_1.2.0.24.bin` finished in 177 s: the
+> tool reported `CRC: 0x411d0233, 0x411d0233` (host == chip), the relay log
+> shows the final write ACK at `0x185000` plus the disconnect ACK, and the
+> HF6853 rebooted with banner `VERSION:01020024` and normal heartbeat. The
+> RadioFoundry AT32 image (`build/rt4d/rfoundry_rt4d.bin`, 199,860 B,
+> SHA-256 `280a7066…`) was then flashed over K1 in green-loader mode
+> (246/246 chunks, 31.6 s). The VM is stopped and the relay killed.
+>
+> Earlier aborted attempt: the tool was pointed at
+> `F:\FM100B_V1.2.0.24_20251010.bin` (stock) and only reached 149/373 write
+> ACKs (`0x11000`–`0xA5000`), yet still displayed "success / 0% / sent: 0".
+> That display was misleading; always verify the CRC pair and final ACK.
+> Never trust a single monitor line that counts total ACKs across runs: an
+> old monitor mistakenly counted the previous partial run and printed
+> `COMPLETE` at `0x169000`. Count 373 consecutive ACKs from `0x11000` through
+> `0x185000` in the current run. The relay log is buffered (flushed every 100
+> lines and at exit), so a 20 s quiet period near the end can appear as a
+> false stall while the tool/CRC check is still finishing.
 
 ## Locations
 

@@ -142,10 +142,18 @@ Expected patched flashable application image:
   - An early combined cave image was flashed on a physical RT-4D with the stock
     Windows OEM DMR Upgrade Tool (CRC matched); the radio boots and operates
     normally as DMR on 145.500 MHz and is detected by a DM-32UV.
+  - Bench 2026-12-15 (own RT-4D, stock AT32 V3.22 + HF6853 V1.2.0.24):
+    flashed `hf6853_patch_1.2.0.24.bin` (`13f03fc1…`) via the UTM WinVM
+    OEM DMR Upgrade Tool and stock-AT32 red-mode bridge; tool completed in
+    177 s with host/chip CRC both `0x411d0233`, final write ACK `0x185000`,
+    HF6853 boot banner `VERSION:01020024`, normal heartbeat. Then flashed
+    RadioFoundry AT32 `build/rt4d/rfoundry_rt4d.bin` (`280a7066…`, 199,860 B)
+    over K1 in green-loader mode (246/246 chunks, 31.6 s). Feature bench
+    checklist (VFO auto-catch, audio caves, P25/NXDN) still pending.
   - Current builder images (`13f03fc1…` for V1.2.0.24, `0d3ad09d…` for
     V1.2.0.32) include the timing-recovery symbol cave, audio capture cave,
-    and B5 opt 7 audio playback; emulator-validated and awaiting the next
-    approved bench flash. The prior `32cc8754…`/`63b0f289…` (playback only),
+    and B5 opt 7 audio playback; the V1.2.0.24 image is now bench-flashed and
+    the V1.2.0.32 image remains emulator-validated pending bench flash. The prior `32cc8754…`/`63b0f289…` (playback only),
     `d5c2cd8f…`/`d62b52a3…` and `099526a5…` images were also validated.
   - Bench feedback (RT-4D V3.25 + DMR 1.2.0.32, @allesand): the V1.2.0.32
     `d62b52a3…` timing/symbol image was flashed successfully through the OEM
