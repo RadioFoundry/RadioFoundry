@@ -522,15 +522,23 @@ static void testInbound(void)
 	// The unit: a one-block TSDU, status symbols "unknown"; through the receive side's decoder, clean and with errors
 	p25_isp_make(&m, b);
 	n = p25_isp_unit(unit, NAC, b);
-	CHECK(n == p25_blocks_syms(1) && n == 180, "inbound unit length %u", n);
+	CHECK(n == 158 && n == p25_block_end_sym(0), "inbound unit length %u", n);
 	CHECK(p25_nid_get(unit, &nac, &duid) == 0 && nac == NAC && duid == P25_DUID_TSDU, "inbound NID");
-	CHECK(p25_status_get(unit, 0) == P25_SS_UNKNOWN && p25_status_get(unit, 4) == P25_SS_UNKNOWN, "inbound status symbols");
+	CHECK(p25_status_get(unit, 0) == P25_SS_UNKNOWN && p25_status_get(unit, 3) == P25_SS_UNKNOWN, "inbound status symbols");
 	CHECK(p25_block_get(unit, 0, c) == 0 && memcmp(b, c, P25_TSBK_BYTES) == 0, "inbound block round trip");
 	for (unsigned k = 0; k < 4; k++)
 		p25_bits_put(unit, (uint16_t)(112 + 30 + 40 * k), 1, p25_bits_get(unit, (uint16_t)(112 + 30 + 40 * k), 1) ^ 1);
 	CHECK(p25_block_get(unit, 0, c) > 0 && memcmp(b, c, P25_TSBK_BYTES) == 0, "inbound block with 4 bit errors");
 	CHECK(p25_isp_parse(c, &g) && g.src == OUR_UNIT, "inbound block parsed after the errors");
 
+	// An independently assembled abbreviated ACK with extended target information (AABC-E 6.2.1.1).
+	blk_hand(b, 0x20, 0);
+	b[2] = 0xEC;
+	b[3] = 0xAB; b[4] = 0xCD; b[5] = 0xEF; b[6] = 0x01;
+	b[7] = 1; b[8] = 2; b[9] = 3;
+	p25_tsbk_seal(b);
+	CHECK(p25_tsbk_parse(b, &q) && q.kind == P25_TSBK_ACK && q.u.rsp.svc == 0x2C && q.u.rsp.aiv && q.u.rsp.ex &&
+	      q.u.rsp.info == 0xABCDEF01u && q.u.rsp.dst == 0x010203, "extended address ACK");
 	// The answers
 	r = (p25_tsbk_t){ .kind = P25_TSBK_REG_RSP, .last = true, .u.reg = { .rv = P25_RV_DENY, .sysid = SYSID, .id = OUR_UNIT, .addr = 0x123456 } };
 	p25_tsbk_make(&r, b);
@@ -1076,7 +1084,7 @@ static void testAccess(void)
 	CHECK(p25_follow_can_talk(&v, cfg.flags) == P25_TALK_NOT_REG, "not registered");
 	p25_follow_ptt(&f, false, now_ms);
 	// No answer: sent again twice, then a pause of P25_ACC_RETRY_MS, then a new round
-	run_ms(&f, 2 * (P25_ACC_ANSWER_MS + 4 * P25_ACC_GAP_MS));
+	run_ms(&f, 2 * (P25_ACC_ANSWER_MS + P25_ACC_RETRY_SPAN_MS + 20));
 	CHECK(nsends == 3 && view(&f).reg == P25_REG_WAIT, "two resends: %u", nsends);
 	run_ms(&f, P25_ACC_ANSWER_MS + 20);
 	v = view(&f);
@@ -1085,12 +1093,18 @@ static void testAccess(void)
 	CHECK(nsends == 3, "the pause");
 	run_ms(&f, 1600);
 	CHECK(nsends == 4 && view(&f).reg == P25_REG_WAIT, "the next round: %u", nsends);
+	answer_rsp(&f, P25_TSBK_ACK, P25_ISP_U_REG_REQ, 0);
+	run_ms(&f, 1600);
+	CHECK(nsends == 4 && view(&f).reg == P25_REG_WAIT, "registration ACK suppresses retry");
 	// Accepted: affiliation to the talk group, then ready
 	answer_reg(&f, P25_RV_ACCEPT);
 	run_ms(&f, 200);
 	m = last_isp();
 	CHECK(nsends == 5 && m.opcode == P25_ISP_GRP_AFF_REQ && m.tg == 100 && m.src == OUR_UNIT && m.sysid == SYSID &&
 	      view(&f).reg == P25_REG_AFF, "affiliation request");
+	answer_rsp(&f, P25_TSBK_ACK, P25_ISP_GRP_AFF_REQ, 0);
+	run_ms(&f, 1600);
+	CHECK(nsends == 5 && view(&f).reg == P25_REG_AFF, "affiliation ACK suppresses retry");
 	answer_aff(&f, P25_RV_ACCEPT, 300);	// another group's answer: not ours
 	CHECK(view(&f).reg == P25_REG_AFF, "another group's affiliation ignored");
 	answer_aff(&f, P25_RV_ACCEPT, 100);
@@ -1106,6 +1120,11 @@ static void testAccess(void)
 	m = last_isp();
 	CHECK(nsends == 6 && m.opcode == P25_ISP_GRP_V_REQ && m.tg == 100 && m.src == OUR_UNIT && view(&f).req == P25_REQ_WAIT,
 	      "voice request");
+	answer_rsp(&f, P25_TSBK_ACK, P25_ISP_U_REG_REQ, 0);
+	CHECK(!f.acc.acked, "unrelated ACK ignored");
+	answer_rsp(&f, P25_TSBK_ACK, P25_ISP_GRP_V_REQ, 0);
+	run_ms(&f, 1600);
+	CHECK(nsends == 6 && view(&f).req == P25_REQ_WAIT, "voice ACK is not a grant");
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 4444);	// another unit's grant for our group: not ours
 	n = ntunes;
 	p25_follow_tsbk(&f, b, NAC, now_ms);
@@ -1209,6 +1228,9 @@ static void testAccess(void)
 		cc_unit_ss(&f, P25_SS_BUSY);
 	}
 	CHECK(nsends == n && view(&f).inb_busy > 0, "busy inbound: held back (%u)", view(&f).inb_busy);
+	cc_unit_ss(&f, P25_SS_UNKNOWN);
+	run_ms(&f, 100);
+	CHECK(nsends == n, "unknown does not release a busy channel");
 	cc_unit_ss(&f, P25_SS_IDLE);
 	run_ms(&f, 100);
 	CHECK(nsends == n + 1, "idle inbound: sent");

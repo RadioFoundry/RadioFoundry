@@ -24,7 +24,7 @@ State:
 | Bench control channel and inbound decode (`tools/bench/p25tool.py`, 8) | yes | `p25tool.py selftest` | yes |
 | TDMA (Phase 2) voice channels, receive ([p25-phase2.md](p25-phase2.md) 7.2) | yes, with `CONFIG_P25_PHASE2` | yes (`radioCoreTestP25T2`) | `test_p25_trunk_phase_mix`: Phase 1 and Phase 2 calls in turn, each followed and its speech played |
 | Group changes, deregistration on manual channel selection and power-off | yes | yes (simulated site) | untested |
-| Unit to unit calls out, emergency, location registration, acknowledgments other than an interim response to deregistration, roaming by signal level, other multi-block message bodies | no | | |
+| Unit to unit calls out, emergency, location registration, sending acknowledgments, roaming by signal level, other multi-block message bodies | no | | |
 
 The radio runs are against a control channel `p25tool.py` writes from the same descriptions as the firmware, so they
 check the radio's timing, retunes and transmissions, not the layouts. Explicit network/RFSS status acquisition has
@@ -45,7 +45,7 @@ block names the trunking formats.
 |---|---|
 | Block | 12 octets: 80 message bits and a CRC-CCITT over them (octets 10, 11) |
 | On air | each block as 196 bits of the rate 1/2 trellis code (the same code and interleave as a packet's), after the NID |
-| Unit length | the blocks, filled with null bits to the next status symbol: 1 block 180 symbols, 2 blocks 288, 3 blocks 360 |
+| Outbound unit length | the blocks, filled with null bits to the next status symbol: 1 block 180 symbols, 2 blocks 288, 3 blocks 360 |
 | Last block | bit 7 of octet 0 (LB). A TSDU holds at most three blocks |
 | Status symbols | as in every unit, one after each 70 information bits |
 
@@ -86,7 +86,7 @@ Answers to one unit, read when the transmit side is on (5):
 
 | Opcode | Message | Fields read (bit offsets in the arguments) |
 |---|---|---|
-| `0x20` | network acknowledgment of deregistration | service type, additional information and target |
+| `0x20` | network acknowledgment | service type, additional information and target |
 | `0x2F` | unit deregistration acknowledgment | WACN 20 @8, system 12 @28, unit ID 24 @40 |
 | `0x2C` | unit registration response | reserved 2, RV 2 @2, system 12 @4, unit ID 24 @16, address 24 @40 |
 | `0x28` | group affiliation response | LG 1 @0, reserved 5, GAV 2 @6, announcement group 16 @8, group 16 @24, target 24 @40 |
@@ -107,7 +107,8 @@ Other multi-block bodies remain unsupported. The layouts follow figures 5 and 6 
 
 ### 2.1 Inbound requests
 
-A radio sends one block at a time, in a TSDU of one block (180 symbols), its status symbols "unknown"
+A radio sends one block at a time, using 158 symbols (316 bits including four unknown status symbols) for a standalone request
+(AABB-A 5 and AABD-B 4.1.2.1). The remaining slot time is reserved for the guard interval
 (`p25_isp_unit`). Inbound opcodes share numbers with outbound ones of another meaning; `p25_isp_parse` reads them.
 MFID `0x00`, LB set.
 
@@ -250,11 +251,15 @@ the selected channel again to restore registration. Sudden loss of power bypasse
 Losing the control channel and finding the same site again keeps the registration. Hunting resets the site to unknown.
 
 Sending (`acc_tick`): a block goes out only after a block of the control channel was heard since the tune, so its
-status symbols are known; while the last status symbol of the last unit said the inbound channel is busy, it waits
+status symbols are known; while the last busy or idle marker indicated the inbound channel is busy, it waits
 20 ms plus up to 60 ms at random and looks again (`view.inb_busy`). An unanswered block is sent again after 1 s plus
-100-400 ms at random, three sends in all. A deny or queued response must name the request's opcode and our unit.
+0–187 ms at random for the default slot time, three sends in all. A deny or queued response must name the request's opcode and our unit.
 An answer counts only for a request that went out at least once: a registration or affiliation response, a deny, a
 queued response or a grant heard while the request still waits for its turn is not ours and changes nothing.
+
+A matching network acknowledgment stops retries while waiting for the final response (AABD-B 3.7).
+It does not authorize a call. The departure timeout still applies. Actual RF slot alignment, carrier start
+and tail timing need bench measurements.
 
 PTT (`p25_follow_ptt`, `view.req`, `P25_REQ_*`):
 
@@ -270,7 +275,7 @@ PTT (`p25_follow_ptt`, `view.req`, `P25_REQ_*`):
 | Released early | before the grant the request is dropped |
 | Failure | deny: DENIED (`deny_svc`, `deny_reason`); no answer after 3 sends, or queued too long: TIMEOUT |
 
-Timers (`p25_follow.h`, `P25_ACC_*`): site 2 s, answer 1 s, three sends, resend gap 100 ms plus up to 300 ms, busy
+Timers (`p25_follow.h`, `P25_ACC_*`): site 2 s, answer 1 s, three sends, resend delay 0–187 ms, busy
 20 ms plus up to 60 ms, registration retry 10 s doubled up to 60 s, queue 10 s, talk the longest call plus 10 s.
 
 View additions: `reg`, `req`, `deny_svc`, `deny_reason`, `aff_tg`, `talk_hz`, and counters of registrations sent and
@@ -390,7 +395,7 @@ of a live control channel settles them.
 | Fact | What the code does |
 |---|---|
 | The block CRC: register starting at 0, the remainder inverted | as stated. A wrong guess fails every block, which a capture shows at once |
-| A TSDU or packet is padded with null bits to the next status symbol | as stated (180, 288, 360 symbols) |
+| An outbound TSDU or packet is padded with null bits to the next status symbol | as stated (180, 288, 360 symbols) |
 | MFID `0x01` uses the standard table | taken as the standard's |
 | The TDMA identifier's channel types: slots per carrier (types 0-2 one, 3 two, 4 four, others two) | only type 1 counts as FDMA; every other type is refused as TDMA |
 | The transmit offset's unit in the VHF/UHF and TDMA forms | taken as channel spacings; the `0x3D` form as 250 kHz. A programmed identifier's offset is used where given |

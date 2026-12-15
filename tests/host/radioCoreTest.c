@@ -8873,7 +8873,7 @@ static void site_inbound(const uint8_t *syms, uint16_t n, bool last)
 	uint16_t nac;
 	uint8_t duid;
 	p25_isp_t q;
-	if (got < 180 || p25_nid_get(site.in, &nac, &duid) < 0 || duid != P25_DUID_TSDU || nac != TS_NAC ||
+	if (got < p25_block_end_sym(0) || p25_nid_get(site.in, &nac, &duid) < 0 || duid != P25_DUID_TSDU || nac != TS_NAC ||
 	    p25_block_get(site.in, 0, blk) < 0 || !p25_isp_parse(blk, &q)) {
 		site.bad_rx++;
 		return;

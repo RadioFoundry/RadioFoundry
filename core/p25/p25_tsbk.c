@@ -476,7 +476,8 @@ bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m)
 
 uint16_t p25_isp_unit(uint8_t *unit, uint16_t nac, const uint8_t blk[P25_TSBK_BYTES])
 {
-	uint16_t n = p25_blocks_syms(1);
+	// AABB-A 5, AABD-B 4.1.2.1: the rest of the slot is guard time for a standalone ISP.
+	uint16_t n = p25_block_end_sym(0);
 
 	p25_unit_begin(unit, n, nac, P25_DUID_TSDU, P25_SS_UNKNOWN);
 	p25_block_put(unit, 0, blk);

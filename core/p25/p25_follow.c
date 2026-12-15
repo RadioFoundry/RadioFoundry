@@ -541,7 +541,7 @@ static void acc_tick(p25_follow_t *f, uint32_t now)
 			return;
 		}
 		a->sent = false;
-		a->t_next = now + P25_ACC_GAP_MS + acc_rand(f, 3 * P25_ACC_GAP_MS);
+		a->t_next = now + acc_rand(f, P25_ACC_RETRY_SPAN_MS);
 		return;
 	}
 	// Sent only after a block of this channel was heard since the tune, so its status symbols are known
@@ -618,19 +618,22 @@ static void acc_block(p25_follow_t *f, const p25_tsbk_t *m, uint32_t now)
 		break;
 	}
 	case P25_TSBK_ACK:
-		// A matching interim response stops retries. Only the final response completes departure.
-		if (m->u.rsp.svc == P25_ISP_U_DE_REG_REQ && m->u.rsp.dst == c->unit_id &&
-		    acc_asked(f, P25_ISP_U_DE_REG_REQ) &&
-		    (!(m->u.rsp.aiv && m->u.rsp.ex) || m->u.rsp.info == ((f->view.wacn << 12) | f->view.sysid))) {
-			a->acked = true;
-			a->sent = true;
-		}
-		break;
 	case P25_TSBK_DENY:
 	case P25_TSBK_QUEUED:
 		// The answer names the request by its opcode
 		if (m->u.rsp.dst != c->unit_id || a->pend == NO_OP || !acc_asked(f, m->u.rsp.svc))
 			return;
+		if (m->kind == P25_TSBK_ACK) {
+			// AABD-B 3.7: wait for the final answer. A duplicate must not extend the wait.
+			if (m->u.rsp.aiv && m->u.rsp.ex &&
+			    m->u.rsp.info != ((f->view.wacn << 12) | f->view.sysid))
+				return;
+			if (!a->acked) {
+				a->acked = a->sent = true;
+				a->t_sent = now;
+			}
+			return;
+		}
 		if (m->kind == P25_TSBK_QUEUED) {
 			if (a->pend == P25_ISP_GRP_V_REQ) {
 				count8(&f->view.queued);
@@ -945,9 +948,15 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 		uint8_t n = u->nsyms <= p25_blocks_syms(1) ? 1 : u->nsyms <= p25_blocks_syms(2) ? 2 : 3;
 		uint16_t nss = (uint16_t)(u->nsyms / 36);
 
-		// The site's status symbols say whether its inbound channel is busy: the last one of the unit counts
-		if (nss)
-			f->acc.busy = p25_status_get(u->air, (uint16_t)(nss - 1)) == P25_SS_BUSY;
+		// Interstitial UNKNOWN symbols do not cancel a BUSY indication (AABD-B 4.1.1.2).
+		while (nss) {
+			uint8_t ss = p25_status_get(u->air, --nss);
+
+			if (ss == P25_SS_BUSY || ss == P25_SS_IDLE) {
+				f->acc.busy = ss == P25_SS_BUSY;
+				break;
+			}
+		}
 
 		for (uint8_t k = 0; k < n && !f->tuning; k++) {
 			bool good = p25_block_get(u->air, k, blk) >= 0;

@@ -49,7 +49,8 @@
 #define P25_ACC_SITE_MS		2000	// system verified, site's identity not heard yet: register anyway
 #define P25_ACC_ANSWER_MS	1000	// an inbound block without an answer: sent again
 #define P25_ACC_TRIES		3	// sends of one request
-#define P25_ACC_GAP_MS		100	// a resend waits this much plus up to P25_ACC_GAP_MS x 3 at random
+#define P25_ACC_GAP_MS		100	// initial request jitter
+#define P25_ACC_RETRY_SPAN_MS	188	// whole milliseconds in 0..5 x 37.5 ms (AABD-B 4.1.3 and 17)
 #define P25_ACC_BUSY_MS		20	// the inbound channel busy: look again after this plus up to 3 times it
 #define P25_ACC_RETRY_MS	10000	// registration unanswered: the wait before the next round, doubled each round
 #define P25_ACC_RETRY_MAX	60000
@@ -197,7 +198,7 @@ typedef struct {
 	uint32_t rng;
 	uint8_t pend;		// the inbound opcode waiting to go or for its answer, 0xFF none
 	uint8_t tries;
-	bool acked : 1;		// interim acknowledgment of deregistration
+	bool acked : 1;		// interim network acknowledgment
 	bool sent : 1;		// pend went: waiting for its answer
 	bool heard;		// a block decoded since the last tune
 	bool site_heard;	// the site's identity heard on the control channel held
