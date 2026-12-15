@@ -634,6 +634,17 @@ static void test_native_and_jobs(void)
 	storage_job_poll();
 	CHECK(job_runs == 1);
 	CHECK(!storage_job_post(NULL, NULL));
+	// A job is deferred while the shared sector buffer is lent (e.g. a voice overlay): it stays
+	// pending, the buffer is untouched, and runs once released.
+	uint8_t *lend = storage_buffer_acquire();
+	CHECK(lend != NULL && storage_buffer_busy());
+	CHECK(storage_job_post(job, &one));
+	storage_job_poll();
+	CHECK(job_runs == 1 && storage_job_busy());
+	storage_buffer_release();
+	CHECK(!storage_buffer_busy());
+	storage_job_poll();
+	CHECK(job_runs == 2 && !storage_job_busy());
 	CHECK(sim_flash_violations() == 0);
 }
 

@@ -552,6 +552,14 @@ void storage_buffer_release(void)
 	storage_unlock();
 }
 
+bool storage_buffer_busy(void)
+{
+	storage_lock();
+	bool taken = buffer_taken;
+	storage_unlock();
+	return taken;
+}
+
 bool storage_sync(void)
 {
 	if (board.flash == NULL || board.flash->sync == NULL) {
@@ -671,7 +679,7 @@ bool storage_job_busy(void)
 void storage_job_poll(void)
 {
 	storage_job_fn fn = job_fn;
-	if (fn != NULL) {
+	if (fn != NULL && !storage_buffer_busy()) {
 		fn(job_ctx);
 		job_fn = NULL;
 	}

@@ -83,6 +83,9 @@ bool storage_sync(void);
 // The shared sector buffer (STORAGE_SECTOR bytes): NULL while someone else has it
 uint8_t *storage_buffer_acquire(void);
 void storage_buffer_release(void);
+// True while a caller holds the shared sector buffer (e.g. a voice overlay). Deferred storage jobs wait
+// for it so the buffer stays untouched until released.
+bool storage_buffer_busy(void);
 
 // The flash map, NULL without one
 const hal_flash_map_t *storage_map(void);
