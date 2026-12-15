@@ -27,14 +27,16 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 	bool data = line->rx_seen && (uint32_t)(now_ms - line->rx_ms) < SHARED_PTT_QUIET_MS;
 	if (data || (line->keyed && s->state != SHARED_PTT_PRESSED)) {
 		s->ignored++;	// serial data, or the radio's own transmission on the line
-		s->state = SHARED_PTT_UP;
+		// A held press ended while keyed is the radio's own RF on the line, not a let-go key: released until it reads
+		// high, as after noise (no re-press into its own RF, and the radio's answer to the garbage isn't the latch)
+		s->state = (line->keyed && s->state == SHARED_PTT_PRESSED) ? SHARED_PTT_NOISE : SHARED_PTT_UP;
 		if (data) {
 			s->stuck_timing = false;	// good bytes arrive: the line isn't clamped
 		}
 		return false;
 	}
+	uint16_t flagged = (uint16_t)line->flagged;
 	if (s->state == SHARED_PTT_PRESSED) {
-		uint16_t flagged = (uint16_t)line->flagged;
 		if (flagged == s->flagged) {
 			return true;
 		}
@@ -63,13 +65,18 @@ bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *
 		}
 		s->state = SHARED_PTT_LOW;
 		s->low_ms = now_ms;
+		s->flagged = flagged;
+	} else if (flagged != s->flagged) {
+		// A character on the low line: the press's own break or bounce, or noise. The hold counts only quiet low time
+		s->ignored++;
+		s->low_ms = now_ms;
+		s->flagged = flagged;
 	}
 	if ((uint32_t)(now_ms - s->low_ms) < SHARED_PTT_HOLD_MS) {
 		return false;
 	}
 	s->state = SHARED_PTT_PRESSED;
 	s->low_ms = now_ms;	// the settle time runs from the report, however late the scan
-	s->flagged = (uint16_t)line->flagged;
 	return true;
 }
 

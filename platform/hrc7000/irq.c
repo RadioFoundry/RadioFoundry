@@ -62,6 +62,12 @@ static uint8_t current_source(void)
 static void unhandled(void)
 {
 	uint8_t source = current_source();
+	// Masked as it came in: a request the CPU held from before hrc_irq_init masked the PIC (hardware-dm32.md 4.1),
+	// not a source left without a handler. Not counted, or every restart with a second SoC talking reported one
+	uint32_t mask = source < 32 ? PIC_MASK : PIC_MASK_1;
+	if ((mask & (1u << (source & 31u))) != 0) {
+		return;
+	}
 	unhandled_count++;
 	unhandled_source = source;
 	hrc_irq_enable(source, false);
@@ -112,9 +118,7 @@ void hrc_modem_irqs_restore(uint32_t saved)
 
 static void fault_trace(const uint32_t *frame, uint32_t vector)
 {
-#if CONFIG_WATCHDOG
 	hal_watchdog_feed();
-#endif
 	crash_trace_t t = {
 		.vector = vector, .pc = frame[16], .psr = frame[15], .lr = frame[14],
 		.sp = (uint32_t)(uintptr_t)frame + 68u, .r = frame, .nr = 14,
@@ -150,7 +154,7 @@ void hrc_fault(const uint32_t *frame, uint32_t vector)
 	hrc_restart();	// without the crash log: restart too, rather than stay crashed
 }
 
-#if CONFIG_WATCHDOG && CONFIG_CRASH_LOG
+#if CONFIG_CRASH_LOG
 // The hang check (core/app/watchdog.c), from the tick interrupt. hrc_irq_entry saved the interrupted task's registers
 // in a frame like hrc_fault's and wrote its address to the task's TCB, whose first word is the saved stack pointer
 // (pxTopOfStack). Interrupts don't nest, so that task is the one that kept the idle task out. The fault trace marks a
