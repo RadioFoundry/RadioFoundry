@@ -79,3 +79,11 @@ rt4dAudioBridgeTest: $(HERE)audioBridgeTest.c $(HERE)../audio_bridge.c $(HERE)..
 
 run-boards:: rt4dAudioBridgeTest
 	./rt4dAudioBridgeTest
+
+# Compact TLV data container for DMR/P25/NXDN KISS/ATAK payloads (rt4d_tlv.c)
+TESTS   += rt4dTlvTest
+rt4dTlvTest: $(HERE)tlvTest.c $(HERE)../rt4d_tlv.c $(HERE)../rt4d_tlv.h
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dTlvTest
+	./rt4dTlvTest

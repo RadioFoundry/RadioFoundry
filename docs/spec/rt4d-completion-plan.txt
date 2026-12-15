@@ -242,7 +242,7 @@ TASK LIST (15 work packages)
     Exit: T0 vectors + T2/T3 encrypted/clear voice and data pass.
     Next step: wire P25/NXDN encryption hooks after voice path works.
 
-13. DMR large data, SMS fallback, KISS/ATAK bridge        [ 20% ]
+13. DMR large data, SMS fallback, KISS/ATAK bridge        [ 25% ]
     Depends: 01, 11
     Scope: compact TLV/KISS container on K1 serial; DMR large data packet
     bearer (~596 B MTU / ~612 B buffer) through HF6853 exposure; standard
@@ -251,21 +251,31 @@ TASK LIST (15 work packages)
     stack ~6.6 KB RAM does not fit).
     Done: protocol/architecture design, KISS framing considerations, data
     crypto codec scaffolding/tests in tree; data bearer not exposed.
-    Remaining: expose HF6853 large data packets, implement compact TLV
-    fragmentation/reassembly/ACK/CRC, K1 gateway, Android gateway app,
-    bench with DM-32UV/DB25-D PRO peers and NR30D SMS.
+    Added compact TLV container `boards/rt4d/rt4d_tlv.c/.h` (7-byte header:
+    type, flags, seq, index, count, LE16 total; 2-byte CRC-16/X.25 trailer;
+    up to 16 fragments) with single/multi-fragment build, parse and
+    reassembly (index 0 first, remaining out-of-order, duplicate and CRC
+    validation, receive capacity checks). Host `rt4dTlvTest` covers known
+    CRC vector, single/multi fragment roundtrips, bit-flip rejection and
+    malformed header/flag/size/identity cases.
+    Remaining: expose HF6853 large data packets, add ACK/MTU helpers and K1
+    TLV/KISS gateway wiring, Android gateway app, bench with DM-32UV/DB25-D
+    PRO peers and NR30D SMS.
     Exit: T3 ATAK/CoT exchange over DMR large data + SMS fallback verified.
     Next step: define TLV layout and HF6853 data-packet cave requirements.
 
-14. P25 Phase 1 and NXDN packet-data layers               [ 5% ]
+14. P25 Phase 1 and NXDN packet-data layers               [ 8% ]
     Depends: 06, 07, 12, 13 (shared container)
     Scope: packet-data framing on P25 Phase 1 C4FM symbol path and NXDN
     9600/4800 frame/superframe path; fragmentation/reassembly; bind both to
     shared TLV/KISS/ATAK container; per-channel AES applies.
     Done: requirement added to plan; core voice paths and symbol transport
-    are prerequisites being built.
+    are prerequisites being built. Shared compact TLV container
+    (`rt4d_tlv.c/.h`) with CRC/fragmentation/reassembly host tests now
+    exists for both data layers.
     Remaining: implement P25 Phase 1 packet-data framing/CRC/ARQ, NXDN data
-    frames, payload mapping to TLV container, host tests, bench data calls.
+    frames, payload mapping to TLV container, air-path host tests, bench
+    data calls.
     Exit: T0/T1/T2/T3 text and ATAK payload exchange over P25 and NXDN data.
     Next step: study core frame hooks and draft data-layer host tests.
 
@@ -338,7 +348,7 @@ TASK LIST (15 work packages)
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 42% (16 tasks; last updated 2026-12-15 session 3, HF6853 V1.2.0.32 target added).
+Unweighted average of task percentages: 50% (16 tasks; last updated 2026-12-15 session 3, TLV host tests added).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.
