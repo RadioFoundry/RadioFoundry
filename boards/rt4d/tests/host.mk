@@ -52,3 +52,11 @@ rt4dDataCryptoTest: $(HERE)dataCryptoTest.c $(HERE)../dmr_data_crypto.c $(CORE)/
 
 run-boards:: rt4dDataCryptoTest
 	./rt4dDataCryptoTest
+
+# VFO auto-detect: DMR sync confirmation, false-lock rejection and re-arm hold (vfo_detect.c)
+TESTS   += rt4dVfoDetectTest
+rt4dVfoDetectTest: $(HERE)vfoDetectTest.c $(HERE)../vfo_detect.c $(HERE)../vfo_detect.h
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dVfoDetectTest
+	./rt4dVfoDetectTest

@@ -251,7 +251,7 @@ TASK LIST (15 work packages)
     Exit: T4 release gate passes for stated feature set.
     Next step: publish Drop 1 test tag/checklist from Tasks 01-05/11.
 
-16. VFO modulation auto-detect (REQUIRED)                 [ 5% ]
+16. VFO modulation auto-detect (REQUIRED)                 [ 15% ]
     Depends: 16a = 03, 04, 05 (early prototype, Drop 1b/2);
              16b = 06, 07, 11, 13 (after P25/NXDN voice paths)
     Priority: 16a moved ahead of the audio bridge/voice work to unblock
@@ -283,12 +283,17 @@ TASK LIST (15 work packages)
     Staging: 16a = DMR sync-detect + fast handoff to stock HF6853 DMR (land
     early, alongside Drop 1/2, to unblock DM-32UV/DMR testing); 16b = P25
     Phase 1 + NXDN48/96 auto-detect with FM fallback (after voice paths land).
-    Done: requirement captured; protocol/sync structure known; no detector
-    or mode-handoff code yet.
-    Remaining: host/emulator sync-correlator prototype (DMR/P25/NXDN),
-    VFO state-machine integration, fast DMR handoff, squelch/dwell tuning,
-    bench validation with DM-32UV/DM-32/DMR/P25/NXDN transmitters; add to
-    Drop 2/3 test builds.
+    Done: requirement captured; protocol/sync structure known. Added host
+    DMR sync detector `boards/rt4d/vfo_detect.c/.h`: scans packed hard dibits,
+    matches 8 DMR voice/data sync words (<=4 bit errors), confirms with a
+    second sync at 144/288-symbol TDMA spacing +/-2 (false-lock rejection),
+    holds lock for configurable re-arm timeout (default 10 s, refreshed by
+    syncs), resets immediately on manual retune. Host test
+    `vfoDetectTest` covers 144/288 spacing, lone sync, 100,800-symbol noise
+    no-lock, 4-vs-5 bit error threshold, hold refresh, re-arm and reset.
+    Remaining: VFO/board integration and fast stock HF6853 DMR handoff,
+    P25/NXDN sync patterns and mode classification, squelch/dwell tuning,
+    bench validation with DM-32UV/DM-32/P25/NXDN transmitters.
     Exit: T1 sync detection tests + T2/T3 VFO auto-detect captures DM-32UV
     DMR, P25 Phase 1 and NXDN48/96 transmissions without manual mode
     selection, and still falls back to FM on analog carriers.
