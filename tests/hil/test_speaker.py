@@ -257,12 +257,12 @@ def test_speaker_beep_modes(radio, microphone):
     FM. A radio whose RF chip sounds the beeps can route them differently by mode: on one the DMR path stepped them"""
     _beep_ready(radio)
     feats = radio.features()
-    if "VFO_FM" not in feats:
+    if not {"VFO", "FM"} <= feats:
         skip("not_built", "built without the FM VFO")
     pats = _patterns(radio)
     names = [n for n in MODE_BEEPS if n in pats]
     allow = _Allowances(radio)
-    modes = ["fm"] + (["dmr"] if "VFO_DMR" in feats else [])
+    modes = ["fm"] + (["dmr"] if {"VFO", "DMR"} <= feats else [])
     if len(modes) == 1:
         print("built without the DMR VFO: FM only")
     problems, got = [], {}      # got[(mode, name, i)] = (plateau dB, harmonics dB)
@@ -458,7 +458,7 @@ FM_PROGRAM = [{"kind": "silence", "s": FM_LEAD_S},
 @pytest.mark.rf
 @pytest.mark.bench_service
 def test_fm_rx_speaker(radio, sdr_bench, microphone, pytestconfig):
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":

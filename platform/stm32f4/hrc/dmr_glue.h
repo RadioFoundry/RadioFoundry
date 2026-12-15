@@ -56,6 +56,9 @@ typedef struct {
 	// (modem-hrc6000.md 10.6): the provider receives the profiles the correlator can't through the soft modem, and
 	// this is the board's receive tap, board.baseband too (STM32_HRC_BASEBAND: its measured band and rx_eq); NULL none
 	const hal_baseband_t *air_tap;
+	// With air_tap: every profile received through the FM copy, none through the correlator: on this board the chip's
+	// records with a sync detection don't hold the sync where the driver reads it (modem-hrc6000.md 10.6)
+	bool air_rx_copy;
 #endif
 	// Optional: a carrier on the channel now (hrc6000_dmr_ops_t.carrier), from the board's noise detector
 	bool (*carrier)(void);
@@ -71,7 +74,7 @@ typedef struct {
 } stm32_hrc_dmr_stats_t;
 
 // Lines stm32_hrc_dmr_stats_line formats (at most about 26 characters each, the diagnostics page)
-#define STM32_HRC_DMR_DIAG_LINES	24
+#define STM32_HRC_DMR_DIAG_LINES	25
 
 #if CONFIG_DMR
 // Once, from the radio init, after the chip is attached: interrupt lines (left off), task

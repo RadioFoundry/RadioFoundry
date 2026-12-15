@@ -7,6 +7,7 @@
 #include <string.h>
 #include "dmr/dmrData.h"
 #include "../../hal/hal_traits.h"
+#include "../fec/crc16.h"
 
 // CAI networks (TS 102 361-3 5.1.1): individual IDs are 12.x.y.z, groups 225.x.y.z; a radio's peripheral network
 // (the host behind it) the next one, 13.x.y.z
@@ -96,21 +97,10 @@ uint32_t dmrDataCRC32(const uint8_t *data, int length)
 	return crc;
 }
 
-// CRC-CCITT of the first 10 octets (B.3.7: polynomial 0x1021, initial value 0, inverted), stored MSB first, then masked
+// CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), stored MSB first, then masked
 static uint16_t crc16(const uint8_t *buf, uint8_t mask)
 {
-	uint16_t crc = 0;
-
-	for (int i = 0; i < 10; i++)
-	{
-		crc ^= buf[i] << 8;
-		for (int bit = 0; bit < 8; bit++)
-		{
-			crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
-		}
-	}
-
-	return ~crc ^ ((mask << 8) | mask);
+	return (uint16_t)(fec_crc_ccitt(buf, 10) ^ ((mask << 8) | mask));
 }
 
 static void addCRC16(uint8_t *buf, uint8_t mask)
@@ -1323,23 +1313,6 @@ static void decode7bit(const uint8_t *d, int bits, char *text, int textSize, int
 	}
 }
 
-// CRC-CCITT over any length (B.3.7), unmasked: the UDT appended blocks' check
-static uint16_t crcCCITT(const uint8_t *buf, int length)
-{
-	uint16_t crc = 0;
-
-	for (int i = 0; i < length; i++)
-	{
-		crc ^= buf[i] << 8;
-		for (int bit = 0; bit < 8; bit++)
-		{
-			crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
-		}
-	}
-
-	return ~crc;
-}
-
 bool dmrDataDecodeEtsiText(const dmrDataPacket_t *packet, char *text, int textSize)
 {
 	const uint8_t *d = packet->data;
@@ -1392,7 +1365,7 @@ bool dmrDataDecodeEtsiText(const dmrDataPacket_t *packet, char *text, int textSi
 	{
 		// The appended blocks end with their CRC-CCITT; the pad nibbles come before it
 		length = packet->length - 2;
-		if ((length <= 0) || (crcCCITT(d, length) != (uint16_t)((d[length] << 8) | d[length + 1])))
+		if ((length <= 0) || (fec_crc_ccitt(d, (uint16_t)length) != (uint16_t)((d[length] << 8) | d[length + 1])))
 		{
 			return false;
 		}
@@ -1725,6 +1698,7 @@ static bool parseHeader(const uint8_t *h, dmrDataPacket_t *p)
 	p->padBits = 0;
 	p->response = 0;
 	p->firstTry = false;
+	p->dataType = 0;
 	memset(&p->privacy, 0, sizeof(p->privacy));
 	p->decrypted = false;
 
@@ -1851,6 +1825,19 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				if (!rxCollecting)
 				{
 					return DMR_DATA_RX_NONE;
+				}
+				if ((p->dataType != 0) && (burst->dataType != p->dataType))
+				{
+					rxCollecting = false;
+					cnf.held = false;
+					return DMR_DATA_RX_ERROR;
+				}
+				p->dataType = burst->dataType;
+				// C_RDATA uses the Rate 1/2 continuation data type (TS 102 361-1 8.2.2.3 and 9.2.5).
+				if ((p->dpf == DMR_DPF_RESPONSE) && (burst->dataType != DMR_TYPE_RATE_1_2))
+				{
+					rxCollecting = false;
+					return DMR_DATA_RX_ERROR;
 				}
 				if (p->dpf == DMR_DPF_CONFIRMED)
 				{

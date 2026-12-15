@@ -582,9 +582,9 @@ static void test_dmr_start(void)
 	CHECK(d != NULL && d[0] == 2);
 	d = sent_field(1, SCT_F_DMR_OWN_ID, &n);
 	CHECK(d != NULL && n == 4 && d[0] == 0x01 && d[3] == 0x67);
-	// Byte 0's traffic mode is the engine's (1, whatever the board gave); the rest is the board's
+	// Byte 0's traffic mode and byte 3's report of failed frames are the engine's; the rest is the board's
 	d = sent_field(1, SCT_F_DMR_CALL_OPTION, &n);
-	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x00 && d[2] == 0x31 && d[3] == 0x07 && d[4] == 0x00);
+	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x00 && d[2] == 0x31 && d[3] == 0x27 && d[4] == 0x00);
 	d = sent_field(0, SCT_F_REPORT_FIELD, NULL);
 	CHECK(d != NULL && d[0] == 0xE1);
 	CHECK(sent_field(1, SCT_F_DMR_OFFSET, NULL) == NULL && sent_field(0, SCT_F_MODOUT_CONFIG, NULL) == NULL);
@@ -872,7 +872,7 @@ static void test_dmr_options(void)
 	CHECK(m->start(&cfg, on_event, NULL));
 	CHECK(nsent == 4);
 	d = sent_field(1, SCT_F_DMR_CALL_OPTION, &n);
-	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x40 && d[2] == 0x42 && d[3] == 0x47 && d[4] == 0x08);
+	CHECK(d != NULL && n == 5 && d[0] == 0x41 && d[1] == 0x40 && d[2] == 0x42 && d[3] == 0x67 && d[4] == 0x08);
 	d = sent_field(0, SCT_F_REPORT_FIELD, NULL);
 	CHECK(d != NULL && d[0] == 0xFF);
 	d = sent_field(0, SCT_F_MODOUT_CONFIG, &n);
@@ -1304,6 +1304,77 @@ static void test_dmr_rx(void)
 	CHECK(st.rx_bad == 1 && st.rx_frames == 11 && st.rx_fec == 1 && st.rx_voice == 16);
 }
 
+// A CSBK that failed its CRC (PROP bit 6, as a trunked control channel's often do) goes up with crc_ok clear and a
+// CRC that fails the stack's own check, the same each time for the same octets
+static void test_dmr_rx_bad_crc(void)
+{
+	start();
+	uint8_t r[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_BAD, 10, 0x19, 0x10, 0x09, 0x00, 0xF6, 0x9C, 0xD1, 0x00, 0x00,
+			  0x00 };
+	chip_packet(r, 13, 0x30, 100);
+	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_CSBK && ev_bursts[0].len == 12 && !ev_bursts[0].crc_ok);
+	uint16_t crc = (uint16_t)(ref_crc(ev_bursts[0].payload, 10) ^ 0xA5A5);
+	CHECK(ev_bursts[0].payload[0] == 0x19 && ((ev_bursts[0].payload[10] << 8) | ev_bursts[0].payload[11]) != crc);
+	chip_packet(r, 13, 0x30, 130);
+	CHECK(nev == 2 && memcmp(ev_bursts[1].payload, ev_bursts[0].payload, 12) == 0);
+	// A superframe's LC that failed starts no call
+	static const uint8_t sf[16] = { 0x43, SCT_PROP_VOICE | SCT_PROP_BAD, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	chip_packet(sf, 12, 0x30, 160);
+	for (uint32_t t = 165; t < 400; t += 5)
+		sct_dmr_poll(t);
+	CHECK(nev == 2);
+	// Junk from an empty slot (base station sync without CACH): a failed data block or header is dropped
+	static const uint8_t blk[16] = { 0x43, 7 | SCT_PROP_BAD | SCT_PROP_TS2, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+	static const uint8_t bhdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_BAD, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52,
+					  0x5C };
+	chip_packet(blk, 15, 0x30, 400);
+	chip_packet(bhdr, 12, 0x30, 430);
+	CHECK(nev == 2);
+	// A dropped frame takes its FEC error event along: the next frame, a good one, goes up good
+	uint8_t p[20] = { SCT_F_NEW_EVENT, SCT_EV_DATA_SYNC_FEC };
+	memcpy(p + 2, blk, 15);
+	chip_packet(p, 17, 0x30, 440);
+	uint8_t good[16];
+	memcpy(good, r, 13);
+	good[1] = DMR_BURST_CSBK;
+	chip_packet(good, 13, 0x30, 450);
+	CHECK(nev == 3 && ev_bursts[2].kind == DMR_BURST_CSBK && ev_bursts[2].crc_ok);
+	// In a call, a failed CSBK is dropped too: it would step the call's burst count
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	chip_packet(hdr, 12, 0x30, 460);
+	int ncall = nev;
+	chip_packet(r, 13, 0x30, 470);
+	bool csbk = false;
+	for (int i = ncall; i < nev; i++)
+		csbk |= ev_bursts[i].kind == DMR_BURST_CSBK;
+	CHECK(ncall == 4 && !csbk);
+	sct_dmr_stats_t st;
+	sct_dmr_get_stats(&st);
+	CHECK(st.rx_frames == 9 && st.rx_fec == 7);
+	sct_dmr_modem.stop();
+}
+
+// A composite control channel (a CACH): a call on TS 2 drops TS 2's failed CSBKs, not the control channel's on TS 1
+static void test_dmr_rx_bad_crc_slotted(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+
+	start();
+	m->configure(&rmo);
+	static const uint8_t hdr2[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0,
+					  0, 0, 0, 0, 0x09, 0x2F, 0x60, 0x5C };
+	uint8_t c[16] = { 0x43, DMR_BURST_CSBK | SCT_PROP_BAD, 10, 0x19, 0x10, 0x09, 0x00, 0xF6, 0x9C, 0xD1, 0x00, 0x00,
+			  0x00 };
+	chip_packet(hdr2, 14, 0x30, 100);
+	CHECK(nev == 1 && ev_bursts[0].ts == 2);
+	chip_packet(c, 13, 0x30, 130);
+	CHECK(nev == 2 && ev_bursts[1].kind == DMR_BURST_CSBK && ev_bursts[1].ts == 1 && !ev_bursts[1].crc_ok);
+	c[1] |= SCT_PROP_TS2;
+	chip_packet(c, 13, 0x30, 160);
+	CHECK(nev == 2);
+	sct_dmr_modem.stop();
+}
+
 // CARRIER_READY: the board's value, sent on a change in receive only, and again at each return to receive
 // An LC after an FEC error starts no call: a header goes to the stack with its CRC failed and no voice bursts follow,
 // a superframe's LC is dropped, and the next LC the chip reports (the same one) starts the call as a late entry
@@ -1320,7 +1391,7 @@ static void test_dmr_rx_fec_lc(void)
 	memcpy(p + 2, hdr, 12);
 	chip_packet(p, 14, 0x30, 1000);
 	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_VOICE_LC_HEADER && !ev_bursts[0].crc_ok);
-	CHECK(ev_bursts[0].lc_valid && ev_bursts[0].lc[7] == 0x52);
+	CHECK(!ev_bursts[0].lc_valid && ev_bursts[0].lc[7] == 0x52);
 	for (uint32_t t = 1005; t < 1400; t += 5)
 		sct_dmr_poll(t);
 	CHECK(nev == 1);			// no call: no voice bursts
@@ -1348,7 +1419,7 @@ static void test_dmr_rx_fec_lc(void)
 	// A terminator after an FEC error still ends the call
 	memcpy(p + 2, term, 12);
 	chip_packet(p, 14, 0x30, 1890);
-	CHECK(nev == 6 && ev_bursts[5].kind == DMR_BURST_TERMINATOR_LC && !ev_bursts[5].crc_ok);
+	CHECK(nev == 6 && ev_bursts[5].kind == DMR_BURST_TERMINATOR_LC && !ev_bursts[5].crc_ok && !ev_bursts[5].lc_valid);
 	sct_dmr_poll(2200);
 	CHECK(nev == 6);
 }
@@ -1579,6 +1650,34 @@ static void test_health_tracker(void)
 	// Healthy long enough: the next fault restarts at once again
 	sct_health_fail(&h, SCT_FAULT_MODE, 43000 + SCT_HEALTH_STABLE_MS);
 	CHECK(sct_health_due(&h, 43000 + SCT_HEALTH_STABLE_MS) && h.tries == 0);
+
+	// due_soon: the back-off's long waits cut to SCT_HEALTH_SOON_MS after the last restart
+	sct_health_init(&h);
+	CHECK(!sct_health_due_soon(&h, 0));
+	sct_health_fail(&h, SCT_FAULT_MODE, 100);
+	CHECK(sct_health_due_soon(&h, 100));
+	sct_health_tried(&h, true, 3000);
+	sct_health_tried(&h, true, 4000);
+	sct_health_tried(&h, true, 9000);	// the next wait 30 s
+	CHECK(!sct_health_due(&h, 11000) && !sct_health_due_soon(&h, 10999) && sct_health_due_soon(&h, 11000));
+	sct_health_answer(&h, true, 10500);
+	CHECK(!sct_health_due_soon(&h, 20000));
+	// Only the first SCT_HEALTH_SOON_TRIES restarts, and never after a failed boot
+	sct_health_fail(&h, SCT_FAULT_SILENT, 20000);
+	uint32_t t = 20000;
+	for (int k = 0; k < SCT_HEALTH_SOON_TRIES - 3; k++) {
+		CHECK(sct_health_due_soon(&h, t + SCT_HEALTH_SOON_MS));
+		t += SCT_HEALTH_SOON_MS;
+		sct_health_tried(&h, true, t);
+	}
+	CHECK(h.tries == SCT_HEALTH_SOON_TRIES && !sct_health_due_soon(&h, t + SCT_HEALTH_SOON_MS) &&
+	      sct_health_due_soon(&h, t + 30000));
+	sct_health_init(&h);
+	sct_health_fail(&h, SCT_FAULT_SILENT, 0);
+	sct_health_tried(&h, true, 3000);
+	sct_health_tried(&h, false, 6000);	// the boot failed: the next wait 5 s
+	CHECK(h.fault == SCT_FAULT_BOOT && !sct_health_due_soon(&h, 6000 + SCT_HEALTH_SOON_MS) &&
+	      sct_health_due_soon(&h, 11000));
 }
 
 static void answer_start(uint32_t now)
@@ -1947,6 +2046,68 @@ static void test_dmr_voice_frames(void)
 	m->voice_frames(HAL_VF_OFF);
 	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)));
 	m->stop();
+}
+
+// Issue 1731: an AES call's lead-in is headers, then a PI header, then burst A a burst later. The voice bursts must
+// still take the chip's frames in order: A the first three, B the next three, with no silence put in between. The
+// times are the ones measured on a radio: three headers 60 ms apart, the PI header 60 ms after the last, the
+// chip's first block of four frames 300 ms after the first header, then one every 80 ms
+static void voice_frames_pi(uint32_t first_block)
+{
+	static const uint8_t hdr[12] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	static const uint8_t pi[13] = { 0x43, DMR_BURST_PI_HEADER, 10, 0x25, 0x00, 0x05, 0x12, 0x34, 0x56, 0x78, 0, 0,
+					0x01 };
+	uint8_t rep[2 + 36];
+	sct_dmr_stats_t st;
+	const uint32_t t = 5000;
+
+	start();
+	m->voice_frames(HAL_VF_CODEC);
+	answer_start(t - 100);
+	nev = 0;
+	chip_packet(hdr, sizeof(hdr), 0x30, t);
+	sct_dmr_poll(t + 30);
+	chip_packet(hdr, sizeof(hdr), 0x30, t + 60);
+	sct_dmr_poll(t + 90);
+	chip_packet(hdr, sizeof(hdr), 0x30, t + 120);
+	sct_dmr_poll(t + 150);
+	chip_packet(pi, sizeof(pi), 0x30, t + 180);
+	rep[0] = SCT_F_CHAN_D;
+	rep[1] = 36;
+	uint8_t k = 0;
+	for (uint32_t q = t + 185; q <= t + first_block + 80 * 11 + 40; q += 5) {
+		if (q >= t + first_block && (q - t - first_block) % 80 == 0 && k < 48) {
+			for (uint8_t i = 0; i < 4; i++, k++)
+				memset(&rep[2 + 9 * i], 0x10 + k, 9);
+			chip_packet(rep, sizeof(rep), 0x30, q);
+		}
+		sct_dmr_poll(q);
+	}
+	int voice = 0, first_bad = -1;
+	for (int i = 0; i < nev && i < EV_MAX; i++) {
+		if (evs[i].kind != DMR_EV_BURST_RX || ev_bursts[i].kind != DMR_BURST_VOICE)
+			continue;
+		for (int f = 0; f < 3 && voice < 16; f++)
+			if (first_bad < 0 && ev_bursts[i].payload[9 * f] != 0x10 + 3 * voice + f)
+				first_bad = 3 * voice + f;
+		if (voice < 16 && ev_bursts[i].voice_index != voice % 6 && first_bad < 0)
+			first_bad = 1000 + voice;
+		voice++;
+	}
+	sct_dmr_get_stats(&st);
+	if (first_bad >= 0 || st.vf_rx_short != 0)
+		printf("# voice_frames_pi(%u): %d voice bursts, first frame out of place %d, vf_rx_short %u\n",
+		       (unsigned)first_block, voice, first_bad, (unsigned)st.vf_rx_short);
+	CHECK(voice >= 16 && first_bad < 0 && st.vf_rx_short == 0 && st.vf_lost == 0);
+	m->voice_frames(HAL_VF_OFF);
+	m->stop();
+}
+
+static void test_dmr_voice_frames_pi(void)
+{
+	voice_frames_pi(300);	// as measured: the chip's first block 120 ms after the PI header
+	voice_frames_pi(340);	// a chip 40 ms slower
+	voice_frames_pi(260);	// and one 40 ms quicker
 }
 
 // The frames through the MCU for a stack that changes them (HAL_VF_CODEC, privacy). Receive: the decoder also takes
@@ -2786,6 +2947,110 @@ static void mic_run(int16_t first, uint32_t now)
 	sct_dmr_pcm_run();
 }
 
+// A stalled PCM stream (a call being heard goes silent): set up again after PCM_STALL_MS, three stalls a fault, and
+// the restarts while the stream is open wait no longer than SCT_HEALTH_SOON_MS
+#define PCM_STALL_MS_TEST 200	// the driver's PCM_STALL_MS
+
+static void test_pcm_stall(void)
+{
+	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+	sct_health_t sh;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	pcm_stop_in_cb = false;
+	sct_dmr_poll(0);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	mic_run(100, 10);
+	nsent = 0;
+	sct_dmr_poll(209);
+	CHECK(nsent == 0);
+	sct_dmr_poll(210);	// 200 ms since the last block: set up again
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_stalls == 1 && nsent == 4 && memcmp(sent[3].pkt, on, sizeof(on)) == 0);
+	mic_run(200, 220);	// the stream back: no fault
+	sct_dmr_poll(400);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE && sh.misses == 0);
+
+	// The chip silent: three stalls, a fault, a restart at once
+	sct_dmr_poll(420);
+	sct_dmr_poll(620);
+	CHECK(!sct_dmr_restart_due(620));
+	sct_dmr_poll(820);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sct_dmr_restart_due(820));
+	// Restarts that don't hold: the back-off reaches 5 s, the open stream's restarts come after SCT_HEALTH_SOON_MS
+	uint32_t t = 4000;
+	for (int k = 0; k < 2; k++) {
+		nsent = 0;
+		sct_dmr_restarted(true, t);	// not started (FM): the boot answers; the stream set up again
+		CHECK(nsent == 4);
+		sct_dmr_poll(t + 200);
+		sct_dmr_poll(t + 400);
+		sct_dmr_poll(t + 600);
+		t += 1600;
+	}
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 2);
+	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS - 1) && sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS));
+	m->pcm_stop();	// no stream: the back-off's own wait
+	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS) && sct_dmr_restart_due(6200 + 5000));
+
+	// A start long after the last poll: the stall time counts from the first poll after the start
+	sct_dmr_init(&pr);
+	sct_dmr_poll(0);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	sct_dmr_poll(60000);
+	sct_dmr_poll(60000 + PCM_STALL_MS_TEST - 1);
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_stalls == 0 && nsent == 0);
+	sct_dmr_poll(60000 + PCM_STALL_MS_TEST);
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_stalls == 1);
+	m->pcm_stop();
+
+	// The chip acks each setup but sends no stream: the acks reset the misses, the stall run still makes a fault. No
+	// restart during the stream's transmission
+	static const uint8_t wm_ack[] = { SCT_F_WORK_MODE, SCT_ACK_OK };
+	sct_dmr_init(&pr);
+	sct_dmr_poll(0);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	sct_dmr_poll(0);	// times the stream
+	sct_dmr_poll(PCM_STALL_MS_TEST);
+	chip_packet(wm_ack, sizeof(wm_ack), SCT_TYPE_DMR, PCM_STALL_MS_TEST + 1);
+	sct_dmr_poll(2 * PCM_STALL_MS_TEST);
+	chip_packet(wm_ack, sizeof(wm_ack), SCT_TYPE_DMR, 2 * PCM_STALL_MS_TEST + 1);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE && sh.misses == 0);
+	nsent = 0;
+	sct_dmr_poll(3 * PCM_STALL_MS_TEST);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && nsent == 0 && sct_dmr_restart_due(3 * PCM_STALL_MS_TEST));
+	sct_dmr_poll(4 * PCM_STALL_MS_TEST);	// no setup to ack: the fault stands until the restart
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && nsent == 0);
+	m->pcm_tx(true);
+	CHECK(!sct_dmr_restart_due(4 * PCM_STALL_MS_TEST));
+	m->pcm_tx(false);
+	CHECK(sct_dmr_restart_due(4 * PCM_STALL_MS_TEST));
+	// Other answers (a codec write, a field) don't end it, and stalls don't raise it again; the stream does
+	sct_dmr_board_answer(true, 4 * PCM_STALL_MS_TEST + 1);
+	sct_dmr_poll(5 * PCM_STALL_MS_TEST);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && sct_dmr_restart_due(5 * PCM_STALL_MS_TEST));
+	mic_run(300, 5 * PCM_STALL_MS_TEST + 1);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE);
+	m->pcm_stop();
+}
+
 static void test_pcm(void)
 {
 	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
@@ -3240,6 +3505,8 @@ int main(void)
 	test_dmr_pi_header_tx();
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
+	test_dmr_rx_bad_crc();
+	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
 	test_dmr_rx_bs_direct();
@@ -3256,6 +3523,7 @@ int main(void)
 	test_dmr_carrier_settle();
 	test_dmr_carrier_late();
 	test_dmr_voice_frames();
+	test_dmr_voice_frames_pi();
 	test_dmr_voice_codec();
 	test_dmr_tx_early_end();
 	test_dmr_tx_fields();
@@ -3267,6 +3535,7 @@ int main(void)
 	test_play();
 	test_rec();
 	test_pcm();
+	test_pcm_stall();
 	test_rec_spk();
 	test_pcm_spk();
 	test_pcm_tx();

@@ -361,6 +361,30 @@ int main(void)
 			CHECK(k.boost > low && k.boost_us == 1650 && k.drive_us == 506);
 		}
 	}
+	// A PA far slower at a low drive at the top of its band: a radio's drives at 400, 440 and 480 MHz (top, anchor, five
+	// levels) under the band's one compromise set. From 400 to 440 MHz every level on its own drive inside the window
+	// (a boost ran the lowest 3.7-4.2 dB over), the slower the earlier; at 480 MHz only the lowest is boosted, and at
+	// most to 680 (676 ran 0.7 dB over, 698 3.5 dB, 790 11 dB)
+	{
+		static const pa_keyup_cfg_t slow_top = { .dead_pm = 390, .knee_us = 80, .slope_us = 1100,
+							 .window_us = 1650, .settle_us = 506, .pa_us = 2500 };
+		static const uint16_t band[3][7] = { { 2040, 1147, 705, 926, 1147, 1405, 2040 },
+						     { 2167, 1115, 686, 900, 1115, 1420, 2167 },
+						     { 2055, 908, 558, 733, 908, 1240, 2055 } };
+		for (int f = 0; f < 3; f++) {
+			uint16_t prev = 0xFFFFu;
+			for (int i = 0; i < 5; i++) {
+				uint16_t dq = band[f][2 + i];
+				k = pa_keyup_drives(&slow_top, dq, band[f][0], band[f][1], 4095);
+				if (f == 2 && i == 0) {
+					CHECK(k.boost > dq && k.boost <= 680 && k.boost_us == 1650 && k.drive_us == 506);
+					continue;
+				}
+				CHECK(k.boost == 0 && k.drive == dq && k.pa_us <= 1650 && k.pa_us > 1100 && k.pa_us < prev);
+				prev = k.pa_us;
+			}
+		}
+	}
 	// No constants: no boost, pa_us 0
 	k = pa_keyup_drives(NULL, 955, 2615, 0, 4095);
 	CHECK(k.boost == 0 && k.drive == 955 && k.pa_us == 0);

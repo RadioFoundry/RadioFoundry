@@ -18,3 +18,8 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=9600u -DGFX_MAX_ROWS=120u
 MCU_DEFS   += -DUVF_LCD_HIDDEN_ROWS=8
 # APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
 BOARD_APRS_TAP := y
+# Safe area: the lens hides about 5 px left and right (bench, 2026-10-09). Top and bottom are 0: the 5 px there were
+# dead space on the radio (owner, 2026-10-11). Left and right stay 5 until checked on the radio the same way
+DISPLAY_INSET := 5
+DISPLAY_INSET_TOP := 0
+DISPLAY_INSET_BOTTOM := 0
