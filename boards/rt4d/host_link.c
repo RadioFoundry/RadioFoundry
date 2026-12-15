@@ -22,6 +22,8 @@
 #define CMD_RETURN	0xFFu
 // Vendor command (not in KISS): payload [1] enters the raw HF6853 recovery pass-through, [0] leaves it.
 #define CMD_RT4D_PASSTHROUGH	0x0Eu
+// Vendor command (not in KISS): payload is one complete compact TLV fragment (rt4d_tlv.c).
+#define CMD_RT4D_TLV		0x0Du
 
 #define RX_RING_SIZE	512u
 #define RX_RING_MASK	(RX_RING_SIZE - 1u)
@@ -29,7 +31,7 @@
 static volatile uint8_t rx_ring[RX_RING_SIZE];
 static volatile uint16_t rx_head, rx_tail;
 
-static uint8_t frame[RT4D_KISS_MAX_FRAME + 1u];	// command byte + payload
+static uint8_t frame[RT4D_HOST_TLV_MAX + 1u];	// command byte + payload (TLV fragments up to 612 bytes)
 static size_t frame_len;
 static bool in_frame;
 static bool escaped;
@@ -37,6 +39,8 @@ static bool escaped;
 static rt4d_host_send_cb send_cb;
 static rt4d_host_frame_cb frame_cb;
 static void *frame_ctx;
+static rt4d_host_tlv_cb tlv_cb;
+static void *tlv_ctx;
 static bool enabled;
 
 static uint8_t txdelay = 30u;	// 10 ms units
@@ -81,6 +85,11 @@ static void dispatch(void)
 	case CMD_RT4D_PASSTHROUGH:
 		if (frame_len >= 2u) {
 			rt4d_baseband_passthrough(frame[1] != 0u);
+		}
+		break;
+	case CMD_RT4D_TLV:
+		if (frame_len > 1u && tlv_cb != NULL) {
+			tlv_cb(frame + 1u, frame_len - 1u, tlv_ctx);
 		}
 		break;
 	case CMD_RETURN:
@@ -362,6 +371,8 @@ void rt4d_host_init(rt4d_host_send_cb send, rt4d_host_frame_cb on_frame, void *c
 	send_cb = send != NULL ? send : uart_send;
 	frame_cb = on_frame;
 	frame_ctx = ctx;
+	tlv_cb = NULL;
+	tlv_ctx = NULL;
 	rx_head = rx_tail = 0u;
 	frame_len = 0u;
 	in_frame = false;
@@ -428,7 +439,7 @@ void rt4d_host_poll(void)
 #endif
 }
 
-void rt4d_host_send_frame(const uint8_t *ax25, size_t len)
+static void send_kiss(uint8_t cmd, const uint8_t *data, size_t len)
 {
 	static uint8_t out[96];
 	size_t used = 0;
@@ -436,15 +447,15 @@ void rt4d_host_send_frame(const uint8_t *ax25, size_t len)
 	if (send_cb == NULL) {
 		return;
 	}
-	// Emit through a small staging buffer so a 660-byte frame does not need a 660-byte stack.
+	// Emit through a small staging buffer so a large frame does not need a large stack.
 	for (size_t i = 0; i < len + 2u; i++) {
 		uint8_t b;
 		if (i == 0u) {
 			b = FEND;
 		} else if (i == 1u) {
-			b = CMD_DATA;
+			b = cmd;
 		} else {
-			b = ax25[i - 2u];
+			b = data[i - 2u];
 		}
 		if (i >= 2u && b == FEND) {
 			out[used++] = FESC;
@@ -461,4 +472,27 @@ void rt4d_host_send_frame(const uint8_t *ax25, size_t len)
 	}
 	out[used++] = FEND;
 	send_cb(out, used, frame_ctx);
+}
+
+void rt4d_host_send_frame(const uint8_t *ax25, size_t len)
+{
+	if (ax25 == NULL || len == 0u) {
+		return;
+	}
+	send_kiss(CMD_DATA, ax25, len);
+}
+
+void rt4d_host_set_tlv_handler(rt4d_host_tlv_cb cb, void *ctx)
+{
+	tlv_cb = cb;
+	tlv_ctx = ctx;
+}
+
+bool rt4d_host_send_tlv(const uint8_t *tlv, size_t len)
+{
+	if (tlv == NULL || len == 0u || len > RT4D_HOST_TLV_MAX) {
+		return false;
+	}
+	send_kiss(CMD_RT4D_TLV, tlv, len);
+	return true;
 }

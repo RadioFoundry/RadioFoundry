@@ -31,7 +31,7 @@ run-boards:: rt4dCodeplugTest
 
 # KISS framing and the AX.25 helpers (host_link.c)
 TESTS   += rt4dKissTest
-rt4dKissTest: $(HERE)kissTest.c $(HERE)../host_link.c $(HERE)../baseband_rt4d.c
+rt4dKissTest: $(HERE)kissTest.c $(HERE)../host_link.c $(HERE)../host_link.h $(HERE)../rt4d_data.c $(HERE)../rt4d_data.h $(HERE)../rt4d_tlv.c $(HERE)../rt4d_tlv.h $(HERE)../baseband_rt4d.c
 	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -o $@ $(filter %.c,$^)
 
 run-boards:: rt4dKissTest

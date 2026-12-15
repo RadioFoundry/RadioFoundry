@@ -11,6 +11,11 @@
 #include <stdint.h>
 
 #define RT4D_KISS_MAX_FRAME	330u	// AX.25 UI frame with a full APRS information field
+#define RT4D_HOST_TLV_MAX	612u	// one TLV fragment from the K1 gateway (DMR bearer MTU + margin)
+
+// One TLV fragment arrived from the host (K1 vendor KISS command 0x0D). The bytes are the complete
+// TLV frame (rt4d_tlv.c) to feed toward the air bearer. Null drops them.
+typedef void (*rt4d_host_tlv_cb)(const uint8_t *frame, size_t len, void *ctx);
 
 // A complete KISS data frame arrived from the host. The bytes are the AX.25 frame without its FCS: the radio
 // backend appends the FCS and does the HDLC framing.
@@ -33,6 +38,12 @@ void rt4d_k1_echo_boot(void);
 
 // Queue one AX.25 frame to the host as a KISS data frame.
 void rt4d_host_send_frame(const uint8_t *ax25, size_t len);
+
+// Register the handler for host->radio TLV fragments (KISS vendor command 0x0D).
+void rt4d_host_set_tlv_handler(rt4d_host_tlv_cb cb, void *ctx);
+// Queue one TLV fragment to the host as a KISS vendor command 0x0D frame. False when len is 0 or
+// exceeds RT4D_HOST_TLV_MAX.
+bool rt4d_host_send_tlv(const uint8_t *tlv, size_t len);
 
 // Feed bytes from the UART receive interrupt (or a test).
 void rt4d_host_feed(const uint8_t *data, size_t len);

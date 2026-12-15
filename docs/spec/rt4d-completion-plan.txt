@@ -202,7 +202,7 @@ TASK LIST (15 work packages)
     Exit: T1 audio loopback and T2 intelligible audio at both ends.
     Next step: prototype bridge cave in emulator; start with P25 PCM path.
 
-09. P25 IMBE voice and memory overlay integration         [ 25% ]
+09. P25 IMBE voice and memory overlay integration         [ 30% ]
     Depends: 06, 08
     Scope: enable in-tree IMBE encode/decode, wire PCM audio between voice
     path and HF6853 bridge; lend 4096 B storage.c sector buffer to P25 voice
@@ -210,8 +210,14 @@ TASK LIST (15 work packages)
     settings_flush(); keep mic/speaker gains and call boundaries clean.
     Done: P25 voice code and IMBE codec in tree, host tests/compile sizing;
     measured ~+4416 B RAM / +13484 B flash gross; overlay strategy chosen.
+    Added `storage_buffer_busy()` and made `storage_job_poll()` defer pending
+    deferred jobs while the shared sector buffer is lent; `settingsTest`
+    covers post -> poll while lent (job stays pending, buffer untouched) ->
+    release -> poll runs. Audio-stream data plane (Task 08) now provides the
+    20 ms block framing needed by the voice path.
     Remaining: enable CONFIG_IMBE in RT-4D configuration, implement overlay
-    lock/drain, integrate audio bridge and PTT/mute/gain, tests.
+    lock/drain state and voice-memory binding, integrate audio bridge and
+    PTT/mute/gain, tests.
     Exit: T1 encode/decode roundtrip; T2/T3 P25 Phase 1 voice heard clearly.
     Next step: implement storage lend + P25 voice path once bridge skeleton
     exists.
@@ -252,7 +258,7 @@ TASK LIST (15 work packages)
     Exit: T0 vectors + T2/T3 encrypted/clear voice and data pass.
     Next step: wire P25/NXDN encryption hooks after voice path works.
 
-13. DMR large data, SMS fallback, KISS/ATAK bridge        [ 35% ]
+13. DMR large data, SMS fallback, KISS/ATAK bridge        [ 45% ]
     Depends: 01, 11
     Scope: compact TLV/KISS container on K1 serial; DMR large data packet
     bearer (~596 B MTU / ~612 B buffer) through HF6853 exposure; standard
@@ -275,9 +281,15 @@ TASK LIST (15 work packages)
     covers MTU boundaries, 1300 B 3-fragment DMR-MTU roundtrip, out-of-order
     and duplicate fragments, oversize/argument/send-failure handling, retry
     with same seq, receive buffer limit, and ACK corruption/type/length checks.
-    Remaining: expose HF6853 large data packets, add K1 TLV/KISS gateway
-    wiring, Android gateway app, bench with DM-32UV/DB25-D PRO peers and
-    NR30D SMS.
+    Added K1 vendor KISS command 0x0D and `rt4d_host_send_tlv()` /
+    `rt4d_host_set_tlv_handler()` in `host_link.c/.h` (frame buffer enlarged
+    to 613 B; target RAM 43,928 -> 44,224 B). `rt4dKissTest` sends a 1300 B
+    payload as three TLV fragments through `rt4d_data_send` -> KISS 0x0D ->
+    host parser -> reassembly, checks escaped 0xC0/0xDB payload roundtrip and
+    TLV ACK roundtrip, plus length validation.
+    Remaining: expose HF6853 large data packets, wire the K1 TLV handler to
+    the air bearer/radio task and receive path, Android gateway app, bench
+    with DM-32UV/DB25-D PRO peers and NR30D SMS.
     Exit: T3 ATAK/CoT exchange over DMR large data + SMS fallback verified.
     Next step: define TLV layout and HF6853 data-packet cave requirements.
 
@@ -382,7 +394,7 @@ TASK LIST (15 work packages)
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 53% (16 tasks; last updated 2026-12-15 session 3, audio-stream framing host tests added).
+Unweighted average of task percentages: 53% (16 tasks; last updated 2026-12-15 session 3, storage job defer and K1 TLV framing added).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.
