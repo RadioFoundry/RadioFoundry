@@ -145,6 +145,12 @@ Expected patched flashable application image:
     and B5 opt 7 audio playback; emulator-validated and awaiting the next
     approved bench flash. The prior `32cc8754…`/`63b0f289…` (playback only),
     `d5c2cd8f…`/`d62b52a3…` and `099526a5…` images were also validated.
+  - Bench feedback (RT-4D V3.25 + DMR 1.2.0.32, @allesand): the V1.2.0.32
+    `d62b52a3…` timing/symbol image was flashed successfully through the OEM
+    tool; the tool listed image CRC `0x3a655676` vs stock `0x0294A822`
+    (expected difference for a patched image). The radio booted as RT-4D
+    V3.25 / DMR 01.02.00.32, DMR RX on TG91 and a parrot call worked, BER
+    0.2% as before.
   - Audio bridge prototype (both versions): ADC capture emits `5F 5F D1 08`
     with 80 μ-law bytes per 10 ms (1-of-3 decimation to 8 kSa/s); playback
     B5 opt 7 feeds 120 μ-law bytes to the TX cave and produces 360 DAC samples

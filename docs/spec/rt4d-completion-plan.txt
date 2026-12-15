@@ -111,17 +111,20 @@ TASK LIST (15 work packages)
     Exit: T1 loopbacks + T2 on-air symbol checks pass for all three modes.
     Next step: pair final RX cave and bench-test TX via AT32 air provider.
 
-05. HF6853 hardware flash and RF/baseband validation       [ 40% ]
+05. HF6853 hardware flash and RF/baseband validation       [ 65% ]
     Depends: 03, 04
     Scope: OEM Windows DMR Upgrade Tool flash/recovery, DMR regression,
     P25 C4FM deviation/pulse shaping, NXDN48 6.25 kHz filter/occupied BW,
     symbol clock tolerance, foreign DMR radio interoperability.
     Done: early cave image flashed successfully with CRC match; radio boots
     and works DMR on 145.500 MHz, DM-32UV detects it; latest timing-recovery
-    image d5c2cd8f built and emulator-tested.
-    Remaining: flash final timing-fix image, verify DMR regression, run
-    on-air P25/NXDN symbol tests, RF/audio measurements, record recovery
-    procedure and bench results.
+    image d5c2cd8f built and emulator-tested. Bench report on V1.2.0.32
+    d62b52a3 timing/symbol image (RT-4D V3.25 + DMR 1.2.0.32): flashed and
+    booted, DMR RX on TG91 + parrot call worked, BER 0.2%; tool CRC
+    0x3a655676 vs stock 0x0294A822 (expected for patched image).
+    Remaining: flash final audio-enabled outputs (13f03fc1…/0d3ad09d…),
+    verify DMR regression + recovery on those, run on-air P25/NXDN symbol
+    tests, RF/audio measurements, record bench results.
     Exit: final HF6853 image proven on hardware; stock DMR unchanged; recovery
     reflash tested.
     Next step: approved bench flash of final image + DMR regression report.
