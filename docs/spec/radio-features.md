@@ -78,9 +78,11 @@ A carrier that isn't active yet earns a probe: 350 ms on FM channels that need a
 measured, not estimated: the least that catches every call, most of them on the scan's first visit after the key-up,
 plus a margin. It may be slower than the default where the board's receiver decodes more slowly. The scan polls the
 receiver every 25 ms, so a dwell ends on the poll after it: 55, 60 and 75 ms cost the same. On DMR a carrier is the noise reading at the squelch level
-or the signal strength at the DMR scale (level 1 above -112 dBm, 3 dB a level: -100 dBm at the default level; some
-receivers' noise reading doesn't follow a DMR signal, [gotchas](gotchas.md) 17.3). Level 1 is also at least 6 dB above
-the floor: the lowest strength read past the settle on the last 8 stops (the first stop has none), since a strength
+or the signal strength at the digital scan scale (by default level 1 above -112 dBm, 3 dB a level: -100 dBm at the
+default level; some receivers' noise reading doesn't follow a DMR signal, [gotchas](gotchas.md) 17.3). By default
+level 1 is also more than 6 dB above the floor, with the same 3 dB steps. A board may supply a different noise and
+digital scan scale in `board.squelch`; level 0 uses level 5 for digital carrier detection. The floor is the lowest
+strength read past the settle on the last 8 stops (the first stop has none), since a strength
 reading that isn't calibrated can sit above the scale on an empty channel ([gotchas](gotchas.md) 17.4). A carrier seen in the last 150 ms still counts (direct
 mode is on air 30 ms in every 60, and the noise reading drops between bursts), and once the modem delivers bursts with
 the channel's color code since the stop's settle ("sync", from `dmr_call_last_activity`, a late entry still waiting for
@@ -309,6 +311,13 @@ the current channel. On a board without the hook the tile refuses to turn it on 
 rather than show "VOX on" for a VOX that never keys.
 
 ### 3.5 Squelch tail elimination
+
+Level 0 is always open. For levels 1-9 the default noise opening thresholds are 64 down to 40 in steps of 3; the
+reading must be strictly below the threshold. `board.squelch` can replace those thresholds with a board-specific first
+value and step. The same scale applies to AM and broadcast FM scan
+([airband-and-broadcast.md](airband-and-broadcast.md)); APRS carrier sense retains the default level 5 threshold.
+When the board's noise reading uses a different scale, it may provide a separate reading on the default scale for
+carrier sense.
 
 No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
 with the tone debounce (8 polls) that keeps fades from chopping audio.

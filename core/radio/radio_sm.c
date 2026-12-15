@@ -434,6 +434,13 @@ static uint8_t channel_power(const channel_t *ch)
 	return ch->power;
 }
 
+uint8_t radio_sm_squelch_open_below(uint8_t level)
+{
+	uint8_t first = board.squelch != NULL ? board.squelch->noise_open_l1 : RADIO_SQL_OPEN_L1;
+	uint8_t step = board.squelch != NULL ? board.squelch->noise_step : RADIO_SQL_DB_PER_STEP;
+	return radio_squelch_open_below_for(level, first, step);
+}
+
 bool radio_view_wakes(const radio_view_t *v)
 {
 	if (v->hotspot) {
@@ -1590,7 +1597,7 @@ static void channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
 static bool carrier_heard(const radio_sm_t *sm, uint8_t noise)
 {
 	uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
-	return noise < radio_squelch_open_below(sq);
+	return noise < radio_sm_squelch_open_below(sq);
 }
 
 // Busy channel lockout (FM): refuse while the channel is in use (by anyone, or by a group with another tone)
@@ -5602,11 +5609,14 @@ static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
 	if (sq > RADIO_SQUELCH_MAX) {
 		sq = RADIO_SQUELCH_MAX;
 	}
-	int16_t above = (int16_t)((sq - 1) * RADIO_SQL_DB_PER_STEP), floor_dbm;
-	if (scan_floor(&sm->scan, &floor_dbm) && rssi_dbm <= floor_dbm + RADIO_DMR_SQL_L1_FLOOR_DB + above) {
+	int16_t first = board.squelch != NULL ? board.squelch->digital_rssi_l1_dbm : RADIO_DMR_SQL_L1_DBM;
+	uint8_t floor_first = board.squelch != NULL ? board.squelch->digital_floor_l1_db : RADIO_DMR_SQL_L1_FLOOR_DB;
+	uint8_t step = board.squelch != NULL ? board.squelch->digital_step_db : RADIO_SQL_DB_PER_STEP;
+	int16_t above = (int16_t)((sq - 1) * step), floor_dbm;
+	if (scan_floor(&sm->scan, &floor_dbm) && rssi_dbm <= floor_dbm + floor_first + above) {
 		return false;
 	}
-	return rssi_dbm > RADIO_DMR_SQL_L1_DBM + above;
+	return rssi_dbm > first + above;
 }
 #endif
 
@@ -6343,7 +6353,8 @@ static void aprs_rf_service(radio_sm_t *sm, const radio_status_t *st, uint32_t n
 			return;
 		}
 		sm->aprs_ms = now_ms - APRS_SETTLE_MS;	// the next check a slot later
-		if (st->noise < radio_squelch_open_below(RADIO_SQUELCH_DEFAULT)) {
+		if ((st->sense_noise_valid ? st->sense_noise : st->noise) <
+		    radio_squelch_open_below(RADIO_SQUELCH_DEFAULT)) {
 			return;		// a carrier: wait
 		}
 		sm->aprs_rand = sm->aprs_rand * 1103515245u + 12345u;
@@ -10230,7 +10241,7 @@ static int16_t held_rssi(const radio_status_t *st, uint8_t sq, uint8_t open_belo
 // by a dB at most
 static void track_floor(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
-	if (st->noise < RADIO_SQL_OPEN_L1 + RADIO_SQL_HYST_DB) {
+	if (st->noise < radio_sm_squelch_open_below(1) + RADIO_SQL_HYST_DB) {
 		return;
 	}
 	if (st->rssi_dbm < sm->sql_floor) {
@@ -10348,7 +10359,7 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
-	radio_status_t st;
+	radio_status_t st = {0};
 #if CONFIG_SYNTH_LOCK
 	st.unlocked = false;	// a board that can't tell leaves it
 #endif
@@ -10499,7 +10510,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->hotspot) {
 		// Carrier for the host's listen before talk: the noise reading against the squelch level's threshold
 		uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
-		sm->hs_carrier = st.noise < radio_squelch_open_below(sq);
+		sm->hs_carrier = st.noise < radio_sm_squelch_open_below(sq);
 		if (sm->hs_power_due && !board.dmr->is_transmitting()) {
 			hotspot_arm(sm);	// a level that came during a transmission (hotspot_arm)
 		}
@@ -10606,8 +10617,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// Open on carrier (noise below the level's threshold) and the RX tone, both; the monitor overrides (outputs())
 	follow_tone(sm, st.tone_ok);
 	uint8_t sq = sm->view.squelch;
-	uint8_t open_below = radio_squelch_open_below(sq);
-	radio_squelch_read_t sql = radio_squelch_read(sq, st.noise, sm->view.tone_ok);
+	uint8_t open_below = radio_sm_squelch_open_below(sq);
+	radio_squelch_read_t sql = radio_squelch_read_below(sq, st.noise, sm->view.tone_ok, open_below);
 	bool listening = bcast_listening(sm);
 	bool opens = (listening || sql.opens) && !dual_peeking(sm) && !parked(&sm->view.ch);
 	bool holds = listening || sql.holds;

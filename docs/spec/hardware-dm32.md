@@ -738,6 +738,11 @@ Checked on the radio by hand (2026-10-30): 10 ppm moved the carrier 4400 Hz, as 
 
 ### 8.4 RSSI, noise, sub-audio
 
+For FM and DMR, the fixed squelch profile uses the raw noise reading plus 25 and opens below 84 at level 1 down to
+60 at level 9.
+The measurements and calibrated level thresholds in the noise row describe the earlier calibrated profile, not these
+new thresholds. The owner's field experience is not a controlled sensitivity measurement.
+
 | Item | Register | Use |
 |---|---|---|
 | RSSI | 0x67 bits 8:0 | dBm = value / 2 - 160 (FD6818 programming guide; reg 0x2C bits 4:0 hold the external LNA gain the chip takes off) |
@@ -749,6 +754,10 @@ Checked on the radio by hand (2026-10-30): 10 ppm moved the carrier 4400 Hz, as 
 | CTCSS detect thresholds | 0x52 = 0x028F | b11:6 found, b5:0 lost, in 0.1 Hz. The radio sets b15:13 per band (0x828F-0xE28F); RadioFoundry keeps 0x028F |
 | Tone generator 1 | 0x71 | tone in Hz × 10 (1750 Hz burst) |
 | CSS status | 0x0C | b10 CTCSS detected; b14 DCS normal, b15 DCS inverted. Polled; nothing to clear. The datasheet puts the same results in 0x60 |
+
+For digital scanning the board profile requires RSSI above -116 through -108 dBm at levels 1-9, and above the
+learned floor by more than 2 through 10 dB, respectively. Both rise 1 dB per level; level 5 matches the former level 1.
+The RSSI scale and the new margins have not been calibrated on this radio.
 
 Receive sequences, in the radio's own order. CTCSS: 0x07 = the tone word, 0x07 = 0x21CE, 0x52, then 0x51. DCS: 0x07 =
 0x0AD7 first, the two 0x08 halves, then 0x51. Off: 0x07 = 0x0470, 0x07 = 0x21CE, 0x51 = 0.
@@ -1082,8 +1091,9 @@ What RadioFoundry does: `rx_am` in `boards/dm32/radio_dm32.c` is the FM receive 
 FD6818, A2) with that set-up: 0x43 = 0x0048, 0x47 = 0x6740, 0x13 = 0x03FF and its gain loop at every status poll, 0x4A
 = 0x5450, each AM tune (`fd6818_set_am`, `fd6818_am_status`). Leaving AM writes 0x13 = 0x037E, 0x47 = 0x0140 and 0x4A as
 it read before. The gain loop (`fd6818_agc_step`) runs at each status poll, so its hold counts polls; it starts from
-full gain at each AM tune and writes 0x13 only when the gain changes. The squelch works on noise_sq plus 17 (`fd6818_am_noise`): level 1 opens under 47, as the chip's own
-squelch does, and each level is 3 dB tighter; the factory rows are not read. The RSSI shown adds the gain the loop took
+full gain at each AM tune and writes 0x13 only when the gain changes. The squelch works on noise_sq plus 17
+(`fd6818_am_noise`): levels 1-9 open below 67 down to 43 in steps of 3; level 5 opens below 55. The new thresholds
+are untested on this radio; the factory rows are not read. The RSSI shown adds the gain the loop took
 off back. The RDA5807M runs through the shared HR_C7000 glue (`platform/hrc7000/bcast_hrc.c`)
 on PTA25 / PTA26 with no enable pin; its audio path turns the amplifier on and leaves the speaker source alone (B4).
 The air band is an RX-only band of 108-136 MHz and the broadcast range 65-108 MHz in `boards/dm32/board.c`.

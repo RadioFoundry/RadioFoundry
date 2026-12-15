@@ -1061,7 +1061,7 @@ the stack runs.
 Symptom: with 17.2 fixed, the same radio still never held on a DMR call: on the radio (2026-11-01) the noise reading
 stayed at its idle 65-103 during a call at -41 dBm, where the signal strength rose from -117 dBm. The DMR scan probed
 only on the noise reading, so it never saw a carrier within the dwell. Rule: on a DMR channel the scan also counts the
-signal strength, past the settle, against its own squelch scale (`RADIO_DMR_SQL_L1_DBM`, 3 dB a level: -100 dBm at the
+signal strength, past the settle, against its default squelch scale (`RADIO_DMR_SQL_L1_DBM`, 3 dB a level: -100 dBm at the
 default level), so a stop probes whichever reading shows the signal (`test_scan_dmr_noise_deaf`).
 
 **17.4 A strength reading above the DMR scale with no signal.**
@@ -1069,7 +1069,8 @@ Symptom: on one radio (2026-11-14) the zone scan never reached the DMR test chan
 reading isn't calibrated and read -89 to -93 dBm on every empty channel, above the 17.3 scale (-100 dBm at the default
 level), so every stop counted a carrier and probed for 700 ms instead of the 150 ms dwell: a sweep of its 14 channels
 took about 12 s. Rule: the scale also sits above the floor the scan reads, the lowest strength past the settle on the
-last 8 stops, by 6 dB plus 3 dB a level (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A call 20 dB over that floor
+last 8 stops, by more than 6 dB plus 3 dB a level by default (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A board
+may override both scales with `board.squelch`. A call 20 dB over that floor
 still holds the scan, by the noise reading or by the strength alone (`test_scan_dmr_high_floor`).
 
 **17.5 A steady direct-mode sender joined on a scan stop.**

@@ -7,7 +7,9 @@
 // signals per frequency
 #include <stdio.h>
 #include <string.h>
+#define board board_as_declared
 #include "board.h"
+#undef board
 #include "radio/radio_sm.h"
 #include "radio/radio_am.h"
 #include "radio/radio_bcast.h"
@@ -159,7 +161,7 @@ static const band_t bands[] = {
 };
 static const char *const power_names[] = { "L", "M", "H" };
 
-const board_t board = {
+board_t board = {
 	.name = "fake-am",
 	.caps = CAP_AM_RX | CAP_BCAST_FM | CAP_DMR,
 	.bands = bands,
@@ -393,6 +395,32 @@ static void test_tone_ignored(void)
 	hw.sig_rssi = -48;
 	run(150);
 	CHECK(sm.view.state == RS_RX);	// no sub-audio in AM: the tone doesn't hold the squelch shut
+}
+
+static void test_fine_squelch(void)
+{
+	static const board_squelch_t profile = {
+		.noise_open_l1 = 84, .noise_step = 3, .digital_rssi_l1_dbm = -116,
+		.digital_floor_l1_db = 2, .digital_step_db = 1,
+	};
+	board.squelch = &profile;
+	start();
+	hw.sig_hz = 118100000;
+	hw.sig_rssi = -90;	// noise 72: level 5 stays closed at its opening threshold
+	run(100);
+	CHECK(sm.view.am && sm.view.state == RS_IDLE);
+	hw.sig_rssi = -89;
+	run(100);
+	CHECK(sm.view.state == RS_RX);
+	hw.sig_rssi = -94;
+	run(100);
+	CHECK(sm.view.state == RS_IDLE);
+	req(RREQ_SQUELCH, -4);
+	run(100);
+	CHECK(sm.view.squelch == 1 && sm.view.state == RS_RX);
+	CHECK(radio_bcast_noise(26) < radio_sm_squelch_open_below(5) &&
+	      !(radio_bcast_noise(25) < radio_sm_squelch_open_below(5)));
+	board.squelch = NULL;
 }
 
 static void test_fm_and_dmr(void)
@@ -683,6 +711,7 @@ int main(void)
 	test_helpers();
 	test_am_channel();
 	test_tone_ignored();
+	test_fine_squelch();
 	test_fm_and_dmr();
 	test_board_refuses();
 	test_vfo_steps();

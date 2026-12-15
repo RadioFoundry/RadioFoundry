@@ -23,6 +23,9 @@ the line protocol's tx op): the VFO on --fm-mhz with an RX tone of CTCSS 100.0 H
 1 kHz tone for 3 s with that sub-audio tone, and the audio opens (state rx, tone_ok=1); then with another one
 (CTCSS 131.8 Hz, DCS D025N), and then with none, and the audio stays muted the whole time of each.
 
+test_squelch_levels_monotonic (optional, receive only): on --fm-mhz, a stable signal near the squelch threshold
+opens at the more sensitive levels and stays closed at the tighter ones. Skips if the signal cannot distinguish them.
+
 test_wide_squelch_opens_like_narrow (optional): at level 1, whatever opens a 12.5 kHz channel opens a 25 kHz one, and
 a quiet 25 kHz channel stays shut. NOAA on an antenna, with --allow-rf also the bench's FM at several levels."""
 import time
@@ -108,6 +111,48 @@ def _squelch_to(radio, level):
         radio.link.squelch_step(1 if now < level else -1)
         time.sleep(0.15)
     raise AssertionError(f"squelch stuck at {radio.core()['squelch']}, wanted {level}")
+
+
+@pytest.mark.feature("fm", "vfo_fm", optional=True)
+@pytest.mark.needs_switch("VFO", "FM")
+def test_squelch_levels_monotonic(radio, pytestconfig):
+    """Receive only: on a stable signal near the squelch threshold, each tighter level must remain closed."""
+    if not {"VFO", "FM"} <= radio.features():
+        skip("not_built", "built without the FM VFO")
+    radio.go_home()
+    if radio.screen() == "hotspot":
+        skip("state", "the radio is in hotspot mode")
+    mhz = rig(pytestconfig, "fm-mhz")
+    hz = round(mhz * 1e6)
+    radio.skip_out_of_band(hz)
+    with radio.vfo_session():
+        radio.link.vfo_set(hz)
+        radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="VFO tuned")
+        _squelch_to(radio, 0)
+        radio.wait_for(lambda v: v.get("state") == "rx", what="level 0 open")
+        states, noise = [], []
+        for level in range(1, 10):
+            _squelch_to(radio, 9)
+            time.sleep(0.7)
+            if radio.core().get("state") != "idle":
+                skip("state", "level 9 stays open: use a weaker or quieter signal")
+            _squelch_to(radio, level)
+            time.sleep(0.7)
+            samples = []
+            for _ in range(5):
+                samples.append(radio.core())
+                time.sleep(0.1)
+            current = {v["state"] for v in samples}
+            if len(current) != 1:
+                skip("state", "the squelch fluctuates: use a stable signal")
+            states.append(current.pop())
+            noise.extend(int(v["noise"]) for v in samples)
+        print(f"\n{mhz:.4f} MHz: levels 1-9 {states}, noise {min(noise)}-{max(noise)}")
+        if max(noise) != min(noise):
+            skip("state", "noise varied while measuring: use a stable signal")
+        if len(set(states)) == 1:
+            skip("state", "all levels behave alike: use a signal closer to a squelch threshold")
+        assert states == sorted(states, key=lambda state: state != "rx"), "a tighter level opened after a closed one"
 
 
 def _listen(radio, seconds, tx=None):

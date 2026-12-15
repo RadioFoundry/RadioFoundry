@@ -203,6 +203,10 @@ static inline uint8_t fd6818_noise(uint16_t r65) { return fd6818_noise_plus(r65,
 // The noise for the core's squelch at the tuned frequency, from 0x65 and 0x0C: the band's calibration for the filter
 // width in use in FM and DMR receive, fd6818_noise where there is none and in AM
 uint8_t fd6818_noise_dev(const fd6818_t *dev, uint16_t r65, uint16_t r0c);
+static inline uint8_t fd6818_noise_for_squelch(const fd6818_t *dev, uint16_t r65, uint16_t r0c, bool uncalibrated)
+{
+	return uncalibrated ? fd6818_noise(r65) : fd6818_noise_dev(dev, r65, r0c);
+}
 // The mapping itself, for a calibration with l1 > l5 > l9
 uint8_t fd6818_noise_map(fd6818_sq_cal_t cal, uint8_t raw);
 // The chip's own carrier limits for a squelch that opens on signal strength: the glitch count (0x6A low byte) at most
