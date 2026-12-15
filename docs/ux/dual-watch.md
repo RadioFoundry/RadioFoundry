@@ -120,7 +120,8 @@ and both names in one font (the largest both fit, never smaller than row 2; a lo
 
 | Class | Rows per pane | Under the panes |
 |---|---|---|
-| 240x320, 240x320i10x5 (DM-32UV) | name (medium or large), target (medium), details, zone | state and the last calls, as many as fit |
+| 240x320, 240x320i10x5 (DM-32UV), 320x240 (GD-88) | name (medium or large), target (medium), details, zone | state and the last calls, as many as fit |
+| 220x176 (GD-88, 220x176 panel) | name (medium or large), target (medium), details | one line |
 | 160x128 | name, target (medium) | one line: the state, or the last call |
 | 160x120i5 (DM-1701) | name, target (small) | one line |
 | 128x64 (GD-77) | name, target (small) | none: the last call's age is in its pane |
@@ -133,9 +134,9 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 |---|---|
 | **PTT** | Transmits on the selected channel; dual watch goes on after |
 | **Up / Down**, the knob | The selected channel moves through its zone (skipping the other one); on the VFO, a step. Nowhere to go: "Only one channel in this zone", or "No other channel here: A has it" |
-| **Left / Right** (DM-1801 Pro, DM-32UV) | Selects A / B (a press; hold is the radio's user function) |
+| **Left / Right** (DM-1801 Pro, DM-32UV) | Zone keys, as without dual watch (below): both radios have an A/B key. A key map in use without an A/B action (Settings > Keys can move A/B off a side key, or onto one): selects A / B (a press) |
 | **A/B** key | Selects the other channel |
-| Zone keys (Next / Previous zone, the DM-1701's P1 / P2; Up / Down set to Zone in Settings › Keys) | The selected channel goes to the next / previous zone, on its first channel that isn't the other one ("A zone: Simplex"). A zone with no such channel is passed over. From the VFO: the zone the radio was last on. The knob still steps the channel |
+| Zone keys (Next / Previous zone, the DM-1701's P1 / P2, Left / Right; Up / Down set to Zone in Settings › Keys) | The selected channel goes to the next / previous zone, on its first channel that isn't the other one ("A zone: Simplex"). A zone with no such channel is passed over. From the VFO: the zone the radio was last on. The knob still steps the channel |
 | Up / Down set to Talk target (Settings › Keys) | On a selected DMR channel, the next talk target as on the single Home: its default talkgroup, then its listen list ("Talking to ..."). Nothing to step through, the VFO or another mode: the channel steps as above. The knob still steps the channel |
 | Home zone key | The selected channel goes to the first zone, the same way |
 | **Monitor** (held) | Opens the squelch on the selected channel: the receiver goes there and the watch waits while the key is held. On a DMR channel a press is digital monitor, as without dual watch |
@@ -153,7 +154,7 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 **Settings › Talk › Dual watch talk back** (off by default). Off, a call on the other channel never moves PTT: "# 1
 talk on B" is one press away. On, when a call ends on the other channel, that channel is selected ("Talk back on B")
 so PTT answers there. The time starts over with each reply and each call there; 10 s after the last, the selection goes
-back ("Talking on A"). **#** **1**, the A/B key or Left / Right go back at once and end it.
+back ("Talking on A"). **#** **1** or the A/B key go back at once and end it (Left / Right too on a board without an A/B key).
 
 <img src="screens/240x320/home_dual_talk_back.png" width="200" alt="Talk back on B">
 
@@ -166,8 +167,8 @@ hold #. Every side key can take A/B or Dual watch in Settings › Keys (press or
 | Radio | Switch A / B | Start / stop |
 |---|---|---|
 | DM-1701 | **SK2** (a press), `#` **1** | `*` `7`, or hold SK2 |
-| DM-1801 Pro | The **A/B** key, **Left** / **Right** | Hold **A/B**, `*` `7`, or hold SK2 (zones: hold Left / Right, or Zones) |
-| DM-32UV | **Left** / **Right** | `*` `7`, or hold SK2 |
+| DM-1801 Pro | The **A/B** key | Hold **A/B**, `*` `7`, or hold SK2 (zones: Left / Right, or Zones) |
+| DM-32UV | **SK2** (a press), `#` **1** (zones: Left / Right, printed P1 / P2) | `*` `7`, or hold SK2 |
 | MD-380 | `#` **1**, or a side key set to A/B | `*` `7`, or hold SK2 |
 | DB25-D PRO (no number keys) | A side key set to A/B | Hold the tone key, or a side key set to Dual watch |
 | Radios planned (GD-77 family, MD-UV380, MD-9600) | Not decided: A/B on a side key or mic key | |
@@ -211,7 +212,7 @@ hold #. Every side key can take A/B or Dual watch in Settings › Keys (press or
 | Start, then B by number | 6 (`* 7 # 3 5 OK`) |
 | Start, B on the VFO | 5 (`* 7`, select B, VFO key) |
 | Start, B in another zone | 5 (`* 7`, select B, next zone) |
-| Talk on B | 1 (A/B key, Right) or 2 (`# 1`) |
+| Talk on B | 1 (A/B key) or 2 (`# 1`) |
 | Stop | 1 (hold SK2), 2 (Back Back, `* 7`) |
 | Zone scan | 3 (Tools › Scan: `OK 6 1`; was 2 with `* 7`) |
 | Talk back on | 11 (Settings › Talk) |
@@ -228,6 +229,7 @@ Asked in this design's first round and decided by the owner (2026-10-21):
 6. The SK2 press is A/B on every radio (it was Talk target, which is also hold #; owner, 2026-10-23). The A/B key with the watch off says
    "Turn on dual watch first" instead of starting it (owner, 2026-10-22).
 7. The zone keys move the selected channel to another zone; they no longer end the watch (owner, 2026-10-22).
+   Left / Right stay zone keys on a radio with an A/B key, which already switches A and B (#1434).
 8. Nothing ends the watch but a deliberate stop, and power on resumes it (owner, 2026-10-22).
 9. One Back doesn't stop it: two presses within 2 s do. A hold isn't used, since a long Back is Home from anywhere
    (owner, 2026-10-22).

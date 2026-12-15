@@ -12,6 +12,8 @@ APP_BASE   := 0x0800C000
 # The 128x64 panel is 1 bit per pixel (display_md9600.c): 1 KB of frame buffer and 64 rows, not the 40 KB / 160 row
 # default
 MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
+# The start task's deepest chain (make stack-check) is 8 bytes over the core's 640 words with YSF on: 648 words
+MCU_DEFS   += -DSTART_TASK_STACK=648
 # The revision driven when none is stored and the probe has no verdict: v5 (V4A / V5, the current boards), v4 or v1v3
 MD9600_REV_DEFAULT ?= v5
 MCU_DEFS   += -DMD9600_REV_DEFAULT=MD9600_REV_$(shell echo $(MD9600_REV_DEFAULT) | tr a-z A-Z)
@@ -23,3 +25,5 @@ BOARD_HWOPTS := y
 BOARD_DIRS := boards/md9600 drivers/display/st7567 drivers/flash/spi_nor drivers/input/keymatrix drivers/input/quadrature \
 	drivers/cal/calblock drivers/input/adckeys platform/stm32f4/hrc platform/stm32f4/spi_flash drivers/modem/hrc6000 drivers/modem/hrc_common \
 	drivers/gps/nmea_line drivers/gps/gps_rx platform/stm32f4/gps_uart drivers/rf/subaudio
+# APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
+BOARD_APRS_TAP := y

@@ -77,6 +77,10 @@ typedef struct {
 	const hal_spk_aux_t *spk_aux;
 	// Optional: the stream's timing (debug link view audio.*). NULL: not counted
 	void (*stream_stats)(audio_stream_stats_t *out);
+	// The stream's first block comes tens of milliseconds after start (a modem chip set up over its host link): a voice
+	// path that starts it only for a call keeps it running for the whole session instead, so a transmission's first
+	// frames are encoded in time
+	bool slow_start;
 } hal_audio_t;
 
 #endif

@@ -69,11 +69,11 @@ bool aprs_amateur_hz(uint32_t hz)
 	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
 }
 
-bool aprs_callsign_ok(const char *call)
+static bool call_ok(const char *call, size_t max)
 {
 	size_t n = strlen(call);
 	bool digit = false, letter = false;
-	if (n < 3 || n > AX25_CALL_LEN || strcmp(call, "N0CALL") == 0 || strcmp(call, "NOCALL") == 0) {
+	if (n < 3 || n > max || strcmp(call, "N0CALL") == 0 || strcmp(call, "NOCALL") == 0) {
 		return false;
 	}
 	for (size_t i = 0; i < n; i++) {
@@ -87,6 +87,11 @@ bool aprs_callsign_ok(const char *call)
 		}
 	}
 	return digit && letter;
+}
+
+bool aprs_callsign_ok(const char *call)
+{
+	return call_ok(call, AX25_CALL_LEN);
 }
 
 // The codeplug record's two path entries as an aprs_path_t, APRS_PATH_COUNT for a path we don't offer
@@ -261,18 +266,16 @@ bool aprs_to_codeplug(void)
 
 // Who we are: the debug link's test call, the settings' radio name, the codeplug's callsign; its first word, upper
 // case, without an SSID (ours comes from the configuration). Reads storage: outside the lock
-void aprs_ax25_identity(void)
+void aprs_ax25_identity_from(const settings_t *st)
 {
 	char name[CODEPLUG_NAME_LEN + 1];
-	settings_t st;
 	codeplug_aprs_t cp;
-	settings_read(&st);
 	bool have_cp = codeplug_aprs(1, &cp);
 	LOCK();
 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
 	UNLOCK();
 	if (name[0] == '\0') {
-		memcpy(name, st.radio_name, SETTINGS_NAME_LEN);
+		memcpy(name, st->radio_name, SETTINGS_NAME_LEN);
 		name[SETTINGS_NAME_LEN] = '\0';
 	}
 	if (name[0] == '\0') {
@@ -311,8 +314,15 @@ void aprs_ax25_identity(void)
 	}
 	aprs_s.cp_serial = codeplug_serial();
 	if (have_cp) {
-		take_codeplug(&st, &cp);
+		take_codeplug(st, &cp);
 	}
+}
+
+void aprs_ax25_identity(void)
+{
+	settings_t st;
+	settings_read(&st);
+	aprs_ax25_identity_from(&st);
 }
 
 // --- Small helpers (lock held) ---
@@ -320,7 +330,7 @@ void aprs_ax25_identity(void)
 static bool band_tx(uint32_t hz)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		if (board.bands[i].tx && hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz) {
+		if (board_bands()[i].tx && hz >= board_bands()[i].lo_hz && hz <= board_bands()[i].hi_hz) {
 			return true;
 		}
 	}
@@ -621,6 +631,11 @@ void aprs_ax25_poll(uint32_t now_ms)
 
 void aprs_ax25_tick(uint32_t now_ms)
 {
+	// The wait after a busy or failed try ends here, once: an old rf_next_ms compared 24.8 days later would read as
+	// in the future
+	if (aprs_s.rf_wait && (int32_t)(now_ms - aprs_s.rf_next_ms) >= 0) {
+		aprs_s.rf_wait = false;
+	}
 	while (aprs_s.host_tokens < HOST_BURST && now_ms - aprs_s.host_refill_ms >= HOST_REFILL_MS) {
 		aprs_s.host_tokens++;
 		aprs_s.host_refill_ms += HOST_REFILL_MS;
@@ -666,6 +681,8 @@ void aprs_ax25_service(void)
 		aprs_changed();
 		return;
 	}
+	// Blocked (no call, no frequency ...): the next try waits; the message's end above doesn't, or a message whose
+	// last ack wait ran out while blocked stays pending for good
 	if (aprs_s.block != APRS_OK) {
 		return;
 	}
@@ -780,6 +797,33 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 	}
 }
 
+// A station by a position in a voice call; text says how
+static void voice_heard(const char *call, const char *text, int32_t lat, int32_t lon, uint32_t now_ms)
+{
+	LOCK();
+	aprs_s.now = now_ms;
+	aprs_station_t *s = station_find(call);
+	bool same = s != NULL && s->has_pos && s->lat == lat && s->lon == lon && now_ms - s->heard_ms < 30000u;
+	if (!same) {
+		s = station_touch(call);
+		s->heard_ms = now_ms;
+		s->direct = true;
+		s->type = APRS_T_POSITION;
+		s->count++;
+		s->has_pos = true;
+		s->lat = lat;
+		s->lon = lon;
+		s->pos_ms = now_ms;
+		s->sym_table = '/';
+		s->sym_code = '[';
+		s->course = s->speed_kn = 0xFFFFu;
+		memcpy(s->text, text, 4);
+		aprs_s.v.stations = aprs_s.nst;
+		aprs_changed();
+	}
+	UNLOCK();
+}
+
 void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms)
 {
 	// The alias's first word when it is a callsign, else the DMR ID (AX.25 calls are 6 characters plus the SSID)
@@ -803,28 +847,22 @@ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, ui
 		}
 		call[n] = '\0';
 	}
-	LOCK();
-	aprs_s.now = now_ms;
-	aprs_station_t *s = station_find(call);
-	bool same = s != NULL && s->has_pos && s->lat == lat && s->lon == lon && now_ms - s->heard_ms < 30000u;
-	if (!same) {
-		s = station_touch(call);
-		s->heard_ms = now_ms;
-		s->direct = true;
-		s->type = APRS_T_POSITION;
-		s->count++;
-		s->has_pos = true;
-		s->lat = lat;
-		s->lon = lon;
-		s->pos_ms = now_ms;
-		s->sym_table = '/';
-		s->sym_code = '[';
-		s->course = s->speed_kn = 0xFFFFu;
-		memcpy(s->text, "DMR", 4);
-		aprs_s.v.stations = aprs_s.nst;
-		aprs_changed();
-	}
-	UNLOCK();
+	voice_heard(call, "DMR", lat, lon, now_ms);
+}
+
+#define YSF_CALL_MAX	7u	// a callsign with a 4 letter suffix ("Q00TEST"): one more than AX.25 carries, and only shown
+
+void aprs_ysf_heard(const char *src, int32_t lat, int32_t lon, uint32_t now_ms)
+{
+	char call[AX25_CALL_LEN + 4];
+	size_t n = strcspn(src, "-/ ");
+
+	if (n > YSF_CALL_MAX)
+		return;
+	memcpy(call, src, n);
+	call[n] = '\0';
+	if (call_ok(call, YSF_CALL_MAX))
+		voice_heard(call, "YSF", lat, lon, now_ms);
 }
 
 static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
@@ -969,7 +1007,11 @@ static bool rx_by_board(void)
 
 static bool rx_by_stream(void)
 {
+#if RFOUNDRY_APRS_TAP
 	return board.audio != NULL && board.audio_tap != NULL && (board.audio_tap->caps & AUDIO_TAP_FM_RX) != 0;
+#else
+	return false;	// the stream isn't built for APRS on this board
+#endif
 }
 
 // A start the board refused (no memory, its audio path busy) is tried again this much later, not on every tick: each
@@ -989,7 +1031,9 @@ void aprs_rx_release(void)
 			board.afsk->rx_stop();
 		}
 	} else {
+#if RFOUNDRY_APRS_TAP
 		audio_mux_aprs_rx(false);
+#endif
 	}
 	aprs_s.rx_running = false;
 }
@@ -1019,7 +1063,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 		if (ok && own) {
 			ok = h->rx_start();
 		} else if (ok) {
+#if RFOUNDRY_APRS_TAP
 			audio_mux_aprs_rx(true);
+#endif
 		}
 		aprs_s.rx_running = ok;
 		aprs_s.rx_retry_wait = !ok;
@@ -1039,7 +1085,9 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
 			aprs_rx_audio(buf, k, now_ms);
 		}
-	} else if (aprs_s.rx_running) {
+	}
+#if RFOUNDRY_APRS_TAP
+	else if (aprs_s.rx_running) {
 		const int16_t *pcm;
 		uint32_t k;
 		while ((k = audio_mux_aprs_peek(&pcm)) != 0) {
@@ -1048,6 +1096,7 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 			audio_mux_aprs_consume(k);
 		}
 	}
+#endif
 }
 #endif
 
@@ -1084,7 +1133,7 @@ bool aprs_rx_listening(void)
 bool aprs_rf_pending(void)
 {
 	LOCK();
-	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && (int32_t)(aprs_s.now - aprs_s.rf_next_ms) >= 0;
+	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && !aprs_s.rf_wait;
 	UNLOCK();
 	return p;
 }
@@ -1173,6 +1222,7 @@ void aprs_rf_done(aprs_rf_result_t r, uint32_t now_ms)
 		aprs_s.q_used = (uint16_t)wr;
 		aprs_s.qn = keep;
 		aprs_s.rf_next_ms = now_ms + RF_RETRY_MS;
+		aprs_s.rf_wait = true;
 	}
 	aprs_s.taken = 0;
 	aprs_s.v.rf_active = false;

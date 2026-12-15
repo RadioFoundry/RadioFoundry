@@ -11,6 +11,7 @@
 #include <stdbool.h>
 
 #define NAND_SECTORS_SECTOR	4096u
+#define NAND_SECTORS_CHUNK	128u		// bytes per read when the layer checks a page
 #define NAND_SECTORS_PAGE	2048u		// the NAND page this layer works with: a sector is two of them
 #define NAND_SECTORS_NO_PAGE	0xFFFFFFFFu
 #define NAND_SECTORS_EXCLUDE	8u		// torn pages a mount can set aside
@@ -48,6 +49,10 @@ typedef struct {
 	// Optional (NULL: none): called once per block or sector in the long loops (the mount, garbage collection), so
 	// the board can feed its watchdog while the layer keeps the CPU (docs/spec/watchdog.md 4)
 	void (*busy)(void *ctx);
+	// Optional (NULL: none): a mark a factory block test leaves at the start of a page, the rest of the page and its
+	// spare area erased. Such a page counts as blank, so the block is the layer's to erase like an empty one
+	const uint8_t *factory_mark;
+	uint8_t factory_mark_len;
 } nand_dev_t;
 
 // What the last mount came to
@@ -98,6 +103,9 @@ typedef struct {
 	uint8_t excluded_count;
 	uint16_t excluded[NAND_SECTORS_EXCLUDE];
 	nand_sectors_stats_t stats;
+	// Read buffer for page checks and CRCs. Callers already serialize the layer, and no user of it nests in another,
+	// so one buffer here keeps it off the stack of every caller (a write reaches here from deep in the radio task)
+	uint8_t chunk[NAND_SECTORS_CHUNK];
 } nand_sectors_t;
 
 // Scan the region and rebuild the map: every block's spare areas, then the data of each sector's current record
@@ -106,6 +114,10 @@ typedef struct {
 // page programmed, readable and without the layer's spare area): then nothing at all is programmed or erased, and
 // the stats say which block
 bool nand_sectors_mount(nand_sectors_t *ns);
+// CRC-32 (IEEE 802.3, reflected) of len bytes over crc, and of len bytes of 0xFF: the tags' data CRC, shared with
+// nand_blocks. Start from ~0u and invert the result
+uint32_t nand_sectors_crc(uint32_t crc, const void *buf, uint32_t len);
+uint32_t nand_sectors_crc_ff(uint32_t crc, uint32_t len);
 uint32_t nand_sectors_size(const nand_sectors_t *ns);
 bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t len);
 // NOR semantics: only erased bits may be programmed (a byte may go from 1 to 0 bits, never back). A write that would
