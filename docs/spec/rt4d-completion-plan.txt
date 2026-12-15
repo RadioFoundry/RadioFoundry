@@ -394,6 +394,29 @@ Drop 5:
 Drop 6:
 - Release candidate: full regression, optional DMR T3 status, docs, images.
 
+DAILY FEATURE-DROP CADENCE (TARGET)
+---------------------------------------------------------------------------
+Goal: keep testers engaged and attract attention with a visible, testable
+improvement every day while active. A "drop" may be firmware, patch image,
+emulator/host feature, host test, or a clear milestone update; it must not
+force a radio flash unless it is ready.
+- Tag/name each drop: rt4d-drop-YYYYMMDD-N (or Drop 1b/2 etc. for milestones).
+- One drop = one clear change tied to a task ID + updated % in this plan.
+- Every drop note includes: task ID, what changed, status (emulator-tested /
+  host-tested / bench-tested / untested), artifact hashes, recovery image,
+  a 2-5 minute tester checklist, known limitations, and feedback link
+  (GitHub issue #298 / testers thread).
+- Prefer small safe drops: host/emulator-only drops on days when bench or
+  hardware validation is pending; bench-flashable drops only with recovery
+  instructions and an explicit "flash at your own risk / bench unit" label.
+- Keep one rolling "next drop" list so testers know what is coming tomorrow.
+- Cadence order after Drop 1/1b: DMR VFO auto-detect (16a) -> P25 voice/bridge
+  -> NXDN voice -> DMR data/KISS/ATAK -> P25/NXDN data/auto-detect; fill gaps
+  with host tests, docs, emulator validations, and bug fixes.
+- Outreach: share each drop with ham radio channels/communities (HRCC,
+  Temporarily Offline, issue #298, etc.) once there is something visible to
+  show; always state what works today vs what is still WIP.
+
 ---------------------------------------------------------------------------
 IMMEDIATE NEXT ACTIONS (WORK QUEUE)
 ---------------------------------------------------------------------------
