@@ -992,9 +992,23 @@ TESTS   += dmrAesTest
 dmrAesTest: dmrAesTest.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/dmrAes.h $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dmrAesTest.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/dmrPrivacy.c \
 		$(CORE)/dmr/ambe/ambeFec.c
+# Shared AES-256-OFB core, plus the P25 (ALGID 0x84) and NXDN (cipher type 3) frame wrappers
+TESTS   += aesOfbTest aesP25NxdnTest
+aesOfbTest: aesOfbTest.c $(CORE)/radio/radio_aes_ofb.c $(CORE)/radio/radio_aes_ofb.h \
+	    $(CORE)/dmr/dmrAes.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ aesOfbTest.c $(CORE)/radio/radio_aes_ofb.c \
+		$(CORE)/dmr/dmrAes.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
+aesP25NxdnTest: aesP25NxdnTest.c $(CORE)/p25/p25_aes.c $(CORE)/p25/p25_aes.h $(CORE)/nxdn/nxdn_aes.c $(CORE)/nxdn/nxdn_aes.h \
+		$(CORE)/radio/radio_aes_ofb.c $(CORE)/radio/radio_aes_ofb.h $(CORE)/dmr/dmrAes.c \
+		$(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ aesP25NxdnTest.c $(CORE)/p25/p25_aes.c \
+		$(CORE)/nxdn/nxdn_aes.c $(CORE)/radio/radio_aes_ofb.c $(CORE)/dmr/dmrAes.c \
+		$(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
 run: run-aes
-run-aes: dmrAesTest
+run-aes: dmrAesTest aesOfbTest aesP25NxdnTest
 	./dmrAesTest
+	./aesOfbTest
+	./aesP25NxdnTest
 
 # The mic gain setting (core/radio/mic_gain.c): to the board's hook or to DMR's and P25's sample scaling, never both
 TESTS   += micGainTest

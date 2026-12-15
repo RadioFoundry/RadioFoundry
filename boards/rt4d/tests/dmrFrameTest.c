@@ -74,6 +74,12 @@ int main(void)
 	memcpy(want_load + 2, material, sizeof(material));
 	check_frame(f, n, 0x81, 1, 1, want_load, sizeof(want_load));
 
+	// 0x81 clear: index 0, wire type 0, 2-byte payload [0, 0]. This is what a clear channel
+	// sends so it cannot inherit the previous channel's key.
+	n = rt4d_dmr_build_key_load(f, sizeof(f), 0, 0, NULL, 0);
+	uint8_t want_clear[2] = { 0, 0 };
+	check_frame(f, n, 0x81, 1, 1, want_clear, sizeof(want_clear));
+
 	// The wire codes are the stock's, not the codeplug record type (0/1/2).
 	assert(RT4D_DMR_KEY_ARC == 1u && RT4D_DMR_KEY_AES128 == 4u && RT4D_DMR_KEY_AES256 == 5u);
 
@@ -103,10 +109,12 @@ int main(void)
 	memcpy(want_sms + 5, sms, sizeof(sms) - 1u);
 	check_frame(f, n, 0x07, 1, 1, want_sms, sizeof(want_sms));
 
-	// The runtime SMS path refuses to send without an active AES-256 key (never clear). On the
-	// host there is no baseband, so no key can be accepted and the call must fail.
+	// SMS follows the channel key policy (clear with no key, encrypted with AES-256). On the host
+	// there is no baseband, so the send itself fails; the builder above checked the frame.
 	assert(rt4d_dmr_active_key_type() == 0u);
 	assert(!rt4d_dmr_sms(0x01020304u, sms, (uint16_t)(sizeof(sms) - 1u)));
+	assert(!rt4d_dmr_key_clear());	// no baseband on the host
+	assert(rt4d_dmr_active_key_type() == 0u);
 
 	puts("dmrFrameTest: ok");
 	return 0;

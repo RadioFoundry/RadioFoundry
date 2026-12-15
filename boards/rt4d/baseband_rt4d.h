@@ -13,6 +13,11 @@
 #define RT4D_BB_OVERHEAD	9u	// start, command, two bytes, checksum, length and the end byte
 #define RT4D_BB_MAX_PAYLOAD	0x1FFu
 
+// P25/NXDN symbol stream frames from the patched HF6853: 5F 5F len_hi len_lo payload[len] 55 AA,
+// payload D1 06 + 36 packed dibits (4800 sym/s: 144 symbols; 2400 sym/s: first 18 bytes = 72 symbols).
+#define RT4D_TAP_START	0x5Fu
+#define RT4D_TAP_BYTES	36u
+
 // The power gate: low for 200 ms, then high, before the first frame
 void rt4d_baseband_power_on(void);
 
@@ -32,6 +37,9 @@ bool rt4d_baseband_send(const uint8_t *frame, uint16_t len, uint16_t timeout_ms)
 // rt4d_baseband_last_reply().
 void rt4d_baseband_poll(void);
 bool rt4d_baseband_last_reply(uint8_t *cmd, const uint8_t **payload, uint16_t *len);
+
+// One 36-byte symbol record queued by the 5F5F tap parser, or false when none is ready.
+bool rt4d_baseband_rx_pop(uint8_t out[RT4D_TAP_BYTES]);
 
 // The frame's checksum: big-endian 16-bit words summed with carries folded, then inverted. The caller leaves bytes 4
 // and 5 at 0xFF while building

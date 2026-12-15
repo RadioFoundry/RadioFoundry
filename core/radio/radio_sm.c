@@ -8968,7 +8968,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 			(board.vocoder != NULL && board.vocoder->present != NULL && board.vocoder->present());
 	sm->view.dmr.codec = sm->codec;
 	dmr_call_init(board.dmr);	// board.dmr NULL: DMR channels receive nothing and refuse PTT
+#if CONFIG_DMR_DATA_CORE
 	dmrDataSetClearedBitsRepair(board.dmr != NULL && board.dmr->clears_crc9);
+#endif
 	ambeVoiceInit(pcm_audio(), board.vocoder);
 	ambeVoiceSetSpkGainQ8(radio_voice_gain_q8());	// no effect on a modem that decodes the voice itself
 	if (modem_voice) {

@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-# RT-4D feature defaults (draft, bring-up). The part has 48 KB of SRAM and the image 246 KB of
-# flash, so the core's maximal set does not fit; this is the smallest set that still boots.
+# RT-4D feature defaults. The part has 48 KB of SRAM and 246 KB of flash, so the core's maximal set
+# does not fit. Stock DMR runs on the HF6853 baseband; P25/NXDN symbol transport goes through the
+# patched HF6853 image and boards/rt4d/air_rt4d.c (docs/spec/rt4d-hf6853-patch.md).
 #
-# The DMR baseband is a black box on USART3: it frames and plays the voice itself. The radio has no
-# discriminator tap to the MCU, so P25 and NXDN (the soft modem's samples) and the APRS receive tap
-# cannot run on this hardware, whatever the flash budget.
-CONFIG_DMR ?= n	# first bootable FM image: no digital modes, so board.dmr is never used
+# The HF6853 owns DMR framing, voice and speaker/mic. The AT32 has no PCM link to the codec, so the
+# APRS receive tap still cannot run here, and the P25/NXDN voice bridge is future work.
+BOARD_NO_PCM := y	# HF6853 owns the speaker/mic path; the AT32 has no PCM link to the codec
+CONFIG_DMR ?= y
 CONFIG_DMR_PRIVACY ?= n
 CONFIG_DMR_AES ?= n
 # The optional DMR services do not fit beside P25 and NXDN in 246 KB: measured, they cost 57,848 B of
@@ -23,24 +24,26 @@ CONFIG_DMR_GPS ?= n
 CONFIG_DMR_UDP_COMPRESS ?= n
 CONFIG_FM ?= y
 CONFIG_BEEP ?= y
+CONFIG_SIG_TONES ?= n	# voice & data focus: no custom signaling-tone chains
+CONFIG_FM_TX_TONES ?= n	# voice & data focus: no roger beep / 1750 Hz burst
 CONFIG_VFO ?= y
 CONFIG_VFO_DMR ?= n
 CONFIG_SCAN ?= y
 # DUAL_WATCH is derived from SCAN in config/features.mk; pinning it here made "CONFIG_SCAN=n" an
 # invalid combination in the CI matrix.
-CONFIG_CHANNEL_LIST ?= y
+CONFIG_CHANNEL_LIST ?= n	# voice & data focus: no channel list / channel-zone editors
 # CHANNEL_EDIT and ZONE_EDIT are derived from CHANNEL_LIST in config/features.mk. Setting them here as
 # well made "CONFIG_CHANNEL_LIST=n" (a CI matrix entry) fail the dependency check.
 CONFIG_CONTACT_EDIT ?= n
-CONFIG_KEY_ASSIGN ?= y
+CONFIG_KEY_ASSIGN ?= n	# voice & data focus: no Settings > Keys remapping
 CONFIG_UI_SETTINGS ?= y
 CONFIG_VOLUME_BAR ?= y
-CONFIG_CRASH_LOG ?= y
+CONFIG_CRASH_LOG ?= n
 CONFIG_CRASH_REPORT ?= n	# its screen and report cost about 40 KB of flash
 CONFIG_CRASH_SCREEN ?= n
 CONFIG_LANG_ES ?= n	# one UI language: the budget is 246 KB
 CONFIG_WATCHDOG ?= y
-CONFIG_SUPPORT_INFO ?= y
+CONFIG_SUPPORT_INFO ?= n
 CONFIG_CPS_OPENFW ?= n	# the CPS runs over the USB host link, which the UART pins rule out
 CONFIG_CPS_FAST ?= n
 CONFIG_STUB_ENTRY ?= n
@@ -75,10 +78,10 @@ CONFIG_ZONE_SHARE ?= n
 CONFIG_DMR_IP_GATEWAY ?= n
 CONFIG_DMR_CONTROL_STATION ?= n
 
-# No sample tap, so no soft-modem modes and no APRS receive
-CONFIG_P25 ?= n
+# P25/NXDN use the HF6853 symbol air provider; APRS receive has no audio tap on this board
+CONFIG_P25 ?= y
 CONFIG_P25_TRUNK ?= n
-CONFIG_NXDN ?= n
+CONFIG_NXDN ?= y
 CONFIG_NXDN_SCRAMBLER ?= n
 CONFIG_APRS ?= n
 CONFIG_APRS_RX ?= n
@@ -105,7 +108,7 @@ BOARD_UNSUPPORTED += USB	# no USB data port: PA11/PA12 are USART6, the K1 host l
 BOARD_UNSUPPORTED += USB_NETWORK	# the network adapter needs that USB port
 BOARD_UNSUPPORTED += NET_PPP	# PPP runs over that USB port
 
-# The port has no working digital path yet; FM is the mode it must build with.
+# FM remains the guaranteed bring-up/recovery mode; DMR/P25/NXDN build on the HF6853 path.
 BOARD_REQUIRED := FM
 
 # Left out of tools/ci.sh's maximal configuration because the port does not carry them yet.
@@ -116,12 +119,12 @@ BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
 BOARD_NOT_WRITTEN += SFR_DUALPATH_RX	# needs SFR (above)
 BOARD_NOT_WRITTEN += SFR_CWID	# needs SFR (above)
 BOARD_NOT_WRITTEN += VOICE_CAPTURE	# needs an audio tap: the voice stays in the baseband
-# Not implemented for this port at all (no network path, no P25/NXDN stack wired to this radio).
+# Not implemented for this port at all (no network/hostlink stack on the K1 serial radio).
 BOARD_NOT_WRITTEN += NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS MDNS
 BOARD_NOT_WRITTEN += TFTP TFTP_IDDB IDDB_COMPACT SNMP DMR_CONTROL_STATION ZONE_SHARE
 BOARD_NOT_WRITTEN += APRS APRS_AFSK APRS_DMR APRS_IGATE SATELLITE_TLE
 BOARD_NOT_WRITTEN += DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW DMR_IP_GATEWAY DMR_UDP_COMPRESS
-BOARD_NOT_WRITTEN += P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER
+# P25/NXDN are enabled through the HF6853 air provider (air_rt4d.c); trunking/Phase 2/scrambler stay out.
 
 # Left out of the maximal configuration for flash budget only (246 KB): these build, but not all at once.
 MAXIMAL_SKIP := LANG_ZH CJK_GLYPHS LANG_DEFAULT_ZH LANG_ES LANG_IT LANG_FR LANG_DEFAULT_ES \

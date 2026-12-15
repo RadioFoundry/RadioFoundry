@@ -152,6 +152,10 @@ static uint16_t last_len;
 static volatile uint32_t replies;
 static volatile bool pt_active;
 static volatile uint32_t pt_last_ms;
+// Symbol frame queue (radio task drains; baseband parser runs on the K1 host task or status poll)
+#define TAP_FRAMES	4u
+static uint8_t tap_frames[TAP_FRAMES][RT4D_TAP_BYTES];
+static volatile uint8_t tap_head, tap_tail, tap_count;
 
 void USART3_IRQHandler(void)
 {
@@ -183,10 +187,35 @@ void rt4d_baseband_init(void)
 	rx_head = rx_tail = 0u;
 	rx_len = 0u;
 	replies = 0u;
+	tap_head = tap_tail = tap_count = 0u;
 }
 
 static bool take_frame(void)
 {
+	if (rx_len < 4u) {
+		return false;
+	}
+	if (rx_frame[0] == RT4D_TAP_START) {
+		if (rx_frame[1] != RT4D_TAP_START) {
+			rx_len = 0u;
+			return true;
+		}
+		uint16_t n = (uint16_t)((uint16_t)rx_frame[2] << 8 | rx_frame[3]);
+		uint16_t total = (uint16_t)(n + 6u);
+		if (n > RT4D_BB_MAX_PAYLOAD || rx_len < total) {
+			return false;
+		}
+		if (rx_frame[4u + n] == 0x55u && rx_frame[5u + n] == 0xAAu && n >= 2u &&
+		    rx_frame[4] == 0xD1u && rx_frame[5] == 0x06u) {
+			if (tap_count < TAP_FRAMES) {
+				memcpy(tap_frames[tap_head], rx_frame + 6u, RT4D_TAP_BYTES);
+				tap_head = (uint8_t)((tap_head + 1u) % TAP_FRAMES);
+				tap_count++;
+			}
+		}
+		rx_len = 0u;
+		return true;
+	}
 	if (rx_len < RT4D_BB_OVERHEAD) {
 		return false;
 	}
@@ -209,24 +238,47 @@ static bool take_frame(void)
 	return true;
 }
 
-// A byte at a time; 0x68 resynchronises a frame that lost its head.
+// A byte at a time; 0x68 or 5F 5F resynchronises a frame that lost its head.
 static void feed(uint8_t b)
 {
-	if (rx_len == 0u && b != RT4D_BB_START) {
+	if (rx_len == 0u && b != RT4D_BB_START && b != RT4D_TAP_START) {
 		return;
 	}
 	if (rx_len >= sizeof(rx_frame)) {
 		rx_len = 0u;
-		if (b == RT4D_BB_START) {
+		if (b == RT4D_BB_START || b == RT4D_TAP_START) {
+			rx_frame[0] = b;
+			rx_len = 1u;
+		}
+		return;
+	}
+	if (rx_len == 1u && rx_frame[0] == RT4D_TAP_START && b != RT4D_TAP_START) {
+		rx_len = 0u;
+		if (b == RT4D_BB_START || b == RT4D_TAP_START) {
 			rx_frame[0] = b;
 			rx_len = 1u;
 		}
 		return;
 	}
 	rx_frame[rx_len++] = b;
-	if (rx_len >= RT4D_BB_OVERHEAD) {
+	if (rx_frame[0] == RT4D_TAP_START) {
+		if (rx_len >= 4u) {
+			take_frame();
+		}
+	} else if (rx_len >= RT4D_BB_OVERHEAD) {
 		take_frame();
 	}
+}
+
+bool rt4d_baseband_rx_pop(uint8_t out[RT4D_TAP_BYTES])
+{
+	if (tap_count == 0u) {
+		return false;
+	}
+	memcpy(out, tap_frames[tap_tail], RT4D_TAP_BYTES);
+	tap_tail = (uint8_t)((tap_tail + 1u) % TAP_FRAMES);
+	tap_count--;
+	return true;
 }
 
 void rt4d_baseband_passthrough(bool on)
@@ -335,6 +387,11 @@ bool rt4d_baseband_send(const uint8_t *frame, uint16_t len, uint16_t timeout_ms)
 bool rt4d_baseband_last_reply(uint8_t *cmd, const uint8_t **payload, uint16_t *len)
 {
 	(void)cmd; (void)payload; (void)len;
+	return false;
+}
+bool rt4d_baseband_rx_pop(uint8_t out[RT4D_TAP_BYTES])
+{
+	(void)out;
 	return false;
 }
 

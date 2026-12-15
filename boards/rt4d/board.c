@@ -2,6 +2,10 @@
 // Draft RT-4D board descriptor. This is a registry placeholder, not a working board.
 #include "board.h"
 #include "rt4d.h"
+#include "config.h"
+#if CONFIG_AIR
+#include "air_rt4d.h"
+#endif
 
 extern hal_flash_t rt4d_flash;
 extern const hal_power_t rt4d_power;
@@ -50,6 +54,9 @@ const board_t board = {
 	.flash = &rt4d_flash,
 	.power = &rt4d_power,
 	.radio = &rt4d_radio,
+#if CONFIG_AIR
+	.air = &rt4d_air,
+#endif
 	.system = &at32_system,
 	.keymap = keymap,
 	.keymap_len = sizeof(keymap) / sizeof(keymap[0]),

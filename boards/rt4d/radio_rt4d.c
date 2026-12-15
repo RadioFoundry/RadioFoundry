@@ -15,6 +15,10 @@
 #include "dmr_rt4d.h"
 #include "rt4d_codeplug.h"
 #include "host_link.h"
+#include "config.h"
+#if CONFIG_AIR
+#include "air_rt4d.h"
+#endif
 #include "rf/bk4819/bk4819.h"
 #if defined(RT4D_DIAG)
 #include <stdio.h>
@@ -165,13 +169,17 @@ static void dmr_channel(uint32_t rx_freq, uint32_t tx_freq, uint8_t cc, uint8_t 
 		.tg_low = (uint8_t)talkgroup,
 	};
 	(void)rt4d_dmr_apply_channel(&ch);
-	// DMR is AES-256 on this board. The stock codeplug's key table (SPI 0xD0000) is the source:
-	// upload the matching channel's key when it is AES-256, else the first AES-256 record, with
-	// 0x81. If the codeplug has no AES-256 key, voice stays clear and rt4d_dmr_sms() refuses.
+	// Per-channel AES-256 policy (docs/spec/rt4d-dmr.md, "AES and regulation"): the stock codeplug's
+	// 1-based key index selects the channel's AES-256 key, and 0 means clear. Never force a key from
+	// another channel; clear the baseband key when the channel selects none or its selected record is
+	// missing/invalid/not AES-256 (ARC/AES-128 are not loaded). SMS follows the same key selection:
+	// encrypted when the channel's AES-256 key is active, clear when the channel is clear. No
+	// frequency-based gate: the operator selects frequency and encryption mode and is responsible for
+	// compliance.
 	rt4d_stock_channel_t stock;
 	bool matched = rt4d_stock_find_air(rx_freq, tx_freq, (uint8_t)(cc & 0x0Fu),
 					   (uint8_t)(slot == 2u ? 1u : 0u), &stock);
-	(void)rt4d_stock_apply_key_aes256(matched ? &stock : NULL);
+	(void)rt4d_stock_apply_key(matched ? &stock : NULL);
 }
 
 static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
@@ -324,6 +332,9 @@ static uint16_t battery_mv_diag(void)
 
 static void status(radio_status_t *st)
 {
+#if CONFIG_AIR
+	rt4d_air_service();
+#endif
 	if (rt4d_host_enabled()) {
 		rt4d_host_poll();
 	}

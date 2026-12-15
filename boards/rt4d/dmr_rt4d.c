@@ -198,6 +198,19 @@ bool rt4d_dmr_key_load(uint8_t index, uint8_t record_type, const uint8_t *materi
 	return true;
 }
 
+bool rt4d_dmr_key_clear(void)
+{
+	uint8_t f[2u + RT4D_BB_OVERHEAD];
+	uint16_t n = rt4d_dmr_build_key_load(f, sizeof(f), 0u, 0u, NULL, 0u);
+
+	if (n == 0u || !rt4d_baseband_send(f, n, 100u)) {
+		active_key_type = 0u;
+		return false;
+	}
+	active_key_type = 0u;
+	return true;
+}
+
 uint8_t rt4d_dmr_active_key_type(void)
 {
 	return active_key_type;
@@ -234,8 +247,10 @@ bool rt4d_dmr_sms(uint32_t dest_id, const uint8_t *text, uint16_t text_len)
 	uint8_t f[5u + RT4D_DMR_SMS_MAX + RT4D_BB_OVERHEAD];
 	uint16_t n;
 
-	// Never put SMS on the air in the clear: require the AES-256 key the baseband accepted.
-	if (active_key_type != RT4D_DMR_KEY_AES256) {
+	// SMS follows the channel's key selection: the baseband applies channel privacy to the 0x07 mode 9
+	// data call, so an active AES-256 key makes it encrypted and no key leaves it clear. Refuse only
+	// an unexpected legacy key state (ARC/AES-128 are not loaded by this board's policy).
+	if (active_key_type != 0u && active_key_type != RT4D_DMR_KEY_AES256) {
 		return false;
 	}
 	n = rt4d_dmr_build_sms(f, sizeof(f), dest_id, text, text_len);

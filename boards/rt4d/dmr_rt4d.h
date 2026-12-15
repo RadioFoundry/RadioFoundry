@@ -68,14 +68,18 @@ bool rt4d_dmr_key_select(uint8_t key_index, uint8_t key_type);
 // 0x81 on its own: upload key record `index` (1-based) with codeplug record type 0/1/2 and its
 // material. Maps the record type to the stock wire code (1/4/5). False for an unsupported type.
 bool rt4d_dmr_key_load(uint8_t index, uint8_t record_type, const uint8_t *material, uint8_t material_len);
+// Clear the baseband's active key (0x81 with [0, 0]) so a clear channel cannot inherit the previous
+// channel's key. Sets the active-key state to none on success or failure.
+bool rt4d_dmr_key_clear(void);
 // The wire type of the last key the baseband accepted (0 = none, 1 ARC, 4 AES-128, 5 AES-256).
 uint8_t rt4d_dmr_active_key_type(void);
 bool rt4d_dmr_leave(void);
 bool rt4d_dmr_apply_channel(const rt4d_dmr_channel_t *ch);
 bool rt4d_dmr_tune(uint8_t mode, uint32_t hz, uint8_t arg);
 bool rt4d_dmr_key_up(uint8_t mode, uint32_t value, const uint8_t *rec145);
-// Send an SMS / short data message (0x07 mode 9) with the stock's 3000 ms timeout. Refused unless an
-// AES-256 key is active: this firmware never sends SMS in the clear.
+// Send an SMS / short data message (0x07 mode 9) with the stock's 3000 ms timeout. Optionally
+// encrypted: the baseband applies the channel privacy to the data call, so an active AES-256 key
+// encrypts it and no key sends it clear (ARC/AES-128 states are refused).
 bool rt4d_dmr_sms(uint32_t dest_id, const uint8_t *text, uint16_t text_len);
 void rt4d_dmr_service(void);
 

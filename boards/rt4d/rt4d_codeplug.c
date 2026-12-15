@@ -195,29 +195,21 @@ bool rt4d_stock_apply_key(const rt4d_stock_channel_t *ch)
 {
 	rt4d_stock_key_t key;
 
+	// Clear when the channel selects no key or selects a missing/invalid/non-AES-256 record. Never
+	// reuse another channel's key: clear the baseband first in every clear case. No frequency gate:
+	// the operator selects frequency and encryption mode and is responsible for compliance.
 	if (ch == NULL || ch->encrypt_index == 0u) {
+		return rt4d_dmr_key_clear();
+	}
+	if (!rt4d_stock_read_key((uint16_t)(ch->encrypt_index - 1u), &key) || key.type != 2u) {
+		// RT-4D encryption is AES-256 only: ARC (type 0) and AES-128 (type 1) records are not loaded.
+		(void)rt4d_dmr_key_clear();
 		return false;
 	}
-	if (!rt4d_stock_read_key((uint16_t)(ch->encrypt_index - 1u), &key)) {
-		return false;
+	if (rt4d_dmr_key_load((uint8_t)ch->encrypt_index, key.type, key.value, key.value_len)) {
+		return true;
 	}
-	return rt4d_dmr_key_load((uint8_t)ch->encrypt_index, key.type, key.value, key.value_len);
-}
-
-bool rt4d_stock_apply_key_aes256(const rt4d_stock_channel_t *ch)
-{
-	rt4d_stock_key_t key;
-
-	// The channel's own key wins when it is AES-256.
-	if (ch != NULL && ch->encrypt_index != 0u &&
-	    rt4d_stock_read_key((uint16_t)(ch->encrypt_index - 1u), &key) && key.type == 2u) {
-		return rt4d_dmr_key_load((uint8_t)ch->encrypt_index, key.type, key.value, key.value_len);
-	}
-	// Otherwise use the first AES-256 record in the table, so DMR is never left in the clear.
-	for (uint16_t i = 0; i < RT4D_STOCK_KEY_MAX; i++) {
-		if (rt4d_stock_read_key(i, &key) && key.type == 2u) {
-			return rt4d_dmr_key_load((uint8_t)key.index, key.type, key.value, key.value_len);
-		}
-	}
+	// Baseband rejected the key: leave the channel clear, never with an older key.
+	(void)rt4d_dmr_key_clear();
 	return false;
 }

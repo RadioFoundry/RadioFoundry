@@ -61,13 +61,11 @@ bool rt4d_dmr_apply_stock(uint16_t index);
 bool rt4d_stock_find_air(uint32_t rx_hz, uint32_t tx_hz, uint8_t cc, uint8_t slot,
 			 rt4d_stock_channel_t *out);
 
-// Upload the key a stock channel selects with command 0x81. False when the channel is clear or the
-// record is missing; no frame is sent then.
+// Per-channel key policy: upload the AES-256 key this stock channel selects with command 0x81, or
+// clear the baseband key (0x81 [0, 0]) when the channel selects none or its key record is
+// missing/invalid/not AES-256 (ARC and AES-128 are not loaded on this board). Never falls back to
+// another channel's key. The operator selects the frequency and encryption mode and is responsible
+// for compliance; the firmware does not restrict encryption by frequency.
 bool rt4d_stock_apply_key(const rt4d_stock_channel_t *ch);
-
-// The board's AES-256 policy: upload the channel's key when it is AES-256 (type 2), otherwise the
-// first AES-256 record in the stock table. False when the codeplug has no AES-256 key; the caller
-// must then keep SMS off the air and leave voice clear.
-bool rt4d_stock_apply_key_aes256(const rt4d_stock_channel_t *ch);
 
 #endif
