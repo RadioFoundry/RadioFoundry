@@ -1468,7 +1468,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		s.pcm_heard_ms = now_ms;
 		s.pcm_timed = true;
 		s.pcm_stall_run = 0;
-		sct_health_answer(&s.health, true, now_ms);	// the stream's setup is a mode change, and the chip took it
+		sct_health_stream_end(&s.health, true, now_ms);
 		return;
 	}
 	while (sct_fields_next(&it, &id, &d, &n, &ack)) {
@@ -1777,7 +1777,7 @@ static void x_pcm_stop(void)
 	send(&p);
 	s.pcm_tx = false;
 	pcm_mute(false);
-	sct_health_stream_end(&s.health, s.now);
+	sct_health_stream_end(&s.health, false, s.now);
 }
 
 static void x_pcm_tx(bool on)
@@ -2119,8 +2119,11 @@ static void pcm_watch(void)
 		return;
 	s.st.pcm_stalls++;
 	s.pcm_heard_ms = s.now;
-	if (s.pcm_stall_run >= SCT_HEALTH_MISSES)
-		return;		// the fault stands, and no setup went out that the chip could have missed
+	if (s.pcm_stall_run >= SCT_HEALTH_MISSES) {
+		// No setup went out that the chip could have missed: no miss, but the fault again if something ended it
+		sct_health_fail(&s.health, SCT_FAULT_STREAM, s.now);
+		return;
+	}
 	sct_health_miss(&s.health, s.now);
 	s.pcm_stall_run++;
 	if (s.pcm_stall_run >= SCT_HEALTH_MISSES) {

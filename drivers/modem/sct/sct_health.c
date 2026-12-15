@@ -30,12 +30,16 @@ static void found(sct_health_t *h, sct_fault_t why, uint32_t now_ms)
 			h->next_ms = now_ms;
 		}
 	}
-	// Misses don't turn a mode fault into one any answer ends, and a stall doesn't hide a mode or boot fault from the
-	// stream's close (sct_health_stream_end)
-	if (h->fault == SCT_FAULT_NONE ||
-	    (why != SCT_FAULT_SILENT &&
-	     !(why == SCT_FAULT_STREAM && (h->fault == SCT_FAULT_MODE || h->fault == SCT_FAULT_BOOT)))) {
-		h->fault = (uint8_t)why;
+	if (why == SCT_FAULT_STREAM) {
+		if (h->fault != SCT_FAULT_STREAM) {
+			h->under = h->fault;	// given back when the stream's fault ends (sct_health_stream_end)
+			h->fault = (uint8_t)why;
+		}
+	} else if (h->fault == SCT_FAULT_NONE || why != SCT_FAULT_SILENT) {
+		h->fault = (uint8_t)why;	// misses don't turn a mode fault into one any answer ends
+		h->under = SCT_FAULT_NONE;
+	} else if (h->fault == SCT_FAULT_STREAM && h->under == SCT_FAULT_NONE) {
+		h->under = SCT_FAULT_SILENT;
 	}
 }
 
@@ -47,6 +51,9 @@ void sct_health_init(sct_health_t *h)
 void sct_health_answer(sct_health_t *h, bool mode, uint32_t now_ms)
 {
 	h->misses = 0;
+	if (h->fault == SCT_FAULT_STREAM && h->under == SCT_FAULT_SILENT) {
+		h->under = SCT_FAULT_NONE;	// not silent after all
+	}
 	if (h->fault == SCT_FAULT_NONE || ((h->fault == SCT_FAULT_MODE || h->fault == SCT_FAULT_STREAM) && !mode)) {
 		return;		// a refused mode change ends only when a mode change is taken, a stalled stream with the stream
 	}
@@ -54,6 +61,7 @@ void sct_health_answer(sct_health_t *h, bool mode, uint32_t now_ms)
 		h->recovers++;		// answered after a restart: that restart worked
 	}
 	h->fault = SCT_FAULT_NONE;
+	h->under = SCT_FAULT_NONE;
 	h->ok_ms = now_ms;
 	h->closed = false;
 }
@@ -73,18 +81,22 @@ void sct_health_fail(sct_health_t *h, sct_fault_t why, uint32_t now_ms)
 	found(h, why, now_ms);
 }
 
-void sct_health_stream_end(sct_health_t *h, uint32_t now_ms)
+void sct_health_stream_end(sct_health_t *h, bool heard, uint32_t now_ms)
 {
-	if (h->fault != SCT_FAULT_STREAM) {
-		return;
+	if (h->fault == SCT_FAULT_STREAM) {
+		h->fault = h->under;
+		h->under = SCT_FAULT_NONE;
+		if (h->fault == SCT_FAULT_NONE) {
+			if (heard && h->restarted) {
+				h->recovers++;
+			}
+			h->ok_ms = now_ms;
+			h->closed = !heard;
+		}
 	}
-	if (h->misses >= SCT_HEALTH_MISSES) {
-		h->fault = SCT_FAULT_SILENT;	// nothing answered the stream's setups either: the chip is silent
-		return;
+	if (heard) {
+		sct_health_answer(h, false, now_ms);
 	}
-	h->fault = SCT_FAULT_NONE;
-	h->ok_ms = now_ms;
-	h->closed = true;
 }
 
 bool sct_health_due(const sct_health_t *h, uint32_t now_ms)
@@ -112,6 +124,7 @@ void sct_health_tried(sct_health_t *h, bool booted, uint32_t now_ms)
 	h->next_ms = now_ms + backoff(h->tries);
 	if (!booted) {
 		h->fault = SCT_FAULT_BOOT;
+		h->under = SCT_FAULT_NONE;
 	}
 }
 
