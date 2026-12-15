@@ -35,7 +35,7 @@ def am_vfo_ready(radio, pytestconfig):
     """(MHz, Hz) of --am-mhz after the feature and band checks; skips otherwise. The VFO is not tuned yet."""
     if "AM_RX" not in radio.features():
         skip("not_built", "built without CONFIG_AM_RX (no AM receiver on this radio, or switched off)")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     mhz = rig(pytestconfig, "am-mhz", "the AM test frequency the bench board sends on:")
     if not 108.0 <= mhz < 137.0:

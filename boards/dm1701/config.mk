@@ -4,11 +4,6 @@
 # 0x0800C000 to 0x080BFFFF; the codec runs in place in sectors 10 and 11, which the app never links into
 # (boards/dm1701/memory.ld, docs/spec/codec-dm1701.md). docs/feature-matrix.md has the image's size
 # 160x120 display. The fault trace, the large font and LTO follow the platform (platform/stm32f4/config.mk)
-# Safe area: the lens hides about 5 px left and right (bench, 2026-10-09). Top and bottom are 0: the 5 px there were
-# dead space on the radio (owner, 2026-10-11). Left and right stay 5 until checked on the radio the same way
-CONFIG_DISPLAY_INSET ?= 5
-CONFIG_DISPLAY_INSET_TOP ?= 0
-CONFIG_DISPLAY_INSET_BOTTOM ?= 0
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
@@ -28,7 +23,7 @@ MAXIMAL_VARS := LTO=1
 # default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal builds keep Italian);
 # Chinese stays out too (its glyph table does not fit beside the rest); SNMP and the SFR repeater, off by default (above),
 # stay out as well: with every other switch on the image runs 15 KB over the app region with them
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP SFR SFR_DUALPATH_RX SFR_CWID
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP SFR
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off

@@ -487,7 +487,6 @@ void app_start(void)
 	xTaskCreate(task_fn, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
 }
 
-#if CONFIG_WATCHDOG
 // FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK): the watchdog is fed while the receiver task
 // keeps running
 static volatile uint32_t fed_ms;
@@ -514,5 +513,4 @@ void watchdog_tick(void)
 		hal_crash_hang(CRASH_KIND_HANG, now - fed_ms);
 	}
 }
-#endif
 #endif

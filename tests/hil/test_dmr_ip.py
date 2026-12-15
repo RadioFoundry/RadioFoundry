@@ -314,7 +314,7 @@ def _dmr_on(radio, freq, cc):
     else:
         yield
         return
-    if "VFO_DMR" not in radio.features():
+    if not {"VFO", "DMR"} <= radio.features():
         skip("state", f"no DMR channel on {freq} MHz and no DMR VFO")
     L = radio.link
     with radio.vfo_session():

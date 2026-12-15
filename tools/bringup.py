@@ -597,9 +597,11 @@ def reported_feature_errors():
     return errs
 
 
-def check(feats, boards, records, found, all_switches):
+def check(feats, boards, records, found, all_switches, derived=()):
     """The consistency errors (strings), and notes. Missing or stale records are never errors: only a malformed
-    checklist, marker, override or record is."""
+    checklist, marker, override or record is. A feature's switch may also be a derived one (a part another switch
+    builds where the hardware has what it needs); every switch of all_switches needs an entry, a derived one doesn't."""
+    known = set(all_switches) | set(derived)
     errs, notes = [], []
     by_switch = {}
     for e in feats:
@@ -611,7 +613,7 @@ def check(feats, boards, records, found, all_switches):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", e["id"]):
             errs.append(f"{where}: the id is not snake case")
         if e["switch"]:
-            if e["switch"] not in all_switches:
+            if e["switch"] not in known:
                 errs.append(f"{where}: switch {e['switch']} is not in config/features.mk")
             by_switch.setdefault(e["switch"], []).append(e["id"])
         if e["requires"] and e["requires"] not in all_switches:
@@ -742,7 +744,7 @@ def cmd_check(args):
     boards = _boards()
     records = load_records(args.results)
     found = collected(args)
-    errs, notes = check(feats, boards, records, found, all_switches)
+    errs, notes = check(feats, boards, records, found, all_switches, derived_switches())
     if found is None:
         notes.append("pytest not installed: the tests' feature markers not checked")
     for n in notes:

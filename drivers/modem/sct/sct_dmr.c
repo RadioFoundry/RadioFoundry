@@ -43,6 +43,9 @@
 // chip sends the microphone's in a report (TYPE 0x20), samples LSB first; the MCU sends the speaker's as a control
 // write (TYPE 0), samples MSB first
 #define PCM_FIELD		0x00
+// No microphone block or speaker request this long while the stream is open (one each 20 ms): the stream stalled.
+// Each stall sets the stream up again and counts a miss; three in a row are a fault even when the chip acks the setup
+#define PCM_STALL_MS		200
 #define PCM_COUNT_HI		0x00
 #define PCM_COUNT_LO		0xA0
 #define PCM_HDR			(SCT_HDR_BYTES + 3)	// header, field ID and count: 9 bytes before the samples
@@ -166,6 +169,9 @@ static struct {
 	bool pcm_tx, pcm_muted;
 	// With the board's task (pcm_wake): a microphone block waiting for it or in its callback, and the callback running
 	volatile bool pcm_mic, pcm_busy;
+	uint32_t pcm_heard_ms;	// the last microphone block or speaker request (PCM_STALL_MS)
+	bool pcm_timed;		// pcm_heard_ms set since the start (else by the next poll)
+	uint8_t pcm_stall_run;	// stalls since the last block or request: the setup's acks don't end the run
 	int16_t *pcm_buf;
 	audio_block_cb_t pcm_cb;
 	void *pcm_ctx;
@@ -1459,7 +1465,10 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 	if (it.type & SCT_TYPE_CODEC)
 		return;		// a codec register answer: not the DMR side's
 	if (spk_request(&it) || pcm_report(&it)) {
-		sct_health_answer(&s.health, false, now_ms);
+		s.pcm_heard_ms = now_ms;
+		s.pcm_timed = true;
+		s.pcm_stall_run = 0;
+		sct_health_answer(&s.health, s.health.fault == SCT_FAULT_STREAM, now_ms);
 		return;
 	}
 	while (sct_fields_next(&it, &id, &d, &n, &ack)) {
@@ -1787,6 +1796,8 @@ static bool x_pcm_start(int16_t *buf, audio_block_cb_t cb, void *ctx)
 	s.pcm_buf = buf;
 	s.pcm_cb = cb;
 	s.pcm_ctx = ctx;
+	s.pcm_timed = false;	// s.now can be old here: the poll times it
+	s.pcm_stall_run = 0;
 	s.pcm = pcm_setup();
 	if (!s.pcm)
 		x_pcm_stop();	// whatever went is undone
@@ -2094,6 +2105,30 @@ void sct_dmr_packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 	unlock();
 }
 
+// The PCM stream stalled (PCM_STALL_MS): set up again at once, so the voice comes back within a stall's time
+// when the chip still runs. Not while the chip boots: sct_dmr_restarted sets the stream up after the boot
+static void pcm_watch(void)
+{
+	if (s.pcm && !s.pcm_timed) {
+		s.pcm_timed = true;
+		s.pcm_heard_ms = s.now;
+	}
+	if (!s.pcm || (s.port->ready != NULL && !s.port->ready(s.port->ctx)) ||
+	    (int32_t)(s.now - s.pcm_heard_ms) < PCM_STALL_MS)
+		return;
+	s.st.pcm_stalls++;
+	s.pcm_heard_ms = s.now;
+	sct_health_miss(&s.health, s.now);
+	if (s.pcm_stall_run < 0xFFu)
+		s.pcm_stall_run++;
+	if (s.pcm_stall_run >= SCT_HEALTH_MISSES) {
+		// Left to the restart: only the stream or a restart ends this fault, not a setup's or a codec write's ack
+		sct_health_fail(&s.health, SCT_FAULT_STREAM, s.now);
+		return;
+	}
+	pcm_setup();
+}
+
 void sct_dmr_poll(uint32_t now_ms)
 {
 	lock();
@@ -2118,6 +2153,7 @@ void sct_dmr_poll(uint32_t now_ms)
 		s.start_wait = false;
 		sct_health_fail(&s.health, SCT_FAULT_MODE, now_ms);
 	}
+	pcm_watch();
 	tx_step();
 	rx_voice_step();
 	vf_route();
@@ -2343,7 +2379,10 @@ void sct_dmr_field_cancel(void)
 bool sct_dmr_restart_due(uint32_t now_ms)
 {
 	lock();
-	bool due = s.port != NULL && s.tx == TX_IDLE && sct_health_due(&s.health, now_ms);
+	// An open PCM stream carries P25 or NXDN voice: its restarts skip the back-off's longer waits. Never during its
+	// transmission (pcm_tx): the codec's state is unknown during the boot
+	bool due = s.port != NULL && s.tx == TX_IDLE && !s.pcm_tx &&
+		   (s.pcm ? sct_health_due_soon(&s.health, now_ms) : sct_health_due(&s.health, now_ms));
 	unlock();
 	return due;
 }
@@ -2371,8 +2410,12 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		sct_health_answer(&s.health, true, now_ms);
 	}
 	// The PCM stream again: the switch clears at every chip reset
-	if (booted && s.pcm)
+	if (booted && s.pcm) {
+		s.pcm_heard_ms = now_ms;
+		s.pcm_timed = true;
+		s.pcm_stall_run = 0;
 		pcm_setup();
+	}
 	unlock();
 }
 

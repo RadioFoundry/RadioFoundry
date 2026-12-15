@@ -17,9 +17,7 @@
 #include "debuglink/dlog.h"
 #include "hostlink/build_info.h"
 #include "hostlink/hostlink.h"
-#if CONFIG_WATCHDOG
 #include "app/watchdog.h"
-#endif
 #include "hostlink/hostlink_view.h"
 #include "stubentry/stub_entry.h"
 #if CONFIG_HOTSPOT
@@ -811,7 +809,7 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 
 // --- dispatch ---
 
-#define LINK_WATCH	(CONFIG_WATCHDOG && CONFIG_CRASH_LOG)	// the tick that acts on it needs both
+#define LINK_WATCH	CONFIG_CRASH_LOG	// the tick that acts on it needs the crash log
 #define LINK_WATCH_MIN_S	5u	// a typo must not become a restart loop
 
 #if LINK_WATCH

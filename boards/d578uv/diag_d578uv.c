@@ -346,7 +346,7 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 	case DIAG_PCM: {
 		// The baseband's PCM stream (pcm_start): microphone blocks in, speaker blocks out, speaker blocks made but
 		// never asked for, requests that came before a block was made, microphone blocks dropped while the codec
-		// still ran on the previous one
+		// still ran on the previous one, stalls that set the stream up again
 		put(&o, "pcm ");
 #if CONFIG_DMR
 		sct_dmr_stats_t st;
@@ -360,6 +360,8 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, st.pcm_spk_wait);
 		put(&o, " miclost ");
 		put_u(&o, st.pcm_mic_lost);
+		put(&o, " stall ");
+		put_u(&o, st.pcm_stalls);
 #else
 		put(&o, "-");
 #endif
