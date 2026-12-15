@@ -77,9 +77,6 @@
 #ifndef CONFIG_NET_HTTP
 #define CONFIG_NET_HTTP			CONFIG_NET_TCP
 #endif
-#ifndef CONFIG_NET_HTTP_GZIP
-#define CONFIG_NET_HTTP_GZIP		CONFIG_NET_HTTP
-#endif
 #ifndef CONFIG_NET_WEBCTL
 #define CONFIG_NET_WEBCTL		CONFIG_NET_HTTP
 #endif
@@ -106,12 +103,6 @@
 #endif
 #ifndef CONFIG_SFR
 #define CONFIG_SFR			1
-#endif
-#ifndef CONFIG_SFR_DUALPATH_RX
-#define CONFIG_SFR_DUALPATH_RX		CONFIG_SFR
-#endif
-#ifndef CONFIG_SFR_CWID
-#define CONFIG_SFR_CWID			CONFIG_SFR
 #endif
 #ifndef CONFIG_USB
 #define CONFIG_USB			1
@@ -180,17 +171,16 @@
 #ifndef CONFIG_VFO
 #define CONFIG_VFO			1
 #endif
-#ifndef CONFIG_VFO_FM
-#define CONFIG_VFO_FM			(CONFIG_VFO && CONFIG_FM)
-#endif
-#ifndef CONFIG_VFO_DMR
-#define CONFIG_VFO_DMR			(CONFIG_VFO && CONFIG_DMR)
-#endif
 #ifndef CONFIG_DIAG
 #define CONFIG_DIAG			1
 #endif
+#ifndef CONFIG_BENCH_DIAG
+#define CONFIG_BENCH_DIAG		0
+#endif
+// The bench diagnostics' parts, the parts of other features (DMR_TALKER_ALIAS, DMR_SIGNALING, BATTERY_SAVE,
+// CRASH_REPORT) and their hardware facts are set by config/features.mk; these defaults are for the host tests
 #ifndef CONFIG_BACKLIGHT_TEST
-#define CONFIG_BACKLIGHT_TEST		0
+#define CONFIG_BACKLIGHT_TEST		CONFIG_BENCH_DIAG
 #endif
 #ifndef CONFIG_FONT_XL
 #define CONFIG_FONT_XL			1
@@ -257,9 +247,6 @@
 #ifndef CONFIG_CHANNEL_EDIT
 #define CONFIG_CHANNEL_EDIT		CONFIG_CHANNEL_LIST
 #endif
-#ifndef CONFIG_VOLUME_BAR
-#define CONFIG_VOLUME_BAR		1
-#endif
 #ifndef CONFIG_ZONE_EDIT
 #define CONFIG_ZONE_EDIT		CONFIG_CHANNEL_EDIT
 #endif
@@ -322,9 +309,6 @@
 #ifndef CONFIG_CRASH_REPORT
 #define CONFIG_CRASH_REPORT		(CONFIG_CRASH_SCREEN && CONFIG_DMR)
 #endif
-#ifndef CONFIG_WATCHDOG
-#define CONFIG_WATCHDOG			1
-#endif
 #ifndef CONFIG_SUPPORT_INFO
 #define CONFIG_SUPPORT_INFO		1
 #endif
@@ -343,6 +327,10 @@
 #ifndef CONFIG_RX_EXT
 #define CONFIG_RX_EXT			1
 #endif
+// derived in config/features.mk (RX_EXT on a board with BOARD_SYNTH_LOCK); on here for the host tests
+#ifndef CONFIG_SYNTH_LOCK
+#define CONFIG_SYNTH_LOCK		CONFIG_RX_EXT
+#endif
 #ifndef CONFIG_APRS
 #define CONFIG_APRS			CONFIG_FM
 #endif
@@ -350,9 +338,6 @@
 // position reports over DMR. CONFIG_APRS alone is the engine: the beacon triggers, the settings, the page
 #ifndef CONFIG_APRS_AFSK
 #define CONFIG_APRS_AFSK		(CONFIG_APRS && CONFIG_FM)
-#endif
-#ifndef CONFIG_APRS_DMR
-#define CONFIG_APRS_DMR			(CONFIG_APRS && CONFIG_DMR)
 #endif
 #ifndef CONFIG_APRS_RX
 #define CONFIG_APRS_RX			CONFIG_APRS_AFSK
@@ -482,7 +467,7 @@
 #ifndef CONFIG_DMR_DATA_CORE
 #define CONFIG_DMR_DATA_CORE		(CONFIG_DMR_SMS || CONFIG_DMR_ARS || CONFIG_DMR_LRRP || CONFIG_DMR_SIGNALING || \
 					 CONFIG_DMR_EMERGENCY || CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE || CONFIG_CRASH_REPORT || \
-					 CONFIG_APRS_DMR)
+					 (CONFIG_APRS && CONFIG_DMR))
 #endif
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
 // everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
@@ -494,24 +479,24 @@
 // The air queue (core/dmr/dmrAirQueue.c): what the IP gateway and zone sharing send, in order with the guard
 #define CONFIG_DMR_AIR_QUEUE		(CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE)
 
-// Numeric build values
-#ifndef CONFIG_DMR_AIR_QUEUE_BYTES
-#define CONFIG_DMR_AIR_QUEUE_BYTES	2048
+// Board values (the Makefile and board.mk, docs/build-config.md): the defaults here serve builds without the Makefile
+#ifndef DMR_AIR_QUEUE_BYTES
+#define DMR_AIR_QUEUE_BYTES	2048
 #endif
-#ifndef CONFIG_DMR_DATA_TX_GUARD_MS
-#define CONFIG_DMR_DATA_TX_GUARD_MS	250
+#ifndef DMR_DATA_TX_GUARD_MS
+#define DMR_DATA_TX_GUARD_MS	250
 #endif
-#ifndef CONFIG_DISPLAY_INSET_TOP
-#define CONFIG_DISPLAY_INSET_TOP	0
+#ifndef DISPLAY_INSET_TOP
+#define DISPLAY_INSET_TOP	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_BOTTOM
-#define CONFIG_DISPLAY_INSET_BOTTOM	0
+#ifndef DISPLAY_INSET_BOTTOM
+#define DISPLAY_INSET_BOTTOM	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_LEFT
-#define CONFIG_DISPLAY_INSET_LEFT	0
+#ifndef DISPLAY_INSET_LEFT
+#define DISPLAY_INSET_LEFT	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_RIGHT
-#define CONFIG_DISPLAY_INSET_RIGHT	0
+#ifndef DISPLAY_INSET_RIGHT
+#define DISPLAY_INSET_RIGHT	0
 #endif
 
 #if CONFIG_SUBTONE && !CONFIG_FM
@@ -535,9 +520,6 @@
 #endif
 #if CONFIG_HOTSPOT && !CONFIG_HOSTLINK
 #error "CONFIG_HOTSPOT needs CONFIG_HOSTLINK"
-#endif
-#if (CONFIG_SFR_DUALPATH_RX || CONFIG_SFR_CWID) && !CONFIG_SFR
-#error "CONFIG_SFR_DUALPATH_RX and CONFIG_SFR_CWID need CONFIG_SFR"
 #endif
 #if CONFIG_HOTSPOT_SPLIT && !CONFIG_HOTSPOT
 #error "CONFIG_HOTSPOT_SPLIT needs CONFIG_HOTSPOT"
@@ -617,9 +599,6 @@
 #if CONFIG_USB_NETWORK && !CONFIG_USB
 #error "CONFIG_USB_NETWORK needs CONFIG_USB"
 #endif
-#if (CONFIG_VFO_FM && !(CONFIG_VFO && CONFIG_FM)) || (CONFIG_VFO_DMR && !(CONFIG_VFO && CONFIG_DMR))
-#error "a VFO kind is on without CONFIG_VFO or its mode"
-#endif
 #if (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_VOX || CONFIG_BATTERY_SAVE || CONFIG_AM_RX) && !CONFIG_FM
 #error "an FM feature is on without CONFIG_FM"
 #endif
@@ -635,11 +614,11 @@
 #if CONFIG_STUB_ENTRY && !CONFIG_HOSTLINK
 #error "CONFIG_STUB_ENTRY needs CONFIG_HOSTLINK"
 #endif
-#if (CONFIG_APRS_AFSK && !(CONFIG_APRS && CONFIG_FM)) || (CONFIG_APRS_DMR && !(CONFIG_APRS && CONFIG_DMR))
-#error "an APRS backend is on without its parents (APRS_AFSK needs APRS and FM; APRS_DMR needs APRS and DMR)"
+#if CONFIG_APRS_AFSK && !(CONFIG_APRS && CONFIG_FM)
+#error "CONFIG_APRS_AFSK needs CONFIG_APRS and CONFIG_FM"
 #endif
-#if CONFIG_APRS && !CONFIG_APRS_AFSK && !CONFIG_APRS_DMR
-#error "CONFIG_APRS needs a backend: CONFIG_APRS_AFSK or CONFIG_APRS_DMR"
+#if CONFIG_APRS && !CONFIG_APRS_AFSK && !CONFIG_DMR
+#error "CONFIG_APRS needs a backend: CONFIG_APRS_AFSK or CONFIG_DMR (APRS over DMR)"
 #endif
 #if CONFIG_GPS_SKY && !CONFIG_GPS
 #error "CONFIG_GPS_SKY needs CONFIG_GPS"
