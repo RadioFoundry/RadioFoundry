@@ -9,9 +9,10 @@
 #include <stdbool.h>
 #include "hal_traits.h"
 
-// RADIO_MODE_P25 and RADIO_MODE_NXDN are a channel's modes only (the radio core runs them with the board in
-// RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6): set_mode never gets them
-typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN } radio_mode_t;
+// RADIO_MODE_P25, RADIO_MODE_NXDN and RADIO_MODE_YSF are a channel's modes only (the radio core runs them with the
+// board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6, docs/spec/ysf.md
+// 5): set_mode never gets them
+typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF } radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
 
 typedef enum { TONE_NONE, TONE_CTCSS, TONE_DCS, TONE_DCS_INV } tone_type_t;
@@ -31,7 +32,13 @@ typedef struct {
 	uint8_t noise;		// chip noise reading, larger = more noise (1 dB units where the chip allows); UINT8_MAX when it can't hear
 	bool carrier;		// the chip's own squelch says carrier (if it has one)
 	bool tone_ok;		// the RX sub-audio tone or code matches (true when none is set)
+	bool unlocked;		// the receiver's synthesizer has no lock in receive (false where the board can't tell; the core debounces)
 } radio_status_t;
+
+// hal_radio_t.speaker_outputs / speaker_select: a speaker the radio has besides the one in its body, which the user
+// turns on in Settings > Sound. A hand microphone's speaker is wired to the microphone connector and switched by the
+// board; the body speaker keeps playing either way
+#define SPK_OUT_HANDSET		(1u << 0)	// the hand microphone's speaker (a speaker microphone)
 
 typedef struct {
 	void (*init)(void);
@@ -65,7 +72,13 @@ typedef struct {
 	// reaching a decoder. A board whose decoder reads that audio through the path audio() gates (an I2S tap behind the
 	// FM feed-through) needs it; without it the core mutes with audio(false)
 	void (*speaker_mute)(bool mute);
-	// Optional: receive audio from a signal is open: FM squelch open or monitor, or a DMR, P25 or NXDN call playing
+	// Optional: speakers the radio has besides its own, which the user switches on beside it (SPK_OUT_* above). The
+	// radio's own speaker is never in the set and always plays. 0 with speaker_select NULL: only its own speaker
+	uint8_t speaker_outputs;
+	// With speaker_outputs: the ones that play now, a subset of it. Called from the UI and at start-up, and the board
+	// drives them from its own speaker path, so a sound already playing moves without a gap
+	void (*speaker_select)(uint8_t outputs);
+	// Optional: receive audio from a signal is open: FM squelch open or monitor, or a DMR, P25, NXDN or YSF call playing
 	// (the green LED's state). Local beeps don't set it. For a board whose own noise reaches the audio only with a
 	// carrier present, such as backlight PWM through the synthesizer
 	void (*rx_open)(bool on);

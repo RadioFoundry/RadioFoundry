@@ -21,6 +21,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "../../fec/crc16.h"
 
 #define DMR_LC_BYTES			9
 #define DMR_LC_FULL_BYTES		12	// LC + RS(12,9) parity
@@ -78,11 +79,12 @@ void dmr_lc_encode_full(const uint8_t lc[DMR_LC_BYTES], uint8_t mask, uint8_t ou
 // -1 uncorrectable. lc gets the (corrected) LC either way
 int dmr_lc_decode_full(const uint8_t in[DMR_LC_FULL_BYTES], uint8_t mask, uint8_t lc[DMR_LC_BYTES]);
 
-// --- CRC-CCITT (B.3.7): polynomial 0x1021, initial 0, inverted, then XOR the data type mask ---
+// --- CRC-CCITT (B.3.7): fec_crc_ccitt (fec/crc16.h), then XOR the data type mask ---
 
-uint16_t dmr_crc_ccitt(const uint8_t *buf, uint8_t len);
 // buf[0..9] -> buf[10..11] = CRC ^ mask, MSB first
 void dmr_crc16_append(uint8_t buf[12], uint16_t mask);
+// Its check: buf[10..11] == CRC(buf[0..9]) ^ mask
+bool dmr_crc16_ok(const uint8_t buf[12], uint16_t mask);
 #define DMR_CRC_MASK_CSBK		0xA5A5
 #define DMR_CRC_MASK_PI			0x6969	// PI header (data type 0)
 

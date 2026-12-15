@@ -292,7 +292,8 @@ bool gd88_diag_line(uint8_t i, char *buf, uint8_t len)
 	}
 	case 19: {
 		// The ID database's NAND range (nand-blocks.md): logical blocks holding data, spare blocks, bad blocks, and
-		// pages lost (unreadable when copied); "off", the mount status and the first foreign block when it didn't mount
+		// pages lost (unreadable when copied); "off" and the mount status when it didn't mount, and the first foreign
+		// block when foreign data stopped it
 		nand_blocks_stats_t st;
 		nand_store_ext_stats(&st);
 		put(&o, "iddb ");
@@ -307,8 +308,10 @@ bool gd88_diag_line(uint8_t i, char *buf, uint8_t len)
 		} else {
 			put(&o, "off ");
 			put_u(&o, st.status);
-			put(&o, " ");
-			put_u(&o, GD88_NAND_IDDB_FIRST + st.foreign_block);
+			if (st.status == NAND_BLOCKS_FOREIGN) {
+				put(&o, " ");
+				put_u(&o, GD88_NAND_IDDB_FIRST + st.foreign_block);
+			}
 		}
 		break;
 	}
