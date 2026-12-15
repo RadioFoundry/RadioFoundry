@@ -82,6 +82,117 @@ static int test_lock_spacing_288(void)
 	return 0;
 }
 
+
+static void fill_random(uint8_t *buf, uint16_t nsyms)
+{
+	uint16_t bytes = (uint16_t)((nsyms + 3u) / 4u);
+	for (uint16_t i = 0; i < bytes; i++) {
+		buf[i] = next_byte();
+	}
+}
+
+static void put_sync(uint8_t *buf, uint16_t start, uint32_t syms, uint64_t pat, unsigned errs)
+{
+	for (unsigned k = 0; k < syms; k++) {
+		uint8_t d = (uint8_t)((pat >> (2u * (syms - 1u - k))) & 3u);
+		if (k < errs) {
+			d ^= 1u;
+		}
+		sym_put(buf, (uint16_t)(start + k), d);
+	}
+}
+
+static int test_p25_and_nxdn(void)
+{
+	rt4d_vfo_detect_t d;
+	rt4d_vfo_event_t ev;
+	// P25 Phase 1: 24-symbol frame sync, confirm at 864 symbols (180 ms).
+	static const uint64_t P25 = 0x5575F5FF77FFULL;
+	const uint16_t p25_syms = 1000;
+	uint32_t events = 0;
+	rt4d_vfo_detect_init(&d, 0);
+	uint8_t all[256];
+	fill_random(all, p25_syms);
+	put_sync(all, 100, 24, P25, 0);
+	put_sync(all, 100 + 864, 24, P25, 0);
+	events = 0;
+	for (uint16_t off = 0; off < p25_syms; off += 144) {
+		uint16_t n = (uint16_t)(p25_syms - off < 144 ? p25_syms - off : 144);
+		uint8_t chunk[36];
+		memset(chunk, 0, sizeof(chunk));
+		for (uint16_t i = 0; i < n; i++) {
+			uint8_t db = (uint8_t)((all[(off + i) >> 2] >> (6u - 2u * ((off + i) & 3u))) & 3u);
+			sym_put(chunk, i, db);
+		}
+		events |= rt4d_vfo_detect_feed(&d, chunk, n, 1 + off / 5, &ev);
+	}
+	CHECK((events & RT4D_VFO_EV_LOCK) != 0 && ev.mode == RT4D_VFO_MODE_P25);
+	CHECK(rt4d_vfo_detect_mode(&d) == RT4D_VFO_MODE_P25);
+
+	// P25 4 symbol errors on second sync still locks; 5 rejects.
+	for (unsigned errs = 4; errs <= 5; errs += 1) {
+		uint8_t mixed[256];
+		fill_random(mixed, p25_syms);
+		put_sync(mixed, 100, 24, P25, 0);
+		put_sync(mixed, 100 + 864, 24, P25, errs);
+		rt4d_vfo_detect_init(&d, 0);
+		events = 0;
+		for (uint16_t off = 0; off < p25_syms; off += 144) {
+			uint16_t n = (uint16_t)(p25_syms - off < 144 ? p25_syms - off : 144);
+			uint8_t chunk[36];
+			memset(chunk, 0, sizeof(chunk));
+			for (uint16_t i = 0; i < n; i++) {
+				uint8_t db = (uint8_t)((mixed[(off + i) >> 2] >> (6u - 2u * ((off + i) & 3u))) & 3u);
+				sym_put(chunk, i, db);
+			}
+			events |= rt4d_vfo_detect_feed(&d, chunk, n, 1 + off / 5, &ev);
+		}
+		if (errs == 4) {
+			CHECK((events & RT4D_VFO_EV_LOCK) != 0 && ev.sync_errors == 4);
+		} else {
+			CHECK(!rt4d_vfo_detect_locked(&d));
+		}
+	}
+
+	// NXDN FSW 10 symbols: 3 frames at 192 symbols; works at 4800 and 2400.
+	static const uint64_t NXDN = 0xCDF59ULL;
+	for (unsigned ri = 0; ri < 2; ri++) {
+		const uint32_t rate = ri == 0 ? 4800u : 2400u;
+		const uint16_t total = 472;
+		uint8_t nx[128];
+		fill_random(nx, total);
+		put_sync(nx, 40, 10, NXDN, 0);
+		put_sync(nx, 40 + 192, 10, NXDN, 0);
+		put_sync(nx, 40 + 384, 10, NXDN, 0);
+		rt4d_vfo_detect_init_rate(&d, 0, rate);
+		events = 0;
+		for (uint16_t off = 0; off < total; off += 144) {
+			uint16_t n = (uint16_t)(total - off < 144 ? total - off : 144);
+			uint8_t chunk[36];
+			memset(chunk, 0, sizeof(chunk));
+			for (uint16_t i = 0; i < n; i++) {
+				uint8_t db = (uint8_t)((nx[(off + i) >> 2] >> (6u - 2u * ((off + i) & 3u))) & 3u);
+				sym_put(chunk, i, db);
+			}
+			events |= rt4d_vfo_detect_feed(&d, chunk, n, 1 + off, &ev);
+		}
+		CHECK((events & RT4D_VFO_EV_LOCK) != 0 && ev.mode == RT4D_VFO_MODE_NXDN);
+		CHECK(rt4d_vfo_detect_mode(&d) == RT4D_VFO_MODE_NXDN);
+	}
+
+	// Noise at 2400 sym/s must not lock.
+	rt4d_vfo_detect_init_rate(&d, 0, 2400u);
+	for (unsigned k = 0; k < 300; k++) {
+		uint8_t chunk[36];
+		for (unsigned i = 0; i < 36; i++) {
+			chunk[i] = next_byte();
+		}
+		CHECK(rt4d_vfo_detect_feed(&d, chunk, 144, k * 60u, &ev) == 0);
+	}
+	CHECK(!rt4d_vfo_detect_locked(&d));
+	return 0;
+}
+
 static int test_lone_sync_and_noise(void)
 {
 	rt4d_vfo_detect_t d;
@@ -166,7 +277,7 @@ static int test_rearm_and_reset(void)
 int main(void)
 {
 	if (test_lock_spacing_144() || test_lock_spacing_288() || test_lone_sync_and_noise() ||
-	    test_error_threshold() || test_rearm_and_reset()) {
+	    test_error_threshold() || test_rearm_and_reset() || test_p25_and_nxdn()) {
 		return 1;
 	}
 	printf("vfoDetectTest: ok\n");

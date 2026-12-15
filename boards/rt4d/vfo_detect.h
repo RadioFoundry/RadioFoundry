@@ -17,10 +17,20 @@
 #define RT4D_VFO_SYNC_SPACING_A		144u	// 30 ms slot
 #define RT4D_VFO_SYNC_SPACING_B		288u	// 60 ms TDMA frame / same slot
 #define RT4D_VFO_SYNC_SPACING_TOL	2u	// symbols
+#define RT4D_VFO_P25_SYNC_SYMS		24u	// 48-bit frame sync (TIA-102.BAAA 8.3)
+#define RT4D_VFO_P25_SYNC_SPACING	864u	// 180 ms LDU at 4800 sym/s
+#define RT4D_VFO_P25_SYNC_ERRORS	4u	// symbol errors
+#define RT4D_VFO_NXDN_SYNC_SYMS		10u	// FSW -3 +1 -3 +3 -3 -3 +3 +3 -1 +3
+#define RT4D_VFO_NXDN_SYNC_SPACING	192u	// one NXDN frame (80 ms at 2400, 40 ms at 4800)
+#define RT4D_VFO_NXDN_SYNC_ERRORS	2u	// symbol errors
+#define RT4D_VFO_NXDN_CONFIRM_HITS	3u	// short FSW needs three frames
+#define RT4D_VFO_MODES			3u	// DMR, P25, NXDN candidate slots
 
 typedef enum {
 	RT4D_VFO_MODE_NONE = 0,
 	RT4D_VFO_MODE_DMR = 1,
+	RT4D_VFO_MODE_P25 = 2,		// P25 Phase 1 C4FM (4800 sym/s)
+	RT4D_VFO_MODE_NXDN = 3,		// NXDN48 (2400 sym/s) or NXDN96 (4800 sym/s)
 } rt4d_vfo_mode_t;
 
 #define RT4D_VFO_EV_LOCK	0x01u	// a mode lock was just confirmed
@@ -32,12 +42,14 @@ typedef struct {
 	uint32_t sym_pos;		// symbols seen since init/reset
 	uint32_t last_sync_ms;		// time the last DMR sync was seen
 	uint32_t hold_ms;		// re-arm hold after last sync
+	uint32_t rate_hz;		// current symbol rate (2400 = NXDN48, 4800 = DMR/P25/NXDN96)
 	uint8_t symbols;		// valid symbols shifted into reg (saturates at 24)
 	uint8_t mode;			// rt4d_vfo_mode_t while locked, else NONE
 	uint8_t sync_errors;		// errors of the last accepted sync
-	bool cand_valid;		// one sync seen, waiting for confirmation
-	uint32_t cand_pos;		// symbol position of that sync's end
-	uint8_t cand_errors;
+	bool cand_valid[RT4D_VFO_MODES];	// one sync seen, waiting for confirmation
+	uint32_t cand_pos[RT4D_VFO_MODES];	// symbol position of that sync's end
+	uint8_t cand_hits[RT4D_VFO_MODES];	// syncs seen in the current run
+	uint8_t cand_errors[RT4D_VFO_MODES];
 } rt4d_vfo_detect_t;
 
 typedef struct {
@@ -46,8 +58,10 @@ typedef struct {
 	uint8_t sync_errors;		// errors of the sync that caused the event
 } rt4d_vfo_event_t;
 
-// Init with hold timeout (0 uses RT4D_VFO_HOLD_MS_DEFAULT). No lock.
+// Init at 4800 sym/s with hold timeout (0 uses RT4D_VFO_HOLD_MS_DEFAULT). No lock.
 void rt4d_vfo_detect_init(rt4d_vfo_detect_t *d, uint32_t hold_ms);
+// Init with an explicit detector symbol rate (2400 = NXDN48; 4800 = DMR/P25/NXDN96).
+void rt4d_vfo_detect_init_rate(rt4d_vfo_detect_t *d, uint32_t hold_ms, uint32_t rate_hz);
 // Manual retune/channel change: forget lock/candidate/history immediately.
 void rt4d_vfo_detect_reset(rt4d_vfo_detect_t *d);
 // Feed packed hard dibits (four symbols per byte, first symbol in bits 7-6).

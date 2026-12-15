@@ -278,7 +278,7 @@ TASK LIST (15 work packages)
     Exit: T4 release gate passes for stated feature set.
     Next step: publish Drop 1 test tag/checklist from Tasks 01-05/11.
 
-16. VFO modulation auto-detect (REQUIRED)                 [ 15% ]
+16. VFO modulation auto-detect (REQUIRED)                 [ 35% ]
     Depends: 16a = 03, 04, 05 (early prototype, Drop 1b/2);
              16b = 06, 07, 11, 13 (after P25/NXDN voice paths)
     Priority: 16a moved ahead of the audio bridge/voice work to unblock
@@ -318,9 +318,14 @@ TASK LIST (15 work packages)
     syncs), resets immediately on manual retune. Host test
     `vfoDetectTest` covers 144/288 spacing, lone sync, 100,800-symbol noise
     no-lock, 4-vs-5 bit error threshold, hold refresh, re-arm and reset.
+    Extended detector to P25 Phase 1 (24-symbol 0x5575F5FF77FF frame sync <=4
+    symbol errors, confirm at 864-symbol LDU spacing) and NXDN48/96 (10-symbol
+    FSW 0xCDF59 <=2 symbol errors, 3 confirmations at 192-symbol frame spacing;
+    rate 2400/4800 selected by init_rate). Tests: P25 4-error lock/5-error
+    reject, NXDN lock both rates, 2400 noise no-lock; DMR tests unchanged.
     Remaining: VFO/board integration and fast stock HF6853 DMR handoff,
-    P25/NXDN sync patterns and mode classification, squelch/dwell tuning,
-    bench validation with DM-32UV/DM-32/P25/NXDN transmitters.
+    P25/NXDN mode handoff/rate scans, squelch/dwell tuning, bench validation
+    with DM-32UV/DM-32/P25/NXDN transmitters.
     Exit: T1 sync detection tests + T2/T3 VFO auto-detect captures DM-32UV
     DMR, P25 Phase 1 and NXDN48/96 transmissions without manual mode
     selection, and still falls back to FM on analog carriers.
