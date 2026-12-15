@@ -709,6 +709,31 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
 msgid "Talk target: DMR channels only"
 msgstr "通话目标：仅 DMR 信道"
 
+#: core/ui/ui_app.c
+msgctxt "SQL_TOAST_ADAPTIVE_ON"
+msgid "Adaptive squelch on"
+msgstr "自动静噪已开启"
+
+#: core/ui/ui_app.c
+msgctxt "SQL_TOAST_ADAPTIVE_OFF"
+msgid "Adaptive squelch off"
+msgstr "自动静噪已关闭"
+
+#: core/ui/ui_app.c
+msgctxt "SQL_WHY_RELEARN_UNAVAILABLE"
+msgid "SQL relearn unavailable"
+msgstr "无法重新学习静噪"
+
+#: core/ui/ui_app.c
+msgctxt "SQL_TOAST_RELEARN_FAILED"
+msgid "SQL relearn failed: try again"
+msgstr "静噪重新学习失败，请重试"
+
+#: core/ui/ui_app.c
+msgctxt "SQL_TOAST_RELEARN_REQUESTED"
+msgid "SQL relearn requested"
+msgstr "已请求重新学习静噪"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
 msgid "Talkgroup name first"
@@ -3774,6 +3799,16 @@ msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "TG 名称/号码"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SQL_RELEARN"
+msgid "Relearn SQL"
+msgstr "重新学习静噪"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SQL_ADAPTIVE_TOGGLE"
+msgid "Adaptive SQL toggle"
+msgstr "切换自动静噪"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -4000,9 +4035,9 @@ msgid "TX timeout"
 msgstr "发射超时"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_DEFAULT_SQUELCH"
-msgid "Default squelch"
-msgstr "默认静噪"
+msgctxt "SET_LABEL_DEFAULT_FIXED_SQUELCH"
+msgid "Default fixed squelch"
+msgstr "默认固定静噪"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DEFAULT_POWER"
@@ -4063,6 +4098,16 @@ msgstr "单频中继接收"
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
 msgstr "单频中继 CW ID"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_ADAPTIVE_SQUELCH"
+msgid "Adaptive squelch"
+msgstr "自动静噪"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_ADAPTIVE_SQUELCH_LEVEL"
+msgid "Default adaptive squelch"
+msgstr "默认自动静噪"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
@@ -4818,6 +4863,11 @@ msgstr "扫描"
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
 msgstr "漫游"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_ADAPTIVE_SQL"
+msgid "AS"
+msgstr "自静"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
@@ -5700,6 +5750,11 @@ msgid "{TX freq|TXFreq}"
 msgstr "{发射频率|发频}"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_FIXED_SQL"
+msgid "FS"
+msgstr "固静"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
 msgid "Tone TX"
 msgstr "发射亚音"
@@ -5748,6 +5803,36 @@ msgstr "0 所有设置  长按 OK 保存"
 msgctxt "DIAG_VARIANT_MISMATCH"
 msgid "This firmware may be for another version of this radio"
 msgstr "此固件可能用于本电台的其他版本"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_UNAVAILABLE"
+msgid "SQL unavailable"
+msgstr "静噪不可用"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_WAITING"
+msgid "SQL waiting"
+msgstr "静噪等待中"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_LEARNING"
+msgid "SQL learning"
+msgstr "静噪学习中"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_ADAPTIVE"
+msgid "SQL adaptive"
+msgstr "自动静噪"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_LABEL"
+msgid "SQL"
+msgstr "静噪"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_ALWAYS_OPEN"
+msgid "always open"
+msgstr "常开"
 
 #: core/ui/ui_screens.c
 msgctxt "DIAG_HINT"

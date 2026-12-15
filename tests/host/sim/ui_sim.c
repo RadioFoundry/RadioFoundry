@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // The UI host simulator (ui_sim.h). Everything core/ui needs from the firmware is simulated here: the board
 // descriptor, hal_millis, the radio core (radio_get_view / radio_req_*), the codeplug, the host link and the
 // services other packages own (ui_svc.h; the settings store is the weak one from ui_svc_stub.c).
@@ -752,6 +753,9 @@ bool ui_svc_codeplug_answer(uint8_t answer)
 // The settings past the stub's RAM table (UI_SET_RAM_COUNT): the firmware keeps them in the codeplug
 // (ui_svc_storage.c); here they are plain values
 static int32_t sim_late[UI_SET_COUNT - UI_SET_RAM_COUNT];
+static bool sim_setting_fail;
+
+void sim_fail_setting(bool fail) { sim_setting_fail = fail; }
 
 int32_t ui_svc_setting_get(uint8_t id)
 {
@@ -760,6 +764,8 @@ int32_t ui_svc_setting_get(uint8_t id)
 
 bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
+	if (sim_setting_fail)
+		return false;
 	if (id < UI_SET_RAM_COUNT || id >= UI_SET_COUNT)
 		return ui_svc_ram_set(id, value);
 	if (id == UI_SET_SIG_STEP) {	// a whole step: the firmware writes one record, here its two settings
@@ -1430,6 +1436,11 @@ static void load_channel(void)
 	view.split = RADIO_SPLIT_OFF;
 	view.split_ok = !ch_saved.rx_only && ch_saved.tx_hz != 0 && ch_saved.tx_hz != ch_saved.rx_hz;
 	view.squelch = 5;
+#if CONFIG_ADAPTIVE_SQL
+	view.adaptive_squelch = 5;
+	view.fixed_squelch_temp = false;
+	view.adaptive_squelch_temp = false;
+#endif
 	temp_target = 0;
 	view.dmr.hear_all_latch = false;	// the latch ends with the channel, as in the radio core
 	view.dmr.hear_all = view.monitor;
@@ -1616,6 +1627,25 @@ void radio_req_monitor(bool down)
 	}
 	changed();
 }
+#if CONFIG_ADAPTIVE_SQL
+bool radio_req_adaptive_sql_relearn(void)
+{
+	view.adaptive_sql = RADIO_ADAPTIVE_SQL_WAITING;
+	changed();
+	return true;
+}
+void sim_adaptive_sql(uint8_t state)
+{
+	view.ch.mode = RADIO_MODE_FM;
+	view.adaptive_sql = state;
+	changed();
+}
+void sim_adaptive_enabled(bool enabled)
+{
+	view.adaptive_enabled = enabled;
+	changed();
+}
+#endif
 void radio_req_power(int8_t dir)
 {
 	to_selected();
@@ -1631,8 +1661,23 @@ void radio_req_squelch(int8_t dir)
 	view.squelch = (uint8_t)(s < 0 ? 0 : s > 9 ? 9 : s);
 	if (!view.vfo)
 		set_temp(RADIO_TEMP_SQUELCH);
+#if CONFIG_ADAPTIVE_SQL
+	view.fixed_squelch_temp = !view.vfo;
+#endif
 	changed();
 }
+#if CONFIG_ADAPTIVE_SQL
+void radio_req_adaptive_squelch(int8_t dir)
+{
+	to_selected();
+	int s = view.adaptive_squelch + dir;
+	view.adaptive_squelch = (uint8_t)(s < 0 ? 0 : s > 9 ? 9 : s);
+	view.adaptive_squelch_temp = !view.vfo;
+	if (!view.vfo)
+		set_temp(RADIO_TEMP_SQUELCH);
+	changed();
+}
+#endif
 void radio_req_clear_temporary(void)
 {
 	to_selected();
@@ -1641,6 +1686,11 @@ void radio_req_clear_temporary(void)
 	view.ch = ch_saved;
 	view.power = board.power_default;
 	view.squelch = 5;
+#if CONFIG_ADAPTIVE_SQL
+	view.adaptive_squelch = 5;
+	view.fixed_squelch_temp = false;
+	view.adaptive_squelch_temp = false;
+#endif
 	view.temp = 0;
 	view.temporary = false;
 	view.split = RADIO_SPLIT_OFF;
@@ -2202,6 +2252,11 @@ static void sim_tune(int pane)
 		view.ch = k->ch;
 		view.power = k->power;
 		view.squelch = k->squelch;
+#if CONFIG_ADAPTIVE_SQL
+		view.adaptive_squelch = k->adaptive_squelch;
+		view.fixed_squelch_temp = k->fixed_squelch_temp;
+		view.adaptive_squelch_temp = k->adaptive_squelch_temp;
+#endif
 		view.temp = k->temp;
 		view.temporary = k->temporary;
 		view.split = k->split;
@@ -2699,6 +2754,10 @@ void ui_svc_next_aes_key(channel_t *c)
 
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+	sim_setting_fail = false;
+#if CONFIG_ADAPTIVE_SQL
+	sim_late[UI_SET_ADAPTIVE_SQUELCH_LEVEL - UI_SET_RAM_COUNT] = 5;
+#endif
 	emergency_on = false;
 	sim_foreign = sim_held = false;
 	disp.width = g->w;

@@ -138,8 +138,10 @@ def restore_radio(request):
         yield
         return
     may_transmit = "radio_tx" in request.keywords
-    r.tx_gate(may_transmit)
+    r.tx_gate(False)
     snap = r.snapshot()
+    if may_transmit:
+        r.tx_gate(True)
     try:
         yield
     finally:

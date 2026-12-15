@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // The radio view as key=value text for GET_VIEW (docs/spec/debuglink.md 3.7). One key per line; keys are stable
 // (DL_VIEW_VERSION is bumped when one changes meaning or goes away); new keys may appear anywhere in a section.
 #include <string.h>
@@ -16,6 +17,8 @@
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
 #include "radio/ref_trim.h"
+#include "radio/radio_diag.h"
+#include "radio/radio_squelch.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
@@ -221,6 +224,29 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 		board.rx2->status(&r2);
 	}
 	dl_text(t, "rx2.active=%u\nrx2.src=%u\n", r2.tuned && r2.active, (unsigned)r2.src);
+#if CONFIG_ADAPTIVE_SQL
+	if (!radio_diag_fm_squelch(v)) {
+		dl_text(t, "sql_open_below=unavailable\n");
+	} else if (v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE) {
+		dl_text(t, "sql_open_below=adaptive\n");
+	} else if (v->squelch == 0) {
+		dl_text(t, "sql_open_below=always\n");
+	} else {
+		dl_text(t, "sql_open_below=%u\n", radio_squelch_open_below(v->squelch));
+	}
+	dl_text(t, "sql_mode=%s\n", v->scan != 0 ? "fixed" : !radio_diag_fm_squelch(v) ? "unavailable" :
+		v->adaptive_sql == RADIO_ADAPTIVE_SQL_WAITING ? "waiting" :
+		v->adaptive_sql == RADIO_ADAPTIVE_SQL_LEARNING ? "learning" :
+		v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE ? "adaptive" : "fixed");
+	dl_text(t, "sql_fixed_level=%u\nsql_adaptive_level=%u\n", v->squelch, v->adaptive_squelch);
+	bool valid = radio_diag_fm_squelch(v) && v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE &&
+		v->adaptive_squelch != 0;
+	dl_text(t, "sql_floor_valid=%u\n", valid);
+	if (valid) {
+		dl_text(t, "sql_floor_rssi=%d\nsql_floor_noise=%u\nsql_bucket=%u\n",
+			v->adaptive_rssi_floor, v->adaptive_noise_floor, v->adaptive_bucket);
+	}
+#endif
 }
 
 // mtu_lines and ppp_lines are not inlined: net_link_section is, into debuglink_view_section, which is on the host

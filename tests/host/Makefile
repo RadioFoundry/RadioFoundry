@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 Open25-DM32 Authors
+# Copyright (c) 2026 ChrisVDev
 ## Host unit tests for the hardware independent parts of the firmware
 ##
 ##   make -C tests/host
@@ -1245,6 +1246,21 @@ run-split: splitDuplexTest mmdvmTestSplit hotspotSfrTestSplit hrc6000BsTest hrc6
 
 # The debug link's portable parts: printf subset, CRC, frame parser / dispatcher, dlog ring, packed screenshots
 # (core/debuglink)
+TESTS += coreViewTest
+ifeq ($(shell uname -s),Darwin)
+CORE_VIEW_GC := -Wl,-dead_strip
+else
+CORE_VIEW_GC := -Wl,--gc-sections
+endif
+coreViewTest: coreViewTest.c $(CORE)/debuglink/debuglink_view.c $(CORE)/debuglink/dl_fmt.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -ffunction-sections -fdata-sections $(CORE_VIEW_GC) \
+		-DCONFIG_SATELLITE_TLE=1 -o $@ coreViewTest.c $(CORE)/debuglink/dl_fmt.c
+
+run: run-core-view
+run-core-view: coreViewTest
+	./coreViewTest
+.PHONY: run-core-view
+
 DLINK   := debuglinkTest.c $(CORE)/debuglink/dl_frame.c $(CORE)/debuglink/dl_fmt.c $(CORE)/debuglink/dlog.c \
 	$(CORE)/debuglink/dl_chip.c $(CORE)/debuglink/dl_shot.c $(CORE)/cps/cps_lz4.c
 TESTS   += debuglinkTest

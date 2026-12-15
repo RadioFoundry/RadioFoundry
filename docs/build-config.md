@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 ChrisVDev -->
 
 # Build configuration
 
@@ -92,6 +93,7 @@ below are for an STM32F4 radio.
 | Switch | Default | What it covers |
 |---|---|---|
 | `CONFIG_FM` | y | analog FM receive and transmit |
+| `CONFIG_ADAPTIVE_SQL` | = FM | experimental optional adaptive FM squelch; off in the radio's settings by default |
 | `CONFIG_SUBTONE` | = FM | CTCSS / DCS encode and decode (in software from the ADC and PWM on a board without a tone chip) |
 | `CONFIG_FM_TX_TONES` | = FM (n where the tone path isn't written) | roger beep and 1750 Hz burst sent over the air (`docs/spec/radio-features.md` 3) |
 | `CONFIG_DTMF` | = FM (n where the tone path isn't written) | DTMF digits sent from the keys while PTT is held on FM (`docs/spec/radio-features.md` 3.7) |

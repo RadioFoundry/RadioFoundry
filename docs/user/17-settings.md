@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 ChrisVDev -->
 
 # Settings
 
@@ -168,6 +169,9 @@ radio whose arrows are printed P1 and P2, they have rows too: what you set works
 arrows. They can't take Monitor or Tone burst, which need the key held, or Emergency, which needs a 1.5 s hold. Left at
 Default they show what they do on Home (Prev zone, Next zone). The key settings are also in the codeplug, so a codeplug
 written to the radio can set them, and a change here is written to the codeplug.
+
+On builds with adaptive squelch, **Adaptive SQL toggle** turns its saved setting on or off, and **Relearn SQL**
+starts learning again. Both can be assigned to a press or a hold ([FM](08-fm.md#experimental-adaptive-squelch)).
 
 ### Key lock (key 9)
 

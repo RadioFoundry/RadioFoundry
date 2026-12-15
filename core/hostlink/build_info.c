@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // What this build is, for VERSION in either listener (see build_info.h)
 #include "config.h"
 #include "hostlink/build_info.h"
@@ -40,6 +41,9 @@ static const char features[] =
 #endif
 #if CONFIG_FM
 	"FM,"
+#endif
+#if CONFIG_ADAPTIVE_SQL
+	"ADAPTIVE_SQL,"
 #endif
 #if CONFIG_SUBTONE
 	"SUBTONE,"

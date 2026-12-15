@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 ChrisVDev -->
 <!-- Copyright (c) 2026 Open25-DM32 Authors -->
 
 # Troubleshooting
@@ -74,6 +75,12 @@ Some settings are "not kept" by design today: see the Status column in [Settings
 
 **OK**, **6**, **7** (Tools > Diagnostics) shows raw readings for bench checks: keys, receiver levels, the DMR
 modem's state and counters, battery, the board's own lines. **\*** pages through them. **Back** leaves.
+
+For FM reception, the SQL line shows the squelch level and the opening threshold, for example `SQL 1 nz<84`.
+The noise reading `nz` must be below the threshold to open on a carrier. Level 0 keeps the carrier squelch open.
+The line says unavailable when a current FM reading is not available, including during transmission or scanning.
+Noise is not measured in dBm. The RX tone, Monitor, hysteresis and closing delay can also affect the audio.
+RSSI is an approximate signal level and may not be calibrated.
 
 On some radios the firmware reads a marker that tells hardware versions apart. When the marker suggests another
 version than the installed firmware is for, the page shows "This firmware may be for another version of this radio"

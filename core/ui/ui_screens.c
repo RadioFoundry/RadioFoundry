@@ -12,6 +12,10 @@
 #include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_ZH)
 #include "config.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
+#if CONFIG_DIAG
+#include "radio/radio_diag.h"
+#include "radio/radio_squelch.h"
+#endif
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
 #endif
@@ -586,6 +590,18 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 			}
 		}
 	}
+#endif
+#if CONFIG_ADAPTIVE_SQL
+	const char *adaptive_word = TR(TOP_CHIP_ADAPTIVE_SQL, "AS");
+	if (v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE && v->ch.mode == RADIO_MODE_FM &&
+	    !v->am && !v->bcast && !v->hotspot && !v->monitor &&
+	    !v->aprs_tx && v->scan == 0 && !s->scanning &&
+	    (v->state == RS_IDLE || v->state == RS_RX || v->state == RS_TX_DENIED)
+#if CONFIG_DUAL_WATCH
+	    && !s->dual.on
+#endif
+	    && strip_fits(f, lx, rx, adaptive_word))
+		lx = gfx_text(f, lx + f->w, ty, adaptive_word, sfg);
 #endif
 	if (!titled)
 		return L->strip_h;
@@ -1272,7 +1288,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		if (v->am) {
 			sb_init(&b, buf, sizeof buf);
 			sb_str(&b, "SQ");
-			sb_u32(&b, v->squelch, 1);
+			sb_u32(&b, radio_view_squelch_level(v), 1);
 			if (x + gfx_text_width(f, buf) <= w)
 				gfx_text(f, x, y, buf, ui_col.fg);
 		}
@@ -1338,7 +1354,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 	x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
 	sb_init(&b, buf, sizeof buf);
 	sb_str(&b, "SQ");
-	sb_u32(&b, v->squelch, 1);
+	sb_u32(&b, radio_view_squelch_level(v), 1);
 	if (x + gfx_text_width(f, buf) <= w)
 		gfx_text(f, x, y, buf, ui_col.fg);
 }
@@ -3770,9 +3786,18 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		sb_str(&b, ui_power_name(v->power, v->ch.tx_hz));
 		return true;
 	case QT_SQUELCH:
+#if CONFIG_ADAPTIVE_SQL
+		if (v->ch.mode == RADIO_MODE_FM && !v->am && !v->bcast) {
+			sb_str(&b, radio_view_adaptive_squelch_selected(v) ? TR(TOP_CHIP_ADAPTIVE_SQL, "AS") :
+				TR(TOP_CHIP_FIXED_SQL, "FS"));
+			sb_chr(&b, ' ');
+		}
+		if (radio_view_adaptive_squelch_selected(v) ? v->adaptive_squelch_temp : v->fixed_squelch_temp)
+#else
 		if (v->temp & RADIO_TEMP_SQUELCH)
+#endif
 			sb_str(&b, GLYPH_DOT);
-		sb_u32(&b, v->squelch, 1);
+		sb_u32(&b, radio_view_squelch_level(v), 1);
 		return true;
 	case QT_TONE: {
 		if (!CONFIG_SUBTONE)
@@ -4061,6 +4086,46 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 	gfx_text(f, 0, y, buf, ui_col.fg);
 	y += f->h;
 
+#if CONFIG_ADAPTIVE_SQL
+	sb_init(&b, buf, sizeof buf);
+	if (!radio_diag_fm_squelch(v)) {
+		sb_str(&b, TR(DIAG_SQL_UNAVAILABLE, "SQL unavailable"));
+	} else if (v->adaptive_sql == RADIO_ADAPTIVE_SQL_WAITING) {
+		sb_str(&b, TR(DIAG_SQL_WAITING, "SQL waiting"));
+	} else if (v->adaptive_sql == RADIO_ADAPTIVE_SQL_LEARNING) {
+		sb_str(&b, TR(DIAG_SQL_LEARNING, "SQL learning"));
+	} else if (v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE) {
+		sb_str(&b, TR(DIAG_SQL_ADAPTIVE, "SQL adaptive"));
+	} else {
+		sb_str(&b, TR(DIAG_SQL_LABEL, "SQL"));
+		sb_chr(&b, ' ');
+		sb_u32(&b, v->squelch, 1);
+		if (v->squelch == 0) {
+			sb_chr(&b, ' ');
+			sb_str(&b, TR(DIAG_SQL_ALWAYS_OPEN, "always open"));
+		} else {
+			sb_str(&b, " nz<");
+			sb_u32(&b, radio_squelch_open_below(v->squelch), 1);
+		}
+	}
+	gfx_text(f, 0, y, buf, ui_col.fg);
+	y += f->h;
+
+	if (radio_diag_fm_squelch(v) && v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE && v->adaptive_squelch != 0) {
+		sb_init(&b, buf, sizeof buf);
+		sb_str(&b, "R ");
+		if (v->adaptive_rssi_floor < 0)
+			sb_chr(&b, '-');
+		sb_u32(&b, v->adaptive_rssi_floor < 0 ? (uint32_t)-(int32_t)v->adaptive_rssi_floor :
+			(uint32_t)v->adaptive_rssi_floor, 1);
+		sb_str(&b, " N ");
+		sb_u32(&b, v->adaptive_noise_floor, 1);
+		sb_str(&b, " B ");
+		sb_u32(&b, v->adaptive_bucket, 1);
+		gfx_text(f, 0, y, buf, ui_col.fg);
+		y += f->h;
+	}
+#endif
 	diag_lines_per_page = 0;
 	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= gfx_height() - f->h; i++) {
 		diag_lines_per_page++;

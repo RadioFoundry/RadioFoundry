@@ -707,6 +707,31 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
 msgid "Talk target: DMR channels only"
 msgstr "Destino: solo canales DMR"
 
+#: core/ui/ui_app.c
+msgctxt "SQL_TOAST_ADAPTIVE_ON"
+msgid "Adaptive squelch on"
+msgstr "Squelch adaptativo activado"
+
+#: core/ui/ui_app.c
+msgctxt "SQL_TOAST_ADAPTIVE_OFF"
+msgid "Adaptive squelch off"
+msgstr "Squelch adaptativo desactivado"
+
+#: core/ui/ui_app.c
+msgctxt "SQL_WHY_RELEARN_UNAVAILABLE"
+msgid "SQL relearn unavailable"
+msgstr "Reaprendizaje de SQL no disponible"
+
+#: core/ui/ui_app.c
+msgctxt "SQL_TOAST_RELEARN_FAILED"
+msgid "SQL relearn failed: try again"
+msgstr "No se pudo reaprender SQL: inténtalo de nuevo"
+
+#: core/ui/ui_app.c
+msgctxt "SQL_TOAST_RELEARN_REQUESTED"
+msgid "SQL relearn requested"
+msgstr "Reaprendizaje de SQL solicitado"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
 msgid "Talkgroup name first"
@@ -3772,6 +3797,16 @@ msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "Nombre / número TG"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SQL_RELEARN"
+msgid "Relearn SQL"
+msgstr "Reaprender SQL"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SQL_ADAPTIVE_TOGGLE"
+msgid "Adaptive SQL toggle"
+msgstr "Alternar SQL adaptativo"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -3998,9 +4033,9 @@ msgid "TX timeout"
 msgstr "Tiempo límite TX"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_DEFAULT_SQUELCH"
-msgid "Default squelch"
-msgstr "Squelch predet."
+msgctxt "SET_LABEL_DEFAULT_FIXED_SQUELCH"
+msgid "Default fixed squelch"
+msgstr "Squelch fijo predet."
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DEFAULT_POWER"
@@ -4061,6 +4096,16 @@ msgstr "Recepción SFR"
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
 msgstr "ID CW SFR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_ADAPTIVE_SQUELCH"
+msgid "Adaptive squelch"
+msgstr "Squelch adaptativo"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_ADAPTIVE_SQUELCH_LEVEL"
+msgid "Default adaptive squelch"
+msgstr "Squelch adaptativo predet."
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
@@ -4816,6 +4861,11 @@ msgstr "ESC"
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
 msgstr "ROAM"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_ADAPTIVE_SQL"
+msgid "AS"
+msgstr "SA"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
@@ -5698,6 +5748,11 @@ msgid "{TX freq|TXFreq}"
 msgstr "{Frec TX|FrecTX}"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_FIXED_SQL"
+msgid "FS"
+msgstr "SF"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
 msgid "Tone TX"
 msgstr "Tono TX"
@@ -5746,6 +5801,36 @@ msgstr "0 Ajustes  Mant OK guardar"
 msgctxt "DIAG_VARIANT_MISMATCH"
 msgid "This firmware may be for another version of this radio"
 msgstr "Este firmware puede ser para otra versión de esta radio"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_UNAVAILABLE"
+msgid "SQL unavailable"
+msgstr "SQL no disponible"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_WAITING"
+msgid "SQL waiting"
+msgstr "SQL esperando"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_LEARNING"
+msgid "SQL learning"
+msgstr "SQL aprendiendo"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_ADAPTIVE"
+msgid "SQL adaptive"
+msgstr "SQL adaptativo"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_LABEL"
+msgid "SQL"
+msgstr "SQL"
+
+#: core/ui/ui_screens.c
+msgctxt "DIAG_SQL_ALWAYS_OPEN"
+msgid "always open"
+msgstr "siempre abierto"
 
 #: core/ui/ui_screens.c
 msgctxt "DIAG_HINT"

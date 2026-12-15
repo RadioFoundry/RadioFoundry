@@ -956,6 +956,70 @@ static void test_settings_pages(void)
 
 // The payload is settings_t as in RAM, and layout 1 is frozen: fields are only appended (settings-store.md 3). A
 // field that moved would make every stored record load into the wrong fields
+static void test_adaptive_sql_legacy_records(void)
+{
+	for (unsigned value = 0; value <= 1; value++) {
+		settings_t old, s;
+		settings_defaults(&old);
+		old.squelch = 4;
+		old.sig_fm[2] = 7;
+		old.bt_off = (uint8_t)value;
+		old.adaptive_sql = 0;
+		old.aes_mi_res = 0x12345678u;
+		sim_flash_create(FLASH_SIZE, &map);
+		// The same bytes can be either an old fork's adaptive setting or upstream's Bluetooth setting.
+		put_record(&map, 1, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
+			   sizeof(old) - SETTINGS_PAGE_BYTES, (uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
+		put_record(&map, 1, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
+		boot();
+		settings_read(&s);
+		CHECK(s.bt_off == value && s.adaptive_sql == 0 && s.squelch == 4);
+		CHECK(s.sig_fm[2] == 7 && s.aes_mi_res == 0x12345678u);
+		settings_begin()->adaptive_sql = 1;
+		settings_end(1);
+		CHECK(settings_flush());
+		boot();
+		settings_read(&s);
+		CHECK(s.bt_off == value && s.adaptive_sql == 1 && s.squelch == 4);
+		CHECK(s.sig_fm[2] == 7 && s.aes_mi_res == 0x12345678u);
+	}
+
+	settings_t old, s;
+	settings_defaults(&old);
+	old.squelch = 6;
+	sim_flash_create(FLASH_SIZE, &map);
+	put_record(&map, 1, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
+		   406u - SETTINGS_PAGE_BYTES, (uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
+	put_record(&map, 1, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 6 && s.bt_off == 0 && s.adaptive_sql == 0);
+}
+
+static void test_adaptive_squelch_migration(void)
+{
+	for (unsigned level = 0; level <= 10; level++) {
+		settings_t old, s;
+		settings_defaults(&old);
+		old.squelch = level == 10 ? SETTINGS_UNSET8 : (uint8_t)level;
+		old.aes_mi_res = 0x12345678u;
+		sim_flash_create(FLASH_SIZE, &map);
+		put_record(&map, 1, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
+			   412u - SETTINGS_PAGE_BYTES, (uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
+		put_record(&map, 1, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
+		boot();
+		settings_read(&s);
+		CHECK(s.adaptive_squelch == (level == 10 ? 6 : level + 1));
+		CHECK(s.aes_mi_res == 0x12345678u);
+		settings_begin()->squelch = 9;
+		settings_end(1);
+		CHECK(settings_flush());
+		boot();
+		settings_read(&s);
+		CHECK(s.squelch == 9 && s.adaptive_squelch == (level == 10 ? 6 : level + 1));
+	}
+}
+
 static void test_settings_layout(void)
 {
 	static const struct { size_t got, want; } offs[] = {
@@ -1036,8 +1100,10 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, bt_off), 406 },
 		{ offsetof(settings_t, reserved11), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
+		{ offsetof(settings_t, adaptive_sql), 412 },
+		{ offsetof(settings_t, adaptive_squelch), 413 },
 	};
-	CHECK(sizeof(settings_t) == 412);
+	CHECK(sizeof(settings_t) == 416);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1368,6 +1434,8 @@ int main(void)
 	test_hold_claim();
 	test_native_and_jobs();
 	test_settings_layout();
+	test_adaptive_sql_legacy_records();
+	test_adaptive_squelch_migration();
 	test_crash_bits();
 	test_read_field();
 	test_sound_flags();

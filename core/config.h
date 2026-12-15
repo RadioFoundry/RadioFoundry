@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // Feature switches (config/features.mk sets them for firmware builds; everything defaults on here, e.g. for host
 // tests). Always defined to 0 or 1: test with #if CONFIG_X, never #ifdef. See docs/build-config.md.
 #ifndef RFOUNDRY_CONFIG_H
@@ -7,6 +8,9 @@
 
 #ifndef CONFIG_FM
 #define CONFIG_FM			1
+#endif
+#ifndef CONFIG_ADAPTIVE_SQL
+#define CONFIG_ADAPTIVE_SQL		CONFIG_FM
 #endif
 #ifndef CONFIG_SUBTONE
 #define CONFIG_SUBTONE			1
@@ -483,6 +487,9 @@
 
 #if CONFIG_SUBTONE && !CONFIG_FM
 #error "CONFIG_SUBTONE needs CONFIG_FM"
+#endif
+#if CONFIG_ADAPTIVE_SQL && !CONFIG_FM
+#error "CONFIG_ADAPTIVE_SQL needs CONFIG_FM"
 #endif
 #if (CONFIG_DMR_PRIVACY || CONFIG_DMR_TALKER_ALIAS || CONFIG_DMR_GPS || CONFIG_DMR_DATA_CORE || CONFIG_DMR_ROAMING || CONFIG_DMR_TRUNK || CONFIG_SFR || \
      CONFIG_HOTSPOT || CONFIG_DMR_UDP_COMPRESS || CONFIG_ZONE_SHARE) && !CONFIG_DMR
