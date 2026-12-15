@@ -18,6 +18,18 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// A board's receive rate, checked against the build's AFSK_RATE_MAX (Makefile; a board.mk may raise it), which sizes
+// the demodulator: a faster rate fails the build here, not the receiver's start on the radio
+#ifdef AFSK_RATE_MAX
+#define HAL_AFSK_RX_RATE(hz)                                                                                           \
+	((hz) + 0u * sizeof(struct {                                                                                   \
+		_Static_assert((hz) <= AFSK_RATE_MAX, "receive rate over AFSK_RATE_MAX: set AFSK_RATE_MAX in board.mk"); \
+		char c;                                                                                                \
+	}))
+#else
+#define HAL_AFSK_RX_RATE(hz) (hz)
+#endif
+
 typedef struct {
 	// Transmit (NULL tx_start, tx_busy and tx_stop when the board can only receive)
 	// Start sending nbits symbols of tones at baud, mark_hz for a 1 and space_hz for a 0. level 0-100 sets the
@@ -29,13 +41,21 @@ typedef struct {
 	bool (*tx_busy)(void);
 	// Stop (early or after the end) and give the transmitter its microphone back; the core unkeys after this
 	void (*tx_stop)(void);
+	// Optional: false when the radio can't send AFSK now (a part fitted without the tone path), checked before the
+	// core keys up, so a refusal never leaves a bare carrier. NULL: always ready
+	bool (*tx_ready)(void);
 
-	// Optional receive path (NULL / 0 when there is none)
+	// Optional receive path (NULL / 0 when there is none). Set the rate with HAL_AFSK_RX_RATE()
 	uint32_t rx_rate_hz;
 	bool (*rx_start)(void);
 	// Up to max samples received since the last call; 0 when none
 	uint16_t (*rx_read)(int16_t *buf, uint16_t max);
 	void (*rx_stop)(void);
+	// Optional: blocks of audio taken since start-up, and blocks lost because the core read too late (NULL: not counted)
+	void (*rx_stats)(uint32_t *blocks, uint32_t *lost);
+	// The receive audio doesn't follow the squelch (the board holds it open while the path runs): the squelch needs no
+	// APRS hold (RADIO_SQL_CLOSE_POLLS_APRS) and closes as on any channel
+	bool rx_ungated;
 } hal_afsk_t;
 
 #endif

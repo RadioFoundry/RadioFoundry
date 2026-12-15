@@ -8,7 +8,7 @@
 
 static int failures;
 
-// The core's line for a level (radio_sm.c radio_sm_squelch_open_below), from its constants
+// The core's line for a level (radio_sm.c radio_squelch_open_below), from its constants
 static uint8_t open_below(uint8_t level)
 {
 	return (uint8_t)(RADIO_SQL_OPEN_L1 - (level - 1) * RADIO_SQL_DB_PER_STEP);

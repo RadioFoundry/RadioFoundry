@@ -22,7 +22,7 @@ def _tone_args(text):
 @pytest.mark.feature("vfo")
 def test_copy_to_vfo(radio):
     feats = radio.features()
-    if "VFO_FM" not in feats:
+    if not {"VFO", "FM"} <= feats:
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -62,7 +62,7 @@ def test_copy_to_vfo(radio):
             if radio.core().get("vfo") != "1":
                 L.vfo(True)
                 radio.wait_for(lambda v: v.get("vfo") == "1", what="the VFO")
-            if "VFO_DMR" in feats and before["mode"] == "dmr":
+            if {"VFO", "DMR"} <= feats and before["mode"] == "dmr":
                 L.dmr_fields(mode="dmr")
             L.bandwidth(before["ch.bw"] == "25k")
             for which, key in ((2, "ch.rx_tone"), (1, "ch.tx_tone")):

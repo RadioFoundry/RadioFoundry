@@ -80,6 +80,10 @@ static void test_mi(void)
 	dmrAesIv(0xCD6554E0, 2, iv);
 	hex("899C283D2190A62282D6E6E1170A8391", ivw, 16);
 	CHECK(memcmp(iv, ivw, 16) == 0, "IV of superframe 2");
+	// A second black-box decoder trace: the PI header's 32-bit MI expanded to the AES-256 IV.
+	dmrAesIv(0x185BEE71, 0, iv);
+	hex("185BEE71F2583A20C39B97538A68A1F8", ivw, 16);
+	CHECK(memcmp(iv, ivw, 16) == 0, "short ALG sender's IV");
 }
 
 // A captured AES-256 test call of our own (key ID 1, a throwaway test key we set, MI CD6554E0), the talker silent: 28
@@ -154,6 +158,18 @@ static void test_capture(void)
 
 		hex(BCAP1[n], v, 27);
 		CHECK(dmrAesCallHook(v, &pos, false, &st), "hook");
+		// Some senders put the short ALG value in the PI header. It must select the same provisioned AES key
+		// and produce the captured plaintext, without accepting arbitrary algorithms or another key ID.
+		uint8_t short_alg[27];
+		hex(BCAP1[n], short_alg, 27);
+		pos.alg = 0x05;
+		CHECK(dmrAesCallHook(short_alg, &pos, false, &st), "short ALG RX hook");
+		CHECK(memcmp(v, short_alg, sizeof v) == 0, "short ALG plaintext burst %u", n);
+		pos.key_id = 2;
+		CHECK(!dmrAesCallHook(short_alg, &pos, false, &st), "short ALG wrong key ID");
+		pos.key_id = 1;
+		pos.alg = 0x45;
+		CHECK(!dmrAesCallHook(short_alg, &pos, false, &st), "unrecognized ALG is not an alias");
 		for (int f = 0; f < 3; f++) {
 			uint64_t b = frame_bits(&v[f * 9]);
 
@@ -215,6 +231,10 @@ static void test_roundtrip(void)
 	dmrAesStateInit(&st);
 	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
 	tx_over(&st, 0x12345678);
+	uint8_t untouched[27] = { 0 }, wrong_alg[27] = { 0 };
+	struct dmr_crypt_pos short_tx = { .alg = 0x05, .key_id = 1, .mi = 0x12345678 };
+	CHECK(!dmrAesCallHook(wrong_alg, &short_tx, true, &st), "short ALG is RX only");
+	CHECK(memcmp(wrong_alg, untouched, sizeof wrong_alg) == 0, "unsupported TX leaves voice intact");
 	for (uint8_t i = 0; i < 6; i++) {
 		uint8_t clear[27], v[27];
 		struct dmr_crypt_pos pos = { .alg = DMR_AES_ALG_AES256, .key_id = 1, .mi = 0x12345678, .superframe = 3,
@@ -237,6 +257,61 @@ static void test_roundtrip(void)
 			CHECK(((v[j] ^ clear[j]) & mask) == 0, "round trip burst %u byte %d", i, j);
 		}
 	}
+}
+
+// Flip code word bit n (0-23 C0, 24-46 C1) of frame f of a burst, on air
+static void flip_seq(uint8_t v[27], int f, uint8_t n)
+{
+	uint8_t a = ambeAirBitOfSeq(n);
+
+	v[f * 9 + (a >> 3)] ^= (uint8_t)(0x80u >> (a & 7));
+}
+
+// RX decrypt keeps what the channel did: a corrected frame reaches the voice layer with its bit errors (counted there,
+// same voice), and a frame whose C0 failed stays as received, so it is counted bad and concealed, never re-encoded as
+// a good frame of wrong voice
+static void test_rx_errors(void)
+{
+	dmrAesState_t st;
+	uint8_t key[32];
+	uint8_t clear[27], v[27], rx[27];
+	uint8_t want[3][AMBE_PARAM_BITS];
+	struct dmr_crypt_pos pos = { .alg = DMR_AES_ALG_AES256, .key_id = 1, .mi = 0x12345678, .superframe = 1,
+				     .voice_index = 2 };
+
+	hex(KEY_A, key, 32);
+	dmrAesStateInit(&st);
+	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
+	tx_over(&st, 0x12345678);
+	for (int f = 0; f < 3; f++) {
+		for (int k = 0; k < AMBE_PARAM_BITS; k++)
+			want[f][k] = (uint8_t)(((k * 5 + f * 11) >> 1) & 1);
+		ambeFecEncode(want[f], &clear[f * 9]);
+	}
+	memcpy(v, clear, 27);
+	dmrAesCallHook(v, &pos, true, &st);
+	memcpy(rx, v, 27);
+	flip_seq(rx, 0, 3);	// frame 0: two C0 errors and one C1
+	flip_seq(rx, 0, 17);
+	flip_seq(rx, 0, 30);
+	flip_seq(rx, 1, 1);	// frame 1: four C0 errors, uncorrectable
+	flip_seq(rx, 1, 5);
+	flip_seq(rx, 1, 9);
+	flip_seq(rx, 1, 13);
+	memcpy(v, rx, 27);
+	dmrAesCallHook(v, &pos, false, &st);
+
+	uint8_t bits[AMBE_PARAM_BITS];
+	ambe_fec_result_t r;
+
+	ambeFecDecode(&v[0], bits, &r);
+	CHECK(!r.c0_failed && r.errors == 3, "corrected frame: 3 errors counted after decrypt (got %u)", r.errors);
+	CHECK(memcmp(bits, want[0], 45) == 0, "corrected frame: the clear voice");	// 4 bits carry the MI
+	CHECK(memcmp(&v[9], &rx[9], 9) == 0, "failed frame: left as received");
+	ambeFecDecode(&v[9], bits, &r);
+	CHECK(r.c0_failed, "failed frame: still fails downstream");
+	ambeFecDecode(&v[18], bits, &r);
+	CHECK(!r.c0_failed && r.errors == 0 && memcmp(bits, want[2], 45) == 0, "clean frame: clean clear voice");
 }
 
 // Twelve signaling bits per burst from two SDR recordings and superframe 1 of BCAP1.
@@ -604,6 +679,7 @@ int main(void)
 	test_mi();
 	test_capture();
 	test_roundtrip();
+	test_rx_errors();
 	test_tx_matches_capture();
 	test_tx_late_entry();
 	test_tx_key();
