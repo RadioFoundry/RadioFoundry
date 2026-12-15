@@ -60,7 +60,7 @@ TASK LIST (15 work packages)
     Exit: T0/T2 checklist for all retained stock features passes.
     Next step: fold remaining board checks into Drop 1 regression list.
 
-02. Repository baseline, commits, CI and docs               [ 70% ]
+02. Repository baseline, commits, CI and docs               [ 80% ]
     Depends: 01, 03
     Scope: commit all WIP on radio/rt4d-port, keep fork snapshot coherent,
     update README/config comments, CI build coverage, patch dependency docs.
@@ -69,10 +69,15 @@ TASK LIST (15 work packages)
     tests/host/Makefile) committed and pushed as 7508a7160; timing patch as
     142ed711c; host AES tests pass; make BOARD=rt4d builds 197,184 B flash /
     43,928 B RAM.
-    Remaining: tag Drop 1 build, publish tester checklist/recovery notes,
+    Added model-derived HF6853 0x68 contract mock (`boards/rt4d/mock/`),
+    doc (`docs/spec/rt4d-hf6853-mock.md`) and CI target `rt4dHf6853MockTest`
+    (responses 0x25/0x1A/ACK, RSSI/monitor, 0x52/53/54 voice, keys, SMS,
+    GPS, RF regs, 0xBE/probe frames; byte-stream fragmentation and pty).
+    Remaining: tag test drops, publish tester checklist/recovery notes,
     confirm CI/clean-tree build, keep hashes current.
-    Exit: clean branch, reproducible build, CI green, public test tag.
-    Next step: prepare Drop 1 tag + tester checklist (bench flash pending).
+    Exit: clean branch, reproducible build, CI green, public test tags.
+    Next step: prepare Drop 1b test note/checklist with new hashes and mock
+    contract vectors; bench flash pending.
 
 03. HF6853 RX symbol stream + timing/phase closure         [ 95% ]
     Depends: none

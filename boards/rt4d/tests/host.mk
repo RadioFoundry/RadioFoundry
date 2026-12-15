@@ -60,3 +60,14 @@ rt4dVfoDetectTest: $(HERE)vfoDetectTest.c $(HERE)../vfo_detect.c $(HERE)../vfo_d
 
 run-boards:: rt4dVfoDetectTest
 	./rt4dVfoDetectTest
+
+# HF6853 0x68 contract mock (Python model-derived responses over byte stream/pty/stdio).
+# Expand HERE now: a later board's host.mk fragment redefines HERE before recipes run.
+RT4D_MOCK_DIR := $(HERE)../mock
+TESTS   += rt4dHf6853MockTest
+rt4dHf6853MockTest: $(RT4D_MOCK_DIR)/test_hf6853_mock.py $(RT4D_MOCK_DIR)/hf6853_mock.py \
+		   $(RT4D_MOCK_DIR)/hf6853_frame.py $(RT4D_MOCK_DIR)/rt4d_v52.py $(RT4D_MOCK_DIR)/hf6853_demod_tap.py
+	@true
+
+run-boards:: rt4dHf6853MockTest
+	python3 $(RT4D_MOCK_DIR)/test_hf6853_mock.py
