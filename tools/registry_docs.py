@@ -320,6 +320,8 @@ def feature_defaults(root, boards):
         out.append("| `%s` | %s |" % (s, " | ".join(marks)))
     # not a switch: what the board measures (hal/board.h board_volts), for the battery or supply features
     out.append("| Voltage reading (board, no switch) | %s |" % " | ".join(VOLTS_WORD[b.volts] for b in bs))
+    # not a switch either: a hal_power_t .charging hook (hal/hal_power.h), the battery icon's charging bolt
+    out.append("| Charging indicator (board, no switch) | %s |" % " | ".join("Yes" if b.charging else "No" for b in bs))
     # not a switch either: board.toml [hardware] clock, the real-time clock (no driver uses it yet)
     out.append("| Clock kept through power-off (board, no switch) | %s |"
                % " | ".join(CLOCK_WORD[b.data["hardware"]["clock"]["rtc"]] for b in bs))

@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# The AT-D168UV's registry entry (tools/boards.py, docs/dev/adding-a-radio.md). Build facts stay in board.mk and
+# config.mk, the memory layout in boards/d168uv/memory.ld.
+
+id = "d168uv"
+name = "AnyTone AT-D168UV"
+maker = "AnyTone"
+model = "AT-D168UV"
+also = ["Radioddity GD-168", "Radtel RT-7D"]
+kind = "handheld"
+order = 13
+# the sixth character of the APRS tocall, APRDFY (docs/spec/aprs.md 4.2): one per radio, never reused
+aprs_tocall = "Y"
+
+[hardware]
+cpu = "AT32F403A"
+bands = "136-174 / 400-480 MHz"
+power = "up to 5 W"
+display = "1.77\" color, 128 × 160"
+gallery = "160x128"
+clock = { rtc = "unknown", note = "the AT32F403A RTC; whether a crystal and a backup supply are fitted is not known" }
+
+[status]
+level = "bring-up"
+summary = """\
+Bring-up: the screen, keys, knob, LEDs, USB debug link and settings storage run on the radio. FM, DMR voice and \
+data (simplex, through a repeater and on a Tier III site), P25 (conventional and trunked), NXDN, YSF, APRS and the \
+hotspot are checked against the SDR bench. Microphone audio and repeater timeslot changes are still open."""
+release = "testing"
+
+# The radio's bootloader (the first 16 KB of flash) is never written; the image goes to 0x08004000 through the factory
+# update mode
+[flash]
+family = "anytone-update"
+keep_codec = false
+stock_versions = ["1.07"]
+backup = { stock = "none", rfoundry = "none", spi_size = 0 }
+
+[[flash.protect]]
+mem = "progmem"
+start = 0x0
+end = 0x4000
+what = "the radio's bootloader and its update mode"
+
+# The GD32F30x stub's board record (stub/f4stub.py, stub-gd32f30x.md 5), which runs on the AT32F403A too: its board id
+# (HELLO echoes it) and whether it has run on a radio. The record's other field, the bootloader's end, is APP_BASE
+[flash.stub]
+id = 9
+tested = true
+# The SPI NAND the stub reads as its external memory (pins from pins.h): 2 Gbit, separate data lines
+spi_nand = { mb = 256, dual = false }
+
+# The model name the manufacturer's update files name; what the update mode answers is to be checked on the radio
+[flash.anytone]
+models = { STD = ["D168UV"] }
+
+[flash.bootloader]
+hold = ["pf1", "pf2"]
+steps = [
+	"Turn the radio off.",
+	"Hold PF1 and PF2 and turn the radio on.",
+	"Release the keys when the LED blinks red.",
+	"Connect the USB cable.",
+]
+
+[features]
+hand_mic = { state = "n/a", reason = "no keypad hand microphone port: the accessory jack takes a speaker microphone" }
+
+# How the site draws the radio
+[frame]
+shape = "handheld"
+body = "#1d1e21"
+accent = "#e0383a"
+lens = [20, 20]

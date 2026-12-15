@@ -1,0 +1,119 @@
+{
+ "board": "d168uv",
+ "commit": "965ec94f7ee28ae7469f9074535100af5a345a01",
+ "date": "2026-12-21T10:01:47Z",
+ "dirty": false,
+ "features": [
+  "p25_trunk",
+  "p25_phase2"
+ ],
+ "firmware": {
+  "board": "AT-D168UV",
+  "codec": "sct3288-V3.01.01A5",
+  "display": "128x160x4",
+  "features": "P25,P25_TRUNK,NXDN,YSF,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,HOTSPOT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "85696390",
+  "proto": "1",
+  "view": "9"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "codeplug_write",
+  "delete_message",
+  "radio",
+  "reboot",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-codeplug-write": true,
+  "allow-reboot": true,
+  "allow-rf": true,
+  "dmr-cc": 2,
+  "dmr-freq": 461.4625,
+  "dmr-tg": 201,
+  "fm-mhz": 461.4625
+ },
+ "sources": {
+  "p25_phase2": {
+   "core/p25/p25p2.h": "5688239a9a0dc255040571f0b903241ca59d3bb0",
+   "core/p25/p25p2_burst.c": "7e674283899d0f8069cad0c134a1a43203c6aa8f",
+   "core/p25/p25p2_mac.c": "af95dc2947bf6d213e34a60142652dd9d2eba58f",
+   "core/p25/p25p2_rx.c": "db638561109e86315d3e1611cfc9696058f5021d",
+   "core/p25/p25p2_rx.h": "02421b2aa1e4fead820ca8917b55bab1d1039f05",
+   "core/p25/p25p2_scramble.c": "2ac7f0bb9f52344bc587b38d10a112c756555bc2",
+   "docs/spec/p25-phase2.md": "c0f720b213bd83fafc86bb855f5c6c0492033180"
+  },
+  "p25_trunk": {
+   "core/p25/p25_follow.c": "ac4bbcd30dd3e214ac7cb5814b23edc4a3c56909",
+   "core/p25/p25_tsbk.c": "f88e7b2833c6566b961cf8096b5fbe24f6f4e7b9",
+   "core/radio/radio_p25.c": "eacc694637e8384dc5e3771028b098d230823e7d",
+   "docs/spec/p25-trunking.md": "b1727a00cf22ce1795f86f5714c2afb20698e5ee"
+  }
+ },
+ "tests": [
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_follow",
+   "optional": [
+    "p25_trunk"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs --p25-trunk-channel (or $RFOUNDRY_HIL_P25_TRUNK_CHANNEL, or p25_trunk_channel in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "p25_phase2",
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_phase_mix",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_rx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_wacn_bee00[sysid_00a]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_wacn_bee00[wacn_beeff]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}

@@ -1,0 +1,143 @@
+{
+ "board": "d168uv",
+ "commit": "779d527dc3d90975726c250f46657a0d81427d9d",
+ "date": "2026-12-09T06:38:14Z",
+ "dirty": false,
+ "features": [
+  "p25"
+ ],
+ "firmware": {
+  "board": "AT-D168UV",
+  "codec": "sct3288-V3.01.01A5",
+  "display": "128x160x4",
+  "features": "P25,P25_TRUNK,FM,SUBTONE,DMR,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_TRUNK,DMR_TRUNK_TX,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,VFO_DMR,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,VOX,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "779d527d",
+  "proto": "1",
+  "view": "6"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "codeplug_write",
+  "radio",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-codeplug-write": true,
+  "allow-rf": true,
+  "allow-service-stop": true
+ },
+ "sources": {
+  "p25": {
+   "core/air": "f90d0c2870a73f347960769cab827ebd19456d56",
+   "core/fec": "3edbfd052c1e8ad0af90ee2fbec8af388121c17d",
+   "core/mbe": "778f1cb69d119702f170e4da3b190ba4054020c8",
+   "core/p25": "5b70f6ab74dc6533199014e0e7621ef90aad2499",
+   "core/radio/radio_p25.c": "77d314b96df5b3d701fc232907daa3fdb047f5c3",
+   "core/radio/radio_p25.h": "bf0287fe7a4294555230af5f08d678d7ecda757b",
+   "docs/spec/p25.md": "918a145dc0e9ed9b41dd68bb92bead8757b749de",
+   "hal/hal_air.h": "963d5fcfd5f9f1d070832670595a0d3a44cf4c66",
+   "hal/hal_baseband.h": "76421f6c270bbf0cde3ec0f86d1ca89b3ee72f36"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_channel_switch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_from_bench",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_speech",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_scan_from_bench[dual]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_scan_from_bench[zone]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_stored_channel",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_stored_channel_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_tx_off_air",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_p25.py::test_p25_tx_refused_no_codec",
+   "optional": [
+    "p25"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built with the P25 voice codec: PTT transmits (test_p25_tx_off_air)",
+   "required": false,
+   "skip_kind": "not_built"
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}

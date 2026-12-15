@@ -1,0 +1,4973 @@
+{
+ "board": "d168uv",
+ "commit": "6598a491e6e3e3ad8b7d39239eb11694dcf04ca4",
+ "date": "2026-12-14T22:19:09Z",
+ "dirty": false,
+ "features": [
+  "fm",
+  "ref_trim",
+  "subtone",
+  "fm_tx_tones",
+  "tone_burst_key",
+  "dtmf",
+  "battery_save",
+  "bcast_fm",
+  "rx_ext",
+  "p25",
+  "p25_trunk",
+  "p25_phase2",
+  "dmr_voice",
+  "dmr_talker_alias",
+  "dmr_gps",
+  "dmr_emergency",
+  "dmr_roaming",
+  "dmr_trunk",
+  "dmr_trunk_tx",
+  "dmr_signaling",
+  "vfo",
+  "vfo_fm",
+  "vfo_dmr",
+  "channel_list",
+  "channel_edit",
+  "zone_edit",
+  "talkaround",
+  "scan",
+  "dual_watch",
+  "beep",
+  "gps",
+  "satellite_tle",
+  "gps_icon",
+  "position",
+  "dmr_data_rx",
+  "dmr_sms",
+  "dmr_tms",
+  "dmr_lrrp",
+  "dmr_udp_compress",
+  "dmr_confirmed",
+  "aprs",
+  "aprs_afsk",
+  "aprs_dmr",
+  "aprs_rx",
+  "aprs_mute",
+  "aprs_igate",
+  "debuglink",
+  "task_stacks",
+  "debug_mem",
+  "cps_openfw",
+  "crash_log",
+  "watchdog",
+  "support_info",
+  "usb_network",
+  "usb_serial_request",
+  "dmr_ip_gateway",
+  "dmr_tx_spacing",
+  "zone_share",
+  "dmr_control_station",
+  "net_tcp",
+  "net_kiss",
+  "net_http",
+  "net_webctl",
+  "net_rigctl",
+  "net_aprsis",
+  "mdns",
+  "tftp",
+  "dmr_iddb",
+  "iddb_compact",
+  "snmp",
+  "ui_navigation",
+  "key_lock",
+  "channel_knob",
+  "ui_settings",
+  "diag",
+  "ui_color",
+  "radio_controls",
+  "settings_store",
+  "codeplug_foreign",
+  "codec_check"
+ ],
+ "firmware": {
+  "board": "AT-D168UV",
+  "codec": "sct3288-V3.01.01A5",
+  "display": "128x160x4",
+  "features": "P25,P25_TRUNK,FM,SUBTONE,DMR,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_TRUNK,DMR_TRUNK_TX,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,VFO_DMR,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "6598a491",
+  "proto": "1",
+  "view": "7"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "delete_message",
+  "radio"
+ ],
+ "kind": "run",
+ "options": {},
+ "sources": {
+  "aprs": {
+   "core/aprs": "31bf54c9de73e732b2489772618d1648b02f7133",
+   "docs/spec/aprs.md": "ccf348ece0102d746cf8134db194b8886dab607c"
+  },
+  "aprs_afsk": {
+   "core/aprs/aprs.c": "3636393f64f8813d08b028841d61cee123d1acde",
+   "core/aprs/aprs.h": "78aa752447c9f3b3e423d80cc53d82a1a438bb46",
+   "core/aprs/aprs_ax25.c": "422080a5ddf849c3c3295880df37525ba7b73eff",
+   "core/aprs/aprs_host.c": "35b828f7b39983adfe45fa31e6dbf4252d12a897",
+   "core/aprs/aprs_int.h": "b7d05a8c797c07e014e396fa6a6b1733b26f9f19",
+   "core/codeplug/codeplug.c": "db4540c9645f9b5d4efa520c985bc48dddb7de58",
+   "core/codeplug/codeplug.h": "3f90603b34c5c92ee7e6fed3ca501d24b66ebda9",
+   "core/debuglink/debuglink_aprs.c": "2b0bff7ff0c494a2c1644c9d4481845090a13e00",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/ui/ui_aprs.c": "25aaa47f8ecb9a38e7da3e75b153f6fbca4d8a39",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "docs/spec/aprs.md": "ccf348ece0102d746cf8134db194b8886dab607c",
+   "platform/hrc7000/hrc_afsk.c": "ebb11b34cda45a9ec4b7deb022f3b44ec967e89a",
+   "platform/hrc7000/hrc_afsk.h": "31878045aa5692991cce7a43ac6861655a7b2f20"
+  },
+  "aprs_dmr": {
+   "core/aprs/aprs.c": "3636393f64f8813d08b028841d61cee123d1acde",
+   "core/aprs/aprs.h": "78aa752447c9f3b3e423d80cc53d82a1a438bb46",
+   "core/aprs/aprs_dmr.c": "15465b56add088cd328b1784e98d5f2cff12108c",
+   "core/aprs/aprs_dmr.h": "b9d2b2148ecb9f07fb4f87735c0e42fdfdbc7918",
+   "core/debuglink/debuglink_aprs.c": "2b0bff7ff0c494a2c1644c9d4481845090a13e00",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/ui/ui_aprs.c": "25aaa47f8ecb9a38e7da3e75b153f6fbca4d8a39",
+   "docs/spec/aprs.md": "ccf348ece0102d746cf8134db194b8886dab607c"
+  },
+  "aprs_igate": {
+   "core/aprs/aprs_ax25.c": "422080a5ddf849c3c3295880df37525ba7b73eff",
+   "core/debuglink/debuglink_aprs.c": "2b0bff7ff0c494a2c1644c9d4481845090a13e00",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "docs/spec/aprs.md": "ccf348ece0102d746cf8134db194b8886dab607c"
+  },
+  "aprs_mute": {
+   "docs/spec/aprs.md": "ccf348ece0102d746cf8134db194b8886dab607c"
+  },
+  "aprs_rx": {
+   "core/aprs/aprs.c": "3636393f64f8813d08b028841d61cee123d1acde",
+   "core/aprs/aprs.h": "78aa752447c9f3b3e423d80cc53d82a1a438bb46",
+   "core/aprs/aprs_ax25.c": "422080a5ddf849c3c3295880df37525ba7b73eff",
+   "core/aprs/aprs_int.h": "b7d05a8c797c07e014e396fa6a6b1733b26f9f19",
+   "core/debuglink/debuglink_aprs.c": "2b0bff7ff0c494a2c1644c9d4481845090a13e00",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/radio/spk_aux.h": "67830c688db488b831e7bd60dd3d8432dfbc51d6",
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_aprs.c": "25aaa47f8ecb9a38e7da3e75b153f6fbca4d8a39",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "core/ui/ui_svc.h": "327b0928a9d8ab33c76bf40710653dd10a4b45df",
+   "core/ui/ui_svc_aprs.c": "1754a28145a1249c5fb02621800acf6393a93340",
+   "core/ui/ui_svc_data.c": "35c92b83ab474ec639c49c9dbec5fca193f6f07f",
+   "core/ui/ui_svc_stub.c": "29034bbe988501da5321592367ea72773e995928",
+   "core/usbaudio/audio_mux.c": "d413ca3d494f265ce3848be22f17d493d71193f5",
+   "core/usbaudio/audio_mux.h": "f45b3eedeb01579d9aa0784cca0f5810b04f4d6d",
+   "docs/spec/aprs.md": "ccf348ece0102d746cf8134db194b8886dab607c",
+   "platform/hrc7000/fm_rx_audio.c": "163b1543cdf73f2bf861e99c675d085472515d9b",
+   "platform/hrc7000/fm_rx_audio.h": "168b42262f30dbc81af9403da21e7c4c7e94f225",
+   "platform/hrc7000/hrc_afsk.c": "ebb11b34cda45a9ec4b7deb022f3b44ec967e89a",
+   "platform/hrc7000/hrc_afsk.h": "31878045aa5692991cce7a43ac6861655a7b2f20"
+  },
+  "battery_save": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26"
+  },
+  "bcast_fm": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_bands.h": "ace4ff62592490714935d3c6bbfa5413f219fe7f",
+   "core/radio/radio_bcast.c": "878ddeb69896b8ad7f8b5150ac03d0fb0f2bd6a8",
+   "core/radio/radio_bcast.h": "97eb89e9fd9c75486918bcf96b21178f7cdc794e",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc.h": "327b0928a9d8ab33c76bf40710653dd10a4b45df",
+   "core/ui/ui_svc_radio.c": "e8b4f7f7a393292da094579916de297bb3ba3457",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/airband-and-broadcast.md": "75464c9dbfc8f68eae6aa6343cf4cf8d3d147078",
+   "platform/hrc7000/bcast_hrc.c": "8f633696af6d2346fd241d5f4caf6dbbe9c7f952"
+  },
+  "beep": {
+   "core/debuglink/debuglink.c": "5de524e74a0f92ca36fbd8518178d08ceb1fc3b1",
+   "core/debuglink/debuglink_view_radio.c": "bffaa0c248279aa7353c604a1aba2f70a23c6e4e",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/beep.c": "caa120549114793cf25fdb334d4507ee8dc61ec0",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_keys.h": "924810c44e017b921614d522951d174bb4c0d4df",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/radio/radio_task.c": "074492d20a721c4911a7a4cb5666b53b65aa97da",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc_radio.c": "e8b4f7f7a393292da094579916de297bb3ba3457",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26",
+   "platform/stm32f4/hrc/i2s_pcm.c": "47cb52d28ac68a9839036e06027f02e86d8b76df",
+   "platform/stm32f4/hrc/i2s_pcm.h": "ff340ec381903124f5e2e1b57989961ae5b13c14"
+  },
+  "channel_edit": {
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "channel_knob": {
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17",
+   "drivers/input/quadrature": "b41be3eb619bd76b9f2a374a862096568ec9574a"
+  },
+  "channel_list": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "codec_check": {
+   "docs/spec/codec-placement.md": "5ff5a9161c5d00a983a0896c7435db3dc1972cd6",
+   "tools/rfoundry/rfoundry": "5fef3b2fd27c4566f2fce3e30a23bc3d141de4e6"
+  },
+  "codeplug_foreign": {
+   "core/codeplug/codeplug.c": "db4540c9645f9b5d4efa520c985bc48dddb7de58",
+   "docs/spec/codeplug-native.md": "1a8dd2e566f9ba7ea6e75cfd4fc3b9d089b01920"
+  },
+  "cps_openfw": {
+   "core/cps": "5779f43c63dea5d1234264455186e125d04b9c79",
+   "docs/spec/cps-protocol.md": "23bf30e0636032d3576e1582eeb01c2d3f0ac720"
+  },
+  "crash_log": {
+   "core/crash": "2524f273af0bb18a813578cd63e3b62408136e52",
+   "core/debuglink/dl_fmt.c": "aaf91e4c8b4bfc4846080dcc44d2bdfd3315d3e3",
+   "docs/spec/crash-log.md": "41f1eb19b313ed3ebe442d3b877da5df46f6f572"
+  },
+  "debug_mem": {
+   "core/debuglink/debuglink_chipreg.c": "f4fdecb992c7a67f60589480bdcdad59461a60e9",
+   "core/debuglink/debuglink_proto.h": "70a566199890854addf22027c8dd6242662344ff",
+   "core/debuglink/dl_mem.h": "d1039195a5a38b78a7dbcd0c2e47f1ce5c25045a",
+   "core/debuglink/dl_mem_target.c": "55ef18db58b321d8062e9d56aeb6a965b9f87bfc",
+   "docs/spec/debuglink.md": "5e280548230772fcb5e66ccaf17560c603468984",
+   "platform/hrc7000/system.c": "80f1e6f3879b107144bf2e2d9816dcd20d3b2586"
+  },
+  "debuglink": {
+   "core/cps/cps_lz4.c": "9db5be173bde99a3f2d250480ad4eeacf463d987",
+   "core/debuglink": null,
+   "core/debuglink/dl_fmt.c": "aaf91e4c8b4bfc4846080dcc44d2bdfd3315d3e3",
+   "core/debuglink/dl_frame.c": "412b8045f8ec30b661c477d9d818ab5bd75f90f2",
+   "docs/spec/debuglink.md": "5e280548230772fcb5e66ccaf17560c603468984"
+  },
+  "diag": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "dmr_confirmed": {
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_control_station": {
+   "core/debuglink/debuglink.c": "5de524e74a0f92ca36fbd8518178d08ceb1fc3b1",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/dmr/dmrDataService.h": "87a516a750e653396277c290e38a705cd0b2fe4c",
+   "core/hostlink/hostlink_net.c": "66d1b927b6466069ef8677ce2d8cf37c19c1693b",
+   "core/hostlink/hostlink_net.h": "1e778c8717782f88effa7e2fa8d4023e17c0e622",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/usb-network.md": "1602c7ab61bdeeb0792a1fd93e069dac5f5806e4"
+  },
+  "dmr_data_rx": {
+   "core/dmr/dmrData.c": "bd592e6fb41902a032d3431d715d0268c101438f",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/dmr/dmr_data_api.h": "16ea24aa960651470ec366f60c81472bc8aa1510",
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_emergency": {
+   "core/dmr/dmr_emergency.c": "d130d30ec9e68f855360fea0d9821494da604af2",
+   "docs/spec/dmr-emergency.md": "86d67a01cebc62626094411e46072637abfc58b9"
+  },
+  "dmr_gps": {
+   "core/debuglink/debuglink_view_dmr.c": "77409482041108a2cf28c3da32195902592cdfba",
+   "core/dmr/call/dmr_call.c": "0374c8e08a4b1f9cf3d2bdb6f2ad00b84673bae5",
+   "core/dmr/call/dmr_call.h": "191e7d004628fb774d26abe2e5b32c426e4c4d16",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/position/position.h": "c5dc7ed7783c4af0c5610385a62574b6ed80528a",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/settings/settings.h": "88097fdba28307249158d8e3c65ad5f6c2cc7ff7",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc.h": "327b0928a9d8ab33c76bf40710653dd10a4b45df",
+   "docs/spec/dmr-voice.md": "a9acb90e3c84228d9ca543cdd8827239dcf39fa2"
+  },
+  "dmr_iddb": {
+   "core/codeplug/dmr_iddb.c": "0f4a8276ee574f975f9068956749aff187b3b8d0",
+   "core/codeplug/dmr_iddb.h": "57369f90ec3f2c20e7fdbc6e89bba178605911ba",
+   "core/debuglink/debuglink_iddb.c": "1f82f9dee494ca95239f80f3ad12f24dc421f681",
+   "docs/spec/open-firmware-cps.md": "49bc9232c6d5da4fdee1370eb654721d75247454"
+  },
+  "dmr_ip_gateway": {
+   "core/dmr/dmrAirQueue.c": "d273bbf8fdd3008ab048a8947f043d62874228fd",
+   "core/dmr/ipGateway.c": "fd796dbaea92b02b1eb9b05b85c33828ceb302e5",
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_lrrp": {
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_roaming": {
+   "core/debuglink/debuglink.h": "c6438f7cdb5a021eec234c761d4394e93924d97d",
+   "core/debuglink/debuglink_view_radio.c": "bffaa0c248279aa7353c604a1aba2f70a23c6e4e",
+   "core/debuglink/debuglink_view_roam.c": "df4c952fdbcc79967149705dbda9e99dddb94d7d",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/radio/radio_task.c": "074492d20a721c4911a7a4cb5666b53b65aa97da",
+   "core/radio/roam.c": "d588cf09f410cf9a749cf50abb38a862feb4fa71",
+   "core/radio/roam.h": "937b2a6413611d95f0680a819ee875bdb8bd356d",
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_find.c": "14f2bee69c9f00edf098d6601e7c5b19f0da8406",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "core/ui/ui_svc_radio.c": "e8b4f7f7a393292da094579916de297bb3ba3457",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/dmr-roaming.md": "e413cf10c3dc298cb226e54011d0d58a96895848"
+  },
+  "dmr_signaling": {
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/ui/ui_svc_data.c": "35c92b83ab474ec639c49c9dbec5fca193f6f07f",
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_sms": {
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc_data.c": "35c92b83ab474ec639c49c9dbec5fca193f6f07f",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_talker_alias": {
+   "core/dmr/call/dmr_call.c": "0374c8e08a4b1f9cf3d2bdb6f2ad00b84673bae5",
+   "core/dmr/call/dmr_call.h": "191e7d004628fb774d26abe2e5b32c426e4c4d16",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "docs/spec/dmr-voice.md": "a9acb90e3c84228d9ca543cdd8827239dcf39fa2"
+  },
+  "dmr_tms": {
+   "core/debuglink/debuglink_view_ext.c": "4a35260fd85961c2bb61004c4783476888b18953",
+   "core/dmr/dmrData.c": "bd592e6fb41902a032d3431d715d0268c101438f",
+   "core/dmr/dmrData.h": "d800d161b4ab25e7bb74e33854379a5d7677ecea",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/dmr/dmrDataService.h": "87a516a750e653396277c290e38a705cd0b2fe4c",
+   "core/dmr/dmr_data_api.h": "16ea24aa960651470ec366f60c81472bc8aa1510",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_trunk": {
+   "core/debuglink/debuglink_t3.c": "81fa80138a222d0ef929587ade1a736be2b88751",
+   "core/dmr/trunk": "4f278a8a3a5d19c6590b7dfab07ef70acf54daf7",
+   "core/radio/radio_trunk.c": "32817da028208ca4a4ea85705dbce9b9c73c95af",
+   "core/radio/radio_trunk.h": "8788810e981fe571db40dd3a97e558099e423012",
+   "docs/spec/dmr-trunking.md": "ab9bf26b6b4ad0928668f2def73dbf225dc76d75"
+  },
+  "dmr_trunk_tx": {
+   "core/debuglink/debuglink_t3.c": "81fa80138a222d0ef929587ade1a736be2b88751",
+   "core/dmr/trunk": "4f278a8a3a5d19c6590b7dfab07ef70acf54daf7",
+   "core/radio/radio_trunk.c": "32817da028208ca4a4ea85705dbce9b9c73c95af",
+   "core/radio/radio_trunk.h": "8788810e981fe571db40dd3a97e558099e423012",
+   "docs/spec/dmr-trunking.md": "ab9bf26b6b4ad0928668f2def73dbf225dc76d75"
+  },
+  "dmr_tx_spacing": {
+   "core/dmr/dmrAirQueue.c": "d273bbf8fdd3008ab048a8947f043d62874228fd",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_udp_compress": {
+   "core/debuglink/debuglink_dmr_data.c": "c7533be858604c6b80c4a9eb06f2fc71ff6b66f2",
+   "core/dmr/dmrData.c": "bd592e6fb41902a032d3431d715d0268c101438f",
+   "core/dmr/dmrData.h": "d800d161b4ab25e7bb74e33854379a5d7677ecea",
+   "core/dmr/ipGateway.c": "fd796dbaea92b02b1eb9b05b85c33828ceb302e5",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "docs/spec/dmr-data.md": "4abd606704b62579ab82dcaa3fa3fac683e1376f"
+  },
+  "dmr_voice": {
+   "core/dmr/ambe": "2c967b61728bfed006185ce54aa6d2d7f8a91c08",
+   "core/dmr/call": "c4dc8ecc36a78b3fdf3c13a5a7e4fb4fe9448d16",
+   "core/dmr/fec": "a8af910ab5424c8ebc6ae77193a2a5342f0b7c4e",
+   "docs/spec/dmr-voice.md": "a9acb90e3c84228d9ca543cdd8827239dcf39fa2",
+   "drivers/modem": "5475305e2b54c111e72eea03ccbd3d302329855f",
+   "hal/hal_dmr_modem.h": "727e789d75a097328c772dfd2713bbbb35fc5762",
+   "hal/hal_vocoder.h": "c1768c0024a9fad6e5833b500bd7560ae0b9c200"
+  },
+  "dtmf": {
+   "core/debuglink/debuglink_view_radio.c": "bffaa0c248279aa7353c604a1aba2f70a23c6e4e",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/input/input_task.c": "73f4c5d07ec6001c8049460be9f18e1ce3f0847e",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/radio/radio_task.c": "074492d20a721c4911a7a4cb5666b53b65aa97da",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26",
+   "drivers/audio/line_tap/line_tap.c": "d0c9eee00092252d7ba5da3d5548233378a05689",
+   "drivers/audio/line_tones/line_tones.c": "a5804f24a87f1cbc7f6a04ac9fddb5400640031c",
+   "drivers/audio/sample_tap/sample_tap.c": "56f0186994f0d568bdc98eaafbb4fcb69df1e99f",
+   "drivers/audio/sample_tap/sample_tap.h": "f27815800a30278b61814ced0e6db86849802526",
+   "hal/hal_radio.h": "766420a4850d33386ecbc264777513a4f4a1a419"
+  },
+  "dual_watch": {
+   "core/debuglink/debuglink_view_radio.c": "bffaa0c248279aa7353c604a1aba2f70a23c6e4e",
+   "core/input/keyassign.h": "32b52080f2537ab27a0bf8a542cb7b3348b918ed",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/radio/radio_task.c": "074492d20a721c4911a7a4cb5666b53b65aa97da",
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_dual.c": "4a22e9b072a66aecf519980539ef2f831feb6457",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_nav.h": "10b111efe0063fbb1de0369c11687abb08d19458",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "core/ui/ui_screens.h": "86fdbaaa44bb88bc57b44256e7b6e5b090593322",
+   "core/ui/ui_svc.h": "327b0928a9d8ab33c76bf40710653dd10a4b45df",
+   "core/ui/ui_svc_radio.c": "e8b4f7f7a393292da094579916de297bb3ba3457",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26"
+  },
+  "fm": {
+   "core/radio": "91c2ca024a589c9197d183ac264e93096f0d2952",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26",
+   "drivers/rf": "85627ec983209724c3668db74fe05dd48c2bbcfb",
+   "hal/hal_audio.h": "7bc8fdf727d5b3aed5beba83d593bee8e0157d17",
+   "hal/hal_radio.h": "766420a4850d33386ecbc264777513a4f4a1a419"
+  },
+  "fm_tx_tones": {
+   "core/debuglink/debuglink.c": "5de524e74a0f92ca36fbd8518178d08ceb1fc3b1",
+   "core/debuglink/debuglink_view_radio.c": "bffaa0c248279aa7353c604a1aba2f70a23c6e4e",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/input/input_forward.c": "41990e218e0c5bdc73735743f2ffd733e24f2f67",
+   "core/input/keyassign.c": "7fba96da5d24f4dd0ee3506d051a2f0b8daae4ce",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26",
+   "drivers/audio/line_tap/line_tap.c": "d0c9eee00092252d7ba5da3d5548233378a05689",
+   "drivers/audio/line_tones/line_tones.c": "a5804f24a87f1cbc7f6a04ac9fddb5400640031c",
+   "drivers/audio/sample_tap/sample_tap.c": "56f0186994f0d568bdc98eaafbb4fcb69df1e99f",
+   "drivers/audio/sample_tap/sample_tap.h": "f27815800a30278b61814ced0e6db86849802526"
+  },
+  "gps": {
+   "docs/spec/position.md": "b265450f1ccee0de3d9a24d55e31774abe30bc5d",
+   "drivers/gps": "2e0d1d67b16a7a1f12c09c94edaa2cec7c3ddda4",
+   "hal/hal_gps.h": "8fffd00200dab6e0917a7c26a589d7e493dc4ed9",
+   "platform/hrc7000/gps_hrc.c": "502b8d96fe7a82cd07b22b6f02de98a50814e168",
+   "platform/stm32f4/gps_uart": "133b43c022c8ed6a9550f100e35a5b3e622a98b7"
+  },
+  "gps_icon": {
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "iddb_compact": {
+   "core/codeplug/dmr_iddb.c": "0f4a8276ee574f975f9068956749aff187b3b8d0",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "docs/spec/iddb-compact.md": "5ccd0faaab62b305de4f39b67765674fb9549447"
+  },
+  "key_lock": {
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "mdns": {
+   "core/net/mdns.c": "9c053da56d2ddad20ca995f261b704e1bbf80fd2",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "docs/spec/mdns.md": "817e5f55c5c8d0f6bf504ada7b84888f8903de55"
+  },
+  "net_aprsis": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "core/net/aprsis.h": "7c3002f7f414cc1b1a9fe3ce19bb23011207f70e",
+   "core/net/http.c": "17d35e6d755adec7d616d968d65c334f8e9ab35f",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/settings/settings.h": "88097fdba28307249158d8e3c65ad5f6c2cc7ff7",
+   "docs/spec/aprs.md": "ccf348ece0102d746cf8134db194b8886dab607c"
+  },
+  "net_http": {
+   "core/net/http_assets": "ab82738f728792515b27934c78355ac6536f832b",
+   "core/net/webctl_assets": "b3f81f0848e5143ef07f12bcd13d1b1545ce45b5",
+   "docs/spec/tcp-services.md": "3a433c750fb64b3be713f4896d63257da3c5c31e",
+   "tools/gen_http_assets.py": "2ef3fc9840dcaffa93ec887bd79bb11facbbe246",
+   "tools/gen_webctl_assets.py": "f31c0e713b163f98f5a9986e9b5f766830bcefe4"
+  },
+  "net_kiss": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/net/kiss_tcp.c": "bbc81af1e68295564448b03ac20e806b256dbeb0",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/net_svc.h": "0e5001eb070941423732ab2fcb50b46fb5e9fe8e",
+   "docs/spec/tcp-services.md": "3a433c750fb64b3be713f4896d63257da3c5c31e"
+  },
+  "net_rigctl": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/net_svc.h": "0e5001eb070941423732ab2fcb50b46fb5e9fe8e",
+   "core/net/rigctld.c": "dcb1576427b51647ecfb7da042635ba94d8424e3",
+   "docs/spec/tcp-services.md": "3a433c750fb64b3be713f4896d63257da3c5c31e"
+  },
+  "net_tcp": {
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "core/net/http.c": "17d35e6d755adec7d616d968d65c334f8e9ab35f",
+   "core/net/kiss_tcp.c": "bbc81af1e68295564448b03ac20e806b256dbeb0",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/rigctld.c": "dcb1576427b51647ecfb7da042635ba94d8424e3",
+   "core/net/tcp.c": "9306676416763e745e4b7a8cc087e51b7000d86b",
+   "docs/spec/tcp-services.md": "3a433c750fb64b3be713f4896d63257da3c5c31e"
+  },
+  "net_webctl": {
+   "core/net/http_assets": "ab82738f728792515b27934c78355ac6536f832b",
+   "core/net/radio_ctl.c": "e72da68128ecba37f122d1922fd2c664ae7ddd52",
+   "core/net/webctl.c": "a671e729c1dae5ba9bd7ff9a8d8efe9518ce6ac3",
+   "core/net/webctl_assets": "b3f81f0848e5143ef07f12bcd13d1b1545ce45b5",
+   "core/net/ws.c": "a4f6ad4ff759766adc5d784c2d862dfead81f484",
+   "docs/spec/tcp-services.md": "3a433c750fb64b3be713f4896d63257da3c5c31e",
+   "tools/gen_webctl_assets.py": "f31c0e713b163f98f5a9986e9b5f766830bcefe4"
+  },
+  "p25": {
+   "core/air": "e6f3fb922af99dee892ea75cdab4aa020ecc13e5",
+   "core/fec": "3299ff3b27940f44784e4ea1c5d868edc50abb05",
+   "core/mbe": "7181b4b50b6b2fb565838bb0e5ec4989b3fabfc9",
+   "core/p25": "7cef828cb7c051a5a6e3833a83334c31959a1903",
+   "core/radio/radio_p25.c": "1e060c664d5df06a09d477903e3919f5e09ad712",
+   "core/radio/radio_p25.h": "87d5042db55b1599e6984c1f01346bb526358c06",
+   "docs/spec/p25.md": "913bc8393d7506a413fc679505efd3f1c8324f49",
+   "hal/hal_air.h": "978bccf59b8d9f78ee615cdb115609ff6b1809dc",
+   "hal/hal_baseband.h": "a8fb478321097100eed56d9d93b2a0feb60d7372"
+  },
+  "p25_phase2": {
+   "core/p25/p25p2.h": "5688239a9a0dc255040571f0b903241ca59d3bb0",
+   "core/p25/p25p2_burst.c": "7e674283899d0f8069cad0c134a1a43203c6aa8f",
+   "core/p25/p25p2_mac.c": "a139140e045d36f5de911f9bf24a6261d308df59",
+   "core/p25/p25p2_rx.c": "db638561109e86315d3e1611cfc9696058f5021d",
+   "core/p25/p25p2_rx.h": "02421b2aa1e4fead820ca8917b55bab1d1039f05",
+   "core/p25/p25p2_scramble.c": "2ac7f0bb9f52344bc587b38d10a112c756555bc2",
+   "docs/spec/p25-phase2.md": "3faf8a1d54330deadf706e83cab51c424e4eaa5f"
+  },
+  "p25_trunk": {
+   "core/p25/p25_follow.c": "f291d25d5da87de59a5ce0b38dbfb7ed1b527d6b",
+   "core/p25/p25_tsbk.c": "2edbfbf7e166aa630fd5f10568d49f766a94c6ef",
+   "core/radio/radio_p25.c": "1e060c664d5df06a09d477903e3919f5e09ad712",
+   "docs/spec/p25-trunking.md": "49fb5690a2ea36c18fb9c2ac38d46dc575b1993b"
+  },
+  "position": {
+   "core/debuglink/debuglink_position.c": "0ebc2a7fb7c012601eb2a24395fc48bfa0f0e949",
+   "core/position": "bea25dca7656b19769165bff4539422dd500700b",
+   "core/ui/ui_position.c": "f6c06cafccf9d99d5ffbe44ea6d9e1f9f4bb4ede",
+   "docs/spec/position.md": "b265450f1ccee0de3d9a24d55e31774abe30bc5d"
+  },
+  "radio_controls": {
+   "core/radio": "91c2ca024a589c9197d183ac264e93096f0d2952",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26"
+  },
+  "ref_trim": {
+   "core/radio/ref_trim.c": "0c4fc52a5af319b0e8932fa0061b490dd4c08a0f",
+   "core/radio/ref_trim.h": "a976722e6a723c5e0dba4da3795c415314a5622e",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26"
+  },
+  "rx_ext": {
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc.h": "327b0928a9d8ab33c76bf40710653dd10a4b45df",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26",
+   "hal/board.h": "6a2716bb8b61a03b049c7c29bd37bafb8c000205"
+  },
+  "satellite_tle": {
+   "boards/db25d/nand_db25d.c": "d7e7445646198a185685afca65431ef0c6c9f369",
+   "boards/dm1801pro/board.c": "97a7772f2efede6e9e33fc647b022756a8b24441",
+   "boards/dm32/board.c": "01f0dcfe3f2fc49186df173875403477a40426ed",
+   "boards/gd88/flash_gd88.c": "5dbb4cb85020a652c4358e5a012919b51dd088cf",
+   "boards/md380/flash_md380.c": "c3d6b4b2e1c1f5112e9a2a921a470ca6f2c48197",
+   "boards/md9600/store_md9600.c": "499bc32b540195dc1896be993dfb9d08f7544d1c",
+   "boards/uv380_family/flash_uvf.c": "d1cac265e87608baf8bb4b482a07e785ed3d4450",
+   "core/debuglink/debuglink_satellite.c": "555bc0a2af6f5980d1e72608bf3106b64620ddf5",
+   "core/debuglink/debuglink_view.c": "1468b74f8941e3263d0cd990e37cc4e0bdfda287",
+   "core/position/position.c": "7764942e2aa50f7ce228e531ee24030dc354f9d3",
+   "core/radio/radio_task.c": "074492d20a721c4911a7a4cb5666b53b65aa97da",
+   "core/satellite": "64ca9a70bda965c8f4bb58de3059222007190605",
+   "core/ui/ui_satellite.c": "ef01aa80b84352d0de17b5b75c3ca2d4f5920e8d",
+   "docs/spec/satellite.md": "a8461a4bda5582c160b4cffe1e7e39a994f76118",
+   "hal/hal_flash.h": "99cba9efac327e45ab581b5ed13637f038d45ed2"
+  },
+  "scan": {
+   "core/debuglink/debuglink_view_radio.c": "bffaa0c248279aa7353c604a1aba2f70a23c6e4e",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/radio/radio_task.c": "074492d20a721c4911a7a4cb5666b53b65aa97da",
+   "core/radio/scan.c": "28a27f9a56e6b4ff8d181c5c0b2441518f54f998",
+   "core/ui/ui_svc_radio.c": "e8b4f7f7a393292da094579916de297bb3ba3457",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26"
+  },
+  "settings_store": {
+   "core/settings": "c4550a473de59893208a1e8eccd3cdf7f0fde7ac",
+   "core/storage": "bd4de63de5094776c04377feafbec327d2f4cb84",
+   "docs/spec/settings-store.md": "0d31b37d94e7e714f80e6a4d91708d37405615ee"
+  },
+  "snmp": {
+   "core/snmp": "dc25551a5328ad7aa5c819fce3ab62be581688b8",
+   "docs/spec/snmp.md": "948cce8d00e5ebcdffc3787c38dab3f8e4b7bf05"
+  },
+  "subtone": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/radio/tones.c": "16903a7457681d39d4424571e89a6c15502f8ec6",
+   "core/radio/tones.h": "c30292ff05c9d7f0a04f2556f6b5db4d1a8da0c9",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26"
+  },
+  "support_info": {
+   "core/support": "eac0156c3229391e7f51883bda18d6ffdc13b0dd",
+   "docs/spec/support-info.md": "ab65070be0e261147ab99d77f6d2036492ace82f"
+  },
+  "talkaround": {
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26"
+  },
+  "task_stacks": {
+   "core/app/task_stack.c": "6c6de39203f316c0b6b4af84a29ade80268b0d29",
+   "docs/spec/debuglink.md": "5e280548230772fcb5e66ccaf17560c603468984"
+  },
+  "tftp": {
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/tftp.c": "e5d2fe92a451da17b3788e1154c948e27732519b",
+   "core/net/tftp_codeplug.c": "b873a2f296335ed4f1a2ce95886ce67a8267eca2",
+   "docs/spec/tftp.md": "e7ca0d2614a188dd2d4a69254eeef5a16c1d0e55"
+  },
+  "tone_burst_key": {
+   "core/debuglink": "eda3e0bcb02f90bf04fdcd519057901ccacac7eb",
+   "core/input": "828e328b1fa9b237c4d2cf90f80e3eecac57b3a1",
+   "core/radio": "91c2ca024a589c9197d183ac264e93096f0d2952",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/radio-features.md": "5373a33a1d38a95bd4cffaf5a4c1a2de65147b26"
+  },
+  "ui_color": {
+   "core/ui/ui_gps.c": "46ec6ae2c01afd56afe6e406a4e84314c09caa17",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "ui_navigation": {
+   "core/input": "828e328b1fa9b237c4d2cf90f80e3eecac57b3a1",
+   "core/ui": "bdb2210c8642874a0fb86c6365a44c7029b1580f",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "ui_settings": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_nav.h": "10b111efe0063fbb1de0369c11687abb08d19458",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "usb_network": {
+   "core/debuglink/debuglink.c": "5de524e74a0f92ca36fbd8518178d08ceb1fc3b1",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/hostlink/hostlink.c": "28d417a305e8224980a738d916e3884638c628b1",
+   "core/hostlink/hostlink.h": "3720e13fef5e0dedd147437a9689402d0faceea0",
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/usb-network.md": "1602c7ab61bdeeb0792a1fd93e069dac5f5806e4",
+   "drivers/usb/tusb_config.h": "3e3354fd36de427d0f0016dfecd67a22f33422a4",
+   "drivers/usb/usb_device.c": "1bbf5712f15f80a0f090ba9ed90447db273d4d13",
+   "drivers/usb/usb_device.h": "46812c1d76c3f9c0a0de97c8ea9a5426ddca7558",
+   "drivers/usb/usb_ncm.c": "105d6432e3b7fd65dcc31e826a9293e94b91c56b",
+   "drivers/usb/usb_ncm.h": "dc4084832b521efdbca8e9aa778ad4f0d7dc745f",
+   "platform/at32f43x/platform.mk": "ad7bfca99225704ed915d84cfb66c84200c69246",
+   "platform/gd32f30x/platform.mk": "34222c54ad050834012e8e8bebc135a0d05ac85b",
+   "platform/stm32f4/platform.mk": "78c489d20415b98e52d14d68f3e7fe44a4525122",
+   "platform/stm32u5/platform.mk": "f2328dcb7e08053479e1275bfaa98fcc76a61671"
+  },
+  "usb_serial_request": {
+   "core/dmr/ipGateway.c": "fd796dbaea92b02b1eb9b05b85c33828ceb302e5",
+   "core/net/http.c": "17d35e6d755adec7d616d968d65c334f8e9ab35f",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/tcp.c": "9306676416763e745e4b7a8cc087e51b7000d86b",
+   "docs/spec/usb-network.md": "1602c7ab61bdeeb0792a1fd93e069dac5f5806e4",
+   "drivers/usb/usb_device.c": "1bbf5712f15f80a0f090ba9ed90447db273d4d13",
+   "drivers/usb/usb_device.h": "46812c1d76c3f9c0a0de97c8ea9a5426ddca7558",
+   "drivers/usb/usb_ncm.c": "105d6432e3b7fd65dcc31e826a9293e94b91c56b"
+  },
+  "vfo": {
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/input/keyassign.h": "32b52080f2537ab27a0bf8a542cb7b3348b918ed",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/ui/ui_dual.c": "4a22e9b072a66aecf519980539ef2f831feb6457",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_svc.h": "327b0928a9d8ab33c76bf40710653dd10a4b45df",
+   "docs/spec/dmr-voice.md": "a9acb90e3c84228d9ca543cdd8827239dcf39fa2"
+  },
+  "vfo_dmr": {
+   "core/cps/cps_openfw.c": "a0503d6074df0e962ad4006c06c9e0bf75c0ecd8",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/radio/radio_sm.h": "c651b90348ee9be705710e19491d23ddbdc6ebd2",
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_find.c": "14f2bee69c9f00edf098d6601e7c5b19f0da8406",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "core/ui/ui_svc_radio.c": "e8b4f7f7a393292da094579916de297bb3ba3457",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/dmr-voice.md": "a9acb90e3c84228d9ca543cdd8827239dcf39fa2"
+  },
+  "vfo_fm": {
+   "core/cps/cps_openfw.c": "a0503d6074df0e962ad4006c06c9e0bf75c0ecd8",
+   "core/hostlink/build_info.c": "b3a2ca0970ea1627590e0204b337adc9f9ba9d56",
+   "core/radio/radio.h": "bb2ee4370dd44b35612313d2a48c59115ff9ea6b",
+   "core/radio/radio_sm.c": "c6f3d58182cd58ece2442769bb8ad5c05160dac1",
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_find.c": "14f2bee69c9f00edf098d6601e7c5b19f0da8406",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_screens.c": "185182f7d5c21d23de9c7b97427b7baa9c6b1368",
+   "core/ui/ui_svc_radio.c": "e8b4f7f7a393292da094579916de297bb3ba3457",
+   "docs/spec/dmr-voice.md": "a9acb90e3c84228d9ca543cdd8827239dcf39fa2"
+  },
+  "watchdog": {
+   "core/app/watchdog.c": "d0bd994288387ab6a05cf6ea912f3343aee47180",
+   "docs/spec/watchdog.md": "8c4bab7a67fecb0f4f5d64f0693dd0743c9610d0"
+  },
+  "zone_edit": {
+   "core/ui/ui_app.c": "d5f4db5150ce87d5c9457d648a538550cdf69c1c",
+   "core/ui/ui_menus.c": "791ea1750a1bba51046bab590a07806e8e19d269",
+   "core/ui/ui_nav.h": "10b111efe0063fbb1de0369c11687abb08d19458",
+   "core/ui/ui_svc_storage.c": "321cdfce5b38778a0d6d09315d6f0f03321ca135",
+   "docs/spec/ui.md": "aafab99257490a38214ee3593e16ea3e542a5b17"
+  },
+  "zone_share": {
+   "core/dmr/dmrAirQueue.c": "d273bbf8fdd3008ab048a8947f043d62874228fd",
+   "core/dmr/zoneShare.c": "56976394513ce247d111cdc3b0560402c3db3ae1",
+   "core/dmr/zoneShareSvc.c": "dfa0d6115d25b07be345b8e0d862894b9f405ad1",
+   "docs/spec/zone-share.md": "9606ebac1e05264b1452f59f0eea3fc883b93550"
+  }
+ },
+ "tests": [
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/d578uva/hil/test_bcast_side_a.py::test_broadcast_stops_channel_receiver",
+   "optional": [
+    "bcast_fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/d578uva; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": true,
+   "features": [
+    "rx_ext"
+   ],
+   "id": "boards/dm32/hil/test_dm32_rx_gain.py::test_rx_gain_table",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/dm32; this radio is d168uv",
+   "required": true,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_adc_scan",
+   "optional": [
+    "diag"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_ak2365_read_test",
+   "optional": [
+    "settings_store"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_board_view_keys",
+   "optional": [
+    "debuglink"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_calibration_and_options_read",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_clock",
+   "optional": [
+    "diag"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_data_flash_map",
+   "optional": [
+    "settings_store"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_keys_idle",
+   "optional": [
+    "radio_controls"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_pa_calibration",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_receiver_tuned",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_revision_record",
+   "optional": [
+    "settings_store"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "boards/md9600/hil/test_md9600.py::test_transmitter_held_off",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a test of boards/md9600; this radio is d168uv",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_dmr",
+    "dmr_lrrp"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_dmr_position[lrrp]",
+   "optional": [
+    "aprs"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_dmr",
+    "dmr_lrrp"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_dmr_position[udt]",
+   "optional": [
+    "aprs"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_igate"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_igate_on_air[aprsis]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_igate"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_igate_on_air[kiss_tcp]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_beep",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_message",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_position[channel]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_position[fm_vfo]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_status",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_mute"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_muted_on_air",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_rx"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_on_air",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_rx"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_third_party_message",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "aprs"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_test_call_and_nmea",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[kiss_tcp]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[network]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[serial]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "aprs"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_view_and_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs_mic.py::test_aprs_tx_microphone_muted",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_diag_has_clock_and_lines",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_log_readable",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_no_stalls",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_oversized_request_rejected",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_ping_latency",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_reset_counters_returns_clock",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_screenshot_geometry",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_unknown_command_and_bad_crc",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_version_and_features",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_view_sections",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_chip_reg.py::test_soc_register_matches_read_mem",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "codec_check"
+   ],
+   "id": "tests/hil/test_codec_info.py::test_codec_key_agrees_with_dmr_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "codec_check"
+   ],
+   "id": "tests/hil/test_codec_info.py::test_rfoundry_probe_reads_it",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "codec_check"
+   ],
+   "id": "tests/hil/test_codec_info.py::test_version_reports_codec",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_boot_network",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_fixed_link",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_passthrough_reply",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_passthrough_text",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_usb_settings_stored",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "codeplug_foreign"
+   ],
+   "id": "tests/hil/test_cps.py::test_codeplug_foreign",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "cps_openfw"
+   ],
+   "id": "tests/hil/test_cps.py::test_cps_info",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "cps_openfw"
+   ],
+   "id": "tests/hil/test_cps.py::test_cps_readback_matches",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "cps_openfw"
+   ],
+   "id": "tests/hil/test_cps.py::test_cps_write_dry_run",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tools/cps_client.py:169: CpsError",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "cps_openfw"
+   ],
+   "id": "tests/hil/test_cps.py::test_cps_write_restore",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] writes the codeplug: run with --allow-codeplug-write",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "settings_store"
+   ],
+   "id": "tests/hil/test_cps.py::test_settings_saved",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "settings_store"
+   ],
+   "id": "tests/hil/test_cps.py::test_settings_survive_restart",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "settings_store"
+   ],
+   "id": "tests/hil/test_cps.py::test_storage_region",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_assert_kept",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_fault_kept",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_hang_kept",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_stall_kept",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_test_refused_without_token",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_link_watch_restarts",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "debug_mem"
+   ],
+   "id": "tests/hil/test_debug_mem.py::test_mem_changes_need_the_key",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_debug_mem.py::test_mem_on_second_soc",
+   "optional": [
+    "debug_mem"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] no second SoC (or no RX2 FORWARD)",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "features": [
+    "debug_mem"
+   ],
+   "id": "tests/hil/test_debug_mem.py::test_mem_read_matches_read_mem",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_audio_smoke.py::test_dmr_audio_rx_deviation",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] DMR AUDIO NOT CHECKED: transmits; run the bench pass with --allow-rf (README.md, Default bench pass)",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_audio_smoke.py::test_dmr_audio_rx_offset_wide",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] DMR AUDIO NOT CHECKED: transmits; run the bench pass with --allow-rf (README.md, Default bench pass)",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_audio_smoke.py::test_dmr_audio_rx_strong",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] DMR AUDIO NOT CHECKED: transmits; run the bench pass with --allow-rf (README.md, Default bench pass)",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_call_end_tone_setting",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_emergency_call",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_gps"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_gps_info",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_late_entry",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_one_shot_keeps_talkgroup",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_pi_bit[bs]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_pi_bit[ms]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_private_call_to_other",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_private_call_to_us",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_talk_target_requests",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of dmr_voice skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] needs --dmr-freq (or $RFOUNDRY_HIL_DMR_FREQ, or dmr_freq in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_talker_alias"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_talker_alias",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_call_alert_rx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_call_alert_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_confirmed"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_confirmed_data_response",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_data_rx"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_data_view_and_settings",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of dmr_data_rx skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] needs --dmr-freq (or $RFOUNDRY_HIL_DMR_FREQ, or dmr_freq in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_sms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_etsi_sms_rx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_sms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_etsi_sms_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_lrrp"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_lrrp_immediate_on_air[fixed]",
+   "optional": [
+    "position"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_lrrp"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_lrrp_immediate_on_air[none]",
+   "optional": [
+    "position"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_sms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_ptt_after_etsi_response",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_radio_check_rx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_radio_check_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_radio_check_tx_etsi",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_tms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_sms_rx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_tms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_sms_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_data_rx"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_unconfirmed_data_rx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_alarm_rx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_alarm_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_call_rx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_call_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_key_hold",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_view_and_settings",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of dmr_emergency skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] needs --dmr-freq (or $RFOUNDRY_HIL_DMR_FREQ, or dmr_freq in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_dmr_ip.py::test_confirmed_tx_link_ack[1]",
+   "optional": [
+    "dmr_confirmed"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_confirmed"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_confirmed_tx_link_ack[2]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_confirmed"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_confirmed_tx_link_ack[6]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_confirmed"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_confirmed_tx_unanswered",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_gateway_has_netif",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_ip_gateway_id_view",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of dmr_ip_gateway skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] needs --dmr-freq (or $RFOUNDRY_HIL_DMR_FREQ, or dmr_freq in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_ip_settings_view",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of dmr_ip_gateway skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] needs --dmr-freq (or $RFOUNDRY_HIL_DMR_FREQ, or dmr_freq in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_udp_compress"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_udp_compressed_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_udp_compress"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_udp_full_header_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_udp_off_net_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_usb_network_udp_to_air",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_air_mtu_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_dhcp_mtu_on_host",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_frag_needed_received",
+   "optional": [
+    "dmr_ip_gateway"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_burst_air_to_pc",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_burst_pc_to_air",
+   "optional": [
+    "dmr_udp_compress"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_burst_radio_to_air",
+   "optional": [
+    "dmr_udp_compress"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_max_air_to_pc[link_mtu]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_max_air_to_pc[receive_limit]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_max_pc_to_air[sap3]",
+   "optional": [
+    "dmr_udp_compress"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_max_pc_to_air[sap4]",
+   "optional": [
+    "dmr_udp_compress"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_over_max_pc_to_air[sap3]",
+   "optional": [
+    "dmr_ip_gateway",
+    "dmr_udp_compress"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_over_max_pc_to_air[sap4]",
+   "optional": [
+    "dmr_ip_gateway",
+    "dmr_udp_compress"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_over_receive_limit_air_to_pc",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_alone[1-1]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_alone[1-2]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_alone[2-1]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_alone[2-2]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_both_slots[1]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_both_slots[2]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_late_entry[0]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_late_entry[3]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_late_entry[5]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_late_entry_beside_call[1]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_late_entry_beside_call[2]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_monitor_off_other_cc",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_monitor_slot_change",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_monitor_toggle",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_retune[away_back]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_retune[onto]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_slot2_mid_call[1]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_slot2_mid_call[2]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_slot_change[back]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_slot_change[onto]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_slot_change_other_call",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_outbound_voice.py::test_outbound_voice_wrong_cc",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_dmr_repeater_keyup.py::test_dmr_repeater_keyup",
+   "optional": [
+    "dmr_voice"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_burst_offset",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_inbound_fec",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[boot]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[channel_change]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[long_call]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[long_idle]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[mixed_gaps]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[quick_rekey]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[rekey]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[up_ts_changes]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_repeater_slots.py::test_dmr_repeater_slots[wake_ts]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_rx.py::test_dmr_rx_bs_direct",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_rx.py::test_dmr_rx_counters",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_rx.py::test_dmr_rx_sender_change",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_gps"
+   ],
+   "id": "tests/hil/test_dmr_tx.py::test_dmr_gps_tx",
+   "optional": [
+    "position"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_tx.py::test_dmr_tx_after_toned_fm_channel",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_tx.py::test_dmr_tx_bursts_clean",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_tx.py::test_dmr_tx_off_air",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_talker_alias"
+   ],
+   "id": "tests/hil/test_dmr_tx.py::test_dmr_tx_talker_alias",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep",
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_tx.py::test_host_link_idle_after_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_tx_spacing"
+   ],
+   "id": "tests/hil/test_dmr_tx_spacing.py::test_back_to_back_delivery[chained]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_tx_spacing"
+   ],
+   "id": "tests/hil/test_dmr_tx_spacing.py::test_back_to_back_delivery[separate_0ms]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_tx_spacing"
+   ],
+   "id": "tests/hil/test_dmr_tx_spacing.py::test_back_to_back_delivery[separate_250ms]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_voice.py::test_dmr_voice_speech",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_encoder.py::test_encoder_interrupt_not_lost",
+   "optional": [
+    "channel_knob"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] no encoder interrupt watch: another platform, or older firmware",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_encoder.py::test_knob_counts_detents",
+   "optional": [
+    "channel_knob"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "channel_knob"
+   ],
+   "id": "tests/hil/test_encoder.py::test_knob_direction",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm",
+    "vfo_fm"
+   ],
+   "id": "tests/hil/test_fm.py::test_fm_receive_bench",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm",
+    "vfo_fm"
+   ],
+   "id": "tests/hil/test_fm.py::test_fm_receive_bench_vhf",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_fm.py::test_noaa_receive",
+   "optional": [
+    "fm",
+    "vfo_fm"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "excused": true,
+   "features": [
+    "subtone"
+   ],
+   "id": "tests/hil/test_fm.py::test_rx_tone_decode_bench[ctcss]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "subtone"
+   ],
+   "id": "tests/hil/test_fm.py::test_rx_tone_decode_bench[dcs]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_fm.py::test_rx_tone_squelch",
+   "optional": [
+    "subtone"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_fm.py::test_wide_squelch_opens_like_narrow",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm",
+    "vfo_fm"
+   ],
+   "id": "tests/hil/test_fm_squelch_peaks.py::test_fm_squelch_voice_peaks[2k]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm",
+    "vfo_fm"
+   ],
+   "id": "tests/hil/test_fm_squelch_peaks.py::test_fm_squelch_voice_peaks[3k]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_bandwidth",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "subtone"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_ctcss",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "subtone"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_dcs",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dtmf"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_dtmf",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_power_levels",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_roger_beep",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_tone_burst",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "tone_burst_key"
+   ],
+   "id": "tests/hil/test_fm_tx.py::test_fm_tx_tone_burst_key",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "gps"
+   ],
+   "id": "tests/hil/test_gps.py::test_gps_fix",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "gps"
+   ],
+   "id": "tests/hil/test_gps.py::test_gps_power_switch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "gps_icon"
+   ],
+   "id": "tests/hil/test_gps.py::test_gps_status_icon",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "position"
+   ],
+   "id": "tests/hil/test_gps.py::test_position_fixed_settings",
+   "optional": [
+    "dmr_gps",
+    "dmr_lrrp"
+   ],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "position"
+   ],
+   "id": "tests/hil/test_gps.py::test_position_settings_survive_restart",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "position"
+   ],
+   "id": "tests/hil/test_gps.py::test_position_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "iddb_compact"
+   ],
+   "id": "tests/hil/test_iddb.py::test_iddb_lookup_format_c",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of iddb_compact skipped (state), which its needs don't excuse: Skipped: [state] the radio holds no ID database, this test needs format C: write one with the web editor, or run with --allow-codeplug-write for a synthetic one (the radio's put back after)",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_iddb"
+   ],
+   "id": "tests/hil/test_iddb.py::test_iddb_lookup_format_n",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of dmr_iddb skipped (state), which its needs don't excuse: Skipped: [state] the radio holds no ID database, this test needs format N: write one with the web editor, or run with --allow-codeplug-write for a synthetic one (the radio's put back after)",
+   "required": true
+  },
+  {
+   "features": [
+    "iddb_compact"
+   ],
+   "id": "tests/hil/test_iddb.py::test_iddb_room_edges",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of iddb_compact skipped (state), which its needs don't excuse: Skipped: [state] writes the database room's edges: run with --allow-codeplug-write (the radio's put back after)",
+   "required": true
+  },
+  {
+   "features": [
+    "iddb_compact"
+   ],
+   "id": "tests/hil/test_iddb.py::test_iddb_whole_room",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of iddb_compact skipped (state), which its needs don't excuse: Skipped: [state] long: run with --iddb-whole-room (test_iddb_room_edges covers the room's edges quickly)",
+   "required": true
+  },
+  {
+   "features": [
+    "bcast_fm"
+   ],
+   "id": "tests/hil/test_listen_bands.py::test_broadcast_receiver",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_mic_gain.py::test_mic_gain_deviation",
+   "optional": [
+    "fm"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_modem_interrupts.py::test_no_lost_modem_interrupts",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "mdns"
+   ],
+   "id": "tests/hil/test_net_services.py::test_mdns",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "tftp"
+   ],
+   "id": "tests/hil/test_net_services.py::test_tftp_read",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "tftp"
+   ],
+   "id": "tests/hil/test_net_services.py::test_tftp_write",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_nxdn.py::test_nxdn_scan_from_bench[dual]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_nxdn.py::test_nxdn_scan_from_bench[zone]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_channel_switch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_bench_framer",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_from_bench",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_speech",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25",
+    "scan"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_scan_from_bench[dual]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25",
+    "scan"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_scan_from_bench[zone]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_stored_channel",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] writes the codeplug: run with --allow-codeplug-write",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_stored_channel_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_follow",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of p25_trunk skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] needs --p25-trunk-channel (or $RFOUNDRY_HIL_P25_TRUNK_CHANNEL, or p25_trunk_channel in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25_phase2",
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_phase_mix",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_rx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_tx",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_wacn_bee00[sysid_00a]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25_trunk"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_wacn_bee00[wacn_beeff]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_tx_off_air",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_tx_refused_no_codec",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_ppp_link.py::test_ppp_http",
+   "optional": [
+    "net_http"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built without CONFIG_NET_PPP",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_ppp_link.py::test_ppp_snmp",
+   "optional": [
+    "snmp"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built without CONFIG_NET_PPP",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_ppp_link.py::test_ppp_tftp_read",
+   "optional": [
+    "tftp"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built without CONFIG_NET_PPP",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_ptt_host_traffic.py::test_line_noise_no_ptt",
+   "optional": [
+    "debuglink"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] sends a 3 kHz square on the radio's <port> run with --mic-inject",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "battery_save"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_battery_save",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of battery_save skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] needs --dmr-freq (or $RFOUNDRY_HIL_DMR_FREQ, or dmr_freq in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "battery_save"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_battery_save_wakes_for_signal",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_beep_counts",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_beep_fm_fifo",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[other_board] this radio plays beeps in FM receive without the prompt FIFO",
+   "required": true,
+   "skip_kind": "other_board"
+  },
+  {
+   "features": [
+    "dual_watch",
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_dual_watch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_radio_features.py::test_dual_watch_both_receivers",
+   "optional": [
+    "dual_watch"
+   ],
+   "outcome": "skipped",
+   "reason": "[no_hw] one receiver: dual watch alternates",
+   "required": false,
+   "skip_kind": "no_hw"
+  },
+  {
+   "features": [
+    "dual_watch"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_dual_watch_debug_link",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dual_watch"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_dual_watch_second_receiver_bench",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dual_watch"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_dual_watch_second_receiver_dmr_bench",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dual_watch",
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_dual_watch_stops_on_call",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dual_watch"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_dual_watch_zone_keys",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "radio_controls"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_features_section",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_radio_features.py::test_pa_keyup_op",
+   "optional": [
+    "debuglink"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] no DMR PA key-up on this radio (docs/spec/pa-keyup.md)",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_roger_beep",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_scan_digital_monitor_any_talkgroup[key_mid_scan]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_scan_digital_monitor_any_talkgroup[latched]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_scan_digital_monitor_any_talkgroup[other_cc]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_scan_every_mode",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_scan_stops_on_dmr_call",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "settings_store"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_settings_round_trip",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "talkaround"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_talkaround_key",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_tone_burst",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm_tx_tones"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_tone_burst_time_limit",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "radio_controls"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_tot_warning",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_radio_features.py::test_tx_drive_op",
+   "optional": [
+    "debuglink"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] no PA drive override for this radio (hal_radio_t.tx_drive)",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "excused": true,
+   "features": [
+    "radio_controls"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_tx_inhibit",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_tx_limit",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_vfo_scan",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_vfo_scan_stops_on_signal",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "radio_controls"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_volume_op",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_zone_scan_cancel",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "scan"
+   ],
+   "id": "tests/hil/test_radio_features.py::test_zone_scan_nuisance",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "ref_trim"
+   ],
+   "id": "tests/hil/test_ref_trim.py::test_ref_trim_moves_carrier",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "ref_trim"
+   ],
+   "id": "tests/hil/test_ref_trim.py::test_ref_trim_setting",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_roaming"
+   ],
+   "id": "tests/hil/test_roaming.py::test_roam_beacon_home",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_roaming"
+   ],
+   "id": "tests/hil/test_roaming.py::test_roam_beacon_other_site",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_roaming"
+   ],
+   "id": "tests/hil/test_roaming.py::test_roam_now_passive",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_roaming"
+   ],
+   "id": "tests/hil/test_roaming.py::test_roam_section",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_roaming"
+   ],
+   "id": "tests/hil/test_roaming.py::test_roam_settings_round_trip",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_roaming"
+   ],
+   "id": "tests/hil/test_roaming.py::test_roam_survey_settings_round_trip",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_roaming"
+   ],
+   "id": "tests/hil/test_roaming.py::test_roam_to_bench_repeater",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_roaming"
+   ],
+   "id": "tests/hil/test_roaming.py::test_roam_zone_toggle",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_satellite.py::test_satellite_exit_restores_channel",
+   "optional": [
+    "satellite_tle"
+   ],
+   "outcome": "skipped",
+   "reason": "[state] no predicted satellite pass is available",
+   "required": false,
+   "skip_kind": "state"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_satellite.py::test_satellite_tracking_heap",
+   "optional": [
+    "satellite_tle"
+   ],
+   "outcome": "skipped",
+   "reason": "[state] start satellite tracking with a valid TLE, position and UTC",
+   "required": false,
+   "skip_kind": "state"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_satellite.py::test_satellite_tracking_view",
+   "optional": [
+    "satellite_tle"
+   ],
+   "outcome": "skipped",
+   "reason": "[state] start satellite tracking with a valid TLE, position and UTC",
+   "required": false,
+   "skip_kind": "state"
+  },
+  {
+   "excused": true,
+   "features": [
+    "snmp"
+   ],
+   "id": "tests/hil/test_snmp.py::test_snmp_usb",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_speaker.py::test_fm_rx_speaker",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dual_watch"
+   ],
+   "id": "tests/hil/test_speaker.py::test_fm_rx_speaker_second_receiver",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_speaker.py::test_speaker_beep_cold",
+   "optional": [
+    "beep"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker.py::test_speaker_beep_modes",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker.py::test_speaker_beeps",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker.py::test_speaker_beeps_on_air",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_speaker.py::test_speaker_sweep",
+   "optional": [
+    "beep"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] the speaker tests need --microphone (or $RFOUNDRY_HIL_MICROPHONE, or microphone in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker_ear.py::test_speaker_beep",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s, or --microphone to listen with it",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_speaker_ear.py::test_speaker_dmr_voice",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "fm",
+    "vfo_fm"
+   ],
+   "id": "tests/hil/test_speaker_ear.py::test_speaker_fm_noise",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s, or --microphone to listen with it",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dual_watch"
+   ],
+   "id": "tests/hil/test_speaker_ear.py::test_speaker_second_receiver",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker_route.py::test_amp_off_after_fm_keyup",
+   "optional": [
+    "dmr_voice"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_speaker_route.py::test_amp_off_after_restart_keyup",
+   "optional": [
+    "dmr_voice"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "support_info"
+   ],
+   "id": "tests/hil/test_support_info.py::test_image_hash_matches_the_flashed_image",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "support_info"
+   ],
+   "id": "tests/hil/test_support_info.py::test_image_hash_steps_and_is_kept",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "support_info"
+   ],
+   "id": "tests/hil/test_support_info.py::test_support_info_lines",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "support_info"
+   ],
+   "id": "tests/hil/test_support_info.py::test_version_says_where_the_build_came_from",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_bad_crc",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_broadcast[allcall]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_broadcast[talkgroup]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_trunk"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_camp",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of dmr_trunk skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] a Tier III site's control channel --t3-rx-mhz (or $RFOUNDRY_HIL_T3_RX_MHZ, or t3_rx_mhz in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_cease",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_cp_channel",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_cp_unavailable",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_trunk"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_follow_all",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "bring-up: a required test of dmr_trunk skipped (opt_in), which its needs don't excuse: Skipped: [opt_in] a Tier III site's control channel --t3-rx-mhz (or $RFOUNDRY_HIL_T3_RX_MHZ, or t3_rx_mhz in the rig's file: tests/hil/README.md, \"The rig's configuration\")",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_follow_speech",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_group_call",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_other_system",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_pdata[confirmed]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_pdata[unconfirmed]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_private_call",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_reg_list",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_register[syscode]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_register[talkgroup]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_sdata[group]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_sdata[peer]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_status[group]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_status[peer]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_trunk_tx"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_status[poll]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "dmr_trunk"
+   ],
+   "id": "tests/hil/test_t3_site.py::test_t3_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "task_stacks"
+   ],
+   "id": "tests/hil/test_task_stacks.py::test_every_task_has_stack_left",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "task_stacks"
+   ],
+   "id": "tests/hil/test_task_stacks.py::test_interrupt_stack_has_room",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "net_aprsis"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_aprsis",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "net_http",
+    "net_tcp"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_http_status",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "net_http",
+    "usb_network",
+    "usb_serial_request"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_http_usb_serial",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "net_kiss"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_kiss_tcp",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "net_rigctl"
+   ],
+   "id": "tests/hil/test_tcp_services.py::test_rigctl",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "key_lock"
+   ],
+   "id": "tests/hil/test_ui.py::test_auto_lock",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_ui.py::test_brightness_override",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "dmr_sms"
+   ],
+   "id": "tests/hil/test_ui.py::test_delete_message",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] the newest inbox message isn't a HIL test's: give --allow-rf (the bench sends one) or set RFOUNDRY_HIL_DELETE_MESSAGE=1 to delete it",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "diag"
+   ],
+   "id": "tests/hil/test_ui.py::test_diagnostics_page",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "ui_settings"
+   ],
+   "id": "tests/hil/test_ui.py::test_factory_reset",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] erases the settings and the native area: set RFOUNDRY_HIL_FACTORY_RESET=1 (and --allow-reboot)",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "ui_navigation"
+   ],
+   "id": "tests/hil/test_ui.py::test_find_by_digits",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ui_navigation"
+   ],
+   "id": "tests/hil/test_ui.py::test_hub_and_back",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_ui.py::test_injected_keys_count_as_activity",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "key_lock"
+   ],
+   "id": "tests/hil/test_ui.py::test_key_lock",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ui_navigation"
+   ],
+   "id": "tests/hil/test_ui.py::test_keys_move_the_channel",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ui_settings"
+   ],
+   "id": "tests/hil/test_ui.py::test_long_press_time_reaches_input",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ui_navigation"
+   ],
+   "id": "tests/hil/test_ui.py::test_picker_focus_target",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "key_lock"
+   ],
+   "id": "tests/hil/test_ui.py::test_ptt_when_locked_off",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_ui.py::test_quick_color_code_for_now",
+   "optional": [
+    "dmr_voice"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "features": [
+    "vfo"
+   ],
+   "id": "tests/hil/test_ui.py::test_quick_copy_to_vfo",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_ui.py::test_quick_hear_all_latch",
+   "optional": [
+    "dmr_voice"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "features": [
+    "fm"
+   ],
+   "id": "tests/hil/test_ui.py::test_quick_monitor_latch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ui_navigation"
+   ],
+   "id": "tests/hil/test_ui.py::test_quick_settings_open_and_close",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_ui.py::test_quick_timeslot_for_now",
+   "optional": [
+    "dmr_voice"
+   ],
+   "outcome": "passed",
+   "required": false
+  },
+  {
+   "features": [
+    "ui_navigation"
+   ],
+   "id": "tests/hil/test_ui.py::test_recent_from_the_hub",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "channel_edit"
+   ],
+   "id": "tests/hil/test_ui.py::test_save_timeslot_to_channel",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] writes the codeplug: run with --allow-codeplug-write",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_ui.py::test_screenshot_sanity",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ui_navigation"
+   ],
+   "id": "tests/hil/test_ui.py::test_talk_target_picker_on_long_context",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ui_color"
+   ],
+   "id": "tests/hil/test_ui.py::test_theme_is_kept",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ui_settings"
+   ],
+   "id": "tests/hil/test_ui.py::test_updown_changes_the_zone",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "usb_network"
+   ],
+   "id": "tests/hil/test_ui.py::test_usb_network_switch_row",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "vfo"
+   ],
+   "id": "tests/hil/test_ui.py::test_vfo_step_setting",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "vfo"
+   ],
+   "id": "tests/hil/test_ui.py::test_vfo_toggle_key",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "zone_edit"
+   ],
+   "id": "tests/hil/test_ui.py::test_zone_editor_moves_a_channel",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] writes the codeplug: run with --allow-codeplug-write",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "channel_list"
+   ],
+   "id": "tests/hil/test_ui.py::test_zones_and_channels_lists",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "usb_network"
+   ],
+   "id": "tests/hil/test_usb_network.py::test_usb_network_own_address",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "usb_network"
+   ],
+   "id": "tests/hil/test_usb_network.py::test_usb_network_roundtrip",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs"
+   ],
+   "id": "tests/hil/test_usb_network_services.py::test_net_kiss",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "vfo"
+   ],
+   "id": "tests/hil/test_vfo_copy.py::test_copy_to_vfo",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "vfo_dmr"
+   ],
+   "id": "tests/hil/test_vfo_dmr.py::test_vfo_dmr_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_reset_cause_reboot",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_resets[irq-off]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_resets[spin]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_resets[starve]",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] restarts the radio: run with --allow-reboot",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_running",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "watchdog"
+   ],
+   "id": "tests/hil/test_watchdog.py::test_watchdog_test_refused_without_token",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "net_webctl"
+   ],
+   "id": "tests/hil/test_webctl_ctl.py::test_webctl_gps",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "net_webctl"
+   ],
+   "id": "tests/hil/test_webctl_ctl.py::test_webctl_zone_channel",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] re-enumerates the radio as a network adapter: run with --allow-usb-switch",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "zone_share"
+   ],
+   "id": "tests/hil/test_zone_share.py::test_send_channel_heard",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "excused": true,
+   "features": [
+    "zone_share"
+   ],
+   "id": "tests/hil/test_zone_share.py::test_zone_and_channel_between_radios",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] transmits: run with --allow-rf",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "zone_share"
+   ],
+   "id": "tests/hil/test_zone_share.py::test_zone_share_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}
