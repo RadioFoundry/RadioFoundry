@@ -117,7 +117,9 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
   description (`- [ ] translations: es, it`). CI fails on a missing translation, so they are done before the merge.
   English you changed with a translation left the same is a CI warning (`tools/i18n_changes.py`): say in the PR
   whether each language still fits.
-- Docs read like technical documentation: short sentences, tables, no filler.
+- Docs read like technical documentation: short sentences, tables, no filler. Comments, commit messages and PR text
+  are plain engineering English, written the way an engineer would say it, never a device narrating what it does
+  ("One link per run, shared by every step", not "the link opens once, and every step after reuses what came").
 - **Text a user reads** (the site, the radio's screens, error messages, user docs) is natural, professional English, as
   a native technical writer would write it. "No filler" means no padding, never dropping words a native speaker would
   use. Don't copy the clipped style of older strings.
@@ -127,8 +129,12 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
     detail in a trailing phrase, not a second clause: "This installation includes the radio's DMR voice codec,
     previously saved in this browser", not "This browser saved this radio's codec earlier, and the installation uses
     it". A last step joins with a comma: "Hold SK1 until the screen shows IAP_B, then select Continue".
-  - Use active verbs and say who acts. The user gets the imperative ("Select Continue"), and the site calls itself
-    "this page". Avoid vague passives and states ("is transferred", "goes on by itself", "keep X as it is").
+  - In instructions, give the user the imperative ("Select Continue"); the site calls itself "this page". Avoid vague
+    passives ("is transferred", "goes on by itself", "keep X as it is").
+  - Status labels, tooltips and readouts are short state phrases, as an instrument shows them: "Connected", "Idle",
+    "Not calibrated", "In use by a HIL run". Not sentences that narrate a device in the present tense ("The radio
+    answers and is idle", "The gateway keeps what came").
+  - Don't use the pronoun "it": name the noun or rephrase ("Cannot join", not "This radio can't join it").
   - An instruction names the action and when it ends ("Keep the cable plugged in until this page says the installation
     is complete").
   - Keep internal terms out (loader, application area, slot, SoC, probe).
