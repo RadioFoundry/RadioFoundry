@@ -22,7 +22,7 @@ svg .k:focus-visible,svg .k.dn{filter:brightness(1.7) drop-shadow(0 0 4px var(--
 .sk{fill:var(--c);stroke:var(--l);stroke-width:2}svg .sk.dn{fill:var(--a);filter:none}.ld{stroke:var(--m);stroke-dasharray:4}
 .t{fill:var(--fg);font-family:system-ui,sans-serif;font-weight:650;text-anchor:middle;dominant-baseline:central}.ta{fill:#fff}
 .kh{fill:#fff;fill-opacity:.1;stroke:#fff;stroke-opacity:.4;stroke-width:2}.kh:hover{fill-opacity:.3}svg .kh.dn{fill:var(--a);filter:none}
-#scr{width:100%;image-rendering:pixelated}#side{display:grid;gap:12px}
+#scr{width:100%;image-rendering:pixelated}#side{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 #card{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:14px 16px}
 .m,#help,summary{color:var(--m);font-size:13px}#ch{font-size:24px;font-weight:650;margin-top:6px;overflow-wrap:anywhere}
 #fq{font:600 20px ui-monospace,Menlo,monospace}#tags span,#bd{font-size:13px;padding:1px 8px;border-radius:6px;border:1px solid var(--l)}
@@ -34,7 +34,7 @@ button{font:inherit;color:inherit;background:var(--b);border:1px solid var(--l);
 padding:6px 12px;cursor:pointer}button:hover{border-color:var(--a)}button:disabled{opacity:.4}
 button.dn,[aria-pressed=true]{background:var(--a);color:#fff}#ptt{min-height:64px;font-size:18px;font-weight:650;background:var(--c)}
 #ptt.dn{background:var(--r)}#mic{min-height:48px;background:linear-gradient(90deg,color-mix(in srgb,var(--r) 65%,transparent) var(--lvl,0%),var(--c) var(--lvl,0%))}
-#mdev{flex:1;min-width:0;font:inherit;color:inherit;background:var(--b);border:1px solid var(--l);border-radius:8px;min-height:42px}
+#mdev{flex:1 1 100%;min-width:0;font:inherit;color:inherit;background:var(--b);border:1px solid var(--l);border-radius:8px;min-height:42px}
 #mic.dn{border-color:var(--r)}#mgl{display:flex;gap:8px;align-items:center;flex:1}#mg{flex:1;accent-color:var(--a)}#vol{flex:1;accent-color:var(--a)}#note{color:var(--y);margin:0}
 kbd{font:12px ui-monospace,monospace;padding:0 5px;border:1px solid var(--l);border-bottom-width:2px;border-radius:4px;margin-right:3px}
 td{padding:0 12px 0 0;font-size:13px;overflow-wrap:anywhere}
