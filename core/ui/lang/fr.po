@@ -4988,6 +4988,16 @@ msgid "Radio refused to send"
 msgstr "Émission refusée"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
+msgid "Power level not calibrated"
+msgstr "Puissance non calibrée"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_CANT_TUNE"
+msgid "Can't tune this frequency"
+msgstr "Fréquence impossible à accorder"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
 msgid "Air bench: PTT off"
 msgstr "Banc air: PTT coupé"
@@ -5111,6 +5121,11 @@ msgstr "Fréq. hors bande"
 msgctxt "DENY_FIX_PICK_USER_CHANNEL"
 msgid "Pick a user channel to talk"
 msgstr "Choisir canal utilis."
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_ANOTHER_POWER"
+msgid "Pick another power level"
+msgstr "Autre puissance"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_END_BENCH_ON_PC"

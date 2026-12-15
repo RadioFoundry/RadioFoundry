@@ -15,4 +15,3 @@ BOARD_NOT_WRITTEN += NET_USRP # USRP needs 155 kbit/s (mu-law 91); the 115200 ba
 BOARD_UNSUPPORTED += NAND_STORAGE # 16 MiB SPI NOR data flash
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# one speaker, in the radio
 BOARD_NOT_WRITTEN += VOX # the board has no microphone level hook
-BOARD_NOT_WRITTEN += AUDIO_PROBE # the board has no audio tap hook

@@ -14,19 +14,13 @@ CONFIG_FONT_XL ?= y
 CONFIG_FONT_AA ?= y
 # FONT_BIG needs FONT_AA: off with it
 CONFIG_FONT_BIG ?= $(CONFIG_FONT_AA)
-# The bezel hides the panel's edges, in panel pixels: text 6 px from the left or right edge was still clipped on the
-# radio, so 10 px left and right (the 8 px measured on the right leaves no more 8 px columns), 5 px top and bottom
-CONFIG_DISPLAY_INSET_LEFT ?= 10
-CONFIG_DISPLAY_INSET_RIGHT ?= 10
-CONFIG_DISPLAY_INSET_TOP ?= 5
-CONFIG_DISPLAY_INSET_BOTTOM ?= 5
 # The frame buffer holds only the safe area inside those insets, 4 bits a pixel with each row rounded up to whole bytes:
 # 220 x 310, 34,100 B at the defaults instead of the whole panel's 38,400. Nothing is drawn in the insets; the panel's
-# own memory keeps their background. It is worked out here rather than written in board.mk because board.mk is read
-# before this file, so a fixed number there fitted only the default insets: larger ones wasted RAM and smaller ones
-# failed display_dm32.c's build-time check. tools/boards.py reads the number from MCU_DEFS, so it must be a literal
-DM32_FB_BYTES := $(shell echo $$(( (240 - $(CONFIG_DISPLAY_INSET_LEFT) - $(CONFIG_DISPLAY_INSET_RIGHT) + 1) / 2 * \
-	(320 - $(CONFIG_DISPLAY_INSET_TOP) - $(CONFIG_DISPLAY_INSET_BOTTOM)) )))
+# own memory keeps their background. It is worked out from the insets (board.mk) rather than written as a number,
+# which fitted only the default insets: larger ones wasted RAM and smaller ones failed display_dm32.c's build-time
+# check. tools/boards.py reads the number from MCU_DEFS, so it must be a literal
+DM32_FB_BYTES := $(shell echo $$(( (240 - $(DISPLAY_INSET_LEFT) - $(DISPLAY_INSET_RIGHT) + 1) / 2 * \
+	(320 - $(DISPLAY_INSET_TOP) - $(DISPLAY_INSET_BOTTOM)) )))
 MCU_DEFS += -DGFX_FB_BYTES=$(DM32_FB_BYTES)u
 # USRP voice over UDP: received audio alone is 352 B every 20 ms (about 17.6 KB/s before PPP, IP and UDP headers),
 # more than the programming cable's 115200 baud PPP link carries (about 11.5 KB/s each way)
@@ -40,7 +34,6 @@ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q128 class (d
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
-BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
 BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # Bench knobs, both on the classic RF section: DM32_DMR_AF_RX_GAIN (radio_dm32.c: the modem's AF receive gain, RF_MODE
@@ -56,3 +49,5 @@ endif
 
 # The HR_C7000 engine implements the hotspot MS outbound path (drivers/modem/hrc7000/hrc7000_dmr.c)
 MCU_DEFS += -DHOTSPOT_MS_HW=1
+# the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
+BOARD_SYNTH_LOCK := y
