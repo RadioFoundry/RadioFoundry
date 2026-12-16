@@ -271,11 +271,43 @@ Launch only when the bench radio is not needed by another test; battery was
 
 Release/host test notes: `tests/host` `rt4dSimTest` = 44 checks passing;
 release P25+NXDN+IMBE clean build measured 216,900 B flash / 46,768 B RAM;
-AES-enabled 223,668 B flash / 47,184 B RAM (2,112 / 1,696 B RAM free). Diag builds still keep
-`CONFIG_DMR_PRIVACY=0 CONFIG_DMR_AES=0` for now.
+AES-enabled 223,668 B flash / 47,184 B RAM (2,112 / 1,696 B RAM free). The
+currently flashed simulator diag build still keeps `CONFIG_DMR_PRIVACY=0
+CONFIG_DMR_AES=0`; offline AES-enabled simulator diag images are built and
+ready to flash after the soak:
+- `K1_UPDATE=y CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y` (no crash log):
+  `/tmp/radtel/rfoundry_rt4d_diag_sim_aes_nocrash.bin`, SHA-256
+  `fa3f647b26548d2673068d1df983d3c2bef1dd1c68d69270383804b43e2cdc91`,
+  229,472 B flash (94.16%), 47,408 B RAM (96.99%, 1,472 B free).
+- with `K1_UPDATE=y CONFIG_CRASH_LOG=y CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y`:
+  `/tmp/radtel/rfoundry_rt4d_diag_sim_aes.bin`, SHA-256
+  `ea4dec3b64396f5557adaee5d80ad3998a3d87b99d33f70aaabc1f94edb43ecd`,
+  231,124 B flash (94.83%), 48,720 B RAM (99.67%, 160 B free; tight, prefer
+  the no-crash-log image for AES bench voice/SMS tests). Both keep the fixed
+  updater entry at `0x0803E000` and the 1,608 B updater.
 
 Still open:
 - Live off-air P25/NXDN capture with a transmitter (user/DM-32/P25/NXDN
   source) and FM analog audio tap for real voice quality.
 - AES-enabled diag build/flash and DMR 0x81 encrypted voice/SMS bench test.
 - Optional HF6853 audio-cave gating and K1-only HF6853 flash end-to-end test.
+
+### Live receive capture checklist (needs an off-air transmitter)
+
+When the user can transmit (receive-only on the RT-4D; keep the bench radio
+on USB power/battery watch, no RF transmit from the RT-4D):
+
+1. Start raw K1 sniff and/or VFO auto test with `/tmp/radtel/k1_capture_test.py`
+   (or send KISS `0x0A 01` + `0x0C 01 145500000`), capturing the raw
+   `5F 5F D1 06` symbol and `D1 08` audio records to a file.
+2. User transmits a short DMR call (CC1/TS1/TG9), P25 Phase 1 call, and
+   NXDN96 / NXDN48 call on 145.500 MHz (one at a time, ~10 s each, with
+   callsign/ID as appropriate). Note exact frequencies/modes/times.
+3. Stop sniff; inspect diag counters (`st/mode/locks/taps/ataps/airf/ah/
+   ab/af/ap/rxe/fbad`) and replay the captured DIBIT stream through the
+   host tools/emulator to compare with the on-chip simulator vectors.
+4. Record capture file SHA-256 and results in this document; do not commit
+   off-air audio or third-party content to the repository.
+
+FM analog audio is not on the K1/USART3 path; a real FM voice check needs an
+external speaker/line-in tap or microphone recording from the radio.

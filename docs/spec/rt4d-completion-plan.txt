@@ -302,7 +302,7 @@ TASK LIST (15 work packages)
     Next step: verify HF6853 codec frame compatibility against NXDN frames
     before choosing reuse vs user-supplied vocoder.
 
-11. DMR per-channel AES-256 and SMS policy                [ 72% ]
+11. DMR per-channel AES-256 and SMS policy                [ 75% ]
     Depends: 01, 05
     Scope: channel-selected AES-256 upload/clear via HF6853 0x81, no
     frequency/band gating, no fallback key; DMR SMS follows active channel
@@ -314,9 +314,12 @@ TASK LIST (15 work packages)
     1,696 B RAM free) so the encrypted 30-channel codeplug can be loaded on an
     AES-enabled build once a firmware with CPS/K1 write path and bench work
     are approved.
+    Session 5: offline AES-enabled simulator diag images built and verified
+    to fit with fixed updater entry (no-crash-log 229,472 B flash / 47,408 B
+    RAM, 1,472 B free; crash-log variant 231,124 B / 48,720 B, 160 B free).
     Remaining: bench-validate 0x81 upload/clear, encrypted/clear voice and SMS
-    on air, check interop with NR30D/DM-32UV, integrate into tagged diag build
-    (current diag builds still have CONFIG_DMR_PRIVACY=0/CONFIG_DMR_AES=0).
+    on air, check interop with NR30D/DM-32UV, flash the AES-enabled diag image
+    after the current soak (flashed image still has privacy/AES off).
     Exit: T2/T3 clear vs AES-256 behavior and SMS interop pass.
     Next step: build/flash an AES-enabled diag image when bench work approved.
 
