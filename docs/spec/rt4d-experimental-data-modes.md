@@ -100,7 +100,10 @@ QC-LDPC N=512, about 32 bits of CRC/header per information block, RRC alpha 0.5 
 | 24 kSa/s intermediate | 6000 sym/s 4FSK, 4 samples/symbol | 12.0 kbps | rate 3/4 | **~8.0-8.3 kbps** | Cave/analog-passband experiment; 4 sps margin small |
 | 48 kSa/s target | 9600 sym/s 4FSK, 5 samples/symbol, 20/25 kHz | 19.2 kbps | rate 3/4 | **~12.5-13.2 kbps** | Main wideband target; hardware/analog gates |
 | 48 kSa/s high-SNR stretch | 9600 sym/s 4FSK with rate 7/8 or longer blocks | 19.2 kbps | rate 7/8 | up to **~15-16 kbps** | Higher SNR/longer blocks; short-block N=512 rate 7/8 may have poor waterfall |
-| 48 kSa/s wide stretch | 12000 sym/s 4FSK, 4 samples/symbol, 20/25 kHz | 24.0 kbps | rate 3/4 | **~15.5-16.5 kbps** | 4 sps and 18 kHz occupied BW; not a conservative target |
+| 48 kSa/s wide stretch | 12000 sym/s 4FSK, 4 samples/symbol, 20/25 kHz | 24.0 kbps | rate 3/4 | **~15.5-16.5 kbps** | 4 sps and ~14.4-16.2 kHz occupied BW; not a conservative target |
+| 48 kSa/s high-SNR wide | 12000 sym/s 4FSK, 4 samples/symbol | 24.0 kbps | rate 7/8+ / light FEC | **~19-21 kbps** | 20-22 kbps needs near-uncoded/high-SNR; raw ceiling 24 kbps |
+| 48 kSa/s extreme stretch | 16000 sym/s 4FSK, 3 samples/symbol | 32.0 kbps | rate 3/4 | **~20.5-22 kbps** | 3 sps and ~19.2 kHz occupied at alpha 0.2; marginal timing/Nyquist/analog, high-risk |
+| 2 x 25 kHz aggregation | two alternating 9600 sym/s 4FSK channels | 2 x 19.2 kbps | rate 3/4 | **~22-24 kbps aggregate** | Time-sliced hopping; hop/sync overhead and latency, regulatory limits |
 | BK4819 internal FSK | 2-FSK engine over AT32 SPI | engine-dependent (likely <=9.6 kbps) | rate 1/2-3/4 | likely **<=4-6.6 kbps** | Check datasheet/engine max rate; independent of HF6853 sampling |
 | 2-level 9600 bps fallback | 9600 sym/s 2-level at 24 kSa/s (2.5 sps) | 9.6 kbps | rate 3/4 | ~6.0-6.6 kbps | Same raw rate as 4800 4FSK; not a speed gain |
 
@@ -109,7 +112,10 @@ QC-LDPC N=512, about 32 bits of CRC/header per information block, RRC alpha 0.5 
 symbol and analog passband hold up. With the 48 kSa/s HF6853 path, the primary target is
 **~13 kbps net** at 9600 sym/s 4FSK with rate-3/4 LDPC (consistent with the earlier
 "13-14 kbps rapid burst" goal); **~15-16 kbps net** is a high-SNR/4-sps stretch, not a
-baseline promise. Raw channel rate at 9600 sym/s 4FSK is 19.2 kbps.
+baseline promise. Raw channel rate at 9600 sym/s 4FSK is 19.2 kbps, so **20-22 kbps net
+cannot come from 9600 sym/s 4FSK at all**: it requires either 12000 sym/s with very light
+FEC/high SNR, a risky 16000 sym/s (3 sps) mode, or alternating at least two 25 kHz
+channels.
 
 UART note for 9600 sym/s 4FSK: there are 19.2 k coded bits/s. Sending 2-bit LLRs per coded
 bit is 38.4 kbps (fits 115200 comfortably); 4-bit LLRs per coded bit is 76.8 kbps plus
