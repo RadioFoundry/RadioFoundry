@@ -246,17 +246,20 @@ static void host_task(void *arg)
 	(void)arg;
 	uint32_t last = 0;
 	for (;;) {
+		if (rt4d_baseband_passthrough_active()) {
+			rt4d_baseband_bridge_pump();
+			vTaskDelay(pdMS_TO_TICKS(1));
+			continue;
+		}
 		uint32_t now = hal_millis();
 		if ((uint32_t)(now - last) > 2000u) {
 			last = now;
-			if (!rt4d_baseband_passthrough_active()) {
-				for (const char *m = "\r\n#K1\r\n"; *m != 0; m++) {
-					at32_uart_put(USART6, (uint8_t)*m);
-				}
+			for (const char *m = "\r\n#K1\r\n"; *m != 0; m++) {
+				at32_uart_put(USART6, (uint8_t)*m);
 			}
 		}
 		rt4d_host_poll();
-		vTaskDelay(pdMS_TO_TICKS(5));
+		vTaskDelay(pdMS_TO_TICKS(rt4d_baseband_passthrough_active() ? 1 : 5));
 	}
 }
 
@@ -372,8 +375,8 @@ void USART6_IRQHandler(void)
 	if (c >= 0) {
 		uint8_t b = (uint8_t)c;
 		if (rt4d_baseband_passthrough_active()) {
-			// Raw recovery mode: the host's bytes go straight to the HF6853, unparsed.
-			at32_uart_put(USART3, b);
+			// Raw bridge: queue the host's byte; the host task forwards it to USART3 unparsed.
+			rt4d_baseband_passthrough_host_byte(b);
 			return;
 		}
 		rt4d_host_feed(&b, 1u);

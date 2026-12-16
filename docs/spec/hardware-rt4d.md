@@ -115,8 +115,9 @@ GPIO index used by RadioFoundry: `0–31` A, `32–63` B, `64–95` C, `96–127
 
 ### DMR baseband (verified)
 
-- Serial link: **USART3** (`0x40004800`, APB1) at **115200 8N1**, PA6 receive,
-  PA7 transmit, both at **MUX7** (AT32F423 reference manual, port A table).
+- Serial link: **USART3** (`0x40004800`, APB1) at **115200 8N1**, PA6 receive
+  at **MUX8** (`USART3_RX`; PA6 MUX7 is `USART3_CTS`), PA7 transmit at
+  **MUX7** (`USART3_TX`) (AT32F423 reference manual, port A table).
   Both ends are configured at 115200 in the start-up path
   (`0x08016D36` and `0x08016D3E`).
 - Power/reset: after the LCD init, PB1 is driven **low for 200 ms**, then high

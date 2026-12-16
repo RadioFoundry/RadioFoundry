@@ -42,11 +42,14 @@ digital transmission without manually switching the radio into DMR first.
 ## Tester checklist (2–5 min)
 
 Preconditions: patched HF6853 image (`13f03fc1…` for V1.2.0.24 or
-`0d3ad09d…` for V1.2.0.32) **and** this patched AT32 build. The RadioFoundry
-AT32 firmware does not implement DMR update mode, so flash in this order:
-restore stock AT32 -> flash the HF6853 patch with the OEM DMR Upgrade Tool ->
-flash the RadioFoundry AT32 build back over K1. Keep the matching stock vendor
-image and recovery path ready.
+`0d3ad09d…` for V1.2.0.32) **and** this patched AT32 build. With the
+diagnostic AT32 build (`K1_UPDATE=y`, KISS `0x0F` clean bridge) the HF6853
+patch can be flashed through K1 with the OEM tool relay (`--kiss-dmr`) or the
+K1 host script without MENU+power; see `docs/testing/rt4d-diag-k1-update.md`.
+On a normal RadioFoundry AT32 build without the bridge, restore stock AT32 ->
+flash the HF6853 patch with the OEM DMR Upgrade Tool -> flash the RadioFoundry
+AT32 build back over K1. Keep the matching stock vendor image and recovery path
+ready.
 
 1. Put the RT-4D in VFO/FM on a simplex frequency; leave scan/dual-watch off.
 2. Transmit DMR from a DM-32UV on **CC 1, TS 1, TG 9** (or match the hint).

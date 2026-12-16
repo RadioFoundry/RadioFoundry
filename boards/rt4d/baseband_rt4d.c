@@ -153,7 +153,15 @@ static uint16_t last_len;
 static volatile uint32_t replies;
 static volatile bool pt_active;
 static volatile bool pt_clean;
+static volatile bool pt_ready;	// false while the HF6853 is held in reset: drop host bytes, keep pacing
 static volatile uint32_t pt_last_ms;
+// Raw bridge queues: the interrupts only push bytes, so neither side can overrun the other when a
+// burst of back-to-back bytes arrives. The K1 host task drains both through rt4d_baseband_bridge_pump().
+#define PT_RING 512u
+static volatile uint8_t pt_host_ring[PT_RING];
+static volatile uint16_t pt_host_head, pt_host_tail;
+static volatile uint8_t pt_mod_ring[PT_RING];
+static volatile uint16_t pt_mod_head, pt_mod_tail;
 static volatile uint32_t tap_seen;
 // Symbol frame queue (radio task drains; baseband parser runs on the K1 host task or status poll)
 #define TAP_FRAMES	4u
@@ -172,9 +180,13 @@ void USART3_IRQHandler(void)
 		return;
 	}
 	if (pt_active) {
-		// Recovery flasher: the HF6853's byte goes straight back to the K1 host.
-		at32_uart_put(USART6, (uint8_t)c);
-		pt_last_ms = hal_millis();
+		// Raw bridge: queue the HF6853's byte for the K1 host (pt_last_ms tracks host traffic only,
+		// so a babbling module cannot keep the AT32 stuck in the bridge).
+		uint16_t next = (uint16_t)((pt_mod_head + 1u) % PT_RING);
+		if (next != pt_mod_tail) {
+			pt_mod_ring[pt_mod_head] = (uint8_t)c;
+			pt_mod_head = next;
+		}
 		return;
 	}
 	uint16_t next = (uint16_t)((rx_head + 1u) % RX_RING);
@@ -192,8 +204,8 @@ void rt4d_baseband_init(void)
 	// frames. The old code sent B0 immediately (or after 60 ms), so the first init sequence timed out and
 	// VFO auto-detect ran with no symbol stream. Keep the boot wait here for every normal init.
 	hal_delay_ms(250);
-	at32_pin_af(GPIOA, AT32_PIN(7), RT4D_AF_USART3, false);
-	at32_pin_rx(GPIOA, AT32_PIN(6), RT4D_AF_USART3, AT32_PULL_UP);
+	at32_pin_af(GPIOA, AT32_PIN(7), RT4D_AF_USART3_TX, false);
+	at32_pin_rx(GPIOA, AT32_PIN(6), RT4D_AF_USART3_RX, AT32_PULL_UP);
 	at32_uart_start(USART3, 115200, true);
 	NVIC_EnableIRQ(USART3_IRQn);
 	rx_head = rx_tail = 0u;
@@ -328,7 +340,11 @@ static void passthrough_start(bool clean)
 {
 	static const uint8_t connect[5] = { 0x01u, 0xE0u, 0xFCu, 0x01u, 0x00u };
 	pt_clean = clean;
+	pt_ready = false;
 	pt_active = true;
+	pt_last_ms = hal_millis();	// the bridge is live during the connect burst too; polling must not time it out
+	pt_host_head = pt_host_tail = 0u;
+	pt_mod_head = pt_mod_tail = 0u;
 	rx_head = rx_tail = 0u;
 	rx_len = 0u;
 	// The BK7252 bootloader samples UART1 only briefly after reset, so have USART3 ready *before*
@@ -339,16 +355,25 @@ static void passthrough_start(bool clean)
 			at32_uart_put(USART6, (uint8_t)*m);
 		}
 	}
+	at32_pin_af(GPIOA, AT32_PIN(7), RT4D_AF_USART3_TX, false);
+	at32_pin_rx(GPIOA, AT32_PIN(6), RT4D_AF_USART3_RX, AT32_PULL_UP);
 	at32_uart_start(USART3, 115200, true);
+	NVIC_EnableIRQ(USART3_IRQn);
 	rt4d_baseband_power_on();
-	// The bootloader in the HF6853 samples UART1 for only a short window. Send the connect frame
-	// repeatedly for ~1 s (the OEM tool retries it too) instead of a single shot.
-	for (uint16_t n = 0; n < 100u; n++) {
-		for (uint8_t i = 0; i < sizeof(connect); i++) {
-			at32_uart_put(USART3, connect[i]);
+	// The bootloader in the HF6853 samples UART1 for only a short window. In raw recovery mode the
+	// AT32 sends the connect frame for ~1 s. In the clean DMR bridge the OEM tool is already retrying
+	// its own connect frames (~4 ms apart); those are forwarded straight through by USART6_IRQHandler
+	// (also during the 200 ms PB1 pulse), so do not write USART3 from this context as well: two
+	// writers would interleave bytes in the transmit data register.
+	if (!clean) {
+		for (uint16_t n = 0; n < 100u; n++) {
+			for (uint8_t i = 0; i < sizeof(connect); i++) {
+				at32_uart_put(USART3, connect[i]);
+			}
+			hal_delay_ms(10);
 		}
-		hal_delay_ms(10);
 	}
+	pt_ready = true;	// PB1 has been released; host bytes now pass through at their own pace
 	if (!clean) {
 		for (const char *m = "#PD\r\n"; *m != 0; m++) {
 			at32_uart_put(USART6, (uint8_t)*m);
@@ -364,6 +389,9 @@ static void passthrough_stop(void)
 {
 	pt_active = false;
 	pt_clean = false;
+	pt_ready = false;
+	pt_host_head = pt_host_tail = 0u;
+	pt_mod_head = pt_mod_tail = 0u;
 	rx_head = rx_tail = 0u;
 	rx_len = 0u;
 	at32_uart_start(USART3, 115200, true);
@@ -386,6 +414,63 @@ void rt4d_baseband_dmr_update_enter(void)
 void rt4d_baseband_dmr_update_exit(void)
 {
 	passthrough_stop();
+}
+
+// Called from the USART6 interrupt for each host byte while the bridge is active.
+void rt4d_baseband_passthrough_host_byte(uint8_t b)
+{
+	if (!pt_active) {
+		return;
+	}
+	pt_last_ms = hal_millis();
+	if (!pt_ready) {
+		// The HF6853 is still in reset (PB1 low): discard, so the frames that were queued during
+		// the pulse do not flush back-to-back and overrun the bootloader's paced UART receiver.
+		return;
+	}
+	uint16_t next = (uint16_t)((pt_host_head + 1u) % PT_RING);
+	if (next != pt_host_tail) {
+		pt_host_ring[pt_host_head] = b;
+		pt_host_head = next;
+	}
+}
+
+// Drain both bridge queues from the host task. USART TX is polled at line rate, interleaving the
+// directions one byte at a time; a short grace wait picks up the next byte of a continuous stream.
+void rt4d_baseband_bridge_pump(void)
+{
+	if (!pt_active) {
+		return;
+	}
+	for (;;) {
+		bool moved = false;
+		if (pt_host_tail != pt_host_head) {
+			uint8_t b = pt_host_ring[pt_host_tail];
+			pt_host_tail = (uint16_t)((pt_host_tail + 1u) % PT_RING);
+			at32_uart_put(USART3, b);
+			moved = true;
+		}
+		if (pt_mod_tail != pt_mod_head) {
+			uint8_t b = pt_mod_ring[pt_mod_tail];
+			pt_mod_tail = (uint16_t)((pt_mod_tail + 1u) % PT_RING);
+			at32_uart_put(USART6, b);
+			moved = true;
+		}
+		if (moved) {
+			continue;
+		}
+		uint32_t start = hal_micros();
+		bool got = false;
+		while ((uint32_t)(hal_micros() - start) < 300u) {
+			if (pt_host_tail != pt_host_head || pt_mod_tail != pt_mod_head) {
+				got = true;
+				break;
+			}
+		}
+		if (!got) {
+			break;
+		}
+	}
 }
 
 bool rt4d_baseband_passthrough_active(void)
@@ -480,6 +565,8 @@ bool rt4d_baseband_passthrough_active(void) { return false; }
 bool rt4d_baseband_passthrough_clean(void) { return false; }
 void rt4d_baseband_dmr_update_enter(void) {}
 void rt4d_baseband_dmr_update_exit(void) {}
+void rt4d_baseband_passthrough_host_byte(uint8_t b) { (void)b; }
+void rt4d_baseband_bridge_pump(void) {}
 uint32_t rt4d_baseband_replies_count(void) { return 0u; }
 uint32_t rt4d_baseband_tap_seen_count(void) { return 0u; }
 bool rt4d_baseband_send(const uint8_t *frame, uint16_t len, uint16_t timeout_ms)

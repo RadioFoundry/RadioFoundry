@@ -557,6 +557,18 @@ static void vfo_auto_service(void)
 
 static void status(radio_status_t *st)
 {
+	if (rt4d_baseband_passthrough_active()) {
+		// The K1 bridge needs USART3 interrupts serviced within one byte time. The BK4819's
+		// bit-banged 3-wire reads disable interrupts for hundreds of microseconds, so skip
+		// all RF polling (and its critical sections) while the bridge owns the link. Keep
+		// polling the baseband layer so the bridge's idle auto-reset and LED still run.
+		rt4d_baseband_poll();
+		st->rssi_dbm = -130;
+		st->noise = 255u;
+		st->carrier = false;
+		st->tone_ok = true;
+		return;
+	}
 #if CONFIG_AIR
 	rt4d_air_service();
 #endif

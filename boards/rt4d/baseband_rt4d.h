@@ -37,6 +37,10 @@ bool rt4d_baseband_passthrough_active(void);
 void rt4d_baseband_dmr_update_enter(void);
 void rt4d_baseband_dmr_update_exit(void);
 bool rt4d_baseband_passthrough_clean(void);
+// Queue one host->module byte from the USART6 interrupt (refreshes the bridge idle timer).
+void rt4d_baseband_passthrough_host_byte(uint8_t b);
+// Drain both bridge queues to the USARTs; call from the K1 host task while the bridge is active.
+void rt4d_baseband_bridge_pump(void);
 // Diagnostic counters (K1 diagnostics).
 uint32_t rt4d_baseband_replies_count(void);
 uint32_t rt4d_baseband_tap_seen_count(void);

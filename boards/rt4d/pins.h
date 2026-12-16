@@ -64,7 +64,8 @@
 #define KEY_COLS 4
 
 // Alternate functions (AT32F423 reference manual, table 5-7, port A)
-#define RT4D_AF_USART3  7  // PA6 = USART3_RX, PA7 = USART3_TX (baseband)
+#define RT4D_AF_USART3_TX 7  // PA7 = USART3_TX (baseband)
+#define RT4D_AF_USART3_RX 8  // PA6 = USART3_RX (baseband; PA6 MUX7 is USART3_CTS)
 #define RT4D_AF_USART6  8  // PA11 = USART6_TX, PA12 = USART6_RX (host link)
 
 #endif

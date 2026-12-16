@@ -61,11 +61,14 @@ version.
 ## Flashing and recovery
 
 Use the stock **Windows OEM DMR Upgrade Tool** (from the matching Radtel
-package) to flash the matching `hf6853_patch_<version>.bin`. **Restore stock
-AT32 first:** the RadioFoundry AT32 firmware does not implement the stock DMR
-update mode that the OEM tool uses, so flash stock AT32 (V3.22 for HF6853
-V1.2.0.24) -> OEM tool flashes the HF6853 patch -> reflash the RadioFoundry
-AT32 build over K1. Keep the unmodified same-version vendor file
+package) to flash the matching `hf6853_patch_<version>.bin`. With the
+diagnostic RadioFoundry AT32 build (`K1_UPDATE=y`) the clean K1 bridge (KISS
+`0x0F`) lets the OEM tool flash through K1 without the stock MENU+power update
+mode (relay `--kiss-dmr` or `rt4d-cps/flash_hf6853_k1.py`; see
+`docs/testing/rt4d-diag-k1-update.md`). On a normal RadioFoundry AT32 build
+without the bridge, restore stock AT32 first: flash stock AT32 (V3.22 for
+HF6853 V1.2.0.24) -> OEM tool flashes the HF6853 patch -> reflash the
+RadioFoundry AT32 build over K1. Keep the unmodified same-version vendor file
 (`FM100B_V1.2.0.24_20251010.bin` or `FM100B_V1.2.0.32_20260130.bin`) as the
 HF6853 recovery image. Do not interrupt the flash. Flashing is a radio-writing
 operation; only flash a radio you own and can recover.

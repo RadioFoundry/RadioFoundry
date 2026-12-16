@@ -1,8 +1,12 @@
 # RT-4D Windows VM: OEM DMR Upgrade Tool runbook
 
 How to drive the UTM Windows VM that flashes the RT-4D HF6853 (BK7252) baseband
-with the stock `DMR Upgrade Tool`. This is the only working HF6853 update path
-today; the RadioFoundry AT32 firmware does not implement DMR update mode.
+with the stock `DMR Upgrade Tool`. On a radio running the diagnostic
+RadioFoundry AT32 build (`K1_UPDATE=y`), use the relay's `--kiss-dmr` mode
+instead of MENU+power: it sends KISS `0x0F`, forwards the tool's paced CONNECT
+stream, disables hold-baud, and strips diagnostics/banner (see
+`docs/testing/rt4d-diag-k1-update.md`). The MENU+power flow below remains the
+stock-AT32 fallback.
 
 > **Bench status (2026-12-15): HF6853 patch flash COMPLETE.**
 > After two earlier partial/aborted captures (see failure notes below), a clean
