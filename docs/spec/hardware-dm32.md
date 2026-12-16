@@ -704,6 +704,15 @@ like an AGC/gain table).
 30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140. 48 bits 3:0 (the AF level into the
 modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
 
+**AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
+73=4682 (AFC on, the power-on value) to Enter DMR. With the AFC on in FM receive, a carrier with CTCSS comes through
+clean for about 2 s after a receiver restart. The AFC then follows the tone in steps, which adds lines at every
+harmonic of the tone about 20 dB over the bare-carrier floor and level with the tone's deviation (300-1000 Hz the
+same), heard as a buzz. Later the AFC walks to a limit and loses the carrier: full noise until the next restart, and
+squelch and CTCSS decode chatter. With the AFC off the harmonics stay at the bare-carrier floor, and a carrier 1.5 or
+3 kHz off frequency is received as cleanly as one on frequency (measured on the FM receive copy into the HR_C7000, 438.5 MHz,
+25 kHz, CTCSS 100 and 203.5 Hz). The AFC range field (bits 13:11) made no difference. Issue #701.
+
 ### 8.3 Frequency, band, state, bandwidth
 
 | Item | Value |

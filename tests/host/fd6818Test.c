@@ -294,10 +294,14 @@ static void test_sequences(void)
 	for (int k = 0; k < chip.n; k++) {
 		CHECK(chip.log[k].reg < 0x80);	// the earlier 0xC7 entry was a read cycle
 	}
+	CHECK(chip.regs[0x73] == 0x4682);	// AFC on in DMR, as before (issue #701 changed FM only)
 	chip.n = 0;
 	fd6818_set_mode(&dev, FD6818_MODE_FM);
 	i = find_last(0x43);
 	CHECK(i >= 0 && chip.log[i].val == 0x3028);
+	// AFC off in FM, before the receiver restarts: on, it follows a CTCSS tone and buzzes (issue #701)
+	i = find_last(0x73);
+	CHECK(i >= 0 && chip.log[i].val == 0x4692 && i < find_last(0x30));
 
 	chip.n = 0;
 	fd6818_set_tx_ctcss(&dev, 885);
