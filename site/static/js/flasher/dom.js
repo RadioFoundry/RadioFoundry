@@ -13,6 +13,8 @@ export { LANG };
 export const ROOT = globalThis.document?.body.dataset.root || "";
 // the root of the page's language (data-home): links to other pages, so they stay in the visitor's language
 export const HOME = globalThis.document?.body.dataset.home ?? ROOT;
+// The project's backend: custom builds, the flash log and problem reports
+export const API = "https://api.radiofoundry.org/v1/";
 
 export function h(tag, attrs = {}, ...children) {
 	const el = document.createElement(tag);

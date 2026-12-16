@@ -42,6 +42,7 @@ class El {
 	close() { for (const f of this.listeners.close || []) f(); }
 	focus() {}
 	remove() {}
+	replaceWith(x) { this.replacedBy = x; }
 	click() {}
 }
 const strings = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
@@ -343,4 +344,91 @@ test("the report line under a failure links Discord, the community group and the
 	globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
 	await bare.initReporting({ tool: "flasher", context: () => ({}) });
 	assert.ok(!bare.reportLine().textContent.includes(en["report.help_lead"]));
+});
+
+// The editor's Report a Problem posts the report as the installer's does. A codeplug has no kind that is sent, so it
+// goes only in the downloaded zip, and the dialog says so
+test("the editor's report goes to the backend without the codeplug; the dialog says how to share one", async () => {
+	const ed = await import("../static/js/report.js?editor-backend");
+	const be = backend();
+	globalThis.fetch = be.fetchFn;
+	diag.reset();
+	diag.error("read", new Error("The radio did not answer through the programming cable."));
+	const files = () => [{ name: "codeplug-edited.bin", label: en["report.attach_codeplug"], checked: true, data: () => new Uint8Array(8) }];
+	const meta = () => ({ tool: "editor", board: "board-a", task: "codeplug", step: "read", result: "failed", error: "read: no answer" });
+	await ed.initReporting({ tool: "editor", context: () => ({}), attachments: files, backend: { api: "https://api.radiofoundry.org/v1/", meta, lead: "report.text_backend_editor" } });
+	const d = ed.reportDialog();
+	const text = clean(d, "editor, backend");
+	assert.ok(text.includes(en["report.text_backend_editor"]));
+	assert.ok(text.includes(en["report.attach_note_download"]));
+	await press(find(d, (e) => e.tagName === "BUTTON" && e.textContent === en["report.send"])[0]);
+	const posts = be.calls.filter((c) => c.url.pathname.startsWith("/v1/reports"));
+	assert.equal(posts.length, 1, "the report only, no codeplug");
+	const body = JSON.parse(posts[0].init.body);
+	assert.deepEqual([body.tool, body.board, body.task, body.step], ["editor", "board-a", "codeplug", "read"]);
+	assert.ok(body.trail.some((l) => l.includes("read: ")), "the trail");
+	assert.ok(d.textContent.includes("Report sent: R7K2."));
+});
+
+// A stand-in for the Sentry browser bundle: event ids in order, the ingest's answers given by the test
+function fakeSentry() {
+	const S = { hooks: {}, n: 0, onFlush: null };
+	Object.assign(S, {
+		init() {}, setTag() {},
+		getClient: () => ({ on: (ev, f) => { S.hooks[ev] = f; } }),
+		captureException: () => `e${++S.n}aaaaaaaaaaaaaa`,
+		captureMessage: () => `m${++S.n}aaaaaaaaaaaaaa`,
+		withScope: (fn) => fn({ addAttachment() {}, setTag() {}, setContext() {} }),
+		flush: async () => { S.onFlush?.(); return true; },
+		answer: (id, statusCode) => S.hooks.afterSendEvent({ event_id: id }, statusCode ? { statusCode } : {}),
+	});
+	return S;
+}
+
+// "Reported" only once the error tracker took the event: the SDK can drop an event in the browser, and nothing
+// answers, and the user must not be told the error was reported (#1955: a reference that reached no one)
+test("an error says it was reported only after the error tracker took it; otherwise the report line stays", async () => {
+	const S = fakeSentry();
+	const saved = { Sentry: globalThis.Sentry, location: globalThis.location, head: document.head };
+	globalThis.Sentry = S;
+	globalThis.location = { search: "", hostname: "test", hash: "" };
+	document.head = { append: (el) => el.onload?.() };
+	globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ reports: { sentry_dsn: "https://k@example.org/1" } }) });
+	try {
+		const r = await import("../static/js/report.js?sentry");
+		await r.initReporting({ tool: "editor", context: () => ({}) });
+		const reported = (id) => en["report.reported"].replace("{id}", id);
+
+		// taken: the report line first, then the reported box in its place
+		const ok = diag.error("read", new Error("no answer"));
+		const line = r.reportedLine(ok);
+		assert.ok(line.textContent.includes(en["report.lead"]) && !line.textContent.includes(reported("e1aaaaaa")));
+		S.answer(ok.eventId, 200);
+		assert.ok(line.replacedBy?.textContent.includes(reported("e1aaaaaa")), "reported once taken");
+		assert.ok(r.reportedLine(ok).textContent.includes(reported("e1aaaaaa")), "shown again: reported right away");
+
+		// dropped in the browser (no answer) or refused (429): never "reported"
+		const held = diag.error("read", new Error("no answer"));
+		const heldLine = r.reportedLine(held);
+		assert.equal(heldLine.replacedBy, undefined);
+		assert.ok(!r.reportedLine(held).textContent.includes(reported("e2aaaaaa")));
+		const refused = diag.error("read", new Error("no answer"));
+		const refusedLine = r.reportedLine(refused);
+		S.answer(refused.eventId, 429);
+		assert.equal(refusedLine.replacedBy, undefined);
+
+		// Report a Problem without a backend: "sent" only when the ingest took it
+		const send = async () => {
+			const d = r.reportDialog();
+			await press(find(d, (e) => e.tagName === "BUTTON" && e.textContent === en["report.send"])[0]);
+			return d.textContent;
+		};
+		S.onFlush = null;
+		assert.ok((await send()).includes(en["report.send_failed"]), "no answer: not sent");
+		S.onFlush = () => S.answer(`m${S.n}aaaaaaaaaaaaaa`, 200);
+		assert.ok((await send()).includes(en["report.sent"].replace("{id}", `m${S.n}aaaaaa`)), "taken: sent with its reference");
+	} finally {
+		Object.assign(globalThis, { Sentry: saved.Sentry, location: saved.location });
+		document.head = saved.head;
+	}
 });
