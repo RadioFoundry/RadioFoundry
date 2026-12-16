@@ -827,6 +827,226 @@ ysf_status_t ysf_voice_type2_decode(const uint8_t vch72[YSF_VCH_HALFRATE_BITS],
 }
 
 /* ------------------------------------------------------------------------- */
+/* Frame builders (TX-side assembly, host use only)                           */
+/* ------------------------------------------------------------------------- */
+
+#define YSF_PAYLOAD_OFFSET (YSF_FS_BITS + YSF_FICH_BITS) /* 240 */
+
+static void build_frame_base(uint8_t frame[YSF_FRAME_BITS],
+                             const ysf_fich_fields_t *fields)
+{
+    uint8_t info[YSF_FICH_INFO_BITS];
+    uint8_t fich[YSF_FICH_BITS];
+
+    memset(frame, 0, YSF_FRAME_BITS);
+    ysf_fs_to_bits(frame);
+    ysf_fich_fields_pack(fields, info);
+    ysf_fich_encode(info, fich);
+    copy_bits(frame + YSF_FS_BITS, fich, YSF_FICH_BITS);
+}
+
+static void write_dual_dch_payload(uint8_t frame[YSF_FRAME_BITS],
+                                   const uint8_t d1[YSF_DCH360_DATA_BITS],
+                                   const uint8_t d2[YSF_DCH360_DATA_BITS])
+{
+    uint8_t c1[YSF_DCH360_CODED_BITS];
+    uint8_t c2[YSF_DCH360_CODED_BITS];
+    size_t i;
+
+    ysf_dch360_encode(d1, c1);
+    ysf_dch360_encode(d2, c2);
+    for (i = 0; i < 5u; i++) {
+        copy_bits(frame + YSF_PAYLOAD_OFFSET + i * 144u, c1 + i * 72u, 72u);
+        copy_bits(frame + YSF_PAYLOAD_OFFSET + i * 144u + 72u,
+                  c2 + i * 72u, 72u);
+    }
+}
+
+static ysf_status_t build_hc_tc(uint8_t out_bits[YSF_FRAME_BITS],
+                                const ysf_fich_fields_t *fields,
+                                const ysf_callsigns_t *callsigns,
+                                uint8_t fi)
+{
+    uint8_t d1[YSF_DCH360_DATA_BITS];
+    uint8_t d2[YSF_DCH360_DATA_BITS];
+    ysf_fich_fields_t f;
+
+    if (!out_bits || !fields || !callsigns) {
+        return YSF_ERR_ARG;
+    }
+    f = *fields;
+    f.fi = fi;
+    ysf_bytes_to_bits(callsigns->dest, YSF_CSD_CALL_BYTES, d1);
+    ysf_bytes_to_bits(callsigns->src, YSF_CSD_CALL_BYTES, d1 + 80u);
+    ysf_bytes_to_bits(callsigns->downlink, YSF_CSD_CALL_BYTES, d2);
+    ysf_bytes_to_bits(callsigns->uplink, YSF_CSD_CALL_BYTES, d2 + 80u);
+    build_frame_base(out_bits, &f);
+    write_dual_dch_payload(out_bits, d1, d2);
+    return YSF_OK;
+}
+
+ysf_status_t ysf_frame_build_hc(uint8_t out_bits[YSF_FRAME_BITS],
+                                const ysf_fich_fields_t *fields,
+                                const ysf_callsigns_t *callsigns)
+{
+    return build_hc_tc(out_bits, fields, callsigns, YSF_FI_HEADER);
+}
+
+ysf_status_t ysf_frame_build_tc(uint8_t out_bits[YSF_FRAME_BITS],
+                                const ysf_fich_fields_t *fields,
+                                const ysf_callsigns_t *callsigns)
+{
+    return build_hc_tc(out_bits, fields, callsigns, YSF_FI_TERMINATOR);
+}
+
+ysf_status_t ysf_frame_build_cc_type1(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t dch_data[YSF_DCH360_DATA_BITS],
+    const uint8_t voice[YSF_MAX_VOICE_BLOCKS][YSF_HALFRATE_VOICE_BITS],
+    const uint8_t fec[YSF_MAX_VOICE_BLOCKS][YSF_HALFRATE_FEC_BITS])
+{
+    uint8_t coded[YSF_DCH360_CODED_BITS];
+    uint8_t vch[YSF_VCH_HALFRATE_BITS];
+    ysf_fich_fields_t f;
+    size_t i;
+
+    if (!out_bits || !fields || !dch_data || !voice || !fec) {
+        return YSF_ERR_ARG;
+    }
+    f = *fields;
+    f.fi = YSF_FI_COMM;
+    f.dt = YSF_DT_VD_TYPE1;
+    ysf_dch360_encode(dch_data, coded);
+    build_frame_base(out_bits, &f);
+    for (i = 0; i < 5u; i++) {
+        copy_bits(vch, voice[i], YSF_HALFRATE_VOICE_BITS);
+        copy_bits(vch + YSF_HALFRATE_VOICE_BITS, fec[i],
+                  YSF_HALFRATE_FEC_BITS);
+        copy_bits(out_bits + YSF_PAYLOAD_OFFSET + i * 144u,
+                  coded + i * 72u, 72u);
+        copy_bits(out_bits + YSF_PAYLOAD_OFFSET + i * 144u + 72u,
+                  vch, YSF_VCH_HALFRATE_BITS);
+    }
+    return YSF_OK;
+}
+
+ysf_status_t ysf_frame_build_cc_type2(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t dch_data[YSF_DCH200_DATA_BITS],
+    const uint8_t voice[YSF_MAX_VOICE_BLOCKS][YSF_HALFRATE_VOICE_BITS])
+{
+    uint8_t coded[YSF_DCH200_CODED_BITS];
+    uint8_t vch[YSF_VCH_HALFRATE_BITS];
+    uint8_t vech[YSF_VECH_TYPE2_BITS];
+    ysf_fich_fields_t f;
+    size_t i;
+
+    if (!out_bits || !fields || !dch_data || !voice) {
+        return YSF_ERR_ARG;
+    }
+    f = *fields;
+    f.fi = YSF_FI_COMM;
+    f.dt = YSF_DT_VD_TYPE2;
+    ysf_dch200_encode(dch_data, coded);
+    build_frame_base(out_bits, &f);
+    for (i = 0; i < 5u; i++) {
+        ysf_voice_type2_encode(voice[i], vch, vech);
+        copy_bits(out_bits + YSF_PAYLOAD_OFFSET + i * 144u,
+                  coded + i * 40u, 40u);
+        copy_bits(out_bits + YSF_PAYLOAD_OFFSET + i * 144u + 40u,
+                  vch, YSF_VCH_HALFRATE_BITS);
+        copy_bits(out_bits + YSF_PAYLOAD_OFFSET + i * 144u + 112u,
+                  vech, YSF_VECH_TYPE2_BITS);
+    }
+    return YSF_OK;
+}
+
+ysf_status_t ysf_frame_build_cc_data_fr(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t dch1_data[YSF_DCH360_DATA_BITS],
+    const uint8_t dch2_data[YSF_DCH360_DATA_BITS])
+{
+    ysf_fich_fields_t f;
+
+    if (!out_bits || !fields || !dch1_data || !dch2_data) {
+        return YSF_ERR_ARG;
+    }
+    f = *fields;
+    f.fi = YSF_FI_COMM;
+    f.dt = YSF_DT_DATA_FR;
+    build_frame_base(out_bits, &f);
+    write_dual_dch_payload(out_bits, dch1_data, dch2_data);
+    return YSF_OK;
+}
+
+ysf_status_t ysf_frame_build_cc_voice_fr(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t voice[YSF_MAX_VOICE_BLOCKS][YSF_FULLRATE_VOICE_BITS],
+    const uint8_t fec[YSF_MAX_VOICE_BLOCKS][YSF_FULLRATE_FEC_BITS])
+{
+    uint8_t vch[YSF_VCH_FULLRATE_BITS];
+    ysf_fich_fields_t f;
+    size_t i;
+
+    if (!out_bits || !fields || !voice || !fec) {
+        return YSF_ERR_ARG;
+    }
+    if (fields->fn == 0u && fields->ft == 1u) {
+        return YSF_ERR_ARG; /* parser classifies this as the CC0 sub-header */
+    }
+    f = *fields;
+    f.fi = YSF_FI_COMM;
+    f.dt = YSF_DT_VOICE_FR;
+    build_frame_base(out_bits, &f);
+    for (i = 0; i < 5u; i++) {
+        copy_bits(vch, voice[i], YSF_FULLRATE_VOICE_BITS);
+        copy_bits(vch + YSF_FULLRATE_VOICE_BITS, fec[i],
+                  YSF_FULLRATE_FEC_BITS);
+        copy_bits(out_bits + YSF_PAYLOAD_OFFSET + i * 144u,
+                  vch, YSF_VCH_FULLRATE_BITS);
+    }
+    return YSF_OK;
+}
+
+ysf_status_t ysf_frame_build_cc_voice_fr_subhdr(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t csd3_data[YSF_DCH360_DATA_BITS],
+    const uint8_t voice[2][YSF_FULLRATE_VOICE_BITS],
+    const uint8_t fec[2][YSF_FULLRATE_FEC_BITS])
+{
+    uint8_t coded[YSF_DCH360_CODED_BITS];
+    uint8_t vch[YSF_VCH_FULLRATE_BITS];
+    ysf_fich_fields_t f;
+    size_t i;
+
+    if (!out_bits || !fields || !csd3_data || !voice || !fec) {
+        return YSF_ERR_ARG;
+    }
+    f = *fields;
+    f.fi = YSF_FI_COMM;
+    f.dt = YSF_DT_VOICE_FR;
+    f.fn = 0;
+    f.ft = 1;
+    ysf_dch360_encode(csd3_data, coded);
+    build_frame_base(out_bits, &f);
+    copy_bits(out_bits + YSF_PAYLOAD_OFFSET, coded, YSF_DCH360_CODED_BITS);
+    /* Reserved 72-bit field at payload offset 360 stays zero-filled. */
+    for (i = 0; i < 2u; i++) {
+        copy_bits(vch, voice[i], YSF_FULLRATE_VOICE_BITS);
+        copy_bits(vch + YSF_FULLRATE_VOICE_BITS, fec[i],
+                  YSF_FULLRATE_FEC_BITS);
+        copy_bits(out_bits + YSF_PAYLOAD_OFFSET + 432u + i * 144u,
+                  vch, YSF_VCH_FULLRATE_BITS);
+    }
+    return YSF_OK;
+}
+
+/* ------------------------------------------------------------------------- */
 /* Frame parsing                                                              */
 /* ------------------------------------------------------------------------- */
 

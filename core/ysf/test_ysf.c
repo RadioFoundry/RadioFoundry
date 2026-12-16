@@ -1328,6 +1328,352 @@ static void test_voice_fr_frames(void)
     }
 }
 
+static void test_tx_frame_builders(void)
+{
+    uint8_t frame[YSF_FRAME_BITS];
+    uint8_t dibits[YSF_FRAME_SYMBOLS];
+    ysf_frame_t fr;
+    ysf_status_t st;
+    size_t i, b;
+
+    /* HC builder: callsigns -> CSD1/CSD2, both bits and dibit paths. */
+    {
+        ysf_fich_fields_t f = make_fields(YSF_FI_COMM, YSF_DT_VD_TYPE2, 0, 2);
+        ysf_fich_fields_t expect;
+        ysf_callsigns_t cs;
+        uint8_t d1[160], d2[160];
+        char s[11];
+
+        f.bn = 1;
+        f.bt = 1;
+        f.mr = 1;
+        f.dev = 1;
+        f.sql = 0;
+        f.sc = 0x12;
+        memset(&cs, 0, sizeof(cs));
+        ascii_field("W1AW", cs.dest, 10u);
+        ascii_field("K2ABC", cs.src, 10u);
+        ascii_field("K1XYZ", cs.downlink, 10u);
+        ascii_field("W9ABC", cs.uplink, 10u);
+        ysf_bytes_to_bits(cs.dest, 10u, d1);
+        ysf_bytes_to_bits(cs.src, 10u, d1 + 80u);
+        ysf_bytes_to_bits(cs.downlink, 10u, d2);
+        ysf_bytes_to_bits(cs.uplink, 10u, d2 + 80u);
+
+        expect = f;
+        expect.fi = YSF_FI_HEADER;
+        memset(frame, 0xAA, sizeof(frame));
+        CHECK(ysf_frame_build_hc(frame, &f, &cs) == YSF_OK);
+        memset(&fr, 0, sizeof(fr));
+        st = ysf_frame_parse(frame, YSF_FRAME_BITS, &fr);
+        CHECK(st == YSF_OK && fr.kind == YSF_FRAME_HC);
+        CHECK(fields_equal(&fr.fich.fields, &expect));
+        CHECK(fr.dch_units == 2u && fr.dch_ok[0] == 1u && fr.dch_ok[1] == 1u);
+        CHECK(bits_equal(fr.dch_data[0], d1, 160u));
+        CHECK(bits_equal(fr.dch_data[1], d2, 160u));
+        CHECK(fr.cs.valid_mask == (YSF_CSD_MASK_CSD1 | YSF_CSD_MASK_CSD2));
+        ysf_field_to_cstr(fr.cs.dest, 10u, s);
+        CHECK(strcmp(s, "W1AW") == 0);
+        ysf_field_to_cstr(fr.cs.src, 10u, s);
+        CHECK(strcmp(s, "K2ABC") == 0);
+        ysf_field_to_cstr(fr.cs.downlink, 10u, s);
+        CHECK(strcmp(s, "K1XYZ") == 0);
+        ysf_field_to_cstr(fr.cs.uplink, 10u, s);
+        CHECK(strcmp(s, "W9ABC") == 0);
+
+        ysf_bits_to_dibits(frame, YSF_FRAME_SYMBOLS, dibits);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse_dibits(dibits, YSF_FRAME_SYMBOLS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_HC);
+        CHECK(fields_equal(&fr.fich.fields, &expect));
+        CHECK(memcmp(fr.cs.dest, cs.dest, 10u) == 0);
+        CHECK(bits_equal(fr.dch_data[0], d1, 160u));
+
+        /* TC builder forces FI=TERMINATOR and uses the same callsign map. */
+        f.fi = YSF_FI_HEADER;
+        expect = f;
+        expect.fi = YSF_FI_TERMINATOR;
+        ascii_field("", cs.downlink, 10u);
+        ascii_field("", cs.uplink, 10u);
+        CHECK(ysf_frame_build_tc(frame, &f, &cs) == YSF_OK);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse(frame, YSF_FRAME_BITS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_TC);
+        CHECK(fields_equal(&fr.fich.fields, &expect));
+        CHECK(fr.cs.dest[0] == 'W' && fr.cs.downlink[0] == ' ');
+        CHECK(fr.cs.downlink[9] == ' ');
+
+        /* Builder argument rejection. */
+        CHECK(ysf_frame_build_hc(NULL, &f, &cs) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_hc(frame, NULL, &cs) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_hc(frame, &f, NULL) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_tc(NULL, &f, &cs) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_tc(frame, NULL, &cs) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_tc(frame, &f, NULL) == YSF_ERR_ARG);
+    }
+
+    /* V/D type 1 CC builder: DCH + five 49-bit voice + 23 FEC bits. */
+    {
+        ysf_fich_fields_t f = make_fields(YSF_FI_HEADER, YSF_DT_VD_TYPE2, 1, 4);
+        ysf_fich_fields_t expect;
+        uint8_t dch[160], voice[5][49], fec[5][23];
+        uint8_t ref_vch[72];
+
+        f.fi = YSF_FI_TERMINATOR;
+        f.dt = YSF_DT_VOICE_FR;
+        fill_bits_lcg(dch, 160u, 2101u);
+        fill_bits_lcg(&voice[0][0], 5u * 49u, 2102u);
+        fill_bits_lcg(&fec[0][0], 5u * 23u, 2103u);
+        expect = f;
+        expect.fi = YSF_FI_COMM;
+        expect.dt = YSF_DT_VD_TYPE1;
+        memset(frame, 0xAA, sizeof(frame));
+        CHECK(ysf_frame_build_cc_type1(frame, &f, dch, voice, fec) == YSF_OK);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse(frame, YSF_FRAME_BITS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_CC_TYPE1);
+        CHECK(fields_equal(&fr.fich.fields, &expect));
+        CHECK(fr.dch_units == 1u && fr.dch_data_bits == 160u);
+        CHECK(fr.dch_ok[0] == 1u);
+        CHECK(bits_equal(fr.dch_data[0], dch, 160u));
+        CHECK(fr.voice_blocks == 5u);
+        for (b = 0; b < 5u; b++) {
+            memcpy(ref_vch, voice[b], 49u);
+            memcpy(ref_vch + 49u, fec[b], 23u);
+            CHECK(fr.voice_ok[b] == 1u && fr.voice_mismatch[b] == 0u);
+            CHECK(bits_equal(fr.voice_halfrate[b], voice[b], 49u));
+            CHECK(bits_equal(fr.voice_vch[b], ref_vch, 72u));
+        }
+        ysf_bits_to_dibits(frame, YSF_FRAME_SYMBOLS, dibits);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse_dibits(dibits, YSF_FRAME_SYMBOLS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_CC_TYPE1);
+        CHECK(bits_equal(fr.dch_data[0], dch, 160u));
+        CHECK(bits_equal(fr.voice_halfrate[4], voice[4], 49u));
+
+        CHECK(ysf_frame_build_cc_type1(NULL, &f, dch, voice, fec) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_type1(frame, NULL, dch, voice, fec) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_type1(frame, &f, NULL, voice, fec) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_type1(frame, &f, dch, NULL, fec) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_type1(frame, &f, dch, voice, NULL) == YSF_ERR_ARG);
+    }
+
+    /* V/D type 2 CC builder: DCH200 + five 49-bit voice payloads. */
+    {
+        ysf_fich_fields_t f = make_fields(YSF_FI_HEADER, YSF_DT_VD_TYPE1, 2, 6);
+        ysf_fich_fields_t expect;
+        uint8_t dch[80], voice[5][49];
+        uint8_t down[10];
+
+        f.fi = YSF_FI_TERMINATOR;
+        f.dt = YSF_DT_DATA_FR;
+        ascii_field("K1XYZ", down, 10u);
+        ysf_bytes_to_bits(down, 10u, dch);
+        fill_bits_lcg(&voice[0][0], 5u * 49u, 2201u);
+        expect = f;
+        expect.fi = YSF_FI_COMM;
+        expect.dt = YSF_DT_VD_TYPE2;
+        memset(frame, 0xAA, sizeof(frame));
+        CHECK(ysf_frame_build_cc_type2(frame, &f, dch, voice) == YSF_OK);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse(frame, YSF_FRAME_BITS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_CC_TYPE2);
+        CHECK(fields_equal(&fr.fich.fields, &expect));
+        CHECK(fr.dch_units == 1u && fr.dch_data_bits == 80u);
+        CHECK(fr.dch_ok[0] == 1u);
+        CHECK(bits_equal(fr.dch_data[0], dch, 80u));
+        CHECK(fr.cs.valid_mask == YSF_CSD_MASK_CSD2);
+        CHECK(memcmp(fr.cs.downlink, down, 10u) == 0);
+        CHECK(fr.voice_blocks == 5u);
+        for (b = 0; b < 5u; b++) {
+            uint8_t vch[72], vech[32];
+            ysf_voice_type2_encode(voice[b], vch, vech);
+            CHECK(fr.voice_ok[b] == 1u && fr.voice_mismatch[b] == 0u);
+            CHECK(bits_equal(fr.voice_halfrate[b], voice[b], 49u));
+            CHECK(bits_equal(fr.voice_vch[b], vch, 72u));
+            CHECK(bits_equal(fr.voice_vech[b], vech, 32u));
+        }
+        ysf_bits_to_dibits(frame, YSF_FRAME_SYMBOLS, dibits);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse_dibits(dibits, YSF_FRAME_SYMBOLS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_CC_TYPE2);
+        CHECK(bits_equal(fr.voice_halfrate[3], voice[3], 49u));
+
+        CHECK(ysf_frame_build_cc_type2(NULL, &f, dch, voice) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_type2(frame, NULL, dch, voice) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_type2(frame, &f, NULL, voice) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_type2(frame, &f, dch, NULL) == YSF_ERR_ARG);
+    }
+
+    /* Data FR CC builder: raw DCH-1/DCH-2 data units. */
+    {
+        ysf_fich_fields_t f = make_fields(YSF_FI_HEADER, YSF_DT_VD_TYPE1, 0, 2);
+        ysf_fich_fields_t expect;
+        uint8_t d1[160], d2[160];
+        uint8_t dest[10], src[10], down[10], up[10];
+
+        ascii_field("W1AW", dest, 10u);
+        ascii_field("K2ABC", src, 10u);
+        ascii_field("K1XYZ", down, 10u);
+        ascii_field("W9ABC", up, 10u);
+        ysf_bytes_to_bits(dest, 10u, d1);
+        ysf_bytes_to_bits(src, 10u, d1 + 80u);
+        ysf_bytes_to_bits(down, 10u, d2);
+        ysf_bytes_to_bits(up, 10u, d2 + 80u);
+        expect = f;
+        expect.fi = YSF_FI_COMM;
+        expect.dt = YSF_DT_DATA_FR;
+        CHECK(ysf_frame_build_cc_data_fr(frame, &f, d1, d2) == YSF_OK);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse(frame, YSF_FRAME_BITS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_CC_DATA_FR);
+        CHECK(fields_equal(&fr.fich.fields, &expect));
+        CHECK(fr.dch_units == 2u && fr.dch_ok[0] == 1u && fr.dch_ok[1] == 1u);
+        CHECK(bits_equal(fr.dch_data[0], d1, 160u));
+        CHECK(bits_equal(fr.dch_data[1], d2, 160u));
+        CHECK(memcmp(fr.cs.dest, dest, 10u) == 0);
+        CHECK(memcmp(fr.cs.uplink, up, 10u) == 0);
+        CHECK(fr.voice_blocks == 0u);
+
+        /* FN=1: CSD3 in DCH-1, opaque 160-bit data in DCH-2. */
+        f.fn = 1;
+        expect.fn = 1;
+        {
+            uint8_t rem[20];
+            memcpy(rem, "D0001D0002D0003D0004", 20u);
+            ysf_bytes_to_bits(rem, 20u, d1);
+        }
+        fill_bits_lcg(d2, 160u, 2301u);
+        CHECK(ysf_frame_build_cc_data_fr(frame, &f, d1, d2) == YSF_OK);
+        ysf_bits_to_dibits(frame, YSF_FRAME_SYMBOLS, dibits);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse_dibits(dibits, YSF_FRAME_SYMBOLS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_CC_DATA_FR);
+        CHECK(fields_equal(&fr.fich.fields, &expect));
+        CHECK(fr.cs.valid_mask == YSF_CSD_MASK_CSD3);
+        CHECK(memcmp(fr.cs.rem[0], "D0001", 5u) == 0);
+        CHECK(memcmp(fr.cs.rem[3], "D0004", 5u) == 0);
+        CHECK(bits_equal(fr.dch_data[1], d2, 160u));
+
+        CHECK(ysf_frame_build_cc_data_fr(NULL, &f, d1, d2) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_data_fr(frame, NULL, d1, d2) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_data_fr(frame, &f, NULL, d2) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_data_fr(frame, &f, d1, NULL) == YSF_ERR_ARG);
+    }
+
+    /* Voice FR CC builder and CC0 sub-header builder. */
+    {
+        ysf_fich_fields_t f = make_fields(YSF_FI_HEADER, YSF_DT_VD_TYPE1, 2, 3);
+        ysf_fich_fields_t expect;
+        uint8_t voice[5][88], fec[5][56];
+        uint8_t ref_vch[144];
+
+        fill_bits_lcg(&voice[0][0], 5u * 88u, 2401u);
+        fill_bits_lcg(&fec[0][0], 5u * 56u, 2402u);
+        expect = f;
+        expect.fi = YSF_FI_COMM;
+        expect.dt = YSF_DT_VOICE_FR;
+        CHECK(ysf_frame_build_cc_voice_fr(frame, &f, voice, fec) == YSF_OK);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse(frame, YSF_FRAME_BITS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_CC_VOICE_FR);
+        CHECK(fields_equal(&fr.fich.fields, &expect));
+        CHECK(fr.dch_units == 0u && fr.voice_blocks == 5u);
+        for (b = 0; b < 5u; b++) {
+            memcpy(ref_vch, voice[b], 88u);
+            memcpy(ref_vch + 88u, fec[b], 56u);
+            CHECK(fr.voice_ok[b] == 1u);
+            CHECK(bits_equal(fr.voice_fullrate[b], voice[b], 88u));
+            CHECK(bits_equal(fr.voice_vch[b], ref_vch, 144u));
+        }
+        ysf_bits_to_dibits(frame, YSF_FRAME_SYMBOLS, dibits);
+        memset(&fr, 0, sizeof(fr));
+        CHECK(ysf_frame_parse_dibits(dibits, YSF_FRAME_SYMBOLS, &fr) == YSF_OK);
+        CHECK(fr.kind == YSF_FRAME_CC_VOICE_FR);
+        CHECK(bits_equal(fr.voice_fullrate[2], voice[2], 88u));
+
+        CHECK(ysf_frame_build_cc_voice_fr(NULL, &f, voice, fec) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_voice_fr(frame, NULL, voice, fec) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_voice_fr(frame, &f, NULL, fec) == YSF_ERR_ARG);
+        CHECK(ysf_frame_build_cc_voice_fr(frame, &f, voice, NULL) == YSF_ERR_ARG);
+        /* FN=0/FT=1 is reserved for the sub-header builder. */
+        f.fn = 0;
+        f.ft = 1;
+        CHECK(ysf_frame_build_cc_voice_fr(frame, &f, voice, fec) == YSF_ERR_ARG);
+
+        /* CC0 Voice FR sub-header: forces FN=0/FT=1, CSD3 DCH, zero rsv. */
+        {
+            uint8_t csd3[160], rem[20];
+            uint8_t voice2[2][88], fec2[2][56];
+            ysf_fich_fields_t sf = make_fields(YSF_FI_HEADER, YSF_DT_VD_TYPE1, 5, 7);
+            ysf_fich_fields_t sexpect;
+
+            memcpy(rem, "C0001C0002C0003C0004", 20u);
+            ysf_bytes_to_bits(rem, 20u, csd3);
+            fill_bits_lcg(&voice2[0][0], 2u * 88u, 2501u);
+            fill_bits_lcg(&fec2[0][0], 2u * 56u, 2502u);
+            sexpect = sf;
+            sexpect.fi = YSF_FI_COMM;
+            sexpect.dt = YSF_DT_VOICE_FR;
+            sexpect.fn = 0;
+            sexpect.ft = 1;
+            memset(frame, 0xAA, sizeof(frame));
+            CHECK(ysf_frame_build_cc_voice_fr_subhdr(frame, &sf, csd3,
+                                                    voice2, fec2) == YSF_OK);
+            memset(&fr, 0, sizeof(fr));
+            CHECK(ysf_frame_parse(frame, YSF_FRAME_BITS, &fr) == YSF_OK);
+            CHECK(fr.kind == YSF_FRAME_CC_VOICE_FR_SUBHDR);
+            CHECK(fields_equal(&fr.fich.fields, &sexpect));
+            CHECK(fr.dch_units == 1u && fr.dch_ok[0] == 1u);
+            CHECK(bits_equal(fr.dch_data[0], csd3, 160u));
+            CHECK(fr.cs.valid_mask == YSF_CSD_MASK_CSD3);
+            CHECK(memcmp(fr.cs.rem[0], "C0001", 5u) == 0);
+            CHECK(memcmp(fr.cs.rem[3], "C0004", 5u) == 0);
+            CHECK(fr.voice_blocks == 2u);
+            for (i = 0; i < 72u; i++) {
+                CHECK(fr.payload[360u + i] == 0u);
+            }
+            for (b = 0; b < 2u; b++) {
+                memcpy(ref_vch, voice2[b], 88u);
+                memcpy(ref_vch + 88u, fec2[b], 56u);
+                CHECK(bits_equal(fr.voice_fullrate[b], voice2[b], 88u));
+                CHECK(bits_equal(fr.voice_vch[b], ref_vch, 144u));
+            }
+            ysf_bits_to_dibits(frame, YSF_FRAME_SYMBOLS, dibits);
+            memset(&fr, 0, sizeof(fr));
+            CHECK(ysf_frame_parse_dibits(dibits, YSF_FRAME_SYMBOLS, &fr) == YSF_OK);
+            CHECK(fr.kind == YSF_FRAME_CC_VOICE_FR_SUBHDR);
+            CHECK(bits_equal(fr.voice_fullrate[1], voice2[1], 88u));
+
+            CHECK(ysf_frame_build_cc_voice_fr_subhdr(NULL, &sf, csd3,
+                                                    voice2, fec2) == YSF_ERR_ARG);
+            CHECK(ysf_frame_build_cc_voice_fr_subhdr(frame, NULL, csd3,
+                                                    voice2, fec2) == YSF_ERR_ARG);
+            CHECK(ysf_frame_build_cc_voice_fr_subhdr(frame, &sf, NULL,
+                                                    voice2, fec2) == YSF_ERR_ARG);
+            CHECK(ysf_frame_build_cc_voice_fr_subhdr(frame, &sf, csd3,
+                                                    NULL, fec2) == YSF_ERR_ARG);
+            CHECK(ysf_frame_build_cc_voice_fr_subhdr(frame, &sf, csd3,
+                                                    voice2, NULL) == YSF_ERR_ARG);
+        }
+    }
+
+    /* Parser-side rejection on a built frame still applies unchanged. */
+    {
+        ysf_fich_fields_t f = make_fields(YSF_FI_HEADER, YSF_DT_VD_TYPE1, 0, 2);
+        ysf_callsigns_t cs;
+        memset(&cs, 0, sizeof(cs));
+        ascii_field("W1AW", cs.dest, 10u);
+        ascii_field("K2ABC", cs.src, 10u);
+        ascii_field("", cs.downlink, 10u);
+        ascii_field("", cs.uplink, 10u);
+        CHECK(ysf_frame_build_hc(frame, &f, &cs) == YSF_OK);
+        frame[0] ^= 1u;
+        CHECK(ysf_frame_parse(frame, YSF_FRAME_BITS, &fr) == YSF_ERR_SYNC);
+        CHECK(ysf_frame_parse(frame, YSF_FRAME_BITS - 1u, &fr) == YSF_ERR_ARG);
+    }
+}
+
 static void test_frame_rejections_and_errors(void)
 {
     uint8_t frame[YSF_FRAME_BITS], good[YSF_FRAME_BITS];
@@ -1452,6 +1798,7 @@ int main(void)
         {"type-2 CC frames", test_type2_frames},
         {"Data FR frames", test_data_fr_frames},
         {"Voice FR frames", test_voice_fr_frames},
+        {"TX frame builders", test_tx_frame_builders},
         {"rejections and errors", test_frame_rejections_and_errors}
     };
     size_t i;

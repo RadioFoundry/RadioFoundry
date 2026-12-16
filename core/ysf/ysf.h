@@ -97,10 +97,12 @@ extern "C" {
 
 #define YSF_HALFRATE_VOICE_BITS 49u  /* AMBE+2 Enhanced Half-Rate payload */
 #define YSF_VCH_HALFRATE_BITS   72u  /* 49 voice + 23 FEC, V/D type 1 */
+#define YSF_HALFRATE_FEC_BITS   (YSF_VCH_HALFRATE_BITS - YSF_HALFRATE_VOICE_BITS)
 #define YSF_VECH_TYPE2_BITS     32u  /* type-2 VeCH(0..4) */
 #define YSF_TYPE2_PROTECTED_BITS 104u
 #define YSF_FULLRATE_VOICE_BITS 88u  /* AMBE+2 Enhanced Full-Rate payload */
 #define YSF_VCH_FULLRATE_BITS   144u /* 88 voice + 56 FEC, Voice FR */
+#define YSF_FULLRATE_FEC_BITS   (YSF_VCH_FULLRATE_BITS - YSF_FULLRATE_VOICE_BITS)
 
 #define YSF_MAX_DCH_UNITS       2u
 #define YSF_MAX_VOICE_BLOCKS    5u
@@ -354,6 +356,74 @@ ysf_status_t ysf_voice_type2_decode(const uint8_t vch72[YSF_VCH_HALFRATE_BITS],
                                     const uint8_t vech32[YSF_VECH_TYPE2_BITS],
                                     uint8_t voice49[YSF_HALFRATE_VOICE_BITS],
                                     uint8_t *mismatch_count);
+
+/* ------------------------------------------------------------------------- */
+/* API: frame builders (TX-side frame assembly, host use only)               */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * Assemble complete 960-bit frames (unpacked air bits, FS + FICH + payload)
+ * from caller-provided payload fields using the same FEC encoders as the
+ * receive path.  Use ysf_bits_to_dibits(out, YSF_FRAME_SYMBOLS, dibits) for
+ * the 480-dibit form accepted by ysf_frame_parse_dibits().
+ *
+ * These helpers are protocol-frame assemblers only: they contain no codec,
+ * audio, RF modulation, deviation shaping, or PTT hardware control.  Voice
+ * inputs are opaque 49-bit / 88-bit payloads and (where applicable) the
+ * caller-provided FEC bits.  Frame-type-specific FICH fields are forced
+ * (FI, and DT for CC builders) so the produced frame parses as that kind.
+ *
+ * All return YSF_ERR_ARG on NULL arguments.  ysf_frame_build_cc_voice_fr()
+ * also returns YSF_ERR_ARG for FN=0/FT=1, which the parser classifies as the
+ * CC0 sub-header; use ysf_frame_build_cc_voice_fr_subhdr() for that frame.
+ */
+
+/* HC / TC: callsigns map to DCH-1 = CSD1 (dest+src), DCH-2 = CSD2
+ * (downlink+uplink), each byte MSB-first into 80-bit fields. */
+ysf_status_t ysf_frame_build_hc(uint8_t out_bits[YSF_FRAME_BITS],
+                                const ysf_fich_fields_t *fields,
+                                const ysf_callsigns_t *callsigns);
+ysf_status_t ysf_frame_build_tc(uint8_t out_bits[YSF_FRAME_BITS],
+                                const ysf_fich_fields_t *fields,
+                                const ysf_callsigns_t *callsigns);
+
+/* V/D type 1 CC: DCH(72)x5 + (49 voice + 23 FEC)x5. */
+ysf_status_t ysf_frame_build_cc_type1(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t dch_data[YSF_DCH360_DATA_BITS],
+    const uint8_t voice[YSF_MAX_VOICE_BLOCKS][YSF_HALFRATE_VOICE_BITS],
+    const uint8_t fec[YSF_MAX_VOICE_BLOCKS][YSF_HALFRATE_FEC_BITS]);
+
+/* V/D type 2 CC: DCH(40)x5 + VCH(72)+VeCH(32) x5 derived from 49 voice bits. */
+ysf_status_t ysf_frame_build_cc_type2(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t dch_data[YSF_DCH200_DATA_BITS],
+    const uint8_t voice[YSF_MAX_VOICE_BLOCKS][YSF_HALFRATE_VOICE_BITS]);
+
+/* Data FR CC: two 160-bit data units mapped to DCH-1/DCH-2 (FN-dependent). */
+ysf_status_t ysf_frame_build_cc_data_fr(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t dch1_data[YSF_DCH360_DATA_BITS],
+    const uint8_t dch2_data[YSF_DCH360_DATA_BITS]);
+
+/* Voice FR CC: five VCH(144) = 88 voice + 56 FEC. */
+ysf_status_t ysf_frame_build_cc_voice_fr(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t voice[YSF_MAX_VOICE_BLOCKS][YSF_FULLRATE_VOICE_BITS],
+    const uint8_t fec[YSF_MAX_VOICE_BLOCKS][YSF_FULLRATE_FEC_BITS]);
+
+/* Voice FR CC0 sub-header: forces FN=0/FT=1, DCH unit carries CSD3 bits,
+ * 72-bit reserved field is zero-filled, two VCH(144) blocks follow. */
+ysf_status_t ysf_frame_build_cc_voice_fr_subhdr(
+    uint8_t out_bits[YSF_FRAME_BITS],
+    const ysf_fich_fields_t *fields,
+    const uint8_t csd3_data[YSF_DCH360_DATA_BITS],
+    const uint8_t voice[2][YSF_FULLRATE_VOICE_BITS],
+    const uint8_t fec[2][YSF_FULLRATE_FEC_BITS]);
 
 /* ------------------------------------------------------------------------- */
 /* API: frame parser                                                          */
