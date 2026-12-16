@@ -71,6 +71,9 @@ bool rt4d_baseband_rx_pop(uint8_t out[RT4D_TAP_BYTES]);
 // One 80-byte 8 kSa/s G.711 mu-law record queued from a 5F5F D1 08 audio frame.
 bool rt4d_baseband_audio_pop(uint8_t out[RT4D_AUDIO_SAMPLES]);
 
+// Diagnostic on-chip receive simulator: inject raw HF6853 bytes into the normal parser/queue path.
+void rt4d_baseband_sim_feed(const uint8_t *data, uint16_t len);
+
 // The frame's checksum: big-endian 16-bit words summed with carries folded, then inverted. The caller leaves bytes 4
 // and 5 at 0xFF while building
 uint16_t rt4d_baseband_sum(const uint8_t *frame, uint16_t len);

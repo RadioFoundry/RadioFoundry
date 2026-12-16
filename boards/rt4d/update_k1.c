@@ -34,7 +34,6 @@
 #define UPDATE_SECTION	__attribute__((section(".updater"), noinline, used))
 
 static uint8_t rxbuf[RT4D_KUPD_MAX_DATA + 8u];
-static uint8_t txbuf[RT4D_KUPD_MAX_DATA + 16u];
 
 static UPDATE_SECTION void upd_feed(void)
 {
@@ -113,23 +112,30 @@ static UPDATE_SECTION void put32(uint8_t *p, uint32_t v)
 	p[3] = (uint8_t)(v >> 24);
 }
 
+// Stream the reply frame out directly instead of assembling it in a 528-byte txbuf: the updater's RAM use
+// matters beside the P25 audio bridge, and the CRC covers the same header/payload bytes on the wire.
 static UPDATE_SECTION void upd_send(uint8_t type, const uint8_t *payload, uint16_t len)
 {
-	txbuf[0] = RT4D_KUPD_SYNC0;
-	txbuf[1] = RT4D_KUPD_SYNC1;
-	txbuf[2] = (uint8_t)(type | 0x80u);
-	txbuf[3] = (uint8_t)len;
-	txbuf[4] = (uint8_t)(len >> 8);
-	for (uint16_t i = 0; i < len; i++) {
-		txbuf[5u + i] = payload[i];
-	}
+	uint8_t hdr[3] = { (uint8_t)(type | 0x80u), (uint8_t)len, (uint8_t)(len >> 8) };
 	uint32_t crc = 0xFFFFFFFFu;
-	crc = upd_crc32(crc, txbuf + 2, (uint32_t)len + 3u) ^ 0xFFFFFFFFu;
-	put32(txbuf + 5u + len, crc);
-	uint16_t total = (uint16_t)(9u + len);
-	for (uint16_t i = 0; i < total; i++) {
-		upd_put(txbuf[i]);
+
+	crc = upd_crc32(crc, hdr, 3u);
+	if (len != 0u && payload != (const uint8_t *)0) {
+		crc = upd_crc32(crc, payload, len);
 	}
+	crc ^= 0xFFFFFFFFu;
+	upd_put(RT4D_KUPD_SYNC0);
+	upd_put(RT4D_KUPD_SYNC1);
+	for (uint8_t i = 0; i < 3u; i++) {
+		upd_put(hdr[i]);
+	}
+	for (uint16_t i = 0; i < len && payload != (const uint8_t *)0; i++) {
+		upd_put(payload[i]);
+	}
+	upd_put((uint8_t)crc);
+	upd_put((uint8_t)(crc >> 8));
+	upd_put((uint8_t)(crc >> 16));
+	upd_put((uint8_t)(crc >> 24));
 }
 
 static UPDATE_SECTION void upd_reply_status(uint8_t type, uint8_t status)
@@ -411,4 +417,13 @@ void rt4d_k1_updater_main(void)
 			(void)upd_handle(type, len);
 		}
 	}
+}
+
+// Fixed entry for app->resident-updater calls: .updater.entry is placed first in .updater at 0x0803E000 by
+// memory.ld. The resident updater is preserved across app-only K1 updates, so an app must call this stable
+// address; changes to the updater body (below/above) then never shift the entry the running app uses.
+__attribute__((section(".updater.entry"), noreturn, noinline, used))
+void rt4d_updater_entry(void)
+{
+	rt4d_k1_updater_main();
 }

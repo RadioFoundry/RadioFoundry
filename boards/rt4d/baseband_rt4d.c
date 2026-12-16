@@ -147,8 +147,11 @@ static volatile uint8_t rx_ring[RX_RING];
 static volatile uint16_t rx_head, rx_tail;
 static uint8_t rx_frame[RT4D_BB_MAX_PAYLOAD + RT4D_BB_OVERHEAD];
 static uint16_t rx_len;
+/* Only the first bytes of the last reply are consumed (B5 extended ACK free count is byte 0); keeping a
+ * full RT4D_BB_MAX_PAYLOAD copy cost 512 B of RAM beside the audio/P25 buffers. */
+#define LAST_REPLY_BYTES 16u
 static uint8_t last_cmd;
-static uint8_t last_payload[RT4D_BB_MAX_PAYLOAD];
+static uint8_t last_payload[LAST_REPLY_BYTES];
 static uint16_t last_len;
 static volatile uint32_t replies;
 static volatile uint32_t diag_rx_bytes, diag_rx_errors, diag_tap_magic, diag_d106, diag_d108, diag_tap_bad;
@@ -300,8 +303,8 @@ static bool take_frame(void)
 	uint16_t plen;
 	if (rt4d_baseband_parse(rx_frame, total, &cmd, &b2, &b3, &payload, &plen)) {
 		last_cmd = cmd;
-		last_len = plen;
-		memcpy(last_payload, payload, plen);
+		last_len = plen < LAST_REPLY_BYTES ? plen : (uint16_t)LAST_REPLY_BYTES;
+		memcpy(last_payload, payload, last_len);
 		trace_hex('R', rx_frame, total);
 		replies++;
 		if (reply_wait && cmd == reply_wait_cmd) {
@@ -344,6 +347,16 @@ static void feed(uint8_t b)
 		}
 	} else if (rx_len >= RT4D_BB_OVERHEAD) {
 		take_frame();
+	}
+}
+
+void rt4d_baseband_sim_feed(const uint8_t *data, uint16_t len)
+{
+	if (data == NULL) {
+		return;
+	}
+	for (uint16_t i = 0; i < len; i++) {
+		feed(data[i]);
 	}
 }
 
@@ -692,6 +705,11 @@ bool rt4d_baseband_audio_pop(uint8_t out[RT4D_AUDIO_SAMPLES])
 {
 	(void)out;
 	return false;
+}
+void rt4d_baseband_sim_feed(const uint8_t *data, uint16_t len)
+{
+	(void)data;
+	(void)len;
 }
 
 #endif

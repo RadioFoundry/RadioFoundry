@@ -35,11 +35,14 @@
 #define CMD_RT4D_VFO_TEST	0x0Cu
 // Diagnostic bench hook: payload [1] = on/off; mirrors raw HF6853 bytes to K1 (no framing).
 #define CMD_RT4D_BB_SNIFF	0x0Au
+// Diagnostic on-chip receive simulator: payload [mode] [flags] [optional hz LE32].
+#define CMD_RT4D_SIM		0x09u
 
 #if defined(RT4D_K1_UPDATE)
-extern void rt4d_k1_updater_main(void) __attribute__((noreturn));
+extern void rt4d_updater_entry(void) __attribute__((noreturn));
 extern void rt4d_baseband_dmr_update_enter(void);
 extern void rt4d_diag_vfo_test(bool on, uint32_t hz);
+extern void rt4d_diag_sim(uint8_t mode, uint8_t flags, uint32_t hz);
 #endif
 
 #define RX_RING_SIZE	512u
@@ -117,7 +120,7 @@ static void dispatch(void)
 	case CMD_RT4D_AT32_UPDATE:
 #if defined(RT4D_K1_UPDATE)
 		if (frame_len == 5u && frame[1] == 'A' && frame[2] == 'T' && frame[3] == '3' && frame[4] == '2') {
-			rt4d_k1_updater_main();	// does not return
+			rt4d_updater_entry();	// fixed .updater start; does not return
 		}
 #endif
 		break;
@@ -139,6 +142,18 @@ static void dispatch(void)
 #if defined(RT4D_K1_UPDATE)
 		if (frame_len >= 2u) {
 			rt4d_baseband_sniff(frame[1] != 0u);
+		}
+#endif
+		break;
+	case CMD_RT4D_SIM:
+#if defined(RT4D_K1_UPDATE)
+		if (frame_len >= 3u) {
+			uint32_t hz = 145500000u;
+			if (frame_len >= 7u) {
+				hz = (uint32_t)frame[3] | ((uint32_t)frame[4] << 8) |
+				     ((uint32_t)frame[5] << 16) | ((uint32_t)frame[6] << 24);
+			}
+			rt4d_diag_sim(frame[1], frame[2], hz);
 		}
 #endif
 		break;

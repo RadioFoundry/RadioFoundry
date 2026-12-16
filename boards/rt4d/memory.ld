@@ -22,6 +22,7 @@ SECTIONS
 	.updater :
 	{
 		. = ALIGN(4);
+		KEEP(*(.updater.entry))
 		KEEP(*(.updater))
 		KEEP(*(.updater*))
 		. = ALIGN(4);

@@ -17,6 +17,7 @@
 #include "baseband_rt4d.h"
 #include "dmr_rt4d.h"
 #include "audio_hal.h"
+#include "sim_rt4d.h"
 #include "hal_time.h"
 #include "rf_rt4d.h"
 
@@ -60,6 +61,7 @@ typedef struct {
 } rt4d_air_t;
 
 static rt4d_air_t s;
+static uint32_t s_rx_frames;
 static rt4d_air_rx_tap_fn s_rx_tap;
 static void *s_rx_tap_ctx;
 
@@ -72,6 +74,11 @@ void rt4d_air_set_rx_tap(rt4d_air_rx_tap_fn fn, void *ctx)
 bool rt4d_air_open(void)
 {
 	return s.open;
+}
+
+uint32_t rt4d_air_rx_frames(void)
+{
+	return s_rx_frames;
 }
 
 static void air_event(uint8_t kind, uint32_t t_us, uint32_t arg, const air_chunk_t *chunk)
@@ -284,6 +291,14 @@ static bool open_air(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 	s.rx_have_next = false;
 	s.rx_next_us = 0u;
 	txq_reset();
+	if (rt4d_sim_hf_quiet(hal_millis())) {
+		// On-chip receive simulation: AT32 parser/VFO/P25/NXDN/audio paths run on synthetic frames; keep the
+		// real HF6853 quiet (no calibration stream/RF traffic) while the simulator supplies D1 06/D1 08 frames.
+		(void)rt4d_baseband_ensure_init();
+		rt4d_audio_set(true);
+		s.open = true;
+		return true;
+	}
 	rt4d_baseband_init();
 	rt4d_audio_set(true);
 	hal_delay_ms(60);	// baseband boot after PB1 release
@@ -304,9 +319,11 @@ static void close_air(void)
 		return;
 	}
 	tx_close_radio();
-	uint8_t off[3] = { 6u, 0u, 0u };
-	(void)send_b5(off, 3u, 30u);
-	(void)hf_be(false);
+	if (!rt4d_sim_hf_quiet(hal_millis())) {
+		uint8_t off[3] = { 6u, 0u, 0u };
+		(void)send_b5(off, 3u, 30u);
+		(void)hf_be(false);
+	}
 	s.open = false;
 	s.cb = NULL;
 	s.ctx = NULL;
@@ -323,6 +340,12 @@ static void rx_restart(void)
 // rt4d_air_service only drains baseband frames and the VFO service consumes the 5F5F symbol records).
 bool rt4d_air_calibration_start(bool mode2400)
 {
+	if (rt4d_sim_hf_quiet(hal_millis())) {
+		(void)rt4d_baseband_ensure_init();
+		rt4d_audio_hal_set_mode(mode2400);
+		rt4d_audio_set(true);
+		return true;
+	}
 	bool booted = rt4d_baseband_ensure_init();
 	rt4d_audio_hal_set_mode(mode2400);
 	rt4d_audio_set(true);
@@ -345,6 +368,9 @@ bool rt4d_air_calibration_start(bool mode2400)
 
 void rt4d_air_calibration_stop(void)
 {
+	if (rt4d_sim_hf_quiet(hal_millis())) {
+		return;
+	}
 	uint8_t off[3] = { 6u, 0u, 0u };
 	(void)send_b5(off, 3u, 30u);
 	(void)hf_be(false);
@@ -360,6 +386,7 @@ static void rx_record(const uint8_t frame[RT4D_TAP_BYTES])
 	if (!s.open || s.prof == NULL) {
 		return;
 	}
+	s_rx_frames++;
 	uint16_t nsyms = s.mode2400 ? 72u : 144u;
 	uint16_t bytes = (uint16_t)(nsyms / 4u);
 	uint32_t dur = (uint32_t)(((uint64_t)nsyms * 1000000u) / s.prof->sym_rate);

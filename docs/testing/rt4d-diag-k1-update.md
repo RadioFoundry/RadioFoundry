@@ -188,10 +188,10 @@ Bench fixes needed to get there:
   (`BE` off / B5 opt6 off), but production VFO auto should consider gating
   the audio cave separately to keep the USART3 load low.
 
-## Session 4 offline additions (not yet flashed to the bench radio)
+## Session 4 offline additions (flashed in Session 5)
 
-The radio on the bench still runs diag image `94abd399…` with the patched
-HF6853 `.24`. These changes are host-tested and target-built only:
+Session 4 built these offline while the bench radio still ran `94abd399…`;
+the Session 5 diag images include them and are flashed on the radio:
 
 - HF6853 PCM audio HAL (`boards/rt4d/audio_hal.c/.h`): `board.audio` maps
   D1 08 microphone capture to 20 ms `hal_audio_t` blocks and paces B5 opt 7
@@ -204,9 +204,78 @@ HF6853 `.24`. These changes are host-tested and target-built only:
   VFO mode, keeps the calibration stream and feeds locked syncs from the air
   provider's `rt4d_air_set_rx_tap`; hold expiry returns the VFO to FM.
   NXDN48 2400 sym/s calibration-stream scanning is still open.
-- Build sizes (release P25+NXDN+IMBE): 216,828 B flash / 47,768 B RAM.
-  With `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y`: 223,572 B flash / 48,192 B
+- Build sizes (release P25+NXDN+IMBE): 216,900 B flash / 46,768 B RAM.
+  With `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y`: 223,668 B flash / 47,184 B
   RAM (fits; current diag image still has both off).
 
 A new diag image including the audio bridge and AES options needs a rebuild
 and explicit bench go-ahead before flashing.
+
+## Session 5: on-chip receive simulator, fixed updater entry, actual-radio tests
+
+Bench state: RT-4D running app-only K1 diag image
+`/tmp/radtel/rfoundry_rt4d_diag_sim2.bin`
+(SHA-256 `7074fdbc44d7bea949bb301befee044b0f55272cb87404599a2b61fdd0b893dc`,
+224,544 B flash / 92.13%, 48,312 B RAM / 98.84%, updater 1,608 B) over the
+fixed resident updater. Patched HF6853 image on the module remains the `.24`
+audio-enabled build. Receive-only throughout; no RF transmission.
+
+Workflow fixes proven on hardware:
+- Fixed resident-updater entry: `rt4d_updater_entry()` is emitted in
+  `.updater.entry` first at `0x0803E000` (memory.ld KEEP). Green-loader full
+  flash wrote 246/246 chunks (rc=0), and subsequent app-only K1 updates
+  (476/476 chunks, CRC verify OK, reboot OK) preserve the updater; readback
+  of the app window matched SHA-256 `2e1de883…`. Earlier, changing
+  `update_k1.c` shifted the updater body and broke an app-only update on the
+  resident updater; the fixed entry removes that coupling.
+- Updater reply streaming no longer uses a 528 B `txbuf` (streams header,
+  payload and CRC directly; same wire CRC), saving updater RAM beside the
+  audio bridge.
+- Simulator holdoff: after `0x09 ... 0` stops simulation, the HF6853 stays
+  quiet for 5 s (`rt4d_sim_holdoff`) and HF6853 open/close/calibration
+  start/stop are bypassed during the sim window, so returning the core to its
+  channel does not leak a real calibration stream into the parser.
+
+K1 simulator command (diag `K1_UPDATE` builds): `C0 09 <mode> <flags>
+[hz LE32] C0` (KISS-escaped). Modes: 0 off, 1 P25, 2 NXDN48, 3 NXDN96,
+4 DMR, 5 noise. Flags: bit0 audio (D1 08 silence frames), bit1 stress
+(malformed 5F5F every 16th symbol frame), bit2 burst (7 ms symbol cadence).
+Host vectors are synthetic P25/NXDN streams from the project bench tools;
+no vendor firmware or air captures are embedded.
+
+Actual-radio short-run results (each ~5-6 s, then stop and idle):
+- P25 (mode 1, flags 1): VFO auto lock `st=2 mode=2`, `airf` advanced
+  (142 symbol records), audio bridge streaming `ah=1`, `af/ab` advancing,
+  `ap=30,560` playback bytes in 5 s (IMBE decode -> B5 opt 7 pacing).
+- NXDN48 (mode 2, flags 1): lock `st=3 mode=3` at 2400 sym/s feed,
+  `airf/af/ap` advancing; clean stop.
+- NXDN96 (mode 3, flags 1): lock `st=3 mode=3`, `airf/af/ap` advancing;
+  clean stop.
+- DMR (mode 4): lock `mode=1 locks=1`, stock HF6853 handoff replies
+  increased, clean stop back to idle.
+- Stress/burst (flags 7 for P25/NXDN48/NXDN96, 6 for DMR): simulator fault
+  counter `smx` matched parser `fbad` growth, parser stayed bounded, no RX
+  errors (`rxe=0`), no hang or reset; stop clean.
+- Noise (mode 5): parser resynced on raw garbage (`smf` climbing, bounded
+  `taps`/`fbad` growth), no hang; stop clean.
+- Post-stop idle after every segment: `sim=0 run=0`, and `taps`, `rxb`,
+  `rxe`, `fbad` stayed constant (previously `rxb/rxe/fbad` ran away because
+  a real HF6853 calibration stream restarted after the sim stopped).
+
+Endurance soak: `/tmp/radtel/k1_soak.py` cycles P25/NXDN48/NXDN96 stress+
+burst+audio, DMR stress+burst, noise, P25 voice and NXDN96 voice in 90 s
+segments for 2 h (log `/tmp/radtel/soak.log`), validates lock/audio per
+segment, checks post-stop counter stability, and aborts on battery < 6.95 V.
+Launch only when the bench radio is not needed by another test; battery was
+7.26-7.28 V during the short runs.
+
+Release/host test notes: `tests/host` `rt4dSimTest` = 44 checks passing;
+release P25+NXDN+IMBE clean build measured 216,900 B flash / 46,768 B RAM;
+AES-enabled 223,668 B flash / 47,184 B RAM (2,112 / 1,696 B RAM free). Diag builds still keep
+`CONFIG_DMR_PRIVACY=0 CONFIG_DMR_AES=0` for now.
+
+Still open:
+- Live off-air P25/NXDN capture with a transmitter (user/DM-32/P25/NXDN
+  source) and FM analog audio tap for real voice quality.
+- AES-enabled diag build/flash and DMR 0x81 encrypted voice/SMS bench test.
+- Optional HF6853 audio-cave gating and K1-only HF6853 flash end-to-end test.

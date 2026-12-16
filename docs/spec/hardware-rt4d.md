@@ -185,9 +185,10 @@ The P25 IMBE decoder/encoder (`CONFIG_IMBE`) needs 3960 B of state. With
 `BOARD_P25_VOICE_LEND=y` the board lends the 4 KB storage sector buffer while
 a P25 channel runs (`hal_radio_t.p25_voice_acquire/release`); storage jobs and
 writes defer on `storage_buffer_busy`, and P25 start fails cleanly if the
-buffer is busy. Target build sizes: P25+NXDN+IMBE release 216,828 B flash /
-47,768 B RAM; with `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y` 223,572 B flash /
-48,192 B RAM (fits the AT32F423's 238 KB app flash / 48,880 B RAM region).
+buffer is busy. Target build sizes (session-5 clean build): P25+NXDN+IMBE
+release 216,900 B flash / 46,768 B RAM; with `CONFIG_DMR_PRIVACY=y
+CONFIG_DMR_AES=y` 223,668 B flash / 47,184 B RAM (2,112 / 1,696 B RAM
+free; fits the AT32F423's 238 KB app flash / 48,880 B RAM region).
 Power-off drain through `voice_overlay` is not yet wired: a power cut while
 P25 voice runs refuses the settings save instead of corrupting the buffer.
 

@@ -7,6 +7,9 @@
 
 // Resident flash updater (linked in the .updater region; never erased by the K1 self-update).
 // Entered from the KISS vendor command 0x0B with payload "AT32". Does not return.
+// rt4d_updater_entry is at the fixed start of .updater (0x0803E000): app-only K1 updates preserve the
+// resident updater, so apps must call this stable entry, not the moving helper body address.
+void rt4d_updater_entry(void) __attribute__((noreturn));
 void rt4d_k1_updater_main(void) __attribute__((noreturn));
 
 // Clean K1 <-> HF6853 bootloader bridge for DMR-module firmware update; red LED on, no debug text.

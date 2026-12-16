@@ -17,9 +17,10 @@
 #include "rt4d_codeplug.h"
 #include "host_link.h"
 #include "audio_hal.h"
+#include "sim_rt4d.h"
 #include "storage/storage.h"
 #include "config.h"
-#if CONFIG_P25 || CONFIG_NXDN
+#if defined(RT4D_K1_UPDATE) || CONFIG_P25 || CONFIG_NXDN
 #include "radio/radio.h"
 #endif
 #if CONFIG_AIR
@@ -114,11 +115,25 @@ static bool audio_pop(uint8_t ulaw[RT4D_AUDIO_CAPTURE_LEN])
 
 static bool audio_send(const uint8_t *ulaw, uint8_t len, uint8_t *free_out)
 {
+	if (rt4d_sim_active()) {
+		if (free_out != NULL) {
+			*free_out = 127u;	// keep the simulated FIFO flowing without touching the quiet HF6853
+		}
+		(void)ulaw;
+		(void)len;
+		return true;
+	}
 	return rt4d_dmr_audio_send_ex(ulaw, len, free_out);
 }
 
 static bool audio_query(bool mode2400, uint8_t *free_out)
 {
+	if (rt4d_sim_active()) {
+		if (free_out != NULL) {
+			*free_out = 127u;
+		}
+		return true;
+	}
 	return rt4d_dmr_audio_query_free(mode2400, free_out);
 }
 
@@ -191,7 +206,7 @@ static bool dmr_on;
 // VFO modulation auto-detect (Task 16a): HF6853 calibration symbol stream -> controller handoff.
 // 16a only auto-enters stock DMR; P25/NXDN remain manual channels until their voice/data path lands.
 static rt4d_vfo_dmr_hint_t vfo_dmr_hint = { .cc = 1u, .slot = 1u, .talkgroup = 9u };
-static const rt4d_vfo_auto_config_t vfo_auto_cfg = {
+static rt4d_vfo_auto_config_t vfo_auto_cfg = {
 	.hold_ms = RT4D_VFO_HOLD_MS_DEFAULT,
 	.dwell_ms = 1000u,
 	.rate_hz = RT4D_VFO_AUTO_RATE_DEFAULT,
@@ -200,6 +215,7 @@ static const rt4d_vfo_auto_config_t vfo_auto_cfg = {
 static rt4d_vfo_auto_t vfo_auto;
 static bool vfo_auto_inited, vfo_auto_started, vfo_auto_paused;
 static uint32_t vfo_auto_hz;
+static void vfo_auto_stop(bool restore_analog);
 // Task 16b: VFO auto-detect locking P25 or NXDN switches the core's VFO mode (radio_req_mode). While that air mode
 // runs from auto, the controller stays locked and the air provider's received symbol records feed its detector
 // (rt4d_vfo_air_tap) so the 10 s re-arm hold follows real P25/NXDN syncs; on expiry leave_digital asks the core for
@@ -226,6 +242,9 @@ static uint32_t diag_cal_ok, diag_cal_fail, diag_tap_frames, diag_dmr_locks, dia
 #if defined(RT4D_K1_UPDATE)
 static volatile bool diag_vfo_req, diag_vfo_on;
 static volatile uint32_t diag_vfo_hz;
+static volatile bool diag_sim_req;
+static volatile uint8_t diag_sim_mode, diag_sim_flags;
+static volatile uint32_t diag_sim_hz;
 
 // K1 bench hook: queue a VFO auto-detect start/stop for the radio task (status()).
 void rt4d_diag_vfo_test(bool on, uint32_t hz)
@@ -233,6 +252,52 @@ void rt4d_diag_vfo_test(bool on, uint32_t hz)
 	diag_vfo_hz = hz;
 	diag_vfo_on = on;
 	diag_vfo_req = true;
+}
+
+// K1 bench hook: queue an on-chip receive-simulation start/stop for the radio task.
+void rt4d_diag_sim(uint8_t mode, uint8_t flags, uint32_t hz)
+{
+	diag_sim_mode = mode;
+	diag_sim_flags = flags;
+	diag_sim_hz = hz;
+	diag_sim_req = true;
+}
+
+static uint8_t sim_out[128];
+
+static void diag_sim_apply(uint8_t mode, uint8_t flags, uint32_t hz)
+{
+	// Stop whatever simulation/VFO-auto lock was running before changing the synthetic source or rate.
+	if (vfo_auto_started) {
+		vfo_auto_stop(true);
+	}
+	rt4d_sim_stop();
+	rt4d_sim_holdoff(hal_millis() + 5000u);
+	vfo_auto_cfg.rate_hz = mode == RT4D_SIM_NXDN48 ? 2400u : RT4D_VFO_AUTO_RATE_DEFAULT;
+	vfo_auto_inited = false;
+	if (mode == RT4D_SIM_OFF) {
+		radio_req_vfo(false);	// return to the programmed channel if there is one
+		return;
+	}
+	rt4d_sim_start(mode, flags);
+	radio_req_vfo(true);
+	radio_req_vfo_set(hz != 0u ? hz : 145500000u);
+	radio_req_retune();
+}
+
+static void sim_service(void)
+{
+	if (!rt4d_sim_active() || !vfo_auto_started) {
+		return;
+	}
+	uint32_t now = hal_millis();
+	for (uint8_t n = 0; n < 8u; n++) {
+		uint16_t len = rt4d_sim_frame(now, sim_out, (uint16_t)sizeof(sim_out));
+		if (len == 0u) {
+			break;
+		}
+		rt4d_baseband_sim_feed(sim_out, len);
+	}
 }
 #endif
 
@@ -243,7 +308,7 @@ static bool vfo_start_cal_rx(void *ctx)
 		return false;
 	}
 #if CONFIG_AIR
-	bool ok = rt4d_air_calibration_start(false);
+	bool ok = rt4d_air_calibration_start(vfo_auto_cfg.rate_hz == 2400u);
 #else
 	bool ok = false;
 #endif
@@ -711,7 +776,8 @@ static void vfo_auto_service(void)
 #if defined(RT4D_DIAG)
 		diag_tap_frames++;
 #endif
-		uint32_t dmask = rt4d_vfo_auto_feed(&vfo_auto, frame, (uint16_t)(RT4D_TAP_BYTES * 4u), now, &ev);
+		uint16_t nsyms = vfo_auto_cfg.rate_hz == 2400u ? 72u : (uint16_t)(RT4D_TAP_BYTES * 4u);
+		uint32_t dmask = rt4d_vfo_auto_feed(&vfo_auto, frame, nsyms, now, &ev);
 #if defined(RT4D_DIAG)
 		if ((dmask & RT4D_VFO_AUTO_EV_LOCK_DMR) != 0u) {
 			diag_dmr_locks++;
@@ -745,6 +811,10 @@ static void status(radio_status_t *st)
 		return;
 	}
 #if defined(RT4D_K1_UPDATE)
+	if (diag_sim_req) {
+		diag_sim_req = false;
+		diag_sim_apply(diag_sim_mode, diag_sim_flags, diag_sim_hz);
+	}
 	if (diag_vfo_req) {
 		diag_vfo_req = false;
 		if (diag_vfo_on) {
@@ -757,6 +827,7 @@ static void status(radio_status_t *st)
 			vfo_auto_hook(false, 0u);
 		}
 	}
+	sim_service();
 #endif
 #if CONFIG_AIR
 	rt4d_air_service();
@@ -815,9 +886,17 @@ static void status(radio_status_t *st)
 #if defined(RT4D_DIAG)
 	static uint32_t n;
 	if ((n++ % 60u) == 0 && !rt4d_baseband_passthrough_active() && !rt4d_baseband_sniff_active()) {
-		char line[256];
+		uint32_t sim_frames = 0, sim_audio = 0, sim_faults = 0, airf = 0;
+		rt4d_audio_service_stats_t asvc;
+		rt4d_audio_stream_stats_t ast;
+		rt4d_sim_get_stats(&sim_frames, &sim_audio, &sim_faults);
+		rt4d_audio_hal_get_stats(&asvc, &ast);
+#if CONFIG_AIR
+		airf = rt4d_air_rx_frames();
+#endif
+		char line[448];
 		int len = snprintf(line, sizeof(line),
-			"batt=%u mv=%u r65=%04x r67=%04x rssi=%d noise=%u run=%d st=%u mode=%u hz=%u calok=%u calfail=%u taps=%u ataps=%u rep=%u locks=%u fb=%u rx_on=%d rxb=%u rxe=%u f5f=%u f106=%u f108=%u fbad=%u\r\n",
+			"batt=%u mv=%u r65=%04x r67=%04x rssi=%d noise=%u run=%d st=%u mode=%u hz=%u calok=%u calfail=%u taps=%u ataps=%u rep=%u locks=%u fb=%u rx_on=%d rxb=%u rxe=%u f5f=%u f106=%u f108=%u fbad=%u sim=%u smf=%u sma=%u smx=%u airf=%u ah=%u ab=%u af=%u ap=%u\r\n",
 			(unsigned)at32_adc_read(20), (unsigned)battery_mv_diag(),
 			(unsigned)r65, (unsigned)r67, (int)st->rssi_dbm, (unsigned)st->noise,
 			(int)vfo_auto_started, (unsigned)rt4d_vfo_auto_state(&vfo_auto),
@@ -827,7 +906,10 @@ static void status(radio_status_t *st)
 			(unsigned)diag_dmr_locks, (unsigned)diag_fm_fallbacks, (int)rx_on,
 			(unsigned)rt4d_baseband_rx_bytes_count(), (unsigned)rt4d_baseband_rx_errors_count(),
 			(unsigned)rt4d_baseband_tap_magic_count(), (unsigned)rt4d_baseband_d106_count(),
-			(unsigned)rt4d_baseband_d108_count(), (unsigned)rt4d_baseband_tap_bad_count());
+			(unsigned)rt4d_baseband_d108_count(), (unsigned)rt4d_baseband_tap_bad_count(),
+			(unsigned)rt4d_sim_mode(), (unsigned)sim_frames, (unsigned)sim_audio, (unsigned)sim_faults,
+			(unsigned)airf, (unsigned)(rt4d_audio_hal_streaming() ? 1u : 0u), (unsigned)asvc.blocks,
+			(unsigned)asvc.frames_in, (unsigned)ast.play_bytes);
 		for (int i = 0; i < len; i++) {
 			at32_uart_put(USART6, (uint8_t)line[i]);
 		}

@@ -17,6 +17,8 @@ typedef void (*rt4d_air_rx_tap_fn)(const uint8_t *frame, uint16_t nsyms, void *c
 void rt4d_air_set_rx_tap(rt4d_air_rx_tap_fn fn, void *ctx);
 // True while an air session is open (provider active for a P25/NXDN channel).
 bool rt4d_air_open(void);
+// Received symbol records delivered to the air session since boot (diagnostics).
+uint32_t rt4d_air_rx_frames(void);
 
 // VFO auto-detect calibration RX stream (B5 opt 6 + BE) outside an air session. No frequency tune here:
 // the core's tuned BK4819 receive path supplies the discriminator signal.

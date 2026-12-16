@@ -135,3 +135,11 @@ rt4dAudioHalTest: $(HERE)audioHalTest.c $(HERE)../audio_hal.c $(HERE)../audio_ha
 
 run-boards:: rt4dAudioHalTest
 	./rt4dAudioHalTest
+
+# On-chip receive simulator generator: P25/NXDN/DMR/noise frames, audio, stress and burst modes (sim_rt4d.c)
+TESTS   += rt4dSimTest
+rt4dSimTest: $(HERE)simTest.c $(HERE)../sim_rt4d.c $(HERE)../sim_rt4d.h $(HERE)../sim_vectors.h
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -DRT4D_K1_UPDATE -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dSimTest
+	./rt4dSimTest
