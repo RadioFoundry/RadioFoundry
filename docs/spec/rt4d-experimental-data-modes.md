@@ -168,6 +168,32 @@ is limited to **constant-envelope frequency modulation**:
   baseline and 25 kHz fast modes, and optional 8-ary/CPM investigation only if a single
   25 kHz channel must exceed the 4FSK rate envelope.
 
+### 3.4 Raw physical-layer ceiling ladder on the RT-4D
+
+Assuming 4FSK (2 bits/symbol), 48 kSa/s capture (24 kHz Nyquist), BK4819 25 kHz IF filter,
+RRC alpha 0.2, and 115200 UART offload. "Net" assumes short-block QC-LDPC; raw rates are
+before FEC and framing.
+
+| Raw PHY rate | 4FSK symbol rate | Samples/symbol at 48 kSa/s | Occupied BW (alpha 0.2) | Practical assessment | Approx. net with rate-3/4 LDPC |
+|---:|---:|---:|---:|---|---:|
+| 8 kbps | 4 ksym/s | 12 | ~4.8 kHz | Easy; also works at 24 kSa/s (6 sps) | ~5.5-6 kbps |
+| 16 kbps | 8 ksym/s | 6 | ~9.6 kHz | Comfortable 48 kSa/s target; fits 12.5/25 kHz | ~10.5-11 kbps |
+| 24 kbps | 12 ksym/s | 4 | ~14.4 kHz | Feasible stretch; timing/analog margin smaller | ~15.5-16.5 kbps |
+| 32 kbps | 16 ksym/s | 3 | ~19.2 kHz | Upper edge for 25 kHz/48 kSa/s; 3 sps is very tight for 4-level; 20-22 kbps net only with high SNR/light FEC or higher sample rate | ~20.5-22 kbps at high SNR |
+| 40 kbps | 20 ksym/s | 2.4 | ~24 kHz | At/over the 24 kHz Nyquist edge and 25 kHz filter edge; 2.4 sps unusable for 4FSK | Not practical |
+| 64 kbps | 32 ksym/s | 1.5 | ~38.4 kHz | Exceeds 25 kHz channel and 48 kSa/s Nyquist; needs 96 kSa/s+ and a wider RF/IF path or higher-order modulation | Not stock-hardware |
+
+For 2-level CPFSK/GMSK the raw ceiling at a given symbol rate is half that of 4FSK, so it is
+for robustness/range rather than maximum throughput. A 32 ksym/s 4FSK (64 kbps raw) or
+wider single-carrier mode is outside the stock 25 kHz/48 kSa/s hardware limits; reaching it
+would require a wider IF/ADC path (external/hardware-tapped SDR) or a higher-order
+constant-envelope modulation that trades SNR margin and complexity for bits/symbol.
+
+**Summary:** 8 kbps raw is trivial, 16 kbps raw is the comfortable 48 kSa/s high-rate target,
+24 kbps raw is a feasible stretch, and 32 kbps raw is the practical 4FSK upper edge for a
+25 kHz channel (and only marginal at 3 samples/symbol with 48 kSa/s). Anything above
+~32-40 kbps raw on one channel needs wider RF/sampling hardware or higher-order modulation.
+
 ## 4. FEC / modem prototype direction
 
 1. **Data first, no vocoder.** Prototype KISS/CoT-style frames with preamble, length,
