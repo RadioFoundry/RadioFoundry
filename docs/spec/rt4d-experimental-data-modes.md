@@ -115,6 +115,31 @@ UART note for 9600 sym/s 4FSK: there are 19.2 k coded bits/s. Sending 2-bit LLRs
 bit is 38.4 kbps (fits 115200 comfortably); 4-bit LLRs per coded bit is 76.8 kbps plus
 framing (tight at 115200, so 2-3 bit LLR quantization or in-cave LLR compression is safer).
 
+### 3.2 Wider than 25 kHz and multi-channel aggregation
+
+- **Single wider channel (50/75/100 kHz):** not available on the stock RT-4D. The BK4819
+  IF filter set tops out at 25 kHz, and a 48 kSa/s real discriminator stream gives a 24 kHz
+  Nyquist limit (~24 kHz occupied bandwidth). Wider single-carrier operation would need a
+  different RF/IF filter path and a higher sample rate or another receiver; it is not a
+  firmware-only extension.
+- **Alternating 2-4 x 25 kHz channels (time-aggregated hopping):** feasible in principle
+  once the 48 kSa/s/25 kHz modem and direct AT32-to-BK4819 SPI retuning work. One RT-4D
+  has one tuner and one half-duplex RF chain, so it can only use one 25 kHz channel at a
+  time. It can send self-contained bursts on channel A, retune (~2-3 ms PLL hop via direct
+  SPI; ~5-10 ms through the HF6853 UART), send the next burst on channel B, and so on.
+  With both ends hopping in lockstep, aggregate throughput approaches N x per-channel net
+  rate minus hop/guard/preamble overhead: roughly ~24 kbps for 2 channels, ~36 kbps for 3
+  and ~48 kbps for 4 at ~13 kbps/channel with 100 ms dwells (~2-3% hop overhead per hop);
+  shorter dwells, repeated sync/preamble and ARQ reduce this, and latency/block loss grows.
+  Each burst must fit its own 25 kHz channel mask.
+- **True simultaneous 2-4 channels:** needs multiple receivers/transmitters (for example
+  several RT-4Ds or a multi-channel SDR/radio system coordinated by a host) and is outside
+  the single-RT-4D feature set. It also does not make one RT-4D's instantaneous link wider.
+- **Regulatory/spectral caveat:** channel aggregation/hopping does not create a wider
+  emission; each hop must meet the authorized occupied bandwidth/power and hopping rules of
+  the band. Part 90 business/LMRS channels cannot carry 25 kHz or spread-spectrum hopping;
+  amateur use has band-specific bandwidth, encryption and spread-spectrum restrictions.
+
 ## 4. FEC / modem prototype direction
 
 1. **Data first, no vocoder.** Prototype KISS/CoT-style frames with preamble, length,
