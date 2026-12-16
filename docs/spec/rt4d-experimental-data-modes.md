@@ -254,6 +254,34 @@ one 25 kHz channel. Higher rates are more practically reached by 4FSK at 12000-1
   high rate, 8-ary/CPM as a high-SNR research branch), with multi-channel hopping or a
   hardware I/Q tap as the escalations beyond that.
 
+### 3.7 Two design points: robust weak-signal vs short-range maximum rate
+
+**Robust / long-range profile (limited SNR, narrowband):**
+
+| Item | Choice | Reason |
+|---|---|---|
+| Modulation | 2-level CPFSK/GMSK, 2400 sym/s (ultra fallback 1200 sym/s) | 2-level avoids the ~3 dB penalty of 4FSK at low SNR; 10 sps at 24 kSa/s (20 at 48 kSa/s) gives easy timing recovery |
+| IF/bandwidth | 6.25 kHz (or 12.5 kHz) BK4819 filter; GMSK BT ~0.3, h=0.5, ~600 Hz peak deviation at 2400 sym/s | Narrow occupied bandwidth and better sensitivity |
+| FEC | N=512 rate-1/2 QC-LDPC (rate-1/3 option for worst links) + CRC-16, soft LLRs | Best coding gain within short-block budget; data first, Codec2 700C/1200 only later if desired |
+| Raw / net | 2.4 kbps raw -> ~0.9-1.1 kbps net (1200 sym/s ultra: ~0.45-0.55 kbps) | Long-range ATAK CoT/beacons/telemetry or low-rate voice |
+| Hardware path | Existing 24 kSa/s HF6853 stream is enough; optional soft-symbol tap improves LLR quality | No 48 kSa/s/25 kHz dependency |
+| Acquisition | Long preamble/sync (e.g. 64-256 symbols) with frequency-offset and DC tracking; adaptive fallback from 4800/2400/1200 sym/s | Lower SNR and crystal drift require robust sync |
+
+**Short-range maximum-rate profile (high SNR, 25 kHz channel, 48 kSa/s path):**
+
+| Tier | Waveform | Raw PHY | FEC | Estimated net | Risk |
+|---|---|---:|---|---:|---|
+| Conservative max (first target) | 4FSK, 12000 sym/s, 4 sps, RRC alpha 0.2 | 24 kbps | rate 3/4 QC-LDPC, longer blocks (N=1024) | **~16-17 kbps** | Medium: 4 sps, ~14.4 kHz occupied, analog/discriminator passband and 25 kHz filter |
+| High-SNR burst | 4FSK, 12000 sym/s, 4 sps | 24 kbps | rate 7/8 or light FEC (large blocks) | **~19-20 kbps** | High SNR only; short range; weaker FEC margin |
+| Aggressive max (stretch) | 4FSK, 16000 sym/s, 3 sps, RRC alpha 0.2 | 32 kbps | rate 3/4 QC-LDPC | **~20.5-22 kbps** | High: 3 sps timing, ~19.2 kHz occupied near Nyquist/filter edge; needs very clean signal and strong equal/timing recovery; 96 kSa/s would help if real silicon supports it |
+| 2-channel fallback | 2 x 9600 sym/s 4FSK, alternating 25 kHz channels | 2 x 19.2 kbps | rate 3/4 | ~22-24 kbps aggregate | Medium/high system complexity: hop timing, sync, latency; regulatory limits |
+
+For both design points: use KISS/ATAK CoT-style framed data first; add Codec2 only after the data modem works.
+A rate-adaptive link should try the max-rate profile, fall back to 12 ksym/s and then to the robust
+2400 sym/s profile on CRC/frame failure, so short-range bursts run fast and long-range links stay
+alive. 8-ary/CPM, PSK/QAM/OFDM, CDMA and single-channel >25 kHz are not needed for either
+initial design point; 4FSK at 48 kSa/s plus 2-level CPFSK at 24 kSa/s cover the two extremes.
+
 ## 4. FEC / modem prototype direction
 
 1. **Data first, no vocoder.** Prototype KISS/CoT-style frames with preamble, length,
