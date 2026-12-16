@@ -99,7 +99,7 @@ The manifest (`format` `rfoundry-release/1`, written and checked by `tools/rfoun
                         {"addr": "0x080FFF80", "size": 128}],
             "keep_supported": true},
   "features": "FM,SUBTONE,DMR,...",
-  "toolchain": "arm-none-eabi-gcc (Arm GNU Toolchain 13.3.Rel1 (Build arm-13.24)) 13.3.1 20240614",
+  "toolchain": "arm-none-eabi-gcc (Arm GNU Toolchain 15.2.Rel1 (Build arm-15.86)) 15.2.1 20251203",
   "variant": "full", "git_time": 1761840000
 }
 ```

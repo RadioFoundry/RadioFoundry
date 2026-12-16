@@ -16,9 +16,9 @@ radio until a power cycle, as before.
 | Stack overflow | 2 | FreeRTOS's stack check (`configCHECK_FOR_STACK_OVERFLOW` 2), at a context switch. Also the interrupt stack's canary, at every tick: its lowest 4 words no longer hold the fill (HR_C7000: its own interrupt stack, `platform/hrc7000/irq_stack.h`; STM32F4: the main stack, the handlers' once the scheduler runs, down to the end of `.bss`, `platform/stm32f4/irq_stack.c`) | 0 | in the kernel or the tick; `task` names the task, `irq` for the interrupt stack |
 | Out of heap | 3 | FreeRTOS's malloc-failed hook | 0 | in the kernel |
 | Assert | 4 | `configASSERT` (the platforms' `FreeRTOSConfig.h`) | the line | the caller of the assertion |
-| Hang | 5 | the hang check in the tick interrupt (1.1), with `CONFIG_WATCHDOG` | ms since the last watchdog feed | where the interrupted task was |
-| Stall | 6 | the stall check in the tick interrupt (1.1.1), with `CONFIG_WATCHDOG` | ms since the host link's task last passed its loop | where the interrupted task was (often the idle task's): the stalled task's wait is in the snapshot (1.2) |
-| Link lost | 7 | the link watch in the tick interrupt (1.1.2), with `CONFIG_WATCHDOG` | the port's state (1.1.2) | where the interrupted task was |
+| Hang | 5 | the hang check in the tick interrupt (1.1) | ms since the last watchdog feed | where the interrupted task was |
+| Stall | 6 | the stall check in the tick interrupt (1.1.1) | ms since the host link's task last passed its loop | where the interrupted task was (often the idle task's): the stalled task's wait is in the snapshot (1.2) |
+| Link lost | 7 | the link watch in the tick interrupt (1.1.2) | the port's state (1.1.2) | where the interrupted task was |
 
 The capture runs with interrupts off, on a stack of its own (1 KB), and calls nothing that waits. It turns the
 transmitter off first (8), with or without the crash log. It adds the running
@@ -72,7 +72,7 @@ link's loop (`core/hostlink/hostlink.c`) and the tick.
 
 | Item | Value |
 |---|---|
-| Counts from | the host link's last pass of its loop. The loop waits at most `POLL_MS` for input, so an idle link passes several times a second |
+| Counts from | the host link's last pass of its loop. The loop waits at most `POLL_MS` (5 ms: hotspot, CPS, a codeplug commit, USB network) or `POLL_IDLE_MS` (20 ms: idle serial, PPP) for input, so an idle link passes several times a second |
 | Fires | `WATCHDOG_STALL_MS` (60 s) after it. No operation the loop runs takes that long: flash work waits by `hal_delay_ms`, and stub entry turns interrupts off first |
 | Never | before the loop's first pass, with the watchdog stopped, or while a bench test starves the idle task |
 | A standby that holds the scheduler (off, on a radio whose supply stays on) | runs neither the idle task nor the host link's: it calls `watchdog_kick()` and `watchdog_task_pass()` itself, or the check restarts the radio a minute after it was switched off |
