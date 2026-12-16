@@ -2320,3 +2320,12 @@ run: run-mode-loader
 run-mode-loader: modeLoaderTest
 	./modeLoaderTest
 .PHONY: run-mode-loader
+
+# Clean-room M17 protocol engine (core/m17)
+TESTS += m17Test
+m17Test: $(CORE)/m17/test_m17.c $(CORE)/m17/m17.c $(CORE)/m17/m17.h
+	$(CC) $(CFLAGS) -I$(CORE)/m17 -o $@ $(CORE)/m17/test_m17.c $(CORE)/m17/m17.c
+run: run-m17
+run-m17: m17Test
+	./m17Test
+.PHONY: run-m17
