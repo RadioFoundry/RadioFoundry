@@ -89,6 +89,7 @@ typedef struct {
 	uint8_t treg, treq;	// a trunked channel's registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
 	uint8_t twhy;		// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
 	uint8_t p2;		// RADIO_P25_P2_*: a Phase 2 (TDMA) call skipped lately on the control channel, or followed
+	uint8_t tsys_ok;	// a trunked channel's system identity heard and not blocked (p25_follow_view_t.sys_ok)
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
