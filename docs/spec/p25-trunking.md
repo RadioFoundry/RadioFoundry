@@ -312,7 +312,7 @@ following a call). Home's talk line says "Finding system" or "Following TG 201" 
 own fields are in) instead of what PTT calls. Idle on the control channel, a system that can't transmit (the transmit
 side off, or a blocked system, 5 BLOCKED, whatever the flag says) says "RX only" in the warning color, as a
 conventional RX-only channel does; a blocked system never reads "Registering". With the transmit side on it says
-"Registering" until registered, "TG 201" when PTT can ask, "Wait" or "Queued" while a request waits, "Denied" or
+"Finding system" until the system's identity is checked (`p25.tsys_ok`, the follower's `sys_ok`), "Registering" until registered, "TG 201" when PTT can ask, "Wait" or "Queued" while a request waits, "Denied" or
 "Reg. denied" after a refusal, and "Control channel" when the control channel held has no inbound frequency (NO_TX).
 Idle on the control channel, a wanted call refused as TDMA says "Phase 2 call skipped" in the warning color
 (`p25.p2`, or "No codec: voice off" when only the codec is missing; [p25-phase2.md](p25-phase2.md) 7.2), above the idle text but below a request or registration state. The radio task notes when the
