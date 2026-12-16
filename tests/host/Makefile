@@ -2329,3 +2329,12 @@ run: run-m17
 run-m17: m17Test
 	./m17Test
 .PHONY: run-m17
+
+# Clean-room YSF/C4FM protocol engine (core/ysf)
+TESTS += ysfTest
+ysfTest: $(CORE)/ysf/test_ysf.c $(CORE)/ysf/ysf.c $(CORE)/ysf/ysf.h
+	$(CC) $(CFLAGS) -I$(CORE)/ysf -o $@ $(CORE)/ysf/test_ysf.c $(CORE)/ysf/ysf.c
+run: run-ysf
+run-ysf: ysfTest
+	./ysfTest
+.PHONY: run-ysf
