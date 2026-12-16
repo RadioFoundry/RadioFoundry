@@ -16,6 +16,9 @@
 #define MODE_PACK_VERSION	1u
 #define MODE_PACK_HEADER_SIZE	28u
 #define MODE_PACK_MAX_ID	3u
+// Header flags. Bit 0: payload is LZ4 block compressed (core/cps/cps_lz4.c). False: stored raw,
+// where compressed_len must equal uncompressed_len when expanded.
+#define MODE_PACK_FLAG_LZ4	0x01u
 
 // Pack/profile IDs (also usable as a bit index: mode_pack_bit(id))
 #define MODE_PACK_ID_NONE	0u
@@ -45,6 +48,7 @@ typedef enum {
 	MODE_PACK_ERR_LENGTH,
 	MODE_PACK_ERR_CRC,
 	MODE_PACK_ERR_BUSY,	// loader only: call/TX active, retry when idle
+	MODE_PACK_ERR_EXPAND,	// compressed payload could not be expanded to header length
 } mode_pack_error_t;
 
 typedef enum {
@@ -72,6 +76,13 @@ bool mode_pack_header_decode(const uint8_t in[MODE_PACK_HEADER_SIZE], mode_pack_
 mode_pack_error_t mode_pack_validate(const uint8_t *buf, size_t len, uint8_t expected_mode,
 				     uint16_t supported_api, uint32_t max_uncompressed,
 				     mode_pack_header_t *h_out);
+// Validate and expand a pack into the output window. LZ4 payloads use the streaming block
+// decoder from core/cps/cps_lz4.c; raw payloads are copied when compressed_len == uncompressed_len.
+// On success *out_len is the header's uncompressed_len; h_out is optional.
+mode_pack_error_t mode_pack_expand(const uint8_t *buf, size_t len, uint8_t expected_mode,
+				   uint16_t supported_api, uint32_t max_uncompressed,
+				   uint8_t *out, size_t out_cap, size_t *out_len,
+				   mode_pack_header_t *h_out);
 
 // Policy decisions. installed/enabled are masks of MODE_PACK_BIT(id); busy means a call or TX is active.
 mode_pack_action_t mode_pack_detect_action(mode_pack_policy_t policy, uint32_t installed, uint32_t enabled,

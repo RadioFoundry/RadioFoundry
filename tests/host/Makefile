@@ -2305,8 +2305,8 @@ run-hrc-pcm: hrc7000PcmTest
 
 # Optional digital-mode pack manifest/validation/policy (core/mode/mode_pack.c)
 TESTS += modePackTest
-modePackTest: modePackTest.c $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h
-	$(CC) $(CFLAGS) -o $@ modePackTest.c $(CORE)/mode/mode_pack.c
+modePackTest: modePackTest.c $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h $(CORE)/cps/cps_lz4.c $(CORE)/cps/cps_lz4.h
+	$(CC) $(CFLAGS) -o $@ modePackTest.c $(CORE)/mode/mode_pack.c $(CORE)/cps/cps_lz4.c
 run: run-mode-pack
 run-mode-pack: modePackTest
 	./modePackTest
@@ -2324,8 +2324,9 @@ run-mode-profile: modeProfileTest
 # Integration of mode profile + optional pack policy + loader (Auto/Radio 1/Radio 2)
 TESTS += modeSwitchTest
 modeSwitchTest: modeSwitchTest.c $(CORE)/mode/mode_profile.c $(CORE)/mode/mode_profile.h \
-		$(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_loader.h
-	$(CC) $(CFLAGS) -o $@ modeSwitchTest.c $(CORE)/mode/mode_profile.c $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_loader.c
+		$(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_loader.h \
+		$(CORE)/cps/cps_lz4.c $(CORE)/cps/cps_lz4.h
+	$(CC) $(CFLAGS) -o $@ modeSwitchTest.c $(CORE)/mode/mode_profile.c $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_loader.c $(CORE)/cps/cps_lz4.c
 run: run-mode-switch
 run-mode-switch: modeSwitchTest
 	./modeSwitchTest
@@ -2333,8 +2334,8 @@ run-mode-switch: modeSwitchTest
 
 # Optional digital-mode pack load/swap/fallback state machine (core/mode/mode_loader.c)
 TESTS += modeLoaderTest
-modeLoaderTest: modeLoaderTest.c $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_loader.h $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h
-	$(CC) $(CFLAGS) -o $@ modeLoaderTest.c $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_pack.c
+modeLoaderTest: modeLoaderTest.c $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_loader.h $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h $(CORE)/cps/cps_lz4.c $(CORE)/cps/cps_lz4.h
+	$(CC) $(CFLAGS) -o $@ modeLoaderTest.c $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_pack.c $(CORE)/cps/cps_lz4.c
 run: run-mode-loader
 run-mode-loader: modeLoaderTest
 	./modeLoaderTest

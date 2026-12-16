@@ -4,6 +4,8 @@
 
 #include <string.h>
 
+#include "cps/cps_lz4.h"
+
 static uint32_t crc32_update(uint32_t crc, const uint8_t *p, size_t len)
 {
 	crc = ~crc;
@@ -117,6 +119,47 @@ mode_pack_error_t mode_pack_validate(const uint8_t *buf, size_t len, uint8_t exp
 	}
 	if (mode_pack_crc32(buf + MODE_PACK_HEADER_SIZE, h.compressed_len) != h.crc32) {
 		return MODE_PACK_ERR_CRC;
+	}
+	return MODE_PACK_OK;
+}
+
+mode_pack_error_t mode_pack_expand(const uint8_t *buf, size_t len, uint8_t expected_mode,
+				   uint16_t supported_api, uint32_t max_uncompressed,
+				   uint8_t *out, size_t out_cap, size_t *out_len,
+				   mode_pack_header_t *h_out)
+{
+	mode_pack_header_t h;
+	if (out == NULL) {
+		return MODE_PACK_ERR_LENGTH;
+	}
+	mode_pack_error_t err = mode_pack_validate(buf, len, expected_mode, supported_api,
+						   max_uncompressed, &h);
+	if (err != MODE_PACK_OK) {
+		return err;
+	}
+	if (h_out != NULL) {
+		*h_out = h;
+	}
+	if (h.uncompressed_len > out_cap) {
+		return MODE_PACK_ERR_LENGTH;
+	}
+	const uint8_t *payload = buf + MODE_PACK_HEADER_SIZE;
+	if ((h.flags & MODE_PACK_FLAG_LZ4) != 0u) {
+		cps_lz4_dec_t d;
+		cps_lz4_dec_init(&d, out, h.uncompressed_len);
+		bool ok = cps_lz4_dec_feed(&d, payload, h.compressed_len) &&
+			  cps_lz4_dec_done(&d);
+		if (!ok) {
+			return MODE_PACK_ERR_EXPAND;
+		}
+	} else {
+		if (h.compressed_len != h.uncompressed_len) {
+			return MODE_PACK_ERR_LENGTH;
+		}
+		memcpy(out, payload, h.uncompressed_len);
+	}
+	if (out_len != NULL) {
+		*out_len = h.uncompressed_len;
 	}
 	return MODE_PACK_OK;
 }
