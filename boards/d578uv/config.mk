@@ -8,7 +8,7 @@
 CONFIG_DMR ?= y
 # What needs the voice frames on the MCU is not written (below); with DMR on, what needs RAM this radio doesn't have
 # is off: the USB network adapter and the IP gateway behind it take about 6 KB, zone sharing about 4.7 KB, Tier III
-# trunking about 5 KB
+# trunking about 5 KB, key fill about 2.6 KB (the TX queue it shares with zone sharing is 2 KB of it)
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 # P25 and NXDN: the SCT3258 gives no symbols, so the MCU samples the RF chip's demodulator on PC0 and the soft
@@ -26,6 +26,7 @@ CONFIG_SIG_TONES ?= n
 ifeq ($(CONFIG_DMR),y)
 CONFIG_USB_NETWORK ?= n
 CONFIG_ZONE_SHARE ?= n
+CONFIG_KEY_FILL ?= n
 CONFIG_DMR_TRUNK ?= n
 endif
 # 160x128 like the other 160x128 radios
@@ -52,7 +53,7 @@ BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # and everything that runs on it (about 30 KB together), zone sharing (about 6 KB there), Tier III trunking, P25
 # trunking and Phase 2 on it, satellite tracking, signaling tones and voice capture (off by default, a bench tool; about 330 bytes)
 MAXIMAL_SKIP := USB_NETWORK NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL \
-	NET_APRSIS MDNS TFTP TFTP_IDDB SNMP DMR_CONTROL_STATION ZONE_SHARE APRS_RX APRS_IGATE DMR_TRUNK DMR_TRUNK_TX \
+	NET_APRSIS MDNS TFTP TFTP_IDDB SNMP DMR_CONTROL_STATION ZONE_SHARE KEY_FILL APRS_RX APRS_IGATE DMR_TRUNK DMR_TRUNK_TX \
 	DMR_TRUNK_SUPL DMR_TRUNK_GW P25_TRUNK P25_PHASE2 SATELLITE_TLE SIG_TONES VOICE_CAPTURE
 # (those two follow the debug link and beeps by default, so the maximal configuration turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n
