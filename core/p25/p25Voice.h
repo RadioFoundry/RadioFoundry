@@ -46,18 +46,25 @@ typedef struct {
 	uint8_t imbe[P25_IMBE_BYTES];
 } p25_voice_tx_entry_t;
 
-// Everything the voice path needs while P25 runs: the queues, and the decoder's and the encoder's kept and scratch
-// memory. A radio transmits or receives, so the two share the prediction state and the scratch; only the estimator's
-// history is the encoder's own
+// Everything the voice path needs while P25 runs: the queues, the decoder's and the encoder's kept and scratch
+// memory. A radio transmits or receives, never both, so the decoder's synthesis state (ms/prev) and the encoder's
+// estimator share one union: each direction initializes its own side at the start of a transmission, a call or a
+// switch of direction (p25VoiceAudioBlock does both in its callback). The prediction state and the scratch are
+// used by either direction, and both share them as fields outside the union. 3960 bytes, fitting the RT-4D's 4 KB
+// storage-sector buffer when lent (task 09).
 typedef struct {
 	p25_voice_entry_t q[P25_VOICE_QUEUE];
 	p25_voice_tx_entry_t tq[P25_VOICE_TX_QUEUE];
-	mbe_est_state_t est;
 	imbe_dec_state_t st;
 	mbe_params_t pr;
-	mbe_state_t ms;
-	mbe_frame_t prev, cur;
 	int32_t buf[MBE_BUF_WORDS];
+	union {
+		struct {
+			mbe_state_t ms;
+			mbe_frame_t prev, cur;
+		};
+		mbe_est_state_t est;
+	};
 } p25_voice_mem_t;
 
 typedef struct {

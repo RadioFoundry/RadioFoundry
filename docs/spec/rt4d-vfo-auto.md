@@ -29,15 +29,37 @@ digital transmission without manually switching the radio into DMR first.
     and noise=0 so the core keeps the speaker open (HF6853 supplies the DMR
     audio, not the BK4819 squelch).
 
+## What works now (16b, host-tested + target build)
+
+- **P25 Phase 1 / NXDN auto-start:** on a confirmed P25 or NXDN lock the
+  board's `vfo_enter_p25`/`vfo_enter_nxdn` post the core VFO mode switch
+  (`radio_req_mode`; NXDN first posts the detected rate in its settings) and
+  keep the HF6853 calibration stream up. The core's tune opens the air
+  session (`board.air`), and `board.audio` (HF6853 audio bridge) gives the
+  P25 IMBE voice path its PCM stream.
+- **Hold/re-arm:** while the air mode runs from auto, the board keeps the
+  locked controller alive across the tune; the air provider taps every
+  received symbol record into the detector so real P25/NXDN syncs refresh the
+  configurable hold (default 10 s). Expiry calls `leave_digital`, asks the
+  core for FM, re-arms auto-detect and restores FM audio after dwell. A
+  manual retune drops the auto lock and re-arms FM (only the VFO accepts the
+  mode request; programmed channels keep their own mode). Switching back to
+  FM retunes the controller immediately.
+- **Audio after PTT:** `tx_off` restores the HF6853 digital audio route when
+  an air session is open.
+
 ## Not yet done
 
-- **16b:** P25 Phase 1 and NXDN48/96 auto-start (the detector recognizes
-  them; `vfo_enter_p25`/`vfo_enter_nxdn` still refuse until the voice/data
-  paths land).
-- DMR CC/slot/TG decode from the air for the handoff hint; currently uses the
-  fixed default above (or a decoder hint when added).
-- UI indication while auto-locked DMR; the display still shows the FM VFO.
-- Silicon validation of the auto handoff timing/audio path.
+- **NXDN48 rate scanning:** the runtime calibration stream/detector listens at
+  4800 sym/s (DMR/P25/NXDN96). The 2400 sym/s detector path and NXDN
+  auto-handoff are host-tested (`vfoAutoTest`), but switching the calibration
+  stream between 4800 and 2400 to catch NXDN48 automatically is still open.
+- NXDN voice needs the AMBE+2 codec (P25 IMBE is wired through the bridge).
+- DMR CC/slot/TG decode from the air for the handoff hint; currently uses
+  the fixed default above (or a decoder hint when added).
+- UI indication while auto-locked; the display still shows the FM VFO.
+- Silicon validation of the auto handoff timing and audio path for DMR, P25
+  and NXDN (bench flash + external transmitter).
 
 ## Tester checklist (2–5 min)
 
@@ -60,12 +82,28 @@ ready.
    no digital sync.
 7. Press PTT in the VFO; auto-detect pauses for the FM transmission and
    resumes after release.
+8. (P25/NXDN, target build with the audio bridge) On a P25 Phase 1 4800 sym/s
+   or NXDN96 transmission, expect auto lock -> core VFO switches to P25/NXDN
+   and the call/voice plays through the HF6853 audio bridge; syncs inside the
+   call keep the hold alive; ~10 s after the last sync it returns to FM and
+   auto-detect.
+8. (P25/NXDN, target build with the audio bridge) On a P25 Phase 1 4800 sym/s
+   or NXDN96 transmission, expect auto lock -> core VFO switches to P25/NXDN
+   and the call/voice plays through the HF6853 audio bridge; syncs inside the
+   call keep the hold alive; ~10 s after the last sync it returns to FM and
+   auto-detect.
 
 ## Code / tests
 
 - `boards/rt4d/vfo_detect.c/.h`, `vfo_auto.c/.h` — host detector/controller
 - `boards/rt4d/tests/vfoDetectTest.c`, `vfoAutoTest.c` — host tests
 - `boards/rt4d/radio_rt4d.c` — core/board seam, calibration RX, handoff glue
-- `boards/rt4d/air_rt4d.c/.h` — standalone calibration RX start/stop
+- `boards/rt4d/air_rt4d.c/.h` — standalone calibration RX start/stop and
+  received-symbol tap (`rt4d_air_set_rx_tap`) for the locked detector
+- `boards/rt4d/radio_rt4d.c` — P25/NXDN mode switch handoff, air-auto state,
+  hold refresh from tap, re-arm to FM and
+  received-symbol tap (`rt4d_air_set_rx_tap`) for the locked detector
+- `boards/rt4d/radio_rt4d.c` — P25/NXDN mode switch handoff, air-auto state,
+  hold refresh from tap, re-arm to FM
 - `core/radio/radio_sm.c`, `hal/hal_radio.h` — `vfo_auto` hook
 - `tests/host/radioCoreTest.c` — verifies the hook is driven by VFO tune

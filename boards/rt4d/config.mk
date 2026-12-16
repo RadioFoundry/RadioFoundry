@@ -3,9 +3,14 @@
 # does not fit. Stock DMR runs on the HF6853 baseband; P25/NXDN symbol transport goes through the
 # patched HF6853 image and boards/rt4d/air_rt4d.c (docs/spec/rt4d-hf6853-patch.md).
 #
-# The HF6853 owns DMR framing, voice and speaker/mic. The AT32 has no PCM link to the codec, so the
-# APRS receive tap still cannot run here, and the P25/NXDN voice bridge is future work.
-BOARD_NO_PCM := y	# HF6853 owns the speaker/mic path; the AT32 has no PCM link to the codec
+# The HF6853 owns stock DMR framing and voice. For P25 (and the other air modes) the patched HF6853 streams
+# 8 kHz mu-law microphone capture (D1 08) and plays B5 opt 7 playback over USART3; boards/rt4d/audio_hal.c turns
+# that into the core's PCM audio (hal_audio_t) so the P25/IMBE voice path can run on the AT32. There is no local
+# codec: APRS receive audio tap still cannot run here.
+# P25 voice (IMBE, 3960 B state) borrows the 4 KB storage sector buffer while a P25 channel runs, because the
+# AT32's 48 KB SRAM has no room for a second static copy. Storage jobs defer while it is held.
+BOARD_P25_VOICE_LEND := y
+# CONFIG_IMBE follows CONFIG_P25 now that board.audio (audio_hal.c) provides the PCM path.
 CONFIG_DMR ?= y
 CONFIG_DMR_PRIVACY ?= n
 CONFIG_DMR_AES ?= n

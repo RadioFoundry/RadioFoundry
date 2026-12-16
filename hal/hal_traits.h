@@ -21,6 +21,12 @@
 #define RFOUNDRY_NO_PCM		1
 #endif
 
+// P25 voice memory lent by the board while P25 runs (hal_radio_t.p25_voice_acquire; BOARD_P25_VOICE_LEND in
+// config.mk): off unless a board sets it. Host tests and other boards use P25's own static memory
+#ifndef RFOUNDRY_P25_VOICE_LEND
+#define RFOUNDRY_P25_VOICE_LEND	0
+#endif
+
 // The air tap gives the derivative of the deviation (hal_baseband_t.rx_slope_hz): the soft modem integrates it
 #ifndef RFOUNDRY_SLOPE_TAP
 #define RFOUNDRY_SLOPE_TAP	1

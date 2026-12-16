@@ -187,3 +187,26 @@ Bench fixes needed to get there:
   frames alongside the symbol stream. It stops when calibration is stopped
   (`BE` off / B5 opt6 off), but production VFO auto should consider gating
   the audio cave separately to keep the USART3 load low.
+
+## Session 4 offline additions (not yet flashed to the bench radio)
+
+The radio on the bench still runs diag image `94abd399…` with the patched
+HF6853 `.24`. These changes are host-tested and target-built only:
+
+- HF6853 PCM audio HAL (`boards/rt4d/audio_hal.c/.h`): `board.audio` maps
+  D1 08 microphone capture to 20 ms `hal_audio_t` blocks and paces B5 opt 7
+  playback (host `rt4dAudioHalTest`, 51 checks).
+- P25 IMBE voice enabled (`CONFIG_IMBE=1`): `p25_voice_mem_t` shrunk to
+  3960 B by overlaying decoder synthesis state with encoder estimator state;
+  P25 borrows the 4 KB storage sector buffer through `BOARD_P25_VOICE_LEND`
+  (`hal_radio_t.p25_voice_acquire/release`).
+- VFO auto-detect P25/NXDN handoff: `vfo_enter_p25/nxdn` switches the core
+  VFO mode, keeps the calibration stream and feeds locked syncs from the air
+  provider's `rt4d_air_set_rx_tap`; hold expiry returns the VFO to FM.
+  NXDN48 2400 sym/s calibration-stream scanning is still open.
+- Build sizes (release P25+NXDN+IMBE): 216,836 B flash / 47,768 B RAM.
+  With `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y`: 223,580 B flash / 48,192 B
+  RAM (fits; current diag image still has both off).
+
+A new diag image including the audio bridge and AES options needs a rebuild
+and explicit bench go-ahead before flashing.

@@ -1,6 +1,6 @@
 RT-4D / HF6853 COMPLETION PLAN
 ==============================
-Last updated: 2026-12-15 (session 3)
+Last updated: 2026-12-16 (session 4)
 Working branch: radio/rt4d-port (fork: KC1WSO/RadioFoundry)
 Companion docs: docs/spec/rt4d-hf6853-patch.md, docs/spec/hardware-rt4d.md
 Secondary repo: RadioFoundry-RT-4D (staging notes and specs)
@@ -129,30 +129,37 @@ TASK LIST (15 work packages)
     reflash tested.
     Next step: approved bench flash of final image + DMR regression report.
 
-06. P25 Phase 1 protocol and air integration (RT-4D)       [ 45% ]
+06. P25 Phase 1 protocol and air integration (RT-4D)       [ 50% ]
     Depends: 03, 04
     Scope: P25 Phase 1 conventional engine/call layer on RT-4D symbol air
     provider; sync/FEC framing, NAC/TGID, talkaround, call control.
     Done: P25 engine/protocol core and HF6853 air provider glue in WIP;
     host bench tools and TX/RX symbol loopbacks validated in emulator.
-    Remaining: integrate P25 channel flow with AT32 WIP, commit/test config,
-    end-to-end call state on hardware, PTT/end-of-call behavior.
+    Remaining: end-to-end call state on hardware, PTT/end-of-call behavior.
+    Session 4: VFO auto P25 lock now switches the core VFO to P25 and opens
+    the air session on the patched HF6853; P25 voice/IMBE is built in with the
+    HF6853 audio bridge (tasks 08/09); P25 calls/voice can run in VFO auto or
+    a P25 channel on the target build.
     Exit: T1 + T2 P25 Phase 1 signaling and call state pass.
-    Next step: build tagged P25 symbol test firmware after RX cave freeze.
+    Next step: hardware P25 call test (single-radio loopback/bench).
 
-07. NXDN48/96 protocol and air integration (RT-4D)         [ 45% ]
+07. NXDN48/96 protocol and air integration (RT-4D)         [ 48% ]
     Depends: 03, 04
     Scope: NXDN48 (2400 sym/s) and NXDN96 (4800 sym/s) engine/call layer on
     RT-4D symbol air provider; RAN, group/individual calls, scrambler off,
     conventional channel flow.
     Done: NXDN engine/call/frame core and shared air provider WIP; emulator
     loopbacks for both rates pass.
-    Remaining: integrate channel flow on AT32 WIP, commit/test config,
-    on-air call state, rate switch/filter checks.
+    Remaining: NXDN AMBE+2 voice codec (task 10), on-air call state, rate
+    switch/filter checks.
+    Session 4: VFO auto NXDN lock switches the core VFO to NXDN (4800 sym/s
+    detection path) and opens the air session; detector/rate plumbing carries
+    the detected rate into the NXDN settings; 2400 sym/s scanning is still
+    pending (see task 16).
     Exit: T1 + T2 NXDN48/96 signaling and call state pass.
     Next step: include both rates in P25/NXDN test drop.
 
-08. HF6853 audio/vocoder bridge                           [ 90% ]
+08. HF6853 audio/vocoder bridge                           [ 92% ]
     Depends: 05
     Scope: exchange audio/codec data between AT32 and HF6853 over USART3
     since AT32 has no PCM link to the codec; support P25 companded 8 kSa/s
@@ -206,13 +213,21 @@ TASK LIST (15 work packages)
     `rt4d_dmr_audio_send_ex` / `rt4d_dmr_audio_query_free` returning the ACK
     free count. Board host suite and target build green (197,304 B flash /
     44,224 B RAM).
-    Remaining: bind the service + wrappers to the runtime baseband/air voice
-    path and hal_audio_t, enabling CONFIG_IMBE on RT-4D, voice
-    path/loopback (P25 IMBE / NXDN AMBE), storage-buffer overlay, then bench.
+    Session 4: added `boards/rt4d/audio_hal.c/.h` (`hal_audio_t` over the
+    audio_service stream): start/stop, speaker route, D1 08 capture ->
+    20 ms mic/spk block callback, paced B5 opt 7 chunks with B5 opt 5 FIFO
+    free-count refresh (B5 opt 5 mode tracks 4800/2400). Board binds
+    baseband_audio_pop + rt4d_dmr_audio_send_ex/query_free and polls the HAL
+    from `status()`; `board.audio = &rt4d_audio`. Host `rt4dAudioHalTest`
+    covers start/stop, speaker routing, mic decode, playback encode, partial
+    47-byte/80-byte pacing, full-FIFO refresh, mode 2400 query and query/send
+    failure accounting (51 checks).
+    Remaining: NXDN AMBE+2 frame/vocoder path, hardware audio level/timing
+    tuning, power-off drain gate, bench loopback.
     Exit: T1 audio loopback and T2 intelligible audio at both ends.
-    Next step: prototype bridge cave in emulator; start with P25 PCM path.
+    Next step: bench P25 IMBE bridge loopback; then NXDN voice codec.
 
-09. P25 IMBE voice and memory overlay integration         [ 40% ]
+09. P25 IMBE voice and memory overlay integration         [ 75% ]
     Depends: 06, 08
     Scope: enable in-tree IMBE encode/decode, wire PCM audio between voice
     path and HF6853 bridge; lend 4096 B storage.c sector buffer to P25 voice
@@ -232,12 +247,30 @@ TASK LIST (15 work packages)
     covers idempotent acquire/release, refused borrow, idle/inactive power-off,
     active drain, acquire refusal while draining, timeout with late drain,
     and stats.
-    Remaining: enable CONFIG_IMBE in RT-4D configuration, bind overlay to P25
-    voice memory/storage acquire/release and power-off/audio service runtime,
-    integrate audio bridge and PTT/mute/gain, tests.
+    Session 4: enabled CONFIG_IMBE on RT-4D (BOARD_NO_PCM cleared, board
+    audio path present) and made the 48 KB SRAM budget fit:
+    - `p25_voice_mem_t` shrunk 4476 -> 3960 B by overlaying the decoder's
+      synthesis state (ms/prev/cur) with the encoder's estimator (half-duplex
+      direction switch reinitializes whichever side runs; host p25VoiceTest
+      passes).
+    - Added optional `hal_radio_t.p25_voice_acquire/release` and board trait
+      `BOARD_P25_VOICE_LEND` (Makefile/hal_traits, `RFOUNDRY_P25_VOICE_LEND`);
+      `radio_p25.c` acquires voice memory in `radio_p25_begin` (refuses begin
+      on NULL/short/misaligned) and releases it in `radio_p25_end` and begin
+      failure. RT-4D borrows the 4 KB storage sector buffer (now 8-byte
+      aligned); storage jobs/writes defer on `storage_buffer_busy` while P25
+      runs.
+    - `board.audio` + `p25VoiceInit(pcm_audio())` now drive IMBE decode/encode
+      through the HF6853 audio bridge; TX route restored to digital audio on
+      `tx_off` while an air session is open.
+    Target build: 216,836 B flash / 47,768 B RAM with IMBE + P25/NXDN audio
+    bridge, 1,112 B RAM free; AES-enabled override
+    223,580 B flash / 48,192 B RAM (fits).
+    Remaining: power-off drain binding through `voice_overlay` (storage borrow
+    today is released on P25 end; power cut while voice runs leaves settings
+    unsaved rather than corrupt), gain/level tuning, hardware voice test.
     Exit: T1 encode/decode roundtrip; T2/T3 P25 Phase 1 voice heard clearly.
-    Next step: implement storage lend + P25 voice path once bridge skeleton
-    exists.
+    Next step: bench P25 voice loopback; wire power-off drain hook.
 
 10. NXDN AMBE+2 voice integration                         [ 15% ]
     Depends: 07, 08
@@ -251,17 +284,23 @@ TASK LIST (15 work packages)
     Next step: verify HF6853 codec frame compatibility against NXDN frames
     before choosing reuse vs user-supplied vocoder.
 
-11. DMR per-channel AES-256 and SMS policy                [ 70% ]
+11. DMR per-channel AES-256 and SMS policy                [ 72% ]
     Depends: 01, 05
     Scope: channel-selected AES-256 upload/clear via HF6853 0x81, no
     frequency/band gating, no fallback key; DMR SMS follows active channel
     key (clear or AES-256); standard clear SMS interoperates with NR30D.
     Done: key decode/policy and dmr_rt4d key upload/clear/SMS logic implemented;
     host rt4dCodeplugTest / rt4dDmrFrameTest pass.
+    Session 4: verified `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y` builds with
+    P25 IMBE + voice buffer overlay on RT-4D (223,580 B flash, 48,192 B RAM;
+    688 B RAM free) so the encrypted 30-channel codeplug can be loaded on an
+    AES-enabled build once a firmware with CPS/K1 write path and bench work
+    are approved.
     Remaining: bench-validate 0x81 upload/clear, encrypted/clear voice and SMS
-    on air, check interop with NR30D/DM-32UV, integrate into tagged build.
+    on air, check interop with NR30D/DM-32UV, integrate into tagged diag build
+    (current diag builds still have CONFIG_DMR_PRIVACY=0/CONFIG_DMR_AES=0).
     Exit: T2/T3 clear vs AES-256 behavior and SMS interop pass.
-    Next step: add to Drop 1 bench checklist.
+    Next step: build/flash an AES-enabled diag image when bench work approved.
 
 12. P25/NXDN AES-256 call/data layer integration          [ 30% ]
     Depends: 06, 07, 11
@@ -339,7 +378,7 @@ TASK LIST (15 work packages)
     Exit: T4 release gate passes for stated feature set.
     Next step: publish Drop 1 test tag/checklist from Tasks 01-05/11.
 
-16. VFO modulation auto-detect (REQUIRED)                 [ 65% ]
+16. VFO modulation auto-detect (REQUIRED)                 [ 78% ]
     Depends: 16a = 03, 04, 05 (early prototype, Drop 1b/2);
              16b = 06, 07, 11, 13 (after P25/NXDN voice paths)
     Priority: 16a moved ahead of the audio bridge/voice work to unblock
@@ -409,20 +448,36 @@ TASK LIST (15 work packages)
     on programmed channels (7320 checks pass); board host suite passes; target
     build 199,864 B flash / 44,360 B RAM. Feature/tester checklist recorded
     in `docs/spec/rt4d-vfo-auto.md` for Drop 1b visibility.
+    Session 4 (16b core auto-start): board `vfo_enter_p25/nxdn` now switches
+    the core VFO mode with `radio_req_mode` (NXDN posts detected rate in
+    `radio_req_nxdn_settings` first) and returns true so the controller stays
+    locked while the air session opens on the still-running symbol stream.
+    The board keeps the locked controller alive across the tune into
+    P25/NXDN (set_mode/vfo_auto hook/tx bypass while `vfo_air_auto`); the air
+    provider taps every received symbol record into the detector
+    (`rt4d_air_set_rx_tap`), so P25/NXDN syncs refresh the 10 s hold; expiry
+    calls leave_digital -> `radio_req_mode(FM)`, re-arms auto-detect and
+    restores FM after dwell. Manual retune while auto-locked requests FM
+    (only accepted in the VFO; programmed channels keep their own mode);
+    user switching back to FM retunes the controller immediately. `tx_off`
+    restores the digital audio route while an air session is open.
     Remaining: decode DMR CC/slot/TG from air for the handoff hint (currently
-    fixed default), UI indication while auto-locked DMR, P25/NXDN 16b
-    auto-start/rate scanning, dwell/squelch tuning, hardware validation with
-    DM-32UV/DM-32/P25/NXDN transmitters.
+    fixed default), UI indication while auto-locked DMR, NXDN48 2400 sym/s
+    rate scanning in the calibration stream (runtime detector currently
+    listens at 4800; NXDN48 path is host-tested in `vfoAutoTest`), dwell/
+    squelch tuning, hardware validation with DM-32UV/DM-32/P25/NXDN
+    transmitters.
     Exit: T1 sync detection tests + T2/T3 VFO auto-detect captures DM-32UV
     DMR, P25 Phase 1 and NXDN48/96 transmissions without manual mode
     selection, and still falls back to FM on analog carriers.
-    Next step: prototype a host sync detector on captured symbol streams
-    and measure DMR handoff latency.
+    Next step: add 2400/4800 rate scanning to the calibration stream and
+    bench-test DM-32/P25/NXDN VFO capture on hardware.
 
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 55% (16 tasks; last updated 2026-12-15 session 3, VFO auto board/core seam integrated).
+Unweighted average of task percentages: 59% (16 tasks; last updated 2026-12-16 session 4, P25 IMBE voice + HF6853 audio HAL + VFO P25/NXDN auto-start).
+Build budgets (RT-4D, P25+NXDN+IMBE+audio bridge, release): 216,836 B flash (26,876 B free in app region), 47,768 B RAM (1,112 B free); with CONFIG_DMR_PRIVACY/AES: 223,580 B flash, 48,192 B RAM (688 B free).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.
@@ -557,11 +612,13 @@ IMMEDIATE NEXT ACTIONS (WORK QUEUE)
    builder/docs/hash (Tasks 02/03).
 2. Prepare Drop 1 tag + tester checklist; bench flash final HF6853 image
    (d5c2cd8f) and run DMR regression + AES/SMS bench checks (Tasks 05, 11).
-3. MOVED UP: prototype 16a VFO DMR sync-detect + fast stock-DMR handoff
-   (10 s re-arm, false-lock rejection) and measure DM-32UV capture latency
-   for Drop 1b.
-4. Prototype HF6853 audio bridge in emulator (Task 08), starting with P25
-   PCM path so P25 voice can land in Drop 2.
+3. DONE (session 4): P25 IMBE voice path over HF6853 audio bridge (tasks
+   08/09) with storage-sector voice memory overlay; CONFIG_IMBE enabled and
+   target fits (AES build fits too). Remaining: bench loopback, power-off
+   drain hook, NXDN vocoder.
+4. DONE (session 4): VFO auto P25/NXDN 16b auto-start via core VFO mode
+   switch + air symbol tap; Remaining: NXDN48 rate scanning, DMR hint decode,
+   UI indicator, hardware validation.
 5. Add host tests/prototype compact TLV/KISS layout and P25/NXDN data framing
    skeletons (Tasks 13/14).
 6. Keep Task 03 residual boundary errors on watch; validate RX FEC lock once

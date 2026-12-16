@@ -6,6 +6,7 @@
 #if CONFIG_AIR
 #include "air_rt4d.h"
 #endif
+#include "audio_hal.h"
 
 extern hal_flash_t rt4d_flash;
 extern const hal_power_t rt4d_power;
@@ -54,6 +55,7 @@ const board_t board = {
 	.flash = &rt4d_flash,
 	.power = &rt4d_power,
 	.radio = &rt4d_radio,
+	.audio = &rt4d_audio,
 #if CONFIG_AIR
 	.air = &rt4d_air,
 #endif

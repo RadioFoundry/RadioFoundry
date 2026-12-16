@@ -16,13 +16,22 @@
 #include "vfo_auto.h"
 #include "rt4d_codeplug.h"
 #include "host_link.h"
+#include "audio_hal.h"
+#include "storage/storage.h"
 #include "config.h"
+#if CONFIG_P25 || CONFIG_NXDN
+#include "radio/radio.h"
+#endif
 #if CONFIG_AIR
 #include "air_rt4d.h"
 #endif
 #include "rf/bk4819/bk4819.h"
 #if defined(RT4D_DIAG)
 #include <stdio.h>
+#endif
+
+#if CONFIG_AIR && (CONFIG_P25 || CONFIG_NXDN)
+static void vfo_air_tap(const uint8_t *frame, uint16_t nsyms, void *ctx);
 #endif
 
 static bk4819_t dev;
@@ -97,8 +106,52 @@ static void probe_once(void)
 }
 #endif
 
+// PCM audio HAL transport: the HF6853 audio bridge through the baseband link (audio_hal.c).
+static bool audio_pop(uint8_t ulaw[RT4D_AUDIO_CAPTURE_LEN])
+{
+	return rt4d_baseband_audio_pop(ulaw);
+}
+
+static bool audio_send(const uint8_t *ulaw, uint8_t len, uint8_t *free_out)
+{
+	return rt4d_dmr_audio_send_ex(ulaw, len, free_out);
+}
+
+static bool audio_query(bool mode2400, uint8_t *free_out)
+{
+	return rt4d_dmr_audio_query_free(mode2400, free_out);
+}
+
+static const rt4d_audio_hal_ops_t audio_hal_ops = {
+	.pop_capture = audio_pop,
+	.send = audio_send,
+	.query_free = audio_query,
+};
+
+// P25 voice memory borrows the 4 KB storage sector buffer while a P25 channel runs (task 09): the board's 48 KB
+// SRAM has no room for the IMBE state beside the rest of the radio. Storage jobs and writes that need the buffer
+// wait (storage_buffer_busy) until P25 ends and releases it.
+static void *p25_voice_acquire(size_t *len)
+{
+	uint8_t *mem = storage_buffer_acquire();
+
+	if (mem != NULL && len != NULL) {
+		*len = STORAGE_SECTOR;
+	}
+	return mem;
+}
+
+static void p25_voice_release(void)
+{
+	storage_buffer_release();
+}
+
 static void init(void)
 {
+	rt4d_audio_hal_bind(&audio_hal_ops);
+#if CONFIG_AIR && (CONFIG_P25 || CONFIG_NXDN)
+	rt4d_air_set_rx_tap(vfo_air_tap, NULL);
+#endif
 	rt4d_rf_init();
 	bk4819_attach(&dev, rt4d_bk4819_bus());
 	bk4819_init_main(&dev);
@@ -147,6 +200,26 @@ static const rt4d_vfo_auto_config_t vfo_auto_cfg = {
 static rt4d_vfo_auto_t vfo_auto;
 static bool vfo_auto_inited, vfo_auto_started, vfo_auto_paused;
 static uint32_t vfo_auto_hz;
+// Task 16b: VFO auto-detect locking P25 or NXDN switches the core's VFO mode (radio_req_mode). While that air mode
+// runs from auto, the controller stays locked and the air provider's received symbol records feed its detector
+// (rt4d_vfo_air_tap) so the 10 s re-arm hold follows real P25/NXDN syncs; on expiry leave_digital asks the core for
+// FM again and auto-detect resumes.
+#if CONFIG_AIR
+static bool vfo_air_auto;
+static uint32_t vfo_air_hz;
+#if CONFIG_P25 || CONFIG_NXDN
+static void vfo_air_tap(const uint8_t *frame, uint16_t nsyms, void *ctx)
+{
+	rt4d_vfo_auto_event_t ev;
+
+	(void)ctx;
+	if (!vfo_air_auto || !vfo_auto_started) {
+		return;
+	}
+	(void)rt4d_vfo_auto_feed(&vfo_auto, frame, nsyms, hal_millis(), &ev);
+}
+#endif
+#endif
 #if defined(RT4D_DIAG)
 static uint32_t diag_cal_ok, diag_cal_fail, diag_tap_frames, diag_dmr_locks, diag_fm_fallbacks;
 #endif
@@ -234,25 +307,65 @@ static void vfo_leave_dmr(void *ctx)
 	}
 }
 
+// Task 16b: P25 Phase 1 / NXDN auto-start. The core's VFO mode is switched (radio_req_mode); while the air mode runs
+// the calibration stream stays up and the air provider supplies received symbol records to the detector above, with
+// the voice path (P25 IMBE from the HF6853 audio bridge / NXDN frames) on the AT32. The request is asynchronous: the
+// core processes it at its next loop turn (mode_request -> tune -> air_begin), while the controller remains locked.
 static bool vfo_enter_p25(uint32_t hz, uint32_t rate_hz, void *ctx)
 {
-	(void)hz;
 	(void)rate_hz;
 	(void)ctx;
-	return false;	// Task 16b: auto-start the P25 air engine when its voice path lands
+#if CONFIG_P25
+#if CONFIG_AIR
+	vfo_air_auto = true;
+	vfo_air_hz = hz;
+#endif
+	radio_req_mode(RADIO_MODE_P25);
+	return true;
+#else
+	(void)hz;
+	return false;
+#endif
 }
 
 static bool vfo_enter_nxdn(uint32_t hz, uint32_t rate_hz, void *ctx)
 {
+	(void)ctx;
+#if CONFIG_NXDN
+#if CONFIG_AIR
+	vfo_air_auto = true;
+	vfo_air_hz = hz;
+#endif
+	// The detector rate picks NXDN48 (2400 sym/s) vs NXDN96 (4800 sym/s); the engine's VFO settings take the
+	// rate. Post the settings before the mode so the radio task applies them in order.
+	{
+		radio_nxdn_settings_t s;
+
+		radio_nxdn_settings(&s);
+		bool r9600 = rate_hz != 2400u;
+		if (s.rate9600 != r9600) {
+			s.rate9600 = r9600;
+			radio_req_nxdn_settings(&s);
+		}
+	}
+	radio_req_mode(RADIO_MODE_NXDN);
+	return true;
+#else
 	(void)hz;
 	(void)rate_hz;
-	(void)ctx;
-	return false;	// Task 16b: auto-start the NXDN air engine when its voice path lands
+	return false;
+#endif
 }
 
 static void vfo_leave_digital(void *ctx)
 {
 	(void)ctx;
+#if CONFIG_AIR
+	if (vfo_air_auto) {
+		vfo_air_auto = false;
+		radio_req_mode(RADIO_MODE_FM);	// hold expired or leaving: core returns the VFO to FM (auto-detect restarts)
+	}
+#endif
 }
 
 static void vfo_fm_listen(bool on, void *ctx)
@@ -299,15 +412,48 @@ static void vfo_auto_stop(bool restore_analog)
 // hal_radio_t.vfo_auto: called by the core after tune() on every VFO/channel change.
 static void vfo_auto_hook(bool on, uint32_t hz)
 {
+	uint32_t now = hal_millis();
+	rt4d_vfo_auto_event_t ev;
+#if CONFIG_AIR
+	bool from_air = false;
+#endif
+
 	if (!on) {
+#if CONFIG_AIR
+		// Tuning the same VFO frequency into the P25/NXDN mode we asked for: keep the locked controller and its
+		// calibration stream; the air provider feeds the detector from now on.
+		if (vfo_air_auto && hz == vfo_air_hz) {
+			return;
+		}
+		if (vfo_air_auto) {
+			// Manual retune or channel change while auto-locked in an air mode: drop the auto lock. A VFO retune
+			// returns the VFO to FM (auto-detect restarts at the new frequency); on a programmed channel the core
+			// refuses the mode request (kind is not the VFO), so the channel keeps its own mode.
+			vfo_air_auto = false;
+			radio_req_mode(RADIO_MODE_FM);
+		}
+#endif
 		vfo_auto_stop(true);
 		return;
 	}
+#if CONFIG_AIR
+	if (vfo_air_auto) {
+		vfo_air_auto = false;
+		from_air = true;	// user (or a re-arm) came back to FM: retune the controller so it acquires again
+	}
+#endif
 	if (!vfo_auto_ensure_init()) {
 		return;
 	}
-	uint32_t now = hal_millis();
-	rt4d_vfo_auto_event_t ev;
+#if CONFIG_AIR
+	if (from_air) {
+		rt4d_vfo_auto_tune(&vfo_auto, hz, now, &ev);
+		vfo_auto_started = true;
+		vfo_auto_paused = false;
+		vfo_auto_hz = hz;
+		return;
+	}
+#endif
 	if (vfo_auto_started && vfo_auto_hz == hz) {
 		// tune() ran rx() (analog AF) again; restore the route the current auto state needs.
 		if (rt4d_vfo_auto_locked(&vfo_auto)) {
@@ -327,7 +473,14 @@ static void vfo_auto_hook(bool on, uint32_t hz)
 
 static void set_mode(radio_mode_t mode)
 {
-	vfo_auto_stop(false);
+	// Entering the P25/NXDN air mode we requested from auto (or coming back to FM from it): the vfo_auto hook owns
+	// the controller's life across that switch, so don't stop it here (the hook's on=false same-hz path keeps it).
+#if CONFIG_AIR
+	if (!vfo_air_auto)
+#endif
+	{
+		vfo_auto_stop(false);
+	}
 	if (mode == RADIO_MODE_DMR) {
 		return;	// the channel hook starts the baseband with its CC/slot/TG
 	}
@@ -410,7 +563,12 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 	if (!ready || !in_band(hz)) {
 		return false;
 	}
-	if (vfo_auto_started) {
+#if CONFIG_AIR
+	if (vfo_auto_started && !vfo_air_auto)
+#else
+	if (vfo_auto_started)
+#endif
+	{
 		rt4d_vfo_auto_stop(&vfo_auto);
 		vfo_auto_started = false;
 		vfo_auto_paused = true;
@@ -451,6 +609,11 @@ static void tx_off(void)
 	bk4819_write(&dev, 0x31, (uint16_t)(bk4819_read(&dev, 0x31) & ~0x0004u));	// microphone off
 	if (rx_on && rx_hz != 0) {
 		rt4d_rx_audio();	// back to the radio AF at the amplifier, not the microphone
+#if CONFIG_AIR
+		if (rt4d_air_open()) {
+			rt4d_audio_set(true);	// P25/NXDN: back to the HF6853 digital audio path after the transmission
+		}
+#endif
 		bk4819_set_freq(&dev, rx_hz);
 		bk4819_set_state(&dev, BK4819_STATE_RX);
 		hal_delay_ms(5);
@@ -599,6 +762,7 @@ static void status(radio_status_t *st)
 	rt4d_air_service();
 #endif
 	vfo_auto_service();
+	(void)rt4d_audio_hal_poll();
 	if (rt4d_host_enabled()) {
 		rt4d_host_poll();
 	}
@@ -689,4 +853,6 @@ const hal_radio_t rt4d_radio = {
 	.tx_tail = tx_tail,
 	.dmr_channel = dmr_channel,
 	.vfo_auto = vfo_auto_hook,
+	.p25_voice_acquire = p25_voice_acquire,
+	.p25_voice_release = p25_voice_release,
 };

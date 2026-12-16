@@ -160,6 +160,37 @@ downloads from Radtel and is not redistributed. See
 [rt4d-hf6853-patch.md](rt4d-hf6853-patch.md) and
 `boards/rt4d/hf6853/README.md`.
 
+### HF6853 PCM audio bridge for P25 voice (AT32 side)
+
+The patched HF6853 carries the microphone to the AT32 as `5F 5F D1 08` frames
+(80 bytes of 8 kHz G.711 mu-law per 10 ms) and plays speaker samples sent as
+`B5` option 7 mu-law chunks (<=120 bytes per frame; extended ACK carries the
+FIFO free byte count). The AT32 side lives in `boards/rt4d/`:
+
+- `audio_bridge.c` — mu-law encode/decode, D1 08 payload decode, B5 opt 7 and
+  B5 opt 5 builders.
+- `audio_stream.c` — two 10 ms capture frames -> one 20 ms PCM block
+  (160 samples in/out), speaker PCM encoded to mu-law and queued in a 40 ms
+  ring, pumped in <=80-byte chunks (one per 10 ms frame).
+- `audio_service.c` — D1 08 capture queue drain, FIFO free-byte tracking from
+  ACKs, B5 opt 5 refresh when the FIFO is full with audio pending.
+- `audio_hal.c` — `hal_audio_t` (`board.audio`) for the core: start/stop,
+  speaker route, block callback. `status()` polls it after the baseband/air
+  service.
+- `radio_rt4d.c` binds the transport to `rt4d_baseband_audio_pop` and
+  `rt4d_dmr_audio_send_ex`/`rt4d_dmr_audio_query_free`; `air_rt4d.c` sets the
+  B5 opt 5 mode (4800/2400) and restores the digital audio route on `tx_off`.
+
+The P25 IMBE decoder/encoder (`CONFIG_IMBE`) needs 3960 B of state. With
+`BOARD_P25_VOICE_LEND=y` the board lends the 4 KB storage sector buffer while
+a P25 channel runs (`hal_radio_t.p25_voice_acquire/release`); storage jobs and
+writes defer on `storage_buffer_busy`, and P25 start fails cleanly if the
+buffer is busy. Target build sizes: P25+NXDN+IMBE release 216,836 B flash /
+47,768 B RAM; with `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y` 223,580 B flash /
+48,192 B RAM (fits the AT32F423's 238 KB app flash / 48,880 B RAM region).
+Power-off drain through `voice_overlay` is not yet wired: a power cut while
+P25 voice runs refuses the settings save instead of corrupting the buffer.
+
 ## Open items
 
 1. ~~**LCD controller and init sequence**~~ — resolved: UC1701/ST7565-class,

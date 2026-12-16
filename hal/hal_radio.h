@@ -5,6 +5,7 @@
 #ifndef HAL_RADIO_H
 #define HAL_RADIO_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include "hal_traits.h"
@@ -163,6 +164,12 @@ typedef struct {
 	// level's again. False: over the board's hardware limit. Any task may call it
 	uint16_t (*tx_drive_level)(uint32_t hz, uint8_t level);
 	bool (*tx_drive)(uint16_t drive);
+	// Optional, with CONFIG_IMBE and RFOUNDRY_P25_VOICE_LEND: memory the P25 voice path borrows while a P25 channel
+	// runs (8-byte aligned, at least sizeof(p25_voice_mem_t) = 3960 B). acquire returns NULL when unavailable;
+	// release gives it back. Called in the radio task around the voice path's begin/end. Lets a board with no spare
+	// RAM overlay another idle buffer (the RT-4D lends the storage sector buffer and defers jobs while it is held).
+	void *(*p25_voice_acquire)(size_t *len);
+	void (*p25_voice_release)(void);
 	// Optional: a high-level DMR baseband gets the channel's air parameters here, because rx() carries only the
 	// frequency. Called from dmr_configure() when a DMR channel is set up, before its first rx(). NULL = the board
 	// uses the core's burst modem (board.dmr) instead.

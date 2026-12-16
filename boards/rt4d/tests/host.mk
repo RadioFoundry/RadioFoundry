@@ -127,3 +127,11 @@ rt4dOverlayTest: $(HERE)overlayTest.c $(HERE)../voice_overlay.c $(HERE)../voice_
 
 run-boards:: rt4dOverlayTest
 	./rt4dOverlayTest
+
+# PCM audio HAL over the HF6853 bridge: hal_audio_t start/stop, speaker route, paced B5 opt 7 (audio_hal.c)
+TESTS   += rt4dAudioHalTest
+rt4dAudioHalTest: $(HERE)audioHalTest.c $(HERE)../audio_hal.c $(HERE)../audio_hal.h $(HERE)../audio_service.c $(HERE)../audio_service.h $(HERE)../audio_stream.c $(HERE)../audio_stream.h $(HERE)../audio_bridge.c $(HERE)../audio_bridge.h $(HERE)../baseband_rt4d.c
+	$(CC) $(CFLAGS) $(RT4D_TEST_CFLAGS) -I$(ROOT)/hal -o $@ $(filter %.c,$^)
+
+run-boards:: rt4dAudioHalTest
+	./rt4dAudioHalTest

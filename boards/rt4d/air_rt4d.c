@@ -16,6 +16,7 @@
 #include "air/air_syms.h"
 #include "baseband_rt4d.h"
 #include "dmr_rt4d.h"
+#include "audio_hal.h"
 #include "hal_time.h"
 #include "rf_rt4d.h"
 
@@ -59,6 +60,19 @@ typedef struct {
 } rt4d_air_t;
 
 static rt4d_air_t s;
+static rt4d_air_rx_tap_fn s_rx_tap;
+static void *s_rx_tap_ctx;
+
+void rt4d_air_set_rx_tap(rt4d_air_rx_tap_fn fn, void *ctx)
+{
+	s_rx_tap = fn;
+	s_rx_tap_ctx = ctx;
+}
+
+bool rt4d_air_open(void)
+{
+	return s.open;
+}
 
 static void air_event(uint8_t kind, uint32_t t_us, uint32_t arg, const air_chunk_t *chunk)
 {
@@ -263,6 +277,7 @@ static bool open_air(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 		return false;
 	}
 	s.mode2400 = p->sym_rate == 2400u;
+	rt4d_audio_hal_set_mode(s.mode2400);
 	s.prof = p;
 	s.cb = cb;
 	s.ctx = ctx;
@@ -309,6 +324,7 @@ static void rx_restart(void)
 bool rt4d_air_calibration_start(bool mode2400)
 {
 	bool booted = rt4d_baseband_ensure_init();
+	rt4d_audio_hal_set_mode(mode2400);
 	rt4d_audio_set(true);
 	if (booted) {
 		hal_delay_ms(60);	// settle after the boot wait in rt4d_baseband_init
@@ -374,6 +390,9 @@ static void rx_record(const uint8_t frame[RT4D_TAP_BYTES])
 	(void)bytes;
 	// t_us of symbol 0 is the start of this block
 	c.t_us = t;
+	if (s_rx_tap != NULL) {
+		s_rx_tap(frame, nsyms, s_rx_tap_ctx);
+	}
 	air_event(AIR_EV_RX, t, 0u, &c);
 }
 

@@ -30,7 +30,7 @@
 static bool ready;			// usable flash (the region may still be foreign)
 static storage_region_t region;
 static bool claim_pending;
-static uint8_t buffer[STORAGE_SECTOR] RFOUNDRY_COLD_RAM;	// task-side only (storage_buffer_acquire)
+static uint8_t buffer[STORAGE_SECTOR] RFOUNDRY_COLD_RAM __attribute__((aligned(8)));	// task-side only (storage_buffer_acquire)
 static bool buffer_taken;
 static storage_stats_t stats;
 

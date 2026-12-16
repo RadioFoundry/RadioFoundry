@@ -88,6 +88,10 @@ _Static_assert(RADIO_P25_TRUNK_HUNT == P25_FOLLOW_HUNT && RADIO_P25_TRUNK_CONTRO
 #define P25_P2_RX	0
 #endif
 
+#if RFOUNDRY_P25_VOICE_LEND && CONFIG_P25_TRUNK
+#error "RFOUNDRY_P25_VOICE_LEND (board p25_voice_acquire) is for conventional P25 without trunking"
+#endif
+
 // What runs while P25 is on: the engine and, with the decoder, the voice path's queue and decoder memory. On a
 // trunked channel the follower too, and its set-up as the codeplug gives it, read before the voice path starts
 // On a Phase 2 voice channel the slot's receiver takes the engine's and the voice path's place (both stopped), above
@@ -117,7 +121,11 @@ typedef struct {
 #else
 	p25_engine_t eng;
 #if CONFIG_IMBE
+#if RFOUNDRY_P25_VOICE_LEND
+	p25_voice_mem_t *voice;	// borrowed in radio_p25_begin, returned in radio_p25_end (no static copy)
+#else
 	p25_voice_mem_t voice;
+#endif
 #endif
 #endif
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
@@ -156,6 +164,25 @@ static const radio_p25_settings_t defaults = {
 };
 static radio_p25_settings_t set;
 static p25_mem_t *mem;			// while running
+#if CONFIG_IMBE
+static p25_voice_mem_t *voice_mem(p25_mem_t *m)
+{
+#if RFOUNDRY_P25_VOICE_LEND
+	return m->voice;
+#else
+	return &m->voice;
+#endif
+}
+#if RFOUNDRY_P25_VOICE_LEND
+static void voice_lend_release(void)
+{
+	if (board.radio != NULL && board.radio->p25_voice_release != NULL)
+		board.radio->p25_voice_release();
+}
+#else
+#define voice_lend_release()	do { } while (0)
+#endif
+#endif
 static radio_p25_stats_t stats;
 static p25_call_stats_t call_base;	// the call layer's counters when the engine started (they restart with it)
 static air_session_stats_t air_base;
@@ -715,7 +742,7 @@ static void p1_again(p25_mem_t *m, const p25_engine_cfg_t *cfg)
 	p25_engine_cfg_t c = *cfg;
 
 #if CONFIG_IMBE
-	p25VoiceBegin(&m->voice);
+	p25VoiceBegin(voice_mem(m));
 #endif
 	if (!p25_engine_begin(&m->eng, board.air, &c, &h, NULL))
 		stats.begin_fails++;
@@ -1059,7 +1086,23 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 #endif
 		radio_p25_params(ch, number, own_id, &cfg);
 #if CONFIG_IMBE
-	p25VoiceBegin(&mem->voice);
+#if RFOUNDRY_P25_VOICE_LEND
+	{
+		size_t vlen = 0;
+
+		mem->voice = NULL;
+		if (board.radio == NULL || board.radio->p25_voice_acquire == NULL ||
+		    (mem->voice = board.radio->p25_voice_acquire(&vlen)) == NULL ||
+		    vlen < sizeof(p25_voice_mem_t) || ((uintptr_t)mem->voice & 3u) != 0u) {
+			if (mem->voice != NULL && board.radio != NULL && board.radio->p25_voice_release != NULL)
+				board.radio->p25_voice_release();	// short or misaligned: refuse and give it back
+			mem = NULL;
+			stats.begin_fails++;
+			return false;
+		}
+	}
+#endif
+	p25VoiceBegin(voice_mem(mem));
 	hooks = p25VoiceHooks();
 #endif
 	conv_hz = ch->rx_hz;
@@ -1095,6 +1138,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 #endif
 #if CONFIG_IMBE
 		p25VoiceEnd();
+		voice_lend_release();
 #endif
 		mem = NULL;
 		stats.begin_fails++;
@@ -1167,6 +1211,7 @@ void radio_p25_end(void)
 #endif
 #if CONFIG_IMBE
 	p25VoiceEnd();
+	voice_lend_release();
 #endif
 	mem = NULL;			// the memory goes back (a lending vocoder rebuilds its state at its next call)
 }
