@@ -1092,14 +1092,12 @@ P25T_REG_BLOCKED = 8
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.sdr_rx
-@pytest.mark.reboot
 @pytest.mark.parametrize("wacn,sysid", [("BEEFF", SITE_SYSID), (SITE_WACN, "00A")], ids=["wacn_beeff", "sysid_00a"])
-def test_p25_trunk_wacn_bee00(radio, sdr_bench, backup_dir, pytestconfig, request, wacn, sysid):
+def test_p25_trunk_wacn_bee00(radio, sdr_bench, backup_dir, pytestconfig, wacn, sysid):
     """A control channel naming a blocked system (WACN BEEFF, of BEE00..BEEFF, or system ID 00A), the system
     programmed as any WACN and system ID with transmit on: the follower holds it but blocks its transmit side. No
     registration goes out, PTT keys nothing, and nothing is heard on the inbound frequency (radio_tx: the radio could
-    key there if the block failed). The blocked system's frequencies stay in a RAM table until power off, so the radio
-    restarts at the end: a later trunked test on the same control channel would find it blocked"""
+    key there if the block failed)"""
     cc_mhz, in_mhz, voice_mhz = (rig(pytestconfig, k) for k in ("p25-cc-mhz", "p25-cc-in-mhz", "p25-voice-mhz"))
     if "P25_TRUNK" not in radio.features():
         skip("not_built", "built without CONFIG_P25_TRUNK")
@@ -1111,12 +1109,6 @@ def test_p25_trunk_wacn_bee00(radio, sdr_bench, backup_dir, pytestconfig, reques
     plan = site_plan(cc_hz, in_hz, voice_in_hz)
     number, regions = trunk_slot(radio, backup_dir)
 
-    def restart():
-        radio.link.reboot(0, radio.link.chip()["token"])
-        radio.link.close()
-        time.sleep(2.0)
-        radio.reconnect(20.0)
-    request.addfinalizer(restart)
     with codeplug_edited(radio, backup_dir,
                          lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz, wacn="FFFFFF", sysid="FFFF"),
                          "p25tbee", regions):
