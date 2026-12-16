@@ -61,6 +61,8 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t)
 		(unsigned)c.fec_bits, (unsigned)c.vch_fixed, (unsigned)c.air.rx_chunks);
 	dl_text(t, "ysf.tx_underruns=%u\nysf.tx_syms=%u\nysf.tx_failed=%u\n", (unsigned)c.air.tx_underruns,
 		(unsigned)c.air.tx_syms, (unsigned)c.air.tx_failed);
+	dl_text(t, "ysf.gm_packets=%u\nysf.sms_rx=%u\nysf.sms_tx=%u\nysf.ack_rx=%u\nysf.ack_tx=%u\n",
+		(unsigned)c.gm_packets, (unsigned)c.sms_rx, (unsigned)c.sms_tx, (unsigned)c.ack_rx, (unsigned)c.ack_tx);
 #else
 	(void)v;
 	dl_text(t, "ysf.built=0\n");

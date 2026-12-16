@@ -215,6 +215,77 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 {
 	radio_ysf_callsign(out);
 }
+
+uint8_t ui_svc_ysf_msg_count(void)
+{
+	return radio_ysf_msg_count();
+}
+
+uint8_t ui_svc_ysf_msg_unread(void)
+{
+	return radio_ysf_msg_unread();
+}
+
+bool ui_svc_ysf_msg(uint8_t i, radio_ysf_msg_t *out, bool mark_read)
+{
+	return radio_ysf_msg_get(i, out, mark_read);
+}
+
+bool ui_svc_ysf_msg_delete(uint8_t i)
+{
+	return radio_ysf_msg_delete(i);
+}
+
+uint8_t ui_svc_ysf_peer_count(void)
+{
+	return radio_ysf_peer_count();
+}
+
+bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out)
+{
+	return radio_ysf_peer_get(i, out);
+}
+
+bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out)
+{
+	return radio_ysf_peer_find(call, out);
+}
+
+bool ui_svc_ysf_send_sms(const char *dst_rid, const char *dst_call, const char *text)
+{
+	radio_get_view(&ui_svc_view);
+	if (ui_svc_view.ch.mode != RADIO_MODE_YSF)
+		return false;
+	radio_req_ysf_sms(dst_rid, dst_call, text);
+	return true;
+}
+
+void ui_svc_ysf_msg_poll(void)
+{
+	static uint32_t seen;
+	radio_ysf_msg_ev_t y;
+	ui_event_t ev;
+
+	radio_ysf_msg_last_event(&y);
+	if (y.serial == seen)
+		return;
+	seen = y.serial;
+	if (y.kind == RADIO_YSF_MSG_EV_NONE)
+		return;
+	memset(&ev, 0, sizeof ev);
+	if (y.kind == RADIO_YSF_MSG_EV_RECEIVED) {
+		ev.kind = UI_EV_YSF_MESSAGE;
+		strncpy(ev.name, y.peer, sizeof ev.name - 1);
+		strncpy(ev.text, y.text, sizeof ev.text - 1);
+	} else {
+		ev.kind = UI_EV_MESSAGE_SENT;
+		ev.ok = y.kind != RADIO_YSF_MSG_EV_NO_ANSWER;
+		ev.index = y.kind == RADIO_YSF_MSG_EV_SENT_ALL ? 1u : 0u;
+		strncpy(ev.name, y.kind == RADIO_YSF_MSG_EV_SENT_ALL ? TR(QUICK_VALUE_ALL, "All") : y.peer,
+			sizeof ev.name - 1);
+	}
+	ui_notify(&ev);
+}
 #endif
 
 #if CONFIG_FM

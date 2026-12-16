@@ -7302,6 +7302,10 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_AIR
+#if CONFIG_YSF
+static void ysf_auto_tx_tick(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 // Every tick while an air mode's engine runs: its view, the end of a transmission, the receive state
 static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -7325,6 +7329,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		}
 #endif
 		air_apply(sm);
+		sm->tx_no_ptt = false;
 		if (sm->view.state == RS_TX) {
 			fm_tx_end(sm, true, now_ms);	// (the transmitter is off already)
 			if (failed) {
@@ -7355,6 +7360,9 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		end_reception(sm, now_ms);
 		changed(sm);
 	}
+#if CONFIG_YSF
+	ysf_auto_tx_tick(sm, now_ms);
+#endif
 	outputs(sm);
 }
 
@@ -9944,6 +9952,51 @@ static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 		changed(sm);
 	}
 }
+
+// Automatic YSF Group Monitor answers (0x30 SMS ACK, 0x63 beacon reply) between calls: silent drop on any TX block
+static void __attribute__((noinline)) ysf_auto_tx_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+
+	if (!ysf_now(sm) || sm->air_tx || sm->ptt || sm->view.state != RS_IDLE || sm->hotspot || BENCH_HELD(sm))
+		return;
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan))
+		return;
+#endif
+	if (tx_check(sm) != TXDENY_NONE || (sm->view.ysf.flags & RADIO_YSF_NO_CALL) != 0 ||
+	    !radio_ysf_running() || (radio_ysf_air.no_tx != NULL && radio_ysf_air.no_tx()) ||
+	    (board.modem_version_unsupported != NULL && board.modem_version_unsupported()))
+		return;
+	if (!radio_ysf_auto_tx_arm(now_ms))
+		return;
+	bool primed = radio_ysf_air.tx_prepare();
+	sm->air_tx = radio_ysf_air.tx_state() != AIR_TX_IDLE;
+	if (!primed) {
+		radio_ysf_air.tx_abort();
+		sm->air_tx = radio_ysf_air.tx_state() != AIR_TX_IDLE;
+		return;
+	}
+	sm->view.state = RS_TX;
+	sm->view.tx_auto = true;
+	sm->tx_no_ptt = true;
+	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+	sm->view.tx_deny = TXDENY_NONE;
+	sm->view.tx_elapsed_ms = 0;
+	sm->tx_start_ms = now_ms;
+	outputs(sm);
+	if (!key_tx(sm, sm->view.ch.tx_hz, RADIO_BW_12K5, sm->view.power, &none)) {
+		radio_ysf_air.tx_abort();
+		sm->view.state = RS_IDLE;
+		sm->tx_no_ptt = false;
+		outputs(sm);
+		return;
+	}
+	sm->air_keyed = true;
+	(void)radio_ysf_air.tx_go();
+	air_poll(sm);
+	changed(sm);
+}
 #endif
 
 #if CONFIG_AIR_RAW
@@ -10132,7 +10185,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_YSF
 	case RREQ_YSF_SET: ysf_set_request(sm); break;
-	case RREQ_YSF_WX: ysf_wx_request(sm, now_ms); break;
+	case RREQ_YSF_WX:
+	case RREQ_YSF_SMS: ysf_wx_request(sm, now_ms); break;
 #endif
 #if CONFIG_RADIO_DETOUR
 	case RREQ_DETOUR:

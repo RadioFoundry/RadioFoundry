@@ -190,6 +190,10 @@ static void s_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
 static ysf_wx_t wx_got;
 static uint8_t wx_n;
 static void s_wx(const ysf_wx_t *w, void *ctx) { (void)ctx; wx_got = *w; wx_n++; }
+static ysf_gm_t gm_got;
+static ysf_call_t gm_call_got;
+static uint8_t gm_n;
+static void s_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx) { (void)ctx; gm_got = *g; gm_call_got = *c; gm_n++; }
 static void s_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx)
 {
 	sink_t *x = ctx;
@@ -198,7 +202,7 @@ static void s_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx)
 	if (x->nvw < VMAX)
 		memcpy(x->vw[x->nvw++], v, YSF_VW_BYTES);
 }
-static const ysf_call_sink_t call_sink = { s_start, s_update, s_voice, s_vw, s_end, s_wx };
+static const ysf_call_sink_t call_sink = { s_start, s_update, s_voice, s_vw, s_end, s_wx, s_gm };
 
 static void voice_frame(uint8_t v[YSF_VOICE_BYTES])
 {
@@ -595,7 +599,7 @@ static bool h_tx_voice(uint8_t *v, void *ctx)
 	return true;
 }
 static const uint8_t silence_vw[YSF_VW_BYTES] = { 0xD8 };
-static const ysf_engine_hooks_t hooks = { h_start, h_update, h_voice, h_vw, h_end, h_tx_voice, NULL };
+static const ysf_engine_hooks_t hooks = { h_start, h_update, h_voice, h_vw, h_end, h_tx_voice, NULL, NULL };
 
 static ysf_engine_cfg_t cfg_for(uint8_t i, uint8_t rx_dgid, uint8_t tx_dgid)
 {
@@ -1583,6 +1587,76 @@ static void testTestFrames(void)
 	CHECK(s.starts == 2 && rx.active && s.call.late, "a call after the test frames: starts %u", s.starts);
 }
 
+static void tx_data_through_framer(ysf_call_rx_t *rx, air_framer_t *fr, const ysf_tx_id_t *id, const uint8_t *pkt,
+				   uint8_t plen)
+{
+	static ysf_call_tx_t tx;
+	uint16_t first;
+
+	ysf_call_tx_begin_data(&tx, id, pkt, plen);
+	while (!ysf_call_tx_done(&tx)) {
+		uint16_t n = ysf_call_tx_ready(&tx, &first);
+		air_chunk_t c;
+
+		if (!n)
+			break;
+		memset(&c, 0, sizeof c);
+		c.nsyms = n;
+		c.sync_at = -1;
+		c.hard = ysf_call_tx_syms(&tx) + first / 4u;
+		air_framer_rx(fr, &c);
+		ysf_call_tx_sent(&tx, n);
+	}
+}
+
+static void testGm(void)
+{
+	static ysf_call_rx_t rx;
+	static sink_t s;
+	static air_framer_t fr;
+	static uint8_t fbuf[YSF_FRAME_BYTES];
+	ysf_tx_id_t id = { .callsign = "N0CALL", .radio_id = "A1b2C", .dgid = 0, .mr = YSF_MR_DIRECT };
+	uint8_t pkt[YSF_DATA_MAX];
+	uint8_t n;
+
+	memset(&s, 0, sizeof s);
+	ysf_call_rx_init(&rx, &call_sink, &s);
+	air_framer_init(&fr, &ysf_air_mode, &rx.rx, fbuf, NULL, YSF_FRAME_SYMS);
+
+	// 1) GM presence beacon (type 0x63)
+	gm_n = 0;
+	n = ysf_gm_beacon(6, pkt);
+	CHECK(n == 8 && pkt[1] == 0x47 && pkt[2] == 0x63 && pkt[6] == 0x03 && pkt[7] == 0x78, "GM beacon bytes");
+	tx_data_through_framer(&rx, &fr, &id, pkt, n);
+	CHECK(gm_n == 1 && gm_got.kind == YSF_GM_BEACON && !strcmp(gm_call_got.src, "N0CALL") &&
+	      !strcmp(gm_call_got.src_id, "A1b2C"), "GM beacon round-trip");
+
+	// 2) Broadcast SMS ("**********")
+	gm_n = 0;
+	n = ysf_gm_sms(40, 4, NULL, NULL, "HELLO EVERYONE", pkt);
+	CHECK(n == 132, "GM SMS length %u", n);
+	tx_data_through_framer(&rx, &fr, &id, pkt, n);
+	CHECK(gm_n == 1 && gm_got.kind == YSF_GM_SMS && gm_got.broadcast && !strcmp(gm_got.msg_id, "000040") &&
+	      !strcmp(gm_got.text, "HELLO EVERYONE"), "GM broadcast SMS round-trip");
+
+	// 3) Directed SMS preserving mixed-case radio ID
+	gm_n = 0;
+	n = ysf_gm_sms(53, 5, "K7q2Z", "K1ABC", "DIRECT MESSAGE TEST", pkt);
+	CHECK(n == 132, "GM direct SMS length %u", n);
+	tx_data_through_framer(&rx, &fr, &id, pkt, n);
+	CHECK(gm_n == 1 && gm_got.kind == YSF_GM_SMS && !gm_got.broadcast && !strcmp(gm_got.msg_id, "000050") &&
+	      !strcmp(gm_got.dst_rid, "K7q2Z") && !strcmp(gm_got.dst_call, "K1ABC") &&
+	      !strcmp(gm_got.text, "DIRECT MESSAGE TEST"), "GM direct SMS round-trip");
+
+	// 4) Text message ACK (type 0x30, 28 bytes, exact layout verified off air)
+	gm_n = 0;
+	n = ysf_gm_ack(0x0D, "000010", "K7Q2Z", "K1ABC", pkt);
+	CHECK(n == 28 && pkt[1] == 0x47 && pkt[2] == 0x30 && pkt[26] == 0x03, "GM ACK bytes");
+	tx_data_through_framer(&rx, &fr, &id, pkt, n);
+	CHECK(gm_n == 1 && gm_got.kind == YSF_GM_ACK && !strcmp(gm_got.msg_id, "000010") &&
+	      !strcmp(gm_got.dst_rid, "K7Q2Z") && !strcmp(gm_got.dst_call, "K1ABC"), "GM ACK round-trip");
+}
+
 int main(void)
 {
 	testRid();
@@ -1598,6 +1672,7 @@ int main(void)
 	testVwEngines();
 	testVwPattern();
 	testRooms();
+	testGm();
 	printf("# ysfTest %s (%d checks, %d failures)\n", failures ? "FAILED" : "PASSED", checks, failures);
 	return failures != 0;
 }

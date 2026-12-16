@@ -19,6 +19,7 @@
 #include "../air/air_framer.h"
 #include "../dmr/ambe/ambeFec.h"
 #include "../fec/imbe_frame.h"
+#include "ysf_gm.h"
 #include "ysf_wx.h"
 
 // ── The frame ──
@@ -169,6 +170,8 @@ typedef struct {
 	void (*end)(void *ctx);
 	// A room reply heard (a data transmission, ysf.md 9): valid during the call. NULL: data is ignored
 	void (*wx)(const ysf_wx_t *w, void *ctx);
+	// A Group Monitor beacon, text message or ACK heard on DT 1 (ysf-app.md 4). NULL: ignored
+	void (*gm)(const ysf_gm_t *g, const ysf_call_t *c, void *ctx);
 } ysf_call_sink_t;
 
 typedef struct {
@@ -179,7 +182,7 @@ typedef struct {
 	uint32_t voice_held;	// voice places of another data type
 	uint32_t fec_bits;	// bits the FICH, CSD and DCH decoders corrected
 	uint32_t vch_fixed;	// VCH bits the vote corrected
-	uint32_t data_frames, wx_replies;	// frames of data transmissions; room replies parsed from them
+	uint32_t data_frames, wx_replies, gm_packets;	// frames of data transmissions; room replies and GM packets parsed
 } ysf_call_stats_t;
 
 typedef struct {
@@ -225,10 +228,10 @@ typedef struct {
 	uint8_t pos[YSF_POS_BYTES];	// the one in hand
 	uint16_t nsyms, ready, sent, pre_left;
 	ysf_tx_id_t id;
-	// A data transmission (a room command) in place of voice: its bytes, their count, the last FN
+	// A data transmission (a room command or GM packet) in place of voice: its bytes, their count, the last FN
 	bool data;
 	uint8_t data_len, data_ft;
-	uint8_t data_buf[YSF_WX_CMD_MAX];
+	uint8_t data_buf[YSF_DATA_MAX];
 	uint8_t frame[YSF_FRAME_BYTES];
 } ysf_call_tx_t;
 

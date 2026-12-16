@@ -101,7 +101,7 @@ static void on_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx)
 }
 static void on_end(void *ctx) { (void)ctx; printf("{\"ev\":\"call_end\"}\n"); }
 
-static const ysf_call_sink_t sink = { on_start, on_update, on_voice, on_vw, on_end, NULL };
+static const ysf_call_sink_t sink = { on_start, on_update, on_voice, on_vw, on_end, NULL, NULL };
 
 static int cmd_decode(const char *in, int unpacked)
 {
