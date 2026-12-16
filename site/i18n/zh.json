@@ -2404,6 +2404,7 @@
  "editor.radio_err.no_serial": "此浏览器无法访问电台。请使用基于 Chromium 的浏览器，例如 Chrome、Edge 或 Opera。",
  "editor.radio_err.no_answer": "电台没有应答。请确认它已开机并运行 RadioFoundry，且选择了正确的端口。",
  "editor.radio_err.no_answer_cable": "电台未通过编程线应答。请将插头完全插入附件插孔，打开电台，并确认它运行 RadioFoundry 且已选择线缆的端口。",
+ "editor.radio_err.chooser_lost": "浏览器未能打开所选的线缆。请拔下线缆，先将其插入此手机或电脑，再连接到电台，然后重试。",
  "editor.radio_err.not_rfoundry": "此端口上有设备应答，但不是 RadioFoundry。电台频率编辑器读取运行 RadioFoundry 的电台：如果电台仍运行原始固件，请先用安装器安装 RadioFoundry。否则请选择电台的端口。",
  "editor.radio_err.openfw": "此电台运行其他开源固件，或运行不带调试链路的 RadioFoundry 构建。电台频率编辑器读取带调试链路运行 RadioFoundry 的电台。请用安装器安装，并将“其他开源固件”选为当前固件。",
  "editor.radio_err.unknown_radio": "电台报告自己是 {board}，电台频率编辑器不认识。",

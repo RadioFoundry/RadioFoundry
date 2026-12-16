@@ -36,6 +36,12 @@ server: files, the codeplug and your RadioID API key stay on your computer.
    changed. It shows how many bytes and about how long it takes, then writes and verifies them. The radio loads the
    new codeplug without restarting.
 
+On an Android phone, the editor works in Chrome with a USB-OTG adapter between the phone and the radio's USB cable
+or the programming cable. Programming cables with an FTDI chip work on a phone; cables with other chips don't yet.
+Plug the programming cable into the phone first and then into the radio, because a cable plugged into the radio first
+may not appear on the phone. If the editor says that the browser did not open the cable, unplug it, plug it in again
+in that order, and choose **Read from Radio** again.
+
 After a read, the editor says when a newer RadioFoundry release is out for the radio, and what it adds to reading and
 writing (faster transfers, the compact ID database). **Update Firmware** opens the [web installer's Update](02-installing.md#updating-radiofoundry)
 in a new tab and lets go of the radio's port, so the installer can connect. The codeplug and settings stay on the radio
