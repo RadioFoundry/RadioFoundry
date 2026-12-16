@@ -2338,3 +2338,12 @@ run: run-ysf
 run-ysf: ysfTest
 	./ysfTest
 .PHONY: run-ysf
+
+# Clean-room D-STAR DV framing/header engine (core/dstar)
+TESTS += dstarTest
+dstarTest: $(CORE)/dstar/test_dstar.c $(CORE)/dstar/dstar.c $(CORE)/dstar/dstar.h
+	$(CC) $(CFLAGS) -I$(CORE)/dstar -o $@ $(CORE)/dstar/test_dstar.c $(CORE)/dstar/dstar.c
+run: run-dstar
+run-dstar: dstarTest
+	./dstarTest
+.PHONY: run-dstar
