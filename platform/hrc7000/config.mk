@@ -11,7 +11,7 @@ CONFIG_NET_PPP ?= n
 endif
 CONFIG_NET_PPP ?= $(if $(and $(filter y,$(CONFIG_HOSTLINK)),$(filter y,$(CONFIG_DMR))),y,n)
 # USRP audio linking (IMA ADPCM on this platform's UART host port, docs/spec/usrp-adpcm.md) works on every radio
-# here but costs about 5.5 KB of flash and 7 KB of RAM, and RAM is the limit on these radios: off by default, on with
+# here but costs about 6 KB of flash and 7 KB of RAM, and RAM is the limit on these radios: off by default, on with
 # CONFIG_NET_USRP=y (docs/build-config.md). ci's maximal configuration builds it
 CONFIG_NET_USRP ?= n
 # TCP connections (core/net/tcp.h, 4 elsewhere): about 1.5 KB of RAM each across TCP, HTTP and rigctld, and RAM is the
