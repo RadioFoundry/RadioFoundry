@@ -1091,6 +1091,10 @@ RadioFoundry reads the chips at start-up and drives whichever the radio has. So 
 AT1141 has been tested; APRS transmit on units with an FD6818 receiver chip is written but untested. **Settings >
 About** lists the RF chips of the main receiver (RF chip lines); the second receiver's chips are not shown.
 
+Audio linking ([USRP](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) works over the programming cable's
+PPP link as ADPCM, as on the other radios without USB. The standard installation leaves audio linking out, and a
+**Custom** build with audio linking fits in memory only with the hotspot turned off. Not yet checked on the radio.
+
 Once there is a release, the web installer builds the firmware for both chips and installs it in one step over the
 programming cable, first chip then second. The first time, the second chip still runs its original firmware, so the
 installer installs both chips through the radio's update mode and tells you when to switch from `IAP_A` to `IAP_B`.
