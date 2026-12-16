@@ -230,10 +230,23 @@ static int32_t settings[UI_SET_RAM_COUNT] = {
 // (ui_svc_storage.c keeps the ones settings_t has fields for: these are the defaults of the rest, and the UI's
 // stand-ins in a build without the store)
 
-int32_t ui_svc_ram_get(uint8_t id) { return id < UI_SET_RAM_COUNT ? settings[id] : 0; }
+static int32_t mode_profile = 0;	// Radio mode profile in builds without the settings store (0 Auto)
+
+int32_t ui_svc_ram_get(uint8_t id)
+{
+	if (id == UI_SET_MODE_PROFILE)
+		return mode_profile;
+	return id < UI_SET_RAM_COUNT ? settings[id] : 0;
+}
 
 bool ui_svc_ram_set(uint8_t id, int32_t value)
 {
+	if (id == UI_SET_MODE_PROFILE) {
+		if (value < 0 || value > 2)
+			return false;
+		mode_profile = value;
+		return true;
+	}
 	if (id >= UI_SET_RAM_COUNT)
 		return false;	// past the table (RAM is short): the codeplug's, set through ui_svc_storage.c
 	settings[id] = value;

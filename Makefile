@@ -209,6 +209,9 @@ endif
 ifneq ($(CONFIG_WATCHDOG),y)
 APP_SRC := $(filter-out core/app/watchdog.c,$(APP_SRC))
 endif
+# Radio mode profile selector (core/mode/mode_profile.c): Auto / Radio 1 baseline / Radio 2 extended modes.
+# The optional pack manifest/loader stay host-side until pack storage exists.
+APP_SRC += core/mode/mode_profile.c
 # Single files of core/dmr, whose other files belong to other features
 ifeq ($(CONFIG_DMR_PRIVACY),y)
 APP_SRC += core/dmr/dmrPrivacy.c

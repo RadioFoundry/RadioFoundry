@@ -18,6 +18,7 @@
 #include "i18n.h"
 #include "radio/radio.h"
 #include "settings/settings.h"
+#include "mode/mode_profile.h"
 #include "radio/ref_trim.h"
 #include "storage/storage.h"
 #include "crash/crash.h"
@@ -250,6 +251,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_KNOB_LOCK) == 0;	// stored as the lock, shown as the knob working
 	case UI_SET_HANDSET_SPK:
 		return (SETTINGS_FIELD(sound_flags) & SETTINGS_SOUND_HANDSET_SPK) != 0;
+	case UI_SET_MODE_PROFILE:
+		return mode_profile_normalize(SETTINGS_FIELD(mode_profile));
 	case UI_SET_BRIGHTNESS: {
 		uint8_t brightness = SETTINGS_FIELD(brightness);
 		return brightness >= 10 && brightness <= 100 ? brightness : (board.default_brightness != 0 ? board.default_brightness : 100);
@@ -592,6 +595,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st = settings_begin();
 		st->sound_flags = (uint8_t)(value != 0 ? st->sound_flags | SETTINGS_SOUND_HANDSET_SPK :
 							st->sound_flags & ~SETTINGS_SOUND_HANDSET_SPK);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_MODE_PROFILE:
+		if (value < 0 || value >= (int32_t)MODE_PROFILE_COUNT)
+			return false;
+		st = settings_begin();
+		st->mode_profile = (uint8_t)value;
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_VOLUME:

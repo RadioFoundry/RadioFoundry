@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include "mode/mode_profile.h"
+
 static void emit(uint32_t *mask, rt4d_vfo_auto_event_t *ev, uint32_t bits, uint8_t mode,
 		 uint8_t sync_errors, uint32_t hz)
 {
@@ -130,6 +132,8 @@ bool rt4d_vfo_auto_init(rt4d_vfo_auto_t *a, const rt4d_vfo_auto_ops_t *ops, void
 		a->cfg.dwell_ms = RT4D_VFO_AUTO_DWELL_MS_DEFAULT;
 	}
 	a->cfg.rate_hz = a->cfg.rate_hz == 2400u ? 2400u : RT4D_VFO_AUTO_RATE_DEFAULT;
+	a->cfg.profile = mode_profile_normalize(a->cfg.profile);
+	a->profile = a->cfg.profile;
 	a->state = RT4D_VFO_AUTO_ACQUIRE;
 	rt4d_vfo_detect_init_rate(&a->detect, a->cfg.hold_ms, a->cfg.rate_hz);
 	return true;
@@ -225,6 +229,16 @@ uint32_t rt4d_vfo_auto_feed(rt4d_vfo_auto_t *a, const uint8_t *syms, uint16_t ns
 		return 0u;
 	}
 	if ((dmask & RT4D_VFO_EV_LOCK) != 0u && a->state == RT4D_VFO_AUTO_ACQUIRE) {
+		bool extended = dev.mode == RT4D_VFO_MODE_YSF || dev.mode == RT4D_VFO_MODE_M17 ||
+				dev.mode == RT4D_VFO_MODE_DSTAR;
+		bool allowed = extended ? mode_profile_allows_extended(a->profile) :
+					  mode_profile_allows_baseline(a->profile);
+		if (!allowed) {
+			// This profile ignores that mode class: drop the candidate/lock and keep
+			// listening. The dwell timer is untouched, so FM fallback still starts.
+			rt4d_vfo_detect_reset(&a->detect);
+			return 0u;
+		}
 		if (dev.mode == RT4D_VFO_MODE_DMR) {
 			return handoff_dmr(a, now_ms, dev.sync_errors, ev);
 		}
@@ -278,6 +292,39 @@ uint32_t rt4d_vfo_auto_tick(rt4d_vfo_auto_t *a, uint32_t now_ms, rt4d_vfo_auto_e
 	return rearm(a, now_ms, ev, false);
 }
 
+uint32_t rt4d_vfo_auto_set_profile(rt4d_vfo_auto_t *a, uint8_t profile, uint32_t now_ms,
+				   rt4d_vfo_auto_event_t *ev)
+{
+	clear_event(ev, a != NULL ? a->hz : 0u);
+	if (a == NULL) {
+		return 0u;
+	}
+	uint8_t next = mode_profile_normalize(profile);
+	if (next == a->profile) {
+		return 0u;
+	}
+	uint8_t old_state = a->state;
+	uint8_t old_mode = a->detect.mode;
+	uint8_t old_errors = a->detect.sync_errors;
+
+	leave_lock(a);
+	a->profile = next;
+	a->cfg.profile = next;
+	// Keep the calibration stream state consistent: only stock DMR stops it; P25/NXDN
+	// and extended detection keep it running. A profile change mid-acquisition leaves
+	// the already-running stream alone and just resets candidates/dwell.
+	if (old_state == RT4D_VFO_AUTO_LOCK_DMR) {
+		(void)start_cal(a);
+	}
+	begin_acquire(a, now_ms);
+	if (a->started) {
+		fm_listen(a, false);
+	}
+	uint32_t mask = 0u;
+	emit(&mask, ev, RT4D_VFO_AUTO_EV_PROFILE, old_mode, old_errors, a->hz);
+	return mask;
+}
+
 void rt4d_vfo_auto_activity(rt4d_vfo_auto_t *a, uint32_t now_ms)
 {
 	if (a != NULL && a->started && a->state != RT4D_VFO_AUTO_ACQUIRE) {
@@ -319,4 +366,9 @@ bool rt4d_vfo_auto_fm_fallback(const rt4d_vfo_auto_t *a)
 uint32_t rt4d_vfo_auto_hz(const rt4d_vfo_auto_t *a)
 {
 	return a == NULL ? 0u : a->hz;
+}
+
+uint8_t rt4d_vfo_auto_profile(const rt4d_vfo_auto_t *a)
+{
+	return a == NULL ? MODE_PROFILE_AUTO : a->profile;
 }

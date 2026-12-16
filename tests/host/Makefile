@@ -849,7 +849,7 @@ ifneq ($(filter i18n-failed,$(shell python3 $(ROOT)/tools/i18n.py --gen $(LANG_H
 $(error tools/i18n.py --gen failed (above))
 endif
 # UI drawing: text helpers, changed-row flushing, Home and quick settings at each display class (out/*.ppm to look at)
-UI      := $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
+UI      := $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c $(CORE)/mode/mode_profile.c \
            $(CORE)/dmr/trunk/t3_sys.c
 TESTS   += gfxTest
 
@@ -2311,6 +2311,15 @@ run: run-mode-pack
 run-mode-pack: modePackTest
 	./modePackTest
 .PHONY: run-mode-pack
+
+# Radio mode profile selector: Auto / Radio 1 (FM/DMR/P25/NXDN) / Radio 2 (M17/YSF/D-STAR)
+TESTS += modeProfileTest
+modeProfileTest: modeProfileTest.c $(CORE)/mode/mode_profile.c $(CORE)/mode/mode_profile.h
+	$(CC) $(CFLAGS) -o $@ modeProfileTest.c $(CORE)/mode/mode_profile.c
+run: run-mode-profile
+run-mode-profile: modeProfileTest
+	./modeProfileTest
+.PHONY: run-mode-profile
 
 # Optional digital-mode pack load/swap/fallback state machine (core/mode/mode_loader.c)
 TESTS += modeLoaderTest

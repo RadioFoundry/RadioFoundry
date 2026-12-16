@@ -2,6 +2,7 @@
  * m17_voice_loop.c - Host-only M17 Stream Mode + Codec 2 3200 voice-loop test.
  *
  * SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 The RadioFoundry Authors
  *
  * Boundary:
  *   - core/m17 (MIT) is compiled unmodified from ../../../core/m17/m17.c.

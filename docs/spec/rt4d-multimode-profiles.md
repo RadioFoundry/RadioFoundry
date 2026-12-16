@@ -105,6 +105,31 @@ Codec 2 can be kept **outside the MIT tree** and fetched/built as an optional de
    handles idle VFO detection/channel selection automatically; Release defaults to Prompt
    or Selected modes only.
 
+## 4.1 Implemented v1 profile switching (host-tested and in firmware)
+
+The first mode-switch slice is implemented without pack storage yet:
+
+- **`core/mode/mode_profile.{c,h}`**: stored profile IDs `AUTO = 0` (default for
+  older records and current resident behavior), `RADIO1 = 1` (baseline
+  FM/DMR/P25/NXDN only), `RADIO2 = 2` (extended M17/YSF/D-STAR only). Helpers
+  validate/normalize values and answer which mode class a profile allows.
+- **`settings_t.mode_profile`** (page 1 offset 412, layout unchanged, size 416
+  bytes): persisted across power cycles; the RT-4D radio task reads it live.
+- **Mode dialog** (`KEY_F2`, `SCR_MODE`): Auto switch, Radio 1, Radio 2 (with
+  Current marker), Configure, Diagnostics. Selecting a profile stores it in
+  settings; Configure/Diagnostics behave as before. New strings are translated
+  in all four catalogs.
+- **RT-4D VFO auto-detect**: `rt4d_vfo_auto_set_profile()` safely leaves any
+  DMR/P25/NXDN lock or extended detection, restarts calibration only if stock
+  DMR stopped it, resets candidates, and emits `RT4D_VFO_AUTO_EV_PROFILE`.
+  `rt4d_vfo_auto_feed()` drops detections of a disallowed class and keeps the
+  FM fallback dwell running. `boards/rt4d/radio_rt4d.c` applies profile changes
+  from settings on the radio task.
+- **Remaining**: compressed pack store/execution window, Prompt/Auto-swap
+  policy setting UI, channel profile IDs, and loading the real M17/YSF/D-STAR
+  engines/audio into Radio 2. Radio 2 currently gates extended detection and
+  the mode UI while those packs remain host-side prototypes.
+
 ## 5. Suggested implementation order
 
 1. Shared pack loader/header/CRC/streaming decompressor in host tests; UI policy setting

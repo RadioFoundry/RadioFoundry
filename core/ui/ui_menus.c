@@ -22,6 +22,7 @@
 #endif
 #include "dmr/dmrDataService.h"
 #include "config.h"
+#include "mode/mode_profile.h"
 #include "hal_time.h"
 #include "radio/tones.h"
 #include "radio/sigtone.h"
@@ -8200,24 +8201,39 @@ static const ui_scr_def_t quick_screen = {
 static const ui_scr_def_t diag_screen = {
 	.name = "diag", .flags = 0, .key = ui_diag_key, .draw = ui_diag_draw,
 };
-// ======================= Mode selection: Radio / Configure / Diagnostics =======================
+// ======================= Mode selection: Auto / Radio 1 / Radio 2 / Configure / Diagnostics =======================
 // The profile manager/long-press mode menu (ACT_MODE_SWITCH, RT-4D KEY_F2). Navigation is the standard list:
 // Up/Down move, green MENU/OK selects (select handles both short and long OK), Back dismisses.
+// The first three rows store settings_t.mode_profile (core/mode/mode_profile.h): Auto detects/switches both mode
+// classes, Radio 1 keeps the resident FM/DMR/P25/NXDN baseline, Radio 2 allows M17/YSF/D-STAR detections/packs.
 
-enum { UI_MODE_RADIO = 0, UI_MODE_CONFIGURE = 1, UI_MODE_DIAGNOSTICS = 2, UI_MODE_COUNT = 3 };
-static uint8_t ui_mode_cur = UI_MODE_RADIO;
+enum {
+	UI_MODE_AUTO = 0,
+	UI_MODE_RADIO1 = 1,
+	UI_MODE_RADIO2 = 2,
+	UI_MODE_CONFIGURE = 3,
+	UI_MODE_DIAGNOSTICS = 4,
+	UI_MODE_COUNT = 5,
+};
 
 static uint16_t mode_count(void) { return UI_MODE_COUNT; }
+
+static uint8_t mode_profile_current(void)
+{
+	return mode_profile_normalize((uint8_t)ui_svc_setting_get(UI_SET_MODE_PROFILE));
+}
 
 static void mode_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = {
-		TRN(MODE_ROW_RADIO, "Radio"),
+		TRN(MODE_ROW_AUTO, "Auto mode"),
+		TRN(MODE_ROW_RADIO1, "Radio 1"),
+		TRN(MODE_ROW_RADIO2, "Radio 2"),
 		TRN(MODE_ROW_CONFIGURE, "Configure"),
 		TRN(MODE_ROW_DIAGNOSTICS, "Diagnostics"),
 	};
 	str_copy(it->label, sizeof it->label, i < UI_MODE_COUNT ? tr(names[i]) : "");
-	if (i == ui_mode_cur)
+	if (i < 3u && i == mode_profile_current())
 		str_copy(it->value, sizeof it->value, TR(MODE_VALUE_CURRENT, "Current"));
 	item_num(it, (uint16_t)(i + 1u));
 }
@@ -8227,12 +8243,22 @@ static void mode_select(uint16_t i, bool hold)
 	(void)hold;
 	if (i >= UI_MODE_COUNT)
 		return;
-	ui_mode_cur = (uint8_t)i;
-	ui_pop();
-	if (i == UI_MODE_RADIO) {
+	if (i <= UI_MODE_RADIO2) {
+		if (!ui_svc_setting_set(UI_SET_MODE_PROFILE, (int32_t)i)) {
+			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
+			return;
+		}
+		ui_svc_apply(UI_SET_MODE_PROFILE, (int32_t)i);
+		ui_apply_setting(UI_SET_MODE_PROFILE, (int32_t)i);
+		ui_pop();
 		ui_go_home();
-		ui_toast(TR(MODE_TOAST_RADIO, "Radio mode"));
-	} else if (i == UI_MODE_CONFIGURE) {
+		ui_toast(i == UI_MODE_AUTO ? TR(MODE_TOAST_AUTO, "Auto mode") :
+			 i == UI_MODE_RADIO1 ? TR(MODE_TOAST_RADIO1, "Radio mode 1") :
+			 TR(MODE_TOAST_RADIO2, "Radio mode 2"));
+		return;
+	}
+	ui_pop();
+	if (i == UI_MODE_CONFIGURE) {
 		ui_go_home();
 		ui_push(SCR_SETTINGS, 0);
 	} else {
@@ -8243,7 +8269,7 @@ static void mode_select(uint16_t i, bool hold)
 
 static void mode_enter(void)
 {
-	ui_frame()->focus = ui_mode_cur;
+	ui_frame()->focus = mode_profile_current();
 }
 
 static const ui_scr_def_t mode_screen = {

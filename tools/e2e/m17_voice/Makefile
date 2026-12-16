@@ -1,5 +1,6 @@
 # Host-only M17 Stream Mode + Codec 2 3200 voice-loop prototype.
 # SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
 #
 # Codec 2 (LGPL-2.1) is an external, separately licensed build-time
 # dependency. It is built out-of-tree from CODEC2_DIR into build/codec2 and

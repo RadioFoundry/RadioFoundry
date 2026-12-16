@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "config.h"
+#include "mode/mode_profile.h"
 
 #define SETTINGS_LAYOUT		1	// bumped only when a field changes meaning or moves (old records then reset)
 #define SETTINGS_SAVE_DELAY_MS	2000
@@ -262,6 +263,10 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// Radio mode profile (mode_profile_t): 0 AUTO (detect all, default for older records), 1 Radio 1 (FM/DMR/P25/NXDN),
+	// 2 Radio 2 (M17/YSF/D-STAR). Appended after aes_mi_res; reserved12 keeps the 4-byte tail alignment and stays 0.
+	uint8_t mode_profile;
+	uint8_t reserved12[3];
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size

@@ -435,6 +435,9 @@ typedef enum {
 	// The power of channels set to the radio's (Settings > Talk; settings_t.master_power): a board power level index,
 	// board.power_default when not set
 	UI_SET_MASTER_POWER,
+	// Radio mode profile (mode_profile_t): 0 Auto, 1 Radio 1 (FM/DMR/P25/NXDN), 2 Radio 2 (M17/YSF/D-STAR).
+	// Stored in settings_t.mode_profile; the RT-4D VFO controller reads it live.
+	UI_SET_MODE_PROFILE,
 	UI_SET_RAM_COUNT,	// the ids up to here have a slot in ui_svc_ram_get/set's table; those after live elsewhere only
 	// Home's talk line: the talkgroup's name first, 1 on (Settings > Display; updown_home bit 7, ui_svc_storage.c)
 	UI_SET_LABEL_FIRST = UI_SET_RAM_COUNT,

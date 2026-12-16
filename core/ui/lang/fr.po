@@ -407,6 +407,26 @@ msgctxt "VFO_TOAST_BACK_TO_CHANNELS"
 msgid "Back to channels"
 msgstr "Retour aux canaux"
 
+#: core/ui/ui_app.c
+msgctxt "VFO_MODE_ONLY"
+msgid "VFO only"
+msgstr "VFO seul"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_AM_ONLY_AIR_BAND"
+msgid "AM only in the air band"
+msgstr "AM seule (Aviation)"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_BROADCAST"
+msgid "FM only in the broadcast band"
+msgstr "FM seule (Radio FM)"
+
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "WHY_MODE_NOT_IN_BUILD"
+msgid "Mode: not in this build"
+msgstr "Mode non supporté"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
 msgid "Scan: not in this build"
@@ -531,16 +551,6 @@ msgstr "Bande 12,5 kHz"
 msgctxt "QUICK_TOAST_TONE_KEYS"
 msgid "Up/Dn tone  # TX/RX"
 msgstr "Haut/Bas ton  # TX/RX"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_WHY_AM_ONLY_AIR_BAND"
-msgid "AM only in the air band"
-msgstr "AM seule (Aviation)"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_WHY_FM_ONLY_BROADCAST"
-msgid "FM only in the broadcast band"
-msgstr "FM seule (Radio FM)"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_VOX_OFF"
@@ -4578,6 +4588,56 @@ msgid "Edit scan lists in qdmr"
 msgstr "Éditer balayage qdmr"
 
 #: core/ui/ui_menus.c
+msgctxt "MODE_ROW_AUTO"
+msgid "Auto mode"
+msgstr "Mode auto"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_ROW_RADIO1"
+msgid "Radio 1"
+msgstr "Radio 1"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_ROW_RADIO2"
+msgid "Radio 2"
+msgstr "Radio 2"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_ROW_CONFIGURE"
+msgid "Configure"
+msgstr "Configurer"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_ROW_DIAGNOSTICS"
+msgid "Diagnostics"
+msgstr "Diagnostics"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_VALUE_CURRENT"
+msgid "Current"
+msgstr "Actuel"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_TOAST_AUTO"
+msgid "Auto mode"
+msgstr "Mode auto"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_TOAST_RADIO1"
+msgid "Radio mode 1"
+msgstr "Mode radio 1"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_TOAST_RADIO2"
+msgid "Radio mode 2"
+msgstr "Mode radio 2"
+
+#: core/ui/ui_menus.c
+msgctxt "MODE_TITLE"
+msgid "Mode"
+msgstr "Mode"
+
+#: core/ui/ui_menus.c
 msgctxt "LANG_VALUE_IN_USE"
 msgid "In use"
 msgstr "En utilisation"
@@ -4931,11 +4991,6 @@ msgstr "Clé AES ou TX désactivé"
 msgctxt "WHY_AES_WAIT"
 msgid "AES: saving, try again"
 msgstr "AES : attente, réessayez"
-
-#: core/ui/ui_screens.c
-msgctxt "WHY_MODE_NOT_IN_BUILD"
-msgid "Mode: not in this build"
-msgstr "Mode non supporté"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
@@ -5416,6 +5471,11 @@ msgstr "Émission impossible"
 msgctxt "ACTIVITY_BODY_TX_WAITS"
 msgid "Transmit waits for it"
 msgstr "Pas de TX avant"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_VFO_DETECTED"
+msgid "Detected: "
+msgstr "Détecté : "
 
 #: core/ui/ui_screens.c
 msgctxt "APRS_ACTIVITY_LAST_MSG"

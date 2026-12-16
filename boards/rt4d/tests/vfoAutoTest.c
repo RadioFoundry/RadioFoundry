@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "vfo_auto.h"
+#include "mode/mode_profile.h"
+#include "mode/mode_profile.h"
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); return 1; } } while (0)
 
@@ -495,6 +497,117 @@ static int test_noise_and_analog_do_not_lock(void)
 	return 0;
 }
 
+static int test_profile_policy(void)
+{
+	fake_t f = {0};
+	rt4d_vfo_auto_ops_t ops = ops_for(&f);
+	rt4d_vfo_auto_config_t cfg = { .hold_ms = 1000, .dwell_ms = 300, .profile = MODE_PROFILE_RADIO1 };
+	rt4d_vfo_auto_t a;
+	rt4d_vfo_auto_event_t ev;
+	uint8_t stream[256];
+	uint8_t chunk[36];
+	const uint16_t total = 720;
+	const uint64_t YSF_SYNC = 0xD471C9634DULL;
+
+	// Radio 1 ignores extended detections and keeps the FM fallback dwell running.
+	CHECK(rt4d_vfo_auto_init(&a, &ops, &f, &cfg));
+	CHECK(rt4d_vfo_auto_profile(&a) == MODE_PROFILE_RADIO1);
+	CHECK(rt4d_vfo_auto_tune(&a, 145550000u, 0, &ev) == RT4D_VFO_AUTO_EV_RETUNE);
+	stream_fill(stream, total);
+	stream_put_sync(stream, 100, 20, YSF_SYNC);
+	stream_put_sync(stream, 580, 20, YSF_SYNC);
+	uint32_t events = 0;
+	for (uint16_t off = 0; off < total; off += 144) {
+		uint16_t n = (uint16_t)(total - off < 144 ? total - off : 144);
+		stream_chunk(stream, off, n, chunk);
+		events |= rt4d_vfo_auto_feed(&a, chunk, n, 30u * (uint32_t)(off / 144u), &ev);
+	}
+	CHECK((events & (RT4D_VFO_AUTO_EV_DETECT | RT4D_VFO_AUTO_EV_LOCK_DMR)) == 0u);
+	CHECK(rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_ACQUIRE && !rt4d_vfo_auto_locked(&a));
+	CHECK(f.enter_dmr_count == 0 && f.enter_p25_count == 0 && f.enter_nxdn_count == 0);
+	CHECK(f.stop_cal_count == 0 && f.start_cal_count == 1);
+	CHECK(rt4d_vfo_auto_tick(&a, 300, &ev) == RT4D_VFO_AUTO_EV_FM_FALLBACK);
+	CHECK(f.fm_on && rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_ACQUIRE);
+
+	// Switch to Radio 2: leaves the FM fallback muted, re-acquires, ignores DMR, detects YSF.
+	CHECK(rt4d_vfo_auto_set_profile(&a, MODE_PROFILE_RADIO2, 400, &ev) == RT4D_VFO_AUTO_EV_PROFILE);
+	CHECK(ev.mode == RT4D_VFO_MODE_NONE && rt4d_vfo_auto_profile(&a) == MODE_PROFILE_RADIO2);
+	CHECK(rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_ACQUIRE && !f.fm_on);
+	CHECK(rt4d_vfo_auto_set_profile(&a, MODE_PROFILE_RADIO2, 410, &ev) == 0u);
+	make_slot(chunk, true, 0);
+	CHECK(rt4d_vfo_auto_feed(&a, chunk, 144, 430, &ev) == 0);
+	make_slot(chunk, true, 0);
+	CHECK(rt4d_vfo_auto_feed(&a, chunk, 144, 460, &ev) == 0);
+	CHECK(f.enter_dmr_count == 0 && rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_ACQUIRE);
+
+	stream_fill(stream, total);
+	stream_put_sync(stream, 100, 20, YSF_SYNC);
+	stream_put_sync(stream, 580, 20, YSF_SYNC);
+	uint32_t detect = 0;
+	uint8_t detect_mode = 0;
+	CHECK(rt4d_vfo_auto_tune(&a, 145550000u, 1000, &ev) == RT4D_VFO_AUTO_EV_RETUNE);
+	for (uint16_t off = 0; off < total; off += 144) {
+		uint16_t n = (uint16_t)(total - off < 144 ? total - off : 144);
+		stream_chunk(stream, off, n, chunk);
+		uint32_t m = rt4d_vfo_auto_feed(&a, chunk, n, 1000u + 30u * (uint32_t)(off / 144u), &ev);
+		if ((m & RT4D_VFO_AUTO_EV_DETECT) != 0u) {
+			detect = m;
+			detect_mode = ev.mode;
+		}
+	}
+	CHECK(detect == RT4D_VFO_AUTO_EV_DETECT && detect_mode == RT4D_VFO_MODE_YSF);
+	CHECK(rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_DETECTED);
+
+	// Switching to Radio 1 while DETECTED re-arms without restarting the already-running stream.
+	CHECK(rt4d_vfo_auto_set_profile(&a, MODE_PROFILE_RADIO1, 1500, &ev) == RT4D_VFO_AUTO_EV_PROFILE);
+	CHECK(rt4d_vfo_auto_profile(&a) == MODE_PROFILE_RADIO1 && rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_ACQUIRE);
+	CHECK(f.stop_cal_count == 0 && f.start_cal_count == 2);	// tune() restarted once after the Radio 2 switch
+	CHECK(rt4d_vfo_auto_mode(&a) == RT4D_VFO_MODE_NONE);
+
+	// Invalid values normalize to AUTO, which allows both classes; same profile is a no-op.
+	CHECK(rt4d_vfo_auto_set_profile(&a, 0xEEu, 1600, &ev) == RT4D_VFO_AUTO_EV_PROFILE);
+	CHECK(rt4d_vfo_auto_profile(&a) == MODE_PROFILE_AUTO);
+	CHECK(rt4d_vfo_auto_set_profile(&a, 0xEEu, 1610, &ev) == 0u);
+	return 0;
+}
+
+static int test_profile_switch_releases_lock(void)
+{
+	fake_t f = {0};
+	rt4d_vfo_auto_ops_t ops = ops_for(&f);
+	rt4d_vfo_auto_config_t cfg = { .hold_ms = 1000, .dwell_ms = 300 };
+	rt4d_vfo_auto_t a;
+	rt4d_vfo_auto_event_t ev;
+	uint8_t chunk[36];
+
+	CHECK(rt4d_vfo_auto_init(&a, &ops, &f, &cfg));
+	CHECK(rt4d_vfo_auto_profile(&a) == MODE_PROFILE_AUTO);
+	CHECK(rt4d_vfo_auto_tune(&a, 433500000u, 0, &ev) == RT4D_VFO_AUTO_EV_RETUNE);
+	make_slot(chunk, true, 0);
+	CHECK(rt4d_vfo_auto_feed(&a, chunk, 144, 30, &ev) == 0);
+	make_slot(chunk, true, 0);
+	CHECK(rt4d_vfo_auto_feed(&a, chunk, 144, 60, &ev) == RT4D_VFO_AUTO_EV_LOCK_DMR);
+	CHECK(rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_LOCK_DMR && f.enter_dmr_count == 1);
+	CHECK(f.stop_cal_count == 1 && f.start_cal_count == 1);
+
+	// Auto -> Radio 2 while stock DMR is locked: leave DMR, restart calibration, re-acquire.
+	CHECK(rt4d_vfo_auto_set_profile(&a, MODE_PROFILE_RADIO2, 70, &ev) == RT4D_VFO_AUTO_EV_PROFILE);
+	CHECK(ev.mode == RT4D_VFO_MODE_DMR && rt4d_vfo_auto_profile(&a) == MODE_PROFILE_RADIO2);
+	CHECK(f.leave_dmr_count == 1 && f.stop_cal_count == 1 && f.start_cal_count == 2);
+	CHECK(rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_ACQUIRE && !rt4d_vfo_auto_locked(&a));
+
+	// Back to AUTO while in Radio 2 re-acquires with all classes allowed.
+	CHECK(rt4d_vfo_auto_set_profile(&a, MODE_PROFILE_AUTO, 80, &ev) == RT4D_VFO_AUTO_EV_PROFILE);
+	CHECK(rt4d_vfo_auto_profile(&a) == MODE_PROFILE_AUTO && rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_ACQUIRE);
+	CHECK(f.leave_dmr_count == 1 && f.start_cal_count == 2);
+	make_slot(chunk, true, 0);
+	CHECK(rt4d_vfo_auto_feed(&a, chunk, 144, 110, &ev) == 0);
+	make_slot(chunk, true, 0);
+	CHECK(rt4d_vfo_auto_feed(&a, chunk, 144, 140, &ev) == RT4D_VFO_AUTO_EV_LOCK_DMR);
+	CHECK(f.enter_dmr_count == 2);
+	return 0;
+}
+
 static int test_extended_detection_does_not_swap(void)
 {
 	fake_t f = {0};
@@ -555,7 +668,8 @@ int main(void)
 	if (test_dmr_handoff_hold_and_rearm() || test_fm_fallback_dwell() ||
 	    test_handoff_failure_restarts_cal_and_detector() || test_p25_keeps_stream_and_refreshes_hold() ||
 	    test_nxdn2400_and_air_handoff_failure() || test_manual_retune_resets_immediately() ||
-	    test_noise_and_analog_do_not_lock() || test_extended_detection_does_not_swap()) {
+	    test_noise_and_analog_do_not_lock() || test_extended_detection_does_not_swap() ||
+	    test_profile_policy() || test_profile_switch_releases_lock()) {
 		return 1;
 	}
 	printf("vfoAutoTest: ok\n");

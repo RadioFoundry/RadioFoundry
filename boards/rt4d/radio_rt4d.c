@@ -20,6 +20,8 @@
 #include "audio_hal.h"
 #include "sim_rt4d.h"
 #include "storage/storage.h"
+#include "settings/settings.h"
+#include "mode/mode_profile.h"
 #include "config.h"
 #if defined(RT4D_K1_UPDATE) || CONFIG_P25 || CONFIG_NXDN
 #include "radio/radio.h"
@@ -495,6 +497,8 @@ static const rt4d_vfo_auto_ops_t vfo_auto_ops = {
 static bool vfo_auto_ensure_init(void)
 {
 	if (!vfo_auto_inited) {
+		// Radio mode profile: Auto (0, default), Radio 1 baseline, Radio 2 extended modes.
+		vfo_auto_cfg.profile = mode_profile_normalize((uint8_t)SETTINGS_FIELD(mode_profile));
 		vfo_auto_inited = rt4d_vfo_auto_init(&vfo_auto, &vfo_auto_ops, NULL, &vfo_auto_cfg);
 	}
 	return vfo_auto_inited;
@@ -813,6 +817,16 @@ static void vfo_auto_service(void)
 	uint32_t now = hal_millis();
 	uint8_t frame[RT4D_TAP_BYTES];
 	rt4d_vfo_auto_event_t ev;
+	// Apply a Radio mode profile change immediately: safely drop any current lock/detection and
+	// re-acquire under the new allowed mode class. The stored setting is read live (no flash read stall).
+	uint8_t profile = mode_profile_normalize((uint8_t)SETTINGS_FIELD(mode_profile));
+	if (profile != rt4d_vfo_auto_profile(&vfo_auto)) {
+		uint32_t pmask = rt4d_vfo_auto_set_profile(&vfo_auto, profile, now, &ev);
+		if ((pmask & RT4D_VFO_AUTO_EV_PROFILE) != 0u) {
+			vfo_notice_clear();
+			vfo_auto_cfg.profile = profile;
+		}
+	}
 	while (rt4d_baseband_rx_pop(frame)) {
 #if defined(RT4D_DIAG)
 		diag_tap_frames++;
