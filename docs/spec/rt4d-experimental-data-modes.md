@@ -223,6 +223,37 @@ high-SNR research branch with sequence detection, not a way to guarantee 20-22 k
 one 25 kHz channel. Higher rates are more practically reached by 4FSK at 12000-16000 sym/s
 (with light FEC/high SNR) or by alternating two 25 kHz channels.
 
+### 3.6 PSK, combined frequency/phase, CDMA and other higher-rate schemes
+
+- **PSK / QAM / ordinary OFDM:** these encode information in carrier phase and/or amplitude,
+  so the receiver needs coherent I/Q (amplitude and phase) samples. The stock RT-4D exposes
+  only the HF6853's discriminator/frequency stream to the AT32 (hard dibits today, soft
+  frequency samples later), not raw RF/IF I/Q. Ordinary PSK/QAM/OFDM therefore requires a
+  hardware I/Q tap or external SDR/receiver and is not a stock-firmware option.
+- **Simultaneous frequency and phase shift:** a constant-envelope modulation that varies
+  frequency while keeping phase continuous is **CPM** (continuous-phase modulation).
+  GMSK (used by D-STAR) and GFSK/4FSK with pulse shaping already belong to this family;
+  the discriminator observes instantaneous frequency, whose integral gives phase. More
+  elaborate constant-envelope formats (multi-h CPM, shaped-offset QPSK/SOQPSK, tamed-FM
+  variants) are technically compatible with a frequency discriminator in principle, but
+  need coherent sequence/Viterbi detection, accurate frequency/phase tracking and much
+  more DSP. Their spectral-efficiency gain over a well-designed 4FSK/CPM link is modest
+  (roughly similar order, not a 2x jump), and they are non-standard for this application.
+  Arbitrary PSK+FSK with phase jumps is not constant-envelope and needs I/Q sampling.
+- **CDMA / DSSS:** classic CDMA spreads each user's symbols across a much wider bandwidth
+  using chip-rate BPSK/QPSK, requiring I/Q and chip timing; it is a multi-user multiple-access
+  scheme, not a way to multiply one link's rate inside 25 kHz. With only ~24 kHz of
+  discriminator bandwidth, the spreading factor is tiny and capacity is shared, not
+  increased. FH-CDMA/time-frequency hopping across several 25 kHz channels can share or
+  aggregate spectrum, but that is the multi-channel hopping option above (and has
+  regulatory limits), not single-channel high-rate CDMA.
+- **Other higher-rate schemes:** MIMO needs multiple RF chains/antennas; carrier aggregation
+  needs multiple channels or a wider RF chain; higher-order QAM/APSK/OFDM need linear I/Q
+  hardware and a linear PA. None fits the stock single-BK4819/discriminator path. The
+  practical single-channel route remains 4FSK/CPM (2-level for robustness, 4-level for
+  high rate, 8-ary/CPM as a high-SNR research branch), with multi-channel hopping or a
+  hardware I/Q tap as the escalations beyond that.
+
 ## 4. FEC / modem prototype direction
 
 1. **Data first, no vocoder.** Prototype KISS/CoT-style frames with preamble, length,
