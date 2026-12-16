@@ -263,9 +263,9 @@ TASK LIST (15 work packages)
     - `board.audio` + `p25VoiceInit(pcm_audio())` now drive IMBE decode/encode
       through the HF6853 audio bridge; TX route restored to digital audio on
       `tx_off` while an air session is open.
-    Target build: 216,836 B flash / 47,768 B RAM with IMBE + P25/NXDN audio
+    Target build: 216,828 B flash / 47,768 B RAM with IMBE + P25/NXDN audio
     bridge, 1,112 B RAM free; AES-enabled override
-    223,580 B flash / 48,192 B RAM (fits).
+    223,572 B flash / 48,192 B RAM (fits).
     Remaining: power-off drain binding through `voice_overlay` (storage borrow
     today is released on P25 end; power cut while voice runs leaves settings
     unsaved rather than corrupt), gain/level tuning, hardware voice test.
@@ -292,7 +292,7 @@ TASK LIST (15 work packages)
     Done: key decode/policy and dmr_rt4d key upload/clear/SMS logic implemented;
     host rt4dCodeplugTest / rt4dDmrFrameTest pass.
     Session 4: verified `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y` builds with
-    P25 IMBE + voice buffer overlay on RT-4D (223,580 B flash, 48,192 B RAM;
+    P25 IMBE + voice buffer overlay on RT-4D (223,572 B flash, 48,192 B RAM;
     688 B RAM free) so the encrypted 30-channel codeplug can be loaded on an
     AES-enabled build once a firmware with CPS/K1 write path and bench work
     are approved.
@@ -477,7 +477,7 @@ TASK LIST (15 work packages)
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
 Unweighted average of task percentages: 59% (16 tasks; last updated 2026-12-16 session 4, P25 IMBE voice + HF6853 audio HAL + VFO P25/NXDN auto-start).
-Build budgets (RT-4D, P25+NXDN+IMBE+audio bridge, release): 216,836 B flash (26,876 B free in app region), 47,768 B RAM (1,112 B free); with CONFIG_DMR_PRIVACY/AES: 223,580 B flash, 48,192 B RAM (688 B free).
+Build budgets (RT-4D, P25+NXDN+IMBE+audio bridge, release): 216,828 B flash (26,876 B free in app region), 47,768 B RAM (1,112 B free); with CONFIG_DMR_PRIVACY/AES: 223,572 B flash, 48,192 B RAM (688 B free).
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.

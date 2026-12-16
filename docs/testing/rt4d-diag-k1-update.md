@@ -204,8 +204,8 @@ HF6853 `.24`. These changes are host-tested and target-built only:
   VFO mode, keeps the calibration stream and feeds locked syncs from the air
   provider's `rt4d_air_set_rx_tap`; hold expiry returns the VFO to FM.
   NXDN48 2400 sym/s calibration-stream scanning is still open.
-- Build sizes (release P25+NXDN+IMBE): 216,836 B flash / 47,768 B RAM.
-  With `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y`: 223,580 B flash / 48,192 B
+- Build sizes (release P25+NXDN+IMBE): 216,828 B flash / 47,768 B RAM.
+  With `CONFIG_DMR_PRIVACY=y CONFIG_DMR_AES=y`: 223,572 B flash / 48,192 B
   RAM (fits; current diag image still has both off).
 
 A new diag image including the audio bridge and AES options needs a rebuild
