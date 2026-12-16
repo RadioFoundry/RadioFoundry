@@ -2302,3 +2302,12 @@ run: run-hrc-pcm
 run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
+
+# Optional digital-mode pack manifest/validation/policy (core/mode/mode_pack.c)
+TESTS += modePackTest
+modePackTest: modePackTest.c $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h
+	$(CC) $(CFLAGS) -o $@ modePackTest.c $(CORE)/mode/mode_pack.c
+run: run-mode-pack
+run-mode-pack: modePackTest
+	./modePackTest
+.PHONY: run-mode-pack
