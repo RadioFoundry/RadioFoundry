@@ -1107,10 +1107,11 @@ def test_p25_trunk_wacn_bee00(radio, sdr_bench, backup_dir, pytestconfig, wacn, 
     from test_cps import codeplug_edited
     cc_hz, in_hz, voice_in_hz = (round(m * 1e6) for m in (cc_mhz, in_mhz, voice_mhz))
     plan = site_plan(cc_hz, in_hz, voice_in_hz)
-    number, regions = trunk_slot(radio, backup_dir)
+    number, regions, sysn, entry = trunk_slot(radio, backup_dir, free=True)
 
     with codeplug_edited(radio, backup_dir,
-                         lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz, wacn="FFFFFF", sysid="FFFF"),
+                         lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz, wacn="FFFFFF", sysid="FFFF",
+                                                    sysn=sysn, entry=entry),
                          "p25tbee", regions):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
                            sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
