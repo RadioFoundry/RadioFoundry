@@ -1082,7 +1082,11 @@ void radio_p25_trunk_burst_drop(void)
 }
 #endif
 
-bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
+// radio_p25_begin's set-up up to a running engine. noinline: its locals (the engine's configuration and hooks) and
+// what LTO folds into it (the codeplug load, the follower's set-up) are gone from the stack before radio_p25_begin
+// carries out the follower's first tune, which goes down the deep RF retune path; the same reason mbe2400.c keeps
+// quantize() out of its caller
+static bool __attribute__((noinline)) engine_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 {
 	p25_engine_cfg_t cfg;
 	static const p25_engine_hooks_t no_voice;
@@ -1159,6 +1163,13 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		stats.begin_fails++;
 		return false;
 	}
+	return true;
+}
+
+bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
+{
+	if (!engine_begin(ch, number, own_id))
+		return false;
 #if CONFIG_P25_TRUNK
 	if (trunk)
 		trunk_service(mem);
