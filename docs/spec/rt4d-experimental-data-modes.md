@@ -44,7 +44,7 @@ hardware demodulator, or use a waveform that fits inside 24 kSa/s.
 
 | Option | What changes | Best-case capability | Gates / risks |
 |---|---|---|---|
-| **1. Enable 48 kSa/s on the HF6853 audio ADC/DAC** | Verify BK7252 audio-codec support for 48 kSa/s; retune clocks, staging block size (480 samples/10 ms instead of 240), ring/pointers and cave block geometry; update the emulator model. | 5 samples/symbol at 9600 sym/s 4FSK; 24 kHz Nyquist enough for ~14.4 kHz RRC alpha-0.5 occupied bandwidth; ~13 kbps net with rate-3/4 LDPC is the stretch target. | Audio codec analog bandwidth/anti-alias filtering, discriminator flatness, DMA/CPU headroom, 20/25 kHz IF filter and deviation calibration, cave size. UART must carry quantized results: 4-bit soft LLRs at 9600/s = 38.4 kbps fits; 8-bit soft at 76.8 kbps plus framing is tight at 115200. |
+| **1. Enable 48 kSa/s on the HF6853 audio ADC/DAC** | Verify BK7252 audio-codec support for 48 kSa/s; retune clocks, staging block size (480 samples/10 ms instead of 240), ring/pointers and cave block geometry; update the emulator model. | 5 samples/symbol at 9600 sym/s 4FSK; 24 kHz Nyquist enough for ~14.4 kHz RRC alpha-0.5 occupied bandwidth; ~13 kbps net with rate-3/4 LDPC is the stretch target. | Audio codec analog bandwidth/anti-alias filtering, discriminator flatness, DMA/CPU headroom, 20/25 kHz IF filter and deviation calibration, cave size. UART must carry quantized results: 2-bit LLRs per coded bit at 19.2 kbps = 38.4 kbps fits; 4-bit LLRs = 76.8 kbps plus framing is tight at 115200. |
 | **2. Use the BK4819 internal FSK modem via direct AT32 SPI** | Configure the BK4819 2-FSK/4-FSK modem registers over the AT32's existing 3-wire SPI instead of routing through the HF6853 audio ADC. | Potentially 1200/2400 bps (and maybe 4800/9600 bps 2-FSK, depending on the chip's engine) independent of the HF6853 sample limit. | Verify BK4819 datasheet/registers (0x58-0x5F, 0x43 filters) and achievable rates; likely not a 13 kbps path; TX deviation/shaping and RX filter tuning still need bench work. |
 | **3. Intermediate 6000 sym/s 4FSK at 24 kSa/s** | Widen the symbol rate beyond 4800 in the HF6853 cave: 4 samples/symbol, ~9 kHz RRC alpha-0.5 occupied bandwidth fits 12 kHz Nyquist; update stride/timing/threshold caves and emulator. | 12 kbps raw, roughly 8-9 kbps net with rate-3/4 LDPC, without a 48 kSa/s change. | Only 4 samples/symbol; requires discriminator/audio passband flat enough near ~4.5 kHz, reliable 4-level slicing and timing recovery; no 25 kHz channel benefit. |
 | **4. Hardware discriminator/audio tap to AT32 ADC** | Board rework/test-point tap from the BK4819 discriminator or FSK output to an AT32 ADC input or external sampler. | Could sample 48 kSa/s or more directly on the AT32, bypassing HF6853 audio staging entirely. | Not a stock-board feature; needs schematic/test-point confirmation, analog buffering/anti-alias, and a new software demod path. Bench prototype only. |
@@ -85,6 +85,35 @@ Throughput figures are planning estimates only and assume continuous one-way bur
 CRC/sync included; half-duplex turnaround, ACK/retry and frame size reduce them. The
 Shannon-limit claims from the original brainstorm (1-2 dB) are optimistic for N=256-1024
 short blocks with min-sum decoding; expect a few dB more and measure the waterfall.
+
+## 3.1 Maximum practical data-rate envelope
+
+All net figures are **payload estimates** after sync/preamble, CRC-16, link header and
+short-block FEC overhead for continuous one-way bursts. They exclude ARQ/retries and
+half-duplex turnaround; encryption/FHSS overhead reduces them further. Assumptions: short
+QC-LDPC N=512, about 32 bits of CRC/header per information block, RRC alpha 0.5 for 4FSK.
+
+| Path | Waveform / rate | Raw line rate | FEC | Estimated net payload | Status |
+|---|---|---:|---|---:|---|
+| 24 kSa/s baseline, robust | 2400 sym/s 2-level CPFSK, 6.25/12.5 kHz | 2.4 kbps | rate 1/2 | **~0.9-1.1 kbps** | Best range/robustness; host prototype next |
+| 24 kSa/s baseline, fast | 4800 sym/s 4FSK, 12.5 kHz | 9.6 kbps | rate 3/4 | **~6.0-6.6 kbps** | Practical validated-rate ceiling at 24 kSa/s |
+| 24 kSa/s intermediate | 6000 sym/s 4FSK, 4 samples/symbol | 12.0 kbps | rate 3/4 | **~8.0-8.3 kbps** | Cave/analog-passband experiment; 4 sps margin small |
+| 48 kSa/s target | 9600 sym/s 4FSK, 5 samples/symbol, 20/25 kHz | 19.2 kbps | rate 3/4 | **~12.5-13.2 kbps** | Main wideband target; hardware/analog gates |
+| 48 kSa/s high-SNR stretch | 9600 sym/s 4FSK with rate 7/8 or longer blocks | 19.2 kbps | rate 7/8 | up to **~15-16 kbps** | Higher SNR/longer blocks; short-block N=512 rate 7/8 may have poor waterfall |
+| 48 kSa/s wide stretch | 12000 sym/s 4FSK, 4 samples/symbol, 20/25 kHz | 24.0 kbps | rate 3/4 | **~15.5-16.5 kbps** | 4 sps and 18 kHz occupied BW; not a conservative target |
+| BK4819 internal FSK | 2-FSK engine over AT32 SPI | engine-dependent (likely <=9.6 kbps) | rate 1/2-3/4 | likely **<=4-6.6 kbps** | Check datasheet/engine max rate; independent of HF6853 sampling |
+| 2-level 9600 bps fallback | 9600 sym/s 2-level at 24 kSa/s (2.5 sps) | 9.6 kbps | rate 3/4 | ~6.0-6.6 kbps | Same raw rate as 4800 4FSK; not a speed gain |
+
+**Practical answer:** with the current 24 kSa/s path, plan on **~6-6.6 kbps net** at
+4800 sym/s 4FSK, with a possible **~8 kbps** intermediate at 6000 sym/s if the 4 samples/
+symbol and analog passband hold up. With the 48 kSa/s HF6853 path, the primary target is
+**~13 kbps net** at 9600 sym/s 4FSK with rate-3/4 LDPC (consistent with the earlier
+"13-14 kbps rapid burst" goal); **~15-16 kbps net** is a high-SNR/4-sps stretch, not a
+baseline promise. Raw channel rate at 9600 sym/s 4FSK is 19.2 kbps.
+
+UART note for 9600 sym/s 4FSK: there are 19.2 k coded bits/s. Sending 2-bit LLRs per coded
+bit is 38.4 kbps (fits 115200 comfortably); 4-bit LLRs per coded bit is 76.8 kbps plus
+framing (tight at 115200, so 2-3 bit LLR quantization or in-cave LLR compression is safer).
 
 ## 4. FEC / modem prototype direction
 
