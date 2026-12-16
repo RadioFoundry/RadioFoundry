@@ -411,7 +411,7 @@ What the radio does with the switch on, in the USB network personality (or PPP):
 
 | Item | Behavior |
 |---|---|
-| Ports | listens on UDP 34001 at its own address; sends from 34001 to UDP 32001 (`USRP_PORT`, `USRP_PEER_PORT`). An AllStar node's `rxchannel = usrp/<radio address>:34001:32001` on a radio with USB networking (ASL3 plays only VOICE, [usrp-asl3.md](usrp-asl3.md); a radio without one goes through the bridge, `tools/usrp-bridge`), or Analog_Bridge with `txPort = 34001`, `rxPort = 32001` |
+| Ports | listens on UDP 34001 at its own address; sends from 34001 to UDP 32001 (`USRP_PORT`, `USRP_PEER_PORT`). An AllStar node's `rxchannel = usrp/<radio address>:34001:32001` on a radio with USB networking (ASL3 plays only VOICE, [usrp-asl3.md](usrp-asl3.md); a radio without one sends ADPCM and needs a bridge to PCM, [usrp-adpcm.md](usrp-adpcm.md)), or Analog_Bridge with `txPort = 34001`, `rxPort = 32001` |
 | Peer | the address of the last valid frame received; before one (or 60 s after the last), the host's address on the link. No setting yet |
 | Receive (radio to peer) | a voice frame every 20 ms: VOICE (16-bit PCM) on a radio with USB networking, VOICE_ADPCM (IMA / DVI ADPCM, 116 bytes, [usrp-adpcm.md](usrp-adpcm.md) 5) on one whose IP link is its UART, while the radio's receiver is active (`state` rx: FM squelch and tone open, or a DMR call playing), keyup 1; one keyup 0 frame of silence when it closes; nothing in between. Not while transmitting or in hotspot mode |
 | Receive audio | FM: the I2S stream's input (the HR_C6000's FM receive audio, squelch gated, after its de-emphasis and filters). DMR: the decoded voice the speaker gets (beeps mixed in) |

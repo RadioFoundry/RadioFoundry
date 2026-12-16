@@ -29,9 +29,9 @@ SAMPLES = 160           # 20 ms at 8 kHz
 HEADER = struct.Struct(">4sIIIIIII")
 TYPE_VOICE, TYPE_ADPCM, TYPE_ULAW = 0, 5, 6
 
-# The IMA / DVI ADPCM codec and frame (docs/spec/usrp-adpcm.md 5): the bridge's, one copy for both tools
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "usrp-bridge"))
-import usrp_adpcm_bridge as adpcm  # noqa: E402
+# The IMA / DVI ADPCM codec and frame (docs/spec/usrp-adpcm.md 5)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import usrp_adpcm as adpcm  # noqa: E402
 
 
 def ulaw_decode(code):
