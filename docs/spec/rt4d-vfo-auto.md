@@ -71,7 +71,10 @@ Key behaviour of the extended modes:
   controller to `RT4D_VFO_AUTO_DETECTED`. No profile pack is loaded or swapped at that
   point, so VFO acquisition never touches flash or interrupts an active call. The
   intended UI is a prompt naming the detected mode (e.g. "YSF detected - OK to load
-  Radio/YSF"), loaded only on green MENU/OK confirmation.
+  Radio/YSF"), loaded only on green MENU/OK confirmation. For now, until packs exist, the
+  VFO Home activity line displays `Detected: YSF` / `M17` / `D-STAR` for a 20 s cooldown
+  (`RADIO_VFO_DETECT_MS`) after the last detection/sync; tuning away or leaving the VFO
+  clears it.
 - While DETECTED the normal FM-fallback dwell does not fire; the hold timer refreshes on
   later syncs and, on expiry, returns to ACQUIRE without restarting the already-running
   calibration stream. Analog FM fallback then starts a fresh dwell.
@@ -93,7 +96,7 @@ Key behaviour of the extended modes:
 - NXDN voice needs the AMBE+2 codec (P25 IMBE is wired through the bridge).
 - DMR CC/slot/TG decode from the air for the handoff hint; currently uses the fixed
   default above (or a decoder hint when added).
-- UI prompt/display for detected extended modes, and the mode-dialog/profile-pack backend.
+- UI load prompt for detected extended modes (the VFO display notice is wired) and the mode-dialog/profile-pack backend.
 - Live-RF validation of the YSF/M17/D-STAR signatures with an external transmitter
   (and bench validation of the HF6853 C4FM/D-STAR slicer behaviour).
 - Silicon validation of the auto handoff timing and audio path for DMR, P25, NXDN,

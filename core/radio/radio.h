@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 #include "config.h"
+#include "hal_radio.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/path.h"
 #include "satellite/store.h"
@@ -509,6 +510,8 @@ typedef struct {
 	bool vfo_step_auto;
 	uint8_t vfo_drop;	// a saved VFO's mode that this build or board can't run, + 1 (it came back in the default
 				// mode instead); 0 none. Set at power-up only
+	uint8_t vfo_detected;	// RADIO_VFO_DETECT_*: resident VFO detector notice (VFO display only)
+	uint32_t vfo_detected_ms;	// hal_millis() timestamp of the notice (0 none)
 	codeplug_source_t source;
 	bool hotspot;		// the radio is an MMDVM hotspot: the host link drives the modem, channel keys are off
 	uint8_t hs_power;	// the board power level the hotspot keys, while hotspot

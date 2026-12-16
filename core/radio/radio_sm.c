@@ -10351,6 +10351,8 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st;
+	st.vfo_detected = RADIO_VFO_DETECT_NONE;
+	st.vfo_detected_ms = 0u;
 	sm->led_now = now_ms;
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
@@ -10430,6 +10432,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	else
 #endif
 	board.radio->status(&st);
+	if (sm->view.vfo_detected != st.vfo_detected || sm->view.vfo_detected_ms != st.vfo_detected_ms) {
+		sm->view.vfo_detected = st.vfo_detected;
+		sm->view.vfo_detected_ms = st.vfo_detected_ms;
+		changed(sm);
+	}
 #if CONFIG_AM_RX
 	if (sm->view.am && own_rx) {
 		st.tone_ok = true;	// no sub-audio in AM; the board gives the AM squelch value (hal_radio.h rx_am)

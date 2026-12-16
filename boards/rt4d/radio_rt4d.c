@@ -216,6 +216,34 @@ static rt4d_vfo_auto_config_t vfo_auto_cfg = {
 static rt4d_vfo_auto_t vfo_auto;
 static bool vfo_auto_inited, vfo_auto_started, vfo_auto_paused;
 static uint32_t vfo_auto_hz;
+// Extended-mode detection notice for the VFO screen (20 s cooldown; independent of the 10 s detector hold).
+static uint8_t vfo_notice_mode;
+static uint32_t vfo_notice_ms;
+
+static uint8_t vfo_notice_code(uint8_t mode)
+{
+	switch (mode) {
+	case RT4D_VFO_MODE_YSF: return RADIO_VFO_DETECT_YSF;
+	case RT4D_VFO_MODE_M17: return RADIO_VFO_DETECT_M17;
+	case RT4D_VFO_MODE_DSTAR: return RADIO_VFO_DETECT_DSTAR;
+	default: return RADIO_VFO_DETECT_NONE;
+	}
+}
+
+static void vfo_notice_note(uint8_t mode, uint32_t now)
+{
+	uint8_t code = vfo_notice_code(mode);
+	if (code != RADIO_VFO_DETECT_NONE) {
+		vfo_notice_mode = code;
+		vfo_notice_ms = now != 0u ? now : 1u;
+	}
+}
+
+static void vfo_notice_clear(void)
+{
+	vfo_notice_mode = RADIO_VFO_DETECT_NONE;
+	vfo_notice_ms = 0u;
+}
 static void vfo_auto_stop(bool restore_analog);
 // Task 16b: VFO auto-detect locking P25 or NXDN switches the core's VFO mode (radio_req_mode). While that air mode
 // runs from auto, the controller stays locked and the air provider's received symbol records feed its detector
@@ -474,6 +502,7 @@ static bool vfo_auto_ensure_init(void)
 
 static void vfo_auto_stop(bool restore_analog)
 {
+	vfo_notice_clear();
 	if (vfo_auto_started) {
 		rt4d_vfo_auto_stop(&vfo_auto);
 		vfo_auto_started = false;
@@ -522,6 +551,7 @@ static void vfo_auto_hook(bool on, uint32_t hz)
 	}
 #if CONFIG_AIR
 	if (from_air) {
+		vfo_notice_clear();
 		rt4d_vfo_auto_tune(&vfo_auto, hz, now, &ev);
 		vfo_auto_started = true;
 		vfo_auto_paused = false;
@@ -540,6 +570,7 @@ static void vfo_auto_hook(bool on, uint32_t hz)
 		}
 		return;
 	}
+	vfo_notice_clear();
 	rt4d_vfo_auto_tune(&vfo_auto, hz, now, &ev);
 	vfo_auto_started = true;
 	vfo_auto_paused = false;
@@ -788,6 +819,10 @@ static void vfo_auto_service(void)
 #endif
 		uint16_t nsyms = vfo_auto_cfg.rate_hz == 2400u ? 72u : (uint16_t)(RT4D_TAP_BYTES * 4u);
 		uint32_t dmask = rt4d_vfo_auto_feed(&vfo_auto, frame, nsyms, now, &ev);
+		if ((dmask & (RT4D_VFO_AUTO_EV_DETECT | RT4D_VFO_AUTO_EV_SYNC)) != 0u &&
+		    rt4d_vfo_auto_state(&vfo_auto) == RT4D_VFO_AUTO_DETECTED) {
+			vfo_notice_note(ev.mode, now);
+		}
 #if defined(RT4D_DIAG)
 		if ((dmask & RT4D_VFO_AUTO_EV_LOCK_DMR) != 0u) {
 			diag_dmr_locks++;
@@ -823,6 +858,8 @@ static void status(radio_status_t *st)
 		st->noise = 255u;
 		st->carrier = false;
 		st->tone_ok = true;
+		st->vfo_detected = RADIO_VFO_DETECT_NONE;
+		st->vfo_detected_ms = 0u;
 		return;
 	}
 #if defined(RT4D_K1_UPDATE)
@@ -889,6 +926,13 @@ static void status(radio_status_t *st)
 	st->noise = rt4d_squelch_noise(st->rssi_dbm, r65);
 	st->carrier = st->rssi_dbm > -105;
 	st->tone_ok = true;	// the sub-audio check is the core's
+	uint32_t vfo_now = hal_millis();
+	if (vfo_notice_mode != RADIO_VFO_DETECT_NONE &&
+	    (uint32_t)(vfo_now - vfo_notice_ms) >= RADIO_VFO_DETECT_MS) {
+		vfo_notice_clear();
+	}
+	st->vfo_detected = vfo_notice_mode;
+	st->vfo_detected_ms = vfo_notice_mode != RADIO_VFO_DETECT_NONE ? vfo_notice_ms : 0u;
 	if (vfo_auto_started && rt4d_vfo_auto_locked(&vfo_auto) &&
 	    rt4d_vfo_auto_mode(&vfo_auto) == RT4D_VFO_MODE_DMR) {
 		// Stock DMR audio comes from the HF6853, not the BK4819 squelch; keep the core's speaker open.

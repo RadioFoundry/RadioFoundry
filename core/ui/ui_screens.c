@@ -297,6 +297,16 @@ static uint8_t rssi_bars(int16_t dbm)
 
 // The mode word: AM where an FM channel or the VFO is received in AM (the air band); a channel of another kind
 // (docs/spec/channel-modes.md) its kind's short name
+static const char *vfo_detect_name(uint8_t code)
+{
+	switch (code) {
+	case RADIO_VFO_DETECT_YSF: return "YSF";
+	case RADIO_VFO_DETECT_M17: return "M17";
+	case RADIO_VFO_DETECT_DSTAR: return "D-STAR";
+	default: return NULL;
+	}
+}
+
 static const char *mode_word(const radio_view_t *v)
 {
 	if (v->ch.kind != CODEPLUG_KIND_NONE) {
@@ -2356,34 +2366,46 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
+		bool detected = false;
+		if (v->vfo && v->vfo_detected != RADIO_VFO_DETECT_NONE &&
+		    (uint32_t)(s->now_ms - v->vfo_detected_ms) < RADIO_VFO_DETECT_MS) {
+			const char *name = vfo_detect_name(v->vfo_detected);
+			if (name != NULL) {
+				sb_str(&b, TR(ACTIVITY_VFO_DETECTED, "Detected: "));
+				sb_str(&b, name);
+				detected = true;
+			}
+		}
+		if (!detected) {
 #if CONFIG_APRS_RX
-		{
-			aprs_view_t aprs_v;
-			if (ui_svc_aprs_view(&aprs_v) && aprs_v.last_msg_ms != 0 &&
-			    (v->last_rx_ms == 0 || aprs_v.last_msg_ms + 2000u >= v->last_rx_ms)) {
-				sb_str(&b, TR(APRS_ACTIVITY_LAST_MSG, "APRS: "));
-				sb_str(&b, aprs_v.last_msg_from);
-				sb_str(&b, " ");
-				sb_age(&b, s->now_ms - aprs_v.last_msg_ms);
-			} else if (v->last_rx_ms) {
+			{
+				aprs_view_t aprs_v;
+				if (ui_svc_aprs_view(&aprs_v) && aprs_v.last_msg_ms != 0 &&
+				    (v->last_rx_ms == 0 || aprs_v.last_msg_ms + 2000u >= v->last_rx_ms)) {
+					sb_str(&b, TR(APRS_ACTIVITY_LAST_MSG, "APRS: "));
+					sb_str(&b, aprs_v.last_msg_from);
+					sb_str(&b, " ");
+					sb_age(&b, s->now_ms - aprs_v.last_msg_ms);
+				} else if (v->last_rx_ms) {
+					sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
+					sb_age(&b, s->now_ms - v->last_rx_ms);
+				} else {
+					sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
+				}
+			}
+#else
+			if (v->last_rx_ms) {
 				sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
 				sb_age(&b, s->now_ms - v->last_rx_ms);
 			} else {
 				sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 			}
-		}
-#else
-		if (v->last_rx_ms) {
-			sb_str(&b, TR(ACTIVITY_BODY_LAST, "Last activity "));
-			sb_age(&b, s->now_ms - v->last_rx_ms);
-		} else {
-			sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
-		}
 #endif
+		}
 		bool mon = v->monitor && L->activity_h >= 2 * sm->h;
 		y += (L->activity_h - (mon ? 2 : 1) * sm->h) / 2;	// centered in the activity area
 		gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
-		gfx_text(sm, 0, y, fit, ui_col.dim);
+		gfx_text(sm, 0, y, fit, detected ? ui_col.warn : ui_col.dim);
 		if (mon)
 			gfx_text(sm, 0, y + sm->h, TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open"), ui_col.warn);
 		break;

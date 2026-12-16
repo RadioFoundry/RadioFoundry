@@ -27,11 +27,20 @@ typedef struct {
 	uint16_t value;		// CTCSS: Hz x 10 (1000 = 100.0 Hz). DCS: the code as written, octal digits (023 -> 0x13 = 19 = 023 octal)
 } subtone_t;
 
+// Resident VFO extended-mode detection notice for the UI (RT-4D): displayed in the VFO for the cooldown below.
+#define RADIO_VFO_DETECT_NONE	0u
+#define RADIO_VFO_DETECT_YSF	1u
+#define RADIO_VFO_DETECT_M17	2u
+#define RADIO_VFO_DETECT_DSTAR	3u
+#define RADIO_VFO_DETECT_MS	20000u	// UI display cooldown after the last detection/sync
+
 typedef struct {
 	int16_t rssi_dbm;
 	uint8_t noise;		// chip noise reading, larger = more noise (1 dB units where the chip allows); UINT8_MAX when it can't hear
 	bool carrier;		// the chip's own squelch says carrier (if it has one)
 	bool tone_ok;		// the RX sub-audio tone or code matches (true when none is set)
+	uint8_t vfo_detected;	// RADIO_VFO_DETECT_*: last extended mode detected in the VFO (0 none)
+	uint32_t vfo_detected_ms;	// hal_millis() timestamp of that notice (0 none)
 } radio_status_t;
 
 // hal_radio_t.speaker_outputs / speaker_select: a speaker the radio has besides the one in its body, which the user
