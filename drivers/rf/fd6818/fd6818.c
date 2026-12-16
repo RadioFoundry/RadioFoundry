@@ -32,10 +32,10 @@ static const regval_t post_init_table[] = {
 	{ 0x47, 0x6042 }, { 0x48, 0xBBBF },
 };
 
-// 0x73 bit 4 turns the chip's AFC off. In FM receive the AFC follows a CTCSS tone in steps, which puts a buzz at the
+// 0x73 bit 4 turns the chip's AFC off (FD6818_AFC_OFF). In FM receive the AFC follows a CTCSS tone in steps, which puts a buzz at the
 // tone's harmonics on the audio, and then walks to a limit and loses the carrier (hardware-dm32.md 8.2, issue #701)
 #define AFC_ON		0x4682u
-#define AFC_OFF		0x4692u
+#define AFC_OFF		(AFC_ON | FD6818_AFC_OFF)
 
 // 0x47 = 0x0140 puts the demodulated audio on the chip's output, which the speaker plays in FM receive (checked on the
 // radio: the 0x6042 of the radio's own FM sequence leaves that output silent)
@@ -540,8 +540,17 @@ void fd6818_set_am(fd6818_t *dev, bool am)
 		} else {
 			write_table(dev, am_default, TBL_N(am_default));
 		}
+		// AM keeps the AFC on, as before the FM table turned it off (not measured in AM with it off, issue #701)
+		uint16_t afc;
+		if (last_in(v->fm, v->fm_n, FD6818_REG_AFC, &afc) && (afc & FD6818_AFC_OFF) != 0) {
+			fd6818_write(dev, FD6818_REG_AFC, (uint16_t)(afc & ~FD6818_AFC_OFF));
+		}
 		fd6818_agc_reset(&dev->agc);	// the tables leave 0x13 at full gain, the top of the loop's table
 	} else if (dev->am) {
+		uint16_t afc;
+		if (last_in(dev->variant->fm, dev->variant->fm_n, FD6818_REG_AFC, &afc) && (afc & FD6818_AFC_OFF) != 0) {
+			fd6818_write(dev, FD6818_REG_AFC, afc);
+		}
 		uint16_t w = dev->r13;
 		(void)fd6818_rx_gain_word(dev->variant, dev->freq_10hz, &w);
 		fd6818_write(dev, FD6818_REG_GAIN, w);

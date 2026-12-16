@@ -351,15 +351,17 @@ static void test_am(void)
 	// before AM is read from the chip
 	chip.regs[FD6818_REG_AM_4A] = 0x1234;
 	fd6818_set_am(&dev, true);
-	CHECK(chip.n == 3);
+	CHECK(chip.n == 4);
 	CHECK(chip.log[0].reg == FD6818_REG_AF && chip.log[0].val == 0x6740);
 	CHECK(chip.log[1].reg == FD6818_REG_GAIN && chip.log[1].val == 0x03FF);
 	CHECK(chip.log[2].reg == FD6818_REG_AM_4A && chip.log[2].val == 0x5450);
+	// The AFC on in AM, as before the FM table turned it off (issue #701)
+	CHECK(chip.log[3].reg == FD6818_REG_AFC && chip.log[3].val == 0x4682);
 	CHECK((FD6818_AF_AM & 0x0F00u) == 0x0700u && (FD6818_AF_FM & 0x0F00u) == 0x0100u);
 	CHECK(FD6818_BW_AM == 0x0048u);
 	// Again (a new AM channel): the same writes, 0x4A's saved value kept
 	fd6818_set_am(&dev, true);
-	CHECK(chip.n == 6 && chip.log[5].val == 0x5450);
+	CHECK(chip.n == 8 && chip.log[6].val == 0x5450);
 	// Off: FM's AF word, the FM table's 0x13, 0x4A as it was
 	fd6818_set_am(&dev, false);
 	int i = find_last(FD6818_REG_GAIN);
@@ -368,6 +370,8 @@ static void test_am(void)
 	CHECK(i >= 0 && chip.log[i].val == 0x0140);
 	i = find_last(FD6818_REG_AM_4A);
 	CHECK(i >= 0 && chip.log[i].val == 0x1234);
+	i = find_last(FD6818_REG_AFC);
+	CHECK(i >= 0 && chip.log[i].val == 0x4692);	// FM's AFC off again
 	// A mode change from AM ends AM first: 0x4A comes back although the mode tables don't write it
 	fd6818_set_am(&dev, true);
 	chip.n = 0;
@@ -411,6 +415,7 @@ static void test_am(void)
 	CHECK(i >= 0 && chip.log[i].val == 0x03DF);
 	i = find_last(FD6818_REG_AM_4A);
 	CHECK(i >= 0 && chip.log[i].val == 0x5430);
+	CHECK(find_last(FD6818_REG_AFC) < 0);	// its FM table doesn't write 0x73: AM leaves the AFC alone
 	CHECK(chip.protocol_errors == 0);
 }
 

@@ -705,7 +705,7 @@ like an AGC/gain table).
 modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
 
 **AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
-73=4682 (AFC on, the power-on value) to Enter DMR. With the AFC on in FM receive, a carrier with CTCSS comes through
+73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
 clean for about 2 s after a receiver restart. The AFC then follows the tone in steps, which adds lines at every
 harmonic of the tone about 20 dB over the bare-carrier floor and level with the tone's deviation (300-1000 Hz the
 same), heard as a buzz. Later the AFC walks to a limit and loses the carrier: full noise until the next restart, and
