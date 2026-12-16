@@ -104,6 +104,18 @@ static const char *why_not(uint16_t row)
 		// The bridge waits to be found: the phone or computer starts the link
 		return row == R_PAIR ? TR(BT_WHY_CONNECT_FROM_PEER, "Connect from the phone or computer") :
 				       TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
+	// What the module can't do at all (hal_bt_t.lacks)
+	static const uint8_t needs[R_COUNT] = {
+		[R_PAIR_PTT] = HAL_BT_CAP_LE, [R_NAME] = HAL_BT_CAP_NAME, [R_PIN] = HAL_BT_CAP_PIN,
+#if CONFIG_BT_AUDIO
+		[R_MIC] = HAL_BT_CAP_LEVELS, [R_SPK] = HAL_BT_CAP_LEVELS,
+#endif
+#if CONFIG_BT_HOSTLINK
+		[R_HOST] = HAL_BT_CAP_DATA,
+#endif
+	};
+	if (row < R_COUNT && bt_lacks(needs[row]))
+		return TR(WHY_NOT_ON_THIS_RADIO, "Not on this radio");
 	hal_bt_status_t st;
 	bt_status(&st);
 	if (row == R_DISCONNECT && st.links == 0)
@@ -424,6 +436,12 @@ static uint8_t dev_use(uint16_t i)
 	}
 }
 
+// The device's kind can do it, and the module can carry it
+static bool dev_can(uint8_t use)
+{
+	return (bt_kind_can(bt_dev.kind) & use) != 0u && (use != HAL_BT_USE_HOST || !bt_lacks(HAL_BT_CAP_DATA));
+}
+
 static uint16_t dev_count(void) { return D_COUNT; }
 
 static void dev_item(uint16_t i, ui_item_t *it)
@@ -452,7 +470,7 @@ static void dev_item(uint16_t i, ui_item_t *it)
 	}
 	str_copy(it->label, sizeof it->label, use == HAL_BT_USE_AUDIO ? TR(BT_ROW_DEV_AUDIO, "Audio") :
 		 use == HAL_BT_USE_HOST ? TR(BT_ROW_COMPUTER_LINK, "Computer link") : TR(BT_ROW_DEV_PTT, "PTT and keys"));
-	if ((bt_kind_can(bt_dev.kind) & use) == 0u) {
+	if (!dev_can(use)) {
 		it->flags |= UI_ITEM_DIM;
 		sb_str(&b, TR(BT_VALUE_NOT_THIS_DEVICE, "n/a"));
 		return;
@@ -502,7 +520,7 @@ static void dev_select(uint16_t i, bool hold)
 		return;
 	}
 	if (use != 0u) {
-		if ((bt_kind_can(bt_dev.kind) & use) == 0u)
+		if (!dev_can(use))
 			ui_toast(TR(BT_WHY_NOT_THIS_DEVICE, "This kind of device can't do that"));
 		else
 			dev_choose(bt_dev.uses ^ use, bt_dev.flags);

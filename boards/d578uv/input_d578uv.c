@@ -263,7 +263,7 @@ static int8_t encoder(void)
 {
 	int32_t d = quad_take(&enc, &enc_taken);
 #if CONFIG_BT
-	d += bt_at_dev_detents();
+	d += bt_dev_detents();
 #endif
 	return (int8_t)(d > INT8_MAX ? INT8_MAX : d < INT8_MIN ? INT8_MIN : d);
 }

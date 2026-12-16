@@ -354,7 +354,7 @@ clean:
 
 # The radio core's state machine and the input gesture engine, against a fake board and codeplug (no RTOS)
 CORE_HAL := -I$(ROOT)/hal -Wshadow
-TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest anytoneMicTest btAtTest bt01Test
+TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest anytoneMicTest btAtTest btDevTest bt01Test
 
 # A Tier III trunked system on the radio (radio_sm.c's trunk block): the engine and what it reads PDUs with
 T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c \
@@ -609,8 +609,14 @@ serialmicTest: serialmicTest.c $(ROOT)/drivers/input/serialmic/serialmic.c $(ROO
 anytoneMicTest: anytoneMicTest.c $(ROOT)/drivers/input/anytone_mic/anytone_mic.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ anytoneMicTest.c
 
-btAtTest: btAtTest.c $(wildcard $(ROOT)/drivers/bluetooth/bt_at*.h) $(ROOT)/hal/hal_bt.h
+btAtTest: btAtTest.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ btAtTest.c
+
+# The device layer over each command set (drivers/bluetooth/bt_dev.c), with the host stream and the BT01
+BTDEV := $(ROOT)/drivers/bluetooth/bt_dev.c $(ROOT)/drivers/bluetooth/bt_spkmic_bt01.c
+BTDEV_FLAGS := -I$(ROOT)/hal -Wshadow -DCONFIG_BT=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1
+btDevTest: btDevTest.c $(BTDEV) $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) $(BTDEV_FLAGS) -o $@ btDevTest.c $(BTDEV) $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at.c
 
 bt01Test: bt01Test.c $(ROOT)/drivers/accessory/bt01.h $(ROOT)/hal/hal_bt.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ bt01Test.c
@@ -668,7 +674,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 
 run: run-core
 run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs bt01Test
+          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs bt01Test btDevTest
 	./aprsRadioTest
 	./afskTonegenTest
 	./radioCoreTest
@@ -697,6 +703,7 @@ run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP
 	./serialmicTest
 	./anytoneMicTest
 	./btAtTest
+	./btDevTest
 	./bt01Test
 	./miclevelTest
 	./adcPcmTest

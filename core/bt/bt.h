@@ -42,6 +42,8 @@ static inline uint8_t bt_flag_set_level(uint8_t flags, uint8_t shift, uint8_t le
 bool bt_present(void);
 // The module is a serial bridge only (hal_bt_t serial_only): no scan, pairing, name or PIN
 bool bt_serial_only(void);
+// The module can't do cap (HAL_BT_CAP_*, hal_bt_t.lacks); false without a module
+bool bt_lacks(uint8_t cap);
 // Its state (zeroed, HAL_BT_ABSENT, without one)
 void bt_status(hal_bt_status_t *st);
 // The devices the last scan found, the ones linked now, and the paired list, from entry first on; each returns how

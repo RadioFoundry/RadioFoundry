@@ -141,7 +141,14 @@ static void fake_mic_zone(uint8_t index, const char *name, uint8_t size)
 }
 #endif
 
+static uint8_t fake_lacked;
+static uint8_t fake_lacks(void)
+{
+	return fake_lacked;
+}
+
 static const hal_bt_t fake = {
+	.lacks = fake_lacks,
 	.status = fake_status, .peers = fake_peers, .config = fake_config, .scan = fake_scan, .connect = fake_connect,
 	.disconnect = fake_disconnect, .set_name = fake_set_name, .allow = fake_allow,
 #if CONFIG_BT01
@@ -538,9 +545,20 @@ static void test_apply(void)
 		CHECK(bt_flag_level(bt_flag_set_level(0xFF, BT_FLAG_SPK_SHIFT, l), BT_FLAG_SPK_SHIFT) == l);
 	}
 	CHECK(bt_flag_level(0x07, BT_FLAG_MIC_SHIFT) == HAL_BT_GAIN_DEFAULT);	// out of range
+	hal_bt_peer_t p;
+	CHECK(cfg.has_paired == (bt_paired(&p, 0, 1) != 0));
 	bt_set_host_link(true);
 	CHECK(bt_host_link() == (CONFIG_BT_HOSTLINK != 0) && cfg.host_link == (CONFIG_BT_HOSTLINK != 0));
 	bt_set_host_link(false);
+}
+
+// What the module can't do: the menu dims those rows
+static void test_lacks(void)
+{
+	CHECK(!bt_lacks(HAL_BT_CAP_NAME) && !bt_lacks(HAL_BT_CAP_LE) && !bt_lacks(0));
+	fake_lacked = HAL_BT_CAP_LE | HAL_BT_CAP_NAME;
+	CHECK(bt_lacks(HAL_BT_CAP_NAME) && bt_lacks(HAL_BT_CAP_LE) && !bt_lacks(HAL_BT_CAP_PIN) && !bt_lacks(0));
+	fake_lacked = 0;
 }
 
 // A module with the name it came with is named once after the radio (no callsign here: the firmware's name)
@@ -634,6 +652,7 @@ int main(void)
 	test_auto();
 	test_auto_mic();
 	test_apply();
+	test_lacks();
 	test_name();
 #if CONFIG_BT01
 	test_mic_view();

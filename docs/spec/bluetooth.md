@@ -2,9 +2,10 @@
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 # Bluetooth
 
-One stack for every radio with a Bluetooth module: a driver for the module's AT command set (`drivers/bluetooth`),
-a board port per radio, a core service (`core/bt`) and one settings menu. Which radios have a module, and which
-parts each builds: [feature-matrix.md](../feature-matrix.md). PTT, keys and the module's start-up session are in
+One stack for every radio with a Bluetooth module: one device layer (`drivers/bluetooth`), a command set per module
+type (the AT+ command set), a board port per radio, a core service (`core/bt`)
+and one settings menu. Which radios have a module, and which parts each builds:
+[feature-matrix.md](../feature-matrix.md). PTT, keys and the module's start-up session are in
 [radio-features.md](radio-features.md) 3.8.
 
 | Switch | What it adds |
@@ -16,17 +17,69 @@ parts each builds: [feature-matrix.md](../feature-matrix.md). PTT, keys and the 
 
 ## 1. Layers
 
+```
+core/bt, core/ui/ui_bt.c        paired list, settings, menu
+        |  hal_bt_t (board.bt)
+drivers/bluetooth/bt_dev.c      device layer: lock, session timing, requests, audio route,
+        |                       PTT and keys, speaker mic, host stream, raw log
+        |  bt_cmdset_t (bt_cmdset.h)            bt_port_t (bt_dev.h)
+drivers/bluetooth/cmd_<name>/   command set:          boards/<radio>/bt_*.c   board port:
+                                parser, session,                              UART, supply, detect,
+                                requests, framing                             audio route, lock
+```
+
 | Layer | Where | Job |
 |---|---|---|
-| Parser | `drivers/bluetooth/bt_at.h` | The module's lines and tunnel payloads, read by count: links, scans, PTT, keys, replies |
-| Session | `bt_at_session.h` | Probe, restart, set-up, wake ([radio-features.md](radio-features.md) 3.8) |
-| Requests | `bt_at_ctl.h` | Scan, connect, disconnect, name, PIN, levels, audio switches: one command at a time once set up |
-| Stream | `bt_at_stream.h` | The host link's bytes through a tunnel (section 6) |
-| Speaker microphone | `bt_at_mic.h` | An accessory's binary protocol in the tunnel: one implementation per build, `bt_at_mic_bt01.c` for the BT01 (section 8) |
-| Device | `bt_at_dev.c` | Polled from the key scan; gives `board.bt` (`hal_bt_t`) |
-| Board port | `boards/<radio>/bt_*.c` | The UART, the supply, the audio route: `bt_at_port_t` |
+| Shared state | `drivers/bluetooth/bt_state.h`, `bt_peer.h` | `bt_t`: links, scan list, PTT, keys, replies, the payload in progress; the device kinds. Pure, host-tested |
+| Command set interface | `bt_cmdset.h` | `bt_cmdset_t`, the session's states and timing, the request queue helpers, the send parts |
+| Device | `bt_dev.c`, `bt_dev.h` | Polled from the key scan; gives `board.bt` (`hal_bt_t`). The same for every module |
+| Stream | `bt_stream.h` | The host link's bytes over the module's data link (section 6) |
+| Speaker microphone | `bt_spkmic.h` | An accessory's binary protocol over the data link: one implementation per build, `bt_spkmic_bt01.c` for the BT01 (section 8) |
+| AT+ command set | `cmd_at/`: `bt_at.h`, `bt_at_session.h`, `bt_at_ctl.h`, `bt_cmd_at.c` | Parser, session ([radio-features.md](radio-features.md) 3.8), requests and tunnels for an AT+ module |
+| Board port | `boards/<radio>/bt_*.c` | The UART, the supply, the audio route: `bt_port_t` |
 | Service | `core/bt` | The paired list, the user's settings, naming the module |
 | Menu | `core/ui/ui_bt.c` | Settings > Connections > Bluetooth (section 7) |
+
+A board lists its module's command set directory in `board.mk` (`BOARD_DIRS += drivers/bluetooth/cmd_at`) and defines
+its port as `const bt_port_t bt_port`, which names the command set (`.cmdset = &bt_cmdset_at`). Only that command set
+is built; nothing selects one with `#if`. The port is a constant the link resolves, so the calls through it and the
+command set's table compile to direct calls.
+
+### 1.1 The command set interface
+
+`bt_cmdset_t` (`bt_cmdset.h`) is a const table of what the device layer can't know about a module:
+
+| Member | Job |
+|---|---|
+| `lacks` | What the module can't do (`HAL_BT_CAP_*`): those `hal_bt_t` calls answer false and the menu dims their rows |
+| `audio_by_module` | The module opens its audio link itself: the audio route follows the module's link, not the radio's audio |
+| `name_default` | How the module's own name starts, so the core can name the module (section 3.1) |
+| `line_end` | What ends a typed bring-up line (`hal_bt_t.at`) |
+| `reply_end` | What follows a host stream chunk (NULL: nothing) |
+| `init` | The state at start, from the board's detect line |
+| `byte`, `error`, `stall` | The parser: each received byte, a UART error, a payload or line that stopped (`error` and `stall` may be NULL for the shared ones) |
+| `ptt` | PTT from the parsed state (NULL: the shared rule) |
+| `tick` | The session, when it may act: the next command and the supply (`bt_do_t`) |
+| `request` | While on: the next request line, one at a time |
+| `frame` | A command line as the module takes it, in parts (NULL: as it is) |
+| `ask` | A request (`BT_ASK_*`): search, connect, disconnect, name, PIN, levels, audio, set-up |
+| `data_ready` | Whether a payload can go to the peer now: now, later, or not on this link |
+| `data_head` | A payload's header, for the speaker microphone or the host stream (NULL: payloads go raw) |
+| `diag` | Extra diagnostics (module version, board version, APRS counts) |
+
+The device layer holds the lock, the session's quiet rule (no command while an audio path is live, and for 3 s
+after), the request pacing (one line per 250 ms or per answer), the audio route, PTT and keys, the speaker
+microphone, the host stream and the raw log. A command set keeps its own state in its `.c` file.
+
+### 1.2 Adding a module
+
+1. Make `drivers/bluetooth/cmd_<name>/` with the parser as a pure header that fills `bt_t` (links, scan list, PTT,
+   replies; a peer's payload through `bt_data_byte` and `bt_data_end`), the session and requests, and
+   `bt_cmd_<name>.c` with `const bt_cmdset_t bt_cmdset_<name>`.
+2. Set `lacks` for what the module can't do, so the menu and the core need no change.
+3. Add the parser's host test (`tests/host`), and a `btDevTest` build over the new command set.
+4. A board with the module adds the directory to `BOARD_DIRS` and names the command set in its `bt_port`.
+5. Add a section here for the module's framing, events and session.
 
 Everything that talks to the module runs in the key scan's task. Other tasks queue a request and read copies taken
 under the port's lock. Commands go out only while no audio path is live, as for the session.
@@ -37,7 +90,7 @@ write. The UI reads the lists and the status from its own task.
 
 ## 2. Transports
 
-A board port gives `bt_at_port_t`: a gather send (`send(parts, count)`, at most 255 bytes, no copy into a frame
+A board port gives `bt_port` (a `bt_port_t`): the command set, a gather send (`send(parts, count)`, at most 255 bytes, no copy into a frame
 buffer), the supply switch, the audio route and the session's step list. The module sits on a UART of its own, or
 behind an option board that relays its text.
 
@@ -46,11 +99,11 @@ pair is lost, with no OK or ERR from the module. A lone A5, a lone 5A, 5A A5 and
 `no_a55a`, and the stream ends a chunk right after an A5 that a 5A follows, so the 5A starts the next tunnel send
 (section 6). Every host link protocol goes through the stream. The BT01 answers (section 8) never hold the pair.
 
-A module that is only a Low Energy serial bridge (no AT commands: a peer links to it by itself and its bytes pass as
-they are) skips the AT stack. Its board gives `hal_bt_t` itself: the stream (section 6) over the module's UART, and
+A module that is only a Low Energy serial bridge (no commands: a peer links to it by itself and its bytes pass as
+they are) skips the device layer. Its board gives `hal_bt_t` itself: the stream (section 6) over the module's UART, and
 `serial_only` set, so the scan, pairing, name and PIN calls answer false and the menu dims their rows (section 7).
 
-A module has two tunnels for a peer's bytes:
+An AT+ module has two tunnels for a peer's bytes:
 
 | Tunnel | In | Out |
 |---|---|---|
@@ -150,28 +203,29 @@ Each request sets a bit; a request asked again before its command goes out is se
 The audio path follows the radio: transmitting from a headset's microphone opens the link and its microphone path,
 receiving to a headset or headphones opens the link and its speaker path. Between the two the link stays open 5 s,
 so a reply right after an over doesn't wait for the link. The board routes the radio's audio to the module and
-back (`bt_at_port_t` route). **Radio speaker too** keeps the radio's own speaker playing with a headset linked.
+back (`bt_port_t` route). **Radio speaker too** keeps the radio's own speaker playing with a headset linked.
 
 ## 6. Host link (`CONFIG_BT_HOSTLINK`)
 
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
-link, CPS, KISS TNC, PPP) through the module's serial tunnel. Anyone paired gets every debug link command except STUB, so the switch is off by default and
+link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). Anyone paired gets every debug link command except STUB, so the switch is off by default and
 the menu's **Computer link** row starts off at every power-on.
 
 | Buffer | Size | Why |
 |---|---|---|
 | In ring | 256 B | What the peer sent until the host link task reads it |
-| Out chunk | 224 B | One tunnel send. The writer fills it; the key scan sends header, chunk and CR LF straight from it |
+| Out chunk | 224 B | One send. The writer fills it; the key scan sends the command set's header, the chunk and its trailer straight from it |
 
-The writer waits while a chunk is out. The module answers each send OK or ERR within 300 ms; ERR drops the chunk
-and the link. A writer that waits 2 s gives up on the rest. The reply goes in the tunnel the last payload came in
-(section 2). Over a Low Energy link at the default 20-byte payload per packet the link carries about 1.6 KB/s.
+The writer waits while a chunk is out. An AT+ module answers each send OK or ERR within 300 ms; ERR drops the chunk
+and the link. A module that doesn't answer a send frees the chunk once it is sent. A chunk the link can't carry
+(`BT_DATA_NONE`) is dropped and counted refused, and the writer drops the rest of its write. A writer that waits 2 s
+gives up on the rest. Over an AT+ module the reply goes in the tunnel the last payload came in (section 2). Over a Low Energy link at the default 20-byte payload per packet the link carries about 1.6 KB/s.
 
 **Low Energy limits.** Measured on a module that bridges a Low Energy serial service:
 
 | Limit | Effect | What the radio and the host do |
 |---|---|---|
-| A single write longer than 99 bytes | The module passes on only part of the write, so a `+DATA` length never completes | The parser drops a payload that gets no byte for 100 ms (`BT_AT_STALL_MS`) and reads lines again. The host link's framing drops the cut request |
+| A single write longer than 99 bytes | The module passes on only part of the write, so a `+DATA` length never completes | The parser drops a payload that gets no byte for 100 ms (`BT_STALL_MS`) and reads lines again. The host link's framing drops the cut request |
 | Writes without response, 4 or more packets in a burst at the default 23-byte MTU | Data is lost | A host uses acknowledged writes of 96 bytes or less |
 | Throughput at the default MTU | About 1.6 KB/s toward the host | A full debug link view takes about 15 s |
 | Back-to-back acknowledged writes | The module acknowledges a write before it passes the write on, so the next write is lost | A host waits 40 ms after each write: about 0.76 KB/s toward the radio |
@@ -204,20 +258,23 @@ Settings > Connections > Bluetooth:
 | Computer link | On or Off (`CONFIG_BT_HOSTLINK`) |
 
 Screens: `bluetooth`, `bluetooth-found`, `bluetooth-paired`, `bluetooth-device`, `bluetooth-ask` (section 3.1). The rows that need a running module
-are dimmed until one is on, with the reason in a toast. With a serial bridge (`serial_only`) every row but
+are dimmed until one is on, with the reason in a toast. A row for something the module can't do (`hal_bt_t.lacks`,
+`HAL_BT_CAP_*`: a Low Energy PTT button, the name, the PIN, the levels, a serial data link) is dimmed with "Not on
+this radio", and so is a device's Computer link without a serial data link. With a serial bridge (`serial_only`) every row but
 Bluetooth and Computer link is dimmed. Pair a device says "Connect from the phone or computer", since the other device
 starts the link; the others say "Not on this radio". Settings are stored in `settings_t.bt_off` and `bt_flags`
 ([settings-store.md](settings-store.md)).
 
 ## 8. BT01 speaker microphone (`CONFIG_BT01`)
 
-A speaker microphone's protocol plugs in behind `drivers/bluetooth/bt_at_mic.h`: binary payloads in, the next payload
+A speaker microphone's protocol plugs in behind `drivers/bluetooth/bt_spkmic.h`: binary payloads in, the next payload
 due out, PTT and a key, and the screen view the core gives through `hal_bt_t.mic_view`, `mic_setting` and `mic_zone`.
-`bt_at_dev.c` keeps the module, the lock, the send header and the raw log. A new protocol adds its switch to `BT_AT_MIC`
-and its own `bt_at_mic_<name>.c`; the core and the boards don't change. The BT01 is the one written so far.
+`bt_dev.c` keeps the module, the lock and the raw log; the command set gives the send header (`data_head`). A new
+protocol adds its switch to `BT_SPKMIC` and its own `bt_spkmic_<name>.c`; the core, the command sets and the boards don't
+change. The BT01 is the one written so far, and works over either command set.
 
-`drivers/accessory/bt01.h`: one session for two transports, the microphone cable and a module's classic tunnel.
-Frame: `+ADATA:00,NNN` CR LF, NNN payload bytes, CR LF, 115200 8N1 on the cable. Over Bluetooth the radio sends
+`drivers/accessory/bt01.h`: one session for two transports, the microphone cable and a module's data link.
+Frame: `+ADATA:00,NNN` CR LF, NNN payload bytes, CR LF, 115200 8N1 on the cable. Over an AT+ module the radio sends
 `AT+ADATA=01,NNN` CR LF and the payload. The payload's first byte is its id. The radio's payloads end in an 8-bit sum
 of the bytes before it, counted in NNN; the microphone's have none.
 
@@ -251,5 +308,9 @@ Fixed sizes, no per-feature rings:
 | Host link | 256 + 224 | Section 6 (`CONFIG_BT_HOSTLINK` only) |
 | Raw log | 8 × 48 | Bring-up only (`CONFIG_BT_HOSTLINK`) |
 | BT01 session | 16 | Section 8 |
+| Session | 20 | The state, step and timers every command set shares |
+| AT+ command set | 20 + 12 | Its tunnel, APRS and module state; the request queue |
+
+One command set is built per board, so only its row counts.
 
 The paired list lives in the codeplug; the menu shares one 48-byte text buffer between its screens.

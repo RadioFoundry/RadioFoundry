@@ -48,7 +48,7 @@
 #include "mcu_io.h"
 #include "hal_time.h"
 #if CONFIG_BT
-#include "bluetooth/bt_at_ctl.h"
+#include "bluetooth/bt_dev.h"
 #endif
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
@@ -577,7 +577,7 @@ uint8_t d578uv_bt_radio_audio(void)
 #if CONFIG_DUAL_WATCH
 	rx = rx || (b_audio && b_open);
 #endif
-	return transmitting ? BT_AT_RADIO_TX : rx ? BT_AT_RADIO_RX : BT_AT_RADIO_IDLE;
+	return transmitting ? BT_RADIO_TX : rx ? BT_RADIO_RX : BT_RADIO_IDLE;
 }
 
 // The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c); false, not now

@@ -475,7 +475,7 @@ decodes APRS from its own receiver).
 **Keys.** Besides PTT, a hand mic sends four key codes: two step the channel knob one detent each way (added to the
 board's encoder count), two press and release Monitor (a key of its own, mapped to Monitor in the key map).
 
-**Session** (`bt_at_session.h`, pure, ticked from the key scan):
+**Session** (`cmd_at/bt_at_session.h`, pure, ticked from the key scan):
 
 | Step | What happens |
 |---|---|

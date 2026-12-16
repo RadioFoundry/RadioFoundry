@@ -267,18 +267,18 @@ source = ["drivers/bluetooth", "core/bt", "hal/hal_bt.h"]
 switch = "BT_AUDIO"
 hardware = "a Bluetooth module with a hands-free audio path the board can switch"
 spec = "docs/spec/bluetooth.md"
-source = ["drivers/bluetooth/bt_at_ctl.h", "drivers/bluetooth/bt_at_dev.c"]
+source = ["drivers/bluetooth/bt_cmdset.h", "drivers/bluetooth/bt_dev.c", "drivers/bluetooth/cmd_at/bt_at_ctl.h"]
 
 [feature.bt_hostlink]
 switch = "BT_HOSTLINK"
 hardware = "a Bluetooth module with a serial data link"
 spec = "docs/spec/bluetooth.md"
-source = ["drivers/bluetooth/bt_at_stream.h", "drivers/bluetooth/bt_at_dev.c", "core/hostlink/hostlink.c"]
+source = ["drivers/bluetooth/bt_stream.h", "drivers/bluetooth/bt_dev.c", "core/hostlink/hostlink.c"]
 
 [feature.bt01]
 switch = "BT01"
 spec = "docs/spec/bluetooth.md"
-source = ["drivers/accessory/bt01.h", "drivers/bluetooth/bt_at_dev.c"]
+source = ["drivers/accessory/bt01.h", "drivers/bluetooth/bt_spkmic_bt01.c"]
 
 [feature.gps]
 switch = "GPS"

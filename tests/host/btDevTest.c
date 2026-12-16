@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The Bluetooth device layer (drivers/bluetooth/bt_dev.c) over a command set and a fake transport, run as the board's
+// key scan runs it, with the AT+ command set: the speaker mic's hello answered in its tunnel, the host stream's chunk and
+// its trailer
+#include <stdio.h>
+#include <string.h>
+#include "bluetooth/bt_dev.h"
+#include "bluetooth/cmd_at/bt_cmd_at.h"
+#include "hal_time.h"
+
+#define NAME	"btDevTest"
+
+static int failures;
+
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+
+static uint32_t now;
+static uint8_t out[4096];
+static size_t out_n;
+static unsigned sends;
+
+uint32_t hal_millis(void)
+{
+	return now;
+}
+
+void hal_delay_ms(uint32_t ms)
+{
+	now += ms;
+}
+
+static bool fake_send(const bt_part_t *parts, uint8_t count)
+{
+	CHECK(count >= 1u && count <= BT_PARTS_MAX);
+	for (uint8_t k = 0; k < count; k++) {
+		CHECK(parts[k].n != 0u);
+		if (out_n + parts[k].n <= sizeof(out)) {
+			memcpy(out + out_n, parts[k].p, parts[k].n);
+			out_n += parts[k].n;
+		}
+	}
+	sends++;
+	return true;
+}
+
+static bool fake_supply(bool on)
+{
+	(void)on;
+	return true;
+}
+
+const bt_port_t bt_port = {
+	.cmdset = &bt_cmdset_at,
+	.send = fake_send,
+	.supply = fake_supply,
+};
+
+static void feed_n(const uint8_t *p, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		bt_dev_byte(p[i]);
+	}
+}
+
+static void feed(const char *s)
+{
+	feed_n((const uint8_t *)s, strlen(s));
+}
+
+// 10 ms key scans
+static void run(uint32_t ms)
+{
+	for (uint32_t end = now + ms; now < end; now += 10u) {
+		(void)bt_dev_poll(now);
+	}
+}
+
+static void clear(void)
+{
+	out_n = 0;
+	sends = 0;
+}
+
+// Where s (n bytes) sits in what was sent, -1 nowhere
+static long sent_at(const void *s, size_t n)
+{
+	for (size_t i = 0; n <= out_n && i + n <= out_n; i++) {
+		if (memcmp(out + i, s, n) == 0) {
+			return (long)i;
+		}
+	}
+	return -1;
+}
+
+static long sent_text(const char *s)
+{
+	return sent_at(s, strlen(s));
+}
+
+static uint8_t hal_state(void)
+{
+	hal_bt_status_t st;
+	bt_dev_hal.status(&st);
+	return st.state;
+}
+
+static void host_link_on(void)
+{
+	hal_bt_config_t c;
+	memset(&c, 0, sizeof(c));
+	c.on = true;
+	c.host_link = true;
+	c.mic_gain = HAL_BT_GAIN_DEFAULT;
+	c.spk_gain = HAL_BT_GAIN_DEFAULT;
+	bt_dev_hal.config(&c);
+}
+
+// On: the module answered and its set-up ran out
+static void at_on(void)
+{
+	now = 0;
+	bt_dev_init();
+	host_link_on();
+	feed("+READY\r\n");
+	for (unsigned i = 0; i < 400u && hal_state() != HAL_BT_ON; i++) {
+		run(50);
+		feed("OK\r\n");
+	}
+	CHECK(hal_state() == HAL_BT_ON);
+	CHECK(bt_dev_hal.lacks() == 0u);
+}
+
+// The hello in the speaker mic's tunnel: the answer in tunnel 01, as one send
+static void test_at_hello(void)
+{
+	at_on();
+	run(1000);
+	clear();
+	feed("+ADATA:01,7\r\n+BT MIC");
+	run(20);
+	CHECK(sent_text("AT+ADATA=01,009\r\n+RADIO OK") == 0 && sends == 1);
+}
+
+// The host stream: the chunk in the tunnel the last payload came in, CR LF after, the next after the module's answer
+static void test_at_stream(void)
+{
+	at_on();
+	feed("+CONN=0123456789AB,SPP\r\n");
+	CHECK(bt_dev_hal.allow((const uint8_t *)"\x01\x23\x45\x67\x89\xAB", HAL_BT_USE_ALL));
+	feed("+ADATA:00,2\r\nhi");
+	uint8_t got[4];
+	CHECK(bt_dev_hal.stream->read(got, sizeof(got)) == 2u && memcmp(got, "hi", 2) == 0);
+	run(1000);
+	clear();
+	CHECK(bt_dev_hal.stream->write((const uint8_t *)"abc", 3) == 3u);
+	run(20);
+	CHECK(sent_text("AT+ADATA=00,003\r\nabc\r\n") == 0 && sends == 1);
+	feed("OK\r\n");	// the module's answer frees the chunk (a writer waits for that: one thread here)
+	run(10);
+	CHECK(bt_dev_hal.stream->write((const uint8_t *)"d", 1) == 1u);
+	run(20);
+	CHECK(sent_text("AT+ADATA=00,001\r\nd\r\n") > 0 && sends == 2);
+	// ERR to a send: the rest of the write is dropped, counted refused
+	feed("ERR\r\n");
+	run(10);
+	bt_diag_t d;
+	bt_dev_diag(&d);
+	CHECK(d.chunks == 2u && d.refused == 1u);
+}
+
+int main(void)
+{
+	test_at_hello();
+	test_at_stream();
+	if (failures != 0) {
+		printf("# " NAME " FAILED: %d\n", failures);
+		return 1;
+	}
+	printf("# " NAME " PASSED\n");
+	return 0;
+}

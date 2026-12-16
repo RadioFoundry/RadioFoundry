@@ -54,6 +54,14 @@ typedef struct {
 	char name[HAL_BT_NAME_MAX + 1];
 } hal_bt_peer_t;
 
+// What a module can do beyond linking a device, its PTT and its audio (hal_bt_t.lacks lists those it can't): the core
+// and the menu leave the rest out (docs/spec/bluetooth.md 7)
+#define HAL_BT_CAP_LE		0x01u	// a Low Energy PTT button (Pair a PTT button)
+#define HAL_BT_CAP_NAME		0x02u	// the radio's Bluetooth name set
+#define HAL_BT_CAP_PIN		0x04u	// the pairing PIN set
+#define HAL_BT_CAP_LEVELS	0x08u	// the hands-free microphone and speaker levels
+#define HAL_BT_CAP_DATA		0x10u	// a serial data link: the host link (CONFIG_BT_HOSTLINK)
+
 // Which list hal_bt_t.peers reads
 enum { HAL_BT_FOUND, HAL_BT_LINKED };
 
@@ -82,6 +90,7 @@ typedef struct {
 	bool local_speaker;		// the radio's speaker plays too while a headset is linked
 	bool host_link;			// the host link may run over a serial data link (CONFIG_BT_HOSTLINK)
 	uint8_t mic_gain, spk_gain;	// 0..HAL_BT_GAIN_LEVELS - 1
+	bool has_paired;		// the paired list holds a device: a module that reconnects at start-up tries
 } hal_bt_config_t;
 
 // What a speaker microphone with a screen shows (hal_bt_t.mic_view; CONFIG_BT01): the channel in use and the call
@@ -138,6 +147,9 @@ typedef struct {
 	// A serial bridge only: devices link to it by themselves, and it can't scan, pair, be renamed or take a PIN
 	// (those calls answer false; the Bluetooth page dims their rows)
 	bool serial_only;
+	// What the module can't do (HAL_BT_CAP_*), 0 everything: those calls answer false and the menu dims their rows.
+	// NULL lacks nothing (a function: one driver serves modules that differ)
+	uint8_t (*lacks)(void);
 	// What a linked speaker microphone shows (CONFIG_BT01; NULL none): the core's view, copied at once
 	void (*mic_view)(const hal_bt_mic_view_t *v);
 	// Takes the last setting the microphone changed into value: HAL_BT_MIC_SET_*, NONE for none since the last call

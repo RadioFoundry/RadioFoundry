@@ -91,6 +91,11 @@ bool bt_serial_only(void)
 	return board.bt != NULL && board.bt->serial_only;
 }
 
+bool bt_lacks(uint8_t cap)
+{
+	return board.bt != NULL && board.bt->lacks != NULL && (board.bt->lacks() & cap) != 0u;
+}
+
 void bt_status(hal_bt_status_t *st)
 {
 	if (board.bt == NULL) {
@@ -408,6 +413,7 @@ void bt_apply(void)
 		return;
 	}
 	uint8_t f = SETTINGS_FIELD(bt_flags);
+	hal_bt_peer_t p;
 	hal_bt_config_t c = {
 		.on = SETTINGS_FIELD(bt_off) == 0,
 		.ptt_toggle = (f & BT_FLAG_PTT_TOGGLE) != 0,
@@ -415,6 +421,7 @@ void bt_apply(void)
 		.host_link = CONFIG_BT_HOSTLINK && host_link,
 		.mic_gain = bt_flag_level(f, BT_FLAG_MIC_SHIFT),
 		.spk_gain = bt_flag_level(f, BT_FLAG_SPK_SHIFT),
+		.has_paired = bt_paired(&p, 0, 1) != 0,
 	};
 	board.bt->config(&c);
 }

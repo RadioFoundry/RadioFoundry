@@ -151,6 +151,8 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | Radio speaker too | The radio's speaker plays as well while a headset is connected |
 | Computer link | A paired phone or computer gets the same link as the USB cable. Off after every restart, on firmware built with the option |
 
+Rows for something the radio's Bluetooth module can't do are dimmed and show **Not on this radio**.
+
 A device you search for or connect gets the usual choices for its kind: a headset gets audio and PTT, a phone gets PTT
 only. A device that connects without a search first shows **Bluetooth Pairing**: choose **Pair** to keep the device, or
 **Don't pair** (or Back) to turn the device away. Until you answer, the device can't key the radio or use its audio.

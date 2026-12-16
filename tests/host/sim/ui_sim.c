@@ -2490,6 +2490,7 @@ static void sim_bt_drop(hal_bt_peer_t *list, uint8_t *n, int i)
 
 bool bt_present(void) { return sim_bt.present; }
 bool bt_serial_only(void) { return sim_bt.serial_only; }
+bool bt_lacks(uint8_t cap) { (void)cap; return false; }
 void bt_status(hal_bt_status_t *st)
 {
 	memset(st, 0, sizeof *st);

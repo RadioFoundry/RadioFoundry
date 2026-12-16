@@ -1,30 +1,30 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The BT01 speaker microphone (drivers/accessory/bt01.h) as the module's speaker microphone (bt_at_mic.h)
+// The BT01 speaker microphone (drivers/accessory/bt01.h) as the module's speaker microphone (bt_spkmic.h)
 #include "config.h"
 #if CONFIG_BT && CONFIG_BT01
 #include <string.h>
-#include "bt_at_mic.h"
+#include "bt_spkmic.h"
 #include "accessory/bt01.h"
 #include "hal_time.h"
 
-_Static_assert(BT01_OUT <= BT_AT_MIC_OUT, "the BT01's longest payload fits the caller's buffer");
+_Static_assert(BT01_OUT <= BT_SPKMIC_OUT, "the BT01's longest payload fits the caller's buffer");
 
 static bt01_t mic;			// the microphone's session
 static hal_bt_mic_view_t view;		// what it shows, the core's copy
 static bt01_zone_t zone = { .index = BT01_NO_ZONE };	// another zone for its zone list, the core's answer
 
-void bt_at_mic_init(void)
+void bt_spkmic_init(void)
 {
 	bt01_init(&mic);
 }
 
-void bt_at_mic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
+void bt_spkmic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
 {
 	bt01_payload(&mic, p, kept, len);
 }
 
-bool bt_at_mic_tick(bool on, uint32_t now)
+bool bt_spkmic_tick(bool on, uint32_t now)
 {
 	if (!on && mic.linked) {
 		bt01_down(&mic);	// no module to tell
@@ -33,20 +33,21 @@ bool bt_at_mic_tick(bool on, uint32_t now)
 	return mic.ptt;
 }
 
-uint16_t bt_at_mic_next(bool send_wait, const char *module_ver, uint32_t now, uint8_t *out)
+// noinline: its locals, the header and the send are never on the key scan's stack together (bt_dev.c mic_send)
+__attribute__((noinline)) uint16_t bt_spkmic_next(bool send_wait, const char *module_ver, uint32_t now, uint8_t *out)
 {
-	if (send_wait && (uint16_t)((uint16_t)now - mic.sent_ms) < BT_AT_MIC_WAIT_MS) {
+	if (send_wait && (uint16_t)((uint16_t)now - mic.sent_ms) < BT_SPKMIC_WAIT_MS) {
 		return 0;	// the module answers each send (OK, ERR when busy); one at a time
 	}
 	return bt01_next(&mic, &view, module_ver, &zone, now, out);
 }
 
-uint8_t bt_at_mic_key(void)
+uint8_t bt_spkmic_key(void)
 {
 	return mic.key;
 }
 
-void bt_at_mic_view(const hal_bt_mic_view_t *v)
+void bt_spkmic_view(const hal_bt_mic_view_t *v)
 {
 	if (memcmp(&view, v, sizeof(*v)) != 0) {
 		if (view.zones != v->zones || view.zone != v->zone) {
@@ -58,7 +59,7 @@ void bt_at_mic_view(const hal_bt_mic_view_t *v)
 	}
 }
 
-uint8_t bt_at_mic_setting(uint8_t *value)
+uint8_t bt_spkmic_setting(uint8_t *value)
 {
 	uint8_t what = HAL_BT_MIC_SET_NONE;
 	if (mic.acts != 0u) {
@@ -76,7 +77,7 @@ uint8_t bt_at_mic_setting(uint8_t *value)
 	return what;
 }
 
-void bt_at_mic_zone(uint8_t index, const char *name, uint8_t size)
+void bt_spkmic_zone(uint8_t index, const char *name, uint8_t size)
 {
 	memset(zone.name, 0, sizeof(zone.name));
 	if (name != NULL) {

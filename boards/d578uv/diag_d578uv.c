@@ -323,8 +323,8 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		// the board's APRS frames (FCS good / bad) and the supply restarts the probe made
 		put(&o, "bt ");
 #if CONFIG_BT
-		bt_at_dev_diag_t bt;
-		bt_at_dev_diag(&bt);
+		bt_diag_t bt;
+		bt_dev_diag(&bt);
 		put(&o, bt.state);
 		put(&o, " ");
 		put(&o, bt.module[0] != '\0' ? bt.module : "-");
