@@ -379,7 +379,14 @@ On a radio that runs P25 trunking, a channel can belong to a P25 trunked system.
 on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A new system is listen only. The channel's settings show "P25T" as the mode.
 
 Control-channel acquisition accepts both ordinary status broadcasts and explicit multi-block network/site status.
-The configured system identity still has to match; receive-only operation never registers with the system.
+The configured system identity still has to match. Receive-only operation never registers with the system.
+
+Switching talkgroups on the same system with the same unit ID and transmit permissions keeps your registration.
+The new affiliation replaces the previous one. With Follow all enabled you can still hear other groups.
+When you select another system, a conventional channel or the VFO, the radio first tries to deregister on the
+old control channel. The radio also tries to deregister when you switch it off or automatic power-off starts.
+If the site does not answer, switching channels or powering down can take about 3.5 seconds. Removing the
+battery cuts power immediately and skips deregistration.
 
 | Home says | What the radio is doing |
 |---|---|
@@ -388,7 +395,9 @@ The configured system identity still has to match; receive-only operation never 
 | Following TG 201 | On the voice channel of a call. It goes back to the control channel when the call ends |
 | Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
-| Registering | Transmit is on: registering with the system and joining the talkgroup |
+| Registering | The radio is registering with the system. |
+| Affiliating | The radio is joining the selected talkgroup. |
+| Leaving system | The radio is waiting for the old system to confirm deregistration. |
 | TG 201 | Registered. PTT asks the system for a voice channel |
 | Wait, Queued | PTT is held and the request is with the system. Talk when home shows the transmission |
 | Denied, Reg. denied | The system refused the request or the registration |

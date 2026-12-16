@@ -1081,6 +1081,14 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	end_reception(sm, now_ms);
 	outputs(sm);		// the speaker closes before the receiver leaves the channel
+#if CONFIG_P25_TRUNK
+	if (sm->p25_keep) {
+		sm->p25_keep = false;
+		radio_p25_poll(&sm->view.p25);
+		changed(sm);
+		return;
+	}
+#endif
 #if CONFIG_APRS_RX
 	// Off the APRS frequency (or out of FM): APRS lets go of the FM receive audio before the board changes mode. A
 	// P25, NXDN or YSF engine can't start while it holds it (HR_C7000: air_take), and nothing retries the start until
@@ -1429,8 +1437,39 @@ static void vfo_set_hz(radio_sm_t *sm, uint32_t hz)
 	}
 }
 
+#if CONFIG_P25_TRUNK
+// Defer the user's selection, leaving the old channel and its transmit checks in force.
+static bool p25_switch(radio_sm_t *sm, const channel_t *ch, uint16_t number, uint8_t type, uint16_t index,
+		       uint32_t now)
+{
+	const channel_t *old = &sm->view.ch;
+
+	if (sm->p25_pending || !radio_p25_trunked() || sm->p25_req || sm->p25_talk)
+		return false;
+	if (ch && ch->mode == RADIO_MODE_P25 && ch->kind == CODEPLUG_KIND_P25_TRUNK &&
+	    ch->system == old->system && ch->dmr_id == old->dmr_id && ch->rx_only == old->rx_only &&
+	    radio_p25_reselect(ch, number)) {
+		sm->p25_keep = true;
+		return false;
+	}
+	if (sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL || board_hwopt_pending() ||
+	    !radio_p25_depart())
+		return false;
+	sm->p25_pending = true;
+	sm->p25_next_type = type;
+	sm->p25_next_index = index;
+	if (!sm->p25_power_off)	// shutdown already started the timer at PTT release
+		sm->p25_depart_ms = now;
+	return true;
+}
+#endif
+
 static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_P25_TRUNK
+	if (p25_switch(sm, NULL, 0, RREQ_VFO, 0, now_ms))
+		return;
+#endif
 	if (!sm->vfo_seeded) {
 		bool keep = !sm->view.vfo && board_in_band(sm->view.ch.rx_hz, false);
 		uint32_t hz = keep ? sm->view.ch.rx_hz : vfo_default_hz();
@@ -1627,6 +1666,10 @@ static void channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
 		}
 		start = pos + dir;
 	}
+#if CONFIG_P25_TRUNK
+	if (p25_switch(sm, &ch, sm->zone.channels[pos], RREQ_ZONE_POS, pos, now_ms))
+		return;
+#endif
 	set_channel(sm, pos, &ch);
 	tune(sm, now_ms);
 }
@@ -3629,7 +3672,11 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 	zone_share_tick(now_ms);
 #endif
 	data_save_settings(now_ms);
-	if (sm->power_off_req && sm->power_off_busy) {
+	if (sm->power_off_req && sm->power_off_busy
+#if CONFIG_P25_TRUNK
+	    && !sm->p25_power_off
+#endif
+	) {
 		sm->power_off_busy = dmrDataServicePowerOff();	// ARS deregistration, until it has gone out
 	}
 #if CONFIG_DMR_IP_GATEWAY
@@ -7123,6 +7170,7 @@ static void air_stop(radio_sm_t *sm)
 	}
 	sm->air_tx = false;
 #if CONFIG_P25_TRUNK
+	sm->p25_pending = false;
 	sm->p25_req = sm->p25_talk = false;
 #endif
 #if CONFIG_P25
@@ -9314,6 +9362,10 @@ static void ch_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 			vfo_step(sm, dir, now_ms);
 		} else {
 			channel_step(sm, dir, now_ms);
+#if CONFIG_P25_TRUNK
+			if (sm->p25_pending)
+				break;
+#endif
 		}
 	}
 }
@@ -9338,6 +9390,10 @@ static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 	}
 	uint16_t pos = (uint16_t)req->arg;
 	if (channel_read(sm->zone.channels[pos], &ch)) {
+#if CONFIG_P25_TRUNK
+		if (p25_switch(sm, &ch, sm->zone.channels[pos], RREQ_ZONE_POS, pos, now_ms))
+			return;
+#endif
 		set_channel(sm, pos, &ch);
 		tune(sm, now_ms);
 	}
@@ -9352,6 +9408,10 @@ static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 		return;
 	}
 	if (read_zone((uint16_t)req->arg, &z) && find_channel(&z, 0, 1, &pos, &ch)) {
+#if CONFIG_P25_TRUNK
+		if (p25_switch(sm, &ch, z.channels[pos], RREQ_ZONE, (uint16_t)req->arg, now_ms))
+			return;
+#endif
 		set_zone(sm, (uint16_t)req->arg, &z);
 		set_channel(sm, pos, &ch);
 		sm->have_channels = true;
@@ -9780,14 +9840,41 @@ static void hs_power_request(radio_sm_t *sm, const radio_req_t *req)
 }
 #endif
 
+#if CONFIG_P25_TRUNK
+static void p25_power_off_tick(radio_sm_t *sm, uint32_t now, bool expired)
+{
+	// Finish the released PTT first. A departure already in progress takes
+	// care of deregistration, but its queued retune is no longer wanted.
+	if (!expired) {
+		if (sm->air_tx)
+			return;
+		if (sm->p25_pending) {
+			if (radio_p25_departing())
+				return;
+		} else if (p25_switch(sm, NULL, 0, RREQ_POWER_OFF, 0, now)) {
+			return;
+		}
+	}
+	air_stop(sm);
+	sm->power_off_busy = false;
+	changed(sm);
+}
+#endif
+
 static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	if (req->arg != 0) {
-		// Still running after all (auto power off with the knob on): back to normal, registration kept
+		// Still running after all (auto power off with the knob on): back to normal
 		sm->power_off_req = false;
 		sm->power_off_busy = false;
 #if CONFIG_DMR_DATA_CORE
 		dmrDataServicePowerOffCanceled();
+#endif
+#if CONFIG_P25_TRUNK
+		if (sm->p25_power_off) {
+			sm->p25_power_off = false;
+			tune(sm, now_ms);	// the site may have removed us even if its answer was lost
+		}
 #endif
 		return;
 	}
@@ -9803,6 +9890,14 @@ static void power_off_request(radio_sm_t *sm, const radio_req_t *req, uint32_t n
 	(void)now_ms;
 #endif
 	sm->power_off_req = true;
+#if CONFIG_P25_TRUNK
+	if (radio_p25_trunked()) {
+		sm->p25_power_off = sm->power_off_busy = true;
+		if (!sm->p25_pending)
+			sm->p25_depart_ms = now_ms;
+		return;
+	}
+#endif
 	sm->power_off_busy = CONFIG_DMR_DATA_CORE;	// data_tick clears it once the deregistration is out
 }
 
@@ -9972,6 +10067,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
+#if CONFIG_P25_TRUNK
+	if ((sm->p25_pending || sm->p25_power_off) && ((flags & RQ_RETUNES) || (req->type == RREQ_PTT && req->arg)))
+		return;
+#endif
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
@@ -10980,6 +11079,22 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_AIR
 	if (air_running()) {
 		air_tick(sm, now_ms);
+#if CONFIG_P25_TRUNK
+		bool expired = (uint32_t)(now_ms - sm->p25_depart_ms) >= 3500u;
+		if (sm->p25_power_off) {
+			p25_power_off_tick(sm, now_ms, expired);
+		} else if (sm->p25_pending && !sm->air_tx && (!radio_p25_departing() || expired)) {
+			radio_req_t next = { .type = sm->p25_next_type, .arg = sm->p25_next_index };
+
+			if (next.type == RREQ_ZONE)
+				zone_request(sm, &next, false, now_ms);
+			else if (next.type == RREQ_ZONE_POS)
+				zone_pos_request(sm, &next, false, now_ms);
+			else
+				enter_vfo(sm, now_ms);
+			sm->p25_pending = false;
+		}
+#endif
 	}
 #if CONFIG_YSF
 	// Not running: what Home says PTT sends follows the settings and the position all the same

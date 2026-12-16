@@ -172,6 +172,9 @@ def msg_text(m):
         s += f" affiliation response: unit {m['dst']} TG {m['tg']} {RV[m['gav']]}{' (global)' if m['global'] else ''}"
     elif k in ("deny", "queued"):
         s += f" {'deny' if k == 'deny' else 'queued'} response: unit {m['dst']} to 0x{m['svc']:02X}, reason 0x{m['reason']:02X}"
+    elif k in ("u_de_reg_req", "dereg_ack"):
+        event = "request" if k == "u_de_reg_req" else "acknowledgment"
+        s += f" deregistration {event}: unit {m['src']} WACN {m['wacn']:05X} system {m['sysid']:03X}"
     elif k == "u_reg_req":
         s += f" registration request: unit {m['src']} WACN {m['wacn']:05X} system {m['sysid']:03X}"
     elif k == "grp_aff_req":

@@ -232,6 +232,12 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 		m->u.svc.supp = arg(blk, 32, 24);
 		m->u.svc.prio = (uint8_t)arg(blk, 56, 8);
 		return true;
+	case P25_OP_U_DE_REG_ACK:
+		m->kind = P25_TSBK_DEREG_ACK;
+		m->u.dereg.wacn = arg(blk, 8, 20);
+		m->u.dereg.sysid = (uint16_t)arg(blk, 28, 12);
+		m->u.dereg.id = arg(blk, 40, 24);
+		return true;
 	case P25_OP_U_REG_RSP:
 		m->kind = P25_TSBK_REG_RSP;
 		m->u.reg.rv = (uint8_t)arg(blk, 2, 2);
@@ -246,6 +252,14 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 		m->u.aff.ann = (uint16_t)arg(blk, 8, 16);
 		m->u.aff.tg = (uint16_t)arg(blk, 24, 16);
 		m->u.aff.dst = arg(blk, 40, 24);
+		return true;
+	case P25_OP_ACK_RSP_FNE:
+		m->kind = P25_TSBK_ACK;
+		m->u.rsp.aiv = arg(blk, 0, 1) != 0;
+		m->u.rsp.ex = arg(blk, 1, 1) != 0;
+		m->u.rsp.svc = (uint8_t)arg(blk, 2, 6);
+		m->u.rsp.info = arg(blk, 8, 32);
+		m->u.rsp.dst = arg(blk, 40, 24);
 		return true;
 	case P25_OP_DENY_RSP:
 	case P25_OP_QUE_RSP:
@@ -347,6 +361,12 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 32, 24, m->u.svc.supp);
 		arg_put(blk, 56, 8, m->u.svc.prio);
 		break;
+	case P25_TSBK_DEREG_ACK:
+		op = P25_OP_U_DE_REG_ACK;
+		arg_put(blk, 8, 20, m->u.dereg.wacn);
+		arg_put(blk, 28, 12, m->u.dereg.sysid);
+		arg_put(blk, 40, 24, m->u.dereg.id);
+		break;
 	case P25_TSBK_REG_RSP:
 		op = P25_OP_U_REG_RSP;
 		arg_put(blk, 2, 2, m->u.reg.rv);
@@ -361,6 +381,14 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 8, 16, m->u.aff.ann);
 		arg_put(blk, 24, 16, m->u.aff.tg);
 		arg_put(blk, 40, 24, m->u.aff.dst);
+		break;
+	case P25_TSBK_ACK:
+		op = P25_OP_ACK_RSP_FNE;
+		arg_put(blk, 0, 1, m->u.rsp.aiv);
+		arg_put(blk, 1, 1, m->u.rsp.ex);
+		arg_put(blk, 2, 6, m->u.rsp.svc);
+		arg_put(blk, 8, 32, m->u.rsp.info);
+		arg_put(blk, 40, 24, m->u.rsp.dst);
 		break;
 	case P25_TSBK_DENY:
 	case P25_TSBK_QUEUED:
@@ -397,6 +425,7 @@ void p25_isp_make(const p25_isp_t *m, uint8_t blk[P25_TSBK_BYTES])
 		arg_put(blk, 24, 16, m->tg);
 		arg_put(blk, 40, 24, m->src);
 		break;
+	case P25_ISP_U_DE_REG_REQ:
 	case P25_ISP_U_REG_REQ:
 		arg_put(blk, 8, 20, m->wacn);
 		arg_put(blk, 28, 12, m->sysid);
@@ -426,6 +455,7 @@ bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m)
 		m->tg = (uint16_t)arg(blk, 24, 16);
 		m->src = arg(blk, 40, 24);
 		break;
+	case P25_ISP_U_DE_REG_REQ:
 	case P25_ISP_U_REG_REQ:
 		m->wacn = arg(blk, 8, 20);
 		m->sysid = (uint16_t)arg(blk, 28, 12);
@@ -440,7 +470,8 @@ bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m)
 
 uint16_t p25_isp_unit(uint8_t *unit, uint16_t nac, const uint8_t blk[P25_TSBK_BYTES])
 {
-	uint16_t n = p25_blocks_syms(1);
+	// AABB-A 5, AABD-B 4.1.2.1: the rest of the slot is guard time for a standalone ISP.
+	uint16_t n = p25_block_end_sym(0);
 
 	p25_unit_begin(unit, n, nac, P25_DUID_TSDU, P25_SS_UNKNOWN);
 	p25_block_put(unit, 0, blk);

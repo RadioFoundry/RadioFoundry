@@ -654,7 +654,7 @@ static void frame_hook(const air_frame_t *f, void *ctx)
 }
 
 static const char *const KIND[] = { "other", "mfr", "grant", "iden", "net", "rfss", "adj", "sccb", "sys_srv", "reg_rsp",
-				     "aff_rsp", "deny", "queued" };
+				     "aff_rsp", "deny", "queued", "ack", "dereg_ack" };
 
 static void tsbk_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 {
@@ -694,6 +694,9 @@ static void tsbk_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 	case P25_TSBK_SCCB:
 		fprintf(f, ",\"rfss\":%u,\"site\":%u,\"ch\":[%u,%u]", m.u.sccb.rfss, m.u.sccb.site, m.u.sccb.ch[0],
 			m.u.sccb.ch[1]);
+		break;
+	case P25_TSBK_DEREG_ACK:
+		fprintf(f, ",\"wacn\":%u,\"sysid\":%u,\"src\":%u", m.u.dereg.wacn, m.u.dereg.sysid, m.u.dereg.id);
 		break;
 	case P25_TSBK_REG_RSP:
 		fprintf(f, ",\"rv\":%u,\"sysid\":%u,\"id\":%u,\"addr\":%u", m.u.reg.rv, m.u.reg.sysid, m.u.reg.id,
@@ -736,6 +739,9 @@ static void isp_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
 		break;
 	case P25_ISP_GRP_AFF_REQ:
 		fprintf(f, ",\"kind\":\"grp_aff_req\",\"sysid\":%u,\"tg\":%u,\"src\":%u", m.sysid, m.tg, m.src);
+		break;
+	case P25_ISP_U_DE_REG_REQ:
+		fprintf(f, ",\"kind\":\"u_de_reg_req\",\"wacn\":%u,\"sysid\":%u,\"src\":%u", m.wacn, m.sysid, m.src);
 		break;
 	default:
 		fprintf(f, ",\"kind\":\"u_reg_req\",\"wacn\":%u,\"sysid\":%u,\"src\":%u", m.wacn, m.sysid, m.src);
