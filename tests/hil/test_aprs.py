@@ -328,7 +328,7 @@ def aprs_air(radio, pytestconfig, request):
         skip("state", "the radio is in hotspot mode")
     with contextlib.ExitStack() as stack:
         if start == "fm_vfo":
-            if "VFO_FM" not in radio.features():
+            if not {"VFO", "FM"} <= radio.features():
                 skip("not_built", "built without the FM VFO")
             stack.enter_context(radio.vfo_session())
             fm_hz = round(rig(pytestconfig, "fm-mhz") * 1e6)
@@ -430,7 +430,7 @@ def check_tones(f):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.parametrize("aprs_air", ["channel", "fm_vfo"], indirect=True)
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_aprs_on_air_position(radio, sdr_bench, aprs_air):
     """One position at 50 mW on the test frequency, decoded off air; deviation, twist, phase, TX delay printed."""
     f = send_and_capture(radio, sdr_bench, aprs_air, radio.link.aprs_send_now)
@@ -558,7 +558,7 @@ def _link_answers(radio, aprs_air, send):
 @pytest.mark.feature("dmr_lrrp")
 @pytest.mark.feature("aprs", optional=True)
 @pytest.mark.feature("aprs_dmr")
-@pytest.mark.needs_switch("APRS_DMR", "DMR_LRRP")
+@pytest.mark.needs_switch("APRS", "DMR", "DMR_LRRP")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
@@ -567,8 +567,8 @@ def test_aprs_dmr_position(radio, sdr_bench, pytestconfig, form):
     """The position as an LRRP report or a UDT location over DMR at the lowest power, decoded from the bench modem."""
     _need_aprs(radio)
     feats = radio.features()
-    if "APRS_DMR" not in feats:
-        skip("not_built", "built without CONFIG_APRS_DMR (APRS over DMR)")
+    if not {"APRS", "DMR"} <= feats:
+        skip("not_built", "built without APRS over DMR (CONFIG_APRS and CONFIG_DMR)")
     if form == "lrrp" and "DMR_LRRP" not in feats:
         skip("not_built", "built without CONFIG_DMR_LRRP")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
@@ -638,7 +638,7 @@ def _rx_on_air(radio, sdr_bench, pytestconfig, mute=False):
     """The bench's frame on --fm-mhz, decoded in the FM VFO there (test_aprs_rx_on_air); mute: with Mute APRS audio
     on, as the APRS frequency's speaker is silent"""
     _need_aprs(radio)
-    if "APRS_RX" not in radio.features() or "VFO_FM" not in radio.features():
+    if "APRS_RX" not in radio.features() or not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without APRS receive or the FM VFO")
     call = rig(pytestconfig, "callsign", "an amateur transmission: needs a licensed operator's callsign,")
     mhz = rig(pytestconfig, "fm-mhz")
@@ -682,7 +682,7 @@ def _rx_on_air(radio, sdr_bench, pytestconfig, mute=False):
 @pytest.mark.feature("aprs_rx")
 @pytest.mark.rf
 @pytest.mark.bench_service
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_aprs_rx_on_air(radio, sdr_bench, pytestconfig):
     """One AX.25 UI frame (a position, from --callsign-7 or -11, not the radio's own call) in Bell 202 AFSK from the bench board's FM transmitter on
     --fm-mhz: the radio, in the FM VFO there with APRS receive on that frequency, decodes it (aprs.rx_frames) with no
@@ -693,7 +693,7 @@ def test_aprs_rx_on_air(radio, sdr_bench, pytestconfig):
 @pytest.mark.feature("aprs_mute")
 @pytest.mark.rf
 @pytest.mark.bench_service
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_aprs_rx_muted_on_air(radio, sdr_bench, pytestconfig):
     """test_aprs_rx_on_air with Mute APRS audio on: the speaker is silent on the APRS frequency, and the frame is still
     decoded (aprs.rx_frames). A board whose decoder reads the FM audio behind the speaker path needs the board's
@@ -704,13 +704,13 @@ def test_aprs_rx_muted_on_air(radio, sdr_bench, pytestconfig):
 @pytest.mark.feature("aprs_rx")
 @pytest.mark.rf
 @pytest.mark.bench_service
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_aprs_rx_third_party_message(radio, sdr_bench, pytestconfig):
     """A message to the radio wrapped as an iGate puts APRS-IS traffic on RF ("}SRC>DST,TCPIP,IGATE*:info", sent by
     --callsign-7 or -11 as the iGate, from --callsign-12 inside), from the bench board's FM transmitter on --fm-mhz:
     the radio keeps it as from the inner sender (aprs.msg_from, msg_text). No message number, so no ack: the radio doesn't transmit."""
     _need_aprs(radio)
-    if "APRS_RX" not in radio.features() or "VFO_FM" not in radio.features():
+    if "APRS_RX" not in radio.features() or not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without APRS receive or the FM VFO")
     call = rig(pytestconfig, "callsign", "an amateur transmission: needs a licensed operator's callsign,")
     mhz = rig(pytestconfig, "fm-mhz")
@@ -844,7 +844,7 @@ def test_aprs_igate_on_air(radio, sdr_bench, pytestconfig, to):
     from test_tcp_services import _get
     _need_aprs(radio)
     feats = radio.features()
-    for f in ("APRS_RX", "APRS_IGATE", "VFO_FM", "NET_APRSIS" if to == "aprsis" else "NET_KISS"):
+    for f in ("APRS_RX", "APRS_IGATE", "VFO", "FM", "NET_APRSIS" if to == "aprsis" else "NET_KISS"):
         if f not in feats:
             skip("not_built", f"built without CONFIG_{f}")
     if not pytestconfig.getoption("--allow-usb-switch"):

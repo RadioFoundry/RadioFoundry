@@ -477,6 +477,7 @@ static void rf_detect(void)
 	uint8_t i = fd6818_detect(&fd, &fd_bus.bus, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
 	rf_b = i == 1;
 	rf_unlocked = i == 2;
+	bands_rf_section(rf_b);
 	fd6818_set_state(&fd, FD6818_STATE_IDLE);
 	if (rf_b) {
 		fd6818_write(&fd, FD_REG_7D, FD_7D_B);
@@ -894,15 +895,19 @@ static void status(radio_status_t *st)
 {
 	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
 	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
+	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
-	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
+	st->noise = fd6818_noise_dev(&fd, r65, r0c);	// placed on the core's squelch levels by band (fd6818.h)
 #if CONFIG_AM_RX
 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif
 	st->carrier = false;
-	st->tone_ok = mode != RADIO_MODE_FM || fd6818_rx_tone_ok(&fd, fd_tone(rx_tone.type));
+	st->tone_ok = mode != RADIO_MODE_FM || fd6818_tone_found(r0c, fd_tone(rx_tone.type));	// the 0x0C read above
+#if CONFIG_SYNTH_LOCK
+	st->unlocked = fd.state == FD6818_STATE_RX && (r0c & FD6818_CSS_PLL_LOCK) == 0u;	// idle or TX: says nothing
+#endif
 }
 
 // The speaker hears one of two sources (PTB15, checked on the radio): 1 = the FD6818's audio output directly (FM
@@ -1124,20 +1129,10 @@ static void rx_sleep(bool sleep)
 	}
 }
 
-// The debug link's CHIP_REG (board.chip_reg, hardware-dm32.md 8.1): chip 0 is the FD6818, page 0 only, registers
-// 0x00-0x7F (bit 7 of the address is the read flag). Straight on the bus: the driver's copies of the state and bandwidth
-// words don't follow a write, and its next set-up overwrites it. A frame is atomic (rfbus.h), so the radio task's
-// frames and this one don't mix
+// The debug link's CHIP_REG (board.chip_reg, hardware-dm32.md 8.1): chip 0 is the FD6818
 bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	if (chip != 0 || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu) || fd.bus == NULL) {
-		return false;	// fd.bus: not attached yet (radio init)
-	}
-	if (write) {
-		rfbus_write(fd.bus, reg, (uint16_t)*val);
-	}
-	*val = rfbus_read(fd.bus, reg);
-	return true;
+	return fd6818_chip_reg(&fd, chip, page, reg, val, write);
 }
 
 // Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured

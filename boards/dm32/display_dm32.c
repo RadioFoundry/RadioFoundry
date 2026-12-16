@@ -20,8 +20,8 @@
 
 #define PANEL_W			240u
 #define PANEL_H			320u
-#define SAFE_W			(PANEL_W - CONFIG_DISPLAY_INSET_LEFT - CONFIG_DISPLAY_INSET_RIGHT)
-#define SAFE_H			(PANEL_H - CONFIG_DISPLAY_INSET_TOP - CONFIG_DISPLAY_INSET_BOTTOM)
+#define SAFE_W			(PANEL_W - DISPLAY_INSET_LEFT - DISPLAY_INSET_RIGHT)
+#define SAFE_H			(PANEL_H - DISPLAY_INSET_TOP - DISPLAY_INSET_BOTTOM)
 #if GFX_FB_SAFE_AREA
 // config.mk sizes the frame buffer from the same insets; this catches the two drifting apart
 _Static_assert((SAFE_W + 1u) / 2u * SAFE_H <= GFX_FB_BYTES, "the safe area's frame buffer exceeds GFX_FB_BYTES");
@@ -99,8 +99,8 @@ static void flush(const void *fb, const uint16_t *palette, uint16_t y0, uint16_t
 		return;
 	}
 #if GFX_FB_SAFE_AREA
-	st7789_write_window_indexed(&panel, (const uint8_t *)fb, palette, CONFIG_DISPLAY_INSET_LEFT,
-				    CONFIG_DISPLAY_INSET_TOP, SAFE_W, y0, y1);
+	st7789_write_window_indexed(&panel, (const uint8_t *)fb, palette, DISPLAY_INSET_LEFT,
+				    DISPLAY_INSET_TOP, SAFE_W, y0, y1);
 #else
 	st7789_write_rows_indexed(&panel, (const uint8_t *)fb, palette, y0, y1);
 #endif
@@ -114,7 +114,7 @@ static void fill_insets(uint16_t color)
 	if (!ready) {
 		return;
 	}
-	const uint16_t l = CONFIG_DISPLAY_INSET_LEFT, t = CONFIG_DISPLAY_INSET_TOP;
+	const uint16_t l = DISPLAY_INSET_LEFT, t = DISPLAY_INSET_TOP;
 	st7789_fill(&panel, 0, 0, PANEL_W, t, color);
 	st7789_fill(&panel, 0, (uint16_t)(t + SAFE_H), PANEL_W, PANEL_H, color);
 	st7789_fill(&panel, 0, t, l, (uint16_t)(t + SAFE_H), color);
@@ -123,8 +123,8 @@ static void fill_insets(uint16_t color)
 #endif
 
 const hal_display_t dm32_display = {
-	.inset_top = CONFIG_DISPLAY_INSET_TOP, .inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
-	.inset_left = CONFIG_DISPLAY_INSET_LEFT, .inset_right = CONFIG_DISPLAY_INSET_RIGHT,
+	.inset_top = DISPLAY_INSET_TOP, .inset_bottom = DISPLAY_INSET_BOTTOM,
+	.inset_left = DISPLAY_INSET_LEFT, .inset_right = DISPLAY_INSET_RIGHT,
 	.width = PANEL_W,
 	.height = PANEL_H,
 	.bpp = 4,
