@@ -44,6 +44,18 @@ void rt4d_baseband_bridge_pump(void);
 // Diagnostic counters (K1 diagnostics).
 uint32_t rt4d_baseband_replies_count(void);
 uint32_t rt4d_baseband_tap_seen_count(void);
+// Diagnostic byte/frame counters (USART3 bytes, RX errors, 5F magic bytes, D1 06/D1 08 frames, bad tap frames).
+uint32_t rt4d_baseband_rx_bytes_count(void);
+uint32_t rt4d_baseband_rx_errors_count(void);
+uint32_t rt4d_baseband_tap_magic_count(void);
+uint32_t rt4d_baseband_d106_count(void);
+uint32_t rt4d_baseband_d108_count(void);
+uint32_t rt4d_baseband_tap_bad_count(void);
+// Bench raw sniffer: mirror every HF6853 byte to K1 while the normal parser runs.
+void rt4d_baseband_sniff(bool on);
+bool rt4d_baseband_sniff_active(void);
+uint32_t rt4d_baseband_sniff_bytes_count(void);
+bool rt4d_baseband_sniff_pump(void);
 
 // Write a whole frame and wait up to timeout_ms for a reply carrying the same command. False on timeout.
 bool rt4d_baseband_send(const uint8_t *frame, uint16_t len, uint16_t timeout_ms);

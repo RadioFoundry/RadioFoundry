@@ -14,7 +14,9 @@ cp build/rt4d/rfoundry_rt4d.bin build/rt4d/rfoundry_rt4d_diag.bin
 ```
 
 The resulting image is `build/rt4d/rfoundry_rt4d_diag.bin`, 245,284 bytes,
-SHA-256 `78e442f9e8979d7edd338d0cf34fb50fd991e87237673fb72d1a6e70c6f8cd7b`.
+SHA-256 `94abd39992f5109459299cf00ef41c6cfd68087561a4fb0cb2abf9f46ff47420`
+(the earlier release image `78e442f9...` predates the VFO bench hook and
+baseband diagnostics below).
 It reserves the top 8 KiB of application flash (`0x0803E000..0x0803FFFF`) for
 the resident K1 updater; the normal app lives below it (FLASH 205,504 B of
 238 KiB, updater 1,572 B, RAM 47,792 B of 48,880 B). `CONFIG_CRASH_LOG=y` keeps
@@ -133,10 +135,55 @@ with OEM-style CONNECT pacing (43 erases + 373 x 4 KiB blocks + disconnect).
 It does not need the Windows VM or physical key combos. See the script for the
 latest pacing and verify the ACK log on each flash.
 
+## VFO auto-detect / HF6853 bench hooks (K1_UPDATE diag builds)
+
+Two KISS commands exist only in the `K1_UPDATE` diagnostic build:
+
+- `0x0C [on] [hz LE32]` (`C0 0C 01 <4 bytes> C0`): queue a VFO auto-detect
+  start/stop for the radio task at the given frequency (the same path as a VFO
+  FM tune; default 145,500,000 Hz when on and zero). This exercises the
+  HF6853 normal-mode link, `rt4d_air_calibration_start()`, the `5F5F` tap
+  parser and the VFO auto state machine without key presses.
+- `0x0A [1|0]` (`C0 0A 01 C0` / `C0 0A 00 C0`): raw baseband sniff. While
+  active, diagnostic text is muted and every HF6853 byte received on USART3
+  is mirrored to K1 as raw bytes (the normal parser keeps running).
+
+The diag line also carries baseband counters:
+`rxb` (USART3 bytes), `rxe` (USART3 RX errors), `f5f` (0x5F bytes),
+`f106` (D1 06 symbol frames), `f108` (D1 08 audio frames), `fbad`
+(malformed tap frames).
+
+**Bench result (2026-12-15, HF6853 `.24` patched image, VFO auto at
+145.500 MHz):** `run=1`, `hz=145500000`, `calok=1`, `calfail=0`, `rep=6`
+(68 1A boot notification + B0/B1/B5 opt5/B5 opt6/BE replies), `taps=ataps`
+climbing ~32 frames/s, `f108` climbing ~100 frames/s, `rxe=0`, `fbad=0`,
+`locks=0`, `fb=1` (no DMR signal on the bench, so FM fallback is expected).
+Sending `0x0C 00` stops the stream (`rxb` freezes, `run=0`).
+
+Bench fixes needed to get there:
+- `rt4d_baseband_send()` now waits for a reply whose command byte matches the
+  request. Earlier an unsolicited `68 1A` boot frame satisfied the wait for
+  B0, racing the HF6853 boot; B0's reply was lost and BE returned an error, so
+  the calibration state never became active and the symbol cave emitted
+  nothing.
+- The BK4819 RSSI/noise reads in `status()` are skipped while VFO auto is
+  running (as in the K1 bridge): their interrupt-off 3-wire reads overran
+  USART3 against the continuous D1 08/D1 06 stream. With that fixed, the
+  ~10.3 KB/s stream (D1 08 ~8.8 KB/s + D1 06 ~1.5 KB/s) parses with zero RX
+  errors.
+- Raw capture (`hw_calib_raw2.bin`) shows the HF6853 boot text, the six
+  protocol replies (matching the emulator with the corrected 26-byte B1
+  payload), then alternating D1 08/D1 06 frames; this is also the reference
+  capture for emulator cross-checks.
+
 ## Still open
 
-- Bench-verify VFO auto-detect diagnostics (`batt=...`: `rep`, `taps`,
-  `calok`, `locks`) with the corrected PA6 MUX8 pin and 144 MHz clock.
-- If `rep=0` in VFO, check USART3/PB1 wiring/timing; if `rep>0` and
-  `taps=0`, check the calibration RX cave/gate; if `taps>0` and `locks=0`,
-  check the detector/threshold or data format.
+- A DMR (or P25/NXDN) signal source on the bench is needed to exercise
+  `locks`/handoff, P25/NXDN air engines, and the real VFO auto-detection
+  end-to-end. Without one, `taps>0` and `locks=0` with FM fallback is the
+  expected quiet-bench result.
+- The D1 08 audio capture cave runs whenever the B5 feeder magic is set
+  (including VFO auto calibration), so the HF6853 emits ~8.8 KB/s of audio
+  frames alongside the symbol stream. It stops when calibration is stopped
+  (`BE` off / B5 opt6 off), but production VFO auto should consider gating
+  the audio cave separately to keep the USART3 load low.

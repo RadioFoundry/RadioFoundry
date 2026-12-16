@@ -29,10 +29,17 @@
 #define CMD_RT4D_AT32_UPDATE	0x0Bu
 // Vendor command (not in KISS): payload is one complete compact TLV fragment (rt4d_tlv.c).
 #define CMD_RT4D_TLV		0x0Du
+// Diagnostic bench hook: payload [1] = on/off, [2..5] = little-endian frequency in Hz.
+// Starts/stops VFO auto-detect in the radio task (same path as a VFO FM tune) so the
+// HF6853/USART3/calibration-RX path can be exercised from K1 without key presses.
+#define CMD_RT4D_VFO_TEST	0x0Cu
+// Diagnostic bench hook: payload [1] = on/off; mirrors raw HF6853 bytes to K1 (no framing).
+#define CMD_RT4D_BB_SNIFF	0x0Au
 
 #if defined(RT4D_K1_UPDATE)
 extern void rt4d_k1_updater_main(void) __attribute__((noreturn));
 extern void rt4d_baseband_dmr_update_enter(void);
+extern void rt4d_diag_vfo_test(bool on, uint32_t hz);
 #endif
 
 #define RX_RING_SIZE	512u
@@ -118,6 +125,22 @@ static void dispatch(void)
 		if (frame_len > 1u && tlv_cb != NULL) {
 			tlv_cb(frame + 1u, frame_len - 1u, tlv_ctx);
 		}
+		break;
+	case CMD_RT4D_VFO_TEST:
+#if defined(RT4D_K1_UPDATE)
+		if (frame_len >= 6u) {
+			uint32_t hz = (uint32_t)frame[2] | ((uint32_t)frame[3] << 8) |
+				      ((uint32_t)frame[4] << 16) | ((uint32_t)frame[5] << 24);
+			rt4d_diag_vfo_test(frame[1] != 0u, hz);
+		}
+#endif
+		break;
+	case CMD_RT4D_BB_SNIFF:
+#if defined(RT4D_K1_UPDATE)
+		if (frame_len >= 2u) {
+			rt4d_baseband_sniff(frame[1] != 0u);
+		}
+#endif
 		break;
 	case CMD_RETURN:
 		// The host asking for command mode must not silently cut the link; the UI owns that.
@@ -252,13 +275,21 @@ static void host_task(void *arg)
 			continue;
 		}
 		uint32_t now = hal_millis();
-		if ((uint32_t)(now - last) > 2000u) {
+		if ((uint32_t)(now - last) > 2000u && !rt4d_baseband_sniff_active()) {
 			last = now;
 			for (const char *m = "\r\n#K1\r\n"; *m != 0; m++) {
 				at32_uart_put(USART6, (uint8_t)*m);
 			}
 		}
 		rt4d_host_poll();
+		if (rt4d_baseband_sniff_active()) {
+			if (rt4d_baseband_sniff_pump()) {
+				taskYIELD();
+			} else {
+				vTaskDelay(pdMS_TO_TICKS(1));
+			}
+			continue;
+		}
 		vTaskDelay(pdMS_TO_TICKS(rt4d_baseband_passthrough_active() ? 1 : 5));
 	}
 }

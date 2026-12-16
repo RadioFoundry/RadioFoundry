@@ -151,6 +151,12 @@ static uint8_t last_cmd;
 static uint8_t last_payload[RT4D_BB_MAX_PAYLOAD];
 static uint16_t last_len;
 static volatile uint32_t replies;
+static volatile uint32_t diag_rx_bytes, diag_rx_errors, diag_tap_magic, diag_d106, diag_d108, diag_tap_bad;
+static volatile bool diag_sniff;
+static volatile uint32_t diag_sniff_bytes;
+static volatile bool reply_wait;
+static volatile bool reply_wait_hit;
+static volatile uint8_t reply_wait_cmd;
 static volatile bool pt_active;
 static volatile bool pt_clean;
 static volatile bool pt_ready;	// false while the HF6853 is held in reset: drop host bytes, keep pacing
@@ -176,9 +182,14 @@ static bool baseband_ready;
 void USART3_IRQHandler(void)
 {
 	int32_t c = at32_uart_take(USART3);
+	if (c == AT32_UART_ERROR) {
+		diag_rx_errors++;
+		return;
+	}
 	if (c < 0) {
 		return;
 	}
+	diag_rx_bytes++;
 	if (pt_active) {
 		// Raw bridge: queue the HF6853's byte for the K1 host (pt_last_ms tracks host traffic only,
 		// so a babbling module cannot keep the AT32 stuck in the bridge).
@@ -188,6 +199,14 @@ void USART3_IRQHandler(void)
 			pt_mod_head = next;
 		}
 		return;
+	}
+	if (diag_sniff) {
+		uint16_t next = (uint16_t)((pt_mod_head + 1u) % PT_RING);
+		if (next != pt_mod_tail) {
+			pt_mod_ring[pt_mod_head] = (uint8_t)c;
+			pt_mod_head = next;
+			diag_sniff_bytes++;
+		}
 	}
 	uint16_t next = (uint16_t)((rx_head + 1u) % RX_RING);
 	if (next != rx_tail) {
@@ -242,6 +261,7 @@ static bool take_frame(void)
 		}
 		if (rx_frame[4u + n] == 0x55u && rx_frame[5u + n] == 0xAAu && n >= 2u && rx_frame[4] == 0xD1u) {
 			if (rx_frame[5] == 0x06u && n == 2u + RT4D_TAP_BYTES) {
+				diag_d106++;
 				if (tap_count < TAP_FRAMES) {
 					memcpy(tap_frames[tap_head], rx_frame + 6u, RT4D_TAP_BYTES);
 					tap_head = (uint8_t)((tap_head + 1u) % TAP_FRAMES);
@@ -250,12 +270,19 @@ static bool take_frame(void)
 				}
 			} else {
 				uint8_t audio[RT4D_AUDIO_SAMPLES];
-				if (rt4d_audio_tap_payload(rx_frame + 4u, n, audio) && audio_count < AUDIO_FRAMES) {
-					memcpy(audio_frames[audio_head], audio, RT4D_AUDIO_SAMPLES);
-					audio_head = (uint8_t)((audio_head + 1u) % AUDIO_FRAMES);
-					audio_count++;
+				if (rt4d_audio_tap_payload(rx_frame + 4u, n, audio)) {
+					diag_d108++;
+					if (audio_count < AUDIO_FRAMES) {
+						memcpy(audio_frames[audio_head], audio, RT4D_AUDIO_SAMPLES);
+						audio_head = (uint8_t)((audio_head + 1u) % AUDIO_FRAMES);
+						audio_count++;
+					}
+				} else {
+					diag_tap_bad++;
 				}
 			}
+		} else {
+			diag_tap_bad++;
 		}
 		rx_len = 0u;
 		return true;
@@ -277,6 +304,9 @@ static bool take_frame(void)
 		memcpy(last_payload, payload, plen);
 		trace_hex('R', rx_frame, total);
 		replies++;
+		if (reply_wait && cmd == reply_wait_cmd) {
+			reply_wait_hit = true;
+		}
 	}
 	rx_len = 0u;
 	return true;
@@ -285,6 +315,9 @@ static bool take_frame(void)
 // A byte at a time; 0x68 or 5F 5F resynchronises a frame that lost its head.
 static void feed(uint8_t b)
 {
+	if (b == RT4D_TAP_START) {
+		diag_tap_magic++;
+	}
 	if (rx_len == 0u && b != RT4D_BB_START && b != RT4D_TAP_START) {
 		return;
 	}
@@ -341,6 +374,7 @@ static void passthrough_start(bool clean)
 	static const uint8_t connect[5] = { 0x01u, 0xE0u, 0xFCu, 0x01u, 0x00u };
 	pt_clean = clean;
 	pt_ready = false;
+	diag_sniff = false;
 	pt_active = true;
 	pt_last_ms = hal_millis();	// the bridge is live during the connect burst too; polling must not time it out
 	pt_host_head = pt_host_tail = 0u;
@@ -493,6 +527,59 @@ uint32_t rt4d_baseband_tap_seen_count(void)
 	return tap_seen;
 }
 
+// Raw baseband sniff for bench work: mirror USART3 bytes to K1 (no framing, diag text muted
+// by the radio task) while the normal parser keeps running. Uses the bridge's module ring.
+void rt4d_baseband_sniff(bool on)
+{
+	if (on == diag_sniff) {
+		return;
+	}
+	if (on) {
+		if (pt_active) {
+			return;
+		}
+		pt_mod_head = pt_mod_tail = 0u;
+		diag_sniff_bytes = 0;
+		diag_sniff = true;
+	} else {
+		diag_sniff = false;
+		pt_mod_head = pt_mod_tail = 0u;
+	}
+}
+
+bool rt4d_baseband_sniff_active(void)
+{
+	return diag_sniff;
+}
+
+uint32_t rt4d_baseband_sniff_bytes_count(void)
+{
+	return diag_sniff_bytes;
+}
+
+// Drain at most 64 sniff bytes to K1; true when any were sent.
+bool rt4d_baseband_sniff_pump(void)
+{
+	if (!diag_sniff) {
+		return false;
+	}
+	bool moved = false;
+	for (uint16_t n = 0; n < 64u && pt_mod_tail != pt_mod_head; n++) {
+		uint8_t b = pt_mod_ring[pt_mod_tail];
+		pt_mod_tail = (uint16_t)((pt_mod_tail + 1u) % PT_RING);
+		at32_uart_put(USART6, b);
+		moved = true;
+	}
+	return moved;
+}
+
+uint32_t rt4d_baseband_rx_bytes_count(void) { return diag_rx_bytes; }
+uint32_t rt4d_baseband_rx_errors_count(void) { return diag_rx_errors; }
+uint32_t rt4d_baseband_tap_magic_count(void) { return diag_tap_magic; }
+uint32_t rt4d_baseband_d106_count(void) { return diag_d106; }
+uint32_t rt4d_baseband_d108_count(void) { return diag_d108; }
+uint32_t rt4d_baseband_tap_bad_count(void) { return diag_tap_bad; }
+
 void rt4d_baseband_poll(void)
 {
 	if (pt_active) {
@@ -522,19 +609,26 @@ void rt4d_baseband_poll(void)
 bool rt4d_baseband_send(const uint8_t *frame, uint16_t len, uint16_t timeout_ms)
 {
 	uint32_t start = hal_millis();
-	uint32_t before = replies;
 
+	// Wait for a reply carrying this command. An unsolicited frame (for example the
+	// HF6853 boot notification 68 1A) must not satisfy the wait; otherwise the init
+	// sequence races the HF6853 boot and the B0 reply is lost.
+	reply_wait_cmd = frame[1];
+	reply_wait_hit = false;
+	reply_wait = true;
 	trace_hex('T', frame, len);
 	for (uint16_t i = 0; i < len; i++) {
 		at32_uart_put(USART3, frame[i]);
 	}
 	while ((uint32_t)(hal_millis() - start) < timeout_ms) {
 		rt4d_baseband_poll();
-		if (replies != before) {
+		if (reply_wait_hit) {
+			reply_wait = false;
 			return true;
 		}
 		hal_delay_ms(1);
 	}
+	reply_wait = false;
 	return false;
 }
 
@@ -567,6 +661,16 @@ void rt4d_baseband_dmr_update_enter(void) {}
 void rt4d_baseband_dmr_update_exit(void) {}
 void rt4d_baseband_passthrough_host_byte(uint8_t b) { (void)b; }
 void rt4d_baseband_bridge_pump(void) {}
+uint32_t rt4d_baseband_rx_bytes_count(void) { return 0u; }
+uint32_t rt4d_baseband_rx_errors_count(void) { return 0u; }
+uint32_t rt4d_baseband_tap_magic_count(void) { return 0u; }
+uint32_t rt4d_baseband_d106_count(void) { return 0u; }
+uint32_t rt4d_baseband_d108_count(void) { return 0u; }
+uint32_t rt4d_baseband_tap_bad_count(void) { return 0u; }
+void rt4d_baseband_sniff(bool on) { (void)on; }
+bool rt4d_baseband_sniff_active(void) { return false; }
+uint32_t rt4d_baseband_sniff_bytes_count(void) { return 0u; }
+bool rt4d_baseband_sniff_pump(void) { return false; }
 uint32_t rt4d_baseband_replies_count(void) { return 0u; }
 uint32_t rt4d_baseband_tap_seen_count(void) { return 0u; }
 bool rt4d_baseband_send(const uint8_t *frame, uint16_t len, uint16_t timeout_ms)

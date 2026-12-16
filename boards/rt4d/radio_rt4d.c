@@ -150,6 +150,18 @@ static uint32_t vfo_auto_hz;
 #if defined(RT4D_DIAG)
 static uint32_t diag_cal_ok, diag_cal_fail, diag_tap_frames, diag_dmr_locks, diag_fm_fallbacks;
 #endif
+#if defined(RT4D_K1_UPDATE)
+static volatile bool diag_vfo_req, diag_vfo_on;
+static volatile uint32_t diag_vfo_hz;
+
+// K1 bench hook: queue a VFO auto-detect start/stop for the radio task (status()).
+void rt4d_diag_vfo_test(bool on, uint32_t hz)
+{
+	diag_vfo_hz = hz;
+	diag_vfo_on = on;
+	diag_vfo_req = true;
+}
+#endif
 
 static bool vfo_start_cal_rx(void *ctx)
 {
@@ -569,6 +581,20 @@ static void status(radio_status_t *st)
 		st->tone_ok = true;
 		return;
 	}
+#if defined(RT4D_K1_UPDATE)
+	if (diag_vfo_req) {
+		diag_vfo_req = false;
+		if (diag_vfo_on) {
+			uint32_t hz = diag_vfo_hz != 0u ? diag_vfo_hz : 145500000u;
+			static const subtone_t no_tone = { TONE_NONE, 0 };
+			if (rx(hz, RADIO_BW_12K5, &no_tone)) {
+				vfo_auto_hook(true, hz);
+			}
+		} else {
+			vfo_auto_hook(false, 0u);
+		}
+	}
+#endif
 #if CONFIG_AIR
 	rt4d_air_service();
 #endif
@@ -590,8 +616,14 @@ static void status(radio_status_t *st)
 	}
 #endif
 #endif
-	uint16_t r67 = bk4819_read(&dev, BK4819_REG_RSSI);
-	uint16_t r65 = bk4819_read(&dev, BK4819_REG_NOISE);
+	// VFO auto-detect leaves the HF6853 streaming 5F5F frames over USART3; the BK4819's
+	// bit-banged 3-wire reads disable interrupts long enough to overrun that stream, so
+	// skip the RSSI/noise reads while it runs (same rule as the K1 bridge).
+	uint16_t r67 = 0, r65 = 0;
+	if (!vfo_auto_started) {
+		r67 = bk4819_read(&dev, BK4819_REG_RSSI);
+		r65 = bk4819_read(&dev, BK4819_REG_NOISE);
+	}
 	st->rssi_dbm = bk4819_rssi_dbm(r67);
 	// 0x65's low seven bits: lower is quieter. The core's squelch opens when this
 	// falls under its level's line, so a hard-coded UINT8_MAX kept it shut for good.
@@ -618,17 +650,20 @@ static void status(radio_status_t *st)
 	}
 #if defined(RT4D_DIAG)
 	static uint32_t n;
-	if ((n++ % 60u) == 0 && !rt4d_baseband_passthrough_active()) {
+	if ((n++ % 60u) == 0 && !rt4d_baseband_passthrough_active() && !rt4d_baseband_sniff_active()) {
 		char line[256];
 		int len = snprintf(line, sizeof(line),
-			"batt=%u mv=%u r65=%04x r67=%04x rssi=%d noise=%u run=%d st=%u mode=%u hz=%u calok=%u calfail=%u taps=%u ataps=%u rep=%u locks=%u fb=%u rx_on=%d\r\n",
+			"batt=%u mv=%u r65=%04x r67=%04x rssi=%d noise=%u run=%d st=%u mode=%u hz=%u calok=%u calfail=%u taps=%u ataps=%u rep=%u locks=%u fb=%u rx_on=%d rxb=%u rxe=%u f5f=%u f106=%u f108=%u fbad=%u\r\n",
 			(unsigned)at32_adc_read(20), (unsigned)battery_mv_diag(),
 			(unsigned)r65, (unsigned)r67, (int)st->rssi_dbm, (unsigned)st->noise,
 			(int)vfo_auto_started, (unsigned)rt4d_vfo_auto_state(&vfo_auto),
 			(unsigned)rt4d_vfo_auto_mode(&vfo_auto), (unsigned)vfo_auto_hz,
 			(unsigned)diag_cal_ok, (unsigned)diag_cal_fail, (unsigned)rt4d_baseband_tap_seen_count(),
 			(unsigned)diag_tap_frames, (unsigned)rt4d_baseband_replies_count(),
-			(unsigned)diag_dmr_locks, (unsigned)diag_fm_fallbacks, (int)rx_on);
+			(unsigned)diag_dmr_locks, (unsigned)diag_fm_fallbacks, (int)rx_on,
+			(unsigned)rt4d_baseband_rx_bytes_count(), (unsigned)rt4d_baseband_rx_errors_count(),
+			(unsigned)rt4d_baseband_tap_magic_count(), (unsigned)rt4d_baseband_d106_count(),
+			(unsigned)rt4d_baseband_d108_count(), (unsigned)rt4d_baseband_tap_bad_count());
 		for (int i = 0; i < len; i++) {
 			at32_uart_put(USART6, (uint8_t)line[i]);
 		}
