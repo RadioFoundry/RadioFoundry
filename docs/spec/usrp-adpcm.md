@@ -36,7 +36,7 @@ The USRP service already does goals 2 to 4 with PCM ([usb-audio.md](usb-audio.md
 | Watchdogs | 300 ms without keyup unkeys; 180 s limit with lockout; 1 s without host audio |
 | Formats | VOICE (16-bit PCM); `usrp_ulaw_encode` exists for type 6, not yet selectable |
 | Peer | one: the source of the last valid frame, else the host on the link |
-| Switch | `CONFIG_NET_USRP` (needs `CONFIG_DMR_IP_GATEWAY`); was off where the host link is a UART (#912), now on there with ADPCM (5) |
+| Switch | `CONFIG_NET_USRP` (needs `CONFIG_DMR_IP_GATEWAY`); was not written where the host link is a UART (#912), now written there with ADPCM (5). Off by default on the HR_C7000 platform for RAM (`platform/hrc7000/config.mk`); `CONFIG_NET_USRP=y` turns it on |
 
 ## 3. Design decisions to make
 

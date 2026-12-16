@@ -211,11 +211,13 @@ A radio with USB links directly:
 - AllStarLink: `rxchannel = USRP/<radio address>:34001:32001` in the node's `rpt.conf` section.
 - Analog_Bridge: `txPort = 34001`, `rxPort = 32001`, the radio's address as the destination.
 
-A radio without USB links over its programming cable ([PPP](#network-over-the-programming-cable-ppp)). The cable is
-too slow for plain audio, so these radios send ADPCM, a quarter of the bytes. AllStarLink and Analog_Bridge take plain
-audio only, so a small bridge program converts between them on the node's computer. Only these radios need it, and it
-is an experimental example, not yet run on a node. It is a Debian package for AllStarLink 3 (`make usrp-bridge`); its setup is in
-`tools/usrp-bridge/README.md`:
+A radio without USB links over its programming cable ([PPP](#network-over-the-programming-cable-ppp)). The standard
+installation leaves audio linking out to save memory. To add it, turn on **Audio linking (USRP over UDP, port 34001)**
+in a **Custom** build ([Installing](02-installing.md#install-with-the-web-installer)). The cable is too slow for plain
+audio, so these radios send ADPCM, a quarter of the bytes. AllStarLink and Analog_Bridge take plain audio only, so a
+small bridge program converts between them on the node's computer. Only these radios need it, and it is an
+experimental example, not yet run on a node. It is a Debian package for AllStarLink 3 (`make usrp-bridge`); its setup
+is in `tools/usrp-bridge/README.md`:
 
 - AllStarLink: `rxchannel = USRP/127.0.0.1:34101:32101` in the node's `rpt.conf` section, with the bridge running.
 - Analog_Bridge: `txPort = 34101`, `rxPort = 32101`, `127.0.0.1` as the destination, with the bridge running.
