@@ -333,6 +333,13 @@ static void vfo_stop_cal_rx(void *ctx)
 static bool vfo_enter_dmr(uint32_t hz, const rt4d_vfo_dmr_hint_t *hint, void *ctx)
 {
 	(void)ctx;
+	if (rt4d_sim_active()) {
+		// On-chip simulator: the synthetic DMR stream detected the lock; keep the real HF6853 quiet
+		// instead of sending stock-DMR 0x25/0x45/0x48/0x4C/B5 commands (which block status() for
+		// 100 ms each when the module is quiet and fail the handoff in a lock/rearm loop).
+		dmr_on = false;
+		return true;
+	}
 	uint8_t cc = hint != NULL && hint->cc != 0u ? hint->cc : vfo_dmr_hint.cc;
 	uint8_t slot = hint != NULL && hint->slot != 0u ? hint->slot : vfo_dmr_hint.slot;
 	uint16_t tg = hint != NULL && hint->talkgroup != 0u ? hint->talkgroup : vfo_dmr_hint.talkgroup;
@@ -367,7 +374,9 @@ static void vfo_leave_dmr(void *ctx)
 {
 	(void)ctx;
 	if (dmr_on) {
-		(void)rt4d_dmr_leave();
+		if (!rt4d_sim_active()) {
+			(void)rt4d_dmr_leave();
+		}
 		dmr_on = false;
 	}
 }
@@ -785,6 +794,11 @@ static void vfo_auto_service(void)
 #else
 		(void)dmask;
 #endif
+	}
+	// Simulated DMR: the continuous synthetic symbol stream keeps the detected lock alive (no stock DMR call
+	// activity callback on hardware yet); without this the 10 s hold expires and re-arms during a sim segment.
+	if (rt4d_sim_mode() == RT4D_SIM_DMR && rt4d_vfo_auto_state(&vfo_auto) == RT4D_VFO_AUTO_LOCK_DMR) {
+		rt4d_vfo_auto_activity(&vfo_auto, now);
 	}
 	uint32_t tmask = rt4d_vfo_auto_tick(&vfo_auto, now, &ev);
 #if defined(RT4D_DIAG)

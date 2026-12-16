@@ -269,6 +269,25 @@ segment, checks post-stop counter stability, and aborts on battery < 6.95 V.
 Launch only when the bench radio is not needed by another test; battery was
 7.26-7.28 V during the short runs.
 
+First soak run (partial log `/tmp/radtel/soak_v1_dmr_fail.log`, stopped after
+~32 min) caught a simulator-only DMR handoff bug: mode 4 DMR locks entered
+the real `vfo_enter_dmr()` path, which sent stock-DMR 0x25/0x45/0x48/0x4C/B5
+commands to the quiet HF6853. Each command waited 100 ms in
+`rt4d_baseband_send()`, the handoff failed (no reply), `rearm()` restarted
+calibration and re-locked in a loop (calok climbing ~9/s, diag lines delayed
+by blocking, intermittent dependency on the HF6853's prior state). All
+P25/NXDN48/NXDN96/noise segments in that run passed with `rxe=0`.
+Fix in `radio_rt4d.c`: when `rt4d_sim_active()` the DMR handoff returns true
+without touching the HF6853 (no stock-DMR commands, no leave command), and a
+mode-4 sim lock refreshes `rt4d_vfo_auto_activity()` so the 10 s hold does
+not re-arm during the segment. Rebuilt diag sim4
+(`/tmp/radtel/rfoundry_rt4d_diag_sim4.bin`, SHA-256
+`4279785d25fd7582c0bbd3b40d58d1e2aa8b32a6d60f7bff2d864714e1bea1eb`,
+224,592 B flash / 48,312 B RAM), flashed via K1 (476/476 verify OK). A 22 s
+DMR stress+burst check locked `st=1 mode=1 locks=1` with `calok=2` (no retry
+loop), diag lines continuous, stop clean (`taps/rxb/rxe/fbad` frozen). Soak
+restarted for 2 h on this image.
+
 Release/host test notes: `tests/host` `rt4dSimTest` = 44 checks passing;
 release P25+NXDN+IMBE clean build measured 216,900 B flash / 46,768 B RAM;
 AES-enabled 223,668 B flash / 47,184 B RAM (2,112 / 1,696 B RAM free). The
