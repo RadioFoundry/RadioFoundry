@@ -76,6 +76,9 @@ For each protocol, "end-to-end" means all five layers pass:
   Codec 2 1.3.0 built out-of-tree; no waveform/RF path).
 - D-STAR DV + in-tree MBE2400: `tools/e2e/dstar_voice/` (7278 checks;
   header/voice/slow-data/resync/termination loop; no GMSK/RF path).
+- YSF DN opaque payload loop: `tools/e2e/ysf_voice/` (630 checks; wide/narrow
+  type-1/type-2 header/voice/terminator framing, callsigns, DCH/FICH and
+  49-bit VCH payload transparency; no AMBE+2 codec/audio/C4FM path).
 - RT-4D HF6853 audio bridge: `tools/e2e/audio_bridge/` (179 checks; 8 kHz
   PCM <-> G.711 mu-law <-> D1 08 capture / B5 opt 7 playback with flow
   control and ring bounds; no UART/DAC/hardware validation).
