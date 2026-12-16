@@ -643,6 +643,12 @@ class Site:
 				     for k, p in sorted(b["docs"].items(), key=lambda kv: DOC_ORDER.index(kv[0])))
 		fl = b["flash"]
 		can_flash = repo.can_flash(fl, self.flash)
+		# the update-mode steps of a C7000 radio: the one that names the stub's blink says green where it looks green
+		# (board.toml [flash.stub] led_look)
+		c7_board = self.flash["c7000"]["boards"].get(fl["board"], {}) if fl["backend"] == "c7000-stub" else {}
+		led_green = c7_board.get("stub_board", {}).get("led", {}).get("look") == "green"
+		c7_steps = ("radio.c7_step1", "radio.c7_step2", "radio.c7_step3_noled" if not fl.get("led_hints", True)
+			    else "radio.c7_step3_green" if led_green else "radio.c7_step3")
 		g = b["frame_geometry"]
 		pct = g["screen_pct"]
 		# the boot screen over the drawing's display, a note that a click on a shot shows it there, and the shots
@@ -670,9 +676,7 @@ class Site:
 						     {"id": b["id"], "name": b["name"]}, lang),
 		       # the C7000 radios need no keys held: the page meets the chip's boot ROM when the radio is switched on
 		       "bootloader": "".join("<li>%s</li>" % html.escape(s) for s in (
-			       [self.t(lang, "radio.c7_step1"), self.t(lang, "radio.c7_step2"),
-				self.t(lang, "radio.c7_step3" if fl.get("led_hints", True) else "radio.c7_step3_noled")]
-			       if fl["backend"] == "c7000-stub"
+			       [self.t(lang, k) for k in c7_steps] if fl["backend"] == "c7000-stub"
 			       else [self.i18n.opt(lang, "flash.bootloader." + s, s) for s in fl.get("bootloader", [])]))}
 		self.page(lang, "radios/%s.html" % b["id"], b["name"], self.tpl.render("radio", ctx, lang), "radio",
 			  description=self.t(lang, "radio.description", name=b["name"]), nav="radios")

@@ -4747,7 +4747,8 @@
     "rom_entry": null,
     "led": {
      "red": 33,
-     "green": 32
+     "green": 32,
+     "look": "yellow"
     },
     "calibration": {
      "progmem": 2088960,
@@ -5087,7 +5088,8 @@
     "rom_entry": null,
     "led": {
      "red": 33,
-     "green": 32
+     "green": 32,
+     "look": "yellow"
     },
     "calibration": {
      "area": 823296,
@@ -5220,7 +5222,8 @@
     "rom_entry": null,
     "led": {
      "red": 33,
-     "green": 32
+     "green": 32,
+     "look": "green"
     },
     "calibration": {
      "area": 823296,
@@ -5375,7 +5378,8 @@
     "rom_entry": null,
     "led": {
      "red": 33,
-     "green": 32
+     "green": 32,
+     "look": "yellow"
     },
     "calibration": {
      "area": 823296,
@@ -5517,7 +5521,8 @@
     "rom_entry": null,
     "led": {
      "red": 255,
-     "green": 255
+     "green": 255,
+     "look": "yellow"
     },
     "calibration": {
      "progmem": 2088960,
@@ -5665,7 +5670,8 @@
     "rom_entry": null,
     "led": {
      "red": 16,
-     "green": 49
+     "green": 49,
+     "look": "yellow"
     },
     "calibration": {
      "progmem": 2088960,
@@ -6408,7 +6414,8 @@
     "rom_entry": 50380800,
     "led": {
      "red": 39,
-     "green": 37
+     "green": 37,
+     "look": "yellow"
     },
     "calibration": {
      "data": 2093056

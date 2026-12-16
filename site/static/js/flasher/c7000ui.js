@@ -81,7 +81,7 @@ const stuckMode = () => !!LOADERS[flash().update_mode]?.stuck;
 const iap = (c) => LOADERS[flash().update_mode].make(c);
 // whether the chip the cable reaches has a status LED the stub drives (its LED pins 255, 255: none), and the radio's
 // steps describe it (flash.led_hints false: the screen only)
-const hasLed = () => flash().led_hints !== false && Object.values(ledFor(C(), boardId())).some((p) => p !== 255);
+const hasLed = () => flash().led_hints !== false && [ledFor(C(), boardId())].some(({ red, green }) => red !== 255 || green !== 255);
 // A second SoC with no cable of its own (stub_board.bridge, a board's flash.second): reached through the stub on the
 // first (PASS, docs/spec/rx2-link.md 4.2), whose board the radio entry names (flash.via)
 const bridged = () => !!C().boards[boardId()].stub_board?.bridge;
@@ -135,6 +135,11 @@ async function stubs() {
 }
 // A board's status LED pins (its stub profile, from pins.h), else the stub's own
 export const ledFor = (c, board) => c.boards[board]?.stub_board?.led || c.led;
+// How the stub's status blink looks on this radio (board.toml [flash.stub] led_look): yellow, or green where one LED
+// outshines the other
+const ledLook = () => ledFor(C(), boardId())?.look || "yellow";
+// A text that names the blink's color, in this radio's look (the key's _green twin)
+const ledSaid = (key) => (ledLook() === "green" ? `${key}_green` : key);
 // The stub image sent to a board's radio: its LED pins in the parameter block, so the stub never drives another pin,
 // not even before CONFIG (and a SoC of a radio with two: its UART, latch and key)
 export const stubFor = (c, board, image) => univForBoard(image, ledFor(c, board), c.boards[board]?.stub_board);
@@ -354,7 +359,7 @@ const mkStub = () => {
 function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	const c = session();
 	const radio = S().radio;
-	const top = radioTop(radio, { led: "off", screen: "any" }, { hasLed: hasLed() });
+	const top = radioTop(radio, { led: "off", screen: "any" }, { hasLed: hasLed(), look: ledLook() });
 	const body = h("div");
 	const slots = chainSlots(body);
 	const box = panel(slots ? t("flash.c7.write.title") : t("flash.c7.connect.title", { name: radio.name }), h("div", { class: "c7-grid" }, slots || body, top.el));
@@ -722,7 +727,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			h("ol", { class: "steps c7-big" },
 				on ? h("li", {}, t("flash.c7.connect.step_off")) : null,
 				h("li", {}, t("flash.c7.connect.step_on"))),
-			h("p", {}, t(noScreen() ? "flash.c7.connect.no_keys_dark" : hasLed() ? "flash.c7.connect.no_keys" : "flash.c7.connect.no_keys_noled")), simPower(), h("p", { class: "small" }, clock), hints, slowNote());
+			h("p", {}, t(noScreen() ? "flash.c7.connect.no_keys_dark" : hasLed() ? ledSaid("flash.c7.connect.no_keys") : "flash.c7.connect.no_keys_noled")), simPower(), h("p", { class: "small" }, clock), hints, slowNote());
 		act(button(t("flash.c7.connect.cancel"), () => { ac.abort(); clearInterval(tick); cableStep(); }, { quiet: true }));
 		const stub = mkStub();
 		try {
@@ -839,8 +844,10 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			show({ led: "wait", screen }, h("p", { class: "c7-big" }, h("b", {}, how)),
 				h("dl", { class: "kv-list" },
 					h("dt", {}, t("flash.c7.radio")), h("dd", {}, c.model ? S().radio.name : t("flash.c7.radio_unconfirmed"))),
-				h("p", {}, t(c.how === "usmart" ? "flash.usmart.led" : noScreen() ? "flash.c7.connect.led_rom_noscreen"
-					: `flash.c7.connect.led_${{ rfoundry: "rfoundry", bridge: "bridge" }[c.how] || "rom"}${hasLed() ? "" : "_noled"}`)));
+				h("p", {}, t(c.how === "usmart" ? "flash.usmart.led" : noScreen() ? ledSaid("flash.c7.connect.led_rom_noscreen")
+					: c.how === "bridge" ? (hasLed() ? "flash.c7.connect.led_bridge" : "flash.c7.connect.led_bridge_noled")
+					: c.how === "rfoundry" ? (hasLed() ? ledSaid("flash.c7.connect.led_rfoundry") : "flash.c7.connect.led_rfoundry_noled")
+					: hasLed() ? ledSaid("flash.c7.connect.led_rom") : "flash.c7.connect.led_rom_noled")));
 			if (restart) {
 				await sleep(S().fakeC7 ? 400 : 1500);
 				if (gone()) return;
@@ -1041,7 +1048,7 @@ export function checkView() {
 	const forward = S().forward;
 	// through the factory update mode nothing of the stub runs: the radio is off until the install's own step
 	const top = radioTop(S().radio, viaIap() ? { led: "off", screen: "any", note: t("flash.iap.check_top") }
-		: { led: "wait", screen: screenNow() }, { hasLed: hasLed() });
+		: { led: "wait", screen: screenNow() }, { hasLed: hasLed(), look: ledLook() });
 	// a second chip that answers the first (connectPanel secondState) runs RadioFoundry, though nothing named its build
 	const firstInstall = !c.rfoundry && !c.secondUp;
 	// an update reads nothing but the codec slot unless the user asked for a backup (S.updateBackup); so does the second
@@ -1496,7 +1503,7 @@ function writeOne() {
 	const c = session();
 	const fw = S().firmware;
 	const d = c.decision;
-	const top = radioTop(S().radio, { led: "wait", screen: screenNow() }, { hasLed: hasLed() });
+	const top = radioTop(S().radio, { led: "wait", screen: screenNow() }, { hasLed: hasLed(), look: ledLook() });
 	const map = sectorMap(C());
 	// a radio with a second chip: each chip's blocks stay in the card through the stages after its write
 	if (S().chain) S().chain.maps = { ...S().chain.maps, [S().radio.second_of ? "b" : "a"]: map };
@@ -1605,7 +1612,7 @@ function writeOne() {
 
 export function doneView() {
 	const c = session();
-	const top = radioTop(S().radio, { led: "off", screen: "off" }, { hasLed: hasLed() });
+	const top = radioTop(S().radio, { led: "off", screen: "off" }, { hasLed: hasLed(), look: ledLook() });
 	// a serial update mode loader (flash.update_mode "iap") keeps the radio in update mode after the write, until the user
 	// switches it off: the page says so and waits for RadioFoundry, not for a restart that doesn't come
 	const cycles = viaIap() && flash().update_mode === "iap";
@@ -1827,7 +1834,7 @@ export function backupView() {
 		out.append(connectPanel(() => ctx.render()));
 		return out;
 	}
-	const top = radioTop(S().radio, { led: "wait", screen: screenNow() }, { hasLed: hasLed() });
+	const top = radioTop(S().radio, { led: "wait", screen: screenNow() }, { hasLed: hasLed(), look: ledLook() });
 	const prog = progressBar();
 	const status = h("div");
 	const want = { progmem: true, cal: hasCal(), q128: true };
@@ -1935,7 +1942,7 @@ export function restoreView() {
 		out.append(connectPanel(() => ctx.render(), { onUpdateMode: () => ctx.render() }));
 		return out;
 	}
-	const top = radioTop(S().radio, { led: "wait", screen: screenNow() }, { hasLed: hasLed() });
+	const top = radioTop(S().radio, { led: "wait", screen: screenNow() }, { hasLed: hasLed(), look: ledLook() });
 	const map = sectorMap(C());
 	const prog = progressBar();
 	const status = h("div");
