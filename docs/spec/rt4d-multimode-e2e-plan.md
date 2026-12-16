@@ -82,6 +82,10 @@ For each protocol, "end-to-end" means all five layers pass:
 - RT-4D HF6853 audio bridge: `tools/e2e/audio_bridge/` (179 checks; 8 kHz
   PCM <-> G.711 mu-law <-> D1 08 capture / B5 opt 7 playback with flow
   control and ring bounds; no UART/DAC/hardware validation).
+- RRC 4FSK / GMSK waveform model: `tools/e2e/waveform/` (28 checks; M17
+  RRC alpha=0.5 4FSK, YSF RRC alpha=0.2 wide/narrow C4FM, D-STAR GMSK
+  h=0.5/BT~0.5 with quadrature discriminator and 4-bit soft samples at
+  24 kSa/s; no HF6853 cave/emulator/RF validation or timing recovery).
 - Mode profiles / pack policy / loader / LZ4 expansion: `core/mode/` with
   `modePackTest`, `modeLoaderTest`, `modeProfileTest`, `modeSwitchTest`; Mode
   dialog rows and packed RT-4D settings profile persisted in firmware.
