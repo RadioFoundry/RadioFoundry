@@ -32,6 +32,9 @@
 #if CONFIG_NXDN
 #include "radio/radio_nxdn.h"
 #endif
+#if CONFIG_YSF
+#include "radio/radio_ysf.h"
+#endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"
 #endif
@@ -155,11 +158,70 @@ bool ui_svc_vfo_sfr(uint8_t a)
 #endif
 }
 
+#if CONFIG_YSF
+void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
+{
+	radio_ysf_rid(out, weak);
+}
+
+bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
+{
+	radio_get_view(&ui_svc_view);
+	if (ui_svc_view.ch.mode != RADIO_MODE_YSF)
+		return false;
+	radio_req_ysf_wx(cmd, arg, text);
+	return true;
+}
+
+void ui_svc_ysf_wx_state(radio_ysf_wx_t *out)
+{
+	radio_ysf_wx(out);
+}
+
+bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
+{
+	return radio_ysf_wx_room(i, out);
+}
+
+bool ui_svc_ysf_vw_can(void)
+{
+	return radio_ysf_vw_can();
+}
+
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
+{
+	radio_ysf_settings_t s;
+
+	if (tx > RADIO_YSF_DGID_MAX || rx > RADIO_YSF_DGID_MAX)
+		return false;
+	radio_ysf_settings(&s);
+	if (!radio_ysf_vw_can())	// the view's DN is the board's, not a choice: the one set stays
+		vw = chan == 0 ? s.tx_vw : s.temp_chan == chan && s.temp_tx_vw;
+	if (chan == 0) {
+		s.tx_dgid = tx;
+		s.rx_dgid = rx;
+		s.tx_vw = vw;
+	} else {
+		s.temp_chan = chan;
+		s.temp_tx_dgid = tx;
+		s.temp_rx_dgid = rx;
+		s.temp_tx_vw = vw;
+	}
+	radio_req_ysf_settings(&s);
+	return true;
+}
+
+void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
+{
+	radio_ysf_callsign(out);
+}
+#endif
+
 #if CONFIG_FM
 bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
-	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN)) {
+	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF)) {
 		return false;
 	}
 	radio_req_mode(mode);
@@ -234,6 +296,9 @@ uint32_t ui_svc_feat_radio(void)
 #if CONFIG_NXDN
 	       (radio_nxdn_fits() ? UI_FEAT_NXDN : 0) |
 #endif
+#if CONFIG_YSF
+	       (radio_ysf_fits() ? UI_FEAT_YSF : 0) |
+#endif
 	       0;
 }
 
@@ -290,7 +355,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		r[i] = (radio_dual_ref_t){ ref[i].vfo, ref[i].vfo ? 0 : ref[i].zone,
 					   ref[i].vfo ? (uint16_t)(ref[i].pos & 1u) : ref[i].pos };	// a VFO: which
 		if (r[i].vfo) {
-			if (!(CONFIG_VFO_FM || CONFIG_VFO_DMR))
+			if (!CONFIG_VFO)
 				return false;
 		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !codeplug_zone(r[i].zone, &z) || r[i].pos >= z.count ||
 			   !codeplug_channel(z.channels[r[i].pos], &ch) || codeplug_kind_trunked(ch.kind)) {
@@ -337,6 +402,16 @@ bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 		out->active = out->heard = v->state == RS_RX;
 		out->rssi_dbm = v->rssi_dbm;
 		out->dmr = v->ch.mode == RADIO_MODE_DMR;
+#if CONFIG_YSF
+		if (v->ch.mode == RADIO_MODE_YSF && v->state == RS_RX && v->ysf.src[0]) {
+			out->ysf = true;
+			out->ysf_sub = radio_ysf_sub(&v->ysf);
+			strncpy(out->src_name, v->ysf.src, sizeof out->src_name - 1);
+			out->gps_range = v->ysf.gps_range;
+			out->gps_dist_m = v->ysf.gps_dist_m;
+			out->gps_bearing = v->ysf.gps_bearing;
+		}
+#endif
 #if CONFIG_DMR
 		if (out->dmr) {
 			out->active = out->heard = v->state == RS_RX && v->dmr.state == RDMR_RX;
@@ -520,11 +595,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		}
 		break;
 #if CONFIG_SFR
-	case UI_SET_SFR_RX:		// the radio core clamps (dual-path RX only with CONFIG_SFR_DUALPATH_RX)
+	case UI_SET_SFR_RX:		// the radio core clamps (dual-path RX only with CONFIG_SFR)
 		rs.sfr_rx = (uint8_t)(v16 > 2 ? 0 : v16);
 		break;
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:		// off, 5, 10, 15 or 30 min (radio_cwid.h)
 		rs.sfr_cwid = (uint8_t)(v16 >= RADIO_CWID_CODES ? 0 : v16);
 		break;

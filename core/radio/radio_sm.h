@@ -26,8 +26,9 @@
 #include "radio/radio_trunk.h"	// not under roaming: trunking builds without it
 #endif
 
-#define RADIO_SM_CW		(CONFIG_HOTSPOT || CONFIG_SFR_CWID)	// the CW keyer (radio_sm.c)
+#define RADIO_SM_CW		(CONFIG_HOTSPOT || CONFIG_SFR)	// the CW keyer (radio_sm.c)
 #define RADIO_POLL_MS		25	// status poll and squelch period
+#define RADIO_UNLOCK_POLLS	4	// polls in a row before a synthesizer lock change shows in the view (CONFIG_SYNTH_LOCK)
 #define RADIO_RETUNE_SETTLE_MS	400	// RREQ_RETUNE: tune once the reference trim has held this long
 #define RADIO_TICK_MS		10	// DMR call stack poll (radio_sm_tick)
 // The LEDs on a repeater wake-up and a TX deny (docs/spec/radio-features.md 5.7): while the radio waits for a
@@ -209,6 +210,8 @@ typedef enum {
 	RREQ_AIR_TX,		// ... arg 1 key (arg2: the longest time in ms), 0 unkey
 	RREQ_NXDN_SET,		// radio_task.c: the pending NXDN settings were copied (radio_nxdn_set_settings); applied here
 	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
+	RREQ_YSF_SET,		// radio_task.c: the same for YSF (radio_ysf_set_settings)
+	RREQ_YSF_WX,		// radio_task.c: a room command was armed (radio_ysf_wx_arm): send it as a short transmission
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -298,6 +301,9 @@ typedef struct {
 #if CONFIG_NXDN
 	radio_nxdn_settings_t nxdn;
 #endif
+#if CONFIG_YSF
+	radio_ysf_settings_t ysf;
+#endif
 } radio_detour_home_t;
 #endif
 
@@ -309,7 +315,7 @@ typedef struct {
 	channel_t vfo_ch;		// the VFO's settings, kept while on a channel
 	bool vfo_seeded;		// vfo_ch holds a frequency
 	uint32_t vfo_step_set;		// the VFO's step as set, 0 = auto: from the width (view.vfo_step_hz has the one in use)
-	uint32_t vfo_talk_id;		// the DMR VFO's talk target (CONFIG_VFO_DMR), 0 = none chosen: talkgroup 9
+	uint32_t vfo_talk_id;		// the DMR VFO's talk target (CONFIG_VFO with CONFIG_DMR), 0 = none chosen: talkgroup 9
 	bool vfo_talk_private;
 	uint8_t vfo_idx;		// which VFO the four above are: 0 or 1 (view.vfo_index)
 #if CONFIG_DUAL_WATCH
@@ -558,9 +564,9 @@ typedef struct {
 	uint32_t cw_start_ms;		// carrier up
 	uint16_t cw_tone_hz;
 	bool cw_key;			// the tone keyed now
-	bool cw_sfr;			// the SFR repeater's ID (CONFIG_SFR_CWID), not the hotspot's
+	bool cw_sfr;			// the SFR repeater's ID (CONFIG_SFR), not the hotspot's
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	radio_cwid_t cwid;		// the SFR repeater's ID schedule (the counts are in view.dmr)
 #endif
 #endif
@@ -654,6 +660,9 @@ typedef struct {
 	bool satellite_arm_active;
 	uint32_t satellite_arm_end_ms;
 #endif
+#endif
+#if CONFIG_SYNTH_LOCK
+	uint8_t unlock_polls;	// status polls in a row whose lock disagrees with view.rx_unlocked
 #endif
 } radio_sm_t;
 
