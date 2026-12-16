@@ -2321,6 +2321,16 @@ run-mode-profile: modeProfileTest
 	./modeProfileTest
 .PHONY: run-mode-profile
 
+# Integration of mode profile + optional pack policy + loader (Auto/Radio 1/Radio 2)
+TESTS += modeSwitchTest
+modeSwitchTest: modeSwitchTest.c $(CORE)/mode/mode_profile.c $(CORE)/mode/mode_profile.h \
+		$(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_loader.h
+	$(CC) $(CFLAGS) -o $@ modeSwitchTest.c $(CORE)/mode/mode_profile.c $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_loader.c
+run: run-mode-switch
+run-mode-switch: modeSwitchTest
+	./modeSwitchTest
+.PHONY: run-mode-switch
+
 # Optional digital-mode pack load/swap/fallback state machine (core/mode/mode_loader.c)
 TESTS += modeLoaderTest
 modeLoaderTest: modeLoaderTest.c $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_loader.h $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h

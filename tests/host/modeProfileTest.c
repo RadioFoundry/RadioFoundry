@@ -24,6 +24,17 @@ int main(void)
 
 	// Invalid values behave as AUTO.
 	CHECK(mode_profile_allows_baseline(9) && mode_profile_allows_extended(9));
+
+	// Optional pack IDs: allowed in AUTO/RADIO2, never in RADIO1; invalid IDs always false.
+	CHECK(!mode_profile_allows_pack(MODE_PROFILE_RADIO1, MODE_PACK_ID_M17));
+	CHECK(!mode_profile_allows_pack(MODE_PROFILE_RADIO1, MODE_PACK_ID_YSF));
+	CHECK(!mode_profile_allows_pack(MODE_PROFILE_RADIO1, MODE_PACK_ID_DSTAR));
+	CHECK(mode_profile_allows_pack(MODE_PROFILE_RADIO2, MODE_PACK_ID_M17));
+	CHECK(mode_profile_allows_pack(MODE_PROFILE_RADIO2, MODE_PACK_ID_YSF));
+	CHECK(mode_profile_allows_pack(MODE_PROFILE_RADIO2, MODE_PACK_ID_DSTAR));
+	CHECK(mode_profile_allows_pack(MODE_PROFILE_AUTO, MODE_PACK_ID_M17));
+	CHECK(!mode_profile_allows_pack(MODE_PROFILE_AUTO, MODE_PACK_ID_NONE));
+	CHECK(!mode_profile_allows_pack(MODE_PROFILE_AUTO, 9));
 	printf("modeProfileTest: ok\n");
 	return 0;
 }

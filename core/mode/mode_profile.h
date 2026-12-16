@@ -11,6 +11,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "mode_pack.h"
+
 // Stored values. 0 = AUTO keeps older settings records (zero-filled) on the previous
 // detect-all behavior; the valid range also fits the UI's mode dialog row order.
 #define MODE_PROFILE_AUTO	0u
@@ -26,5 +28,7 @@ uint8_t mode_profile_normalize(uint8_t profile);
 bool mode_profile_allows_baseline(uint8_t profile);
 // Extended optional modes: M17, YSF, D-STAR (Radio mode 2 packs/detectors).
 bool mode_profile_allows_extended(uint8_t profile);
+// True when this profile allows the given optional pack/mode ID (M17/YSF/D-STAR).
+bool mode_profile_allows_pack(uint8_t profile, uint8_t pack_id);
 
 #endif /* RFOUNDRY_MODE_PROFILE_H */

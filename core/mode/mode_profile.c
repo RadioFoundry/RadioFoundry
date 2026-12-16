@@ -23,3 +23,11 @@ bool mode_profile_allows_extended(uint8_t profile)
 	profile = mode_profile_normalize(profile);
 	return profile != MODE_PROFILE_RADIO1;
 }
+
+bool mode_profile_allows_pack(uint8_t profile, uint8_t pack_id)
+{
+	if (pack_id < MODE_PACK_ID_M17 || pack_id > MODE_PACK_MAX_ID) {
+		return false;
+	}
+	return mode_profile_allows_extended(profile);
+}
