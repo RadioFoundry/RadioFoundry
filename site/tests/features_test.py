@@ -14,9 +14,9 @@ from rfoundrysite import repo  # noqa: E402
 
 class Dependencies(unittest.TestCase):
 	def test_or_after_a_parenthesis_is_an_any(self):
-		# "needs CONFIG_APRS_AFSK=y (with FM) or CONFIG_APRS_DMR=y (with DMR)" is one of two, not both
-		deps = repo.dependencies('$(error CONFIG_APRS=y needs CONFIG_APRS_AFSK=y (with FM) or CONFIG_APRS_DMR=y (with DMR))')
-		self.assertEqual(deps["APRS"], {"all": [], "any": ["APRS_AFSK", "APRS_DMR"]})
+		# "needs CONFIG_APRS_AFSK=y (with FM) or CONFIG_DMR=y (APRS over DMR)" is one of two, not both
+		deps = repo.dependencies('$(error CONFIG_APRS=y needs CONFIG_APRS_AFSK=y (with FM) or CONFIG_DMR=y (APRS over DMR))')
+		self.assertEqual(deps["APRS"], {"all": [], "any": ["APRS_AFSK", "DMR"]})
 
 	def test_no_group_needs_itself_in_a_cycle(self):
 		# the chooser draws a feature under the one it needs; a cycle left a whole branch out of the list (#723)
