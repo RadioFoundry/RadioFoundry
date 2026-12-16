@@ -44,6 +44,7 @@ typedef enum {
 	MODE_PACK_ERR_MODE,
 	MODE_PACK_ERR_LENGTH,
 	MODE_PACK_ERR_CRC,
+	MODE_PACK_ERR_BUSY,	// loader only: call/TX active, retry when idle
 } mode_pack_error_t;
 
 typedef enum {

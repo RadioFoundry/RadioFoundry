@@ -2311,3 +2311,12 @@ run: run-mode-pack
 run-mode-pack: modePackTest
 	./modePackTest
 .PHONY: run-mode-pack
+
+# Optional digital-mode pack load/swap/fallback state machine (core/mode/mode_loader.c)
+TESTS += modeLoaderTest
+modeLoaderTest: modeLoaderTest.c $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_loader.h $(CORE)/mode/mode_pack.c $(CORE)/mode/mode_pack.h
+	$(CC) $(CFLAGS) -o $@ modeLoaderTest.c $(CORE)/mode/mode_loader.c $(CORE)/mode/mode_pack.c
+run: run-mode-loader
+run-mode-loader: modeLoaderTest
+	./modeLoaderTest
+.PHONY: run-mode-loader
