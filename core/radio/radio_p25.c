@@ -10,6 +10,8 @@
 #include "radio/radio_p25.h"
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
+#include "codeplug/codeplug_tag.h"
+#include "codeplug/codeplug_records.h"
 #include "radio/radio_bands.h"
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
@@ -158,6 +160,7 @@ static const uint8_t silence_frame[P25_IMBE_BYTES] = { 0xD8 };
 #define SILENCE		silence_frame
 #endif
 
+static uint8_t conv_system = CODEPLUG_SYSTEM_NONE;	// system index of the live conventional/trunked channel (traffic keys)
 static const radio_p25_settings_t defaults = {
 	.rx_nac = P25_NAC_DEFAULT, .tx_nac = P25_NAC_DEFAULT, .rx_tgid = 0, .talkaround = RADIO_P25_TA_AUTO,
 	.unit_call = false, .tx_dst = 1, .unit_id = 0,
@@ -1050,14 +1053,30 @@ void radio_p25_trunk_burst_drop(void)
 }
 #endif
 
+static bool p25_aes_key(uint8_t algid, uint16_t kid, uint8_t key[32], void *ctx)
+{
+	(void)ctx;
+	if (algid != P25_ALGID_AES256) {
+		return false;
+	}
+	if (board.radio != NULL && board.radio->traffic_key != NULL && board.radio->traffic_key(algid, kid, key)) {
+		return true;
+	}
+	return conv_system != CODEPLUG_SYSTEM_NONE && codeplug_traffic_key(conv_system, algid, kid, key, 32) == 32;
+}
+
 bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 {
 	p25_engine_cfg_t cfg;
 	static const p25_engine_hooks_t no_voice;
 	const p25_engine_hooks_t *hooks = &no_voice;
+#if CONFIG_IMBE
+	p25_engine_hooks_t vh;
+#endif
 
 	radio_p25_end();
 	stats.begins++;
+	conv_system = ch->system;
 	mem = mem_get();
 	if (mem == NULL || board.air == NULL || p25_engine_fit(board.air) == 0) {
 		mem = NULL;
@@ -1104,6 +1123,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 #endif
 	p25VoiceBegin(voice_mem(mem));
 	hooks = p25VoiceHooks();
+	vh = *hooks;
+	vh.rx_aes_key = p25_aes_key;
+	hooks = &vh;
 #endif
 	conv_hz = ch->rx_hz;
 #if CONFIG_P25_TRUNK
@@ -1243,6 +1265,7 @@ void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id)
 	if (e == NULL || radio_p25_trunked() || p25_engine_tx_state(e) != AIR_TX_IDLE) {
 		return;		// (a trunked channel's parameters are its system's, and the follower sets the squelch)
 	}
+	conv_system = ch->system;
 	radio_p25_params(ch, number, own_id, &cfg);
 	p25_engine_set(e, &cfg);
 }

@@ -532,7 +532,7 @@ static void cs_voice(const uint8_t imbe[P25_IMBE_BYTES], uint8_t errs, void *ctx
 	if (errs > cs.worst)
 		cs.worst = errs;
 }
-static const p25_call_sink_t cs_sink = { cs_start, cs_update, cs_voice, cs_end };
+static const p25_call_sink_t cs_sink = { cs_start, cs_update, cs_voice, cs_end, NULL };
 
 // A transmission of nframes voice frames onto air[]; the symbols go out in pulls of any size, a voice frame comes
 // only when nothing else can go out (so a symbol sent before its frame was in would show as a wrong frame)

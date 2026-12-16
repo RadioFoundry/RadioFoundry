@@ -330,3 +330,34 @@ on USB power/battery watch, no RF transmit from the RT-4D):
 
 FM analog audio is not on the K1/USART3 path; a real FM voice check needs an
 external speaker/line-in tap or microphone recording from the radio.
+
+## Session 6: P25/NXDN AES-256 RX simulation (offline build; on-radio run pending soak)
+
+While the fixed simulator image runs its 2 h soak, the P25 and NXDN receive call layers were wired for AES-256:
+- P25: HDU/ES MI and ALGID 0x84/KID parsed into the call, key callback in `p25_call_sink_t` /
+  `p25_engine_hooks_t`, each LDU's nine IMBE frames decrypted with `p25_aes_frame` before the sink;
+  encrypted calls stay unplayed when no key resolves.
+- NXDN: VCALL_IV's 64-bit IV stored, cipher type 3 key callback in `nxdn_call_sink_t` /
+  `nxdn_engine_hooks_t`, each VCH's 49 bits decrypted around its FEC with `nxdn_aes_vch` using the
+  SACCH superframe position; no key/IV holds the voice as before.
+- Key lookup: P25/NXDN radio modules ask the board's optional `hal_radio_t.traffic_key` diagnostic
+  override, then the codeplug traffic-key table (`codeplug_traffic_key(system, alg, kid, ...)`).
+  The RT-4D K1_UPDATE build returns a public synthetic test key only while the simulator is active
+  (KID 1, P25 ALGID 0x84 / NXDN cipher 3); release builds have no test key and use codeplug keys.
+- Makefile links the shared AES core (`dmrAes.c`, `dmrPrivacy.c`, `radio_aes_ofb.c`) for P25/NXDN
+  builds even when DMR privacy/AES is off; release build measured 219,132 B flash / 46,840 B RAM.
+- Host test `aesP25NxdnRxTest` (123 checks) passes, as do existing P25/NXDN/core tests.
+
+Simulator AES mode: add `0x08` to the `0x09` flags (`RT4D_SIM_FLAG_AES`) for modes 1 (P25), 2
+(NXDN48) and 3 (NXDN96). The generator picks encrypted synthetic vectors (`sim_p25_aes_dibits`,
+`sim_nxdn48_aes_dibits`, `sim_nxdn96_aes_dibits`, public test key/KID 1); no audio flag is needed.
+DMR mode 4 is unchanged: DMR framing and voice/decryption run inside the stock HF6853, not on the
+AT32, so the on-chip simulator cannot inject encrypted DMR voice. DMR AES-256 decrypt is covered by
+the host `dmrAesTest`; on-radio DMR encrypted RX needs live RF or the HF6853 emulator path.
+
+Prepared diag image for the next flash:
+`/tmp/radtel/rfoundry_rt4d_diag_sim_aesrx.bin`, SHA-256
+`ac0b9e3865661d98e87cf370b7bfec9937a20133994cffdbac9751256ca79476`, 228,124 B flash (93.60%),
+48,368 B RAM (98.95%, 512 B free), fixed updater entry at `0x0803E000`. Do not flash until the
+current soak finishes; then test `C0 09 01 08 <hz> C0`, `C0 09 02 08`, `C0 09 03 08` and confirm
+P25/NXDN lock plus `ap`/`ab`/`af` playback counters advance as in clear modes, with clean stop.

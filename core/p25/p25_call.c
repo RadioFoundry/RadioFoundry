@@ -29,6 +29,20 @@ static void call_end(p25_call_rx_t *c)
 		c->sink->end(c->ctx);
 }
 
+// Resolve (or drop) the AES-256 voice key after the algorithm, key ID, MI or call changed. Clear calls do not ask.
+static void crypto_update(p25_call_rx_t *c)
+{
+	c->call.aes_ready = false;
+	if (!c->call.have_alg || c->call.algid != P25_ALGID_AES256 || !c->call.have_mi || c->sink->aes_key == NULL)
+		return;
+	uint8_t key[DMR_AES_KEY_BYTES];
+	if (c->sink->aes_key(c->call.algid, c->call.kid, key, c->ctx)) {
+		p25_aes_start(&c->aes, key, c->call.mi);
+		c->call.aes_ready = true;
+	}
+	memset(key, 0, sizeof key);
+}
+
 static void on_unit(const p25_rx_unit_t *u, void *ctx)
 {
 	p25_call_rx_t *c = ctx;
@@ -52,6 +66,8 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 			c->call.have_alg = true;
 			c->call.algid = buf[10];
 			c->call.kid = (uint16_t)(buf[11] << 8 | buf[12]);
+			memcpy(c->call.mi, buf, 9);
+			c->call.have_mi = true;
 			c->call.lc.mfid = buf[9];
 			c->call.lc.tgid = (uint16_t)(buf[13] << 8 | buf[14]);
 		}
@@ -81,12 +97,15 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 				c->stats.es_fail++;
 			} else {
 				uint16_t kid = (uint16_t)(es[10] << 8 | es[11]);
+				bool mi_changed = !c->call.have_mi || memcmp(c->call.mi, es, 9) != 0;
 
-				if (!c->call.have_alg || es[9] != c->call.algid || kid != c->call.kid)
+				if (!c->call.have_alg || es[9] != c->call.algid || kid != c->call.kid || mi_changed)
 					changed = true;
 				c->call.have_alg = true;
 				c->call.algid = es[9];
 				c->call.kid = kid;
+				memcpy(c->call.mi, es, 9);
+				c->call.have_mi = true;
 			}
 		}
 		break;
@@ -99,6 +118,8 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 	}
 	if (u->rssi_dbm)
 		c->call.rssi_dbm = u->rssi_dbm;
+	if (fresh || changed)
+		crypto_update(c);
 	if (fresh) {
 		if (c->sink->start)
 			c->sink->start(&c->call, c->ctx);
@@ -107,14 +128,16 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 	}
 	if (u->duid == P25_DUID_HDU)
 		return;
-	// Encrypted voice decodes to noise: it stays here. (A late entry learns the algorithm with its first LDU2;
-	// an LDU1 before that is taken as clear, as a call without encryption sync is)
-	if (c->call.algid != P25_ALGID_CLEAR)
+	// Encrypted voice is handed on only when an AES-256 key decrypted it. (A late entry learns the algorithm with
+	// its first LDU2; an LDU1 before that is taken as clear, as a call without encryption sync is)
+	if (c->call.algid != P25_ALGID_CLEAR && !c->call.aes_ready)
 		return;
 	for (uint8_t n = 0; n < P25_VOICE_FRAMES; n++) {
 		uint8_t imbe[P25_IMBE_BYTES];
 		int errs = p25_ldu_voice_get(u->air, n, imbe);
 
+		if (c->call.aes_ready)
+			p25_aes_frame(&c->aes, n, imbe);
 		c->stats.voice++;
 		c->stats.voice_bits += (uint32_t)P25_VOICE_ERRS_TOTAL(errs);
 		if (P25_VOICE_ERRS_BAD(errs))

@@ -93,17 +93,24 @@ static uint16_t make_symbol_frame(uint8_t *out, uint16_t cap)
 		s.faults++;
 		return (uint16_t)sizeof(bad);
 	}
+	bool aes = (s.flags & RT4D_SIM_FLAG_AES) != 0u;
 	if (s.mode == RT4D_SIM_P25) {
+		const uint8_t *vec = aes ? sim_p25_aes_dibits : sim_p25_dibits;
+		uint16_t len = aes ? (uint16_t)sizeof(sim_p25_aes_dibits) : (uint16_t)sizeof(sim_p25_dibits);
 		for (uint16_t i = 0; i < SIM_TAP_BYTES; i++) {
-			data[i] = stream_byte(sim_p25_dibits, (uint16_t)sizeof(sim_p25_dibits), &s.sym_pos);
+			data[i] = stream_byte(vec, len, &s.sym_pos);
 		}
 	} else if (s.mode == RT4D_SIM_NXDN96) {
+		const uint8_t *vec = aes ? sim_nxdn96_aes_dibits : sim_nxdn96_dibits;
+		uint16_t len = aes ? (uint16_t)sizeof(sim_nxdn96_aes_dibits) : (uint16_t)sizeof(sim_nxdn96_dibits);
 		for (uint16_t i = 0; i < SIM_TAP_BYTES; i++) {
-			data[i] = stream_byte(sim_nxdn96_dibits, (uint16_t)sizeof(sim_nxdn96_dibits), &s.sym_pos);
+			data[i] = stream_byte(vec, len, &s.sym_pos);
 		}
 	} else if (s.mode == RT4D_SIM_NXDN48) {
+		const uint8_t *vec = aes ? sim_nxdn48_aes_dibits : sim_nxdn48_dibits;
+		uint16_t len = aes ? (uint16_t)sizeof(sim_nxdn48_aes_dibits) : (uint16_t)sizeof(sim_nxdn48_dibits);
 		for (uint16_t i = 0; i < 18u; i++) {
-			data[i] = stream_byte(sim_nxdn48_dibits, (uint16_t)sizeof(sim_nxdn48_dibits), &s.sym_pos);
+			data[i] = stream_byte(vec, len, &s.sym_pos);
 		}
 	} else if (s.mode == RT4D_SIM_DMR) {
 		for (uint16_t i = 0; i < SIM_TAP_BYTES; i++) {

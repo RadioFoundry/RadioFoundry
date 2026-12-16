@@ -174,8 +174,8 @@ static bool h_tx_voice(uint8_t imbe[P25_IMBE_BYTES], void *ctx)
 	memcpy(imbe, x->enc[x->enc_taken++], P25_IMBE_BYTES);
 	return true;
 }
-static const p25_engine_hooks_t hooks = { h_start, h_update, h_voice, h_end, h_tx_voice };
-static const p25_engine_hooks_t hooks_no_enc = { h_start, h_update, h_voice, h_end, NULL };
+static const p25_engine_hooks_t hooks = { h_start, h_update, h_voice, h_end, h_tx_voice, NULL };
+static const p25_engine_hooks_t hooks_no_enc = { h_start, h_update, h_voice, h_end, NULL, NULL };
 
 static void encode(radio_t *x, uint8_t n)
 {

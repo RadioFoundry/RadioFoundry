@@ -199,6 +199,10 @@ typedef struct {
 	uint16_t (*tx_drive_top)(void);
 	bool (*tx_drive_now)(uint16_t drive);
 	bool (*tx_mark)(int8_t step);
+	// Optional diagnostic traffic-key override (for a board's simulator/test key): fill key for alg/kid and return
+	// true; false means none so the core falls back to its codeplug traffic keys. alg: P25 ALGID (0x84) or NXDN
+	// cipher (3). NULL = codeplug only
+	bool (*traffic_key)(uint8_t alg, uint16_t kid, uint8_t key[32]);
 } hal_radio_t;
 
 #endif

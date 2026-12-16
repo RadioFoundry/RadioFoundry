@@ -132,11 +132,30 @@ static void test_dmr_noise_and_stress(void)
 	rt4d_sim_stop();
 }
 
+static void test_aes_flag(void)
+{
+	uint8_t buf[128];
+	uint8_t d1 = 0;
+	uint16_t plen = 0;
+
+	rt4d_sim_start(RT4D_SIM_P25, RT4D_SIM_FLAG_AES);
+	uint16_t n = rt4d_sim_frame(0, buf, sizeof(buf));
+	CHECK(is_tap_frame(buf, n, &d1, &plen) && d1 == 0x06u && plen == 36u, "P25 AES frame");
+	CHECK(memcmp(buf + 6, sim_p25_aes_dibits, 36) == 0, "P25 AES vector selected");
+	rt4d_sim_stop();
+	rt4d_sim_start(RT4D_SIM_NXDN96, RT4D_SIM_FLAG_AES);
+	n = rt4d_sim_frame(0, buf, sizeof(buf));
+	CHECK(is_tap_frame(buf, n, &d1, &plen) && d1 == 0x06u && plen == 36u, "NXDN96 AES frame");
+	CHECK(memcmp(buf + 6, sim_nxdn96_aes_dibits, 36) == 0, "NXDN96 AES vector selected");
+	rt4d_sim_stop();
+}
+
 int main(void)
 {
 	test_p25_audio_and_timing();
 	test_nxdn_rates();
 	test_dmr_noise_and_stress();
+	test_aes_flag();
 	printf("rt4dSimTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

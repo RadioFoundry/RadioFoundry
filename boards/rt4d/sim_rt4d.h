@@ -21,6 +21,7 @@ typedef enum {
 #define RT4D_SIM_FLAG_AUDIO	0x01u	// inject 10 ms D1 08 capture frames (silence mu-law 0xFF)
 #define RT4D_SIM_FLAG_STRESS	0x02u	// inject malformed 5F5F frames every 16th symbol frame
 #define RT4D_SIM_FLAG_BURST	0x04u	// emit symbol frames every 7 ms instead of 30 ms (queue pressure)
+#define RT4D_SIM_FLAG_AES	0x08u	// P25/NXDN: use the AES-256 encrypted synthetic stream (test key/KID 1; diag only)
 
 #if defined(RT4D_K1_UPDATE) || defined(RT4D_HOST_TEST)
 

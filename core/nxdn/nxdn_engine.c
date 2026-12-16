@@ -53,7 +53,22 @@ static void rx_fields(nxdn_engine_t *e, const nxdn_call_t *c, bool start)
 {
 	if (start || c->vcall.cipher != e->view.rx.vcall.cipher || c->vcall.key_id != e->view.rx.vcall.key_id)
 		e->rx.scramble_key = key_for(e, c->vcall.cipher, c->vcall.key_id);
-	bool play = wanted(e, c) && !c->iv && (c->vcall.cipher == NXDN_CIPHER_NONE || e->rx.scramble_key);
+	bool play = false;
+	if (wanted(e, c)) {
+		switch (c->vcall.cipher) {
+		case NXDN_CIPHER_NONE:
+			play = !c->iv;
+			break;
+		case NXDN_CIPHER_SCRAMBLE:
+			play = !c->iv && e->rx.scramble_key != 0u;
+			break;
+		case NXDN_CIPHER_AES:
+			play = c->aes_ready;
+			break;
+		default:
+			break;
+		}
+	}
 
 	view_begin(e);
 	e->view.rx = *c;
@@ -116,7 +131,21 @@ static void on_end(void *ctx)
 	e->played = false;
 }
 
-static const nxdn_call_sink_t sink = { on_start, on_update, on_voice, on_end };
+static bool sink_aes_key(uint8_t cipher, uint8_t key_id, uint8_t key[32], void *ctx)
+{
+	nxdn_engine_t *e = ctx;
+
+	return cipher == NXDN_CIPHER_AES && e->hooks.aes_key != NULL &&
+	       e->hooks.aes_key(e->cfg.system, cipher, key_id, key, e->ctx);
+}
+
+static const nxdn_call_sink_t sink = {
+	.start = on_start,
+	.update = on_update,
+	.voice = on_voice,
+	.end = on_end,
+	.aes_key = sink_aes_key,
+};
 
 // ── Transmit ──
 // Symbols to the session while its queue has room. A voice frame the encoder has not made yet is waited for as

@@ -26,6 +26,8 @@ typedef struct {
 	void (*rx_unit)(const p25_rx_unit_t *u, void *ctx);
 	void (*rx_call)(const p25_call_t *c, void *ctx);
 #endif
+	// Resolve an AES-256 traffic key for the call's ALGID and KID (NULL: encrypted voice is not played)
+	bool (*rx_aes_key)(uint8_t algid, uint16_t kid, uint8_t key[32], void *ctx);
 } p25_engine_hooks_t;
 
 typedef struct {

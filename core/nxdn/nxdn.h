@@ -15,6 +15,7 @@
 
 #include "../air/air_framer.h"
 #include "../fec/conv.h"
+#include "nxdn_aes.h"
 
 // ── The frame (4.4) ──
 #define NXDN_FRAME_SYMS		192
@@ -181,6 +182,8 @@ typedef struct {
 	bool late;		// joined after its first frame: the fields came from the SACCH superframe
 	bool have_vcall;	// the fields below are in
 	bool iv;		// a VCALL_IV was seen (DES or AES)
+	uint8_t iv64[8];	// the call's IV from VCALL_IV (cipher type 3 AES; DES also carries one)
+	bool aes_ready;		// an AES-256 key + IV were resolved: VCHs are decrypted before the sink
 	nxdn_vcall_t vcall;
 	int16_t rssi_dbm;
 } nxdn_call_t;
@@ -190,6 +193,8 @@ typedef struct {
 	void (*update)(const nxdn_call_t *c, void *ctx);	// a field changed
 	void (*voice)(const uint8_t ehr[NXDN_EHR_BYTES], void *ctx);
 	void (*end)(void *ctx);
+	// Resolve an AES-256 traffic key for cipher/key id (NULL: AES calls are not played)
+	bool (*aes_key)(uint8_t cipher, uint8_t key_id, uint8_t key[32], void *ctx);
 } nxdn_call_sink_t;
 
 typedef struct {
@@ -216,6 +221,7 @@ typedef struct {
 	bool sf_vcall_seen;
 	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
+	nxdn_aes_t aes;			// AES-256 state for the call (key + IV)
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;
 

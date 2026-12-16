@@ -50,16 +50,42 @@ static void call_end(nxdn_call_rx_t *c)
 		c->sink->end(c->ctx);
 }
 
+// Resolve or drop the AES-256 key when the call's cipher, key ID or IV changes (cipher type 3 only).
+static void crypto_update(nxdn_call_rx_t *c)
+{
+	c->call.aes_ready = false;
+	if (!c->call.have_vcall || c->call.vcall.cipher != NXDN_CIPHER_AES || !c->call.iv || c->sink->aes_key == NULL) {
+		return;
+	}
+	uint8_t key[32];
+
+	if (c->sink->aes_key(c->call.vcall.cipher, c->call.vcall.key_id, key, c->ctx)) {
+		nxdn_aes_start(&c->aes, key, c->call.iv64);
+		c->call.aes_ready = true;
+	}
+	memset(key, 0, sizeof key);
+}
+
 // Voice that can be played: the call's VCALL is in (a late entry waits for a whole superframe of SACCH, TS 1-B
-// 4.1.6), clear (TS 1-B 4.1.7: encrypted voice is noise without the key) and half rate (the vocoder's)
+// 4.1.6), the cipher is clear, scrambled with a key, or AES-256 with a key and IV (TS 1-B 4.1.7), and half rate
 static bool playable(const nxdn_call_rx_t *c)
 {
 	const nxdn_call_t *call = &c->call;
 	uint8_t mode = call->vcall.voice_opt & 7;
 
-	return call->have_vcall && (call->vcall.cipher == NXDN_CIPHER_NONE ||
-	       (CONFIG_NXDN_SCRAMBLER && call->vcall.cipher == NXDN_CIPHER_SCRAMBLE && c->scramble_key)) && !call->iv &&
-	       (mode == NXDN_VOICE_4800_EHR || mode == NXDN_VOICE_9600_EHR);
+	if (!call->have_vcall || (mode != NXDN_VOICE_4800_EHR && mode != NXDN_VOICE_9600_EHR)) {
+		return false;
+	}
+	switch (call->vcall.cipher) {
+	case NXDN_CIPHER_NONE:
+		return !call->iv;
+	case NXDN_CIPHER_SCRAMBLE:
+		return CONFIG_NXDN_SCRAMBLER && !call->iv && c->scramble_key != 0u;
+	case NXDN_CIPHER_AES:
+		return c->call.aes_ready;
+	default:
+		return false;
+	}
 }
 
 // A layer 3 message from a FACCH1 or a superframe's SACCH. head: from a call's first frame (non-superframe); weak:
@@ -88,14 +114,17 @@ static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *m
 		if (!c->call.have_vcall || memcmp(&v, &c->call.vcall, sizeof v)) {
 			c->call.vcall = v;
 			c->call.have_vcall = true;
+			crypto_update(c);
 			if (c->sink->update)
 				c->sink->update(&c->call, c->ctx);
 		}
 		break;
 	case NXDN_MSG_VCALL_IV:
-		// DES and AES calls send it (TS 1-B 4.1.5): the call is encrypted whatever else is lost
-		if (c->active && !c->call.iv) {
+		// DES and AES calls send it (TS 1-B 4.1.5): octets 1..8 are the 64-bit IV
+		if (c->active && !c->call.iv && NXDN_FACCH1_BYTES >= 9u) {
+			memcpy(c->call.iv64, msg + 1, 8);
 			c->call.iv = true;
+			crypto_update(c);
 			if (c->sink->update)
 				c->sink->update(&c->call, c->ctx);
 		}
@@ -202,8 +231,14 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 			continue;
 		}
 		nxdn_vch_get(f->hard, n, ehr);
+		if (c->call.vcall.cipher == NXDN_CIPHER_AES) {
+			if (!sf || f->sacch_errs < 0 || !nxdn_aes_vch(&c->aes, NXDN_SR_PART(f->sacch[0]), n, ehr)) {
+				c->stats.voice_held++;
+				continue;
+			}
+		}
 #if CONFIG_NXDN_SCRAMBLER
-		if (c->call.vcall.cipher == NXDN_CIPHER_SCRAMBLE &&
+		else if (c->call.vcall.cipher == NXDN_CIPHER_SCRAMBLE &&
 		    (!sf || f->sacch_errs < 0 || !nxdn_scramble_vch(c->scramble_key, NXDN_SR_PART(f->sacch[0]), n, ehr))) {
 			c->stats.voice_held++;
 			continue;

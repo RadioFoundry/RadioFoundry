@@ -33,7 +33,8 @@ static bool wanted(const p25_engine_t *e, const p25_call_t *c)
 
 static void rx_fields(p25_engine_t *e, const p25_call_t *c, bool start)
 {
-	bool play = wanted(e, c) && c->algid == P25_ALGID_CLEAR;
+	bool play = wanted(e, c) &&
+		    (c->algid == P25_ALGID_CLEAR || (c->algid == P25_ALGID_AES256 && c->aes_ready));
 
 #if CONFIG_P25_TRUNK
 	if (e->hooks.rx_call)
@@ -100,6 +101,13 @@ static void on_end(void *ctx)
 	e->played = false;
 }
 
+static bool sink_aes_key(uint8_t algid, uint16_t kid, uint8_t key[32], void *ctx)
+{
+	p25_engine_t *e = ctx;
+
+	return e->hooks.rx_aes_key != NULL && e->hooks.rx_aes_key(algid, kid, key, e->ctx);
+}
+
 #if CONFIG_P25_TRUNK
 static void on_unit(const p25_rx_unit_t *u, void *ctx)
 {
@@ -108,11 +116,18 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 	if (e->hooks.rx_unit)
 		e->hooks.rx_unit(u, e->ctx);
 }
-
-static const p25_call_sink_t sink = { on_start, on_update, on_voice, on_end, on_unit };
-#else
-static const p25_call_sink_t sink = { on_start, on_update, on_voice, on_end };
 #endif
+
+static const p25_call_sink_t sink = {
+	.start = on_start,
+	.update = on_update,
+	.voice = on_voice,
+	.end = on_end,
+#if CONFIG_P25_TRUNK
+	.unit = on_unit,
+#endif
+	.aes_key = sink_aes_key,
+};
 
 // ── Transmit ──
 // Symbols to the session while its queue has room. A voice frame the encoder has not made yet is waited for as

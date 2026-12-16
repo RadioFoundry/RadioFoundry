@@ -4,6 +4,7 @@
 // the DMR baseband and AM receive are not. Transmit power is fixed at the chip's maximum until the board's levels
 // are calibrated.
 #include <stddef.h>
+#include <string.h>
 #include "rt4d.h"
 #include "rt4d_math.h"
 #include "rf_rt4d.h"
@@ -931,6 +932,24 @@ static void status(radio_status_t *st)
 #endif
 }
 
+#if defined(RT4D_K1_UPDATE)
+// Synthetic public test key for the diagnostic on-chip AES-256 RX simulation (key ID 1, P25 ALGID 0x84 / NXDN
+// cipher 3). Not a real traffic key: it is only returned while the simulator is active; release builds never use it.
+static const uint8_t rt4d_sim_aes_key[32] = {
+	0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
+	0x0f, 0x1e, 0x2d, 0x3c, 0x4b, 0x5a, 0x69, 0x78, 0x87, 0x96, 0xa5, 0xb4, 0xc3, 0xd2, 0xe1, 0xf0,
+};
+
+static bool rt4d_traffic_key(uint8_t alg, uint16_t kid, uint8_t key[32])
+{
+	if (!rt4d_sim_active() || kid != 1u || (alg != 0x84u && alg != 3u)) {
+		return false;
+	}
+	memcpy(key, rt4d_sim_aes_key, 32);
+	return true;
+}
+#endif
+
 // Not in board_t yet: hal_radio_t's transmit, DMR and tone entries have no implementation
 const hal_radio_t rt4d_radio = {
 	.init = init,
@@ -951,4 +970,7 @@ const hal_radio_t rt4d_radio = {
 	.vfo_auto = vfo_auto_hook,
 	.p25_voice_acquire = p25_voice_acquire,
 	.p25_voice_release = p25_voice_release,
+#if defined(RT4D_K1_UPDATE)
+	.traffic_key = rt4d_traffic_key,
+#endif
 };

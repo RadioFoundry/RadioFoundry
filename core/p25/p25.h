@@ -57,6 +57,9 @@ static inline bool p25_sysid_no_tx(uint16_t sysid) { return sysid == P25_SYSID_N
 #define P25_ES_BYTES		12	// MI 9, ALGID 1, KID 2
 #define P25_HDR_BYTES		15	// MI 9, MFID 1, ALGID 1, KID 2, TGID 2
 #define P25_ALGID_CLEAR		0x80
+#define P25_ALGID_AES256	0x84	// P25 AES-256 voice (p25_aes.h)
+
+#include "p25_aes.h"
 
 // The unit's length in symbols for a data unit ID; 0 for one whose length is not fixed (a packet) or not known
 uint16_t p25_unit_syms(uint8_t duid);
@@ -162,8 +165,11 @@ typedef struct {
 	bool have_lc;		// lc is from the air (the header alone gives only a talk group, in lc.tgid)
 	p25_lc_t lc;
 	bool have_alg;		// algid and kid are from the air
-	uint8_t algid;		// P25_ALGID_CLEAR, or the call is encrypted: its voice is not handed on
+	uint8_t algid;		// P25_ALGID_CLEAR, or the call is encrypted (AES-256 voice plays only when aes_ready)
 	uint16_t kid;
+	bool have_mi;		// mi is from the header or an LDU2 encryption sync
+	uint8_t mi[9];		// message indicator (the LDU2 ES / HDU MI)
+	bool aes_ready;		// an AES-256 key was resolved: voice frames are decrypted before the sink
 	int16_t rssi_dbm;
 } p25_call_t;
 
@@ -178,6 +184,9 @@ typedef struct {
 	// Every unit taken, before the call layer reads it (NULL: none). Trunking signaling goes only here
 	void (*unit)(const p25_rx_unit_t *u, void *ctx);
 #endif
+	// Resolve an AES-256 traffic key for the call's current algorithm and key ID (NULL: no key lookup).
+	// Only ALGID P25_ALGID_AES256 is decrypted; clear voice never asks.
+	bool (*aes_key)(uint8_t algid, uint16_t kid, uint8_t key[32], void *ctx);
 } p25_call_sink_t;
 
 typedef struct {
@@ -192,6 +201,7 @@ typedef struct {
 	bool active;
 	p25_call_t call;
 	p25_call_stats_t stats;
+	p25_aes_t aes;		// AES-256 state for the LDU in hand (key + MI)
 } p25_call_rx_t;
 
 // nac as p25_rx_init. Hand &c->rx to air_framer_init as the mode's context

@@ -11,6 +11,7 @@
 #include "nxdn/nxdn_engine.h"
 #include "nxdn/nxdn_codeplug.h"
 #include "codeplug/codeplug_modes.h"
+#include "codeplug/codeplug_records.h"
 #include "codeplug/codeplug_tag.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "radio/voice_play.h"
@@ -101,9 +102,7 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 
 	memset(c, 0, sizeof(*c));
 	c->silence = dmr_ambe_silence;
-#if CONFIG_NXDN_SCRAMBLER
 	c->system = CODEPLUG_SYSTEM_NONE;
-#endif
 	if (number != 0 && nxdn_conv_load(number, ch, &cc)) {
 		// Selective: the channel's group, all and unit calls to us; a channel that calls a unit or all keeps the
 		// last two
@@ -119,9 +118,8 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		c->tx_key_id = cc.tx_key_id;
 		if (ch->system != CODEPLUG_SYSTEM_NONE || c->tx_cipher != NXDN_CIPHER_NONE) {
 			uint16_t own_id;
-#if CONFIG_NXDN_SCRAMBLER
+
 			c->system = ch->system;
-#endif
 			c->tx_inhibit = !nxdn_system_load(ch->system, &own_id);
 			if (own_id && (ch->dmr_id == 0 || ch->dmr_id > NXDN_CP_UNIT_MAX))
 				c->unit_id = own_id;
@@ -193,11 +191,38 @@ static uint16_t v_key(uint8_t system, uint8_t cipher, uint8_t id, void *ctx)
 }
 #endif
 
+static bool v_aes_key(uint8_t system, uint8_t cipher, uint8_t id, uint8_t key[32], void *ctx)
+{
+	codeplug_system_t s;
+	uint8_t header[CODEPLUG_SYS_HDR];
+
+	(void)ctx;
+	if (cipher != NXDN_CIPHER_AES) {
+		return false;
+	}
+	if (board.radio != NULL && board.radio->traffic_key != NULL &&
+	    board.radio->traffic_key(cipher, id, key)) {
+		return true;
+	}
+	if (system == CODEPLUG_SYSTEM_NONE) {
+		return false;
+	}
+	if (codeplug_system(system, &s, header, 0) < 0 || s.type != CODEPLUG_SYSTYPE_NXDN) {
+		return false;
+	}
+	return codeplug_traffic_key(system, cipher, id, key, 32) == 32;
+}
+
 static const nxdn_engine_hooks_t voice_hooks = {
-	v_start, NULL, v_voice, v_end, v_tx,
+	.rx_start = v_start,
+	.rx_update = NULL,
+	.rx_voice = v_voice,
+	.rx_end = v_end,
+	.tx_voice = v_tx,
 #if CONFIG_NXDN_SCRAMBLER
-	v_key,
+	.traffic_key = v_key,
 #endif
+	.aes_key = v_aes_key,
 };
 
 // The encoder runs from the header on, so the first voice frames are ready when the engine asks

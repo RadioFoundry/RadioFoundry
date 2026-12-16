@@ -192,10 +192,15 @@ static uint16_t h_key(uint8_t system, uint8_t cipher, uint8_t id, void *ctx)
 }
 #endif
 static const nxdn_engine_hooks_t hooks = {
-	h_start, h_update, h_voice, h_end, h_tx_voice,
+	.rx_start = h_start,
+	.rx_update = h_update,
+	.rx_voice = h_voice,
+	.rx_end = h_end,
+	.tx_voice = h_tx_voice,
 #if CONFIG_NXDN_SCRAMBLER
-	h_key,
+	.traffic_key = h_key,
 #endif
+	.aes_key = NULL,
 };
 
 static void encode(radio_t *x, uint8_t n)
@@ -661,7 +666,7 @@ static void sm_voice(const uint8_t ehr[NXDN_EHR_BYTES], void *ctx)
 	sm.voice++;
 	sm.voice_bits_bad += best;
 }
-static const nxdn_call_sink_t sm_sink = { sm_start, sm_update, sm_voice, sm_end };
+static const nxdn_call_sink_t sm_sink = { sm_start, sm_update, sm_voice, sm_end, NULL };
 
 static void out_chunk(const air_chunk_t *c, void *ctx)
 {

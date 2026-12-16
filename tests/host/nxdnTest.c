@@ -238,7 +238,7 @@ static void s_voice(const uint8_t ehr[NXDN_EHR_BYTES], void *ctx)
 	got.voice++;
 }
 static void s_end(void *ctx) { (void)ctx; got.ends++; }
-static const nxdn_call_sink_t sink = { s_start, s_update, s_voice, s_end };
+static const nxdn_call_sink_t sink = { s_start, s_update, s_voice, s_end, NULL };
 
 static uint8_t voice[64][NXDN_EHR_BYTES];
 

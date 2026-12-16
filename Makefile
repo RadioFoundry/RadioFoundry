@@ -217,6 +217,11 @@ ifeq ($(CONFIG_DMR_AES),y)
 APP_SRC += core/dmr/dmrAes.c
 else
 APP_SRC := $(filter-out core/radio/radio_aes.c,$(APP_SRC))
+# P25/NXDN AES-256 voice uses the same FIPS-197 block cipher (dmrAes.c) through radio_aes_ofb.c even on a build
+# without DMR privacy, so link the AES core and its small privacy helpers (unused DMR sections are garbage-collected)
+ifneq ($(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),)
+APP_SRC += core/dmr/dmrAes.c core/dmr/dmrPrivacy.c
+endif
 endif
 # DMR data (SMS, ARS, LRRP, CSBK signaling)
 ifeq ($(CONFIG_DMR_DATA_CORE),y)

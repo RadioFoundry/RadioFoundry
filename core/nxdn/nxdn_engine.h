@@ -23,9 +23,11 @@ typedef struct {
 	// every frame is `silence`
 	bool (*tx_voice)(uint8_t ehr[NXDN_EHR_BYTES], void *ctx);
 #if CONFIG_NXDN_SCRAMBLER
-	// Resolve a key when a call needs it. Zero means unavailable.
+	// Resolve a scramble key when a call needs it. Zero means unavailable.
 	uint16_t (*traffic_key)(uint8_t system, uint8_t cipher, uint8_t id, void *ctx);
 #endif
+	// Resolve an AES-256 traffic key for cipher 3 and a key ID (NULL: AES calls are seen, not played)
+	bool (*aes_key)(uint8_t system, uint8_t cipher, uint8_t id, uint8_t key[32], void *ctx);
 } nxdn_engine_hooks_t;
 
 typedef struct {
@@ -42,9 +44,7 @@ typedef struct {
 	bool tx_inhibit;
 	uint8_t tx_cipher;
 	uint8_t tx_key_id;
-#if CONFIG_NXDN_SCRAMBLER
 	uint8_t system;		// traffic-key system for this channel
-#endif
 	const uint8_t *silence;	// a voice frame of silence (NXDN_EHR_BYTES), from the vocoder
 } nxdn_engine_cfg_t;
 

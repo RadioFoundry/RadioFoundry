@@ -323,17 +323,28 @@ TASK LIST (15 work packages)
     Exit: T2/T3 clear vs AES-256 behavior and SMS interop pass.
     Next step: build/flash an AES-enabled diag image when bench work approved.
 
-12. P25/NXDN AES-256 call/data layer integration          [ 30% ]
+12. P25/NXDN AES-256 call/data layer integration          [ 45% ]
     Depends: 06, 07, 11
     Scope: P25 ALGID 0x84 (KID, LDU2 MI/IV, 9x88-bit IMBE frames); NXDN
     cipher type 3 (KID, 64-bit VCALL_IV, 49 bits per VCH around FEC);
     same per-channel key policy and clear/no-key behavior; carry into data.
     Done: radio_aes_ofb, p25_aes, nxdn_aes recovered and host tests pass
-    (AES-256-OFB ok, P25/NXDN AES ok); call-layer hooks not wired.
-    Remaining: wire call layers, codeplug key selection into P25/NXDN, tests
-    for known vectors/roundtrip, bench on-air clear/encrypted calls.
+    (AES-256-OFB ok, P25/NXDN AES ok).
+    Session 5: wired AES-256 receive into the P25 and NXDN call layers with
+    a key callback (P25 ALGID 0x84 + HDU/ES MI + 9x88-bit OFB frames; NXDN
+    cipher 3 + VCALL_IV 64-bit + per-VCH 49-bit AES around FEC), engine play
+    decisions, and production codeplug traffic-key lookup with an optional
+    board diagnostic key override. New host aesP25NxdnRxTest (123 checks)
+    passes; simulator grew encrypted P25/NXDN48/NXDN96 vectors behind
+    RT4D_SIM_FLAG_AES (0x08) and a public diag test key (KID 1). Diag image
+    built (228,124 B flash / 48,368 B RAM, 512 B free) for actual-radio test
+    after the soak. DMR RX decrypt is inside stock HF6853, so the on-chip
+    simulator cannot exercise it; host dmrAesTest still passes.
+    Remaining: actual-radio AES simulator run, codeplug P25/NXDN key field
+    selection/UI (traffic-key records already looked up by system/alg/kid),
+    P25/NXDN AES TX, on-air encrypted/clear calls, bench DMR AES 0x81/voice.
     Exit: T0 vectors + T2/T3 encrypted/clear voice and data pass.
-    Next step: wire P25/NXDN encryption hooks after voice path works.
+    Next step: run P25/NXDN AES simulator on the radio and capture counters.
 
 13. DMR large data, SMS fallback, KISS/ATAK bridge        [ 45% ]
     Depends: 01, 11
@@ -508,8 +519,8 @@ TASK LIST (15 work packages)
 ---------------------------------------------------------------------------
 WEIGHTED / OVERALL STATUS SNAPSHOT
 ---------------------------------------------------------------------------
-Unweighted average of task percentages: 61% (16 tasks; last updated 2026-12-16 session 5, on-chip receive simulator + actual-radio synthetic lock/voice tests + fixed K1 updater entry).
-Build budgets (RT-4D, P25+NXDN+IMBE+audio bridge, release, clean session-5 build): 216,900 B flash (26,812 B free in app region), 46,768 B RAM (2,112 B free); with CONFIG_DMR_PRIVACY/AES: 223,668 B flash, 47,184 B RAM (1,696 B free).
+Unweighted average of task percentages: 62% (16 tasks; last updated 2026-12-16 session 5, P25/NXDN AES-256 RX wiring + encrypted simulator vectors; DMR on-chip decrypt remains HF6853-owned).
+Build budgets (RT-4D, P25+NXDN+IMBE+audio bridge + P25/NXDN AES-256 RX, release, clean session-5 build): 219,132 B flash (24,580 B free in app region), 46,840 B RAM (2,040 B free); with CONFIG_DMR_PRIVACY/AES: re-measure after next clean AES build.
 Note: percentages are task-completion estimates, not a schedule promise.
 Critical path: 03 -> 05 -> 16a -> 08 -> 09/10 -> 12 -> 13 -> 14 -> 16b -> 15.
 Parallelizable: 02, 11 bench checks, 13 TLV design, 14 framing study, 16 sync-detector prototype, 15 tests.

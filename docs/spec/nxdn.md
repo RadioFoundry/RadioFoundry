@@ -133,9 +133,10 @@ Receive:
 | A SACCH with another RAN than the call's (heard with RAN 0, or a call started on a header whose SACCH was lost) | the call's RAN changes only when the next SACCH carries the same one, for the same reason |
 | TX_REL, or the signal lost | the call ends |
 
-Voice is handed on only once the VCALL is in, no VCALL_IV was seen, the voice option is half rate (4800 or 9600 EHR),
-and the cipher is clear or scramble with a configured key. Everything else is counted (`voice_held`), not played.
-Scrambled voice requires a valid SACCH to identify its superframe position; frames without it are held.
+Voice is handed on only once the VCALL is in and the voice option is half rate (4800 or 9600 EHR): clear with no
+VCALL_IV, scrambled with a configured key, or AES cipher type 3 with a resolved key and VCALL_IV (the VCH's 49 bits
+are decrypted around their FEC using the superframe position). Everything else is counted (`voice_held`), not played.
+Scrambled or AES voice requires a valid SACCH to identify its superframe position; frames without it are held.
 
 Transmit (TS 1-B 4.1.3): preamble, a header frame (SACCH IDLE, VCALL in both FACCH1), superframe frames (SACCH VCALL
 part 1/4 to 4/4, four VCH), and a release frame (SACCH IDLE, TX_REL in both FACCH1). Frames go out symbol by symbol:
