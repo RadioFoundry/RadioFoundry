@@ -70,6 +70,19 @@ For each protocol, "end-to-end" means all five layers pass:
 - Safety: receive-only build refuses TX; TX capability flags and PTT/band/power/timeout
   enforcement added only for authorized test builds; no encrypted TX on amateur bands.
 
+## Current host prototype status
+
+- M17 Stream + Codec 2 3200: `tools/e2e/m17_voice/` (287 checks; external
+  Codec 2 1.3.0 built out-of-tree; no waveform/RF path).
+- D-STAR DV + in-tree MBE2400: `tools/e2e/dstar_voice/` (7278 checks;
+  header/voice/slow-data/resync/termination loop; no GMSK/RF path).
+- RT-4D HF6853 audio bridge: `tools/e2e/audio_bridge/` (179 checks; 8 kHz
+  PCM <-> G.711 mu-law <-> D1 08 capture / B5 opt 7 playback with flow
+  control and ring bounds; no UART/DAC/hardware validation).
+- Mode profiles / pack policy / loader / LZ4 expansion: `core/mode/` with
+  `modePackTest`, `modeLoaderTest`, `modeProfileTest`, `modeSwitchTest`; Mode
+  dialog rows and packed RT-4D settings profile persisted in firmware.
+
 ## Suggested execution order
 
 1. Finish host TX builders + round-trip tests for M17/YSF/D-STAR (in progress).
