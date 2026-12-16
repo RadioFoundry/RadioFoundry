@@ -56,6 +56,7 @@ typedef struct {
 #define RT4D_VFO_AUTO_EV_REARM		0x20u	// hold expired; returned to auto-detect
 #define RT4D_VFO_AUTO_EV_RETUNE		0x40u	// manual retune reset lock/candidates
 #define RT4D_VFO_AUTO_EV_HANDOFF_FAIL	0x80u	// board handoff failed; back to acquire
+#define RT4D_VFO_AUTO_EV_DETECT	0x100u	// resident detector identified YSF/M17/D-STAR; no pack handoff
 
 typedef struct {
 	uint32_t events;	// RT4D_VFO_AUTO_EV_*
@@ -69,6 +70,7 @@ typedef enum {
 	RT4D_VFO_AUTO_LOCK_DMR,
 	RT4D_VFO_AUTO_LOCK_P25,
 	RT4D_VFO_AUTO_LOCK_NXDN,
+	RT4D_VFO_AUTO_DETECTED,		// YSF/M17/D-STAR identified; prompt for an optional mode pack, no swap
 } rt4d_vfo_auto_state_t;
 
 typedef struct {

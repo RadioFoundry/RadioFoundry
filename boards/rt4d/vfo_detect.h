@@ -24,13 +24,32 @@
 #define RT4D_VFO_NXDN_SYNC_SPACING	192u	// one NXDN frame (80 ms at 2400, 40 ms at 4800)
 #define RT4D_VFO_NXDN_SYNC_ERRORS	2u	// symbol errors
 #define RT4D_VFO_NXDN_CONFIRM_HITS	3u	// short FSW needs three frames
-#define RT4D_VFO_MODES			3u	// DMR, P25, NXDN candidate slots
+// YSF/C4FM: 40-bit frame sync (20 dibits), 100 ms/480-symbol frames (Yaesu digital standards v1.02).
+#define RT4D_VFO_YSF_SYNC_SYMS		20u
+#define RT4D_VFO_YSF_FRAME_SYMS		480u
+#define RT4D_VFO_YSF_SYNC_ERRORS	4u	// bit errors accepted on the 40-bit FS
+// M17: 8-symbol frame sync bursts, 192-symbol/40 ms frames (M17 spec Part I/II).
+#define RT4D_VFO_M17_SYNC_SYMS		8u
+#define RT4D_VFO_M17_FRAME_SYMS		192u
+#define RT4D_VFO_M17_PREAMBLE_SYMS	16u	// alternating outer symbols checked before the LSF sync
+#define RT4D_VFO_M17_SYNC_ERRORS	1u	// symbol errors accepted on a sync burst
+// D-STAR DV: GMSK 4800 bit/s, 20 ms/96-bit frames. The resident detector runs on the sign bit of the
+// HF6853 hard-dibit stream (2-level hard decision) and checks the JARL bit-sync preamble + frame sync,
+// then refreshes on the periodic data resynchronisation word (every 21 voice frames = 2016 bits).
+#define RT4D_VFO_DSTAR_PREAMBLE_BITS	32u
+#define RT4D_VFO_DSTAR_SYNC_BITS	15u
+#define RT4D_VFO_DSTAR_RESYNC_BITS	2016u	// 21 voice/data frames of 96 bits
+#define RT4D_VFO_DSTAR_RESYNC_TOL	8u	// bit slips accepted between resync words
+#define RT4D_VFO_MODES			6u	// DMR, P25, NXDN, YSF, M17, D-STAR candidate slots
 
 typedef enum {
 	RT4D_VFO_MODE_NONE = 0,
 	RT4D_VFO_MODE_DMR = 1,
 	RT4D_VFO_MODE_P25 = 2,		// P25 Phase 1 C4FM (4800 sym/s)
 	RT4D_VFO_MODE_NXDN = 3,		// NXDN48 (2400 sym/s) or NXDN96 (4800 sym/s)
+	RT4D_VFO_MODE_YSF = 4,		// Yaesu System Fusion C4FM (4800 sym/s)
+	RT4D_VFO_MODE_M17 = 5,		// M17 4FSK (4800 sym/s)
+	RT4D_VFO_MODE_DSTAR = 6,	// D-STAR DV GMSK (4800 bit/s, sign-sliced)
 } rt4d_vfo_mode_t;
 
 #define RT4D_VFO_EV_LOCK	0x01u	// a mode lock was just confirmed
@@ -39,6 +58,7 @@ typedef enum {
 
 typedef struct {
 	uint64_t reg;			// last 24 dibit symbols, newest in bits 1-0
+	uint64_t gmsk_reg;		// last 47 sign bits of the same stream for D-STAR GMSK detection
 	uint32_t sym_pos;		// symbols seen since init/reset
 	uint32_t last_sync_ms;		// time the last DMR sync was seen
 	uint32_t hold_ms;		// re-arm hold after last sync

@@ -16,6 +16,38 @@ static void sym_put(uint8_t *p, uint16_t i, uint8_t d)
 	p[i >> 2] = (uint8_t)((p[i >> 2] & ~(3u << sh)) | ((d & 3u) << sh));
 }
 
+static uint8_t sym_get(const uint8_t *p, uint16_t i)
+{
+	return (uint8_t)((p[i >> 2] >> (6u - 2u * (i & 3u))) & 3u);
+}
+
+// Feed a packed symbol stream in 36-byte/144-symbol HF6853 tap chunks, 30 ms per chunk (4800 sym/s).
+// *now_io advances; ev_out keeps the last non-empty event.
+static uint32_t feed_all(rt4d_vfo_detect_t *d, const uint8_t *all, uint16_t total,
+			 uint32_t *now_io, uint32_t ms_per_chunk, rt4d_vfo_event_t *ev_out)
+{
+	uint32_t events = 0;
+	uint16_t off = 0;
+
+	while (off < total) {
+		uint16_t n = (uint16_t)(total - off < 144u ? total - off : 144u);
+		uint8_t chunk[36];
+		memset(chunk, 0, sizeof(chunk));
+		for (uint16_t i = 0; i < n; i++) {
+			sym_put(chunk, i, sym_get(all, (uint16_t)(off + i)));
+		}
+		rt4d_vfo_event_t ev;
+		uint32_t m = rt4d_vfo_detect_feed(d, chunk, n, *now_io, &ev);
+		events |= m;
+		if (m != 0u && ev_out != NULL) {
+			*ev_out = ev;
+		}
+		*now_io += ms_per_chunk;
+		off = (uint16_t)(off + n);
+	}
+	return events;
+}
+
 static uint32_t lfsr = 0x12345678u;
 static uint8_t next_byte(void)
 {
@@ -274,10 +306,222 @@ static int test_rearm_and_reset(void)
 	return 0;
 }
 
+static int test_ysf_detection(void)
+{
+	rt4d_vfo_detect_t d;
+	rt4d_vfo_event_t ev;
+	uint8_t all[1024];
+	uint32_t now = 0;
+
+	// 40-bit frame sync at 480-symbol (100 ms) spacing; two frames confirm.
+	const uint64_t YSF = 0xD471C9634DULL;
+	fill_random(all, 1200);
+	put_sync(all, 100, 20, YSF, 0);
+	put_sync(all, 580, 20, YSF, 0);
+	put_sync(all, 1060, 20, YSF, 0);
+	rt4d_vfo_detect_init(&d, 0);
+	uint32_t events = feed_all(&d, all, 1200, &now, 30, &ev);
+	CHECK((events & RT4D_VFO_EV_LOCK) != 0 && ev.mode == RT4D_VFO_MODE_YSF);
+	CHECK(rt4d_vfo_detect_mode(&d) == RT4D_VFO_MODE_YSF);
+	CHECK((events & RT4D_VFO_EV_SYNC) != 0);
+	CHECK(ev.sync_errors == 0);
+
+	// Four bit errors on the confirming sync lock; five reject.
+	for (unsigned errs = 4; errs <= 5; errs++) {
+		fill_random(all, 700);
+		put_sync(all, 100, 20, YSF, 0);
+		put_sync(all, 580, 20, YSF, errs);
+		rt4d_vfo_detect_init(&d, 0);
+		now = 0;
+		events = feed_all(&d, all, 700, &now, 30, &ev);
+		if (errs == 4) {
+			CHECK((events & RT4D_VFO_EV_LOCK) != 0 && ev.mode == RT4D_VFO_MODE_YSF &&
+			      ev.sync_errors == 4);
+		} else {
+			CHECK(!rt4d_vfo_detect_locked(&d));
+		}
+	}
+
+	// Wrong spacing (485 symbols) does not confirm.
+	fill_random(all, 700);
+	put_sync(all, 100, 20, YSF, 0);
+	put_sync(all, 585, 20, YSF, 0);
+	rt4d_vfo_detect_init(&d, 0);
+	now = 0;
+	(void)feed_all(&d, all, 700, &now, 30, &ev);
+	CHECK(!rt4d_vfo_detect_locked(&d));
+	return 0;
+}
+
+static void m17_put_preamble(uint8_t *all, uint16_t start, uint16_t nsyms)
+{
+	for (uint16_t i = 0; i < nsyms; i++) {
+		sym_put(all, (uint16_t)(start + i), (i & 1u) ? 3u : 1u);	// +3,-3 alternating
+	}
+}
+
+static int test_m17_detection(void)
+{
+	rt4d_vfo_detect_t d;
+	rt4d_vfo_event_t ev;
+	uint8_t all[1024];
+	uint32_t now = 0, events = 0;
+	const uint16_t pre = 50;
+	const uint16_t lsf = (uint16_t)(pre + 192);
+	const uint16_t str = (uint16_t)(lsf + 192);
+	const uint16_t str2 = (uint16_t)(str + 192);
+
+	// Preamble (192 alternating outer symbols) + LSF sync + stream frames every 192 symbols.
+	fill_random(all, 900);
+	m17_put_preamble(all, pre, 192);
+	put_sync(all, lsf, 8, 0x55F7ULL, 0);
+	put_sync(all, str, 8, 0xFF5DULL, 0);
+	put_sync(all, str2, 8, 0xFF5DULL, 0);
+	rt4d_vfo_detect_init(&d, 10000);
+	events = feed_all(&d, all, str2 + 8, &now, 30, &ev);
+	CHECK((events & RT4D_VFO_EV_LOCK) != 0 && ev.mode == RT4D_VFO_MODE_M17);
+	CHECK(rt4d_vfo_detect_mode(&d) == RT4D_VFO_MODE_M17);
+	CHECK((events & RT4D_VFO_EV_SYNC) != 0);
+
+	// Stream sync with one symbol error still locks; two errors reject.
+	for (unsigned errs = 1; errs <= 2; errs++) {
+		fill_random(all, 700);
+		m17_put_preamble(all, pre, 192);
+		put_sync(all, lsf, 8, 0x55F7ULL, 0);
+		put_sync(all, str, 8, 0xFF5DULL, errs);
+		rt4d_vfo_detect_init(&d, 0);
+		now = 0;
+		events = feed_all(&d, all, str + 8, &now, 30, &ev);
+		CHECK((events & RT4D_VFO_EV_LOCK) != 0 ? errs == 1 : errs == 2);
+	}
+
+	// Bare stream syncs without the preamble/LSF signature must not lock (payload false positive).
+	fill_random(all, 700);
+	put_sync(all, 100, 8, 0xFF5DULL, 0);
+	put_sync(all, 292, 8, 0xFF5DULL, 0);
+	rt4d_vfo_detect_init(&d, 0);
+	now = 0;
+	events = feed_all(&d, all, 700, &now, 30, &ev);
+	CHECK(events == 0u && !rt4d_vfo_detect_locked(&d));
+
+	// LSF without a following frame sync does not lock.
+	fill_random(all, 500);
+	m17_put_preamble(all, pre, 192);
+	put_sync(all, lsf, 8, 0x55F7ULL, 0);
+	rt4d_vfo_detect_init(&d, 0);
+	now = 0;
+	(void)feed_all(&d, all, 500, &now, 30, &ev);
+	CHECK(!rt4d_vfo_detect_locked(&d));
+	return 0;
+}
+
+static void gmsk_put_bit(uint8_t *all, uint16_t pos, uint8_t bit, bool invert)
+{
+	// Protocol bit 1 -> positive deviation (dibit 01); bit 0 -> negative (dibit 11).
+	// invert flips the mapping to exercise the detector's polarity handling.
+	uint8_t positive = invert ? (uint8_t)!bit : bit;
+	sym_put(all, pos, positive ? 1u : 3u);
+}
+
+static void gmsk_put_word(uint8_t *all, uint16_t pos, uint32_t word, uint8_t nbits, bool invert)
+{
+	for (uint8_t k = 0; k < nbits; k++) {
+		gmsk_put_bit(all, (uint16_t)(pos + k), (uint8_t)((word >> (nbits - 1u - k)) & 1u), invert);
+	}
+}
+
+static int test_dstar_detection(void)
+{
+	rt4d_vfo_detect_t d;
+	rt4d_vfo_event_t ev;
+	uint8_t all[2048];
+	uint32_t now = 0;
+
+	// JARL bit-sync preamble (64 alternating bits) + 15-bit frame sync 111011001010000.
+	for (unsigned inv = 0; inv < 2; inv++) {
+		fill_random(all, 320);
+		uint16_t pos = 50;
+		for (unsigned k = 0; k < 64u; k++) {
+			gmsk_put_bit(all, (uint16_t)(pos + k), (uint8_t)((k & 1u) ? 0u : 1u), inv != 0u);
+		}
+		gmsk_put_word(all, (uint16_t)(pos + 64), 0x7650u, 15, inv != 0u);
+		rt4d_vfo_detect_init(&d, 10000);
+		now = 0;
+		uint32_t events = feed_all(&d, all, 320, &now, 30, &ev);
+		CHECK((events & RT4D_VFO_EV_LOCK) != 0 && ev.mode == RT4D_VFO_MODE_DSTAR);
+		CHECK(rt4d_vfo_detect_mode(&d) == RT4D_VFO_MODE_DSTAR);
+	}
+
+	// Preamble alone, or preamble with a wrong frame sync, does not lock.
+	fill_random(all, 200);
+	for (unsigned k = 0; k < 64u; k++) {
+		gmsk_put_bit(all, (uint16_t)(50 + k), (uint8_t)((k & 1u) ? 0u : 1u), false);
+	}
+	rt4d_vfo_detect_init(&d, 0);
+	now = 0;
+	(void)feed_all(&d, all, 200, &now, 30, &ev);
+	CHECK(!rt4d_vfo_detect_locked(&d));
+
+	fill_random(all, 200);
+	for (unsigned k = 0; k < 64u; k++) {
+		gmsk_put_bit(all, (uint16_t)(50 + k), (uint8_t)((k & 1u) ? 0u : 1u), false);
+	}
+	gmsk_put_word(all, 114, 0x1234u, 15, false);
+	rt4d_vfo_detect_init(&d, 0);
+	now = 0;
+	(void)feed_all(&d, all, 200, &now, 30, &ev);
+	CHECK(!rt4d_vfo_detect_locked(&d));
+
+	// Resync words 2016 bits apart refresh the hold; one resync alone does not.
+	const uint16_t total = 3200;
+	const uint16_t rs1 = 700;
+	const uint16_t rs2 = (uint16_t)(rs1 + RT4D_VFO_DSTAR_RESYNC_BITS);
+	fill_random(all, total);
+	for (unsigned k = 0; k < 64u; k++) {
+		gmsk_put_bit(all, (uint16_t)(50 + k), (uint8_t)((k & 1u) ? 0u : 1u), false);
+	}
+	gmsk_put_word(all, 114, 0x7650u, 15, false);
+	gmsk_put_word(all, rs1, 0x552D16u, 24, false);
+	gmsk_put_word(all, rs2, 0x552D16u, 24, false);
+	rt4d_vfo_detect_init(&d, 1000);
+	now = 0;
+	uint32_t sync_ms = 0, all_ms = 0;
+	uint16_t off = 0;
+	uint32_t events = 0;
+	while (off < total) {
+		uint16_t n = (uint16_t)(total - off < 144u ? total - off : 144u);
+		uint8_t chunk[36];
+		memset(chunk, 0, sizeof(chunk));
+		for (uint16_t i = 0; i < n; i++) {
+			sym_put(chunk, i, sym_get(all, (uint16_t)(off + i)));
+		}
+		rt4d_vfo_event_t e;
+		uint32_t m = rt4d_vfo_detect_feed(&d, chunk, n, now, &e);
+		events |= m;
+		if ((m & RT4D_VFO_EV_LOCK) != 0u) {
+			CHECK(e.mode == RT4D_VFO_MODE_DSTAR);
+		}
+		if ((m & RT4D_VFO_EV_SYNC) != 0u) {
+			CHECK(e.mode == RT4D_VFO_MODE_DSTAR);
+			sync_ms = now;
+		}
+		now += 30;
+		all_ms = now;
+		off = (uint16_t)(off + n);
+	}
+	CHECK((events & RT4D_VFO_EV_LOCK) != 0 && (events & RT4D_VFO_EV_SYNC) != 0);
+	CHECK(sync_ms != 0 && sync_ms + 1000u > all_ms);
+	CHECK(rt4d_vfo_detect_tick(&d, sync_ms + 999u, &ev) == 0);
+	CHECK(rt4d_vfo_detect_tick(&d, sync_ms + 1000u, &ev) == RT4D_VFO_EV_REARM);
+	CHECK(ev.mode == RT4D_VFO_MODE_DSTAR && ev.events == RT4D_VFO_EV_REARM);
+	return 0;
+}
+
 int main(void)
 {
 	if (test_lock_spacing_144() || test_lock_spacing_288() || test_lone_sync_and_noise() ||
-	    test_error_threshold() || test_rearm_and_reset() || test_p25_and_nxdn()) {
+	    test_error_threshold() || test_rearm_and_reset() || test_p25_and_nxdn() ||
+	    test_ysf_detection() || test_m17_detection() || test_dstar_detection()) {
 		return 1;
 	}
 	printf("vfoDetectTest: ok\n");

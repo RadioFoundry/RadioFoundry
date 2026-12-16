@@ -495,12 +495,67 @@ static int test_noise_and_analog_do_not_lock(void)
 	return 0;
 }
 
+static int test_extended_detection_does_not_swap(void)
+{
+	fake_t f = {0};
+	rt4d_vfo_auto_ops_t ops = ops_for(&f);
+	rt4d_vfo_auto_config_t cfg = { .hold_ms = 1000, .dwell_ms = 300 };
+	rt4d_vfo_auto_t a;
+	rt4d_vfo_auto_event_t ev;
+	uint8_t stream[256];
+	uint8_t chunk[36];
+	const uint16_t total = 720;
+	const uint64_t YSF_SYNC = 0xD471C9634DULL;
+
+	stream_fill(stream, total);
+	stream_put_sync(stream, 100, 20, YSF_SYNC);
+	stream_put_sync(stream, 580, 20, YSF_SYNC);
+	CHECK(rt4d_vfo_auto_init(&a, &ops, &f, &cfg));
+	CHECK(rt4d_vfo_auto_tune(&a, 433500000u, 1000, &ev) == RT4D_VFO_AUTO_EV_RETUNE);
+	uint32_t detect = 0, detect_ms = 0;
+	uint8_t detect_mode = 0;
+	for (uint16_t off = 0; off < total; off += 144) {
+		uint16_t n = (uint16_t)(total - off < 144 ? total - off : 144);
+		stream_chunk(stream, off, n, chunk);
+		uint32_t now = 1000u + 30u * (uint32_t)(off / 144u);
+		uint32_t m = rt4d_vfo_auto_feed(&a, chunk, n, now, &ev);
+		if ((m & RT4D_VFO_AUTO_EV_DETECT) != 0u) {
+			detect = m;
+			detect_ms = now;
+			detect_mode = ev.mode;
+		}
+	}
+	CHECK(detect == RT4D_VFO_AUTO_EV_DETECT && detect_mode == RT4D_VFO_MODE_YSF);
+	CHECK(detect_ms == 1120u);
+	CHECK(rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_DETECTED);
+	CHECK(rt4d_vfo_auto_mode(&a) == RT4D_VFO_MODE_YSF);
+	// No handoff: DMR/P25/NXDN entry callbacks untouched, calibration stream stays running.
+	CHECK(f.enter_dmr_count == 0 && f.enter_p25_count == 0 && f.enter_nxdn_count == 0);
+	CHECK(f.stop_cal_count == 0 && f.start_cal_count == 1);
+	CHECK(!f.fm_on && f.fm_on_count == 0 && f.fm_off_count >= 1);
+
+	// While a prompt is pending (DETECTED) the normal FM-fallback dwell does not fire.
+	CHECK(rt4d_vfo_auto_tick(&a, 1400, &ev) == 0);
+	CHECK(!f.fm_on && rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_DETECTED);
+	// Hold expiry re-arms detection without restarting the already-running calibration stream.
+	CHECK(rt4d_vfo_auto_tick(&a, detect_ms + 999u, &ev) == 0);
+	CHECK(rt4d_vfo_auto_tick(&a, detect_ms + 1000u, &ev) == RT4D_VFO_AUTO_EV_REARM);
+	CHECK(ev.mode == RT4D_VFO_MODE_YSF && ev.events == RT4D_VFO_AUTO_EV_REARM);
+	CHECK(rt4d_vfo_auto_state(&a) == RT4D_VFO_AUTO_ACQUIRE && !rt4d_vfo_auto_locked(&a));
+	CHECK(f.start_cal_count == 1 && f.stop_cal_count == 0);
+	// After re-arm, analog FM fallback starts a fresh dwell from the re-arm time.
+	CHECK(rt4d_vfo_auto_tick(&a, detect_ms + 1000u + 299u, &ev) == 0);
+	CHECK(rt4d_vfo_auto_tick(&a, detect_ms + 1000u + 300u, &ev) == RT4D_VFO_AUTO_EV_FM_FALLBACK);
+	CHECK(f.fm_on && rt4d_vfo_auto_fm_fallback(&a));
+	return 0;
+}
+
 int main(void)
 {
 	if (test_dmr_handoff_hold_and_rearm() || test_fm_fallback_dwell() ||
 	    test_handoff_failure_restarts_cal_and_detector() || test_p25_keeps_stream_and_refreshes_hold() ||
 	    test_nxdn2400_and_air_handoff_failure() || test_manual_retune_resets_immediately() ||
-	    test_noise_and_analog_do_not_lock()) {
+	    test_noise_and_analog_do_not_lock() || test_extended_detection_does_not_swap()) {
 		return 1;
 	}
 	printf("vfoAutoTest: ok\n");

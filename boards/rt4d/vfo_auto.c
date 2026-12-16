@@ -94,10 +94,14 @@ static uint32_t rearm(rt4d_vfo_auto_t *a, uint32_t now_ms, rt4d_vfo_auto_event_t
 {
 	uint8_t old_mode = a->detect.mode;
 	uint8_t old_errors = a->detect.sync_errors;
+	uint8_t old_state = a->state;
 
 	leave_lock(a);
 	// The calibration stream is stopped while stock DMR owns the module; always restart it for auto-detect.
-	(void)start_cal(a);
+	// An extended mode (YSF/M17/D-STAR) was only detected on the running stream, so leave it running.
+	if (old_state != RT4D_VFO_AUTO_DETECTED) {
+		(void)start_cal(a);
+	}
 	begin_acquire(a, now_ms);
 	fm_listen(a, false);
 	uint32_t mask = 0u;
@@ -227,10 +231,23 @@ uint32_t rt4d_vfo_auto_feed(rt4d_vfo_auto_t *a, const uint8_t *syms, uint16_t ns
 		if (dev.mode == RT4D_VFO_MODE_P25 || dev.mode == RT4D_VFO_MODE_NXDN) {
 			return handoff_air(a, now_ms, dev.mode, dev.sync_errors, ev);
 		}
+		if (dev.mode == RT4D_VFO_MODE_YSF || dev.mode == RT4D_VFO_MODE_M17 ||
+		    dev.mode == RT4D_VFO_MODE_DSTAR) {
+			// Resident signature detector saw an extended mode. Do not load/swap anything here:
+			// hold the detection for the UI prompt; the selected mode pack loads only on user OK.
+			// Mute the analog FM path while the prompt is pending (no digital noise on the speaker).
+			a->state = RT4D_VFO_AUTO_DETECTED;
+			a->fm_fallback = false;
+			fm_listen(a, false);
+			a->last_activity_ms = now_ms;
+			uint32_t mask = 0u;
+			emit(&mask, ev, RT4D_VFO_AUTO_EV_DETECT, dev.mode, dev.sync_errors, a->hz);
+			return mask;
+		}
 		return 0u;
 	}
 	if ((dmask & RT4D_VFO_EV_SYNC) != 0u && a->state != RT4D_VFO_AUTO_ACQUIRE) {
-		// P25/NXDN keep the symbol stream: a later sync refreshes the hold timer.
+		// P25/NXDN/extended detection keep the symbol stream: a later sync refreshes the hold timer.
 		a->last_activity_ms = now_ms;
 		uint32_t mask = 0u;
 		emit(&mask, ev, RT4D_VFO_AUTO_EV_SYNC, a->detect.mode, dev.sync_errors, a->hz);
