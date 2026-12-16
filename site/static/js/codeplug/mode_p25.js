@@ -5,6 +5,7 @@
 // show, as data. Talk targets are the contact list's: a group contact is a talk group, a private one a unit.
 
 import { u8, u16, u24, u32, s8, put16, put24, put32, grow } from "./modebytes.js";
+import { getName, putName, nameBytes } from "./fields.js";
 
 export const NAC_DEFAULT = 0x293, NAC_ANY = 0xF7E, NAC_REPEAT_ANY = 0xF7F, NAC_SET = 0x8000;
 export const UNIT_MAX = 0xFFFFFE;
@@ -138,6 +139,38 @@ export function encodeTsys(s, prev = null) {
 const optHex = (key, label, max, digits) => ({ key, label, type: "hex", min: 0, max, digits, any: true, format: (v) => hex(v, digits) });
 const byteOrUnknown = (key, label) => ({ key, label, type: "int", min: 0, max: 254, any: true });
 
+// A site's name (3.1): CODEPLUG_NAME_LEN octets after the RFSS and site IDs, laid out as a channel's name. A body of
+// two octets, from before names, has none
+export const SITE_NAME_AT = 2, SITE_NAME_LEN = 16;
+// The radio's rule for a name field (core/codeplug/codeplug.c name_field_ok): text up to the first 0x00 or 0xFF and
+// only padding after it, each character printable ASCII, a Latin-1 byte, a font glyph byte or a 3-byte UTF-8
+// sequence. A field that breaks it is read as no name, as the radio does
+export function nameFieldOk(b) {
+	let n = 0;
+	while (n < b.length && b[n] !== 0x00 && b[n] !== 0xFF) n++;
+	for (let i = n; i < b.length; i++) if (b[i] !== 0x00 && b[i] !== 0xFF) return false;
+	for (let i = 0; i < n; ) {
+		const c = b[i];
+		if ((c & 0xF0) === 0xE0 && i + 2 < n && (b[i + 1] & 0xC0) === 0x80 && (b[i + 2] & 0xC0) === 0x80 &&
+		    (((c & 0x0F) << 12) | ((b[i + 1] & 0x3F) << 6) | (b[i + 2] & 0x3F)) >= 0x800) {
+			i += 3;
+			continue;
+		}
+		if (!((c >= 0x20 && c <= 0x7E) || (c >= 0x80 && c <= 0x85) || (c >= 0xA0 && c <= 0xFE))) return false;
+		i += 1;
+	}
+	return true;
+}
+export function decodeSite(body) {
+	const b = body ?? new Uint8Array(0);
+	const field = b.subarray(SITE_NAME_AT, SITE_NAME_AT + SITE_NAME_LEN);
+	return {
+		rfss: !b.length || b[0] === P25_UNKNOWN ? null : b[0],
+		site: b.length < 2 || b[1] === P25_UNKNOWN ? null : b[1],
+		name: field.length && nameFieldOk(field) ? getName(field, 0, field.length) : "",
+	};
+}
+
 // The recommended ham system (docs/spec/ham-trunking.md 3): WACN 0x32350 (HAM in the Radix-50 code, shifted as WACN
 // names are), any system ID, control channel NAC 0x293, encrypted calls skipped
 export const HAM_P25 = { wacn: 0x32350, ccNac: 0x293 };
@@ -181,20 +214,28 @@ export const p25System = {
 		{ key: "skipEnc", label: "editor.p25.skip_enc", type: "bool", section: "calls", help: "editor.p25.skip_enc_help" },
 		{ key: "holdS", label: "editor.p25.hold", type: "int", min: 0, max: 255, section: "calls", help: "editor.p25.hold_help" },
 		{ key: "planOnly", label: "editor.p25.plan_only", type: "bool", section: "roaming", help: "editor.p25.plan_only_help" },
-		{ key: "roamDbm", label: "editor.p25.roam_dbm", type: "int", min: -128, max: 127, section: "roaming", help: "editor.p25.roam_dbm_help" },
+		{ key: "roamDbm", label: "editor.p25.roam_dbm", type: "int", min: -128, max: 0, section: "roaming", help: "editor.p25.roam_dbm_help" },
 	],
 	classes: [
 		{
 			cls: 1, name: "sites", group: true, groupLabel: "editor.p25.site_no", groupMax: 254,
-			newEntry: (list) => ({ group: Math.min(254, list.reduce((n, e) => Math.max(n, e.group + 1), 0)), rfss: null, site: null }),
-			decode: (body) => ({ rfss: u8(body, 0) === P25_UNKNOWN || !body.length ? null : body[0], site: u8(body, 1) === P25_UNKNOWN || body.length < 2 ? null : body[1] }),
+			newEntry: (list) => ({ group: Math.min(254, list.reduce((n, e) => Math.max(n, e.group + 1), 0)), rfss: null, site: null, name: "" }),
+			decode: decodeSite,
+			// A site without a name keeps the two-octet body older firmware and editors wrote; a name, or a body that
+			// held one, takes the whole field
 			encode: (e, body) => {
-				const v = grow(body, 2);
+				const named = !!e.name || (body?.length ?? 0) > SITE_NAME_AT;
+				const v = grow(body, named ? SITE_NAME_AT + SITE_NAME_LEN : SITE_NAME_AT);
 				v[0] = e.rfss ?? P25_UNKNOWN;
 				v[1] = e.site ?? P25_UNKNOWN;
+				if (named) putName(v, SITE_NAME_AT, SITE_NAME_LEN, e.name ?? "");
 				return v;
 			},
-			fields: [{ ...byteOrUnknown("rfss", "editor.p25.rfss"), help: "editor.p25.unknown_help" }, { ...byteOrUnknown("site", "editor.p25.site"), help: "editor.p25.unknown_help" }],
+			fields: [
+				{ ...byteOrUnknown("rfss", "editor.p25.rfss"), help: "editor.p25.unknown_help" },
+				{ ...byteOrUnknown("site", "editor.p25.site"), help: "editor.p25.unknown_help" },
+				{ key: "name", label: "editor.p25.site_name", type: "text", maxBytes: SITE_NAME_LEN, size: 12 },
+			],
 		},
 		{
 			cls: 0, name: "control", group: true, groupLabel: "editor.p25.site_no", groupMax: 254, control: true,
@@ -245,6 +286,7 @@ export const p25System = {
 		const sites = entries.filter((e) => e.cls === 1);
 		const groups = new Set(sites.map((e) => e.group));
 		if (groups.size !== sites.length) problem.err("entries", "p25_site_twice");
+		if (sites.some((e) => nameBytes(e.name ?? "") > SITE_NAME_LEN)) problem.err("entries", "p25_site_name_long", { max: SITE_NAME_LEN });
 		const plan = entries.filter((e) => e.cls === 2);
 		if (new Set(plan.map((e) => e.group)).size !== plan.length) problem.err("entries", "p25_iden_twice");
 		for (const e of entries.filter((x) => x.cls === 0 && x.control)) {

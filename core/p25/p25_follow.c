@@ -8,7 +8,7 @@
 #include <string.h>
 
 // It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-_Static_assert(sizeof(p25_follow_t) <= 480, "the trunking follower grew past its budget");
+_Static_assert(sizeof(p25_follow_t) <= 560, "the trunking follower grew past its budget");	// 480 before roaming
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -222,6 +222,173 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 
 static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
 static bool any_sysid(const p25_follow_cfg_t *c) { return c->sysid > 0xFFFu; }
+
+// ── Roaming (docs/spec/p25-trunking.md 4.1) ──
+// A new site held: its average starts again, and an automatic search waits a while
+static void roam_arrived(p25_follow_t *f, uint32_t now)
+{
+	p25_follow_roam_t *r = &f->roam;
+
+	r->avg16 = 0;
+	r->n = 0;
+	r->weak = false;
+	r->t_wait = now;
+	r->wait = P25_ROAM_STAY_MS;
+	r->backoff = P25_ROAM_BACKOFF_MS;
+	f->view.roam_dbm = 0;
+	f->view.roam_weak = false;
+}
+
+// The transmit side is idle: nothing waits to go or for an answer, PTT is up
+static bool roam_quiet(const p25_follow_t *f)
+{
+	return f->acc.pend == NO_OP && !f->acc.ptt && f->view.req != P25_REQ_WAIT && f->view.req != P25_REQ_QUEUED &&
+	       f->view.req != P25_REQ_TALK;
+}
+
+static void search_next(p25_follow_t *f, uint32_t now);
+
+static void search_start(p25_follow_t *f, bool manual, uint32_t now)
+{
+	p25_follow_roam_t *r = &f->roam;
+
+	r->manual = manual;
+	r->home = f->view.cc;
+	r->home_nac = f->view.nac;
+	r->home_dbm = r->n ? (int16_t)(r->avg16 / 16) : INT16_MIN;
+	r->best = 0xFF;
+	r->best_dbm = INT16_MIN;
+	f->view.state = P25_FOLLOW_SEARCH;
+	count(&f->view.searches);
+	search_next(f, now);
+}
+
+// The search is over: on to the strongest site where it beats the one held (by cfg.roam_hyst_db for an automatic
+// search), else back
+static void search_end(p25_follow_t *f, uint32_t now)
+{
+	p25_follow_roam_t *r = &f->roam;
+	int32_t need = r->home_dbm == INT16_MIN ? INT16_MIN : r->home_dbm + (r->manual ? 1 : f->cfg->roam_hyst_db);
+	bool move = r->best != 0xFF && r->best_dbm >= need;
+	uint8_t to = move ? r->best : r->home;
+	uint32_t hz = cc_hz(f, to);
+
+	f->view.cc = to;
+	f->view.cc_hz = hz;
+	if (move) {
+		// Another site: its identity and the transmit side's state are learned there again, as after a hunt
+		acc_lost(f);
+		count(&f->view.roams);
+		accept(f, r->nac_best, now);
+		roam_arrived(f, now);
+	} else {
+		accept(f, r->home_nac, now);
+		r->weak = false;
+		f->view.roam_weak = false;
+		r->t_wait = now;
+		r->wait = r->manual ? P25_ROAM_STAY_MS : r->backoff;
+		if (!r->manual)
+			r->backoff = r->backoff * 2 > P25_ROAM_BACKOFF_MAX ? P25_ROAM_BACKOFF_MAX : r->backoff * 2;
+	}
+	if (hz)
+		tune(f, hz, P25_FOLLOW_TUNE_CONTROL, 0);
+	else
+		hunt_start(f, now);
+}
+
+// The next site to measure: every control channel but the one held (and its frequency), each once
+static void search_next(p25_follow_t *f, uint32_t now)
+{
+	p25_follow_roam_t *r = &f->roam;
+	uint8_t n = cc_count(f);
+	uint32_t home_hz = cc_hz(f, r->home);
+	uint8_t i = f->view.cc;
+
+	r->heard = r->measuring = false;
+	r->sum = 0;
+	r->cnt = 0;
+	f->have_id = false;
+	f->t_state = now;
+	while (n) {
+		i = (uint8_t)(i + 1 >= n ? 0 : i + 1);
+		if (i == r->home)
+			break;
+		uint32_t hz = cc_hz(f, i);
+
+		if (hz && hz != home_hz) {
+			f->view.cc = i;
+			f->view.cc_hz = hz;
+			tune(f, hz, P25_FOLLOW_TUNE_CONTROL, 0);
+			return;
+		}
+	}
+	search_end(f, now);
+}
+
+// A block on the site searched: its system's identity starts the measurement
+static void search_block(p25_follow_t *f, const p25_tsbk_t *m, bool known, uint16_t nac, uint32_t now)
+{
+	const p25_follow_cfg_t *c = f->cfg;
+	p25_follow_roam_t *r = &f->roam;
+
+	if (r->measuring)
+		return;
+	r->heard = true;
+	r->nac = nac;
+	if (known && (m->kind == P25_TSBK_NET || (m->kind == P25_TSBK_RFSS && any_wacn(c)))) {
+		uint16_t sysid = m->kind == P25_TSBK_NET ? m->u.net.sysid : m->u.site.sysid;
+		bool ok = (any_sysid(c) || sysid == c->sysid) &&
+			  (m->kind != P25_TSBK_NET || any_wacn(c) || m->u.net.wacn == c->wacn);
+
+		if (!ok) {
+			count(&f->view.wrong_sys);
+			search_next(f, now);
+			return;
+		}
+		f->have_id = true;
+	}
+	if ((any_wacn(c) && any_sysid(c)) || f->have_id) {
+		r->measuring = true;
+		r->t_meas = now;
+		r->sum = 0;
+		r->cnt = 0;
+	}
+}
+
+static void search_tick(p25_follow_t *f, uint32_t now)
+{
+	p25_follow_roam_t *r = &f->roam;
+
+	if (r->measuring) {
+		if (!elapsed(now, r->t_meas, P25_ROAM_MEAS_MS))
+			return;
+		if (r->cnt) {
+			int16_t dbm = (int16_t)(r->sum / (int32_t)r->cnt);
+
+			if (r->best == 0xFF || dbm > r->best_dbm) {
+				r->best = f->view.cc;
+				r->best_dbm = dbm;
+				r->nac_best = r->nac;
+			}
+		}
+		search_next(f, now);
+	} else if (elapsed(now, f->t_state, r->heard ? P25_ROAM_ID_MS : P25_FOLLOW_DWELL_MS)) {
+		search_next(f, now);
+	}
+}
+
+// On the control channel held: a weak average for long enough starts a search
+static void roam_tick(p25_follow_t *f, uint32_t now)
+{
+	const p25_follow_cfg_t *c = f->cfg;
+	p25_follow_roam_t *r = &f->roam;
+
+	if (!c->roam_dbm || f->view.roam_locked || !r->weak || r->n < P25_ROAM_SAMPLES ||
+	    !elapsed(now, r->t_weak, P25_ROAM_WEAK_MS) || !elapsed(now, r->t_wait, r->wait) || !roam_quiet(f) ||
+	    cc_count(f) < 2)
+		return;
+	search_start(f, false, now);
+}
 
 // ── Following ──
 static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
@@ -667,13 +834,20 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	p25_tsbk_t m;
 	bool known = p25_tsbk_parse(blk, &m);
 
-	if (st != P25_FOLLOW_HUNT && st != P25_FOLLOW_CONTROL)
+	if (st != P25_FOLLOW_HUNT && st != P25_FOLLOW_CONTROL && st != P25_FOLLOW_SEARCH)
 		return;
 	if (c->nac != P25_NAC_ANY && nac != c->nac) {
 		// Another system on the frequency
 		count(&f->view.wrong_sys);
 		if (st == P25_FOLLOW_HUNT && f->phase != PH_BACKOFF)
 			hunt_next(f, now);
+		else if (st == P25_FOLLOW_SEARCH && !f->roam.measuring)
+			search_next(f, now);
+		return;
+	}
+	if (st == P25_FOLLOW_SEARCH) {
+		// A site searched: only its identity and its signal count; its grants are not followed
+		search_block(f, &m, known, nac, now);
 		return;
 	}
 	if (m.kind == P25_TSBK_MFR) {
@@ -705,6 +879,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 			return;
 		}
 		accept(f, nac, now);
+		roam_arrived(f, now);
 	}
 	f->t_good = now;
 	f->acc.heard = true;
@@ -838,6 +1013,7 @@ void p25_follow_retuned(p25_follow_t *f, uint32_t now)
 	f->tuning = false;
 	// Timers run from the moment the receiver is there
 	f->t_state = now;
+	f->t_tuned = now;
 	if (f->view.state == P25_FOLLOW_VOICE)
 		f->t_call = f->t_good = now;
 	else if (f->view.state == P25_FOLLOW_CONTROL)
@@ -1009,7 +1185,12 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 			hunt_start(f, now);
 		} else {
 			acc_tick(f, now);
+			if (f->view.state == P25_FOLLOW_CONTROL)
+				roam_tick(f, now);
 		}
+		break;
+	case P25_FOLLOW_SEARCH:
+		search_tick(f, now);
 		break;
 	case P25_FOLLOW_VOICE:
 		if (f->view.req == P25_REQ_TALK) {
@@ -1060,6 +1241,12 @@ void p25_follow_ptt(p25_follow_t *f, bool down, uint32_t now)
 		return;
 	view_begin(f);
 	f->acc.ptt = down;
+	if (down && f->view.state == P25_FOLLOW_SEARCH) {
+		// PTT ends a search: back to the site held, where the request goes
+		f->roam.best = 0xFF;
+		f->roam.manual = true;	// (no back-off for a search cut short)
+		search_end(f, now);
+	}
 	if (!down) {
 		// Released before the grant: the request is dropped (a grant that comes later is not taken)
 		if (f->view.req != P25_REQ_TALK) {
@@ -1087,6 +1274,51 @@ void p25_follow_talk_end(p25_follow_t *f, uint32_t now)
 	f->view.req = P25_REQ_IDLE;
 	if (f->view.state == P25_FOLLOW_VOICE)
 		leave(f, LEAVE_TERM, now);
+	view_end(f);
+}
+
+void p25_follow_signal(p25_follow_t *f, int16_t dbm, uint32_t now)
+{
+	p25_follow_roam_t *r = &f->roam;
+
+	if (f->tuning || !elapsed(now, f->t_tuned, P25_ROAM_SETTLE_MS))
+		return;
+	view_begin(f);
+	if (f->view.state == P25_FOLLOW_CONTROL) {
+		int32_t x = (int32_t)dbm * 16;
+
+		r->avg16 = r->n ? r->avg16 + (x - r->avg16) / 8 : x;
+		if (r->n < UINT8_MAX)
+			r->n++;
+		f->view.roam_dbm = (int16_t)(r->avg16 / 16);
+		bool weak = f->cfg->roam_dbm && f->view.roam_dbm < f->cfg->roam_dbm;
+
+		if (weak && !r->weak)
+			r->t_weak = now;
+		r->weak = weak;
+		f->view.roam_weak = weak;
+	} else if (f->view.state == P25_FOLLOW_SEARCH && r->measuring && r->cnt < UINT16_MAX) {
+		r->sum += dbm;
+		r->cnt++;
+	}
+	view_end(f);
+}
+
+bool p25_follow_roam_now(p25_follow_t *f, uint32_t now)
+{
+	if (f->view.state != P25_FOLLOW_CONTROL || f->tuning || !roam_quiet(f) || cc_count(f) < 2)
+		return false;
+	view_begin(f);
+	f->view.roam_locked = false;
+	search_start(f, true, now);
+	view_end(f);
+	return true;
+}
+
+void p25_follow_lock(p25_follow_t *f, bool on)
+{
+	view_begin(f);
+	f->view.roam_locked = on;
 	view_end(f);
 }
 

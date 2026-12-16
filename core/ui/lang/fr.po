@@ -3418,6 +3418,36 @@ msgid "Wake probe"
 msgstr "Sonde réveil"
 
 #: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_SITE_LOCKED"
+msgid "Site locked"
+msgstr "Site verrouillé"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_ROAMING_AGAIN"
+msgid "Roaming again"
+msgstr "Roaming à nouveau"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_ALREADY_SEARCHING"
+msgid "Already searching"
+msgstr "Recherche en cours"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_NO_OTHER_SITE"
+msgid "No other site"
+msgstr "Aucun autre site"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_NOT_NOW"
+msgid "Not during a call"
+msgstr "Pas pendant un appel"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_SEARCHING"
+msgid "Searching sites"
+msgstr "Recherche sites"
+
+#: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_MUST_MATCH_REPEATERS"
 msgid "Must match the repeaters"
 msgstr "Conforme répéteurs"
@@ -3458,24 +3488,9 @@ msgid "Can't roam on this channel"
 msgstr "Roam impossible canal"
 
 #: core/ui/ui_menus.c
-msgctxt "ROAM_TOAST_ALREADY_SEARCHING"
-msgid "Already searching"
-msgstr "Recherche en cours"
-
-#: core/ui/ui_menus.c
-msgctxt "ROAM_TOAST_SEARCHING"
-msgid "Searching sites"
-msgstr "Recherche sites"
-
-#: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_LOCKED_TO"
 msgid "Locked to "
 msgstr "Verrouillé sur "
-
-#: core/ui/ui_menus.c
-msgctxt "ROAM_TOAST_ROAMING_AGAIN"
-msgid "Roaming again"
-msgstr "Roaming à nouveau"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_PICK_BACK"
@@ -3826,6 +3841,16 @@ msgstr "Rappeler"
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "Nom / numéro TG"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_ROAM_NOW"
+msgid "Roam now"
+msgstr "Roaming maintenant"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SITE_LOCK"
+msgid "Site lock"
+msgstr "Verrou site"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -4988,6 +5013,11 @@ msgid "Finding system"
 msgstr "Recherche système"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_SEARCH"
+msgid "Searching sites"
+msgstr "Recherche sites"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_WAIT"
 msgid "Wait"
 msgstr "Attente"
@@ -5041,6 +5071,21 @@ msgstr "Pas de fréq TX"
 msgctxt "HOME_STATE_NO_CALLSIGN"
 msgid "No callsign"
 msgstr "Pas d'indicatif"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_DMON"
+msgid "DMon"
+msgstr "DMon"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_SITE_LOCK"
+msgid "Lock"
+msgstr "Verr"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_P25_SITE"
+msgid "Site"
+msgstr "Site"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
@@ -5436,11 +5481,6 @@ msgstr "Roam ?"
 msgctxt "HOME_CHIP_ROAM"
 msgid "Roam"
 msgstr "Roam"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_DMON"
-msgid "DMon"
-msgstr "DMon"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_PRIVACY"

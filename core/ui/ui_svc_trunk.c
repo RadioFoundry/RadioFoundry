@@ -9,6 +9,9 @@
 #include "radio/radio_trunk.h"
 #include "codeplug/codeplug_modes.h"
 #include "ui/fmt.h"
+#if CONFIG_P25_TRUNK
+#include "p25/p25_codeplug.h"
+#endif
 
 #if CONFIG_DMR_TRUNK
 int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable)
@@ -89,5 +92,18 @@ bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len)
 	(void)len;
 	return false;
 #endif
+}
+#endif
+
+#if CONFIG_P25_TRUNK
+bool ui_svc_p25_site_name(uint8_t n, uint8_t rfss, uint8_t site, char *name)
+{
+	p25_site_t s;
+	name[0] = '\0';
+	if (!p25_site_find(n, rfss, site, &s) || s.name[0] == '\0') {
+		return false;
+	}
+	memcpy(name, s.name, CODEPLUG_NAME_LEN + 1);
+	return true;
 }
 #endif

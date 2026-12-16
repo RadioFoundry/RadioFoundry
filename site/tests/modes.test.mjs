@@ -14,7 +14,7 @@ import { decode, encode, empty, newChannel, newContact, remove, validate, number
 import { MODE_KEY, decodeTag, encodeTag, newSystem, setKind, syncModes, decodeSystemRecord, identityKey, countSecrets, withoutSecrets } from "../static/js/codeplug/channelmodes.js";
 import { KINDS, SYSTEM_TYPES, offeredKinds, offeredTypes, kindName } from "../static/js/codeplug/modes.js";
 import { nameCheck } from "../static/js/codeplug/modebytes.js";
-import { decodeConv, encodeConv, decodeUnit, decodeTsys, p25System, NAC_ANY } from "../static/js/codeplug/mode_p25.js";
+import { decodeConv, encodeConv, decodeUnit, decodeTsys, decodeSite, p25System, NAC_ANY } from "../static/js/codeplug/mode_p25.js";
 import { t3System, OPTS as T3_OPTS } from "../static/js/codeplug/mode_t3.js";
 import { aesSystem, randomAesKey } from "../static/js/codeplug/mode_aes.js";
 
@@ -68,6 +68,33 @@ test("vectors: P25 trunked system block and identifier plan rows", () => {
 		const e = plan.decode(bytes(b));
 		assert.deepEqual([e.baseHz, e.spacingHz, e.txOffsetHz >>> 0, e.bwHz, e.tdma ? 1 : 0, e.tdma ? e.slots : 1], [base, sp, off, bw, type, slots], l);
 	}
+});
+
+test("vectors: P25 site entries and their names", () => {
+	const v = vectors("p25site");
+	assert.ok(v.length >= 6);
+	const sites = p25System.classes.find((c) => c.cls === 1);
+	for (const l of v) {
+		const [b, rfss, site, ...name] = l.split(" ");
+		const e = decodeSite(bytes(b));
+		assert.deepEqual([e.rfss ?? 0xFF, e.site ?? 0xFF, e.name], [parseInt(rfss, 16), parseInt(site, 16), name.join(" ")], l);
+		assert.equal(sites.decode, decodeSite);
+	}
+	// A site without a name keeps the two-octet body; a name takes the whole field, padded; clearing a name keeps the
+	// field, emptied
+	assert.equal(hexOf(sites.encode({ rfss: 2, site: 40, name: "" }, null)), "0228");
+	const named = sites.encode({ rfss: 2, site: 40, name: "Eastwood" }, bytes("0228"));
+	assert.equal(hexOf(named), "022845617374776F6F64FFFFFFFFFFFFFFFF");
+	assert.deepEqual(decodeSite(named), { rfss: 2, site: 40, name: "Eastwood" });
+	assert.equal(hexOf(sites.encode({ rfss: null, site: 7, name: "" }, named)), "FF07" + "FF".repeat(16));
+	// Text a name field can't hold is cut at a whole character
+	assert.equal(decodeSite(sites.encode({ rfss: 1, site: 1, name: "中".repeat(6) }, null)).name, "中".repeat(5));
+
+	// ... and the system's check says so
+	const errs = [];
+	const problem = { err: (item, code) => errs.push(code), warn: () => {} };
+	p25System.validate({}, {}, [{ cls: 1, group: 0, rfss: 1, site: 1, name: "A".repeat(17) }], problem);
+	assert.deepEqual(errs, ["p25_site_name_long"]);
 });
 
 test("registry: unique ids, names, a module each", () => {

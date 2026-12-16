@@ -217,6 +217,11 @@ transmit.
 **Sites** and **Channel plan** (per identifier: base frequency, spacing, TX offset, bandwidth) are optional. Without a
 plan entry the radio uses the plan the control channel sends.
 
+Each site has a number, the **RFSS** and **Site ID** its control channel broadcasts (in decimal), and an optional
+**Name** of up to 16 characters. Set each control channel's **Site** to the site's number. On a trunked channel, home
+shows the name of the site the radio is on, or "Site" and the site ID when the site has no name. A tool such as
+SDRTrunk shows the RFSS and site IDs a control channel broadcasts. Firmware older than this feature ignores the names.
+
 **P25 trunked channel:** pick the **System** and the talk group (**TX contact**). **Follow every group of the system**
 follows calls to every talk group, not just the channel's. **Fallback channel** is kept in the codeplug; the radio
 doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of its own.

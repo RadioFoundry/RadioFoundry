@@ -33,6 +33,16 @@
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000
 
+// Roaming between the system's sites (docs/spec/p25-trunking.md 4.1), ms
+#define P25_ROAM_SETTLE_MS	150	// signal readings this soon after a retune are of the old channel: dropped
+#define P25_ROAM_WEAK_MS	5000	// the control channel's average below cfg.roam_dbm this long: a search
+#define P25_ROAM_SAMPLES	20	// ... with at least this many readings in the average
+#define P25_ROAM_ID_MS		1500	// a site searched: its system's identity within this, or the next
+#define P25_ROAM_MEAS_MS	400	// ... then its signal measured this long
+#define P25_ROAM_STAY_MS	30000	// on a site at least this long before an automatic search
+#define P25_ROAM_BACKOFF_MS	60000	// a search that stayed: the wait before the next, doubled each time
+#define P25_ROAM_BACKOFF_MAX	300000
+
 // p25_follow_cfg_t.flags
 #define P25_FOLLOW_SKIP_ENC	0x01	// grants and calls marked encrypted are not followed
 #define P25_FOLLOW_PLAN_ONLY	0x02	// only the programmed identifier plan: identifiers off air are not learned
@@ -92,6 +102,9 @@ typedef struct {
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
 	bool phase2;		// the caller receives two-slot (Phase 2) voice channels: their grants are followed
 				// (view.slot says which slot), else refused (P25_REFUSE_TDMA)
+	int8_t roam_dbm;	// the control channel's average below this: search the other sites (4.1); 0 no automatic
+				// search (p25_follow_roam_now still searches)
+	uint8_t roam_hyst_db;	// an automatic search moves to a site this much stronger than the one held
 } p25_follow_cfg_t;
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
@@ -111,7 +124,8 @@ typedef struct {
 	bool (*send)(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx);
 } p25_follow_hooks_t;
 
-enum { P25_FOLLOW_OFF, P25_FOLLOW_HUNT, P25_FOLLOW_CONTROL, P25_FOLLOW_VOICE };
+// SEARCH: the other sites' control channels measured in turn (4.1), then back to the one held or on to the strongest
+enum { P25_FOLLOW_OFF, P25_FOLLOW_HUNT, P25_FOLLOW_CONTROL, P25_FOLLOW_VOICE, P25_FOLLOW_SEARCH };
 // Why the last grant we wanted was not followed
 enum {
 	P25_REFUSE_NONE,
@@ -177,6 +191,11 @@ typedef struct {
 	uint32_t talk_hz;	// our voice channel's transmit frequency
 	uint8_t reg_tx, reg_ok, aff_tx, aff_ok, req_tx, req_grant, denials, queued, timeouts, send_fail, inb_busy;
 	uint8_t slot;		// the voice channel's slot on a two-slot carrier; 0xFF a one-slot channel, or none
+	// Roaming (4.1)
+	int16_t roam_dbm;	// the control channel held: its average signal, 0 not measured yet
+	bool roam_locked;	// p25_follow_lock: no automatic search
+	bool roam_weak;		// the average is below cfg.roam_dbm
+	uint16_t searches, roams;	// searches made, and those that moved to another site
 } p25_follow_view_t;
 
 typedef struct {
@@ -208,6 +227,23 @@ typedef struct {
 	uint16_t reg_sysid;
 } p25_follow_acc_t;
 
+// Roaming's state (4.1)
+typedef struct {
+	int32_t avg16;		// the control channel held: its average signal, dBm x 16
+	uint8_t n;		// readings in it (saturating)
+	bool weak;		// below cfg.roam_dbm since t_weak
+	bool manual;		// the search in hand was asked (p25_follow_roam_now)
+	bool heard;		// the site searched: a block of the system's NAC heard
+	bool measuring;		// ... its identity matched: its signal is being measured since t_meas
+	uint8_t home, best;	// the control channel held before the search, the strongest site found (0xFF none)
+	uint16_t home_nac, nac, nac_best;	// their NACs (the one searched now)
+	int16_t home_dbm, best_dbm;
+	int32_t sum;		// the site searched: its readings
+	uint16_t cnt;
+	uint32_t t_weak, t_meas, t_wait, wait;	// no automatic search before t_wait + wait
+	uint32_t backoff;
+} p25_follow_roam_t;
+
 typedef struct {
 	const p25_follow_cfg_t *cfg;		// the caller's, kept until p25_follow_end
 	const p25_follow_hooks_t *hooks;
@@ -230,6 +266,8 @@ typedef struct {
 	bool have_id;		// the candidate's system identity matched
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
+	p25_follow_roam_t roam;
+	uint32_t t_tuned;	// the receiver came to the frequency tuned last
 	rx_seen_t seen;		// P25_FOLLOW_BAD_CRC: blocks that failed their CRC lately
 	p25_follow_iden_e iden[P25_FOLLOW_IDENS];
 	p25_follow_view_t view;
@@ -256,6 +294,15 @@ void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 void p25_follow_tick(p25_follow_t *f, uint32_t now);
 // A copy of the view for another task
 void p25_follow_view(const p25_follow_t *f, p25_follow_view_t *out);
+
+// ── Roaming between the system's sites (4.1) ──
+// The receiver's signal, dBm, at least every 100 ms: averaged on the control channel held, measured on a site searched
+void p25_follow_signal(p25_follow_t *f, int16_t dbm, uint32_t now);
+// Search the other sites now and move to the strongest of all, the one held included; a lock ends. False when it
+// can't now (not on a control channel, a request in hand, no other site)
+bool p25_follow_roam_now(p25_follow_t *f, uint32_t now);
+// Lock to the site held: no automatic search until unlocked (a search in hand goes on)
+void p25_follow_lock(p25_follow_t *f, bool on);
 
 // ── The transmit side (cfg.flags P25_FOLLOW_TX) ──
 // Whether PTT can ask for a voice channel now, from a view: P25_TALK_*

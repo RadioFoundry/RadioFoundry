@@ -1536,7 +1536,7 @@ static void quick_monitor(uint8_t kind)
 // the tile is TX freq and the monitor stays on its key)
 void ui_monitor_toggle(void)
 {
-	quick_monitor(view->ch.mode == RADIO_MODE_DMR ? QT_HEAR_ALL : QT_MONITOR);
+	quick_monitor(ui_quick_kind(4, view) == QT_HEAR_ALL || view->ch.mode == RADIO_MODE_DMR ? QT_HEAR_ALL : QT_MONITOR);
 }
 
 // A side key set to Talkaround/Rev: a duplex channel's repeat, talkaround and reverse in turn, no reverse on DMR
@@ -2443,6 +2443,10 @@ void ui_app_key(const input_event_t *ev)
 			return;
 		case ACT_SPLIT:
 			ui_split_key();
+			return;
+		case ACT_ROAM_NOW:
+		case ACT_SITE_LOCK:
+			ui_roam_key(ev->action == ACT_SITE_LOCK);
 			return;
 #if CONFIG_DUAL_WATCH
 		case ACT_DUAL_WATCH:

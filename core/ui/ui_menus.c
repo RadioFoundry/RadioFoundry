@@ -6243,6 +6243,40 @@ static void roam_item(uint16_t i, ui_item_t *it)
 #endif
 }
 
+static void roam_select(uint16_t i, bool hold);
+
+// A side key set to Roam now or Site lock (keyassign.h). A P25 trunked channel roams between its system's sites
+// (p25-trunking.md 4.1); elsewhere it is DMR repeater roaming, as Tools > Roaming's rows 2 and 3
+void ui_roam_key(bool lock)
+{
+	const radio_view_t *v = ui_view();
+	(void)v;
+#if CONFIG_P25_TRUNK
+	if (v->ch.mode == RADIO_MODE_P25 && v->ch.kind == CODEPLUG_KIND_P25_TRUNK && v->p25.trunk != RADIO_P25_TRUNK_OFF) {
+		if (lock) {
+			bool on = (v->p25.troam & RADIO_P25_ROAM_LOCKED) == 0;
+			ui_svc_roam(on ? RROAM_LOCK : RROAM_UNLOCK);
+			ui_toast(on ? TR(ROAM_TOAST_SITE_LOCKED, "Site locked") : TR(ROAM_TOAST_ROAMING_AGAIN, "Roaming again"));
+		} else if (v->p25.trunk == RADIO_P25_TRUNK_SEARCH) {
+			ui_toast(TR(ROAM_TOAST_ALREADY_SEARCHING, "Already searching"));
+		} else if ((v->p25.troam & RADIO_P25_ROAM_SITES) == 0) {
+			ui_toast(TR(ROAM_TOAST_NO_OTHER_SITE, "No other site"));
+		} else if (v->p25.trunk != RADIO_P25_TRUNK_CONTROL) {
+			ui_toast(TR(ROAM_TOAST_NOT_NOW, "Not during a call"));
+		} else {
+			ui_svc_roam(RROAM_NOW);
+			ui_toast(TR(ROAM_TOAST_SEARCHING, "Searching sites"));
+		}
+		return;
+	}
+#endif
+#if CONFIG_DMR_ROAMING
+	roam_select(lock ? RM_LOCK : RM_NOW, false);
+#else
+	(void)lock;
+#endif
+}
+
 static void roam_select(uint16_t i, bool hold)
 {
 	(void)hold;
@@ -6883,6 +6917,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_YSF
 					 KEYFN_YSF_ROOMS,
 #endif
+#if CONFIG_DMR_ROAMING || CONFIG_P25_TRUNK
+					 KEYFN_ROAM_NOW, KEYFN_SITE_LOCK,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -6909,6 +6946,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_YSF
 					     TRN(WX_TITLE, "Rooms"),
 #endif
+#if CONFIG_DMR_ROAMING || CONFIG_P25_TRUNK
+					     TRN(KEYFN_VALUE_ROAM_NOW, "Roam now"), TRN(KEYFN_VALUE_SITE_LOCK, "Site lock"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN, KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
@@ -6928,6 +6968,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #endif
 #if CONFIG_YSF
 					KEYFN_YSF_ROOMS,
+#endif
+#if CONFIG_DMR_ROAMING || CONFIG_P25_TRUNK
+					KEYFN_ROAM_NOW, KEYFN_SITE_LOCK,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -6953,6 +6996,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 #if CONFIG_YSF
 					    TRN(WX_TITLE, "Rooms"),
+#endif
+#if CONFIG_DMR_ROAMING || CONFIG_P25_TRUNK
+					    TRN(KEYFN_VALUE_ROAM_NOW, "Roam now"), TRN(KEYFN_VALUE_SITE_LOCK, "Site lock"),
 #endif
 };
 #endif

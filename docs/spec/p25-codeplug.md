@@ -120,7 +120,23 @@ Authentication and traffic keys are appended later; keys use the traffic key fam
 ### 3.1 Sites
 
 Generic entries ([channel-modes.md](channel-modes.md) 7.2) of class 1, one per site; the group is the site's number
-in the system (0-254). Body: RFSS (1), site (1), 0xFF = not known. Both are for display and roaming only.
+in the system (0-254). Both IDs are for display and roaming only. Body:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | RFSS ID, 0xFF = not known |
+| 1 | 1 | Site ID, 0xFF = not known |
+| 2 | 16 | Name, as a channel record's name field; optional |
+
+A body of two octets has no name; older firmware and editors write that form and read only the IDs of a longer one. A
+name field that breaks the name rule (`name_field_ok`) reads as no name. The editor writes the two-octet form for a
+site without a name, and keeps the whole field once a site's body has one.
+
+The radio names the site it is on from these entries (`p25_site_find`): the first site entry of the system whose site
+ID is the one the control channel broadcasts (RFSS status, [p25-trunking.md](p25-trunking.md)) and whose RFSS ID is
+that site's, or not known. Home shows its name; with no entry, or an entry without a name, it shows "Site" and the
+broadcast site ID ([ui.md](ui.md)). The editor's and the firmware's decoders share vectors (`p25site` in
+`tests/vectors/channel-modes.txt`).
 
 ### 3.2 Control channels
 

@@ -1715,6 +1715,163 @@ static void testFollowOptions(void)
 }
 
 // Random input: never a crash, never a tune to nothing
+// ── Roaming between sites (docs/spec/p25-trunking.md 4.1) ──
+// Three sites' control channels; each sends its network status while alive, at the signal level set for it
+#define HZ_RS1		851100000u
+#define HZ_RS2		851200000u
+#define HZ_RS3		851300000u
+static struct { uint32_t hz; int16_t dbm; bool alive; uint32_t wacn; } rsite[3];
+static uint32_t roam_tuned(void) { return ntunes ? tunes[ntunes - 1].hz : 0; }
+static int rsite_at(uint32_t hz)
+{
+	for (int i = 0; i < 3; i++)
+		if (rsite[i].hz == hz)
+			return i;
+	return -1;
+}
+static void roam_run(p25_follow_t *f, uint32_t ms)
+{
+	for (uint32_t end = now_ms + ms; now_ms < end;) {
+		now_ms += 10;
+		int i = rsite_at(roam_tuned());
+
+		if (i >= 0 && rsite[i].alive && !tune_pending) {
+			if (now_ms % 200 == 0) {
+				uint8_t b[P25_TSBK_BYTES];
+
+				mk_net(b, rsite[i].wacn, SYSID);
+				p25_follow_tsbk(f, b, NAC, now_ms);
+			}
+			if (now_ms % 50 == 0)
+				p25_follow_signal(f, rsite[i].dbm, now_ms);
+		}
+		p25_follow_tick(f, now_ms);
+		if (tune_pending)
+			retune(f);
+	}
+}
+static bool tuned_to(unsigned from, uint32_t hz)
+{
+	for (unsigned i = from; i < ntunes; i++)
+		if (tunes[i].hz == hz)
+			return true;
+	return false;
+}
+
+static void testRoaming(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_RS1, .site = 1 }, { .hz = HZ_RS2, .site = 2 }, { .hz = HZ_RS3, .site = 3 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 3, .cc = cc,
+				 .roam_dbm = -105, .roam_hyst_db = 6 };
+	p25_follow_view_t v;
+	unsigned n;
+
+	rsite[0] = (typeof(rsite[0])){ HZ_RS1, -100, true, WACN };
+	rsite[1] = (typeof(rsite[0])){ HZ_RS2, -95, true, WACN };
+	rsite[2] = (typeof(rsite[0])){ HZ_RS3, -108, true, WACN };
+	ntunes = 0;
+	tune_pending = false;
+	now_ms = 5000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	roam_run(&f, 1000);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 0 && v.roam_dbm == -100 && !v.roam_weak, "on the first site: %d dBm",
+	      v.roam_dbm);
+	// Above the threshold: no search however long, though another site is stronger
+	roam_run(&f, 60000);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 0 && v.searches == 0, "a good site: no search");
+
+	// It weakens: a search once the average has been below the threshold P25_ROAM_WEAK_MS, then the strongest site
+	rsite[0].dbm = -112;
+	n = ntunes;
+	roam_run(&f, 2000);
+	CHECK(view(&f).roam_weak && view(&f).searches == 0, "weak, not yet long enough");
+	roam_run(&f, P25_ROAM_WEAK_MS + 4 * (P25_ROAM_ID_MS + P25_ROAM_MEAS_MS));
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 1 && v.cc_hz == HZ_RS2 && v.searches == 1 && v.roams == 1 &&
+	      tuned_to(n, HZ_RS3), "moved to the strongest site: cc %u, %u searches, %u roams", v.cc, v.searches, v.roams);
+	CHECK(v.rfss == 0xFF && v.site == 0xFF, "the new site's identity is learned there");
+	roam_run(&f, 1000);
+	CHECK(view(&f).roam_dbm == -95 && !view(&f).roam_weak, "its own average: %d", view(&f).roam_dbm);
+
+	// Locked: no search, however weak
+	p25_follow_lock(&f, true);
+	rsite[1].dbm = -118;
+	roam_run(&f, 90000);
+	v = view(&f);
+	CHECK(v.roam_locked && v.roam_weak && v.searches == 1 && v.cc == 1, "locked: stays");
+	p25_follow_lock(&f, false);
+
+	// Weak, but nothing beats it by the hysteresis (the first -112, 6 dB at least needed over -118 is -112: just
+	// enough; make it -114) and the third gone: the search comes back, and waits a while before the next
+	rsite[0].dbm = -114;
+	rsite[2].alive = false;
+	for (int k = 0; k < 400 && view(&f).searches < 2; k++)
+		roam_run(&f, 100);
+	for (int k = 0; k < 100 && view(&f).state == P25_FOLLOW_SEARCH; k++)
+		roam_run(&f, 100);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 1 && v.searches == 2 && v.roams == 1, "stayed: %u searches, cc %u",
+	      v.searches, v.cc);
+	uint32_t t0 = now_ms;
+	for (int k = 0; k < 4000 && view(&f).searches < 3; k++)
+		roam_run(&f, 100);
+	CHECK(now_ms - t0 >= P25_ROAM_BACKOFF_MS && now_ms - t0 <= P25_ROAM_BACKOFF_MS + 200,
+	      "still weak: the next search after the back-off, %u ms", (unsigned)(now_ms - t0));
+	for (int k = 0; k < 100 && view(&f).state == P25_FOLLOW_SEARCH; k++)
+		roam_run(&f, 100);
+	t0 = now_ms;
+	for (int k = 0; k < 4000 && view(&f).searches < 4; k++)
+		roam_run(&f, 100);
+	CHECK(now_ms - t0 >= 2 * P25_ROAM_BACKOFF_MS && now_ms - t0 <= 2 * P25_ROAM_BACKOFF_MS + 200,
+	      "the back-off doubled: %u ms", (unsigned)(now_ms - t0));
+	for (int k = 0; k < 100 && view(&f).state == P25_FOLLOW_SEARCH; k++)
+		roam_run(&f, 100);
+
+	// Roam now: the strongest of all, the one held included, without the hysteresis
+	CHECK(p25_follow_roam_now(&f, now_ms), "roam now");
+	CHECK(view(&f).state == P25_FOLLOW_SEARCH, "searching");
+	roam_run(&f, 4 * (P25_ROAM_ID_MS + P25_ROAM_MEAS_MS));
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 0 && v.roams == 2, "roam now: to the first (-114 over -118)");
+
+	// PTT during a search: back to the site held at once
+	rsite[1].dbm = -90;
+	CHECK(p25_follow_roam_now(&f, now_ms), "roam now again");
+	roam_run(&f, 100);
+	n = ntunes;
+	p25_follow_ptt(&f, true, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 0 && tunes[ntunes - 1].hz == HZ_RS1 && ntunes == n + 1,
+	      "PTT ends the search on the site held");
+	p25_follow_ptt(&f, false, now_ms);
+	roam_run(&f, 1000);
+
+	// Another system on a site's frequency: not a site
+	rsite[1].wacn = 0x12345;
+	rsite[0].dbm = -116;
+	CHECK(p25_follow_roam_now(&f, now_ms), "roam now: another system there");
+	roam_run(&f, 4 * (P25_ROAM_ID_MS + P25_ROAM_MEAS_MS));
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 0 && v.wrong_sys >= 1, "another system's site is not taken");
+
+	// Not on a control channel, or one site only: no search
+	static const p25_follow_cc_t one[] = { { .hz = HZ_RS1, .site = 1 } };
+	cfg.ncc = 1;
+	cfg.cc = one;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(!p25_follow_roam_now(&f, now_ms), "hunting: no search");
+	retune(&f);
+	roam_run(&f, 1000);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && !p25_follow_roam_now(&f, now_ms), "one site: no search");
+	p25_follow_end(&f);
+	cfg.ncc = 3;
+	cfg.cc = cc;
+}
+
 static void testFuzz(void)
 {
 	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
@@ -2511,6 +2668,7 @@ int main(void)
 	testFollowHand();
 	testFollowPhase2();
 	testFollowOptions();
+	testRoaming();
 	testAccess();
 	testAccessEarlyAnswers();
 	testAcceptBadCrc();

@@ -3420,6 +3420,36 @@ msgid "Wake probe"
 msgstr "唤醒探测"
 
 #: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_SITE_LOCKED"
+msgid "Site locked"
+msgstr "站点已锁定"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_ROAMING_AGAIN"
+msgid "Roaming again"
+msgstr "恢复漫游"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_ALREADY_SEARCHING"
+msgid "Already searching"
+msgstr "已在搜索"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_NO_OTHER_SITE"
+msgid "No other site"
+msgstr "无其他站点"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_NOT_NOW"
+msgid "Not during a call"
+msgstr "通话中不可用"
+
+#: core/ui/ui_menus.c
+msgctxt "ROAM_TOAST_SEARCHING"
+msgid "Searching sites"
+msgstr "正在搜索站点"
+
+#: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_MUST_MATCH_REPEATERS"
 msgid "Must match the repeaters"
 msgstr "须与中继台一致"
@@ -3460,24 +3490,9 @@ msgid "Can't roam on this channel"
 msgstr "本信道不能漫游"
 
 #: core/ui/ui_menus.c
-msgctxt "ROAM_TOAST_ALREADY_SEARCHING"
-msgid "Already searching"
-msgstr "已在搜索"
-
-#: core/ui/ui_menus.c
-msgctxt "ROAM_TOAST_SEARCHING"
-msgid "Searching sites"
-msgstr "正在搜索站点"
-
-#: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_LOCKED_TO"
 msgid "Locked to "
 msgstr "已锁定 "
-
-#: core/ui/ui_menus.c
-msgctxt "ROAM_TOAST_ROAMING_AGAIN"
-msgid "Roaming again"
-msgstr "恢复漫游"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_PICK_BACK"
@@ -3828,6 +3843,16 @@ msgstr "回呼"
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "TG 名称/号码"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_ROAM_NOW"
+msgid "Roam now"
+msgstr "立即漫游"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SITE_LOCK"
+msgid "Site lock"
+msgstr "锁定站点"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -4990,6 +5015,11 @@ msgid "Finding system"
 msgstr "搜索中"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_SEARCH"
+msgid "Searching sites"
+msgstr "正在搜索站点"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_WAIT"
 msgid "Wait"
 msgstr "请等待"
@@ -5043,6 +5073,21 @@ msgstr "无发射频率"
 msgctxt "HOME_STATE_NO_CALLSIGN"
 msgid "No callsign"
 msgstr "无呼号"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_DMON"
+msgid "DMon"
+msgstr "数听"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_SITE_LOCK"
+msgid "Lock"
+msgstr "锁"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_CHIP_P25_SITE"
+msgid "Site"
+msgstr "站点"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
@@ -5438,11 +5483,6 @@ msgstr "漫游？"
 msgctxt "HOME_CHIP_ROAM"
 msgid "Roam"
 msgstr "漫游"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_DMON"
-msgid "DMon"
-msgstr "数听"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_PRIVACY"

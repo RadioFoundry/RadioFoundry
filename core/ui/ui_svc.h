@@ -213,6 +213,12 @@ void ui_svc_t3_poll(uint32_t id);	// poll an MS for its short data (radio_req_t3
 void ui_svc_t3_dial(const char *digits);
 bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
 #endif
+#if CONFIG_P25_TRUNK
+// --- P25 trunked channels (docs/spec/p25-codeplug.md 3.1). The site heard is radio_view_t.p25.rfss and .site ---
+// The name system n gives the site with those IDs (CODEPLUG_NAME_LEN + 1): false when no site entry matches or it has
+// no name
+bool ui_svc_p25_site_name(uint8_t n, uint8_t rfss, uint8_t site, char *name);
+#endif
 
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
 typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT } ui_beep_t;

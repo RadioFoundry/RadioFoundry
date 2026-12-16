@@ -45,6 +45,11 @@ typedef struct {
 #define RADIO_P25_TRUNK_HUNT	1	// looking for the system's control channel
 #define RADIO_P25_TRUNK_CONTROL	2	// on the control channel, waiting for a call it follows
 #define RADIO_P25_TRUNK_VOICE	3	// on a voice channel, following a call (or talking on the one granted to us)
+#define RADIO_P25_TRUNK_SEARCH	4	// measuring the system's other sites, to move to a stronger one (p25-trunking.md 4.1)
+// radio_p25_view_t.troam
+#define RADIO_P25_ROAM_LOCKED	0x01u	// locked to the site held: no automatic search
+#define RADIO_P25_ROAM_WEAK	0x02u	// the site held is below the roaming threshold
+#define RADIO_P25_ROAM_SITES	0x04u	// the system has another site to roam to
 
 // Why PTT on a trunked channel, P25 or DMR Tier III, did not get a voice channel (TXDENY_TRUNK; the reason is in
 // radio_p25_view_t.twhy or radio_t3_brief_t.why)
@@ -92,6 +97,9 @@ typedef struct {
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
+	uint8_t rfss, site;	// a trunked channel's: the site the control channel broadcasts, 0xFF not heard
+	uint8_t troam;		// a trunked channel's roaming: RADIO_P25_ROAM_*
+	int16_t troam_dbm;	// ... the site held's average signal, 0 not measured
 } radio_p25_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while P25 runs)
@@ -180,6 +188,16 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id);
 void radio_p25_end(void);
 bool radio_p25_running(void);
 // The engine runs a trunked channel (P25T, CONFIG_P25_TRUNK): the follower tunes
+// Digital monitor on a trunked channel: every talk group of the system followed while on, the codeplug's choice again
+// when off (radio task; kept for the next trunked channel the engine starts)
+void radio_p25_trunk_monitor(bool on);
+// Roaming between a trunked system's sites (docs/spec/p25-trunking.md 4.1), radio task: the radio's threshold and
+// hysteresis (the system's own threshold first), kept for the next trunked channel; the receiver's level at each poll;
+// RROAM_NOW (search and move to the strongest), RROAM_LOCK, RROAM_UNLOCK, RROAM_LOCK_TOGGLE. False: not a trunked
+// channel now, or nothing to do (roam now with one site, or while a call or request is in hand)
+void radio_p25_roam_cfg(int8_t dbm, uint8_t hyst_db);
+void radio_p25_level(int16_t dbm);
+bool radio_p25_trunk_roam(uint8_t cmd);
 bool radio_p25_trunked(void);
 void radio_p25_retuned(void);
 // The settings or the channel's parameters changed: the engine takes them (not while transmitting)

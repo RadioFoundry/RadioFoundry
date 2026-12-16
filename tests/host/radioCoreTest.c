@@ -9114,6 +9114,57 @@ static void test_p25_trunk(void)
 	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.follows=1\n") != NULL);
+	// The site the control channel broadcasts is in the view (home shows it)
+	CHECK(v->rfss == 1 && v->site == 7);
+	// Digital monitor, the monitor key's press as on DMR: every talk group followed while on, no squelch opened
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch && !sm.view.monitor);
+	far_begin(TS_NAC, 1002, false, 300);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(800);
+	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && v->dst == 300 && v->src == 1002);
+	p25_engine_tx_stop(&far_eng);
+	site.grant_tg = 0;
+	run(600);
+	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	// Off again: the channel's talk group alone
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.dmr.hear_all_latch && !sm.view.monitor);
+	site.grant_tg = 300;
+	run(600);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	// On, then leaving the channel ends it; back, the channel's talk group alone again
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(!sm.view.dmr.hear_all_latch);
+	run(1500);
+	CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	site.grant_tg = 0;
+	run(300);
+	site.grant_tg = 300;
+	// Roaming (p25-trunking.md 4.1): two control channels, so another site to search; the lock and roam now go to the
+	// follower through the roaming requests
+	CHECK((v->troam & RADIO_P25_ROAM_SITES) != 0 && (v->troam & RADIO_P25_ROAM_LOCKED) == 0);
+	site.grant_tg = 0;
+	req(RREQ_ROAM, RROAM_LOCK);
+	run(100);
+	CHECK((v->troam & RADIO_P25_ROAM_LOCKED) != 0);
+	req(RREQ_ROAM, RROAM_LOCK_TOGGLE);
+	run(100);
+	CHECK((v->troam & RADIO_P25_ROAM_LOCKED) == 0);
+	CHECK(v->troam_dbm != 0);	// the control channel's level, measured
+	req(RREQ_ROAM, RROAM_NOW);
+	run(200);
+	CHECK(v->trunk == RADIO_P25_TRUNK_SEARCH && hw.rx_hz == TS_CC2 && v->site == 7);	// home still shows the site held
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1);	// nothing on the other: back
+	site.grant_tg = 300;
 	// An encrypted grant with the system's skip on: refused
 	site.grant_tg = 201;
 	site.grant_enc = true;

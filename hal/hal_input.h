@@ -33,6 +33,8 @@ typedef enum {
 	// A home key with a function set (board.home_keys, keyassign.h): the UI turns it into that function on Home and
 	// back into the key's own action elsewhere. The gesture says press or long press
 	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,
+	ACT_ROAM_NOW,		// roaming: search the sites now (a side key function; DMR roaming, P25 trunked)
+	ACT_SITE_LOCK,		// roaming: lock to the site held / roam again (a side key function)
 	ACT_COUNT
 } input_action_t;
 

@@ -1148,6 +1148,9 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		if (v->p25.trunk == RADIO_P25_TRUNK_HUNT) {
 			sb_str(&b, TR(HOME_STATE_P25T_HUNT, "Finding system"));
 			c = ui_col.dim;
+		} else if (v->p25.trunk == RADIO_P25_TRUNK_SEARCH) {
+			sb_str(&b, TR(HOME_STATE_P25T_SEARCH, "Searching sites"));
+			c = ui_col.dim;
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_WAIT) {
 			sb_str(&b, TR(HOME_STATE_P25T_WAIT, "Wait"));
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treq == P25_REQ_QUEUED) {
@@ -1176,8 +1179,9 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 			sb_str(&b, "TG ");
 			sb_u32(&b, v->p25.talk, 1);
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && !txs) {
-			sb_str(&b, TR(WORD_RX_ONLY, "RX only"));
-			c = ui_col.warn;
+			// The talk group the channel follows; "RX only" is a chip below, small (draw_chip_p25_site)
+			sb_str(&b, "TG ");
+			sb_u32(&b, v->p25.talk, 1);
 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL) {
 			// the transmit side is on but this control channel has no inbound frequency
 			sb_str(&b, TR(HOME_STATE_P25T_CONTROL, "Control channel"));
@@ -1260,6 +1264,58 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 static void draw_chips_t3(const radio_view_t *v);
 #endif
 
+#if CONFIG_P25_TRUNK
+// A P25 trunked channel's chips, from x: "RX only" for a system that can't transmit, "DMon" while digital monitor
+// follows every talk group, "Lock" while locked to its site, then the name the
+// codeplug gives the site the control channel broadcasts, else "Site" and its site ID. No site while the radio hunts,
+// or before the site's broadcast is heard
+static void draw_chip_p25_site(const radio_view_t *v, int x)
+{
+	const font_t *f = ui_layout.small;
+	static char name[CODEPLUG_NAME_LEN + 1];
+	static bool named;
+	static uint8_t at_sys = 0xFF, at_rfss = 0xFF, at_site = 0xFF;	// the site name holds: read once, not every frame
+	static uint32_t at_serial;	// ... and the codeplug it was read from: a CPS write can name the site
+	// A system that can't transmit (listen only, or blocked), idle on its control channel: "RX only" here, small, not
+	// over the talk group
+	bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0 && v->p25.treg != P25_REG_BLOCKED;
+	const char *flag[3] = {
+		!txs && v->p25.trunk == RADIO_P25_TRUNK_CONTROL ? TR(WORD_RX_ONLY, "RX only") : NULL,	// idle, as before
+		v->dmr.hear_all_latch ? TR(HOME_CHIP_DMON, "DMon") : NULL,	// digital monitor: every talk group
+		(v->p25.troam & RADIO_P25_ROAM_LOCKED) != 0 ? TR(HOME_CHIP_SITE_LOCK, "Lock") : NULL,	// site locked
+	};
+	for (unsigned i = 0; i < 3; i++) {
+		if (flag[i] != NULL && x + gfx_text_width(f, flag[i]) <= gfx_width())
+			x = gfx_text(f, x, ui_layout.chips_y, flag[i], ui_col.warn) + f->w;
+	}
+	if (v->p25.site == 0xFF)
+		return;
+	uint32_t serial = codeplug_serial();
+	if (at_sys != v->ch.system || at_rfss != v->p25.rfss || at_site != v->p25.site || at_serial != serial) {
+		at_serial = serial;
+		at_sys = v->ch.system;
+		at_rfss = v->p25.rfss;
+		at_site = v->p25.site;
+		named = ui_svc_p25_site_name(at_sys, at_rfss, at_site, name);
+	}
+	char buf[32], fit[48];	// a translation can be longer
+	const char *text = name;
+	if (!named) {
+		sbuf_t b;
+		sb_init(&b, buf, sizeof buf);
+		sb_str(&b, TR(HOME_CHIP_P25_SITE, "Site"));
+		sb_chr(&b, ' ');
+		sb_u32(&b, v->p25.site, 1);
+		text = buf;
+	}
+	int room = gfx_width() - x;
+	if (room > 0) {
+		gfx_text_fit(f, text, room, fit, sizeof fit);
+		gfx_text(f, x, ui_layout.chips_y, fit, ui_col.fg);
+	}
+}
+#endif
+
 static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
@@ -1300,6 +1356,12 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+#if CONFIG_P25_TRUNK
+		if (v->ch.kind == CODEPLUG_KIND_P25_TRUNK && v->p25.trunk != RADIO_P25_TRUNK_OFF) {
+			draw_chip_p25_site(v, x);
+			return;
+		}
+#endif
 #if CONFIG_P25
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "NAC ");
@@ -3900,6 +3962,10 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_MONITOR && !v->vfo)
 		return QT_YSF_GPS;	// the monitor opens FM's audio only. The VFO's tile 5 stays TX freq: there it is
 					// in Settings > Location only (ysf.md 5.6)
+#if CONFIG_P25_TRUNK
+	if (kind == QT_MONITOR && v->ch.kind == CODEPLUG_KIND_P25_TRUNK)
+		kind = QT_HEAR_ALL;	// a trunked channel has no squelch to open: digital monitor, as on DMR
+#endif
 	if (v->vfo && (kind == QT_MONITOR || kind == QT_PRIVACY))
 		return QT_SPLIT;	// the VFO's TX frequency; Monitor stays on its key, privacy on channels
 	return kind;
