@@ -8200,6 +8200,58 @@ static const ui_scr_def_t quick_screen = {
 static const ui_scr_def_t diag_screen = {
 	.name = "diag", .flags = 0, .key = ui_diag_key, .draw = ui_diag_draw,
 };
+// ======================= Mode selection: Radio / Configure / Diagnostics =======================
+// The profile manager/long-press mode menu (ACT_MODE_SWITCH, RT-4D KEY_F2). Navigation is the standard list:
+// Up/Down move, green MENU/OK selects (select handles both short and long OK), Back dismisses.
+
+enum { UI_MODE_RADIO = 0, UI_MODE_CONFIGURE = 1, UI_MODE_DIAGNOSTICS = 2, UI_MODE_COUNT = 3 };
+static uint8_t ui_mode_cur = UI_MODE_RADIO;
+
+static uint16_t mode_count(void) { return UI_MODE_COUNT; }
+
+static void mode_item(uint16_t i, ui_item_t *it)
+{
+	static const tr_id_t names[] = {
+		TRN(MODE_ROW_RADIO, "Radio"),
+		TRN(MODE_ROW_CONFIGURE, "Configure"),
+		TRN(MODE_ROW_DIAGNOSTICS, "Diagnostics"),
+	};
+	str_copy(it->label, sizeof it->label, i < UI_MODE_COUNT ? tr(names[i]) : "");
+	if (i == ui_mode_cur)
+		str_copy(it->value, sizeof it->value, TR(MODE_VALUE_CURRENT, "Current"));
+	item_num(it, (uint16_t)(i + 1u));
+}
+
+static void mode_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i >= UI_MODE_COUNT)
+		return;
+	ui_mode_cur = (uint8_t)i;
+	ui_pop();
+	if (i == UI_MODE_RADIO) {
+		ui_go_home();
+		ui_toast(TR(MODE_TOAST_RADIO, "Radio mode"));
+	} else if (i == UI_MODE_CONFIGURE) {
+		ui_go_home();
+		ui_push(SCR_SETTINGS, 0);
+	} else {
+		ui_go_home();
+		ui_push(SCR_DIAG, 0);
+	}
+}
+
+static void mode_enter(void)
+{
+	ui_frame()->focus = ui_mode_cur;
+}
+
+static const ui_scr_def_t mode_screen = {
+	.name = "mode", .flags = SF_LIST | SF_FIELD | SF_NUMBERED, .prefix = TRN(MODE_TITLE, "Mode"),
+	.hint = TRN(HINT_OK_PICK_BACK, "OK pick  Back"),
+	.count = mode_count, .item = mode_item, .select = mode_select, .enter = mode_enter,
+};
+
 static const ui_scr_def_t volume_screen = {
 	.name = "volume", .flags = SF_FIELD, .key = ui_volume_key, .draw = ui_volume_draw,
 };
@@ -8311,7 +8363,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_POSITION
 	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
 #endif
-	[SCR_VOLUME] = &volume_screen, [SCR_LANGUAGE] = &lang_screen,
+	[SCR_VOLUME] = &volume_screen, [SCR_MODE] = &mode_screen, [SCR_LANGUAGE] = &lang_screen,
 	[SCR_DMR_ID] = &dmr_id_screen,
 	[SCR_CP_FOREIGN] = &cpf_screen,
 #if DATA_IDS

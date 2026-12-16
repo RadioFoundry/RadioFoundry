@@ -53,13 +53,9 @@ static const uint8_t map[KEY_COLS * KEY_ROWS] = {
 //   KEYIN1 / PF1 -> KEY_F2: four-squares/menu-icon key above the green MENU/OK key (probe "K 10")
 //   KEYIN2 / PA8 -> KEY_F1: upper side key below PTT (probe "K 11")
 //   KEYIN3 / PA9 -> KEY_MONI: lower side key below PTT (probe "K 12")
-// KEYIN4 / PB11 has no direct key. Normal builds leave the three direct keys unmapped until assigned actions.
-#if defined(RT4D_KEY_PROBE)
-// Key probe build: report the three direct/side KEYIN lines as their key bits so the physical map can be confirmed
+// KEYIN4 / PB11 has no direct key. The three verified direct keys are mapped for normal operation; only keys with
+// an entry in board.c's keymap produce input events (KEY_F2's long press opens the mode dialog).
 static const uint8_t direct[KEY_ROWS] = { KEY_F2, KEY_F1, KEY_MONI, N };
-#else
-static const uint8_t direct[KEY_ROWS] = { N, N, N, N };
-#endif
 // Rows here are the driven lines and columns the read ones: the matrix helper's names, not the panel's
 static const keymatrix_t matrix = { .rows = KEY_COLS, .cols = KEY_ROWS, .map = map, .direct = direct };
 

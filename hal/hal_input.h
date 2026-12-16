@@ -32,6 +32,8 @@ typedef enum {
 	// A home key with a function set (board.home_keys, keyassign.h): the UI turns it into that function on Home and
 	// back into the key's own action elsewhere. The gesture says press or long press
 	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,
+	ACT_MODE_SWITCH,	// radio mode selection dialog (RT-4D: long press of KEY_F2 above green MENU/OK)
+	ACT_VFO_MODE,		// VFO quick press: cycle FM -> DMR -> P25 -> NXDN (RT-4D lower side key below PTT)
 	ACT_COUNT
 } input_action_t;
 

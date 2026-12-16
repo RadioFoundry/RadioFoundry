@@ -1084,6 +1084,37 @@ static void vfo_key(void)
 	ui_toast(was ? TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels") : "VFO");
 }
 
+// Lower side key quick press (RT-4D KEY_MONI): in the VFO cycle the receive mode FM -> DMR -> P25 -> NXDN -> FM.
+// The VFO keeps its own mode; only modes this build/radio has are included.
+static void vfo_mode_cycle(void)
+{
+	if (!view->vfo) {
+		ui_toast(TR(VFO_MODE_ONLY, "VFO only"));
+		return;
+	}
+	uint32_t feat = ui_svc_features();
+	bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0;
+	uint8_t to = view->ch.mode == RADIO_MODE_FM ? RADIO_MODE_DMR :
+		view->ch.mode == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
+		(view->ch.mode == RADIO_MODE_DMR || view->ch.mode == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
+		RADIO_MODE_FM;
+	if (to != RADIO_MODE_FM && (view->am || view->bcast)) {
+		ui_toast(view->am ? TR(QUICK_WHY_AM_ONLY_AIR_BAND, "AM only in the air band") :
+			TR(QUICK_WHY_FM_ONLY_BROADCAST, "FM only in the broadcast band"));
+		return;
+	}
+	if (!ui_svc_mode(to)) {
+		ui_toast(TR(WHY_MODE_NOT_IN_BUILD, "Mode: not in this build"));
+		return;
+	}
+	static char msg[16];
+	sbuf_t b;
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, "VFO: ");
+	sb_str(&b, ui_mode_name(to));
+	ui_toast(msg);
+}
+
 void ui_scan_toggle(void)
 {
 #if CONFIG_DUAL_WATCH
@@ -2309,6 +2340,12 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 #endif
+	// Mode selection dialog (RT-4D KEY_F2 above green MENU/OK long press): a list screen, Up/Down + green OK.
+	if (ev->action == ACT_MODE_SWITCH && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+		if (stack[sp].scr != SCR_MODE)
+			ui_push(SCR_MODE, 0);
+		return;
+	}
 	// Long BACK = Home from anywhere; long CONTEXT = the talk target picker (P3; as the keycap and the AnyTone radios)
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG) {
 		ui_go_home();
@@ -2394,6 +2431,11 @@ void ui_app_key(const input_event_t *ev)
 		default:
 			break;
 		}
+	}
+	// Lower side key quick press: cycle FM / DMR / P25 / NXDN while in the VFO
+	if (ev->action == ACT_VFO_MODE && ev->gesture == GESTURE_PRESS) {
+		vfo_mode_cycle();
+		return;
 	}
 	// A VFO/MR key (its long press is COPY_VFO) or a side key set to VFO/Channel, on either slot
 	if (ev->action == ACT_VFO_TOGGLE && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {

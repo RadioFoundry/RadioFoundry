@@ -35,6 +35,8 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MENU, ACT_SELECT, ACT_SELECT, false, false, 0 },
 	{ KEY_EXIT, ACT_BACK, ACT_BACK, false, false, 0 },
 	{ KEY_PTT, ACT_PTT, ACT_PTT, true, false, 0 },
+	{ KEY_F2, ACT_NONE, ACT_MODE_SWITCH, false, false, 0 },	// above green MENU/OK: hold = mode dialog
+	{ KEY_MONI, ACT_VFO_MODE, ACT_VFO_TOGGLE, false, false, 0 },	// lower side key below PTT: tap = VFO mode cycle, hold = channel/VFO
 };
 
 // The radio's rated bands (docs/spec/hardware-rt4d.md). Without this table board_in_band() answers false everywhere,
