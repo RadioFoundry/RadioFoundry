@@ -98,7 +98,12 @@ static uint8_t test_blocks;
 static uint8_t tx_prev[VOCODER_BITS];	// the transmission's previous frame (tx_repeats)
 static bool tx_have_prev;
 static uint32_t enc_opts = VOCODER_OPT_DEFAULT;	// ambeVoiceSetEncodeOptions: any task
+#if CONFIG_NET_USRP
 static bool host_audio;				// ambeVoiceHostAudio: any task
+#define HOST_AUDIO()	LOAD(host_audio)
+#else
+#define HOST_AUDIO()	false	// only USRP supplies host audio
+#endif
 static uint32_t cb_enc_opts;		// what the vocoder was last given (audio callback)
 static bool cb_enc_opts_set;		// cb_enc_opts is valid
 
@@ -551,7 +556,7 @@ static void tx_block(const int16_t *mic)
 	mic_stats(mic);	// the board's samples, before the gain scaling
 	// Options change only between frames, in this task, so both halves of a frame see the same ones. A tone is sent
 	// as a tone frame, and the noise reduction (which would take a steady tone for noise) is off for it
-	const bool host = LOAD(host_audio);	// once a frame: options and gain from the same source
+	const bool host = HOST_AUDIO();	// once a frame: options and gain from the same source
 	uint32_t opts = LOAD(enc_opts);
 	if (host) {
 		opts = 0;
@@ -688,10 +693,12 @@ void ambeVoiceSetEncodeOptions(uint32_t opts)
 	STORE(enc_opts, opts);
 }
 
+#if CONFIG_NET_USRP
 void ambeVoiceHostAudio(bool on)
 {
 	STORE(host_audio, on);
 }
+#endif
 
 uint32_t ambeVoiceEncodeOptions(void)
 {

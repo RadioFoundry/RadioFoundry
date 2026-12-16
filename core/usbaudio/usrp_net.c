@@ -70,7 +70,9 @@ static void unkey(void)
 		audio_mux_host_tx(false, false);
 		radio_req_ptt(false);
 		ambeVoiceHostAudio(false);
+#if USRP_ADPCM
 		ipGatewayQuiet(0);
+#endif
 	}
 }
 

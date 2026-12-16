@@ -84,7 +84,7 @@ spkAuxTestMux: spkAuxTest.c $(CORE)/radio/spk_aux.c $(CORE)/radio/spk_aux.h $(CO
 	      $(CORE)/radio/spk_aux.c $(CORE)/usbaudio/audio_mux.c $(CORE)/usbaudio/pcm_slip.c
 
 ipGatewayTest: $(IPGW) $(CORE)/dmr/ipGateway.h
-	$(CC) $(CFLAGS) -o $@ $(IPGW) $(CRC16)
+	$(CC) $(CFLAGS) -DUSRP_ADPCM=1 -o $@ $(IPGW) $(CRC16)
 
 # The same gateway test with a /16 plan on a shared /15 link: radios 10.250.0.0/16, their hosts (the peripheral range)
 # 10.251.0.0/16, talkgroups 10.252.0.0/16, multicast 239.250.0.0/16

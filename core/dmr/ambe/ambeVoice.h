@@ -127,7 +127,7 @@ uint32_t ambeVoiceEncodeOptionsSupported(void);
 // options cost CPU a serial-linked radio is short of while the host's stream arrives. While on, every frame is encoded
 // with no options and without the microphone's gain (the host's audio is at line level; raised by the mic gain it ran
 // into the limiter, and the encoder took half as long again per frame). The options and gain set stay as they are for
-// the next microphone transmission. Any task
+// the next microphone transmission. Any task. Built with CONFIG_NET_USRP
 void ambeVoiceHostAudio(bool on);
 void ambeVoiceGetStats(ambe_voice_stats_t *out);
 // Zero the counters (the debug link's RESET_COUNTERS). Counters only: no state changes. From any task; an increment

@@ -943,6 +943,7 @@ static void testOwnAddress(void)
 	air.calls = airCalls;// the tests after count on from the ones before
 }
 
+#if USRP_ADPCM
 // A host transmission's quiet link (ipGatewayQuiet): only UDP to the radio at the held port is taken; every other
 // packet from the host is dropped and counted, with nothing back and nothing over the air; 0 lets all through again
 static void testQuiet(void)
@@ -981,6 +982,7 @@ static void testQuiet(void)
 	CHECK(ipGatewayUdpBind(34001, NULL));
 	CHECK(ipGatewayUdpBind(161, NULL));
 }
+#endif
 
 // The peripheral network (TS 102 361-3 5.1.1): the host is 13.<ID>, its packets leave with that source (address ID
 // 1 in a compressed header); another radio's host is reached at its 13.x.y.z, and from the air packets to 13.<our ID>
@@ -1455,7 +1457,9 @@ int main(void)
 	testOffNet();
 	testSerial();
 	testOwnAddress();
+#if USRP_ADPCM
 	testQuiet();
+#endif
 	testPeripheral();
 	testOtherProtocols();
 	testAirMtu();

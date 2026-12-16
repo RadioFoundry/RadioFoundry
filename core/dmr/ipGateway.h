@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "config.h"	// USRP_ADPCM: ipGatewayStats_t's layout
 
 // Addressing, chosen at compile time, as TS 102 361-3 5.1.1 has it: a radio network for the radios, and a peripheral
 // network for the host behind each radio. Each range is a base address and a prefix length of 8 to 24 bits, and maps
@@ -134,13 +135,16 @@ typedef struct
 	uint32_t ownUnreachable;				// from the host to the radio's address or IPGW_ANY_RADIO_IP that no
 											// service took: UDP to an unbound port, SCTP (dropped, an ICMP port or
 											// protocol unreachable back)
+#if USRP_ADPCM
 	uint32_t quietDrops;					// from the host while ipGatewayQuiet held all but one port (dropped)
+#endif
 } ipGatewayStats_t;
 void ipGatewayGetStats(ipGatewayStats_t *stats);
 // Only UDP to the radio's own address at this port is taken from the host while it is not 0: every other packet
 // (TCP, ICMP, other ports, traffic for the air) is dropped and counted, with nothing sent back. A USRP session holds
 // it while it keys the radio: the radio's answers share the host line with the stream, and nothing but the stream has
-// a use for the link then (usrp-adpcm.md 8). 0 lets everything through again
+// a use for the link then (usrp-adpcm.md 8). 0 lets everything through again. Built with USRP on a UART host port
+// (USRP_ADPCM) only: over USB nothing is held
 void ipGatewayQuiet(uint16_t port);
 // The octets a host packet (from layer 4 on) takes as the user data of a packet on the air, as the data service will
 // build it: the compressed header and the UDP payload when compression takes its ports and the addresses are the

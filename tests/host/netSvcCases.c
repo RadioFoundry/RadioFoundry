@@ -291,7 +291,9 @@ static void test_host_tx(void)
 	CHECK(http_get(&a, 51900, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
 #endif
 	fake_host_tx = false;
+#if USRP_ADPCM
 	ipGatewayQuiet(0);
+#endif
 	CHECK(http_get(&a, 51901, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
 }
 
