@@ -16,12 +16,13 @@ static uint32_t flagged;	// the UART's running count of flagged characters
 static bool keyed;		// the radio transmits
 static bool tx_seen;		// the radio has sent on the line
 static uint32_t tx_ms;		// when it last did
+static bool sound;		// the radio's own speaker plays
 
 // The gate as a board calls it, with the line's flagged count and TX state from above
 static bool gate(shared_ptt_t *s, bool pin_low, bool rx_seen, uint32_t rx_ms, uint32_t now_ms)
 {
 	shared_ptt_line_t line = { .rx_seen = rx_seen, .rx_ms = rx_ms, .flagged = flagged, .keyed = keyed,
-				  .tx_seen = tx_seen, .tx_ms = tx_ms };
+				  .tx_seen = tx_seen, .tx_ms = tx_ms, .sound = sound };
 	return shared_ptt_pressed(s, pin_low, &line, now_ms);
 }
 
@@ -89,8 +90,213 @@ static uint32_t host_traffic(shared_ptt_t *s, uint32_t t0, uint32_t ms)
 	return pressed;
 }
 
+#include <string.h>
+
+// The gate and its log on one scan, as a board calls them
+static bool logged(shared_ptt_t *s, shared_ptt_log_t *l, bool pin_low, uint32_t now_ms)
+{
+	shared_ptt_line_t line = { .flagged = flagged, .keyed = keyed, .tx_seen = tx_seen, .tx_ms = tx_ms, .sound = sound };
+	bool p = shared_ptt_pressed(s, pin_low, &line, now_ms);
+	shared_ptt_log(l, s, pin_low, &line, p, now_ms);
+	return p;
+}
+
+// The log of what the gate saw (issue #1764): a press, the radio keying, then flagged characters on the held line
+// past the settle time, which end the press as noise; counted, recorded once per change, and never past its end or
+// its text buffer
+static void test_log(void)
+{
+	static shared_ptt_t s;
+	static shared_ptt_log_t l;
+	memset(&s, 0, sizeof(s));
+	memset(&l, 0, sizeof(l));
+	flagged = 0;
+	keyed = false;
+	tx_seen = false;
+	uint32_t t = 0;
+	for (; t < IDLE_FROM_START; t += 10u) {
+		CHECK(!logged(&s, &l, false, t));
+	}
+	uint8_t idle_events = l.n;
+	CHECK(idle_events >= 1u && idle_events <= 3u);		// the first scan, then the arm
+	for (int i = 0; i < 5; i++, t += 10u) {
+		logged(&s, &l, false, t);			// idle: nothing new
+	}
+	CHECK(l.n == idle_events);
+	for (int i = 0; i < 5; i++, t += 10u) {
+		tx_seen = true;
+		tx_ms = t;				// the debug link answering on a high line: no event
+		logged(&s, &l, false, t);
+	}
+	CHECK(l.n == idle_events);
+	tx_seen = false;
+
+	uint32_t down = t;
+	for (; t < down + SHARED_PTT_HOLD_MS + 10u; t += 10u) {
+		logged(&s, &l, true, t);
+	}
+	CHECK(l.presses == 1u && l.pin_falls == 1u);
+	keyed = true;
+	for (; t < down + 200u; t += 10u) {
+		CHECK(logged(&s, &l, true, t));
+	}
+	flagged++;						// a mic's audio on the line, past the settle time
+	CHECK(!logged(&s, &l, true, t));
+	t += 10u;
+	CHECK(l.noise_ends == 1u);
+	keyed = false;
+	for (int i = 0; i < 3; i++, t += 10u) {
+		logged(&s, &l, false, t);
+	}
+	char line[80];
+	CHECK(shared_ptt_log_line(&l, 0, line, sizeof(line)));
+	CHECK(strstr(line, "ptt_gate=n") == line && strstr(line, " press1 noise1") != NULL);
+	CHECK(shared_ptt_log_line(&l, 1, line, sizeof(line)) && strncmp(line, "ptt_tail=n0 ", 12) == 0);
+	CHECK(shared_ptt_log_line(&l, 2, line, sizeof(line)));
+	CHECK(strncmp(line, "ptt_log0=0:H", 12) == 0);
+	bool noise_seen = false;
+	for (uint8_t i = 2; shared_ptt_log_line(&l, i, line, sizeof(line)); i++) {
+		CHECK(strlen(line) < sizeof(line));
+		noise_seen = noise_seen || strstr(line, ":LPK3") != NULL || strstr(line, ":L-K3") != NULL ||
+			     strstr(line, ":L--3") != NULL;
+	}
+	CHECK(noise_seen);		// the NOISE state (3) on a low line
+
+	// Full: the events stop at SHARED_PTT_LOG_N, the counters go on; a short buffer is cut, terminated
+	for (int i = 0; i < 200; i++, t += 10u) {
+		logged(&s, &l, (i & 1) != 0, t);
+	}
+	CHECK(l.n == SHARED_PTT_LOG_N && l.pin_falls == 101u);
+	CHECK(shared_ptt_log_line(&l, (uint8_t)(SHARED_PTT_LOG_N / 3u + 2u), line, sizeof(line)));
+	CHECK(!shared_ptt_log_line(&l, (uint8_t)((SHARED_PTT_LOG_N + 2u) / 3u + 2u), line, sizeof(line)));
+	char tiny[8];
+	CHECK(shared_ptt_log_line(&l, 2, tiny, sizeof(tiny)) && strlen(tiny) == sizeof(tiny) - 1u);
+	flagged = 0;
+}
+
+// A hand mic in the jack shares a ground with the speaker, so the radio's own sound reaches its PTT line: the start
+// tone after a press read as flagged characters, the odd good byte and high scans with the key held, and each press
+// ended as noise before the radio keyed (issue #1764, measured: a start tone, about 9 characters a 10 ms scan, and the
+// line high for 100 ms and more with the key held). A press held through the sound stays held whatever the line does;
+// once the sound and its tail are over the key is judged as before. Noise still never starts a press, sound or not
+static void test_own_sound(void)
+{
+	static shared_ptt_t s;
+	memset(&s, 0, sizeof(s));
+	flagged = 0;
+	keyed = false;
+	tx_seen = false;
+	sound = false;
+	uint32_t t = 0;
+	idle(&s, false, 0, 0, IDLE_FROM_START);
+	t = IDLE_FROM_START + 100u;
+
+	// The press, then the start tone from 100 ms on: characters every scan, a good byte, two single high scans
+	CHECK(press_after(&s, false, 0, t, 10, 100) == SHARED_PTT_HOLD_MS);
+	t += SHARED_PTT_HOLD_MS + 100u;
+	sound = true;
+	for (uint32_t d = 0; d < 2000u; d += 10u) {
+		flagged += 9u;
+		bool high = d == 300u || d == 310u || (d >= 900u && d < 1100u);	// and 200 ms high, as measured
+		bool rx = d == 500u;
+		CHECK(gate(&s, !high, rx, t + d, t + d));
+	}
+	CHECK(s.sound_kept > 190u && s.noise_releases == 0u);
+	t += 2000u;
+
+	// The tone ends; its tail still keeps the press; then the key is held on a quiet line
+	sound = false;
+	flagged += 3u;
+	CHECK(gate(&s, true, false, 0, t));
+	CHECK(gate(&s, true, false, 0, t + SHARED_PTT_SOUND_TAIL_MS - 10u));
+	CHECK(gate(&s, true, false, 0, t + 5000u));
+	// ... and past the tail, a character on the held line is noise again, as before
+	flagged++;
+	CHECK(!gate(&s, true, false, 0, t + 5010u));
+	CHECK(s.noise_releases == 1u);
+	CHECK(!gate(&s, false, false, 0, t + 5020u));
+	t += 5100u;
+	idle(&s, false, 0, t, 200u);
+	t += 200u;
+
+	// Released during the sound: it counts once the sound and its tail are over, at the first high read after
+	CHECK(press_after(&s, false, 0, t, 10, 100) == SHARED_PTT_HOLD_MS);
+	t += SHARED_PTT_HOLD_MS + 10u;
+	sound = true;
+	uint32_t up = t;
+	for (; t < up + 300u; t += 10u) {
+		CHECK(gate(&s, false, false, 0, t));		// the key is up, the sound plays on
+	}
+	sound = false;
+	uint32_t quiet = t;
+	for (; t < quiet + SHARED_PTT_SOUND_TAIL_MS - 10u; t += 10u) {
+		CHECK(gate(&s, false, false, 0, t));		// its tail
+	}
+	t = quiet + SHARED_PTT_SOUND_TAIL_MS;
+	CHECK(!gate(&s, false, false, 0, t));
+	t += 10u;
+	CHECK(!gate(&s, false, false, 0, t));
+
+	// Noise during the sound with no press held never presses: the hold starts over on every character
+	for (uint32_t d = 0; d < 1000u; d += 10u) {
+		flagged += 9u;
+		CHECK(!gate(&s, true, false, 0, t + 100u + d));
+	}
+	sound = false;
+	flagged = 0;
+}
+
+// The sound's tail under a held press, measured: from the first scan without the sound to the first low read
+// (ptt_tail max_ms), and presses that ended with the line still high after it (ended_high)
+static void test_log_tail(void)
+{
+	static shared_ptt_t s;
+	static shared_ptt_log_t l;
+	memset(&s, 0, sizeof(s));
+	memset(&l, 0, sizeof(l));
+	flagged = 0;
+	keyed = false;
+	tx_seen = false;
+	sound = false;
+	uint32_t t = 0;
+	for (; t < IDLE_FROM_START; t += 10u) {
+		logged(&s, &l, false, t);
+	}
+	// Held: the sound, the line high under it and 40 ms after, then low
+	for (uint32_t d = 0; d < 40u; d += 10u, t += 10u) {
+		logged(&s, &l, true, t);
+	}
+	sound = true;
+	for (uint32_t d = 0; d < 200u; d += 10u, t += 10u) {
+		CHECK(logged(&s, &l, d < 50u, t));
+	}
+	sound = false;
+	for (uint32_t d = 0; d < 40u; d += 10u, t += 10u) {
+		CHECK(logged(&s, &l, false, t));
+	}
+	CHECK(logged(&s, &l, true, t));
+	t += 10u;
+	CHECK(l.tails == 1u && l.tail_max_ms == 40u && l.tail_ends == 0u);
+	// Released under the sound: the line high past the tail, the press ends high
+	sound = true;
+	for (uint32_t d = 0; d < 100u; d += 10u, t += 10u) {
+		logged(&s, &l, false, t);
+	}
+	sound = false;
+	for (uint32_t d = 0; d < SHARED_PTT_SOUND_TAIL_MS + 20u; d += 10u, t += 10u) {
+		logged(&s, &l, false, t);
+	}
+	CHECK(l.tails == 2u && l.tail_max_ms == 40u && l.tail_ends == 1u);
+	char line[80];
+	CHECK(shared_ptt_log_line(&l, 1, line, sizeof(line)));
+	CHECK(strcmp(line, "ptt_tail=n2 max_ms40 ended_high1 limit_ms100") == 0);
+}
+
 int main(void)
 {
+	test_log();
+	test_log_tail();
+	test_own_sound();
 	shared_ptt_t s = { 0 };
 	idle(&s, false, 0, 0, IDLE_FROM_START);
 
