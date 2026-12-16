@@ -54,6 +54,24 @@ Recommended investigation order: check option 2's BK4819 capabilities (fastest, 
 HF6853), test option 1's 48 kSa/s audio path (best wideband ceiling), and keep option 3 as a
 lower-risk intermediate 24 kSa/s experiment. Options 4/5 are fallbacks, not baseline plans.
 
+**48 kSa/s support already visible in the platform evidence:**
+
+- The BK7252 audio block's `AUDIO_CONFIG` field selects 8/16/44.1/48 kSa/s for ADC and DAC
+  independently (`SAMPLE_RATE_48K = 3` in the audio register map), and the SDK has explicit
+  `audio_adc_set_sample_rate(48000)` / `audio_dac_set_sample_rate(48000)` paths. The current
+  HF6853 stock firmware chooses the manual-fractional 24 kSa/s ADC divider
+  (`ADC_FRACMOD = 0x021DAAAA`); the same routine contains the other rate branches, so the
+  sample-rate configuration is not a hardware dead end.
+- BekenEmulator already models the audio FIFO/rate block with field selections for
+  8/16/44.1/48 kSa/s and manual fractional dividers on both ADC and DAC, and its tests cover
+  the 48 kSa/s selection and independent ADC/DAC rates. Emulator-only experiments can
+  therefore validate the cave/geometry changes before any hardware flash.
+- What still has to be built/proven: a calibration-RX-only switch to 48 kSa/s (without
+  changing stock DMR at 24 kSa/s), adjusted ADC staging/GDMA/ring geometry for 480-sample
+  10 ms blocks, an extended RX cave for 5 samples/symbol at 9600 sym/s (or 10 samples/symbol
+  at 4800), 4-bit/8-bit soft-symbol UART framing, and bench verification of the analog
+  discriminator/audio passband and BK4819 20/25 kHz IF/deviation settings.
+
 ## 3. Candidate profiles (targets, not measured results)
 
 | Profile | Waveform | FEC/framing | Target net payload | Status / gate |
