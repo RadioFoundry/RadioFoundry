@@ -194,6 +194,35 @@ constant-envelope modulation that trades SNR margin and complexity for bits/symb
 25 kHz channel (and only marginal at 3 samples/symbol with 48 kSa/s). Anything above
 ~32-40 kbps raw on one channel needs wider RF/sampling hardware or higher-order modulation.
 
+### 3.5 8FSK / 16FSK / 32FSK tradeoff
+
+Higher-order FSK is the constant-envelope way to get more bits per symbol (8FSK = 3,
+16FSK = 4, 32FSK = 5 bits/symbol), but it is not a free multiplicative speedup on a fixed
+25 kHz/48 kSa/s channel:
+
+- For a fixed outer frequency deviation/occupied bandwidth, adding levels shrinks the
+  spacing between adjacent levels. Moving 4 -> 8 levels shrinks spacing by roughly 2.3x
+  (~7 dB less noise/frequency margin); 16 levels by ~5x (~14 dB); 32 levels by ~10x
+  (~20 dB) before adding complex sequence detection/equalisation.
+- Keeping the same level spacing instead expands the frequency span. At 4800 sym/s and
+  h=1/3, 8FSK outer deviation is ~+/-5.6 kHz (span ~11.2 kHz) and 32FSK would span
+  ~+/-24.8 kHz, already outside the 24 kHz Nyquist/25 kHz IF budget before pulse-shaping
+  sidebands. Increasing symbol rate to recover throughput scales the deviation further
+  outside the channel.
+- Orthogonal M-ary FSK has spectral efficiency log2(M)/M, which gets worse above 4 levels;
+  non-orthogonal low-h M-ary CPFSK stays inside bandwidth only by accepting overlapping
+  symbols, inter-symbol interference, sequence/Viterbi detection, higher SNR and high
+  sensitivity to carrier/frequency error.
+- Practical examples: 8FSK at 4800 sym/s gives only 14.4 kbps raw (less than 4FSK at
+  9600 sym/s = 19.2 kbps raw); 8FSK at 9600 sym/s gives 28.8 kbps raw but needs roughly
+  double the deviation/bandwidth and leaves little/no 25 kHz margin. 16FSK/32FSK at useful
+  symbol rates are not realistic on the stock 25 kHz/48 kSa/s path.
+
+Conclusion: 4FSK is the practical sweet spot for this hardware. 8-ary/CPM is at most a
+high-SNR research branch with sequence detection, not a way to guarantee 20-22 kbps inside
+one 25 kHz channel. Higher rates are more practically reached by 4FSK at 12000-16000 sym/s
+(with light FEC/high SNR) or by alternating two 25 kHz channels.
+
 ## 4. FEC / modem prototype direction
 
 1. **Data first, no vocoder.** Prototype KISS/CoT-style frames with preamble, length,
