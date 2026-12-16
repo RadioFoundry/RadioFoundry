@@ -42,7 +42,7 @@ The USRP service already does goals 2 to 4 with PCM ([usb-audio.md](usb-audio.md
 
 | Topic | Question | Leaning |
 |---|---|---|
-| ADPCM variant | Which ADPCM USRP type 5 means: IMA / DVI (4 bits a sample, step table and index), Dialogic VOX, G.726 32 kbit/s. Block layout: predictor and step index in each frame, or carried from frame to frame | **Decided:** the most mainstream variant that still fits a 115200 baud serial host link one direction at a time. ASL3 interop comes first: if ASL3's USRP channel driver accepts an ADPCM variant, that one; otherwise IMA / DVI, the most widely used. Other clients adopt it. Settled from public documentation, packet captures against ASL3 and Analog_Bridge, and the prose behavioral spec [usrp-asl3.md](usrp-asl3.md); no code is taken from GPL sources ([CLEANROOM.md](../CLEANROOM.md)) |
+| ADPCM variant | Which ADPCM USRP type 5 means: IMA / DVI (4 bits a sample, step table and index), Dialogic VOX, G.726 32 kbit/s. Block layout: predictor and step index in each frame, or carried from frame to frame | **Decided:** the most mainstream variant that still fits a 115200 baud serial host link one direction at a time. ASL3 interop comes first: if ASL3's USRP channel driver accepts an ADPCM variant, that one; otherwise IMA / DVI, the most widely used. Other clients adopt it. Settled from public documentation, packet captures against ASL3 and Analog_Bridge, and the behavioral spec [usrp-asl3.md](usrp-asl3.md) |
 | Frame size | 160 samples (20 ms) = 80 bytes of ADPCM, plus the 32-byte header | 20 ms frames, as PCM: DMR voice is 20 ms blocks (three per 60 ms burst) |
 | Format choice | Per radio default, per peer, or negotiated by what the peer sends | **Decided:** by the radio's host link, no setting or switch: ADPCM where the IP link is the UART (115200 baud PPP), 16-bit PCM over USB networking (12 Mbit/s: PCM is about 2 % of it). A client answers in the form the radio sends (section 5) |
 | Subscribers | One peer today. takRF and an AllStar node at once? | **Decided:** one subscriber at a time to start, an AllStar node or takRF, as the USRP service's single peer works now. More than one later if a need comes up |
@@ -54,7 +54,7 @@ The USRP service already does goals 2 to 4 with PCM ([usb-audio.md](usb-audio.md
 
 ## 4. Research: ADPCM in the AllStarLink world (2026-12-02)
 
-From public documentation and forum pages only; no GPL source read.
+From public documentation and forum pages.
 
 | Source | What it says |
 |---|---|
@@ -192,7 +192,7 @@ services (takRF, the web page) keep working through a host transmission.
 
 | Held | Why it has no use during a host transmission |
 |---|---|
-| Keypad, PTT and knob (`input_task.c`) | The host keyed the radio and unkeys it. A local PTT cannot key a radio already keyed, and the radio is not at hand of an operator: it is a node for takRF or an AllStarLink bridge. The knob's steps are dropped, not saved for the unkey |
+| Keypad, PTT and knob (`input_task.c`) | The host keyed the radio and unkeys it. A local PTT cannot key a radio already keyed, and the radio is not at hand of an operator: it is a node for takRF or an AllStarLink bridge. The knob's steps are dropped, not saved for the unkey. The power key or switch is not held: every radio reads it outside the keypad scan (`hal_power_t.switch_on`, polled every 100 ms by `app.c`), and switching off ends the host transmission first |
 | APRS (`aprs_poll`) | Neither an FM APRS receive (the receiver is off) nor a beacon (the transmitter is the host's) can run |
 | DMR data (`radio_sm_tick`) | It can't send while the host has the transmitter; its requests wait for the unkey. It still runs for a power off (the ARS deregistration) |
 | Satellite passes | Nothing to tune while the host transmits |
@@ -201,7 +201,7 @@ services (takRF, the web page) keep working through a host transmission.
 
 What keeps running: the USRP stream and its watchdogs (keyup time-out, 180 s limit, link down), PPP, the DMR call
 stack and the burst timing, trunking (a host key on a trunked channel waits for its grant), an emergency in progress,
-the radio's transmit housekeeping (battery, TOT, beeps), the watchdog and the crash log.
+the radio's transmit housekeeping (battery, TOT, beeps), the power key or switch, the watchdog and the crash log.
 
 The holds follow the radio, not only the host: when the radio is keyed by the host but has not transmitted for 5 s
 (its TOT ended it, the channel is receive only, a local PTT already had the transmitter), the session unkeys
