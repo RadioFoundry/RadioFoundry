@@ -236,6 +236,7 @@ void radio_settings_default(radio_settings_t *s)
 	s->rpt_beacon = false;		// transmits: off until the user turns it on (P7)
 	s->sfr_rx = 0;			// DMR_SFR_RX_REPEATER
 	s->sfr_cwid = 0;		// transmits: off until the user turns it on
+	s->led_heartbeat_s = 0;		// off until the user turns it on
 }
 
 static void activity(radio_sm_t *sm, uint32_t now_ms)
@@ -738,6 +739,12 @@ static bool ptt_line_stuck(void)
 	return board.input != NULL && board.input->ptt_line_stuck != NULL && board.input->ptt_line_stuck();
 }
 
+// The LEDs change with time, not only with the state: the tick and the poll call outputs() each time
+static bool led_running(const radio_sm_t *sm)
+{
+	return sm->led_timed || sm->deny_led || sm->set.led_heartbeat_s != 0 || ptt_line_stuck();
+}
+
 // The LEDs' timed signals over what the state shows (RADIO_LED_*_MS). A stuck PTT line flashes red and green fast.
 // A deny flashes red, green, ... once: a radio without a screen has no other way to say PTT was refused. While the
 // radio waits for a repeater to wake, red shows each wake-up burst going out, not the whole wait, which is mostly
@@ -954,6 +961,12 @@ static void outputs(radio_sm_t *sm)
 			sm->blue_out = (int8_t)blue;
 			board.power->led(LED_BLUE, blue);
 		}
+	}
+	// The LED heartbeat has the lowest priority: it blinks only while every LED is dark, no timed signal runs and
+	// nothing is on air (a repeater wake-up's dark gaps included). It comes after rx_open, which is about a signal heard
+	if (sm->set.led_heartbeat_s != 0 && !red && !green && !blue && !sm->led_timed && !tx &&
+	    sm->view.state != RS_TX) {
+		green = sm->led_now % (sm->set.led_heartbeat_s * 1000u) < RADIO_LED_HEARTBEAT_MS;
 	}
 	if (sm->green_out != (int8_t)green) {
 		sm->green_out = (int8_t)green;
@@ -8449,6 +8462,9 @@ static void clamp_settings(radio_settings_t *s)
 	if (s->bcast_step > RADIO_BCAST_STEP_100) {
 		s->bcast_step = RADIO_BCAST_STEP_200_ODD;
 	}
+	if (s->led_heartbeat_s > RADIO_LED_HEARTBEAT_MAX_S) {
+		s->led_heartbeat_s = RADIO_LED_HEARTBEAT_MAX_S;
+	}
 	if (s->roam_rssi_dbm < -125) {
 		s->roam_rssi_dbm = -125;
 	} else if (s->roam_rssi_dbm > -60) {
@@ -8518,6 +8534,8 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 		clamp_settings(s);
 	}
 	s->tones_off = settings_tones_off(st) & RADIO_TONES_MASK;	// 0, all on, in a record from before it
+	s->led_heartbeat_s = st->led_heartbeat_s;	// 0, off, in a record from before it
+	clamp_settings(s);
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		s->sig_dmr[i] = st->sig_dmr[i];	// 0 = default, in a record from before them; clamp_settings checks
@@ -8580,6 +8598,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_dual_delay = (uint8_t)(s->dual_delay_ms / 100u + 1u);
 	st->rs_bcast_step = (uint8_t)(s->bcast_step + 1u);
 	settings_set_tones_off(st, s->tones_off);
+	st->led_heartbeat_s = s->led_heartbeat_s;
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		st->sig_dmr[i] = s->sig_dmr[i];
@@ -10568,7 +10587,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	st.unlocked = false;	// a board that can't tell leaves it
 #endif
 	sm->led_now = now_ms;
-	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
+	if (led_running(sm)) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
 	}
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
@@ -10993,7 +11012,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 		bench_tick(sm, now_ms);
 	}
 #endif
-	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
+	if (led_running(sm)) {
 		outputs(sm);	// a blink or the deny flash runs on time, not only when the state changes
 	}
 #if CONFIG_SATELLITE_TLE

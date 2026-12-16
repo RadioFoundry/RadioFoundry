@@ -928,6 +928,14 @@ Two timed signals go over that (`radio_sm.c` `led_signals`, the times in `radio_
 Once the repeater answers and the voice goes out, red is solid as for any transmission. The tick and the poll keep
 calling `outputs()` while a signal runs, so it keeps time when nothing else changes.
 
+The LED heartbeat (`radio_settings_t.led_heartbeat_s`, Settings > Display > LED heartbeat: off, 2, 5, 10 or 20 s; the
+store takes 0 to `RADIO_LED_HEARTBEAT_MAX_S`, 60) has the lowest priority. Green lights for `RADIO_LED_HEARTBEAT_MS`
+(50 ms) at the start of each interval of uptime, only while every LED is dark, no timed signal runs and nothing is on
+air: never during a reception, a transmission or a repeater wake-up, a deny, a scan flash or an SFR repeater's orange.
+It shows in `view.leds` like any other state, but not in `rx_open`. While it is set, the tick and the poll call
+`outputs()` each time, as for a timed signal. It is stored in `settings_t.led_heartbeat_s`
+([settings-store.md](settings-store.md)) and 0, off, in a record from before it.
+
 The green state before the timed signals also goes to the board as `hal_radio_t.rx_open` (optional, sent on change):
 receive audio from a signal is open, P25 and NXDN calls included. A board whose own noise reaches the audio only with
 a carrier present uses this state: backlight PWM that reaches the synthesizer, for one.

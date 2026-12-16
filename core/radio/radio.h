@@ -126,6 +126,9 @@ typedef struct {
 	uint16_t battery_off_s;	// switch off after this long with the battery critical, 0 = never
 	uint16_t backlight_dim_s;	// for batt_backlight_pct (radio/battery.h): dim after, 0 = never
 	uint16_t backlight_off_s;	// off after, 0 = never
+	// LED heartbeat (Settings > Display): a short green blink this often while every LED is dark, so a radio with
+	// its screen off still shows it is on. 0 = off .. RADIO_LED_HEARTBEAT_MAX_S
+	uint8_t led_heartbeat_s;
 	// DMR (CONFIG_DMR)
 	uint8_t reply_s;	// reply window after a call, 0 = off .. 30 s, RADIO_REPLY_CODEPLUG = the codeplug's hang times
 	// DMR repeater roaming (CONFIG_DMR_ROAMING; docs/spec/dmr-roaming.md). Which zones roam is kept apart (RREQ_ROAM)
@@ -147,6 +150,8 @@ typedef struct {
 // Americas), or every 100 kHz. Either way a frequency typed in may be any 100 kHz point
 #define RADIO_BCAST_STEP_200_ODD	0u
 #define RADIO_BCAST_STEP_100		1u
+
+#define RADIO_LED_HEARTBEAT_MAX_S	60u	// radio_settings_t.led_heartbeat_s: the longest interval
 
 #define RADIO_REPLY_CODEPLUG	0xFFu	// radio_settings_t.reply_s: the codeplug's hang times (else the stack's 10 s)
 // radio_settings_t.dual_delay_ms: the default and the most. In the wait the receiver looks at the other channel for a

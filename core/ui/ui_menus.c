@@ -6826,6 +6826,9 @@ static const tr_id_t n_backlight[] = { TRX(SET_VALUE_BACKLIGHT_5S_20S, "5s/20s")
 	TRN(SET_VALUE_BACKLIGHT_10S_DIM, "10s/dim"), TRN(SET_VALUE_BACKLIGHT_30S_DIM, "30s/dim"),
 	TRN(SET_VALUE_BACKLIGHT_1M_DIM, "1m/dim"), TRN(SET_VALUE_BACKLIGHT_2M_DIM, "2m/dim"), TRN(VALUE_NEVER, "Never")
 };
+static const int16_t v_led_heartbeat[] = { 0, 2, 5, 10, 20 };	// s between blinks (radio-features.md 5.7)
+static const tr_id_t n_led_heartbeat[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_2_S, "2 s"), TRX(VALUE_5_S, "5 s"),
+	TRX(VALUE_10_S, "10 s"), TRX(VALUE_20_S, "20 s") };
 #if CONFIG_UI_COLOR
 static const int16_t v_theme[] = { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT };
 static const tr_id_t n_theme[] = { TRN(SET_VALUE_THEME_DARK, "Dark"), TRN(SET_VALUE_THEME_LIGHT, "Light"),
@@ -7105,6 +7108,8 @@ static const set_item_t s_display[] = {
 	TOGGLE(TRN(SET_LABEL_TG_NAME_FIRST, "Talkgroup name first"), "talk line label TG number Home",
 		UI_SET_LABEL_FIRST),
 #endif
+	LIST(TRN(SET_LABEL_LED_HEARTBEAT, "LED heartbeat"), "power on blink light alive status", UI_SET_LED_HEARTBEAT_S,
+		v_led_heartbeat, n_led_heartbeat),
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English
 	ACTION(TRN(SET_LABEL_LANGUAGE, "Language"), "idioma langue sprache lingua taal jezyk", SA_LANGUAGE),

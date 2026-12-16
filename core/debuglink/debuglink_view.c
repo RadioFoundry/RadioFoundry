@@ -15,6 +15,7 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
+#include "radio/radio.h"
 #include "radio/ref_trim.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
@@ -400,6 +401,15 @@ static void sfr_section(dl_text_t *t)
 #endif
 }
 
+// The LED heartbeat's setting, beside the backlight (the features section with the other radio settings is full).
+// Its own frame, so radio_settings_t isn't on link_section's
+__attribute__((noinline)) static unsigned led_heartbeat_s(void)
+{
+	radio_settings_t rs;
+	radio_get_settings(&rs);
+	return rs.led_heartbeat_s;
+}
+
 static void link_section(dl_text_t *t)
 {
 	uint32_t c[DL_LINK_COUNTERS];
@@ -413,7 +423,8 @@ static void link_section(dl_text_t *t)
 		(unsigned)u.depth, (unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, u.ab_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
 		(unsigned)u.draws, u.dual);
-	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\n", (unsigned)input_idle_ms(), ui_backlight());
+	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\nset.led_heartbeat_s=%u\n", (unsigned)input_idle_ms(), ui_backlight(),
+		led_heartbeat_s());
 	if (board.display != NULL && board.display->panel != NULL) {
 		// A board's hook fills only what it knows: the rest must read as not known, never as stack contents
 		hal_display_panel_t pi = { .factory = -1 };

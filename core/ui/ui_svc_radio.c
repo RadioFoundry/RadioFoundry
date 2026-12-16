@@ -580,6 +580,9 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.backlight_dim_s = v16;
 		rs.backlight_off_s = (uint16_t)(v16 > 0x3FFF ? 0xFFFF : v16 * 4u);
 		break;
+	case UI_SET_LED_HEARTBEAT_S:	// the radio core clamps
+		rs.led_heartbeat_s = (uint8_t)(v16 > 0xFF ? 0xFF : v16);
+		break;
 	case UI_SET_BATTERY_SAVER:
 		rs.rx_save = value != 0 ? (rs.rx_save != 0 ? rs.rx_save : 1) : 0;
 		break;

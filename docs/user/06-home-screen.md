@@ -82,6 +82,9 @@ The radio also transmits without PTT on DMR: registration (ARS), text messages, 
 answers, and packet data from a computer on USB or serial. While it does, the status line shows TX, the red LED
 lights and Home says SENDING. Data the radio receives shows RX on the status line.
 
+With **Settings > Display > LED heartbeat** on, the green LED blinks briefly every 2, 5, 10 or 20 seconds while
+nothing else lights it, so you can see the radio is on while its screen is dark.
+
 When the radio refuses to transmit, the status line shows NO TX and the LEDs flash red, green, red, green, red, green
 once with the deny tone. On a busy channel there is no tone, and the call you are hearing keeps playing. The screen says why, and the hint row says what to do:
 

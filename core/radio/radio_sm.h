@@ -39,6 +39,7 @@
 #define RADIO_LED_DENY_STEP_MS	100
 #define RADIO_LED_DENY_STEPS	6
 #define RADIO_LED_SCAN_STEP_MS	250	// CAP_LED_SCAN_FLASH: green on, then off, this long each
+#define RADIO_LED_HEARTBEAT_MS	50	// the LED heartbeat's blink (radio_settings_t.led_heartbeat_s): five ticks
 #define RADIO_TOT_DEFAULT_S	180	// TX time-out
 #define RADIO_VFO_STEP_HZ	12500
 

@@ -2172,6 +2172,95 @@ static void test_scan_led(void)
 	board.caps &= ~(CAP_LED_SCAN_FLASH | CAP_LED_RGB);
 }
 
+// The LED heartbeat (radio-features.md 5.7): a 50 ms green blink each interval while every LED is dark, and nothing
+// while any other state or signal lights them
+static void set_heartbeat_2s(radio_settings_t *s) { s->led_heartbeat_s = 2; }
+static void set_heartbeat_off(radio_settings_t *s) { s->led_heartbeat_s = 0; }
+static void set_heartbeat_200s(radio_settings_t *s) { s->led_heartbeat_s = 200; }
+
+// Watch the LEDs for ms in 5 ms steps: the green blinks seen, the longest of them and whether red lit
+static void heartbeat_watch(uint32_t ms, int *blinks, uint32_t *longest, bool *red)
+{
+	bool was = hw.led[LED_GREEN];
+	uint32_t on_ms = 0;
+	*blinks = 0;
+	*longest = 0;
+	*red = false;
+	for (uint32_t t = 0; t < ms; t += 5) {
+		run(5);
+		bool g = hw.led[LED_GREEN];
+		CHECK(g == ((sm.view.leds & RADIO_LED_GREEN) != 0));
+		*blinks += g && !was;
+		on_ms = g ? on_ms + 5 : 0;
+		*longest = on_ms > *longest ? on_ms : *longest;
+		*red |= hw.led[LED_RED];
+		was = g;
+	}
+}
+
+static void test_led_heartbeat(void)
+{
+	int blinks;
+	uint32_t longest;
+	bool red;
+
+	// Off by default: the LEDs stay dark while idle
+	start();
+	CHECK(sm.set.led_heartbeat_s == 0);
+	heartbeat_watch(5000, &blinks, &longest, &red);
+	CHECK(blinks == 0 && !red);
+
+	// Every 2 s: three blinks in 6 s, each RADIO_LED_HEARTBEAT_MS long, green only
+	settings(set_heartbeat_2s);
+	heartbeat_watch(6000, &blinks, &longest, &red);
+	CHECK(blinks == 3 && longest == RADIO_LED_HEARTBEAT_MS && !red && !hw.led[LED_GREEN]);
+	CHECK(!sm.led_timed);		// not a timed signal: an SFR repeater's orange stays
+
+	// While transmitting, red only: no green blink over it
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	heartbeat_watch(4500, &blinks, &longest, &red);
+	CHECK(blinks == 0 && red && hw.led[LED_RED]);
+	req(RREQ_PTT, 0);
+	run(200);
+
+	// While a signal plays, green is steady: the heartbeat doesn't cut it
+	signal_on(0, 146520000, 30, no_tone);
+	run(300);
+	CHECK(sm.view.state == RS_RX && hw.led[LED_GREEN]);
+	heartbeat_watch(4500, &blinks, &longest, &red);
+	CHECK(blinks == 0 && longest == 4500 && !red);
+	hw.sig[0].hz = 0;
+	run(300);
+	CHECK(sm.view.state != RS_RX);
+
+	// After the call, the heartbeat goes on
+	heartbeat_watch(4000, &blinks, &longest, &red);
+	CHECK(blinks == 2 && longest == RADIO_LED_HEARTBEAT_MS);
+
+	// Off again: dark
+	settings(set_heartbeat_off);
+	heartbeat_watch(4000, &blinks, &longest, &red);
+	CHECK(blinks == 0 && !hw.led[LED_GREEN]);
+
+	// A value past the most is clamped
+	settings(set_heartbeat_200s);
+	CHECK(sm.set.led_heartbeat_s == RADIO_LED_HEARTBEAT_MAX_S);
+
+	// Stored with the settings (page 1) and read back at start-up; 0, off, in a record from before it
+	settings(set_heartbeat_2s);
+	settings_t st;
+	settings_read(&st);
+	CHECK(st.led_heartbeat_s == 2);
+	radio_sm_init(&sm, now);
+	CHECK(sm.set.led_heartbeat_s == 2);
+	settings_t *w = settings_begin();
+	w->led_heartbeat_s = 0;
+	settings_end(now);
+	radio_sm_init(&sm, now);
+	CHECK(sm.set.led_heartbeat_s == 0);
+}
+
 static void test_scan_dmr_kept_timing(void)
 {
 	// Every stop on a DMR frequency restarts the receiver; the same frequency again doesn't (a repeater's timing stays)
@@ -5690,6 +5779,7 @@ int main(void)
 	test_scan_dmr_mid_call();
 	test_scan_skip_reply_window();
 	test_scan_led();
+	test_led_heartbeat();
 	test_scan_dmr_digital_monitor();
 	test_scan_monitor_press_across_stops();
 	test_scan_mixed_frequency();

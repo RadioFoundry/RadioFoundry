@@ -502,6 +502,9 @@ typedef enum {
 	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
 	// service's, as UI_SET_POS_DMR_CALLS)
 	UI_SET_POS_YSF_CALLS,
+	// LED heartbeat (Settings > Display): seconds between short green blinks while every LED is dark, 0 = off
+	// (radio_settings_t.led_heartbeat_s)
+	UI_SET_LED_HEARTBEAT_S,
 	UI_SET_COUNT
 } ui_setting_t;
 
