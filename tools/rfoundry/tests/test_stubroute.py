@@ -61,6 +61,42 @@ class Route(unittest.TestCase):
             self.assertEqual(len(data), 30000)
             self.assertIn("reset", argv)
 
+    def test_anytone_radio_running_rfoundry_takes_the_stub(self):
+        # an AT-D578UV that runs RadioFoundry with stub entry: no keys, the stub writes the image and restarts it
+        self.assertEqual(set(stubroute.VENDOR_BOARDS), {"d578uv", "d578uva"})
+        probe = {"board": "AT-D578UV-AT32", "git": "00000000", "port": "/dev/x"}
+        with mock.patch.object(cli.debuglink, "probe", return_value=probe), \
+                mock.patch.object(cli.serialflash, "stub_offered", return_value=True):
+            rc, log = run_cli(["flash", self.image(), "--board", "d578uva", "--yes", "--no-verify",
+                               "--no-reporting"])
+        self.assertEqual(rc, 0, log)
+        self.assertIn("route    STUB", log)
+        argv, data = self.fake.calls[0]
+        self.assertEqual(argv[:5], ["/dev/x", "--rfoundry-enter", "--board", "d578uva", "--write-app"])
+        self.assertEqual(len(data), 30000)
+
+    def test_anytone_radio_of_the_other_mcu_is_refused(self):
+        # the GD32 build offered to a radio running the AT32 build: refused before anything is sent
+        probe = {"board": "AT-D578UV-AT32", "git": "00000000", "port": "/dev/x"}
+        with mock.patch.object(cli.debuglink, "probe", return_value=probe), \
+                mock.patch.object(cli.serialflash, "stub_offered", return_value=True):
+            rc, log = run_cli(["flash", self.image(), "--board", "d578uv", "--yes", "--no-reporting"])
+        self.assertNotEqual(rc, 0, log)
+        self.assertIn("refusing", log)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_anytone_radio_without_rfoundry_uses_the_update_mode(self):
+        # nothing answers on the debug link: the update mode, as before; --route stub refuses instead
+        with mock.patch.object(cli.debuglink, "probe", return_value=None):
+            rc, log = run_cli(["flash", self.image(), "--board", "d578uva", "--dry-run", "--no-reporting"])
+            self.assertEqual(rc, 0, log)
+            self.assertIn("route    BOOTLOADER", log)
+            rc, log = run_cli(["flash", self.image(), "--board", "d578uva", "--route", "stub", "--yes",
+                               "--no-reporting"])
+        self.assertNotEqual(rc, 0, log)
+        self.assertIn("can't be entered", log)
+        self.assertEqual(self.fake.calls, [])
+
     def test_a_stub_left_running_is_attached(self):
         # an earlier run stopped with the stub running: RadioFoundry's debug link doesn't answer, the stub does
         class DumpError(Exception):

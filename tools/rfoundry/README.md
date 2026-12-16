@@ -152,6 +152,12 @@ variant. The image goes in as built or released: it needs nothing from the stock
 ignored. A frame the radio refuses is sent again (3 times); a failed or
 stopped write leaves the radio in update mode, and the same command writes again.
 
+An AT-D578UV that already runs RadioFoundry needs no keys: `rfoundry flash` asks the radio over its debug link, and
+when it offers stub entry, the GD32F30x or AT32F43x stub (`stubroute.py`, the same call as for the STM32 radios) writes
+the sectors that differ and restarts the radio; rfoundry then reads its VERSION back. A running RadioFoundry of the
+other MCU's board is refused. With no RadioFoundry answering, the install goes through the update mode as above.
+`--route stub` or `--route bootloader` overrides the choice.
+
 ### USB access
 
 | System | Once |

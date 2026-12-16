@@ -292,7 +292,9 @@ class Commands(unittest.TestCase):
 
     def run_cli(self, argv, fake):
         out = io.StringIO()
+        # no RadioFoundry answers on a debug link (a radio on the test machine would take the stub route)
         with mock.patch.object(at, "open_port", lambda port: fake), mock.patch.object(at, "TIMEOUT", 0.01), \
+                mock.patch.object(cli.debuglink, "probe", lambda *a, **k: None), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             rc = cli.main(argv)
         return rc, out.getvalue()
