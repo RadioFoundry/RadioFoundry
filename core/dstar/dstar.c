@@ -911,3 +911,198 @@ dstar_status dstar_parse_transmission(
 
     return status;
 }
+
+/* ------------------------------------------------------------------ */
+/* DV transmission bitstream builder                                  */
+/* ------------------------------------------------------------------ */
+
+void dstar_tx_config_default(dstar_tx_config *cfg)
+{
+    if (cfg == NULL) {
+        return;
+    }
+    cfg->polarity = DSTAR_POLARITY_NORMAL;
+    cfg->preamble_bits = DSTAR_BITSYNC_BITS;
+    cfg->resync_variant = DSTAR_RESYNC_JARL;
+}
+
+static dstar_status tx_resolve_config(const dstar_tx_config *cfg,
+                                      dstar_tx_config *resolved)
+{
+    if (cfg == NULL) {
+        dstar_tx_config_default(resolved);
+    } else {
+        *resolved = *cfg;
+        if (resolved->preamble_bits == 0u) {
+            resolved->preamble_bits = DSTAR_BITSYNC_BITS;
+        }
+        if (resolved->resync_variant == DSTAR_RESYNC_NONE) {
+            resolved->resync_variant = DSTAR_RESYNC_JARL;
+        }
+    }
+
+    if (resolved->polarity != DSTAR_POLARITY_NORMAL &&
+        resolved->polarity != DSTAR_POLARITY_INVERTED) {
+        return DSTAR_ERR_ARGUMENT;
+    }
+    if (resolved->preamble_bits < DSTAR_TX_MIN_PREAMBLE_BITS) {
+        return DSTAR_ERR_ARGUMENT;
+    }
+    if (resolved->resync_variant != DSTAR_RESYNC_JARL &&
+        resolved->resync_variant != DSTAR_RESYNC_JARL_INV &&
+        resolved->resync_variant != DSTAR_RESYNC_PACKED &&
+        resolved->resync_variant != DSTAR_RESYNC_PACKED_INV) {
+        return DSTAR_ERR_ARGUMENT;
+    }
+    return DSTAR_OK;
+}
+
+static dstar_status tx_required_bits_resolved(const dstar_tx_config *cfg,
+                                              size_t n_frames,
+                                              size_t *n_bits_out)
+{
+    const size_t max_size = (size_t)-1;
+    const size_t sync_header_term =
+        DSTAR_FRAMESYNC_BITS + DSTAR_HEADER_CODED_BITS +
+        DSTAR_TERMINATION_BITS;
+    size_t fixed;
+
+    if (n_frames == 0u) {
+        return DSTAR_ERR_ARGUMENT;
+    }
+    if (cfg->preamble_bits > max_size - sync_header_term) {
+        return DSTAR_ERR_ARGUMENT;
+    }
+    fixed = cfg->preamble_bits + sync_header_term;
+    if (n_frames > (max_size - fixed) / DSTAR_FRAME_BITS) {
+        return DSTAR_ERR_ARGUMENT;
+    }
+    *n_bits_out = fixed + n_frames * DSTAR_FRAME_BITS;
+    return DSTAR_OK;
+}
+
+dstar_status dstar_tx_required_bits(const dstar_tx_config *cfg,
+                                    size_t n_frames, size_t *n_bits_out)
+{
+    dstar_tx_config resolved;
+    dstar_status status;
+
+    if (n_bits_out == NULL) {
+        return DSTAR_ERR_ARGUMENT;
+    }
+    *n_bits_out = 0u;
+    status = tx_resolve_config(cfg, &resolved);
+    if (status != DSTAR_OK) {
+        return status;
+    }
+    return tx_required_bits_resolved(&resolved, n_frames, n_bits_out);
+}
+
+static void tx_write_alternating(uint8_t *out, size_t n_bits)
+{
+    size_t i;
+
+    for (i = 0u; i < n_bits; i++) {
+        out[i] = (uint8_t)((i & 1u) == 0u ? 1u : 0u);
+    }
+}
+
+static uint32_t tx_resync_word(dstar_resync_variant variant)
+{
+    switch (variant) {
+    case DSTAR_RESYNC_JARL_INV:
+        return DSTAR_RESYNC_WORD_INV;
+    case DSTAR_RESYNC_PACKED:
+        return DSTAR_RESYNC_WORD_PACKED;
+    case DSTAR_RESYNC_PACKED_INV:
+        return DSTAR_RESYNC_WORD_PACKED_INV;
+    case DSTAR_RESYNC_JARL:
+    default:
+        return DSTAR_RESYNC_WORD;
+    }
+}
+
+dstar_status dstar_tx_build_transmission(
+    const dstar_header *header, const dstar_tx_frame *frames, size_t n_frames,
+    const dstar_tx_config *cfg, uint8_t *out_bits, size_t out_capacity,
+    size_t *n_bits_out)
+{
+    dstar_tx_config resolved;
+    dstar_status status;
+    size_t required = 0u;
+    size_t pos = 0u;
+    size_t i;
+    size_t f;
+    uint8_t coded[DSTAR_HEADER_CODED_BITS];
+    uint32_t resync_word;
+
+    if (n_bits_out != NULL) {
+        *n_bits_out = 0u;
+    }
+    if (header == NULL || frames == NULL || out_bits == NULL) {
+        return DSTAR_ERR_ARGUMENT;
+    }
+    status = tx_resolve_config(cfg, &resolved);
+    if (status != DSTAR_OK) {
+        return status;
+    }
+    status = tx_required_bits_resolved(&resolved, n_frames, &required);
+    if (status != DSTAR_OK) {
+        return status;
+    }
+    if (out_capacity < required) {
+        if (n_bits_out != NULL) {
+            *n_bits_out = required;
+        }
+        return DSTAR_ERR_BUFFER;
+    }
+
+    tx_write_alternating(&out_bits[pos], resolved.preamble_bits);
+    pos += resolved.preamble_bits;
+
+    dstar_word_to_bits_msb(DSTAR_FRAMESYNC_WORD, DSTAR_FRAMESYNC_BITS,
+                           &out_bits[pos]);
+    pos += DSTAR_FRAMESYNC_BITS;
+
+    dstar_header_encode_coded(header, coded);
+    memcpy(&out_bits[pos], coded, DSTAR_HEADER_CODED_BITS);
+    pos += DSTAR_HEADER_CODED_BITS;
+
+    resync_word = tx_resync_word(resolved.resync_variant);
+    for (f = 0u; f < n_frames; f++) {
+        for (i = 0u; i < DSTAR_VOICE_BITS; i++) {
+            out_bits[pos++] = (uint8_t)(frames[f].voice[i] & 1u);
+        }
+
+        if ((f % DSTAR_RESYNC_INTERVAL_FRAMES) == 0u) {
+            dstar_word_to_bits_msb(resync_word, DSTAR_RESYNC_BITS,
+                                   &out_bits[pos]);
+            pos += DSTAR_RESYNC_BITS;
+        } else {
+            uint8_t data[DSTAR_DATA_BYTES];
+
+            memcpy(data, frames[f].data, DSTAR_DATA_BYTES);
+            dstar_slow_data_scramble(data);
+            dstar_bytes_to_bits_lsb(data, DSTAR_DATA_BYTES, &out_bits[pos]);
+            pos += DSTAR_DATA_BITS;
+        }
+    }
+
+    tx_write_alternating(&out_bits[pos], DSTAR_TERMINATION_BITSYNC_BITS);
+    pos += DSTAR_TERMINATION_BITSYNC_BITS;
+    dstar_word_to_bits_msb(DSTAR_TERMINATION_SYNC_WORD, DSTAR_FRAMESYNC_BITS,
+                           &out_bits[pos]);
+    pos += DSTAR_FRAMESYNC_BITS;
+    out_bits[pos++] = 0u;
+
+    if (resolved.polarity == DSTAR_POLARITY_INVERTED) {
+        for (i = 0u; i < pos; i++) {
+            out_bits[i] ^= 1u;
+        }
+    }
+
+    if (n_bits_out != NULL) {
+        *n_bits_out = pos;
+    }
+    return DSTAR_OK;
+}

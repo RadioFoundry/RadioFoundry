@@ -5,9 +5,10 @@
  *
  * Protocol facts are taken from the public JARL D-STAR standards and the
  * RadioFoundry clean-room specification (docs/spec/clean-room/dstar.md).
- * No GPL or third-party D-STAR implementation was used.  This module is
- * receive-first: it contains no GMSK modulator/demodulator, no vocoder, no
- * audio path and no transmit/RF control.
+ * No GPL or third-party D-STAR implementation was used.  This module
+ * contains receive framing plus a host-level DV transmission bitstream
+ * builder: it contains no GMSK modulator/demodulator, no vocoder, no audio
+ * path and no RF/PTT/hardware control.  Voice remains opaque 72-bit payloads.
  *
  * All bit buffers are arrays of bytes containing 0 or 1 in transmission
  * order (index 0 is transmitted first).  Octet fields are serialised
@@ -371,6 +372,60 @@ dstar_status dstar_parse_transmission(
     const uint8_t *bits, size_t n_bits, const dstar_rx_config *cfg,
     dstar_header *header_out, dstar_frame *frames_out, size_t max_frames,
     dstar_parse_info *info_out);
+
+/* ------------------------------------------------------------------ */
+/* DV transmission bitstream builder                                  */
+/* ------------------------------------------------------------------ */
+
+/* Minimum accepted preamble length; the standard preamble is 64 bits. */
+#define DSTAR_TX_MIN_PREAMBLE_BITS      32u
+
+typedef struct {
+    /* Output bit polarity.  NORMAL emits JARL logical bits directly;
+     * INVERTED inverts every output bit (for an inverted feeder/slicer). */
+    dstar_polarity polarity;
+    /* Alternating preamble length.  0 or DSTAR_BITSYNC_BITS selects the
+     * standard 64-bit "1010..." preamble; otherwise it must be >= 32. */
+    size_t preamble_bits;
+    /* 24-bit resync word emitted in frame 0 and every 21st frame.
+     * DSTAR_RESYNC_NONE selects the default DSTAR_RESYNC_JARL form. */
+    dstar_resync_variant resync_variant;
+} dstar_tx_config;
+
+typedef struct {
+    /* 72 opaque voice payload bits in transmission order (0 or 1 each),
+     * passed through unchanged.  No vocoder is performed here. */
+    uint8_t voice[DSTAR_VOICE_BITS];
+    /* 24 slow-data bits as 3 LSB-first octets; ignored in resync slots. */
+    uint8_t data[DSTAR_DATA_BYTES];
+} dstar_tx_frame;
+
+/* Select NORMAL polarity, 64-bit preamble and the JARL resync word. */
+void dstar_tx_config_default(dstar_tx_config *cfg);
+
+/* Compute the required output size in bits for a complete transmission
+ * (preamble + frame sync + coded header + n_frames frames + termination).
+ * cfg may be NULL for defaults.  n_frames must be >= 1. */
+dstar_status dstar_tx_required_bits(const dstar_tx_config *cfg,
+                                    size_t n_frames, size_t *n_bits_out);
+
+/* Build a complete DV transmission into caller-provided out_bits:
+ *   alternating preamble (configurable, standard 64 bits)
+ *   + 15-bit frame sync 0x7650
+ *   + 660-bit coded/interleaved/scrambled header from header fields
+ *   + n_frames x (72-bit voice passthrough + 24-bit slow data scrambled
+ *     per frame, or unscrambled resync word at frame 0 and every 21st)
+ *   + 48-bit termination pattern.
+ * cfg may be NULL for defaults.  header, frames, out_bits and n_frames >= 1
+ * are required.  Polarity inversion, when configured, is applied last to
+ * every output bit including preamble, header, frames and termination.
+ * Returns DSTAR_ERR_BUFFER when out_capacity is too small without modifying
+ * out_bits; n_bits_out (optional) receives the written or required bit
+ * count (0 on other errors) and is always set to 0 before validation. */
+dstar_status dstar_tx_build_transmission(
+    const dstar_header *header, const dstar_tx_frame *frames, size_t n_frames,
+    const dstar_tx_config *cfg, uint8_t *out_bits, size_t out_capacity,
+    size_t *n_bits_out);
 
 #ifdef __cplusplus
 }

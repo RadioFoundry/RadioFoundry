@@ -1144,6 +1144,515 @@ static void test_rejection_and_truncation(void)
           DSTAR_ERR_ARGUMENT);
 }
 
+static void test_tx_config_and_args(void)
+{
+    dstar_tx_config cfg;
+    dstar_header h;
+    dstar_header rh;
+    dstar_frame parsed;
+    dstar_parse_info info;
+    dstar_tx_frame frame;
+    uint8_t out[64];
+    uint8_t tx[1024];
+    size_t nbits;
+    size_t txlen;
+
+    dstar_tx_config_default(NULL);
+    dstar_tx_config_default(&cfg);
+    CHECK(cfg.polarity == DSTAR_POLARITY_NORMAL);
+    CHECK(cfg.preamble_bits == DSTAR_BITSYNC_BITS);
+    CHECK(cfg.resync_variant == DSTAR_RESYNC_JARL);
+
+    make_header(&h);
+    memset(&frame, 0, sizeof(frame));
+    frame.data[0] = 0x12u;
+    frame.data[1] = 0x34u;
+    frame.data[2] = 0x56u;
+
+    nbits = 123u;
+    CHECK(dstar_tx_required_bits(NULL, 21u, &nbits) == DSTAR_OK);
+    CHECK(nbits == 2803u);
+    CHECK(dstar_tx_required_bits(NULL, 1u, &nbits) == DSTAR_OK);
+    CHECK(nbits == 739u + DSTAR_FRAME_BITS + DSTAR_TERMINATION_BITS);
+
+    cfg.preamble_bits = 99u;
+    CHECK(dstar_tx_required_bits(&cfg, 1u, &nbits) == DSTAR_OK);
+    CHECK(nbits == 99u + 15u + 660u + 96u + 48u);
+    cfg.preamble_bits = 0u;
+    CHECK(dstar_tx_required_bits(&cfg, 2u, &nbits) == DSTAR_OK);
+    CHECK(nbits == 739u + 2u * 96u + 48u);
+
+    CHECK(dstar_tx_required_bits(NULL, 1u, NULL) == DSTAR_ERR_ARGUMENT);
+    nbits = 777u;
+    CHECK(dstar_tx_required_bits(NULL, 0u, &nbits) == DSTAR_ERR_ARGUMENT);
+    CHECK(nbits == 0u);
+    cfg.preamble_bits = 31u;
+    nbits = 777u;
+    CHECK(dstar_tx_required_bits(&cfg, 1u, &nbits) == DSTAR_ERR_ARGUMENT);
+    CHECK(nbits == 0u);
+    cfg.preamble_bits = 64u;
+    cfg.polarity = (dstar_polarity)2;
+    CHECK(dstar_tx_required_bits(&cfg, 1u, &nbits) == DSTAR_ERR_ARGUMENT);
+    cfg.polarity = DSTAR_POLARITY_NORMAL;
+    cfg.resync_variant = (dstar_resync_variant)9;
+    CHECK(dstar_tx_required_bits(&cfg, 1u, &nbits) == DSTAR_ERR_ARGUMENT);
+    cfg.resync_variant = DSTAR_RESYNC_NONE;
+    CHECK(dstar_tx_required_bits(&cfg, 1u, &nbits) == DSTAR_OK);
+    CHECK(nbits == 739u + 96u + 48u);
+    CHECK(dstar_tx_required_bits(NULL, (size_t)-1, &nbits) ==
+          DSTAR_ERR_ARGUMENT);
+
+    nbits = 555u;
+    CHECK(dstar_tx_build_transmission(NULL, &frame, 1u, NULL, tx,
+                                      sizeof(tx), &nbits) ==
+          DSTAR_ERR_ARGUMENT);
+    CHECK(nbits == 0u);
+    CHECK(dstar_tx_build_transmission(&h, NULL, 1u, NULL, tx, sizeof(tx),
+                                      &nbits) == DSTAR_ERR_ARGUMENT);
+    CHECK(dstar_tx_build_transmission(&h, &frame, 0u, NULL, tx, sizeof(tx),
+                                      &nbits) == DSTAR_ERR_ARGUMENT);
+    CHECK(dstar_tx_build_transmission(&h, &frame, 1u, NULL, NULL,
+                                      sizeof(tx), &nbits) ==
+          DSTAR_ERR_ARGUMENT);
+    cfg.preamble_bits = 31u;
+    CHECK(dstar_tx_build_transmission(&h, &frame, 1u, &cfg, tx, sizeof(tx),
+                                      &nbits) == DSTAR_ERR_ARGUMENT);
+    cfg.preamble_bits = 64u;
+    cfg.polarity = (dstar_polarity)2;
+    CHECK(dstar_tx_build_transmission(&h, &frame, 1u, &cfg, tx, sizeof(tx),
+                                      &nbits) == DSTAR_ERR_ARGUMENT);
+    cfg.polarity = DSTAR_POLARITY_NORMAL;
+    cfg.resync_variant = (dstar_resync_variant)9;
+    CHECK(dstar_tx_build_transmission(&h, &frame, 1u, &cfg, tx, sizeof(tx),
+                                      &nbits) == DSTAR_ERR_ARGUMENT);
+
+    /* Insufficient capacity returns ERR_BUFFER, reports required size and
+     * leaves the output buffer untouched. */
+    memset(out, 0xA5, sizeof(out));
+    nbits = 0u;
+    CHECK(dstar_tx_build_transmission(&h, &frame, 1u, NULL, out, sizeof(out),
+                                      &nbits) == DSTAR_ERR_BUFFER);
+    CHECK(nbits == 739u + 96u + 48u);
+    CHECK(out[0] == 0xA5u && out[63] == 0xA5u);
+
+    /* One-frame transmission with NULL cfg (defaults) and optional size
+     * output omitted, parsed back as a stream. */
+    txlen = 739u + 96u + 48u;
+    CHECK(dstar_tx_build_transmission(&h, &frame, 1u, NULL, tx, sizeof(tx),
+                                      NULL) == DSTAR_OK);
+    memset(&info, 0, sizeof(info));
+    memset(&rh, 0, sizeof(rh));
+    memset(&parsed, 0, sizeof(parsed));
+    CHECK(dstar_parse_transmission(tx, txlen, NULL, &rh, &parsed, 1u,
+                                   &info) == DSTAR_OK);
+    CHECK(info.frames_total == 1u && info.frames_stored == 1u);
+    CHECK(info.resync_total == 1u && info.termination_seen == 1u);
+    CHECK(parsed.index == 0u && parsed.is_resync == 1u &&
+          parsed.resync_variant == DSTAR_RESYNC_JARL);
+    CHECK(strcmp(rh.my, "W1ABC") == 0 && rh.crc_ok == 1u);
+}
+
+static void test_tx_roundtrip_43_frames(void)
+{
+    enum { NF = 43 };
+    dstar_header h;
+    dstar_header rh;
+    dstar_frame frames[NF];
+    dstar_tx_frame txf[NF];
+    dstar_parse_info info;
+    dstar_rx rx;
+    uint8_t tx[TX_MAX_BITS];
+    uint8_t coded[DSTAR_HEADER_CODED_BITS];
+    uint8_t bits24[DSTAR_DATA_BITS];
+    uint8_t bytes3[DSTAR_DATA_BYTES];
+    uint8_t vbytes[DSTAR_VOICE_BYTES];
+    size_t txlen = 0u;
+    size_t f;
+    size_t i;
+    size_t base;
+    unsigned ev_header = 0u;
+    unsigned ev_frame = 0u;
+    unsigned ev_resync = 0u;
+    unsigned ev_term = 0u;
+    unsigned ev_error = 0u;
+
+    make_header(&h);
+    h.flags[0] = (uint8_t)(DSTAR_FLAG1_DATA | DSTAR_FLAG1_REPEATER |
+                           DSTAR_FLAG1_FUNC_ACK);
+    h.flags[1] = 0xA5u;
+    h.flags[2] = 0x5Au;
+
+    memset(txf, 0, sizeof(txf));
+    for (f = 0u; f < NF; f++) {
+        fill_random_bits(txf[f].voice, DSTAR_VOICE_BITS);
+        txf[f].data[0] = (uint8_t)(f * 37u + 0x11u);
+        txf[f].data[1] = (uint8_t)(f * 53u + 0x22u);
+        txf[f].data[2] = (uint8_t)(f * 71u + 0x33u);
+    }
+    txf[1].data[0] = 0x66u;
+    txf[1].data[1] = 0x66u;
+    txf[1].data[2] = 0x66u;
+
+    CHECK(dstar_tx_build_transmission(&h, txf, NF, NULL, tx, sizeof(tx),
+                                      &txlen) == DSTAR_OK);
+    CHECK(txlen == 739u + NF * DSTAR_FRAME_BITS + 48u);
+    CHECK(txlen == 4915u);
+
+    for (i = 0u; i < 64u; i++) {
+        CHECK(tx[i] == (uint8_t)((i & 1u) == 0u ? 1u : 0u));
+    }
+    CHECK(dstar_bits_to_word_msb(&tx[64], 15u) == DSTAR_FRAMESYNC_WORD);
+    dstar_header_encode_coded(&h, coded);
+    CHECK(memcmp(&tx[79], coded, DSTAR_HEADER_CODED_BITS) == 0);
+    base = 79u + DSTAR_HEADER_CODED_BITS;
+
+    CHECK(memcmp(&tx[base], txf[0].voice, DSTAR_VOICE_BITS) == 0);
+    CHECK(dstar_bits_to_word_msb(&tx[base + 72u], 24u) == DSTAR_RESYNC_WORD);
+    dstar_bits_to_bytes_lsb(&tx[base + 72u], 24u, bytes3);
+    CHECK(bytes3[0] == 0x55u && bytes3[1] == 0x2Du && bytes3[2] == 0x16u);
+
+    CHECK(memcmp(&tx[base + 96u], txf[1].voice, DSTAR_VOICE_BITS) == 0);
+    dstar_bits_to_bytes_lsb(&tx[base + 96u + 72u], 24u, bytes3);
+    CHECK(bytes3[0] == 0x16u && bytes3[1] == 0x29u && bytes3[2] == 0xF5u);
+
+    {
+        size_t off = base + 6u * DSTAR_FRAME_BITS + DSTAR_VOICE_BITS;
+        dstar_bits_to_bytes_lsb(&tx[off], 24u, bytes3);
+        CHECK(bytes3[0] == (uint8_t)(txf[6].data[0] ^ 0x70u));
+        CHECK(bytes3[1] == (uint8_t)(txf[6].data[1] ^ 0x4Fu));
+        CHECK(bytes3[2] == (uint8_t)(txf[6].data[2] ^ 0x93u));
+    }
+    CHECK(dstar_bits_to_word_msb(&tx[base + 21u * 96u + 72u], 24u) ==
+          DSTAR_RESYNC_WORD);
+    CHECK(dstar_bits_to_word_msb(&tx[base + 42u * 96u + 72u], 24u) ==
+          DSTAR_RESYNC_WORD);
+
+    {
+        size_t tpos = base + NF * DSTAR_FRAME_BITS;
+        CHECK(tpos == txlen - DSTAR_TERMINATION_BITS);
+        for (i = 0u; i < DSTAR_TERMINATION_BITSYNC_BITS; i++) {
+            CHECK(tx[tpos + i] == (uint8_t)((i & 1u) == 0u ? 1u : 0u));
+        }
+        CHECK(dstar_bits_to_word_msb(&tx[tpos + 32u], 15u) ==
+              DSTAR_TERMINATION_SYNC_WORD);
+        CHECK(tx[tpos + 47u] == 0u);
+    }
+
+    memset(&info, 0, sizeof(info));
+    memset(&rh, 0, sizeof(rh));
+    memset(frames, 0, sizeof(frames));
+    CHECK(dstar_parse_transmission(tx, txlen, NULL, &rh, frames, NF,
+                                   &info) == DSTAR_OK);
+    CHECK(info.header_valid == 1u && info.termination_seen == 1u);
+    CHECK(info.final_state == DSTAR_RX_DONE);
+    CHECK(info.header_start_bit == 79u);
+    CHECK(info.frames_total == NF && info.frames_stored == NF);
+    CHECK(info.resync_total == 3u && info.resync_missing == 0u);
+    CHECK(info.header_errors == 0u && info.other_sync_errors == 0u);
+    CHECK(info.bits_consumed == txlen && info.status == DSTAR_OK);
+
+    CHECK(rh.crc_ok == 1u && rh.p_fcs == dstar_pfcs_crc16(rh.raw, 39u));
+    CHECK(rh.flags[0] == h.flags[0] && rh.flags[1] == h.flags[1] &&
+          rh.flags[2] == h.flags[2]);
+    CHECK(dstar_header_is_data(&rh) && dstar_header_is_repeater(&rh));
+    CHECK(dstar_header_function(&rh) == DSTAR_FLAG1_FUNC_ACK);
+    CHECK(strcmp(rh.rpt2, "K5TIT B") == 0);
+    CHECK(strcmp(rh.rpt1, "K5TIT A") == 0);
+    CHECK(strcmp(rh.ur, "CQCQCQ") == 0);
+    CHECK(strcmp(rh.my, "W1ABC") == 0);
+    CHECK(strcmp(rh.my2, " /P") == 0);
+
+    for (f = 0u; f < NF; f++) {
+        CHECK(frames[f].index == (uint32_t)f);
+        CHECK(frames[f].start_bit ==
+              739u + (uint32_t)(f * DSTAR_FRAME_BITS));
+        CHECK(memcmp(frames[f].voice, txf[f].voice, DSTAR_VOICE_BITS) == 0);
+        dstar_bits_to_bytes_lsb(txf[f].voice, DSTAR_VOICE_BITS, vbytes);
+        CHECK(memcmp(frames[f].voice_bytes, vbytes, DSTAR_VOICE_BYTES) == 0);
+        if ((f % DSTAR_RESYNC_INTERVAL_FRAMES) == 0u) {
+            CHECK(frames[f].is_resync == 1u);
+            CHECK(frames[f].resync_variant == DSTAR_RESYNC_JARL);
+            CHECK(frames[f].resync_expected == 1u);
+            CHECK(frames[f].data_valid == 0u);
+            CHECK(frames[f].data_bytes[0] == 0x55u &&
+                  frames[f].data_bytes[1] == 0x2Du &&
+                  frames[f].data_bytes[2] == 0x16u);
+            dstar_word_to_bits_msb(DSTAR_RESYNC_WORD, 24u, bits24);
+            CHECK(memcmp(frames[f].data, bits24, 24u) == 0);
+            CHECK(memcmp(frames[f].data_raw, bits24, 24u) == 0);
+        } else {
+            CHECK(frames[f].is_resync == 0u);
+            CHECK(frames[f].resync_variant == DSTAR_RESYNC_NONE);
+            CHECK(frames[f].resync_expected == 0u);
+            CHECK(frames[f].data_valid == 1u);
+            CHECK(memcmp(frames[f].data_bytes, txf[f].data,
+                         DSTAR_DATA_BYTES) == 0);
+            dstar_bytes_to_bits_lsb(txf[f].data, DSTAR_DATA_BYTES, bits24);
+            CHECK(memcmp(frames[f].data, bits24, 24u) == 0);
+        }
+    }
+    CHECK(frames[21].start_bit - frames[0].start_bit == 2016u);
+    CHECK(frames[42].start_bit - frames[21].start_bit == 2016u);
+
+    CHECK(dstar_rx_init(&rx, NULL) == DSTAR_OK);
+    for (i = 0u; i < txlen; i++) {
+        dstar_event ev = dstar_rx_push_bit(&rx, tx[i]);
+        if (ev == DSTAR_EVT_HEADER) {
+            ev_header++;
+            CHECK(rx.header.crc_ok == 1u &&
+                  strcmp(rx.header.my, "W1ABC") == 0);
+        } else if (ev == DSTAR_EVT_FRAME) {
+            ev_frame++;
+            CHECK(rx.frame.is_resync == 0u);
+        } else if (ev == DSTAR_EVT_RESYNC) {
+            ev_resync++;
+            CHECK(rx.frame.is_resync == 1u);
+        } else if (ev == DSTAR_EVT_TERMINATION) {
+            ev_term++;
+        } else if (ev == DSTAR_EVT_ERROR) {
+            ev_error++;
+        }
+    }
+    CHECK(ev_header == 1u && ev_resync == 3u && ev_frame == 40u);
+    CHECK(ev_term == 1u && ev_error == 0u);
+    CHECK(rx.state == DSTAR_RX_DONE && rx.header_valid == 1u);
+    CHECK(rx.frames_decoded == 43u && rx.resync_frames == 3u);
+    CHECK(rx.termination_seen == 1u);
+}
+
+static void test_tx_polarity_and_preamble(void)
+{
+    enum { NF = 3 };
+    dstar_header h;
+    dstar_header rh;
+    dstar_frame frames[NF];
+    dstar_tx_frame txf[NF];
+    dstar_tx_config cfg;
+    dstar_tx_config zcfg;
+    dstar_rx_config rxcfg;
+    dstar_parse_info info;
+    uint8_t tx[TX_MAX_BITS];
+    uint8_t inv[TX_MAX_BITS];
+    uint8_t tx2[TX_MAX_BITS];
+    size_t txlen = 0u;
+    size_t len2 = 0u;
+    size_t i;
+
+    make_header(&h);
+    memset(txf, 0, sizeof(txf));
+    for (i = 0u; i < NF; i++) {
+        fill_random_bits(txf[i].voice, DSTAR_VOICE_BITS);
+        txf[i].data[0] = (uint8_t)(0x40u + i);
+        txf[i].data[1] = (uint8_t)(0x80u + i);
+        txf[i].data[2] = (uint8_t)(0xC0u + i);
+    }
+
+    dstar_tx_config_default(&cfg);
+    CHECK(dstar_tx_build_transmission(&h, txf, NF, &cfg, tx, sizeof(tx),
+                                      &txlen) == DSTAR_OK);
+    CHECK(txlen == 739u + NF * 96u + 48u);
+
+    /* Zero-initialised config has the same defaults (preamble 0 -> 64,
+     * resync NONE -> JARL). */
+    memset(&zcfg, 0, sizeof(zcfg));
+    CHECK(dstar_tx_build_transmission(&h, txf, NF, &zcfg, tx2, sizeof(tx2),
+                                      &len2) == DSTAR_OK);
+    CHECK(len2 == txlen && memcmp(tx, tx2, txlen) == 0);
+
+    /* Inverted output polarity is the bitwise inverse of the normal
+     * transmission, including preamble, header, frames and termination. */
+    cfg.polarity = DSTAR_POLARITY_INVERTED;
+    CHECK(dstar_tx_build_transmission(&h, txf, NF, &cfg, inv, sizeof(inv),
+                                      &len2) == DSTAR_OK);
+    CHECK(len2 == txlen);
+    for (i = 0u; i < txlen; i++) {
+        CHECK(inv[i] == (uint8_t)(tx[i] ^ 1u));
+    }
+
+    memset(&info, 0, sizeof(info));
+    CHECK(dstar_parse_transmission(inv, txlen, NULL, &rh, frames, NF,
+                                   &info) == DSTAR_ERR_BAD_SYNC);
+    CHECK(info.header_valid == 0u && info.frames_total == 0u);
+
+    dstar_rx_config_default(&rxcfg);
+    rxcfg.polarity = DSTAR_POLARITY_INVERTED;
+    memset(&info, 0, sizeof(info));
+    CHECK(dstar_parse_transmission(tx, txlen, &rxcfg, &rh, frames, NF,
+                                   &info) == DSTAR_ERR_BAD_SYNC);
+    CHECK(info.header_valid == 0u && info.frames_total == 0u);
+
+    memset(&info, 0, sizeof(info));
+    memset(&rh, 0, sizeof(rh));
+    memset(frames, 0, sizeof(frames));
+    CHECK(dstar_parse_transmission(inv, txlen, &rxcfg, &rh, frames, NF,
+                                   &info) == DSTAR_OK);
+    CHECK(info.header_valid == 1u && info.termination_seen == 1u);
+    CHECK(info.frames_total == NF && info.resync_total == 1u);
+    CHECK(rh.crc_ok == 1u && strcmp(rh.ur, "CQCQCQ") == 0);
+    for (i = 0u; i < NF; i++) {
+        CHECK(memcmp(frames[i].voice, txf[i].voice, DSTAR_VOICE_BITS) == 0);
+        if (i != 0u) {
+            CHECK(memcmp(frames[i].data_bytes, txf[i].data,
+                         DSTAR_DATA_BYTES) == 0);
+        }
+    }
+
+    /* Streaming receiver with inverted polarity recovers the same events. */
+    {
+        dstar_rx rx;
+        unsigned ev_header = 0u, ev_frame = 0u, ev_resync = 0u;
+        unsigned ev_term = 0u, ev_error = 0u;
+
+        CHECK(dstar_rx_init(&rx, &rxcfg) == DSTAR_OK);
+        for (i = 0u; i < txlen; i++) {
+            dstar_event ev = dstar_rx_push_bit(&rx, inv[i]);
+            if (ev == DSTAR_EVT_HEADER) {
+                ev_header++;
+            } else if (ev == DSTAR_EVT_FRAME) {
+                ev_frame++;
+            } else if (ev == DSTAR_EVT_RESYNC) {
+                ev_resync++;
+            } else if (ev == DSTAR_EVT_TERMINATION) {
+                ev_term++;
+            } else if (ev == DSTAR_EVT_ERROR) {
+                ev_error++;
+            }
+        }
+        CHECK(ev_header == 1u && ev_resync == 1u && ev_frame == 2u);
+        CHECK(ev_term == 1u && ev_error == 0u);
+        CHECK(rx.frames_decoded == NF && rx.termination_seen == 1u);
+    }
+
+    /* Extended odd-length preamble (99 bits) and minimum 32-bit preamble. */
+    dstar_tx_config_default(&cfg);
+    cfg.preamble_bits = 99u;
+    CHECK(dstar_tx_build_transmission(&h, txf, NF, &cfg, tx2, sizeof(tx2),
+                                      &len2) == DSTAR_OK);
+    CHECK(len2 == 99u + 15u + 660u + NF * 96u + 48u);
+    memset(&info, 0, sizeof(info));
+    CHECK(dstar_parse_transmission(tx2, len2, NULL, &rh, frames, NF,
+                                   &info) == DSTAR_OK);
+    CHECK(info.header_start_bit == 99u + 15u);
+    CHECK(info.frames_total == NF && info.bits_consumed == len2);
+    CHECK(info.termination_seen == 1u && info.resync_total == 1u);
+    CHECK(memcmp(frames[1].voice, txf[1].voice, DSTAR_VOICE_BITS) == 0);
+
+    cfg.preamble_bits = 32u;
+    CHECK(dstar_tx_build_transmission(&h, txf, NF, &cfg, tx2, sizeof(tx2),
+                                      &len2) == DSTAR_OK);
+    CHECK(len2 == 32u + 15u + 660u + NF * 96u + 48u);
+    memset(&info, 0, sizeof(info));
+    CHECK(dstar_parse_transmission(tx2, len2, NULL, &rh, frames, NF,
+                                   &info) == DSTAR_OK);
+    CHECK(info.header_start_bit == 32u + 15u);
+    CHECK(info.frames_total == NF && info.termination_seen == 1u);
+    CHECK(memcmp(frames[2].data_bytes, txf[2].data, DSTAR_DATA_BYTES) == 0);
+}
+
+static void test_tx_resync_variants_and_truncation(void)
+{
+    enum { NF = 22 };
+    static const dstar_resync_variant variants[4] = {
+        DSTAR_RESYNC_JARL, DSTAR_RESYNC_JARL_INV,
+        DSTAR_RESYNC_PACKED, DSTAR_RESYNC_PACKED_INV
+    };
+    static const uint32_t words[4] = {
+        DSTAR_RESYNC_WORD, DSTAR_RESYNC_WORD_INV,
+        DSTAR_RESYNC_WORD_PACKED, DSTAR_RESYNC_WORD_PACKED_INV
+    };
+    dstar_header h;
+    dstar_header rh;
+    dstar_tx_config cfg;
+    dstar_tx_frame txf[NF];
+    dstar_parse_info info;
+    dstar_frame frames[NF];
+    uint8_t tx[TX_MAX_BITS];
+    uint8_t tx2[TX_MAX_BITS];
+    size_t txlen = 0u;
+    size_t txlen2 = 0u;
+    size_t i;
+    size_t f;
+
+    make_header(&h);
+    memset(txf, 0, sizeof(txf));
+    for (f = 0u; f < NF; f++) {
+        fill_random_bits(txf[f].voice, DSTAR_VOICE_BITS);
+        txf[f].data[0] = (uint8_t)(f * 17u + 3u);
+        txf[f].data[1] = (uint8_t)(f * 29u + 5u);
+        txf[f].data[2] = (uint8_t)(f * 43u + 7u);
+    }
+
+    for (i = 0u; i < 4u; i++) {
+        dstar_tx_config_default(&cfg);
+        cfg.resync_variant = variants[i];
+        txlen = 0u;
+        CHECK(dstar_tx_build_transmission(&h, txf, NF, &cfg, tx,
+                                          sizeof(tx), &txlen) == DSTAR_OK);
+        CHECK(txlen == 739u + NF * 96u + 48u);
+        CHECK(dstar_bits_to_word_msb(&tx[739u + 72u], 24u) == words[i]);
+        CHECK(dstar_bits_to_word_msb(&tx[739u + 21u * 96u + 72u], 24u) ==
+              words[i]);
+
+        memset(&info, 0, sizeof(info));
+        memset(&rh, 0, sizeof(rh));
+        memset(frames, 0, sizeof(frames));
+        CHECK(dstar_parse_transmission(tx, txlen, NULL, &rh, frames, NF,
+                                       &info) == DSTAR_OK);
+        CHECK(info.frames_total == NF && info.frames_stored == NF);
+        CHECK(info.resync_total == 2u && info.resync_missing == 0u);
+        CHECK(info.termination_seen == 1u);
+        CHECK(frames[0].is_resync == 1u &&
+              frames[0].resync_variant == (uint8_t)variants[i]);
+        CHECK(frames[21].is_resync == 1u &&
+              frames[21].resync_variant == (uint8_t)variants[i]);
+        CHECK(frames[21].start_bit - frames[0].start_bit == 2016u);
+        CHECK(frames[1].is_resync == 0u && frames[1].data_valid == 1u);
+        CHECK(memcmp(frames[1].data_bytes, txf[1].data,
+                     DSTAR_DATA_BYTES) == 0);
+    }
+
+    /* Truncation and limited-capacity checks on a builder-produced
+     * 21-frame transmission. */
+    {
+        enum { N21 = 21 };
+        dstar_tx_config_default(&cfg);
+        memset(&info, 0, sizeof(info));
+        CHECK(dstar_tx_build_transmission(&h, txf, N21, &cfg, tx2,
+                                          sizeof(tx2), &txlen2) == DSTAR_OK);
+        CHECK(txlen2 == 739u + N21 * 96u + 48u);
+
+        memset(&info, 0, sizeof(info));
+        memset(&rh, 0, sizeof(rh));
+        memset(frames, 0, sizeof(frames));
+        CHECK(dstar_parse_transmission(tx2, txlen2 - 48u, NULL, &rh, frames,
+                                       N21, &info) == DSTAR_ERR_TRUNCATED);
+        CHECK(info.header_valid == 1u && info.termination_seen == 0u);
+        CHECK(info.frames_total == N21 && info.frames_stored == N21);
+        CHECK(info.resync_total == 1u);
+
+        memset(&info, 0, sizeof(info));
+        CHECK(dstar_parse_transmission(tx2, 739u + 4u * 96u + 50u, NULL, &rh,
+                                       frames, N21, &info) ==
+              DSTAR_ERR_TRUNCATED);
+        CHECK(info.header_valid == 1u && info.termination_seen == 0u);
+        CHECK(info.frames_total == 4u && info.frames_stored == 4u);
+
+        memset(&info, 0, sizeof(info));
+        CHECK(dstar_parse_transmission(tx2, 739u + 50u, NULL, &rh, frames,
+                                       N21, &info) == DSTAR_ERR_TRUNCATED);
+        CHECK(info.header_valid == 1u && info.frames_total == 0u);
+
+        memset(&info, 0, sizeof(info));
+        CHECK(dstar_parse_transmission(tx2, txlen2, NULL, &rh, frames, 5u,
+                                       &info) == DSTAR_OK);
+        CHECK(info.frames_total == N21 && info.frames_stored == 5u);
+        for (i = 0u; i < 5u; i++) {
+            CHECK(memcmp(frames[i].voice, txf[i].voice,
+                         DSTAR_VOICE_BITS) == 0);
+        }
+    }
+}
+
 int main(void)
 {
     printf("D-STAR clean-room host tests\n");
@@ -1158,6 +1667,10 @@ int main(void)
     RUN_TEST(test_dv_spacing_and_resync_variants);
     RUN_TEST(test_dv_polarity_preamble_stream);
     RUN_TEST(test_rejection_and_truncation);
+    RUN_TEST(test_tx_config_and_args);
+    RUN_TEST(test_tx_roundtrip_43_frames);
+    RUN_TEST(test_tx_polarity_and_preamble);
+    RUN_TEST(test_tx_resync_variants_and_truncation);
 
     printf("%u checks, %u failure%s\n", g_checks, g_failures,
            g_failures == 1u ? "" : "s");
