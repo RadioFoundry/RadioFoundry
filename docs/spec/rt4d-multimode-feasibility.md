@@ -97,6 +97,88 @@ licensing/validation tracks; no DVSI binary or GPL code is placed in the MIT tre
 5. Any validation or load failure stays on Radio baseline with a visible error; no partial
    pack is executed.
 
+## Recommended approaches to the main obstacles
+
+### Shared infrastructure
+
+1. **Wire the detection prompt to a real screen first.** Route the existing
+   `RT4D_VFO_AUTO_EV_DETECT` event (or poll `RT4D_VFO_AUTO_DETECTED` and
+   `rt4d_vfo_auto_mode`) into the UI as a modal prompt naming the detected mode, with
+   green MENU/OK to load and Back to dismiss. Keep the radio receive-only and do not
+   touch flash until the user confirms.
+2. **Build a minimal pack format and loader in host tests first.** Define a compact
+   header (magic, version, API/ABI, payload CRC, compressed length, flags), a streaming
+   decompressor for flash-to-flash expansion, a fixed-address execution window and a
+   fixed API table. On any CRC/version/API or load failure, leave the Radio baseline
+   running and show an error. Validate power-loss/rollback in the emulator before
+   touching internal flash or external SPI NOR.
+3. **Free memory deliberately.** Move/compress Configure and Diagnostics screens out of
+   the resident Radio image (make them selectable compressed overlays where feasible);
+   keep scan/dual-watch/VFO and the P25/NXDN/DMR/AES paths resident. Measure each cut
+   against the feature matrix. Do not rely on the external SPI NOR until its layout and
+   recovery-safe probe are validated.
+4. **Add a soft-symbol option to the HF6853 RX tap.** Hard dibits lose coding gain;
+   8-bit soft frequency/LLR samples at 4800 sym/s are 38.4 kbps, which fits the 115200
+   UART with framing. Validate the cave output in BekenEmulator against synthetic
+   waveforms first, then hardware. Keep hard dibits as the fallback.
+5. **Create a capture/vector corpus.** Use clean-room conformance vectors (M17
+   conformance, Yaesu/JARL facts) and user-transmitted off-air captures for M17/YSF/D-STAR;
+   store origin and license for every vector. Validate demod/FEC in host tests before
+   integrating a pack.
+
+### M17 (first pack)
+
+- **Scope RX only first.** Implement LSF/CRC, Golay(24,12) LICH, convolutional/Viterbi
+  decode, P1/P2 puncturing, QPP interleave/deinterleave, randomizer, stream framing/FN
+  timeout and late entry from `m17.md`; verify against M17 CRC/coding vectors.
+- **Codec 2 as a separately noticed LGPL-2.1 module.** Start with the 3200 bit/s decoder
+  only (plus 1600+data later if measured to fit); keep source/notice/source-offer
+  compliance review, and optimize buffers/stack for the 48 KiB AT32. Decode to 8 kHz
+  signed-linear PCM and use the existing HF6853 audio playback path.
+- **Bench gates:** verify HF6853 4FSK polarity/deviation at ±2.4/±0.8 kHz, then capture a
+  real M17 preamble/LSF/stream. If polarity is inverted, fix it in board calibration or
+  the pack—not in a protocol hack.
+
+### YSF / C4FM
+
+- **Scope DN/V/D half-rate RX first; defer VW.** Implement FICH CRC-16, Golay(24,12),
+  convolutional/interleave decode and DCH/VCH extraction from `ysf.md`; validate with
+  captured YSF frames and host vectors.
+- **Vocoder tap is the main unknown.** First capture what the HF6853 `0x52` upload emits
+  during a stock DMR call and determine whether the 9-byte `0x54` frame matches YSF's
+  49-bit half-rate voice payload, and whether `0x53`+`0x54` injects/plays frames. If the
+  host-`0x54` shim is a no-op in the installed version, add a small cave hook to the
+  module's internal AMBE+2 decode/encode routine rather than putting DVSI code in the MIT
+  tree. Keep the tap mock-tested and update docs only after hardware confirmation.
+- **Wide/narrow slicing:** calibrate the HF6853 thresholds for ±450/±1350 Hz and
+  ±900/±2700 Hz C4FM levels; use capture-driven error-rate tests. VW/full-rate needs a
+  different voice path and should not block DN support.
+
+### D-STAR DV
+
+- **Harden the resident detector.** Require at least 48 alternating preamble bits before
+  the 15-bit sync (JARL standard preamble is 64 bits; the termination pattern has only 32
+  alternating bits and ends with the inverse sync `0x09AF`). That should remove the
+  termination false-prompt without loading a pack. Rename/recheck the candidate word on
+  real captures before finalizing resync selection.
+- **Use the existing in-tree MBE2400 work.** The repository already has host-tested
+  2400 bit/s MBE code and ISC/mbelib attribution in `core/mbe`; audit its provenance and
+  notices, then use it as the D-STAR voice module (or replace with a clean-room codec) —
+  do not import Lyra GPL code or DVSI binaries. Benchmark decode cycles and RAM.
+- **GMSK demod fallback.** Capture real D-STAR and measure sign-bit error rate from the
+  HF6853 4FSK slicer. If inadequate, add a small dedicated two-level GMSK slicer/filter
+  in the HF6853 cave (or stream soft frequency samples at 4800/s to the AT32 pack) with
+  proper BT≈0.5/h=0.5 filtering and clock recovery. Keep the sign-bit detector baseline
+  only for detection, not as the full voice demodulator.
+- **Sequencing:** after M17/YSF bring-up, because D-STAR has both the GMSK-path and
+  codec-provenance gates and is the highest-risk pack.
+
+### Verification sequence for every mode
+
+Host codec tests → BekenEmulator synthetic/patched-image tests → bench receive-only
+capture/error-rate checks → optional pack integration and on-radio UI prompt test. No RF
+transmission from the bench RT-4D; any TX path needs separate safety/regulatory review.
+
 ## Immediate next steps
 
 1. Validate live RF signatures and capture vectors on the bench RT-4D (user transmits;
