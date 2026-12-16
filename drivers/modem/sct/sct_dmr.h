@@ -161,6 +161,8 @@ typedef struct {
 #define SCT_DMR_CR_REARM_MS	2000
 // The ready after a transmission covers a reply this soon; a carrier first heard later gets lost, then ready again
 #define SCT_DMR_CR_LATE_MS	100
+// A call cut this soon before the stack ends its own still has the receiver restarted (rx_call_ended)
+#define SCT_DMR_REJOIN_MS	1000
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in
 // about 120 ms
 #define SCT_DMR_START_WAIT_MS	1000
