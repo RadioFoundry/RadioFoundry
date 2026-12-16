@@ -361,3 +361,19 @@ Prepared diag image for the next flash:
 48,368 B RAM (98.95%, 512 B free), fixed updater entry at `0x0803E000`. Do not flash until the
 current soak finishes; then test `C0 09 01 08 <hz> C0`, `C0 09 02 08`, `C0 09 03 08` and confirm
 P25/NXDN lock plus `ap`/`ab`/`af` playback counters advance as in clear modes, with clean stop.
+
+## Session 6: key-probe identification of the three direct keys
+
+The three keys outside the 4x4 matrix were identified on the bench with a Development
+key-probe build (`KEY_PROBE=y` in board.mk adds `-DRT4D_KEY_PROBE`; the probe build maps
+KEYIN1-3 to their key bits and prints `K xx` for each newly pressed raw key bit on USART6
+at 115200 while diag text is still emitted). Capture was read raw from K1:
+
+- `K 10` (bit 16, `KEY_F2`) = four-squares/menu-icon key **above the green MENU/OK key**
+  (KEYIN1 / PF1)
+- `K 11` (bit 17, `KEY_F1`) = **upper side key below PTT** (KEYIN2 / PA8)
+- `K 12` (bit 18, `KEY_MONI`) = **lower side key below PTT** (KEYIN3 / PA9)
+
+Normal builds leave direct[] unmapped; `KEY_PROBE=y` only changes that for probe builds.
+See docs/spec/hardware-rt4d.md for the full matrix/direct-key table. Useful future
+assignments: one side key for the mode switch picker, the others for configure shortcuts.

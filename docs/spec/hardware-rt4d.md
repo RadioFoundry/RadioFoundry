@@ -66,6 +66,33 @@ GPIO index used by RadioFoundry: `0–31` A, `32–63` B, `64–95` C, `96–127
 | USART6 TX | PA11 | 11 | programming / host link |
 | USART6 RX | PA12 | 12 | shared with PTT |
 
+## Keypad and direct keys (bench-verified 2026-12-16)
+
+The 16-key matrix is driven by KEYOUT1-4 (columns) and read on KEYIN1-4 (rows):
+
+| Column / driven | KEYIN1 / PF1 row 0 | KEYIN2 / PA8 row 1 | KEYIN3 / PA9 row 2 | KEYIN4 / PB11 row 3 |
+|---|---|---|---|---|
+| KEYOUT1 / PA0 | green MENU/OK (`KEY_MENU`) | `1` | `4` | `7` |
+| KEYOUT2 / PA1 | Up (`KEY_UP`) | `2` | `5` | `8` |
+| KEYOUT3 / PF0 | Down (`KEY_DOWN`) | `3` | `6` | `9` |
+| KEYOUT4 / PB0 | orange/red EXIT (`KEY_EXIT`) | `*` | `0` | `#` |
+
+Three keys sit outside the matrix and each ties a KEYIN line to ground. Their physical
+positions were identified with an `RT4D_KEY_PROBE` Development build (raw K1 output `K xx`,
+`xx` the key bit index in hex):
+
+| Physical key | Key enum / bit | Probe report | KEYIN line / GPIO |
+|---|---|---|---|
+| Four-squares/menu-icon key above green MENU/OK | `KEY_F2` / bit 16 | `K 10` | KEYIN1 / PF1 |
+| Upper side key below PTT | `KEY_F1` / bit 17 | `K 11` | KEYIN2 / PA8 |
+| Lower side key below PTT | `KEY_MONI` / bit 18 | `K 12` | KEYIN3 / PA9 |
+
+PTT is a direct active-low input on PA12, shared with USART6_RX. The key-probe build
+temporarily maps the three direct lines in `boards/rt4d/input_rt4d.c` (`KEY_PROBE=y`);
+normal builds leave them unmapped until assigned actions, so they do not conflict with
+the green MENU/OK long-press actions. The side keys are useful candidates for mode
+switch/configuration functions.
+
 ## Verified from the binary
 
 ### Flash layout (verified)

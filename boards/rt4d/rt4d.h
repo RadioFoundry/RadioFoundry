@@ -12,8 +12,10 @@ enum {
 	KEY_4, KEY_5, KEY_6, KEY_DOWN,
 	KEY_7, KEY_8, KEY_9, KEY_MENU,
 	KEY_STAR, KEY_0, KEY_HASH, KEY_EXIT,
-	// Side keys, outside the 4x4 matrix: each ties one KEYIN line to ground
-	// (S517 does it on KEYIN1). KEYIN1-3 are also matrix rows, so the scan
+	// Side keys, outside the 4x4 matrix: each ties one KEYIN line to ground.
+	// Bench-verified: KEY_F2 (KEYIN1/PF1) = button above green MENU/OK;
+	// KEY_F1 (KEYIN2/PA8) = upper side key below PTT; KEY_MONI (KEYIN3/PA9) =
+	// lower side key below PTT. KEYIN1-3 are also matrix rows, so the scan
 	// suppresses a held side key's line or one press reads as four keys.
 	KEY_F2, KEY_F1, KEY_MONI,
 	KEY_PTT,

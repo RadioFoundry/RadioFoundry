@@ -27,7 +27,9 @@ BOARD_DIRS := boards/rt4d \
 # stack-check passes (the least free is the idle task's 24 B)
 MCU_DEFS += -DconfigTOTAL_HEAP_SIZE=12288
 # Bring-up only: print each key's matrix bit on USART6 (PA11, 115200) to lock the physical key map
-# MCU_DEFS += -DRT4D_KEY_PROBE
+ifeq ($(KEY_PROBE),y)
+MCU_DEFS += -DRT4D_KEY_PROBE
+endif
 MCU_DEFS += -DGFX_INDEXED=0 -DGFX_MAX_ROWS=64u -DGFX_FB_BYTES=1024u
 # The RT-4D's receiver is hot: level 3 is the usable default here, not the core's 5
 MCU_DEFS += -DRADIO_SQUELCH_DEFAULT=3
