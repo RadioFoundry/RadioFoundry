@@ -399,7 +399,8 @@ The configured system identity still has to match; receive-only operation never 
   radio checks the ID each time it tunes to the system, before sending anything, and PTT says "RX-only system: no TX".
   The radio still receives the system and follows its calls; home says "RX only" between them. Other channels are not
   affected.
-- A P25 conventional channel that announces one of these IDs says "This mode: receive only" at PTT. The radio
+- A P25 conventional channel that announces one of these IDs, in a call or as a system's control channel, says "This
+  mode: receive only" at PTT. The radio
   remembers the last such channel until it is switched off, so PTT stays refused when you come back to that channel.
 - Calls to other talkgroups are followed only when the channel is set to follow every group of the system.
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on

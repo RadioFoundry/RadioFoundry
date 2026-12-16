@@ -9792,7 +9792,8 @@ static void test_p25_conv_wacn_nogo(void)
 
 // A blocked trunked system blocks only itself: after one with many control channels, a P25 simplex channel still
 // transmits (#1896). A conventional channel naming a blocked system is refused there, also when left and taken again,
-// until another conventional channel names one: only the last is kept
+// until another conventional channel names one: only the last is kept. A conventional channel on a blocked system's
+// control channel is refused too: its status broadcasts name the system
 #define NF_SIMPLEX	451300000u
 #define NF_RPT		451400000u
 static void test_p25_block_scope(void)
@@ -9888,8 +9889,21 @@ static void test_p25_block_scope(void)
 	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_hz == NF_SIMPLEX);
 	req(RREQ_PTT, 0);
 	run(500);
-	site.lc_wacn = 0;
+	// A conventional channel on the blocked system's control channel: its status broadcasts name the system
 	req(RREQ_ZONE_POS, 0);
+	add(5, "P25 cc", TS_CC1, RADIO_MODE_P25, false, 2);
+	site.lc_wacn = 0;
+	site.cc_hz = TS_CC1;
+	site.on = true;
+	req(RREQ_ZONE_POS, 4);
+	run(1500);
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed && hw.tx_calls == keyed);
+	req(RREQ_PTT, 0);
+	site.on = false;
+	req(RREQ_ZONE_POS, 0);
+	run(500);
 }
 
 #endif
