@@ -146,6 +146,28 @@ framing (tight at 115200, so 2-3 bit LLR quantization or in-cave LLR compression
   the band. Part 90 business/LMRS channels cannot carry 25 kHz or spread-spectrum hopping;
   amateur use has band-specific bandwidth, encryption and spread-spectrum restrictions.
 
+### 3.3 Are we limited to 4FSK?
+
+No, 4FSK is a practical choice rather than a hard hardware limit, but the stock signal path
+is limited to **constant-envelope frequency modulation**:
+
+- The HF6853 calibration RX path exposes discriminator/frequency samples (hard dibits today,
+  soft frequency samples later), not I/Q or amplitude samples. The AT32 has no raw I/Q or
+  amplitude/phase observation of the RF signal. That rules out ordinary PSK/QAM/amplitude-
+  based OFDM on the stock path without a hardware I/Q tap or external receiver.
+- Within frequency modulation the family includes **2-level CPFSK/GMSK** (robust low-SNR
+  modes), **4-level FSK/C4FM** (the current sweet spot, matching the HF6853 four-level
+  slicer), and higher-order **M-ary FSK/CPM** (8-ary/16-ary constant-envelope formats) in
+  theory. The BK4819 also has its own 2-FSK engine accessible over SPI.
+- Higher-order FSK/CPM can raise bits/symbol in the same general channel, but at the cost of
+  much tighter level spacing, higher SNR requirement, frequency-error sensitivity, timing/
+  equalisation complexity, and non-standard framing. At a 48 kSa/s/25 kHz budget, an 8-ary
+  mode would also face the same Nyquist/filter/timing limits as 4FSK; it is a research
+  option after the 4FSK path is proven, not a shortcut around the sample-rate or RF limits.
+- Therefore the modulation roadmap is 2-level CPFSK for range/robustness, 4FSK for the
+  baseline and 25 kHz fast modes, and optional 8-ary/CPM investigation only if a single
+  25 kHz channel must exceed the 4FSK rate envelope.
+
 ## 4. FEC / modem prototype direction
 
 1. **Data first, no vocoder.** Prototype KISS/CoT-style frames with preamble, length,
