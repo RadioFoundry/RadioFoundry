@@ -125,10 +125,18 @@ The first mode-switch slice is implemented without pack storage yet:
   `rt4d_vfo_auto_feed()` drops detections of a disallowed class and keeps the
   FM fallback dwell running. `boards/rt4d/radio_rt4d.c` applies profile changes
   from settings on the radio task.
-- **Remaining**: compressed pack store/execution window, Prompt/Auto-swap
-  policy setting UI, channel profile IDs, and loading the real M17/YSF/D-STAR
-  engines/audio into Radio 2. Radio 2 currently gates extended detection and
-  the mode UI while those packs remain host-side prototypes.
+- **Pack policy/loader integration** (`modeSwitchTest`): Radio 1 ignores
+  extended packs; Auto/Radio 2 apply Prompt or Auto policy, defer while a
+  call/TX is active, swap between validated M17/YSF/D-STAR packs, reject
+  corrupt/wrong packs with Radio fallback, and honor Selected-modes-only.
+- **Pack expansion** (`mode_pack_expand`): validates header/CRC/API/mode and
+  expands either a raw stored payload or an LZ4 block (streaming decoder from
+  `core/cps/cps_lz4.c`) into a bounded execution buffer; malformed/truncated
+  streams return `MODE_PACK_ERR_EXPAND`/`MODE_PACK_ERR_LENGTH`.
+- **Remaining**: compressed pack storage in flash/execution window, Prompt/
+  Auto-swap policy setting UI, channel profile IDs, and loading the real
+  M17/YSF/D-STAR engines/audio into Radio 2. Radio 2 currently gates extended
+  detection and the mode UI while those packs remain host-side prototypes.
 
 ## 5. Suggested implementation order
 
