@@ -1463,3 +1463,178 @@ int m17_stream_rx_lost(m17_stream_rx_t *rx)
     }
     return M17_OK;
 }
+
+/* ------------------------------------------------------------------------- */
+/* Transmit transmission builder                                              */
+/* ------------------------------------------------------------------------- */
+
+static int tx_normalize_preamble(size_t *symbols)
+{
+    size_t n = (*symbols == 0) ? M17_TX_DEFAULT_PREAMBLE_SYMBOLS : *symbols;
+
+    if (n < M17_PREAMBLE_MIN_SYMBOLS || (n & 1u) != 0)
+        return M17_ERR_ARG;
+    *symbols = n;
+    return M17_OK;
+}
+
+int m17_tx_symbol_count(const m17_tx_config_t *cfg, size_t *out_symbols)
+{
+    size_t pre, frames_sym;
+
+    if (!cfg || !out_symbols || cfg->frame_count == 0)
+        return M17_ERR_ARG;
+    pre = cfg->preamble_symbols;
+    if (tx_normalize_preamble(&pre) != M17_OK)
+        return M17_ERR_ARG;
+    if (cfg->frame_count > (SIZE_MAX / M17_FRAME_SYMBOLS) - 2u)
+        return M17_ERR_RANGE;
+    /* LSF + frame_count streams + EoT. */
+    frames_sym = (cfg->frame_count + 2u) * M17_FRAME_SYMBOLS;
+    if (pre > SIZE_MAX - frames_sym)
+        return M17_ERR_RANGE;
+    *out_symbols = pre + frames_sym;
+    return M17_OK;
+}
+
+int m17_tx_byte_count(const m17_tx_config_t *cfg, size_t *out_bytes)
+{
+    size_t pre, frames_bytes;
+
+    if (!cfg || !out_bytes || cfg->frame_count == 0)
+        return M17_ERR_ARG;
+    pre = cfg->preamble_symbols;
+    if (tx_normalize_preamble(&pre) != M17_OK)
+        return M17_ERR_ARG;
+    if ((pre & 3u) != 0)
+        return M17_ERR_ARG;
+    if (cfg->frame_count > (SIZE_MAX / M17_FRAME_BYTES) - 2u)
+        return M17_ERR_RANGE;
+    /* Preamble + LSF + frame_count streams + EoT. */
+    frames_bytes = (cfg->frame_count + 2u) * M17_FRAME_BYTES;
+    if (pre / 4u > SIZE_MAX - frames_bytes)
+        return M17_ERR_RANGE;
+    *out_bytes = pre / 4u + frames_bytes;
+    return M17_OK;
+}
+
+static uint16_t tx_frame_fn(const m17_tx_config_t *cfg, size_t index)
+{
+    uint16_t seq = (uint16_t)(((size_t)cfg->start_seq + index) & 0x7FFFu);
+    uint16_t fn = seq;
+
+    if (cfg->end_of_stream && index + 1u == cfg->frame_count)
+        fn |= 0x8000u;
+    return fn;
+}
+
+int m17_tx_build_symbols(const m17_tx_config_t *cfg, int8_t *out_symbols,
+                         size_t out_cap, size_t *out_len)
+{
+    uint8_t frame[M17_FRAME_BYTES];
+    size_t pre, need, total, i;
+    int st;
+
+    if (!cfg || !out_symbols)
+        return M17_ERR_ARG;
+    if (!cfg->lsf || !cfg->payloads || cfg->frame_count == 0)
+        return M17_ERR_ARG;
+    if (cfg->start_seq > 0x7FFFu)
+        return M17_ERR_ARG;
+    pre = cfg->preamble_symbols;
+    st = tx_normalize_preamble(&pre);
+    if (st != M17_OK)
+        return st;
+    st = m17_lsf_check_stream(cfg->lsf, NULL);
+    if (st != M17_OK)
+        return st;
+    st = m17_tx_symbol_count(cfg, &need);
+    if (st != M17_OK)
+        return st;
+    if (out_cap < need)
+        return M17_ERR_RANGE;
+
+    st = m17_preamble_generate(M17_FRAME_LSF, out_symbols, pre);
+    if (st != M17_OK)
+        return st;
+    st = m17_lsf_frame_encode(cfg->lsf, frame);
+    if (st != M17_OK)
+        return st;
+    m17_frame_to_symbols(frame, out_symbols + pre);
+    total = pre + M17_FRAME_SYMBOLS;
+
+    for (i = 0; i < cfg->frame_count; i++) {
+        const uint8_t *payload = cfg->payloads + i * M17_STREAM_PAYLOAD_BYTES;
+        uint8_t lich_cnt = (uint8_t)(i % 6u);
+        uint16_t fn = tx_frame_fn(cfg, i);
+
+        st = m17_stream_frame_encode_lsf(cfg->lsf, lich_cnt, fn, payload,
+                                         frame);
+        if (st != M17_OK)
+            return st;
+        m17_frame_to_symbols(frame, out_symbols + total);
+        total += M17_FRAME_SYMBOLS;
+    }
+
+    m17_eot_generate(out_symbols + total);
+    total += M17_EOT_SYMBOLS;
+    if (out_len)
+        *out_len = total;
+    return M17_OK;
+}
+
+int m17_tx_build_bytes(const m17_tx_config_t *cfg, uint8_t *out_bytes,
+                       size_t out_cap, size_t *out_len)
+{
+    size_t pre, need, total, i, b;
+    int st;
+
+    if (!cfg || !out_bytes)
+        return M17_ERR_ARG;
+    if (!cfg->lsf || !cfg->payloads || cfg->frame_count == 0)
+        return M17_ERR_ARG;
+    if (cfg->start_seq > 0x7FFFu)
+        return M17_ERR_ARG;
+    pre = cfg->preamble_symbols;
+    st = tx_normalize_preamble(&pre);
+    if (st != M17_OK)
+        return st;
+    if ((pre & 3u) != 0)
+        return M17_ERR_ARG;
+    st = m17_lsf_check_stream(cfg->lsf, NULL);
+    if (st != M17_OK)
+        return st;
+    st = m17_tx_byte_count(cfg, &need);
+    if (st != M17_OK)
+        return st;
+    if (out_cap < need)
+        return M17_ERR_RANGE;
+
+    total = 0;
+    for (b = 0; b < pre / 4u; b++)
+        out_bytes[total++] = 0x77u; /* +3,-3,+3,-3 -> 01 11 01 11 */
+    st = m17_lsf_frame_encode(cfg->lsf, out_bytes + total);
+    if (st != M17_OK)
+        return st;
+    total += M17_FRAME_BYTES;
+
+    for (i = 0; i < cfg->frame_count; i++) {
+        const uint8_t *payload = cfg->payloads + i * M17_STREAM_PAYLOAD_BYTES;
+        uint8_t lich_cnt = (uint8_t)(i % 6u);
+        uint16_t fn = tx_frame_fn(cfg, i);
+
+        st = m17_stream_frame_encode_lsf(cfg->lsf, lich_cnt, fn, payload,
+                                         out_bytes + total);
+        if (st != M17_OK)
+            return st;
+        total += M17_FRAME_BYTES;
+    }
+
+    for (b = 0; b < M17_EOT_SYMBOLS / 8u; b++) {
+        out_bytes[total++] = 0x55u;
+        out_bytes[total++] = 0x5Du;
+    }
+    if (out_len)
+        *out_len = total;
+    return M17_OK;
+}

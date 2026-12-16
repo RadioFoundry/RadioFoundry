@@ -421,6 +421,55 @@ int m17_stream_rx_lost(m17_stream_rx_t *rx);
 /* Drop any stream state (e.g. on retune). */
 void m17_stream_rx_reset(m17_stream_rx_t *rx);
 
+/* ------------------------------------------------------------------------- */
+/* Transmit transmission builder (protocol bits/symbols only, no RF/audio)    */
+/* ------------------------------------------------------------------------- */
+
+/* Default LSF preamble length in symbols (>= M17_PREAMBLE_MIN_SYMBOLS). */
+#define M17_TX_DEFAULT_PREAMBLE_SYMBOLS 192u
+
+/* Complete M17 Stream Mode transmission description.  The builder is a
+ * deterministic protocol bit/symbol generator for host tests and future pack
+ * use; it performs no audio, vocoder, RF modulation, PTT or hardware control.
+ *
+ * Layout produced:
+ *   LSF preamble (+3,-3 alternating, preamble_symbols symbols)
+ *   + one 384-bit LSF frame (sync 0x55F7, CRC computed from lsf fields)
+ *   + frame_count 384-bit Stream frames (sync 0xFF5D, payloads[i] 16 bytes,
+ *     FN = start_seq + i modulo 0x8000 with bit 15 set on the final frame
+ *     when end_of_stream is true, LICH_CNT = i modulo 6)
+ *   + 192-symbol EoT (24 repetitions of 0x555D).
+ *
+ * The LSF must be a supported unencrypted unsigned Stream LSF as checked by
+ * m17_lsf_check_stream(); other LSFs return the corresponding policy error. */
+typedef struct {
+    const m17_lsf_t *lsf;        /* caller-owned LSF fields */
+    const uint8_t *payloads;     /* frame_count * 16-byte raw stream payloads */
+    size_t frame_count;          /* must be >= 1 */
+    uint16_t start_seq;          /* 15-bit initial FN sequence, 0..0x7FFF */
+    bool end_of_stream;          /* set FN bit 15 on the final Stream frame */
+    size_t preamble_symbols;     /* 0 = default 192; else even and >= 192 */
+} m17_tx_config_t;
+
+/* Sizes in symbols / packed bytes for a configuration.  These validate only
+ * cfg, frame_count and preamble_symbols (plus the 4-symbol byte alignment for
+ * m17_tx_byte_count) and return M17_OK, M17_ERR_ARG or M17_ERR_RANGE. */
+int m17_tx_symbol_count(const m17_tx_config_t *cfg, size_t *out_symbols);
+int m17_tx_byte_count(const m17_tx_config_t *cfg, size_t *out_bytes);
+
+/* Build the full transmission as hard symbols (+3,+1,-1,-3).  out_symbols
+ * needs m17_tx_symbol_count() entries.  M17_ERR_RANGE is returned when
+ * out_cap is too small.  out_len is optional. */
+int m17_tx_build_symbols(const m17_tx_config_t *cfg, int8_t *out_symbols,
+                         size_t out_cap, size_t *out_len);
+
+/* Build the same transmission as packed big-endian bytes: preamble bytes
+ * (0x77 per 4 symbols; requires preamble_symbols % 4 == 0) + 48-byte LSF
+ * frame + frame_count * 48-byte Stream frames + 48-byte EoT (0x55 0x5D x24).
+ * out_bytes needs m17_tx_byte_count() entries. */
+int m17_tx_build_bytes(const m17_tx_config_t *cfg, uint8_t *out_bytes,
+                       size_t out_cap, size_t *out_len);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1357,6 +1357,305 @@ static void test_late_entry_session(void)
     }
 }
 
+static int tx_decode_lsf_at(const int8_t *sym, size_t offset,
+                            const m17_lsf_t *expect, m17_type_t *type_out)
+{
+    uint8_t frame[M17_FRAME_BYTES];
+    m17_lsf_t dec;
+    int st;
+
+    if (m17_frame_from_symbols(sym + offset, frame) != M17_OK)
+        return M17_ERR_ARG;
+    st = m17_lsf_frame_decode_stream(frame, &dec, type_out);
+    if (st != M17_OK)
+        return st;
+    return lsf_equal(&dec, expect) ? M17_OK : M17_ERR_CRC;
+}
+
+static void test_tx_builder(void)
+{
+    uint8_t raw[30], frame[M17_FRAME_BYTES], frame2[M17_FRAME_BYTES];
+    uint8_t payloads[7 * M17_STREAM_PAYLOAD_BYTES];
+    uint8_t payload[16];
+    int8_t sym[2400];
+    uint8_t bytes[600];
+    m17_lsf_t lsf, dec, bad_lsf;
+    m17_type_t ti;
+    m17_stream_frame_t sf;
+    m17_stream_rx_t rx;
+    m17_stream_event_t ev;
+    m17_tx_config_t cfg;
+    uint8_t bad_raw[30];
+    size_t sym_len, byte_len, need;
+    size_t i, b;
+    int st;
+
+    memset(&lsf, 0, sizeof(lsf));
+    make_lsf(0x0005u, &lsf, raw);
+    for (i = 0; i < 14; i++)
+        lsf.meta[i] = (uint8_t)(0xA0u + i);
+    CHECK(m17_lsf_encode(&lsf, raw) == M17_OK);
+    CHECK(m17_lsf_parse(raw, &lsf) == M17_OK);
+    fill_payload(payload, 11);
+
+    /* Size helpers, including default preamble (0 => 192). */
+    cfg.lsf = &lsf;
+    cfg.payloads = payload;
+    cfg.frame_count = 1;
+    cfg.start_seq = 0;
+    cfg.end_of_stream = true;
+    cfg.preamble_symbols = 0;
+    CHECK(m17_tx_symbol_count(&cfg, &need) == M17_OK && need == 768);
+    CHECK(m17_tx_byte_count(&cfg, &need) == M17_OK && need == 192);
+    cfg.frame_count = 7;
+    CHECK(m17_tx_symbol_count(&cfg, &need) == M17_OK && need == 1920);
+    CHECK(m17_tx_byte_count(&cfg, &need) == M17_OK && need == 480);
+
+    /* Single-frame transmission: preamble + LSF + Stream + EoT as symbols. */
+    cfg.frame_count = 1;
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) == M17_OK);
+    CHECK(sym_len == 768);
+    CHECK(m17_preamble_validate(sym, M17_TX_DEFAULT_PREAMBLE_SYMBOLS,
+                                M17_FRAME_LSF) == M17_OK);
+    CHECK(tx_decode_lsf_at(sym, 192, &lsf, &ti) == M17_OK);
+    CHECK(ti.stream_mode && ti.data_type == M17_DATA_VOICE &&
+          ti.enc_type == M17_ENC_NONE && ti.can == 0);
+    CHECK(m17_frame_from_symbols(sym + 192, frame) == M17_OK);
+    CHECK(m17_lsf_frame_decode_stream(frame, &dec, &ti) == M17_OK);
+    CHECK(lsf_equal(&dec, &lsf));
+    CHECK(memcmp(dec.meta, lsf.meta, 14) == 0);
+    CHECK(m17_frame_from_symbols(sym + 384, frame) == M17_OK);
+    CHECK(m17_stream_frame_decode(frame, &sf) == M17_OK);
+    CHECK(sf.fn == 0x8000u && sf.seq == 0 && sf.end_of_stream);
+    CHECK(sf.lich_cnt == 0);
+    CHECK(memcmp(sf.lich_chunk, raw, 5) == 0);
+    CHECK(memcmp(sf.payload, payload, 16) == 0);
+    CHECK(m17_eot_validate(sym + 576));
+
+    /* Existing session receive engine consumes the parsed LSF and frame. */
+    m17_stream_rx_init(&rx);
+    CHECK(m17_stream_rx_set_lsf(&rx, &dec) == M17_OK);
+    CHECK(m17_stream_rx_frame(&rx, frame, &ev) == M17_OK);
+    CHECK(ev.payload_valid && ev.lsf_known && ev.lsf_supported);
+    CHECK(ev.fn == 0x8000u && ev.seq == 0 && ev.end_of_stream);
+    CHECK(memcmp(ev.payload, payload, 16) == 0);
+    CHECK(!rx.active);
+
+    /* Packed-byte transmission matches symbol output and raw frame layout. */
+    CHECK(m17_tx_build_bytes(&cfg, bytes, sizeof(bytes), &byte_len) ==
+          M17_OK);
+    CHECK(byte_len == 192);
+    for (i = 0; i < 48; i++)
+        CHECK(bytes[i] == 0x77u);
+    CHECK(m17_frame_from_symbols(sym, frame2) == M17_OK);
+    CHECK(memcmp(frame2, bytes, 48) == 0);
+    CHECK(m17_frame_from_symbols(sym + 192, frame2) == M17_OK);
+    CHECK(memcmp(frame2, bytes + 48, 48) == 0);
+    CHECK(m17_frame_from_symbols(sym + 384, frame2) == M17_OK);
+    CHECK(memcmp(frame2, bytes + 96, 48) == 0);
+    CHECK(m17_frame_from_symbols(sym + 576, frame2) == M17_OK);
+    CHECK(memcmp(frame2, bytes + 144, 48) == 0);
+    for (b = 0; b < 24; b++) {
+        CHECK(bytes[144 + b * 2] == 0x55u);
+        CHECK(bytes[144 + b * 2 + 1] == 0x5Du);
+    }
+    CHECK(m17_lsf_frame_decode_stream(bytes + 48, &dec, &ti) == M17_OK);
+    CHECK(lsf_equal(&dec, &lsf));
+    CHECK(m17_stream_frame_decode(bytes + 96, &sf) == M17_OK);
+    CHECK(sf.fn == 0x8000u && memcmp(sf.payload, payload, 16) == 0);
+
+    /* Multiple frames: LICH_CNT cycling, FN wrap and final end flag. */
+    for (i = 0; i < 7; i++)
+        fill_payload(payloads + i * 16, 20u + (unsigned)i);
+    cfg.payloads = payloads;
+    cfg.frame_count = 7;
+    cfg.start_seq = 0x7FFDu;
+    cfg.end_of_stream = true;
+    cfg.preamble_symbols = 0;
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) == M17_OK);
+    CHECK(sym_len == 1920);
+    CHECK(m17_preamble_validate(sym, 192, M17_FRAME_LSF) == M17_OK);
+    CHECK(tx_decode_lsf_at(sym, 192, &lsf, &ti) == M17_OK);
+    CHECK(m17_eot_validate(sym + 1920 - M17_EOT_SYMBOLS));
+
+    m17_stream_rx_init(&rx);
+    CHECK(m17_stream_rx_set_lsf(&rx, &lsf) == M17_OK);
+    {
+        uint8_t frames[7][M17_FRAME_BYTES];
+
+        for (i = 0; i < 7; i++) {
+            uint16_t seq = (uint16_t)((0x7FFDu + i) & 0x7FFFu);
+            uint16_t fn = (uint16_t)(seq | ((i == 6) ? 0x8000u : 0u));
+
+            CHECK(m17_frame_from_symbols(sym + 384 + i * 192, frames[i]) ==
+                  M17_OK);
+            CHECK(m17_stream_frame_decode(frames[i], &sf) == M17_OK);
+            CHECK(sf.fn == fn && sf.seq == seq);
+            CHECK(sf.end_of_stream == (i == 6));
+            CHECK(sf.lich_cnt == (uint8_t)(i % 6u));
+            CHECK(memcmp(sf.lich_chunk, raw + (i % 6u) * 5u, 5) == 0);
+            CHECK(memcmp(sf.payload, payloads + i * 16, 16) == 0);
+
+            CHECK(m17_stream_rx_frame(&rx, frames[i], &ev) == M17_OK);
+            CHECK(ev.payload_valid && !ev.gap_detected);
+            CHECK(ev.seq == seq && ev.fn == fn);
+            CHECK(ev.end_of_stream == (i == 6));
+            CHECK(memcmp(ev.payload, payloads + i * 16, 16) == 0);
+            if (i == 6)
+                CHECK(!rx.active);
+        }
+
+        /* Late entry rebuilds the same LSF from the six LICH chunks. */
+        m17_stream_rx_init(&rx);
+        for (i = 0; i < 6; i++) {
+            st = m17_stream_rx_frame(&rx, frames[i], &ev);
+            if (i < 5) {
+                CHECK(st == M17_ERR_LATE_ENTRY);
+                CHECK(!ev.payload_valid && !rx.late.ready);
+            } else {
+                CHECK(st == M17_OK);
+                CHECK(ev.payload_valid && ev.lsf_from_late_entry);
+                CHECK(lsf_equal(&rx.lsf, &lsf));
+                CHECK(memcmp(ev.payload, payloads + i * 16, 16) == 0);
+            }
+        }
+    }
+
+    /* Byte output for multiple frames matches symbol-derived frames. */
+    CHECK(m17_tx_build_bytes(&cfg, bytes, sizeof(bytes), &byte_len) ==
+          M17_OK);
+    CHECK(byte_len == 480);
+    CHECK(m17_lsf_frame_decode_stream(bytes + 48, &dec, &ti) == M17_OK);
+    CHECK(lsf_equal(&dec, &lsf));
+    for (i = 0; i < 7; i++) {
+        size_t off = 96 + i * 48;
+        uint16_t seq = (uint16_t)((0x7FFDu + i) & 0x7FFFu);
+        uint16_t fn = (uint16_t)(seq | ((i == 6) ? 0x8000u : 0u));
+
+        CHECK(m17_stream_frame_decode(bytes + off, &sf) == M17_OK);
+        CHECK(sf.fn == fn && sf.lich_cnt == (uint8_t)(i % 6u));
+        CHECK(memcmp(sf.payload, payloads + i * 16, 16) == 0);
+    }
+    CHECK(bytes[432] == 0x55u && bytes[433] == 0x5Du);
+
+    /* Longer preamble and optional end flag suppression. */
+    cfg.frame_count = 1;
+    cfg.payloads = payload;
+    cfg.start_seq = 1;
+    cfg.end_of_stream = false;
+    cfg.preamble_symbols = 256;
+    CHECK(m17_tx_symbol_count(&cfg, &need) == M17_OK && need == 832);
+    CHECK(m17_tx_byte_count(&cfg, &need) == M17_OK && need == 208);
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) == M17_OK);
+    CHECK(sym_len == 832);
+    CHECK(m17_preamble_validate(sym, 256, M17_FRAME_LSF) == M17_OK);
+    CHECK(tx_decode_lsf_at(sym, 256, &lsf, &ti) == M17_OK);
+    CHECK(m17_frame_from_symbols(sym + 256 + 192, frame) == M17_OK);
+    CHECK(m17_stream_frame_decode(frame, &sf) == M17_OK);
+    CHECK(sf.fn == 1u && sf.seq == 1 && !sf.end_of_stream);
+    CHECK(m17_eot_validate(sym + 832 - 192));
+    CHECK(m17_tx_build_bytes(&cfg, bytes, sizeof(bytes), &byte_len) ==
+          M17_OK);
+    CHECK(byte_len == 208);
+    for (i = 0; i < 64; i++)
+        CHECK(bytes[i] == 0x77u);
+    CHECK(m17_lsf_frame_decode_stream(bytes + 64, &dec, &ti) == M17_OK);
+    CHECK(lsf_equal(&dec, &lsf));
+    CHECK(m17_stream_frame_decode(bytes + 112, &sf) == M17_OK);
+    CHECK(sf.fn == 1u && !sf.end_of_stream);
+
+    /* 194-symbol preamble is valid for symbols but not byte-aligned. */
+    cfg.end_of_stream = true;
+    cfg.preamble_symbols = 194;
+    CHECK(m17_tx_symbol_count(&cfg, &need) == M17_OK && need == 770);
+    CHECK(m17_tx_byte_count(&cfg, &need) == M17_ERR_ARG);
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) == M17_OK);
+    CHECK(sym_len == 770 && sym[0] == 3 && sym[193] == -3);
+    CHECK(m17_tx_build_bytes(&cfg, bytes, sizeof(bytes), &byte_len) ==
+          M17_ERR_ARG);
+
+    /* Argument, cap and policy checks. */
+    cfg.payloads = payload;
+    cfg.frame_count = 1;
+    cfg.start_seq = 0;
+    cfg.end_of_stream = true;
+    cfg.preamble_symbols = 0;
+    CHECK(m17_tx_build_symbols(NULL, sym, sizeof(sym), &sym_len) ==
+          M17_ERR_ARG);
+    CHECK(m17_tx_build_symbols(&cfg, NULL, sizeof(sym), &sym_len) ==
+          M17_ERR_ARG);
+    CHECK(m17_tx_build_bytes(NULL, bytes, sizeof(bytes), &byte_len) ==
+          M17_ERR_ARG);
+    CHECK(m17_tx_build_bytes(&cfg, NULL, sizeof(bytes), &byte_len) ==
+          M17_ERR_ARG);
+    CHECK(m17_tx_symbol_count(NULL, &need) == M17_ERR_ARG);
+    CHECK(m17_tx_symbol_count(&cfg, NULL) == M17_ERR_ARG);
+    CHECK(m17_tx_byte_count(NULL, &need) == M17_ERR_ARG);
+    CHECK(m17_tx_byte_count(&cfg, NULL) == M17_ERR_ARG);
+
+    cfg.lsf = NULL;
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) ==
+          M17_ERR_ARG);
+    cfg.lsf = &lsf;
+    cfg.payloads = NULL;
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) ==
+          M17_ERR_ARG);
+    cfg.payloads = payload;
+    cfg.frame_count = 0;
+    CHECK(m17_tx_symbol_count(&cfg, &need) == M17_ERR_ARG);
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) ==
+          M17_ERR_ARG);
+    cfg.frame_count = 1;
+    cfg.start_seq = 0x8000u;
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) ==
+          M17_ERR_ARG);
+    CHECK(m17_tx_build_bytes(&cfg, bytes, sizeof(bytes), &byte_len) ==
+          M17_ERR_ARG);
+    cfg.start_seq = 0;
+
+    cfg.preamble_symbols = 190;
+    CHECK(m17_tx_symbol_count(&cfg, &need) == M17_ERR_ARG);
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) ==
+          M17_ERR_ARG);
+    cfg.preamble_symbols = 193;
+    CHECK(m17_tx_symbol_count(&cfg, &need) == M17_ERR_ARG);
+    CHECK(m17_tx_build_bytes(&cfg, bytes, sizeof(bytes), &byte_len) ==
+          M17_ERR_ARG);
+    cfg.preamble_symbols = 0;
+
+    CHECK(m17_tx_build_symbols(&cfg, sym, 767, &sym_len) == M17_ERR_RANGE);
+    CHECK(m17_tx_build_bytes(&cfg, bytes, 191, &byte_len) == M17_ERR_RANGE);
+    CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), NULL) == M17_OK);
+    CHECK(m17_tx_build_bytes(&cfg, bytes, sizeof(bytes), NULL) == M17_OK);
+
+    cfg.frame_count = (size_t)-1;
+    CHECK(m17_tx_symbol_count(&cfg, &need) == M17_ERR_RANGE);
+    CHECK(m17_tx_byte_count(&cfg, &need) == M17_ERR_RANGE);
+    cfg.frame_count = 1;
+
+    /* Unsupported LSFs are rejected with their policy status. */
+    {
+        static const struct {
+            uint16_t type;
+            int expect;
+        } bad_cases[] = {
+            {0x0004u, M17_ERR_PACKET_MODE},
+            {0x000Du, M17_ERR_ENCRYPTED},
+            {0x0001u, M17_ERR_RESERVED_TYPE},
+            {0x0805u, M17_ERR_SIGNED_STREAM},
+        };
+
+        for (i = 0; i < sizeof(bad_cases) / sizeof(bad_cases[0]); i++) {
+            make_lsf(bad_cases[i].type, &bad_lsf, bad_raw);
+            cfg.lsf = &bad_lsf;
+            CHECK(m17_tx_build_symbols(&cfg, sym, sizeof(sym), &sym_len) ==
+                  bad_cases[i].expect);
+            CHECK(m17_tx_build_bytes(&cfg, bytes, sizeof(bytes), &byte_len) ==
+                  bad_cases[i].expect);
+        }
+    }
+}
+
 int main(void)
 {
     clock_t t0 = clock();
@@ -1374,6 +1673,7 @@ int main(void)
     test_type_policy();
     test_stream_session();
     test_late_entry_session();
+    test_tx_builder();
 
     elapsed = (double)(clock() - t0) / (double)CLOCKS_PER_SEC;
     printf("m17 tests: %d checks, %d failures (%.3f s)\n", g_checks,

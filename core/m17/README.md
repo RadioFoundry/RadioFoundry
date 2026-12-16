@@ -3,7 +3,9 @@
 Portable C99, receive-first implementation of the unencrypted M17 Stream Mode
 protocol for the RadioFoundry RT-4D. It consumes hard 4FSK symbols / 384-bit
 frames and produces validated LSF metadata and raw 128-bit Stream payloads. It
-does **not** include a vocoder, audio code, or any radio/RF path.
+also includes a protocol-only TX transmission builder for host loopback tests
+and future pack use. It does **not** include a vocoder, audio code, or any
+radio/RF/PTT path.
 
 - License: MIT (`SPDX-License-Identifier: MIT`) on all files in this directory.
 - Status: host-tested protocol engine; not yet integrated with firmware,
@@ -26,8 +28,8 @@ make test     # builds m17.o/test_m17.o/test_m17 and runs ./test_m17
 make clean
 ```
 
-Last host run (Apple clang, macOS arm64): **829 checks, 0 failures**, about
-0.01 s. Also clean under `-std=c99 -pedantic -Wall -Wextra` and under
+Last host run (Apple clang, macOS arm64): **1215 checks, 0 failures**, about
+0.011 s. Also clean under `-std=c99 -pedantic -Wall -Wextra` and under
 AddressSanitizer/UBSan.
 
 ## Implementing API
@@ -134,6 +136,32 @@ diagnostics are available through `m17_strerror()`.
   payload and then resets the session. Sequence gaps are reported in
   `missed_frames` (modulo `0x8000`).
 
+### TX transmission builder (protocol bits/symbols only)
+
+`m17_tx_config_t`, `m17_tx_symbol_count()`, `m17_tx_byte_count()`,
+`m17_tx_build_symbols()` and `m17_tx_build_bytes()` assemble a complete
+unencrypted Stream Mode transmission from a caller-owned `m17_lsf_t` and one
+or more raw 128-bit payloads, reusing the existing LSF CRC/FEC and Stream
+frame/LICH/FEC/interleave/randomizer encoders:
+
+- LSF preamble (`+3,-3` alternating; default 192 symbols, or any even length
+  `>= 192`; byte output requires a multiple of 4 symbols)
+- 384-bit LSF frame (`0x55F7`) with CRC recomputed from the LSF fields
+- one or more 384-bit Stream frames (`0xFF5D`), with caller payloads,
+  `LICH_CNT = frame index mod 6`, FN sequence `start_seq + index` modulo
+  `0x8000`, and FN bit 15 set on the final frame when `end_of_stream` is true
+- 192-symbol EoT marker (24 × `0x555D`)
+
+Symbol output writes hard symbols (`+3,+1,-1,-3`); packed-byte output writes
+big-endian preamble bytes (`0x77` per four symbols), the 48-byte LSF frame,
+the 48-byte Stream frames, and the 48-byte EoT. The LSF must pass
+`m17_lsf_check_stream()`; unsupported LSFs return their policy error. Size
+helpers and builders check arguments, preamble validity and output capacity
+(`M17_ERR_ARG` / `M17_ERR_RANGE`). This is a deterministic protocol builder
+only: it includes **no** Codec 2, audio/PCM, modulator/RF, PTT, hardware
+control, or transmit state machine, and it has not been validated on hardware
+or over the air.
+
 ## What is tested
 
 - CRC spec vectors, incremental update, LSF CRC residue.
@@ -166,6 +194,12 @@ diagnostics are available through `m17_strerror()`.
 - Session behavior: sequence gaps, wrap, end-of-stream, timeout after six
   missed periods, bad-sync frames not counted, undecodable frame resets
   timeout but withholds payload, wrong-sync frame does not reset timeout.
+- TX transmission builder: single- and multi-frame symbol/byte loopback through
+  the LSF and Stream decoders and receive session (LSF metadata/META, payloads,
+  LICH_CNT cycling, FN wrap, end flag, EoT); late-entry LSF rebuild from TX
+  LICH chunks; symbol-vs-byte frame equivalence; default, 256-symbol and
+  non-byte-aligned preamble cases; output-capacity, argument, preamble, size
+  overflow and unsupported-LSF policy errors.
 
 Selected official test-vector constants embedded in `test_m17.c` come from
 `M17-Project/m17-conformance` (vector data CC0-1.0, pinned to M17 spec 2.2.0).
@@ -209,9 +243,11 @@ errors); BERT-specific puncturing was not implemented and is out of scope.
 - **No RF/PHY or capture path**: no 4FSK modulator/demodulator, RRC filter,
   symbol timing, clock recovery, HF6853 bridge, or on-air capture. The engine
   starts from hard symbols or 384-bit frames.
-- **Receive-only**: encoding helpers exist for round-trip tests and frame
-  construction only; there is no transmit state machine, RF key-up, or
-  regulatory TX path.
+- **Protocol-only TX builder, receive-first**: `m17_tx_build_*()` generates
+  clean protocol symbols/bytes for host loopback tests and future pack use.
+  There is no audio/codec integration, RF modulator, PTT/key-up, transmit
+  state machine, hardware validation, or regulatory TX path; the RT-4D bench
+  firmware remains receive-only.
 - **Modes**: Packet Mode and BERT Mode are not implemented. Stream LSF with
   Packet/Stream indicator 0 is reported as `M17_ERR_PACKET_MODE`.
 - **Encryption/authentication**: Scrambler and AES streams are rejected as
