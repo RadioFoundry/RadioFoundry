@@ -1221,23 +1221,24 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
             (tx, cc_at), (vt, voice_at) = start_together(
                 lambda: play_cc(sdr_bench, cc_mhz, cc[0], cc[1], PLAY_S),
                 lambda: play_cc(sdr_bench_2, voice_mhz, path, n, PLAY_S))
-            tuned, first_voice = set(), None
+            tuned, first_voice, last_voice = set(), None, None
             try:
-                while time.monotonic() < cc_at + PLAY_S - 0.3:
+                while time.monotonic() < voice_at + PLAY_S - 0.3:
                     x = radio.view(["core", "p25", "p25_trunk"])
                     st = x.get("p25t.state")
                     if st == P25T_VOICE:
                         tuned.add(x.get("p25t.voice_hz"))
-                        # The boards can start seconds apart. Ignore empty grants before the first call.
-                        if first_voice is None and x.get("p25.rx") == "1":
-                            first_voice = x
+                        # The boards can start seconds apart. Compare only grants with actual voice.
+                        if x.get("p25.rx") == "1":
+                            if first_voice is None:
+                                first_voice = x
+                            last_voice = x
                     time.sleep(0.05)
             finally:
                 tx.wait(PLAY_S + 20)
                 vt.wait(PLAY_S + 20)
-            # The bench repeats a subscriber call with a simple TDU, without a site call release.
-            v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1" and x.get("p25t.state") != P25T_VOICE,
-                                3.0, sections=("core", "p25", "p25_trunk"), what="the voice channel was left")
+            v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1" and x.get("p25t.state") == P25T_CONTROL,
+                                3.0, sections=("core", "p25", "p25_trunk"), what="the return to the control channel")
     radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25t.on") != "1", 6.0,
                    sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
 
@@ -1256,9 +1257,11 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
     assert grew("p25.voice") >= 18, f"{grew('p25.voice')} voice frames: less than one LDU pair's"
     assert v1.get("p25.src") == str(RX_SRC) and v1.get("p25.dst") == str(tg), \
         f"the call {v1.get('p25.src')} -> {v1.get('p25.dst')}, sent {RX_SRC} -> {tg}"
-    assert int(v1["p25.rx_calls"]) > int(first_voice["p25.rx_calls"]), "no repeated transmission"
-    assert v1["p25t.follows"] == first_voice["p25t.follows"], "left the grant and rejoined between transmissions"
-    assert int(v1["p25t.voice_lost"]) == int(first_voice["p25t.voice_lost"]) + 1, "left before voice loss"
+    assert int(last_voice["p25.rx_calls"]) > int(first_voice["p25.rx_calls"]), "no repeated transmission"
+    assert last_voice["p25t.follows"] == first_voice["p25t.follows"], "left the grant and rejoined between transmissions"
+    # If the voice board stops first, each later empty grant can time out too.
+    extra = int(v1["p25t.follows"]) - int(last_voice["p25t.follows"])
+    assert int(v1["p25t.voice_lost"]) == int(last_voice["p25t.voice_lost"]) + 1 + extra, "left before voice loss"
     assert grew("p25.tx_calls") == 0 and grew("p25t.bursts") == 0, "the radio sent something"
     if "p25v.frames" in v1 and v1.get("p25v.built") == "1":
         assert grew("p25v.frames") > 0, "no voice frame played"
