@@ -578,7 +578,7 @@ test("install: a read whose codec isn't mapped is offered for mapping on every r
 		assert.equal(c7ui.mapOffer(state.c7), first, "a redraw keeps what it says");
 		assert.equal(offers.length, mark ? 0 : 1, board);
 		if (mark) continue;
-		assert.equal(offers[0][0].file.data.length, C.boards[board].progmem_size);
+		assert.equal(offers[0][0].file.data, progmem, "sent whole");
 		assert.equal(offers[0][0].reason, "progmem-dump");
 		assert.equal(offers[0][1], board);
 	}

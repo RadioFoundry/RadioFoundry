@@ -252,7 +252,7 @@ function analysisOffer(cand, boardId, problem = null) {
 	});
 	const name = cand.file.path?.split("/").pop() || cand.file.name || "";
 	return h("div", { class: "notice" }, h("strong", {}, t(dump ? "flash.analysis.title_dump" : "flash.analysis.title")),
-		h("p", {}, t(internal ? "flash.analysis.text_internal" : dump ? "flash.analysis.text_dump" : "flash.analysis.text", { name })), note, send, status);
+		h("p", {}, t(internal ? "flash.analysis.text_internal" : dump ? (cand.unsure ? "flash.analysis.text_unsure" : "flash.analysis.text_dump") : "flash.analysis.text", { name })), note, send, status);
 }
 
 const radioName = (id) => fb().boards[id]?.name || S.data?.radios?.find((r) => r.id === id || r.flash?.board === id)?.name || id || "";
@@ -278,7 +278,7 @@ function problemNotice(p, { offer = null, boardId = S.board?.id } = {}) {
 		h("p", {}, t(`flash.problem.${p.problem}.text`, vars), internal ? [" ", t(reportingActive() ? "flash.problem.internal.reported" : "flash.problem.internal.report")] : null,
 			unmapped && p.key ? [" ", t("flash.problem.unmapped.key")] : null),
 		p.raw ? h("details", { class: "small" }, h("summary", {}, t("flash.problem.details")), h("pre", { class: "log" }, p.raw)) : null,
-		OFFER.has(p.problem) ? analysisOffer(offer, boardId, p) : null,
+		OFFER.has(p.problem) || offer?.unsure ? analysisOffer(offer, boardId, p) : null,
 		files.length ? h("p", {}, t(dump ? "flash.problem.dump.instead" : "flash.problem.unmapped.instead", vars), download ? [" ", download] : null) : null,
 		!files.length ? null : dump || foldSupported(files)
 			? h("details", {}, h("summary", {}, t("flash.problem.unmapped.all", { n: files.length })), list) : list,

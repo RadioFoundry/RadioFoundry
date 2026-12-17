@@ -140,6 +140,7 @@ export async function identifyFile(data, fb, boardId = null) {
 		if (boardId && c7.isProgmemDump(data, c, boardId))
 			return { sha, board: boardId, kind: "progmem", how: "bootloader id", unmapped: !!unmapped,
 				why: unmapped ? "a program memory dump of this radio whose codec build has no recipe" : "a program memory dump of this radio with no codec RadioFoundry knows" };
+		// dump: perhaps a program memory dump of this radio: it names no radio and never restores, but can be sent
 		if (unmapped) return { sha, board: null, boards: Object.keys(c.boards), known, problem: "unmapped", how: "codec signature", why: unmapped,
 			...(boardId && c7.maybeProgmemDump(data, c, boardId) ? { dump: true } : {}) };
 	}
@@ -149,12 +150,8 @@ export async function identifyFile(data, fb, boardId = null) {
 	// named by its codec's layout, not by the first file that has it: several files can put the same codec in flash
 	if (flash) return { sha, board: flash.profile.board, kind: "readout", how: "readout", profile: flash.profile,
 		known: `${fb.boards[flash.profile.board]?.name || flash.profile.board} ${stockfw.layoutName(flash.profile, fb.profiles)}` };
-	// a radio whose bootloader has no ID: its dump can't be told from another such radio's, so it names no radio (and is
-	// never restored), but it can still be sent for mapping
-	if (c && boardId && c7.maybeProgmemDump(data, c, boardId))
-		return { sha, board: null, boards: [boardId], known, problem: "unmapped", how: "size", dump: true,
-			why: "what may be a program memory dump of this radio, with no codec RadioFoundry knows" };
-	return { sha, board: null, known, problem: "not-vendor", why: known ? `${known}, which gives no codec` : "not a firmware file RadioFoundry knows" };
+	return { sha, board: null, known, problem: "not-vendor", why: known ? `${known}, which gives no codec` : "not a firmware file RadioFoundry knows",
+		...(c && boardId && !known && c7.maybeProgmemDump(data, c, boardId) ? { dump: true } : {}) };
 }
 
 const RANK = { codec: 3, key: 2, "codec-unmapped": 1, progmem: 1, readout: 0 };
@@ -218,7 +215,7 @@ export function analysisCandidate(opened, fb, boardId = null, maxBytes = 4 << 20
 		x.data.length <= maxBytes && (isDump(x.match) ? !c7.isRfoundry(x.data) : magics.some((m) => startsWith(x.data, m))));
 	if (!f) return null;
 	const m = f.match;
-	return { file: f, reason: isDump(m) ? "progmem-dump" : m.board ? m.kind : m.problem === "unmapped" ? "codec-unmapped" : m.problem === "wrong-key" ? "key-unknown"
+	return { file: f, ...(m.dump ? { unsure: true } : {}), reason: isDump(m) ? "progmem-dump" : m.board ? m.kind : m.problem === "unmapped" ? "codec-unmapped" : m.problem === "wrong-key" ? "key-unknown"
 		: m.problem === "internal" ? "internal" : "unknown-container" };
 }
 

@@ -115,7 +115,7 @@ anything set aside).
 | `other-radio` | The file is identified for another radio the flasher knows (its SHA-256, a key that opens it, the codec's hashes). `extract()` refuses it by name before decrypting it, here and in rfoundry | pick this radio's file, or open the other radio's page |
 | `wrong-key` | A vendor container no known bootloader key opens: another model, or a modified build | pick the manufacturer's file for this radio |
 | `not-vendor` | No vendor container: a plain image, another firmware project's build, a zip without a firmware file | pick the manufacturer's file, not another project's |
-| `unmapped` | This radio's build, but no codec map for it yet: a known build without a profile (kind `key`), an unknown one whose codec was found (`codec-unmapped`), a C-SKY codec no profile describes, or what may be a whole program memory dump of a radio whose bootloader has no ID string (`maybeProgmemDump()`, by its size; offered as `progmem-dump`, never a restore source) | pick one of the supported files, which the notice lists in full (`supportedFiles()`: a C-SKY radio's profiles with a stock file first, then the files its codec sources name; a source that isn't a file, such as a program flash read, in a sentence of its own), or send the file |
+| `unmapped` | This radio's build, but no codec map for it yet: a known build without a profile (kind `key`), an unknown one whose codec was found (`codec-unmapped`), or a C-SKY codec no profile describes | pick one of the supported files, which the notice lists in full (`supportedFiles()`: a C-SKY radio's profiles with a stock file first, then the files its codec sources name; a source that isn't a file, such as a program flash read, in a sentence of its own), or send the file |
 | `dump` | A program memory dump of this radio (kind `progmem`) given to the codec step: a firmware version nobody has mapped yet. It restores, but its codec can't be used in an install | send it from the notice's button so it can be mapped (`progmem-dump`), or select a different firmware file: the notice links the board's `stock_download` when it has one and folds the supported files into an accordion |
 | `damaged` | A cut-short file or a damaged zip | download it again |
 | `internal` | A check that fails after the file was identified: a fault in the page or its data, not the file | nothing: it has been reported (or report it, without error reports) |
@@ -167,8 +167,15 @@ The page makes the same offer itself after it reads the program memory, on every
 is not RadioFoundry and gives no codec the page can use, `mapOffer()` (`c7000ui.js`) puts it on the codec step of an
 install and at the end of a backup. Its note says that the page read the file, and gives the version when it is known.
 
+A dump is sent whole, so no part of the firmware is missing. On a radio that keeps its factory calibration in program
+flash the calibration goes with it, which the notice says. Channels, contacts and settings are in the data memory.
+
+A picked file that the page doesn't recognize but that is as long as the radio's program memory is offered too
+(`maybeProgmemDump()`), under the notice that says why the file can't be used. It is never a restore source. The page
+does not check what is in it, and the text says so: the data memory of some radios has the same size.
+
 The offer comes both when the codec can't be taken from the file and when a later step fails on a file identified for
-this radio (placing the codec, restoring). Readouts, other files, a file identified as another radio's and a dump that
+this radio (placing the codec, restoring). Readouts, unrecognized files of any other size, a file identified as another radio's and a dump that
 holds RadioFoundry are never offered. The text asks for the manufacturer's original file only. The file goes to the
 backend only on the user's click, with:
 

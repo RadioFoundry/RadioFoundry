@@ -308,13 +308,11 @@ export function isProgmemDump(data, c, boardId) {
 // Whether a program flash read holds RadioFoundry
 export const isRfoundry = (data) => find(data, RFOUNDRY_MARK) >= 0 || find(data, LEGACY_MARK) >= 0;
 
-// What may be a whole program flash read of a radio whose bootloader has no ID string to check: the right size, no
-// other radio's ID, something in the application area. Enough to send it for mapping, never to restore it
+// What may be a whole program flash read of this radio: the right size, and neither another radio's nor RadioFoundry's.
+// Enough to offer it for mapping, never to restore it. Deliberately no check of what is in it: one that guesses wrong
+// hides the offer from the user whose firmware is needed
 export function maybeProgmemDump(data, c, boardId) {
-	const b = c.boards[boardId];
-	if (!b || b.bootloader_id || data.length !== totalSize(c, boardId) || bootloaderModel(c, data)) return false;
-	const app = data.subarray(c.app_start, c.app_start + 4096);
-	return app.some((x) => x !== 0xFF) && app.some((x) => x !== 0x00);
+	return !!c.boards[boardId] && data.length === totalSize(c, boardId) && [null, undefined, boardId].includes(bootloaderModel(c, data)) && !isRfoundry(data);
 }
 
 // A program flash backup put back: the application area and the slot, exactly (the bootloader isn't written)
