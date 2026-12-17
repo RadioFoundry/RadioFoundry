@@ -3800,8 +3800,8 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--progmem-range", metavar="START:END", help="byte range, any alignment (default all)")
     ap.add_argument("--q128-range", metavar="START:END")
     ap.add_argument("--nand", metavar="FILE", help="read the SPI NAND into FILE (main areas: 2 KB pages without the spare "
-                    "bytes; --nand-range for part of it): the DB25-D, and a GD32F30x radio whose board.toml names one "
-                    "([flash.stub] spi_nand)")
+                    "bytes), the whole chip as its ID sizes it, or --nand-range: the DB25-D, and a radio whose board.toml names "
+                    "one ([flash.stub] spi_nand)")
     ap.add_argument("--nand-range", metavar="START:END")
     ap.add_argument("--verify-nand", metavar="FILE", help="compare the NAND from --nand-range's start (default 0) with FILE by CRC")
     ap.add_argument("--start", type=lambda s: int(s, 0), help="old form: first byte")
@@ -3896,8 +3896,6 @@ def main(argv=None, raise_errors=False):
         jobs.append((a.mem, a.out, a.start or 0, a.end if a.end is not None else size))
     for mem, f, rng in (("progmem", a.progmem, a.progmem_range), ("q128", a.q128, a.q128_range), ("nand", a.nand, a.nand_range)):
         if f:
-            if mem == "nand" and not rng:
-                ap.error("--nand needs --nand-range (the chip is 256 MB)")
             jobs.append((mem, f, rng))
     if not (jobs or a.probe or a.peek or a.verify_progmem or a.verify_q128 or a.verify_nand or a.led_test or a.led_seq or a.boot or a.write_test or a.write_app or a.write_q128
             or a.secreg or a.write_secreg):
@@ -3999,6 +3997,8 @@ def main(argv=None, raise_errors=False):
             radio.start(a.wait, stub, load, slow=a.slow_cable, board=a.board)
             radio.configure(a.board)
         jobs = [(mem, f) + parse_range(rng, radio.mem_size(mem)) for mem, f, rng in jobs]
+        if a.nand or a.verify_nand:
+            print("SPI NAND %s: %d MB" % (radio.jedec("nand").hex(), radio.mem_size("nand") >> 20))
         if a.baud == "off" or bridged:
             pass
         elif radio.sector_op and (a.baud == "auto" or (a.baud is None and (jobs or a.write_app))):

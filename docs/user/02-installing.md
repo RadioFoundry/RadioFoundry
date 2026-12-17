@@ -198,7 +198,7 @@ Each radio lists every backup option and the time it takes: the program memory, 
 channels and settings. **Calibration only** (or **Factory calibration**) reads just the factory calibration. On a radio
 that keeps a calibration copy in its program memory, that option is named **Program Memory & Calibration**. On a radio
 whose channels and settings are in NAND memory, **All channels and settings** reads the whole NAND, which can take
-several minutes.
+several minutes. Restore doesn't write the NAND back yet, so the NAND copy stays in the backup file for the record.
 
 Without the program memory, a backup can't be restored to your initial radio firmware using these tools. Restore
 writes back the program memory only; a backup's calibration and data memory are kept for the record. When you pick
