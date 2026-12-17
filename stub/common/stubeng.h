@@ -33,6 +33,10 @@
 //  - its security registers (SREAD / SWRITE, a Winbond chip only): a write carries the magic, is refused while the
 //    register's one-time lock bit (status register 2, LB1-LB3) is set, and is read back. Nothing ever writes a status
 //    register, so nothing can set a lock bit.
+//
+// Build switches, for a target short of room: STUBENG_NO_NOR leaves out XERASE, XPROGRAM, SREAD and SWRITE (a target
+// with an SPI NAND and no SPI NOR flash; it answers them as a target with no SPI flash), STUBENG_LZ4 adds READ's LZ4
+// compression (the firmware's encoder, core/cps/cps_lz4.c, which the target builds with the engine)
 #ifndef STUBENG_H
 #define STUBENG_H
 
