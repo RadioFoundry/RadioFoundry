@@ -251,9 +251,6 @@ static size_t cmd_crash(const uint8_t *req, uint16_t len, uint8_t *out)
 		if (req[1] < DL_CRASH_TEST_TRAP || req[1] > DL_CRASH_TEST_HANG) {
 			return status_only(out, DL_ST_BAD_ARG);
 		}
-		if (req[1] == DL_CRASH_TEST_HANG && !CONFIG_WATCHDOG) {
-			return status_only(out, DL_ST_UNAVAILABLE);	// nothing would end the spin but a power cycle
-		}
 		if (get32(req + 2) != DL_CRASH_TOKEN || debuglink_transmitting()) {
 			return status_only(out, DL_ST_REFUSED);	// a stray frame, or the PA is keyed
 		}

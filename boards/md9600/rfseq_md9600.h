@@ -58,8 +58,8 @@ typedef struct {
 	bool (*apc)(void *ctx, uint32_t hz, uint8_t power, uint16_t *dac);
 	// Optional: the APC drive where the band's PA output reaches zero. The power loop loses control under it (the PA
 	// jumps to about 10 W, drive 0 included), so the reference waits there while the transmitter supply and the loop
-	// come on and off, and every ramp starts and ends there. NULL: 0
-	uint16_t (*apc_floor)(void *ctx, uint8_t band);
+	// come on and off, and every ramp starts and ends there. For a transmission at hz with drive apc; NULL: 0
+	uint16_t (*apc_floor)(void *ctx, uint32_t hz, uint16_t apc);
 	// A 12-bit noise reading of the band's receiver (the probe)
 	uint16_t (*noise)(void *ctx, uint8_t band);
 	// Optional, for the AK2365A read test (md9600_rf_if_detect); NULL: no verdict. PE15 (the AK2365A reset on V1-V4,

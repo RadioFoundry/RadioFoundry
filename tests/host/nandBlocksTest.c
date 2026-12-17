@@ -17,15 +17,16 @@ static int failures;
 #define PAGE		2048u
 #define SPARE		64u
 #define RAW		(PAGE + SPARE)
-#define MAX_BLOCKS	24u
+#define MAX_BLOCKS	146u
 #define MAX_PPB		64u
+#define MAX_PAGES	(24u * MAX_PPB)	// blocks x pages a block: 24 of 64 pages, 146 of 2
 
 typedef enum { TEAR_ECC, TEAR_DATA, TEAR_BLANK, TEAR_MODES } tear_t;
 
 typedef struct {
 	uint16_t ppb, blocks;
-	uint8_t data[MAX_BLOCKS * MAX_PPB][RAW];
-	bool ecc_fail[MAX_BLOCKS * MAX_PPB];
+	uint8_t data[MAX_PAGES][RAW];
+	bool ecc_fail[MAX_PAGES];
 	uint16_t next[MAX_BLOCKS];
 	bool factory_bad[MAX_BLOCKS];
 	bool worn_program[MAX_BLOCKS], worn_erase[MAX_BLOCKS];
@@ -49,6 +50,7 @@ static uint32_t rnd(void)
 
 static void nand_create(uint16_t blocks, uint16_t ppb)
 {
+	CHECK((uint32_t)blocks * ppb <= MAX_PAGES && blocks <= MAX_BLOCKS);
 	memset(&nand, 0, sizeof(nand));
 	nand.blocks = blocks;
 	nand.ppb = ppb;
@@ -226,8 +228,8 @@ static nand_dev_t dev = {
 
 // --- The layer and a model of what it should hold ---
 
-#define MAX_LOGICAL	16u
-#define MAX_BYTES	(MAX_LOGICAL * MAX_PPB * PAGE)
+#define MAX_LOGICAL	128u
+#define MAX_BYTES	(16u * MAX_PPB * PAGE)
 
 static uint16_t map[MAX_LOGICAL];
 static uint8_t flags[MAX_BLOCKS];
@@ -927,6 +929,86 @@ static void test_big_blocks(void)
 	CHECK(nand.violations == 0);
 }
 
+// A range of 144 blocks for 128 logical ones (a 16 MB ID database) with a factory bad block inside: it is skipped, and
+// the spares still hold every logical block
+static void test_bad_block_in_spares(void)
+{
+	nand_create(144, 2);
+	factory_bad(16);
+	memset(model, 0xFF, sizeof(model));
+	CHECK(mount(144, 2, 128));
+	for (uint32_t a = 0; a < nand_blocks_size(&nb); a += NAND_BLOCKS_SECTOR) {
+		CHECK(written(replace(a, a + 3)));
+	}
+	CHECK(nand_blocks_sync(&nb));
+	CHECK(remount() && matches_model());
+	nand_blocks_stats_t st;
+	nand_blocks_get_stats(&nb, &st);
+	CHECK(st.blocks_bad == 1 && st.blocks_used == 128 && st.blocks_free == 15);
+	CHECK(nand.programs != 0 && nand.erases[16] == 0 && nand.violations == 0);
+}
+
+// A claim takes back a range that foreign data kept unmounted: the blocks found foreign are erased and nothing else,
+// neither the copies already there, nor a factory bad block, nor the blocks past the range. Both chip sizes' ranges:
+// the 1 Gbit radio read has a factory bad block 16 blocks in, the 2 Gbit one none
+static void test_claim(void)
+{
+	for (int bad = 0; bad < 2; bad++) {
+		nand_create(146, 2);		// the range is the first 144 blocks; 144 and 145 lie past it
+		if (bad) {
+			factory_bad(16);
+		}
+		memset(model, 0xFF, sizeof(model));
+		CHECK(mount(144, 2, 128));
+		CHECK(!nand_blocks_claim(&nb));		// nothing foreign: nothing to claim
+		for (uint32_t a = 0; a < 4u * bsize(); a += NAND_BLOCKS_SECTOR) {
+			CHECK(written(replace(a, a + 11)));
+		}
+		CHECK(nand_blocks_sync(&nb));
+		// Foreign data in free blocks of the range and past it
+		static const uint16_t in[] = { 20, 77, 143 };
+		for (unsigned i = 0; i < 3; i++) {
+			CHECK(nand.next[in[i]] == 0);
+			memset(nand.data[in[i] * 2u], 0x5A, PAGE);
+		}
+		memset(nand.data[144 * 2u], 0x33, PAGE);
+		memset(nand.data[145 * 2u + 1u], 0x44, RAW);
+		static uint8_t past[2u * 2u][RAW];
+		memcpy(past, nand.data[144 * 2u], sizeof(past));
+		uint32_t erases[146];
+		memcpy(erases, nand.erases, sizeof(erases));
+		CHECK(!remount());
+		CHECK(nb.stats.status == NAND_BLOCKS_FOREIGN && nb.stats.foreign == 3 && nb.stats.foreign_block == 20);
+		CHECK(nand.violations == 0);
+		CHECK(nand_blocks_claim(&nb));
+		CHECK(nb.stats.status == NAND_BLOCKS_MOUNTED && nb.stats.foreign == 0);
+		for (uint16_t b = 0; b < 146; b++) {
+			bool foreign = b == 20 || b == 77 || b == 143;
+			CHECK(nand.erases[b] == erases[b] + (foreign ? 1u : 0u));
+		}
+		CHECK(memcmp(past, nand.data[144 * 2u], sizeof(past)) == 0);
+		CHECK(matches_model());			// the copies there before the foreign data stay
+		for (uint32_t a = 0; a < nand_blocks_size(&nb); a += NAND_BLOCKS_SECTOR) {
+			CHECK(written(replace(a, a + 13)));
+		}
+		CHECK(nand_blocks_sync(&nb));
+		CHECK(remount() && matches_model());
+		CHECK(nand.violations == 0 && (!bad || nand.erases[16] == 0));
+		CHECK(memcmp(past, nand.data[144 * 2u], sizeof(past)) == 0);
+		CHECK(!nand_blocks_claim(&nb));
+	}
+	// A block worn out by the claim's erase is retired; the claim goes on with the rest
+	nand_create(12, 8);
+	memset(nand.data[3 * 8], 0x12, PAGE);
+	memset(nand.data[5 * 8], 0x12, PAGE);
+	nand.worn_erase[3] = true;
+	CHECK(!mount(12, 8, 8));
+	CHECK(nand_blocks_claim(&nb));
+	nand_blocks_stats_t st;
+	nand_blocks_get_stats(&nb, &st);
+	CHECK(st.blocks_bad == 1 && nand.erases[5] == 1);
+}
+
 // Wear goes round the region across mounts too: a mount goes on from the block taken last
 static void test_wear_across_mounts(void)
 {
@@ -997,6 +1079,8 @@ static void run_all(void)
 	test_read_errors();
 	test_power_cuts();
 	test_big_blocks();
+	test_bad_block_in_spares();
+	test_claim();
 }
 
 int main(void)

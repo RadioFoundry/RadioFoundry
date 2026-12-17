@@ -1345,7 +1345,7 @@ function buildView() {
 		// every feature this radio supports, one collapsible group per feature-matrix group, each with its count
 		const groups = S.data.groups.map((g) => {
 			// what this radio can't run is listed too, grayed out, so nobody wonders where it went
-			const all = S.data.features.filter((f) => f.group === g && f.name !== "AUDIO_PROBE" && !startCode(f.name));
+			const all = S.data.features.filter((f) => f.group === g && f.name !== "BENCH_DIAG" && !startCode(f.name));
 			const items = all.filter((f) => sel.supported(f.name));
 			if (!all.length) return null;
 			const on = items.filter((f) => sel.on.has(f.name)).length;
@@ -2245,20 +2245,38 @@ function openfwBackupNow({ onDone = null, actions = null } = {}) {
 }
 
 // A radio fresh from its original firmware still holds that firmware's data where RadioFoundry keeps its settings and journal:
-// until that area is claimed the radio keeps no settings and refuses every codeplug write (settings-store.md 5)
+// until that area is claimed the radio keeps no settings and refuses every codeplug write (settings-store.md 5). Then
+// an ID database range holding foreign data is claimed the same way, without a message: until then the radio only
+// offers the database less room
 async function prepareStorage(box) {
 	try {
 		const link = await connectSerial();
-		const st = await link.storageInfo();
+		let st = await link.storageInfo();
 		diag.note("storage region", st);
-		if (st?.region !== "foreign") return;
-		const line = notice(t("flash.storage.preparing"));
-		box.append(line);
-		const ok = await link.storageClaim();
-		line.replaceWith(notice(t(ok ? "flash.storage.done" : "flash.storage.failed"), ok ? "ok" : "bad"));
+		if (st?.region === "foreign") {
+			const line = notice(t("flash.storage.preparing"));
+			box.append(line);
+			const ok = await link.storageClaim();
+			line.replaceWith(notice(t(ok ? "flash.storage.done" : "flash.storage.failed"), ok ? "ok" : "bad"));
+			if (!ok) return;
+			st = await link.storageInfo();
+		}
+		await claimRange(link, st);
 	} catch (e) {
 		diag.error("flash/prepare storage", e);
 		box.append(notice(t("flash.storage.failed"), "bad"), reportLine());
+	}
+}
+
+// The ID database's range (settings-store.md 5), when the settings area is ours and the range holds foreign data: an
+// update onto a radio whose memory held something else there. st: storageInfo, read again when not given
+async function claimRange(link, st) {
+	try {
+		st = st === undefined ? await link.storageInfo() : st;
+		if (st?.region !== "ours" || !st.rangeForeign) return;
+		diag.note("storage range claim", { done: await link.storageClaim() });
+	} catch (e) {
+		diag.error("flash/claim range", e);
 	}
 }
 
@@ -2769,6 +2787,7 @@ function doneView() {
 			}
 			const learnedNote = await storeLearned(link);
 			if (learnedNote) status.append(learnedNote);
+			if (S.task === "install" || S.task === "update") await claimRange(link);
 			// what the radio still needs from a person goes first, where the eye lands
 			const ask = await hwoptPrompt(link);
 			if (ask) status.prepend(ask);
