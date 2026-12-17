@@ -290,6 +290,10 @@ static void test_engine(void)
 	      "other lengths are refused");
 	CHECK(program_word(0x080FF000u, 0x12345678u) == STUB_ST_OK, "a program in the last sector");
 	CHECK(program_word(APP, 0x20018000u) == STUB_ST_OK, "the commit word last");
+	// The NAND stubs leave the NOR commands out (STUBENG_NO_NOR) and answer as a stub with no SPI flash
+	uint8_t x[5] = { 1 };
+	CHECK(request(STUB_OP_SREAD, x, 1) == STUB_ST_BADARG && request(STUB_OP_XERASE, x, 5) == STUB_ST_BADOP &&
+	      request(STUB_OP_XPROGRAM, x, 5) == STUB_ST_BADOP, "SREAD BADARG, XERASE and XPROGRAM BADOP");
 	CHECK(program_word(0x080FF004u, 0) == STUB_ST_REFUSED, "and no program outside the commit sector after it");
 	for (uint32_t i = 0; i < APP - GD32_FLASH_START; i++) {
 		if (flash[i] != (uint8_t)(i * 7u + 1u)) {

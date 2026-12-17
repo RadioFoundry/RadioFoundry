@@ -71,6 +71,27 @@ test("nand: the read gets through a host that keeps losing bytes of the stub's r
 	assert.equal(sim.nandWrites, 0);
 });
 
+test("nand: blocks of 0xFF with a few marker bytes come LZ4-compressed, a few dozen bytes each", async () => {
+	const sim = new FakeGd32Stub({ flash: randomBytes(rng(1), 0x100000), nandSize: 0x40000 });
+	for (let a = 0; a < sim.nandSize; a += 8192) {
+		const b = new Uint8Array(4096).fill(0xFF);
+		b[0] = 0x5A;
+		b[(a >> 4) & 0xFFF] = a & 0xFF;
+		sim.nand[a] = b;
+	}
+	const s = await attached(NAND[0], sim);
+	let wire = 0;
+	const reply = sim.reply.bind(sim);
+	sim.reply = (st, body = []) => {
+		wire += body.length;
+		reply(st, body);
+	};
+	const d = await s.readFlash(0, sim.nandSize, { mem: MEM_SPI });
+	for (let a = 0; a < sim.nandSize; a += 8192) assert.ok(equal(d.subarray(a, a + 4096), sim.nand[a]), `block 0x${a.toString(16)}`);
+	assert.equal(sim.packed, sim.nandSize / 8192);
+	assert.ok(wire < sim.nandSize / 8192 * 64, `${wire} bytes on the wire`);
+});
+
 // A read record names no address: one left over from a cut-short request, arriving after the drain, passes its own CRC
 // and takes the place of the block asked for. Only the radio's sums of what was asked tell
 test("nand: a block left over from a cut-short read doesn't stay in the read at another address", async () => {

@@ -1453,17 +1453,19 @@ run-f4stub: f4stubTest f4stubSim
 .PHONY: run-f4stub
 
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
-GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
+# The engine switches of stub/gd32f30x/Makefile (ENGINE_OPTS)
+GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
 GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
 	$(ROOT)/stub/stm32f4/f4stub_header.h
 TESTS   += gd32stubTest
 gd32stubTest: gd32stubTest.c $(GD32STUB_SRC) $(GD32STUB_H)
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/stub/stm32f4 -o $@ gd32stubTest.c \
+	$(CC) $(CFLAGS) $(GD32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/stub/stm32f4 -o $@ gd32stubTest.c \
 		$(GD32STUB_SRC)
 
 TESTS   += gd32stubSim
 gd32stubSim: gd32stubSim.c $(GD32STUB_SRC) $(GD32STUB_H)
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
+	$(CC) $(CFLAGS) $(GD32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
 
 run: run-gd32stub
 # The stubs' shared SPI NAND reader against a simulated chip: 2 and 4 KB pages, single and dual SPI, GigaDevice's
@@ -1482,17 +1484,19 @@ run-gd32stub: gd32stubTest gd32stubSim
 .PHONY: run-gd32stub
 
 # The AT32F43x stub's portable parts with the same engine (stub/at32f43x/at32stub_board.c, docs/spec/stub-at32f43x.md)
-AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/at32f43x/at32stub_board.c
+# The engine switches of stub/at32f43x/Makefile (ENGINE_OPTS)
+AT32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/at32f43x/at32stub_board.c
 AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
 	$(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h
 TESTS   += at32stubTest
 at32stubTest: at32stubTest.c $(AT32STUB_SRC) $(AT32STUB_H)
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
+	$(CC) $(CFLAGS) $(AT32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
 		-o $@ at32stubTest.c $(AT32STUB_SRC)
 
 TESTS   += at32stubSim
 at32stubSim: at32stubSim.c $(AT32STUB_SRC) $(AT32STUB_H)
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -o $@ at32stubSim.c $(AT32STUB_SRC)
+	$(CC) $(CFLAGS) $(AT32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -o $@ at32stubSim.c $(AT32STUB_SRC)
 
 run: run-at32stub
 run-at32stub: at32stubTest at32stubSim

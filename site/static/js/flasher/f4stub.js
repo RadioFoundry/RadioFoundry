@@ -344,7 +344,7 @@ export class F4Stub extends Stub {
 			const errors = this.s.lineErrors || 0;
 			try {
 				this.s.clear();
-				const payload = concat(be32(a), new Uint8Array([count, 0]), memByte(mem));
+				const payload = concat(be32(a), new Uint8Array([count, 1]), memByte(mem));	// LZ4 where the stub offers it
 				await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
 				for (let i = 0; i < count; i++) {
 					const [status, r] = await this.readFrame(2000);

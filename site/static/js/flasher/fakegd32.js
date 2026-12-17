@@ -4,9 +4,10 @@
 // the Node tests (site/tests/stage.test.mjs): the engine's rules (stub/common/stubeng.c) as f4stub.js meets them. 4 KB
 // sectors; nothing erased or programmed before CONFIG; the interlock on the sector at the record's application base
 // (erased first, its first word last); PEEK of the program flash, density word and unique ID; the NAND read (READ, SUMS with the
-// memory byte), never written: an XERASE or XPROGRAM is counted in nandWrites and refused.
+// memory byte; LZ4 when asked, as the stub), never written: an XERASE or XPROGRAM is counted in nandWrites and refused.
 
 import { crc32 } from "./bytes.js";
+import { encodeBlock } from "./lz4.js";
 
 const OK = 0x05, BADOP = 0x0B, BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
 const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14 };
@@ -27,6 +28,7 @@ export class FakeGd32Stub {
 		this.jedec = jedec;
 		this.uid = uid;
 		this.rec = null;
+		this.packed = 0;	// READ blocks sent LZ4-compressed
 		this.erased = [];
 		this.nandWrites = 0;
 		this.resets = 0;
@@ -105,7 +107,10 @@ export class FakeGd32Stub {
 			if (mem === 1 && !this.spiSize()) return this.reply(BADARG);
 			for (let i = 0; i < p[4]; i++) {
 				const blk = this.block(mem, a + i * BLOCK), blank = blk.every((x) => x === 0xFF);
-				this.reply(OK, [...be(crc32(blk), 4), blank ? 2 : 0, ...be(blank ? 0 : BLOCK, 2), ...(blank ? [] : blk)]);
+				const z = blank || p[5] !== 1 ? null : encodeBlock(blk);	// LZ4 when asked and smaller, as the stub
+				const [method, data] = blank ? [2, []] : z && z.length < BLOCK ? [1, z] : [0, blk];
+				this.packed += method === 1;
+				this.reply(OK, [...be(crc32(blk), 4), method, ...be(data.length, 2), ...data]);
 			}
 			return;
 		}

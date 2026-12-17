@@ -120,6 +120,13 @@ The protocol is the shared engine's ([stub-stm32f4.md](stub-stm32f4.md) 5 and 13
 PROGRAM, CONFIG, RESET, with the interlock on the commit sector (the application's first sector is erased first and its
 first word programmed last).
 
+The engine is built without its SPI NOR commands (`STUBENG_NO_NOR`): XERASE and XPROGRAM answer BADOP, and SREAD and
+SWRITE answer BADARG, as on a target with no SPI flash. That room goes to LZ4 on READ (`STUBENG_LZ4`, the firmware's
+encoder in `core/cps/cps_lz4.c`): when the request's compress byte is 1, a block that isn't blank goes out as method 1
+when its LZ4 block is shorter than 4096 bytes, else raw. A NAND block that is mostly 0xFF with a few bytes set takes a
+few dozen bytes on the wire. Some hosts handle long runs of 0xFF badly: Chrome's Web Serial on macOS loses the end of
+such a frame.
+
 The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI NAND:
 
 | Offset | Size | Field |
