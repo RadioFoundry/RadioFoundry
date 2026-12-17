@@ -175,6 +175,8 @@ static struct {
 	uint8_t play_n, rec_head, rec_n;
 	bool raw_rx;			// sct_dmr_raw_rx on: the chip receives for the symbol ring
 	uint8_t raw_ready;		// its CARRIER_READY
+	bool raw_timed;			// raw_ms is set: the poll times the receive's start
+	uint32_t raw_ms;
 	union {
 		uint8_t play_buf[PLAY_Q * PLAY_FRAME_BYTES];
 		uint8_t rec_buf[REC_FRAMES * PLAY_FRAME_BYTES];
@@ -1798,6 +1800,7 @@ static bool play_block(bool first)
 }
 
 static bool raw_rx_send(sct_pkt_t *p);
+static bool raw_rx_begin(void);
 static void add_start_fields(sct_pkt_t *p, bool dmr, bool vocoder);
 
 static void play_abort(void);
@@ -2251,6 +2254,14 @@ static void pcm_replay(void)
 		pcm_prime();
 }
 
+// The ring's receive has run for RAW_STEADY_MS. A chip given the stream's short set-up straight after the receive's
+// start stopped answering about one time in ten
+#define RAW_STEADY_MS	500
+static bool raw_rx_steady(void)
+{
+	return s.raw_rx && s.raw_timed && (int32_t)(s.now - s.raw_ms) >= RAW_STEADY_MS;
+}
+
 static bool x_pcm_start(int16_t *buf, audio_block_cb_t cb, void *ctx)
 {
 	if (s.play && s.play_closing)
@@ -2265,7 +2276,7 @@ static bool x_pcm_start(int16_t *buf, audio_block_cb_t cb, void *ctx)
 	s.pcm_ctx = ctx;
 	s.pcm_timed = false;	// s.now can be old here: the poll times it
 	s.pcm_stall_run = 0;
-	s.pcm = pcm_setup(s.raw_rx && s.port->pcm_ctl == 0 && pcm_playing());
+	s.pcm = pcm_setup(raw_rx_steady() && s.port->pcm_ctl == 0 && pcm_playing());
 	if (!s.pcm)
 		x_pcm_stop();	// whatever went is undone
 	return s.pcm;
@@ -2710,6 +2721,10 @@ void sct_dmr_poll(uint32_t now_ms)
 		s.start_wait = false;
 		sct_health_fail(&s.health, SCT_FAULT_MODE, now_ms);
 	}
+	if (s.raw_rx && !s.raw_timed) {
+		s.raw_timed = true;
+		s.raw_ms = now_ms;
+	}
 	pcm_watch();
 	play_step();
 	tx_step();
@@ -2833,6 +2848,7 @@ static bool raw_rx_send(sct_pkt_t *p)
 	uint8_t opt[5];
 	bool ok;
 
+	s.raw_timed = false;
 	memcpy(opt, s.option, sizeof(opt));
 	opt[0] = (uint8_t)((opt[0] & ~(CALL_OPT_CHIP_SQUELCH | TRAFFIC_MASK)) | TRAFFIC_DIRECT);
 	sct_pkt_begin(p, SCT_TYPE_CONTROL);
@@ -2853,6 +2869,44 @@ static bool raw_rx_send(sct_pkt_t *p)
 	sct_pkt_begin(p, SCT_TYPE_CONTROL);
 	sct_pkt_add1(p, SCT_F_CARRIER_READY, s.raw_ready);
 	ok = ok && send(p);
+	return ok;
+}
+
+// The ring's receive from any state of the chip, with what the vocoder was doing over it. Under the lock
+static bool raw_rx_begin(void)
+{
+	sct_pkt_t p;
+	bool ok;
+
+	// The board's vocoder now, not at a key-up: an FM channel left the analog one (encoder, section 7.2). A
+	// vocoder change resets the processing mode, which the ring's receive sets next
+	if (!s.play && !s.rec && board_vocoder()) {
+		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+		add_start_fields(&p, false, true);
+		(void)send(&p);
+	}
+	ok = raw_rx_send(&p);
+	if (ok && s.rec) {
+		// The encoder's loop-back again over the ring's receive, as its start does
+		static const uint8_t loop[3] = { 0x03, 0x03, 0x00 };
+
+		sct_pkt_begin(&p, SCT_TYPE_DMR);
+		sct_pkt_add(&p, SCT_F_WORK_MODE, loop, 3);
+		ok = send(&p);
+		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+		sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_OUT);
+		ok = ok && send(&p);
+		sct_pkt_begin(&p, SCT_TYPE_DMR);
+		sct_pkt_add1(&p, SCT_F_CARRIER_READY, s.raw_ready);
+		ok = ok && send(&p);
+	} else if (ok && s.play && !s.play_ring) {
+		// The ring's work mode ended the loop-back: the play goes on beside the ring
+		s.play_ring = true;
+		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+		sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_IN | VOCODER_IO_DEMOD_OUT);
+		add_ring_play(&p);
+		ok = send(&p);
+	}
 	return ok;
 }
 
@@ -2886,35 +2940,7 @@ bool sct_dmr_raw_rx(bool on, uint8_t ready)
 	} else if (s.pcm) {
 		ok = pcm_setup(false);	// the stream again, now over the ring's receive
 	} else {
-		// The board's vocoder now, not at a key-up: an FM channel left the analog one (encoder, section 7.2). A
-		// vocoder change resets the processing mode, which the ring's receive sets next
-		if (!s.play && !s.rec && board_vocoder()) {
-			sct_pkt_begin(&p, SCT_TYPE_CONTROL);
-			add_start_fields(&p, false, true);
-			(void)send(&p);
-		}
-		ok = raw_rx_send(&p);
-		if (ok && s.rec) {
-			// The encoder's loop-back again over the ring's receive, as its start does
-			static const uint8_t loop[3] = { 0x03, 0x03, 0x00 };
-
-			sct_pkt_begin(&p, SCT_TYPE_DMR);
-			sct_pkt_add(&p, SCT_F_WORK_MODE, loop, 3);
-			ok = send(&p);
-			sct_pkt_begin(&p, SCT_TYPE_CONTROL);
-			sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_OUT);
-			ok = ok && send(&p);
-			sct_pkt_begin(&p, SCT_TYPE_DMR);
-			sct_pkt_add1(&p, SCT_F_CARRIER_READY, s.raw_ready);
-			ok = ok && send(&p);
-		} else if (ok && s.play && !s.play_ring) {
-			// The ring's work mode ended the loop-back: the play goes on beside the ring
-			s.play_ring = true;
-			sct_pkt_begin(&p, SCT_TYPE_CONTROL);
-			sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_IN | VOCODER_IO_DEMOD_OUT);
-			add_ring_play(&p);
-			ok = send(&p);
-		}
+		ok = raw_rx_begin();
 	}
 	chip_leave();
 	unlock();
@@ -3165,6 +3191,9 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		s.pcm_timed = true;
 		s.pcm_stall_run = 0;
 		pcm_setup(false);
+	} else if (booted && s.raw_rx && !s.started) {
+		s.play_ring = false;	// its fields went with the chip's state
+		(void)raw_rx_begin();
 	}
 	unlock();
 }

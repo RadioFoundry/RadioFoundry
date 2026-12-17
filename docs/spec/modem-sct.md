@@ -667,7 +667,7 @@ about an eighth of the receive tap's link use, and the MCU runs no soft modem.
 | Re-arm | Any word read back other than written (a mode change, a carrier loss or the chip's own DMR sync search): the words written again. A write pointer still for 100 ms: the same, and counted as a stall |
 | Call start | 2400 symbols/s only: the symbol timing is set at a call's start from the profile's `AIR_SYNC_START_ONLY` pattern |
 | Stop | 0x3DE7 = 0, 0x3DD6 = 0, 0x3DE8 = 0x0800, 0x342A = 1, then WORK_MODE 0, or the PCM stream's work mode while the stream runs |
-| With the PCM stream | Either may start first. The stream's set-up goes over the ring's receive (WORK_MODE 1 first, then the stream's), then CARRIER_READY at the ready value again: the set-up's CARRIER_READY 0 stops the demodulator. The stream's stop goes back to the ring's receive, and the ring's stop to the stream's work mode The exception is playback without the switch (`pcm_play_io`) started while the ring receives, as YSF VW does at a call's header: only `VOCODER_IO_SET` and the silent block go out, since a work mode change loses part of the call. The ring's stop at a key-up then sets the stream's work mode |
+| With the PCM stream | Either may start first. The stream's set-up goes over the ring's receive (WORK_MODE 1 first, then the stream's), then CARRIER_READY at the ready value again: the set-up's CARRIER_READY 0 stops the demodulator. The stream's stop goes back to the ring's receive, and the ring's stop to the stream's work mode The exception is playback without the switch (`pcm_play_io`) started once the ring has received for 500 ms, as YSF VW does at a call's header: only `VOCODER_IO_SET` and the silent block go out, since a work mode change loses part of the call. Started together with the ring (a mode's entry), the whole set-up goes out: with the short one the chip stopped answering in 6 of 60 entries. The ring's stop at a key-up then sets the stream's work mode |
 | Transmit | The ring stops at the transmission's start (`tx_begin`), before the settle, and starts again once the base no longer transmits, or 2 s after a start that never reached the air. The receive work mode written to 0x1072 keeps the PCM stream's microphone recorder off; what the ring held is dropped |
 
 `sct_air` fits the ring to a 4-level continuous profile at 4800 or 2400 symbols/s with a raised-cosine family pulse
@@ -742,6 +742,8 @@ the core treats DMR as on and reports the fault, and DMR comes up after the rest
 
 While a fault stands:
 
+- A key-up of an air mode (P25, NXDN, YSF) is refused with `tx_deny=modem_fault` where the modem carries the voice: its
+  encoder gives none, so the over would be silent.
 - A DMR key-up is refused: `dmr.tx_error=modem_fault`, `tx_deny=modem_fault`, and the screen says "DMR modem is
   restarting". A data send (`dmr_call_data_tx`) is refused too.
 - The board's modem task restarts the chip (its reset line and the boot, section 2) when `sct_dmr_restart_due`

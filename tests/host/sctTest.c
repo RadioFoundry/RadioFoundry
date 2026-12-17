@@ -5255,6 +5255,19 @@ static void test_pcm_ring(void)
 	pr.pcm_play_io = 0x80;
 	sct_dmr_init(&pr);
 	CHECK(sct_dmr_raw_rx(true, 2));
+	// Started together (a mode's entry), or the receive not yet steady: the whole set-up
+	sct_dmr_poll(1000);
+	sct_dmr_poll(1400);
+	nsent = 0;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	CHECK(pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode)) >= 0 && pkt_find(SCT_TYPE_DMR, looped, sizeof(looped)) >= 0);
+	m->pcm_stop();
+	// A chip that booted again with no stream open: the ring's receive again
+	nsent = 0;
+	sct_dmr_restarted(true, 1500);
+	CHECK(pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode)) >= 0 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, ready, sizeof(ready)));
+	sct_dmr_poll(1500);
+	sct_dmr_poll(2000);
 	nsent = 0;
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
 	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, io_play, sizeof(io_play)));
