@@ -83,11 +83,11 @@ The transmitter is off with PTB0 and PTB3 low, PTB4 high and DAC B at 0 (`board_
 ### 3.1 The cable line
 
 PTT (PTB11) and UART0's RX pad are one line on the K-type jack (two prongs); the PTT gate is in
-[gotchas.md](gotchas.md) 16.2. UART0's TX is a separate line: the radio doesn't receive its own characters.
+[gotchas](gotchas/16-input.md) 16.2. UART0's TX is a separate line: the radio doesn't receive its own characters.
 
 The line can't take both directions at once (measured, with a K-type FTDI cable). When the radio starts sending
 while the host is still sending, the line is clamped low within milliseconds and stays low until the power is
-switched off ([gotchas.md](gotchas.md) 16.5):
+switched off ([gotchas](gotchas/16-input.md) 16.5):
 
 | Check, the line latched | Result |
 | --- | --- |
@@ -102,7 +102,7 @@ switched off ([gotchas.md](gotchas.md) 16.5):
 RadioFoundry: a host port write waits for 2 ms with no received character first (`HRC_HOST_TX_IDLE_MS` in
 `boards/rt10/board.mk`), and PPP is off (`boards/rt10/config.mk`). The MMDVM hotspot and KISS hosts also send at
 any time; unchecked. A latched line doesn't count as PTT, and the LEDs flash red and green fast to ask for a power cycle
-([gotchas.md](gotchas.md) 16.5). Checked, with TX inhibited, on a radio latched with debug link requests sent without waiting for the answers: the link died within a second, the LEDs alternated red and green, the PTT key did nothing, and a power cycle restored the link.
+([gotchas](gotchas/16-input.md) 16.5). Checked, with TX inhibited, on a radio latched with debug link requests sent without waiting for the answers: the link died within a second, the LEDs alternated red and green, the PTT key did nothing, and a power cycle restored the link.
 
 Cables by USB-serial chip, one cable each:
 
@@ -114,7 +114,7 @@ Cables by USB-serial chip, one cable each:
 
 The RT10 needs an FTDI cable until another chip is shown to work.
 
-A cable whose adapter stopped sending ([gotchas.md](gotchas.md) 16.6), measured with one K-type PL2303 cable on macOS:
+A cable whose adapter stopped sending ([gotchas](gotchas/16-input.md) 16.6), measured with one K-type PL2303 cable on macOS:
 
 | Check | Result |
 | --- | --- |

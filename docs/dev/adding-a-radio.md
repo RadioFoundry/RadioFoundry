@@ -154,11 +154,11 @@ one without a label.
 3. The debug link on the host port, so screenshots and key injection work from here on ([Debug link](debug-link.md)).
    If the host port is a two-pin K-type programming jack, check whether PTT shares the line that carries the host's
    data: send back-to-back 0x00 bytes and watch the raw PTT pin. If it goes low, gate PTT on UART traffic
-   (`drivers/input/sharedptt`, [gotchas.md](../spec/gotchas.md) 16.2) before anything transmits. Then run
+   (`drivers/input/sharedptt`, [gotchas](../spec/gotchas/16-input.md) 16.2) before anything transmits. Then run
    `tests/hil/test_ptt_host_traffic.py`: host polling must make no PTT press.
    If PTT comes through a mic jack or the cable, power on with the jack empty, then with a mic in, then with the
    cable in, and watch the raw pins. Count each line only once the line has idled high (`drivers/input/plugptt`,
-   [gotchas.md](../spec/gotchas.md) 16.3).
+   [gotchas](../spec/gotchas/16-input.md) 16.3).
 4. Flash, settings and calibration reads. Check the foreign-region guard on a radio that still runs the vendor firmware
    ([settings-store.md](../spec/settings-store.md) 5).
 5. RF chip: FM receive, then FM transmit into a dummy load.
