@@ -7,8 +7,10 @@
 // back). docs/dev/web-flasher.md "Radio access backends".
 //
 //   install   radio, build, at_channels (optional: the original firmware's codeplug, read in its PC mode and converted),
-//             connect, write (the image as built or released: nothing from the stock file), done (the channels
-//             written through RadioFoundry's CPS once it runs: app.js bringChannels)
+//             connect, write (the image as built or released: nothing from the stock file), done (a backup of the
+//             original firmware's data once RadioFoundry runs, app.js backupAfterInstall; then the channels written
+//             through RadioFoundry's CPS: app.js bringChannels)
+//   backup    the shared steps (app.js backupView): RadioFoundry on the radio, read through the loader
 //   update    update (app.js: the running radio named its board, so the variant is known), connect, write, done
 //   restore   at_files (the .CDD, .CDI and .spi), connect, restore (reached from the help task, the radio known)
 
@@ -379,15 +381,28 @@ export function doneView() {
 	const status = h("div");
 	const finish = () => button(t("flash.nav.finish"), () => ctx.reset(), { primary: true });
 	// the channels read before the install: written through RadioFoundry's CPS once it has started
-	if (a.channels && ctx.bringChannels) {
-		S().forward(button(t("flash.at.ch_write"), async () => {
+	const channels = a.channels && ctx.bringChannels;
+	const after = async () => (channels ? ctx.bringChannels(status, { finish, converted: a.channels }) : S().forward(finish()));
+	// a first install backs up the original firmware's data while RadioFoundry still leaves it in place (app.js
+	// backupAfterInstall): the radio is read through the loader, so this backend's update mode port is let go first.
+	// The practice mode simulates no loader, so it goes straight to the channels.
+	const backup = S().task === "install" && !S().sim && S().radio.backup.rfoundry === "full" && ctx.backupAfterInstall;
+	if (backup || channels) {
+		const go = button(t(backup ? "flash.at.check" : "flash.at.ch_write"), async () => {
 			S().forward(null);
 			await release();
-			await ctx.bringChannels(status, { finish, converted: a.channels });
-		}, { primary: true }));
+			try {
+				if (backup) await ctx.backupAfterInstall(status, { onDone: after });
+				else await after();
+			} catch (e) {
+				S().forward(go);	// backupAfterInstall said why; the radio may still have been restarting
+			}
+		}, { primary: true });
+		S().forward(go);
 	}
 	return h("div", { class: "flasher" }, panel(t("flash.at.done_title"), h("p", {}, t("flash.at.done_text")),
 		a.channels ? h("p", {}, t("flash.at.ch_after", { counts: t("flash.channels.counts", a.channels.counts) })) : null,
+		backup ? h("p", {}, t("flash.at.done_backup")) : null,
 		h("p", { class: "small muted" }, t("flash.at.done_dark")), status));
 }
 
@@ -444,11 +459,14 @@ export function restoreView() {
 const LABELS = { at_channels: "at_channels", at_files: "at_files", done: "at_done" };
 register({
 	id: BACKEND,
-	// install where the board's models are known; nothing is read back, so no backup
-	available: (radio, fbd, tk) => tk === "install" && !!Object.keys(fbd.boards[radio.flash.board]?.anytone_models || {}).length,
+	// install where the board's models are known; a backup reads RadioFoundry on the radio (app.js backupView, the
+	// shared steps), where the board backs up
+	available: (radio, fbd, tk) => (tk === "backup" ? radio.backup.rfoundry === "full"
+		: tk === "install" && !!Object.keys(fbd.boards[radio.flash.board]?.anytone_models || {}).length),
 	steps: (tk, { recovering }) => (tk === "install" ? (recovering ? RECOVER : INSTALL) : tk === "update" ? UPDATE : tk === "restore" ? RESTORE : null),
 	stepLabel: (step) => LABELS[step] || step,
-	views: { at_channels: channelsView, connect: connectView, write: writeView, done: doneView, at_files: filesView, restore: restoreView },
+	views: { at_channels: channelsView, connect: connectView, write: writeView, done: doneView, at_files: filesView, restore: restoreView,
+		backup: () => ctx.backupView() },
 	recovery: { first: "fix", stock: "restore", reach: "flash.help.at_reach", stockText: "flash.help.fix.stock_at" },
 	release,
 	buildGate,

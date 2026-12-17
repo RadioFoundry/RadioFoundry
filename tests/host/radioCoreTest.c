@@ -9556,7 +9556,7 @@ static void test_p25_trunk_tx(void)
 
 	// PTT before the system is found: no control channel
 	req(RREQ_ZONE_POS, 2);
-	CHECK(radio_p25_trunked() && radio_p25_trunk_tx() && (v->flags & RADIO_P25_TRUNK_TX));
+	CHECK(radio_p25_trunked() && radio_p25_trunk_tx() && (v->flags & RADIO_P25_TRUNK_TX) && !v->tsys_ok);
 	CHECK(!sm.view.split_ok);	// the system says where: no talkaround or reverse (radio-features.md 6.3)
 	req(RREQ_SPLIT, RADIO_SPLIT_TALKAROUND);
 	CHECK(sm.view.split == RADIO_SPLIT_OFF);
@@ -9567,7 +9567,7 @@ static void test_p25_trunk_tx(void)
 	// Registration, unanswered: sent on the control channel's inbound frequency, retried
 	run(4000);
 	CHECK(site.reg_rx >= 2 && site.bad_rx == 0 && site.last.src == 4321 && site.last.wacn == TS_WACN && hw.tx_hz == TS_CC1 + TS_OFFSET);
-	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_RETRY && !hw.keyed && hw.rx_hz == TS_CC1);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_RETRY && v->tsys_ok && !hw.keyed && hw.rx_hz == TS_CC1);
 	CHECK(sm.view.state == RS_IDLE && fair[0].keyed_violations == 0);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.tx_deny == TXDENY_TRUNK && v->twhy == RADIO_TRUNK_WHY_NOT_REG && hw.tx_calls == keyed + site.reg_rx);
@@ -9661,8 +9661,9 @@ static void test_p25_trunk_tx(void)
 	site.on = false;
 }
 
-// A system heard naming WACN $BEEFF (blocked as $BEE00 is) gets nothing from the radio until power off: not on this visit, not when the
-// channel is left and taken again, not when the site later names another WACN. Power on again forgets it
+// A system heard naming WACN $BEEFF (blocked as $BEE00 is) gets nothing from the radio: not on this visit, not when the
+// channel is left and taken again (checked anew, before anything is sent). Nothing is kept: when the site names
+// another WACN, the radio registers
 static void test_p25_trunk_wacn_nogo(void)
 {
 	const radio_p25_view_t *v = &sm.view.p25;
@@ -9701,8 +9702,7 @@ static void test_p25_trunk_wacn_nogo(void)
 	      hw.tx_calls == keyed);
 	req(RREQ_PTT, 0);
 	run(1000);
-	// Left and taken again, the site naming another WACN now: still nothing
-	site.wacn = TS_WACN;
+	// Left and taken again: blocked again, nothing sent
 	req(RREQ_ZONE_POS, 0);
 	run(500);
 	req(RREQ_ZONE_POS, 2);
@@ -9713,9 +9713,9 @@ static void test_p25_trunk_wacn_nogo(void)
 	CHECK(sm.view.tx_deny == TXDENY_TRUNK && v->twhy == RADIO_TRUNK_WHY_BLOCKED && hw.tx_calls == keyed);
 	req(RREQ_PTT, 0);
 	req(RREQ_ZONE_POS, 0);
-	// Power on again: forgotten, it registers
-	start();
-	p25_defaults();
+	// The site names another WACN now: it registers, no restart needed
+	site.wacn = TS_WACN;
+	run(500);
 	req(RREQ_ZONE_POS, 2);
 	run(4000);
 	CHECK(site.reg_rx >= 1 && v->treg == P25_REG_READY);
@@ -9788,6 +9788,122 @@ static void test_p25_conv_wacn_nogo(void)
 	req(RREQ_PTT, 0);
 	site.lc_sysid = 0;
 	req(RREQ_ZONE_POS, 0);
+}
+
+// A blocked trunked system blocks only itself: after one with many control channels, a P25 simplex channel still
+// transmits (#1896). A conventional channel naming a blocked system is refused there, also when left and taken again,
+// until another conventional channel names one: only the last is kept. A conventional channel on a blocked system's
+// control channel is refused too: its status broadcasts name the system
+#define NF_SIMPLEX	451300000u
+#define NF_RPT		451400000u
+static void test_p25_block_scope(void)
+{
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	setup_codeplug_p25();
+	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	add(4, "P25 simp", NF_SIMPLEX, RADIO_MODE_P25, false, 2);
+	stored_p25[4] = (p25_conv_cfg_t){ .conv = { TS_NAC, TS_NAC, P25_SQUELCH_SELECTIVE }, .unit_id = 1234567 };
+	add(5, "P25 rpt2", NF_RPT, RADIO_MODE_P25, false, 2);
+	stored_p25[5] = stored_p25[4];
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = P25_CP_WACN_ANY, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 9;
+	for (uint8_t i = 0; i < 9; i++) {
+		stored_trunk.ctl[i] = (p25_ctl_t){ .chan = (uint16_t)(0x1001 + i), .rx_hz = TS_CC1 + i * 12500u };
+		stored_trunk.ctl_site[i] = 7;
+	}
+	stored_trunk.iden_set = 1u << 1;
+	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
+					     .type = P25_IDEN_FDMA };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.cc_in_hz = TS_CC1 + TS_OFFSET;
+	site.voice_hz = TS_VOICE;
+	site.ans_reg = site.ans_aff = site.ans_req = SITE_ANS_ACCEPT;
+	site.wacn = 0xBEEFF;
+	site.on = true;
+	start();
+	p25_defaults();
+
+	req(RREQ_ZONE_POS, 2);
+	run(4000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treg == P25_REG_BLOCKED && site.reg_rx == 0);
+	site.on = false;
+	req(RREQ_ZONE_POS, 3);
+	run(1000);
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_hz == NF_SIMPLEX);
+	req(RREQ_PTT, 0);
+	run(500);
+	// The trunked channel again: checked anew, blocked again, nothing sent
+	site.on = true;
+	req(RREQ_ZONE_POS, 2);
+	run(4000);
+	CHECK(v->treg == P25_REG_BLOCKED && !v->tsys_ok && site.reg_rx == 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_TRUNK && v->twhy == RADIO_TRUNK_WHY_BLOCKED);
+	req(RREQ_PTT, 0);
+	// The simplex channel hears a blocked system's link control: refused there
+	site.on = false;
+	req(RREQ_ZONE_POS, 3);
+	run(300);
+	site.cc_hz = NF_SIMPLEX;
+	site.lc_wacn = 0xBEE7F;
+	site.on = true;
+	run(1000);
+	site.on = false;
+	run(300);
+	int keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed && hw.tx_calls == keyed);
+	req(RREQ_PTT, 0);
+	// Left and taken again, nothing heard since: still refused
+	req(RREQ_ZONE_POS, 0);
+	run(300);
+	req(RREQ_ZONE_POS, 3);
+	run(1000);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed);
+	req(RREQ_PTT, 0);
+	// Another repeater names a blocked system: refused there, and the simplex channel is forgotten
+	req(RREQ_ZONE_POS, 4);
+	run(300);
+	site.cc_hz = NF_RPT;
+	site.on = true;
+	run(1000);
+	site.on = false;
+	run(300);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 3);
+	run(1000);
+	req(RREQ_PTT, 1);
+	run(400);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_hz == NF_SIMPLEX);
+	req(RREQ_PTT, 0);
+	run(500);
+	// A conventional channel on the blocked system's control channel: its status broadcasts name the system
+	req(RREQ_ZONE_POS, 0);
+	add(5, "P25 cc", TS_CC1, RADIO_MODE_P25, false, 2);
+	site.lc_wacn = 0;
+	site.cc_hz = TS_CC1;
+	site.on = true;
+	req(RREQ_ZONE_POS, 4);
+	run(1500);
+	keyed = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AIR_NO_TX && !hw.keyed && hw.tx_calls == keyed);
+	req(RREQ_PTT, 0);
+	site.on = false;
+	req(RREQ_ZONE_POS, 0);
+	run(500);
 }
 
 #endif
@@ -9871,6 +9987,7 @@ static void test_p25(void)
 	test_p25_trunk_tx();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();
+	test_p25_block_scope();
 #endif
 	test_p25_rx();
 	test_p25_stored();

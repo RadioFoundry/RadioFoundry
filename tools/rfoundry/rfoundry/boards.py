@@ -226,7 +226,7 @@ def _load():
         raise RuntimeError("%s is format %r, not %r: regenerate it (tools/boards.py json --for rfoundry)"
                            % (REGISTRY, data.get("format"), FORMAT))
     _warn_if_stale()
-    return {bid: Board(e) for bid, e in data["boards"].items()}
+    return {bid: Board(e) for bid, e in data["boards"].items()}, [tuple(p) for p in data["nand_parts"]]
 
 
 def _warn_if_stale():
@@ -240,7 +240,8 @@ def _warn_if_stale():
     try:
         built = os.path.getmtime(REGISTRY)
         srcs = [p for pat in ("boards/*/board.toml", "boards/*/board.mk", "boards/*/*.ld", "boards/*/pins.h",
-                              "platform/*/platform.toml") for p in glob.glob(os.path.join(root, pat))]
+                              "platform/*/platform.toml", "drivers/flash/spi_nand/spi_nand.c")
+                for p in glob.glob(os.path.join(root, pat))]
         newer = [os.path.relpath(p, root) for p in srcs if os.path.getmtime(p) > built + 1]
     except OSError:
         return
@@ -249,7 +250,20 @@ def _warn_if_stale():
                          "%s\n" % (os.path.relpath(REGISTRY, root), newer[0], os.path.relpath(REGISTRY, root)))
 
 
-BOARDS = _load()
+BOARDS, NAND_PARTS = _load()
+NAND_BLOCK = 64 * 2048		# the parts NAND_PARTS lists: 64 pages of 2 KB to a block
+
+
+def nand_size(jedec, limit):
+    """The size of the SPI NAND a flash stub reads, from the ID its HELLO reports (hex: maker, first device byte, as
+    the stub reads them): a part the driver's table knows (NAND_PARTS) by the table, never past limit (the board
+    record's size, the largest part fitted, which the stub serves); any other part by limit."""
+    try:
+        mfr, dev = bytes.fromhex(jedec)[:2]
+    except ValueError:
+        return limit
+    blocks = next((n for m, d, n in NAND_PARTS if (m, d) == (mfr, dev)), 0)
+    return min(blocks * NAND_BLOCK, limit) if blocks else limit
 
 
 def get(board_id):
