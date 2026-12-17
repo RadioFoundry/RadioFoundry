@@ -843,9 +843,11 @@ class F4Radio(stubtool.Radio):
         out = []
         while count > 0:
             k = min(count, SUM_MAX)
-            # internal flash reads at memory speed; the SPI flash at about 0.5 MB/s
+            # internal flash reads at memory speed; the SPI flash at about 0.5 MB/s; a bit-banged SPI NAND (layout 2)
+            # at about 36 ms a block for READ, and SUMS loads each page twice
+            per = 0.01 if mem == MEM_INTERNAL else 0.1 if self.record[1:2] == b"\x02" else 0.02
             r = self.request(OP_SUMS, addr.to_bytes(4, "big") + k.to_bytes(2, "big") + self.mem_byte(mem),
-                             timeout=1.0 + k * (0.01 if mem == MEM_INTERNAL else 0.02))
+                             timeout=1.0 + k * per)
             if len(r) != 5 * k:
                 raise F4Error("SUMS reply is %d bytes, wanted %d" % (len(r), 5 * k))
             out += [(int.from_bytes(r[i * 5:i * 5 + 4], "big"), r[i * 5 + 4] == 1) for i in range(k)]

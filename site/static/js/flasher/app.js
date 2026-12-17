@@ -2846,8 +2846,9 @@ async function backupAfterInstall(status, { onDone }) {
 		const p = await probe(link);
 		if (!p) throw await noAnswer(link);
 		if (!S.board.debuglink_names.includes(p.board)) throw new Error(t("flash.err.wrong_board", { board: p.board, name: S.board.name }));
+		// only a radio that answers with nothing foreign skips the backup; an unanswered query still offers one
 		const st = await link.storageInfo().catch(() => null);
-		if (st?.region !== "foreign" && !st?.rangeForeign) {
+		if (st && st.region !== "foreign" && !st.rangeForeign) {
 			await onDone();
 			return;
 		}

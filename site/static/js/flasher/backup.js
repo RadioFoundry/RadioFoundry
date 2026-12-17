@@ -90,6 +90,8 @@ export async function readRadio(link, board, radio, { what = {}, progress = () =
 		}
 	}
 	try {
+		// before the other reads: the debug link would read the internal flash for minutes, then fail here anyway
+		if (want.nand && !reader.spiSize) throw new BackupError("the NAND reads only through the loader, and the loader found none");
 		if (want.security && reader.security) {
 			const data = await reader.security();
 			if (data) {
@@ -109,7 +111,6 @@ export async function readRadio(link, board, radio, { what = {}, progress = () =
 			parts.push({ file: "spi-flash.bin", what: "spi-flash", addr: 0, data: r.data, complete: r.complete && want.spi === "full" });
 		}
 		if (want.nand) {
-			if (!reader.spiSize) throw new BackupError("the NAND reads only through the loader, and the loader found none");
 			const r = await reader.read("spi", 0, reader.spiSize, { progress: step("nand"), signal });
 			parts.push({ file: "nand.bin", what: "nand", addr: 0, data: r.data, complete: r.complete });
 		}
