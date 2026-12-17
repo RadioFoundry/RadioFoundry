@@ -421,8 +421,8 @@ register({
 // The STM32F4 loader route (f4stub.js): the radio runs RadioFoundry with stub entry and its codec, the image leaves the codec
 // alone, and nobody asked for a bootloader mode. Everything else, a stock radio first of all, uses the bootloader.
 const f4Board = () => fb().f4stub?.boards[S.board?.id];
-// The loader's SPI NAND read, bytes a second, for the backup's time estimate (backupNow)
-const NAND_RATE = 200e3;
+// The loader's SPI NAND read, bytes a second, for the backup's time estimate (backupNow): 4 MB in 37 s, single SPI, GD32 stub
+const NAND_RATE = 113e3;
 // A chip whose flash size register reads less than the firmware's flash: the loader would refuse the top sectors
 const shortRegister = () => !!(f4Board() && S.now?.kind === "rfoundry" && registerShort(S.now.flashKb, f4Board().owned));
 // The radio reports a codec where an earlier release kept it (board.codec.former): partly in flash this release's
