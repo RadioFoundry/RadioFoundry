@@ -396,15 +396,17 @@ def at32_sectors(flash_kb=1024):
 class Target:
     """A stub target: its image (embedded in this file as <var>_B64), the header that names it, its HELLO name and op
     magic, the protocol versions, the flash map its engine sees, the board record CONFIG takes, and where RadioFoundry
-    runs the image (run, the link address; ram, what the stub may use from there, its stack top included)."""
+    runs the image (run, the link address; ram, what the stub may use from there, its stack top included), and its
+    program unit (unit: PROGRAM's alignment and length in bytes, which is also what the install's commit writes)."""
 
     def __init__(self, key, label, hello, magic, hdr_magic, hdr_min_version, version, config_version, rec_len, run, ram,
-                 sectors, var, watchdog):
+                 sectors, var, watchdog, unit=4):
         self.key, self.label, self.hello, self.magic = key, label, hello, magic
         self.hdr_magic, self.hdr_min_version, self.version, self.config_version = (hdr_magic, hdr_min_version, version,
                                                                                     config_version)
         self.rec_len, self.run, self.ram, self.sectors, self.var, self.watchdog = (rec_len, run, ram, sectors, var,
                                                                                     watchdog)
+        self.unit = unit
 
     @property
     def stub_dir(self):
@@ -1170,13 +1172,15 @@ class F4Radio(stubtool.Radio):
     def write_image(self, board_id, segments, backup_dir=None, progress=None, kept_files=()):
         """Install a build. Order (the stub's interlock enforces it): erase the commit sector (the one holding the
         application base) first, so the bootloader stays in its update mode from here until the end; erase and program
-        every other changed sector; program the commit sector except its first word; verify everything by CRC; program the first word (the commit); verify it. Returns (written, unchanged)."""
+        every other changed sector; program the commit sector except its first program unit; verify everything by CRC;
+        program the first unit, which holds the first word (the commit); verify it. Returns (written, unchanged)."""
         check_kept_files(kept_files)
         self.read_state()                       # first, before any step that can fail: an earlier install that stopped
         self.check_board()
         self.need_board(board_id)
         base = BOARDS[board_id]["boot_end"]
         first = self.commit_sector(board_id)
+        u = self.t.unit                         # the commit: the first program unit, written last
         sec = {i: (a, s) for i, a, s in self.sectors()}
         # Planned once per install: a later run (keep_installing) would read sectors this one left erased or half
         # written, so it keeps the first plan's content and only asks again which sectors still differ
@@ -1229,23 +1233,23 @@ class F4Radio(stubtool.Radio):
             n = steps
             if progress:
                 progress(steps, steps)
-            self.sector_again("sector %d" % first, lambda: self.program(base + 4, new[first][4:]),
-                              lambda: (self.erase(first), self.program(base + 4, new[first][4:])))
+            self.sector_again("sector %d" % first, lambda: self.program(base + u, new[first][u:]),
+                              lambda: (self.erase(first), self.program(base + u, new[first][u:])))
             expect = {i: new[i] for i in order}
-            expect[first] = b"\xff\xff\xff\xff" + new[first][4:]
+            expect[first] = b"\xff" * u + new[first][u:]
             bad = [i for i in order if self.differs(sec[i][0], expect[i])]
             if bad:
                 raise F4Error("verify before the commit: sector(s) %s differ" % bad)
             committing = True
             try:
-                self.program(base, new[first][:4])
+                self.program(base, new[first][:u])
             except stubtool.StatusError:
                 raise
             except stubtool.DumpError as e:
                 # Its reply lost: the word may be in. Written or still erased, the CRC below says which
                 self.resync("the commit word", e)
                 if not self.committed(board_id):
-                    self.program(base, new[first][:4])
+                    self.program(base, new[first][:u])
             if self.differs(base, new[first][:BLOCK]):
                 raise F4Error("the commit word did not verify")
             self.flash_touched = False          # the commit word written and verified: complete again

@@ -99,11 +99,12 @@ export function at32Sectors(flashKb = 1024) {
 }
 
 // The targets (stub/f4stub.py TARGETS): HELLO's name, the ERASE / RESET magic, the header's magic and the first header
-// version that may feed the watchdog, the first protocol with CONFIG, the flash map, the watchdog the stub feeds
+// version that may feed the watchdog, the first protocol with CONFIG, the flash map, the watchdog the stub feeds, the
+// program unit (PROGRAM's alignment and length in bytes, and what the install's commit writes)
 export const TARGETS = {
-	stm32f4: { key: "stm32f4", label: "STM32F4", hello: "F4STUB", magic: F4_MAGIC, hdrMagic: 0x48533446, hdrMinVersion: 3, configVersion: CONFIG_VERSION, sectors: f405Sectors, watchdog: "IWDG" },
-	gd32f30x: { key: "gd32f30x", label: "GD32F30x", hello: "GDSTUB", magic: GD32_MAGIC, hdrMagic: 0x48534447, hdrMinVersion: 1, configVersion: 1, sectors: gd32Sectors, watchdog: "FWDGT" },
-	at32f43x: { key: "at32f43x", label: "AT32F43x", hello: "ATSTUB", magic: AT32_MAGIC, hdrMagic: 0x48535441, hdrMinVersion: 1, configVersion: 1, sectors: at32Sectors, watchdog: "WDT" },
+	stm32f4: { key: "stm32f4", label: "STM32F4", hello: "F4STUB", magic: F4_MAGIC, hdrMagic: 0x48533446, hdrMinVersion: 3, configVersion: CONFIG_VERSION, sectors: f405Sectors, watchdog: "IWDG", unit: 4 },
+	gd32f30x: { key: "gd32f30x", label: "GD32F30x", hello: "GDSTUB", magic: GD32_MAGIC, hdrMagic: 0x48534447, hdrMinVersion: 1, configVersion: 1, sectors: gd32Sectors, watchdog: "FWDGT", unit: 4 },
+	at32f43x: { key: "at32f43x", label: "AT32F43x", hello: "ATSTUB", magic: AT32_MAGIC, hdrMagic: 0x48535441, hdrMinVersion: 1, configVersion: 1, sectors: at32Sectors, watchdog: "WDT", unit: 4 },
 };
 
 // Whether the chip's flash size register (the loader's HELLO, the debug link's INFO_CHIP: the same register) reads less
@@ -550,7 +551,7 @@ export class F4Stub extends Stub {
 		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
 		this.needConfigured();
-		const first = this.commitSector(), base = this.appBase;
+		const first = this.commitSector(), base = this.appBase, u = this.t.unit;
 		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,
 		// so it keeps the first plan's content (and its copies already made) and only asks again which sectors differ
 		let p;
@@ -597,14 +598,14 @@ export class F4Stub extends Stub {
 			await this.program(by.get(i).addr, by.get(i).data);
 		}
 		progress(order.length, order.length, first);
-		await this.program(base + 4, s3.data.subarray(4));
+		await this.program(base + u, s3.data.subarray(u));
 		const bad = [];
 		for (const i of order) {
-			const want = i === first ? concat(new Uint8Array([0xFF, 0xFF, 0xFF, 0xFF]), s3.data.subarray(4)) : by.get(i).data;
+			const want = i === first ? concat(new Uint8Array(u).fill(0xFF), s3.data.subarray(u)) : by.get(i).data;
 			if ((await this.diff(want, by.get(i).addr)).length) bad.push(i);
 		}
 		if (bad.length) throw new StubError(`verify before the commit: sector(s) ${bad.join(", ")} differ. Nothing is committed: the radio starts in its bootloader until an install finishes`);
-		await this.program(base, s3.data.subarray(0, 4));
+		await this.program(base, s3.data.subarray(0, u));	// the first unit, which holds the first word
 		if ((await this.diff(s3.data.subarray(0, BLOCK), base)).length) throw new StubError("the commit word did not verify");
 		this.touched = false;	// the commit word written and verified: complete again
 		this.planned = null;	// the next install plans afresh
