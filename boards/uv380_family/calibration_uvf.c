@@ -32,14 +32,20 @@ static const row_t ROW_DMR_I = { { 0x139, 0x130 } };
 static const row_t ROW_DMR_Q = { { 0x149, 0x140 } };
 static const row_t ROW_FM_I = { { 0x179, 0x170 } };
 static const row_t ROW_FM_Q = { { 0x189, 0x180 } };
+// Every byte a band reads from the table: its eight rows and its reference tune byte
+static const row_t *const BAND_ROWS[] = {
+	&ROW_HIGH, &ROW_LOW, &ROW_MID, &ROW_VLOW, &ROW_DMR_I, &ROW_DMR_Q, &ROW_FM_I, &ROW_FM_Q,
+};
 static const uint16_t REF_TUNE[BAND_COUNT] = { 0x00C, 0x009 };
 static const uint8_t POINTS[BAND_COUNT] = { 5, 9 };
 
-// Interpolation grids (12.3), in 10 Hz units
-static const uint32_t POWER_FIRST[BAND_COUNT] = { 13500000u, 40000000u };
-static const uint32_t POWER_STEP[BAND_COUNT] = { 1000000u, 1000000u };
-static const uint32_t GAIN_FIRST[BAND_COUNT] = { 13600000u, 40000000u };
-static const uint32_t GAIN_STEP[BAND_COUNT] = { 950000u, 1000000u };
+// Calibration points (12.3): the first and last entry of the band's frequency list (BCD, the upper two bytes of the
+// entry, 100 kHz units) split by halving, as the single band radios do it (radio/cal_curve.h). When they are not BCD or out of range,
+// the band's standard ends
+static const uint16_t LIST_FIRST[BAND_COUNT] = { 0x102, 0x1B2 };
+static const uint16_t LIST_LAST[BAND_COUNT] = { 0x122, 0x1F2 };
+static const uint16_t END_MIN[BAND_COUNT] = { 1300, 3900 }, END_MAX[BAND_COUNT] = { 1800, 4900 };
+static const uint16_t END_LO[BAND_COUNT] = { 1360, 4000 }, END_HI[BAND_COUNT] = { 1740, 4800 };
 
 // Working-copy conversion of the factory power rows (12.1), the radio's factors per mille (uvf_variant.cal_k):
 // very low = low x k0, low x= k1, mid x= k2, high x= k3
@@ -60,6 +66,11 @@ static cal_source_t source;	// for the debugger
 static char why_working[12], why_factory[12];
 static char *why;	// the one being filled
 static uint8_t marker_seen[8];
+typedef struct {
+	uint32_t f[9];	// 100 kHz units
+	bool from_table;
+} points_t;
+static points_t points[BAND_COUNT];
 
 static void reject(int band, char check, uint8_t point)
 {
@@ -143,10 +154,33 @@ static void derive_working(void)
 	memcpy(&table[CAL_MARKER_OFFSET], MARKER, sizeof(MARKER));
 }
 
+// Only the even points of a row are measured: each odd one is the mean of its neighbors, rounded down, whatever the
+// table holds there (the old DM-1701's DMR Q row has other values in them). The VHF rows' 5 points are all real
+static void fill_odd_points(void)
+{
+	for (unsigned r = 0; r < sizeof(BAND_ROWS) / sizeof(BAND_ROWS[0]); r++) {
+		cal_fill_odd_points(&table[BAND_ROWS[r]->at[BAND_UHF]], POINTS[BAND_UHF]);
+	}
+}
+
+static void load_points(int band)
+{
+	uint32_t lo, hi;
+	points_t *p = &points[band];
+	p->from_table = cal_band_ends(&table[LIST_FIRST[band]], &table[LIST_LAST[band]], END_MIN[band], END_MAX[band], &lo, &hi);
+	if (!p->from_table) {
+		lo = END_LO[band];
+		hi = END_HI[band];
+	}
+	cal_halving_points(p->f, POINTS[band], lo, hi);
+}
+
 static bool check_bands(void)
 {
 	bool any = false;
+	fill_odd_points();
 	for (int band = 0; band < BAND_COUNT; band++) {
+		load_points(band);
 		band_ok[band] = band_sane(band);
 		if (band_ok[band] && why != NULL) {
 			char *w = &why[2 + band * 3];
@@ -195,10 +229,6 @@ static bool load_factory(void)
 	return check_bands();
 }
 
-// Every byte a band reads from the table: its eight rows and its reference tune byte
-static const row_t *const BAND_ROWS[] = {
-	&ROW_HIGH, &ROW_LOW, &ROW_MID, &ROW_VLOW, &ROW_DMR_I, &ROW_DMR_Q, &ROW_FM_I, &ROW_FM_Q,
-};
 #define BAND_BYTES	(sizeof(BAND_ROWS) / sizeof(BAND_ROWS[0]) * 9u + 1u)
 
 static void band_save(int band, uint8_t *out)
@@ -231,12 +261,15 @@ bool uvf_cal_load(void)
 	// 508/510): keep the good band, take the other from the factory table rather than refusing it
 	int keep = working ? (band_ok[BAND_VHF] ? BAND_VHF : BAND_UHF) : -1;
 	uint8_t saved[BAND_BYTES];
+	points_t kept;
 	if (keep >= 0) {
 		band_save(keep, saved);
+		kept = points[keep];
 	}
 	bool factory = load_factory();
 	if (keep >= 0) {
 		band_restore(keep, saved);
+		points[keep] = kept;
 		band_ok[keep] = true;
 		source = factory && band_ok[!keep] ? CAL_MIXED : CAL_WORKING;
 	} else if (factory) {
@@ -247,16 +280,17 @@ bool uvf_cal_load(void)
 	return source != CAL_NONE;
 }
 
-// Linear over an even grid of points (12.3, radio/cal_curve.h): clamped below the first point, extended past the
-// last, truncated. Kept out of line: power_at and gain_at would each carry a copy
+// Linear over the band's points (12.3, radio/cal_curve.h): clamped below the first and above the last, truncated.
+// f in 100 kHz units, truncated. Kept out of line: power_at and gain_at would each carry a copy
 __attribute__((noinline))
-static int32_t interpolate(const uint8_t *p, uint8_t n, uint32_t first, uint32_t step, uint32_t f10, int32_t mul)
+static int32_t interpolate(const uint8_t *p, int band, uint32_t f10, int32_t mul)
 {
 	int32_t v[CAL_CURVE_MAX_POINTS];
+	uint8_t n = POINTS[band];
 	for (uint8_t i = 0; i < n; i++) {
 		v[i] = p[i] * mul;
 	}
-	return cal_curve_grid_at(first, step, v, n, f10, CAL_CURVE_EXTEND);
+	return cal_curve_at(points[band].f, v, n, f10 / 10000u, 0);
 }
 
 static int32_t clamp(int32_t v, int32_t hi)
@@ -266,13 +300,13 @@ static int32_t clamp(int32_t v, int32_t hi)
 
 static uint16_t power_at(const row_t *r, int band, uint32_t f10)
 {
-	int32_t v = interpolate(row(r, band), POINTS[band], POWER_FIRST[band], POWER_STEP[band], f10, 16);
+	int32_t v = interpolate(row(r, band), band, f10, 16);
 	return (uint16_t)clamp(v, 4095);
 }
 
 static uint8_t gain_at(const row_t *r, int band, uint32_t f10)
 {
-	int32_t v = interpolate(row(r, band), POINTS[band], GAIN_FIRST[band], GAIN_STEP[band], f10, 1);
+	int32_t v = interpolate(row(r, band), band, f10, 1);
 	return (uint8_t)clamp(v, 255);
 }
 
@@ -336,6 +370,17 @@ int8_t uvf_ref_trimmed(int8_t ref_offset, int32_t ppb)
 const char *uvf_cal_source(void)
 {
 	return source == CAL_WORKING ? "working" : source == CAL_FACTORY ? "factory" : source == CAL_MIXED ? "mixed" : "none";
+}
+
+// True when a usable band has no readable band ends in its frequency list, so its points are the standard ones
+bool uvf_cal_grid_fallback(void)
+{
+	for (int band = 0; band < BAND_COUNT; band++) {
+		if (band_ok[band] && !points[band].from_table) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // "w:mark f:UO3" plus the working copy's marker bytes, for the diagnostics page
