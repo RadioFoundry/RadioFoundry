@@ -15,8 +15,8 @@
 // the page checks the echo in the next HELLO first.
 //
 // An install erases the sector at the application base first: from then until its first word is written at the very
-// end, the bootloader stays in its update mode at power-on, so an update cut short leaves a radio the bootloader route
-// finishes.
+// end, the bootloader doesn't start the application, so an update cut short leaves a radio the bootloader route
+// finishes (on some radios only with the update mode keys held: the radio's Installing section).
 
 import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./bytes.js";
 import { FrameError, OK, Stub, StubError, refusal, unpack } from "./stub.js";
@@ -139,6 +139,7 @@ export class F4Stub extends Stub {
 		this.reopen = reopen;
 		this.board = board;
 		this.nandParts = nandParts;
+		this.anyTarget = !board && !target;	// nobody named the chip: the loader that answers does (hello)
 		this.t = TARGETS[board?.target || target || "stm32f4"];
 		if (!this.t) throw new StubError(`no loader for the ${board?.target || target} chips on this page`);
 		this.appBase = board?.app_base ?? APP_BASE;
@@ -174,8 +175,9 @@ export class F4Stub extends Stub {
 	async hello({ retries = 0 } = {}) {
 		const r = await this.request(OP.HELLO, new Uint8Array(0), { retries, timeout: 500 });
 		const name = String.fromCharCode(...r.subarray(0, 6));
+		const other = Object.values(TARGETS).find((x) => x.hello === name);
+		if (this.anyTarget && other) this.t = other;
 		if (name !== this.t.hello || r.length < 17) {
-			const other = Object.values(TARGETS).find((x) => x.hello === name);
 			throw new StubError(other ? `the ${other.label} loader answers; this radio takes the ${this.t.label} one` : `unexpected hello: not the ${this.t.label} stub`);
 		}
 		const i = {
@@ -194,6 +196,7 @@ export class F4Stub extends Stub {
 			throw new StubError(`the stub reports the application at ${hex8(i.appBase)}, this page knows ${hex8(APP_BASE)}`);
 		}
 		this.info = i;
+		if (!this.board && i.appBase) this.appBase = i.appBase;	// where its record puts the application (committed)
 		// a stub left configured by an earlier run keeps its record: the echo alone tells whether it is this radio's
 		this.configured = i.version >= this.t.configVersion ? this.echoes() : this.configured;
 		return i;
@@ -336,6 +339,14 @@ export class F4Stub extends Stub {
 	async reconnect() {
 		await sleep(300);
 		await this.afterJump();
+		this.checkServes();
+	}
+
+	// The loader that answered (its last HELLO) is configured for this radio, or for none yet
+	checkServes() {
+		const i = this.info;
+		if (this.board && i.version >= this.t.configVersion && i.boardId && i.boardId !== this.board.stub_id)
+			throw refusal(`the loader left running on this port serves another radio, not the ${this.board.name}: wrong port? Nothing was sent`);
 	}
 
 	// The application's first word is in: an install that stopped part way leaves it erased (the commit sector first)
@@ -350,9 +361,8 @@ export class F4Stub extends Stub {
 	// it serves this radio. Whether its flash is complete is read from the radio (writeImage, committed), not assumed
 	async takeLeftRunning() {
 		await this.drain(200);
-		const i = await this.hello({ retries: 1 });
-		if (this.board && i.version >= CONFIG_VERSION && i.boardId && i.boardId !== this.board.stub_id)
-			throw refusal(`the loader left running on this port serves another radio, not the ${this.board.name}: wrong port? Nothing was sent`);
+		await this.hello({ retries: 1 });
+		this.checkServes();
 		this.log("RadioFoundry doesn't answer, but the loader an earlier visit left running does: carrying on with it");
 		return this.attached();
 	}
@@ -466,7 +476,7 @@ export class F4Stub extends Stub {
 		}
 	}
 
-	// System reset: the bootloader runs, then the application (or stays in its update mode if none is committed)
+	// System reset: the bootloader runs, then the application (unless none is committed)
 	resetChip() {
 		return this.request(OP.RESET, be32(this.t.magic), { retries: 0 });
 	}
@@ -541,7 +551,7 @@ export class F4Stub extends Stub {
 	}
 
 	// Install a build, in the order the stub's interlock enforces: erase the sector at the application base (the
-	// bootloader stays in its update mode from here to the end), erase and program every other changed sector, program
+	// bootloader doesn't start the application from here to the end), erase and program every other changed sector, program
 	// that sector but its first word, verify all by CRC, program the first word (the commit), verify it. onKept(sector) runs before anything is erased, for each
 	// sector to be rewritten that holds bytes that are not the firmware's (keep a copy). progress(done, total, what).
 	// keptFrom: Map(sector index => the copy saved before an earlier install erased it), for a radio whose install

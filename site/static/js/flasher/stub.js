@@ -388,23 +388,31 @@ export class Stub {
 	// After an install stopped mid-write: the loader still runs from RAM. Let it finish what it was doing, drop what came
 	// late and get a HELLO back, for up to RECONNECT_MS with growing pauses (stubtool.py reconnect). A port that closed
 	// (a USB serial adapter enumerated again), or that takes no more writes after a stalled one (link.js fault), is
-	// opened again through `reopen`
+	// opened again through `reopen`, which may give another cable of the same kind: one where this radio's loader doesn't
+	// answer is closed, and the next try opens again
 	async reconnect() {
 		await sleep(300);
 		const end = Date.now() + this.reconnectMs;
 		let pause = 300;
 		for (;;) {
+			let opened = false;
 			try {
 				if ((this.s.lost || this.s.closed || this.s.fault) && this.reopen) {
 					try { await this.s.close?.(); } catch (e) { /* gone */ }
 					this.s = await this.reopen();
+					opened = true;
 					this.log("the loader's port is open again");
 				}
 				await this.drain(300);
 				await this.hello({ retries: 1 });
+				if (this.configured && this.v6 && this.v6.board !== this.configured.id) throw new StubError("the loader on this port serves another radio");
 				return;
 			} catch (e) {
-				if (Date.now() + pause > end) throw e;
+				if (opened) this.s.lost = true;	// not this radio's: closed, and the next port opened, on the next try
+				if (Date.now() + pause > end) {
+					if (opened) try { await this.s.close?.(); } catch (err) { /* gone */ }
+					throw e;
+				}
 				await sleep(pause);
 				pause = Math.min(pause * 2, 2000);
 			}

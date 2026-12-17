@@ -373,6 +373,8 @@ test("update page: a silent radio is looked for as a loader left running, with t
 	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
 	assert.match(conn, /found = left \? leftRadio\(left\)/);
 	assert.match(conn, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
+	assert.match(conn, /if \(left && !backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
+		"a radio this page installs on through its update mode: never restarted without firmware");
 	assert.match(conn, /S\.now = await leftLoaderNow\(left\);\s*await codecFromRadio\(left, S\.now\.probe, status\);/, "the codec read through the loader, as on the install task");
 	const upd = src.slice(src.indexOf("function updateView()"), src.indexOf("function radioView()"));
 	assert.match(upd, /S\.now\.left \? leftNotice\(status,/, "the same notice as the install task");
@@ -390,7 +392,8 @@ test("install page: a silent RadioFoundry step looks for a loader left running a
 	assert.match(src, /async function leftLoaderNow\(stub\) \{\s*const codec = \(await describedCodec\(stub,/);
 	assert.match(src, /const loaderOffer = \(\) => \(!f4Board\(\) \? null : S\.now\?\.kind === "rfoundry" && !S\.now\.left/, "a loader left running is no hand-over for a backup");
 	const go = src.slice(src.indexOf('const go = button(t("flash.f4.go")'), src.indexOf("await install();", src.indexOf('const go = button(t("flash.f4.go")')));
-	assert.match(go, /if \(S\.now\.left\) await stub\.takeLeftRunning\(\);\s*else await stub\.enterFromRFoundry/, "no hand-over to a loader already running");
+	assert.match(go, /if \(S\.now\.left\) \{\s*await stub\.takeLeftRunning\(\);[\s\S]{0,300}?\} else await stub\.enterFromRFoundry/, "no hand-over to a loader already running");
+	assert.match(go, /stub\.touched = !S\.now\.left\.committed;/, "a stopped install is known before the first request of this one can fail");
 	const detail = src.slice(src.indexOf("function leftNotice("), src.indexOf("const grantedRFoundryPorts"));
 	assert.match(detail, /!L\.committed \? null : button\(t\("flash\.c7\.connect\.restart"\)/, "Restart Radio only with the firmware complete");
 	assert.match(detail, /await stub\.restartFirmware\(\)/, "the one way out of the loader");
@@ -474,6 +477,7 @@ test("install page: Try Again reconnects like the hand-over, and a radio that ma
 	assert.match(src.slice(at, at + 1600), /if \(e\.codecGuard && !noFirmware\)/, "the codec guard's restart only with firmware in place");
 	assert.match(src.slice(at, at + 1600), /if \(e\.keptNeeded\)[\s\S]*filePicker\(t\("flash\.f4\.kept_pick_button"\)[\s\S]*keptFrom\.set\(index, f\.data\)/, "the saved copy is picked, not guessed");
 	const panelSrc = src.slice(src.indexOf("function stubPanel("), src.indexOf("const repick = () =>"));
+	assert.match(panelSrc, /if \(!restarted && stub\.mayBeIncomplete\(\)\) return keepOn\(\);/, "a refused restart keeps the radio on");
 	assert.doesNotMatch(panelSrc, /stub\.resetChip\(\)/, "every restart from the install panel goes through restartFirmware");
 	const readers = readFileSync(new URL("../static/js/flasher/readers.js", import.meta.url), "utf8");
 	assert.doesNotMatch(readers, /\.resetChip\(\)/, "the backup reader leaves the loader through restartFirmware too");
@@ -989,6 +993,28 @@ for (const st of SHORT) {
 			assert.ok(equal(flash.subarray(o, o + img.length), img));
 			assert.deepEqual(await s.writeImage(b.owned, [[b.app_base, img]]), { written: 0, same: r.written }, "the same image again writes nothing");
 			await assert.rejects(s.erase(0), /protected region/);
+		}
+	});
+
+	test(`${label}: a loader left running is taken without a board, its application base from its record`, async () => {
+		for (const gb of tBoards) {
+			const b = fb.f4stub.boards[gb];
+			const flash = randomBytes(rng(3), 0x100000);
+			const sim = new ShortSim(flash, st);
+			sim.rec = Uint8Array.from(b.record.match(/../g), (x) => parseInt(x, 16));
+			const o = b.app_base - 0x08000000;
+			flash.set([0, 0, 1, 0x20], o);
+			const s = await F4Stub.leftRunning(sim, { log: quiet, board: null });
+			assert.ok(s, `${gb}: the loader answers`);
+			assert.equal(s.info.boardId, b.stub_id);
+			assert.equal(await s.committed(), true);
+			flash.fill(0xFF, o, o + 4);
+			assert.equal(await s.committed(), false, "the commit word at this radio's application base");
+			await assert.rejects(s.restartFirmware(), (e) => e.refusal);
+			// another radio of the same chip: refused, nothing sent
+			await assert.rejects(F4Stub.leftRunning(sim, { log: quiet, board: { ...b, stub_id: b.stub_id + 100 } }), (e) => e.refusal);
+			const other = new F4Stub(sim, { log: quiet, board: { ...b, stub_id: b.stub_id + 100 } });
+			await assert.rejects(other.reconnect(), (e) => e.refusal);
 		}
 	});
 

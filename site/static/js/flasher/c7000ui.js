@@ -17,7 +17,7 @@
 
 import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner } from "./dom.js";
 import { hex, sha256, sleep } from "./bytes.js";
-import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts, CABLES } from "./link.js";
+import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
 import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
 import * as c7 from "./c7000.js";
 import { nandSize } from "./nandparts.js";
@@ -332,14 +332,15 @@ export function cableBanner(a = S().adapter) {
 // replaceChildren() would print a null part as "null"
 const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
 
-// The cable's port again after its device went away mid-install (Stub.reconnect): the granted port with the same USB
-// IDs, no chooser. Throws until it is back
+// The cable's port again after its device went away mid-install (Stub.reconnect), no chooser: each try takes the next
+// granted port it can be, and Stub.reconnect keeps the one where this radio's loader answers. Throws until it is back
 async function reopenCable(c) {
 	if (S().fakeC7) return (c.stream = S().fakeC7.stream);
-	const i = c.portInfo || {};
-	const port = (await grantedPorts(CABLES)).find((p) => p.getInfo().usbVendorId === i.usbVendorId && p.getInfo().usbProductId === i.usbProductId);
-	if (!port) throw new Error("the cable's port is not back yet");
-	c.stream = await SerialStream.open(port);
+	c.cablePort ??= c.stream?.port;		// the radio's own, not another one a try opened
+	const ports = await returnedPorts(CABLES, { port: c.cablePort, info: c.portInfo || {} });
+	if (!ports.length) throw new Error("the cable's port is not back yet");
+	c.reopens = (c.reopens ?? -1) + 1;
+	c.stream = await SerialStream.open(ports[c.reopens % ports.length]);
 	return c.stream;
 }
 

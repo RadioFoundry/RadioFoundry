@@ -403,6 +403,9 @@ is in. Continue takes the stub over again and installs the plain build. The upda
 before it knows the radio: it takes a stub serving any radio, the board id in the stub's record names the radio, and a
 stub with no record is refused with the way on (the install task, where the radio is picked first). The radio's build
 is unknown then, so the update goes through the build step.
+On a radio the page installs on through the radio's update mode only (the GD32F30x and AT32F43x radios), the update
+task doesn't install through the loader: complete firmware is restarted, and an install that stopped part way gets the
+steps into update mode.
 
 **Saved sectors on a new command.** A copy saved in step 3 is named for the board, the chip's unique ID (12 bytes at
 0x1FFF7A10) and the sector, and never overwritten. Before the first erase the host writes an install marker beside the copy

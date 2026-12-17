@@ -247,7 +247,7 @@ test("the page: a move takes a copy only when this browser keeps it, through the
 	assert.doesNotMatch(src, /writeImage\([^)]*stubSegments/);
 	// a failure past the first erase keeps the loader running (no reset): the radio stays on and Try Again carries on
 	// (touched, or the commit word reads erased: decided from the radio, not this visit)
-	assert.match(src, /if \(noFirmware\) \{(?:(?!resetChip)[\s\S])*?flash\.stub\.no_firmware(?:(?!resetChip)[\s\S])*?return;\s*\}/);
+	assert.match(src, /const keepOn = \(\) => \{(?:(?!resetChip|restartFirmware)[\s\S])*?flash\.stub\.no_firmware(?:(?!resetChip|restartFirmware)[\s\S])*?\};\s*if \(noFirmware\) return keepOn\(\);/);
 	// one before it, on a radio whose firmware is committed, restarts the radio, which runs its firmware as before
 	assert.match(src, /keepWriting\(stub, \(\) => stub\.writeImage\(/);
 	// only a move writes the vector table's sector last

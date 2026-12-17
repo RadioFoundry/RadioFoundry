@@ -25,7 +25,7 @@ import { pickProblem, errorProblem, vendorContext, supportedFiles, foldSupported
 import { confirmNoCodec } from "./nocodec.js";
 import { acceptVariant } from "./variantdialogs.js";
 import { makePlan, KEEP, MERGE } from "./plan.js";
-import { radioPicture, holdKeys, hasNoScreen } from "./radiotop.js";
+import { radioPicture, holdKeys, keyList, hasNoScreen } from "./radiotop.js";
 import { validRef, refShort, defaultRef, firmwareName, betaLink } from "./version.js";
 import { verify, segments, forDevBuild } from "./manifest.js";
 import { Dfu, DfuError, NormalModeError, WebUsbTransport, checkKey, usbSupported } from "./dfu.js";
@@ -410,6 +410,7 @@ const available = (r, task) => (!S.sim?.radio || r.id === S.sim.radio) && backen
 // loader (f4stub.js), and backs up over the debug link without it (backup.js). Stock firmware isn't backed up here.
 register({
 	id: "anyroad-dfu",
+	loaderInstall: true,	// installs through a Cortex-M loader left running (stubPanel)
 	available: (r, fbd, task) => (task === "backup" ? r.backup.rfoundry === "full" : !!fbd.boards[r.flash.board]?.key_sha256),
 	// an update writes over the cable when it can, through the bootloader otherwise (its codec decided from the radio)
 	steps: (task, { recovering }) => (task === "update" ? STEPS.update : task !== "install" ? null : recovering ? RECOVER_INSTALL
@@ -1012,6 +1013,12 @@ async function connectForUpdate(status) {
 		found = left ? leftRadio(left) : cardForName(S.data.radios, S.data.fb, p.board);
 		if (!found && left) throw new Error(t("flash.f4.left_unknown"));
 		if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
+		if (left && !backendOf(found.card).loaderInstall) {
+			// this page installs on this radio through its update mode only: out of the loader when the firmware is complete
+			if (!(await left.committed())) throw new Error(t("flash.f4.left_update_mode", { radio: found.card.name, keys: keyList(holdKeys(found.card)) }));
+			await left.restartFirmware();
+			throw new Error(t("flash.f4.left_restarted"));
+		}
 	} catch (e) {
 		// the port isn't S.link's or the cable session's yet, so dropSerial and dropC7 can't close it: the next Connect
 		// would find it open
@@ -2764,7 +2771,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			// The radio may have no complete firmware: the loader still runs and holds its power, so it is not
 			// restarted. The radio stays on, and Try Again carries on through the same loader; the bootloader route
 			// stays below for a radio that was switched off anyway
-			if (noFirmware) {
+			const keepOn = () => {
 				const again = button(t("flash.f4.again"), async () => {
 					again.disabled = true;
 					try {
@@ -2787,8 +2794,8 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 					h("p", {}, t("flash.f4.after_fail")), helpLink()).childNodes);
 				S.forward(again);
 				openFallback();
-				return;
-			}
+			};
+			if (noFirmware) return keepOn();
 			// nothing was erased: the radio restarts from the loader and runs its firmware as before. Only a loader that
 			// doesn't answer is tried again
 			let restarted = false;
@@ -2796,6 +2803,8 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				await stub.restartFirmware();
 				restarted = true;
 			} catch (err) { /* gone: try again below */ }
+			// refused: the commit word reads erased, which no step before had read
+			if (!restarted && stub.mayBeIncomplete()) return keepOn();
 			if (restarted) {
 				try { await stub.s.close?.(); } catch (err) { /* gone */ }
 				status.replaceChildren(...h("div", {}, errorNotice(t("flash.f4.failed", { error: errorText(e) })),
@@ -2839,6 +2848,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				practiceStop();
 				stub.s = await SerialStream.request();
 				await stub.helloWithin(2000, t("flash.c7.write.lost"));
+				stub.checkServes();
 				stub.attached();
 				status.replaceChildren();
 				await install();
@@ -2871,8 +2881,12 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			S.link = null;		// the port belongs to the loader from here
 			try {
 				// a loader left running, found on the step before (leftLoader): taken over again, nothing handed over
-				if (S.now.left) await stub.takeLeftRunning();
-				else await stub.enterFromRFoundry(f4Image(json, stub.t.key), (d, n) => prog.set(d, n, t("flash.f4.sending")), { entry: f4StubEntry(json, stub.t.key).run });
+				if (S.now.left) {
+					await stub.takeLeftRunning();
+					// as the step before read it, until writeImage reads it again: a failure in between must not send the
+					// user to the power switch of a radio with no firmware
+					stub.touched = !S.now.left.committed;
+				} else await stub.enterFromRFoundry(f4Image(json, stub.t.key), (d, n) => prog.set(d, n, t("flash.f4.sending")), { entry: f4StubEntry(json, stub.t.key).run });
 			} catch (e) {
 				// RadioFoundry silent: a loader an earlier visit left running (an install that stopped part way) carries on
 				if (stub.jumped || S.now.left) throw e;

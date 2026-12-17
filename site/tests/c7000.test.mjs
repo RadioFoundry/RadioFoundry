@@ -1375,6 +1375,23 @@ test("reconnect after a stop: waits as long as the CLI with growing pauses, and 
 	assert.ok(Date.now() - t1 >= 900, "tried until the budget ran out");
 });
 
+test("reconnect with two cables of one kind: keeps the port where this radio's loader answers, closes the others", async () => {
+	const port = (board) => ({ board, closed: 0, buf: new Uint8Array(0), clear() {}, async close() { this.closed++; } });
+	const gone = Object.assign(port(1), { lost: true }), silent = port(null), other = port(2), back = port(1);
+	const ports = [silent, other, back];
+	const s = new Stub(gone, { log: quiet, reopen: async () => ports.shift() });
+	s.drain = async () => true;
+	s.configured = { id: 1 };
+	s.hello = async () => {
+		if (s.s.board === null || s.s.lost) throw new StubError("no answer");
+		s.v6 = { board: s.s.board };
+	};
+	s.reconnectMs = 6000;
+	await s.reconnect();
+	assert.equal(s.s, back);
+	assert.deepEqual([silent.closed, other.closed, back.closed], [1, 1, 0]);
+});
+
 test("committed on a board the boot ROM starts: two plain SPI reads (the first page, 8 bytes of the flag), no sector dump", async () => {
 	const s = new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet });
 	s.romEntry = 0x1000C000;
