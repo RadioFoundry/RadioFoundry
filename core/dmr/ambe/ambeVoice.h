@@ -97,6 +97,9 @@ void ambeVoiceSetMicGate(ambe_voice_mic_gate_t gate);
 // Decoded voice's gain on the speaker, Q8 (radio/voice_gain.h: the board's hal_radio_t.spk_voice_db), through a peak
 // limiter before beeps are mixed in. MICLIMIT_UNITY (the default): as decoded. Any task; from the next block
 void ambeVoiceSetSpkGainQ8(uint16_t q8);
+// Nothing on the speaker, beeps included, and its route kept off (a radio inhibit, p25-trunking.md 5.1). Any task;
+// from the next block
+void ambeVoiceSetSpkMute(bool on);
 ambe_voice_mic_gate_t ambeVoiceMicGate(void);	// the gate set, for the host tests
 // Microphone gain for DMR transmissions, Q8 (256 = as the board delivers it): the samples go through a peak limiter
 // (core/dsp/miclimit.h) before the vocoder, so a gain that lifts a quiet mic doesn't clip a loud one. Any task;

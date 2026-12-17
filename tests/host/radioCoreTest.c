@@ -9840,6 +9840,35 @@ static void test_p25_trunk_inhibit(void)
 	radio_p25_trunk_view(&tv);
 	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && !tv.v.inhibited);
 
+	// A rewrite in the same poll as an inhibit the follower took, before the view has it: the rewrite wins
+	radio_p25_set_inhibited(true);
+	CHECK(radio_p25_inhibited() && !sm.view.remote_inhibit);
+	cp_rewrites++;
+	radio_sm_poll(&sm, now);
+	CHECK(!radio_p25_inhibited() && !sm.view.remote_inhibit && !inhibit_saved());
+	run(1500);
+	radio_p25_trunk_view(&tv);
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved() && !tv.v.inhibited);
+
+	// A scan running ends where it is when the radio is inhibited; none starts until cleared
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(200);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	radio_p25_set_inhibited(true);
+	run(200);
+	CHECK(sm.view.remote_inhibit && sm.view.scan == SCAN_OFF);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(200);
+	CHECK(sm.view.scan == SCAN_OFF);
+	CHECK(debuglink_radio_feature_op(DL_OP_REMOTE_UNINHIBIT, NULL, 0) == DL_ST_OK);
+	run(200);
+	CHECK(!sm.view.remote_inhibit && !inhibit_saved());
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(200);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(200);
+
 	site.on = false;
 	req(RREQ_ZONE_POS, 0);
 }

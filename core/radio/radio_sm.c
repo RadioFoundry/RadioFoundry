@@ -1709,9 +1709,27 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 	return !tx_held(sm) && key_now(hz, bw, power, tone);
 }
 
-// A radio inhibit (p25-trunking.md 5.1), saved as it changes: set or cleared by the system's command, or cleared here
+// A radio inhibit's silence on the vocoders' speaker stream: decoded voice there never passes outputs()
+static void remote_inhibit_mute(bool on)
+{
+#if CONFIG_DMR
+	ambeVoiceSetSpkMute(on);
+#endif
+#if CONFIG_IMBE
+	imbeVoiceSetSpkMute(on);
+#endif
+	(void)on;
+}
+
+static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms);
+
+// A radio inhibit (p25-trunking.md 5.1), saved as it changes: set or cleared by the system's command, or cleared here.
+// Set, a scan or dual watch ends where it is (none starts while inhibited: scan_start, dual_start)
 static void remote_inhibit_keep(radio_sm_t *sm, bool on, uint32_t now_ms)
 {
+	if (on) {
+		scan_stop(sm, false, now_ms);
+	}
 	settings_t *st = settings_begin();
 	if (on) {
 		st->p25_inhibit |= SETTINGS_P25_INHIBITED;
@@ -1720,6 +1738,7 @@ static void remote_inhibit_keep(radio_sm_t *sm, bool on, uint32_t now_ms)
 	}
 	settings_end(now_ms);
 	sm->view.remote_inhibit = on;
+	remote_inhibit_mute(on);
 	changed(sm);
 }
 
@@ -1727,13 +1746,12 @@ static void remote_inhibit_keep(radio_sm_t *sm, bool on, uint32_t now_ms)
 // follower is told, so it neither keeps the state nor answers for it
 static void remote_inhibit_clear(radio_sm_t *sm, uint32_t now_ms)
 {
-	if (!sm->view.remote_inhibit) {
-		return;
-	}
 #if CONFIG_P25_TRUNK
-	radio_p25_set_inhibited(false);
+	radio_p25_set_inhibited(false);	// also an inhibit the follower took since the last poll, not yet in the view
 #endif
-	remote_inhibit_keep(sm, false, now_ms);
+	if (sm->view.remote_inhibit) {
+		remote_inhibit_keep(sm, false, now_ms);
+	}
 }
 
 static uint8_t tx_check(const radio_sm_t *sm)
@@ -5448,6 +5466,9 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+	if (sm->view.remote_inhibit) {
+		return;		// the radio is off for its user (p25-trunking.md 5.1)
+	}
 	if (scan_on(sc)) {
 		scan_stop(sm, false, now_ms);
 	}
@@ -5511,7 +5532,8 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t sel, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
-	if (sel > 1 || dual_same(&ref[0], &ref[1]) || !dual_ok(sm, &ref[0]) || !dual_ok(sm, &ref[1])) {
+	if (sm->view.remote_inhibit || sel > 1 || dual_same(&ref[0], &ref[1]) || !dual_ok(sm, &ref[0]) ||
+	    !dual_ok(sm, &ref[1])) {
 		return;
 	}
 	bool running = dual_running(sm);
@@ -6157,6 +6179,10 @@ static void roam_cancel(radio_sm_t *sm, uint32_t now_ms)
 static void roam_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
 	roam_t *r = &sm->roam;
+	if (sm->view.remote_inhibit) {
+		roam_cancel(sm, now_ms);	// the radio is off for its user: no search, no probe sent
+		return;
+	}
 	if (sm->view.state != RS_IDLE || sm->view.dmr.state != RDMR_IDLE) {
 		sm->roam_quiet_ms = now_ms;
 	}
@@ -9208,6 +9234,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	imbeVoiceSetMicGate(beep_mic_echo);
 #endif
 #endif
+	remote_inhibit_mute(sm->view.remote_inhibit);	// kept from before the restart
 
 	kv_load(sm, now_ms);
 

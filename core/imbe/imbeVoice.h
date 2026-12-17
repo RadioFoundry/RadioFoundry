@@ -106,6 +106,9 @@ void imbeVoiceSetMicGainQ8(uint16_t q8);
 // Decoded voice's gain on the speaker, Q8 (radio/voice_gain.h: the board's hal_radio_t.spk_voice_db), through a peak
 // limiter before beeps are mixed in. MICLIMIT_UNITY (the default): as decoded. Any task; from the next block
 void imbeVoiceSetSpkGainQ8(uint16_t q8);
+// Nothing on the speaker, beeps included, and its route kept off (a radio inhibit, p25-trunking.md 5.1). Any task;
+// from the next block
+void imbeVoiceSetSpkMute(bool on);
 // Stop (radio task, after the engine): the stream stops and mem is free again
 void imbeVoiceEnd(void);
 // Whether the voice stream runs (its callback owns hal_audio_t). Radio task only

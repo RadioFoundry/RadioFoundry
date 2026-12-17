@@ -288,7 +288,8 @@ number names another radio. Never taken in another mode.
 A command counts only with class `$00`, the target our `unit_id`, the registration accepted (`view.reg` `P25_REG_AFF` or `P25_REG_READY`) and a block that passed its CRC (one taken with accept invalid CRC never changes the state). Inhibit and uninhibit change the state whether or
 not the acknowledgment can go yet. The
 acknowledgment is the inbound extended function response (2.1): the operand with bit 7 set, the arguments the command's
-source. It has its own slot ahead of the request in hand, which waits and goes on after it. It is sent again like a
+source. It has its own slot ahead of the request in hand, which waits and goes on after it. A radio check's acknowledgment
+doesn't take the slot from an inhibit's or uninhibit's still owed (the system repeats the check). It is sent again like a
 request (three sends) until an acknowledge response, FNE (`0x20`), names service type `0x24` and our unit. The reply
 is always the one-block form, also to an extended command: there is no multi-block inbound packet.
 
@@ -297,8 +298,8 @@ While inhibited:
 | | |
 |---|---|
 | Follower | registration as usual; no affiliation; grants not followed; `p25_follow_can_talk` returns `P25_TALK_INHIBITED` (PTT reason `RADIO_TRUNK_WHY_INHIBITED`) |
-| Radio core | PTT refused first of all (`TXDENY_REMOTE_INHIBIT`), and every other keying held where all of them are checked (`tx_held`: a beacon, the hotspot, a CW ID); speaker, broadcast receiver, second receiver, beeps, signaling tones, LEDs and vibration off. The follower's own blocks (its registration and the acknowledgment) still key (`p25t_burst`), its red LED dark |
-| UI | only the notice `INHIBITED BY SYSTEM` (`TRUNK_STATE_INHIBITED`), wrapped and centered in the large font (the medium one where it doesn't fit); every key dropped, but a key or a knob turn lights the backlight as usual, with the usual dim and off times; nothing the radio does lights it (`radio_view_wakes`). This departs from TIA-102.AABD-B 13.3.2, which has an inhibited unit show nothing: a user who picks up the radio is told why it does nothing. Also no low battery or auto power-off warning (auto power-off would stop the radio hearing the uninhibit; its idle time counts again from the clear); the debug link's `ui.screen` reads `inhibited`. Cleared: Home |
+| Radio core | PTT refused first of all (`TXDENY_REMOTE_INHIBIT`), and every other keying held where all of them are checked (`tx_held`: a beacon, the hotspot, a CW ID); speaker, the vocoders' decoded voice (`ambeVoiceSetSpkMute`, `imbeVoiceSetSpkMute`), broadcast receiver, second receiver, beeps, signaling tones, LEDs and vibration off. A scan or dual watch running ends where it is and none starts; a DMR roaming search ends and none starts. The follower's own blocks (its registration and the acknowledgment) still key (`p25t_burst`), its red LED dark |
+| UI | only the notice `INHIBITED BY SYSTEM` (`TRUNK_STATE_INHIBITED`), wrapped and centered in the large font when it fits whole in three lines with no word split, else the medium one; every key dropped, but a key or a knob turn lights the backlight as usual, with the usual dim and off times; nothing the radio does lights it (`radio_view_wakes`). This departs from TIA-102.AABD-B 13.3.2, which has an inhibited unit show nothing: a user who picks up the radio is told why it does nothing. Also no low battery or auto power-off warning (auto power-off would stop the radio hearing the uninhibit; its idle time counts again from the clear); the debug link's `ui.screen` reads `inhibited`. Cleared: Home |
 
 The state is kept in the settings store (`p25_inhibit`, [settings-store.md](settings-store.md)) as it changes, and read
 at power-up in any build: the radio comes back dark on the channel it was on, and its follower begins inhibited

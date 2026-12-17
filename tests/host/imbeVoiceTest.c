@@ -453,6 +453,28 @@ static void testSpkVoiceGain(void)
 	imbeVoiceSetSpkGainQ8(MICLIMIT_UNITY);
 }
 
+// The speaker muted (a radio inhibit): a call decodes but plays silent with the route off; unmuted mid-call, it is
+// heard again and the route comes back on
+static void testSpkMute(void)
+{
+	bool heard = false;
+
+	begin();
+	imbeVoiceSetSpkMute(true);
+	imbeVoiceRxStart();
+	imbeVoicePoll();
+	ldu(0);
+	ldu(0);
+	for (int i = 0; i < IMBE_VOICE_LEAD + LDU; i++)
+		heard |= block();
+	CHECK(!heard && !spk_on, "muted: heard %d, route %d", heard, spk_on);
+	imbeVoiceSetSpkMute(false);
+	for (int i = 0; i < LDU; i++)
+		heard |= block();
+	CHECK(heard && spk_on, "unmuted: heard %d, route %d", heard, spk_on);
+	imbeVoiceEnd();
+}
+
 // A beep's own stream left the speaker route on and the transmission took the running stream over (#705): the
 // first block gives the route back
 static void testRouteTakeover(void)
@@ -527,6 +549,7 @@ int main(void)
 	testTransmit();
 	testMicGainLimiter();
 	testSpkVoiceGain();
+	testSpkMute();
 	testRouteTakeover();
 	testTxFlushesRx();
 	testPollAfterManyCalls();

@@ -815,6 +815,32 @@ static void testMicGate(void)
 	ambeVoiceSetMicGate(NULL);
 }
 
+// The speaker muted (a radio inhibit): a call decodes but plays silent with the route off; unmuted mid-call, it is
+// heard again and the route comes back on
+static void testSpkMute(void)
+{
+	const dmr_voice_sink_t *s = ambeVoiceSink();
+	uint8_t bits[6][49], frame[9];
+
+	ambeVoiceSetSpkMute(true);
+	s->begin(NULL, s->ctx);
+	for (int n = 0; n < 6; n++) {
+		makeFrame(n, bits[n], frame);
+		s->frame(frame, s->ctx);
+	}
+	block();
+	CHECK(spkSilent() && !speaker_on, "muted: silent, route off");
+	block();
+	CHECK(spkSilent() && !speaker_on, "muted: still silent");
+	ambeVoiceSetSpkMute(false);
+	block();
+	CHECK(spkIs(bits[2]) && speaker_on, "unmuted: heard, route on");
+	s->end(s->ctx);
+	for (int i = 0; i < 8; i++)
+		block();
+	CHECK(!speaker_on, "and ends");
+}
+
 int main(void)
 {
 	ambeVoiceInit(&audio, &vocoder);
@@ -829,6 +855,7 @@ int main(void)
 	testRepeats();
 	testMicGain();
 	testMicGate();
+	testSpkMute();
 #if CONFIG_VOICE_CAPTURE
 	testCapture();
 #endif

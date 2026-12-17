@@ -425,6 +425,7 @@ receive-only channel, or a blocked system) can't inhibit it.
 - An inhibited radio does nothing: there is no sound, no LED and no vibration, and no key does anything. PTT never
   transmits. The screen stays dark until you press a key or turn the knob; then it lights and shows
   **INHIBITED BY SYSTEM**, and goes dark again after the usual backlight time.
+- A scan or dual watch stops, and neither starts again until the radio is enabled.
 - It still answers the system, so the system knows the command arrived, and it stays on the system's control channel.
 - It stays inhibited when you switch it off and on.
 - It comes back when the system enables it again ("uninhibit"), when you write a codeplug to it from a computer, or

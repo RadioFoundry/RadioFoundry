@@ -49,6 +49,7 @@ static uint32_t cb_call_frames;
 static miclimit_t cb_limit;		// the mic gain's limiter, for the transmission cb_tx_gen
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// imbeVoiceSetSpkGainQ8
+static volatile bool spk_mute;		// imbeVoiceSetSpkMute: nothing on the speaker, the route kept off
 
 static imbe_voice_stats_t stats;
 static imbe_voice_mixer_t mixer;
@@ -127,7 +128,7 @@ static void speaker(bool on)
 		cb_speaker = on;
 		STORE(cb_speaker_unsent, false);
 		if (aud != NULL && aud->speaker_pcm != NULL) {
-			aud->speaker_pcm(on);
+			aud->speaker_pcm(on && !LOAD(spk_mute));
 		}
 	}
 }
@@ -310,6 +311,9 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			speaker(false);
 		}
 	}
+	if (LOAD(spk_mute)) {
+		memset(spk, 0, AUDIO_BLOCK_SAMPLES * sizeof spk[0]);
+	}
 	if (LOAD(cb_speaker_unsent)) {
 		speaker(cb_speaker);
 	}
@@ -413,6 +417,12 @@ void imbeVoiceSetMicGate(imbe_voice_mic_gate_t g)
 void imbeVoiceSetSpkGainQ8(uint16_t q8)
 {
 	STORE(spk_gain_q8, q8);
+}
+
+void imbeVoiceSetSpkMute(bool on)
+{
+	STORE(spk_mute, on);
+	STORE(cb_speaker_unsent, true);	// the route sent again as the mute has it
 }
 
 void imbeVoiceGetStats(imbe_voice_stats_t *out)
