@@ -128,6 +128,8 @@ typedef struct {
 #define FD6818_REG_AF		0x47	// AF output: 0x6042 = muted in FM, FD6818_AF_FM / FD6818_AF_AM below
 #define FD6818_REG_VOLUME	0x48
 #define FD6818_REG_AM_4A	0x4A	// FD6818_AM_4A in AM, else the variant's init word (if any); meaning not known
+#define FD6818_REG_AFC		0x73
+#define FD6818_AFC_OFF		0x0010u	// 0x73 bit 4: the AFC off
 #define FD6818_REG_SQ_NOISE	0x4F	// squelch noise thresholds: noise_sq_th_out 14:8, noise_sq_th_in 6:0 (guide, squelch)
 #define FD6818_REG_TX_AUDIO	0x50	// TX audio: b15 mute, b9:0 the limit (fd6818_tx_audio)
 #define FD6818_REG_SUBAUDIO	0x51

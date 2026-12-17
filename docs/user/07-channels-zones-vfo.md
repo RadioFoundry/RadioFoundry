@@ -395,9 +395,13 @@ The configured system identity still has to match; receive-only operation never 
 
 - A system set to listen only, a channel set to RX only, or one without a unit ID or talkgroup never transmits: PTT
   says "RX only".
-- A system whose network ID (WACN) is BEE00 through BEEFF, or whose system ID is 00A, never gets a transmission: PTT
-  says "RX-only system: no TX" until the radio is switched off. The radio still receives the system and follows its
-  calls; home says "RX only" between them. A P25 conventional channel that announces one of them says "This mode: receive only".
+- A system whose network ID (WACN) is BEE00 through BEEFF, or whose system ID is 00A, never gets a transmission: the
+  radio checks the ID each time it tunes to the system, before sending anything, and PTT says "RX-only system: no TX".
+  The radio still receives the system and follows its calls; home says "RX only" between them. Other channels are not
+  affected.
+- A P25 conventional channel that announces one of these IDs, in a call or as a system's control channel, says "This
+  mode: receive only" at PTT. The radio
+  remembers the last such channel until it is switched off, so PTT stays refused when you come back to that channel.
 - Calls to other talkgroups are followed only when the channel is set to follow every group of the system.
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).

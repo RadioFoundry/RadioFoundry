@@ -1196,6 +1196,10 @@ class Radio:
     def mem_size(self, mem):
         if mem == "progmem":
             return self.profile["progmem"] if self.v6 is not None else MEM[mem][3]
+        if mem == "nand":   # the chip's own size by its ID (the driver's table): MEM has the largest part's
+            if getattr(self, "_nand_size", None) is None:
+                self._nand_size = rfoundryboards.nand_size(self.jedec("nand").hex(), MEM[mem][3])
+            return self._nand_size
         return MEM[mem][3]
 
     def mem_flags(self, mem):
@@ -2586,6 +2590,8 @@ class FakeRadio:
                 self.images[mem] = bytes(img)
                 self.wel = False
                 self.writes.append((mem, tx[0], a))
+            elif tx == b"\x9F\x00" and getattr(self, "nand_id", None):    # SPI NAND ID: a dummy byte, maker, device
+                body = self.nand_id[:rxn]
             elif tx[:1] == b"\x9F":
                 self.id_reads += 1
                 body = bytes([0xC8, 0x40, 0x14 if mem == "progmem" else self.data_code])[:rxn]
@@ -3339,6 +3345,9 @@ def self_test():
             check(nk == 4, "an install image over a first stage is written")
         check(r.mem_size("progmem") == prof["progmem"], "the %s's program flash is %d KB" % (prof["name"], prof["progmem"] >> 10))
         if prof["nand"]:
+            check(r.mem_size("nand") == MEM["nand"][3], "an SPI NAND the driver's table doesn't know: the largest size")
+            r._nand_size, radio.nand_id = None, b"\x98\xC2"
+            check(r.mem_size("nand") == 128 << 20, "a 1 Gbit SPI NAND (98 C2) is 128 MB")
             out = io.BytesIO()
             r.dump(out, "nand", 0, 16 * SECTOR)
             check(out.getvalue() == bytes(nand), "NAND read through the stub's NAND path")
@@ -3616,6 +3625,34 @@ def self_test():
     except DumpError as e:
         check(False, "a noisy line is LineNoise, not %r" % e)
     check(time.monotonic() - t0 < 2, "the wait for a quiet line ends")
+    # pick_route: --attach and --rfoundry-enter take the route what answers needs
+    import f4stub
+
+    class Answers:
+        def __init__(self, hello=None, version=None):
+            self.hello, self.version = hello, version
+
+        def exchange(self, op, payload=b"", timeout=1.0):
+            return (OK, self.hello) if self.hello else (None, "no reply")
+
+        def dl_request(self, op, payload):
+            if self.version is None:
+                raise DumpError("no debug link")
+            return b"\x00" + self.version
+
+    def route(radio, **k):
+        a = argparse.Namespace(**dict(dict(attach=False, rfoundry_enter=False), **k))
+        pick_route(radio, a, log=quiet)
+        return a
+    gd = next(t.hello for t in f4stub.TARGETS.values())
+    a = route(Answers(hello=b"C7STUB"), rfoundry_enter=True)
+    check(a.attach and not a.rfoundry_enter and not a.f4_stub, "picker: an HR_C7000 stub runs, --rfoundry-enter attaches")
+    a = route(Answers(hello=gd + b"\x00" * 10), rfoundry_enter=True)
+    check(a.attach and a.f4_stub, "picker: a Cortex-M stub runs: attached, f4stub drives it")
+    a = route(Answers(version=b"board=d578uv\ngit=x\n"), attach=True)
+    check(a.rfoundry_enter and not a.attach and not a.f4_stub, "picker: RadioFoundry answers, --attach sends the stub first")
+    a = route(Answers(), attach=True)
+    check(a.attach and not a.rfoundry_enter, "picker: nothing answers, the route given stays")
     print("stubtool self-test %s (%d failure%s)" % ("PASSED" if not fails else "FAILED", len(fails),
                                                     "" if len(fails) == 1 else "s"))
     return 0 if not fails else 1
@@ -3671,18 +3708,55 @@ class UdpPort:
         self.sock.close()
 
 
-def version_board(radio):
-    """The board= name from a running RadioFoundry's debug link VERSION reply, or None."""
+def version_kv(radio, quiet=True):
+    """A running RadioFoundry's debug link VERSION reply as {key: value} ({} when it doesn't answer; quiet=False raises
+    then). Kept as radio.rfoundry_version: --write-app keeps its model= after the stub went in (stamp_app)."""
     try:
         r = radio.dl_request(0x02, b"")
     except DumpError:
-        return None
-    if not r or r[0] != 0:
-        return None
-    for line in r[1:].decode("ascii", "replace").splitlines():
-        if line.startswith("board="):
-            return line[6:].strip()
-    return None
+        if not quiet:
+            raise
+        r = None
+    kv = {}
+    if r and r[0] == 0:
+        for line in r[1:].decode("ascii", "replace").splitlines():
+            k, eq, v = line.partition("=")
+            if eq:
+                kv[k.strip()] = v.strip()
+    radio.rfoundry_version = kv
+    return kv
+
+
+def what_answers(radio):
+    """What runs behind a port that is on: "stub" (a flash stub's HELLO answers), "rfoundry" (the debug link's VERSION
+    answers: RadioFoundry, or BL2's loader with no application), or None. HELLO goes first: its frame holds no debug link
+    sync, so RadioFoundry ignores it, and a stub never sees a debug link frame. A stub left at a raised rate answers
+    neither (None): the caller keeps the route it was given."""
+    import f4stub
+    status, body = radio.exchange(0x01, timeout=0.3)
+    if status == OK and body[:6] == b"C7STUB":
+        return "stub"
+    if status == OK and any(body[:6] == t.hello for t in f4stub.TARGETS.values()):
+        return "f4stub"
+    return "rfoundry" if version_kv(radio) else None
+
+
+def pick_route(radio, a, log=print):
+    """--attach and --rfoundry-enter both mean "the radio is on": take whichever route what answers needs, so the
+    caller never has to know whether a stub or RadioFoundry (or BL2's loader) runs. Sets a.attach / a.rfoundry_enter."""
+    kind = what_answers(radio)
+    a.f4_stub = kind == "f4stub"    # a Cortex-M stub: stub/f4stub.py drives it, with or without --board
+    if kind in ("stub", "f4stub") and a.rfoundry_enter:
+        log("a flash stub already runs: attaching to it")
+        a.rfoundry_enter, a.attach = False, True
+    elif kind == "rfoundry" and not a.rfoundry_enter:
+        log("RadioFoundry answers (or the first stage's loader, with no application): sending the stub first")
+        a.rfoundry_enter, a.attach = True, False
+
+
+def version_board(radio):
+    """The board= name from a running RadioFoundry's debug link VERSION reply, or None."""
+    return version_kv(radio).get("board")
 
 
 def find_running_radio():
@@ -3726,8 +3800,8 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--progmem-range", metavar="START:END", help="byte range, any alignment (default all)")
     ap.add_argument("--q128-range", metavar="START:END")
     ap.add_argument("--nand", metavar="FILE", help="read the SPI NAND into FILE (main areas: 2 KB pages without the spare "
-                    "bytes; --nand-range for part of it): the DB25-D, and a GD32F30x radio whose board.toml names one "
-                    "([flash.stub] spi_nand)")
+                    "bytes), the whole chip as its ID sizes it, or --nand-range: the DB25-D, and a radio whose board.toml names "
+                    "one ([flash.stub] spi_nand)")
     ap.add_argument("--nand-range", metavar="START:END")
     ap.add_argument("--verify-nand", metavar="FILE", help="compare the NAND from --nand-range's start (default 0) with FILE by CRC")
     ap.add_argument("--start", type=lambda s: int(s, 0), help="old form: first byte")
@@ -3767,8 +3841,9 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--write-test", choices=("progmem", "q128", "both"), help="erase, program a test pattern into, read back and erase "
                     "again the sectors reserved for write tests (WRITE_OK; the data flash's from the board's [flash.stub] "
                     "write_test, refused on a radio without one); nothing else is touched")
-    ap.add_argument("--rfoundry-enter", action="store_true", help="the radio is ON and runs RadioFoundry (built with CONFIG_STUB_ENTRY=y): load "
-                    "the stub into its RAM over the debug link and jump to it, instead of the boot-ROM load")
+    ap.add_argument("--rfoundry-enter", action="store_true", help="the radio is ON: load the stub into its RAM over the debug link "
+                    "(RadioFoundry with CONFIG_STUB_ENTRY=y, or the first stage's loader with no application) and jump to it, "
+                    "instead of the boot-ROM load. A stub already running is attached to instead")
     ap.add_argument("--rfoundry-stub", metavar="FILE", help="with --rfoundry-enter: this stub image instead of the embedded one (which is chosen by the RAM span the "
                     "firmware reports); refused unless it is linked for that span")
     ap.add_argument("--write-app", metavar="IMAGE", help="program an RadioFoundry application image (raw .bin linked for 0x0300C000) into the "
@@ -3777,8 +3852,9 @@ def main(argv=None, raise_errors=False):
                     "RadioFoundry's first stage at 0xC000 (DB25-D, GD-88) give the _install.bin, which starts with it")
     ap.add_argument("--replace-stage", action="store_true", help="let --write-app put an image that does not start with "
                     "RadioFoundry's first stage over one (the radio then starts only what the image holds at 0xC000)")
-    ap.add_argument("--attach", action="store_true", help="the stub from an earlier run is still up: skip the boot. For a "
-                    "second SoC (--board gd88b): the main SoC's stub")
+    ap.add_argument("--attach", action="store_true", help="the radio is ON with the stub from an earlier run: skip the boot. "
+                    "Where RadioFoundry or the first stage's loader answers instead, the stub is sent first (as --rfoundry-enter). "
+                    "For a second SoC (--board gd88b): the main SoC's stub")
     ap.add_argument("--via-bridge", action="store_true", help="a second SoC (--board gd88b) through the bridge in RadioFoundry "
                     "on the main SoC instead of the main SoC's stub: for trying second-SoC builds; the main SoC restarts "
                     "when it ends")
@@ -3820,8 +3896,6 @@ def main(argv=None, raise_errors=False):
         jobs.append((a.mem, a.out, a.start or 0, a.end if a.end is not None else size))
     for mem, f, rng in (("progmem", a.progmem, a.progmem_range), ("q128", a.q128, a.q128_range), ("nand", a.nand, a.nand_range)):
         if f:
-            if mem == "nand" and not rng:
-                ap.error("--nand needs --nand-range (the chip is 256 MB)")
             jobs.append((mem, f, rng))
     if not (jobs or a.probe or a.peek or a.verify_progmem or a.verify_q128 or a.verify_nand or a.led_test or a.led_seq or a.boot or a.write_test or a.write_app or a.write_q128
             or a.secreg or a.write_secreg):
@@ -3857,6 +3931,8 @@ def main(argv=None, raise_errors=False):
             import f4stub
             reopen = f4stub.PortFollower(serial, a.port)
         radio = Radio(port, retries=a.retries)
+        if (a.attach or a.rfoundry_enter) and not a.port.startswith("udp:"):
+            pick_route(radio, a)
         # The Cortex-M radios (STM32F4, GD32F30x, AT32F43x) run their own stub over USB: stub/f4stub.py
         if a.board is None and a.rfoundry_enter:
             name = version_board(radio)
@@ -3865,7 +3941,7 @@ def main(argv=None, raise_errors=False):
                 a.board = c7_board(name)
                 if a.board is None:
                     print("RadioFoundry reports board %r: not one with a stub profile, using the generic one" % name)
-        if a.board in f4stub.BOARDS:
+        if a.board in f4stub.BOARDS or getattr(a, "f4_stub", False):
             return f4stub.run(a, port, reopen)
         if a.write_app:                         # before the stub goes in: a refusal leaves the radio as it was
             why = image_board_check(open(a.write_app, "rb").read(), a.board)
@@ -3921,6 +3997,8 @@ def main(argv=None, raise_errors=False):
             radio.start(a.wait, stub, load, slow=a.slow_cable, board=a.board)
             radio.configure(a.board)
         jobs = [(mem, f) + parse_range(rng, radio.mem_size(mem)) for mem, f, rng in jobs]
+        if a.nand or a.verify_nand:
+            print("SPI NAND %s: %d MB" % (radio.jedec("nand").hex(), radio.mem_size("nand") >> 20))
         if a.baud == "off" or bridged:
             pass
         elif radio.sector_op and (a.baud == "auto" or (a.baud is None and (jobs or a.write_app))):

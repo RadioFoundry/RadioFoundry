@@ -32,12 +32,17 @@ static const regval_t post_init_table[] = {
 	{ 0x47, 0x6042 }, { 0x48, 0xBBBF },
 };
 
+// 0x73 bit 4 turns the chip's AFC off (FD6818_AFC_OFF). In FM receive the AFC follows a CTCSS tone in steps, which puts a buzz at the
+// tone's harmonics on the audio, and then walks to a limit and loses the carrier (hardware-dm32.md 8.2, issue #701)
+#define AFC_ON		0x4682u
+#define AFC_OFF		(AFC_ON | FD6818_AFC_OFF)
+
 // 0x47 = 0x0140 puts the demodulated audio on the chip's output, which the speaker plays in FM receive (checked on the
 // radio: the 0x6042 of the radio's own FM sequence leaves that output silent)
 static const regval_t fm_table[] = {
 	{ 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x7E, 0x302E }, { 0x2B, 0xC000 }, { 0x43, 0x3028 },
-	{ 0x07, 0x0470 }, { 0x07, 0x21CE }, { 0x51, 0x0000 }, { 0x3F, 0x0000 }, { 0x37, 0x1F0F }, { 0x30, 0x0000 },
-	{ 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
+	{ 0x07, 0x0470 }, { 0x07, 0x21CE }, { 0x51, 0x0000 }, { 0x3F, 0x0000 }, { 0x37, 0x1F0F }, { 0x73, AFC_OFF },
+	{ 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
 };
 
 // 0x48 bits 3:0 in DMR: the AF level into the modem. 8, not the FM table's 15: at 15 a strong carrier put the modem's
@@ -49,7 +54,7 @@ static const regval_t fm_table[] = {
 _Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
 
 static const regval_t dmr_table[] = {
-	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 },
+	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x73, AFC_ON },
 	{ 0x48, 0xBBB0 | FD6818_DMR_AF_LEVEL },
 	{ 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
 	{ 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
@@ -535,8 +540,17 @@ void fd6818_set_am(fd6818_t *dev, bool am)
 		} else {
 			write_table(dev, am_default, TBL_N(am_default));
 		}
+		// AM keeps the AFC on, as before the FM table turned it off (not measured in AM with it off, issue #701)
+		uint16_t afc;
+		if (last_in(v->fm, v->fm_n, FD6818_REG_AFC, &afc) && (afc & FD6818_AFC_OFF) != 0) {
+			fd6818_write(dev, FD6818_REG_AFC, (uint16_t)(afc & ~FD6818_AFC_OFF));
+		}
 		fd6818_agc_reset(&dev->agc);	// the tables leave 0x13 at full gain, the top of the loop's table
 	} else if (dev->am) {
+		uint16_t afc;
+		if (last_in(dev->variant->fm, dev->variant->fm_n, FD6818_REG_AFC, &afc) && (afc & FD6818_AFC_OFF) != 0) {
+			fd6818_write(dev, FD6818_REG_AFC, afc);
+		}
 		uint16_t w = dev->r13;
 		(void)fd6818_rx_gain_word(dev->variant, dev->freq_10hz, &w);
 		fd6818_write(dev, FD6818_REG_GAIN, w);

@@ -226,7 +226,7 @@ Registration (`view.reg`, `P25_REG_*`):
 | RETRY | waits 10 s, doubled each round up to 60 s | registers again: WAIT |
 | DENIED | final: PTT says why | a channel restart or another site |
 | NO_TX | the control channel has no inbound frequency | |
-| BLOCKED | the system's WACN is in BEE00..BEEFF (`p25_wacn_no_tx`) or its system ID is 00A (`p25_sysid_no_tx`), named by the network status broadcast, the RFSS status broadcast of the control channel held, voice channel link control (LCO 35, 36, 41) or the programming; an adjacent site's status blocks nothing: nothing is sent, a request in hand is dropped, answers are ignored, PTT says why | a follower restart only; the radio core then starts that system blocked until power off (7) |
+| BLOCKED | the system's WACN is in BEE00..BEEFF (`p25_wacn_no_tx`) or its system ID is 00A (`p25_sysid_no_tx`), named by the network status broadcast, the RFSS status broadcast of the control channel held, voice channel link control (LCO 35, 36, 41) or the programming; an adjacent site's status blocks nothing: nothing is sent, a request in hand is dropped, answers are ignored, PTT says why | a follower restart only; nothing is kept, and the next start checks the system again before anything is sent (7) |
 
 Losing the control channel and finding the same site again keeps the registration. Hunting resets the site to unknown.
 
@@ -295,7 +295,7 @@ differences:
 | Release | the terminator goes out (`AIR_TX_DONE`), then `radio_p25_trunk_talk_end` sends the follower back. Released before the grant: the request is dropped |
 | Inbound bursts | between calls, a block the follower asked to send is keyed alone on the inbound frequency (`p25t_burst`): the same checks as PTT (inhibit, battery, the band), lowest of nothing, the channel's power; `p25_engine_tx_burst` sends the one TSDU and the transmitter drops at its end. The view stays idle (no red LED, no TX timer). A refused burst counts `p25t.burst_refused` and the follower's `send_fail` |
 | Leave | Another channel, the scan, the bench or anything else that takes the modem ends the engine, then the follower |
-| Blocked system | when the follower blocks a system (5, BLOCKED), its programmed control channels and the one held go in a RAM table of 8 frequencies, kept until power off. A trunked channel with one of them starts blocked (`P25_FOLLOW_BLOCKED`). A conventional P25 channel whose link control names a blocked WACN or system ID puts its own frequency there, and PTT on it is refused (`TXDENY_AIR_NO_TX`). With the table full, every P25 channel refuses PTT. Only a restart clears it, so `test_p25_trunk_wacn_bee00` restarts the radio at the end |
+| Blocked system | trunked: decided per visit, nothing kept. A WACN or system ID in the programming blocks at the start; on the air, registration, requests and PTT wait for the system's identity (`sys_ok`), so a blocked system gets nothing on any visit. Conventional: a channel whose link control, or whose network or RFSS status broadcast (a conventional channel on a control channel; `p25_tsdu_sys_no_tx`, built with `CONFIG_P25_TRUNK`), names a blocked WACN or system ID refuses PTT (`TXDENY_AIR_NO_TX`), and its frequency is kept in RAM (one frequency, the last such channel) until power off, so PTT there stays refused before its next call names the system. No other channel is affected |
 
 One task at a time runs the follower, without a lock: each task sets its own flag, then looks at the other's. The task
 that finds the other's flag set clears its own and leaves. On one core the task that runs second always sees the
@@ -312,7 +312,7 @@ following a call). Home's talk line says "Finding system" or "Following TG 201" 
 own fields are in) instead of what PTT calls. Idle on the control channel, a system that can't transmit (the transmit
 side off, or a blocked system, 5 BLOCKED, whatever the flag says) says "RX only" in the warning color, as a
 conventional RX-only channel does; a blocked system never reads "Registering". With the transmit side on it says
-"Registering" until registered, "TG 201" when PTT can ask, "Wait" or "Queued" while a request waits, "Denied" or
+"Finding system" until the system's identity is checked (`p25.tsys_ok`, the follower's `sys_ok`), "Registering" until registered, "TG 201" when PTT can ask, "Wait" or "Queued" while a request waits, "Denied" or
 "Reg. denied" after a refusal, and "Control channel" when the control channel held has no inbound frequency (NO_TX).
 Idle on the control channel, a wanted call refused as TDMA says "Phase 2 call skipped" in the warning color
 (`p25.p2`, or "No codec: voice off" when only the codec is missing; [p25-phase2.md](p25-phase2.md) 7.2), above the idle text but below a request or registration state. The radio task notes when the
