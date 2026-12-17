@@ -72,7 +72,7 @@ Pass criteria:
   started on the other one: while the bench calls, the scan holds on the test channel's position.
 - test_dual_watch_busy_needs_a_call (rf, radio_tx, a radio with one receiver): dual watch of the two VFOs, A on the DMR
   test frequency and B, selected, on --fm-mhz at the lowest power, while the bench sends a repeater's idle outbound on
-  A. After each of three 1 s overs on B, dual.busy stays 0 through the wait (radio-features.md 2.1), and over 4 s of
+  A. After each of three 1 s overs on B, dual.busy stays 0 through the 1 s wait (radio-features.md 2.1), and over 4 s of
   watching core.rssi_dbm never jumps 15 dB or more between reads (an empty channel's own reading moves by 5-6 dB).
 - test_vox_quiet (radio_tx): VOX all, level 5 (the default), tail 500 ms, TOT 5 s as a guard, on the FM VFO at the
   lowest power, nobody talking at the bench: vox_on=1 and the radio does not key (vox_keyed 0, state never tx) in 5 s.
@@ -1512,7 +1512,8 @@ def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig):
         select(i)
 
     old = None
-    with radio.vfo_session():
+    # the radio's own wait may be off, and without one there are no looks
+    with settings(radio, dual_delay_ms=1000), radio.vfo_session():
         L.scan("dual_vfo")
         try:
             wait_features(radio, lambda v: v.get("scan") == "dual" and v.get("dual.b") == "vfo2", 1.0, "VFO dual watch")
