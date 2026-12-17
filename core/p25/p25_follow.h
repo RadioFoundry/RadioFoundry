@@ -43,7 +43,6 @@
 #define P25_FOLLOW_BAD_CRC	0x40	// the channel's Accept invalid CRC: a block that fails its CRC is taken when the
 					// same block failed lately, and the transmit side waits while the last one taken
 					// failed (view.unverified)
-#define P25_FOLLOW_BLOCKED	0x80	// a blocked system was heard here before: the transmit side starts blocked
 
 // Access timers, ms (docs/spec/p25-trunking.md 5)
 #define P25_ACC_SITE_MS		2000	// system verified, site's identity not heard yet: register anyway

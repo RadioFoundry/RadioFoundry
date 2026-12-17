@@ -1047,7 +1047,7 @@ After each burst RadioFoundry writes 0x00 to the data address so the shared data
 is scanned.
 
 The case's lens hides about 5 px at the left and right edges. RadioFoundry's safe-area insets default to 5 px left and right,
-none top and bottom (`CONFIG_DISPLAY_INSET*` in `boards/dm1701/config.mk`, `ui.md` 1).
+none top and bottom (`DISPLAY_INSET*` in `boards/dm1701/board.mk`, `ui.md` 1).
 
 ### 9.2 Controller type and orientation
 
@@ -1613,7 +1613,7 @@ records are in `open-firmware-cps.md`.
 | RTC | LSE 32.768 kHz, 24 h format; keeps time while the MCU has power (no separate backup battery confirmed, unverified) |
 | LEDs | PE0 green, PE1 red, active high |
 | Backup SRAM | unused |
-| Watchdog | RadioFoundry starts the IWDG and feeds it from the idle task (`CONFIG_WATCHDOG`, [watchdog.md](watchdog.md)) |
+| Watchdog | RadioFoundry starts the IWDG and feeds it from the idle task ([watchdog.md](watchdog.md)) |
 
 ### 14.1 Geehy APM32F407 in place of the STM32F405
 
@@ -1958,7 +1958,7 @@ locked onto (gotchas 14.12). With `sfr_rx` 1 or 2 it falls over to the other cop
 ## 21. Audio paths for USB audio (bench study)
 
 Which audio paths reach the MCU, for the USB audio design ([usb-audio.md](usb-audio.md)). Measured with probe firmware:
-`CONFIG_AUDIO_PROBE=y` adds debug link command 0x10 ([debuglink.md](debuglink.md) 3.14), which reads and writes
+`CONFIG_BENCH_DIAG=y` adds the audio probe, debug link command 0x10 ([debuglink.md](debuglink.md) 3.14), which reads and writes
 HR_C6000 registers, runs the PCM stream with a test tone and reports both I2S channels' levels.
 `tests/hil/test_audio_probe.py` runs the experiments.
 
@@ -2105,7 +2105,7 @@ The probe experiments, in the order they were run:
 With the AMBE codec merged as usual:
 
 ```
-make BOARD=dm1701 CONFIG_AUDIO_PROBE=y BUILD=build/dm1701-probe   # flash build/dm1701-probe/rfoundry_dm1701.bin
+make BOARD=dm1701 CONFIG_BENCH_DIAG=y BUILD=build/dm1701-probe   # flash build/dm1701-probe/rfoundry_dm1701.bin
 python3 -m pytest tests/hil/test_audio_probe.py -v -s -rs          # stream in FM, the receive variants (NOAA), RX RAM
 python3 -m pytest tests/hil/test_audio_probe.py -v -s -rs --allow-rf --allow-service-stop -k tx   # I2S and RAM TX variants
 ```

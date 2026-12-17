@@ -1420,22 +1420,9 @@ static void testWacnBlocked(void)
 	p25_follow_ptt(&f, false, now_ms);
 	p25_follow_end(&f);
 
-	// Started blocked by the caller (the system named $BEE00 since power on): silent though the WACN is another now
-	cfg.wacn = P25_FOLLOW_WACN_ANY;
-	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_BLOCKED;
-	cc_wacn = WACN;
-	p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
-	retune(&f);
-	site_ident_w(&f, WACN, 3);
-	p25_follow_ptt(&f, true, now_ms);
-	run_ms(&f, 5000);
-	v = view(&f);
-	CHECK(nsends == 0 && v.reg == P25_REG_BLOCKED && p25_follow_can_talk(&v, cfg.flags) == P25_TALK_BLOCKED,
-	      "started blocked: silent (%u)", nsends);
-	p25_follow_ptt(&f, false, now_ms);
-	p25_follow_end(&f);
-
 	// Accept invalid CRC is a flag of its own, not a block
+	cfg.wacn = P25_FOLLOW_WACN_ANY;
+	cc_wacn = WACN;
 	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_BAD_CRC;
 	p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
 	CHECK(view(&f).reg == P25_REG_IDLE, "accept invalid CRC: not blocked (reg %u)", view(&f).reg);

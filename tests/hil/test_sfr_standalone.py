@@ -19,7 +19,7 @@ change.
 
 test_sfr_cwid (rf, radio_tx, bench_service): with the CW ID on (setting sfr_cwid 1, 5 minutes) the first ID follows
 the first repeated call once the channel has been quiet 2 s. Pass: dmr.sfr_cwid_sent or dmr.sfr_cwid_cut (a radio
-name that isn't a callsign: nothing keyed) went up by one. Built without CONFIG_SFR_CWID: skipped.
+name that isn't a callsign: nothing keyed) went up by one. Built without CONFIG_SFR: skipped.
 
 test_sfr_user_modes (rf, bench_service): a user-role channel (User or User ERDM) hears the talker's direct copy only.
 Receive mode 0 (repeater only) drops it (call.rx_sfr_direct counts its voice bursts, nothing plays); mode 1 (first
@@ -242,8 +242,8 @@ def test_sfr_cwid(radio, sdr_bench, pytestconfig, tx_allowed):
     old = int(d.get("dmr.sfr_cwid", 0))
     try:
         _setting(radio, "sfr_cwid", 1)
-    except Exception as e:  # the setting is refused without CONFIG_SFR_CWID
-        skip("not_built", f"built without the CW ID (CONFIG_SFR_CWID): {e}")
+    except Exception as e:  # the setting is refused without CONFIG_SFR
+        skip("not_built", f"built without the CW ID (CONFIG_SFR): {e}")
     try:
         radio.wait_for(lambda x: x.get("dmr.sfr_rpt") == "1", 5, sections=("dmr",), what="repeater role running")
         d0 = radio.view(["dmr"])

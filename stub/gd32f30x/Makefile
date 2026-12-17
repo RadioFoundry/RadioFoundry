@@ -11,7 +11,10 @@ ROOT := ../..
 TP_ROOT := $(ROOT)
 include $(ROOT)/platform/third_party.mk
 $(TP_CHECK)
-ARM_GCC_DIR ?= $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/) /usr/bin/)
+# The pinned release in ~/opt (platform.toml [toolchain] version), else the last one there by name,
+# else /usr/bin
+ARM_GCC_PIN := $(shell $(ROOT)/tools/platform_toolchain.sh gd32f30x version 2>/dev/null)
+ARM_GCC_DIR ?= $(or $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-$(ARM_GCC_PIN)-*-arm-none-eabi/bin/)),$(lastword $(sort $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/))),/usr/bin/)
 CROSS ?= $(ARM_GCC_DIR)arm-none-eabi-
 CC := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
@@ -19,7 +22,9 @@ BUILD ?= $(ROOT)/build/stub-gd32f30x
 
 # Soft float: the stub has no floating point, and RadioFoundry may hand over with the FPU context flag in any state.
 # Link-time optimization across the engine's ops and the port's callbacks, as the STM32F4 stub
-CFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
+# GCC 15's CRC tables cost flash, as in the firmware (../../Makefile NO_CRC_OPT); older GCC rejects the option
+NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1 && echo -fno-optimize-crc)
+CFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os $(NO_CRC_OPT) -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
 	-fdata-sections -fno-common -Wall -Wextra -Wshadow -Wstrict-prototypes \
 	-I../common -I$(ROOT)/platform/gd32f30x $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-core/Include) \
 	$(TP_PREFIX_MAP)
