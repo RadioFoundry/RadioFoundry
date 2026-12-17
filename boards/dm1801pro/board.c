@@ -24,22 +24,7 @@
 static bool rx_ext_on;
 #endif
 
-static const band_t bands[] = {
-	{ 136000000, 174000000, true },
-	{ 400000000, 470000000, true },
-#if CONFIG_AM_RX
-	{ 108000000, 136000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
-#endif
-#if CONFIG_BCAST_FM
-	{ 65000000, 108000000, false },		// the broadcast band, on the tuner (airband-and-broadcast.md 4)
-#endif
-#if CONFIG_RX_EXT
-	// Receive only past the rated bands, while the user turns it on: the FD6818 band table. Keep these last
-	{ 16000000, 65000000, false },
-	{ 174000000, 400000000, false },
-	{ 470000000, 740000000, false },
-#endif
-};
+#include "bands.h"
 
 // The factory calibration holds PA drive points for three power levels (hardware-dm1801pro.md 6.4): low, middle, high.
 // Two more under the low one are fractions of its drive (radio_dm1801pro.c)
@@ -100,7 +85,7 @@ const board_t board = {
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
-	.rx_ext_count = 3,
+	.rx_ext_count = BANDS_RX_EXT_COUNT,
 	.rx_ext_on = &rx_ext_on,
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
@@ -136,6 +121,7 @@ const board_t board = {
 	.netif = &hostlink_ppp_netif,	// IPv4 over PPP on the programming cable's UART (docs/spec/ppp.md)
 #endif
 	.system = &hrc_system,
+	.chip_reg = dm1801pro_chip_reg,
 	.hw_line = hw_line,
 #if CONFIG_BCAST_FM
 	.bcast = &rda5807m_hal,
