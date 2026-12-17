@@ -21,6 +21,7 @@
 import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./bytes.js";
 import { FrameError, OK, Stub, StubError, unpack } from "./stub.js";
 import * as protect from "./protect.js";
+import { nandSize } from "./nandparts.js";
 
 export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_RUN = 0x20000000;
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it (the STM32F4 stub)
@@ -32,12 +33,18 @@ export const BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
 export const HELLO_CONFIGURED = 0x80, HELLO_LEN = 26, REC_LEN = 24;	// HELLO v4 without the record echo; the board record
 export const CONFIG_VERSION = 4;	// the first protocol with CONFIG (3 added the image header and the watchdog feed)
 export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash's security registers 1-3 (stub-stm32f4.md 6.2)
-const SUM_MAX = 800, READ_PACK = 16, ERASE_TIMEOUT = 6000;
+const SUM_MAX = 800, READ_PACK = 8, ERASE_TIMEOUT = 6000, READ_RETRIES = 8;
+// after a read that needed retries: blocks per SUMS request, and how often wrong blocks are read again
+const CHECK_BLOCKS = 64, READ_CHECKS = 3;
+// SUMS time a 4 KB block, ms: the internal flash, an SPI flash (about 0.5 MB/s), a bit-banged SPI NAND (a layout 2
+// record; READ measured about 36 ms a block, SUMS loads each page twice)
+const SUM_MS = { internal: 10, spi: 20, nand: 100 };
 const be16 = (n) => new Uint8Array([(n >> 8) & 0xFF, n & 0xFF]);
 const u16be = (b, o) => (b[o] << 8) | b[o + 1];
 const u32be = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const isBlank = (b) => b.every((x) => x === 0xFF);
 const memByte = (mem) => (mem === MEM_INTERNAL ? new Uint8Array(0) : new Uint8Array([mem]));
+
 const hex8 = (n) => "0x" + n.toString(16).toUpperCase().padStart(8, "0");
 
 // The image of a target from data/f4-stub.json: its targets.<key> entry ({sha256, run, protocol, data}); the top level is
@@ -124,11 +131,13 @@ export class F4Stub extends Stub {
 	// reopen: async () => a new stream, for a stub that enumerated again (the old port is gone), or null.
 	// board: the radio's entry of data/flash-boards.json f4stub.boards ({name, target, app_base, stub_id, record, v2_wiring,
 	// owned, codec}), what configure() sends; without one the stub stays unconfigured and only the internal flash can be
-	// read. target: the stub's target when no board says (default the STM32F4's)
-	constructor(stream, { log = () => {}, retries = 3, reopen = null, board = null, target = null } = {}) {
+	// read. target: the stub's target when no board says (default the STM32F4's). nandParts: data/flash-boards.json
+	// nand_parts, which size an SPI NAND by its ID (nandparts.js)
+	constructor(stream, { log = () => {}, retries = 3, reopen = null, board = null, target = null, nandParts = null } = {}) {
 		super(stream, { log, retries });
 		this.reopen = reopen;
 		this.board = board;
+		this.nandParts = nandParts;
 		this.t = TARGETS[board?.target || target || "stm32f4"];
 		if (!this.t) throw new StubError(`no loader for the ${board?.target || target} chips on this page`);
 		this.appBase = board?.app_base ?? APP_BASE;
@@ -178,6 +187,8 @@ export class F4Stub extends Stub {
 			if (r.length < HELLO_LEN || r.length !== HELLO_LEN + r[25]) throw new StubError(`HELLO v${i.version} is ${r.length} bytes: malformed`);
 			i.boardId = r[12] & HELLO_CONFIGURED ? r[24] : 0;
 			i.record = r.slice(HELLO_LEN);
+			// Layout 2: the external memory is an SPI NAND, served up to the record's size (the largest part fitted)
+			if (i.spiSize && i.record[1] === 2) i.spiSize = nandSize(i.spiId, i.spiSize, this.nandParts);
 		} else if (i.appBase !== APP_BASE) {
 			throw new StubError(`the stub reports the application at ${hex8(i.appBase)}, this page knows ${hex8(APP_BASE)}`);
 		}
@@ -271,8 +282,8 @@ export class F4Stub extends Stub {
 		const out = [];
 		while (count > 0) {
 			const k = Math.min(count, SUM_MAX);
-			// internal flash reads at memory speed; the SPI flash at about 0.5 MB/s
-			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * (mem === MEM_INTERNAL ? 10 : 20) });
+			const ms = mem === MEM_INTERNAL ? SUM_MS.internal : this.info?.record?.[1] === 2 ? SUM_MS.nand : SUM_MS.spi;
+			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * ms });
 			if (r.length !== 5 * k) throw new StubError(`SUMS reply is ${r.length} bytes, wanted ${5 * k}`);
 			for (let i = 0; i < k; i++) out.push({ crc: u32be(r, i * 5), blank: r[i * 5 + 4] === 1 });
 			addr += k * BLOCK;
@@ -294,17 +305,46 @@ export class F4Stub extends Stub {
 		return bad;
 	}
 
-	// n bytes (whole 4 KB blocks) from addr, every block checked against the radio's CRC-32
+	// n bytes (whole 4 KB blocks) from addr, every block checked against the radio's CRC-32. A read record names no
+	// address, so after a retry one left over from a cut-short request could pass for another block: the radio's sums of
+	// what was asked for then check the copy, and a block that differs is read again. progress(done, n, checking)
 	async readFlash(addr, n, { mem = MEM_INTERNAL, progress = () => {}, signal } = {}) {
 		if (addr % BLOCK || n % BLOCK) throw new StubError("reads are whole 4 KB blocks");
 		const out = new Uint8Array(n);
-		let a = addr, fails = 0;
+		let retried = await this.readBlocks(out, addr, { mem, progress, signal });
+		for (let pass = 0; retried; pass++) {
+			await this.drain(500);
+			const bad = [];
+			for (let off = 0; off < n; off += CHECK_BLOCKS * BLOCK) {
+				if (signal?.aborted) throw new StubError("stopped");
+				const count = Math.min(CHECK_BLOCKS, (n - off) / BLOCK);
+				(await this.blockSums(addr + off, count, mem)).forEach(({ crc }, i) => {
+					const o = off + i * BLOCK;
+					if (crc32(out.subarray(o, o + BLOCK)) !== crc) bad.push(o);
+				});
+				progress(off + count * BLOCK, n, true);
+			}
+			if (!bad.length) break;
+			if (pass >= READ_CHECKS) throw new StubError(`${hex8(addr + bad[0])}: the read does not match the radio's checksum after ${pass + 1} tries`);
+			this.log(`${bad.length} block(s) saved wrong (first ${hex8(addr + bad[0])}), reading them again`);
+			for (const o of bad) await this.readBlocks(out.subarray(o, o + BLOCK), addr + o, { mem, signal });
+		}
+		return out;
+	}
+
+	// READ requests into out; true when any of them had to be asked again. A host can lose bytes of a reply: only
+	// failures with no block between them count against the retries. The log line says whether the missing bytes came
+	// late and whether the serial port reported errors
+	async readBlocks(out, addr, { mem, progress = () => {}, signal }) {
+		const n = out.length;
+		let a = addr, fails = 0, pack = READ_PACK, retried = false;
 		while (a < addr + n) {
 			if (signal?.aborted) throw new StubError("stopped");
-			const count = Math.min(READ_PACK, (addr + n - a) / BLOCK);
+			const count = Math.min(pack, (addr + n - a) / BLOCK);
+			const errors = this.s.lineErrors || 0;
 			try {
 				this.s.clear();
-				const payload = concat(be32(a), new Uint8Array([count, 0]), memByte(mem));
+				const payload = concat(be32(a), new Uint8Array([count, 1]), memByte(mem));	// LZ4 where the stub offers it
 				await this.s.write(concat(new Uint8Array([0x02, OP.READ, 0, payload.length, payload.reduce((x, y) => (x + y) & 0xFF, 0), 0x03]), payload));
 				for (let i = 0; i < count; i++) {
 					const [status, r] = await this.readFrame(2000);
@@ -314,17 +354,22 @@ export class F4Stub extends Stub {
 					if (!blk) throw new FrameError(`${hex8(a)}: block does not match the radio's CRC`);
 					out.set(blk, a - addr);
 					a += BLOCK;
+					fails = 0;
 					progress(a - addr, n);
 				}
-				fails = 0;
+				pack = Math.min(READ_PACK, pack * 2);
 			} catch (e) {
 				if (!(e instanceof FrameError)) throw e;
-				if (++fails > this.retries) throw new StubError(`${hex8(a)}: no clean read after ${fails} tries (${e.message})`);
-				this.log(`${hex8(a)}: ${e.message}, reading again`);
-				await this.drain(200);
+				retried = true;
+				pack = Math.max(1, pack >> 1);
+				const had = this.s.received || 0;
+				await this.drain(500);
+				const seen = `${(this.s.received || 0) - had} bytes came after, ${(this.s.lineErrors || 0) - errors} serial errors`;
+				if (++fails > READ_RETRIES) throw new StubError(`${hex8(a)}: no clean read after ${fails} tries (${e.message}; ${seen})`);
+				this.log(`${hex8(a)}: ${e.message}, reading again (${seen})`);
 			}
 		}
-		return out;
+		return retried;
 	}
 
 	// The board's protected regions (data/f4-stub.json boards[id].protect, board.toml [[flash.protect]]): every erase and

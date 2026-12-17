@@ -269,7 +269,13 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
 
 - LC kinds are reported with `lc_valid` and 9 bytes. A voice burst's LC (PROP bit 4, a superframe's embedded LC)
   is reported as a voice burst with the LC embedded, as a burst-level modem reports it, so the stack takes the call
-  as a late entry. Reported as a header, the call showed as heard from its start.
+  as a late entry. Reported as a header, the call showed as heard from its start. The chip reports a call's LC once (a
+  header or the first embedded LC), not each superframe, and nothing of a slot it no longer receives, terminators
+  included. On `rx_call_ended` (a slot or channel change, digital monitor off, a fade) while it still plays a call, or
+  cut one within `SCT_DMR_REJOIN_MS` (the chip can answer the new slot lock first), the engine ends the calls it
+  plays and restarts the receiver. A call still on the air comes again with its LC, which the stack takes as a late
+  entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
+  after it ended.
 - CSBK, MBC header and data header come with the CRC the chip already checked. The engine rebuilds the CRC-CCITT
   with its mask, so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
   mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted

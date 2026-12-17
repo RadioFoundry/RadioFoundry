@@ -1024,6 +1024,94 @@ static void test_dmr_rx_outbound(void)
 	CHECK(ev_bursts[2].lc_valid && ev_bursts[2].lc[7] == 0x60);
 }
 
+// LCs among the bursts the stack got from event from on
+static int lcs_since(int from)
+{
+	int n = 0;
+
+	for (int i = from; i < nev; i++)
+		n += ev_bursts[i].kind == DMR_BURST_VOICE && ev_bursts[i].lc_valid;
+	return n;
+}
+
+// A slot or channel change mid-call: the stack ends its call and tells the modem (rx_call_ended). The chip reports a
+// call's LC once and nothing of a slot it no longer receives, so the call played ends and the receiver starts over: the
+// chip reports a call still on the air again with its LC (a late entry), and nothing of one that ended meanwhile. A
+// receiver restart (a new frequency) ends the calls played too
+static void test_dmr_rx_call_ended(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t lc[16] = { SCT_F_DMR_SLOT_FOUND, 0xC4, 0x43, SCT_PROP_VOICE | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			   0x52, 0x5C };
+
+	static const uint8_t started[] = { SCT_F_DMR_CALL_SLOT, SCT_ACK_OK };	// the start answered
+
+	start();
+	chip_packet(started, sizeof(started), SCT_TYPE_DMR, 10);
+	m->configure(&rmo);
+	chip_packet(lc, 14, 0x30, 100);
+	CHECK(lcs_since(0) == 1);
+	for (uint32_t t = 160; t < 460; t += 60)
+		sct_dmr_poll(t);
+	CHECK(lcs_since(1) == 0 && nev == 6);	// B..F: no LC of their own
+
+	CHECK(m->rx_call_ended != NULL);
+	int before = nsent;
+	if (m->rx_call_ended != NULL)
+		m->rx_call_ended();
+	const uint8_t *d = sent_field(before, SCT_F_WORK_MODE, NULL);
+	CHECK(nsent > before && d != NULL && d[0] == 1);	// receive again
+	int n = nev;
+	sct_dmr_poll(460);
+	sct_dmr_poll(520);
+	CHECK(nev == n);	// no burst of the ended call
+
+	// Still on the air: the chip reports its LC again
+	chip_packet(lc, 14, 0x30, 560);
+	CHECK(nev == n + 1 && lcs_since(n) == 1);
+	CHECK(ev_bursts[n].ts == 2 && ev_bursts[n].lc[5] == 0x09 && ev_bursts[n].lc[8] == 0x5C);
+	sct_dmr_poll(620);
+	CHECK(nev == n + 2 && lcs_since(n + 1) == 0);
+
+	// A receiver restart alone (the slot verify of a key-up) keeps the call played
+	m->rx_restart();
+	n = nev;
+	sct_dmr_poll(680);
+	CHECK(nev == n + 1);
+
+	// Ended again: no burst after it
+	if (m->rx_call_ended == NULL) {
+		m->stop();
+		return;
+	}
+	m->rx_call_ended();
+	n = nev;
+	sct_dmr_poll(740);
+	sct_dmr_poll(800);
+	CHECK(nev == n);
+
+	// Cut by the chip just before the stack ends its call (the chip answered the new slot lock first): the receiver
+	// still restarts
+	chip_packet(lc, 14, 0x30, 900);
+	CHECK(nev == n + 1);
+	static const uint8_t lost[] = { SCT_F_NEW_EVENT, SCT_EV_SYNC_LOST };
+	chip_packet(lost, sizeof(lost), 0x30, 950);
+	n = nev;
+	sct_dmr_poll(1000);
+	CHECK(nev == n);
+	before = nsent;
+	m->rx_call_ended();
+	d = sent_field(before, SCT_F_WORK_MODE, NULL);
+	CHECK(nsent > before && d != NULL && d[0] == 1);
+
+	// With nothing played or cut lately, an end changes nothing: the verified slot stays
+	sct_dmr_poll(2100);
+	before = nsent;
+	m->rx_call_ended();
+	CHECK(nsent == before);
+	m->stop();
+}
+
 // A direct mode sender framed with BS sync (a simplex hotspot): one burst every other slot, no CACH, so the chip's
 // DMR_SLOT_FOUND TC and each frame's PROP bit 7 are junk and never verify. On a simplex channel every burst goes up
 // with ts 0, the call's own LC under another junk slot neither starts a second call nor restarts the count, and the
@@ -3584,6 +3672,7 @@ int main(void)
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
+	test_dmr_rx_call_ended();
 	test_dmr_rx_bs_direct();
 	test_dmr_rx_voice_count();
 	test_dmr_rx_fec_lc();

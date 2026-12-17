@@ -77,7 +77,7 @@ release = "testing"
 family = "anytone-update"
 keep_codec = false
 stock_versions = ["2.08", "2.09", "PRO 1.21"]
-backup = { stock = "none", rfoundry = "none", spi_size = 0 }
+backup = { stock = "none", rfoundry = "full", spi_size = 0 }
 
 # The GD32F30x stub's board record (stub/f4stub.py, stub-gd32f30x.md 5): its board id (HELLO echoes it) and whether it
 # has run on a radio. The record's other field, the bootloader's end, is APP_BASE
