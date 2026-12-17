@@ -5247,6 +5247,20 @@ static void test_pcm_ring(void)
 	nsent = 0;
 	CHECK(sct_dmr_raw_rx(false, 0) && nsent == 1 && pkt_is(0, SCT_TYPE_DMR, looped, sizeof(looped)));
 	m->pcm_stop();
+
+	// Playback started while the ring receives (a YSF VW call's header): the receive isn't touched, no work mode and no
+	// carrier. The ring's stop at a key-up gives the stream its work mode
+	static const uint8_t io_play[] = { SCT_F_VOCODER_IO_SET, 0x80 };
+
+	pr.pcm_play_io = 0x80;
+	sct_dmr_init(&pr);
+	CHECK(sct_dmr_raw_rx(true, 2));
+	nsent = 0;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, io_play, sizeof(io_play)));
+	nsent = 0;
+	CHECK(sct_dmr_raw_rx(false, 0) && nsent == 1 && pkt_is(0, SCT_TYPE_DMR, looped, sizeof(looped)));
+	m->pcm_stop();
 	CHECK(pkt_find(SCT_TYPE_DMR, idle, sizeof(idle)) >= 0);
 
 	static const uint8_t gain0[2] = { 0, 0 }, gain1[2] = { 0x23, 0x27 };
