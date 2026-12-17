@@ -1576,6 +1576,11 @@ stageFlowTest: stageFlowTest.c $(ROOT)/boot/stage.c $(wildcard $(ROOT)/boot/*.h 
 TESTS   += appNeedTest
 appNeedTest: appNeedTest.c $(ROOT)/platform/cortexm/app_need.h
 	$(CC) $(CFLAGS) -o $@ appNeedTest.c
+# bootGfxTest on a 240 x 320 panel: the icon 4 times its size and the text 3 times
+TESTS   += bootGfxLargeTest
+bootGfxLargeTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
+	$(CC) $(CFLAGS) -Wshadow -DPW=240u -DPH=320u -DICON_S=4u -DTEXT_S=3u -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c
+
 TESTS   += bootGfxNoBatteryTest
 bootGfxNoBatteryTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
 	$(CC) $(CFLAGS) -Wshadow -DBOOT_BATTERY=0 -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c
@@ -1606,11 +1611,12 @@ fotaXferSim: fotaXferSim.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c $(
 		$(CORE)/fota/fota_delta.c $(FOTA) $(CORE)/cps/cps_lz4.c fotaTestKeys.c $(CORE)/support/rsa_verify.c
 
 run: run-fota
-run-fota: fotaStageTest stageFlowTest bootGfxTest bootGfxNoBatteryTest appNeedTest fotaDeltaSim fotaXferTest fotaXferSim rsaVerifyTest
+run-fota: fotaStageTest stageFlowTest bootGfxTest bootGfxLargeTest bootGfxNoBatteryTest appNeedTest fotaDeltaSim fotaXferTest fotaXferSim rsaVerifyTest
 	./rsaVerifyTest
 	./fotaStageTest
 	./stageFlowTest
 	./bootGfxTest
+	./bootGfxLargeTest
 	./bootGfxNoBatteryTest
 	./appNeedTest
 	./fotaXferTest

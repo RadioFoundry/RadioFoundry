@@ -135,7 +135,9 @@ the loader, the radio refuses the restart, and the tools stop before sending any
 ### Screen
 
 A board with a `panel` hook (`boot_panel_t` in `stage_board.h`) gets a screen. The stage lights the panel only when
-there is something to show. Each screen is an icon, with room below for two lines of text and a progress bar.
+there is something to show. Each screen is an icon, with room below for two lines of text and a progress bar. The block is
+centered on the panel and scaled to it: the icon twice its 48x32 pixels on 160x128, four times on 240x320, where the text
+is three times the 5x8 font. A longer line takes the biggest scale it fits at.
 
 | State | Screen | Text | Bar |
 |---|---|---|---|
@@ -177,7 +179,7 @@ factory screen, its status line and the bar while the stub writes. The host prog
 after erasing that sector, so the table and the entry are back in place for the rest of the write.
 
 The icons are drawn as text in `tools/boot_glyphs.py`, which writes `boot_glyphs.inc` (`--check` in `tools/ci.sh`,
-`--png F` for a preview of every screen). Each icon is a run-length image of up to 8 colors. The font is the radio's
+`--png F [WxH]` for a preview of every screen). Each icon is a run-length image of up to 8 colors. The font is the radio's
 5x8, ASCII 0x20-0x7E.
 
 The stage's flow is shared by every Cortex-M platform (`stage.S`, `stage.c`, `stage.ld`, `stage.mk`); a platform

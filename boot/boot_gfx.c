@@ -1,25 +1,30 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The BL2's screen (boot_gfx.h): a screen's icon, two lines of text and the progress bar, drawn a row at a time
-// through the board's panel (stage_board.h). Nothing here is kept in RAM: every call works from its arguments, the flash and the stack.
+// The BL2's screen (boot_gfx.h): a screen's icon, two lines of text and the progress bar, scaled to the
+// board's panel (stage_board.h), in filled rectangles. Nothing here is kept in RAM: every call works from its arguments, the flash and the stack.
 #include <stddef.h>
 #include <stdbool.h>
 #include "boot_gfx.h"
 #include "stage_board.h"
 #include "boot_glyphs.inc"
 
-#define ROW_MAX		160u	// widest row drawn: a line buffer on the stack
 #define WHITE		0xFFFFu
 #define BAR_COLOR	0x07E0u	// green
-// The layout, for a panel of at least 160 x 128: the icon, two lines, the bar, one block centered on the panel's height
-#define ICON_W		96u	// 48 x 32 doubled
-#define ICON_H		64u
-#define LINE_Y		(ICON_H + 6u)
+#define ART_W		48u	// an icon's pixels
+#define ART_H		32u
+// The layout, for a panel of at least 160 x 128: the icon, two lines, the bar, one block centered on the panel. The icon
+// is scaled by s.icon (2 on 160 x 128), everything under it by s.text (1 there): the units below are unscaled
+#define GAP		6u
 #define LINE_H		(BOOT_FONT_H + 2u)
-#define BAR_Y		(LINE_Y + 2u * LINE_H + 6u)
 #define BAR_H		11u
-#define BLOCK_H		(BAR_Y + BAR_H)
 #define BAR_MARGIN	16u
+#define UNDER_H		(GAP + 2u * LINE_H + GAP + BAR_H)
+
+typedef struct {
+	uint32_t icon, text;	// scales
+	uint32_t top;		// the block's first row
+	uint32_t line, bar;	// the first line's and the bar's first row
+} layout_t;
 
 extern const uint8_t _boot_end[];
 #ifndef BOOT_GFX_END	// a host test has no stage to end
@@ -56,14 +61,22 @@ static const boot_panel_t *panel(void)
 	return &stage_board != NULL ? stage_board.panel : NULL;
 }
 
-static uint32_t top(const boot_panel_t *p)
+// The biggest icon that leaves a margin beside it and room under it, then the biggest text that still fits
+static layout_t layout(const boot_panel_t *p)
 {
-	return p->height > BLOCK_H ? (p->height - BLOCK_H) / 2u : 0u;
-}
-
-static uint16_t width(const boot_panel_t *p)
-{
-	return p->width < ROW_MAX ? p->width : ROW_MAX;
+	layout_t l;
+	const uint32_t sw = p->width / (ART_W + 8u), sh = p->height / 60u;
+	l.icon = sw < sh ? sw : sh;
+	l.icon = l.icon != 0 ? l.icon : 1u;
+	l.text = l.icon > 1u ? l.icon - 1u : 1u;
+	while (l.text > 1u && ART_H * l.icon + UNDER_H * l.text > p->height) {
+		l.text--;
+	}
+	const uint32_t h = ART_H * l.icon + UNDER_H * l.text;
+	l.top = p->height > h ? (p->height - h) / 2u : 0u;
+	l.line = l.top + ART_H * l.icon + GAP * l.text;
+	l.bar = l.line + (2u * LINE_H + GAP) * l.text;
+	return l;
 }
 
 static void fill(const boot_panel_t *p, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t color)
@@ -71,54 +84,62 @@ static void fill(const boot_panel_t *p, uint32_t x, uint32_t y, uint32_t w, uint
 	p->rect((uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h, &color, true);
 }
 
-// Icon i of boot_glyphs, centered in the icon area and doubled, on a cleared screen
+// Icon i of boot_glyphs, centered and scaled, on a cleared screen: each run a rectangle, cut at the row's end
 static void icon(const boot_panel_t *p, uint32_t i)
 {
-	const uint32_t x0 = (width(p) - ICON_W) / 2u, y0 = top(p);
 	const uint8_t *img = boot_glyphs + boot_glyph_at[i], *end = boot_glyphs + boot_glyph_at[i + 1u];
 	if (img == end) {
 		return;	// left out of this build (BOOT_BATTERY)
 	}
-	const uint32_t n = img[0], w = img[1u + 2u * n], h = img[2u + 2u * n];
-	const uint32_t x = x0 + (ICON_W - w * 2u) / 2u, y = y0 + (ICON_H - h * 2u) / 2u;
-	const uint8_t *r = img + 3u + 2u * n;
-	uint16_t row[ICON_W];
-	uint16_t color = 0;
-	uint32_t left = 0;
-	for (uint32_t j = 0; j < h; j++) {
-		for (uint32_t k = 0; k < w; k++) {
-			if (left == 0) {
-				const uint32_t c = r < end ? *r >> 5 : n;
-				left = r < end ? (*r++ & 31u) + 1u : UINT32_MAX;
-				color = c < n ? (uint16_t)(img[1u + 2u * c] | img[2u + 2u * c] << 8) : 0;
+	const layout_t l = layout(p);
+	const uint32_t n = img[0], w = img[1u + 2u * n], h = img[2u + 2u * n], s = l.icon;
+	const uint32_t x = (p->width - w * s) / 2u;
+	uint32_t j = 0, k = 0;
+	for (const uint8_t *r = img + 3u + 2u * n; r < end && j < h; r++) {
+		const uint32_t c = *r >> 5;
+		const uint16_t color = c < n ? (uint16_t)(img[1u + 2u * c] | img[2u + 2u * c] << 8) : 0;
+		for (uint32_t left = (*r & 31u) + 1u; left != 0 && j < h;) {
+			const uint32_t run = left < w - k ? left : w - k;
+			if (color != 0) {
+				fill(p, x + k * s, l.top + j * s, run * s, s, color);
 			}
-			left--;
-			row[2u * k] = row[2u * k + 1u] = color;
-		}
-		for (uint32_t d = 0; d < 2u; d++) {
-			p->rect((uint16_t)x, (uint16_t)(y + j * 2u + d), (uint16_t)(w * 2u), 1, row, false);
+			left -= run;
+			k += run;
+			if (k == w) {
+				k = 0;
+				j++;
+			}
 		}
 	}
 }
 
-// Line 0 or 1: n characters, centered, cut at the screen's edge; n = 0 clears the line
+// Line 0 or 1: n characters, centered, at the layout's scale or the biggest smaller one the line fits at, cut at the
+// screen's edge at scale 1; n = 0 clears the line
 static void text(const boot_panel_t *p, uint32_t line, const uint8_t *t, uint32_t n)
 {
-	const uint32_t y = top(p) + LINE_Y + line * LINE_H;
-	uint16_t row[ROW_MAX];
-	fill(p, 0, y, width(p), BOOT_FONT_H, 0);
-	if (n > width(p) / BOOT_FONT_W) {
-		n = width(p) / BOOT_FONT_W;
+	const layout_t l = layout(p);
+	const uint32_t y = l.line + line * LINE_H * l.text;
+	uint32_t s = l.text;
+	fill(p, 0, y, p->width, BOOT_FONT_H * l.text, 0);
+	while (s > 1u && n * BOOT_FONT_W * s > p->width) {
+		s--;
 	}
-	const uint32_t x0 = (width(p) - n * BOOT_FONT_W) / 2u;
-	for (uint32_t fy = 0; fy < BOOT_FONT_H && n != 0; fy++) {
-		for (uint32_t i = 0; i < n; i++) {
-			const uint8_t *g = boot_font[t[i] >= 0x20 && t[i] < 0x7F ? t[i] - 0x20 : '?' - 0x20];
-			for (uint32_t k = 0; k < BOOT_FONT_W; k++) {
-				row[i * BOOT_FONT_W + k] = (g[k] >> fy & 1u) ? WHITE : 0;
+	if (n > p->width / BOOT_FONT_W) {
+		n = p->width / BOOT_FONT_W;
+	}
+	const uint32_t x0 = (p->width - n * BOOT_FONT_W * s) / 2u;
+	for (uint32_t i = 0; i < n * BOOT_FONT_W; i++) {
+		const uint8_t ch = t[i / BOOT_FONT_W];
+		const uint32_t col = boot_font[ch >= 0x20 && ch < 0x7F ? ch - 0x20 : '?' - 0x20][i % BOOT_FONT_W];
+		for (uint32_t fy = 0; fy < BOOT_FONT_H; fy++) {
+			const uint32_t from = fy;
+			while (fy < BOOT_FONT_H && (col >> fy & 1u) != 0) {
+				fy++;
+			}
+			if (fy != from) {
+				fill(p, x0 + i * s, y + from * s, s, (fy - from) * s, WHITE);
 			}
 		}
-		p->rect((uint16_t)x0, (uint16_t)(y + fy), (uint16_t)(n * BOOT_FONT_W), 1, row, false);
 	}
 }
 
@@ -126,18 +147,19 @@ static void text(const boot_panel_t *p, uint32_t line, const uint8_t *t, uint32_
 // the bar clears its whole area
 static void bar(const boot_panel_t *p, uint32_t percent)
 {
-	const uint32_t x = BAR_MARGIN, w = width(p) - 2u * BAR_MARGIN, y = top(p) + BAR_Y;
+	const layout_t l = layout(p);
+	const uint32_t s = l.text, x = BAR_MARGIN * s, w = p->width - 2u * x, y = l.bar, h = BAR_H * s;
 	if (percent > 100u) {
-		fill(p, x, y, w, BAR_H, 0);
+		fill(p, x, y, w, h, 0);
 		return;
 	}
 	for (uint32_t i = 0; i < 2; i++) {
-		fill(p, x, y + i * (BAR_H - 1u), w, 1, WHITE);
-		fill(p, x + i * (w - 1u), y, 1, BAR_H, WHITE);
+		fill(p, x, y + i * (h - s), w, s, WHITE);
+		fill(p, x + i * (w - s), y, s, h, WHITE);
 	}
-	const uint32_t in = w - 4u, done = in * percent / 100u;
-	fill(p, x + 2u, y + 2u, done, BAR_H - 4u, BAR_COLOR);
-	fill(p, x + 2u + done, y + 2u, in - done, BAR_H - 4u, 0);
+	const uint32_t in = w - 4u * s, done = in * percent / 100u;
+	fill(p, x + 2u * s, y + 2u * s, done, h - 4u * s, BAR_COLOR);
+	fill(p, x + 2u * s + done, y + 2u * s, in - done, h - 4u * s, 0);
 }
 
 // One command's length, 0 when it is not whole in left bytes or its argument is out of range

@@ -7,7 +7,7 @@
 # repacked a byte a column (bit 0 the top row), no index: half the size, for the stage's sector.
 #   tools/boot_glyphs.py            write boot/boot_glyphs.inc
 #   tools/boot_glyphs.py --check    fail when the file differs from what this script writes (ci.sh)
-#   tools/boot_glyphs.py --png F    a preview of every screen as the stage draws it on a 160 x 128 panel
+#   tools/boot_glyphs.py --png F [WxH]    a preview of every screen as the stage draws it (160x128 unless given)
 import os
 import re
 import sys
@@ -270,10 +270,14 @@ PREVIEW = [
 
 
 def png(path, pw=160, ph=128):
-	"""PREVIEW on a pw x ph panel in boot_gfx.c's layout, side by side at twice the size"""
+	"""PREVIEW on a pw x ph panel in boot_gfx.c's layout, side by side, a small panel at twice the size"""
 	from PIL import Image
-	icon_h, line_y, line_h, bar_h, margin = 64, 64 + 6, 8 + 2, 11, 16
-	bar_y = line_y + 2 * line_h + 6
+	s = max(1, min(pw // (W + 8), ph // 60))	# boot_gfx.c layout(): the icon's scale, then the text's
+	t = max(1, s - 1)
+	while t > 1 and H * s + 43 * t > ph:
+		t -= 1
+	line_y, line_h, bar_h, margin = H * s + 6 * t, 10 * t, 11 * t, 16 * t
+	bar_y = line_y + 2 * line_h + 6 * t
 	top = (ph - (bar_y + bar_h)) // 2
 	cols = font_cols()
 	names = [g for g, _ in GLYPHS]
@@ -288,23 +292,26 @@ def png(path, pw=160, ph=128):
 		for r in b[3 + 2 * n:]:
 			v = pal[r >> 5]
 			px += [((v >> 11) << 3, ((v >> 5) & 63) << 2, (v & 31) << 3)] * ((r & 31) + 1)
-		ix, iy = x0 + (pw - 2 * W) // 2, top + (icon_h - 2 * H) // 2
+		ix, iy = x0 + (pw - s * W) // 2, top
 		for k, c in enumerate(px):
 			x, y = k % W, k // W
-			scr.paste(c, (ix + 2 * x, iy + 2 * y, ix + 2 * x + 2, iy + 2 * y + 2))
+			scr.paste(c, (ix + s * x, iy + s * y, ix + s * x + s, iy + s * y + s))
 		for li, line in enumerate(lines):
-			tx, ty = x0 + (pw - 5 * len(line)) // 2, top + line_y + li * line_h
+			u = max([k for k in range(1, t + 1) if 5 * k * len(line) <= pw] or [1])
+			tx, ty = x0 + (pw - 5 * u * len(line)) // 2, top + line_y + li * line_h
 			for j, ch in enumerate(line):
 				for cx, col in enumerate(cols[ord(ch) - 0x20]):
 					for fy in range(8):
 						if col >> fy & 1:
-							scr.putpixel((tx + 5 * j + cx, ty + fy), (255, 255, 255))
+							scr.paste((255, 255, 255), (tx + (5 * j + cx) * u, ty + fy * u,
+												  tx + (5 * j + cx + 1) * u, ty + (fy + 1) * u))
 		if pct is not None:
 			bx, by, bw = x0 + margin, top + bar_y, pw - 2 * margin
 			scr.paste((255, 255, 255), (bx, by, bx + bw, by + bar_h))
-			scr.paste((0, 0, 0), (bx + 1, by + 1, bx + bw - 1, by + bar_h - 1))
-			scr.paste((0, 252, 0), (bx + 2, by + 2, bx + 2 + (bw - 4) * pct // 100, by + bar_h - 2))
-	scr = scr.resize((scr.width * 2, scr.height * 2), Image.NEAREST)
+			scr.paste((0, 0, 0), (bx + t, by + t, bx + bw - t, by + bar_h - t))
+			scr.paste((0, 252, 0), (bx + 2 * t, by + 2 * t, bx + 2 * t + (bw - 4 * t) * pct // 100, by + bar_h - 2 * t))
+	if pw <= 160:
+		scr = scr.resize((scr.width * 2, scr.height * 2), Image.NEAREST)
 	scr.save(path)
 
 
@@ -312,7 +319,9 @@ def main():
 	check()
 	text = render()
 	if "--png" in sys.argv:
-		png(sys.argv[sys.argv.index("--png") + 1])
+		at = sys.argv.index("--png")
+		size = sys.argv[at + 2] if len(sys.argv) > at + 2 else "160x128"
+		png(sys.argv[at + 1], *(int(v) for v in size.split("x")))
 	elif "--check" in sys.argv:
 		if not os.path.exists(OUT) or open(OUT).read() != text:
 			sys.exit("boot/boot_glyphs.inc is out of date: tools/boot_glyphs.py")
