@@ -43,6 +43,8 @@ BOOT_SHARED_SRC := drivers/flash/spi_nand/spi_nand.c drivers/flash/nand_fota/nan
 # (2,896 bytes, a DMR data packet down to the network services) needs more too
 # The UI task: 1,736 bytes deep with P25 off (make stack-check), the overhead and margin
 MCU_DEFS   += -DUI_TASK_STACK_WORDS=520
+# YSF VW's voice codec gets its own RAM: the baseband codes the DMR voice, so no vocoder lends any
+BOARD_YSF_VW_OWN := y
 # The SCT link's readers (sct_link.h) for the dibit ring of P25 and NXDN
 MCU_DEFS   += -DSCT_LINK_READERS=$(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),1,0)
 # P25 and NXDN (CONFIG_P25, CONFIG_NXDN) deepen both, P25 trunking most (start 3,304 bytes, radio 3,760: make stack-check)
