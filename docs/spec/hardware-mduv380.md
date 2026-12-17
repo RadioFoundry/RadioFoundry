@@ -261,7 +261,10 @@ the open-firmware CPS). **The TYT images read only the factory registers** (imag
 each, at 0x1000 and 0x2000) go into one 512-byte RAM table, and no working copy at flash 0x10000 is read.
 
 - Power rows (UHF at 0x10, VHF at 0x19, then 0x20...) hold real points at the even offsets; the images overwrite the
-  odd slots with the average of their neighbors.
+  odd slots with the average of their neighbors. The reader does the same for every 9-point UHF row (0x010 to 0x1A0,
+  gains included) and takes its points from the table's band ends, as the DM-1701's does
+  ([hardware-dm1701.md](hardware-dm1701.md) 12.3). Not checked against an MD-UV380 table: the DM-1701's two are the only
+  ones read.
 - The DAC gets the row byte times 255, left-aligned (about the byte times 16 in 12 bits).
 - Table bytes 0x02 and 0x03 are the battery level thresholds (section 6).
 

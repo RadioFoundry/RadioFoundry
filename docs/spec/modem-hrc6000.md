@@ -1065,9 +1065,13 @@ receive set-up's slot clock runs on; about 28.7 ms after a stop with 0x40 = 0x03
   one idle slot follows it, and the PA drops at the next timeslot interrupt, so about 28 ms of idle follow the last
   symbol. Then `AIR_EV_TX_DONE`, the deviation pair back and the receive set-up. With no timeslot interrupt for
   200 ms the transmission is dropped the same way.
-- Deviation: Mod1 (0x46) moves the outer deviation linearly, about 23.8 Hz per step, through zero; Mod2 (0x45) must
-  keep its ratio to Mod1 (about 0.51). `tx_begin` reads the pair the board set for the channel (calibrated for
+- Deviation: Mod1 (0x46) moves the outer deviation linearly, through zero (assumed on a board where it was not
+  measured). The slope is the board's: about 23.8 Hz per step with Mod2 (0x45) at about 0.51 of Mod1 on one board
+  (pair 0x52 / 0x2A), and about 51-57 Hz per step with Mod2 0x7F, about 3.5 times Mod1, on another. Mod2 must keep
+  its ratio to Mod1. `tx_begin` reads the pair the board set for the channel (calibrated for
   1944 Hz) and scales both by target / 1944: from 0x52 / 0x2A, 1800 Hz is 0x4C / 0x27 and 2400 Hz 0x65 / 0x34.
+  Every profile's deviation therefore follows the board's DMR calibration: a pair that sends DMR x % high sends NXDN,
+  P25 and M17 x % high too. The provider has no deviation reference of its own.
   Above Mod1 0x65 is not checked. For C4FM the target is the deviation / 0.946: the chip's pulse is DMR's, and a C4FM
   receiver reads 0.946 of its outer level (measured off air from the SDR bench's I/Q: 0.903 gave 1873-1900 Hz for
   1800 Hz, 104-106 %; 0.946 gives 1783-1793 Hz). 0x04 moves the carrier (about +24 Hz per step); 0x47 and 0x48 do
@@ -1093,7 +1097,9 @@ every unit decoded, no voice bit corrected, voice units 180 ms apart, the outer 
 calibrated pair. A trunked call runs on it: the control channel held, the three requests sent as single bursts and
 heard off air, the retune to the granted channel inside the grant's wait ([p25-trunking.md](p25-trunking.md)).
 NXDN ([nxdn.md](nxdn.md)) transmits at both rates, checked off air: 2400 symbols/s with an outer deviation of 1012 Hz,
-4800 symbols/s with 2399 Hz, no CRC failure in either. The correlator does not receive it: it needs a sync of 24
+4800 symbols/s with 2399 Hz, no CRC failure in either. On a second radio of the same model whose DMR read 31 % high
+(a calibration lookup that used the table's odd points, since fixed), NXDN read 32 % high at 4800 symbols/s: the error
+is the calibration's (10.3). The correlator does not receive it: it needs a sync of 24
 outer symbols that comes again within `RX_SPACING_MAX` (10.2), and NXDN has a 10-symbol frame sync word. A board with
 the FM copy receives it through that (10.6); another board's fit gives NXDN transmit only. On air still to check: the receive
 set-up straight after the DMR one and after a transmission (one entry straight from a layer 2 restart gave no
