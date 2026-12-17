@@ -555,9 +555,9 @@ chip descriptor's `slc_rx_addr` gives the location; a chip without one reports n
 | Signal | Rule |
 |---|---|
 | Terminator with LC, good CRC | ends the call in **direct mode**. Through a repeater, ignore it: the repeater echoes our own terminators, which would end our next reception |
-| no valid burst for 13 timeslot interrupts while receiving (about 390 ms) | call over; restart the receiver. The restart drops the chip's sync, so it costs more than the wait ([gotchas 1.12](gotchas.md)) |
+| no valid burst for 13 timeslot interrupts while receiving (about 390 ms) | call over; restart the receiver. The restart drops the chip's sync, so it costs more than the wait ([gotchas 1.12](gotchas/01-hrc6000-timing.md)) |
 | no valid burst for 20 timeslot interrupts while idle, and no report of any kind for as long (reports put the restart off to 40 interrupts at most: a chip on junk timing reports junk) | restart the receiver, once per quiet period. Every restart starts a new period (as the HR_C7000 driver's stale count does): the chip can keep timing from a search and report nothing of a carrier that starts later. The idle and lost restarts are the period's own, and a hunt dwell restarts on its own schedule. A restart left pending keeps the reason it was first asked for when another rule asks in the same slot. A scan dwell (under 600 ms) never reaches the restart, and a scan probe (700 ms) or a wake whose sender the chip reports gets none |
-| an aligned start (through a repeater) waiting for its slot, no valid burst for 8 timeslot interrupts and no slot timing | restart the receiver, every 8 interrupts until the slot is found or the start times out at 1.5 s ([gotchas 1.13](gotchas.md)). Diagnostics: `rs ... a` |
+| an aligned start (through a repeater) waiting for its slot, no valid burst for 8 timeslot interrupts and no slot timing | restart the receiver, every 8 interrupts until the slot is found or the start times out at 1.5 s ([gotchas 1.13](gotchas/01-hrc6000-timing.md)). Diagnostics: `rs ... a` |
 | no timeslot interrupt for 200 ms while not idle | the modem has stopped: re-initialize the DMR state and the receiver |
 | slot captured but silent for the "capture timeout" (user setting, seconds) through a repeater, no slot filter | switch to the other slot |
 | slot sync search timeouts | 2.5 s at start-up, 390 ms (one superframe + one slot) while scanning |
@@ -668,7 +668,7 @@ Common: 0x21=0xA2 (polite to own CC, clear the encode buffer), 0x22=0x86 (start 
   and keeps the timing the over was aligned with to its end, where passive timing comes back. In passive timing the
   chip followed the outbound heard in the listen slots and stepped its own bursts (104 us on the HR_C5000, about
   63 us on the HR_C6000), away from the repeater's grid, and each step's burst reached the repeater with bit errors
-  ([gotchas.md](gotchas.md) 14.6.1).
+  ([gotchas](gotchas/14-sfr.md) 14.6.1).
 - **Through a repeater, nothing heard**: wake it (section 6.5) first.
 - **Data**: as voice, but the sequence sends the queued bursts instead of headers and voice.
 
@@ -816,7 +816,7 @@ bit 1 switches it on (the manual: in FM mode, receive opens the voice channel's 
 doesn't reach the line out then, with the bit set or clear. A board whose FM audio comes from elsewhere puts 0x10 back
 to DMR after the FM receive rows (`hrc6000_fm_rx_pcm()`), so PCM plays in FM receive as it does in DMR. Where the
 chip must stay in FM, the prompt tone FIFO (8.1) carries the speaker's PCM instead: the FIFO reaches the line out in FM mode
-([gotchas.md](gotchas.md) 1.14). That is the FM copy (10.6), which plays every block there, and FM receive on a board
+([gotchas](gotchas/01-hrc6000-timing.md) 1.14). That is the FM copy (10.6), which plays every block there, and FM receive on a board
 whose FM audio comes through the chip, which plays a beep there only while the PCM route is on. The FM feed-through
 (0x36) is off for that time, so the beep and the FM audio take turns on the line out. The board reports its chip in
 FM receive (`stm32_i2s_pcm_fm_chip`), and clears that report before a DMR set-up or a transmission: a beep while keyed stays

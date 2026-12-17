@@ -258,6 +258,6 @@ of `core/`, put anything that costs flash behind a `CONFIG_` switch, and make su
 | `tools/` | Flashing (`rfoundry`), release packaging, codec merge, CPS client, debug link client (`rfoundry_debug.py`), CI, SDR bench tools |
 | `tests/host/` | Unit and SIL tests, the UI simulator (`tests/host/sim`) |
 | `tests/hil/` | HIL tests: pytest against a radio and the SDR bench |
-| `docs/spec/` | Behavior, hardware facts and protocols; `gotchas.md` lists past bugs by subsystem |
+| `docs/spec/` | Behavior, hardware facts and protocols; `gotchas.md` indexes past bugs, one page per subsystem in `gotchas/` |
 | `docs/ux/` | UI principles, flows, the screenshot gallery |
 | `docs/user/`, `docs/dev/`, `docs/testing/` | User manual (built to PDF on release tags), developer documentation, test procedures |

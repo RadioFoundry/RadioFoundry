@@ -103,5 +103,5 @@ Features that cost flash sit behind `CONFIG_` switches (`config/features.mk`, `c
 
 ## Gotchas
 
-[docs/spec/gotchas.md](../spec/gotchas.md) collects the lessons from earlier firmware work, by subsystem: modem
-timing, hotspot buffering, data retries, storage. Read the section for the subsystem you touch.
+The gotchas collect the lessons from earlier firmware work, one page per subsystem: modem timing, hotspot buffering,
+data retries, storage. Read the page for the subsystem you touch; [the index](../spec/gotchas.md) lists them.

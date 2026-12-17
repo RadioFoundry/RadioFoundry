@@ -52,7 +52,7 @@ dark until a power cycle. Set LCSFC_BAUDR = 4 before the reset (measured).
 
 The Baofeng bootloader starts the PLL itself but leaves the XIP controller in single-bit mode at the reset divider
 (QUAD_ENABLE = 0, LCSFC_BAUDR = 4). Steps 2 and 3 must run anyway. Measured, 11.5 KB of straight-line code from flash: 2.9 ms as left, 0.9 ms with quad mode, 0.48 ms with quad mode and divider 2.
-Before the fix the idle radio used about 80% of the CPU and DMR voice encoding could not keep up (measured). The rule is [gotchas.md](gotchas.md) 2.7.
+Before the fix the idle radio used about 80% of the CPU and DMR voice encoding could not keep up (measured). The rule is [gotchas](gotchas/02-hrc7000-timing.md) 2.7.
 
 ### 1.2 Boot header and start-up
 
@@ -159,7 +159,7 @@ Registers at base +: RBR/THR/DLL 0x00, DLH/IER 0x04, IIR/FCR 0x08, LCR 0x0C, LSR
 A reset with the host polling left the debug link deaf until a power cycle (bench 2026-10-22; quiet resets came back every time): the host
 was still sending, the divisor write was dropped while the UART was busy, and the low divisor byte went out as data. Every UART set-up
 (`platform/hrc7000/uart_format.h`) therefore drains the RX FIFO, writes, reads LCR, DLL and DLH back and tries again until they stick (about
-100 ms at most). The general rule is [gotchas.md](gotchas.md) 2.8.
+100 ms at most). The general rule is [gotchas](gotchas/02-hrc7000-timing.md) 2.8.
 
 ### 3.2 SPI master (DesignWare SSI)
 

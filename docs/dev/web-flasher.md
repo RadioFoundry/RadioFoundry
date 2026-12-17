@@ -658,7 +658,7 @@ A USB-serial cable (FTDI, CH340, CP210x or PL2303 vendor id; not the WebUSB stan
 (`SerialStream.open()`, `sendsData()` in `link.js`): the port is opened with a 256-byte buffer and takes 8 KB of 0xFF,
 which must leave within their time on the line plus `limits.sendCheck` (0.7 s + 1.5 s at 115200). An adapter whose
 sending side stopped takes about 1 KB and then nothing, and fails as `CableError("stalled")`: the connect step shows
-the cable fault, with Try Again ([gotchas.md](../spec/gotchas.md) 16.6). The pending write is aborted, never
+the cable fault, with Try Again ([gotchas](../spec/gotchas/16-input.md) 16.6). The pending write is aborted, never
 drained: a drain on such an adapter froze the browser. `knownRadioPort()` throws that fault when no other granted port
 answers. A cable that passes waits for the burst to leave before the port is closed and opened again with the 64 KB
 buffer, and `SerialStream.close()` waits for whatever was written (`outUntil`, at most 3 s): a port closed with data
@@ -673,7 +673,7 @@ flash address, and doesn't count the ones in an echo of the frame just sent (the
 The greeting, answers already on their way and then the sign-off is `rom-deaf`: nothing the cable sends reaches
 the radio, and the connect step shows it as the cable fault `oneway` instead of offering another try. Two bursts of
 a few bytes 25 to 300 ms apart, then a quiet line, with no greeting in them, is `rom-garbled`: the ROM's two frames
-read at the wrong rate (a cable adapter in a bad state, [gotchas](../spec/gotchas.md) 16.6), shown at once as the cable
+read at the wrong rate (a cable adapter in a bad state, [gotchas](../spec/gotchas/16-input.md) 16.6), shown at once as the cable
 fault `rom_garbled`. Stray bytes from the power switch come one at a time and don't count. Answering only
 after the greeting arrived failed often on the first try, so every wait for the ROM uses the **slow cable mode**
 (`powerCycle()` in `c7000ui.js`; it was once a choice offered after a failure, and a collapsed note on these panels

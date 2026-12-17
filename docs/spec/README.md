@@ -6,7 +6,7 @@ What the firmware does and what the hardware needs: one page per subsystem, writ
 it. Behavior specs are radio-independent. A radio's own facts (pins, chips, quirks, measurements) are on its pages,
 named by the board id: `hardware-<id>.md`, `codec-<id>.md` and, for some, `<id>-migration.md`. The radios and their
 chips are in [radios.md](radios.md); which radio has which feature is in [feature-matrix.md](../feature-matrix.md).
-Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](../dev/README.md) for process.
+Past bugs, one page per subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](../dev/README.md) for process.
 
 ## Radio features and the user interface
 
@@ -127,7 +127,7 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 |---|---|
 | [crash-log.md](crash-log.md) | The crash log: fault capture on each platform, the record kept across the restart, the fault trace, the packed report |
 | [watchdog.md](watchdog.md) | The hardware watchdog: the idle task's feed, timeouts, long operations, leaving the application, bench tests |
-| [gotchas.md](gotchas.md) | Past bugs and traps, by subsystem |
+| [gotchas.md](gotchas.md) | Past bugs and traps: the index of the per-subsystem pages in `gotchas/` |
 
 ## Radios
 
