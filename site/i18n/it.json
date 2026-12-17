@@ -745,7 +745,7 @@
  "flash.backup.task_title": "Backup di {name}",
  "flash.backup.openfw_next": "Se la radio esegue un altro firmware open, torna indietro e scegli “Un altro firmware open” come firmware attuale.",
  "flash.backup.task_lead": "Collega la radio e accendila con RadioFoundry in esecuzione.",
- "flash.backup.from.rfoundry_text": "Tutto ciò che contiene la radio, tramite il collegamento di debug: firmware, codec, calibrazione, canali e impostazioni.",
+ "flash.backup.from.rfoundry_text": "Tutto ciò che contiene la radio: firmware, codec, calibrazione, canali e impostazioni.",
  "flash.backup.from.openfw_text": "Tutto, letto tramite il collegamento di programmazione di quel firmware. Nulla sulla radio cambia.",
  "flash.backup.from.stock_text": "Il firmware installato in fabbrica. La pagina non può ancora farne il backup.",
  "flash.backup.from.unknown_text": "Qualsiasi altro firmware, oppure non sai cosa esegue la radio.",

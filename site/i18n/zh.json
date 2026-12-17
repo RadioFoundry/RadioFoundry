@@ -745,7 +745,7 @@
  "flash.backup.task_title": "备份 {name}",
  "flash.backup.openfw_next": "如果电台运行其他开源固件，请返回并选择“其他开源固件”作为当前固件。",
  "flash.backup.task_lead": "连接电台，并在运行 RadioFoundry 的状态下开机。",
- "flash.backup.from.rfoundry_text": "电台内的全部内容，通过调试链路读取：固件、编解码器、校准、信道和设置。",
+ "flash.backup.from.rfoundry_text": "电台内的全部内容：固件、编解码器、校准、信道和设置。",
  "flash.backup.from.openfw_text": "全部内容，通过该固件的编程连接读取。电台上的内容不会改变。",
  "flash.backup.from.stock_text": "出厂时安装的固件。本页面目前还无法备份它。",
  "flash.backup.from.unknown_text": "其他任何固件，或您不知道电台运行什么。",
