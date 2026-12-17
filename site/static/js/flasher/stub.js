@@ -353,6 +353,8 @@ export class Stub {
 		const bad = async (why, damaged) => {
 			this.retried++;
 			if (damaged || lost >= LINK_CHECK_LOST) {
+				// the rest of a streamed read (3 s at 115200 baud), or it hides the next replies; the fault found is reported
+				try { await this.drain(300); } catch (e) { /* gone */ }
 				const text = `the cable or USB link to the radio is unreliable (${why}, after ${moved >> 10} KB)`;
 				if (this.mayBeIncomplete()) throw new StubError(text);	// keepWriting says what that means: never "nothing was erased"
 				throw new CableError("unreliable", `${text}: nothing was erased or written`);

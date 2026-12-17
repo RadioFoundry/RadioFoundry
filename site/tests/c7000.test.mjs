@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { crc32, equal, sha256, sleep } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport } from "../static/js/flasher/stub.js";
+import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
@@ -832,6 +832,17 @@ test("keepWriting: a refusal passes through as itself, and only a link fault aft
 	// only a link's own failures count: a bug or a plain error is never taken for a cable drop
 	for (const e of [new TypeError("x is not a function"), new ReferenceError("y is not defined"), new RangeError("bad length"), new Error("something else")]) assert.ok(!isTransport(e), e.name);
 	assert.ok(isTransport(Object.assign(new Error("stalled"), { name: "CableError" })) && isTransport(new DOMException("gone", "NotFoundError")));
+});
+
+test("a link check stopped mid-stream waits for the rest, so the restart's replies aren't lost in it", async () => {
+	const s = new Stub({ buf: new Uint8Array(0), clear() {} }, { log: quiet });
+	const steps = [];
+	s.probeLen = () => 64;
+	s.request = async () => { throw Object.assign(new StubError("refused"), { status: BADOP }); };
+	s.linkBlocks = async () => { throw new FrameError("frame checksum"); };
+	s.drain = async () => { steps.push("drain"); return true; };
+	await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === "unreliable");
+	assert.deepEqual(steps, ["drain"]);
 });
 
 test("the link check reads the bootloader area below the application, full sectors on a rerun too", async (t) => {

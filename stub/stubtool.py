@@ -2137,7 +2137,7 @@ class Radio:
         except (LinkError, LinkLost) as e:      # a rerun on a radio that may be incomplete: as tolerant as the first
             if not self.raised():
                 raise
-            self.fall_back(str(e))
+            self.fall_back(getattr(e, "why", str(e)))
             self._check_link()
 
     def _check_link(self):
@@ -2149,12 +2149,17 @@ class Radio:
             nonlocal lost
             self.retried += 1
             if damaged or lost >= LINK_CHECK_LOST:
+                try:
+                    self.drain(0.3)     # the rest of a streamed read (3 s at 115200 baud), or it hides the next replies
+                except (DumpError, OSError):
+                    pass                # the fault found is the one to report
                 why = "the cable or USB link to the radio is unreliable (%s, after %d KB)" % (why, moved // 1024)
                 if self.may_be_incomplete():        # keep_installing says what that means: never "nothing was erased"
                     raise LinkLost(why)
-                raise LinkError("%s: nothing was erased or written, so the radio is restarted into its unchanged "
-                                "firmware. %s, or try another USB port. Then run the same command again"
-                                % (why, CABLE_ADVICE))
+                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s, or try another "
+                              "USB port. Then run the same command again" % (why, CABLE_ADVICE))
+                e.why = why
+                raise e
             lost += 1
             self.log("link check: %s, once more" % why)
             self.drain(0.3)
@@ -4496,6 +4501,26 @@ def self_test():
     rr.read_state()
     leave_untouched(rr, PLAIN, log=said.append)
     check(reset and "restarted" in said[0], "a failed link check, nothing erased: the radio restarted (%s)" % said)
+    # ... also when the check stopped in the middle of a streamed read: at a low rate the rest arrives for seconds, and
+    # the restart's own replies must not be lost in it
+    fake, rr = plain_radio()
+    tail, real_read = [0.0], fake.read
+    fake.read = lambda n: b"\x55" * min(n, 64) if time.monotonic() < tail[0] else real_read(n)
+
+    def cut_stream(count):
+        tail[0] = time.monotonic() + 1.0
+        raise FrameError("frame checksum")
+        yield
+    rr.link_blocks = cut_stream
+    reset, said = [], []
+    rr.reset_chip = lambda: reset.append(1)
+    try:
+        rr.check_link()
+        check(False, "a link check stopped mid-stream raises")
+    except LinkError as e:
+        check("restarted" not in str(e), "a failed link check doesn't claim the restart before it is done (%s)" % e)
+    leave_untouched(rr, PLAIN, log=said.append)
+    check(reset and "was restarted" in said[0], "a link check stopped mid-stream: the radio restarted (%s)" % said)
     # --attach to a loader configured for another radio: refused before CONFIG (main attaches through attach_for)
     other = next(k for k, b in C7_BOARDS.items() if b["id"] != C7_BOARDS[PLAIN]["id"])
     fake, rr = plain_radio()

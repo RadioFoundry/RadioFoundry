@@ -292,7 +292,7 @@ class StubRoute(unittest.TestCase):
         self.assertEqual(fake.images["progmem"], before)
         self.assertEqual(fake.writes, [])
         self.assertIn("nothing was erased or written", str(e.exception))
-        self.assertIn("restarted into its unchanged firmware", str(e.exception))
+        self.assertIn("the radio keeps its firmware", str(e.exception))
         self.assertNotIn("keeps running", str(e.exception))
         self.assertEqual(fake.pokes[-1][0], st.SYS_SOFT_RSTN)		# restarted into its firmware as it was
         self.assertIn("USB extension cable", str(e.exception))

@@ -201,7 +201,7 @@ are normal, and 230400 or 921600 are not offered as such. On the cables tested s
 - **A message about retries**: the tool checks every block and asks again when a block arrives damaged. A few retries are
   normal. If the tool gives up before the install wrote anything, leave loader mode and run the tool again.
 - **"the cable or USB link to the radio is unreliable"**: the check before the install found damaged frames. Nothing
-  was erased or written, and the radio is restarted into its unchanged firmware. Plug the radio straight into the
+  was erased or written, so the radio keeps its firmware, and the tool restarts the radio. Plug the radio straight into the
   computer, with no USB extension cable or hub, or use another USB port. Use a short, good cable (for a programming
   cable, one with an FTDI chip), and run the same command again.
 - **"The radio has no complete firmware right now"**: the install stopped after writing started, and three tries did
