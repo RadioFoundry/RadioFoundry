@@ -11,15 +11,17 @@
 // from the sums before and after them there (TWO_K, below).
 //
 // The cost is per filtered sample (24,000 a second at 4800 symbols), so that path is kept short (../dsp/fxp.h has
-// the rules and the kernels): the fit runs where the step and sign gates allow a pattern or a candidate needs it, the
+// the rules and the kernels): the fit runs only where a gate of one bit per symbol says a pattern can be there, the
 // input history is laid out twice so the interpolator reads one run, and nothing in it divides or needs 64 bits.
 #include "air_softmodem.h"
-#include "air_rx_work.h"
 
 #include <string.h>
 
 #include "../dsp/fxp.h"
 #include "air_syms.h"
+#if CONFIG_AIR_RX_ADAPT
+#include "../radio/tones.h"
+#endif
 
 // The per-sample path: the linker may place hot code where the processor runs it fastest (a GD32F30x runs only its
 // first 256 KB of flash without wait states)
@@ -37,6 +39,10 @@ _Static_assert((EQ_MAX & (EQ_MAX - 1)) == 0, "the equalizer's ring is a power of
 // A fit's error: 256 x the mean square distance of the samples from the fitted line, in symbol levels. 92 is 0.6
 // of a level RMS, where slicing already fails often: a sync worse than that gives no timing worth taking
 #define Q_MAX		92
+// ... but a CTCSS tone under the sync is part of that distance: 650 Hz of a tone near 250 Hz takes a sync to 99-130,
+// and the tones near a multiple of the frame rate come to every sync at the same place, so a call stayed unlocked for
+// seconds. A profile that asks for the tone notch takes a sync up to here (no false one in a minute of noise)
+#define Q_MAX_TONE	160
 #define LVL_NOM		(LINE_LVL * 256)
 #define LVL_MAX		(LVL_NOM * 3 / 2)
 #define LVL_MIN_KNOWN	(LVL_NOM * 7 / 12)	// as the framer's limits
@@ -62,8 +68,6 @@ static uint8_t track_shift_for(const air_profile_t *p, uint32_t rate_hz)
 }
 #define HOLE_US		2000			// input time off by more: samples were lost
 #define GAIN_MAX	(1u << 20)		// 16 line units per summed count
-
-uint32_t air_softmodem_search_calls;
 // A slope tap: the leak's range (the sum stays in 32 bits: 2^16 x 2^LEAK_MAX), the offset average ahead of the
 // integrator (2^10 samples: an offset left in is multiplied by up to 2^leak; from an open its window starts at 2^4
 // and doubles every 256 samples, so a signal from the first sample is not lost to a 1 s settling), the baseline's
@@ -100,12 +104,14 @@ _Static_assert(TWO_K * SPS <= EMIT_AT, "the symbols ahead are in the line when o
 #define TWO_Q		14852
 #define TWO_MIX		12
 // The gate (filtered, below): the steps of four levels or more between a pattern's neighboring symbols, as bits.
-// Require all but one of the pattern's large steps in the newest 17 symbols. Short all-outer patterns
-// with few steps use an exact sign history instead.
+// A fit with two of them missing (a step the wrong way, or none) is over Q_MAX whatever the rest does: the two cost
+// 10.7 levels squared at least, 256 x 10.7 / 24 symbols = 113. So a pattern is fitted only with one missing at most.
+// Under Q_MAX_TONE such a fit could pass: there the gate is the stricter of the two
+// (of the 16 newest steps: what the state has room for; random samples pass a pattern with 8 large steps one time
+// in 28, one with 11 one time in 170)
 
 #if AIR_SOFTMODEM_NXDN_RX
 #define NXDN_TAPS	AIR_SOFTMODEM_NXDN_TAPS
-#define FIR(m)		((m)->box == 1)	// NXDN's filter in place of the box (no box sums a single sample)
 // NXDN's receive filter at five samples a symbol, Q14, summing to 16384 (a held level passes as it is). TS 1-A 3.5 gives
 // root raised cosine 0.2 times the inverse of the transmit shaper; these taps are the least squares fit, over 31
 // taps, of that pair's aim: the transmit pulse (3.4) through them crosses zero at every other symbol. With 3.4's pulse
@@ -168,9 +174,10 @@ static bool rate_ok(const air_profile_t *p, uint32_t rate_hz, uint16_t *step, ui
 {
 	uint32_t out = (uint32_t)p->sym_rate * SPS, g;
 
-	// Below 8 kHz a 4800 symbol/s signal does not fit; above twice the filtered rate the interpolator (which does
-	// not filter for the lower rate) would fold noise in
-	if (!p->sym_rate || rate_hz < 8000 || rate_hz > 2 * out || rate_hz > 48000 || rate_hz < (uint32_t)p->sym_rate * 5 / 3)
+	// Below 8 kHz a 4800 symbol/s signal does not fit, nor one whose symbol rate is past three quarters of the rate
+	// (6000 symbols/s at 8 kHz: a band to about 3.6 kHz, under the 4 kHz Nyquist frequency); above twice the filtered
+	// rate the interpolator (which does not filter for the lower rate) would fold noise in
+	if (!p->sym_rate || rate_hz < 8000 || rate_hz > 2 * out || rate_hz > 48000 || rate_hz < (uint32_t)p->sym_rate * 4 / 3)
 		return false;
 	g = gcd32(rate_hz, out);
 	if (rate_hz / g + out / g > 0xFFFF)
@@ -272,6 +279,13 @@ bool air_softmodem_rx_path(air_softmodem_t *m, const hal_baseband_t *bb)
 	return air_softmodem_rx_hp(m, bb->rx_hp_hz) && air_softmodem_rx_eq(m, bb->rx_eq, bb->rx_eq_n, bb->rx_eq_at);
 }
 
+#if CONFIG_AIR_RX_ADAPT
+static void adapt_open(air_softmodem_t *m);
+static void adapt_reset(air_softmodem_adapt_t *a, bool tone);
+static void dcs_reset(air_softmodem_adapt_t *a);
+static void dcs_unlock(air_softmodem_adapt_t *a);
+#endif
+
 uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 {
 	uint16_t step, den, lo;
@@ -283,9 +297,9 @@ uint32_t air_softmodem_rx_fit(const air_profile_t *p, const hal_baseband_t *bb)
 		return 0;
 	if (!rate_ok(p, bb->rx_rate_hz, &step, &den))
 		return 0;
-	// The band: up to a little past half the symbol rate, and down to where a run of one level still holds (four
-	// levels have no room for a sagging baseline)
-	if (bb->rx_hi_hz < (uint32_t)p->sym_rate * 11 / 20)
+	// The band: up to a little past half the symbol rate (H-DQPSK decodes from about 0.52 of it on air), and down to
+	// where a run of one level still holds (four levels have no room for a sagging baseline)
+	if (bb->rx_hi_hz < (uint32_t)p->sym_rate * (p->shape == AIR_SHAPE_HDQPSK ? 31u : 33u) / 60)
 		return 0;
 	lo = bb->rx_lo_hz;
 	below = p->levels == 4 ? 100 : 20;
@@ -321,15 +335,17 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	m->acc = 0;
 	m->in_at = m->sum_at = 0;
 	m->pos = 0;
+	m->ph = 0;
+	m->ph_r = 0;
 	m->line_at = m->line_n = 0;
 	memset(m->steps, 0, sizeof m->steps);
-	memset(m->short_signs, 0, sizeof m->short_signs);
 	m->phase = 0;
+	m->fitted = false;
 	m->track_shift = m->fast_shift;
 	m->track_n = 1u << m->fast_shift;
 	m->locked = false;
 	m->running = false;
-	m->cand_q = m->cand_prev_q = Q_NONE;
+	m->cand_q = m->cand_prev_q = m->last_q = Q_NONE;
 	m->hold = 0;
 	m->due = EMIT_AT - 1;
 	m->sub = 0;
@@ -339,10 +355,15 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	m->sync_wait = 0;
 	m->gap = true;
 	m->n = 0;
-	air_softmodem_search_calls = 0;
 	m->integ = 0;
 	m->base = 0;
 	m->two_past = 0;
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad) {
+		adapt_reset(m->ad, false);	// the tone is the channel's, not the signal's: it stays
+		dcs_unlock(m->ad);		// the word's place moved with the samples: none off until it reads
+	}
+#endif
 }
 
 bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t rate_hz, uint16_t counts_per_khz,
@@ -363,12 +384,14 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	m->step = step;
 	m->den = den;
 	// The integrate and dump over a symbol is the receive filter the C4FM pulse is made for, and close to a matched
-	// one for a 2-level square pulse. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
-	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ) ? SPS : 3;
+	// one for a 2-level square pulse. For a differential phase pulse it sums the frequency over the symbol, which is
+	// the symbol's phase step. A root raised cosine or Gaussian pulse gets a shorter one: it only smooths
+	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ || p->shape == AIR_SHAPE_HDQPSK) ? SPS : 3;
 #if AIR_SOFTMODEM_NXDN_RX
 	// NXDN's pulse gets its own filter, which gives the level itself
-	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper)
-		m->box = 1;	// FIR(m)
+	m->fir = p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;
+	if (m->fir)
+		m->box = 1;
 #endif
 	if (leak) {
 		m->leak = leak;
@@ -391,8 +414,6 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	for (uint8_t i = 0; i < p->nsyncs && i < AIR_SYNCS_MAX; i++) {
 		const air_sync_t *s = &p->sync[i];
 		int16_t s1 = 0, s2 = 0;
-		unsigned large_steps = 0;
-		uint32_t positive = 0;
 
 		if (s->nsyms < 8 || s->nsyms > AIR_SYNC_SYMS_MAX)
 			continue;
@@ -401,7 +422,6 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 
 			s1 = (int16_t)(s1 + e);
 			s2 = (int16_t)(s2 + e * e);
-			positive = (positive << 1) | (uint32_t)(e > 0);
 		}
 		if (s->nsyms * s2 - s1 * s1 <= 0)
 			continue;	// one level only: nothing to fit
@@ -413,37 +433,597 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 
 			if (d >= 4)
 				m->gate_up[i] |= (uint16_t)(1u << j);
-			if (d >= 4 || d <= -4) {
+			if (d >= 4 || d <= -4)
 				m->gate_mask[i] |= (uint16_t)(1u << j);
-				large_steps++;
-			}
-		}
-		if (large_steps < 4 && s2 == 9 * s->nsyms) {
-			// With exact signs, opposite-sign neighbors already give the correct step direction.
-			if (s->nsyms == 8) {
-				m->short_gate |= (uint8_t)(1u << i);
-				m->short_hash |= 1u << (positive & 31u);
-				m->gate_up[i] = (uint16_t)(((positive ^ 0xFFu) << 8) | positive);
-			} else {
-				m->sign_gate |= (uint8_t)(1u << i);
-				m->gate_up[i] = (uint16_t)positive;
-				m->gate_mask[i] = (uint16_t)(positive >> 16);
-			}
-		}
-		// For a long all-outer step-gated word, choose disjoint equal-level neighbors. Store their
-		// positions in the bits the direction check ignores.
-		if (!(m->sign_gate & (1u << i)) && s2 == 9 * s->nsyms && s->nsyms >= 17) {
-			for (unsigned j = 0; j < 16; j++) {
-				if (!(m->gate_mask[i] & (1u << j))) {
-					m->gate_up[i] |= (uint16_t)(1u << j);
-					j++;
-				}
-			}
 		}
 	}
+#if CONFIG_AIR_RX_ADAPT
+	adapt_open(m);
+#endif
 	air_softmodem_rx_reset(m);
 	return true;
 }
+
+#if CONFIG_AIR_RX_ADAPT
+// ── The adaptive receive options (air-interface.md 6.3): only for a profile that asks, in memory its engine lends ──
+#define EQ_ONE		16384				// a tap of 1
+#define EQ_MID		(AIR_ADAPT_EQ_TAPS / 2)
+#define EQ_MU_SHIFT	6				// the step: 2^-6 of the normalized error
+#define FRESH_SLACK	(2 * AIR_SYNC_SYMS_MAX)
+#define TONE_UNPICKED	0xFF
+#define TONE_BLOCK	6				// frames per tone block: 1.7 Hz bins on a 100 ms frame (neighbors 2.9 Hz apart)
+#define TONE_RATIO	10				// a tone's power over the mean of the others' (its neighbors left out)
+#define TONE_SURE	30				// ... so far over it that one block is enough
+// ... and strong enough to matter: its amplitude in the slicing error at least this, in soft units (a level is
+// AIR_SOFT_OUTER / 3, 32). On a clean signal the error is nearly nothing, and what little structure it keeps can
+// stand 10 times over the other tones' mean: simulated without a tone the strongest bin peaked at 0.6 soft units and
+// 9.4 times the rest; a tone at 0.2 of a level shows at 4.5 to 6.5, and one weaker than 2 costs no symbol. A 199.5 Hz
+// tone picked so on a hotspot's clean signal, which sends none, notched it for good and broke the receive (#999)
+#define TONE_AMP_MIN	2
+// A pick is confirmed, and stays until the signal is forgotten, when a block after it has an error at most this many
+// tenths of the block's that picked it (the mean square, per symbol). A line that isn't the tone takes nothing away,
+// and a pick not confirmed is still corrected as below
+#define TONE_GAIN_10	7
+#define NOTCH_Q		20
+#define Q30		(1LL << 30)
+
+// The tones searched are the radio's standard CTCSS list (core/radio/tones.h: Hz x 10, ascending)
+_Static_assert(AIR_ADAPT_TONES == TONES_CTCSS_COUNT, "the tone search's filters, one per standard tone");
+
+static air_softmodem_adapt_t *lent;
+volatile uint8_t air_softmodem_adapt_off;
+static air_softmodem_adapt_view_t adapt_view;
+
+// The cosine of t radians x 2^30, |t| up to a quarter turn, x 2^30
+static int64_t cos_rad(int64_t t)
+{
+	int64_t t2 = (t * t) >> 30, c;		// x^2 <= (pi/2)^2 x 2^30
+
+	// Horner: 1 - x^2/2 (1 - x^2/12 (1 - x^2/30 (1 - x^2/56))). Each factor stays below 2^30, so no product
+	// passes 2^62 (x^4 times x^2 on its own would overflow near a quarter turn)
+	c = Q30 - t2 / 56;
+	c = Q30 - ((t2 * c) >> 30) / 30;
+	c = Q30 - ((t2 * c) >> 30) / 12;
+	return Q30 - ((t2 * c) >> 30) / 2;
+}
+
+// cos of a phase in 1/65536 turn, x 2^30: folded to the first quarter, then the series to x^8 (2.5e-5 off at most),
+// so no floating point and no library cosine are built in
+static int64_t cos_turn(uint32_t ph)
+{
+	int64_t t;
+	int sign = 1;
+
+	ph &= 0xFFFFu;
+	if (ph > 32768u)
+		ph = 65536u - ph;
+	if (ph > 16384u) {
+		ph = 32768u - ph;
+		sign = -1;
+	}
+	t = (int64_t)ph * 102944;		// radians x 2^30: 2 pi x 2^30 / 65536
+	return sign * cos_rad(t);
+}
+
+// A frequency in Hz x 10 at a rate as a phase step in 1/65536 turn
+static uint32_t turn_of(uint32_t dhz, uint32_t rate, uint32_t times)
+{
+	return (uint32_t)(((uint64_t)dhz * times * 65536u) / (10u * rate));
+}
+
+void air_softmodem_lend(air_softmodem_adapt_t *a)
+{
+	lent = a;
+	if (!a)
+		adapt_view.opts = 0;	// the session closed: nothing runs
+}
+
+void air_softmodem_adapt_get(air_softmodem_adapt_view_t *out)
+{
+	*out = adapt_view;
+	// What an option found last isn't in use while the option doesn't run
+	if (!(out->opts & AIR_RX_TONE))
+		out->tone_dhz = 0;
+	if (!(out->opts & AIR_RX_DCS))
+		out->dcs_code = out->dcs_amp = 0;
+}
+
+// No sync for this long: the tone and the DCS code the last signal had are forgotten. A repeater's tone goes with its
+// carrier, and one picked wrongly would otherwise stay notched for the whole session, as long as the radio is on the
+// channel; a search over again costs the next call its first second or so. Longer than a lost sync or two in a call
+#define ADAPT_FORGET_S	2
+
+static void eq_reset(air_softmodem_adapt_t *a)
+{
+	memset(a->eq_w, 0, sizeof a->eq_w);
+	a->eq_w[EQ_MID] = EQ_ONE;
+	memset(a->eq_past, 0, sizeof a->eq_past);
+	adapt_view.eq_center = EQ_ONE;
+}
+
+// The equalizer a pass-through: a new lock owes nothing to the last signal's channel. The tone search and the notch
+// (tone) only when the session opens: the tone a repeater sends belongs to the channel and outlasts every lock, and
+// a strong one costs locks itself, so a search that started over at each never reached its second block, and the
+// notch that would have kept the lock went with it
+static void adapt_reset(air_softmodem_adapt_t *a, bool tone)
+{
+	eq_reset(a);
+	// The frame before is lost either way (the place in the frame may have moved): nothing is compared against it
+	// until a frame has passed again. What the tone filters summed and the notch stay
+	memset(a->hist, 0xFF, sizeof a->hist);
+	a->at = 0;
+	a->e_ok = false;
+	if (!tone)
+		return;
+	a->ctx = 0;
+	a->e_prev = 0;
+	a->e_mean = 0;
+	memset(a->s1, 0, sizeof a->s1);
+	memset(a->s2, 0, sizeof a->s2);
+	a->n = 0;
+	a->ci1 = a->ci2 = a->cc1 = a->cc2 = 0;
+	a->dn = 0;
+	a->cand = a->sel = TONE_UNPICKED;
+	a->sel_ok = false;
+	a->e2 = a->e2_n = 0;
+	a->x1 = a->x2 = a->y1 = a->y2 = 0;
+	adapt_view.tone_dhz = 0;
+	dcs_reset(a);
+}
+
+// The DCS word's lock: the averages stay and follow the word's new place, the lock waits for a word that reads
+static void dcs_unlock(air_softmodem_adapt_t *a)
+{
+	a->dcs_lock = false;
+	a->dcs_seen = a->dcs_bad = 0;
+	adapt_view.dcs_code = 0;
+}
+
+// The DCS word's averages and lock: with the tone
+static void dcs_reset(air_softmodem_adapt_t *a)
+{
+	memset(a->dcs_avg, 0, sizeof a->dcs_avg);
+	a->dcs_pos = 0;
+	a->dcs_w = 0;
+	a->dcs_off = 0;
+	memset(a->dcs_shape, 0, sizeof a->dcs_shape);
+	a->dcs_words = a->dcs_bad = a->dcs_seen = 0;
+	a->dcs_lock = false;
+	adapt_view.dcs_code = 0;
+	adapt_view.dcs_amp = 0;
+}
+
+// At open: the tones' filter coefficients for this symbol rate and frame, from the profile
+static void adapt_open(air_softmodem_t *m)
+{
+	air_softmodem_adapt_t *a = lent;
+	uint16_t period = sync_spacing(m->p);
+
+	m->ad = NULL;
+	memset(&adapt_view, 0, sizeof adapt_view);
+	if (!a || !m->p->rx_opts)
+		return;
+	memset(a, 0, sizeof *a);
+	a->opts = m->p->rx_opts;
+	a->period = period <= AIR_ADAPT_PERIOD_MAX ? period : 0;
+	if (!a->period)
+		a->opts &= (uint8_t)~AIR_RX_TONE;	// no frame to difference against
+	if (RFOUNDRY_SLOPE_TAP && m->leak)
+		a->opts &= (uint8_t)~AIR_RX_EQ;		// the line holds sums: the symbols ahead can't be read off it
+	for (uint8_t k = 0; k < AIR_ADAPT_TONES; k++) {
+		int64_t c = cos_turn(turn_of(tones_ctcss[k], m->p->sym_rate, AIR_ADAPT_DECIM));
+		int64_t gs = AIR_ADAPT_DECIM * Q30;				// the sum's, |sum of e^-jwn|^2 x 2^30
+
+		for (uint8_t j = 1; j < AIR_ADAPT_DECIM; j++)
+			gs += 2 * (AIR_ADAPT_DECIM - j) * cos_turn(turn_of(tones_ctcss[k], m->p->sym_rate, j));
+		gs /= AIR_ADAPT_DECIM * AIR_ADAPT_DECIM;			// x 2^30, 1 at DC
+		gs = (gs * gs) >> 30;						// the CIC is two such sums
+		a->coef[k] = (int16_t)((2 * c + (1 << 17)) >> 18);		// x 4096
+		// The CIC's droop toward the high tones is weighed in, so the tones compete on what the signal holds
+		a->gain[k] = (uint16_t)(((gs >> 18) + 1) ?: 1);
+	}
+	// DCS: 134.4 bit/s, 8 bins a bit: bins a sample x 65536
+	a->dcs_step = (uint32_t)(((uint64_t)1344u * 8u << 16) / (10u * m->rate_hz));
+	adapt_reset(a, true);
+	m->ad = a;
+	adapt_view.opts = a->opts;
+}
+
+// The timing is a sync's, not coasting on an old one
+static bool fresh(const air_softmodem_t *m)
+{
+	return m->since_sync != 0xFFFF && m->since_sync <= (uint32_t)sync_spacing(m->p) + FRESH_SLACK;
+}
+
+static int decide(const air_softmodem_t *m, int32_t v)
+{
+	if (m->p->levels == 2)
+		return v >= 0 ? AIR_SOFT_OUTER : -AIR_SOFT_OUTER;
+	return v >= 2 * AIR_SOFT_OUTER / 3 ? AIR_SOFT_OUTER : v >= 0 ? AIR_SOFT_OUTER / 3 :
+	       v >= -2 * AIR_SOFT_OUTER / 3 ? -AIR_SOFT_OUTER / 3 : -AIR_SOFT_OUTER;
+}
+
+// Whether tone k is at half the frequency of tone of (to 1 Hz): of is k's second harmonic
+static bool half_of(uint8_t k, uint8_t of)
+{
+	int d = 2 * (int)tones_ctcss[k] - (int)tones_ctcss[of];
+
+	return d >= -10 && d <= 10;
+}
+
+// The tone search's block: the strongest tone, weighted by what the difference does at it, against the rest. A
+// tone that wins two blocks is notched, or one block by far (TONE_SURE; on the recordings without a tone no block
+// passed 9); a block nothing wins clearly leaves the candidate as it was, so a weak block between two wins (a frame
+// lost, the tone's near-harmonic winning one) doesn't start the count over. A pick that
+// took the error down stays until the signal is forgotten; the rest of the rules are for one that hasn't yet
+static void tone_block(air_softmodem_t *m)
+{
+	air_softmodem_adapt_t *a = m->ad;
+	int64_t p[AIR_ADAPT_TONES], sum = 0;
+	uint8_t best = TONE_UNPICKED, harm = TONE_UNPICKED, nsum = 0;
+	uint32_t e2;
+
+	for (uint8_t k = 0; k < AIR_ADAPT_TONES; k++) {
+		int64_t s1 = a->s1[k], s2 = a->s2[k];
+		int64_t pw = s1 * s1 + s2 * s2 - ((a->coef[k] * s1) >> 12) * s2;
+
+		p[k] = a->gain[k] && pw > 0 ? (pw << 12) / a->gain[k] : -1;
+		if (p[k] >= 0 && (best == TONE_UNPICKED || p[k] > p[best]))
+			best = k;
+		a->s1[k] = a->s2[k] = 0;
+	}
+	adapt_view.tone_blocks++;
+	e2 = a->e2_n ? a->e2 / a->e2_n : 0;
+	a->e2 = a->e2_n = 0;
+	// A right pick leaves the C4FM's own structure in the error (a line near 200 Hz among it), which then stands far
+	// over the rest and would take the notch off the tone: 206.5 Hz notched, 199.5 Hz won the next blocks, the tone
+	// came back, and so on every second
+	if (a->sel != TONE_UNPICKED && !a->sel_ok && e2 && e2 * 10 <= a->e2_pick * TONE_GAIN_10)
+		a->sel_ok = true;
+	if (best == TONE_UNPICKED || (a->sel != TONE_UNPICKED && a->sel_ok))
+		return;
+	// A 100 Hz tone is a multiple of the frame rate: each sync's offset takes part of it, and the slicing error shows
+	// its second harmonic as strong as itself. A tone at half the winner's, a sixteenth of its power or more, is the tone
+	for (uint8_t k = 0; k < best; k++) {
+		if (half_of(k, best) && p[k] * 16 >= p[best]) {
+			harm = best;	// not one of the others the tone stands over
+			best = k;
+			break;
+		}
+	}
+	for (uint8_t k = 0; k < AIR_ADAPT_TONES; k++) {
+		if (p[k] < 0 || k + 1 == best || k == best || k == best + 1 || k == harm)
+			continue;
+		sum += p[k];
+		nsum++;
+	}
+	if (!nsum || p[best] * nsum <= TONE_RATIO * sum)
+		return;		// a weak block: no vote, the candidate stays
+	{
+		// The amplitude of a tone over the block's N filter steps is 2 sqrt(p) / N
+		int64_t n = (int64_t)TONE_BLOCK * a->period / AIR_ADAPT_DECIM * TONE_AMP_MIN;
+
+		if (4 * p[best] < n * n)
+			return;	// too weak to cost a symbol: no vote either
+	}
+	// Not confirmed, but the notch takes something away (a weak tone): only a stronger line than it wins a vote
+	if (a->sel != TONE_UNPICKED && best != a->sel && e2 * 100 <= a->e2_pick * 97 && p[best] <= a->sel_p
+	    && !half_of(best, a->sel))
+		return;
+	if (a->cand != best) {
+		// One block is enough for the first pick only, far over the rest and clear of both neighbors: in a first
+		// block the tone's power still spreads into theirs, and once a tone is notched its own power is gone, so a
+		// neighbor would pass both tests on what the notch leaves
+		bool sure = a->sel == TONE_UNPICKED && p[best] * nsum > TONE_SURE * sum;
+
+		for (uint8_t k = 0; sure && k < AIR_ADAPT_TONES; k++)
+			sure = k == best || k == harm || p[best] > 4 * p[k];
+		if (!sure) {
+			a->cand = best;
+			return;
+		}
+	}
+	if (best == a->sel)
+		return;
+	// A neighbor of the tone notched never takes over: what the notch leaves of the right tone shows in the
+	// neighbors (a 67.0 Hz tone notched, 69.3 Hz then won blocks at 170 times the rest), and the first pick is kept
+	// off a neighbor by the two blocks it needs, or by the four times over each neighbor of a pick in one
+	if (a->sel != TONE_UNPICKED && (best + 1 == a->sel || best == a->sel + 1))
+		return;
+	// The notch: zeros on the unit circle at the tone, poles just inside (Q 20), unity gain at DC
+	{
+		// The tone in radians a sample x 2^30, exact: a phase step in 1/65536 turn put 69.3 Hz at 69.2 Hz, a
+		// twentieth of the notch's width, and the notch then took 26 dB off the tone where it takes 50
+		int64_t w = (int64_t)tones_ctcss[best] * 6746518852LL / (10 * (int64_t)m->rate_hz);	// 2 pi x 2^30
+		int64_t c = cos_rad(w);
+		int64_t r = Q30 - w / (2 * NOTCH_Q);
+		int64_t a1 = -((2 * r * c) >> 30), a2 = (r * r) >> 30;
+		int64_t g = ((Q30 + a1 + a2) << 30) / (2 * Q30 - 2 * c);
+
+		a->ng = (int32_t)(g >> 16);						// x 2^14
+		a->ndc = (int32_t)((2 * Q30 - 2 * c) >> 10);				// x 2^20
+		a->nda = (int32_t)((2 * Q30 + a1) >> 10);
+		a->ne = (int32_t)((Q30 - a2) >> 10);
+		a->x1 = a->x2 = a->y1 = a->y2 = 0;
+	}
+	a->sel = best;
+	a->sel_ok = false;
+	a->e2_pick = e2;
+	a->sel_p = p[best];
+	adapt_view.tone_dhz = tones_ctcss[best];
+	adapt_view.tone_picks++;
+	// The equalizer learned under the tone (one of 800 Hz deviation makes runs of decisions wrong): its taps are wrong
+	// without it, and it doesn't come back from them by itself
+	eq_reset(a);
+}
+
+// One symbol into the search. Its slicing error counts only where the neighborhood (this symbol and the two before)
+// differs from the same place a frame before: what repeats every frame (the sync, a FICH, a transmission of silence)
+// makes a comb at the frame rate, and leaving it out removes the comb at its source, where differencing against the
+// frame before would also cancel every tone near a multiple of the frame rate (100.0 Hz is one). The error used is the
+// middle symbol's, the one its neighborhood centers on; the slow mean comes off first, so the places left out don't
+// make a comb of it. Then a second-order CIC (two sums of AIR_ADAPT_DECIM symbols, one output each AIR_ADAPT_DECIM):
+// CTCSS tones stay under 254 Hz, so the filters run at a quarter of the symbol rate (1200 Hz at 4800 symbols/s), 50
+// updates every 4 symbols, and what folds onto the tones comes from above 940 Hz, held off by more than 20 dB
+_Static_assert(AIR_ADAPT_DECIM == 4, "the CIC's gain out with >> 4: 2 log2(AIR_ADAPT_DECIM)");
+RFOUNDRY_HOT_CODE static void tone_symbol(air_softmodem_t *m, int32_t v, bool fresh_timing)
+{
+	air_softmodem_adapt_t *a = m->ad;
+	int dec = decide(m, v);
+	int32_t err = v - dec, e = err > 127 ? 127 : err < -127 ? -127 : err, x = 0;
+	uint8_t sym = (uint8_t)(dec > 0 ? (dec > AIR_SOFT_OUTER / 2 ? 3 : 2) : (dec < -AIR_SOFT_OUTER / 2 ? 0 : 1));
+	uint8_t was = a->hist[a->at];
+
+	a->ctx = (uint8_t)(((a->ctx << 2) | sym) & 0x3F);
+	a->hist[a->at] = fresh_timing ? (uint8_t)(a->ctx | 0x40) : 0xFF;
+	a->at = (uint16_t)(a->at + 1 == a->period ? 0 : a->at + 1);
+	if (fresh_timing) {
+		a->e2 += (uint32_t)(e * e);
+		a->e2_n++;
+	}
+	if (fresh_timing && a->e_ok) {
+		a->e_mean += a->e_prev - (a->e_mean >> 8);		// x 256, a time constant of 256 symbols
+		if (was != 0xFF && was != (uint8_t)(a->ctx | 0x40))
+			x = a->e_prev - (a->e_mean >> 8);
+	}
+	a->e_prev = (int8_t)e;
+	a->e_ok = fresh_timing;
+	a->ci1 += (uint32_t)x;
+	a->ci2 += a->ci1;
+	if (++a->dn >= AIR_ADAPT_DECIM) {
+		// The integrators wrap; the combs' differences are exact all the same. Out of the CIC's gain (4 x 4) again,
+		// |d| <= 254: the filters' sums stay in 32 bits over a block (coef x s1 under 2^31)
+		uint32_t c1 = a->ci2 - a->cc1;
+		int32_t d = (int32_t)(c1 - a->cc2) >> 4;
+
+		a->cc1 = a->ci2;
+		a->cc2 = c1;
+		a->dn = 0;
+		for (uint8_t k = 0; k < AIR_ADAPT_TONES; k++) {
+			int32_t s0 = d + ((a->coef[k] * a->s1[k]) >> 12) - a->s2[k];
+
+			a->s2[k] = a->s1[k];
+			a->s1[k] = s0;
+		}
+	}
+	if (++a->n >= TONE_BLOCK * a->period) {
+		a->n = 0;
+		tone_block(m);
+	}
+}
+
+// ── DCS (AIR_RX_DCS) ──
+// A DCS code is a Golay(23,12) codeword sent over and over at 134.4 bit/s: under the 4FSK, a slow two-level offset
+// whose energy spreads over 0 to 150 Hz, which no notch takes, and which the receiver's level and offset tracking
+// half follows, so the symbols' error doesn't show it either. It shows in the input samples averaged by their place in
+// the word: the word repeats every 171 ms and the 4FSK doesn't, so that average keeps the code's waveform (its level,
+// its edges, its sign) and lets the data and the noise go. Once a word, the average's 23 bits are read (each bit's
+// 8 bins summed, at the bins' offset that gives the most): the code is cyclic, so any word of a code sent over and
+// over is a codeword, whatever its start. A codeword locks, and from then the waveform of the word read (its bits,
+// and the shape of a bit from the average) comes off every input sample; three words running that aren't codewords
+// end it
+#define DCS_AVG_SHIFT	4		// each bin's average: x += (in - x) / 16 a visit (7.4 visits a word at 8 kHz)
+#define DCS_WORDS_MIN	4		// words averaged before the first read
+#define DCS_BAD_MAX	3
+#define DCS_AGREE	2		// words that read the same before a lock is reported and kept
+#define DCS_POS_WRAP	((uint32_t)AIR_ADAPT_DCS_BINS << 16)
+
+static bool golay_codeword(uint32_t w, uint32_t g)
+{
+	for (int i = 22; i >= 11; i--)
+		if (w & (1u << i))
+			w ^= g << (i - 11);
+	return (w & 0x7FFu) == 0;
+}
+
+// A word read in either order is a codeword of the code or of its reciprocal; all zeros or all ones are noise
+static bool dcs_codeword(uint32_t w)
+{
+	return w != 0 && w != 0x7FFFFFu && (golay_codeword(w, 0xC75u) || golay_codeword(w, 0xAE3u));
+}
+
+static uint32_t rot23(uint32_t w, unsigned r)
+{
+	return r ? ((w << r) | (w >> (23 - r))) & 0x7FFFFFu : w;
+}
+
+static uint32_t rev23(uint32_t w)
+{
+	uint32_t r = 0;
+
+	for (unsigned i = 0; i < 23; i++)
+		r |= ((w >> i) & 1u) << (22 - i);
+	return r;
+}
+
+// A codeword read off the average names one of the radio's standard DCS codes (tones.h), whatever its start
+static bool dcs_standard(uint32_t code)
+{
+	for (unsigned i = 0; i < TONES_DCS_COUNT; i++)
+		if (tones_dcs[i] == code)
+			return true;
+	return false;
+}
+
+// The code's 9 bits (0x8000: inverted) from a codeword read off the average: the start, order and sign whose data
+// bits end in 100, the code's fixed bits, and that is a standard code (several starts of one word end in 100);
+// 0x7FFF none. Once a lock, not a sample
+static uint16_t dcs_code_of(uint32_t w)
+{
+	for (unsigned inv = 0; inv < 2; inv++) {
+		for (unsigned order = 0; order < 2; order++) {
+			uint32_t w0 = inv ? ~w & 0x7FFFFFu : w;
+
+			if (order)
+				w0 = rev23(w0);
+			for (unsigned r = 0; r < 23; r++) {
+				uint32_t c = rot23(w0, r);
+
+				if (golay_codeword(c, 0xC75u) && ((c >> 20) & 7u) == 4u && dcs_standard((c >> 11) & 0x1FFu))
+					return (uint16_t)(((c >> 11) & 0x1FFu) | (inv ? 0x8000u : 0));
+			}
+		}
+	}
+	return 0x7FFF;
+}
+
+// The waveform off a 1 bit, from the word just read: each place in the bit, the mean over the 23 bits of the bins
+// there, each with its bit's sign. A bin's own average still holds the 4FSK of its last 16 visits, as strong as the
+// code itself; the mean of 23 takes that down almost five times. (Telling the places next to a change of bit apart
+// as well left too few bins in each and did worse on the recordings)
+static void dcs_shape(air_softmodem_adapt_t *a, uint32_t w, unsigned off, int32_t mean)
+{
+	for (unsigned j = 0; j < 8; j++) {
+		int32_t sum = 0;
+
+		for (unsigned k = 0; k < 23; k++) {
+			int32_t d = a->dcs_avg[(off + 8 * k + j) % AIR_ADAPT_DCS_BINS] - mean;
+
+			sum += (w >> k) & 1u ? d : -d;
+		}
+		a->dcs_shape[j] = (int16_t)(sum / 23);
+	}
+	a->dcs_w = w;
+	a->dcs_off = (uint8_t)off;
+}
+
+// Once a word: the average's mean, its bits, a lock taken or kept and its waveform. Not inlined: it runs once a word,
+// and inlined into dcs_sample it would go with it into RAM
+__attribute__((noinline)) static void dcs_word(air_softmodem_adapt_t *a, bool sig)
+{
+	int32_t mean = 0, best_e = -1, best_amp = 0;
+	uint32_t best_w = 0;
+	unsigned best_off = 0;
+
+	for (unsigned b = 0; b < AIR_ADAPT_DCS_BINS; b++)
+		mean += a->dcs_avg[b];
+	mean /= AIR_ADAPT_DCS_BINS;
+	if (a->dcs_words < DCS_WORDS_MIN) {
+		a->dcs_words++;
+		return;
+	}
+	for (unsigned off = 0; off < 8; off++) {
+		int32_t e = 0;
+		uint32_t w = 0;
+
+		for (unsigned k = 0; k < 23; k++) {
+			int32_t sum = 0;
+
+			for (unsigned j = 0; j < 8; j++)
+				sum += a->dcs_avg[(off + 8 * k + j) % AIR_ADAPT_DCS_BINS] - mean;
+			if (sum > 0)
+				w |= 1u << k;
+			e += sum < 0 ? -sum : sum;
+		}
+		if (e > best_e) {
+			best_e = e;
+			best_w = w;
+			best_off = off;
+			best_amp = e / (23 * 8);
+		}
+	}
+	// A lock is taken only under a signal the receiver is locked to: on noise alone, the average over a few words
+	// can pass for a codeword now and then (777 and 662 locked so for a moment on a radio, #999)
+	// Chance makes a codeword of noise once in 1000 reads, some 50 of which are in every call: a lock takes a standard
+	// code's word, and until the same code is read again it isn't reported and ends at the first word that is neither
+	if (dcs_codeword(best_w) && (a->dcs_lock || sig)) {
+		uint16_t code = a->dcs_lock && a->dcs_seen >= DCS_AGREE ? a->dcs_cand : dcs_code_of(best_w);
+
+		if (!a->dcs_lock && code != 0x7FFF) {
+			a->dcs_lock = true;
+			a->dcs_seen = 1;
+			a->dcs_cand = code;
+		} else if (a->dcs_lock && a->dcs_seen < DCS_AGREE) {
+			if (code != a->dcs_cand) {
+				a->dcs_lock = false;
+			} else if (++a->dcs_seen == DCS_AGREE) {
+				adapt_view.dcs_code = code;
+				adapt_view.dcs_locks++;
+			}
+		}
+		a->dcs_bad = 0;
+		if (a->dcs_lock)
+			dcs_shape(a, best_w, best_off, mean);
+	} else if (a->dcs_lock && (a->dcs_seen < DCS_AGREE || ++a->dcs_bad >= DCS_BAD_MAX)) {
+		a->dcs_lock = false;
+		adapt_view.dcs_code = 0;
+	}
+	adapt_view.dcs_amp = (uint16_t)best_amp;
+}
+
+// The waveform at bin b: its place in the bit's shape, with the bit's sign
+RFOUNDRY_HOT_CODE static int32_t dcs_at(const air_softmodem_adapt_t *a, uint32_t b)
+{
+	uint32_t rel = b >= a->dcs_off ? b - a->dcs_off : b + AIR_ADAPT_DCS_BINS - a->dcs_off;
+	int32_t v = a->dcs_shape[rel & 7u];
+
+	return (a->dcs_w >> (rel >> 3)) & 1u ? v : -v;
+}
+
+// One input sample: into its bin's average and, locked, the word's waveform off it (between two bins, a straight line: the
+// difference times the place's top 8 bits stays in 32 bits)
+RFOUNDRY_HOT_CODE static int32_t dcs_sample(air_softmodem_adapt_t *a, int32_t x, bool sig)
+{
+	uint32_t b = a->dcs_pos >> 16, b2 = b + 1u < AIR_ADAPT_DCS_BINS ? b + 1u : 0;
+	int32_t avg = a->dcs_avg[b], y = x;
+
+	if (a->dcs_lock) {
+		int32_t t = dcs_at(a, b);
+
+		y = x - (t + (((dcs_at(a, b2) - t) * (int32_t)((a->dcs_pos >> 8) & 0xFFu)) >> 8));
+	}
+	a->dcs_avg[b] = (int16_t)(avg + ((x - avg) >> DCS_AVG_SHIFT));
+	a->dcs_pos += a->dcs_step;
+	if (a->dcs_pos >= DCS_POS_WRAP) {
+		a->dcs_pos -= DCS_POS_WRAP;
+		dcs_word(a, sig);
+	}
+	return y;
+}
+
+// The notch on one input sample, once a tone is picked. 32 bits, as the rest of the sample path (6), the samples at
+// half scale. Written as differences from a double zero and a double pole at DC: y = g (x - 2 x1 + x2 + (2 - 2 cos w)
+// x1) + 2 y1 - y2 - (2 + a1) y1 + (1 - a2) y2. The small terms keep 20 bits of their own: plain coefficients x 2^14
+// put the zero of a 69.3 Hz notch 0.7 Hz off the tone, a fifth of its width, and it took the tone down by 14 dB
+// only. The small terms are under 0.06 for the highest tone (x 2^20: 63,000). Only y passes the samples' 2^14, on a
+// tap whose peaks come near full scale: it may reach twice that, and no product passes 2^31. The output's clip is the
+// caller's, outside the loop: one inside it put the tone's line back at every peak (an HR_C6000's FM copy, outer
+// levels at 17,500 counts, lost a third of the frames under a tone)
+#define NOTCH_MAX	32767
+RFOUNDRY_HOT_CODE static int32_t notch(air_softmodem_adapt_t *a, int32_t x)
+{
+	int32_t xs = x / 2, u, y;
+
+	u = xs - 2 * a->x1 + a->x2 + ((a->ndc * a->x1) >> 20);
+	y = ((a->ng * u) >> 14) + 2 * a->y1 - a->y2 - ((a->nda * a->y1) >> 20) + ((a->ne * a->y2) >> 20);
+	y = y > NOTCH_MAX ? NOTCH_MAX : y < -NOTCH_MAX ? -NOTCH_MAX : y;
+	a->x2 = a->x1;
+	a->x1 = xs;
+	a->y2 = a->y1;
+	a->y1 = y;
+	return 2 * y;
+}
+#endif
 
 SM_HOT static int line_back(const air_softmodem_t *m, unsigned back)
 {
@@ -452,25 +1032,67 @@ SM_HOT static int line_back(const air_softmodem_t *m, unsigned back)
 	return m->line[at < 0 ? at + LINE : at];
 }
 
-static unsigned short_sign(int x)
+#if CONFIG_AIR_RX_ADAPT
+// Symbol-centered sample `back` samples back, on the symbol's own fraction (as emit takes it), in soft units
+RFOUNDRY_HOT_CODE static int32_t soft_at(const air_softmodem_t *m, unsigned back)
 {
-	return x > 0 ? 1u : x < 0 ? 0x100u : 0;
+	int32_t x = line_back(m, back) * 16;
+
+	if (m->sub > 0)
+		x += m->sub * (line_back(m, back - 1u) - line_back(m, back));
+	else if (m->sub < 0)
+		x -= m->sub * (line_back(m, back + 1u) - line_back(m, back));
+	x = ((x - m->off / 16) * (int32_t)m->scale) / 4096;
+	return m->hp_leak ? x - m->base / 16 : x;	// emit's baseline (a slope tap runs no equalizer)
 }
 
-// The sign gate uses the current offset, including for the samples that were already in the line.
-static void rebuild_short_signs(air_softmodem_t *m)
+// The equalizer on the symbol whose soft value is v (due samples back): the symbols before it from its own memory,
+// those after it from the line. Decision directed, normalized LMS towards the level decided, only on fresh timing.
+// The center tap stays within 0.7-1.2: free, it has a second resting point near 0.4, where the outer levels fall on
+// the inner ones and every decision holds it there. A side tap past 0.5 is a runaway: back to a pass-through
+RFOUNDRY_HOT_CODE static int32_t equalize(air_softmodem_t *m, int32_t v)
 {
-	unsigned ph = m->phase;
+	air_softmodem_adapt_t *a = m->ad;
+	int32_t x[AIR_ADAPT_EQ_TAPS], y = 0, norm = 64;	// (64: a step that stays small on a weak sample)
 
-	for (unsigned back = 0; back < SPS; back++) {
-		unsigned signs = 0;
-
-		for (unsigned k = 0; k < 8; k++)
-			signs |= short_sign(line_back(m, back + k * SPS) * 256 - m->off) << k;
-		ph = ph ? ph - 1 : SPS - 1;
-		m->short_signs[ph] = (uint16_t)signs;
+	for (unsigned k = 0; k < EQ_MID; k++) {
+		x[EQ_MID - 1 - k] = a->eq_past[k];
+		x[EQ_MID + 1 + k] = soft_at(m, m->due - (k + 1) * SPS);
 	}
+	x[EQ_MID] = v;
+	for (unsigned k = 0; k < AIR_ADAPT_EQ_TAPS; k++) {
+		y += a->eq_w[k] * x[k];
+		norm += x[k] * x[k];
+	}
+	y /= EQ_ONE;
+	if (fresh(m)) {
+		// One divide a symbol: the step x 2^16, then each tap's share (mu x e x x / norm, x 16384)
+		int32_t g = (decide(m, y) - y) * 65536 / norm;
+		bool runaway = false;
+
+		for (unsigned k = 0; k < AIR_ADAPT_EQ_TAPS; k++) {
+			int32_t w = a->eq_w[k] + ((g * x[k]) >> (16 - 14 + EQ_MU_SHIFT));
+
+			if (k != EQ_MID && (w > EQ_ONE / 2 || w < -EQ_ONE / 2))
+				runaway = true;
+			a->eq_w[k] = (int16_t)(w > 32767 ? 32767 : w < -32767 ? -32767 : w);
+		}
+		if (a->eq_w[EQ_MID] < EQ_ONE * 7 / 10)
+			a->eq_w[EQ_MID] = EQ_ONE * 7 / 10;
+		if (a->eq_w[EQ_MID] > EQ_ONE * 12 / 10)
+			a->eq_w[EQ_MID] = EQ_ONE * 12 / 10;
+		if (runaway) {
+			memset(a->eq_w, 0, sizeof a->eq_w);
+			a->eq_w[EQ_MID] = EQ_ONE;
+			adapt_view.eq_resets++;
+		}
+		adapt_view.eq_center = a->eq_w[EQ_MID];
+	}
+	memmove(&a->eq_past[1], &a->eq_past[0], (EQ_MID - 1) * sizeof a->eq_past[0]);
+	a->eq_past[0] = (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+	return y;
 }
+#endif
 
 SM_HOT static void flush(air_softmodem_t *m)
 {
@@ -511,7 +1133,7 @@ static int32_t two_rs(const air_softmodem_t *m)
 
 // The symbol whose center is due samples back leaves the line. t_us: the time of the input sample in hand, less the
 // filters' delay
-SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us, unsigned pos)
+SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 {
 	int32_t x = line_back(m, m->due) * 16, v;
 	bool sync;
@@ -558,6 +1180,21 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us, unsigned pos)
 		e = m->base + (((v - d) * 16) >> (v > BASE_OVER || v < -BASE_OVER ? BASE_OVER_SHIFT : BASE_SHIFT));
 		m->base = (int16_t)fxp_clamp(e, -BASE_MAX, BASE_MAX);
 	}
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad) {
+		uint8_t on = (uint8_t)(m->ad->opts & ~air_softmodem_adapt_off);
+		int32_t v_in = v;
+
+		adapt_view.opts = on;
+		if (on & AIR_RX_EQ)
+			v = equalize(m, v);
+		// The tone search on the value before the equalizer: adapting on the error, the equalizer follows a low tone
+		// in part and hides it (69.3 Hz took 7 s to find behind it, 2 s without). Syncs and coasting give no error
+		// worth having: zeros, as the frame they leave out
+		if (on & AIR_RX_TONE)
+			tone_symbol(m, v_in, fresh(m));
+	}
+#endif
 	if (v > 127)
 		v = 127;
 	if (v < -127)
@@ -569,7 +1206,7 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us, unsigned pos)
 		uint32_t out_rate = (uint32_t)m->p->sym_rate * SPS;
 
 		// The line's newest sample sits pos / den of an input sample after t_us (an input sample in 1/16 us)
-		m->t_chunk_us = t_us + pos * (16000000u / m->rate_hz) / ((uint32_t)m->den * 16u)
+		m->t_chunk_us = t_us + (uint32_t)m->pos * (16000000u / m->rate_hz) / ((uint32_t)m->den * 16u)
 				- (uint32_t)(((uint32_t)m->due * 16 - m->sub) * 62500u / out_rate);
 		m->flags = m->gap ? AIR_CHUNK_GAP : 0;
 		// Past the profile's sync spacing with none seen (or none ever): the timing is the last one's, or none.
@@ -587,12 +1224,10 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us, unsigned pos)
 	m->n++;
 	if (m->since_sync != 0xFFFF)
 		m->since_sync++;
-	if (m->locked) {
-		unsigned spacing = sync_spacing(m->p);
-
-		if (m->since_sync > (spacing ? 2 * spacing : 4800u) + 2 * AIR_SYNC_SYMS_MAX)
-			m->locked = false;	// the syncs stopped coming: the averages follow the input again
-	}
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad && m->ad->quiet != 0xFFFF && ++m->ad->quiet == (uint32_t)m->p->sym_rate * ADAPT_FORGET_S)
+		adapt_reset(m->ad, true);
+#endif
 	if (m->n == AIR_SOFTMODEM_CHUNK)
 		flush(m);
 }
@@ -605,6 +1240,10 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	uint8_t first = (uint8_t)(back + (s->nsyms - 1) * SPS), d;
 	int8_t sub = 0;
 
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad && !fresh(m))
+		adapt_reset(m->ad, false);	// a new lock: the equalizer from a pass-through, the tone kept
+#endif
 	// The level far from nominal (a tap of unknown or wrong scale): bring the line and the gain to it, so the
 	// samples keep their resolution and their headroom
 	if (lvl < LVL_NOM * 4 / 5 || lvl > LVL_NOM * 5 / 4) {
@@ -624,8 +1263,6 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->scale = (uint16_t)(((AIR_SOFT_OUTER / 3) * 65536) / lvl);
 	m->off = (int16_t)off;
 	m->base = 0;		// the sync's offset is the baseline now
-	if (m->short_gate)
-		rebuild_short_signs(m);
 	// Where between the samples the error was least: a parabola through the candidate and its two neighbors
 	if (m->cand_prev_q != Q_NONE && q_next != Q_NONE) {
 		int32_t a = m->cand_prev_q, b = m->cand_q, c = q_next, curv = a - 2 * b + c;
@@ -646,228 +1283,122 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	m->sync_wait = (uint8_t)((m->due - first) / SPS + 1);
 	m->sync_wait_id = s->id;
 	m->since_sync = 0;
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad)
+		m->ad->quiet = 0;
+#endif
 	m->locked = true;
 	m->cand_q = Q_NONE;
 	m->hold = SPS;
 }
 
-SM_HOT static bool fit_pattern(int32_t n, int32_t sxe, int32_t s1, int32_t det, int32_t num, int32_t sx, int32_t sxx,
-			int32_t lvl_min, uint16_t *best, int16_t *lvl, int16_t *off)
+// The worst fit taken as a sync (Q_MAX, Q_MAX_TONE)
+static uint16_t q_max(const air_softmodem_t *m)
 {
-	int32_t a, b, r, a2;
-	uint32_t q;
-
-	if (det <= 0 || num * 256 < lvl_min * det)
-		return false;
-	a = (num * 256) / det;
-	b = (sx * 256 - a * s1) / n;
-	if (a > LVL_MAX || b > OFF_MAX || b < -OFF_MAX)
-		return false;
-	r = sxx - (a * sxe + b * sx) / 256;
-	if (r < 0)
-		r = 0;
-	a2 = ((a * a) >> 16) * n;
-	q = ((uint32_t)r << 8) / (uint32_t)a2;
-	if (q >= Q_NONE)
-		q = Q_NONE - 1;
-	if (q >= *best)
-		return false;
-	*best = (uint16_t)q;
-	*lvl = (int16_t)a;
-	*off = (int16_t)b;
-	return true;
+#if CONFIG_AIR_RX_ADAPT
+	if (m->ad && (m->ad->opts & ~air_softmodem_adapt_off & AIR_RX_TONE))
+		return Q_MAX_TONE;	// only while the notch runs: the looser fit is for the tone it takes out
+#else
+	(void)m;
+#endif
+	return Q_MAX;
 }
 
-// Return the least error among the requested patterns (above Q_MAX too, for the sides of a peak).
-SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, unsigned mask, uint8_t *which,
-		       int16_t *lvl, int16_t *off)
+// Fit the symbol-spaced samples that end `back` samples before the line's newest to every pattern; returns the
+// least error (past Q_MAX too: the sides of a peak place its bottom), Q_NONE when no pattern's slope is there
+SM_HOT static uint16_t search(const air_softmodem_t *m, unsigned back, uint8_t *which, int16_t *lvl, int16_t *off)
 {
+	int8_t x[AIR_SYNC_SYMS_MAX];
+	const air_profile_t *p = m->p;
 	int32_t lvl_min = m->gain_known ? LVL_MIN_KNOWN : LVL_MIN_TRACKED;
+	int32_t sx = 0, sxx = 0;
 	uint16_t best = Q_NONE;
+	unsigned summed = 0, squared = 0, valid = m->valid;
+	int at = (int)m->line_at - 1 - (int)back;
 
-	air_softmodem_search_calls++;
-	AIR_RX_ADD(search, 1);
-	while (mask) {
-		unsigned i = (unsigned)__builtin_ctz(mask);
-		const air_sync_t *s = &m->p->sync[i];
-		int32_t n = s->nsyms, sx = 0, sxx = 0, sxe = 0, s1 = 0, s2 = 0;
-		int at = (int)m->line_at - 1 - (int)back - (n - 1) * SPS;
-
-		mask &= mask - 1;
+	// x[k]: the sample k symbols back
+	if (at < 0)
+		at += LINE;
+	for (unsigned k = 0; k < AIR_SYNC_SYMS_MAX; k++) {
+		x[k] = m->line[at];
+		at -= SPS;
 		if (at < 0)
 			at += LINE;
-		int k = 0;
+	}
+	for (unsigned i = 0; valid >> i; i++) {
+		const air_sync_t *s = &p->sync[i];
+		int32_t n = s->nsyms, sxe = 0, s1 = 0, s2 = 0, det, num, a, b, r, a2;
+		uint32_t q;
 
-		// Four samples share a packed pattern byte and normally one contiguous run of the delay line.
-		for (; k + 4 <= n; k += 4) {
-			unsigned word = s->syms[k >> 2];
-			int e0 = air_sym_level((uint8_t)(word >> 6)), e1 = air_sym_level((uint8_t)(word >> 4));
-			int e2 = air_sym_level((uint8_t)(word >> 2)), e3 = air_sym_level((uint8_t)word);
-			int x0 = m->line[at], x1, x2, x3;
-
-			if (at + 3 * SPS < LINE) {
-				x1 = m->line[at + SPS];
-				x2 = m->line[at + 2 * SPS];
-				x3 = m->line[at + 3 * SPS];
-				at += 4 * SPS;
-				if (at >= LINE)
-					at -= LINE;
-			} else {
-				int a1 = at + SPS, a2 = at + 2 * SPS, a3 = at + 3 * SPS;
-
-				x1 = m->line[a1 < LINE ? a1 : a1 - LINE];
-				x2 = m->line[a2 < LINE ? a2 : a2 - LINE];
-				x3 = m->line[a3 < LINE ? a3 : a3 - LINE];
-				at += 4 * SPS - LINE;
-			}
-			sx += x0 + x1 + x2 + x3;
-			sxx += x0 * x0 + x1 * x1 + x2 * x2 + x3 * x3;
-			sxe += x0 * e0 + x1 * e1 + x2 * e2 + x3 * e3;
-			s1 += e0 + e1 + e2 + e3;
-			s2 += e0 * e0 + e1 * e1 + e2 * e2 + e3 * e3;
+		if (!(valid >> i & 1))
+			continue;
+		if (summed != s->nsyms) {
+			sx = 0;
+			for (int k = 0; k < n; k++)
+				sx += x[k];
+			summed = s->nsyms;
 		}
-		for (; k < n; k++) {
-			int x = m->line[at];
+		for (int k = 0; k < n; k++) {
 			int e = air_sym_level(air_sym_get(s->syms, (uint16_t)k));
 
-			sx += x;
-			sxx += x * x;
-			sxe += x * e;
+			sxe += x[n - 1 - k] * e;
 			s1 += e;
 			s2 += e * e;
-			at += SPS;
-			if (at >= LINE)
-				at -= LINE;
 		}
-		AIR_RX_ADD(fits, 1);
-		if (fit_pattern(n, sxe, s1, n * s2 - s1 * s1, n * sxe - s1 * sx,
-				sx, sxx, lvl_min, &best, lvl, off))
-			*which = (uint8_t)i;
+		det = n * s2 - s1 * s1;
+		num = n * sxe - s1 * sx;
+		// Most samples stop here: no slope of the pattern's sign and size
+		if (num * 256 < lvl_min * det)
+			continue;
+		a = (num * 256) / det;				// level, line units x 256
+		b = (sx * 256 - a * s1) / n;			// offset, x 256
+		if (a > LVL_MAX || b > OFF_MAX || b < -OFF_MAX)
+			continue;
+		if (squared != s->nsyms) {
+			sxx = 0;
+			for (int k = 0; k < n; k++)
+				sxx += x[k] * x[k];
+			squared = s->nsyms;
+		}
+		r = sxx - (a * sxe + b * sx) / 256;		// what the line leaves: the sum of squared errors
+		if (r < 0)
+			r = 0;
+		a2 = ((a * a) >> 16) * n;
+		q = ((uint32_t)r << 8) / (uint32_t)a2;
+		if (q >= Q_NONE)
+			q = Q_NONE - 1;
+		if (q >= best)
+			continue;
+		best = (uint16_t)q;
+		*which = (uint8_t)i;
+		*lvl = (int16_t)a;
+		*off = (int16_t)b;
 	}
 	return best;
 }
 
-// Locked profiles with a fixed period: fit only near the next expected sync
-static bool search_window(const air_softmodem_t *m)
+// Can a pattern end at the newest sample: all its large steps there but one (steps: the sample's phase's bits)
+SM_HOT static bool gate(const air_softmodem_t *m, unsigned steps)
 {
-	return !m->locked || m->since_sync + 2 >= m->p->sync_period_syms;
-}
+	for (unsigned i = 0, valid = m->valid; valid; i++, valid >>= 1) {
+		unsigned v = (steps ^ m->gate_up[i]) & m->gate_mask[i];
 
-// Each disjoint equal-level pair contributes at least d*d/2 to the ideal least-squares residual. A fit
-// that starts a peak has r <= (Q_MAX + 1) * (LVL_MAX/256)^2 * n / 256. Truncating the fitted slope can only
-// raise r. Truncating the offset can lower it by at most n/2, plus one for rounding the dot product.
-// Together this bounds twice the ideal residual by 422*n. The peak's sides still use the full fit.
-SM_HOT static bool equal_pairs_fit(const air_softmodem_t *m, unsigned pairs, unsigned n)
-{
-	unsigned sum = 0;
-
-	while (pairs) {
-		unsigned j = (unsigned)__builtin_ctz(pairs);
-		int d = line_back(m, j * SPS) - line_back(m, (j + 1) * SPS);
-
-		sum += (unsigned)(d * d);
-		if (sum >= 422 * n)
-			return false;
-		pairs &= pairs - 1;
+		if ((valid & 1) && !(v & (v - 1)))
+			return true;
 	}
-	return true;
-}
-
-// Can a pattern end at the newest sample: allow one missing step, and check signs when there are too few steps.
-SM_HOT static unsigned gate(const air_softmodem_t *m, unsigned steps, unsigned signs)
-{
-	uint32_t positive = 0, zero = 0;
-	unsigned gathered = 0, mask_out = 0;
-	int at = (int)m->line_at - 1;
-
-	unsigned short_gate = m->short_gate;
-
-	unsigned short_hits = (m->short_hash >> (signs & 31u)) & 1u ? short_gate : 0;
-
-	for (unsigned pending = short_hits; pending; pending &= pending - 1) {
-		unsigned i = (unsigned)__builtin_ctz(pending);
-
-		if (signs == m->gate_up[i])
-			mask_out |= 1u << i;
-	}
-	for (unsigned pending = m->valid & ~short_gate; pending; pending &= pending - 1) {
-		unsigned i = (unsigned)__builtin_ctz(pending);
-		uint32_t expected = m->gate_up[i];
-		unsigned mask = m->gate_mask[i];
-		unsigned n = 0, v;
-
-		if (m->sign_gate & (1u << i)) {
-			n = m->p->sync[i].nsyms;
-			expected |= (uint32_t)mask << 16;
-			// A sign change is a large step. Its direction is the sign of the newer symbol.
-			mask = (uint16_t)((expected ^ (expected >> 1)) & ((1u << (n - 1)) - 1u));
-		}
-		v = (steps ^ expected) & mask;
-		if (v & (v - 1))
-			continue;
-		if (!n) {
-			unsigned pairs = expected & ~mask;
-
-			if (!mask || !pairs || equal_pairs_fit(m, pairs, m->p->sync[i].nsyms))
-				mask_out |= 1u << i;
-			continue;
-		}
-		// Gather each symbol-spaced sample only once, even when several patterns need it.
-		for (; gathered < n; gathered++) {
-			int x;
-
-			if (at < 0)
-				at += LINE;
-			x = m->line[at] * 256 - m->off;
-			positive |= (uint32_t)(x > 0) << gathered;
-			zero |= (uint32_t)(x == 0) << gathered;
-			at -= SPS;
-		}
-		if ((((positive ^ expected) | zero) & ((1u << n) - 1u)) == 0)
-			mask_out |= 1u << i;
-	}
-	return mask_out;
-}
-
-// Only entered when the gate admitted a pattern or a candidate's peak is being tracked.
-SM_HOT static void fit_sync(air_softmodem_t *m, unsigned mask)
-{
-	uint8_t which = 0;
-	int16_t lvl = 0, off = 0;
-	uint16_t q = search(m, 0, mask, &which, &lvl, &off);
-
-	if (m->cand_q != Q_NONE) {
-		if (q >= m->cand_q) {
-			commit(m, 1, q);
-			return;
-		}
-		m->cand_prev_q = m->cand_q;
-	} else {
-		if (q > Q_MAX)
-			return;
-		uint8_t prev;
-		int16_t prev_lvl, prev_off;
-
-		// The gate opens a candidate. Its neighbors still use all patterns to place the timing minimum.
-		m->cand_prev_q = search(m, 1, m->valid, &prev, &prev_lvl, &prev_off);
-	}
-	m->cand_q = q;
-	m->cand_sync = which;
-	m->cand_lvl = lvl;
-	m->cand_off = off;
+	return false;
 }
 
 // One filtered sample v (summed input counts, before the gain) into the line; t_us as emit's
-SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us, unsigned pos)
+SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 {
 	int32_t y = fxp_clamp(fxp_scale16(v, m->gain), -127, 127);
-	unsigned at = m->line_at, ph = m->phase, signs = 0;
+	unsigned at = m->line_at, ph = m->phase;
 	unsigned steps = ((unsigned)m->steps[ph] << 1 | (unsigned)(y > m->line[at >= SPS ? at - SPS : at + LINE - SPS])) & 0xFFFFu;
+	uint16_t q = Q_NONE;
+	uint8_t which = 0;
+	int16_t lvl = 0, off = 0;
 
-	if (m->short_gate) {
-		signs = ((unsigned)m->short_signs[ph] << 1 & 0xFEFEu) | short_sign(y * 256 - m->off);
-		m->short_signs[ph] = (uint16_t)signs;
-	}
 	m->line[at] = (int8_t)y;
 	m->line_at = (uint8_t)(at + 1 == LINE ? 0 : at + 1);
 	m->steps[ph] = (uint16_t)steps;
@@ -877,21 +1408,48 @@ SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us, unsign
 		return;
 	}
 	m->due++;
+	// The fit, where it can matter: on a peak being climbed, and where the gate lets a pattern through. A peak's
+	// near side is the sample before, fitted now if it was not then
+	if (!m->hold && (m->cand_q != Q_NONE || gate(m, steps))) {
+		q = search(m, 0, &which, &lvl, &off);
+		if (!m->fitted && q <= q_max(m)) {
+			uint8_t w;
+			int16_t l, o;
 
+			m->last_q = search(m, 1, &w, &l, &o);
+		}
+		m->fitted = true;
+	} else {
+		m->fitted = false;
+	}
 	if (m->hold) {
 		m->hold--;
-	} else if (search_window(m)) {
-		unsigned mask = m->cand_q != Q_NONE ? m->valid : gate(m, steps, signs);
-
-		if (mask)
-			fit_sync(m, mask);
-	} else {
-		m->cand_q = Q_NONE;	// a peak started near the period must not coast through the frame middle
+	} else if (m->cand_q != Q_NONE) {
+		// Climbing a peak: on while the error still falls, taken as soon as it rises
+		if (q < m->cand_q) {	// (a candidate is q_max() or better)
+			m->cand_prev_q = m->cand_q;
+			m->cand_q = q;
+			m->cand_sync = which;
+			m->cand_lvl = lvl;
+			m->cand_off = off;
+		} else {
+			commit(m, 1, q);
+		}
+	} else if (q <= q_max(m)) {
+		m->cand_prev_q = m->last_q;
+		m->cand_q = q;
+		m->cand_sync = which;
+		m->cand_lvl = lvl;
+		m->cand_off = off;
 	}
-	if (m->due >= EMIT_AT) {
-		emit(m, t_us, pos);
+	m->last_q = q;
+	while (m->due >= EMIT_AT) {
+		emit(m, t_us);
 		m->due = (uint8_t)(m->due - SPS);
 	}
+	// A lock ends when the syncs stop coming: the averages follow the input again
+	if (m->locked && m->since_sync > (sync_spacing(m->p) ? 2u * sync_spacing(m->p) : 4800u) + 2 * AIR_SYNC_SYMS_MAX)
+		m->locked = false;
 }
 
 SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, uint32_t t_us)
@@ -901,7 +1459,7 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	// From the newest input sample back to the newest filtered one: the interpolator's 47.5 / 12 input samples
 	// (less the phase, below), half the receive filter and the equalizer's time 0
 #if AIR_SOFTMODEM_NXDN_RX
-	unsigned span = FIR(m) ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
+	unsigned span = m->fir ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
 #else
 	unsigned span = m->box;
 #endif
@@ -919,8 +1477,6 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 			air_softmodem_rx_reset(m);
 	}
 	m->running = true;
-	unsigned pos = m->pos, step = m->step;
-	unsigned ph = pos * PHASES / den, ph_r = pos * PHASES % den;
 	unsigned leak = RFOUNDRY_SLOPE_TAP ? m->leak : 0, hp_leak = m->hp_leak, ishift = 0;
 
 	// The sum of a derivative is the deviation times about the samples a symbol takes: shifted back by as many bits,
@@ -931,6 +1487,13 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	for (unsigned i = 0; i < n; i++) {
 		int32_t x = samples[i], v;
 		unsigned at = (m->in_at + 1u) & (TAPS - 1u);
+
+#if CONFIG_AIR_RX_ADAPT
+		if (m->ad && (m->ad->opts & AIR_RX_DCS) && !(air_softmodem_adapt_off & AIR_RX_DCS))
+			x = fxp_sat16(dcs_sample(m->ad, x, m->locked));
+		if (m->ad && m->ad->sel != TONE_UNPICKED && !(air_softmodem_adapt_off & AIR_RX_TONE))
+			x = fxp_sat16(notch(m->ad, x));
+#endif
 
 		if (leak || hp_leak) {
 			// A slope tap or a high-pass to undo: the tap's offset off (the sum would multiply it; a derivative
@@ -986,41 +1549,17 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				m->track_shift++;
 				m->track_n = (uint16_t)(1u << m->track_shift);
 			}
-		} else if (!m->gain_known) {
-			// The lock's level is held, but a fast average still watches the magnitude. A chance sync in
-			// discriminator noise must not keep that level when the carrier comes: the line clips or
-			// starves, and a long sync whose gate needs real steps (an M17 link setup) is never fitted.
-			int32_t mag = v < 0 ? -v : v;
-
-			// Twice the window of the unlocked average: a lock is held on a sync's evidence, and a run of inner
-			// symbols mid-frame must not read as a step (at 16 kHz the 10-symbol window dropped it and cost a voice frame)
-			m->env_fast += (mag * 1024 - m->env_fast) >> (m->fast_shift + 1);
-			if (m->env_fast > 2 * m->env || 2 * m->env_fast < m->env) {
-				m->env = m->env_fast < 1024 ? 1024 : m->env_fast;
-				m->track_shift = m->fast_shift;
-				m->track_n = 1u << m->fast_shift;
-				m->locked = false;
-				m->gain = (((uint32_t)target << 26) / (uint32_t)m->env) / box;
-			}
 		}
-		// The ring holds the last TAPS samples, in[at + 1] the oldest. The interpolator reads it in place, a tap at a
-		// time: a ring written twice would be one run for the dot product, at 16 bytes more of the state, and a copy
-		// of it 16 more of a modem task's stack
-		m->in[at] = fxp_sat16(v);
+		// Twice, TAPS apart: the last TAPS samples are in[at + 1 ..], oldest first, whatever at is
+		m->in[at] = m->in[at + TAPS] = fxp_sat16(v);
 		m->in_at = (uint8_t)at;
-		while (pos < den) {
+		while (m->pos < den) {
 			// (a row read backward is the mirror phase's row: the table is symmetric)
-			const int16_t *row = interp[PHASES - 1 - ph];
-			uint32_t dot = 0;	// (wraps as fxp_dot16_8 does; the taps keep it in range)
+			int32_t y = fxp_sat16(fxp_dot16_8(interp[PHASES - 1 - m->ph], &m->in[at + 1]) >> 14);
+			unsigned sa = m->sum_at, r = m->ph_r + ph_rstep;
 
-			for (unsigned k = 0; k < TAPS; k++)
-				dot += FXP_P(row[k], m->in[(at + 1u + k) & (TAPS - 1u)]);
-			int32_t y = fxp_sat16((int32_t)dot >> 14);
-			unsigned sa = m->sum_at;
-
-			AIR_RX_ADD(filter_macs, TAPS);
 #if AIR_SOFTMODEM_NXDN_RX
-			if (FIR(m)) {
+			if (m->fir) {
 				m->sum[sa] = (int16_t)y;
 				m->acc = nxdn_filter(m->sum, sa);
 				m->sum_at = (uint8_t)(sa + 1 == NXDN_TAPS ? 0 : sa + 1);
@@ -1031,17 +1570,17 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 				m->sum[sa] = (int16_t)y;
 				m->sum_at = (uint8_t)(sa + 1 == box ? 0 : sa + 1);
 			}
-			filtered(m, m->acc, t_us - delay_us, pos);
-			pos += step;
-			ph += ph_step;
-			ph_r += ph_rstep;
-			if (ph_r >= den) {
-				ph_r -= den;
-				ph++;
+			filtered(m, m->acc, t_us - delay_us);
+			m->pos = (uint16_t)(m->pos + m->step);
+			m->ph = (uint8_t)(m->ph + ph_step);
+			if (r >= den) {
+				r -= den;
+				m->ph++;
 			}
+			m->ph_r = (uint16_t)r;
 		}
-		pos -= den;
-		ph -= PHASES;
+		m->pos = (uint16_t)(m->pos - den);
+		m->ph = (uint8_t)(m->ph - PHASES);
 		t_us += us_q;
 		us_acc += us_r;
 		if (us_acc >= m->rate_hz) {
@@ -1049,7 +1588,6 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 			t_us++;
 		}
 	}
-	m->pos = (uint16_t)pos;
 	m->t_next_us = t_us;
 	flush(m);
 }

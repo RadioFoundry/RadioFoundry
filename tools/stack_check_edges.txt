@@ -51,4 +51,4 @@ lib _dtoa_r 0
 
 # The SCT modem's PCM stream (sct_dmr.c pcm_start) calls the P25 voice path's block callback, on the board's task
 # (sct_dmr_pcm_run) or the modem's
-ptr pcm_cb p25VoiceAudioBlock
+ptr pcm_cb imbeVoiceAudioBlock

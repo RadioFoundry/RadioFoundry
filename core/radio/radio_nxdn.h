@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include "config.h"
 #include "codeplug/codeplug.h"
+#include "radio/radio_air.h"
 
 // The NXDN settings (RAM only, reset at start-up; nxdn.md 6.2): the VFO's, and the shape of what is in force
 typedef struct {
@@ -57,10 +58,8 @@ typedef struct {
 
 // Counters for the debug link (any task reads them; the radio task writes them while NXDN runs)
 typedef struct {
-	uint32_t rx_calls, tx_calls, tx_filler;
+	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	uint32_t frames, lich_fail, sacch_fail, facch_fail, voice, voice_held, fec_bits, ran_rejects;	// the call layer's
-	uint32_t rx_chunks, tx_underruns, tx_syms;	// the session's
-	uint32_t tx_failed;				// ... transmissions the provider's path ended early
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit, no memory)
 	// A modem that plays the voice itself (radio_nxdn_modem_voice): frames handed to it, calls it wouldn't play.
 	// Written by the provider's task
@@ -68,9 +67,6 @@ typedef struct {
 } radio_nxdn_stats_t;
 
 #if CONFIG_NXDN
-// Radio task. The block NXDN owns, available while its engine is idle.
-void *radio_nxdn_idle_mem(size_t *len);
-
 #include "radio/radio_air.h"
 
 extern const radio_air_ops_t radio_nxdn_air;

@@ -65,7 +65,7 @@ static const char *state_key(uint8_t s)
 // The channel's mode (radio_mode_t) as the view names it
 static const char *mode_key(uint8_t m)
 {
-	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "m17" };
+	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf", "m17" };
 	return m < sizeof(names) / sizeof(names[0]) ? names[m] : "?";
 }
 
@@ -75,10 +75,11 @@ static const char *deny_key(uint8_t d)
 					     "no_dmr", "busy", "no_repeater", "rejected", "hotspot", "no_id", "inhibit",
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
-					     "data_encrypted", "modem_fault", "modem_version", "m17_call", "m17_no_mem" };
-	// One name per tx_deny_t, in its order (m17_no_mem is the last, built only with M17 voice): a code appended to the
-	// enum without a name here printed "?"
-	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_M17_CALL + 2u, "a name for every tx_deny_t");
+					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal",
+					     "unlocked", "no_callsign", "m17_call", "m17_no_mem" };
+	// A reason added to tx_deny_t (radio.h) needs its name here, at its place: a merge of two new ones keeps both.
+	// m17_no_mem is the last, built only with M17 voice
+	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_M17_CALL + 2u, "a name for each tx_deny_t");
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -130,16 +131,13 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 		dl_text(t, l ? "/%s" : "%s", board_power_name(l, v->ch.tx_hz));
 	}
 	dl_text(t, "\n");
-	// The board's bands in Hz, so a HIL test skips a frequency the radio can't tune instead of failing on it
-	dl_text(t, "bands=");
-	for (uint8_t i = 0; i < board_band_count(); i++) {
-		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board.bands[i].lo_hz, (unsigned)board.bands[i].hi_hz);
-	}
-	dl_text(t, "\n");
 	dl_text(t, "temporary=%u\ntemp=0x%02x\n", v->temporary, v->temp);
 	dl_text(t, "split=%u\nsplit_ok=%u\n", v->split, v->split_ok);	// radio-features.md 6.3
 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
+#if CONFIG_SYNTH_LOCK
+	dl_text(t, "rx_unlocked=%u\n", v->rx_unlocked ? 1u : 0u);
+#endif
 	// The second receiver's last status (hal_rx2.h): all 0 on a radio with one receiver
 	rx2_status_t r2 = { 0 };
 	if (board.rx2 != NULL) {
@@ -413,8 +411,8 @@ static void link_section(dl_text_t *t)
 	dl_text(t, "ui.screen=%s\n", ui_screen_name());
 	ui_app_status_t u;
 	ui_get_status(&u);
-	dl_text(t, "ui.depth=%u\nui.focus=%u\nui.count=%u\nui.locked=%u\nui.unlock_key=%s\nui.gps=%u\n", (unsigned)u.depth,
-		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
+	dl_text(t, "ui.depth=%u\nui.focus=%u\nui.count=%u\nui.locked=%u\nui.unlock_key=%s\nui.ab_key=%u\nui.gps=%u\n",
+		(unsigned)u.depth, (unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, u.ab_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
 		(unsigned)u.draws, u.dual);
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\n", (unsigned)input_idle_ms(), ui_backlight());
@@ -566,6 +564,7 @@ static void storage_section(dl_text_t *t)
 		rg == STORAGE_REGION_FOREIGN ? "foreign" : (rg == STORAGE_REGION_OURS ? "ok" : "none"));
 	dl_text(t, "storage.foreign_slots=%u\nstorage.foreign_refusals=%u\nstorage.claim_pending=%u\n",
 		st.foreign_slots, (unsigned)st.foreign_refusals, st.claim_pending);
+	dl_text(t, "storage.range_foreign=%u\n", st.range_foreign);
 	dl_text(t, "codeplug.source=%s\ncodeplug.serial=%u\n", (unsigned)src < 3 ? sources[src] : "?",
 		(unsigned)codeplug_serial());
 	uint16_t ev_good, ev_bad;
@@ -658,6 +657,13 @@ static void board_section(dl_text_t *t)
 
 	dl_text_kv_str(t, "board.name", board.name);
 	dl_text(t, "board.variant_mismatch=%u\n", board_variant_mismatch() ? 1u : 0u);
+	// The bands in Hz, so a HIL test skips a frequency the radio can't tune. In the core section until view version
+	// 7, where a radio with many bands made it outgrow a reply (truncated=1 before hs_power)
+	dl_text(t, "board.bands=");
+	for (uint8_t i = 0; i < board_band_count(); i++) {
+		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board_bands()[i].lo_hz, (unsigned)board_bands()[i].hi_hz);
+	}
+	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
 		if (!board.view_line(i, line, sizeof(line))) {
 			break;
@@ -839,6 +845,15 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_NXDN:
 		debuglink_view_nxdn(v, t);
+		break;
+	case DL_VIEW_YSF:
+		debuglink_view_ysf(v, t);
+		break;
+	case DL_VIEW_YSF_RX:
+		debuglink_view_ysf_rx(t);
+		break;
+	case DL_VIEW_YSF_ROOMS:
+		debuglink_view_ysf_rooms(t);
 		break;
 	case DL_VIEW_DMRIP:
 #if CONFIG_DEBUGLINK_DMRIP

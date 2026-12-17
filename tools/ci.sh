@@ -52,7 +52,7 @@
 #        fm-minimal         FM only: no DMR, USB, VFO, diagnostics, sub-audio tones
 #        maximal            every switch on, except those the board lists as unsupported (BOARD_UNSUPPORTED: the
 #                           hardware can't), not written yet (BOARD_NOT_WRITTEN) or not needed (the board's MAXIMAL_SKIP: NET_PPP on the radios with the USB network adapter)
-#                           and the bench diagnostics (MAXIMAL_SKIP here: AUDIO_PROBE, AIR_RAW, DEBUGLINK_DMRIP), with the board's MAXIMAL_VARS
+#                           and the bench diagnostics (MAXIMAL_SKIP here: BENCH_DIAG, DEBUGLINK_DMRIP), with the board's MAXIMAL_VARS
 #                           (the DM-1701: LTO=1). A switch that needs one of those is off too (config/features.mk's
 #                           checks: all of DMR's family where DMR isn't written)
 #        maximal-m17       if the board sets MAXIMAL_M17_VARS, build a second maximal profile with M17 and those
@@ -73,7 +73,7 @@
 # Build trees: build/ci/<board>-<config>/ (logs next to them). The exit status is 0 only when nothing failed.
 set -u
 # Switches the maximal configuration leaves off on every board: bench diagnostics, never in a release
-MAXIMAL_SKIP="AUDIO_PROBE AIR_RAW DEBUGLINK_DMRIP TASK_CPU"
+MAXIMAL_SKIP="BENCH_DIAG DEBUGLINK_DMRIP TASK_CPU"
 cd "$(dirname "$0")/.." || exit 2
 
 QUICK=0
@@ -162,6 +162,22 @@ if [ -n "$REG_PY" ]; then
 	else
 		cat "$OUT/registry-docs.log"
 		bad "generated docs (run tools/boards.py docs; see $OUT/registry-docs.log)"
+	fi
+	# every board's defaults resolve with DMR or FM off (unless the board requires it), as the nightly's fm-minimal and
+	# no-<F> builds turn them off: a default that needs a backend the radio lacks stops print-config, and pull requests
+	# build only one board per platform
+	cfg_bad=
+	for b in $(reg list); do
+		required=" $(make -s BOARD="$b" print-required 2>/dev/null) "
+		for f in DMR FM; do
+			case "$required" in *" $f "*) continue ;; esac
+			make -s BOARD="$b" CONFIG_$f=n print-config > /dev/null 2> "$OUT/config-$b-$f.log" || cfg_bad="$cfg_bad $b:$f=n"
+		done
+	done
+	if [ -z "$cfg_bad" ]; then
+		ok "switch defaults resolve on every board with DMR or FM off"
+	else
+		bad "switch defaults stop with:$cfg_bad (see $OUT/config-<board>-<switch>.log)"
 	fi
 fi
 fi
@@ -279,13 +295,13 @@ for f in sys.argv[1:]:
 	if python3 -c 'import pytest' 2>/dev/null; then
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_skip_kinds.py tests/hil/test_radio_reconnect.py tests/hil/test_bench_line.py \
 			tests/hil/test_bench_envelope.py tests/hil/test_pa_cal.py tests/hil/test_pa_shape.py \
-			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py \
+			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py tests/hil/test_debug_cli.py \
 			tests/hil/test_view_sections.py \
 			> "$OUT/hil-skip-test.log" 2>&1; then
-			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA and view section helper tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
+			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI and view section helper tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
 		else
 			tail -20 "$OUT/hil-skip-test.log"
-			bad "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA and view section helper tests (see $OUT/hil-skip-test.log)"
+			bad "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI and view section helper tests (see $OUT/hil-skip-test.log)"
 		fi
 	fi
 	# the feature checklist (tests/hil/README.md, "Bring-up mode"): tools/bringup.py check, and the bring-up

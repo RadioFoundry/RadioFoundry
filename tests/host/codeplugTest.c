@@ -475,6 +475,14 @@ static void test_dmr_records(void)
 	image[EE + 0xF9] = 0xFF;
 	CHECK(codeplug_dmr_settings(&g) && strcmp(g.radio_name, "Q0TEST") == 0 && g.group_hang_ms == 3000 &&
 		g.private_hang_ms == 0);
+	// A byte too long for the 16-bit field is the longest time, not what is left of it (132 was 464 ms)
+	image[EE + 0xF8] = 131;
+	image[EE + 0xF9] = 132;
+	CHECK(codeplug_dmr_settings(&g) && g.group_hang_ms == 65500 && g.private_hang_ms == UINT16_MAX);
+	image[EE + 0xF8] = 0xFE;
+	CHECK(codeplug_dmr_settings(&g) && g.group_hang_ms == UINT16_MAX);
+	image[EE + 0xF8] = 6;
+	image[EE + 0xF9] = 0xFF;
 
 	// No ID stored
 	memset(&image[EE + 0xE8], 0xFF, 4);

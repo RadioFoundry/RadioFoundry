@@ -210,7 +210,7 @@ void ui_find_run(void)
 	if (have_zone && len <= 3 && num >= 1 && num <= zone.count)
 		add(FR_CHANNEL, num - 1u);
 	// The digits as a frequency
-	if (CONFIG_VFO_FM || CONFIG_VFO_DMR) {
+	if (CONFIG_VFO) {
 		uint32_t hz = ui_freq_parse(query, (uint8_t)len);
 		if (hz != 0)
 			add(FR_FREQ, hz);

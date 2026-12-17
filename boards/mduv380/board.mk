@@ -28,3 +28,8 @@ MCU_DEFS   += -DUVF_HSE_XTAL_FIRST=1
 BOARD_APRS_TAP := y
 # Hardware traits (hal/hal_traits.h): the board lists a temperature sensor, the MCU's own (board_t.temp)
 BOARD_TEMP := y
+# Safe area: the TYT housing's edge crowds the top row and the two left columns; unconfirmed on this radio
+# (hardware-mduv380.md 4)
+DISPLAY_INSET := 0
+DISPLAY_INSET_TOP := 1
+DISPLAY_INSET_LEFT := 2

@@ -13,6 +13,9 @@
 #if CONFIG_M17
 #include "radio/radio_m17.h"
 #endif
+#if CONFIG_YSF
+#include "radio/radio_ysf.h"
+#endif
 
 #ifndef RFOUNDRY_PRESET
 #define RFOUNDRY_PRESET "unknown"
@@ -40,6 +43,11 @@ const char *build_start_now(void) { return lang_code(lang_find(0)); }
 #else
 #define NXDN_F	""
 #endif
+#if CONFIG_YSF
+#define YSF_F	"YSF,"
+#else
+#define YSF_F	""
+#endif
 #if CONFIG_M17_PACKET
 #define M17_PACKET_F	"M17_PACKET,"
 #else
@@ -55,8 +63,12 @@ const char *build_start_now(void) { return lang_code(lang_find(0)); }
 #else
 #define M17_F	""
 #endif
-static const char *const modes[8] = {
-	"", P25_F, NXDN_F, P25_F NXDN_F, M17_F, P25_F M17_F, NXDN_F M17_F, P25_F NXDN_F M17_F,
+// Indexed by the modes the board runs: bit 0 P25, 1 NXDN, 2 YSF, 3 M17
+static const char *const modes[16] = {
+	"", P25_F, NXDN_F, P25_F NXDN_F,
+	YSF_F, P25_F YSF_F, NXDN_F YSF_F, P25_F NXDN_F YSF_F,
+	M17_F, P25_F M17_F, NXDN_F M17_F, P25_F NXDN_F M17_F,
+	YSF_F M17_F, P25_F YSF_F M17_F, NXDN_F YSF_F M17_F, P25_F NXDN_F YSF_F M17_F,
 };
 
 static const char features[] =
@@ -92,9 +104,6 @@ static const char features[] =
 #endif
 #if CONFIG_APRS_AFSK
 	"APRS_AFSK,"
-#endif
-#if CONFIG_APRS_DMR
-	"APRS_DMR,"
 #endif
 #if CONFIG_APRS_RX
 	"APRS_RX,"
@@ -159,9 +168,6 @@ static const char features[] =
 #if CONFIG_NET_HTTP
 	"NET_HTTP,"
 #endif
-#if CONFIG_NET_HTTP_GZIP
-	"NET_HTTP_GZIP,"
-#endif
 #if CONFIG_NET_WEBCTL
 	"NET_WEBCTL,"
 #endif
@@ -192,17 +198,14 @@ static const char features[] =
 #if CONFIG_VFO
 	"VFO,"
 #endif
-#if CONFIG_VFO_FM
-	"VFO_FM,"
-#endif
-#if CONFIG_VFO_DMR
-	"VFO_DMR,"
-#endif
 #if CONFIG_AM_RX
 	"AM_RX,"
 #endif
 #if CONFIG_AIR_RAW
 	"AIR_RAW,"
+#endif
+#if CONFIG_BENCH_DIAG
+	"BENCH_DIAG,"
 #endif
 #if CONFIG_BCAST_FM
 	"BCAST_FM,"
@@ -257,7 +260,8 @@ static const char features[] =
 #endif
 	"HOSTLINK";	// both listeners run on the host link (USB CDC or a UART)
 
-// P25, NXDN and M17 run where the board's air interface carries them: the Codeplug Editor offers their channels only there
+// P25, NXDN, YSF and M17 run where the board's air interface carries them: the Codeplug Editor offers their channels
+// only there
 const char *build_modes_now(void)
 {
 	unsigned i = 0;
@@ -270,9 +274,13 @@ const char *build_modes_now(void)
 	if (radio_nxdn_fits())
 		i |= 2u;
 #endif
+#if CONFIG_YSF
+	if (radio_ysf_fits())
+		i |= 4u;
+#endif
 #if CONFIG_M17
 	if (radio_m17_fits())
-		i |= 4u;
+		i |= 8u;
 #endif
 	return modes[i];
 }

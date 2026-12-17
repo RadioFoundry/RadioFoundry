@@ -280,6 +280,7 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip, air_tx_end_
 			w(a, C7_WORK_MODE, C7_WORK_MODE_FM);
 		}
 	}
+	hrc7000_air_tx_pre_on(a->dev, false, chip && a->mod_saved);	// the board's again, for its DMR bursts
 	a->mod_saved = false;
 	a->tx = HRC7000_AIR_RX;
 	a->st.tx_done++;
@@ -514,6 +515,7 @@ void hrc7000_air_close(hrc7000_air_t *a, bool chip)
 				w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 				if (mod) {
 					w(a, C7_RF_MOD_BIAS, a->mod_bias);
+					hrc7000_air_tx_pre_on(a->dev, false, true);
 				}
 			}
 		}
@@ -545,7 +547,11 @@ void hrc7000_air_suspend(hrc7000_air_t *a)
 	lock(a);
 	if (a->open || a->tap) {
 		if (a->tx != HRC7000_AIR_RX) {
+			bool mod = a->mod_saved;
 			tx_stop(a, now(a), false, AIR_TX_END_ABORTED);
+			if (mod) {
+				hrc7000_air_tx_pre_on(a->dev, false, true);	// the slot engine's transmissions need the board's
+			}
 		}
 		a->copy = false;	// the saved registers stay: they are put back at the end
 		a->suspended = true;
@@ -635,6 +641,9 @@ bool hrc7000_air_tx_begin(hrc7000_air_t *a)
 		a->mod_bias = r(a, C7_RF_MOD_BIAS);
 		a->mod_saved = true;
 		w(a, C7_RF_MOD_BIAS, hrc7000_air_mod_bias(a->p, a->mod_bias));
+		// The chip's own TX data advance: with a board's larger one (for its DMR bursts) the RF TX interrupt came for
+		// the session's first transmission only, and every later one ended unkeyed (modem-hrc7000.md 10.2)
+		hrc7000_air_tx_pre_on(a->dev, true, true);
 		w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 		w(a, C7_LAYER2_SLOTON, 0);
 		w(a, C7_WORK_MODE, C7_WORK_MODE_FM);	// through FM: resets the state machine

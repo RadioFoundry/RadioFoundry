@@ -52,7 +52,7 @@ uint16_t radio_mic_pcm_q8(void) { return 256; }
 static uint64_t nxdn_mem[(sizeof(nxdn_engine_t) + 7u) / 8u];
 static bool nxdn_lends;
 
-void *radio_nxdn_idle_mem(size_t *len)
+void *radio_air_idle_mem(size_t *len)
 {
 	*len = nxdn_lends ? sizeof(nxdn_engine_t) : 0;
 	return nxdn_lends ? nxdn_mem : NULL;

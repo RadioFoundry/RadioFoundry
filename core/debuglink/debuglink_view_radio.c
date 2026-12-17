@@ -5,10 +5,14 @@
 // roaming)
 #include "config.h"
 #include <string.h>
+#if CONFIG_AIR_RX_ADAPT
+#include "air/air_softmodem.h"
+#endif
 #include "board.h"
 #include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
+#include "radio/speaker_out.h"
 #include "radio/beep.h"
 #include "radio/spk_aux.h"
 #include "radio/vibe.h"
@@ -227,6 +231,14 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	if (v->volume_src == RVOL_NONE && v->volume_knob >= 0) {
 		dl_text(t, "volume.knob=%d\n", v->volume_knob);
 	}
+#if CONFIG_SPEAKER_SELECT
+	// The speakers besides the body one (radio/speaker_out.h): what this radio has and which of them play. Sent only
+	// where it has any, so the reply keeps its room on every other radio
+	uint8_t spk_have = speaker_out_available();
+	if (spk_have != 0) {
+		dl_text(t, "speaker.have=%u\nspeaker.outputs=%u\n", spk_have, radio_speaker_out());
+	}
+#endif
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
@@ -308,8 +320,8 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case 27: if (v > 2) return false; s->roam_survey = (uint8_t)v; break;
 	case 28: s->rpt_beacon = v != 0; break;
 	case 30: if (v > RADIO_DUAL_DELAY_MAX_MS) return false; s->dual_delay_ms = v; break;
-	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR_CWID) return false; s->sfr_cwid = (uint8_t)v; break;
-	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR_DUALPATH_RX)) return false; s->sfr_rx = (uint8_t)v; break;
+	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR) return false; s->sfr_cwid = (uint8_t)v; break;
+	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR)) return false; s->sfr_rx = (uint8_t)v; break;
 	default: return false;
 	}
 	return true;
@@ -558,7 +570,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 #if CONFIG_DMR || CONFIG_P25
 		if ((a[0] == RADIO_MODE_DMR && !CONFIG_DMR) || (a[0] == RADIO_MODE_P25 && !CONFIG_P25) ||
-		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) || (a[0] == RADIO_MODE_M17 && !CONFIG_M17) ||
+		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) || (a[0] == RADIO_MODE_YSF && !CONFIG_YSF) ||
+		    (a[0] == RADIO_MODE_M17 && !CONFIG_M17) ||
 		    ((a[1] != 0xFF || a[2] != 0) && !CONFIG_DMR)) {
 			return DL_ST_UNAVAILABLE;
 		}
@@ -603,6 +616,17 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		return DL_ST_UNAVAILABLE;
 #endif
 	}
+	case DL_OP_DMR_FOCUS:
+		// target u32 LE as DMR_TARGET (bit 24: private), 0 none: the focused row's target, which PTT calls once
+		if (len < 4) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_DMR
+		radio_req_dmr_focus((uint32_t)a[0] | (uint32_t)a[1] << 8 | (uint32_t)a[2] << 16, (a[3] & 1u) != 0);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
 	case DL_OP_NXDN: {
 		// The NXDN settings (radio_nxdn_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 flags (bit 0: 9600
 		// bit/s, else 4800; bit 1: PTT calls a unit; bit 2: emergency), u8 rx_ran (0 any), u8 tx_ran, u16 rx_gid (0: the
@@ -640,6 +664,27 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #else
 		return DL_ST_UNAVAILABLE;
 #endif
+	case DL_OP_YSF: {
+		// The YSF settings (radio_ysf_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 tx_dgid, u8 rx_dgid
+		// (0..99; rx 0 hears every DG-ID), optionally u8 bench: the soft modem's options turned off for an A/B
+		// (bit 0 the equalizer, bit 1 the tone notch, bit 2 the DCS remover; 0xFF: as they are; ysf.md 5.4), and u8 vw: 1 sends VW. The callsign and the
+		// radio ID are not settable: the codeplug and the MCU give them (docs/spec/ysf.md 6)
+		if (len < 2 || a[0] > RADIO_YSF_DGID_MAX || a[1] > RADIO_YSF_DGID_MAX || (len >= 3 && a[2] != 0xFFu && (a[2] & 0xF8u) != 0) ||
+		    (len >= 4 && a[3] > 1)) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_YSF
+		radio_ysf_settings_t y = { .tx_dgid = a[0], .rx_dgid = a[1], .tx_vw = len >= 4 && a[3] != 0 };
+#if CONFIG_AIR_RX_ADAPT
+		if (len >= 3 && a[2] != 0xFFu)
+			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
+#endif
+		radio_req_ysf_settings(&y);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	}
 	case DL_OP_VFO_SFR:
 		// u8: the VFO's SFR role as a channel's SFR byte A (sfr.h; role bits 0 = none). The radio core refuses it
 		// outside the VFO; dmr.sfr_role shows what it took
@@ -887,6 +932,20 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_set_settings(&s);
 			return DL_ST_OK;
 		}
+#if CONFIG_SPEAKER_SELECT
+		if (a[0] == DL_SETTING_HANDSET_SPK) {
+			// RAM only, as the brightness override is: a test switches the speaker and the user's setting stays.
+			// radio_set_speaker_out masks the set, so a radio without the speaker answers unavailable instead
+			if (v > 1) {
+				return DL_ST_BAD_ARG;
+			}
+			if (speaker_out_available() == 0) {
+				return DL_ST_UNAVAILABLE;
+			}
+			radio_set_speaker_out(v != 0 ? SPK_OUT_HANDSET : 0u);
+			return DL_ST_OK;
+		}
+#endif
 		if (a[0] == DL_SETTING_GPS) {
 			// Stored and applied as the menu does (ui_svc_apply): the module's power and the position source
 			if (v > 1) {

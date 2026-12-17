@@ -8,11 +8,11 @@
 #if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
 #include "radio/radio_p25.h"
 #endif
-#if CONFIG_NXDN
-#include "radio/radio_nxdn.h"
+#if CONFIG_NXDN || CONFIG_YSF
+#include "radio/radio_air.h"
 #endif
 
-// P25 and NXDN contribute their own blocks when they have one. Shared blocks enter the pool through their owner.
+// P25 and the NXDN/YSF block contribute their own blocks when they have one. Shared blocks enter the pool through their owner.
 static void take(radio_lend_t *b, uint8_t *n, void *p, size_t len)
 {
 	uintptr_t aligned;
@@ -64,10 +64,10 @@ uint8_t radio_lend_gather(radio_lend_t out[RADIO_LEND_MAX])
 		take(got, &n, p, len);
 	}
 #endif
-#if CONFIG_NXDN
+#if CONFIG_NXDN || CONFIG_YSF
 	{
 		size_t len = 0;
-		void *p = radio_nxdn_idle_mem(&len);
+		void *p = radio_air_idle_mem(&len);
 
 		take(got, &n, p, len);
 	}

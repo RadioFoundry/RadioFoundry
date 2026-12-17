@@ -421,6 +421,8 @@ register({
 // The STM32F4 loader route (f4stub.js): the radio runs RadioFoundry with stub entry and its codec, the image leaves the codec
 // alone, and nobody asked for a bootloader mode. Everything else, a stock radio first of all, uses the bootloader.
 const f4Board = () => fb().f4stub?.boards[S.board?.id];
+// The loader's SPI NAND read, bytes a second, for the backup's time estimate (backupNow): 4 MB in 37 s, single SPI, GD32 stub
+const NAND_RATE = 113e3;
 // A chip whose flash size register reads less than the firmware's flash: the loader would refuse the top sectors
 const shortRegister = () => !!(f4Board() && S.now?.kind === "rfoundry" && registerShort(S.now.flashKb, f4Board().owned));
 // The radio reports a codec where an earlier release kept it (board.codec.former): partly in flash this release's
@@ -1050,8 +1052,10 @@ function updateView() {
 					" ", t(on ? "flash.update.turn_on" : "flash.update.leave_off"))))))) : null;
 		// a preset's added are the variant's new features; a custom build's are new switches its features need, listed
 		// with the ones it had off and needs now, each with what needs it
-		const added = plan.preset && plan.added.length ? notice(t("flash.update.new_preset", { names: plan.added.map(title).join(", ") }), "info update-note") : null;
-		const needList = plan.preset ? plan.needed : [...plan.added, ...plan.needed];
+		// not the ones the build just left out (leftOutNotice says so)
+		const lo = new Set(leftOut(S.firmware)), newOn = plan.added.filter((n) => !lo.has(n));
+		const added = plan.preset && newOn.length ? notice(t("flash.update.new_preset", { names: newOn.map(title).join(", ") }), "info update-note") : null;
+		const needList = (plan.preset ? plan.needed : [...newOn, ...plan.needed]).filter((n) => !lo.has(n));
 		const neededBy = (n) => S.selection.features.filter((f) => S.selection.on.has(f.name)
 			&& [...(f.needs?.all || []), ...(f.needs?.any || [])].includes(n)).map((f) => f.title || f.name);
 		const needed = !needList.length ? null : h("div", { class: "notice info update-note" },
@@ -1106,7 +1110,10 @@ function updateView() {
 		const go = async () => {
 			if (S.editBuild) return next();
 			if (!S.firmware && S.sim) await ensureFirmware();
-			if (!S.firmware && !S.sim) await requestBuild(draw);
+			if (!S.firmware && !S.sim) {
+				await requestBuild(draw);
+				if (leftOut(S.firmware).length) return;	// stays on the step until its notice was read (leftOutNotice)
+			}
 			if (S.firmware) next();
 		};
 		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(S.editBuild ? "flash.update.to_build" : "flash.update.go"), go,
@@ -1268,7 +1275,10 @@ function buildView() {
 			if (yes === "release") dropVersion(false);	// and go on with the release
 		}
 		if (!S.firmware && S.sim) await ensureFirmware();
-		if (!S.firmware && !S.sim) await requestBuild(draw);
+		if (!S.firmware && !S.sim) {
+			await requestBuild(draw);
+			if (leftOut(S.firmware).length) return;	// stays on the step until its notice was read (leftOutNotice)
+		}
 		if (S.firmware || S.sim) next();
 	};
 	const forward = S.forward;
@@ -1337,7 +1347,7 @@ function buildView() {
 		// every feature this radio supports, one collapsible group per feature-matrix group, each with its count
 		const groups = S.data.groups.map((g) => {
 			// what this radio can't run is listed too, grayed out, so nobody wonders where it went
-			const all = S.data.features.filter((f) => f.group === g && f.name !== "AUDIO_PROBE" && !startCode(f.name));
+			const all = S.data.features.filter((f) => f.group === g && f.name !== "BENCH_DIAG" && !startCode(f.name));
 			const items = all.filter((f) => sel.supported(f.name));
 			if (!all.length) return null;
 			const on = items.filter((f) => sel.on.has(f.name)).length;
@@ -1553,7 +1563,8 @@ async function requestBuild(redraw) {
 		// two images of one radio run together: both from the same commit (a branch that moved between the two requests)
 		if (other && other.manifest.git !== first.manifest.git) throw new Error(t("flash.build.second_differs"));
 		// variant: the prebuilt choice this is, for the flash log (the service names every image it builds "custom")
-		const variant = sel.matches(startCode) || "custom";
+		// A build that left features out is not the variant the selection matches
+		const variant = leftOut({ ...first, second: other }).length ? "custom" : sel.matches(startCode) || "custom";
 		S.firmware = { ...first, source: t("flash.build.built", { version: first.manifest.version }), origin: "custom", variant, selection: key, pinned: !!VERSION_REF,
 			second: other ? { ...other, source: t("flash.build.built", { version: other.manifest.version }), origin: "custom", variant } : null };
 		S.build = null;
@@ -1568,9 +1579,21 @@ async function requestBuild(redraw) {
 // one installs the radio's chip only)
 function imageReady() {
 	const fw = S.firmware;
-	if (!S.radio.flash.second) return notice(t("flash.build.image_ready", { what: fw.source }), "ok");
-	return fw.second ? notice(t("flash.build.image_ready_both", { what: fw.source, second: fw.second.source }), "ok")
+	const ready = !S.radio.flash.second ? notice(t("flash.build.image_ready", { what: fw.source }), "ok")
+		: fw.second ? notice(t("flash.build.image_ready_both", { what: fw.source, second: fw.second.source }), "ok")
 		: notice(t("flash.build.image_ready_first_only", { what: fw.source }), "info");
+	return [ready, leftOutNotice(fw)];
+}
+
+// Features the version being built doesn't have yet (the latest release, or a version link to an older one): the build
+// service leaves them out and lists them in the manifest
+const leftOut = (fw) => [...new Set([...(fw?.manifest?.left_out || []), ...(fw?.second?.manifest?.left_out || [])])];
+function leftOutNotice(fw) {
+	const names = leftOut(fw);
+	if (!names.length) return null;
+	return h("div", { class: "notice info", role: "status" },
+		h("p", {}, t("flash.build.left_out", { version: VERSION_REF ? versionShort() : String(fw.manifest.version).replace(/-custom-[^-]+$/, "") })),
+		h("ul", {}, names.map((n) => h("li", {}, S.selection?.byName[n]?.title || n))));
 }
 
 // What to do about a build too big for the radio: turn things off, and a Radio language picked into the build is one
@@ -1975,8 +1998,14 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 	const prog = progressBar();
 	const status = h("div");	// what the last run said: a new run replaces it
 	const internalSize = S.board.flash_end - S.board.app_base;
+	// a radio whose data memory is an SPI NAND the loader reads (data/f4-stub.json spi_nand): the whole NAND or the
+	// firmware, both through the loader. Its codeplug and calibration are not where the other choices read them
+	const nandBytes = (f4Board()?.spi_nand?.mb || 0) * 0x100000;
 	// what each choice reads, in bytes, and what readRadio is told
-	const choices = {
+	const choices = nandBytes ? {
+		all: { bytes: internalSize + nandBytes, what: { internal: true, spi: "none", security: false, nand: true } },
+		firmware: { bytes: internalSize, what: { internal: true, spi: "none", security: false } },
+	} : {
 		all: { bytes: internalSize + S.radio.backup.spi_size, what: { internal: true, spi: "full" } },
 		firmware: { bytes: internalSize, what: { internal: true, spi: "none" } },
 		codeplug: { bytes: CODEPLUG_SPAN, what: { internal: false, spi: "codeplug" } },
@@ -1988,9 +2017,11 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 	// the loader reads the internal flash at about 500 KB/s and the SPI flash at about 280 KB/s (stub-stm32f4.md 11),
 	// plus the hand-over and the restart; the codeplug alone is no faster that way, so the debug link reads it. The
 	// calibration alone takes the loader only where the build doesn't serve the security registers (readRadio)
+	// The NAND reads at NAND_RATE through the GD32F30x and AT32F43x loaders, a blank 4 KB block in one round trip
 	const viaLoader = () => !!(loaderOffer() && pick !== "codeplug");
 	const seconds = (id) => (id !== "codeplug" && id !== "calibration" && loaderOffer()
 		? 12 + internalSize / 500e3 + (choices[id].what.spi === "full" ? S.radio.backup.spi_size / 280e3 : 0)
+			+ (choices[id].what.nand ? nandBytes / NAND_RATE : 0)
 		: S.readRate ? choices[id].bytes / S.readRate : null);
 	const run = async () => {
 		box.querySelectorAll("button, input").forEach((b) => { b.disabled = true; });
@@ -2004,7 +2035,7 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 			// the backup task is a use of its own; the backups around an install belong to the install
 			if (S.task === "backup") started = flashStarted({ task: "backup", source: pick, radio: S.board.id, firmware: p.git || "", features: p.features || "" });
 			const t0 = performance.now();
-			bulk = viaLoader() ? f4LoaderReader(link, { stubJson: f4StubJson, reopen: reopenRFoundryPort, board: f4Board(), onHandOver: () => { S.link = null; } }) : null;
+			bulk = viaLoader() ? f4LoaderReader(link, { stubJson: f4StubJson, reopen: reopenRFoundryPort, board: f4Board(), nandParts: fb().nand_parts, onHandOver: () => { S.link = null; } }) : null;
 			S.backupParts = await readRadio(link, S.board, S.radio, {
 				what: choices[pick].what, readers: bulk ? [bulk] : [], progress: (part, d, total) => prog.set(d, total, t(`flash.backup.part.${part}`)) });
 			// only a read long enough to time says how fast the memory reads: the calibration is mostly round trips. The
@@ -2030,7 +2061,8 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 			flashFinished(started);
 			// the codeplug protocol's copy of the security registers kept beside the loader's is not a failed read
 			const incomplete = S.backupParts.filter((x) => !x.complete && !["spi-flash", "security-registers-unchecked"].includes(x.what)).map((x) => x.file);
-			const noCal = !S.backupParts.some((x) => x.what === "security-registers");
+			// a NAND radio keeps its calibration in the NAND: no security registers to miss
+			const noCal = !nandBytes && !S.backupParts.some((x) => x.what === "security-registers");
 			status.append(notice(t("flash.backup.saved", { name, size: Math.round(bytes.length / 1024) }), "ok"));
 			if (incomplete.length) status.append(notice(t("flash.backup.incomplete", { files: incomplete.join(", ") })));
 			if (noCal) status.append(notice(t("flash.backup.no_security"), pick === "calibration" ? "bad" : ""));
@@ -2058,15 +2090,15 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 	};
 	const option = (id) => h("label", { class: "toggle" },
 		h("input", { type: "radio", name: "backup-what", checked: id === pick, onchange: () => { pick = id; } }),
-		h("span", {}, h("b", {}, t(`flash.backup.opt.${id}`)),
-			h("span", { class: "why" }, t(`flash.backup.opt.${id}_text`), " ", times[id] = h("span", {}, estimate(choices[id].bytes, seconds(id))))),
+		h("span", {}, h("b", {}, t(`flash.backup.opt.${id}${nandBytes && id === "firmware" ? "_nand" : ""}`)),
+			h("span", { class: "why" }, t(`flash.backup.opt.${id}${nandBytes ? "_nand" : ""}_text`), " ", times[id] = h("span", {}, estimate(choices[id].bytes, seconds(id))))),
 		h("span"));
 	box.append(h("h3", {}, t(`flash.backup.title_${when}`)),
 		h("p", {}, t(when === "after" && S.now?.kind !== "rfoundry" ? "flash.backup.after_lead" : "flash.backup.lead")),
 		// what comes after it: the channel step (doneView bringChannels), on the radios migrate.js channelsWanted reads
 		when === "after" && !["rfoundry", "openfw"].includes(nowChoice(S.now)) && S.radio?.backup?.spi_size
 			? h("p", {}, t("flash.backup.after_channels")) : "",
-		option("all"), option("firmware"), option("codeplug"), option("calibration"));
+		...Object.keys(choices).map(option));
 	const runBtn = button(t("flash.backup.run"), run, { primary: true });
 	if (actions) actions(runBtn);
 	else box.append(h("div", { class: "actions" }, runBtn));
@@ -2224,20 +2256,38 @@ function openfwBackupNow({ onDone = null, actions = null } = {}) {
 }
 
 // A radio fresh from its original firmware still holds that firmware's data where RadioFoundry keeps its settings and journal:
-// until that area is claimed the radio keeps no settings and refuses every codeplug write (settings-store.md 5)
+// until that area is claimed the radio keeps no settings and refuses every codeplug write (settings-store.md 5). Then
+// an ID database range holding foreign data is claimed the same way, without a message: until then the radio only
+// offers the database less room
 async function prepareStorage(box) {
 	try {
 		const link = await connectSerial();
-		const st = await link.storageInfo();
+		let st = await link.storageInfo();
 		diag.note("storage region", st);
-		if (st?.region !== "foreign") return;
-		const line = notice(t("flash.storage.preparing"));
-		box.append(line);
-		const ok = await link.storageClaim();
-		line.replaceWith(notice(t(ok ? "flash.storage.done" : "flash.storage.failed"), ok ? "ok" : "bad"));
+		if (st?.region === "foreign") {
+			const line = notice(t("flash.storage.preparing"));
+			box.append(line);
+			const ok = await link.storageClaim();
+			line.replaceWith(notice(t(ok ? "flash.storage.done" : "flash.storage.failed"), ok ? "ok" : "bad"));
+			if (!ok) return;
+			st = await link.storageInfo();
+		}
+		await claimRange(link, st);
 	} catch (e) {
 		diag.error("flash/prepare storage", e);
 		box.append(notice(t("flash.storage.failed"), "bad"), reportLine());
+	}
+}
+
+// The ID database's range (settings-store.md 5), when the settings area is ours and the range holds foreign data: an
+// update onto a radio whose memory held something else there. st: storageInfo, read again when not given
+async function claimRange(link, st) {
+	try {
+		st = st === undefined ? await link.storageInfo() : st;
+		if (st?.region !== "ours" || !st.rangeForeign) return;
+		diag.note("storage range claim", { done: await link.storageClaim() });
+	} catch (e) {
+		diag.error("flash/claim range", e);
 	}
 }
 
@@ -2748,6 +2798,7 @@ function doneView() {
 			}
 			const learnedNote = await storeLearned(link);
 			if (learnedNote) status.append(learnedNote);
+			if (S.task === "install" || S.task === "update") await claimRange(link);
 			// what the radio still needs from a person goes first, where the eye lands
 			const ask = await hwoptPrompt(link);
 			if (ask) status.prepend(ask);
@@ -2784,6 +2835,31 @@ function doneView() {
 	const quiet = h("p", { class: "small muted" }, t("report.something_wrong"), " ", reportButton());
 	box.append(panel(t("flash.done.title"), intro, status, quiet));
 	return box;
+}
+
+// After an install through another backend's update mode (anytoneui.js doneView): the radio, restarted into
+// RadioFoundry, is backed up while its memory still holds the original firmware's data, before anything claims it
+// (prepareStorage, the channels). A radio whose memory holds none goes straight on. onDone: the next step
+async function backupAfterInstall(status, { onDone }) {
+	try {
+		const link = await connectSerial();
+		const p = await probe(link);
+		if (!p) throw await noAnswer(link);
+		if (!S.board.debuglink_names.includes(p.board)) throw new Error(t("flash.err.wrong_board", { board: p.board, name: S.board.name }));
+		// only a radio that answers with nothing foreign skips the backup; an unanswered query still offers one
+		const st = await link.storageInfo().catch(() => null);
+		if (st && st.region !== "foreign" && !st.rangeForeign) {
+			await onDone();
+			return;
+		}
+		S.now = { ...S.now, after: p, afterOffer: f4Board() ? await Stub.rfoundryOffer(link) : null };
+		status.replaceChildren(backupNow({ when: "after", onDone,
+			actions: (b) => S.forward([button(t("flash.nav.finish_no_backup"), onDone, { quiet: true }), b]) }));
+	} catch (e) {
+		await dropSerial();
+		status.replaceChildren(connectError(e), helpLink());
+		throw e;
+	}
 }
 
 // The original firmware's channels, after an install (migrate.js): read the memory chip; if it (or this visit's
@@ -3462,7 +3538,7 @@ async function main() {
 		app.replaceChildren(notice(t("flash.err.load"), "bad"), reportLine());
 		return;
 	}
-	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, dropSerial, stepsFor, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
+	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, backupAfterInstall, backupView, dropSerial, stepsFor, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText, analysisOffer, problemNotice, failureNotice, useAdapter,
 		toSecond, stepName: () => stepsFor()[S.step], stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
 	c7ui.init(backendCtx);
 	atui.init(backendCtx);

@@ -313,8 +313,8 @@ static void panel_info(hal_display_panel_t *p)
 
 const hal_display_t uvf_display = {
 	// Safe area from the build (the board's config.mk)
-	.inset_top = CONFIG_DISPLAY_INSET_TOP, .inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
-	.inset_left = CONFIG_DISPLAY_INSET_LEFT, .inset_right = CONFIG_DISPLAY_INSET_RIGHT,
+	.inset_top = DISPLAY_INSET_TOP, .inset_bottom = DISPLAY_INSET_BOTTOM,
+	.inset_left = DISPLAY_INSET_LEFT, .inset_right = DISPLAY_INSET_RIGHT,
 	.width = VISIBLE_W,
 	.height = VISIBLE_H,
 	.bpp = 4,

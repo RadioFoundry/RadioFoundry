@@ -51,6 +51,11 @@ frequency in either band is RX Only, with that TX cell left shown and open so it
 shows the mode the radio uses and otherwise grays and blanks the TX frequency, TX tone and power of an RX Only
 channel; the channel form also grays the TX timeout, VOX and the tone burst. The Problems list warns about a DMR channel in either band.
 
+The CHIRP CSV reader accepts `Mode=AM` only when `listenBand()` identifies the air band. It stores an FM record
+with RX Only set and TX equal to RX. Air band channels ignore repeater offsets and tones. The CHIRP CSV writer
+uses the same frequency check for all FM records, including existing ones, and writes `Mode=AM`, `Duplex=off`,
+zero offset and no tone in the air band. This works offline and leaves the codeplug format unchanged.
+
 ### 3.2 Behavior
 
 | Item | Behavior |

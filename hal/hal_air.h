@@ -17,7 +17,10 @@
 #define AIR_CHUNK_SYMS_MAX	144	// one 30 ms record at 4800 symbols/s: the most a chunk holds, either direction
 #define AIR_SOFT_OUTER		96	// soft value of a +3 symbol at the profile's deviation; +1 is a third of it
 
-typedef enum { AIR_SHAPE_RRC, AIR_SHAPE_C4FM, AIR_SHAPE_GAUSS, AIR_SHAPE_NRZ } air_shape_t;
+// AIR_SHAPE_HDQPSK: a phase step of n x pi/4 a symbol (n = +-1, +-3), received as the frequency it takes (receive only)
+typedef enum { AIR_SHAPE_RRC, AIR_SHAPE_C4FM, AIR_SHAPE_GAUSS, AIR_SHAPE_NRZ, AIR_SHAPE_HDQPSK } air_shape_t;
+// A shape no provider transmits: a provider may offer receive alone for it
+static inline bool air_shape_rx_only(uint8_t shape) { return shape == AIR_SHAPE_HDQPSK; }
 typedef enum { AIR_TIMING_CONTINUOUS, AIR_TIMING_TDMA } air_timing_t;
 
 typedef enum {
@@ -26,6 +29,8 @@ typedef enum {
 	AIR_PROFILE_NXDN48 = 2,
 	AIR_PROFILE_NXDN96 = 3,
 	AIR_PROFILE_M17 = 4,
+	AIR_PROFILE_YSF = 5,
+	AIR_PROFILE_P25P2 = 6,	// P25 Phase 2, receive only
 } air_profile_id_t;
 
 // air_sync_t.flags
@@ -65,9 +70,17 @@ typedef struct {
 	uint16_t sync_period_syms;	// symbols from one sync to the next when every unit is that long; 0 = none
 	uint8_t id;			// air_profile_id_t; 0 = a bench or debug-link profile
 	uint8_t idle;			// four dibits a provider sends when a continuous transmission runs dry
+	// What a soft modem receiving the profile adds (AIR_RX_*): a mode's own choice, 0 for the plain receiver. Only
+	// where the build has them (CONFIG_AIR_RX_ADAPT) and the session lent their memory (air_softmodem_lend)
+	uint8_t rx_opts;
 	uint8_t nsyncs;
 	air_sync_t sync[AIR_SYNCS_MAX];
 } air_profile_t;
+
+// air_profile_t.rx_opts (docs/spec/air-interface.md 6.3)
+#define AIR_RX_EQ		0x01	// an adaptive equalizer on the symbols: inter-symbol interference a repeater adds
+#define AIR_RX_TONE		0x02	// a CTCSS tone found under the signal and notched out of the samples
+#define AIR_RX_DCS		0x04	// a DCS code found under the signal, its waveform learned and taken off the samples
 
 // What a provider answers for a profile (fit). 0 = can't
 enum {

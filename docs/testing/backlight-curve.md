@@ -4,7 +4,7 @@
 # Backlight curve
 
 How to measure a PWM backlight and set the board's levels for the core's brightness settings (off, 10 % to 100 %) so
-each step looks even. It needs the radio, its owner's eyes and a build with `CONFIG_BACKLIGHT_TEST=y`
+each step looks even. It needs the radio, its owner's eyes and a build with `CONFIG_BENCH_DIAG=y`
 (**Settings > Advanced > Backlight tests**, [build-config.md](../build-config.md)). The board provides the display's
 optional backlight hooks (`hal_display_t` `set_backlight_raw`, `backlight_raw`, `set_backlight_rate`); the levels go in
 the board's backlight table, which its `set_backlight` maps a percent through.
