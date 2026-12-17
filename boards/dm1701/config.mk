@@ -20,8 +20,10 @@ CONFIG_NET_RIGCTL ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
 # The maximal image needs third-party LTO to fit alongside M17 text. Keep the default build's recipe.
 MAXIMAL_VARS := LTO=1 LTO_3P=1
-# The decoder fits with the existing lend and conventional P25 retained (split duplex is off by default, above)
-MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n
+# The decoder fits with the existing lend and conventional P25 retained (split duplex is off by default, above). YSF
+# (about 26 KB here) is out of this build: with it, the maximal M17 image was 16 KB over the app region. Phase 2 needs
+# P25 trunking, so it goes with it
+MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n CONFIG_YSF=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default, so
 # that the maximal build keeps satellite tracking and still fits the app region, and Italian, off by default too, for
