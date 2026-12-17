@@ -52,6 +52,7 @@ globalThis.document = { createElement: (t) => new El(t), createElementNS: (ns, t
 	getElementById: (id) => (id === "i18n" ? { textContent: strings } : null) };
 
 const c7ui = await import("../static/js/flasher/c7000ui.js");
+const c7 = await import("../static/js/flasher/c7000.js");
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -558,17 +559,42 @@ test("connect step: Restart Radio whose state read fails offers Try Again and In
 	assert.ok(!r.events.includes("reset"));
 });
 
+test("install: a read whose codec isn't mapped is offered for mapping on every radio the page reads, once per read; a RadioFoundry one never", async () => {
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	const C = fb.c7000;
+	for (const board of Object.keys(C.boards)) for (const mark of [null, "RadioFoundry"]) {
+		const r = { ...radio, id: board, flash: { ...radio.flash, board } };
+		const offers = [], forwards = [];
+		const state = { radio: r, task: "install", forward: (b) => forwards.push(b), data: { fb, radios: [r] }, c7want: { progmem: true, cal: false, q128: false } };
+		c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, next() {}, noteReadout: async () => {}, flashStarted: () => 0,
+			flashFinished() {}, flashMark() {}, errorText: (e) => e.message, analysisOffer: (cand, id) => { offers.push([cand, id]); return new El("div"); } });
+		const progmem = new Uint8Array(c7.totalSize(C, board)).fill(0xFF);
+		for (let i = C.app_start; i < C.app_start + 8192; i++) progmem[i] = (i * 7) & 0xFF;
+		if (mark) progmem.set(new TextEncoder().encode("RadioFoundry"), C.app_start + 0x400);
+		if (C.boards[board].bootloader_id) progmem.set(new TextEncoder().encode(C.boards[board].bootloader_id), 0x100);
+		state.c7 = { log: { add() {}, el: new El("div") }, stream: null, size: {}, stopSizing: true, progmem, analysis: await c7.analyze(progmem, C, board) };
+		assert.equal(state.c7.analysis.firmware, mark ? "rfoundry" : "unknown", board);
+		const first = c7ui.mapOffer(state.c7);
+		assert.equal(c7ui.mapOffer(state.c7), first, "a redraw keeps what it says");
+		assert.equal(offers.length, mark ? 0 : 1, board);
+		if (mark) continue;
+		assert.equal(offers[0][0].file.data, progmem, "sent whole");
+		assert.equal(offers[0][0].reason, "progmem-dump");
+		assert.equal(offers[0][1], board);
+	}
+});
+
 test("backup: after Restart Radio the task ends on a finished screen, not at the connect step again", async (t) => {
 	const made = URL.createObjectURL;
 	URL.createObjectURL = () => "blob:test";
 	El.prototype.remove ??= function () {};
 	t.after(() => { URL.createObjectURL = made; });
 	globalThis.location ??= { origin: "http://test" };
-	const forwards = [];
+	const forwards = [], offers = [];
 	let rendered = 0;
 	const state = { radio, task: "backup", step: 1, forward: (b) => forwards.push(b), data: { fb, site: { git: "test" } }, board: fb.boards[radio.flash.board] };
 	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render: () => rendered++, noteReadout: async () => {}, errorText: (e) => e.message,
-		flashStarted: () => 0, flashFinished() {} });
+		flashStarted: () => 0, flashFinished() {}, analysisOffer: (cand, board) => { offers.push([cand, board]); return new El("div"); } });
 	const r = await loaderRunning(t, state);
 	const stub = new Stub(r.stream, { log() {} });
 	assert.ok(await stub.attach());
@@ -582,6 +608,12 @@ test("backup: after Restart Radio the task ends on a finished screen, not at the
 	forwards.at(-1).click();
 	for (let i = 0; i < 500 && !/Backup saved/.test(box.textContent); i++) await sleep(20);
 	assert.match(box.textContent, /Backup saved/);
+	// the firmware it read gives no codec: offered for mapping here, as read from the radio
+	assert.equal(offers.length, 1);
+	assert.equal(offers[0][0].reason, "progmem-dump");
+	assert.equal(offers[0][0].file.data, state.c7.progmem);
+	assert.match(offers[0][0].note, /^read by the page/);
+	assert.equal(offers[0][1], radio.flash.board);
 	const leave = forwards.at(-1);
 	assert.equal(leave.textContent, "Restart Radio");
 	leave.click();
