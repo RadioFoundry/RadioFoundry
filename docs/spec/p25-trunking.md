@@ -184,13 +184,14 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 | Its identifier unknown | not followed (view: refused NO_IDEN); followed once the identifier arrives |
 | A TDMA identifier other than single-slot full rate, and `cfg.phase2` off | not followed (view: refused TDMA; home: "Phase 2 call skipped"). With `cfg.phase2` (the radio receives Phase 2, [p25-phase2.md](p25-phase2.md) 7.2) a two-slot grant is followed and `view.slot` gives the slot |
 | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
-| A Phase 1 voice channel | A simple terminator ends a transmission. Only a valid, unprotected `LC_CALL_TRM_CAN` in a terminator with link control releases the channel immediately (TIA-102.AABD-B 3.5.1, TIA-102.AABF-D 7.3.8). Other terminators leave the voice loss timer running |
+| A Phase 1 group call | A simple terminator ends a transmission. Only a valid, unprotected `LC_CALL_TRM_CAN` in a terminator with link control releases the channel immediately (TIA-102.AABD-B 3.5.1, TIA-102.AABF-D 7.3.8). Other terminators leave the voice loss timer running |
+| A Phase 1 unit call | The receiver returns to the control channel on either kind of terminator. A private call has no talk group filter to reject a new user of the same frequency |
 | A call left on its terminator | its updates are not followed for 1.5 s; a new grant is |
 | `hold_ms` after a followed group call | only that group is followed |
 | Otherwise | `tune(hz, GROUP or UNIT, group or target)`, state VOICE |
 
-On the voice channel the follower watches the call layer's fields (`rx_call`): a group call to another group sends
-it back (the channel was given to another call), an ALGID other than clear marks the call encrypted and, with
+The follower checks each call's fields in `rx_call`. If the radio holds a group grant and hears another group
+or a unit call, the radio returns to the control channel. An ALGID other than clear marks the call encrypted and, with
 `P25_FOLLOW_SKIP_ENC`, sends it back and skips that call's grants and updates as above. The engine never plays
 encrypted voice in any case.
 

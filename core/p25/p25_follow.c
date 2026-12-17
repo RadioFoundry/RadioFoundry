@@ -915,11 +915,12 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 		if (f->view.state == P25_FOLLOW_VOICE)
 			f->t_good = now;
 		break;
+	case P25_DUID_TDU:
 	case P25_DUID_TDULC:
-		// A simple terminator ends a transmission. Only clear LC_CALL_TRM_CAN releases the voice channel
-		// (TIA-102.AABD-B 3.5, AABF-D 7.3.8). Our own transmission ends in p25_follow_talk_end.
+		// Keep group grants across transmissions until an explicit release or voice loss.
+		// Unit calls keep their original behavior because their receiver has no talk group filter.
 		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK &&
-		    p25_tdulc_get(u->air, blk) >= 0 && blk[0] == 0x4F)
+		    (f->view.unit_call || (u->duid == P25_DUID_TDULC && p25_tdulc_get(u->air, blk) >= 0 && blk[0] == 0x4F)))
 			leave(f, LEAVE_TERM, now);
 		break;
 	default:
@@ -933,7 +934,7 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 	if (f->tuning || f->view.state != P25_FOLLOW_VOICE || f->view.req == P25_REQ_TALK)
 		return;
 	view_begin(f);
-	if (c->have_lc && c->lc.lcf == P25_LCF_GROUP && !f->view.unit_call && c->lc.tgid != f->view.tg) {
+	if (c->have_lc && !f->view.unit_call && (c->lc.lcf != P25_LCF_GROUP || c->lc.tgid != f->view.tg)) {
 		// Not the call granted (the channel was given to another one meanwhile)
 		count(&f->view.wrong_call);
 		leave(f, LEAVE_OTHER, now);

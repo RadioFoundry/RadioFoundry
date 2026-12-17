@@ -385,7 +385,7 @@ The configured system identity still has to match; receive-only operation never 
 |---|---|
 | Finding system | Trying the system's control channels in turn |
 | RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
-| Following TG 201 | On the voice channel of a call. The radio stays through pauses between transmissions until the system ends the call or the radio loses the voice signal |
+| Following TG 201 | The radio is receiving talkgroup 201. During a Phase 1 group call, the radio stays on the voice channel through short pauses until the system releases or reassigns the channel, or the voice signal drops out. |
 | Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
@@ -405,7 +405,9 @@ The configured system identity still has to match; receive-only operation never 
 - Calls to other talkgroups are followed only when the channel is set to follow every group of the system.
 - A system whose control messages fail their checksum is heard with the channel's **Accept Invalid CRC** on
   ([Accept invalid CRC](09-dmr.md#accept-invalid-crc)).
-- Calls to one unit and emergency are not there yet.
+- When a Phase 1 private transmission ends, the radio returns to the control channel. You may miss a reply if the
+  system keeps the same voice channel without sending a new grant.
+- The radio cannot initiate private or emergency calls on a trunked system.
 - Calls on Phase 2 (TDMA) voice channels are followed and played, on radios whose firmware includes Phase 2
   ([feature matrix](../feature-matrix.md)). The radio transmits on Phase 1 voice channels only.
 - Scan skips these channels and dual watch doesn't take them: a trunked channel follows its system instead.
