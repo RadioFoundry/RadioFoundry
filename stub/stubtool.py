@@ -3625,6 +3625,34 @@ def self_test():
     except DumpError as e:
         check(False, "a noisy line is LineNoise, not %r" % e)
     check(time.monotonic() - t0 < 2, "the wait for a quiet line ends")
+    # pick_route: --attach and --rfoundry-enter take the route what answers needs
+    import f4stub
+
+    class Answers:
+        def __init__(self, hello=None, version=None):
+            self.hello, self.version = hello, version
+
+        def exchange(self, op, payload=b"", timeout=1.0):
+            return (OK, self.hello) if self.hello else (None, "no reply")
+
+        def dl_request(self, op, payload):
+            if self.version is None:
+                raise DumpError("no debug link")
+            return b"\x00" + self.version
+
+    def route(radio, **k):
+        a = argparse.Namespace(**dict(dict(attach=False, rfoundry_enter=False), **k))
+        pick_route(radio, a, log=quiet)
+        return a
+    gd = next(t.hello for t in f4stub.TARGETS.values())
+    a = route(Answers(hello=b"C7STUB"), rfoundry_enter=True)
+    check(a.attach and not a.rfoundry_enter and not a.f4_stub, "picker: an HR_C7000 stub runs, --rfoundry-enter attaches")
+    a = route(Answers(hello=gd + b"\x00" * 10), rfoundry_enter=True)
+    check(a.attach and a.f4_stub, "picker: a Cortex-M stub runs: attached, f4stub drives it")
+    a = route(Answers(version=b"board=d578uv\ngit=x\n"), attach=True)
+    check(a.rfoundry_enter and not a.attach and not a.f4_stub, "picker: RadioFoundry answers, --attach sends the stub first")
+    a = route(Answers(), attach=True)
+    check(a.attach and not a.rfoundry_enter, "picker: nothing answers, the route given stays")
     print("stubtool self-test %s (%d failure%s)" % ("PASSED" if not fails else "FAILED", len(fails),
                                                     "" if len(fails) == 1 else "s"))
     return 0 if not fails else 1
@@ -3680,18 +3708,55 @@ class UdpPort:
         self.sock.close()
 
 
-def version_board(radio):
-    """The board= name from a running RadioFoundry's debug link VERSION reply, or None."""
+def version_kv(radio, quiet=True):
+    """A running RadioFoundry's debug link VERSION reply as {key: value} ({} when it doesn't answer; quiet=False raises
+    then). Kept as radio.rfoundry_version: --write-app keeps its model= after the stub went in (stamp_app)."""
     try:
         r = radio.dl_request(0x02, b"")
     except DumpError:
-        return None
-    if not r or r[0] != 0:
-        return None
-    for line in r[1:].decode("ascii", "replace").splitlines():
-        if line.startswith("board="):
-            return line[6:].strip()
-    return None
+        if not quiet:
+            raise
+        r = None
+    kv = {}
+    if r and r[0] == 0:
+        for line in r[1:].decode("ascii", "replace").splitlines():
+            k, eq, v = line.partition("=")
+            if eq:
+                kv[k.strip()] = v.strip()
+    radio.rfoundry_version = kv
+    return kv
+
+
+def what_answers(radio):
+    """What runs behind a port that is on: "stub" (a flash stub's HELLO answers), "rfoundry" (the debug link's VERSION
+    answers: RadioFoundry, or BL2's loader with no application), or None. HELLO goes first: its frame holds no debug link
+    sync, so RadioFoundry ignores it, and a stub never sees a debug link frame. A stub left at a raised rate answers
+    neither (None): the caller keeps the route it was given."""
+    import f4stub
+    status, body = radio.exchange(0x01, timeout=0.3)
+    if status == OK and body[:6] == b"C7STUB":
+        return "stub"
+    if status == OK and any(body[:6] == t.hello for t in f4stub.TARGETS.values()):
+        return "f4stub"
+    return "rfoundry" if version_kv(radio) else None
+
+
+def pick_route(radio, a, log=print):
+    """--attach and --rfoundry-enter both mean "the radio is on": take whichever route what answers needs, so the
+    caller never has to know whether a stub or RadioFoundry (or BL2's loader) runs. Sets a.attach / a.rfoundry_enter."""
+    kind = what_answers(radio)
+    a.f4_stub = kind == "f4stub"    # a Cortex-M stub: stub/f4stub.py drives it, with or without --board
+    if kind in ("stub", "f4stub") and a.rfoundry_enter:
+        log("a flash stub already runs: attaching to it")
+        a.rfoundry_enter, a.attach = False, True
+    elif kind == "rfoundry" and not a.rfoundry_enter:
+        log("RadioFoundry answers (or the first stage's loader, with no application): sending the stub first")
+        a.rfoundry_enter, a.attach = True, False
+
+
+def version_board(radio):
+    """The board= name from a running RadioFoundry's debug link VERSION reply, or None."""
+    return version_kv(radio).get("board")
 
 
 def find_running_radio():
@@ -3776,8 +3841,9 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--write-test", choices=("progmem", "q128", "both"), help="erase, program a test pattern into, read back and erase "
                     "again the sectors reserved for write tests (WRITE_OK; the data flash's from the board's [flash.stub] "
                     "write_test, refused on a radio without one); nothing else is touched")
-    ap.add_argument("--rfoundry-enter", action="store_true", help="the radio is ON and runs RadioFoundry (built with CONFIG_STUB_ENTRY=y): load "
-                    "the stub into its RAM over the debug link and jump to it, instead of the boot-ROM load")
+    ap.add_argument("--rfoundry-enter", action="store_true", help="the radio is ON: load the stub into its RAM over the debug link "
+                    "(RadioFoundry with CONFIG_STUB_ENTRY=y, or the first stage's loader with no application) and jump to it, "
+                    "instead of the boot-ROM load. A stub already running is attached to instead")
     ap.add_argument("--rfoundry-stub", metavar="FILE", help="with --rfoundry-enter: this stub image instead of the embedded one (which is chosen by the RAM span the "
                     "firmware reports); refused unless it is linked for that span")
     ap.add_argument("--write-app", metavar="IMAGE", help="program an RadioFoundry application image (raw .bin linked for 0x0300C000) into the "
@@ -3786,8 +3852,9 @@ def main(argv=None, raise_errors=False):
                     "RadioFoundry's first stage at 0xC000 (DB25-D, GD-88) give the _install.bin, which starts with it")
     ap.add_argument("--replace-stage", action="store_true", help="let --write-app put an image that does not start with "
                     "RadioFoundry's first stage over one (the radio then starts only what the image holds at 0xC000)")
-    ap.add_argument("--attach", action="store_true", help="the stub from an earlier run is still up: skip the boot. For a "
-                    "second SoC (--board gd88b): the main SoC's stub")
+    ap.add_argument("--attach", action="store_true", help="the radio is ON with the stub from an earlier run: skip the boot. "
+                    "Where RadioFoundry or the first stage's loader answers instead, the stub is sent first (as --rfoundry-enter). "
+                    "For a second SoC (--board gd88b): the main SoC's stub")
     ap.add_argument("--via-bridge", action="store_true", help="a second SoC (--board gd88b) through the bridge in RadioFoundry "
                     "on the main SoC instead of the main SoC's stub: for trying second-SoC builds; the main SoC restarts "
                     "when it ends")
@@ -3866,6 +3933,8 @@ def main(argv=None, raise_errors=False):
             import f4stub
             reopen = f4stub.PortFollower(serial, a.port)
         radio = Radio(port, retries=a.retries)
+        if (a.attach or a.rfoundry_enter) and not a.port.startswith("udp:"):
+            pick_route(radio, a)
         # The Cortex-M radios (STM32F4, GD32F30x, AT32F43x) run their own stub over USB: stub/f4stub.py
         if a.board is None and a.rfoundry_enter:
             name = version_board(radio)
@@ -3874,7 +3943,7 @@ def main(argv=None, raise_errors=False):
                 a.board = c7_board(name)
                 if a.board is None:
                     print("RadioFoundry reports board %r: not one with a stub profile, using the generic one" % name)
-        if a.board in f4stub.BOARDS:
+        if a.board in f4stub.BOARDS or getattr(a, "f4_stub", False):
             return f4stub.run(a, port, reopen)
         if a.write_app:                         # before the stub goes in: a refusal leaves the radio as it was
             why = image_board_check(open(a.write_app, "rb").read(), a.board)
