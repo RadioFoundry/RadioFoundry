@@ -371,7 +371,7 @@ static inline __attribute__((always_inline)) void hrc_pin_force(uint8_t pin, boo
 // The fault and reset paths: board_rf_safe, then the modem's own transmit state off (FM PTT, the DMR slot engine's
 // TX/RX control). RAM code, interrupts off. Not at start-up, where the modem may still be held in reset
 void hrc_rf_safe(void);
-// CONFIG_WATCHDOG (watchdog.c): before the stub entry a running watchdog gets 32 s and a feed, as the STM32 IWDG; the
+// Watchdog (watchdog.c): before the stub entry a running watchdog gets 32 s and a feed, as the STM32 IWDG; the
 // stub feeds it from then on. RAM code, interrupts off
 void hrc_watchdog_stretch(void);
 

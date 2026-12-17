@@ -64,7 +64,7 @@ def _watch(radio, tx):
 
 @pytest.mark.feature("fm", "vfo_fm", optional=True)
 def test_noaa_receive(radio, pytestconfig, request):
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -128,7 +128,7 @@ def test_wide_squelch_opens_like_narrow(radio, pytestconfig, request):
     25 kHz one, and a quiet 25 kHz channel stays shut. Weak signals are what tell them apart, so a strong one proves
     nothing: NOAA (--noaa-mhz) on an antenna, and with --allow-rf the bench's FM at WIDE_LEVELS. A signal the narrow
     filter doesn't open on is left out; none left: skip."""
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -226,7 +226,7 @@ def _tone_squelch_bench(radio, mhz, bench):
 
 @pytest.mark.feature("subtone", optional=True)
 def test_rx_tone_squelch(radio, pytestconfig, request):
-    if "VFO_FM" not in radio.features() or "SUBTONE" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features() or "SUBTONE" not in radio.features():
         skip("not_built", "built without the FM VFO or CTCSS / DCS")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -282,7 +282,7 @@ def test_rx_tone_squelch(radio, pytestconfig, request):
 @pytest.mark.feature("fm", "vfo_fm")
 @pytest.mark.rf
 @pytest.mark.bench_service
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_receive_bench(radio, sdr_bench, pytestconfig):
     _bench_receive(radio, sdr_bench, pytestconfig, "fm-mhz")
 
@@ -290,13 +290,13 @@ def test_fm_receive_bench(radio, sdr_bench, pytestconfig):
 @pytest.mark.feature("fm", "vfo_fm")
 @pytest.mark.rf
 @pytest.mark.bench_service
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_receive_bench_vhf(radio, sdr_bench, pytestconfig):
     _bench_receive(radio, sdr_bench, pytestconfig, "vhf-fm-mhz", power=255)
 
 
 def _bench_receive(radio, sdr_bench, pytestconfig, option, power=None):
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -347,9 +347,9 @@ def _bench_receive(radio, sdr_bench, pytestconfig, option, power=None):
     ("ctcss", 1000, {"ctcss": 100.0}, {"ctcss": 131.8}),
     ("dcs", 0o23, {"dcs": "023N"}, {"dcs": "025N"}),
 ], ids=["ctcss", "dcs"])
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_rx_tone_decode_bench(radio, sdr_bench, pytestconfig, kind, value, sub, wrong):
-    if "VFO_FM" not in radio.features() or "SUBTONE" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features() or "SUBTONE" not in radio.features():
         skip("not_built", "built without the FM VFO or CTCSS / DCS")
     radio.go_home()
     if radio.screen() == "hotspot":

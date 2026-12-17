@@ -33,10 +33,10 @@ extern const hal_system_t gd32_system;
 // image: the core stages it in the frame buffer (hal_system_t.enter_stub_staged), and this copies it to the SRAM base
 // and jumps. The transmitter goes off first (board_rf_safe); the power latch, display and USB pins stay
 bool gd32_enter_stub_staged(const uint8_t *img, uint32_t len, uint32_t entry);
-// With CONFIG_WATCHDOG and the watchdog running: true only for an image whose header (stub/gd32f30x/gd32stub_header.h)
+// With the watchdog running: true only for an image whose header (stub/gd32f30x/gd32stub_header.h)
 // says the stub feeds it; without, any GD32F30x stub image
 bool gd32_stub_image_ok(const uint8_t *img, uint32_t len);
-// CONFIG_WATCHDOG (watchdog.c): the free watchdog can't be stopped, so before the stub entry it gets its longest
+// Watchdog (watchdog.c): the free watchdog can't be stopped, so before the stub entry it gets its longest
 // timeout (about 26 s) and a feed. The stub feeds it from then on
 void gd32_watchdog_stretch(void);
 
