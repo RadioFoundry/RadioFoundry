@@ -145,7 +145,7 @@ static bool in_block(const void *p, const void *base, size_t len)
 
 static void test_mode_value(void)
 {
-	CHECK(RADIO_MODE_M17 == 4);
+	CHECK(RADIO_MODE_M17 == 5);	// (YSF took 4 upstream; M17 follows)
 	CHECK(RADIO_MODE_NXDN == 3);
 }
 
