@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The idle task's watchdog feed (watchdog.h, docs/spec/watchdog.md). Built only with CONFIG_WATCHDOG, which also turns
-// on configUSE_IDLE_HOOK in every platform's FreeRTOSConfig.h.
+// The idle task's watchdog feed (watchdog.h, docs/spec/watchdog.md): configUSE_IDLE_HOOK is on in every platform's
+// FreeRTOSConfig.h for it.
 #include "config.h"
 #include <stdatomic.h>
 #include "app/watchdog.h"

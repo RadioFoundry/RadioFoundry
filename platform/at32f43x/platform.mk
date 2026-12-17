@@ -2,7 +2,10 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # AT32F43x: arm-none-eabi GCC, Cortex-M4F hard float, register-level platform code (at32f43x.h) + CMSIS core,
 # FreeRTOS CM4F port, TinyUSB's dwc2 driver on the OTGFS1 core
-ARM_GCC_DIR ?= $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/) /usr/bin/)
+# The pinned release in ~/opt (platform.toml [toolchain] version), else the last one there by name,
+# else /usr/bin
+ARM_GCC_PIN := $(shell tools/platform_toolchain.sh at32f43x version 2>/dev/null)
+ARM_GCC_DIR ?= $(or $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-$(ARM_GCC_PIN)-*-arm-none-eabi/bin/)),$(lastword $(sort $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/))),/usr/bin/)
 CROSS ?= $(ARM_GCC_DIR)arm-none-eabi-
 CC := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
