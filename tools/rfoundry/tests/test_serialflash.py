@@ -198,6 +198,11 @@ class Decisions(unittest.TestCase):
             d(B, sf.BOOTLOADER, "keep", True, False, None)
         with self.assertRaises(sf.SerialError):
             d(B, sf.STUB, "merge", False, False, rfoundry())
+        # a stub left running: no RadioFoundry reports the codec, so no "voice stays off" guess, and the check after
+        # the restart still expects the codec
+        mode, why, risk, expect, _ = d(B, sf.STUB, "auto", False, False, None, True)
+        self.assertEqual((mode, risk, expect), ("keep", None, True))
+        self.assertIn("after the restart", why)
 
     def test_describe(self):
         text = "\n".join(sf.describe(B, sf.STUB, app_image(9000), "keep"))
@@ -221,20 +226,43 @@ class StubRoute(unittest.TestCase):
         prog[FLASH_OFF + SLOT_OFF:FLASH_OFF + SLOT_OFF + len(old_slot)] = old_slot
         stub = bytes(range(256)) * 7
         fake = st.FakeRadio({"progmem": bytes(prog), "q128": b"\xFF" * 0x1000000}, stub_len=len(stub))
-        enter = lambda radio, image=None: radio.start(wait=2, stub=stub)	# noqa: E731
+        enter = lambda radio, image=None, board=None, **kw: radio.start(wait=2, stub=stub)	# noqa: E731
         return st, fake, old_slot, mock.patch.object(st.Radio, "rfoundry_enter", enter)
 
     def test_keep_leaves_the_slot_and_the_bootloader(self):
         st, fake, old_slot, patch = self.radio()
         app = app_image(3 * 4096 + 100)
         with patch:
-            written, same = sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=lambda m: None,
-                                          opener=lambda dev: fake)
+            written, same, restarted = sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=lambda m: None,
+                                                     opener=lambda dev: fake)
         prog = fake.images["progmem"]
         self.assertEqual(prog[FLASH_OFF:FLASH_OFF + len(app)], app)
         self.assertEqual(prog[FLASH_OFF + SLOT_OFF:][:len(old_slot)], old_slot)
         self.assertEqual(prog[:0x1000], b"\xB0" * 0x1000)
-        self.assertEqual((written, same), (4, 0))
+        self.assertEqual((written, same, restarted), (4, 0, True))
+        self.assertEqual(fake.pokes[-1][0], st.SYS_SOFT_RSTN)
+
+    def test_a_verified_install_whose_restart_read_fails_is_done(self):
+        st, fake, old_slot, patch = self.radio()
+        logs = []
+        fail = mock.patch.object(st.Radio, "read_commit_page", side_effect=st.NoReply("no clean reply"))
+        with patch, mock.patch.object(st.Radio, "write_image", lambda r, *a, **k: (4, 0)), fail:
+            written, same, restarted = sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(5000)), log=logs.append,
+                                                     opener=lambda dev: fake)
+        self.assertEqual((written, same, restarted), (4, 0, False))
+        self.assertTrue(any("complete and verified" in m and "off and on" in m for m in logs), logs)
+
+    def test_a_stub_left_running_is_not_asked_through_the_debug_link_again(self):
+        st, fake, old_slot, _ = self.radio()
+        stub, seen = bytes(range(256)) * 7, []
+
+        def enter(radio, image=None, board=None, version=None):
+            seen.append(version)
+            radio.start(wait=2, stub=stub)
+        with mock.patch.object(st.Radio, "rfoundry_enter", enter):
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(5000)), log=lambda m: None, opener=lambda dev: fake,
+                          left_running=True)
+        self.assertEqual(seen, [(False, None)])
 
     def test_merge_writes_the_slot(self):
         st, fake, old_slot, patch = self.radio()
@@ -245,10 +273,190 @@ class StubRoute(unittest.TestCase):
         self.assertEqual(prog[FLASH_OFF + SLOT_OFF:][:len(slot)], slot)
         self.assertEqual(prog[FLASH_OFF:FLASH_OFF + len(app)], app)
 
+    def entered(self, after):
+        """self.radio() with after(radio, fake) run once the stub answers"""
+        st, fake, old_slot, _ = self.radio()
+        stub = bytes(range(256)) * 7
+
+        def enter(radio, image=None, board=None, **kw):
+            radio.start(wait=2, stub=stub)
+            after(radio, fake)
+        return st, fake, mock.patch.object(st.Radio, "rfoundry_enter", enter)
+
+    def test_a_damaged_link_stops_before_anything_is_erased(self):
+        st, fake, patch = self.entered(lambda radio, fake: setattr(fake, "probe_badsum", 1))
+        before = fake.images["progmem"]
+        with patch, self.assertRaises(sf.SerialError) as e:
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(3 * 4096)), log=lambda m: None,
+                          opener=lambda dev: fake)
+        self.assertEqual(fake.images["progmem"], before)
+        self.assertEqual(fake.writes, [])
+        self.assertIn("nothing was erased or written", str(e.exception))
+        self.assertIn("restarted into its unchanged firmware", str(e.exception))
+        self.assertNotIn("keeps running", str(e.exception))
+        self.assertEqual(fake.pokes[-1][0], st.SYS_SOFT_RSTN)		# restarted into its firmware as it was
+        self.assertIn("USB extension cable", str(e.exception))
+
+    def test_a_drop_mid_install_carries_on(self):
+        def after(radio, fake):
+            real, n = fake.write, [0]
+
+            def write(b):
+                if radio.flash_touched:
+                    n[0] += 1
+                    if n[0] == 5:
+                        raise OSError("cable pulled")
+                return real(b)
+            fake.write = write
+        st, fake, patch = self.entered(after)
+        app = app_image(3 * 4096 + 100)
+        logs = []
+        with patch:
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=logs.append, opener=lambda dev: fake)
+        self.assertEqual(fake.images["progmem"][FLASH_OFF:FLASH_OFF + len(app)], app)
+        self.assertTrue(any("carries on" in m for m in logs), logs)
+
+    def test_a_port_that_is_busy_while_it_comes_back_is_tried_again(self):
+        gone, opens = [False], []
+
+        def after(radio, fake):
+            real, n = fake.write, [0]
+
+            def write(b):
+                if gone[0]:
+                    raise OSError("device gone")
+                if radio.flash_touched:
+                    n[0] += 1
+                    if n[0] == 5:
+                        gone[0] = True          # the USB serial adapter enumerates again
+                        raise OSError("cable pulled")
+                return real(b)
+            fake.write = write
+        st, fake, patch = self.entered(after)
+
+        def opener(dev):
+            opens.append(dev)
+            if gone[0]:
+                if len(opens) <= 3:             # the first reopens find the port busy, as open_port says it
+                    raise sf.SerialError("can't open %s: busy" % dev)
+                gone[0] = False
+            return fake
+        app = app_image(3 * 4096 + 100)
+        logs = []
+        with patch:
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app), log=logs.append, opener=opener)
+        self.assertEqual(fake.images["progmem"][FLASH_OFF:FLASH_OFF + len(app)], app)
+        self.assertEqual(len(opens), 4, "the busy port was opened again until it came back")
+        self.assertTrue(any("port that came back" in m for m in logs), logs)
+
+    def test_a_link_that_stays_down_says_keep_it_on(self):
+        def after(radio, fake):
+            real = fake.write
+            fake.write = lambda b: (_ for _ in ()).throw(OSError("cable pulled")) if radio.flash_touched else real(b)
+        st, fake, patch = self.entered(after)
+        with patch, self.assertRaises(sf.SerialError) as e:
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(3 * 4096)), log=lambda m: None,
+                          opener=lambda dev: fake)
+        self.assertIn("no complete firmware", str(e.exception))
+        self.assertIn("Do not switch the radio off", str(e.exception))
+        self.assertIn("run the same rfoundry flash command again", str(e.exception))
+
+    def test_ctrl_c_after_the_first_erase_says_the_radio_may_have_no_firmware(self):
+        def after(radio, fake):
+            real = radio.write_sector
+
+            def stop(mem, a, data):
+                real(mem, a, data)
+                raise KeyboardInterrupt
+            radio.write_sector = stop
+        st, fake, patch = self.entered(after)
+        err = io.StringIO()
+        with patch, mock.patch("sys.stderr", err), self.assertRaises(KeyboardInterrupt):
+            sf.flash_stub("/dev/fake", sf.contiguous(B, app_image(3 * 4096)), log=lambda m: None,
+                          opener=lambda dev: fake)
+        self.assertIn("Do not switch the radio off", err.getvalue())
+        self.assertIn("the same rfoundry flash command again", err.getvalue())
+
+    def test_a_stub_left_running_takes_the_stub_route(self):
+        st, fake, old_slot, patch = self.radio()
+        with patch:
+            st.Radio(fake, log=lambda *a: None).rfoundry_enter()
+        real_hello = st.Radio.hello
+
+        def configured(radio, retries=0):              # the fake runs an older stub: give its HELLO the board
+            r = real_hello(radio, retries)
+            radio.v6 = {"board": st.C7_BOARDS[B.id]["id"], "run": st.SRAM[0], "stack_top": st.SRAM[1]}
+            return r
+        with mock.patch.object(st.Radio, "hello", configured):
+            self.assertTrue(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: fake))
+        self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: fake), "an older stub: not taken")
+        self.assertEqual(sf.choose_route("auto", None, False, True)[0], sf.STUB)
+        self.assertEqual(sf.choose_route("bootloader", None, False, True)[0], sf.BOOTLOADER)
+        class Silent:
+            timeout, baudrate = 0.05, 115200
+
+            def read(self, n=1):
+                return b""
+
+            def write(self, b):
+                return len(b)
+
+            def reset_input_buffer(self):
+                pass
+
+            def close(self):
+                pass
+        self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Silent()))
+
+    def test_the_left_running_probe_is_narrow(self):
+        """Only a board the stub serves is probed, with a frame the update loader ignores, and an unconfigured stub
+        counts only when its HELLO is the universal stub's with RAM in the chip's SRAM"""
+        st = sf.tool("stubtool")
+        opened = []
+        self.assertFalse(sf.stub_left_running("/dev/fake", "dm1701", opener=lambda dev: opened.append(dev)))
+        self.assertEqual(opened, [], "a board the stub doesn't serve: the port is not even opened")
+        sent = []
+
+        class Port:
+            timeout, baudrate = 0.05, 115200
+
+            def read(self, n=1):
+                return b""
+
+            def write(self, b):
+                sent.append(bytes(b))
+                return len(b)
+
+            def reset_input_buffer(self):
+                pass
+
+            def close(self):
+                pass
+
+        def hello(v6):
+            def h(radio, retries=0):
+                radio.port.write(bytes([0x02, 0x01, 0, 0, 0, 0x03]))
+                radio.v6 = v6
+                return 7, 1024
+            return h
+        good = {"board": 0, "run": st.SRAM[0] + 0x1000, "stack_top": st.SRAM[0] + 0x8000}
+        with mock.patch.object(st.Radio, "hello", hello(good)):
+            self.assertTrue(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Port()))
+        self.assertTrue(sent and all(0x52 not in b for b in sent), "the probe holds no byte the update loader wakes on")
+        with mock.patch.object(st.Radio, "hello", hello(None)):
+            self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Port()),
+                             "an older stub with no board facts: not taken")
+        with mock.patch.object(st.Radio, "hello", hello(dict(good, run=0x20000000, stack_top=0x20008000))):
+            self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Port()),
+                             "an unconfigured stub whose RAM is not the chip's: not taken")
+        other = next(b["id"] for k, b in st.C7_BOARDS.items() if b["id"] != st.C7_BOARDS[B.id]["id"])
+        with mock.patch.object(st.Radio, "hello", hello(dict(good, board=other))):
+            self.assertFalse(sf.stub_left_running("/dev/fake", B.id, opener=lambda dev: Port()))
+
     def test_a_failed_entry_is_a_serial_error(self):
         st = sf.tool("stubtool")
 
-        def refuse(radio, image=None):
+        def refuse(radio, image=None, board=None, **kw):
             raise st.DumpError("no answer from RadioFoundry's debug link")
         with mock.patch.object(st.Radio, "rfoundry_enter", refuse):
             with self.assertRaises(sf.SerialError):
@@ -420,12 +628,12 @@ class LoaderStep1(unittest.TestCase):
 class Command(unittest.TestCase):
     """rfoundry flash for a DM-1801 Pro, with the cable side replaced by recorders."""
 
-    def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake"):
+    def run_flash(self, argv, probe=None, offered=False, cable="/dev/fake", left=False, restarted=True, verify=False):
         calls = []
 
-        def stub(dev, raw, log=None, progress=None, opener=None):
-            calls.append(("stub", dev, raw))
-            return 3, 1
+        def stub(dev, raw, log=None, progress=None, opener=None, board_id=None, left_running=False):
+            calls.append(("stub", dev, raw) + (("left running",) if left_running else ()))
+            return 3, 1, restarted
 
         def boot(dev, raw, board, log=None, progress=None, wait_s=0, opener=None, name=""):
             calls.append(("bootloader", dev, raw))
@@ -436,9 +644,11 @@ class Command(unittest.TestCase):
             return port or cable
         with mock.patch.object(sf, "find_cable", find), mock.patch.object(sf, "probe", lambda dev, log=None: probe), \
                 mock.patch.object(sf, "stub_offered", lambda dev, opener=None: offered), \
+                mock.patch.object(sf, "stub_left_running", lambda dev, board_id, opener=None: left), \
                 mock.patch.object(sf, "flash_stub", stub), mock.patch.object(sf, "flash_bootloader", boot), \
-                mock.patch.object(cli.state, "forget_probe", lambda: None):
-            rc, out, err = run_cli(["flash"] + argv + ["--no-reporting", "--no-verify"])
+                mock.patch.object(cli.state, "forget_probe", lambda: None), \
+                mock.patch.object(cli, "verify_serial", lambda *a, **k: calls.append(("verify",)) or 0):
+            rc, out, err = run_cli(["flash"] + argv + ["--no-reporting"] + ([] if verify else ["--no-verify"]))
         return rc, out, err, calls
 
     def local(self, d, data, name="rfoundry_dm1801pro.bin"):
@@ -454,6 +664,25 @@ class Command(unittest.TestCase):
         self.assertEqual(calls, [("stub", "/dev/fake", app)])
         self.assertIn("route    STUB", out)
         self.assertIn("codec    KEEP", out)
+
+    def test_a_verified_install_that_did_not_restart_is_done(self):
+        app = app_image(9000)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err, calls = self.run_flash([self.local(d, app), "--board", "dm1801pro", "--yes"], rfoundry(), True,
+                                                 restarted=False, verify=True)
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(calls, [("stub", "/dev/fake", app)])		# no wait for a radio that did not restart
+        self.assertIn("turn the radio off and on", out)
+
+    def test_a_stub_left_running_carries_on_without_a_codec_guess(self):
+        app = app_image(9000)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err, calls = self.run_flash([self.local(d, app), "--board", "dm1801pro", "--yes"], left=True)
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(calls, [("stub", "/dev/fake", app, "left running")])	# no second debug link probe
+        self.assertIn("route    STUB", out)
+        self.assertIn("codec    KEEP", out)
+        self.assertNotIn("DMR voice stays off", out + err)
 
     def test_bootloader_when_rfoundry_lacks_stub_entry(self):
         app = app_image(9000)
