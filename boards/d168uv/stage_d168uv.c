@@ -20,6 +20,14 @@ static bool switch_off(void)
 	return mcu_pin_read(PIN_POWER_SWITCH) != POWER_SWITCH_ON;
 }
 
+// The transmitter off: both TX path enables and the PA's DAC pin low
+static void safe(void)
+{
+	mcu_pin_out(PIN_TX_EN_C4, false, false);
+	mcu_pin_out(PIN_TX_EN_E6, false, false);
+	mcu_pin_out(PIN_PA_DAC, false, false);
+}
+
 static uint32_t clock(void)
 {
 	return mcu_clock_init(D168UV_CRYSTAL_HZ, D168UV_CORE_HZ) ? D168UV_CORE_HZ : 0u;
@@ -125,6 +133,7 @@ static const boot_panel_t panel = {
 };
 
 const stage_board_t stage_board = {
+	.safe = safe,
 	.clock = clock,
 	.power_off = power_off,
 	.switch_off = switch_off,

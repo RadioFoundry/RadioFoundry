@@ -20,7 +20,7 @@ MCU_DEFS   += $(D168UV_DEFS)
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks drivers/flash/nand_fota
 # FOTA (CONFIG_FOTA, docs/spec/fota.md): the image stages in the NAND (nand_d168uv.c, 4 KB units), the area in the top
 # 32 KB of the internal flash holds the record and the plan only. The first stage (boot/gd32f30x, with the flash stub it
-# starts when no application is whole) takes the 24 KB at APP_BASE (the size every platform gives it: boot/README.md)
+# starts when no application is whole) takes the 24 KB at APP_BASE (boot/README.md; 16 KB leaves too little room)
 # and starts the application after them; it reads the NAND through stage_d168uv.c. The stack pointer at its first word
 # is what the radio's loader checks. Built with or without CONFIG_FOTA: the stage gives the boot and charging screens
 # and the loader either way, and the application keeps one address
