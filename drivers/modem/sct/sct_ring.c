@@ -33,6 +33,7 @@
 #define SLEW_US		8
 #define ALIGN_TAUS	13u
 #define ALIGN_HOLD_US	200000u
+#define ALIGN_CALL_US	400000u	// a recurring pattern not seen for this long: the next one opens a call
 #define N		SCT_RING_WORDS
 #define FIELDS_MAX	((SCT_PKT_MAX - 3u - SCT_HDR_BYTES) / 3u)
 _Static_assert(SCT_RING_READS_MAX + 1u <= FIELDS_MAX && SCT_RING_EXTRA_MAX < FIELDS_MAX, "a request fits a packet");
@@ -79,6 +80,7 @@ void sct_ring_start(sct_ring_t *r, uint8_t *buf, uint16_t len, uint16_t sym_rate
 	r->align_n = 0;
 	r->shift = 0;
 	r->align_held = false;
+	r->align_cand = false;
 	arm(r);
 	r->on = true;
 }
@@ -105,16 +107,18 @@ static uint8_t slice(int32_t y)
 	return y > 2 * 4096 ? 1u : y > 0 ? 0u : y > -2 * 4096 ? 2u : 3u;
 }
 
-void sct_ring_align(sct_ring_t *r, const uint8_t *syms, uint8_t nsyms, uint8_t max_errs)
+void sct_ring_align(sct_ring_t *r, const uint8_t *syms, uint8_t nsyms, uint8_t max_errs, bool recurs)
 {
 	static const int8_t level[4] = { 1, 3, -1, -3 };
 
 	r->align_syms = 0;
+	r->align_pats = 0;
 	if (syms == NULL || nsyms == 0u || nsyms > 32u) {
 		return;
 	}
 	for (uint8_t t = 0; t < ALIGN_TAUS; t++) {
 		for (uint8_t o = 0; o < SCT_RING_ALIGN_PATS / ALIGN_TAUS; o++) {
+			uint8_t i = 0;
 			int32_t dc = ((int32_t)o - 6) * 1024;	// -1.5..1.5 levels
 			uint64_t v = 0;
 
@@ -126,18 +130,39 @@ void sct_ring_align(sct_ring_t *r, const uint8_t *syms, uint8_t nsyms, uint8_t m
 				}
 				v = (v << 2) | slice(y);
 			}
-			r->align_pat[t * (SCT_RING_ALIGN_PATS / ALIGN_TAUS) + o] = v;
+			// Many timings and offsets slice alike: one entry, with the sum and count of its timings
+			while (i < r->align_pats && r->align_pat[i] != v) {
+				i++;
+			}
+			if (i == r->align_pats) {
+				r->align_pat[i] = v;
+				r->align_tsum[i] = 0;
+				r->align_tn[i] = 0;
+				r->align_pats++;
+			}
+			r->align_tsum[i] = (int16_t)(r->align_tsum[i] + (int)t - 6);
+			r->align_tn[i]++;
 		}
 	}
 	r->align_syms = nsyms;
 	r->align_max = max_errs;
+	r->align_recurs = recurs;
+}
+
+// Symbols that differ
+static inline uint8_t sym_errs(uint32_t x)
+{
+	x = (x | (x >> 1)) & 0x55555555u;
+	x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
+	x = (x + (x >> 4)) & 0x0F0F0F0Fu;
+	return (uint8_t)((x * 0x01010101u) >> 24);
 }
 
 static void align_step(sct_ring_t *r, uint8_t d, uint32_t now_us)
 {
 	uint64_t mask = r->align_syms >= 32u ? ~0ull : (1ull << (2u * r->align_syms)) - 1u;
-	uint8_t best = 0xFF;
-	uint16_t at = 0;
+	uint8_t best = r->align_max;
+	int tsum = 0, tn = 0;
 
 	r->align_reg = ((r->align_reg << 2) | d) & mask;
 	if (r->align_n < r->align_syms) {
@@ -147,22 +172,47 @@ static void align_step(sct_ring_t *r, uint8_t d, uint32_t now_us)
 	if (r->shift != 0 || (r->align_held && now_us - r->align_us < ALIGN_HOLD_US)) {
 		return;
 	}
-	for (uint16_t i = 0; i < SCT_RING_ALIGN_PATS; i++) {
+	for (uint8_t i = 0; i < r->align_pats; i++) {
 		uint64_t x = r->align_reg ^ r->align_pat[i];
-		uint8_t e = (uint8_t)__builtin_popcountll((x | (x >> 1)) & 0x5555555555555555ull);
+		uint8_t e = sym_errs((uint32_t)x);	// noise stops here
 
+		if (e > best) {
+			continue;
+		}
+		e = (uint8_t)(e + sym_errs((uint32_t)(x >> 32)));
 		if (e < best) {
 			best = e;
-			at = i;
+			tsum = tn = 0;
+		}
+		if (e == best) {
+			tsum += r->align_tsum[i];
+			tn += r->align_tn[i];
 		}
 	}
-	if (best > r->align_max) {
+	// The mean timing of the closest patterns, in tenths of a symbol
+	int t = tn == 0 ? 0 : (2 * tsum + (tsum < 0 ? -tn : tn)) / (2 * tn);
+
+	// Near half a symbol late, the pattern also matches a symbol early: the next symbol's match is compared first. The
+	// wrong one of the two costs a symbol
+	if (!r->align_cand) {
+		r->align_cand = tn != 0;
+		r->cand_errs = best;
+		r->cand_t = (int8_t)t;
 		return;
 	}
-	int t = (int)(at / (SCT_RING_ALIGN_PATS / ALIGN_TAUS)) - 6;	// tenths of a symbol
+	r->align_cand = false;
+	if (tn == 0 || best > r->cand_errs ||
+	    (best == r->cand_errs && (t < 0 ? -t : t) >= (r->cand_t < 0 ? -r->cand_t : r->cand_t))) {
+		t = r->cand_t;
+	}
+	bool in_call = r->align_recurs && r->align_held && now_us - r->align_us < ALIGN_CALL_US;
 
 	r->align_held = true;
 	r->align_us = now_us;
+	// Inside a call the chip's loop has the timing by now. A tenth is left to it too: a sample is two
+	if (in_call || (t > -2 && t < 2)) {
+		return;
+	}
 	r->shift = (int8_t)((t * 5 + (t < 0 ? -5 : 5)) / 10);	// in samples, 5 a symbol
 	if (r->shift != 0) {
 		r->check_now = true;
@@ -352,7 +402,7 @@ static void commit(sct_ring_t *r, uint32_t now_us)
 				for (int s = 6; s >= 0; s -= 2) {
 					r->buf[h] = (uint8_t)((w >> s) & 3u);
 					h = (uint16_t)((h + 1u) % r->len);
-					if (r->align_syms != 0u && r->half_rate) {
+					if (r->align_syms != 0u) {
 						align_step(r, (uint8_t)((w >> s) & 3u), now_us);
 					}
 				}

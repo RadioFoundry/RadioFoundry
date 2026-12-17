@@ -11,6 +11,7 @@
 #define GAIN_REF	0x5A00u
 #define GAIN_REF_HZ	1800u
 #define GAIN_MAX	0x7F00u
+#define LEAD_SYMS_MIN	24u
 // Symbols a chunk carries: small, so the poll's buffers stay off the session's deepest stack
 #define CHUNK_SYMS	64u
 // The longest a transmission may take from tx_begin to the air before the ring resumes without it
@@ -84,7 +85,8 @@ static uint32_t fit(const air_profile_t *p)
 	return f;
 }
 
-// The pattern that opens a transmission: a preamble's tail and the first sync
+// The pattern that opens a transmission: a preamble's tail and the first sync, or a frame sync long enough that noise
+// doesn't match it
 static const air_sync_t *lead_sync(const air_profile_t *p)
 {
 	for (uint8_t i = 0; i < p->nsyncs; i++) {
@@ -92,7 +94,7 @@ static const air_sync_t *lead_sync(const air_profile_t *p)
 			return &p->sync[i];
 		}
 	}
-	return NULL;
+	return p->nsyncs != 0u && p->sync[0].nsyms >= LEAD_SYMS_MIN ? &p->sync[0] : NULL;
 }
 
 // A ring session's state for profile p

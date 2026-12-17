@@ -7,6 +7,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <math.h>
 #include "config.h"
 #include "modem/sct/sct_pkt.h"
 #include "modem/sct/sct_host.h"
@@ -875,15 +877,38 @@ static void test_ring_rate(uint16_t rate)
 	(void)nw;
 }
 
-// The opening pattern as the chip slices it with the timing 0.3 of a symbol late and an offset: one phase write of 2
-// samples at 2400 symbols/s, once; none at 4800, none without a pattern
-static unsigned ring_align_run(uint16_t rate, bool with)
+// A pattern as the chip slices it: a raised cosine pulse (roll-off 0.2), the timing tau of a symbol late, an offset of dc
+// levels
+static void ring_slice(uint8_t *out, const uint8_t *lead, unsigned n, double tau, double dc)
 {
-	static const uint8_t lead[5] = { 0xDD, 0x7F, 0x73, 0x7D, 0x64 };	// NXDN's preamble tail and FSW, 19 symbols
+	static const int level[4] = { 1, 3, -1, -3 };
+
+	for (int i = 0; i < (int)n; i++) {
+		double y = dc;
+
+		for (int m = 0; m < (int)n; m++) {
+			double x = i - m + tau, d = 1 - 0.16 * x * x;
+			double h = fabs(x) < 1e-9 ? 1 : sin(M_PI * x) / (M_PI * x) * (fabs(d) < 1e-9 ? M_PI / 4 : cos(M_PI * 0.2 * x) / d);
+
+			y += level[(lead[m >> 2] >> (6 - 2 * (m & 3))) & 3] * h;
+		}
+		out[i] = y > 2 ? 1 : y > 0 ? 0 : y > -2 ? 2 : 3;
+	}
+}
+
+static const uint8_t RA_NXDN[5] = { 0xDD, 0x7F, 0x73, 0x7D, 0x64 };		// preamble tail and FSW, 19 symbols
+static const uint8_t RA_P25[6] = { 0x55, 0x75, 0xF5, 0xFF, 0x77, 0xFF };	// frame sync, 24 symbols
+
+// The pattern in random symbols, the first at 400 and nat - 1 more at at[]. Returns the phase writes; *phase, from 38,
+// is where the last left the chip
+static unsigned ring_align_run(uint16_t rate, const uint8_t *lead, uint8_t n, bool recurs, double tau, double dc,
+			       const uint16_t *at, unsigned nat, uint16_t *phase)
+{
 	static sct_ring_t r;
 	static sct_pkt_t p;
-	static uint8_t buf[2048], got[4096], seq[4096];
+	static uint8_t buf[2048], got[8192], seq[8192];
 	uint32_t now = 1000000;
+	unsigned writes = 0;
 
 	memset(&r, 0, sizeof(r));
 	memset(rg_mem, 0, sizeof(rg_mem));
@@ -892,38 +917,57 @@ static unsigned ring_align_run(uint16_t rate, bool with)
 	rg_words = 0;
 	rg_word_us_x3 = rate == 2400 ? 5000u : 2500u;
 	rg_t0 = now;
-	sct_ring_align(&r, with ? lead : NULL, with ? 19 : 0, 3);
-	if (with) {
-		// At no offset and no timing error the slicer sees the pattern itself
-		uint64_t v = 0;
-		for (unsigned i = 0; i < 19; i++)
-			v = (v << 2) | ((lead[i >> 2] >> (6 - 2 * (i & 3))) & 3u);
-		CHECK(r.align_pat[6 * 13 + 6] == v && r.align_pat[9 * 13 + 10] != v);
-	}
+	sct_ring_align(&r, lead, n, n == 24 ? 4 : 3, recurs);
 	for (uint32_t k = 0; k < sizeof(seq); k++)
 		seq[k] = (uint8_t)(((k * 2654435761u) >> 29) & 3u);
-	uint64_t pat = r.align_pat[9 * 13 + 10];	// 0.3 of a symbol, +1.0 level
-	for (unsigned i = 0; i < 19; i++)
-		seq[400 + i] = (uint8_t)((pat >> (2 * (18 - i))) & 3u);
-	// The same pattern again a frame later: inside the hold
-	for (unsigned i = 0; i < 19; i++)
-		seq[592 + i] = seq[400 + i];
+	for (unsigned i = 0; lead != NULL && i < nat; i++)
+		ring_slice(seq + at[i], lead, n, tau, dc);
 	rg_seq = seq;
 	rg_seq_n = sizeof(seq);
 	sct_ring_start(&r, buf, sizeof(buf), rate, 0x4800);
-	for (unsigned i = 0; i < 400; i++, now += 3000) {
+	for (unsigned i = 0; i < 560; i++, now += 3000) {
 		rg_step(&r, &p, now);
 		sct_ring_read(&r, got, sizeof(got));
 	}
 	rg_seq = NULL;
-	return r.aligns;
+	writes = r.aligns;
+	*phase = rg_mem[0x258B];
+	return writes;
 }
 
 static void test_ring_align(void)
 {
-	CHECK(ring_align_run(2400, true) == 1 && rg_mem[0x258B] == 0);
-	CHECK(ring_align_run(4800, true) == 0 && rg_mem[0x258B] == 38);
-	CHECK(ring_align_run(2400, false) == 0 && rg_mem[0x258B] == 38);
+	static const uint16_t one[] = { 400 }, again[] = { 400, 592 };
+	// A P25 call: the header, then a voice unit every 864 symbols; the next call 500 ms after the last sync
+	static const uint16_t call[] = { 400, 796, 1660, 2524, 3388 }, two[] = { 400, 796, 1660, 4060 };
+	uint16_t ph;
+
+	// 0.3 of a symbol: 2 samples. NXDN's comes again a frame later, inside the hold
+	CHECK(ring_align_run(2400, RA_NXDN, 19, false, 0.3, 1, again, 2, &ph) == 1 && ph == 0);
+	CHECK(ring_align_run(4800, RA_P25, 24, true, 0.3, 0, one, 1, &ph) == 1 && ph == 0);
+	CHECK(ring_align_run(4800, NULL, 0, false, 0.3, 0, one, 1, &ph) == 0 && ph == 38);
+	// Timing that is right already stays
+	CHECK(ring_align_run(4800, RA_P25, 24, true, 0, 0, one, 1, &ph) == 0 && ph == 38);
+	CHECK(ring_align_run(2400, RA_NXDN, 19, false, 0, 0, one, 1, &ph) == 0 && ph == 38);
+	// Once a call: the frame syncs after the first set nothing; the next call's does
+	CHECK(ring_align_run(4800, RA_P25, 24, true, 0.3, 0, call, 5, &ph) == 1 && ph == 0);
+	CHECK(ring_align_run(4800, RA_P25, 24, true, 0.3, 0, two, 4, &ph) == 2 && ph == 2);
+	// Every timing and offset: within a sample (0.2 of a symbol) and a tenth, and no symbol lost. Half a symbol is the
+	// same from both sides
+	for (int t = -5; t <= 5; t++) {
+		for (int o = -1; o <= 1; o++) {
+			for (int nx = 0; nx < 2; nx++) {
+				(void)ring_align_run(nx ? 2400 : 4800, nx ? RA_NXDN : RA_P25, nx ? 19 : 24, !nx, t / 10.0, o, one, 1, &ph);
+				int moved = (ph - 38 + 60) % 40 - 20;
+
+				if (t == 5 && moved < 0)
+					moved += 5;
+				if (abs(2 * moved - t) > 3)
+					printf("ring align: %s timing %d offset %d moved %d\n", nx ? "NXDN" : "P25", t, o, moved);
+				CHECK(abs(2 * moved - t) <= 3);
+			}
+		}
+	}
 }
 
 // --- The SCT air provider (sct_air): the ring for what it fits, the base for the rest ---
@@ -1135,7 +1179,7 @@ static void test_sct_air(void)
 	rg_start_ok = true;
 	ba_nofit = false;
 	sct_air_setup(&c);
-	// The ring gets the profile's opening pattern, none when it has no START_ONLY sync
+	// The ring gets the profile's opening pattern, none when it has no START_ONLY sync and no long one
 	air_profile_t ld = nx;
 	ld.nsyncs = 2;
 	ld.sync[0] = (air_sync_t){ .id = 0, .nsyms = 10, .max_errs = 2 };
@@ -1143,6 +1187,11 @@ static void test_sct_air(void)
 	CHECK(sct_air.open(&ld, av_cb, NULL) && rg_on && rg_lead == &ld.sync[1]);
 	sct_air.close();
 	CHECK(sct_air.open(&nx, av_cb, NULL) && rg_on && rg_lead == NULL);
+	sct_air.close();
+	// A 24-symbol frame sync serves as one
+	ld.nsyncs = 1;
+	ld.sync[0].nsyms = 24;
+	CHECK(sct_air.open(&ld, av_cb, NULL) && rg_on && rg_lead == &ld.sync[0]);
 	sct_air.close();
 }
 
