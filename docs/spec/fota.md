@@ -147,6 +147,9 @@ stages with (`FOTA_STAGE_SWAP`, `FOTA_STAGE_COPY`) and fails a plan of the other
 | rolling back | Resumes the rollback. A flash that stops the rollback leaves the state as it is, for the next start |
 | others | Erases the scratch page if it reads with an error (a progress log a cut left torn, which the application can't read); starts the application |
 
+With no valid entry in either page, the area may hold another firmware's data: the stage clears only a log or scratch
+page that reads with an error, and changes nothing else.
+
 **Loader on request.** The application can restart into the first stage's loader (`HAL_REBOOT_LOADER`), which takes
 a flash stub bigger than the application stages ([boot/README.md](../../boot/README.md), The loader on request).
 

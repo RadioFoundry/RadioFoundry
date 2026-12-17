@@ -573,6 +573,22 @@ static void test_scratch_torn(void)
 	CHECK(!rule_broken, "flash rules kept");
 }
 
+// An area with no record: another firmware's data in it stays as it was, and a page that can't be read is cleared
+static void test_foreign_area(void)
+{
+	static uint8_t before[sizeof area_mem];
+	stage_install(0, BOARD);
+	sim_reset(&area_sim);
+	memset(area_mem, 0x5A, sizeof area_mem);
+	memset(area_used, 1, sizeof area_used);
+	memcpy(before, area_mem, sizeof before);
+	CHECK(run_once() == FOTA_ST_NONE, "no record");
+	CHECK(memcmp(before, area_mem, sizeof before) == 0, "foreign data kept");
+	memset(area_torn, 1, UNIT / QW);
+	CHECK(run_once() == FOTA_ST_NONE && area_torn[0] == 0, "unreadable log page cleared");
+	CHECK(memcmp(before + UNIT, area_mem + UNIT, sizeof before - UNIT) == 0, "the rest kept");
+}
+
 // A copy plan touches the area's fixed pages only; a block the map leaves out reads 0xFF
 static void test_meta_only(void)
 {
@@ -748,6 +764,7 @@ int main(void)
 		test_refusals();
 		test_flash_errors();
 		test_scratch_torn();
+		test_foreign_area();
 		test_rollback_stuck();
 		test_battery_low();
 		test_meta_only();

@@ -322,11 +322,11 @@ static uint8_t write_new(stage_t *s)
 
 // A power cut while the app wrote the transfer's progress log can leave that page unreadable (ECC), and the app stops
 // on such a read: the stage, which takes it as a failed read, clears the page and the transfer starts over
-static void scratch_check(const stage_t *s)
+static void unreadable_clear(const stage_t *s, uint32_t page)
 {
 	const fota_flash_t *a = s->io->area;	// no plan loaded here: the page is the area's erase unit
-	if (!a->read(a->ctx, FOTA_PG_SCRATCH * a->erase_size, s->io->buf, a->erase_size)) {
-		(void)a->erase(a->ctx, FOTA_PG_SCRATCH * a->erase_size);
+	if (!a->read(a->ctx, page * a->erase_size, s->io->buf, a->erase_size)) {
+		(void)a->erase(a->ctx, page * a->erase_size);
 	}
 }
 
@@ -334,12 +334,20 @@ uint8_t fota_stage_run(const fota_stage_io_t *io)
 {
 	stage_t s = { .io = io };
 	fota_log_read(io->area, &s.log);
+	// No record at all: what the area holds may be another firmware's data, so only a page that can't be read is
+	// cleared. The application tidies the log before it stages an image
+	if (s.log.last.state == FOTA_ST_NONE) {
+		unreadable_clear(&s, 0);
+		unreadable_clear(&s, 1);
+		unreadable_clear(&s, FOTA_PG_SCRATCH);
+		return FOTA_ST_NONE;
+	}
 	if ((s.log.torn[0] || s.log.torn[1]) && !fota_log_tidy(io->area, &s.log)) {
 		return s.log.last.state;
 	}
 	const uint8_t st = s.log.last.state;
 	if (st != FOTA_ST_PENDING && st != FOTA_ST_WRITING && st != FOTA_ST_TRIAL && st != FOTA_ST_ROLLBACK) {
-		scratch_check(&s);
+		unreadable_clear(&s, FOTA_PG_SCRATCH);
 		return st;
 	}
 	if (!fota_plan_load(io->area, io->app_addr, io->app->size, io->app->erase_size, &s.plan, s.map) ||
