@@ -355,7 +355,7 @@ the debug link's SETTING op 29 sets it in RAM only.
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder and P25's IMBE encoder (`ambeVoiceSetMicGainQ8` and
-`p25VoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
+`imbeVoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
 with a peak limiter (`core/dsp/miclimit.h`): one gain a
 20 ms block, never more than the set gain, never so much that the block's peak passes 28000 (about -1.4 dBFS). It
 falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied, so a board at its own level encodes the
@@ -562,7 +562,7 @@ speaker queue when the route comes on loses silence, not the tone's start; withi
 the last mixed beep the route is still up and the tone starts in the first block. `beep_mix` keeps the route up for
 those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk permit, which
 sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
-voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `p25VoiceSetMicGate`, with `beep_mic_echo`): from
+voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `imbeVoiceSetMicGate`, with `beep_mic_echo`): from
 the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so
 the beep never goes on air with the voice. The stream's delay from a speaker block to the mic block that hears it is
 two blocks. `voice.tx_mic_muted` (DMR, `dmr` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
@@ -687,7 +687,7 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 **Decoded voice's gain.** A board whose speaker plays decoded digital voice quieter than its FM sets
 `hal_radio_t.spk_voice_db`: that many dB on DMR's, NXDN's and P25's decoded voice at every step, through the peak limiter
 of 3.6 (`core/dsp/miclimit.h`), so loud speech is held under full scale rather than clipped. The gain goes on before
-beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceTest` (`testSpkVoiceGain`).
+beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `imbeVoiceTest` (`testSpkVoiceGain`).
 
 ### 4.2a Speaker outputs (CONFIG_SPEAKER_SELECT)
 
@@ -941,8 +941,10 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 (`board_hwopt_pending`, `hal/hal_hwopt.h`: unset, or stored and waiting for a restart) the core refuses PTT itself with
 `tx_deny=hwopt` (the screen names the option), before the board is asked: a board may still key while a restart is
 due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
-pending, else `tx_deny=refused` ("Radio refused to send"); never `band`. A P25 or NXDN transmission whose provider path fails
-mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
+pending, then `tx_deny=no_pa_cal` ("Power level not calibrated", hint "Pick another power level") when the board's
+`tx_drive_level` gives the power level no drive at the frequency but another level one, else `tx_deny=refused` ("Radio
+refused to send"); never `band`. A P25, NXDN or YSF transmission whose provider path fails mid-call ends with
+`tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 ### 6.1 Reference trim
 
@@ -987,14 +989,30 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 | Rule | Detail |
 |---|---|
 | Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. |
-| Table | Everything that reads the bands uses `board_band_count()`: the VFO's tuning and wrap, the keypad entry, VFO scan, the channel editor, `rigctld` and the debug link's `board.bands=`. |
+| Table | Everything that reads the bands uses `board_bands()` and `board_band_count()`: the VFO's tuning and wrap, the keypad entry, VFO scan, the channel editor, `rigctld` and the debug link's `board.bands=`. |
+| Variants | A board whose hardware variants lock over different ranges builds with `BOARD_BANDS_ALT` and defines `board_bands()` itself: one table per variant, all of `band_count` entries, picked once start-up knows the variant. |
 | Transmit | Never: `board_in_band(hz, true)` skips the entries, so PTT gives `TXDENY_BAND`. |
 | Modes | FM only, as in any receive-only band: the channel editor refuses DMR there. |
 | Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune. |
 
-A board's ranges come from its receiver chip's documents. Nothing past the rated bands is
-measured: front-end filters may cut sensitivity well inside the chip's range, and spurs aren't specified.
-A radio's ranges are on its hardware page.
+A board's ranges come from its receiver chip's documents and, where measured, from where its synthesizer locks.
+Ranges are separate entries, so a gap between them (where the synthesizer can't lock) is refused like any frequency
+outside the table. Front-end filters may cut sensitivity well inside a range, and spurs aren't specified. A radio's
+ranges, and which of them are measured, are on its hardware page.
+
+### 6.2.1 Synthesizer lock
+
+An edge can drift with temperature, and units differ, so the radio also watches the lock itself. A board whose RF chip
+reports lock sets `radio_status_t.unlocked` from its status poll; a board that can't tell leaves it false.
+
+| Rule | Detail |
+|---|---|
+| Debounce | A change counts after `RADIO_UNLOCK_POLLS` status polls in a row (100 ms), lost or back, so one wrong read while the synthesizer settles or hunts doesn't. |
+| View | `radio_view_t.rx_unlocked`, debug link `rx_unlocked`. |
+| Screen | Home shows "Can't tune this frequency" in place of the meter and last activity, while the radio isn't transmitting. |
+| Transmit | Refused with `TXDENY_UNLOCKED` on a channel that transmits on its receive frequency: the transmitter shares the synthesizer and would key off frequency. A split channel keys (its transmit frequency may lock). |
+| Scope | Any frequency, rated bands included. |
+| Build | `CONFIG_SYNTH_LOCK`, derived: on with `CONFIG_RX_EXT` on a board that sets `BOARD_SYNTH_LOCK := y` in its `config.mk` (its driver fills `unlocked`). Other builds have none of the code; `unlocked` stays in `radio_status_t` as the hook for any RF driver. |
 
 ### 6.3 Talkaround and reverse
 

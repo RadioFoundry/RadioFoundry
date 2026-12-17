@@ -2530,7 +2530,7 @@ static void test_fid08_pdata_grant(void)
 	uint8_t crc_data[2 * T3_CSBK_BYTES - 2];
 	memcpy(crc_data, first, sizeof first);
 	memcpy(crc_data + sizeof first, last, sizeof last - 2);
-	uint16_t crc = dmr_crc_ccitt(crc_data, sizeof crc_data);
+	uint16_t crc = fec_crc_ccitt(crc_data, sizeof crc_data);
 	last[10] = (uint8_t)(crc >> 8);
 	last[11] = (uint8_t)crc;
 
