@@ -38,3 +38,6 @@ BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y
+# Left out of the maximal set: M17's family (about 33 KB of flash), which overflows the app region by 10.9 KB beside YSF and
+# P25 Phase 2
+MAXIMAL_SKIP += M17 M17_PACKET M17_VOICE M17_CONTACTS M17_STATIC_CODEC
