@@ -5632,14 +5632,34 @@ static bool scan_carrier(const radio_sm_t *sm, const radio_status_t *st, uint32_
 }
 
 #if CONFIG_DUAL_WATCH
+// A look heard a call decided against (another talkgroup, a private call, encrypted): nothing the watch would hold for
+static bool dual_peek_other(const radio_sm_t *sm)
+{
+	(void)sm;
+#if CONFIG_DMR
+	if (sm->view.ch.mode == RADIO_MODE_DMR) {
+		// Not one from before the retune: between two channels with the same color code and timeslot the stack
+		// still reports the last channel's call
+		return sm->view.dmr.state == RDMR_RX_OTHER &&
+		       (int32_t)(dmr_call_view()->call_start_ms - sm->scan.tuned_ms) >= 0;
+	}
+#endif
+#if CONFIG_AIR
+	if (air_mode(sm->view.ch.mode)) {
+		return air_heard(sm) == AIR_HEARD_OTHER;
+	}
+#endif
+	return false;
+}
+
 // A look heard something the watch would hold for: a call on a digital channel (its carrier alone may be a repeater
-// between calls), a carrier on an FM one
+// between calls), a carrier on an FM one. After dual_peek_other
 static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
 {
 	(void)now_ms;
 #if CONFIG_DMR
 	if (sm->view.ch.mode == RADIO_MODE_DMR) {
-		return sm->view.dmr.state != RDMR_RX_OTHER && (sm->view.dmr.state == RDMR_RX || scan_dmr_sync(sm, now_ms));
+		return sm->view.dmr.state == RDMR_RX || scan_dmr_sync(sm, now_ms);
 	}
 #endif
 #if CONFIG_AIR
@@ -5654,7 +5674,9 @@ static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
 // Dual watch on one receiver, in the wait after a signal (SCAN_PH_RESUME): the receiver stays for the reply, but after
 // each dwell there it looks at the other channel for one. A call there is shown (view.dual_busy), not played or
 // held: the receiver goes back and the wait goes on, and the watch goes there when the wait ends. The mark stays until
-// a look hears no carrier: a look is shorter than a DMR superframe, so it can miss the bursts of a call that goes on.
+// a look hears no carrier, or a call decided against: a look is shorter than a DMR superframe, so it can miss the
+// bursts of a call that goes on. The first look of a wait needs the call itself: the mark is from before our
+// transmission or a hold, and that call may be over with the repeater's carrier still up.
 // A hold (a signal, the DMR reply window) has no looks. True while a look runs: this poll's readings are the other
 // channel's
 static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
@@ -5667,7 +5689,11 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 		uint8_t bit = (uint8_t)(1u << sm->dual_at);
 		if (since >= SCAN_SETTLE_MS) {
 			bool carrier = scan_carrier(sm, st, now_ms);
-			if (dual_peek_call(sm, carrier, now_ms) || (carrier && (sm->view.dual_busy & bit) != 0)) {
+			if (dual_peek_other(sm)) {
+				sm->dual_peek_heard = false;
+				dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~bit));	// its carrier doesn't keep the mark
+			} else if (dual_peek_call(sm, carrier, now_ms) ||
+				   (carrier && sm->dual_peek_again && (sm->view.dual_busy & bit) != 0)) {
 				sm->dual_peek_heard = true;
 			}
 		}
@@ -5691,6 +5717,7 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	if (now_ms - sc->phase_ms + 2u * dwell > sc->cfg.delay_ms) {
 		return false;	// no time for a look and a dwell back: the wait ends here
 	}
+	sm->dual_peek_again = sm->dual_wait_ms == sc->phase_ms;
 	sm->dual_wait_ms = sc->phase_ms;
 	uint8_t busy = sm->view.dual_busy;
 	if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
@@ -10610,20 +10637,27 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 #endif
 
 // This poll's level for the view. Dual watch on alternating channels shows the selected one's (PTT talks there), and the
-// other's only while a signal holds the receiver there: their floors can be 10 dB apart, so the meter would jump at
-// every hop. Before the settle a reading may be the last channel's: not shown, and not in the peak
+// other's only while a signal holds the receiver there, or in the wait after it when no looks run: their floors can be
+// 10 dB apart, so the meter would jump at every hop. Before the settle a reading may be the last channel's: not shown,
+// and not in the peak
 static int16_t rssi_service(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
 {
 	bool show = true;
 #if CONFIG_SCAN
-	if (dual_running(sm) && sm->view.state != RS_TX) {
+	// Not while PTT is held, refused too: the settle starts over at every poll then (scan_talked)
+	if (dual_running(sm) && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED) {
 		if (now_ms - sm->scan.tuned_ms < SCAN_SETTLE_MS) {
 #if CONFIG_DMR
 			sm->rssi_ring_n = sm->rssi_ring_pos = 0;
 #endif
 			return rssi_dbm;
 		}
-		show = sm->dual_at == sm->dual_sel || sm->scan.phase == SCAN_PH_HOLD;
+		bool looks = false;	// in the wait (dual_wait_service): they read the selected channel
+#if CONFIG_DUAL_WATCH
+		looks = !sm->rx2_on;
+#endif
+		show = sm->dual_at == sm->dual_sel || sm->scan.phase == SCAN_PH_HOLD ||
+		       (sm->scan.phase == SCAN_PH_RESUME && !looks);
 	}
 #endif
 	(void)now_ms;

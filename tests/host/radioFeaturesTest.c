@@ -2328,6 +2328,8 @@ static void test_scan_dmr_high_floor(void)
 }
 
 // ---- Dual watch (CONFIG_DUAL_WATCH): two channels of any zone or the VFO, PTT on the selected one ----
+static void set_inhibit(radio_settings_t *s) { s->tx_inhibit = true; }
+static void clear_inhibit(radio_settings_t *s) { s->tx_inhibit = false; }
 #if CONFIG_DUAL_WATCH
 static void dual(radio_dual_ref_t a, radio_dual_ref_t b, uint8_t sel)
 {
@@ -2787,7 +2789,84 @@ static void test_dual_wait_dmr(void)
 		busy |= sm.view.dual_busy != 0;
 	}
 	CHECK(!busy);
+
+	// Bursts with no LC yet set the mark, and a look that hears the call is for another talkgroup takes it off, though
+	// the carrier stays
+	run(2000);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+		if (on_ref(dmr)) {
+			burst_voice(1, 1, NULL);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 2 && wait_on(home, 200) && wait_on(dmr, 400));
+	run(75);
+	uint8_t lc[9];
+	mk_lc(lc, 4444, 9995555);
+	burst_lc(lc, 1, false);
+	CHECK(wait_on(home, 200));
+	CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
 	hw.sig[1].hz = 0;
+	dual_stop();
+
+	// The mark of one wait doesn't outlast it: after our next over the call there has ended and the repeater only idles,
+	// so its carrier alone doesn't say Busy
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+		if (on_ref(dmr)) {
+			burst_voice(1, 1, NULL);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 2);
+	req(RREQ_PTT, 1);
+	run(3000);
+	req(RREQ_PTT, 0);
+	for (int t = 0; t < 1000; t += 25) {
+		if (on_ref(dmr)) {
+			burst_idle(1);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
+	hw.sig[1].hz = 0;
+	dual_stop();
+
+	// Two DMR channels with the same color code and timeslot: a call for another talkgroup on the one waited on
+	// doesn't hide a call on the other
+	add(8, "Far DMR", 445900000, RADIO_MODE_DMR);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Far zone");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	const radio_dual_ref_t far = { false, 1, 0 };
+	dual(dmr, far, 1);
+	CHECK(wait_on(dmr, 2500));
+	signal_on(0, 438500000, 10, no_tone);
+	hear_call(9, 1, 1, true);
+	signal_on(1, 445900000, 10, no_tone);
+	bool stale = false;		// the look starts with the stack still on the last channel's call
+	for (int t = 0; t < 1500 && sm.view.dual_busy == 0; t += 25) {
+		if (on_ref(far)) {
+			stale |= sm.view.dmr.state == RDMR_RX_OTHER;
+			burst_voice(1, 1, NULL);
+		} else {
+			burst_lc(lc, 1, false);
+		}
+		run(25);
+	}
+	CHECK(stale && sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
+	hw.sig[0].hz = hw.sig[1].hz = 0;
 	dual_stop();
 }
 
@@ -2829,6 +2908,17 @@ static void test_dual_level(void)
 		steady &= sm.view.rssi_dbm == -101;
 	}
 	CHECK(steady);
+	// PTT held though refused (a transmission can't start): the level still follows the channel
+	settings(set_inhibit);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED);
+	hw.sig[1].dbm = -90;
+	run(500);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.rssi_dbm == -90);
+	req(RREQ_PTT, 0);
+	hw.sig[1].dbm = -101;
+	settings(clear_inhibit);
+	run(1500);
 	// A call on the channel not selected shows its level while it lasts
 	hw.sig[0].noise = 30;
 	hw.sig[0].dbm = -70;
@@ -3204,10 +3294,20 @@ static void test_dual_rx2_sense(void)
 	}
 	CHECK(went != 0 && went <= 100 && played != 0 && on_ref(dmr) && sm.view.rx2 &&
 	      sm.view.scan_phase == SCAN_PH_HOLD && sm.view.dmr.state == RDMR_RX);
-	// It ends: back on the selected channel after the wait
+	// It ends: back on the selected channel after the wait. The level follows the receiver in the wait (no looks here)
+	CHECK(sm.view.rssi_dbm == -80);
 	air.on = false;
+	uint8_t lc[9];
+	mk_lc(lc, 9, 9995555);
+	burst_lc(lc, 1, true);
+	run(25);
 	hw.sig[0].hz = 0;
 	r2.active = false;
+	for (int t = 0; t < 2000 && sm.view.scan_phase != SCAN_PH_RESUME; t += 25) {
+		run(25);
+	}
+	run(200);
+	CHECK(on_ref(dmr) && sm.view.scan_phase == SCAN_PH_RESUME && sm.view.rssi_dbm == -125);
 	CHECK(wait_on(home, RADIO_DUAL_DELAY_MS + 3000));
 	CHECK(sm.view.rx2 && sm.view.scan == SCAN_DUAL);
 
@@ -3711,8 +3811,6 @@ static void test_rx_open(void)
 
 static void set_bcl_carrier(radio_settings_t *s) { s->bcl = RADIO_BCL_CARRIER; }
 static void set_bcl_tone(radio_settings_t *s) { s->bcl = RADIO_BCL_WRONG_TONE; }
-static void set_inhibit(radio_settings_t *s) { s->tx_inhibit = true; }
-static void clear_inhibit(radio_settings_t *s) { s->tx_inhibit = false; }
 
 // A DMR call that plays: PTT refused as busy is quiet (no deny tone, no call end tone), the call plays on
 static void test_dmr_busy_quiet(void)
