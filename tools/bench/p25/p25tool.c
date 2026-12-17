@@ -503,9 +503,14 @@ static int cmd_cc(const char *out_path, const char *exp_path, const opts_t *o)
 	}
 	if (opt(o, "--xfn")) {
 		long x_unit, x_op, x_src = P25_WUID_FNE_DISPATCH;
+		const char *x = opt(o, "--xfn");
+		const char *c2 = strchr(x, ':');
+		// SRC in hex as OP is; a third field that doesn't parse is an error, not the default
+		int got = sscanf(x, "%ld:%lx:%lx", &x_unit, &x_op, &x_src);
 
-		if (sscanf(opt(o, "--xfn"), "%ld:%lx:%li", &x_unit, &x_op, &x_src) < 2 || x_op < 0 || x_op > 0xFF)
-			die("--xfn UNIT:OP[:SRC] (OP hex: 7f inhibit, 7e uninhibit, 0 radio check)", opt(o, "--xfn"));
+		if (got < 2 || (c2 && strchr(c2 + 1, ':') && got < 3) || x_op < 0 || x_op > 0xFF || x_src < 0 ||
+		    x_src > 0xFFFFFF)
+			die("--xfn UNIT:OP[:SRC] (OP and SRC hex: OP 7f inhibit, 7e uninhibit, 0 radio check)", x);
 		ans[5].on = true;
 		cc_at(o, "--xfn-at", 6, &ans[5]);
 		ans[5].m.kind = P25_TSBK_EXT_FNCT;
