@@ -76,7 +76,8 @@ zero offset and no tone in the air band. This works offline and leaves the codep
 `rx_am(hz, bw)` tunes and receives AM; the board leaves AM at the next `rx()` or `set_mode()`. `tx()` is never called
 while AM is on. NULL = no AM. In AM `status()` gives:
 
-- `noise` on the squelch's scale (larger = weaker; the core opens below 64 at level 1 down to 40 at level 9), from
+- `noise` on the squelch's scale (larger = weaker; by default the core opens below 64 at level 1 down to 40 at level 9,
+  or uses the board's `squelch` profile), from
   whichever reading of its receiver tells a carrier from an empty channel in AM. Only the board knows its receiver's
   readings, their scale and the gain it runs at, so the board makes the value.
 - `rssi_dbm`, the signal level with any gain the receiver took off added back.
@@ -90,7 +91,7 @@ On an FD6818 (`fd6818_set_am`, `fd6818_am_status`, `fd6818_am_noise`):
 | 0x47 AF output | 0x6740, type 7 (AM) | 0x0140, type 1 (FM) |
 | 0x13 receiver gain | a gain loop: 0x03FF (full gain) at each tune, then stepped through a 42-entry table to keep a signal's 0x67 reading just under 142 (down one step at 1-9 dB over, down at once by the excess less 8 dB at 10 dB or more; up one step per reading after 30 readings without a cut or a reading within 6 dB) | the board's FM word, written back when AM ends |
 | 0x4A | 0x5450 | its value before AM, written back |
-| Squelch value | 0x65 bits 7:0 (noise_sq, 1 dB/step) + an offset that puts level 1 at the chip's own noise_sq_th_in, 0x4F bits 6:0 as the board's tables set it (`fd6818_am_noise_offset`: 64 - th_in; 17 with 0x4F = 0x302F); each level 3 dB lower | 0x65 bits 7:0 + 25 |
+| Squelch value | 0x65 bits 7:0 (noise_sq, 1 dB/step) + an offset (`fd6818_am_noise_offset`: 64 - th_in, where th_in is 0x4F bits 6:0; 17 with 0x4F = 0x302F) | 0x65 bits 7:0 + 25 |
 
 The gain loop runs at the core's status poll (`RADIO_POLL_MS`). The FD6818 radios' hardware pages have these air
 band settings. `rx()` and `set_mode()` end AM.
@@ -101,8 +102,8 @@ With an AM receiver chip behind a mixer, `rx_am` tunes the mixer's LO to hz plus
 Why the squelch stays on noise_sq: the chip's own squelch (programming guide, squelch section) needs both RSSI 0x67 over
 0x78 and noise_sq under 0x4F. In AM the gain loop holds 0x67 near its target whether or not a signal is there, so only
 noise_sq tells them apart: on the bench it read 59 to 72 on empty channels and fell as a carrier rose (about 61, 53,
-45 and 31 for carriers 5 dB apart, 14 to 19 for a strong one). Level 1 opens where the chip's own squelch does
-(under 0x4F's noise_sq_th_in).
+45 and 31 for carriers 5 dB apart, 14 to 19 for a strong one). With the default profile, level 1 opens where the
+chip's own squelch does (under 0x4F's noise_sq_th_in); a board profile can set another threshold.
 
 ## 4. Broadcast FM
 
@@ -140,7 +141,7 @@ push-pull SCL, no clock stretching).
 | When | `CONFIG_BCAST_FM`, the board has `CAP_BCAST_FM` and `board.bcast`, and the channel's or the VFO's RX frequency is in the receiver's range, whatever its stored mode (3.1). `view.bcast` says the broadcast receiver plays |
 | Tuning | the receiver is powered and tuned to the nearest point of its grid (`radio_bcast_khz`). Leaving the range powers it off. If the chip doesn't answer, `view.bcast_fault` is set and the radio stays idle |
 | Transmit | refused with `TXDENY_BCAST` whenever `view.bcast`, and for any TX frequency in the range on a radio with the receiver (split channels, DMR channels, the VFO, the hotspot's frequencies). While PTT is refused the station is silent, as an open squelch closes on a receive-only FM channel; the station plays again on release, and Monitor keeps the station playing through the refusal |
-| Squelch | on the receiver's RSSI (about dBuV): noise = 97 - RSSI on the FM noise scale, so level 5 opens above 45 dBuV, 1 above 33, 9 above 57. Set from a receiver without an antenna (2026-10-22): empty frequencies read 22 to 37, stations 50 and up. The signal meter shows RSSI - 107 dBm. Only a scan uses it (to stop on stations): otherwise the state stays RX, the LED stays off (a station isn't a call), the screen shows the level and the audio plays whatever the signal (`bcast_listening()`) |
+| Squelch | on the receiver's RSSI (about dBuV): noise = 97 - RSSI on the FM noise scale. With the default profile level 5 opens above 45 dBuV, 1 above 33, 9 above 57; a board profile changes these thresholds. Set from a receiver without an antenna (2026-10-22): empty frequencies read 22 to 37, stations 50 and up. The signal meter shows RSSI - 107 dBm. Only a scan uses it (to stop on stations): otherwise the state stays RX, the LED stays off (a station isn't a call), the screen shows the level and the audio plays whatever the signal (`bcast_listening()`) |
 | Sub-audio | ignored (`tone_needed()` is false) |
 | Volume | the radio's own volume where it has one (`radio_volume_soft`), mapped onto the receiver's 0-15; a fixed 12 where a knob after the amplifier sets the level |
 | Steps | the VFO's step is always the broadcast step setting (4.4), whatever Settings › Talk › VFO step says: a fixed step for the other bands doesn't apply here |

@@ -30,6 +30,8 @@ typedef struct {
 typedef struct {
 	int16_t rssi_dbm;
 	uint8_t noise;		// chip noise reading, larger = more noise (1 dB units where the chip allows); UINT8_MAX when it can't hear
+	uint8_t sense_noise;	// optional noise on the default squelch scale for carrier sense
+	bool sense_noise_valid;	// false: carrier sense uses noise
 	bool carrier;		// the chip's own squelch says carrier (if it has one)
 	bool tone_ok;		// the RX sub-audio tone or code matches (true when none is set)
 	bool unlocked;		// the receiver's synthesizer has no lock in receive (false where the board can't tell; the core debounces)

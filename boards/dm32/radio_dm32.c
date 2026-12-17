@@ -23,6 +23,10 @@
 #include "radio/pa_keyup.h"
 #include "radio/pa_sweep.h"
 
+#ifndef BOARD_FD6818_LEGACY_NOISE
+#define BOARD_FD6818_LEGACY_NOISE 0
+#endif
+
 #define DAC_C_INIT		0x06E2u
 
 #define UHF_FROM_HZ		DM32_UHF_FROM_HZ	// PA / LNA band split (8.5, power_levels.h)
@@ -899,7 +903,11 @@ static void status(radio_status_t *st)
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
-	st->noise = fd6818_noise_dev(&fd, r65, r0c);	// placed on the core's squelch levels by band (fd6818.h)
+	st->noise = fd6818_noise_for_squelch(&fd, r65, r0c, BOARD_FD6818_LEGACY_NOISE);
+#if CONFIG_APRS && BOARD_FD6818_LEGACY_NOISE
+	st->sense_noise = fd6818_noise_dev(&fd, r65, r0c);
+	st->sense_noise_valid = true;
+#endif
 #if CONFIG_AM_RX
 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif

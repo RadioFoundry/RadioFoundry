@@ -71,6 +71,14 @@ bool dm32_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 }
 
 #ifndef BOARD_EXTERNAL_DESCRIPTOR
+static const board_squelch_t squelch = {
+	.noise_open_l1 = 84,
+	.noise_step = 3,
+	.digital_rssi_l1_dbm = -116,
+	.digital_floor_l1_db = 2,
+	.digital_step_db = 1,
+};
+
 const board_t board = {
 	.name = "DM-32UV",
 #include "board_fields.h"
@@ -79,6 +87,7 @@ const board_t board = {
 #endif
 	.power_bands = power_bands,
 	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
+	.squelch = &squelch,
 };
 
 #endif

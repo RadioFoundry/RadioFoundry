@@ -1080,6 +1080,18 @@ static void test_squelch_cal(void)
 	CHECK(fd6818_noise_dev(&dev, row->weak.l1, FD6818_CSS_WEAK) == FD6818_NOISE_L1);
 	CHECK(fd6818_noise_dev(&dev, row->normal.l9, 0) == FD6818_NOISE_L9);
 	CHECK(fd6818_noise_dev(&dev, 0xAB00u | row->weak.l9, FD6818_CSS_WEAK | FD6818_CSS_PLL_LOCK) == FD6818_NOISE_L9);
+	for (unsigned band = 0; band < 2; band++) {
+		fd6818_set_freq(&dev, band ? 430287500u : 145000000u);
+		for (unsigned filter = 0; filter < 2; filter++) {
+			uint16_t r0c = filter ? FD6818_CSS_WEAK : 0;
+			for (unsigned raw = 0; raw < 128; raw++) {
+				CHECK(fd6818_noise_for_squelch(&dev, raw, r0c, true) == fd6818_noise(raw));
+				CHECK(fd6818_noise_for_squelch(&dev, raw, r0c, false) == fd6818_noise_dev(&dev, raw, r0c));
+			}
+			CHECK(fd6818_noise_for_squelch(&dev, 58, r0c, true) < 84);
+			CHECK(fd6818_noise_for_squelch(&dev, 59, r0c, true) == 84);
+		}
+	}
 	fd6818_t b;
 	reset_chip();
 	fd6818_attach_variant(&b, bus(), &fd6818_variant_b);

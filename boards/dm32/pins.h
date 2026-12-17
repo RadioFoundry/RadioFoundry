@@ -7,6 +7,7 @@
 // Meter-calibrated ADC counts per 10 V (hardware-dm32.md 3.7).
 #define BAT_RAW_PER_10V		832u
 #define KNOB_ADC_CH		0u		// the volume knob on a board with an ADC pot: ADC0_IN, PTC15
+#define BOARD_FD6818_LEGACY_NOISE	1	// use the receiver's uncalibrated noise scale for squelch
 
 #define PIN_FD_CLK		0x07	// FD6818 serial clock (bit-banged)
 #define PIN_FD_DATA		0x08	// FD6818 serial data, bidirectional

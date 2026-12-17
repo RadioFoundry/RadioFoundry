@@ -56,7 +56,7 @@
 #define RADIO_SQL_FLOOR_RISE_POLLS	4
 // DMR scan: a stop also hears a carrier by its signal strength, as the squelch levels do on noise: level 1 above
 // RADIO_DMR_SQL_L1_DBM, RADIO_SQL_DB_PER_STEP more a level (5, the default, above -100 dBm). Some receivers' noise
-// reading doesn't follow a DMR signal (gotchas 17.3)
+// reading doesn't follow a DMR signal (gotchas 17.3). board.squelch can supply a different digital scan scale.
 #define RADIO_DMR_SQL_L1_DBM	(-112)
 // ... and level 1 at least this far above the floor the scan measured on the stops before (scan_floor): an uncalibrated
 // strength reading can sit above the scale with no signal at all (gotchas 17.4)
@@ -675,6 +675,7 @@ void radio_sm_t3_brief(radio_sm_t *sm);
 #if CONFIG_DMR_ROAMING
 extern radio_roam_detail_t radio_roamd;	// roaming's detail; view.roam is its brief
 #endif
+uint8_t radio_sm_squelch_open_below(uint8_t level);
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
 // Every RADIO_POLL_MS: status, squelch, audio, LEDs, TX time-out
