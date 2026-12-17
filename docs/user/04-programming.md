@@ -214,10 +214,10 @@ transmit.
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |
 | Change site below (sites and roaming) | Kept in the codeplug; the radio doesn't change site on signal level yet |
 
-The editor starts a new system with one site. Use its **Site** number for each of its control
-channels. Add a site for each additional tower that uses a different NAC. Enter **000** to match
-NAC 000. A blank NAC or **F7E** lets the radio search for any NAC. Once it finds the site, it
-uses the NAC it heard there until it starts a new search.
+The editor starts a new system with one site. Choose a **Site** number from 0 through 254 and use
+the same number for each control channel at that site. Add a site for each additional tower that
+uses a different NAC. Enter **000** to match NAC 000. A blank NAC or **F7E** lets the radio search
+for any NAC. After finding a site, the radio uses the NAC received there until the next search.
 
 **Older codeplugs.** Keep a copy of your original file. The editor moves system and control channel
 NACs to the sites when you open the file. If a site has conflicting values, check **Problems** and

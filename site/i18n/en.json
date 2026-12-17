@@ -2309,6 +2309,7 @@
  "editor.problem.p25_nac_any_tx": "F7E and F7F can't be sent: the radio sends the RX NAC.",
  "editor.problem.p25_unit_long": "The P25 unit ID is above {max}: check that the system takes an ID this long.",
  "editor.problem.p25_tg_range": "A P25 talk group is 1 to 65535: this contact's ID calls talk group 1.",
+ "editor.problem.p25_site_range": "Enter a whole number from 0 to {max} for each site number.",
  "editor.problem.p25_site_twice": "Two sites have the same number.",
  "editor.problem.p25_iden_twice": "Two channel plan rows have the same identifier.",
  "editor.problem.p25_ctl_no_site": "A control channel names site {site}, which the system doesn't list.",

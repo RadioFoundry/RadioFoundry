@@ -2309,6 +2309,7 @@
  "editor.problem.p25_nac_any_tx": "F7E 和 F7F 不能发送：电台将发送接收 NAC。",
  "editor.problem.p25_unit_long": "P25 单元 ID 大于 {max}：请确认系统接受这么长的 ID。",
  "editor.problem.p25_tg_range": "P25 通话组为 1 到 65535：此联系人的 ID 将呼叫通话组 1。",
+ "editor.problem.p25_site_range": "每个站点编号都必须是 0 到 {max} 之间的整数。",
  "editor.problem.p25_site_twice": "两个站点编号相同。",
  "editor.problem.p25_iden_twice": "两个信道规划行的标识符相同。",
  "editor.problem.p25_ctl_no_site": "某控制信道指向站点 {site}，但系统中没有该站点。",

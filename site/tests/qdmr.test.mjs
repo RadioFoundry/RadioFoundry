@@ -467,6 +467,23 @@ test("radioFoundry block: every mode's systems and channels read, save and read 
 	assert.deepEqual(d.systems.map((s) => [s.name, s.fields, s.entries.length]), m.systems.map((s) => [s.name, s.fields, s.entries.length]));
 });
 
+test("P25 YAML site numbers must fit before a binary or YAML save", () => {
+	for (const group of [-1, 1.5, 256, 512]) {
+		const m = empty();
+		importQdmr(m, MODES.replace("cls: 0, group: 0, control: true", `cls: 0, group: ${group}, control: true`));
+		assert.ok(validate(m).some((p) => p.level === "error" && p.code === "p25_site_range"));
+		assert.throws(() => encode(m), /p25_site_range/);
+		assert.throws(() => exportQdmr(m), (e) => e.code === "p25_site_range");
+	}
+	for (const [group, expected] of [[0, 0], [254, 254], [255, 0]]) {
+		const m = empty();
+		importQdmr(m, MODES.replaceAll("group: 0,", `group: ${group},`));
+		const rows = decode(encode(m)).systems[1].entries.filter((e) => e.cls === 0 || e.cls === 1);
+		assert.deepEqual(rows.map((e) => e.group), [expected, expected]);
+		assert.equal(rows.find((e) => e.cls === 1).nac, 0);
+	}
+});
+
 test("P25 YAML imports old defaults and standalone controls but writes only site NACs", () => {
 	const m = empty();
 	const old = MODES.replace(/.*cls: 1, group: 0, rfss: 1.*\n/, "");
@@ -644,3 +661,13 @@ for (const [file, type] of [["ham-tier3.yaml", 1], ["ham-p25-trunked.yaml", 3]])
 		assert.deepEqual(d.systems[0].fields, s.fields);
 	});
 }
+
+test("P25 site group 256 cannot alias group zero during a YAML import", () => {
+	const yaml = readFileSync(new URL("../../docs/examples/ham-p25-trunked.yaml", import.meta.url), "utf8");
+	const m = empty();
+	importQdmr(m, yaml.replace("        - {cls: 1, group: 0, nac: 0x293}", `$&
+        - {cls: 1, group: 256, nac: 0x456}
+        - {cls: 0, group: 256, control: true, rxHz: 444.0375 MHz, txHz: 449.0375 MHz}`));
+	assert.ok(validate(m).some((p) => p.level === "error" && p.code === "p25_site_range"));
+	assert.throws(() => encode(m), /p25_site_range/);
+});

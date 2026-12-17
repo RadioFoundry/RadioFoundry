@@ -138,6 +138,7 @@ const byteOrUnknown = (key, label) => ({ key, label, type: "int", min: 0, max: 2
 // The site owns the NAC. Blank and F7E both allow a wildcard search. Zero is a fixed value.
 const validNac = (n) => Number.isInteger(n) && n >= 0 && n <= 0xFFF && n !== NAC_REPEAT_ANY;
 const entryNac = { ...nacFieldDef("nac", "editor.p25.nac"), blank: () => null, valid: validNac, error: "editor.problem.p25_entry_nac" };
+const SITE_GROUP_MAX = 254;
 const siteRow = (group, nac = null) => ({ cls: 1, group, flags: 0, control: false, rfss: null, site: null, nac, raw: null });
 
 // Retire only a known two-byte field. A longer record retains the bytes after it at their original offset.
@@ -189,7 +190,10 @@ function migrateNacs(s) {
 }
 
 function nacIssue(s) {
-	for (const e of s.entries) if (e.cls === 1) {
+	for (const e of s.entries) {
+		if ((e.cls === 1 || (e.cls === 0 && e.control)) && (!Number.isInteger(e.group) || e.group < 0 || e.group > SITE_GROUP_MAX))
+			return { code: "p25_site_range", params: { max: SITE_GROUP_MAX } };
+		if (e.cls !== 1) continue;
 		if (e.nacConflict && e.nac == null) return { code: "p25_nac_conflict", params: { site: e.group, values: e.nacConflict } };
 		if (e.nacOpaque && e.nac != null) return { code: "p25_nac_opaque", params: { site: e.group } };
 		if (e.nac != null && !validNac(e.nac)) return { code: "p25_entry_nac" };
@@ -246,8 +250,8 @@ export const p25System = {
 	],
 	classes: [
 		{
-			cls: 1, name: "sites", group: true, groupLabel: "editor.p25.site_no", groupMax: 254,
-			newEntry: (list) => ({ group: Math.min(254, list.reduce((n, e) => Math.max(n, e.group + 1), 0)), rfss: null, site: null, nac: null }),
+			cls: 1, name: "sites", group: true, groupLabel: "editor.p25.site_no", groupMax: SITE_GROUP_MAX,
+			newEntry: (list) => ({ group: Math.min(SITE_GROUP_MAX, list.reduce((n, e) => Math.max(n, e.group + 1), 0)), rfss: null, site: null, nac: null }),
 			decode: (body) => ({
 				rfss: u8(body, 0) === P25_UNKNOWN || !body.length ? null : body[0],
 				site: u8(body, 1) === P25_UNKNOWN || body.length < 2 ? null : body[1],
@@ -268,7 +272,7 @@ export const p25System = {
 			],
 		},
 		{
-			cls: 0, name: "control", group: true, groupLabel: "editor.p25.site_no", groupMax: 254, control: true,
+			cls: 0, name: "control", group: true, groupLabel: "editor.p25.site_no", groupMax: SITE_GROUP_MAX, control: true,
 			legacyHex: "nac",
 			newEntry: (list) => ({ group: list[list.length - 1]?.group ?? 0, control: true, iden: 0, chanNo: 0, rxHz: 0, txHz: 0 }),
 			decode: (body) => {

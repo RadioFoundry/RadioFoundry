@@ -2309,6 +2309,7 @@
  "editor.problem.p25_nac_any_tx": "F7E e F7F non si possono inviare: la radio invia il NAC RX.",
  "editor.problem.p25_unit_long": "L'ID unità P25 supera {max}: verifica che il sistema accetti un ID così lungo.",
  "editor.problem.p25_tg_range": "Un gruppo P25 va da 1 a 65535: l'ID di questo contatto chiama il gruppo 1.",
+ "editor.problem.p25_site_range": "Per ogni numero di sito, inserisci un numero intero compreso tra 0 e {max}.",
  "editor.problem.p25_site_twice": "Due siti hanno lo stesso numero.",
  "editor.problem.p25_iden_twice": "Due righe del piano dei canali hanno lo stesso identificatore.",
  "editor.problem.p25_ctl_no_site": "Un canale di controllo indica il sito {site}, che il sistema non elenca.",

@@ -142,6 +142,9 @@ On import the Codeplug Editor moves the old system NAC to the sites, creating mi
 control channels. It also accepts a former control channel NAC at offset 10 in the same two-byte format.
 Each channel contributes its previous effective value (channel, site, system, then any). An explicit
 site value and all its channels must agree. Conflicts and invalid values need a choice in the editor.
+The editor assigns an unused site number to legacy entries marked 255 (unassigned). Before saving
+a codeplug or exporting YAML, the editor checks that every site and control channel references a
+whole site number from 0 through 254.
 Saving clears the old system field and removes the recognized channel field, leaving any later bytes
 at their original offsets. The settings area version and the five identity bytes stay the same.
 
