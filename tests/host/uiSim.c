@@ -219,7 +219,6 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "emergency_on", "hold:emerg,3000 wait:3000 emphase:on wait:2000" },
 	{ "settings_emergency", "ok 7 8 up ok" },
 	{ "volume", "softvol volkey up up" },
-#if CONFIG_VOLUME_BAR
 	// A knob radio: the knob turned, over Home and over a call (#354)
 	{ "volume_bar", "knob:50 knob:62" },
 	{ "volume_bar_quick", "quick knob:50 knob:62" },	// Quick's tiles fill the bottom at 160x128: the strip
@@ -230,7 +229,6 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "volume_bar_ab", "knob:50 knobb:40 knobb:62" },
 #if CONFIG_DUAL_WATCH
 	{ "volume_bar_ab_dual", "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75" },
-#endif
 #endif
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio

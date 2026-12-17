@@ -168,13 +168,7 @@ HRC_RAMFUNC static bool enter_stub(uint32_t entry)
 	hrc_rf_safe();					// transmitter off: nothing may radiate while the stub runs
 	PIC_MASK = 0xFFFFFFFFu;				// mask every PIC source, both banks (no peripheral can interrupt)
 	PIC_MASK_1 = 0xFFFFFFFFu;
-#if CONFIG_WATCHDOG
 	hrc_watchdog_stretch();				// the watchdog keeps running, 32 s; the stub feeds it
-#else
-	REG32(WDT_BASE + 0x00) = WDT_KEY;		// watchdog off, whatever the loader left
-	REG32(WDT_BASE + 0x10) = 0;
-	REG32(WDT_BASE + 0x00) = 0;
-#endif
 	QUAD_ENABLE = 0;				// XIP controller back to reset mode: the program flash is the SSI's
 	LCSFC_BAUDR = 4;				// (both registers: a later soft reset keeps the divider)
 							// again, as hrc_restart does. No DMA reaches SRAM on this board

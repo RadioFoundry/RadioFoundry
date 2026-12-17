@@ -32,3 +32,6 @@ BOOT_DEFS  := -DBOOT_WINDOW=10
 BOOT_SIGNATURE := 2c1101c0
 # Headers next to the board's own: the shared code's
 BOARD_INC  := boards/gd88/common
+# The bezel hides the 320x240 panel's right edge (not the small glass's: display_gd88.c). 5 px still cut the status
+# bar's % sign in half on the radio
+DISPLAY_INSET_RIGHT := 10
