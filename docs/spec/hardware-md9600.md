@@ -347,13 +347,18 @@ the level follows the radio's own PA:
 | 5 W | 0.890 | 0.945 |
 
 The parts came from a drive sweep on one radio at five points on UHF (420-450 MHz) and four on VHF (150-160 MHz): each
-is the part with the smallest worst-case error over the points. A low level never drives under the ramp floor, where the
-PA's output turns on, plus one stored step (16 counts) per level: one step for 1 W, two for 2.5 W, three for 5 W. One
-step over the floor gives 0.3 to 0.8 W. A low level that would not drive under the lowest row is refused. The lowest
+is the part with the smallest worst-case error over the points. A low level never drives under the ramp floor, just over
+where the PA's output turns on, plus one stored step (16 counts) per level: one step for 1 W, two for 2.5 W, three
+for 5 W. The turn-on moves with the PA as the rows do, so the floor is a part of the
+lowest row at the frequency, 5 % over the highest turn-on seen, for the spread between radios: UHF 0.47 (turn-on 0.34
+to 0.44 from 400 to 480 MHz), VHF 0.83 (0.72 to 0.79 from 137 to 174 MHz). A fixed drive can't serve: on one radio the VHF turn-on ran from 702 to
+939 counts over the band, and a radio with a lowest VHF row of 816 has been seen. A low level that would not drive
+under the lowest row is refused, with `tx_deny=no_pa_cal`. The lowest
 row's output varies by about 3 dB over a band, and the low levels carry that error: in the sweep, 1 W read within 2.1 dB
 on UHF and 2.9 dB on VHF, and 5 W within 1.7 and 0.4 dB.
 
-Measured on one radio, FM carrier into a dummy load, at the bottom, middle and top of the radio's rated range, watts:
+Measured on one radio, FM carrier into a dummy load, with an earlier fixed floor (UHF 440, VHF 870) that lifted 1 W
+where its part fell under that floor (by 2.3 dB at 155 MHz), at the bottom, middle and top of the radio's rated range, watts:
 
 | Level | UHF bottom | UHF middle | UHF top | VHF bottom | VHF middle | VHF top |
 |---|---|---|---|---|---|---|
@@ -373,8 +378,8 @@ its level in its first 2 ms, with no overshoot at key-up.
   760 on VHF at mid-band), with no jump. The lowest row's drive moves strongly with frequency (UHF 656 to 832 counts
   from 420 to 450 MHz on one radio), so a fixed drive can't hold a low level across a band. The low levels are parts
   of the row instead.
-- **Ramp.** The ramp starts and ends at the band's floor (UHF 440, VHF 870), and the drive goes to 0 only with the
-  loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
+- **Ramp.** The ramp starts and ends at the floor, so the reference never waits under the turn-on, where the power
+  loop loses control, and the drive goes to 0 only with the loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
 - **DAC1** (the UHF front-end tune) is at 0 during transmit and set again on receive. The DAC1 setting moves the
   output by under 0.5 dB.
 - Power levels and key-up plans stop at 3500 counts of drive. The output is flat well before that.

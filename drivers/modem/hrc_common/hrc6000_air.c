@@ -829,7 +829,15 @@ static void rx_samples(hrc6000_air_t *a)
 		if (t == h || !a->open) {
 			return;
 		}
-		if (a->gap_half[(t / HALF) % 2u]) {
+		// A transmission queued and about to key (tx_begin): its encoder runs from here on, and with the soft modem
+		// beside it the CPU falls behind, the task that keys among the starved. Nothing received now is used
+		if (txq_count(a) > 0) {
+			a->rx_dropped = true;
+			a->rtail = t + HALF;
+			continue;
+		}
+		if (a->gap_half[(t / HALF) % 2u] || a->rx_dropped) {
+			a->rx_dropped = false;
 			air_softmodem_rx_reset(a->sm);	// lost samples or a new set-up before this half: timing starts over
 		}
 		uint32_t t0 = now(a);
@@ -1053,6 +1061,9 @@ bool hrc6000_air_tx_begin(hrc6000_air_t *a)
 		a->pa = false;
 		a->tx = HRC6000_AIR_START;
 		w(a, R_L2_CTL, L2_ACTIVE);	// own timing: the first timeslot interrupt comes up to 30 ms after
+	} else if (a->tx == HRC6000_AIR_RX) {
+		a->txq_tail = a->txq_head;	// a transmission refused: nothing left queued holds receive off
+		a->end_req = false;
 	}
 	unlock(a);
 	return ok;
