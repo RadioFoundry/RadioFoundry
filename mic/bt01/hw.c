@@ -25,7 +25,7 @@ static uint32_t apb1_hz = 8000000u, apb2_hz = 8000000u;
 #define DAC_DHR12R2	REG32(0x40007414u)
 #define DAC_DHR12R1	REG32(0x40007408u)
 
-volatile uint8_t test_tone;	// bench: a 500 Hz square on DAC1 (PA4), the speaker amp held on (audiotest.c)
+volatile bool test_tone;	// the bench tone plays (audiotest.c): the speaker amp held on
 #define ADC1_SR		REG32(0x40012400u)
 #define ADC1_CR2	REG32(0x40012408u)
 #define ADC1_SMPR2	REG32(0x40012410u)
@@ -123,9 +123,6 @@ bool systick_ok;
 void SysTick_Handler(void)
 {
 	ms_now++;
-	if (test_tone != 0u) {
-		DAC_DHR12R1 = (ms_now & 1u) != 0u ? 2048u + 64u * test_tone : 2048u - 64u * test_tone;
-	}
 }
 
 void delay_us(uint32_t us)
@@ -276,9 +273,54 @@ void led_set(int mode)
 	}
 }
 
+// The beeps, as the stock mic makes them: a 16-step sine on DAC1 (PA4, its output buffer off), stepped by TMR2, into the
+// speaker amp. level 1-8, stock's volume steps (8 = 2.2 of the DAC's 4 thousand steps, peak to peak)
+#define TMR2_CR1	REG32(0x40000000u)
+#define TMR2_DIER	REG32(0x4000000Cu)
+#define TMR2_SR		REG32(0x40000010u)
+#define TMR2_EGR	REG32(0x40000014u)
+#define TMR2_PSC	REG32(0x40000028u)
+#define TMR2_ARR	REG32(0x4000002Cu)
+#define IRQ_TMR2	28u
+static const uint8_t sine[16] = {0, 7, 26, 55, 90, 125, 154, 173, 180, 173, 154, 125, 90, 55, 26, 7};
+static volatile uint8_t tone_i, tone_level;
+
+void TMR2_IRQHandler(void)
+{
+	TMR2_SR = 0;
+	tone_i = (uint8_t)((tone_i + 1u) & 15u);
+	DAC_DHR12R1 = (uint32_t)(sine[tone_i] * tone_level >> 3) * 12u;
+}
+
+void tone_stop(void)
+{
+	TMR2_CR1 = 0;
+	NVIC_ICER(IRQ_TMR2 / 32u) = 1u << (IRQ_TMR2 % 32u);
+	DAC_DHR12R1 = 0;
+}
+
+void tone_start(uint32_t hz, uint8_t level)
+{
+	CRM_APB1EN |= (1u << 0) | (1u << 29);	// TMR2, DAC
+	tone_stop();
+	pin_mode(GPIOA, 4, PM_ANA);
+	DAC_CR |= 3u;				// DAC1 on, its output buffer off
+	tone_i = 0;
+	tone_level = level > 8u ? 8u : level;
+	uint32_t clk = apb1_hz == hclk_hz ? apb1_hz : 2u * apb1_hz;	// a timer runs at twice a divided bus
+	TMR2_PSC = 0;
+	TMR2_ARR = clk / (16u * hz) - 1u;
+	TMR2_EGR = 1;
+	TMR2_SR = 0;
+	TMR2_DIER = 1;
+	NVIC_ICPR(IRQ_TMR2 / 32u) = 1u << (IRQ_TMR2 % 32u);
+	NVIC_ISER(IRQ_TMR2 / 32u) = 1u << (IRQ_TMR2 % 32u);
+	TMR2_CR1 = 1;
+}
+
 void amp_set(bool on)
 {
-	if (on || test_tone != 0u) {
+	if (on || test_tone) {
 		pin_lo(GPIOA, 8);
 	} else {
 		pin_hi(GPIOA, 8);

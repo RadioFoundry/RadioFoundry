@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "hw.h"
+#include "batt.h"
+#include "usbdump.h"
 #include "lcd.h"
 #include "keys.h"
 #include "link.h"
@@ -27,9 +29,9 @@
 #define IDLE_MS		15000u
 #define MAX_ROWS	24
 
-enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_ZERO, M_RSET, M_RGRP,
+enum { M_TOP, M_ZONES, M_BAND, M_MIC, M_GPS, M_ABOUT, M_DISPLAY, M_KEYS, M_SOUND, M_ZERO, M_RSET, M_RGRP,
        M_RECENT, M_MSGS, M_MSG, M_NET, M_NETG, M_TOOLS, M_RM, M_RESET };
-enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
+enum { V_NONE, V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_PERMIT, V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS, V_TOP, V_FRONT,
        V_LOCK, V_CACHE, V_BT, V_RESET, V_RSET, V_PF };	// V_PF + 0..8: P1 short, long, extra long, P2, P3; V_RSET a radio setting
 #define V_GO	0xF0u		// a row that opens a page: V_GO | page
 
@@ -191,7 +193,7 @@ void menu_open(void)
 // The link lost: on the mic's own pages the menu stays (they work without a radio), the radio's pages close
 bool menu_mic_page(void)
 {
-	return open && (page == M_MIC || page == M_DISPLAY || page == M_KEYS || page == M_ABOUT);
+	return open && (page == M_MIC || page == M_DISPLAY || page == M_KEYS || page == M_SOUND || page == M_ABOUT);
 }
 
 // The link lost on a mic page: the radio's pages behind it go (Back closes the menu, as when opened with no link)
@@ -263,10 +265,12 @@ static const uint8_t net_go[] = {M_NET, M_ZERO};
 // Menu cache: the radios' screens kept in the mic's flash (mcache.c), how much, and OK forgets them
 // Bluetooth: OK turns the mic's Bluetooth module off (no radio can find or reach it: another mic can pair) or on
 // Reset to defaults: every mic setting back as it came (after a yes on its own page), for troubleshooting
-static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Key beep", "Display", "Keys", "Bluetooth",
-				       "Menu cache", "Reset to defaults", "About"};
-static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_BEEP, V_GO | M_DISPLAY, V_GO | M_KEYS, V_BT, V_CACHE,
+static const char *const mic_rows[] = {"Volume", "Mic gain", "NR level", "Sound", "Display", "Keys",
+				       "Bluetooth", "Menu cache", "Reset to defaults", "About"};
+static const uint8_t mic_v[] = {V_VOLUME, V_MIC, V_CHIP, V_GO | M_SOUND, V_GO | M_DISPLAY, V_GO | M_KEYS, V_BT, V_CACHE,
 				V_RESET, V_GO | M_ABOUT};
+static const char *const sound_rows[] = {"Key beep", "Talk Permit Tone"};
+static const uint8_t sound_v[] = {V_BEEP, V_PERMIT};
 static const char *const display_rows[] = {"Brightness", "Dim after", "Rotate", "Theme", "Text size", "Bands"};
 static const uint8_t display_v[] = {V_BRIGHT, V_DIM, V_TURN, V_THEME, V_TEXT, V_BANDS};
 static const char *const keys_rows[] = {"Top keys", "Front keys", "P1", "P1 long", "P1 3 s", "P2", "P2 long",
@@ -292,6 +296,8 @@ static uint16_t rows(void)
 		return N_OF(net_rows);
 	case M_TOOLS:
 		return N_OF(tools_rows);
+	case M_SOUND:
+		return N_OF(sound_rows);
 	case M_DISPLAY:
 		return N_OF(display_rows);
 	case M_KEYS:
@@ -353,7 +359,8 @@ static void rs_change(int dir)
 
 static uint8_t row_value(uint8_t i)
 {
-	return page == M_MIC ? mic_v[i] : page == M_DISPLAY ? display_v[i] : page == M_KEYS ? keys_v[i] : V_NONE;
+	return page == M_MIC ? mic_v[i] : page == M_DISPLAY ? display_v[i] : page == M_KEYS ? keys_v[i] :
+	       page == M_SOUND ? sound_v[i] : V_NONE;
 }
 
 // A value's text: "Radio 5" while the radio's own level is used
@@ -369,6 +376,9 @@ static void value_text(uint8_t v, char *o, size_t n)
 		break;
 	case V_BEEP:
 		snprintf(o, n, S.beep_off ? "Off" : "On");
+		break;
+	case V_PERMIT:
+		snprintf(o, n, S.permit_off ? "Off" : "On");
 		break;
 	case V_MIC:
 		snprintf(o, n, S.mic_gain == SET_RADIO ? "Radio %u" : "%u", link_mic_gain());
@@ -468,6 +478,9 @@ static void value_step(uint8_t v, bool up)
 		break;
 	case V_BEEP:
 		S.beep_off = !S.beep_off;
+		break;
+	case V_PERMIT:
+		S.permit_off = !S.permit_off;
 		break;
 	case V_BRIGHT:
 		S.bright = up ? (S.bright < 5u ? S.bright + 1u : 5u) : (S.bright > 1u ? S.bright - 1u : 1u);
@@ -614,6 +627,7 @@ static void pick(void)
 		go(tools_go[sel]);
 		break;
 	case M_MIC:
+	case M_SOUND:
 	case M_DISPLAY:
 	case M_KEYS: {
 		uint8_t v = row_value(sel);
@@ -821,6 +835,10 @@ static void row_text(uint16_t i, char *l, size_t ln, char *v, size_t vn)
 		snprintf(l, ln, "%u %s", i + 1u, mic_rows[i]);
 		value_text(mic_v[i], v, vn);
 		break;
+	case M_SOUND:
+		snprintf(l, ln, "%u %s", i + 1u, sound_rows[i]);
+		value_text(sound_v[i], v, vn);
+		break;
 	case M_DISPLAY:
 		snprintf(l, ln, "%u %s", i + 1u, display_rows[i]);
 		value_text(display_v[i], v, vn);
@@ -961,15 +979,16 @@ static void gps_draw(void)
 
 static void about_draw(void)
 {
-	static char a[6][34];
+	static char a[7][34];
 	snprintf(a[0], sizeof a[0], "RadioFoundry mic Alpha %d", BUILD_NO);
 	snprintf(a[1], sizeof a[1], "Built %s", __DATE__);
 	snprintf(a[2], sizeof a[2], "Radio %s", L.radio_ver[0] != '\0' ? L.radio_ver : "-");
 	snprintf(a[3], sizeof a[3], "Link %s", L.port == PORT_BT ? "Bluetooth" : L.port == PORT_CABLE ? "cable" : "none");
 	snprintf(a[4], sizeof a[4], "BT %s", L.module ? L.module_ver : "-");
 	snprintf(a[5], sizeof a[5], "Up %lu min", (unsigned long)(ms_now / 60000u));
-	const char *l[6] = {a[0], a[1], a[2], a[3], a[4], a[5]};
-	lines("About", l, 6);
+	snprintf(a[6], sizeof a[6], "Battery %u.%02u V%s", batt_cv() / 100u, batt_cv() % 100u, usb_ready() ? ", on USB" : "");
+	const char *l[7] = {a[0], a[1], a[2], a[3], a[4], a[5], a[6]};
+	lines("About", l, 7);
 }
 
 // A text over the page, wrapped at words, from line pg_scroll (held so the last line stays at the bottom)
@@ -1289,6 +1308,9 @@ bool menu_draw(bool all)
 		break;
 	case M_TOOLS:
 		list_draw("Tools");
+		break;
+	case M_SOUND:
+		list_draw("Sound");
 		break;
 	case M_DISPLAY:
 		list_draw("Display");

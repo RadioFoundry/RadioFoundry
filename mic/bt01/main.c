@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "mcache.h"
 #include "batlog.h"
+#include "batt.h"
 #include "keyfn.h"
 
 // The power key: held 2 s turns the mic off (a notice from 0.5 s); a shorter press is the short press
@@ -154,5 +155,6 @@ int main(void)
 		ui_poll();
 		settings_poll();
 		batlog_poll();
+		batt_poll();
 	}
 }

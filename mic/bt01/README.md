@@ -3,7 +3,7 @@
 Our own firmware for the BT01 Bluetooth hand mic of the AT-D578UV III Plus. It replaces only the mic's program: the
 mic's own 16 KB startup program (its update mode) is never written, so stock firmware can always go back on.
 
-**Alpha 76.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
+**Alpha 84.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
 
 - start-up with RadioFoundry's splash, then a home screen in RadioFoundry's style (status strip, main band large, the
   other band, the last call, a hint bar);
@@ -43,6 +43,12 @@ mic's own 16 KB startup program (its update mode) is never written, so stock fir
   Menu cache space is cleared in the background, so the mic never pauses while it is (Alpha 72). In a dual
   watch each band plays at its own volume; the keys and Settings > Mic > Volume set the main band's (Alpha 73). Idle, Home shows the
   last call heard and how long ago, as the radio's Home does (Alpha 76).
+- the mic's battery in the top strip (`batt.c`, Alpha 84): three bars at the stock firmware's levels, green on a PC's USB,
+  amber at one bar, red with none; "Battery low" with a beep at its low level, again every 5 minutes; the voltage in
+  Settings > Mic > About. Checked on USB only so far, not over a discharge
+- Talk Permit Tone (Alpha 79-83): three short beeps when the radio is on the air after PTT, a long one when it refuses.
+  Off and on in Settings > Mic > Sound, with the key beep. It needs a radio firmware that says so (frame 7C,
+  `bt01_rf.h`); the top strip's mode word (P25, NXDN) and SCAN come from the radio's state frame the same way
 - (Alpha 23-24) the P1-P3 keys (press, long, 3 s) and the top and front keys, each set in Keys; key lock; three long
   beeps when the link is lost, two short ones when it is back; themes (dark, light, night, high contrast); text size
   (normal, small, large); a Bands view (dual, single, A or B); a battery log kept in RAM (`batlog.c`);
@@ -67,7 +73,7 @@ mic's own 16 KB startup program (its update mode) is never written, so stock fir
 - a USB port (1209:0001) with a text console and RadioFoundry's debug link (`tools/rfoundry_debug.py`);
 - updates over USB with no keys to hold (Alpha 14 and later): `python flash_mic.py` with the mic on and plugged in.
 
-Not yet: the book, the radio's own settings from the mic, battery level (the battery log measures the curve first). Not checked yet: radio audio on the mic's speaker, cable mode, voice
+Not yet: the book, the radio's own settings from the mic, a battery percentage (the battery log measures the curve first). Not checked yet: radio audio on the mic's speaker, cable mode, voice
 level next to stock. The
 radio side of the BT01 link is RadioFoundry/RadioFoundry#1660.
 
@@ -77,14 +83,14 @@ The first time (or from stock firmware), through the mic's update mode:
 
 1. Mic off. Hold **PTT + PF3**, then press **power**; keep holding until the red light blinks. The mic shows up on USB
    as a serial port (2E3C:5740).
-2. Write `beta/BT01_RF_alpha76.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
+2. Write `beta/BT01_RF_alpha84.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
    BT01 update, or with
    ```
-   python flash_mic.py --keys beta/BT01_RF_alpha76.CDD
+   python flash_mic.py --keys beta/BT01_RF_alpha84.CDD
    ```
    (needs pyserial; it checks the device says `BT-MIC` first, and writes from 0x08004000 only). About 2 s.
 3. Turn the mic off and on: RadioFoundry's splash, then the home screen once it has synced with the radio. The
-   build ("Alpha 76") is on the start screen, in `python bt01_debug.py version` and the console's first line
+   build ("Alpha 84") is on the start screen, in `python bt01_debug.py version` and the console's first line
    (`python bt01_console.py`).
 
 After that, with the mic running Alpha 14 or later and on USB, no keys: `python flash_mic.py FILE.CDD` (or no file:

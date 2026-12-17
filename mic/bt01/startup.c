@@ -139,6 +139,7 @@ __attribute__((naked)) static void Fault_Handler(void)
 #define Default_Handler Fault_Handler
 
 void SysTick_Handler(void);
+void TMR2_IRQHandler(void);
 void USART1_IRQHandler(void);
 void USART2_IRQHandler(void);
 void USB_IRQHandler(void);
@@ -157,6 +158,7 @@ static void (*const vectors[16 + IRQS])(void) = {
 	[14] = Default_Handler,		// PendSV
 	[15] = SysTick_Handler,
 	[16 + 20] = USB_IRQHandler,		// USB low priority
+	[16 + 28] = TMR2_IRQHandler,
 	[16 + 37] = USART1_IRQHandler,
 	[16 + 38] = USART2_IRQHandler,
 };

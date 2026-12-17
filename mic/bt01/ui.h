@@ -12,6 +12,7 @@ bool ui_key(uint8_t k);		// true when the key was taken (the menu, the volume, w
 void ui_power_short(void);
 // A large notice over the middle of the screen for ms (key lock, turning off); small may be ""
 void ui_banner(const char *big, const char *small, uint32_t ms);
+void ui_talk(bool permit);	// the radio on our PTT: talk now (three short beeps), or refused (a long one)
 void ui_radio_note(const char *text);	// the radio's own message (its toast), small on the hint row
 void ui_volume(uint8_t level);	// the volume overlay: level 0-10 in bricks, up 1.5 s after the last change
 void ui_banner_end(void);	// the notice gone now (the power key let go)

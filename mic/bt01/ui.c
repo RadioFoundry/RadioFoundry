@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "hw.h"
+#include "batt.h"
 #include "lcd.h"
 #include "link.h"
 #include "keys.h"
@@ -24,7 +25,7 @@
 
 // A field redrawn only when its text or colors change
 enum { F_PILL, F_MODE, F_LINK, F_CLOCK, F_ZONE, F_CHNUM, F_NAME, F_FREQ, F_MHZ, F_INFO, F_BNAME, F_BFREQ, F_CALL,
-       F_CALL2, F_BADGE, F_HINT_L, F_HINT_R, F_HINT_C, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
+       F_CALL2, F_BADGE, F_BATT, F_HINT_L, F_HINT_R, F_HINT_C, F_BOOT1, F_BOOT2, F_USB, F_COUNT };
 static char cache[F_COUNT][40];
 static uint32_t cache_c[F_COUNT];
 static bool home_drawn, boot_drawn;
@@ -295,6 +296,26 @@ static void last_heard(void)
 	field(F_CALL, &font_8x16, 4, 198, LCD_W - 8, one, who[0] != '\0' ? C_FG : C_DIM, C_BG);
 }
 
+// The mic's own battery: an outline with up to three bars; green on a PC's USB, red with none left
+static void battery_icon(int x, int y)
+{
+	uint8_t n = batt_bars();
+	bool usb = usb_ready();
+	color_t c = usb ? C_RX : n == 0u ? C_WARN : n == 1u ? C_AMBER : C_FG;
+	char k[4] = {(char)('0' + n), usb ? 'u' : '-', batt_cv() == 0u ? '?' : '-', '\0'};
+	if (cache_c[F_BATT] == c && strcmp(cache[F_BATT], k) == 0) {
+		return;
+	}
+	strcpy(cache[F_BATT], k);
+	cache_c[F_BATT] = c;
+	lcd_fill(x, y, 20, 12, c);
+	lcd_fill(x + 1, y + 1, 18, 10, C_BG);
+	lcd_fill(x + 20, y + 3, 2, 6, c);	// the terminal
+	for (int i = 0; i < n; i++) {
+		lcd_fill(x + 2 + i * 6, y + 2, 4, 8, c);
+	}
+}
+
 static void home_screen(void)
 {
 	if (!home_drawn) {
@@ -355,23 +376,35 @@ static void home_screen(void)
 		}
 		pbg = C_RX;
 		pfg = C_BG;
+	} else if (rf && (L.rfi.dual & BT01_RF_SCAN) != 0u) {
+		word = "SCAN";	// as the radio's Home: the channel below runs with it
+		pbg = C_AMBER;
+		pfg = C_BG;
 	}
 	uint32_t pc = (uint32_t)pfg << 16 | pbg;
 	if (cache_c[F_PILL] != pc || strcmp(cache[F_PILL], word) != 0) {
 		strcpy(cache[F_PILL], word);
 		cache_c[F_PILL] = pc;
-		lcd_fill(0, 0, 100, 28, C_BG);
+		lcd_fill(0, 0, P(126, 172), 28, C_BG);	// to the link's field: the mode moves with the pill's width
 		lcd_pill(&font_8x16, 4, 3, 22, 8, word, pfg, pbg, C_BG);
+		cache_c[F_MODE] = 0xFFFFFFFFu;
 	}
 	bool vfo = L.rec05[13 + mb] != 0u;
-	field(F_MODE, &font_8x16, P(102, 104), 6, P(32, 64), m->valid ? ((m->flags & 1u) ? "DMR" : "FM") : "", C_FG, C_BG);
-	field(F_LINK, &font_8x16, P(140, 176), 6, P(48, 88), L.port == PORT_BT ? "BT" : L.port == PORT_CABLE ? "CABLE" : "", C_DIM, C_BG);
+	// Right after the pill, as on the radio's Home. Our own radio firmware names its selected band's mode; the stock
+	// record behind the other band, and all of an older or stock radio, knows digital and analog only
+	const char *mode = rf && mb == link_main_band() ? bt01_rf_mode_name(L.rfi.dual) : NULL;
+	if (mode == NULL) {
+		mode = (m->flags & 1u) ? "DMR" : "FM";
+	}
+	field(F_MODE, &font_8x16, 4 + lcd_text_w(&font_8x16, word) + 16 + 6, 6, 32, m->valid ? mode : "", C_FG, C_BG);
+	field(F_LINK, &font_8x16, P(126, 176), 6, 40, L.port == PORT_BT ? "BT" : L.port == PORT_CABLE ? "CABLE" : "", C_DIM, C_BG);
 	if (L.have_clock) {
 		snprintf(s, sizeof s, "%02u:%02u", L.hour % 24u, L.minute % 60u);
 	} else {
 		s[0] = '\0';
 	}
 	field(F_CLOCK, &font_8x16, P(196, 274), 6, 40, s, C_FG, C_BG);
+	battery_icon(P(169, 240), 8);
 
 	// Main band: zone and channel number, name, frequency, details
 	if (L.zname[mb][0] != '\0') {
@@ -565,45 +598,104 @@ static void home_again(void)
 	next_ms = ms_now;
 }
 
-// Beeps: the bench tone (500 Hz on DAC1, the amp on) in a pattern of on / off times; none while transmitting. A key
-// gives one short beep (unless Key beep is off); the link lost three long ones, the link back two short ones
+// Beeps: 1600 Hz (hw.c tone_start) in a pattern of on / off times; none of the mic's own while transmitting. A key gives
+// one short beep (unless Key beep is off); the link lost three long ones, the link back two short ones. The speaker amp
+// takes a moment to wake (stock waits too before each beep): a beep from a sleeping amp waits BEEP_WAKE_MS, and the amp
+// stays on AMP_HOLD_MS after one, so the next key's is at once. PTT wakes it, so "talk now" doesn't wait
+#define BEEP_HZ		1600u
+#define BEEP_WAKE_MS	150u
+#define AMP_HOLD_MS	3000u
 static const uint16_t *beep_pat;
 static uint8_t beep_i;
+static bool beep_lead;		// the amp is waking: the pattern hasn't begun
 static uint32_t beep_next;
-static const uint16_t pat_key[] = {40, 0};
+static bool amp_on;
+static uint32_t amp_ms, amp_hold;	// since when it is on; held on until
+static const uint16_t pat_key[] = {50, 0};
+static const uint16_t pat_permit[] = {50, 30, 50, 30, 50, 0};
+static const uint16_t pat_deny[] = {400, 0};
 static const uint16_t pat_lost[] = {250, 150, 250, 150, 250, 0};
 static const uint16_t pat_back[] = {70, 80, 70, 0};
 
-static void beep_play(const uint16_t *p)
+static uint8_t beep_level(void)
 {
-	if (L.ptt || (L.status[3] & 1u) != 0u) {
-		return;
+	uint8_t v = link_volume();		// 0-10, the mic's own: never silent, half of stock's loudest at most
+	return v <= 2u ? 2u : v >= 8u ? 4u : 3u;
+}
+
+// The amp: on for received audio, a beep, or a hold after one
+static void amp_update(void)
+{
+	bool on = (L.audio && !L.ptt) || beep_pat != 0 || (amp_hold != 0u && (int32_t)(ms_now - amp_hold) < 0);
+	if (!on) {
+		amp_hold = 0;
 	}
+	if (on && !amp_on) {
+		amp_ms = ms_now;
+	}
+	amp_on = on;
+	amp_set(on);
+}
+
+static void amp_wake(void)
+{
+	amp_hold = (ms_now + AMP_HOLD_MS) | 1u;
+	amp_update();
+}
+
+static void beep_start(const uint16_t *p)
+{
+	tone_stop();
 	beep_pat = p;
 	beep_i = 0;
-	test_tone = 3;
-	amp_set(true);
-	beep_next = ms_now + p[0];
+	beep_lead = true;
+	amp_wake();
+	beep_next = amp_ms + BEEP_WAKE_MS;	// already past on an amp awake
+	if ((int32_t)(ms_now - beep_next) > 0) {
+		beep_next = ms_now;
+	}
+}
+
+static void beep_play(const uint16_t *p)
+{
+	if (!L.ptt && (L.status[3] & 1u) == 0u) {
+		beep_start(p);
+	}
+}
+
+// Only while PTT is held: a "talk now" that comes after it was let go says nothing
+void ui_talk(bool permit)
+{
+	if (L.ptt && !(permit && S.permit_off)) {	// Settings > Mic > Sound > Talk Permit Tone
+		beep_start(permit ? pat_permit : pat_deny);
+	}
 }
 
 static void beep_poll(void)
 {
-	if (beep_pat == 0) {
-		return;
+	static bool was_ptt;
+	if (L.ptt && !was_ptt) {
+		amp_wake();			// for the talk permit
 	}
-	if ((int32_t)(ms_now - beep_next) < 0) {
-		return;
+	was_ptt = L.ptt;
+	if (beep_pat != 0 && (int32_t)(ms_now - beep_next) >= 0) {
+		if (beep_lead) {
+			beep_lead = false;
+		} else {
+			beep_i++;
+		}
+		uint16_t d = beep_pat[beep_i];
+		if (d != 0u && (beep_i & 1u) == 0u) {	// even steps the tone, odd ones silent
+			tone_start(BEEP_HZ, beep_level());
+		} else {
+			tone_stop();
+		}
+		beep_next = ms_now + d;
+		if (d == 0u) {
+			beep_pat = 0;
+		}
 	}
-	beep_i++;
-	uint16_t d = beep_pat[beep_i];
-	if (d == 0u) {			// done
-		beep_pat = 0;
-		test_tone = 0;
-		amp_set(L.audio && !L.ptt);
-		return;
-	}
-	test_tone = (beep_i & 1u) != 0u ? 0u : 3u;	// odd steps silent, even ones the tone
-	beep_next = ms_now + d;
+	amp_update();
 }
 
 static void beep(void)
@@ -814,6 +906,15 @@ void ui_poll(void)
 		}
 	}
 	was_linked = now_linked;
+	// A low battery: said when it gets there, and every 5 minutes after, never over a call or on USB
+	static uint32_t low_ms;
+	if (!batt_low() || usb_ready()) {
+		low_ms = 0;
+	} else if (!L.ptt && !L.audio && (low_ms == 0u || ms_now - low_ms > 300000u)) {
+		low_ms = ms_now | 1u;
+		beep_play(pat_deny);
+		ui_banner("Battery low", "Charge the mic", 3000u);
+	}
 	// The backlight dims after S.dim_s without a key, a call or PTT
 	bool tx0 = L.ptt || (L.status[3] & 1u) != 0u, rx0 = L.status[1] != 0u || L.audio;
 	if ((tx0 || rx0 || act_ms == 0u) && !dark) {
@@ -837,7 +938,7 @@ void ui_poll(void)
 	// The LED and the speaker: red while transmitting, green while receiving
 	bool tx = L.ptt || (L.status[3] & 1u) != 0u, rx = L.status[1] != 0u || L.audio;
 	led_set(tx ? 2 : rx ? 1 : 0);
-	amp_set(L.audio && !L.ptt);
+	amp_update();
 }
 
 // Shown while a new build is copied into place (a second or two), then the mic restarts

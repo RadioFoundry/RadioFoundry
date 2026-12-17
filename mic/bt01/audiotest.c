@@ -96,20 +96,15 @@ void at_set_pa13(bool hi)
 	}
 }
 
-extern volatile uint8_t test_tone;
-#define DAC_CR	(*(volatile uint32_t *)0x40007400u)
-
-// The bench tone: level 1..31 on DAC1 (PA4) at 500 Hz with the speaker amp on; 0 off
+// The bench tone: the beeps' 1600 Hz at level 1..8 with the speaker amp on; 0 off
 void at_tone(uint8_t level)
 {
+	test_tone = level != 0u;
 	if (level != 0u) {
-		pin_mode(GPIOA, 4, PM_ANA);
-		DAC_CR |= 1u;
-		test_tone = level > 31u ? 31u : level;
 		pin_lo(GPIOA, 8);
+		tone_start(1600u, level);
 	} else {
-		test_tone = 0;
-		DAC_CR &= ~1u;
+		tone_stop();
 		pin_hi(GPIOA, 8);
 	}
 }

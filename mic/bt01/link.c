@@ -271,11 +271,35 @@ static bool ptt_want;
 static uint32_t ptt_ms;
 static uint8_t ptt_tries;
 static bool ptt_acked;
+static uint32_t ptt_down_ms;
+#define PTT_FRAME_MS	50u	// our own radio firmware keys on the first +PTT=P: one, then the 56 frame
 
 static void ptt_frame(bool down)
 {
 	uint8_t f[23] = {0x56, down ? 0x01 : 0x00};
 	send(f, sizeof f);
+}
+
+static void ptt_poll(uint32_t now)
+{
+	// PTT: +PTT=P three times 100 ms apart, then 56 01, resent each second until the radio acks; the release the same
+	// way with one +PTT=R
+	if (L.state == L_RUN && ptt_step != 0u && (int32_t)(now - ptt_ms) >= 0) {
+		if (ptt_want && ptt_step <= 3u) {
+			send("+PTT=P", 6);
+			ptt_step = link_rf() ? 4u : (uint8_t)(ptt_step + 1u);
+			ptt_ms = now + (link_rf() ? PTT_FRAME_MS : 100u);
+		} else if (!ptt_acked && ptt_tries < TRIES) {
+			if (!ptt_want && ptt_tries == 0u) {
+				send("+PTT=R", 6);
+			}
+			ptt_frame(ptt_want);
+			ptt_tries++;
+			ptt_ms = now + RETRY_MS;
+		} else {
+			ptt_step = 0;
+		}
+	}
 }
 
 // ---- module and link timing ----
@@ -463,24 +487,7 @@ void link_poll(void)
 			request(0x51, 0);
 		}
 	}
-	// PTT: +PTT=P three times 100 ms apart, then 56 01, resent each second until the radio acks; the release the same
-	// way with one +PTT=R
-	if (L.state == L_RUN && ptt_step != 0u && (int32_t)(now - ptt_ms) >= 0) {
-		if (ptt_want && ptt_step <= 3u) {
-			send("+PTT=P", 6);
-			ptt_step++;
-			ptt_ms = now + 100u;
-		} else if (!ptt_acked && ptt_tries < TRIES) {
-			if (!ptt_want && ptt_tries == 0u) {
-				send("+PTT=R", 6);
-			}
-			ptt_frame(ptt_want);
-			ptt_tries++;
-			ptt_ms = now + RETRY_MS;
-		} else {
-			ptt_step = 0;
-		}
-	}
+	ptt_poll(now);
 }
 
 
@@ -1144,11 +1151,15 @@ void link_ptt(bool down)
 	}
 	ptt_want = down;
 	L.ptt = down;
+	if (down) {
+		ptt_down_ms = ms_now;
+	}
 	con_log("PTT %s", down ? "down" : "up");
 	ptt_step = down ? 1u : 4u;
 	ptt_tries = 0;
 	ptt_acked = false;
 	ptt_ms = ms_now;
+	ptt_poll(ms_now);	// out now, not after the screen has drawn
 	L.gen++;
 }
 
@@ -1378,6 +1389,15 @@ static void on_frame(int port, const uint8_t *f, uint16_t n)
 	case BT01_RF_PROW:
 		pg_frame(f, n);
 		break;
+	case BT01_RF_TALK: {
+		uint8_t k = bt01_rf_talk_parse(f, n);
+		if (k != BT01_RF_T_NONE) {
+			con_log("radio: %s, %lu ms after PTT", k == BT01_RF_T_PERMIT ? "talk now" : "PTT refused",
+				(unsigned long)(ms_now - ptt_down_ms));
+			ui_talk(k == BT01_RF_T_PERMIT);
+		}
+		break;
+	}
 	case BT01_RF_NOTE: {
 		static char t[BT01_RF_NOTE_LEN + 1u];
 		if (bt01_rf_note_parse(f, n, t) && t[0] != '\0') {

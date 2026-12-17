@@ -21,6 +21,7 @@
 #define REC_V1		16u
 #define SET_V1		8u
 #define SET_V2		offsetof(settings_t, volume_b)	// a version 2 record's settings: those before band B's volume
+#define SET_V3		offsetof(settings_t, permit_off)	// version 3: those before the talk permit switch
 #define MAGIC		0x5346u		// "FS"
 #define SAVE_MS		2000u
 
@@ -61,18 +62,19 @@ static bool sane(const settings_t *s)
 	       ((s->mic_gain >= 1u && s->mic_gain <= 16u) || s->mic_gain == SET_RADIO) &&
 	       (s->nr_tx <= 15u || s->nr_tx == SET_RADIO) && s->updn_vol <= 1u && s->beep_off <= 1u &&
 	       s->top_pair < PAIR_N && s->front_pair < PAIR_N && s->theme < THEME_N && s->text_small < TEXT_N &&
-	       s->bands < BANDS_N && s->lock <= 1u && (s->volume_b <= 10u || s->volume_b == 0xFFu);
+	       s->bands < BANDS_N && s->lock <= 1u && (s->volume_b <= 10u || s->volume_b == 0xFFu) &&
+	       s->permit_off <= 1u;
 }
 
 void settings_load(void)
 {
 	for (uint32_t a = SEC; a < SEC + SEC_SIZE;) {
 		const rec_t *r = (const rec_t *)a;
-		if (r->magic != MAGIC || r->ver < 1u || r->ver > 3u) {
+		if (r->magic != MAGIC || r->ver < 1u || r->ver > 4u) {
 			break;		// the end of the records (erased), or something unknown: stop there
 		}
 		settings_t t = S;
-		unsigned n = r->ver == 1u ? SET_V1 : r->ver == 2u ? SET_V2 : sizeof r->s;
+		unsigned n = r->ver == 1u ? SET_V1 : r->ver == 2u ? SET_V2 : r->ver == 3u ? SET_V3 : sizeof r->s;
 		memcpy(&t, &r->s, n);	// an older record: the rest keeps its default (band B's volume: as band A's)
 		if (r->ver == 2u) {
 			t.volume_b = 0xFFu;
@@ -184,7 +186,7 @@ static void save(void)
 	rec_t r;
 	memset(&r, 0xFF, sizeof r);
 	r.magic = MAGIC;
-	r.ver = 3;
+	r.ver = 4;
 	r.s = S;
 	r.s.updn_vol = 0;
 	r.sum = sum(&r);

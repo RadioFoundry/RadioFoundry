@@ -30,6 +30,8 @@ typedef struct {
 	uint8_t bt_off;		// the Bluetooth module powered off (Settings > Mic > Bluetooth): no link but the cable
 	// version 3
 	uint8_t volume_b;	// band B's volume in a dual watch, 0-10 (volume is band A's); 0xFF: as band A's
+	// version 4
+	uint8_t permit_off;	// 0: three short beeps when the radio is on air after PTT (talk permit)
 } settings_t;
 
 enum { PAIR_CHANNEL, PAIR_ZONE, PAIR_VOLUME, PAIR_N };
