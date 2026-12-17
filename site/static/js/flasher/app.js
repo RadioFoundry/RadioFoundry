@@ -568,13 +568,13 @@ async function connectSerial() {
 }
 
 // The loader's port after it enumerated again: the same USB IDs and serial number, so the browser lists it as granted
-// (no prompt). Throws until it is back.
-async function reopenRFoundryPort() {
+// (no prompt). With several granted, try n takes the next one, the newest first. Throws until it is back.
+async function reopenRFoundryPort(n = 0) {
 	if (S.fakeRadio) return S.fakeRadio.serialStream();
 	practiceStop();
 	const ports = await grantedRFoundryPorts();
 	if (!ports.length) throw new Error("not back yet");
-	return SerialStream.open(ports[ports.length - 1]);
+	return SerialStream.open(ports[ports.length - 1 - n % ports.length]);
 }
 
 // After the loader's restart: RadioFoundry answering on its port again (S.link set), within ms. false: it hasn't come back

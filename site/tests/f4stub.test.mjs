@@ -1018,6 +1018,25 @@ for (const st of SHORT) {
 		}
 	});
 
+	test(`${label}: a port that comes back with two radios plugged in: the one whose loader serves this radio`, async () => {
+		const b = fb.f4stub.boards[tBoards[0]];
+		const radio = (id) => {
+			const sim = new ShortSim(randomBytes(rng(4), 0x100000), st);
+			sim.rec = Uint8Array.from(b.record.match(/../g), (x) => parseInt(x, 16));
+			sim.rec[0] = id;
+			sim.closed = 0;
+			sim.close = async () => { sim.closed++; };
+			return sim;
+		};
+		const dead = { buf: new Uint8Array(0), clear() {}, take: () => new Uint8Array(0), write: async () => { throw new Error("gone"); }, close: async () => {} };
+		const other = radio(b.stub_id + 100), own = radio(b.stub_id), ports = [other, own], tries = [];
+		const s = new F4Stub(dead, { log: quiet, board: b, reopen: async (n) => { tries.push(n); return ports[n % 2]; } });
+		await s.reconnect();
+		assert.equal(s.s, own);
+		assert.deepEqual([other.closed, own.closed], [1, 0], "the other radio's port is closed again");
+		assert.deepEqual(tries, [0, 1]);
+	});
+
 	test(`${label} board: refuses the HELLO of the STM32F4 and ${TARGETS[st.other].label} stubs, and the other way round`, async () => {
 		const otherSt = SHORT.find((x) => x.key === st.other);
 		for (const gb of tBoards) {

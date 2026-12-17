@@ -129,7 +129,8 @@ export function withCodec(segs, codecSegs, codec) {
 export const registerShort = (flashKb, owned) => !!flashKb && owned.some(([, hi]) => hi > FLASH_BASE + flashKb * 1024);
 
 export class F4Stub extends Stub {
-	// reopen: async () => a new stream, for a stub that enumerated again (the old port is gone), or null.
+	// reopen: async (n) => a new stream, for a stub that enumerated again (the old port is gone), or null. n counts the
+	// tries, so that each can take another port when several radios are plugged in.
 	// board: the radio's entry of data/flash-boards.json f4stub.boards ({name, target, app_base, stub_id, record, v2_wiring,
 	// owned, codec}), what configure() sends; without one the stub stays unconfigured and only the internal flash can be
 	// read. target: the stub's target when no board says (default the STM32F4's). nandParts: data/flash-boards.json
@@ -257,12 +258,15 @@ export class F4Stub extends Stub {
 		this.log("waiting for the loader's USB port to come back");
 		try { await this.s.close?.(); } catch (e) { /* gone */ }
 		const end = Date.now() + 20000;
-		for (;;) {
+		for (let n = 0; ; n++) {
+			let opened = null;
 			try {
-				this.s = await this.reopen();
+				this.s = opened = await this.reopen(n);
 				await this.hello();
+				this.checkServes();	// another radio's port: the next try takes the next one
 				return this.attached();
 			} catch (e) {
+				try { await opened?.close?.(); } catch (err) { /* gone */ }
 				if (Date.now() > end) throw new StubError("the loader's USB port did not come back within 20 s: switch the radio off and on (RadioFoundry starts again) and check the cable");
 				await sleep(300);
 			}
