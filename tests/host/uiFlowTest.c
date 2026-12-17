@@ -280,6 +280,11 @@ static const flow_t flows[] = {
 	{ "Radio inhibit: the notice, keys dropped", "inhibit:on", "1 2 ok ok back",
 	  "screen=inhibited shows=INHIBITED centered=SYSTEM hides=Channel pos=3 depth=0", 5, false },
 	{ "Radio inhibit: cleared, home again", "inhibit:on 1 2 ok", "inhibit:off", "screen=home pos=3 brightness=*", 0, false },
+#if CONFIG_LANG_ES
+	// A longer translation wraps whole: every word shown, none cut
+	{ "Radio inhibit: the notice in Spanish", "ok 7 2 up ok down ok back back back", "inhibit:on",
+	  "screen=inhibited shows=INHIBIDA shows=SISTEMA centered=SISTEMA", 0, false },
+#endif
 #endif
 #if CONFIG_CHANNEL_EDIT && CONFIG_DMR_AES
 	// The AES key row (dmr-voice.md 5.1): shown on a DMR channel once the codeplug holds AES keys; OK steps through
