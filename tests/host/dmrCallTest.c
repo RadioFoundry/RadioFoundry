@@ -3650,6 +3650,33 @@ static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc
 	sim_rx(&b);
 }
 
+// An idle burst reported as a PI header with no CRC error (gotchas 1.17) is no activity: the channel stays clear
+static void test_pi_header_activity(void)
+{
+	static const uint8_t idle[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91 };
+	static const uint8_t pi[10] = { 0x21, 0x10, 5, 1, 2, 3, 4, 0, 0, 9 };
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t b;
+	uint32_t ms;
+
+	setup(&c);
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_PI_HEADER;
+	b.sync = DMR_SYNC_BS;
+	b.cc = c.cc;
+	b.crc_ok = true;
+	b.len = 12;
+	memcpy(b.payload, idle, sizeof(idle));
+	for (int i = 0; i < 10; i++) {
+		sim_rx(&b);
+		run_ms(60);
+	}
+	CHECK(!dmr_call_last_activity(&ms) && dmr_call_channel_clear(now));
+	rx_pi_header_burst(pi, c.cc, true);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms) && !dmr_call_channel_clear(now));
+}
+
 // The MI-based encryption hook (dmr_crypt_fn): a call with a PI header goes through it with the PI header's algorithm,
 // key ID and MI and the burst's superframe, counted from the PI header across superframes heard and lost
 static struct dmr_crypt_pos crypt_log[64];
@@ -4786,6 +4813,7 @@ int main(void)
 	test_rmo_start_stalled();
 	test_rx_call();
 	test_rx_filters();
+	test_pi_header_activity();
 	test_rx_bad_emb();
 	test_rx_recheck_on_configure();
 	test_rx_no_call_after_terminator();

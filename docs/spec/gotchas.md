@@ -226,6 +226,12 @@ mask the port read, so the read never lands inside one. The host test (`test_tic
 holds the burst only until the tick's first other transfer. On a part with 3 priority bits (13.11) the two levels are
 one: the read stays the tick's first transfer but waits for a system interrupt already running. Radios: HR_C5000.
 
+**1.17 Just after a retune, an idle burst can come as a PI header.** Symptom: dual watch showed Busy for a repeater with
+nobody talking. Cause: until the receiver's slot timing settles, the chip reports some of a repeater's idle bursts as data
+type 0 (PI header) with no CRC error, about 1 ms after the timeslot interrupt, and the stack counted them as activity on
+the channel. The 12 bytes are the idle message's and fail the PI header's CRC. Rule: check the PI header's own CRC (mask
+0x6969) before it counts for anything (`pi_header_ok`, `dmrCallTest` test_pi_header_activity). Radios: HR_C6000.
+
 ## 2. DMR modem timing: HR_C7000
 
 **2.1 The TX interrupts must be hooked.** Without the TX timeslot interrupt (vector 62) and the RF TX interrupt (vector 64) connected, the TX handler is never called and DMR TX never starts. TX states must run on the
