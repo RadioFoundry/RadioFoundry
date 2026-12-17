@@ -938,6 +938,11 @@ static int av_chunks, av_gaps;
 static uint8_t av_syms[512];
 static uint16_t av_n;
 
+static uint16_t ba_tx_settle_ms(void)
+{
+	return 140;
+}
+
 static bool ba_nofit;	// the base takes no profile (a board whose taps can't carry 4FSK)
 static uint32_t ba_fit(const air_profile_t *p) { return p->levels == 4u && !ba_nofit ? AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT : 0u; }
 static bool ba_open(const air_profile_t *p, air_event_cb_t cb, void *ctx) { (void)p; (void)cb; (void)ctx; ba_opens++; return true; }
@@ -949,7 +954,8 @@ static bool ba_tx_begin(void) { ba_tx_begins++; return ba_tx_ok; }
 static uint32_t ba_now_t;
 static uint32_t ba_now(void) { return ba_now_t; }
 static const hal_air_t ba_air = { .fit = ba_fit, .open = ba_open, .close = ba_close, .rx_restart = ba_rx_restart,
-				  .tx_begin = ba_tx_begin, .now_us = ba_now, .tx_chunk_syms = 72, .tx_queue_depth = 4 };
+				  .tx_begin = ba_tx_begin, .now_us = ba_now, .tx_settle_ms = ba_tx_settle_ms,
+				  .tx_chunk_syms = 72, .tx_queue_depth = 4 };
 static const air_sync_t *rg_lead;
 static bool rs_start(uint16_t rate, uint16_t gain, const air_sync_t *lead)
 {
@@ -1001,6 +1007,7 @@ static void test_sct_air(void)
 
 	sct_air_setup(&c);
 	CHECK(sct_air.tx_chunk_syms == 72 && sct_air.tx_queue_depth == 4);
+	CHECK(sct_air.tx_settle_ms != NULL && sct_air.tx_settle_ms() == 140);
 	// The ring's profiles: receive, hard only; the rest as the base says
 	CHECK(sct_air.fit(&p25) == (AIR_FIT_RX | AIR_FIT_TX) && sct_air.fit(&nx) == (AIR_FIT_RX | AIR_FIT_TX));
 	CHECK(sct_air.fit(&dmr) == (AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT) && sct_air.fit(&two) == 0);

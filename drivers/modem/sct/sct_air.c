@@ -386,6 +386,7 @@ void sct_air_setup(const sct_air_cfg_t *c)
 		.tx_chunk_syms = c->base->tx_chunk_syms,
 		.tx_queue_depth = c->base->tx_queue_depth,
 		.tx_lead_ms = c->base->tx_lead_ms,
+		.tx_settle_ms = c->base->tx_settle_ms,
 		.time_accuracy_us = c->base->time_accuracy_us,
 	};
 }
