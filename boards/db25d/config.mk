@@ -49,6 +49,8 @@ MCU_DEFS += -DHRC_STUB_BASE=0x00030000u -DHRC_STUB_SIZE=0x00020000u
 endif
 # ci's maximal configuration (CONFIG_DMR on) builds the DMR transmitter too
 MAXIMAL_VARS := DB25D_DMR_TX=1
+# Left out of the maximal set: M17's family (about 33 KB of flash), which overflows the app region by 28.7 KB beside YSF and P25 Phase 2
+MAXIMAL_SKIP := M17 M17_PACKET M17_VOICE M17_CONTACTS M17_STATIC_CODEC
 # Bench sweep of the reference trim: make BOARD=db25d DB25D_TX_CENTER=116 replaces the page's TX center byte (the bias the C7000
 # modem drives into the TCXO, hardware-db25d.md 4.6). Unset: the page's value
 DB25D_TX_CENTER ?=
