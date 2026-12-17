@@ -3238,11 +3238,6 @@ msgid "Letters, digits, - and / only"
 msgstr "Solo letras, dígitos, - y /"
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_SAVED"
-msgid "Saved"
-msgstr "Guardado"
-
-#: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
 msgid "IDs start at 1"
 msgstr "ID desde 1"
@@ -5708,6 +5703,16 @@ msgid "MON: digital monitor"
 msgstr "MON: monitor digital"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_WHY_NOT_DN"
+msgid "Not DN voice: not played"
+msgstr "No es voz DN: no se oye"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_DGID"
+msgid "Other DG-ID: not played"
+msgstr "Otro DG-ID: no se oye"
+
+#: core/ui/ui_screens.c
 msgctxt "M17_STATE_OTHER_CAN"
 msgid "Other CAN"
 msgstr "Otro CAN"
@@ -5736,16 +5741,6 @@ msgstr "Voz"
 msgctxt "M17_BODY_VIA"
 msgid "via "
 msgstr "vía "
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_NOT_DN"
-msgid "Not DN voice: not played"
-msgstr "No es voz DN: no se oye"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_DGID"
-msgid "Other DG-ID: not played"
-msgstr "Otro DG-ID: no se oye"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
@@ -6086,11 +6081,6 @@ msgstr "Copiar"
 msgctxt "QUICK_VALUE_OPEN"
 msgid "Open"
 msgstr "Abrir"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "Todos"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_SPLIT"

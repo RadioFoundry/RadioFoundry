@@ -3240,11 +3240,6 @@ msgid "Letters, digits, - and / only"
 msgstr "仅限字母、数字、- 和 /"
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_SAVED"
-msgid "Saved"
-msgstr "已保存"
-
-#: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
 msgid "IDs start at 1"
 msgstr "ID 从 1 开始"
@@ -5710,6 +5705,16 @@ msgid "MON: digital monitor"
 msgstr "MON：数字监听"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_WHY_NOT_DN"
+msgid "Not DN voice: not played"
+msgstr "非 DN 语音：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_DGID"
+msgid "Other DG-ID: not played"
+msgstr "其他 DG-ID：不播放"
+
+#: core/ui/ui_screens.c
 msgctxt "M17_STATE_OTHER_CAN"
 msgid "Other CAN"
 msgstr "其他 CAN"
@@ -5738,16 +5743,6 @@ msgstr "语音"
 msgctxt "M17_BODY_VIA"
 msgid "via "
 msgstr "经 "
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_NOT_DN"
-msgid "Not DN voice: not played"
-msgstr "非 DN 语音：不播放"
-
-#: core/ui/ui_screens.c
-msgctxt "CALL_WHY_OTHER_DGID"
-msgid "Other DG-ID: not played"
-msgstr "其他 DG-ID：不播放"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
@@ -6088,11 +6083,6 @@ msgstr "复制"
 msgctxt "QUICK_VALUE_OPEN"
 msgid "Open"
 msgstr "打开"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_VALUE_ALL"
-msgid "All"
-msgstr "全部"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_SPLIT"
