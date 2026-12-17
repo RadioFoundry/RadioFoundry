@@ -805,6 +805,7 @@
  "flash.analysis.sent": "已发送。谢谢：项目会查看此构建。",
  "flash.analysis.have": "谢谢：项目已有此文件。",
  "flash.analysis.failed": "未发送：{error}",
+ "flash.analysis.refused": "未发送：{error}",
  "flash.problem.details": "技术细节",
  "flash.problem.other-radio.title": "此文件属于另一款电台",
  "flash.problem.other-radio.text": "{file} 是 {other} 的固件文件，但本次安装针对 {radio}。请选择 {radio} 自己的固件文件。",

@@ -93,7 +93,9 @@ that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry))
    DMR voice.
 
    The same choice comes when the backup finds a firmware version whose codec RadioFoundry has not mapped yet. The
-   backup is still complete; the codec step asks for a supported stock firmware file instead.
+   backup is still complete; the codec step asks for a supported stock firmware file instead. The installer also offers
+   to send the firmware it read to the RadioFoundry team, so the version can be mapped. It sends nothing unless you
+   select the button.
 
 5. **Install.** Put the radio in its bootloader when asked ([your radio's keys](23-radios.md)). The installer writes
    the changed parts and restarts the radio. Do not unplug the radio until it says the installation is complete.

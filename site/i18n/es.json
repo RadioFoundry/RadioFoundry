@@ -805,6 +805,7 @@
  "flash.analysis.sent": "Enviado. Gracias: el proyecto revisará esta compilación.",
  "flash.analysis.have": "Gracias: el proyecto ya tiene este archivo.",
  "flash.analysis.failed": "No enviado: {error}. Verifica la conexión a internet y vuelve a intentarlo.",
+ "flash.analysis.refused": "No enviado: {error}.",
  "flash.problem.details": "Detalles técnicos",
  "flash.problem.other-radio.title": "Este archivo es para otra radio",
  "flash.problem.other-radio.text": "{file} es el archivo de firmware de la {other}, pero esta instalación es para la {radio}. Selecciona el archivo de firmware propio de la {radio}.",

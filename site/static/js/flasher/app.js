@@ -217,28 +217,36 @@ async function api(method, path, body) {
 // "Send this file for further analysis": a vendor firmware file the page couldn't take the codec from, or failed on after
 // identifying it, goes to the backend (POST /v1/samples: vendor containers only, size and rate limited, never served
 // back), so its build can be mapped or the fault reproduced. Only on the user's click, with what was found; nothing
-// from the radio. problem (explain.js): what went wrong; for a fault in the page its message goes with the user's note.
-// Not offered in a simulation
+// from the radio, unless the file is the firmware the page read from it (cand.note then says so, and the user isn't asked
+// where it came from). problem (explain.js): what went wrong; for a fault in the page its message goes with the user's
+// note. Not offered in a simulation
 function analysisOffer(cand, boardId, problem = null) {
 	if (!cand || S.sim) return null;
 	const internal = problem?.problem === "internal";
-	const dump = problem?.problem === "dump";
+	const dump = cand.reason === "progmem-dump";
 	const status = h("p", { class: "small" });
-	const note = h("textarea", { class: "analysis-note", rows: 2, maxlength: 400, placeholder: t("flash.analysis.note") });
+	const note = cand.note ? null : h("textarea", { class: "analysis-note", rows: 2, maxlength: 400, placeholder: t("flash.analysis.note") });
 	const send = button(t("flash.analysis.send"), async () => {
 		send.disabled = true;
 		status.textContent = t("flash.analysis.sending");
 		const page = internal && problem.raw ? ` [page: ${problem.raw}]` : "";
 		const q = new URLSearchParams({ board: boardId, name: cand.file.path?.split("/").pop() || cand.file.name || "", reason: cand.reason,
-			version: S.data.site.version || "", note: (note.value.trim() + page).slice(0, 500) });
+			version: S.data.site.version || "", note: ((cand.note || note.value.trim()) + page).slice(0, 500) });
+		let refused = false;
 		try {
 			const r = await fetch(new URL(`samples?${q}`, API), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: cand.file.data });
 			const j = await r.json().catch(() => ({}));
 			// FastAPI's own validation errors carry a list, the backend's refusals a string
-			if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : `HTTP ${r.status}`);
+			if (!r.ok) {
+				refused = true;
+				const e = new Error(typeof j.detail === "string" ? j.detail : `HTTP ${r.status}`);
+				// the page offered a file the backend doesn't take: a fault between the two, not the user's
+				if (r.status === 415 || r.status === 422) diag.error("flash/send file", e, { board: boardId, reason: cand.reason });
+				throw e;
+			}
 			status.textContent = t(j.status === "already-have" ? "flash.analysis.have" : "flash.analysis.sent");
 		} catch (e) {
-			status.textContent = t("flash.analysis.failed", { error: e.message });
+			status.textContent = t(refused ? "flash.analysis.refused" : "flash.analysis.failed", { error: e.message });
 			send.disabled = false;
 		}
 	});

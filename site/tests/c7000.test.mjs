@@ -1338,6 +1338,28 @@ test("a program memory dump of this radio with no codec restores, but never give
 	assert.throws(() => vendorBundle(radioInfo, { path: "d.bin", data: blank, match: { kind: "key", board: id } }, C), (e) => e.code === "unmapped");
 });
 
+test("a whole read of a radio whose bootloader has no ID is offered for mapping, never as a restore", async () => {
+	const fb = json("flash-boards.json");
+	const ids = Object.keys(C.boards).filter((b) => !C.boards[b].bootloader_id);
+	assert.ok(ids.length);
+	const named = Object.values(C.boards).find((b) => b.bootloader_id).bootloader_id;
+	for (const id of ids) {
+		const dump = new Uint8Array(c7.totalSize(C, id)).fill(0xFF);
+		for (let i = C.app_start; i < C.app_start + 4096; i++) dump[i] = (i * 7) & 0xFF;
+		const opened = await openVendorFile("program-memory.bin", dump, fb, id);
+		assert.equal(opened.best, null, "names no radio, so it never restores");
+		const p = explain.pickProblem(opened, id);
+		assert.ok(explain.OFFER.has(p.problem), id);
+		assert.equal(analysisCandidate(opened, fb, id)?.reason, "progmem-dump", id);
+		// cut short, blank, another radio's, or RadioFoundry itself: nothing to map
+		const not = async (edit) => { const d = dump.slice(); return analysisCandidate(await openVendorFile("d.bin", edit(d) || d, fb, id), fb, id); };
+		assert.equal(await not((d) => d.subarray(0, d.length - 4096)), null);
+		assert.equal(await not((d) => void d.fill(0xFF, C.app_start, C.app_start + 4096)), null);
+		assert.equal(await not((d) => void d.set(new TextEncoder().encode(named), 0x100)), null);
+		assert.equal(await not((d) => void d.set(new TextEncoder().encode("RadioFoundry"), C.app_start + 0x400)), null);
+	}
+});
+
 test("a pick nothing in which serves is logged with its problem and why, not as an empty record", async () => {
 	const id = Object.keys(C.boards)[0];
 	const fb = json("flash-boards.json");

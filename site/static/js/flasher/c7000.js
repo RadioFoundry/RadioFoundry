@@ -242,7 +242,7 @@ export async function analyze(progmem, c, boardId) {
 	// the codec step asks for a stock file as for a codec it doesn't know
 	const codec = found && codecMap(c, found) ? found : null;
 	const firmware = app.subarray(0, 4096).every((b) => b === 0xFF) ? "empty"
-		: find(app, RFOUNDRY_MARK) >= 0 || find(app, LEGACY_MARK) >= 0 ? "rfoundry" : found ? "stock" : "unknown";
+		: isRfoundry(app) ? "rfoundry" : found ? "stock" : "unknown";
 	const otherCodec = (firmware === "unknown" && codecSignature(app, c) >= 0) || (!!found && !codec);
 	return { firmware, slot, slotBytes: slot ? slotRaw.slice(0, slot.length) : null, codec, otherCodec };
 }
@@ -303,6 +303,18 @@ export function isProgmemDump(data, c, boardId) {
 	if (data.length !== totalSize(c, boardId) || bootloaderModel(c, data) !== boardId) return false;
 	const app = data.subarray(c.app_start, Math.min(data.length, c.app_start + 4096));
 	return app.some((b) => b !== 0xFF) && app.some((b) => b !== 0x00);
+}
+
+// Whether a program flash read holds RadioFoundry
+export const isRfoundry = (data) => find(data, RFOUNDRY_MARK) >= 0 || find(data, LEGACY_MARK) >= 0;
+
+// What may be a whole program flash read of a radio whose bootloader has no ID string to check: the right size, no
+// other radio's ID, something in the application area. Enough to send it for mapping, never to restore it
+export function maybeProgmemDump(data, c, boardId) {
+	const b = c.boards[boardId];
+	if (!b || b.bootloader_id || data.length !== totalSize(c, boardId) || bootloaderModel(c, data)) return false;
+	const app = data.subarray(c.app_start, c.app_start + 4096);
+	return app.some((x) => x !== 0xFF) && app.some((x) => x !== 0x00);
 }
 
 // A program flash backup put back: the application area and the slot, exactly (the bootloader isn't written)
