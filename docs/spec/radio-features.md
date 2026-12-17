@@ -354,22 +354,20 @@ the debug link's SETTING op 29 sets it in RAM only.
 | with `hal_radio_t.mic_gain` | the board's FM level (for the channel bandwidth, where the board has two) plus (step - 5) x 2 dB, rounded to the board's gain step (a board whose gains span less than the steps gives the lowest steps its lowest gain), at each FM transmit start (on an HR_C6000 or HR_C7000 board, written into the modem's mic gain) | DMR, and P25 and NXDN where the board's codec feeds their encoder: the board's digital level plus the same offset, at each digital transmission start (on an HR_C6000 or HR_C7000 board also at each DMR entry); the PCM gain is the board's `mic_pcm_db` alone |
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
-**PCM gain.** The mic samples go to DMR's AMBE+2 encoder and P25's IMBE encoder (`ambeVoiceSetMicGainQ8` and
-`imbeVoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
-**PCM gain.** The mic samples go to DMR's AMBE+2 encoder, P25's IMBE encoder and M17's Codec 2 encoder
-(`ambeVoiceSetMicGainQ8` and `p25VoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR
+**PCM gain.** The mic samples go to DMR's AMBE+2 encoder, the IMBE encoder of P25 and YSF VW, and M17's Codec 2 encoder
+(`ambeVoiceSetMicGainQ8` and `imbeVoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR
 column above; M17 reads `radio_mic_pcm_q8()`), each raised by its codec's input gain (below), through a gain
 with a peak limiter (`core/dsp/miclimit.h`): one gain a
 20 ms block, never more than the set gain, never so much that the block's peak passes 28000 (about -1.4 dBFS). It
 falls at once and recovers by 0.5 dB a block. Before it, a 120 Hz one-pole high-pass (`core/dsp/hpf1.h`, as M17's)
 takes off any standing ADC offset, seeded on the first live block's mean: one radio sits on about 2750, which at +18 dB
 alone is 21.8k of the 28000 and would cut the gain for any speech peak over about 780. DMR at 0 dB applies nothing, so a
-board at its own level encodes the samples as delivered; P25 and M17 always run the high-pass and the limiter (their
+board at its own level encodes the samples as delivered; P25, YSF VW and M17 always run the high-pass and the limiter (their
 codec gain is never 0 dB). **Key-up:** the first `MICLIMIT_KEYUP_BLOCKS` (3, 60 ms) blocks of a transmission once the board
 has keyed go to the encoder as silence and leave the limiter alone. A board's `tx()` can move its mic route while the
 PCM stream runs (one radio's ADC steps by about 20k), and through the gain that step would cut the limiter to about
 +3 dB for half a second. DMR holds from the call's first block (the board keyed just before); M17 from
-`m17VoiceTxKeyed` ([m17.md](m17.md) 9.3); P25 from `p25VoiceTxKeyed`, which `radio_p25_tx_go` calls after the board
+`m17VoiceTxKeyed` ([m17.md](m17.md) 9.3); P25 and YSF VW from `imbeVoiceTxKeyed`, which `radio_p25_tx_go` calls after the board
 keyed (its encoder runs from the header on, on silence until then). The mic statistics still count those blocks. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
 one radio has 24 dB, provisional (its M17 voice decoded off air at -46 dBFS RMS at 12 dB, 2026-11-29; its hardware
 page has the measurements). The table reaches +48 dB (`MICLIMIT_DB_MAX`, the most a 16-bit Q8 gain holds): that
@@ -389,7 +387,7 @@ encoders gets its own input gain on top of the board's, under the same limiter:
 | P25 | `P25_VOICE_CODEC_DB` 11 (`core/p25/p25Voice.h`) | +8.9 to +9.1 dB |
 
 Before these gains M17 and P25 decoded 8 to 20 dB under DMR off air on every radio. `tests/host/voiceLevel.h` holds
-the yardstick: `m17VoiceHpfTest` and `p25VoiceTest` hold their mode within 2 dB of input + board gain + 14 dB plus the
+the yardstick: `m17VoiceHpfTest` and `imbeVoiceTest` hold their mode within 2 dB of input + board gain + 14 dB plus the
 mode's offset (M17 +1.5 dB: as loud as Codec 2 goes before its decoded peaks clip, still under other M17 radios, which
 decode about 10 dB over DMR; P25 -4 dB: single overs put it 8 to 16 dB under DMR by radio, so the middle), with no
 decoded peak over -1 dBFS below the limiter, and `ambeVoiceTest` holds DMR's codec input to input + board gain. The
@@ -724,7 +722,7 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 **Decoded voice's gain.** A board whose speaker plays decoded digital voice quieter than its FM sets
 `hal_radio_t.spk_voice_db`: that many dB on DMR's, NXDN's, P25's and M17's decoded voice at every step, through the peak limiter
 of 3.6 (`core/dsp/miclimit.h`), so loud speech is held under full scale rather than clipped. The gain goes on before
-beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `imbeVoiceTest` (`testSpkVoiceGain`).
+beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `imbeVoiceTest` (`testSpkVoiceGain`), `m17VoiceBeepTest` (`test_spk_gain`).
 
 ### 4.2a Speaker outputs (CONFIG_SPEAKER_SELECT)
 
@@ -754,7 +752,6 @@ This is not 4.4, which is a second path to the *same* amplifier for while the st
 
 Stored in `settings_t.sound_flags` (`SETTINGS_SOUND_HANDSET_SPK`); a record written before it reads as off. Test:
 `speakerOutTest`.
-beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceTest` (`testSpkVoiceGain`), `m17VoiceBeepTest` (`test_spk_gain`).
 
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 

@@ -242,6 +242,7 @@ Pick **YSF** in the channel form's **Mode** for YSF (C4FM voice, DN or VW). Usin
 
 There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
 never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
+
 ### M17
 
 Pick **M17** in the channel form's **Mode**. **Talk to** sets the destination in place of a contact.

@@ -534,6 +534,7 @@ and nothing can change it. It is never in the codeplug, so copying a codeplug to
 See it in **Settings > My radio > YSF RID** and in **Settings > About**. If it shows a **?** after it, this radio
 has no chip ID to make it from and the radio ID comes from your DMR ID and radio name instead: two radios with the same
 codeplug would then share it. Details: [YSF, the radio ID](../spec/ysf.md#6-the-radio-id-rid).
+
 ### M17 in the VFO
 
 On a radio that runs M17, M17 is one of the VFO's modes, after NXDN ("VFO: M17"). Use **\***, **4** to cycle the VFO to it.

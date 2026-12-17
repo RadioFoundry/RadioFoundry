@@ -57,7 +57,7 @@ back to the PLL.
 #### 1.2.1 RadioFoundry's clock profiles
 
 RadioFoundry builds the table above (72 MHz, the default) or a 144 MHz profile, chosen at build time with
-`STM32_SYSCLK_MHZ` ([build-config.md](../build-config.md#board-build-variables); `platform/stm32f4/clock_math.h`). The
+`STM32_SYSCLK_MHZ` ([build-config.md](../build-config.md#board-values-and-variables); `platform/stm32f4/clock_math.h`). The
 board keeps its HSE order (bypass first on the DM-1701, crystal first on the MD-UV380, `boards/uv380_family/system_uvf.c`).
 The 144 MHz profile is the one M17 voice needs on this radio (below); the 72 MHz default is kept as the recovery build.
 

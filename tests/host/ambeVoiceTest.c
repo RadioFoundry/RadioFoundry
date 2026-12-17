@@ -824,7 +824,7 @@ static void testMicGain(void)
 // The DMR yardstick (voiceLevel.h): the test speech through the transmit path at a board's gain reaches the codec at
 // its input level plus that gain, less the about 1 dB of this speech's low end the high-pass takes when there is a gain
 // (the codec's own lift is VOICE_LEVEL_AMBE2_DB, measured on air). The level M17 and
-// P25 are held to, in m17VoiceHpfTest and p25VoiceTest
+// P25 are held to, in m17VoiceHpfTest and imbeVoiceTest
 #define LEVEL_FRAMES	128
 static int16_t lvl_in[LEVEL_FRAMES * 160], lvl_enc[LEVEL_FRAMES * 160];
 static int lvl_n;

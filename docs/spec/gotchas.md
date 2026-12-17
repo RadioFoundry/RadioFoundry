@@ -1113,6 +1113,7 @@ over the next stops on the same frequency. Rule: the steady family is kept acros
 the channel set or a scan step's retune dwells 390 ms (`HUNT_JOIN_US`, `modem-hrc6000.md` 5.3). A joined call in the
 other family is then heard from its first voice A after the switch at 470 ms, at most 830 ms into the stop, within the
 150 ms dwell and the 700 ms probe (`test_rx_bs_direct_hunt_joined`).
+
 ## 18. Air interface
 
 **18.1 Short all-outer sync patterns let noise through the step gate.**
