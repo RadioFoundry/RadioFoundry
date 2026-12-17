@@ -21,6 +21,11 @@ BOOT_LIBS += -lgcc
 # where the application asks for the loader (HAL_REBOOT_LOADER)
 $(if $(BOOT_KEPT),,$(error boards/$(BOARD)/board.mk: the $(BOOT_STAGE) stage needs BOOT_KEPT, KEPT's origin in memory.ld))
 BOOT_CFLAGS += -DBOOT_KEPT_ADDR=$(BOOT_KEPT)u
+# The SRAM the stage runs in: its data, then its stack down from the end, which its first word names and the radio's
+# loader checks (BOOT_SIGNATURE). The stub from the computer is held above it until it starts, so the smallest chip's
+# SRAM holds both. A platform's stage.mk sets it first for its smallest chip
+BOOT_RAM ?= 0x10000
+BOOT_CFLAGS += -Wl,--defsym=__boot_ram=$(BOOT_RAM)
 # Link-time optimization: the shared code (the stub entry listener, the USB device) keeps only the paths BL2 takes
 BOOT_CFLAGS += -flto
 

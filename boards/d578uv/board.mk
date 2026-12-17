@@ -46,7 +46,7 @@ BOOT_SIZE := 0x4000
 BOOT_NO_BATTERY := y
 # KEPT's origin in memory.ld: where the stage reads the restart word (the loader asked for)
 BOOT_KEPT := 0x20017EF0
-BOOT_SIGNATURE := 00000120
+BOOT_SIGNATURE := 00c00020
 BOOT_BOARD_SRC := boards/d578uv/stage_d578uv.c
 BOOT_SHARED_SRC := drivers/flash/spi_nand/spi_nand.c drivers/flash/nand_fota/nand_fota.c drivers/display/st7735/st7735.c \
 	boards/d578uv/lcd_d578uv.c
