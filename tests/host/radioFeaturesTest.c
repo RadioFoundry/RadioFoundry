@@ -2706,6 +2706,153 @@ static bool far_call(radio_dual_ref_t far)
 	return ok;
 }
 
+// The look on a digital channel: Busy for a call, not for a carrier without one (a repeater between calls)
+static void burst_idle(uint8_t cc)
+{
+	dmr_burst_t b;
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_IDLE;
+	b.sync = DMR_SYNC_BS;
+	b.cc = cc;
+	b.crc_ok = true;
+	b.in_step = true;
+	sim_rx(&b);
+}
+
+static void test_dual_wait_dmr(void)
+{
+	start();
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+	settings(set_dual_delay_3s);
+
+	// Home (FM, selected) transmits with a repeater's carrier and its idle bursts on the DMR channel: no look says Busy
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	int looks = 0;
+	bool was = false, busy = false;
+	for (int t = 0; t < 2700; t += 25) {
+		bool here = on_ref(dmr);
+		if (here && t % 75 == 0) {
+			burst_idle(1);
+		}
+		run(25);
+		looks += here && !was;
+		was = here;
+		busy |= sm.view.dual_busy != 0;
+	}
+	CHECK(looks >= 5 && !busy && sm.view.scan_phase == SCAN_PH_RESUME);
+
+	// Voice bursts heard in one look: Busy, and it stays over a look that hears only the carrier (no flicker)
+	run(1500);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+		if (on_ref(dmr)) {
+			burst_voice(1, 1, NULL);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
+	run(700);
+	CHECK(sm.view.dual_busy == 2);
+	// The carrier goes: so does the mark, at the next look
+	hw.sig[1].hz = 0;
+	run(600);
+	CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
+	dual_stop();
+
+	// Another color code's call is not a call there
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	busy = false;
+	for (int t = 0; t < 1500; t += 25) {
+		if (on_ref(dmr)) {
+			burst_voice(1, 2, NULL);
+		}
+		run(25);
+		busy |= sm.view.dual_busy != 0;
+	}
+	CHECK(!busy);
+	hw.sig[1].hz = 0;
+	dual_stop();
+}
+
+// The level in the view while dual watch alternates: the selected channel's. The other's only while a signal holds the
+// receiver there
+static void test_dual_level(void)
+{
+	start();
+	add(8, "Far", 445900000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Far zone");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	const radio_dual_ref_t home = { false, 0, 0 }, far = { false, 1, 0 }, dmr = { false, 0, 5 };
+	// Empty channels whose floors differ (the noise stays at its idle reading)
+	signal_on(0, 146520000, 120, no_tone);
+	hw.sig[0].dbm = -113;
+	signal_on(1, 445900000, 120, no_tone);
+	hw.sig[1].dbm = -101;
+	hw.lag_ms = 20;			// a reading right after the hop is still the last channel's
+	dual(home, far, 0);
+	run(500);
+	int hops = 0;
+	bool steady = true, was = false;
+	for (int t = 0; t < 2000; t += 25) {
+		run(25);
+		hops += on_ref(far) != was;
+		was = on_ref(far);
+		steady &= sm.view.rssi_dbm == -113;
+	}
+	CHECK(hops >= 8 && steady);
+	// The other selected: its level
+	dual(home, far, 1);
+	run(500);
+	steady = true;
+	for (int t = 0; t < 2000; t += 25) {
+		run(25);
+		steady &= sm.view.rssi_dbm == -101;
+	}
+	CHECK(steady);
+	// A call on the channel not selected shows its level while it lasts
+	hw.sig[0].noise = 30;
+	hw.sig[0].dbm = -70;
+	CHECK(wait_on(home, 500));
+	run(400);
+	CHECK(on_ref(home) && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.rssi_dbm == -70);
+	hw.sig[0].noise = 120;
+	hw.sig[0].dbm = -113;
+	run(2500);
+	CHECK(sm.view.rssi_dbm == -101);
+	dual_stop();
+	// Two DMR channels: the peak hold doesn't carry one's level over to the other
+	add(8, "Far DMR", 445900000, RADIO_MODE_DMR);
+	signal_on(0, 438500000, 120, no_tone);
+	dual(dmr, far, 0);
+	run(500);
+	steady = true;
+	for (int t = 0; t < 2000; t += 25) {
+		run(25);
+		steady &= sm.view.rssi_dbm == -113;
+	}
+	CHECK(steady);
+	dual_stop();
+	hw.sig[0].hz = hw.sig[1].hz = 0;
+	hw.sig[0].dbm = hw.sig[1].dbm = 0;
+	hw.lag_ms = 0;
+}
+
 static void test_dual_wait(void)
 {
 	start();
@@ -5700,6 +5847,8 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_dual_hop_quiet();
 	test_dual_wait();
+	test_dual_wait_dmr();
+	test_dual_level();
 	test_dual_requests();
 	test_dual_rx2();
 	test_dual_rx2_sense();

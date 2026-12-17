@@ -5586,11 +5586,43 @@ static void dual_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 }
 #endif
 
+#if CONFIG_DMR
+// Bursts of a call on the DMR channel's color code and timeslot since this stop's settle: a call, or a late entry still
+// waiting for its LC. A repeater's idle bursts don't count
+static bool scan_dmr_sync(const radio_sm_t *sm, uint32_t now_ms)
+{
+	uint32_t heard_ms;
+	return dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS &&
+	       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
+}
+#endif
+
 #if CONFIG_DUAL_WATCH
+// A look heard something the watch would hold for: a call on a digital channel (its carrier alone may be a repeater
+// between calls), a carrier on an FM one
+static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
+{
+	(void)now_ms;
+#if CONFIG_DMR
+	if (sm->view.ch.mode == RADIO_MODE_DMR) {
+		return sm->view.dmr.state != RDMR_RX_OTHER && (sm->view.dmr.state == RDMR_RX || scan_dmr_sync(sm, now_ms));
+	}
+#endif
+#if CONFIG_AIR
+	if (air_mode(sm->view.ch.mode)) {
+		uint8_t h = air_heard(sm);
+		return h == AIR_HEARD_PLAYED || h == AIR_HEARD_PENDING;
+	}
+#endif
+	return carrier;
+}
+
 // Dual watch on one receiver, in the wait after a signal (SCAN_PH_RESUME): the receiver stays for the reply, but after
-// each dwell there it looks at the other channel for one. A signal there is shown (view.dual_busy), not played or
-// held: the receiver goes back and the wait goes on, and the watch goes there when the wait ends. A hold (a signal,
-// the DMR reply window) has no looks. True while a look runs: this poll's readings are the other channel's
+// each dwell there it looks at the other channel for one. A call there is shown (view.dual_busy), not played or
+// held: the receiver goes back and the wait goes on, and the watch goes there when the wait ends. The mark stays until
+// a look hears no carrier: a look is shorter than a DMR superframe, so it can miss the bursts of a call that goes on.
+// A hold (a signal, the DMR reply window) has no looks. True while a look runs: this poll's readings are the other
+// channel's
 static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
@@ -5598,13 +5630,16 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	sc->cfg.delay_ms = sm->set.dual_delay_ms;	// a new setting applies at once
 	if (sm->dual_peek) {
 		uint32_t since = now_ms - sc->tuned_ms;
-		if (since >= SCAN_SETTLE_MS && carrier_heard(sm, st->noise)) {
-			sm->dual_peek_heard = true;
+		uint8_t bit = (uint8_t)(1u << sm->dual_at);
+		if (since >= SCAN_SETTLE_MS) {
+			bool carrier = carrier_heard(sm, st->noise);
+			if (dual_peek_call(sm, carrier, now_ms) || (carrier && (sm->view.dual_busy & bit) != 0)) {
+				sm->dual_peek_heard = true;
+			}
 		}
 		if (since < dwell) {
 			return true;
 		}
-		uint8_t bit = (uint8_t)(1u << sm->dual_at);
 		dual_busy_set(sm, sm->dual_peek_heard ? (uint8_t)(sm->view.dual_busy | bit) : (uint8_t)(sm->view.dual_busy & ~bit));
 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
 			scan_stop(sm, false, now_ms);
@@ -5684,11 +5719,8 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		// reading isn't calibrated, and reads far up the scale on an empty channel (gotchas 17.4)
 		scan_level(sc, now_ms, st->rssi_dbm);
 		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
-		// Sync: bursts with the channel's color code since this stop's settle, a call or a late entry still
-		// waiting for its LC. A call known not to be for us (another group, a private call) holds nothing
-		uint32_t heard_ms;
-		sync = dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sc->tuned_ms) >= SCAN_SETTLE_MS &&
-		       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
+		// A call known not to be for us (another group, a private call) holds nothing
+		sync = scan_dmr_sync(sm, now_ms);
 		digital = sync || active || sm->view.dmr.state == RDMR_RX_OTHER;
 		if (sm->view.dmr.state == RDMR_RX_OTHER) {
 			carrier = sync = false;
@@ -6109,7 +6141,7 @@ static void roam_cancel(radio_sm_t *sm, uint32_t now_ms)
 }
 
 // Every poll (DMR builds, not in hotspot mode): the site list, the measurement, the search
-static void roam_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+static void roam_service(radio_sm_t *sm, int16_t level, uint32_t now_ms)
 {
 	roam_t *r = &sm->roam;
 	if (sm->view.state != RS_IDLE || sm->view.dmr.state != RDMR_IDLE) {
@@ -6134,7 +6166,7 @@ static void roam_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		return;
 	}
 	bool heard = sm->dmr_running && dmr_call_view()->repeater_up;
-	roam_sample(r, now_ms, heard, sm->view.rssi_dbm, sm->view.state == RS_RX || sm->view.dmr.state != RDMR_IDLE);
+	roam_sample(r, now_ms, heard, level, sm->view.state == RS_RX || sm->view.dmr.state != RDMR_IDLE);
 	uint8_t blocked = roam_blocked(sm, now_ms);
 	sm->view.roam.blocked = blocked;
 	if (roam_searching(r) && (sm->roam_probing || sm->dmr_keyed)) {
@@ -10537,7 +10569,7 @@ static void vox_poll(radio_sm_t *sm, uint32_t now_ms)
 static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 {
 	if (!sm->dmr_running && !sm->sfr_rpt) {
-		sm->rssi_ring_n = 0;
+		sm->rssi_ring_n = sm->rssi_ring_pos = 0;
 		return rssi_dbm;
 	}
 	sm->rssi_ring[sm->rssi_ring_pos] = rssi_dbm;
@@ -10560,6 +10592,31 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 	return rssi_dbm;
 }
 #endif
+
+// This poll's level for the view. Dual watch on alternating channels shows the selected one's (PTT talks there), and the
+// other's only while a signal holds the receiver there: their floors can be 10 dB apart, so the meter would jump at
+// every hop. Before the settle a reading may be the last channel's: not shown, and not in the peak
+static int16_t rssi_service(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
+{
+	bool show = true;
+#if CONFIG_SCAN
+	if (dual_running(sm) && sm->view.state != RS_TX) {
+		if (now_ms - sm->scan.tuned_ms < SCAN_SETTLE_MS) {
+#if CONFIG_DMR
+			sm->rssi_ring_n = sm->rssi_ring_pos = 0;
+#endif
+			return rssi_dbm;
+		}
+		show = sm->dual_at == sm->dual_sel || sm->scan.phase == SCAN_PH_HOLD;
+	}
+#endif
+	(void)now_ms;
+	rssi_dbm = rssi_held(sm, rssi_dbm);
+	if (show) {
+		sm->view.rssi_dbm = rssi_dbm;
+	}
+	return rssi_dbm;
+}
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -10651,7 +10708,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		st.tone_ok = true;	// no sub-audio in AM; the board gives the AM squelch value (hal_radio.h rx_am)
 	}
 #endif
-	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
+	int16_t level = rssi_service(sm, st.rssi_dbm, now_ms);	// the receiver's, whatever channel it is on
+	(void)level;	// only DMR and roaming read it
 	sm->view.noise = st.noise;
 #if CONFIG_SYNTH_LOCK
 	// The lock bit can read wrong once while the synthesizer settles or hunts: a change counts after
@@ -10668,10 +10726,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).
 	if (sm->view.dmr.state == RDMR_RX || sm->view.dmr.state == RDMR_RX_OTHER) {
 		const dmr_call_view_t *cv = dmr_call_view();
-		int16_t level = cv->rssi_dbm != 0 ? cv->rssi_dbm : sm->view.rssi_dbm;
-		int move = level - sm->view.dmr.rssi_dbm;
+		int16_t call = cv->rssi_dbm != 0 ? cv->rssi_dbm : level;
+		int move = call - sm->view.dmr.rssi_dbm;
 		if (sm->view.dmr.rssi_dbm == 0 || move >= RADIO_RSSI_DEADBAND_DB || move <= -RADIO_RSSI_DEADBAND_DB) {
-			sm->view.dmr.rssi_dbm = level;
+			sm->view.dmr.rssi_dbm = call;
 			changed(sm);
 		}
 	}
@@ -10725,7 +10783,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #if CONFIG_DMR_ROAMING
-	roam_service(sm, &st, now_ms);
+	roam_service(sm, level, now_ms);
 #endif
 	if (sm->dmr_running) {
 		return;		// the state follows the call stack (radio_sm_tick), and the stack keeps its own TX time-out
