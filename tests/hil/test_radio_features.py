@@ -73,7 +73,7 @@ Pass criteria:
 - test_dual_watch_busy_needs_a_call (rf, radio_tx, a radio with one receiver): dual watch of the two VFOs, A on the DMR
   test frequency and B, selected, on --fm-mhz at the lowest power, while the bench sends a repeater's idle outbound on
   A. After each of three 1 s overs on B, dual.busy stays 0 through the wait (radio-features.md 2.1), and over 4 s of
-  watching core.rssi_dbm never jumps 6 dB or more between reads.
+  watching core.rssi_dbm never jumps 15 dB or more between reads (an empty channel's own reading moves by 5-6 dB).
 - test_vox_quiet (radio_tx): VOX all, level 5 (the default), tail 500 ms, TOT 5 s as a guard, on the FM VFO at the
   lowest power, nobody talking at the bench: vox_on=1 and the radio does not key (vox_keyed 0, state never tx) in 5 s.
   Then a TOT warning beep (1000 Hz) plays in the speaker: whether it keys VOX through the air is printed (not
@@ -1535,7 +1535,7 @@ def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig):
                         busy.append((v.get("scan_phase"), v.get("dual.busy")))
                     overs.append(as_int(v.get("tx_elapsed_ms"), 0))
                 sdr_bench.repeater_result(out)
-            jumps = [(a, b) for a, b in zip(levels, levels[1:]) if abs(a - b) >= 6]
+            jumps = [(a, b) for a, b in zip(levels, levels[1:]) if abs(a - b) >= 15]
             print(f"level {min(levels)}..{max(levels)} dBm in {len(levels)} reads, jumps {jumps}; "
                   f"(phase, dual.busy) {sorted(set(busy))} in {len(busy)} reads; overs {overs} ms")
             assert min(overs) > 500, f"the radio didn't key: {overs}"

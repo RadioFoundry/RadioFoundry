@@ -1063,8 +1063,7 @@ stayed at its idle 65-103 during a call at -41 dBm, where the signal strength ro
 only on the noise reading, so it never saw a carrier within the dwell. Rule: on a DMR channel the scan also counts the
 signal strength, past the settle, against its own squelch scale (`RADIO_DMR_SQL_L1_DBM`, 3 dB a level: -100 dBm at the
 default level), so a stop probes whichever reading shows the signal (`test_scan_dmr_noise_deaf`). Dual watch's looks at the
-other channel in the wait use the same test (`scan_carrier`): by the noise reading alone, such a radio never showed
-Busy for a call there (`test_dual_wait_dmr`).
+other channel in the wait use the same test (`scan_carrier`, `test_dual_wait_dmr`).
 
 **17.4 A strength reading above the DMR scale with no signal.**
 Symptom: on one radio (2026-11-14) the zone scan never reached the DMR test channel during a 7 s call. Its strength
