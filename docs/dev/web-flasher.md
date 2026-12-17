@@ -469,6 +469,17 @@ each part's address, size, SHA-256 and whether the read completed), `internal-fl
 base; the bootloader is never read or written), `spi-flash.bin`, `security-registers.bin` (the factory calibration),
 `radio-info.bin`, and `stock-firmware.bin` when the user gave one.
 
+`nand.bin` is the whole SPI NAND of a radio whose loader reads one (`f4stub.boards.<id>.spi_nand`, the board's
+`[flash.stub] spi_nand`): every block's main area in order, bad blocks included, no spare bytes. Only the loader reads
+it. On such a radio "Everything" is the internal flash and the NAND. After a first install the done step offers this
+backup while the NAND still holds the original firmware's data (`backupAfterInstall`), before anything claims it.
+
+Every loader sizes an SPI NAND by its ID: `nandparts.js` `nandSize` looks the maker and device bytes up in
+`flash-boards.json` `nand_parts` ([maker, device, blocks of 128 KB], the firmware driver's table in
+`drivers/flash/spi_nand/spi_nand.c`, exported by `tools/boards.py`). The board's size is the upper limit; a part the
+table doesn't know is read to that limit. `rfoundry.boards.nand_size` does the same for `stub/f4stub.py` and
+`stub/stubtool.py`.
+
 `spi-flash.bin` is the radio's own memory chip: `backup.spi_size`, or less when the radio reports a smaller chip
 (`spiBytes`: the radio info's flash part id, or the loader's SPI flash size from HELLO). Some radios of a model came
 with a smaller chip, and a read past its end is refused or wraps around. A backup over another open firmware sizes its
@@ -815,8 +826,8 @@ the program memory, the calibration and the whole data memory, each with its siz
 | `{progmem, nand, magic}` | A NAND radio: a copy in a 4 KB sector of the program memory and one in the NAND, each starting with `magic` | Both sectors. The NAND copy is looked for at `nand`, then a block later each time (`findNandCalibration`): the stock firmware skips its bad blocks, so a bad block at or below the copy moves it up. The bundle keeps the copies starting with `magic` and names a blank one (`calibrationCopies`). The program memory choice is then "Program Memory & Calibration" |
 
 The NAND is read through the stub's NAND path (`stub.js` `MEM.nand`: flags bit 2 on op 07 and 09, the stub configured
-for a NAND board): its 2 KB pages without the spare bytes, two to a 4 KB sector, never written. The whole chip (256 MB)
-reads in minutes because the stub sends a blank sector as its record alone. `blankCount` samples windows spread over the
+for a NAND board): its 2 KB pages without the spare bytes, two to a 4 KB sector, never written. The chip's size comes
+from its ID (`nandparts.js`, below); `MEM.nand` holds only the largest part's. The whole chip (128 or 256 MB) reads in minutes because the stub sends a blank sector as its record alone. `blankCount` samples windows spread over the
 whole range, so the estimate holds for a chip whose data sits in a few areas.
 
 The count gives how much of a memory is used, not how well it packs. `readSeconds` takes a used sector whole for its

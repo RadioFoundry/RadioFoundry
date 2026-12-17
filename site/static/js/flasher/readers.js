@@ -38,9 +38,9 @@ export function debugLinkReader(link) {
 // at the loader's speed, every 4 KB block checked against the radio's CRC, then a restart into RadioFoundry. A loader that did
 // not start leaves RadioFoundry as it was (open gives false). stubJson: async () => data/f4-stub.json; reopen: the port after
 // a fresh enumeration; onHandOver: the debug link's port now belongs to the loader; board: the radio's f4stub entry of
-// data/flash-boards.json, whose record the loader needs before it reaches the SPI flash. A loader that refuses the
+// data/flash-boards.json, whose record the loader needs before it reaches the SPI flash; nandParts: its nand_parts. A loader that refuses the
 // record is restarted into RadioFoundry before the error goes up.
-export function f4LoaderReader(link, { stubJson, reopen, board, log = () => {}, onHandOver = () => {} }) {
+export function f4LoaderReader(link, { stubJson, reopen, board, nandParts = null, log = () => {}, onHandOver = () => {} }) {
 	let stub = null, holding = false;
 	return {
 		id: "f4-loader",
@@ -49,7 +49,7 @@ export function f4LoaderReader(link, { stubJson, reopen, board, log = () => {}, 
 		open: async (progress = () => {}) => {
 			try {
 				const json = await stubJson();
-				stub = new F4Stub(link.s, { log, reopen, board });
+				stub = new F4Stub(link.s, { log, reopen, board, nandParts });
 				await stub.enterFromRFoundry(f4Image(json, stub.t.key), progress, { entry: f4StubEntry(json, stub.t.key).run });
 			} catch (e) {
 				if (!stub?.jumped) {

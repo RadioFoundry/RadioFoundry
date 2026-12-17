@@ -77,13 +77,15 @@ keep_codec = false
 # 0x08006000. A restore is checked against the part's flash, 4032 KB on a PLUS (the stub's HELLO, stub-at32f43x.md)
 restore_end = 0x083F0000
 stock_versions = ["2.08", "2.09", "PRO 1.21"]
-backup = { stock = "none", rfoundry = "none", spi_size = 0 }
+backup = { stock = "none", rfoundry = "full", spi_size = 0 }
 
 # The AT32F43x stub's board record (stub/f4stub.py, stub-at32f43x.md 5): its board id (HELLO echoes it) and whether it
 # has run on a radio. The record's other field, the bootloader's end, is APP_BASE
 [flash.stub]
 id = 7
 tested = true
+# The SPI NAND the stub reads as its external memory (pins from boards/d578uv/pins.h): 2 Gbit, dual SPI reads
+spi_nand = { mb = 256, dual = true }
 
 # What no tool erases or writes, as offsets in the program flash
 [[flash.protect]]
