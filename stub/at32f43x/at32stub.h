@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include "at32stub_header.h"
 #include "stubeng.h"
+#include "stubnand.h"
 
 #define AT32STUB_NAME		"ATSTUB"
 #define AT32STUB_MAGIC		0x41545342u	// 'ATSB': ERASE and RESET carry it (big endian on the wire)
@@ -33,16 +34,21 @@
 #define AT32_BANK2_LARGE	0x08200000u
 #define AT32_BANK2_1MB		0x08080000u
 
-// The board record (CONFIG payload, 8 bytes, big endian): the GD32F30x stub's layout. The stub drives no board pin,
-// so the record holds only what the engine needs. The host keeps one profile per radio
+// The board record (CONFIG payload, big endian): the GD32F30x stub's layouts. Layout 1 (8 bytes) holds only what the
+// engine needs; layout 2 (16 bytes) adds a bit-banged SPI NAND the stub reads as the external memory
+// (docs/spec/stub-at32f43x.md 5). The stub drives no other board pin. The host keeps one profile per radio
 #define AT32_REC_LEN		8u
 #define AT32_REC_LAYOUT		1u	// byte 1: this layout
+#define AT32_REC_LEN_NAND	16u
+#define AT32_REC_LAYOUT_NAND	2u
 enum {
 	AT32_REC_BOARD		= 0,	// u8, nonzero: the host's board id, echoed by HELLO
-	AT32_REC_FORMAT		= 1,	// u8, AT32_REC_LAYOUT
+	AT32_REC_FORMAT		= 1,	// u8, AT32_REC_LAYOUT or AT32_REC_LAYOUT_NAND
 	AT32_REC_ZERO		= 2,	// u16 reserved, 0
 	AT32_REC_APP_BASE	= 4,	// u32: the first writable flash address, the end of the bootloader
+	AT32_REC_NAND		= 8,	// layout 2: the NAND's pins, flags and size (stub/common/stubnand.h)
 };
+#define AT32_PORTS		8u	// GPIO ports A-H
 
 // HELLO flags (the target's bits)
 #define AT32_HELLO_USB_ADOPTED	0x01u	// the stub took over RadioFoundry's configured USB device (no re-enumeration)
@@ -50,6 +56,8 @@ enum {
 typedef struct {
 	uint8_t board;
 	uint32_t app_base;
+	bool nand;			// layout 2
+	stubnand_rec_t nand_rec;
 } at32_board_t;
 
 // Check a board record and decode it. The application base is only decoded here; the engine checks it against the

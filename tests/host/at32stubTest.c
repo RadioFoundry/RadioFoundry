@@ -180,6 +180,38 @@ static void test_record(void)
 	rec[1] = AT32_REC_LAYOUT;
 	rec[3] = 1;
 	CHECK(!at32_board_parse(rec, sizeof(rec), &b), "the reserved bytes must be 0");
+
+	// Layout 2, the GD32F30x stub's: an SPI NAND on PB8 (CS), PB15 (CLK), PB14 (IO0), PA15 (IO1), dual, 256 MB
+	uint8_t n2[AT32_REC_LEN_NAND] = { 7, AT32_REC_LAYOUT_NAND, 0, 0, 0x08, 0x00, 0x60, 0x00,
+					  0x18, 0x1F, 0x1E, 0x0F, STUBNAND_DUAL, 0, 0x01, 0x00 };
+	CHECK(at32_board_parse(n2, sizeof(n2), &b) && b.nand && b.app_base == APP && b.nand_rec.pin[0] == 0x18 &&
+	      b.nand_rec.pin[3] == 0x0F && b.nand_rec.flags == STUBNAND_DUAL && b.nand_rec.mb == 256,
+	      "a NAND record decodes");
+	uint8_t r1[AT32_REC_LEN] = { 7, AT32_REC_LAYOUT, 0, 0, 0x08, 0x00, 0x60, 0x00 };
+	CHECK(at32_board_parse(r1, sizeof(r1), &b) && !b.nand, "layout 1 has no NAND");
+	CHECK(!at32_board_parse(n2, AT32_REC_LEN, &b), "layout 2 cut to 8 bytes is refused");
+	n2[1] = AT32_REC_LAYOUT;
+	CHECK(!at32_board_parse(n2, sizeof(n2), &b), "16 bytes of layout 1 are refused");
+	n2[1] = AT32_REC_LAYOUT_NAND;
+	n2[9] = 0x18;
+	CHECK(!at32_board_parse(n2, sizeof(n2), &b), "two roles on one pin are refused");
+	n2[9] = 0x7F;
+	CHECK(at32_board_parse(n2, sizeof(n2), &b) && b.nand_rec.pin[1] == 0x7F, "port H is a port here");
+	n2[9] = 0x8F;
+	CHECK(!at32_board_parse(n2, sizeof(n2), &b), "a port past H is refused");
+	n2[9] = 0x1F;
+	n2[12] = 0x02;
+	CHECK(!at32_board_parse(n2, sizeof(n2), &b), "an unknown flag is refused");
+	n2[12] = STUBNAND_DUAL;
+	n2[13] = 1;
+	CHECK(!at32_board_parse(n2, sizeof(n2), &b), "the NAND's reserved byte must be 0");
+	n2[13] = 0;
+	n2[14] = 0;
+	n2[15] = 0;
+	CHECK(!at32_board_parse(n2, sizeof(n2), &b), "a NAND of 0 MB is refused");
+	n2[14] = 0x08;
+	n2[15] = 0x01;
+	CHECK(!at32_board_parse(n2, sizeof(n2), &b), "one over 2048 MB is refused");
 }
 
 static void make_image(uint8_t *img, uint32_t len, uint32_t magic, uint32_t version, uint32_t flags)

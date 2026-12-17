@@ -1453,8 +1453,8 @@ run-f4stub: f4stubTest f4stubSim
 .PHONY: run-f4stub
 
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
-GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
-GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
+GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/common/stubnand_rec.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
+GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
 	$(ROOT)/stub/stm32f4/f4stub_header.h
 TESTS   += gd32stubTest
 gd32stubTest: gd32stubTest.c $(GD32STUB_SRC) $(GD32STUB_H)
@@ -1472,8 +1472,8 @@ run-gd32stub: gd32stubTest gd32stubSim
 .PHONY: run-gd32stub
 
 # The AT32F43x stub's portable parts with the same engine (stub/at32f43x/at32stub_board.c, docs/spec/stub-at32f43x.md)
-AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/at32f43x/at32stub_board.c
-AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
+AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/common/stubnand_rec.c $(ROOT)/stub/at32f43x/at32stub_board.c
+AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
 	$(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h
 TESTS   += at32stubTest
 at32stubTest: at32stubTest.c $(AT32STUB_SRC) $(AT32STUB_H)

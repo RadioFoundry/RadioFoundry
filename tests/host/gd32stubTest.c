@@ -186,9 +186,9 @@ static void test_record(void)
 
 	// Layout 2: an SPI NAND on PB8 (CS), PB15 (CLK), PB14 (IO0), PA15 (IO1), dual, 256 MB
 	uint8_t n2[GD32_REC_LEN_NAND] = { 7, GD32_REC_LAYOUT_NAND, 0, 0, 0x08, 0x00, 0x60, 0x00,
-					  0x18, 0x1F, 0x1E, 0x0F, GD32_NAND_DUAL, 0, 0x01, 0x00 };
-	CHECK(gd32_board_parse(n2, sizeof(n2), &b) && b.nand && b.app_base == APP && b.nand_pin[0] == 0x18 &&
-	      b.nand_pin[3] == 0x0F && b.nand_flags == GD32_NAND_DUAL && b.nand_mb == 256, "a NAND record decodes");
+					  0x18, 0x1F, 0x1E, 0x0F, STUBNAND_DUAL, 0, 0x01, 0x00 };
+	CHECK(gd32_board_parse(n2, sizeof(n2), &b) && b.nand && b.app_base == APP && b.nand_rec.pin[0] == 0x18 &&
+	      b.nand_rec.pin[3] == 0x0F && b.nand_rec.flags == STUBNAND_DUAL && b.nand_rec.mb == 256, "a NAND record decodes");
 	uint8_t r1[GD32_REC_LEN] = { 7, GD32_REC_LAYOUT, 0, 0, 0x08, 0x00, 0x60, 0x00 };
 	CHECK(gd32_board_parse(r1, sizeof(r1), &b) && !b.nand, "layout 1 has no NAND");
 	CHECK(!gd32_board_parse(n2, GD32_REC_LEN, &b), "layout 2 cut to 8 bytes is refused");
@@ -202,7 +202,7 @@ static void test_record(void)
 	n2[9] = 0x1F;
 	n2[12] = 0x02;
 	CHECK(!gd32_board_parse(n2, sizeof(n2), &b), "an unknown flag is refused");
-	n2[12] = GD32_NAND_DUAL;
+	n2[12] = STUBNAND_DUAL;
 	n2[14] = 0;
 	n2[15] = 0;
 	CHECK(!gd32_board_parse(n2, sizeof(n2), &b), "a NAND of 0 MB is refused");

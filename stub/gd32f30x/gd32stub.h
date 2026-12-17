@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include "gd32stub_header.h"
 #include "stubeng.h"
+#include "stubnand.h"
 
 #define GD32STUB_NAME		"GDSTUB"
 #define GD32STUB_MAGIC		0x47445342u	// 'GDSB': ERASE and RESET carry it (big endian on the wire)
@@ -39,18 +40,9 @@ enum {
 	GD32_REC_FORMAT		= 1,	// u8, GD32_REC_LAYOUT or GD32_REC_LAYOUT_NAND
 	GD32_REC_ZERO		= 2,	// u16 reserved, 0
 	GD32_REC_APP_BASE	= 4,	// u32: the first writable flash address, the end of the bootloader
-	// Layout 2: the NAND's pins, each port << 4 | pin (port 0 = A): chip select, clock, data out (IO0), data in (IO1)
-	GD32_REC_NAND_CS	= 8,
-	GD32_REC_NAND_CLK	= 9,
-	GD32_REC_NAND_IO0	= 10,
-	GD32_REC_NAND_IO1	= 11,
-	GD32_REC_NAND_FLAGS	= 12,	// u8: GD32_NAND_DUAL
-	GD32_REC_NAND_ZERO	= 13,	// u8 reserved, 0
-	GD32_REC_NAND_MB	= 14,	// u16: the chip's size in MB (main areas), 1 to 2048
+	GD32_REC_NAND		= 8,	// layout 2: the NAND's pins, flags and size (stub/common/stubnand.h)
 };
-#define GD32_NAND_DUAL		0x01u	// read in dual SPI (0x3B): IO0 turns input for the data
-#define GD32_NAND_PAGE		2048u	// main area bytes per page
-#define GD32_NAND_MB_MAX	2048u
+#define GD32_PORTS		5u	// GPIO ports A-E
 
 // HELLO flags (the target's bits)
 #define GD32_HELLO_USB_ADOPTED	0x01u	// the stub took over RadioFoundry's configured USB device (no re-enumeration)
@@ -59,14 +51,8 @@ typedef struct {
 	uint8_t board;
 	uint32_t app_base;
 	bool nand;			// layout 2
-	uint8_t nand_pin[4];		// CS, CLK, IO0, IO1 (port << 4 | pin)
-	uint8_t nand_flags;
-	uint16_t nand_mb;
+	stubnand_rec_t nand_rec;
 } gd32_board_t;
-
-// The SPI NAND (gd32stub_nand.c, target only): set the pins up and read the ID; the main areas from addr, linear
-bool gd32nand_init(const gd32_board_t *b);
-bool gd32nand_read(uint32_t addr, void *dst, uint32_t n);
 
 // Check a board record and decode it. The application base is only decoded here; the engine checks it against the
 // flash map

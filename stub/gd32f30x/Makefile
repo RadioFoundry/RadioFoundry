@@ -26,18 +26,20 @@ BUILD ?= $(ROOT)/build/stub-gd32f30x
 NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1 && echo -fno-optimize-crc)
 CFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os $(NO_CRC_OPT) -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
 	-fdata-sections -fno-common -Wall -Wextra -Wshadow -Wstrict-prototypes \
-	-I../common -I$(ROOT)/platform/gd32f30x $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-core/Include) \
+	-I. -I../common -I$(ROOT)/platform/gd32f30x $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-core/Include) \
 	$(TP_PREFIX_MAP)
 LDFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -flto -nostdlib -nostartfiles -Wl,--gc-sections -T gd32stub.ld \
 	-Wl,-Map=$(BUILD)/gd32stub.map -Wl,--print-memory-usage -Wl,--no-warn-rwx-segments
 
-SRC := gd32stub_main.c stubeng.c gd32stub_board.c gd32stub_usb.c gd32stub_flash.c gd32stub_nand.c
+SRC := gd32stub_main.c stubeng.c gd32stub_board.c gd32stub_usb.c gd32stub_flash.c stubnand.c stubnand_rec.c
 OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SRC))
 vpath stubeng.c ../common
+vpath stubnand.c ../common
+vpath stubnand_rec.c ../common
 
 all: $(BUILD)/gd32stub.bin
 
-$(BUILD)/%.o: %.c ../common/stubeng.h gd32stub.h gd32stub_header.h gd32stub_usb.h gd32stub_flash.h Makefile
+$(BUILD)/%.o: %.c ../common/stubeng.h ../common/stubnand.h stubnand_port.h gd32stub.h gd32stub_header.h gd32stub_usb.h gd32stub_flash.h Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

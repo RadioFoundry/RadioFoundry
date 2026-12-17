@@ -1196,6 +1196,10 @@ class Radio:
     def mem_size(self, mem):
         if mem == "progmem":
             return self.profile["progmem"] if self.v6 is not None else MEM[mem][3]
+        if mem == "nand":   # the chip's own size by its ID (the driver's table): MEM has the largest part's
+            if getattr(self, "_nand_size", None) is None:
+                self._nand_size = rfoundryboards.nand_size(self.jedec("nand").hex(), MEM[mem][3])
+            return self._nand_size
         return MEM[mem][3]
 
     def mem_flags(self, mem):
@@ -2586,6 +2590,8 @@ class FakeRadio:
                 self.images[mem] = bytes(img)
                 self.wel = False
                 self.writes.append((mem, tx[0], a))
+            elif tx == b"\x9F\x00" and getattr(self, "nand_id", None):    # SPI NAND ID: a dummy byte, maker, device
+                body = self.nand_id[:rxn]
             elif tx[:1] == b"\x9F":
                 self.id_reads += 1
                 body = bytes([0xC8, 0x40, 0x14 if mem == "progmem" else self.data_code])[:rxn]
@@ -3339,6 +3345,9 @@ def self_test():
             check(nk == 4, "an install image over a first stage is written")
         check(r.mem_size("progmem") == prof["progmem"], "the %s's program flash is %d KB" % (prof["name"], prof["progmem"] >> 10))
         if prof["nand"]:
+            check(r.mem_size("nand") == MEM["nand"][3], "an SPI NAND the driver's table doesn't know: the largest size")
+            r._nand_size, radio.nand_id = None, b"\x98\xC2"
+            check(r.mem_size("nand") == 128 << 20, "a 1 Gbit SPI NAND (98 C2) is 128 MB")
             out = io.BytesIO()
             r.dump(out, "nand", 0, 16 * SECTOR)
             check(out.getvalue() == bytes(nand), "NAND read through the stub's NAND path")

@@ -26,18 +26,20 @@ BUILD ?= $(ROOT)/build/stub-at32f43x
 NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1 && echo -fno-optimize-crc)
 CFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os $(NO_CRC_OPT) -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
 	-fdata-sections -fno-common -Wall -Wextra -Wshadow -Wstrict-prototypes \
-	-I../common -I$(ROOT)/platform/at32f43x $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-core/Include) \
+	-I. -I../common -I$(ROOT)/platform/at32f43x $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-core/Include) \
 	$(TP_PREFIX_MAP)
 LDFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -flto -nostdlib -nostartfiles -Wl,--gc-sections -T at32stub.ld \
 	-Wl,-Map=$(BUILD)/at32stub.map -Wl,--print-memory-usage -Wl,--no-warn-rwx-segments
 
-SRC := at32stub_main.c stubeng.c at32stub_board.c at32stub_usb.c at32stub_flash.c
+SRC := at32stub_main.c stubeng.c at32stub_board.c at32stub_usb.c at32stub_flash.c stubnand.c stubnand_rec.c
 OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SRC))
 vpath stubeng.c ../common
+vpath stubnand.c ../common
+vpath stubnand_rec.c ../common
 
 all: $(BUILD)/at32stub.bin
 
-$(BUILD)/%.o: %.c ../common/stubeng.h at32stub.h at32stub_header.h at32stub_usb.h at32stub_flash.h Makefile
+$(BUILD)/%.o: %.c ../common/stubeng.h ../common/stubnand.h stubnand_port.h at32stub.h at32stub_header.h at32stub_usb.h at32stub_flash.h Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
