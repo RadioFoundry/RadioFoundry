@@ -57,9 +57,12 @@ typedef struct {
 	uint8_t align_tn[SCT_RING_ALIGN_PATS];
 	uint8_t align_pats;		// different patterns
 	uint8_t align_syms, align_max, align_n;
-	bool align_recurs;
+	uint8_t align_tail;		// its last symbols that are the frame sync
+	uint64_t align_nom;		// the pattern as sent
 	int8_t shift;
 	bool align_held, align_cand;	// align_cand: a match, the next symbol's still to compare
+	bool align_seen, cand_in_call;
+	uint32_t seen_us;		// the last frame sync
 	uint8_t cand_errs;
 	int8_t cand_t;
 	uint32_t align_us;
@@ -74,9 +77,9 @@ typedef struct {
 // Start: the set-up writes go out first, then the reads. buf (len dibits) is emptied. sym_rate 4800 or 2400
 void sct_ring_start(sct_ring_t *r, uint8_t *buf, uint16_t len, uint16_t sym_rate, uint16_t gain);
 // Before sct_ring_start: a transmission's opening pattern (packed dibits, the first in bits 7-6; up to 32 symbols),
-// which sets the symbol timing where the ring sees it with up to max_errs symbols wrong. recurs: the pattern also
-// comes inside a call, where it sets nothing. nsyms 0: none
-void sct_ring_align(sct_ring_t *r, const uint8_t *syms, uint8_t nsyms, uint8_t max_errs, bool recurs);
+// which sets the symbol timing where the ring sees it with up to max_errs symbols wrong. tail: how many of its
+// last symbols are the frame sync that comes inside a call too, where the pattern sets nothing. nsyms 0: none
+void sct_ring_align(sct_ring_t *r, const uint8_t *syms, uint8_t nsyms, uint8_t max_errs, uint8_t tail);
 // Stop: the demodulator words are put back by the next requests (the chip's receiver may already be off)
 void sct_ring_stop(sct_ring_t *r);
 bool sct_ring_running(const sct_ring_t *r);
@@ -99,5 +102,6 @@ bool sct_ring_reply(sct_ring_t *r, const uint8_t *pkt, uint16_t len, uint32_t no
 uint16_t sct_ring_read(sct_ring_t *r, uint8_t *buf, uint16_t max);
 // The time of the first dibit the next sct_ring_read returns (the center of its symbol)
 uint32_t sct_ring_time_us(const sct_ring_t *r);
+// Drop what is held, for another channel: the next call sets the timing. Under the link's lock
 void sct_ring_flush(sct_ring_t *r);
 #endif

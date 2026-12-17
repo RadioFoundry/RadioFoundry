@@ -1778,6 +1778,16 @@ static void add_ring_play(sct_pkt_t *p)
 	add_mem_write(p, W_DEC_RUN, 2u);
 }
 
+// The decoder for a ring play: fed by the MCU while the demodulator runs, a block's size, its words
+static void add_ring_play_setup(sct_pkt_t *p)
+{
+	static const uint8_t block[3] = { SCT_F_CHAN_D, CHAN_D_CTL_LEN, CHAN_D_CTL_4FRAMES };
+
+	sct_pkt_add1(p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_IN | VOCODER_IO_DEMOD_OUT);
+	sct_pkt_add_raw(p, block, sizeof(block));
+	add_ring_play(p);
+}
+
 static bool play_block(bool first)
 {
 	sct_pkt_t p;
@@ -1819,12 +1829,8 @@ static bool play_begin(void)
 	s.play_ring = s.raw_rx;
 	if (s.play_ring) {
 		// The ring keeps the chip's receive: no work mode change
-		static const uint8_t block[3] = { SCT_F_CHAN_D, CHAN_D_CTL_LEN, CHAN_D_CTL_4FRAMES };
-
 		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
-		sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_IN | VOCODER_IO_DEMOD_OUT);
-		sct_pkt_add_raw(&p, block, sizeof(block));
-		add_ring_play(&p);
+		add_ring_play_setup(&p);
 		s.play = send(&p);
 		s.play_ring = s.play;
 		return s.play;
@@ -2903,8 +2909,7 @@ static bool raw_rx_begin(void)
 		// The ring's work mode ended the loop-back: the play goes on beside the ring
 		s.play_ring = true;
 		sct_pkt_begin(&p, SCT_TYPE_CONTROL);
-		sct_pkt_add1(&p, SCT_F_VOCODER_IO_SET, VOCODER_IO_MCU_IN | VOCODER_IO_DEMOD_OUT);
-		add_ring_play(&p);
+		add_ring_play_setup(&p);
 		ok = send(&p);
 	}
 	return ok;
@@ -3192,7 +3197,8 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		s.pcm_stall_run = 0;
 		pcm_setup(false);
 	} else if (booted && s.raw_rx && !s.started) {
-		s.play_ring = false;	// its fields went with the chip's state
+		// Its fields and buffers went with the chip's state: set up again, from the opening blocks
+		s.play_ring = s.play_paced = s.play_tail = s.play_lead = false;
 		(void)raw_rx_begin();
 	}
 	unlock();

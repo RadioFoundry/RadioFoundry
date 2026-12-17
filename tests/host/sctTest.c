@@ -901,7 +901,10 @@ static const uint8_t RA_P25[6] = { 0x55, 0x75, 0xF5, 0xFF, 0x77, 0xFF };	// fram
 
 // The pattern in random symbols, the first at 400 and nat - 1 more at at[]. Returns the phase writes; *phase, from 38,
 // is where the last left the chip
-static unsigned ring_align_run(uint16_t rate, const uint8_t *lead, uint8_t n, bool recurs, double tau, double dc,
+static uint32_t ra_flush_us;		// sct_ring_flush this long after the start, once
+static const uint16_t *ra_bare;		// NXDN's frame sync alone, as sent, at these symbols
+static unsigned ra_nbare;
+static unsigned ring_align_run(uint16_t rate, const uint8_t *lead, uint8_t n, uint8_t tail, double tau, double dc,
 			       const uint16_t *at, unsigned nat, uint16_t *phase)
 {
 	static sct_ring_t r;
@@ -917,17 +920,24 @@ static unsigned ring_align_run(uint16_t rate, const uint8_t *lead, uint8_t n, bo
 	rg_words = 0;
 	rg_word_us_x3 = rate == 2400 ? 5000u : 2500u;
 	rg_t0 = now;
-	sct_ring_align(&r, lead, n, n == 24 ? 4 : 3, recurs);
+	sct_ring_align(&r, lead, n, n == 24 ? 4 : 3, tail);
 	for (uint32_t k = 0; k < sizeof(seq); k++)
 		seq[k] = (uint8_t)(((k * 2654435761u) >> 29) & 3u);
 	for (unsigned i = 0; lead != NULL && i < nat; i++)
 		ring_slice(seq + at[i], lead, n, tau, dc);
+	for (unsigned i = 0; i < ra_nbare; i++)
+		for (unsigned k = 0; k < 10; k++)
+			seq[ra_bare[i] + k] = (RA_NXDN[(9 + k) >> 2] >> (6 - 2 * ((9 + k) & 3))) & 3u;
 	rg_seq = seq;
 	rg_seq_n = sizeof(seq);
 	sct_ring_start(&r, buf, sizeof(buf), rate, 0x4800);
 	for (unsigned i = 0; i < 560; i++, now += 3000) {
 		rg_step(&r, &p, now);
 		sct_ring_read(&r, got, sizeof(got));
+		if (ra_flush_us != 0 && now - rg_t0 >= ra_flush_us) {
+			sct_ring_flush(&r);
+			ra_flush_us = 0;
+		}
 	}
 	rg_seq = NULL;
 	writes = r.aligns;
@@ -943,21 +953,37 @@ static void test_ring_align(void)
 	uint16_t ph;
 
 	// 0.3 of a symbol: 2 samples. NXDN's comes again a frame later, inside the hold
-	CHECK(ring_align_run(2400, RA_NXDN, 19, false, 0.3, 1, again, 2, &ph) == 1 && ph == 0);
-	CHECK(ring_align_run(4800, RA_P25, 24, true, 0.3, 0, one, 1, &ph) == 1 && ph == 0);
-	CHECK(ring_align_run(4800, NULL, 0, false, 0.3, 0, one, 1, &ph) == 0 && ph == 38);
+	CHECK(ring_align_run(2400, RA_NXDN, 19, 10, 0.3, 1, again, 2, &ph) == 1 && ph == 0);
+	CHECK(ring_align_run(4800, RA_P25, 24, 24, 0.3, 0, one, 1, &ph) == 1 && ph == 0);
+	CHECK(ring_align_run(4800, NULL, 0, 0, 0.3, 0, one, 1, &ph) == 0 && ph == 38);
 	// Timing that is right already stays
-	CHECK(ring_align_run(4800, RA_P25, 24, true, 0, 0, one, 1, &ph) == 0 && ph == 38);
-	CHECK(ring_align_run(2400, RA_NXDN, 19, false, 0, 0, one, 1, &ph) == 0 && ph == 38);
+	CHECK(ring_align_run(4800, RA_P25, 24, 24, 0, 0, one, 1, &ph) == 0 && ph == 38);
+	CHECK(ring_align_run(2400, RA_NXDN, 19, 10, 0, 0, one, 1, &ph) == 0 && ph == 38);
 	// Once a call: the frame syncs after the first set nothing; the next call's does
-	CHECK(ring_align_run(4800, RA_P25, 24, true, 0.3, 0, call, 5, &ph) == 1 && ph == 0);
-	CHECK(ring_align_run(4800, RA_P25, 24, true, 0.3, 0, two, 4, &ph) == 2 && ph == 2);
+	CHECK(ring_align_run(4800, RA_P25, 24, 24, 0.3, 0, call, 5, &ph) == 1 && ph == 0);
+	CHECK(ring_align_run(4800, RA_P25, 24, 24, 0.3, 0, two, 4, &ph) == 2 && ph == 2);
+	// A P25 unit's sync lost in a fade: the next one, 360 ms after the last heard, sets nothing
+	static const uint16_t fade[] = { 400, 1264, 2992 };
+	CHECK(ring_align_run(4800, RA_P25, 24, 24, 0.3, 0, fade, 3, &ph) == 1 && ph == 0);
+	// Another channel 150 ms after the last sync: its first sync sets the timing
+	static const uint16_t hop[] = { 400, 1264, 1984 };
+	ra_flush_us = 340000;
+	CHECK(ring_align_run(4800, RA_P25, 24, 24, 0.3, 0, hop, 3, &ph) == 2 && ph == 2);
+	// NXDN's opening pattern by chance in a call's voice: nothing, as the frame syncs keep coming
+	static const uint16_t open[] = { 400, 1744 }, bare[] = { 601, 793, 985, 1177, 1369, 1561 };
+	ra_bare = bare;
+	ra_nbare = 6;
+	CHECK(ring_align_run(4800, RA_NXDN, 19, 10, 0.3, 0, open, 2, &ph) == 1 && ph == 0);
+	CHECK(ring_align_run(2400, RA_NXDN, 19, 10, 0.3, 0, open, 2, &ph) == 1 && ph == 0);
+	ra_nbare = 0;
+	// and without them it is the next call's
+	CHECK(ring_align_run(2400, RA_NXDN, 19, 10, 0.3, 0, (const uint16_t[]){ 400, 1744 }, 2, &ph) == 2 && ph == 2);
 	// Every timing and offset: within a sample (0.2 of a symbol) and a tenth, and no symbol lost. Half a symbol is the
 	// same from both sides
 	for (int t = -5; t <= 5; t++) {
 		for (int o = -1; o <= 1; o++) {
 			for (int nx = 0; nx < 2; nx++) {
-				(void)ring_align_run(nx ? 2400 : 4800, nx ? RA_NXDN : RA_P25, nx ? 19 : 24, !nx, t / 10.0, o, one, 1, &ph);
+				(void)ring_align_run(nx ? 2400 : 4800, nx ? RA_NXDN : RA_P25, nx ? 19 : 24, nx ? 10 : 24, t / 10.0, o, one, 1, &ph);
 				int moved = (ph - 38 + 60) % 40 - 20;
 
 				if (t == 5 && moved < 0)
@@ -5402,7 +5428,7 @@ static void test_play_ring(void)
 					 0x3F, 0x3D, 0x61, 0x00, 0x0C, 0x3F, 0xF0, 0x06, 0x00, 0x02 };
 	static const uint8_t end[] = { SCT_F_VOCODER_IO_SET, 0x00, 0x3F, 0xF0, 0x06, 0x00, 0x00 };
 	static const uint8_t words[] = { 0x3F, 0x3D, 0x61, 0x00, 0x0C, 0x3F, 0xF0, 0x06, 0x00, 0x02 };
-	static const uint8_t takeover[] = { SCT_F_VOCODER_IO_SET, 0x0C, 0x3F, 0x3D, 0x61, 0x00, 0x0C, 0x3F, 0xF0, 0x06, 0x00, 0x02 };
+	static const uint8_t takeover[] = { SCT_F_VOCODER_IO_SET, 0x0C, SCT_F_CHAN_D, 0xFF, 0x00, 0x3F, 0x3D, 0x61, 0x00, 0x0C, 0x3F, 0xF0, 0x06, 0x00, 0x02 };
 	static const uint8_t rx_mode[] = { SCT_F_WORK_MODE, 1, 0, 0 };
 	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
 	static const uint8_t sil[9] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
@@ -5458,6 +5484,25 @@ static void test_play_ring(void)
 	for (uint32_t ms = 7300; ms < 7700; ms++)
 		sct_dmr_poll(ms);
 	CHECK(!sct_dmr_playing());
+
+	// The chip restarts in a play: the decoder set up again, then the opening pair from a known start
+	CHECK(m->play_begin());
+	for (uint8_t i = 0; i < 12; i++) {
+		memset(f, 0x40 + i, sizeof(f));
+		m->play_frame(f);
+	}
+	sct_dmr_poll(7300);
+	nsent = 0;
+	sct_dmr_restarted(true, 7310);
+	CHECK(nsent > 0 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, begin, sizeof(begin)));
+	nsent = 0;
+	for (uint8_t i = 0; i < 12; i++)
+		m->play_frame(f);
+	sct_dmr_poll(7320);
+	CHECK(nsent >= 2 && sent[0].len >= sizeof(start) + 6 && memcmp(&sent[0].pkt[6], start, sizeof(start)) == 0);
+	sct_dmr_init(&port);
+	CHECK(sct_dmr_raw_rx(true, 2));
+	nsent = 0;
 
 	// Bursts of five each 100 ms (YSF), the chip's report each 80 ms: after the opening pair, each block goes
 	// PLAY_SYNC_MS after a report, never short, the frames in order
