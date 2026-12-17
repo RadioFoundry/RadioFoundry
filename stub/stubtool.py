@@ -1123,6 +1123,23 @@ class Radio:
         raise DumpError("the radio did not start its serial boot ROM within %d s: radio off and cable in before the "
                         "script starts, then switch it on" % wait)
 
+    def flush_input(self):
+        """Drop what arrived. On a port whose device is gone pyserial raises termios.error here, which is no OSError:
+        raised as one, so a pulled cable is a link fault like any other (is_transport)"""
+        try:
+            self.port.reset_input_buffer()
+        except Exception as e:
+            if type(e).__module__ != "termios":
+                raise
+            raise OSError(*e.args) from e
+
+    def attach_for(self, board):
+        """--attach: the stub that runs, taken only when it serves `board` (None: whichever it serves), then configured"""
+        self.attach()                       # whether the flash is complete is read from the radio (write_image)
+        if board is not None:
+            self.check_left_board(board)
+        self.configure(board)
+
     def attach(self):
         """Talk to a stub that is already running (a previous run left the radio on): no ROM load, no power cycle."""
         info = self.find_rate()
@@ -1183,7 +1200,7 @@ class Radio:
             payload = (load + i * BLOCK).to_bytes(4, "big") + b"\x00\x00\x00\x40" + stub[i * BLOCK:(i + 1) * BLOCK]
             got = b""
             for attempt in range(3):             # a block is a write to a fixed address: sending it again is safe
-                self.port.reset_input_buffer()
+                self.flush_input()
                 frame = rom_cmd(0x18, payload)
                 self.send(frame)
                 ok, got = self.rom_ack(frame, 1.0)
@@ -1195,7 +1212,7 @@ class Radio:
                          % (i, "received %s" % got.hex(" ") if got else "nothing received"))
             else:
                 raise self.rom_error("stub block %d was not acknowledged" % i, got)
-        self.port.reset_input_buffer()
+        self.flush_input()
         go = rom_cmd(0x1B, load.to_bytes(4, "big"))
         self.port.write(go)
         ok, got = self.rom_ack(go, 1.0)
@@ -1216,7 +1233,7 @@ class Radio:
     def exchange(self, op, payload=b"", timeout=1.0):
         """One frame out, one reply in: (status, body), or (None, why) when the link damaged or lost it."""
         frame = bytes([0x02, op, len(payload) >> 8, len(payload) & 0xFF, sum8(payload), 0x03]) + payload
-        self.port.reset_input_buffer()
+        self.flush_input()
         self.send(frame)
         hdr = self.read_exact(6, timeout + len(frame) * 10 / self.rate())
         if len(hdr) != 6 or hdr[0] != 0x02 or hdr[5] != 0x03:
@@ -1300,7 +1317,7 @@ class Radio:
         self.set_timeout(0.02)
         self.port.baudrate = self.home_baud
         time.sleep(self.link_window + 0.5)
-        self.port.reset_input_buffer()
+        self.flush_input()
         self.link_score = 0
         forget_baud(self.baud_key(), bad)
         for _ in range(3):
@@ -1405,7 +1422,7 @@ class Radio:
         for attempt in range(retries + 1):
             seq = self.dl_seq = (self.dl_seq + 1) & 0xFF
             body = bytes([cmd, seq]) + len(payload).to_bytes(2, "little") + bytes(payload)
-            self.port.reset_input_buffer()
+            self.flush_input()
             self.send(b"\xA5\x5A" + body + crc16_ccitt(body).to_bytes(2, "little"))
             buf = b""
             end = time.monotonic() + timeout
@@ -1649,7 +1666,7 @@ class Radio:
         """A request the radio will not answer because it is about to reset or jump away. Waits until the bytes have
         left: the caller often exits next, and closing the port drops what the USB-serial adapter still holds (a GD-88
         never got `--boot reset`)."""
-        self.port.reset_input_buffer()
+        self.flush_input()
         frame = bytes([0x02, op, len(payload) >> 8, len(payload) & 0xFF, sum8(payload), 0x03]) + payload
         self.send(frame)
         self.port.flush()                       # nothing comes back to wait on: without this the program could exit and
@@ -2047,7 +2064,7 @@ class Radio:
             self.port.flush()
             self.port.baudrate = actual
             time.sleep(0.05)
-            self.port.reset_input_buffer()
+            self.flush_input()
             ref = None
             if self.sector_op:
                 self.prove_link(tries)
@@ -2077,7 +2094,7 @@ class Radio:
             except (ValueError, OSError):
                 pass
             time.sleep(max(0.0, window + 0.3 - (time.monotonic() - t0)))      # the stub reverts when its window ends
-            self.port.reset_input_buffer()
+            self.flush_input()
             try:
                 self.hello()
             except DumpError:
@@ -2329,7 +2346,7 @@ class Radio:
                     raise LineNoise("the line never goes quiet: %d bytes in %.0f s that nothing asked for. The programming "
                                     "cable or its adapter is at fault: unplug it from the computer, plug it back in, push "
                                     "the plug fully into the radio, or use another cable" % (got, last - start))
-        self.port.reset_input_buffer()
+        self.flush_input()
 
     def sectors(self, mem, addr, count, compress=True):
         """Generator of (crc32, method, data) for `count` sectors from addr. The stub reads each sector, CRCs it and
@@ -2340,7 +2357,7 @@ class Radio:
         flags = self.mem_flags(mem)
         payload = (base.to_bytes(4, "big") + bytes([flags, cs or 0]) + addr.to_bytes(4, "big")
                    + bytes([count, 1 if compress else 0]))
-        self.port.reset_input_buffer()
+        self.flush_input()
         self.port.write(bytes([0x02, 0x09, 0, len(payload), sum8(payload), 0x03]) + payload)
         for i in range(count):
             status, r = self.read_frame(3.0 if i == 0 else 1.5)
@@ -4196,8 +4213,8 @@ def self_test():
                 def read(self, n):
                     raise OSError("device disconnected")
 
-                def reset_input_buffer(self):
-                    pass
+                def reset_input_buffer(self):       # what pyserial's flush raises on a device that is gone
+                    raise type("error", (Exception,), {"__module__": "termios"})(6, "Device not configured")
 
                 def close(self):
                     pass
@@ -4209,6 +4226,8 @@ def self_test():
                 check(opened and r5.port is radio, "a port gone and back: reconnect opened the port again (%d)" % len(opened))
             except DumpError as e:
                 check(False, "a port gone and back: reconnect did not open the port again (%s)" % e)
+            except Exception as e:
+                check(False, "a port gone and back: reconnect let %r out" % e)
             # The link check reads the bootloader area below APP_START, never the start sector a stopped install left
             # blank (a blank sector compresses to nothing and checks no long frame)
             seen, real_sectors = [], r3.sectors
@@ -4477,6 +4496,22 @@ def self_test():
     rr.read_state()
     leave_untouched(rr, PLAIN, log=said.append)
     check(reset and "restarted" in said[0], "a failed link check, nothing erased: the radio restarted (%s)" % said)
+    # --attach to a loader configured for another radio: refused before CONFIG (main attaches through attach_for)
+    other = next(k for k, b in C7_BOARDS.items() if b["id"] != C7_BOARDS[PLAIN]["id"])
+    fake, rr = plain_radio()
+    rr = Radio(fake, log=quiet)
+    try:
+        rr.attach_for(other)
+        check(False, "--attach, a loader serving another radio: refused")
+    except Refusal as e:
+        check("serves the" in str(e) and rr.configured is None and fake.univ["board"] == C7_BOARDS[PLAIN]["id"],
+              "--attach, a loader serving another radio: refused, its configuration kept (%s)" % e)
+    for same in (PLAIN, None):
+        rr = Radio(fake, log=quiet)
+        rr.attach_for(same)
+        check(rr.configured["id"] == C7_BOARDS[PLAIN]["id"], "--attach, --board %s: attached and configured" % same)
+    import inspect
+    check("radio.attach()" not in inspect.getsource(main).replace("# ", ""), "main attaches through attach_for only")
     # A rerun with no --board and RadioFoundry silent: the HR_C7000 loader left running answers the shared HELLO probe
     # as itself, so pick_route attaches and this side serves it; its own reply names the radio (take_left_running)
     fake, rr = plain_radio()
@@ -5025,16 +5060,15 @@ def main(argv=None, raise_errors=False):
                 raise DumpError("--via-bridge goes through RadioFoundry on the other SoC: no --rfoundry-enter")
             bridge_on = True                    # with --attach: the bridge from an earlier run, still up
             if a.attach:
-                radio.attach()
+                radio.attach_for(a.board)
             else:
                 radio.bridge_start(min(a.wait, 70), stub, LOAD_ADDR if a.load_base is None else a.load_base, a.board)
-            radio.configure(a.board)
+                radio.configure(a.board)
         elif bridged:
             # the main SoC's stub: still up (--attach), else from RadioFoundry there; then PASS to the second
             main = C7_BOARDS[a.board]["part_of"]
             if a.attach:
-                radio.attach()
-                radio.configure(main)
+                radio.attach_for(main)
             else:
                 radio.rfoundry_enter(open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else None, board=main, force=a.force)
             pass_on = True
@@ -5044,8 +5078,7 @@ def main(argv=None, raise_errors=False):
             radio.rfoundry_enter(open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else ("legacy" if a.legacy_stub else None),
                                  board=a.board, force=a.force, version=a.dl_version)
         elif a.attach:
-            radio.attach()                      # whether the flash is complete is read from the radio (write_image)
-            radio.configure(a.board)
+            radio.attach_for(a.board)
         else:
             load = LOAD_ADDR if a.load_base is None else a.load_base
             if stub is None and a.legacy_stub:

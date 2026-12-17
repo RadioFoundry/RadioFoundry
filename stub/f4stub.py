@@ -544,7 +544,7 @@ class CodecGuardError(F4Refusal):
 
 class UncommittedError(F4Error, stubtool.UncommittedError):
     """write_image stopped after it erased the commit sector (a lost link, a failed step, a verify): the application is not
-    committed, so the radio starts in its bootloader (DFU) until an install finishes. The message says how to finish."""
+    committed, so the radio has nothing to start until an install finishes. The message says how to finish."""
 
 
 def finish_note():
@@ -645,7 +645,7 @@ class PortFollower:
                     self.said = alt.device
                     self.log("%s did not answer; trying %s (same USB device)" % (self.path, alt.device))
                 path = alt.device
-        return low_latency(self.serial.serial_for_url(path, self.baud, timeout=0.1))
+        return low_latency(self.serial.serial_for_url(path, self.baud, timeout=0.1, write_timeout=stubtool.WRITE_LIMIT))
 
 
 def low_latency(port):
@@ -876,7 +876,7 @@ class F4Radio(stubtool.Radio):
         """Generator of the `count` 4 KB blocks from a, streamed (READ), each checked against the stub's CRC-32
         (FrameError when one doesn't match or a frame is damaged: the rest of the stream must then be drained).
         wire: (block, the bytes its frame took on the cable) instead."""
-        self.port.reset_input_buffer()
+        self.flush_input()
         payload = a.to_bytes(4, "big") + bytes([count, 1 if lz4 else 0]) + self.mem_byte(mem)
         self.port.write(bytes([0x02, OP_READ, 0, len(payload), stubtool.sum8(payload), 0x03]) + payload)
         for i in range(count):
@@ -916,7 +916,7 @@ class F4Radio(stubtool.Radio):
         self.log("RadioFoundry doesn't answer, but the loader an earlier run left running does: carrying on with it")
 
     # leave_loader (stubtool.Radio): never on a radio whose commit word reads erased (an install stopped part way):
-    # the bootloader would stay in DFU, the radio dark
+    # the bootloader would start nothing, the radio dark
     UNCOMMITTED = "the commit word reads erased"
 
     def app_committed(self):
@@ -979,8 +979,7 @@ class F4Radio(stubtool.Radio):
                 self.request(OP_PROGRAM, (addr + off).to_bytes(4, "big") + piece, retries=0, timeout=2.0)
 
     def reset_chip(self):
-        """System reset: the bootloader runs, then the application (or stays in its update mode if the application's
-        first word is blank)."""
+        """System reset: the bootloader runs, then the application, unless the application's first word is blank."""
         self.request(OP_RESET, self.t.magic.to_bytes(4, "big"), retries=0)
 
     # ---- whole-image work
@@ -1171,7 +1170,7 @@ class F4Radio(stubtool.Radio):
 
     def write_image(self, board_id, segments, backup_dir=None, progress=None, kept_files=()):
         """Install a build. Order (the stub's interlock enforces it): erase the commit sector (the one holding the
-        application base) first, so the bootloader stays in its update mode from here until the end; erase and program
+        application base) first, so the bootloader doesn't start the application from here until the end; erase and program
         every other changed sector; program the commit sector except its first program unit; verify everything by CRC;
         program the first unit, which holds the first word (the commit); verify it. Returns (written, unchanged)."""
         check_kept_files(kept_files)
@@ -1257,7 +1256,7 @@ class F4Radio(stubtool.Radio):
             if saved:
                 self.clear_marker(board_id, backup_dir)
         except (stubtool.DumpError, OSError) as e:
-            # From the first erase on, any failure leaves the radio in DFU. Said plainly: a bare "cable pulled" or
+            # From the first erase on, any failure leaves the radio with no application. Said plainly: a bare "cable pulled" or
             # "no answer" read as harmless, and a script that went on (reset, cleanup) left the owner to find it
             cause = failure_cause(e, self.port)
             raise UncommittedError(commit_note(cause) if committing else
@@ -1274,7 +1273,7 @@ class F4Radio(stubtool.Radio):
         check it answers again (else the error stands)"""
         self.log("%s: %s; once more" % (what, e))
         time.sleep(0.3)
-        self.port.reset_input_buffer()
+        self.flush_input()
         self.request(OP_HELLO, retries=2, timeout=0.5)
 
     def sector_again(self, what, job, again=None):
@@ -1617,8 +1616,12 @@ def run(a, port, reopen, log=print):
             board = radio.board            # the radio a stub left running was configured for (check_left_board)
     else:
         radio.attach()                     # whether the flash is complete is read from the radio (write_image)
-        if board is None and radio.board is not None:
-            board = radio.board            # a stub configured by an earlier run
+        if board is None and a.write_app:
+            # run again as it was: the image names the radio, and the loader left running must serve it
+            board = stubtool.image_board(open(a.write_app, "rb").read(), BOARDS)
+        if board is not None:
+            radio.check_left_board(board)
+        board = board or radio.board       # no name: the radio a stub was configured for by an earlier run
     radio.check_board(board)
     radio.configure(board)
     if a.write_app:
@@ -1734,7 +1737,7 @@ def run(a, port, reopen, log=print):
             radio.restart_firmware()
         elif not stubtool.restart_after_install(radio, log=log):
             return 0                       # installed and verified; the radio is restarted by hand
-        log("reset sent: the bootloader starts the application (or stays in its update mode if none is committed)")
+        log("reset sent: the bootloader starts the application, if one is committed")
     else:
         log(stubtool.restart_hint(board))
     return 0
@@ -2160,6 +2163,42 @@ def self_test():
           "a drop mid-install: carried on in the same run and committed (%s)" % logs)
     check(fake.probes == clean, "a drop mid-install: no second link check once flash was touched (%d)" % fake.probes)
 
+    # The port's device gone mid-install: pyserial's flush then raises termios.error, which is no OSError. The port is
+    # opened again all the same and the install carries on
+    gone_error = type("error", (Exception,), {"__module__": "termios"})
+
+    class Unplugged(FakeF4):
+        gone = False
+
+        def reset_input_buffer(self):
+            if self.gone:
+                raise gone_error(6, "Device not configured")
+            super().reset_input_buffer()
+
+        def write(self, b):
+            if self.gone:
+                raise OSError("device disconnected")
+            try:
+                return super().write(b)
+            except OSError:
+                self.gone = True
+                raise
+
+    fake = Unplugged(stock(7), fail_after=10)
+    fake.fail_once = True
+
+    def plugged_in():
+        fake.gone = False
+        return fake
+    r = F4Radio(fake, log=quiet, reopen=plugged_in)
+    r.hello()
+    r.configure("dm1701")
+    try:
+        stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+        check(fake.w(APP_BASE) != 0xFFFFFFFF, "the port's device gone and back mid-install: carried on and committed")
+    except Exception as e:
+        check(False, "the port's device gone and back mid-install: %r" % e)
+
     # A link that stays down: after the tries, the error says the radio has no firmware and to keep it on; the next
     # command (a new session) finishes it against the stub that still runs
     fake = FakeF4(stock(7), fail_after=10)
@@ -2471,6 +2510,23 @@ def self_test():
               "run: a verified install whose restart read fails is done, the restart by hand (%s)" % lines[-2:])
     finally:
         F4Radio.restart_firmware = real_restart
+    # A loader left running for another radio, as pick_route hands it over (--attach): refused before CONFIG or an erase,
+    # whether --board or the image names the radio
+    named = os.path.join(tmp, "run_named.bin")
+    open(named, "wb").write(app(200000, 9)[:-64] + b"\0RadioFoundry\0DM-1701\0".ljust(64, b"\0"))
+    for what, kw in (("--board", {}), ("the image", {"board": None, "write_app": named})):
+        fake = FakeF4(stock(24))
+        fake.record = config_record("md380")
+        try:
+            run(run_args(**kw), fake, None, log=quiet)
+            check(False, "run: a loader serving another radio than %s names: refused" % what)
+        except F4Refusal as e:
+            check("serves the" in str(e) and fake.configs == 0 and fake.erased == [] and fake.resets == 0
+                  and fake.record == config_record("md380"), "run: a loader serving another radio than %s names: refused, "
+                  "nothing sent (%s)" % (what, e))
+    fake = FakeF4(stock(24))            # an unconfigured loader names no radio: the image does
+    check(run(run_args(board=None, write_app=named), fake, None, log=quiet) == 0 and fake.record == config_record("dm1701"),
+          "run: an unconfigured loader and no --board: the image names the radio")
     # A refusal (the codec guard) on a radio whose install stopped part way: never restarted, and the error says the
     # radio has no complete firmware, to keep it on and how to finish, as the web page does
     fake, lines = FakeF4(stock(25)), []
@@ -2955,7 +3011,7 @@ def self_test():
         opened = []
 
         @staticmethod
-        def serial_for_url(path, baud, timeout):
+        def serial_for_url(path, baud, timeout, write_timeout):
             FakeSerial.opened.append(path)
 
     clock = Clock()
