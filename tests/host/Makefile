@@ -1453,8 +1453,8 @@ run-f4stub: f4stubTest f4stubSim
 .PHONY: run-f4stub
 
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
-GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/common/stubnand_rec.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
-GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
+GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
+GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
 	$(ROOT)/stub/stm32f4/f4stub_header.h
 TESTS   += gd32stubTest
 gd32stubTest: gd32stubTest.c $(GD32STUB_SRC) $(GD32STUB_H)
@@ -1466,14 +1466,24 @@ gd32stubSim: gd32stubSim.c $(GD32STUB_SRC) $(GD32STUB_H)
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
 
 run: run-gd32stub
+# The stubs' shared SPI NAND reader against a simulated chip: 2 and 4 KB pages, single and dual SPI, GigaDevice's
+# cache read, the ID
+TESTS   += stubnandTest
+stubnandTest: stubnandTest.c stubnand_sim.c stubnand_sim.h $(ROOT)/stub/common/stubnand.c $(ROOT)/stub/common/stubnand.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -o $@ stubnandTest.c stubnand_sim.c $(ROOT)/stub/common/stubnand.c
+
+run: run-stubnand
+run-stubnand: stubnandTest
+	./stubnandTest
+.PHONY: run-stubnand
 run-gd32stub: gd32stubTest gd32stubSim
 	./gd32stubTest
 	python3 f4stub_wire_check.py --gd32 ./gd32stubSim
 .PHONY: run-gd32stub
 
 # The AT32F43x stub's portable parts with the same engine (stub/at32f43x/at32stub_board.c, docs/spec/stub-at32f43x.md)
-AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/common/stubnand_rec.c $(ROOT)/stub/at32f43x/at32stub_board.c
-AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
+AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/at32f43x/at32stub_board.c
+AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
 	$(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h
 TESTS   += at32stubTest
 at32stubTest: at32stubTest.c $(AT32STUB_SRC) $(AT32STUB_H)

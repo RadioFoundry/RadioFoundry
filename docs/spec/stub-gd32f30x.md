@@ -134,8 +134,8 @@ The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI
 | 14 | 2 | layout 2: the NAND's size in MB, main areas, 1 to 2048 |
 
 With layout 2 the stub bit-bangs the NAND (`stub/common/stubnand.c`, shared with the AT32F43x stub; the pins in
-`stub/gd32f30x/stubnand_port.h`) and serves its main areas as the external memory (the
-memory byte 1 of SUMS and READ; HELLO reports its size): page reads to the chip's cache, then the cache read, in dual
+`stub/gd32f30x/gd32stub_nand.c`) and serves its main areas as the external memory (the
+memory byte 1 of SUMS and READ; HELLO reports its size and its ID, maker and device, which the host sizes the chip by): page reads to the chip's cache, then the cache read, in dual
 SPI with IO0 turned input when the flag says so. A page whose ECC fails is passed on as read. The external memory is
 read only here: XERASE and XPROGRAM answer BADOP. HELLO reports the maker and the first device ID byte as the external
 memory's ID. A NAND that doesn't answer its ID leaves the external memory absent and the rest of the record applied. The pins and size come from the board's `[flash.stub] spi_nand` and its `pins.h`

@@ -31,15 +31,14 @@ CFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os $(NO_CRC_OPT) -flto -std=
 LDFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -flto -nostdlib -nostartfiles -Wl,--gc-sections -T gd32stub.ld \
 	-Wl,-Map=$(BUILD)/gd32stub.map -Wl,--print-memory-usage -Wl,--no-warn-rwx-segments
 
-SRC := gd32stub_main.c stubeng.c gd32stub_board.c gd32stub_usb.c gd32stub_flash.c stubnand.c stubnand_rec.c
+SRC := gd32stub_main.c stubeng.c gd32stub_board.c gd32stub_usb.c gd32stub_flash.c stubnand.c gd32stub_nand.c
 OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SRC))
 vpath stubeng.c ../common
 vpath stubnand.c ../common
-vpath stubnand_rec.c ../common
 
 all: $(BUILD)/gd32stub.bin
 
-$(BUILD)/%.o: %.c ../common/stubeng.h ../common/stubnand.h stubnand_port.h gd32stub.h gd32stub_header.h gd32stub_usb.h gd32stub_flash.h Makefile
+$(BUILD)/%.o: %.c ../common/stubeng.h ../common/stubnand.h gd32stub.h gd32stub_header.h gd32stub_usb.h gd32stub_flash.h Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

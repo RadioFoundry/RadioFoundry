@@ -51,8 +51,11 @@ typedef struct {
 	uint8_t board;
 	uint32_t app_base;
 	bool nand;			// layout 2
-	stubnand_rec_t nand_rec;
+	stubnand_cfg_t nand_cfg;
 } gd32_board_t;
+
+// The SPI NAND's pins (gd32stub_nand.c, target only): set them up, then the shared reader reads the ID into id
+bool gd32nand_init(const gd32_board_t *b, uint8_t id[3]);
 
 // Check a board record and decode it. The application base is only decoded here; the engine checks it against the
 // flash map

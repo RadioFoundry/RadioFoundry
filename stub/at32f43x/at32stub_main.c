@@ -177,8 +177,8 @@ static bool port_configure(void *ctx, const uint8_t *rec, uint32_t n, stubeng_co
 		return false;
 	}
 	out->app_base = b.app_base;
-	if (b.nand && stubnand_init(&b.nand_rec, out->xid)) {
-		out->xsize = (uint32_t)b.nand_rec.mb << 20;
+	if (b.nand && at32nand_init(&b, out->xid)) {
+		out->xsize = (uint32_t)b.nand_cfg.mb << 20;
 		port.xread = port_xread;
 	}
 	return true;

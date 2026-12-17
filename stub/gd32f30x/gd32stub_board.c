@@ -43,5 +43,5 @@ bool gd32_board_parse(const uint8_t *rec, uint32_t n, gd32_board_t *b)
 	b->board = rec[GD32_REC_BOARD];
 	b->app_base = get32(rec + GD32_REC_APP_BASE);
 	b->nand = nand;
-	return !nand || stubnand_rec_parse(rec + GD32_REC_NAND, GD32_PORTS, &b->nand_rec);
+	return !nand || stubnand_parse(rec + GD32_REC_NAND, GD32_PORTS - 1u, &b->nand_cfg);
 }
