@@ -383,7 +383,8 @@ The configured system identity still has to match; receive-only operation never 
 
 After losing a control channel, the radio can resume listening before it has confirmed the network's full identity.
 Registration and transmit requests wait for a valid Network Status Broadcast on the recovered channel, including
-when WACN or system ID is set to Any. This can briefly delay transmitting after reception returns.
+when WACN or system ID is set to Any. A different network requires a new registration even if the
+site numbers match. This can briefly delay transmitting after reception returns.
 
 | Home says | What the radio is doing |
 |---|---|

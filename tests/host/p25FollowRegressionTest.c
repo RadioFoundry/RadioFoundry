@@ -49,7 +49,7 @@ static void feed(fixture_t *x, const p25_tsbk_t *message)
 {
 	uint8_t b[P25_TSBK_BYTES];
 	p25_tsbk_make(message, b);
-	p25_follow_tsbk(&x->f, b, 0x293, ++x->now);
+	p25_follow_tsbk(&x->f, b, 0, ++x->now);
 }
 
 static void network(fixture_t *x, uint32_t wacn, uint16_t sysid)
@@ -85,10 +85,11 @@ static void begin(fixture_t *x, bool programmed, int32_t offset, uint32_t explic
 {
 	memset(x, 0, sizeof *x);
 	x->now = 1;
+	// The zero-initialized filter selects the valid NAC 000 throughout these tests.
 	x->cc = (p25_follow_cc_t){ .hz = 433000000, .tx_hz = explicit_tx, .chan = 0x1000 };
 	x->plan[1] = (p25_follow_iden_t){ .base_hz = 433000000, .spacing_hz = 12500, .tx_off_hz = offset };
 	x->cfg = (p25_follow_cfg_t){ .wacn = wildcard & WILDCARD_WACN ? P25_FOLLOW_WACN_ANY : 0xABCDE,
-		.sysid = wildcard & WILDCARD_SYSID ? P25_FOLLOW_SYSID_ANY : 0x123, .nac = 0x293,
+		.sysid = wildcard & WILDCARD_SYSID ? P25_FOLLOW_SYSID_ANY : 0x123,
 		.unit_id = 0x123456, .talk_group = 0x2345, .flags = P25_FOLLOW_TX | P25_FOLLOW_NO_REG,
 		.ncc = 1, .cc = &x->cc, .iden = x->plan, .iden_set = programmed ? 2 : 0 };
 	p25_follow_begin(&x->f, &x->cfg, &hooks, x, x->now);
@@ -336,9 +337,9 @@ static void testUnverifiedNetwork(void)
 	p25_tsbk_t net = { .kind = P25_TSBK_NET, .u.net = { .wacn = 0xABCDE, .sysid = 0x123, .ch = 0x1000 } };
 	p25_tsbk_make(&net, block);
 	block[11] ^= 1;
-	p25_unit_begin(air, 180, 0x293, P25_DUID_TSDU, 0);
+	p25_unit_begin(air, 180, 0, P25_DUID_TSDU, 0);
 	p25_block_put(air, 0, block);
-	p25_rx_unit_t unit = { .duid = P25_DUID_TSDU, .nac = 0x293, .nsyms = 180, .air = air };
+	p25_rx_unit_t unit = { .duid = P25_DUID_TSDU, .nac = 0, .nsyms = 180, .air = air };
 	p25_follow_unit(&x.f, &unit, ++x.now);
 	p25_follow_unit(&x.f, &unit, ++x.now);
 	CHECK(x.f.view.unverified && !x.f.view.sys_ok && x.f.view.crc_taken == 1,
@@ -376,11 +377,12 @@ static void testRegisteredNetworkChange(void)
 		p25_follow_tick(&x.f, x.now);
 		site(&x, 0x123);
 		request(&x);
-		CHECK(x.f.view.reg == P25_REG_READY && x.sends == 1 && !x.f.view.sys_ok,
+		CHECK(x.f.view.reg == P25_REG_READY && x.sends == 1 && !x.f.view.sys_ok && !x.f.have_net,
 		      "retained registration cannot bypass a fresh network check");
 		uint32_t wacn = changed == 1 ? 0xBCDEF : 0xABCDE;
 		uint16_t sysid = changed == 2 ? 0x456 : 0x123;
 		network(&x, wacn, sysid);
+		CHECK(x.f.have_net, "current network identity available for Phase 2");
 		site(&x, sysid);
 		x.now += 100;
 		p25_follow_tick(&x.f, x.now);
@@ -402,7 +404,7 @@ static void testBlockedNetworkChange(void)
 			site(&x, P25_SYSID_NO_TX);
 		else
 			network(&x, P25_WACN_NO_TX, 0x123);
-		CHECK(x.f.acc.blocked && x.f.view.reg == P25_REG_BLOCKED && !x.f.view.sys_ok,
+		CHECK(x.f.acc.blocked && x.f.view.reg == P25_REG_BLOCKED && !x.f.view.sys_ok && x.f.have_net == !rfss,
 		      "a blocked NET or conflicting RFSS latches the blocked state before hunting");
 		network(&x, 0xBCDEF, 0x456);
 		site(&x, 0x456);
@@ -429,8 +431,78 @@ static void testEncryptedLinkControl(void)
 	      "protected LC skips encrypted late entry before algorithm sync");
 }
 
+// Registration can finish before any site advertisement. The next site's first announcement
+// must not be allowed to attach the old registration to a different system.
+static void testSiteTimeoutThenSystemChange(void)
+{
+	fixture_t x;
+
+	begin(&x, true, 5000000, 438000000, WILDCARD_BOTH);
+	x.cfg.flags &= (uint8_t)~P25_FOLLOW_NO_REG;
+	p25_follow_begin(&x.f, &x.cfg, &hooks, &x, ++x.now);
+	network(&x, 0xABCDE, 0x123);
+	for (unsigned i = 0; i < 5; i++) {
+		x.now += 500;
+		network(&x, 0xABCDE, 0x123);
+		p25_follow_tick(&x.f, x.now);
+	}
+	CHECK(x.f.acc.reg_site == 0xFF && x.sends == 1 && x.last_request.opcode == P25_ISP_U_REG_REQ,
+	      "registered before hearing a site");
+	p25_tsbk_t reply = { .kind = P25_TSBK_REG_RSP,
+		.u.reg = { .rv = P25_RV_ACCEPT, .sysid = 0x123, .id = x.cfg.unit_id, .addr = x.cfg.unit_id } };
+	feed(&x, &reply);
+	x.now += 300;
+	p25_follow_tick(&x.f, x.now);
+	CHECK(x.sends == 2 && x.last_request.opcode == P25_ISP_GRP_AFF_REQ, "requested affiliation");
+	p25_tsbk_t aff = { .kind = P25_TSBK_AFF_RSP,
+		.u.aff = { .gav = P25_RV_ACCEPT, .tg = x.cfg.talk_group, .dst = x.cfg.unit_id } };
+	feed(&x, &aff);
+	CHECK(x.f.view.reg == P25_REG_READY, "ready on the first system");
+	x.now += P25_FOLLOW_CC_LOST_MS + 1;
+	p25_follow_tick(&x.f, x.now);
+	CHECK(x.f.view.state == P25_FOLLOW_HUNT, "hunting after control loss");
+	site(&x, 0x456);
+	network(&x, 0xBCDEF, 0x456);
+	CHECK(x.f.view.reg != P25_REG_READY, "a different system needs a new registration");
+	request(&x);
+	CHECK(x.last_request.opcode != P25_ISP_GRP_V_REQ, "no voice request before registration on the new system");
+}
+
+static void testExtendedNetRecovery(void)
+{
+	fixture_t x;
+	uint8_t air[P25_UNIT_BYTES_MAX], block[P25_TSBK_BYTES], data[P25_TSBK_BYTES];
+	p25_tsbk_t net = { .kind = P25_TSBK_NET, .u.net = { .wacn = 0xABCDE, .sysid = 0x123, .ch = 0x1000 } };
+	p25_rx_unit_t u = { .duid = P25_DUID_TSDU, .nac = 0, .nsyms = p25_blocks_syms(1), .air = air };
+
+	begin(&x, true, 5000000, 438000000, WILDCARD_BOTH);
+	x.cfg.flags |= P25_FOLLOW_BAD_CRC;
+	p25_tsbk_make(&net, block);
+	block[11] ^= 1;
+	p25_unit_begin(air, u.nsyms, u.nac, u.duid, P25_SS_IDLE);
+	p25_block_put(air, 0, block);
+	p25_follow_unit(&x.f, &u, ++x.now);
+	p25_follow_unit(&x.f, &u, ++x.now);
+	CHECK(x.f.view.unverified && !x.f.view.sys_ok && !x.f.have_net && x.f.view.crc_taken == 1,
+	      "the repeated bad block left the system unverified");
+	p25_mbt_net_make(&net, block, data);
+	u.duid = P25_DUID_PDU;
+	u.nsyms = p25_blocks_syms(2);
+	p25_unit_begin(air, u.nsyms, u.nac, u.duid, P25_SS_IDLE);
+	p25_block_put(air, 0, block);
+	p25_block_put(air, 1, data);
+	CHECK(p25_mbt_status(&u, block), "valid extended network broadcast");
+	p25_follow_unit(&x.f, &u, ++x.now);
+	CHECK(!x.f.view.unverified && x.f.view.sys_ok, "a valid extended NET restores confirmation");
+	site(&x, 0x123);
+	request(&x);
+	CHECK(x.sends == 1, "a request succeeds after the valid extended NET");
+}
+
 int main(void)
 {
+	testSiteTimeoutThenSystemChange();
+	testExtendedNetRecovery();
 	testUnavailableOffsets();
 	testSiteIdentity();
 	testRfssBeforeNetwork();

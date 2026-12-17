@@ -224,10 +224,10 @@ typedef struct {
 	uint8_t good;		// the last control channel that answered, 0xFF none
 	uint8_t tried;		// candidates tried in this pass
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
+	bool identity_conflict;	// conflicting NET/RFSS proof: a fresh matching NET is required before reacquisition
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
-	bool have_id;		// the candidate's system identity matched
-	bool identity_conflict;	// conflicting NET/RFSS proof: a fresh matching NET is required before reacquisition
+	bool have_net;		// verified network on this control channel, even if transmit is blocked
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
 	rx_seen_t seen;		// P25_FOLLOW_BAD_CRC: blocks that failed their CRC lately

@@ -176,7 +176,7 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
 
-	f->have_id = false;
+	f->have_net = false;
 	f->view.sys_ok = false;
 	f->t_state = now;
 	while (f->tried < n) {
@@ -445,9 +445,8 @@ static void acc_site(p25_follow_t *f)
 	a->site_heard = true;
 	if (f->acc.blocked || r == P25_REG_OFF || r == P25_REG_IDLE || r == P25_REG_NO_TX)
 		return;
-	if (a->reg_site == 0xFF) {
-		// Registration began before the site was heard: it is this one
-		a->reg_sysid = f->view.sysid;
+	if (a->reg_site == 0xFF && a->reg_sysid == f->view.sysid) {
+		// A late site announcement completes registration only on the original system.
 		a->reg_rfss = f->view.rfss;
 		a->reg_site = f->view.site;
 		return;
@@ -690,7 +689,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	}
 	if (known && m.kind == P25_TSBK_RFSS &&
 	    ((!any_sysid(c) && m.u.site.sysid != c->sysid) ||
-	     (st == P25_FOLLOW_CONTROL && f->view.wacn != UINT32_MAX && m.u.site.sysid != f->view.sysid))) {
+	     (st == P25_FOLLOW_CONTROL && f->have_net && m.u.site.sysid != f->view.sysid))) {
 		// A conflicting site advertisement invalidates prior proof, including wildcard selections. A grant
 		// cannot immediately reacquire this channel: wait for a fresh matching network identity first. In HUNT
 		// the view still holds the last system's identity, so only the configured one is compared there.
@@ -711,7 +710,8 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		bool need = !any_wacn(c) || !any_sysid(c) || f->identity_conflict;
 
 		// A system identity: it decides the candidate
-		if (known && (m.kind == P25_TSBK_NET || (m.kind == P25_TSBK_RFSS && any_wacn(c)))) {
+		if (known && (m.kind == P25_TSBK_NET ||
+			      (m.kind == P25_TSBK_RFSS && any_wacn(c) && !f->identity_conflict))) {
 			uint16_t sysid = m.kind == P25_TSBK_NET ? m.u.net.sysid : m.u.site.sysid;
 			bool ok = (any_sysid(c) || sysid == c->sysid) && (m.kind != P25_TSBK_NET || any_wacn(c) || m.u.net.wacn == c->wacn);
 
@@ -721,14 +721,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 					hunt_next(f, now);
 				return;
 			}
-			if (m.kind == P25_TSBK_NET) {
-				f->identity_conflict = false;
-				f->have_id = true;
-			} else if (!f->identity_conflict) {
-				f->have_id = true;
-			}
+			need = false;
 		}
-		if (need && !f->have_id) {
+		if (need) {
 			if (f->phase == PH_DWELL) {
 				f->phase = PH_IDENT;
 				f->t_state = now;
@@ -755,26 +750,31 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 			hunt_start(f, now);
 			return;
 		}
+		bool changed = (f->view.wacn <= 0xFFFFFu && f->view.wacn != m.u.net.wacn) ||
+			       (f->view.sysid <= 0xFFFu && f->view.sysid != m.u.net.sysid);
 		if (p25_wacn_no_tx(m.u.net.wacn) || p25_sysid_no_tx(m.u.net.sysid))
 			sys_block(f);
-		if ((f->view.wacn <= 0xFFFFFu && f->view.wacn != m.u.net.wacn) ||
-		    (f->view.sysid <= 0xFFFu && f->view.sysid != m.u.net.sysid)) {
+		f->view.wacn = m.u.net.wacn;
+		f->view.sysid = m.u.net.sysid;
+		if (changed) {
 			// A different network cannot reuse this registration, even if its site numbers match.
 			acc_lost(f);
 			if (!f->acc.blocked && f->view.reg != P25_REG_OFF && f->view.reg != P25_REG_NO_TX)
 				f->view.reg = P25_REG_IDLE;
 		}
-		if (!f->acc.blocked)
-			f->view.sys_ok = !f->view.unverified;
-		f->view.wacn = m.u.net.wacn;
-		f->view.sysid = m.u.net.sysid;
+		f->identity_conflict = false;
 		f->acc.cc_chan = m.u.net.ch;
+		f->have_net = !f->view.unverified;
+		f->view.sys_ok = f->have_net && !f->acc.blocked;
 		break;
 	case P25_TSBK_RFSS:
 		if (p25_sysid_no_tx(m.u.site.sysid))
 			sys_block(f);
-		if (m.u.site.sysid != f->view.sysid)
+		if (m.u.site.sysid != f->view.sysid) {
+			f->have_net = false;
+			f->view.sys_ok = false;
 			f->view.wacn = UINT32_MAX;
+		}
 		f->view.sysid = m.u.site.sysid;
 		f->view.rfss = m.u.site.rfss;
 		f->view.site = m.u.site.site;
@@ -943,6 +943,7 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 			count(&f->view.mbt);
 			f->view.mbt_op = h.opcode;
 			if (p25_mbt_status(u, blk)) {
+				f->view.unverified = false;
 				f->view.blocks++;
 				on_block(f, blk, u->nac, now);
 			}

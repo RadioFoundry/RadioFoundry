@@ -100,7 +100,8 @@ MFID other than `0x00` or `0x01` (a manufacturer's own message, whatever its opc
 arguments are encrypted). A multi-block trunking packet's header is recognized (format `0x15` or `0x17`, service
 access point 61 or 63) and its opcode kept in the view. One-block outbound AMBTC (`0x17`) network status (`0x3B`)
 and RFSS status (`0x3A`) bodies are decoded for standard MFIDs. Header CRC-16 and body CRC-32 must both pass.
-Their receive fields enter the same identity checks as TSBK status; configured NAC, system ID and WACN still apply.
+Their receive fields enter the same identity checks as TSBK status. Configured NAC, system ID and WACN still apply.
+A valid extended network status restores confirmation after a failed CRC. Site status alone cannot restore it.
 Other multi-block bodies remain unsupported. The layouts follow figures 5 and 6 of Aeroflex's
 [Understanding Advanced P25 Control Channel Functions](https://www.viavisolutions.com/en-us/literature/understanding-advanced-p25-control-channel-functions-discontinued-application-notes-en.pdf).
 
@@ -171,7 +172,7 @@ one lock).
 | State | What it does | Leaves |
 |---|---|---|
 | HUNT | tunes the control channel candidates in turn: the programmed ones (`cfg.cc`, first the primary), then the ones learned off air (adjacent sites, secondary channels of this system), from the last one that answered | a candidate decodes and is the system: CONTROL |
-| CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 1 s, or network/RFSS status conflicts with the selected identity: HUNT |
+| CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 1 s, or the network status names another system: HUNT |
 | VOICE | the conventional call layer plays the call | a terminator, no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
 
 Hunting:
@@ -188,7 +189,8 @@ A candidate without a frequency (a channel number whose identifier is not known 
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
 system but not the WACN: it settles a candidate only when the WACN is any. During HUNT, RFSS is checked against the
 configured system ID; the displayed identity retained from the previous system does not restrict a wildcard search.
-In CONTROL, a conflicting RFSS system also invalidates prior learned identity proof and stops grant/access admission.
+In CONTROL, an RFSS system that conflicts with the current network also sends the follower back to HUNT.
+It stops accepting grants and access requests from the conflicting system.
 Reacquisition needs fresh network identity, including when the configured identity is wildcard; a grant cannot reuse
 stale proof after the conflict.
 
@@ -253,6 +255,8 @@ Registration (`view.reg`, `P25_REG_*`):
 | BLOCKED | the system's WACN is in BEE00..BEEFF (`p25_wacn_no_tx`) or its system ID is 00A (`p25_sysid_no_tx`), named by the network status broadcast, the RFSS status broadcast of the control channel held, voice channel link control (LCO 35, 36, 41) or the programming; an adjacent site's status blocks nothing: nothing is sent, a request in hand is dropped, answers are ignored, PTT says why | a follower restart only; nothing is kept, and the next start checks the system again before anything is sent (7) |
 
 Losing the control channel and finding the same site again keeps the registration. Hunting resets the site to unknown.
+When registration precedes the first site announcement, only the original system can complete that site record.
+Phase 2 uses the network identity only after a valid NET on the current control channel, even for receive-only systems.
 Transmission waits for a fresh matching NET even when the registration is retained. A changed WACN invalidates
 the old registration even if the system, RFSS and site numbers are the same. The existing registration model uses
 the observed local system identity; separate home-system identity and inter-system roaming are not implemented here.
