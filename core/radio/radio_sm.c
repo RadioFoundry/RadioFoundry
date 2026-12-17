@@ -5597,6 +5597,40 @@ static bool scan_dmr_sync(const radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_DMR || CONFIG_AIR
+// A DMR, P25, NXDN or YSF carrier by its signal strength at the squelch level (the default level when the squelch is open):
+// the board's digital mode, whose noise reading may not follow the signal (gotchas 17.3)
+static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
+{
+	uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
+	if (sq > RADIO_SQUELCH_MAX) {
+		sq = RADIO_SQUELCH_MAX;
+	}
+	int16_t above = (int16_t)((sq - 1) * RADIO_SQL_DB_PER_STEP), floor_dbm;
+	if (scan_floor(&sm->scan, &floor_dbm) && rssi_dbm <= floor_dbm + RADIO_DMR_SQL_L1_FLOOR_DB + above) {
+		return false;
+	}
+	return rssi_dbm > RADIO_DMR_SQL_L1_DBM + above;
+}
+#endif
+
+// A carrier on the stop: by the noise reading, and on a digital channel by the signal strength too once the settle has
+// passed (a reading just after the retune is the last stop's). Some receivers' noise reading stays put on a digital
+// signal while its strength rises
+static bool scan_carrier(const radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+{
+	if (carrier_heard(sm, st->noise)) {
+		return true;
+	}
+#if CONFIG_DMR || CONFIG_AIR
+	if (sm->view.ch.mode == RADIO_MODE_DMR || air_mode(sm->view.ch.mode)) {
+		return now_ms - sm->scan.tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm);
+	}
+#endif
+	(void)now_ms;
+	return false;
+}
+
 #if CONFIG_DUAL_WATCH
 // A look heard something the watch would hold for: a call on a digital channel (its carrier alone may be a repeater
 // between calls), a carrier on an FM one
@@ -5632,7 +5666,7 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 		uint32_t since = now_ms - sc->tuned_ms;
 		uint8_t bit = (uint8_t)(1u << sm->dual_at);
 		if (since >= SCAN_SETTLE_MS) {
-			bool carrier = carrier_heard(sm, st->noise);
+			bool carrier = scan_carrier(sm, st, now_ms);
 			if (dual_peek_call(sm, carrier, now_ms) || (carrier && (sm->view.dual_busy & bit) != 0)) {
 				sm->dual_peek_heard = true;
 			}
@@ -5673,23 +5707,6 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 }
 #endif
 
-#if CONFIG_DMR || CONFIG_AIR
-// A DMR, P25, NXDN or YSF carrier by its signal strength at the squelch level (the default level when the squelch is open):
-// the board's digital mode, whose noise reading may not follow the signal (gotchas 17.3)
-static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
-{
-	uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
-	if (sq > RADIO_SQUELCH_MAX) {
-		sq = RADIO_SQUELCH_MAX;
-	}
-	int16_t above = (int16_t)((sq - 1) * RADIO_SQL_DB_PER_STEP), floor_dbm;
-	if (scan_floor(&sm->scan, &floor_dbm) && rssi_dbm <= floor_dbm + RADIO_DMR_SQL_L1_FLOOR_DB + above) {
-		return false;
-	}
-	return rssi_dbm > RADIO_DMR_SQL_L1_DBM + above;
-}
-#endif
-
 // Every poll while scanning: pause on the monitor, what the receiver hears, move on
 static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
@@ -5708,17 +5725,15 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	scan_pause(sc, sm->view.monitor, now_ms);
 	bool dmr = sm->view.ch.mode == RADIO_MODE_DMR;
 	bool air = air_mode(sm->view.ch.mode);
-	bool carrier = carrier_heard(sm, st->noise);
+	bool carrier = false;
 	bool active, sync = false, digital = false;	// digital: the stop's own digital mode heard (scan_mixed)
 #if CONFIG_DMR
 	if (dmr) {
 		active = sm->view.dmr.state == RDMR_RX;
-		// Some receivers' noise reading stays put on a DMR signal while its strength rises: either one is a
-		// carrier, the strength once the settle has passed (a reading just after the retune is the last stop's)
-		// The strength scale also sits above the floor read on the stops before: some receivers' strength
+		// The strength scale sits above the floor read on the stops before: some receivers' strength
 		// reading isn't calibrated, and reads far up the scale on an empty channel (gotchas 17.4)
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = scan_carrier(sm, st, now_ms);
 		// A call known not to be for us (another group, a private call) holds nothing
 		sync = scan_dmr_sync(sm, now_ms);
 		digital = sync || active || sm->view.dmr.state == RDMR_RX_OTHER;
@@ -5738,7 +5753,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		// plays. A call decided against (another talk group, encrypted) holds nothing
 		uint8_t h = air_heard(sm);
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = scan_carrier(sm, st, now_ms);
 		active = h == AIR_HEARD_PLAYED;
 		sync = h == AIR_HEARD_PENDING;
 		digital = h != AIR_HEARD_NONE;
@@ -5748,6 +5763,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	} else
 #endif
 	{
+		carrier = scan_carrier(sm, st, now_ms);
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :

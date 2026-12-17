@@ -2746,25 +2746,29 @@ static void test_dual_wait_dmr(void)
 	}
 	CHECK(looks >= 5 && !busy && sm.view.scan_phase == SCAN_PH_RESUME);
 
-	// Voice bursts heard in one look: Busy, and it stays over a look that hears only the carrier (no flicker)
-	run(1500);
-	CHECK(wait_on(home, 2500));
-	req(RREQ_PTT, 1);
-	run(500);
-	req(RREQ_PTT, 0);
-	for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
-		if (on_ref(dmr)) {
-			burst_voice(1, 1, NULL);
+	// Voice bursts heard in one look: Busy, and it stays over a look that hears only the carrier (no flicker), also on a
+	// receiver whose noise reading stays at its idle level on a DMR signal (120, gotchas 17.3)
+	for (int deaf = 0; deaf < 2; deaf++) {
+		run(1500);
+		CHECK(wait_on(home, 2500));
+		req(RREQ_PTT, 1);
+		run(500);
+		signal_on(1, 438500000, deaf ? 120 : 10, no_tone);
+		req(RREQ_PTT, 0);
+		for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+			if (on_ref(dmr)) {
+				burst_voice(1, 1, NULL);
+			}
+			run(25);
 		}
-		run(25);
+		CHECK(sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
+		run(700);
+		CHECK(sm.view.dual_busy == 2);
+		// The carrier goes: so does the mark, at the next look
+		hw.sig[1].hz = 0;
+		run(600);
+		CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
 	}
-	CHECK(sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
-	run(700);
-	CHECK(sm.view.dual_busy == 2);
-	// The carrier goes: so does the mark, at the next look
-	hw.sig[1].hz = 0;
-	run(600);
-	CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
 	dual_stop();
 
 	// Another color code's call is not a call there
