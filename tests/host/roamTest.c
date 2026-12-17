@@ -538,6 +538,41 @@ static void test_survey_per_site(void)
 	CHECK((st_away.away - away) / (st_away.tunes - tunes) < 3000);
 }
 
+// A discovery visit hears a whole beacon: more readings than the survey visits' few. A beacon of 7 s or more is over
+// 255 of them, and the level the visit records is still the site's
+static void test_survey_long_beacon(void)
+{
+	roam_t r;
+	roam_cfg_t c = cfg_sync;
+	c.survey = ROAM_SURVEY_SITE;
+	c.beacon_s = 30;
+	c.beacon_len_s = 8;
+	roam_init(&r, &c);
+	bs_reset();
+	const uint32_t ph[3] = { 4000, 13000, 22000 };
+	const int16_t lv[3] = { -90, -82, -97 };
+	for (int i = 0; i < 3; i++) {
+		bs[i].dbm = lv[i];
+		bs[i].phase = ph[i];
+		bs[i].period = 30000;
+		bs[i].len = 8000;
+		bs[i].jitter = 150;
+	}
+	sites_n(&r, 3, 0, 1000);
+	uint32_t t = 1000;
+	bool seen[3] = { false, false, false };
+	for (int k = 0; k < 20 * 30000 / 25 && !(seen[1] && seen[2]); k++) {
+		t = drive(&r, t, 25, 0);
+		for (int i = 1; i < 3; i++) {
+			if (!seen[i] && r.site[i].surv_ms != 0) {
+				seen[i] = true;		// its first visit, the discovery
+				CHECK(iabs_t(r.site[i].surv_dbm - lv[i]) <= 1);
+			}
+		}
+	}
+	CHECK(seen[1] && seen[2]);
+}
+
 // Our own site silent (out of range): after a while one discovery visit listens to another site through an
 // interval, learns the window from its beacon, and the rounds measure it from then on
 static void test_survey_discovery(void)
@@ -1299,27 +1334,27 @@ static void test_rc_defaults_and_store(void)
 	rs.sfr_rx = 2;
 	radio_sm_set_settings(&sm, &rs, now);
 	settings_read(&s);
-	CHECK(sm.set.sfr_rx == (CONFIG_SFR_DUALPATH_RX ? 2 : 1) && sm.set.rpt_beacon);
-	CHECK(s.rpt_beacon == (CONFIG_SFR_DUALPATH_RX ? 0x05 : 0x03));
+	CHECK(sm.set.sfr_rx == (CONFIG_SFR ? 2 : 1) && sm.set.rpt_beacon);
+	CHECK(s.rpt_beacon == (CONFIG_SFR ? 0x05 : 0x03));
 	radio_sm_init(&sm, now);
 	run(100);
-	CHECK(sm.set.sfr_rx == (CONFIG_SFR_DUALPATH_RX ? 2 : 1) && sm.set.rpt_beacon);
+	CHECK(sm.set.sfr_rx == (CONFIG_SFR ? 2 : 1) && sm.set.rpt_beacon);
 	rs = sm.set;
 	rs.sfr_rx = 7;
 	rs.rpt_beacon = false;
 	radio_sm_set_settings(&sm, &rs, now);
 	settings_read(&s);
 	CHECK(sm.set.sfr_rx == 0 && s.rpt_beacon == 0);
-	// The SFR repeater's CW ID interval: bits 3-5, off by default, 0..4; off without CONFIG_SFR_CWID
+	// The SFR repeater's CW ID interval: bits 3-5, off by default, 0..4; off without CONFIG_SFR
 	CHECK(sm.set.sfr_cwid == 0);
 	rs = sm.set;
 	rs.sfr_cwid = 3;
 	radio_sm_set_settings(&sm, &rs, now);
 	settings_read(&s);
-	CHECK(sm.set.sfr_cwid == (CONFIG_SFR_CWID ? 3 : 0) && s.rpt_beacon == (CONFIG_SFR_CWID ? 0x18 : 0));
+	CHECK(sm.set.sfr_cwid == (CONFIG_SFR ? 3 : 0) && s.rpt_beacon == (CONFIG_SFR ? 0x18 : 0));
 	radio_sm_init(&sm, now);
 	run(100);
-	CHECK(sm.set.sfr_cwid == (CONFIG_SFR_CWID ? 3 : 0) && sm.set.sfr_rx == 0 && !sm.set.rpt_beacon);
+	CHECK(sm.set.sfr_cwid == (CONFIG_SFR ? 3 : 0) && sm.set.sfr_rx == 0 && !sm.set.rpt_beacon);
 	rs = sm.set;
 	rs.sfr_cwid = 5;
 	radio_sm_set_settings(&sm, &rs, now);
@@ -1456,6 +1491,7 @@ int main(void)
 	test_survey_stale_fallback();
 	test_survey_blocks_and_traffic();
 	test_survey_per_site();
+	test_survey_long_beacon();
 	test_survey_discovery();
 	test_survey_defaults_off_without_beacons();
 	test_sites_and_zone_flag();

@@ -81,8 +81,9 @@ a build without DMR, one DMR build over another, and a build without DMR over a 
 for a stub built elsewhere; the tool refuses one that does not match the running build, before the radio is touched.
 `--legacy-stub` uses the loaders of earlier tool versions, if the current one ever gives trouble.
 
-The DB25-D also has a 256 MB NAND chip (recordings, and RadioFoundry's own area at 0xF000000). Read part of it with
-`--nand nand.bin --nand-range START:END` and compare with `--verify-nand nand.bin`. The NAND is only read, never written.
+The DB25-D also has an SPI NAND chip (recordings, and RadioFoundry's own area at 0xF000000). Read all of it with
+`--nand nand.bin` (the size comes from the chip's ID), or part of it with `--nand-range START:END`, and compare with
+`--verify-nand nand.bin`. The NAND is only read, never written.
 Some of its blocks fail the chip's ECC (factory-bad blocks read all 0x00). The tool reads those sectors as the chip
 holds them, twice, and lists them after the read; `--verify-nand` names them and doesn't compare them.
 
@@ -153,6 +154,9 @@ The radio restarts into its normal firmware. If neither works, remove and refit 
 
 Yellow is the red and the green LED both full on, so it looks the same on every model. The tool drives each radio's own LED pins (its `pins.h`); `--led-red` and
 `--led-green` override them. Without `--board` on the boot ROM route the radio is not known, so no LED blinks.
+
+On the GD-88 the LED isn't a guide yet: what it shows during an installation is still changing. Follow the tool's
+messages and the screen.
 
 ## Transfer speed
 

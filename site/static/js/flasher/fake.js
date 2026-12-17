@@ -128,11 +128,14 @@ export class FakeRadio {
 	// On a board with original_version (origversion.js): originalVersion, the 4 bytes the original firmware's version read
 	// answers while it runs (null: it stalls the read), and hwoptValue, the choice RadioFoundry's board record holds (-1 none).
 	// hwoptRunning: the choice the radio runs with (a restart applies another; null: whatever is stored), hwoptRefuse:
-	// a choice the radio refuses (as one that can't match what it found on its board)
+	// a choice the radio refuses (as one that can't match what it found on its board). rangeForeign (set on the
+	// instance): null a build whose STORAGE INFO ends before the flags byte; true an ID database range holding foreign
+	// data until a claim taken with the settings area ours, false a range that is ours
 	constructor(sim, { state = "stock", spiSize = 0x1000000, stubEntry = true, adopt = true, cutAfter = null, stubVersion = 5, stubConfig = "ok", openfw = {}, flashKb = 1024, cpsSecurity = true, noMap = false, radioInfo = noMap,
 		originalVersion = new Uint8Array([0x56, 0x00, 0x60, 0x09]), hwoptValue = -1, hwoptRunning = null, hwoptRefuse = null, usbCap = 0 } = {}) {
 		this.sim = sim;
 		Object.assign(this, { noMap, radioInfo });
+		this.rangeForeign = null;
 		this.board = sim.board;
 		this.key = sim.key;
 		this.flash = new Uint8Array(FLASH_SIZE);
@@ -660,10 +663,17 @@ export class FakeRadio {
 			if (f.cmd === 0x0F) {
 				// STORAGE (debuglink.md 3.13): the settings ring and journal hold the stock codeplug until claimed
 				const foreign = !this.spi.subarray(0x11000, 0x1B000).every((x) => x === 0xFF) && !this.storageOurs;
-				if (f.payload[0] === 0) return ok(concat(new Uint8Array([foreign ? 2 : 1, 0]), le32(0x11000), le32(0x8000), le32(0x19000), le32(0x2000), le32(0x10000), le32(0x200)));
+				const flags = this.rangeForeign === null ? [] : [!foreign && this.rangeForeign ? 1 : 0];
+				if (f.payload[0] === 0) return ok(concat(new Uint8Array([foreign ? 2 : 1, 0]), le32(0x11000), le32(0x8000), le32(0x19000), le32(0x2000), le32(0x10000), le32(0x200), new Uint8Array(flags)));
 				if (f.payload[0] === 2) {
-					if (!foreign) return frame(f.cmd | 0x80, f.seq, new Uint8Array([4]));
+					const range = !foreign && this.rangeForeign === true;
+					if (!foreign && !range) return frame(f.cmd | 0x80, f.seq, new Uint8Array([4]));
 					if (u32le(f.payload, 1) !== u32le(this.uid, 0)) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7, 1]));
+					if (range) {
+						this.rangeForeign = false;
+						this.events.push("storage range claimed");
+						return ok(new Uint8Array(0));
+					}
 					this.spi.fill(0xFF, 0x11000, 0x1B000);
 					this.storageOurs = true;
 					this.events.push("storage claimed");
@@ -734,3 +744,35 @@ export class FakeRadio {
 	}
 }
 
+
+// A radio running RadioFoundry that answers the debug link's VERSION alone, as the board named `name`, and refuses every
+// other command as a build without it does (status 1): what the page needs to recognize a radio it has no fuller
+// simulation for (the practice Update of an AnyTone radio, which then goes on through its update mode), and the page's
+// tests. answer(bytes) is what the radio sends back; stream() is a link.js stream to it
+export class FakeVersionRadio {
+	constructor(name, { git = "1a2b3c4d", preset = "full" } = {}) {
+		Object.assign(this, { name, git, preset });
+		this.asked = [];	// the commands received, in order
+	}
+
+	answer(req) {
+		return concat(...parseFrames(req).map((f) => {
+			this.asked.push(f.cmd);
+			if (f.cmd !== 0x02) return frame(f.cmd | 0x80, f.seq, new Uint8Array([1]));
+			const text = `proto=1\ngit=${this.git}\nboard=${this.name}\nfeatures=FM,DMR\ndisplay=160x128x16\npreset=${this.preset}\noff=\n`;
+			return frame(0x82, f.seq, concat(new Uint8Array([0]), new TextEncoder().encode(text)));
+		}), new Uint8Array(0));
+	}
+
+	stream() {
+		const radio = this;
+		const s = {
+			buf: new Uint8Array(0),
+			clear() { s.buf = new Uint8Array(0); },
+			take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+			async write(data) { s.buf = concat(s.buf, radio.answer(data)); },
+			async close() {},
+		};
+		return s;
+	}
+}

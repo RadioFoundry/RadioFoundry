@@ -85,7 +85,8 @@
   "home_vfo_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_copy_to_vfo": {
@@ -183,25 +184,29 @@
   "quick_vfo_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_vfo_split_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_vfo_dmr_tx": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "quick_vfo_cc_editor": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "tx": {
@@ -259,7 +264,8 @@
   "talk_target_picker_vfo": {
    "group": "calls",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "recent": {
@@ -589,6 +595,13 @@
     "DUAL_WATCH"
    ]
   },
+  "home_dual_aes": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DMR_AES"
+   ]
+  },
   "home_dual_rx_b": {
    "group": "home",
    "needs": [
@@ -859,22 +872,29 @@
   },
   "volume_bar": {
    "group": "home",
-   "needs": [
-    "VOLUME_BAR"
-   ]
+   "needs": []
   },
   "volume_bar_call": {
    "group": "calls",
    "needs": [
-    "VOLUME_BAR",
     "DMR"
    ]
   },
   "volume_bar_quick": {
    "group": "home",
+   "needs": []
+  },
+  "volume_bar_ab": {
+   "group": "home",
+   "needs": [],
+   "knobs": 2
+  },
+  "volume_bar_ab_dual": {
+   "group": "home",
    "needs": [
-    "VOLUME_BAR"
-   ]
+    "DUAL_WATCH"
+   ],
+   "knobs": 2
   },
   "factory_reset": {
    "group": "settings",

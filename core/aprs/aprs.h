@@ -7,7 +7,7 @@
 //
 // CONFIG_APRS is the engine: the settings, the beacon triggers, the view. It sends through two backends, each built
 // by its own switch and working without the other: AX.25 / AFSK on FM with everything packet (CONFIG_APRS_AFSK:
-// messages, KISS, APRS-IS, receive) and position reports over DMR (CONFIG_APRS_DMR).
+// messages, KISS, APRS-IS, receive) and position reports over DMR (with CONFIG_DMR).
 //
 // Nothing is transmitted until the user turns APRS transmit on (or presses "send now"), the callsign is set and the
 // APRS frequency is in an amateur band the radio may transmit in (docs/spec/aprs.md 3).
@@ -208,6 +208,9 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 // A DMR caller's position (ETSI GPS Info) for the station list: named by its alias's callsign, else its DMR ID.
 // Any task. Not gated or sent anywhere: the list only
 void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms);
+// The same for a YSF caller's position, by its callsign ("N1ABC/P", "N1ABC-7": what is before the sign). One that is
+// no callsign is left out
+void aprs_ysf_heard(const char *src, int32_t lat, int32_t lon, uint32_t now_ms);
 #endif
 
 // --- Any task ---

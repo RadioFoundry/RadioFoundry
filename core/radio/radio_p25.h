@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // P25 conventional on a channel, the radio core's side (docs/spec/p25.md 7): the engine (core/p25/p25_engine.h) and
-// the voice path (core/p25/p25Voice.h) on the memory they run in, the channel's P25 parameters, and a compact view
+// the voice path (core/imbe/imbeVoice.h) on the memory they run in, the channel's P25 parameters, and a compact view
 // for the radio view. radio_sm.c decides when P25 runs and keys the transmitter; nothing here keys it.
 //
 // The parameters come from radio_p25_params alone: a stored P25 channel's own (core/p25/p25_codeplug.h), else the RAM
@@ -64,6 +64,22 @@ enum {
 	RADIO_TRUNK_WHY_INHIBITED,	// P25: the system inhibited this radio (TIA-102.AABD-B 13.3)
 };
 
+// Phase 2 (TDMA) voice channels on a trunked channel (radio_p25_view_t.p2, docs/spec/p25-phase2.md 7.2). On the
+// control channel, a wanted call skipped lately and why (SKIPPED); on a Phase 2 voice channel, following its slot and
+// what keeps it silent, if anything (FOLLOW)
+enum {
+	RADIO_P25_P2_NONE,
+	RADIO_P25_P2_NOT_BUILT,		// skipped: the build has no Phase 2 receiver (CONFIG_P25_PHASE2)
+	RADIO_P25_P2_MODEL,		// skipped: this radio model can't receive Phase 2
+	RADIO_P25_P2_NO_CODEC,		// skipped: nothing plays its voice (no DMR codec)
+	RADIO_P25_P2_FOLLOWING,		// on the slot
+	RADIO_P25_P2_ENCRYPTED,		// ... an encrypted call (not played)
+	RADIO_P25_P2_WEAK,		// ... too garbled to decode
+	RADIO_P25_P2_NO_SEED,		// ... scrambled, the system's identity not known yet
+};
+#define RADIO_P25_P2_SKIPPED(r)	((r) >= RADIO_P25_P2_NOT_BUILT && (r) <= RADIO_P25_P2_NO_CODEC)
+#define RADIO_P25_P2_FOLLOW(r)	((r) >= RADIO_P25_P2_FOLLOWING)
+
 // The radio view's part (radio_view_t.p25): the call heard now, or the last one
 typedef struct {
 	uint8_t flags;		// RADIO_P25_*
@@ -73,6 +89,8 @@ typedef struct {
 	uint8_t trunk;		// RADIO_P25_TRUNK_*
 	uint8_t treg, treq;	// a trunked channel's registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
 	uint8_t twhy;		// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
+	uint8_t p2;		// RADIO_P25_P2_*: a Phase 2 (TDMA) call skipped lately on the control channel, or followed
+	uint8_t tsys_ok;	// a trunked channel's system identity heard and not blocked (p25_follow_view_t.sys_ok)
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
@@ -83,6 +101,7 @@ typedef struct {
 	uint32_t rx_calls, tx_calls, tx_filler;
 	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail;	// the call layer's (p25_call_stats_t)
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
+	uint32_t tx_failed;						// ... transmissions the path ended early
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
@@ -107,6 +126,15 @@ typedef struct {
 	p25_follow_view_t v;
 } radio_p25_trunk_view_t;
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
+// Phase 2: RADIO_P25_P2_NONE when this build and board follow Phase 2 voice channels, else why not (_NOT_BUILT,
+// _MODEL, _NO_CODEC); the receiver's counters so far, NULL without one (any task; a read may mix two moments)
+uint8_t radio_p25_p2_able(void);
+// ... that, else on a Phase 2 voice channel what keeps it silent (_FOLLOWING: nothing), else _NONE
+uint8_t radio_p25_p2_why(void);
+#if CONFIG_P25_PHASE2
+#include "p25/p25p2_rx.h"
+const p25p2_stats_t *radio_p25_p2_stats(void);
+#endif
 
 // The radio's inhibit (radio task; docs/spec/p25-trunking.md 5.1): the radio core gives the kept state at start and
 // when it clears it; a trunked channel's follower begins with it, and is told of a change. radio_p25_inhibited is that
@@ -132,6 +160,12 @@ void radio_p25_trunk_burst_drop(void);
 #endif
 
 void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays on
+// The voice plays on the modem's PCM stream (a board with no PCM path of its own): the radio core opens the speaker
+// path for a call, as for NXDN on a modem that plays the voice
+bool radio_p25_modem_pcm(void);
+// The board's speaker path carries the call (view.p2: on a Phase 2 voice channel, a modem that plays the voice
+// itself, as for NXDN; else radio_p25_modem_pcm)
+bool radio_p25_speaker_path(uint8_t p2);
 // The board's air interface can receive P25 (any task): what the UI offers P25 on
 bool radio_p25_fits(void);
 // A channel read from the codeplug, as the radio runs it: a live P25 conventional channel (kind 2), and with

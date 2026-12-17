@@ -7,6 +7,7 @@
 #include <string.h>
 #include "radio/radio.h"
 #include "radio/radio_sm.h"
+#include "board.h"
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
 #include "config.h"
@@ -35,6 +36,9 @@
 #if CONFIG_ZONE_WRITE
 #include "codeplug/zone_edit.h"
 #endif
+#if CONFIG_BEEP
+#include "radio/beep.h"
+#endif
 #if CONFIG_AIR_RAW
 #include "debuglink/debuglink_air.h"
 #endif
@@ -45,10 +49,14 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define RADIO_TASK_PRIORITY	4
+// A board whose deepest radio task chain needs more (tools/stack_check.py) passes its own RADIO_TASK_STACK
+#ifndef RADIO_TASK_STACK
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	776	// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin)
 #else
-#define RADIO_TASK_STACK	512	// words
+#define RADIO_TASK_STACK	592	// words: a scan or dual watch step that reads a channel from the codeplug (the deepest
+				// board without DMR: 1960 B + margin)
+#endif
 #endif
 #define RADIO_QUEUE_LEN		16
 
@@ -73,6 +81,10 @@ static radio_p25_settings_t pending_p25;	// radio_req_p25_settings -> the radio 
 #endif
 #if CONFIG_NXDN
 static radio_nxdn_settings_t pending_nxdn;	// radio_req_nxdn_settings -> the radio task, under view_lock
+#endif
+#if CONFIG_YSF
+static radio_ysf_settings_t pending_ysf;	// radio_req_ysf_settings -> the radio task, under view_lock
+static struct { uint8_t cmd; uint32_t arg; char text[YSF_WX_TEXT_LEN + 1]; } pending_wx;	// radio_req_ysf_wx
 #endif
 #if CONFIG_AIR_RAW
 static volatile bool bench_held, bench_keyed;	// published sm.air_bench, sm.bench_keyed
@@ -141,6 +153,9 @@ static void hs_post(const radio_req_t *req, bool must)
 	}
 }
 #endif
+
+static uint32_t published_serial = UINT32_MAX;	// sm.serial at the last publish
+static uint32_t published_reqs;				// req_handled at the last publish
 
 static void publish(void)
 {
@@ -261,6 +276,37 @@ static void satellite_run(uint32_t now_ms)
 }
 #endif
 
+static TickType_t next_watch;	// board.radio->rx_watch's next call
+
+// Ticks the loop may wait from now for a request: until `due` (the next tick or poll), the board's receive watch or a
+// beep's next tone change, whichever comes first. This and loop_run stay out of line: inlined, their locals added 40
+// bytes to radio_task's frame, which is under every deep chain of the task (make stack-check)
+static int32_t __attribute__((noinline)) loop_wait(TickType_t due)
+{
+	if (board.radio != NULL && board.radio->rx_watch != NULL && (int32_t)(next_watch - due) < 0) {
+		due = next_watch;
+	}
+	int32_t left = (int32_t)(due - xTaskGetTickCount());
+#if CONFIG_BEEP
+	int32_t tone = beep_tone_wait(hal_millis());	// a beep's tone changes on time, not on the next poll
+	if (tone >= 0 && (int32_t)pdMS_TO_TICKS((uint32_t)tone) < left) {
+		left = (int32_t)pdMS_TO_TICKS((uint32_t)tone);
+	}
+#endif
+	return left;
+}
+
+// After the requests: a beep's tone change, and the board's receive watch when due
+static void __attribute__((noinline)) loop_run(TickType_t now, TickType_t tick_period)
+{
+#if CONFIG_BEEP
+	beep_tone_run(hal_millis());
+#endif
+	if (board.radio != NULL && board.radio->rx_watch != NULL && (int32_t)(now - next_watch) >= 0) {
+		uint8_t ms = board.radio->rx_watch();
+		next_watch = now + (ms != 0 ? pdMS_TO_TICKS(ms) : tick_period);
+	}
+}
 
 static void radio_task(void *arg)
 {
@@ -272,10 +318,11 @@ static void radio_task(void *arg)
 	TickType_t tick_period = pdMS_TO_TICKS(RADIO_TICK_MS);
 	TickType_t next_poll = xTaskGetTickCount() + period;
 	TickType_t next_tick = xTaskGetTickCount() + tick_period;
+	next_watch = next_tick;
 
 	for (;;) {
 		TickType_t due = (int32_t)(next_tick - next_poll) < 0 ? next_tick : next_poll;
-		int32_t left = (int32_t)(due - xTaskGetTickCount());
+		int32_t left = loop_wait(due);
 		radio_req_t req;
 		bool woken = false;
 		if (xQueueReceive(requests, &req, left > 0 ? (TickType_t)left : 0) == pdTRUE) {
@@ -304,6 +351,26 @@ static void radio_task(void *arg)
 					radio_nxdn_set_settings(&n);
 					radio_sm_request(&sm, &req, hal_millis());
 #endif
+#if CONFIG_YSF
+				} else if (req.type == RREQ_YSF_SET) {
+					radio_ysf_settings_t y;
+					xSemaphoreTake(view_lock, portMAX_DELAY);
+					y = pending_ysf;
+					xSemaphoreGive(view_lock);
+					radio_ysf_set_settings(&y);
+					radio_sm_request(&sm, &req, hal_millis());
+				} else if (req.type == RREQ_YSF_WX) {
+					uint8_t wcmd;
+					uint32_t warg;
+					char text[YSF_WX_TEXT_LEN + 1];
+					xSemaphoreTake(view_lock, portMAX_DELAY);
+					wcmd = pending_wx.cmd;
+					warg = pending_wx.arg;
+					memcpy(text, pending_wx.text, sizeof text);
+					xSemaphoreGive(view_lock);
+					if (radio_ysf_wx_arm(wcmd, warg, text))
+						radio_sm_request(&sm, &req, hal_millis());
+#endif
 				} else if (req.type == RREQ_SETTINGS) {
 					apply_pending_settings();
 				}
@@ -321,6 +388,8 @@ static void radio_task(void *arg)
 			} while (xQueueReceive(requests, &req, 0) == pdTRUE);
 		}
 		TickType_t now = xTaskGetTickCount();
+		loop_run(now, tick_period);
+		bool polled = false;
 		if (woken || (int32_t)(now - next_tick) >= 0) {
 			radio_sm_tick(&sm, hal_millis());
 			next_tick += tick_period;
@@ -333,6 +402,7 @@ static void radio_task(void *arg)
 		#endif
 		if ((int32_t)(now - next_poll) >= 0) {
 			radio_sm_poll(&sm, hal_millis());
+			polled = true;
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
 #endif
@@ -341,7 +411,15 @@ static void radio_task(void *arg)
 				next_poll = now + period;
 			}
 		}
-		publish();
+		// The copy to the other tasks after a poll (the levels), a wake (a call event) or a change the state machine
+		// counted: not with every tick, where 150 us of copying under the lock 120 times a second showed nothing new
+		// Also after any request (a bench step, settings: their acks are in the copy) and on every pass in hotspot mode
+		// (its carrier and slot state change with the tick)
+		if (polled || woken || req_handled != published_reqs || sm.hotspot || sm.serial != published_serial) {
+			published_reqs = req_handled;
+			published_serial = sm.serial;
+			publish();
+		}
 	}
 }
 
@@ -398,6 +476,7 @@ void radio_core_start(void)
 	radio_sm_init(&sm, hal_millis());
 #if CONFIG_DMR
 	dmr_call_set_wake(wake);
+	dmr_call_set_wake_listen(board.radio->dmr_wake_listen);
 #endif
 #if CONFIG_DMR_TRUNK
 	radio_sm_t3_brief(&sm);
@@ -717,7 +796,7 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
-#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
 #endif
 #if CONFIG_RADIO_DETOUR
@@ -778,6 +857,33 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 	pending_nxdn = *s;
 	xSemaphoreGive(view_lock);
 	post(RREQ_NXDN_SET, 0, pdMS_TO_TICKS(50));
+}
+#endif
+#if CONFIG_YSF
+void radio_req_ysf_settings(const radio_ysf_settings_t *s)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_ysf = *s;
+	xSemaphoreGive(view_lock);
+	post(RREQ_YSF_SET, 0, pdMS_TO_TICKS(50));
+}
+
+void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_wx.cmd = cmd;
+	pending_wx.arg = arg;
+	memset(pending_wx.text, 0, sizeof pending_wx.text);
+	if (text != NULL)
+		strncpy(pending_wx.text, text, YSF_WX_TEXT_LEN);
+	xSemaphoreGive(view_lock);
+	post(RREQ_YSF_WX, 0, pdMS_TO_TICKS(50));
 }
 #endif
 

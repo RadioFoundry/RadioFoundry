@@ -84,9 +84,9 @@ class FakeRadio:
         self.bands = "136000000-174000000,400000000-480000000"
 
     def view_section(self, section):
-        if section != "core":
+        if section != "board":
             raise AssertionError(f"unexpected view section {section}")
-        return 0, 1, {"bands": self.bands}
+        return 0, 1, {"board.bands": self.bands}
 
     def request(self, command, payload):
         self.calls.append((command, bytes(payload)))
