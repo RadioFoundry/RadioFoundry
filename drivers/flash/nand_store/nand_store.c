@@ -375,6 +375,18 @@ static bool range_claim(void)
 const hal_flash_range_t nand_store_range = { .foreign = range_foreign, .claim = range_claim };
 #endif
 
+#if CONFIG_ZEROIZE
+// The emergency wipe's last flash step: the old copies the sector layer keeps of rewritten sectors, erased. The ID
+// database's range holds no key and stays
+static bool fl_purge(void)
+{
+	nand_store_lock();
+	bool ok = sync_ext() && nand_sectors_purge(&layer);
+	nand_store_unlock();
+	return ok;
+}
+#endif
+
 // The support line's flash ID: manufacturer << 16 | device, as a SPI NOR's JEDEC ID reads
 static uint32_t fl_jedec(void)
 {
@@ -394,6 +406,9 @@ hal_flash_t nand_store_flash = {
 	.sync = fl_sync,
 #endif
 	.jedec = fl_jedec,
+#if CONFIG_ZEROIZE
+	.purge = fl_purge,
+#endif
 };
 
 bool nand_store_mount(void)

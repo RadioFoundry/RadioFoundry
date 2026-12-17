@@ -19,8 +19,9 @@ MCU_DEFS   += $(D578UV_DEFS)
 # start task's (a codeplug import's zone write) 2408, input 368 and USB 568, the default and maximal builds alike.
 # With make stack-check's overhead and margin (336 bytes) that's 842, 648, 526, 688, 180 and 228 words, 0 to 16
 # bytes to spare. The UI task's depth moves with link-time optimization: inlining across the whole image put
-# 8 more bytes in a codeplug read's frame when unrelated code changed elsewhere, so its 0 spare is that margin
-MCU_DEFS   += -DRADIO_TASK_STACK=842 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_WORDS=526 -DSTART_TASK_STACK=688
+# 8 more bytes in a codeplug read's frame when unrelated code changed elsewhere, and CONFIG_ZEROIZE does the same, so
+# it gets 2 words more: 528
+MCU_DEFS   += -DRADIO_TASK_STACK=842 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_WORDS=528 -DSTART_TASK_STACK=688
 MCU_DEFS   += -DINPUT_TASK_STACK=180 -DUSB_TASK_STACK=228
 # The debug log ring (core/debuglink/dlog.h): 1 KB, about 15 lines, for RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=1024

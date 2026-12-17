@@ -210,6 +210,7 @@ typedef enum {
 	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 	RREQ_YSF_SET,		// radio_task.c: the same for YSF (radio_ysf_set_settings)
 	RREQ_YSF_WX,		// radio_task.c: a room command was armed (radio_ysf_wx_arm): send it as a short transmission
+	RREQ_ZEROIZE,		// the emergency wipe (CONFIG_ZEROIZE): every key the radio core holds zeroed, privacy off
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif

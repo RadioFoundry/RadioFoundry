@@ -157,6 +157,18 @@ static bool syn(void)
 	return ok;
 }
 
+#if CONFIG_ZEROIZE
+// The emergency wipe's last flash step: the old copies the sector layer keeps of rewritten sectors, erased. The ID
+// database's range holds no key and stays
+static bool purge(void)
+{
+	d578uv_nand_lock();
+	bool ok = sync_ext() && nand_sectors_purge(&layer);
+	d578uv_nand_unlock();
+	return ok;
+}
+#endif
+
 hal_flash_t d578uv_flash = {
 	.init = init,
 	.size = 0,
@@ -167,6 +179,9 @@ hal_flash_t d578uv_flash = {
 	.replace = rep,
 	.sync = syn,
 	.map = &map,
+#if CONFIG_ZEROIZE
+	.purge = purge,
+#endif
 };
 
 bool d578uv_flash_init(void)

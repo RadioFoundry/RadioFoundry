@@ -31,6 +31,13 @@ static nxdn_call_stats_t call_base;	// the call layer's counters already counted
 static radio_air_counts_t air_base;	// the same for the engine's and the session's
 static uint32_t rejects_base;
 
+void radio_nxdn_wipe(void)
+{
+	if (eng != NULL) {
+		nxdn_engine_wipe_keys(eng);
+	}
+}
+
 void radio_nxdn_init(void)
 {
 	set = defaults;

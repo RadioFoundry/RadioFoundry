@@ -230,3 +230,9 @@ void nxdn_engine_view(const nxdn_engine_t *e, nxdn_engine_view_t *out)
 	out->tx_calls = v.tx_calls;
 	out->tx_filler = v.tx_filler;
 }
+
+void nxdn_engine_wipe_keys(nxdn_engine_t *e)
+{
+	e->rx.scramble_key = 0;
+	e->tx.scramble_key = 0;
+}
