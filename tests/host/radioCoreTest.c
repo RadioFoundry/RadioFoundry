@@ -362,7 +362,7 @@ static void air_ev(fake_air_t *p, uint8_t kind, const air_chunk_t *c)
 // A P25 trunked site around the radio (test_p25_trunk): its control channel on cc_hz, and the far radio's voice
 // heard only on voice_hz. On any other frequency the receiver hears noise
 static struct {
-	bool on;
+	bool on, preempt;
 	uint32_t cc_hz, voice_hz;
 	uint16_t grant_tg, grant_ch;	// a group voice grant sent, 0: none
 	bool grant_enc;
@@ -4719,7 +4719,20 @@ static void test_ui_requests(void)
 // ---- The UI's service glue (core/ui/ui_svc_radio.c, ui_svc_storage.c, ui_svc_data.c) on the radio core: the
 // requests go straight into the state machine here instead of through radio_task.c's queue ----
 
-uint32_t hal_millis(void) { return now; }
+uint32_t hal_millis(void)
+{
+#if CONFIG_P25_TRUNK
+	if (site.preempt) {
+		// The provider finishes a control unit one millisecond after the radio task sampled the clock.
+		uint32_t sampled = now++;
+		site.preempt = false;
+		air_step1(0);
+		air_step1(0);
+		return sampled;
+	}
+#endif
+	return now;
+}
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
 uint32_t radio_view_serial(void) { return sm.serial; }
@@ -9066,6 +9079,17 @@ static void test_p25_trunk(void)
 	CHECK(strstr(buf, "p25t.blocks=0\n") == NULL && strstr(buf, "p25t.crc_fail=0\n") != NULL);
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.run.rx_nac=659\n") != NULL && strstr(buf, "p25.run.unit_id=4321\n") != NULL);
+
+	// A provider interrupt between sampling the clock and ticking the follower must not cause a false loss.
+	radio_p25_trunk_view_t before, after;
+	radio_p25_trunk_view(&before);
+	now += 4;	// The preemption advances the clock to the next 5 ms step.
+	site.preempt = true;
+	radio_p25_poll(&sm.view.p25);
+	CHECK(!site.preempt && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	run(150);
+	radio_p25_trunk_view(&after);
+	CHECK(after.v.cc_lost == before.v.cc_lost && after.v.blocks > before.v.blocks);
 
 	// PTT on a trunked channel: refused, nothing keyed
 	int keyed = hw.tx_calls;
