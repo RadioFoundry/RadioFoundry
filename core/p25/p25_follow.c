@@ -530,6 +530,9 @@ static void rsp_queue(p25_follow_t *f, uint8_t op, uint32_t arg, uint32_t now)
 {
 	p25_follow_acc_t *a = &f->acc;
 
+	// A radio check doesn't displace an inhibit's or uninhibit's acknowledgment still owed: the system needs that one
+	if (a->rsp && op == (P25_XFN_CHECK | P25_XFN_ACK) && a->rsp_op != op)
+		return;
 	a->rsp = true;
 	a->rsp_sent = false;
 	a->rsp_op = op;

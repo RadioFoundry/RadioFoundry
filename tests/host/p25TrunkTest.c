@@ -1541,6 +1541,20 @@ static void testInhibit(void)
 	CHECK(xfn_sends(n, P25_XFN_CHECK | P25_XFN_ACK) == 1 && nsends == n + 1 && view(&f).inhibited,
 	      "radio check answered once: %u", nsends - n);
 
+	// A radio check while an inhibit's acknowledgment is owed: the inhibit's goes, the check is left for its repeat
+	n = nsends;
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_INHIBIT, OUR_UNIT);
+	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_CHECK, OUR_UNIT);
+	run_ms(&f, 300);
+	CHECK(xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK) == 1 && xfn_sends(n, P25_XFN_CHECK | P25_XFN_ACK) == 0,
+	      "check doesn't displace the inhibit's acknowledgment");
+	run_ms(&f, P25_ACC_ANSWER_MS + 4 * P25_ACC_GAP_MS);
+	CHECK(xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK) == 2, "inhibit's acknowledgment still resent");
+	ack_fne(&f, P25_ISP_EXT_FNCT_RSP, OUR_UNIT);
+	run_ms(&f, 5000);
+	CHECK(xfn_sends(n, P25_XFN_INHIBIT | P25_XFN_ACK) == 2 && xfn_sends(n, P25_XFN_CHECK | P25_XFN_ACK) == 0,
+	      "then quiet");
+
 	// Detach: not a feature here; counted, not answered
 	n = nsends;
 	xfn_cmd(&f, P25_XFN_CLASS_UNIT, P25_XFN_DETACH, OUR_UNIT);
