@@ -86,8 +86,9 @@ Developers get the same and more over USB with `tools/rfoundry_debug.py diag` an
 
 ## Getting help
 
-Ask in the [RadioFoundry community group](https://www.facebook.com/groups/radiofoundry/) on Facebook: other users and
-the developers answer questions there, help with installs and post news. The web installer links the group and the
+Ask on [Discord](https://discord.gg/V5qZWtJwXk) or in the
+[RadioFoundry community group](https://www.facebook.com/groups/radiofoundry/) on Facebook: other users and the
+developers answer questions there, help with installs, and post news. The web installer links Discord, the group, and
 GitHub issues under every error message.
 
 ## Reporting a problem
