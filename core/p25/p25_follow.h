@@ -225,7 +225,7 @@ typedef struct {
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
-	bool have_id;		// the candidate's system identity matched
+	bool have_net;		// verified network on this control channel, even if transmit is blocked
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
 	rx_seen_t seen;		// P25_FOLLOW_BAD_CRC: blocks that failed their CRC lately

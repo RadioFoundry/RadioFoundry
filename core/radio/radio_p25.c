@@ -635,7 +635,7 @@ static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, boo
 	// A grant can follow the identity in the same tick. The follower waits for retuned before taking more units.
 	const p25_follow_view_t *v = &m->trunk.f.view;
 	p25p2_sys_t sys = { v->wacn, v->sysid, v->nac };
-	bool known = v->wacn <= 0xFFFFFu && v->sysid <= 0xFFFu && v->nac != P25_NAC_ANY;
+	bool known = m->trunk.f.have_net && v->nac != P25_NAC_ANY;
 
 	if (from_p2) {
 		hooks = p->hooks;

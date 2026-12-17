@@ -1650,7 +1650,7 @@ static void testSiteNac(void)
 	retune(&f);
 	mk_net(b, WACN, SYSID);
 	p25_follow_tsbk(&f, b, 0, now_ms);
-	CHECK(view(&f).sys_ok && p25_follow_nac(&f) == 0, "wildcard locked to NAC 000");
+	CHECK(view(&f).sys_ok && f.have_net && p25_follow_nac(&f) == 0, "wildcard locked to NAC 000");
 	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
 	p25_follow_tsbk(&f, b, 0, now_ms);
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
@@ -1669,6 +1669,23 @@ static void testSiteNac(void)
 	retune(&f);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && p25_follow_nac(&f) == NAC, "same NAC on return");
 	p25_follow_end(&f);
+
+	// A new control channel can give its site before its full network identity.
+	cfg.wacn = P25_FOLLOW_WACN_ANY;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	run_ms(&f, P25_FOLLOW_CC_LOST_MS + 20);
+	mk_rfss(b, P25_TSBK_RFSS, SYSID, 3, 0x1004);
+	p25_follow_tsbk(&f, b, 0, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).wacn == WACN && !f.have_net && !view(&f).sys_ok,
+	      "retain the old WACN for comparison only until a new NET");
+	mk_net(b, WACN + 1, SYSID);
+	p25_follow_tsbk(&f, b, 0, now_ms);
+	CHECK(f.have_net && view(&f).wacn == WACN + 1 && p25_follow_nac(&f) == 0, "current NET with NAC 000");
+	p25_follow_end(&f);
+	cfg.wacn = WACN;
 
 	// The secondary is programmed by frequency only. Learning its number before or after IDEN cannot
 	// create another candidate that evades the programmed filter.

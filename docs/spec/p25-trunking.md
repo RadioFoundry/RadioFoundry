@@ -282,7 +282,9 @@ uses the common NAC of the programmed control channels if they agree, otherwise 
 After accepting the control channel, the subscriber uses the received NAC for control and traffic
 in both directions, including after a wildcard search (TIA-102.AABD-B 3.8, TIA-102.AABB-B 4.2).
 A control block with a different NAC on the held control channel starts a new hunt (AABD-B 3.3,
-5.6.1). A new hunt clears the acquired identity. NAC 000 is a valid identity.
+5.6.1). A new hunt clears network confirmation. The last network identity remains available for
+comparison, but Phase 2 waits for a verified network broadcast on the new channel before using
+that identity. NAC 000 is valid.
 
 Not used: `sys.roam_dbm`.
 

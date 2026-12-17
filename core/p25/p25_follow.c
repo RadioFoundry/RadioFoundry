@@ -194,7 +194,8 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
 
-	f->have_id = false;
+	f->have_net = false;
+	f->view.sys_ok = false;
 	f->t_state = now;
 	while (f->tried < n) {
 		uint32_t hz = cc_hz(f, f->view.cc);
@@ -235,8 +236,6 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 {
 	f->view.state = P25_FOLLOW_CONTROL;
 	f->view.nac = nac;
-	f->view.wacn = UINT32_MAX;
-	f->view.sysid = UINT16_MAX;
 	f->view.fallback = false;
 	f->good = f->view.cc;
 	f->t_good = now;
@@ -729,9 +728,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 					hunt_next(f, now);
 				return;
 			}
-			f->have_id = true;
+			need = false;
 		}
-		if (need && !f->have_id) {
+		if (need) {
 			if (f->phase == PH_DWELL) {
 				f->phase = PH_IDENT;
 				f->t_state = now;
@@ -758,15 +757,20 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		}
 		if (p25_wacn_no_tx(m.u.net.wacn) || p25_sysid_no_tx(m.u.net.sysid))
 			sys_block(f);
-		else if (!f->acc.blocked)
-			f->view.sys_ok = true;
 		f->view.wacn = m.u.net.wacn;
 		f->view.sysid = m.u.net.sysid;
 		f->acc.cc_chan = m.u.net.ch;
+		f->have_net = !f->view.unverified;
+		f->view.sys_ok = f->have_net && !f->acc.blocked;
 		break;
 	case P25_TSBK_RFSS:
 		if (p25_sysid_no_tx(m.u.site.sysid))
 			sys_block(f);
+		if (m.u.site.sysid != f->view.sysid) {
+			f->have_net = false;
+			f->view.sys_ok = false;
+			f->view.wacn = UINT32_MAX;
+		}
 		f->view.sysid = m.u.site.sysid;
 		f->view.rfss = m.u.site.rfss;
 		f->view.site = m.u.site.site;
@@ -941,6 +945,7 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 			count(&f->view.mbt);
 			f->view.mbt_op = h.opcode;
 			if (p25_mbt_status(u, blk)) {
+				f->view.unverified = false;
 				f->view.blocks++;
 				on_block(f, blk, u->nac, now);
 			}
