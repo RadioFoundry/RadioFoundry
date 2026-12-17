@@ -730,7 +730,8 @@ class F4Radio(stubtool.Radio):
             raise F4Error("unexpected hello %r: not a stub this tool drives (%s)" % (
                 r[:16], ", ".join(t.label for t in TARGETS.values())))
         if self.target is not None and t.key != self.target:
-            raise F4Error("the %s stub answers, but this radio needs the %s stub" % (t.label, self.t.label))
+            raise F4Refusal("the %s stub answers on this port, but this radio needs the %s stub: wrong port? Nothing was "
+                            "written, and the radio on this port can stay on" % (t.label, self.t.label))
         self.target = t.key
         self.version = r[6]
         self.max_payload = (r[7] << 8) | r[8]
@@ -802,6 +803,8 @@ class F4Radio(stubtool.Radio):
                 self.drain(0.05)
                 self.hello()
                 break
+            except F4Refusal:               # another chip's stub answers: no port to wait for
+                raise
             except (stubtool.DumpError, OSError):
                 time.sleep(0.1)
         else:
@@ -2524,6 +2527,18 @@ def self_test():
             check("serves the" in str(e) and fake.configs == 0 and fake.erased == [] and fake.resets == 0
                   and fake.record == config_record("md380"), "run: a loader serving another radio than %s names: refused, "
                   "nothing sent (%s)" % (what, e))
+    for other in ("gd32f30x", "at32f43x"):      # and one for another chip: at once, not as a port that went away
+        fake = FakeF4(stock(24), target=other)
+        t0 = time.monotonic()
+        try:
+            run(run_args(), fake, lambda: fake, log=quiet)
+            check(False, "run: a loader for another chip: refused")
+        except F4Refusal as e:
+            check(TARGETS[other].label in str(e) and "Nothing was" in str(e) and "ower-cycle" not in str(e)
+                  and time.monotonic() - t0 < 2 and fake.configs == 0 and fake.erased == [] and fake.resets == 0,
+                  "run: a loader for another chip: refused at once, said (%s)" % e)
+        except F4Error as e:
+            check(False, "run: a loader for another chip: refused as such (%.1f s: %s)" % (time.monotonic() - t0, e))
     fake = FakeF4(stock(24))            # an unconfigured loader names no radio: the image does
     check(run(run_args(board=None, write_app=named), fake, None, log=quiet) == 0 and fake.record == config_record("dm1701"),
           "run: an unconfigured loader and no --board: the image names the radio")
