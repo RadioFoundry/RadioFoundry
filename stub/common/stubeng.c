@@ -4,6 +4,9 @@
 // The safety rules are listed in stubeng.h.
 #include <string.h>
 #include "stubeng.h"
+#ifdef STUBENG_LZ4
+#include "cps/cps_lz4.h"
+#endif
 
 #define SUM_MAX		(STUBENG_MAX_PAYLOAD / 5u)	// SUMS records per reply
 #define READ_REC_HDR	7u				// crc32 u32, method u8, len u16
@@ -324,8 +327,8 @@ static void op_sums(stubeng_t *s, const uint8_t *p, uint16_t len)
 	reply(s, STUB_ST_OK, count * 5u);
 }
 
-// One frame per block. Compression is not offered (USB full speed is fast enough): a compress request is answered
-// raw, which the record's method byte tells the host
+// One frame per block. A build with STUBENG_LZ4 sends a block LZ4-compressed when the host asks and it is smaller,
+// else raw; the record's method byte tells the host which
 static void op_read(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
 	int mem = mem_arg(p, len, 6);
@@ -354,11 +357,22 @@ static void op_read(stubeng_t *s, const uint8_t *p, uint16_t len)
 		put32(o, stubeng_crc32(0, o + READ_REC_HDR, STUBENG_BLOCK));
 		o[4] = blank ? STUB_METHOD_BLANK : STUB_METHOD_RAW;
 		uint16_t n = blank ? 0u : (uint16_t)STUBENG_BLOCK;
+#ifdef STUBENG_LZ4
+		// The encoder writes at most a block and returns the whole stream's length: used only when shorter
+		uint32_t z = blank || p[5] != STUB_METHOD_LZ4 ? STUBENG_BLOCK :
+			     cps_lz4_encode(o + READ_REC_HDR, STUBENG_BLOCK, (uint8_t *)s->words, 0, STUBENG_BLOCK);
+		if (z < STUBENG_BLOCK) {
+			memcpy(o + READ_REC_HDR, s->words, z);
+			o[4] = STUB_METHOD_LZ4;
+			n = (uint16_t)z;
+		}
+#endif
 		put16(o + 5, n);
 		reply(s, STUB_ST_OK, READ_REC_HDR + n);
 	}
 }
 
+#ifndef STUBENG_NO_NOR
 static void op_xerase(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
 	if (s->port->xerase == NULL) {
@@ -455,6 +469,8 @@ static uint8_t op_sreg(stubeng_t *s, bool write, const uint8_t *p, uint16_t len)
 	reply(s, STUB_ST_OK, reg != 0 ? 5u + STUBENG_SREG_LEN : 1u);
 	return 0;
 }
+
+#endif
 
 // The sector as one byte (5-byte request) or, for a map past 256 sectors, two (big endian, 6 bytes); the magic follows
 static void op_erase(stubeng_t *s, const uint8_t *p, uint16_t len)
@@ -561,6 +577,7 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 	case STUB_OP_PROGRAM:
 		op_program(s, p, len);
 		break;
+#ifndef STUBENG_NO_NOR
 	case STUB_OP_XERASE:
 		op_xerase(s, p, len);
 		break;
@@ -576,6 +593,12 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 		}
 		break;
 	}
+#else
+	case STUB_OP_SREAD:	// as a build with no SPI flash configured; XERASE and XPROGRAM are BADOP, as with no callback
+	case STUB_OP_SWRITE:
+		status(s, STUB_ST_BADARG);
+		break;
+#endif
 	case STUB_OP_RESET:
 		if (len != 4 || get32(p) != s->port->magic) {
 			status(s, STUB_ST_REFUSED);

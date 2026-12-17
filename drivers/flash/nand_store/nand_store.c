@@ -184,9 +184,7 @@ static void dev_busy(void *ctx)
 	static uint32_t last_yield;
 	(void)ctx;
 	uint32_t now = hal_millis();
-#if CONFIG_WATCHDOG
 	watchdog_kick(now);
-#endif
 	if (now - last_yield >= DEV_BUSY_YIELD_MS && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
 		vTaskDelay(1);
 		last_yield = hal_millis();
