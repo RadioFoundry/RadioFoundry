@@ -23,6 +23,7 @@ typedef struct {
 	// Copy the image to run_addr and start it as RadioFoundry starts the stub, the USB port to adopt. Returns only if
 	// it refused
 	void (*enter)(const uint8_t *img, uint32_t len, uint32_t entry);
+	void (*attach)(void);	// the USB device is ready: the board's D+ pull-up on. May be NULL
 	// Each pass, may be NULL: the power switch (the hold follows it)
 	void (*poll)(void);
 	// May be NULL: turn the radio off, or sleep until a computer is plugged in. Returning keeps the loader answering

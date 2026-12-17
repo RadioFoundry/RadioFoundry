@@ -256,6 +256,7 @@ static void no_app(uint32_t hz, const uint8_t *text, uint32_t text_n, bool asked
 	stage_power_init(stage_stub_power);
 	stage_serial(serial);
 	const loader_port_t port = { BOOT_BOARD_ID, serial, STAGE_STUB_RUN, stage_stub_ok, stage_stub_enter,
+				     &stage_board != NULL ? stage_board.usb_attach : NULL,
 				     asked ? asked_poll : no_app_poll, asked ? restart : off, asked };
 	loader_run(&port, _boot_sp, STAGE_STUB_MAX, NO_APP_MS);
 }

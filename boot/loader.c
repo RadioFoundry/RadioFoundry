@@ -58,6 +58,9 @@ void loader_run(const loader_port_t *p, uint8_t *buf, uint32_t size, uint32_t id
 	dl_parser_init(&parser);
 	parser.reply_cap = REPLY_MAX;
 	(void)usb_start(false, p->serial);
+	if (p->attach != NULL) {
+		p->attach();
+	}
 	uint32_t t0 = stub_ms();
 	bool off_due = true;
 	for (;;) {

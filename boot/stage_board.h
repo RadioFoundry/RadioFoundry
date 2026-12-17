@@ -55,6 +55,10 @@ typedef struct {
 	// The platform stub's power word (stm32u5: U5STUB_POWER, stub/stm32u5/u5stub_header.h): the stub the stage starts
 	// with no application holds the radio on and lets the power switch turn it off. NULL or 0: the stub leaves both
 	uint32_t (*stub_power)(void);
+	// The USB D+ pull-up on, for a board that switches it on a pin: a host sees the port only then. Called once the
+	// loader's USB device is ready; it stays on, also while the stage sleeps until a computer is plugged in (its bus
+	// reset takes D+ low, which wakes the stage). NULL: the pull-up is fixed or the USB core's own
+	void (*usb_attach)(void);
 	// The panel, NULL for none: the stage shows its icons there (boot/boot_gfx.h)
 	const boot_panel_t *panel;
 } stage_board_t;
