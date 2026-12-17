@@ -1245,8 +1245,8 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
             finally:
                 tx.wait(PLAY_S + 20)
                 vt.wait(PLAY_S + 20)
-            v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25", "p25_trunk"),
-                                what="the reception ended")
+            v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1" and x.get("p25t.state") == P25T_CONTROL,
+                                3.0, sections=("core", "p25", "p25_trunk"), what="the return to the control channel")
     radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25t.on") != "1", 6.0,
                    sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
 
@@ -1261,13 +1261,13 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
     assert held, "the control channel never held: " + ", ".join(f"{k[5:]} {v1.get(k)}" for k in TRUNK_KEYS)
     assert grew("p25t.follows") >= 1, f"no grant followed ({grew('p25t.grants')} heard)"
     assert tuned == {str(voice_hz)}, f"followed to {sorted(tuned)}, the voice channel is {voice_hz} Hz"
+    if site_override:
+        assert v1.get("p25t.nac") == str(int(SITE_NAC, 16)), v1
     assert grew("p25.rx_calls") >= 1, "no reception counted on the voice channel"
     assert grew("p25.voice") >= 18, f"{grew('p25.voice')} voice frames: less than one LDU pair's"
     assert v1.get("p25.src") == str(RX_SRC) and v1.get("p25.dst") == str(tg), \
         f"the call {v1.get('p25.src')} -> {v1.get('p25.dst')}, sent {RX_SRC} -> {tg}"
     assert back is not None, "never back on the control channel after a call while it still played"
-    if site_override:
-        assert back.get("p25t.nac") == str(int(SITE_NAC, 16)), back
     assert grew("p25.tx_calls") == 0 and grew("p25t.bursts") == 0, "the radio sent something"
     if "p25v.frames" in v1 and v1.get("p25v.built") == "1":
         assert grew("p25v.frames") > 0, "no voice frame played"

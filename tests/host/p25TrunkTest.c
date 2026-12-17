@@ -1664,7 +1664,8 @@ static void testSiteNac(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && p25_follow_nac(&f) == NAC, "reacquired NAC follows the grant");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
+	// Release the channel explicitly so this test only checks NAC retention.
+	lc_put(&f, P25_DUID_TDULC, (const uint8_t[P25_LC_BYTES]){ 0x4F, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF });
 	retune(&f);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && p25_follow_nac(&f) == NAC, "same NAC on return");
 	p25_follow_end(&f);
