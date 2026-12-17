@@ -138,13 +138,11 @@ typedef struct {
 	bool gain_known;			// the tap gave counts_per_khz: the level is not tracked, only fitted on syncs
 	bool running;				// samples have come since the open or the last reset
 	bool locked;				// a sync set the timing and levels not long ago: the averages hold
-	int16_t in[2 * AIR_SOFTMODEM_TAPS];	// the newest input samples, each written twice, TAPS apart: the last TAPS
-	uint8_t in_at;				// are always one run, in[in_at + 1] the oldest
+	int16_t in[AIR_SOFTMODEM_TAPS];		// the newest input samples, a ring: in[in_at] the newest, in[in_at + 1] the
+	uint8_t in_at;				// oldest (a single ring: the interpolator reads it a tap at a time)
 	uint8_t slope_shift;			// the slope tap offset's window, 2^shift samples, from an open ...
 	uint16_t step, den;			// input samples per filtered sample, as a fraction
 	uint16_t pos;				// the next filtered sample's place between two input samples, in 1/den
-	uint16_t ph_r;				// pos x phases / den, kept without a divide: its remainder ...
-	uint8_t ph;				// ... and its whole part, the interpolator phase
 	uint8_t slope_n;			// ... which doubles each time this wraps (256 samples), to 2^10
 	// The receive filter (an integrate and dump over box samples, or NXDN's, fir) and its output, the line
 #if AIR_SOFTMODEM_NXDN_RX
@@ -163,14 +161,17 @@ typedef struct {
 	uint8_t line_at;
 	uint8_t line_n;				// valid samples in it (saturates)
 	uint8_t phase;				// line_at modulo SPS: the sample phase, steps' index
-	bool fitted;				// the sample before this one was fitted: last_q is its error
 	// The sync search's gate: per sample phase, one bit per symbol back (bit 0 the newest): that sample was above
 	// the one a symbol before it. A pattern is fitted only where the large steps of its last 17 symbols are all
 	// there but one
 	uint16_t steps[AIR_SOFTMODEM_SPS];
-	uint16_t gate_up[AIR_SYNCS_MAX];	// per pattern: the bits of its steps up ...
-	uint16_t gate_mask[AIR_SYNCS_MAX];	// ... and which bits are steps of four levels or more (0: no gate)
+	uint32_t short_hash;			// which low five sign bits can begin an 8-symbol fit
+	uint16_t short_signs[AIR_SOFTMODEM_SPS];	// 8 negative and 8 positive bits, newest in each low bit
+	uint16_t gate_up[AIR_SYNCS_MAX];	// steps up with equal pairs in unused bits, or packed signs
+	uint16_t gate_mask[AIR_SYNCS_MAX];	// per pattern: large steps, or remaining sign bits
 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
+	uint8_t short_gate;			// bit i: an 8-symbol sign-gated pattern
+	uint8_t sign_gate;			// bit i: pattern i is all outer and has too few large steps
 	uint8_t leak;				// a slope tap's: the sum loses 1 / 2^leak a sample (0: a flat tap)
 	uint8_t hp_leak;			// a high-pass undone (rx_hp): its sum's leak (0: none) ...
 	uint8_t eq_n;				// the receive equalizer's taps (below), here to fill a gap
@@ -182,7 +183,7 @@ typedef struct {
 	const int16_t *eq;
 	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
-	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
+	uint16_t cand_q, cand_prev_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
 	int16_t cand_lvl, cand_off;		// x 256
 	uint8_t cand_sync;
 	uint8_t hold;				// samples before a new candidate may start (the far side of a peak)
@@ -239,6 +240,8 @@ void air_softmodem_rx_reset(air_softmodem_t *m);
 // n samples of one channel, the first taken at t_us on the provider's clock. Calls out for each chunk that fills
 // and for what is left at the end of the call (a chunk never waits for the next call)
 void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, uint32_t t_us);
+
+extern uint32_t air_softmodem_search_calls;	// host tests: calls to search since open or reset
 
 // ── Transmit (air_softmodem_tx.c) ──
 // Symbols to samples for a transmit tap: each symbol's level, after the tap's low-end filter (hal_baseband_t.tx_lf, tx_hp_dhz),
