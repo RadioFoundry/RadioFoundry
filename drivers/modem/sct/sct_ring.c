@@ -33,6 +33,7 @@
 #define SLEW_US		8
 #define ALIGN_TAUS	13u
 #define ALIGN_HOLD_US	200000u
+#define ALIGN_RADIUS	6u	// align_group: about 18 compares a symbol in place of 125
 #define ALIGN_CALL_US	400000u	// no frame sync for this long: the next opening pattern is a call's
 #define N		SCT_RING_WORDS
 #define FIELDS_MAX	((SCT_PKT_MAX - 3u - SCT_HDR_BYTES) / 3u)
@@ -112,7 +113,47 @@ static uint8_t slice(int32_t y)
 	return y > 2 * 4096 ? 1u : y > 0 ? 0u : y > -2 * 4096 ? 2u : 3u;
 }
 
-void sct_ring_align(sct_ring_t *r, const uint8_t *syms, uint8_t nsyms, uint8_t max_errs, uint8_t tail)
+// Symbols that differ
+static inline uint8_t sym_errs(uint32_t x)
+{
+	x = (x | (x >> 1)) & 0x55555555u;
+	x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
+	x = (x + (x >> 4)) & 0x0F0F0F0Fu;
+	return (uint8_t)((x * 0x01010101u) >> 24);
+}
+
+static uint8_t pat_errs(uint64_t x)
+{
+	return (uint8_t)(sym_errs((uint32_t)x) + sym_errs((uint32_t)(x >> 32)));
+}
+
+// The patterns in groups: a first one, then those within ALIGN_RADIUS symbols of it. Symbols further than that and the
+// errors allowed from the first match none of its group, so a symbol costs a compare a group, not one a pattern
+static __attribute__((noinline)) void align_group(sct_ring_t *r)
+{
+	for (uint8_t first = 0, i; first < r->align_pats; first = i) {
+		i = first + 1u;
+		for (uint8_t k = i; k < r->align_pats; k++) {
+			if (pat_errs(r->align_pat[k] ^ r->align_pat[first]) > ALIGN_RADIUS) {
+				continue;
+			}
+			uint64_t v = r->align_pat[k];
+			int16_t tsum = r->align_tsum[k];
+			uint8_t tn = r->align_tn[k];
+
+			r->align_pat[k] = r->align_pat[i];
+			r->align_tsum[k] = r->align_tsum[i];
+			r->align_tn[k] = r->align_tn[i];
+			r->align_pat[i] = v;
+			r->align_tsum[i] = tsum;
+			r->align_tn[i] = tn;
+			i++;
+		}
+		r->align_more[first] = (uint8_t)(i - first - 1u);
+	}
+}
+
+__attribute__((noinline)) void sct_ring_align(sct_ring_t *r, const uint8_t *syms, uint8_t nsyms, uint8_t max_errs, uint8_t tail)
 {
 	static const int8_t level[4] = { 1, 3, -1, -3 };
 
@@ -156,18 +197,11 @@ void sct_ring_align(sct_ring_t *r, const uint8_t *syms, uint8_t nsyms, uint8_t m
 	for (uint8_t n = 0; n < nsyms; n++) {
 		r->align_nom = (r->align_nom << 2) | ((syms[n >> 2] >> (6 - 2 * (n & 3))) & 3u);
 	}
+	align_group(r);		// last, a tail call: no frame of this function's under its own
 }
 
-// Symbols that differ
-static inline uint8_t sym_errs(uint32_t x)
-{
-	x = (x | (x >> 1)) & 0x55555555u;
-	x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
-	x = (x + (x >> 4)) & 0x0F0F0F0Fu;
-	return (uint8_t)((x * 0x01010101u) >> 24);
-}
-
-static void align_step(sct_ring_t *r, uint8_t d, uint32_t now_us)
+// Not inlined, as sct_ring_align: their frames would add to callers on the deepest stacks
+static __attribute__((noinline)) void align_step(sct_ring_t *r, uint8_t d, uint32_t now_us)
 {
 	uint64_t mask = r->align_syms >= 32u ? ~0ull : (1ull << (2u * r->align_syms)) - 1u;
 	uint8_t best = r->align_max;
@@ -191,21 +225,23 @@ static void align_step(sct_ring_t *r, uint8_t d, uint32_t now_us)
 	    (!whole && r->align_held && now_us - r->align_us < ALIGN_HOLD_US)) {
 		return;
 	}
-	for (uint8_t i = 0; i < r->align_pats; i++) {
-		uint64_t x = r->align_reg ^ r->align_pat[i];
-		uint8_t e = sym_errs((uint32_t)x);	// noise stops here
+	for (uint8_t i = 0, end; i < r->align_pats; i = end) {
+		end = i + 1u + r->align_more[i];
+		uint8_t e = pat_errs(r->align_reg ^ r->align_pat[i]);
 
-		if (e > best) {
+		if (e > ALIGN_RADIUS + r->align_max) {
 			continue;
 		}
-		e = (uint8_t)(e + sym_errs((uint32_t)(x >> 32)));
-		if (e < best) {
-			best = e;
-			tsum = tn = 0;
-		}
-		if (e == best) {
-			tsum += r->align_tsum[i];
-			tn += r->align_tn[i];
+		for (uint8_t k = i; k < end; k++) {
+			e = pat_errs(r->align_reg ^ r->align_pat[k]);
+			if (e < best) {
+				best = e;
+				tsum = tn = 0;
+			}
+			if (e == best) {
+				tsum += r->align_tsum[k];
+				tn += r->align_tn[k];
+			}
 		}
 	}
 	// The mean timing of the closest patterns, in tenths of a symbol

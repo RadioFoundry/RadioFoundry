@@ -55,6 +55,7 @@ typedef struct {
 	uint64_t align_reg;
 	int16_t align_tsum[SCT_RING_ALIGN_PATS];	// the sum of the timings a pattern stands for, and their count
 	uint8_t align_tn[SCT_RING_ALIGN_PATS];
+	uint8_t align_more[SCT_RING_ALIGN_PATS];	// a group's first pattern: how many follow it
 	uint8_t align_pats;		// different patterns
 	uint8_t align_syms, align_max, align_n;
 	uint8_t align_tail;		// its last symbols that are the frame sync
