@@ -12,7 +12,7 @@
 #   STUB_SRC=/path/to/monitor/source STUB_HOST=user@buildhost stub/build_db25d_stubs.sh [OUTDIR]
 #
 # STUB_SRC holds common/ and hrc7000/ of the monitor (kept with the reverse-engineering notes, not in this tree).
-# STUB_HOST is a machine with docker and the csky-elf GCC 14 image (STUB_IMAGE, default rfoundry/csky-gcc14:latest); leave it
+# STUB_HOST is a machine with docker and the csky-elf image (STUB_IMAGE, default platform/hrc7000's pinned image); leave it
 # empty to run docker here. STUB_W is the scratch directory on that machine. Then embed the results:
 #   python3 stub/embed_stub.py stub/stubtool.py DB25D OUTDIR/stub_db25d_rfoundry.bin
 #   python3 stub/embed_stub.py stub/stubtool.py DB25D_DMR OUTDIR/stub_db25d_rfoundry_dmr.bin
@@ -20,7 +20,7 @@ set -e
 SRC=${STUB_SRC:?set STUB_SRC to the monitor source directory (common/ and hrc7000/)}
 HOST=${STUB_HOST-}
 W=${STUB_W:-/tmp/rfoundry-stub-build}
-IMAGE=${STUB_IMAGE:-rfoundry/csky-gcc14:latest}
+IMAGE=${STUB_IMAGE:-$("$(dirname "$0")/../tools/platform_toolchain.sh" hrc7000 image)}
 OUT=${1:-$(pwd)/stub-out}
 mkdir -p "$OUT"
 

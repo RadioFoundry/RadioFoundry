@@ -60,6 +60,7 @@ static bool have_last;
 
 static ambe_voice_stats_t stats;
 static ambe_voice_mixer_t mixer;
+static ambe_voice_mic_gate_t mic_gate;
 static bool cb_mixing;
 // Simplex: nothing is decoded while a transmission runs. A platform may keep the encoder's and the decoder's state in
 // one block (hal_vocoder_t), so a decode then would cost the transmission its encoder. A call heard meanwhile plays as
@@ -67,6 +68,8 @@ static bool cb_mixing;
 static bool cb_tx_on, cb_dec_fresh;
 static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
 static miclimit_t cb_limit;		// its limiter (audio callback)
+static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
+static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetSpkGainQ8
 static bool test_signal;		// ambeVoiceSetTestSignal
 
 #if CONFIG_SIG_TONES
@@ -517,6 +520,7 @@ static void tx_block(const int16_t *mic)
 		}
 		stats.tx_mic_peak = 0;
 		stats.tx_enc_peak = 0;
+		stats.tx_mic_muted = 0;
 		miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		tx_have_prev = false;
@@ -565,6 +569,18 @@ static void tx_block(const int16_t *mic)
 	}
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
+	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
+	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either
+	bool replaced = LOAD(test_signal);
+#if CONFIG_SIG_TONES
+	replaced = replaced || tone_active || tone_mute;
+#endif
+	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
+	if (!replaced && gate != NULL && gate()) {
+		memset(scaled, 0, sizeof(scaled));
+		mic = scaled;
+		stats.tx_mic_muted++;
+	}
 	if (LOAD(test_signal)) {
 		test_block(scaled);
 		mic = scaled;
@@ -634,6 +650,8 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 	// DMR is simplex: TX first (a fresh transmission resets the vocoder), then RX playback (silent while transmitting)
 	tx_block(mic);
 	rx_block(spk);
+	// the voice's gain before the beeps are mixed in
+	miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_rx_playing, spk, AUDIO_BLOCK_SAMPLES);
 	ambe_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
 		cb_mixing = true;
@@ -725,6 +743,21 @@ bool ambeVoiceStreaming(void)
 void ambeVoiceSetMixer(ambe_voice_mixer_t m)
 {
 	STORE(mixer, m);
+}
+
+void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g)
+{
+	STORE(mic_gate, g);
+}
+
+void ambeVoiceSetSpkGainQ8(uint16_t q8)
+{
+	STORE(spk_gain_q8, q8);
+}
+
+ambe_voice_mic_gate_t ambeVoiceMicGate(void)
+{
+	return LOAD(mic_gate);
 }
 
 #if CONFIG_SIG_TONES

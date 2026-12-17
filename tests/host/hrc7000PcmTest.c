@@ -257,13 +257,37 @@ static void test_callback_edges(void)
 		CHECK(!irq_off, "callback edge %u restores interrupt state", edge);
 	}
 }
+// APRS AFSK's tones hold ring play: a beep ending mid-frame (the board's speaker PCM off) left the tones without it
+static void test_ring_tones(hrc7000_t *m)
+{
+	gated = false;
+	hrc_audio_pcm_ring(m, true);	// a beep plays
+	hrc_audio_pcm_ring_tones(m, true);
+	hrc_audio_pcm_ring(m, false);	// the beep ends during the tones
+	CHECK((m->audio_ctl & C7_AUDIO_RING_PLAY) != 0, "ring play stays on for the tones after a beep ends");
+	hrc_audio_pcm_ring_tones(m, false);
+	CHECK((m->audio_ctl & C7_AUDIO_RING_PLAY) == 0, "after the tones ring play is the speaker PCM's (off)");
+	hrc_audio_pcm_ring_tones(m, true);
+	hrc_audio_pcm_ring(m, true);	// a beep starts during the tones and is still playing at their end
+	hrc_audio_pcm_ring_tones(m, false);
+	CHECK((m->audio_ctl & C7_AUDIO_RING_PLAY) != 0, "after the tones ring play is the speaker PCM's (on)");
+	hrc_audio_pcm_ring(m, false);
+	CHECK(!irq_off, "ring_tones restores interrupt state");
+}
+
 int main(void)
 {
 	(void)hrc_timer_ack; (void)hrc_timer_periodic; (void)hrc_timer_oneshot; (void)hrc_timer_stop;
 	static uint32_t regs[0x1000 / 4];
 	hrc7000_t m = { .regs = regs };
+	// Before any attach (a board that skipped its DMR init: RF chips not found), a beep's start, its stop on failure and
+	// the route's release must not touch the modem. They dereferenced NULL (a fault at the TX deny tone)
+	CHECK(!hrc_audio_pcm_start(decode, NULL), "no modem attached: the stream doesn't start");
+	hrc_audio_pcm_stop();
+	hrc_audio_pcm_speaker(false);
+	CHECK(!timer_on && !running, "no modem attached: nothing runs");
 	hrc_audio_pcm_attach(&m, NULL);
-	test_timer(); test_decoder(); test_cancel(); test_callback_edges();
+	test_timer(); test_decoder(); test_cancel(); test_callback_edges(); test_ring_tones(&m);
 	hrc_audio_pcm_stop();
 	CHECK(!timer_on, "stop disarms timer");
 	printf("hrc7000PcmTest: %u checks, %u failures\n", checks, failures);

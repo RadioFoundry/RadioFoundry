@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../fec/imbe_frame.h"
 #include "../config.h"
 #include "../air/air_framer.h"
 
@@ -51,7 +52,7 @@ static inline bool p25_sysid_no_tx(uint16_t sysid) { return sysid == P25_SYSID_N
 #define P25_SS_IDLE		3	// 11: the inbound channel is idle (a repeater says)
 
 #define P25_VOICE_FRAMES	9	// per LDU
-#define P25_IMBE_BYTES		11	// 88 bits: u0..u3 (12 bits each), u4..u6 (11 each), u7 (7), first bit first
+#define P25_IMBE_BYTES		FEC_IMBE_BYTES	// 88 bits: u0..u3 (12 bits each), u4..u6 (11 each), u7 (7), first bit first
 
 #define P25_LC_BYTES		9
 #define P25_ES_BYTES		12	// MI 9, ALGID 1, KID 2
@@ -89,7 +90,7 @@ void p25_tdulc_put(uint8_t *unit, const uint8_t lc[P25_LC_BYTES]);
 // Voice frame n (0..8) of an LDU: the 144-bit voice code word to and from the 88 IMBE bits (5.3). The getter
 // returns what the codes corrected, packed (P25_VOICE_ERRS_*): they never refuse, and P25_VOICE_ERRS_BAD says when
 // the frame is not to be trusted
-#define P25_VOICE_ERRS(total, c0, c4)	((total) | (c0) << 4 | (c4) << 6)
+#define P25_VOICE_ERRS(total, c0, c4)	FEC_IMBE_ERRS(total, c0, c4)
 #define P25_VOICE_ERRS_TOTAL(e)	((e) & 15)		// bits corrected in all seven code words
 #define P25_VOICE_ERRS_C0(e)	(((e) >> 4) & 3)	// in the first (the others are descrambled with its word)
 #define P25_VOICE_ERRS_C4(e)	(((e) >> 6) & 1)	// in the fifth

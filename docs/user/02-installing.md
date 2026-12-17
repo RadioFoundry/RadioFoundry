@@ -136,6 +136,28 @@ channels and settings are not. Write them with that firmware's own programming s
 
 This path has not been tested on a real radio yet. Keep your stock firmware file at hand.
 
+### Radios installed through the manufacturer's update mode
+
+Some radios are installed through the manufacturer's own update mode, over the radio's USB cable, instead of a
+bootloader the installer controls. Your radio's section in the [Radio reference](23-radios.md) says whether yours is
+one of them, and which keys start the update mode. The steps differ from the list above:
+
+1. **Radio** and **Build** as above.
+2. **Connect.** Turn the radio off, connect the USB cable, hold the update mode keys and turn the radio on. Choose
+   **Connect** and pick the radio's serial port. The installer asks the radio for its model and tells which hardware
+   variant it is. If you know the variant, you can pick it first; the installer stops if the radio reports another one.
+   A variant RadioFoundry has no image for is refused: nothing is written, and its original firmware can still be
+   written back (below).
+3. **Install.** The installer writes the image in small frames, each confirmed by the radio, and takes a minute or two.
+   The image is complete as released, DMR included: no original firmware file is needed. If the write stops (a cable
+   pulled, **Stop**), the radio stays in update mode: choose **Write Again**.
+4. **Done.** The radio installs the image on its own and restarts. Don't turn it off while it does.
+
+These radios have no backup in the installer: back up the codeplug with the manufacturer's CPS first. To put the
+original firmware back, choose **Help**, pick the radio and the original firmware, and select the three files of one
+manufacturer firmware version at once (`.CDD`, `.CDI` and `.spi`). The installer writes them only if the `.spi` names
+the model the radio reports.
+
 ### Updating RadioFoundry
 
 Start the radio normally with RadioFoundry running and choose **Update** in the web installer:
@@ -150,7 +172,8 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
    - A custom build's feature that the new release can't build for this radio (it now needs something the radio
      doesn't have) is listed with what it needs. Press **Disable These Features** to update without them, or
      **Edit Build** to change the build.
-   - Firmware too old to report its build gets the build step, starting from the closest match.
+   - If the installer can't tell which features the radio has, it asks you to check them on the next screen. It
+     starts with the closest match, and future updates remember what you choose.
    - The radio keeps the language it starts in. If an earlier update may have changed it by mistake, the installer
      asks whether to keep that language or start in English.
 3. **Save a backup first** is optional and off. An update keeps the channels, settings, calibration and codec.
@@ -221,7 +244,7 @@ there.
 
 | The installer offers it | Where |
 |---|---|
-| The browser has no WebUSB or Web Serial (Safari, Firefox) | The start page says so. The step that needs the radio shows the kit instead, with a picker for the stock firmware file |
+| The browser has no WebUSB or Web Serial (Safari), or no WebUSB (Firefox) | The start page says so. The step that needs the radio shows the kit instead, with a picker for the stock firmware file. Without WebUSB alone, radios that update over a programming cable still install in the browser |
 | The bootloader connect or the write fails | A line under the error |
 | The radio doesn't answer the cable within three minutes, or preparing it fails | A line under the error |
 
@@ -301,6 +324,21 @@ uses it. FM works, and DMR calls show "No codec: voice off". Flash again with `-
 ```
 rfoundry flash --release latest
 ```
+
+### Radios with the manufacturer's update mode
+
+On a radio installed through the manufacturer's update mode (above), rfoundry speaks that mode over the radio's USB
+serial port. Put the radio in update mode first. The install needs no original firmware file:
+
+```
+rfoundry detect --board BOARD                                      # the model and variant the radio reports
+rfoundry flash --release latest --board BOARD                       # install
+rfoundry restore-stock FIRMWARE.CDD --board BOARD                   # the original firmware back (.CDI, .spi beside it)
+```
+
+`--port` names the serial port when there is more than one. `--variant` refuses the write if the radio reports
+another variant than the one you name. rfoundry refuses a variant without a RadioFoundry image, and a firmware set
+whose `.spi` doesn't name the radio's model.
 
 ### Building it yourself
 
@@ -403,6 +441,9 @@ Factory Update Mode"), and Restore uses it too.
    (see your radio's section), load that backup; without one, load the manufacturer's firmware file. Or run the manufacturer's firmware
    upgrade tool and load the stock file.
 3. Write your codeplug backup with the manufacturer's CPS. The stock firmware can't read the codeplug RadioFoundry used.
+
+A radio installed through the manufacturer's update mode goes back from the update mode itself, with the three files
+of a manufacturer firmware version ([above](#radios-installed-through-the-manufacturers-update-mode)).
 
 On a radio installed over its programming cable, a restore writes only the parts of the radio's memory that differ
 from the backup. When it finishes, it says how many parts it wrote and how many already matched. A codec the radio

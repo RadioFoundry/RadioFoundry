@@ -62,6 +62,9 @@ bool calblock_row_blank(const calblock_t *b, const calblock_row_t *r);
 // The row's value at hz: linear between points, the first point's value below it, past the last point as the row's
 // flags say. False (and *out untouched) when the block isn't usable or the row is blank
 bool calblock_row_at(const calblock_t *b, const calblock_row_t *r, uint32_t hz, int32_t *out);
+// The same, and false also when a point the value at hz is read from is erased (0xFF or 0x00): for values that must
+// rest on measured points, such as a PA drive
+bool calblock_row_near(const calblock_t *b, const calblock_row_t *r, uint32_t hz, int32_t *out);
 
 // A byte of the block, 0xFF past its end or when nothing was read (diagnostics, the parts not decoded yet)
 uint8_t calblock_byte(const calblock_t *b, uint16_t offset);
