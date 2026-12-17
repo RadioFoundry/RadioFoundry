@@ -158,12 +158,12 @@ each.
 |---|---|
 | 0 Repeater (default) | The repeat only. The talker's copy is dropped (`dmr_call` stat `rx_sfr_direct`) |
 | 1 First copy | Both copies; each voice burst once, whichever comes first (`sfrDedupVoice`, stat `rx_sfr_dup`). The second copy of a header doesn't restart the burst sequence |
-| 2 Dual-path RX (`CONFIG_SFR_DUALPATH_RX`) | As first copy, but a voice burst with a frame whose C0 Golay check fails (`ambeFecDecode`) is held up to `DMR_SFR_DUALPATH_MS` (120 ms) for the other copy, and each failed frame is taken from it when its own check passes (stats `rx_sfr_held`, `rx_sfr_fixed`). A pass/fail check per frame, nothing ranked. No other copy in time: the burst plays as it came. Encrypted voice is never held |
+| 2 Dual-path RX | As first copy, but a voice burst with a frame whose C0 Golay check fails (`ambeFecDecode`) is held up to `DMR_SFR_DUALPATH_MS` (120 ms) for the other copy, and each failed frame is taken from it when its own check passes (stats `rx_sfr_held`, `rx_sfr_fixed`). A pass/fail check per frame, nothing ranked. No other copy in time: the burst plays as it came. Encrypted voice is never held |
 
 The setting is stored in bits 1-2 of the settings record's `rpt_beacon` byte (`settings-store.md`), set in
 Settings > Talk & listen > SFR receive and by debug link setting 30.
 
-CW ID (`CONFIG_SFR_CWID`, `core/radio/radio_cwid.c`): the repeater role can identify itself in Morse. The setting
+CW ID (`core/radio/radio_cwid.c`): the repeater role can identify itself in Morse. The setting
 `sfr_cwid` picks the interval: 0 off (default), 1 5 min, 2 10 min, 3 15 min, 4 30 min. It is stored in bits 3-5 of
 `rpt_beacon`, set in Settings > Talk & listen > SFR CW ID and by debug link setting 32.
 
