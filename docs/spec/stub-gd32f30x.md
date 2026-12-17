@@ -199,7 +199,7 @@ this platform yet.
 
 | Item | Why it matters |
 |---|---|
-| The vendor bootloader with an erased application | seen on a radio of this platform: its bootloader doesn't stay in its update mode when it finds the first application word erased. It starts nothing, shows nothing and doesn't come up on USB until the update-mode keys (that radio's bring-up page). An install cut short is finished by the same write again before any reset or power cycle; `--boot reset` refuses an uncommitted application (`--force` resets anyway) |
+| The bootloader with an erased application | seen on a radio of this platform: its bootloader doesn't stay in its update mode when it finds the first application word erased. It starts nothing, shows nothing and doesn't come up on USB until the update-mode keys (that radio's hardware page). So an install cut short is finished in one of two ways. While the radio is still on, the stub runs and holds the power latch: the same command again attaches to the stub and carries on, with no reset or power cycle ([stub-stm32f4.md](stub-stm32f4.md) 7). Once the radio was switched off: remove all power (supply or battery, and the USB cable) for 15 s, hold the update-mode keys while power is connected, and install in update mode. `--boot reset` refuses an uncommitted application (`--force` resets anyway) |
 | Hardware | nothing has run on a radio: the adopt and cold USB starts, the FMC erase and program, the entry itself |
 | A flasher route | the web flasher's update backends for these radios use the vendor update mode only |
 
