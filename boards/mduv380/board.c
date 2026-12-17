@@ -117,14 +117,14 @@ const uvf_variant_t uvf_variant = {
 static bool rx_ext_on;
 #endif
 
+// Widened past the factory 136-174 / 400-480 MHz. The AT1846S, its filters and the PA are rated for the factory
+// bands, so power and sensitivity at the edges are not guaranteed (hardware-mduv380.md, "Extended bands")
 static const band_t bands[] = {
-	{ 136000000, 174000000, true },
-	{ 400000000, 480000000, true },
+	{ 136000000, 260000000, true },
+	{ 370000000, 520000000, true },
 #if CONFIG_RX_EXT
-	// Receive only past the rated bands, while the user turns it on: the AT1846S data sheet. Keep these last
+	// Receive only past the bands, while the user turns it on: the AT1846S data sheet. Keep these last
 	{ 134000000, 136000000, false },
-	{ 200000000, 260000000, false },
-	{ 480000000, 520000000, false },
 #endif
 };
 
@@ -188,7 +188,7 @@ const board_t board = {
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
-	.rx_ext_count = 3,
+	.rx_ext_count = 1,
 	.rx_ext_on = &rx_ext_on,
 #endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
