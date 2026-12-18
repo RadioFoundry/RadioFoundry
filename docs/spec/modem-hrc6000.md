@@ -1121,9 +1121,9 @@ Which boards do is on their hardware pages. The chip's FM receive RAM is a copy 
 the driver feeds the core's soft modem (`core/air/air_softmodem.c`, [air-interface.md](air-interface.md)) from it.
 Transmit stays 10.3, so a profile the chip can't send gets no fit at all.
 
-Set-up (`copy_on`): 0x41 = 0x00, 0x36 = 0x00, 0x60 = 0x00, 0x34 = 0x00 (every receive audio filter off), 0x10 = 0x80
-(FM), 0x81 with bit 1 set (the FM receive RAM's interrupt), 0x83 = 0xFF. 0x34 and 0x81 are read first and written
-back at close.
+Set-up (`copy_on`): 0x41 = 0x00, 0x40 = 0xC3 (passive timing), 0x36 = 0x00, 0x60 = 0x00, 0x34 = 0x00 (every
+receive audio filter off), 0x10 = 0x80 (FM), 0x81 with bit 1 set (the FM receive RAM's interrupt), 0x83 = 0xFF. 0x34
+and 0x81 are read first and written back at close.
 
 - The RAM is page 2 0x030: two halves of 256 samples, 16 bits big endian, 8 kHz. 0x82 bit 1 comes when a half is
   full, every 32 ms. With 0x10 back at its DMR value the RAM stops filling, so the chip stays in FM for the whole
@@ -1143,7 +1143,9 @@ back at close.
 - The band is 0 to 2750 Hz flat (`HRC6000_AIR_COPY_HI_HZ`, the -3 dB edge through the RF chip). A board that gives its
   measured inverse of the copy (`rx_eq`) states the wider edge it reaches with it. The counts per kHz are not known (`rx_counts_per_khz` 0): the soft modem takes the level
   from each sync. Positive is above the carrier.
-- For a transmission the chip leaves FM for the set-up of 10.3, and `rx_setup` after it is `copy_on` again.
+- For a transmission the chip leaves FM for the set-up of 10.3, and `rx_setup` after it is `copy_on` again. That
+  puts 0x40 back from the transmission's own timing (0xE3): left there, the copy's samples came garbled (DCH errors
+  on about a third of YSF frames, measured on a radio) until the channel was entered again.
 - No half for 200 ms (`AIR_COPY_STALL_US`) while a session or the tap receives this way, not transmitting and not
   suspended: the poll reads 0x82, runs `copy_on` again (which clears 0x82), and the next half is a gap. Each one counts
   in `copy_restarts` (`airp.copy_restarts`); the board keeps the first one's 0x82, EXTI_PR, the interrupt port's IDR
