@@ -689,22 +689,6 @@ static bool volume_zero = false;	// knob at the bottom: silent (the lowest gain,
 static bool fm_muted;		// the core's speaker_mute: FM silent, its feed-through (and APRS's I2S copy) kept
 static SemaphoreHandle_t speaker_lock;
 
-// HR_C6000 codec set for PCM playback: DAC to the line out (4:0xE2 bit 1), and in DMR the codec under MCU control
-// (4:0xE0 = 0xC9) with the I2S mode bits of 4:0x22 (0x06, as at init and in the 0x86 TX start) kept set
-static void pcm_codec_on(void)
-{
-	uint8_t v;
-	if (hrc_read(&r.modem, 4, 0xE2, &v) && (v & 0x02u) == 0) {
-		count(hrc_write(&r.modem, 4, 0xE2, (uint8_t)(v | 0x02u)));
-	}
-	if (r.mode == RADIO_MODE_DMR) {
-		count(hrc_write(&r.modem, 4, 0xE0, 0xC9));
-		if (hrc_read(&r.modem, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
-			count(hrc_write(&r.modem, 4, 0x22, (uint8_t)(v | 0x06u)));
-		}
-	}
-}
-
 static void speaker_apply(void)
 {
 	bool locked = speaker_lock != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
@@ -719,7 +703,7 @@ static void speaker_apply(void)
 	count(hrc6000_fm_audio(&r.modem, fm));	// FM feed-through only for FM; PCM comes from the codec DAC
 	if (on) {
 		if (pcm) {
-			pcm_codec_on();
+			count(hrc6000_pcm_out(&r.modem, r.mode == RADIO_MODE_DMR));
 		}
 		PIN_WRITE(PIN_RX_AUDIO_MUX, true);	// HR_C6000 line out to the amp
 		PIN_WRITE(PIN_AMP_EN, true);
@@ -880,10 +864,7 @@ static void inject_stop(void)
 	}
 	r.inject = false;
 	uvf_pwm_audio(NULL);
-	uint8_t e0;
-	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
-		count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
-	}
+	count(hrc6000_codec_input(&r.modem, 0));	// the microphone again
 	count(hrc_set_mic_gain(&r.modem, hrc6000_mic_gain(FM_MIC_GAIN, r.mic_offset_db)));	// at the user's level
 }
 
@@ -896,13 +877,8 @@ bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	if (!r.tx_on || r.mode != RADIO_MODE_FM || mode != AUDIO_TAP_VOICE) {
 		return false;	// flat (0x34's processing off) isn't offered: the PWM path stops at the codec's 3.5 kHz
 	}
-	uint8_t e0;
-	if (!hrc_read(&r.modem, 4, 0xE0, &e0)) {
-		count(false);
-		return false;
-	}
 	uvf_pwm_audio(pull);
-	count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)((e0 & ~0x40u) | 0x06u)));
+	count(hrc6000_codec_input(&r.modem, HRC6000_E0_MIC_P | HRC6000_E0_MIC_N));
 	count(hrc_set_mic_gain(&r.modem, FM_MIC_GAIN));	// the PWM level is scaled for this gain, not the user's Mic gain
 	r.inject = true;
 	return true;

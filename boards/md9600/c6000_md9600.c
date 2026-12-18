@@ -124,22 +124,6 @@ static void ref_offset(uint32_t hz)
 static bool fm_wanted, pcm_wanted, band_vhf, warm_wanted;
 static SemaphoreHandle_t speaker_lock;
 
-// The codec DAC to the line out (4:0xE2 bit 1); in DMR also the codec under MCU control (4:0xE0 = 0xC9) with the I2S
-// mode bits of 4:0x22 kept set (the HR_C6000's PCM playback set-up on the other radios)
-static void codec_out(void)
-{
-	uint8_t v;
-	if (hrc_read(&modem, 4, 0xE2, &v) && (v & 0x02u) == 0) {
-		count(hrc_write(&modem, 4, 0xE2, (uint8_t)(v | 0x02u)));
-	}
-	if (diag.dmr) {
-		count(hrc_write(&modem, 4, 0xE0, 0xC9));
-		if (hrc_read(&modem, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
-			count(hrc_write(&modem, 4, 0x22, (uint8_t)(v | 0x06u)));
-		}
-	}
-}
-
 static void speaker_apply(void)
 {
 	bool locked = speaker_lock != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
@@ -151,7 +135,7 @@ static void speaker_apply(void)
 		PIN_WRITE(PIN_AF_MUTE, true);	// mute first, then switch
 	}
 	if (s.codec_out && diag.up) {
-		codec_out();
+		count(hrc6000_pcm_out(&modem, diag.dmr));
 	}
 	PIN_WRITE(PIN_AF_BAND, s.af_vhf);
 	PIN_WRITE(PIN_FM_MUTE, s.fm_pass);
@@ -279,9 +263,8 @@ static void inject_stop(void)
 	}
 	injecting = false;
 	md9600_pwm_audio(NULL, 0);
-	uint8_t e0;
-	if (fm_tx && hrc_read(&modem, 4, 0xE0, &e0)) {
-		count(hrc_write(&modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
+	if (fm_tx) {
+		count(hrc6000_codec_input(&modem, 0));	// the microphone again
 		count(hrc_set_mic_gain(&modem, hrc6000_mic_gain(FM_MIC_GAIN, mic_offset_db)));	// at the user's level
 	}
 }
@@ -295,13 +278,8 @@ static bool fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	if (!fm_tx || mode != AUDIO_TAP_VOICE) {
 		return false;	// no flat path: the PWM goes through the codec's voice filter
 	}
-	uint8_t e0;
-	if (!hrc_read(&modem, 4, 0xE0, &e0)) {
-		count(false);
-		return false;
-	}
 	md9600_pwm_audio(pull, INJECT_AMP);
-	count(hrc_write(&modem, 4, 0xE0, (uint8_t)((e0 & ~0x40u) | 0x06u)));	// MIC_P / MIC_N in, LINEIN1 out
+	count(hrc6000_codec_input(&modem, HRC6000_E0_MIC_P | HRC6000_E0_MIC_N));
 	count(hrc_set_mic_gain(&modem, FM_MIC_GAIN));
 	injecting = true;
 	return true;

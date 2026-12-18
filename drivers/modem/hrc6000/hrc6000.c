@@ -127,6 +127,22 @@ bool hrc6000_codec_input(hrc_t *dev, uint8_t e0_bits)
 	return hrc_write(dev, 4, 0xE0, e0_bits != 0u ? (uint8_t)(0x89u | e0_bits) : e0_mic(dev));
 }
 
+bool hrc6000_pcm_out(hrc_t *dev, bool dmr)
+{
+	uint8_t v;
+	bool ok = true;
+	if (hrc_read(dev, 4, 0xE2, &v) && (v & 0x02u) == 0) {
+		ok &= hrc_write(dev, 4, 0xE2, (uint8_t)(v | 0x02u));
+	}
+	if (dmr) {
+		ok &= hrc_write(dev, 4, 0xE0, e0_mic(dev));
+		if (hrc_read(dev, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
+			ok &= hrc_write(dev, 4, 0x22, (uint8_t)(v | 0x06u));
+		}
+	}
+	return ok;
+}
+
 bool hrc6000_tx_lead(hrc_t *dev, uint8_t steps)
 {
 	return hrc_write(dev, 4, 0x12, (uint8_t)(steps & 0x3Fu));

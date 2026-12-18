@@ -78,6 +78,9 @@ void hrc6000_mic_input(hrc_t *dev, uint8_t e0_bits);
 // The codec's input during FM or DMR transmit: e0_bits (HRC6000_E0_*) in place of the microphone, or 0 for the
 // microphone again. The mode set-ups put the microphone back
 bool hrc6000_codec_input(hrc_t *dev, uint8_t e0_bits);
+// The codec set for PCM playback: its DAC to the line out (4:0xE2 bit 1), and in DMR the codec under MCU control with
+// the I2S mode bits of 4:0x22 (0x06, as at init and in the TX start) kept set
+bool hrc6000_pcm_out(hrc_t *dev, bool dmr);
 // RF_TX_INTER's advance (4:0x12 bits 5-0): the RF TX interrupt this many steps ahead of the slot, for a board that
 // retunes its one synthesizer per burst (gotchas 14.6); 0 puts it back
 bool hrc6000_tx_lead(hrc_t *dev, uint8_t steps);
