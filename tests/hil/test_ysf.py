@@ -542,7 +542,7 @@ def test_ysf_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
     check_over(lines, stats, grew, v0.get("ysf.callsign"), v0.get("ysf.rid"), STORED_TX_DGID, dt)
 
 
-@pytest.mark.feature("ysf")
+@pytest.mark.feature("ysf", optional=True)
 @pytest.mark.radio_tx
 def test_ysf_tx_refused_no_codec(radio, pytestconfig):
     mhz = rig(pytestconfig, "ysf-mhz")
