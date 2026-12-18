@@ -209,9 +209,10 @@ OFB repeats its keystream if a seed is reused with the same key.
 | Restart | Skip to the saved end. TX waits for the next reservation to reach flash. |
 | Settings reset or restore | The on-radio reset preserves the saved end. A live restore is repaired from RAM before AES TX resumes. Replace the traffic keys after restoring an older raw image, which can rewind the sequence. |
 
-#### 5.1.2 Open points
+#### 5.1.2 Verification and limits
 
-- Published IV and EHR vectors and encrypted TX and RX pass host tests. Commercial-radio interoperability is pending.
+- Published IV and EHR vectors and encrypted TX and RX pass host tests.
+- On-air NXDN96 interoperability and NXDN48 missing-key transmit refusal are verified in the [bring-up record](../testing/dm32-bringup.md#nxdn-aes-256).
 - The host suite checks the OFB byte transform with the published UDCH vector. Firmware supports AES voice calls only.
 - OFB provides no authentication or replay protection. The shared AES core uses secret-indexed S-box tables.
 
