@@ -58,12 +58,12 @@ typedef struct {
 	uint16_t wait_ms;
 } bt_at_step_t;
 
-// The module's set-up. The first queries read nothing back here but answer for a module that works. AGHF? asks the
-// role; AGHF=0, sent only when the answer isn't 0 (or there was none), picks the normal role and restarts the module
-// (+READY). AUTOCONN=1 reconnects the last device by itself; the gains are the middle of the module's range; SPKEN=0
-// keeps the headset's speaker path off until audio is routed. These four have no query form the radio knows of, so
-// they are sent again each time
-#define BT_AT_SETUP_STEPS	9u
+// The module's set-up. The first queries read the module's PIN, its name and its link (bt_at.h keeps them). AGHF?
+// asks the role; AGHF=0, sent only when the answer isn't 0 (or there was none), picks the normal role and restarts the
+// module (+READY). AUTOCONN=1 reconnects the last device by itself; SPKEN=0 keeps the headset's speaker path off until
+// audio is routed. These two have no query form the radio knows of, so they are sent again each time. The levels
+// follow once the module is on (bt_at_ctl.h): their range is the module firmware's
+#define BT_AT_SETUP_STEPS	7u
 #define BT_AT_STEP_RESUME	3u	// AGHF?: where a module back from a supply cut picks up
 #define BT_AT_STEP_ROLE		4u	// AGHF=0
 static const bt_at_step_t bt_at_setup_steps[BT_AT_SETUP_STEPS] = {
@@ -73,8 +73,6 @@ static const bt_at_step_t bt_at_setup_steps[BT_AT_SETUP_STEPS] = {
 	{ "AT+AGHF?\r\n", BT_AT_R_AGHF, 4, BT_AT_REPLY_MS },
 	{ "AT+AGHF=0\r\n", BT_AT_R_READY, 1, BT_AT_RESTART_MS },
 	{ "AT+AUTOCONN=1\r\n", BT_AT_R_OK, 2, BT_AT_REPLY_MS },
-	{ "AT+MICGAIN=230\r\n", BT_AT_R_OK, 2, BT_AT_REPLY_MS },
-	{ "AT+SPKGAIN=235\r\n", BT_AT_R_OK, 2, BT_AT_REPLY_MS },
 	{ "AT+SPKEN=0\r\n", BT_AT_R_OK, 2, BT_AT_REPLY_MS },
 };
 // The APRS board's own command: the module on behind it (the board may hold it off from before)
@@ -92,6 +90,7 @@ typedef struct {
 	bool restarted;		// the probe already restarted the module (once at most; diagnostics too)
 	bool want_on;		// the user's setting
 	bool sent;		// the step's command went out (it waits for the reply)
+	uint8_t steps;		// the set-up steps this module takes, from the first (bt_at_session_steps)
 	uint32_t t;		// when the state or the last send began
 	uint32_t busy;		// the last time an audio path was live (bt_at_session_may)
 } bt_at_session_t;
@@ -109,6 +108,14 @@ static inline void bt_at_session_init(bt_at_session_t *s, bool on, uint32_t now)
 	s->want_on = on;
 	s->t = now;
 	s->busy = now - BT_AT_HOLDOFF_MS;	// no hold-off at power-on: the probe's timing matters there
+	s->steps = BT_AT_SETUP_STEPS;
+}
+
+// A module whose firmware takes only the first n set-up steps (through the role, BT_AT_STEP_ROLE + 1, at least): the
+// rest aren't known to work there
+static inline void bt_at_session_steps(bt_at_session_t *s, uint8_t n)
+{
+	s->steps = n < BT_AT_STEP_ROLE + 1u ? (uint8_t)(BT_AT_STEP_ROLE + 1u) : n > BT_AT_SETUP_STEPS ? BT_AT_SETUP_STEPS : n;
 }
 
 // Whether the session may act now: no audio path live (quiet, from the board) and none for BT_AT_HOLDOFF_MS
@@ -255,7 +262,7 @@ static inline bt_at_do_t bt_at_session_tick(bt_at_session_t *s, const bt_at_t *b
 			if (next == BT_AT_STEP_ROLE && bt_at_aghf(b) == 0) {
 				next++;		// already the normal role: no restart
 			}
-			if (next < BT_AT_SETUP_STEPS) {
+			if (next < s->steps) {
 				bt_at_session_go(s, BT_AT_S_SETUP, next, now);
 			} else {
 				bt_at_session_go(s, BT_AT_S_ON, 0, now);

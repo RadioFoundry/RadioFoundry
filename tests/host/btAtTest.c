@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// A Bluetooth module's AT lines (drivers/input/bt_at): presence, the APRS board and both versions, the three PTT
+// A Bluetooth module's AT lines (drivers/bluetooth): presence, the APRS board and both versions, the three PTT
 // sources and the hand mic's keys in the data tunnel, payloads read by their length, the data link, the
-// board's binary APRS frames, a dropped link or a restarted module releasing PTT, and bad bytes and long lines. Then
-// the session (bt_at_session.h): probe, a restart for a module that doesn't answer, the set-up, on and off
+// board's binary APRS frames, a dropped link or a restarted module releasing PTT, and bad bytes and long lines, a byte
+// stream through the tunnels and its answers, scans, links and their kinds, the user's requests as lines and the data
+// link's rings. Then the session (bt_at_session.h): probe, a restart for a module that
+// doesn't answer, the set-up (all of it, or the first steps only), on and off
 #include <stdio.h>
-#include "input/bt_at/bt_at_session.h"
+#include "bluetooth/bt_at_session.h"
+#include "bluetooth/bt_at_ctl.h"
+#include "bluetooth/bt_at_stream.h"
 
 static int failures;
 
@@ -21,6 +25,15 @@ static void feed_n(bt_at_t *b, const uint8_t *p, size_t n)
 static void feed(bt_at_t *b, const char *s)
 {
 	feed_n(b, (const uint8_t *)s, strlen(s));
+}
+
+// The core allowed every linked device everything (bt_at_allow)
+static void allow_all(bt_at_t *b)
+{
+	for (uint8_t i = 0; i < b->links; i++) {
+		CHECK(bt_at_allow(b, b->linked[i].addr, HAL_BT_USE_ALL));
+	}
+	b->data_uses = HAL_BT_USE_ALL;
 }
 
 // An +ADATA line and its payload, as the module sends them
@@ -62,8 +75,13 @@ static void test_ptt_sources(void)
 {
 	bt_at_t b;
 	bt_at_init(&b);
-	feed(&b, "+PTTKEY=1\r\n");
-	CHECK(b.fob_ptt && bt_at_ptt(&b));
+	// A PTT button the core hasn't allowed (a device that linked unasked): its key is seen, not used
+	feed(&b, "+CONN=112233445566,PTT\r\n+PTTKEY=1\r\n");
+	CHECK(b.fob_ptt && !bt_at_ptt(&b));
+	static const uint8_t fob[6] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 }, other[6] = { 1, 2, 3, 4, 5, 6 };
+	CHECK(!bt_at_allow(&b, other, HAL_BT_USE_PTT));	// not linked
+	CHECK(bt_at_allow(&b, fob, HAL_BT_USE_AUDIO) && !bt_at_ptt(&b));	// allowed audio only
+	CHECK(bt_at_allow(&b, fob, HAL_BT_USE_PTT) && bt_at_ptt(&b));
 	feed(&b, "+PTTKEY=0\r\n");
 	CHECK(!bt_at_ptt(&b));
 	// the module prints ':'
@@ -160,6 +178,56 @@ static void test_payloads(void)
 	CHECK(b.in == BT_AT_IN_LINE && !b.data_link && b.fob_ptt);
 }
 
+static uint8_t stream[64];
+static unsigned nstream;
+
+static void stream_byte(uint8_t c)
+{
+	if (nstream < sizeof(stream)) {
+		stream[nstream++] = c;
+	}
+}
+
+// A byte stream through the tunnels (a serial link carrying the debug link): every payload byte, binary too, in order,
+// nothing of the lines around them; the answer goes back in the tunnel the last payload came in
+static void test_stream(void)
+{
+	bt_at_t b;
+	bt_at_init(&b);
+	b.data_byte = stream_byte;
+	nstream = 0;
+	const uint8_t req[] = { 0xA5, 0x5A, 0x01, 0x07, 0x02, 0x00, '\r', '\n' };
+	feed(&b, "+CONN=0123456789AB,SPP\r\n+ADATA:00,8\r\n");
+	feed_n(&b, req, sizeof(req));
+	feed(&b, "\r\nOK\r\n+ADATA:00,2\r\n");
+	feed_n(&b, (const uint8_t *)"\x34\x12", 2);
+	feed(&b, "\r\n");
+	CHECK(nstream == 10 && memcmp(stream, req, sizeof(req)) == 0 && stream[8] == 0x34 && stream[9] == 0x12);
+	CHECK(b.tunnel_ch == 0 && !b.tunnel_data && b.errors == 0 && b.reply == BT_AT_R_OK);
+	char head[BT_AT_SEND_HEADER];
+	CHECK(bt_at_reply_header(&b, head, 224) == 17u && memcmp(head, "AT+ADATA=00,224\r\n", 17) == 0 && b.send_wait);
+	// The LE tunnel: answered in its own kind, its channel kept
+	feed(&b, "+DATA:07,1\r\nZ");
+	CHECK(nstream == 11 && stream[10] == 'Z' && b.tunnel_ch == 7 && b.tunnel_data);
+	CHECK(bt_at_reply_header(&b, head, 5) == 16u && memcmp(head, "AT+DATA=07,005\r\n", 16) == 0);
+	// A channel that isn't one: tunnel 00
+	feed(&b, "+ADATA:x,1\r\nQ");
+	CHECK(b.tunnel_ch == 0 && !b.tunnel_data && nstream == 12);
+	// The hand mic's header is unchanged
+	bt_at_send_header(&b, head, 9);
+	CHECK(memcmp(head, "AT+ADATA=01,009\r\n", BT_AT_SEND_HEADER) == 0);
+	// A host's link (SPP, also over Low Energy): the data link up and down, no entry, a PTT button's link untouched
+	bt_at_init(&b);
+	feed(&b, "+CONN=112233445566,PTT\r\n+PTTKEY=1\r\n");
+	allow_all(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	CHECK(b.data_link && b.links == 1 && bt_at_linked(&b));
+	feed(&b, "+DATA:00,6\r\nFFE3\r\n");	// the payload's CR LF is payload, not a line end
+	CHECK(b.tunnel_data && b.lines == 4u && b.errors == 0u);
+	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
+	CHECK(!b.data_link && b.links == 1 && bt_at_ptt(&b));
+}
+
 // An AX.25 frame with its FCS, as the board sends it: "+APRS:", the flag, the frame, the FCS low byte first, the flag
 static size_t aprs_frame(uint8_t *out, bool good_fcs)
 {
@@ -232,6 +300,8 @@ static void test_release(void)
 	const char *ends[] = { "+DISC=0011223344AA,PTT-1\r\n", "+READY\r\n", "+CONN=000000000000,\r\n" };
 	for (unsigned i = 0; i < 3; i++) {
 		bt_at_init(&b);
+		feed(&b, "+CONN=0011223344AA,PTT-1\r\n");
+		allow_all(&b);
 		feed(&b, "+PTTKEY=1\r\n+HFREQ:1\r\n");
 		tunnel(&b, "+PTT=P\r\n");
 		CHECK(bt_at_ptt(&b));
@@ -241,6 +311,7 @@ static void test_release(void)
 	// a connection to a real address doesn't
 	bt_at_init(&b);
 	feed(&b, "+PTTKEY=1\r\n+CONN=0011223344AA,PTT-1\r\n");
+	allow_all(&b);
 	CHECK(bt_at_ptt(&b));
 	// a restart ends the data link too
 	tunnel(&b, "data");
@@ -249,7 +320,7 @@ static void test_release(void)
 }
 
 // Links: counted up by +CONN with an address, down by +DISC or the all-zero address, cleared by +READY; never below 0
-// and never past BT_AT_LINKS_MAX
+// and never past BT_AT_LINKED_MAX; a device linked again keeps one entry
 static void test_links(void)
 {
 	bt_at_t b;
@@ -264,12 +335,311 @@ static void test_links(void)
 	CHECK(b.links == 0);
 	feed(&b, "+DISC=0011223344AA,PTT-1\r\n");
 	CHECK(b.links == 0);
-	for (unsigned i = 0; i < BT_AT_LINKS_MAX + 3u; i++) {
-		feed(&b, "+CONN=0011223344AA,PTT-1\r\n");
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN=0011223344AA,PTT-1\r\n");
+	CHECK(b.links == 1);
+	for (unsigned i = 0; i < BT_AT_LINKED_MAX + 3u; i++) {
+		char line[40];
+		snprintf(line, sizeof(line), "+CONN=00112233440%u,BT01\r\n", i);
+		feed(&b, line);
 	}
-	CHECK(b.links == BT_AT_LINKS_MAX);
+	CHECK(b.links == BT_AT_LINKED_MAX);
 	feed(&b, "+READY\r\n");
 	CHECK(b.links == 0);
+	// A query's answer, one line per role: a role with no link leaves the others' links up; a profile word is no name
+	feed(&b, "+CONN:2CCF6748017A,HOSTDEVICE\r\n+CONN=0011223344AA,PTT-1\r\n");
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_PHONE && b.linked[0].name[0] == '\0');
+	feed(&b, "+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 2);
+	feed(&b, "+CONN:000000000000,PTTKEYDEVICE\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_PHONE);
+	feed(&b, "+CONN:0011223344CC,Headset X\r\n+CONN:000000000000,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_PHONE);
+	feed(&b, "+CONN:0011223344CC,Headset X\r\n");
+	CHECK(b.links == 2 && strcmp(b.linked[1].name, "Headset X") == 0);
+	// A hands-free role (AG, HF) is no name either: the screens then show the kind and the address
+	feed(&b, "+READY\r\n+CONN=0011223344DD,AG\r\n+CONN=0011223344EE,HF\r\n");
+	CHECK(b.links == 2 && b.linked[0].name[0] == '\0' && b.linked[1].name[0] == '\0');
+	CHECK(bt_at_is_profile("AG") && bt_at_is_profile("SPP") && !bt_at_is_profile("AGX") && !bt_at_is_profile("BT01"));
+}
+
+// A scan: each device once, its kind from its class, its rssi and name; the all-zero address ends it; the list stops
+// at BT_AT_SCAN_MAX. A link to a found device takes its kind and name
+static void test_scan(void)
+{
+	bt_at_t b;
+	bt_at_init(&b);
+	b.scanning = true;
+	feed(&b, "+SCAN:A0B1C2D3E4F5,240404,-065,\"Headset X\"\r\n");
+	feed(&b, "+SCAN=A0B1C2D3E4F6,5A020C,-80,Phone\r\n");
+	feed(&b, "+SCAN:A0B1C2D3E4F5,240404,-060,\"Headset X\"\r\n");	// again: one entry, updated
+	CHECK(b.scan_n == 2 && b.scanning);
+	CHECK(b.scan[0].kind == HAL_BT_KIND_HEADSET && b.scan[0].rssi == -60 && strcmp(b.scan[0].name, "Headset X") == 0);
+	CHECK(b.scan[1].kind == HAL_BT_KIND_PHONE && b.scan[1].rssi == -80 && strcmp(b.scan[1].name, "Phone") == 0);
+	feed(&b, "+SCAN:000000000000\r\n");
+	CHECK(!b.scanning && b.scan_n == 2);
+	for (unsigned i = 0; i < BT_AT_SCAN_MAX + 2u; i++) {
+		char line[64];
+		snprintf(line, sizeof(line), "+SCAN:0000000000%02X,200420,-70,Car %u\r\n", i + 1u, i);
+		feed(&b, line);
+	}
+	// Full: a stronger device takes the weakest's place (the phone at -80), an equal one doesn't get in
+	CHECK(b.scan_n == BT_AT_SCAN_MAX && b.scan[2].kind == HAL_BT_KIND_CAR);
+	CHECK(strcmp(b.scan[1].name, "Car 2") == 0 && b.scan[0].rssi == -60);
+	feed(&b, "+SCAN:0000000000AA,200420,-90,Far\r\n");
+	CHECK(bt_at_peer_find(b.scan, b.scan_n, (const uint8_t[6]){ 0, 0, 0, 0, 0, 0xAA }) < 0);
+	// A link to the found headset: its kind and name from the scan
+	uint8_t gen = b.link_gen;
+	feed(&b, "+CONN=A0B1C2D3E4F5,HFP\r\n");
+	CHECK(b.links == 1 && b.link_gen == (uint8_t)(gen + 1u) && b.linked[0].kind == HAL_BT_KIND_HEADSET);
+	CHECK(strcmp(b.linked[0].name, "HFP") == 0);	// the link's own word, as the module names it
+	// A PTT button: its kind from the profile word, no name from it
+	feed(&b, "+CONN=112233445566,PTT\r\n");
+	CHECK(b.links == 2 && b.linked[1].kind == HAL_BT_KIND_PTT && b.linked[1].name[0] == '\0');
+	// A long name is cut at HAL_BT_NAME_MAX; the module's own name, PIN, audio link and button battery
+	feed(&b, "+LENAME:\"A very long radio name here\"\r\n+PIN:1234\r\n+AUDIO:1\r\n+PTTBATT:2.9V\r\n");
+	CHECK(strlen(b.name) == HAL_BT_NAME_MAX && strncmp(b.name, "A very long radio na", HAL_BT_NAME_MAX) == 0);
+	CHECK(strcmp(b.pin, "1234") == 0 && b.audio && strcmp(b.ptt_batt, "2.9V") == 0 && b.reply == BT_AT_R_PIN);
+	feed(&b, "+AUDIO:0\r\n");
+	CHECK(!b.audio);
+}
+
+static void test_kinds(void)
+{
+	CHECK(bt_at_kind_of_class(0x240404) == HAL_BT_KIND_HEADSET);
+	CHECK(bt_at_kind_of_class(0x200408) == HAL_BT_KIND_HEADSET);	// hands-free
+	CHECK(bt_at_kind_of_class(0x200418) == HAL_BT_KIND_HEADPHONES);
+	CHECK(bt_at_kind_of_class(0x200420) == HAL_BT_KIND_CAR);
+	CHECK(bt_at_kind_of_class(0x200410) == HAL_BT_KIND_MIC);
+	CHECK(bt_at_kind_of_class(0x5A020C) == HAL_BT_KIND_PHONE);
+	CHECK(bt_at_kind_of_class(0x000104) == HAL_BT_KIND_PHONE);	// a computer
+	CHECK(bt_at_kind_of_class(0x000500) == HAL_BT_KIND_OTHER);
+	CHECK(bt_at_kind_of_link("PTT-1") == HAL_BT_KIND_PTT && bt_at_kind_of_link("SPP") == HAL_BT_KIND_PHONE);
+	CHECK(bt_at_kind_of_link("HOSTDEVICE") == HAL_BT_KIND_PHONE && bt_at_kind_of_link("BT01") == HAL_BT_KIND_OTHER);
+	CHECK(bt_at_kinds[HAL_BT_KIND_PTT].le && !bt_at_kinds[HAL_BT_KIND_HEADPHONES].audio_in);
+	// A link nobody classified (a hands-free link the module made on its own) never takes the speaker or the mic
+	CHECK(bt_at_kind_of_link("HF") == HAL_BT_KIND_OTHER);
+	CHECK(!bt_at_kinds[HAL_BT_KIND_OTHER].audio_in && !bt_at_kinds[HAL_BT_KIND_OTHER].audio_out);
+}
+
+static bool line_is(bt_at_ctl_t *c, bt_at_t *b, const char *want)
+{
+	char out[BT_AT_CTL_LINE];
+	uint8_t n = bt_at_ctl_line(c, b, out);
+	size_t w = strlen(want);
+	if (n != w + 2u || memcmp(out, want, w) != 0 || out[w] != '\r' || out[w + 1u] != '\n') {
+		printf("  got \"%.*s\" want \"%s\"\n", n > 2u ? n - 2 : 0, out, want);
+		return false;
+	}
+	return true;
+}
+
+// The user's requests, one line each in a fixed order, each asked twice sent once; then the audio path's switches
+static void test_ctl(void)
+{
+	bt_at_t b;
+	bt_at_ctl_t c;
+	bt_at_init(&b);
+	bt_at_ctl_init(&c);
+	char out[BT_AT_CTL_LINE];
+	b.audio = false;
+	c.audio = 0;
+	c.audio_sent = 0;
+	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	strcpy(b.name, "N4 radio");
+	strcpy(b.pin, "123456");
+	c.mic = 7;
+	c.spk = 230;
+	static const uint8_t addr[6] = { 0xA0, 0xB1, 0xC2, 0xD3, 0xE4, 0xF5 };
+	memcpy(c.addr, addr, 6);
+	bt_at_ctl_ask(&c, BT_AT_DO_SPKGAIN);
+	bt_at_ctl_ask(&c, BT_AT_DO_SCAN);
+	bt_at_ctl_ask(&c, BT_AT_DO_SCAN);
+	bt_at_ctl_ask(&c, BT_AT_DO_DISC);
+	bt_at_ctl_ask(&c, BT_AT_DO_CONN);
+	bt_at_ctl_ask(&c, BT_AT_DO_LENAME);
+	bt_at_ctl_ask(&c, BT_AT_DO_DNAME);
+	bt_at_ctl_ask(&c, BT_AT_DO_PIN);
+	bt_at_ctl_ask(&c, BT_AT_DO_CONN_Q);
+	bt_at_ctl_ask(&c, BT_AT_DO_MICGAIN);
+	b.scan_n = 3;
+	CHECK(line_is(&c, &b, "AT+DISC=000000000000"));
+	CHECK(line_is(&c, &b, "AT+SCAN=1") && b.scan_n == 0 && b.scanning);
+	CHECK(line_is(&c, &b, "AT+CONN=A0B1C2D3E4F5"));
+	CHECK(line_is(&c, &b, "AT+LENAME=\"N4 radio\""));
+	CHECK(line_is(&c, &b, "AT+DNAME=\"N4 radio\""));
+	CHECK(line_is(&c, &b, "AT+PIN=123456"));
+	CHECK(line_is(&c, &b, "AT+CONN?"));
+	CHECK(line_is(&c, &b, "AT+MICGAIN=7"));
+	CHECK(line_is(&c, &b, "AT+SPKGAIN=230"));
+	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	// The longest name still fits the line
+	memset(b.name, 'x', HAL_BT_NAME_MAX);
+	b.name[HAL_BT_NAME_MAX] = '\0';
+	bt_at_ctl_ask(&c, BT_AT_DO_LENAME);
+	CHECK(bt_at_ctl_line(&c, &b, out) == 11u + HAL_BT_NAME_MAX + 1u + 2u);
+	// The audio path: the link first when it opens, last when it closes
+	c.audio = BT_AT_AUDIO_LINK | BT_AT_AUDIO_SPK;
+	CHECK(line_is(&c, &b, "AT+AUDIO=1"));
+	CHECK(line_is(&c, &b, "AT+SPKEN=1"));
+	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	c.audio = 0;
+	CHECK(line_is(&c, &b, "AT+SPKEN=0"));
+	CHECK(line_is(&c, &b, "AT+AUDIO=0"));
+	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	// Unknown after a restart: every switch goes out once
+	bt_at_ctl_reset(&c);
+	CHECK(line_is(&c, &b, "AT+SPKEN=0"));
+	CHECK(line_is(&c, &b, "AT+MICEN=0"));
+	CHECK(line_is(&c, &b, "AT+AUDIO=0"));
+	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	// What the path should be
+	CHECK(bt_at_audio_want(BT_AT_RADIO_TX, true, true, 0) == (BT_AT_AUDIO_LINK | BT_AT_AUDIO_MIC));
+	CHECK(bt_at_audio_want(BT_AT_RADIO_TX, false, true, 0) == BT_AT_AUDIO_LINK);
+	CHECK(bt_at_audio_want(BT_AT_RADIO_RX, true, true, 0) == (BT_AT_AUDIO_LINK | BT_AT_AUDIO_SPK));
+	CHECK(bt_at_audio_want(BT_AT_RADIO_IDLE, true, true, BT_AT_AUDIO_HOLD_MS - 1u) == BT_AT_AUDIO_LINK);
+	CHECK(bt_at_audio_want(BT_AT_RADIO_IDLE, true, true, BT_AT_AUDIO_HOLD_MS) == 0u);
+	CHECK(bt_at_audio_want(BT_AT_RADIO_RX, false, false, 0) == 0u);
+}
+
+// The data link's buffers: payload bytes into the in ring; the radio's bytes into one chunk, sent from there after the
+// answer to the one before. The writer waits while a chunk is out; ERR drops it; a send that didn't go out stays
+static void test_rings(void)
+{
+	static bt_at_stream_t s;
+	bt_at_t b;
+	bt_at_init(&b);
+	bt_at_stream_init(&s);
+	char head[BT_AT_SEND_HEADER];
+	uint8_t buf[8];
+	bt_at_stream_put(&s, 1);
+	bt_at_stream_put(&s, 2);
+	CHECK(bt_at_stream_has_rx(&s) && bt_at_stream_read(&s, buf, sizeof(buf)) == 2u && buf[1] == 2);
+	CHECK(!bt_at_stream_has_rx(&s));
+	for (unsigned i = 0; i < BT_AT_IN_LEN; i++) {
+		bt_at_stream_put(&s, (uint8_t)i);
+	}
+	CHECK(s.drops == 1u);
+	static uint8_t big[BT_AT_CHUNK + 10u];
+	memset(big, 'a', sizeof(big));
+	CHECK(bt_at_stream_write(&s, big, sizeof(big)) == BT_AT_CHUNK);
+	CHECK(bt_at_stream_write(&s, big, 1) == 0u);	// full
+	CHECK(bt_at_stream_next(&s, &b, 0, head) == 17u && memcmp(head, "AT+ADATA=00,224\r\n", 17) == 0);
+	CHECK(s.out_busy && bt_at_stream_write(&s, big, 1) == 0u);	// out: the writer waits
+	// Not sent: the same chunk again
+	bt_at_stream_sent(&s, &b, false, 0);
+	CHECK(!b.send_wait && s.out_n == BT_AT_CHUNK);
+	CHECK(bt_at_stream_next(&s, &b, 0, head) != 0u);
+	bt_at_stream_sent(&s, &b, true, 0);
+	CHECK(s.chunks == 1u && s.n_out == BT_AT_CHUNK);
+	// Waits for the answer, or BT_AT_SEND_WAIT_MS; then the chunk is the writer's again
+	CHECK(bt_at_stream_next(&s, &b, BT_AT_SEND_WAIT_MS - 1u, head) == 0u && s.out_busy);
+	feed(&b, "OK\r\n");
+	CHECK(bt_at_stream_next(&s, &b, 10, head) == 0u && !s.out_busy && s.out_n == 0u);
+	// A short write goes at the next pass, whole
+	CHECK(bt_at_stream_write(&s, big, 5) == 5u && bt_at_stream_write(&s, big, 3) == 3u);
+	CHECK(bt_at_stream_next(&s, &b, 20, head) == 17u && memcmp(head, "AT+ADATA=00,008\r\n", 17) == 0);
+	bt_at_stream_sent(&s, &b, true, 20);
+	CHECK(bt_at_stream_next(&s, &b, 20 + BT_AT_SEND_WAIT_MS, head) == 0u && !s.out_busy);	// no answer: free anyway
+	// ERR: nobody reads it
+	CHECK(bt_at_stream_write(&s, big, 4) == 4u && bt_at_stream_next(&s, &b, 1000, head) != 0u);
+	bt_at_stream_sent(&s, &b, true, 1000);
+	feed(&b, "ERR\r\n");
+	CHECK(bt_at_stream_next(&s, &b, 1001, head) == 0u && s.out_n == 0u && s.refused == 1u && s.refused_gen == 1u);
+}
+
+// A transport that takes A5 5A as a frame start: no chunk holds the pair. The chunk ends after the A5, the 5A starts
+// the next; a lone A5, a lone 5A, 5A A5 and A5 A5 stay in one chunk
+static unsigned a55a_send(bt_at_stream_t *s, bt_at_t *b, uint8_t *got, unsigned *got_n, uint32_t *now)
+{
+	char head[BT_AT_SEND_HEADER];
+	if (bt_at_stream_next(s, b, *now, head) == 0u) {
+		return 0;
+	}
+	for (unsigned i = 0; i + 1u < s->out_n; i++) {
+		CHECK(!(s->out[i] == 0xA5 && s->out[i + 1u] == 0x5A));
+	}
+	memcpy(got + *got_n, s->out, s->out_n);
+	*got_n += s->out_n;
+	unsigned n = s->out_n;
+	bt_at_stream_sent(s, b, true, *now);
+	feed(b, "OK\r\n");
+	*now += 10u;
+	CHECK(bt_at_stream_next(s, b, *now, head) == 0u || s->out_n != 0u);
+	return n;
+}
+
+static void test_a55a(void)
+{
+	static bt_at_stream_t s;
+	bt_at_t b;
+	bt_at_init(&b);
+	bt_at_stream_init(&s);
+	s.cut_a55a = true;
+	uint32_t now = 0;
+	static uint8_t got[1024];
+	unsigned got_n = 0;
+	// at the start of a write and of the chunk, then in the middle
+	static const uint8_t w1[] = { 0xA5, 0x5A, 1, 2, 0xA5, 0x5A, 3 };
+	size_t k = bt_at_stream_write(&s, w1, sizeof(w1));
+	CHECK(k == 1u && s.out_closed && bt_at_stream_write(&s, w1 + k, 1) == 0u);
+	CHECK(a55a_send(&s, &b, got, &got_n, &now) == 1u);
+	size_t k2 = bt_at_stream_write(&s, w1 + k, sizeof(w1) - k);
+	CHECK(k2 == 4u);	// 5A 01 02 A5
+	CHECK(a55a_send(&s, &b, got, &got_n, &now) == 4u);
+	k += k2;
+	CHECK(bt_at_stream_write(&s, w1 + k, sizeof(w1) - k) == 2u);	// 5A 03
+	// across two writes: the chunk ends in A5, the next write starts with 5A
+	static const uint8_t a5 = 0xA5, w2[] = { 0x5A, 4 };
+	CHECK(bt_at_stream_write(&s, &a5, 1) == 1u && bt_at_stream_write(&s, w2, 2) == 0u);
+	CHECK(a55a_send(&s, &b, got, &got_n, &now) == 3u);
+	CHECK(bt_at_stream_write(&s, w2, 2) == 2u);
+	// pairs that pass whole
+	static const uint8_t w3[] = { 0x5A, 0xA5, 0xA5, 0xA5, 0x0D, 0x0A, 0x5A };
+	CHECK(bt_at_stream_write(&s, w3, sizeof(w3)) == sizeof(w3));
+	CHECK(a55a_send(&s, &b, got, &got_n, &now) == 2u + sizeof(w3));
+	// A5 as the last byte of a full chunk, 5A first of the next: two frames, nothing cut short
+	static uint8_t big[BT_AT_CHUNK + 1u];
+	memset(big, 'x', sizeof(big));
+	big[BT_AT_CHUNK - 1u] = 0xA5;
+	big[BT_AT_CHUNK] = 0x5A;
+	CHECK(bt_at_stream_write(&s, big, sizeof(big)) == BT_AT_CHUNK && !s.out_closed);
+	CHECK(a55a_send(&s, &b, got, &got_n, &now) == BT_AT_CHUNK);
+	CHECK(bt_at_stream_write(&s, big + BT_AT_CHUNK, 1) == 1u);
+	CHECK(a55a_send(&s, &b, got, &got_n, &now) == 1u);
+	// every byte arrived, in order
+	static const uint8_t want[] = { 0xA5, 0x5A, 1, 2, 0xA5, 0x5A, 3, 0xA5, 0x5A, 4, 0x5A, 0xA5, 0xA5, 0xA5, 0x0D, 0x0A, 0x5A };
+	CHECK(got_n == sizeof(want) + sizeof(big) && memcmp(got, want, sizeof(want)) == 0);
+	CHECK(memcmp(got + sizeof(want), big, sizeof(big)) == 0);
+	// without the flag the pair stays in one chunk
+	bt_at_stream_init(&s);
+	CHECK(bt_at_stream_write(&s, w1, sizeof(w1)) == sizeof(w1));
+}
+
+// A payload cut short (a module passed on only part of a write) is dropped after BT_AT_STALL_MS, and the module's next
+// lines are read as lines; one that keeps moving is not
+static void test_stall(void)
+{
+	bt_at_t b;
+	bt_at_init(&b);
+	bt_at_stall(&b, 0);
+	feed(&b, "+DATA:00,120\r\n");
+	feed(&b, "0123456789");
+	bt_at_stall(&b, 10);
+	feed(&b, "0123456789");
+	bt_at_stall(&b, 60);
+	bt_at_stall(&b, 159);
+	CHECK(b.in != BT_AT_IN_LINE);			// moved at 60: not yet
+	bt_at_stall(&b, 160);
+	CHECK(b.in == BT_AT_IN_LINE && b.errors == 1);
+	unsigned lines = b.lines;
+	feed(&b, "+CONN:112233445566,SPP\r\n");
+	CHECK(b.lines == lines + 1u && b.data_link);
+	// a whole payload after it is taken as one
+	feed(&b, "+DATA:00,4\r\nabcd");
+	CHECK(b.in == BT_AT_IN_LINE);
+	bt_at_stall(&b, 1000);
+	bt_at_stall(&b, 2000);
+	CHECK(b.errors == 1);				// in line mode nothing stalls
 }
 
 static void test_errors(void)
@@ -417,10 +787,6 @@ static void sim_role(sim_t *m, const char *answer)
 	CHECK(sim_until_counting(m, "AT+AUTOCONN=1\r\n", 100, "AT+AGHF=0\r\n", &role_sets));
 	CHECK(!normal || role_sets == 0);
 	feed(&m->b, "OK\r\n");
-	CHECK(sim_until(m, "AT+MICGAIN=230\r\n", 100));
-	feed(&m->b, "OK\r\n");
-	CHECK(sim_until(m, "AT+SPKGAIN=235\r\n", 100));
-	feed(&m->b, "OK\r\n");
 	CHECK(sim_until(m, "AT+SPKEN=0\r\n", 100));
 	feed(&m->b, "OK\r\n");
 	sim_run(m, 50);
@@ -449,7 +815,7 @@ static void test_session_restored(void)
 	CHECK(m.sends == sends);	// the hold-off
 	// no PIN?, LENAME? or CONN? again: the role query, no AGHF=0 for a module already 0, then the rest
 	sim_role(&m, "+AGHF:0\r\n");
-	CHECK(m.sends == sends + 5u);	// AGHF?, AUTOCONN, MICGAIN, SPKGAIN, SPKEN
+	CHECK(m.sends == sends + 3u);	// AGHF?, AUTOCONN, SPKEN (the levels are the user's requests, bt_at_ctl.h)
 	// a module that came back in the other role is set back, once
 	bt_at_session_restored(&m.s, m.now);
 	feed(&m.b, "+READY\r\n");
@@ -540,6 +906,43 @@ static void test_session_direct(void)
 	CHECK(m.supply == 1);
 }
 
+// A module that takes the first steps only (another firmware's gain ranges): on after the role, nothing more sent
+static void test_session_steps(void)
+{
+	sim_t m;
+	sim_init(&m, true);
+	bt_at_session_steps(&m.s, 2);
+	CHECK(m.s.steps == BT_AT_STEP_ROLE + 1u);	// never fewer than through the role
+	bt_at_session_steps(&m.s, 200);
+	CHECK(m.s.steps == BT_AT_SETUP_STEPS);
+	bt_at_session_steps(&m.s, BT_AT_STEP_ROLE + 1u);
+	CHECK(sim_until(&m, BT_AT_PROBE, BT_AT_BOOT_MS + 100u));
+	feed(&m.b, "+VER:10024\r\n");
+	CHECK(sim_until(&m, "AT+PIN?\r\n", 500));
+	feed(&m.b, "+PIN:000000\r\n");
+	CHECK(sim_until(&m, "AT+LENAME?\r\n", 100));
+	feed(&m.b, "+LENAME:RADIO\r\n");
+	CHECK(sim_until(&m, "AT+CONN?\r\n", 100));
+	feed(&m.b, "+CONN:000000000000,\r\n");
+	CHECK(sim_until(&m, "AT+AGHF?\r\n", 500));
+	feed(&m.b, "+AGHF:0\r\n");
+	unsigned sends = m.sends;
+	sim_run(&m, 1000);
+	CHECK(bt_at_session_on(&m.s) && m.sends == sends);
+	// In another role: AGHF=0, its restart, then on
+	sim_init(&m, true);
+	bt_at_session_steps(&m.s, BT_AT_STEP_ROLE + 1u);
+	CHECK(sim_until(&m, BT_AT_PROBE, BT_AT_BOOT_MS + 100u));
+	feed(&m.b, "+VER:10024\r\n");
+	CHECK(sim_until(&m, "AT+AGHF?\r\n", 4000));	// the queries before it unanswered: 4 tries each
+	feed(&m.b, "+AGHF:1\r\n");
+	CHECK(sim_until(&m, "AT+AGHF=0\r\n", 100));
+	feed(&m.b, "OK\r\n+READY\r\n");
+	sends = m.sends;
+	sim_run(&m, 1000);
+	CHECK(bt_at_session_on(&m.s) && m.sends == sends);
+}
+
 // The module behind the APRS board, silent until a restart (the radio in the field): the probe gets nothing, the
 // supply goes off BT_AT_CUT_MS and on, the module's +READY ends the wait, AT+BTON before the set-up
 static void test_session_restart(void)
@@ -614,8 +1017,37 @@ static void test_session_err(void)
 	CHECK(sim_until(&m, "AT+LENAME?\r\n", 30));
 }
 
+// A binary payload in the hand mic's tunnel goes to the accessory's protocol, a text one doesn't
+static uint16_t bin_kept, bin_len;
+static uint8_t bin_id;
+static void mic_bin(const uint8_t *p, uint16_t kept, uint16_t len)
+{
+	bin_id = p[0];
+	bin_kept = kept;
+	bin_len = len;
+}
+
+static void test_mic_bin(void)
+{
+	bt_at_t b;
+	bt_at_init(&b);
+	b.mic_bin = mic_bin;
+	static const uint8_t f[] = "+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n";
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(bin_id == 0x01 && bin_kept == 16 && bin_len == 16);
+	CHECK(b.data_kind == HAL_BT_KIND_MIC);
+	bin_id = 0;
+	feed(&b, "+ADATA:00,006\r\n+PTT=P\r\n");
+	CHECK(bin_id == 0 && b.mic_ptt);
+}
+
 int main(void)
 {
+	test_stall();
+	test_a55a();
+	test_mic_bin();
+	test_stream();
+	test_session_steps();
 	test_presence();
 	test_ptt_sources();
 	test_keys();
@@ -623,6 +1055,10 @@ int main(void)
 	test_aprs_frames();
 	test_release();
 	test_links();
+	test_scan();
+	test_kinds();
+	test_ctl();
+	test_rings();
 	test_errors();
 	test_session_direct();
 	test_session_restored();
