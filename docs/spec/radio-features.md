@@ -445,9 +445,9 @@ pre-emphasis reads 3 to 7 dB higher on the carrier than it is received. Measured
 None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
 `test_fm_tx_dtmf_stop` checks on air that a held digit ends with the carrier at PTT release and at the time-out.
 
-### 3.8 Bluetooth PTT and keys (CONFIG_BT_PTT)
+### 3.8 Bluetooth PTT and keys (CONFIG_BT)
 
-A board with a Bluetooth module on a UART reads its text lines (`drivers/input/bt_at`) and adds what they say to its
+A board with a Bluetooth module on a UART reads its text lines (`drivers/bluetooth`) and adds what they say to its
 key scan, so the core sees PTT and keys as from any other key. Which radios have a module:
 [feature-matrix.md](../feature-matrix.md); the module's lines are on each radio's hardware page.
 
@@ -463,7 +463,7 @@ are under **Keys** below. The parser also counts the links up (a connection line
 disconnection removes one, a restart clears them). A board whose module shares an audio line with a
 transmit path may power the module off for a transmission while no link is up, so the module starts clean after it.
 Present, PTT, the last key, the links, those power-offs and the counts are in the debug link's `input.bt_*` keys
-(`hal_input_t.bt_stats`). Pairing and Bluetooth audio aren't part of it.
+(`board.bt` status, `hal_bt_status_t`). Pairing, audio, the host link and the menu: [bluetooth.md](bluetooth.md).
 
 **Reading.** Lines up to 300 bytes are taken; the first 64 are kept for parsing. A data line that gives a payload
 length (the module's classic and LE data tunnels) is followed by that many bytes, read by count, not by line ends,
@@ -475,7 +475,7 @@ decodes APRS from its own receiver).
 **Keys.** Besides PTT, a hand mic sends four key codes: two step the channel knob one detent each way (added to the
 board's encoder count), two press and release Monitor (a key of its own, mapped to Monitor in the key map).
 
-**Session** (`bt_at_session.h`, pure, ticked from the key scan):
+**Session** (`cmd_at/bt_at_session.h`, pure, ticked from the key scan):
 
 | Step | What happens |
 |---|---|
@@ -500,15 +500,14 @@ then starts again by itself after the transmission, whatever the session does: a
 meets a module starting up. The session only resumes the set-up from the role (Wake) and doesn't restart the module
 a second time when the role is already normal. A module that is off or not set up serves no link.
 
-**Setting.** Settings > Connections > Bluetooth (`UI_SET_BLUETOOTH`, `settings_t.bt_off`, 0 = on) calls
-`hal_input_t.bt_enable`. The row is dimmed while no module has answered (`hal_bt_stats_t.present`).
+**Setting.** Settings > Connections > Bluetooth opens the Bluetooth menu ([bluetooth.md](bluetooth.md) 7). Its first
+row turns the module on or off (`settings_t.bt_off`, 0 = on).
 
 **Data link.** The first payload from the module marks a data link up (a serial link prints no connection line); an
 error reply to a payload sent (the module's data send command, the length then the bytes) marks the link down. A
 restart clears the link. The link counts for `input.bt_links` and keeps the board from cutting the module's supply for a
-transmission. The board answers the hand mic's hello through the tunnel. No core service uses the data tunnel yet:
-a KISS bridge would add a decoder, an inbound ring and a send buffer, more RAM than the boards with a module have
-free.
+transmission. The board answers the hand mic's hello through the tunnel. The host link over the tunnel is
+[bluetooth.md](bluetooth.md) 6.
 
 ## 4. Beeps (CONFIG_BEEP)
 

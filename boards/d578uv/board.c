@@ -105,7 +105,7 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_PB, ACT_ZONE_UP, ACT_ZONE_UP, false, false, 'B' },
 	{ KEY_MIC_PC, ACT_ZONE_DOWN, ACT_ZONE_DOWN, false, false, 'C' },
 	{ KEY_MIC_PD, ACT_BACK, ACT_BACK, false, false, 'D' },
-#if CONFIG_BT_PTT
+#if CONFIG_BT
 	// The Bluetooth hand mic's Monitor key: held from its press to its release, as P3's default
 	{ KEY_BT_MONITOR, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
 #endif
@@ -171,6 +171,9 @@ const board_t board = {
 	.baseband = &d578uv_baseband,
 #endif
 	.power = &d578uv_power,
+#if CONFIG_BT
+	.bt = &bt_dev_hal,	// the Bluetooth module on UART4 (bt_d578uv.c)
+#endif
 #if CONFIG_USB
 	.host_port = &usb_cdc_stream,	// the debug link, CPS and the hotspot's MMDVM on the USB serial port
 #if CONFIG_NET_PPP

@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// A Bluetooth module's state as every command set fills it (docs/spec/bluetooth.md 1): the line under way, the devices
+// linked and found, the PTT sources, the audio link, the serial data link and what each may do, the module's version,
+// name and PIN, and the counters. The device layer (bt_dev.c) reads only this; a command set (bt_cmdset.h) keeps what
+// is its own beside it. The helpers here are the parsing the command sets share: line assembly, numbers and fields,
+// a scan's list, the speaker microphone's text lines and a peer's data payloads. Pure, for the host tests.
+//
+// PTT has three sources, any one held keys the radio, each counted only from a device allowed PTT (bt_allow): the PTT
+// button (fob_ptt, a Low Energy link), the hands-free button (hf_ptt, a classic link) and the speaker microphone's lines
+// (mic_ptt, the data link). A command set whose sources differ gives its own rule (bt_cmdset_t ptt).
+//
+// The data link: a peer's bytes as payloads (bt_data_byte, bt_data_end). Every payload byte goes to data_byte as it
+// arrives (the host stream); a whole payload goes to the speaker microphone's protocol (mic_bin) and its text lines
+// (+PTT=P, +PTT=R, +KEY=NN, +BT MIC) are read here.
+//
+// +KEY codes: 01 and 02 the channel knob one step forward and back, 03 Monitor pressed, 04 Monitor released.
+#ifndef BT_STATE_H
+#define BT_STATE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#include "bt_peer.h"
+
+#define BT_LINE_MAX		300u	// the longest line taken (a scan result or a connection with a long name)
+#define BT_LINE_KEEP		64u	// the bytes of it kept: every field read sits in them
+// A payload with no byte for this long is dropped and the parser reads lines again: a module may pass on only part of
+// what a peer wrote, and the rest of a length that never completes would swallow the module's next lines
+#define BT_STALL_MS		100u
+#define BT_LINKED_MAX		2u	// linked devices kept: a PTT button and one other (a data link has no entry)
+#define BT_SCAN_MAX		4u	// devices a scan keeps, the strongest (a screen's rows; each costs 29 bytes of RAM)
+#define BT_MODULE_VER		24u	// "ET12_AQQX_V10043" and room
+
+// bt_t.in: lines; a command set numbers its own other inputs (payloads, frames) from 1
+#define BT_IN_LINE		0u
+
+// bt_t.reply: what the last answer was. A command set numbers its own from BT_R_CMDSET
+enum { BT_R_NONE, BT_R_OK, BT_R_ERR, BT_R_VER, BT_R_CMDSET };
+
+typedef struct {
+	char line[BT_LINE_KEEP];	// the line or payload under way (its first BT_LINE_KEEP bytes)
+	uint16_t n;			// its bytes so far (counts past BT_LINE_KEEP)
+	uint16_t payload;		// a payload's length (the whole one once it ended)
+	uint8_t in;			// BT_IN_LINE, or the command set's own
+	// Bit fields: RAM is short on some radios
+	bool present : 1;		// the module has answered (or a detect line says it is fitted)
+	bool fob_ptt : 1, hf_ptt : 1, mic_ptt : 1;	// the three PTT sources
+	bool monitor : 1;		// the speaker mic's Monitor key held (+KEY=03 until +KEY=04)
+	bool data_link : 1;		// a payload came in since the last restart, and no send was refused
+	bool send_wait : 1;		// a data send waits for the module's OK or ERR
+	bool mic_hello : 1;		// a speaker mic or an app asked whether a radio is there (+BT MIC): answered
+	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_detents)
+	uint8_t key;			// the last +KEY code, 0 for none yet
+	uint8_t reply;			// BT_R_* of the last answer
+	uint8_t replies;		// answers taken (wraps): a new one since a send
+	uint8_t links;			// devices in linked[]
+	uint8_t link_gen;		// new links (wraps)
+	uint8_t scan_n;			// devices in scan[]
+	bool scanning : 1;		// a scan runs (set by the sender, cleared by the scan's end)
+	bool fob_toggle : 1;		// a PTT button press toggles fob_ptt (the user's setting), else follows it
+	bool audio : 1;			// the module's audio link is open
+	bool mic_end : 1;		// a speaker mic's payload just ended (the raw log's hex line)
+	uint8_t data_kind;		// the data link's device by its first payloads (hal_bt_kind_t), OTHER unknown
+	uint8_t data_uses;		// what the data link's named device may do (HAL_BT_USE_*, bt_allow)
+	uint8_t data_addr[6];		// the data link's device when the module named it, else all zero
+	uint16_t stall_n;		// a payload's byte count at the last bt_stall (here: RAM is short on some radios)
+	void (*data_byte)(uint8_t c);	// optional: every payload byte (NULL: none)
+	// optional: a speaker mic's binary payload (an accessory's protocol, such as bt01.h): its first bytes kept and its
+	// whole length. NULL: none
+	void (*mic_bin)(const uint8_t *p, uint16_t kept, uint16_t len);
+	char module_ver[BT_MODULE_VER];	// the module's version, "" before it answered
+	char pin[HAL_BT_PIN_MAX + 1];
+	char name[HAL_BT_NAME_MAX + 1];
+	char ptt_batt[8];		// the PTT button's battery, "" none
+	bt_peer_t linked[BT_LINKED_MAX];
+	bt_peer_t scan[BT_SCAN_MAX];
+	uint32_t stall_ms;		// when stall_n last moved
+	uint32_t key_events;		// +KEY lines taken
+	uint32_t lines, errors;		// lines taken; bytes or lines dropped (diagnostics)
+} bt_t;
+
+static inline void bt_init(bt_t *b)
+{
+	memset(b, 0, sizeof(*b));
+}
+
+// What the linked devices of one sort may do together: Low Energy ones (the PTT button) or classic ones
+static inline uint8_t bt_uses_of(const bt_t *b, bool le)
+{
+	uint8_t u = 0;
+	for (uint8_t i = 0; i < b->links; i++) {
+		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
+		if (bt_kinds[k].le == le) {
+			u |= b->linked[i].uses;
+		}
+	}
+	return u;
+}
+
+// What the data link may do: its named device's, else that of a linked device that carries data, else that of the one
+// classic device of no known kind (a paired device the module linked again by itself names only a profile)
+static inline uint8_t bt_data_uses(const bt_t *b)
+{
+	if (!bt_addr_zero(b->data_addr)) {
+		return b->data_uses;
+	}
+	uint8_t u = 0, other = 0, others = 0;
+	bool data = false;
+	for (uint8_t i = 0; i < b->links; i++) {
+		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
+		if (bt_kinds[k].data) {
+			u |= b->linked[i].uses;
+			data = true;
+		} else if (k == HAL_BT_KIND_OTHER && !bt_kinds[k].le) {
+			other = b->linked[i].uses;
+			others++;
+		}
+	}
+	return data ? u : (others == 1u ? other : 0u);
+}
+
+static inline bool bt_ptt(const bt_t *b)
+{
+	return (b->fob_ptt && (bt_uses_of(b, true) & HAL_BT_USE_PTT) != 0u) ||
+	       (b->hf_ptt && (bt_uses_of(b, false) & HAL_BT_USE_PTT) != 0u) ||
+	       (b->mic_ptt && (bt_data_uses(b) & HAL_BT_USE_PTT) != 0u);
+}
+
+// The speaker mic's Monitor key, from a data link allowed its keys
+static inline bool bt_monitor(const bt_t *b)
+{
+	return b->monitor && (bt_data_uses(b) & HAL_BT_USE_PTT) != 0u;
+}
+
+// What the linked device addr may do. False when it isn't linked
+static inline bool bt_allow(bt_t *b, const uint8_t addr[6], uint8_t uses)
+{
+	bool found = false;
+	int i = bt_peer_find(b->linked, b->links, addr);
+	if (i >= 0) {
+		b->linked[i].uses = uses;
+		found = true;
+	}
+	if (!bt_addr_zero(addr) && memcmp(addr, b->data_addr, 6) == 0) {
+		b->data_uses = uses;
+		found = true;
+	}
+	return found;
+}
+
+// A link is up: a connection the module reported, or a data link
+static inline bool bt_linked(const bt_t *b)
+{
+	return b->links != 0 || b->data_link;
+}
+
+static inline void bt_release(bt_t *b)
+{
+	b->fob_ptt = false;
+	b->hf_ptt = false;
+	b->mic_ptt = false;
+	b->monitor = false;
+}
+
+// The knob steps the speaker mic sent since the last call
+static inline int8_t bt_detents(bt_t *b)
+{
+	int8_t d = b->detents;
+	b->detents = 0;
+	return d;
+}
+
+// A UART error (overrun, framing, noise): the line or payload under way is lost
+static inline void bt_error(bt_t *b)
+{
+	b->n = 0;
+	b->in = BT_IN_LINE;
+	b->errors++;
+}
+
+static inline bool bt_starts(const char *s, const char *p)
+{
+	return strncmp(s, p, strlen(p)) == 0;
+}
+
+// A line naming p and then '=' or ':' (a module prints either)
+static inline bool bt_named(const char *s, const char *p)
+{
+	size_t k = strlen(p);
+	return strncmp(s, p, k) == 0 && (s[k] == '=' || s[k] == ':');
+}
+
+// A decimal number at s, -1 when s doesn't start with a digit
+static inline int32_t bt_number(const char *s)
+{
+	if (*s < '0' || *s > '9') {
+		return -1;
+	}
+	int32_t v = 0;
+	while (*s >= '0' && *s <= '9' && v < 100000) {
+		v = v * 10 + (*s++ - '0');
+	}
+	return v;
+}
+
+static inline void bt_copy(char *dst, size_t max, const char *src, size_t n)
+{
+	if (n >= max) {
+		n = max - 1u;
+	}
+	memcpy(dst, src, n);
+	dst[n] = '\0';
+}
+
+// A field copied, at most max - 1 bytes
+static inline void bt_field(char *dst, size_t max, const char *s)
+{
+	bt_copy(dst, max, s, strlen(s));
+}
+
+// An answer from the module. A data send's ERR: no link to send on
+static inline void bt_reply(bt_t *b, uint8_t r)
+{
+	b->reply = r;
+	b->replies++;
+	if (b->send_wait && (r == BT_R_OK || r == BT_R_ERR)) {
+		b->send_wait = false;
+		if (r == BT_R_ERR) {
+			b->data_link = false;
+		}
+	}
+}
+
+// One line of a speaker microphone's (from a payload, or a module that passes them on as its own lines). True when it
+// is one
+static inline bool bt_mic_line(bt_t *b, const char *s)
+{
+	if (strcmp(s, "+PTT=P") == 0) {
+		b->mic_ptt = true;
+	} else if (strcmp(s, "+PTT=R") == 0) {
+		b->mic_ptt = false;
+	} else if (strcmp(s, "+BT MIC") == 0) {
+		b->mic_hello = true;
+		b->data_kind = HAL_BT_KIND_PHONE;	// an app asks whether a radio is there
+	} else if (bt_starts(s, "+KEY=") && strlen(s) == 7u && s[6] >= '0' && s[6] <= '9') {
+		int32_t k = bt_number(s + 5);
+		if (k < 1 || k > 4) {
+			return true;	// the mic's, but no key here
+		}
+		b->key = (uint8_t)k;
+		b->key_events++;
+		if (k == 1 && b->detents < 100) {
+			b->detents++;
+		} else if (k == 2 && b->detents > -100) {
+			b->detents--;
+		} else {
+			b->monitor = k == 3;
+		}
+	} else {
+		return false;
+	}
+	return true;
+}
+
+// A byte of a peer's payload: to the host stream as it arrives, its first BT_LINE_KEEP kept
+static inline void bt_data_byte(bt_t *b, uint8_t c)
+{
+	if (b->data_byte != NULL) {
+		b->data_byte(c);
+	}
+	if (b->n < BT_LINE_KEEP) {
+		b->line[b->n] = (char)c;
+	}
+	b->n++;
+}
+
+// A speaker mic's data link names no address: its tunnel rides the mic's own hands-free link. The one linked device
+// of no known kind (never found by a search) is the mic, so it gets a mic's choices; with two, no guess
+static inline void bt_mic_is(bt_t *b)
+{
+	int at = -1;
+	for (uint8_t i = 0; i < b->links; i++) {
+		if (b->linked[i].kind == HAL_BT_KIND_MIC) {
+			return;
+		}
+		if (b->linked[i].kind == HAL_BT_KIND_OTHER) {
+			if (at >= 0) {
+				return;
+			}
+			at = (int)i;
+		}
+	}
+	if (at >= 0 && bt_addr_zero(b->data_addr)) {
+		b->linked[at].kind = HAL_BT_KIND_MIC;
+		b->link_gen++;
+	}
+}
+
+// A whole payload of b->n bytes: the data link is up. mic: from a link a speaker mic uses, so its binary protocol and
+// its lines (each ended by CR, LF or the payload's end) are read, else data only. The caller returns to lines
+static inline void bt_data_end(bt_t *b, bool mic)
+{
+	uint16_t n = b->n < BT_LINE_KEEP ? b->n : (uint16_t)(BT_LINE_KEEP - 1u);
+	b->line[n] = '\0';
+	b->payload = b->n;
+	b->data_link = true;
+	b->mic_end = mic;
+	if (mic && b->line[0] != '+' && b->mic_bin != NULL) {
+		b->mic_bin((const uint8_t *)b->line, n, b->n);
+	}
+	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {
+		b->data_kind = HAL_BT_KIND_MIC;	// a speaker mic opens its link with id 1 and its text
+		bt_mic_is(b);
+		return;
+	}
+	if (!mic || b->n >= BT_LINE_KEEP) {
+		return;
+	}
+	char *s = b->line;
+	while (*s != '\0') {
+		char *e = s;
+		while (*e != '\0' && *e != '\r' && *e != '\n') {
+			e++;
+		}
+		char c = *e;
+		*e = '\0';
+		if (*s != '\0' && !bt_mic_line(b, s)) {
+			return;		// someone else's data (a phone's serial link)
+		}
+		if (c == '\0') {
+			break;
+		}
+		s = e + 1;
+	}
+}
+
+// A signed decimal number (a scan's rssi, "-065" or "0065"), clamped to int8
+static inline int8_t bt_rssi(const char *s)
+{
+	bool neg = *s == '-';
+	int32_t v = bt_number(neg ? s + 1 : s);
+	if (v < 0) {
+		return 0;
+	}
+	v = neg ? -v : v;
+	return (int8_t)(v < -127 ? -127 : v > 127 ? 127 : v);
+}
+
+// A level for comparing: 0 (unknown) below every dBm
+static inline int bt_rssi_rank(int8_t rssi)
+{
+	return rssi == 0 ? -1000 : rssi;
+}
+
+// A device a search found, once per address: a full list keeps the strongest (an unknown level counts as the weakest)
+static inline void bt_scan_add(bt_t *b, const uint8_t a[6], uint8_t kind, int8_t rssi, const char *name)
+{
+	int i = bt_peer_find(b->scan, b->scan_n, a);
+	if (i < 0 && b->scan_n < BT_SCAN_MAX) {
+		i = b->scan_n++;
+	} else if (i < 0) {
+		int w = 0;
+		for (int j = 1; j < (int)BT_SCAN_MAX; j++) {
+			if (bt_rssi_rank(b->scan[j].rssi) < bt_rssi_rank(b->scan[w].rssi)) {
+				w = j;
+			}
+		}
+		if (bt_rssi_rank(rssi) <= bt_rssi_rank(b->scan[w].rssi)) {
+			return;
+		}
+		i = w;
+	}
+	bt_peer_t *p = &b->scan[i];
+	memset(p, 0, sizeof(*p));
+	memcpy(p->addr, a, 6);
+	p->kind = kind;
+	p->rssi = rssi;
+	bt_name(p->name, name);
+}
+
+// A byte of the line under way: its first BT_LINE_KEEP kept, counted to one past BT_LINE_MAX (too long)
+static inline void bt_line_add(bt_t *b, uint8_t c)
+{
+	if (b->n < BT_LINE_KEEP) {
+		b->line[b->n] = (char)c;
+	}
+	if (b->n <= BT_LINE_MAX) {
+		b->n++;
+	}
+}
+
+// The line under way ends: terminated in place (a CR at its end dropped) and true, or false for one too long
+static inline bool bt_line_end(bt_t *b)
+{
+	if (b->n > BT_LINE_MAX) {
+		b->errors++;
+		b->n = 0;
+		return false;
+	}
+	uint16_t n = b->n < BT_LINE_KEEP ? b->n : (uint16_t)(BT_LINE_KEEP - 1u);
+	if (n > 0 && b->line[n - 1u] == '\r') {
+		n--;
+	}
+	b->line[n] = '\0';
+	b->n = 0;
+	return true;
+}
+
+// From the poll, under the parser's lock: whether the payload or frame under way got no byte for ms. A command set
+// that drops such a payload calls bt_stall
+static inline bool bt_stalled(bt_t *b, uint32_t now, uint32_t ms)
+{
+	if (b->in == BT_IN_LINE || b->n != b->stall_n) {
+		b->stall_n = b->in == BT_IN_LINE ? 0u : b->n;
+		b->stall_ms = now;
+		return false;
+	}
+	if (now - b->stall_ms < ms) {
+		return false;
+	}
+	b->stall_n = 0;
+	b->stall_ms = now;
+	return true;
+}
+
+// A payload or frame stalled BT_STALL_MS is dropped
+static inline void bt_stall(bt_t *b, uint32_t now)
+{
+	if (bt_stalled(b, now, BT_STALL_MS)) {
+		b->errors++;
+		b->n = 0;
+		b->in = BT_IN_LINE;
+	}
+}
+
+#endif

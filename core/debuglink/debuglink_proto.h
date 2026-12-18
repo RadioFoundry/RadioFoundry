@@ -43,7 +43,13 @@ enum {
 	DL_CMD_DETOUR		= 0x27,	// temporary settings a deadline reverts (CONFIG_DEBUGLINK_DMRIP; dl_dmrip.h, 7.4)
 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
 	DL_CMD_LINK_HOLD	= 0x29,	// hold the host port for this client, or let go (docs/spec/debuglink.md 3.31)
+	DL_CMD_BT		= 0x2A,	// the Bluetooth module's bring-up: AT line, raw log (CONFIG_BT_HOSTLINK; debuglink_bt.c, 3.32)
 };
+
+// DL_CMD_BT operations (first payload byte; docs/spec/debuglink.md 3.32)
+#define DL_BT_OP_AT		0u	// the line's text, no CR LF -> none (busy: one still waits). Over the cable only
+#define DL_BT_OP_LINES		1u	// from u32 -> key=value text: bt.raw_seq, bt.raw.<n> for each line from on still kept
+#define DL_BT_AT_MAX		45u	// the longest AT line
 
 // DL_CMD_DMRIP operations (first payload byte; docs/spec/debuglink.md 7.5)
 #define DL_DMRIP_OP_STATUS	0u	// -> port u16, key source u8 (0 none, 1 chip UID, 2 set), counters ( 7.5)
