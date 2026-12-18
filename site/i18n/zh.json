@@ -1490,7 +1490,7 @@
  "flash.variant.backup_only": "此电台是 {variant} 硬件，RadioFoundry 尚不支持。备份只读取电台，因此是安全的，其中的原始固件有助于添加此硬件支持。",
  "flash.variant.unsupported": "此电台是 {variant} 硬件，{radio} 的 RadioFoundry 尚不支持。",
  "flash.variant.nothing_written": "未向电台写入任何内容。",
- "flash.variant.dev_title": "开发中的硬件：{variant}。",
+ "flash.variant.dev_text": "{radio} 的 RadioFoundry 在 {variant} 硬件上仍在开发中。",
  "flash.variant.how_title": "如何查看您的版本",
  "flash.variant.list_supported": "已支持：{codes}。",
  "flash.variant.list_dev": "开发中：{codes}。",
