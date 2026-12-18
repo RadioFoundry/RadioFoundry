@@ -59,4 +59,5 @@ BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
 BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
+BOARD_NOT_WRITTEN += FREQ_SEARCH	# no board.freq_search (hal_freq_search.h) yet: the RF chip's counter and tone readout aren't wired
 BOARD_REQUIRED := FM

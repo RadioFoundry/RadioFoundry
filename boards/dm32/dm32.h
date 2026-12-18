@@ -27,6 +27,9 @@ uint32_t dm32_input_ptt_ignored(void);
 void dm32_input_ptt_gate(uint8_t *state, uint8_t *noise_releases);
 bool dm32_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
 extern const hal_radio_t dm32_radio;
+#if CONFIG_FREQ_SEARCH
+extern const hal_freq_search_t dm32_freq_search;	// the RF chip's counter and tone readout
+#endif
 // The debug link's CHIP_REG for the FD6818 (board.chip_reg)
 bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 extern const hal_power_t board_power;

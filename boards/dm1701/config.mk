@@ -50,3 +50,4 @@ BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and 
 # board.toml's "chinese" ci extra builds exactly that. The web flasher offers Chinese to a browser that asks for it
 # (docs/user/02-installing.md); the build keeps Spanish, and leaves out satellite tracking, NXDN and SNMP to make room for
 # the glyph table beside YSF (docs/user/23-radios.md)
+BOARD_NOT_WRITTEN += FREQ_SEARCH	# no board.freq_search (hal_freq_search.h) yet: the RF chip's counter and tone readout aren't wired

@@ -419,6 +419,8 @@
  "screen.talk_target_picker": "通话目标",
  "screen.talk_target_picker_vfo": "通话目标，DMR VFO",
  "screen.tools": "工具",
+ "screen.freq_search": "频率搜索",
+ "screen.freq_search_found": "频率搜索结果",
  "screen.satellite": "卫星跟踪",
  "screen.satellite_passes": "即将到来的卫星过境",
  "screen.satellite_passes_predicting": "正在计算卫星过境",
