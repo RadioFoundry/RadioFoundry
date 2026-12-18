@@ -423,13 +423,16 @@ static void dmr_tx_end(void);
 
 // burst_off() puts the FD6818 back on the RX frequency: the slots between our bursts hear a repeater's outbound
 #if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
-// The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
+// The receive copy through the original RF section: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse.
+// Set-up B's copy has not been measured. Do not apply set-up A's inverse there. Keep the declared edge for an on-air
+// comparison; measuring set-up B will replace the flat descriptor with its own inverse.
 static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -442 };
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
+static const hal_baseband_t dm32_copy_b = HRC_BASEBAND(3200u, NULL, 0, 0);
 #endif
 
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
-static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
+static hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
 	.air_verified = true,
 #if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
 	.copy = &dm32_copy,
@@ -510,6 +513,11 @@ static void init(void)
 		fm_af_ready = false;
 	}
 	rf_detect();
+#if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
+	if (rf_b) {
+		dmr_board.copy = &dm32_copy_b;
+	}
+#endif
 	mode = RADIO_MODE_FM;
 	if (BOARD_FM_AF_GATED) {
 		fm_af_ready = true;
