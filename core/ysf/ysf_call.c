@@ -354,23 +354,48 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 		ysf_wx_rx_begin(&c->wx);
 		return;
 	case YSF_FI_COMMS:
+		if (!c->wx.on && f->fich.fn == 0)
+			ysf_wx_rx_begin(&c->wx);	// entered on FN 0: no data bytes precede FN 1
 		if (!c->wx.on)
-			return;		// entered after the header: its first bytes are lost
+			return;		// entered past FN 0: its first bytes are lost
 		ok = (uint8_t)((ysf_csd_get(f->hard, f->soft, 0, &c->rx.work, c1) >= 0) |
 			       (ysf_csd_get(f->hard, f->soft, 1, &c->rx.work, c2) >= 0) << 1);
+		if (f->fich.fn == 0 && (ok & 1) && c->call.src[0] == '\0') {
+			bool dst = take_dst(c, c1), src = take_src(c, c1 + YSF_CS_LEN);
+
+			if (dst || src)
+				changed(c);
+		} else if (f->fich.fn == 1 && (ok & 1) && c->call.src_id[0] == '\0' && id_get(c->call.src_id, c1 + YSF_CS_LEN)) {
+			changed(c);
+		}
 		whole = ysf_wx_rx_frame(&c->wx, f->fich.fn, f->fich.bn, f->fich.ft, c1, c2, ok);
 		if (!whole)
 			return;
 		break;
 	case YSF_FI_TERM:
+		if (c->active && c->call.src[0] == '\0')
+			take_csd1(c, f);
 		break;
 	default:
 		return;
 	}
-	if (ysf_wx_rx_end(&c->wx)) {
-		c->stats.wx_replies++;
-		if (c->sink->wx)
-			c->sink->wx(&c->wx.out, c->ctx);
+	{
+		bool valid_dt1 = c->wx.on && !c->wx.broken && c->wx.end != 0;
+		uint16_t gm_end = c->wx.end;
+
+		if (ysf_wx_rx_end(&c->wx)) {
+			c->stats.wx_replies++;
+			if (c->sink->wx)
+				c->sink->wx(&c->wx.out, c->ctx);
+		} else if (valid_dt1) {
+			ysf_gm_t gm;
+
+			if (ysf_gm_parse(c->wx.hdr, gm_end, &gm)) {
+				c->stats.gm_packets++;
+				if (c->sink->gm)
+					c->sink->gm(&gm, &c->call, c->ctx);
+			}
+		}
 	}
 	if (f->fich.fi == YSF_FI_TERM)
 		call_end(c);
@@ -519,9 +544,9 @@ static void data_csd(const ysf_call_tx_t *t, uint8_t fi, uint8_t fn, uint8_t c1[
 	for (uint8_t i = 0; i < YSF_CSD_BYTES; i++) {
 		unsigned at = 20u + (fn - 2u) * 40u + i;
 
-		if (at < t->data_len && at < YSF_WX_CMD_MAX)
+		if (at < t->data_len && at < YSF_DATA_MAX)
 			c1[i] = t->data_buf[at];
-		if (at + YSF_CSD_BYTES < t->data_len && at + YSF_CSD_BYTES < YSF_WX_CMD_MAX)
+		if (at + YSF_CSD_BYTES < t->data_len && at + YSF_CSD_BYTES < YSF_DATA_MAX)
 			c2[i] = t->data_buf[at + YSF_CSD_BYTES];
 	}
 }
@@ -658,7 +683,7 @@ void ysf_call_tx_begin_data(ysf_call_tx_t *t, const ysf_tx_id_t *id, const uint8
 	t->pos_seq = seq;
 	t->id = *id;
 	t->data = true;
-	t->data_len = len < YSF_WX_CMD_MAX ? len : YSF_WX_CMD_MAX;
+	t->data_len = len < YSF_DATA_MAX ? len : YSF_DATA_MAX;
 	memcpy(t->data_buf, data, t->data_len);
 	// FN 1 holds 20 bytes, each later FN 40
 	t->data_ft = 1;

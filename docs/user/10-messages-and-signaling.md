@@ -2,10 +2,12 @@
 
 # Messages, Call Alert and Radio Check
 
-DMR text messages, call alert and radio check work on DMR channels. APRS text messages can also be sent over FM on
-builds with an AFSK transmit path. The [Radio reference](23-radios.md) says which radios have each path verified.
-None of them needs the codec. DMR sending needs a DMR channel you may transmit on and your DMR ID; APRS sending
-needs a valid callsign in **Settings > My radio**, an amateur APRS frequency and a board with AFSK transmit.
+DMR text messages, call alert and radio check work on DMR channels. APRS text messages can be sent over FM on builds
+with an AFSK transmit path, and YSF text messages work on YSF channels on builds with YSF support. The
+[Radio reference](23-radios.md) says which radios have each path verified. None of them needs the codec. DMR sending
+needs a DMR channel you may transmit on and your DMR ID; APRS sending needs a valid callsign in **Settings > My radio**,
+an amateur APRS frequency and a board with AFSK transmit; YSF sending needs a YSF channel you may transmit on and your
+YSF callsign set in **Settings > My radio**.
 
 ## Receiving a message
 
@@ -38,15 +40,15 @@ An open DMR message stays selected when another arrives. If the inbox fills and 
 so you can choose another.
 
 **#** on a DMR message opens the actions for its sender. **PTT** in an open DMR message calls the sender. The Call
-action is unavailable for APRS messages, whose sender is a callsign. **#** on an APRS message opens a composer addressed
-to that callsign.
+action is unavailable for APRS and YSF messages, whose sender is a callsign. **#** on an APRS or YSF message opens a
+composer addressed to that callsign.
 
 <img src="../ux/screens/160x120i5/messages.png" width="200" alt="Messages">
 <img src="../ux/screens/160x120i5/message_view.png" width="200" alt="A message">
 <img src="../ux/screens/160x120i5/message_long.png" width="200" alt="A long message: the Full message row, and its whole text">
 <img src="../ux/screens/160x120i5/message_read.png" width="200" alt="">
 
-The radio keeps DMR and APRS messages in memory. They are lost when the radio turns off.
+The radio keeps DMR, APRS and YSF messages in memory. They are lost when the radio turns off.
 
 ## Sending a message
 
@@ -91,6 +93,20 @@ text plus coordinates exceeds 67 characters. The position is part of the message
 The APRS destination is a callsign, not a DMR ID. A new outgoing message replaces one still awaiting an acknowledgment.
 Sending is refused if the callsign or text is invalid or the APRS RF path is unavailable. **Tools > APRS** shows the
 configured frequency and any blocking reason. Received APRS messages appear in Messages; replies go over APRS.
+
+### Sending over YSF
+
+1. Tune to a YSF channel (or set the VFO mode to YSF) with your YSF callsign configured in **Settings > My radio**, then
+   open **Messages > New YSF message**. You can also press **#** on a YSF call in **Recent** or on an open YSF message
+   to address that station directly.
+2. Focus **To** and press **OK** (or **Left** and **Right**) to switch between **All** and any YSF station the radio
+   heard recently in a voice call, Group Monitor beacon or text message.
+3. Select a preset or choose **Write...** to enter up to 80 characters, then press **OK** to send. Accented letters fold
+   to printable ASCII before transmission.
+
+Messages sent to **All** transmit once and show `"Sent to All"`. Messages sent to an individual station wait for that
+radio's Group Monitor acknowledgment and report `"Delivered to ..."` or `"No answer from ..."`. When an individual YSF
+message addressed to your radio arrives, the radio sends the acknowledgment automatically after reception ends.
 
 ## Message formats
 

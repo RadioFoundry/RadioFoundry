@@ -795,6 +795,19 @@ static void handle_event(const ui_event_t *ev)
 		vibrate(UI_VIBE_MESSAGE);
 		break;
 #endif
+#if CONFIG_YSF
+	case UI_EV_YSF_MESSAGE: {
+		radio_ysf_msg_t ym;
+		sb_str(&b, TR(YSF_BANNER_MSG_FROM, "YSF message from "));
+		station(&b, ev);
+		banner(UI_BANNER_YSF_MESSAGE, false, 0, title,
+		       ui_svc_ysf_msg(0, &ym, false) ? ym.text : ev->text);
+		if (ui_st.message_tone)
+			ui_svc_beep(UI_BEEP_MESSAGE);
+		vibrate(UI_VIBE_MESSAGE);
+		break;
+	}
+#endif
 	case UI_EV_SAVE_FAILED: {
 		ui_toast(ev->why != TR_NONE ? tr(ev->why) : TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 		ui_menus_save_failed();
@@ -892,6 +905,10 @@ static void banner_open(void)
 #endif
 #if CONFIG_APRS_RX
 	else if (kind == UI_BANNER_APRS_MESSAGE)
+		ui_push(SCR_MESSAGES, 0);
+#endif
+#if CONFIG_YSF
+	else if (kind == UI_BANNER_YSF_MESSAGE)
 		ui_push(SCR_MESSAGES, 0);
 #endif
 	else
@@ -2866,6 +2883,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		entry_cancel();
 	uint16_t unread = ui_svc_msg_unread();
 	unread += aprs_unread();
+#if CONFIG_YSF
+	unread += ui_svc_ysf_msg_unread();
+#endif
 	if (unread != ui_st.unread) {
 		ui_st.unread = unread;
 		dirty = true;
