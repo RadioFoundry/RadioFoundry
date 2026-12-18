@@ -177,3 +177,24 @@ test("a version link to an older version: the build leaves out the features that
 	await p.press("Next", 100);
 	assert.equal(p.step(), "Connect");
 });
+
+// A radio sold under other names has a card for each (radios.json looks): the texts on the steps after it name the
+// model the user picked, not the radio's own name, and a radio in development says so under that name
+const reName = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+test("a look card picked: the notices and feature notes name that model", async () => {
+	const looked = RADIOS.filter((r) => r.looks?.length && r.flash.backend !== "none");
+	assert.ok(looked.length, "a radio with looks");
+	for (const r of looked) for (const lk of [null, ...r.looks]) {
+		const name = lk ? lk.name : r.name;
+		const p = await openPage("");
+		await p.press("Install");
+		await p.press(name, 100);
+		assert.equal(p.step(), "Build", name);
+		assert.match(p.text(), new RegExp(`the ${reName(name)}\\b`), name);
+		if (r.status !== "supported") {
+			assert.match(p.text(), new RegExp(`RadioFoundry for the ${reName(name)} is in development`), name);
+			assert.match(p.text(), new RegExp(`still in development on the ${reName(name)}\\.`), name);
+		}
+		if (lk) assert.doesNotMatch(p.text(), new RegExp(`the ${reName(r.name)}\\b`), name);
+	}
+});
