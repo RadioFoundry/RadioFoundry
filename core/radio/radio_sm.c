@@ -4762,8 +4762,9 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	radio_t3v.slc_bad = slc_bad;
 	radio_t3v.ticks += n;
 	// Talking (or sending data) on the payload channel: the radio doesn't hear its own slot, so its transmission is the
-	// call's activity (TV_Inactive would otherwise pull it back to the control channel mid-sentence)
-	if (n != 0 && t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
+	// call's activity (TV_Inactive would otherwise pull it back to the control channel mid-sentence). Not only on a
+	// tick: a modem whose slot timing comes from received frames gives none while it transmits
+	if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
 		t3_ms_activity(&t3m, now_ms, sm->view.ch.timeslot);
 	}
 
