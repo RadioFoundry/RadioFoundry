@@ -5,8 +5,8 @@
 # Installs the pinned Arm GNU Toolchain (Linux x86_64) into ~/opt, where the Makefile looks first, trimmed to what the
 # boards use: the multilibs the CPUFLAGS of the platforms on this toolchain select (platform/*/platform.mk), C and LTO
 # only, no documentation, no debugger. About 215 MB a multilib instead of 1 GB, which matters on a runner whose job
-# containers share a small disk. A tree without one of those multilibs (an image made before a platform came) is
-# replaced: the linker would take the default ARMv4T libraries and refuse the link.
+# containers share a small disk. Without one of those multilibs the linker takes the default ARMv4T libraries and
+# refuses the link, so a runner's tree that lacks one is replaced, and a pinned image that lacks one is an error.
 #
 #   tools/install-arm-toolchain.sh             (CI: docs/dev/ci.md): platform/stm32f4/platform.toml [toolchain]
 #   ARM_GCC_VERSION=... ARM_GCC_SHA256=... tools/install-arm-toolchain.sh
@@ -67,7 +67,14 @@ if [ "${FULL:-0}" != 1 ] && [ -n "$IMG" ] && command -v docker > /dev/null 2>&1;
 		"$TC/bin/arm-none-eabi-gcc" --version | head -1
 		exit 0
 	fi
-	echo "install-arm-toolchain: no complete $NAME from $IMG, downloading it" >&2
+	# An image that lacks a platform's multilib is out of date, and every user of the pin (CI, the build service)
+	# gets the same incomplete tree: rebuild it rather than download around it here
+	if "$TC/bin/arm-none-eabi-gcc" --version > /dev/null 2>&1; then
+		echo "install-arm-toolchain: $IMG lacks a multilib a platform selects: rebuild it with" \
+			"tools/docker/toolchains/build-arm-ci.sh and pin the new digest in every Arm platform.toml" >&2
+		exit 1
+	fi
+	echo "install-arm-toolchain: no $NAME from $IMG, downloading it" >&2
 fi
 rm -rf "$TC"
 TMP=${RUNNER_TEMP:-/tmp}
