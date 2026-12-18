@@ -54,7 +54,7 @@
 typedef enum {
 	DMR_SFR_RX_REPEATER,	// the repeat only: the talker's own copy is dropped
 	DMR_SFR_RX_FIRST,	// both: each voice burst played once, whichever copy comes first
-	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR_DUALPATH_RX)
+	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR)
 	DMR_SFR_RX_NUM
 } dmr_sfr_rx_t;
 #define DMR_SFR_DUALPATH_MS		120	// a burst with a failed frame waits this long for the other copy (90 ms behind)
@@ -81,7 +81,7 @@ typedef struct {
 } dmr_target_t;
 
 // Which group calls are played. A group call passes when hear_all is on, or its TG is the talk target's, all call
-// (0xFFFFFF), the reply target's during the reply window, in groups[], or group_ok() says so.
+// (0xFFFFFF), the reply target's during the reply window, base_group, in groups[], or group_ok() says so.
 typedef struct {
 	bool hear_all;		// every talkgroup (and private calls between others) on our timeslot
 	bool any_cc;		// monitor: any color code too
@@ -91,6 +91,7 @@ typedef struct {
 	uint16_t group_count;
 	bool (*group_ok)(uint32_t tg, void *ctx);	// optional lookup instead of / besides the table
 	void *group_ctx;
+	uint32_t base_group;	// a talkgroup the talk target stands in for, heard all the same (a one-shot's); 0 none
 } dmr_listen_filter_t;
 
 // Voice privacy hook: transform the 27 raw AMBE octets of a burst in place (TX before queueing, RX before the sink).
@@ -119,6 +120,7 @@ typedef struct {
 	dmr_target_t talk_target;
 	dmr_listen_filter_t listen;
 	dmr_access_t access;		// voice PTT policy
+	uint16_t memory;		// stored channel number, 0 outside ordinary memory operation
 	uint16_t access_wait_ms;	// polite and busy: wait this long for the channel (0 = refuse at once)
 	uint8_t reply_window_s;		// group calls: 0 = off, up to 30
 	uint8_t reply_window_private_s;	// private calls: 0 = reply_window_s, up to 30
@@ -127,7 +129,7 @@ typedef struct {
 	uint16_t fade_ms;		// 0 = DMR_CALL_FADE_MS
 	uint8_t tx_fid;			// voice LC FID (privacy schemes: 0x10)
 	uint8_t tx_svc;			// voice LC service options (privacy bit, emergency, priority)
-	dmr_privacy_fn privacy;		// NULL = none: bursts with PI set are not played
+	dmr_privacy_fn privacy;		// NULL = none: calls with the privacy service option and no PI header are not played
 	void *privacy_ctx;
 	dmr_crypt_fn crypt;		// NULL = none: calls with a PI header are not played
 	void *crypt_ctx;
@@ -328,7 +330,7 @@ typedef struct {
 	uint32_t rx_term_dropped;	// late-entry starts refused: the call a terminator just ended (its late reports)
 	uint32_t rx_private_calls;	// rx_calls that were private (FLCO 3), to us or not
 	uint32_t rx_emergency_calls;	// rx_calls with the emergency service option
-	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options, PI or a PI header
+	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options or a PI header
 	uint32_t rx_pi_headers;		// PI headers with a good CRC on our call's slot
 	uint32_t tx_pi_headers;		// PI headers sent (encrypted overs, tx_crypt_alg)
 	uint32_t rx_alias_complete;	// talker aliases completed
@@ -362,8 +364,12 @@ void dmr_call_set_rx_trace(bool on);
 // a call on our slot; RMO 180 ms without bursts on our slot, no call, and the last call over DMR_CALL_RMO_HANG_MS ago
 bool dmr_call_channel_clear(uint32_t now_ms);
 // Activity on the channel for the scan: the poll time of the last burst (not idle) on our slot with our color code,
-// a call or not (a late entry before its LC is known counts). False if none since the stack was initialized
-bool dmr_call_last_activity(uint32_t *ms);
+// a call or not (a late entry before its LC is known counts). slot_known: through a repeater, only bursts whose slot
+// is known. False if none since the stack was initialized
+bool dmr_call_last_activity(uint32_t *ms, bool slot_known);
+// The channel heard: the poll time of the last burst with our color code, any slot or kind (a repeater's idle bursts
+// too). False if none since the stack was initialized
+bool dmr_call_last_heard(uint32_t *ms);
 
 // --- Data and CSBK (core/dmr/dmrDataService.c sits on these) ---
 

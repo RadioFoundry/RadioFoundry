@@ -466,8 +466,12 @@ def radio_inventory(link):
 
 
 def _check_radio_profile_bands(link, profiles):
-    _, _, core = link.view_section("core")
-    bands_text = core.get("bands")
+    # The board section's board.bands; the core section's bands before view version 7
+    _, _, board = link.view_section("board")
+    bands_text = board.get("board.bands")
+    if bands_text is None:
+        _, _, core = link.view_section("core")
+        bands_text = core.get("bands")
     if not isinstance(bands_text, str) or not bands_text:
         raise SatelliteTleError("radio did not report its supported frequency bands")
     # The view includes RX-only ranges; no catalog satellite uplink currently falls in one.

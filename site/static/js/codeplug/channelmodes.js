@@ -324,18 +324,22 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 	}
 
 	// Keep opaque traffic records and preserve the slots of keys the editor can read.
-	const pending = [], overflow = [];
+	const pending = [], overflow = [], written = new Set();
 	for (const s of systems) {
 		const codec = typeRow(s.type)?.module.traffic;
 		if (!codec) continue;
 		for (const k of s.trafficKeys ?? []) {
 			const value = codec.encode(s.number - 1, k);
-			if (k.slot != null) set(k.slot, value);
-			else pending.push(value);
+			if (k.slot != null) {
+				set(k.slot, value);
+				written.add(k.slot);
+			} else pending.push(value);
 		}
 	}
 	for (const e of entries) {
-		if (!inFamily(e.key, MODE_KEY.traffic, MODE_LIMITS.traffic)) continue;
+		// a slot just written holds one of the model's keys under its system's number now. Its stored first octet
+		// is the number the system had when read, so judging it by that would drop a renumbered system's keys
+		if (!inFamily(e.key, MODE_KEY.traffic, MODE_LIMITS.traffic) || written.has(e.key)) continue;
 		const owner = decodeSystemRecord(getValue(entries, MODE_KEY.system + e.value[0]));
 		const codec = typeRow(owner?.type)?.module.traffic;
 		if (!codec) continue;
