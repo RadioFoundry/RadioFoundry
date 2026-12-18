@@ -19,7 +19,7 @@ bool usb_status_good(void);	// the line is a success
 bool usb_status_home(void);	// the home screen should show it (a PC is involved)
 unsigned usb_stage(void);	// 0 off, 1 on (no PC), 2 bus reset, 3 address, 4 configured
 bool usb_dump_start(void);	// the console's "dump": false if USB isn't ready or a dump is under way
-bool usb_ready(void);		// configured by a PC: frames can go out
+bool usb_ready(void);		// configured by a PC that is still there (its frame starts still come): frames can go out
 bool usb_dump_busy(void);	// a dump asked for or being sent
 void usb_dump_ack(const char *hex);	// the console's "ack": the CRC-32 the PC saved, 8 hex digits
 

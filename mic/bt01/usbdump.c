@@ -606,9 +606,23 @@ bool usb_dump_start(void)
 	return true;
 }
 
+// The PC sends a frame start every millisecond while the cable is in and it isn't asleep. Nothing else says the cable
+// was pulled: the mic sees no bus reset, and config stays set until the next one. 500 ms without a new frame: gone
+#define USB_GONE_MS	500u
+
 bool usb_ready(void)
 {
-	return usb_on && config != 0u;
+	static uint32_t moved_ms;
+	static uint16_t last_fn = 0xFFFFu;
+	if (!usb_on || config == 0u) {
+		return false;
+	}
+	uint16_t fn = (uint16_t)(USB_FNR & 0x7FFu);
+	if (fn != last_fn) {
+		last_fn = fn;
+		moved_ms = ms_now;
+	}
+	return ms_now - moved_ms < USB_GONE_MS;
 }
 
 bool usb_dump_busy(void)

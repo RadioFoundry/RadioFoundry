@@ -3,7 +3,7 @@
 Our own firmware for the BT01 Bluetooth hand mic of the AT-D578UV III Plus. It replaces only the mic's program: the
 mic's own 16 KB startup program (its update mode) is never written, so stock firmware can always go back on.
 
-**Alpha 84.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
+**Alpha 85.** Builds are named Alpha and a number, on the mic's start screen and in the file names. What works today:
 
 - start-up with RadioFoundry's splash, then a home screen in RadioFoundry's style (status strip, main band large, the
   other band, the last call, a hint bar);
@@ -45,7 +45,8 @@ mic's own 16 KB startup program (its update mode) is never written, so stock fir
   last call heard and how long ago, as the radio's Home does (Alpha 76).
 - the mic's battery in the top strip (`batt.c`, Alpha 84): three bars at the stock firmware's levels, green on a PC's USB,
   amber at one bar, red with none; "Battery low" with a beep at its low level, again every 5 minutes; the voltage in
-  Settings > Mic > About. Checked on USB only so far, not over a discharge
+  Settings > Mic > About. Alpha 85 sees the USB cable pulled (no frame starts from the PC for 500 ms);
+  before, the icon stayed green and the low battery notice never came. Checked on and off USB, not yet over a full discharge
 - Talk Permit Tone (Alpha 79-83): three short beeps when the radio is on the air after PTT, a long one when it refuses.
   Off and on in Settings > Mic > Sound, with the key beep. It needs a radio firmware that says so (frame 7C,
   `bt01_rf.h`); the top strip's mode word (P25, NXDN) and SCAN come from the radio's state frame the same way
@@ -83,14 +84,14 @@ The first time (or from stock firmware), through the mic's update mode:
 
 1. Mic off. Hold **PTT + PF3**, then press **power**; keep holding until the red light blinks. The mic shows up on USB
    as a serial port (2E3C:5740).
-2. Write `beta/BT01_RF_alpha84.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
+2. Write `beta/BT01_RF_alpha85.spi` (with the `.CDI` and `.CDD` beside it) with AnyTone's firmware updater, as for a stock
    BT01 update, or with
    ```
-   python flash_mic.py --keys beta/BT01_RF_alpha84.CDD
+   python flash_mic.py --keys beta/BT01_RF_alpha85.CDD
    ```
    (needs pyserial; it checks the device says `BT-MIC` first, and writes from 0x08004000 only). About 2 s.
 3. Turn the mic off and on: RadioFoundry's splash, then the home screen once it has synced with the radio. The
-   build ("Alpha 84") is on the start screen, in `python bt01_debug.py version` and the console's first line
+   build ("Alpha 85") is on the start screen, in `python bt01_debug.py version` and the console's first line
    (`python bt01_console.py`).
 
 After that, with the mic running Alpha 14 or later and on USB, no keys: `python flash_mic.py FILE.CDD` (or no file:
