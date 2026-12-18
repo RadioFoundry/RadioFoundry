@@ -26,13 +26,15 @@ NAME="arm-gnu-toolchain-${VER}-x86_64-arm-none-eabi"
 DEST="$HOME/opt"
 TC="$DEST/$NAME"
 
-# The CPUFLAGS of every platform whose [toolchain] id is this one's, one line each
+# The CPUFLAGS of every platform whose [toolchain] id is this one's, one line each, then those in ARM_EXTRA_CPUFLAGS
+# (sets separated by ";": build-arm-ci.sh names platforms not in this tree yet)
 cpu_flags() {
 	for t in "$ROOT"/platform/*/platform.toml; do
 		p=$(basename "$(dirname "$t")")
 		[ "$("$TCV" "$p" id 2>/dev/null)" = arm ] || continue
 		sed -n 's/^CPUFLAGS *:*= *//p' "$ROOT/platform/$p/platform.mk"
 	done
+	[ -z "${ARM_EXTRA_CPUFLAGS:-}" ] || printf '%s\n' "$ARM_EXTRA_CPUFLAGS" | tr ';' '\n'
 }
 # The multilib directories those flags select (thumb/v7e-m+fp/hard), one line each
 multilibs() {
