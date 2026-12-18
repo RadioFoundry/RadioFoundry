@@ -1358,7 +1358,12 @@ bool ui_home_key(const input_event_t *ev)
 
 void ui_home_draw(void)
 {
-	ui_draw_home(view, &ui_st);
+	char p25_name[CODEPLUG_NAME_LEN + 1] = "";
+#if CONFIG_P25_TRUNK && CONFIG_DMR
+	if (view->p25.trunk == RADIO_P25_TRUNK_VOICE && (view->p25.flags & RADIO_P25_UNIT) == 0)
+		(void)ui_contact_name(view->p25.dst, true, p25_name);
+#endif
+	ui_draw_home_named(view, &ui_st, p25_name);
 }
 
 // --- Quick settings (information-architecture.md 5) ---

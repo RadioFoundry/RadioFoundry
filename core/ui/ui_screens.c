@@ -1116,8 +1116,11 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
 
-static void draw_talk(const radio_view_t *v, bool label_first)
+static void draw_talk(const radio_view_t *v, bool label_first, const char *p25_name)
 {
+#if !CONFIG_P25_TRUNK
+	(void)p25_name;
+#endif
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR) {
 		draw_talk_dmr(v, label_first);
@@ -1143,7 +1146,7 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		// talk group once PTT can ask for it, a request's state
 		// A blocked system is listen only whatever the flag says: it reads as one, never as "Registering". Idle on
 		// the control channel, a system that can't transmit (blocked, or set to listen only) says "RX only", as a
-		// conventional RX-only channel does; a call still reads "Following TG n"
+		// conventional RX-only channel does; a call names the talkgroup when it is in the codeplug, or shows its ID
 		bool txs = (v->p25.flags & RADIO_P25_TRUNK_TX) != 0 && v->p25.treg != P25_REG_BLOCKED;
 		// Before its identity is checked (nothing is sent until then), a system still reads as being found
 		if (v->p25.trunk == RADIO_P25_TRUNK_HUNT ||
@@ -1187,9 +1190,14 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 			sb_str(&b, "TG ");
 			sb_u32(&b, v->p25.talk, 1);
 		} else {
-			sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
-			sb_str(&b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
-			sb_u32(&b, v->p25.dst, 1);
+			bool unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
+			if (!unit && p25_name[0] != '\0')
+				sb_str(&b, p25_name);
+			else
+			{
+				sb_str(&b, unit ? "ID " : "TG ");
+				sb_u32(&b, v->p25.dst, 1);
+			}
 		}
 #endif
 	} else if (v->ch.rx_only) {
@@ -2658,7 +2666,7 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
 }
 
-void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+void ui_draw_home_named(const radio_view_t *v, const ui_state_t *s, const char *p25_name)
 {
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on) {
@@ -2682,7 +2690,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 		draw_home_large(v, s);
 	} else {
 		draw_place(v, s);
-		draw_talk(v, s->label_first);
+		draw_talk(v, s->label_first, p25_name);
 		draw_chips(v, s);
 		if (ui_layout.sep_y >= 0)
 			gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
@@ -2690,6 +2698,11 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 	}
 	ui_draw_banner(s);
 	ui_draw_bottom(s, home_hint(v, s));
+}
+
+void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+{
+	ui_draw_home_named(v, s, "");
 }
 
 #if CONFIG_DUAL_WATCH
