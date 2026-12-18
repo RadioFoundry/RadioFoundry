@@ -117,7 +117,7 @@ import zlib
 
 import pytest
 
-from rfoundry_hil import as_int, scan_calls, skip, speech_file
+from rfoundry_hil import as_int, scan_until_held, skip, speech_file
 from hil_config import rig
 
 # Receive work over the signal it covered, P25 running with nothing on the channel. The soft demodulator runs on
@@ -288,6 +288,7 @@ def test_p25_stored_channel(radio, backup_dir):
     ch = cps_client.decode_channel(probe, number)
     _, a = cps_client.channel_addr(number)
     talkaround = ch["rx_hz"] == ch["tx_hz"] or bool(probe[a + 0x26] & 0x04)    # automatic, or direct mode set
+    kind0 = radio.view(["channel"]).get("ch.kind")   # the channel may be of a kind already (a trunked one)
     with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number), "p25", regions):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25) and x.get("p25.on") == "1", 5.0,
                            sections=("core", "channel", "p25"), what="the stored P25 channel running")
@@ -295,7 +296,7 @@ def test_p25_stored_channel(radio, backup_dir):
         assert v.get("p25.run.rx_nac") == str(STORED_NAC) and v.get("p25.run.tx_nac") == str(STORED_NAC), v
         assert v.get("p25.run.rx_tgid") == "0", v
         assert v.get("p25.run.talkaround") == ("1" if talkaround else "2"), v
-    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25.on") != "1", 5.0,
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("p25.on") != "1", 5.0,
                    sections=("core", "channel", "p25"), what="the channel back as it was, P25 stopped")
 
 
@@ -365,7 +366,8 @@ def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
     check_over(p25_decode(job), nac, tg, src, group, grew)
 
 
-@pytest.mark.feature("p25")
+# Optional: only a build without the P25 voice codec can run it, and the default build has the codec
+@pytest.mark.feature("p25", optional=True)
 @pytest.mark.radio_tx
 def test_p25_tx_refused_no_codec(radio, pytestconfig):
     mhz = rig(pytestconfig, "p25-mhz")
@@ -493,6 +495,7 @@ def test_p25_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
     number = stored_channel(radio, probe)
     core = radio.core()
+    kind0 = radio.view(["channel"]).get("ch.kind")   # the channel may be of a kind already (a trunked one)
     with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number, hz), "p25tx", regions):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25) and x.get("p25.on") == "1", 5.0,
                            sections=("core", "channel", "p25"), what="the stored P25 channel running")
@@ -505,7 +508,7 @@ def test_p25_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
         if src == 0:        # no P25 unit ID set: the radio's DMR ID
             src = as_int(radio.view(["dmr"]).get("dmr.own_id")) or 0
         job, grew = key_over(radio, sdr_bench, mhz, v)
-    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25.on") != "1", 5.0,
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("p25.on") != "1", 5.0,
                    sections=("core", "channel", "p25"), what="the channel back as it was, P25 stopped")
     check_over(p25_decode(job), STORED_NAC, tg, src, v.get("p25.run.unit_call") != "1", grew)
 
@@ -524,6 +527,8 @@ def rx_call(radio, sdr_bench, pytestconfig, extra=(), framer=None):
     the call instead, as one FDMA carrier, and framer gets its done record. Returns the view's core and p25 sections
     before and after."""
     import p25tool
+    if not {"--voice", "--random-voice", "--voice-file"} & set(map(str, extra)):
+        extra = list(extra) + ["--voice-file", speech_file(pytestconfig, "--imbe", 11)]     # speech: a listener hears words
     mhz = rig(pytestconfig, "p25-mhz")
     hz = round(mhz * 1e6)
     v = p25_view(radio)
@@ -561,7 +566,7 @@ def rx_call(radio, sdr_bench, pytestconfig, extra=(), framer=None):
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 with open(path, "rb") as f:
                     data = f.read()
-                tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / 4800 + 2, symbols=n, hex=data.hex(), shape="c4fm",
+                tx = sdr_bench.tx_start("fsk4", mhz, None, air="p25", max_s=n / 4800 + 2, symbols=n, hex=data.hex(), shape="c4fm",
                                         clip_hz=4064)
                 tx.wait(n / 4800 + 30)
             v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25"),
@@ -668,9 +673,9 @@ def test_p25_rx_speech(radio, sdr_bench, pytestconfig):
         f"decoded speech peaks at {peak} (silent output: wrong bits into the decoder?)"
 
 
-SCAN_CALLS = 3          # keyings the bench sends while the scan comes round to the P25 channel (a zone scan: more,
+SCAN_CALLS = 3          # chances the scan gets on the P25 channel before a scan test gives up (a zone scan: more,
                         # rfoundry_hil.scan_calls)
-SCAN_KEY_S = 8.0        # each repeats the call this long: a round of a 16-channel zone with two probes takes 5-6 s
+SCAN_KEY_S = 8.0        # each keying repeats the call this long: a round of a 16-channel zone with two probes takes 5-6 s
 
 
 @pytest.mark.feature("p25")
@@ -709,15 +714,13 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
         else:
             radio.link.scan("zone")
         held = None
-        # a second receiver (dual.both) takes the other channel and the main one stays here: no hold phase, the call
-        # playing on this channel is the stop
-        calls0 = as_int(radio.link.view(["p25"]).get("p25.rx_calls"), 0)
         try:
             radio.wait_for(lambda x: x.get("scan") == kind, 1.0, sections=("features",), what=f"scan={kind}")
             with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
                 path, exp = os.path.join(tmp, "call.dibits"), os.path.join(tmp, "call.json")
                 p25tool.run(["gen", path, exp, "--nac", f"{STORED_NAC:x}", "--tg", RX_TG, "--src", RX_SRC,
-                             "--pairs", RX_PAIRS, "--lead", 96, "--tail", 48])
+                             "--pairs", RX_PAIRS, "--lead", 96, "--tail", 48,
+                             "--voice-file", speech_file(pytestconfig, "--imbe", 11)])
                 with open(exp) as f:
                     n = json.load(f)["total_syms"]
                 with open(path, "rb") as f:
@@ -726,26 +729,16 @@ def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
                 # repeats for a round or more (a stop mid-call takes it as a late entry), inside the board's key-up
                 key_s = min(SCAN_KEY_S, sdr_bench.max_key_s(SCAN_KEY_S + 2) - 2)
                 reps = max(1, int(key_s * 4800 / n))
-                calls = scan_calls(kind, as_int(core.get("zone_size"), 0), SCAN_CALLS)
-                for _ in range(calls):
-                    tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=reps * n / 4800 + 1, symbols=n, hex=data.hex(),
-                                            shape="c4fm", clip_hz=4064, repeat=reps)
-                    while held is None and not tx.req.done.is_set():
-                        v = radio.link.view(["core", "features", "p25"])
-                        # Dual watch on a radio with a second receiver (dual.both=1): that one takes the other
-                        # channel and the main receiver stays on the selected one, which hears the call with no hold
-                        both = v.get("dual.both") == "1"
-                        stop = v.get("scan_phase") == "hold" or (both and (v.get("p25.rx") == "1" or
-                                                                    as_int(v.get("p25.rx_calls"), 0) > calls0))
-                        if stop and v.get("channel_number") == str(number):
-                            held = v
-                    tx.wait(reps * n / 4800 + 30)
-                    if held is not None:
-                        break
+                held, sent, chances = scan_until_held(
+                    radio, kind, as_int(core.get("zone_size"), 0), number, "p25",
+                    lambda: sdr_bench.tx_start("fsk4", mhz, None, air="p25", max_s=reps * n / 4800 + 1, symbols=n, hex=data.hex(),
+                                               shape="c4fm", clip_hz=4064, repeat=reps), SCAN_CALLS,
+                    reps * n / 4800 + 30)
         finally:
             radio.link.scan("cancel")
             radio.wait_for(lambda x: x.get("scan") == "off", 3.0, sections=("features",), what="scan off")
-    assert held is not None, f"the {kind} scan never held on channel {number} in {calls} keyings"
+    assert held is not None, \
+        f"the {kind} scan never held on channel {number}: {sent} keyings, {chances} heard for a second where the scan stopped"
     print(f"\n{kind} scan held on channel {number}: {held.get('p25.src')} -> {held.get('p25.dst')}")
     assert held.get("p25.dst") in (str(RX_TG), "0"), held     # 0: held before the link control was read
 
@@ -932,7 +925,7 @@ def play_cc(sdr_bench, mhz, path, nsyms, seconds):
     """The bench's fsk4 transmitter on mhz: the file's whole plays that fit in seconds, one keying"""
     with open(path, "rb") as f:
         data = f.read()
-    return sdr_bench.tx_start("fsk4", mhz, None, max_s=seconds + 1, symbols=nsyms, hex=data.hex(), shape="c4fm",
+    return sdr_bench.tx_start("fsk4", mhz, None, air="p25", max_s=seconds + 1, symbols=nsyms, hex=data.hex(), shape="c4fm",
                               clip_hz=4064, repeat=max(1, int(seconds * 4800 / nsyms)))
 
 
@@ -1031,6 +1024,7 @@ def test_p25_trunk_tx(radio, sdr_bench, backup_dir, pytestconfig):
     cc_hz, in_hz, voice_in_hz = (round(m * 1e6) for m in (cc_mhz, in_mhz, voice_mhz))
     plan = site_plan(cc_hz, in_hz, voice_in_hz)
     number, regions = trunk_slot(radio, backup_dir)
+    kind0 = radio.view(["channel"]).get("ch.kind")   # the channel may be of a kind already (a trunked one)
     with codeplug_edited(radio, backup_dir, lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz), "p25t",
                          regions):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
@@ -1051,7 +1045,7 @@ def test_p25_trunk_tx(radio, sdr_bench, backup_dir, pytestconfig):
                          "--grant", f"{tg}:{plan[3]:x}:{unit}", "--grant-at", "2:0:3")
             inb, a0, a1 = trunk_call(radio, sdr_bench, cc_mhz, cc, in_mhz, True)
             voice, b0, b1 = trunk_call(radio, sdr_bench, cc_mhz, cc, voice_mhz, False)
-    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25t.on") != "1", 6.0,
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("p25t.on") != "1", 6.0,
                    sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
 
     def grew(v0, v1, key):
@@ -1109,6 +1103,7 @@ def test_p25_trunk_wacn_bee00(radio, sdr_bench, backup_dir, pytestconfig, wacn, 
     plan = site_plan(cc_hz, in_hz, voice_in_hz)
     number, regions, sysn, entry = trunk_slot(radio, backup_dir, free=True)
 
+    kind0 = radio.view(["channel"]).get("ch.kind")   # the channel may be of a kind already (a trunked one)
     with codeplug_edited(radio, backup_dir,
                          lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz, wacn="FFFFFF", sysid="FFFF",
                                                     sysn=sysn, entry=entry),
@@ -1139,7 +1134,7 @@ def test_p25_trunk_wacn_bee00(radio, sdr_bench, backup_dir, pytestconfig, wacn, 
                 radio.link.ptt(False)
                 tx.wait(PLAY_S + 20)
                 done = job.wait(KEY_WAIT_S + PLAY_S + 20)
-    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25t.on") != "1", 6.0,
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("p25t.on") != "1", 6.0,
                    sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
     if done.get("gap_samples"):
         skip("bench", f"the bench board lost samples (gap_samples {done['gap_samples']})")
@@ -1197,6 +1192,7 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
     cc_hz, voice_hz = round(cc_mhz * 1e6), round(voice_mhz * 1e6)
     plan = site_plan(cc_hz, cc_hz, voice_hz)        # no offset: nothing is sent inbound
     number, regions = trunk_slot(radio, backup_dir)
+    kind0 = radio.view(["channel"]).get("ch.kind")   # the channel may be of a kind already (a trunked one)
     with codeplug_edited(radio, backup_dir, lambda img: make_p25_trunk(img, number, plan, cc_hz, cc_hz, tx=False),
                          "p25trx", regions):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
@@ -1213,7 +1209,7 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
             cc = cc_file(tmp, plan, "--grant", f"{tg}:{plan[3]:x}:{RX_SRC}", "--grant-at", "2:0:3")
             path, exp = os.path.join(tmp, "call.dibits"), os.path.join(tmp, "call.json")
             p25tool.run(["gen", path, exp, "--nac", SITE_NAC, "--tg", tg, "--src", RX_SRC, "--pairs", RX_PAIRS,
-                         "--lead", 96, "--tail", 48])
+                         "--lead", 96, "--tail", 48, "--voice-file", speech_file(pytestconfig, "--imbe", 11)])
             with open(exp) as f:
                 n = json.load(f)["total_syms"]
             assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
@@ -1238,7 +1234,7 @@ def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
                 vt.wait(PLAY_S + 20)
             v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25", "p25_trunk"),
                                 what="the reception ended")
-    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25t.on") != "1", 6.0,
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("p25t.on") != "1", 6.0,
                    sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
 
     def grew(key):
@@ -1307,6 +1303,7 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig, tmp_pat
     cc_hz, fdma_hz, tdma_hz = freqs[0], freqs[1], freqs[2:]
     plan = site_plan(cc_hz, cc_hz, fdma_hz)
     number, regions, sysn, entry = trunk_slot(radio, backup_dir, free=True)
+    kind0 = radio.view(["channel"]).get("ch.kind")   # the channel may be of a kind already (a trunked one)
     with codeplug_edited(radio, backup_dir, lambda img: make_p25_trunk(img, number, plan, cc_hz, cc_hz, tx=False,
                                                                       iden=False, sysn=sysn, entry=entry),
                          "p25tmix", regions):
@@ -1360,7 +1357,7 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig, tmp_pat
                     rec.wait(timeout=10)
         v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25", "p25_trunk"),
                             what="the reception ended")
-    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("p25t.on") != "1", 6.0,
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("p25t.on") != "1", 6.0,
                    sections=("core", "channel", "p25_trunk"), what="the channel back as it was, the follower stopped")
 
     def grew(key):

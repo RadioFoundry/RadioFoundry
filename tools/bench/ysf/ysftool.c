@@ -5,15 +5,15 @@
 // opaque: the frames the call layer hands on, never speech.
 //
 //   ysftool decode IN.dibits [--unpacked]	symbols through the framer and the call layer
-//   ysftool gen OUT.dibits CALL DGID FRAMES [dn|vw|vd1 [LAT LON]] [--voice-file F.ambe]
-//						a voice transmission: CALL with radio ID K7Q2Z, FRAMES voice frames (made-up
-//						patterns: DN's and V/D mode 1's valid AMBE+2 frames, VW's full-rate ones), then
-//						its end. DN and VW as the transmit path builds them, DN with LAT LON (degrees)
+//   ysftool gen OUT.dibits CALL DGID FRAMES [dn|vw|vd1 [LAT LON]] [--voice-file F]
+//						a voice transmission: CALL with radio ID K7Q2Z, FRAMES voice frames, then its
+//						end. DN and VW as the transmit path builds them, DN with LAT LON (degrees)
 //						carrying that position; V/D mode 1, which the firmware never sends, from the
 //						frame codec's channels as the standard places them (docs/spec/ysf.md 3.6).
-//						--voice-file: DN's voice frames from F, 9-byte AMBE+2 frames as the DMR side's
-//						voice path takes them (tests/data/voice), instead of the patterns; past its end,
-//						its last frame again
+//						--voice-file: the voice frames from F (tests/data/voice), from its start again
+//						past its end: 9-byte AMBE+2 frames as the DMR side's voice path takes them for
+//						DN and V/D mode 1, 11-byte full-rate frames for VW. Without it, made-up
+//						patterns that are no speech (the self-test's)
 //
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
@@ -181,8 +181,24 @@ static void made_up(int made, int vw, uint8_t *v)
 	ambeFecEncode(bits, v);
 }
 
+// The next voice frame: the file's (from its start again at its end), else the made-up one
+static void next_voice(FILE *vf, int made, int vw, uint8_t *v)
+{
+	size_t n = vw ? YSF_VW_BYTES : YSF_VOICE_BYTES;
+
+	if (!vf) {
+		made_up(made, vw, v);
+		return;
+	}
+	if (fread(v, 1, n, vf) != n) {
+		rewind(vf);
+		if (fread(v, 1, n, vf) != n)
+			die("no whole voice frame in the voice file", NULL);
+	}
+}
+
 // V/D mode 1 (DT 0): preamble, header, communications frames FN 0..2 (CSD1, CSD2, CSD3 in the DCH), terminator
-static size_t gen_vd1(FILE *f, const ysf_tx_id_t *id, int frames)
+static size_t gen_vd1(FILE *f, const ysf_tx_id_t *id, int frames, FILE *vf)
 {
 	static uint8_t frame[YSF_FRAME_BYTES];
 	uint8_t a[YSF_CSD_BYTES], b[YSF_CSD_BYTES], c3[YSF_CSD_BYTES], v[YSF_VOICE_BYTES], byte = 0;
@@ -212,7 +228,7 @@ static size_t gen_vd1(FILE *f, const ysf_tx_id_t *id, int frames)
 		ysf_fich_put(frame, &fi);
 		ysf_vd1_dch_put(frame, dch[fi.fn]);
 		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
-			made_up(made++, 0, v);
+			next_voice(vf, made++, 0, v);
 			ysf_vd1_put(frame, n, v);
 		}
 		put_syms(f, frame, 0, YSF_FRAME_SYMS, &total, &byte);
@@ -246,8 +262,6 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 		die("a position goes in DN only", NULL);
 	FILE *vf = NULL;
 	if (voice_file) {
-		if (vw || vd1)
-			die("a voice file goes in DN only", NULL);
 		vf = fopen(voice_file, "rb");
 		if (!vf)
 			die("can't open", voice_file);
@@ -262,8 +276,10 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 		id.lon = (int32_t)(atof(lon) * 1e7 + (atof(lon) < 0 ? -0.5 : 0.5));
 	}
 	if (vd1) {
-		gen_vd1(f, &id, frames);
+		gen_vd1(f, &id, frames, vf);
 		fclose(f);
+		if (vf)
+			fclose(vf);
 		return 0;
 	}
 	if (!vw)
@@ -274,15 +290,7 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 
 		if (!n) {
 			if (made < frames) {
-				uint8_t r[YSF_VOICE_BYTES];
-
-				// A partial frame at the file's end is left out: v keeps the last whole one
-				if (vf && fread(r, 1, sizeof r, vf) == sizeof r)
-					memcpy(v, r, sizeof r);
-				else if (vf && made == 0)
-					die("no whole voice frame in", voice_file);
-				else if (!vf)
-					made_up(made, vw, v);
+				next_voice(vf, made, vw, v);
 				if (!ysf_call_tx_voice(&tx, v))
 					die("voice frame refused", NULL);
 				made++;
