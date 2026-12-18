@@ -266,9 +266,10 @@ support claims with the records is not checked yet.
 unknown id fails with exit status 2, so a typo in a workflow never passes with nothing built.
 
 `tools/install-arm-toolchain.sh` installs the pinned Arm toolchain on Linux x86_64 the way CI does, trimmed to the
-multilibs the Arm platforms' `CPUFLAGS` select (about 215 MB each instead of 1 GB; `FULL=1` for all of it). A copy from
-the CI image that lacks one of them (an image made before a platform came) is replaced by Arm's archive, so rebuild
-the image (`tools/docker/toolchains/build-arm-ci.sh`) when a platform with a new CPU lands.
+multilibs the Arm platforms' `CPUFLAGS` select (about 215 MB each instead of 1 GB; `FULL=1` for all of it). The build
+service copies the same pinned image, so the image must hold every one of them: a copy that lacks one fails the job.
+A platform with a new CPU lands with a new image (`tools/docker/toolchains/build-arm-ci.sh`) pinned in every Arm
+`platform.toml`.
 
 ## Toolchains
 
