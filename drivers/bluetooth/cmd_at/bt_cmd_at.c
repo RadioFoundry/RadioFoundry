@@ -127,6 +127,7 @@ const bt_cmdset_t bt_cmdset_at = {
 	.name_default = BT_AT_NAME_DEFAULT,
 	.line_end = "\r\n",
 	.reply_end = "\r\n",	// the host stream's chunk ends a tunnel line
+	.mic_end = "\r\n",	// the module passes a speaker mic's payload on only once its CR LF comes
 	.init = at_init,
 	.byte = at_byte,
 	.error = at_error,

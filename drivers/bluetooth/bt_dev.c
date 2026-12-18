@@ -140,7 +140,7 @@ static void __attribute__((noinline)) mic_send(uint32_t now)
 	}
 	unlock();
 	if (n != 0u) {
-		(void)send_data(head, h, out, n, NULL);
+		(void)send_data(head, h, out, n, CS->mic_end);
 	}
 }
 #endif

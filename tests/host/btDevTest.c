@@ -142,6 +142,20 @@ static void test_at_hello(void)
 	CHECK(sent_text("AT+ADATA=01,009\r\n+RADIO OK") == 0 && sends == 1);
 }
 
+// A speaker mic's answer ends in CR LF: the module passes a payload on only once that comes
+static void test_at_mic_answer(void)
+{
+	static const uint8_t open[] = "+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n";
+	at_on();
+	feed("+CONN:3C8DB2101B00,AG\r\n");
+	run(1000);
+	clear();
+	feed_n(open, sizeof(open) - 1u);
+	run(1000);
+	long at = sent_text("AT+ADATA=01,");
+	CHECK(at >= 0 && out_n >= 2u && out[out_n - 2u] == '\r' && out[out_n - 1u] == '\n');
+}
+
 // The host stream: the chunk in the tunnel the last payload came in, CR LF after, the next after the module's answer
 static void test_at_stream(void)
 {
@@ -172,6 +186,7 @@ static void test_at_stream(void)
 int main(void)
 {
 	test_at_hello();
+	test_at_mic_answer();
 	test_at_stream();
 	if (failures != 0) {
 		printf("# " NAME " FAILED: %d\n", failures);
