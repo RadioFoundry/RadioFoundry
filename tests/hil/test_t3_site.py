@@ -156,6 +156,7 @@ CEASE_S = 4.0       # the command, the site's RC (every 360 ms), two heard, the 
 CEASE_HOLD_S = 1.5  # PTT held on after the cease: no new over
 FOLLOW_ALL_S = 180.0  # a busy site's next call on another talkgroup
 BENCH_CALL_MS = 6000  # the bench site's simulated radio's call (test_t3_follow_speech): 100 voice frames
+FOLLOW_TG = 9         # the talkgroup the bench site's simulated radio calls for test_t3_follow_all: not --t3-tg
 MODELS = ("tiny", "small", "large", "huge")
 CP_SYS = 7          # the codeplug system slot the cp tests write (the last: the user's come first)
 CP_CHAN = 0xF0      # the system entry they write (CPKV_SYS_CHAN + it)
@@ -439,18 +440,30 @@ def monitor_key(radio, want):
 
 
 @pytest.mark.feature("dmr_trunk")
-def test_t3_follow_all(trunk, pytestconfig):
+def test_t3_follow_all(trunk, pytestconfig, t3_bench):
     s = site(pytestconfig, tx=False)
     start(trunk, s, listen_only=True)
     try:
         monitor_key(trunk, True)
+        followed = lambda x: (x.get("t3.state") == "follow" and x.get("t3.call_group") == "1" and
+                              as_int(x.get("t3.call_dst"), s["tg"]) != s["tg"])
         try:
-            v = wait_t3(trunk, lambda x: x.get("t3.state") == "follow" and x.get("t3.call_group") == "1" and
-                        as_int(x.get("t3.call_dst"), s["tg"]) != s["tg"], FOLLOW_ALL_S,
-                        "a call followed on another talkgroup")
+            if t3_bench is None:     # the rig's site: its own traffic
+                v = wait_t3(trunk, followed, FOLLOW_ALL_S, "a call followed on another talkgroup")
+            else:                    # the bench's: its simulated radio calls another talkgroup until one is followed
+                end = time.monotonic() + FOLLOW_ALL_S
+                while True:
+                    t3_bench.site_air(f"{hil_config.BENCH_SITE_AIR_ID} group {FOLLOW_TG} {BENCH_CALL_MS}")
+                    try:
+                        v = wait_t3(trunk, followed, min(CALL_S, max(1.0, end - time.monotonic())),
+                                    f"a call followed on talkgroup {FOLLOW_TG}")
+                        break
+                    except AssertionError:
+                        if time.monotonic() >= end:
+                            raise
         except AssertionError:
             v = t3(trunk)
-            if num(v, "t3.grants") == 0:
+            if num(v, "t3.grants") == 0 and t3_bench is None:  # the bench's site was asked: a failure there
                 skip("bench", f"the site granted no call in {FOLLOW_ALL_S:.0f} s")
             raise
         print(f"followed: talkgroup {v['t3.call_dst']} from {v['t3.call_src']} on slot {v['t3.slot']}, "
