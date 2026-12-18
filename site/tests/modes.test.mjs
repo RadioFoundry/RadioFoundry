@@ -658,6 +658,45 @@ test("NXDN: traffic keys round-trip, resolve per system, and preserve opaque rec
 	assert.equal(countSecrets(encode(decoded).bytes), 0);
 });
 
+test("renumbering AES and NXDN systems keeps their traffic keys, each record naming its system's new number", () => {
+	const m = empty();
+	for (const [type, name] of [[5, "Spare"], [5, "Secure"], [4, "Scrambled"]]) m.systems.push(newSystem(m, type, name));
+	numberAll(m);
+	m.systems[1].trafficKeys = [{ id: 1, key: "11".repeat(32) }, { id: 9, key: "99".repeat(32) }];
+	m.systems[2].trafficKeys = [{ id: 2, seed: 100 }];
+	const d = decode(encode(m));
+	remove(d, "systems", [d.systems[0]]);
+	// as the editor renumbers a table: in number order, from 1
+	[...d.systems].sort((a, b) => a.number - b.number).forEach((s, i) => (s.number = i + 1));
+	const img = encode(d), again = decode(img);
+	const keys = (s) => s.trafficKeys.map(({ slot, ...k }) => k);
+	assert.deepEqual(again.systems.map((s) => [s.number, s.name]), [[1, "Secure"], [2, "Scrambled"]]);
+	assert.deepEqual(keys(again.systems[0]), [{ id: 1, key: "11".repeat(32), flags: 0 }, { id: 9, key: "99".repeat(32), flags: 0 }]);
+	assert.deepEqual(keys(again.systems[1]), [{ id: 2, seed: 100, flags: 0 }]);
+	// the firmware reads a key's system from its first octet: the system record at 0x0100 + that octet
+	const traffic = area(img).filter((e) => e.key >= MODE_KEY.traffic && e.key < MODE_KEY.traffic + 1024);
+	assert.equal(traffic.length, 3);
+	const owners = traffic.map((e) => decodeSystemRecord(getValue(area(img), MODE_KEY.system + e.value[0])).name);
+	assert.deepEqual(owners, ["Secure", "Secure", "Scrambled"]);
+	assert.equal(getValue(area(img), MODE_KEY.system + 2), null);
+	// written again unchanged: the same bytes
+	assert.deepEqual(encode(again).bytes, img.bytes);
+});
+
+test("swapping an AES and an NXDN system's numbers moves each one's traffic keys with it", () => {
+	const m = empty();
+	for (const [type, name] of [[5, "Secure"], [4, "Scrambled"]]) m.systems.push(newSystem(m, type, name));
+	numberAll(m);
+	m.systems[0].trafficKeys = [{ id: 1, key: "11".repeat(32) }];
+	m.systems[1].trafficKeys = [{ id: 2, seed: 100 }];
+	const d = decode(encode(m));
+	[d.systems[0].number, d.systems[1].number] = [2, 1];
+	const img = encode(d), again = decode(img);
+	assert.deepEqual(again.systems.map((s) => [s.number, s.name, s.trafficKeys.map((k) => k.id)]), [[1, "Scrambled", [2]], [2, "Secure", [1]]]);
+	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic)), "0125010000" + "11".repeat(32));
+	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic + 1)), "0001020000" + "6400");
+});
+
 // --- Encrypted TX on amateur frequencies (docs/user/04-programming.md) ---
 
 import { AMATEUR_HZ } from "../static/js/codeplug/channelmodes.js";
