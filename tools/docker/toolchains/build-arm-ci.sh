@@ -30,7 +30,14 @@ else
 fi
 GCC=$CTX/$NAME/bin/arm-none-eabi-gcc
 "$GCC" --version | head -1 | grep -qi "Toolchain $V" || { echo "build-arm-ci: $GCC isn't version $V" >&2; exit 1; }
-[ "$("$GCC" -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -print-multi-directory)" = "thumb/v7e-m+fp/hard" ]
+# Every multilib the platforms on this toolchain select (tools/install-arm-toolchain.sh keeps those)
+for t in "$ROOT"/platform/*/platform.toml; do
+	p=$(basename "$(dirname "$t")")
+	[ "$("$ROOT/tools/platform_toolchain.sh" "$p" id 2>/dev/null)" = arm ] || continue
+	# shellcheck disable=SC2046
+	m=$("$GCC" $(sed -n 's/^CPUFLAGS *:*= *//p' "$ROOT/platform/$p/platform.mk") -print-multi-directory)
+	[ -f "$CTX/$NAME/arm-none-eabi/lib/$m/libc.a" ] || { echo "build-arm-ci: $NAME has no $m ($p)" >&2; exit 1; }
+done
 cat > "$CTX/toolchain-info.txt" <<INFO
 Arm GNU Toolchain $V (arm-none-eabi, Linux x86_64 host), prebuilt by Arm and unmodified apart from the files
 tools/install-arm-toolchain.sh leaves out (other multilibs, C++ and Fortran, gdb, the documentation). GPL; the sources
