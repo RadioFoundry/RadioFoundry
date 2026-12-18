@@ -888,8 +888,10 @@ function render() {
 	if (VERSION_REF && S.task === "install") app.append(versionBanner());
 	else if (S.task === "install" && S.step === 0) app.append(...[betaNotice()].filter(Boolean));
 	if (S.radio && S.radio.status !== "supported" && S.step > 0) app.append(prereleaseNotice());
+	// a choice the radio can't check itself (board.toml [flash] notice), whatever the radio's status
+	if (S.radio?.flash?.notice && S.step > 0) app.append(h("div", { class: "notice board-notice", role: "note" }, h("p", {}, h("strong", {}, S.radio.flash.notice))));
 	// a hardware variant in development, once the page read it or the user picked it (board.toml [hardware] variants)
-	if (S.radio && S.variant && S.step > 0) app.append(...[variantWarning(variantVerdict(S, S.radio.flash.board))].filter(Boolean));
+	if (S.radio && S.variant && S.step > 0) app.append(...[variantWarning(variantVerdict(S, S.radio.flash.board), S.radio.name)].filter(Boolean));
 	// One bar of buttons under every step: back, start over, and the step's own next action, which the view sets (and
 	// changes when it redraws) through S.forward. The main action is always there, at the right; a step never puts a
 	// second one in its panel. S.forward also takes [alternative, ..., main].
@@ -933,12 +935,12 @@ function betaNotice() {
 		h("p", {}, h("a", { href }, t("flash.testbuild.link", { ref: beta }))));
 }
 
-// A radio still in development (board.toml [status] below supported): on every step after it is picked
+// A radio still in development (board.toml [status] below supported): on every step after it is picked, the same text
+// for every radio under the name of the radio picked
 function prereleaseNotice() {
 	const repo = S.data.site.repo;
 	return h("div", { class: "notice prerelease", role: "note" },
 		h("p", {}, h("strong", {}, t("flash.prerelease.title")), " ", t("flash.prerelease.text", { radio: S.radio.name })),
-		S.radio.flash.notice ? h("p", {}, h("strong", {}, S.radio.flash.notice)) : null,
 		repo ? h("p", {}, h("a", { href: `${repo}/issues/new/choose`, target: "_blank", rel: "noopener" }, t("flash.prerelease.link"))) : null);
 }
 

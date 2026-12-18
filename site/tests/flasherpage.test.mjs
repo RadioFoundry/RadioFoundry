@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { openPage, fixture } from "./flasherpage.mjs";
 import { FakeVersionRadio } from "../static/js/flasher/fake.js";
 
@@ -196,5 +197,40 @@ test("a look card picked: the notices and feature notes name that model", async 
 			assert.match(p.text(), new RegExp(`still in development on the ${reName(name)}\\.`), name);
 		}
 		if (lk) assert.doesNotMatch(p.text(), new RegExp(`the ${reName(r.name)}\\b`), name);
+	}
+});
+
+// The in-development notices are one text each from the catalog, filled with the name of the radio picked. The name
+// comes from the radio's record alone: here one renamed (a name no board has, as another name it is sold under would
+// be), while the board's own entry keeps its name
+const EN = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+const fill = (key, vars) => EN[key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
+const OTHER_NAME = "Example XR-1";
+const named = (id, name) => (d) => ({ ...d, radios: d.radios.map((r) => (r.id === id ? { ...r, name } : r)) });
+const shown = (p, cls) => p.root.all().filter((e) => e.className.split(" ").includes(cls)).map((e) => e.textContent);
+
+test("every radio in development: the pre-release notice is the catalog's text under the radio's name, nothing else", async () => {
+	const dev = RADIOS.filter((r) => r.status !== "supported" && r.flash.backend !== "none");
+	assert.ok(dev.length, "a radio in development");
+	for (const r of dev) for (const name of [r.name, OTHER_NAME]) {
+		const p = await openPage("", { radios: named(r.id, name) });
+		await p.press("Install");
+		await p.press(name, 100);
+		assert.deepEqual(shown(p, "prerelease").slice(0, 1),
+			[`${EN["flash.prerelease.title"]} ${fill("flash.prerelease.text", { radio: name })}`], `${r.id} as ${name}`);
+		assert.match(p.text(), new RegExp(`still in development on the ${reName(name)}\\.`), `${r.id} as ${name}`);
+		if (name !== r.name) assert.doesNotMatch(p.text(), new RegExp(`the ${reName(r.name)}\\b`), `${r.id} as ${name}`);
+	}
+});
+
+test("a board's own notice shows on its own for every radio that has one, supported radios included", async () => {
+	const withNotice = RADIOS.filter((r) => r.flash.notice && r.flash.backend !== "none");
+	assert.ok(withNotice.some((r) => r.status === "supported"), "a supported radio with a notice");
+	for (const r of withNotice) {
+		const p = await openPage("");
+		await p.press("Install");
+		await p.press(r.name, 100);
+		assert.deepEqual(shown(p, "board-notice"), [r.flash.notice], r.id);
+		for (const pre of shown(p, "prerelease")) assert.ok(!pre.includes(r.flash.notice), `${r.id}: not inside the pre-release notice`);
 	}
 });

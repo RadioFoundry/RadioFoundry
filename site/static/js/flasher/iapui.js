@@ -88,16 +88,17 @@ export function variantVerdict(state, boardId) {
 	return v?.code ? verdict(state.radio, v.code, boardId, state.buildOptions || {}) : null;
 }
 
-// A variant in development (variant.js verdict "dev"): its notice, as the pre-release banner shows it; else null
-export function variantWarning(vd) {
+// A variant in development (variant.js verdict "dev"), as the pre-release banner shows it: the one sentence every
+// radio shares, under the name of the radio picked, then what the board says doesn't work yet; else null
+export function variantWarning(vd, radio) {
 	return vd?.kind === "dev" ? h("div", { class: "notice prerelease", role: "note" },
-		h("p", {}, h("strong", {}, t("flash.variant.dev_title", { variant: `${vd.code} (${vd.variant.name})` })), " ", vd.variant.notice)) : null;
+		h("p", {}, h("strong", {}, t("flash.variant.dev_text", { radio, variant: `${vd.code} (${vd.variant.name})` })), " ", vd.variant.notice)) : null;
 }
 
 // What the connect step says of the variant: its warning, or for one the image doesn't run on (only a backup gets
 // that far) that the backup is still safe
-function variantNote(vd) {
-	if (!vd || writable(vd)) return variantWarning(vd);
+function variantNote(vd, radio) {
+	if (!vd || writable(vd)) return variantWarning(vd, radio);
 	const what = vd.variant?.name ? `${vd.code} (${vd.variant.name})` : vd.code;
 	return notice(t("flash.variant.backup_only", { variant: what }), "info");
 }
@@ -176,7 +177,7 @@ export function makeStockRoutes(host) {
 				return onChange(true);
 			}
 			const vd = seen(null, "user", ch.code);
-			fill(say, writable(vd) ? variantWarning(vd) : variantStop(vd));
+			fill(say, writable(vd) ? variantWarning(vd, S().radio.name) : variantStop(vd));
 			onChange(writable(vd));
 		}
 		out.append(h("p", {}, h("b", {}, t("flash.variant.pick_title"))), h("p", {}, radio.variant_check), identifyLink(radio),
@@ -205,7 +206,7 @@ export function makeStockRoutes(host) {
 		show({ led: "off", screen: "on" },
 			h("p", { class: "c7-big" }, h("b", {}, t("flash.usmart.found"))),
 			version ? h("dl", { class: "kv-list" }, h("dt", {}, t("flash.usmart.version")), h("dd", {}, version)) : null,
-			variantNote(vd),
+			variantNote(vd, S().radio.name),
 			notice(t(lead), "info"),
 			failed ? h("details", { class: "small" }, h("summary", {}, t("flash.problem.details")), h("pre", { class: "log" }, failed)) : null,
 			one ? h("p", {}, ...ways[0]) : h("ol", { class: "steps" }, ...ways.map((w) => h("li", {}, ...w))),
@@ -294,7 +295,7 @@ export function makeStockRoutes(host) {
 		show({ led: "off", screen: "on" },
 			h("p", { class: "c7-big" }, h("b", {}, t("flash.usmart.found"))),
 			version ? h("dl", { class: "kv-list" }, h("dt", {}, t("flash.usmart.version")), h("dd", {}, version)) : null,
-			variantNote(vd),
+			variantNote(vd, S().radio.name),
 			untried ? notice(t("flash.variant.try_note"), "info") : null,
 			h("p", {}, t("flash.usmart.lead", { min: Math.ceil((2 * words) / WORD_RATE / 60) })),
 			h("p", { class: "small muted" }, t("flash.usmart.note")), prog.el, status);
