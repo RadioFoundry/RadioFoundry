@@ -148,7 +148,8 @@ typedef struct {
 	uint32_t scans_low;	// scans with the pin low
 	uint32_t pin_falls;	// high to low between scans
 	uint32_t presses;	// reports that went from released to pressed
-	uint32_t noise_ends;	// held presses ended by a flagged character (the gate's NOISE state)
+	uint32_t flag_ends;	// held presses ended by a flagged character (the gate's NOISE state), "nr"
+	uint32_t data_ends;	// held presses ended by a good byte while the radio transmitted (NOISE too), "dr"
 	uint32_t stuck;		// times the line was low unable to count as a press (stuck timing started)
 	uint32_t after_send;	// lows taken as the radio's own send (after_send set)
 	uint32_t data_lows;	// scans with the pin low inside the quiet time after a good byte

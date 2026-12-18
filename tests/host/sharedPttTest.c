@@ -92,10 +92,14 @@ static uint32_t host_traffic(shared_ptt_t *s, uint32_t t0, uint32_t ms)
 
 #include <string.h>
 
+static bool log_rx_seen;	// a good byte has arrived on the line (logged())
+static uint32_t log_rx_ms;	// when the last one did
+
 // The gate and its log on one scan, as a board calls them
 static bool logged(shared_ptt_t *s, shared_ptt_log_t *l, bool pin_low, uint32_t now_ms)
 {
-	shared_ptt_line_t line = { .flagged = flagged, .keyed = keyed, .tx_seen = tx_seen, .tx_ms = tx_ms, .sound = sound };
+	shared_ptt_line_t line = { .rx_seen = log_rx_seen, .rx_ms = log_rx_ms, .flagged = flagged, .keyed = keyed,
+				  .tx_seen = tx_seen, .tx_ms = tx_ms, .sound = sound };
 	bool p = shared_ptt_pressed(s, pin_low, &line, now_ms);
 	shared_ptt_log(l, s, pin_low, &line, p, now_ms);
 	return p;
@@ -143,14 +147,14 @@ static void test_log(void)
 	flagged++;						// a mic's audio on the line, past the settle time
 	CHECK(!logged(&s, &l, true, t));
 	t += 10u;
-	CHECK(l.noise_ends == 1u);
+	CHECK(l.flag_ends == 1u && l.data_ends == 0u);
 	keyed = false;
 	for (int i = 0; i < 3; i++, t += 10u) {
 		logged(&s, &l, false, t);
 	}
 	char line[80];
 	CHECK(shared_ptt_log_line(&l, 0, line, sizeof(line)));
-	CHECK(strstr(line, "ptt_gate=n") == line && strstr(line, " press1 noise1") != NULL);
+	CHECK(strstr(line, "ptt_gate=n") == line && strstr(line, " press1 nr1 dr0 ") != NULL);
 	CHECK(shared_ptt_log_line(&l, 1, line, sizeof(line)) && strncmp(line, "ptt_tail=n0 ", 12) == 0);
 	CHECK(shared_ptt_log_line(&l, 2, line, sizeof(line)));
 	CHECK(strncmp(line, "ptt_log0=0:H", 12) == 0);
@@ -171,6 +175,64 @@ static void test_log(void)
 	CHECK(!shared_ptt_log_line(&l, (uint8_t)((SHARED_PTT_LOG_N + 2u) / 3u + 2u), line, sizeof(line)));
 	char tiny[8];
 	CHECK(shared_ptt_log_line(&l, 2, tiny, sizeof(tiny)) && strlen(tiny) == sizeof(tiny) - 1u);
+	flagged = 0;
+}
+
+// Both ways the gate ends a held press as noise, counted apart: a flagged character (nr) and a good byte while the
+// radio transmits (dr). One count for both left a fault read after the cable is back in open to either cause
+static void test_log_release_cause(void)
+{
+	static shared_ptt_t s;
+	static shared_ptt_log_t l;
+	memset(&s, 0, sizeof(s));
+	memset(&l, 0, sizeof(l));
+	flagged = 0;
+	keyed = false;
+	tx_seen = false;
+	log_rx_seen = false;
+	uint32_t t = 0;
+	for (; t < IDLE_FROM_START; t += 10u) {
+		logged(&s, &l, false, t);
+	}
+
+	// Held and keyed, then a flagged character past the settle time
+	uint32_t down = t;
+	for (; t < down + SHARED_PTT_HOLD_MS + 10u; t += 10u) {
+		logged(&s, &l, true, t);
+	}
+	keyed = true;
+	for (; t < down + 200u; t += 10u) {
+		CHECK(logged(&s, &l, true, t));
+	}
+	flagged++;
+	CHECK(!logged(&s, &l, true, t));
+	t += 10u;
+	CHECK(l.flag_ends == 1u && l.data_ends == 0u);
+	keyed = false;
+	for (int i = 0; i < 5; i++, t += 10u) {
+		logged(&s, &l, false, t);			// released: high again
+	}
+
+	// Held and keyed again, then a good byte on the line
+	down = t;
+	for (; t < down + SHARED_PTT_HOLD_MS + 10u; t += 10u) {
+		logged(&s, &l, true, t);
+	}
+	CHECK(l.presses == 2u);
+	keyed = true;
+	for (; t < down + 200u; t += 10u) {
+		CHECK(logged(&s, &l, true, t));
+	}
+	log_rx_seen = true;
+	log_rx_ms = t;
+	CHECK(!logged(&s, &l, true, t));
+	t += 10u;
+	CHECK(l.flag_ends == 1u && l.data_ends == 1u);
+	keyed = false;
+	log_rx_seen = false;
+
+	char line[96];
+	CHECK(shared_ptt_log_line(&l, 0, line, sizeof(line)) && strstr(line, " press2 nr1 dr1 ") != NULL);
 	flagged = 0;
 }
 
@@ -295,6 +357,7 @@ static void test_log_tail(void)
 int main(void)
 {
 	test_log();
+	test_log_release_cause();
 	test_log_tail();
 	test_own_sound();
 	shared_ptt_t s = { 0 };

@@ -116,6 +116,7 @@ void shared_ptt_log(shared_ptt_log_t *l, const shared_ptt_t *s, bool pin_low, co
 				 (s->after_send ? SHARED_PTT_EV_AFTER_SEND : 0u) |
 				 (s->stuck_timing ? SHARED_PTT_EV_STUCK : 0u) | (s->arm.armed ? SHARED_PTT_EV_ARMED : 0u));
 	uint8_t was = l->started ? l->last_bits : 0u;
+	bool data = line->rx_seen && (uint32_t)(now_ms - line->rx_ms) < SHARED_PTT_QUIET_MS;
 
 	if (line->sound) {
 		l->sound_scans++;
@@ -125,7 +126,6 @@ void shared_ptt_log(shared_ptt_log_t *l, const shared_ptt_t *s, bool pin_low, co
 		if (l->started && !(was & SHARED_PTT_EV_LOW)) {
 			l->pin_falls++;
 		}
-		bool data = line->rx_seen && (uint32_t)(now_ms - line->rx_ms) < SHARED_PTT_QUIET_MS;
 		if (data) {
 			l->data_lows++;
 		} else if (line->keyed && !pressed) {
@@ -136,8 +136,14 @@ void shared_ptt_log(shared_ptt_log_t *l, const shared_ptt_t *s, bool pin_low, co
 		l->presses++;
 	}
 	uint8_t st = (uint8_t)((bits & SHARED_PTT_EV_STATE) >> 3), was_st = (uint8_t)((was & SHARED_PTT_EV_STATE) >> 3);
+	// The gate ends a held press as noise on a good byte while keyed, else on a flagged character: it tests the byte
+	// first, so the line this scan says which
 	if (st == SHARED_PTT_NOISE && was_st == SHARED_PTT_PRESSED) {
-		l->noise_ends++;
+		if (data) {
+			l->data_ends++;
+		} else {
+			l->flag_ends++;
+		}
 	}
 	if ((bits & SHARED_PTT_EV_STUCK) && !(was & SHARED_PTT_EV_STUCK)) {
 		l->stuck++;
@@ -240,7 +246,8 @@ bool shared_ptt_log_line(const shared_ptt_log_t *l, uint8_t i, char *buf, size_t
 		put_kv(&o, " low", l->scans_low);
 		put_kv(&o, " fall", l->pin_falls);
 		put_kv(&o, " press", l->presses);
-		put_kv(&o, " noise", l->noise_ends);
+		put_kv(&o, " nr", l->flag_ends);
+		put_kv(&o, " dr", l->data_ends);
 		put_kv(&o, " stuck", l->stuck);
 		put_kv(&o, " send", l->after_send);
 		put_kv(&o, " data", l->data_lows);
