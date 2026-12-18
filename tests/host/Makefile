@@ -378,7 +378,8 @@ RCORE   := radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
            $(POSLIB) $(CORE)/ui/ui_svc_position.c $(CORE)/ui/i18n.c
 
 # These sweep for whole seconds on a 10 ms timeline; the default settle time is covered by spectrumSettleTest and uiFlowTest.
-radioCoreTest% radioListenBandsTest: CFLAGS += -DSPECTRUM_SETTLE_MS=10
+radioCoreTest radioCoreTest%: CFLAGS += -DSPECTRUM_SETTLE_MS=10
+radioListenBandsTest: CFLAGS += -DSPECTRUM_SETTLE_MS=10
 radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                $(CORE)/ui/ui_svc.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
