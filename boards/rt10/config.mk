@@ -58,6 +58,7 @@ BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# no display (above)
 BOARD_UNSUPPORTED += BT	# no Bluetooth module (hardware-rt10.md 1)
 BOARD_UNSUPPORTED += BT_AUDIO	# no Bluetooth module
 BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module
+BOARD_UNSUPPORTED += BT01	# no Bluetooth module
 BOARD_UNSUPPORTED += UI_SETTINGS	# no display: no Settings menu; the CPS and the debug link set the settings
 BOARD_UNSUPPORTED += CHANNEL_LIST	# no display: no Channels list
 BOARD_UNSUPPORTED += CHANNEL_EDIT	# no display: no channel editor or text entry

@@ -34,6 +34,7 @@ BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (docs/user/23-radios.md, What 
 BOARD_UNSUPPORTED += BT	# no Bluetooth module
 BOARD_UNSUPPORTED += BT_AUDIO	# no Bluetooth module
 BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module
+BOARD_UNSUPPORTED += BT01	# no Bluetooth module
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, the one UART the G models' GPS line
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's

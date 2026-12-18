@@ -23,7 +23,7 @@ display = "2.0 inch 240x320 color, ST7789-class"
 # Shared renderer; bezel-safe insets remain unverified.
 gallery = "240x320i10x5"
 clock = { rtc = "backed", note = "RTC coin cell visible in the board photo; wiring unverified" }
-unconfirmed = { BT = "whether a Bluetooth module is fitted is not known (docs/spec/hardware-dm36.md)" }
+unconfirmed = { BT = "whether a Bluetooth module is fitted is not known (docs/spec/hardware-dm36.md)", BT01 = "whether a Bluetooth module is fitted is not known (docs/spec/hardware-dm36.md)" }
 
 [status]
 level = "bring-up"

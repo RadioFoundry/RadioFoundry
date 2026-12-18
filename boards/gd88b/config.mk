@@ -58,6 +58,7 @@ BOARD_UNSUPPORTED += VIBRATE	# B has no speaker path or transmitter of its own: 
 BOARD_UNSUPPORTED += BT	# B has no PTT or host port: SoC A runs the transmit side
 BOARD_UNSUPPORTED += BT_AUDIO	# B has no PTT or host port: SoC A runs the transmit side
 BOARD_UNSUPPORTED += BT_HOSTLINK	# B has no PTT or host port: SoC A runs the transmit side
+BOARD_UNSUPPORTED += BT01	# B has no PTT or host port: SoC A runs the transmit side
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += DTMF	# B has no transmitter
 BOARD_UNSUPPORTED += STUB_ENTRY	# B's stub comes through its first stage and A's bridge

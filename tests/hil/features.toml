@@ -277,6 +277,7 @@ source = ["drivers/bluetooth/bt_stream.h", "drivers/bluetooth/bt_dev.c", "core/h
 
 [feature.bt01]
 switch = "BT01"
+hardware = "a Bluetooth module (the BT01 speaker microphone pairs with it)"
 spec = "docs/spec/bluetooth.md"
 source = ["drivers/accessory/bt01.h", "drivers/bluetooth/bt_spkmic_bt01.c"]
 
