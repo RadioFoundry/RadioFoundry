@@ -329,7 +329,11 @@ Each owns the PCM stream while it runs, and the full-rate one runs in the memory
 A call plays once one frame's five voice frames are queued. VW needs only the lent memory, not a codec in flash, and not
 `CONFIG_P25`: YSF links the full-rate codec without it. Which boards play and send VW: [the feature
 matrix](../feature-matrix.md). On a board whose vocoder has no `lend` a VW call shows and isn't played, Home shows DN,
-and PTT sends it.
+and PTT sends it, with one exception. If the DMR modem carries the microphone and the speaker as PCM
+(`hal_dmr_modem_t.pcm_start`) and the build has `CONFIG_YSF_VW_MODEM_PCM`, VW runs on P25's stream there, in memory of its
+own. The full-rate voice path's memory and the stream's block sit beside the engine in the air modes' engine memory
+(`radio_ysf_vw_mem_t`). The board's speaker path opens for a VW call, and the modem's microphone feeds a VW
+transmission from key-up to after release (`pcm_tx`), as for P25.
 
 A VW transmission has 260 ms of air (preamble, header, CSD3) ahead of its first voice, so the encoder's queue holds
 320 ms; what is still queued when PTT is released isn't sent.

@@ -860,7 +860,7 @@ static void outputs(radio_sm_t *sm)
 	    (sm->view.ysf.flags & RADIO_YSF_PLAYED) != 0) {
 		green = true;
 		digital_rx = true;
-		open = radio_air_voice_modem();	// the modem's voice reaches the speaker through the board's path
+		open = radio_ysf_speaker_path();	// the modem's voice, or VW on its stream, through the board's path
 	}
 #endif
 #if CONFIG_DMR

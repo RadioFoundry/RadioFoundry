@@ -14,6 +14,9 @@
 #include "ysf/ysf_id.h"
 #include "codeplug/codeplug_modes.h"
 #include "dmr/ambe/ambeVoice.h"
+#if CONFIG_YSF_VW_MODEM_PCM
+#include "radio/radio_p25.h"
+#endif
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "imbe/imbeVoice.h"
@@ -53,6 +56,10 @@ static char rid[RADIO_YSF_RID_LEN + 1];
 static bool rid_weak;
 static volatile uint8_t rid_seq;
 static ysf_engine_t *eng;		// while running
+#if CONFIG_YSF_VW_MODEM_PCM
+static radio_ysf_vw_mem_t *vw_own;	// while running with VW on the modem's stream: eng is in it
+static bool vw_pcm_tx;			// its microphone feeds this transmission
+#endif
 static radio_ysf_stats_t stats;
 static ysf_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
 static radio_air_counts_t air_base;	// the same for the engine's and the session's
@@ -126,10 +133,26 @@ bool radio_ysf_take(channel_t *ch)
 	return true;
 }
 
-// The board's vocoder lends VW its memory (hal_vocoder_t.lend)
-bool radio_ysf_vw_can(void)
+static bool vocoder_lends(void)
 {
 	return board.vocoder != NULL && board.vocoder->lend != NULL;
+}
+
+// VW in memory of our own, on the DMR modem's PCM stream: a vocoder that lends none, and a modem that carries the
+// microphone and the speaker (P25's stream, radio_p25_modem_pcm)
+static bool vw_on_modem(void)
+{
+#if CONFIG_YSF_VW_MODEM_PCM
+	return !vocoder_lends() && radio_p25_modem_pcm();
+#else
+	return false;
+#endif
+}
+
+// The board's vocoder lends VW its memory (hal_vocoder_t.lend), or VW has its own on the modem's stream
+bool radio_ysf_vw_can(void)
+{
+	return vocoder_lends() || vw_on_modem();
 }
 
 // ── Who we are on air ──
@@ -210,7 +233,14 @@ static uint32_t path_waits;		// provider's task
 static void *vw_mem(void)
 {
 	size_t len = 0;
-	void *m = board.vocoder != NULL && board.vocoder->lend != NULL ? board.vocoder->lend(&len) : NULL;
+	void *m = vocoder_lends() ? board.vocoder->lend(&len) : NULL;
+
+#if CONFIG_YSF_VW_MODEM_PCM
+	if (m == NULL && vw_own != NULL) {
+		m = &vw_own->vw;
+		len = sizeof vw_own->vw;
+	}
+#endif
 
 	return m != NULL && len >= sizeof(imbe_voice_mem_t) && ((uintptr_t)m & 7u) == 0 ? m : NULL;
 }
@@ -233,9 +263,12 @@ static bool path_set(uint8_t to, uint8_t wait_ms)
 		}
 		hal_delay_ms(1);
 	}
-	if (was == PATH_VW)
+	if (was == PATH_VW) {
 		imbeVoiceEnd();
-	else if (was == PATH_DN)
+#if CONFIG_YSF_VW_MODEM_PCM
+		radio_p25_modem_pcm_lend(NULL);	// the stream stopped: its block goes back with the engine
+#endif
+	} else if (was == PATH_DN)
 		radio_air_voice_close();
 	if (to == PATH_VW) {
 		m = vw_mem();		// after the stop: the vocoder is idle, and rebuilds its state at its next call
@@ -244,6 +277,10 @@ static bool path_set(uint8_t to, uint8_t wait_ms)
 			path = PATH_DN;
 			return false;
 		}
+#if CONFIG_YSF_VW_MODEM_PCM
+		if (vw_own != NULL)
+			radio_p25_modem_pcm_lend(vw_own->pcm);	// before the start, which opens the stream on it
+#endif
 		imbeVoiceBegin(m, VW_PRIME, IMBE_VOICE_TX_QUEUE);
 		imbeVoiceStart();
 	} else if (to == PATH_DN) {
@@ -476,6 +513,33 @@ uint16_t radio_ysf_wx_raw(uint8_t out[YSF_WX_HDR], uint16_t *end)
 	return pos;
 }
 
+bool radio_ysf_speaker_path(void)
+{
+#if CONFIG_YSF_VW_MODEM_PCM
+	if (vw_own != NULL && path == PATH_VW)
+		return true;
+#endif
+	return radio_air_voice_modem();
+}
+
+// VW plays and is sent: memory lent, or ours on the modem's stream (vw_own, held while running)
+static bool vw_ready(void)
+{
+#if CONFIG_YSF_VW_MODEM_PCM
+	if (vw_on_modem())
+		return vw_own != NULL;
+#endif
+	return vocoder_lends();
+}
+
+static void vw_forget(void)
+{
+#if CONFIG_YSF_VW_MODEM_PCM
+	vw_own = NULL;
+	vw_pcm_tx = false;
+#endif
+}
+
 bool radio_ysf_begin(const channel_t *ch, uint16_t number)
 {
 	ysf_engine_cfg_t cfg;
@@ -486,18 +550,25 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number)
 		rid_update();	// the fallback follows the codeplug
 	params(ch, number, &cfg);
 	wx_dgid = YSF_WX_DGID_NONE;	// another channel: another node, maybe
+#if CONFIG_YSF_VW_MODEM_PCM
+	vw_own = vw_on_modem() ? radio_air_engine_get(sizeof(radio_ysf_vw_mem_t)) : NULL;
+	eng = vw_own != NULL ? &vw_own->eng : radio_air_engine_get(sizeof(ysf_engine_t));
+#else
 	eng = radio_air_engine_get(sizeof(ysf_engine_t));
+#endif
 	if (eng == NULL || board.air == NULL || ysf_engine_fit(board.air) == 0) {
 		eng = NULL;
+		vw_forget();
 		stats.begin_fails++;
 		return false;
 	}
 	path_want = fed = PATH_NONE;
 	path_feeding = false;
 	(void)path_set(PATH_DN, 0);
-	if (!ysf_engine_begin(eng, board.air, &cfg, radio_ysf_vw_can() ? &voice_hooks : &dn_hooks, NULL)) {
+	if (!ysf_engine_begin(eng, board.air, &cfg, vw_ready() ? &voice_hooks : &dn_hooks, NULL)) {
 		(void)path_set(PATH_NONE, 0);
 		eng = NULL;
+		vw_forget();
 		stats.begin_fails++;
 		return false;
 	}
@@ -517,6 +588,7 @@ void radio_ysf_end(void)
 	path_feeding = false;
 	(void)path_set(PATH_NONE, 0);
 	eng = NULL;
+	vw_forget();
 }
 
 bool radio_ysf_running(void)
@@ -693,6 +765,12 @@ static bool ysf_tx_prepare(void)
 			dgid = wx_dgid != YSF_WX_DGID_NONE ? wx_dgid : cmd == YSF_WX_DX ? YSF_WX_DX_DGID : 0;
 
 		wx_cmd = YSF_WX_NONE;
+#if CONFIG_YSF_VW_MODEM_PCM
+		// VW on the modem's stream: the modem records only with the stream stopped (modem-sct.md 7.3), so DN's path
+		// first; a VW call heard takes the stream back
+		if (vw_own != NULL && path == PATH_VW && !path_set(PATH_DN, PATH_PTT_MS))
+			return false;
+#endif
 		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
 		// path): started for a room command too, its frames never read. tx_clear and tx_abort end it
 		if (radio_air_voice_modem() && !radio_air_voice_tx(true))
@@ -725,6 +803,12 @@ static bool ysf_tx_prepare(void)
 	if (!ysf_engine_tx_prepare(eng))
 		return false;
 	voice_tx(true);
+#if CONFIG_YSF_VW_MODEM_PCM
+	if (vw_own != NULL && path == PATH_VW) {
+		vw_pcm_tx = true;
+		radio_p25_modem_pcm_tx(true);
+	}
+#endif
 	return true;
 }
 
@@ -763,6 +847,12 @@ static void ysf_tx_clear(void)
 	if (eng != NULL) {
 		voice_tx(false);
 		ysf_engine_tx_clear(eng);
+#if CONFIG_YSF_VW_MODEM_PCM
+		if (vw_pcm_tx) {
+			vw_pcm_tx = false;
+			radio_p25_modem_pcm_tx(false);	// the engine is off the air: the board's tx_off has run
+		}
+#endif
 	}
 }
 

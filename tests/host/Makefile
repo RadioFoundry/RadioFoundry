@@ -466,7 +466,8 @@ radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -o $@ $(RCP25NX) -lm
 
 # Every air mode together (P25, NXDN, YSF), no lending vocoder: dual watch between YSF and each other mode, DMR
-# included, and the air modes with DMR. With the detour, whose return covers the YSF settings too
+# included, and the air modes with DMR. With the detour, whose return covers the YSF settings too, and VW on the
+# modem's PCM stream for a vocoder that lends nothing (YSF_VW_MODEM_PCM)
 TESTS   += radioCoreTestAir
 RCAIR   := $(RCP25NX) $(CORE)/radio/radio_ysf.c $(CORE)/ysf/ysf_engine.c $(YSF) $(CORE)/air/air_softmodem.c \
            $(CORE)/debuglink/debuglink_view_ysf.c
@@ -475,7 +476,7 @@ radioCoreTestAir: $(RCAIR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/
                   $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 \
-		-o $@ $(RCAIR) -lm
+		-DCONFIG_YSF_VW_MODEM_PCM=1 -o $@ $(RCAIR) -lm
 # The same with a modem that plays the voice itself (play hooks): an NXDN and a YSF call's frames go to it, and the
 # board's speaker path opens for the call
 TESTS   += radioCoreTestAirModemVoice

@@ -156,6 +156,12 @@ void radio_p25_init(const hal_audio_t *audio);	// the PCM stream the voice plays
 // The voice plays on the modem's PCM stream (a board with no PCM path of its own): the radio core opens the speaker
 // path for a call, as for NXDN on a modem that plays the voice
 bool radio_p25_modem_pcm(void);
+#if CONFIG_YSF_VW_MODEM_PCM
+// The modem's stream for YSF's VW while P25 is idle: its block (NULL gives it back), and its microphone feeding a
+// transmission (hal_dmr_modem_t.pcm_tx), as for P25's
+void radio_p25_modem_pcm_lend(int16_t *buf);
+void radio_p25_modem_pcm_tx(bool on);
+#endif
 // The board's speaker path carries the call (view.p2: on a Phase 2 voice channel, a modem that plays the voice
 // itself, as for NXDN; else radio_p25_modem_pcm)
 bool radio_p25_speaker_path(uint8_t p2);
