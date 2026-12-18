@@ -94,8 +94,12 @@ static struct {
 	uint32_t last_voice_slot;	// ... its slot counter from the modem, 0 = none
 	uint32_t phase_slot;	// slot counter of the call's last voice burst whose slot is confirmed, 0 = none
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
-	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC
+	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC (or a slot not known yet)
 	bool activity_seen;
+	uint32_t slot_activity_ms;	// the same, through a repeater only with the slot known: for the scan
+	bool slot_activity_seen;
+	uint32_t cc_heard_ms;		// last burst with our CC, any slot or kind
+	bool cc_heard;
 	uint32_t last_data_ms;	// last data or CSBK burst on our slot with our CC (an ACK, SMS, ARS, IP)
 	bool data_seen;
 	uint32_t last_any_ms;	// last burst of any kind / CC (polite to all)
@@ -1174,6 +1178,19 @@ static bool cc_other(const dmr_burst_t *b)
 	       !(sfr_user() && s.cfg.cc2 >= 0 && b->cc == s.cfg.cc2);
 }
 
+// A burst (not idle) of our color code on our slot or one not known yet. Listen-before-talk and the scan count both.
+// A dual watch look counts the slot not known only on a direct channel: through a repeater the CACH names the slot a
+// few bursts on, and until then the burst may be the other slot's call
+static void activity(uint32_t now, bool slot_known)
+{
+	s.last_activity_ms = now;
+	s.activity_seen = true;
+	if (slot_known || !s.cfg.rmo || s.cfg.listen.both_ts || sfr_user()) {
+		s.slot_activity_ms = now;
+		s.slot_activity_seen = true;
+	}
+}
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	if (transmitting()) {
@@ -1196,6 +1213,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('x');
 		return;
 	}
+	s.cc_heard_ms = now;
+	s.cc_heard = true;
 	if (b->sync == DMR_SYNC_BS) {
 		s.rpt_last_ms = now;
 		s.rpt_seen = true;
@@ -1233,8 +1252,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	}
 	if (b->kind != DMR_BURST_IDLE && (b->kind != DMR_BURST_PI_HEADER || pi_header_ok(b))) {
-		s.last_activity_ms = now;
-		s.activity_seen = true;
+		activity(now, b->ts != 0 || have_call_phase);
 	}
 	if (b->rssi_dbm != 0 && b->rssi_dbm != s.view.rssi_dbm) {
 		int d = b->rssi_dbm - s.view.rssi_dbm;
@@ -2210,6 +2228,14 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 	case DMR_EV_RC:
 		rc_heard(it->arg, now);
 		break;
+	case DMR_EV_ACTIVITY:
+		// A burst the driver keeps (a call not joined yet) counts as one delivered of our color code
+		s.cc_heard_ms = now;
+		s.cc_heard = true;
+		if (!transmitting() && (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user())) {
+			activity(now, it->ts != 0);
+		}
+		break;
 	case DMR_EV_TX_REJECTED:
 		if (tx_rewake(now))
 			break;
@@ -2607,10 +2633,16 @@ bool dmr_call_channel_clear(uint32_t now_ms)
 	       elapsed(now_ms, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RMO_HANG_MS);
 }
 
-bool dmr_call_last_activity(uint32_t *ms)
+bool dmr_call_last_activity(uint32_t *ms, bool slot_known)
 {
-	*ms = s.last_activity_ms;
-	return s.activity_seen;
+	*ms = slot_known ? s.slot_activity_ms : s.last_activity_ms;
+	return slot_known ? s.slot_activity_seen : s.activity_seen;
+}
+
+bool dmr_call_last_heard(uint32_t *ms)
+{
+	*ms = s.cc_heard_ms;
+	return s.cc_heard;
 }
 
 void dmr_call_tx_alias(char out[DMR_TA_TEXT_MAX + 1])

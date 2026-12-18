@@ -321,6 +321,13 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   stale and dropped. If the chip misses voice sync at A, a class 0 report exactly two slot ticks after F counts as A
   when its voice payload checksum differs from F's. With no timing, or when a longer gap crosses into A, the driver
   uses the chip's number.
+- **Activity of a call not joined** (`DMR_EV_ACTIVITY`, [dmr-modem.md](dmr-modem.md)). A numbered voice report on time
+  in a slot that no call takes counts once its number follows the one two slot ticks before on the same slot phase
+  (F then A too). A lone number, a repeated one (a stale report), a report at a retune or a pair across a receiver
+  restart counts for nothing. The voice
+  port can't tell: the chip may not refresh it for a call it hasn't joined. On the HR_C5000, which reports no voice
+  burst of a call it hasn't joined, a late entry report counts instead. At most one per slot, with the slot phase's TS
+  (0 through a repeater with no CACH heard yet).
 - **The LC registers are sticky.** Page 2 keeps the previous call's LC until the new one is decoded. On a new
   reception, the first LC read may be the last call's. Either wait for two superframes (burst A seen twice after the
   slot lock) before trusting it, or capture page 2 when the reception starts and accept an LC only when it differs
@@ -790,6 +797,11 @@ heard, so the first burst lands in the opposite slot.
 12. **Retuning the instant "transmitting" clears is safe** once (1)-(3) hold: measured 0.70-0.73 s after the host
     writes its terminator (buffered voice + the rest of the superframe + the terminator), never before the terminator
     is on air.
+13. **A report echoed at the next timeslot interrupt.** On some radios, about 1 ms after a timeslot interrupt, the
+    chip raises the received-data interrupt again for the report it gave in the slot before: 0x52 the same, 0x51's low
+    nibble the same and its type nibble cleared. Taken as the new slot's report, it was delivered as a header with PI
+    and the real report of that slot, in step, was dropped as a second one. The driver drops such a report within 2 ms
+    of the interrupt (`e` in the stats line).
 
 ---
 

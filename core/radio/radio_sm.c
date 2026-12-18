@@ -5588,11 +5588,12 @@ static void dual_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 
 #if CONFIG_DMR
 // Bursts of a call on the DMR channel's color code and timeslot since this stop's settle: a call, or a late entry still
-// waiting for its LC. A repeater's idle bursts don't count
-static bool scan_dmr_sync(const radio_sm_t *sm, uint32_t now_ms)
+// waiting for its LC. A repeater's idle bursts don't count. slot_known: through a repeater, only bursts whose slot the
+// CACH named (a dual watch look, which must not mark the other slot's call)
+static bool scan_dmr_sync(const radio_sm_t *sm, uint32_t now_ms, bool slot_known)
 {
 	uint32_t heard_ms;
-	return dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS &&
+	return dmr_call_last_activity(&heard_ms, slot_known) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS &&
 	       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
 }
 #endif
@@ -5652,6 +5653,23 @@ static bool dual_peek_other(const radio_sm_t *sm)
 	return false;
 }
 
+// A DMR look heard a carrier or the channel's own bursts since its settle, so it waits for the call decision. A modem
+// finds a call in progress at its next voice sync or embedded LC, and a repeater that never drops its carrier still
+// sends our color code's idle bursts. P25, NXDN and YSF decide with their first frame (air_heard)
+static bool dual_peek_sync(const radio_sm_t *sm, bool carrier)
+{
+#if CONFIG_DMR
+	uint32_t heard_ms;
+	if (sm->view.ch.mode == RADIO_MODE_DMR) {
+		return carrier ||
+		       (dmr_call_last_heard(&heard_ms) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS);
+	}
+#endif
+	(void)sm;
+	(void)carrier;
+	return false;
+}
+
 // A look heard something the watch would hold for: a call on a digital channel (its carrier alone may be a repeater
 // between calls), a carrier on an FM one. After dual_peek_other
 static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
@@ -5659,7 +5677,7 @@ static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
 	(void)now_ms;
 #if CONFIG_DMR
 	if (sm->view.ch.mode == RADIO_MODE_DMR) {
-		return sm->view.dmr.state == RDMR_RX || scan_dmr_sync(sm, now_ms);
+		return sm->view.dmr.state == RDMR_RX || scan_dmr_sync(sm, now_ms, true);
 	}
 #endif
 #if CONFIG_AIR
@@ -5689,15 +5707,20 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 		uint8_t bit = (uint8_t)(1u << sm->dual_at);
 		if (since >= SCAN_SETTLE_MS) {
 			bool carrier = scan_carrier(sm, st, now_ms);
+			sm->dual_peek_sync |= dual_peek_sync(sm, carrier);
 			if (dual_peek_other(sm)) {
 				sm->dual_peek_heard = false;
+				sm->dual_peek_decided = true;
 				dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~bit));	// its carrier doesn't keep the mark
 			} else if (dual_peek_call(sm, carrier, now_ms) ||
 				   (carrier && sm->dual_peek_again && (sm->view.dual_busy & bit) != 0)) {
 				sm->dual_peek_heard = true;
 			}
 		}
-		if (since < dwell) {
+		// The wait for a decision ends in time for a dwell back before the wait does
+		if (since < dwell || (!sm->dual_peek_heard && !sm->dual_peek_decided && sm->dual_peek_sync &&
+				      since < SCAN_SETTLE_MS + RADIO_DUAL_DECIDE_MS &&
+				      now_ms - sm->dual_wait_ms + dwell < sc->cfg.delay_ms)) {
 			return true;
 		}
 		dual_busy_set(sm, sm->dual_peek_heard ? (uint8_t)(sm->view.dual_busy | bit) : (uint8_t)(sm->view.dual_busy & ~bit));
@@ -5729,6 +5752,8 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	sc->phase_ms = sm->dual_wait_ms;
 	sm->dual_peek = true;
 	sm->dual_peek_heard = false;
+	sm->dual_peek_sync = false;
+	sm->dual_peek_decided = false;
 	sm->view.dual_busy = busy;	// the mark stays until this look says
 	return true;
 }
@@ -5762,7 +5787,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_level(sc, now_ms, st->rssi_dbm);
 		carrier = scan_carrier(sm, st, now_ms);
 		// A call known not to be for us (another group, a private call) holds nothing
-		sync = scan_dmr_sync(sm, now_ms);
+		sync = scan_dmr_sync(sm, now_ms, false);
 		digital = sync || active || sm->view.dmr.state == RDMR_RX_OTHER;
 		if (sm->view.dmr.state == RDMR_RX_OTHER) {
 			carrier = sync = false;

@@ -101,6 +101,10 @@
 					// LC from the second complete superframe at worst: about 1.1 s from the retune)
 #define RADIO_SCAN_DMR_CARRIER_MS 150	// DMR: a carrier this recent still counts (direct mode: 30 ms on air in 60)
 #define RADIO_SCAN_DMR_SYNC_AGE_MS 400	// DMR: bursts this recent are sync (a superframe and a slot)
+// Dual watch: how long a DMR look with a carrier or the channel's bursts but no call yet stays, from its settle, for the
+// modem to find a call in progress. Some modems find one only at its next voice sync or embedded LC, a superframe in
+// after taking the slot timing (on the radio up to 590 ms from the retune)
+#define RADIO_DUAL_DECIDE_MS	600
 #ifndef RADIO_SCAN_AIR_PROBE_MS
 #define RADIO_SCAN_AIR_PROBE_MS	700	// P25, NXDN: a carrier, waiting for a call of the channel's NAC or RAN (the engine
 					// starts at the retune; a P25 voice frame and its NID come every 180 ms)
@@ -436,6 +440,8 @@ typedef struct {
 	bool dual_peek;
 	bool dual_peek_heard;
 	bool dual_peek_again;
+	bool dual_peek_sync;	// this DMR look heard a carrier or its own color code, and stays until it decides ...
+	bool dual_peek_decided;	// ... for the call or against it
 	uint32_t dual_wait_ms;
 #endif
 #endif

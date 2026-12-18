@@ -1276,6 +1276,37 @@ def scan_calls(kind, zone_size, calls=4):
     return calls if kind == "dual" else max(calls, zone_size // 4)
 
 
+@contextlib.contextmanager
+def duplex_channel(radio, pytestconfig, backup_dir, freq):
+    """A duplex DMR channel receiving freq selected for the duration: the radio's own, else its simplex one with the
+    TX on --split-tx-mhz (a codeplug edit, restored afterwards)."""
+    no_duplex = None
+    try:
+        radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
+    except AssertionError as e:
+        no_duplex = str(e)
+    if no_duplex is None:
+        yield
+        return
+    split = pytestconfig.getoption("--split-tx-mhz")
+    if not split or abs(split - freq) < 0.0125:
+        skip("opt_in", f"the radio has no duplex DMR channel receiving {freq} MHz ({no_duplex}); give --split-tx-mhz "
+                       "to make its simplex one duplex")
+    if not pytestconfig.getoption("--allow-codeplug-write"):
+        skip("opt_in", f"no duplex DMR channel receiving {freq} MHz: making one needs --allow-codeplug-write")
+    try:
+        radio.find_channel(round(freq * 1e6), "dmr", duplex=False)
+    except AssertionError as e:
+        skip("opt_in", f"the radio has no DMR channel receiving {freq} MHz: {e}")
+    import cps_client
+    from test_cps import codeplug_edited
+    number = int(radio.core()["channel_number"])
+    tx_hz = round(split * 1e6)
+    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_tx(img, number, tx_hz), "outbound"):
+        radio.wait_for(lambda x: x.get("tx_hz") == str(tx_hz), timeout=5, what="the channel's TX frequency")
+        yield
+
+
 def counter_deltas(before, after, keys):
     return {k: after.get(k, 0) - before.get(k, 0) for k in keys}
 
@@ -1920,16 +1951,18 @@ class SdrBench:
 
     repeater_result = listen_result
 
-    def outbound_start(self, freq, cc, seconds):
+    def outbound_start(self, freq, cc, seconds, voice=None):
         """A repeater's idle outbound on freq (MHz) for `seconds` in the background: BS-sync idle bursts on both slots
         with the CACH, no repeater behind it (a bench_tx outbound job). A radio on a split channel
-        receiving freq locks to it. Its records (start, one per burst with slot, sc, t; summary) are collected as the
-        job's lines; repeater_result() waits for them. Needs the lease and --allow-rf."""
+        receiving freq locks to it. voice: calls in it, a list of {slot, src, dst, group, start_s, superframes}. Its
+        records (start, one per burst with slot, sc, t; summary) are collected as the job's lines; repeater_result()
+        waits for them. Needs the lease and --allow-rf."""
         if not self.allow_rf:
             raise RigError("the bench outbound keys up: needs --allow-rf")
         self._need_lease()
+        calls = f" --voice {shlex.quote(json.dumps(voice))}" if voice else ""
         return self._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound "
-                                         f"--seconds {seconds}", seconds, key_s=seconds)
+                                         f"--seconds {seconds}{calls}", seconds, key_s=seconds)
 
 
     # ── DMR bursts decoded on the receive board: no raw I/Q, only one record per burst ──
