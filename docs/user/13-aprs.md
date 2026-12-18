@@ -49,6 +49,9 @@ the radio its position).
 The symbol, comment and the DMR destination are set with the debug tool for now
 (`tools/rfoundry_debug.py aprs set ...`), later with qdmr.
 
+With dual watch, positions over DMR go out on the selected channel: one due while the radio looks at the other channel
+waits (up to 30 s) until it is back.
+
 ## Station details
 
 Open **Stations heard**, select a callsign, and press **OK**. **Message** is first; press OK again to open a message
