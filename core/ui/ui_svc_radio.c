@@ -307,14 +307,13 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
 	switch (life) {
 	case UI_TALK_TEMPORARY:
-		radio_req_dmr_target(id, private_call);
+		radio_req_dmr_target(id, private_call, false);
 		return true;
 	case UI_TALK_DEFAULT:
 		radio_req_dmr_target_clear();
 		return true;
 	case UI_TALK_PERMANENT:
-		// In effect at once as a temporary target; the housekeeping job writes it into the channel and then
-		// clears the temporary one (or tells the UI it stays for now only)
+		// The radio uses this choice until it reads the saved contact or the user picks another target.
 		return ui_svc_save_talk_target(id, private_call);
 	default:
 		return false;

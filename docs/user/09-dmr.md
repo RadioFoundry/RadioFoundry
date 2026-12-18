@@ -69,7 +69,8 @@ A talk target has three lifetimes.
 | Permanent | Focus it and hold **OK**. The radio shows "... is the default now" | Written to the channel |
 
 A permanent talk target must be a contact in the codeplug. A typed number is used for now only. The radio shows
-"Not a stored contact: for now only".
+"Not a stored contact: for now only". If you choose another target for now while the radio saves the default,
+the new choice stays in effect when the save finishes.
 
 The talk target cannot be changed while transmitting. Release **PTT** before choosing the target for the next over.
 

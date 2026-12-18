@@ -624,6 +624,7 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->manual = sm->manual && sm->manual_ch == sm->view.channel_number && sm->manual_vfo == sm->view.vfo;
 	k->manual_id = sm->manual_id;
 	k->manual_private = sm->manual_private;
+	k->manual_saving = sm->manual_saving;
 	k->manual_ts = sm->manual_ts;
 	k->hear_all_latch = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
 			    sm->latch_vfo == sm->view.vfo;
@@ -664,6 +665,7 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	sm->manual = k->manual;
 	sm->manual_id = k->manual_id;
 	sm->manual_private = k->manual_private;
+	sm->manual_saving = k->manual_saving;
 	sm->manual_ts = k->manual_ts;
 	sm->manual_ch = sm->view.channel_number;
 	sm->manual_vfo = sm->view.vfo;
@@ -1924,6 +1926,9 @@ static void dmr_load_channel(radio_sm_t *sm)
 		sm->talk_id = c.id;
 		sm->talk_private = c.type == CONTACT_PRIVATE;
 		sm->talk_ts = c.timeslot;
+		// Only retire the provisional target once this channel has it. A later choice belongs to the user.
+		if (sm->manual && sm->manual_saving && sm->manual_id == c.id && sm->manual_private == sm->talk_private)
+			sm->manual = false;
 		add_name(sm, &c);
 	}
 	static listen_list_t list;	// only the radio task uses it
@@ -2196,7 +2201,7 @@ static void vfo_set_talk(radio_sm_t *sm, uint32_t id, bool private_call)
 
 // A talk target (typed, a contact, a call back): reconfigures the stack, which ends the reply window. On a channel
 // it is for now; in the VFO a typed or picked one (keep) is the VFO's own target, a call back is for now
-static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep)
+static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep, bool saving)
 {
 	if (id == 0 || id > DMR_ID_MAX) {
 		return;
@@ -2212,6 +2217,7 @@ static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8
 	}
 	sm->one_shot = false;		// an explicit choice replaces a one-shot target
 	sm->manual = true;
+	sm->manual_saving = saving;
 	sm->manual_id = id;
 	sm->manual_private = private_call;
 	sm->manual_ts = ts;
@@ -9736,7 +9742,7 @@ static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	contact_t c;
 	if (req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
-		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true);
+		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true, false);
 	}
 }
 
@@ -9745,7 +9751,7 @@ static void dmr_call_back_request(radio_sm_t *sm)
 	const dmr_call_view_t *cv = dmr_call_view();
 	if (sm->dmr_running && cv->last_heard_ms != 0) {
 		const dmr_caller_t *l = &cv->last_heard;
-		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false);
+		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false, false);
 	}
 }
 
@@ -10146,7 +10152,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 	case RREQ_DMR_TARGET:
 		if (!busy) {
-			dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
+			uint32_t arg = (uint32_t)req->arg;
+			dmr_set_manual(sm, arg & DMR_ID_MAX, (arg >> 24) & 1u, 0, true, (arg >> 25) & 1u);
 		}
 		break;
 	case RREQ_DMR_CONTACT:
