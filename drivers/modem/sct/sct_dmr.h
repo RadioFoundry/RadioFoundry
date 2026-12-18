@@ -186,6 +186,8 @@ typedef struct {
 // After the last frame, how long to wait for the chip's "far end done" before reporting TX_DONE anyway
 #define SCT_DMR_DONE_MS		600
 #define SCT_DMR_SLOT_MS		60
+// A received frame this close after its slot's tick gives no tick of its own (slot_tick)
+#define SCT_DMR_TICK_SAME_MS	(SCT_DMR_SLOT_MS * 3 / 4)
 // After a voice header, no voice burst is reported for this long: two headers of the lead-in missed (180 ms) and a
 // little more. The bursts due by then (A at 90 ms, B, C) go together
 #define SCT_DMR_HDR_HOLD_MS	(3 * SCT_DMR_SLOT_MS + SCT_DMR_SLOT_MS / 2)
