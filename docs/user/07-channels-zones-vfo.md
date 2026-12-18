@@ -513,13 +513,13 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 | Row | What it does |
 |---|---|
 | Refresh | Asks the node where it is. **OK** on Node, Room or Room ID does the same |
-| Node | The node's name; until it answers the row says "Waiting...", and "No answer" after 8 s |
+| Node | The node's name; until it answers the row says "Waiting...", and "No answer" after 12 s |
 | Room | The room the node is in, or None |
 | Room ID | That room's number, or - |
 | Connect | Type a room's 5-digit number with the digit keys (anywhere on the page; **Back** takes a digit back), then **OK** connects the node to it |
 | Disconnect | Takes the node out of its room |
 | Rooms | The node's list of rooms, 20 a page: **OK** on a room connects to it, **Next page** asks for the next 20 |
-| Search | Type a name or its start: the rooms that match, as a list, 20 a page; the last row asks for the next page |
+| Search | Type a name or its start: the rooms that match, as a list, 20 a page; the last row asks for the next page. The node searches names only, so to join a room by its number, use Connect |
 
 Each command is a short transmission (about half a second) with your callsign and radio ID, refused where PTT would be
 (receive only, no callsign, outside the bands). The node answers on its own; the page shows the answer as it comes.

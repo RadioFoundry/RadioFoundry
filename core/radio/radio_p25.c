@@ -23,6 +23,7 @@ _Static_assert(P25_VOICE_FRAMES <= IMBE_VOICE_PRIME_MAX, "one LDU primes the voi
 #endif
 #if CONFIG_YSF && !defined(HAL_VOCODER_LEND_BYTES)
 #include "ysf/ysf_engine.h"
+#include "radio/radio_ysf.h"
 #endif
 #if CONFIG_P25_TRUNK
 #include "hal_time.h"
@@ -148,6 +149,9 @@ static union {
 #if CONFIG_YSF
 	ysf_engine_t ysf;
 #endif
+#if CONFIG_YSF_VW_MODEM_PCM
+	radio_ysf_vw_mem_t ysf_vw;
+#endif
 } own_mem __attribute__((aligned(8)));
 #endif
 
@@ -247,9 +251,18 @@ static bool p25_no_tx(void)
 // A board with no PCM path of its own whose DMR modem carries the microphone and the speaker as PCM
 // (hal_dmr_modem_t.pcm_start): the voice path's stream, its block in the memory P25 runs in. DMR is stopped while
 // P25 runs, so the modem is free
+#if CONFIG_YSF_VW_MODEM_PCM
+static int16_t *pcm_lent;	// YSF's VW block while P25 is idle (radio_p25_modem_pcm_lend)
+#define PCM_IDLE	pcm_lent
+#else
+#define PCM_IDLE	NULL
+#endif
+
 static bool modem_pcm_start(audio_block_cb_t cb, void *ctx)
 {
-	return mem != NULL && board.dmr->pcm_start(mem->pcm, cb, ctx);
+	int16_t *buf = mem != NULL ? mem->pcm : PCM_IDLE;
+
+	return buf != NULL && board.dmr->pcm_start(buf, cb, ctx);
 }
 
 static void modem_pcm_stop(void)
@@ -281,6 +294,22 @@ bool radio_p25_speaker_path(uint8_t p2)
 	(void)p2;
 	return radio_p25_modem_pcm();
 }
+
+#if CONFIG_YSF_VW_MODEM_PCM
+void radio_p25_modem_pcm_lend(int16_t *buf)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	pcm_lent = buf;
+#else
+	(void)buf;
+#endif
+}
+
+void radio_p25_modem_pcm_tx(bool on)
+{
+	modem_pcm_tx(on);
+}
+#endif
 
 bool radio_p25_modem_pcm(void)
 {

@@ -4775,6 +4775,11 @@ msgid "Waiting for the node..."
 msgstr "等待节点..."
 
 #: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NOTHING_FOUND_NUMBER"
+msgid "Nothing found. To join a room by its number, use Connect."
+msgstr "未找到。要按编号加入房间，请使用“连接”。"
+
+#: core/ui/ui_rooms.c
 msgctxt "WX_BODY_NOTHING_FOUND"
 msgid "Nothing found"
 msgstr "未找到"

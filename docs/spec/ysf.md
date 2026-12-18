@@ -329,7 +329,11 @@ Each owns the PCM stream while it runs, and the full-rate one runs in the memory
 A call plays once one frame's five voice frames are queued. VW needs only the lent memory, not a codec in flash, and not
 `CONFIG_P25`: YSF links the full-rate codec without it. Which boards play and send VW: [the feature
 matrix](../feature-matrix.md). On a board whose vocoder has no `lend` a VW call shows and isn't played, Home shows DN,
-and PTT sends it.
+and PTT sends it, with one exception. If the DMR modem carries the microphone and the speaker as PCM
+(`hal_dmr_modem_t.pcm_start`) and the build has `CONFIG_YSF_VW_MODEM_PCM`, VW runs on P25's stream there, in memory of its
+own. The full-rate voice path's memory and the stream's block sit beside the engine in the air modes' engine memory
+(`radio_ysf_vw_mem_t`). The board's speaker path opens for a VW call, and the modem's microphone feeds a VW
+transmission from key-up to after release (`pcm_tx`), as for P25.
 
 A VW transmission has 260 ms of air (preamble, header, CSD3) ahead of its first voice, so the encoder's queue holds
 320 ms; what is still queued when PTT is released isn't sent.
@@ -466,8 +470,8 @@ transmits through the baseband's record path gets its samples onto the air only 
 
 ### 9.2 Commands
 
-A sequence byte (a commercial portable counts it; RadioFoundry sends 0x00), three bytes of command, 0x27 (the model
-byte of the radio the layout was recorded from; other radios send their own, [ysf-app.md](ysf-app.md) 2), the
+A sequence byte (0 to 127, +1 a command, then 0 again, as a commercial portable counts it), three bytes of command, 0x33 (the model
+byte of portable 1, whose firmware gave the format; other radios send their own, [ysf-app.md](ysf-app.md) 2), the
 parameters in ASCII, space padded as a commercial portable sends them (checked against an off-air recording), 0x03,
 then the byte sum of everything before the sum:
 
@@ -476,12 +480,20 @@ then the byte sum of everything before the sum:
 | Status (DX) | `5D 71 5F` | 10 spaces |
 | Connect | `5D 23 5F` | the room's 5 digits and 5 spaces |
 | Disconnect | `5D 2A 5F` | 10 spaces |
-| Room list | `5D 66 5F` | `01` and the first entry in 3 digits |
+| Room list | `5D 66 5F` | `01` and the first entry in 3 digits (3 spaces for the first page) |
 | Search | `5D 66 5F` | `11`, the first entry in 3 digits (3 spaces for the first page), and the text in 16 characters, upper case, space padded |
+
+On a channel with a DG-ID, every command goes on it. On a channel with DG-ID 0, as a commercial portable in its automatic
+mode: the status command on 127 and the others on 0 until the node's status gives its DG-ID (9.3), then all of them on
+that one, until the radio changes channel.
+
+The sequence byte's count, the model byte and the DG-ID rule come from portable 1's firmware (F, [ysf-air.md](ysf-air.md) 1), checked
+against its off-air commands; the reply layouts with the node's position first, and the 12 s a portable waits for a
+reply, from the same source.
 
 ### 9.3 Replies
 
-A node's reply has 0x26 where a command has 0x27. The end is the last 0x03 followed by the byte sum of everything
+A node's reply has its model byte 0x26 where a command has the sender's. The end is the last 0x03 followed by the byte sum of everything
 before that sum (the sum may itself be 0x03, and frames are padded past it). A reply with a frame lost is dropped
 whole. Parsed as its bytes come (`core/ysf/ysf_wx.c`), with no buffer for a whole list; the first 80 bytes are kept
 for the status fields. A node may first send a short transmission without data (a header and a terminator), then its
@@ -491,6 +503,8 @@ reply up to a few seconds later:
 |---|---|---|
 | Status, connect, disconnect | `5D 52 5F 26` (status), `5D 42 5F 26` (connect and disconnect): a commercial repeater's node | [5..22] not read ([5..16] is the node's position, [ysf-app.md](ysf-app.md) 5.2); from [23]: the node's ID (5), its callsign (10), its name (14), the link state, the room's ID (5), its name (16). The state is `12` with no room, `15` in a room on a commercial node, `13` on a hotspot gateway linked to a reflector, and `10` on a gateway when a connect failed (no such room; it is then out of any room): `13` and `15` count as in a room |
 | The same, shorter | `5D 51 5F 26`, `5D 41 5F 26` | the same fields from [5] |
+| The same, four characters more | `5D 55`, `5D 48` (long), `5D 53`, `5D 47` (short) | the fields read are where they are in the layouts above; the four characters come after the room's name |
+| Node's DG-ID (status only) | | three digits at 88 on from the node's ID (one more in `5D 53`, `5D 55`), after the MHz of its frequency: 0 to 126 is the node's DG-ID for the commands that follow (9.2); anything else gives none |
 | Room list, search | `5D 46 5F 26` | [7..11] the node's ID, [12..21] its callsign, [22] `1` for a search's result, [23..24] rooms on the page, [25..27] in all (a search: the matches); from [29], 50 bytes a room: [1..5] its ID, [6..21] its name, [22..24] its users. A node may pad the page to 20 with blank entries: the page ends at the first entry without an ID, and at the count. Whether it is a search's result is taken from the command sent |
 
 ### 9.4 On the radio
@@ -500,7 +514,7 @@ reply up to a few seconds later:
 | Where | Tools > Rooms (key 0 there, while no zone offer waits), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
 | The page | Refresh (asks for the status, as OK on the next three rows does), Node, Room, Room ID (the room the node is in, as it said), Connect (the room ID to go to: digits type it anywhere on the page, kept while the radio runs; OK connects), Disconnect, Rooms (the list, 20 a page), Search (text entry; its result pages like the list) |
 | Transmitting | As PTT: in dual watch on the selected channel, and a scan ends as PTT ends it |
-| Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 8 s |
+| Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 12 s, as long as a commercial portable waits |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count. A list shows once it is whole and its end checked: while one comes in over the list held, and after one that broke off, there is none. The list on the screen stays until another is asked for (another station's answer isn't taken); a page asked for and not answered leaves it, so Next page asks for the same page again |
 | Memory | The reply's parser runs in the engine's memory (about 0.7 KB); the published state and page of rooms in the radio core (about 0.6 KB) |
 

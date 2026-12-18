@@ -39,8 +39,8 @@ DN carries it in FN 6 and 7, data at full rate (DT 1) after the remarks of FN 1.
 | 0 | sequence number (below) |
 | 1 | kind: `0x22` in voice, `0x47` Group Monitor, `0x5D` rooms, `0x4E` a node's news (E, not decoded) |
 | 2 | type (per kind) |
-| 3 | `0x5F` |
-| 4 | the sender's model: `0x27` the base radio, `0x2B` portable 2, `0x33` portable 1, `0x26` the repeater's node |
+| 3 | `0x5F` (`_`), the start of the sender's device code |
+| 4 | the sender's model, the device code's character: `0x27` the base radio, `0x2B` portable 2, `0x33` portable 1, `0x26` the repeater's node |
 | 5.. | body, by type |
 | n | `0x03` |
 | n + 1 | the sum of every byte before it, modulo 256; zeros after |
@@ -48,13 +48,19 @@ DN carries it in FN 6 and 7, data at full rate (DT 1) after the remarks of FN 1.
 The end is the last `0x03` whose next byte is the sum. The sequence counts +1 a message, within one over too (M); B saw
 it change by 2 from over to over.
 
+Bytes 3-4 are an ASCII device code, `_` and one printable character: the same code these radios add to an APRS Mic-E
+position. The `mice` section of the [APRS device identifier list](https://github.com/aprsorg/aprs-deviceid) names the
+codes of the radios with APRS. Portable 1's `_3` (`0x33`) is there; the base radio, portable 2 and the node have no
+APRS entry, and their codes come from captures (E). The other entries of that list are assumed to hold in YSF too (?).
+RadioFoundry checks that byte 3 is `_` and ignores the model; no check of the model was found in portable 1 either (F, ?).
+
 | Type, in voice and Group Monitor | Body |
 |---|---|
 | `0x61`, `0x63` | no position |
 | `0x62`, `0x64` | position (3) and extra bytes |
 | `0x65` (Group Monitor) | text message (4) |
 
-Example without a position: `01 22 61 5F 2B 03 11`, sequence 1, model `0x2B`, sum `0x11`.
+Example without a position: `01 22 61 5F 2B 03 11`, sequence 1, device code `_+` (model `0x2B`), sum `0x11`.
 
 ## 3. Position (GPS)
 
@@ -137,7 +143,7 @@ The long form (`5D 52 5F` status, `5D 42 5F` the other two; model `0x26`):
 | 59-74 | its name |
 | 75-77 | its users, three digits |
 | 88-101 | a place name |
-| 102 on, status only | the node's frequency in MHz, then its shift with sign. The connect reply has `00000` there |
+| 102 on, status only | the node's frequency in MHz (`00438.900`), its DG-ID in three digits (111-113, `000`), its shift with sign (`-007.600`), three digits (?). The connect reply has `00000` there |
 
 ### 5.3 List and search replies
 

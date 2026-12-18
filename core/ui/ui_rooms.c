@@ -13,7 +13,7 @@
 #include "fmt.h"
 #include "i18n.h"
 
-#define WX_WAIT_MS	8000u	// no reply this long after a command: "No answer"
+#define WX_WAIT_MS	12000u	// no reply this long after a command: "No answer" (a portable waits 12 s)
 #define WX_ID_DIGITS	5
 #define WEAK		__attribute__((weak))
 
@@ -22,7 +22,7 @@ WEAK void ui_svc_ysf_wx_state(radio_ysf_wx_t *out) { memset(out, 0, sizeof *out)
 WEAK bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out) { (void)i; (void)out; return false; }
 
 static radio_ysf_wx_t wx;		// the radio's state, read at each draw
-static char body[48];			// the body line of whichever page is drawn (one at a time)
+static char body[96];			// the body line of whichever page is drawn (one at a time)
 static uint32_t asked_ms;		// when we last sent a command, 0 none
 static uint32_t asked_serial;		// the reply serial then
 static uint32_t room_id;		// typed (0 none), kept while the radio runs
@@ -30,6 +30,19 @@ static uint8_t id_len;			// digits typed in the current entry
 static bool id_editing;
 #if CONFIG_CHANNEL_EDIT
 static char search_text[YSF_WX_TEXT_LEN + 1];
+#endif
+
+#if CONFIG_CHANNEL_EDIT
+// A node searches room names, so a room's number typed in Search finds nothing (#1942)
+static bool search_is_number(void)
+{
+	if (search_text[0] == '\0')
+		return false;
+	for (const char *c = search_text; *c; c++)
+		if ((*c < '0' || *c > '9') && *c != ' ')
+			return false;
+	return true;
+}
 #endif
 
 static void wx_read(void)
@@ -300,9 +313,14 @@ static const char *rooms_body(void)
 		sb_str(&b, TR(WX_BODY_WAITING, "Waiting for the node..."));
 	else if (no_answer())
 		sb_str(&b, TR(WX_VALUE_NO_ANSWER, "No answer"));
-	else if (!wx.rooms)
-		sb_str(&b, wx.search ? TR(WX_BODY_NOTHING_FOUND, "Nothing found") : TR(WX_BODY_NO_LIST, "No list yet"));
-	else {
+	else if (!wx.rooms) {
+#if CONFIG_CHANNEL_EDIT
+		if (wx.search && search_is_number())
+			sb_str(&b, TR(WX_BODY_NOTHING_FOUND_NUMBER, "Nothing found. To join a room by its number, use Connect."));
+		else
+#endif
+			sb_str(&b, wx.search ? TR(WX_BODY_NOTHING_FOUND, "Nothing found") : TR(WX_BODY_NO_LIST, "No list yet"));
+	} else {
 		sb_u32(&b, wx.rooms_first, 1);
 		sb_chr(&b, '-');
 		sb_u32(&b, (uint32_t)wx.rooms_first + wx.rooms - 1u, 1);

@@ -234,8 +234,8 @@ typedef struct {
 
 void ysf_call_tx_begin(ysf_call_tx_t *t, const ysf_tx_id_t *id);
 // A data transmission instead (ysf.md 9.1): preamble, header, data frames FN 0 to the last, terminator; it ends by
-// itself, no voice asked for
-void ysf_call_tx_begin_data(ysf_call_tx_t *t, const ysf_tx_id_t *id, const uint8_t *data, uint8_t len);
+// itself, no voice asked for; dgid in place of id's
+void ysf_call_tx_begin_data(ysf_call_tx_t *t, const ysf_tx_id_t *id, uint8_t dgid, const uint8_t *data, uint8_t len);
 uint16_t ysf_call_tx_ready(const ysf_call_tx_t *t, uint16_t *first);
 const uint8_t *ysf_call_tx_syms(const ysf_call_tx_t *t);
 void ysf_call_tx_sent(ysf_call_tx_t *t, uint16_t n);

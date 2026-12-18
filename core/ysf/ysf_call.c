@@ -650,13 +650,14 @@ void ysf_call_tx_sent(ysf_call_tx_t *t, uint16_t n)
 	}
 }
 
-void ysf_call_tx_begin_data(ysf_call_tx_t *t, const ysf_tx_id_t *id, const uint8_t *data, uint8_t len)
+void ysf_call_tx_begin_data(ysf_call_tx_t *t, const ysf_tx_id_t *id, uint8_t dgid, const uint8_t *data, uint8_t len)
 {
 	uint8_t seq = t->pos_seq;
 
 	memset(t, 0, sizeof *t);
 	t->pos_seq = seq;
 	t->id = *id;
+	t->id.dgid = dgid & 0x7F;
 	t->data = true;
 	t->data_len = len < YSF_WX_CMD_MAX ? len : YSF_WX_CMD_MAX;
 	memcpy(t->data_buf, data, t->data_len);

@@ -4773,6 +4773,11 @@ msgid "Waiting for the node..."
 msgstr "Attente du noeud..."
 
 #: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NOTHING_FOUND_NUMBER"
+msgid "Nothing found. To join a room by its number, use Connect."
+msgstr "Rien trouvé. Pour rejoindre un salon par son numéro, utilisez Connecter."
+
+#: core/ui/ui_rooms.c
 msgctxt "WX_BODY_NOTHING_FOUND"
 msgid "Nothing found"
 msgstr "Rien trouvé"
