@@ -819,6 +819,11 @@ static void rx_lock_slot(int8_t ts)
 	hrc6000_dmr_rx_lock_slot(&eng, ts);
 }
 
+static void rx_call_ended(void)
+{
+	hrc6000_dmr_rx_call_ended(&eng);
+}
+
 static bool tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 {
 	if (!active) {
@@ -950,6 +955,7 @@ static bool bs_keyed(void)
 
 const hal_dmr_modem_t stm32_hrc_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
+	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
@@ -1386,6 +1392,7 @@ bool stm32_hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 	case 13:	// dropped duplicates: same tick, off timing, repeat
 		put_kv(&o, "dup s", m->rx_dup_slot);
 		put_kv(&o, " x", m->rx_dup_extra);
+		put_kv(&o, " e", m->rx_echo);
 		put_kv(&o, " r", m->rx_dup_repeat);
 		put_kv(&o, " ov", m->ev_overflow);
 		put_kv(&o, " st", m->stalls);
@@ -1448,6 +1455,14 @@ bool stm32_hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " b", m->tr_bursts);
 		put_kv(&o, " same", m->tr_miss_same);
 		put_kv(&o, " bad", m->tr_miss_bad);
+		break;
+	case 24:	// embedded LCs put together from the tap, voice indexes the EMB corrected; voice bursts with a CRC
+			// error, the last one's voice index and its place in the LC look
+		put_kv(&o, "emb", m->tr_emb_lcs);
+		put_kv(&o, " fix", m->tr_index_fix);
+		put_kv(&o, " cv", m->rx_crc_voice);
+		put_kv(&o, " i", m->crc_voice_idx);
+		put_kv(&o, " n", m->crc_voice_n);
 		break;
 	case 21:	// the split duplex TX half's BS outbound (split-duplex.md 11.6)
 #if CONFIG_HOTSPOT_SPLIT

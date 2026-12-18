@@ -19,6 +19,7 @@ and what has been checked on it.
 | [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
+| [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
 <!-- end generated -->
 
 [Planned radios](#planned-radios) lists the radios that aren't built yet.
@@ -177,6 +178,7 @@ Follow [Installing](02-installing.md) with these values:
 | Bootloader keys | Hold **PTT** and **SK1** together while you turn the radio on with the volume knob |
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) |
 | Board name | `dm1701` |
+| If an install stops part way | Leave the radio on and connected, and run the same command again or select **Try Again**: the install carries on through the loader. If the radio was switched off, remove the battery and the USB cable for 15 seconds, refit the battery, hold **PTT** and **SK1** and turn the radio on. The screen stays dark in the bootloader; install again from there ([Troubleshooting](20-troubleshooting.md#installing)) |
 | Going back to stock | Baofeng's firmware upgrade tool, in the stock firmware archive. It writes the application and the resource area the stock firmware keeps in the SPI flash |
 
 ### DM-1701 keys
@@ -235,17 +237,32 @@ manual are this size.
 ### DM-1701 languages
 
 The default image is English and Spanish. Chinese builds beside it: the app region is sectors 3-9, 720 KB, and the
-two languages leave room with the debug link on
+two languages leave room with the debug link on once satellite tracking, NXDN and SNMP are left out
 ([the feature matrix](../feature-matrix.md#whole-images)). Pick Chinese as the Radio language when you install with the
 web flasher ([Installing](02-installing.md)), or build it:
 
 ```
-make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y
+make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE=n CONFIG_NXDN=n CONFIG_SNMP=n
 ```
 
 The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 16 pixels high, so while the radio is
 in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
 layout.
+
+### DM-1701 SNMP, split duplex and rig control
+
+The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
+control over the network (rigctld): the app region has no room for them beside YSF, P25 trunking and the single
+frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one of them,
+build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the web flasher
+([Installing](02-installing.md)):
+
+```
+make BOARD=dm1701 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
+make BOARD=dm1701 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
+```
+
+Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
 
 ### What the DM-1701 lacks
 
@@ -256,6 +273,7 @@ layout.
 - APRS receive needs the squelch open: the radio hears packets strong enough to open the squelch, not weaker ones.
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
+- No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
 
 ### Verified on the DM-1701
 
@@ -302,6 +320,7 @@ Follow [Installing](02-installing.md) with these values. To keep the stock codep
 | Images | One per band: UHF and VHF. rfoundry takes `--option BAND=vhf` |
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) |
 | Board name | `md380` |
+| If an install stops part way | Leave the radio on and connected, and run the same command again or select **Try Again**: the install carries on through the loader. If the radio was switched off, remove the battery and the USB cable for 15 seconds, refit the battery, hold **PTT** and the side key just above **PTT** and turn the radio on. The screen stays dark in the bootloader; install again from there ([Troubleshooting](20-troubleshooting.md#installing)) |
 
 ### MD-380 keys
 
@@ -384,6 +403,7 @@ Follow [Installing](02-installing.md) with these values.
 | Images | Two: 5 W (the MD-UV380, MD-UV390 and RT3S) and 10 W (the MD-UV390 Plus). rfoundry takes `--option POWER=10w`. **Pick by the label on the radio or its box**: the two versions swap the transmitter's band select and the backlight pins, and the radio can't yet tell them apart reliably, so a wrong image isn't caught. Tools > Diagnostics may show "This firmware may be for another version of this radio" when a byte in the radio's flash suggests the other version. That byte is wrong on some 5 W radios, so the radio still transmits: check the label |
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |
 | Board name | `mduv380` |
+| If an install stops part way | Leave the radio on and connected, and run the same command again or select **Try Again**: the install carries on through the loader. If the radio was switched off, remove the battery and the USB cable for 15 seconds, refit the battery, hold **PTT** and **SK1** and turn the radio on. The screen stays dark in the bootloader; install again from there ([Troubleshooting](20-troubleshooting.md#installing)) |
 
 ### MD-UV380 keys
 
@@ -419,12 +439,28 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 A 160 x 128 color screen, every row visible.
 
+### MD-UV380 SNMP, split duplex and rig control
+
+The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig
+control over the network (rigctld): the app region has no room for them beside YSF, P25 trunking and the single
+frequency repeater. Web control, the front panel page in a browser, stays in the default image. To have one of them,
+build it in and make room without YSF or without Spanish (about 29 KB), then install the image with the web flasher
+([Installing](02-installing.md)):
+
+```
+make BOARD=mduv380 CONFIG_HOTSPOT_SPLIT=y CONFIG_YSF=n
+make BOARD=mduv380 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFIG_LANG_ES=n
+```
+
+Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
+
 ### What the MD-UV380 lacks
 
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - GPS only on the G models. The radio powers the module for 5 s at start-up and hides the GPS features if it hears
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
+- No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
 - Nothing is checked on a radio yet: treat every function as untested.
 
 ## Baofeng DM-32UV
@@ -446,6 +482,7 @@ Follow [Installing](02-installing.md) with these values. To keep the stock codep
 | Update mode | Hold **PTT** and **SK1** while you switch the radio on. The green LED lights |
 | If the cable can't prepare the radio | **Use Factory Update Mode**: the update mode above, with the stock firmware file for the codec. It takes about 2.5 minutes, and the radio restarts by itself. The install itself worked on a DM-32UV (2026-10-26); the web installer's own steps are still untested on a radio |
 | Board name | `dm32` |
+| If an install stops part way | Leave the radio on and connected, and run the same command again or select **Try Again**: the install carries on through the loader, which keeps the radio powered. If the radio was switched off, remove the battery and the USB cable for 15 seconds, hold **PTT** and **SK1**, refit the battery and switch the radio on. The green LED lights in update mode; install again from there ([Troubleshooting](20-troubleshooting.md#installing)) |
 
 ### DM-32UV keys
 
@@ -561,6 +598,17 @@ There is no rfoundry route.
 A radio that shows a white, backlit screen and a solid red LED at every power-on, without P1 held, is stuck in the
 factory update mode because its application is missing or incomplete. It needs no keys: the utility asks the loader a
 read-only question, says that the radio is in update mode and installs. Nothing is written to find this out.
+
+If an install stops part way, leave the radio on and connected, and select **Try Again** (or run the same command
+again): the install carries on through the loader, which keeps the radio powered. If the radio was switched off and
+seems dead:
+
+1. Disconnect the 13.8 V supply and the USB cable for 15 seconds.
+2. Hold **P1**.
+3. Connect the supply.
+4. Still holding **P1**, press the power key. The red LED lights and the display stays blank: the factory update mode.
+
+Then install again in the factory update mode ([Troubleshooting](20-troubleshooting.md#installing)).
 
 When nothing answers on the cable, Troubleshooting offers "Reinstall in Factory Update Mode", and Restore puts a backup
 back through the factory update mode the same way. Restore through the console or RadioFoundry is the normal route;
@@ -688,7 +736,7 @@ Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on 
 
 | The radio runs | rfoundry |
 |---|---|
-| RadioFoundry built with `CONFIG_STUB_ENTRY=y` | Enters the loader from RadioFoundry (the screen shows "PC Loader Connected"), writes only what changed and restarts the radio. No keys to hold. The codec in the radio stays |
+| RadioFoundry built with `CONFIG_STUB_ENTRY=y` | Enters the loader from RadioFoundry (the screen shows "Do Not Power Off"), writes only what changed and restarts the radio. No keys to hold. The codec in the radio stays |
 | Anything else | Asks you to put the radio in update mode (PTT and SK1 at power-on). Update mode erases the codec, so the image must carry it (the build's `rfoundry_dm1801pro_codec.bin`), or give `--stock` with a program flash read of this radio (`stub/stubtool.py PORT --progmem FILE`) |
 
 `--route stub` or `--route bootloader` chooses by hand, and `--dry-run` shows the plan without writing. Neither route of
@@ -698,6 +746,11 @@ In the web installer, when the cable can't prepare the radio, **Use Factory Upda
 update mode (PTT and SK1 at power-on). There is no stock firmware file for this radio, so the codec comes from a
 program memory backup of it (`program-memory.bin`, or the backup .zip the installer saved before the first
 installation) or from a codec the browser kept. Untested on a DM-1801 Pro from the web installer.
+
+If an install stops part way, leave the radio on and connected, and run the same command again or select **Try
+Again**: the install carries on through the loader, which keeps the radio powered. If the radio was switched off,
+remove the battery and the cable for 15 seconds, hold **PTT** and **SK1**, refit the battery and switch the radio on,
+then install again in update mode ([Troubleshooting](20-troubleshooting.md#installing)).
 
 ### DM-1801 Pro keys
 
@@ -774,6 +827,19 @@ install from them.
 The install needs no original firmware file: the image runs DMR as released. The installer refuses a radio whose
 model doesn't match, and an AT32 radio (`AT_Ver`) given this image: it names
 the `d578uva` image instead. The `rfoundry` route has installed on a radio; the web installer hasn't yet.
+
+If an install stops part way, leave the radio on and connected, and run the same command again or select **Write
+Again**. If the radio was switched off, the radio seems dead: the screen stays dark and the computer doesn't find the
+radio. The update mode is still there. To start it:
+
+1. Disconnect the power cable and the USB cable for 15 seconds.
+2. Hold **MENU** and **EXIT**.
+3. Connect the power cable.
+4. If the red LED doesn't blink, press the power key while still holding **MENU** and **EXIT**.
+5. When the red LED blinks, release the keys and connect the USB cable.
+
+Then install again ([Troubleshooting](20-troubleshooting.md#installing)). Plug the radio straight into the computer,
+with no USB extension cable or hub. These steps are the same on the radios with an AT32 processor.
 
 ### AT-D578UV keys
 
@@ -855,6 +921,8 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 - P25 ([P25 channels](07-channels-zones-vfo.md#p25-channels)) receives and transmits voice: the DMR chip passes
   the microphone and speaker samples to the processor, which runs P25's voice codec. P25 trunking is left out: it
   doesn't fit the memory.
+- YSF ([YSF channels](07-channels-zones-vfo.md#ysf-channels)) is built in and uses the same path as NXDN, with the
+  DMR chip playing and encoding the speech. It hasn't been tested on this radio yet.
 
 ## AnyTone AT-D578UV (AT32)
 
@@ -898,6 +966,7 @@ The radio has no bootloader of its own: the chip's boot window on the programmin
 |---|---|
 | Cable | the radio's programming cable on the accessory jack, with an FTDI chip. A CH340 cable that works with other radios got no answer from the RT10 ([cables tried](../spec/hardware-rt10.md#31-the-cable-line)) |
 | Keys | none: turn the radio on when the tool asks |
+| If an install stops part way | Leave the radio on and connected, and run the same command again: the install carries on through the loader. If the radio was switched off, remove the battery and the cable for 15 seconds, refit the battery, run the install again and turn the radio on when the tool asks. The chip's boot window is never written |
 | Backup | installing replaces the whole original image. Only a full program flash backup taken first puts it back |
 | Board name | `rt10` |
 
@@ -1049,6 +1118,12 @@ Beeps don't follow the volume knob. They play at the level set in **Settings > S
 position except all the way down, which silences them too. Tone volume 1 is quiet, about as loud as volume 6 of 16 on
 the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps off.
 
+## Baofeng DM-36
+
+The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
+
+This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
+
 ## Planned radios
 
 These radios aren't built in a release yet. An in-progress port is on its own branch. [The radio survey](../spec/radios.md) lists what is known about each and the rebadged
@@ -1060,7 +1135,6 @@ models it covers.
 | AnyTone AT-D878UV, AT-D878UV Plus, AT-D878UVII Plus, AT-D868UV v2b (96 KB RAM) | In progress ([#391](https://github.com/radiofoundry/radiofoundry/pull/391)). FM, DMR, GPS, APRS, display, keys, settings, codeplug, USB programming and beeps work on the AT-D878UV; AT-D868UV v2b is untested. Open: Bluetooth. |
 | Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 v1 / DM-860, RD-5R | In progress ([#111](https://github.com/radiofoundry/radiofoundry/pull/111)). 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (newer DM-1801 and DR-1801 are different hardware). |
 | TYT MD-2017 / Retevis RT82 | In progress ([#297](https://github.com/radiofoundry/radiofoundry/pull/297)). Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air. |
-| Baofeng DM-36 | In progress ([#607](https://github.com/radiofoundry/radiofoundry/pull/607)). FM, display, keys and programming work. Open: DMR voice on air and power levels. |
 | AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | In progress ([#700](https://github.com/radiofoundry/radiofoundry/pull/700)). DA-7X2 (#639) and Maverick (#871) are the same radio. |
 | AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | In progress ([#439](https://github.com/radiofoundry/radiofoundry/pull/439)). GD-168 (#743) is the same radio. |
 | Radioddity DB40-D, Kydera CDR-700UV (mobile) | Planned. Hardware needed. Dual HR_C7000-class SoCs (A and B); follows the GD-88 port. |
