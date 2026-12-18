@@ -5,10 +5,16 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "radio/scan_timing.h"
 
 #define SPECTRUM_BINS 129
 #define SPECTRUM_EMPTY UINT8_MAX
-#define SPECTRUM_SETTLE_MS 10u
+// Readings right after a retune belong to the previous bin: settle as long as a scan stop does. A board that
+// measured its own retune time passes -DSPECTRUM_SETTLE_MS. It is the minimum and default dwell and the listening
+// sample interval.
+#ifndef SPECTRUM_SETTLE_MS
+#define SPECTRUM_SETTLE_MS ((unsigned)SCAN_SETTLE_MS)
+#endif
 #define SPECTRUM_DWELL_MAX_MS 1000u
 #define SPECTRUM_LISTEN_BINS 8u
 #define SPECTRUM_RELEASE_MS 300u

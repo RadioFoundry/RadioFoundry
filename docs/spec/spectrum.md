@@ -48,9 +48,13 @@ windows leave the previous one unchanged. Changing center can change bands and r
 point-count changes preserve its absolute frequency when representable, otherwise clamp to the nearest endpoint.
 All three preserve squelch, dwell time, automatic peak tuning, receive filter and the dBm offset.
 
-Dwell time is 10..1000 whole milliseconds, initially 10. The engine ignores readings before its deadline; the
-10 ms radio tick rounds other intervals up to the next tick. Each scanned bin waits that long after retuning.
-A listening tuner instead uses the minimum 10 ms interval, so a long dwell does not delay squelch or chop audio.
+Dwell time is `SPECTRUM_SETTLE_MS`..1000 whole milliseconds, initially the minimum. The minimum is the board's retune
+settle time: `SPECTRUM_SETTLE_MS` defaults to `SCAN_SETTLE_MS` ([radio-features.md](radio-features.md)), and a board that
+measured its own retune time passes `-DSPECTRUM_SETTLE_MS`. A reading taken sooner after a retune still belongs to the
+previous bin. The engine ignores readings before its deadline; the 10 ms radio tick rounds other intervals up to the next
+tick. Each scanned bin waits that long after retuning. A listening tuner instead uses the minimum interval, so a long
+dwell does not delay squelch or chop audio. A saved dwell below the minimum (from a build or board with a shorter
+settle time) restores to the minimum.
 Deadlines use signed differences across unsigned time wrap. Dwell and dBm offset changes do not retune or mute.
 
 The receiver checks the selected tuner first. A carrier there is heard continuously. If it is quiet, **Auto peak**
@@ -71,8 +75,8 @@ there. Left/right and the encoder immediately check each manually selected frequ
 behavior follows Center tuner as described below. Once listening, the receiver stays there rather than looking
 for a stronger signal. Changing automatic mode does not retune or mute a carrier already being heard.
 
-At the default 10 ms dwell, quiet sweeps of 65 / 97 / 129 points take about 0.7 / 1.0 / 1.3 s in After sweep mode, or
-0.8 / 1.1 / 1.5 s in Immediate or Off with their extra tuner checks, plus retuning and scheduling costs. Actual settling and
+A quiet sweep takes about bins x dwell in After sweep mode (97 points at 45 ms is about 4.4 s), and slightly longer
+in Immediate or Off with their extra tuner checks, plus retuning and scheduling costs. Actual settling and
 throughput need verification on hardware. Short bursts can be missed; this is not an FFT and RSSI depends on board
 calibration. The three point counts span 0.8 / 1.2 / 1.6 MHz at 12.50 kHz, or 0.4 / 0.6 / 0.8 MHz at 6.25 kHz.
 BW is always `(bins - 1) * step_hz`, not a fixed MHz preset.
@@ -140,7 +144,7 @@ OK outside entry opens **Spectrum Settings** (`screen=spectrum-settings`), a sta
 | Squelch | Type a magnitude; the minus is automatic, OK confirms | -160..0 dBm; default -60 dBm; zero has no minus |
 | Sweeping | Empty numeric editor; # for decimal, OK confirms | 1.00..100.00 kHz |
 | Bandwidth | Cycle 65 / 97 / 129 points | 97 points by default; MHz computed from point count and spacing |
-| Dwell time | Empty numeric editor, digits then OK | 10..1000 ms |
+| Dwell time | Empty numeric editor, digits then OK | settle time..1000 ms; default the settle time |
 | Filter | Toggle | Wide (25 kHz, default) / Narrow (12.5 kHz) |
 | Auto peak | Cycle | After sweep (default) / Immediate / Off |
 | Center tuner | Toggle | On (default) / Off |
@@ -207,7 +211,7 @@ Fresh settings use the defaults below. Valid saved preferences, including earlie
 are restored unchanged; opening the analyzer never resets them.
 
 Records from before Spectrum retain their old fields and gain defaults: current-channel center, Center tuner on,
-SQL up for `#`, SQL down for `*`, 12.50 kHz, 97 points (the middle choice, 1.2 MHz at the default spacing) and squelch -60 dBm. The previous 428-byte record gains 10 ms dwell, Auto peak on and zero
+SQL up for `#`, SQL down for `*`, 12.50 kHz, 97 points (the middle choice, 1.2 MHz at the default spacing) and squelch -60 dBm. The previous 428-byte record gains the settle time as dwell, Auto peak on and zero
 dBm offset. The 432-byte record gains Wide filtering and a direct dBm threshold without changing the old field's
 meaning. When `spectrum_squelch_dbm` is unset (`INT16_MIN`) or invalid, a valid legacy level is imported as
 `legacy - 160`: old 80 becomes -80 dBm, old 40 becomes -120 dBm and old zero becomes -160 dBm (open).
@@ -230,7 +234,7 @@ both defaults. The previous 436-byte record upgrades without changing other pref
 bytes including tail padding; all earlier field offsets stay unchanged.
 
 Invalid frequencies fall back to the current channel; invalid spacing or count to 12.50 kHz / 97 points; invalid
-dwell to 10 ms, automatic mode to After sweep, filter to Wide and offset to zero. The saved tuner rounds to the nearest bin
+dwell to the settle time, automatic mode to After sweep, filter to Wide and offset to zero. The saved tuner rounds to the nearest bin
 inside the restored window, otherwise starts at the center. Existing -40, 0 and +40 dB offsets remain valid.
 
 GET_VIEW `channel` exposes `spectrum.active`, `listening`, `audio`, `center_hz`, `step_hz`, `index`, `tuner_hz`,
@@ -238,7 +242,7 @@ GET_VIEW `channel` exposes `spectrum.active`, `listening`, `audio`, `center_hz`,
 `auto_peak_mode` (`after_sweep` / `immediate` / `off`), `scale_db`, `filter` (`wide` / `narrow`), `center_tuner` (0 / 1), `hash_key` and `star_key` (`bandwidth` / `auto_peak` / `filter` / `center_tuner` / `sql_up` / `sql_down`), `peak_hz` and `peak_dbm`
 (0 Hz / `INT16_MIN` for an empty peak).
 
-`spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,
+`spectrumSettleTest` covers the settle-time default and minimum dwell. `spectrumTest`, `radioCoreTest` and `radioListenBandsTest` pin a 10 ms settle time (`-DSPECTRUM_SETTLE_MS=10`) for their multi-second timelines. `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,
 Auto off, squelch, audio hold,
 expiry, settings retention, centered panning with preserved history, band limits, free-tuner edge panning, temporary automatic captures with center return, manual interruption and
 time wrap. View snapshots carry current readings and aggregated peaks; the five history buckets remain in the radio task.

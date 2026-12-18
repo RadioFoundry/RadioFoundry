@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include "storage/storage.h"
 #include "settings/settings.h"
+#include "radio/spectrum.h"
 #include "sim/sim_flash.h"
 
 static int failures;
@@ -714,7 +715,7 @@ static void test_settings_spectrum_upgrade(void)
 	CHECK(stats.load == SETTINGS_UPGRADED && s.squelch == 4 && s.aes_mi_res == 0x12345678u);
 	CHECK(s.spectrum_center_hz == 0 && s.spectrum_tuner_hz == 0 && s.spectrum_step_hz == 12500 &&
 	      s.spectrum_squelch == 100 && s.spectrum_bins == 97);
-	CHECK(s.spectrum_dwell_ms == 10 && s.spectrum_no_peak == 0 && s.spectrum_scale_db == 0);
+	CHECK(s.spectrum_dwell_ms == SPECTRUM_SETTLE_MS && s.spectrum_no_peak == 0 && s.spectrum_scale_db == 0);
 	CHECK(s.spectrum_narrow == 0 && s.spectrum_squelch_dbm == INT16_MIN && s.spectrum_peak_immediate == 0);
 	CHECK(s.spectrum_center_tuner == 1 && s.spectrum_keys == 0x34);
 	CHECK(s.spectrum_display == 0);
@@ -762,7 +763,7 @@ static void test_settings_spectrum_upgrade(void)
 	settings_get_stats(&stats);
 	CHECK(stats.load == SETTINGS_UPGRADED && s.spectrum_center_hz == 145062500 && s.spectrum_squelch == 42);
 	CHECK(s.spectrum_center_tuner == 0 && s.spectrum_keys == 0);
-	CHECK(s.spectrum_dwell_ms == 10 && s.spectrum_no_peak == 0 && s.spectrum_scale_db == 0);
+	CHECK(s.spectrum_dwell_ms == SPECTRUM_SETTLE_MS && s.spectrum_no_peak == 0 && s.spectrum_scale_db == 0);
 	CHECK(s.spectrum_narrow == 0 && s.spectrum_squelch_dbm == INT16_MIN && s.spectrum_peak_immediate == 0);
 	// The 432-byte record preserves its scale and dwell, while the appended filter defaults to Wide.
 	s.spectrum_dwell_ms = 50;

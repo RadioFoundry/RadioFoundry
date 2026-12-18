@@ -2585,7 +2585,7 @@ static void test_spectrum_persist(void)
 	CHECK(sm.view.spectrum.center_tuner && ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) == 0);
 	CHECK(sm.view.spectrum.squelch_dbm == -60 && sm.view.spectrum.step_hz == 12500 && sm.view.spectrum.bins == 97);
 	CHECK(spectrum_view_frequency(&sm.view.spectrum, 96) - spectrum_view_frequency(&sm.view.spectrum, 0) == 1200000);
-	CHECK(sm.view.spectrum.dwell_ms == 10 && !sm.view.spectrum.narrow && sm.view.spectrum.auto_peak == SPECTRUM_AUTO_SWEEP);
+	CHECK(sm.view.spectrum.dwell_ms == SPECTRUM_SETTLE_MS && !sm.view.spectrum.narrow && sm.view.spectrum.auto_peak == SPECTRUM_AUTO_SWEEP);
 	CHECK(sm.view.spectrum.star_key == SPECTRUM_KEY_SQL_DOWN && sm.view.spectrum.hash_key == SPECTRUM_KEY_SQL_UP);
 
 	spectrum_cmd(SPECTRUM_CENTER_TUNER, 0);
@@ -2661,7 +2661,7 @@ static void test_spectrum_persist(void)
 	spectrum_cmd(SPECTRUM_START, 0);
 	CHECK(sm.view.spectrum.center_hz == original && sm.view.spectrum.step_hz == 12500 &&
 	      sm.view.spectrum.bins == 97 && sm.view.spectrum.squelch_dbm == -60 && hw.rx_hz == original);
-	CHECK(sm.view.spectrum.dwell_ms == 10 && sm.view.spectrum.scale_db == 0 &&
+	CHECK(sm.view.spectrum.dwell_ms == SPECTRUM_SETTLE_MS && sm.view.spectrum.scale_db == 0 &&
 	      sm.view.spectrum.auto_peak == SPECTRUM_AUTO_SWEEP);
 	CHECK(!sm.view.spectrum.narrow && hw.rx_bw == RADIO_BW_25K);
 	spectrum_cmd(SPECTRUM_STOP, 0);

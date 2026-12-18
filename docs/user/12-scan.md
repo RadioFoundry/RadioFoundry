@@ -249,7 +249,7 @@ Press **OK** outside frequency entry for **Spectrum Settings**. **Up / Down** ch
 | Squelch | OK, type magnitude 0..160, OK. The minus is automatic: `80` gives **-80 dBm**, `0` gives **0 dBm**. Default -60 dBm. |
 | Sweeping | OK, type spacing in kHz, OK. **#** is the decimal point: `6 # 2 5` means 6.25 kHz. Range 1.00..100.00 kHz. |
 | Bandwidth | OK cycles 65 / 97 / 129 points. Default 97 points (the middle choice), or 1.2 MHz at the default 12.50 kHz spacing. MHz follows count and spacing. |
-| Dwell time | OK, type milliseconds per scanned frequency, OK. Range 10..1000 ms; default 10. Higher is slower. |
+| Dwell time | OK, type milliseconds per scanned frequency, OK. Shortest is the board's retune settle time, which is also the default; longest 1000 ms. Higher is slower. |
 | Filter | OK switches **Wide (25 kHz)** / **Narrow (12.5 kHz)**. Wide by default. It applies to scanning and listening. |
 | Auto peak | OK cycles **After sweep** (default) / **Immediate** / **Off**. |
 | Center tuner | OK switches **On** (default) / **Off**. On keeps the tuner centered and moves the window with Left / Right or the knob. |
@@ -314,8 +314,10 @@ Between short batches the radio checks your tuner and can stop to listen there. 
 Dwell time controls scanning, while a held signal keeps the fast squelch checks even at long dwell settings.
 
 At 12.50 kHz spacing, the three windows span **0.8 / 1.2 / 1.6 MHz**; at 6.25 kHz they span **0.4 / 0.6 / 0.8 MHz**.
-At the default 10 ms dwell, After sweep targets about 0.7 / 1.0 / 1.3 seconds per quiet sweep; Immediate and Off
-take about 0.8 / 1.1 / 1.5 seconds because they also check the tuner between batches. Tuning and scheduling add time.
+A quiet sweep takes about the number of points times the dwell time: with a 45 ms dwell, 97 points take about 4.4
+seconds. Immediate and Off take slightly longer because they also check the tuner between batches. Tuning and
+scheduling add time. The shortest dwell is the board's retune settle time: a reading taken sooner would still belong to
+the previous frequency.
 This is a sequential RSSI scan, not an FFT or a laboratory analyzer. Short bursts can fall between visits.
 
 Peak marks and the Peak row show approximately the last five seconds. Old peaks expire even during listening.

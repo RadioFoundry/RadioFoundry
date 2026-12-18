@@ -76,7 +76,7 @@ void settings_defaults(settings_t *s)
 	s->spectrum_bins = 97;
 	s->spectrum_squelch = 100;
 	s->spectrum_squelch_dbm = INT16_MIN;
-	s->spectrum_dwell_ms = 10;
+	s->spectrum_dwell_ms = SPECTRUM_SETTLE_MS;
 	s->spectrum_center_tuner = 1;
 	s->spectrum_keys = spectrum_keys_pack(SPECTRUM_KEY_SQL_UP, SPECTRUM_KEY_SQL_DOWN);
 }

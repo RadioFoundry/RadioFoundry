@@ -377,6 +377,8 @@ RCORE   := radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
            $(CORE)/radio/pa_sweep.c $(CORE)/radio/pa_keyrun.c \
            $(POSLIB) $(CORE)/ui/ui_svc_position.c $(CORE)/ui/i18n.c
 
+# These sweep for whole seconds on a 10 ms timeline; the default settle time is covered by spectrumSettleTest and uiFlowTest.
+radioCoreTest% radioListenBandsTest: CFLAGS += -DSPECTRUM_SETTLE_MS=10
 radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                $(CORE)/ui/ui_svc.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
@@ -2358,7 +2360,14 @@ run-hrc-pcm: hrc7000PcmTest
 # Receive-only spectrum sweep: bounds, timing, squelch, capture and recent peaks.
 TESTS += spectrumTest
 spectrumTest: spectrumTest.c $(CORE)/radio/spectrum.c $(CORE)/radio/spectrum.h
-	$(CC) $(CFLAGS) -Wshadow -o $@ spectrumTest.c $(CORE)/radio/spectrum.c
+	$(CC) $(CFLAGS) -DSPECTRUM_SETTLE_MS=10 -Wshadow -o $@ spectrumTest.c $(CORE)/radio/spectrum.c
+# The default settle time is the board's scan settle time; spectrumTest pins the older 10 ms timeline.
+TESTS += spectrumSettleTest
+spectrumSettleTest: spectrumSettleTest.c $(CORE)/radio/spectrum.c $(CORE)/radio/spectrum.h $(CORE)/radio/scan.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ spectrumSettleTest.c $(CORE)/radio/spectrum.c
+run: run-spectrum-settle
+run-spectrum-settle: spectrumSettleTest
+	./spectrumSettleTest
 run: run-spectrum
 run-spectrum: spectrumTest
 	./spectrumTest

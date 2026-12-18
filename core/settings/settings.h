@@ -270,7 +270,7 @@ typedef struct {
 	uint8_t spectrum_squelch;	// legacy level: threshold + 160, 0..100; imported if spectrum_squelch_dbm is unset
 	uint8_t spectrum_center_tuner;	// reserved12[0]: 0 = move tuner, 1 = keep it centered and pan the window
 	uint8_t spectrum_keys;		// offset 427: packed shortcuts (spectrum_keys_pack/unpack, spectrum.md)
-	uint16_t spectrum_dwell_ms;	// scan reading delay, 10..1000 ms
+	uint16_t spectrum_dwell_ms;	// scan reading delay, SPECTRUM_SETTLE_MS..1000 ms
 	uint8_t spectrum_no_peak;	// 0 = automatic peak tuning on (including older records), 1 = off
 	int8_t spectrum_scale_db;	// graph offset: -40..40 dB in 20 dB increments
 	uint8_t spectrum_narrow;	// 0 = wide (25 kHz, also the default for older records), 1 = narrow (12.5 kHz)
