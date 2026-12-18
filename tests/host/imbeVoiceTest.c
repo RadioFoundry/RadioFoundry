@@ -297,8 +297,25 @@ static void testTransmit(void)
 	// The end: what is still queued is not sent, in this transmission or the next
 	imbeVoiceTx(false);
 	CHECK(!imbeVoiceTxNext(f), "a frame after the end");
+	// The air's settle (hal_air_t.tx_settle_ms): its first blocks are encoded and not queued, so the queue holds what
+	// follows, and the engine taking frames late drops none. Only that transmission skips
+	imbeVoiceTxSkip(230);
 	imbeVoiceTx(true);
 	CHECK(!imbeVoiceTxNext(f), "a frame of the last transmission in a new one");
+	tx_blocks(11 + TX_DEPTH, 6000);
+	imbeVoiceGetStats(&s);
+	CHECK(s.tx_skipped == 11 && s.tx_dropped == 3, "settle: %u skipped, %u dropped", (unsigned)s.tx_skipped,
+	      (unsigned)s.tx_dropped);
+	for (got = 0; imbeVoiceTxNext(f); got++)
+		;
+	CHECK(got == TX_DEPTH, "after the settle %d frames queued of %d", got, TX_DEPTH);
+	imbeVoiceTx(false);
+	imbeVoiceTx(true);
+	tx_blocks(1, 6000);
+	imbeVoiceGetStats(&s);
+	CHECK(s.tx_skipped == 11 && imbeVoiceTxNext(f), "a skip held over to the next transmission");
+	imbeVoiceTx(false);
+	imbeVoiceTx(true);	// a fresh encoder for the checks below
 	// An all-zero mic (the route off) gives silence frames
 	{
 		int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 }, spk[AUDIO_BLOCK_SAMPLES];
