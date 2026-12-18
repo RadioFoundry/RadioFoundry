@@ -34,6 +34,7 @@ import zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "rfoundry"))
 from rfoundry import boards as rfoundryboards  # noqa: E402
 from rfoundry import protect  # noqa: E402  (protected flash regions, board.toml [[flash.protect]])
+from rfoundry import stamp as rfstamp  # noqa: E402  (the image stamp, docs/spec/image-stamp.md)
 
 # --- STUB begin (stub/embed.py rewrites everything up to the end marker)
 STUB_SHA256 = "053a6b645d122dc85443616ed622c3a91229d8f949fc5e07aec68d14a8e4cbe1"
@@ -4866,6 +4867,26 @@ def image_board(image, boards):
     return hits[0] if len(hits) == 1 else None
 
 
+def stamp_app(image, model=None, radio=None, log=print):
+    """--write-app's image with the radio's model in its image stamp (docs/spec/image-stamp.md): model (--model), else,
+    on an image whose stamp is blank, the model= the RadioFoundry the stub replaced reported (an update keeps it). Else
+    the image as it is"""
+    try:
+        if model is None:
+            running = (getattr(radio, "rfoundry_version", None) or {}).get("model")
+            off = rfstamp.find(image) if running else None
+            if off is None or rfstamp.read(image, off):
+                return image
+            model, why = running, "the model the radio reported, kept"
+        else:
+            why = "--model"
+        out = rfstamp.patch(image, model)
+    except rfstamp.StampError as e:
+        raise DumpError(str(e))
+    log("image stamp: model %s (%s)" % (model, why))
+    return out
+
+
 def find_running_radio():
     """The one radio running RadioFoundry: its serial port (1FC9:0094), else udp:ADDR of the one in USB network mode.
     None when there isn't exactly one."""
@@ -4966,9 +4987,9 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--write-app", metavar="IMAGE", help="program an RadioFoundry application image (raw .bin linked for 0x0300C000) into the "
                     "program flash at 0xC000: only changed 4 KB sectors are written, then verified; the bootloader is never touched. "
                     "Use with --rfoundry-enter (radio running RadioFoundry) or the boot-ROM load; finish with --boot reset. On a radio with "
-                    "RadioFoundry's first stage at 0xC000 (DB25-D, GD-88) give the _install.bin, which starts with it")
+                    "RadioFoundry's first stage give the _install.bin, which starts with it")
     ap.add_argument("--replace-stage", action="store_true", help="let --write-app put an image that does not start with "
-                    "RadioFoundry's first stage over one (the radio then starts only what the image holds at 0xC000)")
+                    "RadioFoundry's first stage over one (the radio then starts only what the image holds at the application base)")
     ap.add_argument("--attach", action="store_true", help="the radio is ON with the stub from an earlier run: skip the boot. "
                     "Where RadioFoundry or the first stage's loader answers instead, the stub is sent first (as --rfoundry-enter). "
                     "For a second SoC (--board gd88b): the main SoC's stub")
@@ -4983,6 +5004,9 @@ def main(argv=None, raise_errors=False):
                     help="power-on load: write and start the stub at ADDR (default 0x%X). The universal stub runs from any "
                          "base that doesn't overlap its run area; a legacy stub must be linked for it (the DB25-D's first stage "
                          "took the legacy 0x30000 stub at 0x30000)" % LOAD_ADDR)
+    ap.add_argument("--model", metavar="TEXT", help="--write-app: the model the radio shows, written into the image's "
+                    "stamp (docs/spec/image-stamp.md). Default with --rfoundry-enter: the model the running RadioFoundry "
+                    "reports, kept, when the image's stamp is blank")
     ap.add_argument("--force", action="store_true",
                     help="write even when the radio's firmware or the image names another board than the one targeted. Two "
                          "cables with one serial number can swap port names, so a refusal usually means the wrong port")
@@ -5146,7 +5170,7 @@ def main(argv=None, raise_errors=False):
             steps, rep, hold = parse_led_spec(a.led_seq)
             radio.led_sequence(steps, rep, hold)
         if a.write_app:
-            image = open(a.write_app, "rb").read()
+            image = stamp_app(open(a.write_app, "rb").read(), a.model, radio)
             if a.board is None:                 # the profile a stub attached to already had: checked before any write
                 why = image_board_check(image, next((k for k, b in C7_BOARDS.items() if b is radio.profile), None))
                 if why and not a.force:
@@ -5162,7 +5186,7 @@ def main(argv=None, raise_errors=False):
                 raise
             installed = True
             print("\n%s: %d bytes, %d sectors written, %d unchanged, verified by CRC, %.0f s" % (a.write_app, len(image), nw, nk, time.monotonic() - t0))
-            print("sha256", fingerprint(a.write_app))
+            print("sha256", hashlib.sha256(image).hexdigest())
             if not a.boot and bridge_on:
                 print("the bridge ends now: power-cycle the radio to start the new firmware (or give --boot reset)")
             elif not a.boot and pass_on:

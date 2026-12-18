@@ -136,17 +136,19 @@ The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI
 | 2 | 2 | reserved, 0 |
 | 4 | 4 | application base: the first writable address, the bootloader's end, on a 4 KB sector, above sector 0 |
 | 8 | 4 | layout 2: the NAND's chip select, clock, data out (IO0) and data in (IO1), each port << 4 \| pin (port 0 = A, at most E), all different |
-| 12 | 1 | layout 2: flags, bit 0 dual SPI reads |
+| 12 | 1 | layout 2: flags, bit 0 dual SPI reads, bit 1 4 KB pages (else 2 KB) |
 | 13 | 1 | layout 2: reserved, 0 |
 | 14 | 2 | layout 2: the NAND's size in MB, main areas, 1 to 2048 |
 
-With layout 2 the stub bit-bangs the NAND (`stub/common/stubnand.c`, shared with the AT32F43x stub; the pins in
-`stub/gd32f30x/gd32stub_nand.c`) and serves its main areas as the external memory (the
-memory byte 1 of SUMS and READ; HELLO reports its size and its ID, maker and device, which the host sizes the chip by): page reads to the chip's cache, then the cache read, in dual
-SPI with IO0 turned input when the flag says so. A page whose ECC fails is passed on as read. The external memory is
-read only here: XERASE and XPROGRAM answer BADOP. HELLO reports the maker and the first device ID byte as the external
-memory's ID. A NAND that doesn't answer its ID leaves the external memory absent and the rest of the record applied. The pins and size come from the board's `[flash.stub] spi_nand` and its `pins.h`
-(`PIN_NAND_CS`, `PIN_NAND_CLK`, `PIN_NAND_MOSI`, `PIN_NAND_MISO`); `stubtool.py --nand FILE` reads it.
+With layout 2 the stub bit-bangs the NAND (the shared reader `stub/common/stubnand.c` on the pins of `gd32stub_nand.c`;
+host test `tests/host/stubnandTest.c` against a simulated chip) and serves its main areas as the external memory (the
+memory byte 1 of SUMS and READ): page reads to the chip's cache, then the cache read, in dual SPI with IO0 turned input
+when the flag says so. A page whose ECC fails is passed on as read. The external memory is read only here: XERASE and
+XPROGRAM answer BADOP. HELLO reports its size and, as its ID, the maker and the first device ID byte, which the host
+sizes the chip by. A NAND that doesn't answer its ID leaves the external memory absent and the rest of the record
+applied. The pins and size come from the board's `[flash.stub] spi_nand` and its `pins.h` (`PIN_NAND_CS`,
+`PIN_NAND_CLK`, `PIN_NAND_MOSI`, `PIN_NAND_MISO`), the page size from its `spi_nand_t`; `stubtool.py --nand FILE`
+reads it.
 
 PEEK reads the chip's device information (flash size, UID), the option bytes and SRAM.
 
@@ -187,7 +189,7 @@ other target before it sends anything that writes.
 |---|---|
 | Hand-over | sends the image `f4stub.py` embeds (`make -C stub/gd32f30x check` fails while it differs from a fresh build), enters it at its run address (section 3.2), checks the stack top its entry code loads |
 | Configure | sends the 8-byte record (section 5) and checks the echo in the next HELLO |
-| Install | erases the sector at the application base first, then every other changed sector the firmware owns, programs the commit sector except its first word, verifies all by CRC, then programs the first word |
+| Install | erases the sector at the application base first, programs the commit sector except its first word, then every other changed sector the firmware owns, verifies all by CRC, then programs the first word |
 | Protect list | every erase and program is checked against the board's `[[flash.protect]]` before it is sent |
 
 The flash after the application (a board's codec slot, if any) is written only from an image merged with it, as on

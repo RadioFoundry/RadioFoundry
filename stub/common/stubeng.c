@@ -4,8 +4,22 @@
 // The safety rules are listed in stubeng.h.
 #include <string.h>
 #include "stubeng.h"
+#include "../../boot/boot_gfx.h"
 #ifdef STUBENG_LZ4
 #include "cps/cps_lz4.h"
+#endif
+
+#ifdef __thumb__
+#define STUBENG_CODE_BIT	1u	// a Thumb call
+#else
+#define STUBENG_CODE_BIT	0u
+#endif
+// A target address as a pointer; a host build maps its own memory (tests/host/stubeng_target.c)
+#ifdef STUBENG_HOST
+#include "stubeng_target.h"
+#define STUBENG_TARGET_PTR(a)	stubeng_host_target((a), s->cfg.app_base)
+#else
+#define STUBENG_TARGET_PTR(a)	((void *)(uintptr_t)(a))
 #endif
 
 #define SUM_MAX		(STUBENG_MAX_PAYLOAD / 5u)	// SUMS records per reply
@@ -148,6 +162,21 @@ static uint32_t read32(const stubeng_t *s, uint32_t addr)
 static bool app_committed(const stubeng_t *s)
 {
 	return read32(s, s->cfg.app_base) != 0xFFFFFFFFu;
+}
+
+// DRAW: the first stage's screen at the app base (boot/boot_gfx.h). A radio without a first stage has its
+// application's vectors there, and an erased one 0xFF, so the magic is the detection. The entry checks the stage's CRC
+// before it draws and answers with the reply's status. Read and called in place, not through the port: the stage is
+// in memory-mapped flash on every target
+_Static_assert(BOOT_GFX_OK == STUB_ST_OK && BOOT_GFX_BAD == STUB_ST_BADARG && BOOT_GFX_CRC == STUB_ST_REFUSED,
+	       "the screen's entry answers with the stub's status bytes");
+static uint8_t draw(const stubeng_t *s, const uint8_t *p, uint32_t n)
+{
+	const uint32_t a = s->cfg.app_base;
+	if (*(const volatile uint32_t *)STUBENG_TARGET_PTR(a + BOOT_GFX_OFFSET) != BOOT_GFX_MAGIC) {
+		return STUB_ST_REFUSED;
+	}
+	return ((boot_gfx_entry_t *)STUBENG_TARGET_PTR(a + BOOT_GFX_ENTRY + STUBENG_CODE_BIT))(p, n);
 }
 
 static void reply(stubeng_t *s, uint8_t status, uint32_t n)
@@ -599,6 +628,9 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 		status(s, STUB_ST_BADARG);
 		break;
 #endif
+	case STUB_OP_DRAW:
+		status(s, draw(s, p, len));
+		break;
 	case STUB_OP_RESET:
 		if (len != 4 || get32(p) != s->port->magic) {
 			status(s, STUB_ST_REFUSED);

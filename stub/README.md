@@ -184,7 +184,11 @@ themselves don't know the list.
 One image serves every STM32F4 radio, as the HR_C7000's universal stub does: after HELLO the host sends a CONFIG with the
 radio's board record (SPI flash bus, pins, mode and chip select, other chip selects to hold high, the crystal, the
 bootloader's end), and checks the echo in the next HELLO. The stub writes nothing before that. The profiles are
-`BOARDS` in `f4stub.py`; the board comes from RadioFoundry's VERSION `board=`, or from `--board` with `--attach`.
+`BOARDS` in `f4stub.py`; the board comes from RadioFoundry's VERSION `board=`, from a stub an earlier run configured, or from `--board`.
+
+`--attach` and `--rfoundry-enter` both mean "the radio is on": stubtool first sends a stub HELLO (no debug link sync in
+it, so RadioFoundry ignores it), then the debug link's VERSION, and takes the route whichever answers needs. A stub
+answers: attach. RadioFoundry or a first stage's loader answers: send the stub first.
 
 The STM32F4 stub is linked for the SRAM base. RadioFoundry stages it in an 8 KB buffer and copies it there, so `--rfoundry-enter`
 checks it differently from the HR_C7000 monitors: it must start with the STM32F4 stub's entry code, and the base RadioFoundry
@@ -247,6 +251,19 @@ takes the same options as on a GD32F30x radio.
 
 Status (2026-10-31): built and host tested (`tests/host/at32stubTest.c`, and `f4stub_wire_check.py --at32`: the host tool
 against the real engine through a pipe). `CONFIG_STUB_ENTRY` is on for the platform. Nothing has run on a radio.
+
+## STM32U5 radios
+
+A fifth target of the same engine, for the STM32U5 radios behind a radio bootloader: the AT32F43x stub's record,
+staging and host flow on this chip's flash controller (8 KB pages, 16-byte programs), IWDG and OTG_FS core. Spec:
+[docs/spec/stub-stm32u5.md](../docs/spec/stub-stm32u5.md).
+
+| File | What |
+|---|---|
+| `stm32u5/` | entry, the flash controller (both banks, SWAP_BANK aware), the board record check, linker script and Makefile: `make -C stub/stm32u5` writes `build/stub-stm32u5/u5stub.bin` (about 6.8 KB, at most 8 KB); `make check` fails while the copy `f4stub.py` embeds differs |
+| `common/stubusb_dwc2.c` | the polled CDC-ACM device on a Synopsys DWC2 full-speed core by its base address, adopting RadioFoundry's device when it can. The STM32U5 stub uses it; the other DWC2 stubs still carry their own copies |
+
+HELLO's name is `U5STUB`. Status: built and checked by `f4stub.py --self-test`. Nothing has run on a radio.
 
 ## HR_C7000 status
 
