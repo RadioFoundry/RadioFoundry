@@ -9715,6 +9715,17 @@ static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
 	}
 }
 
+// A typed or picked ID or talkgroup. One that is a codeplug contact takes the contact's timeslot override, as a contact
+// picked by its index does (RREQ_DMR_CONTACT): the screens name a target by its ID only
+static void dmr_target_request(radio_sm_t *sm, const radio_req_t *req)
+{
+	uint32_t id = (uint32_t)req->arg & DMR_ID_MAX;
+	bool private_call = ((uint32_t)req->arg >> 24) & 1u;
+	contact_t c;
+	uint8_t ts = id != 0 && codeplug_contact_find(id, !private_call, &c) ? c.timeslot : 0;
+	dmr_set_manual(sm, id, private_call, ts == 2 ? 2 : ts == 1 ? 1 : 0, true);
+}
+
 static void dmr_call_back_request(radio_sm_t *sm)
 {
 	const dmr_call_view_t *cv = dmr_call_view();
@@ -10121,7 +10132,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 	case RREQ_DMR_TARGET:
 		if (!busy) {
-			dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
+			dmr_target_request(sm, req);
 		}
 		break;
 	case RREQ_DMR_CONTACT:

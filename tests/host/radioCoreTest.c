@@ -3879,6 +3879,28 @@ static void test_dmr_voice_features(void)
 	run(20);
 	CHECK(!d->target_manual);
 
+	// A target that is a contact with a timeslot override uses it, picked by its ID as the screens do (issue 394); the
+	// channel is on slot 1. A talkgroup with no override, and one that is no contact, keep the channel's slot
+	added_contact = (contact_t){ "Net TS2", 3200, CONTACT_GROUP, 2 };
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3200 && d->ts == 2);
+	req(RREQ_DMR_TARGET, 201);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 201 && d->ts == 1);
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(d->ts == 2);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	CHECK(!d->target_manual && d->ts == 1);
+	req(RREQ_DMR_TARGET, 4321);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 4321 && d->ts == 1);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	added_contact.id = 0;
+
 	// A private call to us: shown with its name, emergency flag passed on; then call back to the caller
 	uint8_t lc[9];
 	mk_lc(lc, false, 9996543, 9995555);
