@@ -730,6 +730,36 @@ static void tr_report(uint8_t flags, uint8_t r51)
 	t_us -= 3500;
 }
 
+// The HR_C5000 reports no voice burst of a call it hasn't joined. Its late entry report, a superframe into a call in
+// our color code, is the earliest word of one: activity for the scan, once a tick, also on a repeater whose idle
+// bursts come in between. Without the color code filter the report may be another code's call
+static int late_activity(bool filter)
+{
+	tr_setup();
+	if (filter) {
+		hrc6000_dmr_set_cc_filter(&eng, 1);
+	}
+	tr_report(0x08, 0x92);		// an idle burst
+	t_us += 30000;
+	hrc6000_dmr_isr_timeslot(&eng);
+	tr_report(0x10, 0x00);
+	t_us += 500;
+	tr_report(0x10, 0x00);
+	nev = 0;
+	drain();
+	int n = 0;
+	for (int i = 0; i < nev; i++) {
+		n += evs[i].kind == DMR_EV_ACTIVITY;
+	}
+	return n;
+}
+
+static void test_late_entry_activity(void)
+{
+	CHECK(late_activity(true) == 1);
+	CHECK(late_activity(false) == 0);
+}
+
 // A silent talker's bursts are the same bytes every time (one AMBE+2 silence frame sent throughout), so comparing the
 // port with this slot's last read took every burst after the first for a lost one, and the call ended after six. The
 // port changes at the other slot's ticks as well (hardware-md380.md 4.9): an unchanged read is lost only if the port
@@ -1878,6 +1908,7 @@ int main(void)
 	test_tick_rx_port_first();
 	test_tick_rx_port_split();
 	test_tick_rx_resume();
+	test_late_entry_activity();
 	test_tick_rx_stale_post_access();
 	test_repeater_slot();
 	test_two_slots();

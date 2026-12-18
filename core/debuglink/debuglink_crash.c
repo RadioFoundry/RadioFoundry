@@ -41,10 +41,6 @@ size_t debuglink_cmd_crash(const uint8_t *req, uint16_t len, uint8_t *out, size_
 			out[0] = DL_ST_BAD_ARG;
 			return 1;
 		}
-		if ((req[1] == DL_CRASH_TEST_HANG || req[1] == DL_CRASH_TEST_STALL) && !CONFIG_WATCHDOG) {
-			out[0] = DL_ST_UNAVAILABLE;	// nothing would end the spin or the wait but a power cycle
-			return 1;
-		}
 		if (token != DL_CRASH_TOKEN || on_air()) {
 			out[0] = DL_ST_REFUSED;	// a stray frame, or the transmitter is keyed
 			return 1;

@@ -32,14 +32,13 @@ channel on it gets that channel's TX moved to --split-tx-mhz for the test (--all
 as test_dmr_repeater_slots does. Every call goes to the channel's
 talk group (its contact), which the radio always listens to; on a channel whose contact is a private call, to --dmr-tg.
 A call to a group the channel doesn't listen to is heard but never played: no voice counted, never the last call."""
-import contextlib
 import json
 import time
 import warnings
 
 import pytest
 
-from rfoundry_hil import counter_deltas, skip, speech_file
+from rfoundry_hil import counter_deltas, duplex_channel, skip, speech_file
 from hil_config import rig
 
 SUPERFRAME_S = 0.360
@@ -89,37 +88,6 @@ def _span_s(c):
     return c["start_s"] + c.get("headers", 3) * 0.06 + c["superframes"] * SUPERFRAME_S + c.get("terminators", 3) * 0.06
 
 
-@contextlib.contextmanager
-def _duplex_channel(radio, pytestconfig, backup_dir, freq):
-    """A duplex DMR channel receiving freq selected for the duration: the radio's own, else its simplex one with the
-    TX on --split-tx-mhz (a codeplug edit, restored afterwards)."""
-    no_duplex = None
-    try:
-        radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
-    except AssertionError as e:
-        no_duplex = str(e)
-    if no_duplex is None:
-        yield
-        return
-    split = pytestconfig.getoption("--split-tx-mhz")
-    if not split or abs(split - freq) < 0.0125:
-        skip("opt_in", f"the radio has no duplex DMR channel receiving {freq} MHz ({no_duplex}); give --split-tx-mhz "
-                       "to make its simplex one duplex")
-    if not pytestconfig.getoption("--allow-codeplug-write"):
-        skip("opt_in", f"no duplex DMR channel receiving {freq} MHz: making one needs --allow-codeplug-write")
-    try:
-        radio.find_channel(round(freq * 1e6), "dmr", duplex=False)
-    except AssertionError as e:
-        skip("opt_in", f"the radio has no DMR channel receiving {freq} MHz: {e}")
-    import cps_client
-    from test_cps import codeplug_edited
-    number = int(radio.core()["channel_number"])
-    tx_hz = round(split * 1e6)
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_tx(img, number, tx_hz), "outbound"):
-        radio.wait_for(lambda x: x.get("tx_hz") == str(tx_hz), timeout=5, what="the channel's TX frequency")
-        yield
-
-
 def _setup(radio, pytestconfig, freq):
     """(cc, tg, listened) of the selected duplex channel: listened, tg is the channel's own group target"""
     cc = rig(pytestconfig, "dmr-cc")
@@ -152,7 +120,7 @@ def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, e
     freq = rig(pytestconfig, "outbound-mhz", "the repeater outbound the bench board sends on:")
     _speech(pytestconfig, calls)
     radio.go_home()
-    with _duplex_channel(radio, pytestconfig, backup_dir, freq):
+    with duplex_channel(radio, pytestconfig, backup_dir, freq):
         return _run_on(radio, bench, freq, *_setup(radio, pytestconfig, freq), calls, radio_ts, cc_offset, expect_up,
                        monitor)
 
@@ -366,7 +334,7 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
         skip("not_built", "built without DMR")
     freq = rig(pytestconfig, "outbound-mhz", "the repeater outbound the bench board sends on:")
     radio.go_home()
-    with _duplex_channel(radio, pytestconfig, backup_dir, freq):
+    with duplex_channel(radio, pytestconfig, backup_dir, freq):
         cc, tg, listened = _setup(radio, pytestconfig, freq)
         if listened_only and not listened:
             skip("state", "the channel doesn't list the outbound's group, so the test needs digital monitor on")

@@ -416,6 +416,7 @@ test("declared fields: hex with any, lists, keys, frequencies", () => {
 // --- NXDN conventional (docs/spec/nxdn-codeplug.md) ---
 
 import * as nxdn from "../static/js/codeplug/mode_nxdn.js";
+import * as ysf from "../static/js/codeplug/mode_ysf.js";
 import { systemOwnIdField, systemsTab } from "../static/js/editor/modesview.js";
 
 test("Systems table leaves control channels and authentication key cells blank for NXDN", () => {
@@ -469,6 +470,37 @@ test("vectors: NXDN conventional block, unit ID record", () => {
 		const u = nxdn.decodeUnit(bytes(b)).unitId;
 		assert.equal(u || nxdn.unitFallback(parseInt(dmr, 16)), parseInt(unit, 16), l);
 	}
+});
+
+// --- YSF (docs/spec/ysf-codeplug.md) ---
+
+test("vectors: YSF channel block, callsign record", () => {
+	assert.ok(vectors("ysfchan").length >= 8);
+	for (const l of vectors("ysfchan")) {
+		const [b, tx, rx, vw] = l.split(" ");
+		assert.deepEqual(ysf.decodeChan(bytes(b) ?? new Uint8Array(0)), { txDgid: parseInt(tx, 16), rxDgid: parseInt(rx, 16), txVw: vw === "1" }, l);
+	}
+	for (const l of vectors("ysfenc")) {
+		const [tx, rx, vw, b] = l.split(" ");
+		assert.equal(hexOf(ysf.encodeChan({ txDgid: parseInt(tx, 16), rxDgid: parseInt(rx, 16), txVw: vw === "1" })), b, l);
+	}
+	for (const l of vectors("ysfcall")) {
+		const [b, call] = l.split(" ");
+		assert.equal(ysf.decodeRadio(bytes(b) ?? new Uint8Array(0)).callsign, call === "-" ? "" : call, l);
+	}
+});
+
+test("YSF: a channel round-trips, the callsign record too, and no field holds a radio ID", () => {
+	const v = ysf.encodeChan({ txDgid: 12, rxDgid: 0, txVw: true }, Uint8Array.of(0, 0, 0, 0xAA, 0xBB));
+	assert.equal(hexOf(v), "0C0001AABB");	// bytes past the block kept
+	assert.deepEqual(ysf.decodeChan(v), { txDgid: 12, rxDgid: 0, txVw: true });
+	assert.equal(ysf.encodeRadio({ callsign: "" }), null);	// none: the radio name's
+	assert.equal(hexOf(ysf.encodeRadio({ callsign: "n0call" })), "4E3043414C4C00000000");
+	const keys = [...ysf.ysfKind.fields().map((f) => f.key), ...ysf.ysfKind.settings.fields.map((f) => f.key)];
+	assert.ok(!keys.some((k) => /rid|radio_?id/i.test(k)), keys.join());
+	const probs = [];
+	ysf.ysfKind.settings.validate({ callsign: "SQ5 FOX" }, { err: (f, code) => probs.push(code), warn: () => {} });
+	assert.deepEqual(probs, ["ysf_callsign"]);
 });
 
 // A codeplug with an NXDN channel on a group, one on a unit, and the radio-wide unit ID
@@ -624,6 +656,45 @@ test("NXDN: traffic keys round-trip, resolve per system, and preserve opaque rec
 	assert.equal(first.system, null);
 	assert.ok(has(validate(decoded), "nxdn_missing_tx_key", first));
 	assert.equal(countSecrets(encode(decoded).bytes), 0);
+});
+
+test("renumbering AES and NXDN systems keeps their traffic keys, each record naming its system's new number", () => {
+	const m = empty();
+	for (const [type, name] of [[5, "Spare"], [5, "Secure"], [4, "Scrambled"]]) m.systems.push(newSystem(m, type, name));
+	numberAll(m);
+	m.systems[1].trafficKeys = [{ id: 1, key: "11".repeat(32) }, { id: 9, key: "99".repeat(32) }];
+	m.systems[2].trafficKeys = [{ id: 2, seed: 100 }];
+	const d = decode(encode(m));
+	remove(d, "systems", [d.systems[0]]);
+	// as the editor renumbers a table: in number order, from 1
+	[...d.systems].sort((a, b) => a.number - b.number).forEach((s, i) => (s.number = i + 1));
+	const img = encode(d), again = decode(img);
+	const keys = (s) => s.trafficKeys.map(({ slot, ...k }) => k);
+	assert.deepEqual(again.systems.map((s) => [s.number, s.name]), [[1, "Secure"], [2, "Scrambled"]]);
+	assert.deepEqual(keys(again.systems[0]), [{ id: 1, key: "11".repeat(32), flags: 0 }, { id: 9, key: "99".repeat(32), flags: 0 }]);
+	assert.deepEqual(keys(again.systems[1]), [{ id: 2, seed: 100, flags: 0 }]);
+	// the firmware reads a key's system from its first octet: the system record at 0x0100 + that octet
+	const traffic = area(img).filter((e) => e.key >= MODE_KEY.traffic && e.key < MODE_KEY.traffic + 1024);
+	assert.equal(traffic.length, 3);
+	const owners = traffic.map((e) => decodeSystemRecord(getValue(area(img), MODE_KEY.system + e.value[0])).name);
+	assert.deepEqual(owners, ["Secure", "Secure", "Scrambled"]);
+	assert.equal(getValue(area(img), MODE_KEY.system + 2), null);
+	// written again unchanged: the same bytes
+	assert.deepEqual(encode(again).bytes, img.bytes);
+});
+
+test("swapping an AES and an NXDN system's numbers moves each one's traffic keys with it", () => {
+	const m = empty();
+	for (const [type, name] of [[5, "Secure"], [4, "Scrambled"]]) m.systems.push(newSystem(m, type, name));
+	numberAll(m);
+	m.systems[0].trafficKeys = [{ id: 1, key: "11".repeat(32) }];
+	m.systems[1].trafficKeys = [{ id: 2, seed: 100 }];
+	const d = decode(encode(m));
+	[d.systems[0].number, d.systems[1].number] = [2, 1];
+	const img = encode(d), again = decode(img);
+	assert.deepEqual(again.systems.map((s) => [s.number, s.name, s.trafficKeys.map((k) => k.id)]), [[1, "Scrambled", [2]], [2, "Secure", [1]]]);
+	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic)), "0125010000" + "11".repeat(32));
+	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic + 1)), "0001020000" + "6400");
 });
 
 // --- Encrypted TX on amateur frequencies (docs/user/04-programming.md) ---
