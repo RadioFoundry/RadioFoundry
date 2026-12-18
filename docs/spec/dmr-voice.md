@@ -51,7 +51,8 @@ emergency calls carry the option (`dmr-emergency.md`).
 PTT sends to, in order:
 
 0. a one-shot target: the row with the focus in the talk target picker or a list (`radio_req_dmr_focus`, handed over
-   by the UI as the focus moves). PTT talks to it once; after the call the radio follows it (plays its calls and
+   by the UI as the focus moves). The focused row takes precedence even when it names the configured target
+   and a reply would go elsewhere. PTT talks to it once; after the call the radio follows it (plays its calls and
    sends to it on PTT) for the reply window, then goes back to the channel's target. The target the one-shot stands
    in for (the chosen or the channel's talk target, never a reply target), when a talkgroup, is still heard meanwhile
    on the one-shot's timeslot (the channel's; #1814). A call played meanwhile starts its own reply window (item 1),

@@ -44,7 +44,8 @@ through shows that call's caller and talkgroup, never those of a call on the oth
 
 **PTT** sends to, in this order:
 
-1. The talkgroup or person with the focus in a list, once (one-shot). Until the reply window ends, the radio still
+1. The talkgroup or person with the focus in a list, once (one-shot). If you highlight the channel's default
+   in the picker, PTT uses it even during a reply to someone else. Until the reply window ends, the radio still
    plays calls on the channel's timeslot to the channel's talkgroup, or to the talkgroup you chose for now. A call
    that plays meanwhile starts its own reply window, as any call does, and PTT answers that call until its window ends.
 2. The reply target, while the reply window runs.

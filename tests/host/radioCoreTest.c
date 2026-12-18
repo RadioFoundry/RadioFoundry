@@ -4714,6 +4714,17 @@ static void test_ui_requests(void)
 	hear_call(true, 9, 9995555, 2, 1, true);
 	CHECK(d->reply_active && d->reply_s == 10);
 	run(11000);
+
+	// The channel default is also a picker row. Focusing it beats a private reply, even with no target change.
+	hear_call(false, 9996543, 9995555, 2, 1, true);
+	CHECK(d->reply_active && d->target_private && d->target_id == 9995555);
+	req(RREQ_DMR_FOCUS, 201);
+	first = sim.air_count;
+	tx_once();
+	CHECK(sim.air_count > first);
+	air_lc(first, &l);
+	CHECK(l.flco == DMR_FLCO_GROUP_VOICE && l.dst == 201);
+	req(RREQ_DMR_FOCUS, 0);
 }
 
 // ---- The UI's service glue (core/ui/ui_svc_radio.c, ui_svc_storage.c, ui_svc_data.c) on the radio core: the

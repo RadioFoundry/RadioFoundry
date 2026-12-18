@@ -2812,6 +2812,8 @@ static void one_shot_start(radio_sm_t *sm)
 		}
 		return;
 	}
+	// Reasserting the configured target leaves the call layer's reply window intact. Focus wins here too.
+	dmr_call_reply_cancel();
 	sm->one_shot = true;
 	sm->one_shot_id = sm->focus_id;
 	sm->one_shot_private = sm->focus_private;
