@@ -46,7 +46,10 @@ the new caller.
 
 **PTT** sends to, in this order:
 
-1. The talkgroup or person with the focus in a list, once (one-shot).
+1. The talkgroup or person with the focus in a list, once (one-shot). If you highlight the channel's default
+   in the picker, PTT uses it even during a reply to someone else. Until the reply window ends, the radio still
+   plays calls on the channel's timeslot to the channel's talkgroup, or to the talkgroup you chose for now. A call
+   that plays meanwhile starts its own reply window, as any call does, and PTT answers that call until its window ends.
 2. The reply target, while the reply window runs.
 3. A talk target chosen for now.
 4. The channel's talk target from the codeplug. A channel without one talks to the first talkgroup of its RX group
@@ -69,7 +72,8 @@ A talk target has three lifetimes.
 | Permanent | Focus it and hold **OK**. The radio shows "... is the default now" | Written to the channel |
 
 A permanent talk target must be a contact in the codeplug. A typed number is used for now only. The radio shows
-"Not a stored contact: for now only".
+"Not a stored contact: for now only". If you choose another target for now while the radio saves the default,
+the new choice stays in effect when the save finishes.
 
 The talk target cannot be changed while transmitting. Release **PTT** before choosing the target for the next over.
 
@@ -124,8 +128,8 @@ the target and a countdown.
 
 The window lasts as long as **Settings > Talk & listen > Reply window** says (0 to 30 s). 0 turns it off. When that
 setting is left at its start value, the codeplug's hang time applies. Without a hang time in the codeplug, the window
-lasts 10 s. **Back** on Home ends the
-window ("Reply ended").
+lasts 10 s. **Back** on Home ends the window ("Reply ended"). Changing channels also ends it, even if the caller
+is still talking when you switch.
 
 ## Calling back later
 
@@ -159,7 +163,8 @@ and starts empty after a restart.
 <img src="../ux/screens/160x120i5/recent.png" width="200" alt="Recent">
 
 **PTT** talks to the focused entry (the talkgroup a station was heard on). **OK** uses it for now. Holding **OK** makes
-it permanent. **#** opens its actions.
+it permanent. **#** opens its actions. If a call moves entries while Recent is open, **PTT** uses the entry
+now highlighted.
 
 ## Contacts
 
