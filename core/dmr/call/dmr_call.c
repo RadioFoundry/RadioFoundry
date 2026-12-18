@@ -12,7 +12,7 @@
 #if CONFIG_SFR
 #include "dmr/sfr.h"
 #endif
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 #include "dmr/ambe/ambeFec.h"
 #define SFR_DUALPATH_DEPTH	3	// bursts held: the repeat of the first comes 90 ms later, after the talker's next
 #endif
@@ -94,8 +94,12 @@ static struct {
 	uint32_t last_voice_slot;	// ... its slot counter from the modem, 0 = none
 	uint32_t phase_slot;	// slot counter of the call's last voice burst whose slot is confirmed, 0 = none
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
-	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC
+	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC (or a slot not known yet)
 	bool activity_seen;
+	uint32_t slot_activity_ms;	// the same, through a repeater only with the slot known: for the scan
+	bool slot_activity_seen;
+	uint32_t cc_heard_ms;		// last burst with our CC, any slot or kind
+	bool cc_heard;
 	uint32_t last_data_ms;	// last data or CSBK burst on our slot with our CC (an ACK, SMS, ARS, IP)
 	bool data_seen;
 	uint32_t last_any_ms;	// last burst of any kind / CC (polite to all)
@@ -107,7 +111,7 @@ static struct {
 #if CONFIG_SFR
 	sfrDedup_t sfr_dd;	// SFR user, both copies heard: the voice burst last taken, of either copy
 #endif
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	uint8_t vq_n;		// bursts in vq
 #endif
 	uint32_t last_call_end_ms;
@@ -218,7 +222,7 @@ static struct {
 	void *rx_tap_ctx;
 	rx_seen_t lc_seen;	// listen.accept_bad_crc: LCs that failed their check lately
 } s;
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 // SFR user, dual-path RX: voice bursts taken but not played yet, oldest first (play order; s.vq_n of them). A burst waits
 // while one of its frames failed the FEC and the other copy may still fix it. CPU only, so in the board's CPU RAM
 static struct {
@@ -418,7 +422,7 @@ static bool sfr_both(void)
 	return sfr_user() && s.cfg.sfr_rx != DMR_SFR_RX_REPEATER;
 }
 
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 static bool sfr_dualpath_rx(void)
 {
 	return sfr_user() && s.cfg.sfr_rx == DMR_SFR_RX_DUALPATH;
@@ -575,6 +579,8 @@ static bool group_listened(uint32_t tg, uint32_t now)
 	if (f->hear_all || tg == DMR_ID_ALL_CALL)
 		return true;
 	if (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id)
+		return true;
+	if (f->base_group != 0 && tg == f->base_group)
 		return true;
 	if (reply_running(now) && !s.reply.private_call && tg == s.reply.id)
 		return true;
@@ -892,7 +898,7 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			s.sink->frame(&v[f * DMR_AMBE_FRAME_BYTES], s.sink->ctx);
 }
 
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 // Bit f set: frame f of a voice burst failed the FEC (its C0 word, the one the vocoder can't do without)
 static uint8_t frames_bad(const uint8_t v[DMR_VOICE_BYTES])
 {
@@ -985,7 +991,7 @@ static void dual_flush(void)
 // A voice burst of a call being played: straight to the sink, or through the dual-path RX queue
 static void rx_voice(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	if (sfr_dualpath_rx()) {
 		dual_take(b, now, slot);
 		return;
@@ -1105,16 +1111,15 @@ static uint32_t pi_mi(const uint8_t *p)
 	return ((uint32_t)p[3] << 24) | ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 8) | p[6];
 }
 
+// By its own CRC where the burst has it: a modem just retuned can report an idle burst as a PI header with no CRC error
+static bool pi_header_ok(const dmr_burst_t *b)
+{
+	return b->len >= 12 ? dmr_crc16_ok(b->payload, DMR_CRC_MASK_PI) : b->crc_ok && b->len >= 10;
+}
+
 static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 {
-	bool ok = b->crc_ok;
-
-	if (b->len >= 12) {
-		uint16_t crc = (uint16_t)(dmr_crc_ccitt(b->payload, 10) ^ DMR_CRC_MASK_PI);
-
-		ok = b->payload[10] == (uint8_t)(crc >> 8) && b->payload[11] == (uint8_t)crc;
-	}
-	if (!ok || b->len < 10)
+	if (!pi_header_ok(b))
 		return;
 	stats.rx_pi_headers++;
 	if (s.rx == RXC_NONE) {
@@ -1173,6 +1178,19 @@ static bool cc_other(const dmr_burst_t *b)
 	       !(sfr_user() && s.cfg.cc2 >= 0 && b->cc == s.cfg.cc2);
 }
 
+// A burst (not idle) of our color code on our slot or one not known yet. Listen-before-talk and the scan count both.
+// A dual watch look counts the slot not known only on a direct channel: through a repeater the CACH names the slot a
+// few bursts on, and until then the burst may be the other slot's call
+static void activity(uint32_t now, bool slot_known)
+{
+	s.last_activity_ms = now;
+	s.activity_seen = true;
+	if (slot_known || !s.cfg.rmo || s.cfg.listen.both_ts || sfr_user()) {
+		s.slot_activity_ms = now;
+		s.slot_activity_seen = true;
+	}
+}
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	if (transmitting()) {
@@ -1195,6 +1213,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('x');
 		return;
 	}
+	s.cc_heard_ms = now;
+	s.cc_heard = true;
 	if (b->sync == DMR_SYNC_BS) {
 		s.rpt_last_ms = now;
 		s.rpt_seen = true;
@@ -1231,9 +1251,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('s');
 		return;
 	}
-	if (b->kind != DMR_BURST_IDLE) {
-		s.last_activity_ms = now;
-		s.activity_seen = true;
+	if (b->kind != DMR_BURST_IDLE && (b->kind != DMR_BURST_PI_HEADER || pi_header_ok(b))) {
+		activity(now, b->ts != 0 || have_call_phase);
 	}
 	if (b->rssi_dbm != 0 && b->rssi_dbm != s.view.rssi_dbm) {
 		int d = b->rssi_dbm - s.view.rssi_dbm;
@@ -1291,7 +1310,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			if (s.rx != RXC_NONE)
 				s.last_rx_ms = now;
 			stats.rx_sfr_dup++;
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 			if (s.rx == RXC_PLAY && sfr_dualpath_rx())
 				dual_other(b, now);
 #endif
@@ -1508,11 +1527,7 @@ static void tx_pi_header(uint8_t pi[12])
 	pi[7] = (uint8_t)(dst >> 16);
 	pi[8] = (uint8_t)(dst >> 8);
 	pi[9] = (uint8_t)dst;
-
-	uint16_t crc = (uint16_t)(dmr_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI);
-
-	pi[10] = (uint8_t)(crc >> 8);
-	pi[11] = (uint8_t)crc;
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
 }
 #endif
 
@@ -2213,6 +2228,14 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 	case DMR_EV_RC:
 		rc_heard(it->arg, now);
 		break;
+	case DMR_EV_ACTIVITY:
+		// A burst the driver keeps (a call not joined yet) counts as one delivered of our color code
+		s.cc_heard_ms = now;
+		s.cc_heard = true;
+		if (!transmitting() && (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user())) {
+			activity(now, it->ts != 0);
+		}
+		break;
 	case DMR_EV_TX_REJECTED:
 		if (tx_rewake(now))
 			break;
@@ -2336,7 +2359,9 @@ static void modem_apply(void)
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
 {
-	bool rf_change = !s.configured || cfg->cc != s.cfg.cc || cfg->ts != s.cfg.ts || cfg->rmo != s.cfg.rmo ||
+	// End reception before dropping its reply, even when the next memory has the same modem settings.
+	bool moved = cfg->memory && s.cfg.memory && cfg->memory != s.cfg.memory;
+	bool rf_change = !s.configured || moved || cfg->cc != s.cfg.cc || cfg->ts != s.cfg.ts || cfg->rmo != s.cfg.rmo ||
 			 cfg->access != s.cfg.access || cfg->crypt_ctx != s.cfg.crypt_ctx ||
 			 cfg->tx_crypt_alg != s.cfg.tx_crypt_alg || cfg->tx_crypt_key_id != s.cfg.tx_crypt_key_id ||
 			 cfg->own_id != s.cfg.own_id || cfg->sfr_user != s.cfg.sfr_user || cfg->tx_sync != s.cfg.tx_sync ||
@@ -2568,7 +2593,7 @@ void dmr_call_poll(uint32_t now_ms)
 		tr_flush();
 #endif
 
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	if (s.vq_n)
 		dual_drain(now_ms);
 #endif
@@ -2610,10 +2635,16 @@ bool dmr_call_channel_clear(uint32_t now_ms)
 	       elapsed(now_ms, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RMO_HANG_MS);
 }
 
-bool dmr_call_last_activity(uint32_t *ms)
+bool dmr_call_last_activity(uint32_t *ms, bool slot_known)
 {
-	*ms = s.last_activity_ms;
-	return s.activity_seen;
+	*ms = slot_known ? s.slot_activity_ms : s.last_activity_ms;
+	return slot_known ? s.slot_activity_seen : s.activity_seen;
+}
+
+bool dmr_call_last_heard(uint32_t *ms)
+{
+	*ms = s.cc_heard_ms;
+	return s.cc_heard;
 }
 
 void dmr_call_tx_alias(char out[DMR_TA_TEXT_MAX + 1])

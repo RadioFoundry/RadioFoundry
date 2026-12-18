@@ -145,6 +145,7 @@ typedef struct {
 	uint32_t rx_dup;	// second report for one burst (the EMB report, extra reports), dropped
 	uint32_t rx_dup_slot;	// ... of those: a second report in the same tick
 	uint32_t rx_dup_extra;	// ... the same voice number again in the next slot (beyond the 45 ms window)
+	uint32_t rx_echo;	// ... the last slot's report again at the next tick, its type cleared
 	uint32_t rx_dup_repeat;	// ... the same burst again (same kind and number / payload within 45 ms)
 	uint32_t rx_no_call;	// class 0 reports with no superframe in progress on their slot (empty slot, after a call)
 	uint32_t rx_stale;	// class 0 reports repeating the number of the burst just taken on that slot
@@ -289,6 +290,11 @@ typedef struct {
 	bool rx_any;		// a burst taken since the last restart
 	uint32_t t_voice;	// now_us of the last voice burst taken
 	bool voice_valid;
+	uint32_t seen_tick;	// tick of the last DMR_EV_ACTIVITY (one per tick)
+	uint8_t seq_index[2];	// per slot phase: the last voice number reported, and its tick (voice_seen)
+	uint32_t seq_tick[2];
+	uint8_t raw_r51, raw_r52;	// the last report read, taken or not, and its tick (the echo at the next tick)
+	uint32_t raw_tick;
 	uint32_t report_tick;	// tick of the last report taken (one per slot)
 	bool report_valid;
 	uint8_t out_of_step_run;
