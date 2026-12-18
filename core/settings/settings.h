@@ -262,6 +262,11 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// Scan pulse and Heartbeat (Settings > Display; radio_settings_t.led_scan_pulse, led_heartbeat): the green LED's
+	// interval in seconds, 0 = off. Appended: an older record reads 0
+	uint8_t led_scan_pulse;
+	uint8_t led_heartbeat;
+	uint8_t reserved12[2];		// 0 (the record is a multiple of 4)
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size

@@ -499,6 +499,11 @@ typedef enum {
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
 	UI_SET_HANDSET_SPK,
+	// Scan pulse and Heartbeat (Settings > Display; radio_settings_t.led_scan_pulse, led_heartbeat): the green LED
+	// flashes once every n seconds while a scan or dual watch runs, or twice every n seconds while the radio is idle.
+	// 0 = off
+	UI_SET_LED_SCAN_PULSE,
+	UI_SET_LED_HEARTBEAT,
 	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
 	// service's, as UI_SET_POS_DMR_CALLS)
 	UI_SET_POS_YSF_CALLS,
