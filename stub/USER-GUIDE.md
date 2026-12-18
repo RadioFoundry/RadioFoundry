@@ -150,6 +150,9 @@ The radio restarts into its normal firmware. When an install stopped part way, t
 sends no restart and says to run the install again. If the tool cannot reach the loader, remove all power (battery or
 supply, and the USB cable) for 15 seconds, then switch the radio on.
 
+`--attach` and `--rfoundry-enter` both work on a radio that is on: the tool checks whether the loader, RadioFoundry or a
+radio with no firmware answers, and takes the right route.
+
 ## What the LED means
 
 | LED | Meaning |
@@ -157,6 +160,7 @@ supply, and the USB cable) for 15 seconds, then switch the radio on.
 | Slow yellow blink (half a second on, half a second off) | The radio is in loader mode and waiting. Nothing is being copied. |
 | Fast yellow blink (an eighth of a second on and off) | Data is being read. Do not touch the radio or the cable. |
 | Three green flashes | Finished. The slow yellow blink comes back after. |
+| Dot dot dash (Morse U), screen dark | No firmware is installed (an install was cut short). The radio waits for a computer: run the install command with `--rfoundry-enter --write-app`. With no computer for a minute it turns off or goes dark, and wakes again when the cable goes in. |
 | Nothing, screen dark, tool says "waiting" | The radio is not in loader mode yet: switch it off, make sure the tool is waiting, then switch it on. |
 
 Yellow is the red and the green LED both full on, so it looks the same on every model. The tool drives each radio's own LED pins (its `pins.h`); `--led-red` and
