@@ -588,4 +588,24 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 	return true;
 }
 
+
+bool p25_tsdu_sys_no_tx(const p25_rx_unit_t *u)
+{
+	uint8_t blk[P25_TSBK_BYTES];
+	p25_tsbk_t m;
+
+	if (u->duid != P25_DUID_TSDU)
+		return false;
+	uint8_t n = u->nsyms <= p25_blocks_syms(1) ? 1 : u->nsyms <= p25_blocks_syms(2) ? 2 : 3;
+	for (uint8_t k = 0; k < n; k++) {
+		if (p25_block_get(u->air, k, blk) < 0 || !p25_tsbk_parse(blk, &m))
+			continue;
+		if (m.kind == P25_TSBK_NET && (p25_wacn_no_tx(m.u.net.wacn) || p25_sysid_no_tx(m.u.net.sysid)))
+			return true;
+		if (m.kind == P25_TSBK_RFSS && p25_sysid_no_tx(m.u.site.sysid))
+			return true;
+	}
+	return false;
+}
+
 #endif
