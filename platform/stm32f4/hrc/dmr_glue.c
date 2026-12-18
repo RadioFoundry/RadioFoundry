@@ -1435,6 +1435,7 @@ bool stm32_hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 	case 13:	// dropped duplicates: same tick, off timing, repeat
 		put_kv(&o, "dup s", m->rx_dup_slot);
 		put_kv(&o, " x", m->rx_dup_extra);
+		put_kv(&o, " e", m->rx_echo);
 		put_kv(&o, " r", m->rx_dup_repeat);
 		put_kv(&o, " ov", m->ev_overflow);
 		put_kv(&o, " st", m->stalls);

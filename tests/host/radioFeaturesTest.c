@@ -2678,6 +2678,7 @@ static void test_dual_watch(void)
 // other channel in between. A signal there is shown (view.dual_busy), never played or held, until the wait ends
 static void set_dual_delay_3s(radio_settings_t *s) { s->dual_delay_ms = 3000; }
 static void set_dual_delay_0(radio_settings_t *s) { s->dual_delay_ms = 0; }
+static void set_dual_delay_600(radio_settings_t *s) { s->dual_delay_ms = 600; }
 
 // The wait after a call on far ends: how often the receiver looked at home, and whether it played or held there
 static void dual_wait_watch(radio_dual_ref_t home, uint32_t ms, int *looks, bool *played, bool *held)
@@ -2727,7 +2728,8 @@ static void test_dual_wait_dmr(void)
 	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
 	settings(set_dual_delay_3s);
 
-	// Home (FM, selected) transmits with a repeater's carrier and its idle bursts on the DMR channel: no look says Busy
+	// Home (FM, selected) transmits with a repeater's carrier and its idle bursts on the DMR channel: no look says Busy.
+	// Each look waits for the decision (RADIO_DUAL_DECIDE_MS), so fewer fit in the wait
 	dual(home, dmr, 0);
 	CHECK(wait_on(home, 2500));
 	req(RREQ_PTT, 1);
@@ -2746,7 +2748,7 @@ static void test_dual_wait_dmr(void)
 		was = here;
 		busy |= sm.view.dual_busy != 0;
 	}
-	CHECK(looks >= 5 && !busy && sm.view.scan_phase == SCAN_PH_RESUME);
+	CHECK(looks >= 3 && !busy && sm.view.scan_phase == SCAN_PH_RESUME);
 
 	// Voice bursts heard in one look: Busy, and it stays over a look that hears only the carrier (no flicker), also on a
 	// receiver whose noise reading stays at its idle level on a DMR signal (120, gotchas 17.3)
@@ -2772,6 +2774,96 @@ static void test_dual_wait_dmr(void)
 		CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
 	}
 	dual_stop();
+
+	// A call the modem hears but hasn't joined yet (DMR_EV_ACTIVITY, a burst from the middle of a superframe): Busy at
+	// the first look that hears it
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	looks = 0;
+	was = false;
+	for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+		bool here = on_ref(dmr);
+		looks += here && !was;
+		was = here;
+		if (here) {
+			sim_event(DMR_EV_ACTIVITY, 0);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 2 && looks == 1);
+	hw.sig[1].hz = 0;
+	run(1500);
+	dual_stop();
+
+	// A modem that finds a call in progress only at its next voice sync, up to a superframe and a slot in: a look that
+	// hears the channel's bursts stays until it decides. With no call, the look ends RADIO_DUAL_DECIDE_MS after its
+	// settle
+	for (int call = 1; call >= 0; call--) {
+		dual(home, dmr, 0);
+		CHECK(wait_on(home, 2500));
+		req(RREQ_PTT, 1);
+		run(500);
+		signal_on(1, 438500000, 10, no_tone);
+		req(RREQ_PTT, 0);
+		int in_look = 0, longest = 0;
+		looks = 0;
+		was = false;
+		busy = false;
+		for (int t = 0; t < 1000 && !busy; t += 25) {
+			bool here = on_ref(dmr);
+			looks += here && !was;
+			was = here;
+			in_look = here ? in_look + 25 : 0;
+			longest = in_look > longest ? in_look : longest;
+			if (here && t % 75 == 0) {
+				burst_idle(1);	// the repeater's idle bursts: the look waits for the decision
+			}
+			if (here && call && in_look >= 300) {
+				sim_event(DMR_EV_ACTIVITY, 0);
+			}
+			run(25);
+			busy |= sm.view.dual_busy != 0;
+		}
+		if (call) {
+			CHECK(busy && looks == 1);
+		} else {
+			CHECK(!busy && looks >= 1 && longest > RADIO_DUAL_DWELL_MS &&
+			      longest <= SCAN_SETTLE_MS + RADIO_DUAL_DECIDE_MS + 25);
+		}
+		hw.sig[1].hz = 0;
+		run(1500);
+		dual_stop();
+	}
+
+	// A short wait: the look waiting for the decision still ends in time for a dwell back on the selected channel
+	settings(set_dual_delay_600);
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	{
+		int in_look = 0, longest = 0;
+		for (int t = 0; t < 600; t += 25) {
+			bool here = on_ref(dmr);
+			in_look = here ? in_look + 25 : 0;
+			longest = in_look > longest ? in_look : longest;
+			if (here && t % 75 == 0) {
+				burst_idle(1);
+			}
+			run(25);
+		}
+		CHECK(longest > RADIO_DUAL_DWELL_MS && longest <= 600 - 2 * RADIO_DUAL_DWELL_MS + 50);
+	}
+	hw.sig[1].hz = 0;
+	run(1500);
+	dual_stop();
+	settings(set_dual_delay_3s);
 
 	// Another color code's call is not a call there
 	dual(home, dmr, 0);
