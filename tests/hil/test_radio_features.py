@@ -70,6 +70,10 @@ Pass criteria:
   superframe call there: the scan holds (scan_phase hold) with rx_hz the test frequency.
 - test_dual_watch_stops_on_call (rf): dual watch between another channel of the zone and the DMR test channel,
   started on the other one: while the bench calls, the scan holds on the test channel's position.
+- test_dual_watch_busy_needs_a_call (rf, radio_tx, a radio with one receiver): dual watch of the two VFOs, A on the DMR
+  test frequency and B, selected, on --fm-mhz at the lowest power, while the bench sends a repeater's idle outbound on
+  A. After each of three 1 s overs on B, dual.busy stays 0 through the 1 s wait (radio-features.md 2.1), and over 4 s of
+  watching core.rssi_dbm never jumps 15 dB or more between reads (an empty channel's own reading moves by 5-6 dB).
 - test_vox_quiet (radio_tx): VOX all, level 5 (the default), tail 500 ms, TOT 5 s as a guard, on the FM VFO at the
   lowest power, nobody talking at the bench: vox_on=1 and the radio does not key (vox_keyed 0, state never tx) in 5 s.
   Then a TOT warning beep (1000 Hz) plays in the speaker: whether it keys VOX through the air is printed (not
@@ -97,7 +101,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import skip
+from rfoundry_hil import need_radio_tx, skip
 from rfoundry_debug import DebugLinkError, as_int
 from hil_config import rig
 
@@ -1459,6 +1463,92 @@ def test_dual_watch_second_receiver_bench(radio, sdr_bench, pytestconfig):
                     watch_back("b")
                 L.scan("select", 0)
                 wait_features(radio, lambda v: v.get("dual.sel") == "a", 1.0, "A selected")
+            scan_off(radio)
+
+
+@pytest.mark.feature("dual_watch")
+@pytest.mark.rf
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("DMR", "VFO", "FM")
+def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig):
+    """A repeater between calls on the other channel isn't a call: no Busy after an over, and a steady level."""
+    need_scan(radio)
+    if features(radio).get("dual.receivers") == "2":
+        skip("no_hw", "two receivers: no look at the other channel in the wait")
+    need_radio_tx(radio)
+    dmr, fm = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "fm-mhz")
+    if round(dmr * 1e6) == round(fm * 1e6):
+        skip("opt_in", "needs --fm-mhz on another frequency than --dmr-freq: B would hear the repeater itself")
+    L = radio.link
+    radio.go_home()
+
+    def select(i):
+        # a retune or a new mode takes the watch down for about 1 s, and a select is refused meanwhile
+        wait_features(radio, lambda v: v.get("scan") == "dual", 4.0, "the watch running")
+        time.sleep(0.3)
+        wait_features(radio, lambda v: v.get("scan") == "dual", 4.0, "the watch running")
+        L.scan("select", i)
+        wait_features(radio, lambda v: v.get("scan") == "dual" and v.get("dual.sel") == "ab"[i], 3.0, f"{'AB'[i]} selected")
+
+    def on_vfo(i):
+        # both VFOs alternate in the view: one read that shows VFO i
+        return radio.wait_for(lambda v: v.get("vfo_index") == str(i), 3.0, sections=("core", "channel"),
+                              what=f"VFO {'AB'[i]} in the view")
+
+    def put(i, hz, mode, power, cc=None, ts=None):
+        select(i)
+        L.vfo_set(hz)
+        radio.wait_for(lambda v: v.get("vfo_index") == str(i) and v.get("rx_hz") == str(hz), 4.0, what="VFO tuned")
+        L.dmr_fields(mode=mode, cc=cc, ts=ts)
+        radio.wait_for(lambda v: v.get("vfo_index") == str(i) and v.get("mode") == mode, 4.0, what=f"VFO in {mode}")
+        for _ in range(4):      # a step taken while the view showed the other VFO can be wrong: check and repeat
+            if on_vfo(i).get("power") == str(power):
+                break
+            with contextlib.suppress(DebugLinkError):
+                L.power_level(power)
+        assert on_vfo(i).get("power") == str(power), f"VFO {'AB'[i]}: the power level isn't {power}"
+        select(i)
+
+    old = None
+    # the radio's own wait may be off, and without one there are no looks
+    with settings(radio, dual_delay_ms=1000), radio.vfo_session():
+        L.scan("dual_vfo")
+        try:
+            wait_features(radio, lambda v: v.get("scan") == "dual" and v.get("dual.b") == "vfo2", 1.0, "VFO dual watch")
+            wait_ui_dual(radio)     # else a retune ends the watch for good
+            old = [on_vfo(0), on_vfo(1)]
+            put(0, round(dmr * 1e6), "dmr", 0, cc=rig(pytestconfig, "dmr-cc"), ts=1)
+            put(1, round(fm * 1e6), "fm", 0)
+            with sdr_bench.lease():
+                out = sdr_bench.outbound_start(dmr, rig(pytestconfig, "dmr-cc"), 14)
+                time.sleep(1.0)
+                levels, end = [], time.monotonic() + 4.0
+                while time.monotonic() < end:
+                    levels.append(int(radio.core()["rssi_dbm"]))
+                busy, overs = [], []
+                for _ in range(3):
+                    radio.ptt_for(1.0)
+                    end = time.monotonic() + 1.5
+                    while time.monotonic() < end:
+                        v = {**radio.core(), **features(radio)}
+                        busy.append((v.get("scan_phase"), v.get("dual.busy")))
+                    overs.append(as_int(v.get("tx_elapsed_ms"), 0))
+                sdr_bench.repeater_result(out)
+            jumps = [(a, b) for a, b in zip(levels, levels[1:]) if abs(a - b) >= 15]
+            print(f"level {min(levels)}..{max(levels)} dBm in {len(levels)} reads, jumps {jumps}; "
+                  f"(phase, dual.busy) {sorted(set(busy))} in {len(busy)} reads; overs {overs} ms")
+            assert min(overs) > 500, f"the radio didn't key: {overs}"
+            assert "resume" in {p for p, _ in busy}, f"the watch never waited after an over: {busy}"
+            assert {b for _, b in busy} == {"0"}, f"an idle repeater showed Busy: {busy}"
+            assert not jumps, f"the level follows the hops: {jumps}"
+        finally:
+            for i, o in enumerate(old or ()):
+                put(i, int(o["rx_hz"]), o["mode"], int(o["power"]), cc=int(o["ch.color_code"]),
+                    ts=int(o["ch.timeslot"]) or None)
+            if old:
+                select(0)
             scan_off(radio)
 
 

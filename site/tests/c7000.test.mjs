@@ -1338,6 +1338,30 @@ test("a program memory dump of this radio with no codec restores, but never give
 	assert.throws(() => vendorBundle(radioInfo, { path: "d.bin", data: blank, match: { kind: "key", board: id } }, C), (e) => e.code === "unmapped");
 });
 
+test("an unrecognized file as long as the radio's program memory is offered for mapping on every radio, never as a restore", async () => {
+	const fb = json("flash-boards.json");
+	for (const id of Object.keys(C.boards)) for (const sig of [false, true]) {
+		const dump = new Uint8Array(c7.totalSize(C, id)).fill(0xA5);	// no bootloader ID this page knows
+		if (sig) {	// a codec no profile describes
+			new DataView(dump.buffer).setUint32(C.app_start + 0x2000, C.codec_sig[0], true);
+			new DataView(dump.buffer).setUint32(C.app_start + 0x2004, C.codec_sig[1], true);
+		}
+		const opened = await openVendorFile("program-memory.bin", dump, fb, id);
+		assert.equal(opened.best, null, "names no radio, so it never restores");
+		assert.equal(explain.pickProblem(opened, id).problem, sig ? "unmapped" : "not-vendor");
+		const offer = analysisCandidate(opened, fb, id);
+		assert.equal(offer?.reason, "progmem-dump", id);
+		assert.ok(offer.unsure, "the text says the page can't tell what it is");
+		assert.equal(offer.file.data, dump, "sent whole");
+		// cut short, another radio's, or RadioFoundry itself: nothing to map
+		const not = async (edit) => { const d = dump.slice(); return analysisCandidate(await openVendorFile("d.bin", edit(d) || d, fb, id), fb, id); };
+		const named = Object.entries(C.boards).find(([b, x]) => b !== id && x.bootloader_id)[1].bootloader_id;
+		assert.equal(await not((d) => d.subarray(0, d.length - 4096)), null);
+		assert.equal(await not((d) => void d.set(new TextEncoder().encode(named), 0x100)), null);
+		assert.equal(await not((d) => void d.set(new TextEncoder().encode("RadioFoundry"), C.app_start + 0x400)), null);
+	}
+});
+
 test("a pick nothing in which serves is logged with its problem and why, not as an empty record", async () => {
 	const id = Object.keys(C.boards)[0];
 	const fb = json("flash-boards.json");
