@@ -107,6 +107,9 @@ static void startup_task(void *arg)
 	board.display->set_backlight(100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
+	if (board.flash != NULL && board.flash->late_init && board.flash->init != NULL) {
+		board.flash->init();	// a slow mount (NAND): now, with the splash up, not in board_init
+	}
 	storage_init();			// finishes a codeplug sector rewrite a power cut interrupted
 	bool written = false;		// a commit below wrote a new codeplug
 #if CONFIG_CPS_FAST
