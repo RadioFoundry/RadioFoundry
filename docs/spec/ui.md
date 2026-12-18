@@ -803,4 +803,5 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
 - One-shot PTT: the row with the focus in the picker or a list is handed to the radio core (`radio_req_dmr_focus`);
   PTT then talks to it once, and the radio follows it for a reply window (the reply time setting, else the
   codeplug's hang time) before going back to the channel's talk target. A channel change, the call ending outside
-  the window, Reply cancel or a new manual target end it.
+  the window, Reply cancel or a new manual target end it. When Recent changes while open, it hands the radio the
+  target now at the focused row, even if the row number stayed the same.
