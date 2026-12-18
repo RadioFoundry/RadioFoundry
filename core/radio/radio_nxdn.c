@@ -400,6 +400,9 @@ static void settings_view(radio_nxdn_view_t *n)
 
 	if (eng != NULL)
 		cfg_settings(&eng->cfg, &s);
+#if CONFIG_NXDN_AES
+	n->aes_tx = eng != NULL && eng->cfg.tx_cipher == NXDN_CIPHER_AES;
+#endif
 	n->rx_ran = s.rx_ran;
 	n->tx_ran = s.tx_ran;
 	n->talk = s.tx_dst;

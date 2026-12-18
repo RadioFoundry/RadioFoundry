@@ -48,7 +48,12 @@ typedef struct {
 	uint8_t ran;		// the RAN of the call heard
 	uint8_t rx_ran;		// the settings' (0: any)
 	uint8_t tx_ran;
+#if CONFIG_NXDN_AES
+	bool emergency : 1;	// the call heard has the emergency bit
+	bool aes_tx : 1;		// the channel selects AES-256 for transmit
+#else
 	bool emergency;		// the call heard has the emergency bit
+#endif
 	uint16_t fit;		// what the board's provider gives this rate (AIR_FIT_*), 0: nothing
 	uint16_t src;		// the caller's unit ID, 0 not known yet
 	uint16_t dst;		// the group or unit called

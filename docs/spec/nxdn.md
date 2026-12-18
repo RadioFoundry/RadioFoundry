@@ -188,33 +188,32 @@ incorrect key cannot be detected. Scrambled voice was checked on air against ano
 
 ### 5.1 AES-256
 
-`CONFIG_NXDN_AES` enables conventional EHR voice encryption at both rates. AES uses a 32-byte traffic
-key, looked up on demand by NXDN system, cipher type 3 and six-bit Key ID. The channel selects its
-transmit key. The radio refuses transmission without that key and a saved IV reservation. The frame builder
-also requires an expanded key and a nonzero IV seed before producing any AES call symbols.
+`CONFIG_NXDN_AES` enables conventional EHR voice at 4800 and 9600 bit/s (`core/nxdn/nxdn_aes.c`, TS 1-D).
 
-The first frame carries VCALL and VCALL_IV. SACCH alternates VCALL and the next VCALL_IV
-over each eight-frame encryption session. The TS 1-D IV generator extends its seed to
-128 bits. The first AES encryption feeds back into OFB. The following output starts the
-voice keystream. Each nominal EHR slot advances 49 bits, including slots FACCH1 replaces
-at 9600 bit/s. Receive corrects the voice FEC before applying the keystream, and transmit
-applies it before encoding FEC. Receive holds audio during lost synchronization and resumes
-from a complete IV at its session boundary. The transmitter encrypts silence fed into the voice queue
-when the vocoder falls behind. OFB does not authenticate voice or prevent replay. The shared AES
-implementation uses table lookups and does not provide timing side-channel protection.
+| Item | How |
+|---|---|
+| Key | 32 bytes, looked up by NXDN system, cipher 3 and six-bit Key ID. The channel selects its transmit key ([nxdn-codeplug.md](nxdn-codeplug.md)). |
+| Signaling | The header carries VCALL and VCALL_IV. SACCH sends VCALL and the next VCALL_IV in each eight-frame encryption session. |
+| Keystream | The TS 1-D generator extends the 64-bit seed to a 128-bit IV. AES-256 OFB feeds back its first block and starts voice at the second. Each EHR slot consumes 49 bits, including slots replaced by FACCH1. |
+| RX | Voice FEC precedes decryption. Audio is held until a matching key and a synchronized IV are available. Late entry or lost sync recovers at a session boundary with a complete IV. |
+| TX | Encryption precedes voice FEC. TX requires a matching key and a saved IV reservation. An underrun sends encrypted silence. |
 
-The radio saves the end of each reservation before using any of its seeds. One transmission
-can use up to 1024 voice sessions from its reserved range. A restart skips the rest of the
-last saved reservation. A new installation derives its initial position from the traffic key,
-device identity and boot timer. The on-radio settings reset preserves the saved end. If the
-settings change while the radio is running, it restores its in-memory reservation and blocks
-AES transmit until that reservation is saved again. When restoring an older raw settings image,
-replace the traffic keys because the image can rewind the reservation before the next boot.
+#### 5.1.1 The IV sequence
 
-The host suite uses the published IV and EHR voice vectors and exercises encrypted receive
-and transmit. The reusable NXDN OFB byte transform passes the published UDCH vector in host
-tests. The voice build allocates no data-call state and does not link that transform.
-Commercial-radio interoperability is pending.
+OFB repeats its keystream if a seed is reused with the same key.
+
+| Rule | How (`radio_nxdn.c`) |
+|---|---|
+| First position | Encrypt a block containing the device UID, an NXDN tag and uptime under the traffic key. Take the first 64 bits as the seed. |
+| Reservation | The settings record saves the end of a block of eight calls before any seed is used. Each call gets up to 1024 session seeds. |
+| Restart | Skip to the saved end. TX waits for the next reservation to reach flash. |
+| Settings reset or restore | The on-radio reset preserves the saved end. A live restore is repaired from RAM before AES TX resumes. Replace the traffic keys after restoring an older raw image, which can rewind the sequence. |
+
+#### 5.1.2 Open points
+
+- Published IV and EHR vectors and encrypted TX and RX pass host tests. Commercial-radio interoperability is pending.
+- The host suite checks the OFB byte transform with the published UDCH vector. Firmware supports AES voice calls only.
+- OFB provides no authentication or replay protection. The shared AES core uses secret-indexed S-box tables.
 
 ## 6. The radio core (`core/radio/radio_nxdn.c`)
 

@@ -194,7 +194,9 @@ Firmware built with `CONFIG_NXDN_AES` can receive and transmit conventional AES-
 In an **NXDN Conventional** system, add a traffic key, choose **AES-256** and select its
 Key ID. Enter a 32-byte hexadecimal key or use **Generate**. The same system can contain
 scrambler keys, including one with the same Key ID. The channel's **Transmit key** names both
-the algorithm and ID. A missing transmit key or an IV reservation still being saved blocks TX.
+the algorithm and ID. The Home screen shows **AES** when the channel selects AES-256 for
+transmit, including in the channel's Dual Watch pane. A missing transmit key or an IV
+reservation still being saved blocks TX.
 When the connected radio does not report support for the selected algorithm, the Codeplug
 Editor writes the channel as **RX Only**. Binary and TFTP exports also mark encrypted NXDN
 channels **RX Only** because the destination firmware is unknown. The editor preserves the

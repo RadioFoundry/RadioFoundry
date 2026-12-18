@@ -11226,6 +11226,7 @@ static void test_nxdn_aes_reservation(void)
 	start();
 	req(RREQ_ZONE_POS, 2);
 	run(50);	// the next reservation is in RAM, waiting for the flash write
+	CHECK(sm.view.nxdn.aes_tx);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state != RS_TX && !hw.keyed);
 	req(RREQ_PTT, 0);
