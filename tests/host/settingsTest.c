@@ -1036,10 +1036,12 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, bt_off), 406 },
 		{ offsetof(settings_t, reserved11), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
+#if CONFIG_NXDN_AES
 		{ offsetof(settings_t, nxdn_aes_seed_hi), 412 },
 		{ offsetof(settings_t, nxdn_aes_seed_lo), 416 },
+#endif
 	};
-	CHECK(sizeof(settings_t) == 420);
+	CHECK(sizeof(settings_t) == (CONFIG_NXDN_AES ? 420u : 412u));
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1357,6 +1359,7 @@ static void test_read_field(void)
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
 }
 
+#if CONFIG_NXDN_AES
 static void test_nxdn_seed_save(void)
 {
 	const uint64_t first = UINT64_C(0xabcdef1234567890), second = UINT64_C(0x1020304050607080);
@@ -1377,6 +1380,41 @@ static void test_nxdn_seed_save(void)
 	boot();
 	CHECK(settings_nxdn_aes_seed_is_saved(first) && !settings_nxdn_aes_seed_is_saved(second));
 }
+#else
+static void test_nxdn_seed_save(void)
+{
+	static const uint8_t seed[] = { 0x12, 0xef, 0xcd, 0xab, 0x90, 0x78, 0x56, 0x34 };
+	settings_t defaults;
+	settings_defaults(&defaults);
+	const uint16_t tail = sizeof(defaults) - SETTINGS_PAGE_BYTES;
+	const uint16_t layout = SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT);
+	uint8_t page[SETTINGS_PAGE_BYTES];
+	memcpy(page, (const uint8_t *)&defaults + SETTINGS_PAGE_BYTES, tail);
+	memcpy(page + tail, seed, sizeof seed);
+
+	sim_flash_create(FLASH_SIZE, &map);
+	put_record(&map, 0, 0, 1, layout, tail + sizeof seed, page, true, true);
+	put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &defaults, true, true);
+	// A page written before a power cut, with no matching page 0, is not in force.
+	memset(page + tail, 0x5a, sizeof seed);
+	put_record(&map, 0, 2, 3, layout, tail + sizeof seed, page, true, true);
+	boot();
+	for (unsigned slot = 3; slot <= 7; slot += 2) {
+		settings_t *w = settings_begin();
+		if (slot == 5)
+			settings_defaults(w);
+		else
+			w->squelch = (uint8_t)slot;
+		settings_end(slot);
+		CHECK(settings_flush());
+		const uint8_t *record = sim_flash_data + map.settings_addr + slot * STORAGE_SLOT_SIZE;
+		CHECK(record[10] == tail + sizeof seed && record[11] == 0);
+		CHECK(memcmp(record + STORAGE_SLOT_HDR + tail, seed, sizeof seed) == 0);
+		if (slot == 5)
+			boot();
+	}
+}
+#endif
 
 int main(void)
 {

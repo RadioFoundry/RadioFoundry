@@ -7268,8 +7268,10 @@ static void test_factory_reset(void)
 	CHECK(sim_flash.write(reset_map.native_addr, magic, 4));
 	settings_t *reset_settings = settings_begin();
 	reset_settings->squelch = 2;
+#if CONFIG_NXDN_AES
 	reset_settings->nxdn_aes_seed_hi = 0xabcdef12u;
 	reset_settings->nxdn_aes_seed_lo = 0x34567890u;
+#endif
 	settings_end(now);
 	CHECK(settings_flush());
 	n_ev = 0;
@@ -7277,7 +7279,9 @@ static void test_factory_reset(void)
 	storage_job_poll();
 	settings_read(&sv);
 	CHECK(n_ev == 0 && sv.squelch == SETTINGS_UNSET8 && sim_flash_data[reset_map.native_addr] == 0xFF);
+#if CONFIG_NXDN_AES
 	CHECK(sv.nxdn_aes_seed_hi == 0xabcdef12u && sv.nxdn_aes_seed_lo == 0x34567890u);
+#endif
 	CHECK(sim_flash_data[0x20000u] == 0x42 && sim_flash_data[0x10000u] == 0x24);
 	settings_init();				// what the next boot finds
 	settings_read(&sv);
