@@ -66,6 +66,9 @@ typedef struct {
 	p25_follow_cfg_t cfg;
 	p25_follow_cc_t cc[P25_CP_CTL_MAX];
 	p25_follow_iden_t iden[P25_FOLLOW_IDENS];
+#if CONFIG_DMR
+	uint16_t groups[CODEPLUG_LIST_LEN];
+#endif
 	// The last retune the follower asked (its tune hook, from either task): want moves past done until the radio
 	// task has carried it out
 	volatile uint8_t want, done;
@@ -498,7 +501,8 @@ static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send };
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
 // and a missing unit ID or talk group keep the transmit side off. bad_crc: the channel's Accept invalid CRC
-static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool bad_crc, p25_engine_cfg_t *cfg)
+static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel_t *ch, bool tx, bool bad_crc,
+			 p25_engine_cfg_t *cfg)
 {
 	p25_follow_cfg_t *c = &t->cfg;
 
@@ -516,6 +520,13 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 		c->flags |= P25_FOLLOW_BAD_CRC;
 	c->unit_id = (set.unit_id != 0 ? set.unit_id : l->unit_id) & 0xFFFFFFu;
 	c->talk_group = l->talk_group;
+#if CONFIG_DMR
+	c->list_only = true;
+	c->ngroups = p25_trunk_rx_groups(ch, t->groups, CODEPLUG_LIST_LEN);
+	c->groups = t->groups;
+#else
+	(void)ch;
+#endif
 	if (tx && !l->listen_only && c->unit_id != 0 && c->talk_group != 0)
 		c->flags |= P25_FOLLOW_TX;
 	if (l->sys.options & P25_TSYS_NO_REG)
@@ -1027,7 +1038,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			return false;
 		}
 		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
-		trunk_params(&mem->trunk, &mem->load,
+		trunk_params(&mem->trunk, &mem->load, ch,
 			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
 			     ch->accept_bad_crc, &cfg);
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;

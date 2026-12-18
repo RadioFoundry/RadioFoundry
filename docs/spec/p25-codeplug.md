@@ -153,5 +153,7 @@ channel's own fallback, else the system's; kind bit 4: no fallback on this chann
 |---|---|---|
 | 0 | 1 | Bit 0: follow every group of the system; clear: the talk group and the RX group list only. Bits 1-7: 0 |
 
-The talk group is the record's contact, the groups followed its RX group list (group IDs 1-65535). Following every
-group is the channel's choice, so one system can have a channel that follows all and others that follow a few.
+The record's contact is the channel's transmit talk group. The radio follows group calls only when their talk group is
+in the channel's RX group list (group IDs 1-65535); the contact does not add a receive group. An empty list follows no
+group calls. Following every group overrides the list, so one system can have a channel that follows all and others
+that follow only their listed groups.

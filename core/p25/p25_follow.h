@@ -79,6 +79,7 @@ typedef struct {
 	uint8_t flags;		// P25_FOLLOW_*
 	uint32_t unit_id;	// ours; 0 none
 	uint16_t talk_group;	// 0 none
+	bool list_only;		// group calls must match groups[], not talk_group
 	uint8_t ngroups;	// more talk groups followed
 	const uint16_t *groups;
 	uint8_t ncc;		// control channels in hunt order, the first the primary

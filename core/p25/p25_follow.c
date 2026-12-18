@@ -232,7 +232,7 @@ static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 		return false;
 	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
 		return tg == f->hold_tg;
-	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || tg == c->talk_group)
+	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || (!c->list_only && tg == c->talk_group))
 		return true;
 	for (uint8_t i = 0; i < c->ngroups; i++)
 		if (c->groups[i] == tg)
