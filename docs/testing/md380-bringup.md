@@ -135,6 +135,7 @@ Open Diagnostics (Menu > Settings > Diagnostics, or `rfoundry_debug.py diag`). T
 | PTT (and the accessory PTT) key the PTT bit | PE11 / PE12 pulls in `input_md380.c` |
 | "vol" follows the knob (two models examined: 2 to 1970, or 2 to 2019); the red LED lights on TX later | PA0 / PE1 (the sources disagree). Unknown 5 |
 | The volume bar follows the knob: step 8 near mid-rotation ("vol" about 327 there), 16 at the top, nothing at power-up or switch-off; the bottom stop reads 0 and the speaker is silent there (the knob alone leaves faint audio) | `volume()` in `power_md380.c` (the midpoint 327) |
+| No volume bar while PTT is held on a repeater channel, nor at its release | `RADIO_KNOB_TX_QUIET_MS` (`radio_sm.h`); transmit / receive switching moves PA0 (hardware-md380.md 6.1) |
 | "bat raw R NNNNmV" matches a meter within 2 % | `MD380_BATT_COUNTS_X10` in `power_md380.c`. Unknown 6 |
 | Switching off with the knob: the radio dies at once | if it stays on, the switch is sensed, not direct: `switch_on()` in `power_md380.c`. Unknown 7 |
 | "flash EF4018 16384K" (W25Q128) or a 1 MB part | `flash_md380.c` accepts any JEDEC type 0x40. Unknown 8 |
