@@ -490,8 +490,14 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
 		int bw = bh * 2;
 		if (!s->no_battery) {
+			// Charging: a longer battery, so the bolt through it leaves the level readable on both sides
+			if (s->charging)
+				bw = bh * 5 / 2;
 			rx -= bw + 2;
-			gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
+			if (s->charging)
+				gfx_icon_battery_charging(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc, sbg);
+			else
+				gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
 		}
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;
@@ -1007,6 +1013,26 @@ void ui_draw_splash(const char *board_name, const char *version, const char *lin
 		}
 	}
 	gfx_text(ff, (w - gfx_text_width(ff, foot)) / 2, foot_y, foot, ui_col.dim);
+}
+
+void ui_draw_charging(uint8_t pct, bool charging)
+{
+	int w = gfx_width(), h = gfx_height();
+	const font_t *f = ui_layout.medium;
+	gfx_clear(ui_col.bg);
+	int bw = w / 3, bh = bw * 2 / 5;
+	char txt[6];
+	sbuf_t b;
+	sb_init(&b, txt, sizeof txt);
+	sb_u32(&b, pct, 1);
+	sb_chr(&b, '%');
+	int gap = f->h / 2;
+	int y = (h - bh - gap - f->h) / 2;
+	if (charging)
+		gfx_icon_battery_charging((w - bw) / 2, y, bw, bh, pct, ui_col.fg, ui_col.idle, ui_col.bg);
+	else
+		gfx_icon_battery((w - bw) / 2, y, bw, bh, pct, ui_col.fg, ui_col.idle);
+	gfx_text(f, (w - gfx_text_width(f, txt)) / 2, y + bh + gap, txt, ui_col.fg);
 }
 
 // --- Home ---

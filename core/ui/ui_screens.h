@@ -101,6 +101,7 @@ typedef struct {
 	uint32_t now_ms;
 	uint8_t battery_pct;
 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
+	bool charging;			// the battery is charging (hal_power_t.charging)
 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
 	bool entry;			// VFO frequency entry in progress
 	uint8_t entry_len;
@@ -277,6 +278,8 @@ bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
 
 // The boot screen: the mark, the name, the owner's two boot text lines (empty: left out), board and version
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
+// The radio off on external power: the battery, with the bolt while it charges, and its level
+void ui_draw_charging(uint8_t pct, bool charging);
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_DUAL_WATCH
 // Home while dual watch runs: both channels, each with its frequency, which one PTT uses (PTT) and which one a call is

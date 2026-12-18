@@ -445,9 +445,9 @@ pre-emphasis reads 3 to 7 dB higher on the carrier than it is received. Measured
 None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
 `test_fm_tx_dtmf_stop` checks on air that a held digit ends with the carrier at PTT release and at the time-out.
 
-### 3.8 Bluetooth PTT and keys (CONFIG_BT_PTT)
+### 3.8 Bluetooth PTT and keys (CONFIG_BT)
 
-A board with a Bluetooth module on a UART reads its text lines (`drivers/input/bt_at`) and adds what they say to its
+A board with a Bluetooth module on a UART reads its text lines (`drivers/bluetooth`) and adds what they say to its
 key scan, so the core sees PTT and keys as from any other key. Which radios have a module:
 [feature-matrix.md](../feature-matrix.md); the module's lines are on each radio's hardware page.
 
@@ -463,7 +463,7 @@ are under **Keys** below. The parser also counts the links up (a connection line
 disconnection removes one, a restart clears them). A board whose module shares an audio line with a
 transmit path may power the module off for a transmission while no link is up, so the module starts clean after it.
 Present, PTT, the last key, the links, those power-offs and the counts are in the debug link's `input.bt_*` keys
-(`hal_input_t.bt_stats`). Pairing and Bluetooth audio aren't part of it.
+(`board.bt` status, `hal_bt_status_t`). Pairing, audio, the host link and the menu: [bluetooth.md](bluetooth.md).
 
 **Reading.** Lines up to 300 bytes are taken; the first 64 are kept for parsing. A data line that gives a payload
 length (the module's classic and LE data tunnels) is followed by that many bytes, read by count, not by line ends,
@@ -500,15 +500,14 @@ then starts again by itself after the transmission, whatever the session does: a
 meets a module starting up. The session only resumes the set-up from the role (Wake) and doesn't restart the module
 a second time when the role is already normal. A module that is off or not set up serves no link.
 
-**Setting.** Settings > Connections > Bluetooth (`UI_SET_BLUETOOTH`, `settings_t.bt_off`, 0 = on) calls
-`hal_input_t.bt_enable`. The row is dimmed while no module has answered (`hal_bt_stats_t.present`).
+**Setting.** Settings > Connections > Bluetooth opens the Bluetooth menu ([bluetooth.md](bluetooth.md) 7). Its first
+row turns the module on or off (`settings_t.bt_off`, 0 = on).
 
 **Data link.** The first payload from the module marks a data link up (a serial link prints no connection line); an
 error reply to a payload sent (the module's data send command, the length then the bytes) marks the link down. A
 restart clears the link. The link counts for `input.bt_links` and keeps the board from cutting the module's supply for a
-transmission. The board answers the hand mic's hello through the tunnel. No core service uses the data tunnel yet:
-a KISS bridge would add a decoder, an inbound ring and a send buffer, more RAM than the boards with a module have
-free.
+transmission. The board answers the hand mic's hello through the tunnel. The host link over the tunnel is
+[bluetooth.md](bluetooth.md) 6.
 
 ## 4. Beeps (CONFIG_BEEP)
 
@@ -815,6 +814,17 @@ are per board (`board.battery_low_mv`, `battery_critical_mv`; 0 means no warning
 page). Three readings in a row
 below a threshold lower the level; it goes back up 200 mV above it.
 
+A board may also give `board.battery_empty_mv`, the level below which the radio can't run its loads. Three readings in a
+row below it switch the radio off, whatever the `battery_off_s` setting. At start-up the battery needs 100 mV more
+(`batt_can_start()`), so the run-time check doesn't switch the radio off right after the start. Below that, the red LED
+(if the board has one) blinks five times, fast, and the radio switches off before the display, the storage and the radio
+chips come on, instead of resetting over and over. A radio with a FOTA first stage makes the same check there first,
+before any install step ([fota.md](fota.md) 5). 0 means no such level.
+A board that can tell when its charger is charging gives `hal_power_t.charging` (NULL otherwise). The UI reads the hook
+with the battery, once a second, and draws a lightning bolt through the battery icon, the level kept, while the hook returns true; the
+debug link reports `charging` (`debuglink.md`, view 7). Charging changes nothing else: warnings, battery save and
+the transmit checks run as on battery.
+
 A board with `CAP_NO_BATTERY` (a mobile on a fixed supply) has no battery monitor. The core never reads
 `battery_mv`, the level stays ok, `battery_pct` and `battery_mv` stay 0, and nothing warns or refuses a transmission
 for the battery. The UI shows no battery icon, percentage, Battery saver setting or Low battery warning setting. The
@@ -891,6 +901,14 @@ doesn't. The boards ignore it for the first 1.5 s after power-up while the readi
 Boards with a power key instead (mobiles) feed the key's level to `core/radio/power_key.c` from their `switch_on()`.
 The press that switched the radio on is usually still held at start-up, so the key counts only once it has been seen
 released; then 20 polls held in a row (2 s at the 100 ms poll) mean off. A shorter press doesn't count toward the next.
+
+On some radios external power (a charger, a computer on USB) runs the MCU with the switch off. Such a board reads the
+switch at start (`hal_power_t.switch_at_start`), and the radio then charges with the charging screen up:
+
+| When | What the radio does |
+|---|---|
+| Starts with the switch off | Lets go of the supply and shows the charging screen: the battery with a bolt while it charges (`hal_power_t.charging`), its level, redrawn every 5 s. The switch on for 100 ms restarts the radio, which then starts as usual. A board with a first stage does the same there first ([boot/README.md](../../boot/README.md)). |
+| Switched off and still running 2 s later | Restarts (crash log reason `O`): into the charging screen with the switch still off, or as usual when it was switched back on in those 2 s. |
 
 ### 5.6 Time of day
 

@@ -6,7 +6,7 @@
 // 9). PTT and the microphone's Up and Down keys come from the plain hand microphone's two lines, PA9 and PA10, as with
 // the radio's "Hand Type" menu setting on the plain microphone (front_io.h). Pull-ups hold both lines high without a
 // microphone, so nothing keys the transmitter at power-on. The Bluetooth module's PTT and keys join the scan with
-// CONFIG_BT_PTT (bt_d578uv.c).
+// CONFIG_BT (bt_d578uv.c).
 //
 // The serial keypad microphone (the radio's default "Hand Type") sends frames on PA10 at 115200 (anytone_mic.h). The
 // USART listens on PA10 all the time, by DMA into a ring that the key scan empties, and the DMA's half and full
@@ -51,7 +51,7 @@ static volatile bool mic_byte_seen;
 static bool mic_tx;			// PA9 is the USART's TX (the key scan's)
 
 // The radio's key bit for a microphone key code, -1 for none
-static int8_t mic_key_bit(uint8_t code)
+int8_t d578uv_mic_key_bit(uint8_t code)
 {
 	if (code >= ANYTONE_MIC_KEY_1 && code <= ANYTONE_MIC_KEY_1 + 8u) {
 		return (int8_t)(KEY_MIC_1 + (code - ANYTONE_MIC_KEY_1));
@@ -147,7 +147,7 @@ static void init(void)
 	NVIC_EnableIRQ(MCU_UART_RX_DMA_IRQn);
 	NVIC_EnableIRQ(MIC_USART_IRQn);
 	mcu_adc_init();
-#if CONFIG_BT_PTT
+#if CONFIG_BT
 	d578uv_bt_init();
 #endif
 	// Two steps per detent, resting where the lines are equal (to be checked on the radio)
@@ -216,7 +216,7 @@ static uint32_t mic_scan(void)
 	}
 	uint32_t m = 0;
 	if (present) {
-		int8_t bit = mic_key_bit(key);
+		int8_t bit = d578uv_mic_key_bit(key);
 		if (bit >= 0) {
 			m |= 1u << bit;
 		}
@@ -252,18 +252,18 @@ static uint32_t scan(void)
 	if (!mcu_pin_read(PIN_KEY_SINGLE)) {
 		m |= 1u << KEY_PUSH;
 	}
-#if CONFIG_BT_PTT
+#if CONFIG_BT
 	m |= d578uv_bt_scan();
 #endif
 	return m | mic_scan();
 }
 
-// The knob's detents, and the Bluetooth hand mic's channel steps as the knob's (CONFIG_BT_PTT)
+// The knob's detents, and the Bluetooth hand mic's channel steps as the knob's (CONFIG_BT)
 static int8_t encoder(void)
 {
 	int32_t d = quad_take(&enc, &enc_taken);
-#if CONFIG_BT_PTT
-	d += d578uv_bt_detents();
+#if CONFIG_BT
+	d += bt_at_dev_detents();
 #endif
 	return (int8_t)(d > INT8_MAX ? INT8_MAX : d < INT8_MIN ? INT8_MIN : d);
 }
@@ -283,8 +283,4 @@ const hal_input_t d578uv_input = {
 	.encoder = encoder,
 	.encoder_stats = encoder_stats,
 	.hand_mic_stats = d578uv_hand_mic,
-#if CONFIG_BT_PTT
-	.bt_stats = d578uv_bt_stats,
-	.bt_enable = d578uv_bt_enable,
-#endif
 };

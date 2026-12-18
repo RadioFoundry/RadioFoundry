@@ -14,6 +14,7 @@
 #include "hal_time.h"
 #include "cal/baofeng/baofeng_cal.h"
 #include "rf/fd6818/fd6818.h"
+#include "rf/rssi_cal/rssi_cal.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "dmr_glue.h"
 #include "audio_pcm.h"
@@ -65,7 +66,7 @@ static const pa_keyup_cfg_t keyup_cfg = PA_KEYUP_FIXED(PA_AHEAD_US);
 // both radios side by side on identical dummy loads (2026-10-20, second run): +16 dB at 451.5 MHz, +11 at two test
 // frequencies near 461 MHz, +10 near 467 MHz, the same at every level from -125 to -99 dBm; 400-450 not measured,
 // 451's value carried down. VHF from the floor across the band and a NOAA station (+41 dB), first run
-static const fd6818_rssi_cal_t rssi_cal[] = {
+static const rssi_cal_t rssi_cal[] = {
 	{ 136, -26 }, { 140, -36 }, { 150, -36 }, { 162, -41 }, { 174, -40 },
 	{ 400, -16 }, { 451, -16 }, { 461, -11 }, { 467, -10 }, { 470, -10 },
 };
@@ -640,7 +641,7 @@ static void status(radio_status_t *st)
 	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
-	st->rssi_dbm = (int16_t)(fd6818_rssi_dbm(r67) + fd6818_rssi_cal_db(rssi_cal, sizeof(rssi_cal) / sizeof(rssi_cal[0]),
+	st->rssi_dbm = (int16_t)(fd6818_rssi_dbm(r67) + rssi_cal_db(rssi_cal, sizeof(rssi_cal) / sizeof(rssi_cal[0]),
 									    rx_hz));
 	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
 #if CONFIG_AM_RX
