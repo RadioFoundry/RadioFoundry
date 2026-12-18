@@ -7,14 +7,76 @@
 #include "ui_nav.h"
 #include "radio/spectrum.h"
 #include "radio/radio_bands.h"
+#include "ui/spectrum_waterfall.h"
 
 enum { FIELD_CENTER, FIELD_SQUELCH, FIELD_STEP, FIELD_BANDWIDTH, FIELD_DWELL, FIELD_FILTER, FIELD_AUTO,
-	FIELD_CENTER_TUNER, FIELD_HEADER, FIELD_SHOW_SQUELCH, FIELD_STAR_KEY, FIELD_HASH_KEY, FIELD_COUNT };
+	FIELD_CENTER_TUNER, FIELD_HEADER, FIELD_SHOW_SQUELCH,
+#if CONFIG_SPECTRUM_WATERFALL
+	FIELD_WATERFALL,
+#endif
+	FIELD_STAR_KEY, FIELD_HASH_KEY, FIELD_COUNT };
 enum { FIELD_SQL_UP = FIELD_COUNT, FIELD_SQL_DOWN }; // shortcut actions only, not settings rows
 static uint8_t selected, length;
 static bool editing, stepping;
 static int32_t stepped_value;
 static char digits[UI_ENTRY_MAX + 1];
+#if CONFIG_SPECTRUM_WATERFALL
+// Display history: sweeps seen by this screen (core/ui/spectrum_waterfall.h); not in the radio task or its view.
+static spectrum_waterfall_t waterfall;
+// The graph keeps at least this many pixels (three dBm labels, a readable trace); the waterfall takes up to two fifths
+// of the plot, and only if it can show this many rows
+#define WATERFALL_GRAPH_MIN_PX 64
+#define WATERFALL_ROWS_MIN 8
+typedef struct { int cell_h, rows; } waterfall_geometry_t;
+
+static waterfall_geometry_t waterfall_geometry(uint8_t display, int plot_h)
+{
+	waterfall_geometry_t g = { 0, 0 };
+	if ((display & UI_SPECTRUM_HIDE_WATERFALL) || gfx_height() < UI_TALL_PX)
+		return g;
+	int h = plot_h * 2 / 5;
+	if (h > plot_h - WATERFALL_GRAPH_MIN_PX - 2)
+		h = plot_h - WATERFALL_GRAPH_MIN_PX - 2;
+	if (h < WATERFALL_ROWS_MIN)
+		return g;
+	g.cell_h = h >= (int)SPECTRUM_WATERFALL_ROWS ? h / (int)SPECTRUM_WATERFALL_ROWS : 1;
+	g.rows = h / g.cell_h;
+	if (g.rows > (int)SPECTRUM_WATERFALL_ROWS)
+		g.rows = (int)SPECTRUM_WATERFALL_ROWS;
+	return g;
+}
+
+static int bin_x(const spectrum_view_t *s, unsigned i, int left, int right)
+{
+	return left + (int)i * (right - left) / (s->bins - 1);
+}
+
+// One row per sweep, newest on top. A bin's cell runs from halfway to its neighbors, so it lies under the graph's
+// column for that bin. The steps use the theme's own colors: nothing, the grid's, dim, the graph's trace and, at or
+// above the squelch, the warning color of its peak marks.
+static void waterfall_draw(const spectrum_view_t *s, waterfall_geometry_t g, int top, int left, int right)
+{
+	const color_t ramp[SPECTRUM_WATERFALL_STEPS] = { ui_col.bg, ui_col.line, ui_col.dim, ui_col.rx, ui_col.warn };
+	for (int age = 0; age < g.rows; age++) {
+		const uint8_t *row = spectrum_waterfall_row(&waterfall, (unsigned)age);
+		if (row == NULL) break;
+		int y = top + age * g.cell_h;
+		unsigned run = 0, from = 0;
+		for (unsigned i = 0; i <= s->bins; i++) {
+			unsigned step = i < s->bins ? spectrum_waterfall_step(row[i], s->scale_db, s->squelch_dbm) : 0;
+			if (i < s->bins && i > from && step == run) continue;
+			if (i > from && run) {
+				int x0 = from == 0 ? left : (bin_x(s, from - 1, left, right) + bin_x(s, from, left, right) + 1) / 2;
+				int x1 = i == s->bins ? right + 1 :
+					(bin_x(s, i - 1, left, right) + bin_x(s, i, left, right) + 1) / 2;
+				gfx_fill(x0, y, x1 - x0, g.cell_h, ramp[run]);
+			}
+			from = i;
+			run = step;
+		}
+	}
+}
+#endif
 
 static void frequency_text(sbuf_t *b, uint32_t hz)
 {
@@ -113,6 +175,11 @@ static void value_text(sbuf_t *b, unsigned field)
 	} else if (field == FIELD_SHOW_SQUELCH) {
 		sb_str(b, (ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) & UI_SPECTRUM_HIDE_SQUELCH) ?
 			TR(VALUE_OFF, "Off") : TR(VALUE_ON, "On"));
+#if CONFIG_SPECTRUM_WATERFALL
+	} else if (field == FIELD_WATERFALL) {
+		sb_str(b, (ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) & UI_SPECTRUM_HIDE_WATERFALL) ?
+			TR(VALUE_OFF, "Off") : TR(VALUE_ON, "On"));
+#endif
 	} else if (field == FIELD_HASH_KEY || field == FIELD_STAR_KEY) {
 		sb_str(b, choice_name(shortcut_field(field == FIELD_HASH_KEY ? s->hash_key : s->star_key)));
 	} else {
@@ -176,6 +243,13 @@ static void spectrum_draw(void)
 		y += f->h + (compact ? 1 : 2);
 	}
 	int bottom = (footer ? ui_layout.hint_y : gfx_height()) - f->h - 5;
+#if CONFIG_SPECTRUM_WATERFALL
+	spectrum_waterfall_update(&waterfall, s);
+	waterfall_geometry_t wf = waterfall_geometry(display, bottom - y + 1);
+	int wf_top = bottom + f->h + 6 - wf.cell_h * wf.rows - 2;	// below the endpoint labels, above the footer
+	if (wf.rows)
+		bottom -= wf.cell_h * wf.rows + 2;
+#endif
 	int left = compact && show_squelch ? 6 : 0;
 	int right = gfx_width() - 1;
 	if (bottom > y + 4) {
@@ -215,6 +289,10 @@ static void spectrum_draw(void)
 		int x = left + s->tuner * (right - left) / (s->bins - 1);
 		for (int d = 0; d < 3; d++)
 			gfx_hline(x - d, bottom + d, 2 * d + 1, ui_col.fg);
+#if CONFIG_SPECTRUM_WATERFALL
+		if (wf.rows)
+			waterfall_draw(s, wf, wf_top, left, right);
+#endif
 	}
 	sb_init(&b, text, sizeof text);
 	frequency_text(&b, spectrum_view_frequency(s, 0));
@@ -450,6 +528,9 @@ static void settings_item(uint16_t i, ui_item_t *it)
 		TRN(SPECTRUM_ROW_FILTER, "Filter"), TRN(SPECTRUM_ROW_AUTO_PEAK, "Auto peak"),
 		TRN(SPECTRUM_ROW_CENTER_TUNER, "Center tuner"),
 		TRN(SPECTRUM_ROW_HEADER, "Show header"), TRN(SPECTRUM_ROW_SHOW_SQUELCH, "Show squelch"),
+#if CONFIG_SPECTRUM_WATERFALL
+		TRN(SPECTRUM_ROW_WATERFALL, "Waterfall"),
+#endif
 		TRN(SPECTRUM_ROW_STAR_KEY, "* key"), TRN(SPECTRUM_ROW_HASH_KEY, "# key") };
 	if (i >= settings_count()) return;
 	unsigned field = settings_field(i);
@@ -471,6 +552,11 @@ static void settings_select(uint16_t i, bool hold)
 	if (hold || i >= settings_count()) return;
 	unsigned field = settings_field(i);
 	const spectrum_view_t *s = &ui_view()->spectrum;
+#if CONFIG_SPECTRUM_WATERFALL
+	if (field == FIELD_WATERFALL) {
+		ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) ^ UI_SPECTRUM_HIDE_WATERFALL);
+	} else
+#endif
 	if (field == FIELD_HEADER || field == FIELD_SHOW_SQUELCH) {
 		uint8_t display = (uint8_t)ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY);
 		if (field == FIELD_HEADER)
@@ -518,10 +604,19 @@ bool ui_spectrum_typing(void)
 static void spectrum_enter(void)
 {
 	settings_reset();
+#if CONFIG_SPECTRUM_WATERFALL
+	spectrum_waterfall_clear(&waterfall);
+#endif
 	ui_svc_spectrum(SPECTRUM_START, 0);
 }
 
-static void spectrum_leave(void) { ui_svc_spectrum(SPECTRUM_STOP, 0); }
+static void spectrum_leave(void)
+{
+#if CONFIG_SPECTRUM_WATERFALL
+	spectrum_waterfall_clear(&waterfall);
+#endif
+	ui_svc_spectrum(SPECTRUM_STOP, 0);
+}
 
 const ui_scr_def_t ui_spectrum_screen = {
 	.name = "spectrum", .flags = SF_FIELD, .draw = spectrum_draw, .key = spectrum_key,

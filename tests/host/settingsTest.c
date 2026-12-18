@@ -731,7 +731,7 @@ static void test_settings_spectrum_upgrade(void)
 	st->spectrum_narrow = 1;
 	st->spectrum_center_tuner = 1;
 	st->spectrum_keys = 0x0b;
-	st->spectrum_display = 5;
+	st->spectrum_display = 13;	// Tuner header, squelch marker and waterfall hidden
 	st->spectrum_squelch_dbm = -120;
 	settings_end(1);
 	CHECK(settings_flush());
@@ -743,7 +743,7 @@ static void test_settings_spectrum_upgrade(void)
 	      s.spectrum_step_hz == 6250 && s.spectrum_bins == 129 && s.spectrum_squelch == 42);
 	CHECK(s.spectrum_dwell_ms == 50 && s.spectrum_no_peak == 1 && s.spectrum_scale_db == -20 && s.spectrum_narrow == 1 && s.spectrum_squelch_dbm == -120);
 	CHECK(s.spectrum_center_tuner == 1 && s.spectrum_keys == 0x0b);
-	CHECK(s.spectrum_display == 5);
+	CHECK(s.spectrum_display == 13);
 	st = settings_begin();
 	st->spectrum_no_peak = 0;
 	st->spectrum_peak_immediate = 1;

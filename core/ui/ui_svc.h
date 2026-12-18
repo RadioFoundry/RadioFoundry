@@ -510,7 +510,7 @@ typedef enum {
 } ui_setting_t;
 
 enum { UI_SPECTRUM_PEAK, UI_SPECTRUM_TUNER, UI_SPECTRUM_OFF, UI_SPECTRUM_HEADER_MASK = 3,
-	UI_SPECTRUM_HIDE_SQUELCH = 4 };
+	UI_SPECTRUM_HIDE_SQUELCH = 4, UI_SPECTRUM_HIDE_WATERFALL = 8 };
 
 // The value of UI_SET_SIG_STEP: the frequency in bits 0-11, the length in 10 ms units in 12-18, the step in 19-22, the event in 23-24
 #define UI_SIG_STEP(ev, k, hz, ms)	((int32_t)(((hz) & 0xFFFu) | ((((ms) / 10u) & 0x7Fu) << 12) | (((k) & 15u) << 19) | (((ev) & 3u) << 23)))

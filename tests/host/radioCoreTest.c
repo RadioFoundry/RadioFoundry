@@ -2772,8 +2772,8 @@ static void test_spectrum_display_preferences(void)
 {
 	dmr_start(true);
 	CHECK(ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) == 0);
-	for (int value = 0; value <= 6; value++) {
-		if (value == 3) continue;
+	for (int value = 0; value <= 14; value++) {	// header in bits 0..1, bit 2 squelch marker, bit 3 waterfall
+		if ((value & UI_SPECTRUM_HEADER_MASK) == UI_SPECTRUM_HEADER_MASK) continue;
 		CHECK(ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, value));
 		boot();
 		CHECK(ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) == value);
@@ -2781,6 +2781,9 @@ static void test_spectrum_display_preferences(void)
 	CHECK(!ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, -1));
 	CHECK(!ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, 3));
 	CHECK(!ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, 7));
+	CHECK(!ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, 11));
+	CHECK(!ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, 15));
+	CHECK(!ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, 16));
 	CHECK(!ui_svc_setting_set(UI_SET_SPECTRUM_DISPLAY, 255));
 	settings_t *st = settings_begin();
 	st->spectrum_display = 0xff;

@@ -276,7 +276,7 @@ typedef struct {
 	uint8_t spectrum_narrow;	// 0 = wide (25 kHz, also the default for older records), 1 = narrow (12.5 kHz)
 	uint8_t spectrum_peak_immediate;	// was reserved13: 0 = after sweep (as before), 1 = immediate; off in no_peak
 	int16_t spectrum_squelch_dbm;	// -160..0 dBm; INT16_MIN = import the legacy level
-	uint8_t spectrum_display;	// bits 0..1: Peak / Tuner / Off header; bit 2: hide squelch marker; zero = defaults
+	uint8_t spectrum_display;	// bits 0..1: Peak / Tuner / Off header; bit 2: hide squelch marker; bit 3: hide the waterfall; zero = defaults
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size

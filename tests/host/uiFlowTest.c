@@ -61,7 +61,22 @@ typedef struct {
 	{ "7 PTT in Full message calls the sender", "msg:9991234," LONG_TEXT " wait:9000 ok 2 ok ok", "ptt", \
 	  "txid=9991234 txpriv=1", 1, false },
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
-#define SPECTRUM_FREE "ok 6 0 ok up up up up up ok back "
+// Spectrum Settings has one more row, between Show squelch and the key rows, with the waterfall: the Up presses that wrap
+// round to the rows before them are one more, and the list is one longer
+#if CONFIG_SPECTRUM_WATERFALL
+#define WF_UP " up"
+#define WF_FOCUS " down expect:focus=Waterfall"
+#define WF_N 1
+#define SPECTRUM_ROWS_KEYPAD "12"
+#define SPECTRUM_ROWS_MIC "13"
+#else
+#define WF_UP ""
+#define WF_FOCUS ""
+#define WF_N 0
+#define SPECTRUM_ROWS_KEYPAD "11"
+#define SPECTRUM_ROWS_MIC "12"
+#endif
+#define SPECTRUM_FREE "ok 6 0 ok up up up up up" WF_UP " ok back "
 #define SPECTRUM_BANDWIDTH_KEY "ok 6 0 ok up ok ok back "
 #define SPECTRUM_CENTER_KEY "ok 6 0 ok up up ok ok ok ok back "
 #define SPECTRUM_PANEL "ok down down down down down ok up ok "
@@ -71,22 +86,34 @@ static const flow_t flows[] = {
 #if CONFIG_SPECTRUM
 	{ "Spectrum display defaults preserve the peak row and squelch marker", "", "ok 6 0",
 	  "screen=spectrum spec_header=0 spec_show_squelch=1 shows=Peak", 3, false },
-	{ "Spectrum header cycles to Tuner", "ok 6 0 ok up up up up", "ok back",
+	{ "Spectrum header cycles to Tuner", "ok 6 0 ok up up up up" WF_UP, "ok back",
 	  "screen=spectrum spec_header=1 shows=Tuner_453.62500 hides=Peak_", 2, false },
-	{ "Spectrum tuner header follows an automatic capture", "ok 6 0 ok up up up up ok back", "spectrumrx:56,-55",
+	{ "Spectrum tuner header follows an automatic capture", "ok 6 0 ok up up up up" WF_UP " ok back", "spectrumrx:56,-55",
 	  "screen=spectrum shows=Tuner_453.72500_-55", 0, false },
-	{ "Spectrum tuner header returns to center after the carrier", "ok 6 0 ok up up up up ok back spectrumrx:56,-55", "spectrumrxend",
+	{ "Spectrum tuner header returns to center after the carrier", "ok 6 0 ok up up up up" WF_UP " ok back spectrumrx:56,-55", "spectrumrxend",
 	  "screen=spectrum shows=Tuner_453.62500_-120", 0, false },
-	{ "Spectrum header can be hidden", "ok 6 0 ok up up up up", "ok ok back",
+	{ "Spectrum header can be hidden", "ok 6 0 ok up up up up" WF_UP, "ok ok back",
 	  "screen=spectrum spec_header=2 hides=Peak_ hides=Tuner_ shows=453.62500 shows=453.02500 shows=454.22500", 3, false },
-	{ "Spectrum header cycles back to Peak", "ok 6 0 ok up up up up", "ok ok ok back",
+	{ "Spectrum header cycles back to Peak", "ok 6 0 ok up up up up" WF_UP, "ok ok ok back",
 	  "screen=spectrum spec_header=0 shows=Peak", 4, false },
-	{ "Spectrum marker can hide without hiding frequencies", "ok 6 0 ok up up up", "ok back",
+	{ "Spectrum marker can hide without hiding frequencies", "ok 6 0 ok up up up" WF_UP, "ok back",
 	  "screen=spectrum spec_show_squelch=0 shows=453.62500 shows=453.02500 shows=454.22500", 2, false },
-	{ "Spectrum header cycle preserves a hidden squelch marker", "ok 6 0 ok up up up ok up", "ok back",
+	{ "Spectrum header cycle preserves a hidden squelch marker", "ok 6 0 ok up up up" WF_UP " ok up", "ok back",
 	  "screen=spectrum spec_header=1 spec_show_squelch=0 shows=Tuner", 2, false },
-	{ "Spectrum display choices survive reopening", "ok 6 0 ok up up up ok up ok back back", "0",
+	{ "Spectrum display choices survive reopening", "ok 6 0 ok up up up" WF_UP " ok up ok back back", "0",
 	  "screen=spectrum spec_header=1 spec_show_squelch=0 shows=Tuner", 1, false },
+#if CONFIG_SPECTRUM_WATERFALL
+	{ "Spectrum waterfall defaults on", "ok 6 0 ok", "up up up",
+	  "screen=spectrum-settings focus=Waterfall spec_waterfall=1 shows=On", 3, false },
+	{ "Spectrum waterfall can be hidden", "ok 6 0 ok up up up", "ok back",
+	  "screen=spectrum spec_waterfall=0", 2, false },
+	{ "Spectrum waterfall can be shown again", "ok 6 0 ok up up up ok", "ok back",
+	  "screen=spectrum spec_waterfall=1", 2, false },
+	{ "Spectrum waterfall choice keeps the other display choices", "ok 6 0 ok up up up ok", "up ok up ok back",
+	  "screen=spectrum spec_waterfall=0 spec_header=1 spec_show_squelch=0 shows=Tuner", 5, false },
+	{ "Spectrum waterfall choice survives reopening", "ok 6 0 ok up up up ok back back", "0",
+	  "screen=spectrum spec_waterfall=0", 1, false },
+#endif
 	{ "Spectrum tool label has no embedded number", "", "ok 6 up", "screen=tools focus=Spectrum_analyzer", 3, false },
 	{ "Spectrum opens with the tenth tool shortcut", "", "ok 6 0",
 	  "screen=spectrum spec_active=1 shows=453.62500 hides=Sweeping hides=Squelch", 3, false },
@@ -94,7 +121,7 @@ static const flow_t flows[] = {
 	  "screen=spectrum spec_squelch=-60 spec_bins=97 spec_dwell=50 spec_narrow=0 spec_auto=1 spec_center_tuner=1 spec_header=0 spec_hash_key=4 spec_star_key=5", 3, false },
 	{ "Spectrum opens from Tools", "", "ok 6 up ok", "screen=spectrum shows=453.62500", 4, false },
 	{ "Spectrum OK opens its settings without stopping reception", "ok 6 0", "ok",
-	  "screen=spectrum-settings spec_active=1 focus=Squelch count=11", 1, false },
+	  "screen=spectrum-settings spec_active=1 focus=Squelch count=" SPECTRUM_ROWS_KEYPAD, 1, false },
 	{ "Spectrum assigned # cycles bandwidth to 129 points", SPECTRUM_BANDWIDTH_KEY, "ctx",
 	  "screen=spectrum spec_bins=129", 1, false },
 	{ "Spectrum assigned # cycles bandwidth to 65 points", SPECTRUM_BANDWIDTH_KEY "ctx", "ctx",
@@ -153,9 +180,9 @@ static const flow_t flows[] = {
 	  "screen=spectrum spec_star_key=5 spec_squelch=-70 toast=Squelch_updated:_-70_dBm", 2, false },
 	{ "Spectrum capture updates the tuner display", "ok 6 0", "spectrumrx:56,-55",
 	  "screen=spectrum shows=453.62500_MHz shows=453.72500", 0, false },
-	{ "Spectrum immediate capture updates the tuner display", "ok 6 0 ok up up up up up up ok back", "spectrumrx:56,-55",
+	{ "Spectrum immediate capture updates the tuner display", "ok 6 0 ok up up up up up up" WF_UP " ok back", "spectrumrx:56,-55",
 	  "screen=spectrum spec_auto=2 shows=453.72500", 0, false },
-	{ "Spectrum disabled capture leaves the manual tuner", "ok 6 0 ok up up up up up up ok ok back", "spectrumrx:56,-55",
+	{ "Spectrum disabled capture leaves the manual tuner", "ok 6 0 ok up up up up up up" WF_UP " ok ok back", "spectrumrx:56,-55",
 	  "screen=spectrum spec_auto=0 spec_tuner=453625000 shows=453.62500", 0, false },
 	{ "Spectrum center is entered directly with digits", "ok 6 0", "4 3 8 2 5 0 ok",
 	  "screen=spectrum spec_center=438250000 shows=438.25000_MHz", 7, false },
@@ -174,9 +201,9 @@ static const flow_t flows[] = {
 	{ "Spectrum squelch is entered with digits", "ok 6 0 ok", "ok 9 5 ok",
 	  "screen=spectrum-settings shows=-95_dBm spec_squelch=-95", 4, false },
 	{ "Spectrum keypad entry keeps arrows out of the numeric value", "ok 6 0 ok", "ok up down 9 5 ok",
-	  "screen=spectrum-settings count=11 spec_squelch=-95", 6, false },
+	  "screen=spectrum-settings count=" SPECTRUM_ROWS_KEYPAD " spec_squelch=-95", 6, false },
 	{ "Spectrum optional mic digits replace the panel's numeric preview", "ok 6 0 keypad:0 ok down", "ok up 9 5 ok",
-	  "screen=spectrum-settings count=12 spec_squelch=-95", 5, false },
+	  "screen=spectrum-settings count=" SPECTRUM_ROWS_MIC " spec_squelch=-95", 5, false },
 	{ "Spectrum panel center crosses the gap to the next band", "ok 6 0 1 7 4 0 0 0 ok keypad:0 ok",
 	  "ok up ok", "screen=spectrum-settings spec_center=400600000", 3, false },
 	{ "Spectrum rejects an invalid squelch", "ok 6 0 ok", "ok 1 6 1 ok",
@@ -203,13 +230,13 @@ static const flow_t flows[] = {
 	  "screen=spectrum-settings spec_dwell=75 shows=75_ms", 4, false },
 	{ "Spectrum rejects a dwell time below settling", "ok 6 0 ok down down down", "ok 9 ok",
 	  "screen=spectrum-settings spec_dwell=50 toast=Value_out_of_range", 3, false },
-	{ "Spectrum automatic peak tuning defaults to a complete sweep", "ok 6 0 ok", "up up up up up up",
-	  "screen=spectrum-settings focus=Auto_peak spec_auto=1 shows=After_sweep", 6, false },
-	{ "Spectrum automatic peak tuning can capture immediately", "ok 6 0 ok up up up up up up", "ok",
+	{ "Spectrum automatic peak tuning defaults to a complete sweep", "ok 6 0 ok", "up up up up up up" WF_UP,
+	  "screen=spectrum-settings focus=Auto_peak spec_auto=1 shows=After_sweep", 6 + WF_N, false },
+	{ "Spectrum automatic peak tuning can capture immediately", "ok 6 0 ok up up up up up up" WF_UP, "ok",
 	  "screen=spectrum-settings spec_auto=2 shows=Immediate", 1, false },
-	{ "Spectrum automatic peak tuning can be disabled", "ok 6 0 ok up up up up up up", "ok ok",
+	{ "Spectrum automatic peak tuning can be disabled", "ok 6 0 ok up up up up up up" WF_UP, "ok ok",
 	  "screen=spectrum-settings spec_auto=0 shows=Off", 2, false },
-	{ "Spectrum automatic peak tuning can be enabled", "ok 6 0 ok up up up up up up ok ok", "ok",
+	{ "Spectrum automatic peak tuning can be enabled", "ok 6 0 ok up up up up up up" WF_UP " ok ok", "ok",
 	  "screen=spectrum-settings spec_auto=1 shows=After_sweep", 1, false },
 	{ "Spectrum down shifts the dBm scale", "ok 6 0", "down",
 	  "screen=spectrum spec_scale=-20 shows=-60 shows=-100 shows=-140", 1, false },
@@ -220,16 +247,16 @@ static const flow_t flows[] = {
 	{ "Spectrum settings survive reopening",
 	  "ok 6 0 1 4 5 0 6 2 5 ok down ok ok 4 0 ok down ok 6 ctx 2 5 ok down ok down ok 7 5 ok down ok down ok back back",
 	  "0", "screen=spectrum shows=145.06250_MHz spec_bins=129 spec_dwell=75 spec_auto=2 spec_scale=-20 spec_narrow=1", 1, false },
-	{ "Spectrum menu follows the requested order", "ok 6 0 ok", "down expect:focus=Sweeping down expect:focus=Bandwidth down expect:focus=Dwell_time down expect:focus=Filter down expect:focus=Auto_peak down expect:focus=Center_tuner down expect:focus=Show_header down expect:focus=Show_squelch down expect:focus=*_key down",
-	  "screen=spectrum-settings focus=#_key", 10, false },
-	{ "Spectrum filter defaults wide", "ok 6 0 ok", "up up up up up up up",
-	  "screen=spectrum-settings focus=Filter spec_narrow=0 shows=Wide", 7, false },
-	{ "Spectrum filter switches to narrow", "ok 6 0 ok up up up up up up up", "ok",
+	{ "Spectrum menu follows the requested order", "ok 6 0 ok", "down expect:focus=Sweeping down expect:focus=Bandwidth down expect:focus=Dwell_time down expect:focus=Filter down expect:focus=Auto_peak down expect:focus=Center_tuner down expect:focus=Show_header down expect:focus=Show_squelch" WF_FOCUS " down expect:focus=*_key down",
+	  "screen=spectrum-settings focus=#_key", 10 + WF_N, false },
+	{ "Spectrum filter defaults wide", "ok 6 0 ok", "up up up up up up up" WF_UP,
+	  "screen=spectrum-settings focus=Filter spec_narrow=0 shows=Wide", 7 + WF_N, false },
+	{ "Spectrum filter switches to narrow", "ok 6 0 ok up up up up up up up" WF_UP, "ok",
 	  "screen=spectrum-settings spec_narrow=1 shows=Narrow", 1, false },
-	{ "Spectrum filter switches back to wide", "ok 6 0 ok up up up up up up up ok", "ok",
+	{ "Spectrum filter switches back to wide", "ok 6 0 ok up up up up up up up" WF_UP " ok", "ok",
 	  "screen=spectrum-settings spec_narrow=0 shows=Wide", 1, false },
-	{ "Spectrum centered tuner defaults on", "ok 6 0 ok", "up up up up up",
-	  "screen=spectrum-settings focus=Center_tuner spec_center_tuner=1 shows=On", 5, false },
+	{ "Spectrum centered tuner defaults on", "ok 6 0 ok", "up up up up up" WF_UP,
+	  "screen=spectrum-settings focus=Center_tuner spec_center_tuner=1 shows=On", 5 + WF_N, false },
 	{ "Spectrum centered tuner keeps its window during automatic capture", "ok 6 0", "spectrumrx:56,-55",
 	  "screen=spectrum spec_center=453625000 spec_tuner=453725000", 0, false },
 	{ "Spectrum scale reaches the bottom in two presses", "ok 6 0", "down down",
@@ -2001,7 +2028,7 @@ static const flow_t flows_k[] = {
 static const flow_t flows_f[] = {
 #if CONFIG_SPECTRUM
 	{ "F spectrum settings have a center row", SPECTRUM_FEW, "ok",
-	  "screen=spectrum-settings count=12 focus=Center", 1, false },
+	  "screen=spectrum-settings count=" SPECTRUM_ROWS_MIC " focus=Center", 1, false },
 	{ "F spectrum squelch uses arrows and confirms once", SPECTRUM_FEW "ok down", "ok up ok",
 	  "screen=spectrum-settings spec_squelch=-59", 3, false },
 	{ "F spectrum spacing uses arrows", SPECTRUM_FEW "ok down down", "ok down down ok",
@@ -2988,6 +3015,51 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+#if CONFIG_SPECTRUM_WATERFALL
+// A strong cell of the waterfall is a solid block of the warning color; the graph's peak marks are single pixels
+static bool has_warn_block(void)
+{
+	for (int y = 0; y + 1 < gfx_height(); y++)
+		for (int x = 0; x + 1 < gfx_width(); x++)
+			if (gfx_get_pixel(x, y) == ui_col.warn && gfx_get_pixel(x + 1, y) == ui_col.warn &&
+			    gfx_get_pixel(x, y + 1) == ui_col.warn && gfx_get_pixel(x + 1, y + 1) == ui_col.warn)
+				return true;
+	return false;
+}
+
+static int check_spectrum_waterfall(void)
+{
+	// Taller displays show the rows under the graph; the shortest ones keep the whole area for the graph
+	for (int g = 0; g < sim_geom_count; g++) {
+		char err[200] = "";
+		if (sim_geoms[g].bpp == 1)	// ink on paper: no color steps to tell apart
+			continue;
+		bool expected = sim_geoms[g].h >= UI_TALL_PX;
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (!sim_run("ok 6 0 spectrumwf:12", err, sizeof err)) {
+			printf("FAIL spectrum waterfall [%s]: %s\n", sim_geoms[g].name, err);
+			return 1;
+		}
+		bool shown = has_warn_block();
+		if (shown != expected) {
+			printf("FAIL spectrum waterfall [%s]: rows %s, expected %s\n", sim_geoms[g].name,
+			       shown ? "drawn" : "missing", expected ? "drawn" : "missing");
+			return 1;
+		}
+		// Off gives the area back to the graph, and On brings the history back
+		if (!sim_run("ok up up up ok back", err, sizeof err) || has_warn_block()) {
+			printf("FAIL spectrum waterfall [%s]: still drawn with Waterfall off %s\n", sim_geoms[g].name, err);
+			return 1;
+		}
+		if (!sim_run("ok up up up ok back", err, sizeof err) || has_warn_block() != expected) {
+			printf("FAIL spectrum waterfall [%s]: not back with Waterfall on %s\n", sim_geoms[g].name, err);
+			return 1;
+		}
+	}
+	return 0;
+}
+#endif
+
 #if CONFIG_SPECTRUM
 static int check_spectrum_tuner_text(void)
 {
@@ -2998,7 +3070,7 @@ static int check_spectrum_tuner_text(void)
 		{ "captured peak", "ok 6 0 spectrumrx:56,-55", 1, 1 },
 		{ "released peak", "ok 6 0 spectrumrx:56,-55 spectrumrxend "
 		  "expect:spec_tuner=453625000", 1, 0 },
-		{ "free tuner on peak", "ok 6 0 spectrumrx:56,-55 ok up up up up up ok back", 1, 1 },
+		{ "free tuner on peak", "ok 6 0 spectrumrx:56,-55 ok up up up up up" WF_UP " ok back", 1, 1 },
 		{ "free tuner restored", SPECTRUM_FREE "back 0", 2, 0 },
 	};
 	for (int g = 0; g < sim_geom_count; g++) {
@@ -3028,6 +3100,10 @@ int main(void)
 		return 1;
 #if CONFIG_SPECTRUM
 	if (check_spectrum_tuner_text() != 0)
+		return 1;
+#endif
+#if CONFIG_SPECTRUM_WATERFALL
+	if (check_spectrum_waterfall() != 0)
 		return 1;
 #endif
 #if CONFIG_SATELLITE_TLE

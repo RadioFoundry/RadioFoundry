@@ -6090,6 +6090,11 @@ msgid "Show squelch"
 msgstr "显示静噪"
 
 #: core/ui/ui_spectrum.c
+msgctxt "SPECTRUM_ROW_WATERFALL"
+msgid "Waterfall"
+msgstr "时间谱"
+
+#: core/ui/ui_spectrum.c
 msgctxt "SPECTRUM_ROW_STAR_KEY"
 msgid "* key"
 msgstr "*键"

@@ -21,6 +21,7 @@
 //   tune:a|b            dual watch: the receiver moves to channel A or B (a call there holds it)
 //   spectrumrx:<bin>,<dBm>  a quiet sweep with one carrier, followed by its tuned confirmation
 //   spectrumrxend       quiet readings through the carrier-release delay
+//   spectrumwf:<n>      n more completed sweeps of a made-up band (steady, bursting and stepping carriers, no capture)
 //   hop:a|b             the same just before the next key, with no UI pass between: the key reads the view as the
 //                       radio left it
 //   busy:a|b|none       dual watch: the radio's mark for a signal found on A / B in the wait after a call
@@ -1351,6 +1352,24 @@ static const char *contact_name(uint32_t id, bool group)
 static radio_view_t view;
 #if CONFIG_SPECTRUM
 static spectrum_t spectrum;
+
+// One completed sweep of a made-up band: a weak noise floor with texture, a steady carrier above the squelch, a burst
+// that is on half the time and a weaker carrier that steps along. The engine's own capture is not involved
+static void sim_spectrum_sweep(spectrum_t *s)
+{
+	uint32_t k = s->sweeps;
+	for (unsigned i = 0; i < s->bins; i++) {
+		int dbm = -128 + (int)((i * 7u + k * 13u) % 13u);
+		if ((i * 5u + k * 11u) % 61u == 0) dbm = -104;
+		if (i == s->bins / 5u) dbm = -48;
+		if ((i == s->bins / 2u + 6u || i == s->bins / 2u + 7u) && k % 6u < 3u) dbm = -66;
+		if (i == s->bins * 3u / 4u + (k / 5u) % 4u) dbm = -85;
+		s->level[i] = (uint8_t)(dbm + 160);
+		uint8_t *peak = &s->peak[s->peak_slot][i];
+		if (*peak == SPECTRUM_EMPTY || *peak < s->level[i]) *peak = s->level[i];
+	}
+	s->sweeps++;
+}
 #endif
 static uint32_t serial;
 #if CONFIG_SATELLITE_TLE
@@ -3375,6 +3394,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "count") == 0) snprintf(got, sizeof got, "%u", s.count);
 	else if (strcmp(key, "depth") == 0) snprintf(got, sizeof got, "%u", s.depth);
 #if CONFIG_SPECTRUM
+	else if (strcmp(key, "spec_waterfall") == 0) snprintf(got, sizeof got, "%u", !(ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) & UI_SPECTRUM_HIDE_WATERFALL));
 	else if (strcmp(key, "spec_header") == 0) snprintf(got, sizeof got, "%u", (unsigned)ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) & UI_SPECTRUM_HEADER_MASK);
 	else if (strcmp(key, "spec_show_squelch") == 0) snprintf(got, sizeof got, "%u", !(ui_svc_setting_get(UI_SET_SPECTRUM_DISPLAY) & UI_SPECTRUM_HIDE_SQUELCH));
 	else if (strcmp(key, "spec_active") == 0) snprintf(got, sizeof got, "%u", view.spectrum.active);
@@ -3765,6 +3785,19 @@ static bool run_token(char *t, char *err, size_t len)
 		return true;
 	}
 #if CONFIG_SPECTRUM
+	if (strcmp(t, "spectrumwf") == 0) {
+		unsigned n;
+		if (!spectrum.active || arg == NULL || sscanf(arg, "%u", &n) != 1 || n == 0 || n > 200) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		for (unsigned k = 0; k < n; k++) {	// a UI frame after each sweep: it keeps one row per sweep it sees
+			sim_spectrum_sweep(&spectrum);
+			changed();
+			advance(100);
+		}
+		return true;
+	}
 	if (strcmp(t, "spectrumrxend") == 0 && spectrum.active) {
 		for (unsigned ms = 0; ms <= SPECTRUM_RELEASE_MS; ms += SPECTRUM_SETTLE_MS) {
 			advance(SPECTRUM_SETTLE_MS);

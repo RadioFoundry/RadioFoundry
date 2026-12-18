@@ -251,7 +251,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 #if CONFIG_SPECTRUM
 	case UI_SET_SPECTRUM_DISPLAY: {
 		uint8_t value = SETTINGS_FIELD(spectrum_display);
-		return value <= 6 && (value & UI_SPECTRUM_HEADER_MASK) != UI_SPECTRUM_HEADER_MASK ? value : 0;
+		return value <= 14 && (value & UI_SPECTRUM_HEADER_MASK) != UI_SPECTRUM_HEADER_MASK ? value : 0;
 	}
 #endif
 	case UI_SET_VOLUME:
@@ -455,7 +455,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	switch (id) {
 #if CONFIG_SPECTRUM
 	case UI_SET_SPECTRUM_DISPLAY:
-		if (value < 0 || value > 6 || (value & UI_SPECTRUM_HEADER_MASK) == UI_SPECTRUM_HEADER_MASK)
+		if (value < 0 || value > 14 || (value & UI_SPECTRUM_HEADER_MASK) == UI_SPECTRUM_HEADER_MASK)
 			return false;
 		st = settings_begin();
 		st->spectrum_display = (uint8_t)value;

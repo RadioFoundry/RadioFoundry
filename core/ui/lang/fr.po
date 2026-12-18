@@ -6088,6 +6088,11 @@ msgid "Show squelch"
 msgstr "Afficher SQL"
 
 #: core/ui/ui_spectrum.c
+msgctxt "SPECTRUM_ROW_WATERFALL"
+msgid "Waterfall"
+msgstr "Cascade"
+
+#: core/ui/ui_spectrum.c
 msgctxt "SPECTRUM_ROW_STAR_KEY"
 msgid "* key"
 msgstr "Touche *"
