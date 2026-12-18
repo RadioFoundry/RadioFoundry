@@ -152,16 +152,16 @@ bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 
 static void wr32(uint8_t *p, uint32_t v) { wr16(p, (uint16_t)v); wr16(p + 2, (uint16_t)(v >> 16)); }
 
-void p25_tsys_decode(const uint8_t *b, int len, p25_tsys_t *out)
+uint16_t p25_tsys_decode(const uint8_t *b, int len, p25_tsys_t *out)
 {
 	uint32_t w = len >= 3 ? (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) : 0u;
 	out->wacn = w == P25_CP_WACN_ANY ? w : (w & 0xFFFFFu);
 	uint16_t s = rd16(b, len, 3);
 	out->sysid = s == P25_CP_SYSID_ANY ? s : (uint16_t)(s & 0x0FFFu);
-	out->cc_nac = nac_field(rd16(b, len, 5), P25_NAC_ANY);
 	out->options = len >= 8 ? (uint8_t)(b[7] & (P25_TSYS_SKIP_ENC | P25_TSYS_PLAN_ONLY | P25_TSYS_NO_REG)) : 0u;
 	out->hold_s = len >= 9 ? b[8] : 0u;
 	out->roam_dbm = len >= 10 ? (int8_t)b[9] : 0;
+	return nac_field(rd16(b, len, 5), P25_NAC_ANY);
 }
 
 void p25_tsys_encode(const p25_tsys_t *s, uint8_t out[P25_CP_TSYS_LEN])
@@ -170,7 +170,7 @@ void p25_tsys_encode(const p25_tsys_t *s, uint8_t out[P25_CP_TSYS_LEN])
 	out[1] = (uint8_t)(s->wacn >> 8);
 	out[2] = (uint8_t)(s->wacn >> 16);
 	wr16(&out[3], s->sysid);
-	wr16(&out[5], s->cc_nac == P25_NAC_ANY ? 0u : (uint16_t)(P25_CP_NAC_SET | (s->cc_nac & 0x0FFFu)));
+	wr16(&out[5], 0);
 	out[7] = s->options;
 	out[8] = s->hold_s;
 	out[9] = (uint8_t)s->roam_dbm;
@@ -180,6 +180,9 @@ void p25_site_decode(const uint8_t *b, int len, p25_site_t *out)
 {
 	out->rfss = len >= 1 ? b[0] : P25_CP_UNKNOWN;
 	out->site = len >= 2 ? b[1] : P25_CP_UNKNOWN;
+	out->nac = nac_field(rd16(b, len, 2), UINT16_MAX);
+	if (out->nac == P25_NAC_REPEAT_ANY)
+		out->nac = UINT16_MAX;
 }
 
 void p25_ctl_decode(const uint8_t *b, int len, p25_ctl_t *out)
@@ -187,6 +190,7 @@ void p25_ctl_decode(const uint8_t *b, int len, p25_ctl_t *out)
 	out->chan = rd16(b, len, 0);
 	out->rx_hz = rd32(b, len, 2);
 	out->tx_hz = rd32(b, len, 6);
+	out->site_nac = P25_NAC_ANY;
 }
 
 void p25_iden_decode(const uint8_t *b, int len, p25_iden_t *out)
@@ -222,7 +226,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 		return false;
 	}
 	memset(out, 0, sizeof *out);
-	p25_tsys_decode(b, len < 24 ? len : 24, &out->sys);
+	uint16_t legacy_nac = p25_tsys_decode(b, len < 24 ? len : 24, &out->sys);
 	out->listen_only = (sy.flags & CODEPLUG_SYS_TX) == 0;
 	out->unit_id = unit_id(ch, sy.own_id);
 
@@ -232,8 +236,20 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	       codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_CHANNEL, &e, b, 24) >= 0) {
 		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
 			out->ctl_site[out->ctl_count] = e.group;
-			p25_ctl_decode(b, e.len, &out->ctl[out->ctl_count++]);
+			p25_ctl_decode(b, e.len, &out->ctl[out->ctl_count]);
+			out->ctl[out->ctl_count++].site_nac = legacy_nac;
 		}
+	}
+	// Resolve the site once per load, by codeplug group, independent of the order of the records.
+	at = -1;
+	while (codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_SITE, &e, b, 24) >= 0) {
+		p25_site_t site;
+		p25_site_decode(b, e.len, &site);
+		if (e.group == CODEPLUG_GROUP_NONE || site.nac == UINT16_MAX)
+			continue;
+		for (uint8_t i = 0; i < out->ctl_count; i++)
+			if (out->ctl_site[i] == e.group)
+				out->ctl[i].site_nac = site.nac;
 	}
 	at = -1;
 	while (codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_PLAN, &e, b, 24) >= 0) {

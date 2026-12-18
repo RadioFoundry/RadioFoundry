@@ -60,7 +60,7 @@ typedef struct {
 	uint32_t hz;		// 0: from chan
 	uint32_t tx_hz;		// the inbound frequency; 0: hz (or chan's) plus the identifier's transmit offset
 	uint16_t chan;		// identifier << 12 | channel; 0 none
-	uint8_t site;		// for the view (0xFF none)
+	uint16_t nac;		// the site's search NAC, including 0; P25_NAC_ANY: discover
 } p25_follow_cc_t;
 
 // A programmed channel identifier
@@ -75,7 +75,6 @@ typedef struct {
 typedef struct {
 	uint32_t wacn;		// P25_FOLLOW_WACN_ANY: any
 	uint16_t sysid;		// P25_FOLLOW_SYSID_ANY: any
-	uint16_t nac;		// of the control channel; P25_NAC_ANY: any
 	uint8_t flags;		// P25_FOLLOW_*
 	uint32_t unit_id;	// ours; 0 none
 	uint16_t talk_group;	// 0 none
@@ -226,7 +225,7 @@ typedef struct {
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
-	bool have_id;		// the candidate's system identity matched
+	bool have_net;		// verified network on this control channel, even if transmit is blocked
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
 	rx_seen_t seen;		// P25_FOLLOW_BAD_CRC: blocks that failed their CRC lately
@@ -238,6 +237,8 @@ typedef struct {
 void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_follow_hooks_t *hooks, void *ctx,
 		      uint32_t now);
 void p25_follow_end(p25_follow_t *f);
+// Search by the site filter, then use the acquired NAC throughout a control/voice cycle.
+uint16_t p25_follow_nac(const p25_follow_t *f);
 // The receiver is on the frequency of the last tune
 void p25_follow_retuned(p25_follow_t *f, uint32_t now);
 // A unit the receiver took (p25_engine_hooks_t.rx_unit), and a call's fields (rx_call)

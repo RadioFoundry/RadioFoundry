@@ -43,10 +43,12 @@ function hexIn(v) {
 
 // Fields as read, onto a fresh set: only its keys (and the module's optional ones), each in its type. A key left out
 // keeps its default
-function fieldsIn(fresh, given, fields, { parseFrequency, untag }, optional = []) {
+function fieldsIn(fresh, given, fields, { parseFrequency, untag }, optional = [], legacyHex) {
 	const types = typesOf(fields);
 	const out = { ...fresh };
 	if (!given || typeof given !== "object") return out;
+	// Import-only fields last until the mode has seen the complete system and its entries.
+	if (legacyHex && given[legacyHex] != null) out[legacyHex] = hexIn(untag(given[legacyHex])) ?? NaN;
 	for (const k of [...Object.keys(fresh), ...optional]) {
 		if (!(k in given)) continue;
 		const v = untag(given[k]), d = fresh[k], type = types.get(k)?.type;
@@ -54,7 +56,7 @@ function fieldsIn(fresh, given, fields, { parseFrequency, untag }, optional = []
 			// an optional key: an integer or nothing
 			if (Number.isInteger(Number(v)) && v !== null && v !== "") out[k] = Number(v);
 		} else if (type === "freq") out[k] = v === 0 ? 0 : parseFrequency(v) ?? d;
-		else if (type === "hex") out[k] = v === null ? d : hexIn(v) ?? d;
+		else if (type === "hex") out[k] = v === null ? d : hexIn(v) ?? (types.get(k).valid ? NaN : d);
 		else if (typeof d === "boolean") out[k] = v === true;
 		else if (Array.isArray(d)) out[k] = Array.isArray(v) ? v.map((x) => Number(untag(x))).filter(Number.isFinite) : d;
 		else if (typeof d === "number" || d === null) out[k] = v === null ? null : Number.isFinite(Number(v)) && v !== "" ? Number(v) : d;
@@ -164,15 +166,16 @@ export function importModes(m, top, chans, chById, note, values) {
 		const share = untag(x.sharing);
 		if (share != null) s.sharing = SHARE[share] ?? (Number.isInteger(share) ? share : s.sharing);
 		s.fallback = ref(x.fallback);
-		s.fields = fieldsIn(mod.newFields(), x.settings, mod.fields, values);
+		s.fields = fieldsIn(mod.newFields(), x.settings, mod.fields, values, [], mod.legacyHex);
 		for (const e of Array.isArray(x.entries) ? x.entries : []) {
 			const cls = mod.classes.find((k) => k.cls === Number(untag(e?.cls ?? 0)));
 			if (!cls) {
 				note("mode_unknown");
 				continue;
 			}
-			s.entries.push({ ...fieldsIn(freshEntry(cls), e, [...list(cls.fields), ...ENTRY_FREQS], values), cls: cls.cls, raw: null });
+			s.entries.push({ ...fieldsIn(freshEntry(cls), e, [...list(cls.fields), ...ENTRY_FREQS], values, [], cls.legacyHex), cls: cls.cls, raw: null });
 		}
+		mod.migrate?.(s);
 		const was = same(s);
 		if (was) Object.assign(s, { secret: was.secret, trafficKeys: was.trafficKeys ?? [] });
 		systems.push(s);

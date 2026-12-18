@@ -555,9 +555,9 @@ static void testInbound(void)
 static void testFollowPhase2(void)
 {
 #if CONFIG_P25_PHASE2
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .nac = NAC } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
 				 .talk_group = 100, .ncc = 1, .cc = cc, .phase2 = true };
 	uint8_t b[P25_TSBK_BYTES];
 	p25_follow_view_t v;
@@ -647,9 +647,9 @@ static void testFollowPhase2(void)
 static void testFollowHand(void)
 {
 	static const uint16_t groups[] = { 200 };
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 }, { .hz = HZ_CC2, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .nac = NAC }, { .hz = HZ_CC2, .nac = 0 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
 				 .talk_group = 100, .ngroups = 1, .groups = groups, .ncc = 2, .cc = cc, .fallback_ms = 5000 };
 	uint8_t b[P25_TSBK_BYTES];
 	p25_follow_view_t v;
@@ -671,7 +671,7 @@ static void testFollowHand(void)
 	CHECK(ntunes == 2 && tunes[1].hz == HZ_CC2, "dwell: the second: %u tunes", ntunes);
 	// Another system there: back to the first at once
 	mk_net(b, 0x12345, SYSID);
-	p25_follow_tsbk(&f, b, NAC, now_ms);
+	p25_follow_tsbk(&f, b, 0, now_ms);
 	v = view(&f);
 	CHECK(ntunes == 3 && tunes[2].hz == HZ_CC1 && v.wrong_sys == 1 && v.state == P25_FOLLOW_HUNT, "wrong WACN: next");
 	retune(&f);
@@ -814,6 +814,7 @@ static void testFollowHand(void)
 	v = view(&f);
 	CHECK(v.state == P25_FOLLOW_HUNT && v.cc_lost == 1 && ntunes == n + 1 && tunes[n].hz == HZ_CC1, "lost: hunting");
 	run_ms(&f, 3 * P25_FOLLOW_DWELL_MS + 50);
+	CHECK(p25_follow_nac(&f) == P25_NAC_ANY, "different site filters: discover an unlisted channel");
 	CHECK(ntunes == n + 4 && tunes[n + 1].hz == HZ_CC2 && tunes[n + 2].hz == 851006250u + 16 * 6250 &&
 	      tunes[n + 3].hz == 851006250u + 18 * 6250, "hunt order: %u %u %u", tunes[n + 1].hz, tunes[n + 2].hz,
 	      tunes[n + 3].hz);
@@ -933,11 +934,11 @@ static void hold_request(p25_follow_t *f)
 
 static void testAccessEarlyAnswers(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .nac = NAC } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT,
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT,
 				 .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
 	uint8_t b[P25_TSBK_BYTES];
 	p25_follow_view_t v;
@@ -1007,11 +1008,11 @@ static void cc_unit_bad(p25_follow_t *f)
 
 static void testAcceptBadCrc(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .nac = NAC } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX | P25_FOLLOW_BAD_CRC,
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .flags = P25_FOLLOW_TX | P25_FOLLOW_BAD_CRC,
 				 .unit_id = OUR_UNIT, .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1,
 				 .iden = iden };
 	p25_follow_view_t v;
@@ -1046,11 +1047,11 @@ static void testAcceptBadCrc(void)
 
 static void testAccess(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .nac = NAC } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT,
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT,
 				 .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
 	uint8_t b[P25_TSBK_BYTES];
 	p25_follow_view_t v;
@@ -1317,11 +1318,11 @@ static void site_ident_w(p25_follow_t *f, uint32_t wacn, uint8_t site)
 
 static void testWacnBlocked(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .nac = NAC } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX,
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .flags = P25_FOLLOW_TX,
 				 .unit_id = OUR_UNIT, .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
 	uint8_t b[P25_TSBK_BYTES];
 	p25_follow_view_t v;
@@ -1460,11 +1461,11 @@ static void pdu_net(p25_follow_t *f, uint32_t wacn, bool bad) { pdu_net_sys(f, w
 // The extended network status broadcast verifies a control channel as the abbreviated one does, and names $BEE00
 static void testWacnExtended(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .nac = NAC } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX,
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .flags = P25_FOLLOW_TX,
 				 .unit_id = OUR_UNIT, .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
 	uint8_t b[P25_TSBK_BYTES];
 	p25_follow_view_t v;
@@ -1541,11 +1542,11 @@ static void lc_net(p25_follow_t *f, uint8_t duid, uint32_t wacn)
 // The network status broadcast in a voice channel's link control names $BEE00: blocked as on the control channel
 static void testWacnLinkControl(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .nac = NAC } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX,
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .flags = P25_FOLLOW_TX,
 				 .unit_id = OUR_UNIT, .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
 	uint8_t b[P25_TSBK_BYTES];
 	static const uint8_t duids[] = { P25_DUID_LDU1, P25_DUID_TDULC };
@@ -1587,11 +1588,11 @@ static void testWacnLinkControl(void)
 // follower moves there when this site goes; that site naming $BEE00 gets nothing, registration included
 static void testWacnNeighbor(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .nac = NAC } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX,
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .flags = P25_FOLLOW_TX,
 				 .unit_id = OUR_UNIT, .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
 	const uint32_t hz_adj = 851006250u + 16 * 6250;	// channel 0x1010
 	uint8_t b[P25_TSBK_BYTES];
@@ -1634,13 +1635,95 @@ static void testWacnNeighbor(void)
 	cc_alive = false;
 }
 
+static void testSiteNac(void)
+{
+	static p25_follow_t f;
+	p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .nac = P25_NAC_ANY }, { .hz = HZ_CC2, .nac = 0x456 } };
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .talk_group = 100, .ncc = 1, .cc = cc };
+	uint8_t b[P25_TSBK_BYTES];
+
+	// The wildcard applies only to acquisition. A grant with another NAC cannot start a call.
+	ntunes = 0;
+	now_ms = 1000;
+	cc_alive = false;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, 0, now_ms);
+	CHECK(view(&f).sys_ok && f.have_net && p25_follow_nac(&f) == 0, "wildcard locked to NAC 000");
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(&f, b, 0, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && !view(&f).sys_ok && !view(&f).follows &&
+	      p25_follow_nac(&f) == P25_NAC_ANY, "wrong NAC: drop the grant and reacquire");
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && p25_follow_nac(&f) == NAC, "reacquired NAC follows the grant");
+	retune(&f);
+	// Release the channel explicitly so this test only checks NAC retention.
+	lc_put(&f, P25_DUID_TDULC, (const uint8_t[P25_LC_BYTES]){ 0x4F, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF });
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && p25_follow_nac(&f) == NAC, "same NAC on return");
+	p25_follow_end(&f);
+
+	// A new control channel can give its site before its full network identity.
+	cfg.wacn = P25_FOLLOW_WACN_ANY;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	run_ms(&f, P25_FOLLOW_CC_LOST_MS + 20);
+	mk_rfss(b, P25_TSBK_RFSS, SYSID, 3, 0x1004);
+	p25_follow_tsbk(&f, b, 0, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).wacn == WACN && !f.have_net && !view(&f).sys_ok,
+	      "retain the old WACN for comparison only until a new NET");
+	mk_net(b, WACN + 1, SYSID);
+	p25_follow_tsbk(&f, b, 0, now_ms);
+	CHECK(f.have_net && view(&f).wacn == WACN + 1 && p25_follow_nac(&f) == 0, "current NET with NAC 000");
+	p25_follow_end(&f);
+	cfg.wacn = WACN;
+
+	// The secondary is programmed by frequency only. Learning its number before or after IDEN cannot
+	// create another candidate that evades the programmed filter.
+	cfg.ncc = 2;
+	cc[0].nac = NAC;
+	for (unsigned late = 0; late < 2; late++) {
+		if (late)
+			cc[1].nac = NAC;
+		p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+		retune(&f);
+		mk_net(b, WACN, SYSID);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		if (late) {
+			mk_sccb(b, 0x1007);
+			p25_follow_tsbk(&f, b, NAC, now_ms);
+		}
+		mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		mk_sccb(b, 0x1007);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		mk_sccb(b, 0x1012);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		run_ms(&f, P25_FOLLOW_CC_LOST_MS + P25_FOLLOW_DWELL_MS + 60);
+		CHECK(view(&f).cc_hz == HZ_CC2 && p25_follow_nac(&f) == cc[1].nac, "programmed secondary, IDEN late %u", late);
+		run_ms(&f, P25_FOLLOW_DWELL_MS);
+		CHECK(view(&f).cc_hz == 851006250u + 18 * 6250u && p25_follow_nac(&f) == (late ? NAC : P25_NAC_ANY),
+		      "next learned frequency uses the common NAC if any, IDEN late %u", late);
+		p25_follow_end(&f);
+	}
+}
+
 static void testFollowOptions(void)
 {
 	static const uint16_t groups[] = { 200 };
 	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
-	static const p25_follow_cc_t cc[] = { { .chan = 0x1004 } };
+	static const p25_follow_cc_t cc[] = { { .chan = 0x1004, .nac = P25_NAC_ANY } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY,
 				 .flags = P25_FOLLOW_PLAN_ONLY, .talk_group = 100, .ngroups = 1, .groups = groups, .ncc = 1,
 				 .cc = cc, .iden_set = 0x0002, .iden = idens, .hold_ms = 3000 };
 	uint8_t b[P25_TSBK_BYTES];
@@ -1705,10 +1788,10 @@ static void testFollowOptions(void)
 static void testFuzz(void)
 {
 	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 }, { .chan = 0x1005 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .nac = P25_NAC_ANY }, { .chan = 0x1005, .nac = P25_NAC_ANY } };
 	static p25_follow_t f;
 	static uint8_t air[P25_UNIT_BYTES_MAX];
-	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY,
 				 .flags = P25_FOLLOW_ALL_GROUPS, .unit_id = 7, .ncc = 2, .cc = cc, .iden_set = 0x8001,
 				 .iden = idens, .hold_ms = 500, .fallback_ms = 2000 };
 	unsigned zero = 0, bad_state = 0, voice = 0, tunes_seen = 0;
@@ -2124,6 +2207,7 @@ static void air_run(uint32_t end_ms, double cpk, double sigma)
 
 			tune_pending = false;
 			tuned_hz = w->hz;
+			rig.ecfg.rx_nac = rig.ecfg.tx_nac = p25_follow_nac(&rig.fol);
 			rig.ecfg.rx_tgid = w->what == P25_FOLLOW_TUNE_GROUP ? (uint16_t)w->id : 0;
 			p25_engine_set(&rig.eng, &rig.ecfg);
 			p25_engine_retuned(&rig.eng);
@@ -2141,9 +2225,10 @@ static void rig_begin(const p25_follow_cfg_t *cfg, uint16_t told)
 	now_ms = 0;
 	sample_n = 0;
 	prov_us = 0xFFFF0000u;	// the clock wraps inside the run
-	rig.ecfg = (p25_engine_cfg_t){ .rx_nac = cfg->nac, .tx_nac = cfg->nac, .unit_id = cfg->unit_id, .trunk = true };
-	CHECK(p25_engine_begin(&rig.eng, &prov, &rig.ecfg, &ehooks, NULL), "engine begins");
 	p25_follow_begin(&rig.fol, cfg, &fhooks, NULL, now_ms);
+	uint16_t nac = p25_follow_nac(&rig.fol);
+	rig.ecfg = (p25_engine_cfg_t){ .rx_nac = nac, .tx_nac = nac, .unit_id = cfg->unit_id, .trunk = true };
+	CHECK(p25_engine_begin(&rig.eng, &prov, &rig.ecfg, &ehooks, NULL), "engine begins");
 	// The first tune: at once
 	tune_pending = false;
 	tuned_hz = tunes[0].hz;
@@ -2182,9 +2267,9 @@ static const struct { double cpk, sigma; uint16_t told; const char *what; } leve
 static void testAirSystem(void)
 {
 	static const sys_t sys = { .nac = NAC, .wacn = WACN, .sysid = SYSID, .site = 3, .adj_ch = 0x1010, .sccb_ch = 0x1006 };
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_DEAD }, { .hz = HZ_CC1 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_DEAD, .nac = NAC }, { .hz = HZ_CC1, .nac = NAC } };
 	static const uint16_t groups[] = { 300 };
-	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
 				 .talk_group = 100, .ngroups = 1, .groups = groups, .ncc = 2, .cc = cc };
 	static call_t script[6];
 
@@ -2252,8 +2337,8 @@ static void testAirLoss(void)
 {
 	static const sys_t sys = { .nac = NAC, .wacn = WACN, .sysid = SYSID, .site = 3, .sccb_ch = 0x1006 };
 	static const sys_t other = { .nac = NAC, .wacn = WACN, .sysid = 0x111, .site = 9 };
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
-	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 1, .cc = cc,
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .nac = NAC } };
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .talk_group = 100, .ncc = 1, .cc = cc,
 				 .fallback_ms = 4000 };
 	static call_t script[1];
 
@@ -2304,9 +2389,9 @@ static void testAirLoss(void)
 
 static void testExplicitStatus(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .nac = 0x123 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = 0xABCDE, .sysid = 0x234, .nac = 0x123, .ncc = 1, .cc = cc, .unit_id = 0 };
+	p25_follow_cfg_t cfg = { .wacn = 0xABCDE, .sysid = 0x234, .ncc = 1, .cc = cc, .unit_id = 0 };
 	uint8_t unit[512], norm[12];
 	uint8_t hdr[12] = { 0x37, 0x3D, 0, 7, 0x02, 0x34, 0x81, 0x3B, 0, 0, 0, 0 };
 	// Synthetic payloads with precomputed, complemented MSB-first CRC-32 (seed zero).
@@ -2375,11 +2460,11 @@ static void testExplicitStatus(void)
 // 41) or by the programming. An adjacent site's status naming it blocks nothing here
 static void testSysidBlocked(void)
 {
-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .nac = NAC } };
 	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
 		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
 	static p25_follow_t f;
-	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = NAC,
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY,
 				 .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT, .talk_group = 100, .ncc = 1, .cc = cc,
 				 .iden_set = 1u << 1, .iden = iden };
 	uint8_t b[P25_TSBK_BYTES];
@@ -2497,6 +2582,7 @@ int main(void)
 	testChannels();
 	testFollowHand();
 	testFollowPhase2();
+	testSiteNac();
 	testFollowOptions();
 	testAccess();
 	testAccessEarlyAnswers();

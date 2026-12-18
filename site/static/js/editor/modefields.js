@@ -24,6 +24,7 @@ export function parseSpec(spec, raw, t, r = {}) {
 	case "hex": {
 		if (s === "" || (spec.any && s === "*")) return { value: spec.any ? null : typeof spec.blank === "function" ? spec.blank(r) : spec.blank ?? 0 };
 		const n = spec.type === "hex" ? (/^(0x)?[0-9a-f]+$/i.test(s) ? parseInt(s.replace(/^0x/i, ""), 16) : NaN) : Number(s);
+		if (spec.valid && !spec.valid(n)) return { error: t(spec.error) };
 		return Number.isInteger(n) && n >= lo && n <= hi ? { value: n } : range();
 	}
 	case "freq": {
