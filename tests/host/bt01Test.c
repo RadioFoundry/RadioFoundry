@@ -373,8 +373,10 @@ static void test_timeout(void)
 	CHECK(!bt01_tick(&m, 2000 + BT01_TIMEOUT_MS - 1));
 	CHECK(m.ptt && m.linked);
 	CHECK(bt01_tick(&m, 2000 + BT01_TIMEOUT_MS));
-	CHECK(!m.ptt && !m.linked && m.key == 0 && next(&m, 9000) == 0);
+	CHECK(!m.ptt && m.key == 0 && m.linked);	// PTT and the key go; the session stays (silent when idle)
 	CHECK(!bt01_tick(&m, 99999));
+	bt01_changed(&m, BT01_P_CHANNEL);	// a change on the radio still reaches the idle microphone
+	CHECK(next(&m, 99999) > 0);
 	pl(&m, open_pl, sizeof(open_pl));
 	bt01_leave(&m);
 	CHECK(!m.linked && next(&m, 0) == 2 && out[0] == 0x62 && out[1] == 0x62);

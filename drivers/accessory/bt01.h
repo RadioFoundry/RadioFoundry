@@ -13,8 +13,9 @@
 // change, BT01_PUSH_GAP_MS apart: the microphone doesn't answer them. Every id the microphone sends is answered, so its menus never
 // stall; what a request changes in the radio is the core's (bt01_t.act).
 //
-// Each frame restarts BT01_TIMEOUT_MS: without one for that long the link ends and PTT and the key are let go, so a
-// microphone that goes away mid-transmission doesn't hold the transmitter on. 62 tells the microphone the link ended.
+// Each frame restarts BT01_TIMEOUT_MS: without one for that long PTT and the key are let go, so a microphone that goes
+// away mid-transmission doesn't hold the transmitter on. The session stays (over Bluetooth the microphone is silent when
+// idle, and the radio's pushes still go to it) until the radio ends it; 62 tells the microphone the link ended.
 #ifndef BT01_H
 #define BT01_H
 
@@ -257,7 +258,7 @@ static inline uint8_t bt01_diff(const hal_bt_mic_view_t *was, const hal_bt_mic_v
 	return what;
 }
 
-// Every poll: true when the link just timed out (PTT and the key were let go)
+// Every poll: true when PTT or the key was just let go for want of a frame
 static inline bool bt01_tick(bt01_t *m, uint32_t now)
 {
 	if (m->zone_to != 0xFFu && (uint8_t)((uint8_t)(now >> 4) - m->zone_at) >= BT01_ZONE_WAIT) {
@@ -268,8 +269,8 @@ static inline bool bt01_tick(bt01_t *m, uint32_t now)
 		m->last_ms = (uint16_t)now;
 		return false;
 	}
-	if (m->linked && (uint16_t)((uint16_t)now - m->last_ms) >= BT01_TIMEOUT_MS) {
-		bt01_down(m);
+	if ((m->ptt || m->key != 0u) && (uint16_t)((uint16_t)now - m->last_ms) >= BT01_TIMEOUT_MS) {
+		bt01_release(m);
 		return true;
 	}
 	return false;

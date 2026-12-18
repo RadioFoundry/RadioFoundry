@@ -724,16 +724,22 @@ static void port_in(const uint8_t *buf, size_t n, uint32_t now)
 }
 
 #if CONFIG_BT_HOSTLINK
+// A protocol holds the active port: a hotspot, CPS, TNC or PPP session, or a side frame under way
+static bool port_held(uint32_t now)
+{
+	bool held = (mode != HOSTLINK_IDLE) || ((side != NULL) && side->in_frame(now));
+#if CONFIG_NET_PPP
+	held = held || ppp_on;
+#endif
+	return held;
+}
+
 // Bytes from port p: the active port's go in; the other port takes over only between requests with nothing holding the
-// active one (no hotspot, CPS, TNC or PPP session, no side frame under way), else they are dropped
+// active one, else they are dropped
 static void port_take(const hal_stream_t *p, const uint8_t *buf, size_t n, uint32_t now)
 {
 	if (p != cur_port()) {
-		bool held = (mode != HOSTLINK_IDLE) || ((side != NULL) && side->in_frame(now));
-#if CONFIG_NET_PPP
-		held = held || ppp_on;
-#endif
-		if (held) {
+		if (port_held(now)) {
 			port_drops += n;
 			return;
 		}
@@ -757,6 +763,10 @@ static void bt_poll(uint8_t *buf, size_t cap, uint32_t now)
 		if (!bt_up) {
 			return;
 		}
+	}
+	if (active == p && !p->connected() && !port_held(now)) {
+		active = NULL;	// the Bluetooth link ended: output nobody asked for (the TNC's) goes to the host port again
+		dlog("hostlink: host port");
 	}
 	size_t n;
 

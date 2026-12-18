@@ -27,8 +27,8 @@ static volatile bool user_recent;
 static volatile bool forgive;		// the user searched or connected: the refused devices may be asked about again
 static hal_bt_peer_t asking;	// a device that linked unasked, waiting for the user's answer (ask)
 static bool ask;
-// The devices the user refused last: each gets nothing until the next search or start. Two: one may stay linked beside
-// another (refuse), then a second is refused
+// The devices the user refused or forgot last: each gets nothing until the next search or start. Two: one may stay
+// linked beside another (refuse), then a second is refused
 #define BT_REFUSED_MAX	2u
 static uint8_t refused[BT_REFUSED_MAX][6];
 static uint8_t refused_next;
@@ -292,6 +292,24 @@ bool bt_pair_request(hal_bt_peer_t *p)
 	return ask;
 }
 
+// A device refused or forgotten: nothing for it until the next search or start, even while it stays linked (beside
+// another device, or its disconnect not yet through)
+static void forgive_now(void)
+{
+	if (forgive) {
+		forgive = false;
+		memset(refused, 0, sizeof(refused));
+		refused_next = 0;
+	}
+}
+
+static void refuse(const uint8_t addr[6])
+{
+	forgive_now();	// a search before this answer forgives only the devices refused before it
+	memcpy(refused[refused_next], addr, 6);
+	refused_next = (uint8_t)((refused_next + 1u) % BT_REFUSED_MAX);
+}
+
 static bool pair_answer(bool accept)
 {
 	if (!ask) {
@@ -300,8 +318,7 @@ static bool pair_answer(bool accept)
 	ask = false;
 	redo = true;	// the next device waiting may be asked now
 	if (!accept) {
-		memcpy(refused[refused_next], asking.addr, 6);
-		refused_next = (uint8_t)((refused_next + 1u) % BT_REFUSED_MAX);
+		refuse(asking.addr);
 		return end_alone(&asking);
 	}
 	hal_bt_peer_t p = asking;
@@ -323,6 +340,7 @@ bool bt_disconnect(const hal_bt_peer_t *p)
 static bool forget(const hal_bt_peer_t *p)
 {
 	uint16_t key;
+	refuse(p->addr);
 	(void)end_alone(p);	// a module that is off or gone: the list changes anyway
 	redo = true;
 	return paired_walk(NULL, 0, 0, p->addr, &key) == 0 || codeplug_kv_remove(key);
@@ -333,6 +351,9 @@ static bool forget_all(void)
 	hal_bt_peer_t p;
 	uint16_t key;
 	bool ok = true;
+	for (uint8_t i = 0; board.bt->peers(HAL_BT_LINKED, i, &p, 1) != 0; i++) {
+		refuse(p.addr);	// until each disconnect is through
+	}
 	(void)bt_disconnect(NULL);
 	redo = true;
 	while (ok && paired_walk(&p, 0, 1, NULL, NULL) != 0 && paired_walk(NULL, 0, 0, p.addr, &key) != 0) {
@@ -603,11 +624,7 @@ void bt_tick(void)
 	if (board.bt == NULL) {
 		return;
 	}
-	if (forgive) {
-		forgive = false;
-		memset(refused, 0, sizeof(refused));
-		refused_next = 0;
-	}
+	forgive_now();
 	hal_bt_status_t st;
 	board.bt->status(&st);
 	if (!named && st.state == HAL_BT_ON && st.name_default) {

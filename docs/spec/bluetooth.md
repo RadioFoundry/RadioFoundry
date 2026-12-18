@@ -191,7 +191,7 @@ back from the module after it is set.
 | Pair a PTT button | A Low Energy scan: the module links the first PTT button it finds |
 | Connect | Link the address |
 | Disconnect, Disconnect all | End the link, or every classic link and the PTT button's. The module has no command that ends one classic link: a device's Disconnect is Disconnect all while another classic device is linked (`bt_ends_alone`) |
-| Forget | Off the paired list and allowed nothing at once; the link ends only when no other device shares its side (classic or Low Energy) |
+| Forget | Off the paired list and allowed nothing at once; the link ends only when no other device shares its side (classic or Low Energy). Like a refused device, it gets nothing while it stays linked, until the next search or restart |
 | Forget all devices | Every paired list entry removed and every link ended, after a question (screen `bluetooth-forget-all`, defaults to No) |
 | Name, PIN | Set on both the classic and the Low Energy side, then read back |
 | Levels | The headset's microphone and speaker gain, 5 steps mapped to the module's range |
@@ -210,6 +210,11 @@ back (`bt_port_t` route). **Radio speaker too** keeps the radio's own speaker pl
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
 link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). Anyone paired gets every debug link command except STUB, so the switch is off by default and
 the menu's **Computer link** row starts off at every power-on.
+
+The host link serves one port at a time. A request from the other port takes over only when no protocol holds the
+current one (a hotspot, CPS, TNC or PPP session, or a frame under way); otherwise its bytes are dropped and counted.
+Replies and output nobody asked for (the KISS TNC's received frames) go to the port of the last request. When the
+Bluetooth link ends with nothing holding it, the USB cable is the port again.
 
 | Buffer | Size | Why |
 |---|---|---|
@@ -287,8 +292,10 @@ of the bytes before it, counted in NNN; the microphone's have none.
 | other | Microphone | Settings, actions, screen state | `03 <id> 00 00` + sum, no effect yet |
 | 0x62 | Radio | `62` + sum: the link ended | |
 
-Each frame restarts a 4.5 s timer. When it runs out the link ends and PTT and the key are let go, so a microphone that
-goes away mid-transmission doesn't hold the transmitter on. Only the first 6 payload bytes are read; longer frames
+Each frame restarts a 4.5 s timer. When it runs out, PTT and the key are let go, so a microphone that goes away
+mid-transmission doesn't hold the transmitter on. The session stays, because the microphone is silent while idle: the
+radio's pushes (a call, a channel change) still go to it. The session ends when the module goes off or no device is
+linked any more. Only the first 6 payload bytes are read; longer frames
 (up to 157 bytes) are counted past. RAM: 16 B for the session, 10 B more for a cable's frame assembler.
 
 Over Bluetooth the BT01 also sends text payloads, `+PTT=P`, `+PTT=R` and `+KEY=`, which the parser reads as for any

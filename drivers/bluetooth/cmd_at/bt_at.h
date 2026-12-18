@@ -208,20 +208,25 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	uint8_t a[6];
 	bool addr = bt_addr(s, a);
 	if (addr && strcmp(s + 12, ",SPP") == 0) {
-		b->data_link = false;	// the host left: the other links stay
+		b->data_link = false;	// the host left: the other links stay, its PTT and Monitor end
 		memset(b->data_addr, 0, 6);
 		b->data_uses = 0;
+		b->mic_ptt = false;
+		b->monitor = false;
 		return;
 	}
 	bt_release(b);
 	if (!addr || bt_addr_zero(a)) {
 		b->links = 0;
-		return;
+	} else {
+		int i = bt_peer_find(b->linked, b->links, a);
+		if (i >= 0) {
+			b->links--;
+			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
+		}
 	}
-	int i = bt_peer_find(b->linked, b->links, a);
-	if (i >= 0) {
-		b->links--;
-		memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
+	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
+		b->data_link = false;	// a tunnel with no address rides a link: none is left
 	}
 }
 

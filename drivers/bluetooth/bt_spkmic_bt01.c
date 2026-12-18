@@ -27,7 +27,7 @@ void bt_spkmic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
 bool bt_spkmic_tick(bool on, uint32_t now)
 {
 	if (!on && mic.linked) {
-		bt01_down(&mic);	// no module to tell
+		bt01_down(&mic);	// no module or no link to tell
 	}
 	(void)bt01_tick(&mic, now);
 	return mic.ptt;

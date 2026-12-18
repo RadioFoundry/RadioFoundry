@@ -98,20 +98,26 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 	return u;
 }
 
-// What the data link may do: its named device's, else that of a linked device that carries data
+// What the data link may do: its named device's, else that of a linked device that carries data, else that of the one
+// classic device of no known kind (a paired device the module linked again by itself names only a profile)
 static inline uint8_t bt_data_uses(const bt_t *b)
 {
 	if (!bt_addr_zero(b->data_addr)) {
 		return b->data_uses;
 	}
-	uint8_t u = 0;
+	uint8_t u = 0, other = 0, others = 0;
+	bool data = false;
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
 		if (bt_kinds[k].data) {
 			u |= b->linked[i].uses;
+			data = true;
+		} else if (k == HAL_BT_KIND_OTHER && !bt_kinds[k].le) {
+			other = b->linked[i].uses;
+			others++;
 		}
 	}
-	return u;
+	return data ? u : (others == 1u ? other : 0u);
 }
 
 static inline bool bt_ptt(const bt_t *b)

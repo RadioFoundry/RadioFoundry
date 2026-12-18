@@ -239,8 +239,10 @@ static void test_stream(void)
 	CHECK(b.data_link && b.links == 1 && bt_linked(&b));
 	feed(&b, "+DATA:00,6\r\nFFE3\r\n");	// the payload's CR LF is payload, not a line end
 	CHECK(at.tunnel_data && b.lines == 4u && b.errors == 0u);
+	b.mic_ptt = true;	// the host keyed and pressed Monitor, then left
+	b.monitor = true;
 	feed(&b, "+DISC:2E955A00ABCD,SPP\r\n");
-	CHECK(!b.data_link && b.links == 1 && bt_ptt(&b));
+	CHECK(!b.data_link && b.links == 1 && bt_ptt(&b) && !b.mic_ptt && !b.monitor);
 }
 
 // An AX.25 frame with its FCS, as the board sends it: "+APRS:", the flag, the frame, the FCS low byte first, the flag
@@ -1110,12 +1112,29 @@ static void test_mic_is(void)
 	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER && b.linked[1].kind == HAL_BT_KIND_OTHER);
 }
 
+// A paired device the module linked again by itself names only a profile, so its kind is unknown: as the one classic
+// device linked it is the data link's, and the core's allowance for it counts; with two such devices, neither's
+static void test_data_uses_unknown(void)
+{
+	static const uint8_t mic[6] = { 0x3C, 0x8D, 0xB2, 0x10, 0x1B, 0x00 };
+	bt_t b;
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	CHECK(bt_allow(&b, mic, HAL_BT_USE_PTT));
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(b.mic_ptt && bt_ptt(&b));
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	CHECK(b.links == 2 && !bt_ptt(&b));
+}
+
 int main(void)
 {
 	test_stall();
 	test_a55a();
 	test_mic_bin();
 	test_mic_is();
+	test_data_uses_unknown();
 	test_stream();
 	test_session_steps();
 	test_presence();

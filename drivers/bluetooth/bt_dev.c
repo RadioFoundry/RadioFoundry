@@ -62,16 +62,19 @@ static void raw_put(const char *pre, const char *s, size_t n)
 	raw_seq++;
 }
 
+// Straight into the log line, no copy on the stack: it runs in the key scan's deepest frame (mic_send)
 static void raw_hex(const char *pre, const uint8_t *p, size_t n)
 {
 	static const char hex[] = "0123456789ABCDEF";
-	char h[RAW_LEN];
-	size_t k = 0;
+	char *d = raw_log[raw_seq % RAW_LINES];
+	size_t k = strlen(pre);
+	memcpy(d, pre, k);
 	for (size_t i = 0; i < n && k + 2u < RAW_LEN; i++) {
-		h[k++] = hex[p[i] >> 4];
-		h[k++] = hex[p[i] & 15u];
+		d[k++] = hex[p[i] >> 4];
+		d[k++] = hex[p[i] & 15u];
 	}
-	raw_put(pre, h, k);
+	d[k] = '\0';
+	raw_seq++;
 }
 #endif
 
@@ -390,7 +393,7 @@ uint8_t bt_dev_poll(uint32_t now)
 	uint8_t keys = ((CS->ptt != NULL ? CS->ptt(&bt) : bt_ptt(&bt)) ? BT_KEY_PTT : 0u) |
 		       (bt_monitor(&bt) ? BT_KEY_MONITOR : 0u);
 #if BT_SPKMIC
-	if (bt_spkmic_tick(on, now) && (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u) {
+	if (bt_spkmic_tick(on && bt_linked(&bt), now) && (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u) {
 		keys |= BT_KEY_PTT;
 	}
 #endif
@@ -403,7 +406,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		}
 	}
 	if (hello) {
-		(void)send_data(head, h, MIC_ANSWER, sizeof(MIC_ANSWER) - 1u, NULL);
+		(void)send_data(head, h, MIC_ANSWER, sizeof(MIC_ANSWER) - 1u, CS->mic_end);
 	}
 #if BT_SPKMIC
 	if (on) {

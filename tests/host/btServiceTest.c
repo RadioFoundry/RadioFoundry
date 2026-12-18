@@ -277,6 +277,10 @@ static void test_paired(void)
 	CHECK(links == 2 && !bt_ends_alone(&last) && !bt_ends_alone(&prev));
 	d = disconnects;
 	CHECK(ran(bt_forget(&last)) && disconnects == d && linked[0].uses == 0 && !bt_is_paired(last.addr));
+	CHECK(bt_scan(false));	// the user's search a moment ago, then a tick: the forgotten device, still linked, stays off
+	CHECK(ran(bt_forget(&last)));
+	bt_tick();
+	CHECK(!bt_is_paired(last.addr) && linked[0].uses == 0);
 	// A PTT button's link is apart from the classic ones: the classic device left alone ends by itself
 	links = 0;
 	link_up(&prev);

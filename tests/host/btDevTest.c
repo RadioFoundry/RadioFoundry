@@ -139,7 +139,7 @@ static void test_at_hello(void)
 	clear();
 	feed("+ADATA:01,7\r\n+BT MIC");
 	run(20);
-	CHECK(sent_text("AT+ADATA=01,009\r\n+RADIO OK") == 0 && sends == 1);
+	CHECK(sent_text("AT+ADATA=01,009\r\n+RADIO OK\r\n") == 0 && sends == 1);
 }
 
 // A speaker mic's answer ends in CR LF: the module passes a payload on only once that comes

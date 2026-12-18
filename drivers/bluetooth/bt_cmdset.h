@@ -199,7 +199,7 @@ typedef struct bt_cmdset {
 	const char *name_default;	// how the module's own name starts (the core names the module), NULL unknown
 	const char *line_end;		// what ends a typed bring-up line (hal_bt_t at) before it is framed
 	const char *reply_end;		// what follows a payload's bytes to BT_TO_REPLY, NULL nothing
-	const char *mic_end;		// what follows a payload's bytes to BT_TO_MIC, NULL nothing
+	const char *mic_end;		// what follows every payload's bytes to BT_TO_MIC, NULL nothing
 	// The state (b cleared, s cleared) at start; fitted: the board's detect line (true without one); steps: the
 	// set-up steps the module takes (bt_port_t steps). Returns the supply as it is now: 1 on, -1 unknown
 	int8_t (*init)(bt_session_t *s, bt_t *b, bool fitted, bool on, uint8_t steps, uint32_t now);
