@@ -120,6 +120,7 @@ typedef struct {
 	dmr_target_t talk_target;
 	dmr_listen_filter_t listen;
 	dmr_access_t access;		// voice PTT policy
+	uint16_t memory;		// stored channel number, 0 outside ordinary memory operation
 	uint16_t access_wait_ms;	// polite and busy: wait this long for the channel (0 = refuse at once)
 	uint8_t reply_window_s;		// group calls: 0 = off, up to 30
 	uint8_t reply_window_private_s;	// private calls: 0 = reply_window_s, up to 30
@@ -363,8 +364,12 @@ void dmr_call_set_rx_trace(bool on);
 // a call on our slot; RMO 180 ms without bursts on our slot, no call, and the last call over DMR_CALL_RMO_HANG_MS ago
 bool dmr_call_channel_clear(uint32_t now_ms);
 // Activity on the channel for the scan: the poll time of the last burst (not idle) on our slot with our color code,
-// a call or not (a late entry before its LC is known counts). False if none since the stack was initialized
-bool dmr_call_last_activity(uint32_t *ms);
+// a call or not (a late entry before its LC is known counts). slot_known: through a repeater, only bursts whose slot
+// is known. False if none since the stack was initialized
+bool dmr_call_last_activity(uint32_t *ms, bool slot_known);
+// The channel heard: the poll time of the last burst with our color code, any slot or kind (a repeater's idle bursts
+// too). False if none since the stack was initialized
+bool dmr_call_last_heard(uint32_t *ms);
 
 // --- Data and CSBK (core/dmr/dmrDataService.c sits on these) ---
 

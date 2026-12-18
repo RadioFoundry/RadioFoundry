@@ -226,6 +226,12 @@ mask the port read, so the read never lands inside one. The host test (`test_tic
 holds the burst only until the tick's first other transfer. On a part with 3 priority bits (13.11) the two levels are
 one: the read stays the tick's first transfer but waits for a system interrupt already running. Radios: HR_C5000.
 
+**1.17 Just after a retune, an idle burst can come as a PI header.** Symptom: dual watch showed Busy for a repeater with
+nobody talking. Cause: until the receiver's slot timing settles, the chip reports some of a repeater's idle bursts as data
+type 0 (PI header) with no CRC error, about 1 ms after the timeslot interrupt, and the stack counted them as activity on
+the channel. The 12 bytes are the idle message's and fail the PI header's CRC. Rule: check the PI header's own CRC (mask
+0x6969) before it counts for anything (`pi_header_ok`, `dmrCallTest` test_pi_header_activity). Radios: HR_C6000.
+
 ## 2. DMR modem timing: HR_C7000
 
 **2.1 The TX interrupts must be hooked.** Without the TX timeslot interrupt (vector 62) and the RF TX interrupt (vector 64) connected, the TX handler is never called and DMR TX never starts. TX states must run on the
@@ -1062,7 +1068,8 @@ Symptom: with 17.2 fixed, the same radio still never held on a DMR call: on the 
 stayed at its idle 65-103 during a call at -41 dBm, where the signal strength rose from -117 dBm. The DMR scan probed
 only on the noise reading, so it never saw a carrier within the dwell. Rule: on a DMR channel the scan also counts the
 signal strength, past the settle, against its own squelch scale (`RADIO_DMR_SQL_L1_DBM`, 3 dB a level: -100 dBm at the
-default level), so a stop probes whichever reading shows the signal (`test_scan_dmr_noise_deaf`).
+default level), so a stop probes whichever reading shows the signal (`test_scan_dmr_noise_deaf`). Dual watch's looks at the
+other channel in the wait use the same test (`scan_carrier`, `test_dual_wait_dmr`).
 
 **17.4 A strength reading above the DMR scale with no signal.**
 Symptom: on one radio (2026-11-14) the zone scan never reached the DMR test channel during a 7 s call. Its strength

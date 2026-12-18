@@ -529,8 +529,8 @@ typedef struct {
 	uint16_t scan_probes;	// this scan: stops probed (a carrier at the end of the dwell)
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
-	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a signal when the receiver last looked
-				// at it during the wait after a call on the other (shown, not played)
+	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a call (FM: a carrier) when the receiver last
+				// looked at it during the wait after a call on the other (shown, not played)
 	uint8_t dual_sel;	// dual watch: the selected channel as last asked for (0 A, 1 B); the UI follows a change
 				// it didn't ask for (the debug link)
 	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle): the UI keeps it off
@@ -754,7 +754,8 @@ void radio_req_reply_cancel(void);		// BACK on Home: end the DMR reply window
 // a codeplug contact, or back to whoever was heard last (their ID for a private call, the talkgroup for a group call).
 // In the VFO a typed ID or a contact is the VFO's own talk target, kept with its settings (CONFIG_VFO with CONFIG_DMR); the call
 // back is for now as on a channel
-void radio_req_dmr_target(uint32_t id, bool private_call);
+// saving is true only for the provisional choice made while writing a channel's default contact.
+void radio_req_dmr_target(uint32_t id, bool private_call, bool saving);
 void radio_req_dmr_contact(uint16_t index);
 void radio_req_dmr_call_back(void);
 void radio_req_dmr_target_clear(void);

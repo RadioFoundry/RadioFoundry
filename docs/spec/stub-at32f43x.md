@@ -6,7 +6,7 @@
 A small RAM monitor that installs, checks and backs up the internal flash of the AT32F43x radios behind a vendor
 bootloader, one image for all of them. It is the AT32F43x counterpart of the GD32F30x stub
 ([stub-gd32f30x.md](stub-gd32f30x.md)) and speaks the same protocol through the same engine (`stub/common/stubeng.c`),
-with the same 8-byte board record. A running RadioFoundry loads it through the debug link ([debuglink.md](debuglink.md)
+with the same board record (layouts 1 and 2). A running RadioFoundry loads it through the debug link ([debuglink.md](debuglink.md)
 3.18) and jumps to it with no power cycle. Which radios are on this platform: [feature-matrix.md](../feature-matrix.md).
 
 | Part | Where |
@@ -14,7 +14,8 @@ with the same 8-byte board record. A running RadioFoundry loads it through the d
 | RadioFoundry side: staging in the frame buffer, quiesce, copy, jump | `core/stubentry/stub_entry.c`, `platform/at32f43x/stub_entry.c`, `hal_system_t.enter_stub_staged / stub_run_addr / stub_image_ok` |
 | The stub | `stub/at32f43x/` (`make -C stub/at32f43x` writes `build/stub-at32f43x/at32stub.bin`) |
 | The target's facts and the board record check (portable) | `stub/at32f43x/at32stub.h`, `at32stub_board.c`, `at32stub_header.h` |
-| Host test | `tests/host/at32stubTest.c`: the sector map, the banks, the record, the image header (the other targets' images refused), the engine's rules at a bootloader end that is not on an STM32F4 sector |
+| The SPI NAND reader, shared with the GD32F30x stub | `stub/common/stubnand.c` (the bus and the record's NAND part, portable), `stub/at32f43x/at32stub_nand.c` (the pins) |
+| Host test | `tests/host/at32stubTest.c`: the sector map, the banks, the record, the image header (the other targets' images refused), the NAND record (ports A-H), the engine's rules at a bootloader end that is not on an STM32F4 sector |
 | Host tool | `stub/f4stub.py` (through `stub/stubtool.py`) and the web flasher's `f4stub.js`, shared with the other stubs; each embeds or serves this image (section 8) |
 | Host tool test | `tests/host/at32stubSim.c` with `f4stub_wire_check.py --at32`: the host tool against the real engine; `f4stub.py --self-test`; `site/tests/f4stub.test.mjs` |
 | Switch | `CONFIG_STUB_ENTRY`, on by default (`config/features.mk`) |
@@ -103,9 +104,12 @@ name.
 
 ## 5. Protocol and the board record
 
-The protocol and the 8-byte CONFIG record are the GD32F30x stub's ([stub-gd32f30x.md](stub-gd32f30x.md) 5): board id
-(nonzero, echoed by HELLO), layout 1, two reserved zero bytes, the application base (the bootloader's end, on a 4 KB
-sector, above sector 0), big endian.
+The protocol and the CONFIG record are the GD32F30x stub's ([stub-gd32f30x.md](stub-gd32f30x.md) 5): board id
+(nonzero, echoed by HELLO), layout 1 or 2, two reserved zero bytes, the application base (the bootloader's end, on a
+4 KB sector, above sector 0), big endian. Layout 2 adds the SPI NAND's 8 bytes, read by the same code as on the
+GD32F30x (`stub/common/stubnand.c`): the pins may be on ports A to H. The pins change only in how they are driven:
+CFGR output or input, OMODE push-pull, PULL up on an input, SCR to set and clear (`at32stub_nand.c`). PA15 is JTDI
+after reset and becomes GPIO when its mode is set. The external memory is read only, as on the GD32F30x.
 
 PEEK reads the flash size and UID words (0x1FFFF7E0-0x1FFFF7F3), the user system data (0x1FFFC000-0x1FFFC03F) and the
 first 128 KB of SRAM, which every EOPB0 setting leaves as SRAM. Everything else, the peripherals included, is refused.
@@ -125,7 +129,7 @@ first 128 KB of SRAM, which every EOPB0 setting leaves as SRAM. Everything else,
 
 | | Bytes |
 |---|---|
-| Image (at most 8,192) | about 7,100 |
+| Image (at most 8,192) | about 7,900 (the NAND reader about 900) |
 | RAM at run time (image, `.bss`, 4 KB stack) | about 28 KB of the 32 KB it may use |
 | RadioFoundry side (`CONFIG_STUB_ENTRY`) | about 1.3 KB of flash and 64 bytes of RAM (the loader's state; the frame buffer is borrowed) |
 
@@ -150,7 +154,8 @@ carries this image under `targets.at32f43x`, but no flasher route offers the stu
 | Sector size | the erase works with 2 KB or 4 KB sectors, but which one a part has is not confirmed on a part |
 | The zero-wait area | the first part of the flash is read through a zero-wait copy in SRAM. That the controller keeps the copy in step with an erase or a program is taken from the manual and not checked: the stub reads back each erased half and the host verifies every write by CRC, so a stale copy would show as a failed install, not a silent one |
 | The flash size and UID words | the stub reads them at 0x1FFFF7E0 and 0x1FFFF7E8, the platform's addresses, not checked on a part. A wrong size only narrows the map (it is cut to 1 MB either way) |
-| The vendor bootloader with an erased application | the interlock assumes a bootloader that finds the first application word erased stays in its update mode, as on the GD32F30x radios |
+| The bootloader with an erased application | seen on a radio of this platform after an install cut short: with the USB cable left connected, the radio started nothing and showed nothing, with or without the update-mode keys. After all power was removed (supply and USB cable) for 15 s, the update-mode keys held while power was connected reached the update mode, and an install there finished. Whether the bootloader enters its update mode without the keys is not checked, so recovery always holds them. While the radio is still on, the same command again attaches to the stub and carries on ([stub-stm32f4.md](stub-stm32f4.md) 7) |
 | A flasher route | the web flasher's update backends for these radios use the vendor update mode only |
+| The SPI NAND read | the reader is the GD32F30x stub's, on the pins the firmware uses; a whole read on a radio is not done yet |
 
 The switch is on: the code is written. What is untested is recorded in each radio's hardware page.

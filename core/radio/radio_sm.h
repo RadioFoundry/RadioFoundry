@@ -101,6 +101,10 @@
 					// LC from the second complete superframe at worst: about 1.1 s from the retune)
 #define RADIO_SCAN_DMR_CARRIER_MS 150	// DMR: a carrier this recent still counts (direct mode: 30 ms on air in 60)
 #define RADIO_SCAN_DMR_SYNC_AGE_MS 400	// DMR: bursts this recent are sync (a superframe and a slot)
+// Dual watch: how long a DMR look with a carrier or the channel's bursts but no call yet stays, from its settle, for the
+// modem to find a call in progress. Some modems find one only at its next voice sync or embedded LC, a superframe in
+// after taking the slot timing (on the radio up to 590 ms from the retune)
+#define RADIO_DUAL_DECIDE_MS	600
 #ifndef RADIO_SCAN_AIR_PROBE_MS
 #define RADIO_SCAN_AIR_PROBE_MS	700	// P25, NXDN: a carrier, waiting for a call of the channel's NAC or RAN (the engine
 					// starts at the retune; a P25 voice frame and its NID come every 180 ms)
@@ -159,7 +163,7 @@ typedef enum {
 	RREQ_BANDWIDTH,		// arg: radio_bw_t
 	RREQ_TONE,		// arg: radio_tone_arg()
 	RREQ_REPLY_CANCEL,	// DMR: end the reply window
-	RREQ_DMR_TARGET,	// DMR: arg = ID (bits 23:0) | private (bit 24)
+	RREQ_DMR_TARGET,	// DMR: arg = ID (bits 23:0) | private (bit 24) | saving as default (bit 25)
 	RREQ_DMR_CONTACT,	// DMR: arg = contact index
 	RREQ_DMR_CALL_BACK,	// DMR: talk to the last call heard
 	RREQ_DMR_TARGET_CLEAR,	// DMR: back to the channel's talk target
@@ -218,6 +222,12 @@ typedef enum {
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
 } radio_req_type_t;
 
+// RREQ_DMR_TARGET's argument
+static inline int32_t radio_dmr_target_arg(uint32_t id, bool private_call, bool saving)
+{
+	return (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u) | (saving ? 1u << 25 : 0u));
+}
+
 // RREQ_TONE's argument: which (RADIO_TONE_*) in bits 25:24, the tone type in 23:16, the value in 15:0
 static inline int32_t radio_tone_arg(uint8_t which, subtone_t t)
 {
@@ -272,7 +282,7 @@ typedef struct {
 	uint8_t bw, mode, color_code, timeslot;
 	subtone_t rx_tone, tx_tone;
 	uint8_t split;			// talkaround or reverse
-	bool manual, manual_private, hear_all_latch;	// DMR: a talk target for now, hear all latched
+	bool manual, manual_private, manual_saving, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
 	uint32_t manual_id;
 } radio_dual_keep_t;
@@ -431,9 +441,13 @@ typedef struct {
 	bool rx2_look_call;		// ... this look played a call for us
 	uint32_t rx2_look_ms;		// ... when the last look ended
 	// One receiver, in the wait after a signal: on the other channel for a look (scan.tuned_ms its start), the wait's
-	// start to go back to, and whether this look heard a signal
+	// start to go back to, whether this look heard a signal, and whether this wait had a look before it (a carrier
+	// alone keeps the mark then)
 	bool dual_peek;
 	bool dual_peek_heard;
+	bool dual_peek_again;
+	bool dual_peek_sync;	// this DMR look heard a carrier or its own color code, and stays until it decides ...
+	bool dual_peek_decided;	// ... for the call or against it
 	uint32_t dual_wait_ms;
 #endif
 #endif
@@ -526,7 +540,7 @@ typedef struct {
 	// A talk target chosen for now (RREQ_DMR_TARGET / _CONTACT / _CALL_BACK), on channel manual_ch
 	bool manual;
 	uint32_t manual_id;
-	bool manual_private;
+	bool manual_private, manual_saving;
 	uint8_t manual_ts;
 	uint16_t manual_ch;
 	bool manual_vfo;
