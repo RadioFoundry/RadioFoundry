@@ -202,3 +202,15 @@ test("every radio in development: the pre-release notice is the catalog's text u
 		if (name !== r.name) assert.doesNotMatch(p.text(), new RegExp(`the ${reName(r.name)}\\b`), `${r.id} as ${name}`);
 	}
 });
+
+test("a board's own notice shows on its own for every radio that has one, supported radios included", async () => {
+	const withNotice = RADIOS.filter((r) => r.flash.notice && r.flash.backend !== "none");
+	assert.ok(withNotice.some((r) => r.status === "supported"), "a supported radio with a notice");
+	for (const r of withNotice) {
+		const p = await openPage("");
+		await p.press("Install");
+		await p.press(r.name, 100);
+		assert.deepEqual(shown(p, "board-notice"), [r.flash.notice], r.id);
+		for (const pre of shown(p, "prerelease")) assert.ok(!pre.includes(r.flash.notice), `${r.id}: not inside the pre-release notice`);
+	}
+});
