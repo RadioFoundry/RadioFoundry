@@ -6,9 +6,9 @@
 #include <stddef.h>
 #include <string.h>
 
-// ── Commands (9.2): the sequence byte (the caller counts it), three bytes of command, 0x27, the parameters in ASCII, space padded as a
-// commercial portable sends them, 0x03 and the byte sum of everything before the sum ──
-#define WX_SEP		0x27		// a node's replies have 0x26 there
+// ── Commands (9.2): the sequence byte (the caller counts it), three bytes of command, the model byte, the parameters in ASCII, space
+// padded as a commercial portable sends them, 0x03 and the byte sum of everything before the sum ──
+#define WX_MODEL	0x33		// the portable the format was taken from; a node's replies have 0x26 there
 #define WX_END		0x03
 
 static const uint8_t code[4][3] = {
@@ -44,7 +44,7 @@ uint8_t ysf_wx_command(uint8_t cmd, uint8_t seq, uint32_t arg, const char *text,
 	out[n++] = (uint8_t)(seq & YSF_WX_SEQ_MAX);
 	memcpy(out + n, code[cmd == YSF_WX_SEARCH ? YSF_WX_ALL : cmd], 3);
 	n += 3;
-	out[n++] = WX_SEP;
+	out[n++] = WX_MODEL;
 	switch (cmd) {
 	case YSF_WX_DX:
 	case YSF_WX_DISCONNECT:
