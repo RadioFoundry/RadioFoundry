@@ -269,6 +269,28 @@ static inline void bt_data_byte(bt_t *b, uint8_t c)
 	b->n++;
 }
 
+// A speaker mic's data link names no address: its tunnel rides the mic's own hands-free link. The one linked device
+// of no known kind (never found by a search) is the mic, so it gets a mic's choices; with two, no guess
+static inline void bt_mic_is(bt_t *b)
+{
+	int at = -1;
+	for (uint8_t i = 0; i < b->links; i++) {
+		if (b->linked[i].kind == HAL_BT_KIND_MIC) {
+			return;
+		}
+		if (b->linked[i].kind == HAL_BT_KIND_OTHER) {
+			if (at >= 0) {
+				return;
+			}
+			at = (int)i;
+		}
+	}
+	if (at >= 0 && bt_addr_zero(b->data_addr)) {
+		b->linked[at].kind = HAL_BT_KIND_MIC;
+		b->link_gen++;
+	}
+}
+
 // A whole payload of b->n bytes: the data link is up. mic: from a link a speaker mic uses, so its binary protocol and
 // its lines (each ended by CR, LF or the payload's end) are read, else data only. The caller returns to lines
 static inline void bt_data_end(bt_t *b, bool mic)
@@ -283,6 +305,7 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	}
 	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {
 		b->data_kind = HAL_BT_KIND_MIC;	// a speaker mic opens its link with id 1 and its text
+		bt_mic_is(b);
 		return;
 	}
 	if (!mic || b->n >= BT_LINE_KEEP) {

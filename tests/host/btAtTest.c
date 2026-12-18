@@ -1088,11 +1088,34 @@ static void test_mic_bin(void)
 	CHECK(bin_id == 0 && b.mic_ptt);
 }
 
+// A BT01's data link names no address: the one unknown device linked is the mic, in either order; two, no guess
+static void test_mic_is(void)
+{
+	static const uint8_t f[] = "+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n";
+	bt_t b;
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	uint8_t gen = b.link_gen;
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC && b.link_gen != gen);
+	test_init(&b);
+	feed_n(&b, f, sizeof(f) - 1u);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_MIC);
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER && b.linked[1].kind == HAL_BT_KIND_OTHER);
+}
+
 int main(void)
 {
 	test_stall();
 	test_a55a();
 	test_mic_bin();
+	test_mic_is();
 	test_stream();
 	test_session_steps();
 	test_presence();

@@ -196,6 +196,9 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	if (name[0] != '\0' && !bt_is_profile(name)) {
 		bt_name(p->name, name);
 	}
+	if (b->data_kind == HAL_BT_KIND_MIC) {
+		bt_mic_is(b);	// the mic's data came first
+	}
 	b->link_gen++;
 }
 
