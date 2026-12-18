@@ -372,9 +372,9 @@ AIR_ISR void hrc7000_air_isr_sys(hrc7000_air_t *a)
 	}
 }
 
-AIR_ISR void hrc7000_air_isr_timeslot(hrc7000_air_t *a)
+AIR_ISR void hrc7000_air_isr_timeslot(hrc7000_air_t *a, bool tx_vector)
 {
-	w(a, C7_INTERP_CLEAR, C7_INT_TS_TX | C7_INT_TS_RX);
+	w(a, C7_INTERP_CLEAR, tx_vector ? C7_INT_TS_TX : C7_INT_TS_RX);
 	if (a->tx != HRC7000_AIR_RX) {
 		boundary(a, now(a));
 		notify(a);

@@ -517,7 +517,7 @@ static void test_tx_color_code(void)
 	dmr_tx_burst_t a = voice(0, 0x11);
 	CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, &a));
 	for (int i = 0; i < 68; i++) {
-		tick(false);	// a receive interrupt must not change CC during TX
+		hrc7000_dmr_isr_timeslot(&eng, false);	// a receive interrupt must not change CC during TX
 		tick(true);
 		if (REG(C7_LAYER2_TXRX_CTRL) == 0x80) {
 			CHECK((REG(C7_LOCAL_CC) & 0xFu) == 1);
@@ -620,11 +620,12 @@ static void test_tx(void)
 	// RX vector ticks don't drive a transmission
 	uint32_t t = eng.tick;
 	tick(false);
-	CHECK(eng.tick == t);
+	CHECK(eng.tick == t && REG(C7_INTERP_CLEAR) == C7_INT_TS_RX);
 
 	// Tick 1: the header is armed (TX RAM: 9 LC bytes and 3 zeros), PA one-shot started
 	tick(true);
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x80 && REG(C7_LAYER2_SEND_TYPE) == 0x10 && pa_arms == 1);
+	CHECK(REG(C7_INTERP_CLEAR) == C7_INT_TS_TX);
 	CHECK(buf[C7_TX_RAM + 5] == 9 && buf[C7_TX_RAM + 8] == 1 && buf[C7_TX_RAM + 9] == 0);
 	// The RF TX interrupt switches the RF chip to TX
 	hrc7000_dmr_isr_rftx(&eng);
@@ -775,6 +776,50 @@ static void test_tx_edges(void)
 		tick(false);
 		CHECK(eng.tick == t);
 	}
+}
+
+// A lost TX tick: the bursts keep their slot
+static void test_tx_slot_skipped(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t a = voice(0, 1);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &a));
+	uint32_t t0 = now;
+	for (int i = 0; i < 12; i++) {
+		int arms = pa_arms;
+		if (i == 5) {
+			now += 30000;
+		}
+		tick(true);
+		CHECK((pa_arms != arms) == ((now - t0) / 30000 % 2 == 1));
+	}
+	count_kind(0xFF, NULL);
+}
+
+// A new transmission with no receive tick since the last one, its slots 22.4 ms off: the bursts keep their slot
+static void test_tx_back_to_back(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	dmr_tx_burst_t d = { .kind = DMR_BURST_DATA_HEADER, .len = 10 }, a = voice(0, 1);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE) && hrc7000_dmr_tx_queue(&eng, &d));
+	for (int i = 0; i < 8 && hrc7000_dmr_is_transmitting(&eng); i++) {
+		tick(true);
+	}
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE) && hrc7000_dmr_tx_queue(&eng, &a));
+	now += 22400;
+	uint32_t t0 = now;
+	for (int i = 0; i < 8; i++) {
+		int arms = pa_arms;
+		if (i == 1) {
+			now += 200;
+		}
+		tick(true);
+		CHECK((pa_arms != arms) == ((now - t0) / 30000 % 2 == 1));
+	}
+	count_kind(0xFF, NULL);
 }
 
 // Wall time advances while the receive timeslot vector is silent, even across clock wrap.
@@ -2160,6 +2205,8 @@ int main(void)
 	test_tx();
 	test_tx_end_hold();
 	test_tx_edges();
+	test_tx_slot_skipped();
+	test_tx_back_to_back();
 	test_lost_requests();
 	test_tx_sync_and_listen();
 	test_tx_listen_rc();

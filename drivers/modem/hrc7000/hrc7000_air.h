@@ -161,7 +161,7 @@ void hrc7000_air_suspend(hrc7000_air_t *a);
 void hrc7000_air_resume(hrc7000_air_t *a);
 
 void hrc7000_air_isr_sys(hrc7000_air_t *a);
-void hrc7000_air_isr_timeslot(hrc7000_air_t *a);
+void hrc7000_air_isr_timeslot(hrc7000_air_t *a, bool tx_vector);
 void hrc7000_air_isr_rftx(hrc7000_air_t *a);
 // The board's modem task: receive samples through the soft modem, events to the callback, the transmit watchdog
 void hrc7000_air_poll(hrc7000_air_t *a);

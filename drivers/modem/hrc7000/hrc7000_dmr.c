@@ -69,6 +69,8 @@
 #define TC_LOCK_WAIT_TICKS	33u	// an aligned start through a repeater waits this long for the lock (1 s)
 #define PA_OFF_US		20000u	// the PA goes off at the first tick at least this long after the RF TX interrupt
 #define STALL_US		200000u
+#define TX_GRID_LATE_US		22500u	// a TX tick this late past its due time is the next slot's: one was missed
+#define TX_GRID_SLEW_US		30u	// the TX slot grid follows late ticks by at most this much a slot
 #define SYS_STUCK_US		50000u	// a system request pending this long with no handler run: its interrupt was lost
 #define SYS_LOOPS		4u
 #define AT_FRESH_TICKS		4u	// a slot's CACH AT bit is reported with the ticks for two frames after it was read
@@ -1033,9 +1035,19 @@ void hrc7000_dmr_isr_sys(hrc7000_dmr_t *e)
 	}
 }
 
+static uint32_t tx_grid_step(hrc7000_dmr_t *e, uint32_t t)
+{
+	uint32_t due = e->t_tx_grid + SLOT_US;
+	uint32_t missed = (int32_t)(t - due) >= 0 ? (t - due + SLOT_US - TX_GRID_LATE_US) / SLOT_US : 0u;
+	due += missed * SLOT_US;
+	int32_t late = (int32_t)(t - due);
+	e->t_tx_grid = late < 0 ? t : due + ((uint32_t)late < TX_GRID_SLEW_US ? (uint32_t)late : TX_GRID_SLEW_US);
+	return missed;
+}
+
 void hrc7000_dmr_isr_timeslot(hrc7000_dmr_t *e, bool tx_vector)
 {
-	w(e, C7_INTERP_CLEAR, C7_INT_TS_TX | C7_INT_TS_RX);
+	w(e, C7_INTERP_CLEAR, tx_vector ? C7_INT_TS_TX : C7_INT_TS_RX);
 	if (tx_vector) {
 		e->st.ts_tx_ints++;
 	} else {
@@ -1058,6 +1070,16 @@ void hrc7000_dmr_isr_timeslot(hrc7000_dmr_t *e, bool tx_vector)
 	bool same_slot = tx_vector && !e->tick_tx && t - e->t_rx_tick < SLOT_US / 2u;
 	if (!same_slot) {
 		e->tc_est ^= 1u;
+	}
+	if (tx_vector && e->tick_tx && e->tx_state != TXS_ARMING) {
+		uint32_t missed = tx_grid_step(e, t);
+		e->tick += missed;
+		if (missed & 1u) {
+			e->tx_our_next = !e->tx_our_next;
+			e->tc_est ^= 1u;
+		}
+	} else if (tx_vector) {
+		e->t_tx_grid = t;
 	}
 	e->tick_tx = tx_vector;
 	e->tick++;
