@@ -646,6 +646,16 @@ export async function grantedPorts(filters) {
 	});
 }
 
+// The granted ports that can be the one at `last` ({port, info}) after its device went away: that port itself first, then
+// the others with its USB IDs (a second cable of the same kind looks the same, so the caller checks what answers)
+export async function returnedPorts(filters, { port = null, info = {} }) {
+	const same = (await grantedPorts(filters)).filter((p) => {
+		const i = p.getInfo();
+		return i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId;
+	});
+	return same.sort((a, b) => (b === port) - (a === port));
+}
+
 // A granted port (grantedPorts) whose radio answers, so the page needs no chooser: want(probe) says whether it's the
 // radio expected. {stream, port, probe}, or null (none answered, the page shows the chooser). The probe is short: the
 // chooser opens only within a few seconds of the click that asked for it
