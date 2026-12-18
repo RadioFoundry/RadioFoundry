@@ -160,12 +160,12 @@ bool ysf_engine_tx_prepare(ysf_engine_t *e)
 	return air_voice_tx_prime(&e->av);
 }
 
-bool ysf_engine_tx_prepare_data(ysf_engine_t *e, const uint8_t *data, uint8_t len)
+bool ysf_engine_tx_prepare_data(ysf_engine_t *e, uint8_t dgid, const uint8_t *data, uint8_t len)
 {
 	if (e->cfg.tx_inhibit || !len || !air_voice_tx_can(&e->av, false))
 		return false;
 	if (air_voice_tx_begin(&e->av))
-		ysf_call_tx_begin_data(&e->tx, &e->cfg.tx, data, len);
+		ysf_call_tx_begin_data(&e->tx, &e->cfg.tx, dgid, data, len);
 	return air_voice_tx_prime(&e->av);
 }
 

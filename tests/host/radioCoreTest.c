@@ -11608,7 +11608,7 @@ static void yfar_list(void)
 	for (unsigned i = 0; i < 30; i++)
 		sum = (uint8_t)(sum + d[i]);
 	d[30] = sum;
-	CHECK(ysf_engine_tx_prepare_data(&yfar, d, sizeof d) && ysf_engine_tx_go(&yfar));
+	CHECK(ysf_engine_tx_prepare_data(&yfar, 0, d, sizeof d) && ysf_engine_tx_go(&yfar));
 	yfar_tx = true;
 	run(1500);
 }
@@ -11794,6 +11794,12 @@ static void test_ysf_wx(void)
 	CHECK(yfar.rx.stats.data_frames >= data0 + 4);		// header, FN 0, FN 1, terminator
 	// heard as a data transmission: a call without voice, from our callsign
 	CHECK(yfar.rx.stats.calls == 1 && yfar.rx.call.dt == YSF_DT_DATA && !strcmp(yfar.rx.call.src, "N0CALL"));
+	CHECK(yfar.rx.call.dgid == 0);				// the channel's DG-ID
+	// The status asks on DG-ID 127, the channel's being 0
+	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
+	CHECK(yfar.rx.stats.calls == 2 && yfar.rx.call.dt == YSF_DT_DATA && yfar.rx.call.dgid == YSF_WX_DX_DGID);
 
 	// A page of the room list asked for and not answered: the list held keeps its place, so asking again asks for the
 	// same page. Its first entry is the new one once the answer is here; a list nobody asked for isn't taken
@@ -11801,7 +11807,7 @@ static void test_ysf_wx(void)
 	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
 		run(10);
 	radio_ysf_wx(&w);
-	CHECK(w.asked == 2 && w.rooms_first != 21);
+	CHECK(w.asked == 3 && w.rooms_first != 21);
 	uint32_t serial0 = w.serial;
 	run(300);
 	yfar_list();
@@ -11820,7 +11826,7 @@ static void test_ysf_wx(void)
 	radio_req_ysf_wx(YSF_WX_DX, 0, NULL);
 	CHECK(hw.tx_calls == keyed0 && sm.view.tx_deny == TXDENY_RX_ONLY && sm.view.state != RS_TX_DENIED);
 	radio_ysf_wx(&w);
-	CHECK(w.asked == 2);
+	CHECK(w.asked == 3);
 	// Refused before the engine took it (an engine that receives only): the command isn't left for the next PTT,
 	// which sends voice once the engine can transmit
 	chans[3].rx_only = false;

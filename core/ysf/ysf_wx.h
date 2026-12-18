@@ -17,9 +17,12 @@ enum { YSF_WX_DX, YSF_WX_CONNECT, YSF_WX_DISCONNECT, YSF_WX_ALL, YSF_WX_SEARCH, 
 #define YSF_WX_ROOM_ID_MAX	99999u
 #define YSF_WX_HDR		80	// a reply's first bytes kept: the status reply's fields (to [74]) and a list's header
 
-// cmd's bytes for arg (CONNECT: the room ID; ALL and SEARCH: the first entry, 1-based; SEARCH: text) into out; their count, 0
-// for no such command
-uint8_t ysf_wx_command(uint8_t cmd, uint32_t arg, const char *text, uint8_t out[YSF_WX_CMD_MAX]);
+#define YSF_WX_SEQ_MAX		127	// the sequence byte counts 0 to this, then 0 again
+#define YSF_WX_DX_DGID		127	// the status command's DG-ID when the channel sends 0 (ysf.md 9.2)
+
+// cmd's bytes for arg (CONNECT: the room ID; ALL and SEARCH: the first entry, 1-based; SEARCH: text) into out, with
+// seq (0..YSF_WX_SEQ_MAX) as the sequence byte; their count, 0 for no such command
+uint8_t ysf_wx_command(uint8_t cmd, uint8_t seq, uint32_t arg, const char *text, uint8_t out[YSF_WX_CMD_MAX]);
 
 typedef struct {
 	char id[6];		// 5 digits

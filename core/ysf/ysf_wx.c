@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 
-// ── Commands (9.2): a sequence byte, three bytes of command, 0x27, the parameters in ASCII, space padded as a
+// ── Commands (9.2): the sequence byte (the caller counts it), three bytes of command, 0x27, the parameters in ASCII, space padded as a
 // commercial portable sends them, 0x03 and the byte sum of everything before the sum ──
 #define WX_SEP		0x27		// a node's replies have 0x26 there
 #define WX_END		0x03
@@ -35,13 +35,13 @@ static uint8_t sum8(const uint8_t *d, uint16_t n)
 	return s;
 }
 
-uint8_t ysf_wx_command(uint8_t cmd, uint32_t arg, const char *text, uint8_t out[YSF_WX_CMD_MAX])
+uint8_t ysf_wx_command(uint8_t cmd, uint8_t seq, uint32_t arg, const char *text, uint8_t out[YSF_WX_CMD_MAX])
 {
 	uint8_t n = 0;
 
 	if (cmd > YSF_WX_SEARCH)
 		return 0;
-	out[n++] = 0x00;
+	out[n++] = (uint8_t)(seq & YSF_WX_SEQ_MAX);
 	memcpy(out + n, code[cmd == YSF_WX_SEARCH ? YSF_WX_ALL : cmd], 3);
 	n += 3;
 	out[n++] = WX_SEP;

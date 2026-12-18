@@ -40,6 +40,7 @@ static radio_ysf_settings_t set;
 // (ysf_wx_rx_t.out): it goes with the engine, as the page needs the YSF channel anyway
 static uint8_t wx_buf[YSF_WX_CMD_MAX], wx_len, wx_cmd = YSF_WX_NONE;
 static uint32_t wx_arg;
+static uint8_t wx_num;			// the commands' sequence byte, +1 a command (ysf.md 9.2)
 static uint16_t wx_first = 1;		// the first entry of the list asked for last: rooms_first once its answer is here
 static radio_ysf_wx_t wx_state = { .asked_cmd = YSF_WX_NONE };
 static volatile uint8_t wx_seq;
@@ -401,8 +402,10 @@ static const ysf_engine_hooks_t dn_hooks = { v_start, v_update, v_voice, NULL, v
 
 bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text)
 {
-	wx_len = ysf_wx_command(cmd, arg, text, wx_buf);
+	wx_len = ysf_wx_command(cmd, wx_num, arg, text, wx_buf);
 	wx_cmd = wx_len ? cmd : YSF_WX_NONE;
+	if (wx_len)
+		wx_num = (uint8_t)(wx_num >= YSF_WX_SEQ_MAX ? 0 : wx_num + 1);
 	wx_arg = arg;
 	return wx_len != 0;
 }
@@ -675,13 +678,15 @@ static bool ysf_tx_prepare(void)
 	if (wx_cmd != YSF_WX_NONE) {
 		// A room command armed: this transmission is it, and ends by itself
 		uint8_t cmd = wx_cmd;
+		// The status asks on the channel's DG-ID, or on 127 when that is 0; the other commands on the channel's
+		uint8_t dgid = cmd == YSF_WX_DX && eng->cfg.tx.dgid == 0 ? YSF_WX_DX_DGID : eng->cfg.tx.dgid;
 
 		wx_cmd = YSF_WX_NONE;
 		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
 		// path): started for a room command too, its frames never read. tx_clear and tx_abort end it
 		if (radio_air_voice_modem() && !radio_air_voice_tx(true))
 			return false;
-		if (!ysf_engine_tx_prepare_data(eng, wx_buf, wx_len)) {
+		if (!ysf_engine_tx_prepare_data(eng, dgid, wx_buf, wx_len)) {
 			if (radio_air_voice_modem())
 				radio_air_voice_tx(false);
 			return false;

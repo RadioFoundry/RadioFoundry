@@ -466,7 +466,7 @@ transmits through the baseband's record path gets its samples onto the air only 
 
 ### 9.2 Commands
 
-A sequence byte (a commercial portable counts it; RadioFoundry sends 0x00), three bytes of command, 0x27 (the model
+A sequence byte (0 to 127, +1 a command, then 0 again, as a commercial portable counts it), three bytes of command, 0x27 (the model
 byte of the radio the layout was recorded from; other radios send their own, [ysf-app.md](ysf-app.md) 2), the
 parameters in ASCII, space padded as a commercial portable sends them (checked against an off-air recording), 0x03,
 then the byte sum of everything before the sum:
@@ -478,6 +478,9 @@ then the byte sum of everything before the sum:
 | Disconnect | `5D 2A 5F` | 10 spaces |
 | Room list | `5D 66 5F` | `01` and the first entry in 3 digits |
 | Search | `5D 66 5F` | `11`, the first entry in 3 digits (3 spaces for the first page), and the text in 16 characters, upper case, space padded |
+
+The status command goes out on DG-ID 127 when the channel's DG-ID is 0, as a commercial portable asks a node it doesn't
+know yet; on a channel with a DG-ID, on that one. The other commands use the channel's DG-ID.
 
 ### 9.3 Replies
 

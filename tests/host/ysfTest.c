@@ -1170,22 +1170,27 @@ static void testRooms(void)
 
 	// Commands, byte for byte
 	// As a commercial portable sends them (an off-air recording; its sequence byte counts, ours stays 0)
-	n = ysf_wx_command(YSF_WX_DX, 0, NULL, cmd);
+	n = ysf_wx_command(YSF_WX_DX, 0, 0, NULL, cmd);
 	CHECK(n == 17 && !memcmp(cmd, "\x00\x5D\x71\x5F\x27          \x03", 16) && cmd[16] == (uint8_t)(0x9B - 0x04), "DX");
-	n = ysf_wx_command(YSF_WX_CONNECT, 86787, NULL, cmd);
+	n = ysf_wx_command(YSF_WX_CONNECT, 0, 86787, NULL, cmd);
 	CHECK(n == 17 && !memcmp(cmd + 1, "\x5D\x23\x5F\x27" "86787     \x03", 15) && cmd[16] == (uint8_t)(0xC3 - 0x06),
 	      "CONNECT 86787");
-	n = ysf_wx_command(YSF_WX_DISCONNECT, 0, NULL, cmd);
+	n = ysf_wx_command(YSF_WX_DISCONNECT, 0, 0, NULL, cmd);
 	CHECK(n == 17 && !memcmp(cmd + 1, "\x5D\x2A\x5F\x27          \x03", 15) && cmd[16] == (uint8_t)(0x59 - 0x09),
 	      "DISCONNECT");
-	n = ysf_wx_command(YSF_WX_ALL, 21, NULL, cmd);
+	n = ysf_wx_command(YSF_WX_ALL, 0, 21, NULL, cmd);
 	CHECK(n == 12 && !memcmp(cmd + 4, "\x27" "01021\x03", 7), "ALL from 21");
-	n = ysf_wx_command(YSF_WX_SEARCH, 0, "pol", cmd);
+	n = ysf_wx_command(YSF_WX_SEARCH, 0, 0, "pol", cmd);
 	CHECK(n == 28 && !memcmp(cmd + 1, "\x5D\x66\x5F\x27" "11   POL             \x03", 26) &&
 	      cmd[27] == (uint8_t)(0xA0 - 0x07), "SEARCH");
-	n = ysf_wx_command(YSF_WX_SEARCH, 21, "xx", cmd);
+	n = ysf_wx_command(YSF_WX_SEARCH, 0, 21, "xx", cmd);
 	CHECK(n == 28 && !memcmp(cmd + 5, "11021XX              \x03", 22), "SEARCH from 21");
-	CHECK(ysf_wx_command(9, 0, NULL, cmd) == 0, "no such command");
+	CHECK(ysf_wx_command(9, 0, 0, NULL, cmd) == 0, "no such command");
+	// The sequence byte goes in byte 0 and into the sum; past 127 it starts again
+	n = ysf_wx_command(YSF_WX_DX, 0x24, 0, NULL, cmd);
+	CHECK(n == 17 && cmd[0] == 0x24 && cmd[16] == (uint8_t)(0x9B - 0x04 + 0x24), "DX, sequence 0x24");
+	n = ysf_wx_command(YSF_WX_DX, 0x80, 0, NULL, cmd);
+	CHECK(n == 17 && cmd[0] == 0x00, "sequence 128 is 0");
 
 	memset(&s, 0, sizeof s);
 	ysf_call_rx_init(&rx, &call_sink, &s);
