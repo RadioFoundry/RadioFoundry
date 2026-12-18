@@ -1045,7 +1045,11 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		b.len = n;
 		uint16_t mask = crc_mask(b.kind);
 
-		if (mask != 0 && n == 10) {
+		// An MBC continuation comes as 12 octets with the CRC zeroed, and its CRC has no mask: left as it came,
+		// every MBC failed the stack's check
+		bool cont = b.kind == DMR_BURST_MBC_CONT && n == 12;
+
+		if ((mask != 0 && n == 10) || cont) {
 			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
 			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
 			uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
