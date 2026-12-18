@@ -276,8 +276,8 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   plays and restarts the receiver. A call still on the air comes again with its LC, which the stack takes as a late
   entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
   after it ended.
-- CSBK, MBC header and data header come with the CRC the chip already checked. The engine rebuilds the CRC-CCITT
-  with its mask, so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
+- CSBK, MBC header, MBC continuation and data header come with the CRC the chip already checked (an MBC continuation
+  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
   mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted
   so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
   such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
