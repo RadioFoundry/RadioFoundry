@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT-D578UV SPI NAND: Kioxia TC58CVG1S3HRAIG-class (2 Gbit) or a GigaDevice part (manufacturer 0x98 or 0xC8), on GPIO
-// pins, bit-banged. The factory calibration is read from it; with CONFIG_NAND_STORAGE
-// the core's storage lives in RadioFoundry's own block range (6.3, flash_d578uv.c), the only blocks the driver will
-// program or erase. One recursive mutex serializes every NAND transaction once the scheduler runs: the storage layer
-// holds it across a whole read-modify-program sequence, which uses the chip's page buffer.
+// pins, bit-banged. The factory calibration is read from it, through the bad-block table in physical block 0
+// (spi-nand-bbt.md: d578uv_nand_read_factory, d578uv_nand_read_factory_any), assumed (not yet confirmed) to work the
+// same as on the AnyTone handheld family. With CONFIG_NAND_STORAGE the core's storage lives in RadioFoundry's own
+// block range (6.3, flash_d578uv.c), the only blocks the driver will program or erase. One recursive mutex serializes
+// every NAND transaction once the scheduler runs: the storage layer holds it across a whole read-modify-program
+// sequence, which uses the chip's page buffer.
 #include "d578uv.h"
 #include "config.h"
 #include "pins.h"
 #include "mcu_io.h"
 #include "flash/spi_nand/spi_nand.h"
+#include "flash/spi_nand/spi_nand_bbt.h"
 #include "hal_time.h"
 #include "app/watchdog.h"
 #include "FreeRTOS.h"
@@ -126,6 +129,50 @@ bool d578uv_nand_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_
 	bool ok = ready && spi_nand_read_any(&nand, addr, buf, len, ecc_failed);
 	d578uv_nand_unlock();
 	return ok;
+}
+
+// The bad-block table (spi-nand-bbt.md): RadioFoundry never writes physical block 0, so it can't change across a
+// boot. This board's RAM is too tight to keep a whole copy (SPI_NAND_BBT_COPY_LEN bytes) cached, as the d8x8 family
+// does, so only the current copy's slot is cached (spi_nand_bbt_find, once) and each lookup reads just the entry
+// count and the entries it needs (spi_nand_bbt_map_at) rather than a whole copy. bbt_loaded is set once the slot
+// search has run, whether or not it found a table, so a chip with none isn't rescanned on every factory read.
+// Assumed, not yet confirmed, to work the same as the AnyTone handheld family's (see the hardware page's open
+// questions)
+static uint32_t bbt_slot;
+static bool bbt_valid;
+static bool bbt_loaded;
+
+static bool bbt_read(void *ctx, uint32_t addr, void *buf, uint32_t len)
+{
+	(void)ctx;
+	return d578uv_nand_read_any(addr, buf, len, NULL);
+}
+
+static bool factory_map(uint32_t addr, uint32_t len, uint32_t *phys)
+{
+	if (len > SPI_NAND_BBT_BLOCK_SIZE - (addr % SPI_NAND_BBT_BLOCK_SIZE)) {
+		return false;
+	}
+	d578uv_nand_lock();
+	if (!bbt_loaded) {
+		bbt_valid = spi_nand_bbt_find(bbt_read, NULL, &bbt_slot);
+		bbt_loaded = true;
+	}
+	bool mapped = bbt_valid && spi_nand_bbt_map_at(bbt_read, NULL, bbt_slot, nand.blocks, addr, phys);
+	d578uv_nand_unlock();
+	return mapped;
+}
+
+bool d578uv_nand_read_factory(uint32_t addr, void *buf, uint32_t len)
+{
+	uint32_t phys;
+	return factory_map(addr, len, &phys) && d578uv_nand_read(phys, buf, len);
+}
+
+bool d578uv_nand_read_factory_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed)
+{
+	uint32_t phys;
+	return factory_map(addr, len, &phys) && d578uv_nand_read_any(phys, buf, len, ecc_failed);
 }
 
 #if CONFIG_NAND_STORAGE

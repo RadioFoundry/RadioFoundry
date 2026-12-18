@@ -177,6 +177,11 @@ uint16_t d578uv_nand_id(void);		// manufacturer << 8 | device, 0 if nothing answ
 bool d578uv_nand_read(uint32_t addr, void *buf, uint32_t len);
 // The same with a page whose ECC failed passed on (spi_nand_read_any): the factory calibration's first page reads so
 bool d578uv_nand_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
+// Factory data (calibration among it) at its own address, through the bad-block table (spi-nand-bbt.md): false
+// without a table or outside a single 128 KB block. Assumed, not yet confirmed, to work as on the AnyTone handheld
+// family
+bool d578uv_nand_read_factory(uint32_t addr, void *buf, uint32_t len);
+bool d578uv_nand_read_factory_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
 // The NAND's mutex (recursive): taken by every function here, and by the storage around each whole operation
 void d578uv_nand_lock(void);
 void d578uv_nand_unlock(void);
