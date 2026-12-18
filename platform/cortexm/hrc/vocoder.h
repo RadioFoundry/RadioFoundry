@@ -6,8 +6,8 @@
 // entry offsets and the placement differ. A board describes the builds it accepts (stm32_codec_profile_t) and defines
 // stm32_codec_profiles; vocoder.c gives the hal_vocoder_t. The merge on the user's machine writes the codec and its
 // descriptor (codec_desc.h); none of it is part of this repository or a release.
-#ifndef STM32_HRC_VOCODER_H
-#define STM32_HRC_VOCODER_H
+#ifndef CORTEXM_HRC_VOCODER_H
+#define CORTEXM_HRC_VOCODER_H
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -45,7 +45,7 @@ typedef struct {
 	uint8_t count;
 } stm32_codec_profiles_t;
 
-// Defined by each board that builds platform/stm32f4/hrc
+// Defined by each board that hosts the codec
 extern const stm32_codec_profiles_t stm32_codec_profiles;
 
 #if CONFIG_DMR
