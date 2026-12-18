@@ -274,6 +274,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `UI_SETTINGS` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `SCAN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SPECTRUM` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `SPECTRUM_WATERFALL` | ● | ● | ○ | ● | ● | ● | ○ | ● | ○ | ○ | ● |
 | `DUAL_WATCH` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `BEEP` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SIG_TONES` | ● | ● | ● | ● | ○ | ● | ● | ● | ○ | ● | ● |

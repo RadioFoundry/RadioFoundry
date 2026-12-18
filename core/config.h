@@ -8,6 +8,10 @@
 #ifndef CONFIG_SPECTRUM
 #define CONFIG_SPECTRUM			CONFIG_FM
 #endif
+// The spectrum analyzer's waterfall under its graph; needs SPECTRUM and the color screen settings
+#ifndef CONFIG_SPECTRUM_WATERFALL
+#define CONFIG_SPECTRUM_WATERFALL	(CONFIG_SPECTRUM && CONFIG_UI_COLOR)
+#endif
 #ifndef CONFIG_FM
 #define CONFIG_FM			1
 #endif
@@ -640,6 +644,9 @@
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
+#endif
+#if CONFIG_SPECTRUM_WATERFALL && !(CONFIG_SPECTRUM && CONFIG_UI_COLOR)
+#error "CONFIG_SPECTRUM_WATERFALL needs CONFIG_SPECTRUM and CONFIG_UI_COLOR"
 #endif
 #if !CONFIG_FM && !CONFIG_DMR
 #error "at least one of CONFIG_FM and CONFIG_DMR"
