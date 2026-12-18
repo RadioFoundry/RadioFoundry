@@ -19,13 +19,14 @@ so one set serves the self-hosted Gitea runner and GitHub.
 | `ui-gallery-comment.yml` | `ubuntu-24.04` | when `ui-gallery.yml` finishes on a pull request | posts the pull request's gallery comment with the changed screens attached |
 | `beep-reel.yml` | `ubuntu-24.04` | a pull request that changes the beeps (`core/radio/beep.c`, `beep.h`, the reel) | makes the beep reel with the base's beeps and with the pull request's, and uploads both videos and the changed beeps |
 | `manual.yml` | `ubuntu-24.04` | docs changes pushed to `main`, `v*` tags | the user manual PDF ([manual-pdf.md](manual-pdf.md)) |
+| `csky-image.yml` | `ubuntu-24.04`, `ubuntu-24.04-arm` | by hand on `main`, when the C-SKY toolchain changes | builds, checks and pushes the C-SKY image for amd64 and arm64 hosts under one tag ([runners](ci-runners.md#publishing-it-to-github-packages-ghcrio)) |
 | `release.yml` | `ubuntu-24.04`, and for rfoundry the hosted macOS / Windows runners | `v*` tags; pull requests that change rfoundry or this workflow (no release gate; `pr-tests.yml` runs the firmware packaging) | release images and rfoundry ([release.md](release.md)) |
 | `discord-release-notify.yml` | `ubuntu-24.04` | every push to upstream GitHub `main` that changes `ci.yml`'s source paths; by hand on `main` | posts a release notification with merged PRs and a `?version=<sha>` flasher link to Discord `#firmware-releases` (`DISCORD_FIRMWARE_RELEASES_WEBHOOK_URL`) |
 
 On GitHub, `ci.yml` and `nightly.yml` run only when the repository variable `RFOUNDRY_CI_GITHUB` is `true` (on a
 private copy, hosted runners use paid minutes). On Gitea they always run.
 
-Every job on GitHub runs on GitHub's hosted runners; only `hil.yml` has a runner of its own
+Every job on GitHub runs on GitHub's hosted runners (`csky-image.yml` on the arm64 one too); only `hil.yml` has a runner of its own
 ([runners](ci-runners.md)).
 
 Each change is checked once. A branch is tested through its pull request (`pr-tests.yml`), and `main` again after
@@ -186,7 +187,7 @@ The job summary lists the changed beeps. A video is about 240 KB; a beep's WAV 2
 | `reuse` | `reuse lint`, a warning (the `checks` job fails on it once `RFOUNDRY_CI_REUSE` is `true`) |
 
 The maximal build turns on every switch except the board's `BOARD_UNSUPPORTED` (the hardware can't),
-`BOARD_NOT_WRITTEN` (the code isn't written for the radio yet) and `MAXIMAL_SKIP` lists, and `CONFIG_AUDIO_PROBE`
+`BOARD_NOT_WRITTEN` (the code isn't written for the radio yet) and `MAXIMAL_SKIP` lists, and `CONFIG_BENCH_DIAG`
 ([build-config.md](../build-config.md#unsupported-not-written-unconfirmed)). Not-written switches stay off because
 they add code that doesn't run on the radio but still takes its flash and RAM, so a shared addition could push one
 radio over and fail CI on unrelated pull requests.
@@ -276,8 +277,8 @@ workflow types a version. Platforms that share a toolchain id must pin the same 
 
 | Toolchain | Set-up |
 |---|---|
-| `arm` | `tools/install-arm-toolchain.sh` copies the pinned toolchain into `~/opt` out of `[toolchain] image` (public on ghcr.io, pinned by digest, made by `tools/docker/toolchains/build-arm-ci.sh`), or downloads Arm's checksummed release when that fails; every time (no cache). A runner that has it already skips both. The build runs on the runner |
-| `csky` | csky-elf GCC on `PATH` when the runner has it; otherwise the csky-elf image (`[toolchain] image`, public on ghcr.io, or `RFOUNDRY_CSKY_IMAGE`): logged in to only when a workflow passes a registry (`RFOUNDRY_CSKY_REGISTRY`, for a private copy), pulled, then the job runs its build through `tools/docker/csky-toolchain/run.sh` (the action's `run` output) |
+| `arm` | `tools/install-arm-toolchain.sh` copies the pinned toolchain into `~/opt` out of `[toolchain] image` when one is pinned (public on ghcr.io, pinned by digest, made by `tools/docker/toolchains/build-arm-ci.sh`), or downloads Arm's checksummed release when that fails or none is pinned; every time (no cache). A runner that has it already skips both. The action points `ARM_GCC_DIR` at it, over any a runner image sets. The build runs on the runner |
+| `csky` | csky-elf GCC on `PATH` when the runner has the pinned version; otherwise the csky-elf image (`[toolchain] image`, public on ghcr.io, or `RFOUNDRY_CSKY_IMAGE`): logged in to only when a workflow passes a registry (`RFOUNDRY_CSKY_REGISTRY`, for a private copy), pulled, then the job runs its build through `tools/docker/csky-toolchain/run.sh` (the action's `run` output) |
 
 No workflow builds csky-elf GCC from source. The image is built by `tools/docker/csky-toolchain/build.sh`
 ([The csky-elf image](ci-runners.md#the-csky-elf-image)). Neither is cached

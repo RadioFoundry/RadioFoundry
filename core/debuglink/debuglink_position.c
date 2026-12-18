@@ -21,7 +21,8 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 	position_get_cfg(&c);
 	if (part == 1) {
 		// The first two keep the names they had as APRS settings
-		dl_text(t, "set.aprs_pos_src=%u\nset.aprs_dmr_gps=%u\nset.pos_ambiguity=%u\n", c.pref, c.dmr_gps, c.ambiguity);
+		dl_text(t, "set.aprs_pos_src=%u\nset.aprs_dmr_gps=%u\nset.ysf_gps=%u\nset.pos_ambiguity=%u\n", c.pref, c.dmr_gps,
+			c.ysf_gps, c.ambiguity);
 		dl_text_deg(t, "set.pos_lat", c.fix_lat);
 		dl_text_deg(t, "set.pos_lon", c.fix_lon);
 #if CONFIG_GPS
@@ -80,6 +81,7 @@ bool debuglink_cmd_position(const uint8_t *req, uint16_t len, uint8_t *st)
 	case DL_APRS_F_LAT: c.fix_lat = (int32_t)val; break;
 	case DL_APRS_F_LON: c.fix_lon = (int32_t)val; break;
 	case DL_APRS_F_DMR_GPS: c.dmr_gps = val != 0; break;
+	case DL_APRS_F_YSF_GPS: c.ysf_gps = val != 0; break;
 	case DL_APRS_F_POS_SRC:
 		if (val >= POSITION_PREF_COUNT) {
 			*st = DL_ST_BAD_ARG;

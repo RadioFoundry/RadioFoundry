@@ -819,6 +819,11 @@ static void rx_lock_slot(int8_t ts)
 	hrc6000_dmr_rx_lock_slot(&eng, ts);
 }
 
+static void rx_call_ended(void)
+{
+	hrc6000_dmr_rx_call_ended(&eng);
+}
+
 static bool tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 {
 	if (!active) {
@@ -950,6 +955,7 @@ static bool bs_keyed(void)
 
 const hal_dmr_modem_t stm32_hrc_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
+	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
@@ -983,10 +989,15 @@ static void air_event(const air_event_t *ev, void *ctx)
 	}
 }
 
-// The FM copy's band on this board (stm32_hrc_baseband), NULL when its RF chip doesn't feed the flat discriminator
+// The FM copy as this board gives it (its band and rx_eq), NULL when its RF chip doesn't feed the flat discriminator
 static const hal_baseband_t *air_tap(void)
 {
-	return hooks != NULL && hooks->air_tap ? &stm32_hrc_baseband : NULL;
+	return hooks != NULL ? hooks->air_tap : NULL;
+}
+
+static bool air_copy_only(void)
+{
+	return air_tap() != NULL && hooks->air_rx_copy;
 }
 
 // The chip's description (the HR_C5000 has no physical layer receive), NULL before stm32_hrc_dmr_init
@@ -997,7 +1008,7 @@ static const hrc_chip_t *air_chip(void)
 
 static uint32_t air_fit(const air_profile_t *p)
 {
-	uint32_t f = hrc6000_air_fit_tap(p, air_chip(), air_tap());
+	uint32_t f = hrc6000_air_fit_tap(p, air_chip(), air_tap(), air_copy_only());
 	if (f != 0 && (hooks == NULL || !hooks->air_verified)) {
 		f |= AIR_FIT_UNTESTED;
 	}
@@ -1013,7 +1024,7 @@ static void air_take(void)
 	eng.txq_tail = eng.txq_head;
 	air_lost.seen = 0;	// the session's stats start at 0
 	hrc6000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM,
-			 air_tap());
+			 air_tap(), air_copy_only());
 }
 
 // Rule 1 (hal_air.h): in DMR the speaker carries only the codec's PCM, and in the FM copy set-up the chip's FM
@@ -1022,7 +1033,7 @@ static void air_take(void)
 static bool air_open(const air_profile_t *p, air_event_cb_t cb, void *ctx)
 {
 	if (hooks == NULL || !active || air_on || hrc6000_dmr_is_transmitting(&eng)
-	    || hrc6000_air_fit_tap(p, air_chip(), air_tap()) == 0) {
+	    || hrc6000_air_fit_tap(p, air_chip(), air_tap(), air_copy_only()) == 0) {
 		return false;
 	}
 	air_cb = cb;
@@ -1110,7 +1121,7 @@ static void air_tx_abort(void)
 	}
 }
 
-static uint32_t air_now_us(void)
+uint32_t stm32_hrc_air_now_us(void)
 {
 	return now_us(NULL);
 }
@@ -1145,14 +1156,14 @@ static bool air_rx_counts(air_rx_counts_t *c)
 const hal_air_t stm32_hrc_air = {
 	.fit = air_fit, .open = air_open, .close = air_close, .rx_restart = air_rx_restart, .tx_begin = air_tx_begin,
 	.tx_queue = air_tx_queue, .tx_space = air_tx_space, .tx_end = air_tx_end, .tx_abort = air_tx_abort,
-	.now_us = air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
+	.now_us = stm32_hrc_air_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = air_rx_load, .rx_counts = air_rx_counts,
 	.tx_chunk_syms = HRC6000_AIR_SYMS,
 	.tx_queue_depth = HRC6000_AIR_TXQ, .tx_lead_ms = HRC6000_AIR_TX_LEAD_MS, .time_accuracy_us = HRC6000_AIR_TIME_US,
 };
 
 // --- hal_baseband_t: the FM copy as the board's receive tap (hrc6000_air.c) ---
 
-static bool tap_start(void)
+bool stm32_hrc_tap_start(void)
 {
 	if (air_tap() == NULL || !active || air_on || hrc6000_dmr_is_transmitting(&eng)) {
 		return false;	// no copy on this board, not in DMR, or a session or a DMR transmission holds the chip
@@ -1172,12 +1183,12 @@ static bool tap_start(void)
 	return true;
 }
 
-static uint16_t tap_read(int16_t *buf, uint16_t max)
+uint16_t stm32_hrc_tap_read(int16_t *buf, uint16_t max)
 {
 	return air_on ? hrc6000_air_tap_read(AIR, buf, max) : 0;
 }
 
-static void tap_stop(void)
+void stm32_hrc_tap_stop(void)
 {
 	if (!air_on || !AIR->tap) {
 		return;
@@ -1195,18 +1206,11 @@ static void tap_stop(void)
 	}
 }
 
-static uint32_t tap_time(void)
+uint32_t stm32_hrc_tap_time(void)
 {
 	return air_on ? hrc6000_air_tap_time(AIR) : now_us(NULL);
 }
 
-// The HR_C6000's FM receive RAM in the copy set-up (modem-hrc6000.md 10.6); no transmit path from the MCU
-const hal_baseband_t stm32_hrc_baseband = {
-	.rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_channels = 1, .rx_lo_hz = HRC6000_AIR_COPY_LO_HZ,
-	.rx_hi_hz = HRC6000_AIR_COPY_HI_HZ, .rx_counts_per_khz = HRC6000_AIR_COPY_COUNTS_PER_KHZ, .rx_start = tap_start,
-	.rx_read = tap_read, .rx_stop = tap_stop, .tx_start = NULL, .tx_write = NULL, .tx_stop = NULL,
-	.now_us = air_now_us, .rx_time_us = tap_time,
-};
 
 hrc_t *stm32_hrc_copy_chip(void)
 {
@@ -1450,6 +1454,14 @@ bool stm32_hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " b", m->tr_bursts);
 		put_kv(&o, " same", m->tr_miss_same);
 		put_kv(&o, " bad", m->tr_miss_bad);
+		break;
+	case 24:	// embedded LCs put together from the tap, voice indexes the EMB corrected; voice bursts with a CRC
+			// error, the last one's voice index and its place in the LC look
+		put_kv(&o, "emb", m->tr_emb_lcs);
+		put_kv(&o, " fix", m->tr_index_fix);
+		put_kv(&o, " cv", m->rx_crc_voice);
+		put_kv(&o, " i", m->crc_voice_idx);
+		put_kv(&o, " n", m->crc_voice_n);
 		break;
 	case 21:	// the split duplex TX half's BS outbound (split-duplex.md 11.6)
 #if CONFIG_HOTSPOT_SPLIT

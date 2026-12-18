@@ -77,7 +77,8 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
   and counts disagreements with the modem's flag (`data.rx_crc_flag_mismatch`); its own check decides.
 - Blocks count only within 400 ms of the previous header, CSBK or block (gotcha 5.4); others are dropped
   (`data.rx_blocks_stale`). Rate 1/2, 3/4 and 1 blocks, confirmed (serial number and CRC-9 skipped) and unconfirmed;
-  the packet's CRC-32 decides.
+  the packet's CRC-32 decides. Every block in a packet must use the same rate (TS 102 361-3 5.3.0). Response data
+  blocks are accepted only at Rate 1/2 (TS 102 361-1 8.2.2.3, 9.2.5).
 - Addressed to us: our ID, or a group that is the channel's talkgroup or in its listen list.
 - Confirmed data to us gets an ETSI response (ACK with its N(S)) before anything else (gotcha 5.6); bad or lost
   blocks a selective ACK, a CRC-32 failure with good blocks a NACK, a repeat of the packet we ACKed last (same N(S)
@@ -665,7 +666,7 @@ gateway's one-packet mailbox (#154): a host that sent a second datagram while th
 | Property | Value |
 |---|---|
 | Producers | the IP gateway (the host link task), zone sharing (any task); `airqPut`, `airqPutBatch` (all or none) |
-| Buffer | a static byte ring of `CONFIG_DMR_AIR_QUEUE_BYTES` octets (default 2048); no allocation |
+| Buffer | a static byte ring of `DMR_AIR_QUEUE_BYTES` octets (default 2048); no allocation |
 | Record | a 36-octet header, then the packet, rounded up to 4 octets. Each packet takes its own length, not a fixed slot |
 | Count | no limit but the bytes: a put is refused only when the packet doesn't fit |
 | Layout | a record never wraps. When the end of the buffer has no room, the end is left unused and the record goes at the start, so the data service reads the oldest in place while others are added |
@@ -678,7 +679,7 @@ gateway's one-packet mailbox (#154): a host that sent a second datagram while th
 datagrams. The RAM is the buffer only: raw (SAP 10) packets are built in the data service's burst list (12.8). Measured on one
 board's build: RAM use rose from 101,664 to 108,056 bytes of 131,068 with the queue, zone sharing and its screens,
 which leaves about 22 KB. A packet may come in two pieces (`airqItem_t.tail`), copied into the queue one after the
-other, so a zone share fragment needs no buffer of its own before the queue; boards with less headroom set a smaller `CONFIG_DMR_AIR_QUEUE_BYTES` (at least 2 x (36 + 612)).
+other, so a zone share fragment needs no buffer of its own before the queue; boards with less headroom set a smaller `DMR_AIR_QUEUE_BYTES` (at least 2 x (36 + 612)).
 
 #### 12.6.2 Chaining
 
@@ -709,7 +710,7 @@ ETSI DMR doesn't need a gap between data packets: each has its own data header, 
 
 #### 12.6.3 The guard
 
-Between separate transmissions the service waits `CONFIG_DMR_DATA_TX_GUARD_MS` (default 250 ms) after our own
+Between separate transmissions the service waits `DMR_DATA_TX_GUARD_MS` (default 250 ms) after our own
 transmission ended before it starts another that isn't a reply. Replies (ETSI responses, CSBK answers) are not held:
 the sender waits for them. The end is stamped at the first tick after the stack reports it, never before the real end.
 Lists held back are counted (`data.tx_guarded`).
