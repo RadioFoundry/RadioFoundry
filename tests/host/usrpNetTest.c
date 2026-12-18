@@ -278,6 +278,7 @@ void webctl_audio(const int16_t *pcm, uint32_t n, bool open)
 	wc_open += open;
 	wc_first = pcm[0];
 }
+void webctl_mic_view(dl_text_t *t) { (void)t; }
 
 static void test_usrp_rx(void)
 {

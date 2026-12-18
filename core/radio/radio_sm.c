@@ -7639,7 +7639,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_NET_USRP
 	// The board ends the injection itself at tx_off() / rx()
-	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull, AUDIO_TAP_VOICE)) {
+	if (sm->host_audio && !tap->fm_tx_inject(audio_mux_fm_pull_matched, AUDIO_TAP_VOICE)) {
 		board.radio->tx_off();
 		deny(sm, TXDENY_MODE);
 		return;

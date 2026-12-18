@@ -31,6 +31,9 @@ void webctl_peer_closed(int c);
 void webctl_closed(int c);
 void webctl_poll(uint32_t now_ms);
 void webctl_view(dl_text_t *t);
+#if CONFIG_NET_USRP
+void webctl_mic_view(dl_text_t *t);	// the microphone feed's counters (the USRP view prints them)
+#endif
 // Receive audio, a 20 ms frame (USRP's reader, usrp_net.c); open: the squelch is open, only then is it sent
 void webctl_audio(const int16_t *pcm, uint32_t n, bool open);
 #endif

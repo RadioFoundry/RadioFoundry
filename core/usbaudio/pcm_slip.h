@@ -49,5 +49,8 @@ uint32_t pcm_slip_fill(const pcm_slip_t *p);
 void pcm_slip_push(pcm_slip_t *p, const int16_t *pcm, size_t n);
 // n samples out; false when they are (partly) silence because it isn't primed or ran dry
 bool pcm_slip_pull(pcm_slip_t *p, int16_t *out, size_t n);
+// The same without the slip: every sample goes out as it came, for a consumer that matches its own rate to the fill
+// instead (tx_interp_rate_match), where a dropped sample is a step in the audio
+bool pcm_slip_pull_steady(pcm_slip_t *p, int16_t *out, size_t n);
 
 #endif
