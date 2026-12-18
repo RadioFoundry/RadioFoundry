@@ -316,7 +316,7 @@ its CRC and frame whitening against the clauses. The NXDN Scrambler uses the pub
 | A 6.25 kHz channel | radios set 12.5 kHz; whether a board's filter can do 6.25 is per board | table 2.3-1 |
 | A short sync | one wrong symbol in a header's FSW makes the framer miss the header (10 symbols, the fit's limit); the call is joined late at the next superframe | 5.3.1.2 |
 | Unit ID range | 1 to 65519 (the top IDs are special) | TS 1-B |
-| A board's transmit pulse | the provider's shaping at the profile's symbol rate and deviation, as its fit reports (`AIR_FIT_SHAPE_APPROX`, `AIR_FIT_DEV_APPROX`); whether a receiver of another make takes it is untested | 3.4, 3.5 |
+| A board's transmit pulse | the provider's shaping at the profile's symbol rate and deviation, as its fit reports (`AIR_FIT_SHAPE_APPROX`, `AIR_FIT_DEV_APPROX`); whether a receiver of another make takes it is untested. The deviation is the board's DMR calibration scaled to the profile ([modem-hrc6000.md](modem-hrc6000.md) 10.3, [modem-hrc7000.md](modem-hrc7000.md) 10.3), so it is as accurate as that calibration. At 2400 symbols/s each symbol is sent twice through the 4800 Bd pulse; a plain root raised cosine filter at 2400 Bd reads about 94 % of the outer level | 3.4, 3.5 |
 | Voice on air | the VCH bit order is settled against 7.2.1 (5); [manual on-air scrambler interoperability checked](../feature-matrix.md) | 7.2 |
 
 ## 10. Not written

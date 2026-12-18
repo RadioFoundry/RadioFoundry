@@ -114,6 +114,9 @@ bool uvf_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, uvf_display_panel_type());
 		put(&o, " cal ");
 		put(&o, uvf_cal_source());
+		if (uvf_cal_grid_fallback()) {
+			put(&o, "/grid");
+		}
 		break;
 	case 6: {
 		char w[28];

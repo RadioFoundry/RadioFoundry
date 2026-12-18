@@ -8,6 +8,7 @@
 // that reader uses (the rounding and its 64-bit floor cost an STM32 build about 100 bytes as a shared function).
 #ifndef RADIO_CAL_CURVE_H
 #define RADIO_CAL_CURVE_H
+#include <stdbool.h>
 #include <stdint.h>
 
 #define CAL_CURVE_MAX_POINTS	16u
@@ -99,6 +100,54 @@ static inline int32_t cal_curve_grid_at(uint32_t first, uint32_t step, const int
 		return values[i];
 	}
 	return cal_curve_segment(values[i], values[i + 1], x - first - i * step, step, flags);
+}
+
+// The factory tables of the radios on the 512-byte layout (a board's reader and docs/spec/hardware-*.md say which):
+// only the even points of a 9-point row are measured, and the points sit on the band ends of the table's frequency list
+// split by halving. The frequency list's other entries and the odd slots are not calibration, whatever they hold.
+
+// 2 BCD bytes, least significant first (100 kHz units for a frequency list's upper half); 0 if a nibble is not a digit
+static inline uint32_t cal_bcd16(const uint8_t *p)
+{
+	uint32_t v = 0;
+	for (int i = 1; i >= 0; i--) {
+		uint8_t hi = p[i] >> 4, lo = p[i] & 0xFu;
+		if (hi > 9 || lo > 9) {
+			return 0;
+		}
+		v = v * 100u + hi * 10u + lo;
+	}
+	return v;
+}
+
+// The band ends from the table's two BCD fields, true when both are in min..max and ascending
+static inline bool cal_band_ends(const uint8_t *first, const uint8_t *last, uint32_t min, uint32_t max, uint32_t *lo,
+	uint32_t *hi)
+{
+	*lo = cal_bcd16(first);
+	*hi = cal_bcd16(last);
+	return *lo >= min && *hi <= max && *lo < *hi;
+}
+
+// n points (2^k + 1) from lo to hi: the ends, the middle, then the middles between, so they are only as even as
+// integer halves allow
+static inline void cal_halving_points(uint32_t *points, uint8_t n, uint32_t lo, uint32_t hi)
+{
+	points[0] = lo;
+	points[n - 1u] = hi;
+	for (uint32_t step = (n - 1u) / 2u; step > 0; step /= 2u) {
+		for (uint32_t i = step; i < n - 1u; i += 2u * step) {
+			points[i] = (points[i - step] + points[i + step]) / 2u;
+		}
+	}
+}
+
+// Each odd point of a row replaced by the mean of its neighbors, rounded down
+static inline void cal_fill_odd_points(uint8_t *row, uint8_t n)
+{
+	for (uint8_t i = 1; i + 1u < n; i += 2) {
+		row[i] = (uint8_t)((row[i - 1] + row[i + 1]) / 2u);
+	}
 }
 
 #endif

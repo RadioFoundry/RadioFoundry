@@ -116,17 +116,19 @@ static void test_factory(void)
 	CHECK(p.power_dac[1] == 1080);
 	CHECK(p.fm_q == 0x30 + 7);		// 0x36 .. 0x38: 0x37
 
-	// Past the last point (480 MHz): extrapolate with the last slope; 490 MHz = point 8 + one step
+	// Past the last point (480 MHz, the band's standard end: this table's list is erased): the last value holds
 	CHECK(uvf_cal_at(490000000, &p));
-	CHECK(p.power_dac[1] == (64 + 9) * 16);
+	CHECK(p.power_dac[1] == (64 + 8) * 16);
+	CHECK(uvf_cal_at(480000000, &p) && p.power_dac[1] == (64 + 8) * 16);
 
-	// VHF: power grid starts at 135 MHz, gains at 136 MHz with 9.5 MHz steps
-	CHECK(uvf_cal_at(145000000, &p) && p.valid);
+	// VHF: the standard ends 136 and 174 MHz, five points; point 1 is 145.5 MHz
+	CHECK(uvf_cal_at(145500000, &p) && p.valid);
 	CHECK(p.power_dac[1] == 62 * 16);	// point 1 of the low row
 	CHECK(p.power_dac[0] == VHF_VLOW * 16);
 	CHECK(p.power_dac[3] == VHF_HIGH * 16);
-	CHECK(p.dmr_i == 0x60 + 0);		// 145 MHz is 9/9.5 of the way to point 1 (0x61): 0x60.95 -> 0x60
+	CHECK(p.dmr_i == 0x61);
 	CHECK(p.ref_offset == -8);
+	CHECK(uvf_cal_grid_fallback());		// no list ends in this table
 
 	// Below the first point: clamped to point 0
 	CHECK(uvf_cal_at(130000000, &p));
@@ -171,12 +173,85 @@ static void test_working_one_band_bad(void)
 
 	CHECK(uvf_cal_load());
 	uvf_cal_point_t p;
-	CHECK(uvf_cal_at(145000000, &p) && p.valid);
+	CHECK(uvf_cal_at(145500000, &p) && p.valid);
 	CHECK(p.power_dac[0] == 31 * 16);	// VHF: the working copy's very low row, point 1
 	CHECK(uvf_cal_at(400000000, &p) && p.valid);
 	CHECK(p.power_dac[0] == UHF_VLOW * 16 && p.power_dac[3] == UHF_HIGH * 16);	// UHF: the factory table, converted
 	CHECK(uvf_cal_at(446000000, &p) && p.valid);
 	CHECK(writes == 0);
+}
+
+// A table as the DM-1701's: the frequency list is in it and the UHF rows hold odd points that are not the means of their
+// neighbors (the old unit's DMR Q row: even points 37 35 35 33 32, odd ones 15 above their neighbors' mean). The reader
+// uses the even points only, on the halving grid between the list's ends (hardware-md380.md 11.3). Synthetic bytes
+static void put_list(uint8_t *t, uint16_t off, uint8_t n, const uint32_t *f10)
+{
+	for (uint8_t i = 0; i < n; i++) {
+		uint32_t v = f10[i];	// BCD, 10 Hz units, least significant byte first, the RX and TX halves alike
+		uint8_t b[4];
+		for (int k = 0; k < 4; k++) {
+			b[k] = (uint8_t)(((v / 10u % 10u) << 4) | (v % 10u));
+			v /= 100u;
+		}
+		memcpy(&t[off + i * 8], b, 4);
+		memcpy(&t[off + i * 8 + 4], b, 4);
+	}
+}
+
+static void build_dm1701(uint8_t *t)
+{
+	static const uint32_t uhf[9] = { 40002500, 40875500, 41752500, 42625500, 43502500, 44375500, 45252500, 46125500,
+					 46999500 };
+	static const uint32_t vhf[5] = { 13602500, 14542500, 15482500, 16422500, 17399500 };
+	build_factory(t);
+	put_list(t, 0x1B0, 9, uhf);
+	put_list(t, 0x100, 5, vhf);
+	fill(t, 0x1A0, 9, 30, 1);	// very low rows present: a working copy
+	fill(t, 0x1A9, 5, 30, 1);
+	static const uint8_t marker[8] = { 0x00, 0x25, 0x00, 0x40, 0x00, 0x45, 0x01, 0x40 };
+	memcpy(&t[0x1B0], marker, 8);
+	static const uint8_t q[9] = { 37, 52, 35, 50, 35, 49, 33, 47, 32 };
+	memcpy(&t[0x140], q, 9);
+	// Power high: flat, then rising at the last points; odd slots not the means
+	static const uint8_t high[9] = { 130, 200, 130, 100, 130, 90, 130, 149, 168 };
+	memcpy(&t[0x010], high, 9);
+	fill(t, 0x020, 9, 40, 1);	// low stays below high everywhere
+}
+
+static void test_odd_points_ignored(void)
+{
+	uint8_t t[512];
+	build_dm1701(t);
+	memcpy(working, t, 512);
+	memset(security, 0xFF, sizeof(security));
+	CHECK(uvf_cal_load());
+	CHECK(!uvf_cal_grid_fallback());
+	uvf_cal_point_t p;
+
+	// The points are 400.0, 408.7, 417.4, 426.1, 434.9, 443.6, 452.3, 461.1 and 469.9 MHz (halving 4000 and 4699, in 100
+	// kHz units: 4000 4087 4174 4261 4349 4436 4524 4611 4699). Even points of DMR Q: 37 35 35 33 32
+	CHECK(uvf_cal_at(400000000, &p) && p.dmr_q == 37);
+	CHECK(uvf_cal_at(417400000, &p) && p.dmr_q == 35);	// point 2
+	CHECK(uvf_cal_at(434900000, &p) && p.dmr_q == 35);	// point 4
+	CHECK(uvf_cal_at(452400000, &p) && p.dmr_q == 33);	// just above point 6 (4524)
+	CHECK(uvf_cal_at(469900000, &p) && p.dmr_q == 32);	// point 8
+	// Between two even points the line passes the odd point at the neighbors' mean
+	CHECK(uvf_cal_at(433400000, &p) && p.dmr_q == 35);	// the brief's case: 35 (today 45)
+	CHECK(uvf_cal_at(430000000, &p) && p.dmr_q == 35);	// today 50
+	CHECK(uvf_cal_at(439000000, &p) && p.dmr_q == 35);	// 4390 is between 35 (4349) and the mean 34 (4436), truncated; today's code gives 37
+	// Past the last point the value holds, and so does the power drive
+	CHECK(uvf_cal_at(480000000, &p) && p.dmr_q == 32 && p.power_dac[3] == 168 * 16);
+	CHECK(uvf_cal_at(469900000, &p) && p.power_dac[3] == 168 * 16);
+	// The power rows' odd points are filled too: point 1 of the high row is the mean of 130 and 130
+	CHECK(uvf_cal_at(408700000, &p) && p.power_dac[3] == 130 * 16);
+	// VHF's five points are all real, on the list's ends 136.0 and 173.9 MHz: 1360 1455 1549 1644 1739
+	CHECK(uvf_cal_at(145500000, &p) && p.dmr_q == 0x41);
+	CHECK(writes == 0);
+
+	// List ends that are not BCD: the band's standard ends
+	t[0x1F3] = 0xAA;
+	memcpy(working, t, 512);
+	CHECK(uvf_cal_load() && uvf_cal_grid_fallback());
 }
 
 static void test_blank(void)
@@ -245,6 +320,7 @@ int main(void)
 	test_factory();
 	test_working();
 	test_working_one_band_bad();
+	test_odd_points_ignored();
 	test_blank();
 	test_direct_tx_ref();
 	test_dmr_rx_offset();

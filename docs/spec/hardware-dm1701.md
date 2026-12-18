@@ -1437,7 +1437,12 @@ converting: low x= k1, mid x= k2, high x= k3.
 
 ### 12.2 Table layout (512 bytes)
 
-UHF rows have 9 points (400-480 MHz), VHF rows 5 points. "Used" says whether the open firmware applies it.
+UHF rows have 9 points, VHF rows 5 points. The points sit at the band ends of the table's own frequency list (12.3);
+on the two units measured, 400.0-469.9 MHz UHF and 136.0-173.9 MHz VHF. **Only the even UHF points are measured**: each
+odd one is the mean of its neighbors, rounded down, in every 9-point row from 0x010 to 0x1A0, with one exception. The
+DMR Q row (0x140) of both units holds other values in its odd slots (one unit 5 below the neighbors' mean, the other
+15 above), so the reader fills them in RAM and never uses what the flash holds there. The VHF rows' 5 points are all
+real. "Used" says whether the open firmware applies it.
 
 | Offset | Size | Meaning | Used / how |
 |---|---|---|---|
@@ -1489,12 +1494,12 @@ UHF rows have 9 points (400-480 MHz), VHF rows 5 points. "Used" says whether the
 | 0x0EA | 5 | VHF squelch 1 open | no |
 | 0x0EF | 5 | VHF squelch 1 close | no |
 | 0x0F4 | 12 | unknown | |
-| 0x100 | 40 | VHF calibration frequencies: 10 x 4 bytes BCD (5 RX/TX pairs) | no |
+| 0x100 | 40 | VHF calibration frequencies: 10 x 4 bytes BCD (5 RX/TX pairs); the first and last (0x102, 0x122) are the band ends | yes, the ends only (12.3) |
 | 0x128 | 8 | unknown | |
-| 0x130 | 9 | UHF DMR I gain | yes, HR_C6000 4:0x45 in DMR |
+| 0x130 | 9 | UHF DMR I gain | yes, HR_C6000 4:0x45 in DMR; also sets the deviation of NXDN, P25 and M17 ([modem-hrc6000.md](modem-hrc6000.md) 10.3) |
 | 0x139 | 5 | VHF DMR I gain | yes |
 | 0x13E | 2 | unknown | |
-| 0x140 | 9 | UHF DMR Q gain | yes, HR_C6000 4:0x46 in DMR |
+| 0x140 | 9 | UHF DMR Q gain (odd slots are not calibration, see above) | yes, HR_C6000 4:0x46 in DMR; sets the deviation as 0x130 does |
 | 0x149 | 5 | VHF DMR Q gain | yes |
 | 0x14E | 2 | unknown | |
 | 0x150 | 32 | unknown | |
@@ -1510,25 +1515,31 @@ UHF rows have 9 points (400-480 MHz), VHF rows 5 points. "Used" says whether the
 | 0x1A0 | 9 | UHF very low power (derived, 12.1) | yes |
 | 0x1A9 | 5 | VHF very low power (derived) | yes |
 | 0x1AE | 2 | unknown | |
-| 0x1B0 | 72 | UHF calibration frequencies: 18 x 4 bytes BCD (9 RX/TX pairs); the first 8 bytes double as the working-copy marker | no |
+| 0x1B0 | 72 | UHF calibration frequencies: 18 x 4 bytes BCD (9 RX/TX pairs); the first 8 bytes double as the working-copy marker (400.025 / 400.145 MHz); the first and last (0x1B2, 0x1F2) are the band ends | yes, the ends only (12.3) |
 | 0x1F8 | 8 | unknown | |
 
 BCD frequency format: 4 bytes little-endian BCD, 10 Hz units (00 25 00 40 = 400.02500 MHz).
 
 ### 12.3 Interpolation against frequency
 
-Frequencies in 10 Hz units; above 300 MHz use the UHF row.
+The rule is the MD-380's ([hardware-md380.md](hardware-md380.md) 11.3), from one shared helper (`radio/cal_curve.h`).
+Above 300 MHz use the UHF row.
 
-| Row kind | Band | First point | Step | Points |
-|---|---|---|---|---|
-| power | UHF | 400 MHz | 10 MHz | 9 |
-| power | VHF | 135 MHz | 10 MHz | 5 |
-| I/Q gains, RX tuning | UHF | 400 MHz | 10 MHz | 9 |
-| I/Q gains, RX tuning | VHF | 136 MHz | 9.5 MHz | 5 |
+- Points: the band's first and last list entry (0x102 / 0x122 VHF, 0x1B2 / 0x1F2 UHF; the upper half, 4 BCD digits in
+  100 kHz units) are point 0 and the last point; the rest split by halving with integer halves. For 400.0-469.9 MHz:
+  4000, 4087, 4174, 4261, 4349, 4436, 4524, 4611, 4699. The list's other entries are not used (the units seen have
+  them spaced about 8.75 MHz, near but not on these points).
+- Fallback: when the ends are not BCD, out of range (VHF 130-180 MHz, UHF 390-490 MHz) or not ascending, the band's
+  standard ends are used: 136.0-174.0 and 400.0-480.0 MHz. The diagnostics page then shows `/grid` after the calibration
+  source.
+- UHF odd points: replaced by the neighbor means before the table is checked or used (12.2).
+- The frequency is taken in 100 kHz units, truncated (the TX frequency for every row). The value is linear between the
+  two neighboring points, truncated, and held at the first and last point outside them.
+- Power and RX-tuning points are scaled x16 (8-bit to 12-bit DAC), gains stay 8-bit.
 
-index = (f - first) / step, clamped to the row; linear interpolation between point[index] and point[index+1]; above the
-last point, extrapolate with the slope of the last segment. Power and RX-tuning points are scaled x16 (8-bit to 12-bit
-DAC), gains stay 8-bit (clamp 0..255). Power uses the TX frequency; gains use the TX frequency too.
+Earlier firmware read a fixed grid instead (power from 135 or 400 MHz in 10 MHz steps, gains from 136 MHz in
+9.5 MHz steps on VHF), used all 9 UHF points as stored and extended past the last. On the old unit the DMR Q odd
+slots made DMR deviation 31 % high at 433 MHz (and 10-47 % high over most of UHF), and NXDN, P25 and M17 with it.
 
 ### 12.4 Reference oscillator offset
 
