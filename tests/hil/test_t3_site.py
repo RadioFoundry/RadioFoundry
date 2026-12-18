@@ -5,12 +5,14 @@ on the air, on a CONFIG_DMR_TRUNK build. The system is set up over the debug lin
 control channel, talkgroup, start), RAM only; every test stops it and resets the staged system after, and the
 restore_radio fixture puts the channel and the power back. Everything is read from the view's `t3` section.
 
-The site is the rig's, always on the air: nothing here transmits for it. The rig gives it with --t3-rx-mhz (its
-control channel as the radio receives it), --t3-tx-mhz (where the radio transmits to it), --t3-lcn (the control
-channel's logical channel number), --t3-system "MODEL,NET,SITE" (model 0 tiny .. 3 huge), --t3-cc and --t3-tg, the
-talkgroup the radio registers with and calls; --t3-peer is a second radio ID the individual call goes to (the site
-must grant calls to it). The tests that transmit key at the radio's lowest power. A granted call is sent on the
-payload channel's inbound frequency: when the site's payload channels aren't on the control channel's carrier, give
+The site is the rig's, always on the air, or one the bench board runs for the run (--t3-bench-site OUT:IN,...: its
+carriers, the first the control channel; the other --t3-* options follow from it, and its two simulated radios make the
+call and the cease when --t3-call-cmd and --t3-cease-cmd aren't given). Nothing else here transmits for it. The rig
+gives it with --t3-rx-mhz (its control channel as the radio receives it), --t3-tx-mhz (where the radio transmits to it),
+--t3-lcn (the control channel's logical channel number), --t3-system "MODEL,NET,SITE" (model 0 tiny .. 3 huge), --t3-cc
+and --t3-tg, the talkgroup the radio registers with and calls; --t3-peer is a second radio ID the individual call goes
+to (the site must grant calls to it). The tests that transmit key at the radio's lowest power. A granted call is sent on
+the payload channel's inbound frequency: when the site's payload channels aren't on the control channel's carrier, give
 theirs with --t3-payload-tx-mhz (comma separated), as the firmware's test TX limit allows only the run's transmit
 frequencies. Each must be in tx_mhz. A run that transmits holds what the rig asks for the site's frequencies and the
 radio (locks, leases); the tests don't take any.
@@ -104,7 +106,8 @@ import time
 import pytest
 
 from rfoundry_debug import VIEW_SECTIONS, as_int, DebugLink, CPKV_SYSTEM, CPKV_SYS_CHAN, CPKV_CH_TAG
-from rfoundry_hil import counter_deltas, skip
+from rfoundry_hil import counter_deltas, skip, speech_file
+import hil_config
 from hil_config import rig, tx_allowed
 
 # The debug link's names (docs/spec/debuglink.md, the t3 section); kept here so a rename touches one place
@@ -152,6 +155,8 @@ PEAK_MIN = 1000     # as test_dmr_voice: decoded speech peaks at thousands
 CEASE_S = 4.0       # the command, the site's RC (every 360 ms), two heard, the over ended after its burst F
 CEASE_HOLD_S = 1.5  # PTT held on after the cease: no new over
 FOLLOW_ALL_S = 180.0  # a busy site's next call on another talkgroup
+BENCH_CALL_MS = 6000  # the bench site's simulated radio's call (test_t3_follow_speech): 100 voice frames
+MODELS = ("tiny", "small", "large", "huge")
 CP_SYS = 7          # the codeplug system slot the cp tests write (the last: the user's come first)
 CP_CHAN = 0xF0      # the system entry they write (CPKV_SYS_CHAN + it)
 
@@ -196,8 +201,41 @@ def wait_t3(radio, pred, timeout, what):
     return radio.wait_for(pred, timeout, interval=0.2, sections=(SECTION, "t3_roam", "t3_ra", "core"), what=what)
 
 
+@pytest.fixture(scope="session")
+def t3_bench(pytestconfig, request):
+    """The Tier III site the bench board runs (--t3-bench-site): started before the first test that needs a site and
+    stopped after the run, its simulated radios' voice the run's speech (--ambe); None when the site is the rig's own.
+    One carrier is a composite control channel (TS2 payload, TS1 lent when it's busy); more are payload carriers."""
+    cars = hil_config.t3_bench_site(pytestconfig)
+    if not cars:
+        yield None
+        return
+    bench = request.getfixturevalue("sdr_bench")
+    model, net, site_no = (int(x, 0) for x in str(pytestconfig.getoption("--t3-system")).split(","))
+    tier3 = {"system": {"model": MODELS[model & 3], "net": net, "site": site_no, "par": "ab"},
+             "services": {"transmit_interrupt": True}, "timers": {"hang_s": 3}}
+    if len(cars) == 1:
+        tier3["services"].update(composite_tscc=True, composite_late_entry=True)
+    bench.site_start("t3", cars, pytestconfig.getoption("--t3-cc"), tier3, air_ms=2,
+                     air_id=hil_config.BENCH_SITE_AIR_ID, air_tg=hil_config.BENCH_SITE_TG,
+                     ambe=speech_file(pytestconfig, "--ambe", 9))
+    try:
+        yield bench
+    finally:
+        bench.site_stop()
+
+
+def site_cmd(pytestconfig, t3_bench, name, what, line):
+    """The rig's command for name (--t3-call-cmd, --t3-cease-cmd), else on the bench's site the line for its simulated
+    radios, else skip (opt_in)"""
+    if pytestconfig.getoption(f"--{name}") is None and t3_bench is not None:
+        return lambda: t3_bench.site_air(line)
+    cmd = rig(pytestconfig, name, what)
+    return lambda: subprocess.run(cmd, shell=True, check=True, timeout=30)
+
+
 @pytest.fixture
-def trunk(radio):
+def trunk(radio, t3_bench):
     """The radio with Tier III built in; the system stopped and the staged one reset after"""
     if "DMR_TRUNK" not in radio.features():
         skip("not_built", "built without Tier III trunking (CONFIG_DMR_TRUNK=n)")
@@ -737,9 +775,10 @@ def test_t3_other_system(trunk_tx, pytestconfig):
 
 @pytest.mark.feature("dmr_trunk_tx")
 @pytest.mark.radio_tx
-def test_t3_follow_speech(trunk_tx, pytestconfig):
+def test_t3_follow_speech(trunk_tx, pytestconfig, t3_bench):
     s = site(pytestconfig)
-    cmd = rig(pytestconfig, "t3-call-cmd", "a call with speech from another radio on the site")
+    cmd = site_cmd(pytestconfig, t3_bench, "t3-call-cmd", "a call with speech from another radio on the site",
+                   f"{hil_config.BENCH_SITE_AIR_ID} group {s['tg']} {BENCH_CALL_MS}")
     if trunk_tx.view(["dmr"]).get("dmr.codec") != "1":
         skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): voice can't play")
     v0 = register(trunk_tx, s)
@@ -750,7 +789,7 @@ def test_t3_follow_speech(trunk_tx, pytestconfig):
     trunk_tx.reset_counters()
     _, before = trunk_tx.counters()
     try:
-        subprocess.run(cmd, shell=True, check=True, timeout=30)
+        cmd()
         v = wait_t3(trunk_tx, lambda x: x.get("t3.state") == "follow" and num(x, "t3.followed") > followed0,
                     GRANT_S + CLEAR_S, "following the other radio's call")
         assert v.get("t3.call_ours") == "0", "following a call of its own"
@@ -775,9 +814,11 @@ def test_t3_follow_speech(trunk_tx, pytestconfig):
 
 @pytest.mark.feature("dmr_trunk_tx")
 @pytest.mark.radio_tx
-def test_t3_cease(trunk_tx, pytestconfig):
+def test_t3_cease(trunk_tx, pytestconfig, t3_bench):
     s = site(pytestconfig)
-    cmd = rig(pytestconfig, "t3-cease-cmd", "a reverse channel cease from the site while the radio talks")
+    cmd = site_cmd(pytestconfig, t3_bench, "t3-cease-cmd",
+                   "a reverse channel cease from the site while the radio talks",
+                   f"{hil_config.BENCH_SITE_AIR_ID + 1} ginterrupt {s['tg']}")
     L = trunk_tx.link
     v0 = register(trunk_tx, s)
     returns0 = num(v0, "t3.returns")
@@ -791,7 +832,7 @@ def test_t3_cease(trunk_tx, pytestconfig):
         wait_t3(trunk_tx, lambda x: str(x.get("state", "")).lower() == "tx", 3.0, "the radio transmitting voice")
         time.sleep(TALK_S)
         L.ptt(True, PTT_MAX_MS)
-        subprocess.run(cmd, shell=True, check=True, timeout=30)
+        cmd()
         L.ptt(True, PTT_MAX_MS)     # re-arm: only the cease may end the over, never the hold's time-out
         armed = asked = time.monotonic()
         try:
