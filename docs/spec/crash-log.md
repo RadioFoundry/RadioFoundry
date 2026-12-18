@@ -13,7 +13,7 @@ radio until a power cycle, as before.
 | Kind | `kind` | From | `cause` | `pc` |
 |---|---|---|---|---|
 | Fault | 1 | a CPU exception: the platform's fault entry (2) | the exception number (CM4: 3 HardFault; CK803: the vector, 1 misaligned access, 2 access error, 3 divide by zero, 4 illegal instruction, 7 breakpoint, 8 unrecoverable error) | the faulting instruction |
-| Stack overflow | 2 | FreeRTOS's stack check (`configCHECK_FOR_STACK_OVERFLOW` 2), at a context switch. Also the interrupt stack's canary, at every tick: its lowest 4 words no longer hold the fill (HR_C7000: its own interrupt stack, `platform/hrc7000/irq_stack.h`; STM32F4: the main stack, the handlers' once the scheduler runs, down to the end of `.bss`, `platform/stm32f4/irq_stack.c`) | 0 | in the kernel or the tick; `task` names the task, `irq` for the interrupt stack |
+| Stack overflow | 2 | FreeRTOS's stack check (`configCHECK_FOR_STACK_OVERFLOW` 2), at a context switch. Also the interrupt stack's canary, at every tick: its lowest 4 words no longer hold the fill (HR_C7000: its own interrupt stack, `platform/hrc7000/irq_stack.h`; STM32F4: the main stack, the handlers' once the scheduler runs, down to the end of `.bss`, `platform/stm32f4/irq_stack.c`; other Cortex-M: the main stack, `platform/cortexm/msp_stack.h`, which also fails when the handlers' stack pointer lies outside that stack) | 0 | in the kernel or the tick; `task` names the task, `irq` for the interrupt stack |
 | Out of heap | 3 | FreeRTOS's malloc-failed hook | 0 | in the kernel |
 | Assert | 4 | `configASSERT` (the platforms' `FreeRTOSConfig.h`) | the line | the caller of the assertion |
 | Hang | 5 | the hang check in the tick interrupt (1.1) | ms since the last watchdog feed | where the interrupted task was |
@@ -152,6 +152,7 @@ The chip's own reset flags come first where they say what happened. A chip witho
 |---|---|---|
 | STM32F4 | `RCC_CSR` (RM0090 7.3.21), read and cleared at start-up. Every reset also sets the pin flag, and a power-on sets the brown-out flag too, so the order is watchdog, software, power-on, brown-out, pin | the backup SRAM, after the record |
 | GD32F30x | `RCU_RSTSCK` (GD32F30x user manual, RCU), read and cleared at start-up. Every reset also sets the pin flag (`EPRSTF`); no brown-out flag (a power-down reset sets `PORRSTF`); the low-power reset flag is never set up and counts as none. Order: watchdog (free or window), software, power-on, pin | the top 16 bytes of SRAM, above the record (2.4) |
+| STM32U5 | `RCC_CSR` (RM0456, RCC), read and cleared at start-up. Every reset also sets the pin flag; a power-on and a brown-out both set `BORRSTF`; the low-power and option byte resets are never set up and count as none. Order: watchdog (independent or window), software, power-on, pin | the top 16 bytes of SRAM, above the record (2.4) |
 | HR_C7000 | none: the POR, the reset pin and the watchdog drive one global reset (manual 2, 4.1) | `HRC_CRASH_BOOT`, the 16 bytes below the record. `hrc_restart` runs from RAM and writes `soft` by address |
 
 The boot stubs mark their own reset, not their entry, so a stub that hangs and is reset by the watchdog reads as the
@@ -174,7 +175,8 @@ nobody asked for isn't read as software's.
 | `C` | `crash` | a crash capture's restart; the record says more |
 | `N` | `capture_fault` | a fault inside a capture: no record |
 | `W` | `power_key` | the power key, after a standby the board holds in a loop |
-| `O` | `power_off` | the reset into a standby the board holds after the restart |
+| `O` | `power_off` | the reset into a standby the board holds after the restart, or into and out of the charging screen (radio-features.md 5.5) |
+| `L` | `loader` | the restart into the first stage's loader (debug link REBOOT mode 2). The first stage clears the mark to `S` before running the loader |
 
 The debug link's view section `reset` (23) shows it with or without a record: `reset.cause`, `reset.flags` (the chip's
 register as read, 0 without one), `reset.uptime_ms`, `reset.warm`, `reset.why`.
@@ -255,8 +257,9 @@ A platform that uses the file:
 | a store | the `.kept` section at the top of its SRAM (below), or `CRASH_CM_OWN_STORE` in `platform.h` with its own `hal_crash_store`, `hal_crash_boot` and `hal_crash_ram_addr` |
 | no fault handlers | the file defines the HardFault, MemManage, BusFault, UsageFault and NMI handlers |
 
-The GD32F30x (`platform/gd32f30x/crash_gd32.c`) and AT32F43x (`platform/at32f43x/crash_at32.c`) use it with the
-`.kept` store. The STM32F4 still has its own copy (2.1).
+The GD32F30x (`platform/gd32f30x/crash_gd32.c`), AT32F43x (`platform/at32f43x/crash_at32.c`) and STM32U5
+(`platform/stm32u5/crash_u5.c`, an M33: the snapshot reads PSPLIM and EXC_RETURN below r4-r11) use it with the `.kept`
+store. The STM32F4 still has its own copy (2.1).
 
 The `.kept` store is for parts without backup SRAM a reset keeps (the GD32F30x's backup registers, 42 of 16 bits, don't
 hold the record). The store is the top 272 bytes of the image's SRAM instead: each board's `memory.ld` ends its `RAM`
