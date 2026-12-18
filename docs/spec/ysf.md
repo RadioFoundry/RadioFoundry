@@ -483,6 +483,10 @@ On a channel with a DG-ID, every command goes on it. On a channel with DG-ID 0, 
 mode: the status command on 127 and the others on 0 until the node's status gives its DG-ID (9.3), then all of them on
 that one, until the radio changes channel.
 
+The sequence byte's count and the DG-ID rule come from portable 1's firmware (F, [ysf-air.md](ysf-air.md) 1), checked
+against its off-air commands; the reply layouts with the node's position first, and the 12 s a portable waits for a
+reply, from the same source.
+
 ### 9.3 Replies
 
 A node's reply has 0x26 where a command has 0x27. The end is the last 0x03 followed by the byte sum of everything
