@@ -201,12 +201,17 @@ def configure(config):
         if given and not allowed:
             raise pytest.UsageError("--allow-rf: give the frequencies this rig may transmit on (--tx-mhz, "
                                     f"${env_name('tx-mhz')} or tx_mhz in the rig's file)")
-        given.update({f"t3-payload-tx-mhz {f:g}": f for f in t3_payload_tx_mhz(config)})
-        given.update({f"t3-bench-site {f:g}": f for pair in t3_bench_site(config) for f in pair})
+        given.update({f"t3-payload-tx-mhz {mhz_text(f)}": f for f in t3_payload_tx_mhz(config)})
+        given.update({f"t3-bench-site {mhz_text(f)}": f for pair in t3_bench_site(config) for f in pair})
         bad = {n: f for n, f in given.items() if not tx_allowed(config, f)}
         if bad:
             raise pytest.UsageError("transmit frequencies not in tx_mhz: "
-                                    + ", ".join(f"--{n}" if " " in n else f"--{n} {f:g}" for n, f in bad.items()))
+                                    + ", ".join(f"--{n}" if " " in n else f"--{n} {mhz_text(f)}" for n, f in bad.items()))
+
+
+def mhz_text(f):
+    """MHz as given, to the Hz (:g keeps six digits: 439.2375 would read 439.238)"""
+    return f"{f:.6f}".rstrip("0").rstrip(".")
 
 
 def tx_allowed(config, mhz):
@@ -265,7 +270,7 @@ def bench_site_defaults(config):
            "t3-tg": BENCH_SITE_TG, "t3-peer": BENCH_SITE_AIR_ID, "t3-broadcast-tg": BENCH_SITE_TG + 1,
            "t3-tg-list": f"{BENCH_SITE_TG + 2},{BENCH_SITE_TG + 3}"}
     if len(cars) > 1:
-        out["t3-payload-tx-mhz"] = ",".join(f"{i:g}" for _, i in cars[1:])
+        out["t3-payload-tx-mhz"] = ",".join(mhz_text(i) for _, i in cars[1:])
     for name, v in out.items():
         if getattr(config.option, key(name), None) is None:
             setattr(config.option, key(name), v)
