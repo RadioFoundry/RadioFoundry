@@ -2290,11 +2290,13 @@ typedef struct {
 	uint32_t dist_m;
 	uint16_t bearing;
 #endif
+	const char *name;	// the caller's contact name, "" for none (#1141)
 } air_call_t;
 
 static bool air_call(const radio_view_t *v, air_call_t *c)
 {
 	memset(c, 0, sizeof *c);
+	c->name = RADIO_AIR_SRC_NAME(v);
 #if CONFIG_YSF
 	c->dgid = -1;
 	if (v->ch.mode == RADIO_MODE_YSF && (v->ysf.flags & RADIO_YSF_RX) != 0) {
@@ -2337,8 +2339,8 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 	return false;
 }
 
-// Why the call isn't played, else who calls and where ("ID 1234 > TG 1", "ID 1234 > Private to 5678"; the ID is
-// missing until the call's link control is read)
+// Why the call isn't played, else who calls and where ("ID 1234 > TG 1", "ID 1234 > Private to 5678", the caller's
+// contact name for its ID: "Joe > TG 1"; the ID is missing until the call's link control is read)
 static void air_call_line(const air_call_t *c, const font_t *f, int y)
 {
 	char buf[64], fit[48];
@@ -2381,8 +2383,12 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 		if (c->enc)
 			sb_str(&b, "ENC ");
 		if (with_id) {
-			sb_str(&b, "ID ");
-			sb_u32(&b, c->src, 1);
+			if (c->name[0] != '\0') {
+				sb_str(&b, c->name);
+			} else {
+				sb_str(&b, "ID ");
+				sb_u32(&b, c->src, 1);
+			}
 			sb_str(&b, " " GLYPH_ARROW " ");
 		}
 		if (c->unit) {

@@ -32,6 +32,7 @@
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
 //   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
+//   airname:<name>              the P25 or NXDN caller's contact name (RADIO_AIR_SRC_NAME; '_' for a space)
 //   ysfrx:<call>,<dgid>[,w|o|v|d|e] a YSF call: w VW, e our own echoed, o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
@@ -3696,6 +3697,15 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
+		return true;
+	}
+#endif
+#if CONFIG_AIR
+	if (strcmp(t, "airname") == 0) {
+		snprintf(RADIO_AIR_SRC_NAME(&view), sizeof RADIO_AIR_SRC_NAME(&view), "%s", arg != NULL ? arg : "");
+		for (char *c = RADIO_AIR_SRC_NAME(&view); *c; c++)
+			*c = *c == '_' ? ' ' : *c;
+		changed();
 		return true;
 	}
 #endif
