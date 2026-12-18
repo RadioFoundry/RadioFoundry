@@ -2035,6 +2035,16 @@ static void dmr_configure(radio_sm_t *sm)
 	const channel_t *ch = &sm->view.ch;
 	dmr_call_config_t cfg;
 	dmr_call_config_default(&cfg);
+	// Only a change of the selected memory ends the reply. A scan step or roaming visit is temporary.
+	cfg.memory = sm->view.channel_number;
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan))
+		cfg.memory = 0;
+#endif
+#if CONFIG_DMR_ROAMING
+	if (roam_searching(&sm->roam))
+		cfg.memory = 0;
+#endif
 	cfg.own_id = ch->dmr_id != 0 ? ch->dmr_id : sm->own_id;
 	cfg.cc = ch->color_code & 0x0Fu;
 	// The talk target: a one-shot target (the focused row PTT went to), else one chosen for now, else the channel's.

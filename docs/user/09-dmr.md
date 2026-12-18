@@ -126,8 +126,8 @@ the target and a countdown.
 
 The window lasts as long as **Settings > Talk & listen > Reply window** says (0 to 30 s). 0 turns it off. When that
 setting is left at its start value, the codeplug's hang time applies. Without a hang time in the codeplug, the window
-lasts 10 s. **Back** on Home ends the
-window ("Reply ended").
+lasts 10 s. **Back** on Home ends the window ("Reply ended"). Changing channels also ends it, even if the caller
+is still talking when you switch.
 
 ## Calling back later
 
