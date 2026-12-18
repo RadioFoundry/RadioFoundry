@@ -1181,6 +1181,21 @@ static void test_dmr_rx_bs_direct(void)
 	chip_packet(tc1, 2, SCT_TYPE_READ, 6000);
 	chip_packet(csbk, 13, 0x30, 6010);
 	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_CSBK && ev_bursts[0].ts == 2 && ev_bursts[0].sync == DMR_SYNC_BS);
+
+	// Locked on a channel that keeps sending (a Tier III control channel), the chip reports no more DMR_SLOT_FOUND:
+	// each frame is its slot's tick, and a second report of the same slot gives none
+	keep_ticks = true;
+	nev = 0;
+	int ticks = 0;
+	for (uint32_t k = 0; k < 10; k++) {
+		chip_packet(csbk, 13, 0x30, 6100 + k * SCT_DMR_SLOT_MS);
+	}
+	chip_packet(csbk, 13, 0x30, 6100 + 9 * SCT_DMR_SLOT_MS + 10);
+	for (int i = 0; i < nev; i++) {
+		ticks += evs[i].kind == DMR_EV_SLOT_TICK && evs[i].ts == 2;
+	}
+	keep_ticks = false;
+	CHECK(ticks == 10);
 	m->stop();
 }
 
