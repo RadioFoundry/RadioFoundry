@@ -245,8 +245,12 @@ slot, and every idle burst has the same bits, so on a carrier idle on both slots
 of the one before. Dropped, the carrier looked silent and a trunked call's hang of idles timed out.
 
 **Timing of a burst report.** For a burst received in step with the chip's slot timing, the received-data interrupt
-comes 3-5 ms after the timeslot interrupt (2-10 ms observed). A delay of 25-30 ms means the chip's timing is out of
-step with the sender, because it locked to noise or to another station. The receiver should then be resynchronized.
+comes 3-5 ms after the timeslot interrupt. A delay of 8 ms or more means the chip's timing is out of step with the
+sender, because it locked to noise or to another station. A receiver started from FM can land anywhere in the slot
+(1-29 ms on the bench). From 9 ms on, the TC read at the timeslot interrupt names the wrong slot (5.3). The driver
+restarts the receiver after two such reports in a row, and the chip's timing comes back in step (3-5 ms). A report
+serviced late because its interrupt edge was lost (`hrc6000_dmr_isr_sys_late`) carries the service's time, so it
+doesn't count.
 
 ### 4.3 RF TX interrupt
 
@@ -789,7 +793,7 @@ heard, so the first burst lands in the opposite slot.
    deferred re-read of 0x51 at the next timeslot interrupt often reads 0x00. Treat what is heard while transmitting as
    suspect (an SFR holds data calls until it stops sending).
 9. **Bursts in step**: a received-data interrupt 3-5 ms after the timeslot interrupt means the sender is in step;
-   25-30 ms means out of step: resynchronize the receiver (section 5.1).
+   8 ms or more means out of step: resynchronize the receiver (4.2, 5.1).
 10. **The color-code probe busy-waits 3 ms in the interrupt** after rewriting 0x40; don't run it while transmitting.
 11. **SPI contention**: the U_SPI is shared by interrupt and thread code with a simple in-use flag; a transfer
     attempted while another is running is refused (counted on SFR builds). Mask the modem interrupts

@@ -245,6 +245,9 @@ static void air_lost_check(const uint32_t before[3])
 }
 #endif
 
+// The handler about to run was pended by sys_line_check, not run by an edge
+static volatile bool sys_pended;
+
 // The system line is low and no edge will run its handler: count it once for this low stretch
 static void sys_lost(void)
 {
@@ -295,6 +298,7 @@ static void exti_enable(bool on)
 		__HAL_GPIO_EXTI_CLEAR_IT(MODEM_INT_PINS);
 		NVIC_ClearPendingIRQ(EXTI0_IRQn);
 		NVIC_ClearPendingIRQ(EXTI1_IRQn);
+		sys_pended = false;
 		NVIC_ClearPendingIRQ(EXTI2_IRQn);
 		if (ts_split) {
 			// Before EXTI0: a tick right after its enable pends the body, which a clear here would lose
@@ -361,6 +365,8 @@ static void ts_body(void)
 void EXTI1_IRQHandler(void)
 {
 	__HAL_GPIO_EXTI_CLEAR_IT(INT_SYS);
+	bool late = sys_pended;
+	sys_pended = false;
 #if CONFIG_AIR
 	if (air_on) {
 		eng.st.sys_ints++;	// sys_line_check's count
@@ -368,7 +374,11 @@ void EXTI1_IRQHandler(void)
 		return;
 	}
 #endif
-	hrc6000_dmr_isr_sys(&eng);
+	if (late) {
+		hrc6000_dmr_isr_sys_late(&eng);
+	} else {
+		hrc6000_dmr_isr_sys(&eng);
+	}
 }
 
 void EXTI2_IRQHandler(void)
@@ -569,6 +579,7 @@ static void sys_line_check(void)
 	lock(NULL);
 	sys_lost();
 	unlock(NULL);
+	sys_pended = true;
 	NVIC_SetPendingIRQ(EXTI1_IRQn);
 }
 

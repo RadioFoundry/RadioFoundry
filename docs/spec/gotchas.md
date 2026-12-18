@@ -53,10 +53,11 @@ the timeslot is agreed; on the first header it holds the old call. Late entry fr
 entry accept an embedded LC only when it differs from the stale one or is confirmed. Radios: HR_C6000, HR_C5000,
 HR_C7000.
 
-**1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 2-10 ms after it.**
+**1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 3-5 ms after it.**
 A received burst is reported 3-5 ms after the timeslot interrupt when the chip's slot timing matches the call, and
-25-30 ms after when it doesn't (locked to noise before the call). Rule: time every RX report against the timeslot
-interrupt; if it is out of step, resynchronize the receiver instead of transmitting on that timing (repeats came out
+later when it doesn't (locked to noise before the call, or started from FM: 1-29 ms). From 9 ms on, the TC read at
+the interrupt names the wrong slot, so a call is heard on the other slot. Rule: time every RX report against the timeslot
+interrupt; if it is 8 ms or later, resynchronize the receiver instead of transmitting on that timing (repeats came out
 68 ms instead of 90 ms after the inbound burst, over the next one). Radios: HR_C6000.
 
 **1.6 The DMO receiver locks to one slot.**
