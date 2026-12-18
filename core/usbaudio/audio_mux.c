@@ -10,6 +10,7 @@
 #define RX_MASK		(AUDIO_MUX_RX_CAP - 1u)
 
 static const hal_audio_t *hw;
+static bool host_only;		// hw is a host-only stream (audio_mux_host_only)
 static hal_audio_t wrapped;
 
 static audio_block_cb_t volatile prim_cb;	// the radio's user that started the stream (DMR voice or a beep)
@@ -256,6 +257,22 @@ void audio_mux_aprs_consume(uint32_t n)
 
 // --- radio task ---
 
+
+void audio_mux_host_only(const hal_audio_t *host)
+{
+	if (hw != NULL || host == NULL) {
+		return;
+	}
+	hw = host;
+	host_only = true;
+	pcm_slip_init(&slip, AUDIO_MUX_TX_TARGET, AUDIO_BLOCK_SAMPLES);
+}
+
+bool audio_mux_host_only_on(void)
+{
+	return host_only;
+}
+
 void audio_mux_service(uint32_t now_ms)
 {
 	if (hw == NULL) {
@@ -299,6 +316,7 @@ void audio_mux_slip_stats(pcm_slip_stats_t *out)
 void audio_mux_reset(void)
 {
 	hw = NULL;
+	host_only = false;
 	memset(&wrapped, 0, sizeof wrapped);
 	prim_cb = NULL;
 	prim_ctx = NULL;
