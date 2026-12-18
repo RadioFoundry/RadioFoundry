@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- The BTECH DA-7X2 body of the AT-D890UV board (board.toml looks): drawn as the AT-D890UV, the same case and trim -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 380 360 700">
+<defs>
+<linearGradient id="body" x1="0" x2="1"><stop offset="0" stop-color="#111620"/><stop offset="0.5" stop-color="#253042"/><stop offset="1" stop-color="#0f131b"/></linearGradient>
+<linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#202a39"/><stop offset="1" stop-color="#141b26"/></linearGradient>
+<linearGradient id="key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f3a4b"/><stop offset="1" stop-color="#141a24"/></linearGradient>
+<linearGradient id="knob" x1="0" x2="1"><stop offset="0" stop-color="#0c0e12"/><stop offset="0.5" stop-color="#465063"/><stop offset="1" stop-color="#0b0d11"/></linearGradient>
+<linearGradient id="ant" x1="0" x2="1"><stop offset="0" stop-color="#0a0c10"/><stop offset="0.5" stop-color="#363e4b"/><stop offset="1" stop-color="#0a0c10"/></linearGradient>
+</defs>
+<path d="M70.52 380 L101.32 380 L105.32 444 L115.32 462 L115.32 490 L56.52 490 Z" fill="url(#ant)" stroke="#000"/>
+<path d="M70.52 380 L101.32 380 L105.32 444 L66.52 444 Z" fill="url(#ant)" stroke="#000"/>
+<rect x="66.52" y="448" width="38.8" height="2.5" fill="#000" fill-opacity=".55"/>
+<rect x="66.52" y="454" width="38.8" height="2.5" fill="#000" fill-opacity=".55"/>
+<rect x="66.52" y="460" width="38.8" height="2.5" fill="#000" fill-opacity=".55"/>
+<rect x="66.52" y="466" width="38.8" height="2.5" fill="#000" fill-opacity=".55"/>
+<rect x="66.52" y="472" width="38.8" height="2.5" fill="#000" fill-opacity=".55"/>
+<rect id="encoder" x="146.4" y="419.6" width="67.2" height="68.4" rx="8" fill="url(#knob)" stroke="#000" stroke-width="1.5"/><line x1="154.8" y1="423.6" x2="154.8" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="163.2" y1="423.6" x2="163.2" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="171.6" y1="423.6" x2="171.6" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="180" y1="423.6" x2="180" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="188.4" y1="423.6" x2="188.4" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="196.8" y1="423.6" x2="196.8" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="205.2" y1="423.6" x2="205.2" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/>
+<rect x="229" y="435" width="65.1" height="53" rx="8" fill="url(#knob)" stroke="#000" stroke-width="1.5"/><line x1="237.1" y1="439" x2="237.1" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="245.3" y1="439" x2="245.3" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="253.4" y1="439" x2="253.4" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="261.6" y1="439" x2="261.6" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="269.7" y1="439" x2="269.7" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="277.8" y1="439" x2="277.8" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/><line x1="286" y1="439" x2="286" y2="484" stroke="#000" stroke-opacity=".6" stroke-width="1.8"/>
+<rect id="key-pf3" data-edge="top" x="121.2" y="475" width="22.05" height="12" rx="5" fill="#2fb59a" stroke="#000" stroke-width="1.5"/>
+<rect id="key-ptt" data-edge="left" x="22" y="566.32" width="14" height="111.72" rx="4" fill="#111" stroke="#000" stroke-width="1.5"/>
+<rect id="key-pf1" data-edge="left" x="22" y="704.5" width="14" height="38.22" rx="4" fill="#111" stroke="#000" stroke-width="1.5"/>
+<rect id="key-pf2" data-edge="left" x="22" y="748.6" width="14" height="38.22" rx="4" fill="#111" stroke="#000" stroke-width="1.5"/>
+<rect x="324" y="601.6" width="12" height="199.92" rx="4" fill="#111" stroke="#000" stroke-width="1.5"/>
+<rect x="33" y="484" width="294" height="588" rx="26" fill="url(#body)" stroke="#000" stroke-width="2"/>
+<circle id="led" cx="302.1" cy="493" r="5" fill="#3a4a44" stroke="#000" stroke-width="1.5"/>
+<rect x="44.9" y="492.4" width="270.2" height="572.6" rx="20" fill="url(#face)" stroke="#000" stroke-width="1.5"/>
+<path d="M99.5 492.4 L267.5 492.4 L261.9 540 L105.1 540 Z" fill="#121822" stroke="#3a4558" stroke-width="1.5"/>
+<rect x="79.9" y="542.8" width="207.2" height="173.6" rx="6" fill="#08090b" stroke="#000" stroke-width="1.5"/>
+<rect id="screen" x="89" y="554" width="192.5" height="154" fill="#000"/>
+<rect x="75" y="730.4" width="214.9" height="320.6" rx="16" fill="#0e131b" stroke="#000" stroke-opacity=".6"/>
+<rect id="key-menu" x="85.5" y="740.2" width="54.6" height="37.8" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="88.5" y="742.2" width="48.6" height="11.34" rx="5" fill="#fff" fill-opacity=".07"/>
+<rect x="102.8" y="757.1" width="20" height="4" rx="2" fill="#f2f2f2"/>
+<rect id="key-exit" x="225.5" y="740.2" width="54.6" height="37.8" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="228.5" y="742.2" width="48.6" height="11.34" rx="5" fill="#fff" fill-opacity=".07"/>
+<rect x="241.8" y="757.1" width="9" height="4" rx="2" fill="#e0383a"/><rect x="254.8" y="757.1" width="9" height="4" rx="2" fill="#e0383a"/>
+<rect id="key-p1" x="85.5" y="789.2" width="54.6" height="37.8" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="88.5" y="791.2" width="48.6" height="11.34" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="112.8" y="817.2" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="15" text-anchor="middle" fill="#e0383a">P1</text>
+<rect id="key-p2" x="225.5" y="789.2" width="54.6" height="37.8" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="228.5" y="791.2" width="48.6" height="11.34" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="252.8" y="817.2" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="15" text-anchor="middle" fill="#e0383a">P2</text>
+<circle cx="182.1" cy="783.6" r="44" fill="#000" fill-opacity=".5"/>
+<circle cx="182.1" cy="783.6" r="40" fill="url(#key)" stroke="#000" stroke-width="1.5"/>
+<rect x="176.1" y="748.6" width="12" height="3.5" rx="1.75" fill="#f2f2f2"/>
+<rect x="176.1" y="815.1" width="12" height="3.5" rx="1.75" fill="#f2f2f2"/>
+<rect x="96" y="836.8" width="73.5" height="11" rx="5.5" fill="#050506" stroke="#000"/>
+<circle cx="104" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="111.188" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="118.375" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="125.562" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="132.75" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="139.938" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="147.125" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="154.312" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="161.5" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<rect x="191.9" y="836.8" width="77" height="11" rx="5.5" fill="#050506" stroke="#000"/>
+<circle cx="199.9" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="207.525" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="215.15" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="222.775" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="230.4" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="238.025" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="245.65" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="253.275" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<circle cx="260.9" cy="842.3" r="1.6" fill="#2a2c2e"/>
+<rect id="key-1" x="85.5" y="864.8" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="88.5" y="866.8" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="103.8" y="889.4" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">1</text>
+<text x="111.8" y="888.4" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="7" text-anchor="start" fill="#e4e8ee">!&lt;</text>
+<rect id="key-2" x="154.8" y="864.8" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="157.8" y="866.8" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="173.1" y="889.4" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">2</text>
+<text x="181.1" y="888.4" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="8" text-anchor="start" fill="#e4e8ee">ABC</text>
+<rect id="key-3" x="225.5" y="864.8" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="228.5" y="866.8" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="243.8" y="889.4" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">3</text>
+<text x="251.8" y="888.4" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="8" text-anchor="start" fill="#e4e8ee">DEF</text>
+<rect id="key-4" x="85.5" y="912.4" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="88.5" y="914.4" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="103.8" y="937" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">4</text>
+<text x="111.8" y="936" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="8" text-anchor="start" fill="#e4e8ee">GHI</text>
+<rect id="key-5" x="154.8" y="912.4" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="157.8" y="914.4" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="173.1" y="937" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">5</text>
+<text x="181.1" y="936" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="8" text-anchor="start" fill="#e4e8ee">JKL</text>
+<rect id="key-6" x="225.5" y="912.4" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="228.5" y="914.4" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="243.8" y="937" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">6</text>
+<text x="251.8" y="936" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="8" text-anchor="start" fill="#e4e8ee">MNO</text>
+<rect id="key-7" x="85.5" y="960" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="88.5" y="962" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="103.8" y="984.6" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">7</text>
+<text x="111.8" y="983.6" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="7" text-anchor="start" fill="#e4e8ee">PQRS</text>
+<rect id="key-8" x="154.8" y="960" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="157.8" y="962" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="173.1" y="984.6" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">8</text>
+<text x="181.1" y="983.6" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="8" text-anchor="start" fill="#e4e8ee">TUV</text>
+<rect id="key-9" x="225.5" y="960" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="228.5" y="962" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="243.8" y="984.6" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">9</text>
+<text x="251.8" y="983.6" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="7" text-anchor="start" fill="#e4e8ee">WXYZ</text>
+<rect id="key-star" x="85.5" y="1006.2" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="88.5" y="1008.2" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="105.8" y="1034.8" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="22" text-anchor="middle" fill="#f0f2f5">*</text>
+<path d="M115.8 1024.8 v4 h10 v-4" fill="none" stroke="#e4e8ee" stroke-width="1.6"/>
+<rect id="key-0" x="154.8" y="1006.2" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="157.8" y="1008.2" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="173.1" y="1030.8" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">0</text>
+<text x="181.1" y="1029.8" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="8" text-anchor="start" fill="#e4e8ee">+</text>
+<rect id="key-hash" x="225.5" y="1006.2" width="54.6" height="33.6" rx="7" fill="url(#key)" stroke="#000" stroke-width="1.5"/><rect x="228.5" y="1008.2" width="48.6" height="10.08" rx="5" fill="#fff" fill-opacity=".07"/>
+<text x="243.8" y="1030.8" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#f0f2f5">#</text>
+<text x="251.8" y="1029.8" font-family="Helvetica,Arial,sans-serif" font-weight="bold" font-size="8" text-anchor="start" fill="#e4e8ee">↑</text>
+<rect id="key-up" x="154.1" y="743.6" width="56" height="36" fill="none" pointer-events="all"/>
+<rect id="key-down" x="154.1" y="787.6" width="56" height="36" fill="none" pointer-events="all"/>
+</svg>

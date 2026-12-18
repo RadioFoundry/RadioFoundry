@@ -169,6 +169,10 @@ class Site:
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
 			r["frame_image"] = "static/img/radios/%s-frame.svg" % b["id"]
 			r["frame_geometry"] = b["frame_geometry"]
+			# the other bodies it ships in (board.toml looks): the flasher's radio step shows each as its own card, and
+			# the one picked is the model it stamps (stamp.js)
+			r["looks"] = [{"id": lk["id"], "name": lk["name"], "also": list(lk.get("also", [])), "model": lk.get("model"),
+				       "image": "static/img/radios/%s-%s.svg" % (b["id"], lk["id"])} for lk in b["looks"]]
 			radios.append(r)
 		planned = [{"radio": p["radio"], "support": p["support"], "status": p["status"], "pr": p["pr"],
 			    "hardware_needed": p["hardware_needed"]} for p in self.planned]

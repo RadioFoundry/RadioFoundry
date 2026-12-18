@@ -27,6 +27,7 @@ import { errorNotice, reportLine } from "../report.js";
 import { radioPicture, holdKeys } from "./radiotop.js";
 import { confirmNoCodec } from "./nocodec.js";
 import { acceptVariant, identifyLink } from "./variantdialogs.js";
+import { stampedImage } from "./stamp.js";
 
 const ERASE_TAU_MS = 4000;	// the erase bar's time constant: about 60 % of its way in 4 s
 const LISTEN_MS = 180000;	// how long the page waits for update mode
@@ -372,7 +373,7 @@ export function makeStockRoutes(host) {
 		const d = session().decision;
 		let image;
 		try {
-			image = factoryInstallImage(C(), boardId(), fw.image, d);
+			image = factoryInstallImage(C(), boardId(), stampedImage(S(), fw).image, d);
 		} catch (e) {
 			return panel(t("flash.write.title"), errorNotice(ctx.errorText(e)));
 		}
