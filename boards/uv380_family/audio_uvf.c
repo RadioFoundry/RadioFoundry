@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // UV380 family PCM audio: the shared I2S3 stream to the HR_C6000's built-in codec (platform/stm32f4/hrc/i2s_pcm.c,
-// docs/spec/hardware-dm1701.md 3.2, 4.4, 8) with the board's speaker routing, the FM transmit audio for USRP and the
-// audio probe.
+// docs/spec/hardware-dm1701.md 3.2, 4.4, 8) with the board's speaker routing, the FM transmit audio for USRP and DTMF,
+// and the audio probe. The PCM stream is DMR only; the FM transmit audio is built for DTMF without DMR too.
 #include "uvf.h"
 #include "config.h"
 
-#if CONFIG_DMR	// the whole file: DMR only
+#if CONFIG_DMR || UVF_PWM_AUDIO
 #include "pins.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
@@ -20,6 +20,8 @@
 #if CONFIG_NET_USRP
 #include "usbaudio/audio_mux.h"
 #endif
+
+#if CONFIG_DMR
 
 #if CONFIG_AUDIO_PROBE
 static int16_t probe_raw[2 * AUDIO_BLOCK_SAMPLES];	// the last block as received, left / right interleaved
@@ -85,8 +87,11 @@ static bool start(audio_block_cb_t cb, void *ctx)
 const hal_audio_t uvf_audio = { .start = start, .stop = stm32_i2s_pcm_stop, .speaker_pcm = speaker_pcm,
 				.stream_stats = stm32_i2s_pcm_stream_stats };
 
-#if CONFIG_NET_USRP
-// --- FM transmit audio: PWM on PC8 into the HR_C6000's microphone input (hardware-dm1701.md 21.3.1, "PWM audio") ---
+#endif	// CONFIG_DMR
+
+#if UVF_PWM_AUDIO
+// --- FM transmit audio for USRP and DTMF: PWM on PC8 into the HR_C6000's microphone input (hardware-dm1701.md
+// 21.3.1, "PWM audio") ---
 //
 // PC8 (the stock beep PWM, TIM8 CH3 on AF3) reaches MIC_P / MIC_N; radio_uvf.c switches those inputs on and the
 // microphone (LINEIN1) off. The chip's codec samples at 8 kHz behind its own filter, so a carrier of 72 kHz (nine
@@ -195,6 +200,8 @@ void uvf_pwm_audio(audio_tap_pull_t pull)
 	stm32_pin_af(PIN_PORT(PIN_BEEP_PWM), PIN_MASK(PIN_BEEP_PWM), GPIO_AF3_TIM8, false, GPIO_NOPULL);
 }
 #endif
+
+#if CONFIG_DMR
 
 #if CONFIG_AUDIO_PROBE
 // The probe's view of the stream (hal_audio_tap.h). Called from the probe's block callback, i.e. the audio task right
@@ -338,3 +345,4 @@ const hal_audio_tap_t uvf_audio_tap = {
 #endif
 
 #endif	// CONFIG_DMR
+#endif	// CONFIG_DMR || UVF_PWM_AUDIO

@@ -18,6 +18,7 @@
 #include "pins.h"
 #include "hal_time.h"
 #include "hal_dtmf.h"
+#include "audio/tone_synth/tone_synth.h"
 #include "rf/at1846s/at1846s.h"
 #include "modem/hrc6000/hrc6000.h"
 #include "radio/ref_trim.h"
@@ -868,7 +869,11 @@ static void tone_restore(void)
 	r.tone_hz = 0;
 }
 
-#if CONFIG_NET_USRP
+#if UVF_PWM_AUDIO
+#if CONFIG_DTMF
+static bool dtmf_on;		// the injection is DTMF's (tx_dtmf); inject_stop ends it
+#endif
+
 // FM TX audio from the MCU (hardware-dm1701.md 21.3.1, "PWM audio on PC8"): PWM on PC8 reaches the HR_C6000's
 // differential microphone input, so MIC_P / MIC_N (4:0xE0 bits 1-2) go on and the microphone (LINEIN1, bit 6) off.
 // The chip's FM chain does the rest as for the microphone: pre-emphasis, limiter, sub-audio tone. The mode tables
@@ -879,6 +884,9 @@ static void inject_stop(void)
 		return;
 	}
 	r.inject = false;
+#if CONFIG_DTMF
+	dtmf_on = false;
+#endif
 	uvf_pwm_audio(NULL);
 	uint8_t e0;
 	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
@@ -1232,9 +1240,6 @@ static void volume(uint8_t percent)
 // 3.1 kHz peak, about linear in the field. HIL 2026-10-10: 0x40 measured 7.2 kHz peak on air (SDR bench), too wide
 #define TONE_DEV	0x1Cu
 
-// DTMF deviation, reg 0x59 bits 15:6, for the two tones together (radio-features.md 3.7)
-#define DTMF_DEV	0x1Cu
-
 // FM TX tone (hardware-dm1701.md 5.8): the AT1846S tone generator as the voice source with the HR_C6000 microphone
 // input muted (4:0xE0 bit 6 cleared). The AT1846S modulates it as it does its CTCSS (seen on the SDR bench) once
 // The DCS turn-off tail (hardware-dm1701.md 5.7); the core holds the carrier for it. The sub-audio selection
@@ -1251,10 +1256,9 @@ static bool tx_tail(bool on)
 	return true;
 }
 
-// voice_sel selects tone1; with voice_sel left at "nothing" the carrier was unmodulated (gotchas 3.10). high != 0:
-// tone2 at high as well, voice_sel = both tones (a DTMF pair). Only during FM TX; the next tx() / rx() reapplies the
-// mode tables
-static bool tone_start(uint16_t hz, uint16_t high, uint16_t dev)
+// voice_sel selects tone1; with voice_sel left at "nothing" the carrier was unmodulated (gotchas 3.10). Only during
+// FM TX; the next tx() / rx() reapplies the mode tables
+static bool tone_start(uint16_t hz)
 {
 	if (!r.tx_on || r.mode != RADIO_MODE_FM) {
 		return false;
@@ -1273,18 +1277,15 @@ static bool tone_start(uint16_t hz, uint16_t high, uint16_t dev)
 			count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)(e0 & ~0x40u)));	// microphone muted
 		}
 		count(at1846s_write(&r.rf, 0, 0x35, (uint16_t)(hz * 10u)));		// tone1 = Hz x 10
-		if (high != 0) {
-			count(at1846s_write(&r.rf, 0, 0x36, (uint16_t)(high * 10u)));	// tone2 = Hz x 10
-		}
-		// Single tone mode (0x79 bits 15:14: direct, tone generator; 0x7A bit 14) sends tone1 and tone2 for as
-		// long as it is on, where the chip's DTMF mode (0x7A bit 15) would time each digit itself
+		// Single tone mode (0x79 bits 15:14: direct, tone generator; 0x7A bit 14) sends tone1 for as long as it
+		// is on
 		count(at1846s_write(&r.rf, 0, 0x79, 0xC000));
-		count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((dev << 6) | (r.saved_59 & 0x3Fu))));	// tone deviation
+		count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((TONE_DEV << 6) | (r.saved_59 & 0x3Fu))));	// tone deviation
 		count(at1846s_modify(&r.rf, 0, 0x7A, 0xBFFF, 0x4000));			// single tone enable
-		// voice_sel, 0x3A bits 14:12 = 001: TX the tone1 frequency, 011: tone1 and tone2 (AT1846S programming guide,
-		// TX voice channel select). Bits 6:4 are squelch and sub-audio detect enables, not the voice source: writing
+		// voice_sel, 0x3A bits 14:12 = 001: TX the tone1 frequency (AT1846S programming guide, TX voice channel
+		// select). Bits 6:4 are squelch and sub-audio detect enables, not the voice source: writing
 		// the tone there left voice_sel at 000 (TX nothing), an unmodulated carrier
-		count(at1846s_modify(&r.rf, 0, 0x3A, 0x8FFF, high != 0 ? 0x3000 : 0x1000));
+		count(at1846s_modify(&r.rf, 0, 0x3A, 0x8FFF, 0x1000));
 		r.tone_hz = hz;
 	} else {
 		tone_restore();
@@ -1294,18 +1295,42 @@ static bool tone_start(uint16_t hz, uint16_t high, uint16_t dev)
 
 static bool tx_tone(uint16_t hz)
 {
-	return tone_start(hz, 0, TONE_DEV);
+	return tone_start(hz);
 }
 
 #if CONFIG_DTMF
-// DTMF (radio-features.md 3.7): tone1 the low tone, tone2 the high one. A new digit while one sounds only retunes
+// DTMF (radio-features.md 3.7) as PWM audio (fm_tx_inject): the AT1846S's two-tone generator puts third-order products
+// 11 dB under the tones, which decoders refuse (#1705). The HR_C6000's pre-emphasis follows the PWM input
+static dtmf_synth_t dtmf_synth = { .amp_low = DTMF_SYNTH_PEAK_LOW, .amp_high = DTMF_SYNTH_PEAK_HIGH };
+
+static void dtmf_pull(int16_t *pcm, uint16_t n)
+{
+	for (uint16_t i = 0; i < n; i++) {
+		pcm[i] = dtmf_synth_next(&dtmf_synth);
+	}
+}
+
+// A new digit while one sounds only changes the pair
 static bool tx_dtmf(char digit)
 {
 	uint16_t low = 0, high = 0;
-	if (digit != 0 && !dtmf_pair(digit, &low, &high)) {
-		return false;
+	if (digit == 0) {
+		if (dtmf_on) {
+			inject_stop();
+		}
+		return true;
 	}
-	return tone_start(low, high, DTMF_DEV);
+	if (!dtmf_pair(digit, &low, &high) || (r.inject && !dtmf_on)) {
+		return false;	// host audio holds the transmitter
+	}
+	dtmf_synth_set(&dtmf_synth, low, high, AUDIO_RATE_HZ);
+	if (!dtmf_on) {
+		if (!uvf_fm_tx_inject(dtmf_pull, AUDIO_TAP_VOICE)) {
+			return false;
+		}
+		dtmf_on = true;
+	}
+	return true;
 }
 #endif
 
@@ -1335,7 +1360,7 @@ bool uvf_afsk_begin(uint16_t hz, uint8_t level)
 	if (dev > 0x3FFu) {
 		dev = 0x3FFu;
 	}
-	count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((dev << 6) | (r.saved_59 & 0x3Fu))));
+	count(at1846s_write(&r.rf, 0, 0x59, (uint16_t)((TONE_DEV << 6) | (r.saved_59 & 0x3Fu))));
 	r.afsk = true;		// the last writes were on page 0, as rf_isr_write needs
 	return true;
 }
