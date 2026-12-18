@@ -434,8 +434,8 @@ repeaters with callsign, radio ID and DG-ID, and the room basics (9). Not suppor
 
 | Function | Why |
 |---|---|
-| Group Monitor (GM) | Not written |
-| News, voice messages and pictures from a repeater or node | Not written |
+| Group Monitor (GM): beacons, the station list, text messages, pictures | Not written. The protocol: [ysf-app.md](ysf-app.md) 4 |
+| News, voice messages and pictures from a repeater or node | Not written. The protocol of texts and pictures: [ysf-app.md](ysf-app.md) 5.4 |
 | Sending V/D mode 1; data at full rate other than the room commands | Not written. V/D mode 1 is received (3.6) |
 
 Planned next, once this is in the main line:
