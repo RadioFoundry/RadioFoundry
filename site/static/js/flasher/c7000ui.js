@@ -1330,7 +1330,7 @@ export function checkView() {
 		// the way to a codec: pick a file, or go on without one. Drawn again, with a fresh picker, under a pick that gave none
 		const action = () => d ? null : h("div", { class: "notice action" }, h("strong", {}, t("flash.c7.codec.action")), h("p", {}, codecActionText()), makePick(),
 			h("p", { class: "small" }, h("a", { href: "#", onclick: async (e) => { e.preventDefault(); S().c7none = true; await decideView(); } }, t("flash.c7.codec.without"))));
-		fill(status, viaIap() && d ? h("p", { class: "c7-big" }, h("b", {}, text)) : null, untriedOffer(c), action(),
+		fill(status, viaIap() && d ? h("p", { class: "c7-big" }, h("b", {}, text)) : null, untriedOffer(c) || mapOffer(c), action(),
 			// through update mode the user chose this a moment ago, on this step: the way back to the file, not the why
 			d && d.mode === "none" ? (viaIap() ? h("p", { class: "small" }, h("a", { href: "#", onclick: async (e) => { e.preventDefault(); S().c7none = false; await decideView(); } }, t("flash.c7.codec.with_file")))
 				: noCodecNotice(c.analysis?.notRead)) : null,
@@ -1875,6 +1875,18 @@ function untriedOffer(c) {
 		reportButton({ quiet: false }));
 }
 
+// The firmware just read from the radio, when RadioFoundry can't take its codec: offered for mapping here, on every
+// radio, so the user doesn't have to find the read in a backup. Drawn once per read, so a redraw keeps "Sent"
+export function mapOffer(c) {
+	if (!c.progmem || c.analysis?.codec || !["stock", "unknown"].includes(c.analysis?.firmware)) return null;
+	if (c.mapOffer?.data !== c.progmem) {
+		const version = S().variant?.version || stockVersion(c.progmem) || "";
+		c.mapOffer = { data: c.progmem, el: ctx.analysisOffer({ file: { path: `program-memory-${boardId()}.bin`, data: c.progmem },
+			reason: "progmem-dump", note: `read by the page${version ? `, version ${version}` : ""}` }, boardId()) };
+	}
+	return c.mapOffer.el;
+}
+
 // The backup is saved and the radio restarted: the task ends here, with the ways on (Update only for a radio that runs
 // RadioFoundry). The next task starts with a new session, as from the start page: its check step reads the radio again.
 // The backup's reads can't stand in for that one: they set no codec slot and keep no copy in this browser before a write
@@ -1933,7 +1945,7 @@ export function backupView() {
 			await c.stub.ledSequence(DONE_LED);
 			top.set({ led: "done", screen: screenNow() });
 			fill(status, notice(t("flash.c7.backup.done", { name: c.backupName }), "ok"),
-				c.calCopies && !c.calFound ? notice(t("flash.c7.backup.cal_missing"), "bad") : calOneCopy(c), untriedOffer(c));
+				c.calCopies && !c.calFound ? notice(t("flash.c7.backup.cal_missing"), "bad") : calOneCopy(c), untriedOffer(c) || mapOffer(c));
 			S().forward(leaveLoaderButton(t("flash.c7.backup.leave"), () => { c.backupDone = S().radio.id; }));
 		} catch (e) {
 			ctx.flashFinished(started, e);
