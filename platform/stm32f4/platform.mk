@@ -56,7 +56,9 @@ TUSB_SRC := $(TUSB)/tusb.c $(TUSB)/common/tusb_fifo.c $(TUSB)/device/usbd.c \
 	$(if $(filter y,$(CONFIG_USB_NETWORK)),$(TUSB)/class/net/ncm_device.c)
 
 PLATFORM_DIRS := platform/stm32f4
-PLATFORM_INC := -I$(HALDIR)/Inc -I$(CMSIS_DEV)/Include -I$(CMSIS_CORE)/Include -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F \
+# platform/cortexm's headers: the shared HR_C6000 glue (platform/cortexm/hrc), which a board builds with this
+# platform's hrc/ beside it (BOARD_DIRS)
+PLATFORM_INC := -Iplatform/cortexm -I$(HALDIR)/Inc -I$(CMSIS_DEV)/Include -I$(CMSIS_CORE)/Include -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F \
 	-I$(TUSB) -Idrivers/usb
 
 PLATFORM_3P_SRC := $(MCU_STARTUP) \

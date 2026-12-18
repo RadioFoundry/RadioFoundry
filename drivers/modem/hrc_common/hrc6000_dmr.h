@@ -308,6 +308,7 @@ typedef struct {
 	uint32_t report_tick;	// tick of the last report taken (one per slot)
 	bool report_valid;
 	uint8_t out_of_step_run;
+	bool sys_late;		// this system interrupt is serviced late (hrc6000_dmr_isr_sys_late)
 	uint32_t heard_tick;	// tick of the last burst taken, kept across receiver restarts (stale LC rule)
 	bool heard_any;
 	// The LC look (modem-hrc6000.md 5.2): from a capture of page 2 until a voice LC is handed over. One opens at a
@@ -468,6 +469,9 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e);
 void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e);
 bool hrc6000_dmr_reads_voice(const hrc6000_dmr_t *e);	// the chip's voice is read at the ticks
 void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e);
+// The system interrupt serviced late, its edge lost (the board pended it): a report's time is then the service's, not
+// the chip's, so the report doesn't count for the step rule (gotchas 1.5)
+void hrc6000_dmr_isr_sys_late(hrc6000_dmr_t *e);
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e);
 
 // Task side. pop: the next event (ev->burst points at *burst for DMR_EV_BURST_RX); false when none
