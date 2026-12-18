@@ -3625,11 +3625,6 @@ msgid "Diagnostics"
 msgstr "诊断"
 
 #: core/ui/ui_menus.c
-msgctxt "TOOLS_ROW_SPECTRUM"
-msgid "Spectrum analyzer"
-msgstr "频谱分析仪"
-
-#: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "收到的区域/信道"
@@ -3638,6 +3633,11 @@ msgstr "收到的区域/信道"
 msgctxt "WX_TITLE"
 msgid "Rooms"
 msgstr "房间"
+
+#: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_SPECTRUM"
+msgid "Spectrum analyzer"
+msgstr "频谱分析仪"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"

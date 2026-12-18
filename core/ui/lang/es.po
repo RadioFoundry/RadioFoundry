@@ -3623,11 +3623,6 @@ msgid "Diagnostics"
 msgstr "Diagnóstico"
 
 #: core/ui/ui_menus.c
-msgctxt "TOOLS_ROW_SPECTRUM"
-msgid "Spectrum analyzer"
-msgstr "Analizador de espectro"
-
-#: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "Zonas/Can recibidos"
@@ -3636,6 +3631,11 @@ msgstr "Zonas/Can recibidos"
 msgctxt "WX_TITLE"
 msgid "Rooms"
 msgstr "Salas"
+
+#: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_SPECTRUM"
+msgid "Spectrum analyzer"
+msgstr "Analizador de espectro"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"

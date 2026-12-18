@@ -83,12 +83,12 @@ static const flow_t flows[] = {
 	  "screen=spectrum spec_header=1 spec_show_squelch=0 shows=Tuner", 2, false },
 	{ "Spectrum display choices survive reopening", "ok 6 0 ok up up up ok up ok back back", "0",
 	  "screen=spectrum spec_header=1 spec_show_squelch=0 shows=Tuner", 1, false },
-	{ "Spectrum tool label has no embedded number", "", "ok 6 up up", "screen=tools focus=Spectrum_analyzer", 3, false },
+	{ "Spectrum tool label has no embedded number", "", "ok 6 up", "screen=tools focus=Spectrum_analyzer", 3, false },
 	{ "Spectrum opens with the tenth tool shortcut", "", "ok 6 0",
 	  "screen=spectrum spec_active=1 shows=453.62500 hides=Sweeping hides=Squelch", 3, false },
 	{ "Spectrum fresh defaults", "", "ok 6 0",
 	  "screen=spectrum spec_squelch=-60 spec_bins=97 spec_dwell=10 spec_narrow=0 spec_auto=1 spec_center_tuner=1 spec_header=0 spec_hash_key=4 spec_star_key=5", 3, false },
-	{ "Spectrum opens from Tools", "", "ok 6 up up ok", "screen=spectrum shows=453.62500", 4, false },
+	{ "Spectrum opens from Tools", "", "ok 6 up ok", "screen=spectrum shows=453.62500", 4, false },
 	{ "Spectrum OK opens its settings without stopping reception", "ok 6 0", "ok",
 	  "screen=spectrum-settings spec_active=1 focus=Squelch count=11", 1, false },
 	{ "Spectrum assigned # cycles bandwidth to 129 points", SPECTRUM_BANDWIDTH_KEY, "ctx",
@@ -376,7 +376,7 @@ static const flow_t flows[] = {
 	{ "E YSF RX DG-ID: typed", "ysf ok 5 ok down down ok down down", "ok 3 5 ok", "focus=RX_DG-ID shows=35", 4, false },
 	// Rooms (ysf.md 9): tile 3 on YSF opens it; the node's status, a typed room ID connected, the room list
 	{ "Q YSF: tile 3 is Rooms", "dlmode:ysf", "quick 3", "screen=rooms shows=Refresh shows=Node hides=DG-ID", 2, false },
-	{ "T YSF: Rooms is the last row in Tools, with no digit (Spectrum has 0)", "dlmode:ysf", "ok 6 up ok", "screen=rooms shows=Node", 3, false },
+	{ "T YSF: Rooms is the row above Spectrum in Tools, with no digit", "dlmode:ysf", "ok 6 up up ok", "screen=rooms shows=Node", 5, false },
 	{ "H YSF: # on Home is Rooms", "dlmode:ysf", "ctx", "screen=rooms shows=Node", 1, false },
 	// The DG-IDs: quick settings tile 8 (Width's place) sends; tile 2 (the squelch's, which doesn't gate YSF) hears
 	// (00: every DG-ID, so a gateway's answer on another one still plays); a channel's for now. Tiles 5 and 6 are

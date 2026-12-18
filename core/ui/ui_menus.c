@@ -6610,8 +6610,9 @@ void ui_crash_tick(uint32_t now_ms)
 
 // Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9. Spectrum
-// takes 0; a waiting received zone then uses Context (#), and Rooms has no digit (# on Home or tile 3 on a YSF channel).
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_SPECTRUM, T_ZONE_OFFER, T_ROOMS, T_COUNT };
+// takes 0, last in the list; a waiting received zone then uses Context (#), and Rooms has no digit (# on Home or tile 3
+// on a YSF channel).
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_ROOMS, T_SPECTRUM, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
@@ -6676,13 +6677,14 @@ static void tools_item(uint16_t row, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
-					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SPECTRUM, "Spectrum analyzer"),
-					 TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"), TRN(WX_TITLE, "Rooms") };
+					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"),
+					 TRN(WX_TITLE, "Rooms"), TRN(TOOLS_ROW_SPECTRUM, "Spectrum analyzer") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
 	str_copy(it->label, sizeof it->label, tr(names[i]));
 	item_num(it, (uint16_t)(i + 1u));	// the tool's own number, not its row (see the enum)
+	if (i == T_SPECTRUM) it->num = '0';
 	if (i == T_ZONE_OFFER) it->num = CONFIG_SPECTRUM ? '#' : '0';
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);

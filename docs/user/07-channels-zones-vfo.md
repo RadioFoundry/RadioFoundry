@@ -507,7 +507,7 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID and RX DG-ID,
 
 On a YSF channel, the radio talks to the room node it hears (a repeater or a gateway linked to a room
 network): it asks the node where it is, connects it to a room, disconnects it, and lists the rooms. Open it from
-**Tools > Rooms** (the last row in Tools; key **0** there opens the spectrum analyzer), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
+**Tools > Rooms** (the row above Spectrum analyzer, the last one, in Tools; it has no digit key, as **0** opens the spectrum analyzer), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
 (Settings > Keys).
 
 | Row | What it does |
