@@ -403,6 +403,8 @@ static void recent_add(const ui_recent_t *r)
 		recent[0].gps_dist_m = was.gps_dist_m;
 		recent[0].gps_bearing = was.gps_bearing;
 	}
+	if (stack[sp].scr == SCR_RECENT)
+		update_focus_target();	// the entry under the cursor may have changed
 	dirty = true;
 }
 #endif

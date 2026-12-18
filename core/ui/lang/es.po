@@ -18,14 +18,14 @@ msgid "Couldn't save satellite TLE"
 msgstr "No se pudo guardar el TLE satelital"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_TITLE_PC_LOADER"
-msgid "PC Loader Connected"
-msgstr "PC Loader conectado"
+msgctxt "STUB_TITLE_NO_POWER_OFF"
+msgid "Do Not Power Off"
+msgstr "No apagar la radio"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_HINT_POWER_CYCLE"
-msgid "Power-cycle to exit"
-msgstr "Reinicia para salir"
+msgctxt "STUB_HINT_EXIT_WITH_PC"
+msgid "Exit with the PC"
+msgstr "Salir desde el PC"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_OFFICIAL"

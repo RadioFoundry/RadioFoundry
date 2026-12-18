@@ -160,10 +160,24 @@ Linux device permission, reload the page.
 The page offers **Send this file for further analysis** for `unmapped`, `wrong-key` and `internal`, when what was
 picked holds a vendor firmware container: a file with the `OutSecurityBin` or the C-SKY stock header, 4 MB at most.
 For `dump` it offers **Send This Firmware to the RadioFoundry Team to Be Mapped** with the program memory dump itself
-(reason `progmem-dump`): the backend takes a dump by the bootloader ID in its first 48 KB. It
-comes both when the codec can't be taken from the file and when a later step fails on a file identified for this radio
-(placing the codec, restoring). Readouts, other files and a file identified as another radio's are never offered. The
-text asks for the manufacturer's original file only. The file goes to the backend only on the user's click, with:
+(reason `progmem-dump`): the backend takes a dump by the bootloader ID in its first 48 KB, or by the size of the radio's
+program memory.
+
+The page makes the same offer itself after it reads the program memory, on every radio it can read: when the firmware
+is not RadioFoundry and gives no codec the page can use, `mapOffer()` (`c7000ui.js`) puts it on the codec step of an
+install and at the end of a backup. Its note says that the page read the file, and gives the version when it is known.
+
+A dump is sent whole, so no part of the firmware is missing. On a radio that keeps its factory calibration in program
+flash the calibration goes with it, which the notice says. Channels, contacts and settings are in the data memory.
+
+A picked file that the page doesn't recognize but that is as long as the radio's program memory is offered too
+(`maybeProgmemDump()`), under the notice that says why the file can't be used. It is never a restore source. The page
+does not check what is in it, and the text says so: the data memory of some radios has the same size.
+
+The offer comes both when the codec can't be taken from the file and when a later step fails on a file identified for
+this radio (placing the codec, restoring). Readouts, unrecognized files of any other size, a file identified as another radio's and a dump that
+holds RadioFoundry are never offered. The text asks for the manufacturer's original file only. The file goes to the
+backend only on the user's click, with:
 
 - its name;
 - the radio being flashed;
@@ -171,9 +185,10 @@ text asks for the manufacturer's original file only. The file goes to the backen
 - the site version;
 - an optional note (it asks where the file came from). For `internal`, the page's message is added to it.
 
-The backend (`POST /v1/samples`, raw body, the rest as query parameters) checks the header (or a dump's bootloader ID)
-and the size itself. It rate-limits per address and per day, caps the total storage, keeps one copy per SHA-256 and never serves a file back.
-Simulations don't offer it.
+The backend (`POST /v1/samples`, raw body, the rest as query parameters) checks the header (or a dump's bootloader ID or
+size) and the size itself. When it refuses a file the page offered (415 or 422), the page shows its reason and reports
+an error, because the two disagree about what can be sent. It rate-limits per address and per day, caps the total
+storage, keeps one copy per SHA-256 and never serves a file back. Simulations don't offer it.
 
 ### What an error report says about the file
 
@@ -646,7 +661,7 @@ programming cable with Web Serial, through the boot stub ([stub/README.md](../..
 |---|---|
 | Connect | The page looks for a stub that still runs, then for RadioFoundry. RadioFoundry with `CONFIG_STUB_ENTRY` hands over to the stub (command 0x1A); RadioFoundry without it is restarted with its CPS reboot, which passes the boot ROM's serial window (not yet tried on a radio). Otherwise the page asks the user to switch the radio off and on and catches the boot ROM. The stub image sent carries the board's LED pins in its parameter block (`stubFor()` in `c7000ui.js`), so the stub drives no other pin before CONFIG. The radio model is then checked by the bootloader's ID string, and the page sends the stub the board's profile (CONFIG: clocks, UART, pins, board id) and checks the echo; the stub refuses writes until then |
 | Back up and check | A first install reads the whole program memory (required) and the calibration area; the whole data memory only if asked (off by default: many minutes at 115200 baud). Each choice shows its time: the stub's sector sums count the blank sectors first (no data moved, `c7000.js` `blankCount`, at most 8 s per memory, windows spread over the range), and `readSeconds` turns the used share into wire bytes, plus the radio's own time per sector where it is slower (a NAND), pessimistically: every used sector whole (no credit for LZ4), 13 bytes a record, at 9000 B/s or the rate measured on this radio, never above the 11,520 B/s of the line; without a count every sector is taken as used ("up to"). The page keeps the program memory in IndexedDB and downloads a backup bundle. A first install can skip the program memory read, before or during it, and take the codec from the stock file instead: only the codec slot is read, and the firmware is reported as not read. An update reads only the codec slot. The page then decides the codec |
-| Write | Only sectors whose CRC differs are written. The first application sector goes last, each sector is read back right away (three tries), and a final pass checks every sector. A board the boot ROM starts directly then gets its flag sector ([below](#a-board-the-boot-rom-starts-directly)) |
+| Write | Only sectors whose CRC differs are written. The first application sector goes last and its first page last of all (an HR_C7000 application has no vector table to check, so that page is the commit mark), each sector is read back right away (three tries), and a final pass checks every sector. A board the boot ROM starts directly gets its flag sector just before that last sector ([below](#a-board-the-boot-rom-starts-directly)) |
 | Check | The stub resets the chip; the page asks RadioFoundry's VERSION for the build and the codec |
 
 A cable whose USB vendor id is a CH340's (1a86) gets a warning on the connect, check, write, backup and restore steps:
@@ -736,14 +751,14 @@ backup reads.
 | Step | What changes |
 |---|---|
 | Back up and check | The whole program flash is read (`c7.totalSize()`): the only copy of the original firmware below the application area is this backup |
-| Write | After the application and the codec slot are written and verified, `installWrite()` (`c7000ui.js`) has `Stub.writeRomFlag()` make the flag sector name `rom_entry`: the flag, the entry, then the rest of the sector as it was when it held the flag, else 0xFF (`stubtool.py` `write_rom_flag`). It is the last write, so an install stopped before it leaves the radio starting its original firmware, and running the install again writes only that sector |
+| Write | `installWrite()` (`c7000ui.js`) passes `writeProgram` a `romFlag`: the flag sector naming `rom_entry` (the flag, the entry, then the rest of the sector unchanged when the sector already held the flag, else 0xFF; `stubtool.py` `rom_flag_wanted`). `Stub.writeRomFlag()` writes the flag sector while the application's start sector is blank, and the start sector comes back last, its first page after the rest of that sector (`Stub.writeStartSector()`). An install stopped before then reads uncommitted (`Stub.committed()` reads the first page), so no restart leaves the loader; running the install again writes the flag and the start sector. `Stub.committed()` also wants sector 0 to hold a flag naming an entry, the original firmware's included (`configure()` takes `rom_entry` from the profile). Sector 0 is read once per install (`romFlagFor`, `Stub.flagPlan`), and its protected regions are checked before the link check. A write that keeps the start sector (a carved restore) writes the flag last |
 | Bootloader check | The hash of the area below the application before and after the write leaves out that one sector; the rest of the area is checked as on every board |
-| Restore | `restoreWrite()`: the backup must start with the flag (else nothing is written), the radio's flash between the flag sector and the application must already match the backup by CRC (nothing writes it; else nothing is written), then the application area, then the backup's own flag sector, last |
+| Restore | `restoreWrite()`: the backup must start with the flag (else nothing is written), the radio's flash between the flag sector and the application must already match the backup by CRC (nothing writes that area; else nothing is written), then the application area, with the backup's own flag sector just before the start sector, which goes last |
 
 The restore puts back the program flash up to the end of the application area; flash past it is not written by any
 route. `stubtool.py` has no restore: it reads the whole program flash and writes only the application
 area and the flag sector. `site/tests/c7000boot.test.mjs` runs the backup, the codec from the radio's own flash, the
-install, an install stopped before the flag sector and the restore against the simulated radio (`fakec7000.js`
+install, an install stopped at the flag sector and the restore against the simulated radio (`fakec7000.js`
 `romEntry`: it starts what the flag names).
 
 ### A board with a first stage
