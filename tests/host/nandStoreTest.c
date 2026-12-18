@@ -216,8 +216,9 @@ static spi_nand_t nand = {
 };
 static const hal_flash_map_t map = { .openfw_end = 0x7FFFFFFFu };
 static uint16_t sec_map[SECTORS];
-static uint8_t sec_live[SEC_BLOCKS], sec_flags[SEC_BLOCKS];
-static uint32_t sec_order[SEC_BLOCKS];
+// write_blocks entries, as nand_store.h asks: a sector_blocks of 0 takes the rest of the window
+static uint8_t sec_live[WINDOW], sec_flags[WINDOW];
+static uint32_t sec_order[WINDOW];
 static uint16_t ext_map[LBLOCKS];
 static uint8_t ext_flags[EXT_BLOCKS];
 static nand_store_cfg_t cfg = {
