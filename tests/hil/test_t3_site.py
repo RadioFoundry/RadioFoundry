@@ -287,8 +287,15 @@ def start(radio, s, listen_only=False, reg_tg=False, talk_id=0, talk_private=Fal
 
 def register(radio, s, reg_tg=False, **kw):
     v = start(radio, s, reg_tg=reg_tg, **kw)
+    # A start clears the learned channel plan: on the bench's site, a grant to a payload carrier whose Chan_Freq
+    # hasn't come yet is one the radio can't follow (t3.ax_result unmapped), so a call waits for the plan
+    payload = len(hil_config.t3_bench_site()) - 1
     try:
-        return wait_t3(radio, lambda x: x.get("t3.reg") == "ok", REG_S, "registered")
+        v = wait_t3(radio, lambda x: x.get("t3.reg") == "ok", REG_S, "registered")
+        if payload > 0:
+            v = wait_t3(radio, lambda x: as_int(x.get("t3.learned"), 0) >= payload, LEARN_S,
+                        f"{payload} payload carriers learned from Chan_Freq")
+        return v
     except AssertionError:
         print("t3 view:", t3(radio))
         raise
