@@ -1107,13 +1107,15 @@ static uint32_t pi_mi(const uint8_t *p)
 	return ((uint32_t)p[3] << 24) | ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 8) | p[6];
 }
 
+// By its own CRC where the burst has it: a modem just retuned can report an idle burst as a PI header with no CRC error
+static bool pi_header_ok(const dmr_burst_t *b)
+{
+	return b->len >= 12 ? dmr_crc16_ok(b->payload, DMR_CRC_MASK_PI) : b->crc_ok && b->len >= 10;
+}
+
 static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 {
-	bool ok = b->crc_ok;
-
-	if (b->len >= 12)
-		ok = dmr_crc16_ok(b->payload, DMR_CRC_MASK_PI);
-	if (!ok || b->len < 10)
+	if (!pi_header_ok(b))
 		return;
 	stats.rx_pi_headers++;
 	if (s.rx == RXC_NONE) {
@@ -1230,7 +1232,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('s');
 		return;
 	}
-	if (b->kind != DMR_BURST_IDLE) {
+	if (b->kind != DMR_BURST_IDLE && (b->kind != DMR_BURST_PI_HEADER || pi_header_ok(b))) {
 		s.last_activity_ms = now;
 		s.activity_seen = true;
 	}

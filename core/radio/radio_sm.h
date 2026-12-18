@@ -433,9 +433,11 @@ typedef struct {
 	bool rx2_look_call;		// ... this look played a call for us
 	uint32_t rx2_look_ms;		// ... when the last look ended
 	// One receiver, in the wait after a signal: on the other channel for a look (scan.tuned_ms its start), the wait's
-	// start to go back to, and whether this look heard a signal
+	// start to go back to, whether this look heard a signal, and whether this wait had a look before it (a carrier
+	// alone keeps the mark then)
 	bool dual_peek;
 	bool dual_peek_heard;
+	bool dual_peek_again;
 	uint32_t dual_wait_ms;
 #endif
 #endif
