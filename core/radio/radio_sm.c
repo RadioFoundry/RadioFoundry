@@ -624,6 +624,7 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->manual = sm->manual && sm->manual_ch == sm->view.channel_number && sm->manual_vfo == sm->view.vfo;
 	k->manual_id = sm->manual_id;
 	k->manual_private = sm->manual_private;
+	k->manual_saving = sm->manual_saving;
 	k->manual_ts = sm->manual_ts;
 	k->hear_all_latch = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
 			    sm->latch_vfo == sm->view.vfo;
@@ -664,6 +665,7 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	sm->manual = k->manual;
 	sm->manual_id = k->manual_id;
 	sm->manual_private = k->manual_private;
+	sm->manual_saving = k->manual_saving;
 	sm->manual_ts = k->manual_ts;
 	sm->manual_ch = sm->view.channel_number;
 	sm->manual_vfo = sm->view.vfo;
@@ -1924,6 +1926,9 @@ static void dmr_load_channel(radio_sm_t *sm)
 		sm->talk_id = c.id;
 		sm->talk_private = c.type == CONTACT_PRIVATE;
 		sm->talk_ts = c.timeslot;
+		// Only retire the provisional target once this channel has it. A later choice belongs to the user.
+		if (sm->manual && sm->manual_saving && sm->manual_id == c.id && sm->manual_private == sm->talk_private)
+			sm->manual = false;
 		add_name(sm, &c);
 	}
 	static listen_list_t list;	// only the radio task uses it
@@ -2030,6 +2035,16 @@ static void dmr_configure(radio_sm_t *sm)
 	const channel_t *ch = &sm->view.ch;
 	dmr_call_config_t cfg;
 	dmr_call_config_default(&cfg);
+	// Only a change of the selected memory ends the reply. A scan step or roaming visit is temporary.
+	cfg.memory = sm->view.channel_number;
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan))
+		cfg.memory = 0;
+#endif
+#if CONFIG_DMR_ROAMING
+	if (roam_searching(&sm->roam))
+		cfg.memory = 0;
+#endif
 	cfg.own_id = ch->dmr_id != 0 ? ch->dmr_id : sm->own_id;
 	cfg.cc = ch->color_code & 0x0Fu;
 	// The talk target: a one-shot target (the focused row PTT went to), else one chosen for now, else the channel's.
@@ -2196,7 +2211,7 @@ static void vfo_set_talk(radio_sm_t *sm, uint32_t id, bool private_call)
 
 // A talk target (typed, a contact, a call back): reconfigures the stack, which ends the reply window. On a channel
 // it is for now; in the VFO a typed or picked one (keep) is the VFO's own target, a call back is for now
-static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep)
+static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep, bool saving)
 {
 	if (id == 0 || id > DMR_ID_MAX) {
 		return;
@@ -2212,6 +2227,7 @@ static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8
 	}
 	sm->one_shot = false;		// an explicit choice replaces a one-shot target
 	sm->manual = true;
+	sm->manual_saving = saving;
 	sm->manual_id = id;
 	sm->manual_private = private_call;
 	sm->manual_ts = ts;
@@ -2806,6 +2822,8 @@ static void one_shot_start(radio_sm_t *sm)
 		}
 		return;
 	}
+	// Reasserting the configured target leaves the call layer's reply window intact. Focus wins here too.
+	dmr_call_reply_cancel();
 	sm->one_shot = true;
 	sm->one_shot_id = sm->focus_id;
 	sm->one_shot_private = sm->focus_private;
@@ -5588,11 +5606,12 @@ static void dual_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 
 #if CONFIG_DMR
 // Bursts of a call on the DMR channel's color code and timeslot since this stop's settle: a call, or a late entry still
-// waiting for its LC. A repeater's idle bursts don't count
-static bool scan_dmr_sync(const radio_sm_t *sm, uint32_t now_ms)
+// waiting for its LC. A repeater's idle bursts don't count. slot_known: through a repeater, only bursts whose slot the
+// CACH named (a dual watch look, which must not mark the other slot's call)
+static bool scan_dmr_sync(const radio_sm_t *sm, uint32_t now_ms, bool slot_known)
 {
 	uint32_t heard_ms;
-	return dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS &&
+	return dmr_call_last_activity(&heard_ms, slot_known) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS &&
 	       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
 }
 #endif
@@ -5652,6 +5671,23 @@ static bool dual_peek_other(const radio_sm_t *sm)
 	return false;
 }
 
+// A DMR look heard a carrier or the channel's own bursts since its settle, so it waits for the call decision. A modem
+// finds a call in progress at its next voice sync or embedded LC, and a repeater that never drops its carrier still
+// sends our color code's idle bursts. P25, NXDN and YSF decide with their first frame (air_heard)
+static bool dual_peek_sync(const radio_sm_t *sm, bool carrier)
+{
+#if CONFIG_DMR
+	uint32_t heard_ms;
+	if (sm->view.ch.mode == RADIO_MODE_DMR) {
+		return carrier ||
+		       (dmr_call_last_heard(&heard_ms) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS);
+	}
+#endif
+	(void)sm;
+	(void)carrier;
+	return false;
+}
+
 // A look heard something the watch would hold for: a call on a digital channel (its carrier alone may be a repeater
 // between calls), a carrier on an FM one. After dual_peek_other
 static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
@@ -5659,7 +5695,7 @@ static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
 	(void)now_ms;
 #if CONFIG_DMR
 	if (sm->view.ch.mode == RADIO_MODE_DMR) {
-		return sm->view.dmr.state == RDMR_RX || scan_dmr_sync(sm, now_ms);
+		return sm->view.dmr.state == RDMR_RX || scan_dmr_sync(sm, now_ms, true);
 	}
 #endif
 #if CONFIG_AIR
@@ -5689,15 +5725,20 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 		uint8_t bit = (uint8_t)(1u << sm->dual_at);
 		if (since >= SCAN_SETTLE_MS) {
 			bool carrier = scan_carrier(sm, st, now_ms);
+			sm->dual_peek_sync |= dual_peek_sync(sm, carrier);
 			if (dual_peek_other(sm)) {
 				sm->dual_peek_heard = false;
+				sm->dual_peek_decided = true;
 				dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~bit));	// its carrier doesn't keep the mark
 			} else if (dual_peek_call(sm, carrier, now_ms) ||
 				   (carrier && sm->dual_peek_again && (sm->view.dual_busy & bit) != 0)) {
 				sm->dual_peek_heard = true;
 			}
 		}
-		if (since < dwell) {
+		// The wait for a decision ends in time for a dwell back before the wait does
+		if (since < dwell || (!sm->dual_peek_heard && !sm->dual_peek_decided && sm->dual_peek_sync &&
+				      since < SCAN_SETTLE_MS + RADIO_DUAL_DECIDE_MS &&
+				      now_ms - sm->dual_wait_ms + dwell < sc->cfg.delay_ms)) {
 			return true;
 		}
 		dual_busy_set(sm, sm->dual_peek_heard ? (uint8_t)(sm->view.dual_busy | bit) : (uint8_t)(sm->view.dual_busy & ~bit));
@@ -5729,6 +5770,8 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	sc->phase_ms = sm->dual_wait_ms;
 	sm->dual_peek = true;
 	sm->dual_peek_heard = false;
+	sm->dual_peek_sync = false;
+	sm->dual_peek_decided = false;
 	sm->view.dual_busy = busy;	// the mark stays until this look says
 	return true;
 }
@@ -5762,7 +5805,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_level(sc, now_ms, st->rssi_dbm);
 		carrier = scan_carrier(sm, st, now_ms);
 		// A call known not to be for us (another group, a private call) holds nothing
-		sync = scan_dmr_sync(sm, now_ms);
+		sync = scan_dmr_sync(sm, now_ms, false);
 		digital = sync || active || sm->view.dmr.state == RDMR_RX_OTHER;
 		if (sm->view.dmr.state == RDMR_RX_OTHER) {
 			carrier = sync = false;
@@ -9711,7 +9754,7 @@ static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	contact_t c;
 	if (req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
-		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true);
+		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true, false);
 	}
 }
 
@@ -9723,7 +9766,7 @@ static void dmr_target_request(radio_sm_t *sm, const radio_req_t *req)
 	bool private_call = ((uint32_t)req->arg >> 24) & 1u;
 	contact_t c;
 	uint8_t ts = id != 0 && codeplug_contact_find(id, !private_call, &c) ? c.timeslot : 0;
-	dmr_set_manual(sm, id, private_call, ts == 2 ? 2 : ts == 1 ? 1 : 0, true);
+	dmr_set_manual(sm, id, private_call, ts == 2 ? 2 : ts == 1 ? 1 : 0, true, ((uint32_t)req->arg >> 25) & 1u);
 }
 
 static void dmr_call_back_request(radio_sm_t *sm)
@@ -9731,7 +9774,7 @@ static void dmr_call_back_request(radio_sm_t *sm)
 	const dmr_call_view_t *cv = dmr_call_view();
 	if (sm->dmr_running && cv->last_heard_ms != 0) {
 		const dmr_caller_t *l = &cv->last_heard;
-		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false);
+		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false, false);
 	}
 }
 
