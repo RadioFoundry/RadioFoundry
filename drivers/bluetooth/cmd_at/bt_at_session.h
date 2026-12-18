@@ -13,9 +13,12 @@
 //   boot      BT_AT_BOOT_MS for the module to start (its +READY ends the wait early), at power-on and after a
 //             restart
 //   probe     BT_AT_PROBE every BT_AT_PROBE_MS, BT_AT_PROBES times; any line is the module (or the APRS board in
-//             front of it). No line: the supply goes off for BT_AT_CUT_MS and on again, and after BT_AT_BOOT_MS the
-//             probe runs once more (a module that went deaf answers only after a restart). Still none: absent, for
-//             good (a model without the module)
+//             front of it). No line: the hello, then the probe once more. Still none: the supply goes off for
+//             BT_AT_CUT_MS and on again, and after BT_AT_BOOT_MS the probe and the hello run once more (a module that
+//             went deaf answers only after a restart). Still none: absent, for good (a model without the module)
+//   hello     an APRS board stays silent until it gets BT_AT_BOARD_HELLO (nothing at any rate before it, then an ACK
+//             byte and +READY). Sent BT_AT_HELLOS times BT_AT_HELLO_MS apart; its +READY within BT_AT_BOOT_MS is the
+//             board, so the set-up starts with AT+BTON
 //   set-up    with the user's setting on: AT+BTON first when the APRS board is there (it switches the module on
 //             itself), then the module's own set-up (bt_at_setup_steps); each command waits for its reply and is
 //             sent again a few times without one, then the next follows anyway
@@ -38,6 +41,9 @@
 #define BT_AT_BOOT_MS		1100u	// from supply on to a module that answers
 #define BT_AT_RESTART_MS	2500u	// AT+AGHF=0 restarts the module: its +READY
 #define BT_AT_WAKE_MS		3000u	// after a restored supply, the module's +READY within this, else it is asked
+#define BT_AT_BOARD_HELLO	"\xEE\x01\x06"	// the APRS board's wake-up (binary, no line end)
+#define BT_AT_HELLOS		3u
+#define BT_AT_HELLO_MS		50u
 
 typedef struct {
 	const char *cmd;	// the line, CR LF included
@@ -103,7 +109,7 @@ static inline void bt_at_session_found(bt_session_t *s, const bt_at_t *a, uint32
 {
 	s->readies = a->readies;
 	if (s->want_on) {
-		bt_session_go(s, BT_S_SETUP, a->aprs_board ? BT_AT_STEP_BOARD : 0, now);
+		bt_session_go(s, BT_S_SETUP, a->aprs_board || s->board ? BT_AT_STEP_BOARD : 0, now);
 	} else {
 		bt_session_go(s, BT_S_OFF, 0, now);
 	}
@@ -163,7 +169,12 @@ static inline bt_do_t bt_at_session_tick(bt_session_t *s, const bt_at_t *a, cons
 				d.cmd = BT_AT_PROBE;
 			}
 		} else if (now - s->t >= BT_AT_PROBE_MS) {
-			if (s->restarted) {
+			if (!s->helloed) {
+				s->helloed = true;
+				s->readies = a->readies;
+				bt_session_go(s, BT_S_HELLO, 0, now);
+				return bt_at_session_tick(s, a, b, now);
+			} else if (s->restarted) {
 				bt_session_go(s, BT_S_ABSENT, 0, now);
 			} else {
 				s->restarted = true;
@@ -172,8 +183,25 @@ static inline bt_do_t bt_at_session_tick(bt_session_t *s, const bt_at_t *a, cons
 			}
 		}
 		break;
+	case BT_S_HELLO:
+		if (a->readies != s->readies) {
+			s->board = true;	// its +READY: the board, holding the module off until AT+BTON
+			bt_at_session_found(s, a, now);
+			return bt_at_session_tick(s, a, b, now);
+		}
+		if (s->tries < BT_AT_HELLOS) {
+			if (s->tries == 0 || now - s->t >= BT_AT_HELLO_MS) {
+				s->tries++;
+				s->t = now;
+				d.cmd = BT_AT_BOARD_HELLO;
+			}
+		} else if (now - s->t >= BT_AT_BOOT_MS) {
+			bt_session_go(s, BT_S_PROBE, 0, now);
+		}
+		break;
 	case BT_S_CUT:
 		if (now - s->t >= BT_AT_CUT_MS) {
+			s->helloed = false;	// a board that restarts wants its hello again
 			bt_session_go(s, BT_S_BOOT, 0, now);
 			d.supply = 1;
 		}

@@ -27,6 +27,7 @@ typedef enum {
 	BT_S_ON,
 	BT_S_OFF,
 	BT_S_WAKE,		// the supply restored after a transmission: waiting for the module
+	BT_S_HELLO,		// a wake-up the module (or a board in front of it) needs sent: waiting for its start
 } bt_session_state_t;
 
 typedef struct {
@@ -38,6 +39,8 @@ typedef struct {
 	bool restarted;		// the session already restarted the module (once at most; diagnostics too)
 	bool want_on;		// the user's setting
 	bool sent;		// the step's command went out (it waits for the answer)
+	bool helloed;		// the wake-up (BT_S_HELLO) went since the last supply on
+	bool board;		// a board in front of the module answered the wake-up
 	uint8_t steps;		// the set-up steps this module takes (bt_port_t steps), 0 all
 	uint32_t t;		// when the state or the last send began
 	uint32_t busy;		// the last time an audio path was live (bt_session_may)
