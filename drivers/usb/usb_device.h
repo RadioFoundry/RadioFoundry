@@ -21,10 +21,16 @@ typedef enum {
 
 // Choose the personality; only before the stream's start()
 void usb_device_set_mode(usb_mode_t mode);
-// Switch now: the host sees an unplug and enumerates the other personality (task context, blocks ~100 ms). False if
-// that personality isn't built
+// Switch: the USB task takes the radio off the bus, and the host enumerates the other personality (usb_device_replug).
+// usb_device_mode() gives the old one until then. False if that personality isn't built
 bool usb_device_switch_mode(usb_mode_t mode);
 usb_mode_t usb_device_mode(void);
+// Off the bus and on again, from the USB task: the stack and the controller start from reset, again every few seconds
+// until a host takes the radio. Returns at once
+void usb_device_replug(void);
+// Around a call into the stack from another task: false (make no call) while the stack is down. Never nested
+bool usb_device_enter(void);
+void usb_device_leave(void);
 
 // Endpoint 0, network personality: a vendor request to the device with no data (bmRequestType 0x40) that asks for the
 // serial personality (docs/spec/usb-network.md 1). usb_device_take_serial_request: one came in since the last call

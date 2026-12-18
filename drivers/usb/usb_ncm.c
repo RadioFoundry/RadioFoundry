@@ -11,12 +11,9 @@
 #include "usb/usb_port.h"
 #include "tusb.h"
 #include "device/usbd_pvt.h"
-#include "FreeRTOS.h"
-#include "task.h"
 
 #define COLD_BOOT_QUIET_MS	5000	// configured but nothing from the host this long after mounting: re-enumerate
 #define QUIET_RECONNECTS	2	// re-enumerations per switch (or power-on) before a run-time switch goes back to serial
-#define RECONNECT_GAP_MS	100
 #define TX_STALL_MS		3000	// a frame to the host still not taken after this long: the host stopped reading, re-enumerate
 #define SWITCH_CONFIG_MS	10000	// switched to network mode at run time and the host never configured it: back to serial
 
@@ -84,6 +81,15 @@ void tud_network_init_cb(void)
 	tx_pending = false;
 }
 
+void usbNcmStackDown(void)
+{
+	tud_network_init_cb();
+	tx_deferred = false;		// its call went with the stack's queue
+	tx_since = 0;
+	mounted_ms = 0;
+	host_heard = false;
+}
+
 static void recv_resume(void *param)
 {
 	(void)param;
@@ -91,7 +97,7 @@ static void recv_resume(void *param)
 }
 
 // Consumer side: a slot is free, so a held datagram can come (in the USB task)
-static void resume_held(void)
+static void resume_held(void)	// in usb_device_enter
 {
 	__sync_synchronize();
 	if (rx_held) {
@@ -159,7 +165,7 @@ static void tx_kick(void *param)
 	tx_pending = false;
 }
 
-static void defer_kick(void)
+static void defer_kick(void)	// in usb_device_enter
 {
 	if (!tx_deferred) {
 		tx_deferred = true;
@@ -171,20 +177,30 @@ static void defer_kick(void)
 
 bool usbNcmSendFrame(const uint8_t *frame, int length)
 {
-	if (!usbNcmIsUp() || (length <= 0) || (length > USB_NCM_FRAME_MAX) || tx_pending) {
+	if ((length <= 0) || (length > USB_NCM_FRAME_MAX) || !usb_device_enter()) {
+		return false;
+	}
+	if (!usbNcmIsUp() || tx_pending) {
+		usb_device_leave();
 		return false;
 	}
 	memcpy(tx_frame.data, frame, (size_t)length);
 	tx_frame.len = (uint16_t)length;
+	tx_since = 0;	// this frame's wait: under steady traffic one is always pending, which is no stall
 	__sync_synchronize();
 	tx_pending = true;
 	defer_kick();
+	usb_device_leave();
 	return true;
 }
 
 int usbNcmReceive(uint8_t *buf, int max)
 {
+	if (!usb_device_enter()) {
+		return 0;
+	}
 	if (rx_out == rx_in) {
+		usb_device_leave();
 		return 0;
 	}
 	__sync_synchronize();
@@ -194,12 +210,13 @@ int usbNcmReceive(uint8_t *buf, int max)
 	memcpy(buf, f->data, (size_t)n);
 	rx_out = (uint8_t)((rx_out + 1) % USB_NCM_RX_FRAMES);
 	resume_held();
+	usb_device_leave();
 	return n;
 }
 
 static bool netif_select(bool network);
 
-void usbNcmTick(uint32_t now_ms)
+static void tick(uint32_t now_ms)
 {
 	// A host that never configures the network personality (seen on macOS 26) would leave the radio with no serial
 	// port, no network and no debug link: after a switch (at run time, or the power-on setting), give up and go back
@@ -243,10 +260,7 @@ void usbNcmTick(uint32_t now_ms)
 		tx_since = 0;
 		tx_pending = false;
 		stats.tx_stalls++;
-		tud_disconnect();
-		vTaskDelay(pdMS_TO_TICKS(RECONNECT_GAP_MS));
-		tud_connect();
-		mounted_ms = 0;
+		usb_device_replug();
 		return;
 	} else {
 		defer_kick();
@@ -268,10 +282,16 @@ void usbNcmTick(uint32_t now_ms)
 		}
 		quiet_reconnects++;
 		stats.reconnects++;
-		tud_disconnect();
-		vTaskDelay(pdMS_TO_TICKS(RECONNECT_GAP_MS));
-		tud_connect();
-		mounted_ms = 0;
+		mounted_ms = (now_ms != 0) ? now_ms : 1;
+		usb_device_replug();
+	}
+}
+
+void usbNcmTick(uint32_t now_ms)
+{
+	if (usb_device_enter()) {
+		tick(now_ms);
+		usb_device_leave();
 	}
 }
 
