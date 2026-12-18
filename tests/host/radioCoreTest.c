@@ -12372,6 +12372,11 @@ static void test_t3_talk(void)
 	run(4000);		// longer than TV_Inactive, nothing heard
 	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
 	CHECK(radio_t3v.returns == 0);
+	sim.rx_ticks_only = true;	// a modem with no slot ticks while it transmits: the talk is still activity
+	run(4000);
+	CHECK(radio_t3v.state == T3_FOLLOW && sm.view.state == RS_TX);
+	CHECK(radio_t3v.returns == 0);
+	sim.rx_ticks_only = false;
 
 	req(RREQ_PTT, 0);
 	// The call's hang, filled with idle bursts: a signal, so the call stays (6.6.2.3.2.9 a)
