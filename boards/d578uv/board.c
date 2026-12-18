@@ -149,7 +149,6 @@ const board_t board = {
 	.context_label = "P2",
 	.lock_label = "EXIT",
 	.lock_on_back = true,
-	.backlight_dims_only = true,
 	.text_star_space = true,
 	.radio = &d578uv_radio,
 	.chip_reg = d578uv_chip_reg,
