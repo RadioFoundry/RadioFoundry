@@ -115,19 +115,96 @@ static void test_unread_and_levels(void)
 	spectrum_waterfall_update(&w, &v);
 	const uint8_t *row = spectrum_waterfall_row(&w, 0);
 	CHECK(row[0] == SPECTRUM_EMPTY && row[3] == 100 && row[64] == SPECTRUM_EMPTY);
-	// Steps: unread and below the window are 0, the strongest are the top step, readings at the squelch stand out.
-	CHECK(spectrum_waterfall_step(SPECTRUM_EMPTY, 0, -60) == 0);
-	CHECK(spectrum_waterfall_step(160 - 135, 0, -60) == 0);			// below -130
-	CHECK(spectrum_waterfall_step(160 - 110, 0, -60) == 1);			// -110
-	CHECK(spectrum_waterfall_step(160 - 90, 0, -60) == 2);
-	CHECK(spectrum_waterfall_step(160 - 65, 0, -60) == 3);			// strong, under the squelch
-	CHECK(spectrum_waterfall_step(160 - 60, 0, -60) == SPECTRUM_WATERFALL_STEPS - 1);	// at the squelch
-	CHECK(spectrum_waterfall_step(160 - 20, 0, -60) == SPECTRUM_WATERFALL_STEPS - 1);
-	// The window follows the dBm offset: -110 dBm is the floor region when the window moved up 40 dB.
-	CHECK(spectrum_waterfall_step(160 - 110, 40, -60) == 0);
-	CHECK(spectrum_waterfall_step(160 - 90, -40, 0) == 3);
-	// A squelch below the window does not light up readings the window floor hides.
-	CHECK(spectrum_waterfall_step(160 - 140, 0, -160) == 0);
+	// One read bin is too few for a floor
+	CHECK(spectrum_waterfall_floor(&w, 0) == SPECTRUM_EMPTY && spectrum_waterfall_floor(&w, 1) == SPECTRUM_EMPTY);
+}
+
+static void test_floor(void)
+{
+	uint8_t row[SPECTRUM_BINS];
+	// All equal: that level
+	memset(row, 40, sizeof row);
+	CHECK(spectrum_waterfall_row_floor(row, 97) == 40);
+	// The median ignores a few strong carriers and unread bins
+	memset(row, SPECTRUM_EMPTY, sizeof row);
+	for (unsigned i = 0; i < 30; i++)
+		row[i] = (uint8_t)(50 + i % 5);	// 50..54, six each
+	row[30] = row[31] = 150;
+	CHECK(spectrum_waterfall_row_floor(row, 97) == 52);
+	// Unread bins do not count: the same readings spread over a longer row give the same floor
+	CHECK(spectrum_waterfall_row_floor(row, 32) == 52);
+	// Levels in different coarse buckets, and the extremes of the range
+	memset(row, 0, sizeof row);
+	CHECK(spectrum_waterfall_row_floor(row, 20) == 0);
+	memset(row, 254, sizeof row);
+	CHECK(spectrum_waterfall_row_floor(row, 129) == 254);
+	for (unsigned i = 0; i < 129; i++)
+		row[i] = (uint8_t)(i < 60 ? 7 : i < 70 ? 8 : 200);
+	CHECK(spectrum_waterfall_row_floor(row, 129) == 8);	// 129 readings: the 65th, in the next bucket's edge
+	// Few read bins: no floor; exactly the minimum: a floor
+	memset(row, SPECTRUM_EMPTY, sizeof row);
+	for (unsigned i = 0; i < SPECTRUM_WATERFALL_FLOOR_MIN_READ - 1u; i++)
+		row[i * 3] = 60;
+	CHECK(spectrum_waterfall_row_floor(row, 97) == SPECTRUM_EMPTY);
+	row[90] = 60;
+	CHECK(spectrum_waterfall_row_floor(row, 97) == 60);
+	// An even count takes the lower median
+	memset(row, SPECTRUM_EMPTY, sizeof row);
+	for (unsigned i = 0; i < 10; i++)
+		row[i] = (uint8_t)(i < 5 ? 30 : 90);
+	CHECK(spectrum_waterfall_row_floor(row, 97) == 30);
+}
+
+static void test_floor_stored_with_rows(void)
+{
+	spectrum_waterfall_t w;
+	spectrum_view_t v = view(65, 1, 30);
+	spectrum_waterfall_clear(&w);
+	spectrum_waterfall_update(&w, &v);
+	v = view(65, 2, 30);
+	v.level[10] = 200;
+	spectrum_waterfall_update(&w, &v);
+	v = view(65, 3, 55);
+	spectrum_waterfall_update(&w, &v);
+	CHECK(spectrum_waterfall_floor(&w, 0) == 55 && spectrum_waterfall_floor(&w, 1) == 30);
+	CHECK(spectrum_waterfall_floor(&w, 2) == SPECTRUM_EMPTY);	// past the rows held
+	// The ring wraps with its floors
+	for (uint32_t n = 4; n < 4 + SPECTRUM_WATERFALL_ROWS; n++) {
+		v = view(65, n, (uint8_t)(n * 2));
+		spectrum_waterfall_update(&w, &v);
+	}
+	CHECK(spectrum_waterfall_floor(&w, 0) == (uint8_t)((3 + SPECTRUM_WATERFALL_ROWS) * 2));
+	CHECK(spectrum_waterfall_floor(&w, SPECTRUM_WATERFALL_ROWS - 1) == 8);
+}
+
+static void test_steps(void)
+{
+	const uint8_t floor = 160 - 105;	// -105 dBm, a UHF floor
+	const int16_t squelch = -60;
+	CHECK(spectrum_waterfall_step(SPECTRUM_EMPTY, floor, squelch) == 0);
+	CHECK(spectrum_waterfall_step(floor, floor, squelch) == 0);
+	CHECK(spectrum_waterfall_step(floor - 20, floor, squelch) == 0);	// under the floor
+	CHECK(spectrum_waterfall_step(floor + 5, floor, squelch) == 0);
+	CHECK(spectrum_waterfall_step(floor + 6, floor, squelch) == 1);
+	CHECK(spectrum_waterfall_step(floor + 11, floor, squelch) == 1);
+	CHECK(spectrum_waterfall_step(floor + 12, floor, squelch) == 2);
+	CHECK(spectrum_waterfall_step(floor + 19, floor, squelch) == 2);
+	CHECK(spectrum_waterfall_step(floor + 20, floor, squelch) == 3);
+	CHECK(spectrum_waterfall_step(160 - 61, floor, squelch) == 3);	// strong, just under the squelch
+	CHECK(spectrum_waterfall_step(160 - 60, floor, squelch) == SPECTRUM_WATERFALL_STEPS - 1);
+	CHECK(spectrum_waterfall_step(160 - 20, floor, squelch) == SPECTRUM_WATERFALL_STEPS - 1);
+	// A high (VHF) floor above the squelch: noise stays background, a carrier over it gets a bright step
+	const uint8_t high = 160 - 72;
+	CHECK(spectrum_waterfall_step(high, high, -80) == 0);
+	CHECK(spectrum_waterfall_step(high + 3, high, -80) == 0);	// at the squelch, but not over the floor
+	CHECK(spectrum_waterfall_step(high + 8, high, -80) == SPECTRUM_WATERFALL_STEPS - 1);
+	CHECK(spectrum_waterfall_step(high + 8, high, -40) == 1);
+	CHECK(spectrum_waterfall_step(high + 25, high, -40) == 3);
+	// No floor: only the squelch shows. An open squelch (-160) shows nothing at all.
+	CHECK(spectrum_waterfall_step(160 - 90, SPECTRUM_EMPTY, squelch) == 0);
+	CHECK(spectrum_waterfall_step(160 - 60, SPECTRUM_EMPTY, squelch) == SPECTRUM_WATERFALL_STEPS - 1);
+	CHECK(spectrum_waterfall_step(160 - 20, floor, -160) == 3);
+	CHECK(spectrum_waterfall_step(160 - 20, SPECTRUM_EMPTY, -160) == 0);
 }
 
 int main(void)
@@ -137,6 +214,9 @@ int main(void)
 	test_geometry_clears();
 	test_restart_and_stop();
 	test_unread_and_levels();
+	test_floor();
+	test_floor_stored_with_rows();
+	test_steps();
 	printf("spectrumWaterfallTest: %u checks, %u failures\n", checks, failures);
 	return failures != 0;
 }

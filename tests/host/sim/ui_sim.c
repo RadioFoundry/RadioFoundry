@@ -21,6 +21,7 @@
 //   tune:a|b            dual watch: the receiver moves to channel A or B (a call there holds it)
 //   spectrumrx:<bin>,<dBm>  a quiet sweep with one carrier, followed by its tuned confirmation
 //   spectrumrxend       quiet readings through the carrier-release delay
+//   spectrumfloor:<dBm> the made-up band's noise floor for the sweeps after it (default -128: a quiet UHF band)
 //   spectrumwf:<n>      n more completed sweeps of a made-up band (steady, bursting and stepping carriers, no capture)
 //   hop:a|b             the same just before the next key, with no UI pass between: the key reads the view as the
 //                       radio left it
@@ -1355,15 +1356,19 @@ static spectrum_t spectrum;
 
 // One completed sweep of a made-up band: a weak noise floor with texture, a steady carrier above the squelch, a burst
 // that is on half the time and a weaker carrier that steps along. The engine's own capture is not involved
+#define SIM_SPECTRUM_FLOOR_DEFAULT (-128)
+static int sim_spectrum_floor = SIM_SPECTRUM_FLOOR_DEFAULT;	// the noise floor the made-up sweeps sit on
+
 static void sim_spectrum_sweep(spectrum_t *s)
 {
 	uint32_t k = s->sweeps;
+	int floor = sim_spectrum_floor;	// the weak carriers keep their height over the floor, wherever it is
 	for (unsigned i = 0; i < s->bins; i++) {
-		int dbm = -128 + (int)((i * 7u + k * 13u) % 13u);
-		if ((i * 5u + k * 11u) % 61u == 0) dbm = -104;
+		int dbm = floor + (int)((i * 7u + k * 13u) % 13u);
+		if ((i * 5u + k * 11u) % 61u == 0) dbm = floor + 24;
 		if (i == s->bins / 5u) dbm = -48;
-		if ((i == s->bins / 2u + 6u || i == s->bins / 2u + 7u) && k % 6u < 3u) dbm = -66;
-		if (i == s->bins * 3u / 4u + (k / 5u) % 4u) dbm = -85;
+		if ((i == s->bins / 2u + 6u || i == s->bins / 2u + 7u) && k % 6u < 3u) dbm = floor + 62;
+		if (i == s->bins * 3u / 4u + (k / 5u) % 4u) dbm = floor + 43;
 		s->level[i] = (uint8_t)(dbm + 160);
 		uint8_t *peak = &s->peak[s->peak_slot][i];
 		if (*peak == SPECTRUM_EMPTY || *peak < s->level[i]) *peak = s->level[i];
@@ -2958,6 +2963,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&sim_rec, 0, sizeof sim_rec);
 #if CONFIG_SPECTRUM
 	memset(&spectrum, 0, sizeof spectrum);
+	sim_spectrum_floor = SIM_SPECTRUM_FLOOR_DEFAULT;
 	memset(&spectrum_preferences, 0, sizeof spectrum_preferences);
 	spectrum_preferences.step = 12500;
 	spectrum_preferences.bins = 97;
@@ -3796,6 +3802,15 @@ static bool run_token(char *t, char *err, size_t len)
 			changed();
 			advance(100);
 		}
+		return true;
+	}
+	if (strcmp(t, "spectrumfloor") == 0) {
+		int dbm;
+		if (arg == NULL || sscanf(arg, "%d", &dbm) != 1 || dbm < -140 || dbm > -40) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		sim_spectrum_floor = dbm;
 		return true;
 	}
 	if (strcmp(t, "spectrumrxend") == 0 && spectrum.active) {

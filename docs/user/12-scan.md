@@ -225,10 +225,11 @@ the top-right tuner frequency because the information row already shows it. Freq
 for example 145.06250 MHz. Narrow screens omit repeated MHz units; small screens also omit the title.
 
 Under the graph, tall color screens show a **waterfall**: each completed sweep adds a row at the top and older rows
-scroll down, so activity over time stands out. A reading's color follows its level on the graph's dBm scale: nothing for
-the noise floor, then grid, dim and trace colors for weak to strong, and the warning color at or above the squelch.
-Moving the window (Left / Right with Center tuner on, a new center, spacing or Bandwidth) clears it. Short screens keep
-the graph full height. Turn it off in Spectrum Settings > Waterfall.
+scroll down, so activity over time stands out. A reading's color follows how far it stands over the noise of its own
+row, so it looks the same on bands with a high or a low noise level: nothing within 6 dB of the noise, then grid, dim and
+trace colors for weak to strong (at 6, 12 and 20 dB), and the warning color for a signal at or above the squelch. The
+graph's dBm scale does not change it. Moving the window (Left / Right with Center tuner on, a new center, spacing
+or Bandwidth) clears it. Short screens keep the graph full height. Turn it off in Spectrum Settings > Waterfall.
 
 Type a new center frequency directly on the keypad, then press **OK** to apply it: `438250` means 438.25000 MHz.
 Reception stays where it was until confirmation. Back deletes a digit, then cancels an empty entry.

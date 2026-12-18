@@ -52,8 +52,8 @@ static int bin_x(const spectrum_view_t *s, unsigned i, int left, int right)
 }
 
 // One row per sweep, newest on top. A bin's cell runs from halfway to its neighbors, so it lies under the graph's
-// column for that bin. The steps use the theme's own colors: nothing, the grid's, dim, the graph's trace and, at or
-// above the squelch, the warning color of its peak marks.
+// column for that bin. The steps are dB over the row's own noise floor, in the theme's colors: nothing, the grid's,
+// dim, the graph's trace and, at or above the squelch, the warning color of its peak marks.
 static void waterfall_draw(const spectrum_view_t *s, waterfall_geometry_t g, int top, int left, int right)
 {
 	const color_t ramp[SPECTRUM_WATERFALL_STEPS] = { ui_col.bg, ui_col.line, ui_col.dim, ui_col.rx, ui_col.warn };
@@ -61,9 +61,10 @@ static void waterfall_draw(const spectrum_view_t *s, waterfall_geometry_t g, int
 		const uint8_t *row = spectrum_waterfall_row(&waterfall, (unsigned)age);
 		if (row == NULL) break;
 		int y = top + age * g.cell_h;
+		uint8_t floor = spectrum_waterfall_floor(&waterfall, (unsigned)age);
 		unsigned run = 0, from = 0;
 		for (unsigned i = 0; i <= s->bins; i++) {
-			unsigned step = i < s->bins ? spectrum_waterfall_step(row[i], s->scale_db, s->squelch_dbm) : 0;
+			unsigned step = i < s->bins ? spectrum_waterfall_step(row[i], floor, s->squelch_dbm) : 0;
 			if (i < s->bins && i > from && step == run) continue;
 			if (i > from && run) {
 				int x0 = from == 0 ? left : (bin_x(s, from - 1, left, right) + bin_x(s, from, left, right) + 1) / 2;

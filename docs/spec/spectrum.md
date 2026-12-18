@@ -213,11 +213,18 @@ The history belongs to the UI task. Each frame compares the view's `sweeps` coun
 moved, the view's `level[]` bytes (the graph's encoding, dBm + 160, 255 unread) are copied into a ring of
 `SPECTRUM_WATERFALL_ROWS` rows (default 24, `core/ui/spectrum_waterfall.c`). Several sweeps between two frames make one
 row. The radio task and the view carry nothing extra; the ring costs `SPECTRUM_WATERFALL_ROWS` x `SPECTRUM_BINS` bytes
-of RAM (3,096 bytes at the default) and a few words.
+of RAM (3,096 bytes at the default), one floor byte per row (24 bytes) and a few words.
 
 The ring clears when the window changes (center, spacing or point count, so a pan clears it), when the analyzer
 restarts (the counter falls) or stops, and when the analyzer screen is entered or left. Opening Spectrum Settings does
 not clear it, but frames drawn while that menu is open record nothing.
+
+**Noise floor.** Each row has a floor: the median (the lower one for an even count) of its read bins, ignoring unread
+ones. It is computed once, when the row is pushed, and stored with the row in the same encoding (dBm + 160). A row
+with fewer than `SPECTRUM_WATERFALL_FLOOR_MIN_READ` (8) read bins has no floor. The median comes from two counting
+passes over the row: 32 buckets of 8 dB, then the 8 levels of the median's bucket. It needs 40 bytes of stack and no
+copy of the row. The RSSI floor differs a lot by band and the radios have no per-band calibration, so the waterfall
+judges every reading against its own row instead of against fixed dBm.
 
 Layout: the graph keeps at least 64 px of plot height, and the waterfall takes at most two fifths of the plot. It
 needs a display at least `UI_TALL_PX` high and room for 8 rows; otherwise nothing is drawn and the graph keeps the whole
@@ -225,19 +232,21 @@ area (small displays). Rows are as tall as whole pixels allow so that the 24 row
 fewer pixels are free, as many rows as fit are drawn. The waterfall sits below the graph's endpoint frequencies and
 above the footer. A bin's cell runs from halfway to its neighbors, so it lies under the graph's column for that bin.
 
-Colors come from the reading's level through the graph's current dBm window (`-130 + offset` to `-30 + offset`), in
-five steps taken from the theme, so no palette entry is added on indexed displays:
+Colors come from how far a reading stands over its row's floor, in five steps taken from the theme, so no palette
+entry is added on indexed displays. The graph's dBm window and offset do not affect the waterfall. The thresholds are
+`SPECTRUM_WATERFALL_DB_WEAK`, `_MID` and `_STRONG` in `core/ui/spectrum_waterfall.h`:
 
-| Step | Level above the window floor | Color |
+| Step | Reading over its row's floor | Color |
 |---|---|---|
-| 0 | Unread, or under 20 dB | background (nothing drawn) |
-| 1 | 20..39 dB | grid line |
-| 2 | 40..59 dB | dim |
-| 3 | 60 dB and up, below the squelch | the graph's trace (receive) |
-| 4 | At or above the squelch | warning, the peak mark color |
+| 0 | Unread, or under 6 dB | background (nothing drawn) |
+| 1 | 6..11 dB | grid line |
+| 2 | 12..19 dB | dim |
+| 3 | 20 dB and up, below the squelch | the graph's trace (receive) |
+| 4 | At or above the squelch and 6 dB or more over the floor | warning, the peak mark color |
 
-Readings below the window floor stay step 0 whatever the squelch. The window moves with the dBm offset, so a row
-recolors when Up or Down changes the scale.
+Without a floor (fewer than 8 read bins) only readings at or above the squelch are drawn, as step 4. A squelch of
+-160 dBm (open) highlights nothing. The squelch is an absolute dBm level, independent of the floor and of the graph's
+window.
 
 ## Preferences and diagnostics
 
@@ -281,7 +290,7 @@ GET_VIEW `channel` exposes `spectrum.active`, `listening`, `audio`, `center_hz`,
 `auto_peak_mode` (`after_sweep` / `immediate` / `off`), `scale_db`, `filter` (`wide` / `narrow`), `center_tuner` (0 / 1), `hash_key` and `star_key` (`bandwidth` / `auto_peak` / `filter` / `center_tuner` / `sql_up` / `sql_down`), `peak_hz` and `peak_dbm`
 (0 Hz / `INT16_MIN` for an empty peak).
 
-`spectrumWaterfallTest` covers the ring (push, wrap, one row for several sweeps, clearing on a window change, restart and stop, unread bins) and the color steps. `spectrumSettleTest` covers the settle-time default and minimum dwell. `spectrumTest`, `radioCoreTest` and `radioListenBandsTest` pin a 10 ms settle time (`-DSPECTRUM_SETTLE_MS=10`) for their multi-second timelines. `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,
+`spectrumWaterfallTest` covers the ring (push, wrap, one row for several sweeps, clearing on a window change, restart and stop, unread bins), the floor (unread bins, equal rows, few read bins, even counts) and the color steps (including a strong carrier over a high floor). `spectrumSettleTest` covers the settle-time default and minimum dwell. `spectrumTest`, `radioCoreTest` and `radioListenBandsTest` pin a 10 ms settle time (`-DSPECTRUM_SETTLE_MS=10`) for their multi-second timelines. `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,
 Auto off, squelch, audio hold,
 expiry, settings retention, centered panning with preserved history, band limits, free-tuner edge panning, temporary automatic captures with center return, manual interruption and
 time wrap. View snapshots carry current readings and aggregated peaks; the five history buckets remain in the radio task.

@@ -49,6 +49,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "spectrum_edit", "ok 6 0 4 3 8 2 5" },
 	{ "spectrum_settings", "ok 6 0 ok" },
 	{ "spectrum_waterfall", "ok 6 0 spectrumwf:30" },
+	{ "spectrum_waterfall_high_floor", "ok 6 0 spectrumfloor:-78 spectrumwf:30" },	// a VHF-like noise floor
 	{ "spectrum_waterfall_settings", "ok 6 0 ok up up up" },
 	{ "spectrum_shortcuts", "ok 6 0 ok up up" },
 	{ "spectrum_display_settings", "ok 6 0 ok up up up up up" },
