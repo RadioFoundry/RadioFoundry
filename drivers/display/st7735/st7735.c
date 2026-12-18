@@ -123,16 +123,18 @@ static void set_window(const st7735_bus_t *b, uint16_t x0, uint16_t y0, uint16_t
 	b->cmd(CMD_RAMWR);
 }
 
-void st7735_init(const st7735_t *p)
+static void setup(const st7735_t *p, bool pulse)
 {
 	const st7735_bus_t *b = p->bus;
 	uint8_t type = p->type & 3;
 
 	b->reset(true);
-	b->delay_ms(1);
-	b->reset(false);
-	b->delay_ms(20);
-	b->reset(true);
+	if (pulse) {
+		b->delay_ms(1);
+		b->reset(false);
+		b->delay_ms(20);
+		b->reset(true);
+	}
 	b->delay_ms(20);
 
 	b->begin();
@@ -145,6 +147,7 @@ void st7735_init(const st7735_t *p)
 	}
 	cmd1(b, CMD_MADCTL, madctl_by_type[type] ^ p->madctl_xor);
 	cmd1(b, CMD_COLMOD, 0x05);	// 16 bits per pixel
+	b->cmd(CMD_INVOFF);		// the reset's state, for a panel not reset (st7735_invert)
 	b->cmd(CMD_SLPOUT);
 	b->end();
 	b->delay_ms(120);
@@ -152,6 +155,16 @@ void st7735_init(const st7735_t *p)
 	// Clear the panel RAM, hidden rows included, before the display turns on
 	st7735_fill_raw(p, 0, 0, p->col_offset + p->width, p->row_offset + p->height, 0x0000);
 	st7735_display_on(p, true);
+}
+
+void st7735_init(const st7735_t *p)
+{
+	setup(p, true);
+}
+
+void st7735_restart(const st7735_t *p)
+{
+	setup(p, false);
 }
 
 void st7735_write_rows(const st7735_t *p, const uint16_t *fb, uint16_t y0, uint16_t y1)
@@ -197,6 +210,19 @@ void st7735_write_rows_indexed(const st7735_t *p, const uint8_t *fb, const uint1
 	b->end();
 }
 
+void st7735_write_rect(const st7735_t *p, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint16_t *px)
+{
+	const st7735_bus_t *b = p->bus;
+
+	if (w == 0 || h == 0) {
+		return;
+	}
+	b->begin();
+	set_window(b, p->col_offset + x, p->row_offset + y, p->col_offset + x + w, p->row_offset + y + h);
+	b->pixels(px, (uint32_t)w * h, is_bgr(p));
+	b->end();
+}
+
 void st7735_fill_raw(const st7735_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color)
 {
 	const st7735_bus_t *b = p->bus;
@@ -218,6 +244,17 @@ void st7735_fill_raw(const st7735_t *p, uint16_t x0, uint16_t y0, uint16_t x1, u
 		left -= n;
 	}
 	b->end();
+}
+
+void st7735_rect(const st7735_t *p, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint16_t *px, bool fill)
+{
+	if (fill) {
+		x = (uint16_t)(x + p->col_offset);
+		y = (uint16_t)(y + p->row_offset);
+		st7735_fill_raw(p, x, y, (uint16_t)(x + w), (uint16_t)(y + h), px[0]);
+	} else {
+		st7735_write_rect(p, x, y, w, h, px);
+	}
 }
 
 void st7735_invert(const st7735_t *p, bool on)

@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# The AT-D890UV's registry entry (tools/boards.py, docs/dev/adding-a-radio.md). Build facts stay in board.mk and
+# config.mk, the memory layout in boards/d890uv/memory.ld.
+
+id = "d890uv"
+name = "AnyTone AT-D890UV"
+maker = "AnyTone"
+model = "AT-D890UV"
+also = ["BTECH DA-7X2", "BridgeCom Maverick"]
+# the radio reads its model from the flash an install leaves past the image (board_t.model_found)
+detects_model = true
+kind = "handheld"
+order = 12
+# the sixth character of the APRS tocall, APRDFX (docs/spec/aprs.md 4.2): one per radio, never reused
+aprs_tocall = "X"
+
+[hardware]
+cpu = "STM32U575"
+bands = "136-174 / 400-480 MHz"
+power = "up to 7 W"
+display = "1.77\" color, 160 × 128"
+gallery = "160x128"
+clock = { rtc = "unknown", note = "the STM32U575 RTC; whether a crystal and a backup supply are fitted is not known" }
+
+[status]
+level = "bring-up"
+summary = """\
+FM with CTCSS, DMR voice and data, DMR privacy and AES, P25, NXDN and the hotspot work on the radio. Open: split \
+duplex, single frequency repeating and network audio."""
+release = "testing"
+
+# The radio's bootloader (the first 48 KB of flash, with a per-radio record) is never written
+[flash]
+family = "anytone-update"
+keep_codec = false
+stock_versions = ["1.05"]
+backup = { stock = "none", rfoundry = "none", spi_size = 0 }
+
+[[flash.protect]]
+mem = "progmem"
+start = 0x0
+end = 0xC000
+what = "the radio's bootloader and the per-radio record at 0xA000"
+
+[[flash.protect]]
+mem = "progmem"
+start = 0x1E4000
+end = 0x1F0000
+what = "the radio's own data pages"
+
+[[flash.protect]]
+mem = "progmem"
+start = 0x1FE000
+end = 0x200000
+what = "the model the radio found, in the flash's last 16 bytes (board_t.model_word)"
+
+[flash.anytone]
+models = { STD = ["DMR-7X2", "D890UV"] }
+sets = { "DMR-7X2" = ["D890UV"] }
+channels = false
+# the answer that names the DA-7X2; D890UV is the AT-D890UV's, the Maverick's and older DA-7X2s', so the look picked decides
+stamp = { "DMR-7X2" = "DA-7X2" }
+
+# The STM32U5 flash stub (stub-stm32u5.md), once RadioFoundry runs
+[flash.stub]
+id = 8
+tested = false
+spi_nand = { mb = 512 }
+
+[flash.bootloader]
+hold = ["ptt", "pf3"]
+steps = [
+	"Turn the radio off and disconnect the USB cable.",
+	"Hold PTT and PF3 (the teal key above the display) and turn the radio on.",
+	"Release the keys when the screen stays dark and the LED blinks red.",
+	"Connect the USB cable now: the radio listens only for a cable connected after this mode starts.",
+]
+
+# How the site draws the radio
+[frame]
+shape = "handheld"
+body = "#1c2330"
+accent = "#e0383a"
+lens = [20, 20]
+
+# The DA-7X2 is this board sold by BTECH: its own card, drawn as the AT-D890UV (the same case and trim)
+[[looks]]
+id = "da7x2"
+name = "BTECH DA-7X2"
+model = "DA-7X2"
+
+# The Maverick is this board in BridgeCom's body: plain black, green menu dash and white P1/P2 labels
+[[looks]]
+id = "maverick"
+name = "BridgeCom Maverick"
+model = "Maverick"
