@@ -24,15 +24,15 @@
 
 #define HALF			(VOCODER_FRAME_SAMPLES / 2)
 
-// CCM: CPU only, which is all the codec needs; not zeroed by the start-up code (enc_start() and dec_start() clear it).
+// CPU-only RAM, which is all the codec needs; not zeroed by the start-up code (enc_start() and dec_start() clear it).
 // One block holds the encoder's state or the decoder's, never both: DMR and NXDN voice are simplex, so a call only
 // encodes or only decodes (core/dmr/ambe/ambeVoice.c decodes nothing while a transmission runs). Each init touches only
 // its own block (codec-dm1701.md, "State sizes"), so the first encode after decoding, or the first decode after
 // encoding, builds its half fresh, as reset() did at the start of every call. Saves the 2 KB a second block took
-static uint32_t state[STATE_BYTES / 4] __attribute__((section(".ccmram"), aligned(8)));
-static uint32_t fec_state[FEC_STATE_BYTES / 4] __attribute__((section(".ccmram"), aligned(8)));
-static int16_t bitbuf[72] __attribute__((section(".ccmram"), aligned(4)));	// one bit per halfword
-static int16_t pcmbuf[VOCODER_FRAME_SAMPLES] __attribute__((section(".ccmram"), aligned(4)));
+static uint32_t state[STATE_BYTES / 4] RFOUNDRY_CPU_RAM_NOINIT __attribute__((aligned(8)));
+static uint32_t fec_state[FEC_STATE_BYTES / 4] RFOUNDRY_CPU_RAM_NOINIT __attribute__((aligned(8)));
+static int16_t bitbuf[72] RFOUNDRY_CPU_RAM_NOINIT __attribute__((aligned(4)));	// one bit per halfword
+static int16_t pcmbuf[VOCODER_FRAME_SAMPLES] RFOUNDRY_CPU_RAM_NOINIT __attribute__((aligned(4)));
 
 static int8_t presence = -1;			// -1 not checked yet
 static const stm32_codec_profile_t *prof;	// the build found

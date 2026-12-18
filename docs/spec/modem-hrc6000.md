@@ -245,8 +245,12 @@ slot, and every idle burst has the same bits, so on a carrier idle on both slots
 of the one before. Dropped, the carrier looked silent and a trunked call's hang of idles timed out.
 
 **Timing of a burst report.** For a burst received in step with the chip's slot timing, the received-data interrupt
-comes 3-5 ms after the timeslot interrupt (2-10 ms observed). A delay of 25-30 ms means the chip's timing is out of
-step with the sender, because it locked to noise or to another station. The receiver should then be resynchronized.
+comes 3-5 ms after the timeslot interrupt. A delay of 8 ms or more means the chip's timing is out of step with the
+sender, because it locked to noise or to another station. A receiver started from FM can land anywhere in the slot
+(1-29 ms on the bench). From 9 ms on, the TC read at the timeslot interrupt names the wrong slot (5.3). The driver
+restarts the receiver after two such reports in a row, and the chip's timing comes back in step (3-5 ms). A report
+serviced late because its interrupt edge was lost (`hrc6000_dmr_isr_sys_late`) carries the service's time, so it
+doesn't count.
 
 ### 4.3 RF TX interrupt
 
@@ -262,7 +266,7 @@ know whether a transmission is in progress must use the modem slot state (sectio
 ### 4.4 Lost interrupts
 
 The three lines are edge triggered. A system line still low after its handler (a flag set again, or one whose edge
-was missed) gives no further edge, so no later request interrupts. The STM32F4 glue (`platform/stm32f4/hrc/dmr_glue.c`)
+was missed) gives no further edge, so no later request interrupts. The Cortex-M glue (`platform/cortexm/hrc/dmr_glue.c`)
 recovers and counts (`hal_dmr_modem_t.health`, the debug link's `dmr.modem_*` keys):
 
 | Count | Found | Recovery |
@@ -789,7 +793,7 @@ heard, so the first burst lands in the opposite slot.
    deferred re-read of 0x51 at the next timeslot interrupt often reads 0x00. Treat what is heard while transmitting as
    suspect (an SFR holds data calls until it stops sending).
 9. **Bursts in step**: a received-data interrupt 3-5 ms after the timeslot interrupt means the sender is in step;
-   25-30 ms means out of step: resynchronize the receiver (section 5.1).
+   8 ms or more means out of step: resynchronize the receiver (4.2, 5.1).
 10. **The color-code probe busy-waits 3 ms in the interrupt** after rewriting 0x40; don't run it while transmitting.
 11. **SPI contention**: the U_SPI is shared by interrupt and thread code with a simple in-use flag; a transfer
     attempted while another is running is refused (counted on SFR builds). Mask the modem interrupts
@@ -831,7 +835,7 @@ chip must stay in FM, the prompt tone FIFO (8.1) carries the speaker's PCM inste
 ([gotchas.md](gotchas.md) 1.14). That is the FM copy (10.6), which plays every block there, and FM receive on a board
 whose FM audio comes through the chip, which plays a beep there only while the PCM route is on. The FM feed-through
 (0x36) is off for that time, so the beep and the FM audio take turns on the line out. The board reports its chip in
-FM receive (`stm32_i2s_pcm_fm_chip`), and clears that report before a DMR set-up or a transmission: a beep while keyed stays
+FM receive (`hrc_pcm_fm_chip`), and clears that report before a DMR set-up or a transmission: a beep while keyed stays
 off the speaker, and the FIFO doesn't reach the modulator (8.1).
 
 **Tones (0xA1 mode)**: 0x80 off, 0x88 CTCSS, 0x84 DCS, 0x82 DTMF, as traced. The manual's register table differs:
@@ -929,7 +933,7 @@ that off the air as harm:
 |---|---|
 | At the key and while it waits for the TS1 slot, both halves hold an idle TS2 burst with the default CACH (LCSS last, no short LC) | the slot before the first frame otherwise sent whatever TX RAM last held: an out-of-sequence CACH |
 | The first two slots set up get the default CACH, not the core's | a CACH clipped by the rising PA can decode as LCSS first; with the core's fragments after it, the decoder assembled a short LC with a bad CRC (about one key-up in three). The next fragment now breaks the sequence. The first short LC comes 60 ms later |
-| A board whose key-up is slower than the CACH times it from the slot clock (`stm32_hrc_dmr_bs_boundary_us`) | full power after the slot's sync and ahead of the next CACH |
+| A board whose key-up is slower than the CACH times it from the slot clock (`hrc_glue_dmr_bs_boundary_us`) | full power after the slot's sync and ahead of the next CACH |
 
 On the SDR bench, 10 key-ups of 10 s each: no bad short LC, TC alternating, against a bad short LC in two of four
 before.
@@ -1001,7 +1005,7 @@ engine restarts the receiver (5.1). Host test: `tests/host/hrc6000AirTest.c`. Th
 | transmit deviation outside 1050-2400 Hz (C4FM: of the target below) by more than a tenth | DEV_APPROX |
 | TDMA, 1200 symbols/s, 3 levels | none |
 
-The board adds UNTESTED until its `stm32_hrc_dmr_board_t.air_verified` is set.
+The board adds UNTESTED until its `hrc_glue_dmr_board_t.air_verified` is set.
 
 ### 10.2 Receive
 
@@ -1115,7 +1119,7 @@ and drop against the chunks.
 ### 10.6 Receive through the FM copy
 
 For a profile the correlator can't take, on a board whose RF chip gives the chip the unfiltered discriminator in its
-DMR set-up (`stm32_hrc_dmr_board_t.air_tap`). A board whose correlator records don't read right sets `air_rx_copy`
+DMR set-up (`hrc_glue_dmr_board_t.air_tap`). A board whose correlator records don't read right sets `air_rx_copy`
 as well, and receives every profile this way: the fit drops the correlator's receive, as for a chip without it (10.7).
 Which boards do is on their hardware pages. The chip's FM receive RAM is a copy of what its FM demodulator hears;
 the driver feeds the core's soft modem (`core/air/air_softmodem.c`, [air-interface.md](air-interface.md)) from it.
@@ -1152,7 +1156,7 @@ and 0x81 are read first and written back at close.
   and the three lines' NVIC bits (`airp.copy_lost_regs`, laid out as `dmr.modem_lost_regs`). A lost edge on the
   system line alone doesn't get here: the board's check for a line left low keeps running under a session and pends
   the handler. A half dropped for a full ring holds the watchdog off (the copy runs; the task is behind).
-- The same ring is the board's `hal_baseband_t` receive tap while no session is open (the board's own `hal_baseband_t`, built with `STM32_HRC_BASEBAND`: its measured band and `rx_eq`). The
+- The same ring is the board's `hal_baseband_t` receive tap while no session is open (the board's own `hal_baseband_t`, built with `HRC_GLUE_BASEBAND`: its measured band and `rx_eq`). The
   board's mode change suspends the tap the same way as a session, and the mode entry (`rx_restart`) sets the tap's
   copy up again. A retune (`rx_restart` with the copy running) leaves a running tap copy unchanged.
 - `rx_load` counts the soft modem's time for a session that receives this way and reports false for one the
