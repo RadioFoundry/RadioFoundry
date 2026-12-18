@@ -212,7 +212,7 @@ OFB repeats its keystream if a seed is reused with the same key.
 #### 5.1.2 Verification and limits
 
 - Published IV and EHR vectors and encrypted TX and RX pass host tests.
-- On-air NXDN96 interoperability and NXDN48 missing-key transmit refusal are verified in the [bring-up record](../testing/dm32-bringup.md#nxdn-aes-256).
+- On-air NXDN96 interoperability and NXDN48 missing-key transmit refusal are verified in the [feature matrix](../feature-matrix.md#radio-and-voice).
 - The host suite checks the OFB byte transform with the published UDCH vector. Firmware supports AES voice calls only.
 - OFB provides no authentication or replay protection. The shared AES core uses secret-indexed S-box tables.
 
