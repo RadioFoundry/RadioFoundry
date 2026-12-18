@@ -1178,6 +1178,8 @@ static void testRooms(void)
 	n = ysf_wx_command(YSF_WX_DISCONNECT, 0, 0, NULL, cmd);
 	CHECK(n == 17 && !memcmp(cmd + 1, "\x5D\x2A\x5F\x27          \x03", 15) && cmd[16] == (uint8_t)(0x59 - 0x09),
 	      "DISCONNECT");
+	n = ysf_wx_command(YSF_WX_ALL, 0, 1, NULL, cmd);
+	CHECK(n == 12 && !memcmp(cmd + 4, "\x27" "01   \x03", 7), "ALL, the first page");
 	n = ysf_wx_command(YSF_WX_ALL, 0, 21, NULL, cmd);
 	CHECK(n == 12 && !memcmp(cmd + 4, "\x27" "01021\x03", 7), "ALL from 21");
 	n = ysf_wx_command(YSF_WX_SEARCH, 0, 0, "pol", cmd);
@@ -1212,6 +1214,73 @@ static void testRooms(void)
 	CHECK(wx_n == 1 && wx_got.kind == YSF_WX_DX && wx_got.connected && !strcmp(wx_got.node_name, "NODE-RPT") &&
 	      !strcmp(wx_got.room_id, "27299") && !strcmp(wx_got.room_name, "TEST-ROOM") && !strcmp(wx_got.node_call, "N0RPT"),
 	      "DX reply: n %u kind %u '%s' '%s'", wx_n, wx_got.kind, wx_got.node_name, wx_got.room_name);
+	CHECK(wx_got.node_dgid == YSF_WX_DGID_NONE, "a status too short for a DG-ID: none (%u)", wx_got.node_dgid);
+	// The status at its whole length: the node's DG-ID in three digits after its frequency's MHz
+	put_text(d + 84, "00438.900", 9);
+	put_text(d + 93, "050", 3);
+	len = reply_end(d, 127);
+	wx_n = 0;
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 1 && wx_got.kind == YSF_WX_DX && wx_got.node_dgid == 50, "status DG-ID: %u", wx_got.node_dgid);
+	put_text(d + 93, "127", 3);
+	len = reply_end(d, 127);
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 2 && wx_got.node_dgid == YSF_WX_DGID_NONE, "127 is no node's DG-ID: %u", wx_got.node_dgid);
+	// The long layout (the node's position first, 18 bytes), and the one with four characters more: the same fields
+	{
+		static const struct { uint8_t code, o, dg; } lay[] = { { 0x52, 23, 111 }, { 0x53, 5, 94 }, { 0x55, 23, 112 } };
+
+		for (unsigned k = 0; k < sizeof lay / sizeof lay[0]; k++) {
+			uint8_t o = lay[k].o;
+
+			memset(d, ' ', sizeof d);
+			d[0] = 0x00;
+			memcpy(d + 1, "\x5D\x51\x5F\x26", 4);
+			d[2] = lay[k].code;
+			put_text(d + o, "54321", 5);
+			put_text(d + o + 5, "N0RPT", 10);
+			put_text(d + o + 15, "NODE-RPT", 14);
+			put_text(d + o + 29, "15", 2);
+			put_text(d + o + 31, "27299", 5);
+			put_text(d + o + 36, "TEST-ROOM", 16);
+			put_text(d + lay[k].dg, "007", 3);
+			len = reply_end(d, (uint16_t)(lay[k].dg + 20u));
+			wx_n = 0;
+			send_data(&rx, &fr, d, len, -1);
+			CHECK(wx_n == 1 && wx_got.kind == YSF_WX_DX && wx_got.connected && !strcmp(wx_got.node_id, "54321") &&
+			      !strcmp(wx_got.room_id, "27299") && wx_got.node_dgid == 7,
+			      "status 0x%02X: n %u connected %d dgid %u", lay[k].code, wx_n, wx_got.connected, wx_got.node_dgid);
+		}
+	}
+	// A connect reply with four characters more (0x47): taken as 0x41
+	memset(d, ' ', sizeof d);
+	d[0] = 0x00;
+	memcpy(d + 1, "\x5D\x47\x5F\x26", 4);
+	put_text(d + 5, "54321", 5);
+	put_text(d + 10, "N0RPT", 10);
+	put_text(d + 20, "NODE-RPT", 14);
+	put_text(d + 34, "15", 2);
+	put_text(d + 36, "27299", 5);
+	put_text(d + 41, "TEST-ROOM", 16);
+	len = reply_end(d, 87);
+	wx_n = 0;
+	send_data(&rx, &fr, d, len, -1);
+	CHECK(wx_n == 1 && wx_got.kind == YSF_WX_CONNECT && wx_got.connected && wx_got.node_dgid == 7,
+	      "connect 0x47: n %u kind %u (the DG-ID stays %u)", wx_n, wx_got.kind, wx_got.node_dgid);
+	// The first status again, for what follows
+	memset(d, ' ', sizeof d);
+	d[0] = 0x00;
+	memcpy(d + 1, "\x5D\x51\x5F\x26", 4);
+	put_text(d + 5, "54321", 5);
+	put_text(d + 10, "N0RPT", 10);
+	put_text(d + 20, "NODE-RPT", 14);
+	put_text(d + 34, "15", 2);
+	put_text(d + 36, "27299", 5);
+	put_text(d + 41, "TEST-ROOM", 16);
+	len = reply_end(d, 57);
+	wx_n = 0;
+	s.starts = s.ends = 0;
+	send_data(&rx, &fr, d, len, -1);
 	// ... and shows as a call without voice, from the node's callsign, ended by its terminator
 	CHECK(s.starts == 1 && s.ends == 1 && s.call.dt == YSF_DT_DATA && !strcmp(s.call.src, "N0RPT") && s.nvoice == 0,
 	      "a data transmission as a call: starts %u ends %u dt %u src '%s'", s.starts, s.ends, s.call.dt, s.call.src);

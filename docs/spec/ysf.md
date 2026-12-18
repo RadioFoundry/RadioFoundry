@@ -476,11 +476,12 @@ then the byte sum of everything before the sum:
 | Status (DX) | `5D 71 5F` | 10 spaces |
 | Connect | `5D 23 5F` | the room's 5 digits and 5 spaces |
 | Disconnect | `5D 2A 5F` | 10 spaces |
-| Room list | `5D 66 5F` | `01` and the first entry in 3 digits |
+| Room list | `5D 66 5F` | `01` and the first entry in 3 digits (3 spaces for the first page) |
 | Search | `5D 66 5F` | `11`, the first entry in 3 digits (3 spaces for the first page), and the text in 16 characters, upper case, space padded |
 
-The status command goes out on DG-ID 127 when the channel's DG-ID is 0, as a commercial portable asks a node it doesn't
-know yet; on a channel with a DG-ID, on that one. The other commands use the channel's DG-ID.
+On a channel with a DG-ID, every command goes on it. On a channel with DG-ID 0, as a commercial portable in its automatic
+mode: the status command on 127 and the others on 0 until the node's status gives its DG-ID (9.3), then all of them on
+that one, until the radio changes channel.
 
 ### 9.3 Replies
 
@@ -494,6 +495,8 @@ reply up to a few seconds later:
 |---|---|---|
 | Status, connect, disconnect | `5D 52 5F 26` (status), `5D 42 5F 26` (connect and disconnect): a commercial repeater's node | [5..22] not read ([5..16] is the node's position, [ysf-app.md](ysf-app.md) 5.2); from [23]: the node's ID (5), its callsign (10), its name (14), the link state, the room's ID (5), its name (16). The state is `12` with no room, `15` in a room on a commercial node, `13` on a hotspot gateway linked to a reflector, and `10` on a gateway when a connect failed (no such room; it is then out of any room): `13` and `15` count as in a room |
 | The same, shorter | `5D 51 5F 26`, `5D 41 5F 26` | the same fields from [5] |
+| The same, four characters more | `5D 55`, `5D 48` (long), `5D 53`, `5D 47` (short) | the fields read are where they are in the layouts above; the four characters come after the room's name |
+| Node's DG-ID (status only) | | three digits at 88 on from the node's ID (one more in `5D 53`, `5D 55`), after the MHz of its frequency: 0 to 126 is the node's DG-ID for the commands that follow (9.2); anything else gives none |
 | Room list, search | `5D 46 5F 26` | [7..11] the node's ID, [12..21] its callsign, [22] `1` for a search's result, [23..24] rooms on the page, [25..27] in all (a search: the matches); from [29], 50 bytes a room: [1..5] its ID, [6..21] its name, [22..24] its users. A node may pad the page to 20 with blank entries: the page ends at the first entry without an ID, and at the count. Whether it is a search's result is taken from the command sent |
 
 ### 9.4 On the radio
@@ -503,7 +506,7 @@ reply up to a few seconds later:
 | Where | Tools > Rooms (key 0 there, while no zone offer waits), # on Home and quick settings tile 3 on a YSF channel (Tone's place: YSF has no tones), a key set to Rooms (`KEYFN_YSF_ROOMS`). Off a YSF channel: "Rooms: on a YSF channel" |
 | The page | Refresh (asks for the status, as OK on the next three rows does), Node, Room, Room ID (the room the node is in, as it said), Connect (the room ID to go to: digits type it anywhere on the page, kept while the radio runs; OK connects), Disconnect, Rooms (the list, 20 a page), Search (text entry; its result pages like the list) |
 | Transmitting | As PTT: in dual watch on the selected channel, and a scan ends as PTT ends it |
-| Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 8 s |
+| Waiting | Until the node answers what was asked: "Waiting..."; "No answer" after 12 s, as long as a commercial portable waits |
 | State | `radio_ysf_wx`: the last reply's fields, what was asked; `radio_ysf_wx_room`: the page of rooms. The provider's task writes them, the screens read them under a sequence count. A list shows once it is whole and its end checked: while one comes in over the list held, and after one that broke off, there is none. The list on the screen stays until another is asked for (another station's answer isn't taken); a page asked for and not answered leaves it, so Next page asks for the same page again |
 | Memory | The reply's parser runs in the engine's memory (about 0.7 KB); the published state and page of rooms in the radio core (about 0.6 KB) |
 

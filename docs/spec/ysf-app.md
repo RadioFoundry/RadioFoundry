@@ -137,7 +137,7 @@ The long form (`5D 52 5F` status, `5D 42 5F` the other two; model `0x26`):
 | 59-74 | its name |
 | 75-77 | its users, three digits |
 | 88-101 | a place name |
-| 102 on, status only | the node's frequency in MHz, then its shift with sign. The connect reply has `00000` there |
+| 102 on, status only | the node's frequency in MHz (`00438.900`), its DG-ID in three digits (111-113, `000`), its shift with sign (`-007.600`), three digits (?). The connect reply has `00000` there |
 
 ### 5.3 List and search replies
 

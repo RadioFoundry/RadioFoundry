@@ -41,6 +41,9 @@ static radio_ysf_settings_t set;
 static uint8_t wx_buf[YSF_WX_CMD_MAX], wx_len, wx_cmd = YSF_WX_NONE;
 static uint32_t wx_arg;
 static uint8_t wx_num;			// the commands' sequence byte, +1 a command (ysf.md 9.2)
+// The DG-ID the node's last status gave (YSF_WX_DGID_NONE: none yet): the commands go on it from there on when the
+// channel sends DG-ID 0. Written by the provider's task, read by the radio task: one byte
+static volatile uint8_t wx_dgid = YSF_WX_DGID_NONE;
 static uint16_t wx_first = 1;		// the first entry of the list asked for last: rooms_first once its answer is here
 static radio_ysf_wx_t wx_state = { .asked_cmd = YSF_WX_NONE };
 static volatile uint8_t wx_seq;
@@ -392,6 +395,9 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 	memcpy(wx_state.room_name, w->room_name, sizeof wx_state.room_name);
 	memcpy(wx_state.node_call, w->node_call, sizeof wx_state.node_call);
 	wx_state.kind = w->kind;
+	// A status says the node's DG-ID; a list from another node drops the one kept
+	if (w->kind == YSF_WX_DX || w->node_dgid == YSF_WX_DGID_NONE)
+		wx_dgid = w->node_dgid;
 	wx_state.serial++;
 	wx_seq++;
 }
@@ -479,6 +485,7 @@ bool radio_ysf_begin(const channel_t *ch, uint16_t number)
 	if (rid_weak)
 		rid_update();	// the fallback follows the codeplug
 	params(ch, number, &cfg);
+	wx_dgid = YSF_WX_DGID_NONE;	// another channel: another node, maybe
 	eng = radio_air_engine_get(sizeof(ysf_engine_t));
 	if (eng == NULL || board.air == NULL || ysf_engine_fit(board.air) == 0) {
 		eng = NULL;
@@ -678,8 +685,12 @@ static bool ysf_tx_prepare(void)
 	if (wx_cmd != YSF_WX_NONE) {
 		// A room command armed: this transmission is it, and ends by itself
 		uint8_t cmd = wx_cmd;
-		// The status asks on the channel's DG-ID, or on 127 when that is 0; the other commands on the channel's
-		uint8_t dgid = cmd == YSF_WX_DX && eng->cfg.tx.dgid == 0 ? YSF_WX_DX_DGID : eng->cfg.tx.dgid;
+		// On a channel with a DG-ID, every command on it. With 0: on the node's DG-ID once its status said one, else
+		// the status on 127 and the others on 0 (ysf.md 9.2)
+		uint8_t dgid = eng->cfg.tx.dgid;
+
+		if (dgid == 0)
+			dgid = wx_dgid != YSF_WX_DGID_NONE ? wx_dgid : cmd == YSF_WX_DX ? YSF_WX_DX_DGID : 0;
 
 		wx_cmd = YSF_WX_NONE;
 		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record

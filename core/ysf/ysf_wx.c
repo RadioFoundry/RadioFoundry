@@ -58,9 +58,12 @@ uint8_t ysf_wx_command(uint8_t cmd, uint8_t seq, uint32_t arg, const char *text,
 		n += 5;
 		break;
 	case YSF_WX_ALL:
-		out[n++] = '0';				// "01": the list; the first entry in three digits
-		out[n++] = '1';
-		digits(out + n, arg >= 1 && arg <= 999 ? arg : 1, 3);
+		out[n++] = '0';				// "01": the list; the first entry in three digits (spaces for the
+		out[n++] = '1';				// first page, as a portable sends it)
+		if (arg > 1 && arg <= 999)
+			digits(out + n, arg, 3);
+		else
+			memset(out + n, ' ', 3);
 		n += 3;
 		break;
 	case YSF_WX_SEARCH:
@@ -126,12 +129,33 @@ static bool is_list(const uint8_t *h)
 	return h[1] == 0x5D && h[2] == 0x46 && h[3] == 0x5F;
 }
 
+// A status reply's node ID: [5] in the short layouts, [23] in the long (with the node's position first); 0 for
+// another reply. 0x53 and 0x55 are 0x51 and 0x52 with four characters more after the room's name (9.3)
+static uint8_t status_at(uint8_t c)
+{
+	return c == 0x51 || c == 0x53 ? 5u : c == 0x52 || c == 0x55 ? 23u : 0u;
+}
+
+// Where a status's DG-ID digits are: 88 on from the node's ID, one on in the layouts with four characters more
+static uint8_t dgid_at(uint8_t c)
+{
+	uint8_t o = status_at(c);
+
+	return o ? (uint8_t)(o + 88u + (c == 0x53 || c == 0x55)) : 0u;
+}
+
 static void take(ysf_wx_rx_t *r, uint8_t b)
 {
 	uint16_t p = r->pos;
 
 	if (p < sizeof r->hdr)
 		r->hdr[p] = b;
+	if (p >= sizeof r->hdr && r->hdr[1] == 0x5D) {
+		uint8_t a = dgid_at(r->hdr[2]);
+
+		if (a && p >= a && p < a + 3u)
+			r->dg[p - a] = b;
+	}
 	if (p >= ROOMS_AT && !r->skip && is_list(r->hdr)) {
 		unsigned j = (unsigned)(p - ROOMS_AT) / ROOM_LEN, i = (unsigned)(p - ROOMS_AT) % ROOM_LEN;
 
@@ -219,6 +243,7 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 		if (strcmp(call, w->node_call) != 0) {
 			w->node_name[0] = w->room_id[0] = w->room_name[0] = '\0';
 			w->connected = false;
+			w->node_dgid = YSF_WX_DGID_NONE;
 		}
 		w->search = h[5] == '0';
 		n = num_of(h + 23, 2);
@@ -237,10 +262,12 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 	// (connect, disconnect) with 18 bytes before the node's ID; 0x51 and 0x41 have the fields from [5]. Then the
 	// node's ID (5), its callsign (10), its name (14), its link state, the room's ID (5), its name (16). The state is
 	// "12" with no room; a commercial node says "15" in a room, a hotspot gateway "13" linked to a reflector and
-	// "10" when a connect failed (no such room; it is then out of any room)
+	// "10" when a connect failed (no such room; it is then out of any room). 0x53, 0x55 (status) and 0x47, 0x48
+	// (connect, disconnect) are the same with four characters more after the room's name: the fields read are
+	// where they are in 0x51, 0x52, 0x41 and 0x42
 	switch (h[2]) {
-	case 0x51: case 0x41: o = 5; break;
-	case 0x52: case 0x42: o = 23; break;
+	case 0x51: case 0x41: case 0x53: case 0x47: o = 5; break;
+	case 0x52: case 0x42: case 0x55: case 0x48: o = 23; break;
 	default: return false;
 	}
 	if (end < o + 52u)
@@ -250,6 +277,16 @@ bool ysf_wx_rx_end(ysf_wx_rx_t *r)
 	text_of(h + o, 5, w->node_id);
 	text_of(h + o + 5, 10, w->node_call);
 	text_of(h + o + 15, 14, w->node_name);
+	// A status gives the node's DG-ID in three digits (after its frequency's MHz); a portable sends its further
+	// commands on it (9.2). None there, or no DG-ID: none
+	if (status_at(h[2])) {
+		unsigned a = dgid_at(h[2]), v = num_of(r->dg, 3);
+		bool digits3 = true;
+
+		for (uint8_t i = 0; i < 3; i++)
+			digits3 = digits3 && r->dg[i] >= '0' && r->dg[i] <= '9';
+		w->node_dgid = end > a + 2u && digits3 && v < YSF_WX_DX_DGID ? (uint8_t)v : YSF_WX_DGID_NONE;
+	}
 	if (w->connected) {
 		text_of(h + o + 31, 5, w->room_id);
 		text_of(h + o + 36, 16, w->room_name);

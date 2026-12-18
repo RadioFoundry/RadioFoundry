@@ -13,7 +13,7 @@
 #include "fmt.h"
 #include "i18n.h"
 
-#define WX_WAIT_MS	8000u	// no reply this long after a command: "No answer"
+#define WX_WAIT_MS	12000u	// no reply this long after a command: "No answer" (a portable waits 12 s)
 #define WX_ID_DIGITS	5
 #define WEAK		__attribute__((weak))
 

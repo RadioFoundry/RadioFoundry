@@ -513,7 +513,7 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 | Row | What it does |
 |---|---|
 | Refresh | Asks the node where it is. **OK** on Node, Room or Room ID does the same |
-| Node | The node's name; until it answers the row says "Waiting...", and "No answer" after 8 s |
+| Node | The node's name; until it answers the row says "Waiting...", and "No answer" after 12 s |
 | Room | The room the node is in, or None |
 | Room ID | That room's number, or - |
 | Connect | Type a room's 5-digit number with the digit keys (anywhere on the page; **Back** takes a digit back), then **OK** connects the node to it |
