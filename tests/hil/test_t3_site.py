@@ -61,7 +61,8 @@ Pass criteria:
   t3.call_dst the talkgroup) and is back on the control channel within CALL_S after. The voice: no late entry
   (call.rx_late_entries 0), no frame lost (call.rx_lost_frames, voice.rx_lost 0), at least SPEECH_MIN frames in, all
   but PRIME played, no overflow, and the decoded speech peaks at PEAK_MIN or more (voice.rx_peak), as
-  test_dmr_voice: silence would pass every counter.
+  test_dmr_voice: silence would pass every counter. A radio whose modem plays the voice (dmr.modem_voice 1) shows
+  the call as bursts instead: at least SPEECH_MIN / 3 (call.rx_voice_bursts) and no modem CRC error.
 - test_t3_cease (radio_tx; needs --t3-cease-cmd and a board that listens between its bursts): registered, the
   radio talks on --t3-tg with the voice test signal, PTT held (a board that heard nothing between its bursts,
   call.rx_bs_in_tx 0, skips). TALK_S into the over the rig's command has the site
@@ -746,7 +747,7 @@ def test_t3_follow_speech(trunk_tx, pytestconfig):
     followed0, returns0 = num(v0, "t3.followed"), num(v0, "t3.returns")
     keys = ["voice.rx_in", "voice.rx_frames", "voice.rx_concealed", "voice.rx_silence", "voice.rx_lost",
             "voice.rx_overflows", "voice.rx_bad", "voice.rx_underruns", "call.rx_lost_frames", "call.rx_voice_bursts",
-            "call.rx_late_entries", "audio.ov", "audio.dr"]
+            "call.rx_late_entries", "audio.ov", "audio.dr", "modem.crc"]
     trunk_tx.reset_counters()
     _, before = trunk_tx.counters()
     try:
@@ -767,6 +768,12 @@ def test_t3_follow_speech(trunk_tx, pytestconfig):
     print(f"followed: radio deltas {d}, peak {peak}")
     assert d["call.rx_late_entries"] == 0, f"the call started late (header missed): {d}"
     assert d["call.rx_lost_frames"] == 0 and d["voice.rx_lost"] == 0, f"frames lost: {d}"
+    if trunk_tx.view(["dmr"]).get("dmr.modem_voice") == "1":
+        # The modem plays the voice itself (docs/spec/modem-sct.md 7): no frame reaches the voice layer, so the call's
+        # bursts, three frames each, are what the radio shows of it (as test_dmr_voice)
+        assert d["call.rx_voice_bursts"] * 3 >= SPEECH_MIN, f"only {d['call.rx_voice_bursts']} voice bursts: {d}"
+        assert d["modem.crc"] == 0, f"modem CRC errors: {d}"
+        return
     assert d["voice.rx_in"] >= SPEECH_MIN, f"only {d['voice.rx_in']} voice frames in: {d}"
     assert d["voice.rx_frames"] >= d["voice.rx_in"] - PRIME, f"played {d['voice.rx_frames']} of {d['voice.rx_in']}: {d}"
     assert d["voice.rx_overflows"] == 0 and d["audio.ov"] == 0, f"overflows: {d}"
