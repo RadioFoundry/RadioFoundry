@@ -224,6 +224,12 @@ capture away from the center. With **Center tuner** off, it stays visible. **Sho
 the top-right tuner frequency because the information row already shows it. Frequencies keep five decimal places,
 for example 145.06250 MHz. Narrow screens omit repeated MHz units; small screens also omit the title.
 
+Under the graph, tall color screens show a **waterfall**: each completed sweep adds a row at the top and older rows
+scroll down, so activity over time stands out. A reading's color follows its level on the graph's dBm scale: nothing for
+the noise floor, then grid, dim and trace colors for weak to strong, and the warning color at or above the squelch.
+Moving the window (Left / Right with Center tuner on, a new center, spacing or Bandwidth) clears it. Short screens keep
+the graph full height. Turn it off in Spectrum Settings > Waterfall.
+
 Type a new center frequency directly on the keypad, then press **OK** to apply it: `438250` means 438.25000 MHz.
 Reception stays where it was until confirmation. Back deletes a digit, then cancels an empty entry.
 **Left / Right** or the channel knob moves the window with the tuner at its center by default. With **Center tuner**
@@ -255,6 +261,7 @@ Press **OK** outside frequency entry for **Spectrum Settings**. **Up / Down** ch
 | Center tuner | OK switches **On** (default) / **Off**. On keeps the tuner centered and moves the window with Left / Right or the knob. |
 | Show header | OK cycles **Peak** (default) / **Tuner** / **Off**. Tuner shows the arrow frequency and latest signal level, without peak hold; Off gives the row's height to the graph. |
 | Show squelch | OK switches **On** (default) / **Off**. Off hides the small threshold marker; compact screens use its left-hand space for the graph. |
+| Waterfall | OK switches **On** (default) / **Off**. Shows the sweep history under the graph, on color screens that are tall enough. |
 | * key | OK cycles the action for *. Default **SQL down**. |
 | # key | OK cycles the action for #. Default **SQL up**. |
 
@@ -265,7 +272,7 @@ Without a keypad, OK opens a numeric editor at its current value. Use **Up / Dow
 then **OK** to save or **Back** to cancel. Squelch steps by 1 dB, Sweeping by 0.01 kHz and Dwell time by 1 ms.
 These radios have **Center** (center frequency) as the first row in Spectrum Settings. Its preview moves by the sweep
 spacing and skips gaps between available receiver bands. Reception changes only after OK. If a microphone provides
-digits, typing starts direct numeric entry instead. Keypad radios keep the eleven-row menu and digit entry above.
+digits, typing starts direct numeric entry instead. Keypad radios keep the same rows without Center, and the digit entry above.
 
 With **Center tuner** on (default), **Left / Right** and the knob move the whole window by the **Sweeping** step.
 The tuner normally stays in the middle and listens at the new center frequency. The graph's overlapping

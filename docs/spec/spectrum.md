@@ -150,6 +150,7 @@ OK outside entry opens **Spectrum Settings** (`screen=spectrum-settings`), a sta
 | Center tuner | Toggle | On (default) / Off |
 | Show header | Cycle | Peak (default) / Tuner / Off |
 | Show squelch | Toggle the threshold marker | On (default) / Off |
+| Waterfall | Toggle the waterfall (only with `CONFIG_SPECTRUM_WATERFALL`) | On (default) / Off |
 | * key | Cycle the assigned action | Bandwidth / Auto peak / Filter / Center tuner / SQL up / SQL down (default) |
 | # key | Cycle the assigned action | Bandwidth / Auto peak / Filter / Center tuner / SQL up (default) / SQL down |
 
@@ -160,11 +161,11 @@ and banner actions do not consume numeric-editor keys.
 Without `CAP_KEYPAD`, numeric editors start at the current value. Up/Down or encoder steps change the preview;
 OK applies it and Back cancels it without changing reception or stored preferences. Squelch moves by 1 dB,
 spacing by 10 Hz (0.01 kHz), and dwell by 1 ms; all clamp to their supported ranges. Spacing also respects the
-current band's room for the selected point count. The eleven shared rows keep their order. Only these radios gain
+current band's room for the selected point count. The shared rows (eleven, twelve with the Waterfall row) keep their order. Only these radios gain
 a first **Center** (center frequency) row: the preview moves by the selected sweep spacing and crosses gaps to the next
 active board band that can hold the window, excluding the separate broadcast receiver. It stops at the outer
 limits. Optional mic digits switch the editor to direct numeric entry. Radios with a keypad retain their empty
-digit editors and the eleven-row settings menu.
+digit editors and the settings menu of the same rows.
 
 With **Center tuner** off, left/right and the encoder move the tuner one bin inside the window. At an
 endpoint, the next outward step pans the window by one sweep spacing and leaves the tuner at that same endpoint,
@@ -201,6 +202,43 @@ squelch threshold. It follows the dBm offset and clips to the top or bottom edge
 range. Labels leave room for it without narrowing the plot. A white marker follows the tuner below the plot;
 there is no center line or sweep cursor.
 
+## Waterfall
+
+With `CONFIG_SPECTRUM_WATERFALL` (needs `CONFIG_SPECTRUM` and `CONFIG_UI_COLOR`; [build-config.md](../build-config.md)) a
+waterfall sits under the graph: one row per completed sweep, newest at the top, older rows scrolling down. A reading's
+color is its level, so activity over time shows. Settings > Waterfall (On by default) hides it and gives the whole area
+back to the graph.
+
+The history belongs to the UI task. Each frame compares the view's `sweeps` counter with the last one seen: when it
+moved, the view's `level[]` bytes (the graph's encoding, dBm + 160, 255 unread) are copied into a ring of
+`SPECTRUM_WATERFALL_ROWS` rows (default 24, `core/ui/spectrum_waterfall.c`). Several sweeps between two frames make one
+row. The radio task and the view carry nothing extra; the ring costs `SPECTRUM_WATERFALL_ROWS` x `SPECTRUM_BINS` bytes
+of RAM (3,096 bytes at the default) and a few words.
+
+The ring clears when the window changes (center, spacing or point count, so a pan clears it), when the analyzer
+restarts (the counter falls) or stops, and when the analyzer screen is entered or left. Opening Spectrum Settings does
+not clear it, but frames drawn while that menu is open record nothing.
+
+Layout: the graph keeps at least 64 px of plot height, and the waterfall takes at most two fifths of the plot. It
+needs a display at least `UI_TALL_PX` high and room for 8 rows; otherwise nothing is drawn and the graph keeps the whole
+area (small displays). Rows are as tall as whole pixels allow so that the 24 rows fill the area (at least 1 px); if
+fewer pixels are free, as many rows as fit are drawn. The waterfall sits below the graph's endpoint frequencies and
+above the footer. A bin's cell runs from halfway to its neighbors, so it lies under the graph's column for that bin.
+
+Colors come from the reading's level through the graph's current dBm window (`-130 + offset` to `-30 + offset`), in
+five steps taken from the theme, so no palette entry is added on indexed displays:
+
+| Step | Level above the window floor | Color |
+|---|---|---|
+| 0 | Unread, or under 20 dB | background (nothing drawn) |
+| 1 | 20..39 dB | grid line |
+| 2 | 40..59 dB | dim |
+| 3 | 60 dB and up, below the squelch | the graph's trace (receive) |
+| 4 | At or above the squelch | warning, the peak mark color |
+
+Readings below the window floor stay step 0 whatever the squelch. The window moves with the dBm offset, so a row
+recolors when Up or Down changes the scale.
+
 ## Preferences and diagnostics
 
 Manual changes update appended `spectrum_*` fields of `settings_t` through the normal two-second save delay
@@ -229,8 +267,9 @@ Bits 6..7 are reserved; either nonzero bit or an action code 6 or 7 restores bot
 a SQL assignment restores its default shortcuts. Assignment edits do not retune, mute, or activate the
 chosen action. Center, spacing, point-count and filter changes preserve the assignments. Earlier records and existing Off preferences retain their
 behavior. The appended `spectrum_display` byte at offset 436 stores Show header in bits 0..1 (0 Peak, 1 Tuner,
-2 Off) and hides the squelch marker with bit 2. Zero preserves the Peak / On defaults; invalid values restore
-both defaults. The previous 436-byte record upgrades without changing other preferences. The record is now 440
+2 Off), hides the squelch marker with bit 2 and hides the waterfall with bit 3. Zero preserves the Peak / On / On
+defaults; invalid values (header 3, or a bit above 3) restore all defaults. The bit is kept in a build without
+`CONFIG_SPECTRUM_WATERFALL`. The previous 436-byte record upgrades without changing other preferences. The record is now 440
 bytes including tail padding; all earlier field offsets stay unchanged.
 
 Invalid frequencies fall back to the current channel; invalid spacing or count to 12.50 kHz / 97 points; invalid
@@ -242,7 +281,7 @@ GET_VIEW `channel` exposes `spectrum.active`, `listening`, `audio`, `center_hz`,
 `auto_peak_mode` (`after_sweep` / `immediate` / `off`), `scale_db`, `filter` (`wide` / `narrow`), `center_tuner` (0 / 1), `hash_key` and `star_key` (`bandwidth` / `auto_peak` / `filter` / `center_tuner` / `sql_up` / `sql_down`), `peak_hz` and `peak_dbm`
 (0 Hz / `INT16_MIN` for an empty peak).
 
-`spectrumSettleTest` covers the settle-time default and minimum dwell. `spectrumTest`, `radioCoreTest` and `radioListenBandsTest` pin a 10 ms settle time (`-DSPECTRUM_SETTLE_MS=10`) for their multi-second timelines. `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,
+`spectrumWaterfallTest` covers the ring (push, wrap, one row for several sweeps, clearing on a window change, restart and stop, unread bins) and the color steps. `spectrumSettleTest` covers the settle-time default and minimum dwell. `spectrumTest`, `radioCoreTest` and `radioListenBandsTest` pin a 10 ms settle time (`-DSPECTRUM_SETTLE_MS=10`) for their multi-second timelines. `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,
 Auto off, squelch, audio hold,
 expiry, settings retention, centered panning with preserved history, band limits, free-tuner edge panning, temporary automatic captures with center return, manual interruption and
 time wrap. View snapshots carry current readings and aggregated peaks; the five history buckets remain in the radio task.
@@ -254,6 +293,6 @@ receiver and the legacy dual watch in a build without `CONFIG_DUAL_WATCH`. `radi
 capture modes, filter requests, AM/FM boundary transitions, refused AM fallback, broadcast exclusion and restoration.
 `settingsTest` checks 412-, 428- and 432-byte migration,
 round trips and power cuts. `uiFlowTest` covers direct entry, the settings screen, editing, BW cycles, dwell,
-automatic mode, filter choice, 20 dB navigation and Back/Home, plus keypad preservation, optional mic input and
+automatic mode, filter choice, 20 dB navigation, the Waterfall row, rows drawn after simulated sweeps (on every display class, and gone with the row Off) and Back/Home, plus keypad preservation, optional mic input and
 arrow/encoder previews, cancellation and band changes without a keypad. Opt-in HIL covers controls and receiver restoration, with a
 separate manual RF test for automatic peak listening.
