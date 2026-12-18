@@ -9,8 +9,10 @@
 // whole of the GD32F303's SRAM is reachable by DMA
 #include "platform.h"
 #include "hal_time.h"
+#if !defined(BOOT_STAGE)
 #include "FreeRTOS.h"
 #include "task.h"
+#endif
 
 static bool ready;
 #define STREAM_DMA_CH	4u
@@ -48,10 +50,14 @@ uint16_t gd32_adc_read(uint8_t ch)
 	if (!ready) {
 		return 0;
 	}
+#if defined(BOOT_STAGE)
+	const bool rtos = false;	// a first stage has one thread
+#else
 	bool rtos = xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
 	if (rtos) {
 		taskENTER_CRITICAL();
 	}
+#endif
 	ADC_RSQ2(ADC0_BASE) = ch & 0x1Fu;
 	ADC_STAT(ADC0_BASE) = 0;
 	ADC_CTL1(ADC0_BASE) |= ADC_CTL1_SWRCST;
@@ -59,11 +65,17 @@ uint16_t gd32_adc_read(uint8_t ch)
 	while (!(ADC_STAT(ADC0_BASE) & ADC_STAT_EOC) && ++n < 100000u) {
 	}
 	uint16_t v = (uint16_t)(ADC_RDATA(ADC0_BASE) & 0xFFFu);
+#if !defined(BOOT_STAGE)
 	if (rtos) {
 		taskEXIT_CRITICAL();
 	}
+#else
+	(void)rtos;
+#endif
 	return v;
 }
+
+#if !defined(BOOT_STAGE)
 
 void gd32_adc_stream_start(uint8_t ch, uint32_t hz, uint16_t *buf, uint16_t len)
 {
@@ -126,3 +138,4 @@ void gd32_adc_stream_ack(void)
 {
 	DMA_INTC(DMA1_BASE) = DMA_INTC_ALL(STREAM_DMA_CH);
 }
+#endif
