@@ -66,19 +66,11 @@ static void test_geometry_clears(void)
 	spectrum_waterfall_update(&w, &v);
 	v = view(65, 2, 51);
 	CHECK(spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 1);
-	// A pan, a new spacing or a new point count clears the rows; the next completed sweep starts again.
-	v = view(65, 3, 52);
-	v.center_hz += 12500;
-	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 0);
-	v = view(65, 4, 53);
-	v.center_hz += 12500;
-	CHECK(spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 1);
+	// A new spacing or a new point count clears the rows; the next completed sweep starts again.
 	v = view(65, 5, 54);
-	v.center_hz += 12500;
 	v.step_hz = 6250;
 	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 0);
 	v = view(97, 6, 55);
-	v.center_hz += 12500;
 	v.step_hz = 6250;
 	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 0);
 	v.sweeps = 7;
@@ -207,6 +199,94 @@ static void test_steps(void)
 	CHECK(spectrum_waterfall_step(160 - 20, SPECTRUM_EMPTY, -160) == 0);
 }
 
+static void test_pan_shifts(void)
+{
+	spectrum_waterfall_t w;
+	spectrum_view_t v = view(65, 1, 50);
+	spectrum_waterfall_clear(&w);
+	spectrum_waterfall_update(&w, &v);
+	v = view(65, 2, 50);
+	for (unsigned i = 0; i < 65; i++)
+		v.level[i] = (uint8_t)(50 + i);
+	CHECK(spectrum_waterfall_update(&w, &v));
+	v = view(65, 3, 50);
+	for (unsigned i = 0; i < 65; i++)
+		v.level[i] = (uint8_t)(100 + i);
+	CHECK(spectrum_waterfall_update(&w, &v));
+	// Pan up two steps, no new sweep: the rows keep their readings under the same frequencies
+	v.center_hz += 2 * 12500;
+	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 2);
+	const uint8_t *r0 = spectrum_waterfall_row(&w, 0), *r1 = spectrum_waterfall_row(&w, 1);
+	CHECK(r0[0] == 102 && r0[62] == 164 && r0[63] == SPECTRUM_EMPTY && r0[64] == SPECTRUM_EMPTY);
+	CHECK(r1[0] == 52 && r1[62] == 114 && r1[63] == SPECTRUM_EMPTY);
+	// Floors follow the new rows: 63 read bins of a ramp, median the 32nd
+	CHECK(spectrum_waterfall_floor(&w, 0) == 102 + 31 && spectrum_waterfall_floor(&w, 1) == 52 + 31);
+	// Pan down three steps: the other end is exposed
+	v.center_hz -= 3 * 12500;
+	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 2);
+	r0 = spectrum_waterfall_row(&w, 0);
+	CHECK(r0[0] == SPECTRUM_EMPTY && r0[2] == SPECTRUM_EMPTY && r0[3] == 102 && r0[64] == 163);
+	CHECK(spectrum_waterfall_floor(&w, 0) == 102 + 30);
+	// A sweep completing in the same frame as a pan lands as a new row in the new window
+	v.center_hz += 12500;
+	v.sweeps = 4;
+	memset(v.level, 77, sizeof v.level);
+	CHECK(spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 3);
+	CHECK(spectrum_waterfall_row(&w, 0)[0] == 77 && spectrum_waterfall_row(&w, 1)[0] == SPECTRUM_EMPTY &&
+	      spectrum_waterfall_row(&w, 1)[2] == 102);
+}
+
+// A view of the window the rows hold, moved by k steps
+static spectrum_view_t panned(const spectrum_waterfall_t *w, int k, uint32_t sweeps, uint8_t fill)
+{
+	spectrum_view_t v = view(w->bins, sweeps, fill);
+	v.center_hz = (uint32_t)((int64_t)w->center_hz + (int64_t)k * 12500);
+	return v;
+}
+
+static void test_pan_clears(void)
+{
+	spectrum_waterfall_t w;
+	spectrum_view_t v = view(65, 1, 50);
+	spectrum_waterfall_clear(&w);
+	spectrum_waterfall_update(&w, &v);
+	v = view(65, 2, 51);
+	spectrum_waterfall_update(&w, &v);
+	// A pan of the whole window, or more, leaves nothing to keep; the next sweep starts again
+	v = panned(&w, 65, 3, 52);
+	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 0);
+	v = panned(&w, 0, 4, 52);
+	CHECK(spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 1);
+	v = panned(&w, -65, 5, 53);
+	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 0);
+	v = panned(&w, 0, 6, 53);
+	spectrum_waterfall_update(&w, &v);
+	// One bin short of the window: one reading stays
+	v = panned(&w, 64, 6, 53);
+	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 1);
+	CHECK(spectrum_waterfall_row(&w, 0)[0] == 53 && spectrum_waterfall_row(&w, 0)[1] == SPECTRUM_EMPTY);
+	// Not a whole number of steps
+	v = panned(&w, 0, 7, 54);
+	v.center_hz += 6250;
+	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 0);
+	// A pan together with a new spacing clears too, even over a whole number of the old steps
+	v = panned(&w, 0, 8, 55);
+	spectrum_waterfall_update(&w, &v);
+	v = panned(&w, 0, 9, 55);
+	spectrum_waterfall_update(&w, &v);
+	CHECK(spectrum_waterfall_count(&w) == 2);
+	v = panned(&w, 1, 10, 55);
+	v.step_hz = 6250;
+	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 0);
+	// A restart with a pan clears (the counter fell)
+	v = panned(&w, 0, 11, 56);
+	spectrum_waterfall_update(&w, &v);
+	v = panned(&w, 0, 12, 56);
+	spectrum_waterfall_update(&w, &v);
+	v = panned(&w, 1, 0, 56);
+	CHECK(!spectrum_waterfall_update(&w, &v) && spectrum_waterfall_count(&w) == 0);
+}
+
 int main(void)
 {
 	test_push_and_wrap();
@@ -217,6 +297,8 @@ int main(void)
 	test_floor();
 	test_floor_stored_with_rows();
 	test_steps();
+	test_pan_shifts();
+	test_pan_clears();
 	printf("spectrumWaterfallTest: %u checks, %u failures\n", checks, failures);
 	return failures != 0;
 }

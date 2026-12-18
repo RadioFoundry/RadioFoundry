@@ -215,9 +215,14 @@ moved, the view's `level[]` bytes (the graph's encoding, dBm + 160, 255 unread) 
 row. The radio task and the view carry nothing extra; the ring costs `SPECTRUM_WATERFALL_ROWS` x `SPECTRUM_BINS` bytes
 of RAM (3,096 bytes at the default), one floor byte per row (24 bytes) and a few words.
 
-The ring clears when the window changes (center, spacing or point count, so a pan clears it), when the analyzer
-restarts (the counter falls) or stops, and when the analyzer screen is entered or left. Opening Spectrum Settings does
-not clear it, but frames drawn while that menu is open record nothing.
+A pan keeps the history. When the spacing and point count are unchanged and the center moved by a whole number of
+steps `k` (|k| below the point count), every stored row shifts by `k` bins so each reading stays under its frequency,
+the same way the radio shifts its own peak history: bins that left the window are dropped, newly exposed bins are
+unread (255), and the floors are computed again. A pan that completes a sweep in the same frame shifts first, then
+pushes the new row. The ring clears when the spacing or point count changes, when the center moved by a distance
+that is not a whole number of steps or by `bins` steps or more, when the analyzer restarts (the counter falls) or
+stops, and when the analyzer screen is entered or left. Opening Spectrum Settings does not clear it, but frames drawn
+while that menu is open record nothing.
 
 **Noise floor.** Each row has a floor: the median (the lower one for an even count) of its read bins, ignoring unread
 ones. It is computed once, when the row is pushed, and stored with the row in the same encoding (dBm + 160). A row
@@ -290,7 +295,7 @@ GET_VIEW `channel` exposes `spectrum.active`, `listening`, `audio`, `center_hz`,
 `auto_peak_mode` (`after_sweep` / `immediate` / `off`), `scale_db`, `filter` (`wide` / `narrow`), `center_tuner` (0 / 1), `hash_key` and `star_key` (`bandwidth` / `auto_peak` / `filter` / `center_tuner` / `sql_up` / `sql_down`), `peak_hz` and `peak_dbm`
 (0 Hz / `INT16_MIN` for an empty peak).
 
-`spectrumWaterfallTest` covers the ring (push, wrap, one row for several sweeps, clearing on a window change, restart and stop, unread bins), the floor (unread bins, equal rows, few read bins, even counts) and the color steps (including a strong carrier over a high floor). `spectrumSettleTest` covers the settle-time default and minimum dwell. `spectrumTest`, `radioCoreTest` and `radioListenBandsTest` pin a 10 ms settle time (`-DSPECTRUM_SETTLE_MS=10`) for their multi-second timelines. `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,
+`spectrumWaterfallTest` covers the ring (push, wrap, one row for several sweeps, clearing on a spacing or point count change, restart and stop, unread bins), the floor (unread bins, equal rows, few read bins, even counts), the color steps (including a strong carrier over a high floor), and pans (shifts left and right, floors recomputed, clearing on a whole window or more, on a partial step, and with a new spacing). `spectrumSettleTest` covers the settle-time default and minimum dwell. `spectrumTest`, `radioCoreTest` and `radioListenBandsTest` pin a 10 ms settle time (`-DSPECTRUM_SETTLE_MS=10`) for their multi-second timelines. `spectrumTest` covers geometry, timing, dwell, full-sweep selection and confirmation, immediate capture and resume,
 Auto off, squelch, audio hold,
 expiry, settings retention, centered panning with preserved history, band limits, free-tuner edge panning, temporary automatic captures with center return, manual interruption and
 time wrap. View snapshots carry current readings and aggregated peaks; the five history buckets remain in the radio task.

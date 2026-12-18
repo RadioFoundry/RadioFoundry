@@ -34,8 +34,9 @@ typedef struct {
 
 void spectrum_waterfall_clear(spectrum_waterfall_t *w);
 // Call with each frame's snapshot. Pushes one row when the sweep counter moved (several sweeps between two calls
-// make one row). Clears when the analyzer is inactive, restarted (the counter fell) or its window changed (center,
-// spacing or point count). True when a row was pushed.
+// make one row). A pan by a whole number of steps (fewer than the point count) with the same spacing and point count
+// shifts the rows with it, as the radio shifts its peak history; any other window change, a restart (the counter
+// fell) or an inactive analyzer clears. True when a row was pushed.
 bool spectrum_waterfall_update(spectrum_waterfall_t *w, const spectrum_view_t *v);
 unsigned spectrum_waterfall_count(const spectrum_waterfall_t *w);
 // The row `age` sweeps back (0 newest): bins readings. NULL past the rows held.

@@ -228,8 +228,10 @@ Under the graph, tall color screens show a **waterfall**: each completed sweep a
 scroll down, so activity over time stands out. A reading's color follows how far it stands over the noise of its own
 row, so it looks the same on bands with a high or a low noise level: nothing within 6 dB of the noise, then grid, dim and
 trace colors for weak to strong (at 6, 12 and 20 dB), and the warning color for a signal at or above the squelch. The
-graph's dBm scale does not change it. Moving the window (Left / Right with Center tuner on, a new center, spacing
-or Bandwidth) clears it. Short screens keep the graph full height. Turn it off in Spectrum Settings > Waterfall.
+graph's dBm scale does not change it. Panning (Left / Right with Center tuner on, or a new center a whole number of
+steps away) moves the rows with the graph, so the history stays under the right frequencies and the newly shown edge is
+blank. A jump of the whole window or more, a new spacing or Bandwidth clears it. Short screens keep the graph full
+height. Turn it off in Spectrum Settings > Waterfall.
 
 Type a new center frequency directly on the keypad, then press **OK** to apply it: `438250` means 438.25000 MHz.
 Reception stays where it was until confirmation. Back deletes a digit, then cancels an empty entry.

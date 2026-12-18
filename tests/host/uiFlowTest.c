@@ -3046,6 +3046,11 @@ static int check_spectrum_waterfall(void)
 			       shown ? "drawn" : "missing", expected ? "drawn" : "missing");
 			return 1;
 		}
+		// A pan keeps the rows (the history is not wiped by every step)
+		if (expected && (!sim_run("enc+", err, sizeof err) || !has_warn_block())) {
+			printf("FAIL spectrum waterfall [%s]: a pan wiped the rows %s\n", sim_geoms[g].name, err);
+			return 1;
+		}
 		// Off gives the area back to the graph, and On brings the history back
 		if (!sim_run("ok up up up ok back", err, sizeof err) || has_warn_block()) {
 			printf("FAIL spectrum waterfall [%s]: still drawn with Waterfall off %s\n", sim_geoms[g].name, err);

@@ -43,6 +43,25 @@ static unsigned slot_of(const spectrum_waterfall_t *w, unsigned age)
 	return (w->head + SPECTRUM_WATERFALL_ROWS - age) % SPECTRUM_WATERFALL_ROWS;
 }
 
+// Keeps each reading under its frequency, as the radio's own history does on a pan: a bin the window moved past is
+// gone, a newly exposed one is unread. Floors are computed again (a pan is rare).
+static void shift_rows(spectrum_waterfall_t *w, int bins_moved)
+{
+	unsigned moved = (unsigned)(bins_moved < 0 ? -bins_moved : bins_moved);
+	for (unsigned age = 0; age < w->count; age++) {
+		unsigned slot = slot_of(w, age);
+		uint8_t *levels = w->row[slot];
+		if (bins_moved > 0) {
+			memmove(levels, levels + moved, w->bins - moved);
+			memset(levels + w->bins - moved, SPECTRUM_EMPTY, moved);
+		} else {
+			memmove(levels + moved, levels, w->bins - moved);
+			memset(levels, SPECTRUM_EMPTY, moved);
+		}
+		w->floor[slot] = spectrum_waterfall_row_floor(levels, w->bins);
+	}
+}
+
 static void start_window(spectrum_waterfall_t *w, const spectrum_view_t *v)
 {
 	spectrum_waterfall_clear(w);
@@ -59,9 +78,19 @@ bool spectrum_waterfall_update(spectrum_waterfall_t *w, const spectrum_view_t *v
 		spectrum_waterfall_clear(w);
 		return false;
 	}
-	bool same_grid = w->valid && w->center_hz == v->center_hz && w->step_hz == v->step_hz && w->bins == v->bins &&
-			 v->sweeps >= w->sweeps;
-	if (!same_grid) {	// the first frame, a pan, new spacing or point count, or a restart: start the history over
+	bool same_grid = w->valid && w->step_hz == v->step_hz && w->bins == v->bins && v->sweeps >= w->sweeps;
+	if (same_grid && w->center_hz != v->center_hz) {
+		int64_t delta = (int64_t)v->center_hz - (int64_t)w->center_hz;
+		bool whole = v->step_hz != 0 && delta % (int64_t)v->step_hz == 0;
+		int64_t k = whole ? delta / (int64_t)v->step_hz : 0;
+		if (whole && k > -(int64_t)v->bins && k < (int64_t)v->bins) {
+			shift_rows(w, (int)k);
+			w->center_hz = v->center_hz;
+		} else {
+			same_grid = false;
+		}
+	}
+	if (!same_grid) {	// the first frame, a jump, new spacing or point count, or a restart: start the history over
 		start_window(w, v);
 		return false;
 	}
