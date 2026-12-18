@@ -109,7 +109,7 @@ typedef struct {
 	uint32_t tx_paced;	// voice bursts taken without a frame
 	uint32_t tx_early;	// transmissions ended at the burst line's last fall (port burst_edges)
 	uint32_t rx_frames;	// data frames reported
-	uint32_t rx_fec;	// ... with an FEC error event before them
+	uint32_t rx_fec;	// ... failed: PROP bit 6, or an FEC error event before them
 	uint32_t rx_voice;	// voice bursts reported for calls the chip plays
 	uint32_t rx_bad;	// packets or fields that didn't parse
 	uint32_t naks;		// ACK_MESSAGE codes other than OK, ready and far-end done
@@ -143,6 +143,7 @@ typedef struct {
 	uint32_t pcm_spk_lost;	// ... made but never sent: no request came before the next block replaced it
 	uint32_t pcm_spk_wait;	// requests that found no block made yet (answered with the next one)
 	uint32_t pcm_mic_lost;	// microphone blocks dropped: the callback was still on the previous one (pcm_wake)
+	uint32_t pcm_stalls;	// the stream set up again: nothing from it for PCM_STALL_MS
 	uint32_t first_ms;	// the poll time of the first of either, 0 none yet
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
 } sct_dmr_stats_t;
@@ -160,6 +161,8 @@ typedef struct {
 #define SCT_DMR_CR_REARM_MS	2000
 // The ready after a transmission covers a reply this soon; a carrier first heard later gets lost, then ready again
 #define SCT_DMR_CR_LATE_MS	100
+// A call cut this soon before the stack ends its own still has the receiver restarted (rx_call_ended)
+#define SCT_DMR_REJOIN_MS	1000
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in
 // about 120 ms
 #define SCT_DMR_START_WAIT_MS	1000

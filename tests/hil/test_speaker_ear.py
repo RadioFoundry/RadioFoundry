@@ -159,7 +159,7 @@ def test_speaker_beep(ready, ear):
 @pytest.mark.manual
 @pytest.mark.by_ear
 def test_speaker_fm_noise(ready, ear, pytestconfig):
-    if "VFO_FM" not in ready.features():
+    if not {"VFO", "FM"} <= ready.features():
         skip("not_built", "built without the FM VFO")
     hz = round(rig(pytestconfig, "fm-mhz") * 1e6)
     L = ready.link

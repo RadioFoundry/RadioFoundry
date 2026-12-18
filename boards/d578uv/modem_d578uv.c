@@ -27,8 +27,14 @@
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
 // NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare
-#if CONFIG_AIR
+// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare. With YSF the check finds a
+// deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
+// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1744 bytes at worst with VW. This board plays
+// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 526 words, 24 bytes to
+// spare
+#if CONFIG_YSF
+#define MODEM_TASK_STACK	526
+#elif CONFIG_AIR
 #define MODEM_TASK_STACK	478
 #else
 #define MODEM_TASK_STACK	288
@@ -386,8 +392,9 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // The P25 voice codec on the baseband's PCM stream (sct_dmr_pcm_run): about 8 ms a 20 ms block, too long for the
 // modem task's 2 ms poll, so a task of its own just below the modem's: the poll preempts an encode. At the radio
 // task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
-// (make stack-check); with the overhead and margin, 372 words, from the RTOS heap at boot (freertos_board.h)
-#define VOCODER_TASK_STACK	372
+// (make stack-check); with the overhead, margin and 32 bytes to spare, 380 words, from the RTOS heap at boot
+// (freertos_board.h)
+#define VOCODER_TASK_STACK	380
 #define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
 static TaskHandle_t vocoder;
 
