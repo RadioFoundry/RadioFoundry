@@ -229,6 +229,11 @@ static const flow_t flows[] = {
 #if CONFIG_CHANNEL_EDIT
 	{ "W Rooms: a search's next page", "dlmode:ysf quick 3 down down down down down down ok wxsearch:20", "down down down down down down down down down down down down down down down down down down down down ok", "wxcmd=4 wxarg=21", 21, false },
 	{ "W Rooms: a search's page counted", "dlmode:ysf quick 3 down down down down down down ok wxsearch:20", "", "screen=room-list shows=1-20_of_25", 0, false },
+	// A node searches names, so a room's number found nothing: point to Connect (#1942)
+	{ "W Rooms: a number searched points to Connect", "dlmode:ysf quick 3 down down down down down down down ok ctx 0 0 0 9 1 ok",
+	  "wxsearch:0", "screen=room-list wxcmd=4 shows=Nothing_found. shows=Connect", 1, false },
+	{ "W Rooms: a name searched finds nothing", "dlmode:ysf quick 3 down down down down down down down ok 7 6 6 6 5 5 5 ok",
+	  "wxsearch:0", "screen=room-list wxcmd=4 shows=Nothing_found hides=Connect", 1, false },
 #endif
 	{ "E YSF DG-ID: saved with the channel", "ysf ok 5 ok down down ok down ok 4 2 ok", "long:ok",
 	  "screen=channel writes=1 shows=42", 1, true },
