@@ -18,14 +18,14 @@ msgid "Couldn't save satellite TLE"
 msgstr "Impossibile salvare il TLE satellitare"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_TITLE_PC_LOADER"
-msgid "PC Loader Connected"
-msgstr "Loader PC collegato"
+msgctxt "STUB_TITLE_NO_POWER_OFF"
+msgid "Do Not Power Off"
+msgstr "Non spegnere"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_HINT_POWER_CYCLE"
-msgid "Power-cycle to exit"
-msgstr "Riavvia per uscire"
+msgctxt "STUB_HINT_EXIT_WITH_PC"
+msgid "Exit with the PC"
+msgstr "Esci dal PC"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_OFFICIAL"
@@ -492,6 +492,11 @@ msgctxt "QUICK_WHY_FM_ONLY_NXDN_CHANNEL"
 msgid "FM only: this is NXDN"
 msgstr "Solo FM: questo è NXDN"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
+msgid "FM only: this is YSF"
+msgstr "Solo FM: questo è YSF"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -511,6 +516,11 @@ msgstr "VFO: un solo modo in questa build"
 msgctxt "WHY_VOX_NOT_ON_RADIO_YET"
 msgid "VOX: not on this radio yet"
 msgstr "VOX: non ancora su questa radio"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "Non usato qui"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
@@ -568,6 +578,16 @@ msgid "Timeslot 2 for now"
 msgstr "Timeslot 2 per ora"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "GPS in YSF calls on"
+msgstr "GPS in chiam. YSF sì"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "GPS in YSF calls off"
+msgstr "GPS in chiam. YSF no"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
 msgid "Privacy on for now"
 msgstr "Privacy on per ora"
@@ -607,7 +627,7 @@ msgctxt "QUICK_TOAST_TONE_RX_ONLY"
 msgid "Tone for RX only"
 msgstr "Tono solo per RX"
 
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TOAST_NO_ACTIONS_HERE"
 msgid "No actions here"
 msgstr "Nessuna azione qui"
@@ -723,11 +743,6 @@ msgid "Voice prompts: not in this build"
 msgstr "Voce guida: non in questa build"
 
 #: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "Non usato qui"
-
-#: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
 msgid "Switching off in 1 min"
 msgstr "Spegnimento tra 1 min"
@@ -792,7 +807,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 min"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "Nessuno"
@@ -908,6 +923,16 @@ msgid "  Sent "
 msgstr "  Inviato "
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_TYPING"
+msgid "0-9 type  OK set  Back"
+msgstr "0-9 digita  OK imposta  Indietro"
+
+#: core/ui/ui_aprs.c
+msgctxt "HINT_0_9_PICK_BACK"
+msgid "0-9 pick  Back"
+msgstr "0-9 scegli  Indietro"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_ROW_SEND_NOW"
 msgid "Send position now"
 msgstr "Invia posizione ora"
@@ -1006,11 +1031,6 @@ msgstr "Beacon off"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "Questa radio non riceve APRS"
-
-#: core/ui/ui_aprs.c
-msgctxt "HINT_0_9_PICK_BACK"
-msgid "0-9 pick  Back"
-msgstr "0-9 scegli  Indietro"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
@@ -1206,6 +1226,11 @@ msgstr "Chiamata P25"
 msgctxt "DUAL_VALUE_NXDN_CALL"
 msgid "NXDN call"
 msgstr "Chiamata NXDN"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_YSF_CALL"
+msgid "YSF call"
+msgstr "Chiamata YSF"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
@@ -2237,6 +2262,11 @@ msgctxt "LABEL_MODE"
 msgid "Mode"
 msgstr "Modo"
 
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "Voce"
+
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
 msgid "Rate"
@@ -3048,6 +3078,16 @@ msgid "Not set"
 msgstr "Non impostato"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_CALLSIGN"
+msgid "YSF callsign"
+msgstr "Nominativo YSF"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_RID"
+msgid "YSF RID"
+msgstr "RID YSF"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
 msgstr "Nome radio"
@@ -3073,6 +3113,11 @@ msgid "Radio: "
 msgstr "Radio: "
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_TOAST_YSF_CALL_CHARS"
+msgid "Letters, digits, - and / only"
+msgstr "Solo lettere, cifre, - e /"
+
+#: core/ui/ui_menus.c
 msgctxt "TOAST_SAVED"
 msgid "Saved"
 msgstr "Salvato"
@@ -3086,6 +3131,11 @@ msgstr "Gli ID partono da 1"
 msgctxt "MYID_TOAST_SAVED"
 msgid "DMR ID saved"
 msgstr "ID DMR salvato"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_READ_ONLY"
+msgid "Read only"
+msgstr "Sola lettura"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TYPING_NOT_IN_BUILD"
@@ -3216,6 +3266,11 @@ msgstr "Build: "
 msgctxt "ABOUT_BODY_DATE"
 msgid "Date: "
 msgstr "Data: "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_YSF_RID"
+msgid "YSF RID: "
+msgstr "RID YSF: "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
@@ -3572,6 +3627,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "Zone/Can. ricevuti"
 
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_TITLE"
+msgid "Rooms"
+msgstr "Stanze"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -3733,6 +3793,11 @@ msgid "Monitor toggle"
 msgstr "Monitor fisso"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround/Rev"
+msgstr "Diretto/Inverso"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "Blocco tasti"
@@ -3799,13 +3864,13 @@ msgstr "RX doppia via"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_KEY_TYPE_8_BIT"
-msgid "8-bit (1-255)"
-msgstr "8 bit (1-255)"
+msgid "{8-bit (1-255)|8-bit}"
+msgstr "{8 bit (1-255)|8 bit}"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_KEY_TYPE_16_BIT"
-msgid "16-bit (0-65535)"
-msgstr "16 bit (0-65535)"
+msgid "{16-bit (0-65535)|16-bit}"
+msgstr "{16 bit (0-65535)|16 bit}"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_SPEAKER"
@@ -3886,6 +3951,11 @@ msgstr "Tono messaggio"
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "Vibrazione"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Altoparlante micro"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
@@ -3986,6 +4056,11 @@ msgstr "Timeout TX"
 msgctxt "SET_LABEL_DEFAULT_SQUELCH"
 msgid "Default squelch"
 msgstr "Squelch predef."
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DEFAULT_POWER"
+msgid "Default power"
+msgstr "Potenza predef."
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
@@ -4096,6 +4171,11 @@ msgstr "Posizione fissa"
 msgctxt "SET_LABEL_SEND_IN_DMR_CALLS"
 msgid "Send in DMR calls"
 msgstr "Invia in chiam. DMR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "Invia in chiam. YSF"
 
 #: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
@@ -4283,6 +4363,11 @@ msgid "Advanced"
 msgstr "Avanzate"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "Non su questa radio"
+
+#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 apri  Indietro"
@@ -4363,6 +4448,11 @@ msgid "DMR: not in this build"
 msgstr "DMR: non in questa build"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "Un solo livello di potenza"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"
 msgid "This radio has no vibration motor"
 msgstr "Questa radio non ha motore vibrazione"
@@ -4393,11 +4483,6 @@ msgid "Noise reduction: not in this build"
 msgstr "Riduz. rumore: non in questa build"
 
 #: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "Non su questa radio"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
 msgstr "AGC mic: non in questa build"
@@ -4421,6 +4506,11 @@ msgstr "Scegli prima il tipo"
 msgctxt "SET_WHY_NO_GPS_ON_RADIO"
 msgid "No GPS on this radio"
 msgstr "Niente GPS su questa radio"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Nessun modulo Bluetooth"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
@@ -4602,6 +4692,111 @@ msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "Fino a 90 N/S, 180 E/O"
 
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_YSF_ONLY"
+msgid "Rooms: on a YSF channel"
+msgstr "Stanze: su un canale YSF"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_REFRESH"
+msgid "Refresh"
+msgstr "Aggiorna"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_NODE"
+msgid "Node"
+msgstr "Nodo"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM"
+msgid "Room"
+msgstr "Stanza"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM_ID"
+msgid "Room ID"
+msgstr "ID stanza"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_CONNECT"
+msgid "Connect"
+msgstr "Connetti"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "Disconnetti"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "Stanze"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "Cerca"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_WAITING"
+msgid "Waiting..."
+msgstr "In attesa..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "Nessuna risposta"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_ROOM_ID_FIRST"
+msgid "Type a room ID first"
+msgstr "Prima digita un ID stanza"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NODE"
+msgid "Node: "
+msgstr "Nodo: "
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_TYPE_OK_SEND_BACK"
+msgid "0-9 room  OK send  Back"
+msgstr "0-9 stanza  OK invia  Indietro"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "Pagina successiva"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "In attesa del nodo..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "Nessun risultato"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "Nessun elenco"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " di "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "Stanze"
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK connetti  Indietro"
+
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
 msgid "TLE is 14+ days old; refresh from site"
@@ -4748,6 +4943,21 @@ msgid "Tracking stopped"
 msgstr "Tracciamento fermato"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "PON"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "DIR"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "INV"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "IDLE"
@@ -4778,11 +4988,6 @@ msgid "Finding system"
 msgstr "Ricerca sistema"
 
 #: core/ui/ui_screens.c
-msgctxt "HOME_STATE_P25T_BLOCKED"
-msgid "Blocked system"
-msgstr "Sistema bloccato"
-
-#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_WAIT"
 msgid "Wait"
 msgstr "Attendere"
@@ -4808,6 +5013,16 @@ msgid "Registering"
 msgstr "Registrazione"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "Niente codec: voce off"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{Chiamata Fase 2 saltata|Fase 2 saltata}"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
 msgstr "Canale di controllo"
@@ -4821,6 +5036,11 @@ msgstr "Ascolto"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "Nessuna frequenza TX"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_NO_CALLSIGN"
+msgid "No callsign"
+msgstr "Nessun nominativo"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
@@ -4888,11 +5108,6 @@ msgid "Mode: not in this build"
 msgstr "Modo: non in questa build"
 
 #: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "Niente codec: voce off"
-
-#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
 msgid "DMR modem not running"
 msgstr "Modem DMR non attivo"
@@ -4913,6 +5128,16 @@ msgid "Modem refused to send"
 msgstr "Il modem non ha inviato"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Modem DMR in riavvio"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_BASEBAND_VERSION"
+msgid "Unsupported baseband version"
+msgstr "Versione banda base non supportata"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
 msgstr "Modo hotspot: PTT off"
@@ -4923,6 +5148,11 @@ msgid "No DMR ID in codeplug"
 msgstr "Nessun ID DMR nel codeplug"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_NO_CALLSIGN"
+msgid "No callsign set"
+msgstr "Nessun nominativo impostato"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_REPEATER_CHANNEL"
 msgid "Repeater channel: PTT off"
 msgstr "Canale ripetitore: PTT off"
@@ -4931,6 +5161,16 @@ msgstr "Canale ripetitore: PTT off"
 msgctxt "DENY_WHY_RADIO_REFUSED"
 msgid "Radio refused to send"
 msgstr "La radio ha rifiutato di trasmettere"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
+msgid "Power level not calibrated"
+msgstr "Potenza non calibrata"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_CANT_TUNE"
+msgid "Can't tune this frequency"
+msgstr "Impossibile sintonizzare questa frequenza"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
@@ -4974,8 +5214,8 @@ msgstr "Canale voce inutilizzabile"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_WACN_BLOCKED"
-msgid "Blocked system: no TX"
-msgstr "Sistema bloccato: no TX"
+msgid "RX-only system: no TX"
+msgstr "Sistema solo RX: no TX"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_OTHER_SYS"
@@ -5048,6 +5288,11 @@ msgid "Set your DMR ID in qdmr"
 msgstr "Imposta il tuo ID DMR in qdmr"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
+msgid "Set callsign in My radio"
+msgstr "Imposta nominativo in Mia radio"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
 msgid "Tune out of the band"
 msgstr "Sintonizza fuori banda"
@@ -5058,9 +5303,19 @@ msgid "Pick a user channel to talk"
 msgstr "Scegli un canale utente per parlare"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_ANOTHER_POWER"
+msgid "Pick another power level"
+msgstr "Scegli un'altra potenza"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "Termina il banco sul PC"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_REPORT_BASEBAND"
+msgid "Report the baseband version"
+msgstr "Segnala la versione banda base"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"
@@ -5321,6 +5576,16 @@ msgstr "Altro TG: non riprodotto"
 msgctxt "CALL_HINT_MON_DMON"
 msgid "MON: digital monitor"
 msgstr "MON: monitor digitale"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_NOT_DN"
+msgid "Not DN voice: not played"
+msgstr "Non è voce DN: non riprodotta"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_DGID"
+msgid "Other DG-ID: not played"
+msgstr "Altro DG-ID: non riprodotto"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
@@ -5623,6 +5888,16 @@ msgid "{TX freq|TXFreq}"
 msgstr "{Freq. TX|FreqTX}"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_ROOMS"
+msgid "Rooms"
+msgstr "Stanze"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_SEND_GPS"
+msgid "{Send GPS|GPS TX}"
+msgstr "{Invio GPS|GPS TX}"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
 msgid "Tone TX"
 msgstr "Tono TX"
@@ -5636,6 +5911,11 @@ msgstr "Tono RX"
 msgctxt "QUICK_VALUE_COPY"
 msgid "Copy"
 msgstr "Copia"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_OPEN"
+msgid "Open"
+msgstr "Apri"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_ALL"

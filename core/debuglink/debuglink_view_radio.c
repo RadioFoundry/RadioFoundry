@@ -4,10 +4,16 @@
 // extras, battery, beeps, settings) and the RADIO operations that drive them (scan, beep, tone burst, one setting,
 // roaming)
 #include "config.h"
+#if CONFIG_AIR_RX_ADAPT
+#include "air/air_softmodem.h"
+#endif
 #include "board.h"
+#include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
+#include "radio/speaker_out.h"
 #include "radio/beep.h"
+#include "radio/spk_aux.h"
 #include "radio/vibe.h"
 #include "radio/mic_gain.h"
 #include "radio/ref_trim.h"
@@ -22,6 +28,7 @@
 #include "settings/settings.h"
 #include "dmr/sfr.h"
 #include "input/input.h"
+#include "ui/ui.h"
 #if CONFIG_KEY_ASSIGN
 #include "input/keyassign.h"
 #include "codeplug/codeplug.h"
@@ -36,13 +43,6 @@
 #include "position/position.h"
 #endif
 
-#define DL_SETTING_MIC_GAIN	29u	// SETTING id of the mic gain step (radio/mic_gain.h)
-#define DL_SETTING_ENC_OPTIONS	31u	// SETTING id of the vocoder's encode options (VOCODER_OPT_*)
-#define DL_SETTING_ZS_OFFERS	32u	// SETTING id of zone share offers (zone_share_api.h)
-#define DL_SETTING_REF_TRIM	35u	// SETTING id of the reference trim, ppb two's complement (radio/ref_trim.h)
-#define DL_SETTING_TONES_OFF	36u	// SETTING id of the Settings > Sound tones (radio_settings_t.tones_off)
-#define DL_SETTING_GPS		37u	// SETTING id of Settings > Location > GPS (settings_t.gps, board_t.gps)
-
 static const char *word(uint8_t v, const char *const *names, uint8_t n)
 {
 	return v < n ? names[v] : "?";
@@ -56,8 +56,16 @@ void debuglink_view_audio(dl_text_t *t)
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
-	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.warm=%u\nbeep.warms=%u\n", (unsigned)b.shared, (unsigned)b.leads,
-		beep_warm_on(), (unsigned)b.warms);
+	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.tone=%u\nbeep.last=%u\n", (unsigned)b.shared, (unsigned)b.leads,
+		beep_tone_route(), (unsigned)b.last);
+	if (beep_tone_route()) {
+		dl_text(t, "beep.lead_ms=%u\n", (unsigned)beep_tone_lead_ms());
+	}
+	// 0: no amplifier hang, and no beep.warm (a speaker test then has no cold start to wait for)
+	dl_text(t, "beep.hang_s=%u\n", beep_has_hang() ? (unsigned)board.audio->speaker_hang_s : 0u);
+	if (beep_has_hang()) {
+		dl_text(t, "beep.warm=%u\nbeep.warms=%u\n", beep_warm_on(), (unsigned)b.warms);
+	}
 	radio_settings_t rs;	// the features section is full: the Sound tones' switches go here
 	radio_get_settings(&rs);
 	dl_text(t, "beep.tones_off=%u\n", rs.tones_off);
@@ -72,6 +80,11 @@ void debuglink_view_audio(dl_text_t *t)
 			dl_text(t, "audio.fifo_chunks=%u\naudio.fifo_gaps=%u\naudio.fifo_full=%u\naudio.fifo_fm=%u\n",
 				(unsigned)s.fifo_chunks, (unsigned)s.fifo_gaps, (unsigned)s.fifo_full, s.fifo_fm ? 1u : 0u);
 		}
+	}
+	const hal_spk_aux_t *aux = spk_aux_of(a);
+	if (aux != NULL) {	// the speaker's second output (radio-features.md 4.4)
+		dl_text(t, "audio.spk_aux=1\naudio.spk_aux_on=%u\naudio.spk_aux_sounds=%u\n", aux->core->pending() ? 1u : 0u,
+			(unsigned)aux->core->sounds());
 	}
 	// Settings > Display > Brightness as stored (the UI saves each change), the backlight's level while lit: a board
 	// may drive the backlight differently while transmitting or receiving a signal. Here, as the features section is
@@ -96,8 +109,8 @@ void debuglink_keyrun_service(void)
 		keyrun_restart = false;
 		keyrun_reattach = false;
 		hal_delay_ms(KEYRUN_RESTART_DELAY_MS);	// the reply on its way
-		if (board.system != NULL && board.system->reboot != NULL && radio_get_state() != RS_TX) {
-			(void)board.system->reboot(HAL_REBOOT_NORMAL);
+		if (radio_get_state() != RS_TX) {
+			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_KEYRUN);
 		}
 	}
 	if (keyrun_reattach) {
@@ -200,6 +213,19 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	static const char *const vsrc[] = { "none", "knob", "soft", "override", "hold" };
 	dl_text(t, "volume.soft=%u\nvolume.sent=%d\nvolume.src=%s\nvolume.max=%u\nvolume.step=%u\nvolume.override=%d\n",
 		radio_volume_soft(), v->volume, word(v->volume_src, vsrc, 5), RADIO_VOLUME_MAX, v->volume_step, v->volume_override);
+	// Sent only for a radio that can't set its volume: elsewhere volume.sent already shows the level, and this reply has
+	// little room left
+	if (v->volume_src == RVOL_NONE && v->volume_knob >= 0) {
+		dl_text(t, "volume.knob=%d\n", v->volume_knob);
+	}
+#if CONFIG_SPEAKER_SELECT
+	// The speakers besides the body one (radio/speaker_out.h): what this radio has and which of them play. Sent only
+	// where it has any, so the reply keeps its room on every other radio
+	uint8_t spk_have = speaker_out_available();
+	if (spk_have != 0) {
+		dl_text(t, "speaker.have=%u\nspeaker.outputs=%u\n", spk_have, radio_speaker_out());
+	}
+#endif
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
@@ -281,8 +307,8 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case 27: if (v > 2) return false; s->roam_survey = (uint8_t)v; break;
 	case 28: s->rpt_beacon = v != 0; break;
 	case 30: if (v > RADIO_DUAL_DELAY_MAX_MS) return false; s->dual_delay_ms = v; break;
-	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR_CWID) return false; s->sfr_cwid = (uint8_t)v; break;
-	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR_DUALPATH_RX)) return false; s->sfr_rx = (uint8_t)v; break;
+	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR) return false; s->sfr_cwid = (uint8_t)v; break;
+	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR)) return false; s->sfr_rx = (uint8_t)v; break;
 	default: return false;
 	}
 	return true;
@@ -291,6 +317,7 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 // SCAN's own command after the radio_scan_cmd_t ones: dual watch selects A (0) or B (1), the pair kept. The UI follows
 // (view.dual_sel), and the channel, zone and VFO requests then act on that one
 #define DL_SCAN_DUAL_SELECT	7u
+#define DL_SCAN_DUAL_VFO	8u	// dual watch of VFO A and VFO B, A selected
 
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 {
@@ -306,6 +333,14 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 				return DL_ST_UNAVAILABLE;	// not built, or the watch is off
 			}
 			radio_req_dual(ref, a[1]);
+			return DL_ST_OK;
+		}
+		if (len >= 1 && a[0] == DL_SCAN_DUAL_VFO) {
+			if (!CONFIG_DUAL_WATCH) {
+				return DL_ST_UNAVAILABLE;
+			}
+			const radio_dual_ref_t vfos[2] = { { true, 0, 0 }, { true, 0, 1 } };
+			radio_req_dual(vfos, 0);
 			return DL_ST_OK;
 		}
 		if (len < 1 || a[0] > RSCAN_TOGGLE) {
@@ -398,12 +433,12 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 	case DL_OP_DMR_FIELDS:
 		// mode (0xFF = keep, else radio_mode_t), color code (0xFF = keep), timeslot (0 = keep): on a channel they are
 		// temporary changes, in the VFO the VFO's own settings. The radio core refuses what it can't do
-		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_NXDN) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
+		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_YSF) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
 			return DL_ST_BAD_ARG;
 		}
 #if CONFIG_DMR || CONFIG_P25
 		if ((a[0] == RADIO_MODE_DMR && !CONFIG_DMR) || (a[0] == RADIO_MODE_P25 && !CONFIG_P25) ||
-		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) ||
+		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) || (a[0] == RADIO_MODE_YSF && !CONFIG_YSF) ||
 		    ((a[1] != 0xFF || a[2] != 0) && !CONFIG_DMR)) {
 			return DL_ST_UNAVAILABLE;
 		}
@@ -448,6 +483,17 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		return DL_ST_UNAVAILABLE;
 #endif
 	}
+	case DL_OP_DMR_FOCUS:
+		// target u32 LE as DMR_TARGET (bit 24: private), 0 none: the focused row's target, which PTT calls once
+		if (len < 4) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_DMR
+		radio_req_dmr_focus((uint32_t)a[0] | (uint32_t)a[1] << 8 | (uint32_t)a[2] << 16, (a[3] & 1u) != 0);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
 	case DL_OP_NXDN: {
 		// The NXDN settings (radio_nxdn_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 flags (bit 0: 9600
 		// bit/s, else 4800; bit 1: PTT calls a unit; bit 2: emergency), u8 rx_ran (0 any), u8 tx_ran, u16 rx_gid (0: the
@@ -470,6 +516,27 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			return DL_ST_BAD_ARG;
 		}
 		radio_req_nxdn_settings(&n);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	}
+	case DL_OP_YSF: {
+		// The YSF settings (radio_ysf_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 tx_dgid, u8 rx_dgid
+		// (0..99; rx 0 hears every DG-ID), optionally u8 bench: the soft modem's options turned off for an A/B
+		// (bit 0 the equalizer, bit 1 the tone notch, bit 2 the DCS remover; 0xFF: as they are; ysf.md 5.4), and u8 vw: 1 sends VW. The callsign and the
+		// radio ID are not settable: the codeplug and the MCU give them (docs/spec/ysf.md 6)
+		if (len < 2 || a[0] > RADIO_YSF_DGID_MAX || a[1] > RADIO_YSF_DGID_MAX || (len >= 3 && a[2] != 0xFFu && (a[2] & 0xF8u) != 0) ||
+		    (len >= 4 && a[3] > 1)) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_YSF
+		radio_ysf_settings_t y = { .tx_dgid = a[0], .rx_dgid = a[1], .tx_vw = len >= 4 && a[3] != 0 };
+#if CONFIG_AIR_RX_ADAPT
+		if (len >= 3 && a[2] != 0xFFu)
+			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
+#endif
+		radio_req_ysf_settings(&y);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
@@ -538,9 +605,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 		return board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
 	case DL_OP_PA_KEYUP: {
-		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us and (optional, else 0) ease_pm, each u16: the DMR
-		// PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's again
-		if (len != 0 && len != 12 && len != 14) {
+		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, then (optional, else 0) ease_pm and lift_pm, each
+		// u16: the DMR PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's
+		if (len != 0 && len != 12 && len != 14 && len != 16) {
 			return DL_ST_BAD_ARG;
 		}
 #if !CONFIG_DMR
@@ -556,7 +623,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			.dead_pm = (uint16_t)(a[0] | (a[1] << 8)), .knee_us = (uint16_t)(a[2] | (a[3] << 8)),
 			.slope_us = (uint16_t)(a[4] | (a[5] << 8)), .window_us = (uint16_t)(a[6] | (a[7] << 8)),
 			.settle_us = (uint16_t)(a[8] | (a[9] << 8)), .pa_us = (uint16_t)(a[10] | (a[11] << 8)),
-			.ease_pm = len == 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
+			.ease_pm = len >= 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
+			.lift_pm = len == 16 ? (uint16_t)(a[14] | (a[15] << 8)) : (uint16_t)0u,
 		};
 		return pa_keyup_set(&c) ? DL_ST_OK : DL_ST_BAD_ARG;
 #endif
@@ -655,6 +723,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_set_mic_gain((uint8_t)v);
 			return DL_ST_OK;
 		}
+		if (a[0] == DL_SETTING_BRIGHTNESS) {	// not stored: a test holds a level, the user's setting stays
+			if (v != 0 && (v < 10 || v > 100)) {
+				return DL_ST_BAD_ARG;
+			}
+			ui_brightness_override((uint8_t)v);
+			return DL_ST_OK;
+		}
 		if (a[0] == DL_SETTING_REF_TRIM) {	// as the mic gain: the UI stores it, this sets it in RAM only
 			int16_t ppb = (int16_t)v;
 			if (ppb < -REF_TRIM_MAX_PPB || ppb > REF_TRIM_MAX_PPB) {
@@ -714,6 +789,20 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			radio_set_settings(&s);
 			return DL_ST_OK;
 		}
+#if CONFIG_SPEAKER_SELECT
+		if (a[0] == DL_SETTING_HANDSET_SPK) {
+			// RAM only, as the brightness override is: a test switches the speaker and the user's setting stays.
+			// radio_set_speaker_out masks the set, so a radio without the speaker answers unavailable instead
+			if (v > 1) {
+				return DL_ST_BAD_ARG;
+			}
+			if (speaker_out_available() == 0) {
+				return DL_ST_UNAVAILABLE;
+			}
+			radio_set_speaker_out(v != 0 ? SPK_OUT_HANDSET : 0u);
+			return DL_ST_OK;
+		}
+#endif
 		if (a[0] == DL_SETTING_GPS) {
 			// Stored and applied as the menu does (ui_svc_apply): the module's power and the position source
 			if (v > 1) {

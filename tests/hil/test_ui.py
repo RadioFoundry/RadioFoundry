@@ -323,7 +323,7 @@ def test_vfo_toggle_key(home):
     to VFO (the host flows check the long press). Nothing is transmitted or written."""
     r = home
     feats = r.features()
-    if "VFO_FM" not in feats and "VFO_DMR" not in feats:
+    if "VFO" not in feats:
         skip("not_built", "built without a VFO")
     chan = r.leave_vfo()    # a session that found the radio in the VFO puts it back there before each test
     try:
@@ -345,7 +345,7 @@ def test_quick_copy_to_vfo(home):
     r = home
     feats = r.features()
     mode = r.core().get("mode")
-    if "VFO_FM" not in feats or (mode == "dmr" and "VFO_DMR" not in feats):
+    if not {"VFO", "FM"} <= feats or (mode == "dmr" and not {"VFO", "DMR"} <= feats):
         skip("not_built", f"built without a {mode} VFO")
     L = r.link
     chan = r.core()
@@ -494,6 +494,28 @@ def test_long_press_time_reaches_input(home):
     r.wait_for(lambda x: as_int(x.get("input.long_ms")) == before, sections=("link",), what="long press time back")
 
 
+@pytest.mark.feature("vfo")
+@pytest.mark.needs_switch("UI_SETTINGS")
+def test_vfo_step_setting(home):
+    """Settings > Talk & listen > VFO step: the radio core takes the new step (core.vfo_step_hz). OK steps through the
+    list, so going the rest of the way round puts back the step the radio had."""
+    r = home
+    if "VFO" not in r.features():
+        skip("not_built", "built without the VFO")
+    core = r.view(["core"])
+    if core.get("bcast") == "1":
+        skip("state", "in the broadcast band the step is the FM broadcast step's")
+    before = core["vfo_step_hz"]
+    row = "ok 7 3 down down down down"
+    values = 11 if "AM_RX" in r.features() else 10     # 8.33 kHz is listed with air band receive
+    settings_keys(r, row + " ok")
+    try:
+        r.wait_for(lambda x: x.get("vfo_step_hz") != before, sections=("core",), what="another VFO step")
+    finally:
+        settings_keys(r, row + " ok" * (values - 1))
+    r.wait_for(lambda x: x.get("vfo_step_hz") == before, sections=("core",), what="the VFO step back")
+
+
 @pytest.mark.feature("key_lock")
 def test_auto_lock(home):
     """Settings > Key lock > Auto lock 30 s locks the keys after 30 s without a key; set back to Off after."""
@@ -538,7 +560,19 @@ def test_theme_is_kept(home):
         r.wait_for(lambda x: x.get("settings.theme") == "1", sections=("storage",), what="theme Light stored")
         r.shot_until(lambda d: diff_fraction(before, d) > 0.2, what="Home in the light theme")
     finally:
-        settings_keys(r, "ok 7 2 down down ok ok")
+        # Each ok moves the row to the next theme and wraps (Dark, Light, ...): press until Dark comes round, without
+        # counting the themes, so a new one doesn't leave the radio in another theme
+        for k in "ok 7 2 down down".split():
+            r.press(k)
+        cur = storage(r).get("settings.theme")
+        for _ in range(8):
+            if cur == "0":
+                break
+            r.press("ok")
+            cur = r.wait_for(lambda x, c=cur: x.get("settings.theme") not in (None, c), sections=("storage",),
+                             what="the next theme stored").get("settings.theme")
+        r.press("back", LONG)
+        wait_screen(r, "home")
     r.wait_for(lambda x: x.get("settings.theme") == "0", sections=("storage",), what="theme Dark again")
 
 
@@ -810,3 +844,24 @@ def test_factory_reset(home):
     assert as_int(s.get("settings.failures"), 0) == 0, s
     # The channel position goes back to the default (another zone), so the zone count says the codeplug stayed
     assert r.core().get("zone_count") == zones, "the codeplug changed"
+
+
+@pytest.mark.feature("debuglink")
+def test_brightness_override(radio):
+    """SETTING 38 holds the backlight at a brightness without storing it (debuglink.md 3.8): the light follows it while
+    awake, 0 gives the stored setting back, and the stored set.brightness never changes."""
+    radio.ensure_awake()
+    stored = radio.view(["audio"]).get("set.brightness")
+    try:
+        for pct in (50, 10):
+            radio.link.setting("brightness", pct)
+            radio.link.wake()
+            radio.wait_for(lambda v, p=pct: as_int(v.get("ui.backlight")) == p, sections=("link",),
+                           what=f"backlight {pct} %")
+            assert radio.view(["audio"]).get("set.brightness") == stored
+    finally:
+        radio.link.setting("brightness", 0)
+    radio.link.wake()
+    if stored is not None:
+        radio.wait_for(lambda v: as_int(v.get("ui.backlight")) == as_int(stored), sections=("link",),
+                       what="the stored brightness back")

@@ -9,8 +9,8 @@ pinned version of each toolchain is in `platform/<p>/platform.toml` `[toolchain]
 
 | Platform | Compiler | Where it comes from |
 |---|---|---|
-| `stm32f4` | `arm-none-eabi-gcc` | Arm GNU Toolchain; `tools/install-arm-toolchain.sh` installs the pinned release on Linux x86_64. The Makefile looks in `~/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/` first, then `/usr/bin/`; `CROSS=` overrides |
-| `hrc7000` | `csky-elf-gcc` | Build it once with `tools/build-csky-toolchain.sh` (into `~/toolchains/csky-elf`, about 45 minutes), or use the Docker image: `tools/docker/csky-toolchain/run.sh make BOARD=<board>` ([CI](ci-runners.md#the-csky-elf-image)). The Makefile looks in `~/toolchains/csky-elf/bin/`, then `PATH` |
+| `stm32f4` | `arm-none-eabi-gcc` | Arm GNU Toolchain; `tools/install-arm-toolchain.sh` installs the pinned release on Linux x86_64. The Makefile takes the pinned release in `~/opt/arm-gnu-toolchain-<version>-*-arm-none-eabi/bin/`, else the last one there by name, then `/usr/bin/`; `CROSS=` overrides |
+| `hrc7000` | `csky-elf-gcc` | Build it once with `tools/build-csky-toolchain.sh` (into `~/toolchains/csky-elf`, about 45 minutes; on macOS first `brew install gmp mpfr libmpc`, and the script adds the macOS configure flags itself), or use the Docker image: `tools/docker/csky-toolchain/run.sh make BOARD=<board>` ([CI](ci-runners.md#the-csky-elf-image)). The Makefile looks in `~/toolchains/csky-elf/bin/`, then `PATH` |
 | Host tests | the host's `cc` and zlib | Xcode command line tools or the distribution's compiler |
 
 You also need make, git and Python 3. Clone with submodules: `git submodule update --init` fetches FreeRTOS, TinyUSB
@@ -81,7 +81,7 @@ command there.
 | `make BOARD=<b> clean` | Removes `build/<b>` |
 | `make BOARD=<b> BUILD=dir` | Builds into another directory (ci.sh does this for each configuration) |
 | `make ... OPT=-O0` | Changes the optimization level (default `-Os`) |
-| `make ... LTO=1 [LTO_3P=1]` | Link time optimization, third-party code too with `LTO_3P` (a board's `config.mk` or `board.mk` turns it on; [build-config.md](../build-config.md#board-build-variables)) |
+| `make ... LTO=1 [LTO_3P=1]` | Link time optimization, third-party code too with `LTO_3P` (a board's `config.mk` or `board.mk` turns it on; [build-config.md](../build-config.md#board-values-and-variables)) |
 
 Every `*.c` and `*.S` file in the directories a build lists is compiled, so a new file needs no Makefile change. The
 directories are the core's (some only with their switch), the platform's (`platform/<p>/platform.mk`) and the
@@ -122,7 +122,9 @@ choice is a build option:
 non-default value is part of the build directory and the image name (`build/<b>-vhf/rfoundry_<b>-vhf.bin`), and of the
 release file (`rfoundry-<b>-vhf-<version>.bin`). `tools/ci.sh` builds every value. The release manifest records the
 values (`build_options`). rfoundry takes them from the board name a running radio reports (`<name> VHF`), or from
-`--option BAND=vhf`, and refuses an image built for other hardware than the radio's.
+`--option BAND=vhf`, and refuses an image built for other hardware than the radio's. A local build has no manifest:
+rfoundry reads the build from the board name in the image (`board_t .name`, each value's `board_name`), so a local
+UHF image is refused for a VHF radio too.
 
 Prefer one image that detects the hardware at run time when that is possible. Build options are separate from release
 variants (`VARIANT=`, [build-config.md](../build-config.md)), which choose features, not hardware.
