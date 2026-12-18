@@ -55,6 +55,8 @@ void radio_nxdn_set_settings(const radio_nxdn_settings_t *s)
 
 uint32_t radio_nxdn_fit(bool rate9600)
 {
+	if (board.nxdn != NULL)
+		return AIR_FIT_RX | AIR_FIT_TX;	// a modem that runs NXDN itself: both rates
 	return board.air != NULL ? nxdn_engine_fit(board.air, rate9600) : 0;
 }
 
@@ -133,7 +135,8 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 // audio stream is started and stopped by the radio task (begin, end) ──
 bool radio_nxdn_modem_voice(void)
 {
-	return radio_air_voice_modem();
+	// A modem that runs NXDN itself (board.nxdn) plays the voice on the board's speaker path too
+	return radio_air_voice_modem() || (board.nxdn != NULL && board_modem_voice());
 }
 
 static void v_start(const nxdn_call_t *c, void *ctx)
@@ -182,6 +185,28 @@ static const nxdn_engine_hooks_t voice_hooks = {
 #endif
 };
 
+// A modem that runs NXDN itself (board.nxdn) plays and encodes the voice: no hook moves it, and with no descrambler
+// it needs no key
+static const nxdn_engine_hooks_t modem_hooks;
+
+// The voice encoder for a transmission, except on such a modem
+static bool voice_tx(bool on)
+{
+	return board.nxdn != NULL || radio_air_voice_tx(on);
+}
+
+// On the air interface: the voice through the DMR side's path
+static bool begin_air(const nxdn_engine_cfg_t *cfg)
+{
+	if (board.air == NULL || nxdn_engine_fit(board.air, cfg->rate9600) == 0)
+		return false;
+	radio_air_voice_open();	// before the engine: its first call may come at once
+	if (nxdn_engine_begin(eng, board.air, cfg, &voice_hooks, NULL))
+		return true;
+	radio_air_voice_close();
+	return false;
+}
+
 bool radio_nxdn_begin(const channel_t *ch, uint16_t number)
 {
 	nxdn_engine_cfg_t cfg;
@@ -190,14 +215,8 @@ bool radio_nxdn_begin(const channel_t *ch, uint16_t number)
 	stats.begins++;
 	params(ch, number, &cfg);
 	eng = radio_air_engine_get(sizeof(nxdn_engine_t));
-	if (eng == NULL || board.air == NULL || nxdn_engine_fit(board.air, cfg.rate9600) == 0) {
-		eng = NULL;
-		stats.begin_fails++;
-		return false;
-	}
-	radio_air_voice_open();	// before the engine: its first call may come at once
-	if (!nxdn_engine_begin(eng, board.air, &cfg, &voice_hooks, NULL)) {
-		radio_air_voice_close();
+	if (eng == NULL ||
+	    !(board.nxdn != NULL ? nxdn_engine_begin_modem(eng, board.nxdn, &cfg, &modem_hooks, NULL) : begin_air(&cfg))) {
 		eng = NULL;
 		stats.begin_fails++;
 		return false;
@@ -213,13 +232,19 @@ void radio_nxdn_end(void)
 	if (eng == NULL)
 		return;
 	nxdn_engine_end(eng);	// the provider closed: no hook runs after this
-	radio_air_voice_close();
+	if (eng->modem == NULL)
+		radio_air_voice_close();
 	eng = NULL;
 }
 
 bool radio_nxdn_running(void)
 {
 	return eng != NULL;
+}
+
+bool radio_nxdn_ready(void)
+{
+	return eng != NULL && (board.nxdn == NULL || board.nxdn->ready == NULL || board.nxdn->ready());
 }
 
 void radio_nxdn_retuned(void)
@@ -340,14 +365,14 @@ bool radio_nxdn_poll(radio_nxdn_view_t *v)
 
 static bool nxdn_no_tx(void)
 {
-	return eng != NULL && (eng->av.session.fit & AIR_FIT_TX) == 0;
+	return eng != NULL && eng->modem == NULL && (eng->av.session.fit & AIR_FIT_TX) == 0;
 }
 
 static bool nxdn_tx_prepare(void)
 {
 	if (eng == NULL || !nxdn_engine_tx_prepare(eng))
 		return false;
-	if (!radio_air_voice_tx(true))
+	if (!voice_tx(true))
 		stats.modem_refused++;
 	return true;
 }
@@ -364,7 +389,7 @@ static void nxdn_tx_stop(void)
 {
 	if (eng != NULL) {
 		if (!radio_air_voice_modem())
-			radio_air_voice_tx(false);	// the engine fills the frame on air with silence
+			voice_tx(false);	// the engine fills the frame on air with silence
 		nxdn_engine_tx_stop(eng);
 	}
 }
@@ -372,7 +397,7 @@ static void nxdn_tx_stop(void)
 static void nxdn_tx_abort(void)
 {
 	if (eng != NULL) {
-		radio_air_voice_tx(false);
+		voice_tx(false);
 		nxdn_engine_tx_abort(eng);
 	}
 }
@@ -385,7 +410,7 @@ static uint8_t nxdn_tx_state(void)
 static void nxdn_tx_clear(void)
 {
 	if (eng != NULL) {
-		radio_air_voice_tx(false);
+		voice_tx(false);
 		nxdn_engine_tx_clear(eng);
 	}
 }

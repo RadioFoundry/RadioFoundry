@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "hal_traits.h"
 
 #define SCT_SYNC0		0x84
 #define SCT_SYNC1		0xA9
@@ -85,6 +86,7 @@ enum {
 	SCT_ACK_NOT_ACTIVATED	= 0x0C,
 	SCT_ACK_UNSUPPORTED	= 0x0D,
 	SCT_ACK_NOT_LOADED	= 0x0E,
+	SCT_ACK_SLIPPED		= 0x0F,	// "odd byte error": the chip's word framing is a byte out (sct_link.c)
 };
 
 // NEW_EVENT codes (DMR)
@@ -173,6 +175,9 @@ typedef struct {
 // The codec-bypass packet for one write: header and the six-byte body, no parity
 #define SCT_CODEC_PKT_BYTES	12
 void sct_pkt_codec(uint8_t out[SCT_CODEC_PKT_BYTES], const sct_codec_write_t *w);
+// The same write to the chip's own codec (CODEC_SELECT 4): a two-byte body, register and value
+#define SCT_INT_CODEC_PKT_BYTES	8
+void sct_pkt_int_codec(uint8_t out[SCT_INT_CODEC_PKT_BYTES], uint8_t reg, uint8_t value);
 
 // Byte-stream reassembly of what the chip sends. Bytes outside a packet (pad, noise) are skipped
 typedef struct {
