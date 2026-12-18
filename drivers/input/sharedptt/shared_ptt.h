@@ -22,6 +22,14 @@
 // data. After noise the pin counts as released until it reads high.
 // RF that holds a released line steadily low, with no character, still reads as held: the TX time-out ends that.
 //
+// The radio's own sound reaches the line as well: on a hand mic the speaker and the PTT line share a ground, and the
+// start tone after a press made characters and high reads that ended each press as noise before the radio keyed
+// (issue #1764); measured, the line read high for 100 ms and more while the tone played with the key held. So while
+// the board reports its speaker playing (shared_ptt_line_t.sound), and SHARED_PTT_SOUND_TAIL_MS after, a held press
+// stays held whatever the line does, and the key is judged once the sound is over. Only a held press: noise never
+// starts one, sound or not. A release during the sound counts when it ends; the sounds of a press are short (a start
+// tone, a talk permit), and the radio's receive audio stops once it transmits.
+//
 // The line can also latch low: the radio starting to send while the host still sends clamps it until a power cycle, and
 // a chip reset doesn't release it (docs/spec/gotchas.md 16.5). It reads just like a held key, but it starts differently:
 // a key goes down on a line that has idled high, a latch at the end of the traffic. So a new press needs the pin to
@@ -41,6 +49,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #include "input/plugptt/plug_ptt.h"
 
@@ -54,6 +63,9 @@
 #define SHARED_PTT_TX_GUARD_MS	20u
 // Low this long without being able to count as a press: the line is stuck. Longer than a key held across a power-on
 #define SHARED_PTT_STUCK_MS	2000u
+// The radio's own sound (shared_ptt_line_t.sound) and this long after it: a held press stays held, whatever the pin
+// reads. The amplifier's switch-off and the last of the audio still in its buffers come after the sound ends
+#define SHARED_PTT_SOUND_TAIL_MS	100u
 
 // What the serial line has received, and whether the radio transmits, as of the scan
 typedef struct {
@@ -63,6 +75,10 @@ typedef struct {
 	bool keyed;		// the radio is transmitting
 	bool tx_seen;		// the radio has sent on the line
 	uint32_t tx_ms;		// when it last did (same clock): now while a send is under way
+	// The radio's own speaker plays (a beep, received audio). On a hand mic in the jack the speaker and the PTT line
+	// share a ground, so the sound reaches the line: characters, and high reads with the key held (issue #1764). A
+	// board that can't tell leaves it false
+	bool sound;
 } shared_ptt_line_t;
 
 enum { SHARED_PTT_UP, SHARED_PTT_LOW, SHARED_PTT_PRESSED, SHARED_PTT_NOISE };
@@ -81,15 +97,78 @@ typedef struct {
 	uint8_t state;		// UP; LOW (held, not yet SHARED_PTT_HOLD_MS); PRESSED; NOISE (a held press ended by noise:
 				// released until the pin reads high)
 	uint8_t noise_releases;	// held presses ended by a flagged character, up to 255 (diagnostics)
+	uint32_t sound_ms;	// when the line last reported the radio's own sound (sound_seen)
+	uint32_t sound_kept;	// scans a held press stayed held through the sound's characters or highs (diagnostics)
 	bool high_rx_seen;	// the line's rx_seen at the last scan that read the pin high
 	bool high_tx_seen;	// the line's tx_seen at the same scan
 	bool after_send;	// went low right after the radio's own serial send: no press until it reads high
 	bool stuck_timing;	// stuck_ms is running
+	bool sound_seen;	// sound_ms is set
 } shared_ptt_t;
 
 // pin_low: the PTT pin as read now
 bool shared_ptt_pressed(shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *line, uint32_t now_ms);
 // The line has stayed low for SHARED_PTT_STUCK_MS without being able to count as a press, as of the last scan
 bool shared_ptt_stuck(const shared_ptt_t *s, uint32_t now_ms);
+
+// What the gate saw, for an accessory that misbehaves on the line (a hand mic that keys and drops, issue #1764). The
+// debug link and such an accessory share the jack, so the log can't be watched live: it keeps the first
+// SHARED_PTT_LOG_N changes after start-up, and its counters run on, to be read once the cable is back in. A change is
+// any of the pin, the gate's report and state or the radio keying, and, with the pin low, a good byte, a flagged
+// character or a send of the radio's own. Traffic on a high line (the debug link reading the log) is no event: it shows
+// on the next one
+#define SHARED_PTT_LOG_N	64u
+
+enum {
+	SHARED_PTT_EV_LOW = 0x01u,	// the pin read low
+	SHARED_PTT_EV_PRESSED = 0x02u,	// the gate reported a press
+	SHARED_PTT_EV_KEYED = 0x04u,	// the radio transmitted
+	SHARED_PTT_EV_STATE = 0x18u,	// the gate's state (SHARED_PTT_UP ... SHARED_PTT_NOISE) << 3
+	SHARED_PTT_EV_AFTER_SEND = 0x20u,
+	SHARED_PTT_EV_STUCK = 0x40u,	// stuck_timing
+	SHARED_PTT_EV_ARMED = 0x80u,	// the pin has idled high since start-up
+};
+
+typedef struct {
+	uint32_t ms;		// the scan's clock
+	uint8_t bits;		// SHARED_PTT_EV_*
+	uint8_t flagged;	// flagged characters since the event before, up to 255
+	uint8_t rx;		// 1: a good byte arrived since the event before
+	uint8_t tx;		// 1: the radio sent since the event before; 2: the radio's own sound plays (added to it)
+} shared_ptt_ev_t;
+
+typedef struct {
+	shared_ptt_ev_t ev[SHARED_PTT_LOG_N];
+	uint8_t n;
+	bool started;
+	uint8_t last_bits;
+	uint32_t last_flagged, last_rx_ms, last_tx_ms;	// the line as of the last event
+	bool last_rx_seen, last_tx_seen;
+	// From start-up, whether the log is full or not
+	uint32_t scans_low;	// scans with the pin low
+	uint32_t pin_falls;	// high to low between scans
+	uint32_t presses;	// reports that went from released to pressed
+	uint32_t flag_ends;	// held presses ended by a flagged character (the gate's NOISE state), "nr"
+	uint32_t data_ends;	// held presses ended by a good byte while the radio transmitted (NOISE too), "dr"
+	uint32_t stuck;		// times the line was low unable to count as a press (stuck timing started)
+	uint32_t after_send;	// lows taken as the radio's own send (after_send set)
+	uint32_t data_lows;	// scans with the pin low inside the quiet time after a good byte
+	uint32_t keyed_lows;	// scans with the pin low while the radio transmitted, no press held
+	uint32_t sound_scans;	// scans with the radio's own sound
+	// A held press as its sound ends: how long the line stays high after (what SHARED_PTT_SOUND_TAIL_MS must cover)
+	uint32_t snd_off_ms;	// the first scan without the sound, a press held (snd_off_timing)
+	uint32_t tail_max_ms;	// the longest time from there to the first low read, the press still held
+	uint32_t tail_ends;	// presses that ended with the line still high after their sound
+	uint32_t tails;		// sounds that ended under a held press
+	bool snd_off_timing;
+	bool last_sound;
+} shared_ptt_log_t;
+
+// After shared_ptt_pressed on the same scan, with its arguments and its result
+void shared_ptt_log(shared_ptt_log_t *l, const shared_ptt_t *s, bool pin_low, const shared_ptt_line_t *line,
+		    bool pressed, uint32_t now_ms);
+// Text line i of the log for the debug link: 0 the counters, 1 the sound tails, then the events three a line, times in ms
+// from the first event. False past the end
+bool shared_ptt_log_line(const shared_ptt_log_t *l, uint8_t i, char *buf, size_t len);
 
 #endif

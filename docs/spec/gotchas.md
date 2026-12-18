@@ -978,6 +978,17 @@ own RF as well. The press then counts as released until the pin reads high, so t
 own RF nor reads the line as latched. RF that holds a released line steadily low, with no character, still reads as
 held, and the transmit time-out ends it.
 
+The radio's own sound gets onto the line too. On a hand mic in the jack, the speaker and the PTT line share a
+ground, so the start tone that plays after a press reaches the line as flagged characters, the odd good byte, and
+high reads with the key still held, 100 ms and more at a time. Each press then ended as noise about 100 ms in, before the radio keyed, and the
+next press started as soon as the tone stopped: the backlight came on at every press and nothing went out (issue
+#1764, measured: about 9 flagged characters a 10 ms scan from the tone; with the tone off the mic worked). Rule:
+the board says when its speaker plays (`shared_ptt_line_t.sound`), and a press held through the sound and
+`SHARED_PTT_SOUND_TAIL_MS` after it stays held whatever the line reads; the key is judged once the sound is over, so
+a release during it counts then. Outside that window the rules above are unchanged, and noise never starts a press,
+sound or not. Radios: one
+confirmed.
+
 **16.3 PTT on an empty mic jack.**
 Symptom: a radio powered on without its hand mic transmitted at once (RadioFoundry, issue #230). Cause: the PTT pin's
 pad pull-up was left off, so with nothing in the jack the line floated and read low from power-on, which is a press. A

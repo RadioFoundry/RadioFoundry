@@ -589,6 +589,24 @@ line. So, as `drivers/input/sharedptt` describes, no new press starts while the 
 at a flagged character after its own break and bounce (`SHARED_PTT_SETTLE_MS`). The diag line `ue N` counts the
 flagged characters.
 
+**The radio's own sound on a hand mic's line (issue #1764).** On a wired hand mic in the K1 jack the speaker and the
+PTT line share a ground. Measured with the gate's log below: each press was reported, then about 100 ms later the start
+tone arrived on the line as about 9 flagged characters a scan and held it high for 100 ms and more, the press
+ended, and the radio never keyed (`ptt_gate` `press22 noise12 keyed0` over a few presses held 3 s, from a build before the
+`nr`/`dr` split: with the radio never keyed, all 12 were flagged characters). With the start tone off the
+mic keyed normally. The key scan passes the amplifier's state as the line's `sound` (`dm32_amp_users() != 0`), and the
+gate keeps a press held through it ([gotchas](gotchas.md) 16.2).
+
+**The gate's log (issue #1764).** A wired hand mic on the jack can key and drop the radio again and again. The debug
+link and the mic share the jack, so the gate keeps a log to read once the cable is back in (`shared_ptt_log`). The debug
+link's `board` section shows it:
+
+| Key | Content |
+|---|---|
+| `board.ptt_gate` | Counts from start-up: `n` events logged, scans with the pin `low`, pin `fall`s, `press`es, presses ended by a flagged character (`nr`) and by a good byte while the radio transmitted (`dr`), `stuck` starts, lows taken for the radio's own `send`, lows refused as host `data`, lows refused while `keyed`, scans with the radio's own sound (`snd`) |
+| `board.ptt_tail` | Sounds that ended under a held press (`n`), the longest time from the sound's end to the line reading low again with the key held (`max_ms`, what `SHARED_PTT_SOUND_TAIL_MS` must cover), presses that ended with the line still high after their sound (`ended_high`: the key let go, or the tail too short), and the tail (`limit_ms`) |
+| `board.ptt_log0`, `ptt_log1`, ... | The first 64 changes after start-up, three a line. Each is `ms:` from the first event, the pin `H`/`L`, `P` pressed, `K` keyed, the gate's state (0 up, 1 low, 2 pressed, 3 noise), `A` after the radio's send, `S` stuck timing, `R` armed, then `f<n>` flagged characters, `r` a good byte and `x` a send of the radio's own since the event before, `s` the radio's own sound playing |
+
 ### 6.3 Rotary encoder
 
 A = GPIO 0x27, B = 0x26, inputs with GPIO B interrupts (vector 46). On every change of B: direction = −1 if A == B
