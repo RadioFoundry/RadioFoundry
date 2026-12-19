@@ -65,4 +65,12 @@
 #define BOARD_VOLUME_HEADER "volume.h"
 // The control nets have known initial states, but their electrical functions remain unverified.
 // Battery ADC2/scaling, JTAG and RTC wiring remain unverified (sections 1 and 9.3).
+
+#undef BOARD_FD6818_B_PHY_BW
+#undef BOARD_FD6818_B_PHY_VOL
+#undef BOARD_FD6818_B_PHY_GAIN
+#undef BOARD_FD6818_B_PHY_SQ_NOISE
+#undef BOARD_FD6818_B_PHY_AFC_OFF
+#undef BOARD_FD6818_B_PHY_CONT_TX
+#undef BOARD_FD6818_B_PHY_CARRIER
 #endif

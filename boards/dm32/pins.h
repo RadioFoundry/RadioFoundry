@@ -48,4 +48,12 @@
 #define KEY_ROWS		5
 #define KEY_COLS		4
 
+// Set-up B P25/NXDN PHY receive and transmit settings (boards/dm32/radio_dm32.c)
+#define BOARD_FD6818_B_PHY_BW		0x3028u
+#define BOARD_FD6818_B_PHY_VOL		0xB2F2u
+#define BOARD_FD6818_B_PHY_GAIN		0x03FFu
+#define BOARD_FD6818_B_PHY_SQ_NOISE	0x3630u
+#define BOARD_FD6818_B_PHY_AFC_OFF	1
+#define BOARD_FD6818_B_PHY_CONT_TX	1
+#define BOARD_FD6818_B_PHY_CARRIER	1
 #endif
