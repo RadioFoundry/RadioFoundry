@@ -80,7 +80,7 @@ static const uint8_t mux_states[8] = { 0x0C, 0x1C, 0x0A, 0x03, 0x01, 0x0C, 0x02,
 #define MUX_DEFAULT	5u
 #define MUX_DMR_RX	5u	// DMR receive: the default, the baseband's microphone input connected
 #define MUX_DMR_TX	6u	// DMR transmit: the baseband's modulation in and the microphone connected (PE0 low, PD1)
-#define MUX_TX_TAP	6u	// PB9 alone into the modulator (PD1): APRS's tones, P25 and NXDN (tap_d890uv.c)
+#define MUX_TX_TAP	2u	// PB9 alone into the modulator, the microphone off the baseband (PE0 high): APRS's tones, P25, NXDN and FM's tones
 
 // ---- The RF bus ----
 
@@ -861,7 +861,6 @@ static void beep_tone(uint16_t hz, uint8_t level);
 static void audio(bool on);
 
 #define MUX_TX_MIC	6u	// FM voice: the baseband's line output (the microphone through its codec) in
-#define MUX_TX_TONE	2u	// FM tones: PB9 in, the microphone off the baseband (PE0 high), so no voice under them
 // FM voice: the microphone's input words by bandwidth (0x10; 0x11 and 0x18 the same for both), the hardware's own.
 // A wide channel also opens the compander pair (0x1A/0x1B) and doubles the sub-audio level; the bandwidth word
 // (0x48) stays
@@ -1416,7 +1415,7 @@ bool d890uv_line_in(bool on)
 	if (!keyed || mode != RADIO_MODE_FM) {
 		return !on;
 	}
-	mux_set(on ? MUX_TX_TONE : MUX_TX_MIC);
+	mux_set(on ? MUX_TX_TAP : MUX_TX_MIC);
 	// The chip's input gain with it: off air, a 1750 Hz tone at peak 100 deviated 636 Hz under the microphone's words
 	// and 1.84 kHz under the line words. 0x10 keeps the line word to the over's end: its gain settles over hundreds
 	// of ms, so the wide microphone word between DTMF digits held each next 150 ms digit near 890 Hz instead of 1440.
