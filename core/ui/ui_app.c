@@ -27,11 +27,17 @@
 #include "radio/tones.h"
 #include "config.h"
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE
+#if CONFIG_BT
+#include "bt/bt.h"
+#endif
 #if CONFIG_HOTSPOT || (CONFIG_USB_NETWORK && CONFIG_HOSTLINK)
 #include "hostlink/hostlink.h"
 #endif
 #if CONFIG_HOTSPOT
 #include "hotspot/hotspot.h"
+#endif
+#if CONFIG_SFR
+#include "dmr/sfr.h"
 #endif
 
 #define UI_STACK_MAX		6
@@ -1644,6 +1650,12 @@ static void quick_activate(int tile)
 #if CONFIG_DMR
 	case QT_TIMESLOT: {
 		uint8_t ts = view->dmr.ts ? view->dmr.ts : view->ch.timeslot;
+#if CONFIG_SFR
+		if (sfrRoleIsUser(view->dmr.sfr_role)) {
+			ui_toast(TR(QUICK_WHY_TIMESLOT_SFR, "The SFR role sets the timeslot"));
+			break;
+		}
+#endif
 		if (ui_svc_dmr_timeslot(ts == 2 ? 1 : 2))
 			ui_toast(view->vfo ? (ts == 2 ? TR(QUICK_TOAST_TIMESLOT_1, "Timeslot 1") :
 				TR(QUICK_TOAST_TIMESLOT_2, "Timeslot 2")) :
@@ -2884,6 +2896,25 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 			ui_st.gps = gps;
 			dirty = true;
 		}
+	}
+#endif
+#if CONFIG_BT01
+	// a speaker microphone's screen follows the call; its backlight setting is the radio's brightness
+	uint8_t mic_bright = bt_mic_view(v, ui_st.brightness);
+	if (mic_bright != 0u && mic_bright != ui_st.brightness && ui_svc_setting_set(UI_SET_BRIGHTNESS, mic_bright))
+		ui_apply_setting(UI_SET_BRIGHTNESS, mic_bright);
+#endif
+#if CONFIG_BT
+	static uint32_t bt_checked;
+	if (now - bt_checked >= 1000u) {
+		bt_checked = now;	// bt_tick runs on the housekeeping task (core/app)
+#if UI_BT
+		if (ui_bt_tick())
+			wake_req = true;	// a device that linked unasked: the question
+		uint8_t scr = ui_frame()->scr;
+		if (scr >= SCR_BT && scr <= SCR_BT_ASK)
+			dirty = true;	// the module's state, a search's devices and the links come in on their own
+#endif
 	}
 #endif
 	bool scanning = v->scan != 0 && v->scan != 3;	// 3: dual watch, which Home shows on its own (ui_dual.c)

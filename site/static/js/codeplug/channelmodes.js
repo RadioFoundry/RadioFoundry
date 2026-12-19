@@ -124,6 +124,8 @@ export function decodeModes(m, b) {
 			fallback: null, fbChan: h.fbChan, fbCheck: h.fbCheck,
 			fields: mod ? mod.decode(h.block) : null, entries: [], trafficKeys: [],
 			secret: sec ? (mod?.secret?.decode(sec) ?? { raw: sec }) : null, raw,
+			// the records of the type's own family, as stored: written at the system's number, wherever it goes
+			owned: (mod?.ownedKeys(n) ?? []).map((k) => getValue(entries, k)),
 		});
 	}
 	const fam = entries.filter((e) => inFamily(e.key, MODE_KEY.entry, MODE_LIMITS.entries)).sort((a, b) => a.key - b.key);
@@ -213,7 +215,7 @@ export function setKind(m, c, kind, mode = "dmr") {
 
 export function newSystem(m, type, name) {
 	const mod = typeRow(type).module;
-	return { number: null, type, name, sharing: SHARE.identity, ownId: 0, tx: mod.defaultTx, needsKey: false, flagsRaw: 0, fallback: null, fields: mod.newFields(), entries: [], trafficKeys: [], secret: null, raw: null };
+	return { number: null, type, name, sharing: SHARE.identity, ownId: 0, tx: mod.defaultTx, needsKey: false, flagsRaw: 0, fallback: null, fields: mod.newFields(), entries: [], trafficKeys: [], secret: null, raw: null, owned: [] };
 }
 
 // A system of the type's recommended ham setup (the module's ham: docs/spec/ham-trunking.md), with what the user gave:
@@ -321,6 +323,9 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 		if (s.secret == null) del(skey);
 		else if (s.secret.raw) set(skey, s.secret.raw);
 		else if (!(sp && sameValue(sec.decode(sp), s.secret))) set(skey, sec.encode(s.secret, sp));
+		// the type's own records go with the system, as its secret does: the firmware reads them at its number. A
+		// model from before they were kept has none on its systems and leaves those stored as they are
+		if (s.owned) (typeRow(s.type)?.module.ownedKeys(n) ?? []).forEach((k, i) => (s.owned[i] ? set(k, s.owned[i]) : del(k)));
 	}
 
 	// Keep opaque traffic records and preserve the slots of keys the editor can read.

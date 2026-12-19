@@ -697,6 +697,66 @@ test("swapping an AES and an NXDN system's numbers moves each one's traffic keys
 	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic + 1)), "0001020000" + "6400");
 });
 
+import { importQdmr, exportQdmr } from "../static/js/codeplug/qdmr.js";
+import { parse, stringify } from "../static/js/codeplug/yaml.js";
+
+// A Tier III system's own records: the short data poll setting (0x0800 + n) and the supplementary data (0x0900 + n),
+// which the firmware reads at the system's number (dmr-trunking-codeplug.md 5)
+const T3_POLL = 0x0800, T3_SUPL = 0x0900;
+function withT3Records(names) {
+	const m = empty();
+	for (const [type, name] of names) m.systems.push(newSystem(m, type, name));
+	numberAll(m);
+	const img = encode(m);
+	let e = area(img);
+	m.systems.forEach((s, i) => {
+		if (s.type !== 1) return;
+		e = setValue(e, T3_POLL + s.number - 1, Uint8Array.of(0xA0 + i, 1));
+		e = setValue(e, T3_SUPL + s.number - 1, Uint8Array.of(0xB0 + i));
+	});
+	putArea(img.bytes, e);
+	return img;
+}
+const t3Records = (img, number) => [T3_POLL, T3_SUPL].map((k) => getValue(area(img), k + number - 1)).map((v) => (v ? hexOf(v) : null));
+
+test("renumbering a Tier III system keeps its poll setting and supplementary data, at its new number", () => {
+	const d = decode(withT3Records([[5, "Spare"], [1, "Trunk"]]));
+	assert.deepEqual(t3Records(d.base, 2), ["A101", "B1"]);
+	remove(d, "systems", [d.systems[0]]);
+	[...d.systems].sort((a, b) => a.number - b.number).forEach((s, i) => (s.number = i + 1));
+	const img = encode(d);
+	assert.deepEqual(t3Records(img, 1), ["A101", "B1"]);
+	assert.deepEqual(t3Records(img, 2), [null, null]);
+	// written again unchanged: the same bytes
+	assert.deepEqual(encode(decode(img)).bytes, img.bytes);
+});
+
+test("swapping two Tier III systems' numbers swaps their own records with them", () => {
+	const d = decode(withT3Records([[1, "North"], [1, "South"]]));
+	[d.systems[0].number, d.systems[1].number] = [2, 1];
+	const img = encode(d);
+	assert.deepEqual(t3Records(img, 1), ["A101", "B1"]);
+	assert.deepEqual(t3Records(img, 2), ["A001", "B0"]);
+});
+
+test("a new Tier III system at a removed one's number has none of its records", () => {
+	const d = decode(withT3Records([[1, "Old"]]));
+	remove(d, "systems", [d.systems[0]]);
+	d.systems.push(newSystem(d, 1, "New"));
+	numberAll(d);
+	assert.equal(d.systems[0].number, 1);
+	assert.deepEqual(t3Records(encode(d), 1), [null, null]);
+});
+
+test("a qdmr file that drops a system ahead of a Tier III one keeps the Tier III system's own records", () => {
+	const d = decode(withT3Records([[5, "Spare"], [1, "Trunk"]]));
+	const doc = parse(exportQdmr(d).text);
+	doc.radioFoundry.systems = doc.radioFoundry.systems.filter((x) => String(x.name) !== "Spare");
+	assert.deepEqual(importQdmr(d, stringify(doc)).notes, []);
+	assert.deepEqual(d.systems.map((s) => [s.number, s.name]), [[1, "Trunk"]]);
+	assert.deepEqual(t3Records(encode(d), 1), ["A101", "B1"]);
+});
+
 // --- Encrypted TX on amateur frequencies (docs/user/04-programming.md) ---
 
 test("NXDN: AES and scrambler keys with the same ID select distinct ciphers and round-trip", () => {

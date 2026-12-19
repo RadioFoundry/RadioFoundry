@@ -218,7 +218,7 @@ On a DMR channel, **\*** opens these tiles:
 | Key | Tile | What it does |
 |---|---|---|
 | **1** | Power | Steps through the radio's lowest level, its default and its highest ([power levels](16-battery-and-power.md#transmit-power)) |
-| **2** | Slot | Switches between timeslot 1 and 2, for now |
+| **2** | Slot | Switches between timeslot 1 and 2, for now. On a channel with an SFR user role, the role's inbound slot is the timeslot, so the slot stays as set |
 | **3** | Color | Opens the color code editor |
 | **4** | Mode | Shows DMR. Press it to listen and talk in FM on the same frequencies, for now |
 | **5** | DMon | Digital monitor on or off |
@@ -237,16 +237,27 @@ color code takes effect when the editor closes.
 Timeslot and color code are temporary. They can't be changed while transmitting. Hold **OK**
 to save them to the channel. In the VFO they are the VFO's own settings and are kept ([the VFO](07-channels-zones-vfo.md#dmr-in-the-vfo)).
 
+On a direct channel set to polite to own color code, **PTT** waits or is refused while the radio hears data with
+the channel's color code, even if no one is talking.
+
 ## Waking a repeater
 
 A repeater that is idle may need a wake-up before it carries your call. On a repeater channel (TX and RX frequencies
-differ) the radio sends the wake-up when you press **PTT** and then waits for the repeater to answer. A short press is
-enough: let go of **PTT** and the radio keeps trying, up to the usual number of attempts.
+differ) the radio sends the wake-up when you press **PTT** and then waits up to 360 ms for an answer on each attempt.
+A short press is enough: let go of **PTT** and the radio keeps trying, up to the usual number of attempts.
+If the repeater's signal drops during the talk permit tone, the radio uses any remaining wake-up attempts.
 
 | What you hear | Meaning |
 |---|---|
 | The talk permit tone (if it is on) | The repeater answered. If you were still holding **PTT**, the call starts. If not, nothing more is sent, and you can press **PTT** again |
-| The low error tone | No repeater answered. Check the color code and your range |
+| The low error tone | The repeater did not answer or its signal dropped before the call could start. Check the color code and your range |
+
+On a radio that can hear the repeater between its own transmissions, losing the repeater during a call ends the
+transmission and tries to wake it again. If it is lost again while you still hold **PTT**, the radio stops transmitting
+and plays the error tone. Release **PTT** before trying again.
+
+On a repeater channel set to **Polite to own color code**, a data transfer on your color code and timeslot can
+hold off **PTT** even when you hear no audio. Once the slot is quiet, it becomes available again.
 
 ## The talk permit tone
 
@@ -284,6 +295,9 @@ Digital monitor stays on until you turn it off, change the channel or the mode, 
 is on, the reply window lets you answer any call you heard with **PTT**. **PTT** always sends on the channel's
 timeslot and color code, so a call heard on another one doesn't hear the reply. While digital monitor plays a call on
 the other timeslot, the channel counts as busy.
+
+A repeater heard on another color code does not count as the channel's repeater. The radio still wakes the channel's
+repeater for voice or data if it has not heard it.
 
 On a [Tier III trunked channel](#setting-one-up) digital monitor follows calls on every talkgroup of the system, not
 only the channel's RX group list. It still plays only the system's calls, on their own timeslot. While it plays one,

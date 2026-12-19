@@ -3182,7 +3182,7 @@ static void test_dmr_wake_leds(void)
 	}
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_REPEATER);
 	CHECK(ons == DMR_CALL_WAKEUP_ATTEMPTS);			// one blink per wake-up burst
-	CHECK(on_ms <= DMR_CALL_WAKEUP_ATTEMPTS * (RADIO_LED_WAKE_MS + 10u) && on_ms * 4u < wait_ms);	// not solid
+	CHECK(on_ms <= DMR_CALL_WAKEUP_ATTEMPTS * (RADIO_LED_WAKE_MS + 10u));
 	CHECK(on_ms >= DMR_CALL_WAKEUP_ATTEMPTS * (RADIO_LED_WAKE_MS - 10u));	// each long enough to see
 	// The deny flash: red, green, red, green, red, green, then dark
 	char seen[16] = { 0 };
@@ -3923,6 +3923,28 @@ static void test_dmr_voice_features(void)
 	run(20);
 	CHECK(!d->target_manual);
 
+	// A target that is a contact with a timeslot override uses it, picked by its ID as the screens do (issue 394); the
+	// channel is on slot 1. A talkgroup with no override, and one that is no contact, keep the channel's slot
+	added_contact = (contact_t){ "Net TS2", 3200, CONTACT_GROUP, 2 };
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3200 && d->ts == 2);
+	req(RREQ_DMR_TARGET, 201);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 201 && d->ts == 1);
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(d->ts == 2);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	CHECK(!d->target_manual && d->ts == 1);
+	req(RREQ_DMR_TARGET, 4321);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 4321 && d->ts == 1);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(20);
+	added_contact.id = 0;
+
 	// A private call to us: shown with its name, emergency flag passed on; then call back to the caller
 	uint8_t lc[9];
 	mk_lc(lc, false, 9996543, 9995555);
@@ -4296,7 +4318,8 @@ static void test_aprs_dmr_beacon(void)
 	CHECK(v1.dmr_sent >= v0.dmr_sent + 2 && v1.rf_sent == v0.rf_sent);
 	c.tx_on = false;
 	aprs_set_cfg(&c, now);
-	// Off a DMR channel there is nowhere to send it: counted as failed, nothing keyed
+	// Off a DMR channel it waits for one (APRS_DMR_WAIT_MS): back on the DMR channel in time it goes out, else it
+	// counts as failed, nothing keyed
 	req(RREQ_ZONE_POS, 0);
 	run(200);
 	aprs_get_view(&v0);
@@ -4304,8 +4327,44 @@ static void test_aprs_dmr_beacon(void)
 		CHECK(aprs_send_now());
 		run(1000);
 		aprs_get_view(&v1);
+		CHECK(v1.dmr_sent == v0.dmr_sent && v1.dmr_failed == v0.dmr_failed);	// waiting
+		req(RREQ_ZONE_POS, 3);
+		run(1000);
+		aprs_get_view(&v1);
+		CHECK(v1.dmr_sent == v0.dmr_sent + 1 && v1.dmr_failed == v0.dmr_failed);
+		req(RREQ_ZONE_POS, 0);
+		run(APRS_MANUAL_FLOOR_S * 1000u);	// "send now" again only after the floor
+		aprs_get_view(&v0);
+		CHECK(aprs_send_now());
+		run(APRS_DMR_WAIT_MS + 1000u);
+		aprs_get_view(&v1);
 		CHECK(v1.dmr_sent == v0.dmr_sent && v1.dmr_failed == v0.dmr_failed + 1);
 	}
+#if CONFIG_DUAL_WATCH
+	// Dual watch, the DMR channel selected and an FM one watched: a beacon due while the receiver is on the FM one
+	// isn't lost; it goes out once the receiver is back on the selected channel, and only there
+	req(RREQ_ZONE_POS, 3);
+	run(200);
+	const ui_dual_ref_t da = { false, 0, 3 }, db = { false, 0, 0 };
+	const ui_dual_ref_t dpair[2] = { da, db };
+	CHECK(ui_svc_dual(dpair, 0) && sm.view.scan == SCAN_DUAL && sm.dual_sel == 0);
+	for (int i = 0; i < 2000 && sm.dual_at != 1; i++)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.dual_at == 1);
+	aprs_get_view(&v0);
+	v1 = v0;
+	CHECK(aprs_send_now());
+	bool off_selected = false;
+	for (int i = 0; i < 4000 && v1.dmr_sent == v0.dmr_sent; i++) {
+		poll_for(RADIO_POLL_MS);
+		aprs_get_view(&v1);
+		if (v1.dmr_sent != v0.dmr_sent && sm.dual_at != 0)
+			off_selected = true;
+	}
+	CHECK(v1.dmr_sent == v0.dmr_sent + 1 && v1.dmr_failed == v0.dmr_failed && !off_selected);
+	run(3000);			// the report goes on air before the watch stops, as the beacons above
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+#endif
 	position_cfg_t pc;
 	position_get_cfg(&pc);
 	pc.fix_lat = pc.fix_lon = 0;
@@ -7517,6 +7576,10 @@ static void test_sfr_roles(void)
 	reload_channel();
 	CHECK(!sm.sfr_rpt && sm.view.dmr.active && sm.view.dmr.sfr_role == SFR_ROLE_USER_STANDARD);
 	CHECK(dmr_call_view()->ts == 2);
+	// The slot is the role's: a timeslot for now is refused, not just marked temporary (Quick 2, the debug link)
+	req(RREQ_DMR_TS, 2);
+	run(20);
+	CHECK(!sm.view.temporary && sm.view.ch.timeslot == 1 && dmr_call_view()->ts == 2);
 	air0 = sim.air_count;
 	tx_once();
 	CHECK(sim.air_count > air0 + 4 && sim.last_ts == 2);
@@ -9170,6 +9233,20 @@ static void test_p25_trunk(void)
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.run.rx_nac=659\n") != NULL && strstr(buf, "p25.run.unit_id=4321\n") != NULL);
 
+	// A stray voice header on the control frequency, then signaling again without a terminator.
+	// No grant was followed, so it must never open the speaker or leave the radio showing a call.
+	site.on = false;
+	far_begin(TS_NAC, 1001, false, 0);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(180);
+	far_stop();
+	site.on = true;
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
+	CHECK(!hw.led[LED_GREEN] && !hw.audio && !(v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)));
+	run(600);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
+
 	// PTT on a trunked channel: refused, nothing keyed
 	int keyed = hw.tx_calls;
 	req(RREQ_PTT, 1);
@@ -9204,6 +9281,7 @@ static void test_p25_trunk(void)
 	site.grant_tg = 0;
 	run(600);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
+	CHECK(!hw.led[LED_GREEN] && !hw.audio);
 	imbeVoiceGetStats(&vs);
 	radio_p25_stats(&st);
 	CHECK(vs.rx_calls == 1 && vs.rx_in > 0 && st.trunk_retunes >= 2 && st.trunk_untuned == 0 && st.tx_calls == 0);

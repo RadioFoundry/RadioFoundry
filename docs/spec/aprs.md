@@ -335,7 +335,10 @@ Without a known speed SmartBeaconing falls back to the interval. The defaults ar
 
 Built with `CONFIG_APRS` and `CONFIG_DMR`. Send via (AFSK / DMR / Both; DMR always in a build without the AX.25 half): DMR
 positions go out when the radio is on a DMR channel with the call stack running,
-as a private data call to the destination ID (default 310999). BrandMeister's APRS gateway is a private ID
+as a private data call to the destination ID (default 310999). With dual watch only while the receiver is on the
+selected channel (or a second receiver holds the other one). A beacon due elsewhere (dual watch looking at the other
+channel, a scan hop, an FM channel) waits for that up to `APRS_DMR_WAIT_MS` (30 s) and goes out as soon as the
+receiver is back; only then does it count as failed. BrandMeister's APRS gateway is a private ID
 "MCC999", with MCC replaced by the master's MCC (310999 for US masters, 204999 for a Dutch one). 310999 works from any master; your own master's prefix
 (`<MCC>999`) is recommended. The old 5057 was
 retired on 2019-03-01 (<https://news.brandmeister.network/gps-5057-destination/>,
