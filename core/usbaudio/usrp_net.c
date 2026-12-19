@@ -259,6 +259,8 @@ void usrp_net_view(dl_text_t *t)
 		(unsigned)m.starts, (unsigned)m.start_fails, (unsigned)audio_mux_host_tx_fill());
 	dl_text(t, "slip.pushed=%u\nslip.underruns=%u\nslip.drops=%u\nslip.repeats=%u\nslip.primes=%u\n",
 		(unsigned)s.pushed, (unsigned)s.underruns, (unsigned)s.drops, (unsigned)s.repeats, (unsigned)s.primes);
+	dl_text(t, "slip.overflow=%u\nmux.fm_in=%u\nmux.fm_in_fails=%u\n", (unsigned)s.overflow, (unsigned)m.fm_in,
+		(unsigned)m.fm_in_fails);
 }
 
 #endif	// CONFIG_NET_USRP

@@ -7,7 +7,8 @@
  * either side wants it and calls their callback from its own. The host side gets:
  *
  *   - receive audio: in FM the stream's input on boards with AUDIO_TAP_FM_RX (silence on the others: their stream's
- *     input is the microphone), in DMR its output (the decoded voice), in a ring the host task reads;
+ *     input is the microphone; where the board needs it, its fm_rx_input on meanwhile, audio_mux_fm_rx), in DMR its
+ *     output (the decoded voice), in a ring the host task reads;
  *   - transmit audio: a jitter buffer (pcm_slip) the host task fills (audio_mux_host_push). In DMR, while the host
  *     transmits, its samples replace the microphone's on the way to the encoder; in FM the board pulls them through
  *     hal_audio_tap_t.fm_tx_inject (audio_mux_fm_pull).
@@ -39,6 +40,8 @@ typedef struct {
 	uint32_t fm_pulls;	// samples handed to the FM transmit path
 	uint32_t starts;	// times the mux started the board's stream for the host
 	uint32_t start_fails;	// ... and it didn't start
+	uint32_t fm_in_fails;	// the board's FM receive input (hal_audio_tap_t.fm_rx_input) refused to start
+	bool fm_in;		// ... and is on now
 } audio_mux_stats_t;
 
 // The board's stream (NULL: no PCM audio; the mux then does nothing). Returns the stream the radio's users take
@@ -82,6 +85,9 @@ void audio_mux_aprs_consume(uint32_t n);
 
 // Radio task: start or stop the board's stream as the host side needs (every poll)
 void audio_mux_service(uint32_t now_ms);
+// Radio task: whether the radio receives FM, every poll after audio_mux_service, and false before it tunes out of FM.
+// On a board with hal_audio_tap_t.fm_rx_input, the input is on while a host session takes FM receive audio
+void audio_mux_fm_rx(bool fm_rx, uint32_t now_ms);
 
 // FM transmit audio for hal_audio_tap_t.fm_tx_inject (the board's interrupt)
 void audio_mux_fm_pull(int16_t *pcm, uint16_t n);

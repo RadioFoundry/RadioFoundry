@@ -1092,6 +1092,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		aprs_rx_release();
 	}
 #endif
+#if AUDIO_MUX_BUILT
+	if (sm->view.ch.mode != RADIO_MODE_FM) {
+		audio_mux_fm_rx(false, now_ms);	// a host session's FM receive audio holds the same, as APRS's above
+	}
+#endif
 	if (radio_listen_band(sm->view.ch.rx_hz)) {
 		// AM or broadcast there, whatever the channel says; the VFO stays FM when it leaves the band. The channel's
 		// own mode follows, so FM there is not a temporary change (dual watch brings a pane back already FM)
@@ -10777,6 +10782,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if AUDIO_MUX_BUILT
 	audio_mux_service(now_ms);	// the stream for a host audio session or APRS (after the beep: it may have stopped it)
+	audio_mux_fm_rx(sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && sm->view.state != RS_TX, now_ms);
 #endif
 #if CONFIG_NET_USRP
 	host_audio_watch(sm, now_ms);

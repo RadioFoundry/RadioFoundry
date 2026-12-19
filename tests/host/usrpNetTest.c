@@ -604,9 +604,63 @@ static void test_mux_aprs(void)
 }
 #endif
 
+// A board whose FM receive input holds a resource (hal_audio_tap_t.fm_rx_input): on only while the radio receives FM
+// and a session takes the input, off when either ends; a refusal is retried after AUDIO_MUX_RETRY_MS, not every poll
+static int fm_in_ons, fm_in_offs;
+static bool fm_in_refuse;
+static bool fm_in(bool on)
+{
+	if (!on) {
+		fm_in_offs++;
+		return true;
+	}
+	fm_in_ons++;
+	return !fm_in_refuse;
+}
+
+static void test_mux_fm_rx_input(void)
+{
+	reset();
+	tap.fm_rx_input = fm_in;
+	fm_in_ons = fm_in_offs = 0;
+	audio_mux_stats_t st;
+	audio_mux_fm_rx(true, now);
+	CHECK(fm_in_ons == 0);			// no session: nothing to feed
+	audio_mux_host_rx(AUDIO_MUX_RX_INPUT);
+	audio_mux_service(now);
+	audio_mux_fm_rx(true, now);
+	audio_mux_stats(&st);
+	CHECK(fm_in_ons == 1 && st.fm_in);
+	audio_mux_fm_rx(true, now + 20);
+	CHECK(fm_in_ons == 1);			// once, not every poll
+	audio_mux_fm_rx(false, now + 40);	// the radio left FM receive (transmits, tuned to DMR)
+	audio_mux_stats(&st);
+	CHECK(fm_in_offs == 1 && !st.fm_in);
+
+	fm_in_refuse = true;
+	audio_mux_fm_rx(true, now + 60);
+	audio_mux_fm_rx(true, now + 70);
+	audio_mux_stats(&st);
+	CHECK(fm_in_ons == 2 && !st.fm_in && st.fm_in_fails == 1);
+	fm_in_refuse = false;
+	audio_mux_fm_rx(true, now + 60 + AUDIO_MUX_RETRY_MS);
+	audio_mux_stats(&st);
+	CHECK(fm_in_ons == 3 && st.fm_in);
+
+	// The session takes the output now (DMR): the input goes off though the radio still receives FM
+	audio_mux_host_rx(AUDIO_MUX_RX_OUTPUT);
+	audio_mux_fm_rx(true, now + 2000);
+	audio_mux_stats(&st);
+	CHECK(fm_in_offs == 2 && !st.fm_in);
+	audio_mux_host_rx(AUDIO_MUX_RX_OFF);
+	audio_mux_service(now + 2000);
+	tap.fm_rx_input = NULL;
+}
+
 int main(void)
 {
 	test_mux_passthrough();
+	test_mux_fm_rx_input();
 	test_mux_dmr_tx();
 	test_usrp_rx();
 	test_usrp_rx_slow_link();
