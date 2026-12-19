@@ -381,6 +381,21 @@ static bool cdc_rx_waiting(void)
 	return any;
 }
 
+// The host raised DTR (it opened the port). A platform whose IN endpoint toggle can fall out of step with the host's
+// across opens brings it back in step here (usb_port.h); the default does nothing
+__attribute__((weak)) void usb_port_dtr_rise(uint8_t ep)
+{
+	(void)ep;
+}
+
+void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
+{
+	(void)rts;
+	if (itf == 0 && dtr) {
+		usb_port_dtr_rise(EP_CDC_IN);
+	}
+}
+
 static size_t cdc_read(uint8_t *buf, size_t max)
 {
 	if (!stack_enter()) {
