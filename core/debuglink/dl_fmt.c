@@ -208,6 +208,48 @@ void dl_json_str(dl_text_t *t, const char *s)
 	dl_text(t, "\"");
 }
 
+
+// Web status names may contain UTF-8 from the native codeplug. Keep the JSON
+// ASCII-only; malformed UTF-8 bytes retain the legacy Latin-1 interpretation.
+void dl_json_name(dl_text_t *t, const char *s)
+{
+	dl_text(t, "\"");
+	while (*s != '\0') {
+		const unsigned char *p = (const unsigned char *)s;
+		uint32_t cp = p[0];
+		unsigned n = 1;
+		unsigned need = cp >= 0xC2 && cp <= 0xDF ? 2 :
+			cp >= 0xE0 && cp <= 0xEF ? 3 :
+			cp >= 0xF0 && cp <= 0xF4 ? 4 : 0;
+		if (need != 0) {
+			uint32_t u = cp & (0x7Fu >> need);
+			unsigned i;
+			for (i = 1; i < need; i++) {
+				if ((p[i] & 0xC0u) != 0x80u) break;
+				u = (u << 6) | (p[i] & 0x3Fu);
+			}
+			if (i == need && u >= (need == 2 ? 0x80u : need == 3 ? 0x800u : 0x10000u) &&
+				u <= 0x10FFFFu && !(u >= 0xD800u && u <= 0xDFFFu)) {
+				cp = u;
+				n = need;
+			}
+		}
+		if (cp == '"' || cp == '\\') {
+			dl_text(t, "\\%c", (int)cp);
+		} else if (cp > 0xFFFFu) {
+			cp -= 0x10000u;
+			dl_text(t, "\\u%04x\\u%04x", (unsigned)(0xD800u + (cp >> 10)),
+				(unsigned)(0xDC00u + (cp & 0x3FFu)));
+		} else if (cp < 0x20u || cp >= 0x7Fu) {
+			dl_text(t, "\\u%04x", (unsigned)cp);
+		} else {
+			dl_text(t, "%c", (int)cp);
+		}
+		s += n;
+	}
+	dl_text(t, "\"");
+}
+
 size_t dl_view_page(char *text, size_t len, const char *prefix, size_t plen, uint16_t offset, uint16_t limit)
 {
 	size_t out = 0, pos = 0, at = 0;

@@ -43,6 +43,8 @@ void dl_text_deg(dl_text_t *t, const char *key, int32_t e7);
 // s as a JSON string. Codeplug names are Latin-1 (U+0000-U+00FF): a byte from 0x7F up is written as \u00XX, so the
 // text stays ASCII and valid JSON (RFC 8259 8.1)
 void dl_json_str(dl_text_t *t, const char *s);
+// Native web status names: UTF-8 where valid, otherwise legacy Latin-1 bytes.
+void dl_json_name(dl_text_t *t, const char *s);
 
 // GET_VIEW's filter and page (docs/spec/debuglink.md 3.7), in place on text of whole lines: the section= line (and a
 // truncated= line), then the lines that start with prefix (plen 0: every line), less the first offset bytes of those
