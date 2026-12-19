@@ -75,8 +75,11 @@ static const uint8_t mic_gain[2] = { 0x0B, 0xB8 };
 static const uint8_t voc_analog = 0x10, voc_dmr = 0x0C;
 // The internal codec's registers (reg, value): its input path before the vocoder starts, its levels after the gains
 static const uint8_t codec_before[][2] = { { 0x0B, 0x02 }, { 0x0B, 0x82 }, { 0x11, 0x00 } };
+#define CODEC_MIC_GAIN	0x10u	// the microphone's gain register: the digital modes' level and FM's (d890uv_modem_fm_tx)
+#define MIC_GAIN_DMR	0x14u
+#define MIC_GAIN_FM	0x1Eu	// 1.8 kHz peaks (99.5 %) on a 12.5 kHz channel for speech at the microphone
 static const uint8_t codec_after[][2] = { { 0x08, 0x00 }, { 0x09, 0x00 }, { 0x11, 0x00 }, { 0x08, 0x00 }, { 0x0F, 0x90 },
-					   { 0x10, 0x14 } };
+					   { CODEC_MIC_GAIN, MIC_GAIN_DMR } };
 static const sct_field_t setup_fields[] = {
 	{ SCT_F_VOCODER_SEL, 1, &voc_analog },
 	{ SCT_F_VOCODER_SEL, 1, &voc_dmr },
@@ -108,6 +111,48 @@ static sct_host_t host = {	// not const: boot_image switches app_addr
 	.app_kick = sct_spi_board_kick,
 	.app_started = sct_spi_board_started,
 };
+
+// ---- FM voice transmit ----
+
+// The microphone reaches chip 0's modulator only through the chip: its codec's microphone input to its line output,
+// in the analog vocoder's transmit work mode (switch state 6). Carrier and work mode idle, the analog vocoder and
+// process mode, no subaudio (chip 0 makes the tone), the transmit work mode, the microphone's codec gain, then
+// CALL_START. Without the analog vocoder the chip refuses the subaudio field and nothing reaches the modulator
+static const uint8_t fm_pmode = 0x80;
+static const uint8_t fm_zero[3] = { 0, 0, 0 }, fm_work_tx[3] = { 0x02, 0x00, 0x00 };
+
+// Call from a task (the fields wait for the chip's answers)
+bool d890uv_modem_fm_tx(bool on)
+{
+	if (!sct_board_booted())
+		return false;
+	if (!on) {
+		const uint8_t g = MIC_GAIN_DMR;
+		bool ok = sct_board_field_io(SCT_TYPE_DMR, SCT_F_CALL_STOP, NULL, 0, false, NULL, 0) == 0;
+		ok = sct_board_field_io(SCT_TYPE_DMR, SCT_F_WORK_MODE, fm_zero, 3, false, NULL, 0) == 0 && ok;
+		ok = sct_board_field_io(SCT_TYPE_CONTROL, SCT_F_VOCODER_SEL, &voc_dmr, 1, false, NULL, 0) == 0 && ok;
+		return sct_board_field_io(SCT_TYPE_CODEC, CODEC_MIC_GAIN, &g, 1, false, NULL, 0) == 0 && ok;
+	}
+	const uint8_t g = MIC_GAIN_FM;
+	const struct {
+		uint8_t type, id, n;
+		const uint8_t *d;
+	} f[] = {
+		{ SCT_TYPE_CONTROL, SCT_F_CARRIER_READY, 1, fm_zero },
+		{ SCT_TYPE_DMR, SCT_F_WORK_MODE, 3, fm_zero },
+		{ SCT_TYPE_CONTROL, SCT_F_VOCODER_SEL, 1, &voc_analog },
+		{ SCT_TYPE_CONTROL, SCT_F_PROCESS_MODE, 1, &fm_pmode },
+		{ SCT_TYPE_CONTROL, SCT_F_SUBAUDIO, 2, fm_zero },
+		{ SCT_TYPE_DMR, SCT_F_WORK_MODE, 3, fm_work_tx },
+		{ SCT_TYPE_CODEC, CODEC_MIC_GAIN, 1, &g },
+		{ SCT_TYPE_DMR, SCT_F_DMR_CALL_START, 0, NULL },
+	};
+	for (size_t i = 0; i < sizeof(f) / sizeof(f[0]); i++) {
+		if (sct_board_field_io(f[i].type, f[i].id, f[i].d, f[i].n, false, NULL, 0) != 0)
+			return false;
+	}
+	return true;
+}
 
 // ---- The DMR engine's port ----
 

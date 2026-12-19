@@ -157,6 +157,8 @@ void d890uv_modem_init(void);
 bool d890uv_modem_booting(void);		// board_t.boot_busy
 // The receiver's carrier, for the chip's CARRIER_READY (sct_dmr_carrier)
 void d890uv_modem_carrier(bool carrier);
+// FM voice transmit: the microphone through the baseband's codec into chip 0's modulator (on), or back to DMR
+bool d890uv_modem_fm_tx(bool on);
 // The baseband has DMR sync (sct_dmr_synced): a DMR signal is heard
 bool d890uv_modem_synced(void);
 // board.chip_reg's baseband: the shared chips (sct_board_chip_reg, SCT_BOARD_CHIP and SCT_BOARD_CHIP_OPTION)

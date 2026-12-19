@@ -74,9 +74,9 @@
 // PE0 low connects the microphone to the baseband's microphone input (PD0 low; state 6, and lines 0x00, 0x04, 0x10,
 // 0x14): voice there reads 20-390 rms of 32768 in its 8 kHz samples, at idle and in a DMR call alike. PE0 high leaves
 // the input quiet (rms 2-6, states 0, 1, 2, 5 and 7); PE0 low with PD0 high gives full-scale white noise (states 3 and 4). A plug in the accessory
-// jack (the USB cable too) cuts the microphone off in every state. State 8 (PE0 alone) is FM voice transmit: the
-// microphone into chip 0's modulator; state 2 (PE0 with PD1) carries only PB9, the microphone not connected
-static const uint8_t mux_states[9] = { 0x0C, 0x1C, 0x0A, 0x03, 0x01, 0x0C, 0x02, 0x0B, 0x08 };
+// jack cuts the microphone off in every state. FM voice goes the DMR way too: the microphone into the baseband, its
+// codec's line output into the modulator (state 6, d890uv_modem_fm_tx); no state connects the microphone directly
+static const uint8_t mux_states[8] = { 0x0C, 0x1C, 0x0A, 0x03, 0x01, 0x0C, 0x02, 0x0B };
 #define MUX_DEFAULT	5u
 #define MUX_DMR_RX	5u	// DMR receive: the default, the baseband's microphone input connected
 #define MUX_DMR_TX	6u	// DMR transmit: the baseband's modulation in and the microphone connected (PE0 low, PD1)
@@ -860,7 +860,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 static void beep_tone(uint16_t hz, uint8_t level);
 static void audio(bool on);
 
-#define MUX_TX_MIC	8u	// FM voice: the microphone into the modulator (PE0 alone)
+#define MUX_TX_MIC	6u	// FM voice: the baseband's line output (the microphone through its codec) in
 // FM voice: the microphone's input words by bandwidth (0x10; 0x11 and 0x18 the same for both), the hardware's own.
 // A wide channel also opens the compander pair (0x1A/0x1B) and doubles the sub-audio level; the bandwidth word
 // (0x48) stays
@@ -1330,6 +1330,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		pa_ramp(dac, true);
 		fm_dac = dac;
 		fm_top = pa_dac(hz, PA_LEVELS - 1u);	// after the ramp: a PA drive sweep's first write isn't overwritten
+#if CONFIG_DMR	// the microphone reaches the modulator only through the baseband: without it FM sends no voice
+		(void)d890uv_modem_fm_tx(true);	// last as at every key-up: nothing on air before the PA
+#endif
 	}
 	keyed = true;
 	return true;
@@ -1350,6 +1353,9 @@ static void tx_off(void)
 #endif
 	fm_top = 0u;		// before the ramp: a PA drive sweep's write can't land behind it (pa_sweep_gate)
 	if (keyed && fm_dac != 0u) {
+#if CONFIG_DMR
+		(void)d890uv_modem_fm_tx(false);
+#endif
 		pa_ramp(fm_dac, false);	// the PA down before the switches: no hard cut on air
 	}
 	fm_dac = 0u;
