@@ -357,6 +357,9 @@ decoder after the voice LC header or late entry interrupt by writing 0x22 bit 5 
 terminator or loss of sync (bit 4, DecodeStop). Without DecodeStart the voice RAM never holds received voice (0 of 324
 frames checked at any bit offset); with it, the read at the tick after the call's slot holds that slot's burst.
 
+The slot engine keeps the decoder running when a voice terminator belongs to a different known timeslot than the
+tracked voice stream. A terminator on the tracked slot, or one received when either slot is unknown, stops the decoder.
+
 The slot engine does this for chips with `rx_voice_read` (`hrc_chip_t`): a header, late entry or information report
 starts the decoder (0x22 = 0x27, bits 2-0 keeping the 0x11 block's 0x07), the voice port is read at every tick, the
 first read whose frames check (two of three C0 words with at most one error) locks the slot, and that slot's reads go to
