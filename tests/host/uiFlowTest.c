@@ -120,18 +120,24 @@ static const flow_t flows[] = {
 	  "screen=satellite-tle-text hides=A_", 19, false },
 #endif
 	{ "menu entry keeps an available first row", "", "ok", "screen=hub focus=Contacts", 1, false },
+#if CONFIG_GPS
 	{ "menu disabled row still explains why", "ok 7 5", "up ok", "focus=Send_position toast=No_GPS_on_this_radio", 2, false },
+#else
+	{ "Location omits the receiver rows", "ok 7 5", "up", "focus=Send_in_DMR_calls", 1, false },
+#endif
 	{ "menu return preserves focus", "ok 7 down down ok", "back", "screen=settings focus=Talk_&_listen", 1, false },
 	{ "menu entry skips unavailable GPS", "", "ok 7 5", "screen=group focus=Answer_GPS_requests", 3, false },
 	// The status strip's GPS icon (ui.md 3), a dish: none without a GPS, hollow with the setting off, solid while
 	// searching, with waves on a fix; the setting off hollows it within a second. Without a GPS the setting reads
 	// Off, whatever is stored (#349)
 	{ "GPS icon: none without a GPS", "", "", "gps=0", 0, false },
+#if CONFIG_GPS
 	{ "GPS setting reads Off without a GPS", "gps:none", "ok 7 5", "screen=group hides=On", 3, false },
 	{ "GPS icon: off", "gps:off", "", "gps=1 screen=home", 0, false },
 	{ "GPS icon: searching", "gps:search", "", "gps=2 screen=home", 0, false },
 	{ "GPS icon: fix", "gps:fix", "", "gps=3 screen=home", 0, false },
 	{ "GPS icon: setting off hollows it", "gps:fix ok 7 5", "ok wait:1100", "gps=1 focus=GPS", 1, false },
+#endif
 	{ "1 next channel", "", "up", "pos=4", 1, false },
 	{ "1 channel 12 by number", "", "1 2 ok", "pos=12 screen=home", 3, false },
 	// A P25 channel (the debug link's mode): named P25 in the strip; FM's tiles say why they are off
@@ -872,7 +878,13 @@ static const flow_t flows[] = {
 	{ "12 446.000 in the VFO", "ok 4 up ok", "4 4 6 0 0 0 ok", "freq=446000000", 7, false },
 	{ "13 lock", "", "long:quick", "locked=1", 1, false },
 	{ "13 unlock", "long:quick", "long:quick", "locked=0", 1, false },
+#if CONFIG_GPS_SKY
 	{ "14 GPS details", "", "ok 6 2", "screen=gps", 3, false },
+#elif CONFIG_GPS
+	{ "14 GPS details without sky view", "", "ok 6 2", "screen=info", 3, false },
+#else
+	{ "14 absent GPS keeps its tool number free", "", "ok 6 2", "screen=tools toast=No_item_with_that_number", 3, false },
+#endif
 	{ "15 hotspot page", "", "ok 6 3", "screen=info", 4, false },
 #if CONFIG_SFR && CONFIG_VFO
 	// Tools > Single-freq repeater in the VFO sets its role (docs/spec/sfr.md 4): SELECT steps Role and Inbound slot
@@ -1247,10 +1259,16 @@ static const flow_t flows[] = {
 	{ "A send via DMR", "", "ok 6 8 8", "aprs_via=1", 4, false },
 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
 	// Answer GPS requests (no GPS here: the rows above are dimmed); the position rows follow it
+#if CONFIG_GPS
 	{ "L position source", "ok 7 5 down", "ok", "pos_source=1 shows=GPS", 1, false },
 	{ "L position source wraps to auto", "ok 7 5 down ok ok ok", "ok", "pos_source=0 shows=Auto", 1, false },
+#else
+	{ "L skip GPS for computer", "ok 7 5 down", "ok", "pos_source=2 shows=Computer", 1, false },
+	{ "L fixed keeps its stored number", "ok 7 5 down ok", "ok", "pos_source=3 shows=Fixed", 1, false },
+	{ "L wrap after fixed", "ok 7 5 down ok ok", "ok", "pos_source=0 shows=Auto", 1, false },
+#endif
 	{ "L position in DMR calls", "ok 7 5 down down down", "ok", "pos_dmrgps=1 focus=Send_in_DMR_calls", 1, false },
-#if CONFIG_SATELLITE_TLE
+#if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	{ "L save GPS without a fix", "ok 7 5 down down down down", "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
 #endif
 	{ "L fixed position page", "ok 7 5 down down", "ok", "screen=fixed-pos", 1, false },
@@ -1266,12 +1284,14 @@ static const flow_t flows[] = {
 	{ "L latitude after a refused digit", "ok 7 5 down down ok", "1 9 5 ok", "pos_lat=900000000", 4, false },
 	{ "L latitude BACK takes a digit back", "ok 7 5 down down ok", "1 3 9 back 3 ok", "pos_lat=330000000", 6, false },
 	{ "L latitude BACK leaves unchanged", "ok 7 5 down down ok", "1 1 back back", "pos_lat=0 screen=fixed-pos", 4, false },
+#if CONFIG_GPS_SKY
 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },
 	{ "G GPS signal page", "ok 6 2", "3", "shows=9_of_14_in_the_fix", 1, false },
 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
+#endif
 	{ "A KISS on USB", "ok 6 8", "up up up up ok", "aprs_kiss=1", 5, false },
 	// SSID: the last row (set once); OK steps up and wraps, a long OK steps back
 	{ "A SSID shows the default", "ok 6 8", "up", "focus=SSID shows=7 aprs_ssid=7", 1, false },
