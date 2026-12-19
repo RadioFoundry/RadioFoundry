@@ -163,6 +163,8 @@ static struct {
 	uint32_t cr_heard;	// the chip last reported a sync, a slot or a frame, or CARRIER_READY last said ready
 
 	uint8_t option[5];	// DMR_CALL_OPTION: the port's, unless a bench poke changed a byte
+	bool option_due;	// call_option_at_boot: the chip booted and hasn't had DMR_CALL_OPTION since
+	bool slot_due;		// a slot lock came while the start was out: sent at the start's answer
 
 	// The vocoder playing frames the MCU gives it (play_begin): a block of PLAY_FRAMES being filled. Or the encoder's
 	// frames for the MCU (rec_begin): a ring of REC_FRAMES, rec_n of them from rec_head. Never both, so one buffer
@@ -396,7 +398,7 @@ static void carrier_step(void)
 		if (carrier_restart())
 			s.cr_late = false;
 		return;
-	} else if (s.cfg.repeater && !s.cr_back_kicked && s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want &&
+	} else if (!s.port->cr_steady && s.cfg.repeater && !s.cr_back_kicked && s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want &&
 		   (int32_t)(s.cr_decoded - s.cr_back) < 0 && (int32_t)(s.now - s.cr_back) >= SCT_DMR_CR_DEAF_MS &&
 		   !s.rv[0].on && !s.rv[1].on) {
 		// The outbound back and the chip silent on it: deaf, as below, and a key-up now would wake an up repeater
@@ -405,15 +407,15 @@ static void carrier_step(void)
 			s.st.cr_deaf++;
 		}
 		return;
-	} else if (s.hunting && s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && !s.rv[0].on && !s.rv[1].on &&
+	} else if (!s.port->cr_steady && s.hunting && s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && !s.rv[0].on && !s.rv[1].on &&
 		   (int32_t)(s.now - s.hunt_ms) >= SCT_DMR_HUNT_STALL_MS) {
 		// The chip found the outbound and stopped reporting before verifying its slots (seen after a rekey): a key-up
 		// would wait for a verify that never comes
 		if (carrier_restart())
 			s.st.hunt_stalls++;
 		return;
-	} else if (s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && !s.rv[0].on && !s.rv[1].on &&
-		   (int32_t)(s.now - s.cr_heard) >= SCT_DMR_CR_REARM_MS) {
+	} else if (!s.port->cr_steady && s.cr_used && s.cr_want != 0 && s.cr_sent == s.cr_want && !s.rv[0].on &&
+		   !s.rv[1].on && (int32_t)(s.now - s.cr_heard) >= SCT_DMR_CR_REARM_MS) {
 		// Ready this long and the chip heard nothing: it may have set itself up on what it heard when ready went out
 		// (modem-sct.md 3) and miss a call that came later
 		carrier_restart();
@@ -464,7 +466,9 @@ static void send_config(sct_pkt_t *p, const dmr_config_t *cfg)
 	opt[0] = (uint8_t)((opt[0] & ~TRAFFIC_MASK) | TRAFFIC_DIRECT);
 	opt[3] |= OPT3_REPORT_BAD;
 
-	sct_pkt_add(p, SCT_F_DMR_CALL_OPTION, opt, 5);
+	if (!s.port->call_option_at_boot || s.option_due)
+		sct_pkt_add(p, SCT_F_DMR_CALL_OPTION, opt, 5);
+	s.option_due = false;
 	sct_pkt_add1(p, SCT_F_DMR_CC, (uint8_t)(cfg->cc >= 0 ? cfg->cc & 0x0F : (s.rx_cc & 0x0F)));
 	sct_id_bcd(cfg->own_id, bcd);
 	if (!s.port->no_own_id)
@@ -1187,6 +1191,8 @@ static void start_refused(void)
 	}
 }
 
+static void x_rx_lock_slot(int8_t ts);
+
 static void rx_ack(uint8_t id, uint8_t code)
 {
 	if (id == SCT_F_DATA_FRAME) {
@@ -1205,6 +1211,8 @@ static void rx_ack(uint8_t id, uint8_t code)
 		s.start_wait = false;
 		s.start_retried = false;
 		sct_health_answer(&s.health, true, s.now);
+		if (s.slot_due)
+			x_rx_lock_slot(s.rx_slot);
 	}
 	if (id == SCT_F_WORK_MODE && s.mode_wait) {
 		s.mode_wait = false;
@@ -2267,6 +2275,7 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	s.rehunted = false;
 	s.ts = 0;
 	s.rx_slot = 0;
+	s.slot_due = false;
 	rx_voice_clear();
 	s.cr_settling = false;
 	s.cr_blind = false;
@@ -2376,7 +2385,9 @@ static bool x_slot_verified(void)
 static void x_rx_lock_slot(int8_t ts)
 {
 	s.rx_slot = ts;
-	if (s.tx == TX_IDLE && s.running) {
+	// A second DMR_CALL_SLOT before the chip answered the start's is refused, and that refusal fails the start
+	s.slot_due = s.start_wait;
+	if (s.tx == TX_IDLE && s.running && !s.start_wait) {
 		sct_pkt_t p;
 
 		sct_pkt_begin(&p, SCT_TYPE_DMR);
@@ -2876,6 +2887,7 @@ void sct_dmr_init(const sct_dmr_port_t *port)
 	s.port = port;
 	s.cc_filter = -1;
 	s.cr_sent = CR_UNSENT;
+	s.option_due = true;
 	if (port != NULL)
 		memcpy(s.option, port->call_option, sizeof(s.option));
 }
@@ -3047,6 +3059,8 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 	s.now = now_ms;
 	sct_health_tried(&s.health, booted, now_ms);
 	s.field.state = FIELD_IDLE;	// whatever was asked went with the chip's state
+	if (booted)
+		s.option_due = true;
 	if (s.tx != TX_IDLE)
 		tx_reject();	// begun during the boot (the lock isn't held then): the chip that took it is gone
 	if (!booted) {

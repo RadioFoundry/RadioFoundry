@@ -40,6 +40,12 @@ typedef struct {
 	uint8_t report_field;
 	bool no_own_id;		// the chip refuses DMR_OWN_ID: not sent
 	bool chip_squelch;	// CALL_OPTION squelch on: rx_ready goes out at each start, no board carrier
+	// The chip refuses DMR_CALL_OPTION once set up, and drops the whole packet with it: sent only in the first start
+	// after each boot
+	bool call_option_at_boot;
+	// The board's carrier reading stays steady while the chip squelches itself: no deaf, hunt-stall or re-arm restarts,
+	// which judge the chip by that reading
+	bool cr_steady;
 	// Optional: ms from WORK_MODE TX to the first frame, for a transmitter that needs to settle (0: at once)
 	uint16_t tx_first_ms;
 	// Optional: the CARRIER_READY value that says the receiver is ready (1, or 2 when the demodulated phase is

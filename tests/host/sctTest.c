@@ -1651,6 +1651,8 @@ static dmr_tx_burst_t burst(uint8_t kind, uint8_t index, uint8_t len)
 	return b;
 }
 
+static void answer_start(uint32_t now);
+
 static void test_dmr_start(void)
 {
 	uint8_t n;
@@ -1688,13 +1690,55 @@ static void test_dmr_start(void)
 	CHECK(m->start(&rmo, on_event, NULL));
 	d = sent_field(3, SCT_F_DMR_CALL_SLOT, NULL);
 	CHECK(d != NULL && d[0] == 3);
+	// A lock before the chip answered the start waits for that answer: a second DMR_CALL_SLOT would be refused
+	int before = nsent;
 	m->rx_lock_slot(2);
+	CHECK(nsent == before);
+	answer_start(10);
 	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
-	CHECK(d != NULL && d[0] == 2);
+	CHECK(nsent == before + 1 && d != NULL && d[0] == 2);
+	m->rx_lock_slot(1);
+	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(nsent == before + 2 && d != NULL && d[0] == 1);
+	m->rx_lock_slot(2);
 	CHECK(tx_begin_answered(DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
 	d = sent_field(nsent - 2, SCT_F_DMR_CALL_SLOT, NULL);
 	CHECK(d != NULL && d[0] == 0x82);
 	m->tx_abort();
+}
+
+// call_option_at_boot: DMR_CALL_OPTION in the first start after each boot only, never in a later start or
+// configuration (the chip would drop the whole packet)
+static void test_call_option_at_boot(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	sct_dmr_port_t p = port;
+
+	p.call_option_at_boot = true;
+	sct_dmr_init(&p);
+	nsent = 0;
+	CHECK(m->start(&rmo, on_event, NULL));
+	CHECK(sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) != NULL && sent_field(1, SCT_F_DMR_CC, NULL) != NULL);
+	answer_start(10);
+	nsent = 0;
+	CHECK(m->start(&rmo, on_event, NULL));
+	CHECK(sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) == NULL && sent_field(1, SCT_F_DMR_CC, NULL) != NULL);
+	answer_start(20);
+	nsent = 0;
+	m->configure(&rmo);
+	CHECK(nsent == 1 && sent_field(0, SCT_F_DMR_CALL_OPTION, NULL) == NULL);
+	nsent = 0;
+	sct_dmr_restarted(true, 3000);
+	CHECK(sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) != NULL);
+	m->stop();
+	// Without the option: every start carries it
+	sct_dmr_init(&port);
+	CHECK(m->start(&rmo, on_event, NULL));
+	answer_start(10);
+	nsent = 0;
+	CHECK(m->start(&rmo, on_event, NULL));
+	CHECK(sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) != NULL);
+	m->stop();
 }
 
 static void test_dmr_voice_tx(void)
@@ -3196,12 +3240,14 @@ static void test_dmr_restart(void)
 	CHECK(sct_dmr_restart_due(10 + SCT_DMR_START_WAIT_MS));
 	nsent = 0;
 	sct_dmr_restarted(true, 2000);
+	answer_start(2000);
 	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
 	CHECK(d != NULL && d[0] == 2);
 
 	// Stopped (FM): the boot ends the fault, no restart every 30 s
-	sct_dmr_poll(2000);
-	sct_dmr_poll(2000 + SCT_DMR_START_WAIT_MS);
+	CHECK(m->start(&rmo, on_event, NULL));
+	sct_dmr_poll(3000);
+	sct_dmr_poll(3000 + SCT_DMR_START_WAIT_MS);
 	m->stop();
 	CHECK(sct_dmr_restart_due(30000));
 	sct_dmr_restarted(true, 30000);
@@ -3532,6 +3578,27 @@ static void test_dmr_hunt_stall(void)
 		sct_dmr_carrier(2);
 	}
 	CHECK(cr_sent_since(n) == 0 && m->slot_verified());
+	m->stop();
+
+	// cr_steady: the chip squelches itself and the reading never changes, so neither a stalled hunt nor a long silence
+	// restarts the receiver
+	sct_dmr_port_t steady = port_settle;
+	steady.cr_steady = true;
+	sct_dmr_init(&steady);
+	nsent = 0;
+	sct_dmr_poll(t += 10);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_carrier(2);
+	sct_dmr_poll(t += 10);
+	n = nsent;
+	chip_packet(found, sizeof(found), SCT_TYPE_READ, t += 60);
+	uint32_t end = t + SCT_DMR_CR_REARM_MS + SCT_DMR_HUNT_STALL_MS + 100;
+	while (t < end) {
+		sct_dmr_poll(t += 10);
+		sct_dmr_carrier(2);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(cr_sent_since(n) == 0 && st.hunt_stalls == 0);
 	m->stop();
 }
 
@@ -5715,6 +5782,7 @@ int main(void)
 	test_link_realign();
 	test_voice();
 	test_dmr_start();
+	test_call_option_at_boot();
 	test_dmr_voice_tx();
 	test_dmr_data_tx();
 	test_dmr_pi_header_tx();

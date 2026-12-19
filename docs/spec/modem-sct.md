@@ -160,6 +160,10 @@ until a transmission. The chip says nothing during a call it plays, so only the 
 still reports its carrier. A board that never calls it gets no CARRIER_READY and sets bit 6. The chip's squelch then
 works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 
+A port whose carrier reading stays steady while the chip squelches itself sets `cr_steady`. The engine then never
+restarts the receiver on that reading: no re-arm after `SCT_DMR_CR_REARM_MS`, no deaf-outbound and no stalled-hunt
+restart.
+
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
 sets `rx_ready`, the value that says ready (1, or 2 with the phase reversed), and `rx_settle_ms`, its receiver's
@@ -212,12 +216,13 @@ Start (`start`), all packets TYPE 0x05 (the voice set-up of section 2 ran once a
 | VOCODER_SEL | only when the board's `start_fields` hold one (a board whose FM uses the analog vocoder). First: a vocoder change puts the chip back in its default processing mode, and a transmission's layer 2 frames are then refused (status 6). Leaving FM, the board first sets CARRIER_READY 0 and WORK_MODE idle, as its analog set-up does: a vocoder change with the analog receiver running goes unanswered now and then, and the chip then needs a restart |
 | PROCESS_MODE | 2 |
 | REPORT_FIELD | 0xE1 (NEW_EVENT, FLC, CSBK, slot type and EMB) OR the board's `report_field` |
-| DMR_CALL_OPTION | the board's `call_option`, byte 0 bits 1-0 set to traffic mode 1, byte 3 bit 5 set (failed frames reported) |
+| DMR_CALL_OPTION | the board's `call_option`, byte 0 bits 1-0 set to traffic mode 1, byte 3 bit 5 set (failed frames reported). With `call_option_at_boot`, only in the first start after each boot: a chip that refuses it once set up drops the whole packet |
 | DMR_CC, DMR_OWN_ID_BCD | the channel's |
 | the board's other `start_fields` | in order, as given (MODOUT_CONFIG, DMR_OFFSET, SQ_LEVEL, DEMOD_GAIN and the like) |
 
 Then a further packet each for WORK_MODE receive and DMR_CALL_SLOT: 3 or the locked slot on a repeater channel, 0
-in direct mode. A start field of the wrong length fails `start`.
+in direct mode. A start field of the wrong length fails `start`. A slot locked before the chip answered the start's
+DMR_CALL_SLOT goes out after that answer: the chip refuses a second one sent sooner, which would fail the start.
 
 A field of the start the chip refuses gets one more start, from the poll. The chip answers the start and a new
 configuration with `ACK_MESSAGE` 0x01 (measured). Later than a second after either, 0x01 means the chip restarted and
