@@ -17,7 +17,7 @@ State:
 |---|---|---|---|
 | Trunking signaling units (TSDU) and explicit multi-block network/RFSS status: receive, FEC, CRC | yes | yes | the bench's control channel (8): 152 blocks with 1 CRC failure while only listening; one or two blocks lost around each of its own bursts |
 | Outbound messages a listener needs (2) | yes | yes | the bench's: network and RFSS status, the identifier, grants |
-| The follower: hunt, hold, follow, return (4) | yes | yes, also through the soft modem with noise | `test_p25_trunk_rx`: a grant to another unit's call followed to a second bench transmitter, its voice received and played, back on the control channel after the terminator |
+| The follower: hunt, hold, follow, return (4) | yes | yes, also through the soft modem with noise | `test_p25_trunk_rx`: a grant to another unit's call followed to a second bench transmitter, its voice received and played. The revised check across simple terminators is untested |
 | The radio core: a trunked channel, its retunes, the UI (7) | yes | yes | yes, a channel written over CPS |
 | Inbound requests and their answers (2.1) | yes | yes | the three requests decoded off air by `p25tool.py`; the bench's answers taken |
 | Registration, affiliation, voice request, transmit on the grant, return (5) | yes | yes (`radioCoreTestP25T`, a fake site) | `test_p25_trunk_tx` |
@@ -159,7 +159,7 @@ one lock).
 |---|---|---|
 | HUNT | tunes the control channel candidates in turn: the programmed ones (`cfg.cc`, first the primary), then the ones learned off air (adjacent sites, secondary channels of this system), from the last one that answered | a candidate decodes and is the system: CONTROL |
 | CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 1 s, or the network status names another system: HUNT |
-| VOICE | the conventional call layer plays the call | a terminator, no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
+| VOICE | the conventional call layer plays the call | call termination (below), no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
 
 Hunting:
 
@@ -184,12 +184,14 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 | Its identifier unknown | not followed (view: refused NO_IDEN); followed once the identifier arrives |
 | A TDMA identifier other than single-slot full rate, and `cfg.phase2` off | not followed (view: refused TDMA; home: "Phase 2 call skipped"). With `cfg.phase2` (the radio receives Phase 2, [p25-phase2.md](p25-phase2.md) 7.2) a two-slot grant is followed and `view.slot` gives the slot |
 | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
+| A Phase 1 group call | A simple terminator ends a transmission. Only a valid, unprotected `LC_CALL_TRM_CAN` in a terminator with link control releases the channel immediately (TIA-102.AABD-B 3.5.1, TIA-102.AABF-D 7.3.8). Other terminators leave the voice loss timer running |
+| A Phase 1 unit call | The receiver returns to the control channel on either kind of terminator. A private call has no talk group filter to reject a new user of the same frequency |
 | A call left on its terminator | its updates are not followed for 1.5 s; a new grant is |
 | `hold_ms` after a followed group call | only that group is followed |
 | Otherwise | `tune(hz, GROUP or UNIT, group or target)`, state VOICE |
 
-On the voice channel the follower watches the call layer's fields (`rx_call`): a group call to another group sends
-it back (the channel was given to another call), an ALGID other than clear marks the call encrypted and, with
+The follower checks each call's fields in `rx_call`. If the radio holds a group grant and hears another group
+or a unit call, the radio returns to the control channel. An ALGID other than clear marks the call encrypted and, with
 `P25_FOLLOW_SKIP_ENC`, sends it back and skips that call's grants and updates as above. The engine never plays
 encrypted voice in any case.
 
@@ -337,8 +339,8 @@ grant to a channel outside the bands. `p25TrunkTest` checks the inbound layouts 
 `tests/hil/test_p25.py`: `test_p25_trunk_follow` (opt-in, receive only) on a live system; `test_p25_trunk_tx` (opt-in,
 the bench and the radio transmit) against a control channel the bench plays (8); and `test_p25_trunk_rx` (opt-in, two
 bench transmitters, the radio only receives on a listen-only system): the control channel grants another unit's call
-while a second transmitter plays that call on the voice channel. The last two have run on a radio; the first needs a
-live system.
+while a second transmitter plays that call on the voice channel. The receive test now checks that the radio stays on the grant
+across simple terminators and leaves on voice loss. This revision needs a run with the two bench transmitters.
 
 ## 8. Bench tools
 

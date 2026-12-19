@@ -460,6 +460,9 @@ static void unit_duid(p25_follow_t *f, uint8_t duid)
 
 	p25_follow_unit(f, &u, now_ms);
 }
+static void lc_put(p25_follow_t *f, uint8_t duid, const uint8_t raw[P25_LC_BYTES]);
+static const uint8_t release_lc[P25_LC_BYTES] = { 0x4F, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF };
+
 static bool cc_alive;	// the control channel keeps sending (a network status block every 200 ms)
 static uint32_t cc_wacn = WACN;	// ... naming this WACN
 static void run_ms(p25_follow_t *f, uint32_t ms)
@@ -712,13 +715,21 @@ static void testFollowHand(void)
 	CHECK(v.state == P25_FOLLOW_VOICE && ntunes == n + 1 && tunes[n].hz == HZ_VA && tunes[n].what == P25_FOLLOW_TUNE_GROUP &&
 	      tunes[n].id == 100 && v.tg == 100 && v.src == 5555 && !v.enc, "followed to %u", tunes[n].hz);
 	retune(&f);
-	// Voice comes and goes for a while; the terminator brings us back
+	// A transmission can end before the first voice frame. Only call termination releases the grant.
+	unit_duid(&f, P25_DUID_TDU);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "simple terminator before speech kept the grant");
+	lc_put(&f, P25_DUID_TDULC, (const uint8_t[P25_LC_BYTES]){ P25_LCF_GROUP });
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "group user link control kept the grant");
+	lc_put(&f, P25_DUID_TDULC, (const uint8_t[P25_LC_BYTES]){ 0xCF });
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "protected link control cannot release the grant");
 	for (unsigned k = 0; k < 10; k++) {
 		run_ms(&f, 180);
 		unit_duid(&f, k & 1 ? P25_DUID_LDU2 : P25_DUID_LDU1);
 	}
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "on the voice channel while voice comes");
-	unit_duid(&f, P25_DUID_TDULC);
+	unit_duid(&f, P25_DUID_TDU);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "end of transmission kept the grant");
+	lc_put(&f, P25_DUID_TDULC, release_lc);
 	v = view(&f);
 	CHECK(v.state == P25_FOLLOW_CONTROL && ntunes == n + 2 && tunes[n + 1].hz == HZ_CC1 && v.follows == 1, "back on the terminator");
 	retune(&f);
@@ -791,7 +802,7 @@ static void testFollowHand(void)
 	CHECK(v.state == P25_FOLLOW_VOICE && v.unit_call && v.dst == OUR_UNIT && v.src == 4242 && ntunes == n + 9 &&
 	      tunes[n + 8].what == P25_FOLLOW_TUNE_UNIT && tunes[n + 8].id == OUR_UNIT, "unit call to us");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
+	lc_put(&f, P25_DUID_TDULC, release_lc);
 	retune(&f);
 	// ... and one between two others: not ours
 	mk_grant(b, P25_OP_UU_V_GRANT, 0, 0x100D, 1, 2);
@@ -1177,7 +1188,7 @@ static void testAccess(void)
 	CHECK(view(&f).req == P25_REQ_IDLE && tunes[ntunes - 1].what != P25_FOLLOW_TUNE_TALK, "a grant after release not taken");
 	if (view(&f).state == P25_FOLLOW_VOICE) {	// (followed as a listener: back)
 		retune(&f);
-		unit_duid(&f, P25_DUID_TDU);
+		lc_put(&f, P25_DUID_TDULC, release_lc);
 		retune(&f);
 	}
 	run_ms(&f, 500);
@@ -1666,7 +1677,7 @@ static void testFollowOptions(void)
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && tunes[ntunes - 1].hz == HZ_VA, "programmed plan used");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
+	lc_put(&f, P25_DUID_TDULC, release_lc);
 	retune(&f);
 	// Hold: only group 100 for 3 s
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
@@ -1679,7 +1690,7 @@ static void testFollowOptions(void)
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "hold: the held group is followed");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
+	lc_put(&f, P25_DUID_TDULC, release_lc);
 	retune(&f);
 	run_ms(&f, 3100);
 	// (the control channel was lost meanwhile: nothing came; feed it again)
@@ -1813,10 +1824,11 @@ typedef struct {
 typedef struct {
 	const sys_t *sys;
 	uint16_t ch;
-	uint16_t tg;
+	uint16_t tg, dst;	// group or unit destination
 	uint32_t src;
 	uint8_t svc;
-	bool enc, term;
+	bool enc;
+	uint8_t term;		// TDU, TDULC or zero
 	uint32_t t0, t1;
 	// What the air did
 	uint32_t ldus;
@@ -1883,7 +1895,12 @@ static void cc_unit(tx_t *t)
 
 		if (c->sys != s || ms < c->t0 || ms >= c->t1)
 			continue;
-		if (ms < c->t0 + 400)
+		if (c->dst) {
+			if (ms < c->t0 + 400)
+				mk_grant(b[n++], P25_OP_UU_V_GRANT, 0, c->ch, c->dst, c->src);
+			else if (t->units % 3 == 0)
+				mk_grant(b[n++], P25_OP_UU_V_UPDT, 0, c->ch, c->dst, c->src);
+		} else if (ms < c->t0 + 400)
 			mk_grant(b[n++], P25_OP_GRP_V_GRANT, c->svc, c->ch, c->tg, c->src);
 		else if (t->units % 3 == 0)
 			mk_grant(b[n++], P25_OP_GRP_V_UPDT, 0, c->ch, c->tg, 0);
@@ -1969,12 +1986,12 @@ static void voice_unit(tx_t *t)
 	call_t *c = &calls[t->call];
 
 	if (ms >= c->t1) {
-		if (c->term) {
-			p25_lc_t lc = { .lcf = P25_LCF_GROUP, .tgid = c->tg, .src = c->src };
-
-			p25_lc_build(&lc, lcraw);
+		if (c->term == P25_DUID_TDU) {
+			p25_unit_begin(unit, P25_TDU_SYMS, c->sys->nac, P25_DUID_TDU, P25_SS_UNKNOWN);
+			tx_add(t, unit, P25_TDU_SYMS, true);
+		} else if (c->term) {
 			p25_unit_begin(unit, P25_TDULC_SYMS, c->sys->nac, P25_DUID_TDULC, P25_SS_UNKNOWN);
-			p25_tdulc_put(unit, lcraw);
+			p25_tdulc_put(unit, release_lc);
 			tx_add(t, unit, P25_TDULC_SYMS, true);
 		} else {
 			tx_add(t, NULL, 48, false);
@@ -1994,7 +2011,7 @@ static void voice_unit(tx_t *t)
 		es[9] = c->enc ? 0x84 : P25_ALGID_CLEAR;
 		p25_ldu_es_put(unit, es);
 	} else {
-		p25_lc_t lc = { .lcf = P25_LCF_GROUP, .tgid = c->tg, .src = c->src };
+		p25_lc_t lc = { .lcf = c->dst ? P25_LCF_UNIT : P25_LCF_GROUP, .tgid = c->tg, .dst = c->dst, .src = c->src };
 
 		p25_lc_build(&lc, lcraw);
 		p25_ldu_lc_put(unit, lcraw);
@@ -2179,7 +2196,8 @@ static const struct { double cpk, sigma; uint16_t told; const char *what; } leve
 };
 
 // A system with calls of every kind: hunt past a dead channel, follow ours, skip the rest
-static void testAirSystem(void)
+// A nonnegative unit index runs just two calls on the same frequency, one group and one private.
+static void testAirSystem(int unit)
 {
 	static const sys_t sys = { .nac = NAC, .wacn = WACN, .sysid = SYSID, .site = 3, .adj_ch = 0x1010, .sccb_ch = 0x1006 };
 	static const p25_follow_cc_t cc[] = { { .hz = HZ_DEAD }, { .hz = HZ_CC1 } };
@@ -2192,14 +2210,23 @@ static void testAirSystem(void)
 		p25_follow_view_t v;
 		uint32_t back_ms = 0, frames1;
 
-		script[0] = (call_t){ &sys, 0x100A, 100, 1001, 0, false, true, 4000, 7000, 0 };	// ours: followed
-		script[1] = (call_t){ &sys, 0x100C, 200, 1002, 0, false, true, 7500, 9500, 0 };	// another group
-		script[2] = (call_t){ &sys, 0x100A, 300, 1003, P25_SVC_PROTECTED, true, true, 10000, 12000, 0 };	// encrypted
-		script[3] = (call_t){ &sys, 0x100C, 100, 1004, 0, true, true, 12500, 14500, 0 };	// encrypted, unflagged
-		script[4] = (call_t){ &sys, 0x2003, 100, 1005, 0, false, true, 15000, 16000, 0 };	// two-slot
-		script[5] = (call_t){ &sys, 0x100A, 300, 1006, 0, false, false, 17000, 20000, 0 };	// fades out
+		script[0] = (call_t){ &sys, 0x100A, 100, 0, 1001, 0, false, P25_DUID_TDULC, 4000, 7000, 0 };	// ours: followed
+		script[1] = (call_t){ &sys, 0x100C, 200, 0, 1002, 0, false, P25_DUID_TDULC, 7500, 9500, 0 };	// another group
+		script[2] = (call_t){ &sys, 0x100A, 300, 0, 1003, P25_SVC_PROTECTED, true, P25_DUID_TDULC, 10000, 12000, 0 };	// encrypted
+		script[3] = (call_t){ &sys, 0x100C, 100, 0, 1004, 0, true, P25_DUID_TDULC, 12500, 14500, 0 };	// encrypted, unflagged
+		script[4] = (call_t){ &sys, 0x2003, 100, 0, 1005, 0, false, P25_DUID_TDULC, 15000, 16000, 0 };	// two-slot
+		script[5] = (call_t){ &sys, 0x100A, 300, 0, 1006, 0, false, 0, 17000, 20000, 0 };	// fades out
 		calls = script;
 		ncalls = 6;
+		if (unit >= 0) {
+			script[unit].tg = 0;
+			script[unit].dst = unit == 0 ? OUR_UNIT : 7777;
+			script[0].term = P25_DUID_TDU;
+			script[1].ch = script[0].ch;
+			script[1].t0 = 7400;
+			script[1].t1 = 10000;
+			ncalls = 2;
+		}
 		memset(txs, 0, sizeof(txs));
 		txs[0] = (tx_t){ .hz = HZ_CC1, .kind = TX_CC, .sys = &sys, .call = -1 };
 		txs[1] = (tx_t){ .hz = HZ_VA, .kind = TX_VOICE, .sys = &sys, .call = -1 };
@@ -2216,6 +2243,23 @@ static void testAirSystem(void)
 		air_run(7000, levels[l].cpk, levels[l].sigma);
 		v = view(&rig.fol);
 		frames1 = rig.frames;
+		if (unit >= 0) {
+			CHECK(v.follows == 1 && v.unit_call == (unit == 0) && rig.starts == 1 && rig.last_src == 1001 && frames1,
+			      "the first grant was followed");
+			air_run(7350, levels[l].cpk, levels[l].sigma);
+			CHECK(rig.ends == 1, "the first transmission ended");
+			frames1 = rig.frames;
+			air_run(9900, levels[l].cpk, levels[l].sigma);
+			v = view(&rig.fol);
+			printf("Carrier reuse: %u frames in the first call, %u extra frames, grants followed %u, last group %u\n",
+			       frames1, rig.frames - frames1, v.follows, rig.last_tg);
+			CHECK(v.follows == 1 && rig.starts == 1 && rig.frames == frames1,
+			      "no voice from the unrelated call on the same frequency");
+			CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 0 && v.wrong_call == (unit == 1),
+			      "left on the private terminator or on reassignment of the group channel");
+			rig_end();
+			return;
+		}
 		CHECK(v.follows == 1 && rig.starts == 1 && rig.last_tg == 100 && rig.last_src == 1001, "%s: our call heard: follows %u starts %u tg %u",
 		      levels[l].what, v.follows, rig.starts, rig.last_tg);
 		while (now_ms < 8000 && view(&rig.fol).state == P25_FOLLOW_VOICE)
@@ -2260,7 +2304,7 @@ static void testAirLoss(void)
 	for (unsigned l = 0; l < 3; l++) {
 		p25_follow_view_t v;
 
-		script[0] = (call_t){ &sys, 0x100A, 100, 1001, 0, false, true, 6000, 8000, 0 };
+		script[0] = (call_t){ &sys, 0x100A, 100, 0, 1001, 0, false, P25_DUID_TDULC, 6000, 8000, 0 };
 		calls = script;
 		ncalls = 1;
 		memset(txs, 0, sizeof(txs));
@@ -2507,8 +2551,10 @@ int main(void)
 	testWacnNeighbor();
 	testSysidBlocked();
 	testFuzz();
-	testAirSystem();
+	testAirSystem(-1);
 	testAirLoss();
+	testAirSystem(0);	// private call followed by an unselected group
+	testAirSystem(1);	// group followed by an unrelated private call
 	printf("p25TrunkTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
