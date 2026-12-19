@@ -51,6 +51,9 @@ void d578uv_bus_init(void);
 // --- Radio (radio_d578uv.c) ---
 // board_rf_safe's part: PE6 low, the PA DAC at 0. Plain register writes only
 void d578uv_rf_safe(void);
+#if CONFIG_STUB_ENTRY
+void d578uv_stub_entering(void);	// board.stub_entering: the speaker amplifier off for the monitor's session
+#endif
 // board.chip_reg: the QA4818s (chips 0-3) and the PA5 trims device (chip 4, write-only)
 bool d578uv_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 int d578uv_chip_reg_bytes(uint8_t chip, uint8_t page, uint8_t reg, const uint8_t *data, uint8_t n, uint8_t *out,

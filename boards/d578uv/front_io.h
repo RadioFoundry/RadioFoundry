@@ -54,6 +54,14 @@ static inline bool spk_amp_off(bool transmitting, bool playing, bool loud)
 	return transmitting || !playing || !loud;
 }
 
+// The RAM monitor the radio jumps to drives no audio pin, so what the amplifier is doing at the jump lasts the whole session
+// (the receive restore before it reopens the receiver's gate, and its hiss then plays with the broadcast receiver). Held
+// (board.stub_entering), the amplifier stays off whatever the audio route wants
+static inline bool spk_amp_allowed(bool amp, bool held)
+{
+	return amp && !held;
+}
+
 // The amplifier's hang: once on, it stays on beep_ms after a beep and rx_ms after other audio, so a run of key beeps
 // or a flickering squelch turns it on once (each turn-on pops). Off at once while transmitting or with the volume at 0
 // (may false). want: !spk_amp_off(); beep: a beep (or its lead) is what plays. True: PA7 on. The radio uses no hang

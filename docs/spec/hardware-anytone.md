@@ -147,6 +147,7 @@ confirm on the radio: the `CHAN_D` frame format in DMR mode and its timing again
 | SWD while running | The vendor application turns SWJ off early in its init (AFIO remap: SWJ fully disabled) and reuses PA13/PA14 as inputs. A debugger must connect under reset (NRST held low) |
 | SCT3258 update | Separate "Boot Mode for Sct": hold # + the top key at power-on. Sicomm's SCT_PORT tool talks to the chip through the radio's COM port (9600 shown) and writes an Intel-hex file (`SCT3258TD_UpdateFlash_V2_01_07BF.hex` in the 578 package) |
 | SCT pass-through | In that mode the MCU is a transparent bridge: USB OUT data is written to the host port unchanged, and whenever HOBIB signals data the MCU reads the FIFO and returns it over USB. The PC tool speaks the SCT3258 packet protocol itself |
+| RadioFoundry loader session (578) | The RAM monitor the radio jumps to ([stub-entry.md](stub-entry.md)) drives no audio pin, so the speaker amplifier (PA7, high = muted) stays as the jump leaves it. The firmware's `stub_entering` hook sets PA7 high just before the jump and holds it there, so a flash session is silent. Before this, a radio that had been playing the broadcast receiver kept it on, with the receiver's hiss added by the audio gate that the receive restore (`tx_off`) reopens. The restart after the flash puts the audio route back |
 | MCU ROM bootloader | Whether BOOT0 is reachable on the board is not known (GD32F303 and AT32F43x both have a ROM USB/UART loader) |
 
 ## 4. AT-D868UV pin map
