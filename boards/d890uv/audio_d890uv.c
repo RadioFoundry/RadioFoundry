@@ -63,6 +63,7 @@ static void audio_task(void *arg)
 		(void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(PUSH_WAIT_MS));
 		if (!running)
 			continue;
+		d890uv_mic_push_gain();
 		if (d890uv_mic_push_take(mic, &seq)) {
 			uint32_t now = hal_millis();
 			mic_stats.read_us = (now - last_ms) * 1000u;	// the time since the last block

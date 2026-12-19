@@ -71,13 +71,18 @@ static sct_spi_t link;	// its bus and lines from pins (d890uv_modem_init)
 #define SETUP_CODEC		4	// the internal codec
 #define SETUP_VOCODER		4
 static const uint8_t spk_gain[2] = { 0x1F, 0x40 };
-static const uint8_t mic_gain[2] = { 0x0B, 0xB8 };
+// The DMR vocoder's microphone gain (Q4.11, 2048 = 0 dB): +22.8 dB puts DMR speech within 4 dB of FM's level; at
+// +3.3 dB it was 22 dB under FM
+static const uint8_t mic_gain[2] = { 0x6E, 0x8C };
 static const uint8_t voc_analog = 0x10, voc_dmr = 0x0C;
 // The internal codec's registers (reg, value): its input path before the vocoder starts, its levels after the gains
 static const uint8_t codec_before[][2] = { { 0x0B, 0x02 }, { 0x0B, 0x82 }, { 0x11, 0x00 } };
-#define CODEC_MIC_GAIN	0x10u	// the microphone's gain register: the digital modes' level and FM's (d890uv_modem_fm_tx)
+// The microphone's gain register: its PGA in 0.5 dB codes, 0x00-0x2D (0x2E mutes; bit 6, a 20 dB boost, never set).
+// The digital modes' level and FM's (d890uv_modem_fm_tx), each moved by the Mic gain setting (d890uv_modem_mic_gain)
+#define CODEC_MIC_GAIN	0x10u
 #define MIC_GAIN_DMR	0x14u
 #define MIC_GAIN_FM	0x1Eu	// 1.8 kHz peaks (99.5 %) on a 12.5 kHz channel for speech at the microphone
+#define MIC_CODE_MAX	0x2Du	// +22.5 dB, the PGA's top
 static const uint8_t codec_after[][2] = { { 0x08, 0x00 }, { 0x09, 0x00 }, { 0x11, 0x00 }, { 0x08, 0x00 }, { 0x0F, 0x90 },
 					   { CODEC_MIC_GAIN, MIC_GAIN_DMR } };
 static const sct_field_t setup_fields[] = {
@@ -112,7 +117,25 @@ static sct_host_t host = {	// not const: boot_image switches app_addr
 	.app_started = sct_spi_board_started,
 };
 
-// ---- FM voice transmit ----
+// ---- The microphone's gain and FM voice transmit ----
+
+static volatile int8_t mic_codes;	// the Mic gain setting's offset, 2 codes a dB
+// The digital modes' gain: at each DMR transmission start (port.codec_tx) and before the encoder records for P25,
+// NXDN or YSF (codec_rec, the mic push); the chip keeps it until FM changes it
+static sct_codec_write_t mic_digital = { 0, CODEC_MIC_GAIN, MIC_GAIN_DMR };
+
+static uint8_t mic_code(uint8_t base)
+{
+	int c = (int)base + mic_codes;
+	return (uint8_t)(c < 0 ? 0 : c > (int)MIC_CODE_MAX ? (int)MIC_CODE_MAX : c);
+}
+
+// hal_radio_t.mic_gain: a store each, taken by the next transmission
+void d890uv_modem_mic_gain(int8_t db)
+{
+	mic_codes = (int8_t)(2 * db);
+	mic_digital.value = mic_code(MIC_GAIN_DMR);
+}
 
 // The microphone reaches chip 0's modulator only through the chip: its codec's microphone input to its line output,
 // in the analog vocoder's transmit work mode (switch state 6). Carrier and work mode idle, the analog vocoder and
@@ -127,13 +150,13 @@ bool d890uv_modem_fm_tx(bool on)
 	if (!sct_board_booted())
 		return false;
 	if (!on) {
-		const uint8_t g = MIC_GAIN_DMR;
+		uint8_t g = mic_digital.value;
 		bool ok = sct_board_field_io(SCT_TYPE_DMR, SCT_F_CALL_STOP, NULL, 0, false, NULL, 0) == 0;
 		ok = sct_board_field_io(SCT_TYPE_DMR, SCT_F_WORK_MODE, fm_zero, 3, false, NULL, 0) == 0 && ok;
 		ok = sct_board_field_io(SCT_TYPE_CONTROL, SCT_F_VOCODER_SEL, &voc_dmr, 1, false, NULL, 0) == 0 && ok;
 		return sct_board_field_io(SCT_TYPE_CODEC, CODEC_MIC_GAIN, &g, 1, false, NULL, 0) == 0 && ok;
 	}
-	const uint8_t g = MIC_GAIN_FM;
+	uint8_t g = mic_code(MIC_GAIN_FM);
 	const struct {
 		uint8_t type, id, n;
 		const uint8_t *d;
@@ -209,6 +232,11 @@ static const sct_dmr_port_t port = {
 	.tx_first_ms = 120,	// sooner, the first headers after WORK_MODE TX don't air or air damaged
 	.start_fields = start_fields,
 	.start_count = sizeof(start_fields) / sizeof(start_fields[0]),
+	.codec_internal = true,
+	.codec_tx = &mic_digital,
+	.codec_rec = &mic_digital,
+	.codec_rec_end = &mic_digital,
+	.codec_rec_count = 1,
 	.ready = sct_board_ready,
 #if CONFIG_IMBE
 	// The DMR image's microphone recorder (VOCODER_IO_SET bit 0) and its playback of the MCU's blocks (bit 7),
@@ -343,17 +371,30 @@ static bool push_field(uint8_t type, uint8_t id, const uint8_t *d, uint8_t n)
 }
 
 // Call from a task (the fields wait for the chip's answers). notify runs in the modem task after each block
+static uint8_t push_gain;	// the codec gain the stream runs at
+
 bool d890uv_mic_push_start(void (*notify)(void))
 {
 	static const uint8_t zero[3] = { 0, 0, 0 }, loop[3] = { 0x03, 0x03, 0x00 }, frame = 0x02;
-	const uint8_t io = 0x01;	// the microphone only
+	const uint8_t io = 0x01, g = mic_digital.value;	// the microphone only, at the digital modes' gain
 
 	push_notify = notify;
-	return push_field(SCT_TYPE_DMR, SCT_F_CARRIER_READY, zero, 1) &&
+	push_gain = g;
+	return push_field(SCT_TYPE_CODEC, CODEC_MIC_GAIN, &g, 1) &&
+	       push_field(SCT_TYPE_DMR, SCT_F_CARRIER_READY, zero, 1) &&
 	       push_field(SCT_TYPE_DMR, SCT_F_WORK_MODE, zero, 3) &&
 	       push_field(SCT_TYPE_DMR, SCT_F_PROCESS_MODE, &frame, 1) &&
 	       push_field(SCT_TYPE_DMR, SCT_F_WORK_MODE, loop, 3) &&
 	       push_field(SCT_TYPE_CONTROL, SCT_F_VOCODER_IO_SET, &io, 1);
+}
+
+// The stream outlives a transmission: a Mic gain change while it runs is written here (the audio task)
+void d890uv_mic_push_gain(void)
+{
+	uint8_t g = mic_digital.value;
+
+	if (g != push_gain && push_field(SCT_TYPE_CODEC, CODEC_MIC_GAIN, &g, 1))
+		push_gain = g;
 }
 
 void d890uv_mic_push_stop(void)
@@ -403,6 +444,7 @@ static void nx_pass(void)
 // The mic push sits with the NXDN image's code for now: without it the vocoder gets no microphone
 bool d890uv_mic_push_start(void (*notify)(void)) { (void)notify; return false; }
 void d890uv_mic_push_stop(void) {}
+void d890uv_mic_push_gain(void) {}
 bool d890uv_mic_push_take(int16_t *out, uint32_t *seq) { (void)out; (void)seq; return false; }
 #endif
 

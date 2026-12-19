@@ -2037,6 +2037,9 @@ const hal_radio_t d890uv_radio = {
 #endif
 	.volume = volume,
 	.beep_tone = beep_tone,
+#if CONFIG_DMR
+	.mic_gain = d890uv_modem_mic_gain,
+#endif
 	.beep_lead_ms = BEEP_LEAD_MS,
 	.dmr_tx_deaf = true,	// chip 0 stays in transmit for the whole keying (dmr_tx)
 };
