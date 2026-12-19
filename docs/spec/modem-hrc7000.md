@@ -54,10 +54,10 @@ Offsets from 0x11000000. Values are the ones the driver writes unless noted.
 | Offset | Register | Fields | Value used | Why |
 |---|---|---|---|---|
 | 0x100 | WORK_MODE | b8 digital_analog_en; b7 modulator_mode (0 DMR, 1 FM); b6 Tier II; b5 timeslot mode; b4:3 layer (0 PHY, 1 L2, 2 L3); b2 is_repeater; b1 is_aligned; b0 work_slot_sel | **0x80** FM, **0x6E** DMR (Tier II, timeslot, layer 2, repeater bit, aligned, slot 1) | Only these two values are ever written. Timeslot choice is done in software with LAYER2_TXRX_CTRL, not with work_slot_sel |
-| 0x104 | RF_MODE | b25 phase_avg_en; b24 af_mode; b23:16 AF gain (n/16); b15 RX IQ invert; b14:13 RX mode; b12 dynamic sync threshold; b11 use_dual_phy (second timeslot receive channel, 2.1a); b9 soft ramp; b7 TX IQ invert / deviation mapping; b6:5 TX mode (3 = two-point) | **0x03269860**: AF receive on with averaging, gain 0x26 (2.375), RX IQ inverted, dynamic sync threshold, b11 set (2.1a), two-point modulation | Written at init and left in both modes, but b12 is cleared while LOCAL_CC has cc_opt = 1 (no CC filter). Do not switch to 0x03269060 (b11 clear) in DMR |
+| 0x104 | RF_MODE | b25 phase_avg_en; b24 af_mode; b23:16 AF gain (n/16); b15 RX IQ invert; b14:13 RX mode; b12 dynamic sync threshold; b11 use_dual_phy (second timeslot receive channel, 2.1a); b9 soft ramp; b7 TX IQ invert / deviation mapping; b6:5 TX mode (3 = two-point) | **0x03269860**: AF receive on with averaging, gain 0x26 (2.375), RX IQ inverted, dynamic sync threshold, b11 set (2.1a), two-point modulation | Written at init and left in both modes (a board may set its own AF gain in DMR), but b12 is cleared while LOCAL_CC has cc_opt = 1 (no CC filter). Do not switch to 0x03269060 (b11 clear) in DMR |
 | 0x108 | SIG_CENTER | b31:24 TX I bias, b23:16 TX Q bias, b15:8 / b7:0 RX I/Q bias | (cal << 24) or (cal << 16) | TX center from factory calibration (board-specific) |
 | 0x10C | TX_IF_FREQ | b23:0 | 0x0BB800 (reset value) | |
-| 0x110 | RF_CONTROL | b20:16 tx_pre_on (100 us steps); b13:8 rf_pre_on_tx (RF TX interrupt advance, 100 us); b5:0 rf_pre_on_rx | **0x00041F1A**: tx_pre_on 0.4 ms, RF TX interrupt **3.1 ms** before the TX burst, RF RX interrupt 2.6 ms before RX | 0x00040A0A (1.0 ms) gave bad timeslots at low power. b13:8 is per board (`hrc7000_t.rf_tx_lead`): a board whose 3.1 ms clipped the inbound burst before ours uses a shorter lead: 0x14 (2.0 ms), 0x06 (0.6 ms) or 0x04 (0.4 ms), each from a sweep on that board (the boards' hardware pages). b20:16 is per board too (`hrc7000_t.tx_pre_on`, default 4): it advances the TX data to make up for the board's RF TX path delay, about 0.107 ms earlier on air per step. A board whose inbound burst runs late against the outbound sets a larger value from a measurement (the boards' hardware pages). The RF TX interrupt's lead moves only the carrier, not the burst |
+| 0x110 | RF_CONTROL | b20:16 tx_pre_on (100 us steps); b13:8 rf_pre_on_tx (RF TX interrupt advance, 100 us); b5:0 rf_pre_on_rx | **0x00041F1A**: tx_pre_on 0.4 ms, RF TX interrupt **3.1 ms** before the TX burst, RF RX interrupt 2.6 ms before RX | 0x00040A0A (1.0 ms) gave bad timeslots at low power. b13:8 is per board (`hrc7000_t.rf_tx_lead`): a board whose 3.1 ms clipped the inbound burst before ours uses a shorter lead: 0x14 (2.0 ms), 0x06 (0.6 ms) or 0x04 (0.4 ms), each from a sweep on that board (the boards' hardware pages). b20:16 is per board too (`hrc7000_t.tx_pre_on`, default 4): it advances the TX data to make up for the board's RF TX path delay, about 0.107 ms earlier on air per step. A board whose inbound burst runs late against the outbound sets a larger value from a measurement (the boards' hardware pages); an air interface transmission uses the default (10.2). The RF TX interrupt's lead moves only the carrier, not the burst |
 | 0x114 | RF_MOD_BIAS_CTRL | b25:16 two_point_bias; b15:8 sig_reduce (Mod2 amplitude); b7:0 phase_reduce (Mod1 amplitude) | ((cal + 384) << 16) or modcal (0x4D4D before a frequency is set) | Modulation balance from calibration |
 | 0x118 | DEV_LIMITER | b15:0 | 0xFF00 (reset value) |
 | 0x11C | RSSI_BIAS_VALUE | read-only per the datasheet: rssi b31:16; b15:8 / b7:0 the measured DC bias of the ADC's I / Q inputs | 0x1381 is written (no effect expected) |
@@ -842,9 +842,9 @@ No layer-3 BS activation: LAYER2_BS_MODE, BS_* registers and WORK_MODE values 0x
 |---|---|---|
 | 1 | PTT on a repeater channel with no repeater heard | codec reset; LAYER2_CONTROL = 0xC3 |
 | 2 | timeslot interrupt | TX RAM bytes 0–11: 0xB8 (last block, CSBKO 0x38 BS_Dwn_Act), FID 0, bytes 2–6 = 0 (BS address 0), bytes 7–9 = own ID big endian, bytes 10–11 = 0; SEND_TYPE = 0x30; TXRX_CTRL = 0x80; **start the PA one-shot**; red LED |
-| 3 | next timeslot interrupt | **SEND_TYPE = 0x30, TXRX_CTRL = 0x80 again**: the same CSBK in the immediately following slot; wake response timeout 600 ms |
+| 3 | next timeslot interrupt | **SEND_TYPE = 0x30, TXRX_CTRL = 0x80 again**: the same CSBK in the immediately following slot |
 | 4 | next | go to receive (5.2), count TC toggles |
-| 5 | while waiting | when the received TC has toggled correctly 4 times → repeater awake, start 6.1; otherwise retry from step 2 after 600 ms, give up after a few tries |
+| 5 | while waiting | when the received TC has toggled correctly 4 times → repeater awake, start 6.1; the [call stack](dmr-modem.md#27-bs-activation-repeater-wake-up) handles the response timeout and retries |
 
 One CSBK without keying the PA gives only an unmodulated carrier. The PA one-shot and the second consecutive CSBK
 make repeater wake work (which of the two matters is not known).
@@ -952,7 +952,9 @@ to 0x16000980..0x160009BF; clear b7 when done (measured). High byte first (16 sa
 
 RadioFoundry plays all speaker PCM through this FIFO (`platform/hrc7000/audio_pcm.c`). The CPU-fed speaker buffer at
 0x180000A0 (AUDIO_CONTROL b5, section 3) gave rough, choppy beeps on one board with every sample layout tried,
-with no queue underruns (measured).
+with no queue underruns (measured). Boards attach the modem to the PCM path (`hrc_audio_pcm_attach`) before the first
+beep, whether or not their RF chips were found, so beeps still play on a radio that refuses every key-up. A board that
+hasn't attached the modem gets no stream: `hrc_audio_pcm_start` returns false, and the beep counts in `beep.no_stream`.
 
 The FIFO takes two pushes from empty (64 samples, 8 ms) before b31 sets (measured), less than one 20 ms PCM block.
 The blocks come at the rate the FIFO plays them, so a queue that pushes each block as it arrives has the FIFO nearly
@@ -1043,7 +1045,7 @@ coefficient (measured, 25 kHz, Bell 202 tones):
 | 0x0F | 0x40 | 4.18 kHz |
 | 0x0F | 0x20 | 4.57 kHz, max 4.84 kHz (not clipped) |
 
-So a limiter of 4 holds speech to about 1.65 kHz at 25 kHz. A board sets `fm_tx_limit` for each bandwidth.
+So a limiter of 4 holds speech to about 1.65 kHz at 25 kHz. A board sets `fm_tx_limit` for each bandwidth. A board whose RF chip modulates only its microphone, so that the modem's FM transmitter carries nothing but the APRS tones, sets `hrc_afsk_board_t.modem_tx`, and `hrc_afsk_attach` opens the limiter to 0x0F at both bandwidths.
 
 Where ring play doesn't reach the modulator on its own, the codec's digital mixer (datasheet 6.5.2.10-11) carries the DAC's
 audio into the ADC's record path, which is the FM transmit input. CR_MIX (codec 0x10: b7 mix_en, b6 load, b5:0 the
@@ -1143,7 +1145,10 @@ The timeslot mode of 2.10 with every slot sent, so the carrier runs from the fir
 between slots. One 36-byte TX RAM half is one 144-symbol chunk (30 ms at 4800 symbols/s).
 
 1. `tx_begin` (at least one chunk queued, the core has called the board's TX on): save RF_MOD_BIAS and write it scaled
-   (10.3); TXRX 0, SLOTON 0, WORK_MODE 0x80 then 0x22; both halves idle (the profile's idle byte); LAYER2_CONTROL
+   (10.3); RF_CONTROL takes the chip's `tx_pre_on` (0.4 ms, `hrc7000_air_tx_pre_on`), kept through a board's later
+   RF_CONTROL write and back to the board's at the end, a close or a suspend. With a board's larger value (2.1, for
+   its DMR bursts) the RF TX interrupt came for the session's first transmission only, and every later one ended
+   unkeyed (step 5); TXRX 0, SLOTON 0, WORK_MODE 0x80 then 0x22; both halves idle (the profile's idle byte); LAYER2_CONTROL
    0x82 (own TX timing); AUDIO_BUFFER_CLR 3. The copy stops for the transmission.
 2. The first RF TX interrupt keys the RF (the board's `rf` and `pa_arm` ops), once, held to the end. Until then, and
    for `HRC7000_AIR_TX_LEAD_SLOTS` (2) boundaries after it, each boundary sends an idle slot and the queue waits (no

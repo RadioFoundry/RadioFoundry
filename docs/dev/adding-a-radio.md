@@ -22,7 +22,7 @@ in `BOARD_DIRS`. The board then keeps only its wiring and what its chips leave t
 
 | Subdirectory | For |
 |---|---|
-| `platform/stm32f4/hrc` | an HR_C6000 or HR_C5000: DMR glue, I2S audio, the chip's ports, the stock codec host |
+| `platform/cortexm/hrc` with `platform/stm32f4/hrc` | an HR_C6000 or HR_C5000: DMR glue, I2S audio, the chip's ports (shared by every Cortex-M platform; the platform's `hrc/` gives the MCU side, `platform/cortexm/hrc/hrc_port.h`), and in `platform/stm32f4/hrc` the codec host (`vocoder.c`) |
 | `platform/stm32f4/spi_flash` | the data flash on SPI NOR, with its security registers. A flash that shares its bus with another device takes the board's bus lock (`bus_take`, `bus_give`) instead of the driver's own mutex |
 | `platform/stm32f4/fsmc_keypad` | a key matrix on the LCD data lines |
 | `platform/stm32f4/gps_uart` | a GPS module on a USART |
@@ -31,9 +31,9 @@ The board's own files:
 
 | File | Contents |
 |---|---|
-| `boards/<b>/board.mk` | `PLATFORM`, `APP_BASE` (where the image starts: the first byte the bootloader runs), `BOARD_DIRS` (the board directory and each driver it uses) and any `MCU_DEFS` of its own. STM32: `MCU` (the part, which picks the CMSIS define and start-up file) and `HSE_VALUE` (the crystal in Hz); optional `BOARD_HAL_MODULES` (HAL modules beyond the platform's, such as `hal_i2c`) |
+| `boards/<b>/board.mk` | `PLATFORM`, `APP_BASE` (where the image starts: the first byte the bootloader runs), `BOARD_DIRS` (the board directory and each driver it uses) any `MCU_DEFS` of its own, and board values such as `DISPLAY_INSET` (the edges the bezel hides; [build-config.md](../build-config.md#board-values-and-variables)). STM32: `MCU` (the part, which picks the CMSIS define and start-up file) and `HSE_VALUE` (the crystal in Hz); optional `BOARD_HAL_MODULES` (HAL modules beyond the platform's, such as `hal_i2c`) |
 | `boards/<b>/board.toml` | The board registry entry: identity, status, flashing, codec route, the site's data. `tools/boards.py check` validates it against `board.mk`, the linker script and `board_t`. Every key is in [The board registry](board-registry.md). Copy a neighbor on the same platform |
-| `boards/<b>/config.mk` | Feature defaults where this radio differs from `platform/<p>/config.mk`, with `?=` (for example `CONFIG_USB ?= n` on a radio without USB, `CONFIG_DISPLAY_INSET`), each with the reason. Also `BOARD_UNSUPPORTED` (switches its hardware can't do, one a line with the reason: `BOARD_UNSUPPORTED += AM_RX  # no air band receiver`), `BOARD_NOT_WRITTEN` (the same form: the hardware can, the driver or glue isn't written yet, with `CONFIG_X ?= n`; ci.sh's maximal build leaves both lists off, [the rule](../build-config.md#unsupported-not-written-unconfirmed)), `BOARD_REQUIRED` (switches it can't build without; ci.sh skips their `no-` build) and `MAXIMAL_VARS` (make variables for that build, e.g. `LTO=1`) |
+| `boards/<b>/config.mk` | Feature defaults where this radio differs from `platform/<p>/config.mk`, with `?=` (for example `CONFIG_USB ?= n` on a radio without USB), each with the reason. Also `BOARD_UNSUPPORTED` (switches its hardware can't do, one a line with the reason: `BOARD_UNSUPPORTED += AM_RX  # no air band receiver`), `BOARD_NOT_WRITTEN` (the same form: the hardware can, the driver or glue isn't written yet, with `CONFIG_X ?= n`; ci.sh's maximal build leaves both lists off, [the rule](../build-config.md#unsupported-not-written-unconfirmed)), `BOARD_REQUIRED` (switches it can't build without; ci.sh skips their `no-` build) and `MAXIMAL_VARS` (make variables for that build, e.g. `LTO=1`) |
 | `boards/<b>/memory.ld` | The memory map: the codec symbols, then `MEMORY` (the application's `FLASH` region from `__app_start`, which the Makefile defines from `APP_BASE`, and the RAM regions), then `INCLUDE common.ld`, the platform's sections. Keep the region's end below the codec. Keep the application out of every flash sector the codec touches (not only the codec bytes), so rfoundry can update the firmware without erasing the codec. The flashing tools read the region and the codec symbols from it, and derive the erasable sectors and the protected range ([release.md](release.md#sector-maps)) |
 | `boards/<b>/freertos_board.h` | Optional: RTOS settings that differ from `platform/<p>/FreeRTOSConfig.h` (the heap size, for example), read before its defaults |
 | `boards/<b>/board.c` | The `board_t` descriptor, the key map, bands, power level names |
@@ -65,7 +65,7 @@ Look at the boards on your platform for a model (`tools/boards.py list --platfor
 | Field | Fill with |
 |---|---|
 | `name` | The model as shown in About and the hotspot's description |
-| `caps` | `CAP_KEYPAD`, `CAP_ENCODER`, `CAP_GPS`, `CAP_DMR`, `CAP_VOLUME_POT`, `CAP_AM_RX`, `CAP_BCAST_FM`, `CAP_NO_BATTERY` (a mobile on a fixed supply: no battery UI, no battery monitor; leave `battery_mv` and `battery_pct` NULL, and set `hal_power_t.supply_mv` if the radio measures its DC input: [radio-features.md](../spec/radio-features.md), battery) |
+| `caps` | `CAP_KEYPAD`, `CAP_ENCODER`, `CAP_GPS`, `CAP_DMR`, `CAP_VOLUME_POT`, `CAP_AM_RX`, `CAP_BCAST_FM`, `CAP_BEEP_NOT_ON_AIR` (beeps can't sound while DMR transmits), `CAP_BEEP_NOT_IN_FM_TX` (nor while FM transmits: an FM start tone set to the speaker plays before keying), `CAP_NO_BATTERY` (a mobile on a fixed supply: no battery UI, no battery monitor; leave `battery_mv` and `battery_pct` NULL, and set `hal_power_t.supply_mv` if the radio measures its DC input: [radio-features.md](../spec/radio-features.md), battery) |
 | `bands`, `band_count` | Receive ranges, each with `tx` true where transmit is allowed |
 | `power_count`, `power_names`, `power_default` | Power levels as short labels, lowest first, and the default index |
 | `power_bands`, `power_band_count` | Optional: the labels per band, where a level gives a different power on each band (a top level of 45 W on one band, 50 W on the other). Same `power_count` on every band; a frequency in no entry uses `power_names` |
@@ -77,7 +77,7 @@ Look at the boards on your platform for a model (`tools/boards.py list --platfor
 | `variant_mismatch` | Optional: true when a marker the board reads suggests another hardware version than the image's build option. A warning only: the diagnostics page shows a line, the debug link `board.variant_mismatch=1`, and the radio still transmits. Use for a marker not yet confirmed on every radio |
 | `battery_low_mv`, `battery_critical_mv` | Battery warning levels; 0 for none |
 | `audio_tap`, `bcast`, `afsk` | Optional: audio path taps, a broadcast FM receiver, APRS AFSK transmit and receive audio |
-| `air`, `baseband` | Optional: the modem chip's air interface provider for the modes the core frames itself (P25, NXDN; [air-interface.md](../spec/air-interface.md) 3), and the sample taps the soft modem receives through (section 6). The platform's DMR glue exports `air` (`stm32_hrc_air`, `hrc_air`) and a macro for the tap (`STM32_HRC_BASEBAND`, `HRC_BASEBAND`); the board builds its tap with its measured band and receive equalizer and points both `baseband` and the glue hook (`air_tap`, `copy`) at it. Without `air`, list `P25`, `P25_TRUNK`, `P25_PHASE2` and `NXDN` in `BOARD_NOT_WRITTEN` |
+| `air`, `baseband` | Optional: the modem chip's air interface provider for the modes the core frames itself (P25, NXDN; [air-interface.md](../spec/air-interface.md) 3), and the sample taps the soft modem receives through (section 6). The platform's DMR glue exports `air` (`hrc_glue_air`, `hrc_air`) and a macro for the tap (`HRC_GLUE_BASEBAND`, `HRC_BASEBAND`); the board builds its tap with its measured band and receive equalizer and points both `baseband` and the glue hook (`air_tap`, `copy`) at it. Without `air`, list `P25`, `P25_TRUNK`, `P25_PHASE2` and `NXDN` in `BOARD_NOT_WRITTEN` |
 | `gps` | With `CAP_GPS`: the GPS receiver ([hal_gps.h](../../hal/hal_gps.h)): whether the module was heard, and its power for Settings > Location > GPS. The platform drivers export one (`stm32_gps`, `hrc_gps`); the board gives them its UART and a power hook |
 
 Optional hooks may be NULL; the core checks them.
@@ -170,7 +170,8 @@ one without a label.
    `AIR_FIT_UNTESTED` until the board sets the glue's `air_verified`, which it does only after P25 and NXDN were
    checked on air both ways: `tests/hil/test_p25.py` (`test_p25_rx_from_bench`, `test_p25_tx_off_air`) and
    `tests/hil/test_nxdn.py` (`test_nxdn_rx_speech`, `test_nxdn_tx_off_air`, both rates). Check DMR voice right after
-   each: P25 runs in memory the DMR vocoder lends where the platform has that (`hal_vocoder_t.lend`). A mode the
+   each: P25 runs in memory the DMR vocoder lends where the platform has that (`hal_vocoder_t.lend`),
+   and YSF's VW needs it on every platform ([ysf.md](../spec/ysf.md) 5.5: without it YSF is DN only). A mode the
    provider can't fit stays in `BOARD_NOT_WRITTEN` with the reason.
 8. CPS, so qdmr can program it.
 9. Flashing from where an owner starts:

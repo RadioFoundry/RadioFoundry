@@ -100,6 +100,33 @@ The 5 W column is reported as PC6 for the VHF/UHF PA switch and PD8 for the back
 dimming of writes BSRR of the backlight pin's port, so on the 10 W radio the DMA target is GPIOC instead
 of GPIOD.
 
+### 3.1 P25 receive on the Plus 10 W
+
+The Plus 10 W receives every air interface profile through the HR_C6000's FM copy
+([modem-hrc6000.md](modem-hrc6000.md) 10.6, `hrc_glue_dmr_board_t.air_rx_copy`), not its correlator records (10.2).
+Through the correlator, a P25 call played its first two units and then nothing (#1001, #1384).
+
+Measured on one radio, P25 conventional from a DM-32UV at short range:
+
+| What | Correlator records | FM copy |
+|---|---|---|
+| Units decoded | 2, then none for the rest of the call | 72 |
+| Voice frames | 18, 11 bad | 639, 1 bad |
+
+What the correlator records showed (debug link view `air`, and 16 records read as the chip gave them):
+
+- The four levels are clean: peaks at about -25, -8, +9 and +27 counts, so the receiver and its filters are not the
+  cause.
+- The chip's sync detections come where the signal's syncs are, 864 symbols apart.
+- A record with a sync detection does not hold the pattern at air symbols 66-89: those places hold fixed values
+  (31, -1) and saturated runs, and no ordering of the record's places gives the pattern. Records without a detection
+  read right: the one clean sync in the stream was in one of those.
+- So each detection spoils the symbols around it, the NID and the start of the voice unit among them, and the level
+  scale taken from it (`airp.level16` about 186 against the real 416).
+
+Why this radio's chip fills those records differently from the 5 W's is not known. The 5 W radios keep the
+correlator.
+
 Pins those notes list that the DM-1701 spec doesn't (unverified), not used by RadioFoundry today: PB1 AT1846S GPIO0, PB2
 AT1846S GPIO6, PC3 not connected on a stock radio.
 
@@ -210,16 +237,17 @@ raw counts), so it is not confirmed.
 
 ## 7. TX power
 
-Same DAC (PA4) and level scheme as, with these interpolation fractions (220 MHz rows are the old
-firmware's untested estimates):
+Same DAC (PA4) and eight levels as the family ([hardware-dm1701.md](hardware-dm1701.md) 7): 250, 500 and 750 mW
+from the 1 W and 2 W drives, then the factory rows. The levels between the mid and high rows take these fractions
+(220 MHz rows are the old firmware's untested estimates):
 
-| Radio | Band | f0 | f1 | f2 | f3 |
-|---|---|---|---|---|---|
-| 5 W | VHF | 0.35 | 0.70 | 0.34 | 0.61 |
-| 5 W | 220 MHz | 0.38 | 0.70 | 0.30 | 0.59 |
-| 5 W | UHF | 0.40 | 0.70 | 0.25 | 0.55 |
-| Plus 10 W | VHF / 220 MHz | 0.58 | 0.83 | 0.21 | 0.45 |
-| Plus 10 W | UHF | 0.55 | 0.75 | 0.17 | 0.43 |
+| Radio | Band | u0 | u1 |
+|---|---|---|---|
+| 5 W | VHF | 0.34 | 0.61 |
+| 5 W | 220 MHz | 0.30 | 0.59 |
+| 5 W | UHF | 0.25 | 0.55 |
+| Plus 10 W | VHF / 220 MHz | 0.21 | 0.45 |
+| Plus 10 W | UHF | 0.17 | 0.43 |
 
 On the 10 W radio the top four levels are 2, 3, 5 and 10 W ([hardware-dm1701.md](hardware-dm1701.md) 7). Measured output (one radio) UHF 1.4 / 2.6 / 5.1 W,
 VHF 1.1 / 2.1 / 4.3 W (unverified).

@@ -32,8 +32,9 @@
 // the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it), and
 // received from -2500 to +2500 Hz off. make DB25D_DMR_AF_GAIN=N replaces it
 #ifndef DB25D_DMR_AF_GAIN
-#define DB25D_DMR_AF_GAIN	8u
+#define DB25D_DMR_AF_GAIN	8
 #endif
+_Static_assert(DB25D_DMR_AF_GAIN >= 0 && DB25D_DMR_AF_GAIN <= 15, "DB25D_DMR_AF_GAIN is 0x48 bits 3:0 (0-15)");
 
 static hrc7000_t *modem;
 
@@ -59,8 +60,8 @@ static const hrc_dmr_board_t dmr_board = {
 };
 
 // The speaker source for the modem's PCM (audio_pcm.c): the ring (prompt FIFO) on, or off. The modem's FM audio path
-// isn't used on this board (the main chip's audio goes by its own route, 3.3), so it stays off. The modem's line out
-// reaches the speaker amplifier with PTC18 low (radio_db25d.c speaker_pins())
+// is off for it: FM plays there only while APRS listens, and radio_db25d.c speaker_pins() turns it back on after the
+// beep. The modem's line out reaches the speaker amplifier with PTC18 low (radio_db25d.c speaker_pins())
 static void speaker_pcm(bool on)
 {
 	// beep.c repeats the call every block: rewriting AUDIO_CONTROL 50 times a second made its tones scratchy
