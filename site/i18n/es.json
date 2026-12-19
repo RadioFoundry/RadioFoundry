@@ -2276,6 +2276,7 @@
  "editor.update.gain.P25": "Programar canales P25 convencionales.",
  "editor.update.gain.P25_TRUNK": "Programar sistemas y canales troncalizados P25.",
  "editor.update.gain.NXDN": "Programar canales NXDN.",
+ "editor.update.gain.YSF": "Programar canales YSF.",
  "editor.update.go": "Actualizar firmware",
  "editor.update.later": "Ahora no",
  "editor.iddb.upgrade": "La {radio} admite una base de datos de ID más compacta: ocupa aproximadamente la mitad para los mismos nombres, así que caben más, y las escrituras posteriores envían solo lo que cambió. ¿Convertir esta? La próxima escritura la envía completa una vez.",

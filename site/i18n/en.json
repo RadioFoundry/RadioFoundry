@@ -2276,6 +2276,7 @@
  "editor.update.gain.P25": "Program P25 conventional channels.",
  "editor.update.gain.P25_TRUNK": "Program P25 Trunking systems and channels.",
  "editor.update.gain.NXDN": "Program NXDN channels.",
+ "editor.update.gain.YSF": "Program YSF channels.",
  "editor.update.go": "Update Firmware",
  "editor.update.later": "Not Now",
  "editor.iddb.upgrade": "The {radio} can hold a more compact ID database: about half the room for the same names, so more of them fit, and later writes send only what changed. Convert this one? The next write sends it in full once.",
