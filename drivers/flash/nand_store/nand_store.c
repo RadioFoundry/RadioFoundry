@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // One SPI NAND shared by the radio's tasks, and the core's storage in a window of its blocks (nand_store.h)
 #include "nand_store.h"
+#include "flash/spi_nand/spi_nand_bbt.h"
 #include "hal_time.h"
 #include "app/watchdog.h"
 #include "FreeRTOS.h"
@@ -11,6 +12,8 @@
 static const nand_store_cfg_t *cfg;
 static bool ready;
 static SemaphoreHandle_t lock;
+static uint32_t bbt_slot;	// the chip's bad-block table (cfg->bbt): its current copy, once found
+static bool bbt_found;
 #if CONFIG_NAND_STORAGE && NAND_STORE_BLOCKS
 // The board's map, with openfw_end moved down to ext_addr when the ID database's range doesn't mount
 static hal_flash_map_t map;
@@ -47,6 +50,7 @@ bool nand_store_init(const nand_store_cfg_t *c)
 		lock = xSemaphoreCreateRecursiveMutex();
 	}
 	nand_store_lock();
+	bbt_found = false;
 	ready = spi_nand_probe(cfg->nand);
 	if (ready) {
 		spi_nand_fit(cfg->nand);	// the size and the write window from the part fitted
@@ -70,10 +74,48 @@ uint32_t nand_store_blocks(void)
 	return ready ? cfg->nand->blocks : 0;
 }
 
+static bool bbt_read(void *ctx, uint32_t addr, void *buf, uint32_t len)
+{
+	(void)ctx;
+	return spi_nand_read_any(cfg->nand, addr, buf, len, NULL);
+}
+
+// The table's current copy (cfg->bbt). Kept once found; until then every read scans again, so a failed scan never
+// stands for the boot. With no table, addresses are their own: factory data's own marks say whether it is there
+static bool bbt_have(void)
+{
+	if (!bbt_found) {
+		bbt_found = spi_nand_bbt_find(bbt_read, NULL, &bbt_slot);
+	}
+	return bbt_found;
+}
+
+// A read at a byte address, each block's part through the table when the board has one
+static bool read_mapped(uint32_t addr, uint8_t *buf, uint32_t len, bool any, uint32_t *ecc_failed)
+{
+	while (len != 0) {
+		uint32_t phys = addr, n = len;
+		if (cfg->bbt) {
+			uint32_t left = SPI_NAND_BBT_BLOCK_SIZE - (addr & (SPI_NAND_BBT_BLOCK_SIZE - 1u));
+			n = left < len ? left : len;
+			if (bbt_have() && !spi_nand_bbt_map_at(bbt_read, NULL, bbt_slot, cfg->nand->blocks, addr, &phys)) {
+				return false;
+			}
+		}
+		if (!(any ? spi_nand_read_any(cfg->nand, phys, buf, n, ecc_failed) : spi_nand_read(cfg->nand, phys, buf, n))) {
+			return false;
+		}
+		addr += n;
+		buf += n;
+		len -= n;
+	}
+	return true;
+}
+
 bool nand_store_read(uint32_t addr, void *buf, uint32_t len)
 {
 	nand_store_lock();
-	bool ok = ready && spi_nand_read(cfg->nand, addr, buf, len);
+	bool ok = ready && read_mapped(addr, buf, len, false, NULL);
 	nand_store_unlock();
 	return ok;
 }
@@ -81,7 +123,7 @@ bool nand_store_read(uint32_t addr, void *buf, uint32_t len)
 bool nand_store_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed)
 {
 	nand_store_lock();
-	bool ok = ready && spi_nand_read_any(cfg->nand, addr, buf, len, ecc_failed);
+	bool ok = ready && read_mapped(addr, buf, len, true, ecc_failed);
 	nand_store_unlock();
 	return ok;
 }
@@ -162,6 +204,12 @@ bool nand_store_dev_block_bad(void *ctx, uint16_t block, bool *bad)
 	nand_store_lock();
 	uint32_t phys_block = (uint32_t)rg->first + block;
 	bool ok = ready && block < rg->blocks && spi_nand_block_bad(cfg->nand, phys_block, bad);
+	if (ok && !*bad && cfg->bbt && bbt_have()) {
+		// A block the chip's table lists, as bad or as a spare holding moved factory data, is never ours. The table
+		// counts 128 KB blocks
+		uint32_t at = phys_block * cfg->nand->pages_per_block * cfg->nand->page_size;
+		ok = spi_nand_bbt_reserved_at(bbt_read, NULL, bbt_slot, at >> SPI_NAND_BBT_BLOCK_BITS, bad);
+	}
 	nand_store_unlock();
 	return ok;
 }

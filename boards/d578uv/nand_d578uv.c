@@ -96,6 +96,7 @@ static uint8_t ext_flags[D578UV_NAND_IDDB_BLOCKS];
 
 static const nand_store_cfg_t store = {
 	.nand = &nand,
+	.bbt = true,	// the calibration and the other factory data are read through the chip's table
 #if CONFIG_NAND_STORAGE
 	.map = &map,
 	.sectors = SECTORS,
