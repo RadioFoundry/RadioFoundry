@@ -454,6 +454,26 @@ static const flow_t flows[] = {
 	{ "9 power count=2 stays 2 steps", "powercfg:2,0 power:0",
 	  "quick 1 expect:power=1 1 back", "power=0 screen=home", 4, false },
 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
+#if CONFIG_SUBTONE
+	// Tone (quick 3) on an FM channel with TX 100.0, no RX tone: # picks the side(s), Up/Dn step, closing the editor
+	// applies what it shows; the tile shows both tones when they differ
+	{ "9 tone: # to RX, Up sets RX only", "down", "quick 3 ctx up ok",
+	  "screen=quick txtone=ctcss:1000 rxtone=ctcss:670", 5, false },
+	{ "9 tone: TX and RX differ, the tile shows both", "down quick 3 ctx up ok", "", "shows=T100.0 shows=R67.0", 0,
+	  false },
+	{ "9 tone: # to both, OK makes them the same", "down quick 3 ctx up ok", "3 ctx ctx ok",
+	  "txtone=ctcss:1000 rxtone=ctcss:1000 shows=100.0 hides=R67.0", 4, false },
+	{ "9 tone: RX only shows R", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok", "",
+	  "txtone=none:0 rxtone=ctcss:670 shows=R67.0", 0, false },
+	{ "9 tone: RX only, # to both, None, OK clears it", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
+	  "3 ctx ctx ok", "txtone=none:0 rxtone=none:0 shows=None", 4, false },
+	{ "9 tone: Down to None on RX clears only RX", "down quick 3 ctx up ok", "3 ctx down ok",
+	  "txtone=ctcss:1000 rxtone=none:0", 4, false },
+	{ "9 tone: BACK drops a # not applied", "down quick 3 ctx up ok", "3 ctx ctx back",
+	  "screen=home txtone=ctcss:1000 rxtone=ctcss:670", 4, false },
+	{ "9 tone: a digit to another tile applies it too", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
+	  "3 ctx ctx 2", "txtone=none:0 rxtone=none:0", 4, false },
+#endif
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 	{ "10 privacy", "", "quick 6 back", "privacy=1 screen=home", 3, false },
 #endif
