@@ -244,7 +244,7 @@ bool bt_scan(bool ptt_button)
 
 bool bt_connect(const hal_bt_peer_t *p)
 {
-	user_asked(p, false);
+	user_asked(p, p->kind == HAL_BT_KIND_PTT);	// the module links the button it finds
 	return board.bt != NULL && board.bt->connect(p);
 }
 
@@ -477,8 +477,8 @@ static bool is_refused(const uint8_t addr[6])
 	return false;
 }
 
-// A linked device is the one the user just asked for: the device connected to, a PTT button after a button search,
-// else one of the search's results. Anyone else nearby who links meanwhile is asked about
+// A linked device is the one the user just asked for: the device connected to, a PTT button after a button search or
+// connect, else one of the search's results. Anyone else nearby who links meanwhile is asked about
 static bool user_pick(const hal_bt_peer_t *p)
 {
 	static const uint8_t zero[6];

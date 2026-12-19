@@ -685,6 +685,12 @@ static void test_user_pick(void)
 	links = 0;
 	link_up(&target);
 	CHECK(bt_is_paired(target.addr) && linked[0].uses == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	// Connect to a PTT button: the module links the button it finds, which may be another one
+	links = 0;
+	hal_bt_peer_t named = peer(0x75, HAL_BT_KIND_PTT, "PTT-1"), button = peer(0x76, HAL_BT_KIND_PTT, "PTT-2");
+	CHECK(bt_connect(&named));
+	link_up(&button);
+	CHECK(bt_is_paired(button.addr) && linked[0].uses != 0u);
 }
 
 int main(void)
