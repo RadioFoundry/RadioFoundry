@@ -103,6 +103,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x0007 | Start tone | record | The signaling tone of a transmission's start: outputs and chain (3.3) | `sig_dmr[0]`, `sig_fm[0]`, `sig_hz[0]`, `sig_ms[0]` | Signaling tones in the build (`CONFIG_SIG_TONES`) |
 | 0x0008 | End tone | record | The same for a transmission's end | `sig_dmr[1]`, `sig_fm[1]`, `sig_hz[1]`, `sig_ms[1]` | `CONFIG_SIG_TONES` |
 | 0x0009 | Idle tone | record | The same for a reception's end (no on-air output) | `sig_dmr[2]`, `sig_fm[2]`, `sig_hz[2]`, `sig_ms[2]` | `CONFIG_SIG_TONES` |
+| 0x000A | Power-on tone | record | The same for power-on, with up to 32 steps: one setting for every mode in the DMR byte, none, standard or custom (no on-air output) | `sig_dmr[3]` (`sig_fm[3]` the same), `radio_melody_t` (the radio core's, not in `radio_settings_t`) | `CONFIG_SIG_TONES` |
 | 0x0100 | Systems | record list | 0x0100-0x01FF: system n's record ([channel-modes.md](channel-modes.md) 7.1) | none (codeplug data) | the system's type built |
 | 0x0200 | System entries | record list | 0x0200-0x02FF: a system's sites, channels and plan rows ([channel-modes.md](channel-modes.md) 7.2) | none | the system's type built |
 | 0x0300 | System secrets | record list | 0x0300-0x03FF: system n's own secret ([channel-modes.md](channel-modes.md) 7.4) | none | the system's type built |
@@ -197,10 +198,20 @@ it had them, and the other five follow):
 - A record shorter than 32 bytes (the first version's 17, say) reads with the missing fields zero. A longer one (a later version) is read from the
   front.
 - The record is absent for the reader when a field is outside what the setting takes: an output of 3 or 4 for the end
-  of a reception, a frequency over 3400 Hz or not a multiple of 10, or a length over 900 ms. Nothing is
-  clamped (3.1).
+  of a reception, a power-on value over 3, a frequency over 3400 Hz or not a multiple of 10, or a length over 900 ms.
+  Nothing is clamped (3.1).
+- The power-on record (0x000A) has one setting, for every mode, in the DMR byte: 0 no tone, 2 the standard sound, 3 the
+  melody of its steps (the standard sound when it has none); 1 reads as 0. A writer puts the same value in the FM byte,
+  and a reader ignores the FM byte. It is longer, 98 bytes, for a melody of up to 32 steps (10 s in all); the first 32
+  bytes are the layout above (steps 1 to 10), and then:
+
+| Offset | Size | Field |
+|---|---|---|
+| 32 | 44 | Frequencies of steps 11 to 32, u16 each, as above |
+| 76 | 22 | Lengths of steps 11 to 32, as above |
+
 - A record whose key is present holds over the radio's own copy (5.2). The radio writes the whole record when one of
-  its fields changes from the menu, and keeps the bytes after the 32nd (4).
+  its fields changes from the menu (32 bytes, 98 for power-on), and keeps the bytes after those (4).
 
 ## 4. Rules for readers and writers
 

@@ -96,26 +96,27 @@ static inline bool radio_tone_off(uint8_t tones_off, uint8_t b)
 
 #if CONFIG_SIG_TONES
 // The signaling tones' records (sigtone.h sig_rec_t), one key per event: CODEPLUG_KEY_SIG_BEGIN + sig_event_t. The radio's
-// own copy is radio_settings_t.sig_*, so these two turn it into the record and back
-static inline void radio_sig_get(const radio_settings_t *s, sig_event_t ev, sig_rec_t *r)
+// own copy is radio_settings_t.sig_* and, for the power-on melody's steps, radio_melody_t; these turn them into the
+// record and back
+_Static_assert(sizeof(((radio_melody_t *)0)->ms10) == SIG_POWER_STEPS, "radio_melody_t holds the melody's steps");
+
+// The chain of an event before power-on in s: SIG_STEPS frequencies and lengths
+static inline const uint16_t *radio_sig_hz_c(const radio_settings_t *s, sig_event_t ev)
 {
-	r->dmr = s->sig_dmr[ev];
-	r->fm = s->sig_fm[ev];
-	for (unsigned i = 0; i < SIG_STEPS; i++) {
-		r->hz[i] = s->sig_hz[ev][i];
-		r->ms10[i] = s->sig_ms[ev][i];
-	}
+	return s->sig_hz[ev];
 }
 
-static inline void radio_sig_put(radio_settings_t *s, sig_event_t ev, const sig_rec_t *r)
+static inline const uint8_t *radio_sig_ms_c(const radio_settings_t *s, sig_event_t ev)
 {
-	s->sig_dmr[ev] = r->dmr;
-	s->sig_fm[ev] = r->fm;
-	for (unsigned i = 0; i < SIG_STEPS; i++) {
-		s->sig_hz[ev][i] = r->hz[i];
-		s->sig_ms[ev][i] = r->ms10[i];
-	}
+	return s->sig_ms[ev];
 }
+
+// The event's record from s and, for power-on, the melody m (NULL: its steps read as none). In radio_sm.c, one copy for
+// the radio core and the UI's storage service
+void radio_sig_get(const radio_settings_t *s, const radio_melody_t *m, sig_event_t ev, sig_rec_t *r);
+
+// The record into s and, for power-on, the melody m (NULL: left as it is)
+void radio_sig_put(radio_settings_t *s, radio_melody_t *m, sig_event_t ev, const sig_rec_t *r);
 #endif
 
 #endif
