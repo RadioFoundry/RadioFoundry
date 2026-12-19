@@ -62,6 +62,8 @@ listen to), "Encrypted: not played" and "No codec: voice off". Hold **Monitor** 
 
 On FM, the activity region shows "Receiving" while the squelch is open, or "Squelch open" (monitor).
 
+On a trunked P25 channel, the radio waits for a voice grant before playing a call or lighting the green receive LED.
+
 ## Transmitting
 
 While you hold **PTT**, the screen shows TALKING, the target, the timeslot and color code (DMR), the time on air and
