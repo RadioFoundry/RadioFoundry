@@ -2996,6 +2996,11 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		dirty = true;
 	}
 	ui_st.battery_pct = bat;
+	bool chg = RFOUNDRY_CHARGE && has_batt && board.power != NULL && board.power->charging != NULL && board.power->charging();
+	if (chg != ui_st.charging) {
+		ui_st.charging = chg;
+		dirty = true;
+	}
 	battery_tick(v);
 	// A banner's countdown ticks; one that waits for the user has none
 	bool fast = v->state == RS_TX || stack[sp].scr == SCR_DIAG || (ui_st.banner.kind != UI_BANNER_NONE && !ui_st.banner.hold);

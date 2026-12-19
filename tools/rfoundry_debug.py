@@ -59,6 +59,8 @@
     rfoundry_debug.py air open --profile p25 [--dev HZ] [--hard-only]  a session on the board's provider
     rfoundry_debug.py air rx --seconds S --out F.jsonl                 its receive chunks
     rfoundry_debug.py air tx --syms F [--max-ms MS]                    send the file's symbols (the radio core keys)
+    rfoundry_debug.py air sweep [--f1 HZ --f2 HZ --seconds S --dev HZ] --out F.json   a measuring sweep past the
+                                                tap's equalizers; F.json holds what regenerates it sample for sample
     rfoundry_debug.py --port dmrip:ID[@HOST[:PORT]] CMD   the debug link over the air (CONFIG_DEBUGLINK_DMRIP;
                                                 debuglink.md 7): reads, and changes only in a detour
     rfoundry_debug.py view --section S --prefix P    only the keys that start with P, in small pages (over the air)
@@ -84,6 +86,7 @@ a radio error, 2 on a usage or connection problem.
 """
 import argparse
 import json
+import math
 import os
 import socket
 import struct
@@ -120,11 +123,12 @@ HWOPT = 0x21                        # the board's hardware options (docs/spec/de
 HWOPT_OP_LIST, HWOPT_OP_SET = range(2)
 AIR = 0x24                          # the air interface on the bench (CONFIG_AIR_RAW; docs/spec/debuglink.md 3.28)
 AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, AIR_OP_CLOSE, AIR_OP_RX_READ, \
-    AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
+    AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT, AIR_OP_TX_SIGNAL = range(13)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 BT = 0x2A                           # the Bluetooth module's bring-up (CONFIG_BT_HOSTLINK; docs/spec/debuglink.md 3.32)
 BT_OP_AT, BT_OP_LINES = range(2)
+FOTA = 0x2B                         # FOTA updates: transfer, verify, install (CONFIG_FOTA; docs/spec/debuglink.md 3.33)
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
 AIR_FIT = {0x1: "rx", 0x2: "tx", 0x4: "soft", 0x8: "shape_approx", 0x10: "dev_approx", 0x20: "rate_doubled",
@@ -136,6 +140,11 @@ AIR_PROFILES = {
             "slot_syms": 0, "sync_every_syms": 864, "idle": 0x5F,
             "syncs": [{"id": 0, "nsyms": 24, "max_errs": 4, "flags": 0, "frame_at": 0,
                        "syms": bytes([0x55, 0x75, 0xF5, 0xFF, 0x77, 0xFF])}]},
+    # NXDN 9600 (core/nxdn/nxdn_rx.c): root raised cosine, the frame sync only
+    "nxdn96": {"sym_rate": 4800, "levels": 4, "shape": 0, "shape_param": 20, "dev_outer_hz": 2400, "timing": 0, "bw": 0,
+               "slot_syms": 0, "sync_every_syms": 0, "idle": 0x5F,
+               "syncs": [{"id": 0, "nsyms": 10, "max_errs": 2, "flags": 0, "frame_at": 0,
+                          "syms": bytes([0xCD, 0xF5, 0x90])}]},
 }
 CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4}
 CRASH_TOKEN = 0x48535243            # 'CRSH'
@@ -471,6 +480,7 @@ class DebugLink:
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
     _held = False
     _hold_t = 0.0
+    _rehold = False                     # pause_hold let go: the next request holds again
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None):
         """rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
@@ -529,6 +539,13 @@ class DebugLink:
         elif ok:
             self._held = True
         return ok
+
+    def pause_hold(self):
+        """Let go of the hold while this client goes quiet for a while (tests that don't use the radio), so its link
+        watch doesn't restart the radio; the next request holds again."""
+        if self._held:
+            self.hold(False)
+            self._rehold = True
 
     def close(self):
         if self._held:
@@ -622,8 +639,9 @@ class DebugLink:
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
-        if self._held and time.monotonic() - self._hold_t > 20.0:
-            self.hold(True)             # the radio may have restarted since
+        if self._rehold or (self._held and time.monotonic() - self._hold_t > 20.0):
+            self._rehold = False
+            self.hold(True)             # paused, or the radio may have restarted since
         end_busy = time.monotonic() + busy_wait
         while True:
             data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)
@@ -996,6 +1014,10 @@ class DebugLink:
 
     def air_tx_abort(self):
         self.request(AIR, bytes([AIR_OP_TX_ABORT]))
+
+    def air_tx_signal(self, step, grow, n, lead, tail, fade, dev_hz):
+        """Queue the measuring signal (hal_air.h air_tx_signal_t) in place of symbols; air_tx_key sends it"""
+        self.request(AIR, struct.pack("<BQIIIIHH", AIR_OP_TX_SIGNAL, step, grow, n, lead, tail, fade, dev_hz))
 
     def iddb(self, dmr_id=0):
         """The DMR ID database as the radio sees it, and the text it shows for dmr_id: {format, records, found, text}"""
@@ -2635,7 +2657,7 @@ def cmd_data(link, a):
     return 0
 
 
-CHIP_STM32F4, CHIP_HRC7000, CHIP_GD32F30X, CHIP_AT32F43X = 0, 1, 2, 3   # INFO_CHIP's family byte (debuglink.md 3.9)
+CHIP_STM32F4, CHIP_HRC7000, CHIP_GD32F30X, CHIP_AT32F43X, CHIP_STM32U5 = 0, 1, 2, 3, 4   # INFO_CHIP's family byte (debuglink.md 3.9)
 
 
 def decode_chip(r):
@@ -2712,10 +2734,11 @@ def dump_path_ok(path):
 
 def print_chip(c):
     if c["family"] != CHIP_STM32F4:
-        name = {CHIP_HRC7000: "HR_C7000", CHIP_GD32F30X: "GD32F30x", CHIP_AT32F43X: "AT32F43x"}.get(
+        name = {CHIP_HRC7000: "HR_C7000", CHIP_GD32F30X: "GD32F30x", CHIP_AT32F43X: "AT32F43x",
+                CHIP_STM32U5: "STM32U5"}.get(
             c["family"], f"family {c['family']}")
         print(f"chip     {name} (no ID or option byte registers)")
-        if c["family"] in (CHIP_GD32F30X, CHIP_AT32F43X):
+        if c["family"] in (CHIP_GD32F30X, CHIP_AT32F43X, CHIP_STM32U5):
             print(f"flash    {c['flash_kb']} KB")
             print(f"uid      {c['uid'][2]:08X}{c['uid'][1]:08X}{c['uid'][0]:08X} (token 0x{c['token']:08X})")
             return
@@ -3212,6 +3235,8 @@ def cmd_air(link, a):
                     time.sleep(0.02)
         print(f"{chunks} chunks, {dropped} dropped on the radio -> {a.out}")
         return 1 if dropped else 0
+    elif a.op == "sweep":
+        return cmd_air_sweep(link, a)
     elif a.op == "tx":
         if not a.syms:
             print("air tx: --syms FILE (dibits packed four to a byte, the first in bits 7-6)", file=sys.stderr)
@@ -3400,6 +3425,16 @@ def self_test_rx2():
         check(False, "--rx2 rx2 refused")
     except SystemExit as e:
         check(e.code == 2, "--rx2 rx2 refused by the command line")
+    # a paused hold: let go once, held again (with the watch) by the next request, not let go twice
+    f = _FakeLink([b"\x00", b"\x00", b"\x00", b"\x00board=X\n"])
+    link = DebugLink(s=f)
+    link.hold_watch_s = 120
+    link.hold(True)
+    link.pause_hold()
+    link.pause_hold()
+    link.version()
+    check([b[2] for b in f.sent] == [LINK_HOLD, LINK_HOLD, LINK_HOLD, VERSION] and f.sent[1][6] == 0 and
+          f.sent[2][4:9] == bytes([3, 0, 1]) + struct.pack("<H", 120), "a paused hold: let go, then held before the next request")
     print(f"rfoundry_debug RX2 self-test {'PASSED' if not fails else 'FAILED'} ({len(fails)} failures)")
     return not fails
 
@@ -3685,17 +3720,23 @@ def main(argv=None):
     p.add_argument("--wait", type=float, default=0.5, help="at: seconds to wait for the module's replies")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_BENCH_DIAG builds; docs/spec/debuglink.md 3.28)")
-    p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
-    p.add_argument("--seconds", type=float, default=5.0, help="tap, rx: how long")
+    p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "sweep", "restart", "abort", "close"])
+    p.add_argument("--seconds", type=float, default=5.0, help="tap, rx, sweep: how long")
     p.add_argument("--out", help="tap: raw samples; rx: one JSON chunk per line")
     p.add_argument("--bits", type=int, choices=[8, 16], default=16, help="tap: sample width (8 halves the link load)")
     p.add_argument("--shift", type=int, default=8, help="tap --bits 8: right shift before the clip")
     p.add_argument("--profile", choices=sorted(AIR_PROFILES), default="p25", help="open: the mode's profile")
-    p.add_argument("--dev", type=int, help="open: outer deviation in Hz instead of the profile's")
+    p.add_argument("--dev", type=int, help="open: outer deviation in Hz instead of the profile's; sweep: its peak "
+                   "(default 1500)")
     p.add_argument("--hard-only", action="store_true", help="open: no soft values in the receive records")
     p.add_argument("--syms", help="tx: symbol file, dibits packed four to a byte, the first in bits 7-6")
     p.add_argument("--nsyms", type=int, help="tx: symbols in the file (default: all of it)")
-    p.add_argument("--max-ms", type=int, help="tx: the transmission's cap (default: its length + 1 s, 30 s at most)")
+    p.add_argument("--max-ms", type=int, help="tx, sweep: the transmission's cap (default: its length + 1 s, 30 s at most)")
+    p.add_argument("--f1", type=float, default=2.0, help="sweep: start, Hz")
+    p.add_argument("--f2", type=float, default=6000.0, help="sweep: end, Hz (the same as --f1: a steady tone)")
+    p.add_argument("--lead-ms", type=float, default=100.0, help="sweep: carrier only before it, after the settling time")
+    p.add_argument("--tail-ms", type=float, default=300.0, help="sweep: carrier only after it")
+    p.add_argument("--fade-ms", type=float, default=20.0, help="sweep: fade in and out")
     p = sub.add_parser("t3", help="a Tier III trunked system (docs/spec/debuglink.md 3.26): show (the t3 view), "
                        "start, stop, dereg, end, or setup: reset then stage one from the options and start it")
     p.add_argument("op", nargs="?", default="show",

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD32F30x system services (hal_system.h): chip identity, memory reads, reboot. No ROM bootloader entry from software
-// yet: the vendor bootloader's own update mode is the way back (the board's hardware page)
+// GD32F30x system services (hal_system.h): chip identity, memory reads, reboot (to the first stage's loader with
+// CONFIG_FOTA). No ROM bootloader entry from software
 #include <string.h>
 #include "config.h"
 #include "platform.h"
@@ -9,6 +9,7 @@
 #include "hal_system.h"
 #include "../cortexm/msp_stack.h"
 #include "../cortexm/sys_windows.h"
+#include "../cortexm/reboot_cm.h"
 #if CONFIG_SUPPORT_INFO
 #include "../cortexm/app_image.h"
 #endif
@@ -42,24 +43,10 @@ static uint32_t irq_stack_free(void)
 	return msp_stack_free();
 }
 
-static bool reboot(uint8_t mode)
-{
-	if (mode != HAL_REBOOT_NORMAL) {
-		return false;
-	}
-#if CONFIG_CRASH_LOG
-	hal_crash_soft_mark();
-#endif
-	__disable_irq();
-	board_rf_safe();
-	NVIC_SystemReset();
-	return false;
-}
-
 const hal_system_t gd32_system = {
 	.chip = chip,
 	.read = read,
-	.reboot = reboot,
+	.reboot = cortexm_reboot,
 	.mem_window = mem_window,
 	.irq_stack_free = irq_stack_free,
 	.reg = cortexm_reg,

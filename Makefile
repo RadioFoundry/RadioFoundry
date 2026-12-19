@@ -104,11 +104,14 @@ MCU_DEFS += $(OPTION_DEFS)
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
-BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
 # APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
 # AUDIO_TAP_FM_RX) says BOARD_APRS_TAP := y in its board.mk. The others receive through board.afsk and build no stream
 # for APRS (its buffers cost about 6.5 KB of RAM)
+# YSF VW on a board whose vocoder lends no memory (its modem codes the DMR voice): BOARD_YSF_VW_OWN := y in its
+# board.mk gives the full-rate voice a block of its own beside the YSF engine (radio_air.h), up to about 4.5 KB of RAM
+MCU_DEFS += -DRFOUNDRY_YSF_VW_OWN=$(if $(filter y,$(BOARD_YSF_VW_OWN)),1,0)
 MCU_DEFS += -DRFOUNDRY_APRS_TAP=$(if $(filter y,$(BOARD_APRS_TAP)),1,0)
 # The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
 # (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
@@ -407,7 +410,7 @@ LTO_3P ?= 0
 LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
-LDFLAGS += $(OPT) -flto=auto $(STACK_INFO)
+LDFLAGS += $(OPT) -flto=auto $(STACK_INFO) $(LTO_LD_EXTRA)
 ifeq ($(LTO_3P),1)
 CFLAGS_3P += -flto=auto
 endif

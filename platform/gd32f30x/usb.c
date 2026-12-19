@@ -61,15 +61,14 @@ void USBD_LP_CAN0_RX0_IRQHandler(void)
 	tud_int_handler(0);
 }
 
+// The same serial as the flash stub's and the first stage's (gd32_uid_hex), cut to len
 void gd32_usb_serial_number(char *buf, uint8_t len)
 {
-	static const char hex[] = "0123456789ABCDEF";
-	const uint8_t *uid = (const uint8_t *)GD32_UID_BASE;
+	char s[25];
+	gd32_uid_hex(s);
 	uint8_t n = 0;
-
-	for (uint8_t i = 0; (i < 12) && (n + 2 < len); i++) {
-		buf[n++] = hex[uid[i] >> 4];
-		buf[n++] = hex[uid[i] & 0x0F];
+	for (; n + 1u < len && s[n] != '\0'; n++) {
+		buf[n] = s[n];
 	}
 	buf[n] = '\0';
 }

@@ -1944,11 +1944,13 @@
     "spi_nand": {
      "mb": 256,
      "dual": true,
+     "page": 2048,
      "cs": "PB8",
      "clk": "PB15",
      "io0": "PB14",
      "io1": "PA15"
-    }
+    },
+    "ram_end": null
    },
    "variants": {
     "GD": [
@@ -4572,11 +4574,13 @@
     "spi_nand": {
      "mb": 256,
      "dual": true,
+     "page": 2048,
      "cs": "PB8",
      "clk": "PB15",
      "io0": "PB14",
      "io1": "PA15"
-    }
+    },
+    "ram_end": null
    },
    "variants": {
     "GD": [
@@ -4974,7 +4978,8 @@
      "cs": "PD7",
      "idle": []
     },
-    "spi_nand": null
+    "spi_nand": null,
+    "ram_end": 537001984
    },
    "variants": {},
    "anytone_models": {},
@@ -5858,7 +5863,8 @@
      "cs": "PD7",
      "idle": []
     },
-    "spi_nand": null
+    "spi_nand": null,
+    "ram_end": 537001984
    },
    "variants": {},
    "anytone_models": {},
@@ -6082,7 +6088,8 @@
       "PD14"
      ]
     },
-    "spi_nand": null
+    "spi_nand": null,
+    "ram_end": 537001984
    },
    "variants": {},
    "anytone_models": {},
@@ -6278,7 +6285,8 @@
      "cs": "PD7",
      "idle": []
     },
-    "spi_nand": null
+    "spi_nand": null,
+    "ram_end": 537001984
    },
    "variants": {},
    "anytone_models": {},

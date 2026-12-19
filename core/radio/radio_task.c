@@ -112,6 +112,7 @@ static bool shared_dual_on;
 static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
+static volatile bool transmitting;	// published view.state
 static SemaphoreHandle_t view_lock;
 static QueueHandle_t requests;
 
@@ -205,6 +206,7 @@ static void publish(void)
 #endif
 	xSemaphoreGive(view_lock);
 	power_off_wanted = sm.view.power_off;
+	transmitting = sm.view.state == RS_TX;
 	if (sm.power_off_req) {
 		power_off_busy = sm.power_off_busy;
 	}
@@ -448,7 +450,7 @@ static void satellite_set_locked(bool locked)
 }
 #endif
 
-void radio_core_start(void)
+void radio_core_locks(void)
 {
 #if CONFIG_APRS
 	aprs_set_lock(copy_lock, copy_unlock);
@@ -462,6 +464,10 @@ void radio_core_start(void)
 #if CONFIG_DMR_EMERGENCY
 	dmr_emergency_set_lock(data_lock, data_unlock);	// the same short copies
 #endif
+}
+
+void radio_core_start(void)
+{
 	view_lock = xSemaphoreCreateMutex();
 	requests = xQueueCreate(RADIO_QUEUE_LEN, sizeof(radio_req_t));
 	configASSERT(view_lock != NULL && requests != NULL);
@@ -511,6 +517,17 @@ void radio_get_view(radio_view_t *v)
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	*v = shared_view;
 	xSemaphoreGive(view_lock);
+}
+
+bool radio_battery_low(void)
+{
+	if (view_lock == NULL) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	const bool low = shared_view.battery != RADIO_BATT_OK;
+	xSemaphoreGive(view_lock);
+	return low;
 }
 
 void radio_get_channel_profile(channel_t *ch)
@@ -1056,6 +1073,11 @@ void radio_req_power_off_cancel(void)
 bool radio_power_off_busy(void)
 {
 	return power_off_busy;
+}
+
+bool radio_transmitting(void)
+{
+	return transmitting;
 }
 
 bool radio_power_off_wanted(void)

@@ -53,6 +53,7 @@
 #define SHOT_CHUNK_MAX		1000u	// screenshot bytes per reply (the RGB565 form)
 #define RADIO_OP_GAP_MS		20u	// radio requests at most this often (the radio core's queue holds 16)
 #define REBOOT_DELAY_MS		250u	// the REBOOT reply goes out over USB before the reset
+#define FOTA_REBOOT_DELAY_MS	1000u	// ... and the UI shows "Restarting to install"
 
 
 static dl_parser_t parser;
@@ -62,6 +63,11 @@ static bool radio_op_done;
 static bool reboot_pending;
 static uint8_t reboot_mode;
 static uint32_t reboot_token;
+#if CONFIG_FOTA
+static uint32_t reboot_delay_ms;
+#else
+#define reboot_delay_ms		REBOOT_DELAY_MS
+#endif
 
 
 // --- little endian helpers ---
@@ -722,7 +728,7 @@ static size_t cmd_reboot(const uint8_t *req, uint16_t len, uint8_t *out)
 static void reboot_now(void)
 {
 	reboot_pending = false;
-	hal_delay_ms(REBOOT_DELAY_MS);
+	hal_delay_ms(reboot_delay_ms);
 	uint8_t why = reboot_gate(reboot_mode, reboot_token);
 	if (why != DL_REBOOT_OK) {
 		dlog("debuglink: reboot %u aborted (%u)", reboot_mode, why);
@@ -733,6 +739,27 @@ static void reboot_now(void)
 		dlog("debuglink: reboot %u failed (%u)", reboot_mode, DL_REBOOT_ARM_FAILED);
 	}
 }
+
+#if CONFIG_FOTA
+static uint32_t later_at;	// a restart a network request armed: when it comes (bit 0 set), 0 none
+
+void debuglink_restart_later(uint32_t now_ms)
+{
+	if (reboot_pending) {
+		reboot_pending = false;
+		later_at = (now_ms + reboot_delay_ms) | 1u;
+	}
+}
+
+void debuglink_restart_poll(uint32_t now_ms)
+{
+	if (later_at != 0 && (int32_t)(now_ms - later_at) >= 0) {
+		later_at = 0;
+		reboot_delay_ms = 0;	// waited already: the network stack sent the reply meanwhile
+		reboot_now();
+	}
+}
+#endif
 
 // --- the settings / journal region (docs/spec/debuglink.md 3.13) ---
 

@@ -13,6 +13,7 @@
 #include "radio/radio_bands.h"
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"
+#include "radio/radio_imbe.h"
 // the call layer packs what a frame's codes corrected as the decoder reads it
 _Static_assert(P25_VOICE_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1) && P25_VOICE_ERRS(15, 3, 1) != IMBE_ERRS_LOST &&
 	       P25_IMBE_BYTES == IMBE_BYTES, "the voice frame or its error byte differ");
@@ -127,7 +128,7 @@ typedef struct {
 #endif
 #endif
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
-	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (modem_pcm)
+	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (radio_imbe.h)
 #endif
 } p25_mem_t;
 #if P25_P2_RX && defined(HAL_VOCODER_LEND_BYTES)
@@ -147,6 +148,9 @@ static union {
 #endif
 #if CONFIG_YSF
 	ysf_engine_t ysf;
+#endif
+#if RADIO_AIR_VW_OWN
+	radio_air_vw_mem_t vw;
 #endif
 } own_mem __attribute__((aligned(8)));
 #endif
@@ -168,6 +172,7 @@ static p25_mem_t *mem;			// while running
 
 #if CONFIG_IMBE
 #define TX_FRAMES	8	// encoded frames held for the engine (160 ms)
+#define TX_RESERVE_MS	120	// of them at the first frame sent: a settings save can hold the encoder up that long
 
 // The voice path (imbe/imbeVoice.h) behind the engine's hooks
 static void v_start(const p25_call_t *c, void *ctx) { (void)c; (void)ctx; imbeVoiceRxStart(); }
@@ -243,30 +248,11 @@ static bool p25_no_tx(void)
 	return conv_blocked_hz != 0 && conv_blocked_hz == conv_hz;
 }
 
-#if CONFIG_IMBE && RFOUNDRY_NO_PCM
-// A board with no PCM path of its own whose DMR modem carries the microphone and the speaker as PCM
-// (hal_dmr_modem_t.pcm_start): the voice path's stream, its block in the memory P25 runs in. DMR is stopped while
-// P25 runs, so the modem is free
-static bool modem_pcm_start(audio_block_cb_t cb, void *ctx)
-{
-	return mem != NULL && board.dmr->pcm_start(mem->pcm, cb, ctx);
-}
-
-static void modem_pcm_stop(void)
-{
-	board.dmr->pcm_stop();
-}
-
-static const hal_audio_t modem_pcm = { .start = modem_pcm_start, .stop = modem_pcm_stop, .slow_start = true };
-static bool modem_pcm_used;
-#endif
-
 // A transmission on the modem stream's microphone, from before key-up to after release (hal_dmr_modem_t.pcm_tx)
 static void modem_pcm_tx(bool on)
 {
-#if CONFIG_IMBE && RFOUNDRY_NO_PCM
-	if (modem_pcm_used && board.dmr->pcm_tx != NULL)
-		board.dmr->pcm_tx(on);
+#if CONFIG_IMBE
+	radio_imbe_pcm_tx(on);
 #else
 	(void)on;
 #endif
@@ -284,8 +270,8 @@ bool radio_p25_speaker_path(uint8_t p2)
 
 bool radio_p25_modem_pcm(void)
 {
-#if CONFIG_IMBE && RFOUNDRY_NO_PCM
-	return modem_pcm_used;
+#if CONFIG_IMBE
+	return radio_imbe_pcm_modem();
 #else
 	return false;
 #endif
@@ -296,13 +282,8 @@ void radio_p25_init(const hal_audio_t *audio)
 	set = defaults;
 	mem = NULL;
 	conv_blocked_hz = 0;
-#if CONFIG_IMBE && RFOUNDRY_NO_PCM
-	modem_pcm_used = audio == NULL && board.dmr != NULL && board.dmr->pcm_start != NULL && board.dmr->pcm_stop != NULL;
-	if (modem_pcm_used)
-		audio = &modem_pcm;
-#endif
 #if CONFIG_IMBE
-	imbeVoiceInit(audio);
+	radio_imbe_pcm_init(audio);
 	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
 #else
 	(void)audio;
@@ -694,6 +675,9 @@ static void p1_again(p25_mem_t *m, const p25_engine_cfg_t *cfg)
 	p25_engine_cfg_t c = *cfg;
 
 #if CONFIG_IMBE
+#if RFOUNDRY_NO_PCM
+	radio_imbe_pcm_block(m->pcm);
+#endif
 	imbeVoiceBegin(&m->voice, P25_VOICE_FRAMES, TX_FRAMES);
 #endif
 	if (!p25_engine_begin(&m->eng, board.air, &c, &h, NULL))
@@ -1037,6 +1021,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 #endif
 		radio_p25_params(ch, number, own_id, &cfg);
 #if CONFIG_IMBE
+#if RFOUNDRY_NO_PCM
+	radio_imbe_pcm_block(mem->pcm);
+#endif
 	imbeVoiceBegin(&mem->voice, P25_VOICE_FRAMES, TX_FRAMES);	// a call plays once a whole LDU is queued
 	hooks = &voice_hooks;
 #endif
@@ -1301,7 +1288,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 static void voice_tx(bool on)
 {
 #if CONFIG_IMBE
-	imbeVoiceTx(on);
+	radio_imbe_tx(on, TX_RESERVE_MS);
 #else
 	(void)on;
 #endif

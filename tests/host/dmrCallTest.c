@@ -1129,8 +1129,55 @@ static void repeater_outbound_keepalive(void)
 
 static bool slot_ok;
 static bool sim_slot_verified(void) { return slot_ok; }
+static bool acquiring;
+static bool sim_rx_acquiring(void) { return acquiring; }
 
 // An aligned start waits for the modem to settle the outbound's slots, and is denied if it never does
+// The repeater heard up at key-up, the slot verify pending: no talk permit until the verify admits the call, then
+// the permit's full hold; a verify that times out denies with no permit before it
+static void test_permit_in_slot_verify(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	c.permit_hold_ms = 140;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_wake_listen);
+	setup(&c);
+	sim.repeater = true;
+	run_ms(200);
+	slot_ok = false;
+	uint8_t seq = V()->permit_seq;
+	unsigned woken = V()->wake_sent;
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(V()->permit_seq == seq && sim.tx_begins == 0);
+	slot_ok = true;			// verified 100 ms in: the permit sounds now, its hold after
+	run_ms(20);
+	CHECK(V()->permit_seq == (uint8_t)(seq + 1) && V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	run_ms(140);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	CHECK(V()->permit_seq == (uint8_t)(seq + 1) && V()->wake_sent == woken);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Never verified: denied, with no permit before the deny
+	slot_ok = false;
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_SLOT_VERIFY_MS + 200);
+	CHECK(sim.tx_begins == 1 && V()->permit_seq == (uint8_t)(seq + 1));
+	CHECK(V()->phase != DMR_CALL_PHASE_TX_VOICE && V()->phase != DMR_CALL_PHASE_TX_PERMIT);
+	dmr_call_ptt(false);
+	slot_ok = true;
+	run_ms(600);
+	sim.repeater = false;
+	modem_under_test = NULL;
+	dmr_call_set_wake_listen(NULL);
+}
+
 static void test_slot_verified(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -1309,6 +1356,7 @@ static void test_key_listening(void)
 
 	c.rmo = true;
 	m.slot_verified = sim_slot_verified;
+	m.rx_acquiring = sim_rx_acquiring;
 	m.rx_restart = count_restart;
 	m.tx_listen = NULL;	// deaf while keyed: nothing heard between our bursts
 	m.tx_listen_split = NULL;
@@ -1397,6 +1445,67 @@ static void test_key_listening(void)
 	dmr_call_ptt(true);
 	run_ms(DMR_CALL_OWN_ECHO_MS + DMR_CALL_WAKEUP_LISTEN_MS + 100);
 	CHECK(V()->wake_sent != woken);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	sim.repeater = true;
+	run_ms(200);
+
+	// Receiving long before the key-up, the outbound gone as it keys (the repeater dropped, the modem lost its slot
+	// numbering): woken once the repeater is no longer heard, not after a wake-up's listen (0.4 s more of the call)
+	run_ms(1000);
+	sim.repeater = false;
+	slot_ok = false;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	uint32_t waited = 0;
+	while (waited < DMR_CALL_WAKEUP_LISTEN_MS + 200 && V()->wake_sent == woken) {
+		run_ms(10);
+		waited += 10;
+	}
+	CHECK(V()->wake_sent != woken && waited <= DMR_CALL_REPEATER_HOLD_MS + 50);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	sim.repeater = true;
+	run_ms(200);
+
+	// Receiving long before the key-up, the outbound back just before it and not yet decoded (rx_acquiring, a
+	// rekey): listened for, not woken; heard within a wake-up's listen, the voice goes out with no wake-up
+	run_ms(1000);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 100);
+	slot_ok = false;
+	acquiring = true;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_WAKEUP_LISTEN_MS - 200);
+	CHECK(V()->wake_sent == woken && V()->phase != DMR_CALL_PHASE_TX_VOICE);
+	sim.repeater = true;
+	acquiring = false;
+	slot_ok = true;
+	run_ms(200);
+	CHECK(V()->wake_sent == woken && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(3000);
+
+	// ... not heard by the end of the listen: woken
+	run_ms(1000);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 100);
+	slot_ok = false;
+	acquiring = true;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	waited = 0;
+	while (waited < DMR_CALL_SLOT_VERIFY_MS && V()->wake_sent == woken) {
+		run_ms(10);
+		waited += 10;
+	}
+	CHECK(V()->wake_sent != woken && waited >= DMR_CALL_WAKEUP_LISTEN_MS - 50 &&
+	      waited <= DMR_CALL_WAKEUP_LISTEN_MS + 50);
+	acquiring = false;
 	dmr_call_ptt(false);
 	run_ms(3000);
 	sim.repeater = true;
@@ -5027,6 +5136,7 @@ int main(void)
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
 	test_slot_verified();
+	test_permit_in_slot_verify();
 	test_slot_verify_listens();
 	test_key_listening();
 	test_key_refused();

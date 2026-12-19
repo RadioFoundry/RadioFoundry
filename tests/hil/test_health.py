@@ -2,10 +2,10 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """Health checks for any radio, radio only, never transmits: the display geometry and build features VERSION reports,
 the data flash and factory calibration, the battery or supply voltage reading, a receiver that answers, DMR timeslot
-interrupts, the merged stock codec and the GPS. The numbers each board must meet come from its HIL expectations (rfoundry_hil.board_hil:
-board.toml [hil]). A check whose expectation the board doesn't have skips (other_board: nothing to compare against on
-this board, which a bring-up run excuses), and one that reads a diagnostics line the firmware doesn't print skips
-not_built."""
+interrupts, DMR and FM changes without a modem restart, the merged codec and the GPS. The numbers each board must
+meet come from its HIL expectations (rfoundry_hil.board_hil: board.toml [hil]). A check whose expectation the board
+doesn't have skips (other_board: nothing to compare against on this board, which a bring-up run excuses), and one that
+reads a diagnostics line the firmware doesn't print skips not_built."""
 import re
 import time
 
@@ -118,6 +118,38 @@ def test_dmr_modem_ticks(board):
     if tk1 == tk0 and ts1 == ts0:
         skip("bench", "no DMR traffic on the channel: the modem raises no slot interrupts until it syncs")
     assert ts1[1] > ts0[1], f"no RX timeslot interrupts in 2 s ({ts0} -> {ts1}): interrupt vector mapping?"
+
+
+MODE_SWITCHES = 6
+MODE_FM_S = 3.0     # each stay on FM: a baseband that runs FM in its analog mode had the analog receiver going by then
+
+
+def test_dmr_modem_mode_switch(board):
+    """DMR, FM and DMR again, a few times: the modem takes every change without a restart (dmr.modem_recovers stays,
+    no fault). A baseband that carries FM in an analog mode of its own changes its vocoder at each DMR start."""
+    radio = board.radio
+    if "DMR" not in radio.features():
+        skip("not_built", "built without DMR")
+    try:
+        radio.find_channel(None, "dmr")
+    except AssertionError as e:
+        skip("state", f"no DMR channel: {e}")
+    radio.wait_for(lambda v: v.get("mode") == "dmr", what="DMR channel")
+    time.sleep(2)
+    dmr = radio.view(["dmr"])
+    if "dmr.modem_recovers" not in dmr:
+        skip("not_built", "this modem reports no health (dmr.modem_recovers)")
+    recovers0 = int(dmr["dmr.modem_recovers"])
+    for i in range(MODE_SWITCHES):
+        with radio.vfo_session():
+            radio.wait_for(lambda v: v.get("mode") == "fm", what="FM VFO")
+            time.sleep(MODE_FM_S)
+        radio.leave_vfo()       # the session ends in the VFO: back to the DMR channel
+        radio.wait_for(lambda v: v.get("mode") == "dmr", what="DMR again")
+        time.sleep(2)
+        dmr = radio.view(["dmr"])
+        assert dmr.get("dmr.modem_fault") == "0" and int(dmr["dmr.modem_recovers"]) == recovers0, \
+            f"switch {i + 1}: modem fault {dmr.get('dmr.modem_fault')}, restarts {recovers0} -> {dmr.get('dmr.modem_recovers')}"
 
 
 def test_codec_present(board):

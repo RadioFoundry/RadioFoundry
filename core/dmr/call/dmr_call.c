@@ -194,6 +194,9 @@ static struct {
 	uint32_t tx_start_ms;
 	uint32_t tx_end_ms;	// the last voice call of ours ended (DMR_CALL_OWN_ECHO_MS)
 	bool tx_end_seen;
+	uint32_t air_end_ms;	// any transmission of ours last ended (rx_settled_at_key)
+	bool air_end_seen;
+	bool key_listened;	// the board kept receiving from this key-up on (dmr_call_key_listening)
 	uint32_t tx_progress_ms;	// the modem last took a burst (queued or started): none for long and it has stalled
 	// talker alias (and GPS Info) in alternate superframes
 	uint8_t tx_ta[DMR_TA_LC_MAX + 1][DMR_LC_BYTES];	// the alias LCs, then our GPS Info
@@ -1816,6 +1819,14 @@ static bool tx_rewake(uint32_t now)
 	return true;
 }
 
+// Receiving from at least a wake-up's listen before this key-up on through it (dmr_call_key_listening): the receiver
+// has heard whatever outbound there is
+static bool rx_settled_at_key(void)
+{
+	return s.key_listened &&
+	       (!s.air_end_seen || (int32_t)(s.tx_since - s.air_end_ms) >= (int32_t)DMR_CALL_WAKEUP_LISTEN_MS);
+}
+
 // Through a repeater an aligned start before the modem has settled the outbound's slot numbering can go out on the
 // other slot, so it waits, and a modem that never settles it is denied rather than sent on a guess. It waits
 // listening: a board whose tx() leaves the receiver deaf (dmr_wake_listen) heard no outbound to settle it from, and
@@ -1854,9 +1865,21 @@ static bool access_repeater_up(uint32_t now)
 		return true;
 	if (!RFOUNDRY_PACKET_MODEM || wake_listen_fn == NULL)
 		return false;
-	if (s.slot_waiting)
-		return s.wake_listening && !elapsed(now, s.slot_wait_ms, true, DMR_CALL_WAKEUP_LISTEN_MS);
-	return !s.drop_wait && !elapsed(now, s.tx_end_ms, s.tx_end_seen, DMR_CALL_OWN_ECHO_MS);
+	// A carrier the modem has not decoded yet (rx_acquiring) may be the outbound back after a rekey: listened for
+	bool acquiring = s.modem->rx_acquiring != NULL && s.modem->rx_acquiring();
+
+	if (s.slot_waiting)	// a receiver settled before the key-up needs no listen: an outbound it lost has dropped
+		return s.wake_listening && (!rx_settled_at_key() || acquiring) &&
+		       !elapsed(now, s.slot_wait_ms, true, DMR_CALL_WAKEUP_LISTEN_MS);
+	return acquiring || (!s.drop_wait && !elapsed(now, s.tx_end_ms, s.tx_end_seen, DMR_CALL_OWN_ECHO_MS));
+}
+
+static void permit_begin(uint32_t now)
+{
+	s.permit_ms = now;
+	s.permit_done = true;
+	s.view.permit_seq++;
+	s.dirty = true;
 }
 
 static void tx_access(uint32_t now)
@@ -1879,13 +1902,10 @@ static void tx_access(uint32_t now)
 		s.slot_waiting = false;
 		tx_wakeup(now);
 	} else if (slot_unverified(now)) {
-		return;
+		return;		// no permit until admitted: the verify can still end in a deny or a wake-up
 	} else if (s.cfg.permit_hold_ms != 0 && !s.permit_done) {
 		s.tx = TX_PERMIT;	// admitted: the talk permit sounds now, while we still receive
-		s.permit_ms = now;
-		s.permit_done = true;
-		s.view.permit_seq++;
-		s.dirty = true;
+		permit_begin(now);
 	} else {
 		tx_start_voice(now);
 	}
@@ -1995,6 +2015,7 @@ static void tx_ptt_pressed(uint32_t now)
 	}
 	s.view.tx_error = DMR_TX_OK;
 	s.tx_since = now;
+	s.key_listened = s.wake_listening;
 	s.wake_tries = 0;
 	s.rewoken = false;
 	s.drop_wait = false;
@@ -2035,6 +2056,8 @@ static void tx_finished(uint32_t now)
 	s.tx = TX_NONE;
 	s.tx_end_ms = now;
 	s.tx_end_seen = true;
+	s.air_end_ms = now;
+	s.air_end_seen = true;
 	set_reply(s.tx_target_used, now);
 	s.last_call_end_ms = now;
 	s.call_end_seen = true;
@@ -2261,6 +2284,8 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 			tx_deny(DMR_TX_ERR_REJECTED);
 		break;
 	case DMR_EV_TX_DONE:
+		s.air_end_ms = now;
+		s.air_end_seen = true;
 		if (tx_rewake(now)) {
 			break;
 		} else if (s.tx == TX_END) {
@@ -2731,6 +2756,7 @@ bool dmr_call_data_tx(const dmr_data_source_t *src)
 	s.data_active = true;
 	s.data_staged = false;
 	s.tx_since = s.now;
+	s.key_listened = s.wake_listening;
 	s.wake_tries = 0;
 	s.view.tx_released = false;	// a new transmission: a wake-up isn't the last call's tail
 	s.dirty = true;

@@ -547,6 +547,23 @@ static void test_runner(void)
 	op_req(&d, DL_DETOUR_RETURN, 0, now);
 	run_until(&d, &now, now + 20);
 
+	// Clear before the reply is even queued is not the reply gone: the items wait to see it on its way
+	reset_core();
+	dl_detour_init(&d);
+	now = 650000;
+	core.clear = true;
+	run_req(&d, 30, b, n, true, now);
+	run_until(&d, &now, now + 500);
+	CHECK(d.phase == DL_DETOUR_CLEAR && core.dispatched == 0, "a reply not queued yet: waits");
+	core.clear = false;
+	run_until(&d, &now, now + 1500);
+	CHECK(d.phase == DL_DETOUR_CLEAR && core.dispatched == 0, "the reply on its way: waits");
+	core.clear = true;
+	run_until(&d, &now, now + 20);
+	CHECK(d.phase == DL_DETOUR_RUNNING && core.dispatched == 1, "the reply gone: runs");
+	op_req(&d, DL_DETOUR_RETURN, 0, now);
+	run_until(&d, &now, now + 20);
+
 	// A deadline every way it can end: the core is back each time
 	for (uint16_t s = 1; s <= 3; s++) {
 		reset_core();
