@@ -74,8 +74,9 @@
 // PE0 low connects the microphone to the baseband's microphone input (PD0 low; state 6, and lines 0x00, 0x04, 0x10,
 // 0x14): voice there reads 20-390 rms of 32768 in its 8 kHz samples, at idle and in a DMR call alike. PE0 high leaves
 // the input quiet (rms 2-6, states 0, 1, 2, 5 and 7); PE0 low with PD0 high gives full-scale white noise (states 3 and 4). A plug in the accessory
-// jack (the USB cable too) cuts the microphone off in every state
-static const uint8_t mux_states[8] = { 0x0C, 0x1C, 0x0A, 0x03, 0x01, 0x0C, 0x02, 0x0B };
+// jack (the USB cable too) cuts the microphone off in every state. State 8 (PE0 alone) is FM voice transmit: the
+// microphone into chip 0's modulator; state 2 (PE0 with PD1) carries only PB9, the microphone not connected
+static const uint8_t mux_states[9] = { 0x0C, 0x1C, 0x0A, 0x03, 0x01, 0x0C, 0x02, 0x0B, 0x08 };
 #define MUX_DEFAULT	5u
 #define MUX_DMR_RX	5u	// DMR receive: the default, the baseband's microphone input connected
 #define MUX_DMR_TX	6u	// DMR transmit: the baseband's modulation in and the microphone connected (PE0 low, PD1)
@@ -859,7 +860,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 static void beep_tone(uint16_t hz, uint8_t level);
 static void audio(bool on);
 
-#define MUX_TX_MIC	2u
+#define MUX_TX_MIC	8u	// FM voice: the microphone into the modulator (PE0 alone)
 // FM voice: the microphone's input words by bandwidth (0x10; 0x11 and 0x18 the same for both), the hardware's own.
 // A wide channel also opens the compander pair (0x1A/0x1B) and doubles the sub-audio level; the bandwidth word
 // (0x48) stays
