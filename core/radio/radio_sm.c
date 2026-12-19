@@ -6597,7 +6597,13 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 	r.rx_hz = sm->view.ch.rx_hz;
 #endif
 #if CONFIG_DMR
-	r.on_dmr = sm->dmr_running && !sm->hotspot;
+	// Dual watch: only on the selected channel, the one PTT and the beacon belong to, not the other it looks at
+#if CONFIG_DUAL_WATCH
+	bool selected = !dual_running(sm) || sm->dual_at == sm->dual_sel || sm->rx2_on;
+#else
+	bool selected = true;
+#endif
+	r.on_dmr = sm->dmr_running && !sm->hotspot && selected;
 	r.own_dmr_id = sm->own_id;
 #endif
 	aprs_tick(&r, now_ms);
