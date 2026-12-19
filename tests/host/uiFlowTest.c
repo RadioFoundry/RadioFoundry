@@ -248,11 +248,15 @@ static const flow_t flows[] = {
 	// A trunked channel: the talk line says what the follower does, never what PTT calls (it is receive only)
 	{ "P25 trunked home: finding the system", "dlmode:p25", "p25t:1", "screen=home shows=Finding_system hides=TG_1",
 	  0, false },
-	// Idle on the control channel, a system that can't transmit says "RX only" (listen only here); a call on it
-	// still reads "Following TG n"
+	// Idle on the control channel, a system that can't transmit says "RX only" (listen only here); a call names a
+	// talkgroup from the codeplug, and falls back to its number when it is unknown
 	{ "P25 trunked home: control channel, listen only", "dlmode:p25", "p25t:2",
 	  "screen=home shows=RX_only hides=Control_channel", 0, false },
-	{ "P25 trunked home: following a call", "dlmode:p25", "p25t:3,201", "screen=home shows=Following_TG_201 hides=RX_only",
+	{ "P25 trunked home: following a named call", "dlmode:p25", "p25t:3,201",
+	  "screen=home shows=Main_Ops hides=Following hides=TG_201 hides=RX_only",
+	  0, false },
+	{ "P25 trunked home: following an unknown call", "dlmode:p25", "p25t:3,202",
+	  "screen=home shows=TG_202 hides=Following hides=RX_only",
 	  0, false },
 	// Transmit on, registered: what PTT calls. Transmit on, no inbound frequency (reg 7, NO_TX): "Control channel"
 	{ "P25 trunked home: control channel, transmit on", "dlmode:p25", "p25t:2,0,4,1",
@@ -260,11 +264,11 @@ static const flow_t flows[] = {
 	{ "P25 trunked home: control channel, no inbound frequency", "dlmode:p25", "p25t:2,0,7,1",
 	  "screen=home shows=Control_channel hides=RX_only", 0, false },
 	// A blocked system (reg 8) reads as a listen-only one even with the transmit side on: "RX only" idle, never
-	// "Registering", and "Following TG n" during a call
+	// "Registering", and the talkgroup name during a call
 	{ "P25 trunked home: blocked, control channel, transmit on", "dlmode:p25", "p25t:2,0,8,1",
 	  "screen=home shows=RX_only hides=Blocked_system hides=Registering hides=Control_channel", 0, false },
 	{ "P25 trunked home: blocked, following a call", "dlmode:p25", "p25t:3,201,8",
-	  "screen=home shows=Following_TG_201 hides=RX_only hides=Blocked_system", 0, false },
+	  "screen=home shows=Main_Ops hides=Following hides=TG_201 hides=RX_only hides=Blocked_system", 0, false },
 	// A wanted call skipped as Phase 2: said over the idle text (listen only, or what PTT calls), never over a
 	// registration state
 	{ "P25 trunked home: Phase 2 call skipped, listen only", "dlmode:p25", "p25t:2,0,0,0,0,1",
