@@ -38,14 +38,14 @@
 #include "radio/sigtone.h"
 #include "radio/vibe.h"	// vibe_t (vibe_play only with CONFIG_VIBRATE)
 #include "radio/tx_limit.h"	// the test TX limit (radio-features.md 3.1)
-#if CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 #include "air/air_session.h"	// air_tx_state_t
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
-#if CONFIG_IMBE
-#include "p25/p25Voice.h"
 #endif
+#if CONFIG_IMBE
+#include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
 #endif
 #if AUDIO_MUX_BUILT
 #include "usbaudio/audio_mux.h"	// the PCM stream shared with a host audio session and APRS
@@ -127,10 +127,21 @@ static inline bool nxdn_ok(void)
 #endif
 }
 
-// An air-framed mode this build runs (P25, NXDN): the radio core runs it with the board in its digital mode
+// YSF on this board: built, and the air interface receives or transmits it
+static inline bool ysf_ok(void)
+{
+#if CONFIG_YSF
+	return radio_ysf_fits();
+#else
+	return false;
+#endif
+}
+
+// An air-framed mode this build runs (P25, NXDN, YSF): the radio core runs it with the board in its digital mode
 static inline bool air_mode(uint8_t mode)
 {
-	return (CONFIG_P25 && mode == RADIO_MODE_P25) || (CONFIG_NXDN && mode == RADIO_MODE_NXDN);
+	return (CONFIG_P25 && mode == RADIO_MODE_P25) || (CONFIG_NXDN && mode == RADIO_MODE_NXDN) ||
+	       (CONFIG_YSF && mode == RADIO_MODE_YSF);
 }
 // What a scan stop hears of an air mode's call (air_heard)
 enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
@@ -235,15 +246,15 @@ static void activity(radio_sm_t *sm, uint32_t now_ms)
 #endif
 }
 
-// Whether a voice stream (DMR or P25) owns the PCM audio: beeps are mixed into it
+// Whether a voice stream (DMR or full rate) owns the PCM audio: beeps are mixed into it
 static inline bool voice_streaming(void)
 {
 	bool on = false;
 #if CONFIG_DMR
 	on = ambeVoiceStreaming();
 #endif
-#if CONFIG_P25 && CONFIG_IMBE
-	on = on || p25VoiceStreaming();
+#if CONFIG_IMBE
+	on = on || imbeVoiceStreaming();
 #endif
 	return on;
 }
@@ -463,6 +474,11 @@ bool radio_view_wakes(const radio_view_t *v)
 			return (v->nxdn.flags & RADIO_NXDN_PLAYED) != 0;
 		}
 #endif
+#if CONFIG_YSF
+		if (v->ch.mode == RADIO_MODE_YSF) {
+			return (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
+		}
+#endif
 		return true;		// FM: the squelch opened, something plays
 	default:
 		return false;
@@ -608,6 +624,7 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->manual = sm->manual && sm->manual_ch == sm->view.channel_number && sm->manual_vfo == sm->view.vfo;
 	k->manual_id = sm->manual_id;
 	k->manual_private = sm->manual_private;
+	k->manual_saving = sm->manual_saving;
 	k->manual_ts = sm->manual_ts;
 	k->hear_all_latch = sm->hear_all_latch && sm->latch_ch == sm->view.channel_number &&
 			    sm->latch_vfo == sm->view.vfo;
@@ -648,6 +665,7 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 	sm->manual = k->manual;
 	sm->manual_id = k->manual_id;
 	sm->manual_private = k->manual_private;
+	sm->manual_saving = k->manual_saving;
 	sm->manual_ts = k->manual_ts;
 	sm->manual_ch = sm->view.channel_number;
 	sm->manual_vfo = sm->view.vfo;
@@ -777,7 +795,7 @@ static void deny_led_start(radio_sm_t *sm)
 
 // A channel of a kind the radio doesn't run (docs/spec/channel-modes.md 6): tuned to its frequency but silent, never
 // scanned and never keyed, whatever its record says. A built kind's mode module took its channel when it was read
-// (channel_read), which gave it the mode's own: P25 or NXDN. A Tier III channel runs on its record's DMR (the
+// (channel_read), which gave it the mode's own: P25, NXDN or YSF. A Tier III channel runs on its record's DMR (the
 // trunking engine follows its system)
 static bool parked(const channel_t *ch)
 {
@@ -789,7 +807,8 @@ static bool parked(const channel_t *ch)
 	}
 	if (ch->kind == CODEPLUG_KIND_DMR_AES)
 		return ch->mode != RADIO_MODE_DMR;
-	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN;
+	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN &&
+	       ch->mode != RADIO_MODE_YSF;
 }
 
 // Channel number from the codeplug as the radio runs it: the mode module of its kind takes it
@@ -803,6 +822,9 @@ static bool channel_read(uint16_t number, channel_t *ch)
 #endif
 #if CONFIG_NXDN
 	radio_nxdn_take(ch);
+#endif
+#if CONFIG_YSF
+	radio_ysf_take(ch);
 #endif
 	return true;
 }
@@ -833,6 +855,14 @@ static void outputs(radio_sm_t *sm)
 		green = true;
 		digital_rx = true;
 		open = radio_nxdn_modem_voice();	// the modem's voice reaches the speaker through the board's path
+	}
+#endif
+#if CONFIG_YSF
+	if (sm->view.ch.mode == RADIO_MODE_YSF && !tx && sm->view.state == RS_RX &&
+	    (sm->view.ysf.flags & RADIO_YSF_PLAYED) != 0) {
+		green = true;
+		digital_rx = true;
+		open = radio_air_voice_modem();	// the modem's voice reaches the speaker through the board's path
 	}
 #endif
 #if CONFIG_DMR
@@ -1082,12 +1112,12 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && !parked(&sm->view.ch)) ?
 		RADIO_MODE_DMR : RADIO_MODE_FM;
-	// P25 and NXDN run with the board in its digital mode, the DMR stack stopped; a retune starts the engine over
+	// P25, NXDN and YSF run with the board in its digital mode, the DMR stack stopped; a retune starts the engine over
 	bool air = air_mode(sm->view.ch.mode);
 	if (air) {
 		mode = (radio_mode_t)sm->view.ch.mode;
 	}
-	// No sub-audio squelch in DMR, P25 or NXDN, whatever tone the channel or the VFO still holds from its FM settings
+	// No sub-audio squelch in DMR, P25, NXDN or YSF, whatever tone the channel or the VFO still holds from its FM settings
 	static const subtone_t no_tone = { TONE_NONE, 0 };
 	if (sm->board_mode == RADIO_MODE_DMR && mode != RADIO_MODE_DMR) {
 		dmr_end(sm);		// the call stack (or an air mode) lets go of the modem before the chip leaves DMR
@@ -1314,6 +1344,17 @@ static void load_channel(radio_sm_t *sm, const channel_t *ch)
 	apply_tot(sm);
 }
 
+#if CONFIG_YSF
+// Channel number (0: the VFO) is the one in use: the last one's DG-IDs for now are dropped. Not by dual watch, which
+// only looks at its other channel
+static bool dual_running(const radio_sm_t *sm);
+static void ysf_channel(const radio_sm_t *sm)
+{
+	if (!dual_running(sm))
+		radio_ysf_channel(sm->view.vfo ? 0u : sm->view.channel_number);
+}
+#endif
+
 // A channel change
 static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 {
@@ -1327,6 +1368,9 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
 	sm->view.channel_number = sm->zone.channels[pos];
+#if CONFIG_YSF
+	ysf_channel(sm);
+#endif
 	load_channel(sm, ch);
 #if CONFIG_DMR_TRUNK
 	if (kept) {
@@ -1400,6 +1444,9 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.ch = sm->vfo_ch;
 	sm->view.vfo = true;
 	sm->view.channel_number = 0;
+#if CONFIG_YSF
+	ysf_channel(sm);
+#endif
 	clear_temporary(sm);
 	apply_tot(sm);
 	tune(sm, now_ms);
@@ -1692,7 +1739,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_RX_ONLY;
 	}
 	if (ch->mode == RADIO_MODE_DMR ? !CONFIG_DMR : ch->mode == RADIO_MODE_P25 ? !CONFIG_P25 :
-	    ch->mode == RADIO_MODE_NXDN ? !CONFIG_NXDN : !CONFIG_FM) {
+	    ch->mode == RADIO_MODE_NXDN ? !CONFIG_NXDN : ch->mode == RADIO_MODE_YSF ? !CONFIG_YSF : !CONFIG_FM) {
 		return TXDENY_MODE;
 	}
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
@@ -1879,6 +1926,9 @@ static void dmr_load_channel(radio_sm_t *sm)
 		sm->talk_id = c.id;
 		sm->talk_private = c.type == CONTACT_PRIVATE;
 		sm->talk_ts = c.timeslot;
+		// Only retire the provisional target once this channel has it. A later choice belongs to the user.
+		if (sm->manual && sm->manual_saving && sm->manual_id == c.id && sm->manual_private == sm->talk_private)
+			sm->manual = false;
 		add_name(sm, &c);
 	}
 	static listen_list_t list;	// only the radio task uses it
@@ -1985,6 +2035,16 @@ static void dmr_configure(radio_sm_t *sm)
 	const channel_t *ch = &sm->view.ch;
 	dmr_call_config_t cfg;
 	dmr_call_config_default(&cfg);
+	// Only a change of the selected memory ends the reply. A scan step or roaming visit is temporary.
+	cfg.memory = sm->view.channel_number;
+#if CONFIG_SCAN
+	if (scan_on(&sm->scan))
+		cfg.memory = 0;
+#endif
+#if CONFIG_DMR_ROAMING
+	if (roam_searching(&sm->roam))
+		cfg.memory = 0;
+#endif
 	cfg.own_id = ch->dmr_id != 0 ? ch->dmr_id : sm->own_id;
 	cfg.cc = ch->color_code & 0x0Fu;
 	// The talk target: a one-shot target (the focused row PTT went to), else one chosen for now, else the channel's.
@@ -2151,7 +2211,7 @@ static void vfo_set_talk(radio_sm_t *sm, uint32_t id, bool private_call)
 
 // A talk target (typed, a contact, a call back): reconfigures the stack, which ends the reply window. On a channel
 // it is for now; in the VFO a typed or picked one (keep) is the VFO's own target, a call back is for now
-static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep)
+static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep, bool saving)
 {
 	if (id == 0 || id > DMR_ID_MAX) {
 		return;
@@ -2167,6 +2227,7 @@ static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8
 	}
 	sm->one_shot = false;		// an explicit choice replaces a one-shot target
 	sm->manual = true;
+	sm->manual_saving = saving;
 	sm->manual_id = id;
 	sm->manual_private = private_call;
 	sm->manual_ts = ts;
@@ -2761,6 +2822,8 @@ static void one_shot_start(radio_sm_t *sm)
 		}
 		return;
 	}
+	// Reasserting the configured target leaves the call layer's reply window intact. Focus wins here too.
+	dmr_call_reply_cancel();
 	sm->one_shot = true;
 	sm->one_shot_id = sm->focus_id;
 	sm->one_shot_private = sm->focus_private;
@@ -4698,8 +4761,9 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	radio_t3v.slc_bad = slc_bad;
 	radio_t3v.ticks += n;
 	// Talking (or sending data) on the payload channel: the radio doesn't hear its own slot, so its transmission is the
-	// call's activity (TV_Inactive would otherwise pull it back to the control channel mid-sentence)
-	if (n != 0 && t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
+	// call's activity (TV_Inactive would otherwise pull it back to the control channel mid-sentence). Not only on a
+	// tick: a modem whose slot timing comes from received frames gives none while it transmits
+	if (t3m.state == T3_FOLLOW && (sm->view.state == RS_TX || sm->dmr_keyed)) {
 		t3_ms_activity(&t3m, now_ms, sm->view.ch.timeslot);
 	}
 
@@ -4981,7 +5045,7 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 		return false;
 	}
 	if (air_mode(ch.mode)) {
-		return false;	// the second receiver takes FM and DMR: the main one alternates onto a P25 or NXDN channel
+		return false;	// the second receiver takes FM and DMR: the main one alternates onto a P25, NXDN or YSF channel
 	}
 	t->rx_hz = ch.rx_hz;
 	t->mode = ch.mode;
@@ -5227,7 +5291,7 @@ static bool scan_tune_pos(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
 	return true;
 }
 
-// The first scannable digital channel (DMR, P25, NXDN) of the zone from position from on, on the receive frequency of
+// The first scannable digital channel (DMR, P25, NXDN, YSF) of the zone from position from on, on the receive frequency of
 // the FM stop at position fm, -1 if none
 static int scan_twin_pos(const radio_sm_t *sm, uint16_t fm, uint16_t from)
 {
@@ -5246,7 +5310,7 @@ static int scan_twin_pos(const radio_sm_t *sm, uint16_t fm, uint16_t from)
 
 // An FM channel and a digital one on the same frequency (a mixed zone): a digital signal opens the FM squelch, and a
 // scan that held the FM stop would sit through the call there, never reaching the channel that plays it. So before an
-// FM stop holds, the scan checks the zone's digital channels of that frequency in turn (DMR, P25 and NXDN may share
+// FM stop holds, the scan checks the zone's digital channels of that frequency in turn (DMR, P25, NXDN and YSF may share
 // it), each as a stop with the usual probe: a call there holds it, and a stop that heard its mode's signal (a call not
 // for us included) goes on with the sweep. When none heard its mode it was an FM signal: the scan goes back to the FM
 // stop, which holds this time. True when it retuned (poll's action is spent). heard: this stop heard its own digital
@@ -5541,11 +5605,117 @@ static void dual_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 }
 #endif
 
+#if CONFIG_DMR
+// Bursts of a call on the DMR channel's color code and timeslot since this stop's settle: a call, or a late entry still
+// waiting for its LC. A repeater's idle bursts don't count. slot_known: through a repeater, only bursts whose slot the
+// CACH named (a dual watch look, which must not mark the other slot's call)
+static bool scan_dmr_sync(const radio_sm_t *sm, uint32_t now_ms, bool slot_known)
+{
+	uint32_t heard_ms;
+	return dmr_call_last_activity(&heard_ms, slot_known) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS &&
+	       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
+}
+#endif
+
+#if CONFIG_DMR || CONFIG_AIR
+// A DMR, P25, NXDN or YSF carrier by its signal strength at the squelch level (the default level when the squelch is open):
+// the board's digital mode, whose noise reading may not follow the signal (gotchas 17.3)
+static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
+{
+	uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
+	if (sq > RADIO_SQUELCH_MAX) {
+		sq = RADIO_SQUELCH_MAX;
+	}
+	int16_t above = (int16_t)((sq - 1) * RADIO_SQL_DB_PER_STEP), floor_dbm;
+	if (scan_floor(&sm->scan, &floor_dbm) && rssi_dbm <= floor_dbm + RADIO_DMR_SQL_L1_FLOOR_DB + above) {
+		return false;
+	}
+	return rssi_dbm > RADIO_DMR_SQL_L1_DBM + above;
+}
+#endif
+
+// A carrier on the stop: by the noise reading, and on a digital channel by the signal strength too once the settle has
+// passed (a reading just after the retune is the last stop's). Some receivers' noise reading stays put on a digital
+// signal while its strength rises
+static bool scan_carrier(const radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+{
+	if (carrier_heard(sm, st->noise)) {
+		return true;
+	}
+#if CONFIG_DMR || CONFIG_AIR
+	if (sm->view.ch.mode == RADIO_MODE_DMR || air_mode(sm->view.ch.mode)) {
+		return now_ms - sm->scan.tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm);
+	}
+#endif
+	(void)now_ms;
+	return false;
+}
+
 #if CONFIG_DUAL_WATCH
+// A look heard a call decided against (another talkgroup, a private call, encrypted): nothing the watch would hold for
+static bool dual_peek_other(const radio_sm_t *sm)
+{
+	(void)sm;
+#if CONFIG_DMR
+	if (sm->view.ch.mode == RADIO_MODE_DMR) {
+		// Not one from before the retune: between two channels with the same color code and timeslot the stack
+		// still reports the last channel's call
+		return sm->view.dmr.state == RDMR_RX_OTHER &&
+		       (int32_t)(dmr_call_view()->call_start_ms - sm->scan.tuned_ms) >= 0;
+	}
+#endif
+#if CONFIG_AIR
+	if (air_mode(sm->view.ch.mode)) {
+		return air_heard(sm) == AIR_HEARD_OTHER;
+	}
+#endif
+	return false;
+}
+
+// A DMR look heard a carrier or the channel's own bursts since its settle, so it waits for the call decision. A modem
+// finds a call in progress at its next voice sync or embedded LC, and a repeater that never drops its carrier still
+// sends our color code's idle bursts. P25, NXDN and YSF decide with their first frame (air_heard)
+static bool dual_peek_sync(const radio_sm_t *sm, bool carrier)
+{
+#if CONFIG_DMR
+	uint32_t heard_ms;
+	if (sm->view.ch.mode == RADIO_MODE_DMR) {
+		return carrier ||
+		       (dmr_call_last_heard(&heard_ms) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS);
+	}
+#endif
+	(void)sm;
+	(void)carrier;
+	return false;
+}
+
+// A look heard something the watch would hold for: a call on a digital channel (its carrier alone may be a repeater
+// between calls), a carrier on an FM one. After dual_peek_other
+static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
+{
+	(void)now_ms;
+#if CONFIG_DMR
+	if (sm->view.ch.mode == RADIO_MODE_DMR) {
+		return sm->view.dmr.state == RDMR_RX || scan_dmr_sync(sm, now_ms, true);
+	}
+#endif
+#if CONFIG_AIR
+	if (air_mode(sm->view.ch.mode)) {
+		uint8_t h = air_heard(sm);
+		return h == AIR_HEARD_PLAYED || h == AIR_HEARD_PENDING;
+	}
+#endif
+	return carrier;
+}
+
 // Dual watch on one receiver, in the wait after a signal (SCAN_PH_RESUME): the receiver stays for the reply, but after
-// each dwell there it looks at the other channel for one. A signal there is shown (view.dual_busy), not played or
-// held: the receiver goes back and the wait goes on, and the watch goes there when the wait ends. A hold (a signal,
-// the DMR reply window) has no looks. True while a look runs: this poll's readings are the other channel's
+// each dwell there it looks at the other channel for one. A call there is shown (view.dual_busy), not played or
+// held: the receiver goes back and the wait goes on, and the watch goes there when the wait ends. The mark stays until
+// a look hears no carrier, or a call decided against: a look is shorter than a DMR superframe, so it can miss the
+// bursts of a call that goes on. The first look of a wait needs the call itself: the mark is from before our
+// transmission or a hold, and that call may be over with the repeater's carrier still up.
+// A hold (a signal, the DMR reply window) has no looks. True while a look runs: this poll's readings are the other
+// channel's
 static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
@@ -5553,13 +5723,25 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	sc->cfg.delay_ms = sm->set.dual_delay_ms;	// a new setting applies at once
 	if (sm->dual_peek) {
 		uint32_t since = now_ms - sc->tuned_ms;
-		if (since >= SCAN_SETTLE_MS && carrier_heard(sm, st->noise)) {
-			sm->dual_peek_heard = true;
+		uint8_t bit = (uint8_t)(1u << sm->dual_at);
+		if (since >= SCAN_SETTLE_MS) {
+			bool carrier = scan_carrier(sm, st, now_ms);
+			sm->dual_peek_sync |= dual_peek_sync(sm, carrier);
+			if (dual_peek_other(sm)) {
+				sm->dual_peek_heard = false;
+				sm->dual_peek_decided = true;
+				dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~bit));	// its carrier doesn't keep the mark
+			} else if (dual_peek_call(sm, carrier, now_ms) ||
+				   (carrier && sm->dual_peek_again && (sm->view.dual_busy & bit) != 0)) {
+				sm->dual_peek_heard = true;
+			}
 		}
-		if (since < dwell) {
+		// The wait for a decision ends in time for a dwell back before the wait does
+		if (since < dwell || (!sm->dual_peek_heard && !sm->dual_peek_decided && sm->dual_peek_sync &&
+				      since < SCAN_SETTLE_MS + RADIO_DUAL_DECIDE_MS &&
+				      now_ms - sm->dual_wait_ms + dwell < sc->cfg.delay_ms)) {
 			return true;
 		}
-		uint8_t bit = (uint8_t)(1u << sm->dual_at);
 		dual_busy_set(sm, sm->dual_peek_heard ? (uint8_t)(sm->view.dual_busy | bit) : (uint8_t)(sm->view.dual_busy & ~bit));
 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
 			scan_stop(sm, false, now_ms);
@@ -5577,6 +5759,7 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	if (now_ms - sc->phase_ms + 2u * dwell > sc->cfg.delay_ms) {
 		return false;	// no time for a look and a dwell back: the wait ends here
 	}
+	sm->dual_peek_again = sm->dual_wait_ms == sc->phase_ms;
 	sm->dual_wait_ms = sc->phase_ms;
 	uint8_t busy = sm->view.dual_busy;
 	if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
@@ -5588,25 +5771,10 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 	sc->phase_ms = sm->dual_wait_ms;
 	sm->dual_peek = true;
 	sm->dual_peek_heard = false;
+	sm->dual_peek_sync = false;
+	sm->dual_peek_decided = false;
 	sm->view.dual_busy = busy;	// the mark stays until this look says
 	return true;
-}
-#endif
-
-#if CONFIG_DMR || CONFIG_AIR
-// A DMR, P25 or NXDN carrier by its signal strength at the squelch level (the default level when the squelch is open):
-// the board's digital mode, whose noise reading may not follow the signal (gotchas 17.3)
-static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
-{
-	uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
-	if (sq > RADIO_SQUELCH_MAX) {
-		sq = RADIO_SQUELCH_MAX;
-	}
-	int16_t above = (int16_t)((sq - 1) * RADIO_SQL_DB_PER_STEP), floor_dbm;
-	if (scan_floor(&sm->scan, &floor_dbm) && rssi_dbm <= floor_dbm + RADIO_DMR_SQL_L1_FLOOR_DB + above) {
-		return false;
-	}
-	return rssi_dbm > RADIO_DMR_SQL_L1_DBM + above;
 }
 #endif
 
@@ -5628,22 +5796,17 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	scan_pause(sc, sm->view.monitor, now_ms);
 	bool dmr = sm->view.ch.mode == RADIO_MODE_DMR;
 	bool air = air_mode(sm->view.ch.mode);
-	bool carrier = carrier_heard(sm, st->noise);
+	bool carrier = false;
 	bool active, sync = false, digital = false;	// digital: the stop's own digital mode heard (scan_mixed)
 #if CONFIG_DMR
 	if (dmr) {
 		active = sm->view.dmr.state == RDMR_RX;
-		// Some receivers' noise reading stays put on a DMR signal while its strength rises: either one is a
-		// carrier, the strength once the settle has passed (a reading just after the retune is the last stop's)
-		// The strength scale also sits above the floor read on the stops before: some receivers' strength
+		// The strength scale sits above the floor read on the stops before: some receivers' strength
 		// reading isn't calibrated, and reads far up the scale on an empty channel (gotchas 17.4)
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
-		// Sync: bursts with the channel's color code since this stop's settle, a call or a late entry still
-		// waiting for its LC. A call known not to be for us (another group, a private call) holds nothing
-		uint32_t heard_ms;
-		sync = dmr_call_last_activity(&heard_ms) && (int32_t)(heard_ms - sc->tuned_ms) >= SCAN_SETTLE_MS &&
-		       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
+		carrier = scan_carrier(sm, st, now_ms);
+		// A call known not to be for us (another group, a private call) holds nothing
+		sync = scan_dmr_sync(sm, now_ms, false);
 		digital = sync || active || sm->view.dmr.state == RDMR_RX_OTHER;
 		if (sm->view.dmr.state == RDMR_RX_OTHER) {
 			carrier = sync = false;
@@ -5656,12 +5819,12 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 #endif
 #if CONFIG_AIR
 	if (air) {
-		// P25, NXDN: a carrier by either reading, as on DMR. Sync: a call of the channel's NAC or RAN whose
+		// P25, NXDN, YSF: a carrier by either reading, as on DMR. Sync: a call of the channel's NAC, RAN or DG-ID whose
 		// squelch isn't decided yet (a late entry before its talk group or group is read). Active: a call that
 		// plays. A call decided against (another talk group, encrypted) holds nothing
 		uint8_t h = air_heard(sm);
 		scan_level(sc, now_ms, st->rssi_dbm);
-		carrier = carrier || (now_ms - sc->tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		carrier = scan_carrier(sm, st, now_ms);
 		active = h == AIR_HEARD_PLAYED;
 		sync = h == AIR_HEARD_PENDING;
 		digital = h != AIR_HEARD_NONE;
@@ -5671,6 +5834,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	} else
 #endif
 	{
+		carrier = scan_carrier(sm, st, now_ms);
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
 	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
@@ -6064,7 +6228,7 @@ static void roam_cancel(radio_sm_t *sm, uint32_t now_ms)
 }
 
 // Every poll (DMR builds, not in hotspot mode): the site list, the measurement, the search
-static void roam_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
+static void roam_service(radio_sm_t *sm, int16_t level, uint32_t now_ms)
 {
 	roam_t *r = &sm->roam;
 	if (sm->view.state != RS_IDLE || sm->view.dmr.state != RDMR_IDLE) {
@@ -6089,7 +6253,7 @@ static void roam_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		return;
 	}
 	bool heard = sm->dmr_running && dmr_call_view()->repeater_up;
-	roam_sample(r, now_ms, heard, sm->view.rssi_dbm, sm->view.state == RS_RX || sm->view.dmr.state != RDMR_IDLE);
+	roam_sample(r, now_ms, heard, level, sm->view.state == RS_RX || sm->view.dmr.state != RDMR_IDLE);
 	uint8_t blocked = roam_blocked(sm, now_ms);
 	sm->view.roam.blocked = blocked;
 	if (roam_searching(r) && (sm->roam_probing || sm->dmr_keyed)) {
@@ -6885,7 +7049,7 @@ static uint16_t air_number(const radio_sm_t *sm)
 #endif
 
 #if CONFIG_AIR
-// --- Air-framed modes (P25, NXDN): their modules (radio_p25.c, radio_nxdn.c) run the engine and the voice; here, when
+// --- Air-framed modes (P25, NXDN, YSF): their modules (radio_p25.c, radio_nxdn.c, radio_ysf.c) run the engine and the voice; here, when
 // it runs and the transmitter, the same for each (radio_air.h). One runs at a time ---
 
 #if CONFIG_NXDN
@@ -6897,20 +7061,52 @@ static bool nxdn_now(const radio_sm_t *sm)
 		return false;
 	}
 #endif
+#if CONFIG_YSF
+	if (radio_ysf_running()) {
+		return false;
+	}
+#endif
 	return radio_nxdn_running() || sm->view.ch.mode == RADIO_MODE_NXDN;
+}
+#endif
+
+#if CONFIG_YSF
+// YSF is the mode whose engine runs, or the channel's when none runs
+static bool ysf_now(const radio_sm_t *sm)
+{
+#if CONFIG_P25
+	if (radio_p25_running()) {
+		return false;
+	}
+#endif
+#if CONFIG_NXDN
+	if (radio_nxdn_running()) {
+		return false;
+	}
+#endif
+	return radio_ysf_running() || sm->view.ch.mode == RADIO_MODE_YSF;
 }
 #endif
 
 static const radio_air_ops_t *air_ops(const radio_sm_t *sm)
 {
-#if CONFIG_NXDN && CONFIG_P25
-	return nxdn_now(sm) ? &radio_nxdn_air : &radio_p25_air;
-#elif CONFIG_NXDN
 	(void)sm;
+#if CONFIG_YSF
+	if (ysf_now(sm)) {
+		return &radio_ysf_air;
+	}
+#endif
+#if CONFIG_NXDN
+	if (nxdn_now(sm)) {
+		return &radio_nxdn_air;
+	}
+#endif
+#if CONFIG_P25
+	return &radio_p25_air;
+#elif CONFIG_NXDN
 	return &radio_nxdn_air;
 #else
-	(void)sm;
-	return &radio_p25_air;
+	return &radio_ysf_air;
 #endif
 }
 
@@ -6923,12 +7119,20 @@ static bool air_running(void)
 #if CONFIG_NXDN
 	on = on || radio_nxdn_running();
 #endif
+#if CONFIG_YSF
+	on = on || radio_ysf_running();
+#endif
 	return on;
 }
 
 // The engine's view into the radio view. True when it changed
 static bool air_poll(radio_sm_t *sm)
 {
+#if CONFIG_YSF
+	if (ysf_now(sm)) {
+		return radio_ysf_poll(&sm->view.ysf);
+	}
+#endif
 #if CONFIG_NXDN
 	if (nxdn_now(sm)) {
 		return radio_nxdn_poll(&sm->view.nxdn);
@@ -6944,6 +7148,11 @@ static bool air_poll(radio_sm_t *sm)
 // A call on the channel (our NAC or RAN): it shows as a reception, whether or not it plays
 static bool air_rx(const radio_sm_t *sm)
 {
+#if CONFIG_YSF
+	if (ysf_now(sm)) {
+		return (sm->view.ysf.flags & RADIO_YSF_RX) != 0;
+	}
+#endif
 #if CONFIG_NXDN
 	if (nxdn_now(sm)) {
 		return (sm->view.nxdn.flags & RADIO_NXDN_RX) != 0;
@@ -6962,6 +7171,14 @@ static bool air_rx(const radio_sm_t *sm)
 static uint8_t air_heard(const radio_sm_t *sm)
 {
 	bool rx = false, played = false, pending = false;
+#if CONFIG_YSF
+	if (ysf_now(sm)) {
+		const radio_ysf_view_t *v = &sm->view.ysf;
+		rx = (v->flags & RADIO_YSF_RX) != 0;
+		played = (v->flags & RADIO_YSF_PLAYED) != 0;
+		// The DG-ID is in every FICH: decided with the first frame, nothing waits
+	} else
+#endif
 #if CONFIG_NXDN
 	if (nxdn_now(sm)) {
 		const radio_nxdn_view_t *v = &sm->view.nxdn;
@@ -6986,6 +7203,13 @@ static uint8_t air_heard(const radio_sm_t *sm)
 // On an air mode's channel, the board in its digital mode and tuned: the engine starts (dmr_end stopped any before)
 static void air_begin(radio_sm_t *sm)
 {
+#if CONFIG_YSF
+	if (sm->view.ch.mode == RADIO_MODE_YSF) {
+		radio_ysf_begin(&sm->view.ch, air_number(sm));
+		radio_ysf_poll(&sm->view.ysf);
+		return;
+	}
+#endif
 #if CONFIG_NXDN
 	if (sm->view.ch.mode == RADIO_MODE_NXDN) {
 		radio_nxdn_begin(&sm->view.ch, air_number(sm));
@@ -7009,6 +7233,9 @@ static void air_stop(radio_sm_t *sm)
 #if CONFIG_NXDN
 	radio_nxdn_end();
 #endif
+#if CONFIG_YSF
+	radio_ysf_end();
+#endif
 	if (sm->air_keyed) {
 		sm->air_keyed = false;
 		board.radio->tx_off();
@@ -7025,6 +7252,10 @@ static void air_stop(radio_sm_t *sm)
 #if CONFIG_NXDN
 	sm->view.nxdn.flags &= (uint8_t)~(RADIO_NXDN_ON | RADIO_NXDN_RX | RADIO_NXDN_PLAYED);
 	sm->view.nxdn.tx = AIR_TX_IDLE;
+#endif
+#if CONFIG_YSF
+	sm->view.ysf.flags &= (uint8_t)~(RADIO_YSF_ON | RADIO_YSF_RX | RADIO_YSF_PLAYED);
+	sm->view.ysf.tx = AIR_TX_IDLE;
 #endif
 }
 
@@ -7076,9 +7307,15 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	changed(sm);
 }
 
-// The settings sent while it transmitted (RREQ_P25_SET, RREQ_NXDN_SET): the engine takes them now
+// The settings sent while it transmitted (RREQ_P25_SET, RREQ_NXDN_SET, RREQ_YSF_SET): the engine takes them now
 static void air_apply(radio_sm_t *sm)
 {
+#if CONFIG_YSF
+	if (ysf_now(sm)) {
+		radio_ysf_apply(&sm->view.ch, air_number(sm));
+		return;
+	}
+#endif
 #if CONFIG_NXDN
 	if (nxdn_now(sm)) {
 		radio_nxdn_apply(&sm->view.ch, air_number(sm));
@@ -7343,6 +7580,16 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_NXDN
 	if (sm->view.ch.mode == RADIO_MODE_NXDN && !sm->codec) {
 		deny(sm, TXDENY_NO_CODEC);	// its voice is the DMR vocoder's
+		return;
+	}
+#endif
+#if CONFIG_YSF
+	if (sm->view.ch.mode == RADIO_MODE_YSF && !sm->codec && !sm->view.ysf.tx_vw) {
+		deny(sm, TXDENY_NO_CODEC);	// DN's voice is the DMR vocoder's (VW's isn't)
+		return;
+	}
+	if (sm->view.ch.mode == RADIO_MODE_YSF && (sm->view.ysf.flags & RADIO_YSF_NO_CALL) != 0) {
+		deny(sm, TXDENY_NO_CALLSIGN);	// no callsign set for YSF (docs/spec/ysf.md 5.2)
 		return;
 	}
 #endif
@@ -8115,7 +8362,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 	sm->vfo_ch.mode = v.mode == RADIO_MODE_DMR && (CONFIG_VFO && CONFIG_DMR) ? RADIO_MODE_DMR :
 		v.mode == RADIO_MODE_FM && (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM :
 		v.mode == RADIO_MODE_P25 && p25_ok() ? RADIO_MODE_P25 :
-		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN : VFO_MODE_DEFAULT;
+		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN :
+		v.mode == RADIO_MODE_YSF && ysf_ok() ? RADIO_MODE_YSF : VFO_MODE_DEFAULT;
 	if (sm->vfo_ch.mode != v.mode) {
 		sm->view.vfo_drop = (uint8_t)(v.mode + 1u);	// the debug link's vfo_drop: why the VFO came back changed
 	}
@@ -8140,7 +8388,7 @@ static void persist_vfo(const radio_sm_t *sm, settings_t *st, uint8_t idx)
 		if (sm->vfo_seeded) {
 			st->vfo2_rx_hz = v->rx_hz;
 			st->vfo2_tx_hz = v->tx_hz;
-			st->vfo2_mode = v->mode;	// P25 and NXDN too: a build without them reads its default
+			st->vfo2_mode = v->mode;	// P25, NXDN and YSF too: a build without them reads its default
 			st->vfo2_bw = v->bw;
 			st->vfo2_power = power;
 			st->vfo2_cc = v->color_code;
@@ -8673,6 +8921,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 #if CONFIG_NXDN
 	radio_nxdn_settings(&h->nxdn);
 #endif
+#if CONFIG_YSF
+	radio_ysf_settings(&h->ysf);
+#endif
 	uint16_t count = d->count;
 	memset(d, 0, sizeof(*d));
 	d->count = count;
@@ -8743,6 +8994,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 #if CONFIG_NXDN
 	radio_nxdn_set_settings(&h->nxdn);
 #endif
+#if CONFIG_YSF
+	radio_ysf_set_settings(&h->ysf);
+#endif
 	if ((st->vfo && VFO_AVAILABLE) || !sm->have_channels) {
 		if (VFO_AVAILABLE) {
 			enter_vfo(sm, now_ms);
@@ -8763,6 +9017,12 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 		radio_nxdn_apply(&sm->view.ch, air_number(sm));
 	}
 	radio_nxdn_poll(&sm->view.nxdn);
+#endif
+#if CONFIG_YSF
+	if (radio_ysf_running()) {
+		radio_ysf_apply(&sm->view.ch, air_number(sm));
+	}
+	radio_ysf_poll(&sm->view.ysf);
 #endif
 	persist(sm, now_ms);
 	settings_stats_t ss;
@@ -8999,11 +9259,19 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_NXDN
 	radio_nxdn_init();
 #endif
+#if CONFIG_YSF
+	radio_ysf_init();
+#endif
 #if CONFIG_P25
-	radio_p25_init(pcm_audio());
-#if CONFIG_IMBE && CONFIG_BEEP
-	p25VoiceSetMixer(beep_mix);
-	p25VoiceSetMicGate(beep_mic_echo);
+	radio_p25_init(pcm_audio());	// starts the full-rate voice path too, on the modem's PCM stream where the board has none
+#elif CONFIG_IMBE
+	imbeVoiceInit(pcm_audio());
+	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
+#endif
+#if CONFIG_IMBE
+#if CONFIG_BEEP
+	imbeVoiceSetMixer(beep_mix);
+	imbeVoiceSetMicGate(beep_mic_echo);
 #endif
 #endif
 
@@ -9487,7 +9755,7 @@ static void dmr_contact_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	contact_t c;
 	if (req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
-		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true);
+		dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true, false);
 	}
 }
 
@@ -9496,7 +9764,7 @@ static void dmr_call_back_request(radio_sm_t *sm)
 	const dmr_call_view_t *cv = dmr_call_view();
 	if (sm->dmr_running && cv->last_heard_ms != 0) {
 		const dmr_caller_t *l = &cv->last_heard;
-		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false);
+		dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false, false);
 	}
 }
 
@@ -9561,6 +9829,8 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 		return p25_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	case RADIO_MODE_NXDN:
 		return nxdn_ok() && !radio_listen_band(sm->view.ch.rx_hz);
+	case RADIO_MODE_YSF:
+		return ysf_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	default:
 		return false;
 	}
@@ -9735,6 +10005,66 @@ static void nxdn_set_request(radio_sm_t *sm)
 }
 #endif
 
+#if CONFIG_YSF
+// The same for YSF (the DG-IDs)
+static void ysf_set_request(radio_sm_t *sm)
+{
+	if (radio_ysf_running()) {
+		radio_ysf_apply(&sm->view.ch, air_number(sm));
+	} else if (sm->view.ch.mode == RADIO_MODE_YSF && sm->board_mode == RADIO_MODE_DMR && !BENCH_HELD(sm) &&
+		   radio_ysf_fits()) {
+		air_begin(sm);
+	}
+	radio_ysf_poll(&sm->view.ysf);
+	changed(sm);
+}
+
+// A room command (ysf.md 9.1): a short transmission the engine ends by itself, refused as PTT would be, and on the
+// channel PTT would talk on (dual watch's selected one; a scan ends as PTT ends it). A refusal says why in the view
+// and beeps, without the refusal state PTT's release would clear
+static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint8_t reason;
+
+	if (sm->air_tx || sm->ptt || sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
+		radio_ysf_wx_disarm();
+		return;
+	}
+#if CONFIG_SCAN
+#if CONFIG_DUAL_WATCH
+	if (dual_running(sm)) {
+		dual_talk(sm, now_ms);
+	} else
+#endif
+	if (scan_on(&sm->scan)) {
+		bool on_signal = sm->scan.phase == SCAN_PH_HOLD || sm->scan.phase == SCAN_PH_RESUME;
+		scan_stop(sm, !on_signal, now_ms);
+	}
+#endif
+	if (sm->view.ch.mode != RADIO_MODE_YSF) {
+		radio_ysf_wx_disarm();
+		return;
+	}
+	end_reception(sm, now_ms);
+	reason = tx_check(sm);
+	if (reason == TXDENY_NONE && (sm->view.ysf.flags & RADIO_YSF_NO_CALL) != 0)
+		reason = TXDENY_NO_CALLSIGN;
+	if (reason != TXDENY_NONE) {
+		radio_ysf_wx_disarm();
+		sm->view.tx_deny = reason;
+		beep(sm, BEEP_TX_DENY);
+		changed(sm);
+		return;
+	}
+	air_key(sm, now_ms, sm->view.ch.tx_hz);
+	if (sm->view.state == RS_TX_DENIED && !sm->ptt) {
+		radio_ysf_wx_disarm();		// refused before the engine took it: not the next PTT's
+		sm->view.state = RS_IDLE;	// refused by the engine or the board: nothing to release
+		changed(sm);
+	}
+}
+#endif
+
 #if CONFIG_AIR_RAW
 // RREQ_AIR_BENCH and RREQ_AIR_TX: arg bit 0 on or off, bits 15:8 the debug link's sequence number (0 = none)
 static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
@@ -9835,7 +10165,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 	case RREQ_DMR_TARGET:
 		if (!busy) {
-			dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
+			uint32_t arg = (uint32_t)req->arg;
+			dmr_set_manual(sm, arg & DMR_ID_MAX, (arg >> 24) & 1u, 0, true, (arg >> 25) & 1u);
 		}
 		break;
 	case RREQ_DMR_CONTACT:
@@ -9918,6 +10249,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_NXDN
 	case RREQ_NXDN_SET: nxdn_set_request(sm); break;
+#endif
+#if CONFIG_YSF
+	case RREQ_YSF_SET: ysf_set_request(sm); break;
+	case RREQ_YSF_WX: ysf_wx_request(sm, now_ms); break;
 #endif
 #if CONFIG_RADIO_DETOUR
 	case RREQ_DETOUR:
@@ -10322,7 +10657,7 @@ static void vox_poll(radio_sm_t *sm, uint32_t now_ms)
 static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 {
 	if (!sm->dmr_running && !sm->sfr_rpt) {
-		sm->rssi_ring_n = 0;
+		sm->rssi_ring_n = sm->rssi_ring_pos = 0;
 		return rssi_dbm;
 	}
 	sm->rssi_ring[sm->rssi_ring_pos] = rssi_dbm;
@@ -10345,6 +10680,38 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 	return rssi_dbm;
 }
 #endif
+
+// This poll's level for the view. Dual watch on alternating channels shows the selected one's (PTT talks there), and the
+// other's only while a signal holds the receiver there, or in the wait after it when no looks run: their floors can be
+// 10 dB apart, so the meter would jump at every hop. Before the settle a reading may be the last channel's: not shown,
+// and not in the peak
+static int16_t rssi_service(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
+{
+	bool show = true;
+#if CONFIG_SCAN
+	// Not while PTT is held, refused too: the settle starts over at every poll then (scan_talked)
+	if (dual_running(sm) && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED) {
+		if (now_ms - sm->scan.tuned_ms < SCAN_SETTLE_MS) {
+#if CONFIG_DMR
+			sm->rssi_ring_n = sm->rssi_ring_pos = 0;
+#endif
+			return rssi_dbm;
+		}
+		bool looks = false;	// in the wait (dual_wait_service): they read the selected channel
+#if CONFIG_DUAL_WATCH
+		looks = !sm->rx2_on;
+#endif
+		show = sm->dual_at == sm->dual_sel || sm->scan.phase == SCAN_PH_HOLD ||
+		       (sm->scan.phase == SCAN_PH_RESUME && !looks);
+	}
+#endif
+	(void)now_ms;
+	rssi_dbm = rssi_held(sm, rssi_dbm);
+	if (show) {
+		sm->view.rssi_dbm = rssi_dbm;
+	}
+	return rssi_dbm;
+}
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -10436,7 +10803,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		st.tone_ok = true;	// no sub-audio in AM; the board gives the AM squelch value (hal_radio.h rx_am)
 	}
 #endif
-	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
+	int16_t level = rssi_service(sm, st.rssi_dbm, now_ms);	// the receiver's, whatever channel it is on
+	(void)level;	// only DMR and roaming read it
 	sm->view.noise = st.noise;
 #if CONFIG_SYNTH_LOCK
 	// The lock bit can read wrong once while the synthesizer settles or hunts: a change counts after
@@ -10453,10 +10821,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	// finished call keeps its last value (dmr_publish leaves it alone once the stack's own is 0 and the state is idle).
 	if (sm->view.dmr.state == RDMR_RX || sm->view.dmr.state == RDMR_RX_OTHER) {
 		const dmr_call_view_t *cv = dmr_call_view();
-		int16_t level = cv->rssi_dbm != 0 ? cv->rssi_dbm : sm->view.rssi_dbm;
-		int move = level - sm->view.dmr.rssi_dbm;
+		int16_t call = cv->rssi_dbm != 0 ? cv->rssi_dbm : level;
+		int move = call - sm->view.dmr.rssi_dbm;
 		if (sm->view.dmr.rssi_dbm == 0 || move >= RADIO_RSSI_DEADBAND_DB || move <= -RADIO_RSSI_DEADBAND_DB) {
-			sm->view.dmr.rssi_dbm = level;
+			sm->view.dmr.rssi_dbm = call;
 			changed(sm);
 		}
 	}
@@ -10510,7 +10878,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #if CONFIG_DMR_ROAMING
-	roam_service(sm, &st, now_ms);
+	roam_service(sm, level, now_ms);
 #endif
 	if (sm->dmr_running) {
 		return;		// the state follows the call stack (radio_sm_tick), and the stack keeps its own TX time-out
@@ -10721,6 +11089,10 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 			dmr_configure(sm);
 #endif
 		kv_load(sm, now_ms);	// a key written (menu, debug link): its value only, without a codeplug reload
+#if CONFIG_YSF
+		if (radio_ysf_running())
+			ysf_set_request(sm);	// the YSF callsign is a key: the engine takes it now
+#endif
 #if CONFIG_DMR_TRUNK
 		t3_kv_retry(sm);
 #endif
@@ -10762,6 +11134,12 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (air_running()) {
 		air_tick(sm, now_ms);
 	}
+#if CONFIG_YSF
+	// Not running: what Home says PTT sends follows the settings and the position all the same
+	else if (sm->view.ch.mode == RADIO_MODE_YSF && radio_ysf_poll(&sm->view.ysf)) {
+		changed(sm);
+	}
+#endif
 #endif
 #if CONFIG_AIR_RAW
 	if (sm->bench_keyed) {

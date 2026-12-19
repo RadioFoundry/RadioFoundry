@@ -121,7 +121,7 @@ static bool summary_line(uint8_t i, char *buf, uint8_t len)
 	switch (i) {
 	case 0:
 		dl_fmt(buf, len, "radio %s %s ch %u '%s' %u.%05u %s%s",
-		       v->ch.mode == RADIO_MODE_NXDN ? "NXDN" : v->ch.mode == RADIO_MODE_P25 ? "P25" : v->ch.mode == RADIO_MODE_DMR ? "DMR" : "FM", v->vfo ? "VFO" : "MEM", v->channel_number, v->ch.name, (unsigned)(v->ch.rx_hz / 1000000u),
+		       v->ch.mode == RADIO_MODE_YSF ? "YSF" : v->ch.mode == RADIO_MODE_NXDN ? "NXDN" : v->ch.mode == RADIO_MODE_P25 ? "P25" : v->ch.mode == RADIO_MODE_DMR ? "DMR" : "FM", v->vfo ? "VFO" : "MEM", v->channel_number, v->ch.name, (unsigned)(v->ch.rx_hz / 1000000u),
 		       (unsigned)((v->ch.rx_hz % 1000000u) / 10u), state_name((uint8_t)v->state),
 		       v->hotspot ? " HOTSPOT" : "");
 		return true;
@@ -201,6 +201,7 @@ static size_t cmd_reset(uint8_t *out)
 	debuglink_dmr_data_reset();
 	debuglink_p25_reset();
 	debuglink_nxdn_reset();
+	debuglink_ysf_reset();
 	uint32_t now = hal_millis();
 	dlog("debuglink: counters reset");
 	out[0] = DL_ST_OK;
@@ -550,7 +551,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		break;
 #if CONFIG_DMR
 	case DL_OP_DMR_TARGET:	// u32 LE: ID in bits 23:0, bit 24 private
-		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u);
+		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u, false);
 		break;
 	case DL_OP_DMR_CONTACT:
 		radio_req_dmr_contact(get16(a));

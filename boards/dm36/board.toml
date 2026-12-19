@@ -35,8 +35,10 @@ release = "testing"
 family = "serial-loader"
 keep_codec = false
 stock_versions = []
+# Bring-up: the first write through the boot ROM stub needs verified backups of both flashes and a recovery plan. The
+# bootloader is kept, data flash writes start at 0x700000 (hardware-dm36.md 10.3), and DMR voice uses the codec from a
+# program flash read of the radio (hardware-dm36.md 2.1)
 backup = { stock = "none", rfoundry = "none", spi_size = 0x1000000 }
-notice = "Bring-up only; no release offered. First write requires owner supervision through the boot ROM stub, verified backups of both flashes, and a recovery plan. Preserve the bootloader; data flash writes only from 0x700000 (hardware-dm36.md 10.3). DMR voice uses the stock codec from a program flash read of the radio (hardware-dm36.md 2.1). Do not use the stock updater."
 
 [[flash.protect]]
 mem = "data"

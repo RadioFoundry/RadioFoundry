@@ -251,7 +251,7 @@ void sim_slot(void)
 	if (ts != 0) {
 		tick.flags = (uint8_t)(DMR_TICK_AT_KNOWN | ((sim.at_busy >> (ts - 1)) & 1u ? DMR_TICK_AT_BUSY : 0u));
 	}
-	if (sim.cb)
+	if (sim.cb && !(sim.rx_ticks_only && sim.tx_active))
 		sim.cb(&tick, sim.ctx);
 	if (sim.tx_active && sim.align_needs_repeater && sim.last_timing == DMR_TIMING_ALIGNED && !sim.align_found) {
 		if (sim.repeater && (sim.last_ts == 1 || sim.last_ts == 2)) {
