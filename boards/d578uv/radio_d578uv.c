@@ -115,6 +115,11 @@
 // rxtap_d578uv.c), ahead of the squelch and the speaker gate; clear, PC0 is flat (measured on a radio). Set in receive,
 // cleared while transmitting
 #define GPIO_B_RX_TAP		0x0040u
+#define GPIO_B_BT_AUDIO		0x0080u	// received audio to the Bluetooth module (a BT01 linked)
+#define BT01_VOL		(CONFIG_BT_PTT && D578UV_BT01 && CONFIG_BT01_RF && D578UV_LEVEL_IC)
+#if BT01_VOL
+static int8_t bt01_vol_done = -1;	// the BT01 volume audio_route last applied
+#endif
 
 // Shift register bits (roles inferred)
 #define SR_BOOT			0x02u	// the Bluetooth module's supply, on from boot (bt_d578uv.c); off for a P25 or
@@ -568,6 +573,11 @@ bool d578uv_bt_quiet(void)
 	return bt_quiet();
 }
 
+bool d578uv_bt_rx_audio(void)
+{
+	return !transmitting && !bt_quiet();
+}
+
 // The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c); false, not now
 // (bt_quiet): the caller asks again. In a critical section: the radio task, of higher priority, also writes the
 // register, and a write it preempted would shift out a stale image
@@ -750,6 +760,16 @@ static void audio_route(void)
 	int16_t code_b = swap ? level_code_vol : kt_out || level_code_b < 0 ? level_code_vol : level_code_b;
 	bool zero_a = swap ? vol_b_zero : vol_zero;
 	bool zero_b = swap ? vol_zero : level_code_b < 0 ? vol_zero : vol_b_zero;
+#if BT01_VOL
+	// Our BT01 linked: its audio is taken after the level device, so its own volume sets the device (the knobs' level
+	// reached it too: knob A at 6 of 16 was barely heard, and the module's speaker gain did nothing, 2026-12-12). The
+	// radio's speaker is off meanwhile
+	int8_t bv = d578uv_bt01_vol;
+	bt01_vol_done = bv;
+	if (bv >= 0 && d578uv_bt_linked() && !transmitting) {
+		code_a = code_b = bv == 0 ? 0 : level_code((uint8_t)((bv * 32 + 5) / 10));
+	}
+#endif
 	// In DMR side A's RF chip audio is the demodulator's 4FSK, which the gate keeps off the speaker but for a beep or
 	// the KTMicro receiver; the baseband's voice reaches the speaker without it
 	// A beep's silent lead (beep_tone(): the chip's output held silent) opens the gate and powers the amplifier ahead
@@ -778,14 +798,39 @@ static void audio_route(void)
 	if (chips_ready && !transmitting) {
 		chip1_gpio(GPIO_B_A_AUDIO, a_rf ? GPIO_B_A_AUDIO : 0);
 	}
+#if CONFIG_BT_PTT && D578UV_BT01
+	// A BT01 linked plays the received audio: chip 1's GPIO7 sends it to the Bluetooth module, the receive audio gate
+	// is off and the radio's own speaker stays off, as the stock firmware's Bluetooth mode
+	static bool bt40;
+	bool to_bt = d578uv_bt_linked() && !transmitting && !bt_quiet();
+	if (to_bt) {
+		sr_set(0, SR_RX_AUDIO);	// again each time: a receive set-up in between sets it
+	} else if (bt40) {
+		sr_set(SR_RX_AUDIO, 0);
+	}
+	bt40 = to_bt;
+	if (chips_ready && !transmitting) {
+		chip1_gpio(GPIO_B_BT_AUDIO, to_bt ? GPIO_B_BT_AUDIO : 0);
+	}
+	if (to_bt) {
+		amp = false;
+		mcu_pin_write(PIN_SPK_MUTE, true);
+	}
+#endif
 	if (amp) {
 		mcu_pin_write(PIN_SPK_MUTE, false);
 	}
 }
 
-// Every status poll: the amplifier off once its hang has run out (with a hang: front_io.h)
+// Every status poll: the amplifier off once its hang has run out (with a hang: front_io.h), the BT01's volume on
 static void amp_service(void)
 {
+#if BT01_VOL
+	if (d578uv_bt01_vol != bt01_vol_done) {
+		audio_route();
+		return;
+	}
+#endif
 	if (amp_hang.hanging && (int32_t)(hal_millis() - amp_hang.until) >= 0) {
 		audio_route();
 	}

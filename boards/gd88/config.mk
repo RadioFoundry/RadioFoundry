@@ -58,3 +58,4 @@ BOARD_NOT_WRITTEN += AM_RX	# the air band isn't wired yet (board.radio->rx_am)
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs
 BOARD_REQUIRED := FM
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
+BOARD_NOT_WRITTEN += BT01_RF	# no code hands RadioFoundry's frames to a Bluetooth module here

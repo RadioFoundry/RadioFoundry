@@ -388,6 +388,27 @@ static void gps_icon(int x, int y, const gps_glyph_t *g, uint8_t state, color_t 
 }
 #endif
 
+#if CONFIG_BT_PTT
+// A line of pixels from (x0, y0) to (x1, y1)
+static void bt_line(int x0, int y0, int x1, int y1, color_t fg)
+{
+	int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y1 - y0 : y0 - y1, n = dx > dy ? dx : dy;
+	for (int i = 0; i <= n; i++)
+		gfx_pixel(x0 + (n ? (x1 - x0) * i / n : 0), y0 + (n ? (y1 - y0) * i / n : 0), fg);
+}
+
+// The Bluetooth rune, h tall, its stem at x, its arrows a wide either side
+static void bt_icon(int x, int y, int h, int a, color_t fg)
+{
+	int b = y + h - 1;
+	gfx_vline(x, y, h, fg);
+	bt_line(x, y, x + a, y + a, fg);		// the upper arrow's tip
+	bt_line(x + a, y + a, x - a, b - a, fg);
+	bt_line(x, b, x + a, b - a, fg);		// the lower arrow's tip
+	bt_line(x + a, b - a, x - a, y + a, fg);
+}
+#endif
+
 // Repeat, talkaround (direct) or reverse, as the status strip and the key's toast show them
 const char *ui_split_word(uint8_t split)
 {
@@ -501,6 +522,14 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 			const gps_glyph_t *g = gps_glyph(bh + 1);
 			rx -= g->w + f->w / 2;
 			gps_icon(rx, ty + f->ascent - g->h, g, s->gps, sfg);
+		}
+#endif
+#if CONFIG_BT_PTT
+		if (s->bt != UI_BT_NONE) {
+			int h = bh + 1, a = h / 4 < 1 ? 1 : h / 4;
+			rx -= 2 * a + 1 + f->w / 2;
+			if (s->bt != UI_BT_BLINK)
+				bt_icon(rx + a, ty + f->ascent - h, h, a, sfg);
 		}
 #endif
 	}
