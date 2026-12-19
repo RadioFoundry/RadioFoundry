@@ -507,8 +507,8 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 	case DL_OP_VFO:
 		radio_req_vfo(a[0] != 0);
 		break;
-	case DL_OP_VFO_SET:
-		radio_req_vfo_set(get32(a));
+	case DL_OP_VFO_SET:	// RX, then TX if given: without it the VFO is simplex, whatever split it had
+		radio_req_vfo_set_tx(get32(a), len >= 9u ? get32(a + 4) : get32(a));
 		break;
 	case DL_OP_VFO_STEP:
 		radio_req_vfo_step((int8_t)a[0]);

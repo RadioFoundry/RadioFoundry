@@ -745,6 +745,11 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
+void radio_req_vfo_set_tx(uint32_t rx_hz, uint32_t tx_hz)
+{
+	radio_req_t req = { .type = RREQ_VFO_SET, .arg = (int32_t)rx_hz, .arg2 = tx_hz };
+	send(&req, 0);
+}
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)

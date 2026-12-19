@@ -985,6 +985,12 @@ static void req(uint8_t type, int32_t arg)
 	radio_sm_request(&sm, &r, now);
 }
 
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { type, arg, arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
 static void poll_for(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
@@ -1739,6 +1745,16 @@ static void test_vfo(void)
 	req(RREQ_VFO_TX, 473000000);
 	req(RREQ_VFO_TX, 0);			// 0: simplex again
 	CHECK(sm.view.ch.tx_hz == 478000000);
+	// A request that names the TX frequency (the debug link) sets it, whatever split the VFO had
+	req(RREQ_VFO_TX, 473000000);
+	req2(RREQ_VFO_SET, 431400000, 431400000);	// simplex: the old offset isn't kept
+	CHECK(sm.view.ch.rx_hz == 431400000 && sm.view.ch.tx_hz == 431400000);
+	req2(RREQ_VFO_SET, 438000000, 430400000);	// a split
+	CHECK(sm.view.ch.rx_hz == 438000000 && sm.view.ch.tx_hz == 430400000);
+	req2(RREQ_VFO_SET, 440000000, 120000000);	// TX in a receive-only band: all of it refused
+	CHECK(sm.view.ch.rx_hz == 438000000 && sm.view.ch.tx_hz == 430400000);
+	req(RREQ_VFO_SET, 478000000);			// back where the next checks start: simplex, out of the split's reach
+	req(RREQ_VFO_TX, 0);
 	uint32_t serial = sm.serial;		// the UI sees a new split at once
 	req(RREQ_VFO_TX, 473000000);
 	CHECK(sm.serial != serial);

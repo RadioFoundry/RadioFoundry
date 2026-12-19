@@ -152,7 +152,7 @@ def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrup
             assert self not in bench.closed, f"{key} write on a closed link"
             state[key] = value
 
-        def vfo_set(self, hz):
+        def vfo_set(self, hz, tx_hz=None):
             self.write("rx_hz", str(hz))
 
         def dmr_fields(self, mode):

@@ -101,7 +101,7 @@ def detour_tx_freqs(link, payload, check_tx=True):
         if cmd == RADIO and item[:1] == bytes([OP_SETTING]) and item[1:2] == bytes([SETTING_TX_INHIBIT]):
             raise RuntimeError("TX refused: a detour must not change TX inhibit in a HIL run")
         if cmd == RADIO and item[:1] == bytes([OP_VFO_SET]) and len(item) >= 5:
-            hz = int.from_bytes(item[1:5], "little")
+            hz = int.from_bytes(item[5:9] if len(item) >= 9 else item[1:5], "little")      # TX, given or = RX
         elif cmd == RADIO and item[:1] and item[0] in DETOUR_RETUNES:
             hz = -1
         elif check_tx and keys_tx(cmd, item) is not None:
@@ -824,7 +824,7 @@ class Radio:
     # ── radio state: every test leaves the radio as it found it ──
     def snapshot(self):
         v = self.view(["core", "dmr"])
-        return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
+        return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "tx_hz", "power", "temp", "squelch",
                                       "monitor", "channel_number", "hotspot")}
 
     def _req_until(self, action, pred, what, timeout=6.0):
@@ -856,9 +856,10 @@ class Radio:
         if snap["vfo"] == "1":
             if self.core().get("vfo") != "1":
                 self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-            if self.core().get("rx_hz") != snap["rx_hz"]:
-                self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])),
-                                lambda v: v.get("rx_hz") == snap["rx_hz"], "VFO frequency restored")
+            want = (snap["rx_hz"], snap.get("tx_hz"))
+            if (self.core().get("rx_hz"), self.core().get("tx_hz")) != want:
+                self._req_until(lambda: L.vfo_set(int(want[0]), None if want[1] is None else int(want[1])),
+                                lambda v: (v.get("rx_hz"), v.get("tx_hz")) == want, "VFO frequency restored")
         else:
             if self.core().get("vfo") != "0":
                 self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
@@ -935,6 +936,7 @@ class Radio:
         if self.core().get("vfo") != "1":
             self._req_until(lambda: self.link.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
         hz = int(self.core()["rx_hz"])
+        tx = self.core().get("tx_hz")
         mode = self.core().get("mode")
         if mode != "fm":
             self._req_until(lambda: self.link.dmr_fields(mode="fm"), lambda v: v.get("mode") == "fm", "FM VFO")
@@ -960,8 +962,10 @@ class Radio:
             if any(current.get(key, "none:0") != tones[which]
                    for which, key in ((1, "ch.tx_tone"), (2, "ch.rx_tone"))):
                 set_tones(tones)
-            if self.core().get("rx_hz") != str(hz):
-                self._req_until(lambda: self.link.vfo_set(hz), lambda v: v.get("rx_hz") == str(hz), "VFO frequency back")
+            want = (str(hz), tx)
+            if (self.core().get("rx_hz"), self.core().get("tx_hz")) != want:
+                self._req_until(lambda: self.link.vfo_set(hz, None if tx is None else int(tx)),
+                                lambda v: (v.get("rx_hz"), v.get("tx_hz")) == want, "VFO frequency back")
             if self.core().get("mode") != mode:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
 
