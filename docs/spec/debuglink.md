@@ -1361,7 +1361,7 @@ README](../../tests/hil/README.md)).
 
 Host: `rfoundry_debug.py detour run SECONDS STEP...`, each STEP `"radio OP ARG..."` (the radio command's syntax),
 `"wait MS"`, `"ptt S"` (key S seconds, then release) or `"reg CHIP REG VALUE [PAGE]"` (a register write in the detour's mode). A step can't read the radio, so the power changes by a
-step, `"radio power +N"` or `"-N"` (the radio wraps past either end). `detour status [--wait]` (until back, then
+step, `"radio power +N"` or `"-N"` (the radio wraps past either end). For the same reason, a `radio p25`, `radio nxdn` or `radio ysf` step sets each setting it doesn't name to its default, and a `radio ysf` step can't set the soft modem's bench options. `detour status [--wait]` (until back, then
 the summary), `detour extend SECONDS`, `detour return`. Over the air, `detour run` prints the deadline and ends
 (the radio may have left the channel): `--wait` or a later `detour status` asks for the summary again until the
 radio is back, up to the deadline, the backstop and 30 s. RUN's payload holds 61 bytes of items.
