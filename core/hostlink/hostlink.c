@@ -764,8 +764,22 @@ static void bt_poll(uint8_t *buf, size_t cap, uint32_t now)
 			return;
 		}
 	}
-	if (active == p && !p->connected() && !port_held(now)) {
-		active = NULL;	// the Bluetooth link ended: output nobody asked for (the TNC's) goes to the host port again
+	if (active == p && !p->connected()) {
+		// The Bluetooth link ended: what held its port ends with it, so the host port isn't locked out until a
+		// protocol's own time-out, and output nobody asked for (the TNC's) goes to the host port again
+#if CONFIG_NET_PPP
+		if (ppp_on) {
+			ppp_down();
+			ppp_end();
+		}
+#endif
+#if CONFIG_HOTSPOT
+		if (mode == HOSTLINK_HOTSPOT) {
+			leave_hotspot(HOSTLINK_LEAVE_GONE);
+		}
+#endif
+		mode = HOSTLINK_IDLE;
+		active = NULL;
 		dlog("hostlink: host port");
 	}
 	size_t n;

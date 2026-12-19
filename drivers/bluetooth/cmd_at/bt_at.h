@@ -151,6 +151,7 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 	}
 	if (want == 0xFFu || want == HAL_BT_KIND_OTHER) {
 		b->hf_ptt = false;
+		b->unlisted = false;	// the module ends every classic link at once
 	}
 	if (want == 0xFFu || want == HAL_BT_KIND_PHONE) {
 		b->mic_ptt = false;
@@ -179,7 +180,11 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		}
 		return;
 	}
-	if (bt_peer_find(b->linked, b->links, a) >= 0 || b->links >= BT_LINKED_MAX) {
+	if (bt_peer_find(b->linked, b->links, a) >= 0) {
+		return;
+	}
+	if (b->links >= BT_LINKED_MAX) {
+		b->unlisted = b->unlisted || !bt_kinds[bt_kind_of_link(name)].le;	// no entry: nothing allowed it
 		return;
 	}
 	bt_peer_t *p = &b->linked[b->links++];
@@ -218,11 +223,14 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	bt_release(b);
 	if (!addr || bt_addr_zero(a)) {
 		b->links = 0;
+		b->unlisted = false;
 	} else {
 		int i = bt_peer_find(b->linked, b->links, a);
 		if (i >= 0) {
 			b->links--;
 			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
+		} else {
+			b->unlisted = false;	// the link with no entry ended
 		}
 	}
 	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
@@ -290,6 +298,7 @@ static inline void bt_at_line(bt_at_t *a, bt_t *b, const char *s)
 	} else if (strcmp(s, "+READY") == 0) {
 		bt_release(b);
 		b->links = 0;
+		b->unlisted = false;
 		b->data_link = false;
 		b->data_kind = HAL_BT_KIND_OTHER;
 		memset(b->data_addr, 0, 6);

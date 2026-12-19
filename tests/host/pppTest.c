@@ -800,6 +800,11 @@ static void test_terminate(void)
 		ppp_poll(now_ms);
 	}
 	CHECK(!ppp_running());
+
+	// The serial link under it is gone (a Bluetooth link dropped): finished at once, IP down
+	open_link();
+	ppp_down();
+	CHECK(!ppp_running() && !ppp_ip_up() && !board.netif->up());
 }
 
 static void test_leaving(void)

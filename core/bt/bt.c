@@ -24,6 +24,8 @@ static bool named;		// the module's own name replaced at this start
 static bool was_on;		// the module was on at the last tick
 static volatile uint32_t user_ms;	// the user's last search or connect: a link soon after is the user's (BT_USER_MS)
 static volatile bool user_recent;
+static uint8_t user_addr[6];		// the device the user connected to; all zero: a search
+static volatile bool user_ptt;		// the search or connect was for a PTT button (the module links the one it finds)
 static volatile bool forgive;		// the user searched or connected: the refused devices may be asked about again
 static hal_bt_peer_t asking;	// a device that linked unasked, waiting for the user's answer (ask)
 static bool ask;
@@ -219,8 +221,15 @@ static bool remember(const hal_bt_peer_t *p, bool add, uint8_t *uses)
 	return ok;
 }
 
-static void user_asked(void)
+// What the user searched for or connected: p the device, NULL a search
+static void user_asked(const hal_bt_peer_t *p, bool ptt_button)
 {
+	if (p != NULL) {
+		memcpy(user_addr, p->addr, 6);
+	} else {
+		memset(user_addr, 0, 6);
+	}
+	user_ptt = ptt_button;
 	user_ms = hal_millis();
 	user_recent = true;
 	forgive = true;	// the user pairs again: a device refused before may be the one
@@ -229,13 +238,13 @@ static void user_asked(void)
 
 bool bt_scan(bool ptt_button)
 {
-	user_asked();
+	user_asked(NULL, ptt_button);
 	return board.bt != NULL && board.bt->scan(ptt_button);
 }
 
 bool bt_connect(const hal_bt_peer_t *p)
 {
-	user_asked();
+	user_asked(p, p->kind == HAL_BT_KIND_PTT);
 	return board.bt != NULL && board.bt->connect(p);
 }
 
@@ -468,8 +477,29 @@ static bool is_refused(const uint8_t addr[6])
 	return false;
 }
 
-// Each linked device gets what the user allowed it: a paired one its choices, one the user just searched for or
-// connected the kind's, a refused one and any other nothing (any other: the user is asked, ask)
+// A linked device is the one the user just asked for: the device connected to, a PTT button after a button search or
+// connect, else one of the search's results. Anyone else nearby who links meanwhile is asked about
+static bool user_pick(const hal_bt_peer_t *p)
+{
+	static const uint8_t zero[6];
+	static hal_bt_peer_t f;		// static: the policy's task is the only caller
+	if (user_ptt) {
+		return p->kind == HAL_BT_KIND_PTT;
+	}
+	if (memcmp(user_addr, zero, 6) != 0) {
+		return memcmp(p->addr, user_addr, 6) == 0;
+	}
+	for (uint8_t i = 0; board.bt->peers(HAL_BT_FOUND, i, &f, 1) != 0; i++) {
+		if (memcmp(f.addr, p->addr, 6) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Each linked device gets what the user allowed it: a paired one its choices, the one the user just searched for or
+// connected the kind's (one device per search or connect), a refused one and any other nothing (any other: the user
+// is asked, ask)
 static void policy(void)
 {
 	static const uint8_t zero[6];
@@ -487,7 +517,11 @@ static void policy(void)
 		if (!is_refused(p.addr)) {
 			p.uses = bt_kind_uses(p.kind);	// taken only by a device new to the list
 			p.flags = bt_kind_flags(p.kind);
-			if (!remember(&p, user_recent, &uses) && !user_recent && !ask) {
+			bool known = remember(&p, false, &uses);
+			bool mine = !known && user_recent && user_pick(&p);
+			if (mine && remember(&p, true, &uses)) {
+				user_recent = false;	// the device the user asked for: the next one is asked about
+			} else if (!known && !mine && !ask) {
 				asking = p;
 				ask = true;
 			}

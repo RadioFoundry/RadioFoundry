@@ -50,6 +50,11 @@ static bool fake_supply(bool on)
 	return true;
 }
 
+// One task here: the lock between tasks counts its depth, which must be back to 0 after every call
+static int task_depth;
+void bt_dev_task_lock(void) { task_depth++; }
+void bt_dev_task_unlock(void) { task_depth--; }
+
 const bt_port_t bt_port = {
 	.cmdset = &bt_cmdset_at,
 	.send = fake_send,
@@ -80,6 +85,19 @@ static void clear(void)
 {
 	out_n = 0;
 	sends = 0;
+}
+
+// Answer the request lines the radio sends (none may be out while a data send waits), until it sends no more
+static void settle(void)
+{
+	for (unsigned i = 0; i < 20u; i++) {
+		unsigned was = sends;
+		run(20);
+		if (sends == was) {
+			return;
+		}
+		feed("OK\r\n");
+	}
 }
 
 // Where s (n bytes) sits in what was sent, -1 nowhere
@@ -171,10 +189,11 @@ static void test_at_stream(void)
 	run(20);
 	CHECK(sent_text("AT+ADATA=00,003\r\nabc\r\n") == 0 && sends == 1);
 	feed("OK\r\n");	// the module's answer frees the chunk (a writer waits for that: one thread here)
-	run(10);
+	settle();
+	clear();
 	CHECK(bt_dev_hal.stream->write((const uint8_t *)"d", 1) == 1u);
 	run(20);
-	CHECK(sent_text("AT+ADATA=00,001\r\nd\r\n") > 0 && sends == 2);
+	CHECK(sent_text("AT+ADATA=00,001\r\nd\r\n") == 0 && sends == 1);
 	// ERR to a send: the rest of the write is dropped, counted refused
 	feed("ERR\r\n");
 	run(10);
@@ -183,11 +202,44 @@ static void test_at_stream(void)
 	CHECK(d.chunks == 2u && d.refused == 1u);
 }
 
+// A request line and a data send are never out together: the module's OK or ERR carries no tag, and an ERR meant for
+// the request line must not end the data link
+static void test_at_request_then_data(void)
+{
+	at_on();
+	feed("+CONN=0123456789AB,SPP\r\n");
+	CHECK(bt_dev_hal.allow((const uint8_t *)"\x01\x23\x45\x67\x89\xAB", HAL_BT_USE_ALL));
+	feed("+ADATA:00,2\r\nhi");
+	settle();
+	clear();
+	CHECK(bt_dev_hal.set_name("Radio"));
+	run(10);
+	CHECK(sent_text("AT+") == 0 && sends == 1);	// the request line, no answer yet
+	CHECK(bt_dev_hal.stream->write((const uint8_t *)"abc", 3) == 3u);
+	run(20);
+	CHECK(sends == 1);				// the chunk waits for the request's answer
+	feed("ERR\r\n");				// the module refuses the request line
+	for (unsigned i = 0; i < 20u && sent_text("AT+ADATA=") < 0; i++) {
+		run(20);
+		if (sent_text("AT+ADATA=") < 0) {
+			feed("OK\r\n");		// the request lines queued behind it
+		}
+	}
+	CHECK(sent_text("AT+ADATA=00,003\r\nabc\r\n") > 0);
+	feed("OK\r\n");
+	run(10);
+	bt_diag_t d;
+	bt_dev_diag(&d);
+	CHECK(d.refused == 0u);
+}
+
 int main(void)
 {
 	test_at_hello();
 	test_at_mic_answer();
 	test_at_stream();
+	test_at_request_then_data();
+	CHECK(task_depth == 0);
 	if (failures != 0) {
 		printf("# " NAME " FAILED: %d\n", failures);
 		return 1;

@@ -124,7 +124,7 @@ device does and which settings apply. Kind names are a table in flash.
 | Kind | Carries |
 |---|---|
 | PTT button | PTT (Low Energy) |
-| Headset | Hands-free audio both ways; its button is PTT |
+| Headset | Hands-free audio both ways; its button is PTT. The module's button line names no device, so it counts only while one classic device is linked |
 | Car kit | Hands-free audio both ways |
 | Headphones | Received audio |
 | Speaker mic | PTT and keys in the serial tunnel, audio hands-free |
@@ -169,7 +169,7 @@ A menu offers only what the kind can do; an unknown kind offers PTT and keys and
 | Linked device | Gets |
 |---|---|
 | On the paired list | Its choices |
-| Linked within 2 minutes of the user's search or Connect | Its kind's defaults; it goes on the paired list |
+| The device the user asked for, linked within 2 minutes: the one Connect named, a PTT button after a button search or Connect, else one of the search's results. One device per search or Connect | Its kind's defaults; it goes on the paired list |
 | Refused by the user | Nothing until the next search or restart. The link ends once, unless that would end another device's link too (the module ends every classic link at once) |
 | Data link with no address | Nothing |
 | Any other | Nothing, and the question **Bluetooth Pairing** comes up (screen `bluetooth-ask`); one device at a time |
@@ -208,13 +208,13 @@ back (`bt_port_t` route). **Radio speaker too** keeps the radio's own speaker pl
 ## 6. Host link (`CONFIG_BT_HOSTLINK`)
 
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
-link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). Anyone paired gets every debug link command except STUB, so the switch is off by default and
+link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). Anyone paired gets every debug link command except STUB, BT's AT operation and DMRIP KEY, so the switch is off by default and
 the menu's **Computer link** row starts off at every power-on.
 
 The host link serves one port at a time. A request from the other port takes over only when no protocol holds the
 current one (a hotspot, CPS, TNC or PPP session, or a frame under way); otherwise its bytes are dropped and counted.
 Replies and output nobody asked for (the KISS TNC's received frames) go to the port of the last request. When the
-Bluetooth link ends with nothing holding it, the USB cable is the port again.
+Bluetooth link ends, the session on it ends too (PPP at once, with nothing sent) and the USB cable is the port again.
 
 | Buffer | Size | Why |
 |---|---|---|

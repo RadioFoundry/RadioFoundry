@@ -50,6 +50,8 @@ typedef struct {
 	bool data_link : 1;		// a payload came in since the last restart, and no send was refused
 	bool send_wait : 1;		// a data send waits for the module's OK or ERR
 	bool mic_hello : 1;		// a speaker mic or an app asked whether a radio is there (+BT MIC): answered
+	bool unlisted : 1;		// a classic link came with the list full: until the classic links end, nothing says
+					// whose the hands-free button is
 	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_detents)
 	uint8_t key;			// the last +KEY code, 0 for none yet
 	uint8_t reply;			// BT_R_* of the last answer
@@ -120,10 +122,25 @@ static inline uint8_t bt_data_uses(const bt_t *b)
 	return data ? u : (others == 1u ? other : 0u);
 }
 
+// What the hands-free button's device may do. Its line names no device, so it counts only with one classic device
+// linked, every classic link on the list
+static inline uint8_t bt_hf_uses(const bt_t *b)
+{
+	uint8_t u = 0, n = 0;
+	for (uint8_t i = 0; i < b->links; i++) {
+		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
+		if (!bt_kinds[k].le) {
+			u = b->linked[i].uses;
+			n++;
+		}
+	}
+	return n == 1u && !b->unlisted ? u : 0u;
+}
+
 static inline bool bt_ptt(const bt_t *b)
 {
 	return (b->fob_ptt && (bt_uses_of(b, true) & HAL_BT_USE_PTT) != 0u) ||
-	       (b->hf_ptt && (bt_uses_of(b, false) & HAL_BT_USE_PTT) != 0u) ||
+	       (b->hf_ptt && (bt_hf_uses(b) & HAL_BT_USE_PTT) != 0u) ||
 	       (b->mic_ptt && (bt_data_uses(b) & HAL_BT_USE_PTT) != 0u);
 }
 

@@ -336,6 +336,31 @@ static void test_release(void)
 	CHECK(!b.data_link && at.readies == 1);
 }
 
+// The hands-free button's line names no device: it counts only with one classic device linked, allowed PTT, and no
+// classic link past the list
+static void test_hf_owner(void)
+{
+	bt_t b;
+	test_init(&b);
+	feed(&b, "+CONN=0011223344A1,AG\r\n");
+	allow_all(&b);
+	feed(&b, "+HFREQ:1\r\n");
+	CHECK(bt_ptt(&b));
+	feed(&b, "+CONN=0011223344A2,AG\r\n");	// a second classic device, allowed nothing (refused, still linked)
+	CHECK(b.links == 2 && !bt_ptt(&b));
+	feed(&b, "+DISC=0011223344A2,AG\r\n");
+	CHECK(b.links == 1 && !bt_ptt(&b));		// a disconnect ends PTT from anywhere
+	feed(&b, "+HFREQ:1\r\n");
+	CHECK(bt_ptt(&b));
+	// The list full (a button and the headset): a third device's link gets no entry, so the button can't be told apart
+	feed(&b, "+HFREQ:0\r\n+CONN=0011223344AA,PTT-1\r\n");
+	allow_all(&b);
+	feed(&b, "+CONN=0011223344A3,AG\r\n+HFREQ:1\r\n");
+	CHECK(b.links == 2 && b.unlisted && !bt_ptt(&b));
+	feed(&b, "+DISC=0011223344A3,AG\r\n+HFREQ:1\r\n");
+	CHECK(!b.unlisted && bt_ptt(&b));
+}
+
 // Links: counted up by +CONN with an address, down by +DISC or the all-zero address, cleared by +READY; never below 0
 // and never past BT_LINKED_MAX; a device linked again keeps one entry
 static void test_links(void)
@@ -1143,6 +1168,7 @@ int main(void)
 	test_payloads();
 	test_aprs_frames();
 	test_release();
+	test_hf_owner();
 	test_links();
 	test_scan();
 	test_kinds();

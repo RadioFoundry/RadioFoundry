@@ -1391,7 +1391,7 @@ radio is back, up to the deadline, the backstop and 30 s. RUN's payload holds 61
 | Op | Request after the op | Reply after the status |
 |---|---|---|
 | 0 STATUS | none | port u16, key source u8 (0 none, 1 the chip UID's, 2 set), session u32 (1: a nonce is chosen), datagrams received u32, answered u32, failed the tag u32 |
-| 1 KEY | key, 16 bytes (all zero: the UID's again). Over the cable only | none |
+| 1 KEY | key, 16 bytes (all zero: the UID's again). Over the cable only, refused over the air and Bluetooth | none |
 
 Host: `rfoundry_debug.py dmrip learn` reads the DMR ID (`dmrip.id`) and chip UID over the cable and keeps the key in
 the key file (`dmrip-keys.json` in `$XDG_CONFIG_HOME/rfoundry`, else `~/.config/rfoundry`, mode 600) for that ID.

@@ -67,11 +67,17 @@ static bool fake_set_name(const char *n)
 	return true;
 }
 
+static hal_bt_peer_t found[2];	// the last search's results
+static uint8_t n_found;
+
 static uint8_t fake_peers(uint8_t list, uint8_t first, hal_bt_peer_t *out, uint8_t max)
 {
 	uint8_t k = 0;
 	for (uint8_t i = first; list == HAL_BT_LINKED && i < links && k < max; i++) {
 		out[k++] = linked[i];
+	}
+	for (uint8_t i = first; list == HAL_BT_FOUND && i < n_found && k < max; i++) {
+		out[k++] = found[i];
 	}
 	return k;
 }
@@ -188,9 +194,11 @@ static void link_up(const hal_bt_peer_t *p)
 	bt_tick();
 }
 
-// The user searched first: the link is the user's
+// The user searched first and found the device: the link is the user's
 static void user_link_up(const hal_bt_peer_t *p)
 {
+	found[0] = *p;
+	n_found = 1;
 	CHECK(bt_scan(false));
 	link_up(p);
 }
@@ -260,13 +268,13 @@ static void test_paired(void)
 	CHECK(ran(bt_forget(&a)));	// not there: nothing to do
 	hal_bt_peer_t c = peer(3, HAL_BT_KIND_PHONE, "Phone");
 	links = 0;
-	link_up(&c);
+	user_link_up(&c);
 	CHECK(bt_paired(out, 0, BT_PAIRED_MAX) == 2 && out[0].addr[5] == 2 && out[1].addr[5] == 3);
 	// A full list: the device paired longest ago makes room, each time the next oldest
 	for (uint8_t i = 0; i < BT_PAIRED_MAX; i++) {
 		hal_bt_peer_t p = peer((uint8_t)(10u + i), HAL_BT_KIND_HEADPHONES, "Phones");
 		links = 0;
-		link_up(&p);
+		user_link_up(&p);
 	}
 	CHECK(bt_paired(out, 0, BT_PAIRED_MAX + 1u) == BT_PAIRED_MAX);
 	CHECK(!bt_is_paired(b.addr) && !bt_is_paired(c.addr) && bt_is_paired(out[0].addr));
@@ -285,7 +293,7 @@ static void test_paired(void)
 	links = 0;
 	link_up(&prev);
 	hal_bt_peer_t btn = peer(0x30, HAL_BT_KIND_PTT, "PTT");
-	link_up(&btn);
+	user_link_up(&btn);
 	CHECK(bt_ends_alone(&prev) && bt_ends_alone(&btn));
 	CHECK(ran(bt_forget(&prev)) && disconnects == d + 1u && !bt_is_paired(prev.addr));
 	// Forget all: every device off the list, every link ended
@@ -642,6 +650,43 @@ static void test_mic_view(void)
 }
 #endif
 
+// Only the device the user asked for pairs by itself: a search's result (one per search) or the device connected to.
+// Anyone else nearby who links meanwhile is asked about
+static void test_user_pick(void)
+{
+	hal_bt_peer_t q;
+	now_ms += 121000u;
+	bt_tick();
+	links = 0;
+	hal_bt_peer_t mine = peer(0x70, HAL_BT_KIND_HEADSET, "Mine"), other = peer(0x71, HAL_BT_KIND_PHONE, "Other");
+	found[0] = mine;
+	n_found = 1;
+	CHECK(bt_scan(false));
+	link_up(&other);
+	CHECK(!bt_is_paired(other.addr) && linked[0].uses == 0 && bt_pair_request(&q) && same(&q, &other));
+	CHECK(ran(bt_pair_answer(false)));
+	links = 0;
+	link_up(&mine);
+	CHECK(bt_is_paired(mine.addr) && linked[0].uses == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	hal_bt_peer_t late = peer(0x72, HAL_BT_KIND_HEADSET, "Late");
+	found[1] = late;
+	n_found = 2;
+	link_up(&late);
+	CHECK(!bt_is_paired(late.addr) && linked[1].uses == 0 && bt_pair_request(&q) && same(&q, &late));
+	CHECK(ran(bt_pair_answer(false)));
+	// Connect: that device only
+	links = 0;
+	n_found = 0;
+	hal_bt_peer_t target = peer(0x73, HAL_BT_KIND_HEADSET, "Target"), near = peer(0x74, HAL_BT_KIND_PHONE, "Near");
+	CHECK(bt_connect(&target));
+	link_up(&near);
+	CHECK(!bt_is_paired(near.addr) && linked[0].uses == 0 && bt_pair_request(&q) && same(&q, &near));
+	CHECK(ran(bt_pair_answer(false)));
+	links = 0;
+	link_up(&target);
+	CHECK(bt_is_paired(target.addr) && linked[0].uses == (HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+}
+
 int main(void)
 {
 	sim_flash_create(FLASH_SIZE, &map);
@@ -658,6 +703,7 @@ int main(void)
 	test_apply();
 	test_lacks();
 	test_name();
+	test_user_pick();
 #if CONFIG_BT01
 	test_mic_view();
 #endif

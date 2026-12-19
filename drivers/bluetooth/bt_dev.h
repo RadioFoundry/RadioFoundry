@@ -42,7 +42,8 @@ typedef struct {
 	uint8_t (*radio_audio)(void);
 	// Optional: switch the radio's side of the audio path (BT_ROUTE_*; local: the radio's speaker plays too)
 	void (*route)(uint8_t path, bool local);
-	// Optional: keep the parser to itself (a parser fed from an interrupt or another task); never held across a send
+	// Optional: keep the parser to itself (a parser fed from an interrupt or another task); never held across a send.
+	// The device layer adds its lock between tasks (bt_dev_task_lock)
 	void (*lock)(void);
 	void (*unlock)(void);
 	uint8_t steps;			// the set-up steps the module takes (the command set's), 0 all
@@ -58,6 +59,9 @@ extern const bt_port_t bt_port;
 
 // From the board's input init, with the supply on
 void bt_dev_init(void);
+// The lock between tasks (bt_dev_rtos.c; the host tests give their own)
+void bt_dev_task_lock(void);
+void bt_dev_task_unlock(void);
 // A byte from the module, and a transport error (from an interrupt or under the transport's lock)
 void bt_dev_byte(uint8_t c);
 void bt_dev_error(void);

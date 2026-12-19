@@ -24,6 +24,7 @@ static bt_t bt;
 static bt_session_t ses;
 static uint32_t ctl_ms;			// the last request line sent
 static uint8_t ctl_mark;		// the parser's reply count then
+static bool ctl_sent;			// a request line went out (ctl_ms, ctl_mark)
 static uint8_t was_state = 0xFFu;	// the session's state at the last poll
 static int8_t supply = 1;		// what port->supply last set (the command set's init says: -1 unknown)
 static int8_t supply_want = -1;		// a supply change the session asked for, not applied yet (-1: none)
@@ -80,6 +81,7 @@ static void raw_hex(const char *pre, const uint8_t *p, size_t n)
 
 static void lock(void)
 {
+	bt_dev_task_lock();
 	if (port->lock != NULL) {
 		port->lock();
 	}
@@ -90,6 +92,7 @@ static void unlock(void)
 	if (port->unlock != NULL) {
 		port->unlock();
 	}
+	bt_dev_task_unlock();
 }
 
 static bool quiet(void)
@@ -97,9 +100,19 @@ static bool quiet(void)
 	return port->quiet == NULL || port->quiet();
 }
 
+// A request line waits for its answer. The module's OK or ERR carries no tag, so a data send and a request line are
+// never out together: each would take the other's answer (an ERR would end the data link)
+static bool ctl_waiting(uint32_t now)
+{
+	return ctl_sent && bt.replies == ctl_mark && now - ctl_ms < BT_REPLY_MS;
+}
+
 // Under lock: whether a payload can go to the peer now (BT_DATA_*)
 static uint8_t data_ready(void)
 {
+	if (ctl_waiting(hal_millis())) {
+		return BT_DATA_LATER;
+	}
 	return CS->data_ready != NULL ? CS->data_ready(&bt) : BT_DATA_OK;
 }
 
@@ -291,11 +304,11 @@ static void audio_tick(uint32_t now, bool on)
 static void request(uint32_t now)
 {
 	char line[BT_CTL_LINE];
-	if (bt.replies == ctl_mark && now - ctl_ms < BT_REPLY_MS) {
+	if (ctl_waiting(now)) {
 		return;
 	}
 	lock();
-	uint8_t n = CS->request(&bt, line);
+	uint8_t n = bt.send_wait ? 0u : CS->request(&bt, line);	// a data send waits for its answer (ctl_waiting)
 	unlock();
 	if (n == 0u) {
 		return;
@@ -305,6 +318,7 @@ static void request(uint32_t now)
 	}
 	ctl_mark = bt.replies;
 	ctl_ms = now;
+	ctl_sent = true;
 }
 
 #if CONFIG_BT_HOSTLINK
@@ -373,6 +387,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		// Off: nothing held over. Not in its set-up, where a module may already relink a stored device by itself
 		bt_release(&bt);
 		bt.links = 0;
+		bt.unlisted = false;
 		bt.data_link = false;
 		bt.detents = 0;
 	}
