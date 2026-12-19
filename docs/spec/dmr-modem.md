@@ -468,6 +468,7 @@ interrupt.
 |---|---|---|
 | `slot_tick` | slot counter, TS if known (from CACH TC or sync family), what this slot is (ours TX / RX / none), CACH AT (busy) if heard | every 30 ms; delivered within 2 ms of the boundary; informative (the stack must not need to answer it in time) |
 | `burst_rx` | the slot counter when the burst was heard (as `slot_tick`'s; the counter's parity is the slot, 0 if the driver keeps none), kind (voice A-F index / data type / LC-only), sync family (MS/BS/TS1/TS2), color code, CRC ok, PI, TS if known, in-step flag (report 2-10 ms after the boundary), RSSI if available, payload (LC 9+3 bytes, data 12/18/24 bytes, voice 27 bytes + the embedded LC if complete) | within 10 ms after the burst's slot ends |
+| `activity` (`DMR_EV_ACTIVITY`) | a non-idle burst of the channel's color code that the driver doesn't deliver as `burst_rx`, such as voice of a call it hasn't joined, or the chip's late entry report: its TS, 0 if not known yet. The stack counts it as a delivered burst for the channel's activity (dual watch, scan), never as a call. Optional: a driver that delivers every burst sends none | when heard, at most one per slot |
 | `call_acquired` | late entry announced by the modem (optional; the stack must also work without it) | |
 | `voice_lost` | voice sync lost on a slot (the next voice frame should be silence) | |
 | `tx_slot_started` / `tx_slot_ended` | per transmitted burst (RF keyed / unkeyed), for diagnostics and RF switching on boards where the driver doesn't own it | at the RF TX interrupt / PA off |
@@ -483,6 +484,7 @@ interrupt.
 | `configure` | own DMR ID, channel's transmit color code and initial receive filter, sync families to detect, default access policy (impolite / polite to CC / polite to all), DMO / RMO framing |
 | `rx_start` / `rx_restart` | receive every slot, passive timing; restart = drop sync and search again. The radio core restarts at every new DMR frequency with the stack running (a scan or channel step): a chip may keep the last transmitter's slot timing otherwise ([gotchas](gotchas.md) 17.2) |
 | `rx_lock_slot(slot or none)` | receive only our slot / both |
+| `rx_call_ended` | optional: the stack ended its call for a receive change (any change the stack ends calls on: slot, color code, own ID, key; digital monitor off with a call on the other slot or in another color code) or a fade. A modem that hands over a call's LC once looks for the next call's LC afresh, so a call still on air is reported again with its LC; what the ended call left (its LC, its burst count) must not decide the next call's. Its own setup may show no change (a slot change with the lock open for digital monitor). A slot lock change alone (`rx_lock_slot`) keeps the call |
 | `tx_begin(timing)` | start a transmission: own timing (DMO), aligned to the received signal on the next slot carrying a given TS (RMO, SFR user), or as soon as possible; with the access policy for this transmission |
 | `tx_queue_burst` | one burst: type (voice header, voice A-F with 27-byte AMBE, terminator, PI header, CSBK, data header / block, idle, raw DT), payload, "host supplied CRC" flag, embedded LC for B-E (voice), sync family override (SFR outbound) |
 | `tx_end` | no more bursts: finish the queued ones (a voice call ends at the superframe boundary with its terminator, which the stack has queued), then `tx_done` |
@@ -512,7 +514,7 @@ it to become false; forced stops may discard those bursts.
   30 ms after our terminator ([dmr-data.md](dmr-data.md) 12.9). The glue keeps a back-to-receive flag: set when the
   last burst switch, or `tx_done` on a board that keeps the synthesizer on TX between bursts, put the receiver back;
   cleared by the next burst, a new channel and entering or leaving DMR. The core ends the transmission through
-  `hal_radio_t.dmr_tx_end` (`hrc_dmr_tx_end`, `stm32_hrc_dmr_tx_end`): while the flag is set, the board's `tx_end`
+  `hal_radio_t.dmr_tx_end` (`hrc_dmr_tx_end`, `hrc_glue_dmr_tx_end`): while the flag is set, the board's `tx_end`
   hook ends it and leaves the receiver as it is on the same channel; otherwise the core calls `tx_off()`. `rx()` is
   always a full set-up ([gotchas.md](gotchas.md) 3.14).
 - Recovery: a stalled modem (no tick for 200 ms) re-initialized by the driver, reported as `sync_lost`.

@@ -88,6 +88,9 @@ typedef enum {
 	// A reverse channel heard between our bursts (ETSI TS 102 361-1 5.1.5): arg = the 11 RC info bits, CRC unchecked
 	// (dmrFecRcInfoDecode); flags DMR_RC_EMBEDDED when it was in place of a voice burst F's LC fragment. Optional
 	DMR_EV_RC,
+	// A non-idle burst of the channel's color code that the driver doesn't deliver as DMR_EV_BURST_RX, such as voice of
+	// a call it hasn't joined yet: ts = its slot, 0 if unknown. Optional: a driver that delivers every burst sends none
+	DMR_EV_ACTIVITY,
 } dmr_event_kind_t;
 
 // DMR_EV_SLOT_TICK flags: the AT bit of the last CACH that named this slot (ETSI TS 102 361-1 9.3.5, the inbound
@@ -185,6 +188,10 @@ typedef struct {
 	void (*configure)(const dmr_config_t *cfg);
 	void (*rx_restart)(void);
 	void (*rx_lock_slot)(int8_t ts);	// 1, 2, or 0 for both
+	// Optional (NULL: nothing to do). A receive change (slot, own ID, key, digital monitor off with a call on the
+	// other slot...) or a fade ended the stack's call, or made what it was given moot: a modem that gives a call's LC
+	// once looks for the next call's afresh, so a call still on the air is reported again with its LC
+	void (*rx_call_ended)(void);
 	bool (*tx_begin)(dmr_timing_t timing, int8_t ts, dmr_access_t access);
 	// Queue one burst for our next free slot; false if the queue is full (depth >= 8)
 	bool (*tx_queue)(const dmr_tx_burst_t *b);

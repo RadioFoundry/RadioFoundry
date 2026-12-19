@@ -79,6 +79,9 @@ static struct {
 	uint32_t dtmf_off[32];	// and ended (tx_dtmf(0))
 	int dtmf_n;
 	int mixed;		// a DTMF digit and the sub-audio tail on the air together
+	uint32_t prev_hz;	// the frequency before the last rx()
+	uint32_t lag_ms;	// status() reads prev_hz's signal this long after rx() (a receiver whose readings trail a retune)
+	int tuned_open;		// rx() to another frequency with the speaker open
 } hw;
 
 static bool same_tone(subtone_t a, subtone_t b)
@@ -99,6 +102,8 @@ static void r_set_mode(radio_mode_t m) { (void)m; }
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
 	(void)bw;
+	hw.tuned_open += hw.audio && hz != hw.rx_hz;
+	hw.prev_hz = hw.rx_hz;
 	hw.rx_hz = hz;
 	hw.rx_ms = now;
 	hw.rx_tone = *t;
@@ -135,8 +140,9 @@ static void r_status(radio_status_t *st)
 	st->rssi_dbm = hw.floor_dbm != 0 ? hw.floor_dbm : -125;
 	st->carrier = false;
 	st->tone_ok = hw.rx_tone.type == TONE_NONE;
+	uint32_t hz = now - hw.rx_ms < hw.lag_ms ? hw.prev_hz : hw.rx_hz;
 	for (int i = 0; i < MAX_SIG; i++) {
-		if (hw.sig[i].hz != 0 && hw.sig[i].hz == hw.rx_hz && !(hw.sig[i].tdma && (now / 30u) % 2u != 0)) {
+		if (hw.sig[i].hz != 0 && hw.sig[i].hz == hz && !(hw.sig[i].tdma && (now / 30u) % 2u != 0)) {
 			st->noise = hw.sig[i].noise;
 			st->rssi_dbm = hw.sig[i].dbm != 0 ? hw.sig[i].dbm : -80;
 			st->tone_ok = hw.rx_tone.type == TONE_NONE || same_tone(hw.rx_tone, hw.sig[i].tone);
@@ -2322,6 +2328,8 @@ static void test_scan_dmr_high_floor(void)
 }
 
 // ---- Dual watch (CONFIG_DUAL_WATCH): two channels of any zone or the VFO, PTT on the selected one ----
+static void set_inhibit(radio_settings_t *s) { s->tx_inhibit = true; }
+static void clear_inhibit(radio_settings_t *s) { s->tx_inhibit = false; }
 #if CONFIG_DUAL_WATCH
 static void dual(radio_dual_ref_t a, radio_dual_ref_t b, uint8_t sel)
 {
@@ -2341,6 +2349,69 @@ static bool wait_on(radio_dual_ref_t r, uint32_t ms)
 		run(25);
 	}
 	return on_ref(r);
+}
+
+
+// Dual watch, A on a strong station that never stops, B quiet: the speaker never plays B's noise. A receiver's readings
+// may trail a retune (scan.h SCAN_SETTLE_MS); lag_ms models that: the first reading on the new channel is the old one's
+static int open_on(uint32_t hz, uint32_t ms)
+{
+	int n = 0;
+	for (uint32_t t = 0; t < ms; t += 5) {
+		run(5);
+		n += hw.rx_hz == hz && (hw.audio || sm.view.state == RS_RX);
+	}
+	return n;
+}
+
+static void test_dual_hop_quiet(void)
+{
+	const radio_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 4 };
+	for (uint32_t lag = 0; lag <= 50; lag += 50) {
+		int got[4], tuned_open[4];
+		for (int k = 0; k < 4; k++) {
+			start();
+			hw.lag_ms = lag;
+			req(RREQ_ZONE_POS, 0);
+			signal_on(0, 146520000, 20, no_tone);	// A: a strong station that never stops
+			if (k < 3) {
+				dual(a, b, 0);
+			}
+			run(500);
+			CHECK(on_ref(a) && sm.view.state == RS_RX && hw.audio);
+			hw.tuned_open = 0;
+			int rx = hw.rx_calls;
+			switch (k) {
+			case 0:		// the A/B key: B selected, the receiver stays on A's station
+				dual(a, b, 1);
+				got[k] = open_on(145500000, 600);
+				CHECK(hw.rx_calls == rx && on_ref(a));
+				break;
+			case 1:		// a request for the selected B (squelch): it tunes B under A's open squelch
+				dual(a, b, 1);
+				req(RREQ_SQUELCH, 1);
+				got[k] = open_on(145500000, 200);
+				break;
+			case 2:		// A's station goes: the watch goes to B after the delay
+				hw.sig[0].hz = 0;
+				got[k] = open_on(145500000, 3000);
+				break;
+			default:	// no watch: the channel changed from the open station to a quiet one
+				req(RREQ_ZONE_POS, 4);
+				got[k] = open_on(145500000, 500);
+				break;
+			}
+			tuned_open[k] = hw.tuned_open;
+			dual_stop();
+		}
+		printf("lag %u ms, 5 ms steps open on B [tuned under open speaker]: A/B key %d [%d], selected request %d [%d], "
+		       "A's station gone %d [%d], channel change %d [%d]\n", (unsigned)lag, got[0], tuned_open[0], got[1],
+		       tuned_open[1], got[2], tuned_open[2], got[3], tuned_open[3]);
+		for (int k = 0; k < 4; k++) {
+			CHECK(tuned_open[k] == 0);	// got[k] is printed only: a trailing squelch reading can still open B
+
+		}
+	}
 }
 
 static void test_dual_watch(void)
@@ -2607,6 +2678,7 @@ static void test_dual_watch(void)
 // other channel in between. A signal there is shown (view.dual_busy), never played or held, until the wait ends
 static void set_dual_delay_3s(radio_settings_t *s) { s->dual_delay_ms = 3000; }
 static void set_dual_delay_0(radio_settings_t *s) { s->dual_delay_ms = 0; }
+static void set_dual_delay_600(radio_settings_t *s) { s->dual_delay_ms = 600; }
 
 // The wait after a call on far ends: how often the receiver looked at home, and whether it played or held there
 static void dual_wait_watch(radio_dual_ref_t home, uint32_t ms, int *looks, bool *played, bool *held)
@@ -2635,6 +2707,336 @@ static bool far_call(radio_dual_ref_t far)
 	run(100);
 	hw.sig[0].hz = 0;
 	return ok;
+}
+
+// The look on a digital channel: Busy for a call, not for a carrier without one (a repeater between calls)
+static void burst_idle(uint8_t cc)
+{
+	dmr_burst_t b;
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_IDLE;
+	b.sync = DMR_SYNC_BS;
+	b.cc = cc;
+	b.crc_ok = true;
+	b.in_step = true;
+	sim_rx(&b);
+}
+
+static void test_dual_wait_dmr(void)
+{
+	start();
+	const radio_dual_ref_t home = { false, 0, 0 }, dmr = { false, 0, 5 };
+	settings(set_dual_delay_3s);
+
+	// Home (FM, selected) transmits with a repeater's carrier and its idle bursts on the DMR channel: no look says Busy.
+	// Each look waits for the decision (RADIO_DUAL_DECIDE_MS), so fewer fit in the wait
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	int looks = 0;
+	bool was = false, busy = false;
+	for (int t = 0; t < 2700; t += 25) {
+		bool here = on_ref(dmr);
+		if (here && t % 75 == 0) {
+			burst_idle(1);
+		}
+		run(25);
+		looks += here && !was;
+		was = here;
+		busy |= sm.view.dual_busy != 0;
+	}
+	CHECK(looks >= 3 && !busy && sm.view.scan_phase == SCAN_PH_RESUME);
+
+	// Voice bursts heard in one look: Busy, and it stays over a look that hears only the carrier (no flicker), also on a
+	// receiver whose noise reading stays at its idle level on a DMR signal (120, gotchas 17.3)
+	for (int deaf = 0; deaf < 2; deaf++) {
+		run(1500);
+		CHECK(wait_on(home, 2500));
+		req(RREQ_PTT, 1);
+		run(500);
+		signal_on(1, 438500000, deaf ? 120 : 10, no_tone);
+		req(RREQ_PTT, 0);
+		for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+			if (on_ref(dmr)) {
+				burst_voice(1, 1, NULL);
+			}
+			run(25);
+		}
+		CHECK(sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
+		run(700);
+		CHECK(sm.view.dual_busy == 2);
+		// The carrier goes: so does the mark, at the next look
+		hw.sig[1].hz = 0;
+		run(600);
+		CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
+	}
+	dual_stop();
+
+	// A call the modem hears but hasn't joined yet (DMR_EV_ACTIVITY, a burst from the middle of a superframe): Busy at
+	// the first look that hears it
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	looks = 0;
+	was = false;
+	for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+		bool here = on_ref(dmr);
+		looks += here && !was;
+		was = here;
+		if (here) {
+			sim_event(DMR_EV_ACTIVITY, 0);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 2 && looks == 1);
+	hw.sig[1].hz = 0;
+	run(1500);
+	dual_stop();
+
+	// A modem that finds a call in progress only at its next voice sync, up to a superframe and a slot in: a look that
+	// hears the channel's bursts stays until it decides. With no call, the look ends RADIO_DUAL_DECIDE_MS after its
+	// settle
+	for (int call = 1; call >= 0; call--) {
+		dual(home, dmr, 0);
+		CHECK(wait_on(home, 2500));
+		req(RREQ_PTT, 1);
+		run(500);
+		signal_on(1, 438500000, 10, no_tone);
+		req(RREQ_PTT, 0);
+		int in_look = 0, longest = 0;
+		looks = 0;
+		was = false;
+		busy = false;
+		for (int t = 0; t < 1000 && !busy; t += 25) {
+			bool here = on_ref(dmr);
+			looks += here && !was;
+			was = here;
+			in_look = here ? in_look + 25 : 0;
+			longest = in_look > longest ? in_look : longest;
+			if (here && t % 75 == 0) {
+				burst_idle(1);	// the repeater's idle bursts: the look waits for the decision
+			}
+			if (here && call && in_look >= 300) {
+				sim_event(DMR_EV_ACTIVITY, 0);
+			}
+			run(25);
+			busy |= sm.view.dual_busy != 0;
+		}
+		if (call) {
+			CHECK(busy && looks == 1);
+		} else {
+			CHECK(!busy && looks >= 1 && longest > RADIO_DUAL_DWELL_MS &&
+			      longest <= SCAN_SETTLE_MS + RADIO_DUAL_DECIDE_MS + 25);
+		}
+		hw.sig[1].hz = 0;
+		run(1500);
+		dual_stop();
+	}
+
+	// A short wait: the look waiting for the decision still ends in time for a dwell back on the selected channel
+	settings(set_dual_delay_600);
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	{
+		int in_look = 0, longest = 0;
+		for (int t = 0; t < 600; t += 25) {
+			bool here = on_ref(dmr);
+			in_look = here ? in_look + 25 : 0;
+			longest = in_look > longest ? in_look : longest;
+			if (here && t % 75 == 0) {
+				burst_idle(1);
+			}
+			run(25);
+		}
+		CHECK(longest > RADIO_DUAL_DWELL_MS && longest <= 600 - 2 * RADIO_DUAL_DWELL_MS + 50);
+	}
+	hw.sig[1].hz = 0;
+	run(1500);
+	dual_stop();
+	settings(set_dual_delay_3s);
+
+	// Another color code's call is not a call there
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	busy = false;
+	for (int t = 0; t < 1500; t += 25) {
+		if (on_ref(dmr)) {
+			burst_voice(1, 2, NULL);
+		}
+		run(25);
+		busy |= sm.view.dual_busy != 0;
+	}
+	CHECK(!busy);
+
+	// Bursts with no LC yet set the mark, and a look that hears the call is for another talkgroup takes it off, though
+	// the carrier stays
+	run(2000);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+		if (on_ref(dmr)) {
+			burst_voice(1, 1, NULL);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 2 && wait_on(home, 200) && wait_on(dmr, 400));
+	run(75);
+	uint8_t lc[9];
+	mk_lc(lc, 4444, 9995555);
+	burst_lc(lc, 1, false);
+	CHECK(wait_on(home, 200));
+	CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
+	hw.sig[1].hz = 0;
+	dual_stop();
+
+	// The mark of one wait doesn't outlast it: after our next over the call there has ended and the repeater only idles,
+	// so its carrier alone doesn't say Busy
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	for (int t = 0; t < 1000 && sm.view.dual_busy == 0; t += 25) {
+		if (on_ref(dmr)) {
+			burst_voice(1, 1, NULL);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 2);
+	req(RREQ_PTT, 1);
+	run(3000);
+	req(RREQ_PTT, 0);
+	for (int t = 0; t < 1000; t += 25) {
+		if (on_ref(dmr)) {
+			burst_idle(1);
+		}
+		run(25);
+	}
+	CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
+	hw.sig[1].hz = 0;
+	dual_stop();
+
+	// Two DMR channels with the same color code and timeslot: a call for another talkgroup on the one waited on
+	// doesn't hide a call on the other
+	add(8, "Far DMR", 445900000, RADIO_MODE_DMR);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Far zone");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	const radio_dual_ref_t far = { false, 1, 0 };
+	dual(dmr, far, 1);
+	CHECK(wait_on(dmr, 2500));
+	signal_on(0, 438500000, 10, no_tone);
+	hear_call(9, 1, 1, true);
+	signal_on(1, 445900000, 10, no_tone);
+	bool stale = false;		// the look starts with the stack still on the last channel's call
+	for (int t = 0; t < 1500 && sm.view.dual_busy == 0; t += 25) {
+		if (on_ref(far)) {
+			stale |= sm.view.dmr.state == RDMR_RX_OTHER;
+			burst_voice(1, 1, NULL);
+		} else {
+			burst_lc(lc, 1, false);
+		}
+		run(25);
+	}
+	CHECK(stale && sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
+	hw.sig[0].hz = hw.sig[1].hz = 0;
+	dual_stop();
+}
+
+// The level in the view while dual watch alternates: the selected channel's. The other's only while a signal holds the
+// receiver there
+static void test_dual_level(void)
+{
+	start();
+	add(8, "Far", 445900000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Far zone");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	const radio_dual_ref_t home = { false, 0, 0 }, far = { false, 1, 0 }, dmr = { false, 0, 5 };
+	// Empty channels whose floors differ (the noise stays at its idle reading)
+	signal_on(0, 146520000, 120, no_tone);
+	hw.sig[0].dbm = -113;
+	signal_on(1, 445900000, 120, no_tone);
+	hw.sig[1].dbm = -101;
+	hw.lag_ms = 20;			// a reading right after the hop is still the last channel's
+	dual(home, far, 0);
+	run(500);
+	int hops = 0;
+	bool steady = true, was = false;
+	for (int t = 0; t < 2000; t += 25) {
+		run(25);
+		hops += on_ref(far) != was;
+		was = on_ref(far);
+		steady &= sm.view.rssi_dbm == -113;
+	}
+	CHECK(hops >= 8 && steady);
+	// The other selected: its level
+	dual(home, far, 1);
+	run(500);
+	steady = true;
+	for (int t = 0; t < 2000; t += 25) {
+		run(25);
+		steady &= sm.view.rssi_dbm == -101;
+	}
+	CHECK(steady);
+	// PTT held though refused (a transmission can't start): the level still follows the channel
+	settings(set_inhibit);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED);
+	hw.sig[1].dbm = -90;
+	run(500);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.rssi_dbm == -90);
+	req(RREQ_PTT, 0);
+	hw.sig[1].dbm = -101;
+	settings(clear_inhibit);
+	run(1500);
+	// A call on the channel not selected shows its level while it lasts
+	hw.sig[0].noise = 30;
+	hw.sig[0].dbm = -70;
+	CHECK(wait_on(home, 500));
+	run(400);
+	CHECK(on_ref(home) && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.rssi_dbm == -70);
+	hw.sig[0].noise = 120;
+	hw.sig[0].dbm = -113;
+	run(2500);
+	CHECK(sm.view.rssi_dbm == -101);
+	dual_stop();
+	// Two DMR channels: the peak hold doesn't carry one's level over to the other
+	add(8, "Far DMR", 445900000, RADIO_MODE_DMR);
+	signal_on(0, 438500000, 120, no_tone);
+	dual(dmr, far, 0);
+	run(500);
+	steady = true;
+	for (int t = 0; t < 2000; t += 25) {
+		run(25);
+		steady &= sm.view.rssi_dbm == -113;
+	}
+	CHECK(steady);
+	dual_stop();
+	hw.sig[0].hz = hw.sig[1].hz = 0;
+	hw.sig[0].dbm = hw.sig[1].dbm = 0;
+	hw.lag_ms = 0;
 }
 
 static void test_dual_wait(void)
@@ -2984,10 +3386,20 @@ static void test_dual_rx2_sense(void)
 	}
 	CHECK(went != 0 && went <= 100 && played != 0 && on_ref(dmr) && sm.view.rx2 &&
 	      sm.view.scan_phase == SCAN_PH_HOLD && sm.view.dmr.state == RDMR_RX);
-	// It ends: back on the selected channel after the wait
+	// It ends: back on the selected channel after the wait. The level follows the receiver in the wait (no looks here)
+	CHECK(sm.view.rssi_dbm == -80);
 	air.on = false;
+	uint8_t lc[9];
+	mk_lc(lc, 9, 9995555);
+	burst_lc(lc, 1, true);
+	run(25);
 	hw.sig[0].hz = 0;
 	r2.active = false;
+	for (int t = 0; t < 2000 && sm.view.scan_phase != SCAN_PH_RESUME; t += 25) {
+		run(25);
+	}
+	run(200);
+	CHECK(on_ref(dmr) && sm.view.scan_phase == SCAN_PH_RESUME && sm.view.rssi_dbm == -125);
 	CHECK(wait_on(home, RADIO_DUAL_DELAY_MS + 3000));
 	CHECK(sm.view.rx2 && sm.view.scan == SCAN_DUAL);
 
@@ -3491,8 +3903,6 @@ static void test_rx_open(void)
 
 static void set_bcl_carrier(radio_settings_t *s) { s->bcl = RADIO_BCL_CARRIER; }
 static void set_bcl_tone(radio_settings_t *s) { s->bcl = RADIO_BCL_WRONG_TONE; }
-static void set_inhibit(radio_settings_t *s) { s->tx_inhibit = true; }
-static void clear_inhibit(radio_settings_t *s) { s->tx_inhibit = false; }
 
 // A DMR call that plays: PTT refused as busy is quiet (no deny tone, no call end tone), the call plays on
 static void test_dmr_busy_quiet(void)
@@ -5629,7 +6039,10 @@ int main(void)
 	test_scan_dmr_high_floor();
 	test_dual_watch();
 #if CONFIG_DUAL_WATCH
+	test_dual_hop_quiet();
 	test_dual_wait();
+	test_dual_wait_dmr();
+	test_dual_level();
 	test_dual_requests();
 	test_dual_rx2();
 	test_dual_rx2_sense();

@@ -121,7 +121,7 @@ the next call ([DMR privacy](09-dmr.md#privacy)).
 | **RX** (green) and "Receiving on B" | A call is coming in on B. The channel shows who is calling, with RX at the right of that line |
 | "B Joe Smith TG 91 10s ago" | The last calls, newest first, with their channel |
 | "Heard 7s ago" (on the channel) | When the last call on this channel ended, where it fits: amber for the newest call, dim for the other channel |
-| **Busy** (green, on the channel) | The radio is waiting for a reply on the other channel and found a signal here. It is not played yet: the radio goes to it when the wait ends |
+| **Busy** (green, on the channel) | The radio is waiting for a reply on the other channel and found a call here. The call is not played yet: the radio goes to it when the wait ends. On an FM channel, any signal counts as a call. On a digital channel, a repeater with nobody talking doesn't |
 | "# 1 talk on B" | A call came in on B in the last 10 s. **#**, **1** talks back there |
 | "# 1 back to A" | Talk back is on and **PTT** is on B (see below) |
 
@@ -133,6 +133,8 @@ The radio has one receiver, so it switches between A and B. When a call ends, it
 hears the reply. While it waits, it takes short looks at the other channel. A call there shows **Busy** but doesn't
 interrupt: when the wait ends, the radio goes to it. Change the wait with **Settings > Talk > Dual watch delay**
 (0.5 s to 5 s). Shorter finds the other channel sooner; longer keeps more of a reply that starts late.
+
+The signal bars at the top show the selected channel. While a call comes in on the other channel, they show that call.
 
 ### Talk back
 
