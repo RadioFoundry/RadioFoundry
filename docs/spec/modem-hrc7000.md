@@ -849,6 +849,15 @@ No layer-3 BS activation: LAYER2_BS_MODE, BS_* registers and WORK_MODE values 0x
 One CSBK without keying the PA gives only an unmodulated carrier. The PA one-shot and the second consecutive CSBK
 make repeater wake work (which of the two matters is not known).
 
+### 6.6 Hotspot MS outbound (`hal_dmr_modem_t.ms_*`)
+
+The engine implements the MS outbound path: `ms_begin` waits for the repeater's TC lock, then one transmission stays in
+the TX state until `ms_end`. At each TX timeslot interrupt the coming chip slot's TS comes from `tc_slot[]` (the TC
+lock); if that slot's queue has a burst it is armed, otherwise that slot is listened to (`tx_listen`). `DMR_EV_TX_DONE`
+is held until `ms_end` drains both queues, so no key-up gap falls between same-slot bursts. A voice A's embedded LC
+travels with its queued burst. Six bursts per slot; the core keeps the 40-frame host pool (shared with the
+standard data list's buffer) while the repeater wakes or the modem is out of sync, and paces the host by GET_STATUS.
+
 ---
 
 ## 7. CRC and FEC the chip does

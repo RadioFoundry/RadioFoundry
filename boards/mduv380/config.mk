@@ -7,6 +7,9 @@
 # APRS receive takes the HR_C6000's FM receive audio from the I2S stream (docs/spec/aprs.md 5.3). The iGate (RF to
 # APRS-IS through tools/aprs_gate.py, 1.9 KB) is off by default
 CONFIG_APRS_IGATE ?= n
+# The HR_C6000 engine implements the hotspot MS outbound path (drivers/modem/hrc_common/hrc6000_dmr.c): the core uses
+# it instead of the software one-key-up fallback
+MCU_DEFS += -DHOTSPOT_MS_HW=1
 # SNMP (about 7 KB), rig control over the network (rigctld, about 4 KB) and the split duplex repeater (about 18 KB) are
 # off by default: since P25 trunking and Phase 2 came in, the app region holds YSF, the soft modem's receive options and
 # the single frequency repeater only without them. Web control stays. A build that wants one turns it on and makes room

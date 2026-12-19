@@ -68,3 +68,6 @@ CONFIG_LANG_ES ?= n
 # The maximal configuration leaves the other languages and their fonts (about 110 KB) out of its flash check.
 CONFIG_RX_EXT ?= n
 BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and an IF chain, no single receiver chip)
+
+# The HR_C6000 engine implements the hotspot MS outbound path (drivers/modem/hrc_common/hrc6000_dmr.c)
+MCU_DEFS += -DHOTSPOT_MS_HW=1

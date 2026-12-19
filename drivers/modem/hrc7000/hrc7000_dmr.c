@@ -174,6 +174,43 @@ static uint8_t txq_count(const hrc7000_dmr_t *e)
 	return (uint8_t)((e->txq_head + HRC7000_DMR_TXQ_DEPTH - e->txq_tail) % HRC7000_DMR_TXQ_DEPTH);
 }
 
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+#define MSQ_N	HRC7000_DMR_MSQ_DEPTH
+
+static uint8_t msq_count(const hrc7000_dmr_t *e, int8_t ts)
+{
+	return e->ms_count[ts - 1];
+}
+
+static bool msq_empty(const hrc7000_dmr_t *e)
+{
+	return (e->ms_count[0] + e->ms_count[1]) == 0;
+}
+
+static hrc7000_ms_item_t *msq_peek(hrc7000_dmr_t *e, int8_t ts)
+{
+	if (ts < 1 || ts > 2 || e->ms_count[ts - 1] == 0) {
+		return NULL;
+	}
+	return &e->msq[ts - 1][e->ms_head[ts - 1]];
+}
+
+static void msq_pop(hrc7000_dmr_t *e, int8_t ts)
+{
+	if (ts < 1 || ts > 2 || e->ms_count[ts - 1] == 0) {
+		return;
+	}
+	e->ms_head[ts - 1] = (uint8_t)((e->ms_head[ts - 1] + 1u) % MSQ_N);
+	e->ms_count[ts - 1]--;
+}
+
+static void msq_flush(hrc7000_dmr_t *e)
+{
+	e->ms_head[0] = e->ms_tail[0] = e->ms_count[0] = 0;
+	e->ms_head[1] = e->ms_tail[1] = e->ms_count[1] = 0;
+}
+#endif
+
 // Event slot to fill, or NULL when the queue is full (counted)
 static hrc7000_dmr_evslot_t *ev_alloc(hrc7000_dmr_t *e)
 {
@@ -365,6 +402,13 @@ static void tx_finish(hrc7000_dmr_t *e, bool restart)
 	w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 	rf_off(e);
 	e->txq_tail = e->txq_head;
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+	if (e->ms_active) {
+		msq_flush(e);
+		e->ms_active = false;
+		e->ms_end_req = false;
+	}
+#endif
 	e->tx_state = TXS_IDLE;
 	e->tx_listen = false;
 	e->st.tx_done++;
@@ -611,6 +655,50 @@ static void lock_tick(hrc7000_dmr_t *e)
 	}
 }
 
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+// Hotspot MS mode: one transmission for the session; each coming slot takes its own TS's queue, no TX_DONE between
+static void ms_tx_tick(hrc7000_dmr_t *e)
+{
+	switch (e->tx_state) {
+	case TXS_ARMING:
+		e->tx_state = TXS_RUN;
+		/* fall through */
+	case TXS_RUN: {
+		if (e->ms_end_req && msq_empty(e)) {
+			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+			e->tx_state = TXS_DRAIN;
+			return;
+		}
+		uint8_t chip = e->tc_est ^ 1u;	// the slot starting next
+		int8_t ts = e->tc_slot[chip];
+		hrc7000_ms_item_t *it = msq_peek(e, ts);
+		if (it != NULL) {
+			e->tx_ts = ts;
+			if (it->lc_valid && it->b.kind == DMR_BURST_VOICE && it->b.voice_index == 0) {
+				memcpy(e->emb_lc, it->lc, sizeof(e->emb_lc));
+				e->emb_set = true;
+			}
+			arm(e, &it->b);
+			msq_pop(e, ts);
+			e->tx_our_next = true;
+		} else {
+			w(e, C7_LAYER2_TXRX_CTRL, listen_ctl(e));
+			e->tx_our_next = false;
+		}
+		return;
+	}
+	case TXS_DRAIN:
+		w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+		if ((uint32_t)(e->tick - e->tx_last_arm) >= 2u) {
+			tx_finish(e, false);
+		}
+		return;
+	default:
+		return;
+	}
+}
+#endif
+
 static void tx_tick(hrc7000_dmr_t *e)
 {
 	if (e->tx_abort_req) {
@@ -619,6 +707,15 @@ static void tx_tick(hrc7000_dmr_t *e)
 	}
 	// The slot just listened to ends now, ours starts: its tap is read once ours is set up (the decode is flash code)
 	bool tap = e->tx_listen && e->tx_state == TXS_RUN && e->tx_our_next;
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+	if (e->ms_active) {
+		ms_tx_tick(e);
+		if (tap) {
+			rc_tap_read(e);
+		}
+		return;
+	}
+#endif
 	switch (e->tx_state) {
 	case TXS_ARMING:
 		// Own timing: the first slot is ours. Aligned to an SFR or a direct-mode station (no CACH): the slot whose
@@ -1125,6 +1222,11 @@ void hrc7000_dmr_run(hrc7000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	e->tx_listen = false;
 	e->txq_tail = e->txq_head;
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+	msq_flush(e);
+	e->ms_active = false;
+	e->ms_end_req = false;
+#endif
 	e->rx_any = false;
 	chip_rx_restart(e);
 	e->sys_seen = e->st.sys_ints;	// the stuck request check starts over
@@ -1145,6 +1247,11 @@ void hrc7000_dmr_halt(hrc7000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	e->tx_listen = false;
 	e->txq_tail = e->txq_head;
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+	msq_flush(e);
+	e->ms_active = false;
+	e->ms_end_req = false;
+#endif
 	e->running = false;
 	if (was_tx) {
 		ev_simple(e, DMR_EV_TX_DONE, e->tx_ts, tick_arg(e));
@@ -1251,8 +1358,11 @@ void hrc7000_dmr_rx_lock_slot(hrc7000_dmr_t *e, int8_t ts)
 	unlock(e);
 }
 
-bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_access_t access)
+static bool tx_start(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_access_t access, bool ms)
 {
+#if !(CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW)
+	(void)ms;
+#endif
 	lock(e);
 	bool ok = e->running && e->tx_state == TXS_IDLE && !BS_ACTIVE(e);
 	if (ok && access != DMR_ACCESS_IMPOLITE && e->rx_any && !e->rx_call_end && (uint32_t)(now(e) - e->t_rx) < BUSY_US &&
@@ -1287,19 +1397,31 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		w(e, C7_VOICE_EMB_CTRL, e->burst_f_set ? 0x00 : 0x02);
 		// Through a repeater (a CACH on air): the slot from the TC lock. Aligned to a direct mode station, BS sync
 		// too when no CACH came with it: the slot its bursts came in (issue 928: the lock never came, refused)
-		e->tx_bs = timing == DMR_TIMING_ALIGNED && e->rx_bs && ts > 0 && cach_on_air(e);
-		if (e->tx_bs) {
-			e->tx_state = TXS_LOCK;	// lock_tick arms with the lock
-		} else if (timing == DMR_TIMING_ALIGNED && e->rx_any) {
-			// Our chip slot (no CACH): the received one for the same TS, else the other
-			e->tx_chip_slot = ts == e->rx_ts ? e->rx_chip_slot : (uint8_t)(e->rx_chip_slot ^ 1u);
-			aligned_arm(e);
-		} else {
-			e->tx_timing = (uint8_t)DMR_TIMING_OWN;
-			w(e, C7_LAYER2_CONTROL, L2_ACTIVE);	// active timing: we own the slot clock
-			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
-			set_cc(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
-			e->tx_state = TXS_ARMING;
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+		e->ms_active = ms;
+		e->ms_end_req = false;
+		if (ms) {
+			e->tx_ts = 0;		// no fixed slot: each tick takes the coming slot's queue
+			e->tx_listen = true;	// receive the slot we do not send
+			e->tx_bs = true;
+			e->tx_state = TXS_LOCK;
+		} else
+#endif
+		{
+			e->tx_bs = timing == DMR_TIMING_ALIGNED && e->rx_bs && ts > 0 && cach_on_air(e);
+			if (e->tx_bs) {
+				e->tx_state = TXS_LOCK;	// lock_tick arms with the lock
+			} else if (timing == DMR_TIMING_ALIGNED && e->rx_any) {
+				// Our chip slot (no CACH): the received one for the same TS, else the other
+				e->tx_chip_slot = ts == e->rx_ts ? e->rx_chip_slot : (uint8_t)(e->rx_chip_slot ^ 1u);
+				aligned_arm(e);
+			} else {
+				e->tx_timing = (uint8_t)DMR_TIMING_OWN;
+				w(e, C7_LAYER2_CONTROL, L2_ACTIVE);	// active timing: we own the slot clock
+				w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+				set_cc(e, e->cfg.cc >= 0 ? (uint8_t)e->cfg.cc : e->cc_cur);
+				e->tx_state = TXS_ARMING;
+			}
 		}
 		uint32_t age = (now(e) - e->t_rx) / SLOT_US;	// slots, by wall time: the ticks may have stopped
 		e->st.txb_tc_agree = e->tc_agree;
@@ -1315,6 +1437,11 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 	}
 	unlock(e);
 	return ok;
+}
+
+bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_access_t access)
+{
+	return tx_start(e, timing, ts, access, false);
 }
 
 void hrc7000_dmr_tx_listen(hrc7000_dmr_t *e)
@@ -1381,6 +1508,78 @@ void hrc7000_dmr_tx_abort(hrc7000_dmr_t *e)
 	}
 	unlock(e);
 }
+
+#if CONFIG_HOTSPOT_MS && HOTSPOT_MS_HW
+bool hrc7000_dmr_ms_begin(hrc7000_dmr_t *e, dmr_access_t access)
+{
+	return tx_start(e, DMR_TIMING_ALIGNED, 0, access, true);
+}
+
+bool hrc7000_dmr_ms_queue(hrc7000_dmr_t *e, int8_t ts, const dmr_tx_burst_t *b, const uint8_t lc[9])
+{
+	if (ts != 1 && ts != 2) {
+		return false;
+	}
+	lock(e);
+	bool ok = e->ms_active && e->ms_count[ts - 1] < MSQ_N;
+	if (ok) {
+		hrc7000_ms_item_t *it = &e->msq[ts - 1][e->ms_tail[ts - 1]];
+		it->b = *b;
+		it->lc_valid = lc != NULL;
+		if (lc != NULL) {
+			memcpy(it->lc, lc, sizeof(it->lc));
+		}
+		e->ms_tail[ts - 1] = (uint8_t)((e->ms_tail[ts - 1] + 1u) % MSQ_N);
+		e->ms_count[ts - 1]++;
+		e->ms_end_req = false;	// a frame after the gap keeps the session
+		if (e->tx_state == TXS_DRAIN) {
+			e->tx_state = TXS_RUN;
+		}
+	}
+	unlock(e);
+	return ok;
+}
+
+uint8_t hrc7000_dmr_ms_space(const hrc7000_dmr_t *e, int8_t ts)
+{
+	if (ts != 1 && ts != 2) {
+		return 0;
+	}
+	return (uint8_t)(MSQ_N - msq_count(e, ts));
+}
+
+void hrc7000_dmr_ms_end(hrc7000_dmr_t *e)
+{
+	lock(e);
+	if (e->ms_active) {
+		e->ms_end_req = true;
+		if (e->tx_state == TXS_IDLE) {
+			e->ms_active = false;
+		}
+	}
+	unlock(e);
+}
+
+void hrc7000_dmr_ms_abort(hrc7000_dmr_t *e)
+{
+	lock(e);
+	if (e->ms_active) {
+		msq_flush(e);
+		e->ms_end_req = false;
+		if (e->tx_state == TXS_IDLE) {
+			e->ms_active = false;
+		} else {
+			e->tx_abort_req = true;
+		}
+	}
+	unlock(e);
+}
+
+bool hrc7000_dmr_ms_keyed(const hrc7000_dmr_t *e)
+{
+	return e->ms_active && e->tx_state != TXS_IDLE;
+}
+#endif
 
 void hrc7000_dmr_set_embedded_lc(hrc7000_dmr_t *e, const uint8_t lc[9])
 {

@@ -36,6 +36,9 @@ BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (docs/user/23-radios.md, What 
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += BT_PTT	# no Bluetooth module
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and the one UART is the GPS line
+# The HR_C6000 engine has the hotspot MS outbound path, but this radio does not build it (no HOTSPOT_MS_HW), so the
+# core refuses the mode with SET_CONFIG reason 2
+BOARD_NOT_WRITTEN += HOTSPOT_MS	# the board's build leaves the HR_C6000 MS outbound path out
 # GPS stays on: no module from the factory, but owners fit one on PA10 / PA9 (hardware-dm1701.md 14.2). Detected at run
 # time in the background: a radio without one stops listening after 5 s of silence
 
