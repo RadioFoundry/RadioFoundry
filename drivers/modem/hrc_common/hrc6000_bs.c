@@ -271,6 +271,23 @@ uint8_t hrc6000_bs_space(const hrc6000_dmr_t *e, int8_t ts)
 	return (uint8_t)(HRC6000_BS_Q - q_count(bs, (ts == 1) ? 0 : 1));
 }
 
+bool hrc6000_bs_pending(const hrc6000_dmr_t *e)
+{
+	const hrc6000_bs_t *bs = e->bs;
+
+	if ((bs == NULL) || bs->staged_traffic) {
+		return bs != NULL;
+	}
+	for (int k = 0; k < 2; k++) {
+		for (uint8_t at = bs->tail[k]; at != bs->head[k]; at = (uint8_t)((at + 1u) % (HRC6000_BS_Q + 1u))) {
+			if (bs->q[k][at].kind != DMR_BURST_IDLE) {
+				return true;
+			}
+		}
+	}
+	return bs->staged_traffic;
+}
+
 void hrc6000_bs_stop(hrc6000_dmr_t *e)
 {
 	lock(e);
@@ -453,6 +470,7 @@ void hrc6000_bs_isr_timeslot(hrc6000_dmr_t *e)
 	bs->st.slots++;
 	bs->ts_tick = ts_of(bs, e->tick);
 	int8_t next = ts_of(bs, e->tick + 1u);
+	bs->staged_traffic = false;	// the burst set up at the last boundary starts now
 
 	if (!bs->keyed) {
 		if (bs->pa) {
@@ -512,6 +530,7 @@ void hrc6000_bs_isr_timeslot(hrc6000_dmr_t *e)
 		b = &bs->q[k][at];
 		lc = bs->q_lc_valid[k][at] ? bs->q_lc[k][at] : NULL;
 		setup(e, bs, next, b, lc, (bs->q_cach_valid[k][at] && !plain) ? &bs->q_cach[k][at] : NULL);
+		bs->staged_traffic = b->kind != DMR_BURST_IDLE;
 		bs->tail[k] = (uint8_t)((at + 1u) % (HRC6000_BS_Q + 1u));
 	} else {
 		memset(&idle, 0, sizeof(idle));

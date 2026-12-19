@@ -514,6 +514,8 @@ static bool bs_restart(uint32_t t_us, int8_t ts) { return active && hrc7000_bs_r
 
 static uint8_t bs_space(int8_t ts) { return hrc7000_bs_space(&eng, ts); }
 
+static bool bs_pending(void) { return hrc7000_bs_pending(&eng); }
+
 static void bs_stop(void)
 {
 	if (hrc7000_bs_active(&eng)) {
@@ -524,7 +526,8 @@ static void bs_stop(void)
 static bool bs_keyed(void) { return hrc7000_bs_keyed(&eng); }
 
 #define SPLIT_OPS	.now_us = split_now_us, .slot_clock = slot_clock, .bs_start = bs_start, .bs_key = bs_key, \
-			.bs_queue = bs_queue, .bs_space = bs_space, .bs_stop = bs_stop, .bs_keyed = bs_keyed, \
+			.bs_queue = bs_queue, .bs_space = bs_space, .bs_pending = bs_pending, .bs_stop = bs_stop, \
+			.bs_keyed = bs_keyed, \
 			.bs_cach = HRC7000_BS_CACH_METHOD, .bs_queue_at = bs_queue_at, .bs_restart = bs_restart, \
 			.bs_air_delay_us = HRC7000_BS_AIR_DELAY_US,
 #else
