@@ -205,7 +205,7 @@ static void test_air_policy(void)
 					      DL_OP_VOICE_TEST,
 					      DL_OP_TONE_BURST, DL_OP_ROAM, DL_OP_DMR_FIELDS, DL_OP_VFO_COPY, DL_OP_DTMF, DL_OP_TX_DRIVE,
 					      DL_OP_PA_KEYUP, DL_OP_VFO_SFR, DL_OP_PA_SWEEP, DL_OP_PA_KEYRUN, DL_OP_P25,
-					      DL_OP_NXDN };
+					      DL_OP_NXDN, DL_OP_YSF };
 	for (unsigned i = 0; i < sizeof detour_ops; i++) {
 		uint8_t p[2] = { detour_ops[i], 0 };
 		CHECK(!dl_dmrip_air_allowed(DL_CMD_RADIO, p, 2), "RADIO op %u not directly", detour_ops[i]);

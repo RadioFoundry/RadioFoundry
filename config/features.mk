@@ -313,19 +313,28 @@ CONFIG_P25 ?= $(CONFIG_DMR)
 # DMR, through the DMR voice path; nothing of the vocoder is in it. Needs DMR
 CONFIG_NXDN ?= $(CONFIG_DMR)
 CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
+# YSF (C4FM) voice, DN and VW (core/ysf, docs/spec/ysf.md): frames, the call layer and its engine on the air
+# interface, and the YSF channel mode. DN's voice goes to and from the vocoder the board already hosts for DMR, through
+# the DMR voice path, as NXDN's does; VW's through the full-rate codec (core/mbe, core/imbe), P25's too and on with
+# either. Needs DMR
+CONFIG_YSF ?= $(CONFIG_DMR)
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
-# interface, on with any air-framed mode (P25, NXDN); IMBE the full-rate voice decoder, with P25; MBE2400 the 2400
+# interface, on with any air-framed mode (P25, NXDN, YSF); IMBE the full-rate voice codec and its voice path, with P25 or YSF (VW); MBE2400 the 2400
 # bit/s MBE voice codec (core/mbe/mbe2400*, docs/spec/mbe-2400.md), compatible with D-STAR's voice frames, with the
 # first mode that uses it (none yet; the host tests build it); MBE the MBE core, with IMBE or MBE2400
 $(foreach f,AIR IMBE MBE2400 MBE SYNTH_LOCK,$(if $(filter-out undefined,$(origin CONFIG_$(f))),$(error CONFIG_$(f) is derived \
-	from CONFIG_P25 and CONFIG_NXDN ($(origin CONFIG_$(f))): set those instead)))
-CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN)),y,n)
+	from CONFIG_P25, CONFIG_NXDN and CONFIG_YSF ($(origin CONFIG_$(f))): set those instead)))
+CONFIG_AIR := $(if $(filter y,$(CONFIG_P25) $(CONFIG_NXDN) $(CONFIG_YSF)),y,n)
 # A board with no PCM path from the MCU to its speaker (BOARD_NO_PCM := y in its config.mk) has nothing to play the
-# decoder's audio on: P25 receives and shows calls there, without the decoder. Unless its DMR modem carries the
-# microphone and the speaker as PCM (BOARD_MODEM_PCM := y, hal_dmr_modem_t.pcm_start): P25 voice runs on that
-CONFIG_IMBE := $(if $(filter y,$(BOARD_NO_PCM)),$(if $(filter y,$(BOARD_MODEM_PCM)),$(CONFIG_P25),n),$(CONFIG_P25))
+# codec's audio on: P25 and YSF VW receive and show calls there, without the codec. Unless its DMR modem carries the
+# microphone and the speaker as PCM (BOARD_MODEM_PCM := y, hal_dmr_modem_t.pcm_start): P25 and VW voice run on that
+CONFIG_IMBE := $(if $(filter y,$(BOARD_NO_PCM)),$(if $(filter y,$(BOARD_MODEM_PCM)),$(if $(filter y,$(CONFIG_P25) $(CONFIG_YSF)),y,n),n),$(if $(filter y,$(CONFIG_P25) $(CONFIG_YSF)),y,n))
 CONFIG_MBE2400 := n
 CONFIG_MBE := $(if $(filter y,$(CONFIG_IMBE) $(CONFIG_MBE2400)),y,n)
+# the soft modem's adaptive receive options (air_profile_t.rx_opts, docs/spec/air-interface.md 6.3): an equalizer and
+# a CTCSS / DCS remover a mode's profile may ask for, in memory the mode's engine lends. On with YSF, the mode that
+# asks for them (needs an air-framed mode, and SUBTONE for the tone and code lists: without it YSF runs without them)
+CONFIG_AIR_RX_ADAPT ?= $(if $(filter y,$(CONFIG_SUBTONE)),$(CONFIG_YSF),n)
 # The synthesizer lock watch (radio_status_t.unlocked, docs/spec/radio-features.md 6.2.1): on with RX_EXT on a board whose
 # RF driver reports lock (BOARD_SYNTH_LOCK := y in its config.mk), where the extended ranges reach the synthesizer's edges
 CONFIG_SYNTH_LOCK := $(if $(filter y,$(BOARD_SYNTH_LOCK)),$(CONFIG_RX_EXT),n)
@@ -351,7 +360,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 FEATURES := USB_SERIAL_REQUEST FM ADAPTIVE_SQL SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER
+	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -444,6 +453,9 @@ $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error
 $(if $(and $(call feature_on,P25_PHASE2),$(if $(and $(call feature_on,P25_TRUNK),$(call feature_on,DMR)),,x)),$(error CONFIG_P25_PHASE2=y needs CONFIG_P25_TRUNK=y and CONFIG_DMR=y))
 $(if $(and $(call feature_on,P25),$(if $(call feature_on,DMR),,x)),$(error CONFIG_P25=y needs CONFIG_DMR=y (its talk groups are the codeplug's contacts)))
 $(if $(and $(call feature_on,NXDN),$(if $(call feature_on,DMR),,x)),$(error CONFIG_NXDN=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
+$(if $(and $(call feature_on,YSF),$(if $(call feature_on,DMR),,x)),$(error CONFIG_YSF=y needs CONFIG_DMR=y (its voice is the DMR vocoder's)))
+$(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_P25=y, CONFIG_NXDN=y or CONFIG_YSF=y (an air-framed mode)))
+$(if $(and $(call feature_on,AIR_RX_ADAPT),$(if $(call feature_on,SUBTONE),,x)),$(error CONFIG_AIR_RX_ADAPT=y needs CONFIG_SUBTONE=y (the standard tone and code lists, core/radio/tones.c)))
 ifneq ($(call feature_on,DEBUGLINK),)
   ifeq ($(call feature_on,HOSTLINK),)
     $(error CONFIG_DEBUGLINK=y needs CONFIG_HOSTLINK=y)
@@ -587,6 +599,6 @@ CONFIG_BACKLIGHT_TEST := $(if $(and $(call feature_on,BENCH_DIAG),$(call part_on
 CONFIG_DMR_DATA_CORE := $(if $(strip $(foreach f,DMR_SMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_IP_GATEWAY ZONE_SHARE CRASH_REPORT,$(call feature_on,$(f)))$(and $(call feature_on,APRS),$(call feature_on,DMR))),y,n)
 
 # Derived: the position service (core/position) is built for the GPS and for everything that reports our position
-CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS,$(call feature_on,$(f)))),y,n)
+CONFIG_POSITION := $(if $(strip $(foreach f,GPS APRS DMR_LRRP DMR_GPS YSF,$(call feature_on,$(f)))),y,n)
 
 FEATURE_DEFS := $(foreach f,$(FEATURES) DMR_TALKER_ALIAS DMR_SIGNALING BATTERY_SAVE CRASH_REPORT AUDIO_PROBE AIR_RAW BACKLIGHT_TEST DMR_DATA_CORE POSITION AIR IMBE MBE SYNTH_LOCK,-DCONFIG_$(f)=$(if $(call feature_on,$(f)),1,0))

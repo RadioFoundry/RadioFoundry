@@ -25,6 +25,9 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_ADAPTIVE_SQL_RELEARN] = ACT_ADAPTIVE_SQL_RELEARN,
 	[KEYFN_ADAPTIVE_SQL_TOGGLE] = ACT_ADAPTIVE_SQL_TOGGLE,
 #endif
+#if CONFIG_YSF
+	[KEYFN_YSF_ROOMS] = ACT_YSF_ROOMS,
+#endif
 };
 
 bool keyassign_allowed(uint8_t fn, bool hold)
@@ -42,6 +45,11 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 #endif
 #if !CONFIG_ADAPTIVE_SQL
 	if (fn == KEYFN_ADAPTIVE_SQL_RELEARN || fn == KEYFN_ADAPTIVE_SQL_TOGGLE) {
+		return false;
+	}
+#endif
+#if !CONFIG_YSF
+	if (fn == KEYFN_YSF_ROOMS) {
 		return false;
 	}
 #endif

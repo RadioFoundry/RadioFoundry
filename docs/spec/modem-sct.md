@@ -269,9 +269,15 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
 
 - LC kinds are reported with `lc_valid` and 9 bytes. A voice burst's LC (PROP bit 4, a superframe's embedded LC)
   is reported as a voice burst with the LC embedded, as a burst-level modem reports it, so the stack takes the call
-  as a late entry. Reported as a header, the call showed as heard from its start.
-- CSBK, MBC header and data header come with the CRC the chip already checked. The engine rebuilds the CRC-CCITT
-  with its mask, so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
+  as a late entry. Reported as a header, the call showed as heard from its start. The chip reports a call's LC once (a
+  header or the first embedded LC), not each superframe, and nothing of a slot it no longer receives, terminators
+  included. On `rx_call_ended` (a slot or channel change, digital monitor off, a fade) while it still plays a call, or
+  cut one within `SCT_DMR_REJOIN_MS` (the chip can answer the new slot lock first), the engine ends the calls it
+  plays and restarts the receiver. A call still on the air comes again with its LC, which the stack takes as a late
+  entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
+  after it ended.
+- CSBK, MBC header, MBC continuation and data header come with the CRC the chip already checked (an MBC continuation
+  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
   mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted
   so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
   such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
@@ -533,8 +539,9 @@ the board restarts the chip when they stop.
 | Any packet from the chip (an ack, a field answer) | Ends a silent fault; resets the miss count |
 | The DMR start answered | Ends any fault, a mode fault included |
 | A request unanswered in its time (a mode change, a drain, a field read) | One miss |
-| The PCM stream stalled (section 7.3) | One miss; the third stall in a row is a stream fault |
-| A microphone block or speaker request | Ends a stream fault; other answers don't, so only the stream or a restart ends it |
+| The PCM stream stalled (section 7.3) | One miss; the third stall in a row is a stream fault. Stalls after that send nothing and count no miss |
+| A microphone block or speaker request | Ends a stream fault. A mode or boot fault the stream fault took the place of comes back; other answers don't end a stream fault |
+| The PCM stream closed (a mode or channel change, a trunked call changing phase) | Ends a stream fault, so a chip that answers everything else is not restarted in the next mode. The fault it took the place of comes back, a silent one included. A fault soon after keeps the restart time the ended one had |
 | A request the board waited on outside DMR (analog mode, a codec write: `sct_dmr_board_answer`), answered or not | An answer or a miss as above: in analog mode the engine sends nothing |
 | 3 misses in a row (`SCT_HEALTH_MISSES`) | Silent fault |
 | The DMR start unsent, or unanswered for 1 s (`SCT_DMR_START_WAIT_MS`, from the first poll after the start) | Mode fault at once |

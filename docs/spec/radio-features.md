@@ -136,7 +136,8 @@ VFO during the watch copies into a VFO the other channel isn't on: the one last 
 | The same pair again | Only the selection changes: no retune, the stop goes on (cheap; the UI asks again on every change) |
 | A new pair | The receiver stays where it is when that channel is still one of the two (a call it holds too), else it tunes the selected one |
 | A signal | Holds the receiver as in a scan, then the wait (`dual_delay_ms`, below). Resume mode stop counts as carrier: a signal never ends the watch |
-| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A signal found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held: the receiver goes back and the wait goes on. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. A look that hears nothing clears the bit, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
+| The wait after a signal | The receiver stays on that channel for the reply, and after each dwell there looks at the other channel for one dwell (squelch shut). A call found there sets its bit in the view's `dual_busy` (the pane shows Busy) and is not played or held. On FM a carrier is a call. On DMR it takes bursts other than idle ones on the channel's color code and timeslot, on P25, NXDN and YSF a call of the channel's NAC, RAN or DG-ID, and none of them a call decided against: a repeater's carrier between calls sets nothing. A modem reports a call it hasn't joined as activity (`DMR_EV_ACTIVITY`, [dmr-modem.md](dmr-modem.md)), with its slot. Through a repeater a slot the CACH hasn't named yet counts for no slot. A DMR look that hears a carrier or a burst of the channel's color code (idle ones too) stays until it decides for a call or against one, up to `SCAN_SETTLE_MS` + `RADIO_DUAL_DECIDE_MS` (650 ms) and never past a dwell before the wait ends: some modems find a call in progress only at its next voice sync or embedded LC, a superframe and a slot in. An idle repeater so costs the selected channel up to that long per look. A look can still miss a call in progress, when the modem doesn't find it within the look. After the look the receiver goes back and the wait goes on. A look starts only if a look and a dwell back fit in what is left of the wait. When the wait ends the watch alternates again, so a busy channel is held then. The bit stays while the looks hear a carrier there, since a look is shorter than a DMR superframe and can miss a call that goes on. The first look of each wait needs the call itself: the call that set the bit may have ended during our transmission or a hold, with the repeater's carrier still up. A look that hears no carrier, or a call decided against, clears it, as does the watch's own hop to that channel and a stop. A hold (a signal, the DMR reply window) has no looks |
+| Signal level | On one receiver the view's `rssi_dbm` is the selected channel's, read while the receiver is there and past its settle (`SCAN_SETTLE_MS`), and the other channel's only while a signal holds the receiver there. Where the wait has no looks (a second receiver that only senses, or a build without `CONFIG_DUAL_WATCH`), the wait after that signal shows the other channel's too. The floors of two channels can be 10 dB apart, so the meter would jump at every hop. Squelch, scan and roaming use the receiver's own reading |
 | DMR reply window | Holds the selected channel while it runs (PTT talks there). On the other channel it doesn't |
 | PTT | Tunes the selected channel first if the receiver is on the other, and transmits there. The watch goes on: after the transmission (DMR: after its tail) the selected channel waits (`dual_delay_ms`, with looks at the other), and a reply holds it |
 | Monitor down | Tunes the selected channel first if the receiver is on the other, then acts as without the watch (FM: squelch open; DMR: digital monitor on the release). The watch pauses there while the key is held |
@@ -404,7 +405,7 @@ the debug link's SETTING op 29 sets it in RAM only.
 | without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder and P25's IMBE encoder (`ambeVoiceSetMicGainQ8` and
-`p25VoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
+`imbeVoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
 with a peak limiter (`core/dsp/miclimit.h`): one gain a
 20 ms block, never more than the set gain, never so much that the block's peak passes 28000 (about -1.4 dBFS). It
 falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied, so a board at its own level encodes the
@@ -611,7 +612,7 @@ speaker queue when the route comes on loses silence, not the tone's start; withi
 the last mixed beep the route is still up and the tone starts in the first block. `beep_mix` keeps the route up for
 those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk permit, which
 sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
-voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `p25VoiceSetMicGate`, with `beep_mic_echo`): from
+voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `imbeVoiceSetMicGate`, with `beep_mic_echo`): from
 the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so
 the beep never goes on air with the voice. The stream's delay from a speaker block to the mic block that hears it is
 two blocks. `voice.tx_mic_muted` (DMR, `dmr` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
@@ -736,7 +737,7 @@ the radio. No new view field: `follow_volume` already filters the knob (2 %, the
 **Decoded voice's gain.** A board whose speaker plays decoded digital voice quieter than its FM sets
 `hal_radio_t.spk_voice_db`: that many dB on DMR's, NXDN's and P25's decoded voice at every step, through the peak limiter
 of 3.6 (`core/dsp/miclimit.h`), so loud speech is held under full scale rather than clipped. The gain goes on before
-beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `p25VoiceTest` (`testSpkVoiceGain`).
+beeps are mixed in, so beeps keep their level. 0 = as decoded. Tests: `imbeVoiceTest` (`testSpkVoiceGain`).
 
 ### 4.2a Speaker outputs (CONFIG_SPEAKER_SELECT)
 
@@ -992,9 +993,8 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
 pending, then `tx_deny=no_pa_cal` ("Power level not calibrated", hint "Pick another power level") when the board's
 `tx_drive_level` gives the power level no drive at the frequency but another level one, else `tx_deny=refused` ("Radio
-refused to send"); never
-`band`. A P25 or NXDN transmission whose provider path fails
-mid-call ends with `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
+refused to send"); never `band`. A P25, NXDN or YSF transmission whose provider path fails mid-call ends with
+`tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 ### 6.1 Reference trim
 

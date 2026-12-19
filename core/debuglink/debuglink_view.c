@@ -67,7 +67,7 @@ static const char *state_key(uint8_t s)
 // The channel's mode (radio_mode_t) as the view names it
 static const char *mode_key(uint8_t m)
 {
-	static const char *const names[] = { "fm", "dmr", "p25", "nxdn" };
+	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf" };
 	return m < sizeof(names) / sizeof(names[0]) ? names[m] : "?";
 }
 
@@ -78,10 +78,9 @@ static const char *deny_key(uint8_t d)
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
 					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal",
-#if CONFIG_SYNTH_LOCK
-					     "unlocked",
-#endif
-	};
+					     "unlocked", "no_callsign" };
+	// A reason added to tx_deny_t (radio.h) needs its name here, at its place: a merge of two new ones keeps both
+	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_NO_CALLSIGN + 1, "a name for each tx_deny_t");
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -859,6 +858,15 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_NXDN:
 		debuglink_view_nxdn(v, t);
+		break;
+	case DL_VIEW_YSF:
+		debuglink_view_ysf(v, t);
+		break;
+	case DL_VIEW_YSF_RX:
+		debuglink_view_ysf_rx(t);
+		break;
+	case DL_VIEW_YSF_ROOMS:
+		debuglink_view_ysf_rooms(t);
 		break;
 	case DL_VIEW_DMRIP:
 #if CONFIG_DEBUGLINK_DMRIP

@@ -468,6 +468,7 @@ interrupt.
 |---|---|---|
 | `slot_tick` | slot counter, TS if known (from CACH TC or sync family), what this slot is (ours TX / RX / none), CACH AT (busy) if heard | every 30 ms; delivered within 2 ms of the boundary; informative (the stack must not need to answer it in time) |
 | `burst_rx` | the slot counter when the burst was heard (as `slot_tick`'s; the counter's parity is the slot, 0 if the driver keeps none), kind (voice A-F index / data type / LC-only), sync family (MS/BS/TS1/TS2), color code, CRC ok, PI, TS if known, in-step flag (report 2-10 ms after the boundary), RSSI if available, payload (LC 9+3 bytes, data 12/18/24 bytes, voice 27 bytes + the embedded LC if complete) | within 10 ms after the burst's slot ends |
+| `activity` (`DMR_EV_ACTIVITY`) | a non-idle burst of the channel's color code that the driver doesn't deliver as `burst_rx`, such as voice of a call it hasn't joined, or the chip's late entry report: its TS, 0 if not known yet. The stack counts it as a delivered burst for the channel's activity (dual watch, scan), never as a call. Optional: a driver that delivers every burst sends none | when heard, at most one per slot |
 | `call_acquired` | late entry announced by the modem (optional; the stack must also work without it) | |
 | `voice_lost` | voice sync lost on a slot (the next voice frame should be silence) | |
 | `tx_slot_started` / `tx_slot_ended` | per transmitted burst (RF keyed / unkeyed), for diagnostics and RF switching on boards where the driver doesn't own it | at the RF TX interrupt / PA off |
@@ -509,7 +510,7 @@ interrupt.
   30 ms after our terminator ([dmr-data.md](dmr-data.md) 12.9). The glue keeps a back-to-receive flag: set when the
   last burst switch, or `tx_done` on a board that keeps the synthesizer on TX between bursts, put the receiver back;
   cleared by the next burst, a new channel and entering or leaving DMR. The core ends the transmission through
-  `hal_radio_t.dmr_tx_end` (`hrc_dmr_tx_end`, `stm32_hrc_dmr_tx_end`): while the flag is set, the board's `tx_end`
+  `hal_radio_t.dmr_tx_end` (`hrc_dmr_tx_end`, `hrc_glue_dmr_tx_end`): while the flag is set, the board's `tx_end`
   hook ends it and leaves the receiver as it is on the same channel; otherwise the core calls `tx_off()`. `rx()` is
   always a full set-up ([gotchas.md](gotchas.md) 3.14).
 - Recovery: a stalled modem (no tick for 200 ms) re-initialized by the driver, reported as `sync_lost`.
