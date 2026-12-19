@@ -10,12 +10,12 @@
 CONFIG_NAND_STORAGE ?= y
 # DMR (hardware-db25d.md 4.5, 9): receive and transmit checked on the SDR bench. Voice needs the codec merged (8). With
 # it the hotspot (the MMDVM host port on UART1) is on: simplex whole calls through the same per-burst TX path as a call
-# (hardware-db25d.md 9). CONFIG_VFO_DMR follows the default (the core's DMR VFO, checked on this radio)
+# (hardware-db25d.md 9). CONFIG_VFO follows the default (the core's DMR VFO, checked on this radio)
 CONFIG_DMR ?= y
 # The split-duplex roles need a continuous base-station outbound that the per-burst TX path doesn't have: the core
 # would refuse the role, so the 1.8 KB of RAM stays free
 CONFIG_HOTSPOT_SPLIT ?= n
-# The single frequency repeater (CONFIG_SFR, with SFR_DUALPATH_RX and SFR_CWID) follows the default: RX and TX switch
+# The single frequency repeater (CONFIG_SFR, with dual-path RX and the CW ID) follows the default: RX and TX switch
 # every slot on the per-burst retune, with the RF TX interrupt's lead and the TX off timed for it (hardware-db25d.md
 # 4.5), checked on the SDR bench
 # With DMR: the platform's linker script with the codec window at the top of SRAM and the modem SRAM table window
@@ -83,7 +83,6 @@ BOARD_UNSUPPORTED += AM_RX	# no air band receive (owner, 2026-10-22)
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound yet (above)
 BOARD_NOT_WRITTEN += BCAST_FM	# the RDA5802N broadcast receiver is fitted, its glue isn't written
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
-BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs
 BOARD_REQUIRED := FM
 

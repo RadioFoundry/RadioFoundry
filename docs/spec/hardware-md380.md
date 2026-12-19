@@ -530,7 +530,7 @@ a call or after our own transmit, the key beep in DMR and FM, and FM receive.
 
 ### 4.11 Air interface (`CONFIG_P25`, `CONFIG_NXDN`)
 
-`board.air` is the shared HR_C5000/HR_C6000 provider (`stm32_hrc_air`, `drivers/modem/hrc_common/hrc6000_air.c`): the
+`board.air` is the shared HR_C5000/HR_C6000 provider (`hrc_glue_air`, `drivers/modem/hrc_common/hrc6000_air.c`): the
 chip's physical layer mode, with this chip's differences from its chip description
 ([modem-hrc6000.md](modem-hrc6000.md) 10.7). The HR_C5000 manual documents the mode (0x10 LayerMode bits 4-3 = 00,
 0x82 bit 0, 36 bytes of physical layer data in page 2). Every fit carries `AIR_FIT_UNTESTED` (`air_verified` is not
@@ -553,7 +553,7 @@ on it.
   the sub-audio removed, and a 4-level mode needs the band down to 1/100 of the symbol rate. No `board.baseband`.
 - **Keying.** The session's board mode is DMR, so the PA goes up through the DMR RF switch (`md380_rf_dmr_switch`).
   The key-up points (TIM7) stop at full power while a continuous transmission runs
-  (`stm32_hrc_dmr_tx_continuous`), and the PA drops only at the switch back to receive, not at the 30 ms burst hold.
+  (`hrc_glue_dmr_tx_continuous`), and the PA drops only at the switch back to receive, not at the 30 ms burst hold.
 - **Deviation.** The provider scales the channel's 0x45 / 0x46 pair from the 1944 Hz calibration; the pair drives
   MOD1 (VCO) and MOD2 (TCXO through U603), the same two-point path as DMR.
 - **After close** the slot engine writes the channel's 0x10 again (0x6B, or 0x4F on a repeater channel).
@@ -698,7 +698,7 @@ still counts the reading from the floor the scan measures ([gotchas](gotchas.md)
 On a quiet channel the reading stayed at 78 or above from 401.5 to 479 MHz (400-1000 readings per frequency, the
 reference oscillator's other harmonics 403.2, 436.8, 453.6 and 470.4 MHz among them) except at 420.000 MHz, its 25th
 harmonic, where BUSY reads 61-97 (under 64 in 0-2 % of the readings). The HR_C5000 stops decoding at
-about -101 dBm. The DMR engine reads BUSY under 64 as the channel's carrier (`stm32_hrc_dmr_board_t.carrier`;
+about -101 dBm. The DMR engine reads BUSY under 64 as the channel's carrier (`hrc_glue_dmr_board_t.carrier`;
 `radio_status_t.carrier` the same): its sync hunt waits while the channel is quiet
 ([modem-hrc6000.md](modem-hrc6000.md) 5.3).
 
@@ -1297,10 +1297,6 @@ configuration registers, audio routing), and [gotchas.md](gotchas.md) 2.6, 3.3, 
 
 Flash: the table in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380) and the per-feature figures in
 [feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 472,036 B of 868,352 B (848 KB), maximal 500,956 B.
-
-`CONFIG_NET_WEBCTL` follows `CONFIG_NET_HTTP_GZIP` on this radio (`boards/md380/config.mk`): web control's files,
-stored uncompressed, need more flash than the default image leaves free. With gzip off the radio serves the plain
-status page.
 
 ## 20. Facts moved from the shared specs
 

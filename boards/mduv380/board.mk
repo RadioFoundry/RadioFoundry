@@ -14,7 +14,7 @@ APP_BASE   := 0x0800C000
 # Bench knobs (docs/testing/mduv380-bringup.md): extra defines, MDUV380_DEFS="-DNAME=VALUE"
 MDUV380_DEFS ?=
 MCU_DEFS   += $(MDUV380_DEFS)
-BOARD_DIRS := boards/mduv380 boards/uv380_family platform/stm32f4/hrc platform/stm32f4/spi_flash platform/stm32f4/fsmc_keypad \
+BOARD_DIRS := boards/mduv380 boards/uv380_family platform/cortexm/hrc platform/stm32f4/hrc platform/stm32f4/spi_flash platform/stm32f4/fsmc_keypad \
 	drivers/rf/at1846s drivers/rf/subaudio drivers/modem/hrc6000 drivers/modem/hrc_common drivers/display/st7735 \
 	drivers/flash/spi_nor drivers/input/quadrature drivers/gps/nmea_line drivers/gps/gps_rx platform/stm32f4/gps_uart
 # The HAL's I2C driver besides the platform's modules
@@ -26,3 +26,8 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u -DUVF_LC
 MCU_DEFS   += -DUVF_HSE_XTAL_FIRST=1
 # APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
 BOARD_APRS_TAP := y
+# Safe area: the TYT housing's edge crowds the top row and the two left columns; unconfirmed on this radio
+# (hardware-mduv380.md 4)
+DISPLAY_INSET := 0
+DISPLAY_INSET_TOP := 1
+DISPLAY_INSET_LEFT := 2

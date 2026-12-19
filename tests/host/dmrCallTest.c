@@ -3644,10 +3644,74 @@ static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc
 	b.in_step = true;
 	b.len = 12;
 	memcpy(b.payload, info, 10);
-	uint16_t crc = (uint16_t)(dmr_crc_ccitt(info, 10) ^ DMR_CRC_MASK_PI);
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(info, 10) ^ DMR_CRC_MASK_PI);
 	b.payload[10] = (uint8_t)(crc >> 8);
 	b.payload[11] = (uint8_t)(good_crc ? crc : ~crc);
 	sim_rx(&b);
+}
+
+// A burst the driver keeps (DMR_EV_ACTIVITY) is activity on our slot or one not known yet, never on the other slot
+static void test_activity_event(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint32_t ms;
+
+	setup(&c);
+	sim_event(DMR_EV_ACTIVITY, c.ts == 1 ? 2 : 1);
+	run_ms(20);
+	CHECK(!dmr_call_last_activity(&ms, true) && dmr_call_channel_clear(now));
+	sim_event(DMR_EV_ACTIVITY, 0);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true) && !dmr_call_channel_clear(now) && V()->phase == DMR_CALL_PHASE_IDLE);
+	setup(&c);
+	sim_event(DMR_EV_ACTIVITY, c.ts);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true) && sink_log.begins == 0);
+	// Through a repeater a slot not known yet may be the other's call: only a named slot counts, and the channel heard
+	c.rmo = true;
+	setup(&c);
+	sim_event(DMR_EV_ACTIVITY, 0);
+	run_ms(20);
+	CHECK(!dmr_call_last_activity(&ms, true) && dmr_call_last_heard(&ms));
+	sim_event(DMR_EV_ACTIVITY, c.ts);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true));
+	// The same for a delivered burst with its slot not known: busy for listen-before-talk, no activity for the scan
+	unsigned frame = 0;
+	setup(&c);
+	rx_voice(1, c.cc, 0, DMR_SYNC_NONE, &frame, NULL, false);
+	run_ms(20);
+	CHECK(!dmr_call_last_activity(&ms, true) && !dmr_call_channel_clear(now));
+	rx_voice(2, c.cc, (int8_t)c.ts, DMR_SYNC_NONE, &frame, NULL, false);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true));
+}
+
+// An idle burst reported as a PI header with no CRC error (gotchas 1.17) is no activity: the channel stays clear
+static void test_pi_header_activity(void)
+{
+	static const uint8_t idle[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91 };
+	static const uint8_t pi[10] = { 0x21, 0x10, 5, 1, 2, 3, 4, 0, 0, 9 };
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t b;
+	uint32_t ms;
+
+	setup(&c);
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_PI_HEADER;
+	b.sync = DMR_SYNC_BS;
+	b.cc = c.cc;
+	b.crc_ok = true;
+	b.len = 12;
+	memcpy(b.payload, idle, sizeof(idle));
+	for (int i = 0; i < 10; i++) {
+		sim_rx(&b);
+		run_ms(60);
+	}
+	CHECK(!dmr_call_last_activity(&ms, true) && dmr_call_channel_clear(now));
+	rx_pi_header_burst(pi, c.cc, true);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true) && !dmr_call_channel_clear(now));
 }
 
 // The MI-based encryption hook (dmr_crypt_fn): a call with a PI header goes through it with the PI header's algorithm,
@@ -3883,7 +3947,7 @@ static void test_crypt_tx(void)
 	w[7] = (uint8_t)(TG_TALK >> 16);
 	w[8] = (uint8_t)(TG_TALK >> 8);
 	w[9] = (uint8_t)TG_TALK;
-	uint16_t crc = (uint16_t)(dmr_crc_ccitt(w, 10) ^ DMR_CRC_MASK_PI);
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(w, 10) ^ DMR_CRC_MASK_PI);
 
 	CHECK(sim.air[i].kind == DMR_BURST_PI_HEADER && sim.air[i].len == 12 && sim.air[i].host_crc);
 	CHECK(memcmp(sim.air[i].payload, w, 10) == 0 && sim.air[i].payload[10] == (uint8_t)(crc >> 8) &&
@@ -4589,7 +4653,7 @@ static void test_accept_bad_lc(void)
 	}
 }
 
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 // Dual-path RX needs real voice frames: frame n of the call is the FEC encoding of parameters made from n, and a bad copy of
 // it has four bits of its C0 word flipped (detected, not corrected: the vocoder would conceal it)
 static void dual_frame(unsigned n, bool bad, uint8_t out[9])
@@ -4786,6 +4850,8 @@ int main(void)
 	test_rmo_start_stalled();
 	test_rx_call();
 	test_rx_filters();
+	test_pi_header_activity();
+	test_activity_event();
 	test_rx_bad_emb();
 	test_rx_recheck_on_configure();
 	test_rx_no_call_after_terminator();
@@ -4817,7 +4883,7 @@ int main(void)
 	test_gps_call();
 	test_sfr_user();
 	test_sfr_missed_sync_expires_slot_timing();
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	test_sfr_dualpath_rx();
 #endif
 	printf("# dmrCallTest: %d checks, %d failures\n", checks, failures);

@@ -106,7 +106,7 @@ def check_closed(rows):
 def test_usrp_fm_rx(radio, pytestconfig):
     if not pytestconfig.getoption("--allow-usb-switch"):
         skip("opt_in", "needs --allow-usb-switch")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     hz = round(rig(pytestconfig, "noaa-mhz") * 1e6)
     radio.skip_out_of_band(hz)
@@ -137,7 +137,7 @@ BENCH_FM_S = 8.0        # the bench's 1 kHz tone: the 5 s window after the squel
 def test_usrp_fm_rx_bench(radio, sdr_bench, pytestconfig):
     if not pytestconfig.getoption("--allow-usb-switch"):
         skip("opt_in", "needs --allow-usb-switch")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     mhz = rig(pytestconfig, "fm-mhz")
     hz = round(mhz * 1e6)
@@ -218,7 +218,7 @@ def test_usrp_dmr_rx(radio, sdr_bench, pytestconfig):
 def test_usrp_fm_tx(radio, sdr_bench, pytestconfig):
     if not pytestconfig.getoption("--allow-usb-switch"):
         skip("opt_in", "needs --allow-usb-switch")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     mhz = rig(pytestconfig, "fm-mhz")
     hz = round(mhz * 1e6)
