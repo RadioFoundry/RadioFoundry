@@ -794,7 +794,9 @@ qa4818Test: qa4818Test.c $(ROOT)/drivers/rf/qa4818/qa4818.c $(ROOT)/drivers/rf/q
 
 # The WX4818N-class transceiver: the bus's two address formats, the probe beside the QA4818N's, pure helpers and
 # register sequences on a fake bus
-TESTS   += wx4818nTest
+TESTS   += wx4818nTest rssiCalTest
+rssiCalTest: rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c
 
 wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/wx4818n/wx4818n.h \
              $(ROOT)/drivers/rf/superhet/superhet.h \
@@ -803,11 +805,12 @@ wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/
 		$(RFBUS) $(SUBAUDIO)
 
 run: run-rf
-run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest
+run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest rssiCalTest
 	./at1846sTest
 	./subaudioTest
 	./qa4818Test
 	./wx4818nTest
+	./rssiCalTest
 .PHONY: run-rf
 
 # The SKY72310 synthesizer's divider words against the data sheet and a register model, the HR_C5000 variant of the
