@@ -483,6 +483,9 @@
 #ifndef DMR_AIR_QUEUE_BYTES
 #define DMR_AIR_QUEUE_BYTES	2048
 #endif
+#ifndef DMR_AES_KEYS
+#define DMR_AES_KEYS		4
+#endif
 #ifndef DMR_DATA_TX_GUARD_MS
 #define DMR_DATA_TX_GUARD_MS	250
 #endif
