@@ -567,11 +567,14 @@ the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after th
 the beep never goes on air with the voice. The stream's delay from a speaker block to the mic block that hears it is
 two blocks. `voice.tx_mic_muted` (DMR, `dmr` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
 transmission. Signaling tones sent on air and the test signal replace the mic and are not muted, nor is a host audio
-session's DMR audio ([usb-audio.md](usb-audio.md)), which never hears the speaker. DMR on a board whose
-audio path drops the speaker's audio while DMR is on air (`hal_audio_t.speaker_blocked`) has no gate: its speaker
-sounds nothing while DMR transmits. A board with a second speaker output (4.4) keeps the gate, held also while that
-output is powered (`spk_aux_pending`): its sound reaches the speaker later than the stream's would. NXDN, which shares
-the DMR voice path, has the gate on every board. A mixed beep's silent lead-in (a cold amplifier) mutes the mic too, which keeps the
+session's DMR audio ([usb-audio.md](usb-audio.md)), which never hears the speaker. On a board whose audio path drops
+the speaker's audio for every DMR and air transmission (`hal_audio_t.speaker_blocked`), neither voice path (DMR, NXDN
+and YSF DN; P25 and YSF VW) holds the gate once the drop has lasted `BEEP_ECHO_BLOCKS` mic blocks of the
+transmission in a row: the speaker sounds nothing, and what it played before is out of the mic. The lift follows the
+live drop and counts again from each transmission's first block, so the blocks an air mode encodes before the drop
+starts, and the echo of a key beep that played just before it, keep the gate. On the DMR voice
+path, a board with a second speaker output (4.4) keeps the gate, held also while that output is powered
+(`spk_aux_pending`): its sound reaches the speaker later than the stream's would. A mixed beep's silent lead-in (a cold amplifier) mutes the mic too, which keeps the
 amplifier's turn-on click off the air. Without the voice stream the beep
 starts the board's PCM audio stream itself, routes the speaker for silent lead-in blocks before the tone (one 20 ms
 block, or `hal_audio_t.speaker_lead_ms` rounded up to blocks, at most 200 ms, for an amplifier that unmutes slowly), holds

@@ -779,7 +779,12 @@ static void testMicGain(void)
 // The mic gate (a beep on the speaker, which the mic hears): the gated block goes to the encoder as silence and is
 // counted; the mic's own figures still see the board's samples
 static bool gate;
-static bool gateOn(void) { return gate; }
+static int gateStarts;
+static bool gateOn(bool tx_start)
+{
+	gateStarts += tx_start;
+	return gate;
+}
 
 static void testMicGate(void)
 {
@@ -788,6 +793,7 @@ static void testMicGate(void)
 	ambe_voice_stats_t st;
 
 	ambeVoiceSetMicGate(gateOn);
+	gateStarts = 0;
 	src->begin(src->ctx);
 	for (int n = 0; n < 2; n++) {
 		gate = n == 0;
@@ -805,11 +811,13 @@ static void testMicGate(void)
 	      (unsigned)st.tx_mic_peak);
 	src->end(src->ctx);
 	block();
-	// A new transmission counts from 0
+	CHECK(gateStarts == 1, "tx_start %d times in one transmission", gateStarts);
+	// A new transmission counts from 0, and the gate is told it started
 	src->begin(src->ctx);
 	block();
 	ambeVoiceGetStats(&st);
 	CHECK(st.tx_mic_muted == 0, "muted %u in a new transmission", (unsigned)st.tx_mic_muted);
+	CHECK(gateStarts == 2, "tx_start %d times in two transmissions", gateStarts);
 	src->end(src->ctx);
 	block();
 	ambeVoiceSetMicGate(NULL);

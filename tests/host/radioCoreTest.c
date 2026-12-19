@@ -8273,6 +8273,57 @@ static void test_p25_tx(void)
 }
 
 // PTT over a call that ends meanwhile: nothing of it stays, the radio is idle after it
+#if CONFIG_IMBE
+// The full-rate voice path's mic gate: a beep's echo is muted, unless the board's audio path has dropped the speaker
+// audio for the echo's delay (speaker_blocked, live for every transmission, P25's too)
+static bool p25_mg_on;
+static bool p25_mg_blocked(void) { return p25_mg_on; }
+static void test_p25_mic_gate(void)
+{
+	static hal_audio_t gated;
+	const hal_audio_t *saved = board.audio;
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(radio_p25_running());
+	imbe_voice_mic_gate_t gate = imbeVoiceMicGate();
+	CHECK(gate != NULL);
+	if (gate == NULL) {
+		return;
+	}
+	int16_t blk[AUDIO_BLOCK_SAMPLES] = { 0 };
+	beep_play(BEEP_KEY, 50, true);
+	CHECK(beep_mix(blk));
+	CHECK(beep_mix(blk));
+	CHECK(beep_mic_echo() && gate(true));	// the beep's echo: muted
+	if (saved != NULL) {
+		gated = *saved;
+	}
+	gated.speaker_blocked = p25_mg_blocked;
+	p25_mg_on = false;
+	board.audio = &gated;
+	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
+	p25_mg_on = true;
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(false));		// dropped, but the mic still hears what played before
+	}
+	CHECK(!gate(false));			// the speaker audio is dropped on air: nothing to hear
+	// The next transmission, dropped from its first block (the key beep just before the drop): the hold starts again
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(i == 0));
+	}
+	CHECK(!gate(false));
+	p25_mg_on = false;
+	CHECK(gate(false));
+	board.audio = saved;
+	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
+	}
+	CHECK(!beep_mic_echo());
+}
+#endif
+
 static void test_p25_tx_over_rx(void)
 {
 	const radio_p25_view_t *v = &sm.view.p25;
@@ -10154,6 +10205,9 @@ static void test_p25(void)
 #endif
 #endif
 	test_p25_tx();
+#if CONFIG_IMBE
+	test_p25_mic_gate();
+#endif
 	test_p25_tx_over_rx();
 	test_p25_denied();
 	test_p25_leave();
@@ -10634,6 +10688,55 @@ static void test_nxdn_tx(void)
 	run(100);
 	CHECK(sm.view.state == RS_IDLE && v->tx == AIR_TX_IDLE && fair[0].keyed_violations == 0);
 	nfar_stop();
+}
+
+// NXDN shares the AMBE voice path and its mic gate: a beep's echo is muted, unless the board's audio path has dropped
+// the speaker audio for the echo's delay (speaker_blocked, live for every transmission, NXDN's too)
+static bool mg_on;
+static bool mg_blocked(void) { return mg_on; }
+static void test_nxdn_mic_gate(void)
+{
+	static hal_audio_t gated;
+	const hal_audio_t *saved = board.audio;
+	setup_codeplug_nxdn();
+	start();
+	nxdn_defaults();
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(radio_nxdn_running());
+	ambe_voice_mic_gate_t gate = ambeVoiceMicGate();
+	CHECK(gate != NULL);
+	if (gate == NULL) {
+		return;
+	}
+	int16_t blk[AUDIO_BLOCK_SAMPLES] = { 0 };
+	beep_play(BEEP_KEY, 50, true);
+	CHECK(beep_mix(blk));
+	CHECK(beep_mix(blk));
+	CHECK(beep_mic_echo() && gate(true));	// the beep's echo: muted
+	if (saved != NULL) {
+		gated = *saved;
+	}
+	gated.speaker_blocked = mg_blocked;
+	mg_on = false;
+	board.audio = &gated;
+	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
+	mg_on = true;
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(false));		// dropped, but the mic still hears what played before
+	}
+	CHECK(!gate(false));			// the speaker audio is dropped on air: nothing to hear
+	// The next transmission, dropped from its first block (the key beep just before the drop): the hold starts again
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(i == 0));
+	}
+	CHECK(!gate(false));
+	mg_on = false;
+	CHECK(gate(false));
+	board.audio = saved;
+	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
+	}
+	CHECK(!beep_mic_echo());
 }
 
 static void test_nxdn_mode(void)
@@ -11223,6 +11326,7 @@ static void test_nxdn(void)
 {
 	test_nxdn_rx();
 	test_nxdn_tx();
+	test_nxdn_mic_gate();
 #if CONFIG_NXDN_SCRAMBLER
 	test_nxdn_system();
 #endif

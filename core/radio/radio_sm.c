@@ -9127,29 +9127,56 @@ static const hal_audio_t *pcm_audio(void)
 }
 #endif
 
-#if CONFIG_DMR && CONFIG_BEEP
-// The mic gate of the AMBE voice path (ambeVoiceSetMicGate, DMR and NXDN): a beep's echo, or a sound on the speaker's
-// second output (it plays later than the stream's), unless a host audio session's samples replace the mic (they never
-// hear the speaker), or a board whose audio path drops the speaker audio while DMR is on air
-// (hal_audio_t.speaker_blocked) transmits DMR: its speaker sounds nothing the mic could hear. NXDN has no such hold.
-// Audio task
-static bool dmr_mic_gate(void)
+#if CONFIG_BEEP && (CONFIG_DMR || CONFIG_IMBE)
+// The board's audio path drops the speaker audio while the radio transmits (hal_audio_t.speaker_blocked, live for
+// every DMR and air transmission). After BEEP_ECHO_BLOCKS mic blocks of a transmission with it dropped in a row, what
+// the speaker played before is out of the mic too, so neither voice path's mic gate holds. Until then (an air mode's
+// encoder starts before the drop does; a key beep plays just before it) the gates hold as usual. The count starts
+// again with each transmission: the gates are asked only while one encodes. Audio task, once per mic block
+static uint8_t spk_dropped_blocks;
+static bool speaker_dropped_on_air(bool tx_start)
 {
+	const hal_audio_t *a = board.audio;
+	bool blocked = a != NULL && a->speaker_blocked != NULL && a->speaker_blocked();
+	if (tx_start || !blocked) {
+		spk_dropped_blocks = 0;
+	}
+	if (!blocked) {
+		return false;
+	}
+	if (spk_dropped_blocks < BEEP_ECHO_BLOCKS) {
+		spk_dropped_blocks++;
+		return false;
+	}
+	return true;
+}
+#endif
+
+#if CONFIG_DMR && CONFIG_BEEP
+// The mic gate of the AMBE voice path (ambeVoiceSetMicGate: DMR, NXDN and YSF DN): a beep's echo, or a sound on the
+// speaker's second output (it plays later than the stream's), unless a host audio session's samples replace the mic
+// (they never hear the speaker) or the speaker has been dropped on air long enough. Audio task
+static bool dmr_mic_gate(bool tx_start)
+{
+	bool dropped = speaker_dropped_on_air(tx_start);	// first: it counts every block
 #if CONFIG_NET_USRP
 	if (audio_mux_host_mic()) {
 		return false;
 	}
 #endif
-	if (board.audio != NULL && board.audio->speaker_blocked != NULL) {
-#if CONFIG_NXDN
-		if (!radio_nxdn_running()) {
-			return false;
-		}
-#else
+	if (dropped) {
 		return false;
-#endif
 	}
 	return beep_mic_echo() || spk_aux_busy(board.audio);
+}
+#endif
+
+#if CONFIG_IMBE && CONFIG_BEEP
+// The mic gate of the full-rate voice path (imbeVoiceSetMicGate: P25 and YSF VW): a beep's echo, unless the speaker
+// has been dropped on air long enough. Audio task
+static bool imbe_mic_gate(bool tx_start)
+{
+	return !speaker_dropped_on_air(tx_start) && beep_mic_echo();
 }
 #endif
 
@@ -9284,7 +9311,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_IMBE
 #if CONFIG_BEEP
 	imbeVoiceSetMixer(beep_mix);
-	imbeVoiceSetMicGate(beep_mic_echo);
+	imbeVoiceSetMicGate(imbe_mic_gate);
 #endif
 #endif
 
