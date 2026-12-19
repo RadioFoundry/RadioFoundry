@@ -201,6 +201,7 @@ incorrect key cannot be detected. Scrambled voice was checked on air against ano
 #### 5.1.1 The IV sequence
 
 OFB repeats its keystream if a seed is reused with the same key.
+The seed step and reservation jump live in `core/crypto/aes_iv64.c` for reuse by P25 AES.
 
 | Rule | How (`radio_nxdn.c`) |
 |---|---|
