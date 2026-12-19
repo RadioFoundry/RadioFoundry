@@ -91,6 +91,19 @@
 #define R49			0x26ACu
 // Chip GPIO (0x25) at init: chip 0, chip 1
 #define GPIO_A_INIT		0x0001u
+// The hand microphone's speaker (MIC_SPK_BITS, front_io.h) is switched by two of WX chip 1's outputs (measured on a
+// radio); the QA4818N class's chip 1 is not checked, so there the bits stay as they were. 0x0033 has it off
+#if D578UV_RF_WX
+#define HAND_SPK		MIC_SPK_BITS
+#define MIC_SPK_TX(v)		(mic_spk_tx = (v))
+#define MIC_SPK_HOOK		.speaker_outputs = SPK_OUT_HANDSET, .speaker_select = speaker_select,
+#define MIC_SPK_ON		mic_spk_on
+#else
+#define HAND_SPK		0u
+#define MIC_SPK_TX(v)		((void)(v))
+#define MIC_SPK_HOOK
+#define MIC_SPK_ON		false
+#endif
 #define GPIO_B_INIT		(0x0033u | GPIO_B_RX_TAP)
 // Chip 0 GPIO bits: 3/6 side A's complementary band pair (UHF sets 3, VHF 6), 7/4 side B's (UHF sets 7, VHF 4; both
 // clear with side B off); 5 set while transmitting above 300 MHz, cleared at TX end (inferred); 1 the fan, high = on:
@@ -717,6 +730,19 @@ static void chip1_gpio(uint16_t mask, uint16_t val)
 	CHIP_GPIO(1, &chip_b, mask, val);
 	bus_unlock(s);
 }
+
+#if D578UV_RF_WX
+// The hand microphone's speaker as Settings > Sound > Hand mic speaker has it (hal_radio_t.speaker_select); off while
+// transmitting whatever it says
+static volatile bool mic_spk_on, mic_spk_tx;
+
+static void speaker_select(uint8_t outputs)
+{
+	mic_spk_on = (outputs & SPK_OUT_HANDSET) != 0;
+	if (!mic_spk_tx)
+		chip1_gpio(MIC_SPK_BITS, mic_speaker_out(false, mic_spk_on));
+}
+#endif
 
 // The speaker's sources. Chip 1's GPIO bit 1 is the gate on side A's RF chip audio: FM while the squelch is open, a
 // beep, the KTMicro receiver. The level device follows each side's knob and isn't the mute (its lowest code still
@@ -2481,7 +2507,8 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 	a_tx_run(&job);
 	band_bits(hz);
 	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE, (hz > UHF_FROM_HZ ? GPIO_TX_UHF : 0) | GPIO_FAN);
-	chip1_gpio(GPIO_B_RX_TAP, 0);
+	MIC_SPK_TX(true);
+	chip1_gpio(GPIO_B_RX_TAP | HAND_SPK, mic_speaker_out(true, false) & HAND_SPK);
 	hal_delay_ms(10);
 	burst_arm(dac);
 	return true;
@@ -2607,7 +2634,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	band_bits(hz);
 	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE,
 		   (hz > UHF_FROM_HZ ? GPIO_TX_UHF : 0) | GPIO_FAN);	// the microphone live, as for DMR
-	chip1_gpio(GPIO_B_RX_TAP, 0);
+	MIC_SPK_TX(true);
+	chip1_gpio(GPIO_B_RX_TAP | HAND_SPK, mic_speaker_out(true, false) & HAND_SPK);
 	hal_delay_ms(10);
 	mcu_dac_write(0, dac);
 	fm_top = air ? 0u : tx_drive_level(hz, 3u);
@@ -2841,7 +2869,8 @@ static void tx_off(void)
 	sr_set(0, SR_RX_AUDIO);
 	a_tx_end();
 	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE, GPIO_MIC_MUTE | (fan_hot ? GPIO_FAN : 0));
-	chip1_gpio(GPIO_B_RX_TAP, GPIO_B_RX_TAP);
+	MIC_SPK_TX(false);
+	chip1_gpio(GPIO_B_RX_TAP | HAND_SPK, GPIO_B_RX_TAP | (mic_speaker_out(false, MIC_SPK_ON) & HAND_SPK));
 	chips_off();
 	transmitting = false;
 	if (have_rx) {
@@ -3260,4 +3289,5 @@ const hal_radio_t d578uv_radio = {
 	.tx_drive_top = tx_drive_top,
 	.tx_drive_now = tx_drive_now,
 	.mic_gain = mic_gain,
+	MIC_SPK_HOOK
 };

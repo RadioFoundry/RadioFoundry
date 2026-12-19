@@ -197,6 +197,26 @@ transport instead of SPI.
 | PA7, PE0 | Outputs switched with the tone generator and on RX/TX changes. PA7 is probably the speaker amplifier enable |
 | PA1, PC3, PC4, PC13, PD1, PD7, PC7, PE2–PE6 | Outputs; function not identified. PE3–PE5 are turned off in the SCT pass-through mode |
 
+**Hand microphone speaker.** The keypad hand microphone has a speaker on the mic connector's SP+ and SP- pins (pins 4 and 7 of the RJ-45;
+the owner's manual lists the pins). On the radios with WX4818N chips, two of chip 1's outputs switch it:
+
+| Output bit | Low | High |
+|---|---|---|
+| 4 | the speaker is connected | off. High at boot |
+| 7 | the second receiver's route | the main receiver's route (needs bit 4 low) |
+
+The routes follow the receivers, not the channel names: in dual watch the radio puts the selected channel on the main receiver and the
+other channel on the second one, so the main route plays the selected channel. The firmware keeps bit 7 high. **Settings > Sound > Hand mic
+speaker** ([radio-features.md](radio-features.md) 4.2a) turns the speaker on (bit 4 low) beside the radio's own, or off (bit 4 high, the
+default; `hal_radio_t.speaker_select`). The speaker is also off while transmitting, so the microphone doesn't hear it. The owner's manual lists
+similar menu entries (a speaker mode and a channel choice for the mic speaker); a choice of the other channel (bit 7 low) is not offered.
+
+Found on 2026-12-08 on a Plus by setting chip 1's outputs one at a time while a carrier quieted a receiver and listening at the
+microphone. The shift register's two free bits, the level device's channels 0 and 1, and chip 1's bits 0 and 5 alone did nothing. The
+radio's own beeps play on both speakers. The broadcast FM receiver is muted by the radio while a repeater is open, on both speakers. Not
+checked: the manual's mode that mutes the main speaker, AM with the mic speaker on Other, DMR voice, the QA4818N radios (the bits stay as
+they were there), and a plain two-wire microphone with a speaker.
+
 The two PWM outputs (PA6, PB0) are probably the LCD backlight and a tuning voltage; not checked (unverified).
 
 ### 4.4 Calibration and settings in the NAND
