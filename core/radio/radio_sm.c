@@ -5245,7 +5245,8 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 		dual_busy_set(sm, 0);
 	}
 #if CONFIG_DMR
-	bool hear_all = hear_all_on(sm);	// never in dual watch (hear_all_on)
+	// In dual watch the latch belongs to the tuned side. The selected side has its own.
+	bool hear_all = scan_carries_hear_all(sm) && hear_all_on(sm);
 #endif
 	scan_end(sc);
 	if (cancel) {
