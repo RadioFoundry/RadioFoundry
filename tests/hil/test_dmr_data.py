@@ -227,7 +227,7 @@ def test_ptt_yields_to_direct_own_color_data(radio, sdr_bench, pytestconfig):
         finally:
             job.kill()
     after = radio.view(["dmr", "dmr_stats"])
-    d = _deltas(before, after, ["call.tx_calls", "call.tx_denied"])
+    d = {k: int(after[k]) - int(before[k]) for k in ("call.tx_calls", "call.tx_denied")}
     assert d == {"call.tx_calls": 0, "call.tx_denied": 1} and after["dmr.tx_error"] == "busy", (d, after)
 
 
