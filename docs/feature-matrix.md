@@ -142,7 +142,7 @@ is `tools/bringup.py list --radio <id>`.
 | `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `net_webctl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded |
 | `net_rigctl` | not recorded | off | not recorded | not recorded | not recorded | off | pass, needs re-run | partial, needs re-run | off | off | not recorded |
-| `net_usrp` | off | not recorded | off | off | not recorded | not recorded | pass, needs re-run | off | not written | off | not written |
+| `net_usrp` | off | not recorded | off | off | not recorded | not recorded | pass, needs re-run | off | not written | off | off |
 | `net_aprsis` | not recorded | not recorded | not recorded | not recorded | off | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `mdns` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `tftp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
@@ -237,7 +237,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `NET_WEBCTL` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `NET_RIGCTL` | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ○ | ● |
 | `NET_APRSIS` | ● | ● | ● | ● | ○ | ● | ● | ● | ○ | ○ | ● |
-| `NET_USRP` | ○ | ● | ○ | ○ | ● | ● | ● | ○ | … | ○ | … |
+| `NET_USRP` | ○ | ● | ○ | ○ | ● | ● | ● | ○ | … | ○ | ○ |
 | `MDNS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `TFTP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `TFTP_IDDB` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
@@ -418,7 +418,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | HTTP status page and JSON, port 80 | `NET_HTTP` | 20,304 | 19,548 |  |
 | Web control: the front panel page, keys, status and receive audio over `/ws`; zone and channel select and step, the board GPS's fix | `NET_WEBCTL` | 14,908 | 14,732 | The page and the radio's drawing included (about 6 KB gzip compressed); 1 KB RAM ([tcp-services.md](spec/tcp-services.md) 5.1) |
 | rigctld, port 4532 | `NET_RIGCTL` | 3,856 | 3,872 |  |
-| Audio linking (USRP over UDP, port 34001) | `NET_USRP` | 3,112 | 3,660 | DM-1701: DMR and FM both ways. MD-380: DMR only (FM audio doesn't reach the processor yet). Where the host link is the programming cable at 115200 baud (about 11.5 KB/s) the voice is IMA ADPCM ([usrp-adpcm.md](spec/usrp-adpcm.md)), and the switch is off by default for RAM: on in a custom build. On the GD-88 the switch fits in RAM only with `HOTSPOT` off |
+| Audio linking (USRP over UDP, port 34001) | `NET_USRP` | 3,112 | 3,660 | DM-1701, DM-32UV, DB25-D PRO and GD-88: DMR and FM both ways. DM-1801 Pro and RT10: DMR both ways and FM receive; FM transmit needs the radio's level measured first. MD-380: DMR only (FM audio doesn't reach the processor yet). Where the host link is the programming cable at 115200 baud (about 11.5 KB/s) the voice is IMA ADPCM ([usrp-adpcm.md](spec/usrp-adpcm.md)), and the switch is off by default for RAM: on in a custom build. On the GD-88 the switch fits in RAM only with `HOTSPOT` off |
 | APRS-IS client | `NET_APRSIS` | 2,824 | 2,816 | Needs NAT on the host |
 | mDNS / DNS-SD (rfoundry-<id>.local) | `MDNS` | 6,656 | 6,728 |  |
 | TFTP codeplug read / write | `TFTP` | 8,248 | 8,208 | Without the ID database below |

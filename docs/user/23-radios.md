@@ -549,10 +549,10 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
   maker's handheld), so DMR adds 12 dB at **Mic gain** 5 and holds a loud voice back rather than letting it distort.
   **Mic gain** moves it 2 dB a step either way. Not yet checked on air.
 - Audio linking (USRP, [USB network](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) over the programming
-  cable's PPP link as ADPCM (about 7.6 KB/s of its 11.5 KB/s); plain 16-bit audio doesn't fit. The standard
-  installation leaves audio linking out to save memory. To add it, turn on **Audio linking (USRP over UDP, port
-  34001)** in a **Custom** build ([Installing](02-installing.md#install-with-the-web-installer)). Not yet checked on
-  the radio.
+  cable's PPP link as ADPCM (about 7.6 KB/s of its 11.5 KB/s); plain 16-bit audio doesn't fit. DMR and FM both work
+  in both directions, checked on the radio. The standard installation leaves audio linking out to save memory. To add
+  it, turn on **Audio linking (USRP over UDP, port 34001)** in a **Custom** build
+  ([Installing](02-installing.md#install-with-the-web-installer)).
 - No beeps while transmitting: the radio's beep path would put them on the air. A beep still playing when the
   transmission ends is heard from then on. The DMR talk permit tone is a single short beep played just before the
   radio transmits, while the screen shows ADMITTED ([DMR](09-dmr.md#the-talk-permit-tone)).
@@ -719,6 +719,10 @@ The GPS module is checked at start-up: if it answers within 5 s the radio has GP
 
 The build has the MMDVM hotspot (simplex, over the programming cable) and the IP network over PPP with its services, as the DM-32UV does, both checked on this radio. The DMR VFO works on this radio too (receive and transmit checked). APRS works on FM both ways, checked on the radio in the 70 cm band, and positions also go out over DMR. While APRS listens, FM audio on the APRS frequency plays through the same speaker path as DMR voice, so it may sound slightly different. The volume setting doesn't affect decoding. There is no single frequency repeater and no split-duplex hotspot role. There is no VOX yet: the board code that reads the microphone level isn't written. DMR voice needs the codec from a supported stock file (8 in the hardware notes). DMR
 calls play clearly from the speaker but more quietly than with the stock firmware, so turn the volume up further than on other radios. Programming over the cable has been run on one radio. Settings are kept across power off, in a part of the radio's memory that is otherwise unused.
+
+Audio linking ([USRP](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) works over the programming cable's
+PPP link as ADPCM, with DMR and FM in both directions, checked on the radio. The standard installation leaves audio
+linking out to save memory. To add it, turn on **Audio linking (USRP over UDP, port 34001)** in a **Custom** build.
 If RadioFoundry finds data there it didn't write, it leaves it alone and keeps no settings (the diagnostics page shows `nst
 foreign`). Only the PRO (two BK4819 receiver chips) is supported, not the
 earlier batches.
@@ -793,10 +797,11 @@ The radio vibrates for messages, call alerts and emergencies (**Settings > Sound
   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) are built in but not checked on
   the radio yet. Broadcast covers 65 to 108 MHz.
 - Audio linking (USRP, [USB network](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) over the programming
-  cable's PPP link as ADPCM (about 7.6 KB/s of its 11.5 KB/s); plain 16-bit audio doesn't fit. The standard
-  installation leaves audio linking out to save memory. To add it, turn on **Audio linking (USRP over UDP, port
-  34001)** in a **Custom** build ([Installing](02-installing.md#install-with-the-web-installer)). Not yet checked on
-  the radio.
+  cable's PPP link as ADPCM (about 7.6 KB/s of its 11.5 KB/s); plain 16-bit audio doesn't fit. DMR works in both
+  directions and FM receive audio reaches the PC; FM transmit from the PC needs a level measured on this radio first.
+  The standard installation leaves audio linking out to save memory. To add it, turn on **Audio linking (USRP over
+  UDP, port 34001)** in a **Custom** build ([Installing](02-installing.md#install-with-the-web-installer)). Not yet
+  checked on the radio.
 
 ## AnyTone AT-D578UV
 
@@ -1089,12 +1094,15 @@ this radio yet.
 
 GD-88 units differ in their RF chips: some have BK4819 chips, others FD6818 and WX4818N chips or an AT1141 synthesizer.
 RadioFoundry reads the chips at start-up and drives whichever the radio has. So far only a unit with a BK4819 and an
-AT1141 has been tested; APRS transmit on units with an FD6818 receiver chip is written but untested. **Settings >
-About** lists the RF chips of the main receiver (RF chip lines); the second receiver's chips are not shown.
+AT1141 has been tested. **Settings > About** lists the RF chips of the main receiver (RF chip lines); the second
+receiver's chips are not shown.
+
+APRS works on FM in both directions, checked on the radio in the 70 cm band.
 
 Audio linking ([USRP](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) works over the programming cable's
-PPP link as ADPCM, as on the other radios without USB. The standard installation leaves audio linking out, and a
-**Custom** build with audio linking fits in memory only with the hotspot turned off. Not yet checked on the radio.
+PPP link as ADPCM, as on the other radios without USB, with FM in both directions, checked on the radio. The
+standard installation leaves audio linking out, and a **Custom** build with audio linking fits in memory only with
+the hotspot turned off.
 
 Once there is a release, the web installer builds the firmware for both chips and installs it in one step over the
 programming cable, first chip then second. The first time, the second chip still runs its original firmware, so the
