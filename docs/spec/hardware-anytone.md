@@ -41,7 +41,7 @@ A value marked `(datasheet)` is from the Sicomm CT3258 / SCT3258 datasheet and "
 | PA | 2× NXP AFT05MS006 | same | 2× AFT05MP075N |
 | Audio amp | HM8872 | HM8872 | 2× YD1517P, push-pull |
 | GPS | Fitted on some units (community pages say some have none). USART1, 9600 baud, NMEA | ATGM336H or T3RV1 (GPS + BDS) | ATGM336H |
-| Bluetooth | none | PLUS: Beken BK3260 module. 878UVII: a daughter board with Bluetooth and an FSK receiver for APRS, with its own firmware ("BHT_BOARD") | PLUS: the same daughter board; "BT01" module |
+| Bluetooth | none | PLUS: Beken BK3260 module. 878UVII: a daughter board with Bluetooth and an FSK receiver for APRS, with its own firmware ("BHT_BOARD") | PLUS: a Bluetooth + APRS daughter board ("APRS+BT V2.0"). Its Bluetooth module has a Cypress CYW20707 and a Nuvoton NAU88C22 audio codec, so the module sends and takes analog audio. Also a CMX865 modem for APRS and a small MCU. One 10-pin board-to-board connector to the main board (FCC ID T4K-D578UV2 internal photos). Pairs with the BT01 wireless hand mic ([bt01-mic.md](bt01-mic.md)) |
 | Display | ST7735S-compatible, 128×160, RGB565, 8-bit 8080 parallel bus (section 4.2) | 1.77" color TFT, 160×128 (unverified, from the size); controller not found | not found |
 | Accelerometer | NXP MMA8653FC (I2C 0x1D, WHO_AM_I 0x5A). The firmware probes for it, so it may not be fitted | not checked | not checked |
 | Other MCUs | none known | the BT/APRS daughter board | the BT/APRS board and a small MCU in the handheld microphone |

@@ -83,11 +83,31 @@ static int8_t mic_key_bit(uint8_t code)
 	}
 }
 
+#if CONFIG_BT_PTT
+// Bytes out on the cable microphone's line (a BT01 on the cable, bt_d578uv.c), from the key scan. PA9 becomes the
+// USART's TX for them; with no serial microphone present the next scan makes it an input again
+void d578uv_mic_send(const char *s, uint16_t n)
+{
+	if (!mic_tx) {
+		mcu_pin_af(PIN_MIC_LINE9, MIC_TX_AF, false);
+		mic_tx = true;
+	}
+	for (uint16_t i = 0; i < n; i++) {
+		mcu_uart_put(MIC_USART, (uint8_t)s[i]);
+	}
+}
+#endif
+
 // The bytes the DMA has written since the last time, into the parser, at now. From the DMA's interrupt, or with it off.
 // The error interrupt preempts this at once, so by the time a byte is in the ring index read here, its mark is set
 static void mic_drain(uint32_t now)
 {
 	uint16_t wr = mcu_uart_dma_pos(MIC_RING_LEN);
+#if CONFIG_BT_PTT
+	for (uint16_t i = mic_rd; i != wr && i < MIC_RING_LEN; i = (uint16_t)(i + 1u == MIC_RING_LEN ? 0u : i + 1u)) {
+		d578uv_bt_tap(mic_ring[i]);
+	}
+#endif
 	if (anytone_mic_ring(&mic, mic_ring, mic_err, MIC_RING_LEN, &mic_rd, wr, now) > 0) {
 		mic_byte_ms = now;
 		mic_byte_seen = true;
@@ -286,5 +306,12 @@ const hal_input_t d578uv_input = {
 #if CONFIG_BT_PTT
 	.bt_stats = d578uv_bt_stats,
 	.bt_enable = d578uv_bt_enable,
+	.bt_raw_send = d578uv_bt_raw_send,
+	.bt_link = d578uv_bt_link,
+#if D578UV_BT01
+	.bt_channel = d578uv_bt_channel,
+#endif
+	.bt_raw_read = d578uv_bt_raw_read,
+	.bt_bench = d578uv_bt_bench,
 #endif
 };

@@ -303,6 +303,37 @@ bool input_bt_stats(hal_bt_stats_t *st)
 	return true;
 }
 
+uint8_t input_bt_raw_send(const char *line, uint16_t n, bool *have)
+{
+	*have = CONFIG_BT_PTT && board.input != NULL && board.input->bt_raw_send != NULL;
+	return *have ? board.input->bt_raw_send(line, n) : HAL_BT_RAW_BAD;
+}
+
+void input_bt_channel(const hal_bt_channel_t *ch)
+{
+	if (CONFIG_BT_PTT && board.input != NULL && board.input->bt_channel != NULL)
+		board.input->bt_channel(ch);
+}
+
+uint8_t input_bt_link(uint8_t op)
+{
+	if (!CONFIG_BT_PTT || board.input == NULL || board.input->bt_link == NULL)
+		return HAL_BT_RAW_BAD;
+	return board.input->bt_link(op);
+}
+
+size_t input_bt_bench(uint8_t sub, uint8_t arg, char *out, size_t cap, bool *have)
+{
+	*have = CONFIG_BT_PTT && board.input != NULL && board.input->bt_bench != NULL;
+	return *have ? board.input->bt_bench(sub, arg, out, cap) : 0u;
+}
+
+uint16_t input_bt_raw_read(uint8_t *out, uint16_t cap, hal_bt_raw_t *st, bool *have)
+{
+	*have = CONFIG_BT_PTT && board.input != NULL && board.input->bt_raw_read != NULL;
+	return *have ? board.input->bt_raw_read(out, cap, st) : 0u;
+}
+
 // --- Injection ---
 
 static const keymap_entry_t *key_for(uint8_t action, bool long_action)
