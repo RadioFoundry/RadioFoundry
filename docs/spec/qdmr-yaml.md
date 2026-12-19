@@ -232,7 +232,7 @@ new system, entry or channel of that kind, so a hand-written file names only wha
 | Key | Holds |
 |---|---|
 | `systems` | The systems, in table order, each a map (below) |
-| `modeSettings` | The kinds' radio-wide records ([channel-modes.md](channel-modes.md) 5.5) by the kind's short name: `P25: {unitId: 9990123}`, `NXDN: {unitId: 1234}`. The export writes a record only when it differs from its defaults |
+| `modeSettings` | The kinds' radio-wide records ([channel-modes.md](channel-modes.md) 5.5) by the kind's short name: `P25: {unitId: 9990123}`, `NXDN: {unitId: 1234}`, `YSF: {callsign: N0CALL}`. The export writes a record only when it differs from its defaults |
 
 **A system.**
 
