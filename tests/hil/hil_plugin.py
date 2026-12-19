@@ -60,6 +60,9 @@ def pytest_runtest_makereport(item, call):
     return report
 
 
+_session_radio = None    # the radio fixture's link while it is open, for keep_radio_held
+
+
 @pytest.fixture(scope="session")
 def radio(pytestconfig):
     port = pytestconfig.getoption("--radio-port")
@@ -87,12 +90,33 @@ def radio(pytestconfig):
     if lang:
         print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
     r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
+    global _session_radio
+    _session_radio = r
     yield r
+    _session_radio = None
     try:
         r.tx_gate_end()
     except (DebugLinkError, OSError) as e:     # serial errors are OSErrors: the port may be gone
         print(f"rfoundry-hil: couldn't clear the test TX limit ({e}); a restart clears it")
     r.close()
+
+
+@pytest.fixture(autouse=True)
+def keep_radio_held(request):
+    """The open radio link holds the port only for tests that use the radio. A test that doesn't (some run make on
+    every board for minutes) would otherwise outlast the hold's link watch: the radio would restart and the next
+    test would find the port gone. Not over the air (each frame is a burst on the channel, and the radio never holds
+    for it) nor while a SERIAL_OFF fixture has the port: a debug link frame would end test_ppp_link's PPP."""
+    link = _session_radio.link if _session_radio is not None else None
+    if link is not None and link.hold_session and not getattr(link, "air", False) and \
+            not str(link.port).startswith("udp:") and not any(f in request.fixturenames for f in SERIAL_OFF):
+        uses = "radio" in request.fixturenames
+        try:
+            if uses != link._held:
+                link.hold(uses)
+        except (DebugLinkError, OSError):
+            pass                # the next test that uses the radio reports it
+    yield
 
 
 @pytest.fixture(autouse=True)
