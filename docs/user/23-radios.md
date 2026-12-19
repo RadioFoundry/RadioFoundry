@@ -1124,6 +1124,10 @@ The channel knob steps through channels. The separate volume/power knob controls
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 
+If FM transmission stops early with the programming cable connected, compare the `ptt` line in the debug link's
+`diag` output before and after a press. Leave the serial port idle during the press. A rise in `nr` means the
+radio saw a serial error. A rise in `dr` means it received a valid byte during transmission.
+
 ## Planned radios
 
 These radios aren't built in a release yet. An in-progress port is on its own branch. [The radio survey](../spec/radios.md) lists what is known about each and the rebadged
