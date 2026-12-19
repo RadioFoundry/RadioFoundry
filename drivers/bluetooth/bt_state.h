@@ -331,7 +331,8 @@ static inline void bt_data_byte(bt_t *b, uint8_t c)
 }
 
 // A speaker mic's data link names no address: its tunnel rides the mic's own hands-free link. The one linked device
-// of no known kind (never found by a search) is the mic, so it gets a mic's choices; with two, no guess
+// of no known kind (linked without a search) or found as a headset (a speaker mic's class) is the mic, so it gets a
+// mic's choices; with two, no guess
 static inline void bt_mic_is(bt_t *b)
 {
 	int at = -1;
@@ -339,7 +340,7 @@ static inline void bt_mic_is(bt_t *b)
 		if (b->linked[i].kind == HAL_BT_KIND_MIC) {
 			return;
 		}
-		if (b->linked[i].kind == HAL_BT_KIND_OTHER) {
+		if (b->linked[i].kind == HAL_BT_KIND_OTHER || b->linked[i].kind == HAL_BT_KIND_HEADSET) {
 			if (at >= 0) {
 				return;
 			}

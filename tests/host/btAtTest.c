@@ -1163,6 +1163,17 @@ static void test_mic_is(void)
 	feed(&b, "+CONN:112233445566,AG\r\n");
 	feed_n(&b, f, sizeof(f) - 1u);
 	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER && b.linked[1].kind == HAL_BT_KIND_OTHER);
+	// Found by a search, a mic has a headset's class: still the mic, and its choices allow its PTT
+	test_init(&b);
+	b.linked[0].kind = HAL_BT_KIND_HEADSET;
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	b.linked[0].kind = HAL_BT_KIND_HEADSET;
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_MIC);
+	static const uint8_t m[6] = { 0x3C, 0x8D, 0xB2, 0x10, 0x1B, 0x00 };
+	CHECK(bt_allow(&b, m, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(bt_ptt(&b));
 }
 
 // A paired device the module linked again by itself names only a profile, so its kind is unknown: as the one classic
