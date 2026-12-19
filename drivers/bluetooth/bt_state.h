@@ -50,9 +50,9 @@ typedef struct {
 	bool data_link : 1;		// a payload came in since the last restart, and no send was refused
 	bool send_wait : 1;		// a data send waits for the module's OK or ERR
 	bool mic_hello : 1;		// a speaker mic or an app asked whether a radio is there (+BT MIC): answered
-	bool unlisted : 1;		// a classic link came with the list full: until the classic links end, nothing says
-					// whose the hands-free button is
 	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_detents)
+	uint8_t unlisted;		// classic links that came with the list full: while any is up, nothing says whose the
+					// hands-free button is
 	uint8_t key;			// the last +KEY code, 0 for none yet
 	uint8_t reply;			// BT_R_* of the last answer
 	uint8_t replies;		// answers taken (wraps): a new one since a send

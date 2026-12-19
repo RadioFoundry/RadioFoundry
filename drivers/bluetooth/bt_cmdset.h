@@ -15,6 +15,7 @@
 #include "bt_state.h"
 
 #define BT_REPLY_MS		250u	// a command's answer, else the next goes (a session step: again)
+#define BT_SEND_WAIT_MS		300u	// a data send's OK or ERR within this, else the next goes anyway
 #define BT_HOLDOFF_MS		3000u	// quiet this long before the session acts (a reply keyed right after an over)
 
 // The module's life (bt_session_t.state); a command set uses the states it needs

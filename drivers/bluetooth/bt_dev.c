@@ -25,6 +25,8 @@ static bt_session_t ses;
 static uint32_t ctl_ms;			// the last request line sent
 static uint8_t ctl_mark;		// the parser's reply count then
 static bool ctl_sent;			// a request line went out (ctl_ms, ctl_mark)
+static bool wait_seen;			// send_wait was set at the last request pass, since wait_ms
+static uint32_t wait_ms;
 static uint8_t was_state = 0xFFu;	// the session's state at the last poll
 static int8_t supply = 1;		// what port->supply last set (the command set's init says: -1 unknown)
 static int8_t supply_want = -1;		// a supply change the session asked for, not applied yet (-1: none)
@@ -308,7 +310,17 @@ static void request(uint32_t now)
 		return;
 	}
 	lock();
-	uint8_t n = bt.send_wait ? 0u : CS->request(&bt, line);	// a data send waits for its answer (ctl_waiting)
+	// A data send waits for its answer (ctl_waiting), BT_SEND_WAIT_MS at most: a lost one holds no request back
+	if (!bt.send_wait) {
+		wait_seen = false;
+	} else if (!wait_seen) {
+		wait_seen = true;
+		wait_ms = now;
+	} else if (now - wait_ms >= BT_SEND_WAIT_MS) {
+		bt.send_wait = false;
+		wait_seen = false;
+	}
+	uint8_t n = bt.send_wait ? 0u : CS->request(&bt, line);
 	unlock();
 	if (n == 0u) {
 		return;
@@ -387,8 +399,9 @@ uint8_t bt_dev_poll(uint32_t now)
 		// Off: nothing held over. Not in its set-up, where a module may already relink a stored device by itself
 		bt_release(&bt);
 		bt.links = 0;
-		bt.unlisted = false;
+		bt.unlisted = 0;
 		bt.data_link = false;
+		bt.send_wait = false;
 		bt.detents = 0;
 	}
 	if (on && was_state != BT_S_ON) {
@@ -663,9 +676,10 @@ static bool st_start(void)
 	return true;
 }
 
+// A link to the host: its SPP link stays up through a refused send (data_link), which only drops the chunk
 static bool st_connected(void)
 {
-	return host_ok() && bt_dev_linked();
+	return host_ok() && bt_session_on(&ses) && (bt_linked(&bt) || !bt_addr_zero(bt.data_addr));
 }
 
 static size_t st_read(uint8_t *buf, size_t max)

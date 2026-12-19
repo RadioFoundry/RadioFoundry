@@ -183,7 +183,7 @@ static void test_at_stream(void)
 	feed("+ADATA:00,2\r\nhi");
 	uint8_t got[4];
 	CHECK(bt_dev_hal.stream->read(got, sizeof(got)) == 2u && memcmp(got, "hi", 2) == 0);
-	run(1000);
+	settle();
 	clear();
 	CHECK(bt_dev_hal.stream->write((const uint8_t *)"abc", 3) == 3u);
 	run(20);
@@ -233,12 +233,30 @@ static void test_at_request_then_data(void)
 	CHECK(d.refused == 0u);
 }
 
+// A data send whose answer is lost holds the request lines back BT_SEND_WAIT_MS at most
+static void test_at_lost_answer(void)
+{
+	at_on();
+	feed("+CONN=0123456789AB,SPP\r\n");
+	CHECK(bt_dev_hal.allow((const uint8_t *)"\x01\x23\x45\x67\x89\xAB", HAL_BT_USE_ALL));
+	feed("+ADATA:00,2\r\nhi");
+	settle();
+	clear();
+	CHECK(bt_dev_hal.stream->write((const uint8_t *)"x", 1) == 1u);
+	run(20);
+	CHECK(sent_text("AT+ADATA=00,001\r\nx\r\n") == 0);
+	CHECK(bt_dev_hal.set_name("Radio"));
+	run(500);
+	CHECK(sent_text("AT+LENAME=") > 0);
+}
+
 int main(void)
 {
 	test_at_hello();
 	test_at_mic_answer();
 	test_at_stream();
 	test_at_request_then_data();
+	test_at_lost_answer();
 	CHECK(task_depth == 0);
 	if (failures != 0) {
 		printf("# " NAME " FAILED: %d\n", failures);

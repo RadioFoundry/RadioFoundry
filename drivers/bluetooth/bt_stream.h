@@ -18,11 +18,11 @@
 #ifndef BT_STREAM_H
 #define BT_STREAM_H
 
-#include "bt_state.h"
+#include "bt_cmdset.h"	// bt_t, BT_SEND_WAIT_MS
 
 #define BT_STREAM_IN		256u	// payload bytes waiting for the reader: a debug link request (75 bytes framed) three times
 #define BT_STREAM_CHUNK		224u	// payload bytes a send: a header, these and CR LF fit one 255-byte transport frame
-#define BT_STREAM_WAIT_MS	300u	// a send's OK or ERR within this, else the next goes anyway
+#define BT_STREAM_WAIT_MS	BT_SEND_WAIT_MS
 
 typedef struct {
 	uint8_t in[BT_STREAM_IN];

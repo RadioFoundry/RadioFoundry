@@ -151,7 +151,7 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 	}
 	if (want == 0xFFu || want == HAL_BT_KIND_OTHER) {
 		b->hf_ptt = false;
-		b->unlisted = false;	// the module ends every classic link at once
+		b->unlisted = 0;	// the module ends every classic link at once
 	}
 	if (want == 0xFFu || want == HAL_BT_KIND_PHONE) {
 		b->mic_ptt = false;
@@ -183,8 +183,14 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	if (bt_peer_find(b->linked, b->links, a) >= 0) {
 		return;
 	}
+	bool classic = !bt_kinds[bt_kind_of_link(name)].le;
+	if (classic) {
+		b->hf_ptt = false;	// a press before counts for nobody now: the button's owner may have changed
+	}
 	if (b->links >= BT_LINKED_MAX) {
-		b->unlisted = b->unlisted || !bt_kinds[bt_kind_of_link(name)].le;	// no entry: nothing allowed it
+		if (classic && b->unlisted < 0xFFu) {
+			b->unlisted++;	// no entry: nothing allowed it
+		}
 		return;
 	}
 	bt_peer_t *p = &b->linked[b->links++];
@@ -223,14 +229,14 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	bt_release(b);
 	if (!addr || bt_addr_zero(a)) {
 		b->links = 0;
-		b->unlisted = false;
+		b->unlisted = 0;
 	} else {
 		int i = bt_peer_find(b->linked, b->links, a);
 		if (i >= 0) {
 			b->links--;
 			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
-		} else {
-			b->unlisted = false;	// the link with no entry ended
+		} else if (b->unlisted != 0u && !bt_kinds[bt_kind_of_link(s[12] == ',' ? s + 13 : "")].le) {
+			b->unlisted--;	// a classic link with no entry ended
 		}
 	}
 	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
@@ -288,7 +294,7 @@ static inline void bt_at_line(bt_at_t *a, bt_t *b, const char *s)
 	} else if (bt_named(s, "+PTTBATT")) {
 		bt_field(b->ptt_batt, sizeof(b->ptt_batt), s + 9);
 	} else if (strcmp(s, "+HFREQ:1") == 0) {
-		b->hf_ptt = !b->hf_ptt;
+		b->hf_ptt = !b->hf_ptt && (bt_hf_uses(b) & HAL_BT_USE_PTT) != 0u;	// a press nobody may make clears it
 	} else if (strcmp(s, "+HFREQ:0") == 0) {
 		b->hf_ptt = false;
 	} else if (bt_starts(s, "+ADATA:")) {
@@ -298,7 +304,7 @@ static inline void bt_at_line(bt_at_t *a, bt_t *b, const char *s)
 	} else if (strcmp(s, "+READY") == 0) {
 		bt_release(b);
 		b->links = 0;
-		b->unlisted = false;
+		b->unlisted = 0;
 		b->data_link = false;
 		b->data_kind = HAL_BT_KIND_OTHER;
 		memset(b->data_addr, 0, 6);

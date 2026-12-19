@@ -25,7 +25,7 @@ static bool was_on;		// the module was on at the last tick
 static volatile uint32_t user_ms;	// the user's last search or connect: a link soon after is the user's (BT_USER_MS)
 static volatile bool user_recent;
 static uint8_t user_addr[6];		// the device the user connected to; all zero: a search
-static volatile bool user_ptt;		// the search or connect was for a PTT button (the module links the one it finds)
+static volatile bool user_ptt;		// the search was for a PTT button (the module links the one it finds)
 static volatile bool forgive;		// the user searched or connected: the refused devices may be asked about again
 static hal_bt_peer_t asking;	// a device that linked unasked, waiting for the user's answer (ask)
 static bool ask;
@@ -244,7 +244,7 @@ bool bt_scan(bool ptt_button)
 
 bool bt_connect(const hal_bt_peer_t *p)
 {
-	user_asked(p, p->kind == HAL_BT_KIND_PTT);
+	user_asked(p, false);
 	return board.bt != NULL && board.bt->connect(p);
 }
 
@@ -477,8 +477,8 @@ static bool is_refused(const uint8_t addr[6])
 	return false;
 }
 
-// A linked device is the one the user just asked for: the device connected to, a PTT button after a button search or
-// connect, else one of the search's results. Anyone else nearby who links meanwhile is asked about
+// A linked device is the one the user just asked for: the device connected to, a PTT button after a button search,
+// else one of the search's results. Anyone else nearby who links meanwhile is asked about
 static bool user_pick(const hal_bt_peer_t *p)
 {
 	static const uint8_t zero[6];

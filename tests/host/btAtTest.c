@@ -104,7 +104,10 @@ static void test_ptt_sources(void)
 	CHECK(b.fob_ptt);
 	feed(&b, "+PTTKEY:0\r\n");
 	CHECK(!b.fob_ptt);
-	// the hands-free button toggles; 0 clears
+	// the hands-free button toggles for the one classic device allowed PTT; 0 clears
+	static const uint8_t hs[6] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x77 };
+	feed(&b, "+CONN=112233445577,AG\r\n");
+	CHECK(bt_allow(&b, hs, HAL_BT_USE_PTT));
 	feed(&b, "+HFREQ:1\r\n");
 	CHECK(b.hf_ptt);
 	feed(&b, "+HFREQ:1\r\n");
@@ -357,8 +360,17 @@ static void test_hf_owner(void)
 	allow_all(&b);
 	feed(&b, "+CONN=0011223344A3,AG\r\n+HFREQ:1\r\n");
 	CHECK(b.links == 2 && b.unlisted && !bt_ptt(&b));
+	// A second button off the list leaving says nothing about the classic device still off it
+	feed(&b, "+CONN=0011223344B1,PTT-2\r\n+DISC=0011223344B1,PTT-2\r\n+HFREQ:1\r\n");
+	CHECK(b.unlisted == 1u && !bt_ptt(&b));
 	feed(&b, "+DISC=0011223344A3,AG\r\n+HFREQ:1\r\n");
 	CHECK(!b.unlisted && bt_ptt(&b));
+	// A press while the button's owner is unclear doesn't latch: the other device leaving keys nothing
+	test_init(&b);
+	feed(&b, "+CONN=0011223344A1,AG\r\n+CONN=0011223344A2,AG\r\n");
+	allow_all(&b);
+	feed(&b, "+HFREQ:1\r\n");
+	CHECK(!b.hf_ptt && !bt_ptt(&b));
 }
 
 // Links: counted up by +CONN with an address, down by +DISC or the all-zero address, cleared by +READY; never below 0
