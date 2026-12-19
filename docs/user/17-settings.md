@@ -98,7 +98,7 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
 | GPS | On, Off | On | The GPS receiver, on radios that have one ([Radio reference](23-radios.md)). Off powers the module down and the radio has no fix (APRS and DMR use the computer's or the fixed position); the change takes effect at once. Without GPS the row is dimmed and says "No GPS on this radio" | Dimmed without GPS |
-| Position format | Degrees, Deg min sec, Grid | Degrees | How positions are shown | Dimmed without GPS |
+| Position format | Degrees, Deg min, Deg min sec, Grid | Degrees | How **Tools > Position** shows your position. Degrees: 33.041200 S. Deg min: 33 02.4720'S. Deg min sec: 33 02'28.3"S. Grid shows degrees there, as the locator has its own page | Dimmed without GPS |
 | Send position | Off, 1 min, 5 min, 15 min | Off | Send your position at this interval | Dimmed without GPS |
 | Answer GPS requests | On, Off | On | Answer LRRP location requests (Find also finds it as "position"). With no position the answer is "no fix" | Works |
 | Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR and YSF calls, location requests and APRS. See Position below | Works |

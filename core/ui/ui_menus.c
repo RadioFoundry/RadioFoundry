@@ -4826,9 +4826,11 @@ static const char *info_body(void)
 			sb_u32(&b, p.sats, 1);
 			sb_str(&b, TR(POS_UNIT_SATELLITES, " satellites"));
 			sb_chr(&b, '\n');
-			sb_coord(&b, p.lat_e7, 'N', 'S');
+			int32_t fmt = ui_svc_setting_get(UI_SET_POS_FORMAT);	// Settings > Location > Position format
+			uint8_t f8 = fmt >= 0 && fmt < POS_FMT_COUNT ? (uint8_t)fmt : POS_FMT_DEGREES;
+			sb_position(&b, p.lat_e7, 'N', 'S', f8);
 			sb_chr(&b, ' ');
-			sb_coord(&b, p.lon_e7, 'E', 'W');
+			sb_position(&b, p.lon_e7, 'E', 'W', f8);
 			if (p.alt_ok) {
 				sb_chr(&b, '\n');
 				sb_str(&b, TR(POS_BODY_ALTITUDE, "Altitude "));
@@ -6843,9 +6845,11 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
 static const int16_t v_lock[] = { 0, 30, 60, 300 };
 static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
 	TRN(VALUE_5_MIN, "5 min") };
-static const int16_t v_posfmt[] = { 0, 1, 2 };
+// POS_FMT_* (fmt.h): degrees and minutes came last, listed beside the other coordinates
+static const int16_t v_posfmt[] = { POS_FMT_DEGREES, POS_FMT_DDM, POS_FMT_DMS, POS_FMT_GRID };
 static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
-	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid") };
+	TRN(SET_VALUE_POSFMT_DEG_MIN, "Deg min"), TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"),
+	TRN(WORD_GRID, "Grid") };
 static const int16_t v_possend[] = { 0, 60, 300, 900 };
 #if CONFIG_POSITION
 // position_pref_t: where our position comes from. A computer's NMEA only where something takes it in
