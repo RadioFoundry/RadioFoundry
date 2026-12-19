@@ -175,6 +175,10 @@ A port whose chip the board keeps in another mode between DMR uses (FM audio thr
 session, and again after a chip boot; a refused `enter` fails that start with nothing sent. It calls `leave` once
 none of them is left. Both run with the engine's lock held.
 
+A chip that drops a GPS Info LC given mid-call, and with it the over's terminator and the next overs' headers, is
+built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem then sets `hal_dmr_modem_t.tx_no_gps_lc`, and the core
+leaves the position out of our overs. Receiving a caller's GPS Info is unchanged.
+
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
 sets `rx_ready`, the value that says ready (1, or 2 with the phase reversed), and `rx_settle_ms`, its receiver's

@@ -1706,7 +1706,7 @@ static void tx_start_voice(uint32_t now)
 	s.tx_gps_at = 0xFF;
 #if CONFIG_DMR_GPS
 	// Not on an encrypted over: the embedded LC is sent in the clear, and the position would be too
-	if (s.tx_gps_set && !crypt) {
+	if (s.tx_gps_set && !crypt && !s.modem->tx_no_gps_lc) {
 		dmr_gps_encode(&s.tx_gps, s.tx_ta[s.tx_ta_n]);
 		s.tx_gps_at = s.tx_ta_n++;
 	}
