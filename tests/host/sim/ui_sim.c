@@ -3711,6 +3711,11 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(100);
 		return true;
 	}
+	if (strcmp(t, "dlsfr") == 0 && arg != NULL) {	// the debug link sets the VFO's SFR byte A (vfo_sfr_byte)
+		ui_svc_vfo_sfr((uint8_t)strtoul(arg, NULL, 0));
+		advance(100);
+		return true;
+	}
 	if (strcmp(t, "chhz") == 0) {		// stored channel n is an FM channel on hz
 		unsigned n = 0, hz = 0;
 		channel_t c;
