@@ -98,7 +98,7 @@ say so. Set it to **Off** to ignore what others send.
 
 <img src="../ux/screens/160x120i5/zone_offer.png" width="200" alt="Zone Share Received: Import, Preview, Reject">
 
-1. A banner says "Zone from ...". It stays until you press **#** to open it or **Back** to hide it. The offer also waits under **Tools > Zones/Chs Received** for 10 minutes. The screen is titled **Zone Share Received**, or **Channel Share Received** for one channel.
+1. A banner says "Zone from ...". It stays until you press **#** to open it or **Back** to hide it. The offer also waits under **Tools > Zones/Chs Received** for 10 minutes: press **#** in Tools to open it, or **0** in a build without Spectrum. The screen is titled **Zone Share Received**, or **Channel Share Received** for one channel.
 2. The offer shows the zone's name, its channels, the sender and how many channels are outside your radio's bands.
 3. Pick **Preview** to see the channels, **Import** to add them, or **Reject**.
 
@@ -507,7 +507,7 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID and RX DG-ID,
 
 On a YSF channel, the radio talks to the room node it hears (a repeater or a gateway linked to a room
 network): it asks the node where it is, connects it to a room, disconnects it, and lists the rooms. Open it from
-**Tools > Rooms** (key **0** in Tools), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
+**Tools > Rooms** (the row above Spectrum analyzer, the last one, in Tools; it has no digit key, as **0** opens the spectrum analyzer), with **#** on Home or quick settings tile **3** on a YSF channel, or from a key set to **Rooms**
 (Settings > Keys).
 
 | Row | What it does |

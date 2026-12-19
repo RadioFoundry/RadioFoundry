@@ -246,8 +246,7 @@ make BOARD=dm1701 CONFIG_LANG_ZH=y CONFIG_LANG_DEFAULT_ZH=y CONFIG_SATELLITE_TLE
 ```
 
 The CI build (`board.toml [ci] extra`) builds the same image. A Chinese line is 16 pixels high, so while the radio is
-in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English and Spanish keep the tighter
-layout.
+in Chinese the screen shows 5 list rows instead of 7 and Home has no zone line; English keeps the tighter layout.
 
 ### DM-1701 SNMP, split duplex and rig control
 
