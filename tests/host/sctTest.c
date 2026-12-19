@@ -1024,6 +1024,94 @@ static void test_dmr_rx_outbound(void)
 	CHECK(ev_bursts[2].lc_valid && ev_bursts[2].lc[7] == 0x60);
 }
 
+// LCs among the bursts the stack got from event from on
+static int lcs_since(int from)
+{
+	int n = 0;
+
+	for (int i = from; i < nev; i++)
+		n += ev_bursts[i].kind == DMR_BURST_VOICE && ev_bursts[i].lc_valid;
+	return n;
+}
+
+// A slot or channel change mid-call: the stack ends its call and tells the modem (rx_call_ended). The chip reports a
+// call's LC once and nothing of a slot it no longer receives, so the call played ends and the receiver starts over: the
+// chip reports a call still on the air again with its LC (a late entry), and nothing of one that ended meanwhile. A
+// receiver restart (a new frequency) ends the calls played too
+static void test_dmr_rx_call_ended(void)
+{
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t lc[16] = { SCT_F_DMR_SLOT_FOUND, 0xC4, 0x43, SCT_PROP_VOICE | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			   0x52, 0x5C };
+
+	static const uint8_t started[] = { SCT_F_DMR_CALL_SLOT, SCT_ACK_OK };	// the start answered
+
+	start();
+	chip_packet(started, sizeof(started), SCT_TYPE_DMR, 10);
+	m->configure(&rmo);
+	chip_packet(lc, 14, 0x30, 100);
+	CHECK(lcs_since(0) == 1);
+	for (uint32_t t = 160; t < 460; t += 60)
+		sct_dmr_poll(t);
+	CHECK(lcs_since(1) == 0 && nev == 6);	// B..F: no LC of their own
+
+	CHECK(m->rx_call_ended != NULL);
+	int before = nsent;
+	if (m->rx_call_ended != NULL)
+		m->rx_call_ended();
+	const uint8_t *d = sent_field(before, SCT_F_WORK_MODE, NULL);
+	CHECK(nsent > before && d != NULL && d[0] == 1);	// receive again
+	int n = nev;
+	sct_dmr_poll(460);
+	sct_dmr_poll(520);
+	CHECK(nev == n);	// no burst of the ended call
+
+	// Still on the air: the chip reports its LC again
+	chip_packet(lc, 14, 0x30, 560);
+	CHECK(nev == n + 1 && lcs_since(n) == 1);
+	CHECK(ev_bursts[n].ts == 2 && ev_bursts[n].lc[5] == 0x09 && ev_bursts[n].lc[8] == 0x5C);
+	sct_dmr_poll(620);
+	CHECK(nev == n + 2 && lcs_since(n + 1) == 0);
+
+	// A receiver restart alone (the slot verify of a key-up) keeps the call played
+	m->rx_restart();
+	n = nev;
+	sct_dmr_poll(680);
+	CHECK(nev == n + 1);
+
+	// Ended again: no burst after it
+	if (m->rx_call_ended == NULL) {
+		m->stop();
+		return;
+	}
+	m->rx_call_ended();
+	n = nev;
+	sct_dmr_poll(740);
+	sct_dmr_poll(800);
+	CHECK(nev == n);
+
+	// Cut by the chip just before the stack ends its call (the chip answered the new slot lock first): the receiver
+	// still restarts
+	chip_packet(lc, 14, 0x30, 900);
+	CHECK(nev == n + 1);
+	static const uint8_t lost[] = { SCT_F_NEW_EVENT, SCT_EV_SYNC_LOST };
+	chip_packet(lost, sizeof(lost), 0x30, 950);
+	n = nev;
+	sct_dmr_poll(1000);
+	CHECK(nev == n);
+	before = nsent;
+	m->rx_call_ended();
+	d = sent_field(before, SCT_F_WORK_MODE, NULL);
+	CHECK(nsent > before && d != NULL && d[0] == 1);
+
+	// With nothing played or cut lately, an end changes nothing: the verified slot stays
+	sct_dmr_poll(2100);
+	before = nsent;
+	m->rx_call_ended();
+	CHECK(nsent == before);
+	m->stop();
+}
+
 // A direct mode sender framed with BS sync (a simplex hotspot): one burst every other slot, no CACH, so the chip's
 // DMR_SLOT_FOUND TC and each frame's PROP bit 7 are junk and never verify. On a simplex channel every burst goes up
 // with ts 0, the call's own LC under another junk slot neither starts a second call nor restarts the count, and the
@@ -1093,6 +1181,21 @@ static void test_dmr_rx_bs_direct(void)
 	chip_packet(tc1, 2, SCT_TYPE_READ, 6000);
 	chip_packet(csbk, 13, 0x30, 6010);
 	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_CSBK && ev_bursts[0].ts == 2 && ev_bursts[0].sync == DMR_SYNC_BS);
+
+	// Locked on a channel that keeps sending (a Tier III control channel), the chip reports no more DMR_SLOT_FOUND:
+	// each frame is its slot's tick, and a second report of the same slot gives none
+	keep_ticks = true;
+	nev = 0;
+	int ticks = 0;
+	for (uint32_t k = 0; k < 10; k++) {
+		chip_packet(csbk, 13, 0x30, 6100 + k * SCT_DMR_SLOT_MS);
+	}
+	chip_packet(csbk, 13, 0x30, 6100 + 9 * SCT_DMR_SLOT_MS + 10);
+	for (int i = 0; i < nev; i++) {
+		ticks += evs[i].kind == DMR_EV_SLOT_TICK && evs[i].ts == 2;
+	}
+	keep_ticks = false;
+	CHECK(ticks == 10);
 	m->stop();
 }
 
@@ -1175,6 +1278,19 @@ static void test_dmr_rx_slot_count(void)
 
 	chip_packet(hdr, 12, 0x30, t0 + 2930u);
 	CHECK(nev == n0 + 1 && evs[n0].arg - evs[n0 - 1].arg >= 30u && evs[n0].arg - evs[n0 - 1].arg <= 36u);
+}
+
+// An MBC continuation comes as 12 octets with the CRC zeroed (its CRC has no mask): rebuilt as a CSBK's. Without it
+// every MBC (Chan_Freq among them) failed the stack's CRC check
+static void test_dmr_rx_mbc_cont(void)
+{
+	start();
+	uint8_t r[32] = { SCT_F_DMR_SLOT_FOUND, 0x02, SCT_F_DMR_CC, 0x02, SCT_F_NEW_EVENT, SCT_EV_DATA_SYNC,
+			  0x43, DMR_BURST_MBC_CONT, 12, 0xA8, 0x00, 0x00, 0x00, 0x5B, 0x71, 0x5E, 0x36, 0xEE, 0x74, 0, 0 };
+	chip_packet(r, 21, 0x30, 100);
+	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_MBC_CONT && ev_bursts[0].len == 12 && ev_bursts[0].crc_ok);
+	uint16_t crc = ref_crc(ev_bursts[0].payload, 10);
+	CHECK(ev_bursts[0].payload[10] == (crc >> 8) && ev_bursts[0].payload[11] == (crc & 0xFF));
 }
 
 static void test_dmr_rx(void)
@@ -1730,6 +1846,58 @@ static void test_health_tracker(void)
 	sct_health_tried(&h, false, 6000);	// the boot failed: the next wait 5 s
 	CHECK(h.fault == SCT_FAULT_BOOT && !sct_health_due_soon(&h, 6000 + SCT_HEALTH_SOON_MS) &&
 	      sct_health_due_soon(&h, 11000));
+	// A stream fault over a mode, boot or silent fault gives that one back when the stream closes or its audio returns;
+	// audio, an answer, ends a silent one
+	static const uint8_t under[] = { SCT_FAULT_MODE, SCT_FAULT_BOOT, SCT_FAULT_SILENT };
+	for (unsigned k = 0; k < sizeof(under); k++) {
+		for (int heard = 0; heard < 2; heard++) {
+			sct_health_init(&h);
+			if (under[k] == SCT_FAULT_BOOT)
+				sct_health_tried(&h, false, 100);
+			else if (under[k] == SCT_FAULT_SILENT)
+				for (int i = 0; i < SCT_HEALTH_MISSES; i++)
+					sct_health_miss(&h, 100);
+			else
+				sct_health_fail(&h, SCT_FAULT_MODE, 100);
+			sct_health_fail(&h, SCT_FAULT_STREAM, 200);
+			sct_health_fail(&h, SCT_FAULT_STREAM, 250);
+			CHECK(h.fault == SCT_FAULT_STREAM);
+			sct_health_stream_end(&h, heard, 300);
+			CHECK(h.fault == (heard && under[k] != SCT_FAULT_MODE ? SCT_FAULT_NONE : under[k]));
+		}
+	}
+	// Silent while the stream's fault stands: the close gives a silent fault, unless something answered meanwhile
+	sct_health_init(&h);
+	sct_health_fail(&h, SCT_FAULT_STREAM, 100);
+	for (int i = 0; i < SCT_HEALTH_MISSES; i++)
+		sct_health_miss(&h, 200);
+	CHECK(h.fault == SCT_FAULT_STREAM);
+	sct_health_stream_end(&h, false, 300);
+	CHECK(h.fault == SCT_FAULT_SILENT);
+	sct_health_init(&h);
+	sct_health_fail(&h, SCT_FAULT_STREAM, 100);
+	for (int i = 0; i < SCT_HEALTH_MISSES; i++)
+		sct_health_miss(&h, 200);
+	sct_health_answer(&h, false, 250);
+	sct_health_stream_end(&h, false, 300);
+	CHECK(h.fault == SCT_FAULT_NONE);
+	// A stream that closes and reopens (a trunked call changing phase) can't put off the restart owed: each new
+	// fault keeps the time the one its close ended had, past SCT_HEALTH_SOON_TRIES too
+	sct_health_init(&h);
+	sct_health_fail(&h, SCT_FAULT_STREAM, 1000);
+	for (int k = 0; k < SCT_HEALTH_SOON_TRIES; k++)
+		sct_health_tried(&h, true, 1000);
+	for (uint32_t at = 2000; at < 6000; at += 2000) {
+		sct_health_stream_end(&h, false, at);
+		CHECK(h.fault == SCT_FAULT_NONE);
+		sct_health_fail(&h, SCT_FAULT_STREAM, at + 1000);
+		CHECK(!sct_health_due_soon(&h, 30999) && sct_health_due_soon(&h, 31000));
+	}
+	// A restart ends that: the next fault after it gets its own back-off again
+	sct_health_tried(&h, true, 31000);
+	sct_health_answer(&h, true, 32000);
+	sct_health_fail(&h, SCT_FAULT_STREAM, 33000);
+	CHECK(!sct_health_due(&h, 33000 + 29999) && sct_health_due(&h, 33000 + 30000));
 }
 
 static void answer_start(uint32_t now)
@@ -3006,6 +3174,7 @@ static void mic_run(int16_t first, uint32_t now)
 static void test_pcm_stall(void)
 {
 	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4 };
+	static const uint8_t wm_ack[] = { SCT_F_WORK_MODE, SCT_ACK_OK };
 	static int16_t buf[HAL_DMR_PCM_WORDS];
 	sct_dmr_port_t pr = port;
 	sct_dmr_stats_t st;
@@ -3051,55 +3220,77 @@ static void test_pcm_stall(void)
 	sct_dmr_get_health(&sh);
 	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 2);
 	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS - 1) && sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS));
-	m->pcm_stop();	// no stream: the back-off's own wait
-	CHECK(!sct_dmr_restart_due(5600 + SCT_HEALTH_SOON_MS) && sct_dmr_restart_due(6200 + 5000));
-
-	// A start long after the last poll: the stall time counts from the first poll after the start
-	sct_dmr_init(&pr);
-	sct_dmr_poll(0);
+	sct_dmr_poll(6200);
+	// The stream closed with nothing answered since the stalls: the chip is silent, the fault stays
+	m->pcm_stop();
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_SILENT && sct_dmr_restart_due(6200 + 30000));
+	sct_dmr_restarted(true, 6200);	// not started (FM): the boot answers
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
-	nsent = 0;
-	sct_dmr_poll(60000);
-	sct_dmr_poll(60000 + PCM_STALL_MS_TEST - 1);
-	sct_dmr_get_stats(&st);
-	CHECK(st.pcm_stalls == 0 && nsent == 0);
-	sct_dmr_poll(60000 + PCM_STALL_MS_TEST);
-	sct_dmr_get_stats(&st);
-	CHECK(st.pcm_stalls == 1);
+	// The chip acks each setup, only the stream stalls. Stalls after the fault send nothing, so they are no misses
+	sct_dmr_poll(6250);
+	sct_dmr_poll(6450);
+	chip_packet(wm_ack, sizeof(wm_ack), SCT_TYPE_DMR, 6451);
+	sct_dmr_poll(6650);
+	chip_packet(wm_ack, sizeof(wm_ack), SCT_TYPE_DMR, 6651);
+	sct_dmr_poll(6850);
+	sct_dmr_poll(7050);
+	sct_dmr_poll(7250);
+	sct_dmr_poll(7450);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 3 && sh.misses == 1);
+	m->pcm_stop();	// the stream closed (FM, say): its fault ends, no restart
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_NONE && !sct_dmr_restart_due(7450 + 60000));
+	// Open again and silent within SCT_HEALTH_STABLE_MS: the back-off goes on from where it was
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	sct_dmr_poll(7500);
+	sct_dmr_poll(7700);
+	sct_dmr_poll(7900);
+	sct_dmr_poll(8100);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM && sh.tries == 3 && !sct_dmr_restart_due(8100));
 	m->pcm_stop();
 
-	// The chip acks each setup but sends no stream: the acks reset the misses, the stall run still makes a fault. No
-	// restart during the stream's transmission
-	static const uint8_t wm_ack[] = { SCT_F_WORK_MODE, SCT_ACK_OK };
+	// A mode fault (the DMR start unanswered) under the stream's stalls: back when the stream's audio returns, and
+	// back when the stream closes
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
 	sct_dmr_init(&pr);
+	CHECK(m->start(&cfg, on_event, NULL));
 	sct_dmr_poll(0);
+	sct_dmr_poll(SCT_DMR_START_WAIT_MS);
+	m->stop();
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_MODE);
 	CHECK(m->pcm_start(buf, pcm_cb, NULL));
-	sct_dmr_poll(0);	// times the stream
-	sct_dmr_poll(PCM_STALL_MS_TEST);
-	chip_packet(wm_ack, sizeof(wm_ack), SCT_TYPE_DMR, PCM_STALL_MS_TEST + 1);
-	sct_dmr_poll(2 * PCM_STALL_MS_TEST);
-	chip_packet(wm_ack, sizeof(wm_ack), SCT_TYPE_DMR, 2 * PCM_STALL_MS_TEST + 1);
+	for (uint32_t at = 2000; at <= 2000 + 3 * PCM_STALL_MS_TEST; at += PCM_STALL_MS_TEST)
+		sct_dmr_poll(at);
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_NONE && sh.misses == 0);
-	nsent = 0;
-	sct_dmr_poll(3 * PCM_STALL_MS_TEST);
+	CHECK(sh.fault == SCT_FAULT_STREAM);
+	mic_run(400, 2700);
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && nsent == 0 && sct_dmr_restart_due(3 * PCM_STALL_MS_TEST));
-	sct_dmr_poll(4 * PCM_STALL_MS_TEST);	// no setup to ack: the fault stands until the restart
+	CHECK(sh.fault == SCT_FAULT_MODE);
+	for (uint32_t at = 2900; at <= 2900 + 3 * PCM_STALL_MS_TEST; at += PCM_STALL_MS_TEST)
+		sct_dmr_poll(at);
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && nsent == 0);
-	m->pcm_tx(true);
-	CHECK(!sct_dmr_restart_due(4 * PCM_STALL_MS_TEST));
-	m->pcm_tx(false);
-	CHECK(sct_dmr_restart_due(4 * PCM_STALL_MS_TEST));
-	// Other answers (a codec write, a field) don't end it, and stalls don't raise it again; the stream does
-	sct_dmr_board_answer(true, 4 * PCM_STALL_MS_TEST + 1);
-	sct_dmr_poll(5 * PCM_STALL_MS_TEST);
+	CHECK(sh.fault == SCT_FAULT_STREAM);
+	m->pcm_stop();
 	sct_dmr_get_health(&sh);
-	CHECK(sh.fault == SCT_FAULT_STREAM && sh.faults == 1 && sct_dmr_restart_due(5 * PCM_STALL_MS_TEST));
-	mic_run(300, 5 * PCM_STALL_MS_TEST + 1);
+	CHECK(sh.fault == SCT_FAULT_MODE);
+
+	// A failed boot under a stalled stream, then a board answer ends the boot fault: the next stall raises the stream's
+	// fault again, so a dead stream never goes without one
+	sct_dmr_init(&pr);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	for (uint32_t at = 0; at <= 3 * PCM_STALL_MS_TEST; at += PCM_STALL_MS_TEST)
+		sct_dmr_poll(at);
+	sct_dmr_restarted(false, 700);
+	sct_dmr_board_answer(true, 800);
 	sct_dmr_get_health(&sh);
 	CHECK(sh.fault == SCT_FAULT_NONE);
+	sct_dmr_poll(800);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.fault == SCT_FAULT_STREAM);
 	m->pcm_stop();
 }
 
@@ -3557,10 +3748,12 @@ int main(void)
 	test_dmr_pi_header_tx();
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
+	test_dmr_rx_mbc_cont();
 	test_dmr_rx_bad_crc();
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
+	test_dmr_rx_call_ended();
 	test_dmr_rx_bs_direct();
 	test_dmr_rx_voice_count();
 	test_dmr_rx_fec_lc();

@@ -1518,7 +1518,6 @@ static void save_target_job(void *ctx)
 		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
 		return;
 	}
-	radio_req_dmr_target_clear();	// the channel's own target is this one now
 }
 
 bool ui_svc_save_talk_target(uint32_t id, bool private_call)
@@ -1529,7 +1528,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	if (ui_svc_view.vfo) {
 		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
 			return false;
-		radio_req_dmr_target(id, private_call);	// the VFO's own target: kept with its settings, nothing to write
+		radio_req_dmr_target(id, private_call, false);	// the VFO's own target: kept with its settings, nothing to write
 		return true;
 	}
 	if (!take_channel())
@@ -1538,7 +1537,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	job.private_call = private_call;
 	if (!cp_post(save_target_job))
 		return false;
-	radio_req_dmr_target(id, private_call);	// in effect at once; the job makes it the channel's
+	radio_req_dmr_target(id, private_call, true);	// in effect at once; the job makes it the channel's
 	return true;
 }
 #endif

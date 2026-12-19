@@ -844,11 +844,11 @@ TESTS   += gpsPowerTest
 gpsPowerTest: gpsPowerTest.c $(ROOT)/drivers/gps/gps_rx/gps_power.c $(ROOT)/drivers/gps/gps_rx/gps_power.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ gpsPowerTest.c $(ROOT)/drivers/gps/gps_rx/gps_power.c
 
-# The STM32 codec descriptor (platform/stm32f4/codec_desc.h): its checks, and codec sectors 10 and 11 as
+# The STM32 codec descriptor (platform/cortexm/codec_desc.h): its checks, and codec sectors 10 and 11 as
 # tools/codec_extract.py merges them (docs/spec/codec-placement.md)
 TESTS   += codecDescTest
 
-codecDescTest: codecDescTest.c $(ROOT)/platform/stm32f4/codec_desc.h
+codecDescTest: codecDescTest.c $(ROOT)/platform/cortexm/codec_desc.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ codecDescTest.c
 
 # The two-level analog keypad (drivers/input/adckeys) a hand microphone may use
@@ -1181,7 +1181,7 @@ hrc6000ToneTest: hrc6000ToneTest.c $(HRCDMR)/hrc6000_dmr.c $(HRC6K)/hrc6000.c $(
 
 # The speaker path through the HR_C6000's prompt FIFO in the FM copy (#673): the sample ring and the chip's FIFO writes
 TESTS   += promptFifoTest
-promptFifoTest: promptFifoTest.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hrc.h $(ROOT)/platform/stm32f4/hrc/pcm_ring.h
+promptFifoTest: promptFifoTest.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hrc.h $(ROOT)/platform/cortexm/hrc/pcm_ring.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ promptFifoTest.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c
 
 run: run-modem
@@ -1453,36 +1453,50 @@ run-f4stub: f4stubTest f4stubSim
 .PHONY: run-f4stub
 
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
-GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
-GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
+# The engine switches of stub/gd32f30x/Makefile (ENGINE_OPTS)
+GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
+GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
 	$(ROOT)/stub/stm32f4/f4stub_header.h
 TESTS   += gd32stubTest
 gd32stubTest: gd32stubTest.c $(GD32STUB_SRC) $(GD32STUB_H)
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/stub/stm32f4 -o $@ gd32stubTest.c \
+	$(CC) $(CFLAGS) $(GD32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/stub/stm32f4 -o $@ gd32stubTest.c \
 		$(GD32STUB_SRC)
 
 TESTS   += gd32stubSim
 gd32stubSim: gd32stubSim.c $(GD32STUB_SRC) $(GD32STUB_H)
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
+	$(CC) $(CFLAGS) $(GD32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
 
 run: run-gd32stub
+# The stubs' shared SPI NAND reader against a simulated chip: 2 and 4 KB pages, single and dual SPI, GigaDevice's
+# cache read, the ID
+TESTS   += stubnandTest
+stubnandTest: stubnandTest.c stubnand_sim.c stubnand_sim.h $(ROOT)/stub/common/stubnand.c $(ROOT)/stub/common/stubnand.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -o $@ stubnandTest.c stubnand_sim.c $(ROOT)/stub/common/stubnand.c
+
+run: run-stubnand
+run-stubnand: stubnandTest
+	./stubnandTest
+.PHONY: run-stubnand
 run-gd32stub: gd32stubTest gd32stubSim
 	./gd32stubTest
 	python3 f4stub_wire_check.py --gd32 ./gd32stubSim
 .PHONY: run-gd32stub
 
 # The AT32F43x stub's portable parts with the same engine (stub/at32f43x/at32stub_board.c, docs/spec/stub-at32f43x.md)
-AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/at32f43x/at32stub_board.c
-AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
+# The engine switches of stub/at32f43x/Makefile (ENGINE_OPTS)
+AT32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/at32f43x/at32stub_board.c
+AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
 	$(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h
 TESTS   += at32stubTest
 at32stubTest: at32stubTest.c $(AT32STUB_SRC) $(AT32STUB_H)
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
+	$(CC) $(CFLAGS) $(AT32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
 		-o $@ at32stubTest.c $(AT32STUB_SRC)
 
 TESTS   += at32stubSim
 at32stubSim: at32stubSim.c $(AT32STUB_SRC) $(AT32STUB_H)
-	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -o $@ at32stubSim.c $(AT32STUB_SRC)
+	$(CC) $(CFLAGS) $(AT32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -o $@ at32stubSim.c $(AT32STUB_SRC)
 
 run: run-at32stub
 run-at32stub: at32stubTest at32stubSim
