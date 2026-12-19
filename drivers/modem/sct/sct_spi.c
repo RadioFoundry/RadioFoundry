@@ -106,11 +106,11 @@ static void framed_header(sct_spi_t *l, uint8_t b)
 		l->len_hi = b;
 	} else if (l->hdr_n == 4u) {
 		uint16_t body = (uint16_t)((l->len_hi << 8) | b);
-		// What is left: TYPE, the body and the pad byte that makes the packet's count even. A LEN no packet has: the
-		// rest a byte at a time, as the sync search finds it
+		// What is left: TYPE, the body and the pad byte that makes the packet's count even. A LEN longer than the
+		// receiver takes (SCT_RX_MAX, a microphone block): the rest a byte at a time, as the sync search finds it
 		uint16_t total = (uint16_t)((SCT_HDR_BYTES + body + 1u) & ~1u);
 
-		l->left = body <= SCT_PKT_MAX - SCT_HDR_BYTES ? (uint16_t)(total - (SCT_HDR_BYTES - 1u)) : 0u;
+		l->left = body <= SCT_RX_MAX - SCT_HDR_BYTES ? (uint16_t)(total - (SCT_HDR_BYTES - 1u)) : 0u;
 		l->hdr_n = 0;
 		return;
 	}

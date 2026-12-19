@@ -508,6 +508,18 @@ static void test_spi_framed(void)
 	sct_spi_reset(&l);
 	l.framed = true;
 
+	// A microphone block (the longest packet, SCT_RX_MAX): its rest in one transfer, not a byte at a time
+	static uint8_t mic[SCT_RX_MAX];
+	uint8_t big[SCT_RX_MAX + 2];
+	memset(mic, 0x01, sizeof(mic));
+	mic[0] = 0x84, mic[1] = 0xA9, mic[2] = 0x61;
+	mic[3] = (SCT_RX_MAX - SCT_HDR_BYTES) >> 8, mic[4] = (SCT_RX_MAX - SCT_HDR_BYTES) & 0xFF;
+	memset(&spi, 0, sizeof(spi));
+	spi.miso = mic;
+	spi.miso_len = sizeof(mic);
+	CHECK(sct_spi_read(big, sizeof(big), &l) == sizeof(mic) && memcmp(big, mic, sizeof(mic)) == 0);
+	CHECK(spi.xfers == 6 && spi.last_len == sizeof(mic) - 5u);
+
 	// A LEN no packet has: the rest a byte at a time
 	static const uint8_t bad[8] = { 0x84, 0xA9, 0x61, 0x7F, 0xFF, 0x00, 0x00, 0x00 };
 	memset(&spi, 0, sizeof(spi));
