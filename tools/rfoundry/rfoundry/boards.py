@@ -94,7 +94,9 @@ class Board:
 
     @property
     def variant_boards(self):
-        """{variant code: the board id whose image it runs, or None}"""
+        """{variant code: the board id whose image it runs, or None}; a radio without variants runs this board's"""
+        if not self.variants:
+            return {c: self.id for c in self.anytone_models}
         return {c: v[1] for c, v in self.variants.items()}
 
     def variant_blocked(self, code):

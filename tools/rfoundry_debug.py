@@ -29,7 +29,8 @@
     rfoundry_debug.py dump --addr A --len N -o F     read flash or another readable window to a file (debuglink.md 3.10)
     rfoundry_debug.py peek ADDR[:LEN]                hex dump of LEN bytes (default 4) at ADDR, in words where aligned
                                                 outside any git tree
-    rfoundry_debug.py reboot [--rom-dfu]             reset; --rom-dfu: into ST's ROM USB DFU (RDP level 0 only)
+    rfoundry_debug.py reboot [--rom-dfu|--loader]    reset; --rom-dfu: into ST's ROM USB DFU (RDP level 0 only);
+                                                     --loader: into the first stage's loader
     rfoundry_debug.py crash [show|clear|test trap|test assert|test hang|test stall]
                                                 the crash log (CONFIG_CRASH_LOG): the record kept from before this
                                                 start, forget it, or crash on purpose (the radio restarts)
@@ -232,11 +233,12 @@ STATUS = {0: "ok", 1: "unknown command", 2: "bad argument", 3: "busy", 4: "unava
           6: "request too long", 7: "refused"}
 ST_REFUSED = 7
 MEM_READ_MAX = 1000
-REBOOT_NORMAL, REBOOT_ROM_DFU = 0, 1
+REBOOT_NORMAL, REBOOT_ROM_DFU, REBOOT_LOADER = 0, 1, 2
 REBOOT_REASONS = {1: "wrong confirmation token (not the chip UID's low word)",
                   2: "RDP is not level 0: the ROM bootloader would refuse flash access and its unprotect mass-erases "
                      "everything, the stock bootloader included",
-                  3: "transmitting", 4: "chip info unreadable", 5: "could not arm the ROM DFU flag"}
+                  3: "transmitting", 4: "chip info unreadable", 5: "could not arm the ROM DFU flag",
+                  6: "this build has no first stage loader (CONFIG_FOTA and CONFIG_CRASH_LOG)"}
 # STM32F405 sectors: (start, size)
 F4_SECTORS = [(0x08000000 + i * 0x4000, 0x4000) for i in range(4)] + [(0x08010000, 0x10000)] + \
     [(0x08020000 + i * 0x20000, 0x20000) for i in range(7)]
@@ -256,7 +258,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
-                 "ysf_rooms", "bt"]
+                 "ysf_rooms", "bt", "fota", "aprs_rx"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -3287,13 +3289,99 @@ def cmd_air(link, a):
     return 0
 
 
+def air_signal_params(rate, f1, f2, seconds):
+    """An exponential sweep from f1 to f2 Hz over seconds at rate: (step, grow, n) for air_tx_signal"""
+    n = round(seconds * rate)
+    step = round(f1 / rate * 2 ** 64)
+    grow = round((math.exp(math.log(f2 / f1) / n) - 1) * 2 ** 32) if f2 != f1 else 0
+    return step, grow, n
+
+
+def air_signal_wave(sig):
+    """The signal's samples as the radio makes them, before its path, as floats of peak 1: lead, sine, tail. sig is
+    what `air sweep --out` writes (lead_total includes the settling time)"""
+    import numpy as np
+    n, fade, grow, step, ph = sig["n"], sig["fade"], sig["grow"], sig["step"], 0
+    m64 = (1 << 64) - 1
+    phase = np.empty(n)
+    for i in range(n):
+        phase[i] = ph >> 32
+        ph = (ph + step) & m64
+        step = (step + (step >> 32) * grow + (((step & 0xFFFFFFFF) * grow) >> 32)) & m64
+    w = np.sin(2 * np.pi * phase / 2 ** 32)
+    edge = np.minimum(np.arange(n), n - 1 - np.arange(n))
+    w *= np.where(edge < fade, edge / max(fade, 1), 1.0)
+    return np.concatenate([np.zeros(sig["lead_total"]), w, np.zeros(sig["tail"])])
+
+
+def cmd_air_sweep(link, a):
+    if not a.out:
+        print("air sweep: --out FILE.json (the parameters that regenerate the signal)", file=sys.stderr)
+        return 2
+    st = link.air_status()
+    if st.get("air.tx_signal") != "1" or "air.tx_rate_hz" not in st:
+        print("air sweep: this radio's air interface has no measuring signal", file=sys.stderr)
+        return 1
+    rate, settle = int(st["air.tx_rate_hz"]), int(st["air.tx_settle_ms"])
+    if not 0 < a.f1 <= a.f2 < rate / 2:
+        print(f"air sweep: needs 0 < --f1 <= --f2 < {rate / 2:g} Hz (half the tap's rate; the sweep only rises)",
+              file=sys.stderr)
+        return 2
+    step, grow, n = air_signal_params(rate, a.f1, a.f2, a.seconds)
+    a.dev = a.dev or 1500
+    lead, tail, fade = round(a.lead_ms * rate / 1000), round(a.tail_ms * rate / 1000), round(a.fade_ms * rate / 1000)
+    ms = settle + (lead + n + tail) * 1000 // rate
+    max_ms = a.max_ms or min(30000, ms + 1000)
+    if not ms < max_ms <= 0xFFFF:
+        # The core's cap would end it early, and the file would describe a signal that never went out whole
+        print(f"air sweep: the signal takes {ms} ms, past the cap of {max_ms} ms (--max-ms, at most 65535)",
+              file=sys.stderr)
+        return 2
+    opened = st.get("air.state") != "open"
+    if opened:
+        link.air_open(dict(AIR_PROFILES[a.profile]), soft=False)
+    try:
+        done0 = int(link.air_status().get("air.tx_done", "0"))
+        link.air_tx_signal(step, grow, n, lead, tail, fade, a.dev)
+        try:
+            link.air_tx_key(max_ms)
+        except DebugLinkError:
+            link.air_tx_abort()     # a signal left queued blocks the session's symbols
+            raise
+        deadline = time.monotonic() + max_ms / 1000 + 2
+        while time.monotonic() < deadline:
+            st = link.air_status()
+            if int(st.get("air.tx_done", "0")) > done0:
+                break
+            time.sleep(0.05)
+        else:
+            link.air_tx_abort()
+            print("air sweep: no TX_DONE in time, aborted", file=sys.stderr)
+            return 1
+    finally:
+        if opened:
+            link.air_close()
+    sig = {"rate_hz": rate, "f1_hz": a.f1, "f2_hz": a.f2, "step": step, "grow": grow, "n": n,
+           "lead_total": settle * (rate // 1000) + lead, "tail": tail, "fade": fade, "dev_hz": a.dev,
+           "counts_per_khz": int(st.get("air.tx_counts_per_khz", "0")), "settle_ms": settle,
+           "started_us": int(st["air.tx_started_us"]), "done_us": int(st["air.tx_done_us"])}
+    with open(a.out, "w") as f:
+        json.dump(sig, f, indent=1)
+    print(f"sweep {a.f1:g}-{a.f2:g} Hz over {n / rate:.2f} s at {a.dev} Hz peak, {rate} Hz; "
+          f"on air {(sig['done_us'] - sig['started_us']) / 1000:.0f} ms -> {a.out}")
+    return 0
+
+
 def cmd_reboot(link, a):
-    mode = REBOOT_ROM_DFU if a.rom_dfu else REBOOT_NORMAL
+    if a.rom_dfu and a.loader:
+        print("rfoundry_debug: --rom-dfu or --loader, not both", file=sys.stderr)
+        return 2
+    mode = REBOOT_ROM_DFU if a.rom_dfu else REBOOT_LOADER if a.loader else REBOOT_NORMAL
     try:
         c = link.chip()
     except DebugLinkError as e:
         # a SoC without a chip UID may not answer INFO_CHIP: a plain restart then takes RX2_TOKEN (rx2_dl.c)
-        if mode == REBOOT_ROM_DFU or e.status != ST_UNAVAILABLE:
+        if mode != REBOOT_NORMAL or e.status != ST_UNAVAILABLE:
             raise
         print("no chip info (INFO_CHIP unavailable): restarting with the second SoC's token", file=sys.stderr)
         c = {"family": None, "token": RX2_TOKEN}
@@ -3312,6 +3400,9 @@ def cmd_reboot(link, a):
     if mode == REBOOT_ROM_DFU:
         print("rebooting into the ROM bootloader: look for USB 0483:DF11 'STM32 BOOTLOADER' "
               "(then tools/stm32_dfu.py --rom IMAGE.bin)")
+    elif mode == REBOOT_LOADER:
+        print("rebooting into the first stage's loader: stubtool --rfoundry-enter takes the radio from there; with no "
+              "computer for 60 s the radio starts RadioFoundry again")
     else:
         print("rebooting")
     return 0
@@ -3691,6 +3782,8 @@ def main(argv=None):
     p.add_argument("where", metavar="ADDR[:LEN]", type=peek_spec, help="e.g. 0x14100040 or 0x17000060:0x30 (LEN default 4)")
     p = sub.add_parser("reboot")
     p.add_argument("--rom-dfu", action="store_true", help="into ST's ROM USB DFU (refused unless RDP level 0)")
+    p.add_argument("--loader", action="store_true", help="into the first stage's loader, which takes a flash stub "
+                   "bigger than RadioFoundry stages (boot/README.md)")
     p = sub.add_parser("crash", help="the crash log: show, clear, test trap|assert (docs/spec/crash-log.md)")
     p.add_argument("op", nargs="?", default="show", choices=["show", "clear", "test"])
     p.add_argument("kind", nargs="?", default="trap")

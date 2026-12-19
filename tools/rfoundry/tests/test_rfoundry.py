@@ -27,15 +27,22 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import home  # noqa: E402,F401 (the settings folder in a temporary folder)
 from rfoundry import boards, bootkey, cli, codecmap, codecsave, debuglink, fakedfu, manifest as mf, plan, state, stockfw  # noqa: E402
-from rfoundry import dfu as dfumod  # noqa: E402
+from rfoundry import dfu as dfumod, stamp  # noqa: E402
 
 DM1701 = boards.get("dm1701")
 KEY = fakedfu.synthetic_key()
 
 
+def with_stamp(img, at=0x100):
+    """img with a blank image stamp record at `at`, as every build carries one (docs/spec/image-stamp.md)"""
+    if len(img) < at + stamp.SIZE:
+        return img
+    return img[:at] + stamp.MAGIC + bytes([stamp.VERSION]) + bytes(19) + img[at + stamp.SIZE:]
+
+
 def app_image(n, seed=1):
     rng = random.Random(seed)
-    return struct.pack("<II", 0x2001FFFC, 0x0800C1C1) + stockfw.random_bytes(rng, n - 8)
+    return with_stamp(struct.pack("<II", 0x2001FFFC, 0x0800C1C1) + stockfw.random_bytes(rng, n - 8))
 
 
 def run_cli(argv):
@@ -558,6 +565,10 @@ class Manifests(unittest.TestCase):
             mine[:len(img)] = img
             struct.pack_into("<I", mine, 0x08074714 - 0x0800C000, stockfw.CODEC_SIG)
             release.check_no_codec(DM1701, bytes(mine))
+            # a radio with no codec in the MCU's flash: nothing to look for, the release is made
+            nocodec = boards.get("d578uv")
+            self.assertFalse(nocodec.codec.windows)
+            release.check_no_codec(nocodec, bytes(mine))
 
     def test_release_build_option(self):
         """--build-option: a non-default value of a board's [[build_options]] gets its own names and manifest field;
@@ -585,6 +596,44 @@ class Manifests(unittest.TestCase):
                     release.main(common + ["--build-option", bad])
             with self.assertRaises(SystemExit):
                 release.main(common[:1] + ["no-such-board"] + common[2:])
+
+    def test_release_sign(self):
+        """--sign-key: the application's FOTA signature beside the image, in SHA256SUMS and the manifest; an image
+        without an app header (a build without CONFIG_FOTA) is refused."""
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        import release
+        import fota_sign
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tests", "host"))
+        import fota_push_check as keys	# the host tests' RSA-2048 test key
+        d578 = boards.get("d578uv")
+        img = bytearray(app_image(8192))
+        start = d578.app_region[0]
+        fota_sign.APP_HDR.pack_into(img, fota_sign.APP_HDR_OFFSET, fota_sign.APP_MAGIC, 1, fota_sign.APP_HDR.size,
+                                    start, start + len(img), 77, 0, 0, b"d578uv")
+        img = bytes(img)
+        # the install image: the first stage, then the application the signature covers
+        size, head = d578.first_stage
+        stage = head + bytes(size - len(head))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(fota_sign, "load_key", lambda path: (keys.TEST_N, keys.TEST_D)):
+            bp = os.path.join(d, "in.bin")
+            open(bp, "wb").write(stage + img)
+            out = os.path.join(d, "dist")
+            common = ["--board", "d578uv", "--version", "v9.9.9", "--bin", bp, "--out", out, "--git", "d" * 40,
+                      "--features", "FM", "--toolchain", "test", "--sign-key", "k.pem"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                release.main(common + ["--sign-slot", "1"])
+            sig = open(os.path.join(out, "rfoundry-d578uv-v9.9.9.bin.rfsig"), "rb").read()
+            m = sig[:fota_sign.MANIFEST.size]
+            self.assertEqual(m, fota_sign.manifest(img, 1))
+            self.assertTrue(fota_sign.verify_bytes(m, sig[fota_sign.MANIFEST.size:], keys.TEST_N))
+            self.assertEqual(mf.load(os.path.join(out, "rfoundry-d578uv-v9.9.9.json"))["fota_sig"],
+                             {"file": "rfoundry-d578uv-v9.9.9.bin.rfsig", "slot": 1})
+            self.assertIn(hashlib.sha256(sig).hexdigest() + "  rfoundry-d578uv-v9.9.9.bin.rfsig",
+                          open(os.path.join(out, "SHA256SUMS")).read().splitlines())
+            open(bp, "wb").write(stage + app_image(8192))
+            with self.assertRaises(SystemExit) as e:
+                release.main(common)
+            self.assertIn("CONFIG_FOTA", str(e.exception))
 
     def test_release_needs_the_first_stage(self):
         """The DB25-D's image goes to 0x0300C000, its first stage's sector: the application alone is refused, the

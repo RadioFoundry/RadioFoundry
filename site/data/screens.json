@@ -939,6 +939,12 @@
    "group": "settings",
    "needs": []
   },
+  "fota_receiving": {
+   "group": "tools",
+   "needs": [
+    "FOTA"
+   ]
+  },
   "settings_signaling": {
    "group": "settings",
    "needs": [

@@ -166,6 +166,7 @@ export class FakeRadio {
 		this.configs = 0;
 		this.programs = 0;
 		this.events = [];
+		this.draws = [];	// every DRAW the stub drew (its command bytes)
 		this.port = 0;
 		this.resetDfu();
 		const ov = this.board.original_version;
@@ -559,6 +560,12 @@ export class FakeRadio {
 			if (p[0] === 0) return reply(OK, new Uint8Array([0]));
 			const d = this.security.subarray((p[0] - 1) * 256, p[0] * 256);
 			reply(OK, concat(new Uint8Array([0]), be32(crc32(d)), d));
+		} else if (op === 0x17) {
+			// DRAW: drawn only while a first stage's magic sits at the application base + 0x40 (boot/boot_gfx.h)
+			const m = appBase ? this.flash.subarray(appBase - FLASH_BASE + 0x40, appBase - FLASH_BASE + 0x44) : null;
+			if (!m || new TextDecoder().decode(m) !== "BGF1") return reply(REFUSED);
+			this.draws.push(Array.from(p));
+			reply(OK);
 		} else if (op === 0x0D) {
 			if (u32be(p, 0) !== F4_MAGIC) return reply(REFUSED);
 			reply(OK);

@@ -76,6 +76,11 @@ def parse_identify(reply):
 # ---------------------------------------------------------------------------------------------------------------
 # which radio, which image
 
+def hello_of(board):
+    """The word that opens the board's update mode ([flash.anytone] hello)"""
+    return (getattr(board, "anytone_hello", None) or HELLO.decode()).encode()
+
+
 def variant_of(board, model):
     """The [hardware.variants] code whose model names include the one the radio gave, or None"""
     for code, names in board.anytone_models.items():
@@ -120,9 +125,9 @@ def check_install(board, model, chosen=None):
 
 
 def check_restore(board, model, spi_models, chosen=None):
-    """check_radio, and the vendor set's .spi must name the radio's model"""
+    """check_radio, and the vendor set's .spi must name the radio's model (or a name the board's sets give it)"""
     got = check_radio(board, model, chosen)
-    if model not in spi_models:
+    if not ({model} | set(getattr(board, "anytone_sets", {}).get(model, ()))) & set(spi_models):
         raise UpdateError("this firmware is for %s, the radio answers %r (%s): refusing"
                           % (" or ".join(sorted(spi_models)) or "no model", model, _named(board, got)))
     return got
@@ -191,7 +196,8 @@ def check_fits(board, addr, data, end=None):
 class Radio:
     """The update mode on a serial port (or anything with write, read and reset_input_buffer)"""
 
-    def __init__(self, port, log=print, timeout=None, retries=RETRIES):
+    def __init__(self, port, log=print, timeout=None, retries=RETRIES, hello=HELLO):
+        self.hello_word = hello		# the board's (hello_of): UPDATE, or PROGRAM where the update mode takes that
         self.port = port
         self.log = log
         self.timeout = TIMEOUT if timeout is None else timeout
@@ -208,13 +214,14 @@ class Radio:
 
     def hello(self):
         self.port.reset_input_buffer()
-        self.port.write(HELLO)
+        self.port.write(self.hello_word)
         r = self._read(1)
         if r == HELLO_REPLY[:1]:
             r += self._read(len(HELLO_REPLY) - 1)
-        if r not in UPDATE_REPLIES:
-            raise UpdateError("no answer to UPDATE (%s): is the radio in update mode (%s)?"
-                              % (r.hex() or "nothing", "the board's keys held at power-on"))
+        # An update mode opened by PROGRAM answers the ACK alone: QX is the PC mode's answer, the radio running normally
+        if r not in (UPDATE_REPLIES if self.hello_word == HELLO else (bytes([ACK]),)):
+            raise UpdateError("no answer to %s (%s): is the radio in update mode (%s)?"
+                              % (self.hello_word.decode(), r.hex() or "nothing", "the board's keys held at power-on"))
 
     def identify(self):
         self.port.write(IDENTIFY)

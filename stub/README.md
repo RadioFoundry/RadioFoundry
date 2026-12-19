@@ -184,7 +184,11 @@ themselves don't know the list.
 One image serves every STM32F4 radio, as the HR_C7000's universal stub does: after HELLO the host sends a CONFIG with the
 radio's board record (SPI flash bus, pins, mode and chip select, other chip selects to hold high, the crystal, the
 bootloader's end), and checks the echo in the next HELLO. The stub writes nothing before that. The profiles are
-`BOARDS` in `f4stub.py`; the board comes from RadioFoundry's VERSION `board=`, or from `--board` with `--attach`.
+`BOARDS` in `f4stub.py`; the board comes from RadioFoundry's VERSION `board=`, from a stub an earlier run configured, or from `--board`.
+
+`--attach` and `--rfoundry-enter` both mean "the radio is on": stubtool first sends a stub HELLO (no debug link sync in
+it, so RadioFoundry ignores it), then the debug link's VERSION, and takes the route whichever answers needs. A stub
+answers: attach. RadioFoundry or a first stage's loader answers: send the stub first.
 
 The STM32F4 stub is linked for the SRAM base. RadioFoundry stages it in an 8 KB buffer and copies it there, so `--rfoundry-enter`
 checks it differently from the HR_C7000 monitors: it must start with the STM32F4 stub's entry code, and the base RadioFoundry

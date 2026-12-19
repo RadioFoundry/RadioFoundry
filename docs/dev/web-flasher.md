@@ -17,6 +17,7 @@ The flasher is plain ES modules. The logic ports rfoundry, and the tests check t
 | `codecmap.js` | Codec maps: which words a relocated codec rewrites ([codec-placement.md](../spec/codec-placement.md)) | `rfoundry/codecmap.py` |
 | `plan.js` | Sector plans: keep, merge, and restore (a whole image put back exactly) | `rfoundry/plan.py` |
 | `manifest.js` | Release manifest checks | `rfoundry/manifest.py` |
+| `stamp.js` | The image stamp: the model written into the image before every install ([image-stamp.md](../spec/image-stamp.md), below) | `rfoundry/stamp.py` |
 | `decide.js` | Keep or merge the codec | `rfoundry/cli.py` `decide_codec` |
 | `dfu.js` | The AnyRoad DFU bootloader over WebUSB. `WebUsbTransport.open` refuses the radio switched on normally (`normalMode`: the board's `dfu_layout`, else a layout of only the bootloader's sectors) before it claims the interface. `run` erases and writes in the board's sector order; for a codec move (`plan.js` `vectorLast`) the application's first sector is erased first and written last. Every USB call fails after 10 s with no reply (`USB_TIMEOUT_MS`, a lost connection to the user), so a radio that stops answering can't hold the page | `rfoundry/dfu.py` |
 | `codecsave.js` | The codec read back from a radio that runs RadioFoundry (where stock keeps it, where the merge placed it, or where an earlier release's layout placed it: `codecSegments()` moves that copy to the current layout), checked against the profile's hashes, and a copy kept in IndexedDB, one per radio by its chip UID (a move reads the codec again and falls back only to that radio's copy): before every update that erases it, elsewhere once, so an install that can't keep or check the codec (a radio back on stock firmware, in its bootloader, or after an interrupted install) needs no stock file | `rfoundry/codecsave.py` |
@@ -942,6 +943,26 @@ A build too big for the radio fails at the build service with `too big: <region>
 linker's region, flash first). The build step shows it as a notice, not an error to report: how many KB too big for
 the program memory (or the RAM), to turn features off in Custom or pick a smaller build, and, when the Radio language
 added a pack, that English leaves it out again (`flasher/buildfit.js`; strings `flash.build.too_big*`).
+
+### The model in the image stamp
+
+A board whose registry gives its looks a `model` ([board-registry.md](board-registry.md)) is installed with the radio's
+model in the image stamp ([image-stamp.md](../spec/image-stamp.md)). The radio step shows a card for the radio and one
+for each look (`data/radios.json` `looks`); the card picked is `S.look`. `#radio=<id>-<look id>` opens the install
+with a look picked.
+
+Every write takes the image through `stampedImage()` (`stamp.js`) after the manifest check: a copy with the model
+filled in, the blank image left as it was. The model, first that applies:
+
+| Source | Where it is read |
+|---|---|
+| VERSION `model=` of the RadioFoundry on the radio | The current-firmware step's probe (`S.now`), the HR_C7000 cable probe |
+| The update mode's identity answer, where `flash-boards.json` `stamp.identity` maps it | The update mode's identify (`anytoneui.js`) |
+| The look card picked | `S.look` |
+| The board's own `model` | The radio's own card |
+
+The sector plans, the loader's sector compares and the CRC checks all run on the stamped copy. An image without a
+record (a build from before the stamp) is written as it is.
 
 ## Version links
 

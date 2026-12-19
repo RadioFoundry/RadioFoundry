@@ -54,6 +54,7 @@
 //   chhz:<n>,<hz>       stored channel n is an FM channel on hz (the air band with "am": received in AM)
 //   hotspot:on|off      the host link enters / leaves hotspot mode
 //   usbnet:off|on|up    USB a serial port, a network adapter, or a network adapter the computer has brought up
+//   fota:<pct>|verify|install|none   a FOTA update (CONFIG_FOTA builds): pct received, verifying, restarting to install
 //   timeout             the TX timeout cuts the transmission off while PTT is still held (shows the timeout deny)
 //   unlocked:on|off     the receiver's synthesizer can't lock on the frequency (view.rx_unlocked); PTT is refused
 //   pttlocked:on|off    turns Settings > Key lock > PTT when locked on or off
@@ -645,6 +646,16 @@ bool ui_svc_aprs_msg_delete(uint8_t i)
 bool hostlink_request_usb_network(bool network) { usb_net = network; return true; }
 bool hostlink_network_mode(void) { return usb_net; }
 static bool netif_up(void) { return usb_net && usb_up; }
+#if CONFIG_FOTA
+static uint8_t fota_sim, fota_pct;	// UI_FOTA_*
+static uint32_t fota_step;
+uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step)
+{
+	*pct = fota_pct;
+	*step = fota_step;
+	return fota_sim;
+}
+#endif
 static const hal_netif_t sim_netif = { .up = netif_up };
 void hotspot_get_view(hotspot_view_t *v)
 {
@@ -3065,6 +3076,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	n_inbox = 0;
 	last_msg_id = 0;
 	hotspot_on = rx_on = usb_net = usb_up = false;
+#if CONFIG_FOTA
+	fota_sim = fota_pct = 0;
+	fota_step = 0;
+#endif
 	board.netif = &sim_netif;
 	aprs_sim_reset();
 #if CONFIG_DMR_TRUNK
@@ -4170,6 +4185,17 @@ static bool run_token(char *t, char *err, size_t len)
 				    strcmp(arg, "fail") == 0 ? CRASH_TX_SIM_FAIL : CRASH_TX_SIM_OK;
 		return true;
 	}
+#if CONFIG_FOTA
+	if (strcmp(t, "fota") == 0 && arg != NULL) {
+		fota_sim = strcmp(arg, "none") == 0 ? UI_FOTA_NONE : strcmp(arg, "verify") == 0 ? UI_FOTA_VERIFYING :
+			  strcmp(arg, "install") == 0 ? UI_FOTA_INSTALLING : UI_FOTA_RECEIVING;
+		if (fota_sim == UI_FOTA_RECEIVING)
+			fota_pct = (uint8_t)atoi(arg);
+		fota_step++;
+		advance(100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "usbnet") == 0 && arg != NULL) {
 		usb_net = strcmp(arg, "off") != 0;
 		usb_up = strcmp(arg, "up") == 0;

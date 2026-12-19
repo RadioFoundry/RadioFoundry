@@ -26,7 +26,7 @@ MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=228
 MCU_DEFS   += -DDLOG_RING_BYTES=1024
 # NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first
 MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
-BOARD_DIRS := boards/d578uva boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature \
+BOARD_DIRS := boards/d578uva boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/flash/nand_store drivers/input/quadrature \
               drivers/modem/sct drivers/audio/sample_tap drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line \
               drivers/gps/gps_rx platform/at32f43x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio drivers/bluetooth drivers/bluetooth/cmd_at
 # Both RF chip classes, chosen per slot by a probe at start-up (boards/d578uv/d578uv.h): these builds' radios carry
@@ -38,6 +38,9 @@ endif
 MCU_DEFS   += -DD578UV_RF_WX=$(if $(filter y,$(BOARD_RF_WX)),1,0)
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks
+# The GD32 builds' FOTA first stage steps (boards/d578uv/stage_d578uv.c) stay out of the application; FOTA here waits for
+# the AT32F43x platform's part of the first stage
+BOOT_BOARD_SRC := boards/d578uv/stage_d578uv.c
 # The 160x128 panel in 16 colors, as on the GD32 builds (boards/d578uv/board.mk)
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u
 # Hardware traits (hal/hal_traits.h): the SCT3258 is a packet modem that plays the voice, the air tap gives the

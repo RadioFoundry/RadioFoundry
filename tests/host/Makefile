@@ -673,6 +673,11 @@ miclimitTest: miclimitTest.c $(CORE)/dsp/miclimit.h
 
 # The battery average and charge estimate the radios share (drivers/power/battery)
 TESTS   += batteryTest
+TESTS   += imageStampTest imageStampTestKept
+imageStampTest: imageStampTest.c $(CORE)/app/image_stamp.c $(CORE)/app/image_stamp.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ imageStampTest.c $(CORE)/app/image_stamp.c
+imageStampTestKept: imageStampTest.c $(CORE)/app/image_stamp.c $(CORE)/app/image_stamp.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DKEPT -o $@ imageStampTest.c $(CORE)/app/image_stamp.c
 batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ batteryTest.c
 # The band check of hal/board.h, which the core and the radios share
@@ -932,7 +937,7 @@ ifneq ($(filter i18n-failed,$(shell python3 $(ROOT)/tools/i18n.py --gen $(LANG_H
 $(error tools/i18n.py --gen failed (above))
 endif
 # UI drawing: text helpers, changed-row flushing, Home and quick settings at each display class (out/*.ppm to look at)
-UI      := $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
+UI      := $(CORE)/app/image_stamp.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
            $(CORE)/dmr/trunk/t3_sys.c
 TESTS   += gfxTest
 
@@ -1477,18 +1482,20 @@ run-debuglinkDmrData: debuglinkDmrDataTest
 	./debuglinkDmrDataTest
 .PHONY: run-debuglinkDmrData
 
+# Every host build of the stub engine maps target addresses into its own memory (stubeng_target.c)
+STUBENG_HOST := -DSTUBENG_HOST -I.
 # The flash stubs' shared protocol engine (stub/common/stubeng.c) with the STM32F4 target's board record check
 # (stub/stm32f4/f4stub_board.c, docs/spec/stub-stm32f4.md)
-F4STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/stm32f4/f4stub_board.c
+F4STUB_SRC := $(ROOT)/stub/common/stubeng.c stubeng_target.c $(ROOT)/stub/stm32f4/f4stub_board.c
 F4STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/stm32f4/f4stub.h $(ROOT)/stub/stm32f4/f4stub_header.h
 F4STUB_INC := -I$(ROOT)/stub/common -I$(ROOT)/stub/stm32f4
 TESTS   += f4stubTest
 f4stubTest: f4stubTest.c $(F4STUB_SRC) $(F4STUB_H)
-	$(CC) $(CFLAGS) -Wshadow $(F4STUB_INC) -o $@ f4stubTest.c $(F4STUB_SRC)
+	$(CC) $(CFLAGS) $(STUBENG_HOST) -Wshadow $(F4STUB_INC) -o $@ f4stubTest.c $(F4STUB_SRC)
 
 TESTS   += f4stubSim
 f4stubSim: f4stubSim.c $(F4STUB_SRC) $(F4STUB_H)
-	$(CC) $(CFLAGS) -Wshadow $(F4STUB_INC) -o $@ f4stubSim.c $(F4STUB_SRC)
+	$(CC) $(CFLAGS) $(STUBENG_HOST) -Wshadow $(F4STUB_INC) -o $@ f4stubSim.c $(F4STUB_SRC)
 
 run: run-f4stub
 run-f4stub: f4stubTest f4stubSim
@@ -1499,17 +1506,18 @@ run-f4stub: f4stubTest f4stubSim
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
 # The engine switches of stub/gd32f30x/Makefile (ENGINE_OPTS)
 GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
-GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
-GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
-	$(ROOT)/stub/stm32f4/f4stub_header.h
+GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/gd32f30x/gd32stub_board.c \
+	$(ROOT)/stub/common/stubnand.c stubnand_sim.c
+GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h \
+	$(ROOT)/stub/gd32f30x/gd32stub_header.h $(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/platform/gd32f30x/fmc.h
 TESTS   += gd32stubTest
 gd32stubTest: gd32stubTest.c $(GD32STUB_SRC) $(GD32STUB_H)
-	$(CC) $(CFLAGS) $(GD32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/stub/stm32f4 -o $@ gd32stubTest.c \
+	$(CC) $(CFLAGS) $(GD32STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/platform/gd32f30x -o $@ gd32stubTest.c \
 		$(GD32STUB_SRC)
 
 TESTS   += gd32stubSim
 gd32stubSim: gd32stubSim.c $(GD32STUB_SRC) $(GD32STUB_H)
-	$(CC) $(CFLAGS) $(GD32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
+	$(CC) $(CFLAGS) $(GD32STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/platform/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
 
 run: run-gd32stub
 # The stubs' shared SPI NAND reader against a simulated chip: 2 and 4 KB pages, single and dual SPI, GigaDevice's
@@ -1530,23 +1538,80 @@ run-gd32stub: gd32stubTest gd32stubSim
 # The AT32F43x stub's portable parts with the same engine (stub/at32f43x/at32stub_board.c, docs/spec/stub-at32f43x.md)
 # The engine switches of stub/at32f43x/Makefile (ENGINE_OPTS)
 AT32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
-AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/at32f43x/at32stub_board.c
-AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
-	$(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h
+AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/at32f43x/at32stub_board.c \
+	$(ROOT)/stub/common/stubnand.c stubnand_sim.c
+AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/at32f43x/at32stub.h \
+	$(ROOT)/stub/at32f43x/at32stub_header.h $(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h
 TESTS   += at32stubTest
 at32stubTest: at32stubTest.c $(AT32STUB_SRC) $(AT32STUB_H)
-	$(CC) $(CFLAGS) $(AT32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
+	$(CC) $(CFLAGS) $(AT32STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
 		-o $@ at32stubTest.c $(AT32STUB_SRC)
 
 TESTS   += at32stubSim
 at32stubSim: at32stubSim.c $(AT32STUB_SRC) $(AT32STUB_H)
-	$(CC) $(CFLAGS) $(AT32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -o $@ at32stubSim.c $(AT32STUB_SRC)
+	$(CC) $(CFLAGS) $(AT32STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -o $@ at32stubSim.c $(AT32STUB_SRC)
 
 run: run-at32stub
 run-at32stub: at32stubTest at32stubSim
 	./at32stubTest
 	python3 f4stub_wire_check.py --at32 ./at32stubSim
 .PHONY: run-at32stub
+
+# FOTA: the first stage's swap install, rollback and record log under power cuts at every flash write
+# (core/fota, docs/spec/fota.md)
+FOTA     := $(CORE)/fota/fota_record.c $(CORE)/fota/fota_plan.c $(CORE)/support/sha256.c
+FOTA_H   := $(wildcard $(CORE)/fota/*.h) $(ROOT)/hal/hal_fota.h
+TESTS   += fotaStageTest
+fotaStageTest: fotaStageTest.c $(CORE)/fota/fota_stage.c $(FOTA) $(FOTA_H)
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ fotaStageTest.c $(CORE)/fota/fota_stage.c $(FOTA)
+
+# The first stage's screen (boot/boot_gfx.c) on a fake panel: icons, text, bar, the command parser
+TESTS   += bootGfxTest
+bootGfxTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c
+TESTS   += appNeedTest
+appNeedTest: appNeedTest.c $(ROOT)/platform/cortexm/app_need.h
+	$(CC) $(CFLAGS) -o $@ appNeedTest.c
+TESTS   += bootGfxNoBatteryTest
+bootGfxNoBatteryTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
+	$(CC) $(CFLAGS) -Wshadow -DBOOT_BATTERY=0 -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c
+
+# The delta applier, from patches tools/fota/fota_delta.py makes (fota_delta_check.py)
+TESTS   += fotaDeltaSim
+fotaDeltaSim: fotaDeltaSim.c $(CORE)/fota/fota_delta.c $(CORE)/fota/fota_record.c $(CORE)/cps/cps_lz4.c $(FOTA_H)
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ fotaDeltaSim.c $(CORE)/fota/fota_delta.c $(CORE)/fota/fota_record.c \
+		$(CORE)/cps/cps_lz4.c
+
+# The RSA-2048 signature check against a signature from tools/fota/fota_sign.py
+TESTS   += rsaVerifyTest
+rsaVerifyTest: rsaVerifyTest.c $(CORE)/support/rsa_verify.c $(CORE)/support/rsa_verify.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ rsaVerifyTest.c $(CORE)/support/rsa_verify.c
+
+# The transfer engine as a carrier drives it, through the stage's install
+TESTS   += fotaXferTest
+fotaXferTest: fotaXferTest.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c $(CORE)/fota/fota_delta.c $(FOTA) \
+		$(CORE)/cps/cps_lz4.c $(CORE)/fota/fota_keys.c $(CORE)/support/rsa_verify.c $(FOTA_H)
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -DFOTA_XFER_PROG_MAX=4096u -o $@ fotaXferTest.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c \
+		$(CORE)/fota/fota_delta.c $(FOTA) $(CORE)/cps/cps_lz4.c $(CORE)/fota/fota_keys.c $(CORE)/support/rsa_verify.c
+
+# The engine and the stage behind debug link frames, for tools/fota/fota_push.py (fota_push_check.py)
+TESTS   += fotaXferSim
+fotaXferSim: fotaXferSim.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c $(CORE)/fota/fota_delta.c $(FOTA) \
+		$(CORE)/cps/cps_lz4.c fotaTestKeys.c $(CORE)/support/rsa_verify.c $(FOTA_H)
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -DFOTA_XFER_PROG_MAX=4096u -o $@ fotaXferSim.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c \
+		$(CORE)/fota/fota_delta.c $(FOTA) $(CORE)/cps/cps_lz4.c fotaTestKeys.c $(CORE)/support/rsa_verify.c
+
+run: run-fota
+run-fota: fotaStageTest bootGfxTest bootGfxNoBatteryTest appNeedTest fotaDeltaSim fotaXferTest fotaXferSim rsaVerifyTest
+	./rsaVerifyTest
+	./fotaStageTest
+	./bootGfxTest
+	./bootGfxNoBatteryTest
+	./appNeedTest
+	./fotaXferTest
+	$(PYTHON) -B fota_delta_check.py ./fotaDeltaSim
+	$(PYTHON) -B fota_push_check.py ./fotaXferSim
+.PHONY: run-fota
 
 # FD6818 frames on a fake three-wire chip, ST7567 and ST7789 init streams and 2x scaling, key matrix decode with the
 # column-to-ground side keys, the HR_C7000 DMR engine on plain register arrays, the Baofeng factory calibration decoder

@@ -44,6 +44,7 @@ enum {
 	DL_CMD_DMRIP		= 0x28,	// the debug link over the air: status, key (CONFIG_DEBUGLINK_DMRIP; 7.5)
 	DL_CMD_LINK_HOLD	= 0x29,	// hold the host port for this client, or let go (docs/spec/debuglink.md 3.31)
 	DL_CMD_BT		= 0x2A,	// the Bluetooth module's bring-up: AT line, raw log (CONFIG_BT_HOSTLINK; debuglink_bt.c, 3.32)
+	DL_CMD_FOTA		= 0x2B,	// FOTA updates: transfer, verify, install (CONFIG_FOTA; debuglink_fota.c, 3.33, fota.md 7)
 };
 
 // DL_CMD_BT operations (first payload byte; docs/spec/debuglink.md 3.32)

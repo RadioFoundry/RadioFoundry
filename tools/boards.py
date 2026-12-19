@@ -171,8 +171,12 @@ BOARD_SCHEMA = {
     # other bodies the same board ships in that look too different to share its picture: each is its own card on the
     # site, drawn in site/static/img/radios/src/<id>-<look id>.svg (the site build refuses a missing one), and links to
     # the board's page. name is one of also;
-    # also lists the radios in that body (each one of the board's also too)
-    "looks": _opt(("list", {"id": _req(str), "name": _req(str), "also": _opt(STR_LIST)})),
+    # also lists the radios in that body (each one of the board's also too); model: the text an installer stamps in the
+    # image for a radio in that body (docs/spec/image-stamp.md), the board's own model being the default look's
+    "looks": _opt(("list", {"id": _req(str), "name": _req(str), "also": _opt(STR_LIST), "model": _opt(str)})),
+    # the radio finds its own model when the image stamp is blank (board_t.model_found): an installer that nothing
+    # settles a model for writes the stamp blank instead of the default look's model
+    "detects_model": _opt(bool),
     # this board is the image of one hardware variant of another board's radio: one radio to the reader, so only that
     # board is listed (the site, the README, the manual's index)
     "variant_of": _opt(str),
@@ -249,7 +253,12 @@ BOARD_SCHEMA = {
                             "banner": _opt(bool)}),
         # the anytone-update family: the model names the radio's update mode answers (byte 02), per [hardware]
         # variants code, as the vendor's .spi files for that variant carry them (tools/rfoundry/rfoundry/anytone.py)
-        "anytone": _opt({"models": _req(("map", STR_LIST))}),
+        # sets: per model name the radio answers, the other model names its own firmware sets' .spi files carry;
+        # hello: the word that opens the update mode (default UPDATE); channels: false when the radio's codeplug
+        # tables are not the layout of docs/spec/codeplug-stock-anytone.md (no channel read before an install)
+        # stamp: per model name the update mode answers, the look model it settles (docs/spec/image-stamp.md)
+        "anytone": _opt({"models": _req(("map", STR_LIST)), "sets": _opt(("map", STR_LIST)),
+                         "hello": _opt(("UPDATE", "PROGRAM")), "channels": _opt(bool), "stamp": _opt(("map", str))}),
         # layout: the bootloader's alt 0 interface string, only once read from a radio in its bootloader. The
         # flashers then accept no other device; without it they refuse a layout of only the bootloader's sectors
         # (rfoundry dfu.py normal_mode)
@@ -1450,6 +1459,7 @@ def check(root=ROOT):
             for n in [lk["name"]] + lk.get("also", []):
                 if n not in d["also"]:
                     bad("looks %s: %r is not in also" % (lk["id"], n))
+        stamp_problems(d, bad)
         if b.family["update_mode"] and not d["flash"]["bootloader"]["steps"]:
             bad("flash.bootloader.steps is empty: the web flasher walks the user into the %s update mode with them"
                 % b.family["update_mode"])
@@ -1704,6 +1714,43 @@ def check(root=ROOT):
     return problems
 
 
+STAMP_MODEL_MAX = 15	# the image stamp's model field less its NUL (docs/spec/image-stamp.md)
+
+
+def stamp_view(d):
+    """What an installer stamps (docs/spec/image-stamp.md): {"default": the board's model, "looks": {look id: model},
+    "identity": {update mode answer: model}}, or None when no look gives a model (the installers stamp nothing)"""
+    looks = {lk["id"]: lk["model"] for lk in d.get("looks", []) if "model" in lk}
+    if not looks:
+        return None
+    # detects_model: the radio finds its own model when the stamp is blank, so nothing settled stamps none
+    return {"default": None if d.get("detects_model") else d["model"], "looks": looks,
+            "identity": dict(d["flash"].get("anytone", {}).get("stamp", {}))}
+
+
+def stamp_problems(d, bad):
+    """The looks' models and the identity map: text the stamp holds, the map's keys answers the radio gives, its
+    values the board's models"""
+    looks = [lk for lk in d.get("looks", []) if "model" in lk]
+    ident = d["flash"].get("anytone", {}).get("stamp", {})
+    if not looks:
+        if ident:
+            bad("flash.anytone.stamp: no look gives a model, so nothing is stamped")
+        return
+    models = [d["model"]] + [lk["model"] for lk in looks]
+    for m in models:
+        if not 0 < len(m) <= STAMP_MODEL_MAX or not all(0x20 <= ord(c) < 0x7F for c in m):
+            bad("model %r: the image stamp holds 1 to %d printable ASCII characters" % (m, STAMP_MODEL_MAX))
+    if len(set(models)) != len(models):
+        bad("looks: two looks stamp the same model (the board's own model included)")
+    answers = {n for ns in d["flash"].get("anytone", {}).get("models", {}).values() for n in ns}
+    for k, v in ident.items():
+        if k not in answers:
+            bad("flash.anytone.stamp: %r is not a model name in flash.anytone.models" % k)
+        if v not in models:
+            bad("flash.anytone.stamp: %r is not the board's model or a look's" % v)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # derived views
 
@@ -1761,6 +1808,11 @@ def rfoundry_view(boards):
             "variants": {v["code"]: [v["name"], v.get("runs", {}).get("board"), v.get("blocked"), v.get("level"),
                                      v.get("notice"), v.get("confirm")] for v in d["hardware"].get("variants", [])},
             "anytone_models": {k: list(v) for k, v in fl.get("anytone", {}).get("models", {}).items()},
+            "anytone_sets": {k: list(v) for k, v in fl.get("anytone", {}).get("sets", {}).items()},
+            "anytone_hello": fl.get("anytone", {}).get("hello", "UPDATE"),
+            "anytone_channels": fl.get("anytone", {}).get("channels", True),
+            # the image stamp's models (stamp_view), or None
+            "stamp": stamp_view(d),
             "build_options": d.get("build_options", []),		# rfoundry asks with the same words as the site
             # the radio types another open firmware's CPS radio info reports for this radio (board.toml [cps])
             "cps_radio_types": list(d.get("cps", {}).get("radio_types", [])),
@@ -2066,6 +2118,26 @@ def self_test():
                "make_vars ignores inherited feature assignments")
             ok(make_vars(tmpenv, "fixture", ["CONFIG_REGISTRY_PROBE"], ["CONFIG_REGISTRY_PROBE=y"])
                == {"CONFIG_REGISTRY_PROBE": "y"}, "make_vars honors explicit query arguments")
+
+    # the image stamp's models and the identity map
+    def stamp_bad(d):
+        out = []
+        stamp_problems(d, out.append)
+        return out
+    sd = {"model": "R-1", "looks": [{"id": "b", "name": "B", "model": "B-1"}],
+          "flash": {"anytone": {"models": {"STD": ["X1", "X2"]}, "stamp": {"X1": "B-1"}}}}
+    ok(stamp_bad(sd) == [] and stamp_view(sd) == {"default": "R-1", "looks": {"b": "B-1"}, "identity": {"X1": "B-1"}},
+       "stamp: look models and an identity map pass and are carried")
+    ok(stamp_view(dict(sd, detects_model=True))["default"] is None, "stamp: a board that detects its model has no default")
+    ok(stamp_view({"model": "R-1", "looks": [{"id": "b", "name": "B"}], "flash": {}}) is None,
+       "stamp: no look model, nothing stamped")
+    sd["looks"][0]["model"] = "Sixteen chars 16"
+    sd["flash"]["anytone"]["stamp"] = {"X3": "B-2"}
+    got = stamp_bad(sd)
+    ok(len(got) == 3 and "1 to 15 printable" in got[0] and "'X3'" in got[1] and "'B-2'" in got[2],
+       "stamp: a long model, an unknown answer, an unknown model %r" % got)
+    ok(stamp_bad({"model": "R-1", "looks": [], "flash": {"anytone": {"models": {}, "stamp": {"X": "R-1"}}}}) ==
+       ["flash.anytone.stamp: no look gives a model, so nothing is stamped"], "stamp: a map without look models")
 
     # list's selection (ci.sh --platform, the workflows' per-platform jobs)
     from types import SimpleNamespace as NS

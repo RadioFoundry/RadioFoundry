@@ -42,7 +42,7 @@ vpath cps_lz4.c $(ROOT)/core/cps
 
 all: $(BUILD)/at32stub.bin
 
-$(BUILD)/%.o: %.c ../common/stubeng.h ../common/stubnand.h $(ROOT)/core/cps/cps_lz4.h at32stub.h at32stub_header.h at32stub_usb.h at32stub_flash.h Makefile
+$(BUILD)/%.o: %.c ../common/stubeng.h ../common/stubnand.h $(ROOT)/core/cps/cps_lz4.h at32stub.h at32stub_header.h at32stub_usb.h at32stub_flash.h $(ROOT)/boot/boot_gfx.h Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

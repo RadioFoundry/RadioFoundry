@@ -23,7 +23,7 @@
    "flash_end": 135266304,
    "restore_end": 135266304,
    "app_region": [
-    134242304,
+    134258688,
     135266304
    ],
    "sectors": [
@@ -1903,7 +1903,10 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "first_stage": [
+    16384,
+    "00c00020"
+   ],
    "codec_tool": null,
    "codec_stock": [],
    "codec_from": [],
@@ -1989,6 +1992,10 @@
      "D578UVA"
     ]
    },
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -4619,6 +4626,10 @@
      "D578UVA"
     ]
    },
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -4801,6 +4812,10 @@
     ]
    },
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     6
@@ -4983,6 +4998,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     8,
@@ -5112,6 +5131,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5245,6 +5268,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5396,6 +5423,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5539,6 +5570,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     6
@@ -5695,6 +5730,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5868,6 +5907,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [
     {
      "name": "BAND",
@@ -6093,6 +6136,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     5
@@ -6290,6 +6337,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [
     {
      "name": "POWER",
@@ -6431,6 +6482,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   }
