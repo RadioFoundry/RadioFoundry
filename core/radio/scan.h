@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "codeplug/codeplug.h"
 
 typedef enum { SCAN_OFF, SCAN_ZONE, SCAN_VFO, SCAN_DUAL } scan_kind_t;
@@ -23,6 +24,17 @@ typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
 #ifndef SCAN_SETTLE_MS			// a board define overrides it (radio_sm.h, the scan timing)
 #define SCAN_SETTLE_MS		50	// readings right after a retune belong to the last stop
 #endif
+// A stop's times in force: the board's, or the scan bench's while it sets one (CONFIG_SCAN_BENCH,
+// docs/dev/scan-timing.md). RAM only, set over the debug link, 0 = the board's
+#if CONFIG_SCAN_BENCH
+typedef enum { SCAN_T_SETTLE, SCAN_T_DWELL, SCAN_T_FM_PROBE, SCAN_T_DMR_PROBE, SCAN_T_AIR_PROBE, SCAN_T_COUNT } scan_time_t;
+#define SCAN_T_MAX_MS		5000u
+extern uint16_t scan_bench_ms[SCAN_T_COUNT];
+#define SCAN_TIME(t, board_ms)	(scan_bench_ms[t] != 0 ? scan_bench_ms[t] : (board_ms))
+#else
+#define SCAN_TIME(t, board_ms)	(board_ms)
+#endif
+#define SCAN_SETTLE_NOW_MS	SCAN_TIME(SCAN_T_SETTLE, SCAN_SETTLE_MS)
 #define SCAN_PRIORITY_EVERY	2	// with priority on: the start channel again after this many others
 #define SCAN_VFO_NUISANCE_MAX	8	// frequencies a VFO scan can skip
 #define SCAN_FLOOR_STOPS	8	// the signal strength floor: the lowest reading of the last this many stops

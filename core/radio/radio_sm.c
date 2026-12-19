@@ -5406,7 +5406,8 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 	// The board's dwell (radio_sm.h), not the stored setting: a board's measured value reaches a radio whose
 	// settings were saved before it (set.scan_dwell_ms stays for the layout and the debug link view only). Dual
 	// watch keeps its own: its looks during the wait and its time back on the selected channel weren't measured
-	cfg->dwell_ms = kind == SCAN_DUAL ? RADIO_DUAL_DWELL_MS : RADIO_SCAN_DWELL_MS;
+	uint16_t dwell = kind == SCAN_DUAL ? RADIO_DUAL_DWELL_MS : SCAN_TIME(SCAN_T_DWELL, RADIO_SCAN_DWELL_MS);
+	cfg->dwell_ms = dwell < SCAN_SETTLE_NOW_MS ? SCAN_SETTLE_NOW_MS : dwell;
 	cfg->hold_ms = (uint16_t)(sm->set.scan_hold_s * 1000u);
 	cfg->delay_ms = sm->set.scan_delay_ms;
 	cfg->resume = sm->set.scan_resume;
@@ -5612,7 +5613,7 @@ static void dual_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 static bool scan_dmr_sync(const radio_sm_t *sm, uint32_t now_ms, bool slot_known)
 {
 	uint32_t heard_ms;
-	return dmr_call_last_activity(&heard_ms, slot_known) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS &&
+	return dmr_call_last_activity(&heard_ms, slot_known) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_NOW_MS &&
 	       now_ms - heard_ms <= RADIO_SCAN_DMR_SYNC_AGE_MS;
 }
 #endif
@@ -5644,7 +5645,7 @@ static bool scan_carrier(const radio_sm_t *sm, const radio_status_t *st, uint32_
 	}
 #if CONFIG_DMR || CONFIG_AIR
 	if (sm->view.ch.mode == RADIO_MODE_DMR || air_mode(sm->view.ch.mode)) {
-		return now_ms - sm->scan.tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm);
+		return now_ms - sm->scan.tuned_ms >= SCAN_SETTLE_NOW_MS && dmr_strength_heard(sm, st->rssi_dbm);
 	}
 #endif
 	(void)now_ms;
@@ -5681,7 +5682,7 @@ static bool dual_peek_sync(const radio_sm_t *sm, bool carrier)
 	uint32_t heard_ms;
 	if (sm->view.ch.mode == RADIO_MODE_DMR) {
 		return carrier ||
-		       (dmr_call_last_heard(&heard_ms) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_MS);
+		       (dmr_call_last_heard(&heard_ms) && (int32_t)(heard_ms - sm->scan.tuned_ms) >= SCAN_SETTLE_NOW_MS);
 	}
 #endif
 	(void)sm;
@@ -5719,12 +5720,14 @@ static bool dual_peek_call(const radio_sm_t *sm, bool carrier, uint32_t now_ms)
 static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
-	uint32_t dwell = sc->cfg.dwell_ms;
+	// Past the settle: a bench settle set live takes effect at once, the dwell only at the next start (scan_config),
+	// and a look that ended inside the settle would never read the other channel
+	uint32_t dwell = sc->cfg.dwell_ms < SCAN_SETTLE_NOW_MS ? SCAN_SETTLE_NOW_MS : sc->cfg.dwell_ms;
 	sc->cfg.delay_ms = sm->set.dual_delay_ms;	// a new setting applies at once
 	if (sm->dual_peek) {
 		uint32_t since = now_ms - sc->tuned_ms;
 		uint8_t bit = (uint8_t)(1u << sm->dual_at);
-		if (since >= SCAN_SETTLE_MS) {
+		if (since >= SCAN_SETTLE_NOW_MS) {
 			bool carrier = scan_carrier(sm, st, now_ms);
 			sm->dual_peek_sync |= dual_peek_sync(sm, carrier);
 			if (dual_peek_other(sm)) {
@@ -5738,7 +5741,7 @@ static bool dual_wait_service(radio_sm_t *sm, const radio_status_t *st, uint32_t
 		}
 		// The wait for a decision ends in time for a dwell back before the wait does
 		if (since < dwell || (!sm->dual_peek_heard && !sm->dual_peek_decided && sm->dual_peek_sync &&
-				      since < SCAN_SETTLE_MS + RADIO_DUAL_DECIDE_MS &&
+				      since < (uint32_t)SCAN_SETTLE_NOW_MS + RADIO_DUAL_DECIDE_MS &&
 				      now_ms - sm->dual_wait_ms + dwell < sc->cfg.delay_ms)) {
 			return true;
 		}
@@ -5837,8 +5840,9 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		carrier = scan_carrier(sm, st, now_ms);
 		active = sm->view.state == RS_RX && (sm->view.squelch != 0 || carrier);
 	}
-	sc->cfg.probe_ms = dmr ? RADIO_SCAN_DMR_PROBE_MS : air ? RADIO_SCAN_AIR_PROBE_MS :
-			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
+	sc->cfg.probe_ms = dmr ? SCAN_TIME(SCAN_T_DMR_PROBE, RADIO_SCAN_DMR_PROBE_MS) :
+			   air ? SCAN_TIME(SCAN_T_AIR_PROBE, RADIO_SCAN_AIR_PROBE_MS) :
+			   tone_needed(sm) ? SCAN_TIME(SCAN_T_FM_PROBE, RADIO_SCAN_FM_PROBE_MS) : 0;
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
 	uint8_t was = sc->phase;
@@ -10691,7 +10695,7 @@ static int16_t rssi_service(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
 #if CONFIG_SCAN
 	// Not while PTT is held, refused too: the settle starts over at every poll then (scan_talked)
 	if (dual_running(sm) && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED) {
-		if (now_ms - sm->scan.tuned_ms < SCAN_SETTLE_MS) {
+		if (now_ms - sm->scan.tuned_ms < SCAN_SETTLE_NOW_MS) {
 #if CONFIG_DMR
 			sm->rssi_ring_n = sm->rssi_ring_pos = 0;
 #endif

@@ -182,6 +182,11 @@ def main():
         ch = cps_client.decode_channel(img, 2)
         check(ch == {"name": "Sim 2", "rx_hz": 446025000, "tx_hz": 446025000}, f"decode_channel {ch}")
         check(cps_client.decode_channel(img, 41) is None, "channel 41 unused")
+        # An erased bank marks every slot in its bitmap (0xFF) over erased records: the radio counts none of them
+        erased = bytearray(img)
+        bits, a = cps_client.channel_addr(3 * cps_client.CHANNELS_PER_BANK + 1)
+        erased[bits:a + cps_client.CHANNEL_SIZE] = b"\xff" * (a + cps_client.CHANNEL_SIZE - bits)
+        check(cps_client.decode_channel(erased, 3 * cps_client.CHANNELS_PER_BANK + 1) is None, "an erased bank's slot")
 
         # Line noise (the DM-1801 Pro's cable): a burst in front of a read is dropped by the radio, one inside a read
         # garbles it; the client drains and repeats the read
