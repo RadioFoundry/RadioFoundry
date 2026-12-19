@@ -10,6 +10,8 @@
 #define AES_IV64_RESERVATION_STEPS 1024u
 
 uint64_t aes_iv64_next_seed(uint64_t seed);
+// Recover the current seed from the next one advertised to a late-joining P25 receiver.
+uint64_t aes_iv64_prev_seed(uint64_t seed);
 uint64_t aes_iv64_next_reservation(uint64_t seed);
 
 #endif

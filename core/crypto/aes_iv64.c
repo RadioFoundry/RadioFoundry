@@ -16,6 +16,18 @@ uint64_t aes_iv64_next_seed(uint64_t seed)
 	return seed;
 }
 
+uint64_t aes_iv64_prev_seed(uint64_t seed)
+{
+	for (unsigned bit = 0; bit < 64; bit++) {
+		// Undo the shift and recover the shifted-out bit from the feedback and the other taps.
+		uint64_t previous = seed >> 1;
+		uint64_t high = (seed ^ (previous >> 61) ^ (previous >> 45) ^
+				 (previous >> 37) ^ (previous >> 26) ^ (previous >> 14)) & 1u;
+		seed = previous | (high << 63);
+	}
+	return seed;
+}
+
 uint64_t aes_iv64_next_reservation(uint64_t seed)
 {
 	// Reduce x^(64 * 1024) modulo the shared LFSR's characteristic polynomial.

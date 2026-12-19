@@ -84,14 +84,18 @@ static bool test_iv(void)
 		if (memcmp(wire, expected, sizeof wire) || nxdn_aes_read_seed(wire) != seed)
 			return false;
 		seed = aes_iv64_next_seed(seed);
-		if (seed != iv_halves[session + 1]) {
+		if (seed != iv_halves[session + 1] || aes_iv64_prev_seed(iv_halves[session + 1]) != iv_halves[session]) {
 			fprintf(stderr, "IV mismatch in session %u\n", session + 1);
 			return false;
 		}
 	}
-	// The reservation jump is linear. Check it against individual sessions on every basis state.
+	// Check the reverse step and reservation jump on every basis state.
+	if (aes_iv64_prev_seed(0) != 0)
+		return puts("IV reverse step changed zero"), false;
 	for (unsigned bit = 0; bit < 64; bit++) {
 		uint64_t start = UINT64_C(1) << bit;
+		if (aes_iv64_prev_seed(aes_iv64_next_seed(start)) != start)
+			return puts("IV reverse step mismatch"), false;
 		seed = start;
 		for (unsigned session = 0; session < NXDN_AES_RESERVATION; session++)
 			seed = aes_iv64_next_seed(seed);
