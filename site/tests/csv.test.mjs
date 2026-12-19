@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel, newContact } from "../static/js/codeplug/model.js";
 import { channelAddr } from "../static/js/codeplug/records.js";
-import { parse, stringify, detect, exportTable, importTable, exportAll, importAll, ORDER } from "../static/js/codeplug/csv.js";
+import { parse, stringify, decodeText, detect, exportTable, importTable, exportAll, importAll, ORDER } from "../static/js/codeplug/csv.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const sim = () => decode(CodeplugImage.from(new Uint8Array(readFileSync(join(DIR, "codeplug_sim.bin"))).slice(0, CODEPLUG_SPAN)));
@@ -24,6 +24,17 @@ test("parse: quotes, doubled quotes, newlines in a field, CRLF, BOM, blank lines
 test("parse: semicolon and tab files", () => {
 	assert.deepEqual(parse("Name;RX\nA;438,25\n"), [["Name", "RX"], ["A", "438,25"]]);
 	assert.deepEqual(parse("Name\tRX\nA\t438.25"), [["Name", "RX"], ["A", "438.25"]]);
+});
+
+test("decodeText: UTF-8, and a spreadsheet's GBK or Windows-1252", () => {
+	const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
+	const read = (...parts) => decodeText(Uint8Array.from(parts.flat()));
+	const zhongji = [0xD6, 0xD0, 0xBC, 0xCC];	// 中继 in GBK
+	assert.equal(decodeText(new TextEncoder().encode("\uFEFFName\n中继 Café")), "Name\n中继 Café");
+	assert.equal(read(ascii("Name\n"), zhongji, ascii(",438.25\n")), "Name\n中继,438.25\n");
+	assert.equal(read(zhongji), "中继", "at the very end of the file");
+	assert.equal(read(ascii("Caf"), 0xE9, ascii("\nZ"), 0xFC, ascii("rich,Ni"), 0xF1, ascii("o")), "Café\nZürich,Niño");
+	assert.equal(read(ascii("Ren"), 0xE9), "René");
 });
 
 test("stringify quotes what needs it and parses back", () => {

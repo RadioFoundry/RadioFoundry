@@ -62,6 +62,29 @@ function sniff(text) {
 	return ",";
 }
 
+// A CSV file's text. UTF-8 when it is valid UTF-8; else what a spreadsheet saves in the system's code page: GBK
+// (Chinese) or Windows-1252 (Western). A GB2312 character is two bytes of 0x80 and up, so in Chinese text such bytes
+// come in even runs; an accented Latin letter usually stands alone among ASCII
+export function decodeText(bytes) {
+	try {
+		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+	} catch { /* not UTF-8 */ }
+	let run = 0, paired = true;
+	for (const b of bytes) {
+		if (b >= 0x80) run++;
+		else {
+			if (run % 2) paired = false;
+			run = 0;
+		}
+	}
+	if (paired && run % 2 === 0) {
+		try {
+			return new TextDecoder("gbk", { fatal: true }).decode(bytes);
+		} catch { /* not GBK either */ }
+	}
+	return new TextDecoder("windows-1252").decode(bytes);
+}
+
 export function stringify(rows) {
 	const cell = (v) => {
 		const s = v == null ? "" : String(v);
