@@ -198,6 +198,39 @@ def test_unconfirmed_data_rx(radio, sdr_bench, pytestconfig):
     assert d["data.rx_blocks"] >= 4 and d["data.rx_crc_errors"] == 0 and d["data.rx_blocks_stale"] == 0, d
 
 
+@pytest.mark.feature("dmr_data_rx", optional=True)
+@pytest.mark.rf
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_ptt_yields_to_direct_own_color_data(radio, sdr_bench, pytestconfig):
+    """Polite access, not the modem, refuses PTT while same-color data is arriving in direct mode."""
+    freq, cc, own, _ = _setup(radio, pytestconfig, tx=True)
+    need_radio_tx(radio)
+    dmr = radio.view(["dmr"])
+    if dmr["dmr.codec"] != "1":
+        skip("not_built", "direct voice PTT needs a vocoder")
+    if dmr["dmr.rmo"] != "0" or dmr["dmr.sfr_role"] != "0" or int(dmr["dmr.cc"]) != cc:
+        skip("state", "the test needs a direct channel with the bench color code and no SFR role")
+    before = radio.view(["dmr_stats"])
+    packets = radio.data_view()["data.rx_packets"]
+    with sdr_bench.lease():
+        # Seven bursts per packet, with no gaps between packets, so PTT need not be timed to a single burst.
+        job = sdr_bench.transmit(f"data --dst {own} --src {BENCH_SRC} --octets 40 --preambles 2 --repeat 8",
+                                 freq, cc, expect_s=8 * 7 * 0.06, background=True)
+        try:
+            radio.wait_for(lambda v: int(v["data.rx_packets"]) > packets, 2.0, sections=("dmr_data_stats",),
+                           what="a direct data packet received")
+            radio.ptt_for(0.2)
+            if job.poll() is not None:
+                skip("bench", "the data transmission ended before the PTT check")
+        finally:
+            job.kill()
+    after = radio.view(["dmr", "dmr_stats"])
+    d = _deltas(before, after, ["call.tx_calls", "call.tx_denied"])
+    assert d == {"call.tx_calls": 0, "call.tx_denied": 1} and after["dmr.tx_error"] == "busy", (d, after)
+
+
 @pytest.mark.feature("dmr_confirmed")
 @pytest.mark.rf
 @pytest.mark.radio_tx
