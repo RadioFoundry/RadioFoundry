@@ -248,7 +248,8 @@ know) is **parked**: the radio
 tunes its receive frequency with the DMR modem off, the squelch never opens, PTT is refused as a mode not in this
 build, scan and dual watch skip it, roaming doesn't take it as a repeater and it can't be copied to the VFO (the VFO
 holds plain FM and DMR only). Its mode word is the kind's short name (`?` for an unknown id), and Home says the mode
-is not in this build. A built kind's mode module takes the channel instead.
+is not in this build. A built kind's mode module takes the channel instead. A P25 channel that sends AES shows as
+`P-AES` on the status strip and in the channel list, and as `P25 AES` on its Mode row ([p25-aes.md](p25-aes.md) 5).
 
 The firmware applies tags when it reads a channel (`codeplug_channel`), so every caller sees the kind. A codeplug with
 no tag pays one walk of the tag range per change of the area.

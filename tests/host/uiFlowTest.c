@@ -411,6 +411,10 @@ static const flow_t flows[] = {
 	  "p25 nxdn p25aes ok 5 ok down down ok ok down down down down down down ok down ok long:ok back back back",
 	  "ok 5 ok down down down down down down down down down", "screen=channel focus=Encrypt_IDs shows=Off", 12,
 	  false },
+	// The channel list names the mode as the Mode row does, in the short form
+	{ "C list: a stored P25 AES channel says P-AES",
+	  "p25 nxdn p25aes ok 5 ok down down ok ok long:ok back back back", "ok 5", "screen=channels shows=P-AES", 2,
+	  false },
 #endif
 #endif
 #endif
