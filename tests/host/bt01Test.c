@@ -333,6 +333,27 @@ static void test_zone_list(void)
 	const uint8_t up[6] = { 0x04, 0x2C, 0x01, 0x55, 0x01, 0x01 };
 	pl(&m, up, 6);
 	CHECK(next(&m, 0) == 0 && m.acts == 1);
+	// the same step sent again before the channel record went (a busy channel, the record a second late): a resend,
+	// not a second step (#1805: 1, 2, 3, 5)
+	m.acts = 0;
+	pl(&m, up, 6);
+	CHECK(next(&m, 0) == 0 && m.acts == 0);
+	const uint8_t rec[6] = { 0x04, 0x2C, 0x07, 0x00, 0x00, 0x00 };
+	pl(&m, rec, 6);
+	CHECK(next(&m, 0) == 2u + 0x75u + 1u && !m.go_wait);	// the record went: the next step is a new one
+	pl(&m, up, 6);
+	CHECK(next(&m, 0) == 0 && m.acts == 1);
+	// with no record at all, the same step counts as new again after BT01_GO_WAIT
+	m.acts = 0;
+	bt01_tick(&m, 100000);
+	pl(&m, up, 6);
+	CHECK(m.acts == 0);
+	bt01_tick(&m, 100000 + 3900);
+	pl(&m, up, 6);
+	CHECK(m.acts == 0);
+	bt01_tick(&m, 100000 + 4100);
+	pl(&m, up, 6);
+	CHECK(m.acts == 1);
 	uint8_t val = 0xFF;
 	CHECK(bt01_setting(&m.act, &val, 5, 0) == HAL_BT_MIC_SET_CHANNEL && val == 1);
 	const bt01_act_t wrap_up = { 0x04, 0x2C, 5, 1 }, wrap_down = { 0x04, 0x2D, 0xF9, 0 };

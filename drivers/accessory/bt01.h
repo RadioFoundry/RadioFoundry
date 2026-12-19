@@ -39,6 +39,7 @@
 #define BT01_NO_BLOCK		0xFFu	// bt01_t.block: none asked for
 #define BT01_HOME		9u	// the radio's screen byte for its home screen
 #define BT01_ZONE_WAIT		125u	// a zone pick's wait for the radio to show it, 16 ms units (2 s)
+#define BT01_GO_WAIT		250u	// 16 ms units, 4 s: a channel step's resends come 1 s apart, 4 sends at most
 #define BT01_ARG_TX		0xFFu	// an answer's argument filled in when it goes: 1 when the radio transmits
 #define BT01_PTT_MAX		3750u	// the longest PTT hold, 16 ms units (60 s): see bt01_tick
 // The status's byte 3 (the 5A push, the 04 5A answer): bit 0 the radio transmits; the GPS bits are the only thing the
@@ -91,10 +92,13 @@ typedef struct {
 	uint8_t acts;			// requests the core has not taken (act holds the last)
 	uint8_t zone_to;		// a zone the microphone picked that the radio doesn't show yet, BT01_NO_ZONE none
 	uint8_t zone_at;		// when it was picked, in 16 ms units
+	uint8_t go_p1, go_p2;		// the last channel step taken (04 2C/2D 55: its position and direction)
+	bool go_wait;			// that step's channel record isn't sent yet: the same step again is a resend
 	bt01_act_t act;
 	uint16_t sent_ms;		// the last payload sent (low 16 bits: the gaps are far shorter)
 	uint16_t last_ms;		// the last frame (low 16 bits: the timeout is far shorter)
 	uint16_t ptt_at;		// when PTT went down, 16 ms units, 0 up (bt01_tick)
+	uint16_t go_at;			// when go_wait began, 16 ms units, 0 not yet (bt01_tick): BT01_GO_WAIT at most
 } bt01_t;
 
 // Another zone for the microphone's zone list: the core's answer to the last ask (hal_bt_t.mic_zone), index
@@ -153,6 +157,7 @@ static inline void bt01_down(bt01_t *m)
 	m->zone_to = 0xFFu;
 	m->due = 0;
 	m->again = false;
+	m->go_wait = false;
 	bt01_release(m);
 }
 
@@ -226,10 +231,18 @@ static inline void bt01_payload(bt01_t *m, const uint8_t *p, uint16_t kept, uint
 		uint8_t sel = kept > 1u && p[1] != BT01_NO_BLOCK ? p[1] : 0u;
 		if ((sel == 0x2Cu || sel == 0x2Du) && kept > 5u && p[3] == BT01_GOTO) {
 			// channel up or down: the core moves to position p[4] (p[5] 1 up, 0 down); the record goes once the
-			// channel changed (a push), the microphone waits for it
-			const bt01_act_t go = { BT01_ID_BLOCK, sel, p[4], p[5] };
-			m->act = go;
-			m->acts++;
+			// channel changed (a push), the microphone waits for it. It sends the step again when the record is a
+			// second late (a busy channel): the same step before the record went is that one, already taken. The
+			// core steps from where the radio is, so taking it again stepped over a channel (#1805: 1, 2, 3, 5)
+			if (!m->go_wait || p[4] != m->go_p1 || p[5] != m->go_p2) {
+				const bt01_act_t go = { BT01_ID_BLOCK, sel, p[4], p[5] };
+				m->act = go;
+				m->acts++;
+				m->go_p1 = p[4];
+				m->go_p2 = p[5];
+				m->go_wait = true;
+				m->go_at = 0;
+			}
 		} else {
 			m->block = sel;
 			m->page = kept > 2u ? p[2] : 0u;
@@ -309,6 +322,13 @@ static inline bool bt01_tick(bt01_t *m, uint32_t now)
 {
 	if (m->zone_to != 0xFFu && (uint8_t)((uint8_t)(now >> 4) - m->zone_at) >= BT01_ZONE_WAIT) {
 		m->zone_to = 0xFFu;	// the radio didn't take the zone: answer with what it shows
+	}
+	if (!m->go_wait) {
+		m->go_at = 0;
+	} else if (m->go_at == 0u) {
+		m->go_at = (uint16_t)((now >> 4) | 1u);
+	} else if ((uint16_t)((uint16_t)((now >> 4) | 1u) - m->go_at) >= BT01_GO_WAIT) {
+		m->go_wait = false;	// no record went (not yet checked): the same step is a new press again
 	}
 	// The microphone answers the radio's pushes whether or not its PTT is down, so a release lost on the way would
 	// hold the transmitter for as long as it stays linked: a hold ends BT01_PTT_MAX after PTT went down (bench: two
@@ -859,6 +879,9 @@ static inline uint16_t bt01_next(bt01_t *m, const hal_bt_mic_view_t *v, const ch
 	}
 	if (sel != BT01_NO_BLOCK) {
 		n = bt01_block(out, sel, page, arg, v, ver, z, f);
+		if (sel == 0x2Cu || sel == 0x2Du) {
+			m->go_wait = false;	// the channel record: a step after this is a new one
+		}
 	}
 	if (n != 0u) {
 		out[n] = bt01_sum(out, n);
