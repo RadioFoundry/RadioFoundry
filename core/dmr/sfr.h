@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "dmr/dmrVoicePlayout.h"
 
 // Roles, as stored per channel (sfrChannelSettings_t.role)
 typedef enum
@@ -184,6 +185,7 @@ typedef struct
 	sfrConfig_t cfg;
 
 	sfrBurst_t  queue[SFR_QUEUE_SIZE];
+	uint8_t     queuedNetLc[SFR_QUEUE_SIZE][SFR_LC_LENGTH];	// valid only for queued network voice
 	uint8_t     head;			// next out
 	uint8_t     count;
 
@@ -206,9 +208,16 @@ typedef struct
 	bool        netDropping;	// an RF call cut into it: the rest of it is refused
 	uint32_t    netLastMs;
 	uint8_t     netLc[SFR_LC_LENGTH];
+	bool        netTxOpen;		// a network voice call is on air
+	bool        netTxHeader;		// its header supplied the LC
+	uint8_t     netTxIndex;		// last voice position sent, 6 before voice
+	uint8_t     netTxLc[SFR_LC_LENGTH];
 
 	// The outbound slot
 	bool        keyed;
+	bool        netVoiceOpen;		// a voice superframe is on air (either origin)
+	uint8_t     voiceOrigin;		// SFR_BURST_FLAG_NET or 0
+	dmrVoicePlayout_t netVoice;	// next A-F position for that superframe
 	uint32_t    lastTrafficMs;	// last burst sent that wasn't idle
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
@@ -259,17 +268,28 @@ static inline const uint8_t *sfrEngineTxLc(const sfrEngine_t *e)
 
 #define SFR_UP_SEND					0x01		// send the burst
 #define SFR_UP_HEADER_FIRST			0x02		// send a voice LC header (from the call's LC) before it
+#define SFR_UP_LOST_FIRST			0x04		// close the previous announced call with DMR_LOST first
+#define SFR_UP_FILL					0x08		// send silence from *fillFirst up to the voice burst first
 
 typedef struct
 {
 	bool     open;				// a call is going up
 	bool     headerSent;		// its voice LC header (heard or made) has gone up
+	bool     voiceSent;
+	uint8_t  lastSeq;
 	uint32_t lastMs;
+	uint8_t  lc[SFR_LC_LENGTH];
 } sfrUplink_t;
 
 void    sfrUplinkReset(sfrUplink_t *u);
-uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, bool lcKnown, uint32_t nowMs);
+uint8_t sfrUplinkBurst(sfrUplink_t *u, const sfrBurst_t *b, const uint8_t *callLc, uint32_t nowMs, uint8_t *fillFirst);
+void    sfrUplinkTouch(sfrUplink_t *u, uint32_t nowMs);
 bool    sfrUplinkLost(sfrUplink_t *u, uint32_t nowMs);// true once: send DMR_LOST
+
+static inline const uint8_t *sfrUplinkLc(const sfrUplink_t *u)
+{
+	return u->lc;
+}
 
 // The checksum of a data burst's info bits, as the HR-C6000 gives them (12 bytes): RS(12,9) of the voice LC header
 // and terminator, CRC-CCITT of the PI header, CSBK, MBC and data headers, with their masks. Blocks: true (the packet's

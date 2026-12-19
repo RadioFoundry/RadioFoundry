@@ -454,6 +454,12 @@ A host writes DMR frames only while its space copy
 is above 1 (2.4). A call therefore arrives as a clump (idle bursts +
 headers, as far as space allows) and then at the network rate, about one frame per 60 ms, with jitter.
 
+Buffered split duplex and SFR keep the network voice bursts in their A–F positions. They drop consecutive repeats
+with a known position and send AMBE silence in missing positions before later voice or the host's terminator.
+A voice LC header resets the inferred position. If the control byte is zero and A is missing at the start of a
+superframe, a valid first-fragment EMB identifies B. Continuation EMB cannot distinguish C from D without a position
+from the host. Scheduled split duplex still uses the host's exact slot counters.
+
 ### 3.6 Simplex (Duplex=0) DMR behavior
 
 - One timeslot on air. The host uses DMR_DATA2 / DMR_LOST2 only (slot 1 space is the constant 10).
@@ -581,7 +587,7 @@ Command numbers live in `core/hotspot/mmdvm.h`. Host tools and tests take them b
 | Item | Rule |
 | --- | --- |
 | Uplink | What radios send on the inbound slot, burst by burst, never the radio's own repeat: DMR_DATA1 / DMR_LOST1 when the inbound slot is TS1, DMR_DATA2 / DMR_LOST2 for TS2. Every header, voice burst A-F, terminator, CSBK, data header and block, control byte and RSSI as in 2.8. A voice burst of a call whose header wasn't heard goes up after a header made from the embedded LC. DMR_LOST 300 ms after the last burst of a call without a terminator. |
-| Downlink | The host sends whole streams for the outbound slot as DMR_DATA2 (DMR_DATA1 when the outbound slot is TS1). The radio keys itself, frames them with its own sync / slot type / EMB, fills gaps with idle bursts and runs its own TX hang. Each frame is ACKed or NAKed. Idle bursts from the host: ACK and drop. Repeated terminators: ACK. |
+| Downlink | The host sends whole streams for the outbound slot as DMR_DATA2 (DMR_DATA1 when the outbound slot is TS1). The radio keys itself, frames them with its own sync / slot type / EMB, fills missing voice positions with silence (3.5), and runs its own TX hang with idle bursts. Each frame is ACKed or NAKed. Idle bursts from the host: ACK and drop. Repeated terminators: ACK. |
 | NAKs for downlink frames | 6 RF busy: an inbound call is being repeated, and for the rest of a network stream an RF call cut into (until a new voice header, its terminator, or 1 s without it). 5 full. 4 a burst it can't use. 2 SFR not on. |
 | RF priority | When an RF call starts, what the host had queued is dropped. Busy ends once the inbound call's terminator has been repeated (or the call is lost and what was heard has been repeated), not at the end of the hang. Once the inbound terminator is queued, a new stream from the host is accepted and goes out after it. |
 | DMR_ABORT | Any slot: drops what the host had queued. ACK. |

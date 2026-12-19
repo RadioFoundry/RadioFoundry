@@ -6,6 +6,7 @@
 #include <string.h>
 #include "hotspot/hotspotSplit.h"
 #include "hotspot/hotspot.h"
+#include "hotspot/hotspotData.h"
 #include "hotspot/mmdvm.h"
 #include "hotspot/hotspotUplink.h"
 #include "hotspot/dmrDataFrame.h"
@@ -61,7 +62,6 @@ static struct {
 	uint32_t cooldown_ms;		// when it ends
 	bool tx_overflow;		// a NAK 5 since the last status
 	uint8_t net_index[2];		// last voice position the host sent per slot (control byte 0)
-	bool net_term[2];		// the host's last frame on the slot was a terminator: its repeats are dropped
 	dmr_emb_rx_t emb_rx[2];		// the host's embedded LC per slot
 	uint8_t emb_lc[2][LC_LEN];
 	bool emb_valid[2];
@@ -770,7 +770,7 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 	dmr_tx_burst_t b;
 	const uint8_t *lc = NULL;
 
-	*lc_out = NULL;		// the early returns (idle, a repeated terminator, a NAK) leave no LC: the callers read it
+	*lc_out = NULL;		// the early returns (idle or NAK) leave no LC
 	memset(&b, 0, sizeof(b));
 	*burst = b;		// likewise the burst: tx_sched copies it into the schedule entry on the idle path too
 	if (c & MMDVM_DMR_SYNC_DATA) {
@@ -779,8 +779,8 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 		if (dt == DMR_TYPE_IDLE) {
 			return NET_SKIP;	// the outbound makes its own idle bursts
 		}
-		if ((dt == DMR_TYPE_TERMINATOR_LC) && sp.net_term[k]) {
-			return NET_SKIP;	// the second and third terminators
+		if ((sp.stream == SPLIT_STREAM_BUFFER) && (bsOutboundSpace(&sp.out, ts) == 0)) {
+			return MMDVM_NAK_FULL;
 		}
 		b.kind = dt;
 		b.host_crc = true;		// the host's CRC goes out as sent (CRC_MCU_Control)
@@ -788,6 +788,7 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 			dmrFecBptcDecode(frame, b.payload);
 			b.len = 12;
 			if (dt == DMR_TYPE_VOICE_LC_HEADER) {
+				sp.net_index[k] = HOTSPOT_NET_NO_VOICE_INDEX;
 				dmr_emb_rx_reset(&sp.emb_rx[k]);
 				sp.emb_valid[k] = false;
 			}
@@ -801,20 +802,19 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 			memcpy(b.payload, d.payload, d.length);
 		}
 	} else {
-		uint8_t index;
+		int index = hotspotNetVoiceIndex(c, frame, sp.net_index[k], sp.stream == SPLIT_STREAM_BUFFER);
 
-		if (c & MMDVM_DMR_SYNC_AUDIO) {
-			index = 0;
-		} else if (((c & 0x0F) >= 1) && ((c & 0x0F) <= 5)) {
-			index = c & 0x0F;
-		} else {
-			index = (uint8_t)((sp.net_index[k] + 1) % 6);	// control byte 0: B-F follow in order
+		if (index < 0) {
+			return NET_SKIP;
+		}
+		if ((sp.stream == SPLIT_STREAM_BUFFER) && (bsOutboundSpace(&sp.out, ts) == 0)) {
+			return MMDVM_NAK_FULL;
 		}
 		b.kind = DMR_BURST_VOICE;
-		b.voice_index = index;
+		b.voice_index = (uint8_t)index;
 		b.len = DMR_VOICE_BYTES;
 		hotspot_frame_voice(frame, b.payload);
-		sp.net_index[k] = index;
+		sp.net_index[k] = (uint8_t)index;
 		if ((index >= 1) && (index <= 4)) {
 			// The host's embedded LC (talker alias and GPS pass through): used from the next superframe
 			uint8_t hi, lo, frag[4], cc, lcss, out[LC_LEN];
@@ -832,7 +832,6 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 			lc = sp.emb_lc[k];
 		}
 	}
-	sp.net_term[k] = (b.kind == DMR_BURST_TERMINATOR_LC);
 	*burst = b;
 	*lc_out = lc;
 	return 0;
@@ -853,6 +852,7 @@ static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *fra
 		return 0;
 	}
 	if (r != 0) {
+		sp.tx_overflow |= r == MMDVM_NAK_FULL;
 		return r;
 	}
 	r = bsOutboundPush(&sp.out, ts, &b, lc, now_ms);
@@ -1159,8 +1159,7 @@ static void role_begin(uint8_t role)
 			bsOutboundSetPrebuffer(&sp.out, 1);	// a scheduled burst plays in its own slot
 		}
 		for (int k = 0; k < 2; k++) {
-			sp.net_index[k] = 5;
-			sp.net_term[k] = false;
+			sp.net_index[k] = HOTSPOT_NET_NO_VOICE_INDEX;
 			dmr_emb_rx_reset(&sp.emb_rx[k]);
 			sp.emb_valid[k] = false;
 		}
@@ -1300,6 +1299,7 @@ static void set_role(const uint8_t *p, uint8_t len, uint8_t *res)
 			hotspot_set_power_cap(cap);
 		}
 	}
+	sp.out.scheduled = sp.stream == SPLIT_STREAM_SCHED;
 	sp.options = options;	// after role_end, which clears them
 }
 
@@ -1451,7 +1451,7 @@ static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *r
 			outcome = SPLIT_SCHED_FULL;
 			sp.sch_refused++;
 		} else if ((r == NET_SKIP) && !has_cach) {
-			e->used = false;	// an idle (or a repeated terminator) for that slot: the stream rules fill it
+			e->used = false;	// an idle for that slot: the stream rules fill it
 			outcome = same ? SPLIT_SCHED_REPLACED : SPLIT_SCHED_QUEUED;
 		} else {
 			// A burst, or an idle that carries the slot's CACH: the slot is the host's

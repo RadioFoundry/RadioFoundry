@@ -502,6 +502,20 @@ def test_split_tx_half_voice(radio, sdr_bench, pytestconfig):
     assert len(ok) >= 0.98 * len(cach) and alt >= 0.98 * (len(ok) - 1) and slc_bad == 0
 
 
+@pytest.mark.feature("split_duplex", optional=True)
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+def test_split_tx_half_missing_terminator(radio, sdr_bench, pytestconfig):
+    """A second transmission on the same talkgroup follows an omitted terminator."""
+    need_split(radio)
+    sdr, _, _ = tx_half_run(radio, sdr_bench, pytestconfig, 0, call=CALL[:-1] + CALL)
+    lc = [(b["kind"], b.get("lc")) for b in sdr["bursts"]
+          if b["family"] == "bs" and b["kind"] in ("VLC_HDR", "TERM_LC")]
+    assert [kind for kind, _ in lc] == ["VLC_HDR"] * 3 + ["TERM_LC"] + ["VLC_HDR"] * 3 + ["TERM_LC"], lc
+    assert all(info and info["src"] == 9990301 and info["dst"] == 201 for _, info in lc), lc
+
+
 CONT_TOT_S = 5      # the radio's TX time-out while test_split_tx_half_continuous runs (a setting, put back after)
 CONT_PAST_S = 10    # how long past the time-out in effect the TX half stays keyed
 UNKEY_S = 1.0       # DMR_START 00: unkeyed once drained, at most this late (split-duplex.md 4.1, 5.6)
