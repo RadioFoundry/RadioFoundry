@@ -6,8 +6,10 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_RED, ACT_BACK, ACT_BACK, false, false, 0 },
 	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
 	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
+#ifdef BOARD_HAS_HOME_ARROWS
 	{ KEY_LEFT, ACT_NAV_LEFT, ACT_USER_1, false, true, 0 },
 	{ KEY_RIGHT, ACT_NAV_RIGHT, ACT_USER_4, false, true, 0 },
+#endif
 	{ KEY_STAR, ACT_QUICK, ACT_QUICK, false, false, '*' },
 	{ KEY_HASH, ACT_CONTEXT, ACT_CONTEXT, false, false, '#' },
 	{ KEY_0, ACT_DIGIT_0, ACT_DIGIT_0, false, false, 0 },
@@ -28,6 +30,8 @@ static const keymap_entry_t keymap[] = {
 // Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h): the side keys top to bottom
 static const uint8_t side_keys[] = { KEY_SK1, KEY_SK2 };
 static const char *const side_key_names[] = { "SK1", "SK2" };
+#ifdef BOARD_HAS_HOME_ARROWS
 // The arrows left and right of the 4-way key are printed P1 and P2: programmable on Home, arrows in the menus
 static const uint8_t home_keys[] = { KEY_LEFT, KEY_RIGHT };
 static const char *const home_key_names[] = { "P1", "P2" };
+#endif

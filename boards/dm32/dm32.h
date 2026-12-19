@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "board.h"
+#include <pins.h>
 #include "cal/baofeng/baofeng_cal.h"
 #include "hal_flash.h"
 #include "dmr_glue.h"
@@ -31,6 +32,8 @@ extern const hal_radio_t dm32_radio;
 bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 extern const hal_power_t board_power;
 
+#ifndef BOARD_KEY_BITS_DEFINED
+#define BOARD_HAS_HOME_ARROWS 1
 // Physical key bits returned by dm32_input.scan() (matrix in docs/spec/hardware-dm32.md 6.1, 6.2)
 enum {
 	KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
@@ -38,6 +41,7 @@ enum {
 	KEY_SK1, KEY_SK2, KEY_PTT,
 	KEY_COUNT
 };
+#endif
 
 // The LCD data lines DB0-DB4 are also the keypad rows: the display and the key scan take turns (board.c)
 void dm32_lcdbus_lock(void);
