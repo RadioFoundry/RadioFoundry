@@ -28,3 +28,12 @@ rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
 
 run-boards:: rxExtBandsTest
 	./rxExtBandsTest
+
+# The board.* view rows: the board's own keys, then the shared PTT gate's log from board.ptt_gate (view_rows.h)
+TESTS   += viewRowsTest
+viewRowsTest: $(HERE)viewRowsTest.c $(HERE)../view_rows.h $(ROOT)/drivers/input/sharedptt/shared_ptt.c \
+		$(ROOT)/drivers/input/sharedptt/shared_ptt.h $(ROOT)/drivers/input/plugptt/plug_ptt.c
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
+
+run-boards:: viewRowsTest
+	./viewRowsTest
