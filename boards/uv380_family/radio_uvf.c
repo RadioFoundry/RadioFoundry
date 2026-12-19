@@ -3,7 +3,7 @@
 // UV380 family radio: AT1846S (I2C3) + HR_C6000 (bit-banged config SPI, voice SPI2) + RF path GPIOs + APC DAC +
 // calibration. FM receive and transmit (docs/spec/hardware-dm1701.md 4-8, 12; docs/spec/modem-hrc6000.md 3, 8), and the
 // RF side of DMR (modem-hrc6000.md 3.1, 4.3; hardware-dm1701.md 5.3, 6): set_mode(DMR) puts both chips in DMR and starts
-// the slot engine (platform/stm32f4/hrc/dmr_glue.c); tx() in DMR only arms the per-burst keying (TX frequency and PA drive) and the PA
+// the slot engine (platform/cortexm/hrc/dmr_glue.c); tx() in DMR only arms the per-burst keying (TX frequency and PA drive) and the PA
 // then follows the bursts from the modem interrupts through uvf_rf_dmr_switch(), which writes AT1846S reg 0x30
 // directly over I2C3 (never through the task-level driver and its cache, which is resynced when DMR TX ends).
 // tx_off() in DMR belongs after DMR_EV_TX_DONE; called while a transmission runs it drops it.
@@ -25,7 +25,7 @@
 #include "radio/pa_sweep.h"
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "hrc/hrc_bus.h"
-#include "hrc/i2s_pcm.h"
+#include "hrc/hrc_pcm.h"
 #include "dmr_uvf.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -266,8 +266,8 @@ static const at1846s_bus_t rf_bus = { .write = rf_write, .read = rf_read, .delay
 // --- HR_C6000 bus: bit-banged config SPI on PE2-PE5 (hardware-dm1701.md 4.2) ---
 
 // The configuration port on PE2-PE5 and the voice port on SPI2 (PB13-PB15, AF5, chip select PIN_C6000_VCS): mode 2,
-// PCLK1 / 8 = 4.5 MHz. The shared transfers (platform/stm32f4/hrc/hrc_bus.c) mask the modem interrupts around each
-static const stm32_hrc_bus_cfg_t modem_cfg = {
+// PCLK1 / 8 = 4.5 MHz. The shared transfers (platform/cortexm/hrc/hrc_bus.c) mask the modem interrupts around each
+static const hrc_ports_cfg_t modem_cfg = {
 	.port = GPIOE,
 	.cs = PIN_MASK(PIN_C6000_CS), .clk = PIN_MASK(PIN_C6000_CLK), .mosi = PIN_MASK(PIN_C6000_MOSI),
 	.miso = PIN_MASK(PIN_C6000_MISO),
@@ -279,7 +279,7 @@ static hrc_bus_t modem_bus;
 static void voice_spi_setup(void)
 {
 	stm32_pin_af(GPIOB, VOICE_SPI_PINS, GPIO_AF5_SPI2, false, GPIO_NOPULL);
-	stm32_hrc_bus_init(&modem_cfg, &modem_bus);
+	hrc_ports_init(&modem_cfg, &modem_bus);
 }
 
 // --- APC DAC and RF path GPIOs (hardware-dm1701.md 6, 7) ---
@@ -568,7 +568,7 @@ bool uvf_rf_dmr_switch(bool tx)
 	uint16_t first = r.key_st[0].us;	// no earlier than DMR_KEY_MIN_US after the interrupt
 	uint32_t until;
 	// a BS outbound or the air interface's continuous transmission keys once: its end drops the PA
-	r.key_timed = !stm32_hrc_dmr_bs_boundary_us(&until) && !stm32_hrc_dmr_tx_continuous();
+	r.key_timed = !hrc_glue_dmr_bs_boundary_us(&until) && !hrc_glue_dmr_tx_continuous();
 	TIM7->CR1 = 0;
 	TIM7->CNT = 0;
 	TIM7->ARR = (uint32_t)(DMR_KEY_INT_AHEAD_US - first) - 1u;
@@ -601,11 +601,11 @@ static void dmr_tx_end(void);
 #if CONFIG_AIR
 // The FM copy through the AT1846S: flat to about 2.75 kHz, and to 3.1 kHz with this measured inverse
 static const int16_t copy_eq[8] = { -761, 2381, -8041, 23898, -2859, 1761, -113, 117 };
-const hal_baseband_t uvf_copy = STM32_HRC_BASEBAND(3100u, copy_eq, 8, 3);
+const hal_baseband_t uvf_copy = HRC_GLUE_BASEBAND(3100u, copy_eq, 8, 3);
 #endif
 
 // The shared DMR glue's view of this board: the modem's interrupt lines are PC0-PC2
-static const stm32_hrc_dmr_board_t dmr_board = {
+static const hrc_glue_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
 	.rf_switch = uvf_rf_dmr_switch,
 	.ts_service = uvf_rf_dmr_service,
@@ -615,6 +615,11 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 	// The AT1846S's DMR set-up gives the HR_C6000 the low-frequency baseband with its audio filters off
 	// (hardware-dm1701.md, Air interface)
 	.air_tap = &uvf_copy,
+#if defined(RFOUNDRY_POWER_10W) && RFOUNDRY_POWER_10W
+	// The MD-UV390 Plus 10 W's records with a sync detection don't hold the sync where the driver reads it, so P25
+	// lost every unit after the first two (hardware-mduv380.md 3.1): it receives through the FM copy only
+	.air_rx_copy = true,
+#endif
 	// P25 and NXDN checked on air both ways on a radio of the family (hardware-dm1701.md, Air interface): the same
 	// chips and code on every one
 	.air_verified = true,
@@ -629,8 +634,8 @@ static void dmr_disarm(void)
 {
 	r.dmr_armed = false;
 	key_timer_stop();
-	if (stm32_hrc_dmr_tx_active()) {
-		stm32_hrc_dmr_tx_drop();
+	if (hrc_glue_dmr_tx_active()) {
+		hrc_glue_dmr_tx_drop();
 	}
 	pa_off();
 }
@@ -658,7 +663,7 @@ static void rf_resync(void)
 // (i2s_pcm.c, modem-hrc6000.md 8). Off before a DMR set-up or a transmission, on after the FM receive rows
 static void fifo_fm(bool on)
 {
-	stm32_i2s_pcm_fm_chip(on ? &r.modem : NULL);
+	hrc_pcm_fm_chip(on ? &r.modem : NULL);
 }
 
 // HR_C6000 into DMR (modem-hrc6000.md 3.1) with the DMR modulation pair for the frequency, then the slot engine
@@ -669,7 +674,7 @@ static void dmr_enter(void)
 #if CONFIG_DMR
 	count(hrc6000_dmr_enter(&r.modem, cal.dmr_i, cal.dmr_q, hrc6000_mic_gain(DMR_MIC_GAIN, r.mic_offset_db)));
 #endif
-	stm32_hrc_dmr_enter();
+	hrc_glue_dmr_enter();
 }
 
 // --- hal_radio_t ---
@@ -683,22 +688,6 @@ static bool pcm_wanted;		// DMR voice PCM is playing
 static bool volume_zero = false;	// knob at the bottom: silent (the lowest gain, -31 dB, is still audible)
 static bool fm_muted;		// the core's speaker_mute: FM silent, its feed-through (and APRS's I2S copy) kept
 static SemaphoreHandle_t speaker_lock;
-
-// HR_C6000 codec set for PCM playback: DAC to the line out (4:0xE2 bit 1), and in DMR the codec under MCU control
-// (4:0xE0 = 0xC9) with the I2S mode bits of 4:0x22 (0x06, as at init and in the 0x86 TX start) kept set
-static void pcm_codec_on(void)
-{
-	uint8_t v;
-	if (hrc_read(&r.modem, 4, 0xE2, &v) && (v & 0x02u) == 0) {
-		count(hrc_write(&r.modem, 4, 0xE2, (uint8_t)(v | 0x02u)));
-	}
-	if (r.mode == RADIO_MODE_DMR) {
-		count(hrc_write(&r.modem, 4, 0xE0, 0xC9));
-		if (hrc_read(&r.modem, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
-			count(hrc_write(&r.modem, 4, 0x22, (uint8_t)(v | 0x06u)));
-		}
-	}
-}
 
 static void speaker_apply(void)
 {
@@ -714,7 +703,7 @@ static void speaker_apply(void)
 	count(hrc6000_fm_audio(&r.modem, fm));	// FM feed-through only for FM; PCM comes from the codec DAC
 	if (on) {
 		if (pcm) {
-			pcm_codec_on();
+			count(hrc6000_pcm_out(&r.modem, r.mode == RADIO_MODE_DMR));
 		}
 		PIN_WRITE(PIN_RX_AUDIO_MUX, true);	// HR_C6000 line out to the amp
 		PIN_WRITE(PIN_AMP_EN, true);
@@ -791,7 +780,7 @@ static void init(void)
 	fifo_fm(true);
 	audio(false);
 	r.diag.c6000_ok = hrc_read(&r.modem, 4, 0x10, &r.diag.c6000_r10);
-	stm32_hrc_dmr_init(&r.modem, &dmr_board);
+	hrc_glue_dmr_init(&r.modem, &dmr_board);
 	key_timer_setup();
 #if CONFIG_DMR
 	pa_keyup_init(&keyup_cfg, KEYUP_MAX_AHEAD_US, DAC_MAX);
@@ -831,7 +820,7 @@ static void set_mode(radio_mode_t mode)
 	} else {
 		if (prev == RADIO_MODE_DMR) {
 			dmr_disarm();
-			stm32_hrc_dmr_leave();
+			hrc_glue_dmr_leave();
 			rf_resync();	// retunes only after DMR bursts; rx_retune below otherwise
 			r.tx_on = false;
 			uvf_backlight_tx(false);
@@ -875,10 +864,7 @@ static void inject_stop(void)
 	}
 	r.inject = false;
 	uvf_pwm_audio(NULL);
-	uint8_t e0;
-	if (hrc_read(&r.modem, 4, 0xE0, &e0)) {
-		count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
-	}
+	count(hrc6000_codec_input(&r.modem, 0));	// the microphone again
 	count(hrc_set_mic_gain(&r.modem, hrc6000_mic_gain(FM_MIC_GAIN, r.mic_offset_db)));	// at the user's level
 }
 
@@ -891,13 +877,8 @@ bool uvf_fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	if (!r.tx_on || r.mode != RADIO_MODE_FM || mode != AUDIO_TAP_VOICE) {
 		return false;	// flat (0x34's processing off) isn't offered: the PWM path stops at the codec's 3.5 kHz
 	}
-	uint8_t e0;
-	if (!hrc_read(&r.modem, 4, 0xE0, &e0)) {
-		count(false);
-		return false;
-	}
 	uvf_pwm_audio(pull);
-	count(hrc_write(&r.modem, 4, 0xE0, (uint8_t)((e0 & ~0x40u) | 0x06u)));
+	count(hrc6000_codec_input(&r.modem, HRC6000_E0_MIC_P | HRC6000_E0_MIC_N));
 	count(hrc_set_mic_gain(&r.modem, FM_MIC_GAIN));	// the PWM level is scaled for this gain, not the user's Mic gain
 	r.inject = true;
 	return true;
@@ -976,7 +957,7 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone, bool ke
 		// New channel: the DMR modulation pair for it, and the receiver searches again (5.1). Back from our own
 		// transmission on the same channel the engine has already restarted it, or kept a repeater's timing
 		count(hrc_set_mod_gain(&r.modem, cal.dmr_i, cal.dmr_q));
-		stm32_hrc_dmr_rx_restart();
+		hrc_glue_dmr_rx_restart();
 	}
 	r.tx_on = false;
 	uvf_backlight_tx(false);
@@ -1154,7 +1135,7 @@ static bool tx_drive_now(uint16_t drive)
 	return pa_sweep_gate(&fm_top, drive, DAC_MAX, sweep_write);
 }
 
-// stm32_hrc_dmr_board_t.tx_end: the burst switch left the AT1846S receiving
+// hrc_glue_dmr_board_t.tx_end: the burst switch left the AT1846S receiving
 static void dmr_tx_end(void)
 {
 	tx_end(true);
@@ -1162,7 +1143,7 @@ static void dmr_tx_end(void)
 
 static void status(radio_status_t *st)
 {
-	if (stm32_hrc_dmr_tx_active() || r.afsk) {
+	if (hrc_glue_dmr_tx_active() || r.afsk) {
 		*st = r.last_status;	// keep I2C3 free for the per-burst switching / the AFSK tone switching
 		return;
 	}
@@ -1395,7 +1376,7 @@ const hal_radio_t uvf_radio = {
 	.rx = rx,
 	.tx = tx,
 	.tx_off = tx_off,
-	.dmr_tx_end = stm32_hrc_dmr_tx_end,
+	.dmr_tx_end = hrc_glue_dmr_tx_end,
 	.status = status,
 	.audio = audio,
 	.speaker_mute = speaker_mute,

@@ -79,6 +79,9 @@ def run(sim, flash, job, want_spi=False, board="dm1701"):
         return out, result, log
 
 
+# A 4 KB block of 0xFF with a few bytes set (a NAND block's markers): the case LZ4 serves
+MARKED = bytes(0x5A if i in (0, 1, 2048, 4095) else 0xFF for i in range(4096))
+
 # A peripheral address PEEK must refuse on each short-record target: its flash controller
 CONTROLLER = {"gd32f30x": 0x40022000, "at32f43x": 0x40023C00}
 
@@ -100,6 +103,7 @@ def short_main(sim, target):
         o, e = base - 0x08000000, end - 0x08000000
         first = f4stub.sector_of(t.sectors(1024), base)[0]
         flash = bytearray((i * 5 + 3 + (i >> 11)) & 0xFF for i in range(0x100000))
+        flash[0x3000:0x4000] = MARKED     # in the bootloader, which every board reads back below
         flash[o:o + 4] = (0x20017FF0).to_bytes(4, "little")
         app = bytearray((i * 3 + (i >> 9)) & 0xFF for i in range(250000))
         app[:4] = (0x20017FF0).to_bytes(4, "little")
@@ -137,10 +141,11 @@ def short_main(sim, target):
                 r.erase(first - 1)                  # the tool's own refusal: the board's protected bootloader
             except f4stub.F4Error as ex:
                 refused = str(ex)
-            return got, bad, refused
+            return got, bad, refused, r.packed
 
-        out, (got, bad, refused), log = run(sim, bytes(flash), reads, board=bid)
+        out, (got, bad, refused, packed), log = run(sim, bytes(flash), reads, board=bid)
         check(got == bytes(flash[:0x10000]), "%s: read-back of the bootloader" % bid)
+        check(packed > 0, "%s: READ blocks LZ4-compressed by the engine and decoded (%d)" % (bid, packed))
         check(bad == [], "%s: the engine refuses bootloader erase and program, the interlock, the other magic, a "
               "peripheral peek (%s)" % (bid, bad))
         check(refused is not None and "protected" in refused, "%s: the tool refuses the bootloader first (%s)" % (bid, refused))
@@ -223,6 +228,7 @@ def main():
 
     def reads(r, d):
         got = r.read_flash(0x08000000, 0x10000)
+        packed.append(r.packed)
         peek = r.peek(0x08000010, 16)
         bad = []
         for op, payload in ((f4stub.OP_ERASE, bytes([1]) + f4stub.MAGIC.to_bytes(4, "big")),
@@ -236,7 +242,9 @@ def main():
                 pass
         return got, peek, bad
 
+    packed = []
     out, (got, peek, bad), log = run(sim, bytes(flash), reads)
+    check(packed == [0], "the STM32F4 stub answers READ raw (%s)" % packed)
     check(got == bytes(flash[:0x10000]) and peek == bytes(flash[0x10:0x20]), "read-back and peek of the bootloader")
     check(bad == [], "refusals: bootloader erase, interlocked erase, bootloader program, peripheral peek (%s)" % bad)
     check(out == bytes(flash) and "erase" not in log, "nothing changed by the refused requests")

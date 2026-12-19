@@ -173,10 +173,11 @@ static bool f_apc(void *ctx, uint32_t hz, uint8_t power, uint16_t *dac)
 #if CONFIG_MD9600_TX
 static uint16_t apc_floor_value;
 
-static uint16_t f_apc_floor(void *ctx, uint8_t band)
+static uint16_t f_apc_floor(void *ctx, uint32_t hz, uint16_t apc)
 {
 	(void)ctx;
-	(void)band;
+	(void)hz;
+	(void)apc;
 	return apc_floor_value;
 }
 #endif
@@ -1042,24 +1043,28 @@ static void test_cal(void)
 		CHECK(md9600_cal_apc(136000000u, R(l), &dac) && dac == row_v[l] * 16);
 	}
 	CHECK(!md9600_cal_apc(446000000u, MD9600_POWER_LEVELS, &dac));
-	// The levels under the lowest row: parts of its drive, in order, never under the ramp floor + one stored count
-	// (VHF 1 W: 0.875 x 992 = 868 is lifted to 886)
-	const uint16_t low_u[MD9600_LOW_LEVELS] = { 526, 624, 726 }, low_v[MD9600_LOW_LEVELS] = { 886, 903, 937 };
+	// The levels under the lowest row: parts of its drive, in order, never under the ramp floor + one stored count. The
+	// floor is a part of the row: UHF 0.47 (384 of 816 here), VHF 0.83 (823 of 992)
+	const uint16_t low_u[MD9600_LOW_LEVELS] = { 526, 624, 726 }, low_v[MD9600_LOW_LEVELS] = { 868, 903, 937 };
 	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
 		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == low_u[l]);
 		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_v[l]);
 	}
-	CHECK(md9600_cal_apc_floor(MD9600_UHF) == 440 && md9600_cal_apc_floor(MD9600_VHF) == 870);
-	CHECK(md9600_cal_apc_floor(2) == 0);
+	// The ramp's floor: the same part of the lowest row, under any drive over it, else none
+	CHECK(md9600_cal_apc_floor(400000000u, 1000) == 384 && md9600_cal_apc_floor(136000000u, 900) == 823);
+	CHECK(md9600_cal_apc_floor(400000000u, low_u[0]) == 384 && md9600_cal_apc_floor(400000000u, 384) == 0);
+	CHECK(md9600_cal_apc_floor(136000000u, low_v[0]) == 823 && md9600_cal_apc_floor(136000000u, 823) == 0);
 	CHECK(md9600_cal_squelch(400000000u, &l1, &l9) && l1 == 140 * 16 && l9 == 60 * 16);
 
-	// A lowest row at the floor: the low levels would drive at or over it and are refused; the rows transmit
+	// A low UHF lowest row (28 x 16 = 448): the floor follows it (211), so the low levels are still their parts
 	cal_put(pa_u[0], 28, 9);
 	md9600_cal_load();
+	const uint16_t low_448[MD9600_LOW_LEVELS] = { 289, 343, 399 };
 	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
-		CHECK(!md9600_cal_apc(400000000u, l, &dac));
+		CHECK(md9600_cal_apc(400000000u, l, &dac) && dac == low_448[l]);
 	}
 	CHECK(md9600_cal_apc(400000000u, R(0), &dac) && dac == 28 * 16);
+	CHECK(md9600_cal_apc_floor(400000000u, 448) == 211);
 	// An erased lowest row: a band the factory never set up for transmit, so every level is refused, the rows above too
 	for (uint32_t i = 0; i < 9u; i++) {
 		cal_put(pa_u[0] + i, 0xFF, 1);
@@ -1070,13 +1075,24 @@ static void test_cal(void)
 	}
 	cal_put(pa_u[0], row_u[0], 9);
 	md9600_cal_load();
-	// A low VHF lowest row (57 x 16 = 912): the parts fall under the floor and are lifted one step apart per level;
-	// 5 W would reach the row and is refused
-	cal_put(pa_v[0], 57, 5);
+	// A radio with a low VHF lowest row (51 x 16 = 816, #1816): the floor is 0.83 of it (677), so the three levels are
+	// their parts of the row, in order and under it
+	cal_put(pa_v[0], 51, 5);
 	md9600_cal_load();
-	CHECK(md9600_cal_apc(136000000u, 0, &dac) && dac == 886);
-	CHECK(md9600_cal_apc(136000000u, 1, &dac) && dac == 902);
-	CHECK(!md9600_cal_apc(136000000u, 2, &dac) && md9600_cal_apc(136000000u, R(0), &dac));
+	const uint16_t low_816[MD9600_LOW_LEVELS] = { 714, 743, 771 };
+	for (uint8_t l = 0; l < MD9600_LOW_LEVELS; l++) {
+		CHECK(md9600_cal_apc(136000000u, l, &dac) && dac == low_816[l]);
+	}
+	CHECK(md9600_cal_apc(136000000u, R(0), &dac) && dac == 816);
+	// and its ramps start there too, never from 0, where the loop loses control
+	CHECK(md9600_cal_apc_floor(136000000u, low_816[0]) == 677 && md9600_cal_apc_floor(136000000u, 816) == 677);
+	// A VHF lowest row so low that the parts fall under the floor (0.83 x 160 = 133): 1 W is lifted one step over it
+	// (149); 2.5 and 5 W would reach the row (165, 181) and are refused, while the row itself transmits
+	cal_put(pa_v[0], 10, 5);
+	md9600_cal_load();
+	CHECK(md9600_cal_apc(136000000u, 0, &dac) && dac == 149);
+	CHECK(!md9600_cal_apc(136000000u, 1, &dac) && !md9600_cal_apc(136000000u, 2, &dac));
+	CHECK(md9600_cal_apc(136000000u, R(0), &dac) && dac == 160);
 	cal_put(pa_v[0], row_v[0], 5);
 	md9600_cal_load();
 

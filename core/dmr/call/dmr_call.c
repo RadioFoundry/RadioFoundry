@@ -12,7 +12,7 @@
 #if CONFIG_SFR
 #include "dmr/sfr.h"
 #endif
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 #include "dmr/ambe/ambeFec.h"
 #define SFR_DUALPATH_DEPTH	3	// bursts held: the repeat of the first comes 90 ms later, after the talker's next
 #endif
@@ -92,9 +92,14 @@ static struct {
 	uint8_t next_index;
 	uint32_t last_voice_ms;	// last voice burst of the call played (arrival)
 	uint32_t last_voice_slot;	// ... its slot counter from the modem, 0 = none
+	uint32_t phase_slot;	// slot counter of the call's last voice burst whose slot is confirmed, 0 = none
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
-	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC
+	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC (or a slot not known yet)
 	bool activity_seen;
+	uint32_t slot_activity_ms;	// the same, through a repeater only with the slot known: for the scan
+	bool slot_activity_seen;
+	uint32_t cc_heard_ms;		// last burst with our CC, any slot or kind
+	bool cc_heard;
 	uint32_t last_data_ms;	// last data or CSBK burst on our slot with our CC (an ACK, SMS, ARS, IP)
 	bool data_seen;
 	uint32_t last_any_ms;	// last burst of any kind / CC (polite to all)
@@ -106,7 +111,7 @@ static struct {
 #if CONFIG_SFR
 	sfrDedup_t sfr_dd;	// SFR user, both copies heard: the voice burst last taken, of either copy
 #endif
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	uint8_t vq_n;		// bursts in vq
 #endif
 	uint32_t last_call_end_ms;
@@ -217,7 +222,7 @@ static struct {
 	void *rx_tap_ctx;
 	rx_seen_t lc_seen;	// listen.accept_bad_crc: LCs that failed their check lately
 } s;
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 // SFR user, dual-path RX: voice bursts taken but not played yet, oldest first (play order; s.vq_n of them). A burst waits
 // while one of its frames failed the FEC and the other copy may still fix it. CPU only, so in the board's CPU RAM
 static struct {
@@ -237,7 +242,7 @@ static struct {
 //   what:  p played, d repeat dropped, e not played (privacy, no key), x other CC, s other slot, o call not played
 //          (filters), n no call yet (late entry waiting), t ignored while transmitting, h call (re)started from it,
 //          k ended the call, - nothing to do
-// The driver side logs the same entries ("drx", platform/stm32f4/hrc/dmr_glue.c), so the two can be diffed.
+// The driver side logs the same entries ("drx", platform/cortexm/hrc/dmr_glue.c), so the two can be diffed.
 
 #if DMR_RX_TRACE
 #define TRACE_PER_LINE	10
@@ -417,7 +422,7 @@ static bool sfr_both(void)
 	return sfr_user() && s.cfg.sfr_rx != DMR_SFR_RX_REPEATER;
 }
 
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 static bool sfr_dualpath_rx(void)
 {
 	return sfr_user() && s.cfg.sfr_rx == DMR_SFR_RX_DUALPATH;
@@ -575,6 +580,8 @@ static bool group_listened(uint32_t tg, uint32_t now)
 		return true;
 	if (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id)
 		return true;
+	if (f->base_group != 0 && tg == f->base_group)
+		return true;
 	if (reply_running(now) && !s.reply.private_call && tg == s.reply.id)
 		return true;
 	for (uint16_t i = 0; f->groups && i < f->group_count; i++)
@@ -645,6 +652,19 @@ static bool rx_resuming(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, ui
 		memcmp(lc, s.term_lc, DMR_LC_BYTES) != 0);
 }
 
+// The call's physical slot (other_slot): from the call's voice bursts, through a repeater only from numbered ones. There
+// a burst with no slot number yet (the TC not locked after a receiver restart) may be the other slot's, and one such
+// burst, carrying this call's LC, set the phase there: the call's own bursts were dropped until it faded (bench, a slot
+// change). The call's slot label only from a burst whose slot is known (a direct mode label can be a guess)
+static void phase_note(const dmr_burst_t *b, uint32_t slot)
+{
+	if (s.rx == RXC_NONE || slot == 0 || (s.cfg.rmo && !ts_known(b)))
+		return;
+	s.phase_slot = slot;
+	if (s.call_ts == 0 && ts_known(b))
+		s.call_ts = b->ts;
+}
+
 // A voice LC (header, or embedded) for our slot: a new call, or a new talker on the call being heard
 static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool late, uint32_t now)
 {
@@ -671,6 +691,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	s.last_rx_ms = now;
 	if (!continuing) {
 		s.rx_voice_heard = false;
+		s.phase_slot = 0;
 	}
 	if (new_talker) {
 		dmr_ta_reset(&s.ta);
@@ -877,7 +898,7 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			s.sink->frame(&v[f * DMR_AMBE_FRAME_BYTES], s.sink->ctx);
 }
 
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 // Bit f set: frame f of a voice burst failed the FEC (its C0 word, the one the vocoder can't do without)
 static uint8_t frames_bad(const uint8_t v[DMR_VOICE_BYTES])
 {
@@ -970,7 +991,7 @@ static void dual_flush(void)
 // A voice burst of a call being played: straight to the sink, or through the dual-path RX queue
 static void rx_voice(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	if (sfr_dualpath_rx()) {
 		dual_take(b, now, slot);
 		return;
@@ -1090,16 +1111,15 @@ static uint32_t pi_mi(const uint8_t *p)
 	return ((uint32_t)p[3] << 24) | ((uint32_t)p[4] << 16) | ((uint32_t)p[5] << 8) | p[6];
 }
 
+// By its own CRC where the burst has it: a modem just retuned can report an idle burst as a PI header with no CRC error
+static bool pi_header_ok(const dmr_burst_t *b)
+{
+	return b->len >= 12 ? dmr_crc16_ok(b->payload, DMR_CRC_MASK_PI) : b->crc_ok && b->len >= 10;
+}
+
 static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 {
-	bool ok = b->crc_ok;
-
-	if (b->len >= 12) {
-		uint16_t crc = (uint16_t)(dmr_crc_ccitt(b->payload, 10) ^ DMR_CRC_MASK_PI);
-
-		ok = b->payload[10] == (uint8_t)(crc >> 8) && b->payload[11] == (uint8_t)crc;
-	}
-	if (!ok || b->len < 10)
+	if (!pi_header_ok(b))
 		return;
 	stats.rx_pi_headers++;
 	if (s.rx == RXC_NONE) {
@@ -1158,6 +1178,19 @@ static bool cc_other(const dmr_burst_t *b)
 	       !(sfr_user() && s.cfg.cc2 >= 0 && b->cc == s.cfg.cc2);
 }
 
+// A burst (not idle) of our color code on our slot or one not known yet. Listen-before-talk and the scan count both.
+// A dual watch look counts the slot not known only on a direct channel: through a repeater the CACH names the slot a
+// few bursts on, and until then the burst may be the other slot's call
+static void activity(uint32_t now, bool slot_known)
+{
+	s.last_activity_ms = now;
+	s.activity_seen = true;
+	if (slot_known || !s.cfg.rmo || s.cfg.listen.both_ts || sfr_user()) {
+		s.slot_activity_ms = now;
+		s.slot_activity_seen = true;
+	}
+}
+
 static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	if (transmitting()) {
@@ -1180,6 +1213,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('x');
 		return;
 	}
+	s.cc_heard_ms = now;
+	s.cc_heard = true;
 	if (b->sync == DMR_SYNC_BS) {
 		s.rpt_last_ms = now;
 		s.rpt_seen = true;
@@ -1205,9 +1240,9 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	}
 	// Once a call is active, slot-counter parity is its physical slot. Some modems relabel that slot mid-call (#509).
-	bool have_call_phase = s.rx != RXC_NONE && s.rx_voice_heard && slot != 0 && s.last_voice_slot != 0;
+	bool have_call_phase = s.rx != RXC_NONE && slot != 0 && s.phase_slot != 0;
 	bool other_slot = have_call_phase
-		? ((slot - s.last_voice_slot) & 1u) != 0
+		? ((slot - s.phase_slot) & 1u) != 0
 		: (!sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts) ||
 			  (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts);
 
@@ -1216,9 +1251,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		TR_WHAT('s');
 		return;
 	}
-	if (b->kind != DMR_BURST_IDLE) {
-		s.last_activity_ms = now;
-		s.activity_seen = true;
+	if (b->kind != DMR_BURST_IDLE && (b->kind != DMR_BURST_PI_HEADER || pi_header_ok(b))) {
+		activity(now, b->ts != 0 || have_call_phase);
 	}
 	if (b->rssi_dbm != 0 && b->rssi_dbm != s.view.rssi_dbm) {
 		int d = b->rssi_dbm - s.view.rssi_dbm;
@@ -1276,7 +1310,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			if (s.rx != RXC_NONE)
 				s.last_rx_ms = now;
 			stats.rx_sfr_dup++;
-#if CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 			if (s.rx == RXC_PLAY && sfr_dualpath_rx())
 				dual_other(b, now);
 #endif
@@ -1287,10 +1321,12 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		if (s.rx == RXC_NONE) {
 			rx_late_entry(b, now, slot);
 			s.rx_voice_heard = s.rx != RXC_NONE;	// a late entry opens its call on voice
+			phase_note(b, slot);
 			break;
 		}
 		s.last_rx_ms = now;
 		s.rx_voice_heard = true;
+		phase_note(b, slot);
 		if (b->lc_valid)
 			rx_embedded(b, now);
 		TR_WHAT('o');
@@ -1491,11 +1527,7 @@ static void tx_pi_header(uint8_t pi[12])
 	pi[7] = (uint8_t)(dst >> 16);
 	pi[8] = (uint8_t)(dst >> 8);
 	pi[9] = (uint8_t)dst;
-
-	uint16_t crc = (uint16_t)(dmr_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI);
-
-	pi[10] = (uint8_t)(crc >> 8);
-	pi[11] = (uint8_t)crc;
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
 }
 #endif
 
@@ -2196,6 +2228,14 @@ static void handle_event(const evq_item_t *it, uint32_t now)
 	case DMR_EV_RC:
 		rc_heard(it->arg, now);
 		break;
+	case DMR_EV_ACTIVITY:
+		// A burst the driver keeps (a call not joined yet) counts as one delivered of our color code
+		s.cc_heard_ms = now;
+		s.cc_heard = true;
+		if (!transmitting() && (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user())) {
+			activity(now, it->ts != 0);
+		}
+		break;
 	case DMR_EV_TX_REJECTED:
 		if (tx_rewake(now))
 			break;
@@ -2319,7 +2359,9 @@ static void modem_apply(void)
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
 {
-	bool rf_change = !s.configured || cfg->cc != s.cfg.cc || cfg->ts != s.cfg.ts || cfg->rmo != s.cfg.rmo ||
+	// End reception before dropping its reply, even when the next memory has the same modem settings.
+	bool moved = cfg->memory && s.cfg.memory && cfg->memory != s.cfg.memory;
+	bool rf_change = !s.configured || moved || cfg->cc != s.cfg.cc || cfg->ts != s.cfg.ts || cfg->rmo != s.cfg.rmo ||
 			 cfg->access != s.cfg.access || cfg->crypt_ctx != s.cfg.crypt_ctx ||
 			 cfg->tx_crypt_alg != s.cfg.tx_crypt_alg || cfg->tx_crypt_key_id != s.cfg.tx_crypt_key_id ||
 			 cfg->own_id != s.cfg.own_id || cfg->sfr_user != s.cfg.sfr_user || cfg->tx_sync != s.cfg.tx_sync ||
@@ -2358,8 +2400,21 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 	s.view.ts = s.cfg.ts;
 	s.view.rmo = s.cfg.rmo;
 	s.dirty = true;
+	// Digital monitor off with a call heard on the other slot or in another color code: only the channel's slot and
+	// code are heard now (the modem's slot lock and code filter, the burst filter here), so that call ends, and one
+	// still on the channel's slot and code is reported again. Only a known slot (rx_ts): a direct mode label can be a
+	// guess, and nothing drops such a call after the change, so ending it would only cut it and join it again
+	bool slot_left = !s.cfg.listen.both_ts && s.view.rx_ts != 0 && s.view.rx_ts != s.cfg.ts && !sfr_user();
+	bool cc_left = !s.cfg.listen.any_cc && s.rx_cc_known && s.view.rx_cc != s.cfg.cc &&
+		       !(sfr_user() && s.cfg.cc2 >= 0 && s.view.rx_cc == s.cfg.cc2);
+	bool narrowed = filter_change && !rf_change && s.rx != RXC_NONE && (slot_left || cc_left);
+	if (narrowed)
+		rx_end(s.now);
 	if (s.running && (rf_change || filter_change))
 		modem_apply();
+	// The call ended above may still be on the air: the modem reports it again, with its LC (issue 1759)
+	if (s.running && (rf_change || narrowed) && s.modem->rx_call_ended)
+		s.modem->rx_call_ended();
 	if (!rf_change && s.rx == RXC_OTHER)
 		rx_recheck(s.now);
 }
@@ -2416,10 +2471,13 @@ void dmr_call_set_tx_gps(const dmr_gps_t *gps)
 		s.tx_gps = *gps;
 }
 
+// The view changes only when a window was running: a scan calls this on every step
 void dmr_call_reply_cancel(void)
 {
-	s.reply_set = false;
-	s.dirty = true;
+	if (s.reply_set) {
+		s.reply_set = false;
+		s.dirty = true;
+	}
 }
 
 // Data or CSBK bursts heard lately on our slot: RX in the view, though no call is running (they don't set s.rx)
@@ -2535,14 +2593,17 @@ void dmr_call_poll(uint32_t now_ms)
 		tr_flush();
 #endif
 
-#if CONFIG_SFR && CONFIG_SFR_DUALPATH_RX
+#if CONFIG_SFR
 	if (s.vq_n)
 		dual_drain(now_ms);
 #endif
-	// Fade: no burst on the call for a while ends it
+	// Fade: no burst on the call for a while ends it. The call may still be on the air past a gap (a receiver restart
+	// on a filter change, digital monitor on or off): the modem reports it again, with its LC
 	if (s.rx != RXC_NONE && elapsed(now_ms, s.last_rx_ms, true, fade_ms())) {
 		stats.rx_end_fade++;
 		rx_end(now_ms);
+		if (s.running && s.modem->rx_call_ended)
+			s.modem->rx_call_ended();
 	}
 	if (s.le_active && elapsed(now_ms, s.le_last_ms, true, fade_ms()))
 		le_reset();
@@ -2574,10 +2635,16 @@ bool dmr_call_channel_clear(uint32_t now_ms)
 	       elapsed(now_ms, s.last_call_end_ms, s.call_end_seen, DMR_CALL_RMO_HANG_MS);
 }
 
-bool dmr_call_last_activity(uint32_t *ms)
+bool dmr_call_last_activity(uint32_t *ms, bool slot_known)
 {
-	*ms = s.last_activity_ms;
-	return s.activity_seen;
+	*ms = slot_known ? s.slot_activity_ms : s.last_activity_ms;
+	return slot_known ? s.slot_activity_seen : s.activity_seen;
+}
+
+bool dmr_call_last_heard(uint32_t *ms)
+{
+	*ms = s.cc_heard_ms;
+	return s.cc_heard;
 }
 
 void dmr_call_tx_alias(char out[DMR_TA_TEXT_MAX + 1])

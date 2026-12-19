@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Decoded digital voice's gain on the speaker (hal_radio_t.spk_voice_db). The radio code hands it to DMR's and NXDN's
-// voice (ambeVoiceSetSpkGainQ8) and P25's (p25VoiceSetSpkGainQ8) at their init; they apply it through the shared peak
+// voice (ambeVoiceSetSpkGainQ8) and the full-rate path's (imbeVoiceSetSpkGainQ8) at their init; they apply it through the shared peak
 // limiter (miclimit_play_block) before beeps are mixed in.
 #ifndef RADIO_VOICE_GAIN_H
 #define RADIO_VOICE_GAIN_H

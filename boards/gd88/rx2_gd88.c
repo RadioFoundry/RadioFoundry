@@ -33,9 +33,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
-#if CONFIG_WATCHDOG
 #include "hal_watchdog.h"
-#endif
 
 #define LINK_BAUD		115200u
 #define DIPLEX0_UART3		0x6000u		// IO_DIPLEX0 bits 13 / 14 set: UART3 on PTA13 / PTA14
@@ -431,9 +429,7 @@ static void bridge(void)
 		uint32_t now = hal_millis();
 		if (now - fed >= BRIDGE_FEED_MS) {
 			fed = now;
-#if CONFIG_WATCHDOG
 			hal_watchdog_feed();
-#endif
 		}
 		if (host_seen ? now - host_ms >= BRIDGE_HOST_QUIET_MS : now - start >= BRIDGE_NO_HOST_MS) {
 			break;
