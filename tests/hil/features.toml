@@ -126,6 +126,13 @@ source = ["core/ysf", "core/air", "core/fec", "core/mbe", "core/imbe", "core/rad
           "core/radio/radio_air.h", "core/radio/radio_air_mem.c", "core/radio/radio_air_voice.c",
           "core/debuglink/debuglink_view_ysf.c"]
 
+[feature.ysf_vw_modem_pcm]
+switch = "YSF_VW_MODEM_PCM"
+hardware = "a DMR modem that carries the microphone and the speaker as PCM (BOARD_MODEM_PCM)"
+spec = "docs/spec/ysf.md"
+source = ["core/radio/radio_ysf.c", "core/radio/radio_ysf.h", "core/radio/radio_p25.c"]
+manual = ["A VW call from another radio plays, and a VW over is heard on another radio"]
+
 [feature.mbe2400]
 spec = "docs/spec/mbe-2400.md"
 source = ["core/mbe", "core/fec/golay.c", "core/fec/golay.h"]

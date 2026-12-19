@@ -4778,6 +4778,11 @@ msgid "Waiting for the node..."
 msgstr "Esperando al nodo..."
 
 #: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NOTHING_FOUND_NUMBER"
+msgid "Nothing found. To join a room by its number, use Connect."
+msgstr "No se encontró nada. Para unirse a una sala por su número, use Conectar."
+
+#: core/ui/ui_rooms.c
 msgctxt "WX_BODY_NOTHING_FOUND"
 msgid "Nothing found"
 msgstr "Nada encontrado"

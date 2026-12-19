@@ -389,6 +389,10 @@
 #ifndef CONFIG_AIR_RX_ADAPT
 #define CONFIG_AIR_RX_ADAPT		0
 #endif
+// YSF_VW_MODEM_PCM: YSF's VW voice on the DMR modem's PCM stream, for a vocoder that lends no memory (docs/spec/ysf.md 5.5)
+#ifndef CONFIG_YSF_VW_MODEM_PCM
+#define CONFIG_YSF_VW_MODEM_PCM		0
+#endif
 #ifndef CONFIG_IMBE
 #define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF)
 #endif
@@ -562,6 +566,9 @@
 #endif
 #if CONFIG_AIR_RX_ADAPT && !CONFIG_SUBTONE
 #error "CONFIG_AIR_RX_ADAPT needs CONFIG_SUBTONE (the standard tone and code lists, core/radio/tones.c)"
+#endif
+#if CONFIG_YSF_VW_MODEM_PCM && !(CONFIG_YSF && CONFIG_P25)
+#error "CONFIG_YSF_VW_MODEM_PCM needs CONFIG_YSF and CONFIG_P25 (the modem's PCM stream is P25's)"
 #endif
 #if CONFIG_NET_TCP && !CONFIG_DMR_IP_GATEWAY
 #error "CONFIG_NET_TCP needs CONFIG_DMR_IP_GATEWAY"

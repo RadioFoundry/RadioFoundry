@@ -23,6 +23,8 @@ CONFIG_P25_TRUNK ?= n
 # RAM with P25 and NXDN on: satellite tracking (about 1.2 KB) and signaling tones (about 0.7 KB) don't fit beside them
 CONFIG_SATELLITE_TLE ?= n
 CONFIG_SIG_TONES ?= n
+# RAM: YSF's VW on the modem's PCM stream (about 3.5 KB) doesn't fit beside P25 and NXDN, so VW calls show and aren't played
+CONFIG_YSF_VW_MODEM_PCM ?= n
 ifeq ($(CONFIG_DMR),y)
 CONFIG_USB_NETWORK ?= n
 CONFIG_ZONE_SHARE ?= n
@@ -50,12 +52,13 @@ BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (a mobile)
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # Left out of tools/ci.sh's maximal configuration: what doesn't fit the RAM with DMR on (above). The USB network adapter
 # and everything that runs on it (about 30 KB together), zone sharing (about 6 KB there), Tier III trunking, P25
-# trunking and Phase 2 on it, satellite tracking, signaling tones and voice capture (off by default, a bench tool; about 330 bytes)
+# trunking and Phase 2 on it, satellite tracking, signaling tones, voice capture (off by default, a bench tool; about 330 bytes)
+# and YSF's VW on the modem's PCM stream (off by default, about 3.5 KB)
 MAXIMAL_SKIP := USB_NETWORK NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL \
 	NET_APRSIS MDNS TFTP TFTP_IDDB SNMP DMR_CONTROL_STATION ZONE_SHARE APRS_RX APRS_IGATE DMR_TRUNK DMR_TRUNK_TX \
-	DMR_TRUNK_SUPL DMR_TRUNK_GW P25_TRUNK P25_PHASE2 SATELLITE_TLE SIG_TONES VOICE_CAPTURE
-# (those two follow the debug link and beeps by default, so the maximal configuration turns them off by name)
-MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n
+	DMR_TRUNK_SUPL DMR_TRUNK_GW P25_TRUNK P25_PHASE2 SATELLITE_TLE SIG_TONES VOICE_CAPTURE YSF_VW_MODEM_PCM
+# (those three follow the debug link, beeps and YSF by default, so the maximal configuration turns them off by name)
+MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n CONFIG_YSF_VW_MODEM_PCM=n
 # What the hardware can do but this radio's driver or glue doesn't yet
 BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's frame bypass isn't written
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)

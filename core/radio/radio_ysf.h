@@ -89,6 +89,19 @@ typedef struct {
 #if CONFIG_YSF
 #include "radio/radio_air.h"
 #include "ysf/ysf_wx.h"
+#if CONFIG_YSF_VW_MODEM_PCM
+#include "hal_dmr_modem.h"
+#include "imbe/imbeVoice.h"
+#include "ysf/ysf_engine.h"
+
+// VW on the DMR modem's PCM stream, for a vocoder that lends no memory: the engine, the full-rate voice path's memory
+// and the stream's block, together in the air modes' engine memory (radio_air_engine_mem, which holds room for it)
+typedef struct {
+	ysf_engine_t eng;
+	imbe_voice_mem_t vw __attribute__((aligned(8)));
+	int16_t pcm[HAL_DMR_PCM_WORDS];
+} radio_ysf_vw_mem_t;
+#endif
 
 // Rooms (docs/spec/ysf.md 9): what the node said last, and what was asked of it
 typedef struct {
@@ -121,6 +134,8 @@ void radio_ysf_init(void);
 bool radio_ysf_fits(void);
 // Any task: the board can send and play VW (its vocoder lends the memory); without it PTT sends DN
 bool radio_ysf_vw_can(void);
+// The board's speaker path carries the call: a modem that plays the voice itself, or VW on the modem's PCM stream
+bool radio_ysf_speaker_path(void);
 uint32_t radio_ysf_fit(void);
 // A channel read from the codeplug, as the radio runs it: a live YSF channel (kind 0x67) becomes RADIO_MODE_YSF where
 // the board carries YSF and its frequency allows a digital mode. False: left as read (parked)

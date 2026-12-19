@@ -17,9 +17,13 @@ enum { YSF_WX_DX, YSF_WX_CONNECT, YSF_WX_DISCONNECT, YSF_WX_ALL, YSF_WX_SEARCH, 
 #define YSF_WX_ROOM_ID_MAX	99999u
 #define YSF_WX_HDR		80	// a reply's first bytes kept: the status reply's fields (to [74]) and a list's header
 
-// cmd's bytes for arg (CONNECT: the room ID; ALL and SEARCH: the first entry, 1-based; SEARCH: text) into out; their count, 0
-// for no such command
-uint8_t ysf_wx_command(uint8_t cmd, uint32_t arg, const char *text, uint8_t out[YSF_WX_CMD_MAX]);
+#define YSF_WX_SEQ_MAX		127	// the sequence byte counts 0 to this, then 0 again
+#define YSF_WX_DX_DGID		127	// the status command's DG-ID when the channel sends 0 (ysf.md 9.2)
+#define YSF_WX_DGID_NONE	0xFF	// ysf_wx_t.node_dgid: the node's status gave none
+
+// cmd's bytes for arg (CONNECT: the room ID; ALL and SEARCH: the first entry, 1-based; SEARCH: text) into out, with
+// seq (0..YSF_WX_SEQ_MAX) as the sequence byte; their count, 0 for no such command
+uint8_t ysf_wx_command(uint8_t cmd, uint8_t seq, uint32_t arg, const char *text, uint8_t out[YSF_WX_CMD_MAX]);
 
 typedef struct {
 	char id[6];		// 5 digits
@@ -34,6 +38,7 @@ typedef struct {
 	bool connected;			// the node is in a room
 	char node_id[6], node_call[11], node_name[15];
 	char room_id[6], room_name[17];	// "" when not in a room
+	uint8_t node_dgid;		// the DG-ID the node's last status gave (0..126), or YSF_WX_DGID_NONE
 	bool search;			// the list is a search's result
 	uint8_t rooms;			// rooms on this page
 	uint16_t rooms_total;		// rooms the node knows (a list)
@@ -52,6 +57,7 @@ typedef struct {
 	uint16_t end;			// where a checked end marker was, + 1; 0 none
 	uint8_t hdr[YSF_WX_HDR];	// the reply's first bytes
 	uint8_t rec[50];		// the room entry being filled
+	uint8_t dg[3];			// a status's DG-ID digits (past hdr)
 	ysf_wx_t out;			// what it is being parsed into; it keeps the last reply taken, the room list too
 	// The owner's, over the replies. list_keep: the list held is on the screen and no other was asked for, so a list
 	// (another station's answer) is not taken. list_torn: a list began to overwrite the one held; whoever shows the
