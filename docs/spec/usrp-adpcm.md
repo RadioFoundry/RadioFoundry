@@ -152,6 +152,10 @@ Link budget on a 115200 baud host link (about 11.5 KB/s each way), with about 36
 | PCM | 352 B | about 19.4 KB/s | 168 % |
 | ADPCM | 116 B | about 7.6 KB/s | 66 % |
 
+A frame takes about 13 ms to clock out, and DMR audio arrives three 20 ms blocks at a time. While the radio sends
+voice, the host link polls every 5 ms, and a poll sends for at most 40 ms. What a poll can't send waits in the receive
+ring (128 ms) for the next one; audio is lost only where the ring overflows (`mux.rx_overflow`).
+
 ## 6. Plan
 
 1. **Done:** codec and framing in `core/usbaudio/usrp.c` with host tests (`tests/host/usrpTest.c`): encode against an

@@ -45,6 +45,9 @@
 #include "hostlink/hostlink_ppp.h"
 #include "net/ppp.h"
 #endif
+#if USRP_ADPCM
+#include "usbaudio/usrp_net.h"
+#endif
 #include "debuglink/dlog.h"
 #include "settings/settings.h"
 #include "app/watchdog.h"
@@ -198,6 +201,11 @@ static uint32_t __attribute__((noinline)) poll_ms(hostlink_mode_t m)
 #if CONFIG_TFTP
 		if (tftp_codeplug_writing()) {
 			return POLL_MS;	// a TFTP codeplug commit copies one sector a pass too
+		}
+#endif
+#if USRP_ADPCM
+		if (usrp_net_voice()) {
+			return POLL_MS;	// a frame every 20 ms: sent as it comes, not three at a time a pass later
 		}
 #endif
 		return ppp_running() ? POLL_IDLE_MS : POLL_MS;

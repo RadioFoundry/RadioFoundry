@@ -15,11 +15,11 @@
 #include "hal_time.h"
 
 #define VIEW_MS		20u	// the radio's state (squelch, mode) read this often
-#define SEND_BUDGET_MS	20u	// one poll sends audio for at most this long (send_rx)
+#define SEND_BUDGET_MS	40u	// one poll sends audio for at most this long (send_rx)
 
 typedef struct {
 	uint32_t sent;		// frames sent to the peer
-	uint32_t send_busy;	// frames dropped: the USB IN endpoint was busy
+	uint32_t send_busy;	// frames dropped: the link refused them
 	uint32_t refused;	// keyups not transmitted: hotspot mode, or FM on a board that can't take MCU audio
 	uint32_t tx_lost;	// keyed, but the radio not transmitting for USRP_TX_LOST_MS (TOT, refused, PTT taken): unkeyed
 	uint32_t ptt_downs;	// transmissions started for the peer
@@ -158,19 +158,16 @@ static uint32_t peer(uint32_t now_ms)
 
 // The receiver's audio, one frame per 20 ms block, while the squelch is open and one keyup 0 frame after it closes
 //
-// A send that blocks (a serial link: a frame takes 30 ms to clock out, longer than the 20 ms of audio in it) must not
-// keep this task in the loop: the audio arrives faster than it leaves, the loop never ends, and the host link never
-// reads its port again or refreshes the squelch state. After SEND_BUDGET_MS the rest of the backlog is dropped.
+// A send over the UART blocks while the frame clocks out (ADPCM: 13 ms of its 20 ms), so a pass stops after
+// SEND_BUDGET_MS and the host link reads its port and the squelch state again. The rest of the backlog waits in the
+// ring for the next pass: DMR audio comes three blocks at once, and dropping what one pass can't send lost a quarter
+// of the frames. A link that can't keep up loses audio where the ring overflows (mux.rx_overflow)
 static void send_rx(uint32_t now_ms)
 {
 	bool cos = hostlink_view.state == RS_RX && !tx_on && !hostlink_view.hotspot;
 	uint32_t t0 = hal_millis();
 	while (audio_mux_host_avail() >= USRP_FRAME_SAMPLES) {
 		if ((hal_millis() - t0) >= SEND_BUDGET_MS) {
-			while (audio_mux_host_avail() >= USRP_FRAME_SAMPLES) {
-				audio_mux_host_read(pcm, USRP_FRAME_SAMPLES);
-				st.send_busy++;
-			}
 			break;
 		}
 		audio_mux_host_read(pcm, USRP_FRAME_SAMPLES);

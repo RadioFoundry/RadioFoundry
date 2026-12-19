@@ -379,7 +379,7 @@ static bool view_has(const char *line)
 	return strstr(buf, line) != NULL;
 }
 
-// A link that sends slower than real time (115200 baud serial): one poll must return, not chase the audio
+// A link that sends slower than real time: one poll must return, not chase the audio, and the rest waits for the next
 static void test_usrp_rx_slow_link(void)
 {
 	reset();
@@ -396,7 +396,8 @@ static void test_usrp_rx_slow_link(void)
 	now += 5;
 	usrp_net_poll(now, true);
 	CHECK(sends >= 1 && sends <= 2);
-	CHECK(audio_mux_host_avail() < USRP_FRAME_SAMPLES);	// the backlog is gone, not kept for the next poll
+	CHECK(audio_mux_host_avail() >= USRP_FRAME_SAMPLES);	// the backlog kept for the next poll, not dropped
+	CHECK(view_has("usrp.send_busy=0\n"));
 	// The next polls come back at once and the state is refreshed: the squelch closing is seen
 	send_cost_ms = 0;
 	view.state = RS_IDLE;

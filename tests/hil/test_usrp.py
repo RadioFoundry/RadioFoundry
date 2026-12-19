@@ -208,7 +208,7 @@ def test_usrp_dmr_rx(radio, sdr_bench, pytestconfig):
         # The link keeps up: on a 115200 baud PPP link ADPCM fits, PCM didn't (#912)
         seqs = [r[1] for r in got]
         gaps = sum(1 for a, b in zip(seqs, seqs[1:]) if b != a + 1)
-        busy = int(v["usrp.send_busy"]) - int(v0["usrp.send_busy"])
+        busy = int(v["usrp.send_busy"]) - int(v0["usrp.send_busy"]) + overflow_frames(v0, v)
         assert gaps <= 3 and busy <= 5, f"{gaps} sequence gaps, {busy} frames the radio couldn't send"
 
 
@@ -253,6 +253,11 @@ def test_usrp_fm_tx(radio, sdr_bench, pytestconfig):
         assert any(abs(f - 1000) < 15 for f in tones), f"no 1 kHz tone on air: {tones}"
         rms = r["voice"][0].get("rms") if r["voice"] else None
         assert rms is not None and 500 <= rms <= 2500, f"voice band rms deviation out of range: {r['voice']}"
+
+
+def overflow_frames(v0, v):
+    """Frames' worth of audio the radio's ring dropped between two views: a link that didn't keep up"""
+    return (int(v["mux.rx_overflow"]) - int(v0["mux.rx_overflow"])) // 160
 
 
 def need_adpcm(radio, pytestconfig):
@@ -505,7 +510,7 @@ def test_usrp_dmr_rx_soak(radio, sdr_bench, pytestconfig):
     forms = {(r[4], r[5]) for r in got}
     seqs = [r[1] for r in got]
     gaps = sum(1 for a, b in zip(seqs, seqs[1:]) if b != a + 1)
-    busy = int(v["usrp.send_busy"]) - int(v0["usrp.send_busy"])
+    busy = int(v["usrp.send_busy"]) - int(v0["usrp.send_busy"]) + overflow_frames(v0, v)
     expect = superframes * 0.36 * 50
     print(f"\n{'ADPCM' if adpcm else 'PCM'} {superframes * 0.36:.1f} s call: {len(k)} keyup frames of {expect:.0f}, "
           f"{gaps} sequence gaps, {busy} send busy, longest idle gap {gap} ms, uptime {up0}->{up1}")
