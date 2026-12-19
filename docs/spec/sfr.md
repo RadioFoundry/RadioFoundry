@@ -183,7 +183,7 @@ carry it. Users find the slots from the outbound slot's sync (TS framing) and th
 On air (SDR bench, 2026-10-19), the numbers on the radios' own hardware pages:
 
 - The user's call goes out on slot A with the TS1 direct mode sync; the repeater repeats it on slot B with the TS2
-  sync, every voice burst 90.2 ms after the original (72 of 72). That 2026-10-19 build followed it with Idle hang
+  sync, every voice burst 90.2 ms after the original (72 of 72). That build followed it with Idle hang
   bursts; the current engine's Terminator-with-LC hang is host-tested but not rechecked on air. The repeat carried 2
   of the 3 headers and no terminator (the users' fade time ends the call), and its voice frames needed Golay
   corrections where the direct copy was clean: an HR_C7000 repeater's receiver takes bit errors while it switches per
