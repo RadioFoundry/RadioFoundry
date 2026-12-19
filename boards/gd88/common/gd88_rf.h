@@ -146,7 +146,6 @@ void gd88_burst_off(hrc_rfburst_wait_fn wait);
 #endif
 
 #if CONFIG_APRS && GD88_TX
-extern const hal_afsk_t gd88_afsk;	// APRS (radio_gd88.c): the main chip's tone generator out, the modem's FM copy in
 #endif
 
 // --- SPI NAND (nand_gd88.c, drivers/flash/nand_store) ---
