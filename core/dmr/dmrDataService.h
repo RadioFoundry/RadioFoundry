@@ -245,6 +245,9 @@ void dmrDataServicePostEvent(uint8_t kind, uint32_t id);
 // was enough in every trial, the cause is not known). A workaround, so a build value and a RAM override for the
 // bench; packets that can go together go in one transmission instead (dmrDataServiceSendIPChain). The value is
 // DMR_DATA_TX_GUARD_MS, a board value (Makefile, default in config.h)
+// Preamble CSBKs ahead of a link response (dmr-data.md 12.3): an SCT3258 modem missed most lone response headers
+// right after its own transmission, and heard them all with one preamble in front
+#define DMR_DATA_REPLY_PREAMBLES	1
 // The guard in ms (0: none) and whether unconfirmed IP packets to one destination are chained; not stored
 void dmrDataServiceSetTxSpacing(uint16_t guardMs, bool chain);
 uint16_t dmrDataServiceTxGuardMs(void);

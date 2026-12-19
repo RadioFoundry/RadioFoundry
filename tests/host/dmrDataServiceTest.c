@@ -869,6 +869,10 @@ static void testRadioCheckForms(void)
 
 static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t rule0, uint32_t rule1);
 static void respond(uint32_t from, uint8_t sap, uint8_t response, const uint8_t *flags);
+// A link response as we sent it: after its preamble CSBKs (DMR_DATA_REPLY_PREAMBLES)
+#define RP	DMR_DATA_REPLY_PREAMBLES
+#define RSP	(&lastTx[RP])
+
 static const dmrBurst_t *txHeader(void);
 
 #if CONFIG_DMR_TMS
@@ -1675,25 +1679,28 @@ static void testConfirmedRx(void)
 	int heard = packetsHeard;
 	rxBursts(b, n);
 	runMainTask(200);
-	CHECK(packetsHeard == heard && lastTxCount == 2);
-	CHECK((lastTx[0].payload[0] & 0x0F) == DMR_DPF_RESPONSE && lastTx[0].payload[9] == DMR_RESPONSE_SACK(6) &&
-	      lastTx[1].payload[0] == 0xFB && lastTx[1].payload[1] == 0xFF);
+	CHECK(packetsHeard == heard && lastTxCount == RP + 2);
+	// The selective ACK's preamble counts the header and its flags block (DMR_DATA_REPLY_PREAMBLES)
+	CHECK(RP < 1 || (lastTx[0].dataType == DMR_TYPE_CSBK && (lastTx[0].payload[0] & 0x3F) == DMR_CSBKO_PREAMBLE &&
+	                 lastTx[RP - 1].payload[3] == 2));
+	CHECK((RSP[0].payload[0] & 0x0F) == DMR_DPF_RESPONSE && RSP[0].payload[9] == DMR_RESPONSE_SACK(6) &&
+	      RSP[1].payload[0] == 0xFB && RSP[1].payload[1] == 0xFF);
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_A, pdu, sizeof(pdu), DMR_TYPE_RATE_1_2, 6, false, 1ULL << 2, 0, b, DMR_DATA_MAX_BURSTS);
 	rxBursts(b, n);
 	runMainTask(200);
-	CHECK(packetsHeard == heard + 1 && lastTxCount == 1 && lastTx[0].payload[9] == DMR_RESPONSE_ACK(6));
+	CHECK(packetsHeard == heard + 1 && lastTxCount == RP + 1 && RSP[0].payload[9] == DMR_RESPONSE_ACK(6));
 
 	// Our ACK lost: the sender sends it all again (F clear), the same N(S): ACKed, not passed on
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_A, pdu, sizeof(pdu), DMR_TYPE_RATE_1_2, 6, false, ~0ULL, 0, b, DMR_DATA_MAX_BURSTS);
 	rxBursts(b, n);
 	runMainTask(200);
-	CHECK(packetsHeard == heard + 1 && lastTx[0].payload[9] == DMR_RESPONSE_ACK(6));
+	CHECK(packetsHeard == heard + 1 && RSP[0].payload[9] == DMR_RESPONSE_ACK(6));
 
 	// The next packet, its last two bursts lost: after the stall the selective ACK asks for blocks 5 and 6
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_A, pdu, sizeof(pdu), DMR_TYPE_RATE_1_2, 7, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
 	rxBursts(b, n - 2);
 	runMainTask(CNF_RX_STALL_MS + 200);
-	CHECK(lastTx[0].payload[9] == DMR_RESPONSE_SACK(7) && lastTx[1].payload[0] == 0x9F);
+	CHECK(RSP[0].payload[9] == DMR_RESPONSE_SACK(7) && RSP[1].payload[0] == 0x9F);
 	CHECK(packetsHeard == heard + 1);
 
 	// BrandMeister's case: rate 3/4, N(S) 0, one middle block lost on the way: selective ACK, then that block alone
@@ -1707,11 +1714,11 @@ static void testConfirmedRx(void)
 		heard = packetsHeard;
 		rxBursts(lost, m);
 		runMainTask(CNF_RX_STALL_MS + 200);
-		CHECK(lastTxCount == 2 && lastTx[0].payload[9] == DMR_RESPONSE_SACK(0) && lastTx[1].payload[0] == 0xF7);
+		CHECK(lastTxCount == RP + 2 && RSP[0].payload[9] == DMR_RESPONSE_SACK(0) && RSP[1].payload[0] == 0xF7);
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_C, big, sizeof(big), DMR_TYPE_RATE_3_4, 0, false, 1ULL << 3, 1, b, DMR_DATA_MAX_BURSTS);
 		rxBursts(b, n);
 		runMainTask(200);
-		CHECK(packetsHeard == heard + 1 && lastTx[0].payload[9] == DMR_RESPONSE_ACK(0));
+		CHECK(packetsHeard == heard + 1 && RSP[0].payload[9] == DMR_RESPONSE_ACK(0));
 	}
 
 	// The same with the last block lost (all pad and the CRC-32, as BrandMeister's 128 octet reply): after the stall
@@ -1722,11 +1729,11 @@ static void testConfirmedRx(void)
 		heard = packetsHeard;
 		rxBursts(b, n - 1);
 		runMainTask(CNF_RX_STALL_MS + 200);
-		CHECK(lastTxCount == 2 && lastTx[0].payload[9] == DMR_RESPONSE_SACK(0) && lastTx[1].payload[0] == 0xFF && lastTx[1].payload[1] == 0xFE);
+		CHECK(lastTxCount == RP + 2 && RSP[0].payload[9] == DMR_RESPONSE_SACK(0) && RSP[1].payload[0] == 0xFF && RSP[1].payload[1] == 0xFE);
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_C, big, sizeof(big), DMR_TYPE_RATE_3_4, 0, false, 1ULL << 8, 1, b, DMR_DATA_MAX_BURSTS);
 		rxBursts(b, n);
 		runMainTask(200);
-		CHECK(packetsHeard == heard + 1 && lastTx[0].payload[9] == DMR_RESPONSE_ACK(0));
+		CHECK(packetsHeard == heard + 1 && RSP[0].payload[9] == DMR_RESPONSE_ACK(0));
 	}
 
 	// Every block good, the CRC-32 not: NACK
@@ -1737,7 +1744,7 @@ static void testConfirmedRx(void)
 	b[3].payload[1] = c9 & 0xFF;
 	rxBursts(b, n);
 	runMainTask(200);
-	CHECK(lastTxCount == 1 && lastTx[0].payload[9] == DMR_RESPONSE_NACK_CRC(0));
+	CHECK(lastTxCount == RP + 1 && RSP[0].payload[9] == DMR_RESPONSE_NACK_CRC(0));
 
 	dmrDataServiceGetStats(&st);
 	CHECK(st.rxSacksSent - st0.rxSacksSent == 4 && st.rxNacksSent - st0.rxNacksSent == 1 &&

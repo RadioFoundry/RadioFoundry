@@ -721,12 +721,17 @@ static void test_etsi_sms_in(void)
 	dmrDataMessage_t m;
 	CHECK(sms_inbox_get(0, &m) && strcmp(m.text, "ETSI short data in") == 0 && m.format == DMR_SMS_FORMAT_ETSI &&
 	      m.src == OTHER_ID);
-	CHECK(st.responsesSent == 1 && st.tmsAcksSent == 0 && ntx == 1);
-	if (ntx >= 1) {
-		CHECK(txl[0].kind == DMR_BURST_DATA_HEADER && dmrDataCheckCRC16(txl[0].payload, 0xCC));
-		CHECK((txl[0].payload[0] & 0x0F) == DMR_DPF_RESPONSE && (txl[0].payload[1] >> 4) == DMR_SAP_SHORT_DATA);
-		CHECK(DMR_RESPONSE_IS_ACK(txl[0].payload[9]) && id24(&txl[0].payload[2]) == OTHER_ID &&
-		      id24(&txl[0].payload[5]) == OUR_ID);
+	// The ACK after its preamble CSBKs (DMR_DATA_REPLY_PREAMBLES)
+	enum { R = DMR_DATA_REPLY_PREAMBLES };
+	CHECK(st.responsesSent == 1 && st.tmsAcksSent == 0 && ntx == R + 1);
+	if (ntx >= R + 1) {
+		for (int i = 0; i < R; i++)
+			CHECK(txl[i].kind == DMR_BURST_CSBK && (txl[i].payload[0] & 0x3F) == DMR_CSBKO_PREAMBLE &&
+			      txl[i].payload[3] == R - i);
+		CHECK(txl[R].kind == DMR_BURST_DATA_HEADER && dmrDataCheckCRC16(txl[R].payload, 0xCC));
+		CHECK((txl[R].payload[0] & 0x0F) == DMR_DPF_RESPONSE && (txl[R].payload[1] >> 4) == DMR_SAP_SHORT_DATA);
+		CHECK(DMR_RESPONSE_IS_ACK(txl[R].payload[9]) && id24(&txl[R].payload[2]) == OTHER_ID &&
+		      id24(&txl[R].payload[5]) == OUR_ID);
 	}
 }
 
