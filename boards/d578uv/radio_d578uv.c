@@ -118,6 +118,9 @@
 // rxtap_d578uv.c), ahead of the squelch and the speaker gate; clear, PC0 is flat (measured on a radio). Set in receive,
 // cleared while transmitting
 #define GPIO_B_RX_TAP		0x0040u
+// Chip 1 GPIO bit 7: set sends the received audio to the Bluetooth module (a hands-free link: a BT01, a headset), as the
+// stock firmware's Bluetooth mode (measured on a radio)
+#define GPIO_B_BT_AUDIO		0x0080u
 
 // Shift register bits (roles inferred)
 #define SR_BOOT			0x02u	// the Bluetooth module's supply, on from boot (bt_d578uv.c); off for a P25 or
@@ -571,6 +574,19 @@ bool d578uv_bt_quiet(void)
 	return bt_quiet();
 }
 
+#if CONFIG_BT_AUDIO
+// The hands-free path the module's driver asked for (bt_port_t route, from the input task): audio_route applies it
+static volatile uint8_t bt_route;
+static volatile bool bt_local;
+static uint8_t bt_route_done;	// bt_route | bt_local << 7 as audio_route last applied
+
+void d578uv_bt_route(uint8_t path, bool local)
+{
+	bt_local = local;
+	bt_route = path;
+}
+#endif
+
 uint8_t d578uv_bt_radio_audio(void)
 {
 	bool rx = main_audio;
@@ -790,6 +806,28 @@ static void audio_route(void)
 	if (chips_ready && !transmitting) {
 		chip1_gpio(GPIO_B_A_AUDIO, a_rf ? GPIO_B_A_AUDIO : 0);
 	}
+#if CONFIG_BT_AUDIO
+	// Received audio to the module: chip 1's GPIO7 sends it there. Without Radio speaker too the receive audio gate is
+	// off and the speaker stays off, as the stock firmware's Bluetooth mode. The transmit side needs nothing: the
+	// module's microphone is on the microphone line
+	static bool gate_off;
+	bt_route_done = (uint8_t)(bt_route | (bt_local ? 0x80u : 0u));
+	bool to_bt = bt_route == BT_ROUTE_RX && !transmitting;
+	bool cut = to_bt && !bt_local;
+	if (cut) {
+		sr_set(0, SR_RX_AUDIO);	// again each time: a receive set-up in between sets it
+	} else if (gate_off && !transmitting) {
+		sr_set(SR_RX_AUDIO, 0);
+	}
+	gate_off = cut;
+	if (chips_ready && !transmitting) {
+		chip1_gpio(GPIO_B_BT_AUDIO, to_bt ? GPIO_B_BT_AUDIO : 0);
+	}
+	if (cut) {
+		amp = false;
+		mcu_pin_write(PIN_SPK_MUTE, true);
+	}
+#endif
 	if (amp) {
 		mcu_pin_write(PIN_SPK_MUTE, false);
 	}
@@ -798,6 +836,13 @@ static void audio_route(void)
 // Every status poll: the amplifier off once its hang has run out (with a hang: front_io.h)
 static void amp_service(void)
 {
+#if CONFIG_BT_AUDIO
+	// The module's driver changed the hands-free path (d578uv_bt_route, the input task)
+	if (bt_route_done != (uint8_t)(bt_route | (bt_local ? 0x80u : 0u))) {
+		audio_route();
+		return;
+	}
+#endif
 	if (amp_hang.hanging && (int32_t)(hal_millis() - amp_hang.until) >= 0) {
 		audio_route();
 	}
@@ -1890,12 +1935,20 @@ static void b_knob(void)
 	audio_route();
 }
 
+#if CONFIG_BT && CONFIG_BT_AUDIO
+#define BT_ONE_RX	bt_dev_audio_out()
+#else
+#define BT_ONE_RX	false
+#endif
+
 // The radio task polls the chip and runs the squelch (the core's levels: open below the level's noise, closed after
 // RADIO_SQL_CLOSE_POLLS polls RADIO_SQL_HYST_DB above it, or without the tone); any other task gets the last copy
 static void b_status(rx2_status_t *st)
 {
 	if (b_task != NULL && xTaskGetCurrentTaskHandle() == b_task) {
-		rx2_status_t n = { .up = true, .tuned = b_on, .rssi_dbm = -160, .noise = 127 };
+		// The Bluetooth module hears chip 0 only (on the bench chip 1 reached it faint): while a linked device plays
+		// the received audio the second receiver is down, so dual watch alternates chip 0 onto the active channel
+		rx2_status_t n = { .up = !BT_ONE_RX, .tuned = b_on, .rssi_dbm = -160, .noise = 127 };
 		if (b_on && !transmitting && !AM_ON) {
 			// Which side chip 0 is on: the core's dual watch state, read here (not under the bus lock)
 			radio_dual_ref_t ref[2];

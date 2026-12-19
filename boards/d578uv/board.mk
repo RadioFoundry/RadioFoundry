@@ -15,10 +15,11 @@ MCU_DEFS   += $(D578UV_DEFS)
 # Task stacks sized to their deepest chains (make stack-check, the default and maximal builds alike), not the core's
 # defaults, for the RTOS heap's spare (freertos_board.h). Radio: a scan step's DMR set-up looking up the talk target's
 # name, down to a NAND read, 2300 bytes. Host: a debug link key store down to a NAND page move, 2100. UI: 1604. Input
-# (the Bluetooth module's sends) 472, USB 520. With make stack-check's overhead and margin (336 bytes): 668, 612, 487, 202
+# (the Bluetooth module's sends, the hands-free path's switching with it) 480, USB 520. With make stack-check's overhead
+# and margin (336 bytes): 668, 612, 487, 204
 # and 216 words. Start: a zone edit's write-back down to a NAND sector write, 2292 (maximal), 660 words
 MCU_DEFS   += -DRADIO_TASK_STACK=668 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=487 -DSTART_TASK_STACK=660
-MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=216
+MCU_DEFS   += -DINPUT_TASK_STACK=204 -DUSB_TASK_STACK=216
 # The debug log ring (core/debuglink/dlog.h): 576 B, about 8 lines, so Bluetooth and DMR privacy both fit the RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=576
 # NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first

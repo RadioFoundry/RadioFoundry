@@ -5,8 +5,8 @@
 // (d578uv_bt_supply), on from power-on. Not every model has the module and no pin tells: what answers the probe is the
 // module, directly (PRO) or behind the APRS add-on board (PLUS), which relays both ways and switches the module on
 // itself (AT+BTON). The module loads the microphone line: the session acts, and the supply changes, only while no
-// audio path is live (d578uv_bt_quiet). The radio side of a hands-free path isn't known (no route hook): the module's
-// own commands only
+// audio path is live (d578uv_bt_quiet). The hands-free path (CONFIG_BT_AUDIO): received audio goes to the module by
+// chip 1's GPIO7 (d578uv_bt_route, radio_d578uv.c); the module's microphone is on the microphone line
 #include "config.h"
 #include "d578uv.h"
 #include "pins.h"
@@ -61,6 +61,9 @@ const bt_port_t bt_port = {
 	.supply = d578uv_bt_supply,
 	.quiet = d578uv_bt_quiet,
 	.radio_audio = d578uv_bt_radio_audio,
+#if CONFIG_BT_AUDIO
+	.route = d578uv_bt_route,
+#endif
 	.lock = lock,
 	.unlock = unlock,
 	.mic_gains = mic_gains,

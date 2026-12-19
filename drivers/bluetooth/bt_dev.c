@@ -42,6 +42,7 @@ static volatile bool cfg_new = true;	// cfg changed since the poll took it
 #if CONFIG_BT_AUDIO
 static uint32_t audio_ms;		// the last time the radio's audio was live
 static uint8_t routed = BT_ROUTE_NONE;
+static volatile bool audio_out;	// a linked device plays the received audio
 #endif
 #if CONFIG_BT_HOSTLINK
 static bt_stream_t stream;
@@ -324,6 +325,7 @@ static void audio_tick(uint32_t now, bool on)
 		mic = mic || k->audio_in;
 		spk = spk || k->audio_out;
 	}
+	audio_out = spk;
 	uint8_t radio = port->radio_audio != NULL ? port->radio_audio() : BT_RADIO_IDLE;
 	if (radio != BT_RADIO_IDLE) {
 		audio_ms = now;
@@ -342,14 +344,15 @@ static void audio_tick(uint32_t now, bool on)
 }
 #endif
 
-// A request line, one at a time: after the module's answer to the one before, or BT_REPLY_MS
-static void request(uint32_t now)
+// A request line, one at a time: after the module's answer to the one before, or BT_REPLY_MS. While audio is live
+// (not quiet) only the audio switches go: the radio's own transmission or received audio is what opens the path
+static void request(uint32_t now, bool q)
 {
 	char line[BT_CTL_LINE];
 	lock();
 	gate_check(hal_millis());	// not now: a line earlier in this poll went out after it
 	uint8_t mark = bt.replies;
-	uint8_t n = gate_on ? 0u : CS->request(&bt, line);
+	uint8_t n = gate_on ? 0u : CS->request(&bt, line, !q);
 	unlock();
 	if (n == 0u) {
 		return;
@@ -516,9 +519,7 @@ uint8_t bt_dev_poll(uint32_t now)
 #if CONFIG_BT_AUDIO
 	audio_tick(now, on);
 #endif
-	if (q) {
-		request(now);
-	}
+	request(now, q);
 #if CONFIG_BT_HOSTLINK
 	stream_send(now);
 #endif
@@ -567,6 +568,15 @@ int8_t bt_dev_detents(void)
 bool bt_dev_linked(void)
 {
 	return bt_session_on(&ses) && bt_linked(&bt);
+}
+
+bool bt_dev_audio_out(void)
+{
+#if CONFIG_BT_AUDIO
+	return audio_out;
+#else
+	return false;
+#endif
 }
 
 static const char *const state_names[] = { "probe", "cut", "boot", "none", "setup", "on", "off", "wake", "hello" };

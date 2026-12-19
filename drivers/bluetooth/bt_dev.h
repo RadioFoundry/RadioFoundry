@@ -13,6 +13,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "config.h"
 #include "hal_bt.h"
 #include "bt_cmdset.h"
 
@@ -76,6 +77,8 @@ uint8_t bt_dev_mic_key(void);
 int8_t bt_dev_detents(void);
 // A link is up and the module is in use: its supply stays on
 bool bt_dev_linked(void);
+// A linked device plays the received audio (hands-free speaker; CONFIG_BT_AUDIO, else false)
+bool bt_dev_audio_out(void);
 // For the board's diagnostics: the session's state name, versions, the command set's counts, supply restarts
 void bt_dev_diag(bt_diag_t *d);
 
