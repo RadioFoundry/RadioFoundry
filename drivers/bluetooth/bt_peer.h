@@ -32,6 +32,14 @@ static const bt_kind_t bt_kinds[HAL_BT_KIND_COUNT] = {
 	[HAL_BT_KIND_PHONE] = { false, false, false, true },
 };
 
+// A classic link whose device may send the hands-free button: audio, or a kind not known yet. A data-only link (an
+// app's) never does
+static inline bool bt_kind_hf(uint8_t k)
+{
+	const bt_kind_t *t = &bt_kinds[k < HAL_BT_KIND_COUNT ? k : 0u];
+	return !t->le && (t->audio_in || t->audio_out || k == HAL_BT_KIND_OTHER);
+}
+
 static inline int bt_hex(char c)
 {
 	return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;

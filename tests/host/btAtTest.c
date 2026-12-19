@@ -375,6 +375,12 @@ static void test_hf_owner(void)
 	CHECK(b.off_n == 0u && b.links == 2);
 	feed(&b, "+DISC=0011223344A4,HF\r\n+HFREQ:1\r\n");
 	CHECK(b.links == 1 && bt_ptt(&b));
+	// A phone app's link carries data only: the headset's button still counts beside it
+	test_init(&b);
+	feed(&b, "+CONN=0011223344A1,AG\r\n+CONN=0011223344D1,HOST\r\n");
+	allow_all(&b);
+	feed(&b, "+HFREQ:1\r\n");
+	CHECK(b.links == 2 && bt_ptt(&b));
 	// A press while the button's owner is unclear doesn't latch: the other device leaving keys nothing
 	test_init(&b);
 	feed(&b, "+CONN=0011223344A1,AG\r\n+CONN=0011223344A2,AG\r\n");

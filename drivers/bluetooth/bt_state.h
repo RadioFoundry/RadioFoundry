@@ -125,14 +125,13 @@ static inline uint8_t bt_data_uses(const bt_t *b)
 	return data ? u : (others == 1u ? other : 0u);
 }
 
-// What the hands-free button's device may do. Its line names no device, so it counts only with one classic device
-// linked, every classic link on the list
+// What the hands-free button's device may do. Its line names no device, so it counts only with one device linked that
+// may send it (bt_kind_hf), every such link on the list
 static inline uint8_t bt_hf_uses(const bt_t *b)
 {
 	uint8_t u = 0, n = 0;
 	for (uint8_t i = 0; i < b->links; i++) {
-		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
-		if (!bt_kinds[k].le) {
+		if (bt_kind_hf(b->linked[i].kind)) {
 			u = b->linked[i].uses;
 			n++;
 		}

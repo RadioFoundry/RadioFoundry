@@ -30,6 +30,10 @@ static bool gate_data;			// the line out is a data send (bt.send_wait)
 static uint8_t gate_mark;		// the parser's reply count before it went out
 static uint32_t gate_ms;		// when it went out
 static uint8_t data_mark;		// the reply count at the last data_ready (a static: the key scan's stack is short)
+#if CONFIG_BT_HOSTLINK
+#define BT_DATA_GONE_MS		10000u	// a data link known only by its address: gone after this without a payload
+static volatile uint32_t data_seen_ms;	// data_link last seen up (the key scan's poll)
+#endif
 static uint8_t was_state = 0xFFu;	// the session's state at the last poll
 static int8_t supply = 1;		// what port->supply last set (the command set's init says: -1 unknown)
 static int8_t supply_want = -1;		// a supply change the session asked for, not applied yet (-1: none)
@@ -448,6 +452,11 @@ uint8_t bt_dev_poll(uint32_t now)
 		cfg_new = true;
 	}
 	was_state = ses.state;
+#if CONFIG_BT_HOSTLINK
+	if (bt.data_link) {
+		data_seen_ms = now;
+	}
+#endif
 	bool hello = false;
 	if (bt.mic_hello) {
 		uint8_t r = on ? data_ready() : BT_DATA_NONE;
@@ -723,10 +732,13 @@ static bool st_start(void)
 	return true;
 }
 
-// A link to the host: its SPP link stays up through a refused send (data_link), which only drops the chunk
+// A link to the host: its SPP link stays up through a refused send (data_link), which only drops the chunk, for
+// BT_DATA_GONE_MS without a payload: a disconnect line the module never sent doesn't hold the host link
+
 static bool st_connected(void)
 {
-	return host_ok() && bt_session_on(&ses) && (bt_linked(&bt) || !bt_addr_zero(bt.data_addr));
+	return host_ok() && bt_session_on(&ses) &&
+	       (bt_linked(&bt) || (!bt_addr_zero(bt.data_addr) && hal_millis() - data_seen_ms < BT_DATA_GONE_MS));
 }
 
 static size_t st_read(uint8_t *buf, size_t max)

@@ -200,6 +200,14 @@ static void test_at_stream(void)
 	bt_diag_t d;
 	bt_dev_diag(&d);
 	CHECK(d.chunks == 2u && d.refused == 1u);
+	// The SPP link stays the host's through the refusal, until BT_DATA_GONE_MS without a payload
+	CHECK(bt_dev_hal.stream->connected());
+	settle();
+	run(11000);
+	CHECK(!bt_dev_hal.stream->connected());
+	feed("+ADATA:00,1\r\nz");
+	run(10);
+	CHECK(bt_dev_hal.stream->connected());
 }
 
 // A request line and a data send are never out together: the module's OK or ERR carries no tag, and an ERR meant for

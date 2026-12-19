@@ -183,7 +183,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	if (bt_peer_find(b->linked, b->links, a) >= 0) {
 		return;
 	}
-	bool classic = !bt_kinds[bt_kind_of_link(name)].le;
+	bool classic = bt_kind_hf(bt_kind_of_link(name));	// may send the hands-free button
 	if (classic) {
 		b->hf_ptt = false;	// a press before counts for nobody now: the button's owner may have changed
 	}

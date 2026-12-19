@@ -124,7 +124,7 @@ device does and which settings apply. Kind names are a table in flash.
 | Kind | Carries |
 |---|---|
 | PTT button | PTT (Low Energy) |
-| Headset | Hands-free audio both ways; its button is PTT. The module's button line names no device, so it counts only while one classic device is linked |
+| Headset | Hands-free audio both ways; its button is PTT. The module's button line names no device, so it counts only while one device with hands-free audio is linked. With more than two such devices linked beyond the paired ones at once, it stays off until every hands-free link ends or Bluetooth restarts |
 | Car kit | Hands-free audio both ways |
 | Headphones | Received audio |
 | Speaker mic | PTT and keys in the serial tunnel, audio hands-free |
