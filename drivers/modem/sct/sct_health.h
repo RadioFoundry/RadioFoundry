@@ -33,6 +33,8 @@ typedef struct {
 	uint8_t misses;		// unanswered requests since the last answer
 	uint8_t tries;		// restarts tried, the back-off's step
 	bool restarted;		// a restart tried since this fault was found
+	uint8_t under;		// the fault a stream fault took the place of: back when the stream's fault ends
+	bool closed;		// the last fault ended with the stream's close: the next one keeps its restart time
 	uint32_t faults;	// faults found
 	uint32_t recovers;	// restarts after which the chip answered again
 	uint32_t next_ms;	// the next restart's time
@@ -48,6 +50,10 @@ void sct_health_answer(sct_health_t *h, bool mode, uint32_t now_ms);
 void sct_health_miss(sct_health_t *h, uint32_t now_ms);
 // The chip refused or ignored a mode change: a fault at once
 void sct_health_fail(sct_health_t *h, sct_fault_t why, uint32_t now_ms);
+// A stream fault ends: the stream's audio came back (heard) or the stream closed. The fault it took the place of comes
+// back (a mode or boot fault, or a silent one unless heard), so a chip that answers the rest is not restarted in
+// another mode. After a close, a fault soon after keeps the restart time the ended one had
+void sct_health_stream_end(sct_health_t *h, bool heard, uint32_t now_ms);
 // A restart is due: a fault, its back-off over. The caller adds its own conditions (not while transmitting). A fault
 // within SCT_HEALTH_STABLE_MS of the last one's end goes on with that one's back-off: a chip that boots and then fails
 // again at once is not restarted in a loop

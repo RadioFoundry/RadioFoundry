@@ -104,7 +104,7 @@ uint16_t hrc7000_sample_gain_q15(int db)
 static void rf_control_wr(hrc7000_t *d)
 {
 	uint32_t lead = d->rf_tx_lead != 0 ? d->rf_tx_lead : HRC7000_RF_TX_LEAD_DEF;
-	uint32_t pre_on = d->tx_pre_on != 0 ? d->tx_pre_on : HRC7000_TX_PRE_ON_DEF;
+	uint32_t pre_on = d->tx_pre_on != 0 && !d->air_tx ? d->tx_pre_on : HRC7000_TX_PRE_ON_DEF;
 	hrc7000_wr(d, C7_RF_CONTROL, RF_CONTROL_VALUE | ((pre_on & 0x1Fu) << RF_CONTROL_TX_PRE_ON) |
 					 ((lead & 0x3Fu) << RF_CONTROL_TX_LEAD));
 }
@@ -113,6 +113,14 @@ void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead)
 {
 	d->rf_tx_lead = lead;
 	rf_control_wr(d);
+}
+
+void hrc7000_air_tx_pre_on(hrc7000_t *d, bool on, bool write)
+{
+	d->air_tx = on;
+	if (write) {
+		rf_control_wr(d);
+	}
 }
 
 void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
