@@ -319,7 +319,9 @@ usrp_event_t usrp_link_rx(usrp_link_t *l, const uint8_t *buf, size_t len, uint32
 		l->stats.bad++;
 		return USRP_EV_NONE;
 	}
-	if (l->have_seq) {
+	// After the keyup watchdog's silence a frame starts a new stream: a client restarted at 0, or another peer, isn't
+	// late, however close its numbers are to the last stream's
+	if (l->have_seq && usrp_since(now_ms, l->last_rx_ms) < l->cfg.keyup_timeout_ms) {
 		int32_t diff = (int32_t)(h.seq - l->next_seq);
 		if (diff < 0 && diff > -SEQ_RESTART) {
 			l->stats.out_of_order++;	// late or repeated: its audio is stale, its keyup no news

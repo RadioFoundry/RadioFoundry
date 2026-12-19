@@ -333,6 +333,16 @@ static void test_link(void)
 	t += 20;
 	CHECK(usrp_link_rx(&l, buf, frame(buf, 3, false), t, pcm, &voice) == USRP_EV_UNKEY);
 
+	// A new session after the watchdog's silence, its numbers just behind the last stream's: taken, not late
+	uint32_t ooo = l.stats.out_of_order, frames = l.stats.frames;
+	t += USRP_KEYUP_TIMEOUT_MS;
+	CHECK(usrp_link_rx(&l, buf, frame(buf, 1, false), t, pcm, &voice) == USRP_EV_NONE && voice);
+	t += 20;
+	CHECK(usrp_link_rx(&l, buf, frame(buf, 2, false), t, pcm, &voice) == USRP_EV_NONE && voice);
+	CHECK(l.stats.out_of_order == ooo && l.stats.frames == frames + 2);
+	CHECK(usrp_link_rx(&l, buf, frame(buf, 1, false), t, pcm, &voice) == USRP_EV_NONE && !voice);	// late again
+	CHECK(l.stats.out_of_order == ooo + 1);
+
 	// Garbage
 	CHECK(usrp_link_rx(&l, (const uint8_t *)"hello", 5, t, pcm, &voice) == USRP_EV_NONE && !voice);
 	CHECK(l.stats.bad == 1);
