@@ -50,6 +50,9 @@ typedef struct {
 	unsigned rx_restarts;	// rx_restart calls: the receiver drops its slot timing and searches again
 	uint8_t emb_lc[9];
 	bool emb_lc_set;
+	uint8_t burst_f[4];	// set_burst_f: the last field given
+	bool burst_f_set;	// a field (not NULL: the chip's own filler)
+	unsigned burst_f_calls;
 
 	// Behavior knobs
 	bool refuse_tx;		// tx_begin returns false
