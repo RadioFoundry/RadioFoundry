@@ -27,7 +27,8 @@ tools/usrp_client.py from the host's side of the link, and switches it back to s
                      and answer again after the unkey
   test_usrp_dmr_rx_soak  either form: a bench DMR call of --usrp-seconds reaches the host as keyup frames in the radio's
                      form, the link keeping up, the radio staying up
-  test_usrp_fm_tx    radio_tx: the FM VFO on --fm-mhz, lowest power; a 1 kHz tone from the host keys the radio and
+  test_usrp_fm_tx    radio_tx: the FM VFO on --fm-mhz, lowest power; a 1 kHz tone from the host in the radio's form
+                     (ADPCM over its UART, PCM over USB) keys the radio and
                      goes on air (the SDR bench measures it); the radio unkeys on keyup 0, and on its own when the
                      host stops sending (the keyup watchdog)"""
 import contextlib
@@ -229,6 +230,9 @@ def test_usrp_fm_tx(radio, sdr_bench, pytestconfig):
             link.vfo_set(hz)
             radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
             radio.lowest_power()
+            # The radio's form (usrp-adpcm.md 5): PCM doesn't fit a 115200 baud link in real time
+            peer.adpcm = "USB_NETWORK" not in radio.features()
+            peer.hello()
             before = usrp_view(link)
             with sdr_bench.lease():
                 job = sdr_bench.fm_over_start(mhz, 10, audio=True)
@@ -238,17 +242,20 @@ def test_usrp_fm_tx(radio, sdr_bench, pytestconfig):
                 time.sleep(1.0)
                 # The host stops mid-transmission: the keyup watchdog (300 ms) unkeys
                 peer.transmit(usrp_client.tone_frames(1000, 1.0), unkey=False)
-                t0 = time.monotonic()
-                radio.wait_for(lambda v: v.get("state") != "tx", 2, what="unkeyed by the watchdog")
-                watchdog_s = time.monotonic() - t0
+                # quiet_s: while the host transmits, a radio on a UART link doesn't answer the debug link
+                # (usrp-adpcm.md 8), so the watchdog is timed on air
+                radio.wait_for(lambda v: v.get("state") != "tx", 3, what="unkeyed by the watchdog", quiet_s=1.5)
                 r = sdr_bench.fm_over_result(job)
             after = usrp_view(link)
         print("\n" + fm_measure.describe(r))
         print("usrp:", " ".join(f"{k}={before.get(k)}->{after[k]}" for k in sorted(after)))
         assert int(after["usrp.ptt_downs"]) - int(before["usrp.ptt_downs"]) == 2, after
         assert int(after["usrp.timeouts"]) - int(before["usrp.timeouts"]) == 1, after
-        assert int(after["mux.fm_pulls"]) > int(before["mux.fm_pulls"]), "the PWM path never pulled audio"
-        assert watchdog_s < 1.0, f"the watchdog took {watchdog_s:.2f} s"
+        assert int(after["mux.fm_pulls"]) > int(before["mux.fm_pulls"]), "the transmit path never pulled audio"
+        assert r["segments"] == 2, f"two transmissions expected: {r['spans']}"
+        a, b = r["spans"][1]
+        watchdog_s = b - a - 1.0        # past the 1 s of audio
+        assert watchdog_s < 0.7, f"the watchdog took {watchdog_s:.2f} s"
         tones = [t[0] for t in r["tones"]]
         assert any(abs(f - 1000) < 15 for f in tones), f"no 1 kHz tone on air: {tones}"
         rms = r["voice"][0].get("rms") if r["voice"] else None
@@ -452,7 +459,7 @@ def test_usrp_dmr_tx_soak(radio, sdr_bench, pytestconfig):
             if web else None
     calls = [r for r in heard if "call" in r]
     d = {k: int(after[k]) - int(before[k]) for k in ("usrp.voice", "usrp.lost", "usrp.ptt_downs", "usrp.tx_lost",
-                                                     "slip.drops", "mux.tx_blocks") if k in after}
+                                                     "slip.drops", "slip.overflow", "mux.tx_blocks") if k in after}
     print(f"\n{'ADPCM' if adpcm else 'PCM'} {seconds:g} s: longest idle gap {gap} ms, uptime {up0}->{up1} ms, "
           f"crash records {crashes0}->{crashes1}, usrp {d}, quiet drops +{quiet1 - quiet0}, mid-run {mid}, "
           f"web after {web_after}")
@@ -461,7 +468,10 @@ def test_usrp_dmr_tx_soak(radio, sdr_bench, pytestconfig):
     assert gap < 1500, f"the idle task waited {gap} ms (the hang check is at 3000)"
     assert d["usrp.ptt_downs"] == 1 and d.get("usrp.tx_lost", 0) == 0, d
     assert d["usrp.lost"] <= len(frames) // 100, f"{d['usrp.lost']} of {len(frames)} frames lost"
-    assert d.get("slip.drops", 0) == 0, d
+    # Drops are the jitter buffer's clock correction (pcm_slip.h): one sample each, about 4 a second for a radio
+    # whose clock is 500 ppm off the host's. An overflow is a burst the buffer couldn't hold
+    assert d.get("slip.drops", 0) <= seconds * 8000 // 1000, f"clock correction past 1000 ppm: {d}"
+    assert d.get("slip.overflow", 0) == 0, d
     assert mid.get("debug") is False, "the debug link over UDP answered during the host transmission"
     if web:
         assert mid.get("web") is False, "the web page answered during the host transmission"
