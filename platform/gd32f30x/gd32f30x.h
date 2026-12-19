@@ -148,6 +148,7 @@ typedef enum {
 #define RCU_CFG0_APB2PSC_DIV2	(4u << 11)
 #define RCU_CFG0_ADCPSC_MASK	((3u << 14) | (1u << 28))
 #define RCU_CFG0_ADCPSC_DIV6	(2u << 14)	// with ADCPSC[2] clear
+#define RCU_CFG0_ADCPSC_DIV4	(1u << 14)	// with ADCPSC[2] clear
 #define RCU_CFG0_PLLSEL		(1u << 16)	// the PLL runs from HXTAL (through PREDV0), not IRC8M / 2
 #define RCU_CFG0_PREDV0		(1u << 17)	// HXTAL / 2 into the PLL
 #define RCU_CFG0_PLLMF_MASK	((0xFu << 18) | (1u << 27) | (1u << 30))

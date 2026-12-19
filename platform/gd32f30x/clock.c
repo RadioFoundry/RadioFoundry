@@ -95,7 +95,11 @@ bool gd32_clock_init(const gd32_clock_t *c)
 #if MCU_AT32F403A
 	cfg &= ~RCU_AT32_CFG_PLLRANGE;
 	cfg |= sys_hz > 72000000u ? RCU_AT32_CFG_PLLRANGE : 0u;
-	cfg |= sys_hz > 120000000u ? RCU_CFG0_APB2PSC_DIV2 : 0u;	// APB2 at most 120 MHz
+	if (sys_hz > 120000000u) {
+		// APB2 at most 120 MHz; the ADC then / 4, so a 252-cycle conversion still fits a 64 kHz tap's period
+		cfg |= RCU_CFG0_APB2PSC_DIV2;
+		cfg = (cfg & ~RCU_CFG0_ADCPSC_MASK) | RCU_CFG0_ADCPSC_DIV4;
+	}
 #endif
 	RCU_CFG0 = cfg;
 	RCU_CTL |= RCU_CTL_PLLEN;

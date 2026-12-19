@@ -86,8 +86,8 @@ void gd32_adc_stream_start(uint8_t ch, uint32_t hz, uint16_t *buf, uint16_t len)
 	RCU_AHBEN |= RCU_AHBEN_DMA1EN;
 	(void)RCU_AHBEN;
 	ch &= 0x1Fu;
-	// The longest sample time (239.5 cycles, 12.6 us a conversion at 20 MHz): within a period at 64 kHz, and its
-	// aperture is a first low-pass against what the pin carries past the band
+	// The longest sample time (239.5 cycles, 12.6 us a conversion at 20 MHz, 10.5 us at 24 MHz; clock.c): within a
+	// period at 64 kHz, and its aperture is a first low-pass against what the pin carries past the band
 	if (ch < 10u) {
 		ADC_SAMPT1(ADC2_BASE) = 7u << (3u * ch);
 	} else {
