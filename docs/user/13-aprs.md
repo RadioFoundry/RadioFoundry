@@ -49,8 +49,8 @@ the radio its position).
 The symbol, comment and the DMR destination are set with the debug tool for now
 (`tools/rfoundry_debug.py aprs set ...`), later with qdmr.
 
-With dual watch, positions over DMR go out on the selected channel: one due while the radio looks at the other channel
-waits (up to 30 s) until it is back.
+With dual watch on, positions over DMR go out on the selected channel. A position that comes due while the radio
+listens on the other channel waits up to 30 seconds for the radio to return.
 
 ## Station details
 
