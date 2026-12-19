@@ -1625,6 +1625,76 @@ class SdrBench:
         except L.BenchLineError:
             pass
 
+    # ── a test site the board runs (RadioFoundry Gateway's site op) ──
+    def site_start(self, kind, carriers, cc, tier3=None, air_ms=2, air_id=1000001, air_tg=1, ambe=None, seconds=3600,
+                   wait_s=120.0):
+        """The TX board runs a site in place of its settings until site_stop() or `seconds`: kind "t3", carriers
+        [(out, in) MHz] (the first the control channel), the tier3 app's other settings, air_ms simulated radios
+        (air_id on, registered to air_tg) whose voice is the AMBE file ambe. The board starts again for it (its
+        sessions end), so this comes before any lease. Returns once it runs with every simulated radio registered.
+        Needs --allow-rf; a board without the site op skips."""
+        if not self.allow_rf:
+            raise RigError("the bench board's site transmits: needs --allow-rf")
+        for out, _ in carriers:
+            self._tx_check(out)
+        L = self._line()
+        req = {"op": "site", "action": "start", "kind": kind, "cc": int(cc), "seconds": int(seconds),
+               "air_ms": int(air_ms), "air_id": int(air_id), "air_tg": int(air_tg),
+               "carriers": [{"out": o, "in": i, "chan": k + 1} for k, (o, i) in enumerate(carriers)]}
+        if tier3:
+            req["tier3"] = tier3
+        if ambe:
+            with open(ambe, "rb") as f:
+                req["air_ambe_hex"] = f.read().hex()
+        try:
+            L.request(L.address(self.api), req, timeout=30)
+        except L.BenchLineError as e:
+            self._api_fail(e, f"a {kind} site on {carriers}")
+        st = self._site_wait(lambda s: s.get("running") and not s.get("starting")
+                             and all(m.get("registered") for m in s.get("air") or []), wait_s)
+        if st is None:
+            raise RigError(f"the bench board's {kind} site isn't running {wait_s:g} s after its start: "
+                           f"{self.site_status()}")
+        self._api_info_tx = self._api_info_rx = None      # the board started again
+        return st
+
+    def _site_wait(self, pred, wait_s):
+        end = time.monotonic() + wait_s
+        time.sleep(1.0)
+        while time.monotonic() < end:
+            st = self.site_status()
+            if st is not None and pred(st):
+                return st
+            time.sleep(1.0)
+        return None
+
+    def site_status(self):
+        """The board's site (running, left_s, carriers, air: each simulated radio's state); None while it restarts"""
+        L = self._line()
+        try:
+            return L.request(L.address(self.api), {"op": "site", "action": "status"}, timeout=10).get("site", {})
+        except L.BenchLineError:
+            return None
+
+    def site_air(self, line):
+        """A line for the site's simulated radios, as RFG tier3.md 9.4 has them ("1000001 group 1 3000")"""
+        L = self._line()
+        try:
+            L.request(L.address(self.api), {"op": "site", "action": "air", "line": line})
+        except L.BenchLineError as e:
+            raise RigError(f"the bench board's site refused {line!r}: {e}")
+
+    def site_stop(self, wait_s=60.0):
+        """The board back to its settings; True once they run"""
+        L = self._line()
+        try:
+            L.request(L.address(self.api), {"op": "site", "action": "stop"})
+        except L.BenchLineError:
+            return False
+        ok = self._site_wait(lambda s: not s.get("running") and not s.get("stopping"), wait_s) is not None
+        self._api_info_tx = self._api_info_rx = None
+        return ok
+
     def can_fm_rx(self):
         """True when the receive board demodulates FM itself (the rx op, mode fm): what the FM tests measure the radio
         with"""

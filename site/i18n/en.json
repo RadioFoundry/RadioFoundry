@@ -1490,7 +1490,7 @@
  "flash.variant.backup_only": "This radio is the {variant} hardware, which RadioFoundry does not run on yet. A backup only reads the radio, so it is safe, and the original firmware it holds helps add this hardware.",
  "flash.variant.unsupported": "This radio is the {variant} hardware, which RadioFoundry for the {radio} does not support yet.",
  "flash.variant.nothing_written": "Nothing was written to the radio.",
- "flash.variant.dev_title": "Hardware in development: {variant}.",
+ "flash.variant.dev_text": "RadioFoundry for the {radio} is in development on the {variant} hardware.",
  "flash.variant.how_title": "How to check your version",
  "flash.variant.list_supported": "Supported: {codes}.",
  "flash.variant.list_dev": "In development: {codes}.",
