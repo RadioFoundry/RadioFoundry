@@ -37,6 +37,11 @@
 #ifndef UI_TASK_STACK_WORDS		// a board may set more (board.mk) for a deeper chain on its platform
 #define UI_TASK_STACK_WORDS	516
 #endif
+#if CONFIG_ADAPTIVE_SQL
+#define UI_ADAPTIVE_STACK_WORDS	2	// the UI tick needs 8 more bytes with adaptive squelch
+#else
+#define UI_ADAPTIVE_STACK_WORDS	0
+#endif
 
 #define SPLASH_MS		1000
 #define SPLASH_POLL_MS		20
@@ -258,5 +263,5 @@ void ui_boot_splash(void)
 
 void ui_start(void)
 {
-	xTaskCreate(ui_task, "ui", UI_TASK_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
+	xTaskCreate(ui_task, "ui", UI_TASK_STACK_WORDS + UI_ADAPTIVE_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
 }
