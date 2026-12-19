@@ -1956,7 +1956,7 @@
      "d578uv",
      null,
      "testing",
-     "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "AT": [
@@ -1964,7 +1964,7 @@
      "d578uva",
      null,
      "bring-up",
-     "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
+     "AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode.",
      {
       "title": "Beta firmware for AT32 radios",
       "points": [
@@ -4584,7 +4584,7 @@
      "d578uv",
      null,
      "testing",
-     "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "AT": [
@@ -4592,7 +4592,7 @@
      "d578uva",
      null,
      "bring-up",
-     "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
+     "AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode.",
      {
       "title": "Beta firmware for AT32 radios",
       "points": [
@@ -4776,7 +4776,7 @@
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "D66": [
@@ -4784,7 +4784,7 @@
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "D6T": [
@@ -4792,7 +4792,7 @@
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ]
    },
