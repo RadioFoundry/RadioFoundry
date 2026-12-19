@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+set -e
+if [ "$1" = configure ]; then
+	# The bridge runs as asterisk; on a node without AllStarLink yet, the same system account it would make
+	getent passwd asterisk > /dev/null || adduser --system --group --no-create-home --home /var/lib/asterisk asterisk
+	if [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload > /dev/null || true
+		# An upgrade: a running bridge takes the new code (nothing starts one that isn't running)
+		[ -z "$2" ] || deb-systemd-invoke try-restart usrp-adpcm-bridge.service > /dev/null || true
+	fi
+	cat <<'MSG'
+rfoundry-usrp-bridge (experimental, not yet run on a node): not started. Point the node's channel at it in rpt.conf:
+    rxchannel = USRP/127.0.0.1:34101:32101
+then:  systemctl enable --now rfoundry-ppp@ttyUSB0 usrp-adpcm-bridge
+(the programming cable's port). Serial radios only: a radio with USB networking sends PCM and needs no bridge
+Details: /usr/share/doc/rfoundry-usrp-bridge/README.md
+MSG
+fi

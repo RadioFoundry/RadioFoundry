@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# The PPP link to a serial-cable radio (tools/rfoundry_ppp.sh, docs/spec/ppp.md), kept up: started when the cable's
+# serial port appears, started again when the radio goes away and comes back (pppd ends on missed LCP echoes).
+# rfoundry-ppp@ttyUSB0 runs it on /dev/ttyUSB0. One radio per host (the script's unit ppp7). Root: pppd makes the
+# interface and the script adds the routes. Installed by the rfoundry-usrp-bridge package (README.md)
+[Unit]
+Description=PPP link to a RadioFoundry radio on /dev/%I
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Type=forking
+PIDFile=/run/ppp7.pid
+ExecStart=/usr/lib/rfoundry-usrp-bridge/rfoundry_ppp.sh /dev/%I
+ExecStop=/usr/lib/rfoundry-usrp-bridge/rfoundry_ppp.sh --stop
+Restart=always
+RestartSec=5
+
+[Install]
+# The device: started when the cable is plugged in after boot (BindsTo alone only stops it when the cable goes)
+WantedBy=multi-user.target dev-%i.device

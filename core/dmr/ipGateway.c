@@ -61,6 +61,7 @@ static struct {
 static uint8_t txTtl = 64;				// IP TTL of the next sendIPv4 (the radio's own packets: 255)
 static ipGatewayStats_t stats;
 static bool deliverLocal(uint8_t protocol, uint32_t src, uint32_t dst, const uint8_t *l4, int length);
+static volatile uint16_t quietPort;// ipGatewayQuiet: the one UDP port taken from the host (0: all)
 
 static const uint8_t BROADCAST_MAC[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 
@@ -571,6 +572,14 @@ void ipGatewayEthernetIn(const uint8_t *frame, int length)
 	// The radio itself: its address, or the one every radio has (IPGW_ANY_RADIO_IP, no DMR ID's)
 	bool own = ((dst == ipGatewayRadioIP()) && (dst != 0)) || (dst == IPGW_ANY_RADIO_IP);
 
+	uint16_t quiet = quietPort;
+	if ((quiet != 0) && !((ip[9] == IP_PROTO_UDP) && (dst == ipGatewayRadioIP()) && (dst != 0) && (l4Length >= 8) &&
+						  (get16(&l4[2]) == quiet)))
+	{
+		stats.quietDrops++;
+		return;// a host transmission holds the link: nothing else answered or forwarded (ipGatewayQuiet)
+	}
+
 	if ((ip[9] == IP_PROTO_ICMP) && own)
 	{
 		handleICMP(frame, ip, l4, l4Length);
@@ -984,6 +993,11 @@ static bool bindPort(uint16_t port, ipGatewayUdpHandler handler, bool air)
 	udpPorts[free].air = air;
 	udpPorts[free].handler = handler;
 	return true;
+}
+
+void ipGatewayQuiet(uint16_t port)
+{
+	quietPort = port;
 }
 
 bool ipGatewayUdpBind(uint16_t port, ipGatewayUdpHandler handler)

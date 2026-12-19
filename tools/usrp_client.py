@@ -9,12 +9,15 @@ sends to UDP 32001 at the address that last sent it a frame (the host's address 
   usrp_client.py 12.47.82.51 listen 10 -o rx.raw  ... and save the audio (8 kHz, 16-bit little endian mono)
   usrp_client.py 12.47.82.51 tone 1000 3         transmit a 1 kHz tone for 3 s (the radio keys up)
   usrp_client.py 12.47.82.51 play tx.raw          transmit a raw file (8 kHz, 16-bit little endian mono)
+  usrp_client.py 12.47.82.51 --adpcm tone 1000 3  the same tone as ADPCM frames (type 5)
 
 The frame: a 32-byte header of big endian words ("USRP", sequence, memory, keyup, talkgroup, type, mpxid, reserved)
-and 160 samples of 8 kHz 16-bit PCM, little endian (type 0), or 160 mu-law bytes (type 6). One frame every 20 ms.
+and 160 samples of 8 kHz 16-bit PCM, little endian (type 0), 160 mu-law bytes (type 6), or 160 IMA / DVI ADPCM samples
+in 84 bytes (type 5, docs/spec/usrp-adpcm.md 5: what a radio without USB networking sends). One frame every 20 ms.
 """
 import argparse
 import math
+import os
 import socket
 import struct
 import sys
@@ -24,7 +27,11 @@ RADIO_PORT = 34001      # the radio listens here
 PEER_PORT = 32001       # and sends here
 SAMPLES = 160           # 20 ms at 8 kHz
 HEADER = struct.Struct(">4sIIIIIII")
-TYPE_VOICE, TYPE_ULAW = 0, 6
+TYPE_VOICE, TYPE_ADPCM, TYPE_ULAW = 0, 5, 6
+
+# The IMA / DVI ADPCM codec and frame (docs/spec/usrp-adpcm.md 5): the bridge's, one copy for both tools
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "usrp-bridge"))
+import usrp_adpcm_bridge as adpcm  # noqa: E402
 
 
 def ulaw_decode(code):
@@ -34,23 +41,28 @@ def ulaw_decode(code):
     return -mag if code & 0x80 else mag
 
 
-def pack(seq, keyup, pcm=None):
-    """One VOICE frame: pcm is SAMPLES ints (None: silence)"""
+def pack(seq, keyup, pcm=None, coder=None):
+    """One voice frame: pcm is SAMPLES ints (None: silence). coder: an adpcm.Coder for a type 5 frame that carries its
+    state on from the frame before, None for type 0 PCM"""
+    if coder is not None:
+        return adpcm.adpcm_frame(seq, keyup, pcm, coder)
     body = struct.pack(f"<{SAMPLES}h", *(pcm if pcm is not None else [0] * SAMPLES))
     return HEADER.pack(b"USRP", seq & 0xFFFFFFFF, 0, 1 if keyup else 0, 0, TYPE_VOICE, 0, 0) + body
 
 
 def parse(data):
-    """(seq, keyup, type, samples or None); None if it isn't a USRP frame"""
+    """(seq, keyup, type, samples or None, length); None if it isn't a USRP frame"""
     if len(data) < HEADER.size or data[:4] != b"USRP":
         return None
     _, seq, _, keyup, _, typ, _, _ = HEADER.unpack_from(data)
     body = data[HEADER.size:]
     if typ == TYPE_VOICE and len(body) == 2 * SAMPLES:
-        return seq, bool(keyup), typ, list(struct.unpack(f"<{SAMPLES}h", body))
+        return seq, bool(keyup), typ, list(struct.unpack(f"<{SAMPLES}h", body)), len(data)
     if typ == TYPE_ULAW and len(body) == SAMPLES:
-        return seq, bool(keyup), typ, [ulaw_decode(b) for b in body]
-    return seq, bool(keyup), typ, None
+        return seq, bool(keyup), typ, [ulaw_decode(b) for b in body], len(data)
+    if typ == TYPE_ADPCM and len(data) == adpcm.ADPCM_LEN:
+        return seq, bool(keyup), typ, adpcm.adpcm_samples(body), len(data)
+    return seq, bool(keyup), typ, None, len(data)
 
 
 def rms(pcm):
@@ -58,21 +70,32 @@ def rms(pcm):
 
 
 class Peer:
-    """A UDP socket on PEER_PORT (or port) talking to the radio's RADIO_PORT"""
+    """A UDP socket on PEER_PORT (or port) talking to the radio's RADIO_PORT. adpcm: send type 5 frames, each
+    transmission coded from rest (docs/spec/usrp-adpcm.md 5); else type 0 PCM"""
 
-    def __init__(self, radio_ip, port=PEER_PORT):
+    def __init__(self, radio_ip, port=PEER_PORT, adpcm=False):
         self.radio = (radio_ip, RADIO_PORT)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("", port))
         self.seq = 0
+        self.adpcm = adpcm
+        self.coder = None
 
     def close(self):
         self.sock.close()
 
     def send(self, keyup, pcm=None):
-        self.sock.sendto(pack(self.seq, keyup, pcm), self.radio)
+        if self.adpcm and self.coder is None:
+            self.coder = adpcm.Coder()	# from rest at the start of a transmission
+        self.sock.sendto(pack(self.seq, keyup, pcm, self.coder), self.radio)
         self.seq += 1
+        if not keyup:
+            self.coder = None
+
+    def send_raw(self, data):
+        """Any datagram, as it is (a malformed frame, for a test)"""
+        self.sock.sendto(data, self.radio)
 
     def hello(self):
         """One keyup 0 frame: the radio answers this address from now on"""
@@ -90,7 +113,7 @@ class Peer:
             self.send(False)
 
     def receive(self, seconds, on_frame=None):
-        """Frames from the radio for seconds: a list of (time, seq, keyup, samples or None)"""
+        """Frames from the radio for seconds: a list of (time, seq, keyup, samples or None, type, length)"""
         out = []
         end = time.monotonic() + seconds
         while True:
@@ -105,7 +128,7 @@ class Peer:
             f = parse(data)
             if f is None:
                 continue
-            row = (time.monotonic(), f[0], f[1], f[3])
+            row = (time.monotonic(), f[0], f[1], f[3], f[2], f[4])
             out.append(row)
             if on_frame is not None:
                 on_frame(row)
@@ -122,6 +145,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("radio", help="the radio's address")
     ap.add_argument("--port", type=int, default=PEER_PORT, help="local port (default 32001)")
+    ap.add_argument("--adpcm", action="store_true", help="transmit type 5 ADPCM frames instead of PCM")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("listen")
     p.add_argument("seconds", type=float)
@@ -134,7 +158,7 @@ def main():
     p.add_argument("file")
     a = ap.parse_args()
 
-    peer = Peer(a.radio, a.port)
+    peer = Peer(a.radio, a.port, adpcm=a.adpcm)
     try:
         if a.cmd == "listen":
             peer.hello()
@@ -142,8 +166,8 @@ def main():
             t0 = time.monotonic()
 
             def show(row):
-                t, seq, keyup, pcm = row
-                print(f"{t - t0:7.3f} seq {seq:6d} keyup {int(keyup)} rms {rms(pcm or []):7.0f}")
+                t, seq, keyup, pcm, typ, length = row
+                print(f"{t - t0:7.3f} seq {seq:6d} keyup {int(keyup)} type {typ} {length:3d} B rms {rms(pcm or []):7.0f}")
                 if out is not None and keyup and pcm:
                     out.write(struct.pack(f"<{SAMPLES}h", *pcm))
             rows = peer.receive(a.seconds, show)

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# The USRP bridge on an AllStarLink node with a RadioFoundry radio (usrp_adpcm_bridge.py, docs/spec/usrp-adpcm.md):
+# the radio's ADPCM on 32001 / 34001 over the PPP link, PCM to the node on localhost. The node's channel takes the
+# other ports, so the two don't collide (/etc/default/usrp-adpcm-bridge):
+#   rpt.conf: rxchannel = USRP/127.0.0.1:34101:32101     (the node sends to 34101, listens on 32101)
+# Runs as asterisk, the node's own account. Installed by the rfoundry-usrp-bridge package (README.md)
+[Unit]
+Description=USRP bridge: RadioFoundry radio (ADPCM) to AllStarLink (PCM)
+After=network.target
+
+[Service]
+User=asterisk
+Group=asterisk
+EnvironmentFile=/etc/default/usrp-adpcm-bridge
+ExecStart=/usr/bin/python3 /usr/lib/rfoundry-usrp-bridge/usrp_adpcm_bridge.py $BRIDGE_ARGS
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
