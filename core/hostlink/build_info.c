@@ -45,6 +45,9 @@ static const char features[] =
 #if CONFIG_NXDN_SCRAMBLER
 	"NXDN_SCRAMBLER,"
 #endif
+#if CONFIG_P25_AES
+	"P25_AES,"
+#endif
 #if CONFIG_FM
 	"FM,"
 #endif

@@ -24,6 +24,9 @@ typedef struct {
 	uint8_t (*tx_state)(void);	// air_tx_state_t
 	void (*tx_clear)(void);		// after AIR_TX_DONE and hal_radio_t.tx_off()
 	bool (*tx_failed)(void);	// at AIR_TX_DONE: the provider's path ended it early (air_session_tx_failed)
+	// Why an AES channel can't send now (TXDENY_AES_KEY: no key; TXDENY_AES_WAIT: the IV source isn't ready), checked
+	// before anything is queued; TXDENY_NONE or NULL: nothing in the way
+	uint8_t (*aes_deny)(void);
 } radio_air_ops_t;
 
 // The counters every air voice mode keeps (radio_nxdn_stats_t, radio_ysf_stats_t): its engine's and its session's

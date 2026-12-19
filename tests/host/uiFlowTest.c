@@ -383,6 +383,35 @@ static const flow_t flows[] = {
 	// A stored P25 channel made NXDN loses its P25 tag: asked first
 	{ "stored P25 channel as NXDN: Save asks", "p25 nxdn chkind:3,p25 ok 5 ok down down ok", "long:ok",
 	  "screen=discard shows=Unsaved_Changes shows=P25_settings_will_be writes=0", 1, false },
+#if CONFIG_P25_AES
+	// P25 AES after P25 where the radio holds a P25 AES key (p25-aes.md 5): the lowest key, the IDs encrypted; the
+	// AES key row steps on from that key; the channel saved with it opens as P25 AES
+	{ "E Mode: P25 to P25 AES", "p25 nxdn p25aes ok 5 ok down down", "ok ok", "focus=Mode shows=P25_AES shows=NAC",
+	  2, false },
+	{ "E Mode: P25 AES to NXDN", "p25 nxdn p25aes ok 5 ok down down", "ok ok ok",
+	  "focus=Mode shows=NXDN shows=RAN hides=P25_AES", 3, false },
+	{ "E Mode: no P25 AES without a key", "p25 nxdn ok 5 ok down down", "ok ok", "focus=Mode shows=NXDN hides=P25_AES",
+	  2, false },
+	{ "E Mode: P25 AES key row", "p25 nxdn p25aes ok 5 ok down down ok ok", "down down down down down down",
+	  "focus=AES_key shows=3/16", 6, false },
+	{ "E Mode: P25 AES key row steps to the next key", "p25 nxdn p25aes ok 5 ok down down ok ok",
+	  "down down down down down down ok", "focus=AES_key shows=3/4660", 7, false },
+	{ "E Mode: P25 AES key row round to the first", "p25 nxdn p25aes ok 5 ok down down ok ok",
+	  "down down down down down down ok ok", "focus=AES_key shows=3/16", 8, false },
+	{ "E Mode: P25 AES encrypts the IDs", "p25 nxdn p25aes ok 5 ok down down ok ok",
+	  "down down down down down down down", "focus=Encrypt_IDs shows=On", 7, false },
+	{ "E Mode: P25 AES IDs in the clear", "p25 nxdn p25aes ok 5 ok down down ok ok",
+	  "down down down down down down down ok", "focus=Encrypt_IDs shows=Off", 8, false },
+	{ "E Mode: P25 AES saved with its key", "p25 nxdn p25aes ok 5 ok down down ok ok", "long:ok",
+	  "screen=channel writes=1 toast=Saved_channel_3 shows=P25_AES", 1, true },
+	{ "E Mode: the saved P25 AES channel opens as P25 AES",
+	  "p25 nxdn p25aes ok 5 ok down down ok ok down down down down down down ok down ok long:ok back back back",
+	  "ok 5 ok down down down down down down down down", "screen=channel focus=AES_key shows=3/4660", 11, false },
+	{ "E Mode: the saved P25 AES channel keeps its IDs clear",
+	  "p25 nxdn p25aes ok 5 ok down down ok ok down down down down down down ok down ok long:ok back back back",
+	  "ok 5 ok down down down down down down down down down", "screen=channel focus=Encrypt_IDs shows=Off", 12,
+	  false },
+#endif
 #endif
 #endif
 #endif
@@ -1217,6 +1246,15 @@ static const flow_t flows[] = {
 	  2, false },
 	{ "S VFO mode: NXDN back to FM", "nxdn ok 4 up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_FM mode=fm", 2,
 	  false },
+#if CONFIG_P25_AES
+	// P25 AES after P25 where the radio holds a P25 AES key, then NXDN
+	{ "S VFO mode: P25 to P25 AES", "p25 p25aes ok 4 up ok quick 4 back quick 4 back", "quick 4",
+	  "toast=VFO:_P25_AES mode=p25", 2, false },
+	{ "S VFO mode: P25 AES shows on the strip", "p25 p25aes ok 4 up ok quick 4 back quick 4 back quick 4 back", "",
+	  "mode=p25 screen=home shows=P-AES", 0, false },
+	{ "S VFO mode: P25 AES to NXDN", "p25 nxdn p25aes ok 4 up ok quick 4 back quick 4 back quick 4 back", "quick 4",
+	  "toast=VFO:_NXDN mode=nxdn", 2, false },
+#endif
 #if CONFIG_YSF
 	// YSF after NXDN (or DMR where the radio has neither P25 nor NXDN); then FM
 	{ "S VFO mode: NXDN to YSF", "nxdn ysf ok 4 up ok quick 4 back quick 4 back", "quick 4",

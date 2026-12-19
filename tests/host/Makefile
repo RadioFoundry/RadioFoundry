@@ -135,8 +135,9 @@ fecTest: fecTest.c $(FEC) $(wildcard $(CORE)/fec/*.h)
 # P25 data units, their FEC and a call through the framer (core/p25)
 P25     := $(CORE)/p25/p25_unit.c $(CORE)/p25/p25_rx.c $(CORE)/p25/p25_call.c
 TESTS   += p25Test
-p25Test: p25Test.c $(P25) $(CORE)/p25/p25.h $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(FEC)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ p25Test.c $(P25) $(CORE)/air/air_framer.c $(FEC)
+p25Test: p25Test.c $(P25) $(CORE)/p25/p25.h $(CORE)/p25/p25_aes.c $(CORE)/p25/p25_aes.h $(CORE)/crypto/aes_iv64.c $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(FEC)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -DCONFIG_P25=1 -DCONFIG_P25_AES=1 -Wshadow -o $@ p25Test.c $(P25) $(CORE)/p25/p25_aes.c \
+		$(CORE)/crypto/aes_iv64.c $(CORE)/crypto/aes256.c $(CORE)/air/air_framer.c $(FEC)
 
 # The HR_C6000 as an air interface provider (its physical layer mode) on a simulated chip
 HRCAIR  := $(ROOT)/drivers/modem/hrc_common/hrc6000_air.c $(ROOT)/drivers/modem/hrc_common/hrc6000_dmr.c $(CORE)/dmr/ambe/ambeFec.c \
@@ -182,6 +183,14 @@ run: run-nxdn-aes-vectors
 run-nxdn-aes-vectors: nxdnAesVectorTest
 	./nxdnAesVectorTest
 .PHONY: run-nxdn-scramble
+TESTS   += p25AesTest
+p25AesTest: p25AesTest.c $(CORE)/p25/p25_aes.c $(CORE)/p25/p25_aes.h $(CORE)/crypto/aes_iv64.c $(CORE)/crypto/aes_iv64.h $(CORE)/crypto/aes256.c
+	$(CC) $(CFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_AES=1 -Wshadow -o $@ p25AesTest.c $(CORE)/p25/p25_aes.c $(CORE)/crypto/aes_iv64.c \
+		$(CORE)/crypto/aes256.c
+run: run-p25-aes
+run-p25-aes: p25AesTest
+	./p25AesTest
+.PHONY: run-p25-aes
 nxdnTest: nxdnTest.c $(NXDN) $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nxdnTest.c $(NXDN) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(NXDN_AES) $(NXDN_AES_HEADERS) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
@@ -488,13 +497,14 @@ radioCoreTestNxdnModemVoice: $(RCNXDN) $(wildcard $(CORE)/radio/*.h) $(wildcard 
 
 # P25 and NXDN together, no lending vocoder: one engine at a time, NXDN in the memory P25 keeps for itself. With the
 # detour (CONFIG_RADIO_DETOUR, docs/spec/debuglink.md 7.4), whose return covers the P25 and NXDN settings too
-RCP25NX := $(RCNXDN) $(CORE)/radio/radio_p25.c $(CORE)/p25/p25_engine.c $(P25) $(CORE)/imbe/imbeVoice.c $(CORE)/radio/radio_imbe.c $(MBE) \
+RCP25NX := $(RCNXDN) $(CORE)/radio/radio_p25.c $(CORE)/p25/p25_engine.c $(P25) $(CORE)/p25/p25_aes.c $(CORE)/imbe/imbeVoice.c $(CORE)/radio/radio_imbe.c $(MBE) \
            $(CORE)/debuglink/debuglink_view_p25.c
-radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+radioCoreTestP25Nxdn: $(RCP25NX) $(NXDN_AES_RADIO) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                       $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h) \
                       $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -o $@ $(RCP25NX) -lm
+		-DCONFIG_P25=1 -DCONFIG_P25_AES=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_NXDN_AES=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 \
+		-o $@ $(RCP25NX) $(NXDN_AES_RADIO) -lm
 
 # Every air mode together (P25, NXDN, YSF), no lending vocoder: dual watch between YSF and each other mode, DMR
 # included, and the air modes with DMR. With the detour, whose return covers the YSF settings too
@@ -1020,8 +1030,8 @@ TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_AES=1 -DCONFIG_YSF=1 \
-		-o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_AES=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_AES=1 \
+		-DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
@@ -2150,7 +2160,7 @@ TESTS   += p25CodeplugTest p25CodeplugConvTest
 P25CP   := $(CPTAG) $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c $(CORE)/p25/p25_codeplug.c
 
 p25CodeplugTest: p25CodeplugTest.c $(P25CP) $(wildcard $(CORE)/codeplug/*.h $(CORE)/p25/*.h) ../vectors/channel-modes.txt
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -o $@ p25CodeplugTest.c $(P25CP)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_AES=1 -o $@ p25CodeplugTest.c $(P25CP)
 
 p25CodeplugConvTest: p25CodeplugTest.c $(P25CP) $(wildcard $(CORE)/codeplug/*.h $(CORE)/p25/*.h) ../vectors/channel-modes.txt
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=0 -o $@ p25CodeplugTest.c $(P25CP)

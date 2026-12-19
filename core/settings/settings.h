@@ -37,7 +37,7 @@ typedef struct {
 } settings_zs_import_t;
 
 // The AES IV seed field (aes_iv_seed_hi/lo) is in builds with an AES mode that reserves seeds from it
-#define SETTINGS_AES_IV_SEED	(CONFIG_NXDN_AES)
+#define SETTINGS_AES_IV_SEED	(CONFIG_NXDN_AES || CONFIG_P25_AES)
 
 typedef struct {
 	// Where the radio is
@@ -284,6 +284,8 @@ typedef struct {
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+#define SETTINGS_VFO_AES		0x04u	// cp_flags: the first VFO is its mode's AES variant (P25 AES, NXDN AES)
+#define SETTINGS_VFO2_AES		0x08u	// ... the second VFO
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 

@@ -540,6 +540,11 @@ static uint8_t tx_voice[64][P25_IMBE_BYTES];
 static const uint8_t silence[P25_IMBE_BYTES] = { 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A, 0x5A };
 static uint32_t tx_at[8];	// where each unit starts on air
 static uint8_t tx_units;
+#if CONFIG_P25_AES
+static const aes256_ctx_t *tx_aes;	// set: the transmission is encrypted, with this MI and link control setting
+static uint64_t tx_mi;
+static bool tx_lcp;
+#endif
 
 static void transmit(p25_call_tx_t *t, const p25_lc_t *lc, uint8_t nframes)
 {
@@ -547,6 +552,10 @@ static void transmit(p25_call_tx_t *t, const p25_lc_t *lc, uint8_t nframes)
 	uint16_t first, n;
 
 	p25_call_tx_begin(t, 0x293, lc, P25_SS_UNKNOWN);
+#if CONFIG_P25_AES
+	if (tx_aes)
+		p25_call_tx_aes(t, tx_aes, 0x1234, tx_mi, tx_lcp);
+#endif
 	tx_units = 0;
 	if (!nframes)
 		p25_call_tx_end(t, silence);	// PTT let go while the header is still going out
@@ -651,6 +660,191 @@ static void testCallLayer(void)
 	CHECK(cs.nvoice == 9, "only the LDU before the encryption sync was played: %u frames", cs.nvoice);
 }
 
+#if CONFIG_P25_AES
+// AES-256 (docs/spec/p25-aes.md): what goes on air is the plain text XOR the superframe's keystream at the standard's
+// octets (the keystream and octets themselves are checked on the standard's examples in p25AesTest), and a receiver
+// with the key gets the voice and the link control back, also entering late
+static aes256_ctx_t rx_key;
+static bool rx_has_key;
+
+static void ka_start(const p25_call_t *c, void *ctx)
+{
+	p25_call_rx_aes_key(ctx, rx_has_key && c->algid == P25_ALGID_AES256 ? &rx_key : NULL);
+	cs.starts++;
+	cs.call = ((p25_call_rx_t *)ctx)->call;
+}
+static void ka_update(const p25_call_t *c, void *ctx)
+{
+	p25_call_rx_aes_key(ctx, rx_has_key && c->algid == P25_ALGID_AES256 ? &rx_key : NULL);
+	cs.updates++;
+	cs.call = ((p25_call_rx_t *)ctx)->call;
+}
+static const p25_call_sink_t ka_sink = { ka_start, ka_update, cs_voice, cs_end };
+
+// The unit that starts at air[at], back from its symbols
+static void unit_at(uint8_t *unit, uint32_t at, uint16_t nsyms)
+{
+	for (uint16_t i = 0; i < nsyms; i++)
+		air_sym_put(unit, i, air[at + i]);
+}
+
+static void receive(bool key, uint32_t skip)
+{
+	static uint8_t fbuf[P25_UNIT_BYTES_MAX];
+	static p25_call_rx_t c;
+	air_framer_t fr;
+
+	memset(&cs, 0, sizeof(cs));
+	rx_has_key = key;
+	p25_call_rx_init(&c, 0x293, &ka_sink, &c);
+	air_framer_init(&fr, &p25_air_mode, &c.rx, fbuf, NULL, P25_UNIT_SYMS_MAX);
+	memmove(air, air + skip, air_n - skip);
+	air_n -= skip;
+	run(&fr, 100, 0, 0);
+}
+
+static void testAes(void)
+{
+	static const uint8_t key[32] = {
+		0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01,
+		0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45,
+	};
+	const uint64_t mi = 0x1234567890ABCDEFull;
+	static p25_call_tx_t t;
+	static uint8_t unit[P25_UNIT_BYTES_MAX];
+	p25_lc_t lc = { .lcf = P25_LCF_GROUP, .tgid = 4321, .src = 7654321 };
+	uint8_t raw[P25_LC_BYTES], buf[P25_HDR_BYTES], lsd[2], imbe[P25_IMBE_BYTES];
+	p25_aes_sf_t sf;
+	aes256_ctx_t aes;
+	uint8_t bad = 0;
+
+	aes256Init(&aes, key);
+	aes256Init(&rx_key, key);
+	tx_aes = &aes;
+	tx_mi = mi;
+	tx_lcp = true;
+	// Two superframes: header, LDU1, LDU2, LDU1, LDU2, terminator
+	air_n = 0;
+	air_noise(100);
+	transmit(&t, &lc, 36);
+	air_noise(300);
+	CHECK(tx_units == 6, "AES call: %u units", tx_units);
+
+	// On air: the header's MI, ALGID and key ID; each superframe's voice, link control and low speed data encrypted
+	// with its own keystream, the LDU2 telling the next MI
+	unit_at(unit, tx_at[0], P25_HDU_SYMS);
+	CHECK(p25_hdu_get(unit, buf) >= 0 && p25_aes_mi_get(buf) == mi && buf[8] == 0 && buf[10] == P25_ALGID_AES256 &&
+	      buf[11] == 0x12 && buf[12] == 0x34 && buf[13] == 4321 >> 8 && buf[14] == (4321 & 0xFF), "AES header");
+	for (uint8_t s = 0; s < 2; s++) {
+		uint64_t smi = s ? p25_aes_mi_next(mi) : mi;
+		uint8_t clear[P25_LC_BYTES];
+
+		p25_aes_superframe(&sf, &aes, smi, false);
+		unit_at(unit, tx_at[1 + 2 * s], P25_LDU_SYMS);
+		p25_lc_build(&(p25_lc_t){ .lcf = P25_LCF_GROUP, .tgid = 4321, .src = 7654321 }, clear);
+		p25_aes_xor(&sf, P25_AES_LC_OCTET, clear + 1, P25_LC_BYTES - 1);
+		CHECK(p25_ldu_lc_get(unit, raw) >= 0 && raw[0] == (P25_LCF_GROUP | P25_LCF_PROTECTED) &&
+		      !memcmp(raw + 1, clear + 1, P25_LC_BYTES - 1), "superframe %u: link control protected", s + 1);
+		CHECK(p25_ldu_lsd_get(unit, lsd) >= 0 && lsd[0] == sf.ks[99] && lsd[1] == sf.ks[100], "superframe %u: LDU1 low speed data", s + 1);
+		for (uint8_t n = 0; n < P25_VOICE_FRAMES; n++) {
+			memcpy(imbe, tx_voice[s * 18 + n], P25_IMBE_BYTES);
+			p25_aes_xor(&sf, p25_aes_voice_octet(false, n), imbe, P25_IMBE_BYTES);
+			uint8_t on_air[P25_IMBE_BYTES];
+			p25_ldu_voice_get(unit, n, on_air);
+			if (memcmp(on_air, imbe, P25_IMBE_BYTES))
+				bad++;
+		}
+		unit_at(unit, tx_at[2 + 2 * s], P25_LDU_SYMS);
+		CHECK(p25_ldu_es_get(unit, buf) >= 0 && p25_aes_mi_get(buf) == p25_aes_mi_next(smi) && buf[9] == P25_ALGID_AES256 &&
+		      buf[10] == 0x12 && buf[11] == 0x34, "superframe %u: encryption sync with the next MI", s + 1);
+		CHECK(p25_ldu_lsd_get(unit, lsd) >= 0 && lsd[0] == sf.ks[200] && lsd[1] == sf.ks[201], "superframe %u: LDU2 low speed data", s + 1);
+		for (uint8_t n = 0; n < P25_VOICE_FRAMES; n++) {
+			memcpy(imbe, tx_voice[s * 18 + 9 + n], P25_IMBE_BYTES);
+			p25_aes_xor(&sf, p25_aes_voice_octet(true, n), imbe, P25_IMBE_BYTES);
+			uint8_t on_air[P25_IMBE_BYTES];
+			p25_ldu_voice_get(unit, n, on_air);
+			if (memcmp(on_air, imbe, P25_IMBE_BYTES))
+				bad++;
+		}
+	}
+	CHECK(bad == 0, "%u voice frames on air differ from plain text XOR keystream", bad);
+
+	// A receiver with the key: every frame back, the link control too
+	uint32_t ldu2 = tx_at[2], ldu1b = tx_at[3];
+	static uint8_t saved[sizeof air];
+	uint32_t saved_n = air_n;
+	memcpy(saved, air, air_n);
+	receive(true, 0);
+	CHECK(cs.starts == 1 && cs.ends == 1 && cs.call.decrypted && cs.call.lc_protected && cs.call.have_lc &&
+	      cs.call.lc.tgid == 4321 && cs.call.lc.src == 7654321, "key held: call fields");
+	bad = 0;
+	for (uint8_t i = 0; i < 36 && i < cs.nvoice; i++)
+		if (memcmp(cs.voice[i], tx_voice[i], P25_IMBE_BYTES))
+			bad++;
+	CHECK(cs.nvoice == 36 && bad == 0 && cs.worst == 0, "key held: %u voice frames, %u differ", cs.nvoice, bad);
+
+	// Without the key: the call is seen, nothing of it is played, its link control stays unread
+	memcpy(air, saved, saved_n);
+	air_n = saved_n;
+	receive(false, 0);
+	CHECK(cs.starts == 1 && !cs.call.decrypted && cs.call.algid == P25_ALGID_AES256 && cs.call.kid == 0x1234 &&
+	      !cs.call.have_lc && cs.nvoice == 0, "no key: nothing played, no link control (%u frames)", cs.nvoice);
+
+	// Late entry at the first LDU2: its own voice is decrypted at once (its MI stepped back), then the rest
+	memcpy(air, saved, saved_n);
+	air_n = saved_n;
+	receive(true, ldu2 - 50);
+	bad = 0;
+	for (uint8_t i = 0; i < 27 && i < cs.nvoice; i++)
+		if (memcmp(cs.voice[i], tx_voice[9 + i], P25_IMBE_BYTES))
+			bad++;
+	CHECK(cs.call.late && cs.call.decrypted && cs.nvoice == 27 && bad == 0, "late at an LDU2: %u frames, %u differ", cs.nvoice, bad);
+	CHECK(cs.call.have_lc && cs.call.lc.src == 7654321, "late at an LDU2: the link control of the next LDU1");
+
+	// Late entry at the second LDU1: nothing tells the algorithm yet, so its voice is not decrypted; the LDU2 is
+	memcpy(air, saved, saved_n);
+	air_n = saved_n;
+	receive(true, ldu1b - 50);
+	bad = 0;
+	for (uint8_t i = 0; i < 9 && i < cs.nvoice; i++)
+		if (memcmp(cs.voice[cs.nvoice - 9 + i], tx_voice[27 + i], P25_IMBE_BYTES))
+			bad++;
+	CHECK(cs.call.late && cs.call.decrypted && cs.nvoice >= 9 && bad == 0, "late at an LDU1: the LDU2 decrypted (%u frames)", cs.nvoice);
+
+	// Link control left clear: as the standard's example
+	tx_lcp = false;
+	air_n = 0;
+	transmit(&t, &lc, 18);
+	unit_at(unit, tx_at[1], P25_LDU_SYMS);
+	p25_lc_build(&lc, buf);
+	CHECK(p25_ldu_lc_get(unit, raw) >= 0 && !memcmp(raw, buf, P25_LC_BYTES), "link control clear");
+	tx_aes = NULL;
+
+	// A held PTT: the call ends by itself after the superframes its MI reservation covers (aes_iv64.h), so it never
+	// sends an MI reserved for another call. A clear call goes on
+	for (int clear = 0; clear < 2; clear++) {
+		const uint32_t units = 2u + 2u * AES_IV64_RESERVATION_STEPS;	// header, the LDUs, terminator
+		uint16_t first, n;
+		uint32_t started = 0;
+
+		p25_call_tx_begin(&t, 0x293, &lc, P25_SS_UNKNOWN);
+		if (!clear)
+			p25_call_tx_aes(&t, &aes, 0x1234, mi, true);
+		for (uint32_t guard = 0; guard < 3000000 && !p25_call_tx_done(&t) && started <= units + 2u; guard++) {
+			n = p25_call_tx_ready(&t, &first);
+			if (n) {
+				started += first == 0;
+				p25_call_tx_sent(&t, n);
+			} else {
+				p25_call_tx_voice(&t, silence);
+			}
+		}
+		CHECK(clear ? !p25_call_tx_done(&t) && started > units : p25_call_tx_done(&t) && started == units,
+		      "%s call held on: %u units", clear ? "a clear" : "an AES", (unsigned)started);
+	}
+}
+#endif
+
 int main(void)
 {
 	testNid();
@@ -661,6 +855,9 @@ int main(void)
 	testCall();
 	testCarrierAfterTerminator();
 	testCallLayer();
+#if CONFIG_P25_AES
+	testAes();
+#endif
 	printf("p25Test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

@@ -108,8 +108,13 @@ void radio_aes_iv_poll(uint32_t now_ms, radio_aes_iv_key_t key)
 	persist(seed, now_ms);
 }
 
+bool radio_aes_iv_ready(void)
+{
+	return left && settings_aes_iv_seed_is_saved(end);
+}
+
 uint64_t radio_aes_iv_take(void)
 {
-	return left && settings_aes_iv_seed_is_saved(end) ? reservation[--left] : 0;
+	return radio_aes_iv_ready() ? reservation[--left] : 0;
 }
 #endif

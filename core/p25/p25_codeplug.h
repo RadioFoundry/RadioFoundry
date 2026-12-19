@@ -24,20 +24,28 @@
 #define P25_CP_TG_ALL		0xFFFFu	// the all-call contact's talk group
 #define P25_CP_UNIT_MAX		0xFFFFFEu
 
-// A conventional channel's parameter block (2)
+// A conventional channel's parameter block (2): the NACs and squelch, then the encryption fields (2.4)
 #define P25_CP_CONV_LEN		5u
+#define P25_CP_CONV_KEY_LEN	9u
+#define P25_CP_ALG_CLEAR	0x80u
+#define P25_CP_ALG_AES		0x84u	// AES-256 (TIA-102.AAAD-B)
+#define P25_CP_LC_PROTECT	0x01u	// encryption flags: the link control encrypted too
 enum { P25_SQUELCH_NORMAL, P25_SQUELCH_SELECTIVE };
 typedef struct {
 	uint16_t rx_nac;	// P25_NAC_ANY: every NAC
 	uint16_t tx_nac;
 	uint8_t squelch;	// P25_SQUELCH_*
+	uint8_t algid;		// P25_CP_ALG_CLEAR (also when absent), P25_CP_ALG_AES, or another (PTT refused)
+	uint16_t kid;		// the key ID of the channel's system's key
+	uint8_t enc_flags;	// P25_CP_LC_PROTECT
 } p25_conv_t;
 
 // Decode len bytes of a block (a short one, or none, takes the defaults); never fails: a value out of range is read as
 // its default
 void p25_conv_decode(const uint8_t *b, int len, p25_conv_t *out);
-// The block for c (P25_CP_CONV_LEN bytes): a NAC equal to its default is stored as "default"
-void p25_conv_encode(const p25_conv_t *c, uint8_t out[P25_CP_CONV_LEN]);
+// The block for c: a NAC equal to its default is stored as "default". P25_CP_CONV_LEN bytes, and the encryption fields
+// (P25_CP_CONV_KEY_LEN) when c is not clear; returns the length
+uint8_t p25_conv_encode(const p25_conv_t *c, uint8_t out[P25_CP_CONV_KEY_LEN]);
 // The radio-wide unit ID from the kind's record (len bytes, -1 = none): the DMR ID when unset or out of range
 uint32_t p25_unit_id_decode(const uint8_t *b, int len, uint32_t dmr_id);
 // The radio-wide unit ID as stored (1): the kind's record, else dmr_id
@@ -62,6 +70,18 @@ bool p25_conv_params(uint16_t number, const channel_t *ch, p25_conv_t *out);
 // tag its record's own mode; else the tag is new.
 // Where a P25 channel is made from the radio's own settings (the VFO, a mode changed for now) or its block edited
 bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv);
+
+#if CONFIG_P25_AES
+// The P25 AES keys (a P25 system's traffic keys of algorithm 0x84, 32 octets) in order of system, then key ID: the one
+// after *system / *kid (*system CODEPLUG_SYSTEM_NONE: the first) into them; false when there is none after. Reads the
+// records' headers only
+bool p25_aes_key_next(uint8_t *system, uint16_t *kid);
+// How many there are (to 255)
+uint8_t p25_aes_key_count(void);
+// The P25 system's AES-256 key of key ID kid into key; false when missing or invalid. The caller wipes key
+#define P25_CP_AES_KEY_BYTES	32u
+bool p25_system_aes_key(uint8_t system, uint16_t kid, uint8_t key[P25_CP_AES_KEY_BYTES]);
+#endif
 
 #if CONFIG_P25_TRUNK
 // A trunked system's block (3), after the generic header

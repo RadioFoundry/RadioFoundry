@@ -4,6 +4,7 @@
 #include <string.h>
 #include "config.h"
 #include "p25/p25_codeplug.h"
+#include "codeplug/codeplug_kv.h"
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
 
@@ -42,14 +43,25 @@ void p25_conv_decode(const uint8_t *b, int len, p25_conv_t *out)
 	}
 	out->rx_nac = rx;
 	out->tx_nac = tx;
+	// Encryption (2.4): absent, or an ALGID of 0, is clear
+	out->algid = len >= 6 && b[5] != 0u ? b[5] : (uint8_t)P25_CP_ALG_CLEAR;
+	out->kid = rd16(b, len, 6);
+	out->enc_flags = len >= 9 ? (uint8_t)(b[8] & P25_CP_LC_PROTECT) : 0u;
 }
 
-void p25_conv_encode(const p25_conv_t *c, uint8_t out[P25_CP_CONV_LEN])
+uint8_t p25_conv_encode(const p25_conv_t *c, uint8_t out[P25_CP_CONV_KEY_LEN])
 {
 	out[0] = c->squelch == P25_SQUELCH_SELECTIVE ? P25_SQUELCH_SELECTIVE : P25_SQUELCH_NORMAL;
 	uint16_t tx_dflt = c->rx_nac == P25_NAC_ANY ? P25_NAC_DEFAULT : c->rx_nac;
 	wr16(&out[1], c->rx_nac == P25_NAC_DEFAULT ? 0u : (uint16_t)(P25_CP_NAC_SET | (c->rx_nac & 0x0FFFu)));
 	wr16(&out[3], c->tx_nac == tx_dflt ? 0u : (uint16_t)(P25_CP_NAC_SET | (c->tx_nac & 0x0FFFu)));
+	if ((c->algid == P25_CP_ALG_CLEAR || c->algid == 0u) && c->kid == 0u && c->enc_flags == 0u) {
+		return P25_CP_CONV_LEN;
+	}
+	out[5] = c->algid != 0u ? c->algid : (uint8_t)P25_CP_ALG_CLEAR;
+	wr16(&out[6], c->kid);
+	out[8] = (uint8_t)(c->enc_flags & P25_CP_LC_PROTECT);
+	return P25_CP_CONV_KEY_LEN;
 }
 
 uint32_t p25_unit_id_decode(const uint8_t *b, int len, uint32_t dmr_id)
@@ -103,7 +115,7 @@ static void talk_target(const channel_t *ch, uint32_t *target, bool *unit)
 
 bool p25_conv_params(uint16_t number, const channel_t *ch, p25_conv_t *out)
 {
-	uint8_t b[P25_CP_CONV_LEN + 8u + CODEPLUG_TAG_HEAD_MAX];
+	uint8_t b[P25_CP_CONV_KEY_LEN + 8u + CODEPLUG_TAG_HEAD_MAX];
 	const int cap = (int)(sizeof b - CODEPLUG_TAG_HEAD_MAX);
 	if (ch->kind != CODEPLUG_KIND_P25) {
 		return false;
@@ -131,22 +143,88 @@ bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out)
 bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 {
 	channel_t c = *ch;
-	uint8_t blk[P25_CP_CONV_LEN];
-	// A channel of the kind already keeps the system it names
-	uint8_t system = ch->kind == CODEPLUG_KIND_P25 ? ch->system : CODEPLUG_SYSTEM_NONE;
+	uint8_t blk[P25_CP_CONV_KEY_LEN], n;
+	// A channel of the kind already keeps the system it names; an encrypted one names its key's (ch->system)
+	uint8_t system = ch->kind == CODEPLUG_KIND_P25 || conv->algid == P25_CP_ALG_AES ? ch->system : CODEPLUG_SYSTEM_NONE;
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25, .system = system, .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
+	codeplug_tag_t old;
 	// The safe stand-in: DMR, receive only (the tag carries transmit allowed). Under a tag that says the base record
 	// is a channel of its own, codeplug_set_channel keeps that channel's mode instead
 	c.kind = CODEPLUG_KIND_P25;
 	c.system = system;
 	c.mode = RADIO_MODE_DMR;
 	c.rx_only = true;
-	p25_conv_encode(conv, blk);
+	n = p25_conv_encode(conv, blk);
+	// conv is the whole truth for encryption: a clear block over a stored tag with encryption fields clears them,
+	// never leaves the stored ones in force
+	if (n < P25_CP_CONV_KEY_LEN && codeplug_tag_read(number, &old) && old.kind == CODEPLUG_KIND_P25 &&
+	    old.len > codeplug_tag_params_at(&old) + P25_CP_CONV_LEN) {
+		blk[5] = P25_CP_ALG_CLEAR;
+		wr16(&blk[6], 0u);
+		blk[8] = 0u;
+		n = P25_CP_CONV_KEY_LEN;
+	}
 	// A tag of the kind that followed the record keeps its fallback, its other flags and what it stores after this
 	// block (an editor's or a later firmware's); else a new one
-	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, sizeof blk) ||
-						     codeplug_tag_write(number, c.name, &t, blk, sizeof blk));
+	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, n) ||
+						     codeplug_tag_write(number, c.name, &t, blk, n));
 }
+
+#if CONFIG_P25_AES
+// Whether traffic record header h of len bytes is a P25 system's AES key
+static bool aes_record(const uint8_t *h, int len)
+{
+	codeplug_system_t s;
+	uint8_t header[CODEPLUG_SYS_HDR];
+
+	return len == (int)(CODEPLUG_TRAFFIC_HDR + P25_CP_AES_KEY_BYTES) && h[1] == P25_CP_ALG_AES &&
+	       h[0] != CODEPLUG_SYSTEM_NONE && codeplug_system(h[0], &s, header, 0) >= 0 && s.type == CODEPLUG_SYSTYPE_P25;
+}
+
+bool p25_aes_key_next(uint8_t *system, uint16_t *kid)
+{
+	uint32_t cur = *system == CODEPLUG_SYSTEM_NONE ? 0u : ((uint32_t)*system << 16 | *kid) + 1u, best = UINT32_MAX;
+	codeplug_kv_cursor_t c;
+	uint8_t h[CODEPLUG_TRAFFIC_HDR];
+	uint16_t k;
+	int len;
+
+	codeplug_kv_begin(&c, CODEPLUG_KEY_TRAFFIC, (uint16_t)(CODEPLUG_KEY_TRAFFIC + 0x3FFu));
+	while ((len = codeplug_kv_next(&c, &k, h, sizeof h)) >= 0) {
+		uint32_t rank = ((uint32_t)h[0] << 16 | (uint32_t)(h[2] | h[3] << 8)) + 1u;
+		if (rank > cur && rank < best && aes_record(h, len)) {
+			best = rank;
+		}
+	}
+	if (best == UINT32_MAX) {
+		return false;
+	}
+	*system = (uint8_t)((best - 1u) >> 16);
+	*kid = (uint16_t)(best - 1u);
+	return true;
+}
+
+uint8_t p25_aes_key_count(void)
+{
+	uint8_t system = CODEPLUG_SYSTEM_NONE, n = 0;
+	uint16_t kid = 0;
+
+	while (n < 255u && p25_aes_key_next(&system, &kid)) {
+		n++;
+	}
+	return n;
+}
+
+bool p25_system_aes_key(uint8_t system, uint16_t kid, uint8_t key[P25_CP_AES_KEY_BYTES])
+{
+	codeplug_system_t s;
+	uint8_t header[CODEPLUG_SYS_HDR];
+
+	// A record of another length is not this algorithm's key: none rather than a short or cut one
+	return codeplug_system(system, &s, header, 0) >= 0 && s.type == CODEPLUG_SYSTYPE_P25 &&
+	       codeplug_traffic_key(system, P25_CP_ALG_AES, kid, key, P25_CP_AES_KEY_BYTES) == P25_CP_AES_KEY_BYTES;
+}
+#endif
 
 #if CONFIG_P25_TRUNK
 

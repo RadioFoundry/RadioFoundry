@@ -1615,30 +1615,33 @@ static void quick_activate(int tile)
 		ui_st.quick_edit = true;	// the hint row says what Up / Down and the digits do
 		break;
 	case QT_MODE: {
-		// FM, DMR, P25, NXDN, YSF in turn: the air modes where the board runs them (the view may change at once:
-		// the host simulator)
+		// FM, DMR, P25, P25 AES, NXDN, YSF in turn: the air modes where the board runs them, P25 AES where the radio
+		// holds a key of it (the view may change at once: the host simulator)
 		uint32_t feat = ui_svc_features();
 		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0, ysf = (feat & UI_FEAT_YSF) != 0;
 		uint8_t m = view->ch.mode;
+		bool aes = channel_aes_ref(&view->ch) != 0;
+		bool to_aes = CONFIG_P25_AES && p25 && m == RADIO_MODE_P25 && !aes && ui_svc_p25_aes_keys() != 0;
 		uint8_t to = m == RADIO_MODE_FM ? RADIO_MODE_DMR :
 			m == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
+			to_aes ? RADIO_MODE_P25 :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25 || m == RADIO_MODE_NXDN) && ysf ? RADIO_MODE_YSF :
 			RADIO_MODE_FM;
-		static char msg[12];	// the toast keeps the pointer
+		static char msg[16];	// the toast keeps the pointer
 		sbuf_t b;
 		if (to != RADIO_MODE_FM && (view->am || view->bcast)) {
 			ui_toast(view->am ? TR(QUICK_WHY_AM_ONLY_AIR_BAND, "AM only in the air band") :
 				TR(QUICK_WHY_FM_ONLY_BROADCAST, "FM only in the broadcast band"));
 			break;
 		}
-		if (!ui_svc_mode(to)) {
+		if (!ui_svc_mode(to_aes ? (uint8_t)(to | RADIO_MODE_AES) : to)) {
 			quick_unavailable(kind);
 			break;
 		}
 		sb_init(&b, msg, sizeof msg);
 		sb_str(&b, "VFO: ");	// the VFO keeps its mode; a mode's name is never translated
-		sb_str(&b, ui_mode_name(to));
+		sb_str(&b, ui_mode_name_aes(to, to_aes));
 		ui_toast(msg);
 		break;
 	}

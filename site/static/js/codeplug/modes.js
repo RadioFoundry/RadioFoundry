@@ -8,7 +8,7 @@
 // mode is offered (validation warns once a radio that lacks one connects).
 
 import { t3Kind, t3System } from "./mode_t3.js";
-import { p25Kind, p25TrunkKind, p25System } from "./mode_p25.js";
+import { p25Kind, p25TrunkKind, p25System, p25ConvSystem } from "./mode_p25.js";
 import { aesKind, aesSystem } from "./mode_aes.js";
 import { nxdnKind, nxdnSystem } from "./mode_nxdn.js";
 import { ysfKind } from "./mode_ysf.js";
@@ -25,6 +25,7 @@ export const KINDS = [
 
 export const SYSTEM_TYPES = [
 	{ id: 1, token: "DMR_TRUNK", short: "T3", feature: "DMR_TRUNK", module: t3System },
+	{ id: 2, token: "P25", short: "P25", feature: "P25_AES", module: p25ConvSystem },
 	{ id: 3, token: "P25_TRUNK", short: "P25T", feature: "P25_TRUNK", module: p25System },
 	{ id: 4, token: "NXDN", short: "NXDN", feature: "NXDN", module: nxdnSystem },
 	{ id: 5, token: "DMR_AES", short: "AES", feature: "DMR_AES", module: aesSystem },
@@ -51,7 +52,9 @@ export function offeredTypes(m, features) {
 	if (features == null) return SYSTEM_TYPES.slice();
 	const have = featureList(features);
 	const kinds = offeredKinds(m, features);
-	return SYSTEM_TYPES.filter((s) => have.includes(s.feature) || kinds.some((k) => k.module.systemType === s.id) ||
+	// a kind whose system is optional doesn't need its type (P25's AES keys come with P25_AES)
+	return SYSTEM_TYPES.filter((s) => have.includes(s.feature) ||
+		kinds.some((k) => k.module.systemType === s.id && !k.module.optionalSystem) ||
 		(m.systems ?? []).some((x) => x.type === s.id));
 }
 

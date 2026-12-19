@@ -2660,6 +2660,11 @@ msgid "AES key"
 msgstr "AES 密钥"
 
 #: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_ENCRYPT_IDS"
+msgid "Encrypt IDs"
+msgstr "加密 ID"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_COLOR_CODE"
 msgid "Color code"
 msgstr "色码"

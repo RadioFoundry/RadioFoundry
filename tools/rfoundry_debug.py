@@ -189,6 +189,12 @@ CPKV_SYSTEM, CPKV_SYS_CHAN, CPKV_SYS_KEY, CPKV_CH_TAG = 0x0100, 0x0200, 0x0300, 
 SYS_NEEDS_KEY, SYS_TX = 0x01, 0x02
 TAG_TX, TAG_BASE_OWN, TAG_FALLBACK = 0x01, 0x02, 0x04
 KIND_DMR_TRUNK = SYSTYPE_DMR_TRUNK = 1
+SYSTYPE_NXDN = 4                            # an NXDN conventional system (docs/spec/nxdn-codeplug.md 3)
+CPKV_TRAFFIC, TRAFFIC_ENTRIES = 0x1900, 0x400  # traffic keys (docs/spec/channel-modes.md 5.4)
+NXDN_CIPHERS = {1: "scrambler", 2: "DES", 3: "AES"}
+SYSTYPE_P25 = 2                             # a P25 conventional system: its AES keys (docs/spec/p25-codeplug.md 2.4)
+P25_ALG_AES, P25_KID_MAX = 0x84, 0xFFFF     # TIA-102.AAAD ALGID AES-256; key IDs are 16 bits
+NXDN_ALG_AES, NXDN_AES_KEY_BYTES, NXDN_KEY_IDS = 3, 32, 64
 T3_TAG_NO_FALLBACK = 0x10                   # a trunked channel's tag: never fall back
 T3_SYS_STUN = 0x0400                        # a Tier III system's option: accept a stun
 CHIP_SOC = 0xFF                     # CHIP_REG's chip number for the SoC's own registers
@@ -1154,6 +1160,112 @@ class DebugLink:
 
     def cpkv_remove(self, key):
         self.request(CPKV, struct.pack("<BH", CPKV_REMOVE, key))
+
+    def cpkv_head(self, key):
+        """(whole length, the first bytes one reply holds) of a key, None when absent. A traffic key answers its
+        5-byte header only"""
+        try:
+            r = self.request(CPKV, struct.pack("<BHH", CPKV_GET, key, 0))[1]
+        except DebugLinkError as e:
+            if e.status == 4:
+                return None
+            raise
+        return struct.unpack_from("<H", r)[0], bytes(r[2:])
+
+    def traffic_keys(self):
+        """The traffic keys (docs/spec/channel-modes.md 5.4): [(entry key, system, algorithm, key ID, flags, the key's
+        length)]. The radio never sends a key's octets"""
+        out = []
+        for n in range(TRAFFIC_ENTRIES):
+            h = self.cpkv_head(CPKV_TRAFFIC + n)
+            if h is not None and len(h[1]) >= 5:
+                system, alg, key_id, flags = struct.unpack_from("<BBHB", h[1])
+                out.append((CPKV_TRAFFIC + n, system, alg, key_id, flags, h[0] - 5))
+        return out
+
+    def systems_of(self, systype):
+        """The numbers of the systems of a type, lowest first"""
+        out = []
+        for n in range(0xFF):
+            h = self.cpkv_head(CPKV_SYSTEM + n)
+            if h is not None and h[1][:1] == bytes([systype]):
+                out.append(n)
+        return out
+
+    def nxdn_systems(self):
+        """The NXDN conventional systems' numbers, lowest first"""
+        return self.systems_of(SYSTYPE_NXDN)
+
+    def p25_systems(self):
+        """The P25 conventional (key) systems' numbers, lowest first"""
+        return self.systems_of(SYSTYPE_P25)
+
+    def p25_key_load(self, key_id, key, system=None):
+        """An AES-256 key (32 bytes) as key ID 0..0xFFFF of P25 system `system` (None: the lowest, made when there is
+        none). A key with the same ID on that system is replaced. Returns the system"""
+        key = bytes(key)
+        if len(key) != NXDN_AES_KEY_BYTES or not 0 <= key_id <= P25_KID_MAX:
+            raise ValueError("p25_key_load: a 32-byte key and a key ID 0..65535")
+        if system is None:
+            systems = self.p25_systems()
+            if systems:
+                system = systems[0]
+            else:
+                system = next(n for n in range(0xFF) if self.cpkv_head(CPKV_SYSTEM + n) is None)
+                self.cpkv_set(CPKV_SYSTEM + system, self.system_record(SYSTYPE_P25, "P25", b""))
+        elif system not in self.p25_systems():
+            raise ValueError(f"p25_key_load: system {system} is not a P25 system")
+        keys = self.traffic_keys()
+        same = [k for k in keys if k[1] == system and k[2] == P25_ALG_AES and k[3] == key_id]
+        used = {k[0] for k in keys}
+        entry = same[0][0] if same else next(CPKV_TRAFFIC + n for n in range(TRAFFIC_ENTRIES)
+                                             if CPKV_TRAFFIC + n not in used)
+        self.cpkv_set(entry, struct.pack("<BBHB", system, P25_ALG_AES, key_id, 0) + key)
+        for k in same[1:]:
+            self.cpkv_remove(k[0])
+        return system
+
+    def p25_key_remove(self, key_id, system=None):
+        """Remove the AES key ID of P25 system `system` (None: every P25 system's). Returns how many went"""
+        systems = self.p25_systems() if system is None else [system]
+        gone = [k for k in self.traffic_keys() if k[1] in systems and k[2] == P25_ALG_AES and k[3] == key_id]
+        for k in gone:
+            self.cpkv_remove(k[0])
+        return len(gone)
+
+    def nxdn_key_load(self, key_id, key, system=None):
+        """An AES-256 key (32 bytes) as key ID 0..63 of NXDN system `system` (None: the lowest, made when there is
+        none). A key of another cipher with the same ID is replaced: a system's key IDs are unique. Returns (system,
+        the cipher replaced or None)"""
+        key = bytes(key)
+        if len(key) != NXDN_AES_KEY_BYTES or not 0 <= key_id < NXDN_KEY_IDS:
+            raise ValueError("nxdn_key_load: a 32-byte key and a key ID 0..63")
+        if system is None:
+            systems = self.nxdn_systems()
+            if systems:
+                system = systems[0]
+            else:
+                system = next(n for n in range(0xFF) if self.cpkv_head(CPKV_SYSTEM + n) is None)
+                self.cpkv_set(CPKV_SYSTEM + system, self.system_record(SYSTYPE_NXDN, "NXDN", b""))
+        elif system not in self.nxdn_systems():
+            raise ValueError(f"nxdn_key_load: system {system} is not an NXDN system")
+        keys = self.traffic_keys()
+        same = [k for k in keys if k[1] == system and k[3] == key_id]
+        used = {k[0] for k in keys}
+        entry = same[0][0] if same else next(CPKV_TRAFFIC + n for n in range(TRAFFIC_ENTRIES)
+                                             if CPKV_TRAFFIC + n not in used)
+        self.cpkv_set(entry, struct.pack("<BBHB", system, NXDN_ALG_AES, key_id, 0) + key)
+        for k in same[1:]:
+            self.cpkv_remove(k[0])
+        return system, (same[0][2] if same and same[0][2] != NXDN_ALG_AES else None)
+
+    def nxdn_key_remove(self, key_id, system=None):
+        """Remove the AES key ID of NXDN system `system` (None: every NXDN system's). Returns how many went"""
+        systems = self.nxdn_systems() if system is None else [system]
+        gone = [k for k in self.traffic_keys() if k[1] in systems and k[2] == NXDN_ALG_AES and k[3] == key_id]
+        for k in gone:
+            self.cpkv_remove(k[0])
+        return len(gone)
 
     @staticmethod
     def name_check(name):
@@ -2569,6 +2681,76 @@ def cmd_aprs(link, a):
     return 0
 
 
+def read_aes_key(a):
+    """The key for nxdn / p25 key load: --random, --file, standard input, or a prompt that does not echo"""
+    if a.random:
+        import secrets
+        key = secrets.token_bytes(NXDN_AES_KEY_BYTES)
+        print(f"key: {key.hex().upper()}  (load the same key into every radio that shares this key ID)")
+        return key
+    if a.file:
+        with open(a.file, encoding="ascii") as f:
+            text = f.read()
+    elif not sys.stdin.isatty():
+        text = sys.stdin.read()
+    else:
+        import getpass
+        text = getpass.getpass("AES-256 key (64 hex digits): ")
+    text = "".join(text.split())
+    if len(text) != 2 * NXDN_AES_KEY_BYTES:
+        raise ValueError("the key is 64 hex digits")
+    return bytes.fromhex(text)
+
+
+def cmd_nxdn(link, a):
+    if a.op == "list":
+        systems = link.nxdn_systems()
+        keys = [k for k in link.traffic_keys() if k[1] in systems]
+        if not systems:
+            print("no NXDN system")
+        for s in systems:
+            print(f"system {s}:" + ("" if any(k[1] == s for k in keys) else " no keys"))
+            for _, _, alg, key_id, _, n in sorted((k for k in keys if k[1] == s), key=lambda k: k[3]):
+                print(f"  key ID {key_id}: {NXDN_CIPHERS.get(alg, f'algorithm {alg}')}, {n * 8} bits")
+        return 0
+    if a.id is None or not 0 <= a.id < NXDN_KEY_IDS:
+        print(f"nxdn key {a.op}: a key ID 0..63", file=sys.stderr)
+        return 2
+    if a.op == "load":
+        system, replaced = link.nxdn_key_load(a.id, read_aes_key(a), a.system)
+        print(f"AES key ID {a.id} loaded on NXDN system {system}" +
+              (f" (it replaced the {NXDN_CIPHERS.get(replaced, replaced)} key)" if replaced else ""))
+    else:
+        n = link.nxdn_key_remove(a.id, a.system)
+        print(f"AES key ID {a.id} removed" if n else f"no AES key ID {a.id}")
+        return 0 if n else 1
+    return 0
+
+
+def cmd_p25(link, a):
+    if a.op == "list":
+        systems = link.p25_systems()
+        keys = [k for k in link.traffic_keys() if k[1] in systems and k[2] == P25_ALG_AES]
+        if not systems:
+            print("no P25 system")
+        for s in systems:
+            print(f"system {s}:" + ("" if any(k[1] == s for k in keys) else " no keys"))
+            for _, _, _, key_id, _, n in sorted((k for k in keys if k[1] == s), key=lambda k: k[3]):
+                print(f"  key ID {key_id} (0x{key_id:04X}): AES, {n * 8} bits")
+        return 0
+    if a.id is None or not 0 <= a.id <= P25_KID_MAX:
+        print(f"p25 key {a.op}: a key ID 0..65535 (0x prefix for hex)", file=sys.stderr)
+        return 2
+    if a.op == "load":
+        system = link.p25_key_load(a.id, read_aes_key(a), a.system)
+        print(f"AES key ID {a.id} (0x{a.id:04X}) loaded on P25 system {system}")
+    else:
+        n = link.p25_key_remove(a.id, a.system)
+        print(f"AES key ID {a.id} removed" if n else f"no AES key ID {a.id}")
+        return 0 if n else 1
+    return 0
+
+
 def cmd_snmp(link, a):
     args = a.args
     if a.op == "set":
@@ -3694,6 +3876,42 @@ def self_test():
         refused = True
     check(refused, "detour steps: no SoC register")
     check(detour_steps(["radio power -2"]) == [(RADIO, bytes([OP_POWER, 0xFE]))], "detour steps: a power step")
+
+    # NXDN AES keys over CPKV, on a store that answers as the radio does (a traffic key: its header only)
+    store = {CPKV_SYSTEM + 0: DebugLink.system_record(SYSTYPE_DMR_TRUNK, "T3", b"")}
+    k = DebugLink.__new__(DebugLink)
+
+    def head(key):
+        v = store.get(key)
+        return None if v is None else (len(v), v[:5] if CPKV_TRAFFIC <= key < CPKV_TRAFFIC + TRAFFIC_ENTRIES else v)
+    k.cpkv_head, k.cpkv_set, k.cpkv_remove = head, store.__setitem__, store.pop
+    aes = bytes(range(32))
+    check(k.nxdn_key_load(5, aes) == (1, None) and store[CPKV_SYSTEM + 1][0] == SYSTYPE_NXDN and
+          store[CPKV_TRAFFIC] == struct.pack("<BBHB", 1, NXDN_ALG_AES, 5, 0) + aes, "nxdn key: a system made, the key stored")
+    store[CPKV_TRAFFIC + 1] = struct.pack("<BBHB", 1, 1, 7, 0) + b"\x34\x12"
+    check(k.nxdn_key_load(7, aes[::-1]) == (1, 1) and store[CPKV_TRAFFIC + 1][5:] == aes[::-1] and
+          len(k.traffic_keys()) == 2, "nxdn key: the scrambler key of the same ID replaced in place")
+    check(k.nxdn_key_remove(5) == 1 and CPKV_TRAFFIC not in store and k.nxdn_key_remove(5) == 0, "nxdn key: removed")
+    try:
+        k.nxdn_key_load(64, aes)
+        refused = False
+    except ValueError:
+        refused = True
+    check(refused, "nxdn key: key IDs 0..63")
+    # P25 AES keys: their own system type, 16-bit key IDs, an NXDN key of the same ID left alone
+    store[CPKV_TRAFFIC + 2] = struct.pack("<BBHB", 1, NXDN_ALG_AES, 0x1234, 0) + aes
+    check(k.p25_key_load(0x1234, aes) == 2 and store[CPKV_SYSTEM + 2][0] == SYSTYPE_P25 and
+          store[CPKV_TRAFFIC] == struct.pack("<BBHB", 2, P25_ALG_AES, 0x1234, 0) + aes, "p25 key: a system made, the key stored")
+    check(k.p25_key_load(0x1234, aes[::-1]) == 2 and store[CPKV_TRAFFIC][5:] == aes[::-1] and
+          store[CPKV_TRAFFIC + 2][1] == NXDN_ALG_AES, "p25 key: replaced in place, the NXDN key kept")
+    check(k.p25_key_remove(0x1234) == 1 and CPKV_TRAFFIC not in store and CPKV_TRAFFIC + 2 in store,
+          "p25 key: removed")
+    try:
+        k.p25_key_load(0x10000, aes)
+        refused = False
+    except ValueError:
+        refused = True
+    check(refused, "p25 key: key IDs 0..65535")
     print("rfoundry_debug self-test:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 
@@ -3752,6 +3970,20 @@ def main(argv=None):
     p = sub.add_parser("volume", help="speaker volume: print it, or set a step 0..volume.max / 'knob' to give the knob "
                        "back (RADIO op 30; docs/spec/debuglink.md 3.8)")
     p.add_argument("value", nargs="?", help="step 0..16 (0 mutes), or knob")
+    p = sub.add_parser("nxdn", help="NXDN AES keys: list, load, remove (docs/spec/nxdn-codeplug.md 3)")
+    p.add_argument("what", choices=["key"])
+    p.add_argument("op", choices=["list", "load", "remove"])
+    p.add_argument("id", nargs="?", type=int, help="key ID 0..63")
+    p.add_argument("--system", type=int, help="the NXDN system's number (default: the lowest)")
+    p.add_argument("--file", help="load: the key as 64 hex digits")
+    p.add_argument("--random", action="store_true", help="load: make a key and print it")
+    p = sub.add_parser("p25", help="P25 AES keys: list, load, remove (docs/spec/p25-codeplug.md 2.4)")
+    p.add_argument("what", choices=["key"])
+    p.add_argument("op", choices=["list", "load", "remove"])
+    p.add_argument("id", nargs="?", type=lambda s: int(s, 0), help="key ID 0..65535 (0x1234 for hex)")
+    p.add_argument("--system", type=int, help="the P25 system's number (default: the lowest)")
+    p.add_argument("--file", help="load: the key as 64 hex digits")
+    p.add_argument("--random", action="store_true", help="load: make a key and print it")
     p = sub.add_parser("radio")
     p.add_argument("op", choices=["channel", "pos", "zone", "vfo", "freq", "step", "power", "squelch", "bw", "tone",
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
@@ -3944,6 +4176,10 @@ def main(argv=None):
                 return cmd_aprs(link, a)
             elif a.cmd == "snmp":
                 return cmd_snmp(link, a)
+            elif a.cmd == "nxdn":
+                return cmd_nxdn(link, a)
+            elif a.cmd == "p25":
+                return cmd_p25(link, a)
             elif a.cmd == "chip":
                 print_chip(link.chip())
             elif a.cmd == "dump":

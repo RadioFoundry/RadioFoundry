@@ -14,6 +14,9 @@
 #include "../fec/imbe_frame.h"
 #include "../config.h"
 #include "../air/air_framer.h"
+#if CONFIG_P25_AES
+#include "p25_aes.h"
+#endif
 
 // Data unit IDs (table 8-4)
 #define P25_DUID_HDU		0x0
@@ -58,6 +61,8 @@ static inline bool p25_sysid_no_tx(uint16_t sysid) { return sysid == P25_SYSID_N
 #define P25_ES_BYTES		12	// MI 9, ALGID 1, KID 2
 #define P25_HDR_BYTES		15	// MI 9, MFID 1, ALGID 1, KID 2, TGID 2
 #define P25_ALGID_CLEAR		0x80
+// Link control format octet: bit 7 protected (its octets 1-8 are encrypted), bit 6 standard format, bits 5-0 opcode
+#define P25_LCF_PROTECTED	0x80
 
 // The unit's length in symbols for a data unit ID; 0 for one whose length is not fixed (a packet) or not known
 uint16_t p25_unit_syms(uint8_t duid);
@@ -169,6 +174,10 @@ typedef struct {
 	uint8_t algid;		// P25_ALGID_CLEAR, or the call is encrypted: its voice is not handed on
 	uint16_t kid;
 	int16_t rssi_dbm;
+#if CONFIG_P25_AES
+	bool decrypted;		// an AES call whose key we hold: its voice is handed on decrypted (p25_call_rx_aes_key)
+	bool lc_protected;	// its link control came encrypted
+#endif
 } p25_call_t;
 
 typedef struct {
@@ -199,10 +208,22 @@ typedef struct {
 #endif
 	p25_call_t call;
 	p25_call_stats_t stats;
+#if CONFIG_P25_AES
+	// AES (docs/spec/p25-aes.md 3): the key of the call in hand, set by the sink's start or update when the call's
+	// ALGID and key ID are in (p25_call_rx_aes_key); the superframe's keystream, and the MI of the next one
+	const aes256_ctx_t *aes;
+	p25_aes_sf_t sf;
+	uint64_t next_mi;	// 0: none known yet
+#endif
 } p25_call_rx_t;
 
 // nac as p25_rx_init. Hand &c->rx to air_framer_init as the mode's context
 void p25_call_rx_init(p25_call_rx_t *c, uint16_t nac, const p25_call_sink_t *sink, void *ctx);
+#if CONFIG_P25_AES
+// The key of the call in hand (NULL: none). From the sink's start or update: the voice of the unit that brought the
+// call's ALGID and key ID is already decrypted with it
+void p25_call_rx_aes_key(p25_call_rx_t *c, const aes256_ctx_t *aes);
+#endif
 
 // Transmit: header, LDU1 and LDU2 in turn, a terminator. The units go out symbol by symbol as their voice frames
 // come in, so the voice is on air a frame or two after the encoder made it
@@ -216,9 +237,23 @@ typedef struct {
 	bool ending;
 	uint16_t nsyms, ready, sent;	// of the unit in hand: its length, how far it is final, how far it went out
 	uint8_t unit[P25_UNIT_BYTES_MAX];
+#if CONFIG_P25_AES
+	const aes256_ctx_t *aes;	// NULL: clear voice
+	p25_aes_sf_t sf;	// the keystream of the superframe in hand
+	uint64_t mi;		// its MI (the header's until the first LDU1)
+	uint16_t kid;
+	bool lc_protect;	// the link control's last 8 octets encrypted too
+	uint16_t superframes;	// begun with the call's first MI: at most its reservation (aes_iv64.h)
+#endif
 } p25_call_tx_t;
 
 void p25_call_tx_begin(p25_call_tx_t *t, uint16_t nac, const p25_lc_t *lc, uint8_t ss);
+#if CONFIG_P25_AES
+// Right after p25_call_tx_begin: the call goes out encrypted with AES-256 (docs/spec/p25-aes.md 3), the header
+// carrying mi (never 0, never used before with this key) and key ID kid; lc_protect encrypts the link control too.
+// The caller keeps aes until the call is done
+void p25_call_tx_aes(p25_call_tx_t *t, const aes256_ctx_t *aes, uint16_t kid, uint64_t mi, bool lc_protect);
+#endif
 // The symbols that can go out now: n of t->unit from symbol *first. 0: waiting for a voice frame, or done
 uint16_t p25_call_tx_ready(const p25_call_tx_t *t, uint16_t *first);
 // n of them went out

@@ -8111,10 +8111,24 @@ static bool far_running, far_tx;
 static struct {
 	uint8_t starts, ends;
 	p25_call_t call;
+	uint64_t first_mi;	// P25 AES: the MI of the call's first superframe, the one the sender chose
 	uint16_t voice;
 } far_heard;
-static void far_start(const p25_call_t *c, void *ctx) { (void)ctx; far_heard.starts++; far_heard.call = *c; }
-static void far_update(const p25_call_t *c, void *ctx) { (void)ctx; far_heard.call = *c; }
+static void far_start(const p25_call_t *c, void *ctx)
+{
+	(void)ctx;
+	far_heard.starts++;
+	far_heard.call = *c;
+}
+static void far_update(const p25_call_t *c, void *ctx)
+{
+	(void)ctx;
+	far_heard.call = *c;
+#if CONFIG_P25_AES
+	if (!far_heard.first_mi && far_eng.rx.aes)
+		far_heard.first_mi = far_eng.rx.sf.mi;	// the header's: its keystream is the first superframe's
+#endif
+}
 static void far_voice(const uint8_t imbe[P25_IMBE_BYTES], uint8_t errs, void *ctx) { (void)imbe; (void)errs; (void)ctx; far_heard.voice++; }
 static void far_end(void *ctx) { (void)ctx; far_heard.ends++; }
 static const p25_engine_hooks_t far_hooks = { .rx_start = far_start, .rx_update = far_update, .rx_voice = far_voice,
@@ -11024,6 +11038,30 @@ uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id)
 	return system == 2 && cipher == NXDN_CIPHER_SCRAMBLE && id == 12 ? 1234 : 0;
 }
 #endif
+#if CONFIG_P25_AES
+// The radio's P25 AES keys: system 3's key 0x1234, while p25_aes_keys says so
+static bool p25_aes_keys = true;
+bool p25_system_aes_key(uint8_t system, uint16_t kid, uint8_t key[P25_CP_AES_KEY_BYTES])
+{
+	if (!p25_aes_keys || system != 3 || kid != 0x1234)
+		return false;
+	for (uint8_t i = 0; i < P25_CP_AES_KEY_BYTES; i++)
+		key[i] = (uint8_t)(0x0D * i + 7);
+	return true;
+}
+bool p25_aes_key_next(uint8_t *system, uint16_t *kid)
+{
+	if (!p25_aes_keys || (*system != CODEPLUG_SYSTEM_NONE && ((uint32_t)*system << 16 | *kid) >= (3u << 16 | 0x1234u)))
+		return false;
+	*system = 3;
+	*kid = 0x1234;
+	return true;
+}
+uint8_t p25_aes_key_count(void)
+{
+	return p25_aes_keys ? 1u : 0u;
+}
+#endif
 // A plain channel in NXDN saved as a stored one: the record and block it was given
 static struct { uint16_t number; channel_t ch; nxdn_conv_t conv; } nxdn_saved;
 bool nxdn_conv_save(uint16_t number, const channel_t *ch, const nxdn_conv_t *conv)
@@ -11737,6 +11775,165 @@ static void test_nxdn_aes_reservation(void)
 	settings_init();
 	sim_flash_free();
 }
+
+#if CONFIG_P25_AES
+// The far radio's P25 AES: system 3's key 0x1234 (the codeplug fake's), its MIs from a counter
+static bool pfar_key(uint8_t system, uint16_t kid, uint8_t key[P25_AES_KEY_BYTES], void *ctx)
+{
+	(void)ctx;
+	return p25_system_aes_key(system, kid, key);
+}
+static uint64_t pfar_tx_mi(void *ctx)
+{
+	static uint64_t n;
+	(void)ctx;
+	return UINT64_C(0x5A00000000000000) | ++n;
+}
+static const p25_engine_hooks_t pfar_hooks = { .rx_start = far_start, .rx_update = far_update, .rx_voice = far_voice,
+						 .rx_end = far_end, .aes_key = pfar_key, .aes_tx_mi = pfar_tx_mi };
+
+// The far radio in P25 AES: as far_begin, holding the key (key) or not, sending AES with the IDs encrypted (lc)
+static void pfar_begin(uint32_t unit, uint32_t tg, bool key, bool lc)
+{
+	static p25_engine_keys_t keys;
+	p25_engine_cfg_t c = { .rx_nac = P25_NAC_ANY, .tx_nac = 0x2A0, .unit_id = unit, .silence = imbe_silence,
+			       .talkaround = true, .keys = &keys, .aes = key, .key_system = 3, .tx_kid = 0x1234,
+			       .lc_protect = lc };
+	c.tx_lc.lcf = P25_LCF_GROUP;
+	c.tx_lc.tgid = (uint16_t)tg;
+	far_stop();
+	memset(&far_heard, 0, sizeof(far_heard));
+	far_running = p25_engine_begin(&far_eng, &fake_air1, &c, &pfar_hooks, NULL);
+	CHECK(far_running);
+}
+
+// P25 AES (docs/spec/p25-aes.md): PTT refused without the key, and why; each call's first MI the next seed of the
+// radio-wide reservation (radio_aes_iv.c, shared with NXDN AES), PTT refused until it is saved; a call sent encrypted
+// that only a radio with the key hears, its IDs encrypted per channel; a far AES call played; the VFO's P25 AES
+static void test_p25_aes(void)
+{
+	const uint64_t initial = UINT64_C(0x1234567890abcdef);
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	setup_codeplug_p25();
+	add(3, "P25 AES", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 3;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A0, P25_SQUELCH_NORMAL, P25_CP_ALG_AES, 0x1234,
+						    P25_CP_LC_PROTECT },
+					  .unit_id = 1234567, .target = 201, .talkaround = true };
+	static const hal_flash_map_t map = {
+		.settings_addr = 0x11000u, .settings_size = 0x8000u, .journal_addr = 0x19000u,
+		.openfw_eeprom = 0, .openfw_flash = 0x20000u, .openfw_end = 0x30000u,
+		.calibration_addr = 0x10000u, .calibration_size = 0x200u,
+		.native_addr = 0x30000u, .native_size = 0x4000u,
+	};
+	sim_flash_create(0x40000u, &map);
+	CHECK(storage_init());
+	settings_init();
+	set_nxdn_saved_seed(initial);
+	start();
+	p25_defaults();
+	far_hz = 446100000;
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	CHECK(radio_p25_running() && v->tx_aes);
+	// The reservation not saved yet: refused, and the UI says why
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX && !hw.keyed && sm.view.tx_deny == TXDENY_AES_WAIT);
+	req(RREQ_PTT, 0);
+	CHECK(settings_flush());
+	run(RADIO_POLL_MS + 5);
+
+	// No key: refused, never sent clear, and the UI says why
+	p25_aes_keys = false;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX && !hw.keyed && sm.view.tx_deny == TXDENY_AES_KEY);
+	req(RREQ_PTT, 0);
+	run(50);
+	p25_aes_keys = true;
+
+	// Sent encrypted: a far radio with the key hears the IDs and the voice
+	pfar_begin(1001, 201, true, true);
+	run(100);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(far_heard.starts == 1 && far_heard.call.algid == P25_ALGID_AES256 && far_heard.call.kid == 0x1234 &&
+	      far_heard.call.lc.src == 1234567 && far_heard.call.lc.tgid == 201 && far_heard.voice >= 27);
+	CHECK(far_heard.first_mi == initial);	// the reservation's first seed
+	// The next call: the next seed, 1024 steps on, so no call's MIs run into another's
+	pfar_begin(1001, 201, true, true);
+	run(100);
+	req(RREQ_PTT, 1);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(far_heard.starts == 1 && far_heard.first_mi == aes_iv64_next_reservation(initial));
+	// ... one without it, neither: the call seen (its view), not played
+	p25_engine_view_t fv;
+	pfar_begin(1001, 201, false, true);
+	run(100);
+	req(RREQ_PTT, 1);
+	run(1000);
+	p25_engine_view(&far_eng, &fv);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(fv.rx_active && !fv.rx_played && fv.rx.algid == P25_ALGID_AES256 && fv.rx.lc_protected &&
+	      fv.rx.lc.src != 1234567 && far_heard.starts == 0 && far_heard.voice == 0);
+	// The IDs in the clear (the channel's option off): heard without the key, the voice still not
+	stored_p25[3].conv.enc_flags = 0;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	pfar_begin(1001, 201, false, true);
+	run(100);
+	req(RREQ_PTT, 1);
+	run(1000);
+	p25_engine_view(&far_eng, &fv);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(fv.rx_active && !fv.rx_played && fv.rx.algid == P25_ALGID_AES256 && !fv.rx.lc_protected &&
+	      fv.rx.lc.src == 1234567 && fv.rx.lc.tgid == 201 && far_heard.voice == 0);
+
+	// A far AES call with its IDs encrypted: played, its caller known
+	pfar_begin(1001, 201, true, true);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(800);
+	CHECK((v->flags & RADIO_P25_PLAYED) && v->src == 1001 && v->dst == 201);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	far_stop();
+
+	// The VFO's P25 AES (p25-aes.md 5): the mode request's flag, the lowest key, at once in the running engine
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_P25);
+	run(50);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && sm.view.ch.aes_ref == 0 && !v->tx_aes);
+	req(RREQ_MODE, RADIO_MODE_P25 | RADIO_MODE_AES);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && sm.view.ch.aes_ref != 0 && v->tx_aes);
+	pfar_begin(1001, 201, true, true);
+	run(100);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX);
+	run(1000);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(far_heard.starts == 1 && far_heard.call.algid == P25_ALGID_AES256 && far_heard.call.kid == 0x1234 &&
+	      !far_heard.call.lc_protected && far_heard.voice >= 27);	// the VFO sends its IDs clear
+	far_stop();
+	req(RREQ_MODE, RADIO_MODE_P25);
+	run(50);
+	CHECK(sm.view.ch.aes_ref == 0 && !v->tx_aes);
+	req(RREQ_VFO, 0);
+	run(50);
+}
+#endif
 #endif
 
 static void test_nxdn(void)
@@ -11749,6 +11946,9 @@ static void test_nxdn(void)
 #endif
 #if CONFIG_NXDN_AES
 	test_nxdn_aes_reservation();
+#if CONFIG_P25_AES
+	test_p25_aes();
+#endif
 #endif
 	test_nxdn_mode();
 	test_nxdn_stored();

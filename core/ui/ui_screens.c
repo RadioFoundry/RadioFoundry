@@ -300,6 +300,13 @@ static uint8_t rssi_bars(int16_t dbm)
 // (docs/spec/channel-modes.md) its kind's short name
 static const char *mode_word(const radio_view_t *v)
 {
+#if CONFIG_P25_AES
+	// P25 AES: the VFO's or a plain channel's mode, or what a stored channel's engine sends (a stored P25 channel's
+	// mode is the stand-in's: its kind says P25)
+	if ((v->ch.mode == RADIO_MODE_P25 || v->ch.kind == CODEPLUG_KIND_P25) && (v->ch.aes_ref != 0 || v->p25.tx_aes)) {
+		return ui_mode_short_aes(RADIO_MODE_P25, true);
+	}
+#endif
 	if (v->ch.kind != CODEPLUG_KIND_NONE) {
 		return codeplug_kind_name(v->ch.kind);
 	}

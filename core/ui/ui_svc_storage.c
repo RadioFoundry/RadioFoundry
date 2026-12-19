@@ -894,6 +894,18 @@ void ui_svc_next_aes_key(channel_t *c)
 }
 #endif
 
+#if CONFIG_P25_AES
+uint8_t ui_svc_p25_aes_keys(void)
+{
+	return p25_aes_key_count();
+}
+
+bool ui_svc_p25_aes_key_next(uint8_t *system, uint16_t *kid)
+{
+	return p25_aes_key_next(system, kid);
+}
+#endif
+
 static void write_channel_job(void *ctx);
 static void name_job(void *ctx);
 #if CONFIG_DMR
@@ -1199,6 +1211,18 @@ static bool p25_save_now(uint16_t number, const channel_t *ch, const p25_conv_t 
 	job_ch.contact = 0;
 #endif
 	job_ch.dmo = s.talkaround == RADIO_P25_TA_ON;
+#if CONFIG_P25_AES
+	// The VFO or a plain channel in P25 AES: a stored P25 AES channel with the key it sends with, the lowest, the
+	// link control clear as sent
+	if (given == NULL && job_ch.kind == CODEPLUG_KIND_NONE && job_ch.aes_ref != 0) {
+		uint8_t system = CODEPLUG_SYSTEM_NONE;
+		uint16_t kid = 0;
+		(void)p25_aes_key_next(&system, &kid);
+		job_ch.system = system;
+		conv.algid = P25_CP_ALG_AES;
+		conv.kid = kid;
+	}
+#endif
 	return p25_conv_save(number, &job_ch, &conv);
 }
 #endif

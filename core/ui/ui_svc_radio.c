@@ -224,7 +224,8 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
-	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF)) {
+	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == (RADIO_MODE_P25 | RADIO_MODE_AES) && CONFIG_P25_AES) &&
+	    !(mode == RADIO_MODE_YSF && CONFIG_YSF)) {
 		return false;
 	}
 	radio_req_mode(mode);

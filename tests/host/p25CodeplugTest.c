@@ -98,9 +98,9 @@ static void test_vectors(void)
 			p25_conv_decode(b, unhex(w[1], b, sizeof b), &c);
 			CHECK(c.rx_nac == h(w[2]) && c.tx_nac == h(w[3]) && c.squelch == h(w[4]));
 		} else if (strcmp(w[0], "p25enc") == 0) {
-			p25_conv_t c = { (uint16_t)h(w[1]), (uint16_t)h(w[2]), (uint8_t)h(w[3]) };
-			uint8_t e[P25_CP_CONV_LEN];
-			p25_conv_encode(&c, e);
+			p25_conv_t c = { (uint16_t)h(w[1]), (uint16_t)h(w[2]), (uint8_t)h(w[3]), P25_CP_ALG_CLEAR, 0, 0 };
+			uint8_t e[P25_CP_CONV_KEY_LEN];
+			CHECK(p25_conv_encode(&c, e) == P25_CP_CONV_LEN);
 			CHECK(unhex(w[4], b, sizeof b) == P25_CP_CONV_LEN && memcmp(e, b, P25_CP_CONV_LEN) == 0);
 		} else if (strcmp(w[0], "p25unit") == 0) {
 			int len = unhex(w[1], b, sizeof b);
@@ -154,11 +154,11 @@ static void test_conv_load(void)
 	CHECK(codeplug_set_dmr_id(1234567));
 	channel_t c = make("P25 Ops", 453100000, 458100000);
 	CHECK(codeplug_set_channel(10, &c));
-	p25_conv_t pc = { 0x34, 0x293, P25_SQUELCH_SELECTIVE };
-	uint8_t blk[P25_CP_CONV_LEN];
-	p25_conv_encode(&pc, blk);
+	p25_conv_t pc = { 0x34, 0x293, P25_SQUELCH_SELECTIVE, P25_CP_ALG_CLEAR, 0, 0 };
+	uint8_t blk[P25_CP_CONV_KEY_LEN];
+	CHECK(p25_conv_encode(&pc, blk) == P25_CP_CONV_LEN);
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25, .system = CODEPLUG_SYSTEM_NONE, .flags = CODEPLUG_TAG_TX };
-	CHECK(codeplug_tag_write(10, "P25 Ops", &t, blk, sizeof blk));
+	CHECK(codeplug_tag_write(10, "P25 Ops", &t, blk, P25_CP_CONV_LEN));
 	CHECK(codeplug_channel(10, &c) && c.kind == CODEPLUG_KIND_P25 && !c.rx_only);
 	// Run where the board's air interface carries P25, parked elsewhere, whatever the codec says
 	fits = false;
@@ -204,7 +204,7 @@ static void test_conv_save(void)
 	c.mode = RADIO_MODE_P25;	// as the radio core runs it
 	c.rx_only = false;
 	c.contact = 0;
-	p25_conv_t pc = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE };
+	p25_conv_t pc = { 0x2A0, 0x2A1, P25_SQUELCH_SELECTIVE, P25_CP_ALG_CLEAR, 0, 0 };
 	// Over a plain channel with a stale tag of another kind at the number: the tag is replaced
 	channel_t old = make("Old", 453100000, 453100000);
 	CHECK(codeplug_set_channel(30, &old));
@@ -233,10 +233,12 @@ static void test_conv_save(void)
 	CHECK(p25_conv_save(31, &c, &pc) && codeplug_channel(31, &r) && r.kind == CODEPLUG_KIND_P25 && r.rx_only);
 	// The block edited on a channel that is P25 already (the channel editor's NAC): the tag keeps its system, its
 	// fallback, its other flags and what its block holds after this firmware's; transmit allowed from the channel
-	uint8_t longer[P25_CP_CONV_LEN + 3];
+	uint8_t longer[P25_CP_CONV_KEY_LEN + 3];
 	uint8_t raw[sizeof longer + CODEPLUG_TAG_HEAD_MAX];
-	p25_conv_encode(&pc, longer);
-	memcpy(&longer[P25_CP_CONV_LEN], "\xA1\xA2\xA3", 3);
+	p25_conv_t pk = pc;
+	pk.enc_flags = P25_CP_LC_PROTECT;	// encryption fields present (clear, the IDs flag set) to take the later bytes
+	CHECK(p25_conv_encode(&pk, longer) == P25_CP_CONV_KEY_LEN);
+	memcpy(&longer[P25_CP_CONV_KEY_LEN], "\xA1\xA2\xA3", 3);
 	channel_t base = make("Keep", 453100000, 458100000);
 	CHECK(codeplug_set_channel(33, &base));
 	codeplug_tag_t kt = { .kind = CODEPLUG_KIND_P25, .system = 2, .fb_chan = 30, .fb_check = 0x1234,
@@ -246,16 +248,17 @@ static void test_conv_save(void)
 	strcpy(r.name, "Kept");
 	r.rx_only = false;
 	r.mode = RADIO_MODE_P25;
-	p25_conv_t ed = { 0x123, 0x124, P25_SQUELCH_NORMAL };
+	p25_conv_t ed = { 0x123, 0x124, P25_SQUELCH_NORMAL, P25_CP_ALG_CLEAR, 0, 0 };
 	CHECK(p25_conv_save(33, &r, &ed));
 	CHECK(codeplug_channel(33, &r) && r.kind == CODEPLUG_KIND_P25 && r.system == 2 && !r.rx_only &&
 	      r.mode == RADIO_MODE_DMR && strcmp(r.name, "Kept") == 0);
 	CHECK(codeplug_tag_read(33, &rt) && rt.flags == (CODEPLUG_TAG_FALLBACK | CODEPLUG_TAG_TX | 0x40u) &&
 	      rt.fb_chan == 30 && rt.fb_check == 0x1234 && rt.len == CODEPLUG_TAG_HEAD_MAX + sizeof longer);
+	// The encryption fields are rewritten from ed (clear, the IDs flag off), the bytes after them kept
 	CHECK(p25_conv_params(33, &r, &back) && back.rx_nac == 0x123 && back.tx_nac == 0x124 &&
-	      back.squelch == P25_SQUELCH_NORMAL);
+	      back.squelch == P25_SQUELCH_NORMAL && back.algid == P25_CP_ALG_CLEAR && back.enc_flags == 0);
 	CHECK(codeplug_tag_params(33, &r, raw, sizeof longer) == (int)sizeof longer &&
-	      memcmp(&raw[P25_CP_CONV_LEN], "\xA1\xA2\xA3", 3) == 0);
+	      memcmp(&raw[P25_CP_CONV_KEY_LEN], "\xA1\xA2\xA3", 3) == 0);
 	// A mixed channel: its record is an FM channel of its own (wide, transmitting), its tag the P25 side (receive
 	// only). The NAC edited on the radio, which holds the channel as it runs (P25, narrow, the tag's receive only):
 	// the FM side stays as stored, and so does the tag's flag that says the record is its own
@@ -279,6 +282,94 @@ static void test_conv_save(void)
 	CHECK(codeplug_tag_remove(34) && codeplug_channel(34, &r) && r.kind == CODEPLUG_KIND_NONE && !r.rx_only &&
 	      r.mode == RADIO_MODE_FM && r.bw == RADIO_BW_25K);
 }
+
+#if CONFIG_P25_AES
+// P25 AES on a conventional channel (p25-codeplug.md 2.4): the block's encryption fields, a channel saved encrypted
+// keeps its key's system, and the keys a P25 system holds (traffic records, 16-bit key IDs)
+static void test_aes(void)
+{
+	fresh();
+	uint8_t blk[P25_CP_CONV_KEY_LEN];
+	p25_conv_t pc = { 0x2A0, 0x2A0, P25_SQUELCH_NORMAL, P25_CP_ALG_AES, 0x1234, P25_CP_LC_PROTECT }, back;
+	CHECK(p25_conv_encode(&pc, blk) == P25_CP_CONV_KEY_LEN && blk[5] == 0x84 && blk[6] == 0x34 && blk[7] == 0x12 &&
+	      blk[8] == 0x01);
+	p25_conv_decode(blk, P25_CP_CONV_KEY_LEN, &back);
+	CHECK(back.algid == P25_CP_ALG_AES && back.kid == 0x1234 && back.enc_flags == P25_CP_LC_PROTECT);
+	// A short block (before the encryption fields) is clear; an algorithm of 0 reads as clear
+	p25_conv_decode(blk, P25_CP_CONV_LEN, &back);
+	CHECK(back.algid == P25_CP_ALG_CLEAR && back.kid == 0 && back.enc_flags == 0);
+	blk[5] = 0;
+	p25_conv_decode(blk, P25_CP_CONV_KEY_LEN, &back);
+	CHECK(back.algid == P25_CP_ALG_CLEAR);
+	// Unknown flag bits are dropped
+	pc.enc_flags = 0xFF;
+	CHECK(p25_conv_encode(&pc, blk) == P25_CP_CONV_KEY_LEN && blk[8] == P25_CP_LC_PROTECT);
+	pc.enc_flags = P25_CP_LC_PROTECT;
+
+	// Saved from a plain channel made encrypted: the tag names the key's system
+	channel_t c = make("Secure", 453100000, 458100000), r;
+	c.mode = RADIO_MODE_P25;
+	c.rx_only = false;
+	c.system = 3;
+	CHECK(p25_conv_save(40, &c, &pc));
+	codeplug_tag_t rt;
+	CHECK(codeplug_tag_read(40, &rt) && rt.system == 3 && codeplug_channel(40, &r) && r.system == 3);
+	CHECK(p25_conv_params(40, &r, &back) && back.algid == P25_CP_ALG_AES && back.kid == 0x1234 &&
+	      back.enc_flags == P25_CP_LC_PROTECT);
+	// Made clear again: the encryption fields say clear, never left in force
+	p25_conv_t clr = { 0x2A0, 0x2A0, P25_SQUELCH_NORMAL, P25_CP_ALG_CLEAR, 0, 0 };
+	CHECK(p25_conv_save(40, &r, &clr) && codeplug_channel(40, &r));
+	CHECK(p25_conv_params(40, &r, &back) && back.algid == P25_CP_ALG_CLEAR && back.kid == 0 && back.enc_flags == 0);
+
+	// The keys: system 6's key 0x1234 (32 octets) found; another ID, system or length not
+	uint8_t system[CODEPLUG_SYS_HDR] = { CODEPLUG_SYSTYPE_P25, 0 };
+	uint8_t rec[CODEPLUG_TRAFFIC_HDR + 33], key[P25_CP_AES_KEY_BYTES];
+	CHECK(p25_aes_key_count() == 0);
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 6, system, sizeof system));
+	memset(rec, 0, sizeof rec);
+	rec[0] = 6;
+	rec[1] = P25_CP_ALG_AES;
+	rec[2] = 0x34;
+	rec[3] = 0x12;
+	for (uint8_t i = 0; i < 33; i++)
+		rec[CODEPLUG_TRAFFIC_HDR + i] = (uint8_t)(0xA0 + i);
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 20, rec, CODEPLUG_TRAFFIC_HDR + 32));
+	memset(key, 0, sizeof key);
+	CHECK(p25_system_aes_key(6, 0x1234, key) && key[0] == 0xA0 && key[31] == 0xBF);
+	CHECK(!p25_system_aes_key(6, 0x1235, key));		// another key ID
+	CHECK(!p25_system_aes_key(6, 0x0034, key));		// the ID's high octet counts
+	CHECK(!p25_system_aes_key(5, 0x1234, key));		// another system
+	rec[2] = 0x35;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 21, rec, CODEPLUG_TRAFFIC_HDR + 16));
+	CHECK(!p25_system_aes_key(6, 0x1235, key));		// not 32 octets
+	// In order of system, then key ID: not the short key, not another algorithm's
+	uint8_t sys;
+	uint16_t kid;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 3, system, sizeof system));
+	rec[0] = 3;
+	rec[2] = 0xFF;
+	rec[3] = 0xFF;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 22, rec, CODEPLUG_TRAFFIC_HDR + 32));
+	rec[0] = 6;
+	rec[2] = 0x01;
+	rec[3] = 0x00;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 23, rec, CODEPLUG_TRAFFIC_HDR + 32));
+	rec[1] = 0x81;		// DES-OFB
+	rec[2] = 0x02;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_TRAFFIC + 24, rec, CODEPLUG_TRAFFIC_HDR + 8));
+	CHECK(p25_aes_key_count() == 3);
+	sys = CODEPLUG_SYSTEM_NONE;
+	kid = 0;
+	CHECK(p25_aes_key_next(&sys, &kid) && sys == 3 && kid == 0xFFFF);
+	CHECK(p25_aes_key_next(&sys, &kid) && sys == 6 && kid == 0x0001);
+	CHECK(p25_aes_key_next(&sys, &kid) && sys == 6 && kid == 0x1234);
+	CHECK(!p25_aes_key_next(&sys, &kid));
+	// A system of another type holds none
+	system[0] = CODEPLUG_SYSTYPE_P25 + 1;
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_SYSTEM + 6, system, sizeof system));
+	CHECK(!p25_system_aes_key(6, 0x1234, key) && p25_aes_key_count() == 1);
+}
+#endif
 
 #if CONFIG_P25_TRUNK
 static void put(uint16_t key, const uint8_t *head, unsigned hlen, const uint8_t *body, unsigned blen)
@@ -390,6 +481,9 @@ int main(void)
 	test_vectors();
 	test_conv_load();
 	test_conv_save();
+#if CONFIG_P25_AES
+	test_aes();
+#endif
 #if CONFIG_P25_TRUNK
 	test_trunk_load();
 #endif

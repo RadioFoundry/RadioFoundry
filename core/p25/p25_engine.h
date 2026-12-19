@@ -11,6 +11,15 @@
 #include "p25.h"
 #include "../air/air_session.h"
 
+#if CONFIG_P25_AES
+// An AES channel's key schedules, kept apart from the engine so a caller can lend them memory that only a trunked
+// channel uses (AES runs on conventional channels only)
+typedef struct {
+	aes256_ctx_t rx;	// the key of the call heard, when there is one (the call layer's rx.aes points here)
+	aes256_ctx_t tx;	// the channel's transmit key, for the call in hand
+} p25_engine_keys_t;
+#endif
+
 typedef struct {
 	// Receive, from the provider's task. start: a call we take began (its fields may still fill in: update)
 	void (*rx_start)(const p25_call_t *c, void *ctx);
@@ -25,6 +34,13 @@ typedef struct {
 	// every call's fields as they come in, played or not (a trunking follower, p25_follow.h, takes both)
 	void (*rx_unit)(const p25_rx_unit_t *u, void *ctx);
 	void (*rx_call)(const p25_call_t *c, void *ctx);
+#endif
+#if CONFIG_P25_AES
+	// The AES key of the channel's key system (cfg.key_system) by key ID, into key; false: none. From either task
+	bool (*aes_key)(uint8_t system, uint16_t kid, uint8_t key[P25_AES_KEY_BYTES], void *ctx);
+	// The call's first MI, a seed reserved for it (from the radio task, at an AES call's start; radio/radio_aes_iv.h,
+	// docs/spec/p25-aes.md 4); 0 or NULL: PTT is refused
+	uint64_t (*aes_tx_mi)(void *ctx);
 #endif
 } p25_engine_hooks_t;
 
@@ -42,6 +58,16 @@ typedef struct {
 	uint16_t rx_alias;	// additional simulselect supergroup, or zero
 	bool control_only;	// hunting or holding a control channel
 	bool trunk;		// trunking signaling is received too (a control channel, or a voice channel it granted)
+#endif
+#if CONFIG_P25_AES
+	// A P25 AES channel: every call sent is encrypted with key tx_kid (never clear: no key, no PTT), and AES calls
+	// heard are decrypted with their key ID's key, if the key system has it
+	p25_engine_keys_t *keys;	// memory for the key schedules, for the engine's life (read at p25_engine_begin;
+					// a radio core lends a trunking follower's). NULL: no key, as above
+	bool aes;
+	uint8_t key_system;
+	uint16_t tx_kid;
+	bool lc_protect;	// the link control (talk group or unit, and our unit ID) encrypted too
 #endif
 } p25_engine_cfg_t;
 
@@ -68,6 +94,10 @@ typedef struct {
 	volatile uint8_t seq;		// odd while the provider's task writes view
 	p25_engine_view_t view;
 	uint8_t frame[P25_UNIT_BYTES_MAX];	// the framer's unit buffer
+#if CONFIG_P25_AES
+	p25_engine_keys_t *keys;	// cfg.keys from p25_engine_begin
+	uint16_t rx_kid;		// keys->rx's key ID
+#endif
 } p25_engine_t;
 
 // What the board's provider gives P25: AIR_FIT_xxx, 0 = this board can't

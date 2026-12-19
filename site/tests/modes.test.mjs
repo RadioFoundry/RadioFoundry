@@ -14,7 +14,7 @@ import { decode, encode, protectModeTx, empty, newChannel, newContact, remove, v
 import { MODE_KEY, decodeTag, encodeTag, newSystem, setKind, syncModes, decodeSystemRecord, identityKey, countSecrets, withoutSecrets } from "../static/js/codeplug/channelmodes.js";
 import { KINDS, SYSTEM_TYPES, offeredKinds, offeredTypes, kindName } from "../static/js/codeplug/modes.js";
 import { nameCheck } from "../static/js/codeplug/modebytes.js";
-import { decodeConv, encodeConv, decodeUnit, decodeTsys, p25System, NAC_ANY } from "../static/js/codeplug/mode_p25.js";
+import { decodeConv, encodeConv, decodeUnit, decodeTsys, p25System, NAC_ANY, ALG_AES } from "../static/js/codeplug/mode_p25.js";
 import { t3System, OPTS as T3_OPTS } from "../static/js/codeplug/mode_t3.js";
 import { aesSystem, randomAesKey } from "../static/js/codeplug/mode_aes.js";
 
@@ -1039,4 +1039,101 @@ test("liveSystemFields: the identity as typed over the stored fields", () => {
 	assert.equal(live({ "sys.wacn": "" }).wacn, null, "a cleared field reads as blank");
 	assert.equal(p25System.noTx(live({ "sys.sysid": "00a", "sys.wacn": "" })), true);
 	assert.equal(p25System.noTx(live({ "sys.wacn": "" })), false);
+});
+
+// P25 AES (docs/spec/p25-codeplug.md 2.4): keys in a system of type 2, the channel's algorithm, key ID and IDs flag
+function p25AesSample() {
+	const m = empty();
+	const grp = newContact({ name: "TG 201", id: 201 });
+	m.contacts.push(grp);
+	const a = newChannel({ name: "P25 Secure", rxHz: 453100000, txHz: 458100000, contact: grp });
+	m.channels.push(a);
+	numberAll(m);
+	setKind(m, a, 2);
+	const system = newSystem(m, 2, "Keys");
+	system.trafficKeys = [{ id: 0x1234, key: "A5".repeat(32) }, { id: 1, key: "3C".repeat(32) }];
+	m.systems.push(system);
+	numberAll(m);
+	a.system = system;
+	return { m, a, system };
+}
+
+test("P25 AES: a channel sends with a key of its system, its IDs encrypted unless turned off", () => {
+	const { m, a } = p25AesSample();
+	const t = (key, p) => (p ? `${key} ${p.id}` : key);
+	const form = channelForm(m, t);
+	const txKey = form.find((field) => field.key === "k2.txKeyId");
+	const ids = form.find((field) => field.key === "k2.encryptIds");
+	assert.deepEqual(txKey.options(a).map(([, l]) => l), ["editor.nxdn.tx_clear", "editor.p25.key_aes 1", "editor.p25.key_aes 4660"]);
+	assert.equal(ids.show(a), false);	// only with a key
+	txKey.set(a, 0x1234);
+	assert.equal(a.params.encryptIds, true);
+	assert.equal(ids.show(a), true);
+	assert.ok(!validate(m).some((x) => x.item === a && x.level === "error"));
+	const img = encode(m);
+	// the record rfoundry_debug.py p25 key load writes: system, algorithm 0x84, key ID (u16), flags, the 32 key bytes
+	const traffic = area(img).filter((e) => e.key >= MODE_KEY.traffic && e.key < MODE_KEY.traffic + 0x400).map((e) => hexOf(e.value));
+	assert.ok(traffic.includes("0084341200" + "A5".repeat(32)), traffic.join(" "));
+	assert.ok(traffic.includes("0084010000" + "3C".repeat(32)), traffic.join(" "));
+	const tag = decodeTag(getValue(area(img), MODE_KEY.tag + a.number - 1));
+	assert.equal(tag.system, 0);
+	assert.equal(hexOf(tag.params.subarray(5, 9)), "84341201");
+	assert.equal(countSecrets(img.bytes), 2);
+
+	const decoded = decode(img);
+	const ch = decoded.channels.find((c) => c.name === a.name);
+	assert.equal(ch.params.txKeyId, 0x1234);
+	assert.equal(ch.params.encryptIds, true);
+	assert.deepEqual(ch.system.trafficKeys.map(({ id }) => id).sort((x, y) => x - y), [1, 0x1234]);
+	assert.deepEqual(encode(decoded).bytes, img.bytes);
+
+	// the IDs in the clear: flag bit 0 off, the key kept; another key keeps that choice
+	const form2 = channelForm(decoded, t);
+	form2.find((field) => field.key === "k2.encryptIds").set(ch, false);
+	form2.find((field) => field.key === "k2.txKeyId").set(ch, 1);
+	assert.equal(ch.params.encryptIds, false);
+	let img2 = encode(decoded);
+	assert.equal(hexOf(decodeTag(getValue(area(img2), MODE_KEY.tag + ch.number - 1)).params.subarray(5, 9)), "84010000");
+	// clear: the block says so, never leaves AES in force
+	form2.find((field) => field.key === "k2.txKeyId").set(ch, null);
+	assert.equal(ch.params.txKeyId, undefined);
+	img2 = encode(decoded);
+	assert.equal(hexOf(decodeTag(getValue(area(img2), MODE_KEY.tag + ch.number - 1)).params.subarray(5, 9)), "80000000");
+	assert.equal(decode(img2).channels.find((c) => c.name === a.name).params.txKeyId, undefined);
+});
+
+test("P25 AES: a missing key is an error, an amateur frequency a warning, and the type needs P25_AES", () => {
+	const { m, a, system } = p25AesSample();
+	a.params = { ...a.params, txKeyId: 7, encryptIds: true };
+	assert.ok(has(validate(m), "p25_missing_tx_key", a));
+	a.params.txKeyId = 1;
+	assert.ok(!has(validate(m), "p25_missing_tx_key", a));
+	a.rxHz = a.txHz = 446100000;
+	assert.ok(has(validate(m), "crypto_amateur", a));
+	// the system's keys gone: the channel keeps its system slot empty, still P25, the key an error
+	remove(m, "systems", [system]);
+	assert.equal(a.kind, 2);
+	assert.equal(a.system, null);
+	assert.ok(has(validate(m), "p25_missing_tx_key", a));
+	assert.ok(offeredTypes(empty(), "FM,DMR,P25,P25_AES").some((x) => x.id === 2));
+	assert.ok(!offeredTypes(empty(), "FM,DMR,P25").some((x) => x.id === 2));
+});
+
+test("P25 AES: another algorithm's fields and a key record this editor can't read are kept", () => {
+	// DES-OFB (0x81) on the channel: read as no key, written back as stored
+	const des = Uint8Array.of(0, 0, 0, 0, 0, 0x81, 0x22, 0x11, 0x01, 0xEE);
+	const p = decodeConv(des);
+	assert.equal(p.txKeyId, undefined);
+	assert.equal(hexOf(encodeConv(p, des)), hexOf(des));
+	assert.equal(hexOf(encodeConv({ ...p, txKeyId: 5, encryptIds: false }, des)), "000000000084050000EE");
+	assert.equal(ALG_AES, 0x84);
+
+	const { m } = p25AesSample();
+	const img = encode(m);
+	const opaque = Uint8Array.of(0, 0x81, 0x02, 0x00, 0, 1, 2, 3, 4, 5, 6, 7, 8);
+	const slot = MODE_KEY.traffic + 0x80;
+	putArea(img.bytes, setValue(area(img), slot, opaque));
+	const decoded = decode(img);
+	assert.equal(decoded.systems[0].trafficKeys.length, 2);
+	assert.deepEqual(getValue(area(encode(decoded)), slot), opaque);
 });

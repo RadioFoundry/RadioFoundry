@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The P25 mode modules of the Codeplug Editor (docs/spec/p25-codeplug.md): kind 2 (conventional), kind 3 (trunked)
-// and system type 3 on the channel-mode layer (channelmodes.js). Bytes to fields and back, and the fields the pages
-// show, as data. Talk targets are the contact list's: a group contact is a talk group, a private one a unit.
+// The P25 mode modules of the Codeplug Editor (docs/spec/p25-codeplug.md): kind 2 (conventional), system type 2 (its
+// AES keys), kind 3 (trunked) and system type 3 on the channel-mode layer (channelmodes.js). Bytes to fields and back,
+// and the fields the pages show, as data. Talk targets are the contact list's: a group contact is a talk group, a
+// private one a unit.
 
-import { u8, u16, u24, u32, s8, put16, put24, put32, grow } from "./modebytes.js";
+import { u8, u16, u24, u32, s8, put16, put24, put32, grow, hex as hexBytes, unhex } from "./modebytes.js";
+import { randomAesKey } from "./mode_aes.js";
 
 export const NAC_DEFAULT = 0x293, NAC_ANY = 0xF7E, NAC_REPEAT_ANY = 0xF7F, NAC_SET = 0x8000;
 export const UNIT_MAX = 0xFFFFFE;
@@ -38,6 +40,12 @@ function tgRange(c, problem) {
 
 // --- Conventional channel (2) ---
 
+// Encryption (2.4): the algorithm (TIA-102.AAAD ALGID; 0 reads as clear), the key ID, bit 0 of the flags the
+// encrypted IDs (protected link control). Only AES-256 has keys here
+export const ALG_CLEAR = 0x80, ALG_AES = 0x84, LC_PROTECT = 0x01;
+const CONV_LEN = 5, CONV_KEY_LEN = 9, AES_KEY_BYTES = 32;
+export const KID_MAX = 0xFFFF;
+
 export function decodeConv(b) {
 	const sq = u8(b, 0) & 3;
 	let rx = nacField(u16(b, 1), NAC_DEFAULT);
@@ -45,16 +53,33 @@ export function decodeConv(b) {
 	const txDflt = rx === NAC_ANY ? NAC_DEFAULT : rx;
 	let tx = nacField(u16(b, 3), txDflt);
 	if (tx === NAC_ANY || tx === NAC_REPEAT_ANY) tx = txDflt;
-	return { squelch: sq === 1 ? 1 : 0, rxNac: rx, txNac: tx };
+	const aes = b?.length >= CONV_KEY_LEN && b[5] === ALG_AES;
+	return {
+		squelch: sq === 1 ? 1 : 0, rxNac: rx, txNac: tx,
+		...(aes ? { txKeyId: u16(b, 6), encryptIds: (b[8] & LC_PROTECT) !== 0 } : {}),
+	};
 }
 
+// Another algorithm's fields (no key of it here) are kept as stored; AES made clear writes clear
 export function encodeConv(p, prev = null) {
-	const v = grow(prev, 5);
+	const v = grow(prev, p.txKeyId != null ? CONV_KEY_LEN : CONV_LEN);
 	v[0] = (v[0] & ~3) | (p.squelch === 1 ? 1 : 0);
 	put16(v, 1, nacOut(p.rxNac, NAC_DEFAULT));
 	put16(v, 3, nacOut(p.txNac, p.rxNac === NAC_ANY ? NAC_DEFAULT : p.rxNac));
+	if (p.txKeyId != null) {
+		v[5] = ALG_AES;
+		put16(v, 6, p.txKeyId);
+		v[8] = (v[8] & ~LC_PROTECT) | (p.encryptIds ? LC_PROTECT : 0);
+	} else if (v.length >= CONV_KEY_LEN && v[5] === ALG_AES) {
+		v[5] = ALG_CLEAR;
+		put16(v, 6, 0);
+		v[8] &= ~LC_PROTECT;
+	}
 	return v;
 }
+
+// The channel's system's AES key of this ID
+const keyOf = (c, id) => (c.system?.trafficKeys ?? []).find((k) => k.id === id);
 
 // The radio-wide record (1): {unitId: 0 = the radio's DMR ID}
 export function decodeUnit(b) {
@@ -68,7 +93,24 @@ const nacFieldDef = (key, label) => ({ key, label, type: "hex", min: 0, max: 0xF
 export const p25Kind = {
 	id: 2,
 	feature: "P25",
-	systemType: null,
+	// the system only holds the AES keys: a clear channel names none
+	systemType: 2,
+	optionalSystem: true,
+	txKeyOptions(c, t) {
+		return (c.system?.trafficKeys ?? []).map(({ id }) => id).sort((a, b) => a - b)
+			.map((id) => [id, t("editor.p25.key_aes", { id })]);
+	},
+	txKeyValue: (p) => p?.txKeyId ?? null,
+	// a key picked on a channel that had none: the IDs encrypted too, as on the radio
+	setTxKey(p, id) {
+		const params = { ...p };
+		delete params.txKeyId;
+		if (id != null) Object.assign(params, { txKeyId: id }, p?.encryptIds == null ? { encryptIds: true } : {});
+		return params;
+	},
+	txKeyHelp: "editor.p25.tx_key_help",
+	// in the params only when set: the AES key the channel transmits with
+	optionalParams: ["txKeyId"],
 	contacts: true,
 	ownFreqs: true,
 	defaultTx: true,
@@ -82,9 +124,14 @@ export const p25Kind = {
 		// blank: the default NAC; the TX NAC's, the RX NAC
 		{ ...nacFieldDef("rxNac", "editor.p25.rx_nac"), blank: NAC_DEFAULT, help: "editor.p25.nac_any" },
 		{ ...nacFieldDef("txNac", "editor.p25.tx_nac"), blank: (p) => (p.rxNac === NAC_ANY ? NAC_DEFAULT : p.rxNac) },
+		{ key: "encryptIds", label: "editor.p25.encrypt_ids", type: "bool", help: "editor.p25.encrypt_ids_help",
+			show: (p) => p.txKeyId != null },
 	],
+	// an AES key picked: the channel transmits encrypted (Clear: not)
+	encryptsTx: (c, p) => p?.txKeyId != null,
 	validate(c, p, problem) {
 		tgRange(c, problem);
+		if (p?.txKeyId != null && !keyOf(c, p.txKeyId)) problem.err("txKeyId", "p25_missing_tx_key");
 		if (p.rxNac === NAC_REPEAT_ANY) problem.err("rxNac", "p25_nac_repeat");
 		if (p.txNac === NAC_ANY || p.txNac === NAC_REPEAT_ANY) problem.err("txNac", "p25_nac_any_tx");
 	},
@@ -100,6 +147,50 @@ export const p25Kind = {
 		fields: [{ key: "unitId", label: "editor.p25.unit_id", type: "int", min: 0, max: UNIT_MAX, blank: 0, help: "editor.p25.unit_id_help" }],
 		validate(s, problem) {
 			if (s.unitId > UNIT_WARN) problem.warn("unitId", "p25_unit_long", { max: UNIT_WARN });
+		},
+	},
+};
+
+// --- Conventional system (2): AES keys ---
+
+// No identity of its own (2.4): the system holds the traffic keys a P25 AES channel names
+export const p25ConvSystem = {
+	id: 2,
+	label: "editor.p25.conv_system_type",
+	idLen: 0,
+	conventional: true,
+	defaultTx: true,
+	sharingHelp: "editor.aes.sharing_help",
+	classes: [],
+	newFields: () => ({}),
+	decode: () => ({}),
+	encode: (_, prev) => grow(prev, 0),
+	fields: () => [],
+	identity: () => "",
+	ownedKeys: () => [],
+	validate() {},
+	// Record: system, algorithm 0x84, key ID (u16), flags, the 32 key bytes
+	traffic: {
+		max: 64,
+		labels: { title: "editor.aes.keys", add: "editor.aes.add", show: "editor.aes.show_keys" },
+		columns: [
+			{ key: "id", label: "editor.p25.key_id", type: "int", min: 0, max: KID_MAX },
+			{ key: "key", label: "editor.aes.key", type: "hexbytes", bytes: AES_KEY_BYTES, secret: true,
+				generate: () => randomAesKey() },
+		],
+		decode(v) {
+			if (v.length !== 5 + AES_KEY_BYTES || v[1] !== ALG_AES) return null;
+			return { id: u16(v, 2), key: hexBytes(v.subarray(5)), flags: v[4] };
+		},
+		encode(system, { id, key, flags = 0 }) {
+			const bytes = unhex(key);
+			if (bytes?.length !== AES_KEY_BYTES || !Number.isInteger(id) || id < 0 || id > KID_MAX)
+				throw new Error("Invalid P25 AES key");
+			const v = new Uint8Array(5 + AES_KEY_BYTES);
+			v.set([system, ALG_AES, 0, 0, flags]);
+			put16(v, 2, id);
+			v.set(bytes, 5);
+			return v;
 		},
 	},
 };

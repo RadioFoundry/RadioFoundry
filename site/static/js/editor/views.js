@@ -335,7 +335,7 @@ export function channelForm(m, t, { features = null } = {}) {
 			dynamicOptions: true, show: on,
 			get: (r) => mod.txKeyValue(r.params),
 			set: (r, value) => on(r) && (r.params = mod.setTxKey(r.params, value)),
-			help: t("editor.nxdn.tx_key_help"),
+			help: t(mod.txKeyHelp ?? "editor.nxdn.tx_key_help"),
 		}));
 		for (const flag of Object.keys(mod.flags ?? {})) kindFields.push({ ...chk(`k${k.id}.${flag}`, `editor.modes.flag.${flag}`), get: (r) => r[flag], set: (r, v) => on(r) && (r[flag] = !!v), show: on });
 		if (mod.fallback) {

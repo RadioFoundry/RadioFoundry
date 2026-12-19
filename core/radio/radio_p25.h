@@ -15,6 +15,9 @@
 #include "config.h"
 #include "codeplug/codeplug.h"
 #include "hal_audio.h"
+#if CONFIG_P25_AES
+#include "crypto/aes256.h"
+#endif
 
 // The P25 settings (RAM only, reset at start-up). On a stored P25 channel only unit_id counts (a session override)
 #define RADIO_P25_TA_AUTO	0	// talkaround: on a simplex channel (TX = RX), else off (a repeater)
@@ -93,6 +96,7 @@ typedef struct {
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
+	bool tx_aes;		// PTT sends P25 AES (CONFIG_P25_AES, p25-aes.md 5), while it runs
 } radio_p25_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while P25 runs)
@@ -185,6 +189,12 @@ bool radio_p25_trunked(void);
 void radio_p25_retuned(void);
 // The settings or the channel's parameters changed: the engine takes them (not while transmitting)
 void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
+#if CONFIG_P25_AES
+// The engine runs a channel that sends AES (radio_aes_iv.h reserves the seeds its MIs start from), and its transmit
+// key
+bool radio_p25_aes_wanted(void);
+bool radio_p25_aes_tx_key(uint8_t key[AES256_KEY_BYTES]);
+#endif
 // Every tick: the voice stream, the view and the counters. True when the view changed
 bool radio_p25_poll(radio_p25_view_t *v);
 

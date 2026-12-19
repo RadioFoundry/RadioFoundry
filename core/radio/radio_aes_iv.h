@@ -24,6 +24,8 @@ void radio_aes_iv_start(uint64_t saved);
 void radio_aes_iv_poll(uint32_t now_ms, radio_aes_iv_key_t key);
 // The next reserved seed, at a call's start: 0 while none is ready (the reservation not saved yet)
 uint64_t radio_aes_iv_take(void);
+// Whether a seed is ready to take (PTT on an AES channel waits for one)
+bool radio_aes_iv_ready(void);
 #endif
 
 #endif

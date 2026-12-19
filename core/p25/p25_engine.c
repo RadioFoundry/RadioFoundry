@@ -14,6 +14,58 @@ uint32_t p25_engine_fit(const hal_air_t *air)
 	return air_session_fit(air, &p25_air_mode);
 }
 
+#if CONFIG_P25_AES
+static void wipe(void *p, unsigned n)
+{
+	volatile uint8_t *b = p;
+
+	while (n--)
+		*b++ = 0;
+}
+
+static void tx_key_wipe(p25_engine_t *e)
+{
+	if (e->keys)
+		wipe(&e->keys->tx, sizeof e->keys->tx);
+}
+
+// The AES key of key ID kid into ctx; false: none
+static bool aes_for(const p25_engine_t *e, uint16_t kid, aes256_ctx_t *ctx)
+{
+	uint8_t key[P25_AES_KEY_BYTES];
+	bool ok = e->hooks.aes_key && e->hooks.aes_key(e->cfg.key_system, kid, key, e->ctx);
+
+	if (ok)
+		aes256Init(ctx, key);
+	wipe(key, sizeof key);
+	return ok;
+}
+
+// The call's first MI: a seed reserved for this call, so no call sends an MI another sent with the key. 0: none
+static uint64_t aes_mi(p25_engine_t *e)
+{
+	return e->hooks.aes_tx_mi ? e->hooks.aes_tx_mi(e->ctx) : 0;
+}
+
+// The receive key of an AES call's key ID, on a P25 AES channel only (cfg.aes): on a clear one, encrypted calls are
+// held or played as received, as before
+static void rx_key(p25_engine_t *e, const p25_call_t *c)
+{
+	bool want = e->cfg.aes && e->keys && c->algid == P25_ALGID_AES256;
+
+	if (want && e->rx.aes && e->rx_kid == c->kid)
+		return;
+	p25_call_rx_aes_key(&e->rx, NULL);
+	if (!e->keys)
+		return;
+	wipe(&e->keys->rx, sizeof e->keys->rx);
+	if (want && aes_for(e, c->kid, &e->keys->rx)) {
+		e->rx_kid = c->kid;
+		p25_call_rx_aes_key(&e->rx, &e->keys->rx);
+	}
+}
+#endif
+
 // ── Receive (provider's task) ──
 static void view_begin(p25_engine_t *e) { e->seq++; }
 static void view_end(p25_engine_t *e) { e->seq++; }
@@ -41,7 +93,14 @@ static bool wanted(const p25_engine_t *e, const p25_call_t *c)
 
 static void rx_fields(p25_engine_t *e, const p25_call_t *c, bool start)
 {
-	bool play = wanted(e, c) && c->algid == P25_ALGID_CLEAR;
+#if CONFIG_P25_AES
+	rx_key(e, c);		// (c is e->rx.call: its decrypted flag follows)
+	// On an AES channel a late entry's first LDU1 waits for an LDU2 to say what it is: likely encrypted, noise
+	bool clear = (c->algid == P25_ALGID_CLEAR && (c->have_alg || !e->cfg.aes)) || c->decrypted;
+#else
+	bool clear = c->algid == P25_ALGID_CLEAR;
+#endif
+	bool play = wanted(e, c) && clear;
 
 #if CONFIG_P25_TRUNK
 	if (e->hooks.rx_call)
@@ -135,6 +194,9 @@ static void tx_fill(void *ctx)
 		uint16_t first, n = p25_call_tx_ready(&e->tx, &first), space;
 
 		if (p25_call_tx_done(&e->tx)) {
+#if CONFIG_P25_AES
+			tx_key_wipe(e);	// no transmit key outlives its call
+#endif
 			air_session_tx_finish(&e->session);
 			return;
 		}
@@ -180,6 +242,9 @@ bool p25_engine_begin(p25_engine_t *e, const hal_air_t *air, const p25_engine_cf
 	e->cfg = *cfg;
 	e->hooks = *hooks;
 	e->ctx = ctx;
+#if CONFIG_P25_AES
+	e->keys = cfg->keys;
+#endif
 	p25_call_rx_init(&e->rx, cfg->rx_nac, &sink, e);
 #if CONFIG_P25_TRUNK
 	e->rx.rx.trunk = cfg->trunk;
@@ -191,6 +256,14 @@ bool p25_engine_begin(p25_engine_t *e, const hal_air_t *air, const p25_engine_cf
 void p25_engine_end(p25_engine_t *e)
 {
 	air_session_close(&e->session);
+#if CONFIG_P25_AES
+	// No key outlives the channel
+	p25_call_rx_aes_key(&e->rx, NULL);
+	p25_aes_sf_clear(&e->tx.sf);
+	if (e->keys)
+		wipe(&e->keys->rx, sizeof e->keys->rx);
+	tx_key_wipe(e);
+#endif
 }
 
 void p25_engine_retuned(p25_engine_t *e)
@@ -224,9 +297,22 @@ bool p25_engine_tx_prepare(p25_engine_t *e)
 	if (!air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) || !e->cfg.silence)
 		return false;
 	if (air_session_tx_state(&e->session) == AIR_TX_IDLE) {
+#if CONFIG_P25_AES
+		uint64_t mi = 0;
+
+		// Never in the clear: no key or no MI refuses the call (a call begun has both)
+		if (e->cfg.aes && (!e->keys || !aes_for(e, e->cfg.tx_kid, &e->keys->tx) || !(mi = aes_mi(e)))) {
+			tx_key_wipe(e);
+			return false;
+		}
+#endif
 		lc.src = e->cfg.unit_id;
 		e->tx_stop = e->tx_ended = false;
 		p25_call_tx_begin(&e->tx, e->cfg.tx_nac, &lc, e->cfg.talkaround ? P25_SS_TALKAROUND : P25_SS_UNKNOWN);
+#if CONFIG_P25_AES
+		if (e->cfg.aes)
+			p25_call_tx_aes(&e->tx, &e->keys->tx, e->cfg.tx_kid, mi, e->cfg.lc_protect);
+#endif
 	}
 	return air_session_tx_prime(&e->session);
 }
@@ -260,6 +346,10 @@ void p25_engine_tx_stop(p25_engine_t *e)
 void p25_engine_tx_abort(p25_engine_t *e)
 {
 	air_session_tx_abort(&e->session);
+#if CONFIG_P25_AES
+	p25_aes_sf_clear(&e->tx.sf);
+	tx_key_wipe(e);
+#endif
 }
 
 air_tx_state_t p25_engine_tx_state(const p25_engine_t *e)

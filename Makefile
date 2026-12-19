@@ -263,18 +263,21 @@ endif
 ifeq ($(CONFIG_DMR_PRIVACY),y)
 APP_SRC += core/dmr/dmrPrivacy.c
 endif
-ifneq ($(filter y,$(CONFIG_NXDN_AES) $(CONFIG_DMR_AES)),)
+# The AES-256 block cipher, shared by the voice encryption of DMR, P25 and NXDN
+ifneq ($(filter y,$(CONFIG_DMR_AES) $(CONFIG_P25_AES) $(CONFIG_NXDN_AES)),)
 APP_SRC += core/crypto/aes256.c
 endif
-
-ifeq ($(CONFIG_NXDN_AES),y)
+# The 64-bit IV sequence of P25 and NXDN AES, and the seeds their calls start from
+ifneq ($(filter y,$(CONFIG_P25_AES) $(CONFIG_NXDN_AES)),)
 APP_SRC += core/crypto/aes_iv64.c
 else
+APP_SRC := $(filter-out core/radio/radio_aes_iv.c,$(APP_SRC))
+endif
+ifneq ($(CONFIG_NXDN_AES),y)
 APP_SRC := $(filter-out core/nxdn/nxdn_aes.c,$(APP_SRC))
 endif
-# The AES IV seeds P25 and NXDN AES calls start from
-ifneq ($(CONFIG_NXDN_AES),y)
-APP_SRC := $(filter-out core/radio/radio_aes_iv.c,$(APP_SRC))
+ifneq ($(CONFIG_P25_AES),y)
+APP_SRC := $(filter-out core/p25/p25_aes.c,$(APP_SRC))
 endif
 
 ifeq ($(CONFIG_DMR_AES),y)
