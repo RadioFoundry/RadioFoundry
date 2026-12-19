@@ -10,6 +10,42 @@ file (a language without one shows this file): add a new item here first, then t
 translated.
 -->
 
+## Can RadioFoundry brick my radio?
+
+No. RadioFoundry never touches the bootloader or the factory calibration. You should always be able to start the bootloader with your radio's key sequence and load the factory firmware. [More](../../docs/user/02-installing.md#going-back-to-the-stock-firmware)
+
+## Will RadioFoundry have P25 Phase 2?
+
+No. The chips in these radios can't send or receive Phase 2's modulation (H-CPM and H-DQPSK). They handle the 4-level FSK modes: DMR, P25 Phase 1 and NXDN. The same goes for TETRA.
+
+## Will RadioFoundry do 700 or 800 MHz?
+
+No. The firmware supports the TX and RX ranges each radio was built for. [More](../../docs/user/23-radios.md)
+
+## But I need Phase 2 and 700/800 MHz for my local public service system
+
+These radios are designed as ham radios, and in most countries it isn't legal to transmit with them outside the ham bands. Scanning is incidental: we are glad it helps some people, but it isn't the project's goal.
+
+## A fork says it does 700/800 MHz, or scans much faster
+
+Each radio's band-pass filters make its receiver deaf not far outside its design range, and transmitting outside it can damage the power amplifier. For wideband scanning an SDR is the better answer.
+
+## Why must public service channels be RX only?
+
+A trunked system can register your radio without you knowing it, and then detects it as an illegal radio. Repeated abuse could lead to takedown orders against RadioFoundry. **Never program a public service channel to transmit.**
+
+## Why does RadioFoundry scan slower than a fork?
+
+Its scan rate works on every radio and in every mode, and we are tuning it per radio on the SDR bench. Some fast scans seen in forks skip a call for two or three passes, or stop only once the voice starts. Ours stops on the first pass, on the call's headers, so nothing is lost. [More](../../docs/user/12-scan.md)
+
+## How do I do something on a fork of RadioFoundry?
+
+Ask that fork's own site. We support the core RadioFoundry firmware and have no information on forks. We are happy people fork it, and hope they contribute their additions back.
+
+## Why can't RadioFoundry add a feature a fork has?
+
+Some fork additions have patent, legal or trade dress problems: codecs, screens that mimic well known litigious companies' products, radio hacking tools. We follow US law and won't risk takedown orders. [More](../../docs/user/21-faq.md)
+
 ## The radio is in another language after an update
 
 Press Menu, then 7 (Settings), 2 (Display), then Up once to reach Language, the last row. Press OK and pick English. The web installer's Radio language choice sets the language the radio starts in, and a factory reset goes back to it. [More](../../docs/user/17-settings.md#display-key-2)
