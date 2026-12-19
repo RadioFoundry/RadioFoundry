@@ -193,6 +193,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		}
 		return;
 	}
+	bt_off_list_drop(b, a);	// off the list before, an entry now
 	bt_peer_t *p = &b->linked[b->links++];
 	memset(p, 0, sizeof(*p));
 	memcpy(p->addr, a, 6);

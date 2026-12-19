@@ -343,7 +343,7 @@ static void request(uint32_t now)
 {
 	char line[BT_CTL_LINE];
 	lock();
-	gate_check(now);
+	gate_check(hal_millis());	// not now: a line earlier in this poll went out after it
 	uint8_t mark = bt.replies;
 	uint8_t n = gate_on ? 0u : CS->request(&bt, line);
 	unlock();
@@ -360,7 +360,7 @@ static void request(uint32_t now)
 static bool command(const char *line, uint32_t now)
 {
 	lock();
-	gate_check(now);
+	gate_check(hal_millis());	// not now: a line earlier in this poll went out after it
 	bool open = !gate_on;
 	uint8_t mark = bt.replies;
 	unlock();
@@ -454,9 +454,6 @@ uint8_t bt_dev_poll(uint32_t now)
 		hello = r == BT_DATA_OK;
 		bt.mic_hello = r == BT_DATA_LATER;	// answered once the link takes it
 	}
-	if (hello) {
-		h = data_head(BT_TO_MIC, (uint16_t)(sizeof(MIC_ANSWER) - 1u), head);
-	}
 	uint8_t keys = ((CS->ptt != NULL ? CS->ptt(&bt) : bt_ptt(&bt)) ? BT_KEY_PTT : 0u) |
 		       (bt_monitor(&bt) ? BT_KEY_MONITOR : 0u);
 #if BT_SPKMIC
@@ -472,14 +469,19 @@ uint8_t bt_dev_poll(uint32_t now)
 			bt_session_unsent(&ses);
 		}
 	}
-	if (hello && gate_on) {
-		// The session's command took the gate meanwhile: answered at a later poll
+	if (hello) {
+		// Its header only now (the command set's send_wait): the session's command may have taken the gate
+		// meanwhile, and then the hello is answered at a later poll
+		bool later = gate_on;
 		lock();
-		bt.send_wait = false;
-		bt.mic_hello = true;
+		bt.mic_hello = bt.mic_hello || later;
+		if (!later) {
+			h = data_head(BT_TO_MIC, (uint16_t)(sizeof(MIC_ANSWER) - 1u), head);
+		}
 		unlock();
-	} else if (hello) {
-		(void)data_send(head, h, MIC_ANSWER, sizeof(MIC_ANSWER) - 1u, CS->mic_end);
+		if (!later) {
+			(void)data_send(head, h, MIC_ANSWER, sizeof(MIC_ANSWER) - 1u, CS->mic_end);
+		}
 	}
 #if BT_SPKMIC
 	if (on) {

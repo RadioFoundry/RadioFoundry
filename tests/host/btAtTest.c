@@ -368,6 +368,13 @@ static void test_hf_owner(void)
 	CHECK(b.off_n == 1u && !bt_ptt(&b));
 	feed(&b, "+DISC=0011223344A3,AG\r\n+HFREQ:1\r\n");
 	CHECK(b.off_n == 0u && bt_ptt(&b));
+	// Off the list, then an entry once a slot frees (reported again): its disconnect leaves the button to the headset
+	feed(&b, "+HFREQ:0\r\n+CONN=0011223344A4,AG\r\n");
+	CHECK(b.off_n == 1u);
+	feed(&b, "+DISC=0011223344AA,PTT-1\r\n+CONN=0011223344A4,HF\r\n");
+	CHECK(b.off_n == 0u && b.links == 2);
+	feed(&b, "+DISC=0011223344A4,HF\r\n+HFREQ:1\r\n");
+	CHECK(b.links == 1 && bt_ptt(&b));
 	// A press while the button's owner is unclear doesn't latch: the other device leaving keys nothing
 	test_init(&b);
 	feed(&b, "+CONN=0011223344A1,AG\r\n+CONN=0011223344A2,AG\r\n");

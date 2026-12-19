@@ -766,19 +766,22 @@ static void bt_poll(uint8_t *buf, size_t cap, uint32_t now)
 	}
 	if (active == p && !p->connected()) {
 		// The Bluetooth link ended: what held its port ends with it, so the host port isn't locked out until a
-		// protocol's own time-out, and output nobody asked for (the TNC's) goes to the host port again
+		// protocol's own time-out, and output nobody asked for (the TNC's) goes to the host port again. In network
+		// mode the session is UDP serial's, not the port's
+		if (!hostlink_network_mode()) {
 #if CONFIG_NET_PPP
-		if (ppp_on) {
-			ppp_down();
-			ppp_end();
-		}
+			if (ppp_on) {
+				ppp_down();
+				ppp_end();
+			}
 #endif
 #if CONFIG_HOTSPOT
-		if (mode == HOSTLINK_HOTSPOT) {
-			leave_hotspot(HOSTLINK_LEAVE_GONE);
-		}
+			if (mode == HOSTLINK_HOTSPOT) {
+				leave_hotspot(HOSTLINK_LEAVE_GONE);
+			}
 #endif
-		mode = HOSTLINK_IDLE;
+			mode = HOSTLINK_IDLE;
+		}
 		// A side frame half in from the Bluetooth port times out first, so the cable's next bytes don't join it (a
 		// KISS frame starts over at its next FEND)
 		if ((side == NULL) || !side->in_frame(now)) {
