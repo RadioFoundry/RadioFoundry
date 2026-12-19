@@ -175,6 +175,7 @@ bool p25_engine_begin(p25_engine_t *e, const hal_air_t *air, const p25_engine_cf
 	p25_call_rx_init(&e->rx, cfg->rx_nac, &sink, e);
 #if CONFIG_P25_TRUNK
 	e->rx.rx.trunk = cfg->trunk;
+	e->rx.control_only = cfg->control_only;
 #endif
 	return air_session_open(&e->session, air, &p25_air_mode, &e->rx.rx, e->frame, NULL, P25_UNIT_SYMS_MAX, &ops, e);
 }
@@ -203,6 +204,7 @@ void p25_engine_set(p25_engine_t *e, const p25_engine_cfg_t *cfg)
 	e->rx.rx.nac = cfg->rx_nac;
 #if CONFIG_P25_TRUNK
 	e->rx.rx.trunk = cfg->trunk;
+	e->rx.control_only = cfg->control_only;
 #endif
 	e->recheck = true;
 }
@@ -255,6 +257,11 @@ void p25_engine_tx_abort(p25_engine_t *e)
 air_tx_state_t p25_engine_tx_state(const p25_engine_t *e)
 {
 	return air_session_tx_state(&e->session);
+}
+
+bool p25_engine_tx_failed(const p25_engine_t *e)
+{
+	return air_session_tx_failed(&e->session);
 }
 
 void p25_engine_tx_clear(p25_engine_t *e)

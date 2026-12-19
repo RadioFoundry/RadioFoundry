@@ -6,12 +6,12 @@
 
 #include <stdint.h>
 
-static inline uint8_t air_sym_get(const uint8_t *p, uint16_t i)
+static inline __attribute__((hot)) uint8_t air_sym_get(const uint8_t *p, uint16_t i)
 {
 	return (uint8_t)((p[i >> 2] >> (6 - 2 * (i & 3))) & 3);
 }
 
-static inline void air_sym_put(uint8_t *p, uint16_t i, uint8_t dibit)
+static inline __attribute__((hot)) void air_sym_put(uint8_t *p, uint16_t i, uint8_t dibit)
 {
 	uint8_t sh = (uint8_t)(6 - 2 * (i & 3));
 

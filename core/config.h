@@ -77,9 +77,6 @@
 #ifndef CONFIG_NET_HTTP
 #define CONFIG_NET_HTTP			CONFIG_NET_TCP
 #endif
-#ifndef CONFIG_NET_HTTP_GZIP
-#define CONFIG_NET_HTTP_GZIP		CONFIG_NET_HTTP
-#endif
 #ifndef CONFIG_NET_WEBCTL
 #define CONFIG_NET_WEBCTL		CONFIG_NET_HTTP
 #endif
@@ -106,12 +103,6 @@
 #endif
 #ifndef CONFIG_SFR
 #define CONFIG_SFR			1
-#endif
-#ifndef CONFIG_SFR_DUALPATH_RX
-#define CONFIG_SFR_DUALPATH_RX		CONFIG_SFR
-#endif
-#ifndef CONFIG_SFR_CWID
-#define CONFIG_SFR_CWID			CONFIG_SFR
 #endif
 #ifndef CONFIG_USB
 #define CONFIG_USB			1
@@ -148,6 +139,20 @@
 #ifndef CONFIG_TASK_STACKS
 #define CONFIG_TASK_STACKS		CONFIG_DEBUGLINK
 #endif
+// A second SoC's own debug link server, answering through the main SoC (core/rx2/rx2_dl.c, rx2-link.md 2.3). Only a
+// second SoC's board.mk turns it on; it has no host port, so it is that SoC's debug link
+#ifndef CONFIG_RX2_DL_SERVER
+#define CONFIG_RX2_DL_SERVER		0
+#endif
+// Peek and poke on the debug link (core/debuglink/dl_mem.c, debuglink.md 3.24): the debug link's, or a second SoC's
+// server's
+#ifndef CONFIG_DEBUG_MEM
+#define CONFIG_DEBUG_MEM		(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#endif
+// The log ring (core/debuglink/dlog.c): with the debug link or the server above. Not a feature switch: it follows those
+#ifndef CONFIG_DLOG
+#define CONFIG_DLOG			(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#endif
 // The debug link over the air (docs/spec/debuglink.md 7): a bench diagnostic, off by default. RADIO_DETOUR, derived
 // from it, is the radio core's and the settings store's part (temporary settings a deadline reverts), which host tests
 // build on its own
@@ -166,17 +171,16 @@
 #ifndef CONFIG_VFO
 #define CONFIG_VFO			1
 #endif
-#ifndef CONFIG_VFO_FM
-#define CONFIG_VFO_FM			(CONFIG_VFO && CONFIG_FM)
-#endif
-#ifndef CONFIG_VFO_DMR
-#define CONFIG_VFO_DMR			(CONFIG_VFO && CONFIG_DMR)
-#endif
 #ifndef CONFIG_DIAG
 #define CONFIG_DIAG			1
 #endif
+#ifndef CONFIG_BENCH_DIAG
+#define CONFIG_BENCH_DIAG		0
+#endif
+// The bench diagnostics' parts, the parts of other features (DMR_TALKER_ALIAS, DMR_SIGNALING, BATTERY_SAVE,
+// CRASH_REPORT) and their hardware facts are set by config/features.mk; these defaults are for the host tests
 #ifndef CONFIG_BACKLIGHT_TEST
-#define CONFIG_BACKLIGHT_TEST		0
+#define CONFIG_BACKLIGHT_TEST		CONFIG_BENCH_DIAG
 #endif
 #ifndef CONFIG_FONT_XL
 #define CONFIG_FONT_XL			1
@@ -243,9 +247,6 @@
 #ifndef CONFIG_CHANNEL_EDIT
 #define CONFIG_CHANNEL_EDIT		CONFIG_CHANNEL_LIST
 #endif
-#ifndef CONFIG_VOLUME_BAR
-#define CONFIG_VOLUME_BAR		1
-#endif
 #ifndef CONFIG_ZONE_EDIT
 #define CONFIG_ZONE_EDIT		CONFIG_CHANNEL_EDIT
 #endif
@@ -276,11 +277,30 @@
 #ifndef CONFIG_REF_TRIM
 #define CONFIG_REF_TRIM			1
 #endif
+
+// A speaker besides the one in the radio's body (hal_radio_t.speaker_select; radio-features.md 4.2a)
+#ifndef CONFIG_SPEAKER_SELECT
+#define CONFIG_SPEAKER_SELECT		1
+#endif
 #ifndef CONFIG_BATTERY_SAVE
 #define CONFIG_BATTERY_SAVE		CONFIG_FM
 #endif
 #ifndef CONFIG_VIBRATE
 #define CONFIG_VIBRATE			1
+#endif
+#ifndef CONFIG_BT
+#define CONFIG_BT			0
+#endif
+// Bluetooth hands-free audio, and the host link over the module's serial link (docs/spec/bluetooth.md 5, 6)
+#ifndef CONFIG_BT_AUDIO
+#define CONFIG_BT_AUDIO			CONFIG_BT
+#endif
+#ifndef CONFIG_BT_HOSTLINK
+#define CONFIG_BT_HOSTLINK		0
+#endif
+// The BT01 speaker microphone over Bluetooth (docs/spec/bluetooth.md 8)
+#ifndef CONFIG_BT01
+#define CONFIG_BT01			CONFIG_BT
 #endif
 #ifndef CONFIG_GPS
 #define CONFIG_GPS			1
@@ -300,9 +320,6 @@
 #ifndef CONFIG_CRASH_REPORT
 #define CONFIG_CRASH_REPORT		(CONFIG_CRASH_SCREEN && CONFIG_DMR)
 #endif
-#ifndef CONFIG_WATCHDOG
-#define CONFIG_WATCHDOG			1
-#endif
 #ifndef CONFIG_SUPPORT_INFO
 #define CONFIG_SUPPORT_INFO		1
 #endif
@@ -321,6 +338,10 @@
 #ifndef CONFIG_RX_EXT
 #define CONFIG_RX_EXT			1
 #endif
+// derived in config/features.mk (RX_EXT on a board with BOARD_SYNTH_LOCK); on here for the host tests
+#ifndef CONFIG_SYNTH_LOCK
+#define CONFIG_SYNTH_LOCK		CONFIG_RX_EXT
+#endif
 #ifndef CONFIG_APRS
 #define CONFIG_APRS			CONFIG_FM
 #endif
@@ -329,18 +350,22 @@
 #ifndef CONFIG_APRS_AFSK
 #define CONFIG_APRS_AFSK		(CONFIG_APRS && CONFIG_FM)
 #endif
-#ifndef CONFIG_APRS_DMR
-#define CONFIG_APRS_DMR			(CONFIG_APRS && CONFIG_DMR)
-#endif
 #ifndef CONFIG_APRS_RX
 #define CONFIG_APRS_RX			CONFIG_APRS_AFSK
 #endif
 #ifndef CONFIG_APRS_IGATE
 #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
 #endif
+// APRS receive from the shared PCM stream, on a board whose audio tap gives FM receive audio (board.mk BOARD_APRS_TAP;
+// the Makefile defines it for every firmware build). Host builds have both receive paths
+#ifndef RFOUNDRY_APRS_TAP
+#define RFOUNDRY_APRS_TAP		1
+#endif
+// The shared PCM stream (core/usbaudio/audio_mux.c): a host audio session, or APRS receive from the audio tap
+#define AUDIO_MUX_BUILT			(CONFIG_NET_USRP || (CONFIG_APRS_RX && RFOUNDRY_APRS_TAP))
 // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
 // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
-// board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+// board's provider behind board.air), IMBE the full-rate voice codec, MBE the MBE core it sits on (core/mbe).
 // AIR_RAW: bench access to raw symbols over the debug link
 #ifndef CONFIG_P25
 #define CONFIG_P25			0
@@ -352,19 +377,31 @@
 #ifndef CONFIG_NXDN_SCRAMBLER
 #define CONFIG_NXDN_SCRAMBLER		0
 #endif
+// YSF (C4FM) voice, DN and VW (core/ysf, docs/spec/ysf.md)
+#ifndef CONFIG_YSF
+#define CONFIG_YSF			0
+#endif
 #ifndef CONFIG_AIR
-#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN)
+#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
 #endif
 // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
 // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
 #ifndef CONFIG_P25_TRUNK
 #define CONFIG_P25_TRUNK		0
 #endif
+// P25 Phase 2 (TDMA) receive: the outbound voice channel's bursts, MAC signaling and voice for one slot (core/p25/p25p2*.c)
+#ifndef CONFIG_P25_PHASE2
+#define CONFIG_P25_PHASE2		0
+#endif
 #ifndef CONFIG_AIR_RAW
 #define CONFIG_AIR_RAW			0
 #endif
+// AIR_RX_ADAPT: the soft modem's adaptive receive options a mode's profile may ask for (docs/spec/air-interface.md 6.3)
+#ifndef CONFIG_AIR_RX_ADAPT
+#define CONFIG_AIR_RX_ADAPT		0
+#endif
 #ifndef CONFIG_IMBE
-#define CONFIG_IMBE			CONFIG_P25
+#define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF)
 #endif
 // The 2400 bit/s MBE voice codec (core/mbe/mbe2400.h), compatible with D-STAR's voice frames; MBE is on with it too
 #ifndef CONFIG_MBE2400
@@ -381,7 +418,7 @@
 // Derived: zone sharing carries channels of a kind and their systems (docs/spec/zone-share.md 4.2) in a build with a
 // mode's codec. Without it a share leaves channels of a kind out and refuses a record that has them
 #ifndef CONFIG_ZONE_SHARE_MODES
-#define CONFIG_ZONE_SHARE_MODES		(CONFIG_ZONE_SHARE && (CONFIG_P25 || CONFIG_NXDN || CONFIG_DMR_TRUNK))
+#define CONFIG_ZONE_SHARE_MODES		(CONFIG_ZONE_SHARE && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DMR_TRUNK))
 #endif
 // The GPS status screen: the satellites (NMEA GSV / GSA) on a sky plot and signal bars, the fix's quality, the grid
 // locator (core/position/nmea_sky.c, core/ui/ui_gps.c). Needs GPS
@@ -415,6 +452,16 @@
 #else
 #define RFOUNDRY_CPU_DATA
 #endif
+// Hot code: in RAM where the platform runs code from RAM faster than from its flash and gives a section for it
+// (RFOUNDRY_HOT_CODE_SECTION), else where all code goes. Only for small functions on a per-sample or per-symbol path:
+// each costs RAM as well as flash, and is never inlined into a caller left in flash. Not inlined where it stays in
+// flash either: inlined, its locals sit in the caller's frame for as long as the caller runs (the soft modem's
+// options took a task that calls it 360 B deeper on every path, not only while samples are worked)
+#ifdef RFOUNDRY_HOT_CODE_SECTION
+#define RFOUNDRY_HOT_CODE		__attribute__((section(RFOUNDRY_HOT_CODE_SECTION), noinline))
+#else
+#define RFOUNDRY_HOT_CODE		__attribute__((noinline))
+#endif
 // Large, cold state can go in RAM the board sets apart that is slower or shared with another bus master, so it costs
 // no main RAM: zeroed at start-up like .bss. Only for buffers task code uses now and then (a flash sector, a request
 // being assembled): never one an interrupt, the audio or the modem touches, a stack, or one on a per-sample path.
@@ -431,36 +478,36 @@
 #ifndef CONFIG_DMR_DATA_CORE
 #define CONFIG_DMR_DATA_CORE		(CONFIG_DMR_SMS || CONFIG_DMR_ARS || CONFIG_DMR_LRRP || CONFIG_DMR_SIGNALING || \
 					 CONFIG_DMR_EMERGENCY || CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE || CONFIG_CRASH_REPORT || \
-					 CONFIG_APRS_DMR)
+					 (CONFIG_APRS && CONFIG_DMR))
 #endif
 // The position service (core/position): the board GPS, a host's NMEA, the fixed position. Built for the GPS and for
-// everything that reports our position (DMR GPS Info, LRRP, APRS), so each works without the others
+// everything that reports our position (DMR GPS Info, LRRP, APRS, YSF), so each works without the others
 #ifndef CONFIG_POSITION
-#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS)
+#define CONFIG_POSITION			(CONFIG_GPS || CONFIG_APRS || CONFIG_DMR_LRRP || CONFIG_DMR_GPS || CONFIG_YSF)
 #endif
 // ... and its host source: NMEA from a computer comes in through APRS's host link and debug link command only
 #define CONFIG_POSITION_HOST		CONFIG_APRS
 // The air queue (core/dmr/dmrAirQueue.c): what the IP gateway and zone sharing send, in order with the guard
 #define CONFIG_DMR_AIR_QUEUE		(CONFIG_DMR_IP_GATEWAY || CONFIG_ZONE_SHARE)
 
-// Numeric build values
-#ifndef CONFIG_DMR_AIR_QUEUE_BYTES
-#define CONFIG_DMR_AIR_QUEUE_BYTES	2048
+// Board values (the Makefile and board.mk, docs/build-config.md): the defaults here serve builds without the Makefile
+#ifndef DMR_AIR_QUEUE_BYTES
+#define DMR_AIR_QUEUE_BYTES	2048
 #endif
-#ifndef CONFIG_DMR_DATA_TX_GUARD_MS
-#define CONFIG_DMR_DATA_TX_GUARD_MS	250
+#ifndef DMR_DATA_TX_GUARD_MS
+#define DMR_DATA_TX_GUARD_MS	250
 #endif
-#ifndef CONFIG_DISPLAY_INSET_TOP
-#define CONFIG_DISPLAY_INSET_TOP	0
+#ifndef DISPLAY_INSET_TOP
+#define DISPLAY_INSET_TOP	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_BOTTOM
-#define CONFIG_DISPLAY_INSET_BOTTOM	0
+#ifndef DISPLAY_INSET_BOTTOM
+#define DISPLAY_INSET_BOTTOM	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_LEFT
-#define CONFIG_DISPLAY_INSET_LEFT	0
+#ifndef DISPLAY_INSET_LEFT
+#define DISPLAY_INSET_LEFT	0
 #endif
-#ifndef CONFIG_DISPLAY_INSET_RIGHT
-#define CONFIG_DISPLAY_INSET_RIGHT	0
+#ifndef DISPLAY_INSET_RIGHT
+#define DISPLAY_INSET_RIGHT	0
 #endif
 
 #if CONFIG_SUBTONE && !CONFIG_FM
@@ -485,9 +532,6 @@
 #if CONFIG_HOTSPOT && !CONFIG_HOSTLINK
 #error "CONFIG_HOTSPOT needs CONFIG_HOSTLINK"
 #endif
-#if (CONFIG_SFR_DUALPATH_RX || CONFIG_SFR_CWID) && !CONFIG_SFR
-#error "CONFIG_SFR_DUALPATH_RX and CONFIG_SFR_CWID need CONFIG_SFR"
-#endif
 #if CONFIG_HOTSPOT_SPLIT && !CONFIG_HOTSPOT
 #error "CONFIG_HOTSPOT_SPLIT needs CONFIG_HOTSPOT"
 #endif
@@ -499,6 +543,9 @@
 #endif
 #if CONFIG_TASK_STACKS && !CONFIG_DEBUGLINK
 #error "CONFIG_TASK_STACKS needs CONFIG_DEBUGLINK"
+#endif
+#if CONFIG_DEBUG_MEM && !(CONFIG_DEBUGLINK || CONFIG_RX2_DL_SERVER)
+#error "CONFIG_DEBUG_MEM needs CONFIG_DEBUGLINK or CONFIG_RX2_DL_SERVER"
 #endif
 #if CONFIG_CPS_OPENFW && !CONFIG_HOSTLINK
 #error "CONFIG_CPS_OPENFW needs CONFIG_HOSTLINK"
@@ -516,10 +563,16 @@
 #error "CONFIG_NET_PPP needs CONFIG_HOSTLINK and CONFIG_DMR_IP_GATEWAY"
 #endif
 #if CONFIG_AIR_RAW && !CONFIG_AIR
-#error "CONFIG_AIR_RAW needs CONFIG_P25 or CONFIG_NXDN (an air-framed mode)"
+#error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-framed mode)"
 #endif
 #if CONFIG_AIR_RAW && !CONFIG_DEBUGLINK
 #error "CONFIG_AIR_RAW needs CONFIG_DEBUGLINK"
+#endif
+#if CONFIG_AIR_RX_ADAPT && !CONFIG_AIR
+#error "CONFIG_AIR_RX_ADAPT needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-framed mode)"
+#endif
+#if CONFIG_AIR_RX_ADAPT && !CONFIG_SUBTONE
+#error "CONFIG_AIR_RX_ADAPT needs CONFIG_SUBTONE (the standard tone and code lists, core/radio/tones.c)"
 #endif
 #if CONFIG_NET_TCP && !CONFIG_DMR_IP_GATEWAY
 #error "CONFIG_NET_TCP needs CONFIG_DMR_IP_GATEWAY"
@@ -551,14 +604,17 @@
 #if CONFIG_DEBUGLINK_DMRIP && !(CONFIG_DEBUGLINK && CONFIG_DMR_IP_GATEWAY)
 #error "CONFIG_DEBUGLINK_DMRIP needs CONFIG_DEBUGLINK and CONFIG_DMR_IP_GATEWAY"
 #endif
+#if CONFIG_BT_AUDIO && !CONFIG_BT
+#error "CONFIG_BT_AUDIO needs CONFIG_BT"
+#endif
+#if CONFIG_BT_HOSTLINK && !(CONFIG_BT && CONFIG_HOSTLINK)
+#error "CONFIG_BT_HOSTLINK needs CONFIG_BT and CONFIG_HOSTLINK"
+#endif
 #if CONFIG_USB_SERIAL_REQUEST && !CONFIG_USB_NETWORK
 #error "CONFIG_USB_SERIAL_REQUEST needs CONFIG_USB_NETWORK"
 #endif
 #if CONFIG_USB_NETWORK && !CONFIG_USB
 #error "CONFIG_USB_NETWORK needs CONFIG_USB"
-#endif
-#if (CONFIG_VFO_FM && !(CONFIG_VFO && CONFIG_FM)) || (CONFIG_VFO_DMR && !(CONFIG_VFO && CONFIG_DMR))
-#error "a VFO kind is on without CONFIG_VFO or its mode"
 #endif
 #if (CONFIG_FM_TX_TONES || CONFIG_DTMF || CONFIG_VOX || CONFIG_BATTERY_SAVE || CONFIG_AM_RX) && !CONFIG_FM
 #error "an FM feature is on without CONFIG_FM"
@@ -575,11 +631,11 @@
 #if CONFIG_STUB_ENTRY && !CONFIG_HOSTLINK
 #error "CONFIG_STUB_ENTRY needs CONFIG_HOSTLINK"
 #endif
-#if (CONFIG_APRS_AFSK && !(CONFIG_APRS && CONFIG_FM)) || (CONFIG_APRS_DMR && !(CONFIG_APRS && CONFIG_DMR))
-#error "an APRS backend is on without its parents (APRS_AFSK needs APRS and FM; APRS_DMR needs APRS and DMR)"
+#if CONFIG_APRS_AFSK && !(CONFIG_APRS && CONFIG_FM)
+#error "CONFIG_APRS_AFSK needs CONFIG_APRS and CONFIG_FM"
 #endif
-#if CONFIG_APRS && !CONFIG_APRS_AFSK && !CONFIG_APRS_DMR
-#error "CONFIG_APRS needs a backend: CONFIG_APRS_AFSK or CONFIG_APRS_DMR"
+#if CONFIG_APRS && !CONFIG_APRS_AFSK && !CONFIG_DMR
+#error "CONFIG_APRS needs a backend: CONFIG_APRS_AFSK or CONFIG_DMR (APRS over DMR)"
 #endif
 #if CONFIG_GPS_SKY && !CONFIG_GPS
 #error "CONFIG_GPS_SKY needs CONFIG_GPS"
@@ -587,8 +643,14 @@
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"
 #endif
+#if CONFIG_P25_PHASE2 && !(CONFIG_P25_TRUNK && CONFIG_DMR)
+#error "CONFIG_P25_PHASE2 needs CONFIG_P25_TRUNK and CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_YSF && !CONFIG_DMR
+#error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"

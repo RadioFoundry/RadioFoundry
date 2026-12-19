@@ -49,7 +49,8 @@ def release_and_beta(versions, beta):
 BENCH_ONLY = {"Bench"}
 # the production address: link previews need absolute URLs (og:url, og:image)
 SITE_URL = "https://radiofoundry.org/"
-# where users help each other: the footer and every failure message link it, next to the GitHub issues
+# where users help each other: the footer and every failure message link them, next to the GitHub issues
+DISCORD_URL = "https://discord.gg/V5qZWtJwXk"
 COMMUNITY_URL = "https://www.facebook.com/groups/radiofoundry/"
 BOARD_ORDER = {"supported": 0, "testing": 1, "in_progress": 2, "planned": 3}
 # a radio page's documentation links (board.toml [docs]), in this order
@@ -161,8 +162,10 @@ class Site:
 		for b in self.boards:
 			r = {k: b[k] for k in ("id", "name", "maker", "model", "also", "kind", "order", "status", "bands",
 					       "power", "gallery", "cpu", "display", "docs", "flash", "backup", "unsupported",
-					       "unsupported_reasons", "not_written", "not_written_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
+					       "unsupported_reasons", "not_written", "not_written_reasons", "unconfirmed", "unconfirmed_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
 					       "clock", "variants", "variant_pattern", "variant_check")}
+			if b.get("variant_boards"):
+				r["variant_boards"] = b["variant_boards"]
 			r["support"] = docsmod.plain(b["summary"])
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
 			r["frame_image"] = "static/img/radios/%s-frame.svg" % b["id"]
@@ -175,7 +178,7 @@ class Site:
 		return {
 			"site.json": {"format": "rfoundry-site/1", "git": self.git, "version": self.version, "built": self.built,
 				      "release": self.release, "beta": self.beta,
-				      "branch": self.branch, "repo": self.repo_url, "community": COMMUNITY_URL, "languages": self.i18n.languages, "default_language": self.i18n.default,
+				      "branch": self.branch, "repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "languages": self.i18n.languages, "default_language": self.i18n.default,
 				      "reports": {"sentry_dsn": self.sentry_dsn}, "tool": self.tool},
 			"radios.json": {"radios": radios, "planned": planned},
 			"features.json": {"groups": self.groups, "features": features, "reported": repo.reported_features()},
@@ -257,7 +260,7 @@ class Site:
 		       "git": self.git, "assets": self.asset_version, "version": self.version, "built": self.built,
 		       "built_at": self.built_at, "built_iso": self.built_iso, "git_full": self.git_full,
 		       "git_stamp": self.git + ("-dirty" if self.git_dirty else ""), "firmware_release": self.firmware_line(lang),
-		       "repo": self.repo_url, "community": COMMUNITY_URL, "nav_current": nav,
+		       "repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "nav_current": nav,
 		       "url": SITE_URL + (full[:-len("index.html")] if full.endswith("index.html") else full),
 		       "og_image": SITE_URL + "static/img/social.png?v=" + self.asset_version,
 		       "og_width": social.W * social.ZOOM, "og_height": social.H * social.ZOOM}
@@ -282,9 +285,10 @@ class Site:
 
 	def has_screen(self, board, name):
 		"""The board's build shows this gallery screen: its gallery has the shot and the full build has every switch
-		the screen needs."""
+		the screen needs; a screen with "knobs" (a knob per side, which no switch says) only on a board with as many."""
 		s = self.screen(name)
-		return name in board["screens"] and s is not None and all(x in board["config"]["full"] for x in s["needs"])
+		return (name in board["screens"] and s is not None and all(x in board["config"]["full"] for x in s["needs"])
+			and board.get("knobs", 1) >= s.get("knobs", 1))
 
 	def screen_caption(self, lang, name):
 		page, _, color = name.partition("__")
@@ -323,10 +327,22 @@ class Site:
 		rows = "".join("<li><code>%s</code> %s: <b>%s</b>%s</li>" % (
 			html.escape(v["code"]), html.escape(v["name"]), html.escape(state(v)),
 			" " + html.escape(v["notice"]) if v.get("notice") else "") for v in b["variants"])
+		# "How do I identify my hardware version?": a dialog (site.js data-dialog) with how to read the code, each
+		# variant's identify line and the flasher's Auto-detect
+		ids = "".join("<dt>%s: %s</dt><dd>%s</dd>" % (html.escape(v["code"]), html.escape(v["name"]),
+			html.escape(v.get("identify") or self.t(lang, "flash.identify.no_text"))) for v in b["variants"])
+		dlg_id = "identify-" + b["id"]
 		return ('<div class="radio-variants"><h3>%s</h3><ul class="small">%s</ul>'
-			'<details class="small"><summary>%s</summary><p>%s</p></details></div>'
-			% (html.escape(self.t(lang, "radio.variants_title")), rows, html.escape(self.t(lang, "radio.variant_how")),
-			   html.escape(b["variant_check"] or "")))
+			'<p class="small"><button type="button" class="link-button" data-dialog="%s">%s</button></p>'
+			'<dialog class="confirm" id="%s" aria-labelledby="%s-title"><h2 id="%s-title">%s</h2><p>%s</p>'
+			'<dl class="kv-list">%s</dl><p>%s</p><div class="confirm-actions">'
+			'<a class="btn" href="{{home}}flash/index.html#radio=%s">%s</a>'
+			'<button type="button" class="btn btn-primary" data-dialog-close>%s</button></div></dialog></div>'
+			% (html.escape(self.t(lang, "radio.variants_title")), rows, dlg_id,
+			   html.escape(self.t(lang, "flash.identify.link")), dlg_id, dlg_id, dlg_id,
+			   html.escape(self.t(lang, "flash.identify.title")), html.escape(b["variant_check"] or ""), ids,
+			   html.escape(self.t(lang, "radio.identify_detect")), html.escape(b["id"]),
+			   html.escape(self.t(lang, "radio.identify_detect_go")), html.escape(self.t(lang, "flash.identify.close"))))
 
 	def board_note(self, lang, b):
 		"""A board's line for visitors: board.toml [status] summary. A catalog may translate it (radio.note.<id>)."""
@@ -627,8 +643,7 @@ class Site:
 				     % (docsmod.site_path(p), html.escape(self.t(lang, "radio.doc." + k)))
 				     for k, p in sorted(b["docs"].items(), key=lambda kv: DOC_ORDER.index(kv[0])))
 		fl = b["flash"]
-		can_flash = ((fl["backend"] == "anyroad-dfu" and bool(self.flash["boards"].get(fl["board"], {}).get("key_sha256")))
-			     or (fl["backend"] == "c7000-stub" and fl["board"] in self.flash["c7000"]["boards"]))
+		can_flash = repo.can_flash(fl, self.flash)
 		g = b["frame_geometry"]
 		pct = g["screen_pct"]
 		# the boot screen over the drawing's display, a note that a click on a shot shows it there, and the shots
@@ -656,7 +671,9 @@ class Site:
 						     {"id": b["id"], "name": b["name"]}, lang),
 		       # the C7000 radios need no keys held: the page meets the chip's boot ROM when the radio is switched on
 		       "bootloader": "".join("<li>%s</li>" % html.escape(s) for s in (
-			       [self.t(lang, "radio.c7_step%d" % i) for i in (1, 2, 3)] if fl["backend"] == "c7000-stub"
+			       [self.t(lang, "radio.c7_step1"), self.t(lang, "radio.c7_step2"),
+				self.t(lang, "radio.c7_step3" if fl.get("led_hints", True) else "radio.c7_step3_noled")]
+			       if fl["backend"] == "c7000-stub"
 			       else [self.i18n.opt(lang, "flash.bootloader." + s, s) for s in fl.get("bootloader", [])]))}
 		self.page(lang, "radios/%s.html" % b["id"], b["name"], self.tpl.render("radio", ctx, lang), "radio",
 			  description=self.t(lang, "radio.description", name=b["name"]), nav="radios")
@@ -756,7 +773,7 @@ class Site:
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   '<script type="module" src="{{root}}static/js/flasher/app.js?v=%s"></script>' % (strings, self.asset_version))
 		# the beta notice, opened once per browser session (static/js/flasher/beta.js)
-		beta = self.tpl.partial("beta_notice", {"repo": self.repo_url, "community": COMMUNITY_URL, "home": "{{home}}"}, lang)	# page() fills in home
+		beta = self.tpl.partial("beta_notice", {"repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "home": "{{home}}"}, lang)	# page() fills in home
 		self.page(lang, "flash/index.html", self.t(lang, "flash.title"), self.tpl.render("flash", {"beta": beta}, lang),
 			  "flash", scripts=scripts, nav="flash", footer=self.tpl.partial("flash_log", {"errors": self.errors_paragraph(lang)}, lang))
 

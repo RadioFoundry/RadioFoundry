@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 #include "config.h"
+#include "mbe_dsp.h"
 
 #define MBE_MAXL		56	// most harmonics in a frame
 #define MBE_FRAME_LEN		160	// samples per frame (20 ms at 8 kHz)
@@ -96,7 +97,8 @@ void mbe_enhance(int16_t *out, const int16_t *a, int L, uint32_t w0);
 // mbe_synth_conceal: the same with the stream's own concealment (c NULL: as mbe_synth_frame)
 int mbe_synth_conceal(const mbe_mem_t *m, const mbe_conceal_t *c, const mbe_params_t *in, int bad,
 		      int16_t pcm[MBE_FRAME_LEN]);
-static inline int mbe_synth_frame(const mbe_mem_t *m, const mbe_params_t *in, int bad, int16_t pcm[MBE_FRAME_LEN])
+static inline MBE_HOT int mbe_synth_frame(const mbe_mem_t *m, const mbe_params_t *in, int bad,
+					  int16_t pcm[MBE_FRAME_LEN])
 {
 	return mbe_synth_conceal(m, (const mbe_conceal_t *)0, in, bad, pcm);
 }
