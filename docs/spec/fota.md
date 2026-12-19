@@ -195,7 +195,7 @@ calibration's offset, which lives in storage it can't reach. An install cut shor
 because the application region may hold no working image until they end; both resume after a power cut. Without the hook
 the stage doesn't check.
 
-**No application.** When the application region holds no valid image (an install cut before its commit word, a
+**No application.** When the application region holds no valid image (an install by cable cut before its commit word, a
 swap the flash stopped), the stage turns off every LED the radio's bootloader may have left lit
 (`stage_board_t.leds_off`), flashes the board's no-application LED in Morse U, dot dot dash
 (`stage_board_t.led_no_app`, a color nothing else shows), and runs its loader
@@ -204,7 +204,8 @@ stub goes in (PING, VERSION with `stub=1`, STUB: `core/stubentry/stub_link.c`). 
 the loader checks it as RadioFoundry does, copies it to its run address and starts it with the USB device left
 configured, so the stub adopts the port ([stub-stm32u5.md](stub-stm32u5.md) 3). The stage holds no stub of its own:
 `stubtool --rfoundry-enter --write-app` (or `--attach`, which finds the loader) recovers the radio over USB with no
-keys held. The power hold follows the power switch while the loader runs (`stage_board_t.stub_power`).
+keys held. An update by cable doesn't write a stage the radio already holds ([stub-stm32f4.md](stub-stm32f4.md) 7), so an
+update cut short ends here. The power hold follows the power switch while the loader runs (`stage_board_t.stub_power`).
 
 With no computer configuring the port for 60 s the stage calls the board's `power_off` hook (LEDs off, hold
 released). Where the switch keeps the radio powered, the core then sleeps (Stop 2) with the USB transceiver off and a

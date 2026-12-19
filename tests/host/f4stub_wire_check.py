@@ -125,6 +125,48 @@ def short_main(sim, target):
         check(out[o:o + len(app)] == bytes(app) and out[o + len(app):e].count(0xFF) == e - o - len(app),
               "%s: image in place, the rest erased" % bid)
 
+        # An update behind the first stage the radio holds: the engine takes the record whose flash starts at the
+        # application, erases nothing below it, and draws through the stage between the writes
+        if b.get("first_stage"):
+            at, nstage = base + size, size // t.sectors(1024)[0][2]
+            head = bytearray(app[:size])
+            head[0x40:0x44] = b"BGF1"
+            one = bytearray(app[size:])
+            one[:4] = (0x20010000).to_bytes(4, "little")
+            two = bytearray(one)
+            two[0x3010] ^= 0xFF
+            had = bytearray(flash)
+            had[o:e] = b"\xff" * (e - o)
+            had[o:o + size + len(one)] = head + one
+
+            def update(r, d):
+                return r.write_image(bid, [(base, bytes(head + two))], backup_dir=d), r.app_base
+
+            out, (res, left), log = run(sim, bytes(had), update, board=bid)
+            lines = [x.split() for x in log.splitlines()]
+            erases = [int(x[1]) for x in lines if x[0] == "erase"]
+            bars = [int(x[-1], 16) for x in lines if x[0] == "draw" and x[2] == "06"]
+            check(res[0] == 2 and erases == [first + nstage, first + nstage + 3],
+                  "%s: an update behind the same stage erases only the application's sectors (%s, %s)" % (bid, res, erases))
+            check(out[o:o + size + len(two)] == bytes(head + two) and left == base, "%s: the update in place" % bid)
+            check(bars == [100] and sum(x[0] == "draw" for x in lines) == 2, "%s: drawn through the stage (%s)" % (bid, bars))
+
+            def below(r, d):
+                r.write_from(bid, at)
+                got = []
+                for op, payload in ((f4stub.OP_ERASE, bytes([first]) + t.magic.to_bytes(4, "big")),
+                                    (f4stub.OP_PROGRAM, (at - 4).to_bytes(4, "big") + b"\x00" * 4)):
+                    try:
+                        r.request(op, payload, retries=0)
+                        got.append("ok")
+                    except stubtool.DumpError as ex:
+                        got.append(str(ex))
+                return got
+
+            out, got, log = run(sim, bytes(had), below, board=bid)
+            check(all("status 0x0F" in g for g in got) and out == bytes(had),
+                  "%s: with the record at the application the engine refuses a write to the stage (%s)" % (bid, got))
+
         def reads(r, d):
             got = r.read_flash(0x08000000, 0x10000)
             bad = []

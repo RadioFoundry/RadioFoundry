@@ -134,7 +134,7 @@ The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI
 | 0 | 1 | board id, nonzero (echoed by HELLO) |
 | 1 | 1 | layout, 1 or 2 |
 | 2 | 2 | reserved, 0 |
-| 4 | 4 | application base: the first writable address, the bootloader's end, on a 4 KB sector, above sector 0 |
+| 4 | 4 | application base: the first writable address, on a 4 KB sector, above sector 0: the bootloader's end, or the application behind a first stage that stays as it is ([stub-stm32f4.md](stub-stm32f4.md) 7) |
 | 8 | 4 | layout 2: the NAND's chip select, clock, data out (IO0) and data in (IO1), each port << 4 \| pin (port 0 = A, at most E), all different |
 | 12 | 1 | layout 2: flags, bit 0 dual SPI reads, bit 1 4 KB pages (else 2 KB) |
 | 13 | 1 | layout 2: reserved, 0 |
@@ -189,7 +189,7 @@ other target before it sends anything that writes.
 |---|---|
 | Hand-over | sends the image `f4stub.py` embeds (`make -C stub/gd32f30x check` fails while it differs from a fresh build), enters it at its run address (section 3.2), checks the stack top its entry code loads |
 | Configure | sends the 8-byte record (section 5) and checks the echo in the next HELLO |
-| Install | erases the sector at the application base first, programs the commit sector except its first word, then every other changed sector the firmware owns, verifies all by CRC, then programs the first word |
+| Install | erases the sector at the application base first, programs the commit sector except its first word, then every other changed sector the firmware owns, verifies all by CRC, then programs the first word. A first stage the radio already holds is not written: the same order then runs from the application behind it ([stub-stm32f4.md](stub-stm32f4.md) 7) |
 | Protect list | every erase and program is checked against the board's `[[flash.protect]]` before it is sent |
 
 The flash after the application (a board's codec slot, if any) is written only from an image merged with it, as on
@@ -201,7 +201,7 @@ this platform yet.
 
 | Item | Why it matters |
 |---|---|
-| The bootloader with an erased application | seen on a radio of this platform: its bootloader doesn't stay in its update mode when it finds the first application word erased. It starts nothing, shows nothing and doesn't come up on USB until the update-mode keys (that radio's hardware page). So an install cut short is finished in one of two ways. While the radio is still on, the stub runs and holds the power latch: the same command again attaches to the stub and carries on, with no reset or power cycle ([stub-stm32f4.md](stub-stm32f4.md) 7). Once the radio was switched off: remove all power (supply or battery, and the USB cable) for 15 s, hold the update-mode keys while power is connected, and install in update mode. `--boot reset` refuses an uncommitted application (`--force` resets anyway) |
+| The bootloader with an erased application | seen on a radio of this platform: its bootloader doesn't stay in its update mode when it finds the first application word erased. It starts nothing, shows nothing and doesn't come up on USB until the update-mode keys (that radio's hardware page). An update behind a first stage the radio already holds never gets there, because the stage starts and runs its loader ([stub-stm32f4.md](stub-stm32f4.md) 7). Any other install cut short is finished in one of two ways. While the radio is still on, the stub runs and holds the power latch: the same command again attaches to the stub and carries on, with no reset or power cycle ([stub-stm32f4.md](stub-stm32f4.md) 7). Once the radio was switched off: remove all power (supply or battery, and the USB cable) for 15 s, hold the update-mode keys while power is connected, and install in update mode. `--boot reset` refuses an uncommitted application (`--force` resets anyway) |
 | Hardware | nothing has run on a radio: the adopt and cold USB starts, the FMC erase and program, the entry itself |
 | A flasher route | the web flasher's update backends for these radios use the vendor update mode only |
 

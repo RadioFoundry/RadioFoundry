@@ -953,6 +953,13 @@ class ShortSim {
 			this.flash.set(d, o);
 			return this.reply(OK);
 		}
+		if (op === OP.DRAW) {
+			// the first stage's screen, when its table is where the record says the image starts (boot_gfx.h)
+			const o = base - 0x08000000 + 0x40;
+			if (!this.rec || String.fromCharCode(...this.flash.subarray(o, o + 4)) !== "BGF1") return this.reply(0x0F);
+			this.draws = [...(this.draws || []), [...p]];
+			return this.reply(OK);
+		}
 		return this.reply(0x0B);
 	}
 }
@@ -1099,6 +1106,105 @@ test("f4stub: the STM32U5 writes whole 16-byte units; the commit is the first un
 	assert.equal(u5Sectors(4096).length, 512);
 	assert.equal(u5Sectors(8192).length, 512);	// never past the family's largest
 });
+
+// A radio whose image starts with RadioFoundry's first stage (boot/README.md): a stage of `seed` followed by an application
+// of three sectors, where `change` gives the bytes to flip
+const STAGED = SHORT.flatMap((st) => boardsOf(st.key).filter((id) => fb.f4stub.boards[id].first_stage).map((id) => [st, id]));
+function staged(st, b, seed, change = []) {
+	const fs = b.first_stage, sec = st.sectors()[1].addr - st.sectors()[0].addr, at = b.app_base + fs.size;
+	const img = randomBytes(rng(seed), fs.size + 3 * sec).map((x) => (x < 250 ? x : 0));
+	const w32 = (o, v) => img.set([v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, v >>> 24], o);
+	img.set(fs.head.match(/../g).map((x) => parseInt(x, 16)), 0);
+	w32(4, b.app_base + 0x101);
+	img.set([..."BGF1"].map((c) => c.charCodeAt(0)), 0x40);
+	img.set(randomBytes(rng(99), 3 * sec).map((x) => (x < 250 ? x : 0)), fs.size);	// the same application for every seed
+	w32(fs.size, b.ram_end - 8);
+	w32(fs.size + 4, at + 0x101);
+	for (const o of change) img[fs.size + o] ^= 1;
+	return img;
+}
+// What the radio does at power-on with this flash
+const starts = (flash, b) => {
+	const blank = (a) => flash.subarray(a - 0x08000000, a - 0x08000000 + 4).every((x) => x === 0xFF);
+	return blank(b.app_base) ? "dark" : blank(b.app_base + b.first_stage.size) ? "loader" : "app";
+};
+async function stagedRadio(st, b, flash) {
+	const sim = new ShortSim(flash, st);
+	const s = new F4Stub(sim, { log: quiet, board: b });
+	await s.hello();
+	await s.configure();
+	return { sim, s };
+}
+const stagedFlash = (st, b, img) => {
+	const flash = new Uint8Array((st.kb || 1024) * 1024).fill(0xFF);
+	flash.set(img, b.app_base - 0x08000000);
+	return flash;
+};
+
+test("f4stub: an update behind the same first stage leaves the stage alone, the application's first unit last", async () => {
+	assert.ok(STAGED.length, "no board with a first stage");
+	for (const [st, id] of STAGED) {
+		const b = fb.f4stub.boards[id], at = b.app_base + b.first_stage.size, sec = st.sectors()[1].addr - st.sectors()[0].addr;
+		const flash = stagedFlash(st, b, staged(st, b, 1)), img = staged(st, b, 1, [2 * sec + 9]);
+		const { sim, s } = await stagedRadio(st, b, flash);
+		const ops = [], send = sim.write.bind(sim);
+		sim.write = async (f) => { if ([OP.ERASE, OP.PROGRAM].includes(f[1])) ops.push([f[1], u32be(f, 6), sim.base()]); return send(f); };
+		const r = await s.writeImage(b.owned, [[b.app_base, img]]);
+		const first = st.sectors().find((x) => x.addr === at).index;
+		assert.equal(r.written, 2, id);
+		assert.deepEqual(sim.erased, [first, first + 2], `${id}: the application's sectors alone`);
+		assert.ok(ops.every(([, , base]) => base === at), `${id}: the loader may not write below the application`);
+		const programs = ops.filter(([op]) => op === OP.PROGRAM).map(([, a]) => a);
+		assert.equal(programs.indexOf(at), programs.length - 1, `${id}: the application's first unit last`);
+		assert.ok(equal(flash.subarray(b.app_base - 0x08000000).subarray(0, img.length), img), id);
+		assert.deepEqual(sim.draws.map((d) => d[d.length - 1]), [0, 100], `${id}: the stage's screen shows the progress`);
+		assert.equal(sim.base(), b.app_base, `${id}: the board's own record back at the end`);
+		assert.equal((await s.writeImage(b.owned, [[b.app_base, img]])).written, 0);
+	}
+});
+
+// Every erase and program as the last before the cable goes, done or lost on the way: what the radio then starts, and
+// the same install finishes on it
+for (const [what, seed, state] of [["the same first stage", 1, "loader"], ["another first stage", 2, "dark"]]) {
+	test(`f4stub: an install over ${what} cut at every write: the radio starts its ${state === "loader" ? "USB loader" : "update mode"}, and the install finishes`, async () => {
+		for (const [st, id] of STAGED) {
+			const b = fb.f4stub.boards[id], sec = st.sectors()[1].addr - st.sectors()[0].addr, so = b.app_base - 0x08000000;
+			const old = stagedFlash(st, b, staged(st, b, 1)), img = staged(st, b, seed, [2 * sec + 9]);
+			for (let k = 1, done = false; !done; k++) for (const after of [false, true]) {
+				const { sim, s } = await stagedRadio(st, b, old.slice());
+				s.linkChecked = true;
+				let n = 0;
+				const send = sim.write.bind(sim);
+				sim.write = async (f) => {
+					if (n < 0) throw new Error("cable pulled");
+					if ([OP.ERASE, OP.PROGRAM].includes(f[1]) && ++n === k) {
+						n = -1;
+						if (after) await send(f);
+						throw new Error("cable pulled");
+					}
+					return send(f);
+				};
+				const err = await s.writeImage(b.owned, [[b.app_base, img]]).then(() => null, (e) => e);
+				if (!err) { done = true; break; }
+				const at = `${id} cut ${after ? "after" : "before"} write ${k}`, now = starts(sim.flash, b);
+				const whole = equal(sim.flash.subarray(so, so + img.length), img);
+				assert.equal(now, whole || equal(sim.flash, old) ? "app" : state, at);
+				assert.ok(s.mayBeIncomplete(), `${at}: never restarted`);
+				if (state === "loader") assert.ok(equal(sim.flash.subarray(so, so + b.first_stage.size), old.subarray(so, so + b.first_stage.size)), `${at}: the stage untouched`);
+				// the loader still runs, its record wherever the cut left it: found without a board, its radio then named
+				sim.write = send;
+				sim.clear();
+				const left = await F4Stub.leftRunning(sim, { log: quiet, board: null });
+				left.serve(b);
+				assert.equal(await left.committed(), now === "app", `${at}: whether the firmware is complete`);
+				if (now !== "app") await assert.rejects(left.restartFirmware(), (e) => e.refusal);
+				left.linkChecked = true;
+				await left.writeImage(b.owned, [[b.app_base, img]]);
+				assert.ok(equal(sim.flash.subarray(so, so + img.length), img) && await left.committed(), `${at}: finished`);
+			}
+		}
+	});
+}
 
 test("f4stub: the GD32F30x and AT32F43x maps cover the flash a stub reports, past sector 255", () => {
 	const g = gd32Sectors(3072), a = at32Sectors(4032), old = gd32Sectors(1024);

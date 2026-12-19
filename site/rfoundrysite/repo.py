@@ -450,7 +450,11 @@ def f4_flash():
 				 "name": b["name"], "stub_id": b["id"], "record": f4.config_record(bid).hex(),
 				 "v2_wiring": b["target"] == "stm32f4" and f4.config_record(bid)[1:] == v2, "protect": b["protect"],
 				 # an SPI NAND the stub reads: its largest size and wiring (the chip's own size: nand_parts)
-				 "spi_nand": b["spi_nand"]}
+				 "spi_nand": b["spi_nand"],
+				 # RadioFoundry's first stage, which the image starts with: its size and signature; the end of the RAM the
+				 # application's stack pointer may name
+				 "ram_end": b["ram_end"],
+				 "first_stage": {"size": b["first_stage"][0], "head": b["first_stage"][1].hex()} if b["first_stage"] else None}
 			   for bid, b in f4.BOARDS.items()}}
 
 

@@ -167,7 +167,7 @@ arriving for 200 ms is dropped. The largest payload is 4104 bytes (`STUBENG_MAX_
 | `13` | XPROGRAM | addr u32, 1 to 4096 bytes inside one 4 KB SPI flash sector | OK once programmed and read back |
 | `14` | CONFIG | the board record (24 bytes, section 5.2) | OK once checked and applied (SPI bus set up, chip woken). A refused record answers `0D` and leaves the stub unconfigured, even if an earlier record was in force |
 | `15` | SREAD | reg u8: 0 status register 2 only, 1-3 a security register | status register 2 u8; for reg 1-3 then CRC-32 u32 of the register and its 256 bytes (section 6.2). Version 5 |
-| `17` | DRAW | the first stage's draw commands ([boot/boot_gfx.h](../../boot/boot_gfx.h)) | Calls the drawing in the first stage at the application base, when one is there: its table's magic at base + 0x40, its entry at base + 0x50, which checks the stage's CRC before it draws. A host switches to the factory screen (SCREEN 4) and writes its status (TEXT) and progress (BAR). `05` drawn; `0D` a command refused; `0F` no first stage (an application or blank flash there, or no board record yet) or its CRC differs. A stub without the op answers `0B`: the host shows no screen |
+| `17` | DRAW | the first stage's draw commands ([boot/boot_gfx.h](../../boot/boot_gfx.h)) | Calls the drawing in the first stage at the application base, when one is there: its table's magic at base + 0x40, its entry at base + 0x50, which checks the stage's CRC before it draws. A host switches to the factory screen (SCREEN 4) and writes its status (TEXT) and progress (BAR). `05` drawn; `0D` a command refused; `0F` no first stage (an application or blank flash there, or no board record yet) or its CRC differs. A stub without the op answers `0B`: the host shows no screen. The stub looks only at its record's base, so a host whose record names the application behind the stage sends the stage's address for a draw (section 7) |
 | `16` | SWRITE | reg u8 (1-3), magic u32, 256 bytes | OK once the register is erased, programmed and read back equal; `0F` when its lock bit is set; `10` when it reads back different (section 6.2). Version 5 |
 
 The magic is `0x46345342` ("F4SB").
@@ -344,6 +344,24 @@ The bootloader stays in DFU mode when the application's initial stack pointer at
 | after step 8 | the new RadioFoundry | none needed |
 
 The bootloader (sectors 0-2) is never touched, so the bootloader route always stays.
+
+**Behind a first stage.** On a board whose image starts with RadioFoundry's first stage ([fota.md](fota.md) 5), the plan
+of step 2 says whether the radio already holds the image's stage, byte for byte:
+
+| The radio holds | What is written | Commit | Cut short, radio switched off |
+|---|---|---|---|
+| the image's stage | the application's changed sectors; the stage is neither erased nor programmed | the application's first program unit | the stage starts, finds no application and runs its USB loader: the same command again finishes the install, with no keys held |
+| another stage, or none | the whole image | the image's first program unit | the radio's update mode finishes the install |
+
+The first case runs the steps above with the application's first sector in place of sector 3. Before the first erase
+the host sends CONFIG again with the record's application base set to the application behind the stage, so the stub's
+own interlock refuses a write to the stage. DRAW looks for the stage at the record's base, so the host sets the base to
+the stage for each draw (one per changed percentage) and back. The board's own record goes back once the install is
+verified.
+
+The firmware counts as complete when the image's first word is programmed and, behind a whole stage (its signature and a
+reset vector inside it), the application's first word too. The host reads both from the radio, whatever base the stub's
+record holds. The message after a failure names the way to finish for the radio's case.
 
 On the bench, a host USB controller fault at step 5 dropped the link and the radio came back in DFU (the stub reset,
 nothing committed). The host reports any failure from step 4 on as one error (`UncommittedError` in `f4stub.py`): the

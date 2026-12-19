@@ -1026,6 +1026,7 @@ async function connectForUpdate(status) {
 		found = left ? leftRadio(left) : cardForName(S.data.radios, S.data.fb, p.board);
 		if (!found && left) throw new Error(t("flash.f4.left_unknown"));
 		if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
+		if (left) left.serve(fb().f4stub.boards[found.board]);
 		if (left && !backendOf(found.card).loaderInstall) {
 			// this page installs on this radio through its update mode only: out of the loader when the firmware is complete
 			if (!(await left.committed())) throw new Error(t("flash.f4.left_update_mode", { radio: found.card.name, keys: keyList(holdKeys(found.card)) }));

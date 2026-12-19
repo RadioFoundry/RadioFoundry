@@ -638,9 +638,25 @@ def test_board():
                     "cs": "PB12", "idle": ["PD14"]}}
 
 
-def config_record(board_id):
-    """The board record of one of BOARDS"""
-    return record(BOARDS[board_id])
+def config_record(board_id, base=None):
+    """The board record of one of BOARDS. base: the first flash address the stub may write, when not the image's start
+    (the application behind a first stage that stays as it is: write_image)"""
+    b = BOARDS[board_id]
+    return record(b if base is None else dict(b, boot_end=base))
+
+
+def behind_stage(board_id):
+    """The application's first byte behind the board's first stage, None for a board without one"""
+    fs = BOARDS[board_id].get("first_stage") if board_id in BOARDS else None
+    return BOARDS[board_id]["boot_end"] + fs[0] if fs else None
+
+
+def starts_with_stage(board_id, head):
+    """Whether head, the bytes at the image's start (8 or more), begins the board's first stage: its signature and a reset
+    vector inside it"""
+    end = behind_stage(board_id)
+    return (end is not None and len(head) >= 8 and head.startswith(BOARDS[board_id]["first_stage"][1])
+            and BOARDS[board_id]["boot_end"] <= int.from_bytes(head[4:8], "little") & ~1 < end)
 
 
 def board_by_id(num, target=None):
@@ -665,25 +681,29 @@ class UncommittedError(F4Error, stubtool.UncommittedError):
     committed, so the radio has nothing to start until an install finishes. The message says how to finish."""
 
 
-def finish_note():
+def finish_note(stage=False):
     """How to finish an uncommitted install: through the stub while it runs (the same command finds it, stubtool
-    pick_route), else through the radio's update mode (each radio's Installing section has its keys); the same words
-    for every radio this loader serves"""
+    pick_route). After a power cycle, through the loader of the radio's first stage when that is whole (stage), else
+    through the radio's update mode (each radio's Installing section has its keys); the same words for every radio this
+    loader serves"""
     return ("Do not switch the radio off: the stub still runs from its RAM and holds its power, so the same command "
-            "carries on where it stopped, with no keys and no power cycle. %s. If the radio was switched off anyway, the "
-            "bootloader itself was not touched: put the radio in its update mode (its Installing section in the user "
-            "guide has the keys) and install from there" % stubtool.CABLE_ADVICE)
+            "carries on where it stopped, with no keys and no power cycle. %s. If the radio was switched off anyway, %s"
+            % (stubtool.CABLE_ADVICE,
+               "the part that starts RadioFoundry is still in place: connect the radio to the computer, turn the radio on "
+               "normally and run the same command again. The radio does not need its update mode" if stage else
+               "the bootloader itself was not touched: put the radio in its update mode (its Installing section in the "
+               "user guide has the keys) and install from there"))
 
 
-def uncommitted_note(step, steps, cause):
+def uncommitted_note(step, steps, cause, stage=False):
     return ("the install stopped at step %d of %d (%s). The application is not committed: the radio has no complete "
-            "firmware until an install finishes. %s" % (step, steps, cause, finish_note()))
+            "firmware until an install finishes. %s" % (step, steps, cause, finish_note(stage)))
 
 
-def commit_note(cause):
+def commit_note(cause, stage=False):
     """The link went down once the commit word was sent: it may be in, so the radio may start either way"""
     return ("the install stopped while committing (%s): the commit word may already be written. If the radio starts "
-            "RadioFoundry, the install finished. Otherwise: %s" % (cause, finish_note()))
+            "RadioFoundry, the install finished. Otherwise: %s" % (cause, finish_note(stage)))
 
 
 def failure_cause(e, port):
@@ -820,13 +840,12 @@ def check_first_stage(board_id, segments, replace=False):
     fs = BOARDS[board_id].get("first_stage")
     if fs is None or replace:
         return
-    size, sig = fs
+    size = fs[0]
     base = BOARDS[board_id]["boot_end"]
     head = next((d[base - a:] for a, d in segments if a <= base < a + len(d)), None)
     if head is None:
         return
-    reset = int.from_bytes(head[4:8], "little") & ~1 if len(head) >= 8 else 0
-    if head.startswith(sig) and len(head) >= size and base <= reset < base + size:
+    if len(head) >= size and starts_with_stage(board_id, head):
         return
     raise F4Refusal("the %s starts its firmware through RadioFoundry's first stage at 0x%08X, and this image does not "
                   "start with one: write the install image (rfoundry_%s_install.bin), not the application alone. "
@@ -852,6 +871,8 @@ class F4Radio(stubtool.Radio):
         self.screen = True         # draw on the first stage's screen until the radio says it has none
         self.stage_coming = False  # the image being written carries a stage (draw)
         self.screen_on = False     # the screen started (GFX_START sent)
+        self.bar = None            # the percentage the bar shows
+        self.stage_whole = False   # the radio holds a complete first stage, which starts its loader with no application
         self.packed = 0            # READ blocks that came LZ4-compressed
 
     def check_stub(self, image, load, size):
@@ -922,6 +943,7 @@ class F4Radio(stubtool.Radio):
         rec = config_record(board_id)
         if self.board == board_id and self.record == rec:
             return
+        self.record = b""
         self.request(OP_CONFIG, rec, retries=0)
         self.hello()
         if self.board != board_id or self.record != rec or self.app_base != BOARDS[board_id]["boot_end"]:
@@ -930,6 +952,17 @@ class F4Radio(stubtool.Radio):
                           % (BOARDS[board_id]["name"], self.record.hex() or "none"))
         self.log("stub configured for the %s: %s" % (BOARDS[board_id]["name"], "SPI flash %d KB (JEDEC %s)" % (
             self.spi_size // 1024, self.spi_id) if self.spi_size else "no SPI flash answered"))
+
+    def write_from(self, board_id, base):
+        """Configure the stub again with base as the first flash address it may write, whose sector is the commit sector:
+        the image's start, or the application behind a first stage that stays as it is. The stub then refuses to erase
+        or program anything below. Sent again when its reply is lost: the same record twice is harmless"""
+        if self.app_base == base:
+            return
+        rec = config_record(board_id, base)
+        self.record, self.app_base = b"", None      # unknown until the stub has taken this one
+        self.request(OP_CONFIG, rec)
+        self.record, self.app_base = rec, base
 
     def need_board(self, board_id=None):
         """Writes need the stub configured, for board_id when given"""
@@ -967,8 +1000,9 @@ class F4Radio(stubtool.Radio):
                 except (stubtool.DumpError, OSError):
                     if time.monotonic() > end:
                         raise F4Error("the stub's USB port did not come back within %d s: power-cycle the radio "
-                                      "(RadioFoundry starts again, unless an install was cut short: then the radio "
-                                      "needs its bootloader's update mode) and check the cable" % PORT_WAIT_S)
+                                      "(RadioFoundry starts again, unless an install was cut short: then %s) and "
+                                      "check the cable" % (PORT_WAIT_S, "run the same command again" if self.stage_whole
+                                                           else "the radio needs its bootloader's update mode"))
                     time.sleep(0.3)
         self.log("%s stub v%d: %d KB flash, security byte 0x%02X, %s, USB %s" % (
             self.t.label, self.version, self.flash_kb, self.rdp,
@@ -986,10 +1020,21 @@ class F4Radio(stubtool.Radio):
         b = board_id or self.board
         return BOARDS[b]["boot_end"] if b in BOARDS else APP_BASE
 
+    def word_in(self, addr):
+        """Whether the word at addr is programmed"""
+        return int.from_bytes(self.peek(addr, 4), "little") != 0xFFFFFFFF
+
     def committed(self, board_id=None):
-        """Whether the application's first word (the commit, programmed last) is there: an install cut short leaves
-        it erased (the commit sector first), and the bootloader doesn't start the application"""
-        return int.from_bytes(self.peek(self.commit_addr(board_id), 4), "little") != 0xFFFFFFFF
+        """Whether the firmware is complete: the image's first word (the commit, programmed last) is there, and behind a
+        first stage the application's first word too, which an update that leaves the stage alone commits instead. An
+        install cut short leaves one of them erased: the bootloader doesn't start the image, or the first stage runs
+        its loader (stage_whole)"""
+        base = self.commit_addr(board_id)
+        head = self.peek(base, 8)
+        self.stage_whole = starts_with_stage(board_id or self.board, head)
+        if self.stage_whole:
+            return self.word_in(behind_stage(board_id or self.board))
+        return int.from_bytes(head[:4], "little") != 0xFFFFFFFF
 
     @staticmethod
     def mem_byte(mem):
@@ -1146,7 +1191,7 @@ class F4Radio(stubtool.Radio):
                 self.t.label, self.flash_kb, b["name"], end))
 
     def commit_sector(self, board_id):
-        """The sector holding the board's application base: erased first, its first word programmed last (the commit)"""
+        """The sector at the image's start: erased first, its first word programmed last (the commit)"""
         s = sector_of(self.sectors(), BOARDS[board_id]["boot_end"])
         if s is None:
             raise F4Error("the %s's application base 0x%08X is not a sector start of the %s stub's map" % (
@@ -1316,12 +1361,35 @@ class F4Radio(stubtool.Radio):
                           "the codec back and move it, or write a build merged with the codec (_codec.bin)"
                           % (", ".join(map(str, hit)), at))
 
+    def app_behind_stage(self, board_id, new, changed, sec):
+        """The application's first byte when an install writes only the application: the image starts with the board's
+        first stage, the radio already holds exactly that stage, and an application follows it. None: the install
+        writes the whole image, its first unit last"""
+        base, at = BOARDS[board_id]["boot_end"], behind_stage(board_id)
+        idx = at and sector_of(self.sectors(), at)
+        if not idx or idx[0] not in new or not starts_with_stage(board_id, new[self.commit_sector(board_id)]):
+            return None
+        if any(base <= sec[i][0] < at for i in changed):
+            return None
+        sp = int.from_bytes(new[idx[0]][:4], "little")
+        return at if 0x20000000 <= sp < BOARDS[board_id]["ram_end"] else None
+
     def draw(self, cmds):
-        """Draw commands on the first stage's screen; False when nothing was drawn. While the image being written
-        carries a stage, a refusal (that stage not whole in flash yet) skips only this draw; otherwise a refusal, an
-        older stub or a command refused end the tries"""
+        """Draw commands on the first stage's screen; False when nothing was drawn. The stub looks for the stage where
+        its record says the image starts, so while only the application is written the record names the stage for this
+        one request. While the image being written carries a stage, a refusal (that stage not whole in flash yet) skips
+        only this draw; otherwise a refusal, an older stub or a command refused end the tries"""
         if not self.screen:
             return False
+        start, at = self.commit_addr(), self.app_base
+        if at == start:
+            return self.draw_request(cmds)
+        self.write_from(self.board, start)
+        drawn = self.draw_request(cmds)
+        self.write_from(self.board, at)
+        return drawn
+
+    def draw_request(self, cmds):
         try:
             self.request(OP_DRAW, bytes(cmds), retries=0)
             return True
@@ -1336,15 +1404,22 @@ class F4Radio(stubtool.Radio):
         return False
 
     def show_progress(self, done, total):
-        """The factory screen, "Updating" and the bar at done of total"""
+        """The factory screen, "Updating" and the bar at done of total, sent when the percentage changed"""
+        bar = min(100, done * 100 // max(total, 1))
+        if self.screen_on and bar == self.bar:
+            return
         start = [] if self.screen_on else [GFX_START, GFX_SCREEN, SCREEN_FACTORY] + gfx_text(0, "Updating")
-        self.screen_on = self.draw(start + [GFX_BAR, min(100, done * 100 // max(total, 1))]) or self.screen_on
+        if self.draw(start + [GFX_BAR, bar]):
+            self.screen_on, self.bar = True, bar
 
     def write_image(self, board_id, segments, backup_dir=None, progress=None, kept_files=(), replace_stage=False):
-        """Install a build. Order (the stub's interlock enforces it): erase the commit sector (the one holding the
-        application base) first, so the bootloader doesn't start the application from here until the end; erase and program
+        """Install a build. Order (the stub's interlock enforces it): erase the commit sector (the one at the image's
+        start) first, so the bootloader doesn't start the application from here until the end; erase and program
         every other changed sector; program the commit sector except its first program unit; verify everything by CRC;
         program the first unit, which holds the first word (the commit); verify it. Returns (written, unchanged).
+        On a radio that already holds the image's first stage, the stage is not touched: the same order runs from the
+        application's first sector (app_behind_stage), so an install cut short leaves a radio that starts the stage's
+        loader and takes the same install again over USB. With another stage, or none, the whole image is written.
         The commit sector's rest goes back right after its erase: on a radio with a first stage it holds the stage's
         screen (boot/boot_gfx.h), which then shows the progress the whole way. The first word stays blank until the
         commit all the same. An image that would overwrite the first stage with the application alone is refused
@@ -1355,6 +1430,7 @@ class F4Radio(stubtool.Radio):
         self.need_board(board_id)
         check_first_stage(board_id, segments, replace_stage)
         base = BOARDS[board_id]["boot_end"]
+        self.write_from(board_id, base)         # a run that stopped may have left the record at the application
         first = self.commit_sector(board_id)
         u = self.t.unit                         # the commit: the first program unit, written last
         sec = {i: (a, s) for i, a, s in self.sectors()}
@@ -1378,6 +1454,9 @@ class F4Radio(stubtool.Radio):
             if not saved and backup_dir and not self.may_be_incomplete():
                 self.clear_marker(board_id, backup_dir)     # a complete radio: a marker left behind names nothing now
             self.planned = (key, new, kept, saved)
+        app = self.app_behind_stage(board_id, new, changed, sec)
+        if app is not None:
+            base, first = app, sector_of(self.sectors(), app)[0]
         if not changed:
             # every sector holds the build already: the same build again, or a rerun after a stop that came once the
             # commit word was in. The commit checked as at the end of an install, then the same clean-up
@@ -1399,9 +1478,11 @@ class F4Radio(stubtool.Radio):
         if saved:                       # right before the first erase: a link check that failed leaves no marker
             self.write_marker(board_id, backup_dir, saved)
         at = base - sec[first][0] + 0x40  # boot_gfx.h BOOT_GFX_OFFSET
-        self.stage_coming = new[first][at:at + 4] == b"BGF1"
+        self.stage_coming = app is None and new[first][at:at + 4] == b"BGF1"
         self.show_progress(0, steps)  # the factory screen from the start, while an old stage is whole
+        self.write_from(board_id, base)
         self.flash_touched = self.run_wrote = True
+        self.stage_whole = app is not None      # else its first unit is erased now, until the commit
         try:
             self.erase(first)		# a failure in it leaves the commit sector partly erased: no longer committed either
             self.sector_again("sector %d" % first, lambda: self.program(base + u, new[first][u:]),
@@ -1429,7 +1510,7 @@ class F4Radio(stubtool.Radio):
             except stubtool.DumpError as e:
                 # Its reply lost: the word may be in. Written or still erased, the CRC below says which
                 self.resync("the commit word", e)
-                if not self.committed(board_id):
+                if not self.word_in(base):
                     self.program(base, new[first][:u])
             if self.differs(base, new[first][:BLOCK]):
                 raise F4Error("the commit word did not verify")
@@ -1437,18 +1518,26 @@ class F4Radio(stubtool.Radio):
             self.planned = None                 # the next install plans afresh
             if saved:
                 self.clear_marker(board_id, backup_dir)
+            self.restore_record(board_id)
         except (stubtool.DumpError, OSError) as e:
             # From the first erase on, any failure leaves the radio with no application. Said plainly: a bare "cable pulled" or
             # "no answer" read as harmless, and a script that went on (reset, cleanup) left the owner to find it
             cause = failure_cause(e, self.port)
-            raise UncommittedError(commit_note(cause) if committing else
-                                   uncommitted_note(n or 1, steps, cause), str(cause)) from e
+            raise UncommittedError(commit_note(cause, self.stage_whole) if committing else
+                                   uncommitted_note(n or 1, steps, cause, self.stage_whole), str(cause)) from e
         except KeyboardInterrupt:
             # Stopped by hand: the same state, said before the stop goes on (main prints only "stopped")
-            self.log(commit_note("stopped by hand") if committing else
-                     uncommitted_note(n or 1, steps, "stopped by hand"))
+            self.log(commit_note("stopped by hand", self.stage_whole) if committing else
+                     uncommitted_note(n or 1, steps, "stopped by hand", self.stage_whole))
             raise
         return len(order), len(new) - len(order)
+
+    def restore_record(self, board_id):
+        """The board's own record back after an install that is complete: a link that fails here changes nothing about it"""
+        try:
+            self.write_from(board_id, BOARDS[board_id]["boot_end"])
+        except (stubtool.DumpError, OSError) as e:
+            self.log("the install is complete, but the stub did not take its record back: %s" % e)
 
     def resync(self, what, e):
         """After a request with no clean reply: let the stub finish what it was doing, drop whatever came late, and
@@ -1825,7 +1914,7 @@ def run(a, port, reopen, log=print):
             # never restarted: the application may not be committed. The refusal alone would leave out that the radio
             # has no complete firmware and must stay on (the web page's stubPanel says it too)
             raise F4Refusal("%s. The radio has no complete firmware: an install stopped part way. %s"
-                            % (str(e).rstrip("."), finish_note())) from e
+                            % (str(e).rstrip("."), finish_note(radio.stage_whole))) from e
         except stubtool.LinkError:
             leave_stub(radio, a, board, log)   # the firmware as it was: restarted into it
             raise
@@ -1962,7 +2051,6 @@ class FakeF4:
         self.sr2 = 0x02
         self.sreg_writes = []
         self.crc_flips = 0
-        self.gfx_at = APP_BASE - FLASH_BASE  # where DRAW looks for a first stage (the board's application base)
         self.draws = []                     # the command bytes of every DRAW drawn
 
     def reset_input_buffer(self):
@@ -2158,7 +2246,7 @@ class FakeF4:
             self.resets += 1
             self.frame(OK)
         elif op == OP_DRAW:
-            at = self.gfx_at + 0x40           # boot_gfx.h BOOT_GFX_OFFSET: the stage's magic, or none
+            at = self.app_base() - FLASH_BASE + 0x40    # boot_gfx.h BOOT_GFX_OFFSET: the stage's magic, or none
             if not self.record or bytes(self.flash[at:at + 4]) != b"BGF1":
                 return self.frame(REFUSED)
             self.draws.append(bytes(p))
@@ -2166,6 +2254,164 @@ class FakeF4:
         else:
             self.probes += op == 0x0E
             self.frame(BADOP)
+
+
+def stage_updates(bid, check, tmp):
+    """Installs on a board with a first stage, for the self-test: the stage stays untouched when the radio holds the
+    image's, whatever step the install is cut at, and is written as a whole image when the radio holds another"""
+    b, t = BOARDS[bid], TARGETS[BOARDS[bid]["target"]]
+    base, end = b["boot_end"], max(hi for _, hi in b["owned"])
+    size, sig = b["first_stage"]
+    at, sec = base + size, t.sectors(4096)[0][2]
+    so, ao = base - FLASH_BASE, at - FLASH_BASE
+    kb = -(-(end - FLASH_BASE) // 0x100000) * 1024
+
+    def stage(seed):
+        d = bytearray((i * seed + (i >> 8)) & 0xFF for i in range(size))
+        d[:8] = sig + (base + 0x101).to_bytes(4, "little")
+        d[0x40:0x44] = b"BGF1"
+        return bytes(d)
+
+    def app(n, seed):
+        return (0x20010000).to_bytes(4, "little") + (at + 0x101).to_bytes(4, "little") + bytes(
+            (i * seed + (i >> 9)) & 0xFF for i in range(8, n))
+
+    def radio(flash, logs=None):
+        fake = FakeF4(bytearray(flash), flash_kb=kb, target=t.key)
+        r = F4Radio(fake, log=logs.append if logs is not None else lambda *a: None)
+        r.hello()
+        r.configure(bid)
+        return fake, r
+
+    def install(r, image):
+        return r.write_image(bid, [(base, image)], backup_dir=tmp)
+
+    def starts(flash):
+        """What the radio does at power-on: "app", "loader" (the stage whole, no application), or "dark" """
+        if bytes(flash[so:so + 4]) == b"\xff" * 4:
+            return "dark"
+        return "loader" if bytes(flash[ao:ao + 4]) == b"\xff" * 4 else "app"
+
+    old_app = app(6 * sec, 3)
+    new_app = bytearray(old_app)		# sectors 1 and 4 differ; the first one is rewritten as the commit's
+    new_app[sec + 9] ^= 0xFF
+    new_app[4 * sec + 100] ^= 0xFF
+    blank = b"\xff" * (end - FLASH_BASE)
+    old = blank[:so] + stage(5) + old_app
+    old += blank[len(old):]
+    old += b"\xff" * (kb * 1024 - len(old))
+    image = stage(5) + bytes(new_app)
+
+    # The same stage: only the application is written, from its first sector, its first program unit last
+    fake, r = radio(old)
+    first = sector_of(t.sectors(kb), at)[0]
+    ops = []
+    real = fake.handle_op
+
+    def note(op, p):
+        if op in (OP_ERASE, OP_PROGRAM, OP_DRAW):
+            ops.append((op, bytes(p[:4]), len(p), fake.app_base()))
+        real(op, p)
+    fake.handle_op = note
+    nw, _ = install(r, image)
+    erased = [o for o in ops if o[0] == OP_ERASE]
+    programs = [o for o in ops if o[0] == OP_PROGRAM]
+    check(nw == 3 and fake.erased == [first, first + 1, first + 4], "%s: the stage the radio holds: only the "
+          "application's sectors written, its first one first (%s)" % (bid, fake.erased))
+    check(programs[-1][1] == at.to_bytes(4, "big") and programs[-1][2] == 4 + t.unit and
+          sum(o[1] == at.to_bytes(4, "big") for o in programs) == 1, "%s: the application's first unit last" % bid)
+    check(all(o[3] == at for o in erased + programs), "%s: the stub may not write below the application" % bid)
+    check(bytes(fake.flash[so:so + len(image)]) == image and starts(fake.flash) == "app", "%s: the build in place" % bid)
+    bars = [d[-1] for d in fake.draws]
+    check(len(fake.draws) == nw and bars == sorted(set(bars)) and bars[0] == 0 and bars[-1] == 100 and r.screen,
+          "%s: the stage's screen shows the progress (%s)" % (bid, bars))
+    check(fake.app_base() == base and r.record == config_record(bid), "%s: the board's own record back at the end" % bid)
+    check(install(r, image)[0] == 0 and r.committed(bid), "%s: the same build again writes nothing" % bid)
+
+    def cut_at(flash, img, k, after):
+        """An install whose k-th erase or program is the last thing before the cable goes: done when after, else lost
+        on the way. Returns (the flash, the error or None)"""
+        fake, r = radio(flash)
+        n, real = [0], fake.handle_op
+
+        def op_cut(op, p):
+            if n[0] < 0:
+                raise OSError("cable pulled")
+            if op in (OP_ERASE, OP_PROGRAM):
+                n[0] += 1
+                if n[0] == k:
+                    n[0] = -1
+                    if after:
+                        real(op, p)
+                    raise OSError("cable pulled")
+            real(op, p)
+        fake.handle_op = op_cut
+        try:
+            install(r, img)
+        except UncommittedError as e:
+            return fake, e
+        return fake, None
+
+    def every_cut(flash, img, name, want, says, never):
+        """Every erase and program of the install as the cut: the radio restarts as want says, the message names the way
+        on, and the same install then finishes"""
+        k = 0
+        while True:
+            k += 1
+            done = False
+            for after in (False, True):
+                fake, e = cut_at(flash, img, k, after)
+                if e is None:
+                    done = True
+                    break
+                what = "%s: %s, cut %s write %d" % (bid, name, "after" if after else "before", k)
+                state = starts(fake.flash)
+                if bytes(fake.flash) == bytes(flash):
+                    check(state == "app", "%s: nothing written yet" % what)
+                elif bytes(fake.flash[so:so + len(img)]) != img:
+                    check(state == want, "%s: the radio restarts into: %s" % (what, state))
+                check(says in str(e) and never not in str(e), "%s: the message says how to finish (%s)" % (what, e))
+                if want == "loader":
+                    check(fake.flash[so:ao] == flash[so:ao], "%s: the stage untouched" % what)
+                again, r = radio(fake.flash)
+                r.read_state()
+                check(r.may_be_incomplete() == (state != "app"), "%s: a rerun reads whether the firmware is complete" % what)
+                install(r, img)
+                check(bytes(again.flash[so:so + len(img)]) == img and r.committed(bid) and not r.may_be_incomplete(),
+                      "%s: the same install again finishes" % what)
+            if done:
+                return k - 1
+
+    update, loader = "put the radio in its update mode", "does not need its update mode"
+    n = every_cut(old, image, "the same stage", "loader", loader, update)
+    check(n == 3 + 3 * sec // BLOCK + 1, "%s: every write of the update was cut once (%d)" % (bid, n))
+    # Another stage, or none (the original firmware): the whole image, the stage's first unit last
+    every_cut(old, stage(7) + bytes(new_app), "another stage", "dark", update, loader)
+    stock = bytearray(old)
+    stock[so:so + len(image)] = bytes((i * 11 + 1) & 0xFF for i in range(len(image)))
+    every_cut(stock, image, "no stage", "dark", update, loader)
+
+    # The link drops and comes back mid-update: the next run in the same command carries on, whatever record the stub
+    # was left with (drawing the progress takes the stage's for a moment)
+    for op_lost in (OP_CONFIG, OP_DRAW, OP_ERASE, OP_PROGRAM):
+        for k in (1, 2, 3):
+            fake, r = radio(old)
+            r.reconnect = r.hello
+            n, real = [0], fake.handle_op
+
+            def drop(op, p, n=n, real=real, lost=op_lost, k=k):
+                n[0] += op == lost
+                if op == lost and n[0] == k:
+                    real(op, p)
+                    raise OSError("cable pulled")
+                real(op, p)
+            fake.handle_op = drop
+            try:
+                stubtool.keep_installing(r, lambda: install(r, image), log=lambda *a: None)
+            except OSError:
+                install(r, image)		# before the first erase: nothing to carry on, the command run again
+            check(bytes(fake.flash[so:so + len(image)]) == image and fake.app_base() == base,
+                  "%s: the link lost at request %d of op 0x%02X: the install finishes" % (bid, k, op_lost))
 
 
 def self_test():
@@ -2348,6 +2594,7 @@ def self_test():
         except F4Error as e:
             check("_install.bin" in str(e), "%s: the refusal names the install image (%s)" % (bid, e))
         check_first_stage(bid, [(base, body)], replace=True)
+        stage_updates(bid, check, tmp)
     check(BOARDS["dm1701"].get("first_stage") is None, "dm1701: no first stage, nothing to check")
     check_first_stage("dm1701", [(APP_BASE, app(5000, 3))])
     short = os.path.join(tmp, "short_codec.bin")

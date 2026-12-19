@@ -57,7 +57,7 @@ The engine's view:
 | Sector size | 8 KB, one page |
 | Sectors | the part's flash (the flash size register, 0x0BFA07A0), at most 512 |
 | Program unit | 16 bytes, aligned (`stubeng.h` `prog_unit`); a request of any other size or alignment is refused |
-| The commit | the host writes the image's first 16 bytes last, so an interrupted install leaves the first quad-word erased |
+| The commit | the host writes the image's first 16 bytes last, so an interrupted install leaves the first quad-word erased; behind a first stage the radio already holds, the application's first 16 bytes ([stub-stm32f4.md](stub-stm32f4.md) 7) |
 | Sector 0 | never writable: no record may name it as the application base (`U5_MIN_APP_BASE`) |
 | Bootloader | below the record's application base, never erased or programmed (engine rule) |
 | Option bytes | never touched: the stub has no code that unlocks or writes them |
@@ -151,5 +151,5 @@ units, the first unit committed last), with the image from `data/f4-stub.json`.
 | Item | Why it matters |
 |---|---|
 | The cold USB start | the hand-over, the adopted USB device, the erase and the program run on a radio; enumerating again has not |
-| The radio bootloader with an erased application | the commit order assumes a bootloader that finds the first application quad-word erased stays in its update mode. This is checked on each radio before its first stub install |
+| The radio bootloader with an erased application | the commit order assumes a bootloader that finds the first application quad-word erased stays in its update mode. This is checked on each radio before its first stub install. An update behind a first stage the radio already holds doesn't depend on it ([stub-stm32f4.md](stub-stm32f4.md) 7) |
 | Bank swap | the BKER choice under SWAP_BANK follows the manual and is not checked on a part |

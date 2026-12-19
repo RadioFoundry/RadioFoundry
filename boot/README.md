@@ -171,8 +171,9 @@ which lets a flash stub call the same code with the stage's RAM overwritten:
 
 `boot.ld` asserts both places. `pad.py` fills in the CRC. A new table layout takes a new magic. The stubs' DRAW op
 ([stub-stm32f4.md](../docs/spec/stub-stm32f4.md) 5) checks the magic and calls the entry, so a host shows the
-factory screen, its status line and the bar while the stub writes. The host programs the commit sector's rest right
-after erasing that sector, so the table and the entry are back in place for the rest of the write.
+factory screen, its status line and the bar while the stub writes. A host that writes another stage programs the commit
+sector's rest right after erasing that sector, so the table and the entry are back in place for the rest of the write.
+A host leaves the stage the radio already holds as it is ([stub-stm32f4.md](../docs/spec/stub-stm32f4.md) 7).
 
 The icons are drawn as text in `tools/boot_glyphs.py`, which writes `boot_glyphs.inc` (`--check` in `tools/ci.sh`,
 `--png F` for a preview of every screen). Each icon is a run-length image of up to 8 colors. The font is the radio's

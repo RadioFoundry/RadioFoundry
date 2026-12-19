@@ -16,7 +16,10 @@
 //
 // An install erases the sector at the application base first: from then until its first word is written at the very
 // end, the bootloader doesn't start the application, so an update cut short leaves a radio the bootloader route
-// finishes (on some radios only with the update mode keys held: the radio's Installing section).
+// finishes (on some radios only with the update mode keys held: the radio's Installing section). On a radio whose image
+// starts with RadioFoundry's first stage (boot/README.md), the same order runs from the application behind the stage when
+// the radio already holds the image's stage (appBehindStage): the stage stays untouched, and an update cut short leaves a
+// radio that starts the stage's USB loader.
 
 import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./bytes.js";
 import { FrameError, OK, Stub, StubError, refusal, unpack } from "./stub.js";
@@ -145,7 +148,7 @@ export class F4Stub extends Stub {
 	// reopen: async (n) => a new stream, for a stub that enumerated again (the old port is gone), or null. n counts the
 	// tries, so that each can take another port when several radios are plugged in.
 	// board: the radio's entry of data/flash-boards.json f4stub.boards ({name, target, app_base, stub_id, record, v2_wiring,
-	// owned, codec}), what configure() sends; without one the stub stays unconfigured and only the internal flash can be
+	// owned, codec, first_stage, ram_end}), what configure() sends; without one the stub stays unconfigured and only the internal flash can be
 	// read. target: the stub's target when no board says (default the STM32F4's). nandParts: data/flash-boards.json
 	// nand_parts, which size an SPI NAND by its ID (nandparts.js)
 	constructor(stream, { log = () => {}, retries = 3, reopen = null, board = null, target = null, nandParts = null } = {}) {
@@ -160,6 +163,9 @@ export class F4Stub extends Stub {
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
 		this.screen = true;		// draw on the first stage's screen until the radio says it has none
 		this.screenOn = false;
+		this.bar = null;		// the percentage the bar shows
+		this.recordBase = null;		// where the stub's record starts what it may write; null: not known
+		this.stageWhole = false;	// the radio holds a complete first stage, which starts its loader with no application
 		this.stageComing = false;	// the image being written carries a stage (draw)
 		this.planned = null;		// {segs, owned, plan}: an install's first plan, kept across its runs (writeImage)
 	}
@@ -213,16 +219,58 @@ export class F4Stub extends Stub {
 			throw new StubError(`the stub reports the application at ${hex8(i.appBase)}, this page knows ${hex8(APP_BASE)}`);
 		}
 		this.info = i;
+		this.recordBase = i.appBase;
 		if (!this.board && i.appBase) this.appBase = i.appBase;	// where its record puts the application (committed)
 		// a stub left configured by an earlier run keeps its record: the echo alone tells whether it is this radio's
 		this.configured = i.version >= this.t.configVersion ? this.echoes() : this.configured;
 		return i;
 	}
 
-	// The last HELLO echoes exactly this radio's record, with the application base the page writes from
+	// The last HELLO echoes exactly this radio's record, with the base the page writes from: the image's start, or the
+	// application behind the first stage (writeFrom)
 	echoes() {
 		const b = this.board, i = this.info;
-		return !!(b && i && i.version >= this.t.configVersion && i.boardId === b.stub_id && i.appBase === this.appBase && equal(i.record, fromHex(b.record)));
+		return !!(b && i && i.version >= this.t.configVersion && i.boardId === b.stub_id && [this.appBase, this.behindStage()].includes(i.appBase)
+			&& equal(i.record, this.record(i.appBase)));
+	}
+
+	// The radio's board record with base as the first flash address the stub may write
+	record(base) {
+		const rec = fromHex(this.board.record);
+		rec.set(be32(base), rec.length === REC_LEN ? 8 : 4);	// the STM32F4's record, else the short one (f4stub.py record())
+		return rec;
+	}
+
+	// The application's first byte behind the board's first stage, null on a board without one
+	behindStage() {
+		const fs = this.board?.first_stage;
+		return fs ? this.appBase + fs.size : null;
+	}
+
+	// Whether head, the bytes at the image's start (8 or more), begins the board's first stage: its signature and a reset
+	// vector inside it
+	startsWithStage(head) {
+		const end = this.behindStage();
+		if (end === null || head.length < 8 || !fromHex(this.board.first_stage.head).every((x, i) => head[i] === x)) return false;
+		const reset = (u32le(head, 4) & ~1) >>> 0;
+		return reset >= this.appBase && reset < end;
+	}
+
+	// Configure the stub again with base as the first flash address it may write, whose sector is the commit sector: the
+	// image's start, or the application behind a first stage that stays as it is. The stub then refuses to erase or
+	// program anything below. Sent again when its reply is lost: the same record twice is harmless
+	async writeFrom(base) {
+		if (this.recordBase === base) return;
+		this.recordBase = null;		// not known until the stub has taken this one
+		await this.request(OP.CONFIG, this.record(base));
+		this.recordBase = base;
+	}
+
+	// The radio a loader taken over without a board turned out to serve (its record names it)
+	serve(board) {
+		this.board = board;
+		this.appBase = board.app_base;
+		this.configured = this.echoes();
 	}
 
 	// Send the radio's board record (CONFIG) and check the echo in the next HELLO; the stub writes nothing before. A stub
@@ -236,8 +284,8 @@ export class F4Stub extends Stub {
 			this.configured = true;
 			return;
 		}
-		if (this.configured) return;
-		const rec = fromHex(b.record);
+		if (this.configured && this.recordBase === this.appBase) return;
+		const rec = this.record(this.appBase);
 		try {
 			await this.request(OP.CONFIG, rec, { retries: 0 });
 		} catch (e) {
@@ -369,9 +417,18 @@ export class F4Stub extends Stub {
 			throw refusal(`the loader left running on this port serves another radio, not the ${this.board.name}: wrong port? Nothing was sent`);
 	}
 
-	// The application's first word is in: an install that stopped part way leaves it erased (the commit sector first)
+	async wordIn(addr) {
+		return u32le(await this.peek(addr, 4), 0) !== 0xFFFFFFFF;
+	}
+
+	// The firmware is complete: the image's first word is in, and behind a first stage the application's first word too,
+	// which an update that leaves the stage alone commits instead. An install that stopped part way leaves one of them
+	// erased (the commit sector first): the bootloader doesn't start the image, or the first stage runs its loader
+	// (stageWhole)
 	async committed() {
-		return u32le(await this.peek(this.appBase, 4), 0) !== 0xFFFFFFFF;
+		const head = await this.peek(this.appBase, 8);
+		this.stageWhole = this.startsWithStage(head);
+		return this.stageWhole ? this.wordIn(this.behindStage()) : u32le(head, 0) !== 0xFFFFFFFF;
 	}
 
 	// restartFirmware (Stub's one way out of the loader) leaves only once the commit word reads in (committed). A radio
@@ -515,7 +572,7 @@ export class F4Stub extends Stub {
 		if (top < need) throw refusal(`the chip reports ${this.info.flashKb} KB of flash; this radio's firmware runs to ${hex8(need)}`);
 	}
 
-	// The sector at the application base: erased first, its first word programmed last (the commit)
+	// The sector at the image's start: erased first, its first word programmed last (the commit)
 	commitSector() {
 		const s = this.sectors().find((x) => x.addr === this.appBase);
 		if (!s) throw new StubError(`the application base ${hex8(this.appBase)} is not a sector start of the ${this.t.label} loader's map`);
@@ -536,7 +593,7 @@ export class F4Stub extends Stub {
 				throw refusal(`image data at ${hex8(addr)} is outside the flash the firmware owns: a codec-merged image or the wrong radio?`);
 		}
 		if (!segs.length || segs[0][0] !== this.appBase || segs[0][1].length < 8) throw refusal(`the image must start at ${hex8(this.appBase)} with the vector table`);
-		const sp = (segs[0][1][0] | (segs[0][1][1] << 8) | (segs[0][1][2] << 16) | (segs[0][1][3] << 24)) >>> 0;
+		const sp = u32le(segs[0][1], 0);
 		if ((sp & 0x2FFE0000) >>> 0 !== 0x20000000) throw refusal(`the image's first word ${hex8(sp)} is not a RAM stack pointer: the bootloader would not start it`);
 		const sectors = [], changed = [];
 		for (const sec of this.sectors()) {
@@ -572,10 +629,33 @@ export class F4Stub extends Stub {
 		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
 	}
 
-	// Draw commands on the first stage's screen; false when nothing was drawn. While the image being written carries a
-	// stage, a refusal skips only this draw; otherwise a refusal, an older stub or a command refused end the tries
+	// The application's first byte when an install writes only the application: the image starts with the board's first
+	// stage, the radio already holds exactly that stage, and an application follows it. null: the install writes the
+	// whole image, its first unit last (f4stub.py app_behind_stage)
+	appBehindStage(p) {
+		const at = this.behindStage(), sec = (a) => p.sectors.find((x) => x.addr === a);
+		const stage = sec(this.appBase), app = at === null ? null : sec(at);
+		if (!stage || !app || !this.startsWithStage(stage.data)) return null;
+		if (p.sectors.some((x) => x.addr >= this.appBase && x.addr < at && p.changed.includes(x.index))) return null;
+		const sp = u32le(app.data, 0);
+		return sp >= 0x20000000 && sp < this.board.ram_end ? at : null;
+	}
+
+	// Draw commands on the first stage's screen; false when nothing was drawn. The stub looks for the stage where its
+	// record says the image starts, so while only the application is written the record names the stage for this one
+	// request. While the image being written carries a stage, a refusal skips only this draw; otherwise a refusal, an
+	// older stub or a command refused end the tries
 	async draw(cmds) {
 		if (!this.screen) return false;
+		const at = this.recordBase;
+		if (at === this.appBase) return this.drawRequest(cmds);
+		await this.writeFrom(this.appBase);
+		const drawn = await this.drawRequest(cmds);
+		await this.writeFrom(at);
+		return drawn;
+	}
+
+	async drawRequest(cmds) {
 		try {
 			await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
 			return true;
@@ -587,17 +667,23 @@ export class F4Stub extends Stub {
 		}
 	}
 
-	// The factory screen, "Updating" and the bar at done of total
+	// The factory screen, "Updating" and the bar at done of total, sent when the percentage changed
 	async showProgress(done, total) {
+		const bar = Math.min(100, Math.floor((done * 100) / Math.max(total, 1)));
+		if (this.screenOn && bar === this.bar) return;
 		const start = this.screenOn ? [] : [GFX.START, GFX.SCREEN, SCREEN_FACTORY, ...gfxText(0, "Updating")];
-		if (await this.draw([...start, GFX.BAR, Math.min(100, Math.floor((done * 100) / Math.max(total, 1)))])) this.screenOn = true;
+		if (await this.draw([...start, GFX.BAR, bar])) {
+			this.screenOn = true;
+			this.bar = bar;
+		}
 	}
 
-	// Install a build, in the order the stub's interlock enforces: erase the sector at the application base (the
+	// Install a build, in the order the stub's interlock enforces: erase the sector at the image's start (the
 	// bootloader doesn't start the application from here to the end), program that sector but its first word, erase and
 	// program every other changed sector, verify all by CRC, program the first word (the commit), verify it. That
 	// sector's rest goes back first because on a radio with a first stage it holds the stage's screen (DRAW), which then
-	// shows the progress the whole way. onKept(sector) runs before anything is erased, for each
+	// shows the progress the whole way. A radio that already holds the image's first stage keeps it untouched: the same
+	// order runs from the application's first sector (appBehindStage). onKept(sector) runs before anything is erased, for each
 	// sector to be rewritten that holds bytes that are not the firmware's (keep a copy). progress(done, total, what).
 	// keptFrom: Map(sector index => the copy saved before an earlier install erased it), for a radio whose install
 	// stopped part way: such a sector's read-back may be erased, so without its copy the install is refused (keptNeeded)
@@ -606,7 +692,8 @@ export class F4Stub extends Stub {
 		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
 		this.needConfigured();
-		const first = this.commitSector(), base = this.appBase, u = this.t.unit;
+		await this.writeFrom(this.appBase);	// a run that stopped may have left the record at the application
+		const u = this.t.unit;
 		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,
 		// so it keeps the first plan's content (and its copies already made) and only asks again which sectors differ
 		let p;
@@ -628,6 +715,8 @@ export class F4Stub extends Stub {
 			}
 			this.planned = { segs, owned, plan: p };
 		}
+		const app = this.appBehindStage(p), base = app ?? this.appBase;
+		const first = app === null ? this.commitSector() : p.sectors.find((x) => x.addr === app).index;
 		if (!p.changed.length) {
 			// every sector holds the build already: the same build again, or a rerun after a stop that came once the
 			// commit word was in (f4stub.py write_image). The commit checked as at the end of an install
@@ -646,9 +735,11 @@ export class F4Stub extends Stub {
 			this.linkChecked = true;
 		}
 		const at = base - s3.addr + 0x40;	// boot_gfx.h BOOT_GFX_OFFSET
-		this.stageComing = String.fromCharCode(...s3.data.subarray(at, at + 4)) === "BGF1";
+		this.stageComing = app === null && String.fromCharCode(...s3.data.subarray(at, at + 4)) === "BGF1";
 		await this.showProgress(0, order.length);	// the factory screen from the start, while an old stage is whole
-		this.touched = this.runWrote = true;	// from here the radio starts its bootloader (the commit sector blank) until the commit word
+		await this.writeFrom(base);
+		this.touched = this.runWrote = true;	// from here the radio has nothing to start (the commit sector blank) until the commit word
+		this.stageWhole = app !== null;
 		await this.erase(first);
 		await this.program(base + u, s3.data.subarray(u));
 		for (const [n, i] of order.slice(1).entries()) {
@@ -664,11 +755,13 @@ export class F4Stub extends Stub {
 			const want = i === first ? concat(new Uint8Array(u).fill(0xFF), s3.data.subarray(u)) : by.get(i).data;
 			if ((await this.diff(want, by.get(i).addr)).length) bad.push(i);
 		}
-		if (bad.length) throw new StubError(`verify before the commit: sector(s) ${bad.join(", ")} differ. Nothing is committed: the radio starts in its bootloader until an install finishes`);
+		if (bad.length) throw new StubError(`verify before the commit: sector(s) ${bad.join(", ")} differ. Nothing is committed: the radio has no complete firmware until an install finishes`);
 		await this.program(base, s3.data.subarray(0, u));	// the first unit, which holds the first word
 		if ((await this.diff(s3.data.subarray(0, BLOCK), base)).length) throw new StubError("the commit word did not verify");
 		this.touched = false;	// the commit word written and verified: complete again
 		this.planned = null;	// the next install plans afresh
+		// The board's own record back; the install is complete, so a link that fails here changes nothing about it
+		await this.writeFrom(this.appBase).catch((e) => this.log(`the loader did not take its record back: ${e.message}`));
 		return { written: order.length, same: p.sectors.length - order.length };
 	}
 
