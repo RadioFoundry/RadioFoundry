@@ -19,8 +19,8 @@ MCU_DEFS   += $(D578UV_DEFS)
 # and 216 words. Start: a zone edit's write-back down to a NAND sector write, 2292 (maximal), 660 words
 MCU_DEFS   += -DRADIO_TASK_STACK=668 -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=487 -DSTART_TASK_STACK=660
 MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=216
-# The debug log ring (core/debuglink/dlog.h): 576 B, about 8 lines, so Bluetooth and DMR privacy both fit the RAM
-MCU_DEFS   += -DDLOG_RING_BYTES=576
+# The debug log ring (core/debuglink/dlog.h): 448 B, about 6 lines, so Bluetooth, the BT01 and DMR privacy all fit the RAM
+MCU_DEFS   += -DDLOG_RING_BYTES=448
 # NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first
 MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
 BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \
