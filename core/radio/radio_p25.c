@@ -634,9 +634,10 @@ static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, boo
 {
 	p25_p2_t *p = &m->p2;
 	p25_engine_hooks_t hooks;
-	const p25_follow_view_t *v = &tview.v;
+	// A grant can follow the identity in the same tick. The follower waits for retuned before taking more units.
+	const p25_follow_view_t *v = &m->trunk.f.view;
 	p25p2_sys_t sys = { v->wacn, v->sysid, v->nac };
-	bool known = v->wacn <= 0xFFFFFu && v->sysid <= 0xFFFu && v->nac != 0 && v->nac != P25_NAC_ANY;
+	bool known = m->trunk.f.have_net && v->nac != P25_NAC_ANY;
 
 	if (from_p2) {
 		hooks = p->hooks;
@@ -1253,7 +1254,8 @@ bool radio_p25_poll(radio_p25_view_t *v)
 			if (ev.rx_played)
 				n.flags |= RADIO_P25_PLAYED;
 		}
-		if (ev.rx.have_alg && ev.rx.algid != P25_ALGID_CLEAR)
+		if ((ev.rx.have_alg && ev.rx.algid != P25_ALGID_CLEAR) ||
+		    (ev.rx.have_lc && ev.rx.lc.encrypted))
 			n.flags |= RADIO_P25_ENC;
 		if (ev.rx.late)
 			n.flags |= RADIO_P25_LATE;
