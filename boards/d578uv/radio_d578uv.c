@@ -47,6 +47,9 @@
 #include "pins.h"
 #include "mcu_io.h"
 #include "hal_time.h"
+#if CONFIG_BT
+#include "bluetooth/bt_dev.h"
+#endif
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
 #endif
@@ -551,7 +554,7 @@ void d578uv_outputs_off(void)
 	sr_set(0, 0xFFu);
 }
 
-#if CONFIG_BT_PTT
+#if CONFIG_BT
 // No audio path live: not keyed, no receive audio to the speaker. The module loads the microphone line: its supply or
 // state changes only then, so a level never moves under a transmission or a call
 static bool bt_quiet(void)
@@ -566,6 +569,15 @@ static bool bt_quiet(void)
 bool d578uv_bt_quiet(void)
 {
 	return bt_quiet();
+}
+
+uint8_t d578uv_bt_radio_audio(void)
+{
+	bool rx = main_audio;
+#if CONFIG_DUAL_WATCH
+	rx = rx || (b_audio && b_open);
+#endif
+	return transmitting ? BT_RADIO_TX : rx ? BT_RADIO_RX : BT_RADIO_IDLE;
 }
 
 // The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c); false, not now

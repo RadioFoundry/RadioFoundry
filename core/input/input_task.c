@@ -295,14 +295,6 @@ bool input_hand_mic_stats(hal_hand_mic_stats_t *st)
 	return true;
 }
 
-bool input_bt_stats(hal_bt_stats_t *st)
-{
-	if (!CONFIG_BT_PTT || board.input == NULL || board.input->bt_stats == NULL)
-		return false;
-	board.input->bt_stats(st);
-	return true;
-}
-
 // --- Injection ---
 
 static const keymap_entry_t *key_for(uint8_t action, bool long_action)
