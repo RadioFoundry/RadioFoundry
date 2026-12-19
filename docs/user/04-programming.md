@@ -94,6 +94,19 @@ filter to narrow the rows. Check rows and choose **Bulk Edit** to set one field 
 edited in their own dialog). **Undo** and **Redo**
 cover every change, including an import.
 
+On a phone, the editor is laid out like an Android app:
+
+| To | Do this |
+|---|---|
+| Change section | Tap ☰ at the top left and choose a section. The top bar shows the one that is open |
+| Read or write the radio | Tap ⬇ to read the radio, or ⬆ to write to it |
+| Start over, open, save, undo or redo | Tap ⋮ at the top right |
+| Edit a record | Tap it to open its form, then tap **Save** at the top right, or ✕ to leave it unchanged |
+| Add a record | Tap the round **+** button |
+| Act on several records | Press and hold one to select it, then tap others to add them. The top bar then offers Duplicate, Delete and, under ⋮, Move Up, Move Down and Bulk Edit. Tap ✕ to finish |
+| Find a record | Tap 🔍 and type part of its name or another field |
+| Choose a zone's channels or a group list's talkgroups | Tap a row to add it at the end or remove it, and use ▲ and ▼ to change the order |
+
 **ARS server** is the DMR ID of the presence server the radio registers with
 ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)). **IP gateway** is the DMR ID of the radio
 that takes the computer's packets to other networks ([USB network](15-usb-network.md#other-networks-through-a-gateway-radio)).

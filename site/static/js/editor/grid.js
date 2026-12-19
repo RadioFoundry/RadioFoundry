@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The codeplug editor's table: one row per record, cells shown as text and edited in place (double-click, Enter or
 // typing on a focused cell), sorting by a column, a filter, row selection for bulk edits, and keyboard movement
-// between cells. Only the cell being edited holds an input, so a table of 1024 channels stays light.
+// between cells. Only the cell being edited holds an input, so a table of 1024 channels stays light. On a phone
+// (compact) the rows are cards instead: a record's name and a few of its fields, opened with a tap (onTap).
 
 import { h } from "../flasher/dom.js";
 import { combo, comboValue } from "./combo.js";
@@ -24,11 +25,15 @@ function pencil() {
 	return svg;
 }
 
+// How long a press on a list item lasts before it selects the row (Android's long press is 400-500 ms)
+const LONG_PRESS_MS = 500;
+
 // A column: {key, label, type: "text" | "number" | "select" | "bool", get(row), set(row, value) -> error string or
 // undefined, format(value), options(row) -> [[value, label]], width, readOnly}
 export class Grid {
-	constructor({ columns, rows, onChange, onSelect, onOpen, t, empty = "" }) {
-		Object.assign(this, { columns, rows, onChange, onSelect, onOpen, t, empty });
+	// card: what a compact card shows, {title: a column key (default "name"), meta: column keys}
+	constructor({ columns, rows, onChange, onSelect, onOpen, onTap = onOpen, t, empty = "", compact = false, card = null }) {
+		Object.assign(this, { columns, rows, onChange, onSelect, onOpen, onTap, t, empty, compact, card });
 		this.filter = "";
 		this.sort = null;	// {key, dir}
 		this.selected = new Set();
@@ -89,6 +94,8 @@ export class Grid {
 
 	render() {
 		this.view = this.shown();
+		if (this.compact) return this.renderCards();
+		if (this.el.firstChild !== this.table) this.el.replaceChildren(this.table);
 		const all = h("input", {
 			type: "checkbox", "aria-label": this.t("editor.grid.select_all"),
 			onchange: (e) => {
@@ -132,6 +139,66 @@ export class Grid {
 		else this.cell(0, 0)?.setAttribute("tabindex", "0");
 	}
 
+	// One list item per row, as Android lists show records: the number and name, then a line of the meta columns that
+	// have a value, each after its column's label. A long press selects the row, and while rows are selected a tap
+	// selects or clears one (the page shows the actions for them); otherwise a tap opens the row
+	renderCards() {
+		const byKey = (k) => this.columns.find((c) => c.key === k);
+		const title = byKey(this.card?.title ?? "name") || this.columns.find((c) => c.key !== "number") || this.columns[0];
+		const num = byKey("number");
+		const meta = (this.card?.meta || []).map(byKey).filter(Boolean);
+		const selecting = this.selected.size > 0;
+		const list = h("ul", { class: "grid-list" + (selecting ? " selecting" : "") });
+		this.view.forEach((r, i) => {
+			const on = this.selected.has(r);
+			// a value the same as the one before it adds nothing (a simplex channel's TX frequency)
+			let last = null;
+			const fields = [];
+			for (const c of meta) {
+				const v = this.text(c, r);
+				if (v && v !== last) fields.push(h("span", { class: "grid-item-field" }, h("span", { class: "grid-item-label" }, c.label), " ", v));
+				last = v;
+			}
+			const item = h("button", { type: "button", class: on ? "grid-item selected" : "grid-item", "data-i": i, "aria-pressed": selecting ? String(on) : null },
+				h("span", { class: "grid-item-mark", "aria-hidden": "true" }),
+				h("span", { class: "grid-item-text" },
+					h("span", { class: "grid-item-title" }, num ? h("span", { class: "grid-item-num" }, this.text(num, r)) : null, this.text(title, r)),
+					fields.length ? h("span", { class: "grid-item-meta" }, ...fields) : null));
+			// a press held for half a second selects; moving the finger (a scroll) cancels it
+			let timer = null, held = false;
+			item.addEventListener("pointerdown", () => {
+				held = false;
+				timer = setTimeout(() => {
+					held = true;
+					this.toggle(r);
+				}, LONG_PRESS_MS);
+			});
+			for (const ev of ["pointerup", "pointerleave", "pointercancel"]) item.addEventListener(ev, () => clearTimeout(timer));
+			item.addEventListener("contextmenu", (e) => e.preventDefault());
+			item.addEventListener("click", () => {
+				if (held) return;
+				if (this.selected.size) this.toggle(r);
+				else this.onTap?.(r);
+			});
+			list.append(h("li", {}, item));
+		});
+		if (!this.view.length) list.append(h("li", { class: "muted grid-empty" }, this.rows.length ? this.t("editor.grid.no_match") : this.empty));
+		this.el.replaceChildren(list);
+	}
+
+	// Selects a row or clears it, then tells the page (its actions follow the selection)
+	toggle(r) {
+		this.selected.has(r) ? this.selected.delete(r) : this.selected.add(r);
+		this.render();
+		this.onSelect?.(this.selection());
+	}
+
+	clearSelection() {
+		this.selected.clear();
+		this.render();
+		this.onSelect?.([]);
+	}
+
 	sortBy(key) {
 		this.sort = this.sort?.key === key ? (this.sort.dir > 0 ? { key, dir: -1 } : null) : { key, dir: 1 };
 		this.render();
@@ -147,9 +214,10 @@ export class Grid {
 	}
 
 	// The rows an action applies to: the selection, or the focused row
+	// (a card list has no focused row: only the selection)
 	targets() {
 		const s = this.selection();
-		if (s.length) return s;
+		if (s.length || this.compact) return s;
 		const r = this.view[this.focus.row];
 		return r ? [r] : [];
 	}
