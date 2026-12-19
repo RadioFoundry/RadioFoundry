@@ -64,6 +64,10 @@ enum {
 	CAP_LED_RGB	= 1u << 10,
 	// Green flashes while a zone or VFO scan runs and nothing else lights the LED (radio-features.md 5.7)
 	CAP_LED_SCAN_FLASH = 1u << 11,
+	// Beeps can't sound while the radio transmits FM (the speaker is off, or its audio path is held off the modulator).
+	// An FM start tone set to sound on the speaker then plays before keying: the transmitter keys once it has played
+	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in DMR TX
+	CAP_BEEP_NOT_IN_FM_TX = 1u << 12,
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)
@@ -145,6 +149,7 @@ typedef struct {
 	const hal_radio_t *radio;
 	const hal_power_t *power;
 	const hal_flash_t *flash;
+	const hal_flash_range_t *flash_range;	// optional (NULL: none): a range of flash claimable for foreign data
 	const hal_dmr_modem_t *dmr;	// NULL on FM-only radios
 	const hal_audio_t *audio;
 	const hal_vocoder_t *vocoder;
@@ -252,7 +257,18 @@ static inline const char *board_codec_id(void)
 	return hal_vocoder_id(board.vocoder);
 }
 
-// The entries of board.bands in force now: the receive-only extension counts only while it is on
+// The band table in force, band_count entries: board.bands, or on a board built with BOARD_BANDS_ALT (board.mk) the
+// board's own pick, one table per hardware variant start-up finds (another RF section with other synthesizer edges)
+#ifdef BOARD_BANDS_ALT
+const band_t *board_bands(void) __attribute__((pure));
+#else
+static inline const band_t *board_bands(void)
+{
+	return board.bands;
+}
+#endif
+
+// The entries of board_bands() in force now: the receive-only extension counts only while it is on
 static inline uint8_t board_band_count(void)
 {
 #if defined(CONFIG_RX_EXT) && !CONFIG_RX_EXT
@@ -285,11 +301,11 @@ static inline bool board_has_battery(void)
 	return (board.caps & CAP_NO_BATTERY) == 0;
 }
 
-// hz is in one of the radio's bands (board.bands), and one that may transmit when need_tx
+// hz is in one of the radio's bands (board_bands()), and one that may transmit when need_tx
 static inline bool board_in_band(uint32_t hz, bool need_tx)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		if (hz >= b->lo_hz && hz <= b->hi_hz && (b->tx || !need_tx)) {
 			return true;
 		}
@@ -334,18 +350,18 @@ static inline const hal_hwopt_t *board_hwopt_pending(void)
 static inline bool board_can_tx(void)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		if (board.bands[i].tx) {
+		if (board_bands()[i].tx) {
 			return true;
 		}
 	}
 	return false;
 }
 
-// The transmit band hz is in (an index into board.bands), or -1
+// The transmit band hz is in (an index into board_bands()), or -1
 static inline int board_tx_band(uint32_t hz)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		if (b->tx && hz >= b->lo_hz && hz <= b->hi_hz) {
 			return i;
 		}

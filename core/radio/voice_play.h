@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Receive voice of an air mode whose frames are the DMR vocoder's (72-bit AMBE+2 frames: NXDN, P25 Phase 2) on the
+// Receive voice of an air mode whose frames are the DMR vocoder's (72-bit AMBE+2 frames: NXDN, YSF, P25 Phase 2) on the
 // DMR side's voice path: the MCU's vocoder (ambeVoice.h), or a modem that plays the voice itself (CAP_MODEM_VOICE)
 // when its DMR side gives its vocoder to the MCU (hal_dmr_modem_t.play_begin). One call at a time.
 //

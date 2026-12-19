@@ -184,9 +184,7 @@ static void dev_busy(void *ctx)
 	static uint32_t last_yield;
 	(void)ctx;
 	uint32_t now = hal_millis();
-#if CONFIG_WATCHDOG
 	watchdog_kick(now);
-#endif
 	if (now - last_yield >= DEV_BUSY_YIELD_MS && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
 		vTaskDelay(1);
 		last_yield = hal_millis();
@@ -352,6 +350,29 @@ static bool fl_sync(void)
 	nand_store_unlock();
 	return ok;
 }
+
+// The ID database's range left unmounted by foreign data, and its claim (hal_flash_range_t): the blocks
+// found foreign erased, inside the range only (dev_erase), then the range mounted and the image end moved back up
+static bool range_foreign(void)
+{
+	return ext.stats.status == NAND_BLOCKS_FOREIGN;
+}
+
+// The claim itself runs outside the lock (the device ops take it per page): ext_up is false meanwhile, so nothing else
+// touches the range, and the sector layer's users aren't held up for the whole erase and mount
+static bool range_claim(void)
+{
+	bool ok = nand_blocks_claim(&ext);
+	nand_store_lock();
+	ext_up = ok;
+	if (ok) {
+		map.openfw_end = cfg->map->openfw_end;
+	}
+	nand_store_unlock();
+	return ok;
+}
+
+const hal_flash_range_t nand_store_range = { .foreign = range_foreign, .claim = range_claim };
 #endif
 
 // The support line's flash ID: manufacturer << 16 | device, as a SPI NOR's JEDEC ID reads

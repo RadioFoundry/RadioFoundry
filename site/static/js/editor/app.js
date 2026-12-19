@@ -743,12 +743,28 @@ async function fail(stage, e) {
 }
 
 // A radio fresh from its original firmware may still hold that firmware's data where RadioFoundry keeps its settings: it then
-// refuses every write (settings-store.md 5). Offer to prepare it; true when the radio can take the write
+// refuses every write (settings-store.md 5). Offer to prepare it, then claim a foreign ID database range; true when the
+// radio can take the write
 async function ensureStorage(c) {
-	if (c.storage?.region === "ours") return true;
+	if (c.storage?.region === "ours" && (!c.storage.rangeForeign || c.rangeTried)) return true;
 	c.storage = await c.transport.storage();
 	diag.note("storage region", c.storage);
-	if (c.storage?.region !== "foreign") return true;
+	if (c.storage?.region === "foreign" && !await claimRegion(c)) return false;
+	if (c.storage?.region === "ours" && c.storage.rangeForeign && !c.rangeTried) {
+		// the ID database's range holds foreign data: claimed without asking, as the flasher does after an update; until
+		// then the radio offers the database less room. One try a connection, so a range that won't mount isn't erased
+		// again before every write
+		c.rangeTried = true;
+		const done = await c.transport.claimStorage().catch(() => false);
+		diag.note("storage range claim", { done });
+		c.storage = { ...c.storage, rangeForeign: !done };
+	}
+	return true;
+}
+
+// The settings region, after the user agrees; c.storage read again after it, since the range reads as ours only once
+// the region is. False when the user declines
+async function claimRegion(c) {
 	const go = await new Promise((resolve) => {
 		let ok = false;
 		dialog(t("editor.storage.title"), [h("p", {}, t("editor.storage.text", { radio: c.radio.name })), h("p", {}, t("editor.storage.text2"))],
@@ -761,7 +777,7 @@ async function ensureStorage(c) {
 	});
 	diag.note("storage claim", { done });
 	if (!done) throw new TransportError("storage_claim_failed");
-	c.storage = { region: "ours" };
+	c.storage = (await c.transport.storage()) ?? { region: "ours" };
 	say(t("editor.storage.done", { radio: c.radio.name }), "ok");
 	c.prepared = true;	// said again with the write's outcome, which replaces this message
 	return true;
