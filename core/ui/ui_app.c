@@ -1479,9 +1479,22 @@ static void quick_change(uint8_t kind, int8_t dir)
 	dirty = true;
 }
 
+// The Tone editor applies what it shows to the side(s) it edits when OK, * or a digit closes it. Up / Down apply as
+// they step; this catches the rest: # moved to sides that hold another tone ("None" on both, with an RX tone only,
+// clears it). BACK drops that, as it cancels a spinner
+static void tone_commit(void)
+{
+	uint8_t t = ui_st.tone_target;
+	if (((t & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_edit)) ||
+	    ((t & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_edit)))
+		radio_req_tone(t, ui_st.tone_edit);
+}
+
 static void quick_close_editor(void)
 {
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
+	if (kind == QT_TONE && ui_st.quick_edit)
+		tone_commit();
 	if (kind == QT_SPLIT && ui_st.quick_edit && !split_commit())
 		return;		// the editor stays open on what was typed
 	if (kind == QT_CC && ui_st.quick_edit && !ui_svc_dmr_color_code(ui_st.cc_edit))
@@ -1563,7 +1576,7 @@ void ui_split_key(void)
 
 static void quick_activate(int tile)
 {
-	char label[20], value[12];
+	char label[20], value[16];
 	ui_st.quick_focus = (uint8_t)tile;
 	uint8_t kind = ui_quick_kind(tile, view);
 	if (!ui_quick_tile(tile, view, &ui_st, label, sizeof label, value, sizeof value)) {
@@ -1579,8 +1592,7 @@ static void quick_activate(int tile)
 		break;
 	}
 	case QT_TONE: {
-		bool same = view->ch.tx_tone.type == view->ch.rx_tone.type &&
-			(view->ch.tx_tone.type == TONE_NONE || view->ch.tx_tone.value == view->ch.rx_tone.value);
+		bool same = tones_same(&view->ch.tx_tone, &view->ch.rx_tone);
 		ui_st.tone_target = same ? RADIO_TONE_BOTH : RADIO_TONE_TX;
 		ui_st.tone_edit = view->ch.tx_tone;
 		ui_st.quick_edit = true;
@@ -1762,9 +1774,13 @@ bool ui_quick_key(const input_event_t *ev)
 			ui_st.brightness = (uint8_t)(d == 0 ? 100 : d * 10);
 			quick_close_editor();
 		} else if (d == 0) {
+			if (ui_st.quick_edit && kind == QT_TONE)
+				tone_commit();
 			ui_st.quick_edit = false;
 			ui_push(SCR_SETTINGS, 0);
 		} else {
+			if (ui_st.quick_edit && kind == QT_TONE)
+				tone_commit();	// before the jump: the next tile reads the view
 			ui_st.quick_edit = false;
 			quick_activate(d - 1);
 		}
@@ -1805,7 +1821,9 @@ bool ui_quick_key(const input_event_t *ev)
 			ui_st.entry_digits[--ui_st.entry_len] = 0;
 			dirty = true;
 		} else if (press) {
-			if (ui_st.quick_edit)
+			if (ui_st.quick_edit && kind == QT_TONE)
+				ui_st.quick_edit = false;	// a # not yet applied is dropped (Up/Down already applied theirs)
+			else if (ui_st.quick_edit)
 				quick_close_editor();
 			ui_pop();
 		}
