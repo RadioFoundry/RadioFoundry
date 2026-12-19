@@ -314,10 +314,13 @@ def test_fm_tx_roger_beep(fm_vfo, sdr_bench, pytestconfig):
         assert len(r["spans"]) == 1, f"roger_beep {on}: {len(r['spans'])} keyed segments: {r}"
         results[on] = r
         print(f"roger_beep {on}: segment {r['spans'][0]}, tones {r['tones']}")
+    def roger(t, hz):
+        return abs(t[0] - hz) <= 15.0
+
     end = results[1]["spans"][0][1]
     tail = [t for t in results[1]["tones"] if t[2] >= end - 0.5]
-    hi = [t for t in tail if abs(t[0] - 1200.0) <= 15.0]
-    lo = [t for t in tail if abs(t[0] - 900.0) <= 15.0]
+    hi = [t for t in tail if roger(t, 1200.0)]
+    lo = [t for t in tail if roger(t, 900.0)]
     assert hi and lo, f"no 1200 Hz + 900 Hz roger beep at the end of the over: {results[1]['tones']}"
     assert hi[-1][1] < lo[-1][1], f"900 Hz before 1200 Hz: {tail}"
     for name, t in (("1200 Hz", hi[-1]), ("900 Hz", lo[-1])):
@@ -325,9 +328,10 @@ def test_fm_tx_roger_beep(fm_vfo, sdr_bench, pytestconfig):
         d = round(t[2] - t[1], 3)
         assert 0.06 <= d <= 0.16, f"{name} roger tone {d:.3f} s (nominal 0.100)"
     assert end - lo[-1][2] <= 0.08, f"the carrier stays {end - lo[-1][2]:.3f} s after the roger beep"
+    # The beep's tones only: the radio's own mic is live in an FM over and hears the room as weak tones of any pitch
     end0 = results[0]["spans"][0][1]
-    assert not [t for t in results[0]["tones"] if t[2] >= end0 - 0.5], \
-        f"roger_beep 0 still ends with a tone: {results[0]['tones']}"
+    assert not [t for t in results[0]["tones"] if t[2] >= end0 - 0.5 and (roger(t, 1200.0) or roger(t, 900.0))], \
+        f"roger_beep 0 still ends with a roger tone: {results[0]['tones']}"
 
 
 HELD_BREAK_S = 0.035    # a held digit's longest break: a decoder takes 40 ms of silence as the end of a digit
