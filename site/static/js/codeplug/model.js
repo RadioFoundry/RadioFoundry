@@ -12,12 +12,14 @@ import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, encodeChannel, zoneLayout, decodeZone, encodeZone,
 	ZONE_BITMAP, ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, encodeContact, LIST_COUNTS, LISTS,
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
-	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
+	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, setChannelRxOnly, VFO, LUCZ,
 } from "./records.js";
 import { parseTone, nameBytes } from "./fields.js";
 import { readHeader } from "./iddb.js";
-import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
-import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
+import { decodeArea, putArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
+import { decodeModes, encodeModes, syncModes, removeModes, validateModes, decodeTag, encodeTag, tagLive,
+	MODE_KEY, MODE_LIMITS, TAG } from "./channelmodes.js";
+import { featureList, kindRow } from "./modes.js";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -87,6 +89,33 @@ function channelNames(b) {
 function channelUsed(b, n) {
 	const bank = Math.floor((n - 1) / 128), k = (n - 1) % 128;
 	return (b[bankBitmap(bank) + (k >> 3)] & (1 << (k & 7))) !== 0;
+}
+
+// Protect both ways firmware can use the channel: the mode tag and the underlying record.
+// Apply to the outgoing image so the editor retains the user's TX setting.
+export function protectModeTx(image, features) {
+	const b = image.bytes, area = decodeArea(b), supported = featureList(features);
+	let changed = false;
+	for (const entry of area.entries) {
+		const n = entry.key - MODE_KEY.tag + 1;
+		if (n < 1 || n > MODE_LIMITS.tags || !channelUsed(b, n)) continue;
+		const tag = decodeTag(entry.value), mod = tag && kindRow(tag.kind)?.module;
+		if (!mod?.txUnsupported) continue;
+		const blocked = mod.txUnsupported(mod.decode(tag.params), supported, tag.params);
+		const intent = mod.txIntentFlag;
+		if (!blocked && !(tag.flags & intent)) continue;
+		const at = channelAddr(n), record = b.subarray(at, at + CH_SIZE);
+		if (!tagLive(tag, decodeChannel(record))) continue;
+		if (blocked) setChannelRxOnly(record);
+		const transmit = tag.flags & (TAG.tx | intent);
+		const flags = (tag.flags & ~(TAG.tx | intent)) | (transmit ? (blocked ? intent : TAG.tx) : 0);
+		if (flags !== tag.flags) {
+			entry.value = encodeTag({ ...tag, flags });
+			changed = true;
+		}
+	}
+	if (changed) putArea(b, area.entries);
+	return image;
 }
 
 function find(list, n) {

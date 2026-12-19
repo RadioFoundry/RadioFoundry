@@ -101,6 +101,11 @@ export function decodeChannel(r) {
 	};
 }
 
+// Set RX Only without rewriting the other fields of an existing record.
+export function setChannelRxOnly(r) {
+	r[0x33] |= 0x04;
+}
+
 // Write a channel's fields onto its stored record r (a blank one if r doesn't decode); r is changed in place
 export function encodeChannel(c, r) {
 	if (getFreq(r, 0x10) === null) r.set(blankChannel());

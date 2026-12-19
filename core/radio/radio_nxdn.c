@@ -14,6 +14,9 @@
 #include "codeplug/codeplug_tag.h"
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
+#if CONFIG_NXDN_AES
+#include "settings/settings.h"
+#endif
 
 // The 72-bit voice frame NXDN carries is the one the DMR side's voice path takes and gives (nxdn.md 5): the
 // standard's second FEC test frame (7.2.1) is the DMR side's AMBE+2 silence frame
@@ -30,6 +33,103 @@ static radio_nxdn_stats_t stats;
 static nxdn_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
 static radio_air_counts_t air_base;	// the same for the engine's and the session's
 static uint32_t rejects_base;
+
+#if CONFIG_NXDN_AES
+enum { NXDN_AES_RESERVED_CALLS = 8 };
+static uint64_t aes_next, aes_end, aes_pending;
+static uint64_t aes_reservation[NXDN_AES_RESERVED_CALLS];
+static uint8_t aes_left;
+
+void radio_nxdn_aes_start(uint64_t saved)
+{
+	aes_next = aes_end = saved;
+	aes_pending = 0;
+	aes_left = 0;
+}
+
+static uint64_t initial_seed(uint32_t now_ms)
+{
+	uint8_t key[AES256_KEY_BYTES];
+	hal_chip_t chip;
+
+	if (!board.system || !board.system->chip || !board.system->chip(&chip) ||
+	    !(chip.uid[0] | chip.uid[1] | chip.uid[2]))
+		return 0;
+	if (!nxdn_system_aes_key(eng->cfg.system, eng->cfg.tx_key_id, key)) {
+		aes256Wipe(key, sizeof key);
+		return 0;
+	}
+	uint8_t block[AES256_BLOCK_BYTES];
+	aes256_ctx_t schedule;
+
+	nxdn_aes_write_seed(block, (uint64_t)(chip.uid[0] ^ UINT32_C(0x4e58444e)) << 32 | chip.uid[1]);
+	nxdn_aes_write_seed(block + 8, (uint64_t)chip.uid[2] << 32 | now_ms);
+	aes256Init(&schedule, key);
+	aes256Encrypt(&schedule, block, block);
+	uint64_t seed = nxdn_aes_read_seed(block);
+
+	aes256Wipe(&schedule, sizeof schedule);
+	aes256Wipe(key, sizeof key);
+	aes256Wipe(block, sizeof block);
+	return seed;
+}
+
+static void persist_seed(uint64_t seed, uint32_t now_ms)
+{
+	settings_t *st = settings_begin();
+	st->nxdn_aes_seed_hi = (uint32_t)(seed >> 32);
+	st->nxdn_aes_seed_lo = (uint32_t)seed;
+	settings_end(now_ms);
+}
+
+void radio_nxdn_aes_poll(uint32_t now_ms)
+{
+	uint64_t stored = (uint64_t)SETTINGS_FIELD(nxdn_aes_seed_hi) << 32 | SETTINGS_FIELD(nxdn_aes_seed_lo);
+
+	if (aes_pending) {
+		if (stored != aes_pending)
+			persist_seed(aes_pending, now_ms);
+		else if (settings_nxdn_aes_seed_is_saved(aes_pending)) {
+			aes_end = aes_pending;
+			aes_pending = 0;
+			aes_left = NXDN_AES_RESERVED_CALLS;
+		}
+		return;
+	}
+	if (aes_end && stored != aes_end) {
+		persist_seed(aes_end, now_ms);
+		return;
+	}
+	if (aes_left || !eng || eng->cfg.tx_cipher != NXDN_CIPHER_AES || eng->cfg.tx_inhibit)
+		return;
+	if (!aes_next)
+		aes_next = initial_seed(now_ms);
+	if (!aes_next)
+		return;
+	uint64_t seed = aes_next;
+
+	// Reserve whole calls up front. After a power cut skip the entire saved reservation.
+	for (unsigned call = NXDN_AES_RESERVED_CALLS; call > 0; call--) {
+		aes_reservation[call - 1] = seed;
+		seed = aes_iv64_next_reservation(seed);
+	}
+	aes_next = aes_pending = seed;
+	persist_seed(seed, now_ms);
+}
+
+static uint64_t v_aes_seed(void *ctx)
+{
+	(void)ctx;
+	return aes_left && settings_nxdn_aes_seed_is_saved(aes_end) ? aes_reservation[--aes_left] : 0;
+}
+
+static bool v_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES], void *ctx)
+{
+	(void)ctx;
+	return nxdn_system_aes_key(system, id, key);
+}
+#endif
+
 
 void radio_nxdn_init(void)
 {
@@ -90,7 +190,7 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 
 	memset(c, 0, sizeof(*c));
 	c->silence = dmr_ambe_silence;
-#if CONFIG_NXDN_SCRAMBLER
+#if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
 	c->system = CODEPLUG_SYSTEM_NONE;
 #endif
 	if (number != 0 && nxdn_conv_load(number, ch, &cc)) {
@@ -108,7 +208,7 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		c->tx_key_id = cc.tx_key_id;
 		if (ch->system != CODEPLUG_SYSTEM_NONE || c->tx_cipher != NXDN_CIPHER_NONE) {
 			uint16_t own_id;
-#if CONFIG_NXDN_SCRAMBLER
+#if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
 			c->system = ch->system;
 #endif
 			c->tx_inhibit = !nxdn_system_load(ch->system, &own_id);
@@ -176,9 +276,12 @@ static uint16_t v_key(uint8_t system, uint8_t cipher, uint8_t id, void *ctx)
 #endif
 
 static const nxdn_engine_hooks_t voice_hooks = {
-	v_start, NULL, v_voice, v_end, v_tx,
+	.rx_start = v_start, .rx_voice = v_voice, .rx_end = v_end, .tx_voice = v_tx,
 #if CONFIG_NXDN_SCRAMBLER
-	v_key,
+	.traffic_key = v_key,
+#endif
+#if CONFIG_NXDN_AES
+	.aes_key = v_aes_key, .aes_tx_seed = v_aes_seed,
 #endif
 };
 
@@ -239,6 +342,12 @@ void radio_nxdn_apply(const channel_t *ch, uint16_t number)
 		radio_nxdn_begin(ch, number);	// the mode is the session's: a new rate is a new session
 		return;
 	}
+#if CONFIG_NXDN_AES
+	if (cfg.system != eng->cfg.system) {
+		radio_nxdn_begin(ch, number);
+		return;
+	}
+#endif
 	nxdn_engine_set(eng, &cfg);
 }
 
@@ -291,6 +400,9 @@ static void settings_view(radio_nxdn_view_t *n)
 
 	if (eng != NULL)
 		cfg_settings(&eng->cfg, &s);
+#if CONFIG_NXDN_AES
+	n->aes_tx = eng != NULL && eng->cfg.tx_cipher == NXDN_CIPHER_AES;
+#endif
 	n->rx_ran = s.rx_ran;
 	n->tx_ran = s.tx_ran;
 	n->talk = s.tx_dst;

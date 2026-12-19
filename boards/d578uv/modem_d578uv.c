@@ -34,6 +34,9 @@
 // spare
 #if CONFIG_YSF
 #define MODEM_TASK_STACK	526
+#elif CONFIG_NXDN_AES
+// An AES call expands its key on this task after looking it up in the codeplug.
+#define MODEM_TASK_STACK	502
 #elif CONFIG_AIR
 #define MODEM_TASK_STACK	478
 #else

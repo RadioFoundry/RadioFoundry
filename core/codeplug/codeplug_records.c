@@ -147,15 +147,21 @@ int codeplug_traffic_key(uint8_t system, uint8_t alg, uint16_t key_id, uint8_t *
 	codeplug_kv_cursor_t c;
 	uint16_t k;
 	int len;
+	int result = -1;
 	codeplug_kv_begin(&c, CODEPLUG_KEY_TRAFFIC, (uint16_t)(CODEPLUG_KEY_TRAFFIC + TRAFFIC_MAX - 1u));
 	while ((len = codeplug_kv_next(&c, &k, v, sizeof v)) >= 0) {
 		if (len >= (int)CODEPLUG_TRAFFIC_HDR && v[0] == system && v[1] == alg && rec_rd16(&v[2]) == key_id) {
 			int n = len - (int)CODEPLUG_TRAFFIC_HDR;
 			int fit = n < (int)(sizeof v - CODEPLUG_TRAFFIC_HDR) ? n : (int)(sizeof v - CODEPLUG_TRAFFIC_HDR);
 			memcpy(key, &v[CODEPLUG_TRAFFIC_HDR], (size_t)(fit < (int)cap ? fit : (int)cap));
-			return n;
+			result = n;
+			break;
 		}
 	}
-	return -1;
+	// This scan buffer has held raw traffic keys, including on a miss.
+	volatile uint8_t *p = v;
+	for (size_t i = 0; i < sizeof v; i++)
+		p[i] = 0;
+	return result;
 }
 #endif

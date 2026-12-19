@@ -1326,7 +1326,12 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		return;
 	}
 	if (v->ch.mode == RADIO_MODE_NXDN) {
-		// The same for NXDN: the power, the RAN sent and the rate
+		// Show the configured cipher even between calls.
+#if CONFIG_NXDN_AES
+		if (v->nxdn.aes_tx)
+			x = gfx_text(f, x, y, "AES", ui_col.priv) + f->w;
+#endif
+		// The power, the RAN sent and the rate
 		if (pw_temp)
 			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
 		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
@@ -2649,6 +2654,10 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	} else
 #endif
 	{
+#if CONFIG_NXDN_AES
+		if (v->ch.mode == RADIO_MODE_NXDN && v->nxdn.aes_tx)
+			sb_str(&b, "AES ");
+#endif
 		sb_str(&b, mode_word(v));
 		sb_chr(&b, ' ');
 		sb_str(&b, ui_power_name(v->power, v->ch.tx_hz));
@@ -2956,6 +2965,10 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 	sb_init(&rb, right, sizeof right);
 	sb_init(&b, buf, sizeof buf);
 	color_t c2 = fg;
+#if CONFIG_NXDN_AES
+	if (p->aes_tx)
+		sb_str(&b, "AES ");
+#endif
 	if (rx) {
 		sb_str(&b, p->caller[0] ? p->caller : TR(STATE_RECEIVING, "Receiving"));
 		c2 = ui_col.rx;
@@ -3057,6 +3070,10 @@ static void dual_large(const radio_view_t *v, const ui_state_t *s)
 		sbuf_t b;
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, i ? "B " : "A ");
+#if CONFIG_NXDN_AES
+		if (p->aes_tx)
+			sb_str(&b, "AES ");
+#endif
 		if (p->vfo) {
 			char name[24];
 			dual_name(s, i, name, sizeof name);

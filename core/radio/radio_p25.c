@@ -11,6 +11,9 @@
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_bands.h"
+#if CONFIG_NXDN && !defined(HAL_VOCODER_LEND_BYTES)
+#include "nxdn/nxdn_engine.h"
+#endif
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"
 // the call layer packs what a frame's codes corrected as the decoder reads it

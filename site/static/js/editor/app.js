@@ -8,7 +8,7 @@ import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum,
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
+import { decode, encode, protectModeTx, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
@@ -604,7 +604,7 @@ async function openPicked(name, bytes) {
 function saveFile(kind) {
 	const errors = problems().filter((p) => p.level === "error");
 	if (errors.length) return say(t("editor.err.fix_first", { n: errors.length }), "bad");
-	const img = encode(S.model);
+	const img = protectModeTx(encode(S.model), null);
 	// keys (channel-modes.md 8) go into a file only when the user turns them on for this export
 	const n = countSecrets(img.bytes);
 	if (!n) return saveImage(kind, img);
@@ -1033,7 +1033,8 @@ async function planWrite() {
 		stage = "prepare radio";
 		if (!await ensureStorage(c)) return;
 		stage = "encode codeplug";
-		const file = encode(S.model);
+		const targetFeatures = c.probe?.features ?? "";
+		const file = protectModeTx(encode(S.model), targetFeatures);
 		stage = "check radio";
 		await onLine(c);
 		if (!c.image) {
@@ -1057,6 +1058,7 @@ async function planWrite() {
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
 		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
+		protectModeTx(file, targetFeatures);
 		const kept = keepIdentity(file, c.image);
 		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
 		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
@@ -1277,7 +1279,7 @@ function reportContext() {
 
 // What the user may add to a report: the codeplug being edited and the one last read from the radio
 function reportCodeplug(image) {
-	const copy = image.clone();
+	const copy = protectModeTx(image.clone(), null);
 	withoutSecrets(copy.bytes);
 	return saveBytes(copy);
 }

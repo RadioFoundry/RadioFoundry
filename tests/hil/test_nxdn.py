@@ -74,8 +74,8 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int, counter_deltas, scan_calls, skip, speech_file
-from rfoundry_debug import CHIP_HRC7000, CHIP_STM32F4
-from hil_config import rig
+from rfoundry_debug import CHIP_HRC7000, CHIP_STM32F4, CPKV_SYSTEM, DebugLink
+from hil_config import rig, tx_allowed
 
 AIR_FIT_RX, AIR_FIT_TX = 0x1, 0x2
 RX_VOICE_FRAMES = 40
@@ -197,7 +197,7 @@ def new_area(size):
     return head + b"\xff" * (size - len(head))
 
 
-def make_nxdn(img, number, tx_hz=None):
+def make_nxdn(img, number, tx_hz=None, *, system=0xFF, cipher_key=None):
     """Channel number of img made a stored NXDN channel: the stand-in record, then its tag. Receive only on the
     record's frequencies, or with tx_hz a simplex channel there that transmits"""
     import cps_client
@@ -210,9 +210,11 @@ def make_nxdn(img, number, tx_hz=None):
     img[a + CH_CONTACT:a + CH_CONTACT + 2] = bytes(2)                  # no contact: group 1
     img[a + CH_LFLAG1] |= LFLAG1_ID
     img[a + CH_DMR_ID:a + CH_DMR_ID + 3] = STORED_UNIT.to_bytes(3, "big")
-    tag = bytes([KIND_NXDN, 0xFF]) + name_check(img[a:a + 16]).to_bytes(2, "little") \
+    tag = bytes([KIND_NXDN, system]) + name_check(img[a:a + 16]).to_bytes(2, "little") \
         + bytes([0x01 if tx_hz is not None else 0])     # flag bit 0: transmit allowed
     block = bytes([0x05, STORED_RAN, 0x80 | STORED_TX_RAN])            # 4800 bit/s, selective, RX and TX RAN
+    if cipher_key is not None:
+        block += bytes(cipher_key)
     lo, hi = cps_client.SETTINGS_AREA
     area = img[lo:hi]
     if cps_client.area_state(area) != "valid":
@@ -249,6 +251,58 @@ def test_nxdn_stored_channel(radio, backup_dir):
         assert v.get("nxdn.run.rx_gid") == "1", v
     radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("nxdn.on") != "1", 5.0,
                    sections=("core", "channel", "nxdn"), what="the channel back as it was, NXDN stopped")
+
+
+@pytest.mark.feature("nxdn_aes")
+@pytest.mark.radio_tx
+@pytest.mark.codeplug_write
+def test_nxdn_aes_missing_key_refuses_ptt(radio, backup_dir, pytestconfig):
+    """A transmit-enabled NXDN channel names a valid system but an absent AES key."""
+    import cps_client
+    from test_cps import codeplug_edited, read_backup, stored_channel
+    from test_p25 import area_with
+
+    if "NXDN_AES" not in radio.features():
+        skip("not_built", "built without CONFIG_NXDN_AES")
+    mhz = rig(pytestconfig, "nxdn-mhz")
+    if not tx_allowed(None, mhz):
+        skip("opt_in", f"--nxdn-mhz {mhz:.5f} MHz isn't in tx_mhz")
+    hz = round(mhz * 1e6)
+    view = nxdn_view(radio)
+    if (as_int(view.get("nxdn.fit4800")) or 0) & AIR_FIT_TX == 0:
+        skip("no_hw", "the radio can't transmit NXDN at the test channel's rate of 4800 bit/s")
+    system = 251
+    system_key = CPKV_SYSTEM + system
+    if radio.link.cpkv_get(system_key) is not None:
+        skip("state", "the test system slot is already in use")
+    regions = cps_client.REGIONS["radio"]
+    probe, _ = read_backup(radio, backup_dir, "nxdnaesprobe", regions)
+    lo, hi = cps_client.SETTINGS_AREA
+    if cps_client.area_state(probe[lo:hi]) != "valid":
+        skip("state", "the codeplug settings area isn't valid")
+    number = stored_channel(radio, probe)
+
+    def edit(img):
+        make_nxdn(img, number, hz, system=system, cipher_key=(3, 63))
+        img[lo:hi] = area_with(img[lo:hi], system_key, DebugLink.system_record(KIND_NXDN, "HIL NXDN AES", b""))
+
+    with codeplug_edited(radio, backup_dir, edit, "nxdnaes", regions):
+        before = radio.wait_for(
+            lambda v: v.get("ch.kind") == str(KIND_NXDN) and v.get("nxdn.on") == "1", 5.0,
+            sections=("core", "channel", "nxdn"), what="the stored NXDN AES channel running",
+        )
+        assert as_int(before.get("tx_hz")) == hz, before
+        radio.lowest_power()
+        radio.link.ptt(True, 1500)
+        try:
+            after = radio.wait_for(
+                lambda v: v.get("tx_deny") == "refused", 1.0,
+                sections=("core", "nxdn"), what="the NXDN engine refusing PTT",
+            )
+            assert after.get("state", "").lower() != "tx", after
+            assert after["nxdn.tx_calls"] == before["nxdn.tx_calls"], after
+        finally:
+            radio.link.ptt(False)
 
 
 def nxdn_decode(job, rate):

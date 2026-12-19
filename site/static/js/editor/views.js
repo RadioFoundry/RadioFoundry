@@ -10,7 +10,7 @@ import { LIMITS, POWER_NAMES } from "../codeplug/records.js";
 import { refNumber, listenBand, followListen } from "../codeplug/model.js";
 import { keyValid } from "../codeplug/kv.js";
 import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js";
-import { setKind } from "../codeplug/channelmodes.js";
+import { modeTxUnsupported, setKind } from "../codeplug/channelmodes.js";
 import { specField } from "./modefields.js";
 import { combo, comboText } from "./combo.js";
 
@@ -164,6 +164,8 @@ const refLabel = (v, t) => (v == null ? "" : typeof v === "number" ? t("editor.m
 export const bulkColumns = (table, m, t, opts) => columns(table, m, t, opts).filter((c) => c.readOnly !== true && c.key !== "name" && c.key !== "number");
 
 export function columns(table, m, t, { features = null } = {}) {
+	const locked = (r) => features != null && modeTxUnsupported(r, features);
+	const rxOnly = (r) => locked(r) || rxOnlyGet(r);
 	const col = (key, label, type, parse, extra = {}) => ({
 		key, label: t(label), type,
 		get: (r) => r[key],
@@ -184,7 +186,7 @@ export function columns(table, m, t, { features = null } = {}) {
 	// the channel RX only (followListen): that cell stays shown and open, so the frequency can be corrected
 	const tx = (c) => {
 		const ro = c.readOnly, format = c.format;
-		const off = (r) => !!rxOnlyGet(r) && !(c.key === "txHz" && !listenBand(r.rxHz) && listenBand(r.txHz));
+		const off = (r) => rxOnly(r) && !(c.key === "txHz" && !listenBand(r.rxHz) && listenBand(r.txHz));
 		return {
 			...c, readOnly: (r) => off(r) || (typeof ro === "function" ? ro(r) : !!ro),
 			format: (v, r) => (off(r) ? "" : format ? format(v, r) : c.type === "select" ? c.options(r).find(([k]) => k === v)?.[1] ?? "" : v),
@@ -213,7 +215,7 @@ export function columns(table, m, t, { features = null } = {}) {
 			only("dmr", col("timeslot", "editor.col.ts", "select", pick, { options: () => [[1, "1"], [2, "2"]] })),
 			only("dmr", col("contact", "editor.col.contact", "select", pick, { options: () => refOptions(m.contacts, t), format: (v) => refLabel(v, t), sortValue: (r) => refLabel(r.contact, t) })),
 			only("dmr", col("rxList", "editor.col.rx_list", "select", pick, { options: () => refOptions(m.rxLists, t), format: (v) => refLabel(v, t), sortValue: (r) => refLabel(r.rxList, t) })),
-			{ ...col("rxOnly", "editor.col.rx_only", "bool", bool), get: rxOnlyGet, set: (r, v) => rxOnlySet(r, v) },
+			{ ...col("rxOnly", "editor.col.rx_only", "bool", bool), get: rxOnly, readOnly: locked, set: rxOnlySet },
 			col("zoneSkip", "editor.col.zone_skip", "bool", bool),
 		];
 	case "zones":
@@ -324,20 +326,15 @@ export function channelForm(m, t, { features = null } = {}) {
 		const holder = { on, get: (r) => r.params, put: (r, key, v) => (r.params = { ...r.params, [key]: v }) };
 		if (mod.systemType) kindFields.push({ ...sel("system", "editor.modes.system", (r) => systemOptions(m, t, mod.systemType, r.system, mod.optionalSystem)), key: `k${k.id}.system`, get: (r) => r.system, set: (r, v) => on(r) && (r.system = v), show: on });
 		if (mod.txKeyOptions) kindFields.push(sel(`k${k.id}.txKeyId`, "editor.nxdn.tx_key", (r) => {
-			const ids = mod.txKeyOptions(r);
-			const current = r.params?.txKeyId;
-			return [[null, t("editor.nxdn.tx_clear")], ...ids.map((id) => [id, String(id)]),
-				...(current != null && !ids.includes(current) ? [[current, t("editor.missing", { n: current })]] : [])];
+			const options = mod.txKeyOptions(r, t);
+			const current = mod.txKeyValue(r.params);
+			return [[null, t("editor.nxdn.tx_clear")], ...options,
+				...(current != null && !options.some(([value]) => value === current)
+					? [[current, t("editor.missing", { n: r.params.txKeyId })]] : [])];
 		}, {
 			dynamicOptions: true, show: on,
-			get: (r) => r.params?.txKeyId ?? null,
-			set: (r, id) => {
-				if (!on(r)) return;
-				const params = { ...r.params };
-				if (id == null) delete params.txKeyId;
-				else params.txKeyId = id;
-				r.params = params;
-			},
+			get: (r) => mod.txKeyValue(r.params),
+			set: (r, value) => on(r) && (r.params = mod.setTxKey(r.params, value)),
 			help: t("editor.nxdn.tx_key_help"),
 		}));
 		for (const flag of Object.keys(mod.flags ?? {})) kindFields.push({ ...chk(`k${k.id}.${flag}`, `editor.modes.flag.${flag}`), get: (r) => r[flag], set: (r, v) => on(r) && (r[flag] = !!v), show: on });
@@ -365,7 +362,8 @@ export function channelForm(m, t, { features = null } = {}) {
 		} },
 		sel("tot", "editor.col.tot", () => totOptions(t), { disabled: noTx }),
 		// a receive-only band makes the channel RX only on save (rxFreq): the box shows it as the RX frequency is typed
-		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, get: rxOnlyGet, set: rxOnlySet },
+		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, get: rxOnlyGet, set: rxOnlySet,
+			forceChecked: (r) => features != null && modeTxUnsupported(r, features) },
 		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
 		...kindFields,
 		fm({ group: t("editor.form.analog") }),
@@ -506,9 +504,9 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 	const checked = (k) => !!byKey(k)?.input?.checked;
 	const sync = () => {
 		for (const r of rows) if (r.section) r.row.hidden = false;
-		for (const { f, input, row, label, tools } of rows) {
+		for (const r of rows) {
+			const { f, input, row, label } = r;
 			if (f.type === "pair") {
-				for (const b of tools) b.disabled = !!f.disabled?.(work, value, checked);
 				if (f.show && row) row.hidden = !f.show(work, value);
 				continue;
 			}
@@ -541,10 +539,24 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 				if (on) input.checked = true;
 				input.disabled = on;
 			}
-			if (f.type === "bool") (f.set ? f.set(work, input.checked) : (work[f.key] = input.checked));
+			if (f.type === "bool" && (!r.forced || f.implied?.(value)))
+				(f.set ? f.set(work, input.checked) : (work[f.key] = input.checked));
 			if (f.show) row.hidden = !f.show(work, value);
 			if (typeof f.label === "function") label.textContent = f.label(work);
-			if (f.disabled) {
+		}
+		for (const r of rows) {
+			const { f, input } = r;
+			if (f.forceChecked) {
+				const forced = f.forceChecked(work);
+				if (forced || r.forced) input.checked = forced || f.get(work);
+				input.disabled = forced || !!f.implied?.(value);
+				r.forced = forced;
+			}
+		}
+		for (const { f, input, tools } of rows) {
+			if (f.type === "pair") {
+				for (const b of tools) b.disabled = !!f.disabled?.(work, value, checked);
+			} else if (input && f.disabled) {
 				input.disabled = f.disabled(work, value, checked);
 				const ts = input.tomselect;
 				if (ts && ts.isDisabled !== input.disabled) input.disabled ? ts.disable() : ts.enable();

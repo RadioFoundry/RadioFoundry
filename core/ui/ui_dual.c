@@ -18,6 +18,10 @@
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
+#if CONFIG_NXDN_AES
+#include "nxdn/nxdn.h"
+#include "nxdn/nxdn_codeplug.h"
+#endif
 
 #define START_GRACE_MS	500	// the radio view may still show no watch this soon after asking for one
 #define BACK_AGAIN_MS	2000	// Back on Home, then Back again within this: the watch stops
@@ -231,6 +235,12 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
+#if CONFIG_NXDN_AES
+	if (p->mode == RADIO_MODE_NXDN && p->number) {
+		nxdn_conv_cfg_t cfg;
+		p->aes_tx = nxdn_conv_load(p->number, &ui_tmp_ch, &cfg) && cfg.tx_cipher == NXDN_CIPHER_AES;
+	}
+#endif
 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
