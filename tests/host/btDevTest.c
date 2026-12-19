@@ -250,6 +250,36 @@ static void test_at_lost_answer(void)
 	CHECK(sent_text("AT+LENAME=") > 0);
 }
 
+// The debug link's AT line goes through the same gate: the chunk waits for its answer
+static void test_at_raw_then_data(void)
+{
+	at_on();
+	feed("+CONN=0123456789AB,SPP\r\n");
+	CHECK(bt_dev_hal.allow((const uint8_t *)"\x01\x23\x45\x67\x89\xAB", HAL_BT_USE_ALL));
+	feed("+ADATA:00,2\r\nhi");
+	settle();
+	clear();
+	CHECK(bt_dev_hal.at("AT+VER"));
+	run(10);
+	CHECK(sent_text("AT+VER") == 0 && sends == 1);
+	CHECK(bt_dev_hal.stream->write((const uint8_t *)"abc", 3) == 3u);
+	run(20);
+	CHECK(sends == 1);
+	feed("ERR\r\n");
+	for (unsigned i = 0; i < 20u && sent_text("AT+ADATA=") < 0; i++) {
+		run(20);
+		if (sent_text("AT+ADATA=") < 0) {
+			feed("OK\r\n");
+		}
+	}
+	CHECK(sent_text("AT+ADATA=00,003\r\nabc\r\n") > 0);
+	feed("OK\r\n");
+	run(10);
+	bt_diag_t d;
+	bt_dev_diag(&d);
+	CHECK(d.refused == 0u);
+}
+
 int main(void)
 {
 	test_at_hello();
@@ -257,6 +287,7 @@ int main(void)
 	test_at_stream();
 	test_at_request_then_data();
 	test_at_lost_answer();
+	test_at_raw_then_data();
 	CHECK(task_depth == 0);
 	if (failures != 0) {
 		printf("# " NAME " FAILED: %d\n", failures);

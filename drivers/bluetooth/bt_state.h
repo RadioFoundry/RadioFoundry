@@ -29,6 +29,7 @@
 // what a peer wrote, and the rest of a length that never completes would swallow the module's next lines
 #define BT_STALL_MS		100u
 #define BT_LINKED_MAX		2u	// linked devices kept: a PTT button and one other (a data link has no entry)
+#define BT_OFF_LIST_MAX		2u	// classic links past the list kept by address
 #define BT_SCAN_MAX		4u	// devices a scan keeps, the strongest (a screen's rows; each costs 29 bytes of RAM)
 #define BT_MODULE_VER		24u	// "ET12_AQQX_V10043" and room
 
@@ -51,8 +52,10 @@ typedef struct {
 	bool send_wait : 1;		// a data send waits for the module's OK or ERR
 	bool mic_hello : 1;		// a speaker mic or an app asked whether a radio is there (+BT MIC): answered
 	int8_t detents;			// knob steps from +KEY=01 / 02 not taken yet (bt_detents)
-	uint8_t unlisted;		// classic links that came with the list full: while any is up, nothing says whose the
-					// hands-free button is
+	// Classic links that came with the list full, by address: while any is up, nothing says whose the hands-free
+	// button is. off_n past BT_OFF_LIST_MAX: more than it holds, until every classic link ends
+	uint8_t off_n;
+	uint8_t off[BT_OFF_LIST_MAX][6];
 	uint8_t key;			// the last +KEY code, 0 for none yet
 	uint8_t reply;			// BT_R_* of the last answer
 	uint8_t replies;		// answers taken (wraps): a new one since a send
@@ -134,7 +137,43 @@ static inline uint8_t bt_hf_uses(const bt_t *b)
 			n++;
 		}
 	}
-	return n == 1u && !b->unlisted ? u : 0u;
+	return n == 1u && b->off_n == 0u ? u : 0u;
+}
+
+static inline void bt_off_list_clear(bt_t *b)
+{
+	b->off_n = 0;
+}
+
+// A classic link with no entry
+static inline void bt_off_list_add(bt_t *b, const uint8_t a[6])
+{
+	for (uint8_t i = 0; i < b->off_n && i < BT_OFF_LIST_MAX; i++) {
+		if (memcmp(b->off[i], a, 6) == 0) {
+			return;		// reported again (a query's answer, another profile)
+		}
+	}
+	if (b->off_n < BT_OFF_LIST_MAX) {
+		memcpy(b->off[b->off_n], a, 6);
+	}
+	if (b->off_n <= BT_OFF_LIST_MAX) {
+		b->off_n++;
+	}
+}
+
+// A link with no entry ended: off the list if it was one of the classic ones
+static inline void bt_off_list_drop(bt_t *b, const uint8_t a[6])
+{
+	if (b->off_n > BT_OFF_LIST_MAX) {
+		return;		// which ones are up isn't known
+	}
+	for (uint8_t i = 0; i < b->off_n; i++) {
+		if (memcmp(b->off[i], a, 6) == 0) {
+			b->off_n--;
+			memmove(b->off[i], b->off[i + 1u], (size_t)(b->off_n - i) * 6u);
+			return;
+		}
+	}
 }
 
 static inline bool bt_ptt(const bt_t *b)

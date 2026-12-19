@@ -779,8 +779,12 @@ static void bt_poll(uint8_t *buf, size_t cap, uint32_t now)
 		}
 #endif
 		mode = HOSTLINK_IDLE;
-		active = NULL;
-		dlog("hostlink: host port");
+		// A side frame half in from the Bluetooth port times out first, so the cable's next bytes don't join it (a
+		// KISS frame starts over at its next FEND)
+		if ((side == NULL) || !side->in_frame(now)) {
+			active = NULL;
+			dlog("hostlink: host port");
+		}
 	}
 	size_t n;
 

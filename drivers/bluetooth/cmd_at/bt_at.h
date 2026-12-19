@@ -151,7 +151,7 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 	}
 	if (want == 0xFFu || want == HAL_BT_KIND_OTHER) {
 		b->hf_ptt = false;
-		b->unlisted = 0;	// the module ends every classic link at once
+		bt_off_list_clear(b);	// the module ends every classic link at once
 	}
 	if (want == 0xFFu || want == HAL_BT_KIND_PHONE) {
 		b->mic_ptt = false;
@@ -188,8 +188,8 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		b->hf_ptt = false;	// a press before counts for nobody now: the button's owner may have changed
 	}
 	if (b->links >= BT_LINKED_MAX) {
-		if (classic && b->unlisted < 0xFFu) {
-			b->unlisted++;	// no entry: nothing allowed it
+		if (classic) {
+			bt_off_list_add(b, a);	// no entry: nothing allowed it
 		}
 		return;
 	}
@@ -229,14 +229,14 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	bt_release(b);
 	if (!addr || bt_addr_zero(a)) {
 		b->links = 0;
-		b->unlisted = 0;
+		bt_off_list_clear(b);
 	} else {
 		int i = bt_peer_find(b->linked, b->links, a);
 		if (i >= 0) {
 			b->links--;
 			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
-		} else if (b->unlisted != 0u && !bt_kinds[bt_kind_of_link(s[12] == ',' ? s + 13 : "")].le) {
-			b->unlisted--;	// a classic link with no entry ended
+		} else {
+			bt_off_list_drop(b, a);
 		}
 	}
 	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
@@ -304,7 +304,7 @@ static inline void bt_at_line(bt_at_t *a, bt_t *b, const char *s)
 	} else if (strcmp(s, "+READY") == 0) {
 		bt_release(b);
 		b->links = 0;
-		b->unlisted = 0;
+		bt_off_list_clear(b);
 		b->data_link = false;
 		b->data_kind = HAL_BT_KIND_OTHER;
 		memset(b->data_addr, 0, 6);

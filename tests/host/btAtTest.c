@@ -359,12 +359,15 @@ static void test_hf_owner(void)
 	feed(&b, "+HFREQ:0\r\n+CONN=0011223344AA,PTT-1\r\n");
 	allow_all(&b);
 	feed(&b, "+CONN=0011223344A3,AG\r\n+HFREQ:1\r\n");
-	CHECK(b.links == 2 && b.unlisted && !bt_ptt(&b));
+	CHECK(b.links == 2 && b.off_n == 1u && !bt_ptt(&b));
 	// A second button off the list leaving says nothing about the classic device still off it
 	feed(&b, "+CONN=0011223344B1,PTT-2\r\n+DISC=0011223344B1,PTT-2\r\n+HFREQ:1\r\n");
-	CHECK(b.unlisted == 1u && !bt_ptt(&b));
+	CHECK(b.off_n == 1u && !bt_ptt(&b));
+	// Reported again (a query's answer, another profile): still one. Another address with no entry leaving: still one
+	feed(&b, "+CONN=0011223344A3,HF\r\n+DISC=0011223344C1\r\n+HFREQ:1\r\n");
+	CHECK(b.off_n == 1u && !bt_ptt(&b));
 	feed(&b, "+DISC=0011223344A3,AG\r\n+HFREQ:1\r\n");
-	CHECK(!b.unlisted && bt_ptt(&b));
+	CHECK(b.off_n == 0u && bt_ptt(&b));
 	// A press while the button's owner is unclear doesn't latch: the other device leaving keys nothing
 	test_init(&b);
 	feed(&b, "+CONN=0011223344A1,AG\r\n+CONN=0011223344A2,AG\r\n");

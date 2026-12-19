@@ -22,11 +22,14 @@ static const bt_port_t *const port = &bt_port;
 static bool started;		// bt_dev_init ran
 static bt_t bt;
 static bt_session_t ses;
-static uint32_t ctl_ms;			// the last request line sent
-static uint8_t ctl_mark;		// the parser's reply count then
-static bool ctl_sent;			// a request line went out (ctl_ms, ctl_mark)
-static bool wait_seen;			// send_wait was set at the last request pass, since wait_ms
-static uint32_t wait_ms;
+// One line out at a time waiting for the module's OK or ERR: a command, or a data send the command set has answered.
+// The answer names no line, so a second line out would take the first's (an ERR would end the data link). Key scan
+// task only
+static bool gate_on;
+static bool gate_data;			// the line out is a data send (bt.send_wait)
+static uint8_t gate_mark;		// the parser's reply count before it went out
+static uint32_t gate_ms;		// when it went out
+static uint8_t data_mark;		// the reply count at the last data_ready (a static: the key scan's stack is short)
 static uint8_t was_state = 0xFFu;	// the session's state at the last poll
 static int8_t supply = 1;		// what port->supply last set (the command set's init says: -1 unknown)
 static int8_t supply_want = -1;		// a supply change the session asked for, not applied yet (-1: none)
@@ -102,19 +105,41 @@ static bool quiet(void)
 	return port->quiet == NULL || port->quiet();
 }
 
-// A request line waits for its answer. The module's OK or ERR carries no tag, so a data send and a request line are
-// never out together: each would take the other's answer (an ERR would end the data link)
-static bool ctl_waiting(uint32_t now)
+// Under lock: the gate opens on an answer, or once the line's wait is over (a lost answer: a data send no longer
+// waits for it either)
+static __attribute__((noinline)) void gate_check(uint32_t now)
 {
-	return ctl_sent && bt.replies == ctl_mark && now - ctl_ms < BT_REPLY_MS;
+	if (!gate_on) {
+		return;
+	}
+	if (bt.replies != gate_mark) {
+		gate_on = false;
+	} else if (now - gate_ms >= (gate_data ? BT_SEND_WAIT_MS : BT_REPLY_MS)) {
+		gate_on = false;
+		if (gate_data) {
+			bt.send_wait = false;
+		}
+	}
+}
+
+// A line went out (now): mark the reply count read before it was sent, so an answer that came during the send counts.
+// noinline, and the time read here: the key scan's deepest frame keeps nothing across its send
+static __attribute__((noinline)) void gate_take(uint8_t mark, bool data)
+{
+	gate_on = true;
+	gate_data = data;
+	gate_mark = mark;
+	gate_ms = hal_millis();
 }
 
 // Under lock: whether a payload can go to the peer now (BT_DATA_*)
 static uint8_t data_ready(void)
 {
-	if (ctl_waiting(hal_millis())) {
+	gate_check(hal_millis());
+	if (gate_on) {
 		return BT_DATA_LATER;
 	}
+	data_mark = bt.replies;
 	return CS->data_ready != NULL ? CS->data_ready(&bt) : BT_DATA_OK;
 }
 
@@ -140,6 +165,17 @@ static __attribute__((noinline)) bool send_data(const char *head, uint8_t h, con
 	return port->send(parts, k);
 }
 
+// A data send after data_ready and data_head: gated while the command set waits for its answer
+static inline __attribute__((always_inline)) bool data_send(const char *head, uint8_t h, const void *p, uint16_t n,
+							  const char *tail)
+{
+	bool ok = send_data(head, h, p, n, tail);
+	if (ok && bt.send_wait) {
+		gate_take(data_mark, true);
+	}
+	return ok;
+}
+
 #if BT_SPKMIC
 // The microphone's next payload, if one is due. noinline: the payload sits on the stack only while it goes out, never
 // in the key scan's deepest frame (RAM is short on some radios)
@@ -158,7 +194,7 @@ static void __attribute__((noinline)) mic_send(uint32_t now)
 	}
 	unlock();
 	if (n != 0u) {
-		(void)send_data(head, h, out, n, CS->mic_end);
+		(void)data_send(head, h, out, n, CS->mic_end);
 	}
 }
 #endif
@@ -306,21 +342,10 @@ static void audio_tick(uint32_t now, bool on)
 static void request(uint32_t now)
 {
 	char line[BT_CTL_LINE];
-	if (ctl_waiting(now)) {
-		return;
-	}
 	lock();
-	// A data send waits for its answer (ctl_waiting), BT_SEND_WAIT_MS at most: a lost one holds no request back
-	if (!bt.send_wait) {
-		wait_seen = false;
-	} else if (!wait_seen) {
-		wait_seen = true;
-		wait_ms = now;
-	} else if (now - wait_ms >= BT_SEND_WAIT_MS) {
-		bt.send_wait = false;
-		wait_seen = false;
-	}
-	uint8_t n = bt.send_wait ? 0u : CS->request(&bt, line);
+	gate_check(now);
+	uint8_t mark = bt.replies;
+	uint8_t n = gate_on ? 0u : CS->request(&bt, line);
 	unlock();
 	if (n == 0u) {
 		return;
@@ -328,9 +353,22 @@ static void request(uint32_t now)
 	if (!send(line, n)) {
 		return;		// lost: the user asks again (a scan, a connect), the audio path is sent again below
 	}
-	ctl_mark = bt.replies;
-	ctl_ms = now;
-	ctl_sent = true;
+	gate_take(mark, false);
+}
+
+// A command line of the session's or the debug link's, through the gate; false: not now
+static bool command(const char *line, uint32_t now)
+{
+	lock();
+	gate_check(now);
+	bool open = !gate_on;
+	uint8_t mark = bt.replies;
+	unlock();
+	if (!open || !send(line, (uint16_t)strlen(line))) {
+		return false;
+	}
+	gate_take(mark, false);
+	return true;
 }
 
 #if CONFIG_BT_HOSTLINK
@@ -357,7 +395,7 @@ static void stream_send(uint32_t now)
 	unlock();
 	if (due) {
 		// The chunk is the sender's until its answer (out_busy): sent from where the writer put it
-		bool ok = send_data(head, h, stream.out, stream.out_n, CS->reply_end);
+		bool ok = data_send(head, h, stream.out, stream.out_n, CS->reply_end);
 		lock();
 		bt_stream_sent(&stream, &bt, ok, now);
 		unlock();
@@ -399,9 +437,10 @@ uint8_t bt_dev_poll(uint32_t now)
 		// Off: nothing held over. Not in its set-up, where a module may already relink a stored device by itself
 		bt_release(&bt);
 		bt.links = 0;
-		bt.unlisted = 0;
+		bt_off_list_clear(&bt);
 		bt.data_link = false;
 		bt.send_wait = false;
+		gate_on = false;
 		bt.detents = 0;
 	}
 	if (on && was_state != BT_S_ON) {
@@ -429,12 +468,18 @@ uint8_t bt_dev_poll(uint32_t now)
 	if (d.cmd != NULL) {
 		// Audio may have gone live since the check above: then not now. What is left is a transmission keyed within
 		// the send itself, about 1.5 ms
-		if (!quiet() || !send(d.cmd, (uint16_t)strlen(d.cmd))) {
+		if (!quiet() || !command(d.cmd, now)) {
 			bt_session_unsent(&ses);
 		}
 	}
-	if (hello) {
-		(void)send_data(head, h, MIC_ANSWER, sizeof(MIC_ANSWER) - 1u, CS->mic_end);
+	if (hello && gate_on) {
+		// The session's command took the gate meanwhile: answered at a later poll
+		lock();
+		bt.send_wait = false;
+		bt.mic_hello = true;
+		unlock();
+	} else if (hello) {
+		(void)data_send(head, h, MIC_ANSWER, sizeof(MIC_ANSWER) - 1u, CS->mic_end);
 	}
 #if BT_SPKMIC
 	if (on) {
@@ -449,7 +494,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		}
 	}
 #if CONFIG_BT_HOSTLINK
-	if (raw_at_due && quiet() && send(raw_at, (uint16_t)strlen(raw_at))) {
+	if (raw_at_due && quiet() && command(raw_at, now)) {
 		raw_at_due = false;	// in any state: bring-up asks a module that never got set up too
 	}
 #endif
