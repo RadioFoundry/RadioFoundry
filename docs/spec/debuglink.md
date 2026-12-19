@@ -1097,11 +1097,13 @@ codeplug tool would. Every op starts with the op u8 and the key u16. Writes go t
 
 | Op | Name | Arguments | Reply |
 |---|---|---|---|
-| 1 | GET | offset u16 (optional, 0) | the value's whole length u16, then its bytes from offset, as many as the reply holds (the first 128 of a longer value). Unavailable: no such key, system secret, or traffic key |
+| 1 | GET | offset u16 (optional, 0) | the value's whole length u16, then its bytes from offset, as many as the reply holds (the first 128 of a longer value). Unavailable: no such key, or a system secret. A traffic key ([channel-modes.md](channel-modes.md) 5.4) answers its header only, the first 5 bytes (system, algorithm, key ID, flags), with the whole length: its octets are write-only |
 | 2 | SET | offset u16, bytes | none. Offset 0: the value is these bytes. Otherwise they replace the value's from offset, which must be inside a value of at most 128 bytes; the value grows if they run past its end. So a value longer than a request is set in pieces |
 | 3 | REMOVE | none | none |
 
-`DebugLink.cpkv_get`, `cpkv_set` (in pieces), `cpkv_remove`; `system_record` and `tag_record` encode a system and a
+`DebugLink.cpkv_get`, `cpkv_set` (in pieces), `cpkv_remove`; `traffic_keys` lists the traffic keys' headers, and
+`p25_key_load` / `p25_key_remove` and `nxdn_key_load` / `nxdn_key_remove` set and remove a P25 or NXDN system's key
+(`rfoundry_debug.py p25 key`, `nxdn key`, [p25-codeplug.md](p25-codeplug.md) 2.4); `system_record` and `tag_record` encode a system and a
 channel tag ([channel-modes.md](channel-modes.md)), `t3_system_record`, `t3_chan_record` and `t3_tag_record` a trunked
 system's.
 

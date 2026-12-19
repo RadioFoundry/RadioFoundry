@@ -7,6 +7,7 @@
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "codeplug/codeplug_kv.h"
+#include "codeplug/codeplug_records.h"
 
 #if CONFIG_DMR_DATA_CORE || CONFIG_DMR_TRUNK
 #define VALUE_MAX	128u	// the longest value set through here: a request is at most DL_REQ_MAX bytes a piece
@@ -28,9 +29,8 @@ size_t __attribute__((noinline)) debuglink_cmd_cpkv(const uint8_t *req, uint16_t
 	out[0] = DL_ST_OK;
 	switch (req[0]) {
 	case DL_CPKV_GET: {	// key u16, offset u16 -> length u16, the value's bytes from offset
-		if ((key >= CODEPLUG_KEY_SYS_KEY && key < CODEPLUG_KEY_CH_TAG) ||
-		    (key >= CODEPLUG_KEY_TRAFFIC && key < CODEPLUG_KEY_ZONE_TAG)) {
-			out[0] = DL_ST_UNAVAILABLE;	// system and traffic keys are write-only over this interface
+		if (key >= CODEPLUG_KEY_SYS_KEY && key < CODEPLUG_KEY_CH_TAG) {
+			out[0] = DL_ST_UNAVAILABLE;	// a system's secret is write-only over this interface
 			return 1;
 		}
 		uint16_t off = len >= 5u ? rd16(req + 3) : 0;
@@ -42,6 +42,11 @@ size_t __attribute__((noinline)) debuglink_cmd_cpkv(const uint8_t *req, uint16_t
 		out[1] = (uint8_t)n;
 		out[2] = (uint8_t)(n >> 8);
 		size_t have = (size_t)n < sizeof v ? (size_t)n : sizeof v;	// a longer value: its first VALUE_MAX bytes
+		// A traffic key: its header only (system, algorithm, key ID, flags), so a tool can list keys; the key's
+		// octets are write-only over this interface
+		if (key >= CODEPLUG_KEY_TRAFFIC && key < CODEPLUG_KEY_ZONE_TAG && have > CODEPLUG_TRAFFIC_HDR) {
+			have = CODEPLUG_TRAFFIC_HDR;
+		}
 		size_t k = off < have ? have - off : 0;
 		if (k > cap - 3u) {
 			k = cap - 3u;
