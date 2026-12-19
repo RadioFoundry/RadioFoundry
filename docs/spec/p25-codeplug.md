@@ -4,14 +4,15 @@
 # P25 in the codeplug
 
 The stored records of P25 channels and systems, on the generic layer of [channel-modes.md](channel-modes.md). Little
-endian throughout. The firmware's codec is `core/p25/p25_codeplug.c` (`CONFIG_P25`, `CONFIG_P25_TRUNK`). The radio core
+endian throughout. The firmware's codec is `core/p25/p25_codeplug.c` (`CONFIG_P25`, `CONFIG_P25_TRUNK`,
+`CONFIG_P25_AES`). The radio core
 runs a conventional channel (kind 2) where the build has `CONFIG_P25` and the board's air interface receives P25
 ([p25.md](p25.md) 7.1); elsewhere it is parked ([channel-modes.md](channel-modes.md) 6). With `CONFIG_P25_TRUNK` it
 runs a trunked channel (kind 3) the same way ([p25-trunking.md](p25-trunking.md) 7).
 
 | Id | Kind | System type |
 |---|---|---|
-| 2 | P25 conventional | reserved: a conventional system that holds identity and keys, laid out with encryption |
+| 2 | P25 conventional | P25 conventional system: the AES keys a channel encrypts with (2.4) |
 | 3 | P25 trunked | P25 trunked system |
 
 ## 1. Radio-wide record (kind 2)
@@ -27,17 +28,21 @@ narrowest one set counts. The radio-wide one is also the VFO's.
 
 ## 2. Conventional channel (kind 2)
 
-The tag ([channel-modes.md](channel-modes.md) 2): no system, flag bit 0 transmit allowed. The parameter block:
+The tag ([channel-modes.md](channel-modes.md) 2): no system (an encrypted channel names its key's system, 2.4), flag
+bit 0 transmit allowed. The parameter block:
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Bits 0-1 squelch: 0 normal (every call of the RX NAC), 1 selective (2.1); 2 and 3 read as normal. Bits 2-7: 0 |
 | 1 | 2 | RX NAC: bit 15 set = bits 11-0 hold the NAC, 0xF7E = any NAC; clear = 0x293. Bits 12-14: 0 |
 | 3 | 2 | TX NAC: the same encoding; clear = the RX NAC, 0x293 when the RX NAC is any |
+| 5 | 1 | Algorithm (2.4): 0x80 clear, 0x84 AES-256; 0 or absent = clear |
+| 6 | 2 | Key ID of the algorithm's key; 0 when clear |
+| 8 | 1 | Bit 0: encrypted IDs (protected link control). Bits 1-7: 0 |
 
 A zeroed block, or none, is normal squelch on NAC 0x293 both ways; with the tag's flag bit 0 clear, receive only.
-0xF7F is refused as an RX NAC (read as 0x293), and 0xF7E and 0xF7F as a TX NAC (read as the default). Encryption
-fields (algorithm and key ID, selecting a traffic key of a system of type 2) are appended later.
+0xF7F is refused as an RX NAC (read as 0x293), and 0xF7E and 0xF7F as a TX NAC (read as the default). A clear channel
+may stop after octet 4.
 
 The base record carries:
 
@@ -88,6 +93,26 @@ stay, and under a tag with the base-record flag the record keeps its own mode. A
 edited NACs in place of the settings'. A channel the editor's Mode row made P25 is written the same way with a new
 tag and block: NAC 0x293 both ways (unless edited), squelch normal, its talk target and talkaround as the editor shows
 them.
+
+### 2.4 Encryption
+
+With `CONFIG_P25_AES` ([p25-aes.md](p25-aes.md)). Octets 5-8 of the block select a traffic key of the system the tag
+names, which is of type 2:
+
+| Algorithm | Channel |
+|---|---|
+| 0x80, 0 or absent | clear: no system needed |
+| 0x84 | AES-256: transmits encrypted with the key of this ID in the tag's system ([channel-modes.md](channel-modes.md) 5.4); receives clear calls, and AES calls whose key ID that system holds. Without the key PTT is refused |
+| any other | PTT refused, never sent clear: the firmware has no key of it |
+
+A system of type 2 has no block and no identity of its own; it only holds the keys. Its traffic keys: algorithm 0x84,
+a 16-bit key ID, exactly 32 key octets. A record of another length or algorithm is not used for P25 AES, and the
+Codeplug Editor keeps it as stored. The channel editor and the radio's save (2.3) write all four octets: a channel
+made clear gets 0x80, key ID 0 and the flag off, never the old values. A build without `CONFIG_P25_AES` reads only
+octets 0-4, so it would send such a channel in the clear; the editor says so on the channel's transmit key.
+
+The VFO and a plain channel in P25 AES are saved as a channel with the radio's lowest P25 AES key (by system, then key
+ID) and the flag off ([p25-aes.md](p25-aes.md) 5).
 
 ## 3. Trunked system (type 3)
 

@@ -124,6 +124,13 @@ switch = "NXDN_SCRAMBLER"
 spec = "docs/spec/nxdn.md"
 source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c"]
 
+[feature.p25_aes]
+switch = "P25_AES"
+spec = "docs/spec/p25-aes.md"
+source = ["core/p25/p25_aes.c", "core/crypto", "core/p25/p25_call.c", "core/p25/p25_engine.c", "core/radio/radio_p25.c",
+          "core/radio/radio_aes_iv.c"]
+manual = ["Two radios with the same AES-256 key and key ID loaded over USB, both in P25 AES with Encrypt IDs on: each plays the other's over and shows the caller, from key-up and when it joins after key-up; a receiver without the key stays silent and shows no caller; with Encrypt IDs off it shows the caller but stays silent; PTT with the key removed doesn't transmit"]
+
 [feature.ysf]
 switch = "YSF"
 spec = "docs/spec/ysf.md"

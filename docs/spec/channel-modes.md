@@ -156,7 +156,7 @@ Ids are only appended and never reused. A kind and a system type that belong tog
 | System type | Name | Short | Built when | Spec |
 |---|---|---|---|---|
 | 1 | DMR Tier III system | T3 | `CONFIG_DMR_TRUNK` | [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) |
-| 2 | Reserved: P25 conventional system (identity and keys) | | | |
+| 2 | P25 conventional system: AES keys | P25 | `CONFIG_P25` and a board whose air interface receives P25 (`radio_p25_fits`); its keys are used with `CONFIG_P25_AES` | [p25-codeplug.md](p25-codeplug.md) |
 | 3 | P25 trunked system | P25T | `CONFIG_P25_TRUNK` | [p25-codeplug.md](p25-codeplug.md) |
 | 4 | NXDN conventional system | NXDN | `CONFIG_NXDN` | [nxdn-codeplug.md](nxdn-codeplug.md) |
 | 5 | Conventional DMR AES-256 | AES | `CONFIG_DMR_AES` | See below |

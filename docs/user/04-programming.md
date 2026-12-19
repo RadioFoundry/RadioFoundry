@@ -145,6 +145,9 @@ channel.
 | Squelch | Normal: every call on the NAC. Selective: the talk group, calls to everyone and calls to this radio |
 | RX NAC | Network access code heard, 3 hex digits. Blank: 293. F7E receives every NAC |
 | TX NAC | Code sent. Blank: the RX NAC (293 when the RX NAC is F7E) |
+| System | The P25 Conventional system that holds the channel's AES keys. None for a clear channel ([P25 AES](#p25-aes)) |
+| Transmit key | Clear, or the AES key the channel encrypts with |
+| Encrypt IDs | With a transmit key: also encrypt the talk group and the radio IDs |
 
 **NXDN channel:**
 
@@ -212,13 +215,53 @@ its traffic keys. Replace those keys if the radio is lost or before reusing a ra
 backup that could restore an older IV reservation. See the [feature matrix](../feature-matrix.md)
 for interoperability status.
 
+#### P25 AES
+
+P25 AES encrypts P25 voice calls with AES-256, as the P25 standard defines it (TIA-102.AAAD-B, algorithm ID 0x84).
+It is a mode of its own: a channel or the VFO in **P25 AES** encrypts every call it sends, and receives clear calls
+and AES calls it has the key for. In plain P25 the radio doesn't decrypt AES calls, even with the key. The same legal
+limits apply as for NXDN encryption ([Encryption on amateur frequencies](#encryption-on-amateur-frequencies)), and
+the Amateur firmware variant leaves P25 AES out.
+
+A channel can also encrypt its IDs: the talk group or unit called and your unit ID. Then a radio without the key
+can't see who is talking or to whom. The talk group in the call's header still goes out readable.
+
+You can enter P25 AES keys in the Codeplug Editor or load them over USB with the debug tool.
+
+In the Codeplug Editor:
+
+1. Open the **Systems** tab and add a **P25 Conventional** system, or edit one. The editor offers it when the radio
+   runs P25 AES.
+2. Under **Traffic keys**, select **Add AES-256 key**, enter a key ID from 0 to 65535, and select **Generate** for a
+   new key or type the key as 64 hexadecimal digits. Key IDs are shown in decimal: 0x1234 is 4660.
+3. On each P25 channel that should transmit encrypted, choose that system in **System** and pick the key in
+   **Transmit key**. **Encrypt IDs** turns on with the key; turn it off to send the IDs readable.
+4. Write the codeplug to the radio.
+
+Over USB:
+
+1. Connect the radio to the computer with its USB cable and turn it on.
+2. Load a key with `python3 tools/rfoundry_debug.py p25 key load ID`, where ID is a key ID from 0 to 65535 (write
+   0x1234 for a hexadecimal one). The tool asks for the key as 64 hexadecimal digits and doesn't show what you type.
+   Use `--file F` to read the key from a file, or `--random` to make a new key, which the tool prints so you can load
+   it into the other radios. The tool adds a P25 Conventional system for the key when the codeplug has none, or use
+   `--system N` to put it in system N.
+3. Check the keys with `python3 tools/rfoundry_debug.py p25 key list`. It shows each key's system and ID, never the
+   key itself. `p25 key remove ID` deletes one.
+4. On the radio, select P25 AES in a channel's **Mode** row or the VFO's mode tile
+   ([P25 AES on the radio](07-channels-zones-vfo.md#p25-aes)).
+
+Radios that talk to each other need the same key under the same key ID. Keep a copy of each key somewhere safe,
+because the radio never gives a key back. Deleting a P25 Conventional system in the editor also deletes its keys.
+Firmware without P25 AES sends a P25 AES channel in the clear, so write such a codeplug only to radios that run it.
+
 #### Encryption on amateur frequencies
 
 Most countries don't allow messages encoded to obscure their meaning on amateur frequencies. In the US the rule is
 47 CFR 97.113(a)(4). Encryption and scrambling belong in licensed services that permit them.
 
-The Codeplug Editor lists a warning under **Problems** for a channel that transmits with an AES key or an NXDN
-scrambler key on a frequency from 144 to 148 MHz, 222 to 225 MHz or 420 to 450 MHz, the edges included. These ranges are the
+The Codeplug Editor lists a warning under **Problems** for a channel that transmits with an AES key (DMR, P25 or
+NXDN) or an NXDN scrambler key on a frequency from 144 to 148 MHz, 222 to 225 MHz or 420 to 450 MHz, the edges included. These ranges are the
 common amateur 2 m, 1.25 m and 70 cm allocations. A receive-only channel gets no warning. Basic privacy keys are set on the
 radio, not in the codeplug, so the editor can't check them.
 
