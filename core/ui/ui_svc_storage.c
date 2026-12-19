@@ -15,6 +15,9 @@
 #include <string.h>
 #include "board.h"
 #include "ui_svc.h"
+#if CONFIG_DUAL_WATCH
+#include "ui_nav.h"
+#endif
 #include "i18n.h"
 #include "radio/radio.h"
 #include "settings/settings.h"
@@ -1275,27 +1278,40 @@ static void save_channel_job(void *ctx)
 	radio_req_clear_temporary();
 }
 
-// Whether the radio is on a stored channel (its view in ui_svc_view)
-static bool take_channel(void)
+// A save belongs to the selected pane, even while the receiver is listening to the other one.
+static const radio_view_t *save_view(void)
 {
-	if (job_busy()) {
-		return false;	// the last write is still going on
+#if CONFIG_DUAL_WATCH
+	ui_dual_ref_t ref[2];
+	uint8_t sel;
+	if (ui_svc_dual_get(ref, &sel)) {
+		const radio_view_t *v = ui_view();
+		// ui_dual_view can fall back to the tuned channel until it has a snapshot of the selected one.
+		if (v->vfo != ref[sel].vfo || (!v->vfo && (v->zone_index != ref[sel].zone || v->zone_pos != ref[sel].pos)))
+			return NULL;
+		return v;
 	}
+#endif
 	radio_get_view(&ui_svc_view);
-	if (ui_svc_view.vfo || ui_svc_view.channel_number == 0 || ui_svc_view.hotspot) {
+	return &ui_svc_view;
+}
+
+// Take the channel number and the changes for now from the same view before posting the job.
+static bool take_channel(const radio_view_t *v)
+{
+	if (job_busy() || !v || v->vfo || v->channel_number == 0 || v->hotspot)
 		return false;
-	}
-	job.channel = ui_svc_view.channel_number;
-	job.temp = ui_svc_view.temp;
-	job.power = ui_svc_view.power;
-	job.squelch = ui_svc_view.squelch;
-	job.now = ui_svc_view.ch;
+	job.channel = v->channel_number;
+	job.temp = v->temp;
+	job.power = v->power;
+	job.squelch = v->squelch;
+	job.now = v->ch;
 	return true;
 }
 
 bool ui_svc_save_channel(void)
 {
-	return take_channel() && cp_post(save_channel_job);
+	return take_channel(save_view()) && cp_post(save_channel_job);
 }
 
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
@@ -1524,14 +1540,16 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 {
 	if (id == 0)
 		return false;
-	radio_get_view(&ui_svc_view);
-	if (ui_svc_view.vfo) {
-		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
+	const radio_view_t *v = save_view();
+	if (!v)
+		return false;
+	if (v->vfo) {
+		if (!(CONFIG_VFO && CONFIG_DMR) || v->hotspot)
 			return false;
 		radio_req_dmr_target(id, private_call, false);	// the VFO's own target: kept with its settings, nothing to write
 		return true;
 	}
-	if (!take_channel())
+	if (!take_channel(v))
 		return false;
 	job.id = id;
 	job.private_call = private_call;

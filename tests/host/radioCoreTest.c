@@ -4957,6 +4957,52 @@ static int job_runs;
 static void test_job(void *ctx) { (void)ctx; job_runs++; }
 
 #if CONFIG_DUAL_WATCH
+// Stand in for the UI's selected view while the one receiver visits the other channel.
+static const radio_view_t *selected_view;
+const radio_view_t *ui_view(void) { return selected_view ? selected_view : &sm.view; }
+
+static void test_ui_dual_save(void)
+{
+	const ui_dual_ref_t pair[2] = { { false, 0, 0 }, { false, 0, 3 } };
+	dmr_start(true);
+	CHECK(ui_svc_dual(pair, 1));
+	req(RREQ_POWER, 1);
+	radio_view_t b = sm.view;
+	CHECK(b.channel_number == 4 && b.power == 0 && (b.temp & RADIO_TEMP_POWER));
+	selected_view = &b;
+	for (int i = 0; i < 50 && sm.dual_at == 1; i++)
+		run(10);
+	CHECK(sm.dual_sel == 1 && sm.view.channel_number == 1);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(chans[4].power == 0 && chans[1].power == CODEPLUG_POWER_DEFAULT);
+
+	// Select B with A still tuned. A permanent target must change only B's contact.
+	dmr_start(true);
+	b = sm.view;
+	req(RREQ_ZONE_POS, 0);
+	CHECK(ui_svc_dual(pair, 1) && sm.dual_sel == 1 && sm.view.channel_number == 1);
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	CHECK(chans[4].contact == 3 && chans[1].contact == 0);
+
+	// The VFO keeps its own target even while the receiver is on a memory.
+	dmr_start(true);
+	req(RREQ_VFO, 1);
+	b = sm.view;
+	req(RREQ_VFO, 0);
+	const ui_dual_ref_t mixed[2] = { pair[1], { true, 0, b.vfo_index } };
+	CHECK(b.vfo && ui_svc_dual(mixed, 1) && !sm.view.vfo);
+	selected_view = NULL;	// the UI has no matching snapshot yet: never fall back to A
+	CHECK(!ui_svc_save_channel());
+	storage_job_poll();
+	selected_view = &b;
+	CHECK(ui_svc_save_talk_target(9, false) == (CONFIG_VFO && CONFIG_DMR));
+	CHECK(!storage_job_busy());
+	storage_job_poll();
+	selected_view = NULL;
+}
+
 // Dual watch through the UI's service (ui_svc_dual on radio_req_dual): any zone or the VFO; what can't work is refused
 // at once, the rest goes to the radio core (radioFeaturesTest covers the watch itself)
 static void test_ui_dual(void)
@@ -14693,6 +14739,7 @@ int main(void)
 	test_position();
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
+	test_ui_dual_save();
 	test_dual_two_vfos();
 #endif
 	test_ui_settings();
