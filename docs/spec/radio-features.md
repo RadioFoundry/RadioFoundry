@@ -64,6 +64,12 @@ tuned channel or frequency is the core view's as usual.
   channels, and NXDN channels at a rate the board can't receive ([p25.md](p25.md) 7.1, [nxdn.md](nxdn.md) 6.4).
 - **VFO scan** steps the VFO frequency by its step from `lo` to `hi` and wraps. Without a range it sweeps the board
   band the VFO frequency is in. Both ends must be in one band, at least one step apart.
+- With `CONFIG_SCAN_AUTODETECT`, a VFO scan tries DMR, P25, NXDN and FM at each frequency, stopping and showing
+  the mode when its decoder recognizes a signal; after the configured resume time it continues through the remaining
+  modes and then advances the frequency. Stopping on a detected signal keeps that mode in the VFO; cancelling or
+  stopping without a hit restores the VFO's prior mode. In the 108–137 MHz listen band the existing AM receive path
+  is used. P25 trunk tracking still needs a configured trunked channel/system; a VFO scan cannot follow an unknown
+  control channel.
 - **Dual watch** alternates between two channels, skip flags ignored (2.1). `radio_req_scan_dual(pos)` (the debug
   link's) watches the current channel and position `pos` of the current zone. The UI on top of it (A and B, the
   screens, the keys) is in [dual-watch.md](../ux/dual-watch.md).
