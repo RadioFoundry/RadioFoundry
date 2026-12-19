@@ -351,6 +351,28 @@ static void test_usrp_rx(void)
 	CHECK(!hw.streaming);
 }
 
+// Every digital mode sends the host the decoded voice (the stream's output), never the stream's input
+static void test_usrp_rx_digital(void)
+{
+	static const radio_mode_t modes[] = { RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN };
+	for (unsigned m = 0; m < sizeof modes / sizeof modes[0]; m++) {
+		reset();
+		usrp_net_start();
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			mic[i] = 321;
+		}
+		view.ch.mode = modes[m];
+		view.state = RS_RX;
+		now += 1000;	// past the view's refresh
+		CHECK(radio_audio->start(prim, NULL));
+		for (int i = 0; i < 5; i++) {
+			tick();
+		}
+		CHECK(wc_first == 7);	// what prim plays
+		radio_audio->stop();
+	}
+}
+
 // A link that sends slower than real time (115200 baud serial): one poll must return, not chase the audio
 static void test_usrp_rx_slow_link(void)
 {
@@ -537,6 +559,7 @@ int main(void)
 	test_mux_passthrough();
 	test_mux_dmr_tx();
 	test_usrp_rx();
+	test_usrp_rx_digital();
 	test_usrp_rx_slow_link();
 	test_usrp_tx();
 #if CONFIG_APRS_RX
