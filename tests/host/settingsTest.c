@@ -1098,7 +1098,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, sig_dmr), 400 },
 		{ offsetof(settings_t, sig_fm), 403 },
 		{ offsetof(settings_t, bt_off), 406 },
-		{ offsetof(settings_t, reserved11), 407 },
+		{ offsetof(settings_t, bt_flags), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
 		{ offsetof(settings_t, adaptive_sql), 412 },
 		{ offsetof(settings_t, adaptive_squelch), 413 },
