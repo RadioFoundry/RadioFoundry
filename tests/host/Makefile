@@ -272,7 +272,7 @@ dmrPrivacyTest: dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrPrivacy
 	$(CC) $(CFLAGS) -o $@ dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
 
 # The single frequency repeater's generic logic (with BPTC for the idle message)
-SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME)
+SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(CORE)/dmr/call/dmr_lc.c $(DATA) $(FRAME)
 
 sfrTest: $(SFRSRC) $(CORE)/dmr/sfr.h
 	$(CC) $(CFLAGS) -DHAS_SFR -o $@ $(SFRSRC) $(CRC16)
@@ -332,6 +332,8 @@ run: $(TESTS)
 	./sfrTest
 	./aprsTest
 	$(PYTHON) satelliteTleTest.py
+	@# Its log lines only on a failure; the exit status stays the test's
+	@$(PYTHON) bleBridgeTest.py > bleBridgeTest.out 2>&1 || { cat bleBridgeTest.out; exit 1; }; tail -1 bleBridgeTest.out
 ifneq ($(TSHARK),)
 	@# Independent check of the frames the gateway sent: no malformed packets or bad checksums
 	@for f in ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap; do "$(TSHARK)" -r $$f -o ip.check_checksum:TRUE -o udp.check_checksum:TRUE -z expert,note -q; done > ipGatewayTest.expert
@@ -352,7 +354,7 @@ clean:
 
 # The radio core's state machine and the input gesture engine, against a fake board and codeplug (no RTOS)
 CORE_HAL := -I$(ROOT)/hal -Wshadow
-TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest anytoneMicTest btAtTest
+TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest anytoneMicTest btAtTest btDevTest bt01Test
 
 # A Tier III trunked system on the radio (radio_sm.c's trunk block): the engine and what it reads PDUs with
 T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c \
@@ -607,8 +609,17 @@ serialmicTest: serialmicTest.c $(ROOT)/drivers/input/serialmic/serialmic.c $(ROO
 anytoneMicTest: anytoneMicTest.c $(ROOT)/drivers/input/anytone_mic/anytone_mic.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ anytoneMicTest.c
 
-btAtTest: btAtTest.c $(ROOT)/drivers/input/bt_at/bt_at.h $(ROOT)/drivers/input/bt_at/bt_at_session.h
-	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ btAtTest.c
+btAtTest: btAtTest.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ btAtTest.c
+
+# The device layer over each command set (drivers/bluetooth/bt_dev.c), with the host stream and the BT01
+BTDEV := $(ROOT)/drivers/bluetooth/bt_dev.c $(ROOT)/drivers/bluetooth/bt_spkmic_bt01.c
+BTDEV_FLAGS := -I$(ROOT)/hal -Wshadow -DCONFIG_BT=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1
+btDevTest: btDevTest.c $(BTDEV) $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) $(BTDEV_FLAGS) -o $@ btDevTest.c $(BTDEV) $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at.c
+
+bt01Test: bt01Test.c $(ROOT)/drivers/accessory/bt01.h $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ bt01Test.c
 
 # The VOX mic level (drivers/audio/miclevel): the boards' analog-tap scale and the level from PCM blocks
 # The second receiver's link (core/rx2): frames and both ends back to back
@@ -663,7 +674,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 
 run: run-core
 run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs
+          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs bt01Test btDevTest
 	./aprsRadioTest
 	./afskTonegenTest
 	./radioCoreTest
@@ -692,6 +703,8 @@ run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP
 	./serialmicTest
 	./anytoneMicTest
 	./btAtTest
+	./btDevTest
+	./bt01Test
 	./miclevelTest
 	./adcPcmTest
 	./sampleTapTest
@@ -935,7 +948,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_bt.c $(CORE)/bt/bt_kind.c $(CORE)/radio/tones.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
@@ -943,7 +956,8 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
-           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE
+           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE \
+           -DCONFIG_BT=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
@@ -1915,7 +1929,7 @@ CPEDIT  := $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/co
 TESTS   += codeplugEditTest
 
 codeplugEditTest: codeplugEditTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugEditTest.c $(CPEDIT)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT01=1 -o $@ codeplugEditTest.c $(CPEDIT)
 
 # The channels' power bytes after the board's level count changed (codeplug_power_migrate)
 TESTS   += codeplugPowerMigrateTest
@@ -1930,14 +1944,22 @@ run-cpedit: codeplugEditTest codeplugPowerMigrateTest
 .PHONY: run-cpedit
 
 # The codeplug settings area: keyed values, unknown keys kept, invalid and newer areas, power cuts during a write
-TESTS   += codeplugKvTest
+TESTS   += codeplugKvTest btServiceTest btServiceTestHostLink
 
 codeplugKvTest: codeplugKvTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugKvTest.c $(CPEDIT)
 
+BTSVC := $(CORE)/bt/bt.c $(CORE)/bt/bt_kind.c $(CPEDIT)
+btServiceTest: btServiceTest.c $(BTSVC) $(wildcard $(CORE)/bt/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT=1 -o $@ btServiceTest.c $(BTSVC)
+btServiceTestHostLink: btServiceTest.c $(BTSVC) $(wildcard $(CORE)/bt/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1 -o $@ btServiceTest.c $(BTSVC)
+
 run: run-cpkv
-run-cpkv: codeplugKvTest
+run-cpkv: codeplugKvTest btServiceTest btServiceTestHostLink
 	./codeplugKvTest
+	./btServiceTest
+	./btServiceTestHostLink
 .PHONY: run-cpkv
 
 # The generic channel-mode layer (core/codeplug/codeplug_tag.c, codeplug_records.c) with a synthetic kind: tags, the

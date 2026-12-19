@@ -241,10 +241,20 @@ CONFIG_SPEAKER_SELECT ?= y
 # Settings > Sound > Vibrate (core/radio/vibe.c, docs/spec/radio-features.md 4.1). On for radios with a motor (their
 # config.mk); a board without one shows the setting dimmed
 CONFIG_VIBRATE ?= n
-# Bluetooth PTT and keys: the radio's Bluetooth module on a UART, its PTT button and its hand mic's PTT and keys
-# (drivers/input/bt_at, hal_input_t.bt_stats; docs/spec/radio-features.md 3.8). Audio stays with the module and isn't
-# written. On for radios with such a module (their config.mk)
-CONFIG_BT_PTT ?= n
+# Bluetooth: the radio's Bluetooth module on a UART as one service (drivers/bluetooth, board.bt, core/bt; docs/spec/
+# bluetooth.md): pairing, the paired list, PTT and keys of a PTT button, a speaker mic or a headset, and Settings >
+# Connections > Bluetooth. On for radios with such a module (their config.mk)
+CONFIG_BT ?= n
+# its hands-free audio: received audio to a headset or headphones, a headset's microphone on PTT (the module's audio
+# commands and the board's audio path, bluetooth.md 5; needs BT)
+CONFIG_BT_AUDIO ?= $(CONFIG_BT)
+# the host link over Bluetooth: a phone or computer paired over the module's serial link gets the same host link as the
+# USB cable (debug link, CPS, KISS TNC, PPP; bluetooth.md 6). Anyone paired gets every debug link command but STUB:
+# off by default (needs BT and HOSTLINK). About 3 KB RAM
+CONFIG_BT_HOSTLINK ?= n
+# the BT01 speaker microphone over Bluetooth: its link, PTT and keys (drivers/accessory/bt01.h, bluetooth.md 8; needs
+# BT). About 20 bytes of RAM
+CONFIG_BT01 ?= $(CONFIG_BT)
 # the GPS receiver: the board's module driver and its NMEA parsing (drivers/gps, platform/*/gps*, CAP_GPS). Off, the
 # radio has no GPS: DMR_GPS, LRRP and APRS send the fixed position when one is set (core/position), else none. Off
 # where the radio has none
@@ -361,7 +371,7 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_MS HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT_PTT GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
+	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT BT_AUDIO BT_HOSTLINK BT01 GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -532,6 +542,21 @@ endif
 ifneq ($(call feature_on,SNMP),)
   ifeq ($(call feature_on,DMR_IP_GATEWAY),)
     $(error CONFIG_SNMP=y needs CONFIG_DMR_IP_GATEWAY=y)
+  endif
+endif
+ifneq ($(call feature_on,BT_AUDIO),)
+  ifeq ($(call feature_on,BT),)
+    $(error CONFIG_BT_AUDIO=y needs CONFIG_BT=y)
+  endif
+endif
+ifneq ($(call feature_on,BT01),)
+  ifeq ($(call feature_on,BT),)
+    $(error CONFIG_BT01=y needs CONFIG_BT=y)
+  endif
+endif
+ifneq ($(call feature_on,BT_HOSTLINK),)
+  ifneq ($(call feature_on,BT)$(call feature_on,HOSTLINK),yy)
+    $(error CONFIG_BT_HOSTLINK=y needs CONFIG_BT=y and CONFIG_HOSTLINK=y)
   endif
 endif
 ifneq ($(call feature_on,DEBUGLINK_DMRIP),)

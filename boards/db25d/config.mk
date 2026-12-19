@@ -98,3 +98,5 @@ BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 
 # The HR_C7000 engine implements the hotspot MS outbound path (drivers/modem/hrc7000/hrc7000_dmr.c)
 MCU_DEFS += -DHOTSPOT_MS_HW=1
+BOARD_NOT_WRITTEN += BT_HOSTLINK	# no Bluetooth serial link is given as the host link's second port
+BOARD_NOT_WRITTEN += BT_AUDIO	# no hands-free audio path is switched to a Bluetooth module

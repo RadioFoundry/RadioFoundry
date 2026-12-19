@@ -71,3 +71,5 @@ BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and 
 
 # The HR_C6000 engine implements the hotspot MS outbound path (drivers/modem/hrc_common/hrc6000_dmr.c)
 MCU_DEFS += -DHOTSPOT_MS_HW=1
+BOARD_NOT_WRITTEN += BT_HOSTLINK	# no Bluetooth serial link is given as the host link's second port
+BOARD_NOT_WRITTEN += BT_AUDIO	# no hands-free audio path is switched to a Bluetooth module

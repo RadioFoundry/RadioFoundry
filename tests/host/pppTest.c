@@ -54,6 +54,8 @@ static size_t port_read(uint8_t *b, size_t n) { (void)b; (void)n; return 0; }
 static bool port_wait(uint32_t t) { (void)t; return false; }
 static const hal_stream_t port = { port_true, port_true, port_read, port_wait, port_write, NULL };
 const board_t board = { .name = "fake", .host_port = &port, .netif = &hostlink_ppp_netif };
+// The host link\'s port write (hostlink.c): the host port here
+size_t hostlink_port_write(const uint8_t *buf, size_t len) { return port_write(buf, len); }
 
 bool ipGatewaySendFrame(const uint8_t *f, int length) { return board.netif->send(f, length); }
 uint32_t ipGatewayRadioId(void) { return RADIO_ID; }
@@ -800,6 +802,11 @@ static void test_terminate(void)
 		ppp_poll(now_ms);
 	}
 	CHECK(!ppp_running());
+
+	// The serial link under it is gone (a Bluetooth link dropped): finished at once, IP down
+	open_link();
+	ppp_down();
+	CHECK(!ppp_running() && !ppp_ip_up() && !board.netif->up());
 }
 
 static void test_leaving(void)
