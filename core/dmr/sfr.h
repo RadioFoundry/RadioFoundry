@@ -89,9 +89,18 @@ uint16_t    sfrHangMs(uint8_t hangIndex);
 uint8_t     sfrResolveFraming(uint8_t role, uint8_t framing);
 uint8_t     sfrOutboundSync(const sfrConfig_t *cfg);
 bool        sfrInboundSyncAccepted(const sfrConfig_t *cfg, uint8_t sync);
-bool        sfrRoleIsRepeater(uint8_t role);
-bool        sfrRoleIsUser(uint8_t role);
 const char *sfrRoleName(uint8_t role);
+
+// Inline: the UI asks too, without linking the SFR engine
+static inline bool sfrRoleIsRepeater(uint8_t role)
+{
+	return (role == SFR_ROLE_RPT_STANDARD) || (role == SFR_ROLE_RPT_MOTOROLA) || (role == SFR_ROLE_HOTSPOT);
+}
+
+static inline bool sfrRoleIsUser(uint8_t role)
+{
+	return (role == SFR_ROLE_USER_STANDARD) || (role == SFR_ROLE_USER_ERDM);
+}
 const char *sfrFramingName(uint8_t framing);
 
 // The user roles' receiver: both slots' copies of a call (direct and repeated) may be heard. A voice burst is played
