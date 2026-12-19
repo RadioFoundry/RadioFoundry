@@ -288,7 +288,7 @@ def skip(kind, reason, module=False):
 
 
 # The test voice set (tests/data/voice/README.md): synthesized speech as the frames each digital mode carries, AMBE+2
-# in 9-byte frames (DMR, NXDN) and full rate in 11-byte frames (P25 Phase 1). A short test transmission (104 frames,
+# in 9-byte frames (DMR, NXDN, YSF DN) and full rate in 11-byte frames (P25 Phase 1, YSF VW). A short test transmission (104 frames,
 # 2.08 s) and a countdown for longer overs (540 frames, 10.8 s). The voice tests send these unless --ambe / --imbe
 # names another file
 VOICE_DIR = os.path.join(ROOT, "tests", "data", "voice")

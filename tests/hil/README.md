@@ -359,7 +359,8 @@ The waveform and CACH tests skip as `bench` on a board without the feature (`bur
 ### Test voice set
 
 [tests/data/voice](../data/voice/README.md) holds synthesized speech in every digital voice format: AMBE+2 in 9-byte
-frames (DMR, NXDN) and full rate in 11-byte frames (P25 Phase 1), with the PCM it came from and decoded references.
+frames (DMR, NXDN, YSF DN) and full rate in 11-byte frames (P25 Phase 1, YSF VW), with the PCM it came from and
+decoded references.
 There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_countdown` (540 frames, 10.8 s).
 
 | Test | Default file | Frames sent |
@@ -369,6 +370,7 @@ There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_
 | `test_nxdn_rx_speech[9600]` | `test_transmission.ambe` | the first 64 |
 | `test_nxdn_rx_speech[4800]` | `test_transmission.ambe` | all 104 |
 | `test_p25_rx_speech` | `test_transmission.imbe` | the first 72 (4 LDU pairs, the bench's symbol limit) |
+| `test_ysf_rx_speech` | `test_transmission.ambe` | the first 70 (14 DN frames) |
 | `test_speaker_ear.py` (the DMR calls) | `ten_second_countdown.ambe` | 540 |
 
 `--ambe FILE` replaces both AMBE+2 files, `--imbe FILE` the full-rate one. `test_usrp_dmr_rx` sends speech only with
