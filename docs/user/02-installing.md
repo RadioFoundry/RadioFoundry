@@ -93,7 +93,9 @@ that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry))
    DMR voice.
 
    The same choice comes when the backup finds a firmware version whose codec RadioFoundry has not mapped yet. The
-   backup is still complete; the codec step asks for a supported stock firmware file instead.
+   backup is still complete; the codec step asks for a supported stock firmware file instead. The installer also offers
+   to send the firmware it read to the RadioFoundry team, so the version can be mapped. It sends nothing unless you
+   select the button.
 
 5. **Install.** Put the radio in its bootloader when asked ([your radio's keys](23-radios.md)). The installer writes
    the changed parts and restarts the radio. Do not unplug the radio until it says the installation is complete.
@@ -172,7 +174,8 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
    - A custom build's feature that the new release can't build for this radio (it now needs something the radio
      doesn't have) is listed with what it needs. Press **Disable These Features** to update without them, or
      **Edit Build** to change the build.
-   - Firmware too old to report its build gets the build step, starting from the closest match.
+   - If the installer can't tell which features the radio has, it asks you to check them on the next screen. It
+     starts with the closest match, and future updates remember what you choose.
    - The radio keeps the language it starts in. If an earlier update may have changed it by mistake, the installer
      asks whether to keep that language or start in English.
 3. **Save a backup first** is optional and off. An update keeps the channels, settings, calibration and codec.
@@ -197,7 +200,7 @@ Each radio lists every backup option and the time it takes: the program memory, 
 channels and settings. **Calibration only** (or **Factory calibration**) reads just the factory calibration. On a radio
 that keeps a calibration copy in its program memory, that option is named **Program Memory & Calibration**. On a radio
 whose channels and settings are in NAND memory, **All channels and settings** reads the whole NAND, which can take
-several minutes.
+several minutes. Restore doesn't write the NAND back yet, so the NAND copy stays in the backup file for the record.
 
 Without the program memory, a backup can't be restored to your initial radio firmware using these tools. Restore
 writes back the program memory only; a backup's calibration and data memory are kept for the record. When you pick
@@ -392,9 +395,17 @@ uncheck it to leave it out. Attached files and your email address are deleted wi
 a radio in its loader (update mode), where the power switch may do nothing. Choose **Radio Stuck in Update Mode** on the
 installer's first page and pick the radio. On a radio the installer programs through its cable, pick the cable too, and
 the installer restarts it into normal mode; for the others the page says how to restart it by hand. When you connect
-for any other task and the loader is already running, the connect step offers **Restart Radio** next to **Continue**.
+again and the loader is already running (after a page reload, in a new tab or for another task), the installer finds
+the loader and offers **Continue**, and **Restart Radio** next to it when the radio's firmware is complete.
 If the loader does not answer at all, turn the radio off and on; if the power switch does nothing, take the battery out
-for a few seconds. After a **Back Up**, **Restart Radio** ends the task on a finished screen that offers Install or
+for a few seconds.
+
+**An install that stops part way:** the installer first retries by itself, through the loader that still runs. If that
+fails too, the page says that the radio has no complete firmware and not to turn the radio off. The loader keeps the
+radio powered, and the radio's screen shows "Do Not Power Off". Leave the radio on and connected, fix the cable, and
+select **Try Again**: the install carries on from the last finished step. A page reload or a new tab doesn't lose the
+install: start the install or the update again, and the installer finds the loader and carries on. A radio switched off anyway is recovered through update
+mode ([Troubleshooting](20-troubleshooting.md#installing)). After a **Back Up**, **Restart Radio** ends the task on a finished screen that offers Install or
 Finish (and Update when the radio runs RadioFoundry).
 
 **Programming cables:** cables with a CH340 chip can be unreliable for backups and installs. If one fails, try a cable
@@ -409,6 +420,7 @@ says what to do about it.
 | The cable disconnected from the computer | The cable left the computer's USB while the page used it |
 | The cable stopped taking data from the computer | The cable's adapter or its driver stopped sending. The page checks this each time it opens the cable. Some adapters stay that way until they are unplugged |
 | The radio received none of this page's answers | The radio's greeting came through when it was turned on, but nothing the page sent reached the radio, and it started normally. The cable carries data from the radio only. Such a cable can also hold the radio's PTT line: unplug it from the radio |
+| A check before the installation found damaged data | Before an install erases anything, the installer sends a few seconds of data both ways through the loader and checks every frame. A damaged one stops the install, and the radio is unchanged. Plug the radio straight into the computer, with no USB extension cable or hub |
 
 For each: unplug the cable from the computer, wait a few seconds, plug it back in (not through a hub), push the plug
 fully into the radio and select **Try Again**. If it returns, replace the cable with a better one, preferably one with

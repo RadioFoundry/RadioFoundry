@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "hal_display.h"
 #include "hal_input.h"
+#include "hal_bt.h"
 #include "hal_radio.h"
 #include "hal_power.h"
 #include "hal_flash.h"
@@ -64,6 +65,10 @@ enum {
 	CAP_LED_RGB	= 1u << 10,
 	// Green flashes while a zone or VFO scan runs and nothing else lights the LED (radio-features.md 5.7)
 	CAP_LED_SCAN_FLASH = 1u << 11,
+	// Beeps can't sound while the radio transmits FM (the speaker is off, or its audio path is held off the modulator).
+	// An FM start tone set to sound on the speaker then plays before keying: the transmitter keys once it has played
+	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in DMR TX
+	CAP_BEEP_NOT_IN_FM_TX = 1u << 12,
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)
@@ -98,6 +103,15 @@ typedef struct {
 	const board_power_band_t *power_bands;
 	uint8_t power_band_count;
 	uint8_t power_default;
+	// Optional, where a firmware change gave the radio another level count and the channels' saved power bytes would
+	// name other powers now: the count they were saved under, and power_legacy[i], the level now nearest in power to
+	// that count's level i. A settings record of that count (or of 0, from before the count was stored) has the
+	// channels rewritten once at start-up (codeplug_power_migrate), and the new count saved only after a full pass. The
+	// byte of each level power_legacy names must read back as that same level under the old count's rule, so a pass
+	// cut short and run again leaves what it wrote. Other levels' bytes may not: a channel set to one of them between
+	// the two starts can move
+	uint8_t power_legacy_count;
+	const uint8_t *power_legacy;
 	const hal_display_t *display;
 	const hal_input_t *input;
 	const keymap_entry_t *keymap;
@@ -122,18 +136,21 @@ typedef struct {
 	// Optional: the key whose hold sends QUICK (the key lock) when it isn't the quick_label key ("MENU"), for the hints'
 	// "hold *"; NULL: quick_label
 	const char *lock_label;
-	// The backlight's default dims after 30 s and never goes off (Settings > Display > Backlight Dim/Off "30s/dim"),
-	// for a mobile on vehicle power; false: dims at 30 s, off at 2 min
-	bool backlight_dims_only;
 	// The key lock is long BACK from Home (long BACK unlocks it, as long QUICK still does), for a radio whose OK key's
 	// hold is held OK (the save) rather than long QUICK; long BACK elsewhere still goes Home. false: long QUICK only
 	bool lock_on_back;
+	// No key lock at all (a mobile: nothing presses its keys in a pocket, and its hand mic may be its only keypad). No
+	// hold locks and auto lock never fires; a held QUICK is a QUICK press and a held CONTEXT off a DMR channel a CONTEXT
+	// press (on a DMR channel it stays the talk target picker), so a mic with Down and Up on * and # reaches Quick and
+	// Context from their holds. Settings > Key lock is dimmed and says so. A side key set to key lock still locks
+	bool no_key_lock;
 	// In text entry * types a space and 0 starts at + (the AnyTone keypads' printed signs), held * deletes; false:
 	// * deletes and 0 starts at the space
 	bool text_star_space;
 	const hal_radio_t *radio;
 	const hal_power_t *power;
 	const hal_flash_t *flash;
+	const hal_flash_range_t *flash_range;	// optional (NULL: none): a range of flash claimable for foreign data
 	const hal_dmr_modem_t *dmr;	// NULL on FM-only radios
 	const hal_audio_t *audio;
 	const hal_vocoder_t *vocoder;
@@ -147,6 +164,8 @@ typedef struct {
 	// splash until it is false, so it must end by itself. NULL: the splash has its fixed time only
 	bool (*boot_busy)(void);
 	const hal_stream_t *host_port;	// the link to a host computer (MMDVM hotspot, CPS); NULL if none
+	// Optional: the Bluetooth module (CONFIG_BT; drivers/bluetooth, docs/spec/bluetooth.md). NULL: none
+	const hal_bt_t *bt;
 	// Optional: line i of a board diagnostics page (raw readings for bench checks); false past the last line
 	bool (*diag_line)(uint8_t i, char *buf, uint8_t len);
 	// Optional: zero the counters behind diag_line (the debug link's RESET_COUNTERS)
@@ -218,6 +237,13 @@ typedef struct {
 
 extern const board_t board;
 
+// No key lock, the mic's held * and # being Quick and Context (board_t.no_key_lock): constant false in a build
+// without the HELD_STAR_QUICK trait (hal_traits.h), so none of that path is built
+static inline bool board_no_key_lock(void)
+{
+	return RFOUNDRY_HELD_STAR_QUICK && board.no_key_lock;
+}
+
 // The DMR modem plays the voice itself (CAP_MODEM_VOICE): constant false in a build without a packet modem
 // (hal_traits.h), so none of that path is built
 static inline bool board_modem_voice(void)
@@ -234,7 +260,18 @@ static inline const char *board_codec_id(void)
 	return hal_vocoder_id(board.vocoder);
 }
 
-// The entries of board.bands in force now: the receive-only extension counts only while it is on
+// The band table in force, band_count entries: board.bands, or on a board built with BOARD_BANDS_ALT (board.mk) the
+// board's own pick, one table per hardware variant start-up finds (another RF section with other synthesizer edges)
+#ifdef BOARD_BANDS_ALT
+const band_t *board_bands(void) __attribute__((pure));
+#else
+static inline const band_t *board_bands(void)
+{
+	return board.bands;
+}
+#endif
+
+// The entries of board_bands() in force now: the receive-only extension counts only while it is on
 static inline uint8_t board_band_count(void)
 {
 #if defined(CONFIG_RX_EXT) && !CONFIG_RX_EXT
@@ -267,11 +304,11 @@ static inline bool board_has_battery(void)
 	return (board.caps & CAP_NO_BATTERY) == 0;
 }
 
-// hz is in one of the radio's bands (board.bands), and one that may transmit when need_tx
+// hz is in one of the radio's bands (board_bands()), and one that may transmit when need_tx
 static inline bool board_in_band(uint32_t hz, bool need_tx)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		if (hz >= b->lo_hz && hz <= b->hi_hz && (b->tx || !need_tx)) {
 			return true;
 		}
@@ -316,18 +353,18 @@ static inline const hal_hwopt_t *board_hwopt_pending(void)
 static inline bool board_can_tx(void)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		if (board.bands[i].tx) {
+		if (board_bands()[i].tx) {
 			return true;
 		}
 	}
 	return false;
 }
 
-// The transmit band hz is in (an index into board.bands), or -1
+// The transmit band hz is in (an index into board_bands()), or -1
 static inline int board_tx_band(uint32_t hz)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		if (b->tx && hz >= b->lo_hz && hz <= b->hi_hz) {
 			return i;
 		}
@@ -374,26 +411,6 @@ static inline void board_gps_enable(bool on)
 	if (board.gps != NULL && board.gps->enable != NULL) {
 		board.gps->enable(on);
 	}
-}
-
-// Settings > Connections > Bluetooth took effect: use the module or ignore it (hal_input_t.bt_enable; a board
-// without a module has nothing to do)
-static inline void board_bt_enable(bool on)
-{
-	if (board.input != NULL && board.input->bt_enable != NULL) {
-		board.input->bt_enable(on);
-	}
-}
-
-// A Bluetooth module answered at start-up (hal_input_t.bt_stats, with CONFIG_BT_PTT): its setting does something
-static inline bool board_has_bt(void)
-{
-	if (board.input == NULL || board.input->bt_stats == NULL) {
-		return false;
-	}
-	hal_bt_stats_t st;
-	board.input->bt_stats(&st);
-	return st.present;
 }
 
 // The radio has a GPS receiver now: CAP_GPS with the driver built and, where the board detects the module at run time,
