@@ -2318,6 +2318,30 @@ static void dmr_start(bool codec)
 	run(50);
 }
 
+// A settings change on the current channel reaches the DMR call as well as the countdown (#1554).
+static void test_dmr_timeout_setting(void)
+{
+	dmr_start(true);
+	CHECK(sm.view.tot_s == 180 && sm.view.ch.tot_s == 0);
+	ui_svc_apply(UI_SET_TOT_S, 30);
+	CHECK(sm.view.tot_s == 30);
+	req(RREQ_PTT, 1);
+	run(29000);
+	CHECK(sm.view.state == RS_TX);
+	run(2000);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+	req(RREQ_PTT, 0);
+	run(600);
+
+	// Turning the limit off must also take effect without leaving the channel.
+	ui_svc_apply(UI_SET_TOT_S, 0);
+	req(RREQ_PTT, 1);
+	run(31000);
+	CHECK(sm.view.tot_s == 0 && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(600);
+}
+
 static void test_dmr_rx(void)
 {
 	dmr_start(false);
@@ -3975,6 +3999,8 @@ static void test_dmr_voice_features(void)
 	dmr_start(true);
 	chans[4].tot_s = 2;
 	reload_channel();
+	ui_svc_apply(UI_SET_TOT_S, 30);
+	CHECK(sm.view.tot_s == 2);	// the channel's own limit still wins
 	req(RREQ_PTT, 1);
 	run(3000);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
@@ -14619,6 +14645,7 @@ int main(void)
 	test_temp_bw_tone();
 	test_split();
 	test_tone_lists();
+	test_dmr_timeout_setting();
 	test_dmr_rx();
 	test_dmr_rssi_hold();
 	test_fm_rssi_raw();
