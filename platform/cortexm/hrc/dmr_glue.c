@@ -883,7 +883,7 @@ static bool ms_begin(dmr_access_t access)
 		return false;
 	}
 	tx_rf_due = false;
-	stm32_hrc_dmr_tx_prepare();
+	hrc_glue_dmr_tx_prepare();
 	return hrc6000_dmr_ms_begin(&eng, access);
 }
 
