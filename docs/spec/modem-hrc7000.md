@@ -1073,7 +1073,10 @@ The audio is not squelched: it carries noise while no signal is present, so a de
 Receiver noise reaches full scale (peak 32767) with the reset AF gain (measured).
 
 RadioFoundry reads it in the system interrupt (`platform/hrc7000/fm_rx_audio.c`): the DMR glue owns that interrupt and calls
-an FM hook for bit 14, in FM too, and the hook copies each half into a 128 ms ring for the APRS demodulator.
+an FM hook for bit 14, in FM too, and the hook copies each half into a 128 ms ring. The ring has a reader each for the
+APRS demodulator and the host audio stream ([usb-audio.md](usb-audio.md) 9.1), each with its own read position: the
+first reader to start turns the copy on, the last to stop turns it off. A half is dropped when it would overwrite
+samples a reader hasn't taken.
 
 ---
 
