@@ -263,6 +263,35 @@ static void test_read_id(void)
 	CHECK(n_words == 1 && words[0] == 0x1D3u);
 }
 
+// Each DCS read is the command, a dummy byte, then the answer; no reset (the ID read before it pulsed one)
+static const uint8_t dcs_bytes[] = { 0xFF, 0x00, 0x93, 0x41, 0xFF, 0x00, 0xFF, 0x93, 0xFF, 0x41 };
+static unsigned dcs_reads;
+static uint8_t f_read_dcs(void)
+{
+	return dcs_reads < sizeof dcs_bytes ? dcs_bytes[dcs_reads++] : 0xEE;
+}
+
+static void test_read_dcs_ids(void)
+{
+	uint8_t id[3] = { 1, 2, 3 }, reg[3] = { 4, 5, 6 };
+	ili9341_t p = { .bus = &bus, .width = 320, .height = 240, .variant = ILI9341_VARIANT_3 };
+	CHECK(!ili9341_read_dcs_ids(&p, id, reg));	// no read on the bus
+	CHECK(id[0] == 1 && reg[0] == 4);
+	static const ili9341_bus_t bus_rd = {
+		.begin = f_begin, .end = f_end, .cmd = f_cmd, .data = f_data, .pixels = f_pixels, .reset = f_reset,
+		.delay_ms = f_delay, .read = f_read_dcs,
+	};
+	p.bus = &bus_rd;
+	clear();
+	dcs_reads = 0;
+	CHECK(ili9341_read_dcs_ids(&p, id, reg));
+	CHECK(dcs_reads == sizeof dcs_bytes);
+	CHECK(id[0] == 0x00 && id[1] == 0x93 && id[2] == 0x41);
+	CHECK(reg[0] == 0x00 && reg[1] == 0x93 && reg[2] == 0x41);
+	CHECK(lows == 0 && depth == 0);
+	CHECK(n_words == 4 && words[0] == 0x104u && words[1] == 0x1DAu && words[2] == 0x1DBu && words[3] == 0x1DCu);
+}
+
 int main(void)
 {
 	test_command_variants();
@@ -271,6 +300,7 @@ int main(void)
 	test_rows();
 	test_rows_pixels4();
 	test_read_id();
+	test_read_dcs_ids();
 	if (failures) {
 		printf("ili9341Test: %d failure(s)\n", failures);
 		return 1;

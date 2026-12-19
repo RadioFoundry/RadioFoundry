@@ -46,7 +46,7 @@ def forwarded(link):
 def test_panel_variant(radio):
     line = find(diag_lines(radio), "lcd ")
     assert line, "no lcd line"
-    m = re.match(r"lcd v(\d+) (read|rec|dflt) id ([0-9A-F]{4})$", line)
+    m = re.match(r"lcd v(\d+) (read|boot|rec|dflt) id ([0-9A-F]{4})$", line)
     assert m, line
     assert int(m.group(1)) in PANEL_VARIANTS, line
     if m.group(2) == "read":
