@@ -1339,8 +1339,8 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 // The channel editor's whole channel (ui.md 2.1). Writing the channel in use drops its temporary changes: the radio
 // core re-reads it (codeplug_serial), and the edited values are what the user wants now. Whether it is the channel in
 // use is decided here on the UI task: the job runs on the housekeeping task, which must not touch ui_svc_view. A copy
-// of a channel of a kind takes its source's tag (job.id: the source); a plain channel in P25 or NXDN becomes a stored
-// one of that kind
+// of a channel of a kind takes its source's tag (job.id: the source); a plain channel in P25, NXDN or YSF becomes a
+// stored one of that kind
 static void write_channel_job(void *ctx)
 {
 	(void)ctx;

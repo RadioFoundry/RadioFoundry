@@ -166,7 +166,7 @@ const board_t board = {
 	.afsk = &d578uv_afsk,
 #endif
 #if CONFIG_AIR
-	// P25 and NXDN through the soft modem: receive on PC0's samples (rxtap_d578uv.c), transmit as PWM on PB9
+	// P25, NXDN and YSF through the soft modem: receive on PC0's samples (rxtap_d578uv.c), transmit as PWM on PB9
 	.air = &air_tap,
 	.baseband = &d578uv_baseband,
 #endif
