@@ -76,6 +76,25 @@ The stub entry reads no pins and does not touch PTT. On the HR_C7000 radios whos
 the input task's shared-PTT filter (`drivers/input/sharedptt`) works from the UART's receive time, whoever parses the
 bytes, so a stub upload can't key the radio.
 
+### Too little free RAM
+
+The host compares the stub's size with INFO's `region_size` before it sends anything. When the stub doesn't fit,
+`stubtool.py`, `f4stub.py`, `rfoundry` (through them) and the web flasher use the first stage's loader, whose RAM holds
+a larger stub:
+
+1. REBOOT mode 2 with the chip UID's low word ([debuglink.md](debuglink.md) 3.11).
+2. Close the port, wait 0.6 s, then open it again until VERSION answers with `stub=1`, for up to 30 s.
+3. Send the stub to the loader with the same STUB operations.
+
+| Answer | The host |
+|---|---|
+| REBOOT refused with reason 6, or the command or the mode isn't known or available | stops with nothing changed and names the radio's update mode |
+| REBOOT refused with reason 3 | asks to release PTT |
+| The loader doesn't answer within 30 s | stops with nothing written. The loader starts the application again after 60 s without a computer |
+| The stub doesn't fit the loader either | stops |
+
+A host that can't open the port again doesn't restart the radio.
+
 ## 4. Safety
 
 | Check | Where |

@@ -186,6 +186,25 @@ class RealStubtool(unittest.TestCase):
         self.assertTrue(any("doesn't answer" in m or "no answer" in m for m in logs), logs)
         os.rmdir(tmp)
 
+    def test_too_little_ram_and_no_loader(self):
+        """A RadioFoundry with less free RAM than the stub, and no first stage to restart into: rfoundry says the way on"""
+        from rfoundry import serialflash
+        stub_dir = os.path.join(serialflash._ROOT, "stub")
+        if stub_dir not in sys.path:
+            sys.path.insert(0, stub_dir)
+        stubtool = serialflash.tool("stubtool")
+        board, logs = cli.boards.get(stubroute.BOARDS[0]), []
+        fake = stubtool.FakeRFoundry((0x20000000, 4096), refuses=bytes([stubtool.DL_ST_REFUSED, stubtool.REBOOT_NO_LOADER]))
+        fake_serial = type(sys)("serial")
+        fake_serial.serial_for_url = lambda *a, **k: fake
+        with mock.patch.dict(sys.modules, {"serial": fake_serial}), mock.patch.object(stubtool, "pick_route"), \
+                mock.patch.object(stubtool, "debuglink_version", lambda radio: (True, board.debuglink_names[0])), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = stubroute.run(board, b"\x00" * 1024, "/dev/x", log=logs.append, stubtool=stubtool)
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("update mode" in m and "Nothing was changed" in m for m in logs), logs)
+        self.assertIsNone(fake.total)
+
 
 if __name__ == "__main__":
     unittest.main()

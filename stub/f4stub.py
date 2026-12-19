@@ -3467,6 +3467,10 @@ def self_test():
     except stubtool.DumpError as e:
         check(False, "rfoundry_enter refused the embedded STM32F4 stub: %s" % e)
     check(rfoundry.entered and bytes(rfoundry.mem[:len(stub_image())]) == stub_image(), "rfoundry_enter sends the embedded STM32F4 stub")
+    for key in sorted({BOARDS[b]["target"] for b in BOARDS if BOARDS[b].get("first_stage")}):
+        t = TARGETS[key]
+        stubtool.stub_restarts(check, quiet, lambda port, reopen, key=key: F4Radio(port, log=quiet, reopen=reopen, target=key),
+                               stub_image(key), t.run, (t.run, 16384))
     c7 = stubtool.rfoundry_stubs()[0x17000][1]
     noise = bytes((i * 37 + 11) & 0xFF for i in range(4096))
     fake_top = stub_image()[:8] + (RUN_ADDR + 0x100).to_bytes(4, "little") + stub_image()[12:]

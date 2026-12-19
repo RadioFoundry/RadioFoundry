@@ -819,6 +819,14 @@ def crc16_ccitt(data, crc=0xFFFF):
 
 STUB_MAGIC = 0x42533743                 # 'C7SB': the guard word of RadioFoundry's STUB command (docs/spec/debuglink.md 3.18)
 DL_STUB = 0x1A
+DL_VERSION, DL_INFO_CHIP, DL_REBOOT = 0x02, 0x0B, 0x0D     # docs/spec/debuglink.md 3.1, 3.9, 3.11
+DL_ST_UNKNOWN_CMD, DL_ST_BAD_ARG, DL_ST_UNAVAILABLE, DL_ST_REFUSED = 1, 2, 4, 7     # a reply's status (debuglink.md 2)
+REBOOT_LOADER = 2                       # REBOOT's mode: restart into the first stage's loader (3.11)
+REBOOT_TX, REBOOT_NO_LOADER = 3, 6      # its reasons to refuse
+LOADER_SETTLE_S = 0.6                   # the radio resets 250 ms after REBOOT's reply
+LOADER_WAIT_S = 30.0                    # from then to the loader answering on USB
+NO_LOADER = ("RadioFoundry on this radio has too little free RAM for the stub, and this build cannot restart into a loader "
+             "that has more. Nothing was changed. Install through the radio's update mode instead")
 DL_RX2 = 0x1E                           # the second receiver's SoC (docs/spec/debuglink.md 3.22)
 RX2_TOKEN = 0x47445242                  # 'BRDG'
 BRIDGE_LISTEN = 0.5                   # s: B's first stage greets more often than this; a stub is silent
@@ -1466,11 +1474,66 @@ class Radio:
         self.check_left_board(board)
         self.log("RadioFoundry doesn't answer, but the loader an earlier run left running does: carrying on with it")
 
-    def rfoundry_enter(self, image=None, entry=None, board=None, force=False, version=None):
+    def restart_into_loader(self):
+        """Restart a running RadioFoundry into its first stage's loader (REBOOT mode 2, boot/README.md) and wait until the
+        loader answers on USB. The loader takes a stub as RadioFoundry does, with more RAM for it. A radio that can't do
+        this refuses and stays as it is."""
+        if self.reopen is None:                 # the loader comes back as a new USB port
+            raise DumpError(NO_LOADER)
+        chip = self.dl_request(DL_INFO_CHIP, b"")
+        if chip[0] != 0 or len(chip) < 11:
+            raise DumpError(NO_LOADER)
+        try:
+            r = self.dl_request(DL_REBOOT, bytes([REBOOT_LOADER]) + bytes(chip[7:11]), retries=0)
+        except NoAnswer:
+            r = b"\0"                           # the reply got lost, or the port went first: the wait below tells
+        reason = r[1] if len(r) > 1 else None
+        if r[0] == DL_ST_REFUSED and reason == REBOOT_TX:
+            raise DumpError("RadioFoundry refused to restart: the radio is transmitting. Release PTT and run again")
+        if r[0] in (DL_ST_UNKNOWN_CMD, DL_ST_BAD_ARG, DL_ST_UNAVAILABLE) or (r[0] == DL_ST_REFUSED and reason == REBOOT_NO_LOADER):
+            raise DumpError(NO_LOADER)
+        if r[0] != 0:
+            raise DumpError("RadioFoundry refused to restart into the loader (status %d%s). Nothing was changed"
+                            % (r[0], "" if reason is None else ", reason %d" % reason))
+        self.log("RadioFoundry has too little free RAM for the stub: restarting into the first stage's loader, which has more")
+        self.wait_loader()
+
+    def loader_answers(self):
+        """Whether the first stage's loader answers the debug link's VERSION (stub=1), not the firmware still going down"""
+        try:
+            r = self.dl_request(DL_VERSION, b"", timeout=0.5, retries=0)
+        except DumpError:
+            return False
+        return r[:1] == b"\0" and b"stub=1" in r[1:].split(b"\n")
+
+    def wait_loader(self):
+        """The port opened again (self.reopen) until the loader answers there"""
+        time.sleep(LOADER_SETTLE_S)
+        end = time.monotonic() + LOADER_WAIT_S
+        while True:
+            try:
+                self.port.close()
+            except OSError:
+                pass
+            try:
+                self.port = self.reopen()
+                if self.loader_answers():
+                    return
+            except (DumpError, OSError):
+                pass                            # not back yet
+            if time.monotonic() > end:
+                raise DumpError("the radio restarted into its loader, but the loader did not answer on USB within %d s. "
+                                "Nothing was written. Check the cable. The radio starts RadioFoundry again after a minute "
+                                "without a computer; then run the same command again" % LOADER_WAIT_S)
+            time.sleep(0.3)
+
+    def rfoundry_enter(self, image=None, entry=None, board=None, force=False, version=None, in_loader=False):
         """Load the stub into a running RadioFoundry's free RAM over its debug link and jump to it (radio ON, RadioFoundry running). Without
         `image` the embedded stub whose base is the span RadioFoundry reports in STUB INFO is used; a given image must be linked
         for that span (checked). Afterwards the stub answers on the same port; --boot reset leaves it. A stub an earlier
         run left running (an install that stopped part way) is taken over instead, so the same command carries on.
+        A build that offers less RAM than the stub needs is restarted into the first stage's loader, which takes the stub
+        the same way (in_loader: the second pass, there).
         version: what debuglink_version already read from this port, so the debug link is probed once."""
         answered, name = version if version is not None else debuglink_version(self)
         if not answered:
@@ -1508,9 +1571,12 @@ class Radio:
             image = known[load][1]
         elif image is None:
             image = univ_for_board(stub_univ_image(), C7_BOARDS.get(board))
-        self.check_stub(image, load, size)
         if len(image) > size:
-            raise DumpError("stub image (%d bytes) does not fit RadioFoundry's free RAM (%d bytes)" % (len(image), size))
+            if in_loader:
+                raise DumpError("the stub (%d bytes) does not fit the loader's RAM (%d bytes)" % (len(image), size))
+            self.restart_into_loader()
+            return self.rfoundry_enter(image, entry, board, force, (answered, name), in_loader=True)
+        self.check_stub(image, load, size)
         entry = load if entry is None else entry
         self.log("RadioFoundry offers %d bytes of RAM at 0x%X; sending the %d-byte stub in %d-byte chunks" % (size, load, len(image), chunk))
         r = self.dl_request(DL_STUB, b"\x01" + STUB_MAGIC.to_bytes(4, "little") + len(image).to_bytes(4, "little")
@@ -3090,11 +3156,65 @@ class FakeRadio:
         return True
 
 
+def stub_restarts(check, quiet, radio, image, entry, loader):
+    """The restart into the first stage's loader, for this tool's self-test and f4stub.py's: radio(port, reopen) makes the
+    driver, image its stub, entry its run address (None: the span's base), loader the (base, size) the loader offers"""
+    global LOADER_SETTLE_S, LOADER_WAIT_S
+    small = (loader[0], len(image) - 4)
+
+    def enter(fake, reopen):
+        r = radio(fake, reopen)
+        r.attach, r.configure = lambda: None, lambda board: None
+        r.rfoundry_enter(image, entry)
+
+    def refused(fake, words, what, reopen=True):
+        try:
+            enter(fake, (lambda: fake) if reopen else None)
+            check(False, "%s: refused" % what)
+        except DumpError as e:
+            check(words in str(e) and not fake.entered and fake.total is None, "%s: %s" % (what, e))
+    was = LOADER_SETTLE_S, LOADER_WAIT_S
+    LOADER_SETTLE_S, LOADER_WAIT_S = 0, 2
+    try:
+        fake, opened = FakeRFoundry(small, loader), []
+        enter(fake, lambda: opened.append(1) or fake)
+        check(fake.restarts == 1 and fake.entered and bytes(fake.mem[:len(image)]) == image and len(opened) == 2,
+              "too little RAM: the stub goes in through the loader, once the loader answers (%d tries)" % len(opened))
+        fake = FakeRFoundry(loader, loader)
+        enter(fake, lambda: check(False, "the port is not opened again when the stub fits"))
+        check(fake.entered and not fake.restarts, "enough RAM: no restart")
+        for what, answer in (("no loader in the build", bytes([DL_ST_REFUSED, REBOOT_NO_LOADER])), ("mode 2 not known", bytes([DL_ST_BAD_ARG])),
+                             ("no REBOOT command", bytes([DL_ST_UNKNOWN_CMD])), ("REBOOT not available", bytes([DL_ST_UNAVAILABLE]))):
+            refused(FakeRFoundry(small, refuses=answer), "update mode", what)
+        refused(FakeRFoundry(small, refuses=bytes([DL_ST_REFUSED, REBOOT_TX])), "transmitting", "on the air")
+        refused(FakeRFoundry(small, refuses=bytes([DL_ST_REFUSED, 4])), "reason 4", "another reason")
+        fake = FakeRFoundry(small, loader)
+        refused(fake, "update mode", "a port that can't be opened again", reopen=False)
+        check(not fake.restarts, "a port that can't be opened again: the radio is not restarted")
+        refused(FakeRFoundry(small, small), "loader's RAM", "a loader with too little RAM too")
+        LOADER_WAIT_S = 0.2
+        fake = FakeRFoundry(small, loader)
+
+        def gone():
+            raise OSError("no port")
+        try:
+            enter(fake, gone)
+            check(False, "a loader that never comes back: reported")
+        except DumpError as e:
+            check("did not answer on USB" in str(e), "a loader that never comes back: %s" % e)
+    finally:
+        LOADER_SETTLE_S, LOADER_WAIT_S = was
+
+
 class FakeRFoundry:
     """A running RadioFoundry's debug link STUB command (docs/spec/debuglink.md 3.18) for the self-tests: offers `span`,
-    takes the image, enters if its CRC matches. Also used by f4stub.py's self-test."""
+    takes the image, enters if its CRC matches. Also used by f4stub.py's self-test. REBOOT mode 2 answers with the status
+    and reason of `refuses`, or restarts into the first stage's loader, which offers `loader` and says stub=1 from the
+    second VERSION on (the first is still the firmware's answer)."""
 
-    def __init__(self, span=(0x17000, 0x18000)):
+    def __init__(self, span=(0x17000, 0x18000), loader=None, refuses=None):
+        self.loader, self.refuses = loader, refuses
+        self.restarts = self.versions = 0
         self.span = span                            # (base, size) the "firmware" offers in STUB INFO
         self.timeout = 0.02
         self.out = b""
@@ -3114,9 +3234,16 @@ class FakeRFoundry:
         cmd, seq, n = b[2], b[3], b[4] | b[5] << 8
         p = b[6:6 + n]
         if cmd == 0x02:                             # VERSION: the board rfoundry_enter picks the stub profile by
-            rep = bytes([cmd | 0x80, seq]) + (14).to_bytes(2, "little") + b"\0board=DB25-D\n"
-            self.out = b"\xA5\x5A" + rep + crc16_ccitt(rep).to_bytes(2, "little")
-            return
+            self.versions += self.restarts
+            return self.reply(cmd, seq, b"\0board=DB25-D\n" + (b"stub=1\n" if self.versions > 1 else b""))
+        if cmd == DL_INFO_CHIP:                     # the UID's low word at offset 7
+            return self.reply(cmd, seq, bytes(7) + b"\x44\x33\x22\x11" + bytes(17))
+        if cmd == DL_REBOOT:
+            assert p == bytes([REBOOT_LOADER]) + b"\x44\x33\x22\x11"
+            if self.refuses is not None:
+                return self.reply(cmd, seq, self.refuses)
+            self.restarts, self.span = 1, self.loader
+            return self.reply(cmd, seq, b"\0\0")
         assert cmd == DL_STUB
         op, st, body = p[0], 0, b""
         if op == 0:
@@ -3131,7 +3258,13 @@ class FakeRFoundry:
         elif op == 3:
             st = 0 if zlib.crc32(bytes(self.mem[:self.total])) == self.crc else 4
             self.entered = st == 0
-        rep = bytes([cmd | 0x80, seq]) + (1 + len(body)).to_bytes(2, "little") + bytes([st]) + body
+        self.reply(cmd, seq, bytes([st]) + body)
+
+    def close(self):
+        pass
+
+    def reply(self, cmd, seq, payload):
+        rep = bytes([cmd | 0x80, seq]) + len(payload).to_bytes(2, "little") + payload
         self.out = b"\xA5\x5A" + rep + crc16_ccitt(rep).to_bytes(2, "little")
 
 
@@ -3688,6 +3821,8 @@ def self_test():
     ro.attach = lambda: None
     ro.rfoundry_enter(fake_stub(0x17000, 0x18000))
     check(rfoundry.entered, "rfoundry_enter loads a given image that fits the span")
+    # too little RAM for the stub: RadioFoundry restarts into the first stage's loader, which takes the stub
+    stub_restarts(check, quiet, lambda port, reopen: Radio(port, log=quiet, reopen=reopen), univ, None, (0x17000, 0x18000))
     mute = FakeRadio(images)
     mute.out.clear()
     try:

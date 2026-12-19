@@ -40,19 +40,19 @@ export function debugLinkReader(link) {
 // a fresh enumeration; onHandOver: the debug link's port now belongs to the loader; board: the radio's f4stub entry of
 // data/flash-boards.json, whose record the loader needs before it reaches the SPI flash; nandParts: its nand_parts. A loader that refuses the
 // record is restarted into RadioFoundry before the error goes up.
-export function f4LoaderReader(link, { stubJson, reopen, board, nandParts = null, log = () => {}, onHandOver = () => {} }) {
+export function f4LoaderReader(link, { stubJson, reopen, board, nandParts = null, log = () => {}, onHandOver = () => {}, wait }) {
 	let stub = null, holding = false;
 	return {
 		id: "f4-loader",
-		get used() { return !!stub?.jumped; },
+		get used() { return !!(stub?.jumped || stub?.restarted); },
 		get spiSize() { return holding ? stub.info?.spiSize || null : null; },
 		open: async (progress = () => {}) => {
 			try {
 				const json = await stubJson();
 				stub = new F4Stub(link.s, { log, reopen, board, nandParts });
-				await stub.enterFromRFoundry(f4Image(json, stub.t.key), progress, { entry: f4StubEntry(json, stub.t.key).run });
+				await stub.enterFromRFoundry(f4Image(json, stub.t.key), progress, { entry: f4StubEntry(json, stub.t.key).run, wait });
 			} catch (e) {
-				if (!stub?.jumped) {
+				if (!stub?.jumped && !stub?.restarted) {
 					log(`the loader did not start (${e.message}); reading over the debug link`);
 					return false;
 				}

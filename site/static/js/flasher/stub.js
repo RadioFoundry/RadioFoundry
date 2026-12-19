@@ -14,7 +14,7 @@
 
 import { be32, concat, crc32, le32, sleep, u32le } from "./bytes.js";
 import { decodeBlock } from "./lz4.js";
-import { CableError, Link, LinkError, crc16 } from "./link.js";
+import { CableError, CMD, Link, LinkError, crc16 } from "./link.js";
 import * as protect from "./protect.js";
 
 // USB-serial chips known to take the boot ROM load well (adapter.js names a cable by these)
@@ -49,6 +49,11 @@ export const LINK_CHECK_BYTES = 256 * 1024, LINK_CHECK_MS = 5000, LINK_CHECK_ROU
 export const INSTALL_TRIES = 3;	// runs of the one write path in an install, the first included (stubtool.py INSTALL_TRIES)
 // checkLink reads the program flash's bootloader area, below every board's application start (stubtool.py LINK_READ_AT)
 export const LINK_READ_AT = 0x1000, LINK_READ_END = 0xC000;
+
+// Debug link REBOOT (docs/spec/debuglink.md 3.11): the mode that restarts into the first stage's loader, the reasons to
+// refuse, and the time from the reset to the loader answering on USB
+export const REBOOT_LOADER = 2, REBOOT_TX = 3, REBOOT_NO_LOADER = 6, LOADER_SETTLE_MS = 600, LOADER_WAIT_MS = 30000;
+const NO_LOADER = "RadioFoundry on this radio has too little free RAM for the loader, and this build cannot restart into one that has more. Nothing was changed. Install through the radio's update mode instead";
 
 // A request turned down for what it is (wrong image, wrong radio, a protected or codec sector), before anything is
 // written: the same again gives the same answer, so keepWriting passes it on as it is (stubtool.py Refusal)
@@ -724,8 +729,44 @@ export class Stub {
 		}
 	}
 
-	// entry: where RadioFoundry jumps (the offered load address unless the stub runs elsewhere, as the STM32F4 one does)
-	async enterFromRFoundry(image, progress = () => {}, { entry = null } = {}) {
+	// Restart a running RadioFoundry into its first stage's loader (REBOOT mode 2, boot/README.md) and wait until the
+	// loader answers on USB. The loader takes a stub as RadioFoundry does, with more RAM for it. A radio that can't do this
+	// refuses and stays as it is (stubtool.py restart_into_loader). restarted: the debug link's port is gone
+	async restartIntoLoader(link, { settleMs = LOADER_SETTLE_MS, waitMs = LOADER_WAIT_MS } = {}) {
+		if (!this.reopen) throw new StubError(NO_LOADER);	// the loader comes back as a new USB port
+		let sent = false;
+		try {
+			const chip = await link.request(CMD.INFO_CHIP);
+			sent = true;
+			await link.request(CMD.REBOOT, concat(new Uint8Array([REBOOT_LOADER]), chip.subarray(6, 10)));	// the UID's low word
+		} catch (e) {
+			// REBOOT's reply lost, or the port gone first: whether the loader comes back tells
+			const lost = sent && e.status === undefined;
+			if (!lost && !(e instanceof LinkError)) throw e;
+			if (e.status === 7 && e.reason === REBOOT_TX) throw new StubError("RadioFoundry refused to restart: the radio is transmitting. Release PTT and try again");
+			if ([1, 2, 4].includes(e.status) || (e.status === 7 && e.reason === REBOOT_NO_LOADER)) throw new StubError(NO_LOADER);
+			if (!lost) throw new StubError(`RadioFoundry did not restart into the loader (${e.message}${e.reason === undefined ? "" : `, reason ${e.reason}`})`);
+		}
+		this.restarted = true;
+		this.log("RadioFoundry has too little free RAM for the stub: restarting into the first stage's loader, which has more");
+		await sleep(settleMs);
+		const end = Date.now() + waitMs;
+		for (let n = 0; ; n++) {
+			try { await this.s.close?.(); } catch (e) { /* gone */ }
+			try {
+				this.s = await this.reopen(n);
+				// stub=1: the loader, not the firmware still going down
+				if ((await new Link(this.s).version()).stub === "1") return;
+			} catch (e) { /* not back yet */ }
+			if (Date.now() > end) throw new StubError(`the radio restarted into its loader, but the loader did not answer on USB within ${Math.round(waitMs / 1000)} s. Nothing was written. Check the cable. The radio starts RadioFoundry again after a minute without a computer; then connect again`);
+			await sleep(300);
+		}
+	}
+
+	// entry: where RadioFoundry jumps (the offered load address unless the stub runs elsewhere, as the STM32F4 one does).
+	// A build that offers less RAM than the stub needs is restarted into the first stage's loader, which takes the stub the
+	// same way (inLoader: the second pass, there). wait: restartIntoLoader's times
+	async enterFromRFoundry(image, progress = () => {}, { entry = null, inLoader = false, wait = {} } = {}) {
 		const link = new Link(this.s);
 		const dl = async (payload, what) => {
 			let last;
@@ -741,7 +782,11 @@ export class Stub {
 		};
 		const offer = await Stub.rfoundryOffer(link, { strict: true });
 		if (!offer) throw new StubError("this RadioFoundry build cannot hand over to the loader (built without CONFIG_STUB_ENTRY)");
-		if (image.length > offer.size) throw new StubError(`the stub (${image.length} bytes) does not fit RadioFoundry's free RAM (${offer.size} bytes)`);
+		if (image.length > offer.size) {
+			if (inLoader) throw new StubError(`the stub (${image.length} bytes) does not fit the loader's RAM (${offer.size} bytes)`);
+			await this.restartIntoLoader(link, wait);
+			return this.enterFromRFoundry(image, progress, { entry, inLoader: true });
+		}
 		if (entry === null) univFits(image, offer.load, [offer.load, offer.size]);
 		this.log(`RadioFoundry offers ${offer.size} bytes of RAM at 0x${offer.load.toString(16)}; sending the ${image.length}-byte stub`);
 		await dl(concat(new Uint8Array([1]), le32(STUB_MAGIC), le32(image.length), le32(crc32(image)), le32(entry ?? offer.load)), "the stub transfer");

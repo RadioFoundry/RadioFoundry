@@ -599,7 +599,7 @@ Request: mode u8, token u32. Reply: the status and a reason byte.
 |---|---|
 | 0 | normal reset (`NVIC_SystemReset`; on the HR_C7000 a watchdog reset, transmitter off first ([watchdog.md](watchdog.md) 3)): the vendor bootloader runs, then the application |
 | 1 | ROM DFU: reset, then straight into ST's system-memory bootloader (USB DfuSe, `0483:DF11`). Only at RDP level 0 |
-| 2 | loader: reset, then the first stage's loader instead of the application ([boot/README.md](../../boot/README.md)). Only on a radio whose first stage keeps a restart word (`board.mk` `BOOT_KEPT`), in a build with the crash log (`CONFIG_CRASH_LOG`) |
+| 2 | loader: reset, then the first stage's loader instead of the application ([boot/README.md](../../boot/README.md)). Only on a radio whose first stage keeps a restart word (`board.mk` `BOOT_KEPT`), in a build with the crash log (`CONFIG_CRASH_LOG`). The host tools use it when a stub doesn't fit the running firmware's RAM ([stub-entry.md](stub-entry.md) 3) |
 
 The token must be the low 32 bits of the chip UID (INFO_CHIP offset 7), so a stray frame can't reboot the radio.
 The checks, at the request and again just before the reset:

@@ -17,7 +17,7 @@ import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fa
 import { F4Stub, f4Image, f4StubHeader, gd32Sectors, at32Sectors, u5Sectors, HDR, APP_BASE, GD32_MAGIC, AT32_MAGIC, U5_MAGIC, MEM_SPI, OP, GFX, SCREEN_FACTORY, gfxText, TARGETS, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
 import { codecSegments, describedCodec, readCodec } from "../static/js/flasher/codecsave.js";
 import { OK, Stub, StubError, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
-import { CableError, Link, probe } from "../static/js/flasher/link.js";
+import { CableError, Link, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { readRadio } from "../static/js/flasher/backup.js";
 import { f4LoaderReader } from "../static/js/flasher/readers.js";
 
@@ -1105,6 +1105,85 @@ test("f4stub: the STM32U5 writes whole 16-byte units; the commit is the first un
 	assert.equal(u5Sectors().length, 256);
 	assert.equal(u5Sectors(4096).length, 512);
 	assert.equal(u5Sectors(8192).length, 512);	// never past the family's largest
+});
+
+// ---- RadioFoundry with less free RAM than the stub needs: restarted into its first stage's loader (debuglink.md 3.11)
+
+// A radio that offers `room` bytes, answers REBOOT mode 2 with `refuses`, or restarts into a loader that offers `loader`
+// bytes and says stub=1 from its second VERSION on (the first is still the firmware's answer)
+async function smallRoom({ room = 4096, loader = 16384, refuses = null } = {}) {
+	const { radio } = await running();
+	radio.restarts = radio.versions = radio.begins = 0;
+	const answer = radio.serialAnswer.bind(radio);
+	radio.serialAnswer = (req) => {
+		const f = req[0] === 0xA5 ? parseFrames(req)[0] : null;
+		if (f?.cmd === 0x0D) {
+			assert.equal(f.payload[0], 2);
+			assert.ok(equal(f.payload.subarray(1), radio.uid.subarray(0, 4)), "the UID's low word");
+			if (!refuses) radio.restarts++;
+			return frame(f.cmd | 0x80, f.seq, new Uint8Array(refuses || [0, 0]));
+		}
+		if (f?.cmd === 0x02 && radio.restarts && ++radio.versions > 1) return frame(f.cmd | 0x80, f.seq, new TextEncoder().encode("\0stub=1\n"));
+		const r = answer(req);
+		if (f?.cmd !== 0x1A) return r;
+		if (f.payload[0] === 1) radio.begins++;
+		if (f.payload[0] !== 0) return r;
+		const p = parseFrames(r)[0].payload.slice(), size = radio.restarts ? loader : room;
+		p.set([size & 0xFF, size >> 8, 0, 0], 9);	// after the status: magic, load address, then the size
+		return frame(f.cmd | 0x80, f.seq, p);
+	};
+	return radio;
+}
+const wait = { settleMs: 0, waitMs: 1500 };
+const handOver = (radio, opts = {}) => {
+	const s = new F4Stub(radio.serialStream(), { log: quiet, reopen: async () => radio.serialStream(), board: boards[radio.board.id], ...opts });
+	return [s, s.enterFromRFoundry(image, () => {}, { entry: stubJson.run, wait })];
+};
+
+test("too little free RAM for the stub: RadioFoundry restarts into the first stage's loader, which takes the stub", async () => {
+	const radio = await smallRoom();
+	let opened = 0;
+	const [s, entered] = handOver(radio, { reopen: async () => { opened++; return radio.serialStream(); } });
+	await entered;
+	assert.deepEqual([radio.restarts, radio.versions, radio.begins, opened], [1, 2, 1, 2], "the stub goes out once the loader answers");
+	assert.ok(s.jumped && radio.events.includes("stub (from RadioFoundry)"));
+	const roomy = await smallRoom({ room: 8192 });
+	await handOver(roomy)[1];
+	assert.equal(roomy.restarts, 0, "enough RAM: no restart");
+});
+
+test("too little free RAM and no loader to restart into: refused with the way on, the radio as it was", async () => {
+	for (const [refuses, words] of [[[7, 6], /update mode/], [[1], /update mode/], [[2], /update mode/], [[4], /update mode/], [[7, 3], /transmitting/], [[7, 4], /reason 4/]]) {
+		const radio = await smallRoom({ refuses });
+		const [s, entered] = handOver(radio);
+		await assert.rejects(entered, words, String(refuses));
+		assert.deepEqual([radio.begins, !!s.restarted], [0, false]);
+	}
+	const radio = await smallRoom();
+	await assert.rejects(handOver(radio, { reopen: null })[1], /update mode/);
+	assert.equal(radio.restarts, 0, "a port this page can't open again: not restarted");
+	await assert.rejects(handOver(await smallRoom({ loader: 4096 }))[1], /the loader's RAM/);
+	const lost = await smallRoom();
+	const [s, entered] = handOver(lost, { reopen: async () => { throw new Error("not back yet"); } });
+	await assert.rejects(entered, /did not answer on USB/);
+	assert.ok(s.restarted && lost.begins === 0);
+});
+
+test("backup through the loader: a restart that loses the radio is an error, a refused one reads over the debug link", async () => {
+	const open = (radio, reopen) => {
+		let handed = 0;
+		const r = f4LoaderReader(new Link(radio.serialStream()), { stubJson: async () => stubJson, reopen, board: boards[radio.board.id], onHandOver: () => handed++, wait });
+		return [r, r.open().then((v) => [v, handed], (e) => [e, handed])];
+	};
+	const refused = await smallRoom({ refuses: [7, 6] });
+	const [a, first] = open(refused, async () => refused.serialStream());
+	assert.deepEqual(await first, [false, 0]);
+	assert.equal(a.used, false);
+	const radio = await smallRoom();
+	const [b, second] = open(radio, async () => { throw new Error("not back yet"); });
+	const [e, handed] = await second;
+	assert.match(e.message, /did not answer on USB/);
+	assert.deepEqual([handed, b.used], [1, true]);
 });
 
 // A radio whose image starts with RadioFoundry's first stage (boot/README.md): a stage of `seed` followed by an application
