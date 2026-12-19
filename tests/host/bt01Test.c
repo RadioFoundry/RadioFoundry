@@ -16,6 +16,7 @@ static const uint8_t open_pl[] = { 0x01, 'A', 'N', 'Y', '-', 'U', 'V', ' ', 'C',
 static const uint8_t check_end[] = { 0x64, 'C', 'O', 'M', ' ', 'C', 'H', 'E', 'C', 'K', ' ', 'E', 'N', 'D' };
 
 static hal_bt_mic_view_t view;
+static hal_bt_mic_fix_t fix = { .alt_m = INT32_MIN, .utc_hms = 0xFFFFFFFFu, .speed_kmh = 0xFFFFu };
 static uint8_t out[BT01_OUT];
 
 static void pl(bt01_t *m, const uint8_t *p, uint16_t n)
@@ -36,7 +37,7 @@ static bt01_zone_t zc = { .index = BT01_NO_ZONE };	// the core's last answer abo
 // others), then the answer does
 static int ask_answered(bt01_t *m, uint8_t index)
 {
-	if (bt01_ask_zone(m, &view, &zc) != index || bt01_next(m, &view, "", &zc, 0, out) != 0) {
+	if (bt01_ask_zone(m, &view, &zc) != index || bt01_next(m, &view, "", &zc, &fix, 0, out) != 0) {
 		return 0;
 	}
 	memset(&zc, 0, sizeof(zc));
@@ -51,7 +52,7 @@ static int ask_answered(bt01_t *m, uint8_t index)
 static uint16_t next(bt01_t *m, uint32_t now)
 {
 	memset(out, 0xEE, sizeof(out));
-	uint16_t n = bt01_next(m, &view, "BT Soft Ver:1.0", &zc, now, out);
+	uint16_t n = bt01_next(m, &view, "BT Soft Ver:1.0", &zc, &fix, now, out);
 	if (n != 0u) {
 		CHECK(n <= BT01_OUT);
 		CHECK(out[n - 1u] == bt01_sum(out, (uint16_t)(n - 1u)));
@@ -385,6 +386,128 @@ static void test_timeout(void)
 	CHECK(next(&m, 0) == 0);
 }
 
+// A hold ends 60 s after PTT went down, even with frames still coming: a lost release never keys for long
+static void test_ptt_cap(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	pl(&m, open_pl, sizeof(open_pl));
+	v_frame(&m, 1, 0, 0);
+	(void)bt01_tick(&m, 1000);
+	uint32_t t = 1000;
+	for (; t < 1000u + 59000u; t += 4000u) {
+		static const uint8_t ka = 0x61;
+		pl(&m, &ka, 1);
+		(void)bt01_tick(&m, t);
+		CHECK(m.ptt);
+	}
+	static const uint8_t ka = 0x61;
+	pl(&m, &ka, 1);
+	(void)bt01_tick(&m, 1000u + 60000u + 16u);
+	CHECK(!m.ptt && m.linked && (m.due & BT01_P_STATUS) != 0u);
+	v_frame(&m, 1, 0, 0);			// the next press keys again
+	(void)bt01_tick(&m, 1000u + 61000u);
+	CHECK(m.ptt);
+}
+
+// On FM no call push goes (the microphone's Bluetooth voice needs that), the status does; on DMR both
+static void test_fm_call(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	set_view();
+	view.mode = RADIO_MODE_FM;
+	pl(&m, open_pl, sizeof(open_pl));
+	pl(&m, check_end, sizeof(check_end));
+	m.ack_due = false;
+	view.call = HAL_BT_MIC_TX;
+	bt01_changed(&m, BT01_P_CALL);
+	uint32_t t = 1000;
+	int calls = 0, status = 0;
+	for (int i = 0; i < 8; i++, t += BT01_PUSH_GAP_MS) {
+		uint16_t n = next(&m, t);
+		calls += n != 0u && out[0] == 0x5E;
+		status += n == 16u && out[0] == 0x5A && (out[3] & BT01_ST_TX) != 0u;
+	}
+	CHECK(calls == 0 && status >= 1);
+	view.mode = RADIO_MODE_DMR;
+	bt01_changed(&m, BT01_P_CALL);
+	calls = 0;
+	for (int i = 0; i < 8; i++, t += BT01_PUSH_GAP_MS) {
+		calls += next(&m, t) != 0u && out[0] == 0x5E;
+	}
+	CHECK(calls == 1);
+}
+
+// Received audio to the microphone: its speaker amplifier on (5B 01) ahead of other pushes, off after (5B 00)
+static void test_speaker(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	set_view();
+	bt01_speaker(&m, true);			// not linked: nothing
+	CHECK(next(&m, 0) == 0);
+	pl(&m, open_pl, sizeof(open_pl));
+	pl(&m, check_end, sizeof(check_end));
+	m.ack_due = false;
+	bt01_changed(&m, BT01_P_ZONE);
+	bt01_speaker(&m, true);
+	CHECK(next(&m, 5000) == 3 && out[0] == 0x5B && out[1] == 1);
+	bt01_speaker(&m, true);			// no change: nothing more
+	CHECK(next(&m, 5000 + BT01_PUSH_GAP_MS) != 0 && out[0] != 0x5B);
+	bt01_speaker(&m, false);
+	CHECK(next(&m, 5000 + BT01_PUSH_GAP_MS) == 3 && out[0] == 0x5B && out[1] == 0);
+}
+
+// The clock (04 51) in local time, the GPS page (04 52) and the status's GPS bits from the radio's fix
+static void test_gps(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	set_view();
+	pl(&m, open_pl, sizeof(open_pl));
+	pl(&m, check_end, sizeof(check_end));
+	m.ack_due = false;
+	static const uint8_t ask51[] = { 0x04, 0x51 }, ask52[] = { 0x04, 0x52 }, ask5a[] = { 0x04, 0x5A };
+	pl(&m, ask51, 2);
+	uint16_t n = next(&m, 0);
+	CHECK(n == 12 && out[2] == 0 && out[3] == 0 && out[6] == 0);	// no time yet: blank
+	pl(&m, ask52, 2);
+	n = next(&m, 0);
+	CHECK(n == 94 && out[2] == 0 && out[19] == 0);			// no position: blank
+	fix.gps = HAL_BT_MIC_GPS_ON | HAL_BT_MIC_GPS_FIX;
+	fix.lat = 307160930;
+	fix.lon = -979394550;
+	fix.alt_m = 296;
+	fix.speed_kmh = 20;
+	fix.date = 120326;		// 12 March 2026
+	fix.utc_hms = 13005;		// 01:30:05 UTC
+	fix.tz_min = -360;		// UTC-6: 11 March, 19:30:05
+	pl(&m, ask51, 2);
+	n = next(&m, 0);
+	CHECK(n == 12 && out[0] == 0x04 && out[1] == 0x51 && out[2] == 19 && out[3] == 30 && out[4] == 5 &&
+	      (out[6] | out[7] << 8) == 2026 && out[8] == 3 && out[9] == 11);
+	pl(&m, ask52, 2);
+	n = next(&m, 0);
+	CHECK(n == 94 && memcmp(out + 2, "30.716093N", 10) == 0 && memcmp(out + 17, "097.939455W", 11) == 0);
+	CHECK(memcmp(out + 32, "V:12.4mph", 9) == 0 && memcmp(out + 57, "H:971ft", 7) == 0);
+	CHECK(memcmp(out + 67, "26-03-11", 8) == 0 && memcmp(out + 77, "19:30:05", 8) == 0);
+	pl(&m, ask5a, 2);
+	n = next(&m, 0);
+	CHECK(n == 2u + 0x0Eu + 1u && out[4] == (BT01_ST_GPS_ON | BT01_ST_GPS_FIX));
+	bt01_changed(&m, 0);
+	n = next(&m, 1000);
+	CHECK(n == 16 && out[0] == 0x5A && out[3] == (BT01_ST_GPS_ON | BT01_ST_GPS_FIX));
+	fix.gps = HAL_BT_MIC_GPS_ON;
+	bt01_changed(&m, 0);
+	n = next(&m, 2000);
+	CHECK(n == 16 && out[3] == BT01_ST_GPS_ON);
+	memset(&fix, 0, sizeof(fix));
+	fix.alt_m = INT32_MIN;
+	fix.utc_hms = 0xFFFFFFFFu;
+	fix.speed_kmh = 0xFFFFu;
+}
+
 static unsigned cable_feed(bt01_cable_t *c, bt01_t *m, const uint8_t *b, unsigned n)
 {
 	unsigned frames = 0;
@@ -449,6 +572,10 @@ int main(void)
 	test_blocks();
 	test_zone_list();
 	test_timeout();
+	test_ptt_cap();
+	test_fm_call();
+	test_gps();
+	test_speaker();
 	test_cable();
 	if (failures) {
 		printf("# bt01Test FAILED (%d)\n", failures);

@@ -335,8 +335,15 @@ static void audio_tick(uint32_t now, bool on)
 		// The module opens its audio link itself: the path follows that link, not the radio's audio
 		path = !bt.audio || !(mic || spk) ? BT_ROUTE_NONE : radio == BT_RADIO_TX ? BT_ROUTE_TX : BT_ROUTE_RX;
 	}
-	if (path != routed && port->route != NULL) {
-		port->route(path, cfg.local_speaker);
+	if (path != routed) {
+		if (port->route != NULL) {
+			port->route(path, cfg.local_speaker);
+		}
+#if BT_SPKMIC
+		lock();
+		bt_spkmic_audio(path);	// a speaker microphone's own speaker follows
+		unlock();
+#endif
 	}
 	routed = path;
 }
@@ -545,6 +552,13 @@ static void hal_mic_zone(uint8_t index, const char *name, uint8_t size)
 {
 	lock();
 	bt_spkmic_zone(index, name, size);
+	unlock();
+}
+
+static void hal_mic_fix(const hal_bt_mic_fix_t *f)
+{
+	lock();
+	bt_spkmic_fix(f);
 	unlock();
 }
 
@@ -826,6 +840,7 @@ const hal_bt_t bt_dev_hal = {
 	.mic_view = hal_mic_view,
 	.mic_setting = hal_mic_setting,
 	.mic_zone = hal_mic_zone,
+	.mic_fix = hal_mic_fix,
 #endif
 #if CONFIG_BT_HOSTLINK
 	.stream = &bt_stream,
