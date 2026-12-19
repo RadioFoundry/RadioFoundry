@@ -191,6 +191,28 @@ class SecondLanguage(unittest.TestCase):
 		self.assertEqual(strings["flash.title"], "Instalar (es)")
 		self.assertIn("flash.build.pack_text", strings)	# English fills in
 
+	def test_privacy_page(self):
+		# both forms, in each language, with their script and its strings; the flash page's notice and the Support
+		# page link to it, and no email address is left in the notice
+		for prefix in ("", "es/"):
+			page = self.read(prefix + "support/privacy.html")
+			for el in ('<form id="privacy-erase"', 'id="privacy-saved-list"', 'id="privacy-ids"', 'id="privacy-my-ip"',
+				   '<form id="privacy-ask"', '<option value="copy">', '<option value="object">', '<option value="other">',
+				   'id="privacy-message"', 'type="email" id="privacy-email"', 'static/js/privacy.js'):
+				self.assertIn(el, page, prefix)
+			strings = json.loads(re.search(r'<script type="application/json" id="i18n">(.*?)</script>', page, re.S)
+					     .group(1).replace("<\\/", "</"))
+			self.assertIn("privacy.count.flashes.other", strings)
+			self.assertIn("flash.task.install", strings)
+			flash = self.read(prefix + "flash/index.html")
+			link = 'href="%ssupport/privacy.html"' % ("../../es/" if prefix else "../")
+			self.assertIn(link, flash)
+			self.assertIn('<details class="wrap flash-log small" id="privacy">', flash)
+			self.assertNotIn("mailto:", flash)
+			self.assertNotIn("privacy-mail", flash)
+			self.assertIn(link, self.read(prefix + "support/index.html"))
+		self.assertIn('<html lang="es" dir="ltr">', self.read("es/support/privacy.html"))
+
 	def test_codeplug_page_has_its_scripts_keys(self):
 		# the page gets the keys under a few prefixes only: one outside them shows as the key itself (flash.net.*)
 		strings = json.loads(re.search(r'<script type="application/json" id="i18n">(.*?)</script>',

@@ -63,6 +63,8 @@ import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, runsOriginal, BOOTLOADER } from "./origversion.js";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js";
 import { toSerial, CLICK_WAIT_MS } from "./netmode.js";
+import { API } from "../api.js";
+import { rememberId } from "../privacydata.js";
 
 // ---------------------------------------------------------------------------------------------------------------
 // strings and DOM
@@ -144,13 +146,13 @@ const initialState = () => ({
 	customPicked: false,	// the Custom card picked before any feature changed
 	build: null,		// a custom build in progress: {selection, text, error}
 	useId: null,		// the flash log's id for this use (see useId)
+	endedUse: null,		// the flash log id of the use that ended last, shown under the step (useIdLine)
 	openGroups: new Set(),	// feature groups expanded on the build step
 	openTip: null,		// the feature whose ⓘ bubble is open
 });
 const S = initialState();
 
-// Custom builds and the flash log
-const API = "https://api.radiofoundry.org/v1/";
+// Custom builds and the flash log (API: ../api.js)
 // minimal non-invasive reporting for helping the RadioFoundry project track programming failures; opt out with
 // ?reporting=0
 const FLASH_LOG = new URLSearchParams(location.search).get("reporting") !== "0";
@@ -338,10 +340,28 @@ function flashStarted(what) {
 	const id = useId();
 	if (!id) return null;
 	S.useId = null;
+	S.endedUse = null;	// a new use: the last one's ID line goes until this one ends
+	showUseId();
 	const sent = fetch(new URL("flashes", API), { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ id, tool: "web", tool_version: S.data.site.version || "", languages: browserLanguages(), ...stockLog(), ...(S.adapter ? { adapter: S.adapter } : {}), ...what }) }).catch(() => {});
 	S.lastFlashId = id;
-	return (S.lastStarted = { id, sent, marked: new Set() });
+	return (S.lastStarted = { id, sent, marked: new Set(), task: what?.task || S.task || "" });
+}
+
+// The ended use's flash log ID, small under the step, for privacy requests (support/privacy.html); render() places
+// the line, flashFinished() fills it
+function useIdLine() {
+	render.useId = h("p", { class: "small muted use-id" });
+	showUseId();
+	return render.useId;
+}
+
+function showUseId() {
+	const el = render.useId, id = S.endedUse;
+	if (!el) return;
+	el.replaceChildren(...(id ? [t("flash.use_id.label"), " ", h("code", {}, id), " · ",
+		h("a", { href: `${HOME}support/privacy.html` }, t("flash.use_id.link"))] : []));
+	el.hidden = !id;
 }
 
 // A milestone of the use: first_byte, last_byte (data on the radio) or verify (the check after, with its outcome). Each is
@@ -360,6 +380,10 @@ async function flashFinished(started, error = null) {
 	if (error) errorText(error);
 	else diag.note("flash finished");
 	if (!started) return;
+	// the ID is shown and remembered for the privacy page (privacydata.js) once the use ends, fail or not
+	S.endedUse = started.id;
+	rememberId({ id: started.id, kind: "use", task: started.task, radio: S.radio?.name || "" });
+	showUseId();
 	await started.sent;
 	// the readout may have come after the start (the backup task), so the end carries it too
 	const body = { ...stockLog(), ...(error ? { result: "fail", reason: errorText(error).slice(0, 300) } : { result: "success" }),
@@ -911,7 +935,7 @@ function render() {
 		|| { update: updateView, radio: radioView, build: buildView, bundle: bundleView, symptom: symptomView, recover: recoverView, restart: restartView }[step];
 	// no page-wide "stay on this page": each progress bar shows it while its transfer runs (dom.js progressBar), so it
 	// appears once, and only when a transfer is under way
-	app.append(view());
+	app.append(view(), useIdLine());
 	app.append(h("div", { class: "nav-bar" },
 		h("div", { class: "nav-back" },
 			// not out of a step the backend can't leave half way (a second chip's install after the first's)
@@ -3466,6 +3490,7 @@ function reportMeta() {
 	const last = diag.lastError();
 	return {
 		tool: "web", tool_version: S.data?.site?.version || S.data?.site?.git || "", board: S.board?.id || S.radio?.id || "", task: S.task || "",
+		radio_name: S.radio?.name || "",	// not sent: the privacy page's list of remembered IDs (report.js)
 		step: String(stepsFor()?.[S.step] ?? S.step ?? ""), flash_id: S.lastFlashId || undefined, adapter: S.adapter || undefined,
 		// no step's verdict and no error: the user reports on their own, e.g. a page that stopped answering
 		result: S.reportResult || (last ? "failed" : "problem"), error: last ? `${last.stage}: ${last.message}` : undefined,
@@ -3708,10 +3733,8 @@ async function main() {
 	showBetaNotice();	// before the data loads: the first thing a visitor reads, once per session
 	initReporting({ tool: "flasher", context: reportContext, attachments: reportAttachments, backend: { api: API, meta: reportMeta, practice: () => !!S.sim || SIM_HASH.test(location.hash) } });
 	if (!FLASH_LOG) document.getElementById("flash-log-off")?.replaceWith(t("flash.log.is_off"));
-	// the privacy contact is put together here, so address scrapers don't find it in the page or the repository
-	const mail = ["tseuqer-ycavirp-rdo", "moc.relwofrecneps"].map((x) => [...x].reverse().join("")).join("@");
-	const a = document.getElementById("privacy-mail");
-	if (a) { a.href = `mailto:${mail}`; a.textContent = mail; }
+	// a link to the privacy notice (support/privacy.html) opens it
+	if (location.hash === "#privacy") { const n = document.getElementById("privacy"); if (n) n.open = true; }
 	try {
 		S.data = await loadData();
 	} catch (e) {

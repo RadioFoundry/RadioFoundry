@@ -802,9 +802,20 @@ class Site:
 		self.page(lang, "support/index.html", self.t(lang, "support.title"),
 			  self.tpl.render("support", {"issues": self.repo_url + "/issues/new/choose"}, lang), "support",
 			  description=self.t(lang, "support.lead"), scripts=scripts, nav="support")
+		self.privacy_page(lang)
 		items = self.faq_items(lang)
 		self.page(lang, "support/faq.html", self.t(lang, "faq.title"), self.tpl.render("faq", {"items": items}, lang),
 			  "support", description=self.t(lang, "faq.lead"), nav="support")
+
+	def privacy_page(self, lang):
+		"""Privacy requests: delete flash-log and problem-report data by ID, remove an internet address, ask a
+		question or request a copy (static/js/privacy.js)."""
+		strings = json.dumps(self.i18n.subset(lang, ("privacy.", "flash.task.", "report.email_bad", "flash.part.incomplete", "flash.progress.", "flash.stay_on_page")),
+				     ensure_ascii=False).replace("</", "<\\/")
+		scripts = ('<script type="application/json" id="i18n">%s</script>'
+			   '<script type="module" src="{{root}}static/js/privacy.js?v=%s"></script>' % (strings, self.asset_version))
+		self.page(lang, "support/privacy.html", self.t(lang, "privacy.title"), self.tpl.render("privacy", {}, lang),
+			  "support", description=self.t(lang, "privacy.lead"), scripts=scripts, nav="support")
 
 	def faq_items(self, lang):
 		"""The FAQ (site/faq/<lang>.md, English where the language has no file): each "## " line a question, the lines

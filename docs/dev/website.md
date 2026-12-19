@@ -92,7 +92,7 @@ Nothing on the site is copied by hand. Each page reads its source at build time:
 | Screenshots | `docs/ux/screens/<gallery>/` (`make -C tests/host ui-gallery`), six per radio page in two rows of three: the first of `featured` in `site/data/screens.json` the radio has. The Screenshots page (`/screenshots/`) shows every screen each radio's build has, a section per board, under the `groups` headings of `screens.json`, in its order. The home page's carousel lists its screens in `site/templates/home.html`, from every gallery, one height. Every page shows the scaled copies ([Screenshot copies](#screenshot-copies)) |
 | Flash layout, codec profiles, stock files, key hashes | The board registry (`tools/rfoundry/rfoundry/registry.json`, read through `boards.py`) and `stockfw.py`, exported to `data/flash-boards.json` |
 | Documentation | Every Markdown file under `docs/` |
-| Support FAQ (`/support/faq.html`) | `site/faq/<code>.md`: each `## ` line a question, the Markdown under it the answer; a language without its file shows `en.md`. The Support page itself is `site/templates/support.html`, its download `static/js/supportpage.js` ([support-info.md](../spec/support-info.md)) |
+| Support FAQ (`/support/faq.html`) | `site/faq/<code>.md`: each `## ` line a question, the Markdown under it the answer; a language without its file shows `en.md`. The Support page itself is `site/templates/support.html`, its download `static/js/supportpage.js` ([support-info.md](../spec/support-info.md)). The Privacy Requests page (`/support/privacy.html`) is `site/templates/privacy.html` and `static/js/privacy.js` ([web-flasher.md](web-flasher.md#privacy-requests)) |
 | Firmware images | Release manifests and images (`--firmware`; the workflow downloads the newest release) |
 
 The build fails when a source doesn't parse, and warns (an error with `--strict`) when a feature has no row in the
@@ -164,6 +164,7 @@ a copy up a little, smoothly. `site/tests/shots_test.py` checks the scaling.
 | `site/static/js/editor/` | The Codeplug Editor page |
 | `site/rfoundrysite/radioid_regions.py` | Writes `codeplug/sources/regions.js` from a RadioID.net `user.csv` (country and state names only) |
 | `site/static/js/tools.js` | The Tools page (codeplug conversion) |
+| `site/static/js/api.js` | The project API's base URL: the flasher's custom builds, flash log and problem reports, the privacy requests |
 | `site/static/img/radios/src/<radio>.svg` | Radio illustrations (below) |
 | `site/tests/` | Flasher and editor tests: `fixtures.py` makes inputs with rfoundry, the HR_C7000 tools and `tests/host/cpsSim`; the `*.test.mjs` files check the JavaScript |
 
