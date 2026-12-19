@@ -4,16 +4,18 @@
 // built for the host. tools/bench/ysftool.py is its front end; this program writes JSON lines on stdout. Voice is
 // opaque: the frames the call layer hands on, never speech.
 //
-//   ysftool decode IN.dibits [--unpacked]	symbols through the framer and the call layer
+//   ysftool decode IN.dibits [--unpacked] [--voice]
+//						symbols through the framer and the call layer; --voice: each voice frame
+//						handed on as a line, DN's 9 bytes or VW's 11 (hex), VW with its bit errors
 //   ysftool gen OUT.dibits CALL DGID FRAMES [dn|vw|vd1 [LAT LON]] [--voice-file F.ambe]
 //						a voice transmission: CALL with radio ID K7Q2Z, FRAMES voice frames (made-up
 //						patterns: DN's and V/D mode 1's valid AMBE+2 frames, VW's full-rate ones), then
 //						its end. DN and VW as the transmit path builds them, DN with LAT LON (degrees)
 //						carrying that position; V/D mode 1, which the firmware never sends, from the
 //						frame codec's channels as the standard places them (docs/spec/ysf.md 3.6).
-//						--voice-file: DN's voice frames from F, 9-byte AMBE+2 frames as the DMR side's
-//						voice path takes them (tests/data/voice), instead of the patterns; past its end,
-//						its last frame again
+//						--voice-file: the voice frames from F instead of the patterns, DN's 9-byte AMBE+2
+//						frames as the DMR side's voice path takes them (.ambe), VW's 11-byte full-rate
+//						frames (.imbe; tests/data/voice); past its end, its last frame again
 //
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
@@ -72,6 +74,18 @@ static uint8_t *read_syms(const char *path, int unpacked, size_t *nsyms)
 static ysf_call_rx_t g_call;
 static air_framer_t g_fr;
 static uint32_t g_voice_out, g_vw_out, g_vw_bad_pitch;
+static int g_voice_lines;
+
+static void hex_line(const char *ev, const uint8_t *v, unsigned n, int errs)
+{
+	printf("{\"ev\":\"%s\",\"v\":\"", ev);
+	for (unsigned i = 0; i < n; i++)
+		printf("%02x", v[i]);
+	if (errs >= 0)
+		printf("\",\"errs\":%d}\n", errs);
+	else
+		printf("\"}\n");
+}
 
 static void call_json(const char *ev, const ysf_call_t *c)
 {
@@ -84,18 +98,20 @@ static void on_start(const ysf_call_t *c, void *ctx) { (void)ctx; call_json("cal
 static void on_update(const ysf_call_t *c, void *ctx) { (void)ctx; call_json("call_update", c); }
 static void on_voice(const uint8_t v[YSF_VOICE_BYTES], void *ctx)
 {
-	(void)v;
 	(void)ctx;
 	g_voice_out++;
+	if (g_voice_lines)
+		hex_line("dn", v, YSF_VOICE_BYTES, -1);
 }
 static void on_vw(const uint8_t v[YSF_VW_BYTES], uint8_t errs, void *ctx)
 {
 	// the pitch code: the first byte's top six bits, then bits 85 and 86 (core/mbe/imbe_dec.c); 216..219 is silence
 	int b0 = (v[0] & 0xFC) | ((v[10] >> 1) & 3);
 
-	(void)errs;
 	(void)ctx;
 	g_vw_out++;
+	if (g_voice_lines)
+		hex_line("vw", v, YSF_VW_BYTES, errs);
 	if (b0 >= VW_PITCH_CODES && (b0 < 216 || b0 > 219))
 		g_vw_bad_pitch++;
 }
@@ -246,8 +262,8 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 		die("a position goes in DN only", NULL);
 	FILE *vf = NULL;
 	if (voice_file) {
-		if (vw || vd1)
-			die("a voice file goes in DN only", NULL);
+		if (vd1)
+			die("a voice file goes in DN or VW only", NULL);
 		vf = fopen(voice_file, "rb");
 		if (!vf)
 			die("can't open", voice_file);
@@ -274,11 +290,12 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 
 		if (!n) {
 			if (made < frames) {
-				uint8_t r[YSF_VOICE_BYTES];
+				uint8_t r[sizeof v];
+				size_t want = vw ? YSF_VW_BYTES : YSF_VOICE_BYTES;
 
 				// A partial frame at the file's end is left out: v keeps the last whole one
-				if (vf && fread(r, 1, sizeof r, vf) == sizeof r)
-					memcpy(v, r, sizeof r);
+				if (vf && fread(r, 1, want, vf) == want)
+					memcpy(v, r, want);
 				else if (vf && made == 0)
 					die("no whole voice frame in", voice_file);
 				else if (!vf)
@@ -315,11 +332,21 @@ int main(int argc, char **argv)
 	if (argc >= 6 && argc != 8 && argc <= 9 && !strcmp(argv[1], "gen"))
 		return cmd_gen(argv[2], argv[3], atoi(argv[4]), atoi(argv[5]), argc >= 7 ? argv[6] : "dn",
 			       argc == 9 ? argv[7] : NULL, argc == 9 ? argv[8] : NULL, voice_file);
-	if (voice_file || argc < 3 || strcmp(argv[1], "decode") != 0) {
-		fprintf(stderr, "usage: ysftool decode IN [--unpacked] | gen OUT CALL DGID FRAMES [dn|vw|vd1 [LAT LON]] "
+	if (voice_file || argc < 3 || argc > 5 || strcmp(argv[1], "decode") != 0) {
+		fprintf(stderr, "usage: ysftool decode IN [--unpacked] [--voice] | gen OUT CALL DGID FRAMES [dn|vw|vd1 [LAT LON]] "
 			"[--voice-file F]"
 			"  (tools/bench/ysftool.py)\n");
 		return 2;
 	}
-	return cmd_decode(argv[2], argc > 3 && !strcmp(argv[3], "--unpacked"));
+	int unpacked = 0;
+
+	for (int i = 3; i < argc; i++) {
+		if (!strcmp(argv[i], "--unpacked"))
+			unpacked = 1;
+		else if (!strcmp(argv[i], "--voice"))
+			g_voice_lines = 1;
+		else
+			die("decode: unknown option", argv[i]);
+	}
+	return cmd_decode(argv[2], unpacked);
 }
