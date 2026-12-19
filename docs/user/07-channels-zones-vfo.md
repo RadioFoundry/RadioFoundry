@@ -380,9 +380,9 @@ key, which you load from a computer ([P25 AES](04-programming.md#p25-aes)).
 - **In the VFO**, press **\***, **4** until it says "VFO: P25 AES". The next press goes on to NXDN, or back to FM. The
   VFO keeps the mode when the radio is switched off, and sends your IDs readable.
 - **On a channel**, press **OK** on its **Mode** row until it says P25 AES, then save the channel. The **AES key** row
-  shows the key the channel uses as the system's number and the key ID in decimal, for example "1/4660". Press **OK**
-  on it to step to the next key. **Encrypt IDs** (On to start with) also hides the talk group and your unit ID from
-  radios without the key; press **OK** to turn it off. The NACs stay as they were.
+  shows the key the channel uses as the system's number and the key ID in hexadecimal, for example "1/1234". Press
+  **OK** on it to step to the next key. **Encrypt IDs** (On to start with) also hides the talk group and your unit ID
+  from radios without the key; press **OK** to turn it off. The NACs stay as they were.
 - The VFO sends with the first key: the lowest key ID of the first system. A channel made from the VFO (**Channels**,
   **New channel from current settings**) starts with that key and Encrypt IDs off.
 - Home shows "P-AES" as the mode. A call you hear shows **ENC** when it was encrypted.

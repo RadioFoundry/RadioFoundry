@@ -3585,13 +3585,14 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 #if CONFIG_DMR_AES || CONFIG_P25_AES || CONFIG_NXDN_AES
 	case CE_AES: {
 		// The system's number and the key ID
-		bool shown = ch->kind == CODEPLUG_KIND_DMR_AES, known = ch->aes_ref != 0;
+		bool shown = ch->kind == CODEPLUG_KIND_DMR_AES, known = ch->aes_ref != 0, hex = false;
 		uint32_t id = ch->aes_ref - 1u;
 #if CONFIG_P25_AES
 		if (ced_is_p25(ch) && ch->aes_ref != 0) {
 			shown = true;
 			known = ch->system != CODEPLUG_SYSTEM_NONE;
 			id = ced_air.p25.kid;
+			hex = true;	// P25 key IDs in hex, as keyloaders and the Codeplug Editor show them
 		}
 #endif
 #if CONFIG_NXDN_AES
@@ -3604,8 +3605,9 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		if (shown) {
 			sb_u32(&b, ch->system + 1u, 1);
 			sb_chr(&b, '/');
-			if (known) sb_u32(&b, id, 1);
-			else sb_chr(&b, '?');
+			if (!known) sb_chr(&b, '?');
+			else if (hex) sb_hex(&b, id, 4);
+			else sb_u32(&b, id, 1);
 		} else sb_str(&b, TR(VALUE_NONE, "None"));
 		break;
 	}

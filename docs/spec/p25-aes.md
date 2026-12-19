@@ -115,7 +115,7 @@ P25 AES is a mode of its own, offered where P25 is and the radio holds a P25 AES
 
 | Where | How |
 |---|---|
-| A stored channel | the channel editor's Mode row: FM, DMR, P25, P25 AES, NXDN, YSF in turn. It starts with the lowest key (by system, then KID) and the IDs encrypted. The AES key row shows the system's number and the KID in decimal ("3/4660"), and OK steps to the next key. The **Encrypt IDs** row (On / Off) sets 3.2. P25 and P25 AES in turn keep the NACs and the squelch |
+| A stored channel | the channel editor's Mode row: FM, DMR, P25, P25 AES, NXDN, YSF in turn. It starts with the lowest key (by system, then KID) and the IDs encrypted. The AES key row shows the system's number and the KID as 4 hex digits ("3/1234"), as keyloaders show it, and OK steps to the next key. The **Encrypt IDs** row (On / Off) sets 3.2. P25 and P25 AES in turn keep the NACs and the squelch |
 | VFO, a plain channel | the mode tile after P25, `radio_req_mode(RADIO_MODE_P25 \| RADIO_MODE_AES)`. `channel_t.aes_ref` nonzero; the VFO's is saved in `cp_flags` ([settings-store.md](settings-store.md)). It transmits with the lowest key, IDs in the clear |
 | Save to channel | a P25 AES VFO or plain channel becomes a stored P25 AES channel with the lowest key, IDs in the clear |
 | Shown | "P25 AES" on the Mode row and in the tile's message; "P-AES" on the status strip and the home info line (`radio_p25_view_t.tx_aes`) |
