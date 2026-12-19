@@ -282,7 +282,9 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 		fclose(f);
 		return 0;
 	}
-	if (!vw)
+	if (vw)
+		silence[0] = 0xD8;		// the end's filler: pitch code 216 marks full-rate silence (imbe.h)
+	else
 		made_up(0, 0, silence);		// (the end's filler: any valid frame)
 	ysf_call_tx_begin(&tx, &id);
 	while (!ysf_call_tx_done(&tx) && total < 4000000u) {
