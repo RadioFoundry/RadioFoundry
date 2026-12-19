@@ -1025,7 +1025,7 @@ static int check_uplink_emb(int from, uint8_t cc, uint8_t lcs[][9], int max)
 		if (ctl == 5) {
 			CHECK(frag[0] == 0 && frag[1] == 0 && frag[2] == 0 && frag[3] == 0);	// F: null embedded signaling
 		}
-		if (dmr_emb_rx_push(&rx, frag, lcss, lc)) {
+		if (dmr_emb_rx_push(&rx, ctl, 0, frag, lcss, lc)) {
 			if (n < max) {
 				memcpy(lcs[n], lc, 9);
 			}

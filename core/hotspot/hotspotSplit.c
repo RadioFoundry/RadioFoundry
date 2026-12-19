@@ -763,7 +763,8 @@ static void frame_emb(const uint8_t *frame, uint8_t *emb_hi, uint8_t frag[4], ui
 
 // A host frame (control byte and 33 bytes, as DMR_DATA1/2) for outbound slot ts as a burst: 0, NET_SKIP, or a NAK
 // reason. lc: for voice A, the host's embedded LC (else NULL)
-static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_tx_burst_t *burst, const uint8_t **lc_out)
+static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, uint32_t burst_ms,
+			 dmr_tx_burst_t *burst, const uint8_t **lc_out)
 {
 	int k = ts - 1;
 	uint8_t c = hotspot_frame_control(control, frame);
@@ -776,6 +777,7 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 	if (c & MMDVM_DMR_SYNC_DATA) {
 		uint8_t dt = c & 0x0F;
 
+		dmr_emb_rx_reset(&sp.emb_rx[k]);
 		if (dt == DMR_TYPE_IDLE) {
 			return NET_SKIP;	// the outbound makes its own idle bursts
 		}
@@ -788,7 +790,6 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 			dmrFecBptcDecode(frame, b.payload);
 			b.len = 12;
 			if (dt == DMR_TYPE_VOICE_LC_HEADER) {
-				dmr_emb_rx_reset(&sp.emb_rx[k]);
 				sp.emb_valid[k] = false;
 			}
 		} else {
@@ -815,19 +816,23 @@ static uint8_t net_burst(int8_t ts, uint8_t control, const uint8_t *frame, dmr_t
 		b.len = DMR_VOICE_BYTES;
 		hotspot_frame_voice(frame, b.payload);
 		sp.net_index[k] = index;
+		uint8_t frag[4], lcss = DMR_LCSS_SINGLE, out[LC_LEN];
+
 		if ((index >= 1) && (index <= 4)) {
-			// The host's embedded LC (talker alias and GPS pass through): used from the next superframe
-			uint8_t hi, lo, frag[4], cc, lcss, out[LC_LEN];
+			uint8_t hi, lo, cc;
 			bool pi;
 
 			frame_emb(frame, &hi, frag, &lo);
 			uint16_t emb = (uint16_t)((hi << 8) | lo);
 
-			if ((dmrFecEmbDecode(emb, &cc, &pi, &lcss) >= 0) &&
-			    dmr_emb_rx_push(&sp.emb_rx[k], frag, lcss, out)) {
-				memcpy(sp.emb_lc[k], out, LC_LEN);
-				sp.emb_valid[k] = true;
+			if (dmrFecEmbDecode(emb, &cc, &pi, &lcss) < 0) {
+				lcss = DMR_LCSS_SINGLE;
 			}
+		}
+		// The host's embedded LC (talker alias and GPS pass through): used from the next superframe
+		if (dmr_emb_rx_push(&sp.emb_rx[k], index, burst_ms, frag, lcss, out)) {
+			memcpy(sp.emb_lc[k], out, LC_LEN);
+			sp.emb_valid[k] = true;
 		} else if ((index == 0) && sp.emb_valid[k]) {
 			lc = sp.emb_lc[k];
 		}
@@ -847,7 +852,8 @@ static uint8_t tx_net_frame(uint8_t command, uint8_t control, const uint8_t *fra
 	if (sp.cooldown || (sp.stream == SPLIT_STREAM_SCHED)) {
 		return MMDVM_NAK_WRONG_MODE;	// the scheduled stream takes TX_SCHED only
 	}
-	uint8_t r = net_burst(ts, control, frame, &b, &lc);
+	// shortcut: use arrival time until the buffered host protocol can supply a burst counter
+	uint8_t r = net_burst(ts, control, frame, now_ms, &b, &lc);
 
 	if (r == NET_SKIP) {
 		return 0;
@@ -1438,7 +1444,7 @@ static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *r
 	} else {
 		dmr_tx_burst_t b;
 		const uint8_t *lc;
-		uint8_t r = net_burst(ts_of_counter(g), p[5], p + 6, &b, &lc);
+		uint8_t r = net_burst(ts_of_counter(g), p[5], p + 6, g * (SLOT_US / 1000u), &b, &lc);
 
 		if ((r != 0) && (r != NET_SKIP)) {
 			*res = SPLIT_RESULT_INVALID;

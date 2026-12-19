@@ -339,8 +339,12 @@ mid voice superframe gets a silence voice burst at the next position (so the sup
 burst. The chip makes the FEC, slot type and EMB (with its color code from SET_CONFIG); the host's sync and EMB bits are
 not sent as given (the HR_C6000 / HR_C7000 build bursts from information bits: `modem-hrc6000.md` 6.1). So voice keeps
 its AMBE and position, headers / terminators / CSBK / data keep their 96 (or 144 / 196) information bits including the
-host's CRC (sent verbatim, CRC_MCU_Control), and the embedded LC of B-E is taken per slot from the host's own B-E
-fragments once they decode (talker alias and GPS pass through), else from the slot's voice header.
+host's CRC (sent verbatim, CRC_MCU_Control). Each slot updates its embedded LC only from in-order B-E with matching
+LCSS within one voice superframe (-1 7.1.3.0, 9.3.3). A, F, data, or an invalid fragment discards a partial LC.
+The B-E assembly must take less than 360 ms even when A and F are lost. Scheduled frames use their slot counter.
+Buffered MMDVM frames use arrival time because the host supplies no superframe counter. A batch that hides both the
+boundary and the time gap cannot be distinguished from an intact superframe. Burst A uses the last complete LC
+(including talker alias and GPS) or the slot's voice header if none has been assembled for that call.
 
 ### 5.2 The CACH (-1 6.3, 9.1.4, B.3.5, B.4.1)
 

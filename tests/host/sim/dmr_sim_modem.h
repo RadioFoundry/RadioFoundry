@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include "hal_dmr_modem.h"
 
-#define SIM_AIR_MAX	512
+#define SIM_AIR_MAX	1600	// enough bursts for a call beyond 256 superframes
 #define SIM_QUEUE_DEPTH	8
 
 typedef struct {
