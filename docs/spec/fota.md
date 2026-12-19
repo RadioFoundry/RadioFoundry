@@ -195,9 +195,10 @@ calibration's offset, which lives in storage it can't reach. An install cut shor
 because the application region may hold no working image until they end; both resume after a power cut. Without the hook
 the stage doesn't check.
 
-**No application.** When the application region holds no valid image (an install cut before its commit word, a swap
-the flash stopped), the stage flashes the board's no-application LED in Morse U, dot dot dash
-(`stage_board_t.led_no_app`, a color nothing else shows; the red LED without one), and runs its loader
+**No application.** When the application region holds no valid image (an install cut before its commit word, a
+swap the flash stopped), the stage turns off every LED the radio's bootloader may have left lit
+(`stage_board_t.leds_off`), flashes the board's no-application LED in Morse U, dot dot dash
+(`stage_board_t.led_no_app`, a color nothing else shows), and runs its loader
 (`boot/loader.c`). The loader is a USB serial port that answers what a running RadioFoundry answers before the flash
 stub goes in (PING, VERSION with `stub=1`, STUB: `core/stubentry/stub_link.c`). The host sends the platform's stub,
 the loader checks it as RadioFoundry does, copies it to its run address and starts it with the USB device left

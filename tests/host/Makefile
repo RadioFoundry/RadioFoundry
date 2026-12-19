@@ -1569,6 +1569,10 @@ fotaStageTest: fotaStageTest.c $(CORE)/fota/fota_stage.c $(FOTA) $(FOTA_H)
 TESTS   += bootGfxTest
 bootGfxTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c
+# The first stage's decisions at a start (boot/stage.c): the application, the loader, the LEDs
+TESTS   += stageFlowTest
+stageFlowTest: stageFlowTest.c $(ROOT)/boot/stage.c $(wildcard $(ROOT)/boot/*.h stubs/stage/*.h) $(FOTA_H) $(ROOT)/hal/hal_crash.h
+	$(CC) $(CFLAGS) -Wno-address -Wno-unused-variable -DBOOT_BATTERY=0 -Istubs/stage -I$(ROOT)/hal -I$(ROOT)/boot -o $@ stageFlowTest.c
 TESTS   += appNeedTest
 appNeedTest: appNeedTest.c $(ROOT)/platform/cortexm/app_need.h
 	$(CC) $(CFLAGS) -o $@ appNeedTest.c
@@ -1602,9 +1606,10 @@ fotaXferSim: fotaXferSim.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c $(
 		$(CORE)/fota/fota_delta.c $(FOTA) $(CORE)/cps/cps_lz4.c fotaTestKeys.c $(CORE)/support/rsa_verify.c
 
 run: run-fota
-run-fota: fotaStageTest bootGfxTest bootGfxNoBatteryTest appNeedTest fotaDeltaSim fotaXferTest fotaXferSim rsaVerifyTest
+run-fota: fotaStageTest stageFlowTest bootGfxTest bootGfxNoBatteryTest appNeedTest fotaDeltaSim fotaXferTest fotaXferSim rsaVerifyTest
 	./rsaVerifyTest
 	./fotaStageTest
+	./stageFlowTest
 	./bootGfxTest
 	./bootGfxNoBatteryTest
 	./appNeedTest
