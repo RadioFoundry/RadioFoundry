@@ -11234,7 +11234,7 @@ static void test_nxdn_aes_reservation(void)
 	run(50);
 	nfar_begin(true, 7, 2001, false, 20);
 	CHECK(nxdn_aes_over() == initial);
-	CHECK(nxdn_aes_over() == nxdn_aes_next_reservation(initial));
+	CHECK(nxdn_aes_over() == aes_iv64_next_reservation(initial));
 
 	uint64_t end = (uint64_t)SETTINGS_FIELD(nxdn_aes_seed_hi) << 32 | SETTINGS_FIELD(nxdn_aes_seed_lo);
 	CHECK(end != initial && settings_nxdn_aes_seed_is_saved(end));

@@ -148,7 +148,9 @@ p25EngineTest: p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/p25/p25_engine.h
 
 # NXDN frames, their FEC and calls through the framer (core/nxdn); the engine on two made-up providers
 NXDN    := $(CORE)/nxdn/nxdn_frame.c $(CORE)/nxdn/nxdn_rx.c $(CORE)/nxdn/nxdn_call.c
-NXDN_AES := $(CORE)/crypto/aes256.c $(CORE)/nxdn/nxdn_aes.c
+NXDN_AES_CODEC := $(CORE)/crypto/aes_iv64.c $(CORE)/nxdn/nxdn_aes.c
+NXDN_AES := $(CORE)/crypto/aes256.c $(NXDN_AES_CODEC)
+NXDN_AES_HEADERS := $(CORE)/crypto/aes256.h $(CORE)/crypto/aes_iv64.h $(CORE)/nxdn/nxdn_aes.h
 NXDN_AES_TEST ?= 1
 TESTS   += nxdnTest nxdnEngineTest
 TESTS   += nxdnScrambleTest nxdnAesVectorTest
@@ -158,7 +160,7 @@ run: run-nxdn-scramble
 run-nxdn-scramble: nxdnScrambleTest
 	./nxdnScrambleTest
 
-nxdnAesVectorTest: nxdnAesVectorTest.c $(NXDN_AES) $(CORE)/crypto/aes256.h $(CORE)/nxdn/nxdn_aes.h $(CORE)/dmr/ambe/ambeFec.c
+nxdnAesVectorTest: nxdnAesVectorTest.c $(NXDN_AES) $(NXDN_AES_HEADERS) $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nxdnAesVectorTest.c $(NXDN_AES) $(CORE)/dmr/ambe/ambeFec.c
 run: run-nxdn-aes-vectors
 .PHONY: run-nxdn-aes-vectors
@@ -167,7 +169,7 @@ run-nxdn-aes-vectors: nxdnAesVectorTest
 .PHONY: run-nxdn-scramble
 nxdnTest: nxdnTest.c $(NXDN) $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ nxdnTest.c $(NXDN) $(CORE)/air/air_framer.c $(FEC) $(CORE)/dmr/ambe/ambeFec.c
-nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(NXDN_AES) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
+nxdnEngineTest: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(NXDN_AES) $(NXDN_AES_HEADERS) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
 	$(CC) $(CFLAGS) -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_NXDN_AES=$(NXDN_AES_TEST) -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(NXDN_AES) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
 
 # YSF frames, their FEC, calls through the framer and the engine on two made-up providers (core/ysf)
@@ -452,11 +454,11 @@ radioCoreTestP25T2Lend: $(RCP25T2) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CO
 TESTS   += radioCoreTestNxdn radioCoreTestP25Nxdn
 RCNXDN  := $(RCORE) $(CORE)/radio/radio_nxdn.c $(CORE)/radio/radio_air_mem.c $(CORE)/radio/radio_air_voice.c $(CORE)/radio/voice_play.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(CORE)/nxdn/nxdn_scramble.c $(NXDN) $(CORE)/air/air_session.c \
            $(CORE)/air/air_framer.c $(FEC) $(CORE)/debuglink/debuglink_view_nxdn.c $(CORE)/hostlink/build_info.c
-radioCoreTestNxdn: $(RCNXDN) $(CORE)/nxdn/nxdn_aes.c $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+radioCoreTestNxdn: $(RCNXDN) $(NXDN_AES_CODEC) $(NXDN_AES_HEADERS) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_NXDN_AES=1 -DCONFIG_AIR_RAW=1 \
-		-o $@ $(RCNXDN) $(CORE)/nxdn/nxdn_aes.c -lm
+		-o $@ $(RCNXDN) $(NXDN_AES_CODEC) -lm
 
 # NXDN with a modem that plays the voice itself and takes frames from the MCU (play hooks): the call's frames go to it
 TESTS   += radioCoreTestNxdnModemVoice

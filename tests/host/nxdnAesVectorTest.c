@@ -83,7 +83,7 @@ static bool test_iv(void)
 		nxdn_aes_write_seed(wire, seed);
 		if (memcmp(wire, expected, sizeof wire) || nxdn_aes_read_seed(wire) != seed)
 			return false;
-		seed = nxdn_aes_next_seed(seed);
+		seed = aes_iv64_next_seed(seed);
 		if (seed != iv_halves[session + 1]) {
 			fprintf(stderr, "IV mismatch in session %u\n", session + 1);
 			return false;
@@ -94,8 +94,8 @@ static bool test_iv(void)
 		uint64_t start = UINT64_C(1) << bit;
 		seed = start;
 		for (unsigned session = 0; session < NXDN_AES_RESERVATION; session++)
-			seed = nxdn_aes_next_seed(seed);
-		if (nxdn_aes_next_reservation(start) != seed)
+			seed = aes_iv64_next_seed(seed);
+		if (aes_iv64_next_reservation(start) != seed)
 			return puts("IV reservation jump mismatch"), false;
 	}
 	return true;

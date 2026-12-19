@@ -413,7 +413,7 @@ static void testAesVoice(bool rate9600)
 
 	// Join partway through a call. Voice can start only at a session boundary after a complete IV.
 	r[0].enc_made = r[0].enc_taken = 0;
-	tx_seed = nxdn_aes_next_reservation(tx_seed);
+	tx_seed = aes_iv64_next_reservation(tx_seed);
 	CHECK(nxdn_engine_tx_prepare(&r[0].e), "prime AES late-entry transmission");
 	prov[0].keyed = true;
 	CHECK(nxdn_engine_tx_go(&r[0].e), "start AES late-entry transmission");

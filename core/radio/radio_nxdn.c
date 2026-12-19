@@ -111,7 +111,7 @@ void radio_nxdn_aes_poll(uint32_t now_ms)
 	// Reserve whole calls up front. After a power cut skip the entire saved reservation.
 	for (unsigned call = NXDN_AES_RESERVED_CALLS; call > 0; call--) {
 		aes_reservation[call - 1] = seed;
-		seed = nxdn_aes_next_reservation(seed);
+		seed = aes_iv64_next_reservation(seed);
 	}
 	aes_next = aes_pending = seed;
 	persist_seed(seed, now_ms);

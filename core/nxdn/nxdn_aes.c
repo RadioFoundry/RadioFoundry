@@ -3,35 +3,6 @@
 #include "nxdn_aes.h"
 #include "dmr/ambe/ambeFec.h"
 
-static uint64_t lfsr_step(uint64_t seed)
-{
-	uint64_t feedback = (seed >> 63) ^ (seed >> 61) ^ (seed >> 45) ^
-			    (seed >> 37) ^ (seed >> 26) ^ (seed >> 14);
-	return (seed << 1) | (feedback & 1u);
-}
-
-uint64_t nxdn_aes_next_seed(uint64_t seed)
-{
-	for (unsigned bit = 0; bit < 64; bit++)
-		seed = lfsr_step(seed);
-	return seed;
-}
-
-uint64_t nxdn_aes_next_reservation(uint64_t seed)
-{
-	// One session is 64 shifts. Reduce x^(64 * 1024) modulo the TS 1-D LFSR characteristic polynomial.
-	_Static_assert(NXDN_AES_RESERVATION == 1024, "update the LFSR jump when changing the reservation");
-	uint64_t polynomial = UINT64_C(0xa2c911df17d89fe4);
-	uint64_t result = 0;
-
-	for (; polynomial; polynomial >>= 1) {
-		if (polynomial & 1u)
-			result ^= seed;
-		seed = lfsr_step(seed);
-	}
-	return result;
-}
-
 uint64_t nxdn_aes_read_seed(const uint8_t wire[8])
 {
 	uint64_t seed = 0;
@@ -51,7 +22,7 @@ void nxdn_aes_start(nxdn_ofb_t *ofb, const aes256_ctx_t *key, uint64_t seed)
 	ofb->key = key;
 	ofb->position = 0;
 	nxdn_aes_write_seed(ofb->block, seed);
-	nxdn_aes_write_seed(ofb->block + 8, nxdn_aes_next_seed(seed));
+	nxdn_aes_write_seed(ofb->block + 8, aes_iv64_next_seed(seed));
 	// The first encryption feeds back into OFB (TS 1-D §7.2).
 	aes256Encrypt(key, ofb->block, ofb->block);
 	aes256Encrypt(key, ofb->block, ofb->block);

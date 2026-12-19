@@ -177,7 +177,7 @@ static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *m
 			uint64_t seed = nxdn_aes_read_seed(msg + 1);
 
 			if (head || !c->call.aes_ready ||
-			    (c->aes_half == 1 && seed == nxdn_aes_next_seed(c->aes_seed)))
+			    (c->aes_half == 1 && seed == aes_iv64_next_seed(c->aes_seed)))
 				c->aes_pending = seed;
 			if (head) {
 				c->aes_t_us = f->t_us;
@@ -461,7 +461,7 @@ static void aes_tx_boundary(nxdn_call_tx_t *t)
 		nxdn_aes_start(&t->aes, t->aes.key, t->aes_seed);
 		t->aes_sessions++;
 	} else {
-		nxdn_aes_write_seed(t->aes_iv + 1, nxdn_aes_next_seed(t->aes_seed));
+		nxdn_aes_write_seed(t->aes_iv + 1, aes_iv64_next_seed(t->aes_seed));
 	}
 	t->aes_second = !t->aes_second;
 }

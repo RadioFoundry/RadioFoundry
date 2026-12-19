@@ -6,9 +6,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "crypto/aes256.h"
+#include "crypto/aes_iv64.h"
 
 // Initial TX seeds are reserved in groups of this many consecutive IVs.
-#define NXDN_AES_RESERVATION 1024
+#define NXDN_AES_RESERVATION AES_IV64_RESERVATION_STEPS
 
 typedef struct {
 	const aes256_ctx_t *key;
@@ -16,8 +17,6 @@ typedef struct {
 	uint16_t position;
 } nxdn_ofb_t;
 
-uint64_t nxdn_aes_next_seed(uint64_t seed);
-uint64_t nxdn_aes_next_reservation(uint64_t seed);
 uint64_t nxdn_aes_read_seed(const uint8_t wire[8]);
 void nxdn_aes_write_seed(uint8_t wire[8], uint64_t seed);
 void nxdn_aes_start(nxdn_ofb_t *ofb, const aes256_ctx_t *key, uint64_t seed);
