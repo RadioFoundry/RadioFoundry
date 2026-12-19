@@ -222,7 +222,11 @@ transmission. A host that wants level control applies it before it sends (takRF 
 -6 dBFS are a good level.
 
 Checked on the radio: on an HR_C7000 radio over PPP (ADPCM) and on a USB-network radio (PCM), on the bench and with
-takRF, both through a hotspot's parrot.
+takRF, both through a hotspot's parrot. FM both ways on HR_C7000 radios ([usb-audio.md](usb-audio.md) 9.1) with the
+SDR bench: the host's 1 kHz tone on air at the board's nominal deviation, and the radio's FM receive audio at the host.
+
+The host sends the radio's form: ADPCM over a UART link. 16-bit PCM (type 0) takes 33 ms of each 20 ms on the line
+at 115200 baud, so it never keeps up there.
 
 Measured on an HR_C7000 radio through a hotspot's parrot, 175 s of ADPCM speech (the idle task's longest gap; the hang check is at 3.0 s):
 

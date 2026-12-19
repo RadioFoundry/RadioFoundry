@@ -160,6 +160,7 @@ static const hrc_afsk_board_t afsk_board = {
 #endif
 	.amp_per_level = DB25D_AFSK_AMP,
 	.modem_tx = true,
+	.tap_level = 52,	// SDR bench: 1 kHz at 13800 gave 887 Hz rms
 };
 #endif
 static radio_mode_t mode = RADIO_MODE_FM;	// DMR only with CONFIG_DMR (transmit with DB25D_DMR_TX, dmr_db25d.c)
