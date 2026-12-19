@@ -10,6 +10,8 @@
  * bytes, of which the first 49 bits (MSB first) are XORed onto the frame's 49 AMBE+2 parameter bits (after the FEC
  * decode, in dmrPrivacy.h's bit order).
  *
+ * The same hook also runs ARC4 (DMRA enhanced privacy, algorithm ID 0x21, dmrArc4.h) for a key of that algorithm.
+ *
  * No RTOS calls, no allocation: the call stack's hook runs in the radio task, the keyring is owned by its caller.
  */
 #ifndef RFOUNDRY_DMRAES_H
@@ -91,9 +93,9 @@ void dmrAesWipe(void *p, unsigned n);
 
 // --- Keys and the call stack's hook ---
 typedef struct {
-	uint8_t alg;		// DMR_AES_ALG_AES256, 0 = an empty slot
+	uint8_t alg;		// DMR_AES_ALG_AES256 or DMR_ARC4_ALG, 0 = an empty slot
 	uint8_t key_id;		// as in the PI header
-	uint8_t key[DMR_AES_KEY_BYTES];
+	uint8_t key[DMR_AES_KEY_BYTES];	// an ARC4 key in the first DMR_ARC4_KEY_BYTES, the rest zero
 } dmrAesKey_t;
 
 // The hook's context: the keys, the one in use expanded, and the IV of the superframe in use. Words first, then
@@ -101,16 +103,21 @@ typedef struct {
 typedef struct {
 	dmrAesSeq_t *seq;	// the radio's MI sequence (TX), NULL = our overs can't be encrypted
 	uint32_t iv_mi, iv_sf;
-	uint8_t iv[16];
+	uint8_t iv[16];		// ARC4: the superframe's MI in the first 4 bytes, most significant first
 	dmrAesKey_t keys[DMR_AES_KEY_SLOTS];
-	aes256_ctx_t aes;
-	int8_t aes_slot;	// the key aes holds, -1 = none
+	union {
+		aes256_ctx_t aes;
+		uint8_t rc4[256];	// ARC4: the RC4 state, scratch for each burst (wiped after)
+	} u;
+	int8_t aes_slot;	// the key u.aes holds, -1 = none
 	bool iv_valid;
 	int8_t tx_slot;		// our overs are encrypted with this key, -1 = sent in the clear
+	uint8_t iv_alg;		// the algorithm iv was made for
 } dmrAesState_t;
 
 void dmrAesStateInit(dmrAesState_t *st);
-// Set (alg DMR_AES_ALG_AES256) or clear (alg 0) slot 0..DMR_AES_KEY_SLOTS-1. False: a bad slot or algorithm
+// Set (alg DMR_AES_ALG_AES256: 32 key bytes, DMR_ARC4_ALG: 5) or clear (alg 0) slot 0..DMR_AES_KEY_SLOTS-1. False: a
+// bad slot or algorithm
 bool dmrAesSetKey(dmrAesState_t *st, uint8_t slot, uint8_t alg, uint8_t key_id, const uint8_t key[DMR_AES_KEY_BYTES]);
 bool dmrAesHasKeys(const dmrAesState_t *st);
 // The slot holding a key for this algorithm and key ID, -1 = none
