@@ -16,7 +16,7 @@ repository.
 | Encrypted IDs (3.2) | per channel; host tested |
 | Keys, the first MI (4) | traffic keys of a P25 system (type 2); each call's first MI a seed of the radio-wide IV reservation, shared with NXDN AES |
 | On the radio (5) | P25 AES as a mode in the channel editor and the VFO; refusal reasons on PTT |
-| On air | not checked yet, with a commercial radio or between two RadioFoundry radios |
+| On air | checked between two RadioFoundry radios of different makes, both ways; not yet with a commercial radio |
 | Not covered | trunked channels (kind 3) and Phase 2 voice channels: an encrypted call there is held, not decrypted. DES, ADP and other algorithms: no keys, PTT refused on a channel set to one |
 
 ## 2. Keystream
