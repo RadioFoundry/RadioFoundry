@@ -9987,6 +9987,7 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 	split_dmr(sm);
 	if (sm->view.vfo) {
 		sm->vfo_ch.mode = sm->view.ch.mode;	// the VFO's own mode, not a temporary change
+		channel_set_aes_ref(&sm->vfo_ch, channel_aes_ref(&sm->view.ch));	// and its AES, saved with it
 		sm->vfo_ch.timeslot = sm->view.ch.timeslot;
 	}
 	set_temporary(sm);

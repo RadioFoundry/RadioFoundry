@@ -11917,6 +11917,7 @@ static void test_p25_aes(void)
 	req(RREQ_MODE, RADIO_MODE_P25 | RADIO_MODE_AES);
 	run(50);
 	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && sm.view.ch.aes_ref != 0 && v->tx_aes);
+	CHECK(settings_flush() && (SETTINGS_FIELD(vfo_aes) & SETTINGS_VFO_AES) != 0);	// saved with the VFO
 	pfar_begin(1001, 201, true, true);
 	run(100);
 	req(RREQ_PTT, 1);
