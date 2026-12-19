@@ -33,6 +33,7 @@
 #endif
 #if CONFIG_DMR_AES
 #include "radio/radio_aes.h"
+#include "radio/radio_aes_iv.h"
 #endif
 #include "radio/beep.h"	// beep_t (beep_play only with CONFIG_BEEP)
 #include "radio/spk_aux.h"
@@ -9230,8 +9231,8 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res);
 #endif
-#if CONFIG_NXDN_AES
-	radio_nxdn_aes_start((uint64_t)st.nxdn_aes_seed_hi << 32 | st.nxdn_aes_seed_lo);
+#if SETTINGS_AES_IV_SEED
+	radio_aes_iv_start((uint64_t)st.aes_iv_seed_hi << 32 | st.aes_iv_seed_lo);
 #endif
 #if CONFIG_SFR
 	direct_sm = sm;
@@ -10827,6 +10828,18 @@ static int16_t rssi_service(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
 	return rssi_dbm;
 }
 
+#if SETTINGS_AES_IV_SEED
+// The transmit key's source while the running air mode sends AES (one runs at a time), NULL when it doesn't
+static radio_aes_iv_key_t aes_iv_key(void)
+{
+#if CONFIG_NXDN_AES
+	if (radio_nxdn_aes_wanted())
+		return radio_nxdn_aes_tx_key;
+#endif
+	return NULL;
+}
+#endif
+
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	radio_status_t st;
@@ -10853,9 +10866,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	if (!sm->ptt && sm->view.state != RS_TX && !dmr_tx_phase(dmr_call_view()->phase))
 		radio_aes_poll(&sm->view.ch, sm->own_id, now_ms);
 #endif
-#if CONFIG_NXDN_AES
+#if SETTINGS_AES_IV_SEED
 	if (!sm->ptt && sm->view.state != RS_TX)
-		radio_nxdn_aes_poll(now_ms);
+		radio_aes_iv_poll(now_ms, aes_iv_key());
 #endif
 #if CONFIG_BEEP
 	bool shared = voice_streaming();

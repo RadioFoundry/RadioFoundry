@@ -7452,8 +7452,8 @@ static void test_factory_reset(void)
 	settings_t *reset_settings = settings_begin();
 	reset_settings->squelch = 2;
 #if CONFIG_NXDN_AES
-	reset_settings->nxdn_aes_seed_hi = 0xabcdef12u;
-	reset_settings->nxdn_aes_seed_lo = 0x34567890u;
+	reset_settings->aes_iv_seed_hi = 0xabcdef12u;
+	reset_settings->aes_iv_seed_lo = 0x34567890u;
 #endif
 	settings_end(now);
 	CHECK(settings_flush());
@@ -7463,7 +7463,7 @@ static void test_factory_reset(void)
 	settings_read(&sv);
 	CHECK(n_ev == 0 && sv.squelch == SETTINGS_UNSET8 && sim_flash_data[reset_map.native_addr] == 0xFF);
 #if CONFIG_NXDN_AES
-	CHECK(sv.nxdn_aes_seed_hi == 0xabcdef12u && sv.nxdn_aes_seed_lo == 0x34567890u);
+	CHECK(sv.aes_iv_seed_hi == 0xabcdef12u && sv.aes_iv_seed_lo == 0x34567890u);
 #endif
 	CHECK(sim_flash_data[0x20000u] == 0x42 && sim_flash_data[0x10000u] == 0x24);
 	settings_init();				// what the next boot finds
@@ -11650,8 +11650,8 @@ static void test_nxdn_system(void)
 static void set_nxdn_saved_seed(uint64_t seed)
 {
 	settings_t *st = settings_begin();
-	st->nxdn_aes_seed_hi = (uint32_t)(seed >> 32);
-	st->nxdn_aes_seed_lo = (uint32_t)seed;
+	st->aes_iv_seed_hi = (uint32_t)(seed >> 32);
+	st->aes_iv_seed_lo = (uint32_t)seed;
 	settings_end(now);
 	CHECK(settings_flush());
 }
@@ -11678,7 +11678,7 @@ static uint64_t nxdn_aes_fresh_reservation(uint32_t uid)
 	req(RREQ_ZONE_POS, 2);
 	run(50);
 	CHECK(settings_flush());
-	return (uint64_t)SETTINGS_FIELD(nxdn_aes_seed_hi) << 32 | SETTINGS_FIELD(nxdn_aes_seed_lo);
+	return (uint64_t)SETTINGS_FIELD(aes_iv_seed_hi) << 32 | SETTINGS_FIELD(aes_iv_seed_lo);
 }
 
 static void test_nxdn_aes_reservation(void)
@@ -11707,14 +11707,14 @@ static void test_nxdn_aes_reservation(void)
 	CHECK(nxdn_aes_over() == initial);
 	CHECK(nxdn_aes_over() == aes_iv64_next_reservation(initial));
 
-	uint64_t end = (uint64_t)SETTINGS_FIELD(nxdn_aes_seed_hi) << 32 | SETTINGS_FIELD(nxdn_aes_seed_lo);
-	CHECK(end != initial && settings_nxdn_aes_seed_is_saved(end));
+	uint64_t end = (uint64_t)SETTINGS_FIELD(aes_iv_seed_hi) << 32 | SETTINGS_FIELD(aes_iv_seed_lo);
+	CHECK(end != initial && settings_aes_iv_seed_is_saved(end));
 	set_nxdn_saved_seed(initial);	// simulate a stale settings record restored while powered on
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state != RS_TX && !hw.keyed);
 	req(RREQ_PTT, 0);
 	run(50);
-	CHECK(settings_flush() && settings_nxdn_aes_seed_is_saved(end));
+	CHECK(settings_flush() && settings_aes_iv_seed_is_saved(end));
 	nfar_stop();
 	radio_nxdn_end();
 	start();

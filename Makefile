@@ -272,6 +272,10 @@ APP_SRC += core/crypto/aes_iv64.c
 else
 APP_SRC := $(filter-out core/nxdn/nxdn_aes.c,$(APP_SRC))
 endif
+# The AES IV seeds P25 and NXDN AES calls start from
+ifneq ($(CONFIG_NXDN_AES),y)
+APP_SRC := $(filter-out core/radio/radio_aes_iv.c,$(APP_SRC))
+endif
 
 ifeq ($(CONFIG_DMR_AES),y)
 APP_SRC += core/dmr/dmrAes.c

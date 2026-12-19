@@ -1036,12 +1036,12 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, bt_off), 406 },
 		{ offsetof(settings_t, bt_flags), 407 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
-#if CONFIG_NXDN_AES
-		{ offsetof(settings_t, nxdn_aes_seed_hi), 412 },
-		{ offsetof(settings_t, nxdn_aes_seed_lo), 416 },
+#if SETTINGS_AES_IV_SEED
+		{ offsetof(settings_t, aes_iv_seed_hi), 412 },
+		{ offsetof(settings_t, aes_iv_seed_lo), 416 },
 #endif
 	};
-	CHECK(sizeof(settings_t) == (CONFIG_NXDN_AES ? 420u : 412u));
+	CHECK(sizeof(settings_t) == (SETTINGS_AES_IV_SEED ? 420u : 412u));
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1359,7 +1359,7 @@ static void test_read_field(void)
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
 }
 
-#if CONFIG_NXDN_AES
+#if SETTINGS_AES_IV_SEED
 static void test_nxdn_seed_save(void)
 {
 	const uint64_t first = UINT64_C(0xabcdef1234567890), second = UINT64_C(0x1020304050607080);
@@ -1367,18 +1367,18 @@ static void test_nxdn_seed_save(void)
 	sim_flash_create(FLASH_SIZE, &map);
 	boot();
 	settings_t *w = settings_begin();
-	w->nxdn_aes_seed_hi = (uint32_t)(first >> 32);
-	w->nxdn_aes_seed_lo = (uint32_t)first;
+	w->aes_iv_seed_hi = (uint32_t)(first >> 32);
+	w->aes_iv_seed_lo = (uint32_t)first;
 	settings_end(1);
-	CHECK(!settings_nxdn_aes_seed_is_saved(first));
-	CHECK(settings_flush() && settings_nxdn_aes_seed_is_saved(first));
+	CHECK(!settings_aes_iv_seed_is_saved(first));
+	CHECK(settings_flush() && settings_aes_iv_seed_is_saved(first));
 	w = settings_begin();
-	w->nxdn_aes_seed_hi = (uint32_t)(second >> 32);
-	w->nxdn_aes_seed_lo = (uint32_t)second;
+	w->aes_iv_seed_hi = (uint32_t)(second >> 32);
+	w->aes_iv_seed_lo = (uint32_t)second;
 	settings_end(2);
-	CHECK(!settings_nxdn_aes_seed_is_saved(first) && !settings_nxdn_aes_seed_is_saved(second));
+	CHECK(!settings_aes_iv_seed_is_saved(first) && !settings_aes_iv_seed_is_saved(second));
 	boot();
-	CHECK(settings_nxdn_aes_seed_is_saved(first) && !settings_nxdn_aes_seed_is_saved(second));
+	CHECK(settings_aes_iv_seed_is_saved(first) && !settings_aes_iv_seed_is_saved(second));
 }
 #else
 static void test_nxdn_seed_save(void)

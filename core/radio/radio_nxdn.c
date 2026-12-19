@@ -15,7 +15,7 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
 #if CONFIG_NXDN_AES
-#include "settings/settings.h"
+#include "radio/radio_aes_iv.h"
 #endif
 
 // The board's NXDN modem; NULL in a build where no board has one (hal_traits.h), so its session isn't built
@@ -41,92 +41,20 @@ static radio_air_counts_t air_base;	// the same for the engine's and the session
 static uint32_t rejects_base;
 
 #if CONFIG_NXDN_AES
-enum { NXDN_AES_RESERVED_CALLS = 8 };
-static uint64_t aes_next, aes_end, aes_pending;
-static uint64_t aes_reservation[NXDN_AES_RESERVED_CALLS];
-static uint8_t aes_left;
-
-void radio_nxdn_aes_start(uint64_t saved)
+bool radio_nxdn_aes_wanted(void)
 {
-	aes_next = aes_end = saved;
-	aes_pending = 0;
-	aes_left = 0;
+	return eng && eng->cfg.tx_cipher == NXDN_CIPHER_AES && !eng->cfg.tx_inhibit;
 }
 
-static uint64_t initial_seed(uint32_t now_ms)
+bool radio_nxdn_aes_tx_key(uint8_t key[AES256_KEY_BYTES])
 {
-	uint8_t key[AES256_KEY_BYTES];
-	hal_chip_t chip;
-
-	if (!board.system || !board.system->chip || !board.system->chip(&chip) ||
-	    !(chip.uid[0] | chip.uid[1] | chip.uid[2]))
-		return 0;
-	if (!nxdn_system_aes_key(eng->cfg.system, eng->cfg.tx_key_id, key)) {
-		aes256Wipe(key, sizeof key);
-		return 0;
-	}
-	uint8_t block[AES256_BLOCK_BYTES];
-	aes256_ctx_t schedule;
-
-	nxdn_aes_write_seed(block, (uint64_t)(chip.uid[0] ^ UINT32_C(0x4e58444e)) << 32 | chip.uid[1]);
-	nxdn_aes_write_seed(block + 8, (uint64_t)chip.uid[2] << 32 | now_ms);
-	aes256Init(&schedule, key);
-	aes256Encrypt(&schedule, block, block);
-	uint64_t seed = nxdn_aes_read_seed(block);
-
-	aes256Wipe(&schedule, sizeof schedule);
-	aes256Wipe(key, sizeof key);
-	aes256Wipe(block, sizeof block);
-	return seed;
-}
-
-static void persist_seed(uint64_t seed, uint32_t now_ms)
-{
-	settings_t *st = settings_begin();
-	st->nxdn_aes_seed_hi = (uint32_t)(seed >> 32);
-	st->nxdn_aes_seed_lo = (uint32_t)seed;
-	settings_end(now_ms);
-}
-
-void radio_nxdn_aes_poll(uint32_t now_ms)
-{
-	uint64_t stored = (uint64_t)SETTINGS_FIELD(nxdn_aes_seed_hi) << 32 | SETTINGS_FIELD(nxdn_aes_seed_lo);
-
-	if (aes_pending) {
-		if (stored != aes_pending)
-			persist_seed(aes_pending, now_ms);
-		else if (settings_nxdn_aes_seed_is_saved(aes_pending)) {
-			aes_end = aes_pending;
-			aes_pending = 0;
-			aes_left = NXDN_AES_RESERVED_CALLS;
-		}
-		return;
-	}
-	if (aes_end && stored != aes_end) {
-		persist_seed(aes_end, now_ms);
-		return;
-	}
-	if (aes_left || !eng || eng->cfg.tx_cipher != NXDN_CIPHER_AES || eng->cfg.tx_inhibit)
-		return;
-	if (!aes_next)
-		aes_next = initial_seed(now_ms);
-	if (!aes_next)
-		return;
-	uint64_t seed = aes_next;
-
-	// Reserve whole calls up front. After a power cut skip the entire saved reservation.
-	for (unsigned call = NXDN_AES_RESERVED_CALLS; call > 0; call--) {
-		aes_reservation[call - 1] = seed;
-		seed = aes_iv64_next_reservation(seed);
-	}
-	aes_next = aes_pending = seed;
-	persist_seed(seed, now_ms);
+	return eng && nxdn_system_aes_key(eng->cfg.system, eng->cfg.tx_key_id, key);
 }
 
 static uint64_t v_aes_seed(void *ctx)
 {
 	(void)ctx;
-	return aes_left && settings_nxdn_aes_seed_is_saved(aes_end) ? aes_reservation[--aes_left] : 0;
+	return radio_aes_iv_take();
 }
 
 static bool v_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES], void *ctx)

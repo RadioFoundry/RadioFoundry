@@ -203,9 +203,9 @@ incorrect key cannot be detected. Scrambled voice was checked on air against ano
 OFB repeats its keystream if a seed is reused with the same key.
 `core/crypto/aes_iv64.c` holds the shared seed step and reservation jump. It also provides a reverse step for P25 AES late entry.
 
-| Rule | How (`radio_nxdn.c`) |
+| Rule | How (`radio_aes_iv.c`, shared with P25 AES) |
 |---|---|
-| First position | Encrypt a block containing the device UID, an NXDN tag and uptime under the traffic key. Take the first 64 bits as the seed. |
+| First position | Encrypt a block containing the device UID, a tag and uptime under the traffic key. Take the first 64 bits as the seed. |
 | Reservation | The settings record saves the end of a block of eight calls before any seed is used. Each call gets up to 1024 session seeds. |
 | Restart | Skip to the saved end. TX waits for the next reservation to reach flash. |
 | Settings reset or restore | The on-radio reset preserves the saved end. A live restore is repaired from RAM before AES TX resumes. Replace the traffic keys after restoring an older raw image, which can rewind the sequence. |

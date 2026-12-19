@@ -36,6 +36,9 @@ typedef struct {
 	uint8_t reserved[3];
 } settings_zs_import_t;
 
+// The AES IV seed field (aes_iv_seed_hi/lo) is in builds with an AES mode that reserves seeds from it
+#define SETTINGS_AES_IV_SEED	(CONFIG_NXDN_AES)
+
 typedef struct {
 	// Where the radio is
 	uint8_t vfo;			// 1 = tuning the VFO, 0 = on a channel
@@ -263,8 +266,10 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
-#if CONFIG_NXDN_AES
-	uint32_t nxdn_aes_seed_hi, nxdn_aes_seed_lo;
+#if SETTINGS_AES_IV_SEED
+	// P25 and NXDN AES: the end of the IV seeds reserved for our calls (core/radio/radio_aes_iv.c). A restart starts
+	// here, past every seed sent. A build without it keeps the field of a record that has it
+	uint32_t aes_iv_seed_hi, aes_iv_seed_lo;
 #endif
 } settings_t;
 
@@ -548,8 +553,8 @@ uint32_t settings_read_field(size_t offset, size_t size);
 
 // A 32-bit field equals value both in force and in the last saved record, checked under one lock.
 bool settings_u32_is_saved(size_t offset, uint32_t value);
-#if CONFIG_NXDN_AES
-bool settings_nxdn_aes_seed_is_saved(uint64_t seed);
+#if SETTINGS_AES_IV_SEED
+bool settings_aes_iv_seed_is_saved(uint64_t seed);
 #endif
 // Change: begin returns the live copy (under a short lock), end releases it and notes the time if anything changed
 settings_t *settings_begin(void);

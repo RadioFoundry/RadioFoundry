@@ -29,16 +29,16 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
-#define NXDN_SEED_OFFSET	412u
-#define NXDN_SEED_BYTES		8u
-#define NXDN_SEED_PAGE		(NXDN_SEED_OFFSET / SETTINGS_PAGE_BYTES)
-#define NXDN_SEED_IN_PAGE	(NXDN_SEED_OFFSET % SETTINGS_PAGE_BYTES)
-#define NXDN_SEED_PAGE_LEN	(NXDN_SEED_IN_PAGE + NXDN_SEED_BYTES)
-#if CONFIG_NXDN_AES
-_Static_assert(offsetof(settings_t, nxdn_aes_seed_hi) == NXDN_SEED_OFFSET, "NXDN reservation moved");
-_Static_assert(sizeof(settings_t) == NXDN_SEED_OFFSET + NXDN_SEED_BYTES, "settings_t changed size");
+#define AES_IV_SEED_OFFSET	412u
+#define AES_IV_SEED_BYTES		8u
+#define AES_IV_SEED_PAGE		(AES_IV_SEED_OFFSET / SETTINGS_PAGE_BYTES)
+#define AES_IV_SEED_IN_PAGE	(AES_IV_SEED_OFFSET % SETTINGS_PAGE_BYTES)
+#define AES_IV_SEED_PAGE_LEN	(AES_IV_SEED_IN_PAGE + AES_IV_SEED_BYTES)
+#if SETTINGS_AES_IV_SEED
+_Static_assert(offsetof(settings_t, aes_iv_seed_hi) == AES_IV_SEED_OFFSET, "AES IV reservation moved");
+_Static_assert(sizeof(settings_t) == AES_IV_SEED_OFFSET + AES_IV_SEED_BYTES, "settings_t changed size");
 #else
-_Static_assert(sizeof(settings_t) == NXDN_SEED_OFFSET, "settings_t changed size");
+_Static_assert(sizeof(settings_t) == AES_IV_SEED_OFFSET, "settings_t changed size");
 #endif
 
 static settings_t live;			// under the quick lock
@@ -146,10 +146,10 @@ static bool have_newest;		// stats.sector / stats.slot point at the newest valid
 // wrote a page to so far (save_mask)
 static uint32_t valid_mask, save_mask;
 #define SECTORS_MAX	32u
-#if !CONFIG_NXDN_AES
+#if !SETTINGS_AES_IV_SEED
 // Slot holding the reservation in the committed set, plus one. Its sector is protected by valid_mask.
 _Static_assert(SECTORS_MAX * SLOTS <= UINT16_MAX, "settings slot index outgrew uint16_t");
-static uint16_t nxdn_seed_slot;
+static uint16_t aes_iv_seed_slot;
 #endif
 static uint32_t next_seq;		// the next record's sequence number: past every record in the ring
 // The slot buffer, used only under the storage lock (kept off the small housekeeping and start-up task stacks). One is
@@ -170,8 +170,8 @@ settings_load_t settings_init(void)
 	inited = true;
 	have_newest = false;
 	valid_mask = 0;
-#if !CONFIG_NXDN_AES
-	nxdn_seed_slot = 0;
+#if !SETTINGS_AES_IV_SEED
+	aes_iv_seed_slot = 0;
 #endif
 	have_flash = storage_ready() && m != NULL && m->settings_size >= 2u * STORAGE_SECTOR;
 	if (!have_flash) {
@@ -247,9 +247,9 @@ settings_load_t settings_init(void)
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
 				memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR], nk < page_len(k) ? nk : page_len(k));
-#if !CONFIG_NXDN_AES
-				if (k == NXDN_SEED_PAGE && nk >= NXDN_SEED_PAGE_LEN) {
-					nxdn_seed_slot = (uint16_t)(sk * SLOTS + lk + 1u);
+#if !SETTINGS_AES_IV_SEED
+				if (k == AES_IV_SEED_PAGE && nk >= AES_IV_SEED_PAGE_LEN) {
+					aes_iv_seed_slot = (uint16_t)(sk * SLOTS + lk + 1u);
 					nk = (uint16_t)page_len(k);
 				}
 #endif
@@ -341,15 +341,15 @@ bool settings_u32_is_saved(size_t offset, uint32_t value)
 	return match;
 }
 
-#if CONFIG_NXDN_AES
-bool settings_nxdn_aes_seed_is_saved(uint64_t seed)
+#if SETTINGS_AES_IV_SEED
+bool settings_aes_iv_seed_is_saved(uint64_t seed)
 {
 	uint32_t hi = (uint32_t)(seed >> 32), lo = (uint32_t)seed;
 
 	storage_quick_lock();
 	ensure();
-	bool match = have_flash && live.nxdn_aes_seed_hi == hi && live.nxdn_aes_seed_lo == lo &&
-		saved.nxdn_aes_seed_hi == hi && saved.nxdn_aes_seed_lo == lo;
+	bool match = have_flash && live.aes_iv_seed_hi == hi && live.aes_iv_seed_lo == lo &&
+		saved.aes_iv_seed_hi == hi && saved.aes_iv_seed_lo == lo;
 	storage_quick_unlock();
 	return match;
 }
@@ -412,15 +412,15 @@ static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 	r[8] = (uint8_t)layout;
 	r[9] = (uint8_t)(layout >> 8);
 	memcpy(&r[HDR], payload, n);
-#if !CONFIG_NXDN_AES
-	if (page == NXDN_SEED_PAGE && nxdn_seed_slot) {
-		uint16_t old = nxdn_seed_slot - 1u;
+#if !SETTINGS_AES_IV_SEED
+	if (page == AES_IV_SEED_PAGE && aes_iv_seed_slot) {
+		uint16_t old = aes_iv_seed_slot - 1u;
 		if (read_slot(old / SLOTS, old % SLOTS, slot_buf) != SLOT_VALID ||
 		    rec_page(slot_buf) != page || rec_layout(slot_buf) != SETTINGS_LAYOUT ||
-		    (uint16_t)(slot_buf[10] | (slot_buf[11] << 8)) < NXDN_SEED_PAGE_LEN)
+		    (uint16_t)(slot_buf[10] | (slot_buf[11] << 8)) < AES_IV_SEED_PAGE_LEN)
 			return false;
-		memcpy(&r[HDR + NXDN_SEED_IN_PAGE], &slot_buf[HDR + NXDN_SEED_IN_PAGE], NXDN_SEED_BYTES);
-		n = NXDN_SEED_PAGE_LEN;
+		memcpy(&r[HDR + AES_IV_SEED_IN_PAGE], &slot_buf[HDR + AES_IV_SEED_IN_PAGE], AES_IV_SEED_BYTES);
+		n = AES_IV_SEED_PAGE_LEN;
 	}
 #endif
 	r[10] = (uint8_t)n;
@@ -465,19 +465,19 @@ static bool save(const settings_t *s)
 
 	storage_lock();
 	save_mask = 0;
-#if !CONFIG_NXDN_AES
+#if !SETTINGS_AES_IV_SEED
 	uint16_t new_seed_slot = 0;
 #endif
 	for (unsigned k = SETTINGS_PAGES; ok && k-- > 0;) {
 		ok = put_record((uint16_t)k, (const uint8_t *)s + k * SETTINGS_PAGE_BYTES, page_len(k));
-#if !CONFIG_NXDN_AES
-		if (ok && k == NXDN_SEED_PAGE && nxdn_seed_slot)
+#if !SETTINGS_AES_IV_SEED
+		if (ok && k == AES_IV_SEED_PAGE && aes_iv_seed_slot)
 			new_seed_slot = (uint16_t)(stats.sector * SLOTS + stats.slot + 1u);
 #endif
 	}
 	if (ok) {
-#if !CONFIG_NXDN_AES
-		nxdn_seed_slot = new_seed_slot;
+#if !SETTINGS_AES_IV_SEED
+		aes_iv_seed_slot = new_seed_slot;
 #endif
 		valid_mask = save_mask;
 		stats.seq = next_seq - 1u;
@@ -531,8 +531,8 @@ static void attach(uint32_t now_ms)
 	}
 	have_newest = false;
 	valid_mask = 0;
-#if !CONFIG_NXDN_AES
-	nxdn_seed_slot = 0;
+#if !SETTINGS_AES_IV_SEED
+	aes_iv_seed_slot = 0;
 #endif
 	next_seq = 1;
 	stats.seq = 0;

@@ -15,6 +15,9 @@
 #include "config.h"
 #include "codeplug/codeplug.h"
 #include "radio/radio_air.h"
+#if CONFIG_NXDN_AES
+#include "crypto/aes256.h"
+#endif
 
 // The NXDN settings (RAM only, reset at start-up; nxdn.md 6.2): the VFO's, and the shape of what is in force
 typedef struct {
@@ -77,8 +80,9 @@ extern const radio_air_ops_t radio_nxdn_air;
 
 void radio_nxdn_init(void);
 #if CONFIG_NXDN_AES
-void radio_nxdn_aes_start(uint64_t saved);
-void radio_nxdn_aes_poll(uint32_t now_ms);
+// The running channel sends AES (radio_aes_iv.h reserves seeds for it), and its transmit key
+bool radio_nxdn_aes_wanted(void);
+bool radio_nxdn_aes_tx_key(uint8_t key[AES256_KEY_BYTES]);
 #endif
 // The board's provider gives NXDN something (receive or transmit) at either rate (any task): what the UI and the
 // mode request offer NXDN on
