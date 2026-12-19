@@ -43,9 +43,12 @@ class Dm32 {
 	blk(id) {
 		return this.blocks.get(id);
 	}
+	// Channels past 84 go in blocks 0x13 and up, laid out as block 0x12: 84 a block from +0x10
 	channel(n, { name, rx, tx = rx, dmr = false, power = 2, wide = false, scan = 0, ts = 1, cc = 1, list = 0, contact = 0, rxTone = 0xFFFF, txTone = 0xFFFF }) {
-		const b = this.blk(0x12), r = 0x10 + 0x30 * (n - 1);
-		put16(b, 0, Math.max(b[0] | (b[1] << 8), n));
+		const k = n - 1, id = 0x12 + Math.floor(k / 84), r = 0x10 + 0x30 * (k % 84);
+		if (!this.blocks.has(id)) this.blocks.set(id, new Uint8Array(0x1000));
+		const b = this.blk(id), h = this.blk(0x12);
+		put16(h, 0, Math.max(h[0] | (h[1] << 8), n));
 		ascii(b, r, 16, name);
 		putFreq(b, r + 0x10, rx);
 		putFreq(b, r + 0x14, tx);
@@ -214,15 +217,54 @@ test("importStock: the editing model with references kept; list members by ID; D
 	assert.deepEqual([m.general.dmrId, m.general.radioName, m.general.bootLine1, m.general.bootLine2], [3100123, "N0CALL-7", "CALL", "Name"]);
 });
 
-test("importStock: a channel count past the first block is reported, the first block's channels kept", () => {
+// 200 channels, odd FM on 2 m and even DMR on 70 cm, the DMR ones with contact 2; zone 3 holds channels past 84
+function big() {
 	const f = sample();
-	put16(f.blk(0x12), 0, 100);
-	for (let n = 5; n <= 84; n++) f.channel(n, { name: `Ch ${n}`, rx: 146000000 + n * 12500 });
-	put16(f.blk(0x12), 0, 100);
+	for (let n = 5; n <= 200; n++) {
+		if (n % 2) f.channel(n, { name: `FM ${n}`, rx: 144000000 + n * 12500 });
+		else f.channel(n, { name: `DMR ${n}`, rx: 430000000 + n * 12500, dmr: true, contact: 2 });
+	}
+	f.zone(3, "High", [85, 150, 169, 170, 200]);
+	return f;
+}
+
+test("readStock: channels past 84 in blocks 0x13 and up", () => {
+	const s = readStock(big().read());
+	assert.equal(s.channelCount, 200);
+	assert.equal(s.channels.length, 200);
+	assert.deepEqual(s.channels.slice(83, 86).map((c) => [c.index, c.name, c.rxHz]), [[84, "DMR 84", 431050000], [85, "FM 85", 145062500], [86, "DMR 86", 431075000]]);
+	assert.deepEqual([s.channels[199].name, s.channels[199].mode, s.channels[199].contact], ["DMR 200", "dmr", 2]);
+});
+
+test("importStock: 200 channels import, zones past 84 resolve", () => {
 	const m = empty();
-	const { counts, notes } = importStock(m, f.read());
-	assert.equal(counts.channels, 84);
-	assert.deepEqual(notes.find((x) => x.code === "too_many_channels"), { code: "too_many_channels", n: 16 });
+	const { counts, notes } = importStock(m, big().read());
+	assert.equal(counts.channels, 200);
+	assert.equal(notes.find((x) => x.code === "too_many_channels"), undefined);
+	const high = m.zones.find((z) => z.name === "High");
+	assert.deepEqual(high.channels.map((c) => c.name), ["FM 85", "DMR 150", "FM 169", "DMR 170", "DMR 200"]);
+	assert.equal(m.channels.find((c) => c.name === "DMR 200").contact.name, "TAC 311");
+});
+
+test("readStock: empty records past 84 are skipped, the channels after them kept", () => {
+	const f = sample();
+	f.channel(90, { name: "Ninety", rx: 145000000 });
+	f.channel(180, { name: "Last", rx: 446000000 });
+	const s = readStock(f.read());
+	assert.equal(s.channelCount, 180);
+	assert.deepEqual(s.channels.slice(-2).map((c) => [c.index, c.name]), [[90, "Ninety"], [180, "Last"]]);
+});
+
+test("readStock: a block with no page holds no channel, and the read goes on past it", () => {
+	const f = sample();
+	f.channel(200, { name: "Two hundred", rx: 446000000 });	// block 0x14; block 0x13 is never written
+	assert.equal(f.blocks.has(0x13), false);
+	const s = readStock(f.read());
+	assert.deepEqual(s.channels.slice(-1).map((c) => [c.index, c.name]), [[200, "Two hundred"]]);
+	const m = empty();
+	const { counts } = importStock(m, f.read());
+	assert.equal(counts.channels, s.channels.length);
+	assert.ok(m.channels.some((c) => c.name === "Two hundred"));
 });
 
 // --- Editor and Tools page ---
