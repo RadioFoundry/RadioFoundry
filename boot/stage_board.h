@@ -43,9 +43,11 @@ typedef struct {
 	// The charger is charging now (hal_power_t.charging): the charging screen says "Charging", else "Charged". NULL:
 	// always "Charging"
 	bool (*charging)(void);
-	void (*led_red)(bool on);
+	// Every LED of the radio off, whatever the radio's bootloader left lit: called once before the loader. NULL: the
+	// stage can't switch the LEDs
+	void (*leds_off)(void);
 	// The LED that says no application is present and the loader waits for a computer, flashed Morse U: a color the
-	// radio shows for nothing else (red alone reads as transmit). NULL: the red LED
+	// radio shows for nothing else where it has one (red alone reads as transmit). NULL: none
 	void (*led_no_app)(bool on);
 	// The external flash the application stages the image in (hal_fota.h fota_image_t), read only and addressed as the
 	// chip's whole linear space: the plan's map names its blocks. Called only when an install needs it, so a normal

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT-D890UV steps in the FOTA first stage (boot/stage_board.h): the application's clock for the install's hashing, the
 // power hold (PC3, power_d890uv.c) dropped when there is no application to start or the battery is flat, the battery
-// reading, the red LED, the NAND the application stages the image in (nand_d890uv.c board_fota_image), read through
+// reading, the LEDs, the NAND the application stages the image in (nand_d890uv.c board_fota_image), read through
 // the shared driver with the chip's ECC checked, and the panel (lcd_d890uv.c) with the backlight full on. Nothing here
 // programs or erases the NAND
 #include <stddef.h>
@@ -25,11 +25,17 @@ static uint32_t clock(void)
 	return u5_clock_init(D890UV_CRYSTAL_HZ, D890UV_CORE_HZ) ? D890UV_CORE_HZ : 0u;
 }
 
-// LEDs off, then the hold released: low, and an output (the loader leaves it one, driven high)
-static void power_off(void)
+static void leds_off(void)
 {
 	u5_pin_out(PIN_LED_RED, false, false);
 	u5_pin_out(PIN_LED_E3, false, false);
+	u5_pin_out(PIN_LED_E4, false, false);
+}
+
+// LEDs off, then the hold released: low, and an output (the loader leaves it one, driven high)
+static void power_off(void)
+{
+	leds_off();
 	u5_pin_out(PIN_POWER_HOLD, false, false);
 }
 
@@ -43,11 +49,6 @@ static uint16_t battery_mv(void)
 		sum += u5_adc_read(ADC_BATTERY);
 	}
 	return (uint16_t)(sum * BATTERY_NUM / (BATTERY_DEN * 4u));
-}
-
-static void led_red(bool on)
-{
-	u5_pin_out(PIN_LED_RED, on, false);
 }
 
 // Purple: red with blue (PE3, radio_d890uv.c d890uv_led)
@@ -134,7 +135,7 @@ const stage_board_t stage_board = {
 	.power_off = power_off,
 	.battery_mv = battery_mv,
 	.battery_empty_mv = BATTERY_EMPTY_MV_D890,
-	.led_red = led_red,
+	.leds_off = leds_off,
 	.led_no_app = led_no_app,
 	.image = image,
 	.stub_power = stub_power,

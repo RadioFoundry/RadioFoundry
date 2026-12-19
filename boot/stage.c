@@ -22,6 +22,11 @@
 #include "hal_crash.h"
 #include "../platform/cortexm/app_need.h"
 
+// The application's vector table, where its flash is mapped (the host tests give their own)
+#ifndef STAGE_APP_VECTORS
+#define STAGE_APP_VECTORS	((const uint32_t *)(uintptr_t)FOTA_APP_ADDR)
+#endif
+
 #define NO_APP_MS	60000u		// with no application and no computer on USB, BL2 turns the radio off after this
 
 extern uint32_t _sbss[], _ebss[], _sdata[], _edata[];
@@ -198,8 +203,6 @@ static void no_app_poll(void)
 	bool on = (NO_APP_MORSE >> (stub_ms() / NO_APP_UNIT_MS % NO_APP_UNITS) & 1u) != 0;
 	if (stage_board.led_no_app != NULL) {
 		stage_board.led_no_app(on);
-	} else if (stage_board.led_red != NULL) {
-		stage_board.led_red(on);
 	}
 }
 
@@ -248,6 +251,11 @@ static void no_app(uint32_t hz, const uint8_t *text, uint32_t text_n, bool asked
 {
 	static char serial[25];
 	stage_core_hz = hz;
+	// The radio's bootloader may leave an LED lit: it would tint the no-application LED, and alone it reads as
+	// something the radio does (red: transmit)
+	if (&stage_board != NULL && stage_board.leds_off != NULL) {
+		stage_board.leds_off();
+	}
 	screen(asked ? BOOT_SCREEN_FACTORY : BOOT_SCREEN_NO_APP);
 	if (text != NULL) {
 		boot_gfx_run(text, text_n);
@@ -385,7 +393,7 @@ void boot_main(void)
 				    FOTA_APP_ADDR, &stage_board != NULL ? stage_board.image : NULL, install_progress, battery_low };
 	const uint8_t st = fota_stage_run(&io);
 	stage_feed();
-	const uint32_t *v = (const uint32_t *)(uintptr_t)FOTA_APP_ADDR;
+	const uint32_t *v = STAGE_APP_VECTORS;
 	// A swap the flash stopped leaves half of each image: no start until one is whole
 	if (st == FOTA_ST_WRITING || st == FOTA_ST_ROLLBACK || !app_ok(v)) {
 		no_app(hz, NULL, 0, false);

@@ -98,8 +98,9 @@ At every start the stage:
    needs in KB (`platform/cortexm/app_need.h`, the platform's `common.ld` `__mem_need`); the platform reads the chip's
    (`stage_mem_have`: the GD32F30x's density word; on the AT32F403A, flash from the same word and SRAM from EOPB0;
    unknown on the STM32U5, which always passes). A
-   short chip gets the no-application screen with "Invalid Firmware" / "Too Large", then the loader. Otherwise it lights
-   the board's no-application LED in Morse U (`led_no_app`, else red) and runs the loader (`boot/loader.c`): a USB
+   short chip gets the no-application screen with "Invalid Firmware" / "Too Large", then the loader. Otherwise it turns
+   off every LED the radio's bootloader may have left lit (`leds_off`), flashes the board's no-application LED in Morse U
+   (`led_no_app`) and runs the loader (`boot/loader.c`): a USB
    serial port that takes the platform's flash stub from the host (`stubtool --rfoundry-enter`) and starts it as
    RadioFoundry does, the USB device left configured for the stub to adopt. The power hold follows the switch
    (`stub_power`). With no computer for 60 s it calls `power_off`, then sleeps until a cable goes in (D+ pulled low)
