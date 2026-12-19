@@ -232,7 +232,7 @@ function trafficFields({ t, h, button }, system, traffic) {
 		const body = hidden && has ? t("editor.modes.secret_set") : cell(h, t, col, row, hidden);
 		if (!col.generate) return body;
 		return h("span", {}, body, button(t("editor.aes.generate"), () => {
-			row._text = { ...row._text, [col.key]: col.generate() };
+			row._text = { ...row._text, [col.key]: col.generate(row) };
 			draw();
 		}, { quiet: true }));
 	};
@@ -256,7 +256,8 @@ function trafficFields({ t, h, button }, system, traffic) {
 		h("div", { class: "table-wrap" }, h("table", { class: "data" },
 			h("thead", {}, h("tr", {}, ...traffic.columns.map((col) => h("th", {}, label(t, col.label))), h("th", {}))), tbody)),
 		add);
-	const blank = (col) => (col.type === "hexbytes" ? t("editor.err.hex_bytes", { n: col.bytes }) : t("editor.err.range", { min: col.min, max: col.max }));
+	const bytesOf = (col, r) => (typeof col.bytes === "function" ? col.bytes(r) : col.bytes);
+	const blank = (col, r) => (col.type === "hexbytes" ? t("editor.err.hex_bytes", { n: bytesOf(col, r) }) : t("editor.err.range", { min: col.min, max: col.max }));
 	return [
 		{ group: t(labels.title) },
 		{ type: "custom", key: "trafficKeys", render: () => table, parse: (form) => {
@@ -264,8 +265,13 @@ function trafficFields({ t, h, button }, system, traffic) {
 			for (const row of rows) {
 				const key = { slot: row.slot, flags: row.flags };
 				for (const col of traffic.columns) {
+					// a select holds its value; the columns before this one are the record a column may depend on
+					if (col.type === "select") {
+						key[col.key] = row[col.key] ?? col.options()[0][0];
+						continue;
+					}
 					const raw = row._text?.[col.key] ?? formatSpec(col, row[col.key], t);
-					const result = raw.trim() ? parseSpec(col, raw, t) : { error: blank(col) };
+					const result = raw.trim() ? parseSpec(col, raw, t, key) : { error: blank(col, key) };
 					if (result.error) errors.push(`${label(t, col.label)}: ${result.error}`);
 					else key[col.key] = result.value;
 				}
@@ -388,7 +394,7 @@ function cell(h, t, col, r, masked = false) {
 		sel.addEventListener("change", () => (r[col.key] = opts[sel.selectedIndex][0]));
 		return sel;
 	}
-	const input = h("input", { type: masked ? "password" : "text", size: col.type === "freq" ? 9 : col.type === "hexbytes" ? 2 * col.bytes : 5, spellcheck: "false", "aria-label": label(t, col.label), value: r._text?.[col.key] ?? formatSpec(col, r[col.key], t) });
+	const input = h("input", { type: masked ? "password" : "text", size: col.type === "freq" ? 9 : col.type === "hexbytes" ? 2 * (typeof col.bytes === "function" ? col.bytes(r) : col.bytes) : 5, spellcheck: "false", "aria-label": label(t, col.label), value: r._text?.[col.key] ?? formatSpec(col, r[col.key], t) });
 	input.addEventListener("input", () => (r._text = { ...r._text, [col.key]: input.value }));
 	return input;
 }

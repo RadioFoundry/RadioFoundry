@@ -10,6 +10,9 @@
  * bytes, of which the first 49 bits (MSB first) are XORed onto the frame's 49 AMBE+2 parameter bits (after the FEC
  * decode, in dmrPrivacy.h's bit order).
  *
+ * The same hook runs AES-128 (algorithm ID 0x24: the same scheme with a 16-octet key, spec 5.1) and ARC4 (DMRA
+ * enhanced privacy, algorithm ID 0x21, dmrArc4.h) for a key of that algorithm.
+ *
  * No RTOS calls, no allocation: the call stack's hook runs in the radio task, the keyring is owned by its caller.
  */
 #ifndef RFOUNDRY_DMRAES_H
@@ -19,19 +22,23 @@
 #include <stdint.h>
 
 #define DMR_AES_ALG_AES256		0x25	// PI header algorithm ID
+#define DMR_AES_ALG_AES128		0x24
 #define DMR_AES_KEY_BYTES		32
+#define DMR_AES128_KEY_BYTES		16
 #define DMR_AES_KEY_SLOTS		1	// a channel's key
 #define DMR_AES_SF_FRAMES		18	// vocoder frames in a superframe
 #define DMR_AES_FRAME_KS_BYTES		7	// keystream bytes a frame takes (49 bits used)
 #define DMR_AES_SF_SKIP_BYTES		16	// keystream bytes skipped at the start of each superframe
 #define DMR_AES_BURST_KS_BYTES		(3 * DMR_AES_FRAME_KS_BYTES)	// 21
 
-// --- AES-256 (FIPS-197), encryption only (OFB needs no decryption) ---
+// --- AES-256 and AES-128 (FIPS-197), encryption only (OFB needs no decryption) ---
 typedef struct {
-	uint8_t rk[240];	// the 15 round keys
+	uint8_t rk[240];	// the round keys: 15 (AES-256) or 11 (AES-128)
+	uint8_t nr;		// the rounds: 14 or 10
 } aes256_ctx_t;
 
 void aes256Init(aes256_ctx_t *ctx, const uint8_t key[DMR_AES_KEY_BYTES]);
+void aes128Init(aes256_ctx_t *ctx, const uint8_t key[DMR_AES128_KEY_BYTES]);
 void aes256Encrypt(const aes256_ctx_t *ctx, const uint8_t in[16], uint8_t out[16]);
 
 // --- The DMRA scheme ---
@@ -91,9 +98,9 @@ void dmrAesWipe(void *p, unsigned n);
 
 // --- Keys and the call stack's hook ---
 typedef struct {
-	uint8_t alg;		// DMR_AES_ALG_AES256, 0 = an empty slot
+	uint8_t alg;		// DMR_AES_ALG_AES256, DMR_AES_ALG_AES128 or DMR_ARC4_ALG, 0 = an empty slot
 	uint8_t key_id;		// as in the PI header
-	uint8_t key[DMR_AES_KEY_BYTES];
+	uint8_t key[DMR_AES_KEY_BYTES];	// a shorter key (AES-128, ARC4) in its first octets, the rest zero
 } dmrAesKey_t;
 
 // The hook's context: the keys, the one in use expanded, and the IV of the superframe in use. Words first, then
@@ -101,16 +108,23 @@ typedef struct {
 typedef struct {
 	dmrAesSeq_t *seq;	// the radio's MI sequence (TX), NULL = our overs can't be encrypted
 	uint32_t iv_mi, iv_sf;
-	uint8_t iv[16];
+	uint8_t iv[16];		// ARC4: the superframe's MI in the first 4 bytes, most significant first
 	dmrAesKey_t keys[DMR_AES_KEY_SLOTS];
-	aes256_ctx_t aes;
-	int8_t aes_slot;	// the key aes holds, -1 = none
+	union {
+		aes256_ctx_t aes;
+		uint8_t rc4[256];	// ARC4: the RC4 state, scratch for each burst (wiped after)
+	} u;
+	int8_t aes_slot;	// the key u.aes holds, -1 = none
 	bool iv_valid;
 	int8_t tx_slot;		// our overs are encrypted with this key, -1 = sent in the clear
+	uint8_t iv_alg;		// what iv holds: DMR_AES_ALG_AES256 the AES IV (either key size), DMR_ARC4_ALG the MI
 } dmrAesState_t;
 
 void dmrAesStateInit(dmrAesState_t *st);
-// Set (alg DMR_AES_ALG_AES256) or clear (alg 0) slot 0..DMR_AES_KEY_SLOTS-1. False: a bad slot or algorithm
+// Set (alg DMR_AES_ALG_AES256: 32 key bytes, DMR_AES_ALG_AES128: 16, DMR_ARC4_ALG: 5) or clear (alg 0) slot
+// 0..DMR_AES_KEY_SLOTS-1. False: a bad slot or algorithm
+// The key length of a PI algorithm ID this hook runs, 0 for another
+unsigned dmrAesKeyBytes(uint8_t alg);
 bool dmrAesSetKey(dmrAesState_t *st, uint8_t slot, uint8_t alg, uint8_t key_id, const uint8_t key[DMR_AES_KEY_BYTES]);
 bool dmrAesHasKeys(const dmrAesState_t *st);
 // The slot holding a key for this algorithm and key ID, -1 = none
