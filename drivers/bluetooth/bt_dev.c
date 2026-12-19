@@ -218,12 +218,27 @@ static void data_byte(uint8_t c)
 }
 #endif
 
+#if BT_SPKMIC
+// A payload for the speaker microphone's protocol: not while the host stream has the data link, whose payloads share
+// the tunnel. A mic's session that took them would link up and push its frames (a speaker state, a status) to the
+// computer or phone
+static void mic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
+{
+#if CONFIG_BT_HOSTLINK
+	if (host_ok()) {
+		return;
+	}
+#endif
+	bt_spkmic_payload(p, kept, len);
+}
+#endif
+
 void bt_dev_init(void)
 {
 	started = true;
 	bt_init(&bt);
 #if BT_SPKMIC
-	bt.mic_bin = bt_spkmic_payload;
+	bt.mic_bin = mic_payload;
 	bt_spkmic_init();
 #endif
 #if CONFIG_BT_HOSTLINK
