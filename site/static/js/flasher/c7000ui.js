@@ -500,7 +500,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			if (p) {
 				c.rfoundry = p;
 				if (!answersAs().includes(p.board))
-					return cableStep({ text: t("flash.err.wrong_board", { board: p.board, name: S().board.name }) });
+					return cableStep({ text: t("flash.err.wrong_board", { board: p.board, name: S().radio.name }) });
 				if (bridged()) return await secondState(link);
 				const offer = await Stub.rfoundryOffer(link);
 				if (offer) return fromRFoundry(offer);

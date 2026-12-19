@@ -75,7 +75,7 @@ tools/rfoundry_debug.py storage claim --out ~/rfoundry-backup    # 保存该区�
 
 ## 获取帮助
 
-请在 Facebook 的 [RadioFoundry 社区群组](https://www.facebook.com/groups/radiofoundry/)提问：其他用户和开发者会在那里回答问题、协助安装并发布消息。网页安装器会在每条错误信息下方链接该群组和 GitHub issues。
+请在 [Discord](https://discord.gg/V5qZWtJwXk) 或 Facebook 的 [RadioFoundry 社区群组](https://www.facebook.com/groups/radiofoundry/)提问：其他用户和开发者会在那里回答问题、协助安装并发布消息。网页安装器会在每条错误信息下方链接 Discord、该群组和 GitHub issues。
 
 ## 报告问题
 
