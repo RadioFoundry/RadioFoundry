@@ -88,7 +88,9 @@ def check_fm_frames(rows, v):
     assert len(k) >= 200, f"expected about 250 keyup frames in 5 s, got {len(k)}"
     levels = sorted(usrp_client.rms(r[3]) for r in k)
     print(f"audio rms: median {levels[len(levels) // 2]:.0f}, max {levels[-1]:.0f}")
-    assert levels[len(levels) // 2] > 50, "keyup frames but no audio in them"
+    # A radio whose stream doesn't carry FM receive audio sends the frames as silence (usrp.fm_rx_audio=0)
+    if v.get("usrp.fm_rx_audio", "1") == "1":
+        assert levels[len(levels) // 2] > 50, "keyup frames but no audio in them"
     seqs = [r[1] for r in rows]
     gaps = sum(1 for a, b in zip(seqs, seqs[1:]) if b != a + 1)
     assert gaps <= 3, f"{gaps} sequence gaps (frames lost on the link)"

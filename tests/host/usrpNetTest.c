@@ -369,6 +369,16 @@ static void test_usrp_rx(void)
 	CHECK(!hw.streaming);
 }
 
+static bool view_has(const char *line)
+{
+	static char buf[1500];
+	dl_text_t t;
+	dl_text_init(&t, buf, sizeof buf);
+	usrp_net_view(&t);
+	buf[t.len] = '\0';
+	return strstr(buf, line) != NULL;
+}
+
 // A link that sends slower than real time (115200 baud serial): one poll must return, not chase the audio
 static void test_usrp_rx_slow_link(void)
 {
@@ -508,6 +518,10 @@ static void test_usrp_tx(void)
 	buf[t.len] = '\0';
 	CHECK(strstr(buf, "usrp.peer=10.0.0.99\n") != NULL && strstr(buf, "usrp.bad=1\n") != NULL);
 	CHECK(strstr(buf, "usrp.refused=2\n") != NULL);
+	CHECK(strstr(buf, "usrp.fm_rx_audio=1\n") != NULL);
+	tap.caps = AUDIO_TAP_DMR;
+	CHECK(view_has("usrp.fm_rx_audio=0\n"));	// FM frames are silence: the HIL tests don't look for audio in them
+	tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX | AUDIO_TAP_DMR;
 	if (failures) {
 		printf("%s", buf);
 	}

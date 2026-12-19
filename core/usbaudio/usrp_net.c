@@ -50,17 +50,22 @@ static bool dmr_mode(void)
 	return hostlink_view.ch.mode == RADIO_MODE_DMR;
 }
 
+static bool fm_rx_audio(void)
+{
+	const hal_audio_tap_t *tap = board.audio_tap;
+	return tap != NULL && (tap->caps & AUDIO_TAP_FM_RX) != 0;
+}
+
 // FM receive audio only from a board whose stream carries it: elsewhere the stream's input is the microphone
 static audio_mux_rx_t rx_source(void)
 {
-	const hal_audio_tap_t *tap = board.audio_tap;
 	if (hostlink_view.hotspot) {
 		return AUDIO_MUX_RX_OFF;
 	}
 	if (dmr_mode()) {
 		return AUDIO_MUX_RX_OUTPUT;
 	}
-	return (tap != NULL && (tap->caps & AUDIO_TAP_FM_RX) != 0) ? AUDIO_MUX_RX_INPUT : AUDIO_MUX_RX_SILENT;
+	return fm_rx_audio() ? AUDIO_MUX_RX_INPUT : AUDIO_MUX_RX_SILENT;
 }
 
 static void unkey(void)
@@ -249,7 +254,7 @@ void usrp_net_view(dl_text_t *t)
 	dl_text(t, "usrp.keys=%u\nusrp.timeouts=%u\nusrp.tx_limits=%u\nusrp.sent=%u\nusrp.send_busy=%u\nusrp.refused=%u\n",
 		(unsigned)l->keys, (unsigned)l->timeouts, (unsigned)l->tx_limits, (unsigned)st.sent,
 		(unsigned)st.send_busy, (unsigned)st.refused);
-	dl_text(t, "usrp.tx_lost=%u\n", (unsigned)st.tx_lost);
+	dl_text(t, "usrp.tx_lost=%u\nusrp.fm_rx_audio=%u\n", (unsigned)st.tx_lost, fm_rx_audio());
 	dl_text(t, "usrp.ptt_downs=%u\nmux.blocks=%u\nmux.rx_samples=%u\nmux.rx_overflow=%u\nmux.tx_blocks=%u\n",
 		(unsigned)st.ptt_downs, (unsigned)m.blocks, (unsigned)m.rx_samples, (unsigned)m.rx_overflow,
 		(unsigned)m.tx_blocks);
