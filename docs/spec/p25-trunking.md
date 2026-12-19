@@ -300,7 +300,8 @@ differences:
 One task at a time runs the follower, without a lock: each task sets its own flag, then looks at the other's. The task
 that finds the other's flag set clears its own and leaves. On one core the task that runs second always sees the
 first one's flag, so the two are never inside together. The provider's task then drops that unit or call
-(`p25t.skips`; the control channel repeats itself), the radio task tries again at its next tick.
+(`p25t.skips`; the control channel repeats itself), the radio task tries again at its next tick. Both tasks read the clock after entering the follower.
+Otherwise a newer control block can make the unsigned time since the last good block look like a timeout.
 
 Memory: the follower, its configuration and its control channel and identifier tables sit beside the engine in the
 memory the board places for P25 (the vocoder's, where it lends it); the system read from the codeplug shares the voice
