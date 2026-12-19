@@ -29,15 +29,15 @@
 // NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
 // stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare. With YSF the check finds a
 // deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
-// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1744 bytes at worst with VW. This board plays
-// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 526 words, 24 bytes to
+// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1788 bytes at worst with VW. This board plays
+// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 534 words, 12 bytes to
 // spare
 #if CONFIG_YSF
-#define MODEM_TASK_STACK	526
+#define MODEM_TASK_STACK	534
 #elif CONFIG_AIR
 #define MODEM_TASK_STACK	478
 #else
-#define MODEM_TASK_STACK	288
+#define MODEM_TASK_STACK	352
 #endif
 // The top one (these platforms run no RTOS timer task): the bus and the modulator's feed can't wait. At the
 // vocoder's priority the two shared the CPU a tick at a time, and the start task's storage jobs ran there too, so a
@@ -270,7 +270,7 @@ static bool cal_current(uint32_t base)
 {
 	uint8_t m[8];
 
-	if (!d578uv_nand_read(base + CAL_MARKS, m, sizeof(m)))
+	if (!nand_store_read(base + CAL_MARKS, m, sizeof(m)))
 		return false;
 	bool superseded = m[0] == 0xAA && m[1] == 0xAA && m[2] == 0x55 && m[3] == 0x55;
 	bool written = m[4] == 0x55 && m[5] == 0x55 && m[6] == 0xAA && m[7] == 0xAA;
@@ -323,9 +323,9 @@ static const sct_codec_write_t spk_off[3] = { { 1, 0x13, 0x40 }, { 0, 0x3F, 0xD6
 static void cal_values(void)
 {
 	uint8_t v[sizeof(cal_audio_default)];
-	uint32_t base = !d578uv_nand_ready() ? 0 : cal_current(CAL_A) ? CAL_A : cal_current(CAL_B) ? CAL_B : 0;
+	uint32_t base = !nand_store_ready() ? 0 : cal_current(CAL_A) ? CAL_A : cal_current(CAL_B) ? CAL_B : 0;
 
-	if (base == 0 || !d578uv_nand_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
+	if (base == 0 || !nand_store_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
 		memcpy(v, cal_audio_default, sizeof(v));
 	static const uint8_t cal_at[4] = { 1, 2, 4, 0 };	// codec_writes' index of each calibrated level
 	for (int i = 0; i < 4; i++)
@@ -335,11 +335,11 @@ static void cal_values(void)
 #endif
 	memcpy(spk_gain, &v[CAL_SPK], sizeof(spk_gain));
 	memcpy(mic_gain, &v[CAL_MIC], sizeof(mic_gain));
-	if (base == 0 || !d578uv_nand_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
+	if (base == 0 || !nand_store_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
 		memcpy(dmr_offset, cal_offset_default, sizeof(dmr_offset));
 	for (int b = 0; b < 2; b++) {
 		uint8_t m[CAL_MOD_WORD + 2];
-		bool ok = base != 0 && d578uv_nand_read_any(base + (b ? CAL_MOD_UHF : CAL_MOD_VHF), m, sizeof(m), NULL);
+		bool ok = base != 0 && nand_store_read_any(base + (b ? CAL_MOD_UHF : CAL_MOD_VHF), m, sizeof(m), NULL);
 		mod_word[b] = 0;
 		if (!ok)
 			continue;

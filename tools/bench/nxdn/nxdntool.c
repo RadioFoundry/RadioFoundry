@@ -10,7 +10,8 @@
 //   nxdntool mod    IN.dibits OUT.raw [options]		a 4-level FSK model: symbols to discriminator samples (for tests)
 //
 // --9600: the 9600 bit/s mode (4800 symbols/s), else 4800 bit/s (2400 symbols/s). disc --slope-hz HZ: the samples are
-// the derivative of the deviation (hal_baseband_t.rx_slope_hz), integrated with a leak at about HZ.
+// the derivative of the deviation (hal_baseband_t.rx_slope_hz), integrated with a leak at about HZ. disc --hp-hz HZ:
+// the samples passed a first-order high-pass of that corner (hal_baseband_t.rx_hp_hz), which receive undoes.
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
 #include <math.h>
@@ -265,7 +266,7 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 		parse_hex(opt(o, "--voice"), fixed, sizeof fixed, "--voice");
 	if (seed_voice >= 0)
 		rng_seed((uint64_t)seed_voice);
-	// --voice-file: 72-bit frames as on air, 9 bytes each, in order (still opaque here); the last one repeats
+	// --voice-file: 72-bit frames as on air, 9 bytes each, in order (still opaque here); from its start again past its end
 	if (opt(o, "--voice-file")) {
 		vf = fopen(opt(o, "--voice-file"), "rb");
 		if (!vf)
@@ -317,7 +318,8 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 			if (seed_voice >= 0)
 				for (int i = 0; i < NXDN_EHR_BYTES; i++)
 					frame[i] = (uint8_t)rng();
-			else if (vf && fread(frame, 1, sizeof frame, vf) == sizeof frame)
+			else if (vf && (fread(frame, 1, sizeof frame, vf) == sizeof frame ||
+					(rewind(vf), fread(frame, 1, sizeof frame, vf) == sizeof frame)))
 				memcpy(fixed, frame, sizeof fixed);
 			else
 				memcpy(frame, fixed, sizeof frame);
@@ -537,6 +539,8 @@ static int cmd_disc(const char *in, const opts_t *o)
 	if (!air_softmodem_rx_open(&g_m, &g_mode->profile, (uint32_t)rate, (uint16_t)lround(cpk),
 				   (uint16_t)opt_double(o, "--slope-hz", 0), sm_out, NULL))
 		die("the soft modem does not take this rate for this mode (8 kHz up to 10 samples a symbol)", NULL);
+	if (!air_softmodem_rx_hp(&g_m, (uint16_t)opt_double(o, "--hp-hz", 0)))
+		die("the soft modem can't undo that high-pass (a slope tap, or a corner out of range)", NULL);
 	for (size_t at = 0; at < n; at += 256) {
 		uint16_t k = (uint16_t)(n - at < 256 ? n - at : 256);
 

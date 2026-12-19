@@ -82,15 +82,17 @@ def test_usb_settings_stored(radio):
         v = radio.view(["hotspot"])
         assert v["usb.boot_network"] == "1" and v["net.passthrough"] == "0" and v["usb.network"] == "0", v
         radio.link.usb_net_settings(passthrough=True, fixed_link=True, link_ip="10.9.8.1")
-        v = radio.view(["hotspot"])
+        # The link address takes effect in the host link task's next pass (hostlink_net.h), after the reply
+        v = radio.wait_for(lambda x: x.get("net.link_in_force") == "0a090801", 1.0, sections=("hotspot",),
+                           what="the fixed link address in force")
         assert v["usb.boot_network"] == "0" and v["net.passthrough"] == "1" and v["net.fixed_link"] == "1", v
         assert int(v["net.link_ip"], 16) == 0x0A090801 and int(v["net.link_in_force"], 16) == 0x0A090801, v
         # Passthrough is in force only while the network link is up: not on the serial port
         assert v["net.passthrough_active"] == "0", v
         assert radio.view(["dmr_ext"]).get("data.pt_active") == "0"
         radio.link.usb_net_settings(fixed_link=True, link_ip="12.0.0.1")    # inside the radio range: refused
-        v = radio.view(["hotspot"])
-        assert int(v["net.link_in_force"], 16) == 0, v
+        radio.wait_for(lambda x: int(x.get("net.link_in_force", "1"), 16) == 0, 1.0, sections=("hotspot",),
+                       what="the refused address not in force")
     finally:
         radio.link.usb_net_settings()
     v = radio.view(["hotspot"])

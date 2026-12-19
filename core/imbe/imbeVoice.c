@@ -38,6 +38,8 @@ static uint8_t tx_head, tx_tail;
 static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// imbeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
 
 // Audio callback state
+static uint8_t tx_skip;		// imbeVoiceTxSkip: blocks, for the next transmission
+static uint8_t cb_skip;		// ... still to skip in this one
 static uint8_t cb_tx_gen;		// the transmission the encoder runs for (even: none)
 static uint8_t cb_seq;
 static bool cb_live, cb_primed, cb_playing, cb_speaker, cb_mixing;
@@ -241,6 +243,15 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		stats.tx_mic_peak = peak;
 	}
 	uint8_t h = tx_head;
+	if (cb_skip != 0) {
+		uint8_t drop[IMBE_BYTES];
+
+		cb_skip--;
+		imbe_enc_frame(&enc, scaled, drop);
+		stats.tx_encoded++;
+		stats.tx_skipped++;
+		return;
+	}
 	if ((uint8_t)(h - LOAD(tx_tail)) >= tx_depth) {
 		// The engine is not taking frames (not started yet, or ending): the encoder still runs, to keep its history
 		uint8_t drop[IMBE_BYTES];
@@ -271,6 +282,7 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 	if ((g & 1u) != 0) {
 		if (g != cb_tx_gen) {
 			cb_tx_gen = g;
+			cb_skip = LOAD(tx_skip);
 			stats.tx_mic_peak = 0;
 			stats.tx_mic_muted = 0;
 			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
@@ -337,6 +349,7 @@ void imbeVoiceBegin(imbe_voice_mem_t *m, uint8_t frames, uint8_t tx_frames)
 	rx_seq = rx_end_seq = 0;
 	tx_head = tx_tail = 0;
 	tx_gen = cb_tx_gen = 0;
+	tx_skip = cb_skip = 0;
 	cb_seq = 0;
 	cb_live = cb_primed = cb_playing = cb_speaker = cb_mixing = false;
 	dec.s = &m->st;
@@ -373,9 +386,18 @@ void imbeVoiceTx(bool on)
 		return;
 	}
 	STORE(tx_gen, (uint8_t)(tx_gen + 1));
+	if (!on)
+		STORE(tx_skip, 0);	// set for each transmission
 	if (on && !streaming && aud != NULL) {
 		stream_start();
 	}
+}
+
+void imbeVoiceTxSkip(uint16_t ms)
+{
+	uint16_t n = (uint16_t)(ms / 20u);	// a frame a 20 ms block
+
+	STORE(tx_skip, (uint8_t)(n > 255u ? 255u : n));
 }
 
 void imbeVoiceSetMicGainQ8(uint16_t q8)

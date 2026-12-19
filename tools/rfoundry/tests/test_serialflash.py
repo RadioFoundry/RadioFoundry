@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 sys.path.insert(0, HERE)
 import home  # noqa: E402,F401 (the settings folder in a temporary folder)
-from rfoundry import boards, cli, manifest as mf, serialflash as sf  # noqa: E402
+from rfoundry import boards, cli, manifest as mf, serialflash as sf, stamp  # noqa: E402
 
 B = boards.get("dm1801pro")
 SLOT_OFF = 0x030E8000 - 0x0300C000		# the codec slot, from the application base
@@ -32,9 +32,16 @@ FLASH_OFF = 0xC000				# the application base in the program flash (stubtool's AP
 GIT = "e" * 40
 
 
+def with_stamp(img, at=0x100):
+    """img with a blank image stamp record at `at`, as every build carries one (docs/spec/image-stamp.md)"""
+    if len(img) < at + stamp.SIZE:
+        return img
+    return img[:at] + stamp.MAGIC + bytes([stamp.VERSION]) + bytes(19) + img[at + stamp.SIZE:]
+
+
 def app_image(n, seed=1):
     rng = random.Random(seed)
-    return struct.pack("<II", 0x0300C0C1, 0x12345678) + bytes(rng.getrandbits(8) for _ in range(n - 8))
+    return with_stamp(struct.pack("<II", 0x0300C0C1, 0x12345678) + bytes(rng.getrandbits(8) for _ in range(n - 8)))
 
 
 def slot_image(n=0x2000, seed=9):

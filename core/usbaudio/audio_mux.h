@@ -44,6 +44,13 @@ typedef struct {
 // The board's stream (NULL: no PCM audio; the mux then does nothing). Returns the stream the radio's users take
 const hal_audio_t *audio_mux_wrap(const hal_audio_t *hw);
 
+// A board with no PCM stream of its own (board.audio NULL) and a host-only one (board.host_audio): the mux runs it for
+// a host session alone, and the radio's users have none. Radio task, before audio_mux_service; any later call does
+// nothing
+void audio_mux_host_only(const hal_audio_t *host);
+// The mux runs a host-only stream: DMR voice isn't on it, so the host side gets silence there and can't transmit
+bool audio_mux_host_only_on(void);
+
 // Host side (host link task)
 // Where a host session's receive audio comes from
 typedef enum {

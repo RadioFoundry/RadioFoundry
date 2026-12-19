@@ -14,10 +14,11 @@ summary: frames, FICH and DCH failures, voice frames. The input is a dibit file 
 bits 7-6, as `fsk4_bench.py rx --out` writes it), one symbol a byte with --unpacked, or the bench receiver's records
 (`fsk4_bench.py rx --records`) with --records. Exit code 0 when a call was heard, else 1.
 
-gen writes a voice transmission (made-up voice frames, radio ID K7Q2Z): DN, VW with --vw, as the firmware's transmit
+gen writes a voice transmission (radio ID K7Q2Z): DN, VW with --vw, as the firmware's transmit
 path builds them, DN with --pos carrying that position (degrees), or V/D mode 1 with --vd1, which the firmware receives
-but never sends, from the frame codec's channels as the standard places them (docs/spec/ysf.md 3.6). With
---voice-file, DN's voice frames are speech from that file of 9-byte AMBE+2 frames (tests/data/voice/*.ambe).
+but never sends, from the frame codec's channels as the standard places them (docs/spec/ysf.md 3.6). The voice
+frames come from --voice-file (tests/data/voice): 9-byte AMBE+2 frames (*.ambe) for DN and V/D mode 1, 11-byte
+full-rate frames (*.imbe) for VW. Without it they are made-up patterns, not speech (selftest only).
 """
 import argparse
 import json
@@ -84,8 +85,8 @@ def show(lines, as_json):
 
 
 def gen(path, call, dgid, frames, kind="dn", pos=None, voice_file=None):
-    """A voice transmission (kind dn, vw or vd1; pos (lat, lon) in degrees, DN only; voice_file: DN's voice frames
-    from that file of 9-byte AMBE+2 frames) into path; its gen line"""
+    """A voice transmission (kind dn, vw or vd1; pos (lat, lon) in degrees, DN only; voice_file: the
+    voice frames, *.ambe for DN and V/D mode 1, *.imbe for VW) into path; its gen line"""
     args = ["gen", path, call, dgid, frames, kind] + (["%.7f" % pos[0], "%.7f" % pos[1]] if pos else []) \
         + (["--voice-file", voice_file] if voice_file else [])
     return next(x for x in run(args) if x["ev"] == "gen")
@@ -135,7 +136,7 @@ def main():
     k.add_argument("--vd1", action="store_true", help="V/D mode 1")
     k.add_argument("--pos", metavar="LAT,LON", help="DN carrying this position, degrees (a south latitude as "
                    "--pos=-33.9,151.2)")
-    g.add_argument("--voice-file", help="DN's voice frames from this file of 9-byte AMBE+2 frames (tests/data/voice)")
+    g.add_argument("--voice-file", help="voice frames from this file (tests/data/voice): *.ambe for DN and V/D mode 1, *.imbe for VW")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":

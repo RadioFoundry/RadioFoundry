@@ -39,6 +39,12 @@ platform calls `board_rf_safe` first in `main()`, in its fault handlers and befo
 of the application; the crash capture in `core/crash` calls it too. It must work with interrupts off, without the
 RTOS and before the clocks are set up ([crash-log.md](../spec/crash-log.md) 8).
 
+Start-up order in the first task: `board_init`, then the display and the boot splash, then update mode if its keys are
+held (it never returns), then `hal_flash_t.init` when the board sets `late_init` (a NAND mount reads every block of its
+ranges and takes seconds), then `storage_init`. A board with such a flash only sets it up in `board_init`
+(`nand_store_init` probes the chip) and does not mount there. A flash with a quick probe (SPI NOR) runs its init in
+`board_init` and leaves `late_init` off.
+
 RF chip drivers share three interfaces in `drivers/rf`:
 
 | Interface | What it is |

@@ -39,6 +39,7 @@ import { errorNotice, reportLine, reportButton } from "../report.js";
 import * as diag from "../diag.js";
 import { fromSerialInfo, isCh340 } from "./adapter.js";
 import * as crumbs from "./trail.js";
+import { stampedImage } from "./stamp.js";
 
 const CH340 = 0x1A86;
 const ROM_WAIT = 180000;		// how long the page listens for the boot ROM per try
@@ -1563,8 +1564,10 @@ function writeOne() {
 	let start, data;
 	try {
 		// an image that starts with a first stage: the application alone would be written over it
-		if (flash().first_stage) checkInstallImage(fw.image, flash().first_stage);
-		[start, data] = c7.target(C(), boardId(), fw.image, d.mode === "write" ? d.slot : null);
+		// the radio's model in the image stamp; RadioFoundry running on the cable keeps its own
+		const image = stampedImage(S(), fw, { running: c.rfoundry?.version?.model }).image;
+		if (flash().first_stage) checkInstallImage(image, flash().first_stage);
+		[start, data] = c7.target(C(), boardId(), image, d.mode === "write" ? d.slot : null);
 	} catch (e) {
 		return panel(t("flash.write.title"), errorNotice(ctx.errorText(e)));
 	}

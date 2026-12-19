@@ -169,7 +169,7 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		uint8_t fqca = 0;
 		char copy = d578uv_cal_copy(&fqca);
 		put(&o, "nand ");
-		put_x(&o, d578uv_nand_id(), 4);
+		put_x(&o, nand_store_id(), 4);
 		put(&o, copy == 'A' ? " cal A fqca " : copy == 'B' ? " cal B fqca " : " cal none");
 		if (copy != 0) {
 			put_x(&o, fqca, 2);
@@ -260,7 +260,7 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "iddb ");
 #if CONFIG_NAND_STORAGE
 		nand_blocks_stats_t st;
-		d578uv_flash_ext_stats(&st);
+		nand_store_ext_stats(&st);
 		if (st.status == NAND_BLOCKS_MOUNTED) {
 			put_u(&o, st.blocks_used);
 			put(&o, " free ");
@@ -322,9 +322,9 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 		// The Bluetooth module: its state (probe, cut, boot, none, setup, on, off), its version and the APRS board's,
 		// the board's APRS frames (FCS good / bad) and the supply restarts the probe made
 		put(&o, "bt ");
-#if CONFIG_BT_PTT
-		d578uv_bt_diag_t bt;
-		d578uv_bt_diag(&bt);
+#if CONFIG_BT
+		bt_at_dev_diag_t bt;
+		bt_at_dev_diag(&bt);
 		put(&o, bt.state);
 		put(&o, " ");
 		put(&o, bt.module[0] != '\0' ? bt.module : "-");

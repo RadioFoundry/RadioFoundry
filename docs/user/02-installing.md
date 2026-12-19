@@ -37,7 +37,8 @@ backup. The web installer's own backup (below) holds it too.
 Open the [web installer](https://radiofoundry.org/flash/index.html), choose **Install**, and follow the steps (a radio
 that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry)):
 
-1. **Radio.** Pick your radio.
+1. **Radio.** Pick your radio. A radio sold under several names has a card for each name: pick the name on your
+   radio's label. The radio shows that model on its start screen and in About, and an update keeps it.
 2. **Build.** Pick **Full** (every feature the radio supports), **Amateur**, **Commercial**, or **Custom** to choose
    features one by one. Features the radio can't have are marked. A custom build is made when you continue and takes
    under a minute. When your browser asks for a language the radio can show but the build leaves out, the page offers

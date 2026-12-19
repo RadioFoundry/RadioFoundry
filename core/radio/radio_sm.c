@@ -46,6 +46,7 @@
 #endif
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
+#include "radio/radio_imbe.h"
 #endif
 #if AUDIO_MUX_BUILT
 #include "usbaudio/audio_mux.h"	// the PCM stream shared with a host audio session and APRS
@@ -6901,6 +6902,9 @@ static void roger_poll(radio_sm_t *sm, uint32_t now_ms)
 			fm_unkey(sm, false, now_ms);
 			return;
 		}
+		if ((int32_t)(now_ms - sm->roger_ms) >= RADIO_POLL_MS) {
+			sm->roger_ms = now_ms;	// a poll came late: the next step still sounds whole
+		}
 		chain_tone(sm->roger_seg, sm->roger_n, sm->roger_i);
 	}
 }
@@ -6924,6 +6928,7 @@ static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 		return false;
 	}
 	sm->roger_ms = now_ms != 0 ? now_ms : 1;
+	sm->roger_second = false;
 	return true;
 }
 
@@ -6931,14 +6936,20 @@ static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 static void roger_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint32_t t = now_ms - sm->roger_ms;
-	if (t >= 2u * RADIO_ROGER_STEP_MS) {
-		tx_tone(0);
-		sm->roger_ms = 0;
-		sm->view.roger = false;
-		fm_unkey(sm, false, now_ms);
-	} else if (t >= RADIO_ROGER_STEP_MS && t < RADIO_ROGER_STEP_MS + RADIO_POLL_MS) {
-		tx_tone(RADIO_ROGER_HZ2);
+	if (t < RADIO_ROGER_STEP_MS) {
+		return;
 	}
+	if (!sm->roger_second) {
+		tx_tone(RADIO_ROGER_HZ2);
+		sm->roger_second = true;
+		// from the step's own start, or from now after a late poll: the second tone still sounds whole
+		sm->roger_ms = t >= RADIO_ROGER_STEP_MS + RADIO_POLL_MS ? now_ms : sm->roger_ms + RADIO_ROGER_STEP_MS;
+		return;
+	}
+	tx_tone(0);
+	sm->roger_ms = 0;
+	sm->view.roger = false;
+	fm_unkey(sm, false, now_ms);
 }
 
 static void roger_cancel(radio_sm_t *sm)
@@ -7277,6 +7288,10 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	}
 	if (board.modem_version_unsupported != NULL && board.modem_version_unsupported()) {
 		deny(sm, TXDENY_MODEM_VERSION);
+		return;
+	}
+	if (board_modem_voice() && dmr_call_modem_fault()) {
+		deny(sm, TXDENY_MODEM_FAULT);	// its encoder gives no voice while it restarts: the over would be silent
 		return;
 	}
 	bool primed = o->tx_prepare();
@@ -9265,7 +9280,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());	// starts the full-rate voice path too, on the modem's PCM stream where the board has none
 #elif CONFIG_IMBE
-	imbeVoiceInit(pcm_audio());
+	radio_imbe_pcm_init(pcm_audio());
 	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
 #endif
 #if CONFIG_IMBE
@@ -10460,8 +10475,9 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	} else if (ev == BATT_EV_CRITICAL) {
 		beep(sm, BEEP_BATTERY_CRIT);
 	}
-	bool off = sm->set.battery_off_s != 0 &&
-		batt_critical_for(&sm->batt, now_ms) >= (uint32_t)sm->set.battery_off_s * 1000u;
+	bool empty = batt_empty(&sm->batt, mv, board.battery_empty_mv);
+	bool off = empty || (sm->set.battery_off_s != 0 &&
+		batt_critical_for(&sm->batt, now_ms) >= (uint32_t)sm->set.battery_off_s * 1000u);
 	if (off != sm->view.power_off) {
 		sm->view.power_off = off;
 		changed(sm);
@@ -10752,6 +10768,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
 #endif
 #if AUDIO_MUX_BUILT
+	if (board.audio == NULL) {
+		audio_mux_host_only(board.host_audio);	// once; NULL or later calls do nothing
+	}
 	audio_mux_service(now_ms);	// the stream for a host audio session or APRS (after the beep: it may have stopped it)
 #endif
 #if CONFIG_NET_USRP
@@ -11083,6 +11102,11 @@ static void t3_kv_retry(radio_sm_t *sm)
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+	uint8_t would = tx_check(sm);
+	if (would != sm->view.tx_check) {
+		sm->view.tx_check = would;
+		changed(sm);
+	}
 	if (codeplug_kv_serial() != kv_seen) {
 #if CONFIG_DMR_AES
 		if (sm->dmr_running && sm->view.ch.kind == CODEPLUG_KIND_DMR_AES)

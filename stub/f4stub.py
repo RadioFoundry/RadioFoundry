@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """f4stub: the host side of the Cortex-M flash stubs that share the protocol engine (stub/common): the STM32F4 stub
-(stub/stm32f4, docs/spec/stub-stm32f4.md), the GD32F30x stub (stub/gd32f30x, docs/spec/stub-gd32f30x.md) and the
-AT32F43x stub (stub/at32f43x, docs/spec/stub-at32f43x.md).
+(stub/stm32f4, docs/spec/stub-stm32f4.md), the GD32F30x stub (stub/gd32f30x, docs/spec/stub-gd32f30x.md), the
+AT32F43x stub (stub/at32f43x, docs/spec/stub-at32f43x.md) and the STM32U5 stub (stub/stm32u5, docs/spec/stub-stm32u5.md).
 
 A stub (built with `make -C stub/<target>`) is loaded by a running RadioFoundry built with CONFIG_STUB_ENTRY=y
 through the debug link's STUB command, over the radio's USB serial port. It then answers on the same port (or, if it
@@ -22,6 +22,7 @@ had to enumerate again, on a port with the same serial number). stubtool.py hand
     f4stub.py --embed build/stub-stm32f4/f4stub.bin                       put a new stub build into this file
     f4stub.py --embed build/stub-gd32f30x/gd32stub.bin                    (each target's image has its own place)
     f4stub.py --embed build/stub-at32f43x/at32stub.bin
+    f4stub.py --embed build/stub-stm32u5/u5stub.bin
     f4stub.py --check-embedded build/stub-stm32f4/f4stub.bin              exit 1 when the build differs from it
 
 The tool sends the stubs embedded below (checked by their SHA-256), so the host tools and the web flasher send the same
@@ -59,278 +60,379 @@ from stubtool import rfoundryboards  # noqa: E402  (the board registry, tools/rf
 from stubtool import protect  # noqa: E402  (protected flash regions, board.toml [[flash.protect]])
 
 # --- F4STUB begin (f4stub.py --embed rewrites everything up to the end marker)
-F4STUB_SHA256 = "c46f8b6ccfa0a15ec6e6f35d21dffd52cd57570fe9aec7070dd0194d99df2cc9"
+F4STUB_SHA256 = "a974cee963aa1ebbaa464c631e411b792228653513d10fb52fa983585e884204"
 F4STUB_B64 = (
-    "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"
+    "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"
+    "p6IT7w=="
 )
 # --- F4STUB end
 # --- GDSTUB begin (f4stub.py --embed rewrites everything up to the end marker)
-GDSTUB_SHA256 = "7ed1570c91efe301210cef79ae566c8e158447c5a50d0d4137d9f83dee5bfdfc"
+GDSTUB_SHA256 = "90483cff9ba625b22393bc1dbb67f60e78612e5949c88c6a17f1ace3525a3a91"
 GDSTUB_B64 = (
-    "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"
+    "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"
 )
 # --- GDSTUB end
 # --- ATSTUB begin (f4stub.py --embed rewrites everything up to the end marker)
-ATSTUB_SHA256 = "baf9bf50ddcae3181e5afc081a750df1ce80262f1f52938455f45c76e9a5c64f"
+ATSTUB_SHA256 = "e938159703c1a05e13cdc8747fad4dbea3c95a4c9eb7f20957ebc4d8e195b607"
 ATSTUB_B64 = (
-    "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"
-    "fUD/kaxF6L8BalwQBQ=="
+    "eNqFOX1cU0e2M/fefIIQhCoE1JsE22CoBtAWq1vCJVw+goUW21q7uwa19vpRpdVat/qWULGt/XjF0vWL3S1vbbvWT8DaFZUNFt3a+vqa"
+    "gFrol7R1jRqtiQQygua+M4G+/b0/3u+R39xz5syZmTNnzpw5Z8COP4k48NgR5EI8gr/8uZXFGOkQBjxacrX2LQLyVhclEDwLEZwX9jGO"
+    "0sE9Rr2zugi5kRXZYqJ13WG9U1uqdVRIT0iJ0jvSw84Ye6reIx0aDgXVdm44IcfjTHTq2kf6rJsI8+lQX+5hTpTD38sK+H4j21KbhKHu"
+    "3HadqBdP+JCEjlYX6Q7HlHUUUCmwt6NA107lmGdDgXh2LjFZN17VJbKBeDSX8Mh1NVHn9yH37AmIv/dKIB+Z6kmsSyGmiRPF7YV39X4o"
+    "YX8nRsYWwvWp+lZJXoI63KnHCzU9S+w4e2sh52dQfw/O4USfjxfbLwdqqw+zknI9Mm4VNL2bJIX/E+5Rkl3x3qtvCGyvYhjnJIvV7ZpU"
+    "xTCXg7Ov+ayHFeuR6U8C7kG8qq9O4vydzNuvviYwvXNJDrK2b9bjnBs+KplSjIf17pdRuku0FzLe8oBsHdNnEK1APSUfETQ9v9KP1M7J"
+    "mwSma0QaPP2yL8ZRfThN4oI6JW19Q1a38Uur2+0TR7j/KhtERRRrk832m6CLa9MQf/9hpQP6mLA4eTkvjfGzzO4ivJ1ttraPtCNjnMP6"
+    "UZL4mjDWG1uCB1yVzOR5ayuOztvI8mkvzHthwtoYSVXy7bJkSZltEq3Hk4sSCV6AszPt//RpbIinY3AAkaHXh82q4urDnMRLnDd9xXsg"
+    "d7XNWZS+vKkI89Wj87EOvVT5TEyLTkouojZEaeMd2Fx9eJzIiXppjDjWq1shtbADtsrGZypbTvTHoNy2HQLX86T+kF+ZZ3ZHx+Jv+8Yu"
+    "fV3f2R/DPtm2RdB0y+Fq0Jaix5baDFyZbpyO0rkARpdH9RA4HDMHmcTk1wXUHWifJn2SjNJbBY0nueWeIe72S2AN6ul8JhPETL+XywFL"
+    "0qEKNNDEY2vgMGJROvYzse8Iui5kikuZIKr6xhG8/l2bOoe3FF5VKbBnSeGAV+Hkpl/zBdoJ2PUYcRzsRHVEJZoki8B55fCySEdqsxDu"
+    "Je3VUbtfGCkPNBUqRctSk8B55PD8iCtVaw73VrcDvaA8VLdQX8Xzl320pijtJDpLN0EWIcAJnQCp7mxI7aStQM8QQmgs0DOiPCM48IC9"
+    "FbnEWDH/EA7msY0a4BbtVzsL/kF0M88TNLMgwAGOZqLJ7wsTu55OtU0zu233yOGkiCrIamvF8yR5ZmPrIf/OeE232q/AD4iIl8OrZduM"
+    "Sz5s+sonh+U7TX4NyjZf6QUrfQUZ1OJJ31hHYrFeQlP+7tZLQqBe0Dv1kjGEAIJ0RjTliJtCdgA9e9xN20FWo1bicyjPRkHr7PNyDmTU"
+    "r5m/prqI16AKFxTqM+hqYAX2+uanll7lppwrD7kqF1XJ4U/lswTlmkKRRScBAj6rIIAoPksOPyHreB54CuXyQXn1SaKeCWXWSWIGaAZY"
+    "DLAYoARQAv5ieS+nOzeyA+iR+VVUt6v6tcyIbjmzEHI91wlwmoL7hWvh/Kr3ynSTaW3+0vNK4VzyMvBQyo5+bUpHf4Ft40TOcl/PhcuJ"
+    "gQl4A74LzUAKVCKqM8xutWFbsRxujbQF1fGTez8MqjHV7p7IpL53yFiXb8MHr31ExtUbXpfDdyLqgJNFRt7yl7X3eg3T0j1cDz9NDVYj"
+    "R9R9xjw87VaPHLbJTB827Vr7YxX+1d+8UekGZZBWbekkZijqDIAZvytN2IAybIGHanXNdM9UGWuLzW6VQQ5fjvzoQ5az3phpXT14VyW5"
+    "J4DcjyoR/zyUTsW/4JcAfxjFn1UhvgbKX6F8CfXkwKT4WDc2IVMd4a1MRnkAsXXEYDW7GcNviv/Tpw5MUh8JMvF/9aKp73s1gXjsmMhY"
+    "mnpSAq54HORXj/EU5zyJ2Wl6ifFSO2b7jIHaR4SA6xG9803fvNG2oOcXKs7QO2u9S9bU0HMidMH+L+nXJn4CcK0vR4stnHdshg3WN9bw"
+    "7z4Gao6MB6HmMLziYy01oQUHxwVkZZyXM9bBfaIBmY18HUm31pHJfK0AvkbMKX7Ox05N8XBT8waLD2Y5WP/LyvOkyYmm5oVsB5HJUvpH"
+    "MfzreWnxLbxF7bUhlo6B6Gjf+5as9Pu2Vb9E2A5WZLL9PtMGqhMMO48N63x4alx0jybA2eYz0uBri355CzItWnP3mnE+6hMSfcj0k2/l"
+    "sQsks+lrklb9adCmPl1odp8WtUEJ5drzwZNsuVNk/9CvxtT3v37nc+CKXKLn5TUoq6Bsh7IB7sV/h7ITcHpH2lzFyWrXG8k2lzoZT7V4"
+    "HxJtU+Hs350lSjCKdOdDvzJqjYvuWBwXyL6OZeLLQl6o+0A32a3rJvuqP0ttGXAtcIc+j1LGgjcET42xNZbgakrBWZ3wvegrEd+5tLVN"
+    "/9Ch3y9q6V+qtCh6U4pVRmVQwnL4y2FkOrRWDl+8A7fZnfcu4amMOx5O/vw1f770MNhoTejAgS4YpYvsQ6tCGxYb7Bp9XkbN4K4DmpJO"
+    "Yk3tJnxqfoDLB52lYlPlmq2XkJuu++qkkXWDf0TksBLWs29YO0clUt9xlvAzkQV/g3muTw6fv2PZENOGeNIuh3cOU//8c2/YR8dQHz4N"
+    "q++Tk+C7d1jr6CbN1pgWTane6e4vf4sWVYnK8bnEhPoWJhaciVKR+060b2W5OBddR30cGlLce4UUwMyhF6vjQI4jMicmt6F0eqeTjdT/"
+    "iyFkOkWsM8+BXNQbnwIoh+cOK4OsxiWeI7lR/7sjXtGdLc4UMUjz0e0LYBkFw01+NWoeeLHmWu95X7wjdUP14TgxSdzbVt1elWoDG7MZ"
+    "qlPksFtG5gGPbcY+ob8HZQY8SYE8fN1Lb2a12OxDk2mcQGWOL9U5kDnZnSimSqnKpHNjHHElcaUVLZ3EngYlU+VIllwBF+ro79BVF4EH"
+    "BCqXyTr6fcg87Lnhq5jN2HRQkJWxmfDThXs33/jiX/fgtaExjqQAjleJsWVqdxrcid+olGdNUmIgiXoLnu5AXIscjgNLOD/UkbpbuN6L"
+    "+BDIFgtjlkGhkdMU8JbThzkRDbgePy7gbswn9CHTj/Nw9oNwZx8aQKuIlxtAiwM+gwNPniiNC2Al40E8jZ+mQ8xqpucjqg+9gzFeb7lA"
+    "Frs6SUVmJ5lbJphOE2Slu4iNsFvPUt53ZVeUiszfenY9gXN6vdx9H0dnOeOD+zjzAjFD/6SyPp8G7CP24bta9gknutBkpaPDNxtssGxU"
+    "H7/ohuo5NroWUpBGe0RjwXoxqaVJUHeh9GTHBOmuAFYoojKTjXc5cPqAj0rOgzRTQfKbngTH2FKUGeveIu4QsekzkK6wEHmS21xR/Cff"
+    "42SyVYQStUej1kB7zpLxDP/oPv+iz19kImA148UJYn9LQlSisy3/ISR3LZ+I/RvZXUJi92L9e2ojWB71LbtkW8v7QoxnSqrKX4eV/jok"
+    "h3fICKIs0p4p+n2YJ1H7Z6V8ab5kvIqZ+c5a6eso9jWNAQCekLQFNHtgpFqpW+qQTFcxyxZ0OxOjWCK0sOBjkc5zxZ69s6q6KDreLxRT"
+    "KtcwSiOHEx9SierJrnRkuEcoDzAoBW7DH2R6Qr6XzxNb1nliNyQvzb/KsTrhm9ZykDLZnQKr6JHxr8qvzuV+8qpFeu498sVR3dB8hPq8"
+    "T+WnkvdB3pPbnkRwjBz+TA7TyL1cN+WV5omi0utYx1hSYI9U9P58Sz3lFlCwZdCLjDHrkOWm53X43vCege81r3oC6OiWsc3qxDzETMbr"
+    "vjHBMeovJhRBlnMXweUqKDWZPT0nRWRqENZ6WQsLMWjQu4XE1rcF2fgzPWXrUeZp75eba46unwi+AOzvRNesORfItWYrRH9Ymwx5mV7D"
+    "DLgSXFmQDbGbmQyndogNLnU+iVjDDhvg/R86/c5viDVXO8Tc1BecIVYzm0nrhV56pmbKeDqXqQjqFD3ee+ZoAphNCTDxm0hFVqw7xhQL"
+    "/mluFja8a5LEN8HG5PByuTzAqqmmZstHgljNidgjmwc905+jtGy5GmDzc3JYL78XPM3g2ZXCxdbK/DuZm8i8rHfdeYp4xwvOUyRkfd6X"
+    "RvCNDwrzQk8cxDk1PpzJiwqIlFUyPX3fRg6BnyMR4nsVzhI9R0cA0n16Oh5iD0mQGgRFd6P+JYCz3Yzkndsp4ZxOZzTqzY+bovxjvLjd"
+    "nYDvggzwHfdnrQFDZotpUpzlVXe8KaXgs1Y5/J0cd6+69/1gPEQkkfjkngVDrwblcJf8K/tBYbyXOxQEnjPyP/ppbPSpTPuO602cHcmM"
+    "6/mhFXY+/7hPhpaj8u6grP7ON57gVDl8SO6LUg/K8uwrPup57r0iF1WUbwbfvF08EkTx2Iv5p/u+InMfTjRmDCn63yRqntmtj+UMTx59"
+    "k2j4/UQLOm6LUF3+LmIf5JeU3YzXMga8ez/hmuAui8jQUhPBUVuVIglg2bO92ICHFAPLJjJXNczbrfv120jFfxRCnFAoHoU5Y92saZYJ"
+    "ZrJugz1IbIF5EIwY1LHL7TotS1SZEI8TdSxLlJlsFrObzrwkhfbM8xjBQsyRjwSddxJgCVG57o18aJ8u7vYr1H/w4QebvVaRax6J/8sD"
+    "nJaewbTIV3AG9Uu/ItasZPjas/TCV2R6VpIbG5ExWUiKxogFVwUW8wVXayEaiI0cDWItxP6gx099dI1jIoDHfCQQ78moX9k9ieYAruLt"
+    "9M0hvb05zbnNsa0MTd4ldASSa8cGWNYWGF/7TtlfoH5XbYNjp/CqGxnfnnOKNPNbSrvIbWtBwLX6E4Bv0SjDSbMTzOidKAMFZBd4/dUt"
+    "w/3BzY4PnYdIn5WeNdcqdHPAZQsMuupKN5WcIrEGV/oJoivTtpwgFWW1pS+VvVR+gcR+Mk40rFP5ExKY7C3kIx1DmDTwHKkYotuZ9sWF"
+    "IzScds3byBwa2DDJ7C4PbUg8RU5bn3ecIv9pVeecIj1W1rSJfGt9Fih90e9Fa7XjWZjzMsAL5OSJU+SI7hS5ZsWGlY5N5DjgAStE11Ur"
+    "gJfLOnXFemIZYOos202cj4zvE4+uU/U09N/HbyLPGk6Rs7qVS06R3bwt2O0azRrNY0ORVShwxgWRVMZ4zhb8B8Us4wA7AZhtZhpgx12P"
+    "lT1eDpnEurvFxyB3QpaEr00SzbBMToXRZqA3w8uEUlwFlMJEKf9G+OnHBcgtXT/Bid5KRmbkLV3xy9Zg45Q1I7lU00KaS8nhN8kfyPew"
+    "O5jdBHC2o+DmAgYZ8AMsaHG4K7d0piPRGQl/FsktU4rvDbgelcO3SOxepiEFvCbbkFOcAnfXbog79/HbBFvAUMs2IostMK02Ej4IWfVp"
+    "86XeRUtTW6aUdi/DOd0LIb6uuu+HAsI9+cMlZPz5kl68dqk8NPQwhhyCWaj1IaPa98s7VZkTfI8LbF5WRX0Pjevo2xUKy5MQUqupX/KC"
+    "XV6GOo2rQwA54DujQfw2hPj9WsSnQ10Ri3ihcm7+BKDfOwbxM1D0DUyNILd1QqFvFJkwzrW8kfj12gLE74NVWc3URiHaNXeTJpp9PtIJ"
+    "cBQX/oWjUbod+Clup3jun2AELt2jGn82fzATMsHYdFgntOrS8wfnQj0pnbYLAQZm4EZxHMXfKq0vrlxmCtWYCkJTTJUL4X4OVK8uCPCr"
+    "E50vw6jTzTSahgwMuKfDXNMh7+Zy0d0FAYY9CZjWCLaZ/wHs2jrZtJTurKkK85FwrTzSsq44AvcI7fNLj+cdPzlTgCN0Z9fyghCXuGsR"
+    "a4IcfiXN6V2mRQvZAVfiroUrHMCbRb/qrEh4WTS7j4QfG83uddJJkgQlTfr/Mv3ygJyzqGox/0HV1DUr10TCbXeoLKZRWdovUVti3/2k"
+    "P4bB97/0a0ywJUrZhrNt0zoBqwn94wAyKRoWLt3TxjSmQkSQ4CkatS9FI7sT5ygamEacwzQoGhsEvxdkvaMU/3KpMo3Zsahqil2zLuFZ"
+    "heVK77IX2SkZngdKsDGB4HjGzHhw9k7weDOKa5NrBaWo6WnUn07OsdcKGo+O4GfgRDxDfNOKxbQc+w5B5V20dEpJo/7zZYuqcPbnC8/5"
+    "YJTliOBVAd9hoqzfMbRj8OPW/JtqZqug6I0D7Voi1Pr3+1on7BT29CDThGK9uKO1RVB3U7rlxQaYRwt84yONPphvktbe1Ypzrvt05X8g"
+    "CtcxWN+xhRHw7rvh7mAtTO+R4Lh4vXcbsVqPtSXwP/roeUDV2IYQxJcIVdiSkK0e2ZAHjJ3adADs/AaUASjqoJwzzoJulm+kryPj0Qk0"
+    "hx35yYDV4BF8ZvT7W6aJoXANOgm/qeyeh/YW50hK4xNSJLz3draU+CLN23WQfU+2quF7t7Vy6Q5tY2wduQeyebPubZIBMMP6Npmio9Lm"
+    "X+1MqAOcbVn/TB2Zak2JqyMWXQrwZ+pStHXkXl3iCrbl2DNvlzQU15Fsqx7ap/F6aLfyemjP4lljJLzyNozFv92yDTi2Aa2O3Gd9teRV"
+    "6HE/6HDB7XfI/Tp9lgJwx53+S9DK34B8vrbkFZAgxogfALuaNdz1Csmyrp44yZLfs/dFZHnQY5FSn0GWBzxpe2JM9SL4wVlM1A+apTUl"
+    "HlJRj6QCMVs8XVR86BxBTd+R6nptUIdKxEj4y9t44sTvaC0Sfvd2bWGy92vCW3cUJnVvv6xCquBcdiPAhSULirOBO/42NsHcTiqNgud8"
+    "bQMdq7BnDC9f+nnz2qMft66GeDP/poppEEI9j8J5nXF7mjRr6XahVmS7I+EjML6ydxvoFpleF+K64/mfLtG3wJeBu0SEe98llOZKOWJH"
+    "UZb4b74XlzH+TvQIyeG3FCq7BWlLIdvzF78G7PJyL875Pjr30562gb5Vf/daNmDLsZ6fN3MNVIqPB+bUfNSDprZ6poMM/cPZIhZdIrc9"
+    "Ev7ptrIemT/wqP3KnAvkj/WqBqoBdM93JLnpmDillNteHnItivGrcSTcchuZUeBWrWIAVd6Tg4zRqMiTSPDBPUEZe4NIS99+S/1Y2wq3"
+    "/g1vrqgvgd5g6+3DMQOu5ccGXAtU4lkvG7cZYmA2djPBVla7mTBWVeNmwiL1gGteQeFmiNA0QYXmqFfpfxkzsNeNo+/PWhvii+EumQRw"
+    "IsB0gDaAg9CWVIF4uv6q6PprQg8epBrIG3zg4E7x4Ho0LS804+AhWPvzww+ISlh9BezdU7CevFDGwQvkSKvSr8rhGkDKxyPh8tt7S+m7"
+    "aFaU677oqn8Pq66t5GDVOBtWtwBW/dZUz5GgHD/oAV+s/jNd6SMIrLRomI079gIbazs6/EJuHY1WDd5GEm99hRhd2MJ7KF8iWH86r8re"
+    "0qrg6TtXJPzdMNeoHHA9dkj4u9f1TxhRu8sHMTHbHUTqYj+r/i8fA3ZmtCJjn6/O8cUVdS6V8Isr2ty0PTUm+X/sGxm0IuQ1P2xw/JYw"
+    "HexwbMAVN3sv64ckmrhm88SVCV6+eqNQ6PktaLyuMN8L66rQWHV2iDpjGX+sxjY49Ptgobqnyc/ETSRsX0CsJ6gvUGj2PFX8BUEd3fpH"
+    "9Niuhvj2+q0SsVRkgrEsRHkLOnsvkDW1yHRiAPTQkB/l+PbWdySzvg1aN3aVio+V2ECfa4cwfd+zlorrfdgaG8SxnT6c/Y1v9SS6XwsP"
+    "tA00rUp2r9o8pzjWffDFmqNWe7Lb3RoJbx+aKvVL24Wa0IoDyujp3D90RKgZLDkwUxypn4bo3VbZTebWFxfKoScOlIzSLwGfwlMMc+uH"
+    "sbUmVHYgEv7NsEWaKc5fnizVFyFzrNsmKvjJ/6S+YCeZYNVP2CrIobQD3IMfD/ffZIfHLkRTakJJBz6GleQN6g4YwJIqhppH2liXiCw1"
+    "IcWBr4nOuh36IRj/zJCrMG9weH/51a0a+sp0d4BVvizkDd7cD1lLcw/IpznwhDjiZbYOYZGrH8GXDHE7VKP0F4ZEu8r+N0HRNQ9kPz5E"
+    "Zf95/wWS1FQkpvUhN7V7ei4SbCP23/K7+/98E+q5wP1+lPur/XsG0MMVImfUz4T7+RZ3vzbIaf8mXIe79Nshs5Ra+spyJDnEfPFIkbMl"
+    "ubwZ8sg/7qe7tGnoccLlbRfUQU7d79Hx2y6ufyahRL/iNdD/vv0P52SJ8cXbi964CHsLp23X/hjQyKe3LNI30R1q3E/99bYhi/R1VMPj"
+    "L8bway9SGXVQhCIxi8pO/1+6WPe3Caf5lbP2WXvvrs//dm3o4eXL51W1zpn9rKKC33jkur0hPnB51/nzbxyqOtP8yeLGs13dL6/7UduU"
+    "drO9fSxGzA0G2z6b9A5CNZhhsYZxIAajjmx1DGIYBiENhxAGhFOkIx4r0jHCXDrDKNKVCKsUL0EGrtNwMIwWRFEpMNy7AGopGP2z0DeN"
+    "iSOyVgC0ZmXnTJ9x3/25M/OFAnuhGGWCSzrAItQHcSuNXVGHPMnWQWNb2o/h8+dWzn1UQI9ULV66Slz1/MrFz/3uf1X4JSuqVkv86jXP"
+    "L/y/6Pzqp55bWrUCoU/oP5XVCP03m3gVIQ=="
 )
 # --- ATSTUB end
+# --- U5STUB begin (f4stub.py --embed rewrites everything up to the end marker)
+U5STUB_SHA256 = "ece067453cd0d37bccc211a712412a090b73dcea6b0fa64282f977ca9dfc6ebe"
+U5STUB_B64 = (
+    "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"
+)
+# --- U5STUB end
 
 MAGIC = 0x46345342                     # 'F4SB': the STM32F4 stub's ERASE and RESET (stub/stm32f4/f4stub.h)
 OP_HELLO, OP_PEEK, OP_SUMS, OP_READ, OP_RESET, OP_ERASE, OP_PROGRAM = 0x01, 0x02, 0x07, 0x09, 0x0D, 0x10, 0x11
 OP_XERASE, OP_XPROGRAM, OP_CONFIG = 0x12, 0x13, 0x14
 OP_SREAD, OP_SWRITE = 0x15, 0x16       # the SPI flash's security registers (stub version 5)
+OP_DRAW = 0x17                         # the first stage's screen (boot/boot_gfx.h); BADOP from a stub without it
+# Draw commands (boot/boot_gfx.h BOOT_GFX_CMD_*, BOOT_SCREEN_*)
+GFX_START, GFX_SCREEN, GFX_TEXT, GFX_BAR, GFX_LIGHT = 0x01, 0x03, 0x05, 0x06, 0x07
+SCREEN_FACTORY = 4
+
+
+def gfx_text(line, text):
+    """A TEXT command: line 0 or 1, ASCII"""
+    b = text.encode("ascii")
+    return [GFX_TEXT, line, len(b)] + list(b)
 MEM_INTERNAL, MEM_SPI = 0, 1           # the memory byte SUMS and READ end with (stub version 2)
 OK, BADSUM, BADOP, BADARG, TOOLONG, REFUSED, FLASHERR, NOCONFIG = 0x05, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F, 0x10, 0x11
 VERSION = 5                            # the embedded stub's protocol: 3 added the image header and the IWDG feed,
@@ -347,7 +449,7 @@ REC_LEN, REC_LAYOUT = 24, 1            # the board record (stub/stm32f4/f4stub.h
 BLOCK = 4096
 FLASH_BASE = 0x08000000
 UID_ADDR = 0x1FFF7A10                  # the chip's 96-bit unique ID: names this radio's sector copies
-UID_ADDRS = {"stm32f4": UID_ADDR, "gd32f30x": 0x1FFFF7E8, "at32f43x": 0x1FFFF7E8}   # each target's (its stub may PEEK it)
+UID_ADDRS = {"stm32f4": UID_ADDR, "gd32f30x": 0x1FFFF7E8, "at32f43x": 0x1FFFF7E8, "stm32u5": 0x0BFA0700}   # each target's (its stub may PEEK it)
 APP_BASE = 0x0800C000                  # sector 3: the bootloader starts the application here; 0-2 are never written
 SUM_MAX = 800                          # SUMS records per request (the stub allows 820)
 READ_PACK = 16                         # blocks per READ request
@@ -393,6 +495,16 @@ def at32_sectors(flash_kb=1024):
     return [(i, FLASH_BASE + i * AT32_SECTOR, AT32_SECTOR) for i in range(n)]
 
 
+U5_PAGE, U5_PAGES = 0x2000, 512  # stub/stm32u5/u5stub.h: 8 KB pages, up to 4 MB
+
+
+def u5_sectors(flash_kb=2048):
+    """[(index, addr, size)] the STM32U5 stub's engine sees: the 8 KB pages over the flash it reports, both banks
+    (docs/spec/stub-stm32u5.md 2)."""
+    n = min(flash_kb * 1024 // U5_PAGE, U5_PAGES)
+    return [(i, FLASH_BASE + i * U5_PAGE, U5_PAGE) for i in range(n)]
+
+
 class Target:
     """A stub target: its image (embedded in this file as <var>_B64), the header that names it, its HELLO name and op
     magic, the protocol versions, the flash map its engine sees, the board record CONFIG takes, and where RadioFoundry
@@ -423,6 +535,9 @@ TARGETS = {
                        gd32_sectors, "GDSTUB", "FWDGT"),
     "at32f43x": Target("at32f43x", "AT32F43x", b"ATSTUB", 0x41545342, 0x48535441, 1, 1, 1, 8, 0x20000000, 32 * 1024,
                        at32_sectors, "ATSTUB", "WDT"),
+    # Quad-word programming: PROGRAM and the commit go by 16 bytes
+    "stm32u5": Target("stm32u5", "STM32U5", b"U5STUB", 0x55355342, 0x48533555, 1, 1, 1, 8, 0x20000000, 32 * 1024,
+                      u5_sectors, "U5STUB", "IWDG", unit=16),
 }
 
 
@@ -432,7 +547,7 @@ def board_target(b):
 
 
 # Flash the firmware owns on each radio: the application region of its linker script (the board registry,
-# tools/boards.py). Everything else in a sector that is rewritten is read back from the radio and written again
+# tools/boards.py), from the image's start ("boot_end"): a first stage in front of the application is the firmware's too. Everything else in a sector that is rewritten is read back from the radio and written again
 # unchanged (no radio shares a sector with the codec any more, since it moved; the rule stays for one that does).
 # Sectors with no owned byte are never erased, except "codec": the flash from the application's end to the end of
 # flash, the codec's own sectors (or slot), written only from an image merged with it (docs/spec/codec-placement.md),
@@ -443,11 +558,11 @@ def board_target(b):
 # Board.stub): "id" (echoed by HELLO), the bootloader's end ("boot_end", where the image starts), the target, and on the
 # STM32F4 the crystal ("hse") and the SPI flash ("spi"): SPI block, mode, the fastest clock, SCK / MISO / MOSI and their
 # alternate function, the chip select, and other chip selects on that bus to hold high ("idle").
-BOARDS = {b.id: {"name": b.name, "names": tuple(b.debuglink_names), "owned": [b.app_region],
+BOARDS = {b.id: {"name": b.name, "names": tuple(b.debuglink_names), "owned": [(b.stub["boot_end"], b.app_region[1])],
                  "codec": (b.app_region[1], b.flash_end) if b.app_region[1] < b.flash_end else None, "id": b.stub["id"], "target": board_target(b),
-                 "hse": b.stub.get("hse"), "boot_end": b.stub["boot_end"], "spi": b.stub.get("spi"),
+                 "hse": b.stub.get("hse"), "boot_end": b.stub["boot_end"], "ram_end": b.stub.get("ram_end") or 0x20020000, "spi": b.stub.get("spi"),
                  "spi_nand": b.stub.get("spi_nand"),
-                 "protect": b.protect}
+                 "protect": b.protect, "first_stage": b.first_stage}
           for b in rfoundryboards.BOARDS.values() if b.stub and b.stub["tool"] == "f4stub"}
 
 
@@ -482,16 +597,19 @@ def pin_byte(name):
 
 
 def record(b):
-    """The board record the stub's CONFIG takes, from a profile's fields (BOARDS): the GD32F30x and AT32F43x stubs' 8
-    bytes (stub/gd32f30x/gd32stub.h, stub/at32f43x/at32stub.h: board id, layout, 0, the bootloader's end) or the
-    STM32F4 stub's 24 (stub/stm32f4/f4stub.h)"""
+    """The board record the stub's CONFIG takes, from a profile's fields (BOARDS): the GD32F30x, AT32F43x and STM32U5
+    stubs' 8 bytes (stub/gd32f30x/gd32stub.h, stub/at32f43x/at32stub.h, stub/stm32u5/u5stub.h: board id, layout, 0, the
+    bootloader's end), 16 with an SPI NAND, or the STM32F4 stub's 24 (stub/stm32f4/f4stub.h)"""
     if b.get("target", "stm32f4") != "stm32f4":
         nand = b.get("spi_nand")
         rec = bytes([b["id"], 2 if nand else 1, 0, 0]) + b["boot_end"].to_bytes(4, "big")
         if nand:
-            # Layout 2: the SPI NAND the stub reads as the external memory (stub/gd32f30x/gd32stub.h)
+            # Layout 2: the SPI NAND the stub reads as the external memory (stub/common/stubnand.h)
+            page = nand.get("page") or 2048
+            if page not in (2048, 4096):
+                raise ValueError("the stubs read SPI NAND pages of 2 KB or 4 KB, not %d bytes" % page)
             rec += bytes([pin_byte(nand["cs"]), pin_byte(nand["clk"]), pin_byte(nand["io0"]), pin_byte(nand["io1"]),
-                          1 if nand["dual"] else 0, 0]) + nand["mb"].to_bytes(2, "big")
+                          (1 if nand["dual"] else 0) | (2 if page == 4096 else 0), 0]) + nand["mb"].to_bytes(2, "big")
         assert len(rec) == TARGETS[b["target"]].rec_len + (8 if nand else 0)
         return rec
     spi = b["spi"]
@@ -515,7 +633,7 @@ TEST_BOARD = "spi2test"
 
 def test_board():
     return {"name": "SPI2 test board", "names": (), "owned": [(APP_BASE, 0x08080000)], "codec": (0x08080000, 0x08100000),
-            "id": 0xFE, "target": "stm32f4", "hse": 8000000, "boot_end": APP_BASE,
+            "id": 0xFE, "target": "stm32f4", "hse": 8000000, "boot_end": APP_BASE, "ram_end": 0x20020000,
             "spi": {"bus": 2, "mode": 3, "hz": 4500000, "sck": "PB13", "miso": "PB14", "mosi": "PB15", "af": 5,
                     "cs": "PB12", "idle": ["PD14"]}}
 
@@ -678,10 +796,12 @@ def inside_git_tree(path):
     return r.returncode == 0 and r.stdout.strip() == "true"
 
 
-def load_segments(path, board_id):
+def load_segments(path, board_id, data=None):
     """[(addr, bytes)] for a build: the application .bin at the board's application base, and for an image merged with
-    the codec (rfoundry_<board>_codec.bin, which runs to the end of flash) the codec sectors as a second segment."""
-    data = open(path, "rb").read()
+    the codec (rfoundry_<board>_codec.bin, which runs to the end of flash) the codec sectors as a second segment.
+    data: the file's bytes as they are written (stamped), when read already"""
+    if data is None:
+        data = open(path, "rb").read()
     base = BOARDS[board_id]["boot_end"]
     codec = BOARDS[board_id]["codec"]
     if codec is None or base + len(data) <= codec[0]:
@@ -691,6 +811,26 @@ def load_segments(path, board_id):
                       "0x%08X" % (path, base + len(data), codec[1], codec[0]))
     cut = codec[0] - base
     return [(base, data[:cut].rstrip(b"\xff")), (codec[0], data[cut:])]
+
+
+def check_first_stage(board_id, segments, replace=False):
+    """On a board whose build starts with RadioFoundry's first stage (make's rfoundry_<board>_install.bin), refuse an image
+    whose bytes at the application base are not one: the application alone there overwrites the stage, and the radio
+    stays dark until its factory update mode. replace: write it anyway (--replace-stage)"""
+    fs = BOARDS[board_id].get("first_stage")
+    if fs is None or replace:
+        return
+    size, sig = fs
+    base = BOARDS[board_id]["boot_end"]
+    head = next((d[base - a:] for a, d in segments if a <= base < a + len(d)), None)
+    if head is None:
+        return
+    reset = int.from_bytes(head[4:8], "little") & ~1 if len(head) >= 8 else 0
+    if head.startswith(sig) and len(head) >= size and base <= reset < base + size:
+        return
+    raise F4Refusal("the %s starts its firmware through RadioFoundry's first stage at 0x%08X, and this image does not "
+                  "start with one: write the install image (rfoundry_%s_install.bin), not the application alone. "
+                  "Nothing was written" % (BOARDS[board_id]["name"], base, board_id))
 
 
 class F4Radio(stubtool.Radio):
@@ -709,6 +849,9 @@ class F4Radio(stubtool.Radio):
         self.board = None          # the BOARDS key the stub is configured for (version 4), or None
         self.planned = None        # (key, new, kept, saved): an install's first plan, kept across its runs (write_image)
         self.record = b""          # the board record HELLO echoes
+        self.screen = True         # draw on the first stage's screen until the radio says it has none
+        self.stage_coming = False  # the image being written carries a stage (draw)
+        self.screen_on = False     # the screen started (GFX_START sent)
         self.packed = 0            # READ blocks that came LZ4-compressed
 
     def check_stub(self, image, load, size):
@@ -972,9 +1115,11 @@ class F4Radio(stubtool.Radio):
         self.request(OP_ERASE, num + self.t.magic.to_bytes(4, "big"), retries=0, timeout=ERASE_TIMEOUT)
 
     def program(self, addr, data):
-        """Program data (a multiple of 4 bytes) at addr in pieces of up to 4 KB, skipping all-0xFF pieces (erased)."""
-        if addr % 4 or len(data) % 4:
-            raise F4Error("program 0x%08X+%d: words only" % (addr, len(data)))
+        """Program data (whole program units: 4 bytes, 16 on the STM32U5) at addr in pieces of up to 4 KB, skipping
+        all-0xFF pieces (erased)."""
+        u = self.t.unit
+        if addr % u or len(data) % u:
+            raise F4Error("program 0x%08X+%d: whole %d-byte units only" % (addr, len(data), u))
         self.guard("progmem", addr - FLASH_BASE, addr + len(data) - FLASH_BASE)
         for off in range(0, len(data), BLOCK):
             piece = data[off:off + BLOCK]
@@ -1025,7 +1170,7 @@ class F4Radio(stubtool.Radio):
         if not segments or segments[0][0] != base or len(segments[0][1]) < 8:
             raise F4Refusal("the image must start at 0x%08X with the vector table" % base)
         sp = int.from_bytes(segments[0][1][:4], "little")
-        if sp & 0x2FFE0000 != 0x20000000:
+        if not 0x20000000 <= sp < BOARDS[board_id]["ram_end"]:
             raise F4Refusal("the image's first word 0x%08X is not a RAM stack pointer: the bootloader would not start it" % sp)
         new, changed, kept = {}, [], {}
         for idx, saddr, size in self.sectors():
@@ -1171,15 +1316,44 @@ class F4Radio(stubtool.Radio):
                           "the codec back and move it, or write a build merged with the codec (_codec.bin)"
                           % (", ".join(map(str, hit)), at))
 
-    def write_image(self, board_id, segments, backup_dir=None, progress=None, kept_files=()):
+    def draw(self, cmds):
+        """Draw commands on the first stage's screen; False when nothing was drawn. While the image being written
+        carries a stage, a refusal (that stage not whole in flash yet) skips only this draw; otherwise a refusal, an
+        older stub or a command refused end the tries"""
+        if not self.screen:
+            return False
+        try:
+            self.request(OP_DRAW, bytes(cmds), retries=0)
+            return True
+        except stubtool.StatusError as e:
+            if e.status == REFUSED and self.stage_coming:  # the image's stage not whole in flash yet: next time
+                return False
+            if e.status == BADARG:
+                self.log("the first stage refused a draw command: no screen from here on")
+            self.screen = False
+        except stubtool.DumpError as e:
+            self.resync("draw", e)
+        return False
+
+    def show_progress(self, done, total):
+        """The factory screen, "Updating" and the bar at done of total"""
+        start = [] if self.screen_on else [GFX_START, GFX_SCREEN, SCREEN_FACTORY] + gfx_text(0, "Updating")
+        self.screen_on = self.draw(start + [GFX_BAR, min(100, done * 100 // max(total, 1))]) or self.screen_on
+
+    def write_image(self, board_id, segments, backup_dir=None, progress=None, kept_files=(), replace_stage=False):
         """Install a build. Order (the stub's interlock enforces it): erase the commit sector (the one holding the
         application base) first, so the bootloader doesn't start the application from here until the end; erase and program
         every other changed sector; program the commit sector except its first program unit; verify everything by CRC;
-        program the first unit, which holds the first word (the commit); verify it. Returns (written, unchanged)."""
+        program the first unit, which holds the first word (the commit); verify it. Returns (written, unchanged).
+        The commit sector's rest goes back right after its erase: on a radio with a first stage it holds the stage's
+        screen (boot/boot_gfx.h), which then shows the progress the whole way. The first word stays blank until the
+        commit all the same. An image that would overwrite the first stage with the application alone is refused
+        first (check_first_stage)."""
         check_kept_files(kept_files)
         self.read_state()                       # first, before any step that can fail: an earlier install that stopped
         self.check_board()
         self.need_board(board_id)
+        check_first_stage(board_id, segments, replace_stage)
         base = BOARDS[board_id]["boot_end"]
         first = self.commit_sector(board_id)
         u = self.t.unit                         # the commit: the first program unit, written last
@@ -1224,19 +1398,24 @@ class F4Radio(stubtool.Radio):
             self.link_checked = True
         if saved:                       # right before the first erase: a link check that failed leaves no marker
             self.write_marker(board_id, backup_dir, saved)
+        at = base - sec[first][0] + 0x40  # boot_gfx.h BOOT_GFX_OFFSET
+        self.stage_coming = new[first][at:at + 4] == b"BGF1"
+        self.show_progress(0, steps)  # the factory screen from the start, while an old stage is whole
         self.flash_touched = self.run_wrote = True
         try:
             self.erase(first)		# a failure in it leaves the commit sector partly erased: no longer committed either
+            self.sector_again("sector %d" % first, lambda: self.program(base + u, new[first][u:]),
+                              lambda: (self.erase(first), self.program(base + u, new[first][u:])))
             for n, idx in enumerate(order[1:], 1):
+                self.show_progress(n - 1, steps)
                 if progress:
                     progress(n, steps)
                 a, _ = sec[idx]
                 self.sector_again("sector %d" % idx, lambda: (self.erase(idx), self.program(a, new[idx])))
             n = steps
+            self.show_progress(steps, steps)
             if progress:
                 progress(steps, steps)
-            self.sector_again("sector %d" % first, lambda: self.program(base + u, new[first][u:]),
-                              lambda: (self.erase(first), self.program(base + u, new[first][u:])))
             expect = {i: new[i] for i in order}
             expect[first] = b"\xff" * u + new[first][u:]
             bad = [i for i in order if self.differs(sec[i][0], expect[i])]
@@ -1630,11 +1809,13 @@ def run(a, port, reopen, log=print):
     if a.write_app:
         if board is None:
             raise F4Error("which radio? pass --board (%s)" % ", ".join(sorted(BOARDS)))
-        segs = load_segments(a.write_app, board)
+        segs = load_segments(a.write_app, board, stubtool.stamp_app(open(a.write_app, "rb").read(),
+                                                                    getattr(a, "model", None), radio, log))
         t0 = time.monotonic()
         try:
             nw, nk = stubtool.keep_installing(radio, lambda: radio.write_image(
                 board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"), kept_files=getattr(a, "kept", None) or (),
+                replace_stage=getattr(a, "replace_stage", False),
                 progress=lambda i, n: log("sector step %d of %d" % (i, n))), log=log)
         except stubtool.Refusal as e:
             if not radio.may_be_incomplete():
@@ -1781,6 +1962,8 @@ class FakeF4:
         self.sr2 = 0x02
         self.sreg_writes = []
         self.crc_flips = 0
+        self.gfx_at = APP_BASE - FLASH_BASE  # where DRAW looks for a first stage (the board's application base)
+        self.draws = []                     # the command bytes of every DRAW drawn
 
     def reset_input_buffer(self):
         self.out.clear()
@@ -1865,7 +2048,7 @@ class FakeF4:
             rec = self.record
             on = bool(rec) and self.version >= self.t.config_version
             body = (self.t.hello + bytes([self.version]) + (4104).to_bytes(2, "big")
-                    + (self.flash_kb if self.t.key == "stm32f4" else min(self.flash_kb, 1024)).to_bytes(2, "big")
+                    + (self.flash_kb if self.t.key in ("stm32f4", "stm32u5") else min(self.flash_kb, 1024)).to_bytes(2, "big")
                     + bytes([0x55, 1 | (HELLO_CONFIGURED if on else 0)])
                     + self.app_base().to_bytes(4, "big")
                     + ((self.spi_report or len(self.spi)) if self.spi and rec else 0).to_bytes(4, "big") + self.jedec)
@@ -1874,7 +2057,7 @@ class FakeF4:
             self.frame(OK, body)
         elif op == OP_CONFIG and self.version >= self.t.config_version:
             self.configs += 1
-            # The GD32F30x and AT32F43x stubs also take layout 2: layout 1 and an SPI NAND (8 more bytes)
+            # The GD32F30x and STM32U5 stubs also take layout 2: layout 1 and an SPI NAND (8 more bytes)
             nand = self.t.key != "stm32f4" and len(p) == self.t.rec_len + 8 and p[1:2] == b"\x02"
             ok = ((len(p) == self.t.rec_len and p[1] == REC_LAYOUT) or nand) and p[0] != 0 \
                 and self.base_ok(self.app_base(p)) and (self.t.key == "stm32f4" or p[2:4] == b"\0\0")
@@ -1924,6 +2107,8 @@ class FakeF4:
             self.frame(OK)
         elif op == OP_PROGRAM:
             a, data = int.from_bytes(p[:4], "big"), p[4:]
+            if a % self.t.unit or not data or len(data) % self.t.unit:
+                return self.frame(BADARG)	# the engine's prog_unit
             _, ca, cn = self.commit()
             base = self.app_base()
             if a < base or (a + len(data) > ca + cn and self.w(base) != 0xFFFFFFFF):
@@ -1971,6 +2156,12 @@ class FakeF4:
             self.frame(OK, bytes([self.sr2]) + crc.to_bytes(4, "big") + data)
         elif op == OP_RESET:
             self.resets += 1
+            self.frame(OK)
+        elif op == OP_DRAW:
+            at = self.gfx_at + 0x40           # boot_gfx.h BOOT_GFX_OFFSET: the stage's magic, or none
+            if not self.record or bytes(self.flash[at:at + 4]) != b"BGF1":
+                return self.frame(REFUSED)
+            self.draws.append(bytes(p))
             self.frame(OK)
         else:
             self.probes += op == 0x0E
@@ -2024,6 +2215,16 @@ def self_test():
         f[0xC000:0xC004] = (0x2001FFFC).to_bytes(4, "little")
         return f
 
+    def with_stage(bid, img):
+        """img with a first stage's first bytes and a reset vector inside the stage, where the board has one"""
+        fs = BOARDS[bid].get("first_stage")
+        if fs is None:
+            return img
+        b = bytearray(img)
+        b[:len(fs[1])] = fs[1]
+        b[4:8] = (BOARDS[bid]["boot_end"] + 0x101).to_bytes(4, "little")
+        return bytes(b)
+
     def app(n, seed):
         d = bytearray((i * seed + (i >> 9)) & 0xFF for i in range(n))
         d[:4] = (0x2001FFFC).to_bytes(4, "little")
@@ -2057,6 +2258,26 @@ def self_test():
     fake.erased = []
     nw, nk = r.write_image("dm1701", segs, backup_dir=tmp)
     check(nw == 0 and nk == 7 and fake.erased == [], "dm1701: the same image again writes nothing")
+    check(not r.screen and fake.draws == [], "draw: no first stage at the application base, no screen, the write goes on")
+
+    # A first stage at the application base (boot/boot_gfx.h): its screen shows the progress the whole way, because the
+    # commit sector's rest goes back right after its erase. The fake draws only while the stage's magic is in flash
+    staged = bytearray(app(300000, 4))
+    staged[0x40:0x44] = b"BGF1"
+    fake.erased = []
+    r.screen, r.screen_on = True, False
+    nw, _ = r.write_image("dm1701", [(APP_BASE, bytes(staged))], backup_dir=tmp)
+    bars = [d[-1] for d in fake.draws]
+    check(r.screen and len(fake.draws) == nw and fake.draws[0][:3] == bytes([GFX_START, GFX_SCREEN, SCREEN_FACTORY])
+          and bars == sorted(bars) and bars[-1] == 100 and all(d[-2] == GFX_BAR for d in fake.draws),
+          "draw: the updating screen, then the bar from 0 to 100 (%r)" % fake.draws)
+    old = F4Radio(FakeF4(fake.flash, version=VERSION), log=quiet)
+    old.hello()
+    old.configure("dm1701")
+    old.port.handle_op = (lambda h: lambda op, p: old.port.frame(BADOP) if op == OP_DRAW else h(op, p))(old.port.handle_op)
+    old.show_progress(1, 2)
+    check(not old.screen, "draw: a stub without DRAW (an older one) ends the tries")
+    r.write_image("dm1701", segs, backup_dir=tmp)      # the plain build back, for the tests below
 
     # ERASE: the sector in one byte up to 255, in two past it (a GD32F30x part of 3 MB: 768 sectors)
     sent = []
@@ -2100,12 +2321,35 @@ def self_test():
     for bad, what in (([(APP_BASE, app(0xB8000, 3))], "reaches the codec sectors"),
                       ([(APP_BASE, app(5000, 3)), (0x080C0000, app(0x1000, 3))], "part of the codec sectors"),
                       ([(APP_BASE, b"\x00" * 64)], "no stack pointer"),
+                      ([(APP_BASE, (0x20026408).to_bytes(4, "little") + app(5000, 3)[4:])], "stack past the SRAM"),
                       ([(0x08004000, app(64, 3))], "bootloader")):
         try:
             r.write_image("dm1701", bad, backup_dir=tmp)
             check(False, "refused: " + what)
         except F4Error:
             check(fake.erased == [], "refused before erasing: " + what)
+    check(BOARDS["d890uv"]["ram_end"] == 0x200C0000, "STM32U5: the stack pointer may sit in all 768 KB of SRAM1-3")
+    # A board with a first stage: the install image goes, the application alone over the stage is refused
+    stage_boards = [b for b in BOARDS if BOARDS[b].get("first_stage")]
+    check(stage_boards, "some board has a first stage (the check below runs)")
+    for bid in stage_boards:
+        size, sig = BOARDS[bid]["first_stage"]
+        base = BOARDS[bid]["boot_end"]
+        stage = bytearray(sig + (base + 0x101).to_bytes(4, "little")) + b"\xff" * (size - 8)
+        body = (0x20000800).to_bytes(4, "little") + (base + size + 0x201).to_bytes(4, "little") + b"\x00" * 56
+        try:
+            check_first_stage(bid, [(base, bytes(stage) + body)])
+            check(True, "%s: the install image is taken" % bid)
+        except F4Error as e:
+            check(False, "%s: the install image is taken (%s)" % (bid, e))
+        try:
+            check_first_stage(bid, [(base, body)])
+            check(False, "%s: the application alone over the first stage is refused" % bid)
+        except F4Error as e:
+            check("_install.bin" in str(e), "%s: the refusal names the install image (%s)" % (bid, e))
+        check_first_stage(bid, [(base, body)], replace=True)
+    check(BOARDS["dm1701"].get("first_stage") is None, "dm1701: no first stage, nothing to check")
+    check_first_stage("dm1701", [(APP_BASE, app(5000, 3))])
     short = os.path.join(tmp, "short_codec.bin")
     open(short, "wb").write(bytes(merged[:-0x1000]))
     try:
@@ -3044,16 +3288,18 @@ def self_test():
     check("/dev/ttyACM1" in FakeSerial.opened and "/dev/ttyACM0" in FakeSerial.opened,
           "follower: after 10 s it alternates between the original and the look-alike (%s)" % FakeSerial.opened)
 
-    # The GD32F30x and AT32F43x stubs (stub/gd32f30x, stub/at32f43x): their numbers match the headers, the embedded
-    # image is that target's, and an install on a board of that target commits the sector at the board's application
-    # base. The board: any registry board whose platform builds that stub (none: these checks are skipped)
-    for gkey, gpfx, gsector, other in (("gd32f30x", "GD32", GD32_SECTOR, "at32f43x"),
-                                       ("at32f43x", "AT32", AT32_SECTOR, "gd32f30x")):
+    # The GD32F30x, AT32F43x and STM32U5 stubs (stub/gd32f30x, stub/at32f43x, stub/stm32u5): their numbers match the
+    # headers, the embedded image is that target's, and an install on a board of that target commits the sector at the
+    # board's application base. The board: any registry board whose platform builds that stub (none: these checks are
+    # skipped)
+    for gkey, gpfx, gsector, other, gfile in (("gd32f30x", "GD32", GD32_SECTOR, "at32f43x", "gd32stub"),
+                                              ("at32f43x", "AT32", AT32_SECTOR, "gd32f30x", "at32stub"),
+                                              ("stm32u5", "U5", U5_PAGE, "at32f43x", "u5stub")):
         gt = TARGETS[gkey]
         if hdr_src is not None:
             try:
-                gd_src = open(os.path.join(root, gt.stub_dir, gt.key[:2] + "32stub_header.h")).read() + open(
-                    os.path.join(root, gt.stub_dir, gt.key[:2] + "32stub.h")).read()
+                gd_src = open(os.path.join(root, gt.stub_dir, gfile + "_header.h")).read() + open(
+                    os.path.join(root, gt.stub_dir, gfile + ".h")).read()
             except OSError:
                 gd_src = ""
             gdefs = dict((m.group(1), int(m.group(2), 0)) for m in
@@ -3092,25 +3338,33 @@ def self_test():
             B = BOARDS[gb]
             base = B["boot_end"]
             end = B["owned"][-1][1]
+            gsize = max(0x100000, -(-(end - FLASH_BASE) // 0x100000) * 0x100000)	# 1 MB, or the board's flash
+            gkb = gsize // 1024
             gboot = bytes((i * 11 + 5) & 0xFF for i in range(base - FLASH_BASE))
-            above = bytes((i * 13 + 1) & 0xFF for i in range(0x100000 - (end - FLASH_BASE)))
+            above = bytes((i * 13 + 1) & 0xFF for i in range(gsize - (end - FLASH_BASE)))
 
             def gstock():
-                g = bytearray((i * 3 + 7) & 0xFF for i in range(0x100000))
+                g = bytearray((i * 3 + 7) & 0xFF for i in range(gsize))
                 g[:len(gboot)] = gboot
                 g[end - FLASH_BASE:] = above
                 return g
 
-            gf = FakeF4(gstock(), target=gt.key)
+            gf = FakeF4(gstock(), flash_kb=gkb, target=gt.key)
             r = F4Radio(gf, log=quiet)
             r.hello()
             check(r.target == gt.key and r.version == gt.version and r.board is None,
                   "%s: the %s stub answers, unconfigured" % (gb, gt.label))
             r.configure(gb)
             check(r.board == gb and r.app_base == base and r.record == record(B), "%s: configured, echo checked" % gb)
-            image = app(300000, 3)
+            if B.get("first_stage"):
+                try:
+                    r.write_image(gb, [(base, app(300000, 3))], backup_dir=tmp)
+                    check(False, "%s: the application alone over the first stage is refused" % gb)
+                except F4Error:
+                    check(gf.erased == [], "%s: the application alone refused before any erase" % gb)
+            image = with_stage(gb, app(300000, 3))
             nw, nk = r.write_image(gb, [(base, image)], backup_dir=tmp)
-            first = sector_of(gt.sectors(1024), base)[0]
+            first = sector_of(gt.sectors(gkb), base)[0]
             nsec = (end - base) // gsector
             check(gf.erased[0] == first and sorted(gf.erased) == list(range(first, first + nsec)),
                   "%s: the commit sector %d erased first, only owned sectors (%d erased)" % (gb, first, len(gf.erased)))
@@ -3134,12 +3388,12 @@ def self_test():
                     check(r.spi_size == min(want, B["spi_nand"]["mb"] << 20), "%s: NAND %s reads as %d MB (%d)"
                           % (gb, jedec.hex(), want >> 20, r.spi_size >> 20))
             # an interrupted install leaves the application uncommitted
-            gf = FakeF4(gstock(), target=gt.key, fail_after=3)
+            gf = FakeF4(gstock(), flash_kb=gkb, target=gt.key, fail_after=3)
             r = F4Radio(gf, log=quiet)
             r.hello()
             r.configure(gb)
             try:
-                r.write_image(gb, [(base, app(200000, 9))], backup_dir=tmp)
+                r.write_image(gb, [(base, with_stage(gb, app(200000, 9)))], backup_dir=tmp)
                 check(False, "%s: a pulled cable fails the install" % gb)
             except (OSError, F4Error, stubtool.DumpError):
                 pass
@@ -3158,12 +3412,12 @@ def self_test():
                       "%s: --boot reset refused while the application is not committed" % gb)
             run(ns(force=True), gf, None, log=quiet)
             check(gf.resets == 1, "%s: --force resets anyway" % gb)
-            r.write_image(gb, [(base, app(200000, 9))], backup_dir=tmp)
+            r.write_image(gb, [(base, with_stage(gb, app(200000, 9)))], backup_dir=tmp)
             check(r.committed(gb), "%s: a second run commits the application" % gb)
             run(ns(), gf, None, log=quiet)
             check(gf.resets == 2, "%s: --boot reset once committed" % gb)
             # the bootloader's sectors: the protect list refuses them before the stub sees the request
-            gf = FakeF4(gstock(), target=gt.key)
+            gf = FakeF4(gstock(), flash_kb=gkb, target=gt.key)
             r = F4Radio(gf, log=quiet)
             r.hello()
             r.configure(gb)
@@ -3187,7 +3441,7 @@ def self_test():
                 check(False, "an STM32F4 stub refuses the %s" % gb)
             except F4Error:
                 pass
-            r = F4Radio(FakeF4(gstock(), target=gt.key), log=quiet, target="stm32f4")
+            r = F4Radio(FakeF4(gstock(), flash_kb=gkb, target=gt.key), log=quiet, target="stm32f4")
             try:
                 r.hello()
                 check(False, "a %s stub answering where the STM32F4 one was sent is refused" % gt.label)

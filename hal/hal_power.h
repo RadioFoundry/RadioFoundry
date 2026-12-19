@@ -39,6 +39,13 @@ typedef struct {
 	// supply, such as a mobile; NULL otherwise. Shown only: the battery warnings, charge level and
 	// power-off never act on it (board_volts)
 	uint16_t (*supply_mv)(void);
+	// Optional: a charger is charging the battery now (false once it is done, or with no charger); NULL when the
+	// radio can't tell. The status bar marks the battery while true
+	bool (*charging)(void);
+	// switch_on's first answer, right after init, is the switch as it is. With it false, external power (a charger, a
+	// computer) alone runs the radio: the core shows the charging screen until the switch turns on, and restarts into
+	// that screen when external power keeps the radio running after a switch-off (docs/spec/radio-features.md 5.5)
+	bool switch_at_start;
 } hal_power_t;
 
 #endif

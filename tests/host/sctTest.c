@@ -12,6 +12,11 @@
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_ident.h"
+#include "modem/sct/sct_spi.h"
+#include "modem/sct/sct_tap.h"
+#include "modem/sct/sct_ring.h"
+#include "modem/sct/sct_air.h"
+#include "modem/sct/sct_link.h"
 #include "modem/sct/sct3258_boot.h"
 
 static int failures;
@@ -144,6 +149,12 @@ static void test_parse(void)
 	CHECK(sct_fields_begin(&it, pkt, len, false));
 	CHECK(sct_fields_next(&it, &id, &d, &n, &ack) && id == 0x77 && !ack && n == 1 && d[0] == 0x0D);
 	CHECK(sct_fields_next(&it, &id, &d, &n, &ack) && id == 0x43 && n == 11 && d[0] == 0x01 && d[1] == 9);
+	CHECK(it.left == 0);
+
+	// A frame taken, answered by its ID alone (LEN 1, no status byte)
+	static const uint8_t took[] = { 0x84, 0xA9, 0x61, 0x00, 0x01, 0x20, 0x43 };
+	CHECK(sct_fields_begin(&it, took, sizeof(took), false));
+	CHECK(sct_fields_next(&it, &id, &d, &n, &ack) && id == 0x43 && ack && n == 1 && d[0] == SCT_ACK_OK);
 	CHECK(it.left == 0);
 
 	// An unknown ID ends the walk
@@ -292,6 +303,13 @@ static void test_boot(void)
 	bus.answer_block = SCT_ACK_RESET_READY;
 	CHECK(sct_host_boot(&h, &rx, 1000) == SCT_BOOT_OK);
 	CHECK(bus.writes == 1 && bus.last_write_len == 6 && bus.last_write[0] == 0x74 && bus.last_write[1] == 0xA9);
+	CHECK(bus.last_write[2] == 0x01 && bus.last_write[3] == 0x00 && bus.last_write[4] == 0x01 && bus.last_write[5] == 0);
+
+	// The second image: its address / 256 in the start command
+	h.app_addr = 0x077000u;
+	bus.writes = 0;
+	CHECK(sct_host_boot(&h, &rx, 1000) == SCT_BOOT_OK);
+	CHECK(bus.writes == 1 && bus.last_write[3] == 0x07 && bus.last_write[4] == 0x70 && bus.last_write[5] == 0);
 }
 
 static void b_reset_ready(void *ctx)
@@ -311,6 +329,1055 @@ static void test_boot_rom_self(void)
 	bus.answer_block = -1;
 	CHECK(sct_host_boot(&h, &rx, 1000) == SCT_BOOT_OK);
 	CHECK(bus.writes == 0);
+}
+
+// --- The SCT3288's SPI link (sct_spi): a fake SPI master and data-waiting line ---
+
+static struct {
+	bool cs;		// chip select asserted
+	int selects;		// times asserted
+	uint8_t mosi[64];	// bytes clocked out, every transfer
+	int mosi_len;
+	int xfers;		// transfers, and the last one's length
+	uint32_t last_len;
+	const uint8_t *miso;	// the chip's bytes; the line is high while some remain
+	int miso_len, miso_pos;
+	bool fail;		// the next transfer times out
+} spi;
+
+static void s_select(bool on)
+{
+	if (on && !spi.cs) {
+		spi.selects++;
+	}
+	spi.cs = on;
+}
+
+static bool s_xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
+{
+	if (spi.fail || !spi.cs) {
+		return false;
+	}
+	spi.xfers++;
+	spi.last_len = len;
+	for (uint32_t i = 0; i < len; i++) {
+		if (spi.mosi_len < (int)sizeof(spi.mosi)) {
+			spi.mosi[spi.mosi_len++] = tx != NULL ? tx[i] : 0xFF;
+		}
+		uint8_t b = spi.miso_pos < spi.miso_len ? spi.miso[spi.miso_pos++] : 0;
+		if (rx != NULL) {
+			rx[i] = b;
+		}
+	}
+	return true;
+}
+
+static bool s_waiting(void)
+{
+	return spi.miso_pos < spi.miso_len;
+}
+
+// The byte pacing: a gap that makes up the byte time above SCT_SPI_GAPLESS_HZ, none at or below it (never a wrap)
+static void test_spi_gap(void)
+{
+	CHECK(SCT_SPI_GAP_CLOCKS(2000000u) == 7u);
+	CHECK(SCT_SPI_GAP_CLOCKS(4000000u) == 22u);
+	CHECK(SCT_SPI_GAP_CLOCKS(SCT_SPI_GAPLESS_HZ) == 0u);
+	CHECK(SCT_SPI_GAP_CLOCKS(937500u) == 0u);
+	CHECK(SCT_SPI_GAP_CLOCKS(500000u) == 0u);
+	CHECK(8000000000ull / SCT_SPI_GAPLESS_HZ >= SCT_SPI_BYTE_NS);	// a gapless byte takes the byte time
+}
+
+static void test_spi_link(void)
+{
+	static const spi_bus_t sbus = { .select = s_select, .xfer = s_xfer };
+	sct_spi_t l = { .bus = &sbus, .data_waiting = s_waiting };
+	static const uint8_t pkt[6] = { 0x74, 0xA9, 0x01, 0x00, 0x01, 0x00 };
+	static const uint8_t chip[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, 0x17, 0x0E };
+	uint8_t buf[8];
+
+	memset(&spi, 0, sizeof(spi));
+	sct_spi_reset(&l);
+	CHECK(!spi.cs);
+
+	// A write: one select around the packet's bytes, in order
+	CHECK(sct_spi_write(pkt, sizeof(pkt), &l));
+	CHECK(!spi.cs && spi.selects == 1 && spi.mosi_len == 6 && memcmp(spi.mosi, pkt, 6) == 0);
+
+	// Nothing waiting: no select, nothing clocked
+	spi.mosi_len = 0;
+	CHECK(sct_spi_read(buf, sizeof(buf), &l) == 0 && spi.selects == 1 && spi.mosi_len == 0);
+
+	// A packet longer than the buffer: whole words, the last byte written clocked out as filler, one select across
+	// both reads, released once the line falls
+	spi.miso = chip;
+	spi.miso_len = sizeof(chip);
+	CHECK(sct_spi_read(buf, 5, &l) == 4 && memcmp(buf, chip, 4) == 0);
+	CHECK(spi.cs && spi.selects == 2);
+	CHECK(spi.mosi_len == 4 && spi.mosi[0] == 0x00 && spi.mosi[3] == 0x00);
+	CHECK(sct_spi_read(buf, sizeof(buf), &l) == 4 && memcmp(buf, &chip[4], 4) == 0);
+	CHECK(!spi.cs && spi.selects == 2);
+
+	// A write ends a read left open, then goes under its own select
+	spi.miso_pos = 0;
+	CHECK(sct_spi_read(buf, 2, &l) == 2 && spi.cs);
+	CHECK(sct_spi_write(pkt, 5, &l) && !spi.cs && spi.selects == 4);
+	spi.mosi_len = 0;
+	spi.miso_pos = 0;
+	CHECK(sct_spi_read(buf, 2, &l) == 2 && spi.mosi[0] == 0x01 && spi.mosi[1] == 0x01);
+
+	// An odd write gets a pad byte under the same select
+	spi.mosi_len = 0;
+	uint32_t ev0 = l.evened;
+	CHECK(sct_spi_write(pkt, 5, &l) && spi.mosi_len == 6 && spi.mosi[5] == 0x00 && l.evened == ev0 + 1u);
+
+	// The realign: one byte, under its own select
+	int sel = spi.selects;
+	spi.mosi_len = 0;
+	sct_spi_realign(&l);
+	CHECK(!spi.cs && spi.selects == sel + 1 && spi.mosi_len == 1);
+
+	// A transfer that times out releases chip select and returns what came
+	spi.fail = true;
+	CHECK(sct_spi_read(buf, sizeof(buf), &l) == 0 && !spi.cs);
+	spi.fail = false;
+	sel = spi.selects;
+	CHECK(sct_spi_write(pkt, 0, &l) && spi.selects == sel);
+}
+
+// A framed read: sync and LEN a byte at a time, then the rest of each packet (TYPE, the body, the pad byte) in one
+// transfer; a bulk read only on a packet's start and for an even count
+static void s_pause(void)
+{
+}
+
+static void test_spi_framed(void)
+{
+	static const spi_bus_t sbus = { .select = s_select, .xfer = s_xfer };
+	sct_spi_t l = { .bus = &sbus, .data_waiting = s_waiting, .packet_waiting = s_waiting, .pause = s_pause };
+	// A tap reply (LEN 3, padded to 10) and an ACK (LEN 2, 8 bytes)
+	static const uint8_t chip[18] = { 0x84, 0xA9, 0x61, 0x00, 0x03, 0x30, 0x3F, 0x12, 0x34, 0x00,
+					  0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, 0x17, 0x00 };
+	uint8_t buf[32];
+
+	memset(&spi, 0, sizeof(spi));
+	sct_spi_reset(&l);
+	l.framed = true;
+	spi.miso = chip;
+	spi.miso_len = sizeof(chip);
+	CHECK(sct_spi_read(buf, sizeof(buf), &l) == sizeof(chip) && memcmp(buf, chip, sizeof(chip)) == 0);
+	CHECK(spi.xfers == 12 && spi.last_len == 3);	// 5 + 1 (TYPE, 3F, 12, 34, 00), 5 + 1 (TYPE, 17, 00)
+	CHECK(!spi.cs);
+
+	// A small buffer splits the body; the rest comes first on the next read
+	memset(&spi, 0, sizeof(spi));
+	spi.miso = chip;
+	spi.miso_len = sizeof(chip);
+	CHECK(sct_spi_read(buf, 7, &l) == 7 && spi.cs);
+	CHECK(sct_spi_read_bulk(buf, 2, &l) == 0);	// in the middle of a packet
+	CHECK(sct_spi_read(buf, 3, &l) == 3 && memcmp(buf, &chip[7], 3) == 0 && spi.last_len == 3);
+
+	// A bulk read: whole packets in one transfer; never an odd count, never with the packet line low
+	CHECK(sct_spi_read_bulk(buf, 7, &l) == 0);
+	CHECK(sct_spi_read_bulk(buf, 8, &l) == 8 && memcmp(buf, &chip[10], 8) == 0 && spi.last_len == 8);
+	CHECK(!spi.cs && sct_spi_read_bulk(buf, 8, &l) == 0);
+
+	// A write while the chip has a packet waiting reads the packet first; the next read hands it on
+	static const uint8_t w[2] = { 0x74, 0xA9 };
+	memset(&spi, 0, sizeof(spi));
+	spi.miso = chip;
+	spi.miso_len = sizeof(chip);
+	CHECK(sct_spi_read(buf, 3, &l) == 3 && spi.cs);
+	uint32_t st = l.stashed;
+	CHECK(sct_spi_write(w, 2, &l) && l.stashed == st + 1 && !spi.cs);
+	CHECK(spi.mosi_len >= 2 && memcmp(&spi.mosi[spi.mosi_len - 2], w, 2) == 0);
+	CHECK(sct_spi_read(buf, sizeof(buf), &l) == sizeof(chip) - 3 && memcmp(buf, &chip[3], sizeof(chip) - 3) == 0);
+	CHECK(sct_spi_read(buf, sizeof(buf), &l) == 0);
+
+	// A read cut off after an odd count (3 sync bytes) and the packet line down since: the write that ends the read
+	// clocks one more byte first
+	memset(&spi, 0, sizeof(spi));
+	spi.miso = chip;
+	spi.miso_len = sizeof(chip);
+	CHECK(sct_spi_read(buf, 3, &l) == 3 && spi.cs);
+	spi.miso_len = spi.miso_pos;
+	uint32_t ev = l.evened;
+	CHECK(sct_spi_write(w, 2, &l) && l.evened == ev + 1 && spi.mosi_len == 4 + 2 && l.stashed == st + 1);
+	sct_spi_reset(&l);
+	l.framed = true;
+
+	// A LEN no packet has: the rest a byte at a time
+	static const uint8_t bad[8] = { 0x84, 0xA9, 0x61, 0x7F, 0xFF, 0x00, 0x00, 0x00 };
+	memset(&spi, 0, sizeof(spi));
+	spi.miso = bad;
+	spi.miso_len = sizeof(bad);
+	CHECK(sct_spi_read(buf, sizeof(buf), &l) == sizeof(bad) && spi.xfers == 8);
+}
+
+// --- The receive tap (sct_tap): requests read back, replies made up ---
+
+static uint16_t tap_mem[0x1100];	// the chip's data memory the tap reads
+
+// The fields of a tap request: reads (3 bytes) or one write (5 bytes)
+static int tap_fields(const sct_pkt_t *p, uint16_t len, uint16_t *addr, int max, bool *write, uint16_t *val)
+{
+	uint16_t body = (uint16_t)((p->buf[3] << 8) | p->buf[4]), n = 0;
+
+	(void)len;
+	*write = p->buf[5] == 0x00;
+	if (*write) {
+		addr[0] = (uint16_t)((p->buf[7] << 8) | p->buf[8]);
+		*val = (uint16_t)((p->buf[9] << 8) | p->buf[10]);
+		return 1;
+	}
+	for (uint16_t i = 0; i + 2u < body && n < max; i = (uint16_t)(i + 3u)) {
+		addr[n++] = (uint16_t)((p->buf[SCT_HDR_BYTES + i + 1u] << 8) | p->buf[SCT_HDR_BYTES + i + 2u]);
+	}
+	return n;
+}
+
+// The chip's answer to a request, as the tap sees it: a write's ACK, or a reply per read
+static void tap_answer(sct_tap_t *t, const sct_pkt_t *p, uint16_t len, uint32_t now_us)
+{
+	uint16_t addr[96], v = 0;
+	bool write;
+	int n = tap_fields(p, len, addr, 96, &write, &v);
+
+	if (write) {
+		const uint8_t ack[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, 0x3F, 0x00 };
+		tap_mem[addr[0]] = v;
+		CHECK(sct_tap_reply(t, ack, sizeof(ack), now_us));
+		return;
+	}
+	for (int i = 0; i < n; i++) {
+		uint16_t w = tap_mem[addr[i]];
+		const uint8_t r[9] = { 0x84, 0xA9, 0x61, 0x00, 0x03, 0x30, 0x3F, (uint8_t)(w >> 8), (uint8_t)w };
+		CHECK(sct_tap_reply(t, r, sizeof(r), now_us));
+	}
+}
+
+// The task-half word: written only after a read shows work mode 0 and another value; put back at the stop only from
+// the tap's own value
+static void test_tap_redirect(void)
+{
+	static sct_tap_t t;
+	static sct_pkt_t p;
+	static int16_t ring[256];
+	uint16_t addr[96], v, len;
+	bool write;
+	uint32_t now = 1000;
+
+	memset(&t, 0, sizeof(t));
+	memset(tap_mem, 0, sizeof(tap_mem));
+	tap_mem[0x10E4] = 0x0350 + 96;	// the fill pointer
+	tap_mem[0x1071] = 0x0350;	// the chip's own task half
+	tap_mem[0x1072] = 0;		// work mode 0
+	sct_tap_start(&t, ring, 256);
+
+	// The first request: the fill pointer, then the check; no write before it
+	len = sct_tap_request(&t, &p, now);
+	CHECK(len != 0 && tap_fields(&p, len, addr, 96, &write, &v) == 3 && !write);
+	CHECK(addr[0] == 0x10E4 && addr[1] == 0x1071 && addr[2] == 0x1072);
+	CHECK(sct_tap_reply_bytes(&t) == 3 * SCT_TAP_REPLY_BYTES);
+	tap_answer(&t, &p, len, now);
+	// Mode 0 with the chip's value: the next request writes the microphone half
+	len = sct_tap_request(&t, &p, now += 2000);
+	CHECK(tap_fields(&p, len, addr, 96, &write, &v) == 1 && write && addr[0] == 0x1071 && v == 0x0170);
+	CHECK(sct_tap_reply_bytes(&t) == 0);	// a write: its ACK isn't bulk read
+	tap_answer(&t, &p, len, now);
+	CHECK(t.redirects == 1 && tap_mem[0x1071] == 0x0170);
+
+	// Then samples and the fill pointer, no check until a second has passed
+	tap_mem[0x10E4] = 0x0350 + 192;
+	len = sct_tap_request(&t, &p, now += 2000);
+	int n = tap_fields(&p, len, addr, 96, &write, &v);
+	CHECK(n >= 1 && addr[n - 1] == 0x10E4);
+	tap_answer(&t, &p, len, now);
+	len = sct_tap_request(&t, &p, now += 1000000);
+	n = tap_fields(&p, len, addr, 96, &write, &v);
+	CHECK(addr[n - 2] == 0x1071 && addr[n - 1] == 0x1072);
+	// A receive work mode: the chip owns the word, nothing is written
+	tap_mem[0x1071] = 0x0710;
+	tap_mem[0x1072] = 1;
+	tap_answer(&t, &p, len, now);
+	len = sct_tap_request(&t, &p, now += 2000);
+	CHECK(tap_fields(&p, len, addr, 96, &write, &v) >= 1 && !write);
+	tap_answer(&t, &p, len, now);
+	CHECK(t.redirects == 1);
+
+	// The stop: a check, and the word put back only from the tap's own value
+	sct_tap_stop(&t);
+	len = sct_tap_request(&t, &p, now += 2000);
+	CHECK(tap_fields(&p, len, addr, 96, &write, &v) == 2 && !write && addr[0] == 0x1071);
+	tap_answer(&t, &p, len, now);
+	CHECK(sct_tap_request(&t, &p, now += 2000) == 0 && tap_mem[0x1071] == 0x0710);
+	// Again, after work mode 0 came back with the tap's value: written back
+	sct_tap_start(&t, ring, 256);
+	tap_mem[0x1071] = 0x0170;
+	tap_mem[0x1072] = 0;
+	len = sct_tap_request(&t, &p, now += 2000);
+	tap_answer(&t, &p, len, now);
+	sct_tap_stop(&t);
+	len = sct_tap_request(&t, &p, now += 2000);
+	tap_answer(&t, &p, len, now);
+	len = sct_tap_request(&t, &p, now += 2000);
+	CHECK(tap_fields(&p, len, addr, 96, &write, &v) == 1 && write && v == 0x0350);
+	tap_answer(&t, &p, len, now);
+	CHECK(tap_mem[0x1071] == 0x0350 && sct_tap_request(&t, &p, now += 2000) == 0);
+
+	// Far behind when a check is due: the request still fits a packet, with fewer samples
+	sct_tap_start(&t, ring, 256);
+	tap_mem[0x10E4] = 0x0350;
+	len = sct_tap_request(&t, &p, now += 2000);
+	tap_answer(&t, &p, len, now);
+	len = sct_tap_request(&t, &p, now += 2000);	// the redirect
+	tap_answer(&t, &p, len, now);
+	tap_mem[0x10E4] = 0x0350 + 400;	// 133 samples ahead
+	len = sct_tap_request(&t, &p, now += 2000);	// learns the pointer
+	tap_answer(&t, &p, len, now);
+	len = sct_tap_request(&t, &p, now += 1000000);
+	n = tap_fields(&p, len, addr, 96, &write, &v);
+	CHECK(len != 0 && len <= SCT_PKT_MAX && n >= 4 && addr[n - 3] == 0x10E4 && addr[n - 1] == 0x1072);
+	CHECK(n > 3 + 70);
+	tap_answer(&t, &p, len, now);
+	CHECK(t.timeouts == 0 && sct_tap_request(&t, &p, now += 2000) != 0);
+	sct_tap_stop(&t);
+}
+
+// A fill pointer out of the halves, or one standing still, counts as a stall (the link takes it as a miss)
+static void test_tap_stall(void)
+{
+	static sct_tap_t t;
+	static sct_pkt_t p;
+	static int16_t ring[256];
+	uint16_t len;
+	uint32_t now = 1000;
+
+	memset(&t, 0, sizeof(t));
+	memset(tap_mem, 0, sizeof(tap_mem));
+	tap_mem[0x10E4] = 0x0350 + 96;
+	tap_mem[0x1071] = 0x0170;	// already the tap's: no write
+	sct_tap_start(&t, ring, 256);
+	// Moving: no stall over half a second
+	for (int i = 0; i < 50; i++) {
+		tap_mem[0x10E4] = (uint16_t)(0x0350 + (96 + i * 30) % 480);
+		len = sct_tap_request(&t, &p, now += 10000);
+		tap_answer(&t, &p, len, now);
+	}
+	CHECK(t.stalls == 0 && t.samples > 0);
+	// Still: one stall per 100 ms
+	for (int i = 0; i < 25; i++) {
+		len = sct_tap_request(&t, &p, now += 10000);
+		tap_answer(&t, &p, len, now);
+	}
+	CHECK(t.stalls == 2);
+	// Out of the halves: one each
+	tap_mem[0x10E4] = 0x2000;
+	len = sct_tap_request(&t, &p, now += 10000);
+	tap_answer(&t, &p, len, now);
+	CHECK(t.stalls == 3 && !t.have_ptr);
+	sct_tap_stop(&t);
+}
+
+
+// --- The symbol ring reader (sct_ring): a chip that fills its ring in real time while the gate is open ---
+
+static uint16_t rg_mem[0x4000];
+static uint32_t rg_word_us_x3;	// three words' time, us (exact at 4800 and 2400 symbols/s: 2500, 5000)
+static uint32_t rg_t0, rg_words;	// the chip's time base and the words it has written
+
+static const uint8_t *rg_seq;	// dibits the chip slices instead, while k < rg_seq_n
+static uint32_t rg_seq_n;
+
+static uint8_t rg_dibit(uint32_t k)
+{
+	if (rg_seq != NULL && k < rg_seq_n)
+		return rg_seq[k];
+	return (uint8_t)(((k * 2654435761u) >> 29) & 3u);
+}
+
+// The chip runs up to now: one word per word time while the gate is open
+static void rg_run(uint32_t now)
+{
+	while (rg_mem[0x3DE7] != 0 && (uint64_t)(rg_words + 1u) * rg_word_us_x3 / 3u <= now - rg_t0) {
+		uint16_t w = 0;
+		for (unsigned i = 0; i < 4; i++)
+			w = (uint16_t)((w << 2) | rg_dibit(rg_words * 4u + i));
+		rg_mem[0x2BAE + rg_words % SCT_RING_WORDS] = (uint16_t)(0x8000u | w);
+		rg_words++;
+		rg_mem[0x2BA8] = (uint16_t)(0x2BAE + rg_words % SCT_RING_WORDS);
+	}
+	if (rg_mem[0x3DE7] == 0)
+		rg_t0 = now - (uint32_t)((uint64_t)rg_words * rg_word_us_x3 / 3u);	// stopped: the time base waits
+}
+
+static void rg_answer(sct_ring_t *r, const sct_pkt_t *p, uint32_t now)
+{
+	uint16_t addr[96], v = 0;
+	bool write;
+	int n = tap_fields(p, 0, addr, 96, &write, &v);
+
+	if (write) {
+		const uint8_t ack[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, 0x3F, 0x00 };
+		rg_mem[addr[0]] = v;
+		CHECK(sct_ring_reply(r, ack, sizeof(ack), now));
+		return;
+	}
+	for (int i = 0; i < n; i++) {
+		uint16_t w = rg_mem[addr[i]];
+		const uint8_t rp[9] = { 0x84, 0xA9, 0x61, 0x00, 0x03, 0x30, 0x3F, (uint8_t)(w >> 8), (uint8_t)w };
+		CHECK(sct_ring_reply(r, rp, sizeof(rp), now));
+	}
+}
+
+// One request and its answer at time now; the write's address when it was one (0 otherwise)
+static uint16_t rg_step(sct_ring_t *r, sct_pkt_t *p, uint32_t now)
+{
+	rg_run(now);
+	uint16_t len = sct_ring_request(r, p, now);
+	if (len == 0)
+		return 0;
+	uint16_t a = p->buf[5] == 0x00 ? (uint16_t)((p->buf[7] << 8) | p->buf[8]) : 0;
+	rg_answer(r, p, now);
+	return a;
+}
+
+// Where a stream of n dibits starts in the chip's sequence, searched near the index its time gives; -1: nowhere
+static int32_t rg_find(const uint8_t *d, uint32_t n, uint32_t t)
+{
+	uint32_t est = (uint32_t)(((uint64_t)(t - rg_t0) * 12u) / rg_word_us_x3), m = n < 64u ? n : 64u;
+
+	for (uint32_t k = est > 16u ? est - 16u : 0u; k <= est + 16u; k++) {
+		uint32_t i = 0;
+		while (i < m && d[i] == rg_dibit(k + i))
+			i++;
+		if (i == m)
+			return (int32_t)k;
+	}
+	return -1;
+}
+
+static void test_ring_rate(uint16_t rate)
+{
+	static sct_ring_t r;
+	static sct_pkt_t p;
+	static uint8_t buf[2048], got[4096];
+	uint32_t now = 1000000;
+
+	memset(&r, 0, sizeof(r));
+	memset(rg_mem, 0, sizeof(rg_mem));
+	rg_mem[0x342A] = rate == 2400 ? 1 : 0;	// the other rate's, left by a session that never stopped
+	rg_mem[0x3DE8] = 0x4B0C;
+	rg_mem[0x2BA8] = 0x2BAE + 17;
+	rg_words = 17;
+	rg_word_us_x3 = rate == 2400 ? 5000u : 2500u;
+	rg_t0 = now - (uint32_t)((uint64_t)rg_words * rg_word_us_x3 / 3u);
+	sct_ring_start(&r, buf, sizeof(buf), rate, 0x4800);
+	// The set-up writes first, the gate last
+	uint16_t want[5] = { 0x1072, 0x3DD6, 0x342A, 0x3DE8, 0x3DE7 }, nw = 0;
+	for (unsigned i = 0; i < 5; i++) {
+		CHECK(rg_step(&r, &p, now) == want[i]);
+		nw++;
+		now += 500;
+	}
+	CHECK(rg_mem[0x3DE7] == 1 && rg_mem[0x3DD6] == 1 && rg_mem[0x3DE8] == 0x4800 &&
+	      rg_mem[0x342A] == (rate == 2400 ? 0 : 1) && rg_mem[0x1072] == 1);
+	rg_t0 = now - (uint32_t)((uint64_t)rg_words * rg_word_us_x3 / 3u);
+	// 600 ms of 3 ms polls: the stream whole, in order, each read's time within a word of the chip's
+	uint32_t ngot = 0, worst = 0, t_at[256], n_at[256], nreads = 0;
+	for (unsigned i = 0; i < 200; i++, now += 3000) {
+		rg_step(&r, &p, now);
+		uint32_t t = sct_ring_time_us(&r);
+		uint16_t n = sct_ring_read(&r, got + ngot, (uint16_t)(sizeof(got) - ngot));
+		if (n != 0 && nreads < 256u) {
+			t_at[nreads] = t;
+			n_at[nreads++] = ngot;
+		}
+		ngot += n;
+	}
+	int32_t k0 = nreads != 0 ? rg_find(got, ngot, t_at[0]) : -1;
+	uint32_t first_k = k0 < 0 ? 0u : (uint32_t)k0;
+	for (uint32_t i = 0; i < nreads; i++) {
+		// the chip's time for the center of dibit k
+		uint32_t k = first_k + n_at[i];
+		uint32_t tc = rg_t0 + (uint32_t)(((uint64_t)(2u * k + 1u) * rg_word_us_x3) / 24u);
+		int32_t err = (int32_t)(t_at[i] - tc);
+		uint32_t e = (uint32_t)(err < 0 ? -err : err);
+		if (e > worst)
+			worst = e;
+	}
+	CHECK(k0 >= 0);
+	uint32_t bad = 0;
+	for (uint32_t i = 0; i < ngot; i++)
+		bad += got[i] != rg_dibit(first_k + i);
+	uint32_t expect = (uint32_t)(600000ull * 12u / rg_word_us_x3);
+	CHECK(bad == 0 && ngot + 8u * 4u >= expect && ngot <= expect + 4u && r.gaps == 0 && r.overruns == 0);
+	CHECK(worst <= rg_word_us_x3 / 3u + 10u);
+	if (bad != 0 || worst > rg_word_us_x3 / 3u + 10u)
+		printf("  ring %u: got %u of ~%u, %u bad, worst time %u us\n", rate, ngot, expect, bad, worst);
+	// The chip clears the gate (a mode change): the next check opens it again and the stream goes on
+	rg_mem[0x3DE7] = 0;
+	unsigned rewrites = 0;
+	for (unsigned i = 0; i < 60; i++, now += 3000) {
+		if (rg_step(&r, &p, now) == 0x3DE7)
+			rewrites++;
+		sct_ring_read(&r, got, sizeof(got));
+	}
+	CHECK(rewrites == 1 && r.rearms >= 1 && rg_mem[0x3DE7] == 1);
+	// The chip clears the timing loop's word alone (a work mode change resets it): the next check sets it again
+	rg_mem[0x3DD6] = 0;
+	for (unsigned i = 0; i < 60; i++, now += 3000) {
+		rg_step(&r, &p, now);
+		sct_ring_read(&r, got, sizeof(got));
+	}
+	CHECK(rg_mem[0x3DD6] == 1);
+	// The PCM stream's work mode (3) turns the timing loop off: the next check sets the receive mode again
+	rg_mem[0x1072] = 3;
+	for (unsigned i = 0; i < 60; i++, now += 3000) {
+		rg_step(&r, &p, now);
+		sct_ring_read(&r, got, sizeof(got));
+	}
+	CHECK(rg_mem[0x1072] == 1);
+	// No poll for 200 ms: the ring went round, a gap, then whole again from the newest words
+	now += 200000;
+	uint32_t gaps = r.gaps;
+	ngot = 0;
+	nreads = 0;
+	for (unsigned i = 0; i < 40; i++, now += 3000) {
+		rg_step(&r, &p, now);
+		uint32_t t = sct_ring_time_us(&r);
+		uint16_t n = sct_ring_read(&r, got + ngot, (uint16_t)(sizeof(got) - ngot));
+		if (n != 0 && nreads == 0u) {
+			t_at[0] = t;
+			nreads = 1;
+		}
+		ngot += n;
+	}
+	k0 = nreads != 0 ? rg_find(got, ngot, t_at[0]) : -1;
+	first_k = k0 < 0 ? 0u : (uint32_t)k0;
+	bad = k0 < 0;
+	for (uint32_t i = 0; i < ngot; i++)
+		bad += got[i] != rg_dibit(first_k + i);
+	CHECK(r.gaps == gaps + 1 && ngot > 100 && bad == 0);
+	// A refused read: counted, the next request starts again from the pointer
+	rg_run(now);
+	CHECK(sct_ring_request(&r, &p, now) != 0);
+	const uint8_t refuse[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x30, 0x17, 0x0F };
+	CHECK(sct_ring_reply(&r, refuse, sizeof(refuse), now) && r.refusals == 1 && !sct_ring_waiting(&r));
+	// Stop: the words put back, then idle
+	sct_ring_stop(&r);
+	CHECK(!sct_ring_idle(&r));
+	for (unsigned i = 0; i < 8; i++, now += 1000)
+		rg_step(&r, &p, now);
+	CHECK(sct_ring_idle(&r) && rg_mem[0x3DE7] == 0 && rg_mem[0x3DD6] == 0 && rg_mem[0x3DE8] == 0x0800 &&
+	      rg_mem[0x342A] == 1);
+	CHECK(sct_ring_request(&r, &p, now) == 0);
+	(void)nw;
+}
+
+// The opening pattern as the chip slices it with the timing 0.3 of a symbol late and an offset: one phase write of 2
+// samples at 2400 symbols/s, once; none at 4800, none without a pattern
+static unsigned ring_align_run(uint16_t rate, bool with)
+{
+	static const uint8_t lead[5] = { 0xDD, 0x7F, 0x73, 0x7D, 0x64 };	// NXDN's preamble tail and FSW, 19 symbols
+	static sct_ring_t r;
+	static sct_pkt_t p;
+	static uint8_t buf[2048], got[4096], seq[4096];
+	uint32_t now = 1000000;
+
+	memset(&r, 0, sizeof(r));
+	memset(rg_mem, 0, sizeof(rg_mem));
+	rg_mem[0x2BA8] = 0x2BAE;
+	rg_mem[0x258B] = 38;
+	rg_words = 0;
+	rg_word_us_x3 = rate == 2400 ? 5000u : 2500u;
+	rg_t0 = now;
+	sct_ring_align(&r, with ? lead : NULL, with ? 19 : 0, 3);
+	if (with) {
+		// At no offset and no timing error the slicer sees the pattern itself
+		uint64_t v = 0;
+		for (unsigned i = 0; i < 19; i++)
+			v = (v << 2) | ((lead[i >> 2] >> (6 - 2 * (i & 3))) & 3u);
+		CHECK(r.align_pat[6 * 13 + 6] == v && r.align_pat[9 * 13 + 10] != v);
+	}
+	for (uint32_t k = 0; k < sizeof(seq); k++)
+		seq[k] = (uint8_t)(((k * 2654435761u) >> 29) & 3u);
+	uint64_t pat = r.align_pat[9 * 13 + 10];	// 0.3 of a symbol, +1.0 level
+	for (unsigned i = 0; i < 19; i++)
+		seq[400 + i] = (uint8_t)((pat >> (2 * (18 - i))) & 3u);
+	// The same pattern again a frame later: inside the hold
+	for (unsigned i = 0; i < 19; i++)
+		seq[592 + i] = seq[400 + i];
+	rg_seq = seq;
+	rg_seq_n = sizeof(seq);
+	sct_ring_start(&r, buf, sizeof(buf), rate, 0x4800);
+	for (unsigned i = 0; i < 400; i++, now += 3000) {
+		rg_step(&r, &p, now);
+		sct_ring_read(&r, got, sizeof(got));
+	}
+	rg_seq = NULL;
+	return r.aligns;
+}
+
+static void test_ring_align(void)
+{
+	CHECK(ring_align_run(2400, true) == 1 && rg_mem[0x258B] == 0);
+	CHECK(ring_align_run(4800, true) == 0 && rg_mem[0x258B] == 38);
+	CHECK(ring_align_run(2400, false) == 0 && rg_mem[0x258B] == 38);
+}
+
+// --- The SCT air provider (sct_air): the ring for what it fits, the base for the rest ---
+
+static int ba_opens, ba_closes, ba_restarts;
+static bool ba_rx = true, ba_tx, rg_on, rg_start_ok = true;
+static uint16_t rg_rate, rg_gain;
+static uint8_t rg_q[512];
+static uint16_t rg_qn;
+static uint32_t rg_qt;
+static int av_chunks, av_gaps;
+static uint8_t av_syms[512];
+static uint16_t av_n;
+
+static bool ba_nofit;	// the base takes no profile (a board whose taps can't carry 4FSK)
+static uint32_t ba_fit(const air_profile_t *p) { return p->levels == 4u && !ba_nofit ? AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT : 0u; }
+static bool ba_open(const air_profile_t *p, air_event_cb_t cb, void *ctx) { (void)p; (void)cb; (void)ctx; ba_opens++; return true; }
+static void ba_close(void) { ba_closes++; }
+static void ba_rx_restart(void) { ba_restarts++; }
+static int ba_tx_begins;
+static bool ba_tx_ok = true;
+static bool ba_tx_begin(void) { ba_tx_begins++; return ba_tx_ok; }
+static uint32_t ba_now_t;
+static uint32_t ba_now(void) { return ba_now_t; }
+static const hal_air_t ba_air = { .fit = ba_fit, .open = ba_open, .close = ba_close, .rx_restart = ba_rx_restart,
+				  .tx_begin = ba_tx_begin, .now_us = ba_now, .tx_chunk_syms = 72, .tx_queue_depth = 4 };
+static const air_sync_t *rg_lead;
+static bool rs_start(uint16_t rate, uint16_t gain, const air_sync_t *lead)
+{
+	rg_rate = rate;
+	rg_gain = gain;
+	rg_lead = lead;
+	rg_on = rg_start_ok;
+	return rg_start_ok;
+}
+static void rs_stop(void) { rg_on = false; }
+static uint16_t rs_read(uint8_t *d, uint16_t max, uint32_t *t)
+{
+	uint16_t n = rg_qn < max ? rg_qn : max;
+	memcpy(d, rg_q, n);
+	memmove(rg_q, rg_q + n, rg_qn - n);
+	rg_qn = (uint16_t)(rg_qn - n);
+	*t = rg_qt;
+	rg_qt += n * 208u + n / 3u;	// 208.33 us a symbol
+	return n;
+}
+static void rs_flush(void) { rg_qn = 0; }
+static void rs_base_rx(bool on) { ba_rx = on; }
+static bool rs_tx(void) { return ba_tx; }
+static void av_cb(const air_event_t *ev, void *ctx)
+{
+	(void)ctx;
+	if (ev->kind != AIR_EV_RX)
+		return;
+	av_chunks++;
+	av_gaps += (ev->chunk->flags & AIR_CHUNK_GAP) != 0;
+	CHECK(ev->chunk->soft == NULL && ev->chunk->sync_at == -1);
+	for (uint16_t i = 0; i < ev->chunk->nsyms && av_n < sizeof(av_syms); i++)
+		av_syms[av_n++] = (uint8_t)((ev->chunk->hard[i >> 2] >> (6u - 2u * (i & 3u))) & 3u);
+}
+
+static void test_sct_air(void)
+{
+	static const sct_air_cfg_t c = { .base = &ba_air, .ring_start = rs_start, .ring_stop = rs_stop,
+					 .ring_read = rs_read, .ring_flush = rs_flush, .base_rx = rs_base_rx,
+					 .base_transmitting = rs_tx };
+	air_profile_t p25 = { .sym_rate = 4800, .levels = 4, .shape = AIR_SHAPE_C4FM, .dev_outer_hz = 1800,
+			      .timing = AIR_TIMING_CONTINUOUS };
+	air_profile_t nx = p25, dmr = p25, two = p25;
+	nx.sym_rate = 2400;
+	nx.shape = AIR_SHAPE_RRC;
+	nx.dev_outer_hz = 1050;
+	dmr.timing = AIR_TIMING_TDMA;
+	two.levels = 2;
+
+	sct_air_setup(&c);
+	CHECK(sct_air.tx_chunk_syms == 72 && sct_air.tx_queue_depth == 4);
+	// The ring's profiles: receive, hard only; the rest as the base says
+	CHECK(sct_air.fit(&p25) == (AIR_FIT_RX | AIR_FIT_TX) && sct_air.fit(&nx) == (AIR_FIT_RX | AIR_FIT_TX));
+	CHECK(sct_air.fit(&dmr) == (AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT) && sct_air.fit(&two) == 0);
+	CHECK(sct_air_gain(0, 1800, AIR_SHAPE_C4FM) == 0x5A00 && sct_air_gain(0, 2400, AIR_SHAPE_C4FM) == 0x4380 &&
+	      sct_air_gain(0, 1050, AIR_SHAPE_C4FM) == 0x7F00);
+	CHECK(sct_air_gain(0x1000, 1800, AIR_SHAPE_C4FM) == 0x1000 && sct_air_gain(0x1000, 2400, AIR_SHAPE_C4FM) == 0x0C00);
+	// NXDN: 0x1000 at 9600 bit/s, 0x2491 at 4800
+	CHECK(sct_air_gain(0x1000, 2400, AIR_SHAPE_RRC) == 0x1000 && sct_air_gain(0x1000, 1050, AIR_SHAPE_RRC) == 0x2491);
+	sct_air_ring_enable(false);
+	CHECK(sct_air.fit(&p25) == (AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT));
+	sct_air_ring_enable(true);
+
+	// Open: the base opens with its receive tap held off, the ring starts at the profile's rate and gain
+	CHECK(sct_air.open(&p25, av_cb, NULL) && ba_opens == 1 && !ba_rx && rg_on && rg_rate == 4800 && rg_gain == 0x5A00);
+	CHECK(!sct_air.open(&p25, av_cb, NULL));
+	// Symbols in air order, packed; a second read that doesn't follow on is a gap
+	for (unsigned i = 0; i < 100; i++)
+		rg_q[i] = (uint8_t)(i * 7u % 4u);
+	rg_qn = 100;
+	rg_qt = 1000;
+	CHECK(sct_air_poll());
+	CHECK(av_n == 100 && av_gaps == 0 && av_chunks == 2);
+	unsigned bad = 0;
+	for (unsigned i = 0; i < 100; i++)
+		bad += av_syms[i] != (uint8_t)(i * 7u % 4u);
+	CHECK(bad == 0);
+	rg_qn = 10;
+	rg_qt += 5000;
+	sct_air_poll();
+	CHECK(av_gaps == 1 && av_n == 110);
+	// A transmission: the ring stops at its start, before the settle, and nothing is read until its end; then the
+	// ring starts again at the session's rate and gain, and what it held is dropped
+	CHECK(sct_air.tx_begin() && ba_tx_begins == 1 && !rg_on);
+	rg_qn = 20;
+	CHECK(sct_air_poll() && !rg_on && av_n == 110);
+	ba_tx = true;
+	CHECK(sct_air_poll() && !rg_on && av_n == 110);
+	ba_tx = false;
+	rg_rate = rg_gain = 0;
+	CHECK(sct_air_poll() && rg_on && rg_rate == 4800 && rg_gain == 0x5A00 && av_n == 110 && rg_qn == 0);
+	// One the base refuses: the ring again at the next poll
+	ba_tx_ok = false;
+	CHECK(!sct_air.tx_begin() && !rg_on);
+	CHECK(sct_air_poll() && rg_on);
+	ba_tx_ok = true;
+	// One that never reaches the air: the ring again after the settle's limit
+	CHECK(sct_air.tx_begin() && !rg_on);
+	ba_now_t += 1900000u;
+	CHECK(sct_air_poll() && !rg_on);
+	ba_now_t += 200000u;
+	CHECK(sct_air_poll() && rg_on);
+	air_rx_counts_t cnt;
+	CHECK(sct_air.rx_counts == NULL || sct_air.rx_counts(&cnt));
+	sct_air.rx_restart();
+	CHECK(ba_restarts == 1);
+	// Close: the ring stops, the base closes, its receive tap may run again
+	sct_air.close();
+	CHECK(!rg_on && ba_closes == 1 && ba_rx && !sct_air_poll());
+	// A ring that can't start: the base receives on its tap after all
+	rg_start_ok = false;
+	CHECK(sct_air.open(&nx, av_cb, NULL) && ba_opens == 3 && ba_closes == 2 && ba_rx && !sct_air_poll());
+	sct_air.close();
+	rg_start_ok = true;
+	// The chip still booting at the open: the base receives, then the session moves to the ring once it starts, the
+	// base reopened with its receive tap held off
+	rg_start_ok = false;
+	int lo = ba_opens, lc = ba_closes;
+	// opened for the ring, closed, opened again for the tap's receive
+	CHECK(sct_air.open(&p25, av_cb, NULL) && ba_opens == lo + 2 && ba_closes == lc + 1 && ba_rx && !rg_on);
+	ba_now_t += 300000u;
+	CHECK(!sct_air_poll() && !rg_on && ba_rx);
+	rg_start_ok = true;
+	ba_now_t += 100000u;
+	CHECK(!sct_air_poll() && !rg_on);	// not before the retry time
+	// A transmission queued on the base, not on the air yet: the base stays open until the settle's limit
+	CHECK(sct_air.tx_begin() && !rg_on);
+	ba_now_t += 200000u;
+	CHECK(!sct_air_poll() && !rg_on && ba_closes == lc + 1);
+	ba_now_t += 2000000u;
+	// The first ring chunk after the move is a gap: the base's symbols ended mid-frame
+	int gaps = av_gaps;
+	rg_qn = 8;
+	CHECK(sct_air_poll() && rg_on && !ba_rx && rg_rate == 4800 && ba_closes == lc + 2 && ba_opens == lo + 3);
+	CHECK(av_gaps == gaps + 1);
+	sct_air.close();
+	CHECK(!rg_on && ba_rx && ba_closes == lc + 3);
+	// Closed while late: no move afterwards
+	rg_start_ok = false;
+	CHECK(sct_air.open(&p25, av_cb, NULL) && !rg_on);
+	sct_air.close();
+	rg_start_ok = true;
+	ba_now_t += 1000000u;
+	CHECK(!sct_air_poll() && !rg_on && ba_rx);
+	// The ring again after a refused start
+	CHECK(sct_air.open(&p25, av_cb, NULL) && rg_on && !ba_rx);
+	sct_air.close();
+	CHECK(ba_rx && !rg_on);
+	// A profile the ring doesn't take: the base alone
+	CHECK(sct_air.open(&dmr, av_cb, NULL) && ba_rx && !rg_on);
+	sct_air.close();
+
+	// A base that takes no profile: the ring receives alone at the board's gain, nothing transmits, the base never
+	// opens or closes
+	static const sct_air_cfg_t c2 = { .base = &ba_air, .ring_start = rs_start, .ring_stop = rs_stop,
+					  .ring_read = rs_read, .ring_flush = rs_flush, .base_rx = rs_base_rx,
+					  .base_transmitting = rs_tx, .gain_1800 = 0x1000 };
+	sct_air_setup(&c2);
+	ba_nofit = true;
+	CHECK(sct_air.fit(&p25) == AIR_FIT_RX && sct_air.fit(&dmr) == 0);
+	int o0 = ba_opens, c0 = ba_closes, n0, r0;
+	CHECK(sct_air.open(&p25, av_cb, NULL) && rg_on && rg_gain == 0x1000 && ba_opens == o0 && !ba_rx);
+	n0 = av_n;
+	rg_qn = 8;
+	rg_qt += 100000;
+	CHECK(sct_air_poll() && av_n == n0 + 8);
+	CHECK(!sct_air.tx_begin());
+	r0 = ba_restarts;
+	sct_air.rx_restart();
+	CHECK(ba_restarts == r0);
+	sct_air.close();
+	CHECK(!rg_on && ba_closes == c0 && ba_rx);
+	// The ring can't start: the base can't receive either, so the open fails
+	rg_start_ok = false;
+	CHECK(!sct_air.open(&p25, av_cb, NULL) && ba_rx && ba_closes == c0);
+	rg_start_ok = true;
+	ba_nofit = false;
+	sct_air_setup(&c);
+	// The ring gets the profile's opening pattern, none when it has no START_ONLY sync
+	air_profile_t ld = nx;
+	ld.nsyncs = 2;
+	ld.sync[0] = (air_sync_t){ .id = 0, .nsyms = 10, .max_errs = 2 };
+	ld.sync[1] = (air_sync_t){ .id = 1, .nsyms = 19, .max_errs = 3, .flags = AIR_SYNC_START_ONLY, .frame_at = 9 };
+	CHECK(sct_air.open(&ld, av_cb, NULL) && rg_on && rg_lead == &ld.sync[1]);
+	sct_air.close();
+	CHECK(sct_air.open(&nx, av_cb, NULL) && rg_on && rg_lead == NULL);
+	sct_air.close();
+}
+
+static void test_ring(void)
+{
+	test_ring_rate(4800);
+	test_ring_rate(2400);
+	test_ring_align();
+}
+
+// The link (sct_link): the tap's replies in one bulk read, the samples into the tap's ring
+static uint8_t lk_chip[1100];
+static uint16_t lk_len, lk_pos;
+static int lk_bulks, lk_sends, lk_hooked;
+static bool lk_take;
+static uint32_t lk_us = 5000;
+
+static bool lk_write(const uint8_t *buf, uint16_t len, void *ctx)
+{
+	(void)buf;
+	(void)len;
+	(void)ctx;
+	lk_sends++;
+	return true;
+}
+
+static uint16_t lk_read(uint8_t *buf, uint16_t max, void *ctx)
+{
+	(void)ctx;
+	uint16_t n = 0;
+
+	while (n < max && lk_pos < lk_len) {
+		buf[n++] = lk_chip[lk_pos++];
+	}
+	return n;
+}
+
+static uint16_t lk_bulk(uint8_t *buf, uint16_t n, void *ctx)
+{
+	(void)ctx;
+	if (lk_len - lk_pos < n) {
+		return 0;
+	}
+	lk_bulks++;
+	return lk_read(buf, n, NULL);
+}
+
+static bool lk_tick;	// the clock moves 1 ms a read
+
+static uint32_t lk_now_us(void)
+{
+	if (lk_tick) {
+		lk_us += 1000;
+	}
+	return lk_us;
+}
+
+static uint32_t lk_now_ms(void)
+{
+	return lk_us / 1000u;
+}
+
+static uint32_t lk_ms;
+static int lk_realigns;
+
+static uint32_t lk_now_ms_t(void)
+{
+	return lk_ms;
+}
+
+static void lk_realign(void *ctx)
+{
+	(void)ctx;
+	lk_realigns++;
+}
+
+static bool lk_packet(const uint8_t *pkt, uint16_t len, void *ctx)
+{
+	(void)pkt;
+	(void)len;
+	(void)ctx;
+	lk_hooked++;
+	return lk_take;
+}
+
+static void test_link(void)
+{
+	static const sct_host_t h = { .write = lk_write, .read = lk_read, .now_ms = lk_now_ms };
+	static sct_rx_t lrx;
+	sct_link_t l = { .host = &h, .rx = &lrx, .now_us = lk_now_us, .packet = lk_packet };
+	static const uint8_t ack[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, 0x17, 0x00 };
+	const uint8_t pkt[6] = { 0x84, 0xA9, 0x61, 0x00, 0x00, 0x00 };
+
+	sct_rx_reset(&lrx);
+	memcpy(lk_chip, ack, sizeof(ack));
+	lk_len = sizeof(ack);
+	lk_pos = 0;
+	lk_take = true;
+	sct_link_poll(&l);
+	CHECK(lk_hooked == 1 && lk_pos == lk_len);
+	memcpy(lk_chip, ack, sizeof(ack));
+	lk_pos = 0;
+	lk_take = false;	// passed on to the engine
+	sct_link_poll(&l);
+	CHECK(lk_hooked == 2 && lk_pos == lk_len);
+	CHECK(sct_link_send(&l, pkt, sizeof(pkt)) && lk_sends == 1);
+}
+
+// Both readers on one link: the tap has a request due on every pass, the ring's restores still go out
+static void test_link_both(void)
+{
+	static const sct_host_t h = { .write = lk_write, .read = lk_read, .read_bulk = lk_bulk, .now_ms = lk_now_ms };
+	static sct_rx_t lrx;
+	static sct_tap_t t;
+	static sct_ring_t rg;
+	static sct_pkt_t tp;
+	static uint8_t bulk[SCT_LINK_BULK_BYTES], dib[64];
+	static int16_t samples[256];
+	sct_link_t l = { .host = &h, .rx = &lrx, .now_us = lk_now_us, .tap = &t, .tap_pkt = &tp, .bulk = bulk,
+			 .ring = &rg };
+	uint16_t addr[96], v;
+	bool write;
+
+	memset(&t, 0, sizeof(t));
+	memset(&rg, 0, sizeof(rg));
+	lk_len = lk_pos = 0;
+	sct_rx_reset(&lrx);
+	sct_tap_start(&t, samples, 256);
+	sct_ring_start(&rg, dib, sizeof(dib), 2400, 0x7F00);
+	sct_ring_stop(&rg);
+	CHECK(sct_ring_writes_pending(&rg) && !sct_ring_idle(&rg));
+	int sends = lk_sends;
+	sct_link_poll(&l);
+	CHECK(lk_sends == sends + 1 && sct_ring_waiting(&rg) && !sct_tap_waiting(&t));
+	CHECK(tap_fields(&tp, 0, addr, 96, &write, &v) == 1 && write && addr[0] == 0x3DE7 && v == 0);
+	sct_tap_stop(&t);
+	sct_link_poll(&l);
+}
+
+static void test_link_tap(void)
+{
+	static const sct_host_t h = { .write = lk_write, .read = lk_read, .read_bulk = lk_bulk, .now_ms = lk_now_ms };
+	static sct_rx_t lrx;
+	static sct_tap_t t;
+	static sct_pkt_t tp;
+	static uint8_t bulk[SCT_LINK_BULK_BYTES];
+	static int16_t ring[256];
+	sct_link_t l = { .host = &h, .rx = &lrx, .now_us = lk_now_us, .tap = &t, .tap_pkt = &tp, .bulk = bulk };
+	uint16_t addr[96], v;
+	bool write;
+
+	memset(&t, 0, sizeof(t));
+	memset(tap_mem, 0, sizeof(tap_mem));
+	tap_mem[0x10E4] = 0x0350 + 96;
+	tap_mem[0x1071] = 0x0170;
+	sct_rx_reset(&lrx);
+	sct_tap_start(&t, ring, 256);
+	int sends0 = lk_sends;
+	sct_link_poll(&l);	// sends the first request
+	CHECK(lk_sends == sends0 + 1 && sct_tap_waiting(&t));
+
+	// The chip's replies, queued together (each padded to 10 bytes): one bulk read takes them all
+	for (int pass = 0; pass < 3; pass++) {
+		int n = tap_fields(&tp, 0, addr, 96, &write, &v);
+
+		CHECK(!write);
+		lk_len = lk_pos = 0;
+		for (int i = 0; i < n; i++) {
+			uint16_t w = tap_mem[addr[i]];
+			const uint8_t r[10] = { 0x84, 0xA9, 0x61, 0x00, 0x03, 0x30, 0x3F, (uint8_t)(w >> 8), (uint8_t)w, 0x00 };
+			memcpy(&lk_chip[lk_len], r, 10);
+			lk_len = (uint16_t)(lk_len + 10u);
+		}
+		int bulks = lk_bulks, sends = lk_sends;
+		tap_mem[0x10E4] = (uint16_t)(tap_mem[0x10E4] + 48u);
+		lk_us += 6000;
+		sct_link_poll(&l);
+		CHECK(lk_bulks == bulks + 1 && lk_pos == lk_len && lk_sends == sends + 1);
+	}
+	CHECK(t.samples > 0 && t.timeouts == 0 && t.refusals == 0);
+
+	// An engine send takes the replies still out first (a bulk read), then goes
+	int n = tap_fields(&tp, 0, addr, 96, &write, &v), sends = lk_sends, bulks = lk_bulks;
+	lk_len = lk_pos = 0;
+	for (int i = 0; i < n; i++) {
+		const uint8_t r[10] = { 0x84, 0xA9, 0x61, 0x00, 0x03, 0x30, 0x3F, 0x00, 0x00, 0x00 };
+		memcpy(&lk_chip[lk_len], r, 10);
+		lk_len = (uint16_t)(lk_len + 10u);
+	}
+	const uint8_t pkt[6] = { 0x84, 0xA9, 0x61, 0x00, 0x00, 0x00 };
+	CHECK(sct_tap_waiting(&t));
+	CHECK(sct_link_send(&l, pkt, sizeof(pkt)) && !sct_tap_waiting(&t) && lk_bulks == bulks + 1 &&
+	      lk_sends == sends + 1);
+	// None come: the send goes once the drain's limit has passed
+	sct_link_poll(&l);
+	lk_len = lk_pos = 0;
+	lk_tick = true;
+	sends = lk_sends;
+	CHECK(sct_tap_waiting(&t) && sct_link_send(&l, pkt, sizeof(pkt)) && lk_sends == sends + 1);
+	lk_tick = false;
+}
+
+// The slipped framing: the chip's made-up answer (READ, ACK 0x0F) moves the framing back once; the answers already
+// on their way don't move it again for SCT_LINK_REALIGN_HOLD_MS. Other answers never do
+static void link_feed(sct_link_t *l, const uint8_t *p, uint16_t n)
+{
+	memcpy(lk_chip, p, n);
+	lk_len = n;
+	lk_pos = 0;
+	sct_link_poll(l);
+}
+
+static void test_link_realign(void)
+{
+	static const sct_host_t h = { .write = lk_write, .read = lk_read, .now_ms = lk_now_ms_t, .realign = lk_realign };
+	static const sct_host_t h_word = { .write = lk_write, .read = lk_read, .now_ms = lk_now_ms_t };
+	static sct_rx_t lrx;
+	sct_link_t l = { .host = &h, .rx = &lrx, .now_us = lk_now_us, .packet = lk_packet };
+	static const uint8_t slip[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x20, 0x17, 0x0F };
+	static const uint8_t nak[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x20, 0x17, 0x06 };
+	static const uint8_t ctl[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, 0x17, 0x0F };
+
+	sct_rx_reset(&lrx);
+	lk_take = true;
+	lk_realigns = 0;
+	lk_ms = 1000;
+	link_feed(&l, nak, sizeof(nak));
+	link_feed(&l, ctl, sizeof(ctl));
+	CHECK(lk_realigns == 0);
+	link_feed(&l, slip, sizeof(slip));
+	CHECK(lk_realigns == 1 && l.realigns == 1);
+	lk_ms += SCT_LINK_REALIGN_HOLD_MS - 1u;
+	link_feed(&l, slip, sizeof(slip));
+	CHECK(lk_realigns == 1);
+	lk_ms += 1u;
+	link_feed(&l, slip, sizeof(slip));
+	CHECK(lk_realigns == 2 && l.realigns == 2);
+
+	// A word-wide link has no realign
+	sct_link_t lw = { .host = &h_word, .rx = &lrx, .now_us = lk_now_us, .packet = lk_packet };
+	link_feed(&lw, slip, sizeof(slip));
+	CHECK(lk_realigns == 2 && lw.realigns == 0);
 }
 
 // The voice set-up after the boot: CODEC_SELECT, VOCODER_SEL, the control fields, then the codec writes, each waiting
@@ -390,6 +1457,21 @@ static void test_voice(void)
 	bus.now = 0;
 	CHECK(sct_host_boot(&h, &rx, 1000) == SCT_BOOT_NO_VOICE);
 	CHECK(bus.nlog == 5 && bus.now >= 200 && bus.now < 210);
+
+	// The internal codec's writes (reg, value): before VOCODER_SEL and after the fields, two-byte bodies
+	static const uint8_t ib[][2] = { { 0x0B, 0x02 } }, ia[][2] = { { 0x0F, 0x90 } };
+	sct_voice_t vi = { .codec = 4, .int_codec = ib, .int_codec_count = 1, .vocoder = 4, .fields = f, .field_count = 2,
+			   .int_codec_after = ia, .int_codec_after_count = 1 };
+	h.voice = &vi;
+	bus.nlog = 0;
+	bus.refuse_id = -1;
+	bus.mute_id = false;
+	CHECK(sct_host_boot(&h, &rx, 1000) == SCT_BOOT_OK && bus.nlog == 6);
+	static const uint8_t i1[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x40, 0x0B, 0x02 };
+	static const uint8_t i2[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x40, 0x0F, 0x90 };
+	CHECK(memcmp(bus.log[1], i1, sizeof(i1)) == 0 && bus.log[2][6] == SCT_F_VOCODER_SEL);
+	CHECK(memcmp(bus.log[5], i2, sizeof(i2)) == 0);
+	h.voice = &v;
 
 	// Zero selections and no writes: nothing but the boot
 	sct_voice_t none = { 0 };
@@ -946,6 +2028,26 @@ static void test_dmr_options(void)
 	sct_dmr_get_stats(&st);
 	CHECK(st.rx_bad == 0);
 
+	// A port whose codec is the chip's own: the same writes in the internal form, register and value
+	sct_dmr_port_t ic = port_opts;
+	ic.codec_internal = true;
+	sct_dmr_init(&ic);
+	CHECK(m->start(&cfg, on_event, NULL));
+	chip_packet(a_start, sizeof(a_start), SCT_TYPE_DMR, t + 600);
+	sct_dmr_poll(t + 610);
+	nsent = 0;
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	static const uint8_t i_mute[SCT_INT_CODEC_PKT_BYTES] = { 0x84, 0xA9, 0x61, 0, 2, SCT_TYPE_CODEC, 0x10, 0x40 };
+	static const uint8_t i_unmute[SCT_INT_CODEC_PKT_BYTES] = { 0x84, 0xA9, 0x61, 0, 2, SCT_TYPE_CODEC, 0x10, 0x08 };
+	int im = -1;
+	for (int i = 0; i < nsent; i++)
+		if (sent[i].len == SCT_INT_CODEC_PKT_BYTES && memcmp(sent[i].pkt, i_mute, sizeof(i_mute)) == 0)
+			im = i;
+	CHECK(im >= 0 && codec_count(&t_mute) == 0);
+	m->tx_abort();
+	CHECK(sent[nsent - 1].len == SCT_INT_CODEC_PKT_BYTES && memcmp(sent[nsent - 1].pkt, i_unmute, sizeof(i_unmute)) == 0);
+	m->stop();
+
 	// A start field of the wrong length fails start
 	static const sct_field_t bad_field = { SCT_F_DMR_OFFSET, 4, t_offset };
 	sct_dmr_port_t bad = port_opts;
@@ -954,6 +2056,28 @@ static void test_dmr_options(void)
 	sct_dmr_init(&bad);
 	nsent = 0;
 	CHECK(!m->start(&cfg, on_event, NULL) && nsent == 1);
+
+	// A VOCODER_SEL among the start fields goes before PROCESS_MODE (a vocoder change resets the processing mode);
+	// the board's other control fields keep their place after REPORT_FIELD
+	static const uint8_t voc_dmr = 0x0C;
+	static const sct_field_t voc_fields[] = { { 0x2F, 1, &voc_dmr }, { SCT_F_VOCODER_SEL, 1, &voc_dmr } };
+	sct_dmr_port_t voc = port_opts;
+	voc.start_fields = voc_fields;
+	voc.start_count = 2;
+	sct_dmr_init(&voc);
+	nsent = 0;
+	CHECK(m->start(&cfg, on_event, NULL) && nsent >= 1);
+	sct_fields_t it;
+	uint8_t id, fn, order[4] = { 0 }, k = 0;
+	const uint8_t *fd;
+	bool ack;
+	CHECK(sct_fields_begin(&it, sent[0].pkt, sent[0].len, false));
+	it.type |= SCT_TYPE_READ;
+	while (k < 4 && sct_fields_next(&it, &id, &fd, &fn, &ack))
+		order[k++] = id;
+	CHECK(k == 4 && order[0] == SCT_F_VOCODER_SEL && order[1] == SCT_F_PROCESS_MODE &&
+	      order[2] == SCT_F_REPORT_FIELD && order[3] == 0x2F);
+	sct_dmr_init(&port_opts);
 }
 
 static uint16_t ref_crc(const uint8_t *b, int n)
@@ -1439,10 +2563,19 @@ static void test_dmr_rx_bad_crc(void)
 	for (uint32_t t = 165; t < 400; t += 5)
 		sct_dmr_poll(t);
 	CHECK(nev == 2);
-	// Junk from an empty slot (base station sync without CACH): a failed data block or header is dropped
+	// A failed data block under MS sync goes up for the stack's packet CRC (a defined short data packet's last block
+	// fails the chip's own check)
+	static const uint8_t ms[2] = { SCT_F_DMR_SLOT_FOUND, 0x00 };
 	static const uint8_t blk[16] = { 0x43, 7 | SCT_PROP_BAD | SCT_PROP_TS2, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+	chip_packet(ms, 2, 0x30, 395);
+	chip_packet(blk, 15, 0x30, 398);
+	CHECK(nev == 3 && ev_bursts[2].kind == 7 && !ev_bursts[2].crc_ok && ev_bursts[2].payload[0] == 1);
+	nev = 2;
+	// Junk from an empty slot (base station sync without CACH): a failed data block or header is dropped
+	static const uint8_t bs[2] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS };
 	static const uint8_t bhdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_BAD, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52,
 					  0x5C };
+	chip_packet(bs, 2, 0x30, 399);
 	chip_packet(blk, 15, 0x30, 400);
 	chip_packet(bhdr, 12, 0x30, 430);
 	CHECK(nev == 2);
@@ -1466,7 +2599,7 @@ static void test_dmr_rx_bad_crc(void)
 	CHECK(ncall == 4 && !csbk);
 	sct_dmr_stats_t st;
 	sct_dmr_get_stats(&st);
-	CHECK(st.rx_frames == 9 && st.rx_fec == 7);
+	CHECK(st.rx_frames == 10 && st.rx_fec == 8);
 	sct_dmr_modem.stop();
 }
 
@@ -1719,6 +2852,128 @@ static void test_dmr_health(void)
 		sct_dmr_poll(t += 30);
 	m->health(&h);
 	CHECK(h.stalls == 1 && h.stuck == 1 && h.first_ms == 1060 + 10 * SCT_DMR_SLOT_MS);
+}
+
+static const sct_dmr_port_t port_probe = { .send = d_send, .call_option = { 0x42, 0x00, 0x31, 0x07, 0x00 },
+					   .ready = d_ready, .lock = d_lock, .unlock = d_unlock, .probe_ms = 500 };
+
+static bool sent_probe(int i)
+{
+	return i < nsent && sent[i].len >= 7 && sent[i].pkt[5] == SCT_TYPE_READ && sent[i].pkt[6] == SCT_F_WORK_MODE;
+}
+
+// Idle in receive, a READ of WORK_MODE every probe_ms; after ACK 0x0F (a slipped link) and a quiet SCT_DMR_RESYNC_MS,
+// the start again
+static void test_dmr_probe_resync(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	static const uint8_t slot_ok[] = { SCT_F_DMR_CALL_SLOT, SCT_ACK_OK };
+	static const uint8_t slip[] = { SCT_F_ACK, SCT_ACK_SLIPPED };
+	sct_dmr_stats_t st;
+	const uint8_t *d;
+
+	sct_dmr_init(&port_probe);
+	nsent = nev = 0;
+	fake_now = 0;
+	sct_dmr_poll(0);
+	CHECK(m->start(&cfg, on_event, NULL));
+	int n = nsent;
+	sct_dmr_poll(400);
+	CHECK(nsent == n);			// the start not answered yet: no probe
+	chip_packet(slot_ok, 2, SCT_TYPE_DMR, 400);
+	sct_dmr_poll(500);
+	CHECK(nsent == n);			// quiet both ways for probe_ms: 500 since the send, 100 since the answer
+	sct_dmr_poll(899);
+	CHECK(nsent == n);
+	sct_dmr_poll(900);
+	CHECK(nsent == n + 1 && sent_probe(n));
+	sct_dmr_poll(1399);
+	CHECK(nsent == n + 1);
+	sct_dmr_poll(1400);
+	CHECK(nsent == n + 2 && sent_probe(n + 1));
+
+	// A call heard: the chip's reports every slot keep probes away
+	static const uint8_t ev[] = { SCT_F_NEW_EVENT, SCT_EV_VOICE_SYNC };
+	for (uint32_t t = 1500; t < 3000; t += 60) {
+		chip_packet(ev, 2, 0x30, t);
+		sct_dmr_poll(t);
+	}
+	CHECK(nsent == n + 2);
+	sct_dmr_poll(2940 + 499);
+	CHECK(nsent == n + 2);
+	sct_dmr_poll(2940 + 500);
+	CHECK(nsent == n + 3 && sent_probe(n + 2));
+	n++;
+
+	// Slipped: two answers, the set-up again only once they stop
+	chip_packet(slip, 2, SCT_TYPE_READ, 3500);
+	sct_dmr_poll(3500 + SCT_DMR_RESYNC_MS - 1);
+	chip_packet(slip, 2, SCT_TYPE_READ, 3520);
+	sct_dmr_poll(3520 + SCT_DMR_RESYNC_MS - 1);
+	CHECK(nsent == n + 2);
+	sct_dmr_poll(3520 + SCT_DMR_RESYNC_MS);
+	CHECK(nsent == n + 2 + 4);		// the start again, as test_dmr_start's
+	d = sent_field(n + 2, SCT_F_PROCESS_MODE, NULL);
+	CHECK(d != NULL && d[0] == 0x02);
+	d = sent_field(n + 3, SCT_F_DMR_CC, NULL);
+	CHECK(d != NULL && d[0] == 2);
+	chip_packet(slot_ok, 2, SCT_TYPE_DMR, 3520 + SCT_DMR_RESYNC_MS);
+	sct_dmr_poll(3520 + 3 * SCT_DMR_RESYNC_MS);
+	CHECK(nsent == n + 6);			// once
+	sct_dmr_get_stats(&st);
+	CHECK(st.resyncs == 1 && st.probes == 3 && st.last_nak == SCT_ACK_SLIPPED);
+
+	// The board's carrier there: no probe however quiet; gone: probes again, probe_ms after it was last there
+	sct_dmr_poll(4000);
+	sct_dmr_carrier(2);
+	n = nsent;
+	for (uint32_t t = 4000; t <= 5000; t += 10)
+		sct_dmr_poll(t);
+	bool probed = false;
+	for (int i = n; i < nsent; i++)
+		probed |= sent_probe(i);
+	CHECK(!probed);
+	sct_dmr_carrier(0);
+	uint32_t t_probe = 0;
+	for (uint32_t t = 5000; t <= 7000 && t_probe == 0; t += 10) {
+		sct_dmr_poll(t);
+		if (sent_probe(nsent - 1))
+			t_probe = t;
+	}
+	CHECK(t_probe >= 5000 + 500 && t_probe <= 6000);
+
+	// Without probe_ms: never a probe
+	start();
+	chip_packet(slot_ok, 2, SCT_TYPE_DMR, 0);
+	n = nsent;
+	sct_dmr_poll(5000);
+	CHECK(nsent == n);
+}
+
+// Under base station sync with no CACH the chip also decodes the empty slot: an LC header there with a color code
+// the channel doesn't use starts no call (no voice bursts made up for it); with the channel's, one does
+static void test_dmr_rx_other_cc(void)
+{
+	uint8_t junk[16] = { SCT_F_DMR_CC, 0x03, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	uint8_t good[16] = { SCT_F_DMR_CC, 0x01, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+
+	start();
+	m->set_cc_filter(1);
+	chip_packet(junk, 14, 0x30, 1000);
+	for (uint32_t t = 1000; t <= 2000; t += 20)
+		sct_dmr_poll(t);
+	CHECK(count_ev(DMR_EV_BURST_RX) == 0);
+	chip_packet(good, 14, 0x30, 3000);
+	for (uint32_t t = 3000; t <= 4000; t += 20)
+		sct_dmr_poll(t);
+	CHECK(count_ev(DMR_EV_BURST_RX) >= 10);
+
+	// Any color code heard (no filter): the other one counts
+	start();
+	chip_packet(junk, 14, 0x30, 1000);
+	for (uint32_t t = 1000; t <= 2000; t += 20)
+		sct_dmr_poll(t);
+	CHECK(count_ev(DMR_EV_BURST_RX) >= 10);
 }
 
 // The health tracker alone: a run of misses is a fault, restarts back off, an answer after one counts as a recovery
@@ -2098,6 +3353,270 @@ static void test_dmr_carrier_late(void)
 	m->stop();
 }
 
+// A port with rx_rehunt: the chip keeps its verified slot through a transmission and reports no slot after it, so
+// the settled receiver gets lost, then rx_ready, and the chip hunts the slot again
+static const sct_dmr_port_t port_rehunt = {
+	.send = d_send, .call_option = { 0x01, 0x40, 0x42, 0x47, 0x08 }, .rx_ready = 2, .rx_settle_ms = 40,
+	.rx_rehunt = true, .ready = d_ready, .lock = d_lock, .unlock = d_unlock,
+};
+
+// The chip's report of a verified slot: something decoded from the carrier (no SCT_DMR_CR_DEAF_MS restart)
+static void chip_heard(uint32_t t)
+{
+	static const uint8_t v[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_VERIFIED };
+
+	chip_packet(v, sizeof(v), SCT_TYPE_READ, t);
+}
+
+static void test_dmr_carrier_rehunt(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	const uint8_t *d;
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_rehunt);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_carrier(2);			// the board reports its carrier: a ready can follow the loss
+	sct_dmr_poll(t += 10);
+	chip_heard(t);
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	m->tx_end();
+	sct_dmr_poll(t += SCT_DMR_DONE_MS);
+	int n = nsent;
+	sct_dmr_poll(t + 39);
+	CHECK(cr_sent_since(n) == 0);
+	sct_dmr_poll(t += 40);			// settled: lost first
+	d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+	CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 0);
+	sct_dmr_poll(t += 2);			// then the port's ready
+	sct_dmr_carrier(2);
+	d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+	CHECK(cr_sent_since(n) == 2 && d != NULL && d[0] == 2);
+	m->stop();
+}
+
+// A repeater's outbound gap shorter than the hold sends no loss: back after SCT_DMR_CR_LATE_MS or more (keyed again)
+// gets lost, then ready; a shorter dip keeps the ready
+static void test_dmr_carrier_gap(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	const uint8_t *d;
+	sct_dmr_stats_t st;
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_settle);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_carrier(2);
+	sct_dmr_poll(t += 10);
+	sct_dmr_carrier(2);
+	chip_heard(t += 10);
+	sct_dmr_poll(t += 500);			// ready for a while: no longer the first after a start
+	sct_dmr_carrier(2);
+	sct_dmr_get_stats(&st);
+	uint32_t rearms = st.carrier_rearms;
+	for (int gap = 0; gap < 2; gap++) {
+		int n = nsent;
+		sct_dmr_carrier(0);
+		sct_dmr_poll(t += gap ? SCT_DMR_CR_LATE_MS : SCT_DMR_CR_LATE_MS - 40);
+		sct_dmr_carrier(0);
+		CHECK(cr_sent_since(n) == 0);	// inside the hold: no loss went out
+		sct_dmr_carrier(2);
+		if (!gap) {
+			CHECK(cr_sent_since(n) == 0);	// a dip: the ready stands
+		} else {
+			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+			CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 0);
+			sct_dmr_poll(t += 2);
+			sct_dmr_carrier(2);
+			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+			CHECK(cr_sent_since(n) == 2 && d != NULL && d[0] == 2);
+		}
+		chip_heard(t += 10);
+		sct_dmr_poll(t += 500);
+		sct_dmr_carrier(2);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.carrier_rearms == rearms + 1);
+	m->stop();
+}
+
+// rx_acquiring: a carrier back and its slots not verified, for SCT_DMR_CR_ACQUIRE_MS at most; an unverified report
+// keeps it, a verified one ends it, as does the carrier going
+static void test_dmr_rx_acquiring(void)
+{
+	static const uint8_t found[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS };
+	static const uint8_t tc0[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_VERIFIED };
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_settle);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	CHECK(!m->rx_acquiring());
+	sct_dmr_carrier(2);
+	sct_dmr_poll(t += 10);
+	CHECK(m->rx_acquiring());
+	chip_packet(found, sizeof(found), SCT_TYPE_READ, t += 10);
+	sct_dmr_poll(t);
+	CHECK(m->rx_acquiring());
+	chip_packet(tc0, sizeof(tc0), SCT_TYPE_READ, t += 10);
+	sct_dmr_poll(t);
+	CHECK(!m->rx_acquiring());
+	sct_dmr_carrier(0);
+	sct_dmr_poll(t += SCT_DMR_CR_HOLD_MS + 10);
+	CHECK(!m->rx_acquiring());
+	sct_dmr_carrier(2);			// back again: acquiring until the window ends
+	sct_dmr_poll(t += 10);
+	CHECK(m->rx_acquiring());
+	sct_dmr_poll(t += SCT_DMR_CR_ACQUIRE_MS - 20);
+	sct_dmr_carrier(2);
+	CHECK(m->rx_acquiring());
+	sct_dmr_poll(t += 20);
+	sct_dmr_carrier(2);
+	CHECK(!m->rx_acquiring());
+	m->stop();
+	CHECK(!m->rx_acquiring());
+}
+
+// A repeater hunt that stops reporting before a verified slot (SCT_DMR_HUNT_STALL_MS): lost, then ready; then
+// nothing more until the chip reports again. Reports that keep coming, or a verified slot, leave the hunt alone
+static void test_dmr_hunt_stall(void)
+{
+	static const uint8_t found[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS };
+	static const uint8_t verified[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_VERIFIED };
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	sct_dmr_stats_t st;
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_settle);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	sct_dmr_carrier(2);
+	sct_dmr_poll(t += 10);
+	int n = nsent;
+	for (int i = 0; i < SCT_DMR_HUNT_LONG - 4; i++) {	// reports every 60 ms: a hunt going on
+		chip_packet(found, sizeof(found), SCT_TYPE_READ, t += 60);
+		sct_dmr_poll(t);
+		sct_dmr_carrier(2);
+	}
+	CHECK(cr_sent_since(n) == 0);
+	sct_dmr_poll(t += SCT_DMR_HUNT_STALL_MS - 10);	// then silent
+	sct_dmr_carrier(2);
+	CHECK(cr_sent_since(n) == 0);
+	sct_dmr_poll(t += 10);
+	const uint8_t *d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+	CHECK(cr_sent_since(n) == 1 && d != NULL && d[0] == 0);
+	sct_dmr_carrier(2);
+	d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+	CHECK(cr_sent_since(n) == 2 && d != NULL && d[0] == 2);
+	sct_dmr_get_stats(&st);
+	CHECK(st.hunt_stalls == 1);
+	n = nsent;
+	for (int i = 0; i < 100; i++) {			// silent from there: no report, no restart before the long rule
+		sct_dmr_poll(t += 10);
+		sct_dmr_carrier(2);
+	}
+	CHECK(cr_sent_since(n) == 0);
+	chip_packet(found, sizeof(found), SCT_TYPE_READ, t += 10);	// a verified hunt stays
+	chip_packet(verified, sizeof(verified), SCT_TYPE_READ, t += 60);
+	sct_dmr_poll(t);
+	n = nsent;
+	for (int i = 0; i < 50; i++) {
+		sct_dmr_poll(t += 10);
+		sct_dmr_carrier(2);
+	}
+	CHECK(cr_sent_since(n) == 0 && m->slot_verified());
+	m->stop();
+}
+
+// A repeater's outbound back and the chip silent on it SCT_DMR_CR_DEAF_MS: lost, then ready, once per return; a
+// report before then leaves it alone
+static void test_dmr_carrier_deaf(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	const uint8_t *d;
+	sct_dmr_stats_t st;
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_settle);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	for (int heard = 0; heard < 2; heard++) {
+		sct_dmr_carrier(0);
+		sct_dmr_poll(t += SCT_DMR_CR_HOLD_MS + 10);
+		sct_dmr_carrier(0);
+		sct_dmr_carrier(2);			// back
+		sct_dmr_poll(t += 2);
+		int n = nsent;
+		if (heard)
+			chip_heard(t + SCT_DMR_CR_DEAF_MS - 50);
+		for (int i = 0; i < SCT_DMR_CR_DEAF_MS / 10 - 1; i++) {
+			sct_dmr_poll(t += 10);
+			sct_dmr_carrier(2);
+		}
+		CHECK(cr_sent_since(n) == 0);
+		sct_dmr_poll(t += 20);
+		sct_dmr_carrier(2);
+		if (!heard) {
+			CHECK(cr_sent_since(n) == 2);
+			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+			CHECK(d != NULL && d[0] == 2);
+		} else {
+			CHECK(cr_sent_since(n) == 0);
+		}
+		n = nsent;
+		for (int i = 0; i < 100; i++) {		// once per return
+			sct_dmr_poll(t += 10);
+			sct_dmr_carrier(2);
+		}
+		CHECK(cr_sent_since(n) == 0);
+		chip_heard(t);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.cr_deaf == 1);
+	m->stop();
+}
+
+// A port with a slow carrier detector (cr_late_keep): a carrier first heard SCT_DMR_CR_LATE_MS or more after the ready
+// keeps that ready, since a restart then would cut the burst the chip is already syncing to
+static const sct_dmr_port_t port_late_keep = {
+	.send = d_send, .call_option = { 0x01, 0x40, 0x42, 0x47, 0x08 }, .rx_ready = 2, .rx_settle_ms = 40,
+	.cr_late_keep = true, .ready = d_ready, .lock = d_lock, .unlock = d_unlock,
+};
+
+static void test_dmr_carrier_late_keep(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	sct_dmr_stats_t st;
+	uint32_t t = 2000;
+
+	sct_dmr_init(&port_late_keep);
+	nsent = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	m->tx_end();
+	sct_dmr_poll(t += SCT_DMR_DONE_MS);
+	sct_dmr_poll(t += 40);			// settled: ready
+	int n = nsent;
+	sct_dmr_carrier(0);
+	sct_dmr_poll(t += SCT_DMR_CR_LATE_MS + 50);
+	sct_dmr_carrier(2);
+	sct_dmr_poll(t += 2);
+	sct_dmr_carrier(2);
+	CHECK(cr_sent_since(n) == 0);		// the ready stands
+	sct_dmr_get_stats(&st);
+	CHECK(st.carrier_rearms == 0);
+	m->stop();
+}
+
 // A port with the burst line's edge count: a transmission without voice ends at the fall of the burst of its last
 // frame, without waiting for the chip's "far end done" or the drain; one with voice still waits for the chip
 static bool pkt_is(int i, uint8_t type, const uint8_t *f, uint8_t n);
@@ -2351,6 +3870,37 @@ static const sct_dmr_port_t port_edges = {
 	.send = d_send, .call_option = { 0x01, 0x40, 0x42, 0x47, 0x08 }, .burst_edges = d_burst_edges,
 	.ready = d_ready, .lock = d_lock, .unlock = d_unlock,
 };
+
+// A transmitter that settles after WORK_MODE TX: the first frame waits tx_first_ms from the key-up, the rest don't
+static const sct_dmr_port_t port_first = {
+	.send = d_send, .call_option = { 0x42, 0x00, 0x31, 0x07, 0x00 }, .tx_first_ms = 100,
+	.ready = d_ready, .lock = d_lock, .unlock = d_unlock,
+};
+
+static void test_dmr_tx_first(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	uint32_t t = 4000;
+
+	sct_dmr_init(&port_first);
+	nsent = nev = 0;
+	sct_dmr_poll(t);
+	CHECK(m->start(&cfg, on_event, NULL));
+	CHECK(tx_begin_answered(DMR_TIMING_ASAP, 1, DMR_ACCESS_IMPOLITE));
+	for (int i = 0; i < 2; i++) {
+		dmr_tx_burst_t b = burst(DMR_BURST_CSBK, 0, 12);
+		CHECK(m->tx_queue(&b));
+	}
+	m->tx_end();
+	sct_dmr_poll(t + 99);
+	CHECK(frames_sent() == 0);
+	sct_dmr_poll(t + 100);
+	CHECK(frames_sent() == 1);
+	sct_dmr_poll(t + 100 + SCT_DMR_SLOT_MS);
+	CHECK(frames_sent() == 2);
+	m->tx_abort();
+	CHECK(!m->is_transmitting());
+}
 
 static void test_dmr_tx_early_end(void)
 {
@@ -2720,6 +4270,45 @@ static void test_field_access(void)
 	sct_dmr_packet(ok, sizeof(ok), 10);
 	CHECK(sct_dmr_field_poll(d, sizeof(d), &n) == 1);
 	CHECK(sct_dmr_field_poll(d, sizeof(d), &n) == 0);
+	// Never toward the chip's flash: the flash and program classes, a memory write into the I/O registers, an
+	// unknown ID whose bytes could hold a memory write. Nothing is sent
+	nsent = 0;
+	const uint8_t io_w[] = { 0xF8, 0x08, 0x03, 0x08 }, ram_w[] = { 0x10, 0x71, 0x01, 0x70 }, io_r[] = { 0xF8, 0x08 };
+	const uint8_t hidden[] = { 0x3F, 0xF8, 0x08, 0x03, 0x08 };
+	CHECK(!sct_dmr_field_begin(SCT_TYPE_DPMR, 0x93, &v, 1, false));
+	CHECK(!sct_dmr_field_begin(SCT_TYPE_PROGRAM, 0x80, &v, 1, true));
+	CHECK(!sct_dmr_field_begin(SCT_TYPE_PROGRAM, 0x80, &v, 1, false));
+	CHECK(!sct_dmr_field_begin(SCT_TYPE_CONTROL, 0x3F, io_w, sizeof(io_w), false));
+	CHECK(!sct_dmr_field_begin(SCT_TYPE_CONTROL, 0x3F, io_w, 1, false));
+	CHECK(!sct_dmr_field_begin(SCT_TYPE_CONTROL, 0x38, hidden, sizeof(hidden), false));
+	CHECK(nsent == 0);
+	// A memory write below the I/O registers, a memory read anywhere: sent
+	CHECK(sct_dmr_field_begin(SCT_TYPE_CONTROL, 0x3F, ram_w, sizeof(ram_w), false));
+	sct_dmr_packet(ok, sizeof(ok), 11);
+	(void)sct_dmr_field_poll(d, sizeof(d), &n);
+	CHECK(sct_dmr_field_begin(SCT_TYPE_READ, 0x3F, io_r, sizeof(io_r), false));
+	CHECK(nsent == 2);
+	sct_dmr_field_cancel();
+	// A codec register is no field: 0x08 is a 3-byte field ID, but a codec write is the register and one value
+	nsent = 0;
+	v = 0x00;
+	CHECK(sct_dmr_field_begin(SCT_TYPE_CODEC, 0x08, &v, 1, false));
+	CHECK(nsent == 1 && sent[0].pkt[4] == 0x02 && sent[0].pkt[5] == SCT_TYPE_CODEC && sent[0].pkt[6] == 0x08 &&
+	      sent[0].pkt[7] == 0x00);
+	// Its answer is an ACK_MESSAGE in a codec packet, not the register: OK completes the write, a refusal fails it
+	const uint8_t codec_ok[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, SCT_TYPE_CODEC, SCT_F_ACK, SCT_ACK_OK };
+	const uint8_t codec_no[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, SCT_TYPE_CODEC, SCT_F_ACK, 0x05 };
+	CHECK(sct_dmr_field_poll(d, sizeof(d), &n) == 0);
+	sct_dmr_packet(codec_ok, sizeof(codec_ok), 12);
+	CHECK(sct_dmr_field_poll(d, sizeof(d), &n) == 1 && n == 0);
+	CHECK(sct_dmr_field_begin(SCT_TYPE_CODEC, 0x10, &v, 1, false));
+	sct_dmr_packet(codec_no, sizeof(codec_no), 13);
+	CHECK(sct_dmr_field_poll(d, sizeof(d), &n) == -1);
+	// Without a codec write waiting, a codec packet is nobody's: a field waits on its own answer
+	CHECK(sct_dmr_field_begin(SCT_TYPE_CONTROL, 0x2F, &v, 1, false));
+	sct_dmr_packet(codec_ok, sizeof(codec_ok), 14);
+	CHECK(sct_dmr_field_poll(d, sizeof(d), &n) == 0);
+	sct_dmr_field_cancel();
 	// Refused, and not counted against the engine
 	sct_dmr_get_stats(&st);
 	uint32_t naks = st.naks;
@@ -2880,8 +4469,8 @@ static void test_play(void)
 	m->play_frame(f);
 	nsent = 0;
 	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
-	CHECK(m->start(&cfg, on_event, NULL));
-	CHECK(nsent > 2 && pkt_is(1, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(2, SCT_TYPE_DMR, idle, sizeof(idle)));
+	CHECK(m->start(&cfg, on_event, NULL));	// the held frame dropped: the play ends at once
+	CHECK(nsent > 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
 	m->stop();
 	booted = false;
 	sct_dmr_init(&port);
@@ -3351,6 +4940,384 @@ static void test_pcm(void)
 	sct_dmr_init(&port);
 }
 
+// The chip's own microphone recorder (pcm_rec_io, no switch word): the looped-back work mode and the recorder's
+// VOCODER_IO_SET start it, the microphone reports reach the callback as with the switch, and VOCODER_IO_SET 0 ends it
+static void test_pcm_recorder(void)
+{
+	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
+	static const uint8_t looped[] = { SCT_F_WORK_MODE, 0x03, 0x03, 0x00 };
+	static const uint8_t io_rec[] = { SCT_F_VOCODER_IO_SET, 0x01 };
+	static const uint8_t io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+
+	pr.pcm_rec_io = 0x01;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	nsent = pcm_calls = 0;
+	pcm_stop_in_cb = false;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	CHECK(nsent == 3 && pkt_is(0, SCT_TYPE_DMR, setup, sizeof(setup)) &&
+	      pkt_is(1, SCT_TYPE_DMR, looped, sizeof(looped)) && pkt_is(2, SCT_TYPE_CONTROL, io_rec, sizeof(io_rec)));
+	nsent = 0;
+	mic_run(700, 105);
+	mic_run(900, 125);
+	CHECK(pcm_calls == 2 && pcm_last_mic0 == 900 && nsent == 0);	// no request: no speaker block goes
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_mic == 2 && st.pcm_spk == 0 && st.rx_bad == 0);
+
+	// A chip restart starts the recorder again
+	sct_dmr_restarted(true, 300);
+	CHECK(nsent == 3 && pkt_is(2, SCT_TYPE_CONTROL, io_rec, sizeof(io_rec)));
+	nsent = 0;
+	m->pcm_stop();
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)) &&
+	      pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
+	sct_dmr_init(&port);
+}
+
+// A ring session (sct_dmr_raw_rx) with the PCM stream, either one first: the stream's looped work mode goes over the
+// ring's receive, then the carrier is ready again (the stream's set-up loses it, and the demodulator stops). The
+// stream's stop goes back to the ring's receive; the ring's stop puts the stream's work mode back (the recorder stops
+// in the ring's). A board's record mute (rec_fields) goes out at the stream's transmit and its undo after
+static int pkt_find(uint8_t type, const uint8_t *f, int n);
+
+static void test_pcm_ring(void)
+{
+	static const uint8_t rx_mode[] = { SCT_F_WORK_MODE, 1, 0, 0 };
+	static const uint8_t looped[] = { SCT_F_WORK_MODE, 0x03, 0x03, 0x00 };
+	static const uint8_t ready[] = { SCT_F_CARRIER_READY, 2 };
+	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	int rx, lp;
+
+	pr.pcm_rec_io = 0x01;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	pcm_stop_in_cb = false;
+	CHECK(sct_dmr_raw_rx(true, 2));
+	nsent = 0;
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	rx = pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode));
+	lp = pkt_find(SCT_TYPE_DMR, looped, sizeof(looped));
+	CHECK(rx >= 0 && lp > rx && pkt_is(nsent - 1, SCT_TYPE_DMR, ready, sizeof(ready)));
+	nsent = 0;
+	m->pcm_stop();
+	CHECK(pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode)) >= 0 && pkt_find(SCT_TYPE_DMR, idle, sizeof(idle)) < 0);
+
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	CHECK(sct_dmr_raw_rx(true, 2));
+	rx = pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode));
+	lp = pkt_find(SCT_TYPE_DMR, looped, sizeof(looped));
+	CHECK(rx >= 0 && lp > rx && pkt_is(nsent - 1, SCT_TYPE_DMR, ready, sizeof(ready)));
+	nsent = 0;
+	CHECK(sct_dmr_raw_rx(false, 0) && nsent == 1 && pkt_is(0, SCT_TYPE_DMR, looped, sizeof(looped)));
+	m->pcm_stop();
+	CHECK(pkt_find(SCT_TYPE_DMR, idle, sizeof(idle)) >= 0);
+
+	static const uint8_t gain0[2] = { 0, 0 }, gain1[2] = { 0x23, 0x27 };
+	static const sct_field_t mute[] = { { SCT_F_DIGI_SPK_GAIN, 2, gain0 } }, unmute[] = { { SCT_F_DIGI_SPK_GAIN, 2, gain1 } };
+	static const uint8_t f_mute[] = { SCT_F_DIGI_SPK_GAIN, 0, 0 }, f_unmute[] = { SCT_F_DIGI_SPK_GAIN, 0x23, 0x27 };
+	pr.rec_fields = mute;
+	pr.rec_end_fields = unmute;
+	pr.rec_field_count = 1;
+	sct_dmr_init(&pr);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	nsent = 0;
+	m->pcm_tx(true);
+	CHECK(pkt_find(SCT_TYPE_CONTROL, f_mute, sizeof(f_mute)) >= 0 && pkt_find(SCT_TYPE_CONTROL, f_unmute, sizeof(f_unmute)) < 0);
+	nsent = 0;
+	m->pcm_tx(false);
+	CHECK(pkt_find(SCT_TYPE_CONTROL, f_unmute, sizeof(f_unmute)) >= 0);
+	m->pcm_stop();
+	sct_dmr_init(&port);
+}
+
+// The encoder: the board's vocoder at its start, and in a ring session at the ring's start too; the ring's receive
+// under the loop-back, ready again last; the ring holds its requests until the end, which puts the chip back in the
+// ring's receive
+static void test_rec_ring(void)
+{
+	static const uint8_t voc_dmr = 0x0C;
+	static const sct_field_t voc_fields[] = { { SCT_F_VOCODER_SEL, 1, &voc_dmr } };
+	static const uint8_t block_voc[] = { SCT_F_CHAN_D, 0xFF, 0x00, SCT_F_VOCODER_SEL, 0x0C };
+	static const uint8_t voc[] = { SCT_F_VOCODER_SEL, 0x0C };
+	static const uint8_t rx_mode[] = { SCT_F_WORK_MODE, 1, 0, 0 };
+	static const uint8_t loop[] = { SCT_F_WORK_MODE, 0x03, 0x03, 0x00 };
+	static const uint8_t ready[] = { SCT_F_CARRIER_READY, 2 };
+	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
+	sct_dmr_port_t pr = port;
+	int rx, lp;
+
+	pr.start_fields = voc_fields;
+	pr.start_count = 1;
+	sct_dmr_init(&pr);
+	nsent = 0;
+	CHECK(m->rec_begin() && pkt_is(0, SCT_TYPE_CONTROL, block_voc, sizeof(block_voc)));
+	m->rec_end();
+	nsent = 0;
+	CHECK(sct_dmr_raw_rx(true, 2) && pkt_is(0, SCT_TYPE_CONTROL, voc, sizeof(voc)));
+	nsent = 0;
+	CHECK(!sct_dmr_recording() && m->rec_begin() && sct_dmr_recording());
+	rx = pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode));
+	lp = pkt_find(SCT_TYPE_DMR, loop, sizeof(loop));
+	CHECK(pkt_is(0, SCT_TYPE_CONTROL, block_voc, sizeof(block_voc)) && rx > 0 && lp > rx &&
+	      pkt_is(nsent - 1, SCT_TYPE_DMR, ready, sizeof(ready)));
+	nsent = 0;
+	m->rec_end();
+	CHECK(!sct_dmr_recording() && pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode)) >= 0 &&
+	      pkt_find(SCT_TYPE_DMR, idle, sizeof(idle)) < 0);
+	// The ring started during the recording: the loop-back again over its receive
+	CHECK(sct_dmr_raw_rx(false, 0));
+	CHECK(m->rec_begin());
+	nsent = 0;
+	CHECK(sct_dmr_raw_rx(true, 2));
+	lp = pkt_find(SCT_TYPE_DMR, loop, sizeof(loop));
+	CHECK(lp > pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode)) && pkt_is(nsent - 1, SCT_TYPE_DMR, ready, sizeof(ready)));
+	m->rec_end();
+	// The ring stopped during the recording: its end leaves the chip idle
+	CHECK(m->rec_begin());
+	nsent = 0;
+	CHECK(sct_dmr_raw_rx(false, 0) && nsent == 0);
+	m->rec_end();
+	CHECK(pkt_find(SCT_TYPE_DMR, idle, sizeof(idle)) >= 0);
+	sct_dmr_init(&port);
+}
+
+// A play in a ring session leaves the ring's work mode: the decoder's route and run words go with each block, and
+// the end stops the decoder with no work mode change. A ring started during a loop-back play takes the play over
+static void test_play_ring(void)
+{
+	static const uint8_t begin[] = { SCT_F_VOCODER_IO_SET, 0x0C, SCT_F_CHAN_D, 0xFF, 0x00,
+					 0x3F, 0x3D, 0x61, 0x00, 0x0C, 0x3F, 0xF0, 0x06, 0x00, 0x02 };
+	static const uint8_t end[] = { SCT_F_VOCODER_IO_SET, 0x00, 0x3F, 0xF0, 0x06, 0x00, 0x00 };
+	static const uint8_t words[] = { 0x3F, 0x3D, 0x61, 0x00, 0x0C, 0x3F, 0xF0, 0x06, 0x00, 0x02 };
+	static const uint8_t takeover[] = { SCT_F_VOCODER_IO_SET, 0x0C, 0x3F, 0x3D, 0x61, 0x00, 0x0C, 0x3F, 0xF0, 0x06, 0x00, 0x02 };
+	static const uint8_t rx_mode[] = { SCT_F_WORK_MODE, 1, 0, 0 };
+	static const uint8_t idle[] = { SCT_F_WORK_MODE, 0, 0, 0 };
+	static const uint8_t sil[9] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
+	static const uint8_t start[] = { 0x3F, 0x2A, 0x93, 0x00, 0x00, 0x3F, 0x2A, 0x96, 0x00, 0x00, 0x3F, 0x36, 0xCE, 0x00, 0x00 };
+	uint8_t f[9], blk[2 + 36 + sizeof(words)], first[sizeof(start) + sizeof(blk)];
+
+	sct_dmr_init(&port);
+	CHECK(sct_dmr_raw_rx(true, 2));
+	nsent = 0;
+	CHECK(m->play_begin());
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, begin, sizeof(begin)));
+	nsent = 0;
+	blk[0] = SCT_F_CHAN_D;
+	blk[1] = 36;
+	for (uint8_t i = 0; i < 4; i++) {
+		memset(f, 0x20 + i, sizeof(f));
+		m->play_frame(f);
+		memcpy(&blk[2 + 9 * i], f, 9);
+	}
+	memcpy(&blk[38], words, sizeof(words));
+	memcpy(first, start, sizeof(start));
+	memcpy(&first[sizeof(start)], blk, sizeof(blk));
+	CHECK(nsent == 0);	// held: fewer than PLAY_START
+	sct_dmr_poll(7000);
+	m->play_end();		// the drain: the first block from the start, a silent one beside it
+	for (uint8_t i = 0; i < 4; i++)
+		memcpy(&blk[2 + 9 * i], sil, 9);
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, first, sizeof(first)) && pkt_is(1, SCT_TYPE_CONTROL, blk, sizeof(blk)));
+	nsent = 0;
+	sct_dmr_poll(7119);
+	CHECK(nsent == 0);
+	sct_dmr_poll(7120);	// one more silent block while the last plays
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, blk, sizeof(blk)));
+	nsent = 0;
+	sct_dmr_poll(7199);
+	CHECK(nsent == 0);
+	sct_dmr_poll(7200);
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, end, sizeof(end)));
+
+	// Bursts of five each 100 ms (YSF), the chip's report each 80 ms: after the opening pair, each block goes
+	// PLAY_SYNC_MS after a report, never short, the frames in order
+	uint8_t rep[2 + 36] = { SCT_F_CHAN_D, 36 };
+	uint32_t t = 8000, last_rep = 0;
+	uint8_t seq = 0, want = 4, nblk = 0;	// the opening block (start words, checked above) isn't parsed here
+	bool in_order = true, on_report = true;
+	sct_dmr_stats_t st;
+
+	CHECK(m->play_begin());
+	for (uint32_t ms = 0; ms < 2000; ms++) {
+		nsent = 0;
+		if (ms % 80 == 30) {
+			chip_packet(rep, sizeof(rep), 0x30, t + ms);
+			last_rep = ms;
+		}
+		sct_dmr_poll(t + ms);
+		if (ms % 100 == 0)
+			for (uint8_t i = 0; i < 5; i++) {
+				memset(f, seq++, sizeof(f));
+				m->play_frame(f);
+			}
+		for (uint8_t k = 0; k < nsent; k++) {
+			uint8_t n;
+			const uint8_t *d = sent_field(k, SCT_F_CHAN_D, &n);
+
+			if (d == NULL || n != 36)
+				continue;
+			for (uint8_t i = 0; i < 4; i++)
+				in_order = in_order && d[9 * i] == want++;
+			on_report = on_report && (nblk < 1 || ms == last_rep + 5);
+			nblk++;
+		}
+	}
+	CHECK(in_order && on_report && nblk >= 21);
+	m->play_end();
+	for (uint32_t ms = 2000; ms < 2400; ms++)
+		sct_dmr_poll(t + ms);
+	sct_dmr_get_stats(&st);
+	CHECK(!sct_dmr_playing() && st.play_lost == 0 && st.play_late == 0);
+	// A later loop-back play's blocks carry no ring words
+	CHECK(sct_dmr_raw_rx(false, 0));
+	CHECK(m->play_begin());
+	nsent = 0;
+	for (uint8_t i = 0; i < 4; i++)
+		m->play_frame(f);
+	CHECK(nsent == 1 && sent[0].pkt[4] == 38 && sent[0].pkt[6] == SCT_F_CHAN_D);
+	m->play_end();
+	CHECK(sct_dmr_raw_rx(true, 2));
+	// The ring stopped first: the play's end leaves the chip idle
+	CHECK(m->play_begin());
+	CHECK(sct_dmr_raw_rx(false, 0));
+	nsent = 0;
+	m->play_end();
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, end, sizeof(end)) && pkt_is(1, SCT_TYPE_DMR, idle, sizeof(idle)));
+	// A loop-back play, then the ring
+	CHECK(m->play_begin() && nsent > 2);
+	nsent = 0;
+	CHECK(sct_dmr_raw_rx(true, 2));
+	CHECK(pkt_find(SCT_TYPE_CONTROL, rx_mode, sizeof(rx_mode)) >= 0 &&
+	      pkt_is(nsent - 1, SCT_TYPE_CONTROL, takeover, sizeof(takeover)));
+	nsent = 0;
+	m->play_end();
+	CHECK(nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, end, sizeof(end)));
+	sct_dmr_raw_rx(false, 0);
+	sct_dmr_init(&port);
+}
+
+// The chip's playback of the MCU's blocks (pcm_play_io) outside a transmission, the recorder (pcm_rec_io) in one: the
+// two share the chip's buffer. Playback sends no microphone and asks for a block only after taking one, so a silent
+// block starts it and each request runs the callback on a silent microphone
+static void play_cb(const int16_t *mic, int16_t *spk, void *ctx)
+{
+	(void)ctx;
+	pcm_calls++;
+	pcm_last_mic0 = mic[0];
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+		spk[i] = (int16_t)(2 * (500 + i));
+}
+
+static bool silent_block_is(int i)
+{
+	if (i >= nsent || sent[i].len != 9 + 320 + 1 || sent[i].pkt[6] != 0x00)
+		return false;
+	for (int k = 9; k < 9 + 320; k++)
+		if (sent[i].pkt[k] != 0)
+			return false;
+	return true;
+}
+
+static int pkt_find(uint8_t type, const uint8_t *f, int n)
+{
+	for (int i = 0; i < nsent; i++)
+		if (pkt_is(i, type, f, n))
+			return i;
+	return -1;
+}
+
+static void test_pcm_playback(void)
+{
+	static const uint8_t looped[] = { SCT_F_WORK_MODE, 0x03, 0x03, 0x00 };
+	static const uint8_t io_rec[] = { SCT_F_VOCODER_IO_SET, 0x01 };
+	static const uint8_t io_play[] = { SCT_F_VOCODER_IO_SET, 0x80 };
+	static const uint8_t io_off[] = { SCT_F_VOCODER_IO_SET, 0x00 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+	int k0;
+
+	pr.pcm_rec_io = 0x01;
+	pr.pcm_play_io = 0x80;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	sct_dmr_init(&pr);
+	nsent = pcm_calls = pcm_wakes = 0;
+	CHECK(m->pcm_start(buf, play_cb, NULL));
+	CHECK(nsent == 4 && pkt_is(1, SCT_TYPE_DMR, looped, sizeof(looped)) &&
+	      pkt_is(2, SCT_TYPE_CONTROL, io_play, sizeof(io_play)) && silent_block_is(3));
+
+	// Each request wakes the callback on a silent microphone; its block answers the request
+	nsent = 0;
+	chip_spk_request(0x00, 110);
+	CHECK(pcm_wakes == 1 && nsent == 0);
+	sct_dmr_pcm_run();
+	CHECK(pcm_calls == 1 && pcm_last_mic0 == 0 && nsent == 1 && spk_block_is(0, 500));
+	chip_spk_request(0x00, 130);
+	sct_dmr_pcm_run();
+	CHECK(pcm_calls == 2 && nsent == 2 && spk_block_is(1, 500));
+
+	// Playback that stops asking is set again and primed, once per PCM_STALL_MS: a call never stays silent
+	nsent = 0;
+	sct_dmr_poll(300);
+	CHECK(pkt_find(SCT_TYPE_CONTROL, io_play, sizeof(io_play)) < 0);
+	sct_dmr_poll(340);
+	k0 = pkt_find(SCT_TYPE_CONTROL, io_play, sizeof(io_play));
+	sct_dmr_get_stats(&st);
+	CHECK(k0 >= 0 && silent_block_is(k0 + 1) && st.pcm_stalls == 1);
+	nsent = 0;
+	sct_dmr_poll(400);
+	CHECK(pkt_find(SCT_TYPE_CONTROL, io_play, sizeof(io_play)) < 0);
+	chip_spk_request(0x00, 450);
+	sct_dmr_pcm_run();
+
+	// A transmission: the recorder, whose microphone blocks drive the callback
+	nsent = 0;
+	m->pcm_tx(true);
+	CHECK(pkt_find(SCT_TYPE_CONTROL, io_rec, sizeof(io_rec)) >= 0 &&
+	      pkt_find(SCT_TYPE_CONTROL, io_play, sizeof(io_play)) < 0);
+	nsent = 0;
+	mic_run(700, 460);
+	CHECK(pcm_calls == 4 && pcm_last_mic0 == 700 && nsent == 0);
+	// A recorder that gives no blocks is set again, or the over goes out silent; playback stays off
+	sct_dmr_get_stats(&st);
+	uint32_t stalls0 = st.pcm_stalls;
+	sct_dmr_poll(900);
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_stalls == stalls0 + 1 && nsent == 1 && pkt_is(0, SCT_TYPE_CONTROL, io_rec, sizeof(io_rec)));
+	nsent = 0;
+	m->pcm_tx(true);
+	CHECK(nsent == 0);
+	// Its release: playback again, started by a silent block
+	m->pcm_tx(false);
+	int k = pkt_find(SCT_TYPE_CONTROL, io_play, sizeof(io_play));
+	CHECK(k >= 0 && silent_block_is(k + 1));
+
+	// A chip restart starts playback again
+	nsent = 0;
+	sct_dmr_restarted(true, 950);
+	k = pkt_find(SCT_TYPE_CONTROL, io_play, sizeof(io_play));
+	CHECK(k >= 0 && silent_block_is(k + 1));
+	sct_dmr_get_stats(&st);
+	CHECK(st.rx_bad == 0);
+	nsent = 0;
+	m->pcm_stop();
+	CHECK(nsent == 2 && pkt_is(0, SCT_TYPE_CONTROL, io_off, sizeof(io_off)));
+	int wakes = pcm_wakes;
+	chip_spk_request(0x00, 1000);
+	CHECK(pcm_wakes == wakes && nsent == 2);	// after the end a request goes nowhere
+	sct_dmr_init(&port);
+}
+
 // A P25 transmission on the stream with the board's speaker feed (spk_pull): the codec writes and the feed's at
 // key-up, the chip's DAC takes the board's samples, not the callback's blocks, while the callback still gets the
 // microphone; release undoes them in reverse
@@ -3529,6 +5496,35 @@ static void test_pcm_task(void)
 	sct_dmr_init(&port);
 }
 
+// A reader stall while the vocoder plays is no fault (its loop-back mode holds the fill pointers); one after is
+static void test_link_play_stall(void)
+{
+	static const sct_host_t h = { .write = lk_write, .read = lk_read, .read_bulk = lk_bulk, .now_ms = lk_now_ms };
+	static sct_rx_t lrx;
+	static sct_ring_t rg;
+	sct_link_t l = { .host = &h, .rx = &lrx, .now_us = lk_now_us, .ring = &rg };
+	sct_health_t sh;
+	uint8_t misses;
+
+	memset(&rg, 0, sizeof(rg));
+	lk_len = lk_pos = 0;
+	sct_rx_reset(&lrx);
+	sct_dmr_init(&port);
+	sct_link_poll(&l);
+	sct_dmr_get_health(&sh);
+	misses = sh.misses;
+	CHECK(m->play_begin());
+	rg.stalls++;
+	sct_link_poll(&l);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.misses == misses);
+	m->play_end();
+	rg.stalls++;
+	sct_link_poll(&l);
+	sct_dmr_get_health(&sh);
+	CHECK(sh.misses == misses + 1u);
+}
+
 static void test_field_raw(void)
 {
 	const uint8_t slot_ok[] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, SCT_F_DMR_CALL_SLOT, 0x00 };
@@ -3689,6 +5685,17 @@ int main(void)
 	test_pcm_switch();
 	test_boot();
 	test_boot_rom_self();
+	test_spi_gap();
+	test_spi_link();
+	test_spi_framed();
+	test_tap_redirect();
+	test_tap_stall();
+	test_ring();
+	test_sct_air();
+	test_link();
+	test_link_tap();
+	test_link_both();
+	test_link_realign();
 	test_voice();
 	test_dmr_start();
 	test_dmr_voice_tx();
@@ -3710,15 +5717,24 @@ int main(void)
 	test_dmr_carrier_rearm();
 	test_dmr_carrier_ends_call();
 	test_dmr_health();
+	test_dmr_probe_resync();
+	test_dmr_rx_other_cc();
 	test_health_tracker();
 	test_board_answer();
 	test_dmr_restart();
 	test_dmr_carrier_settle();
 	test_dmr_carrier_late();
+	test_dmr_carrier_rehunt();
+	test_dmr_carrier_gap();
+	test_dmr_rx_acquiring();
+	test_dmr_hunt_stall();
+	test_dmr_carrier_deaf();
+	test_dmr_carrier_late_keep();
 	test_dmr_voice_frames();
 	test_dmr_voice_frames_pi();
 	test_dmr_voice_codec();
 	test_dmr_tx_early_end();
+	test_dmr_tx_first();
 	test_dmr_tx_fields();
 	test_dmr_codec_start();
 	test_chip_answers();
@@ -3726,8 +5742,14 @@ int main(void)
 	test_field_raw();
 	test_ident();
 	test_play();
+	test_link_play_stall();
 	test_rec();
 	test_pcm();
+	test_pcm_recorder();
+	test_pcm_ring();
+	test_play_ring();
+	test_rec_ring();
+	test_pcm_playback();
 	test_pcm_stall();
 	test_rec_spk();
 	test_pcm_spk();

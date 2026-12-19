@@ -107,6 +107,10 @@ def short_main(sim, target):
         flash[o:o + 4] = (0x20017FF0).to_bytes(4, "little")
         app = bytearray((i * 3 + (i >> 9)) & 0xFF for i in range(250000))
         app[:4] = (0x20017FF0).to_bytes(4, "little")
+        if b.get("first_stage"):    # an install image: the stage's head, its reset inside the stage
+            size, sig = b["first_stage"]
+            app[:len(sig)] = sig
+            app[4:8] = (base + 0x101).to_bytes(4, "little")
 
         out, res, log = run(sim, bytes(flash), lambda r, d: r.write_image(bid, [(base, bytes(app))], backup_dir=d),
                             board=bid)
@@ -212,6 +216,20 @@ def main():
     check(out[0xC0000:] == bytes(flash[0xC0000:]), "dm1701 codec sectors untouched")
     check(out[0xC000:0xC000 + len(app)] == bytes(app) and out[0xC000 + len(app):0xC0000].count(0xFF) == 0xC0000 - 0xC000 - len(app),
           "dm1701 image in place, the rest of sectors 3-9 erased")
+    check(not [x for x in log.splitlines() if x.startswith("draw")], "dm1701 no first stage: nothing drawn")
+    # A first stage at the application base (its table's magic at + 0x40, boot/boot_gfx.h): the stub draws through
+    # it the whole install, the commit sector's table back right after its erase
+    staged = bytearray(app)
+    staged[0x40:0x44] = b"BGF1"
+    had = bytearray(flash)
+    had[0xC040:0xC044] = b"BGF1"
+    out, res, log = run(sim, bytes(had), lambda r, d: r.write_image("dm1701", [(0x0800C000, bytes(staged))], backup_dir=d))
+    draws = [x.split()[1:] for x in log.splitlines() if x.startswith("draw")]
+    bars = [int(x[2], 16) for x in draws[1:] if x[0] == "2" and x[1] == "06"]
+    check(res == (7, 0) and out[0xC000:0xC000 + len(staged)] == bytes(staged), "first stage install %s" % (res,))
+    check(draws[0][1:4] == ["01", "03", "04"] and len(bars) == len(draws) - 1 and bars == sorted(bars) and
+          bars[-1:] == [100],
+          "first stage: the updating screen, then the bar to 100 %s" % draws)
     # a build merged with the codec: sectors 10 and 11 written too
     out, res, log = run(sim, bytes(flash), lambda r, d: r.write_image("dm1701", [(0x0800C000, bytes(app)),
                                                                                  (0x080C0000, codec)], backup_dir=d))

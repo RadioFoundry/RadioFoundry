@@ -179,12 +179,32 @@ test("a version link to an older version: the build leaves out the features that
 	assert.equal(p.step(), "Connect");
 });
 
+// A radio sold under other names has a card for each (radios.json looks): the texts on the steps after it name the
+// model the user picked, not the radio's own name, and a radio in development says so under that name
+const reName = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+test("a look card picked: the notices and feature notes name that model", async () => {
+	const looked = RADIOS.filter((r) => r.looks?.length && r.flash.backend !== "none");
+	assert.ok(looked.length, "a radio with looks");
+	for (const r of looked) for (const lk of [null, ...r.looks]) {
+		const name = lk ? lk.name : r.name;
+		const p = await openPage("");
+		await p.press("Install");
+		await p.press(name, 100);
+		assert.equal(p.step(), "Build", name);
+		assert.match(p.text(), new RegExp(`the ${reName(name)}\\b`), name);
+		if (r.status !== "supported") {
+			assert.match(p.text(), new RegExp(`RadioFoundry for the ${reName(name)} is in development`), name);
+			assert.match(p.text(), new RegExp(`still in development on the ${reName(name)}\\.`), name);
+		}
+		if (lk) assert.doesNotMatch(p.text(), new RegExp(`the ${reName(r.name)}\\b`), name);
+	}
+});
+
 // The in-development notices are one text each from the catalog, filled with the name of the radio picked. The name
 // comes from the radio's record alone: here one renamed (a name no board has, as another name it is sold under would
 // be), while the board's own entry keeps its name
 const EN = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
 const fill = (key, vars) => EN[key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
-const reName = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const OTHER_NAME = "Example XR-1";
 const named = (id, name) => (d) => ({ ...d, radios: d.radios.map((r) => (r.id === id ? { ...r, name } : r)) });
 const shown = (p, cls) => p.root.all().filter((e) => e.className.split(" ").includes(cls)).map((e) => e.textContent);

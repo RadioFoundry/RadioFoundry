@@ -7,6 +7,7 @@
 #include "config.h"
 #include "radio/beep.h"
 #include "board.h"
+#include "app/image_stamp.h"
 #include "crash/crash.h"
 #include "hal_time.h"
 #include "debuglink/debuglink.h"
@@ -53,6 +54,7 @@
 #define SHOT_CHUNK_MAX		1000u	// screenshot bytes per reply (the RGB565 form)
 #define RADIO_OP_GAP_MS		20u	// radio requests at most this often (the radio core's queue holds 16)
 #define REBOOT_DELAY_MS		250u	// the REBOOT reply goes out over USB before the reset
+#define FOTA_REBOOT_DELAY_MS	1000u	// ... and the UI shows "Restarting to install"
 
 
 static dl_parser_t parser;
@@ -62,6 +64,11 @@ static bool radio_op_done;
 static bool reboot_pending;
 static uint8_t reboot_mode;
 static uint32_t reboot_token;
+#if CONFIG_FOTA
+static uint32_t reboot_delay_ms;
+#else
+#define reboot_delay_ms		REBOOT_DELAY_MS
+#endif
 
 
 // --- little endian helpers ---
@@ -231,6 +238,10 @@ static size_t cmd_version(uint8_t *out, size_t cap)
 		dl_text_kv_str(&t, "repo", RFOUNDRY_GIT_REPO);
 	}
 	dl_text_kv_str(&t, "board", board.name);
+	if (image_stamp_model()[0] != '\0') {
+		dl_text_kv_str(&t, "model", image_stamp_model());
+		dl_text_kv_str(&t, "model_from", image_stamp_model_from());
+	}
 	dl_text(&t, "features=%s%s\n", build_modes_now(), build_features_now());
 	dl_text_kv_str(&t, "codec", board_codec_id());
 	if (d != NULL) {
@@ -693,7 +704,7 @@ static uint8_t reboot_gate(uint8_t mode, uint32_t token)
 
 static size_t cmd_reboot(const uint8_t *req, uint16_t len, uint8_t *out)
 {
-	if (len != 5 || req[0] > HAL_REBOOT_ROM_DFU) {
+	if (len != 5 || req[0] > HAL_REBOOT_LOADER) {
 		return status_only(out, DL_ST_BAD_ARG);
 	}
 	if (board.system == NULL || board.system->reboot == NULL) {
@@ -702,6 +713,12 @@ static size_t cmd_reboot(const uint8_t *req, uint16_t len, uint8_t *out)
 	uint8_t mode = req[0];
 	uint32_t token = get32(req + 1);
 	uint8_t why = reboot_gate(mode, token);
+#if !(defined(BOOT_LOADER_KEPT) && CONFIG_CRASH_LOG)
+	// The loader is the first stage's, found through the kept restart word
+	if (why == DL_REBOOT_OK && mode == HAL_REBOOT_LOADER) {
+		why = DL_REBOOT_NO_LOADER;
+	}
+#endif
 	if (why != DL_REBOOT_OK) {
 		dlog("debuglink: reboot %u refused (%u)", mode, why);
 		out[0] = DL_ST_REFUSED;
@@ -711,18 +728,39 @@ static size_t cmd_reboot(const uint8_t *req, uint16_t len, uint8_t *out)
 	reboot_pending = true;
 	reboot_mode = mode;
 	reboot_token = token;
-	dlog("debuglink: reboot %s in %u ms", mode == HAL_REBOOT_ROM_DFU ? "ROM DFU" : "normal",
+#if CONFIG_FOTA
+	reboot_delay_ms = REBOOT_DELAY_MS;
+#endif
+	dlog("debuglink: reboot %s in %u ms",
+	     mode == HAL_REBOOT_ROM_DFU ? "ROM DFU" : mode == HAL_REBOOT_LOADER ? "loader" : "normal",
 	     (unsigned)REBOOT_DELAY_MS);
 	out[0] = DL_ST_OK;
 	out[1] = DL_REBOOT_OK;
 	return 2;
 }
 
+#if CONFIG_FOTA
+uint8_t debuglink_restart_after_reply(uint32_t token)
+{
+	if (board.system == NULL || board.system->reboot == NULL) {
+		return DL_REBOOT_ARM_FAILED;
+	}
+	const uint8_t why = reboot_gate(HAL_REBOOT_NORMAL, token);
+	if (why == DL_REBOOT_OK) {
+		reboot_pending = true;
+		reboot_mode = HAL_REBOOT_NORMAL;
+		reboot_token = token;
+		reboot_delay_ms = FOTA_REBOOT_DELAY_MS;
+	}
+	return why;
+}
+#endif
+
 // After the reply went out: wait for USB to send it, check the gate again (a PTT may have come in), then reboot
 static void reboot_now(void)
 {
 	reboot_pending = false;
-	hal_delay_ms(REBOOT_DELAY_MS);
+	hal_delay_ms(reboot_delay_ms);
 	uint8_t why = reboot_gate(reboot_mode, reboot_token);
 	if (why != DL_REBOOT_OK) {
 		dlog("debuglink: reboot %u aborted (%u)", reboot_mode, why);
@@ -733,6 +771,27 @@ static void reboot_now(void)
 		dlog("debuglink: reboot %u failed (%u)", reboot_mode, DL_REBOOT_ARM_FAILED);
 	}
 }
+
+#if CONFIG_FOTA
+static uint32_t later_at;	// a restart a network request armed: when it comes (bit 0 set), 0 none
+
+void debuglink_restart_later(uint32_t now_ms)
+{
+	if (reboot_pending) {
+		reboot_pending = false;
+		later_at = (now_ms + reboot_delay_ms) | 1u;
+	}
+}
+
+void debuglink_restart_poll(uint32_t now_ms)
+{
+	if (later_at != 0 && (int32_t)(now_ms - later_at) >= 0) {
+		later_at = 0;
+		reboot_delay_ms = 0;	// waited already: the network stack sent the reply meanwhile
+		reboot_now();
+	}
+}
+#endif
 
 // --- the settings / journal region (docs/spec/debuglink.md 3.13) ---
 
@@ -890,6 +949,9 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 	case DL_CMD_SNMP:
 		return debuglink_cmd_snmp(req, len, out, cap);
 	case DL_CMD_STUB:
+		if (hostlink_remote()) {
+			return status_only(out, DL_ST_UNAVAILABLE);	// the RAM monitor answers on the cable only
+		}
 		return stub_entry_request(req, len, out, cap);	// core/stubentry; unavailable without CONFIG_STUB_ENTRY
 	case DL_CMD_CRASH:
 		return debuglink_cmd_crash(req, len, out, cap);
@@ -924,6 +986,16 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 		return debuglink_cmd_detour(req, len, out, cap);
 	case DL_CMD_DMRIP:
 		return debuglink_cmd_dmrip(req, len, out, cap);
+#endif
+	case DL_CMD_BT:
+#if CONFIG_BT && CONFIG_BT_HOSTLINK
+		return debuglink_cmd_bt(req, len, out, cap);
+#else
+		return status_only(out, DL_ST_UNAVAILABLE);
+#endif
+#if CONFIG_FOTA
+	case DL_CMD_FOTA:
+		return debuglink_cmd_fota(req, len, out, cap);
 #endif
 	case DL_CMD_CODEPLUG:
 #if CONFIG_CPS_FAST

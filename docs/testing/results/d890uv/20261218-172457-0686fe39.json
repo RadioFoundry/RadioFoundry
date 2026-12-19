@@ -1,0 +1,341 @@
+{
+ "board": "d890uv",
+ "commit": "0686fe3982739a6fbb748018b6a5b3889e6ec280",
+ "date": "2026-12-18T17:24:57Z",
+ "dirty": true,
+ "features": [
+  "p25",
+  "p25_phase2",
+  "ysf"
+ ],
+ "firmware": {
+  "board": "AT-D890UV",
+  "codec": "sct3288-V3.01.01A6",
+  "display": "160x128x4",
+  "features": "P25,P25_TRUNK,NXDN,YSF,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,HOTSPOT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,NET_USRP,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,AM_RX,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "0686fe39",
+  "proto": "1",
+  "view": "9"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "codeplug_write",
+  "delete_message",
+  "radio",
+  "reboot",
+  "rf"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-codeplug-write": true,
+  "allow-reboot": true,
+  "allow-rf": true,
+  "allow-service-stop": true,
+  "dmr-cc": 2,
+  "dmr-freq": 461.4625,
+  "dmr-tg": 208,
+  "fm-mhz": 461.4625
+ },
+ "sources": {
+  "p25": {
+   "core/air": "b835e637a1b16bebd84d119a848771a18f33ff06",
+   "core/fec": "9308bfa93c0bb5b643e2e89a9e2b8430fd44a660",
+   "core/imbe": "244c29806120cbd07d40e71e5be593c47dfc60df",
+   "core/mbe": "7181b4b50b6b2fb565838bb0e5ec4989b3fabfc9",
+   "core/p25": "81dae2cd4259114bf710f9f99312a53df73ffdff",
+   "core/radio/radio_p25.c": "8620a54e811f216cba014a13baaf2955d29784ec",
+   "core/radio/radio_p25.h": "cf319acea6066a8b2ee1e907d3a54fec1f8ca7bf",
+   "docs/spec/p25.md": "ec07227e63d2a0c21e183d4a1717707fa63d8229",
+   "hal/hal_air.h": "da0365165aed0cfb943b22309c8c532111608542",
+   "hal/hal_baseband.h": "a8fb478321097100eed56d9d93b2a0feb60d7372"
+  },
+  "p25_phase2": {
+   "core/p25/p25p2.h": "5688239a9a0dc255040571f0b903241ca59d3bb0",
+   "core/p25/p25p2_burst.c": "7e674283899d0f8069cad0c134a1a43203c6aa8f",
+   "core/p25/p25p2_mac.c": "a139140e045d36f5de911f9bf24a6261d308df59",
+   "core/p25/p25p2_rx.c": "db638561109e86315d3e1611cfc9696058f5021d",
+   "core/p25/p25p2_rx.h": "02421b2aa1e4fead820ca8917b55bab1d1039f05",
+   "core/p25/p25p2_scramble.c": "2ac7f0bb9f52344bc587b38d10a112c756555bc2",
+   "docs/spec/p25-phase2.md": "3faf8a1d54330deadf706e83cab51c424e4eaa5f"
+  },
+  "ysf": {
+   "core/air": "b835e637a1b16bebd84d119a848771a18f33ff06",
+   "core/debuglink/debuglink_view_ysf.c": "e595808c8010eaff907299449caecf3ed8e3a6f1",
+   "core/fec": "9308bfa93c0bb5b643e2e89a9e2b8430fd44a660",
+   "core/imbe": "244c29806120cbd07d40e71e5be593c47dfc60df",
+   "core/mbe": "7181b4b50b6b2fb565838bb0e5ec4989b3fabfc9",
+   "core/radio/radio_air.h": "178bac7b91b21990ac35a0c19c96f0f711f3a509",
+   "core/radio/radio_air_mem.c": "f01617b910156e2ce407413254d78ff08c0e4c0c",
+   "core/radio/radio_air_voice.c": "a1c4d7d8ed78b7f3ec0ea258a5397da79be3a148",
+   "core/radio/radio_ysf.c": "8c96fe08dac3257ceaa59a8658c32a321a68989e",
+   "core/radio/radio_ysf.h": "6e36e56e2c2ab440af7b8df530da79f7809c313a",
+   "core/ysf": "07b2b138b1f7ce00919c98d9ba701428df0f3b79",
+   "docs/spec/ysf.md": "90be8c9cfb1614d74dc15249807b5d0fa21ba2dc"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_channel_switch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_bench_framer",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_from_bench",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_rx_speech",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_scan_from_bench[dual]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_scan_from_bench[zone]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_stored_channel",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_stored_channel_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25_phase2"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_trunk_phase_mix",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "p25"
+   ],
+   "id": "tests/hil/test_p25.py::test_p25_tx_off_air",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_p25.py::test_p25_tx_refused_no_codec",
+   "optional": [
+    "p25"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built with the P25 voice codec: PTT transmits (test_p25_tx_off_air)",
+   "required": false,
+   "skip_kind": "not_built"
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_mode_switch",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_room_command_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_rx_from_bench[dn]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_rx_from_bench[dn_pos]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_rx_from_bench[vd1]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_rx_from_bench[vw]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_rx_speech",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_scan_from_bench[dual]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_scan_from_bench[zone]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_stored_channel",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_stored_channel_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_tx_off_air[dn]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_tx_off_air[vw]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "ysf"
+   ],
+   "id": "tests/hil/test_ysf.py::test_ysf_tx_position",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_ysf.py::test_ysf_tx_refused_no_codec",
+   "optional": [
+    "ysf"
+   ],
+   "outcome": "skipped",
+   "reason": "[not_built] built with the DMR voice codec: DN's PTT transmits (test_ysf_tx_off_air)",
+   "required": false,
+   "skip_kind": "not_built"
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}

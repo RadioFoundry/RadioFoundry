@@ -82,8 +82,13 @@ static const hal_input_t fake_input = { .encoder = fake_encoder };	// the web co
 bool fake_gps_fitted = true;
 static bool fake_gps_present(void) { return fake_gps_fitted; }
 static const hal_gps_t fake_gps_hal = { .present = fake_gps_present };	// the web control's fixes (webctl.c)
+// A FOTA area (only its presence counts: the engine is faked) and the chip UID for the hello's restart token
+static const hal_fota_t fake_fota;
+static bool fake_chip(hal_chip_t *c) { memset(c, 0, sizeof *c); c->uid[0] = 0x12345678u; return true; }
+static const hal_system_t fake_system = { .chip = fake_chip };
 const board_t board = { .name = "fake", .caps = CAP_GPS, .gps = &fake_gps_hal, .input = &fake_input, .netif = &fake_netif, .display = &fake_display, .power_count = 2,
-			.power_names = power_names, .bands = bands, .band_count = 6, .keymap = keymap, .keymap_len = 2 };
+			.power_names = power_names, .bands = bands, .band_count = 6, .keymap = keymap, .keymap_len = 2,
+			.system = &fake_system, .fota = &fake_fota };
 
 // ---- what the gateway needs from its user ----
 bool ipGatewaySendFrame(const uint8_t *f, int length) { return board.netif->send(f, length); }

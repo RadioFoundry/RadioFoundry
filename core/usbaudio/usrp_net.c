@@ -46,6 +46,9 @@ static audio_mux_rx_t rx_source(void)
 	if (hostlink_view.hotspot) {
 		return AUDIO_MUX_RX_OFF;
 	}
+	if (audio_mux_host_only_on()) {
+		return dmr_mode() ? AUDIO_MUX_RX_SILENT : AUDIO_MUX_RX_INPUT;	// its input is FM receive audio
+	}
 	if (dmr_mode()) {
 		return AUDIO_MUX_RX_OUTPUT;
 	}
@@ -68,7 +71,9 @@ static void key(void)
 	}
 	const hal_audio_tap_t *tap = board.audio_tap;
 	bool fm_ok = tap != NULL && tap->fm_tx_inject != NULL && (tap->caps & AUDIO_TAP_FM_TX) != 0;
-	if (hostlink_view.hotspot || (!dmr_mode() && !fm_ok)) {
+	// DMR from the host needs the radio's own PCM stream: a host-only one carries FM receive audio alone
+	bool dmr_ok = !audio_mux_host_only_on();
+	if (hostlink_view.hotspot || (dmr_mode() ? !dmr_ok : !fm_ok)) {
 		st.refused++;
 		return;
 	}

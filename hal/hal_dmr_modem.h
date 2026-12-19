@@ -243,6 +243,9 @@ typedef struct {
 	// Optional (NULL: at once). A repeater's outbound being received: true once the modem has settled which of its
 	// slots is which, so an aligned tx_begin lands on the slot asked and not the other one
 	bool (*slot_verified)(void);
+	// Optional (NULL: never). A carrier came back moments ago and the modem has not settled on it yet (a repeater's
+	// outbound may be there, not yet heard: a key-up listens for it before waking the repeater)
+	bool (*rx_acquiring)(void);
 	// Optional (NULL: the driver can't). For the transmission begun last: receive in the slots between our bursts and
 	// report what is heard there, with the RF switched back to receive per burst (an SFR's inbound slot, sfr.md 3)
 	void (*tx_listen)(void);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The Cortex-M flash stubs over WebSerial (the STM32F4 stub, docs/spec/stub-stm32f4.md, the GD32F30x stub,
-// stub-gd32f30x.md, and the AT32F43x stub, stub-at32f43x.md; one protocol engine, stub/common): updating a radio that already runs RadioFoundry without its
+// stub-gd32f30x.md, the AT32F43x stub, stub-at32f43x.md, and the STM32U5 stub, stub-stm32u5.md; one protocol engine, stub/common): updating a radio that already runs RadioFoundry without its
 // bootloader, ported from stub/f4stub.py (its protocol, its write order, its checks). A running RadioFoundry built with
 // CONFIG_STUB_ENTRY=y takes the stub over its debug link and jumps to it; the stub then reads and writes the internal
 // flash from the application base up (and on the STM32F4 the SPI flash). The bootloader's sectors are never written, so
@@ -27,9 +27,14 @@ export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it (the STM32F4 stub)
 export const GD32_MAGIC = 0x47445342, GD32_SECTOR = 0x1000, GD32_SECTORS = 768;	// 'GDSB'; the GD32F30x stub's 4 KB sectors, up to 3 MB
 export const AT32_MAGIC = 0x41545342, AT32_SECTOR = 0x1000, AT32_SECTORS = 1008;	// 'ATSB'; the AT32F43x stub's 4 KB sectors, up to 4032 KB
+export const U5_MAGIC = 0x55355342, U5_PAGE = 0x2000, U5_PAGES = 512;	// 'U5SB'; the STM32U5 stub's 8 KB pages, up to 4 MB
 export const MEM_INTERNAL = 0, MEM_SPI = 1;
-export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15 };
+export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15, DRAW: 0x17 };
 export const BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
+// DRAW's commands (boot/boot_gfx.h BOOT_GFX_CMD_*, BOOT_SCREEN_*): the first stage's screen, on a radio with one
+export const GFX = { START: 0x01, SCREEN: 0x03, TEXT: 0x05, BAR: 0x06, LIGHT: 0x07 }, SCREEN_FACTORY = 4;
+// A TEXT command: line 0 or 1, ASCII
+export const gfxText = (line, text) => [GFX.TEXT, line, text.length, ...Array.from(text, (c) => c.charCodeAt(0) & 0x7f)];
 export const HELLO_CONFIGURED = 0x80, HELLO_LEN = 26, REC_LEN = 24;	// HELLO v4 without the record echo; the board record
 export const CONFIG_VERSION = 4;	// the first protocol with CONFIG (3 added the image header and the watchdog feed)
 export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash's security registers 1-3 (stub-stm32f4.md 6.2)
@@ -98,6 +103,13 @@ export function at32Sectors(flashKb = 1024) {
 	return out;
 }
 
+// [{index, addr, size}] the STM32U5 stub's engine sees: the 8 KB pages over the flash it reports, both banks
+export function u5Sectors(flashKb = 2048) {
+	const out = [];
+	for (let i = 0; i < Math.min(flashKb * 1024 / U5_PAGE, U5_PAGES); i++) out.push({ index: i, addr: FLASH_BASE + i * U5_PAGE, size: U5_PAGE });
+	return out;
+}
+
 // The targets (stub/f4stub.py TARGETS): HELLO's name, the ERASE / RESET magic, the header's magic and the first header
 // version that may feed the watchdog, the first protocol with CONFIG, the flash map, the watchdog the stub feeds, the
 // program unit (PROGRAM's alignment and length in bytes, and what the install's commit writes)
@@ -105,6 +117,7 @@ export const TARGETS = {
 	stm32f4: { key: "stm32f4", label: "STM32F4", hello: "F4STUB", magic: F4_MAGIC, hdrMagic: 0x48533446, hdrMinVersion: 3, configVersion: CONFIG_VERSION, sectors: f405Sectors, watchdog: "IWDG", unit: 4 },
 	gd32f30x: { key: "gd32f30x", label: "GD32F30x", hello: "GDSTUB", magic: GD32_MAGIC, hdrMagic: 0x48534447, hdrMinVersion: 1, configVersion: 1, sectors: gd32Sectors, watchdog: "FWDGT", unit: 4 },
 	at32f43x: { key: "at32f43x", label: "AT32F43x", hello: "ATSTUB", magic: AT32_MAGIC, hdrMagic: 0x48535441, hdrMinVersion: 1, configVersion: 1, sectors: at32Sectors, watchdog: "WDT", unit: 4 },
+	stm32u5: { key: "stm32u5", label: "STM32U5", hello: "U5STUB", magic: U5_MAGIC, hdrMagic: 0x48533555, hdrMinVersion: 1, configVersion: 1, sectors: u5Sectors, watchdog: "IWDG", unit: 16 },
 };
 
 // Whether the chip's flash size register (the loader's HELLO, the debug link's INFO_CHIP: the same register) reads less
@@ -145,6 +158,9 @@ export class F4Stub extends Stub {
 		if (!this.t) throw new StubError(`no loader for the ${board?.target || target} chips on this page`);
 		this.appBase = board?.app_base ?? APP_BASE;
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
+		this.screen = true;		// draw on the first stage's screen until the radio says it has none
+		this.screenOn = false;
+		this.stageComing = false;	// the image being written carries a stage (draw)
 		this.planned = null;		// {segs, owned, plan}: an install's first plan, kept across its runs (writeImage)
 	}
 
@@ -469,10 +485,12 @@ export class F4Stub extends Stub {
 		return this.request(OP.ERASE, concat(num, be32(this.t.magic)), { retries: 0, timeout: ERASE_TIMEOUT });
 	}
 
-	// data (whole words) at addr in pieces of up to 4 KB, all-0xFF pieces skipped (erased already)
+	// data (whole program units: 4 bytes, 16 on the STM32U5) at addr in pieces of up to 4 KB, all-0xFF pieces skipped
+	// (erased already)
 	async program(addr, data) {
 		this.needConfigured();
-		if (addr % 4 || data.length % 4) throw new StubError(`program ${hex8(addr)}+${data.length}: words only`);
+		const u = this.t.unit;
+		if (addr % u || data.length % u) throw new StubError(`program ${hex8(addr)}+${data.length}: whole ${u}-byte units only`);
 		this.guard("progmem", addr - FLASH_BASE, addr + data.length - FLASH_BASE);
 		for (let off = 0; off < data.length; off += BLOCK) {
 			const piece = data.subarray(off, off + BLOCK);
@@ -554,9 +572,32 @@ export class F4Stub extends Stub {
 		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
 	}
 
+	// Draw commands on the first stage's screen; false when nothing was drawn. While the image being written carries a
+	// stage, a refusal skips only this draw; otherwise a refusal, an older stub or a command refused end the tries
+	async draw(cmds) {
+		if (!this.screen) return false;
+		try {
+			await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
+			return true;
+		} catch (e) {
+			if (e.status === undefined) throw e;
+			// While the image being written carries a stage, a refusal (that stage not whole in flash yet): this draw only
+			if (!(e.status === REFUSED && this.stageComing)) this.screen = false;
+			return false;
+		}
+	}
+
+	// The factory screen, "Updating" and the bar at done of total
+	async showProgress(done, total) {
+		const start = this.screenOn ? [] : [GFX.START, GFX.SCREEN, SCREEN_FACTORY, ...gfxText(0, "Updating")];
+		if (await this.draw([...start, GFX.BAR, Math.min(100, Math.floor((done * 100) / Math.max(total, 1)))])) this.screenOn = true;
+	}
+
 	// Install a build, in the order the stub's interlock enforces: erase the sector at the application base (the
-	// bootloader doesn't start the application from here to the end), erase and program every other changed sector, program
-	// that sector but its first word, verify all by CRC, program the first word (the commit), verify it. onKept(sector) runs before anything is erased, for each
+	// bootloader doesn't start the application from here to the end), program that sector but its first word, erase and
+	// program every other changed sector, verify all by CRC, program the first word (the commit), verify it. That
+	// sector's rest goes back first because on a radio with a first stage it holds the stage's screen (DRAW), which then
+	// shows the progress the whole way. onKept(sector) runs before anything is erased, for each
 	// sector to be rewritten that holds bytes that are not the firmware's (keep a copy). progress(done, total, what).
 	// keptFrom: Map(sector index => the copy saved before an earlier install erased it), for a radio whose install
 	// stopped part way: such a sector's read-back may be erased, so without its copy the install is refused (keptNeeded)
@@ -604,15 +645,20 @@ export class F4Stub extends Stub {
 			await this.checkLink();	// nothing erased yet: a damaging link stops here
 			this.linkChecked = true;
 		}
+		const at = base - s3.addr + 0x40;	// boot_gfx.h BOOT_GFX_OFFSET
+		this.stageComing = String.fromCharCode(...s3.data.subarray(at, at + 4)) === "BGF1";
+		await this.showProgress(0, order.length);	// the factory screen from the start, while an old stage is whole
 		this.touched = this.runWrote = true;	// from here the radio starts its bootloader (the commit sector blank) until the commit word
 		await this.erase(first);
+		await this.program(base + u, s3.data.subarray(u));
 		for (const [n, i] of order.slice(1).entries()) {
+			await this.showProgress(n, order.length);
 			progress(n + 1, order.length, i);
 			await this.erase(i);
 			await this.program(by.get(i).addr, by.get(i).data);
 		}
+		await this.showProgress(order.length, order.length);
 		progress(order.length, order.length, first);
-		await this.program(base + u, s3.data.subarray(u));
 		const bad = [];
 		for (const i of order) {
 			const want = i === first ? concat(new Uint8Array(u).fill(0xFF), s3.data.subarray(u)) : by.get(i).data;

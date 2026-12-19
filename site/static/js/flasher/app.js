@@ -28,6 +28,7 @@ import { makePlan, KEEP, MERGE } from "./plan.js";
 import { radioPicture, holdKeys, keyList, hasNoScreen } from "./radiotop.js";
 import { validRef, refShort, defaultRef, firmwareName, betaLink } from "./version.js";
 import { verify, segments, forDevBuild } from "./manifest.js";
+import { stampedImage as stampState } from "./stamp.js";
 import { Dfu, DfuError, NormalModeError, WebUsbTransport, checkKey, usbSupported } from "./dfu.js";
 import { Link, LinkError, CableError, SerialStream, RFOUNDRY_USB, RFOUNDRY_NET, CABLES, probe, whyNoAnswer, noAnswerKey, serialSupported, serialApi, browserErrorKey, noDeviceChosen, knownRadioPort } from "./link.js";
 import { readRadio, makeBundle, openBundle, bundleFolder, notBundle, bundleName, describeFirmware, CODEPLUG_SPAN } from "./backup.js";
@@ -120,6 +121,7 @@ function languageName(code) {
 // A fresh start; reset() puts these back (a Set, an array) rather than nulling them
 const initialState = () => ({
 	task: null, step: 0, data: null, radio: null, board: null, selection: null, sim: null, fakeRadio: null,
+	look: null,		// the look card picked (radios.json looks id), null for the radio's own: the model stamped (stampedImage)
 	firmware: null,		// {manifest, image, source}
 	now: null,		// what runs on the radio: {kind: "rfoundry", probe} | {kind: "stock", version} | {kind: "unknown"}, with
 			// openfw: true when the user chose "Another open firmware" (explain.js nowFor), plus radioType and git
@@ -255,7 +257,7 @@ function analysisOffer(cand, boardId, problem = null) {
 		h("p", {}, t(internal ? "flash.analysis.text_internal" : dump ? (cand.unsure ? "flash.analysis.text_unsure" : "flash.analysis.text_dump") : "flash.analysis.text", { name })), note, send, status);
 }
 
-// the board in use by the name of the radio picked (S.radio, the one name every text uses), any other by its own
+// the board in use by the name of the card picked (asPicked), any other by its own
 const radioName = (id) => (S.radio && id && id === S.board?.id ? S.radio.name : null) || fb().boards[id]?.name || S.data?.radios?.find((r) => r.id === id || r.flash?.board === id)?.name || id || "";
 
 // Why a picked vendor file can't be used (explain.js): what happened, why, what to do, the exact message folded away,
@@ -1223,15 +1225,20 @@ function updateView() {
 // install and backup: the radio
 
 function radioView() {
-	const list = h("div", { class: "choice-grid" }, S.data.radios.map((r) => {
+	// a card for the radio, then one for each other body it ships in (its looks), as on the home page: the card picked
+	// is the model the install stamps (stampedImage)
+	const card = (r, look) => {
 		const ok = available(r, S.task === "backup" ? "backup" : "install");
-		return h("button", { class: "choice", type: "button", "aria-pressed": String((S.card || S.radio)?.id === r.id), disabled: !ok,
-			onclick: () => { selectRadio(r); next(); } },
-		h("img", { src: ROOT + r.image, alt: "" }), h("strong", {}, r.name),
-		h("span", { class: "small muted" }, r.also.join(", ")),
+		const moved = new Set((r.looks || []).flatMap((lk) => [lk.name, ...(lk.also || [])]));
+		const also = look ? (look.also || []) : r.also.filter((n) => !moved.has(n));
+		return h("button", { class: "choice", type: "button", "aria-pressed": String((S.card || S.radio)?.id === r.id && S.look === (look?.id ?? null)), disabled: !ok,
+			onclick: () => { selectRadio(r, look?.id ?? null); next(); } },
+		h("img", { src: ROOT + (look ? look.image : r.image), alt: "" }), h("strong", {}, look ? look.name : r.name),
+		h("span", { class: "small muted" }, also.join(", ")),
 		h("span", { class: "small" }, ok ? t(`status.${r.status}`) : t("flash.radio.not_yet")),
 		...variantLines(r));
-	}));
+	};
+	const list = h("div", { class: "choice-grid" }, S.data.radios.flatMap((r) => [card(r, null), ...(r.looks || []).map((lk) => card(r, lk))]));
 	const detect = button(t("flash.radio.detect"), async () => {
 		status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
 		try {
@@ -1290,7 +1297,8 @@ function variantLines(r) {
 	return [line("flash.radio.variants_supported", g.supported), line("flash.radio.variants_dev", g.dev), line("flash.radio.variants_none", g.none)].filter(Boolean);
 }
 
-function selectRadio(r) {
+function selectRadio(r, look = null) {
+	S.look = look;
 	// S.radio is a variant board's record once its variant is known: the card says whether this is another radio
 	if (S.radio && (S.card || S.radio).id !== r.id) {
 		Promise.resolve(backend().release?.()).then(() => { S.c7 = null; });
@@ -1299,7 +1307,7 @@ function selectRadio(r) {
 		S.backupParts = [];
 	}
 	S.card = r;
-	S.radio = r;
+	S.radio = asPicked(r);
 	S.board = fb().boards[r.flash.board];
 	S.selection = new Selection(r, S.data.features, S.data.variants);
 	S.selection.useVariant("full");
@@ -1312,6 +1320,13 @@ function selectRadio(r) {
 	// the same card); one picked for another card goes
 	if (r.variants?.some((v) => v.code === S.atChosen)) useVariantBoard(S.atChosen);
 	else S.atChosen = null;
+}
+
+// The radio's record under the name of the card picked: a look card (another maker's name for the same radio) gives its
+// name to every text that names the radio, S.card keeps the radio's own
+function asPicked(rec) {
+	const look = S.look && (S.card || rec).looks?.find((lk) => lk.id === S.look);
+	return look ? { ...rec, name: look.name } : rec;
 }
 
 // The card a running radio reported (variant.js cardForName: {card, board}), selected, and the page on the board it
@@ -1331,7 +1346,7 @@ function selectReported({ card, board }) {
 function useVariantBoard(code) {
 	const rec = recordFor(S.card || S.radio, code);
 	if (!rec || rec.flash.board === S.radio.flash.board) return false;
-	S.radio = rec;
+	S.radio = asPicked(rec);
 	S.board = fb().boards[rec.flash.board];
 	S.selection = new Selection(rec, S.data.features, S.data.variants);
 	S.selection.useVariant("full");
@@ -2655,6 +2670,15 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 	return box;
 }
 
+// The image a write takes: the build, verified against its manifest, with the radio's model in its image stamp
+// (stamp.js, docs/spec/image-stamp.md): the model the RadioFoundry on the radio reports (an update keeps it), else
+// what the original firmware's identity settles, else the look card picked. A board with no look models: as it is.
+function stampedImage(fw) {
+	const r = stampState(S, fw);
+	if (r.model) diag.note("image stamp", { model: r.model, why: r.why });
+	return r.image;
+}
+
 function writeView() {
 	if (!S.firmware) {	// the cable route skips the codec step, which otherwise loads it
 		ensureFirmware().then(render, (e) => out.replaceChildren(errorNotice(errorText(e), { retry: render })));
@@ -2674,7 +2698,7 @@ function writeView() {
 			prof = S.savedCodec.profile;
 			codec = await codecSegments(prof, S.savedCodec.segments, fb());
 		} else if (S.decision.mode === MERGE) ({ profile: prof, segments: codec } = await stockfw.extract(S.stock.data, S.key, fb(), fb().profiles, S.board.id));
-		const plan = makePlan(S.board, segments(fw.manifest, fw.image), S.decision.mode, codec,
+		const plan = makePlan(S.board, segments(fw.manifest, stampedImage(fw)), S.decision.mode, codec,
 			prof ? stockfw.layoutWindows(prof, fb()) : S.board.codec.windows, { vectorLast: !!S.decision.moves });
 		notePlan(plan, prof);
 		return plan;
@@ -2700,7 +2724,7 @@ function writeView() {
 // sector 3 first, so a radio that stops halfway starts in its bootloader, and the bootloader route finishes the move
 // from the same copy or file
 async function stubSegments(fw, log) {
-	const segs = segments(fw.manifest, fw.image);
+	const segs = segments(fw.manifest, stampedImage(fw));
 	if (!codecMoves()) return segs;
 	S.decision = decideCodec(S.board, fw.manifest, { haveSaved: !!S.savedCodec, savedKept: savedKept(), haveStock: stockGivesCodec(), probe: S.now.probe });
 	noteDecision();
@@ -3774,15 +3798,17 @@ async function main() {
 		simRadio.backup = { ...simRadio.backup, spi_size: 0x400000 };
 	}
 	S.backupParts = [];
-	const m = location.hash.match(/radio=(\w+)/);
+	// #radio=<id>, or <id>-<look id> for one of its looks
+	const m = location.hash.match(/radio=(\w+)(?:-(\w+))?/);
 	const r = m && S.data.radios.find((x) => x.id === m[1]);
+	const look = r && m[2] && r.looks?.some((lk) => lk.id === m[2]) ? m[2] : null;
 	// #update: the Update task (the Codeplug Editor's Update Firmware button)
 	if (/(?:^#|&)update(?:&|$)/.test(location.hash)) {
 		S.task = "update";
 		S.step = 0;
 	} else if (r && available(r, "install")) {
 		S.task = "install";
-		selectRadio(r);
+		selectRadio(r, look);
 		S.step = 1;
 	}
 	render();

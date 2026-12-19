@@ -28,21 +28,23 @@ NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1
 # tests/host/Makefile builds the engine with the same switches
 ENGINE_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
 CFLAGS := $(ENGINE_OPTS) -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os $(NO_CRC_OPT) -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
-	-fdata-sections -fno-common -Wall -Wextra -Wshadow -Wstrict-prototypes \
+	-fdata-sections -fno-common -DFMC_MS=stub_ms -DFMC_POLL=usb_poll -Wall -Wextra -Wshadow -Wstrict-prototypes \
 	-I. -I../common -I$(ROOT)/core -I$(ROOT)/platform/gd32f30x $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-core/Include) \
 	$(TP_PREFIX_MAP)
 LDFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -flto -nostdlib -nostartfiles -Wl,--gc-sections -T gd32stub.ld \
 	-Wl,-Map=$(BUILD)/gd32stub.map -Wl,--print-memory-usage -Wl,--no-warn-rwx-segments
 
-SRC := gd32stub_main.c stubeng.c gd32stub_board.c gd32stub_usb.c gd32stub_flash.c stubnand.c gd32stub_nand.c cps_lz4.c
+SRC := gd32stub_main.c stubeng.c gd32stub_board.c gd32stub_usb.c fmc.c stubnand.c gd32stub_nand.c cps_lz4.c
 OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SRC))
 vpath stubeng.c ../common
 vpath stubnand.c ../common
 vpath cps_lz4.c $(ROOT)/core/cps
+# The flash controller, shared with RadioFoundry and the first stage; its waits run on the stub's clock and serve USB
+vpath fmc.c $(ROOT)/platform/gd32f30x
 
 all: $(BUILD)/gd32stub.bin
 
-$(BUILD)/%.o: %.c ../common/stubeng.h ../common/stubnand.h $(ROOT)/core/cps/cps_lz4.h gd32stub.h gd32stub_header.h gd32stub_usb.h gd32stub_flash.h Makefile
+$(BUILD)/%.o: %.c ../common/stubeng.h ../common/stubnand.h $(ROOT)/core/cps/cps_lz4.h gd32stub.h gd32stub_header.h gd32stub_usb.h $(ROOT)/platform/gd32f30x/fmc.h $(ROOT)/boot/boot_gfx.h Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

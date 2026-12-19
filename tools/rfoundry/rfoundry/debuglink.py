@@ -286,7 +286,7 @@ class Link:
 
 
 def probe(port=None, log=None):
-    """Ask a running RadioFoundry radio for its identity. Returns a dict (board, git, codec, features, uid, port) or None when
+    """Ask a running RadioFoundry radio for its identity. Returns a dict (board, git, codec, features, model, uid, port) or None when
     no radio answers. Never raises for a missing radio or a missing pyserial."""
     ports = [port] if port else find_ports()
     if not port and not ports:
@@ -310,5 +310,5 @@ def probe(port=None, log=None):
         finally:
             link.close()
         return {"port": p, "board": v.get("board"), "git": v.get("git"), "codec": v.get("codec"),
-                "features": v.get("features", ""), "uid": uid}
+                "features": v.get("features", ""), "model": v.get("model"), "uid": uid}
     return None

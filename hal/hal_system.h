@@ -10,8 +10,8 @@
 #include <stdint.h>
 
 // Which chip the fields describe. Only the STM32F4 has the ID, flash size and option byte registers; the others fill in
-// the UID (and the GD32F30x and AT32F43x their flash size) and leave the rest 0
-enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1, HAL_CHIP_GD32F30X = 2, HAL_CHIP_AT32F43X = 3 };
+// the UID (and the GD32F30x, AT32F43x and STM32U5 their flash size) and leave the rest 0
+enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1, HAL_CHIP_GD32F30X = 2, HAL_CHIP_AT32F43X = 3, HAL_CHIP_STM32U5 = 4 };
 
 typedef struct {
 	uint32_t idcode;	// DBGMCU IDCODE (may read 0 without a debugger on some STM32F40x revisions)
@@ -32,6 +32,8 @@ typedef struct {
 enum {
 	HAL_REBOOT_NORMAL	= 0,	// system reset: the stock bootloader, then the application
 	HAL_REBOOT_ROM_DFU	= 1,	// system reset, then straight into the MCU's ROM bootloader (USB DfuSe)
+	HAL_REBOOT_LOADER	= 2,	// system reset, then the first stage's loader instead of the application
+					// (boot/README.md): a flash stub bigger than the application can stage
 };
 
 typedef struct {

@@ -130,6 +130,18 @@ void sct_pkt_codec(uint8_t out[SCT_CODEC_PKT_BYTES], const sct_codec_write_t *w)
 	out[11] = 0;
 }
 
+void sct_pkt_int_codec(uint8_t out[SCT_INT_CODEC_PKT_BYTES], uint8_t reg, uint8_t value)
+{
+	out[0] = SCT_SYNC0;
+	out[1] = SCT_SYNC1;
+	out[2] = SCT_SYNC2;
+	out[3] = 0;
+	out[4] = 2;
+	out[5] = SCT_TYPE_CODEC;
+	out[6] = reg;
+	out[7] = value;
+}
+
 uint16_t sct_pkt_end(sct_pkt_t *p, bool parity)
 {
 	if (p->bad || p->len <= SCT_HDR_BYTES)
@@ -235,6 +247,14 @@ bool sct_fields_next(sct_fields_t *it, uint8_t *id, const uint8_t **data, uint8_
 		*data = &it->p[1];
 		*len = 1;
 		take = 2;
+	} else if ((it->type & SCT_TYPE_READ) != 0 && it->left == 1 && want != 0 && want != SCT_LEN_UNKNOWN) {
+		// The ID alone (`20 43`, LEN 1): some chips answer a frame they took that way, with no status byte
+		static const uint8_t ok = SCT_ACK_OK;
+
+		*ack = true;
+		*data = &ok;
+		*len = 1;
+		take = 1;
 	} else if (want == SCT_LEN_BYTE) {
 		if (it->left < 2 || it->p[1] > it->left - 2)
 			goto bad;

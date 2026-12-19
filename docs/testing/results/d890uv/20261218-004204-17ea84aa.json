@@ -1,0 +1,2002 @@
+{
+ "board": "d890uv",
+ "commit": "17ea84aaa80d56ee841dc907749795b663007809",
+ "date": "2026-12-18T00:42:04Z",
+ "dirty": true,
+ "features": [
+  "fm",
+  "ref_trim",
+  "speaker_select",
+  "subtone",
+  "fm_tx_tones",
+  "tone_burst_key",
+  "dtmf",
+  "battery_save",
+  "am_rx",
+  "bcast_fm",
+  "rx_ext",
+  "p25",
+  "p25_trunk",
+  "p25_phase2",
+  "nxdn",
+  "nxdn_scrambler",
+  "ysf",
+  "dmr_voice",
+  "dmr_privacy",
+  "dmr_aes",
+  "dmr_data_privacy",
+  "dmr_talker_alias",
+  "dmr_gps",
+  "dmr_emergency",
+  "dmr_roaming",
+  "dmr_trunk",
+  "dmr_trunk_tx",
+  "dmr_signaling",
+  "vfo",
+  "vfo_fm",
+  "vfo_dmr",
+  "channel_list",
+  "channel_edit",
+  "zone_edit",
+  "talkaround",
+  "scan",
+  "dual_watch",
+  "beep",
+  "bt_ptt",
+  "gps",
+  "satellite_tle",
+  "gps_icon",
+  "position",
+  "dmr_data_rx",
+  "dmr_sms",
+  "dmr_tms",
+  "dmr_lrrp",
+  "dmr_udp_compress",
+  "dmr_confirmed",
+  "aprs",
+  "aprs_afsk",
+  "aprs_dmr",
+  "aprs_rx",
+  "aprs_mute",
+  "aprs_igate",
+  "hotspot",
+  "debuglink",
+  "task_stacks",
+  "debug_mem",
+  "cps_openfw",
+  "crash_log",
+  "watchdog",
+  "support_info",
+  "usb_network",
+  "usb_serial_request",
+  "dmr_ip_gateway",
+  "dmr_tx_spacing",
+  "zone_share",
+  "dmr_control_station",
+  "net_tcp",
+  "net_kiss",
+  "net_http",
+  "net_webctl",
+  "net_rigctl",
+  "net_usrp",
+  "net_aprsis",
+  "mdns",
+  "tftp",
+  "dmr_iddb",
+  "iddb_compact",
+  "snmp",
+  "ui_navigation",
+  "key_lock",
+  "channel_knob",
+  "hand_mic",
+  "ui_settings",
+  "diag",
+  "ui_color",
+  "radio_controls",
+  "settings_store",
+  "codeplug_foreign",
+  "codec_check"
+ ],
+ "firmware": {
+  "board": "AT-D890UV",
+  "codec": "sct3288-V3.01.01A6",
+  "display": "160x128x4",
+  "features": "P25,P25_TRUNK,NXDN,YSF,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,HOTSPOT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_KISS,NET_HTTP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,NET_USRP,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,AM_RX,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,USB,DEBUGLINK,HOSTLINK",
+  "git": "17ea84aa",
+  "proto": "1",
+  "view": "9"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "codeplug_write",
+  "delete_message",
+  "radio",
+  "reboot",
+  "rf",
+  "usb_switch"
+ ],
+ "kind": "run",
+ "options": {
+  "allow-codeplug-write": true,
+  "allow-reboot": true,
+  "allow-rf": true,
+  "allow-service-stop": true,
+  "allow-usb-switch": true,
+  "dmr-cc": 2,
+  "dmr-freq": 461.4625,
+  "dmr-tg": 208,
+  "fm-mhz": 461.4625
+ },
+ "sources": {
+  "am_rx": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_am.c": "8a4e87bb912d074303792c4f8e730d7f674d4732",
+   "core/radio/radio_am.h": "c8d4e0a0e0d937ceb269511a998bd808187c48a8",
+   "core/radio/radio_bands.h": "ace4ff62592490714935d3c6bbfa5413f219fe7f",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "docs/spec/airband-and-broadcast.md": "75464c9dbfc8f68eae6aa6343cf4cf8d3d147078",
+   "drivers/rf/fd6818/fd6818.c": "c08b9a25a4833fce389e4038fda7149146494103",
+   "drivers/rf/fd6818/fd6818.h": "48226b192bbc4ee6a348ffe5e9b121e714924feb"
+  },
+  "aprs": {
+   "core/aprs": "7fc301790888e142aa49cf9e09d5add46e286ba1",
+   "docs/spec/aprs.md": "976ed7570aa82037f82deab76b838afc6fb3acdb"
+  },
+  "aprs_afsk": {
+   "core/aprs/aprs.c": "9019fd6a447ea3d0f27fd6e8e2e310811fea30ec",
+   "core/aprs/aprs.h": "5d64c79146e16e553aff1b976ed93d18f8980ae6",
+   "core/aprs/aprs_ax25.c": "0a4643f1cfd548bee014d6baf9015115219227ac",
+   "core/aprs/aprs_host.c": "35b828f7b39983adfe45fa31e6dbf4252d12a897",
+   "core/aprs/aprs_int.h": "b7d05a8c797c07e014e396fa6a6b1733b26f9f19",
+   "core/codeplug/codeplug.c": "db4540c9645f9b5d4efa520c985bc48dddb7de58",
+   "core/codeplug/codeplug.h": "3f90603b34c5c92ee7e6fed3ca501d24b66ebda9",
+   "core/debuglink/debuglink_aprs.c": "df0782ce7e14b1cf0a382295869ad8314f787bb4",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/ui/ui_aprs.c": "c29fe9d9c98702e381c729e067adb682f307e24f",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "docs/spec/aprs.md": "976ed7570aa82037f82deab76b838afc6fb3acdb",
+   "platform/hrc7000/hrc_afsk.c": "ebb11b34cda45a9ec4b7deb022f3b44ec967e89a",
+   "platform/hrc7000/hrc_afsk.h": "31878045aa5692991cce7a43ac6861655a7b2f20"
+  },
+  "aprs_dmr": {
+   "docs/spec/aprs.md": "976ed7570aa82037f82deab76b838afc6fb3acdb"
+  },
+  "aprs_igate": {
+   "core/aprs/aprs_ax25.c": "0a4643f1cfd548bee014d6baf9015115219227ac",
+   "core/debuglink/debuglink_aprs.c": "df0782ce7e14b1cf0a382295869ad8314f787bb4",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "docs/spec/aprs.md": "976ed7570aa82037f82deab76b838afc6fb3acdb"
+  },
+  "aprs_mute": {
+   "docs/spec/aprs.md": "976ed7570aa82037f82deab76b838afc6fb3acdb"
+  },
+  "aprs_rx": {
+   "core/aprs/aprs.c": "9019fd6a447ea3d0f27fd6e8e2e310811fea30ec",
+   "core/aprs/aprs.h": "5d64c79146e16e553aff1b976ed93d18f8980ae6",
+   "core/aprs/aprs_ax25.c": "0a4643f1cfd548bee014d6baf9015115219227ac",
+   "core/aprs/aprs_int.h": "b7d05a8c797c07e014e396fa6a6b1733b26f9f19",
+   "core/debuglink/debuglink_aprs.c": "df0782ce7e14b1cf0a382295869ad8314f787bb4",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/radio/radio_ysf.c": "8c96fe08dac3257ceaa59a8658c32a321a68989e",
+   "core/radio/spk_aux.h": "67830c688db488b831e7bd60dd3d8432dfbc51d6",
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_aprs.c": "c29fe9d9c98702e381c729e067adb682f307e24f",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "core/ui/ui_svc.h": "a2441eec6ce9089772a85a420edc5099138b8a05",
+   "core/ui/ui_svc_aprs.c": "1754a28145a1249c5fb02621800acf6393a93340",
+   "core/ui/ui_svc_data.c": "35c92b83ab474ec639c49c9dbec5fca193f6f07f",
+   "core/ui/ui_svc_stub.c": "4ce505c5e27ebea97b78938608f7d9e66fd4c582",
+   "core/usbaudio/audio_mux.c": "717332df5ef3195c2f80a9684b0c60a078709458",
+   "core/usbaudio/audio_mux.h": "98ec45214584f4ecaad15dd384b9fc7addf4446a",
+   "docs/spec/aprs.md": "976ed7570aa82037f82deab76b838afc6fb3acdb",
+   "platform/hrc7000/fm_rx_audio.c": "163b1543cdf73f2bf861e99c675d085472515d9b",
+   "platform/hrc7000/fm_rx_audio.h": "168b42262f30dbc81af9403da21e7c4c7e94f225",
+   "platform/hrc7000/hrc_afsk.c": "ebb11b34cda45a9ec4b7deb022f3b44ec967e89a",
+   "platform/hrc7000/hrc_afsk.h": "31878045aa5692991cce7a43ac6861655a7b2f20"
+  },
+  "battery_save": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "bcast_fm": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_bands.h": "ace4ff62592490714935d3c6bbfa5413f219fe7f",
+   "core/radio/radio_bcast.c": "878ddeb69896b8ad7f8b5150ac03d0fb0f2bd6a8",
+   "core/radio/radio_bcast.h": "97eb89e9fd9c75486918bcf96b21178f7cdc794e",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc.h": "a2441eec6ce9089772a85a420edc5099138b8a05",
+   "core/ui/ui_svc_radio.c": "f87033317a42ee7127dc6fdaf5cb96e3c79db240",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/airband-and-broadcast.md": "75464c9dbfc8f68eae6aa6343cf4cf8d3d147078",
+   "platform/hrc7000/bcast_hrc.c": "8f633696af6d2346fd241d5f4caf6dbbe9c7f952"
+  },
+  "beep": {
+   "core/debuglink/debuglink.c": "98c77d0ae7aa33f637f58b82a96a851373d7d457",
+   "core/debuglink/debuglink_view_radio.c": "fbb5d17991de83dac513938e190f8eb88c8a2740",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/beep.c": "caa120549114793cf25fdb334d4507ee8dc61ec0",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_keys.h": "924810c44e017b921614d522951d174bb4c0d4df",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/radio/radio_task.c": "be09fb9881159f6326ee1e12badc60858736e0b7",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc_radio.c": "f87033317a42ee7127dc6fdaf5cb96e3c79db240",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a",
+   "platform/stm32f4/hrc/i2s_pcm.c": "47cb52d28ac68a9839036e06027f02e86d8b76df",
+   "platform/stm32f4/hrc/i2s_pcm.h": "ff340ec381903124f5e2e1b57989961ae5b13c14"
+  },
+  "bt_ptt": {
+   "core/bt": "3119c99076802bc7ac5de8df8113ade1172b3c4c",
+   "docs/spec/bluetooth.md": "a172eeb8f28970429665f123adf806271fb1e61a",
+   "drivers/bluetooth": "6e0378a080da6432118dc1882ff587f56caeb8ae",
+   "hal/hal_bt.h": "1e79b140db1611d0a5bf2a64234acf6c4248f33a"
+  },
+  "channel_edit": {
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_nav.h": "1dca77782a6366ca657730a4cfb026e8b1068845",
+   "core/ui/ui_rooms.c": "23c125ec8feeadb365217cffa288f9a7bd6e051d",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "channel_knob": {
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f",
+   "drivers/input/quadrature": "b41be3eb619bd76b9f2a374a862096568ec9574a"
+  },
+  "channel_list": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "codec_check": {
+   "docs/spec/codec-placement.md": "5ff5a9161c5d00a983a0896c7435db3dc1972cd6",
+   "tools/rfoundry/rfoundry": "1f8e035589364961d4815de44c40d885c155d96b"
+  },
+  "codeplug_foreign": {
+   "core/codeplug/codeplug.c": "db4540c9645f9b5d4efa520c985bc48dddb7de58",
+   "docs/spec/codeplug-native.md": "1a8dd2e566f9ba7ea6e75cfd4fc3b9d089b01920"
+  },
+  "cps_openfw": {
+   "core/cps": "8660e1225ed0120a28a63d6a4038bbde17f155e7",
+   "docs/spec/cps-protocol.md": "23bf30e0636032d3576e1582eeb01c2d3f0ac720"
+  },
+  "crash_log": {
+   "core/crash": "2524f273af0bb18a813578cd63e3b62408136e52",
+   "core/debuglink/dl_fmt.c": "aaf91e4c8b4bfc4846080dcc44d2bdfd3315d3e3",
+   "docs/spec/crash-log.md": "08b6d0b74b25ed0eeffb4ca6d6fac81ed61630f7"
+  },
+  "debug_mem": {
+   "core/debuglink/debuglink_chipreg.c": "f4fdecb992c7a67f60589480bdcdad59461a60e9",
+   "core/debuglink/debuglink_proto.h": "4b76644211cf1568432242921fc49d40cc4cb455",
+   "core/debuglink/dl_mem.h": "d1039195a5a38b78a7dbcd0c2e47f1ce5c25045a",
+   "core/debuglink/dl_mem_target.c": "55ef18db58b321d8062e9d56aeb6a965b9f87bfc",
+   "docs/spec/debuglink.md": "9704920addeb1ce0840a4d12460410bfbfe17abf",
+   "platform/hrc7000/system.c": "9b2d7e8242d10c0a917572ba2b7acbdd9046f719"
+  },
+  "debuglink": {
+   "core/cps/cps_lz4.c": "9db5be173bde99a3f2d250480ad4eeacf463d987",
+   "core/debuglink": null,
+   "core/debuglink/dl_fmt.c": "aaf91e4c8b4bfc4846080dcc44d2bdfd3315d3e3",
+   "core/debuglink/dl_frame.c": "412b8045f8ec30b661c477d9d818ab5bd75f90f2",
+   "docs/spec/debuglink.md": "9704920addeb1ce0840a4d12460410bfbfe17abf"
+  },
+  "diag": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "dmr_aes": {
+   "core/dmr/dmrAes.c": "fee5fe86579668da6c603dc69607d9236f48a09e",
+   "core/radio/radio_aes.c": "4310525849cbae625839b0385f448d52fcde7e74",
+   "docs/spec/dmr-voice.md": "c96ccfef930f01c9e8406536b8627f690be8b6c5"
+  },
+  "dmr_confirmed": {
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_control_station": {
+   "core/debuglink/debuglink.c": "98c77d0ae7aa33f637f58b82a96a851373d7d457",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/dmr/dmrDataService.h": "488f87cdd2babe014040a982556a647bb518c803",
+   "core/hostlink/hostlink_net.c": "66d1b927b6466069ef8677ce2d8cf37c19c1693b",
+   "core/hostlink/hostlink_net.h": "1e778c8717782f88effa7e2fa8d4023e17c0e622",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/usb-network.md": "e385c2f41ab796bd517826f7c6971dbff75834c7"
+  },
+  "dmr_data_privacy": {
+   "core/dmr/dmrData.c": "65ee86641f888ff106369882ebd71018f420d0a7",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/dmr/dmrPrivacy.c": "c295782de5fe3659ce0fbbe0efcbaa57e60ebcd2",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_data_rx": {
+   "core/dmr/dmrData.c": "65ee86641f888ff106369882ebd71018f420d0a7",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/dmr/dmr_data_api.h": "16ea24aa960651470ec366f60c81472bc8aa1510",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_emergency": {
+   "core/dmr/dmr_emergency.c": "d130d30ec9e68f855360fea0d9821494da604af2",
+   "docs/spec/dmr-emergency.md": "86d67a01cebc62626094411e46072637abfc58b9"
+  },
+  "dmr_gps": {
+   "core/debuglink/debuglink_view_dmr.c": "77409482041108a2cf28c3da32195902592cdfba",
+   "core/dmr/call/dmr_call.c": "26763e4e1d82cad040c80f9493e0ff746b19691e",
+   "core/dmr/call/dmr_call.h": "33eac0d57964a99db5ff262e5ee6a91684455e5b",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/position/position.h": "6089e023eb453dfcb0cb7fdec1762a8bf41da2fa",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/settings/settings.h": "27b07073a63d92ce67cd5abedea9309e8c2b2504",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc.h": "a2441eec6ce9089772a85a420edc5099138b8a05",
+   "docs/spec/dmr-voice.md": "c96ccfef930f01c9e8406536b8627f690be8b6c5"
+  },
+  "dmr_iddb": {
+   "core/codeplug/dmr_iddb.c": "0f4a8276ee574f975f9068956749aff187b3b8d0",
+   "core/codeplug/dmr_iddb.h": "57369f90ec3f2c20e7fdbc6e89bba178605911ba",
+   "core/debuglink/debuglink_iddb.c": "1f82f9dee494ca95239f80f3ad12f24dc421f681",
+   "docs/spec/open-firmware-cps.md": "49bc9232c6d5da4fdee1370eb654721d75247454"
+  },
+  "dmr_ip_gateway": {
+   "core/dmr/dmrAirQueue.c": "f04f2a8d3ac3d36827b7e865e55c22c5f8273108",
+   "core/dmr/ipGateway.c": "fd796dbaea92b02b1eb9b05b85c33828ceb302e5",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_lrrp": {
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_privacy": {
+   "core/dmr/dmrPrivacy.c": "c295782de5fe3659ce0fbbe0efcbaa57e60ebcd2",
+   "docs/spec/dmr-voice.md": "c96ccfef930f01c9e8406536b8627f690be8b6c5"
+  },
+  "dmr_roaming": {
+   "core/debuglink/debuglink.h": "11f39fbbb0eb144e7cb070d76e6b1dfc644d27e2",
+   "core/debuglink/debuglink_view_radio.c": "fbb5d17991de83dac513938e190f8eb88c8a2740",
+   "core/debuglink/debuglink_view_roam.c": "df4c952fdbcc79967149705dbda9e99dddb94d7d",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/radio/radio_task.c": "be09fb9881159f6326ee1e12badc60858736e0b7",
+   "core/radio/roam.c": "d588cf09f410cf9a749cf50abb38a862feb4fa71",
+   "core/radio/roam.h": "937b2a6413611d95f0680a819ee875bdb8bd356d",
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_find.c": "340b429a211dd9be694839c483f5dd32ad5f07d3",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "core/ui/ui_svc_radio.c": "f87033317a42ee7127dc6fdaf5cb96e3c79db240",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/dmr-roaming.md": "e413cf10c3dc298cb226e54011d0d58a96895848"
+  },
+  "dmr_signaling": {
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/ui/ui_svc_data.c": "35c92b83ab474ec639c49c9dbec5fca193f6f07f",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_sms": {
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc_data.c": "35c92b83ab474ec639c49c9dbec5fca193f6f07f",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_talker_alias": {
+   "core/dmr/call/dmr_call.c": "26763e4e1d82cad040c80f9493e0ff746b19691e",
+   "core/dmr/call/dmr_call.h": "33eac0d57964a99db5ff262e5ee6a91684455e5b",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "docs/spec/dmr-voice.md": "c96ccfef930f01c9e8406536b8627f690be8b6c5"
+  },
+  "dmr_tms": {
+   "core/debuglink/debuglink_view_ext.c": "4a35260fd85961c2bb61004c4783476888b18953",
+   "core/dmr/dmrData.c": "65ee86641f888ff106369882ebd71018f420d0a7",
+   "core/dmr/dmrData.h": "d800d161b4ab25e7bb74e33854379a5d7677ecea",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "core/dmr/dmrDataService.h": "488f87cdd2babe014040a982556a647bb518c803",
+   "core/dmr/dmr_data_api.h": "16ea24aa960651470ec366f60c81472bc8aa1510",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_trunk": {
+   "core/debuglink/debuglink_t3.c": "81fa80138a222d0ef929587ade1a736be2b88751",
+   "core/dmr/trunk": "57d92f0c65538111273ae29e71d47e3ced54c23c",
+   "core/radio/radio_trunk.c": "32817da028208ca4a4ea85705dbce9b9c73c95af",
+   "core/radio/radio_trunk.h": "8788810e981fe571db40dd3a97e558099e423012",
+   "docs/spec/dmr-trunking.md": "ab9bf26b6b4ad0928668f2def73dbf225dc76d75"
+  },
+  "dmr_trunk_tx": {
+   "core/debuglink/debuglink_t3.c": "81fa80138a222d0ef929587ade1a736be2b88751",
+   "core/dmr/trunk": "57d92f0c65538111273ae29e71d47e3ced54c23c",
+   "core/radio/radio_trunk.c": "32817da028208ca4a4ea85705dbce9b9c73c95af",
+   "core/radio/radio_trunk.h": "8788810e981fe571db40dd3a97e558099e423012",
+   "docs/spec/dmr-trunking.md": "ab9bf26b6b4ad0928668f2def73dbf225dc76d75"
+  },
+  "dmr_tx_spacing": {
+   "core/dmr/dmrAirQueue.c": "f04f2a8d3ac3d36827b7e865e55c22c5f8273108",
+   "core/dmr/dmrDataService.c": "340931efced23882c6cb7b988c49011c032f63d2",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_udp_compress": {
+   "core/debuglink/debuglink_dmr_data.c": "c7533be858604c6b80c4a9eb06f2fc71ff6b66f2",
+   "core/dmr/dmrData.c": "65ee86641f888ff106369882ebd71018f420d0a7",
+   "core/dmr/dmrData.h": "d800d161b4ab25e7bb74e33854379a5d7677ecea",
+   "core/dmr/ipGateway.c": "fd796dbaea92b02b1eb9b05b85c33828ceb302e5",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "docs/spec/dmr-data.md": "f7237054e6319d2b99a89e625d37a120d6412738"
+  },
+  "dmr_voice": {
+   "core/dmr/ambe": "2c967b61728bfed006185ce54aa6d2d7f8a91c08",
+   "core/dmr/call": "3992966f764e16410f274680a972bbaf3399cfcd",
+   "core/dmr/fec": "a8af910ab5424c8ebc6ae77193a2a5342f0b7c4e",
+   "docs/spec/dmr-voice.md": "c96ccfef930f01c9e8406536b8627f690be8b6c5",
+   "drivers/modem": "30da2b340a0fb46cbf6f1e9e40e96e04dee139bf",
+   "hal/hal_dmr_modem.h": "f62650886b10d58d0e1ef5c86160bef99d5c86f9",
+   "hal/hal_vocoder.h": "6253b6791371d3cf06ab7b27273bf90d3f48f0f2"
+  },
+  "dtmf": {
+   "core/debuglink/debuglink_view_radio.c": "fbb5d17991de83dac513938e190f8eb88c8a2740",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/input/input_task.c": "73f4c5d07ec6001c8049460be9f18e1ce3f0847e",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/radio/radio_task.c": "be09fb9881159f6326ee1e12badc60858736e0b7",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a",
+   "drivers/audio/line_tap/line_tap.c": "953e447f4122d9a65a8df33d8a8aeade805e5620",
+   "drivers/audio/line_tones/line_tones.c": "a5804f24a87f1cbc7f6a04ac9fddb5400640031c",
+   "drivers/audio/sample_tap/sample_tap.c": "4dc99dd631b3a9774b6fe8b7f65f33905793b5ed",
+   "drivers/audio/sample_tap/sample_tap.h": "25fefab9a6bdf847e2097723bb87257b2d007484",
+   "hal/hal_radio.h": "10147d558ce4515adcba702824446da6b0364247"
+  },
+  "dual_watch": {
+   "core/debuglink/debuglink_view_radio.c": "fbb5d17991de83dac513938e190f8eb88c8a2740",
+   "core/input/keyassign.h": "fc4839232b0fc4800b903d33529e4b5bc729f7b6",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/radio/radio_task.c": "be09fb9881159f6326ee1e12badc60858736e0b7",
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_dual.c": "f631422e39db6c6045829239555707ce490b1e58",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_nav.h": "1dca77782a6366ca657730a4cfb026e8b1068845",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "core/ui/ui_screens.h": "e877de7392fd165ce55ba88e6cadd7c0b868cb34",
+   "core/ui/ui_svc.h": "a2441eec6ce9089772a85a420edc5099138b8a05",
+   "core/ui/ui_svc_radio.c": "f87033317a42ee7127dc6fdaf5cb96e3c79db240",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "fm": {
+   "core/radio": "4fdc9585ff227ecd3fd793d3e6a281b4ed6917b2",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a",
+   "drivers/rf": "4763695b44c599773b30f8c744ac383617eba340",
+   "hal/hal_audio.h": "7bc8fdf727d5b3aed5beba83d593bee8e0157d17",
+   "hal/hal_radio.h": "10147d558ce4515adcba702824446da6b0364247"
+  },
+  "fm_tx_tones": {
+   "core/debuglink/debuglink.c": "98c77d0ae7aa33f637f58b82a96a851373d7d457",
+   "core/debuglink/debuglink_view_radio.c": "fbb5d17991de83dac513938e190f8eb88c8a2740",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/input/input_forward.c": "41990e218e0c5bdc73735743f2ffd733e24f2f67",
+   "core/input/keyassign.c": "fbd218af39183e7dd9756f3e129875378489aed8",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a",
+   "drivers/audio/line_tap/line_tap.c": "953e447f4122d9a65a8df33d8a8aeade805e5620",
+   "drivers/audio/line_tones/line_tones.c": "a5804f24a87f1cbc7f6a04ac9fddb5400640031c",
+   "drivers/audio/sample_tap/sample_tap.c": "4dc99dd631b3a9774b6fe8b7f65f33905793b5ed",
+   "drivers/audio/sample_tap/sample_tap.h": "25fefab9a6bdf847e2097723bb87257b2d007484"
+  },
+  "gps": {
+   "docs/spec/position.md": "d59f0852af67b7313d5072e97fcbd6a7201d4db6",
+   "drivers/gps": "2e0d1d67b16a7a1f12c09c94edaa2cec7c3ddda4",
+   "hal/hal_gps.h": "8fffd00200dab6e0917a7c26a589d7e493dc4ed9",
+   "platform/hrc7000/gps_hrc.c": "502b8d96fe7a82cd07b22b6f02de98a50814e168",
+   "platform/stm32f4/gps_uart": "133b43c022c8ed6a9550f100e35a5b3e622a98b7"
+  },
+  "gps_icon": {
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "hand_mic": {
+   "docs/spec/debuglink.md": "9704920addeb1ce0840a4d12460410bfbfe17abf",
+   "drivers/input/anytone_mic": "a03fca90da96002a028c02169bdc5d2a53e15297",
+   "drivers/input/serialmic": "e01fc46defac84126776470479341d5273bfa24f",
+   "hal/hal_input.h": "ce5bd5b27c0bd03b5de80b17cc759a8d2ac86e34"
+  },
+  "hotspot": {
+   "core/hostlink": "fcf4e8aade8308691ee6726517d845f3df3d86fa",
+   "core/hotspot": "ef1c1007a5dfca06ad8be74443b42166415bfc96",
+   "docs/spec/mmdvm-protocol.md": "7c271314e5027dd8f8d0c3b95363306480a83d3a"
+  },
+  "iddb_compact": {
+   "core/codeplug/dmr_iddb.c": "0f4a8276ee574f975f9068956749aff187b3b8d0",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "docs/spec/iddb-compact.md": "5ccd0faaab62b305de4f39b67765674fb9549447"
+  },
+  "key_lock": {
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "mdns": {
+   "core/net/mdns.c": "9c053da56d2ddad20ca995f261b704e1bbf80fd2",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "docs/spec/mdns.md": "817e5f55c5c8d0f6bf504ada7b84888f8903de55"
+  },
+  "net_aprsis": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "core/net/aprsis.h": "7c3002f7f414cc1b1a9fe3ce19bb23011207f70e",
+   "core/net/http.c": "6188ef9d5dcd2c2ac46dde3b5c956ad7da51b63b",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/settings/settings.h": "27b07073a63d92ce67cd5abedea9309e8c2b2504",
+   "docs/spec/aprs.md": "976ed7570aa82037f82deab76b838afc6fb3acdb"
+  },
+  "net_http": {
+   "core/net/http_assets": "ab82738f728792515b27934c78355ac6536f832b",
+   "core/net/webctl_assets": "b3f81f0848e5143ef07f12bcd13d1b1545ce45b5",
+   "docs/spec/tcp-services.md": "32345fa57330ab6ef8b8fcca360e5fc89363e757",
+   "tools/gen_http_assets.py": "0983632a991be1fa6843e330880a4efb4aeb8149",
+   "tools/gen_webctl_assets.py": "f31c0e713b163f98f5a9986e9b5f766830bcefe4"
+  },
+  "net_kiss": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/net/kiss_tcp.c": "bbc81af1e68295564448b03ac20e806b256dbeb0",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/net_svc.h": "0e5001eb070941423732ab2fcb50b46fb5e9fe8e",
+   "docs/spec/tcp-services.md": "32345fa57330ab6ef8b8fcca360e5fc89363e757"
+  },
+  "net_rigctl": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/net_svc.h": "0e5001eb070941423732ab2fcb50b46fb5e9fe8e",
+   "core/net/rigctld.c": "78844eebecce389843f7e63b191b4193d8044c17",
+   "docs/spec/tcp-services.md": "32345fa57330ab6ef8b8fcca360e5fc89363e757"
+  },
+  "net_tcp": {
+   "core/net/aprsis.c": "4286a4c6c52d9015e108369dc742c66c2d05158b",
+   "core/net/http.c": "6188ef9d5dcd2c2ac46dde3b5c956ad7da51b63b",
+   "core/net/kiss_tcp.c": "bbc81af1e68295564448b03ac20e806b256dbeb0",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/rigctld.c": "78844eebecce389843f7e63b191b4193d8044c17",
+   "core/net/tcp.c": "9306676416763e745e4b7a8cc087e51b7000d86b",
+   "docs/spec/tcp-services.md": "32345fa57330ab6ef8b8fcca360e5fc89363e757"
+  },
+  "net_usrp": {
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/usbaudio/audio_mux.c": "717332df5ef3195c2f80a9684b0c60a078709458",
+   "core/usbaudio/pcm_slip.c": "d512726008073e7b09e8ac10f5ff6a9d540befeb",
+   "core/usbaudio/usrp.c": "b4eaf1ba56613261af041d0789747fc8e3f5adcc",
+   "core/usbaudio/usrp_net.c": "f83eb0d764de3697f5b60c2adeb110525a67a8a2",
+   "docs/spec/usb-audio.md": "1162128db4a1ab150d9347335d58cd27fbbc86e9"
+  },
+  "net_webctl": {
+   "core/net/http_assets": "ab82738f728792515b27934c78355ac6536f832b",
+   "core/net/radio_ctl.c": "e72da68128ecba37f122d1922fd2c664ae7ddd52",
+   "core/net/webctl.c": "a671e729c1dae5ba9bd7ff9a8d8efe9518ce6ac3",
+   "core/net/webctl_assets": "b3f81f0848e5143ef07f12bcd13d1b1545ce45b5",
+   "core/net/ws.c": "a4f6ad4ff759766adc5d784c2d862dfead81f484",
+   "docs/spec/tcp-services.md": "32345fa57330ab6ef8b8fcca360e5fc89363e757",
+   "tools/gen_webctl_assets.py": "f31c0e713b163f98f5a9986e9b5f766830bcefe4"
+  },
+  "nxdn": {
+   "core/air": "b835e637a1b16bebd84d119a848771a18f33ff06",
+   "core/debuglink/debuglink_view_nxdn.c": "74717ba79636239caf3578a42833bc521656ac64",
+   "core/fec": "9308bfa93c0bb5b643e2e89a9e2b8430fd44a660",
+   "core/nxdn": "413fd1d79dceb39b79317fe204adaf9b9c249ef5",
+   "core/radio/radio_air.h": "178bac7b91b21990ac35a0c19c96f0f711f3a509",
+   "core/radio/radio_nxdn.c": "2d785e8936a483316699b6f88dca430d573ac3f7",
+   "core/radio/radio_nxdn.h": "fa35c15ca601fe4774b55c5f148df1197b3497db",
+   "docs/spec/nxdn.md": "9f2de24d2362fe7fe096bec7676c5dc37d8acbd5"
+  },
+  "nxdn_scrambler": {
+   "core/nxdn/nxdn_call.c": "17913e8c3ce26d715f8b35e24c439e0f291b9cd2",
+   "core/nxdn/nxdn_engine.c": "a5c5659325be6773aef623923acf95d6ae954b9c",
+   "core/nxdn/nxdn_scramble.c": "f7fb7518963cac5781bb8c0b8e2d3a477b78c285",
+   "docs/spec/nxdn.md": "9f2de24d2362fe7fe096bec7676c5dc37d8acbd5"
+  },
+  "p25": {
+   "core/air": "b835e637a1b16bebd84d119a848771a18f33ff06",
+   "core/fec": "9308bfa93c0bb5b643e2e89a9e2b8430fd44a660",
+   "core/imbe": "244c29806120cbd07d40e71e5be593c47dfc60df",
+   "core/mbe": "7181b4b50b6b2fb565838bb0e5ec4989b3fabfc9",
+   "core/p25": "81dae2cd4259114bf710f9f99312a53df73ffdff",
+   "core/radio/radio_p25.c": "8620a54e811f216cba014a13baaf2955d29784ec",
+   "core/radio/radio_p25.h": "cf319acea6066a8b2ee1e907d3a54fec1f8ca7bf",
+   "docs/spec/p25.md": "ec07227e63d2a0c21e183d4a1717707fa63d8229",
+   "hal/hal_air.h": "da0365165aed0cfb943b22309c8c532111608542",
+   "hal/hal_baseband.h": "a8fb478321097100eed56d9d93b2a0feb60d7372"
+  },
+  "p25_phase2": {
+   "core/p25/p25p2.h": "5688239a9a0dc255040571f0b903241ca59d3bb0",
+   "core/p25/p25p2_burst.c": "7e674283899d0f8069cad0c134a1a43203c6aa8f",
+   "core/p25/p25p2_mac.c": "a139140e045d36f5de911f9bf24a6261d308df59",
+   "core/p25/p25p2_rx.c": "db638561109e86315d3e1611cfc9696058f5021d",
+   "core/p25/p25p2_rx.h": "02421b2aa1e4fead820ca8917b55bab1d1039f05",
+   "core/p25/p25p2_scramble.c": "2ac7f0bb9f52344bc587b38d10a112c756555bc2",
+   "docs/spec/p25-phase2.md": "3faf8a1d54330deadf706e83cab51c424e4eaa5f"
+  },
+  "p25_trunk": {
+   "core/p25/p25_follow.c": "4025bfb7cc5a4fb4d215459a1428116192366849",
+   "core/p25/p25_tsbk.c": "5f2e0fdfda6eb3fc4dd8967443c0ed75e35a3ee1",
+   "core/radio/radio_p25.c": "8620a54e811f216cba014a13baaf2955d29784ec",
+   "docs/spec/p25-trunking.md": "bf2b555ab1ca929a16f979f0a2164d2d86344ad1"
+  },
+  "position": {
+   "core/debuglink/debuglink_position.c": "f8a06df25f9f56c398b753f854de235ec2387ca7",
+   "core/position": "b9fd2c7ff11aaa6a8804450c2e479c9cddc48e3f",
+   "core/ui/ui_position.c": "f6c06cafccf9d99d5ffbe44ea6d9e1f9f4bb4ede",
+   "docs/spec/position.md": "d59f0852af67b7313d5072e97fcbd6a7201d4db6"
+  },
+  "radio_controls": {
+   "core/radio": "4fdc9585ff227ecd3fd793d3e6a281b4ed6917b2",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "ref_trim": {
+   "core/radio/ref_trim.c": "0c4fc52a5af319b0e8932fa0061b490dd4c08a0f",
+   "core/radio/ref_trim.h": "a976722e6a723c5e0dba4da3795c415314a5622e",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "rx_ext": {
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc.h": "a2441eec6ce9089772a85a420edc5099138b8a05",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a",
+   "hal/board.h": "6c2d0c22a90eff62e5220fc0974088894e24375c"
+  },
+  "satellite_tle": {
+   "boards/db25d/nand_db25d.c": "d7e7445646198a185685afca65431ef0c6c9f369",
+   "boards/dm1801pro/board.c": "97a7772f2efede6e9e33fc647b022756a8b24441",
+   "boards/dm32/board.c": "8f81b8d1aca3591bfc1d81e328ff3dd46ca5b819",
+   "boards/gd88/flash_gd88.c": "5dbb4cb85020a652c4358e5a012919b51dd088cf",
+   "boards/md380/flash_md380.c": "c3d6b4b2e1c1f5112e9a2a921a470ca6f2c48197",
+   "boards/md9600/store_md9600.c": "499bc32b540195dc1896be993dfb9d08f7544d1c",
+   "boards/uv380_family/flash_uvf.c": "d1cac265e87608baf8bb4b482a07e785ed3d4450",
+   "core/debuglink/debuglink_satellite.c": "555bc0a2af6f5980d1e72608bf3106b64620ddf5",
+   "core/debuglink/debuglink_view.c": "a335ad9a0e7933e8ccf24734a7aa25b1fcc2a5ba",
+   "core/position/position.c": "96bb1bc75f2d5839dda0a9b1f0d837f54acf7042",
+   "core/radio/radio_task.c": "be09fb9881159f6326ee1e12badc60858736e0b7",
+   "core/satellite": "64ca9a70bda965c8f4bb58de3059222007190605",
+   "core/ui/ui_satellite.c": "ef01aa80b84352d0de17b5b75c3ca2d4f5920e8d",
+   "docs/spec/satellite.md": "a8461a4bda5582c160b4cffe1e7e39a994f76118",
+   "hal/hal_flash.h": "99cba9efac327e45ab581b5ed13637f038d45ed2"
+  },
+  "scan": {
+   "core/debuglink/debuglink_view_radio.c": "fbb5d17991de83dac513938e190f8eb88c8a2740",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/radio/radio_task.c": "be09fb9881159f6326ee1e12badc60858736e0b7",
+   "core/radio/scan.c": "28a27f9a56e6b4ff8d181c5c0b2441518f54f998",
+   "core/ui/ui_svc_radio.c": "f87033317a42ee7127dc6fdaf5cb96e3c79db240",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "settings_store": {
+   "core/settings": "2034746255dde0a0980ff95a550c6d5b225391d0",
+   "core/storage": "2fac0fffc9c4fd49e6ca7b92b3d2cef440c62e70",
+   "docs/spec/settings-store.md": "9dfec8976143457e9e86f8196282f469d98fa342"
+  },
+  "snmp": {
+   "core/snmp": "dc25551a5328ad7aa5c819fce3ab62be581688b8",
+   "docs/spec/snmp.md": "948cce8d00e5ebcdffc3787c38dab3f8e4b7bf05"
+  },
+  "speaker_select": {
+   "core/debuglink/debuglink_view_radio.c": "fbb5d17991de83dac513938e190f8eb88c8a2740",
+   "core/radio/speaker_out.c": "e567f8d07aed4689ddbf3d816c6c1218345dc471",
+   "core/radio/speaker_out.h": "528ba6ca3e6f571284e3cdf10f147d8de498ca09",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc.h": "a2441eec6ce9089772a85a420edc5099138b8a05",
+   "core/ui/ui_svc_radio.c": "f87033317a42ee7127dc6fdaf5cb96e3c79db240",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "subtone": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/radio/tones.c": "16903a7457681d39d4424571e89a6c15502f8ec6",
+   "core/radio/tones.h": "c30292ff05c9d7f0a04f2556f6b5db4d1a8da0c9",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "support_info": {
+   "core/support": "eac0156c3229391e7f51883bda18d6ffdc13b0dd",
+   "docs/spec/support-info.md": "ab65070be0e261147ab99d77f6d2036492ace82f"
+  },
+  "talkaround": {
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "task_stacks": {
+   "core/app/task_stack.c": "6c6de39203f316c0b6b4af84a29ade80268b0d29",
+   "docs/spec/debuglink.md": "9704920addeb1ce0840a4d12460410bfbfe17abf"
+  },
+  "tftp": {
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/net_services.c": "078e25451c8bc79f53d156bdfce2a0252101c2d5",
+   "core/net/tftp.c": "e5d2fe92a451da17b3788e1154c948e27732519b",
+   "core/net/tftp_codeplug.c": "b873a2f296335ed4f1a2ce95886ce67a8267eca2",
+   "docs/spec/tftp.md": "e7ca0d2614a188dd2d4a69254eeef5a16c1d0e55"
+  },
+  "tone_burst_key": {
+   "core/debuglink": "f615f131723f723597b7b72d66781c91a95d2f79",
+   "core/input": "9fbeb65f76f3abfd05ec3c4598bcd58c309dd20a",
+   "core/radio": "4fdc9585ff227ecd3fd793d3e6a281b4ed6917b2",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/radio-features.md": "1cdca67a1fe6dcae458abee63d34980d9338026a"
+  },
+  "ui_color": {
+   "core/ui/ui_gps.c": "46ec6ae2c01afd56afe6e406a4e84314c09caa17",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "ui_navigation": {
+   "core/input": "9fbeb65f76f3abfd05ec3c4598bcd58c309dd20a",
+   "core/ui": "6b1613f65cca67e2d39670f1c7721a3ccc82ae87",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "ui_settings": {
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_nav.h": "1dca77782a6366ca657730a4cfb026e8b1068845",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "usb_network": {
+   "core/debuglink/debuglink.c": "98c77d0ae7aa33f637f58b82a96a851373d7d457",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/hostlink/hostlink.c": "db9b8508b3502f02618c2c8b5a5fd4431dd49972",
+   "core/hostlink/hostlink.h": "3720e13fef5e0dedd147437a9689402d0faceea0",
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/usb-network.md": "e385c2f41ab796bd517826f7c6971dbff75834c7",
+   "drivers/usb/tusb_config.h": "3e3354fd36de427d0f0016dfecd67a22f33422a4",
+   "drivers/usb/usb_device.c": "38c6a6b9d537af65df52233e9fb7f39eb50c27c2",
+   "drivers/usb/usb_device.h": "907ee6868ed54557913e51c771df9c1254f565c9",
+   "drivers/usb/usb_ncm.c": "adb91b3eada50c80920d5a4f849005fe18b79e14",
+   "drivers/usb/usb_ncm.h": "775ba4ebe3daac52f21e4bec5b3478c7564c2abf",
+   "platform/at32f43x/platform.mk": "d06dfc04295aa0dc4ed87942368958ec84311dc8",
+   "platform/gd32f30x/platform.mk": "23dbf6e7033cda4ea634b7f351bdf6e5da94b2d4",
+   "platform/stm32f4/platform.mk": "191429af8622fa9bee55acdb0cb42d3d010dc489",
+   "platform/stm32u5/platform.mk": "a5d985be0c69f3775949c3ccd4df09e9a6f32548"
+  },
+  "usb_serial_request": {
+   "core/dmr/ipGateway.c": "fd796dbaea92b02b1eb9b05b85c33828ceb302e5",
+   "core/net/http.c": "6188ef9d5dcd2c2ac46dde3b5c956ad7da51b63b",
+   "core/net/net.c": "f1c8ddf12389c762c16921ecf3be57719d2a69ed",
+   "core/net/tcp.c": "9306676416763e745e4b7a8cc087e51b7000d86b",
+   "docs/spec/usb-network.md": "e385c2f41ab796bd517826f7c6971dbff75834c7",
+   "drivers/usb/usb_device.c": "38c6a6b9d537af65df52233e9fb7f39eb50c27c2",
+   "drivers/usb/usb_device.h": "907ee6868ed54557913e51c771df9c1254f565c9",
+   "drivers/usb/usb_ncm.c": "adb91b3eada50c80920d5a4f849005fe18b79e14"
+  },
+  "vfo": {
+   "core/cps/cps_openfw.c": "b36778122d56f34a3d3231d7c151a89aad401a08",
+   "core/hostlink/build_info.c": "50b65bd0b447d00c62d7e0dab5f132b30f9991e4",
+   "core/input/keyassign.h": "fc4839232b0fc4800b903d33529e4b5bc729f7b6",
+   "core/radio/radio.h": "012e46bc7645ac1087d8c7ba864484f371ac0f39",
+   "core/radio/radio_sm.c": "18a9ac276a559409d00bb734bd6667be5aa06fe2",
+   "core/radio/radio_sm.h": "00b98d11031c378b1f74f5b66f4cc84362537ff7",
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_dual.c": "f631422e39db6c6045829239555707ce490b1e58",
+   "core/ui/ui_find.c": "340b429a211dd9be694839c483f5dd32ad5f07d3",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_screens.c": "3a58ecd3871b35ddc2cf4ed2ef52546962cd8eff",
+   "core/ui/ui_svc.h": "a2441eec6ce9089772a85a420edc5099138b8a05",
+   "core/ui/ui_svc_radio.c": "f87033317a42ee7127dc6fdaf5cb96e3c79db240",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/dmr-voice.md": "c96ccfef930f01c9e8406536b8627f690be8b6c5"
+  },
+  "vfo_dmr": {
+   "docs/spec/dmr-voice.md": "c96ccfef930f01c9e8406536b8627f690be8b6c5"
+  },
+  "vfo_fm": {
+   "docs/spec/dmr-voice.md": "c96ccfef930f01c9e8406536b8627f690be8b6c5"
+  },
+  "watchdog": {
+   "docs/spec/watchdog.md": "f6ebd8e290a85bf32e905da3d33d84b9e79e784a"
+  },
+  "ysf": {
+   "core/air": "b835e637a1b16bebd84d119a848771a18f33ff06",
+   "core/debuglink/debuglink_view_ysf.c": "e595808c8010eaff907299449caecf3ed8e3a6f1",
+   "core/fec": "9308bfa93c0bb5b643e2e89a9e2b8430fd44a660",
+   "core/imbe": "244c29806120cbd07d40e71e5be593c47dfc60df",
+   "core/mbe": "7181b4b50b6b2fb565838bb0e5ec4989b3fabfc9",
+   "core/radio/radio_air.h": "178bac7b91b21990ac35a0c19c96f0f711f3a509",
+   "core/radio/radio_air_mem.c": "f01617b910156e2ce407413254d78ff08c0e4c0c",
+   "core/radio/radio_air_voice.c": "a1c4d7d8ed78b7f3ec0ea258a5397da79be3a148",
+   "core/radio/radio_ysf.c": "8c96fe08dac3257ceaa59a8658c32a321a68989e",
+   "core/radio/radio_ysf.h": "6e36e56e2c2ab440af7b8df530da79f7809c313a",
+   "core/ysf": "07b2b138b1f7ce00919c98d9ba701428df0f3b79",
+   "docs/spec/ysf.md": "90be8c9cfb1614d74dc15249807b5d0fa21ba2dc"
+  },
+  "zone_edit": {
+   "core/ui/ui_app.c": "64c52319e7e2c9f91f733aec5ca7dfc2973b1715",
+   "core/ui/ui_menus.c": "65e6dc1e27d44faa3a5b682bb46822426ef9837b",
+   "core/ui/ui_nav.h": "1dca77782a6366ca657730a4cfb026e8b1068845",
+   "core/ui/ui_svc_storage.c": "950cb4e45445573ef286f0f2b49902103132f7fb",
+   "docs/spec/ui.md": "3adfd0b344f6845cf9d6cf895638dcf6cec3683f"
+  },
+  "zone_share": {
+   "core/dmr/dmrAirQueue.c": "f04f2a8d3ac3d36827b7e865e55c22c5f8273108",
+   "core/dmr/zoneShare.c": "56976394513ce247d111cdc3b0560402c3db3ae1",
+   "core/dmr/zoneShareSvc.c": "0a4f9e3581fa05ad31db16027848226a88a351b2",
+   "docs/spec/zone-share.md": "9606ebac1e05264b1452f59f0eea3fc883b93550"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "am_rx"
+   ],
+   "id": "tests/hil/test_am_rx.py::test_am_rx_squelch",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_am_rx.py:90: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_dmr",
+    "dmr_lrrp"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_dmr_position[lrrp]",
+   "optional": [
+    "aprs"
+   ],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_dmr",
+    "dmr_lrrp"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_dmr_position[udt]",
+   "optional": [
+    "aprs"
+   ],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_igate"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_igate_on_air[aprsis]",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_aprs.py:920: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_igate"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_igate_on_air[kiss_tcp]",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_aprs.py:920: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_beep",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_message",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_position[channel]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_position[fm_vfo]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_on_air_status",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_mute"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_muted_on_air",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_rx"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_on_air",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs_rx"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_rx_third_party_message",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_test_call_and_nmea",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[kiss_tcp]",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_aprs.py:553: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[network]",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_aprs.py:553: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs",
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_tx_link_answers[serial]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "aprs"
+   ],
+   "id": "tests/hil/test_aprs.py::test_aprs_view_and_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": true,
+   "features": [
+    "aprs_afsk"
+   ],
+   "id": "tests/hil/test_aprs_mic.py::test_aprs_tx_microphone_muted",
+   "optional": [],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s",
+   "required": true,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "bt_ptt"
+   ],
+   "id": "tests/hil/test_bluetooth.py::test_bt_idle",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_bluetooth.py::test_bt_keys",
+   "optional": [
+    "bt_ptt"
+   ],
+   "outcome": "skipped",
+   "reason": "[opt_in] needs a person at the radio: run with --manual -s",
+   "required": false,
+   "skip_kind": "opt_in"
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_diag_has_clock_and_lines",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_log_readable",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_no_stalls",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_oversized_request_rejected",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_ping_latency",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_reset_counters_returns_clock",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_screenshot_geometry",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_unknown_command_and_bad_crc",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_version_and_features",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_boot.py::test_view_sections",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_boot.py:67: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "debuglink"
+   ],
+   "id": "tests/hil/test_chip_reg.py::test_soc_register_matches_read_mem",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "codec_check"
+   ],
+   "id": "tests/hil/test_codec_info.py::test_codec_key_agrees_with_dmr_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "codec_check"
+   ],
+   "id": "tests/hil/test_codec_info.py::test_rfoundry_probe_reads_it",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "codec_check"
+   ],
+   "id": "tests/hil/test_codec_info.py::test_version_reports_codec",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_boot_network",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_fixed_link",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_passthrough_reply",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_passthrough_text",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_control_station"
+   ],
+   "id": "tests/hil/test_control_station.py::test_usb_settings_stored",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "codeplug_foreign"
+   ],
+   "id": "tests/hil/test_cps.py::test_codeplug_foreign",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "cps_openfw"
+   ],
+   "id": "tests/hil/test_cps.py::test_cps_info",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "cps_openfw"
+   ],
+   "id": "tests/hil/test_cps.py::test_cps_readback_matches",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "cps_openfw"
+   ],
+   "id": "tests/hil/test_cps.py::test_cps_write_dry_run",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "cps_openfw"
+   ],
+   "id": "tests/hil/test_cps.py::test_cps_write_restore",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "settings_store"
+   ],
+   "id": "tests/hil/test_cps.py::test_settings_saved",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "settings_store"
+   ],
+   "id": "tests/hil/test_cps.py::test_settings_survive_restart",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "settings_store"
+   ],
+   "id": "tests/hil/test_cps.py::test_storage_region",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_assert_kept",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_fault_kept",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_hang_kept",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_stall_kept",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_test_refused_without_token",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_crash_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "crash_log"
+   ],
+   "id": "tests/hil/test_crash.py::test_link_watch_restarts",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "debug_mem"
+   ],
+   "id": "tests/hil/test_debug_mem.py::test_mem_changes_need_the_key",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "excused": false,
+   "features": [],
+   "id": "tests/hil/test_debug_mem.py::test_mem_on_second_soc",
+   "optional": [
+    "debug_mem"
+   ],
+   "outcome": "skipped",
+   "reason": "[other_board] a radio with one SoC",
+   "required": false,
+   "skip_kind": "other_board"
+  },
+  {
+   "features": [
+    "debug_mem"
+   ],
+   "id": "tests/hil/test_debug_mem.py::test_mem_read_matches_read_mem",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_aes"
+   ],
+   "id": "tests/hil/test_dmr_aes.py::test_aes_missing_key_refuses_ptt",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_aes"
+   ],
+   "id": "tests/hil/test_dmr_aes.py::test_aes_signaling_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_audio_smoke.py::test_dmr_audio_rx_deviation",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_dmr_audio_smoke.py:426: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_audio_smoke.py::test_dmr_audio_rx_offset_wide",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_dmr_audio_smoke.py:355: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_audio_smoke.py::test_dmr_audio_rx_strong",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "beep"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_call_end_tone_setting",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_emergency_call",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_gps"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_gps_info",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_late_entry",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_one_shot_keeps_talkgroup",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_dmr_call_features.py:252: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_pi_bit[bs]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_pi_bit[ms]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_privacy"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_privacy_service_option",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_private_call_to_other",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_private_call_to_us",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_voice"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_talk_target_requests",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_talker_alias"
+   ],
+   "id": "tests/hil/test_dmr_call_features.py::test_talker_alias",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_call_alert_rx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_call_alert_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_confirmed"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_confirmed_data_response",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_rx"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_data_view_and_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_sms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_etsi_sms_rx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_sms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_etsi_sms_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_lrrp"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_lrrp_immediate_on_air[fixed]",
+   "optional": [
+    "position"
+   ],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_lrrp"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_lrrp_immediate_on_air[none]",
+   "optional": [
+    "position"
+   ],
+   "outcome": "failed",
+   "reason": "tests/hil/test_dmr_data.py:627: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_sms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_ptt_after_etsi_response",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_radio_check_rx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_radio_check_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_signaling"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_radio_check_tx_etsi",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_tms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_sms_rx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_tms"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_sms_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_rx"
+   ],
+   "id": "tests/hil/test_dmr_data.py::test_unconfirmed_data_rx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_privacy"
+   ],
+   "id": "tests/hil/test_dmr_data_privacy.py::test_data_privacy_blocked",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_privacy"
+   ],
+   "id": "tests/hil/test_dmr_data_privacy.py::test_data_privacy_rx[aes]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_privacy"
+   ],
+   "id": "tests/hil/test_dmr_data_privacy.py::test_data_privacy_rx[key]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_privacy"
+   ],
+   "id": "tests/hil/test_dmr_data_privacy.py::test_data_privacy_rx[no_key]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_privacy"
+   ],
+   "id": "tests/hil/test_dmr_data_privacy.py::test_data_privacy_rx[other_key]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_privacy"
+   ],
+   "id": "tests/hil/test_dmr_data_privacy.py::test_data_privacy_rx[sap9]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_data_privacy"
+   ],
+   "id": "tests/hil/test_dmr_data_privacy.py::test_data_privacy_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_alarm_rx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_alarm_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_call_rx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_call_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_key_hold",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_emergency"
+   ],
+   "id": "tests/hil/test_dmr_emergency.py::test_emergency_view_and_settings",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [],
+   "id": "tests/hil/test_dmr_ip.py::test_confirmed_tx_link_ack[1]",
+   "optional": [
+    "dmr_confirmed"
+   ],
+   "outcome": "failed",
+   "reason": "tests/hil/test_dmr_ip.py:387: AssertionError",
+   "required": false
+  },
+  {
+   "features": [
+    "dmr_confirmed"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_confirmed_tx_link_ack[2]",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_dmr_ip.py:387: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_confirmed"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_confirmed_tx_link_ack[6]",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_confirmed"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_confirmed_tx_unanswered",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_gateway_has_netif",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_ip_gateway_id_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_ip_settings_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_udp_compress"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_udp_compressed_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_udp_compress"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_udp_full_header_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_udp_off_net_tx",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip.py::test_usb_network_udp_to_air",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/rfoundry_hil.py:1214: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_air_mtu_view",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_burst_air_to_pc",
+   "optional": [],
+   "outcome": "failed",
+   "reason": "tests/hil/test_dmr_ip_burst.py:273: AssertionError",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_burst_pc_to_air",
+   "optional": [
+    "dmr_udp_compress"
+   ],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_burst_radio_to_air",
+   "optional": [
+    "dmr_udp_compress"
+   ],
+   "outcome": "passed",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_max_pc_to_air[sap3]",
+   "optional": [
+    "dmr_udp_compress"
+   ],
+   "outcome": "failed",
+   "reason": "    +------------------------------------",
+   "required": true
+  },
+  {
+   "features": [
+    "dmr_ip_gateway"
+   ],
+   "id": "tests/hil/test_dmr_ip_burst.py::test_udp_max_pc_to_air[sap4]",
+   "optional": [
+    "dmr_udp_compress"
+   ],
+   "outcome": "failed",
+   "reason": "/private/tmp/claude-501/s/446215851724/scratchpad/hilvenv/lib/python3.14/site-packages/serial/serialposix.py:615: PortNotOpenError",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.14.6"
+ }
+}
