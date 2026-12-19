@@ -1181,6 +1181,21 @@ static void test_dmr_rx_bs_direct(void)
 	chip_packet(tc1, 2, SCT_TYPE_READ, 6000);
 	chip_packet(csbk, 13, 0x30, 6010);
 	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_CSBK && ev_bursts[0].ts == 2 && ev_bursts[0].sync == DMR_SYNC_BS);
+
+	// Locked on a channel that keeps sending (a Tier III control channel), the chip reports no more DMR_SLOT_FOUND:
+	// each frame is its slot's tick, and a second report of the same slot gives none
+	keep_ticks = true;
+	nev = 0;
+	int ticks = 0;
+	for (uint32_t k = 0; k < 10; k++) {
+		chip_packet(csbk, 13, 0x30, 6100 + k * SCT_DMR_SLOT_MS);
+	}
+	chip_packet(csbk, 13, 0x30, 6100 + 9 * SCT_DMR_SLOT_MS + 10);
+	for (int i = 0; i < nev; i++) {
+		ticks += evs[i].kind == DMR_EV_SLOT_TICK && evs[i].ts == 2;
+	}
+	keep_ticks = false;
+	CHECK(ticks == 10);
 	m->stop();
 }
 
@@ -1263,6 +1278,19 @@ static void test_dmr_rx_slot_count(void)
 
 	chip_packet(hdr, 12, 0x30, t0 + 2930u);
 	CHECK(nev == n0 + 1 && evs[n0].arg - evs[n0 - 1].arg >= 30u && evs[n0].arg - evs[n0 - 1].arg <= 36u);
+}
+
+// An MBC continuation comes as 12 octets with the CRC zeroed (its CRC has no mask): rebuilt as a CSBK's. Without it
+// every MBC (Chan_Freq among them) failed the stack's CRC check
+static void test_dmr_rx_mbc_cont(void)
+{
+	start();
+	uint8_t r[32] = { SCT_F_DMR_SLOT_FOUND, 0x02, SCT_F_DMR_CC, 0x02, SCT_F_NEW_EVENT, SCT_EV_DATA_SYNC,
+			  0x43, DMR_BURST_MBC_CONT, 12, 0xA8, 0x00, 0x00, 0x00, 0x5B, 0x71, 0x5E, 0x36, 0xEE, 0x74, 0, 0 };
+	chip_packet(r, 21, 0x30, 100);
+	CHECK(nev == 1 && ev_bursts[0].kind == DMR_BURST_MBC_CONT && ev_bursts[0].len == 12 && ev_bursts[0].crc_ok);
+	uint16_t crc = ref_crc(ev_bursts[0].payload, 10);
+	CHECK(ev_bursts[0].payload[10] == (crc >> 8) && ev_bursts[0].payload[11] == (crc & 0xFF));
 }
 
 static void test_dmr_rx(void)
@@ -3668,6 +3696,7 @@ int main(void)
 	test_dmr_pi_header_tx();
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
+	test_dmr_rx_mbc_cont();
 	test_dmr_rx_bad_crc();
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();

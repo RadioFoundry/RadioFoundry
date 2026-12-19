@@ -880,6 +880,9 @@ static const flow_t flows[] = {
 	{ "15 VFO SFR role: User, then TS2", "ok 4 up ok ok 6 5", "ok down ok", "screen=info shows=User shows=TS2", 3,
 	  false },
 	{ "15 VFO SFR slot needs a role", "ok 4 up ok ok 6 5", "down ok", "toast=Pick_a_role_first", 2, false },
+	// An SFR user's slot is its role's inbound slot: Quick 2 says so and changes nothing
+	{ "15 VFO SFR user: no timeslot change", "ok 4 up ok quick 4 back dlsfr:1", "quick 2",
+	  "toast=The_SFR_role_sets_the_timeslot ts=1 temporary=0", 2, false },
 #endif
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode

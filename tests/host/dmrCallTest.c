@@ -2854,6 +2854,38 @@ static void test_rmo_polite_cc_over_data(void)
 	}
 }
 
+// The reply window is over for good once it ran out: not back when the 32-bit clock is half way round from its
+// deadline (24.8 days on the channel with no call since)
+static void test_reply_window_uptime(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9], want[9];
+	unsigned frame = 1;
+
+	setup(&c);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997030);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	rx_call(lc, 1, true, 0, 2, false, &frame);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(20);
+	CHECK(V()->reply_active && V()->tx_target.id == TG_LIST && V()->reply_s == 10);
+	run_ms(11000);
+	CHECK(!V()->reply_active && V()->tx_target.id == TG_TALK);
+	static const uint32_t later[] = { 0x40000000u, 0x40000000u, 0x40000000u };	// 12.4, 24.8 and 37.3 days on
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		now += later[k];
+		run_ms(60);
+		CHECK(!V()->reply_active && V()->tx_target.id == TG_TALK);
+	}
+	dmr_call_ptt(true);
+	run_ms(20);
+	mk_lc(want, 0, TG_TALK, OWN_ID);
+	CHECK(memcmp(sim.emb_lc, want, 9) == 0);	// PTT calls the channel's target, not the caller of weeks ago
+	dmr_call_ptt(false);
+	run_ms(600);
+}
+
 static void test_rx_filters(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -5013,6 +5045,7 @@ int main(void)
 	test_rmo_polite_cc_over_data();
 	test_rmo_start_stalled();
 	test_rx_call();
+	test_reply_window_uptime();
 	test_rx_filters();
 	test_pi_header_activity();
 	test_activity_event();
