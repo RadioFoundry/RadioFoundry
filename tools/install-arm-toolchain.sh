@@ -59,19 +59,21 @@ if tree_complete; then
 fi
 IMG=${ARM_GCC_IMAGE-$("$TCV" stm32f4 image 2>/dev/null || true)}
 if [ "${FULL:-0}" != 1 ] && [ -n "$IMG" ] && command -v docker > /dev/null 2>&1; then
+	copied=0
 	if docker pull -q "$IMG" > /dev/null && c=$(docker create "$IMG" /none); then
+		rm -rf "$TC"
 		mkdir -p "$DEST"
-		docker cp "$c:/opt/$NAME" "$DEST/" || true
+		docker cp "$c:/opt/$NAME" "$DEST/" && copied=1
 		docker rm "$c" > /dev/null || true
 	fi
-	if tree_complete; then
+	if [ "$copied" = 1 ] && tree_complete; then
 		echo "install-arm-toolchain: $TC from $IMG"
 		"$TC/bin/arm-none-eabi-gcc" --version | head -1
 		exit 0
 	fi
 	# An image that lacks a platform's multilib is out of date, and every user of the pin (CI, the build service)
 	# gets the same incomplete tree: rebuild it rather than download around it here
-	if "$TC/bin/arm-none-eabi-gcc" --version > /dev/null 2>&1; then
+	if [ "$copied" = 1 ] && "$TC/bin/arm-none-eabi-gcc" --version > /dev/null 2>&1; then
 		echo "install-arm-toolchain: $IMG lacks a multilib a platform selects: rebuild it with" \
 			"tools/docker/toolchains/build-arm-ci.sh and pin the new digest in every Arm platform.toml" >&2
 		exit 1
