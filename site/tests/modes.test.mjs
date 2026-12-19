@@ -1064,7 +1064,7 @@ test("P25 AES: a channel sends with a key of its system, its IDs encrypted unles
 	const form = channelForm(m, t);
 	const txKey = form.find((field) => field.key === "k2.txKeyId");
 	const ids = form.find((field) => field.key === "k2.encryptIds");
-	assert.deepEqual(txKey.options(a).map(([, l]) => l), ["editor.nxdn.tx_clear", "editor.p25.key_aes 1", "editor.p25.key_aes 4660"]);
+	assert.deepEqual(txKey.options(a).map(([, l]) => l), ["editor.nxdn.tx_clear", "editor.p25.key_aes 0001", "editor.p25.key_aes 1234"]);
 	assert.equal(ids.show(a), false);	// only with a key
 	txKey.set(a, 0x1234);
 	assert.equal(a.params.encryptIds, true);
@@ -1136,4 +1136,18 @@ test("P25 AES: another algorithm's fields and a key record this editor can't rea
 	const decoded = decode(img);
 	assert.equal(decoded.systems[0].trafficKeys.length, 2);
 	assert.deepEqual(getValue(area(encode(decoded)), slot), opaque);
+});
+
+import { p25ConvSystem } from "../static/js/codeplug/mode_p25.js";
+
+test("P25 AES: key IDs are typed and shown in hex, as keyloaders show them", () => {
+	const t = (key) => key;
+	const col = p25ConvSystem.traffic.columns.find((x) => x.key === "id");
+	assert.deepEqual(parseSpec(col, "0010", t), { value: 0x10 });
+	assert.deepEqual(parseSpec(col, "0xBEEF", t), { value: 0xBEEF });
+	assert.deepEqual(parseSpec(col, "ffff", t), { value: 0xFFFF });
+	assert.ok(parseSpec(col, "10000", t).error, "past FFFF");
+	assert.ok(parseSpec(col, "12G4", t).error, "not hex");
+	assert.equal(formatSpec(col, 0x10, t), "0010");
+	assert.equal(formatSpec(col, 0xBEEF, t), "BEEF");
 });

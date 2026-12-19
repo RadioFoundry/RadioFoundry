@@ -233,8 +233,8 @@ In the Codeplug Editor:
 
 1. Open the **Systems** tab and add a **P25 Conventional** system, or edit one. The editor offers it when the radio
    runs P25 AES.
-2. Under **Traffic keys**, select **Add AES-256 key**, enter a key ID from 0 to 65535, and select **Generate** for a
-   new key or type the key as 64 hexadecimal digits. Key IDs are shown in decimal: 0x1234 is 4660.
+2. Under **Traffic keys**, select **Add AES-256 key**, enter the key ID in hexadecimal (0000 to FFFF, as keyloaders
+   show it), and select **Generate** for a new key or type the key as 64 hexadecimal digits.
 3. On each P25 channel that should transmit encrypted, choose that system in **System** and pick the key in
    **Transmit key**. **Encrypt IDs** turns on with the key; turn it off to send the IDs readable.
 4. Write the codeplug to the radio.
@@ -242,11 +242,11 @@ In the Codeplug Editor:
 Over USB:
 
 1. Connect the radio to the computer with its USB cable and turn it on.
-2. Load a key with `python3 tools/rfoundry_debug.py p25 key load ID`, where ID is a key ID from 0 to 65535 (write
-   0x1234 for a hexadecimal one). The tool asks for the key as 64 hexadecimal digits and doesn't show what you type.
-   Use `--file F` to read the key from a file, or `--random` to make a new key, which the tool prints so you can load
-   it into the other radios. The tool adds a P25 Conventional system for the key when the codeplug has none, or use
-   `--system N` to put it in system N.
+2. Load a key with `python3 tools/rfoundry_debug.py p25 key load ID`, where ID is the key ID. Write it with
+   0x in front, such as 0x1234, to enter it in hexadecimal as the Codeplug Editor and keyloaders show it. The tool
+   asks for the key as 64 hexadecimal digits and doesn't show what you type. Use `--file F` to read the key from a
+   file, or `--random` to make a new key, which the tool prints so you can load it into the other radios. The tool
+   adds a P25 Conventional system for the key when the codeplug has none, or use `--system N` to put it in system N.
 3. Check the keys with `python3 tools/rfoundry_debug.py p25 key list`. It shows each key's system and ID, never the
    key itself. `p25 key remove ID` deletes one.
 4. On the radio, select P25 AES in a channel's **Mode** row or the VFO's mode tile
