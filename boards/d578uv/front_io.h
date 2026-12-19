@@ -54,6 +54,14 @@ static inline bool spk_amp_off(bool transmitting, bool playing, bool loud)
 	return transmitting || !playing || !loud;
 }
 
+// The level chip sits at its power-on level until the first level code is written (the core sets the volume a moment
+// after the first tune): with the amplifier on before that, the station plays low, then the write clicks and the level
+// jumps. Off until the first level is written; a beep goes ahead of it (beep_level_code() sets its own level)
+static inline bool spk_level_ready(int level_code, bool beep)
+{
+	return level_code >= 0 || beep;
+}
+
 // The amplifier's hang: once on, it stays on beep_ms after a beep and rx_ms after other audio, so a run of key beeps
 // or a flickering squelch turns it on once (each turn-on pops). Off at once while transmitting or with the volume at 0
 // (may false). want: !spk_amp_off(); beep: a beep (or its lead) is what plays. True: PA7 on. The radio uses no hang

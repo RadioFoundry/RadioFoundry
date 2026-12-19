@@ -45,6 +45,11 @@ static void test_amp(void)
 	CHECK(spk_amp_off(false, true, false));		// the knob at 0
 	CHECK(spk_amp_off(true, true, true));		// transmitting
 	CHECK(spk_amp_off(true, false, false));
+	// before the first level is written the amplifier stays off (a beep goes ahead of it), so the start-up is not low then a pop
+	CHECK(!spk_level_ready(-1, false));
+	CHECK(spk_level_ready(-1, true));
+	CHECK(spk_level_ready(0, false));		// a written level, even the lowest code
+	CHECK(spk_level_ready(31, false));
 }
 
 static void test_hang(void)

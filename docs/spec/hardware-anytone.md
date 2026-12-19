@@ -17,6 +17,11 @@ never keys. With a WX4818N as side B's LO (chip 3) the air band LO runs above th
 it also stops that chip's tone generator.
 The broadcast FM receiver plays through the speaker gate side A uses, so side A's chips are switched off while it plays
 (`bc_power`); `boards/d578uva/hil/test_bcast_side_a.py` reads chip 0's run state around the broadcast band.
+The speaker amplifier (PA7, high = muted) stays off at start-up until the core has written the first volume: the level chip
+sits at its power-on level until then (`spk_level_ready` in `front_io.h`; a beep goes ahead of it, as it sets its own
+level). When the broadcast receiver's mute is released its output steps, and that step would reach the speaker as a pop,
+so `kt_level()` waits 250 ms (`BC_SETTLE_MS`) before its callers unmute the amplifier. Raising the volume from 0 after
+boot makes no pop, which is how the step was told apart from the amplifier's own turn-on.
 On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI NAND, the AT1846S and I2C) is bit-banged on GPIO; no bus uses an SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
 update mode, and SWD pads with no read-out protection on the units documented so far. The cost is the baseband:
 it runs the DMR voice itself, so the boards drive it as a packet modem with its own vocoder (`CAP_MODEM_VOICE`,
