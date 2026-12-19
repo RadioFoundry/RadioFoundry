@@ -140,8 +140,8 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		c->unit_id = cc.unit_id;
 		c->tx_call_type = cc.target_unit ? NXDN_CALL_INDIVIDUAL : NXDN_CALL_GROUP;
 		c->tx_dst = cc.target;
-		c->tx_cipher = cc.tx_cipher;
-		c->tx_key_id = cc.tx_key_id;
+		c->tx_cipher = cc.conv.tx_cipher;
+		c->tx_key_id = cc.conv.tx_key_id;
 		if (ch->system != CODEPLUG_SYSTEM_NONE || c->tx_cipher != NXDN_CIPHER_NONE) {
 			uint16_t own_id;
 #if CONFIG_NXDN_SCRAMBLER || CONFIG_NXDN_AES
@@ -153,6 +153,19 @@ static void params(const channel_t *ch, uint16_t number, nxdn_engine_cfg_t *c)
 		}
 		return;
 	}
+#if CONFIG_NXDN_AES
+	// NXDN AES on the VFO or a plain channel: the lowest NXDN AES key. None: the engine refuses PTT, never sends clear
+	if (channel_aes_ref(ch) != 0) {
+		uint8_t system = CODEPLUG_SYSTEM_NONE, id = 0;
+
+		c->tx_cipher = NXDN_CIPHER_AES;
+		c->tx_key_id = NXDN_KEY_IDS;
+		if (nxdn_aes_key_next(&system, &id)) {
+			c->system = system;
+			c->tx_key_id = id;
+		}
+	}
+#endif
 	c->rate9600 = set.rate9600;
 	c->rx_ran = set.rx_ran;
 	c->tx_ran = set.tx_ran;

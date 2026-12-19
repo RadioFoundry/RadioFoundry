@@ -27,9 +27,11 @@ void nxdn_conv_decode(const uint8_t *b, int len, nxdn_conv_t *out)
 		out->tx_ran = (uint8_t)(tx & NXDN_CP_RAN_MAX);
 	else
 		out->tx_ran = rx != 0 ? rx : (uint8_t)NXDN_CP_TX_RAN_DEFAULT;
+	out->tx_cipher = len >= 4 ? b[3] : NXDN_CIPHER_NONE;
+	out->tx_key_id = len >= 5 ? b[4] : NXDN_KEY_IDS;
 }
 
-void nxdn_conv_encode(const nxdn_conv_t *c, uint8_t out[NXDN_CP_CONV_LEN])
+uint8_t nxdn_conv_encode(const nxdn_conv_t *c, uint8_t out[NXDN_CP_CONV_KEY_LEN])
 {
 	uint8_t rx = c->rx_ran <= NXDN_CP_RAN_MAX ? c->rx_ran : 0u;
 	uint8_t tx_dflt = rx != 0 ? rx : (uint8_t)NXDN_CP_TX_RAN_DEFAULT;
@@ -38,6 +40,11 @@ void nxdn_conv_encode(const nxdn_conv_t *c, uint8_t out[NXDN_CP_CONV_LEN])
 			   (c->rate9600 ? 0u : NXDN_CP_4800));
 	out[1] = rx;
 	out[2] = c->tx_ran == tx_dflt ? 0u : (uint8_t)(NXDN_CP_TX_RAN_SET | (c->tx_ran & NXDN_CP_RAN_MAX));
+	if (c->tx_cipher == NXDN_CIPHER_NONE)
+		return NXDN_CP_CONV_LEN;
+	out[3] = c->tx_cipher;
+	out[4] = c->tx_key_id;
+	return NXDN_CP_CONV_KEY_LEN;
 }
 
 static bool unit_ok(uint32_t id)
@@ -102,8 +109,6 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 	if (len < 0)
 		return false;
 	nxdn_conv_decode(b, len < cap ? len : cap, &out->conv);
-	out->tx_cipher = len >= 4 ? b[3] : NXDN_CIPHER_NONE;
-	out->tx_key_id = len >= 5 ? b[4] : NXDN_KEY_IDS;
 	out->unit_id = unit_id(ch);
 	talk_target(ch, &out->target, &out->target_unit);
 	return true;
@@ -146,6 +151,47 @@ uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id)
 #endif
 
 #if CONFIG_NXDN_AES
+// Whether traffic record header h of len bytes is an NXDN system's AES key
+static bool aes_record(const uint8_t *h, int len)
+{
+	codeplug_system_t s;
+	uint8_t header[CODEPLUG_SYS_HDR];
+
+	return len == (int)(CODEPLUG_TRAFFIC_HDR + AES256_KEY_BYTES) && h[1] == NXDN_CIPHER_AES && h[3] == 0 &&
+	       h[2] < NXDN_KEY_IDS && h[0] != CODEPLUG_SYSTEM_NONE && codeplug_system(h[0], &s, header, 0) >= 0 &&
+	       s.type == CODEPLUG_SYSTYPE_NXDN;
+}
+
+bool nxdn_aes_key_next(uint8_t *system, uint8_t *id)
+{
+	uint32_t cur = *system == CODEPLUG_SYSTEM_NONE ? 0u : (uint32_t)*system * NXDN_KEY_IDS + *id + 1u, best = UINT32_MAX;
+	codeplug_kv_cursor_t c;
+	uint8_t h[CODEPLUG_TRAFFIC_HDR];
+	uint16_t k;
+	int len;
+
+	codeplug_kv_begin(&c, CODEPLUG_KEY_TRAFFIC, (uint16_t)(CODEPLUG_KEY_TRAFFIC + 0x3FFu));
+	while ((len = codeplug_kv_next(&c, &k, h, sizeof h)) >= 0) {
+		uint32_t rank = (uint32_t)h[0] * NXDN_KEY_IDS + h[2] + 1u;
+		if (rank > cur && rank < best && aes_record(h, len))
+			best = rank;
+	}
+	if (best == UINT32_MAX)
+		return false;
+	*system = (uint8_t)((best - 1u) / NXDN_KEY_IDS);
+	*id = (uint8_t)((best - 1u) % NXDN_KEY_IDS);
+	return true;
+}
+
+uint8_t nxdn_aes_key_count(void)
+{
+	uint8_t system = CODEPLUG_SYSTEM_NONE, id = 0, n = 0;
+
+	while (n < 255u && nxdn_aes_key_next(&system, &id))
+		n++;
+	return n;
+}
+
 bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES])
 {
 	return system_key_bytes(system, NXDN_CIPHER_AES, id, key, AES256_KEY_BYTES);
@@ -155,10 +201,12 @@ bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTE
 bool nxdn_conv_save(uint16_t number, const channel_t *ch, const nxdn_conv_t *conv)
 {
 	channel_t c = *ch;
-	uint8_t blk[NXDN_CP_CONV_LEN];
-	// A channel of the kind already keeps the system it names
-	uint8_t system = ch->kind == CODEPLUG_KIND_NXDN ? ch->system : CODEPLUG_SYSTEM_NONE;
+	uint8_t blk[NXDN_CP_CONV_KEY_LEN], n;
+	// A channel of the kind already keeps the system it names; an encrypted one names its key's (ch->system)
+	uint8_t system = ch->kind == CODEPLUG_KIND_NXDN || conv->tx_cipher != NXDN_CIPHER_NONE ? ch->system :
+			 CODEPLUG_SYSTEM_NONE;
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_NXDN, .system = system, .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
+	codeplug_tag_t old;
 
 	// The safe stand-in: DMR, receive only (the tag carries transmit allowed). Under a tag that says the base record
 	// is a channel of its own, codeplug_set_channel keeps that channel's mode instead
@@ -166,11 +214,19 @@ bool nxdn_conv_save(uint16_t number, const channel_t *ch, const nxdn_conv_t *con
 	c.system = system;
 	c.mode = RADIO_MODE_DMR;
 	c.rx_only = true;
-	nxdn_conv_encode(conv, blk);
+	n = nxdn_conv_encode(conv, blk);
+	// conv is the whole truth for the cipher: a clear block over a stored tag with a cipher clears it, never leaves
+	// the stored one in force
+	if (n < NXDN_CP_CONV_KEY_LEN && codeplug_tag_read(number, &old) && old.kind == CODEPLUG_KIND_NXDN &&
+	    old.len > codeplug_tag_params_at(&old) + NXDN_CP_CONV_LEN) {
+		blk[3] = NXDN_CIPHER_NONE;
+		blk[4] = 0;
+		n = NXDN_CP_CONV_KEY_LEN;
+	}
 	// A tag of the kind that followed the record keeps its fallback, its other flags and what it stores after this
 	// block (an editor's or a later firmware's); else a new one
-	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, sizeof blk) ||
-						     codeplug_tag_write(number, c.name, &t, blk, sizeof blk));
+	return codeplug_set_channel(number, &c) && (codeplug_tag_rewrite(number, c.name, &t, blk, n) ||
+						     codeplug_tag_write(number, c.name, &t, blk, n));
 }
 
 #endif	// CONFIG_NXDN

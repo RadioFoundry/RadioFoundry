@@ -416,6 +416,31 @@ static const flow_t flows[] = {
 	  "p25 nxdn p25aes ok 5 ok down down ok ok long:ok back back back", "ok 5", "screen=channels shows=P-AES", 2,
 	  false },
 #endif
+#if CONFIG_NXDN_AES
+	// NXDN AES after NXDN where the radio holds an NXDN AES key (nxdn.md 6.5): the lowest key, which the AES key row
+	// steps on from; the channel saved with it opens as NXDN AES
+	{ "E Mode: NXDN to NXDN AES", "p25 nxdn nxdnkeys ok 5 ok down down", "ok ok ok",
+	  "focus=Mode shows=NXDN_AES shows=RAN", 3, false },
+	{ "E Mode: no NXDN AES without a key", "p25 nxdn ok 5 ok down down", "ok ok ok", "focus=Mode shows=FM hides=NXDN",
+	  3, false },
+	{ "E Mode: NXDN AES key row", "p25 nxdn nxdnkeys ok 5 ok down down ok ok ok", "down down down down down down down",
+	  "focus=AES_key shows=2/4", 7, false },
+	{ "E Mode: NXDN AES key row steps to the next key", "p25 nxdn nxdnkeys ok 5 ok down down ok ok ok",
+	  "down down down down down down down ok", "focus=AES_key shows=2/17", 8, false },
+	{ "E Mode: NXDN AES key row round to the first", "p25 nxdn nxdnkeys ok 5 ok down down ok ok ok",
+	  "down down down down down down down ok ok", "focus=AES_key shows=2/4", 9, false },
+	{ "E Mode: NXDN AES to FM", "p25 nxdn nxdnkeys ok 5 ok down down", "ok ok ok ok",
+	  "focus=Mode shows=FM hides=AES_key hides=RAN", 4, false },
+	{ "E Mode: NXDN AES saved with its key", "p25 nxdn nxdnkeys ok 5 ok down down ok ok ok", "long:ok",
+	  "screen=channel writes=1 toast=Saved_channel_3 shows=NXDN_AES", 1, true },
+	{ "E Mode: the saved NXDN AES channel opens as NXDN AES",
+	  "p25 nxdn nxdnkeys ok 5 ok down down ok ok ok down down down down down down down ok long:ok back back back",
+	  "ok 5 ok down down down down down down down down down", "screen=channel focus=AES_key shows=2/17", 12,
+	  false },
+	{ "C list: a stored NXDN AES channel says N-AES",
+	  "p25 nxdn nxdnkeys ok 5 ok down down ok ok ok long:ok back back back", "ok 5", "screen=channels shows=N-AES", 2,
+	  false },
+#endif
 #endif
 #endif
 #endif
@@ -1258,6 +1283,15 @@ static const flow_t flows[] = {
 	  "mode=p25 screen=home shows=P-AES", 0, false },
 	{ "S VFO mode: P25 AES to NXDN", "p25 nxdn p25aes ok 4 up ok quick 4 back quick 4 back quick 4 back", "quick 4",
 	  "toast=VFO:_NXDN mode=nxdn", 2, false },
+#endif
+#if CONFIG_NXDN_AES
+	// NXDN AES after NXDN where the radio holds an NXDN AES key; then FM
+	{ "S VFO mode: NXDN to NXDN AES", "nxdn nxdnkeys ok 4 up ok quick 4 back quick 4 back", "quick 4",
+	  "toast=VFO:_NXDN_AES mode=nxdn", 2, false },
+	{ "S VFO mode: NXDN AES shows on the strip", "nxdn nxdnkeys ok 4 up ok quick 4 back quick 4 back quick 4 back", "",
+	  "mode=nxdn screen=home shows=AES", 0, false },
+	{ "S VFO mode: NXDN AES back to FM", "nxdn nxdnkeys ok 4 up ok quick 4 back quick 4 back quick 4 back", "quick 4",
+	  "toast=VFO:_FM mode=fm", 2, false },
 #endif
 #if CONFIG_YSF
 	// YSF after NXDN (or DMR where the radio has neither P25 nor NXDN); then FM

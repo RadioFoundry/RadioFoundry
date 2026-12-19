@@ -42,6 +42,8 @@ WEAK bool ui_svc_save_channel(void) { return false; }
 WEAK void ui_svc_next_aes_key(channel_t *ch) { (void)ch; }
 WEAK uint8_t ui_svc_p25_aes_keys(void) { return 0; }
 WEAK bool ui_svc_p25_aes_key_next(uint8_t *system, uint16_t *kid) { (void)system; (void)kid; return false; }
+WEAK uint8_t ui_svc_nxdn_aes_keys(void) { return 0; }
+WEAK bool ui_svc_nxdn_aes_key_next(uint8_t *system, uint8_t *id) { (void)system; (void)id; return false; }
 WEAK bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from) { (void)number; (void)ch; (void)from; return false; }
 #if CONFIG_YSF
 WEAK void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)

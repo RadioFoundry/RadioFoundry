@@ -992,7 +992,7 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 	out->target = 1;
 #if CONFIG_NXDN_AES
 	if (number && number == nxdn_aes_channel)
-		out->tx_cipher = NXDN_CIPHER_AES;
+		out->conv.tx_cipher = NXDN_CIPHER_AES;
 #endif
 	return true;
 }
@@ -2127,7 +2127,10 @@ bool ui_svc_vfo_sfr(uint8_t a)
 bool ui_svc_mode(uint8_t mode)
 {
 	retune();
-	channel_set_aes_ref(&view.ch, (mode & RADIO_MODE_AES) != 0 ? 1u : 0u);	// P25 AES (radio_sm.c mode_request)
+	channel_set_aes_ref(&view.ch, (mode & RADIO_MODE_AES) != 0 ? 1u : 0u);	// radio_sm.c mode_request
+#if CONFIG_NXDN_AES
+	view.nxdn.aes_tx = mode == (RADIO_MODE_NXDN | RADIO_MODE_AES);	// what radio_nxdn.c's engine sends
+#endif
 	mode &= (uint8_t)~RADIO_MODE_AES;
 	view.ch.mode = mode;
 	view.dmr.active = mode == RADIO_MODE_DMR;
@@ -3043,6 +3046,28 @@ bool ui_svc_p25_aes_key_next(uint8_t *system, uint16_t *kid)
 }
 #endif
 
+#if CONFIG_NXDN_AES
+static bool sim_nxdn_aes_keys;	// nxdnkeys
+
+// The NXDN AES keys as nxdn_codeplug.c steps them: system 2 (index 1), key IDs 4 and 17
+static const uint8_t sim_nxdn_ids[] = { 4, 17 };
+uint8_t ui_svc_nxdn_aes_keys(void)
+{
+	return sim_nxdn_aes_keys ? 2u : 0u;
+}
+
+bool ui_svc_nxdn_aes_key_next(uint8_t *system, uint8_t *id)
+{
+	for (unsigned i = 0; sim_nxdn_aes_keys && i < 2; i++)
+		if (*system == CODEPLUG_SYSTEM_NONE || *system < 1 || (*system == 1 && *id < sim_nxdn_ids[i])) {
+			*system = 1;
+			*id = sim_nxdn_ids[i];
+			return true;
+		}
+	return false;
+}
+#endif
+
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
 	emergency_on = false;
@@ -3091,6 +3116,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_P25_AES
 	sim_p25_aes = false;
+#endif
+#if CONFIG_NXDN_AES
+	sim_nxdn_aes_keys = false;
 #endif
 #if CONFIG_SATELLITE_TLE
 	sim_satellite_predicting = false;
@@ -4317,6 +4345,12 @@ static bool run_token(char *t, char *err, size_t len)
 #if CONFIG_P25_AES
 	if (strcmp(t, "p25aes") == 0) {
 		sim_p25_aes = true;
+		return true;
+	}
+#endif
+#if CONFIG_NXDN_AES
+	if (strcmp(t, "nxdnkeys") == 0) {
+		sim_nxdn_aes_keys = true;
 		return true;
 	}
 #endif

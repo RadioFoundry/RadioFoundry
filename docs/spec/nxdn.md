@@ -239,7 +239,7 @@ Settings sent while transmitting take effect when the transmission ends; a rate 
 
 | Where | How |
 |---|---|
-| VFO | the mode tile: FM, DMR, P25, NXDN, YSF in turn, each where the board runs it (`radio_nxdn_fits`); saved with the VFO |
+| VFO | the mode tile: FM, DMR, P25, NXDN, NXDN AES, YSF in turn, each where the board runs it (`radio_nxdn_fits`); saved with the VFO |
 | A channel | a channel of kind 4 ([nxdn-codeplug.md](nxdn-codeplug.md)), or a temporary mode change (debug link op 31, mode 3), which Save to channel stores as one |
 | Debug link | `rfoundry_debug.py radio mode nxdn` ([debuglink.md](debuglink.md) 3.8) |
 
@@ -279,6 +279,21 @@ the signal strength) probes up to 700 ms for a call of the channel's RAN; such a
 squelch waits for the VCALL (late entry: from the SACCH superframe); a call that plays holds; one that doesn't (another
 group, encrypted) moves on. A channel at a rate the board's provider can't receive (`radio_nxdn_receives`: a transmit
 only fit) is never a stop.
+
+### 6.5 NXDN AES on the front panel
+
+With `CONFIG_NXDN_AES`, NXDN AES is a mode next to NXDN, offered once the radio holds an NXDN AES key: a traffic key
+of an NXDN Conventional system with algorithm 3 and 32 octets ([nxdn-codeplug.md](nxdn-codeplug.md) 3).
+`nxdn_aes_key_next` steps through them in order of system, then key ID, from the records' headers.
+
+| Where | How |
+|---|---|
+| VFO, plain channel | `RADIO_MODE_NXDN \| RADIO_MODE_AES`: `aes_ref` nonzero. The engine sends cipher 3 with the lowest key. The VFO's choice is saved in `cp_flags` ([settings-store.md](settings-store.md)) |
+| Stored channel | cipher 3 and the key ID in the block (bytes 3 and 4), the key's system in the tag. The channel editor's AES key row steps to the next key |
+| Running engine | NXDN to NXDN AES and back applies at once (`radio_nxdn_apply`) |
+
+A plain channel or VFO in NXDN AES with no key left keeps cipher 3 and refuses PTT; it never sends clear. The IV
+seeds come from the radio-wide reservation (5.1).
 
 ## 7. The engine (`core/nxdn/nxdn_engine.c`)
 

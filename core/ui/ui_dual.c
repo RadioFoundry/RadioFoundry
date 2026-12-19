@@ -238,7 +238,7 @@ static void pane_fill(uint8_t i)
 #if CONFIG_NXDN_AES
 	if (p->mode == RADIO_MODE_NXDN && p->number) {
 		nxdn_conv_cfg_t cfg;
-		p->aes_tx = nxdn_conv_load(p->number, &ui_tmp_ch, &cfg) && cfg.tx_cipher == NXDN_CIPHER_AES;
+		p->aes_tx = nxdn_conv_load(p->number, &ui_tmp_ch, &cfg) && cfg.conv.tx_cipher == NXDN_CIPHER_AES;
 	}
 #endif
 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)

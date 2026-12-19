@@ -45,6 +45,9 @@ clear, receive only. Both rates use 12.5 kHz channel settings ([nxdn.md](nxdn.md
 The three-byte form selects clear transmission. A channel with a selected transmit key uses the five-byte form.
 An absent or zero transmit cipher selects clear transmission. A nonzero cipher blocks transmission if the key ID
 byte is missing, the cipher is unsupported, or the channel's NXDN Conventional system has no valid matching key.
+The radio's channel editor writes the five-byte form for NXDN AES ([nxdn.md](nxdn.md) 6.5), with the key's system
+in the tag. A clear save over a tag that holds a cipher writes cipher 0, so a channel never keeps a cipher its Mode
+row no longer shows.
 
 The base record carries:
 

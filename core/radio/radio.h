@@ -734,11 +734,12 @@ void radio_req_reload(void);			// the settings' preferences changed (squelch, ma
 // Refused on DMR channels, while transmitting, and for tones tones_valid() rejects
 void radio_req_bandwidth(radio_bw_t bw);
 void radio_req_tone(uint8_t which, subtone_t tone);	// which: RADIO_TONE_TX, RADIO_TONE_RX or RADIO_TONE_BOTH
-// RADIO_MODE_P25 | RADIO_MODE_AES is P25 AES (CONFIG_P25_AES, p25-aes.md 5): the channel's aes_ref is then nonzero,
-// and the mode's lowest AES key encrypts. Outside the guard below: the UI's mode switch names it in every build
+// RADIO_MODE_P25 | RADIO_MODE_AES is P25 AES (CONFIG_P25_AES, p25-aes.md 5), RADIO_MODE_NXDN | RADIO_MODE_AES NXDN
+// AES (CONFIG_NXDN_AES, nxdn.md 6.5): the channel's aes_ref is then nonzero, and the mode's lowest AES key encrypts.
+// Outside the guard below: the UI's mode switch names it in every build
 #define RADIO_MODE_AES		0x40u
 // Whether this build has the AES variant of air mode m
-#define RADIO_MODE_AES_BUILT(m)	((m) == RADIO_MODE_P25 && CONFIG_P25_AES)
+#define RADIO_MODE_AES_BUILT(m)	(((m) == RADIO_MODE_P25 && CONFIG_P25_AES) || ((m) == RADIO_MODE_NXDN && CONFIG_NXDN_AES))
 #if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN) or YSF
 // (CONFIG_YSF). On a channel a temporary change; in the VFO its own, kept with it (a saved P25, NXDN or YSF VFO comes back in its default

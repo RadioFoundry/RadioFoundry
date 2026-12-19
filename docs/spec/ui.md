@@ -229,12 +229,14 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - New from current (the first row in Channels: New channel from current settings) fills a copy from what the radio uses now: the channel in use
   with its temporary changes, or the VFO. It opens as an unsaved channel at the lowest free number, named after the
   source with a number appended (or the frequency, from the VFO).
-- OK on Mode steps FM, DMR, P25, P25 AES, NXDN, YSF, then the channel's own kind, and round to FM. A step is offered
+- OK on Mode steps FM, DMR, P25, P25 AES, NXDN, NXDN AES, YSF, then the channel's own kind, and round to FM. A step is offered
   where it can run: DMR with `CONFIG_DMR`; P25, NXDN and YSF where the radio runs them (`UI_FEAT_P25`, `UI_FEAT_NXDN`,
   `UI_FEAT_YSF`, as the VFO's mode tile); P25 AES with `CONFIG_P25_AES` where P25 is and the radio holds a P25 AES key
   (`ui_svc_p25_aes_keys`, [p25-aes.md](p25-aes.md) 5), with the lowest key and the IDs encrypted to start with. Its AES
   key row (system/key ID) steps to the next key, and its **Encrypt IDs** row (On / Off) follows the AES key row; P25
-  and P25 AES in turn keep the NACs and the squelch. None of them in a copy made by Copy here, which takes its source's
+  and P25 AES in turn keep the NACs and the squelch. NXDN AES likewise with `CONFIG_NXDN_AES` where NXDN is and the
+  radio holds an NXDN AES key (`ui_svc_nxdn_aes_keys`, [nxdn.md](nxdn.md) 6.5), with the lowest key; NXDN and NXDN AES
+  in turn keep the RANs and the rate. None of them in a copy made by Copy here, which takes its source's
   tag and has no block of its own; a kind
   of its own (a trunked channel, [channel-modes.md](channel-modes.md)) only on the channel opened as one, since its
   system can't be picked here. In a listen band only FM. The step back to the mode the channel was opened with
@@ -789,7 +791,7 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   least 5:1 on its strip after RGB565 rounding. The shades are light so black
   text reads on them (at least 7.5:1 after RGB565 rounding); the red is lighter and pinker than TX's red, and there is
   no green, which would hide the RX pill. Gallery: `home_dmr*`, `home_plain`, `channels*` (section 7).
-- The VFO has a mode of its own (`dmr-voice.md` 2.1). The Mode tile (tile 4 in the VFO only) switches it FM / DMR ("VFO: DMR", no "for now": it is kept), then P25, P25 AES, NXDN and YSF where the radio has them, P25 AES while it holds a P25 AES key ([nxdn.md](nxdn.md) 6.1, [p25-aes.md](p25-aes.md) 5), and in a build with only one VFO kind the tile is dimmed ("VFO: one mode in this build"). On a channel tile 4 is "To VFO" (`dmr-voice.md` 2.2): it copies what is in effect on the channel to the VFO and opens it on Home ("Copied to VFO"); a channel the VFO can't hold is refused with a toast. A channel has no temporary mode change any more. In DMR the quick menu is the DMR one: Timeslot, Color and Talk to change the VFO's own settings, with no dot on Home. The talk target picker lists the VFO's current target first ("Current"); both OK and hold OK keep the target for the VFO.
+- The VFO has a mode of its own (`dmr-voice.md` 2.1). The Mode tile (tile 4 in the VFO only) switches it FM / DMR ("VFO: DMR", no "for now": it is kept), then P25, P25 AES, NXDN, NXDN AES and YSF where the radio has them, an AES variant while it holds a key for it ([nxdn.md](nxdn.md) 6.1 and 6.5, [p25-aes.md](p25-aes.md) 5), and in a build with only one VFO kind the tile is dimmed ("VFO: one mode in this build"). On a channel tile 4 is "To VFO" (`dmr-voice.md` 2.2): it copies what is in effect on the channel to the VFO and opens it on Home ("Copied to VFO"); a channel the VFO can't hold is refused with a toast. A channel has no temporary mode change any more. In DMR the quick menu is the DMR one: Timeslot, Color and Talk to change the VFO's own settings, with no dot on Home. The talk target picker lists the VFO's current target first ("Current"); both OK and hold OK keep the target for the VFO.
 - The privacy key types are named by key size with the key's range, "8-bit (1-255)" and "16-bit (0-65535)"; where the
   range doesn't fit beside the row's label it drops out ("16-bit"), so the label stays whole. The key is typed in
   decimal. Number rows take typed digits; a value outside the range or between steps is refused with the

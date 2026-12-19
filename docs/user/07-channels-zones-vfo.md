@@ -143,7 +143,7 @@ Focus a row and press **OK**:
 
 | Row | What OK does |
 |---|---|
-| Mode | steps to the next mode: FM, DMR, then P25, NXDN and YSF on a radio that runs them, and P25 AES after P25 when the radio holds a P25 AES key. Stepping on comes back to the mode the channel had, with its settings as they were |
+| Mode | steps to the next mode: FM, DMR, then P25, NXDN and YSF on a radio that runs them, and P25 AES after P25 or NXDN AES after NXDN when the radio holds a key for it. Stepping on comes back to the mode the channel had, with its settings as they were |
 | Two choices (timeslot, bandwidth, RX only, scan, VOX, tone burst, direct mode, beeps, talker alias, battery saver) | switches to the other one |
 | Power, RX CTCSS/DCS, TX CTCSS/DCS, color code, TX time-out | opens a picker: turn the knob (or Up / Down) to the value, **OK** keeps it, **Back** cancels. Color code and time-out also take digits |
 | RX CTCSS/DCS, TX CTCSS/DCS, typed | type a CTCSS tone with its tenths digit: **8 8 5** is 88.5, **1 3 1 8** is 131.8. Under 60 the digits are whole Hz: **6 7** is 67.0, **1 0 0** is 100.0. Start with **0** for a DCS code: **0 2 3** is D023N. **Back** takes the last digit back. For an inverted DCS code, turn the knob one step: each code's I follows its N (D023N, D023I, D025N) |
@@ -367,7 +367,7 @@ silent.
 - **NAC** sets the network access code both ways. Type its hex digits; **Up** and **Down** step the last digit
   through 0-9 and A-F, so for 1A5 type 1, 9, **Up**, 5. F7E receives every NAC. The talk group is **TX contact**, your
   unit ID **Own ID**.
-- **OK** on Mode steps to P25 AES (when the radio holds a P25 AES key), NXDN and YSF (on a radio that runs them), FM, DMR, then back to P25 with its settings as they were, so
+- **OK** on Mode steps to P25 AES (when the radio holds a P25 AES key), NXDN and YSF (on a radio that runs them), NXDN AES after NXDN (when the radio holds an NXDN AES key), FM, DMR, then back to P25 with its settings as they were, so
   a slip costs nothing. Saving the channel as another mode removes its P25 settings: the radio asks first ("Save as
   FM?", "Save as DMR?", or "Unsaved Changes" for NXDN or YSF), and "No, keep editing" is the default. **Save as new channel** leaves the P25 channel as it is.
 - Scan stops on P25 channels and holds on a call you would hear there. Dual watch takes one as A or B.
@@ -470,13 +470,30 @@ it says NXDN, set the RAN and rate, and save. A channel made NXDN starts with RA
 squelch and the group (when a contact has that group; else group 1).
 
 - Home shows it as in the VFO. The channel's settings show "NXDN" as the mode.
-- **OK** on Mode steps to YSF, FM, DMR and P25 (YSF and P25 on a radio that runs them), then back to NXDN with its
-  settings as they were. Saving the channel as another mode removes its NXDN settings: the radio asks first ("Save as
-  FM?", "Save as DMR?", or "Unsaved Changes" for P25 or YSF).
+- **OK** on Mode steps to NXDN AES (when the radio holds an NXDN AES key), YSF, FM, DMR and P25 (YSF and P25 on a
+  radio that runs them), then back to NXDN with its settings as they were. Saving the channel as another mode removes
+  its NXDN settings: the radio asks first ("Save as FM?", "Save as DMR?", or "Unsaved Changes" for P25 or YSF).
 - **RAN** (0-63) and **Rate** (9600 or 4800 bit/s) are in the channel's settings, with the group (**TX contact**) and
   your unit ID (**Own ID**, up to 65519). RAN 0 receives every RAN. The squelch can be changed only from a computer.
 - Scan stops on NXDN channels and holds on a call you would hear there, at a rate the radio can receive. Dual watch
   takes one as A or B.
+
+### NXDN AES
+
+NXDN AES is NXDN with every call you send encrypted with AES-256. The radio offers it after NXDN once it holds an
+NXDN AES key, which you enter in the Codeplug Editor ([NXDN AES-256](04-programming.md#nxdn-aes-256)).
+
+- **In the VFO**, press **\***, **4** until it says "VFO: NXDN AES". The next press goes on to YSF, or back to FM. The
+  VFO keeps the mode when the radio is switched off.
+- **On a channel**, press **OK** on its **Mode** row until it says NXDN AES, then save the channel. The **AES key** row
+  shows the key the channel uses as the system's number and the key ID, for example "1/5". Press **OK** on it to step
+  to the next key. The RANs and the rate stay as they were.
+- The VFO sends with the first key: the lowest key ID of the first system. A channel made from the VFO (**Channels**,
+  **New channel from current settings**) starts with that key.
+- Home shows **AES** before the mode, and the channel list shows "N-AES".
+- If the channel's key has been removed, pressing **PTT** doesn't transmit. For a couple of seconds after power-up the
+  radio may not transmit while it saves what keeps each call's encryption unique; press PTT again. The radio never
+  sends in the clear in NXDN AES.
 
 ### YSF in the VFO
 

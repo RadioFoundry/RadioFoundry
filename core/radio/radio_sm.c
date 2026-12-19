@@ -9998,6 +9998,12 @@ static void mode_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 		radio_p25_apply(&sm->view.ch, air_number(sm), p25_own_id(sm));
 	}
 #endif
+#if CONFIG_NXDN_AES
+	// The same for NXDN and NXDN AES
+	if (sm->view.ch.mode == RADIO_MODE_NXDN && radio_nxdn_running()) {
+		radio_nxdn_apply(&sm->view.ch, air_number(sm));
+	}
+#endif
 }
 
 static void dmr_focus_request(radio_sm_t *sm, const radio_req_t *req)

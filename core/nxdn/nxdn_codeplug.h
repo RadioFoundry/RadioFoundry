@@ -26,13 +26,17 @@ typedef struct {
 	uint8_t rx_ran;		// 0: every RAN
 	uint8_t tx_ran;
 	uint8_t squelch;	// NXDN_SQUELCH_*
+	uint8_t tx_cipher;	// byte 3, NXDN_CIPHER_*: absent, clear
+	uint8_t tx_key_id;	// byte 4: NXDN_KEY_IDS, absent
 } nxdn_conv_t;
 
 // Decode len bytes of a block (a short one, or none, takes the defaults); never fails: a value out of range is read as
 // its default
 void nxdn_conv_decode(const uint8_t *b, int len, nxdn_conv_t *out);
-// The block for c (NXDN_CP_CONV_LEN bytes): a TX RAN equal to its default is stored as "default"
-void nxdn_conv_encode(const nxdn_conv_t *c, uint8_t out[NXDN_CP_CONV_LEN]);
+// The block for c: a TX RAN equal to its default is stored as "default". NXDN_CP_CONV_LEN bytes, and the cipher and
+// key ID (NXDN_CP_CONV_KEY_LEN) when c has a cipher; returns the length
+#define NXDN_CP_CONV_KEY_LEN	5u
+uint8_t nxdn_conv_encode(const nxdn_conv_t *c, uint8_t out[NXDN_CP_CONV_KEY_LEN]);
 // The radio-wide unit ID from the kind's record (len bytes, -1 = none): when unset or out of range the DMR ID where it
 // fits, else 1
 uint16_t nxdn_unit_id_decode(const uint8_t *b, int len, uint32_t dmr_id);
@@ -43,8 +47,6 @@ typedef struct {
 	uint16_t unit_id;
 	uint16_t target;	// group or unit
 	bool target_unit;	// target is a unit (a private contact)
-	uint8_t tx_cipher;	// absent: clear on a system channel
-	uint8_t tx_key_id;	// NXDN_KEY_IDS: absent
 } nxdn_conv_cfg_t;
 // Channel number's set-up from its tag, the radio-wide record and its record ch (read by codeplug_channel); false when
 // it isn't a live NXDN channel
@@ -55,6 +57,13 @@ bool nxdn_system_load(uint8_t system, uint16_t *own_id);
 // Read the matching system key. Zero means missing or invalid.
 uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id);
 bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES]);
+#endif
+#if CONFIG_NXDN_AES
+// The NXDN AES keys in order of system, then key ID: the one after *system / *id (*system CODEPLUG_SYSTEM_NONE: the
+// first); false when there is none after. Reads the records' headers only
+bool nxdn_aes_key_next(uint8_t *system, uint8_t *id);
+// How many there are (to 255)
+uint8_t nxdn_aes_key_count(void);
 #endif
 // Write ch at number as an NXDN channel (channel-modes.md 2.4): the base record in its safe stand-in shape,
 // then the tag with conv's block, transmit allowed unless ch->rx_only. A channel that is NXDN already keeps its tag's
