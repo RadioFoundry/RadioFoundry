@@ -47,6 +47,9 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 		c->stats.sys_no_tx++;
 	if (c->sink->unit)
 		c->sink->unit(u, c->ctx);
+	// A stray header or late-entry voice unit on the control channel has no grant and may have no terminator.
+	if (c->control_only)
+		return;
 #endif
 	switch (u->duid) {
 	case P25_DUID_HDU:
