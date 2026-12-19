@@ -4281,3 +4281,45 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 		ui_col.idle);
 }
 #endif
+
+// Every space-separated word of t fits max_w in f: wrapped, none is split across lines
+static bool words_fit(const font_t *f, const char *t, int max_w)
+{
+	char word[64];
+	while (*t) {
+		size_t n = 0;
+		while (t[n] && t[n] != ' ')
+			n++;
+		size_t k = n < sizeof word ? n : sizeof word - 1;
+		memcpy(word, t, k);
+		word[k] = 0;
+		if (gfx_text_width(f, word) > max_w)
+			return false;
+		t += n;
+		while (*t == ' ')
+			t++;
+	}
+	return true;
+}
+
+// A radio inhibit's notice (p25-trunking.md 5.1), wrapped and centered both ways: the large font when the text fits
+// it whole in three lines with no word split, else the medium one. noinline: inlined, its lines land in ui_task's
+// deepest frame and overflow it
+__attribute__((noinline)) void ui_draw_inhibited(void)
+{
+	const ui_layout_t *L = &ui_layout;
+	const char *t = TR(TRUNK_STATE_INHIBITED, "INHIBITED BY SYSTEM");
+	int w = gfx_width();
+	char lines[4][64];
+	const font_t *f = L->large;
+	// Wrapped to four: a fourth line means three don't hold the text
+	int n = wrap_lines(f, t, w - 4, 4, lines, false);
+	if (n > 3 || n * f->h > gfx_height() || !words_fit(f, t, w - 4)) {
+		f = L->medium;
+		n = wrap_lines(f, t, w - 4, 3, lines, false);
+	}
+	gfx_clear(ui_col.bg);
+	int y = (gfx_height() - n * f->h) / 2;
+	for (int i = 0; i < n; i++, y += f->h)
+		gfx_text(f, (w - gfx_text_width(f, lines[i])) / 2, y, lines[i], ui_col.fg);
+}

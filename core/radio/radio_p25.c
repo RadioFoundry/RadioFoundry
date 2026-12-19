@@ -185,6 +185,8 @@ static bool trunk;			// the engine runs a trunked channel
 static radio_p25_trunk_view_t tview;	// the radio task's copy, for any task
 static uint8_t twhy;			// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
 static bool ttx;			// the follower's transmit side is on
+static bool inhibited;			// the radio's inhibit (radio_p25_set_inhibited, or the follower's)
+static bool inhibit_owed;		// ... set by the radio core: the follower told at its next turn
 #if P25_P2_RX
 static bool p2_on;			// the Phase 2 receiver runs (mem->p2)
 static p25p2_stats_t p2_total;		// its counters, kept between voice channels
@@ -296,6 +298,9 @@ void radio_p25_init(const hal_audio_t *audio)
 	set = defaults;
 	mem = NULL;
 	conv_blocked_hz = 0;
+#if CONFIG_P25_TRUNK
+	inhibited = inhibit_owed = false;	// (the radio core gives the kept state next)
+#endif
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
 	modem_pcm_used = audio == NULL && board.dmr != NULL && board.dmr->pcm_start != NULL && board.dmr->pcm_stop != NULL;
 	if (modem_pcm_used)
@@ -532,6 +537,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 						  .tdma = l->iden[i].type == P25_IDEN_TDMA };
 	c->iden = t->iden;
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
+	c->inhibited = inhibited;
+	inhibit_owed = false;
 	c->phase2 = radio_p25_p2_able() == RADIO_P25_P2_NONE;
 	t->tdma_seen = 0;	// the follower's counts start again
 	t->t_tdma = (uint16_t)((hal_millis() >> 6) - 0x8000u);	// no Phase 2 call skipped yet
@@ -831,6 +838,10 @@ static void trunk_service(p25_mem_t *m)
 		t->ptt_done = t->ptt_seq;
 		p25_follow_ptt(&t->f, t->ptt, now);
 	}
+	if (inhibit_owed) {
+		inhibit_owed = false;
+		p25_follow_set_inhibited(&t->f, inhibited, now);
+	}
 #if P25_P2_RX
 	if (p2_on)
 		p2_follow(m, now);
@@ -851,6 +862,20 @@ static void trunk_service(p25_mem_t *m)
 		// Expired: held half the range back, so the 16-bit stamp never wraps round to look recent (every 70 min)
 		t->t_tdma = (uint16_t)((now >> 6) - 0x8000u);
 	}
+	// The system's inhibit or uninhibit (a change the radio core asked waits until the follower has it)
+	if (!inhibit_owed)
+		inhibited = tview.v.inhibited;
+}
+
+void radio_p25_set_inhibited(bool on)
+{
+	inhibited = on;
+	inhibit_owed = trunk;
+}
+
+bool radio_p25_inhibited(void)
+{
+	return inhibited;
 }
 
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
@@ -882,7 +907,8 @@ uint8_t radio_p25_trunk_ptt(bool down)
 {
 	// By P25_TALK_*
 	static const uint8_t WHY[] = { RADIO_TRUNK_WHY_NONE, RADIO_TRUNK_WHY_OFF, RADIO_TRUNK_WHY_NO_CC, RADIO_TRUNK_WHY_NOT_REG,
-				       RADIO_TRUNK_WHY_BLOCKED };
+				       RADIO_TRUNK_WHY_BLOCKED, RADIO_TRUNK_WHY_INHIBITED };
+	_Static_assert(sizeof WHY == P25_TALK_INHIBITED + 1, "a reason for every P25_TALK_*");
 	p25_trunk_t *t;
 	uint8_t why = RADIO_TRUNK_WHY_OFF;
 

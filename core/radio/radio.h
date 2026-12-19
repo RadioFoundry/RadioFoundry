@@ -75,6 +75,7 @@ typedef enum {
 	TXDENY_NO_PA_CAL,	// the board refused and has no drive for this power level here (hal_radio_t.tx_drive_level 0)
 	TXDENY_UNLOCKED,	// the synthesizer has no lock on this channel (radio_view_t.rx_unlocked): it would key off frequency
 	TXDENY_NO_CALLSIGN,	// YSF: no callsign set (Settings > My radio > YSF callsign)
+	TXDENY_REMOTE_INHIBIT,	// the system inhibited the radio (radio_view_t.remote_inhibit)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
@@ -589,6 +590,10 @@ typedef struct {
 #if CONFIG_RADIO_DETOUR
 	radio_detour_view_t detour;
 #endif
+	// A trunking system inhibited the radio (p25-trunking.md 5.1; settings p25_inhibit): it goes dark, takes no input
+	// and doesn't transmit for the user, until the system's uninhibit, a codeplug written or
+	// radio_req_remote_uninhibit
+	bool remote_inhibit;
 } radio_view_t;
 
 // view.temp bits
@@ -821,6 +826,7 @@ void radio_req_beep_after(uint8_t beep, uint32_t delay_ms);
 // A vibration pattern (radio/vibe.h vibe_t) on the board's motor (CONFIG_VIBRATE; nothing on a radio without
 // hal_power_t.vibrate). Whether an alert vibrates is the caller's setting
 void radio_req_vibrate(uint8_t pattern);
+void radio_req_remote_uninhibit(void);		// the debug link: clear a system's radio inhibit (radio_view_t.remote_inhibit)
 // FM 1750 Hz tone burst while on (CONFIG_FM_TX_TONES): keys up if not transmitting, stops when off or max_ms after
 // it started (0: no limit but the TX time-out), so a host that goes away can't leave the radio keyed
 void radio_req_tone_burst(bool on, uint32_t max_ms);

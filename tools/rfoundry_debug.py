@@ -245,7 +245,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
-                 "ysf_rooms"]
+                 "ysf_rooms", "p25_trunk_svc"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -272,6 +272,7 @@ OP_P25 = 42
 OP_NXDN = 43
 OP_DMR_FOCUS = 44
 OP_YSF = 45
+OP_REMOTE_UNINHIBIT = 46
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
 CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
@@ -1658,6 +1659,11 @@ class DebugLink:
         """The VFO's SFR role as byte A itself (RADIO op 38), as the view's ch.sfr shows it first."""
         self.radio(OP_VFO_SFR, bytes([int(a) & 0xFF]))
 
+    def uninhibit(self):
+        """Clear a trunking system's radio inhibit, as reprogramming does (RADIO op 46; docs/spec/p25-trunking.md 5.1).
+        A radio that isn't inhibited stays as it is."""
+        self.radio(OP_REMOTE_UNINHIBIT)
+
     def vfo_copy(self):
         """Copy the channel on view to the VFO and open it (RADIO op 32). Raises DebugLinkError "refused" for a channel
         the VFO can't hold (a mode this build lacks, a frequency outside the bands) and "unavailable" without a VFO or
@@ -2372,6 +2378,8 @@ def cmd_radio(link, a):
         link.beep(args[0] if args else "key", num(1) if len(args) > 1 else 0)
     elif op == "vibrate":             # vibrate message|call|emergency
         link.vibrate(args[0] if args else "message")
+    elif op == "uninhibit":           # clear a trunking system's radio inhibit
+        link.uninhibit()
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
     elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf (the VFO's own in the VFO, else temporary)
@@ -3578,7 +3586,7 @@ def main(argv=None):
                                   "target-clear", "focus", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
                                   "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
-                                  "roam"])
+                                  "roam", "uninhibit"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",

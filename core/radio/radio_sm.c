@@ -295,6 +295,9 @@ static bool beep_shared_now(void)
 // A beep at the settings' level: mixed into the voice stream when one runs, else on its own stream
 static void beep(radio_sm_t *sm, uint8_t b)
 {
+	if (sm->view.remote_inhibit) {
+		return;		// the radio looks off (p25-trunking.md 5.1)
+	}
 #if CONFIG_BEEP
 	if (radio_tone_off(sm->set.tones_off, b)) {
 		return;		// Settings > Sound turned it off (the codeplug's settings area)
@@ -327,7 +330,7 @@ static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
 // allows beeps
 static bool sig_local_on(const radio_sm_t *sm, sig_event_t ev)
 {
-	return CONFIG_BEEP && !sm->view.ch.no_beep && sig_out_local(sig_out(sm, ev));
+	return CONFIG_BEEP && !sm->view.ch.no_beep && !sm->view.remote_inhibit && sig_out_local(sig_out(sm, ev));
 }
 
 // The event's tone on the speaker
@@ -447,6 +450,9 @@ static uint8_t channel_power(const channel_t *ch)
 
 bool radio_view_wakes(const radio_view_t *v)
 {
+	if (v->remote_inhibit) {
+		return false;		// only a key lights an inhibited radio (p25-trunking.md 5.1)
+	}
 	if (v->hotspot) {
 		return false;		// the host's traffic
 	}
@@ -839,6 +845,7 @@ static void outputs(radio_sm_t *sm)
 	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
 	bool green = open;
+	bool dark = sm->view.remote_inhibit;	// a radio inhibit: no sound, no light (p25-trunking.md 5.1)
 	bool digital_rx = false;
 #if CONFIG_P25
 	if (sm->view.ch.mode == RADIO_MODE_P25 && !tx && sm->view.state == RS_RX &&
@@ -896,12 +903,13 @@ static void outputs(radio_sm_t *sm)
 	// A refused PTT silences the station as it closes an FM channel's open squelch (open above), unless a call goes on
 	// playing through it (deny_rx); Monitor still plays it (#1130)
 	bool bcast_play = bcast && !tx && bcast_listening(sm) && (sm->view.state != RS_TX_DENIED || sm->deny_rx);
-	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)((open || bcast_play) && bcast)) {
-		sm->bcast_audio_out = (int8_t)((open || bcast_play) && bcast);
-		board.bcast->audio((open || bcast_play) && bcast);
+	bool bcast_audio = (open || bcast_play) && bcast && !dark;
+	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)bcast_audio) {
+		sm->bcast_audio_out = (int8_t)bcast_audio;
+		board.bcast->audio(bcast_audio);
 	}
 #endif
-	bool spk = open && !bcast;
+	bool spk = open && !bcast && !dark;
 	bool muted = false;
 #if CONFIG_APRS_RX
 	// APRS > Mute APRS audio: on the APRS frequency the speaker stays silent, the LED and the decoder go on. Monitor
@@ -931,7 +939,7 @@ static void outputs(radio_sm_t *sm)
 #if CONFIG_DUAL_WATCH
 	// The second receiver has the speaker while the selected channel is quiet: that one's calls always win
 	if (board.rx2 != NULL) {
-		int8_t on = (int8_t)(sm->rx2_on && !tx && !(green && !muted));	// a muted APRS carrier doesn't hold it
+		int8_t on = (int8_t)(sm->rx2_on && !tx && !dark && !(green && !muted));	// a muted APRS carrier doesn't hold it
 		if (sm->rx2_audio_out != on) {
 			sm->rx2_audio_out = on;
 			board.rx2->audio(on != 0);
@@ -943,11 +951,14 @@ static void outputs(radio_sm_t *sm)
 		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
 	}
 	led_signals(sm, &red, &green);
+	if (dark) {
+		red = green = false;	// not even the acknowledgment's transmission
+	}
 	bool blue = false;
 	if ((board.caps & CAP_LED_RGB) != 0) {
 		blue = digital_rx && green && !red;	// cyan
 #if CONFIG_DMR
-		if (sm->sfr_rpt && !red && !sm->led_timed) {
+		if (sm->sfr_rpt && !red && !sm->led_timed && !dark) {
 			red = green = true;		// orange; red alone while it repeats
 			blue = false;
 		}
@@ -1676,19 +1687,18 @@ static bool sfr_repeats_now(void)
 #endif
 
 // Every keying of the transmitter goes through here. What holds for the whole radio, whatever keys it (PTT, a reply,
-// trunking, the hotspot, a CW ID, a beacon), is checked here and not only by each path: TX inhibit, a hardware option
-// still pending, a critical battery. The test TX limit (tx_limit.h) refuses what it doesn't allow, as a board that
-// can't key there would
+// trunking, the hotspot, a CW ID, a beacon), is checked here and not only by each path: TX inhibit, a system's radio
+// inhibit, a hardware option still pending, a critical battery. The test TX limit (tx_limit.h) refuses what it doesn't
+// allow, as a board that can't key there would
 static bool tx_held(const radio_sm_t *sm)
 {
-	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
+	return sm->set.tx_inhibit || sm->view.remote_inhibit || (board_hwopt_pending() != NULL) ||
+	       (sm->batt.level == BATT_CRITICAL);
 }
 
-static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+// Past tx_held: the test TX limit, then the board
+static bool key_now(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
-	if (tx_held(sm)) {
-		return false;
-	}
 	if (!tx_limit_allows(hz)) {
 		tx_limit_refused(hz);
 		return false;
@@ -1696,11 +1706,64 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 	return board.radio->tx(hz, bw, power, tone);
 }
 
+static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+{
+	return !tx_held(sm) && key_now(hz, bw, power, tone);
+}
+
+// A radio inhibit's silence on the vocoders' speaker stream: decoded voice there never passes outputs()
+static void remote_inhibit_mute(bool on)
+{
+#if CONFIG_DMR
+	ambeVoiceSetSpkMute(on);
+#endif
+#if CONFIG_IMBE
+	imbeVoiceSetSpkMute(on);
+#endif
+	(void)on;
+}
+
+static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms);
+
+// A radio inhibit (p25-trunking.md 5.1), saved as it changes: set or cleared by the system's command, or cleared here.
+// Set, a scan or dual watch ends where it is (none starts while inhibited: scan_start, dual_start)
+static void remote_inhibit_keep(radio_sm_t *sm, bool on, uint32_t now_ms)
+{
+	if (on) {
+		scan_stop(sm, false, now_ms);
+	}
+	settings_t *st = settings_begin();
+	if (on) {
+		st->p25_inhibit |= SETTINGS_P25_INHIBITED;
+	} else {
+		st->p25_inhibit &= (uint8_t)~SETTINGS_P25_INHIBITED;
+	}
+	settings_end(now_ms);
+	sm->view.remote_inhibit = on;
+	remote_inhibit_mute(on);
+	changed(sm);
+}
+
+// Cleared by reprogramming (TIA-102.AABD-B 13.3.2): a codeplug written, or the debug link's request. A running
+// follower is told, so it neither keeps the state nor answers for it
+static void remote_inhibit_clear(radio_sm_t *sm, uint32_t now_ms)
+{
+#if CONFIG_P25_TRUNK
+	radio_p25_set_inhibited(false);	// also an inhibit the follower took since the last poll, not yet in the view
+#endif
+	if (sm->view.remote_inhibit) {
+		remote_inhibit_keep(sm, false, now_ms);
+	}
+}
+
 static uint8_t tx_check(const radio_sm_t *sm)
 {
 	const channel_t *ch = &sm->view.ch;
 	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst)
 	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK;
+	if (sm->view.remote_inhibit) {
+		return TXDENY_REMOTE_INHIBIT;	// before all: the radio is "off" for its user
+	}
 	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(ch->tx_hz))) {
 		return TXDENY_INHIBIT;		// the test TX limit denies PTT as the inhibit does
 	}
@@ -5422,6 +5485,9 @@ static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi_hz, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
+	if (sm->view.remote_inhibit) {
+		return;		// the radio is off for its user (p25-trunking.md 5.1)
+	}
 	if (scan_on(sc)) {
 		scan_stop(sm, false, now_ms);
 	}
@@ -5485,7 +5551,8 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 static void dual_start(radio_sm_t *sm, const radio_dual_ref_t ref[2], uint8_t sel, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
-	if (sel > 1 || dual_same(&ref[0], &ref[1]) || !dual_ok(sm, &ref[0]) || !dual_ok(sm, &ref[1])) {
+	if (sm->view.remote_inhibit || sel > 1 || dual_same(&ref[0], &ref[1]) || !dual_ok(sm, &ref[0]) ||
+	    !dual_ok(sm, &ref[1])) {
 		return;
 	}
 	bool running = dual_running(sm);
@@ -6231,6 +6298,10 @@ static void roam_cancel(radio_sm_t *sm, uint32_t now_ms)
 static void roam_service(radio_sm_t *sm, int16_t level, uint32_t now_ms)
 {
 	roam_t *r = &sm->roam;
+	if (sm->view.remote_inhibit) {
+		roam_cancel(sm, now_ms);	// the radio is off for its user: no search, no probe sent
+		return;
+	}
 	if (sm->view.state != RS_IDLE || sm->view.dmr.state != RDMR_IDLE) {
 		sm->roam_quiet_ms = now_ms;
 	}
@@ -7369,7 +7440,9 @@ static void p25t_burst(radio_sm_t *sm, uint32_t hz)
 		return;
 	}
 	sm->air_tx = true;
-	if (!key_tx(sm, hz, RADIO_BW_12K5, sm->view.power, &none)) {
+	// key_now, not key_tx: an inhibited radio still registers and answers the system (p25-trunking.md 5.1); the
+	// follower sends nothing else then, and tx_held's other holds are checked above
+	if (!key_now(hz, RADIO_BW_12K5, sm->view.power, &none)) {
 		radio_p25_tx_abort();		// AIR_TX_DONE follows: air_tick clears it
 		return;
 	}
@@ -9188,6 +9261,8 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	sm->base_squelch = RADIO_SQUELCH_DEFAULT;
 	sm->view.squelch = RADIO_SQUELCH_DEFAULT;
 	settings_to_radio(&st, &sm->set);	// as saved (docs/spec/settings-store.md 3)
+	// A radio inhibit holds in any build (p25-trunking.md 5.1)
+	sm->view.remote_inhibit = (st.p25_inhibit & SETTINGS_P25_INHIBITED) != 0;
 #if CONFIG_DMR
 	sm->dmr_killed = (st.t3_kill & SETTINGS_T3_KILLED) != 0;	// a kill holds in a build without trunking too
 	sm->view.dmr.killed = sm->dmr_killed;
@@ -9213,6 +9288,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	step_update(sm);
 	sm->view.source = codeplug_source();
 	sm->codeplug_serial = codeplug_serial();
+	sm->codeplug_rewrites = codeplug_rewrites();
 #if CONFIG_ZONE_WRITE
 	sm->zone_shifts = zone_edit_shifts();
 #endif
@@ -9264,6 +9340,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());	// starts the full-rate voice path too, on the modem's PCM stream where the board has none
+#if CONFIG_P25_TRUNK
+	radio_p25_set_inhibited(sm->view.remote_inhibit);
+#endif
 #elif CONFIG_IMBE
 	imbeVoiceInit(pcm_audio());
 	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
@@ -9274,6 +9353,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	imbeVoiceSetMicGate(beep_mic_echo);
 #endif
 #endif
+	remote_inhibit_mute(sm->view.remote_inhibit);	// kept from before the restart
 
 	kv_load(sm, now_ms);
 
@@ -9383,6 +9463,7 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_VOLUME] = RQ_ALERT,
 	[RREQ_VOLUME_OVERRIDE] = RQ_ALERT,
 	[RREQ_VOLUME_HOLD] = RQ_ALERT,
+	[RREQ_REMOTE_UNINHIBIT] = RQ_ALERT,	// the debug link, not the user
 	[RREQ_DMR_FOCUS] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
 	[RREQ_SETTINGS] = RQ_KEEP_APRS | RQ_KEEP_ROAM,
 	[RREQ_RETUNE] = RQ_KEEP_APRS,
@@ -10231,7 +10312,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_BEEP: beep_request(sm, req, now_ms); break;
 #if CONFIG_VIBRATE
 	case RREQ_VIBRATE:
-		vibe_play((vibe_t)req->arg);	// dropped at the next poll on a radio without a motor
+		if (!sm->view.remote_inhibit) {
+			vibe_play((vibe_t)req->arg);	// dropped at the next poll on a radio without a motor
+		}
 		break;
 #endif
 #if CONFIG_FM_TX_TONES
@@ -10247,6 +10330,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_P25
 	case RREQ_P25_SET: p25_set_request(sm); break;
 #endif
+	case RREQ_REMOTE_UNINHIBIT: remote_inhibit_clear(sm, now_ms); break;
 #if CONFIG_NXDN
 	case RREQ_NXDN_SET: nxdn_set_request(sm); break;
 #endif
@@ -10729,6 +10813,17 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		reload(sm, now_ms);
 		persist(sm, now_ms);
 	}
+	// Field reprogramming (TIA-102.AABD-B 13.3.2): a codeplug written whole, even the same one, clears a radio inhibit
+	if (codeplug_rewrites() != sm->codeplug_rewrites) {
+		sm->codeplug_rewrites = codeplug_rewrites();
+		remote_inhibit_clear(sm, now_ms);
+	}
+#if CONFIG_P25_TRUNK
+	// The system's inhibit or uninhibit, as the follower took it
+	if (radio_p25_inhibited() != sm->view.remote_inhibit) {
+		remote_inhibit_keep(sm, radio_p25_inhibited(), now_ms);
+	}
+#endif
 	follow_volume(sm);
 	follow_volume_b(sm);
 	battery_poll(sm, now_ms);

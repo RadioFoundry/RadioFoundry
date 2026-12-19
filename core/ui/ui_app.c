@@ -246,6 +246,10 @@ void ui_pop(void)
 	dirty = true;
 }
 
+// A trunking system's radio inhibit (view.remote_inhibit; p25-trunking.md 5.1): only its notice drawn, lit by a key as
+// usual, every key dropped (PTT the radio core refuses), until the inhibit is cleared; then Home
+static bool inhibited;
+
 void ui_go_home(void)
 {
 	cp_question_gone(1);
@@ -2153,6 +2157,7 @@ void ui_app_init(void)
 	dirty = true;
 }
 
+// The user's brightness, inhibited too: a key lights the inhibit's notice as usual (p25-trunking.md 5.1)
 uint8_t ui_app_brightness(void) { return ui_st.brightness; }
 
 #if CONFIG_BACKLIGHT_TEST
@@ -2243,6 +2248,8 @@ void ui_apply_setting(uint8_t id, int32_t v)
 
 bool ui_app_key_while_dark(const input_event_t *ev)
 {
+	if (inhibited)
+		return false;
 	// PTT and Monitor are live keys; Emergency sends only its long press, so a dark screen must not eat it
 	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_EMERGENCY;
 }
@@ -2290,6 +2297,8 @@ static void call_back_key(void)
 
 void ui_app_key(const input_event_t *ev)
 {
+	if (inhibited)
+		return;
 #if CONFIG_DUAL_WATCH
 	// The UI task refreshes the radio's view before a key, in place: where the last tick left the view on it (the
 	// receiver was on the selected channel), the receiver may be on the other one now. The selected channel's
@@ -2733,6 +2742,16 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #if CONFIG_CRASH_SCREEN
 	ui_crash_tick(now_ms);
 #endif
+	if (v->remote_inhibit != inhibited) {
+		inhibited = v->remote_inhibit;
+		last_use_ms = now;	// auto power-off counts from here, not from before the inhibit
+		off_warned = false;
+		ui_go_home();	// on: nothing left open behind the notice; off: Home
+		ui_st.toast = NULL;
+		return true;
+	}
+	if (inhibited)
+		return false;	// nothing opens, nothing shows
 #if CONFIG_DMR_TRUNK
 	if (stack[sp].scr == SCR_INCOMING_CALL) {
 		if (v->t3.ring_src == 0)
@@ -3003,6 +3022,10 @@ void ui_app_draw(void)
 
 static void draw_screen(void)
 {
+	if (inhibited) {
+		ui_draw_inhibited();
+		return;
+	}
 #if CONFIG_HOTSPOT
 	if (in_hotspot() && !(CONFIG_DIAG && hs_diag)) {
 		hotspot_get_view(&hs_view);
@@ -3044,6 +3067,8 @@ void ui_app_status(ui_app_status_t *s)
 	if (in_hotspot())
 		s->screen = "hotspot";
 #endif
+	if (inhibited)
+		s->screen = "inhibited";
 	s->depth = sp;
 	s->focus = stack[sp].scr == SCR_QUICK ? ui_st.quick_focus : stack[sp].focus;
 	s->count = (d->flags & SF_LIST) && d->count != NULL ? d->count() : 0;
