@@ -35,6 +35,7 @@ free = stack - (deepest chain + port overhead + margin)
 |---|---|
 | Port overhead | What the RTOS port keeps on a task's stack besides the chain (`STACK_OVERHEAD` in `platform.mk`). STM32F4: 208 bytes, the exception frame with the FPU's lazy space and alignment (27 words) plus the context switch's r4-r11, lr and s16-s31 (25 words); interrupts then run on the main stack. HR_C7000: 68 bytes, the 17-word frame of an interrupt or a yield; handlers run on the interrupt stack and don't nest |
 | Port overhead without the FPU | `STACK_OVERHEAD_NOFPU`, where the port saves the FPU's registers only for a task that has run a floating point instruction ([below](#the-fpu)). STM32F4: 72 bytes, the 8-word frame and alignment plus r4-r11 and lr. Unset: every task has `STACK_OVERHEAD` |
+| Top of stack | 8 bytes, added to the port overhead on every platform: FreeRTOS starts a task below its stack's top word and aligns that down to 8 bytes, so the top 8 bytes are never used |
 | Margin | `STACK_MARGIN`, 128 bytes by default |
 
 ### The FPU
@@ -131,17 +132,17 @@ One C library path needs arguments RadioFoundry never passes and is cut with a `
 ## Reading the report
 
 ```
-stack check <b>: port overhead 208 bytes with the FPU, 72 without, margin 128 bytes, 10 tasks (bytes)
-  start    ok   stack  2880  deepest  2520  port  72  free   160  (startup_task, core/app/app.c:172)
+stack check <b>: port overhead 216 bytes with the FPU, 80 without, margin 128 bytes, 10 tasks (bytes)
+  start    ok   stack  2880  deepest  2520  port  80  free   152  (startup_task, core/app/app.c:172)
       startup_task > satellite_channels_sync_job > satellite_channels_sync > zone_edit_new > create_locked > write...
-  radio    ok   stack  3104  deepest  2308  port 208  free   460  (radio_task, core/radio/radio_task.c:455)
+  radio    ok   stack  3104  deepest  2308  port 216  free   452  (radio_task, core/radio/radio_task.c:455)
       FPU: radio_task > dmr_follow.constprop.0 > copy_call.constprop.0
       radio_task > radio_sm_request > scan_start > scan_step > scan_stop > dual_tune > enter_vfo > tune > m_start > ...
   ...
-  prvIdleTask ok   stack   576  deepest   224  port  72  free   152  (prvIdleTask, table)
+  prvIdleTask ok   stack   576  deepest   224  port  80  free   144  (prvIdleTask, table)
       prvIdleTask > prvCheckTasksWaitingTermination > vPortFree > xTaskResumeAll > xTaskIncrementTick > crash_assert...
   21 functions without a call graph counted as 64 bytes each (-v lists them)
-stack check <b>: every task fits, the least free: prvIdleTask 152 bytes
+stack check <b>: every task fits, the least free: prvIdleTask 144 bytes
 ```
 
 | Option | Shows |

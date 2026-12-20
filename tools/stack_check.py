@@ -78,6 +78,12 @@ def base_name(name):
     return name.split(".", 1)[0]
 
 
+def lto_clone(title):
+    """A title without its LTO partition and .lto_priv suffixes: /tmp/x.ltrans3.o:foo.part.0.lto_priv.0 is
+    foo.part.0, board_has_battery.lto_priv.1.lto_priv.0 is board_has_battery"""
+    return re.sub(r"(\.lto_priv\.\d+)+$", "", LTRANS_RE.sub("", title))
+
+
 def parse_label(label):
     """A node label: name, then file:line:col, then 'N bytes (static|dynamic|dynamic,bounded)' when defined here"""
     parts = label.replace("\\n", "\n").split("\n")
@@ -156,7 +162,8 @@ class Graph:
                 stripped.setdefault(LTRANS_RE.sub("", t), []).append(t)
         # and a header's static inline function promoted under another name in each partition
         # ("board_has_battery.lto_priv.1" called, "board_has_battery.lto_priv.1.lto_priv.0" defined): the same name
-        # from the same file, the largest frame
+        # from the same file, the largest frame. Only the .lto_priv suffixes differ: a compiler clone (foo.part.0,
+        # foo.constprop.0) is another function than foo, and taking foo for it would make foo call itself
         for src, lst in self.edges.items():
             for i, (dst, loc) in enumerate(lst):
                 if dst == INDIRECT or self.defined(dst):
@@ -164,8 +171,9 @@ class Graph:
                 cand = stripped.get(LTRANS_RE.sub("", dst), [])
                 decl = self.funcs.get(dst)
                 if len(cand) != 1 and decl is not None and decl.file is not None and "lto_priv" in dst:
-                    cand = sorted((t for t in self.by_name.get(decl.name, []) if self.funcs[t].file == decl.file),
-                                  key=lambda t: -self.funcs[t].frame)[:1]
+                    clone = lto_clone(dst)
+                    cand = sorted((t for t in self.by_name.get(decl.name, []) if self.funcs[t].file == decl.file and
+                                   lto_clone(t) == clone), key=lambda t: -self.funcs[t].frame)[:1]
                 if len(cand) == 1:
                     lst[i] = (cand[0], loc)
 
@@ -426,6 +434,8 @@ class FileText:
         self.statics = set()	# names of the functions defined static
         self.blocks = []	# top-level {...} that aren't function bodies: (start, end)
         self.macros = {}	# name -> [(params or None, body)]
+        # the files it #includes with quotes, by name as written ("aprs_int.h", "app/rtos_static.h")
+        self.includes = re.findall(r'(?m)^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', raw)
         self.scan()
 
     def offset(self, line, col):
@@ -898,6 +908,16 @@ class CModel:
 
     # call sites
 
+    def header_macro(self, ft, name):
+        """A macro from a header: one the file includes first, else any header. Never another .c file's: a
+        file's own macros (dlog.c's LOCK) mean nothing in the next"""
+        heads = [o for o in self.files.values() if o.path.endswith(".h") and name in o.macros]
+        for inc in ft.includes:
+            for o in heads:
+                if o.path == inc or o.path.endswith("/" + inc):
+                    return o.macros[name]
+        return heads[0].macros[name] if heads else None
+
     def expand(self, ft, text):
         """Call site text with a leading macro expanded (the file's macros, then the headers')"""
         for _round in range(3):
@@ -907,10 +927,7 @@ class CModel:
             name = m.group(2)
             defs = ft.macros.get(name)
             if defs is None:
-                for other in self.files.values():
-                    if name in other.macros:
-                        defs = other.macros[name]
-                        break
+                defs = self.header_macro(ft, name)
             if not defs:
                 return [text]
             outs = []
@@ -1614,6 +1631,11 @@ SIZES_HEAD = """\
 """
 
 
+# FreeRTOS starts a task's stack below its top word and aligns that down to 8 bytes (portBYTE_ALIGNMENT), so up to
+# the top 8 bytes are never used (8 with the generated sizes, whole 8-byte stacks). A task's port column counts them
+RTOS_TOP = 8
+
+
 def stack_words(need, word):
     """A stack of `need` bytes in words, rounded up to 8 bytes (the AAPCS stack alignment)"""
     return -(-need // 8) * 8 // word
@@ -1749,8 +1771,8 @@ def run(args):
     split = args.overhead_nofpu is not None and args.overhead_nofpu != args.overhead
     fails = 0
     print("stack check %s: port overhead %s, margin %d bytes, %d tasks (bytes)" %
-          (label, ("%d bytes with the FPU, %d without" % (args.overhead, args.overhead_nofpu)) if split else
-           "%d bytes" % args.overhead, args.margin, len(tasks)))
+          (label, ("%d bytes with the FPU, %d without" % (args.overhead + RTOS_TOP, args.overhead_nofpu + RTOS_TOP))
+           if split else "%d bytes" % (args.overhead + RTOS_TOP), args.margin, len(tasks)))
     reach = set()
     least = None
     needs = []		# (title, task name, bytes this build needs, its stack now)
@@ -1766,7 +1788,7 @@ def run(args):
         worst += sum(b for _n, b in more)
         reach.update(an.reachable(title))
         fp = an.fpu_use(title) if split else None
-        overhead = args.overhead if fp or not split else args.overhead_nofpu
+        overhead = (args.overhead if fp or not split else args.overhead_nofpu) + RTOS_TOP
         need = worst + overhead + args.margin
         needs.append((title, name, need, limit))
         if limit is None:
@@ -2262,6 +2284,19 @@ def self_test_fpu(check):
         write_sizes(h, "t", [("ui", 1000, 1824, None, "", True), ("radio", 2600, 2512, None, "", True)], 4, grow=True)
         check(written_sizes(h) == {"STACK_WORDS_UI": 526, "STACK_WORDS_RADIO": 650},
               "growing sizes: none less than the header had: %s" % written_sizes(h))
+        # LTO: a call to a split-off part with no frame of its own stays a call to that part, never to the function it
+        # was split from (that made trim_store call itself)
+        g = Graph()
+        parse_ci('node: { title: "/tmp/a.ltrans5.o:trim" label: "trim\\nui.c:5:13\\n8 bytes (static)" }\n'
+                 'node: { title: "trim.part.0.lto_priv.0" label: "trim.part.0\\nui.c:5:13" }\n'
+                 'edge: { sourcename: "/tmp/a.ltrans5.o:trim" targetname: "trim.part.0.lto_priv.0" }\n'
+                 'node: { title: "bat.lto_priv.1.lto_priv.0" label: "bat\\nb.h:3:1\\n16 bytes (static)" }\n'
+                 'node: { title: "bat.lto_priv.1" label: "bat\\nb.h:3:1" }\n'
+                 'edge: { sourcename: "/tmp/a.ltrans5.o:trim" targetname: "bat.lto_priv.1" }\n', g.funcs, g.edges)
+        g.index()
+        dst = [t for t, _l in g.edges["/tmp/a.ltrans5.o:trim"]]
+        check(dst == ["trim.part.0.lto_priv.0", "bat.lto_priv.1.lto_priv.0"],
+              "LTO: a split-off part isn't its parent, a promoted inline is its definition: %s" % dst)
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])

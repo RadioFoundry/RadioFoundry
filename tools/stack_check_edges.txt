@@ -66,6 +66,19 @@ recursion core/usbaudio/audio_mux.c:w_speaker_pcm
 recursion core/hostlink/hostlink_ppp.c:n_macs core/hostlink/hostlink_ppp.c:n_receive core/hostlink/hostlink_ppp.c:n_select
 recursion core/hostlink/hostlink_ppp.c:n_selected core/hostlink/hostlink_ppp.c:n_send core/hostlink/hostlink_ppp.c:n_tick
 recursion core/hostlink/hostlink_ppp.c:n_up
+# The same for the speaker's sound wrapper, which calls the stream it wraps through the interface it fills in itself,
+# and the second receiver's DMR modem, which calls the local chip's modem through the interface it implements
+recursion core/radio/spk_aux.c:block core/radio/spk_aux.c:start core/radio/spk_aux.c:stop
+recursion core/rx2/rx2_dmr.c:m_is_transmitting core/rx2/rx2_dmr.c:m_set_cc_filter core/rx2/rx2_dmr.c:m_set_embedded_lc
+recursion core/rx2/rx2_dmr.c:m_start core/rx2/rx2_dmr.c:m_tx_abort core/rx2/rx2_dmr.c:m_tx_begin core/rx2/rx2_dmr.c:m_tx_end
+recursion core/rx2/rx2_dmr.c:m_tx_fill core/rx2/rx2_dmr.c:m_tx_listen core/rx2/rx2_dmr.c:m_tx_queue
+recursion core/rx2/rx2_dmr.c:m_tx_queue_space
+# A Tier III registration that times out hunts again (finish > enter_hunt), and the hunt ends the access in progress
+# (enter_hunt > finish) only while one is: finish marks it idle first, so it runs once more. Charged
+recursion-charged core/dmr/trunk/t3_ms.c:finish
+# Bytes held after an 0xE0 that turned out to be noise go round once more as a new request (dispatch_main >
+# mmdvm_probe > dispatch_main): the 2 bytes held can't fill another 3-byte probe, so it runs once more. Charged
+recursion-charged core/hostlink/hostlink.c:dispatch_main
 
 # The C library, where its worst path needs arguments RadioFoundry never passes. Each cuts that function out of the disassembly
 # walk: check the reason still holds when adding a call.
@@ -74,6 +87,13 @@ lib vPortYield 0
 # Floating point conversions (%e %f %g) only: RadioFoundry formats with %d and %s (snprintf in core/dmr). Without them the
 # C-SKY newlib's snprintf needs about 0.6 KB, with them 2 KB
 lib _dtoa_r 0
+
+# The APRS lock (aprs_set_lock): the radio task's scheduler hold, else none
+ptr aprs_lock_fn core/aprs/aprs.c:nolock core/radio/radio_task.c:copy_lock
+ptr aprs_unlock_fn core/aprs/aprs.c:nolock core/radio/radio_task.c:copy_unlock
+
+# A privacy scheme's voice keystream, called through the scheme table's entry for the call's type (dmrPrivacy.c scheme)
+ptr voiceFrame core/dmr/dmrPrivacy.c:motorolaVoiceFrame core/dmr/dmrPrivacy.c:anytoneVoiceFrame
 
 # The SCT modem's PCM stream (sct_dmr.c pcm_start) calls the P25 voice path's block callback, on the board's task
 # (sct_dmr_pcm_run) or the modem's
