@@ -118,7 +118,9 @@ def test_unknown_command_and_bad_crc(radio):
 
 @pytest.mark.feature("debuglink")
 def test_oversized_request_rejected(radio):
-    hdr = bytes([0xA5, 0x5A, 0x01, 0x44]) + struct.pack("<H", 65)
+    # One byte over the radio's own limit: a FOTA build takes longer requests (dl_frame.h DL_REQ_MAX)
+    req_max = int(radio.version().get("req_max", 64))
+    hdr = bytes([0xA5, 0x5A, 0x01, 0x44]) + struct.pack("<H", req_max + 1)
     radio.link.s.write(hdr)
     r = radio.link._read_frame(time.monotonic() + 1.0)
     assert r is not None and r[0] == 0xFF and r[2][0] == 6, r
