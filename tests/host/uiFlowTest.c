@@ -1871,8 +1871,8 @@ static const flow_t ysf_dual_flows[] = {
 };
 #endif
 #if CONFIG_P25_TRUNK
-// #1744: the radio refuses to watch a trunked channel, so a start never offers one as B: not the next channel, not the
-// last B, not the last A. Each setup checks where it leaves the radio
+// #1744: the radio refuses to watch a trunked channel or one that can't be read, so a start never offers one as B: not
+// the next channel, not the last B, not the last A. Each setup checks where it leaves the radio
 #define TRUNKED_B_PICKED	"chkind:5,p25tr quick 7 ctx 1 expect:sel=B ok 5 5 ctx wait:1000 expect:dual=0 expect:pos=5 " \
 	"ok 5 up up up ctx wait:1000 expect:dual=0 expect:pos=2 expect:screen=home "
 #define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
@@ -1881,15 +1881,17 @@ static const flow_t trunked_dual_flows[] = {
 	  2, false },
 	{ "11 dual watch: the next channel is conventional P25", "chkind:4,p25 expect:pos=3", "quick 7",
 	  "dual=1 sel=A apos=3 bpos=4", 2, false },
-	{ "11 dual watch: after a trunked channel picked for B", TRUNKED_B_PICKED, "quick 7", "dual=1 sel=A apos=2", 2, false },
+	{ "11 dual watch: after a trunked channel picked for B", TRUNKED_B_PICKED, "quick 7", "dual=1 sel=A apos=2 bpos=3", 2,
+	  false },
 	{ "11 dual watch: after a trunked channel picked for B and power off", TRUNKED_B_PICKED "reboot expect:pos=2", "quick 7",
-	  "dual=1 sel=A apos=2", 2, false },
-	{ "11 dual watch: the last B made trunked", B_IS_5 "chkind:5,p25tr", "quick 7", "dual=1 sel=A apos=3", 2, false },
+	  "dual=1 sel=A apos=2 bpos=3", 2, false },
+	{ "11 dual watch: the last B made trunked", B_IS_5 "chkind:5,p25tr", "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: the last B can't be read", B_IS_5 "chbad:5", "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
 	{ "11 dual watch: the last B made conventional P25", B_IS_5 "chkind:5,p25", "quick 7", "dual=1 sel=A apos=3 bpos=5", 2,
 	  false },
 	{ "11 dual watch: on the last B, the last A trunked",
 	  "chkind:5,p25tr quick 7 expect:bpos=4 dlpos:5 wait:1000 expect:dual=0 dlpos:4 wait:1000 expect:dual=0 expect:pos=4",
-	  "quick 7", "dual=1 sel=A apos=4", 2, false },
+	  "quick 7", "dual=1 sel=A apos=4 bpos=6", 2, false },
 };
 #endif
 
