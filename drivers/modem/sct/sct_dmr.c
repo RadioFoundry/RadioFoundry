@@ -103,6 +103,7 @@ static struct {
 	uint32_t mode_ms;
 	uint8_t slot_hunt;		// DMR_SLOT_FOUND reports since the receiver started, none verified yet
 	bool rehunted;			// that hunt was long and has been started over once
+	uint32_t tick_ms[2];		// the last slot tick of TS1, TS2 (slot_tick)
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
@@ -112,6 +113,7 @@ static struct {
 	sct_health_t health;	// whether the chip still answers (sct_health.h)
 	bool restart;		// the chip restarted or refused the start: run it again from the poll
 	uint32_t restart_ms;
+	uint32_t rv_cut_ms;	// when calls played last ended without their terminator
 	// A received voice call per slot (a repeater's outbound can carry one in each): while on, a voice burst is
 	// reported in its slot every 60 ms
 	struct {
@@ -808,6 +810,8 @@ static bool cach_on_air(void)
 
 static void rx_voice_clear(void)
 {
+	if (s.rv[0].on || s.rv[1].on)
+		s.rv_cut_ms = s.now;
 	s.rv[0].on = false;
 	s.rv[1].on = false;
 }
@@ -860,6 +864,21 @@ static bool bad_frame_wanted(uint8_t prop, bool slotted, int8_t ts)
 	if ((prop & SCT_PROP_VOICE) || call)
 		return false;
 	return kind == DMR_BURST_CSBK || kind == DMR_BURST_MBC_HEADER || kind == DMR_BURST_MBC_CONT;
+}
+
+// A slot tick: from each DMR_SLOT_FOUND, and from a frame received on a slot with a CACH when no DMR_SLOT_FOUND gave
+// that slot's. Once locked, the chip stops reporting DMR_SLOT_FOUND on a channel that keeps sending (a Tier III
+// control channel), so its frames are the only ticks there: without them a Tier III access never reached its slot
+static void slot_tick(int8_t ts, bool frame)
+{
+	if (ts == 1 || ts == 2) {
+		uint8_t i = ts == 2 ? 1 : 0;
+
+		if (frame && s.tick_ms[i] != 0 && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
+			return;
+		s.tick_ms[i] = s.now | 1u;
+	}
+	emit(DMR_EV_SLOT_TICK, ts, air_slot(ts), NULL);	// the received bursts' count space
 }
 
 static void rx_frame(const uint8_t *f, uint8_t flen)
@@ -962,7 +981,11 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		b.len = n;
 		uint16_t mask = crc_mask(b.kind);
 
-		if (mask != 0 && n == 10) {
+		// An MBC continuation comes as 12 octets with the CRC zeroed, and its CRC has no mask: left as it came,
+		// every MBC failed the stack's check
+		bool cont = b.kind == DMR_BURST_MBC_CONT && n == 12;
+
+		if ((mask != 0 && n == 10) || cont) {
 			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
 			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
 			uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
@@ -973,6 +996,8 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		}
 	}
 	emit(DMR_EV_BURST_RX, b.ts, slot_n != 0 ? slot_n : air_slot_take(b.ts), &b);
+	if (slotted)
+		slot_tick(b.ts, true);
 }
 
 // The voice bursts of a call the chip plays, one per 60 ms: no payload, or with voice_frames on the frames the chip
@@ -1038,7 +1063,7 @@ static void rx_slot_found(uint8_t v)
 		s.ts = cach_on_air() ? (int8_t)((v & 0x04) ? 2 : 1) : 0;	// TC: the outbound burst after the CACH
 		// A repeater's idle output reports no frames: the stack sees its CACH this way, or it would wake a
 		// repeater that is up while a key-up waits for the verified report
-		emit(DMR_EV_SLOT_TICK, s.ts, air_slot(s.ts), NULL);	// the received bursts' count space
+		slot_tick(s.ts, false);
 	} else {
 		switch (v & 0x03) {
 		case 1:
@@ -1468,7 +1493,7 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		s.pcm_heard_ms = now_ms;
 		s.pcm_timed = true;
 		s.pcm_stall_run = 0;
-		sct_health_answer(&s.health, s.health.fault == SCT_FAULT_STREAM, now_ms);
+		sct_health_stream_end(&s.health, true, now_ms);
 		return;
 	}
 	while (sct_fields_next(&it, &id, &d, &n, &ack)) {
@@ -1777,6 +1802,7 @@ static void x_pcm_stop(void)
 	send(&p);
 	s.pcm_tx = false;
 	pcm_mute(false);
+	sct_health_stream_end(&s.health, false, s.now);
 }
 
 static void x_pcm_tx(bool on)
@@ -1943,6 +1969,21 @@ static void x_rx_restart(void)
 	s.fec_err = false;
 	if (s.tx == TX_IDLE)
 		send_rx_mode();
+}
+
+// The stack ended its call (a slot or channel change, digital monitor off, a fade) while the engine plays one, or cut
+// one within SCT_DMR_REJOIN_MS (the chip can answer the new slot lock first). The chip reports a call's LC once, and
+// nothing of a slot it no longer receives, so the calls played end and the receiver starts over: a call still on the
+// air comes again with its LC, which the stack takes as a late entry. Otherwise the receiver and its verified slot stay
+// as they are
+static void x_rx_call_ended(void)
+{
+	if (!s.running || s.start_wait || s.tx != TX_IDLE)
+		return;
+	if (!s.rv[0].on && !s.rv[1].on && (uint32_t)(s.now - s.rv_cut_ms) >= SCT_DMR_REJOIN_MS)
+		return;
+	rx_voice_clear();
+	x_rx_restart();
 }
 
 static bool x_slot_verified(void)
@@ -2118,11 +2159,15 @@ static void pcm_watch(void)
 		return;
 	s.st.pcm_stalls++;
 	s.pcm_heard_ms = s.now;
-	sct_health_miss(&s.health, s.now);
-	if (s.pcm_stall_run < 0xFFu)
-		s.pcm_stall_run++;
 	if (s.pcm_stall_run >= SCT_HEALTH_MISSES) {
-		// Left to the restart: only the stream or a restart ends this fault, not a setup's or a codec write's ack
+		// No setup went out that the chip could have missed: no miss, but the fault again if something ended it
+		sct_health_fail(&s.health, SCT_FAULT_STREAM, s.now);
+		return;
+	}
+	sct_health_miss(&s.health, s.now);
+	s.pcm_stall_run++;
+	if (s.pcm_stall_run >= SCT_HEALTH_MISSES) {
+		// Left to the restart: only the stream, its close or a restart ends this fault, not a setup's or a codec write's ack
 		sct_health_fail(&s.health, SCT_FAULT_STREAM, s.now);
 		return;
 	}
@@ -2189,6 +2234,7 @@ LOCKED_VOID(stop, (void), ())
 LOCKED_VOID(configure, (const dmr_config_t *cfg), (cfg))
 LOCKED_VOID(rx_restart, (void), ())
 LOCKED_VOID(rx_lock_slot, (int8_t ts), (ts))
+LOCKED_VOID(rx_call_ended, (void), ())
 LOCKED(bool, slot_verified, (void), ())
 LOCKED(bool, tx_begin, (dmr_timing_t timing, int8_t ts, dmr_access_t access), (timing, ts, access))
 LOCKED(bool, tx_queue, (const dmr_tx_burst_t *b), (b))
@@ -2254,6 +2300,7 @@ const hal_dmr_modem_t sct_dmr_modem = {
 	.configure = m_configure,
 	.rx_restart = m_rx_restart,
 	.rx_lock_slot = m_rx_lock_slot,
+	.rx_call_ended = m_rx_call_ended,
 	.slot_verified = m_slot_verified,
 	.tx_begin = m_tx_begin,
 	.tx_queue = m_tx_queue,
@@ -2379,8 +2426,8 @@ void sct_dmr_field_cancel(void)
 bool sct_dmr_restart_due(uint32_t now_ms)
 {
 	lock();
-	// An open PCM stream carries P25 or NXDN voice: its restarts skip the back-off's longer waits. Never during its
-	// transmission (pcm_tx): the codec's state is unknown during the boot
+	// An open PCM stream carries P25, NXDN or YSF voice: its restarts skip the back-off's longer waits. Never during
+	// its transmission (pcm_tx): the codec's state is unknown during the boot
 	bool due = s.port != NULL && s.tx == TX_IDLE && !s.pcm_tx &&
 		   (s.pcm ? sct_health_due_soon(&s.health, now_ms) : sct_health_due(&s.health, now_ms));
 	unlock();

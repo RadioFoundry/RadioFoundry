@@ -46,7 +46,7 @@ If the radio runs a RadioFoundry build with the loader option, you do not need t
    python3 stubtool.py PORT --rfoundry-enter --progmem progmem.bin --q128 q128.bin
    ```
 
-3. The screen shows "PC Loader Connected" and then stops responding to the keys. This is expected. The LED blinks
+3. The screen shows "Do Not Power Off" and then stops responding to the keys. This is expected. The LED blinks
    yellow as above.
 4. When it is done, restart the radio with the next section.
 
@@ -62,9 +62,10 @@ switching off.
    python3 stubtool.py PORT --rfoundry-enter --write-app rfoundry_dm1801pro.bin
    ```
 
-3. The screen shows "PC Loader Connected". The tool compares the new build with what is in the radio, writes only the
-   blocks that changed (a rebuilt image is often a few seconds, a very different one about 70 seconds), and checks every
-   block after writing. It prints how many blocks it wrote.
+3. The screen shows "Do Not Power Off". The tool first checks the cable: a few seconds of full-size frames both ways,
+   each checked. A cable that damages one stops the install with nothing erased or written. The tool then compares the
+   new build with what is in the radio, writes only the blocks that changed (a rebuilt image is often a few seconds, a
+   very different one about 70 seconds), and checks every block after writing. The tool prints how many blocks were written.
 4. Start the new build:
 
    ```
@@ -81,8 +82,9 @@ a build without DMR, one DMR build over another, and a build without DMR over a 
 for a stub built elsewhere; the tool refuses one that does not match the running build, before the radio is touched.
 `--legacy-stub` uses the loaders of earlier tool versions, if the current one ever gives trouble.
 
-The DB25-D also has a 256 MB NAND chip (recordings, and RadioFoundry's own area at 0xF000000). Read part of it with
-`--nand nand.bin --nand-range START:END` and compare with `--verify-nand nand.bin`. The NAND is only read, never written.
+The DB25-D also has an SPI NAND chip (recordings, and RadioFoundry's own area at 0xF000000). Read all of it with
+`--nand nand.bin` (the size comes from the chip's ID), or part of it with `--nand-range START:END`, and compare with
+`--verify-nand nand.bin`. The NAND is only read, never written.
 Some of its blocks fail the chip's ECC (factory-bad blocks read all 0x00). The tool reads those sectors as the chip
 holds them, twice, and lists them after the read; `--verify-nand` names them and doesn't compare them.
 
@@ -91,8 +93,12 @@ the DB25-D the NAND's bad-block table and reserve blocks). The tool refuses any 
 says which region and why, before anything is erased.
 
 The radio's bootloader area is never written, so the usual update mode (hold the keys while switching on) always still
-works. Do not unplug the cable or remove the battery while it writes. If it is interrupted, run the same command again
-once the radio is back in loader mode, or use update mode and `tools/serial_loader.py`. A build for the **DM-1801 Pro** was
+works. Do not unplug the cable or remove the battery during the write. If the link drops during the write, the tool
+reconnects to the loader and carries on from the last finished step, up to three tries. If the install still fails, the radio has no
+complete firmware: leave the radio on and connected (the loader holds its power) and run the same command again. The
+command finds the loader still running and finishes the install, with no keys and no power cycle. Only a radio that was
+switched off needs update mode and `tools/serial_loader.py`. A refusal (a wrong image, the wrong radio, a protected
+area) is never tried again: the tool stops with the reason at once. A build for the **DM-1801 Pro** was
 tested this way **[confirm on the DM-32UV, which also keeps codec data in the program flash]**. Use a raw RadioFoundry `.bin`
 (linked for 0x0300C000), not a stock firmware file.
 
@@ -133,14 +139,16 @@ the backup, small differences in settings are normal.
 
 ## Leave loader mode
 
-Switch the radio off and on again. If it will not switch off (the power key does nothing while the loader runs), run
-this with your radio's `--board` id:
+Leave loader mode from the computer, not by switching the radio off: an install that stopped part way leaves the radio
+without firmware, and only the loader can finish the install. Run this with your radio's `--board` id:
 
 ```
 python3 stubtool.py PORT --attach --board dm1801pro --boot reset
 ```
 
-The radio restarts into its normal firmware. If neither works, remove and refit the battery.
+The radio restarts into its normal firmware. When an install stopped part way, the tool reads that from the radio,
+sends no restart and says to run the install again. If the tool cannot reach the loader, remove all power (battery or
+supply, and the USB cable) for 15 seconds, then switch the radio on.
 
 ## What the LED means
 
@@ -192,7 +200,14 @@ are normal, and 230400 or 921600 are not offered as such. On the cables tested s
   preferably one with an FTDI chip. A cable that holds the radio's line low can also hold its PTT, so
   unplug it from the radio.
 - **A message about retries**: the tool checks every block and asks again when a block arrives damaged. A few retries are
-  normal. If it gives up, switch the radio off and on and run it again.
+  normal. If the tool gives up before the install wrote anything, leave loader mode and run the tool again.
+- **"the cable or USB link to the radio is unreliable"**: the check before the install found damaged frames. Nothing
+  was erased or written, so the radio keeps its firmware, and the tool restarts the radio. Plug the radio straight into the
+  computer, with no USB extension cable or hub, or use another USB port. Use a short, good cable (for a programming
+  cable, one with an FTDI chip), and run the same command again.
+- **"The radio has no complete firmware right now"**: the install stopped after writing started, and three tries did
+  not finish the install. Do not switch the radio off. Fix the cable as above and run the same command again: the install carries
+  on through the loader that still runs.
 - **"flash does not answer"**: the radio is not in loader mode, or the cable is wrong. Switch off and on and try again.
 - **RadioFoundry entry says it "refused to enter this stub" because of the watchdog**: the tool or web page carries a loader
   older than the radio's firmware. Nothing was written and the radio keeps running. Update the tool, or reload the web

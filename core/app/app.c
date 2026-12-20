@@ -29,6 +29,9 @@
 #include "ui/ui.h"
 #include "ui/ui_svc.h"
 #include "config.h"
+#if CONFIG_BT
+#include "bt/bt.h"
+#endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
 #endif
@@ -104,6 +107,9 @@ static void startup_task(void *arg)
 	board.display->set_backlight(100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
+	if (board.flash != NULL && board.flash->late_init && board.flash->init != NULL) {
+		board.flash->init();	// a slow mount (NAND): now, with the splash up, not in board_init
+	}
 	storage_init();			// finishes a codeplug sector rewrite a power cut interrupted
 	bool written = false;		// a commit below wrote a new codeplug
 #if CONFIG_CPS_FAST
@@ -157,6 +163,13 @@ static void startup_task(void *arg)
 		hal_delay_ms(HOUSEKEEPING_MS);
 		settings_poll(hal_millis());	// saves here, so no other task waits for the flash
 		storage_job_poll();		// and the codeplug writes the UI asks for (save to channel, factory reset)
+#if CONFIG_BT
+		static uint8_t bt_passes;
+		if (++bt_passes >= 1000u / HOUSEKEEPING_MS) {
+			bt_passes = 0;
+			bt_tick();		// the paired list and the links: Bluetooth's flash writes, off the UI task
+		}
+#endif
 		accept_sync();
 		if (!board.power->switch_on() || radio_power_off_wanted()) {
 			power_off(true);	// the knob, or the radio core after a long critical battery (battery_off_s)

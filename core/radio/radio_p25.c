@@ -47,7 +47,7 @@ typedef struct {
 	volatile uint32_t src, dst;
 	volatile uint8_t ends;		// calls the channel ended (END_PTT, IDLE, HANGTIME)
 	volatile uint8_t why;		// p25p2_why_t
-	volatile bool active, enc, unit;
+	volatile bool active, enc, unit, wrong;
 	bool tried, begun;		// voice_play_begin was called, and took the call (provider's task)
 	bool known;			// the call says whether it is encrypted: no voice plays before
 	uint16_t voice_seen;		// the radio task's
@@ -80,7 +80,6 @@ typedef struct {
 	// PTT and the end of our transmission, for the follower at the radio task's next turn inside it
 	bool ptt, talk_end;
 	uint8_t ptt_seq, ptt_done;
-	bool nogo_kept;			// this system's control channels are in nogo_hz
 	uint8_t tdma_seen;		// the follower's TDMA refusal count (low byte) last seen
 	uint16_t t_tdma;		// ... when it last moved: hal_millis() in 64 ms steps
 #if P25_P2_RX
@@ -215,40 +214,16 @@ static const p25_engine_cfg_t *engine_cfg(const p25_mem_t *m)
 	return &m->eng.cfg;
 }
 
-// Frequencies of systems heard naming a blocked WACN or system ID since power on (RAM only, cleared by
-// radio_p25_init): a trunked channel with any of them as a control channel starts with its transmit side blocked
-// (P25_FOLLOW_BLOCKED), a conventional channel on one refuses PTT. With the table full, every P25 channel does
-#define NOGO_MAX	8u
-static uint32_t nogo_hz[NOGO_MAX];
-static uint8_t nogo_n;
-static bool nogo_full;
-
-static bool nogo_has(uint32_t hz)
-{
-	for (uint8_t i = 0; i < nogo_n; i++)
-		if (nogo_hz[i] == hz)
-			return true;
-	return false;
-}
-
-static void nogo_add(uint32_t hz)
-{
-	if (hz == 0 || nogo_has(hz))
-		return;
-	if (nogo_n == NOGO_MAX) {
-		nogo_full = true;
-		return;
-	}
-	nogo_hz[nogo_n++] = hz;
-}
-
 static uint32_t conv_hz;		// a conventional channel's frequency
+// The last conventional frequency whose link control named a blocked WACN or system ID, until power off: PTT there
+// stays refused when the channel is left and taken again, before its next call names the system (0: none). Trunked
+// channels need nothing kept: the follower sends nothing until the system identifies itself on each visit
+static uint32_t conv_blocked_hz;
 
-// The call layer heard link control naming a blocked system on this conventional channel: its frequency in the table
 static void conv_keep(void)
 {
 	if (mem->eng.rx.stats.sys_no_tx != 0)
-		nogo_add(conv_hz);
+		conv_blocked_hz = conv_hz;
 }
 
 // PTT refused: a build without the voice codec (BOARD_NO_PCM: no microphone samples to encode, so an over would
@@ -265,19 +240,8 @@ static bool p25_no_tx(void)
 	if (radio_p25_trunked())
 		return false;
 	conv_keep();
-	return nogo_full || nogo_has(conv_hz);
+	return conv_blocked_hz != 0 && conv_blocked_hz == conv_hz;
 }
-
-#if CONFIG_P25_TRUNK
-// The follower blocked this system: its programmed control channels and the one held, for the rest of this power on
-static void nogo_keep(p25_trunk_t *t)
-{
-	for (uint8_t i = 0; i < t->cfg.ncc; i++)
-		nogo_add(t->cc[i].hz);
-	nogo_add(tview.v.cc_hz);
-	t->nogo_kept = true;
-}
-#endif
 
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
 // A board with no PCM path of its own whose DMR modem carries the microphone and the speaker as PCM
@@ -331,8 +295,7 @@ void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;
 	mem = NULL;
-	nogo_n = 0;
-	nogo_full = false;
+	conv_blocked_hz = 0;
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
 	modem_pcm_used = audio == NULL && board.dmr != NULL && board.dmr->pcm_start != NULL && board.dmr->pcm_stop != NULL;
 	if (modem_pcm_used)
@@ -570,14 +533,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	c->iden = t->iden;
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
 	c->phase2 = radio_p25_p2_able() == RADIO_P25_P2_NONE;
-	t->nogo_kept = false;
 	t->tdma_seen = 0;	// the follower's counts start again
 	t->t_tdma = (uint16_t)((hal_millis() >> 6) - 0x8000u);	// no Phase 2 call skipped yet
-	if (nogo_full)
-		c->flags |= P25_FOLLOW_BLOCKED;
-	for (uint8_t i = 0; i < c->ncc; i++)
-		if (nogo_has(t->cc[i].hz))
-			c->flags |= P25_FOLLOW_BLOCKED;
 
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->silence = SILENCE;
@@ -585,6 +542,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	cfg->unit_id = c->unit_id;
 	talk_lc(&cfg->tx_lc, false, l->talk_group);
 	cfg->trunk = true;
+	cfg->control_only = true;
 }
 
 // A skipped Phase 2 call stays on the screen this long after its last grant, in t_tdma's 64 ms steps
@@ -614,11 +572,19 @@ static void p2_fields(p25_p2_t *p, const p25p2_call_t *c)
 	p->unit = c->have_dst && !c->group;
 	p->enc = p25p2_call_encrypted(c);
 	p->known = c->have_alg || c->have_svc;
+	// A late entry may get encryption sync before a group address. Wait for
+	// the destination and latch a mismatch until the radio task retunes.
+	if (p->cfg.rx_tgid) {
+		if (!c->have_dst)
+			p->known = false;
+		else if (!c->group || (c->dst != p->cfg.rx_tgid && (!p->cfg.rx_alias || c->dst != p->cfg.rx_alias)))
+			p->wrong = true;
+	}
 }
 
 static void p2_play(p25_p2_t *p)
 {
-	if (!p->tried && p->known && !p->enc) {
+	if (!p->wrong && !p->tried && p->known && !p->enc) {
 		p->tried = true;
 		p->begun = voice_play_begin();
 	}
@@ -644,7 +610,7 @@ static void p2_voice(const uint8_t frame[P25P2_VOICE_BYTES], uint8_t errs, void 
 
 	(void)errs;	// the voice path's FEC judges the frame again
 	p2_play(p);
-	if (p->begun)
+	if (p->begun && !p->wrong && !p->enc)
 		voice_play_frame(frame);
 }
 
@@ -753,6 +719,10 @@ static void p2_follow(p25_mem_t *m, uint32_t now)
 	uint16_t voice = *(volatile uint16_t *)&p->rx.stats.voice;	// every frame heard, encrypted ones too
 	uint8_t ends = p->ends;
 
+	if (p->wrong) {
+		p25_follow_slot(f, P25_FOLLOW_SLOT_WRONG, 0, now);
+		return;
+	}
 	if (voice != p->voice_seen) {
 		p->voice_seen = voice;
 		p25_follow_slot(f, P25_FOLLOW_SLOT_VOICE, p->src, now);
@@ -830,6 +800,8 @@ static void trunk_service(p25_mem_t *m)
 		uint32_t hz = t->hz;
 		p25_engine_cfg_t c = *engine_cfg(m);
 
+		c.rx_alias = t->what == P25_FOLLOW_TUNE_GROUP ? p25_follow_alias(&t->f) : 0;
+		c.control_only = t->what == P25_FOLLOW_TUNE_CONTROL;
 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
 #if P25_P2_RX
 		// A call on a two-slot carrier: its slot's receiver instead of the Phase 1 engine, opened after the tune
@@ -894,8 +866,6 @@ static void trunk_service(p25_mem_t *m)
 		// Expired: held half the range back, so the 16-bit stamp never wraps round to look recent (every 70 min)
 		t->t_tdma = (uint16_t)((now >> 6) - 0x8000u);
 	}
-	if (tview.v.reg == P25_REG_BLOCKED && !t->nogo_kept)
-		nogo_keep(t);
 }
 
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
@@ -1276,7 +1246,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 
 		if (p->active) {
 			n.flags |= RADIO_P25_RX;
-			if (p->begun && !p->enc)
+			if (p->begun && !p->wrong && !p->enc)
 				n.flags |= RADIO_P25_PLAYED;
 		}
 		if (p->enc)
@@ -1316,6 +1286,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 			n.flags |= RADIO_P25_TRUNK_TX;
 		n.treg = tview.v.reg;
 		n.treq = tview.v.req;
+		n.tsys_ok = tview.v.sys_ok;
 		n.twhy = twhy;
 		// Grants and updates of a Phase 2 call repeat while it lasts: the notice stays that long, then a moment. Not
 		// the view's last refusal: another wanted call refused for another reason would make the notice flicker
