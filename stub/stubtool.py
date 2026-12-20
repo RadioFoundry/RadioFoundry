@@ -3950,6 +3950,16 @@ def self_test():
                     check(False, "the application alone with %s beside it is refused" % what)
                 except Refusal as e:
                     check("_install.bin" in str(e), "the application alone, %s beside it: refused (%s)" % (what, e))
+            # A radio that reports its model and an application with a blank stamp: the install image beside it is
+            # taken first, then stamped (stamping first made the application differ from the install image's)
+            blank = rfstamp.MAGIC + bytes([rfstamp.VERSION]) + bytes(rfstamp.SIZE - len(rfstamp.MAGIC) - 1)
+            app2 = bytearray(alone[size:])
+            app2[0x200:0x200 + rfstamp.SIZE] = blank
+            inst2 = inst[:size] + bytes(app2)
+            reports = type("R", (), {"rfoundry_version": {"model": "Q0TEST"}})()
+            got = prepare_app(bytes(app2), None, reports, prof["bl2"], install=inst2, log=lambda m: None)
+            check(got.startswith(inst2[:size]) and rfstamp.read(got, size + 0x200) == "Q0TEST" and len(got) == len(inst2),
+                  "the application alone on a radio that reports its model: the install image beside it, stamped")
             radio.images["progmem"] = bytes(pm)
             app = alone
             nw, nk = r.write_image(app, replace_stage=True)
@@ -5008,6 +5018,12 @@ def with_bl2(image, bl2, install=None, name="radio", board_id="<board>", log=pri
                   "carries it, not the application alone. Nothing was written" % (name, board_id))
 
 
+def prepare_app(raw, model, radio, bl2, install=None, name="radio", board_id="<board>", log=print):
+    """--write-app's image as written: the install image beside it on a board with a BL2 (with_bl2), then the model
+    stamped in (stamp_app). In that order: the install image holds the application as built, its stamp blank"""
+    return stamp_app(with_bl2(raw, bl2, install, name=name, board_id=board_id, log=log), model, radio, log)
+
+
 def find_running_radio():
     """The one radio running RadioFoundry: its serial port (1FC9:0094), else udp:ADDR of the one in USB network mode.
     None when there isn't exactly one."""
@@ -5294,7 +5310,7 @@ def main(argv=None, raise_errors=False):
             steps, rep, hold = parse_led_spec(a.led_seq)
             radio.led_sequence(steps, rep, hold)
         if a.write_app:
-            image = stamp_app(open(a.write_app, "rb").read(), a.model, radio)
+            image = open(a.write_app, "rb").read()
             if a.board is None:                 # the profile a stub attached to already had: checked before any write
                 why = image_board_check(image, next((k for k, b in C7_BOARDS.items() if b is radio.profile), None))
                 if why and not a.force:
@@ -5304,8 +5320,8 @@ def main(argv=None, raise_errors=False):
             prof = radio.profile or {}
             bid = a.board or next((k for k, b in C7_BOARDS.items() if b is radio.profile), "<board>")
             try:
-                image = with_bl2(image, prof.get("bl2"), sibling_install(a.write_app), name=prof.get("name", "radio"),
-                                 board_id=bid)
+                image = prepare_app(image, a.model, radio, prof.get("bl2"), sibling_install(a.write_app),
+                                    name=prof.get("name", "radio"), board_id=bid)
             except Refusal:
                 leave_untouched(radio, a.board)  # nothing written: back into the firmware as it was
                 raise
