@@ -1916,6 +1916,14 @@ static void test_enter_leave(void)
 	CHECK(!m->rec_begin() && !m->play_begin() && nsent == 0);
 	CHECK(leaves == 3);				// never entered, so never left
 	enter_ok = true;
+	// A ring session across a chip boot: entered again before its fields go to the chip, and left at its end
+	enters = leaves = 0;
+	CHECK(sct_dmr_raw_rx(true, 1));
+	CHECK(enters == 1 && leaves == 0);
+	sct_dmr_restarted(true, 4000);
+	CHECK(enters == 2 && leaves == 0);
+	CHECK(sct_dmr_raw_rx(false, 0));
+	CHECK(leaves == 1);
 	sct_dmr_init(&port);
 }
 

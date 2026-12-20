@@ -3197,7 +3197,7 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		s.pcm_timed = true;
 		s.pcm_stall_run = 0;
 		pcm_setup(false);
-	} else if (booted && s.raw_rx && !s.started) {
+	} else if (booted && s.raw_rx && !s.started && chip_enter()) {
 		// Its fields and buffers went with the chip's state: set up again, from the opening blocks
 		s.play_ring = s.play_paced = s.play_tail = s.play_lead = false;
 		(void)raw_rx_begin();
