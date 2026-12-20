@@ -1320,6 +1320,10 @@ static void chans_select(uint16_t i, bool hold)
 		return;
 	}
 	uint16_t zi = (uint16_t)(raw - CH_VFO);
+#if CONFIG_DUAL_WATCH
+	if (ui_dual_zone_pick(zi))	// dual watch: the selected channel goes there, past the other one
+		return;
+#endif
 	if (v->vfo)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
