@@ -43,7 +43,7 @@ CRC16_TESTS := airQueueTest sctTest debuglinkDmrDataTest dmrCallTest dmrDataChai
                dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
                hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000RxChainTest \
                ipGatewayTest ipGatewayTest16 ipGatewayTestAir440 ipGatewayTestShared lrrpTest mdnsTest mmdvmTest \
-               mmdvmTestSplit netSvcTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
+               mmdvmTestSplit netSvcTest netSvcAdpcmTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
                radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestNoVfoDmr radioFeaturesTest radioFeaturesTestNoDual \
                radioListenBandsTest roamTest sfrTest snmpAgentTest splitDuplexTest splitSim t3AccessTest t3MsTest t3PduTest \
                t3ReplayTest t3SiteTest tftpTest zoneShareSvcTest
@@ -84,7 +84,7 @@ spkAuxTestMux: spkAuxTest.c $(CORE)/radio/spk_aux.c $(CORE)/radio/spk_aux.h $(CO
 	      $(CORE)/radio/spk_aux.c $(CORE)/usbaudio/audio_mux.c $(CORE)/usbaudio/pcm_slip.c
 
 ipGatewayTest: $(IPGW) $(CORE)/dmr/ipGateway.h
-	$(CC) $(CFLAGS) -o $@ $(IPGW) $(CRC16)
+	$(CC) $(CFLAGS) -DUSRP_ADPCM=1 -o $@ $(IPGW) $(CRC16)
 
 # The same gateway test with a /16 plan on a shared /15 link: radios 10.250.0.0/16, their hosts (the peripheral range)
 # 10.251.0.0/16, talkgroups 10.252.0.0/16, multicast 239.250.0.0/16
@@ -970,7 +970,8 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 # (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
 # (CONFIG_AM_RX=n): no 8.33 kHz VFO step.
-# uiFlowTest has P25 and NXDN (CONFIG_P25, CONFIG_NXDN) and this one not: their home screen flows run in the first
+# uiFlowTest has P25, NXDN and YSF (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF) and this one not: their home screen flows run
+# in the first
 uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_DMR_PRIVACY=0 \
 		-DCONFIG_AM_RX=0 -o $@ \
@@ -2168,21 +2169,30 @@ UAUDIO  := usrpTest.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c
 TESTS   += usrpTest
 
 usrpTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) -Wshadow -o $@ $(UAUDIO) -lm
+	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=1 -o $@ $(UAUDIO) -lm
 
 # The shared PCM stream and USRP on the network address (core/usbaudio/audio_mux.c, usrp_net.c) against fake
 # gateway, radio core and board
 UNET    := usrpNetTest.c $(CORE)/usbaudio/usrp_net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c \
            $(CORE)/usbaudio/audio_mux.c $(CORE)/debuglink/dl_fmt.c
-TESTS   += usrpNetTest
+TESTS   += usrpNetTest usrpPcmTest usrpNetPcmTest
 
 usrpNetTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -o $@ $(UNET) -lm
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=1 -o $@ $(UNET) -lm
+
+# The same two as a radio with USB networking builds them (USRP_ADPCM 0, config.h): USRP in 16-bit PCM
+usrpPcmTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=0 -o $@ $(UAUDIO) -lm
+
+usrpNetPcmTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=0 -o $@ $(UNET) -lm
 
 run: run-usbaudio
-run-usbaudio: usrpTest usrpNetTest
+run-usbaudio: usrpTest usrpNetTest usrpPcmTest usrpNetPcmTest
 	./usrpTest
 	./usrpNetTest
+	./usrpPcmTest
+	./usrpNetPcmTest
 .PHONY: run-usbaudio
 
 # The minimal TCP (core/net/tcp.c) against a scripted peer; tshark checks the segments it wrote to tcpTest.pcap
@@ -2202,22 +2212,32 @@ endif
 .PHONY: run-tcp
 
 # The TCP services (core/net) through the real gateway and TCP, against a scripted TCP peer and fakes of the APRS
-# engine and the radio core; tshark checks netSvcTest.pcap
+# engine and the radio core; tshark checks netSvcTest.pcap and netSvcAdpcmTest.pcap
 NETSVC  := netSvcTest.c netSvcCases.c $(CORE)/net/net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/net/tcp.c $(CORE)/net/kiss_tcp.c $(CORE)/aprs/kiss.c \
            $(CORE)/net/http.c $(CORE)/net/radio_ctl.c $(CORE)/net/rigctld.c $(CORE)/net/aprsis.c $(CORE)/net/webctl.c $(CORE)/net/ws.c \
            $(CORE)/dmr/ipGateway.c $(CORE)/debuglink/dl_fmt.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(DATA)
+NETSVC_DEPS  := $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
+NETSVC_FLAGS := -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1
 TESTS   += netSvcTest
 
-netSvcTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1 -o $@ $(NETSVC) $(CRC16)
+netSvcTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -o $@ $(NETSVC) $(CRC16)
+
+# The same as a radio without USB networking builds it (USRP_ADPCM 1): GPS fixes slow down while USRP voice is on
+TESTS   += netSvcAdpcmTest
+netSvcAdpcmTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DUSRP_ADPCM=1 -o $@ $(NETSVC) $(CRC16)
 
 run: run-netsvc
-run-netsvc: netSvcTest
+run-netsvc: netSvcTest netSvcAdpcmTest
 	./netSvcTest
+	./netSvcAdpcmTest
 ifneq ($(TSHARK),)
-	@"$(TSHARK)" -r netSvcTest.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
-		| grep -i -E "malformed|bad checksum|checksum.*incorrect" > netSvcTest.expert || true
-	@if [ -s netSvcTest.expert ]; then echo "# tshark found problems in netSvcTest.pcap"; cat netSvcTest.expert; exit 1; else echo "# tshark: netSvcTest.pcap has no malformed segments or bad checksums"; fi
+	@for t in netSvcTest netSvcAdpcmTest; do \
+		"$(TSHARK)" -r $$t.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
+			| grep -i -E "malformed|bad checksum|checksum.*incorrect" > $$t.expert || true; \
+		if [ -s $$t.expert ]; then echo "# tshark found problems in $$t.pcap"; cat $$t.expert; exit 1; else echo "# tshark: $$t.pcap has no malformed segments or bad checksums"; fi; \
+	done
 endif
 .PHONY: run-netsvc
 

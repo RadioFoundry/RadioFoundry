@@ -19,6 +19,7 @@
 #include "fm_rx_audio.h"
 #include "audio_route.h"
 #include "hrc_afsk.h"
+#include "hrc_board.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
 #include "radio/pa_sweep.h"
@@ -463,6 +464,7 @@ static void aprs_listen_route(bool on);
 #endif
 static const hrc_afsk_board_t afsk_board = {
 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
+	.tap_level = 99,	// SDR bench: 1 kHz at 13800 gave 870 Hz rms
 };
 #endif
 
@@ -519,12 +521,11 @@ static void init(void)
 		fm_af_ready = true;
 	}
 
-	hrc_dmr_board_init(&modem, &dmr_board);
-	hrc_audio_pcm_attach(&modem, speaker_pcm);
-	hrc_fm_rx_attach(&modem);
+	hrc_board_t hb = { .dmr = &dmr_board, .speaker_pcm = speaker_pcm };
 #if CONFIG_APRS_AFSK
-	hrc_afsk_attach(&modem, &afsk_board);
+	hb.aprs = &afsk_board;
 #endif
+	hrc_board_attach(&modem, &hb);
 }
 
 // Out of the receiver's sleep before anything else touches the FD6818: its 0x37 low-power word would stay otherwise

@@ -960,7 +960,7 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
 
 MIX_ZONE = "HIL every mode"
 MIX_HOLD_S = 2.0	# the hold on the call's channel at the end of a call: the scan stayed there
-MIX_CALLS = 3		# P25 and NXDN calls the bench sends while the scan comes round
+MIX_CALLS = 3		# P25, NXDN and YSF calls the bench sends while the scan comes round
 MIX_CLEAR_S = 30.0	# the longest wait for the frequency to be clear (someone else on it holds the scan)
 # The squelch: the loosest level whose open line is this far under the quietest noise reading on the frequency. One
 # too loose opens on the noise, and the FM stop holds on nothing before the bench keys; the radios' noise scales differ,
@@ -1008,10 +1008,11 @@ def squelch_at(radio, level):
 
 def _mixed_zone(img, hz, dmr_number, modes):
     """img with a zone MIX_ZONE of new channels, all receiving on hz: FM, then a copy of DMR channel dmr_number, then
-    a stored P25 and a stored NXDN channel for those in modes. Returns {mode: channel number}"""
+    a stored P25, NXDN and YSF channel for those in modes. Returns {mode: channel number}"""
     import cps_client
     from test_nxdn import make_nxdn
     from test_p25 import make_p25
+    from test_ysf import make_ysf
     free = [n for n in range(1, 8 * cps_client.CHANNELS_PER_BANK + 1) if cps_client.decode_channel(img, n) is None]
     if len(free) < len(modes):
         skip("state", f"the codeplug has {len(free)} free channels, the zone needs {len(modes)}")
@@ -1031,6 +1032,8 @@ def _mixed_zone(img, hz, dmr_number, modes):
             make_p25(img, n)
         elif mode == "nxdn":
             make_nxdn(img, n)
+        elif mode == "ysf":
+            make_ysf(img, n)
     size = 0xB0 if img[0x806F] <= 4 else 0x30	# the 80- or 16-channel layout (cps_client.zones)
     slot = next((z for z in range(68) if not img[cps_client.ZONE_BITMAP + z // 8] & (1 << (z % 8))), None)
     if slot is None:
@@ -1049,10 +1052,10 @@ def _mixed_zone(img, hz, dmr_number, modes):
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("DMR")
 def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
-    """A zone scan over FM, DMR, P25 and NXDN channels on one frequency (radio-features.md 2.1, the mixed frequency):
+    """A zone scan over FM, DMR, P25, NXDN and YSF channels on one frequency (radio-features.md 2.1, the mixed frequency):
     the bench sends each mode in turn and the scan holds on that mode's channel only. A digital call opens the FM
     squelch, so the FM stop (first in the zone) checks the frequency's digital channels before it holds; an FM
-    signal, which none of them hears, holds the FM stop. P25 and NXDN where the radio has them"""
+    signal, which none of them hears, holds the FM stop. P25, NXDN and YSF where the radio has them"""
     import tempfile
     import cps_client
     from test_cps import codeplug_edited, read_backup
@@ -1071,6 +1074,10 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
         from test_nxdn import AIR_FIT_RX
         if (as_int(radio.link.view(["nxdn"]).get("nxdn.fit4800")) or 0) & AIR_FIT_RX:
             modes.append("nxdn")
+    if "YSF" in radio.features():
+        from test_ysf import AIR_FIT_RX
+        if (as_int(radio.link.view(["ysf"]).get("ysf.fit")) or 0) & AIR_FIT_RX:
+            modes.append("ysf")
     regions = cps_client.REGIONS["radio"]
     probe, _ = read_backup(radio, backup_dir, "scanmodes", regions)
     lo, hi = cps_client.SETTINGS_AREA
@@ -1106,6 +1113,14 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
             n = len(data) * 4
             return sdr_bench.tx_start("fsk4", freq, None, max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
                                       shape="c4fm", clip_hz=4064)
+        if mode == "ysf":
+            # To the channel's receive DG-ID, repeated for a zone round or more inside the board's key-up
+            from test_ysf import BAUD, DEV_HZ, RX_VOICE_FRAMES, SCAN_KEY_S, STORED_RX_DGID, bench_call
+            data, n = bench_call(tmp, "N0CALL", "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
+            key_s = min(SCAN_KEY_S, sdr_bench.max_key_s(SCAN_KEY_S + 2) - 2)
+            reps = max(1, int(key_s * BAUD / n))
+            return sdr_bench.tx_start("fsk4", freq, None, max_s=reps * n / BAUD + 1, symbols=n, hex=data,
+                                      shape="rrc", baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064, repeat=reps)
         import nxdntool
         from test_nxdn import FSK4_HEX_MAX, RATES, SCAN_VOICE_FRAMES, SHAPE, STORED_RAN, TEST_UNIT
         baud, dev = RATES["4800"]

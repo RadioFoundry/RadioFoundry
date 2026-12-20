@@ -235,7 +235,14 @@ static void mic_block(int16_t *mic, int amp)
 	}
 }
 
-static bool gate_on(void) { return true; }
+static int gate_asks, gate_starts;
+static bool gate_mute = true;
+static bool gate_on(bool tx_start)
+{
+	gate_asks++;
+	gate_starts += tx_start;
+	return gate_mute;
+}
 
 // One block while transmitting: the speaker must stay silent
 static void tx_blocks(int n, int amp)
@@ -317,11 +324,17 @@ static void testTransmit(void)
 	      (unsigned)s.tx_mic_muted);
 	tx_blocks(1, 6000);
 	CHECK(imbeVoiceTxNext(f) && memcmp(f, imbe_silence, sizeof f) != 0, "the gate held after it went off");
-	// The mic gain: 6 dB up doubles what the encoder sees
+	CHECK(gate_asks == 1 && gate_starts == 0, "asked mid-transmission: %d asks, %d starts", gate_asks, gate_starts);
+	// The mic gain: 6 dB up doubles what the encoder sees. The gate is told the first block of a transmission
 	imbeVoiceTx(false);
 	imbeVoiceTx(true);
 	mic_n = 0;
+	gate_asks = gate_starts = 0;
+	gate_mute = false;
+	imbeVoiceSetMicGate(gate_on);
 	tx_blocks(2, 1000);
+	imbeVoiceSetMicGate(NULL);
+	CHECK(gate_asks == 2 && gate_starts == 1, "a new transmission: %d asks, %d starts", gate_asks, gate_starts);
 	imbeVoiceGetStats(&s);
 	uint32_t unity = s.tx_mic_peak;
 	imbeVoiceTx(false);
