@@ -30,7 +30,7 @@ release = "testing"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 53308
+ram_static = 53760
 
 [flash]
 family = "serial-iap"

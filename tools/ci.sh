@@ -64,7 +64,8 @@
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
 #      deepest call chain fits its stack with the margin. The default build's static RAM must not be over the board's
-#      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); under it is a warning to lower the figure.
+#      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); a whole 512 B step under it is a warning to lower
+#      the figure.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -560,7 +561,7 @@ build() {
 		elif [ "$(echo "$have" | cut -d. -f1-2)" != "$(echo "$pin" | cut -d. -f1-2)" ]; then
 			skip "$b $name: static RAM not checked: $(basename "$cc") ${have:-?}, the recorded figure is for ${pin:-?} ($(python3 tools/ram_report.py --check 0 "$target.map" | sed 's/, .*//'))"
 		elif [ -z "$limit" ]; then
-			bad "$b $name: no recorded static RAM (boards/$b/board.toml [ci] ram_static, docs/dev/ram.md): $(python3 tools/ram_report.py --check 0 "$target.map" | sed 's/, .*//')"
+			bad "$b $name: no recorded static RAM (boards/$b/board.toml [ci] ram_static, docs/dev/ram.md): $(python3 tools/ram_report.py --check 0 "$target.map")"
 		elif ! ram=$(python3 tools/ram_report.py --check "$limit" "$target.map" 2>&1); then
 			bad "$b $name: $ram (docs/dev/ram.md)"
 		else

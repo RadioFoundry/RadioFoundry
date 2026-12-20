@@ -32,7 +32,7 @@ release = "testing"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 196340
+ram_static = 196608
 
 # The codec source is the handset backup. There is no release container.
 [flash]

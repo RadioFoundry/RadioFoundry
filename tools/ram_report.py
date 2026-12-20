@@ -5,7 +5,8 @@
 
   tools/ram_report.py MAP [--top N | --all]   by section, directory, object and symbol
   tools/ram_report.py --diff A.map B.map      what changed from A to B, largest first
-  tools/ram_report.py --check BYTES MAP       fail (exit 1) when the build uses more static RAM than BYTES
+  tools/ram_report.py --check BYTES MAP       fail (exit 1) when the build uses more static RAM than BYTES; BYTES 0
+                                              prints the figure to record
   tools/ram_report.py --self-test
 
 Static RAM is every byte the linker places in a writable memory region: data, bss, reserved stacks, code that runs
@@ -236,18 +237,34 @@ def diff(path_a, path_b):
 			print("%+8d %8d %8d  %s" % (new - old, old, new, name))
 
 
+# The recorded figure is the build's static RAM rounded up to a step, so a change of a few bytes needs no new figure
+RATCHET_STEP = 512
+
+
+def ratchet_figure(used):
+	"""The figure to record for a build that uses this much static RAM."""
+	return -(-used // RATCHET_STEP) * RATCHET_STEP
+
+
+def verdict(used, limit):
+	"""The CI ratchet: (exit status, message). 1: over the figure; 0 with "lower it": a whole step or more under."""
+	if used > limit:
+		return 1, "static RAM %d B, %d B over the recorded %d B" % (used, used - limit, limit)
+	if ratchet_figure(used) < limit:
+		return 0, "static RAM %d B, %d B under the recorded %d B: lower it to %d" % (
+			used, limit - used, limit, ratchet_figure(used))
+	return 0, "static RAM %d B, within the recorded %d B" % (used, limit)
+
+
 def check(limit, path):
-	"""The CI ratchet. 0: at the recorded figure; 0 with "lower it": under; 1: over."""
 	sections, _ = load(path)
 	used = sum(sections.values())
-	if used > limit:
-		print("static RAM %d B, %d B over the recorded %d B" % (used, used - limit, limit))
+	if not limit:
+		print("static RAM %d B, record %d" % (used, ratchet_figure(used)))
 		return 1
-	if used < limit:
-		print("static RAM %d B, %d B under the recorded %d B: lower it" % (used, limit - used, limit))
-	else:
-		print("static RAM %d B, as recorded" % used)
-	return 0
+	status, message = verdict(used, limit)
+	print(message)
+	return status
 
 
 FIXTURE = """
@@ -343,6 +360,11 @@ def self_test():
 		      .replace(".bss            0x20000010      0x130", ".bss            0x20000010      0x140"))[1]
 	expect("a diff, static local numbers ignored", changes(items, grown, symbol_key),
 	       [(("t", "core/ui/a.o"), 0x20, 0x30)])
+	expect("ratchet: within the step", verdict(1000, 1024)[0], 0)
+	expect("ratchet: at the figure", "lower" in verdict(1024, 1024)[1], False)
+	expect("ratchet: over by a byte", verdict(1025, 1024)[0], 1)
+	expect("ratchet: a whole step under", verdict(512, 1024)[1].endswith("lower it to 512"), True)
+	expect("ratchet: figure for 513 B", ratchet_figure(513), 1024)
 	try:
 		parse("nothing")
 		expect("a file that is no map", "accepted", "refused")

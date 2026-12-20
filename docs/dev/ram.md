@@ -50,15 +50,16 @@ Remove `build/t-ram` afterwards.
 ## Ratchet
 
 Each board records the most static RAM its default build may use: `ram_static` in `[ci]` of `boards/<b>/board.toml`
-([The board registry](board-registry.md)). The figure is for the default build. `tools/ci.sh`'s firmware step checks
+([The board registry](board-registry.md)). The figure is for the default build, rounded up to a 512 B step, so a change
+of a few bytes needs no new figure. `tools/ci.sh`'s firmware step checks
 every default build, `--quick` too (not `--matrix`, which builds no default):
 
 | Build's static RAM | Result |
 |---|---|
 | Over the figure | Fails |
-| Equal | Passes |
-| Under | Warns: lower the figure to keep the saving |
-| No figure | Fails, printing the build's |
+| At the figure, or less than a step under | Passes |
+| A whole step or more under | Warns: lower the figure to the one it prints, to keep the saving |
+| No figure | Fails, printing the figure to record |
 
 A change that needs more RAM raises the figure in the same commit, where the reviewer sees it. Say why in the commit
 message. The figures come from the toolchain CI pins (`platform.toml` `[toolchain]` `version`); another compiler can

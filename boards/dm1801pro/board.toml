@@ -41,7 +41,7 @@ release = "stable"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 161412
+ram_static = 161792
 
 # The same Baofeng serial updater as the other HR_C7000 boards, with its own ID string; the same flash map, the same codec slot and
 # the same erase of the whole application area
