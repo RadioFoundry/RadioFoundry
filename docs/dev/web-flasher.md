@@ -60,7 +60,7 @@ radio. So the page sends nothing while the user switches loaders: the second ste
 finds the other receiver's loader, or in the second step no answer for a few seconds, stops until the user checks the
 radio and selects Continue again.
 
-Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Channels after
+Practice mode never opens a serial port or USB device: a step its simulated radio doesn't cover (Write Codeplug after
 an AnyTone install, Detect Radio on a radio with no simulated RadioFoundry) connects nothing and says so
 (`practiceStop()` in `app.js`). `site/tests/flasherpage.test.mjs` walks the page in Node (`flasherpage.mjs`: a small DOM,
 the fixtures' data, and serial and USB APIs that count every call) and checks that no call reaches them.
@@ -578,7 +578,7 @@ The AnyTone update mode backend (`anytoneui.js`) reads before the install instea
 its own NAND blocks and can't read the stock tables once it runs. Its optional `at_channels` step, before Connect,
 asks for the radio on in normal mode, reads the zones, channels, scan lists, contacts, and RX group lists it holds
 through the radio's PC mode (`AnytoneProgram`, `readAnytone`; [codeplug-stock-anytone.md](../spec/codeplug-stock-anytone.md)), converts it
-(`convertAnytone`) and ends the PC mode (the radio restarts). The done page then offers **Write Channels**, which runs
+(`convertAnytone`) and ends the PC mode (the radio restarts). The done page then offers **Write Codeplug**, which runs
 steps 1 and 4-6 above with that converted image (`bringChannels` with `converted`): the original stays in the radio's
 NAND, so it runs without asking.
 

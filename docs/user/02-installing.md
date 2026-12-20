@@ -160,6 +160,26 @@ original firmware back, choose **Help**, pick the radio and the original firmwar
 manufacturer firmware version at once (`.CDD`, `.CDI` and `.spi`). The installer writes them only if the `.spi` names
 the model the radio reports.
 
+#### Bringing your codeplug to RadioFoundry
+
+Between **Build** and **Connect**, the installer offers to read the codeplug from the original firmware. RadioFoundry
+can't read that codeplug after the installation, so this is the time to do it. Turn the radio on as usual, connect the
+USB cable, and choose **Read Codeplug**. This step writes nothing to the radio. When the installation is complete and
+the radio shows RadioFoundry, choose **Write Codeplug**.
+
+The installer converts the channels, zones, scan lists, contacts, and RX group lists, and lists what it changed or left
+out:
+
+- A scan list becomes a zone, because RadioFoundry scans the channels of a zone. A scan list with exactly the same
+  channels as one of your zones is left out.
+- Hidden zones become visible, because RadioFoundry does not hide zones.
+- Channels that are in no zone go into a zone called Other.
+- A zone of more than 80 channels is split into several zones.
+- RadioFoundry holds up to 1024 channels, 1024 contacts, 76 RX group lists, and 68 zones. If the radio has more, the
+  channels in a zone, and the contacts and lists your channels use, are kept first.
+
+The contact list of DMR IDs and names, the radio's settings, and its APRS settings are not converted.
+
 ### Updating RadioFoundry
 
 Start the radio normally with RadioFoundry running and choose **Update** in the web installer:

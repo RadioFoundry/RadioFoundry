@@ -27,13 +27,13 @@ const OWN = COVERED.find((b) => b.id === CARD.flash.board);
 const C7 = RADIOS.find((r) => r.flash.backend === "c7000-stub");
 
 
-test("practice mode: an install of the card with variants through Write Channels touches no port the browser granted", async () => {
+test("practice mode: an install of the card with variants through Write Codeplug touches no port the browser granted", async () => {
 	const p = await openPage(`#sim=${CARD.id}`);
 	await p.press("Install");
 	await p.press(CARD.name);
 	await p.press(`${OWN.code}: `);
 	await p.press("Next", 300);
-	await p.press("Read Channels", 50);
+	await p.press("Read Codeplug", 50);
 	await p.until(/channels, \d+ zones/, 20000);
 	await p.press("Continue");
 	await p.press("Connect", 300);
@@ -42,7 +42,7 @@ test("practice mode: an install of the card with variants through Write Channels
 	await p.press("Write", 50);
 	await p.until(/Continue/, 30000);
 	await p.press("Continue");
-	await p.press("Write Channels", 300);
+	await p.press("Write Codeplug", 300);
 	// nothing written anywhere: the step says the radio could not be read
 	await p.until(/channels could not be read from the radio/);
 	assert.doesNotMatch(p.text(), /channels from the original firmware are on the radio/);
@@ -139,7 +139,7 @@ test("the variant corrected at Connect: the page builds again for its board, the
 	await p.press(CARD.name);
 	await p.press(`${OWN.code}: `);
 	await p.press("Next", 300);
-	await p.press("Skip: Start Without Channels");
+	await p.press("Skip: Start Without Your Codeplug");
 	await p.press("Connect", 300);
 	await p.until(/The variant selected is not the radio's/);
 	assert.doesNotMatch(p.text(), /I don't know/);
@@ -149,7 +149,7 @@ test("the variant corrected at Connect: the page builds again for its board, the
 	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"]);
 	assert.doesNotMatch(p.text(), /Start Over and select|Start over and select/);
 	await p.press("Next", 300);
-	await p.press("Skip: Start Without Channels");
+	await p.press("Skip: Start Without Your Codeplug");
 	await p.press("Connect", 300);
 	await p.until(/can run RadioFoundry/);
 	assert.match(p.text(), new RegExp(`Variant${OTHER.code} \\(`));
