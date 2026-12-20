@@ -2143,6 +2143,11 @@ msgid "Contacts: not in this build"
 msgstr "Contactos: no disponible"
 
 #: core/ui/ui_menus.c
+msgctxt "MSG_EMPTY"
+msgid "No messages yet"
+msgstr "Sin mensajes aún"
+
+#: core/ui/ui_menus.c
 msgctxt "MSG_ROW_NEW_APRS"
 msgid "New APRS message"
 msgstr "Nuevo mensaje APRS"
@@ -2151,11 +2156,6 @@ msgstr "Nuevo mensaje APRS"
 msgctxt "MSG_HINT_LIST"
 msgid "OK open  # reply  Back"
 msgstr "OK abrir  # responder  Atrás"
-
-#: core/ui/ui_menus.c
-msgctxt "MSG_EMPTY"
-msgid "No messages yet"
-msgstr "Sin mensajes aún"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_FULL_MESSAGE"

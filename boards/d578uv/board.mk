@@ -17,7 +17,7 @@ MCU_DEFS   += $(D578UV_DEFS)
 # name, down to a NAND read, 2300 bytes. Host: a debug link key store down to a NAND page move, 2100. UI: 1604. Input
 # (the Bluetooth module's sends) 472, USB 520. With make stack-check's overhead and margin (336 bytes): 668, 612, 487, 202
 # and 216 words. Start: a zone edit's write-back down to a NAND sector write, 2292 (maximal), 660 words
-MCU_DEFS   += -DRADIO_TASK_STACK=$(if $(filter y,$(CONFIG_POCSAG)),712,668) -DHOSTLINK_TASK_STACK=612 -DUI_TASK_STACK_WORDS=487 -DSTART_TASK_STACK=660
+MCU_DEFS   += -DRADIO_TASK_STACK=$(if $(filter y,$(CONFIG_POCSAG)),688,668) -DHOSTLINK_TASK_STACK=$(if $(filter y,$(CONFIG_POCSAG)),620,612) -DUI_TASK_STACK_WORDS=487 -DSTART_TASK_STACK=$(if $(filter y,$(CONFIG_POCSAG)),676,660)
 MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=216
 # The debug log ring (core/debuglink/dlog.h): 576 B, about 8 lines, so Bluetooth and DMR privacy both fit the RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=576

@@ -37,7 +37,11 @@
 
 #define LINK_BAUD		115200u
 #define DIPLEX0_UART3		0x6000u		// IO_DIPLEX0 bits 13 / 14 set: UART3 on PTA13 / PTA14
+#if CONFIG_POCSAG
+#define TASK_STACK		432		// words, allow for the measured RX2 call chain
+#else
 #define TASK_STACK		256		// words
+#endif
 #define TASK_PRIORITY		2
 #define POLL_MS			20u
 #define STUB_SEND_MS		20u		// the STUB frame (11 bytes, 1 ms on the wire) leaves the FIFO

@@ -24,6 +24,9 @@
 	in_enum = 1
 }
 
+# Keep conditional enum entries under their original guards.
+in_enum && /^#(if|else|elif|endif)/ { print; next }
+
 # Print every BEEP_ name on the line. There can be more than one
 in_enum {
 	rest = $0
