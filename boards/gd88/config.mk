@@ -35,14 +35,8 @@ LDSCRIPT := boards/gd88/fm_only.ld
 CPU_RAM_SECTION :=
 MCU_DEFS += -DHRC_STUB_BASE=0x00045000u -DHRC_STUB_SIZE=0x00013000u
 endif
-# Transmit (common/gd88_rf.h): A's chip, B's PA. GD88_TX=0 builds a receiver
-GD88_TX ?= 1
-MCU_DEFS += -DGD88_TX=$(GD88_TX)
-# A bench sweep of the reference trim: GD88_TX_CENTER=116 replaces the page's TX center byte
-GD88_TX_CENTER ?=
-ifneq ($(GD88_TX_CENTER),)
-MCU_DEFS += -DGD88_TX_CENTER_OVERRIDE=$(GD88_TX_CENTER)
-endif
+# Transmit (common/gd88_rf.h): A's chip, B's PA. SoC B builds with 0
+MCU_DEFS += -DGD88_TX=1
 # The RDA5807-class broadcast tuner (CAP_BCAST_FM, I2C 0x11 on PTA7 / PTA8); the air band isn't wired yet
 CONFIG_BCAST_FM ?= y
 CONFIG_AM_RX ?= n
