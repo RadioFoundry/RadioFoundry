@@ -19,18 +19,12 @@
 
 // The modem's receive mode word of hardware-db25d.md 4.5 (the same modem library and RF scheme): AF receive with
 // averaging, AF gain 0x4C, RX IQ inverted (high-side LO: gd88_dmr_lo_side), dynamic sync threshold, dual receive
-// channels, two-point TX.
-// GD88_DMR_RF_MODE=0x... replaces it on the bench. Receive works with it on the radio (voice and data decode).
-// TODO(gd88): unknown, needs a radio: its transmit half on the GD-88 (DMR transmit works on the radio with it)
-#ifndef GD88_DMR_RF_MODE
+// channels, two-point TX
 #define GD88_DMR_RF_MODE	0x034C9860u
-#endif
 // A BK4819 main chip's AF DAC gain in DMR (0x48 bits 3:0): the modem's input level, whatever the speaker volume. 9 makes
 // up the 6 dB BK4819_BW_DMR leaves out after the demodulator (4 with it): 8 lost a carrier 2.5 kHz low, 12 clips the
-// modem's ADC. make GD88_DMR_AF_GAIN=N replaces it. An FD6818 keeps its digital set's own gain
-#ifndef GD88_DMR_AF_GAIN
+// modem's ADC. An FD6818 keeps its digital set's own gain
 #define GD88_DMR_AF_GAIN	9u
-#endif
 
 static hrc7000_t *modem;
 static const superhet_main_t *rf;	// the main chip, bound by the radio init
@@ -127,16 +121,11 @@ bool gd88_dmr_ring_play(void)
 
 #if GD88_DMR_TX
 #define RF_MODE_TX_INVERT	(1u << 7)	// RF_MODE rf_transiq_mode: the symbol-to-deviation mapping inverted
-// RF_MODE bit 7 clear, as in hardware-db25d.md (hardware-dm32.md's value has it set). GD88_DMR_TX_INVERT=1 sets it,
-// to try the other 4FSK polarity on the bench
-#ifndef GD88_DMR_TX_INVERT
-#define GD88_DMR_TX_INVERT	0
-#endif
 
+// RF_MODE bit 7 clear, as in hardware-db25d.md (hardware-dm32.md's value has it set)
 void gd88_dmr_tx_arm(void)
 {
-	uint32_t m = hrc7000_rd(modem, C7_RF_MODE);
-	hrc7000_wr(modem, C7_RF_MODE, GD88_DMR_TX_INVERT ? (m | RF_MODE_TX_INVERT) : (m & ~RF_MODE_TX_INVERT));
+	hrc7000_wr(modem, C7_RF_MODE, hrc7000_rd(modem, C7_RF_MODE) & ~RF_MODE_TX_INVERT);
 	hrc_rfburst_arm();
 }
 #endif	// GD88_DMR_TX
