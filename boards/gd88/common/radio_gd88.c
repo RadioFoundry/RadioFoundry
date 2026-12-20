@@ -32,6 +32,7 @@
 #include "audio_pcm.h"
 #include "hrc_afsk.h"
 #include "fm_rx_audio.h"
+#include "hrc_board.h"
 #if CONFIG_DMR && GD88_TX && CONFIG_SFR
 #include "rx2/rx2_dmr.h"
 #endif
@@ -200,8 +201,12 @@ static uint16_t last_rssi_raw, last_noise_raw;
 #if CONFIG_APRS_RX && CONFIG_DMR
 static void aprs_listen(bool on);
 #endif
-#if CONFIG_APRS_AFSK && GD88_TX
+// APRS for the platform (hrc_board_t.aprs): the transmit route with GD88_TX, else only the listen route
+#define GD88_APRS_BOARD	((CONFIG_APRS_AFSK && GD88_TX) || (CONFIG_APRS_RX && CONFIG_DMR))
+#if GD88_APRS_BOARD
 static const hrc_afsk_board_t afsk_board;
+#endif
+#if CONFIG_APRS_AFSK && GD88_TX
 static bool afsk_tx;	// the prompt FIFO is on the modulator (afsk_tx_route)
 #endif
 
@@ -360,12 +365,17 @@ static void init(void)
 
 	rfbus_3w_attach(&bus_main, &pins_main);
 	rfbus_3w_attach(&bus_lo, &pins_lo);
-#if CONFIG_DMR
 	// Before the chip check: the modem's PCM audio (beeps, DMR voice) needs it attached even on a radio whose RF chips
 	// aren't driven here. A beep on a NULL modem faulted the radio task at every PTT press (LO chip 0x1100).
 	// set_mode(), rx() and tx() still refuse to use DMR or RF on such a radio
-	gd88_dmr_init(rf_main, &modem);
+	hrc_board_t hb = { 0 };
+#if GD88_APRS_BOARD
+	hb.aprs = &afsk_board;
 #endif
+#if CONFIG_DMR
+	gd88_dmr_init(rf_main, &modem, &hb);
+#endif
+	hrc_board_attach(&modem, &hb);
 	// A pair with a part not driven here (an RDA1846 main chip, an unknown ID) leaves the radio receive-less
 	supported = superhet_chips_init(&rf, &rf_cfg);
 	if (!supported) {
@@ -375,11 +385,6 @@ static void init(void)
 	hrc_pin_in(GD88_PIN_RF_SQ);
 #if !GD88_TX
 	main_gpio_map();
-#endif
-#if CONFIG_APRS_AFSK && GD88_TX
-	hrc_afsk_attach(&modem, &afsk_board);	// the listen hook too
-#elif CONFIG_APRS_RX && CONFIG_DMR
-	hrc_fm_rx_listen_hook(aprs_listen);
 #endif
 }
 
@@ -926,6 +931,8 @@ static const hrc_afsk_board_t afsk_board = {
 	.modem_tx = true,
 	.tap_level = 52,	// SDR bench: 1 kHz at 13800 gave 1709 Hz rms at level 99
 };
+#elif GD88_APRS_BOARD
+static const hrc_afsk_board_t afsk_board = { .listen = aprs_listen };	// receive only
 #endif
 
 #if CONFIG_DTMF

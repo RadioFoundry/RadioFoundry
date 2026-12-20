@@ -79,14 +79,13 @@ static void speaker_pcm(bool on)
 	gd88_speaker_pcm(on);	// the amplifier and its source: the squelch path never opens for DMR voice
 }
 
-void gd88_dmr_init(const superhet_main_t *main_chip, hrc7000_t *m)
+void gd88_dmr_init(const superhet_main_t *main_chip, hrc7000_t *m, hrc_board_t *hb)
 {
 	rf = main_chip;
 	modem = m;	// attached and powered on by the radio init (modem-hrc7000.md 4 steps 4-32)
-	hrc_dmr_board_init(modem, &dmr_board);
-	hrc_audio_pcm_attach(modem, speaker_pcm);
-	hrc_audio_pcm_on_sound(gd88_path_sound);
-	hrc_fm_rx_attach(modem);
+	hb->dmr = &dmr_board;
+	hb->speaker_pcm = speaker_pcm;
+	hb->on_sound = gd88_path_sound;
 }
 
 void gd88_dmr_enter(uint32_t rx_hz)

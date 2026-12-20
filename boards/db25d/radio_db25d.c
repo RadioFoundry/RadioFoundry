@@ -39,6 +39,7 @@
 #include "modem/hrc7000/hrc7000.h"
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
+#include "hrc_board.h"
 #include "fm_rx_audio.h"
 #endif
 
@@ -257,16 +258,17 @@ static void init(void)
 	hrc7000_set_dac_gain(&modem, vol_dac);	// before the init, which writes it: a volume given before init() holds
 	hrc7000_power_on_init(&modem, db25d_cal_tx_center(), DB25D_MIC_GAIN_DB);
 	write_bias(BIAS_DEFAULT_HZ);
-#if CONFIG_APRS_AFSK
-	hrc_afsk_attach(&modem, &afsk_board);	// opens the modem's FM limiter for the tones (modem_tx, 4.9)
-	hrc_fm_rx_attach(&modem);	// a no-op without CONFIG_APRS_RX (fm_rx_audio.h)
-#endif
 
-#if CONFIG_DMR
 	// Before the chip check: beeps (a key tone, the TX deny tone) play through the modem's PCM even
 	// on a radio whose RF chips weren't found. set_mode(), rx() and tx() still refuse DMR and RF there
-	db25d_dmr_init(&modem);
+	hrc_board_t hb = { 0 };
+#if CONFIG_APRS_AFSK
+	hb.aprs = &afsk_board;
 #endif
+#if CONFIG_DMR
+	db25d_dmr_init(&modem, &hb);
+#endif
+	hrc_board_attach(&modem, &hb);
 	supported = db25d_rf_init();
 }
 

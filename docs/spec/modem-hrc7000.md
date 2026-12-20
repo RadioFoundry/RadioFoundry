@@ -952,8 +952,8 @@ to 0x16000980..0x160009BF; clear b7 when done (measured). High byte first (16 sa
 
 RadioFoundry plays all speaker PCM through this FIFO (`platform/hrc7000/audio_pcm.c`). The CPU-fed speaker buffer at
 0x180000A0 (AUDIO_CONTROL b5, section 3) gave rough, choppy beeps on one board with every sample layout tried,
-with no queue underruns (measured). Boards attach the modem to the PCM path (`hrc_audio_pcm_attach`) before the first
-beep, whether or not their RF chips were found, so beeps still play on a radio that refuses every key-up. A board that
+with no queue underruns (measured). Boards attach the modem to the PCM path, with the DMR glue, the FM receive copy
+and APRS, in one call (`hrc_board_attach`, `platform/hrc7000/hrc_board.h`) before the first beep, whether or not their RF chips were found, so beeps still play on a radio that refuses every key-up. A board that
 hasn't attached the modem gets no stream: `hrc_audio_pcm_start` returns false, and the beep counts in `beep.no_stream`.
 
 The FIFO takes two pushes from empty (64 samples, 8 ms) before b31 sets (measured), less than one 20 ms PCM block.

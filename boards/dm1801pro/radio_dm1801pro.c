@@ -17,6 +17,7 @@
 #include "modem/hrc7000/hrc7000.h"
 #include "dmr_glue.h"
 #include "audio_pcm.h"
+#include "hrc_board.h"
 #include "hrc_afsk.h"
 #include "radio/ref_trim.h"
 #include "radio/apc_ramp.h"
@@ -291,6 +292,7 @@ static void aprs_listen_route(bool on);
 // the level, the 2200 Hz tone 5.1 dB above the 1200 Hz one (pre-emphasis) (BENCH 2026-10-16). 46 aims at 3.1 kHz
 static const hrc_afsk_board_t afsk_board = {
 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 46,
+	.tap_level = 50,	// SDR bench: 1 kHz at 13800 gave 708 Hz rms at level 40, 1096 Hz at 62
 };
 #endif
 
@@ -320,11 +322,11 @@ static void init(void)
 	fd6818_set_mode(&fd, FD6818_MODE_FM);
 	mode = RADIO_MODE_FM;
 
-	hrc_dmr_board_init(&modem, &dmr_board);
-	hrc_audio_pcm_attach(&modem, dm1801pro_speaker_pcm);
+	hrc_board_t hb = { .dmr = &dmr_board, .speaker_pcm = dm1801pro_speaker_pcm };
 #if CONFIG_APRS_AFSK
-	hrc_afsk_attach(&modem, &afsk_board);
+	hb.aprs = &afsk_board;
 #endif
+	hrc_board_attach(&modem, &hb);
 }
 
 static void set_mode(radio_mode_t m)
