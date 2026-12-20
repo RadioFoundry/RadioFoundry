@@ -5525,8 +5525,9 @@ static void test_sig_dmr_end_gate(void)
 	board.audio = saved;
 }
 
-// The DMR mic gate holds a beep's echo off the air unless the board's audio path drops the speaker audio while DMR is
-// on air (speaker_blocked). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be quiet in TX
+// The DMR mic gate holds a beep's echo off the air unless the board's audio path has dropped the speaker audio for the
+// echo's delay (speaker_blocked, live). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be
+// quiet in TX
 static void test_dmr_mic_gate_board(void)
 {
 	static const hal_audio_t gated = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_blocked = a_blocked };
@@ -5543,11 +5544,24 @@ static void test_dmr_mic_gate_board(void)
 	CHECK(beep_mix(blk));
 	CHECK(beep_mix(blk));
 	CHECK(beep_mic_echo());		// the beep's echo: muted
-	CHECK(gate());
+	CHECK(gate(true));
 	board.caps |= CAP_BEEP_NOT_ON_AIR;
-	CHECK(gate());			// a speaker only quiet in DMR TX: still muted
+	CHECK(gate(false));			// a speaker only quiet in DMR TX: still muted
+	gate_closed = false;
 	board.audio = &gated;
-	CHECK(!gate());			// the speaker audio is dropped on air: nothing to hear
+	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
+	gate_closed = true;
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(false));		// dropped, but the mic still hears what played before
+	}
+	CHECK(!gate(false));			// the speaker audio is dropped on air: nothing to hear
+	// The next transmission, dropped from its first block (the key beep just before the drop): the hold starts again
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(i == 0));
+	}
+	CHECK(!gate(false));
+	gate_closed = false;
+	CHECK(gate(false));
 	board.audio = saved;
 	board.caps = caps;
 	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {

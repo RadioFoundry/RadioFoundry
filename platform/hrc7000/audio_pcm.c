@@ -19,10 +19,10 @@
 //
 // Sample format: mic buffer 16-bit native words; prompt FIFO 16-bit samples, low byte first (bench).
 //
-// The prompt FIFO also feeds the TX modulator (modem-hrc7000.md 8.4), so while the DMR engine transmits (the gate,
-// hrc_audio_pcm_tx_gate, from the DMR glue) ring play stays clear and nothing is pushed. Blocks queued meanwhile are
-// dropped when it ends: a beep still running plays on from where it is, not from where it was cut. The boards set
-// ring play through hrc_audio_pcm_ring, which applies the gate.
+// The prompt FIFO also feeds the TX modulator (modem-hrc7000.md 8.4), so while the DMR engine or an air session (P25,
+// NXDN, YSF) transmits (the gate, hrc_audio_pcm_tx_gate, from the DMR glue) ring play stays clear and nothing is
+// pushed. Blocks queued meanwhile are dropped when it ends: a beep still running plays on from where it is, not from
+// where it was cut. The boards set ring play through hrc_audio_pcm_ring, which applies the gate.
 //
 // Mic level for VOX (CONFIG_VOX, hrc_audio_pcm_mic_level): these radios have no analog mic level tap, so the level is
 // measured on the same mic PCM. The first call turns the PCM interrupt on without the stream (the meter), and the
@@ -352,9 +352,9 @@ bool hrc_audio_pcm_spk_pending(void)
 	return loud;
 }
 
-// Closed by the DMR glue as the engine starts to transmit; opened here once it has stopped (gate_check, from the
-// audio task and every speaker_pcm call). GATE_MIN_US: the engine's TX start runs right after the close, and the gate
-// must not open before it does
+// Closed by the DMR glue as the DMR engine or an air session starts to transmit; opened here once it has stopped
+// (gate_check, from the audio task and every speaker_pcm call). GATE_MIN_US: the engine's TX start runs right after the
+// close, and the gate must not open before it does
 #define GATE_MIN_US	50000u
 
 void hrc_audio_pcm_tx_gate(void)
