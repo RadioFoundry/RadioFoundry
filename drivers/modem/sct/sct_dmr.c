@@ -6,6 +6,7 @@
 #include "sct_pkt.h"
 #include "debuglink/dlog.h"
 #include "fec/crc16.h"
+#include "dmr/call/dmr_lc.h"
 
 #define TXQ_DEPTH	8
 #define LC_BYTES	9
@@ -103,6 +104,11 @@ static struct {
 	bool audio_tx;		// codec_tx went: codec_rx is due at the return to receive
 	bool mic_off;		// codec_mic_off went: codec_mic_on is due at the return to receive
 	bool lc_new;		// set_embedded_lc gave an LC not yet sent
+	uint8_t aux_mask;	// tx_aux
+	uint8_t aux_n;
+	bool aux_due;
+	bool aux_have;
+	uint8_t aux_w[16];
 	uint8_t emb_lc[LC_BYTES];
 	uint32_t done_ms;	// TX_DRAIN: report TX_DONE by then if the chip stays silent
 	bool drain_heard;	// ... a packet came since the drain began
@@ -686,6 +692,61 @@ static bool send_frame(uint8_t prop, const uint8_t *data, uint8_t len)
 	return true;
 }
 
+static void add_mem_write(sct_pkt_t *p, uint16_t a, uint16_t v)
+{
+	const uint8_t f[5] = { MEMORY_RW, (uint8_t)(a >> 8), (uint8_t)a, (uint8_t)(v >> 8), (uint8_t)v };
+
+	sct_pkt_add_raw(p, f, sizeof(f));
+}
+
+static __attribute__((noinline)) bool aux_send(void)
+{
+	const uint8_t *x = s.port->tx_aux;
+	sct_pkt_t p;
+	uint8_t k = s.aux_n < 4 ? s.aux_n : 3;
+	uint16_t a = (uint16_t)((x[0] << 8 | x[1]) + k * 8);
+
+	sct_pkt_begin(&p, SCT_TYPE_CONTROL);
+	for (uint8_t i = 0; i < 8; i++)
+		add_mem_write(&p, (uint16_t)(a + i), (uint16_t)(s.aux_w[2 * i] << 8 | s.aux_w[2 * i + 1]));
+	add_mem_write(&p, (uint16_t)(x[2] << 8 | x[3]), (uint16_t)(k + 1));
+	return send(&p);
+}
+
+static bool aux_ok(void)
+{
+	return s.port->tx_aux_ok == NULL || s.port->tx_aux_ok();
+}
+
+// Whether this LC goes in a voice frame (tx_aux)
+static bool lc_frame(bool first)
+{
+	uint8_t o = s.emb_lc[0] & 0x3Fu;
+
+	if (s.port->tx_aux == NULL)
+		return true;
+	if (first) {
+		s.aux_mask = 0;
+		s.aux_n = 0;
+		s.aux_due = false;
+		s.aux_have = false;
+	}
+	if (o >= 8 && !first) {
+		dmr_emb_lc_encode_bits(s.emb_lc, s.aux_w);	// not under aux_send's packet: the stack
+		s.aux_have = true;
+		s.aux_due = aux_ok();
+		return false;
+	}
+	if (o >= 4 && s.aux_n < o - 3)
+		s.aux_n = (uint8_t)(o - 3);
+	if (!first && (s.aux_mask & (1u << o)) != 0)
+		return false;
+	s.aux_mask |= (uint8_t)(1u << o);
+	if (o >= 4 && s.aux_have)
+		s.aux_due = aux_ok();
+	return true;
+}
+
 // The next queued burst, when the chip is ready for it
 static void tx_pump(void)
 {
@@ -700,11 +761,17 @@ static void tx_pump(void)
 			bool first = !s.voice_on;
 			bool lc = first || (s.lc_new && b->voice_index % 6 == 0);
 
+			if (lc) {
+				s.lc_new = false;
+				lc = lc_frame(first);
+			} else if (s.aux_due && !first) {
+				s.aux_due = false;
+				aux_send();
+			}
 			s.voice_on = true;
 			s.tx_voice = true;
 			vf_feed_start();
 			if (lc) {
-				s.lc_new = false;
 				q_pop();
 				s.voice_start = first;
 				if (!send_frame(SCT_PROP_VOICE_LC, s.emb_lc, LC_BYTES))
@@ -1764,13 +1831,6 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 // layer 2 processing, then the decoder's input from the MCU. Without the loop-back the chip refuses the frames
 // unless a DMR call it receives has started the decoder. The frames go four to a CHAN_D block, as the chip reports
 // them in a call; the chip acknowledges each block
-static void add_mem_write(sct_pkt_t *p, uint16_t a, uint16_t v)
-{
-	const uint8_t f[5] = { MEMORY_RW, (uint8_t)(a >> 8), (uint8_t)a, (uint8_t)(v >> 8), (uint8_t)v };
-
-	sct_pkt_add_raw(p, f, sizeof(f));
-}
-
 // The decoder's words with each block: the chip clears them on its own events
 static void add_ring_play(sct_pkt_t *p)
 {

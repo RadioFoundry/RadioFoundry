@@ -18,6 +18,7 @@ and what has been checked on it.
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level measured on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
 | [Radioddity GD-88](#radioddity-gd-88) | Kydera DR-880UV | Analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels. |
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
+| [AnyTone AT-D890UV](#anytone-at-d890uv) | BTECH DA-7X2, BridgeCom Maverick | FM with CTCSS, DMR voice and data, DMR privacy and AES, P25, NXDN and the hotspot work on the radio. Open: split duplex, single frequency repeating and network audio. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
 <!-- end generated -->
@@ -963,6 +964,90 @@ The air band's signal scale and AM squelch aren't calibrated for the WX4818N yet
 
 An AT32 radio can still get its original firmware back: `rfoundry restore-stock FW.CDD --board d578uva`, where the
 `.CDD` is an AT32 build, or the installer's restore task on the AT-D578UV.
+## AnyTone AT-D890UV
+
+A dual band handheld for 136-174 and 400-480 MHz with a color screen, a keypad, a channel knob and GPS, also sold as
+the BTECH DA-7X2 and the BridgeCom Maverick. One image serves all three.
+
+RadioFoundry for this radio is a test build. These functions work on the radio:
+
+| Function | On the radio |
+|---|---|
+| FM | Receive and transmit, with CTCSS on transmit |
+| DMR | Voice both ways, DMR data, basic privacy and AES voice |
+| P25 | Voice calls |
+| NXDN | Receive and transmit, at 4800 and 9600 bit/s |
+| Hotspot | Voice both ways |
+
+The rest of the image is built in and not yet checked on a radio
+([What the AT-D890UV lacks today](#what-the-at-d890uv-lacks-today)).
+
+Air band receive (108-137 MHz, AM) and FM broadcast receive (76-108 MHz)
+([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) are built in but not checked on the
+radio yet. Stereo isn't supported.
+
+### Installing on the AT-D890UV
+
+The radio's own update mode takes the image over the radio's USB cable. The radio's loader stays, so the original firmware
+can go back the same way ([installing](02-installing.md#radios-installed-through-the-manufacturers-update-mode)).
+RadioFoundry never writes the loader. To start the update mode:
+
+1. Turn the radio off and disconnect the USB cable.
+2. Hold **PTT** and **PF3** (the teal key above the display) and turn the radio on.
+3. Release the keys when the screen stays dark and the LED blinks red.
+4. Connect the USB cable. The update mode listens only for a cable connected after the mode starts, so a cable
+   already in place is not seen.
+
+| Task | Web installer | rfoundry |
+|---|---|---|
+| Check the radio, write nothing | **Connect**: the page asks the radio for the model | `rfoundry detect --board d890uv` |
+| Install | **Install**, **Connect**, **Install** | `rfoundry flash IMAGE --board d890uv` |
+| Back to the original firmware | **Help**, restore, pick the original firmware's `.CDD`, `.CDI` and `.spi` | `rfoundry restore-stock FW.CDD --board d890uv` |
+
+`tools/anytone_update.py --board d890uv` does the same from a source checkout. The install needs no original firmware
+file. After the write, turn the radio off and on. Neither installer route is checked on a radio yet.
+
+### AT-D890UV keys
+
+| Key | Press | Hold |
+|---|---|---|
+| **MENU** | **OK** | lock or unlock the keys (locks from Home) |
+| **EXIT** | **Back** | Home |
+| **Up**, **Down** | **Up**, **Down** | repeat |
+| **\*** | **\*** (quick settings) | lock or unlock the keys (locks from Home) |
+| **#** | **#** (actions) | **Talk target** |
+| **0**-**9** | digits | |
+| **P1** | **Previous zone** on Home | |
+| **P2** | scan on or off | dual watch on or off |
+| **PF1** | **Monitor** | **Monitor** |
+| **PF2** | **A/B** | dual watch on or off |
+| **PF3** | | emergency; hold again to cancel |
+| **PTT** | **PTT** | **PTT** |
+| Channel knob | steps the channel; in a list, moves the focus | |
+
+**Settings > Keys** and the codeplug set the press and the hold of **PF1**, **PF2**, **PF3**, **P1** and **P2**; the
+table gives the defaults. A build without emergency calls puts **Monitor** on **PF3**.
+
+### What the AT-D890UV lacks today
+
+- Not written: the split duplex hotspot, single frequency repeating (with dual path receive and CW ID), network
+  audio (USRP: AllStarLink, DVSwitch) and the audio probe. The DMR chip plays and encodes the voice itself and passes
+  the voice frames to the processor only for the hotspot, basic privacy and AES.
+- Basic privacy and AES are checked against the SDR bench, not yet against a radio of another make. A radio of
+  another make that joins an AES call after the start cannot decrypt the call.
+- From a hotspot, a DMR call already in progress when the radio starts listening is often missed: the DMR chip needs
+  the start of the call.
+- Built in and not yet checked on a radio: GPS, APRS, text messages, scan, dual watch, VOX, DTMF, emergency calls,
+  roaming, P25 trunking, zone sharing and the USB network.
+- Bluetooth ([Bluetooth](17-settings.md#bluetooth)): pairing works on the radio (the **Bluetooth Pairing** question and
+  the device screen). A PTT button, a
+  headset or a BT01 speaker microphone is not yet checked on a radio. Not every radio has the Bluetooth module. The
+  debug link over Bluetooth is off in the default image, because any paired device could use the link; a custom
+  build turns the link on.
+- Power levels: 1 W, 2.5 W, 5 W and 7 W, nominal. Not yet checked on a wattmeter.
+- A battery too low to start the radio blinks the LED red five times, and the radio switches off. Not yet checked on a
+  radio.
+
 ## Retevis RT10
 
 A handheld for 902-928 MHz with a 16-position channel knob, two side keys and no display. FM receive with CTCSS
@@ -1153,7 +1238,6 @@ models it covers.
 | AnyTone AT-D878UV, AT-D878UV Plus, AT-D878UVII Plus, AT-D868UV v2b (96 KB RAM) | In progress ([#391](https://github.com/radiofoundry/radiofoundry/pull/391)). FM, DMR, GPS, APRS, display, keys, settings, codeplug, USB programming and beeps work on the AT-D878UV; AT-D868UV v2b is untested. Open: Bluetooth. |
 | Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 (2018-2021) / DM-860, RD-5R | In progress ([#111](https://github.com/radiofoundry/radiofoundry/pull/111)). 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (the DM-1801 v2 / DR-1801UV and the DM-1801 Pro are different hardware). |
 | TYT MD-2017 / Retevis RT82 | In progress ([#297](https://github.com/radiofoundry/radiofoundry/pull/297)). Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air. |
-| AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | In progress ([#700](https://github.com/radiofoundry/radiofoundry/pull/700)). DA-7X2 (#639) and Maverick (#871) are the same radio. |
 | AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | In progress ([#439](https://github.com/radiofoundry/radiofoundry/pull/439)). GD-168 (#743) is the same radio. |
 | Radioddity DB40-D, Kydera CDR-700UV (mobile) | Planned. Hardware needed. Dual HR_C7000-class SoCs (A and B); follows the GD-88 port. |
 | AnyTone AT-D868UV (64 KB RAM) | Planned. Follows the AT-D878UV port; needs a build that fits 64 KB RAM. |

@@ -14,6 +14,7 @@
 #include "modem/sct/sct_host.h"
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_ident.h"
+#include "dmr/call/dmr_lc.h"
 #include "modem/sct/sct_spi.h"
 #include "modem/sct/sct_tap.h"
 #include "modem/sct/sct_ring.h"
@@ -4225,6 +4226,122 @@ static void test_dmr_tx_first(void)
 	CHECK(!m->is_transmitting());
 }
 
+// tx_aux: which LCs go in voice frames, and the words written
+static bool aux_known = true;
+static bool d_aux_ok(void)
+{
+	return aux_known;
+}
+
+static const uint8_t t_aux[4] = { 0x3B, 0x45, 0x3B, 0xB5 };
+
+static const sct_dmr_port_t port_aux = {
+	.send = d_send, .call_option = { 0x42, 0x00, 0x31, 0x07, 0x00 },
+	.ready = d_ready, .lock = d_lock, .unlock = d_unlock,
+	.tx_aux = t_aux, .tx_aux_ok = d_aux_ok,
+};
+
+// Packet i's MEMORY_RW write of a, or -1
+static int mem_written(int i, uint16_t a)
+{
+	for (int j = 0; j + 4 < sent[i].len; j++)
+		if (sent[i].pkt[j] == 0x3F && sent[i].pkt[j + 1] == (uint8_t)(a >> 8) && sent[i].pkt[j + 2] == (uint8_t)a)
+			return sent[i].pkt[j + 3] << 8 | sent[i].pkt[j + 4];
+	return -1;
+}
+
+// One superframe from burst A, with lc set before it when given; true if burst A sent a voice LC frame
+static bool aux_superframe(uint32_t *t, const uint8_t *lc)
+{
+	int before = frames_sent();
+
+	if (lc != NULL)
+		m->set_embedded_lc(lc);
+	for (int i = 0; i < 6; i++) {
+		dmr_tx_burst_t b = burst(DMR_BURST_VOICE, (uint8_t)i, 27);
+
+		CHECK(m->tx_queue(&b));
+		sct_dmr_poll(*t);
+		if (frames_sent() != before) {
+			frame_ok(*t);
+			before = -1;
+		}
+		*t += 60;
+	}
+	return before < 0;
+}
+
+static void test_dmr_tx_aux(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	static const uint8_t x4[9] = { 0x04, 0, 0x45, 'A', 'B', 'C', 'D', 'E', 'F' };
+	static const uint8_t x5[9] = { 0x05, 0, 'G', 'H', 'I', 'J', 'K', 'L', 'M' };
+	static const uint8_t x8[9] = { 0x08, 0x00, 0x07, 0x87, 0xFB, 0x44, 0x2F, 0xFF, 0xA3 };
+	uint8_t call_lc[9], bits[16];
+	uint32_t t = 5000;
+	const uint8_t *d;
+	int k;
+
+	for (int e = 0; e < 2; e++) {
+		aux_known = e == 0;
+		sct_dmr_init(&port_aux);
+		nsent = nev = 0;
+		sct_dmr_poll(t);
+		CHECK(m->start(&cfg, on_event, NULL));
+		CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+		dmr_tx_burst_t b = burst(DMR_BURST_VOICE_LC_HEADER, 0, 12);
+		b.payload[0] = 0;	// FLCO 0, a group call
+		CHECK(m->tx_queue(&b));
+		sct_dmr_poll(t);
+		frame_ok(t);
+		memcpy(call_lc, b.payload, sizeof(call_lc));
+		t += 60;
+
+		// The call's LC in the first voice frame, the next once, the call LC not again
+		CHECK(aux_superframe(&t, NULL));
+		CHECK(aux_superframe(&t, x4));
+		d = sent_field(nsent - 1, SCT_F_DATA_FRAME, NULL);
+		CHECK(d != NULL && d[0] == SCT_PROP_VOICE_LC && d[2] == 0x04);
+		CHECK(!aux_superframe(&t, call_lc));
+		CHECK(!aux_superframe(&t, x4));
+
+		// No voice frame; the words
+		k = nsent;
+		CHECK(!aux_superframe(&t, x8));
+		CHECK(!aux_superframe(&t, call_lc));
+		dmr_emb_lc_encode_bits(x8, bits);
+		int w = -1;
+		for (int i = k; i < nsent; i++)
+			if (mem_written(i, 0x3BB5) >= 0) {
+				w = i;
+				break;
+			}
+		if (!aux_known) {
+			CHECK(w < 0);	// nothing written
+		} else {
+			CHECK(w >= 0 && mem_written(w, 0x3BB5) == 2);
+			for (int j = 0; j < 8; j++)
+				CHECK(mem_written(w, (uint16_t)(0x3B4D + j)) == (bits[2 * j] << 8 | bits[2 * j + 1]));
+			// Another, then the words again
+			k = nsent;
+			CHECK(aux_superframe(&t, x5));
+			CHECK(!aux_superframe(&t, x8));
+			w = -1;
+			for (int i = k; i < nsent; i++)
+				if (mem_written(i, 0x3BB5) >= 0)
+					w = i;
+			CHECK(w >= 0 && mem_written(w, 0x3BB5) == 3 && mem_written(w, 0x3B55) == (bits[0] << 8 | bits[1]));
+		}
+		for (int i = 0; i < nsent; i++) {
+			d = sent_field(i, SCT_F_DATA_FRAME, NULL);
+			CHECK(d == NULL || d[0] != SCT_PROP_VOICE_LC || (d[2] & 0x3F) < 8);
+		}
+		m->tx_abort();
+		t += 1000;
+	}
+	aux_known = true;
+}
+
 static void test_dmr_tx_early_end(void)
 {
 	dmr_config_t cfg = { .own_id = 1234567, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
@@ -6125,6 +6242,7 @@ int main(void)
 	test_dmr_voice_codec();
 	test_dmr_tx_early_end();
 	test_dmr_tx_first();
+	test_dmr_tx_aux();
 	test_dmr_tx_fields();
 	test_dmr_codec_start();
 	test_chip_answers();
