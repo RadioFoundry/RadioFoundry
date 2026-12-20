@@ -20,6 +20,9 @@ CONFIG_SFR ?= n
 BOARD_NO_PCM := y
 BOARD_MODEM_PCM := y
 CONFIG_P25_TRUNK ?= n
+# P25 AES (about 0.4 KB more, the two keystream buffers) doesn't fit beside them either: a build that wants it turns
+# off another mode
+CONFIG_P25_AES ?= n
 # RAM with P25 and NXDN on: satellite tracking (about 1.2 KB) and signaling tones (about 0.7 KB) don't fit beside them
 CONFIG_SATELLITE_TLE ?= n
 CONFIG_SIG_TONES ?= n

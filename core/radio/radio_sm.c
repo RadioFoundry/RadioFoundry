@@ -33,6 +33,8 @@
 #endif
 #if CONFIG_DMR_AES
 #include "radio/radio_aes.h"
+#endif
+#if CONFIG_DMR_AES || SETTINGS_AES_IV_SEED
 #include "radio/radio_aes_iv.h"
 #endif
 #include "radio/beep.h"	// beep_t (beep_play only with CONFIG_BEEP)

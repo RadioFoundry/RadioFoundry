@@ -1371,13 +1371,15 @@ static bool ced_is_p25(const channel_t *ch)
 	return CONFIG_P25 && (ch->kind == CODEPLUG_KIND_P25 || (ch->kind == CODEPLUG_KIND_NONE && ch->mode == RADIO_MODE_P25));
 }
 
-#if CONFIG_CHANNEL_LIST
-// The same for NXDN
+#if CONFIG_CHANNEL_LIST || CONFIG_P25_AES || CONFIG_NXDN_AES
+// The same for NXDN (row_aes needs it too)
 static bool ced_is_nxdn(const channel_t *ch)
 {
 	return CONFIG_NXDN && (ch->kind == CODEPLUG_KIND_NXDN || (ch->kind == CODEPLUG_KIND_NONE && ch->mode == RADIO_MODE_NXDN));
 }
+#endif
 
+#if CONFIG_CHANNEL_LIST
 // The same for YSF
 static bool ced_is_ysf(const channel_t *ch)
 {
@@ -3467,9 +3469,9 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 	case CE_MODE:
 		// What the radio does with it: a listen band is AM or FM whatever the channel says
 		if (ced_is_p25(ch))
-			sb_str(&b, ui_mode_name_aes(RADIO_MODE_P25, ced_step_of(ch) == CED_P25_AES));
+			sb_str(&b, ui_mode_name_aes(RADIO_MODE_P25, CONFIG_P25_AES && channel_aes_ref(ch) != 0));
 		else if (ced_is_nxdn(ch))
-			sb_str(&b, ui_mode_name_aes(RADIO_MODE_NXDN, ced_step_of(ch) == CED_NXDN_AES));
+			sb_str(&b, ui_mode_name_aes(RADIO_MODE_NXDN, CONFIG_NXDN_AES && channel_aes_ref(ch) != 0));
 		else if (ced_is_ysf(ch))
 			sb_str(&b, "YSF");
 		else if (ch->kind != CODEPLUG_KIND_NONE)
