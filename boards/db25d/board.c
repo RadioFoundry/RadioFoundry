@@ -287,9 +287,5 @@ void board_init(void)
 	// Both calibration copies, the higher save counter wins (hardware-db25d.md 6.1). Without the NAND, the flash copy
 	bool nand = db25d_nand_init();
 	db25d_cal_load((const uint8_t *)DB25D_CAL_FLASH_ADDR, nand ? nand_store_read : NULL);
-#if CONFIG_NAND_STORAGE
-	// The core's storage (hardware-db25d.md 6.6): mounted before storage_init reads it. Without it the radio runs on
-	// the default settings, as before
-	nand_store_flash.init();
-#endif
+	// The core's storage (board.flash, hardware-db25d.md 6.6) mounts in core/app once the boot splash is up
 }

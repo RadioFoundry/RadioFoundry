@@ -41,7 +41,7 @@ bool nand_store_init(const nand_store_cfg_t *c)
 		nand_store_flash.map = cfg->map;
 	}
 #elif CONFIG_NAND_STORAGE
-	nand_store_flash.map = cfg->map;
+	nand_store_flash.map = cfg->small_map != NULL ? cfg->small_map : cfg->map;
 #endif
 	if (lock == NULL) {
 		lock = xSemaphoreCreateRecursiveMutex();
@@ -92,9 +92,7 @@ bool nand_store_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_f
 // window refuses anything outside both as well
 #define MAX_CHUNKS	2u
 
-typedef struct {
-	uint16_t first, blocks;
-} range_t;
+typedef nand_store_span_t range_t;
 
 static range_t sectors_range;
 #if NAND_STORE_BLOCKS
@@ -111,7 +109,7 @@ static uint32_t pages(const range_t *r)
 	return (uint32_t)r->blocks * cfg->nand->pages_per_block;
 }
 
-static bool dev_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint32_t len)
+bool nand_store_dev_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint32_t len)
 {
 	const range_t *r = ctx;
 	nand_store_lock();
@@ -125,11 +123,13 @@ static nand_result_t result(spi_nand_result_t r)
 	return r == SPI_NAND_DONE ? NAND_OK : r == SPI_NAND_FAILED ? NAND_FAILED : NAND_ERROR;
 }
 
-static nand_result_t dev_program(void *ctx, uint32_t page, uint32_t src, const nand_chunk_t *chunks, unsigned n)
+nand_result_t nand_store_dev_program(void *ctx, uint32_t page, uint32_t src, const nand_chunk_t *chunks, unsigned n)
 {
 	const range_t *rg = ctx;
 	spi_nand_chunk_t c[MAX_CHUNKS];
-	if (!ready || page >= pages(rg) || (src != NAND_SECTORS_NO_PAGE && src >= pages(rg)) || n > MAX_CHUNKS) {
+	if (!ready || page >= pages(rg) || (src != NAND_SECTORS_NO_PAGE && src >= pages(rg)) || n > MAX_CHUNKS ||
+	    (rg->tail_reserved != 0 &&
+	     page % cfg->nand->pages_per_block >= (uint32_t)(cfg->nand->pages_per_block - rg->tail_reserved))) {
 		return NAND_ERROR;
 	}
 	for (unsigned i = 0; i < n; i++) {
@@ -144,7 +144,7 @@ static nand_result_t dev_program(void *ctx, uint32_t page, uint32_t src, const n
 	return result(r);
 }
 
-static nand_result_t dev_erase(void *ctx, uint16_t block)
+nand_result_t nand_store_dev_erase(void *ctx, uint16_t block)
 {
 	const range_t *rg = ctx;
 	if (!ready || block >= rg->blocks) {
@@ -156,16 +156,17 @@ static nand_result_t dev_erase(void *ctx, uint16_t block)
 	return result(r);
 }
 
-static bool dev_block_bad(void *ctx, uint16_t block, bool *bad)
+bool nand_store_dev_block_bad(void *ctx, uint16_t block, bool *bad)
 {
 	const range_t *rg = ctx;
 	nand_store_lock();
-	bool ok = ready && block < rg->blocks && spi_nand_block_bad(cfg->nand, (uint32_t)rg->first + block, bad);
+	uint32_t phys_block = (uint32_t)rg->first + block;
+	bool ok = ready && block < rg->blocks && spi_nand_block_bad(cfg->nand, phys_block, bad);
 	nand_store_unlock();
 	return ok;
 }
 
-static void dev_mark_bad(void *ctx, uint16_t block)
+void nand_store_dev_mark_bad(void *ctx, uint16_t block)
 {
 	const range_t *rg = ctx;
 	if (ready && block < rg->blocks) {
@@ -179,7 +180,7 @@ static void dev_mark_bad(void *ctx, uint16_t block)
 // DEV_BUSY_YIELD_MS of such work gives the other tasks one tick (docs/spec/watchdog.md 4)
 #define DEV_BUSY_YIELD_MS	20u
 
-static void dev_busy(void *ctx)
+void nand_store_dev_busy(void *ctx)
 {
 	static uint32_t last_yield;
 	(void)ctx;
@@ -193,12 +194,7 @@ static void dev_busy(void *ctx)
 
 static nand_dev_t dev = {
 	.ctx = &sectors_range,
-	.read = dev_read,
-	.program = dev_program,
-	.erase = dev_erase,
-	.block_bad = dev_block_bad,
-	.mark_bad = dev_mark_bad,
-	.busy = dev_busy,
+	NAND_STORE_DEV_OPS,
 };
 
 static nand_sectors_t layer = { .dev = &dev };
@@ -206,12 +202,7 @@ static nand_sectors_t layer = { .dev = &dev };
 #if NAND_STORE_BLOCKS
 static nand_dev_t ext_dev = {
 	.ctx = &ext_range,
-	.read = dev_read,
-	.program = dev_program,
-	.erase = dev_erase,
-	.block_bad = dev_block_bad,
-	.mark_bad = dev_mark_bad,
-	.busy = dev_busy,
+	NAND_STORE_DEV_OPS,
 };
 
 static nand_blocks_t ext = { .dev = &ext_dev };
@@ -219,7 +210,7 @@ static bool ext_up;
 
 static uint32_t ext_size(void)
 {
-	return (uint32_t)cfg->ext_logical * cfg->nand->pages_per_block * NAND_BLOCKS_PAGE;
+	return (uint32_t)cfg->ext_logical * (cfg->nand->pages_per_block - cfg->ext_tail_reserved) * cfg->nand->page_size;
 }
 
 // A device range in one of the two layers: true for the ID database's range (*a made relative to it), false for the
@@ -352,7 +343,7 @@ static bool fl_sync(void)
 }
 
 // The ID database's range left unmounted by foreign data, and its claim (hal_flash_range_t): the blocks
-// found foreign erased, inside the range only (dev_erase), then the range mounted and the image end moved back up
+// found foreign erased, inside the range only (nand_store_dev_erase), then the range mounted and the image end moved back up
 static bool range_foreign(void)
 {
 	return ext.stats.status == NAND_BLOCKS_FOREIGN;
@@ -384,6 +375,7 @@ static uint32_t fl_jedec(void)
 
 hal_flash_t nand_store_flash = {
 	.init = fl_init,
+	.late_init = true,	// a mount reads every block of the window: core/app runs it after the boot splash
 	.size = 0,
 	.erase_size = NAND_SECTORS_SECTOR,
 	.read = fl_read,
@@ -401,14 +393,23 @@ bool nand_store_mount(void)
 	bool ok = false;
 	uint32_t ext_bytes = 0;
 	nand_store_lock();
-	if (ready && cfg->nand->write_blocks > cfg->ext_blocks) {
-		sectors_range.first = (uint16_t)(cfg->nand->write_first + cfg->ext_blocks);
-		sectors_range.blocks = (uint16_t)(cfg->nand->write_blocks - cfg->ext_blocks);
+	// The ID database's range sits at the window's start unless the board placed it (ext_first, in the second window).
+	// The sector layer's blocks follow: the board's count, else the rest of the window (none without a chip)
+	uint16_t inline_ext = cfg->ext_first == 0 ? cfg->ext_blocks : 0;
+	uint32_t room = ready && cfg->nand->write_blocks > inline_ext ? cfg->nand->write_blocks - inline_ext : 0;
+	uint32_t blocks = ready && cfg->sector_blocks != 0 ? cfg->sector_blocks : room;
+	if (blocks != 0 && blocks <= room) {
+		sectors_range.first = (uint16_t)(cfg->nand->write_first + inline_ext);
+		sectors_range.blocks = (uint16_t)blocks;
+		sectors_range.tail_reserved = cfg->tail_reserved;
 		dev.pages_per_block = cfg->nand->pages_per_block;
 		dev.blocks = sectors_range.blocks;
+		dev.page_size = cfg->nand->page_size;
 		dev.spare_size = cfg->nand->spare_size;
 		dev.factory_mark = cfg->factory_mark;
 		dev.factory_mark_len = cfg->factory_mark_len;
+		dev.tail_reserved = cfg->tail_reserved;
+		dev.claimed = cfg->claimed;
 		layer.sectors = (uint16_t)cfg->sectors;
 		layer.map = cfg->sector_map;
 		layer.live = cfg->block_live;
@@ -419,20 +420,24 @@ bool nand_store_mount(void)
 		// The ID database's range: its own mount. Without it (foreign data in the range, a bad setup) the image ends
 		// at ext_addr, as on the NOR radios, and the database keeps that room
 		if (cfg->ext_blocks != 0) {
-			ext_range.first = cfg->nand->write_first;
+			ext_range.first = cfg->ext_first != 0 ? cfg->ext_first : cfg->nand->write_first;
 			ext_range.blocks = cfg->ext_blocks;
+			ext_range.tail_reserved = cfg->ext_tail_reserved;
 			ext_dev.pages_per_block = cfg->nand->pages_per_block;
 			ext_dev.blocks = cfg->ext_blocks;
+			ext_dev.page_size = cfg->nand->page_size;
 			ext_dev.spare_size = cfg->nand->spare_size;
 			ext_dev.factory_mark = cfg->factory_mark;
 			ext_dev.factory_mark_len = cfg->factory_mark_len;
+			ext_dev.tail_reserved = cfg->ext_tail_reserved;
+			ext_dev.claimed = cfg->ext_claimed;
 			ext.blocks = cfg->ext_logical;
 			ext.map = cfg->ext_map;
 			ext.flags = cfg->ext_flags;
 			ext.page_buf = cfg->ext_page_buf;
 			ext_up = ok && nand_blocks_mount(&ext);
 			map.openfw_end = ext_up ? cfg->map->openfw_end : cfg->ext_addr;
-			ext_bytes = ext_size();
+			ext_bytes = ext_size();	// kept when it doesn't mount: the sector layer's addresses above it stay put
 		}
 #endif
 	}

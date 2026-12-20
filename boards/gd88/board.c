@@ -251,10 +251,7 @@ void board_init(void)
 	// Both calibration copies, the higher save counter wins. Without the NAND, the flash copy
 	bool nand = gd88_nand_init(&gd88_store);
 	gd88_cal_load((const uint8_t *)GD88_CAL_FLASH_ADDR, nand ? gd88_nand_read_factory : NULL);
-#if CONFIG_NAND_STORAGE
-	// The core's storage: mounted before storage_init reads it. Without it the radio runs on the default settings
-	nand_store_flash.init();
-#endif
+	// The core's storage (board.flash) mounts in core/app once the boot splash is up
 	gd88_rx2_init();
 #if CONFIG_BCAST_FM
 	gd88_bcast_init();

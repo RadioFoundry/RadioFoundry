@@ -1415,6 +1415,11 @@ static const wx4818n_board_t wx_board = {
 	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD, wx_tx_cal,
 };
 
+#if D578UV_RF_WX
+// PB9 into side A's modulator: 0x19 bit 2 with it, from the analog transmit word; 0x10 keeps the line word
+static const wx4818n_line_t wx_line = { .digital_bit = true };
+#endif
+
 static void wx_init_lo(uint8_t i)
 {
 	wx4818n_init_t t = { wx_lo_pre, WX_N(wx_lo_pre), 0, 0, NULL, 0 };
@@ -2646,7 +2651,7 @@ static void mic_again(void)
 #if D578UV_RF_WX
 	if (IS_WX(0)) {
 		if (mode == RADIO_MODE_FM) {	// an air session keys with no voice set-up
-			wx4818n_line_in(&wx[0], false);
+			wx4818n_line_in(&wx[0], false, &wx_line);
 			wx4818n_mic(&wx[0], false, wx_board.mic_word);	// line_in left 0x10 at the line's gain
 			wx4818n_tx_drive(&wx[0], wx_drive, wx_level);	// the APRS step (d578uv_line_in) undone
 		}
@@ -2757,7 +2762,7 @@ static void line_in(void)
 		}
 #if D578UV_RF_WX
 		if (IS_WX(0)) {
-			wx4818n_line_in(&wx[0], true);
+			wx4818n_line_in(&wx[0], true, &wx_line);
 		} else
 #endif
 		{

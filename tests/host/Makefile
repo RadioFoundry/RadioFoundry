@@ -794,7 +794,9 @@ qa4818Test: qa4818Test.c $(ROOT)/drivers/rf/qa4818/qa4818.c $(ROOT)/drivers/rf/q
 
 # The WX4818N-class transceiver: the bus's two address formats, the probe beside the QA4818N's, pure helpers and
 # register sequences on a fake bus
-TESTS   += wx4818nTest
+TESTS   += wx4818nTest rssiCalTest
+rssiCalTest: rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c
 
 wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/wx4818n/wx4818n.h \
              $(ROOT)/drivers/rf/superhet/superhet.h \
@@ -803,11 +805,12 @@ wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/
 		$(RFBUS) $(SUBAUDIO)
 
 run: run-rf
-run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest
+run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest rssiCalTest
 	./at1846sTest
 	./subaudioTest
 	./qa4818Test
 	./wx4818nTest
+	./rssiCalTest
 .PHONY: run-rf
 
 # The SKY72310 synthesizer's divider words against the data sheet and a register model, the HR_C5000 variant of the
@@ -1828,7 +1831,7 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest nandStoreTest
 	./settingsTest
 	./spiNorTest
 	./spiNandTest
@@ -1836,6 +1839,7 @@ run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest spiNandBbtTest 
 	./spiNandBbtTest
 	./nandSectorsTest
 	./nandBlocksTest
+	./nandStoreTest
 .PHONY: run-settings
 
 TESTS   += satelliteStoreTest
@@ -1928,6 +1932,17 @@ TESTS   += nandBlocksTest
 nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
                 $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c
+
+# The shared SPI NAND and the core's data flash on it (drivers/flash/nand_store) over a simulated chip: layer routing,
+# the late mount, sector_blocks, a span, and the mutex around every chip access
+NSTORE  := $(ROOT)/drivers/flash/nand_store/nand_store.c $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(NBLK) \
+           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
+TESTS   += nandStoreTest
+nandStoreTest: nandStoreTest.c $(NSTORE) $(ROOT)/drivers/flash/nand_store/nand_store.h \
+               $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
+               $(wildcard stubs/nand_store/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Istubs/nand_store -Wshadow -DCONFIG_NAND_STORAGE=1 -DNAND_STORE_BLOCKS=1 \
+		-DCONFIG_WATCHDOG=1 -o $@ nandStoreTest.c $(NSTORE)
 
 # Codeplug editing: the open-firmware record encoder, the built-in set made a stored codeplug, zones / contacts / lists,
 # the round trip read -> write -> read, power cuts during an edit
