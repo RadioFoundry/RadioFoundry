@@ -7,9 +7,10 @@
 
 #include "mcu_io.h"
 
-// The 12 MHz crystal to 120 MHz (board.c, the first stage)
+// The 12 MHz crystal to 192 MHz (board.c, the first stage): the fastest clock whose PLL still gives the USB its 48 MHz
+// (/ 4), and the P25 voice encoder's headroom beside the rest of a transmission
 #define D168UV_CRYSTAL_HZ	12000000u
-#define D168UV_CORE_HZ		120000000u
+#define D168UV_CORE_HZ		192000000u
 
 // LCD, 8080 bus: data on PE7-PE14 (bit 0 on PE7), shared with the keypad's drive lines (input_d168uv.c)
 #define LCD_DATA_PORT		GPIOE
