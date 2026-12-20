@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The FOTA image staged in SPI NAND (nand_fota.h). The layer mounts at the first use; a failed mount is tried again at
-// the next call. Nothing in the first stage programs or erases the NAND
+// the next call. Nothing in the BL2 programs or erases the NAND
 #include <stddef.h>
 #ifdef BOOT_STAGE
 #include "nand_fota.h"

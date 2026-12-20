@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The stub engine's target addresses on the host (stub/common/stubeng.c, STUBENG_HOST): inside the flash a sim
-// registers, a pointer into its copy; the first stage's draw entry (boot/boot_gfx.h), a host function that logs the
+// registers, a pointer into its copy; the BL2's draw entry (boot/boot_gfx.h), a host function that logs the
 // request and answers OK; anything else, a word that reads 0
 #include <stdio.h>
 #include "stubeng_target.h"

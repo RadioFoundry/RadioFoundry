@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The first stage's install logic (docs/spec/fota.md 5): read the record, install a pending plan by swapping the app's
+// The BL2's install logic (docs/spec/fota.md 5): read the record, install a pending plan by swapping the app's
 // pages with the staged ones through a scratch page, or by copying them from an external image that also holds the old
 // one, count trial starts, put the old app back when the new one never confirms.
 // Progress is read from flash (page hashes), so any power cut resumes by running this again. Portable: the stage's

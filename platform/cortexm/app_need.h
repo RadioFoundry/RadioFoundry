@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// What the first stage (boot/stage.c) reads from the application's vector table before it starts the application:
+// What the BL2 (boot/stage.c) reads from the application's vector table before it starts the application:
 // entries 7 and 8, which the Cortex-M reserves, hold a mark and the SRAM and flash the image needs, in KB, as one word
 // (SRAM << 16 | flash; the platform's common.ld __mem_need). The mark tells RadioFoundry's image from an older one
 // without the word. A part of the same family with less memory would fault on the application's first stack push or in

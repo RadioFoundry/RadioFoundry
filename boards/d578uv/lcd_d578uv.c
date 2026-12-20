@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT-D578UV panel, shared by the application (display_d578uv.c) and the first stage's screen (stage_d578uv.c): a 1.77"
+// AT-D578UV panel, shared by the application (display_d578uv.c) and the BL2's screen (stage_d578uv.c): a 1.77"
 // 160x128 ST7735S-class TFT on the shared 8080 GPIO bus (st7735_8080.inc, pins.h), RD held high. No other circuit
 // shares its lines, so the bus takes no lock.
 #include "lcd_d578uv.h"

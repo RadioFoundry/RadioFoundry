@@ -38,8 +38,8 @@ endif
 MCU_DEFS   += -DD578UV_RF_WX=$(if $(filter y,$(BOARD_RF_WX)),1,0)
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks
-# The GD32 builds' FOTA first stage steps (boards/d578uv/stage_d578uv.c) stay out of the application; FOTA here waits for
-# the AT32F43x platform's part of the first stage
+# The GD32 builds' FOTA BL2 steps (boards/d578uv/stage_d578uv.c) stay out of the application; FOTA here waits for
+# the AT32F43x platform's part of the BL2
 BOOT_BOARD_SRC := boards/d578uv/stage_d578uv.c
 # The 160x128 panel in 16 colors, as on the GD32 builds (boards/d578uv/board.mk)
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u

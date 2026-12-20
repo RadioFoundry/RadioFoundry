@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT-D578UV panel and its bus (lcd_d578uv.c), for the application and the first stage
+// AT-D578UV panel and its bus (lcd_d578uv.c), for the application and the BL2
 #ifndef LCD_D578UV_H
 #define LCD_D578UV_H
 

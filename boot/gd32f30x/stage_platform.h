@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The GD32F30x / AT32F403A first stage's device header, reset clock and flash stub (boot/stage_port.h)
+// The GD32F30x / AT32F403A BL2's device header, reset clock and flash stub (boot/stage_port.h)
 #ifndef STAGE_PLATFORM_H
 #define STAGE_PLATFORM_H
 

@@ -4,12 +4,12 @@
 # FOTA updates
 
 A new application image, or a delta from the one running, goes to the radio over a host link port while the
-radio runs, into a staging area in spare flash or into the radio's external flash. A first stage in front of the application installs it at the next
+radio runs, into a staging area in spare flash or into the radio's external flash. A BL2 in front of the application installs it at the next
 start, keeps the old image to roll back to, and puts it back when the new one never confirms.
 
 Status: the development path. A build takes signed images (section 8); `CONFIG_FOTA_UNSIGNED` also takes unsigned
 ones, for development radios. Both key slots hold the project's keys; their private halves stay offline. Which
-radios have a staging area and a first stage:
+radios have a staging area and a BL2:
 [feature-matrix.md](../feature-matrix.md) (`FOTA`).
 
 | Part | Where |
@@ -21,7 +21,7 @@ radios have a staging area and a first stage:
 | Transfer engine (section 7) | `core/fota/fota_xfer.c`: one engine for every carrier, no RTOS, no board |
 | Signatures (section 8) | `core/fota/fota_keys.c` (the key slots), `core/support/rsa_verify.c`; the signer `tools/fota/fota_sign.py` |
 | The staging area | `hal/hal_fota.h`, `board_t.fota`; the internal flash area in `platform/cortexm/fota_iflash.c` over each platform's `iflash.h`; a board's external image (`fota_image_t`), in SPI NAND through `drivers/flash/nand_fota` |
-| First stage | `boot/stage.c` with `boot/<platform>/` (`boot/README.md`): one Cortex-M stage, the platform's part (`boot/stage_port.h`) and a board's optional hooks (`boot/stage_board.h`) |
+| BL2 | `boot/stage.c` with `boot/<platform>/` (`boot/README.md`): one Cortex-M stage, the platform's part (`boot/stage_port.h`) and a board's optional hooks (`boot/stage_board.h`) |
 | Carrier: the debug link | `DL_CMD_FOTA` ([debuglink.md](debuglink.md) 3.33), `core/debuglink/debuglink_fota.c` |
 | Host tool | `tools/fota/fota_push.py` (section 9) |
 | Host tests | `tests/host/fotaStageTest.c`, `fotaXferTest.c`, `fota_delta_check.py` with `fotaDeltaSim`, `fota_push_check.py` with `fotaXferSim` |
@@ -39,7 +39,7 @@ A board opts in with `board.mk`:
 | Variable | Meaning |
 |---|---|
 | `BOARD_FOTA_AREA`, `BOARD_FOTA_SIZE` | the staging area's address and size in internal flash |
-| `BOOT_STAGE` | the first stage's platform directory under `boot/`, built with or without `CONFIG_FOTA` |
+| `BOOT_STAGE` | the BL2's platform directory under `boot/`, built with or without `CONFIG_FOTA` |
 | `BOOT_SIZE`, `BOOT_SIGNATURE` | the stage's flash size and the first bytes the radio's loader checks |
 | `BOOT_BOARD_SRC` | optional: the board's stage hooks (`stage_board_t`, `boot/stage_board.h`), built into the stage only |
 | `BOOT_SHARED_SRC` | optional: drivers the hooks share with the application, built into both |
@@ -75,7 +75,7 @@ the air: the first FOTA build goes in by cable.
 
 The area is a `hal_fota_t`: a flash with an erase unit ("page") and a program unit, read, erase and program at
 offsets inside the area only. The same interface serves the application's region, read only in the application.
-The first stage builds the same area from the same defines. The plan (page 2) holds two hashes for every page of the
+The BL2 builds the same area from the same defines. The plan (page 2) holds two hashes for every page of the
 application region, so a platform's page is large enough for its largest application: 8 KB pages take 2 MB.
 
 | Page | Content |
@@ -107,7 +107,7 @@ A full image fits up to the application region; a delta up to the space from the
 Append-only 16-byte entries in pages 0 and 1: magic `RO`, state, a sequence number, a value and a CRC-32. The entry
 with the highest sequence number and a good CRC counts. When a page fills, the latest entry moves to the other page,
 which is erased first, and then the full page is erased. A torn entry (a power cut while programming) fails its CRC
-and reads as absent. The first stage tidies a page with a torn entry, so the application never reads one.
+and reads as absent. The BL2 tidies a page with a torn entry, so the application never reads one.
 
 | State | Written by | Meaning |
 |---|---|---|
@@ -137,7 +137,7 @@ when the plan is written (0xFFFF: never written, reads 0xFF). The stage reads th
 only, so it needs none of the layer the application writes the image with. A stage is built with the kind its board
 stages with (`FOTA_STAGE_SWAP`, `FOTA_STAGE_COPY`) and fails a plan of the other kind (`failed`, 1 plan).
 
-**At every start** the first stage reads the record:
+**At every start** the BL2 reads the record:
 
 | State | The stage |
 |---|---|
@@ -150,7 +150,7 @@ stages with (`FOTA_STAGE_SWAP`, `FOTA_STAGE_COPY`) and fails a plan of the other
 With no valid entry in either page, the area may hold another firmware's data: the stage clears only a log or scratch
 page that reads with an error, and changes nothing else.
 
-**Loader on request.** The application can restart into the first stage's loader (`HAL_REBOOT_LOADER`), which takes
+**Loader on request.** The application can restart into the BL2's loader (`HAL_REBOOT_LOADER`), which takes
 a flash stub bigger than the application stages ([boot/README.md](../../boot/README.md), The loader on request).
 
 **Screen.** A board with a panel shows the factory screen and a bar during a swap or a copy: "Updating" while the new
@@ -168,7 +168,7 @@ swap the area holds the other image, so a rollback is the same swap again.
 **Copy.** A copy plan writes each application page from the new image, or from the old image's copy for a rollback;
 a page that already holds what it should is left alone, so a cut copy resumes where it stopped. Each copy is read
 back and hashed, up to 3 tries. The external image is never written by the stage. While the record says `writing` or
-`rolling back` after the stage ran, the application region is half of each image: the first stage doesn't start it
+`rolling back` after the stage ran, the application region is half of each image: the BL2 doesn't start it
 and behaves as with no application.
 
 **Confirm.** The new application writes `confirmed` once it has run `FOTA_CONFIRM_MS` (10 s).
@@ -322,7 +322,7 @@ in the host link task, so one engine serves them without locks.
 ## 8. Signatures
 
 RSA-2048, public exponent 65537, PKCS#1 v1.5 with SHA-256 (RFC 8017), over a 64-byte manifest. The application
-checks it; the first stage installs only what the application verified, so it holds no key. The signature names the
+checks it; the BL2 installs only what the application verified, so it holds no key. The signature names the
 image the radio must end up with, not the object sent: one signature serves the full image and every delta to it.
 
 **Manifest** (`fota_manifest_t`), little-endian:

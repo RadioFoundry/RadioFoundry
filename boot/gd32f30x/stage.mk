@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# The GD32F30x / AT32F403A first stage: the shared Cortex-M stage (boot/stage.mk) with this platform's part (boot.c), its
+# The GD32F30x / AT32F403A BL2: the shared Cortex-M stage (boot/stage.mk) with this platform's part (boot.c), its
 # flash controller (fmc.c, iflash_gd32.c, shared with the flash stub and RadioFoundry), clock, ADC and GPIO, and the
 # GD32 stub's USBD device. Its waits run on the stage's clock, which feeds the watchdog
 # 48 KB: the GD32F303 comes with 64 KB of SRAM too, where the 8 KB stub still fits below the kept RAM at its end

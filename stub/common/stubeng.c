@@ -164,7 +164,7 @@ static bool app_committed(const stubeng_t *s)
 	return read32(s, s->cfg.app_base) != 0xFFFFFFFFu;
 }
 
-// DRAW: the first stage's screen at the app base (boot/boot_gfx.h). A radio without a first stage has its
+// DRAW: the BL2's screen at the app base (boot/boot_gfx.h). A radio without a BL2 has its
 // application's vectors there, and an erased one 0xFF, so the magic is the detection. The entry checks the stage's CRC
 // before it draws and answers with the reply's status. Read and called in place, not through the port: the stage is
 // in memory-mapped flash on every target

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// A Cortex-M platform's part of the first stage (boot/README.md): boot/<platform>/boot.c gives these, the shared stage
+// A Cortex-M platform's part of the BL2 (boot/README.md): boot/<platform>/boot.c gives these, the shared stage
 // (boot/stage.c) runs the install, the screen, the loader and the jump. The platform's stage_platform.h (on the include
 // path) gives the CMSIS device header, STAGE_RESET_HZ (the core clock after a reset), and for the platform stub BL2's
 // loader takes from the host (boot/loader.h): STAGE_STUB_RUN (where it runs), STAGE_STUB_MAX (its biggest image) and

@@ -393,10 +393,10 @@ for f in sys.argv[1:]:
 		bad "glossary (see $OUT/glossary.log)"
 	fi
 	if python3 tools/boot_glyphs.py --check > "$OUT/boot-glyphs.log" 2>&1; then
-		ok "first stage icons: boot/boot_glyphs.inc up to date"
+		ok "BL2 icons: boot/boot_glyphs.inc up to date"
 	else
 		head -20 "$OUT/boot-glyphs.log"
-		bad "first stage icons (see $OUT/boot-glyphs.log)"
+		bad "BL2 icons (see $OUT/boot-glyphs.log)"
 	fi
 	# translations (docs/dev/translating.md): the radio's catalogs in step with the source, every translation drawable,
 	# none missing or fuzzy, on the radio or the site

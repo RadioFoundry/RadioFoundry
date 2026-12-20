@@ -332,7 +332,7 @@ MAGIC = 0x46345342                     # 'F4SB': the STM32F4 stub's ERASE and RE
 OP_HELLO, OP_PEEK, OP_SUMS, OP_READ, OP_RESET, OP_ERASE, OP_PROGRAM = 0x01, 0x02, 0x07, 0x09, 0x0D, 0x10, 0x11
 OP_XERASE, OP_XPROGRAM, OP_CONFIG = 0x12, 0x13, 0x14
 OP_SREAD, OP_SWRITE = 0x15, 0x16       # the SPI flash's security registers (stub version 5)
-OP_DRAW = 0x17                         # the first stage's screen (boot/boot_gfx.h); BADOP from a stub without it
+OP_DRAW = 0x17                         # the BL2's screen (boot/boot_gfx.h); BADOP from a stub without it
 # Draw commands (boot/boot_gfx.h BOOT_GFX_CMD_*, BOOT_SCREEN_*)
 GFX_START, GFX_SCREEN, GFX_TEXT, GFX_BAR, GFX_LIGHT = 0x01, 0x03, 0x05, 0x06, 0x07
 SCREEN_FACTORY = 4
@@ -443,7 +443,7 @@ def board_target(b):
 
 
 # Flash the firmware owns on each radio: the application region of its linker script (the board registry,
-# tools/boards.py), from the image's start ("boot_end"): a first stage in front of the application is the firmware's too. Everything else in a sector that is rewritten is read back from the radio and written again
+# tools/boards.py), from the image's start ("boot_end"): a BL2 in front of the application is the firmware's too. Everything else in a sector that is rewritten is read back from the radio and written again
 # unchanged (no radio shares a sector with the codec any more, since it moved; the rule stays for one that does).
 # Sectors with no owned byte are never erased, except "codec": the flash from the application's end to the end of
 # flash, the codec's own sectors (or slot), written only from an image merged with it (docs/spec/codec-placement.md),
@@ -458,7 +458,7 @@ BOARDS = {b.id: {"name": b.name, "names": tuple(b.debuglink_names), "owned": [(b
                  "codec": (b.app_region[1], b.flash_end) if b.app_region[1] < b.flash_end else None, "id": b.stub["id"], "target": board_target(b),
                  "hse": b.stub.get("hse"), "boot_end": b.stub["boot_end"], "ram_end": b.stub.get("ram_end") or 0x20020000, "spi": b.stub.get("spi"),
                  "spi_nand": b.stub.get("spi_nand"),
-                 "protect": b.protect, "first_stage": b.first_stage}
+                 "protect": b.protect, "bl2": b.bl2}
           for b in rfoundryboards.BOARDS.values() if b.stub and b.stub["tool"] == "f4stub"}
 
 
@@ -708,11 +708,11 @@ def load_segments(path, board_id, data=None):
     return [(base, data[:cut].rstrip(b"\xff")), (codec[0], data[cut:])]
 
 
-def check_first_stage(board_id, segments, replace=False):
-    """On a board whose build starts with RadioFoundry's first stage (make's rfoundry_<board>_install.bin), refuse an image
+def check_bl2(board_id, segments, replace=False):
+    """On a board whose build starts with RadioFoundry's BL2 (make's rfoundry_<board>_install.bin), refuse an image
     whose bytes at the application base are not one: the application alone there overwrites the stage, and the radio
     stays dark until its factory update mode. replace: write it anyway (--replace-stage)"""
-    fs = BOARDS[board_id].get("first_stage")
+    fs = BOARDS[board_id].get("bl2")
     if fs is None or replace:
         return
     size, sig = fs
@@ -723,7 +723,7 @@ def check_first_stage(board_id, segments, replace=False):
     reset = int.from_bytes(head[4:8], "little") & ~1 if len(head) >= 8 else 0
     if head.startswith(sig) and len(head) >= size and base <= reset < base + size:
         return
-    raise F4Refusal("the %s starts its firmware through RadioFoundry's first stage at 0x%08X, and this image does not "
+    raise F4Refusal("the %s starts its firmware through RadioFoundry's BL2 at 0x%08X, and this image does not "
                   "start with one: write the install image (rfoundry_%s_install.bin), not the application alone. "
                   "Nothing was written" % (BOARDS[board_id]["name"], base, board_id))
 
@@ -744,7 +744,7 @@ class F4Radio(stubtool.Radio):
         self.board = None          # the BOARDS key the stub is configured for (version 4), or None
         self.planned = None        # (key, new, kept, saved): an install's first plan, kept across its runs (write_image)
         self.record = b""          # the board record HELLO echoes
-        self.screen = True         # draw on the first stage's screen until the radio says it has none
+        self.screen = True         # draw on the BL2's screen until the radio says it has none
         self.stage_coming = False  # the image being written carries a stage (draw)
         self.app_at = {}           # board id: the application's start, while an install keeps the radio's stage (keep_stage)
         self.screen_on = False     # the screen started (GFX_START sent)
@@ -877,7 +877,7 @@ class F4Radio(stubtool.Radio):
         return self.request(OP_PEEK, addr.to_bytes(4, "big") + n.to_bytes(2, "big"))
 
     def bd(self, board_id):
-        """The board as this install writes it. With the radio's first stage kept (keep_stage), the application's start
+        """The board as this install writes it. With the radio's BL2 kept (keep_stage), the application's start
         is the image's start, the stub's base and the commit, so the stage is never erased"""
         b = BOARDS[board_id]
         app = self.app_at.get(board_id)
@@ -1222,7 +1222,7 @@ class F4Radio(stubtool.Radio):
                           % (", ".join(map(str, hit)), at))
 
     def draw(self, cmds):
-        """Draw commands on the first stage's screen; False when nothing was drawn. While the image being written
+        """Draw commands on the BL2's screen; False when nothing was drawn. While the image being written
         carries a stage, a refusal (that stage not whole in flash yet) skips only this draw; otherwise a refusal, an
         older stub or a command refused end the tries"""
         if not self.screen:
@@ -1241,7 +1241,7 @@ class F4Radio(stubtool.Radio):
             if e.status == REFUSED and self.stage_coming:  # the image's stage not whole in flash yet: next time
                 return False
             if e.status == BADARG:
-                self.log("the first stage refused a draw command: no screen from here on")
+                self.log("the BL2 refused a draw command: no screen from here on")
             self.screen = False
         except stubtool.DumpError as e:
             self.resync("draw", e)
@@ -1253,12 +1253,12 @@ class F4Radio(stubtool.Radio):
         self.screen_on = self.draw(start + [GFX_BAR, min(100, done * 100 // max(total, 1))]) or self.screen_on
 
     def keep_stage(self, board_id, segments, replace=False):
-        """An install image whose first stage the radio already holds: the stage stays and the application alone is
+        """An install image whose BL2 the radio already holds: the stage stays and the application alone is
         written, its first word the commit. An install cut short then leaves the stage whole, and the stage starts its
         loader, where erasing the stage's sector first left only the factory update mode. Returns the segments to
         write, and configures the stub for them"""
         self.app_at.pop(board_id, None)
-        fs = BOARDS[board_id].get("first_stage")
+        fs = BOARDS[board_id].get("bl2")
         if fs is not None and not replace and self.version >= self.t.config_version:
             base = BOARDS[board_id]["boot_end"]
             app = base + fs[0]
@@ -1266,7 +1266,7 @@ class F4Radio(stubtool.Radio):
             if len(head) == fs[0] and fs[0] % BLOCK == 0 and sector_of(self.sectors(), app) is not None and \
                     not self.differs(base, head):
                 self.app_at[board_id] = app
-                self.log("the radio already holds this image's first stage, so the stage stays and the application is written from 0x%08X" % app)
+                self.log("the radio already holds this image's BL2, so the stage stays and the application is written from 0x%08X" % app)
                 segments = [(max(a, app), d[max(0, app - a):]) for a, d in segments if a + len(d) > app]
         self.configure(board_id)
         return segments
@@ -1276,15 +1276,15 @@ class F4Radio(stubtool.Radio):
         application base) first, so the bootloader doesn't start the application from here until the end; erase and program
         every other changed sector; program the commit sector except its first program unit; verify everything by CRC;
         program the first unit, which holds the first word (the commit); verify it. Returns (written, unchanged).
-        The commit sector's rest goes back right after its erase: on a radio with a first stage it holds the stage's
+        The commit sector's rest goes back right after its erase: on a radio with a BL2 it holds the stage's
         screen (boot/boot_gfx.h), which then shows the progress the whole way. The first word stays blank until the
-        commit all the same. An image that would overwrite the first stage with the application alone is refused
-        first (check_first_stage)."""
+        commit all the same. An image that would overwrite the BL2 with the application alone is refused
+        first (check_bl2)."""
         check_kept_files(kept_files)
         self.read_state()                       # first, before any step that can fail: an earlier install that stopped
         self.check_board()
         self.need_board(board_id)
-        check_first_stage(board_id, segments, replace_stage)
+        check_bl2(board_id, segments, replace_stage)
         segments = self.keep_stage(board_id, segments, replace_stage)
         base = self.bd(board_id)["boot_end"]
         first = self.commit_sector(board_id)
@@ -1894,7 +1894,7 @@ class FakeF4:
         self.sr2 = 0x02
         self.sreg_writes = []
         self.crc_flips = 0
-        self.gfx_at = APP_BASE - FLASH_BASE  # where DRAW looks for a first stage (the board's application base)
+        self.gfx_at = APP_BASE - FLASH_BASE  # where DRAW looks for a BL2 (the board's application base)
         self.draws = []                     # the command bytes of every DRAW drawn
 
     def reset_input_buffer(self):
@@ -2148,8 +2148,8 @@ def self_test():
         return f
 
     def with_stage(bid, img):
-        """img with a first stage's first bytes and a reset vector inside the stage, where the board has one"""
-        fs = BOARDS[bid].get("first_stage")
+        """img with a BL2's first bytes and a reset vector inside the stage, where the board has one"""
+        fs = BOARDS[bid].get("bl2")
         if fs is None:
             return img
         b = bytearray(img)
@@ -2191,9 +2191,9 @@ def self_test():
     fake.erased = []
     nw, nk = r.write_image("dm1701", segs, backup_dir=tmp)
     check(nw == 0 and nk == 7 and fake.erased == [], "dm1701: the same image again writes nothing")
-    check(not r.screen and fake.draws == [], "draw: no first stage at the application base, no screen, the write goes on")
+    check(not r.screen and fake.draws == [], "draw: no BL2 at the application base, no screen, the write goes on")
 
-    # A first stage at the application base (boot/boot_gfx.h): its screen shows the progress the whole way, because the
+    # A BL2 at the application base (boot/boot_gfx.h): its screen shows the progress the whole way, because the
     # commit sector's rest goes back right after its erase. The fake draws only while the stage's magic is in flash
     staged = bytearray(app(300000, 4))
     staged[0x40:0x44] = b"BGF1"
@@ -2261,27 +2261,27 @@ def self_test():
             check(False, "refused: " + what)
         except F4Error:
             check(fake.erased == [], "refused before erasing: " + what)
-    # A board with a first stage: the install image goes, the application alone over the stage is refused
-    stage_boards = [b for b in BOARDS if BOARDS[b].get("first_stage")]
-    check(stage_boards, "some board has a first stage (the check below runs)")
+    # A board with a BL2: the install image goes, the application alone over the stage is refused
+    stage_boards = [b for b in BOARDS if BOARDS[b].get("bl2")]
+    check(stage_boards, "some board has a BL2 (the check below runs)")
     for bid in stage_boards:
-        size, sig = BOARDS[bid]["first_stage"]
+        size, sig = BOARDS[bid]["bl2"]
         base = BOARDS[bid]["boot_end"]
         stage = bytearray(sig + (base + 0x101).to_bytes(4, "little")) + b"\xff" * (size - 8)
         body = (0x20000800).to_bytes(4, "little") + (base + size + 0x201).to_bytes(4, "little") + b"\x00" * 56
         try:
-            check_first_stage(bid, [(base, bytes(stage) + body)])
+            check_bl2(bid, [(base, bytes(stage) + body)])
             check(True, "%s: the install image is taken" % bid)
         except F4Error as e:
             check(False, "%s: the install image is taken (%s)" % (bid, e))
         try:
-            check_first_stage(bid, [(base, body)])
-            check(False, "%s: the application alone over the first stage is refused" % bid)
+            check_bl2(bid, [(base, body)])
+            check(False, "%s: the application alone over the BL2 is refused" % bid)
         except F4Error as e:
             check("_install.bin" in str(e), "%s: the refusal names the install image (%s)" % (bid, e))
-        check_first_stage(bid, [(base, body)], replace=True)
-    check(BOARDS["dm1701"].get("first_stage") is None, "dm1701: no first stage, nothing to check")
-    check_first_stage("dm1701", [(APP_BASE, app(5000, 3))])
+        check_bl2(bid, [(base, body)], replace=True)
+    check(BOARDS["dm1701"].get("bl2") is None, "dm1701: no BL2, nothing to check")
+    check_bl2("dm1701", [(APP_BASE, app(5000, 3))])
     short = os.path.join(tmp, "short_codec.bin")
     open(short, "wb").write(bytes(merged[:-0x1000]))
     try:
@@ -3287,10 +3287,10 @@ def self_test():
                   "%s: the %s stub answers, unconfigured" % (gb, gt.label))
             r.configure(gb)
             check(r.board == gb and r.app_base == base and r.record == record(B), "%s: configured, echo checked" % gb)
-            if B.get("first_stage"):
+            if B.get("bl2"):
                 try:
                     r.write_image(gb, [(base, app(300000, 3))], backup_dir=tmp)
-                    check(False, "%s: the application alone over the first stage is refused" % gb)
+                    check(False, "%s: the application alone over the BL2 is refused" % gb)
                 except F4Error:
                     check(gf.erased == [], "%s: the application alone refused before any erase" % gb)
             image = with_stage(gb, app(300000, 3))
@@ -3307,7 +3307,7 @@ def self_test():
                   b"\xff" * (end - FLASH_BASE - o - len(image)), "%s: the image in place, the rest erased" % gb)
             nw, nk = r.write_image(gb, [(base, image)], backup_dir=tmp)
             check(nw == 0, "%s: the same image again writes nothing (%d)" % (gb, nw))
-            fs = B.get("first_stage")
+            fs = B.get("bl2")
             if fs:
                 # The same stage on the radio: the application alone is written, its first word the commit, so an
                 # install cut short leaves the stage whole (it starts its loader) and the next run finishes it

@@ -167,7 +167,7 @@ arriving for 200 ms is dropped. The largest payload is 4104 bytes (`STUBENG_MAX_
 | `13` | XPROGRAM | addr u32, 1 to 4096 bytes inside one 4 KB SPI flash sector | OK once programmed and read back |
 | `14` | CONFIG | the board record (24 bytes, section 5.2) | OK once checked and applied (SPI bus set up, chip woken). A refused record answers `0D` and leaves the stub unconfigured, even if an earlier record was in force |
 | `15` | SREAD | reg u8: 0 status register 2 only, 1-3 a security register | status register 2 u8; for reg 1-3 then CRC-32 u32 of the register and its 256 bytes (section 6.2). Version 5 |
-| `17` | DRAW | the first stage's draw commands ([boot/boot_gfx.h](../../boot/boot_gfx.h)) | Calls the drawing in the first stage at the application base, when one is there: its table's magic at base + 0x40, its entry at base + 0x50, which checks the stage's CRC before it draws. A host switches to the factory screen (SCREEN 4) and writes its status (TEXT) and progress (BAR). `05` drawn; `0D` a command refused; `0F` no first stage (an application or blank flash there, or no board record yet) or its CRC differs. A stub without the op answers `0B`: the host shows no screen |
+| `17` | DRAW | the BL2's draw commands ([boot/boot_gfx.h](../../boot/boot_gfx.h)) | Calls the drawing in the BL2 at the application base, when one is there: its table's magic at base + 0x40, its entry at base + 0x50, which checks the stage's CRC before it draws. A host switches to the factory screen (SCREEN 4) and writes its status (TEXT) and progress (BAR). `05` drawn; `0D` a command refused; `0F` no BL2 (an application or blank flash there, or no board record yet) or its CRC differs. A stub without the op answers `0B`: the host shows no screen |
 | `16` | SWRITE | reg u8 (1-3), magic u32, 256 bytes | OK once the register is erased, programmed and read back equal; `0F` when its lock bit is set; `10` when it reads back different (section 6.2). Version 5 |
 
 The magic is `0x46345342` ("F4SB").
@@ -330,7 +330,7 @@ The bootloader stays in DFU mode when the application's initial stack pointer at
 3. Save any sector that also holds bytes the firmware doesn't own (an HR_C5000 board's sector 6) to a file outside git.
    Then the link check (below), once per session.
 4. ERASE sector 3. From here on the bootloader stays in DFU at every power-on.
-5. PROGRAM sector 3 from 0x0800C004, so a first stage there can draw the install's screen (DRAW) the whole time.
+5. PROGRAM sector 3 from 0x0800C004, so a BL2 there can draw the install's screen (DRAW) the whole time.
 6. ERASE and PROGRAM every other changed sector (4 KB pieces, blank pieces skipped).
 7. SUMS over everything written, with the first word expected erased.
 8. PROGRAM the first word (the commit). SUMS of its block.

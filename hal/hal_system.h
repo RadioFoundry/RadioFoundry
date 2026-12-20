@@ -32,7 +32,7 @@ typedef struct {
 enum {
 	HAL_REBOOT_NORMAL	= 0,	// system reset: the stock bootloader, then the application
 	HAL_REBOOT_ROM_DFU	= 1,	// system reset, then straight into the MCU's ROM bootloader (USB DfuSe)
-	HAL_REBOOT_LOADER	= 2,	// system reset, then the first stage's loader instead of the application
+	HAL_REBOOT_LOADER	= 2,	// system reset, then the BL2's loader instead of the application
 					// (boot/README.md): a flash stub bigger than the application can stage
 };
 
@@ -69,7 +69,7 @@ typedef struct {
 	// *val; the read has the register's side effects (a read-to-clear EOI acknowledges). False outside the windows
 	bool (*reg)(uint32_t addr, uint32_t *val, bool write);
 	// Optional (NULL: none): where the firmware image lies in program flash, as the release file has it (the
-	// application's base, a first stage included, to the end of the data's load copy). read() reads it: the support
+	// application's base, a BL2 included, to the end of the data's load copy). read() reads it: the support
 	// info's image hash (docs/spec/support-info.md 3)
 	void (*image)(uint32_t *addr, uint32_t *len);
 #if defined(CONFIG_STUB_ENTRY) && CONFIG_STUB_ENTRY

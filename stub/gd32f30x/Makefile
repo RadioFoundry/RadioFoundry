@@ -39,7 +39,7 @@ OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SRC))
 vpath stubeng.c ../common
 vpath stubnand.c ../common
 vpath cps_lz4.c $(ROOT)/core/cps
-# The flash controller, shared with RadioFoundry and the first stage; its waits run on the stub's clock and serve USB
+# The flash controller, shared with RadioFoundry and the BL2; its waits run on the stub's clock and serve USB
 vpath fmc.c $(ROOT)/platform/gd32f30x
 
 all: $(BUILD)/gd32stub.bin

@@ -1557,7 +1557,7 @@ run-at32stub: at32stubTest at32stubSim
 	python3 f4stub_wire_check.py --at32 ./at32stubSim
 .PHONY: run-at32stub
 
-# FOTA: the first stage's swap install, rollback and record log under power cuts at every flash write
+# FOTA: the BL2's swap install, rollback and record log under power cuts at every flash write
 # (core/fota, docs/spec/fota.md)
 FOTA     := $(CORE)/fota/fota_record.c $(CORE)/fota/fota_plan.c $(CORE)/support/sha256.c
 FOTA_H   := $(wildcard $(CORE)/fota/*.h) $(ROOT)/hal/hal_fota.h
@@ -1565,7 +1565,7 @@ TESTS   += fotaStageTest
 fotaStageTest: fotaStageTest.c $(CORE)/fota/fota_stage.c $(FOTA) $(FOTA_H)
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ fotaStageTest.c $(CORE)/fota/fota_stage.c $(FOTA)
 
-# The first stage's screen (boot/boot_gfx.c) on a fake panel: icons, text, bar, the command parser
+# The BL2's screen (boot/boot_gfx.c) on a fake panel: icons, text, bar, the command parser
 TESTS   += bootGfxTest
 bootGfxTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c

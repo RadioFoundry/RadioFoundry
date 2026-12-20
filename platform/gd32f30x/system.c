@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD32F30x system services (hal_system.h): chip identity, memory reads, reboot (to the first stage's loader with
+// GD32F30x system services (hal_system.h): chip identity, memory reads, reboot (to the BL2's loader with
 // CONFIG_FOTA). No ROM bootloader entry from software
 #include <string.h>
 #include "config.h"

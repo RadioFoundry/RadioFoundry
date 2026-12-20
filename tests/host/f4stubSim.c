@@ -126,7 +126,7 @@ static void sim_reset(void *ctx)
 
 int main(int argc, char **argv)
 {
-	// DRAW reads the first stage's table from this flash (stubeng_target.c)
+	// DRAW reads the BL2's table from this flash (stubeng_target.c)
 	stubeng_host_mem = flash, stubeng_host_base = F4_FLASH_BASE, stubeng_host_size = FLASH_SIZE;
 	if (argc != 3) {
 		fprintf(stderr, "usage: f4stubSim FLASH_IN FLASH_OUT\n");

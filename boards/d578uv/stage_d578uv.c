@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// AT-D578UV steps in the FOTA first stage (boot/stage_board.h): the application's clock for the install's hashing, the
+// AT-D578UV steps in the FOTA BL2 (boot/stage_board.h): the application's clock for the install's hashing, the
 // power hold (PC3, power_d578uv.c) dropped when there is no application to start, the NAND the application stages the
 // image in (nand_d578uv.c board_nand_fota), read through the shared driver with the chip's ECC checked, and the panel
 // (lcd_d578uv.c). A mobile: no battery to check, and its one LED is an RF chip's output, so the stage has none. The

@@ -83,7 +83,7 @@ def pytest_addoption(parser):
                      "minutes on a radio with a NAND range); with --allow-codeplug-write")
     g.addoption("--firmware-image", default=os.environ.get("RFOUNDRY_HIL_FIRMWARE_IMAGE"),
                 help="the .bin the radio was flashed with (env RFOUNDRY_HIL_FIRMWARE_IMAGE; _install.bin for a board with a "
-                     "first stage): test_support_info checks the radio's image hash against its SHA-256")
+                     "BL2): test_support_info checks the radio's image hash against its SHA-256")
     g.addoption("--fota-from", default=os.environ.get("RFOUNDRY_HIL_FOTA_FROM"), metavar="OLD.bin",
                 help="test_fota: the application image the radio runs (rfoundry_<board>.bin, not _install.bin; env "
                      "RFOUNDRY_HIL_FOTA_FROM); with --fota-image and --allow-reboot")

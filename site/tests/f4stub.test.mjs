@@ -118,7 +118,7 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.deepEqual(await s2.writeImage(owned, segs), { written: 0, same: r.written + r.same });
 });
 
-test("DRAW: no first stage, no screen; with one, the updating screen and its bar the whole install", async () => {
+test("DRAW: no BL2, no screen; with one, the updating screen and its bar the whole install", async () => {
 	const { radio } = await running();
 	const owned = fb.f4stub.boards.dm1701.owned;
 	let s = await enter(radio);
@@ -126,7 +126,7 @@ test("DRAW: no first stage, no screen; with one, the updating screen and its bar
 	assert.deepEqual(radio.draws, [], "an application at the base: nothing drawn");
 	assert.equal(s.screen, false, "no more tries");
 	const img = app(3, 0x48000);
-	img.set(new TextEncoder().encode("BGF1"), 0x40);	// a first stage's magic (boot/boot_gfx.h)
+	img.set(new TextEncoder().encode("BGF1"), 0x40);	// a BL2's magic (boot/boot_gfx.h)
 	s.screen = true;	// the same stub, the screen tried afresh
 	const r = await s.writeImage(owned, [[APP_BASE, img]]);
 	assert.ok(s.screen, "the stage drew every time: its sector's rest went back right after the erase");
@@ -1104,7 +1104,7 @@ test("a rerun that finds every sector in place ends the install: the commit chec
 	assert.ok(logs.some((m) => /already holds this build/.test(m)), logs.join("\n"));
 });
 
-test("a build with too little free RAM for the stub: restarted into the first stage's loader, the stub sent there", async () => {
+test("a build with too little free RAM for the stub: restarted into the BL2's loader, the stub sent there", async () => {
 	const { radio } = await running("dm1701", { stubRam: image.length - 1, loaderRam: 0x10000 });
 	const s = await enter(radio);
 	assert.deepEqual(radio.events.slice(0, 2), ["restart into the loader", "stub (from RadioFoundry)"]);

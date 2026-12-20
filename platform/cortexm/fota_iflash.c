@@ -3,9 +3,9 @@
 // The FOTA staging area and the application region in the MCU's own flash (hal_fota.h), through the platform's flash
 // writer (its iflash.h: iflash_read, iflash_erase, iflash_program, IFLASH_PAGE, IFLASH_UNIT). The board names the area
 // in its board.mk (BOARD_FOTA_AREA, BOARD_FOTA_SIZE: FOTA_AREA_ADDR, FOTA_AREA_SIZE here); the application runs from
-// FOTA_APP_ADDR up to the area. Shared by the application and the first stage; in the application the app region
+// FOTA_APP_ADDR up to the area. Shared by the application and the BL2; in the application the app region
 // only reads. A board that stages the image in its external flash (BOARD_FOTA_IMAGE) gives board_fota_image, and the
-// area holds the plan and the record only; the first stage reads that image through its own step instead.
+// area holds the plan and the record only; the BL2 reads that image through its own step instead.
 #if defined(BOOT_STAGE)
 #define FOTA_IFLASH_ON	1
 #define APP_WRITABLE	true

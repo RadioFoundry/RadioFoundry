@@ -137,7 +137,7 @@ enum {
 	CRASH_WHY_CAPTURE_FAULT = 'N',	// a fault inside a capture: no record
 	CRASH_WHY_POWER_KEY = 'W',	// the power key after a standby
 	CRASH_WHY_POWER_OFF = 'O',	// the reset into a standby, or into and out of the charging screen
-	CRASH_WHY_LOADER = 'L',		// HAL_REBOOT_LOADER: the first stage runs its loader, then clears this
+	CRASH_WHY_LOADER = 'L',		// HAL_REBOOT_LOADER: the BL2 runs its loader, then clears this
 };
 
 static inline bool crash_soft_tagged(uint32_t soft)
@@ -154,7 +154,7 @@ static inline void hal_crash_soft_mark(void)
 		b->soft = CRASH_BOOT_SOFT;
 }
 
-// The first stage, after any install: true once when the application asked for the loader (HAL_REBOOT_LOADER). The
+// The BL2, after any install: true once when the application asked for the loader (HAL_REBOOT_LOADER). The
 // word goes back to a plain software restart first, so the next start runs the application again
 static inline bool crash_loader_asked(volatile uint32_t *soft)
 {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The GD32F30x / AT32F403A part of the first stage (boot/stage_port.h; the flow is boot/stage.c): the free watchdog,
+// The GD32F30x / AT32F403A part of the BL2 (boot/stage_port.h; the flow is boot/stage.c): the free watchdog,
 // the GD32 flash stub's start (docs/spec/stub-gd32f30x.md 3), the unique-ID serial number, and deep sleep until a
 // computer is plugged in. The stub has no power word: the hold stays as the stage left it.
 #include <stddef.h>

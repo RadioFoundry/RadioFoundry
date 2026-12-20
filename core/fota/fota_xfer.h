@@ -3,7 +3,7 @@
 // The FOTA transfer engine (docs/spec/fota.md 7): receives a full image or a delta into the staging area in numbered
 // chunks, in any order and any number of times, reports which chunks it has (so a host resumes by sending only the
 // missing ones), verifies, builds the image from a delta, writes the install plan and records the install for the
-// first stage. One engine for every carrier: a carrier (the debug link's FOTA command on USB, UART or Bluetooth; later
+// BL2. One engine for every carrier: a carrier (the debug link's FOTA command on USB, UART or Bluetooth; later
 // DMR IP) passes the request bytes in and the reply bytes out and gives the restart. No RTOS, no board: the host tests
 // run it on simulated flashes. All little-endian.
 //

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# The first stage's screens' icons (boot/boot_gfx.h BOOT_SCREEN_*), drawn here as text, a character a pixel, and its
+# The BL2's screens' icons (boot/boot_gfx.h BOOT_SCREEN_*), drawn here as text, a character a pixel, and its
 # font. Writes boot/boot_glyphs.inc: each icon as a run-length image (its colors, then runs of one color across the
 # rows, boot_gfx.c); the radio's 5x8 font (core/ui/fonts/spleen_5x8.inc) for ASCII 0x20-0x7E, the text a host sends,
 # repacked a byte a column (bit 0 the top row), no index: half the size, for the stage's sector.

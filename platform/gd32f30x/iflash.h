@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The GD32F30x / AT32F403A own flash, written in 8 KB pages (two FMC sectors) and 32-bit words through the FMC (fmc.c).
-// Used by the FOTA staging area and the first stage (platform/cortexm/fota_iflash.c, docs/spec/fota.md). The page is
+// Used by the FOTA staging area and the BL2 (platform/cortexm/fota_iflash.c, docs/spec/fota.md). The page is
 // the install's unit: the plan holds a hash of every page in one page, so 8 KB pages take images up to 2 MB. Addresses
 // are absolute.
 #ifndef IFLASH_H

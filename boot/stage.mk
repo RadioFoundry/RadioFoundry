@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# The shared Cortex-M first stage (boot/stage.S, stage.c, stage.ld), included by a platform's boot/<platform>/stage.mk,
+# The shared Cortex-M BL2 (boot/stage.S, stage.c, stage.ld), included by a platform's boot/<platform>/stage.mk,
 # which adds its own part (boot/<platform>/boot.c: stage_port.h), its flash writer (iflash.h), clock, ADC and GPIO, the
 # platform stub's USB device and helpers, and its include paths. Here: the shared FOTA install logic (core/fota, the
 # same code the host tests run), SHA-256 in software, the internal-flash FOTA port (platform/cortexm/fota_iflash.c),

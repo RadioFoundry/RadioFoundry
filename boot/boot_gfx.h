@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The first stage's screen (boot/README.md, "Screen") on the board's panel (stage_board.h boot_panel_t): one of a few
+// The BL2's screen (boot/README.md, "Screen") on the board's panel (stage_board.h boot_panel_t): one of a few
 // screens, each an icon with room below for two lines of text and a progress bar: the stage writes its own state there
 // ("Updating", "Waiting for PC"), and a host behind a flash stub writes whatever it has to say on the factory screen.
 // No stub carries drawing code: it calls the stage's through the table below.
 //
 // The table sits at BOOT_GFX_OFFSET in the stage's image, at the app base: a fixed place every stub finds without
-// knowing the build or the radio. A radio without a first stage has its application's vectors there, so the magic is
+// knowing the build or the radio. A radio without a BL2 has its application's vectors there, so the magic is
 // the detection, and a new layout takes a new magic. The entry follows the table at BOOT_GFX_ENTRY, code a stub calls
 // directly once the magic matches: it checks the rest of the stage, from the entry to the stage's end, against the CRC
 // boot/pad.py fills in, and draws only when they agree, so a stage half rewritten draws nothing. The drawing keeps

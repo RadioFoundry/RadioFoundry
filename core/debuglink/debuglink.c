@@ -714,7 +714,7 @@ static size_t cmd_reboot(const uint8_t *req, uint16_t len, uint8_t *out)
 	uint32_t token = get32(req + 1);
 	uint8_t why = reboot_gate(mode, token);
 #if !(defined(BOOT_LOADER_KEPT) && CONFIG_CRASH_LOG)
-	// The loader is the first stage's, found through the kept restart word
+	// The loader is the BL2's, found through the kept restart word
 	if (why == DL_REBOOT_OK && mode == HAL_REBOOT_LOADER) {
 		why = DL_REBOOT_NO_LOADER;
 	}

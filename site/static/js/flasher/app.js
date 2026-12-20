@@ -1758,8 +1758,8 @@ async function ensureFirmware() {
 		const img = randomBytes(rng(99), 200 * 1024);
 		img.set(new TextEncoder().encode("RadioFoundry"), 0x1000);	// what a C7000 read recognizes RadioFoundry by
 		img.set([0xFC, 0xFF, 0x01, 0x20], 0);	// a RAM stack pointer, as the STM32 loader checks
-		const fs = S.radio?.flash.first_stage;
-		if (fs) {	// an install image with a first stage: its signature, then RadioFoundry's reset handler after it
+		const fs = S.radio?.flash.bl2;
+		if (fs) {	// an install image with a BL2: its signature, then RadioFoundry's reset handler after it
 			img.set(fromHex(fs.head), 0);
 			img.set(APP_ENTRY, fs.size);
 			img.set(new TextEncoder().encode("RadioFoundry"), fs.size + 0x100);
@@ -1770,7 +1770,7 @@ async function ensureFirmware() {
 		if (second) {
 			const other = randomBytes(rng(97), 120 * 1024);
 			other.set(new TextEncoder().encode("RadioFoundry"), 0x1000);
-			const fs2 = S.radio.flash.second.first_stage;
+			const fs2 = S.radio.flash.second.bl2;
 			if (fs2) {
 				other.set(fromHex(fs2.head), 0);
 				other.set(APP_ENTRY, fs2.size);
@@ -2756,7 +2756,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			prog.set(0, 1, t("flash.f4.reading"));
 			// the link check before the first erase, then the one write path; a stop past the first erase carries on
 			// through the same loader (keepWriting), writing only what still differs, the commit word last
-			const r = await keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, { keptFrom, firstStage: S.radio.flash.first_stage,
+			const r = await keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, { keptFrom, bl2: S.radio.flash.bl2,
 				// bytes in a rewritten sector that aren't the firmware's (no radio has them since the codec moved): a copy first
 				onKept: async (sec) => {
 					const file = `${S.board.id}_sector${sec.index}_${hex(sec.addr)}.bin`;

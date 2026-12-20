@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The FOTA image staged in SPI NAND (hal_fota.h fota_image_t, docs/spec/fota.md 3). In the application: the block layer
 // (drivers/flash/nand_blocks) over the board's FOTA range, each 4 KB unit replaced whole; the plan freezes where each
-// logical block's current copy is. In the first stage: the chip read raw through the shared driver, its ECC checked.
+// logical block's current copy is. In the BL2: the chip read raw through the shared driver, its ECC checked.
 // The board gives its range (board_nand_fota) and the image (NAND_FOTA_IMAGE); one image per radio.
 #ifndef NAND_FOTA_H
 #define NAND_FOTA_H
@@ -43,7 +43,7 @@ bool nand_fota_ready(void);
 #else
 #include "flash/spi_nand/spi_nand.h"
 
-// The first stage: probe the chip the board set up (bus and geometry filled in), then read it raw. NULL: no chip
+// The BL2: probe the chip the board set up (bus and geometry filled in), then read it raw. NULL: no chip
 const fota_flash_t *nand_fota_stage_flash(spi_nand_t *nand);
 #endif
 

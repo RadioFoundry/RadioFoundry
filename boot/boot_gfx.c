@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The first stage's screen (boot_gfx.h): a screen's icon, two lines of text and the progress bar, drawn a row at a time
+// The BL2's screen (boot_gfx.h): a screen's icon, two lines of text and the progress bar, drawn a row at a time
 // through the board's panel (stage_board.h). Nothing here is kept in RAM: every call works from its arguments, the flash and the stack.
 #include <stddef.h>
 #include <stdbool.h>

@@ -72,7 +72,7 @@ enum {
 	STUB_OP_CONFIG		= 0x14,	// the target's board record -> ok once applied (HELLO echoes it)
 	STUB_OP_SREAD		= 0x15,	// reg u8 (0-3) -> status register 2 u8; for reg 1-3 then crc32 u32, the 256 bytes
 	STUB_OP_SWRITE		= 0x16,	// reg u8 (1-3), magic u32, 256 bytes -> ok once erased, programmed and read back
-	STUB_OP_DRAW		= 0x17,	// draw commands (boot/boot_gfx.h) -> ok once drawn, through the first stage's screen
+	STUB_OP_DRAW		= 0x17,	// draw commands (boot/boot_gfx.h) -> ok once drawn, through the BL2's screen
 					// at the app base; REFUSED: none there (or no CONFIG yet), or its CRC differs; BADARG: a
 					// command it refused
 };

@@ -34,7 +34,7 @@ typedef struct {
 
 // Reset the panel, run the init table for its type, clear the whole panel (hidden rows included) and turn it on
 void st7735_init(const st7735_t *p);
-// The same without the reset pulse, for a panel that may be showing something (the first stage after the
+// The same without the reset pulse, for a panel that may be showing something (the BL2 after the
 // application): a reset panel is clear, white, until cleared. The panel came out of its own reset at power-on, and
 // every register the driver sets is set again
 void st7735_restart(const st7735_t *p);
@@ -53,7 +53,7 @@ void st7735_write_rect(const st7735_t *p, uint16_t x, uint16_t y, uint16_t w, ui
 // Fill a rectangle of panel addresses (offsets not applied: for clearing hidden rows); x1, y1 exclusive
 void st7735_fill_raw(const st7735_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color);
 
-// A rectangle of pixels, or with fill one color (px[0]) over it, in display coordinates: the first stage's panel
+// A rectangle of pixels, or with fill one color (px[0]) over it, in display coordinates: the BL2's panel
 // (boot/stage_board.h boot_panel_t.rect)
 void st7735_rect(const st7735_t *p, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint16_t *px, bool fill);
 

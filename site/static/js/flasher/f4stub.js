@@ -30,7 +30,7 @@ export const AT32_MAGIC = 0x41545342, AT32_SECTOR = 0x1000, AT32_SECTORS = 1008;
 export const MEM_INTERNAL = 0, MEM_SPI = 1;
 export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15, DRAW: 0x17 };
 export const BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
-// DRAW's commands (boot/boot_gfx.h BOOT_GFX_CMD_*, BOOT_SCREEN_*): the first stage's screen, on a radio with one
+// DRAW's commands (boot/boot_gfx.h BOOT_GFX_CMD_*, BOOT_SCREEN_*): the BL2's screen, on a radio with one
 export const GFX = { START: 0x01, SCREEN: 0x03, TEXT: 0x05, BAR: 0x06, LIGHT: 0x07 }, SCREEN_FACTORY = 4;
 // A TEXT command: line 0 or 1, ASCII
 export const gfxText = (line, text) => [GFX.TEXT, line, text.length, ...Array.from(text, (c) => c.charCodeAt(0) & 0x7f)];
@@ -149,11 +149,11 @@ export class F4Stub extends Stub {
 		if (!this.t) throw new StubError(`no loader for the ${board?.target || target} chips on this page`);
 		this.appBase = board?.app_base ?? APP_BASE;
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
-		this.screen = true;		// draw on the first stage's screen until the radio says it has none
+		this.screen = true;		// draw on the BL2's screen until the radio says it has none
 		this.screenOn = false;
 		this.stageComing = false;	// the image being written carries a stage (draw)
 		this.planned = null;		// {segs, owned, plan}: an install's first plan, kept across its runs (writeImage)
-		this.keptApp = null;		// the application's start, while an install keeps the radio's first stage (keepStage)
+		this.keptApp = null;		// the application's start, while an install keeps the radio's BL2 (keepStage)
 	}
 
 	async enterFromRFoundry(image, progress = () => {}, opts = {}) {
@@ -217,7 +217,7 @@ export class F4Stub extends Stub {
 		return !!(b && i && i.version >= this.t.configVersion && i.boardId === b.stub_id && i.appBase === this.appBase && equal(i.record, this.record()));
 	}
 
-	// The board record this install sends: with the radio's first stage kept (keepStage), the application's start is
+	// The board record this install sends: with the radio's BL2 kept (keepStage), the application's start is
 	// the base, the stub's floor and the commit
 	record() {
 		const rec = fromHex(this.board.record);
@@ -225,7 +225,7 @@ export class F4Stub extends Stub {
 		return rec;
 	}
 
-	// An install image whose first stage the radio already holds (fs: data/flash-boards.json first_stage): the stage
+	// An install image whose BL2 the radio already holds (fs: data/flash-boards.json bl2): the stage
 	// stays and the application alone is written, its first word the commit. An install cut short then leaves the stage
 	// whole, and the stage starts its loader, where erasing the stage's sector first left only the factory update mode
 	// (f4stub.py keep_stage). Configures the loader and returns the {owned, segs} to write
@@ -245,7 +245,7 @@ export class F4Stub extends Stub {
 			await this.configure();
 		}
 		if (keep === null) return { owned, segs };
-		this.log(`the radio already holds this image's first stage, so the stage stays and the application is written from 0x${keep.toString(16).padStart(8, "0")}`);
+		this.log(`the radio already holds this image's BL2, so the stage stays and the application is written from 0x${keep.toString(16).padStart(8, "0")}`);
 		return {
 			owned: [[keep, owned[0][1]], ...owned.slice(1)],
 			segs: segs.filter(([a, d]) => a + d.length > keep).map(([a, d]) => [Math.max(a, keep), d.subarray(Math.max(0, keep - a))]),
@@ -599,7 +599,7 @@ export class F4Stub extends Stub {
 		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
 	}
 
-	// Draw commands on the first stage's screen; false when nothing was drawn. While the image being written carries a
+	// Draw commands on the BL2's screen; false when nothing was drawn. While the image being written carries a
 	// stage, a refusal skips only this draw; otherwise a refusal, an older stub or a command refused end the tries
 	async draw(cmds) {
 		if (!this.screen) return false;
@@ -630,16 +630,16 @@ export class F4Stub extends Stub {
 	// Install a build, in the order the stub's interlock enforces: erase the sector at the application base (the
 	// bootloader doesn't start the application from here to the end), program that sector but its first word, erase and
 	// program every other changed sector, verify all by CRC, program the first word (the commit), verify it. That
-	// sector's rest goes back first because on a radio with a first stage it holds the stage's screen (DRAW), which then
+	// sector's rest goes back first because on a radio with a BL2 it holds the stage's screen (DRAW), which then
 	// shows the progress the whole way. onKept(sector) runs before anything is erased, for each
 	// sector to be rewritten that holds bytes that are not the firmware's (keep a copy). progress(done, total, what).
 	// keptFrom: Map(sector index => the copy saved before an earlier install erased it), for a radio whose install
 	// stopped part way: such a sector's read-back may be erased, so without its copy the install is refused (keptNeeded)
 	// rather than writing 0xFF over the bytes that are not the firmware's. Returns {written, same}.
-	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null, firstStage = null } = {}) {
+	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null, bl2 = null } = {}) {
 		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
-		const w = await this.keepStage(owned, segs, firstStage);
+		const w = await this.keepStage(owned, segs, bl2);
 		this.needConfigured();
 		const first = this.commitSector(), base = this.appBase, u = this.t.unit;
 		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,

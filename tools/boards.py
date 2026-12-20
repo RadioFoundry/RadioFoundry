@@ -837,13 +837,13 @@ class Board:
         # config.mk BOARD_DEFAULT_OFF, the same way (load() fills it)
         self.default_off = {}
         boot = mk.get("BOOT_STAGE")
-        self.first_stage = None
+        self.bl2 = None
         if boot:
             if not mk.get("BOOT_SIZE") or not mk.get("BOOT_SIGNATURE"):
                 raise RegistryError("%s: BOOT_STAGE without BOOT_SIZE and BOOT_SIGNATURE in board.mk" % self.id)
-            self.first_stage = (int(mk["BOOT_SIZE"], 0), bytes.fromhex(mk["BOOT_SIGNATURE"]))
-        # the image rfoundry writes starts at app_base: the first stage, when there is one, then the application
-        self.app_base = self.app_region[0] - (self.first_stage[0] if self.first_stage else 0)
+            self.bl2 = (int(mk["BOOT_SIZE"], 0), bytes.fromhex(mk["BOOT_SIGNATURE"]))
+        # the image rfoundry writes starts at app_base: the BL2, when there is one, then the application
+        self.app_base = self.app_region[0] - (self.bl2[0] if self.bl2 else 0)
 
     def get(self, path, default=None):
         v = self.data
@@ -1096,7 +1096,7 @@ def _layout(root, bid, mk):
         raise RegistryError("boards/%s: no LDSCRIPT (the platform's default is boards/<id>/memory.ld)" % bid)
     if not mk.get("APP_BASE"):
         raise RegistryError("boards/%s/board.mk: no APP_BASE" % bid)
-    # the Makefile's --defsym values: the image address, and the application's first byte after any first stage
+    # the Makefile's --defsym values: the image address, and the application's first byte after any BL2
     base = int(mk["APP_BASE"], 0)
     start = base + (int(mk["BOOT_SIZE"], 0) if mk.get("BOOT_STAGE") else 0)
     defs = {"__app_base": base, "__app_start": start}
@@ -1543,7 +1543,7 @@ def check(root=ROOT):
                 bad("flash sectors overlap or are out of order at 0x%08X" % a1)
         if not secs or secs[0][1] != b.app_base:
             bad("no sector of %s starts where the image does (linker FLASH origin%s), 0x%08X"
-                % (b.sector_name(), " minus the first stage" if b.first_stage else "", b.app_base))
+                % (b.sector_name(), " minus the BL2" if b.bl2 else "", b.app_base))
         if b.app_base <= b.platform.data["flash_base"]:
             bad("the image starts at 0x%08X, at or below the platform's flash_base: nothing is protected" % b.app_base)
         if codec is not None:
@@ -1661,8 +1661,8 @@ def check(root=ROOT):
                     bad("flash.stub spi: the board record needs the crystal, HSE_VALUE in board.mk")
                 if stub["spi"]["mode"] not in range(4):
                     bad("flash.stub spi mode is 0 to 3")
-        if b.first_stage and len(b.first_stage[1]) != 4:
-            bad("board.mk BOOT_SIGNATURE is the first stage's first word: 4 bytes")
+        if b.bl2 and len(b.bl2[1]) != 4:
+            bad("board.mk BOOT_SIGNATURE is the BL2's first word: 4 bytes")
         # board.mk declares the options and their values (the build checks a value against them); board.toml adds
         # only the words: both must name the same values in the same order (the first is the default)
         if [o["name"] for o in d.get("build_options", [])] != (b.mk.get("BUILD_OPTIONS") or "").split():
@@ -1776,7 +1776,7 @@ def rfoundry_view(boards):
             # [[flash.protect]]: what no tool erases or writes, by memory, offsets from the memory's start (rfoundry/protect.py)
             "protect": b.protect,
             "keep_codec_supported": fl["keep_codec"],
-            "first_stage": [b.first_stage[0], b.first_stage[1].hex()] if b.first_stage else None,
+            "bl2": [b.bl2[0], b.bl2[1].hex()] if b.bl2 else None,
             # codec_tool None: the radio needs no codec in flash (no [codec]), so the codec has no id and no windows
             "codec_tool": dc["tool"] if dc else None, "codec_stock": list((dc or {}).get("stock", [])),
             # the boards whose codec this one runs too ([codec] from), preferred to its own stock files
@@ -1867,14 +1867,14 @@ def build_view(boards, root=ROOT):
                                                for x in ("--build-option", "%s=%s" % (n, v))],
                 "image_id": names.image_id(bid, opts, chosen),
                 "build_dir": names.build_dir(bid, opts, chosen, names.VARIANT),
-                "image": names.build_image(bid, opts, chosen, names.VARIANT, bool(b.first_stage)),
+                "image": names.build_image(bid, opts, chosen, names.VARIANT, bool(b.bl2)),
                 "release_image": names.release_name(names.release_id(bid, opts, chosen, names.VARIANT), "{version}"),
                 "release_manifest": names.release_name(names.release_id(bid, opts, chosen, names.VARIANT), "{version}",
                                                        "json"),
             })
         out[bid] = {
             "name": d["name"], "platform": b.platform.id, "release": d["status"]["release"],
-            "released": d["status"]["release"] == "stable", "first_stage": bool(b.first_stage),
+            "released": d["status"]["release"] == "stable", "bl2": bool(b.bl2),
             "build_options": [{"name": n, "default": vals[0], "values": vals} for n, vals in opts],
             "builds": builds,
         }
@@ -1897,8 +1897,8 @@ def _site_flash(b):
              "bootloader": list(fl["bootloader"]["steps"]), "stock_versions": list(fl["stock_versions"]),
              # the keys to hold, by key name: the flasher marks them on the radio's picture (radiotop.js)
              "bootloader_hold": list(fl["bootloader"].get("hold", [])),
-             # the image starts with a first stage of this size, its first word this signature (board.mk BOOT_*)
-             "first_stage": {"size": b.first_stage[0], "head": b.first_stage[1].hex()} if b.first_stage else None,
+             # the image starts with a BL2 of this size, its first word this signature (board.mk BOOT_*)
+             "bl2": {"size": b.bl2[0], "head": b.bl2[1].hex()} if b.bl2 else None,
              "stock_console": stub.get("stock_console"), "update_mode": b.family["update_mode"],
              "read_rate": stub.get("read_rate"), "codec_version": (d.get("codec") or {}).get("stock_version"),
              "build_options": json.loads(json.dumps(d.get("build_options", []))),

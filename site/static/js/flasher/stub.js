@@ -131,7 +131,7 @@ export function wholeRate(hz, nominal) {
 	if (!(hz > 1e6 && hz < 4e8)) return null;
 	return Math.floor(hz / (16 * Math.max(1, Math.round(hz / (16 * nominal)))));
 }
-// The rx2 link's STUB frame (docs/spec/rx2-link.md 2): the second SoC's RadioFoundry starts its first stage
+// The rx2 link's STUB frame (docs/spec/rx2-link.md 2): the second SoC's RadioFoundry starts its BL2
 export const RX2_STUB = 0x05, RX2_STUB_MAGIC = 0x53545542;
 export function rx2Frame(type, seq, payload) {
 	const body = concat(new Uint8Array([payload.length, type, seq]), payload);
@@ -654,7 +654,7 @@ export class Stub {
 
 	// The second SoC through this stub, running on the first (docs/spec/rx2-link.md 4.2): the first SoC's UART to it gets
 	// its pins (bridge.mux: address, bits to set), the stub passes the cable through (PASS), and the rx2 STUB frame sends
-	// the second SoC's RadioFoundry to its first stage, which then offers the boot ROM's handshake (waitForRom). A
+	// the second SoC's RadioFoundry to its BL2, which then offers the boot ROM's handshake (waitForRom). A
 	// second SoC still in a stub from an earlier run is silent instead. Throws when the stub has no PASS
 	async passTo(bridge) {
 		const [addr, bits] = bridge.mux;
@@ -759,7 +759,7 @@ export class Stub {
 		await this.afterJump();
 	}
 
-	// A build whose free RAM is too small for the stub: RadioFoundry restarts into its first stage's loader (debug link
+	// A build whose free RAM is too small for the stub: RadioFoundry restarts into its BL2's loader (debug link
 	// REBOOT mode 2), which offers the stub the RAM the application used, and the stub goes in from there. False when the
 	// radio refuses (a build without that loader) or the loader doesn't answer within reconnectMs
 	async restartToLoader(link) {
@@ -772,7 +772,7 @@ export class Stub {
 			if (e instanceof LinkError) return false;
 			throw e;
 		}
-		this.log("RadioFoundry has too little free RAM for the stub: restarting into its first stage's loader");
+		this.log("RadioFoundry has too little free RAM for the stub: restarting into its BL2's loader");
 		await sleep(1000);
 		try { await this.s.close?.(); } catch (e) { /* gone */ }
 		const end = Date.now() + this.reconnectMs;

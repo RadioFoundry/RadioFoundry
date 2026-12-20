@@ -30,7 +30,7 @@
     rfoundry_debug.py peek ADDR[:LEN]                hex dump of LEN bytes (default 4) at ADDR, in words where aligned
                                                 outside any git tree
     rfoundry_debug.py reboot [--rom-dfu|--loader]    reset; --rom-dfu: into ST's ROM USB DFU (RDP level 0 only);
-                                                     --loader: into the first stage's loader
+                                                     --loader: into the BL2's loader
     rfoundry_debug.py crash [show|clear|test trap|test assert|test hang|test stall]
                                                 the crash log (CONFIG_CRASH_LOG): the record kept from before this
                                                 start, forget it, or crash on purpose (the radio restarts)
@@ -238,7 +238,7 @@ REBOOT_REASONS = {1: "wrong confirmation token (not the chip UID's low word)",
                   2: "RDP is not level 0: the ROM bootloader would refuse flash access and its unprotect mass-erases "
                      "everything, the stock bootloader included",
                   3: "transmitting", 4: "chip info unreadable", 5: "could not arm the ROM DFU flag",
-                  6: "this build has no first stage loader (CONFIG_FOTA and CONFIG_CRASH_LOG)"}
+                  6: "this build has no BL2 loader (CONFIG_FOTA and CONFIG_CRASH_LOG)"}
 # STM32F405 sectors: (start, size)
 F4_SECTORS = [(0x08000000 + i * 0x4000, 0x4000) for i in range(4)] + [(0x08010000, 0x10000)] + \
     [(0x08020000 + i * 0x20000, 0x20000) for i in range(7)]
@@ -876,7 +876,7 @@ class DebugLink:
         return {name for bit, name in RX2_FLAGS.items() if flags & bit}
 
     def rx2_bridge(self):
-        """Hand the cable to the second SoC: about 100 ms after the reply, the port carries its first stage's handshake
+        """Hand the cable to the second SoC: about 100 ms after the reply, the port carries its BL2's handshake
         (stub/stubtool.py --board <the second SoC's board>). The radio restarts once the host has been quiet for a
         while."""
         self.request(RX2, struct.pack("<BI", RX2_OP_BRIDGE, RX2_TOKEN))
@@ -3401,7 +3401,7 @@ def cmd_reboot(link, a):
         print("rebooting into the ROM bootloader: look for USB 0483:DF11 'STM32 BOOTLOADER' "
               "(then tools/stm32_dfu.py --rom IMAGE.bin)")
     elif mode == REBOOT_LOADER:
-        print("rebooting into the first stage's loader: stubtool --rfoundry-enter takes the radio from there; with no "
+        print("rebooting into the BL2's loader: stubtool --rfoundry-enter takes the radio from there; with no "
               "computer for 60 s the radio starts RadioFoundry again")
     else:
         print("rebooting")
@@ -3782,7 +3782,7 @@ def main(argv=None):
     p.add_argument("where", metavar="ADDR[:LEN]", type=peek_spec, help="e.g. 0x14100040 or 0x17000060:0x30 (LEN default 4)")
     p = sub.add_parser("reboot")
     p.add_argument("--rom-dfu", action="store_true", help="into ST's ROM USB DFU (refused unless RDP level 0)")
-    p.add_argument("--loader", action="store_true", help="into the first stage's loader, which takes a flash stub "
+    p.add_argument("--loader", action="store_true", help="into the BL2's loader, which takes a flash stub "
                    "bigger than RadioFoundry stages (boot/README.md)")
     p = sub.add_parser("crash", help="the crash log: show, clear, test trap|assert (docs/spec/crash-log.md)")
     p.add_argument("op", nargs="?", default="show", choices=["show", "clear", "test"])

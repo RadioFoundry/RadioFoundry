@@ -77,7 +77,7 @@ static void sim_reset(void *ctx)
 
 int main(int argc, char **argv)
 {
-	// DRAW reads the first stage's table from this flash (stubeng_target.c)
+	// DRAW reads the BL2's table from this flash (stubeng_target.c)
 	stubeng_host_mem = flash, stubeng_host_base = GD32_FLASH_START, stubeng_host_size = FLASH_SIZE;
 	if (argc != 3) {
 		fprintf(stderr, "usage: gd32stubSim FLASH_IN FLASH_OUT\n");

@@ -51,7 +51,7 @@ uint16_t gd32_adc_read(uint8_t ch)
 		return 0;
 	}
 #if defined(BOOT_STAGE)
-	const bool rtos = false;	// a first stage has one thread
+	const bool rtos = false;	// a BL2 has one thread
 #else
 	bool rtos = xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
 	if (rtos) {

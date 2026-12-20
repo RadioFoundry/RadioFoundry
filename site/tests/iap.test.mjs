@@ -23,10 +23,10 @@ const bin = (n) => new Uint8Array(readFileSync(join(DIR, n)));
 const C = json("flash-boards.json").c7000;
 const fx = json("db25d.json");
 const radio = json("radios.json").radios.find((r) => r.id === "db25d");
-const FS = radio.flash.first_stage;
+const FS = radio.flash.bl2;
 const checkInstallImage = (image) => checkInstall(image, FS);
 const checkRestoreImage = (image) => checkRestore(image, FS);
-const iapOn = (stream) => new Iap(stream, { firstStage: FS });
+const iapOn = (stream) => new Iap(stream, { bl2: FS });
 
 test("the DB25-D's data in the flasher tables", () => {
 	const b = C.boards.db25d;
@@ -598,9 +598,9 @@ test("the stub reads the DB25-D's whole 2 MB program flash only once told its si
 	assert.ok(equal(await s.dump("progmem", 0x1F0000, 0x1F2000), progmem.subarray(0x1F0000, 0x1F2000)));
 });
 
-test("IAP: a loader without the board's first stage writes nothing", async () => {
+test("IAP: a loader without the board's BL2 writes nothing", async () => {
 	let sent = 0;
-	await assert.rejects(new Iap(new Pipe(() => { sent++; })).write(new Uint8Array(0x2000)), /no first stage/);
+	await assert.rejects(new Iap(new Pipe(() => { sent++; })).write(new Uint8Array(0x2000)), /no BL2/);
 	assert.equal(sent, 0);
 });
 
@@ -608,7 +608,7 @@ test("IAP: an erase that reaches a protected region writes nothing", async () =>
 	let sent = 0;
 	const img = installImage();
 	const cal = [{ mem: "progmem", start: 0xD000, end: 0xE000, what: "test (x.md 1)" }];
-	await assert.rejects(new Iap(new Pipe(() => { sent++; }), { firstStage: FS, protect: cal }).write(img), /protected region/);
+	await assert.rejects(new Iap(new Pipe(() => { sent++; }), { bl2: FS, protect: cal }).write(img), /protected region/);
 	assert.equal(sent, 0);
 });
 

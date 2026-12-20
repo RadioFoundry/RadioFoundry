@@ -366,7 +366,7 @@ from outside the tree. It is a stable interface: a change that breaks a reader c
 | `format` | `rfoundry-build-matrix/1` |
 | `variants` | The release variants: `full`, then each `config/variants/<name>.mk` |
 | `platforms.<p>` | `isa`, `cpu`, `toolchain` (the id), `cc`, `version`, `image` (null: no container), `install`, `sha256` (null when none) |
-| `boards.<id>` | `name`, `platform`, `release`, `released` (true for `stable`), `first_stage`, `build_options`, `builds` |
+| `boards.<id>` | `name`, `platform`, `release`, `released` (true for `stable`), `bl2`, `build_options`, `builds` |
 | `boards.<id>.build_options` | A list of `{ name, default, values }` |
 | `boards.<id>.builds` | One entry per combination of option values, the all-default one first |
 

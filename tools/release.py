@@ -113,7 +113,7 @@ def main(argv=None):
                     help="a board build option's value other than its default (boards/<board>/board.toml "
                          "[[build_options]]): its own image, build directory and file names")
     ap.add_argument("--bin", help="the built image (default build/<board>[-<variant>]/rfoundry_<board>.bin, or "
-                    "rfoundry_<board>_install.bin for a board with a first stage)")
+                    "rfoundry_<board>_install.bin for a board with a BL2)")
     ap.add_argument("--out", default=os.path.join(ROOT, "dist"))
     ap.add_argument("--git", help="full commit hash (default: git rev-parse HEAD)")
     ap.add_argument("--features", help="feature list (default: make print-config)")
@@ -146,11 +146,11 @@ def main(argv=None):
     with open(path, "rb") as f:
         image = f.read()
     check_no_codec(board, image)
-    # the image is written at app_base, where the first stage lives: the application alone would replace it
-    if board.first_stage:
-        size, head = board.first_stage
+    # the image is written at app_base, where the BL2 lives: the application alone would replace it
+    if board.bl2:
+        size, head = board.bl2
         if len(image) <= size or not image.startswith(head):
-            raise SystemExit("release: the %s image must start with its first stage: release rfoundry_%s_install.bin, not the "
+            raise SystemExit("release: the %s image must start with its BL2: release rfoundry_%s_install.bin, not the "
                              "application alone" % (board.name, board.id))
     commit = args.git or git("rev-parse", "HEAD")
     feats = args.features if args.features is not None else features(board.id, variant, options)
@@ -183,8 +183,8 @@ def main(argv=None):
     mf.verify(man, whole, board.id)
     sig = None
     if args.sign_key:
-        # a FOTA push sends the application alone: with a first stage, the image past it
-        app = image[board.first_stage[0]:] if board.first_stage else image
+        # a FOTA push sends the application alone: with a BL2, the image past it
+        app = image[board.bl2[0]:] if board.bl2 else image
         try:
             sig = fota_sign.sign_image(app, args.sign_key, args.sign_slot, args.sign_downgrade)
         except (fota_sign.SignError, OSError, ValueError) as e:

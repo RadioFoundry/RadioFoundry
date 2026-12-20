@@ -15,7 +15,7 @@ PORT is anything the debug link opens: a serial device (a Bluetooth serial port 
 rfc2217://HOST:PORT; or ws://RADIO, the radio's web control over the network link (one request in flight, from the
 computer the radio is plugged into only). A transfer that stops (a lost link, Ctrl-C) resumes where it was: run the same push again
 before the radio restarts and only the missing chunks go. NEW.bin is the application image (build/<board>/
-rfoundry_<board>.bin), not the _install.bin with the first stage in front."""
+rfoundry_<board>.bin), not the _install.bin with the BL2 in front."""
 import argparse
 import bisect
 import hashlib

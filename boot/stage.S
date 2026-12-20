@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 The RadioFoundry Authors */
-/* The Cortex-M first stage's entry (boot/stage.c; boot/README.md). The radio's loader starts the image at the board's
+/* The Cortex-M BL2's entry (boot/stage.c; boot/README.md). The radio's loader starts the image at the board's
  * APP_BASE through this vector table: the stack pointer it checks (low in SRAM: pad.py checks the signature), the reset
  * vector, and the NMI, which a platform may handle (a flash ECC error while the stage reads a page a power cut left half
  * written); without one it parks, as every other exception does. */

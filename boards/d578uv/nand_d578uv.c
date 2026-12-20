@@ -124,7 +124,7 @@ bool d578uv_nand_init(void)
 }
 
 #if CONFIG_FOTA
-// The FOTA image (drivers/flash/nand_fota): the block layer over the FOTA range. The first stage reads the blocks the
+// The FOTA image (drivers/flash/nand_fota): the block layer over the FOTA range. The BL2 reads the blocks the
 // plan names raw (stage_d578uv.c)
 #include "flash/nand_fota/nand_fota.h"
 

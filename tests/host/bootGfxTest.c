@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The first stage's screen (boot/boot_gfx.c) on a fake 160 x 128 panel: every icon decodes to the whole 48 x 32 image
+// The BL2's screen (boot/boot_gfx.c) on a fake 160 x 128 panel: every icon decodes to the whole 48 x 32 image
 // drawn doubled, each screen its icon alone, the factory screen's lines and bar, and the command parser's refusals.
 // Built again with BOOT_BATTERY=0 (bootGfxNoBatteryTest): the battery's icons left out, their screens blank
 #include <stdio.h>

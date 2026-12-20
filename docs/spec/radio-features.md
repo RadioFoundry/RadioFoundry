@@ -822,7 +822,7 @@ A board may also give `board.battery_empty_mv`, the level below which the radio 
 row below it switch the radio off, whatever the `battery_off_s` setting. At start-up the battery needs 100 mV more
 (`batt_can_start()`), so the run-time check doesn't switch the radio off right after the start. Below that, the red LED
 (if the board has one) blinks five times, fast, and the radio switches off before the display, the storage and the radio
-chips come on, instead of resetting over and over. A radio with a FOTA first stage makes the same check there first,
+chips come on, instead of resetting over and over. A radio with a FOTA BL2 makes the same check there first,
 before any install step ([fota.md](fota.md) 5). 0 means no such level.
 A board that can tell when its charger is charging gives `hal_power_t.charging` (NULL otherwise). The UI reads the hook
 with the battery, once a second, and draws a lightning bolt through the battery icon, the level kept, while the hook returns true; the

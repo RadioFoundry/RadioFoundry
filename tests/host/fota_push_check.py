@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""tools/fota/fota_push.py against the radio's transfer engine and first stage (fotaXferSim, core/fota): a whole image and a
+"""tools/fota/fota_push.py against the radio's transfer engine and BL2 (fotaXferSim, core/fota): a whole image and a
 delta, on a clean link and on one that loses requests and replies, staged in the area and in an external flash, a push stopped halfway and run again (only the
 missing chunks go), requests the radio gets damaged (answered with a bad-CRC error, sent again), and the refusals (another radio's image, a delta from an image the radio doesn't run). The images
 carry a blank image stamp, which the tool fills with the radio's model. After each install the app region must hold

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The application's FOTA header (fota_format.h): at FOTA_APP_HDR_OFFSET from the image's first byte, after the vector
-// table (the platform's linker script places .app_header). The first stage and the transfer engine read it to know a
+// table (the platform's linker script places .app_header). The BL2 and the transfer engine read it to know a
 // staged image is for this radio and how long it is; tools/fota reads it to order builds.
 #include <stdint.h>
 #include "fota/fota_format.h"

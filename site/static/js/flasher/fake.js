@@ -131,7 +131,7 @@ export class FakeRadio {
 	// a choice the radio refuses (as one that can't match what it found on its board). rangeForeign (set on the
 	// instance): null a build whose STORAGE INFO ends before the flags byte; true an ID database range holding foreign
 	// data until a claim taken with the settings area ours, false a range that is ours. stubRam: the RAM RadioFoundry
-	// offers the stub; loaderRam: the RAM the first stage's loader offers after a restart into it (REBOOT mode 2), null
+	// offers the stub; loaderRam: the RAM the BL2's loader offers after a restart into it (REBOOT mode 2), null
 	// a build without that loader (refused)
 	constructor(sim, { state = "stock", spiSize = 0x1000000, stubEntry = true, adopt = true, cutAfter = null, stubVersion = 5, stubConfig = "ok", openfw = {}, flashKb = 1024, cpsSecurity = true, noMap = false, radioInfo = noMap,
 		originalVersion = new Uint8Array([0x56, 0x00, 0x60, 0x09]), hwoptValue = -1, hwoptRunning = null, hwoptRefuse = null, usbCap = 0, stubRam = 8192, loaderRam = null } = {}) {
@@ -566,7 +566,7 @@ export class FakeRadio {
 			const d = this.security.subarray((p[0] - 1) * 256, p[0] * 256);
 			reply(OK, concat(new Uint8Array([0]), be32(crc32(d)), d));
 		} else if (op === 0x17) {
-			// DRAW: drawn only while a first stage's magic sits at the application base + 0x40 (boot/boot_gfx.h)
+			// DRAW: drawn only while a BL2's magic sits at the application base + 0x40 (boot/boot_gfx.h)
 			const m = appBase ? this.flash.subarray(appBase - FLASH_BASE + 0x40, appBase - FLASH_BASE + 0x44) : null;
 			if (!m || new TextDecoder().decode(m) !== "BGF1") return reply(REFUSED);
 			this.draws.push(Array.from(p));
@@ -691,7 +691,7 @@ export class FakeRadio {
 				return frame(f.cmd | 0x80, f.seq, new Uint8Array([3]));
 			}
 			if (f.cmd === 0x0D) {
-				// REBOOT (debuglink.md 3.11): mode 2 restarts into the first stage's loader, on a new port
+				// REBOOT (debuglink.md 3.11): mode 2 restarts into the BL2's loader, on a new port
 				if (f.payload[0] !== 2 || u32le(f.payload, 1) !== u32le(this.uid, 0)) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7, 1]));
 				if (this.loaderRam === null) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7, 6]));
 				this.inLoader = true;

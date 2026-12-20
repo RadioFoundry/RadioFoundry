@@ -443,7 +443,7 @@ APP_START, APP_END = 0xC000, 0x100000
 XIP_LO, XIP_HI = 0x03000000, 0x04000000     # the program flash as the CPU runs it: a jump there starts the firmware
 LINK_READ_AT = 0x1000                # check_link reads the bootloader area from here up to APP_START
 ROM_FLAG = b"thd\x0c"                    # the boot ROM's flag at flash 0, followed by the entry address (hardware-rt10.md 2)
-# The first word of RadioFoundry's first stage (boot/README.md), at APP_START on a radio that has one (the DB25-D, the GD-88). Its
+# The first word of RadioFoundry's BL2 (boot/README.md), at APP_START on a radio that has one (the DB25-D, the GD-88). Its
 # application is linked for 0x0300D000, so the image written at APP_START is the install image, which starts with it
 STAGE_MAGIC = bytes.fromhex("2c1101c0")
 
@@ -690,7 +690,7 @@ SRAM = (0x10000, 0x58000)               # the HR_C7000's main SRAM, 288 KB (hard
 
 
 def stub_univ_image():
-    """The universal stub: one image for every HR_C7000 radio and every way in (boot ROM, the DB25-D's first stage, a
+    """The universal stub: one image for every HR_C7000 radio and every way in (boot ROM, the DB25-D's BL2, a
     running RadioFoundry, a stock DB25-D through its console). It copies itself to its run address and asks the host for the
     board's values (CONFIG) after HELLO. stub/README.md has the RAM table."""
     return _unpack(STUB_UNIV_B64, STUB_UNIV_SHA256, "universal")
@@ -762,12 +762,12 @@ C7_BOARDS = {b.id: dict({"id": b.stub["id"], "name": b.model, "names": tuple(b.d
                          "key": b.stub["key"], "nand": b.stub["nand"], "progmem": b.stub["progmem"],
                          "rom_entry": b.stub.get("rom_entry"), "led": b.stub.get("led") or {"red": LED_RED, "green": LED_GREEN},
                          "protect": b.protect, "write_test": b.stub.get("write_test"), "part_of": getattr(b, "part_of", None),
-                         "first_stage": b.first_stage,
+                         "bl2": b.bl2,
                          "pair": getattr(b, "part_of", None) is not None or b.id in _PAIRED},
                         **{k: v for k, v in b.stub.items() if k in ("uart", "bridge")})
              for b in rfoundryboards.BOARDS.values() if b.stub and b.stub["tool"] == "stubtool"}
 GENERIC = {"id": 0, "name": "HR_C7000 radio", "names": (), "latch": 255, "key": 255, "nand": False, "progmem": 0x100000,
-           "rom_entry": None, "first_stage": None, "led": {"red": 255, "green": 255}, "protect": [], "write_test": None}   # an unknown radio: no pin driven as an LED
+           "rom_entry": None, "bl2": None, "led": {"red": 255, "green": 255}, "protect": [], "write_test": None}   # an unknown radio: no pin driven as an LED
 # The tool installs at one application start, which every board must use: a radio whose bootloader ends elsewhere has to
 # give this tool and the web flasher a per-board start first, or an install would overwrite the end of that bootloader
 for _b in rfoundryboards.BOARDS.values():
@@ -822,7 +822,7 @@ STUB_MAGIC = 0x42533743                 # 'C7SB': the guard word of RadioFoundry
 DL_STUB = 0x1A
 DL_RX2 = 0x1E                           # the second receiver's SoC (docs/spec/debuglink.md 3.22)
 RX2_TOKEN = 0x47445242                  # 'BRDG'
-BRIDGE_LISTEN = 0.5                   # s: B's first stage greets more often than this; a stub is silent
+BRIDGE_LISTEN = 0.5                   # s: B's BL2 greets more often than this; a stub is silent
 BRIDGE_EXIT = bytes([0x7E, 0xE7, 0x81, 0x18])   # ends A's bridge, or A's stub's PASS: a burst of its own (rx2-link.md 4.1)
 BRIDGE_QUIET = 0.02                     # quiet on the cable before and after it (the spec asks for 2 ms or more)
 OP_PASS = 0x0F                          # protocol 8: the stub passes the cable through to another UART
@@ -843,7 +843,7 @@ def whole_rate(hz, nominal):
     return int(hz / (16 * max(1, round(hz / (16 * nominal)))))
 
 
-RX2_STUB = 0x05                         # the rx2 link's STUB frame (docs/spec/rx2-link.md 2): B enters its first stage
+RX2_STUB = 0x05                         # the rx2 link's STUB frame (docs/spec/rx2-link.md 2): B enters its BL2
 RX2_STUB_MAGIC = 0x53545542
 
 
@@ -930,7 +930,7 @@ ROM_GAVE_UP, ROM_NAK = b"\x00\x10\x00\x03", b"\x02\x0a\x00\x03"
 
 def rom_acked(b):
     """b (4 bytes) is the boot ROM's ack, also with bit 7 set in any byte: a sender 5 % fast against its receiver (the
-    GD-88's second SoC under a first stage from before divisor 20, docs/spec/rx2-link.md 4.2) has its last data bit read
+    GD-88's second SoC under a BL2 from before divisor 20, docs/spec/rx2-link.md 4.2) has its last data bit read
     in the stop bit. The NAK (02 0a 00 03) and the ROM's other frames differ in the low 7 bits."""
     return len(b) == 4 and all(x & 0x7F == y for x, y in zip(b, ROM_ACK))
 
@@ -1468,7 +1468,7 @@ class Radio:
         self.log("RadioFoundry doesn't answer, but the loader an earlier run left running does: carrying on with it")
 
     def restart_to_loader(self):
-        """The running build's free RAM is too small for the stub: RadioFoundry restarts into its first stage's loader
+        """The running build's free RAM is too small for the stub: RadioFoundry restarts into its BL2's loader
         (debug link REBOOT mode 2), which offers the stub the RAM the application used. True once the loader offers stub
         entry on the port, opened again through `reopen`; False when the radio refuses (no such loader) or the loader
         doesn't answer within RECONNECT_S."""
@@ -1483,7 +1483,7 @@ class Radio:
             return False
         if r[0] != 0:
             return False
-        self.log("RadioFoundry has too little free RAM for the stub: restarting into its first stage's loader")
+        self.log("RadioFoundry has too little free RAM for the stub: restarting into its BL2's loader")
         time.sleep(1.0)
         try:
             self.port.close()
@@ -1586,7 +1586,7 @@ class Radio:
             raise DumpError("this firmware has no bridge to the second receiver")
         answering = bool(r[1] & 0x02)
         if not answering:
-            self.log("the second receiver does not answer A: trying anyway (its first stage may still start, or a stub "
+            self.log("the second receiver does not answer A: trying anyway (its BL2 may still start, or a stub "
                      "from an earlier run may be running)")
         r = self.dl_request(DL_RX2, b"\x01" + RX2_TOKEN.to_bytes(4, "little"))
         if r[0] == 7:
@@ -1597,7 +1597,7 @@ class Radio:
         return answering
 
     def bridge_start(self, wait, stub, load, board):
-        """Open A's bridge and get a stub running on B. B normally goes to its first stage, which offers the boot ROM's
+        """Open A's bridge and get a stub running on B. B normally goes to its BL2, which offers the boot ROM's
         handshake again and again: start() loads the stub. A B that doesn't answer A may still be in the stub an earlier
         run left (one that ended without --boot reset): that one is silent on the line and answers a HELLO, so it is
         used as it is, and nobody has to pull the battery to get B back. Returns True when it attached."""
@@ -1626,7 +1626,7 @@ class Radio:
     def pass_start(self, board, wait, stub=None, load=LOAD_ADDR):
         """A second SoC (board: its id, a part_of board with [flash.stub] bridge) through the stub running on the main SoC
         on this port (PASS, op 0F; docs/spec/rx2-link.md 4.2): the main SoC's UART to it gets its pins, the stub passes the
-        cable through, and the rx2 STUB frame sends the second SoC's RadioFoundry to its first stage, which takes a stub
+        cable through, and the rx2 STUB frame sends the second SoC's RadioFoundry to its BL2, which takes a stub
         as the boot ROM would. A second SoC still in a stub from an earlier run is silent and answers HELLO: it is used
         as it is. Returns True when it attached. pass_exit() gives the cable back to the main SoC's stub."""
         via = C7_BOARDS[board]["bridge"]
@@ -1895,12 +1895,12 @@ class Radio:
         self.check_writable()
         self.check_write_range(mem, APP_START, end, app=True)
         self.check_id(mem)
-        # The application alone over a first stage leaves the radio in its update loader (white screen, red LED). The
+        # The application alone over a BL2 leaves the radio in its update loader (white screen, red LED). The
         # board says whether it has one: the flash can't, an install that stopped leaves the start sector blank
-        stage = (self.profile or {}).get("first_stage")
+        stage = (self.profile or {}).get("bl2")
         head = stage[1] if stage else STAGE_MAGIC
         if not replace_stage and image[:len(head)] != head and (stage or self.read_flash(mem, APP_START, 4) == STAGE_MAGIC):
-            raise Refusal("this radio starts with RadioFoundry's first stage at 0x%X and the image does not: write the "
+            raise Refusal("this radio starts with RadioFoundry's BL2 at 0x%X and the image does not: write the "
                             "install image (rfoundry_<board>_install.bin), not the application alone (--replace-stage "
                             "writes it anyway)" % APP_START)
         todo = self.verify(mem, padded, APP_START)
@@ -2817,7 +2817,7 @@ class FakeRadio:
         self.requests = 0
         self.timeout = 0.02
         self.stub_len = stub_len
-        self.load = load                    # where the ROM (or the DB25-D's first stage) expects the stub
+        self.load = load                    # where the ROM (or the DB25-D's BL2) expects the stub
         self.errors = []
         self.mem = {0x14020000: 0, 0x11000038: 0xFFFFFE07}
         self.t_hz = 24e6
@@ -3135,7 +3135,7 @@ class FakeRFoundry:
 
     def __init__(self, span=(0x17000, 0x18000), loader=None):
         self.span = span                            # (base, size) the "firmware" offers in STUB INFO
-        self.loader = loader                        # the span the first stage's loader offers after REBOOT mode 2; None: refused
+        self.loader = loader                        # the span the BL2's loader offers after REBOOT mode 2; None: refused
         self.restarted = False
         self.timeout = 0.02
         self.out = b""
@@ -3188,13 +3188,13 @@ class FakeRFoundry:
 
 class FakeBridged(FakeRadio):
     """GD-88 SoC B behind A's bridge for the self-tests: RadioFoundry on A answers DL_CMD_RX2 (flags), and once BRIDGE has been
-    answered the port carries B's first stage, as FakeRadio's boot ROM."""
+    answered the port carries B's BL2, as FakeRadio's boot ROM."""
 
     def __init__(self, images, flags=0x07, in_stub=False, **kw):
         super().__init__(images, **kw)
         self.out = bytearray()
         self.flags, self.bridged, self.armed = flags, False, False
-        self.running = in_stub              # B still runs a stub from an earlier run: no first stage, no greeting
+        self.running = in_stub              # B still runs a stub from an earlier run: no BL2, no greeting
         self.wire = []                      # (time, bytes) of every write: the exit sequence's quiet is checked
         self.exited = False                 # A took the exit sequence: it restarts, nothing reaches B any more
 
@@ -3202,7 +3202,7 @@ class FakeBridged(FakeRadio):
         if self.armed and not self.out:
             self.armed, self.bridged = False, True
             if not self.running:
-                self.out += b"\x02\x24\x00\x03" * 2     # the first stage greets again and again
+                self.out += b"\x02\x24\x00\x03" * 2     # the BL2 greets again and again
         return super().read(n)
 
     def write(self, b):
@@ -3228,7 +3228,7 @@ class FakeBridged(FakeRadio):
 
 class FakePass:
     """GD-88 for the self-tests: the stub on A (PEEK, POKE, PASS, a soft reset) and, once PASS is answered, B behind it:
-    the rx2 STUB frame sends B's RadioFoundry to its first stage (FakeRadio's boot ROM). The exit sequence ends PASS:
+    the rx2 STUB frame sends B's RadioFoundry to its BL2 (FakeRadio's boot ROM). The exit sequence ends PASS:
     A answers 05 + 1 and its own requests again. A has no version for older stubs to test: PASS refused is status 0B."""
 
     def __init__(self, b, has_pass=True, b_in_stub=False):
@@ -3269,7 +3269,7 @@ class FakePass:
                 assert data == rx2_frame(RX2_STUB, data[4], RX2_STUB_MAGIC.to_bytes(4, "little")), data.hex()
                 self.b_up = True
                 if not self.b.running:
-                    self.b.out += b"\x02\x24\x00\x03" * 2       # the first stage greets again and again
+                    self.b.out += b"\x02\x24\x00\x03" * 2       # the BL2 greets again and again
             else:
                 self.b.write(data)
             return
@@ -3360,8 +3360,8 @@ def unsent_bytes(port):
 def self_test():
     import io
     fails = []
-    # a board with neither a first stage nor a boot ROM flag: an application image goes in as it is
-    PLAIN = next(k for k in sorted(C7_BOARDS) if not C7_BOARDS[k]["first_stage"] and C7_BOARDS[k]["rom_entry"] is None)
+    # a board with neither a BL2 nor a boot ROM flag: an application image goes in as it is
+    PLAIN = next(k for k in sorted(C7_BOARDS) if not C7_BOARDS[k]["bl2"] and C7_BOARDS[k]["rom_entry"] is None)
 
     def check(c, what):
         if not c:
@@ -3410,7 +3410,7 @@ def self_test():
     r.start(wait=2, stub=stub)
     check(radio.running and r.echo and not radio.errors, "the boot ROM load works through an echoing cable")
     check(sum("echoes what" in l for l in lines) == 1, "the echo is logged once")
-    # acks with bit 7 set (a first stage whose UART runs 5 % fast): taken, logged once
+    # acks with bit 7 set (a BL2 whose UART runs 5 % fast): taken, logged once
     radio = FakeRadio(images, stub_len=len(stub), rom_ack_high=True)
     lines = []
     r = Radio(radio, log=lines.append)
@@ -3739,7 +3739,7 @@ def self_test():
     ro.attach = lambda: None
     ro.rfoundry_enter(fake_stub(0x17000, 0x18000))
     check(rfoundry.entered, "rfoundry_enter loads a given image that fits the span")
-    # too little free RAM: a restart into the first stage's loader, which offers more, then the stub from there
+    # too little free RAM: a restart into the BL2's loader, which offers more, then the stub from there
     img = fake_stub(0x17000, 0x18000)
     rfoundry = FakeRFoundry((0x17000, len(img) - 1), loader=(0x17000, 0x18000))
     ro = Radio(rfoundry, log=quiet, reopen=lambda: rfoundry)
@@ -3761,7 +3761,7 @@ def self_test():
         check(False, "no radio: the wait ends")
     except DumpError as e:
         check("switch it on" in str(e), "no-radio message: %s" % e)
-    # --load-base: the DB25-D's first stage takes the stub at its own RAM base, not the boot ROM's
+    # --load-base: the DB25-D's BL2 takes the stub at its own RAM base, not the boot ROM's
     at = FakeRadio(images, stub_len=len(stub), load=0x30000)
     Radio(at, log=quiet).start(wait=2, stub=stub, load=0x30000)
     check(at.running and not at.errors, "a stub written and started at a given base: %s" % at.errors)
@@ -3776,7 +3776,7 @@ def self_test():
           "universal stub runs at 0x30000 and stays below 0x40000 (%s)" % (lay and [hex(x) for x in lay]))
     check(univ_layout(stub_image()) is None and all(univ_layout(v[1]) is None for v in rfoundry_stubs().values()),
           "legacy stubs are told apart from the universal one")
-    # every way in: ROM / first stage at 0x10000, RadioFoundry's spans, run address itself, a stock DB25-D's console window
+    # every way in: ROM / BL2 at 0x10000, RadioFoundry's spans, run address itself, a factory DB25-D's console window
     for load, win in ((0x10000, None), (0x17000, (0x17000, 0x18000)), (0x1D000, (0x1D000, 0x12000)), (0x30000, (0x30000, 0x20000)),
                       (0x54000, (0x54000, 0x4000))):
         try:
@@ -3859,8 +3859,8 @@ def self_test():
         check(23e6 < int.from_bytes(cfg[:4], "big") < 25e6, "CONFIG carries the measured clock")
         check(r.configured is prof, "the %s profile is confirmed by the HELLO echo" % prof["name"])
         app4 = images["progmem"][APP_START:APP_START + 4 * SECTOR]
-        if prof["first_stage"]:		# the install image of a board with a first stage starts with it
-            app4 = prof["first_stage"][1] + app4[len(prof["first_stage"][1]):]
+        if prof["bl2"]:		# the install image of a board with a BL2 starts with it
+            app4 = prof["bl2"][1] + app4[len(prof["bl2"][1]):]
             radio.images["progmem"] = images["progmem"][:APP_START] + app4 + images["progmem"][APP_START + len(app4):]
         nw, nk = r.write_image(app4)
         if prof["rom_entry"] is not None:	# the boot ROM's flag sector at 0 is made to name the entry, once
@@ -3914,33 +3914,33 @@ def self_test():
                 check(len(radio.writes) == before and not linked, "the flag sector's range: refused before the link check")
             r.check_write_range, r.check_link, r.link_checked, r.flag_plan = real_range, real_link, True, None
             radio.images["progmem"] = good
-        if b and b.first_stage:		# a first stage in the radio: only an image that starts with one goes over it
+        if b and b.bl2:		# a BL2 in the radio: only an image that starts with one goes over it
             pm = bytearray(radio.images["progmem"])
             pm[APP_START:APP_START + 4] = STAGE_MAGIC
             radio.images["progmem"] = bytes(pm)
             alone = images["progmem"][APP_START:APP_START + 4 * SECTOR]
             try:
                 r.write_image(alone)
-                check(False, "the application alone over a first stage is refused")
+                check(False, "the application alone over a BL2 is refused")
             except DumpError as e:
-                check("install image" in str(e), "application over a first stage refused: %s" % e)
+                check("install image" in str(e), "application over a BL2 refused: %s" % e)
             stopped = bytearray(pm)                 # an install that stopped: the start sector blank, no stage to read
             stopped[APP_START:APP_START + SECTOR] = b"\xff" * SECTOR
             radio.images["progmem"] = bytes(stopped)
             before = len(radio.writes)
             try:
                 r.write_image(alone)
-                check(False, "the application alone is refused on a board with a first stage, start sector blank")
+                check(False, "the application alone is refused on a board with a BL2, start sector blank")
             except Refusal as e:
                 check(len(radio.writes) == before and "install image" in str(e),
-                      "the board's first stage decides, not the blank flash: %s" % e)
+                      "the board's BL2 decides, not the blank flash: %s" % e)
             radio.images["progmem"] = bytes(pm)
             app = alone
             nw, nk = r.write_image(app, replace_stage=True)
-            check(nw >= 1, "--replace-stage writes the application over the first stage")
+            check(nw >= 1, "--replace-stage writes the application over the BL2")
             radio.images["progmem"] = bytes(pm)
             nw, nk = r.write_image(bytes(pm[APP_START:APP_START + 4 * SECTOR]))
-            check(nk == 4, "an install image over a first stage is written")
+            check(nk == 4, "an install image over a BL2 is written")
         check(r.mem_size("progmem") == prof["progmem"], "the %s's program flash is %d KB" % (prof["name"], prof["progmem"] >> 10))
         if prof["nand"]:
             check(r.mem_size("nand") == MEM["nand"][3], "an SPI NAND the driver's table doesn't know: the largest size")
@@ -3978,7 +3978,7 @@ def self_test():
     bridge = FakeBridged(images, stub_len=(len(univ) + BLOCK - 1) // BLOCK * BLOCK)
     bridge.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     r = Radio(bridge, log=quiet)
-    check(r.bridge_start(2, None, LOAD_ADDR, "gd88b") is False, "B answering A: its first stage loads the stub")
+    check(r.bridge_start(2, None, LOAD_ADDR, "gd88b") is False, "B answering A: its BL2 loads the stub")
     r.configure("gd88b")
     check(bridge.bridged and bridge.running and bytes(bridge.loaded[:len(pb)]) == pb, "gd88b stub loaded through the bridge")
     check(r.configured is C7_BOARDS["gd88b"] and bridge.configs[-1][10:12] == bytes([16, 49]), "gd88b configured, its LEDs")
@@ -3995,25 +3995,25 @@ def self_test():
     left.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     r = Radio(left, log=quiet)
     check(r.bridge_start(2, None, LOAD_ADDR, "gd88b") is True and not left.loaded, "B's stub from an earlier run is used")
-    # B not answering A but in its first stage (greeting): loaded as usual
+    # B not answering A but in its BL2 (greeting): loaded as usual
     late = FakeBridged(images, flags=0x05, stub_len=(len(univ) + BLOCK - 1) // BLOCK * BLOCK)
     late.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     r = Radio(late, log=quiet)
     check(r.bridge_start(2, None, LOAD_ADDR, "gd88b") is False and late.running and bytes(late.loaded[:len(pb)]) == pb,
-          "B silent to A but in its first stage: the stub is loaded")
+          "B silent to A but in its BL2: the stub is loaded")
     for flags, what in ((0x00, "no second receiver"), (0x03, "no bridge")):
         try:
             Radio(FakeBridged(images, flags=flags), log=quiet).rx2_bridge()
             check(False, "a radio with %s is refused" % what)
         except DumpError as e:
             check(what in str(e), "refused: %s" % e)
-    # GD-88 B through the stub on A (PASS): UART3's pins, PASS, rx2 STUB, B's first stage loads the stub; the exit
+    # GD-88 B through the stub on A (PASS): UART3's pins, PASS, rx2 STUB, B's BL2 loads the stub; the exit
     # sequence gives the cable back to A's stub
     b = FakeRadio(images, stub_len=(len(univ) + BLOCK - 1) // BLOCK * BLOCK)
     b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     fp = FakePass(b)
     r = Radio(fp, log=quiet)
-    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is False, "PASS: B's first stage loads the stub")
+    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is False, "PASS: B's BL2 loads the stub")
     check(fp.mem[0x11000034] == 0x6010, "PASS: UART3's pins set, the rest kept (0x%X)" % fp.mem[0x11000034])
     check(fp.pass_args == bytes.fromhex("14090000") + PASS_IDLE_MS.to_bytes(4, "big") + PASS_GUARD_MS.to_bytes(4, "big"),
           "PASS: UART3, the idle and guard times")
@@ -4874,7 +4874,7 @@ def pick_route(radio, a, log=print):
         log("a flash stub already runs: attaching to it")
         a.rfoundry_enter, a.attach = False, True
     elif kind == "rfoundry" and not a.rfoundry_enter:
-        log("RadioFoundry answers (or the first stage's loader, with no application): sending the stub first")
+        log("RadioFoundry answers (or the BL2's loader, with no application): sending the stub first")
         a.rfoundry_enter, a.attach = True, False
 
 
@@ -5046,18 +5046,18 @@ def main(argv=None, raise_errors=False):
                     "again the sectors reserved for write tests (WRITE_OK; the data flash's from the board's [flash.stub] "
                     "write_test, refused on a radio without one); nothing else is touched")
     ap.add_argument("--rfoundry-enter", action="store_true", help="the radio is ON: load the stub into its RAM over the debug link "
-                    "(RadioFoundry with CONFIG_STUB_ENTRY=y, or the first stage's loader with no application) and jump to it, "
+                    "(RadioFoundry with CONFIG_STUB_ENTRY=y, or the BL2's loader with no application) and jump to it, "
                     "instead of the boot-ROM load. A stub already running is attached to instead")
     ap.add_argument("--rfoundry-stub", metavar="FILE", help="with --rfoundry-enter: this stub image instead of the embedded one (which is chosen by the RAM span the "
                     "firmware reports); refused unless it is linked for that span")
     ap.add_argument("--write-app", metavar="IMAGE", help="program an RadioFoundry application image (raw .bin linked for 0x0300C000) into the "
                     "program flash at 0xC000: only changed 4 KB sectors are written, then verified; the bootloader is never touched. "
                     "Use with --rfoundry-enter (radio running RadioFoundry) or the boot-ROM load; finish with --boot reset. On a radio with "
-                    "RadioFoundry's first stage give the _install.bin, which starts with it")
+                    "RadioFoundry's BL2 give the _install.bin, which starts with it")
     ap.add_argument("--replace-stage", action="store_true", help="let --write-app put an image that does not start with "
-                    "RadioFoundry's first stage over one (the radio then starts only what the image holds at the application base)")
+                    "RadioFoundry's BL2 over one (the radio then starts only what the image holds at the application base)")
     ap.add_argument("--attach", action="store_true", help="the radio is ON with the stub from an earlier run: skip the boot. "
-                    "Where RadioFoundry or the first stage's loader answers instead, the stub is sent first (as --rfoundry-enter). "
+                    "Where RadioFoundry or the BL2's loader answers instead, the stub is sent first (as --rfoundry-enter). "
                     "For a second SoC (--board gd88b): the main SoC's stub")
     ap.add_argument("--via-bridge", action="store_true", help="a second SoC (--board gd88b) through the bridge in RadioFoundry "
                     "on the main SoC instead of the main SoC's stub: for trying second-SoC builds; the main SoC restarts "
@@ -5068,7 +5068,7 @@ def main(argv=None, raise_errors=False):
                     "one (one per RAM span: the boot ROM's 0x10000, RadioFoundry's 0x17000, the DB25-D's 0x30000 / 0x1D000). Fallback only")
     ap.add_argument("--load-base", metavar="ADDR", type=lambda s: int(s, 0),
                     help="power-on load: write and start the stub at ADDR (default 0x%X). The universal stub runs from any "
-                         "base that doesn't overlap its run area; a legacy stub must be linked for it (the DB25-D's first stage "
+                         "base that doesn't overlap its run area; a legacy stub must be linked for it (the DB25-D's BL2 "
                          "took the legacy 0x30000 stub at 0x30000)" % LOAD_ADDR)
     ap.add_argument("--model", metavar="TEXT", help="--write-app: the model the radio shows, written into the image's "
                     "stamp (docs/spec/image-stamp.md). Default with --rfoundry-enter: the model the running RadioFoundry "

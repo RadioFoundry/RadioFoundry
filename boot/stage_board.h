@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// A board's optional steps in its platform's first stage (boot/README.md): boards/<b>/stage_<b>.c defines stage_board
+// A board's optional steps in its platform's BL2 (boot/README.md): boards/<b>/stage_<b>.c defines stage_board
 // with the steps it needs, a NULL step is skipped, a board without the file has none. Facts only from the board's
 // own wiring (pins.h), as in its application code.
 #ifndef STAGE_BOARD_H

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The Cortex-M first stage (boot/README.md, docs/spec/fota.md 5), shared by every platform: at every start, finish or
+// The Cortex-M BL2 (boot/README.md, docs/spec/fota.md 5), shared by every platform: at every start, finish or
 // begin a FOTA install the record asks for (core/fota/fota_stage.c, the same code the host tests run), then start the
 // application behind the stage. Runs on the power hold the radio's loader left, and the clock the board's hook sets up
 // (boot/stage_board.h). Reads an image the board stages in its external flash through the board's step. The platform's
@@ -33,7 +33,7 @@ static uint8_t page[IFLASH_PAGE];
 static uint32_t ticks_per_us;
 uint32_t stage_core_hz, stage_stub_power;
 
-// The time the shared drivers (adc.c) wait by, from the cycle counter: a first stage has no tick
+// The time the shared drivers (adc.c) wait by, from the cycle counter: a BL2 has no tick
 uint32_t hal_millis(void)
 {
 	return DWT->CYCCNT / (ticks_per_us * 1000u);

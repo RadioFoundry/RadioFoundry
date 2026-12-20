@@ -8,7 +8,7 @@
 // `speed`).
 //
 // rx2: the radio has a second SoC behind RadioFoundry (a board's flash.second): DL_CMD_RX2 answers, and its BRIDGE
-// hands the cable to the second SoC's first stage, which this model plays with the same stub. rx2: {progmem} gives the
+// hands the cable to the second SoC's BL2, which this model plays with the same stub. rx2: {progmem} gives the
 // second SoC its own program flash, in place while the bridge is up; the first SoC's RadioFoundry answers again after the stub's
 // reset (standing in for the first SoC's restart after a quiet spell). The exit sequence (BRIDGE_EXIT alone, with 2 ms
 // of quiet before and after: docs/spec/rx2-link.md 4.1) ends the bridge at once: the first SoC restarts, and the event
@@ -17,7 +17,7 @@
 //
 // The universal stub's PASS (op 0x0F, protocol 8; stubPass false: protocol 7) hands the cable to the second SoC: with
 // the UART's pins routed (IO_DIPLEX0 bits 13 and 14, poked first), the rx2 STUB frame that follows makes the second SoC's
-// RadioFoundry start its first stage, which offers the boot ROM handshake. Its stub's reset restarts the second SoC
+// RadioFoundry start its BL2, which offers the boot ROM handshake. Its stub's reset restarts the second SoC
 // only. The exit sequence alone gives the cable back to the first SoC's stub, which answers 05 with the byte 1.
 //
 // A stock firmware with a USMART console (usmart: its build) also answers the debug console the page loads the stub
@@ -275,7 +275,7 @@ export async function c7000Simulation(cReal, boardId, seed = 7000, radio = null)
 	const [codeAt, tabAt] = direct ? [0x50000, 0x30000] : [0xA4000, 0x6A000];
 	progmem.set(code, codeAt);
 	progmem.set(tables, tabAt);
-	const fs = radio?.flash.first_stage;
+	const fs = radio?.flash.bl2;
 	if (fs) progmem.set(fs.head.match(/../g).map((x) => parseInt(x, 16)), c.app_start);	// the entry the loader checks
 	const build = buildNamed(consoleBuild(radio));
 	if (build) {	// the version string the console's build check reads: "EARSAB.<build>" just after the build's word, with
@@ -599,7 +599,7 @@ export class FakeC7000 {
 			if (p.length !== 5 || u32le(p, 1) !== 0x47445242) return reply(7), 1;
 			reply(0);
 			if (p[0] === 1) this.bridgeUp = true;
-			if (p[0] === 1 && !this.rx2.stock) setTimeout(() => {				// the second SoC's first stage, through the bridge
+			if (p[0] === 1 && !this.rx2.stock) setTimeout(() => {				// the second SoC's BL2, through the bridge
 				this.swapSecond(true);
 				this.state = "rom";
 				this.inb = new Uint8Array(0);
@@ -620,7 +620,7 @@ export class FakeC7000 {
 		this.boot();
 	}
 
-	// The second SoC's RadioFoundry behind the first SoC's PASS: the rx2 STUB frame starts its first stage. Nothing gets
+	// The second SoC's RadioFoundry behind the first SoC's PASS: the rx2 STUB frame starts its BL2. Nothing gets
 	// through with the UART's pins not routed, or to a second SoC without RadioFoundry
 	passed() {
 		const ib = this.inb, want = rx2Frame(RX2_STUB, 0, le32(RX2_STUB_MAGIC));
@@ -635,7 +635,7 @@ export class FakeC7000 {
 			this.state = "rom";
 			this.inb = new Uint8Array(0);
 			this.loaded = new Uint8Array(0);
-			this.events.push("first stage (second SoC)");
+			this.events.push("BL2 (second SoC)");
 			this.send(new Uint8Array([0x02, 0x24, 0x00, 0x03]));
 		}, 100);
 		return 1;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The first stage's install logic (fota_stage.h). A swap plan: page i of the app region (A) and of the staged image (S)
+// The BL2's install logic (fota_stage.h). A swap plan: page i of the app region (A) and of the staged image (S)
 // swap through the scratch page (C): C := S; S := A; A := C. At any reset the hashes of A, S and C say which step was
 // cut. A copy plan: A := the new image's page i from the external image, and back from the old one's copy there.
 #include <string.h>

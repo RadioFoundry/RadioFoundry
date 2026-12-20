@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
-# First stages
+# BL2s
 
-A first stage is a small program in front of the application, for a radio whose loader starts the application
+A BL2 is a small program in front of the application, for a radio whose loader starts the application
 directly. There are four. Three are on HR_C7000 radios: `db25d/` (Radioddity DB25-D), `gd88/` and `gd88b/` (the
 GD-88's two SoCs). The fourth is the FOTA install, one Cortex-M stage with a part for each platform
 (`gd32f30x/`). A board turns its stage on in `board.mk` (`BOOT_STAGE`, `BOOT_SIZE`, `BOOT_DEFS`, `BOOT_SIGNATURE`);

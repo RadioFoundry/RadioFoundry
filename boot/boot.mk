@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# A first stage in front of the application (boot/README.md), for a board whose board.mk sets BOOT_STAGE (the
+# A BL2 in front of the application (boot/README.md), for a board whose board.mk sets BOOT_STAGE (the
 # directory under boot/), BOOT_SIZE (the stage's flash sector; the application starts right after it), BOOT_DEFS and
 # BOOT_SIGNATURE (the bytes its loader checks for, hex). The stage sits at APP_BASE: its linker script gets the address
 # as __app_base and its size as __boot_size, its code the application's first byte as APP_RESUME. The HR_C7000 entry,
@@ -40,4 +40,4 @@ $(BOOT_BIN): $(BOOT_ELF) boot/pad.py
 
 $(TARGET)_install.bin: $(BOOT_BIN) $(TARGET).bin
 	cat $(BOOT_BIN) $(TARGET).bin > $@
-	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes (first stage + application)"
+	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes (BL2 + application)"

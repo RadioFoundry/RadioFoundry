@@ -4,8 +4,8 @@
 // bit LCD_DATA_SHIFT (LCD_DATA_MASK), the write strobe LCD_WR_PORT / LCD_WR_BIT (PIN_LCD_WR), D/C PIN_LCD_RS, chip
 // select PIN_LCD_CS, reset PIN_LCD_RESET, no read strobe. Defines st7735_8080_bus and st7735_8080_pins(). The board may
 // define ST7735_8080_LOCK / ST7735_8080_UNLOCK, taken around each transfer (data lines shared with a key scan), and,
-// for its first stage, ST7735_8080_CORE_HZ, the core clock the stage and a flash stub draw at. Keeps nothing in RAM: a
-// flash stub draws through the first stage's copy (boot/boot_gfx.h).
+// for its BL2, ST7735_8080_CORE_HZ, the core clock the stage and a flash stub draw at. Keeps nothing in RAM: a
+// flash stub draws through the BL2's copy (boot/boot_gfx.h).
 #include "display/st7735/st7735.h"
 #include "mcu_io.h"
 #ifndef BOOT_STAGE
@@ -25,7 +25,7 @@ static inline void st7735_8080_put(uint8_t v)
 }
 
 // The data lines are outputs only while the panel is selected: a key scan may drive them its own way in between. The
-// first stage scans no keys and has no lock
+// BL2 scans no keys and has no lock
 static void st7735_8080_begin(void)
 {
 #if defined(ST7735_8080_LOCK) && !defined(BOOT_STAGE)
@@ -75,7 +75,7 @@ static void st7735_8080_reset(bool level)
 }
 
 #ifdef BOOT_STAGE
-// No tick in the first stage, and nothing kept in RAM: a loop of at least 3 cycles a pass at the core clock the stage
+// No tick in the BL2, and nothing kept in RAM: a loop of at least 3 cycles a pass at the core clock the stage
 // and the stub run at, so never shorter than asked
 static void st7735_8080_delay_ms(uint32_t ms)
 {

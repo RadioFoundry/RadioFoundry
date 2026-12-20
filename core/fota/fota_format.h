@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// FOTA formats shared by the application, the first stage and the host tools (docs/spec/fota.md): the app header, the
+// FOTA formats shared by the application, the BL2 and the host tools (docs/spec/fota.md): the app header, the
 // staging area's layout, the record log and the install plan. Portable: no RTOS, no board.
 #ifndef FOTA_FORMAT_H
 #define FOTA_FORMAT_H

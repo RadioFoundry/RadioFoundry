@@ -417,7 +417,7 @@ typedef struct {
 #define USBD_BASE		0x40005C00u
 #define USBD_PMA_BASE		0x40006000u
 
-// The 96-bit unique ID as 24 hex digits: RadioFoundry's USB serial number, kept by the flash stub and the first stage so
+// The 96-bit unique ID as 24 hex digits: RadioFoundry's USB serial number, kept by the flash stub and the BL2 so
 // the host keeps the port's name
 static inline void gd32_uid_hex(char out[25])
 {

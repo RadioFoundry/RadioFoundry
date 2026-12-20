@@ -599,7 +599,7 @@ Request: mode u8, token u32. Reply: the status and a reason byte.
 |---|---|
 | 0 | normal reset (`NVIC_SystemReset`; on the HR_C7000 a watchdog reset, transmitter off first ([watchdog.md](watchdog.md) 3)): the vendor bootloader runs, then the application |
 | 1 | ROM DFU: reset, then straight into ST's system-memory bootloader (USB DfuSe, `0483:DF11`). Only at RDP level 0 |
-| 2 | loader: reset, then the first stage's loader instead of the application ([boot/README.md](../../boot/README.md)). Only on a radio whose first stage keeps a restart word (`board.mk` `BOOT_KEPT`), in a build with the crash log (`CONFIG_CRASH_LOG`) |
+| 2 | loader: reset, then the BL2's loader instead of the application ([boot/README.md](../../boot/README.md)). Only on a radio whose BL2 keeps a restart word (`board.mk` `BOOT_KEPT`), in a build with the crash log (`CONFIG_CRASH_LOG`) |
 
 The token must be the low 32 bits of the chip UID (INFO_CHIP offset 7), so a stray frame can't reboot the radio.
 The checks, at the request and again just before the reset:
@@ -611,7 +611,7 @@ The checks, at the request and again just before the reset:
 | 3 | transmitting: radio state TX, or the hotspot sending (both modes) |
 | 4 | the chip info could not be read |
 | 5 | (logged only) the ROM DFU flag could not be stored in the backup register |
-| 6 | mode 2 in a build without a first stage or the crash log |
+| 6 | mode 2 in a build without a BL2 or the crash log |
 
 On OK the reply goes out first and the firmware resets 250 ms later. If a check fails at that point (a PTT came
 in), it logs `debuglink: reboot ... aborted` and stays up. Mode 1 stores a flag in an RTC backup
@@ -862,7 +862,7 @@ a radio with one SoC, INFO answers no flags and the rest `DL_ST_UNAVAILABLE`.
 | Op | Name | Arguments | Reply / effect |
 |---|---|---|---|
 | 0 | INFO | none | flags u8: bit 0 a second receiver, 1 it answers, 2 the update bridge is there, 3 so is RESTART, 4 so is FORWARD |
-| 1 | BRIDGE | token u32 | about 100 ms after the reply: the second SoC is sent to its first stage, and the cable is bridged to it ([rx2-link.md](rx2-link.md) 4). Never returns; the radio restarts when the host has been quiet for a while |
+| 1 | BRIDGE | token u32 | about 100 ms after the reply: the second SoC is sent to its BL2, and the cable is bridged to it ([rx2-link.md](rx2-link.md) 4). Never returns; the radio restarts when the host has been quiet for a while |
 | 2 | RESTART | token u32 | the second SoC restarts |
 | 3 | FORWARD | command u8, its payload (at most 62 bytes: the request's 64 less the op and the command) | status OK (0), then the second SoC's reply payload, its own status first ([rx2-link.md](rx2-link.md) 2.3). `DL_ST_UNAVAILABLE` (4) when it is down or did not answer within 1 s. No token: the second SoC never transmits |
 
@@ -1232,7 +1232,7 @@ operation first, and the reply payload is its reply, status first: the operation
 |---|---|
 | Request size | 272 bytes in `CONFIG_FOTA` builds, so a DATA request (9 bytes and a 256-byte chunk) fits one frame |
 | STATUS | The bitmap fills the listener's reply room (less over Bluetooth); the host asks again from where it ended |
-| INSTALL | Refused with status 0x16 while the battery is low or critical ([fota.md](fota.md) 5). The token and the gate are REBOOT's (3.11): refused while transmitting or with a wrong token, with REBOOT's reason. Accepted: the reply goes out, then the radio restarts into the first stage |
+| INSTALL | Refused with status 0x16 while the battery is low or critical ([fota.md](fota.md) 5). The token and the gate are REBOOT's (3.11): refused while transmitting or with a wrong token, with REBOOT's reason. Accepted: the reply goes out, then the radio restarts into the BL2 |
 | Over the air (section 7) | Refused (status 7), as every flash write is (7.3). A FOTA carrier on the DMR IP port is planned separately |
 
 `tools/fota/fota_push.py` is the host side ([fota.md](fota.md) 9). The `fota` view section (43) shows the record and the

@@ -252,7 +252,7 @@ CONFIG_BT_HOSTLINK ?= n
 # FOTA updates (core/fota, docs/spec/fota.md): a new image or a delta from the running one, sent over any host link port
 # (the debug link's FOTA command: USB, UART, Bluetooth), staged in the radio's spare flash and installed by the first
 # stage at the next start, with a way back when the new image never confirms. Needs DEBUGLINK and a staging area and
-# first stage for the radio (board.mk BOARD_FOTA_AREA). About 9 KB flash, 2.5 KB RAM, the first stage's page
+# BL2 for the radio (board.mk BOARD_FOTA_AREA). About 9 KB flash, 2.5 KB RAM, the BL2's page
 CONFIG_FOTA ?= n
 # its development path: images without a signature are taken too (else only images signed with the project's key).
 # Anyone who can reach the debug link can then install any image: custom builds only (needs FOTA)
@@ -558,9 +558,9 @@ ifneq ($(call feature_on,BT_HOSTLINK),)
     $(error CONFIG_BT_HOSTLINK=y needs CONFIG_BT=y and CONFIG_HOSTLINK=y)
   endif
 endif
-# FOTA needs the radio's staging area and first stage (board.mk BOARD_FOTA_AREA, BOARD_FOTA_SIZE, BOOT_STAGE)
+# FOTA needs the radio's staging area and BL2 (board.mk BOARD_FOTA_AREA, BOARD_FOTA_SIZE, BOOT_STAGE)
 ifeq ($(BOARD_FOTA_AREA),)
-BOARD_NOT_WRITTEN += FOTA	# no staging area and first stage for this radio yet
+BOARD_NOT_WRITTEN += FOTA	# no staging area and BL2 for this radio yet
 BOARD_NOT_WRITTEN += FOTA_UNSIGNED	# needs FOTA (above)
 endif
 ifneq ($(call feature_on,FOTA),)

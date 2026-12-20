@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The FOTA first stage's install logic (core/fota/fota_stage.c), the record log and the plan on a simulated internal
+// The FOTA BL2's install logic (core/fota/fota_stage.c), the record log and the plan on a simulated internal
 // flash: program once per 16-byte unit, a cut erase or program leaves units that fail to read (ECC). A power cut at
 // every erase and program of an install and of a rollback must still end with the new or the old app in place. Every
 // test runs twice: a swap plan through the area, and a copy plan from an external image whose blocks a map scatters.

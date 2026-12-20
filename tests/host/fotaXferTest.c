@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The FOTA transfer engine (core/fota/fota_xfer.c) end to end on simulated flashes, as any carrier drives it: chunks out
 // of order, lost, repeated and damaged, STATUS for the missing ones, a resumed START, VERIFY to the plan, INSTALL, then
-// the first stage (fota_stage.c) puts the new app in place; the same with a delta built from the running app; the
+// the BL2 (fota_stage.c) puts the new app in place; the same with a delta built from the running app; the
 // refusals (another radio's image, a delta for another app, an install on trial) and the confirm after start. Then
 // the same through an external image (hal_fota_t.image): units programmed whole, in order, blocks scattered by a map,
 // the running image copied for the rollback, the stage copying from the blocks the plan's map names.

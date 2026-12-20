@@ -4,7 +4,7 @@
 // drive with tools/fota/fota_push.py: DL_CMD_FOTA, INFO_CHIP (the token) and VERSION (model TEST-1, from the stamp or, FOTA_SIM_KEPT=1, kept). The app region starts with the image named
 // first; a third argument N drops every Nth DATA request unanswered and loses every (N+1)th reply after taking the
 // chunk; a fourth argument M answers every Mth request of any command as one that arrived damaged (DL_CMD_ERROR, bad
-// CRC), every third of those with a damaged seq. At the end of the input, after an install, the first stage runs and the app region goes to the file named
+// CRC), every third of those with a damaged seq. At the end of the input, after an install, the BL2 runs and the app region goes to the file named
 // second. With FOTA_SIM_EXT=1 in the environment the image is staged in an external flash (hal_fota_t.image): 4 KB units
 // programmed whole, in order.
 #include <stdio.h>
