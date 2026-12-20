@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { catalog } from "../static/js/i18n.js";
-import { packCode, browserCodes, suggestPack, startCode, startLanguages, startLanguage, setStartLanguage } from "../static/js/flasher/langsuggest.js";
+import { packCode, browserCodes, suggestPack, startCode, startLanguages, startLanguage, setStartLanguage, dropOtherPacks } from "../static/js/flasher/langsuggest.js";
 import { Selection } from "../static/js/flasher/select.js";
 
 const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
@@ -176,5 +176,28 @@ test("the header's language menu carries each language's hint words", () => {
 	for (const lang of ["en", "es", "it"]) {
 		const cat = JSON.parse(readFileSync(new URL(`../i18n/${lang}.json`, import.meta.url), "utf8"));
 		for (const k of ["nav.lang_hint", "nav.lang_go", "nav.lang_no"]) assert.ok(cat[k], `${lang}: ${k}`);
+	}
+});
+
+test("a build too big loses the language packs the radio doesn't start in, and keeps the one it starts in", () => {
+	// Full in Spanish plus Italian, starting in Italian: Spanish goes
+	const s = new Selection(startRadio, startFeatures, [{ id: "full" }]);
+	s.useVariant("full");
+	setStartLanguage(startFeatures, s, "it", { include: true });
+	assert.deepEqual(dropOtherPacks(startFeatures, s), ["LANG_ES"]);
+	assert.ok(s.on.has("LANG_IT") && s.on.has("LANG_DEFAULT_IT") && !s.on.has("LANG_ES") && s.on.has("FM"));
+	assert.deepEqual(dropOtherPacks(startFeatures, s), []);	// nothing left to drop: the too-big notice
+	// starting in English: every pack goes
+	const en = new Selection(startRadio, startFeatures, [{ id: "full" }]);
+	en.useVariant("full");
+	en.set("LANG_IT", true);
+	assert.deepEqual(dropOtherPacks(startFeatures, en), ["LANG_ES", "LANG_IT"]);
+	assert.equal(startLanguage(startFeatures, en), "en");
+});
+
+test("every catalog has the notice for language packs a too-big build left out", () => {
+	for (const lang of ["en", "es", "it", "zh"]) {
+		const cat = JSON.parse(readFileSync(new URL(`../i18n/${lang}.json`, import.meta.url), "utf8"));
+		assert.match(cat["flash.build.langs_dropped"], /\{languages\}/, lang);
 	}
 });
