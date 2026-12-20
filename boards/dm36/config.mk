@@ -13,3 +13,4 @@ BOARD_UNSUPPORTED += SPEAKER_SELECT	# one speaker, in the radio
 BOARD_NOT_WRITTEN += VOX # the board has no microphone level hook
 BOARD_NOT_WRITTEN += BT_HOSTLINK # no Bluetooth serial link is given as the host link's second port
 BOARD_NOT_WRITTEN += BT_AUDIO # no hands-free audio path is switched to a Bluetooth module
+BOARD_NOT_WRITTEN += SPECTRUM	# no hal_radio_t.sweep_tune for the spectrum sweep yet

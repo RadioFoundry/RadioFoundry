@@ -218,6 +218,9 @@ typedef enum {
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
+#if CONFIG_SPECTRUM
+	RREQ_SPECTRUM,		// the spectrum sweep (radio/spectrum.h): arg 1 take the receiver, 0 give it back
+#endif
 	// New request types go above
 
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
@@ -405,6 +408,9 @@ typedef struct {
 	bool p25_req;			// PTT on a trunked channel: a voice request waits for its grant
 	bool p25_talk;			// the transmission runs on the voice channel granted to us
 #endif
+#endif
+#if CONFIG_SPECTRUM
+	bool spec_hold;			// the spectrum sweep has the receiver (RREQ_SPECTRUM)
 #endif
 #if CONFIG_AIR_RAW
 	bool air_bench;			// the debug link's air interface bench has the modem (RREQ_AIR_BENCH)

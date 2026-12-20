@@ -184,6 +184,10 @@ typedef struct {
 	uint16_t (*tx_drive_top)(void);
 	bool (*tx_drive_now)(uint16_t drive);
 	bool (*tx_mark)(int8_t step);
+	// Optional (CONFIG_SPECTRUM): the spectrum sweep's quick retune. After an rx() in FM, only the receiver's frequency
+	// moves to hz (the filter, the audio path and the rest stay as rx() set them); the core calls rx() again before
+	// anything else uses the receiver. False: out of band. NULL: no spectrum on this radio
+	bool (*sweep_tune)(uint32_t hz);
 } hal_radio_t;
 
 #endif

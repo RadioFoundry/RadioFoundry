@@ -969,6 +969,27 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 	return rx_set(hz, bw, rx_tone, false);
 }
 
+#if CONFIG_SPECTRUM
+// hal_radio_t.sweep_tune: the AT1846S alone onto hz (the band's RX supply with it), in FM receive as rx() left it. The
+// receiver is no longer on the last rx() settings: the next rx() sets it up whole
+static bool sweep_tune(uint32_t hz)
+{
+	if (find_band(hz) == NULL || r.tx_on || r.mode != RADIO_MODE_FM) {
+		return false;
+	}
+	bool uhf = hz >= UHF_MIN_HZ;
+	if (uhf != r.rx_uhf) {
+		rx_supply(true, uhf);
+		r.rx_uhf = uhf;		// status() reads RSSI on this band's scale
+	}
+	count(at1846s_set_freq(&r.rf, hz, hz));
+	count(at1846s_set_state(&r.rf, AT1846S_STATE_RX));
+	r.rf_tuned_hz = hz;
+	r.rx_valid = false;
+	return true;
+}
+#endif
+
 // Enter FM TX (hardware-dm1701.md 6): RX supplies off, HR_C6000 FM TX, AT1846S tuned with the receiver off and
 // switched straight to TX, APC drive, then PA enable 1, band select, PA enable 2
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_tone)
@@ -1402,6 +1423,9 @@ const hal_radio_t uvf_radio = {
 	.tx_drive_top = tx_drive_top,
 	.tx_drive_now = tx_drive_now,
 	.mic_gain = mic_gain,
+#if CONFIG_SPECTRUM
+	.sweep_tune = sweep_tune,
+#endif
 };
 
 void uvf_radio_diag(uvf_radio_diag_t *d)

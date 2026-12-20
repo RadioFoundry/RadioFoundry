@@ -37,3 +37,4 @@ BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y
+BOARD_NOT_WRITTEN += SPECTRUM	# no hal_radio_t.sweep_tune for the spectrum sweep yet

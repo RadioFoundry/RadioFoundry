@@ -43,6 +43,9 @@
 #if CONFIG_AIR_RAW
 #include "debuglink/debuglink_air.h"
 #endif
+#if CONFIG_SPECTRUM
+#include "radio/spectrum.h"
+#endif
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -321,8 +324,16 @@ static void radio_task(void *arg)
 	TickType_t next_tick = xTaskGetTickCount() + tick_period;
 	next_watch = next_tick;
 
+#if CONFIG_SPECTRUM
+	TickType_t next_sweep = next_tick;
+#endif
 	for (;;) {
 		TickType_t due = (int32_t)(next_tick - next_poll) < 0 ? next_tick : next_poll;
+#if CONFIG_SPECTRUM
+		if (sm.spec_hold && (int32_t)(next_sweep - due) < 0) {
+			due = next_sweep;
+		}
+#endif
 		int32_t left = loop_wait(due);
 		radio_req_t req;
 		bool woken = false;
@@ -390,6 +401,14 @@ static void radio_task(void *arg)
 		}
 		TickType_t now = xTaskGetTickCount();
 		loop_run(now, tick_period);
+#if CONFIG_SPECTRUM
+		if (!sm.spec_hold) {
+			next_sweep = now;	// the first step at once when the sweep takes the receiver
+		} else if ((int32_t)(now - next_sweep) >= 0) {
+			uint32_t wait = spectrum_run(hal_millis());
+			next_sweep = now + pdMS_TO_TICKS(wait != 0 ? wait : 1);
+		}
+#endif
 		bool polled = false;
 		if (woken || (int32_t)(now - next_tick) >= 0) {
 			radio_sm_tick(&sm, hal_millis());
@@ -747,6 +766,10 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
+#if CONFIG_SPECTRUM
+// Must not be lost: a lost give-back would leave the channel deaf
+void radio_req_spectrum(bool on) { post(RREQ_SPECTRUM, on, pdMS_TO_TICKS(50)); }
+#endif
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)

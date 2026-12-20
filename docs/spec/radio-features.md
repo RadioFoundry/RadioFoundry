@@ -184,6 +184,21 @@ so (the debug link's `dual.both`).
 `ui_svc_receivers()` is 2 on such a radio, and `ui_svc_dual_rx(pane)` reports each pane's own receiver while the
 second one has its channel: the dual watch screens then show a call on each pane at once.
 
+### 2.3 Spectrum (CONFIG_SPECTRUM)
+
+Tools > Spectrum, or a long 5 on the home screen, sweeps a range of points and shows the signal strength of each: a
+graph from -130 to -40 dBm, a waterfall of the last sweeps under it, a marker and the listen threshold.
+
+| | |
+|---|---|
+| Receiver | While the screen is open the radio task gives the receiver to the sweep, as it does to the air bench (`RREQ_SPECTRUM`): the board is set to FM, the digital engines stop, and requests other than alerts wait. The receiver is set up once on the first point in band (`hal_radio_t.rx`); between points only the RF chip's frequency moves (`hal_radio_t.sweep_tune`). A point the board can't tune has no reading |
+| A point | Retune, wait the settle time (3 to 20 ms), read the RSSI. A level is kept per point as dBm + 160 (0: no reading) |
+| Listen | On by default. The sweep stops on a point whose signal reaches the threshold and plays it in FM. It goes on 1.5 s after the signal drops 3 dB under the threshold, at once on Skip, or when the point is blacklisted. A blacklisted frequency (up to 16; within half a step of the point) is swept and shown but never stopped on |
+| Leaving | The sweep closes the speaker and the core takes the receiver back on the channel or VFO it was on |
+| Keys | Knob: marker. Up / Down: half a span. 1 / 7: step. 2 / 8: points. 3 / 9: band presets. 4: settle time. 5: a start frequency. 6: 12.5 / 25 kHz filter. 0: listen. `*` / `#`: threshold. OK or PTT: the marker's frequency to the VFO; long OK: the marker to the peak. SK1: blacklist. SK2: skip; long SK2: clear the blacklist |
+
+A board provides it with `hal_radio_t.sweep_tune` ([which radios](../feature-matrix.md)). Its host test is `tests/host/spectrumTest.c`.
+
 ## 3. FM transmit extras
 
 ### 3.1 Busy channel lockout and TX inhibit

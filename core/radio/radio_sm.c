@@ -146,10 +146,16 @@ static inline bool air_mode(uint8_t mode)
 }
 // What a scan stop hears of an air mode's call (air_heard)
 enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
-#if CONFIG_AIR_RAW
-#define BENCH_HELD(sm)		((sm)->air_bench)	// the debug link's air interface bench has the modem
+#if CONFIG_SPECTRUM
+#include "radio/spectrum.h"
+#define SPEC_HELD(sm)		((sm)->spec_hold)	// the spectrum sweep has the receiver
 #else
-#define BENCH_HELD(sm)		false
+#define SPEC_HELD(sm)		false
+#endif
+#if CONFIG_AIR_RAW
+#define BENCH_HELD(sm)		((sm)->air_bench || SPEC_HELD(sm))	// the debug link's air interface bench has the modem
+#else
+#define BENCH_HELD(sm)		SPEC_HELD(sm)	// (or the spectrum sweep the receiver)
 #endif
 
 static const uint32_t vfo_start_hz[] = { 146520000, 145500000, 446000000, 433500000 };
@@ -10145,9 +10151,72 @@ static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_m
 }
 #endif
 
+#if CONFIG_SPECTRUM
+// The spectrum sweep takes the receiver: no calls, scan or engine, the board in FM; the sweep sets the receiver up
+// itself. Refused while transmitting, a hotspot or the bench (the screen then shows no sweep)
+static void spec_enter(radio_sm_t *sm, uint32_t now_ms)
+{
+	bool keyed = false;
+#if CONFIG_DMR
+	keyed = sm->dmr_keyed;
+#endif
+	if (BENCH_HELD(sm) || sm->hotspot || sm->ptt || sm->view.state == RS_TX || keyed || board.radio->sweep_tune == NULL) {
+		return;
+	}
+#if CONFIG_SFR
+	cw_cancel(sm);
+#endif
+	scan_stop(sm, false, now_ms);
+	end_reception(sm, now_ms);
+	if (sm->board_mode == RADIO_MODE_DMR) {
+		dmr_end(sm);	// the call stack (or an air mode) lets go of the modem before the chip leaves DMR
+	}
+#if CONFIG_AIR
+	if (air_running()) {
+		air_stop(sm);
+	}
+#endif
+	if (sm->board_mode != RADIO_MODE_FM) {
+		sm->board_mode = RADIO_MODE_FM;
+		board.radio->set_mode(RADIO_MODE_FM);
+	}
+	sm->view.monitor = false;
+	sm->view.state = RS_IDLE;
+	outputs(sm);		// the speaker closed: from here the sweep opens it on a signal it plays
+	sm->spec_hold = true;
+	spectrum_begin(now_ms);
+	changed(sm);
+}
+
+static void spec_leave(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->spec_hold) {
+		return;
+	}
+	spectrum_end();		// the speaker closed again
+	sm->spec_hold = false;
+	tune(sm, now_ms);	// the channel back, DMR or an air mode with it
+}
+#endif
+
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+#if CONFIG_SPECTRUM
+	if (req->type == RREQ_SPECTRUM) {
+		if (req->arg != 0) {
+			spec_enter(sm, now_ms);
+		} else {
+			spec_leave(sm, now_ms);
+		}
+		return;
+	}
+	// While the sweep has the receiver only the volume, beeps and the like go through: PTT, Monitor and anything that
+	// tunes wait for the screen to give it back (the UI sends nothing else from there)
+	if (sm->spec_hold && (req->type >= RREQ_COUNT || (req_flags[req->type] & RQ_ALERT) == 0)) {
+		return;
+	}
+#endif
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
@@ -10814,6 +10883,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_NET_USRP
 	host_audio_watch(sm, now_ms);
+#endif
+#if CONFIG_SPECTRUM
+	if (sm->spec_hold) {
+		return;		// the sweep has the receiver: no squelch, scan, beacons or power saving (radio_task.c runs it)
+	}
 #endif
 #if CONFIG_APRS
 	if (!radio_host_tx())	// nothing to beacon or hear while a host transmits (radio/host_tx.h)

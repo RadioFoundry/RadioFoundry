@@ -1400,6 +1400,18 @@ run-watchdog: watchdogTest
 	./watchdogTest
 .PHONY: run-watchdog
 
+# The spectrum sweep (core/radio/spectrum.c, CONFIG_SPECTRUM) against a fake receiver; stubs/spectrum/ holds the
+# stand-in FreeRTOS headers
+SPECT   := spectrumTest.c $(CORE)/radio/spectrum.c
+TESTS   += spectrumTest
+spectrumTest: $(SPECT) $(CORE)/radio/spectrum.h $(ROOT)/hal/hal_radio.h $(wildcard stubs/spectrum/*.h)
+	$(CC) $(CFLAGS) -Istubs/spectrum -I$(ROOT)/hal -Wshadow -DCONFIG_SPECTRUM=1 -o $@ $(SPECT)
+
+run: run-spectrum
+run-spectrum: spectrumTest
+	./spectrumTest
+.PHONY: run-spectrum
+
 # DL_CMD_RX2, the second receiver's SoC on the debug link (core/debuglink/debuglink_rx2.c): the board, clock, radio
 # view and log are faked; watchdog_stub/ holds the stand-in FreeRTOS headers
 RX2DL   := debuglinkRx2Test.c $(CORE)/debuglink/debuglink_rx2.c
