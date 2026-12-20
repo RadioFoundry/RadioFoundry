@@ -139,6 +139,9 @@ endif
 ifeq ($(CONFIG_HOSTLINK),y)
 CORE_DIRS += core/hostlink
 endif
+ifeq ($(CONFIG_BT),y)
+CORE_DIRS += core/bt
+endif
 ifeq ($(CONFIG_USB),y)
 CORE_DIRS += $(BOARD_USB_DIRS)
 endif
@@ -401,7 +404,7 @@ LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -
 # assembly are never in it (LTO_EXCLUDE). The optimization flags go to the link too, where the code is generated
 LTO ?= 0
 LTO_3P ?= 0
-LTO_EXCLUDE ?= platform/stm32f4/codec_call.c
+LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
 LDFLAGS += $(OPT) -flto=auto $(STACK_INFO)

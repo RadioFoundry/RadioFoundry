@@ -38,7 +38,7 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u
 # decode is slower than the defaults assume (the probe climbs to 675; the floor is the parked 100 ms), and that is
 # what makes the scan faster, not slower: a tone caught on the first visit saves the re-visits it used to cost.
 # 7.3 stops/s against 4.3 at the defaults on this radio. The DMR probe's 700 is the default, so it isn't set here;
-# the P25 / NXDN probe is unmeasured and keeps its default. The run also recommends squelch 2 (the loosest shut on
+# the P25 / NXDN / YSF probe is unmeasured and keeps its default. The run also recommends squelch 2 (the loosest shut on
 # the band's noise), left to the core's default as on the other radios
 MCU_DEFS   += -DSCAN_SETTLE_MS=35 -DRADIO_SCAN_DWELL_MS=110 -DRADIO_SCAN_FM_PROBE_MS=675
 # The hand mic's held * and # are Quick and Context, and the radio has no key lock (board.no_key_lock in board.c):
