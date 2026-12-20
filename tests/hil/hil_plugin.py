@@ -65,12 +65,15 @@ def pytest_runtest_protocol(item, nextitem):
             _requests[item.nodeid] = n
 
 
-def pytest_terminal_summary(terminalreporter):
+def pytest_terminal_summary(terminalreporter, config):
     if _requests:
         top = sorted(_requests.items(), key=lambda kv: -kv[1])[:5]
         terminalreporter.write_line(f"rfoundry-hil: {sum(_requests.values())} debug link requests in "
                                     f"{len(_requests)} tests; most: " + ", ".join(f"{k.split('::')[-1]} {n}"
                                                                                   for k, n in top))
+        if config.option.verbose > 1:       # -vv: every test's
+            for k, n in _requests.items():
+                terminalreporter.write_line(f"rfoundry-hil: requests {n:5d} {k}")
 
 
 def pytest_collection_finish(session):

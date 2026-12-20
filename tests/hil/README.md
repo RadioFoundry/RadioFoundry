@@ -36,7 +36,7 @@ both in every run, not only long ones: a set-up problem costs one test, not doze
 Two checks run before the first test, so a rig mistake stops the run at once: every transmit frequency given must be
 in `tx_mhz` (all of them reported in one message, at start-up), and when a selected test uses the SDR bench, the bench
 board named by `--bench-api` must answer (the pre-flight, `hil_plugin.pytest_collection_finish`; skipped with
-`--rig-errors continue`). The summary ends with the run's debug link requests and the five tests that sent the most.
+`--rig-errors continue`). The summary ends with the run's debug link requests and the five tests that sent the most (with `-vv`, every test's).
 
 | Stops the run | Why |
 |---|---|
