@@ -378,7 +378,7 @@ and WebUSB work in the installed app as they do in a tab. The rest of the site, 
 |---|---|
 | `<language>/codeplug/manifest.webmanifest` | The web app manifest, one per language beside its page: the page's title and lead, `display: standalone`, and the site's icon at 192 and 512 pixels, which the build draws from `static/img/icon.svg` |
 | `sw.js` at the site's root | The service worker: `site/templates/sw.js` behind the build's file list. At the root so that one worker serves the editor in every language |
-| `static/js/offline.js` | Registers the worker. Only the editor page calls it |
+| `static/js/offline.js` | Registers the worker, checks for a newer build and keeps the browser's install offer. Only the editor page calls it |
 
 The build makes the file list from its own output (`offline.assets`): each language's editor page, every `static/`
 file the page's markup names, every module those scripts import, and each `${ROOT}data/<name>.json` a module
@@ -387,7 +387,7 @@ fetches. Nothing is listed by hand. The build warns when a listed file is missin
 | A request for | Is answered from |
 |---|---|
 | A listed file whose URL has the build's stamp (`?v=`) | The kept copy. The stamp is a hash of `site/static`, so that URL never names other content |
-| A listed page or data file | The network. The kept copy after 4 seconds, on a failed request or on a 5xx status |
+| A listed page or data file | The network. The kept copy after 4 seconds, on a failed request, on a 5xx status, on a redirect, or for a data file not served as JSON |
 | Anything else | The network, untouched. The worker doesn't answer it |
 
 A cache holds one build. Its name ends in a hash of every listed URL and file (`offline.version`), so any change to
@@ -396,7 +396,7 @@ the editor is a new worker and a new cache.
 | Event | The worker |
 |---|---|
 | Install | Fetches every listed file into the new cache. One failure fails the install, and the earlier worker stays |
-| After install | Takes over at once (`skipWaiting`, `clients.claim`). An open editor has loaded its scripts already and keeps running |
+| After install | Takes over at once (`skipWaiting`, `clients.claim`). An open editor has loaded its scripts already and keeps running, with a notice to reload |
 | Activate | Deletes the earlier builds' caches |
 | A request with the cache gone | Asks the network, as if there were no worker |
 
@@ -409,6 +409,20 @@ serves pages and data files with `max-age=0, must-revalidate` and scripts with `
 `_headers` file is ever added. A browser checks `sw.js` past its own cache, so the script's four hours can delay only
 the offline copy, never what an online visitor loads. `--serve` sends `no-cache`.
 
+A captive portal (hotel or club Wi-Fi) answers a page load with a redirect and a data file with its own HTML page,
+so the worker treats a redirect, or a `.json` file whose `Content-Type` doesn't say JSON, as no network. The host
+redirects none of the listed URLs but `.../index.html`, where the kept page is as good an answer.
+
+The browser checks `sw.js` only on a page load, so an editor left open, above all the installed app, would never see a
+new build. The page calls `registration.update()` when it becomes visible, on `online` and every hour. When a new
+worker takes over a page that already had one, the page still runs the older build's code, so the editor shows a
+notice with a **Reload** button. Reloading is always the user's choice: the button saves the draft first, and refuses
+while a radio read or write runs. A page's first worker brings the code it already runs and shows no notice.
+
+The editor keeps Chromium's `beforeinstallprompt` event and shows **Install App** in its toolbar, which calls
+`prompt()`. The button goes after a prompt, after `appinstalled`, and never shows in the installed app
+(`display-mode: standalone`) or a browser that can't install.
+
 To remove the worker from visitors' browsers, publish an `sw.js` that deletes the `rfoundry-editor-` caches and
 calls `registration.unregister()`. Deleting the file alone leaves the installed worker in place.
 
@@ -419,7 +433,7 @@ always comes from the server while it runs. To test without it, unregister it in
 | Test | Checks |
 |---|---|
 | `site/tests/offline_test.py` | The list is closed over the real editor's imports, the version follows every listed file, the worker and manifest carry the build's values |
-| `site/tests/offline.test.mjs` | The worker against a made-up cache and network: install, activate, each kind of request, a slow or failing network |
+| `site/tests/offline.test.mjs` | The worker against a made-up cache and network: install, activate, each kind of request, a slow or failing network, a captive portal. The page's side: the update checks, the reload notice, the install offer |
 
 By hand, after a change to the worker: open the editor, turn the network off in the developer tools, reload, and read
 and write the simulated radio (`#sim`).
