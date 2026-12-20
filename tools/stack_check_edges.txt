@@ -40,21 +40,21 @@ extern boot_stage 0
 call enter_stage @boot_stage
 nofpu @flash_stub
 
-# Recursion the check counts once (docs/dev/stack-check.md). Each cycle here is reviewed: it runs at most once more, and
-# that trip adds no more than the margin's spare 64 bytes (of the 128, 64 stay free on the radio:
-# tests/hil/test_task_stacks.py), so a build with its own task stacks may size the tasks that reach it. A cycle not
-# named keeps those tasks' fixed sizes. Check the reason when changing the code.
+# Recursion the check counts once (docs/dev/stack-check.md). Each cycle here is reviewed: it runs at most once more,
+# and recursion-charged adds that trip to the tasks that reach it; plain recursion is no recursion at all (a function
+# calling the interface it implements). So a build with its own task stacks may size the tasks that reach it. A cycle
+# not named keeps those tasks' fixed sizes. Check the reason when changing the code.
 # An assertion inside the crash capture: the second capture restarts at once (soft_busy); 32 bytes at most
-recursion crash_assert
+recursion-charged crash_assert
 # ced_changed(CE_COUNT) asks each row once: one more 24-byte frame
-recursion core/ui/ui_menus.c:ced_changed
+recursion-charged core/ui/ui_menus.c:ced_changed
 # materialize writes the built-in channels with codeplug_set_channel, whose own materialize returns at once (the
 # codeplug is ours by then): an 88-byte frame beside codeplug_set_channel's 1 KB writes
-recursion core/codeplug/codeplug.c:materialize
+recursion-charged core/codeplug/codeplug.c:materialize
 # A collection's copies ask room() again, never collecting: about 40 bytes more (measured on one NAND radio)
-recursion drivers/flash/nand_sectors/nand_sectors.c:room
+recursion-charged drivers/flash/nand_sectors/nand_sectors.c:room
 # TinyUSB's NCM receive returns at once when re-entered (its own guard): its 32-byte frame
-recursion tud_network_recv_renew
+recursion-charged tud_network_recv_renew
 # The framer searches the buffer again after a false lock: rx_sym > lock > progress (replay inlined) > rx_sym. replay
 # returns at once while fr->relock is set, which it holds for the whole loop, so it runs once more. Over 100 bytes:
 # charged

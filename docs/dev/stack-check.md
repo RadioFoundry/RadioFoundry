@@ -36,7 +36,7 @@ free = stack - (deepest chain + port overhead + margin)
 | Port overhead | What the RTOS port keeps on a task's stack besides the chain (`STACK_OVERHEAD` in `platform.mk`). STM32F4: 208 bytes, the exception frame with the FPU's lazy space and alignment (27 words) plus the context switch's r4-r11, lr and s16-s31 (25 words); interrupts then run on the main stack. HR_C7000: 68 bytes, the 17-word frame of an interrupt or a yield; handlers run on the interrupt stack and don't nest |
 | Port overhead without the FPU | `STACK_OVERHEAD_NOFPU`, where the port saves the FPU's registers only for a task that has run a floating point instruction ([below](#the-fpu)). STM32F4: 72 bytes, the 8-word frame and alignment plus r4-r11 and lr. Unset: every task has `STACK_OVERHEAD` |
 | Top of stack | 8 bytes, added to the port overhead on every platform: FreeRTOS starts a task below its stack's top word and aligns that down to 8 bytes, so the top 8 bytes are never used |
-| Margin | `STACK_MARGIN`, 128 bytes by default |
+| Margin | `STACK_MARGIN`: 128 bytes by default, 64 where the platform has the [stack guard](#stack-guard) |
 
 ### The FPU
 
@@ -114,7 +114,7 @@ hide a deeper chain: add it to the table.
 | `file PATH TARGET...` | Pointer calls in PATH the sources don't resolve |
 | `lib FUNCTION BYTES` | A fixed stack for a function without call graph; also cuts the disassembly walk there |
 | `extern NAME BYTES` | Code outside the build, a target written `@NAME` (the codec) |
-| `recursion FUNCTION...` | Recursion reviewed: the cycle runs at most once more, adding no more than the margin's spare 64 bytes (not reported) |
+| `recursion FUNCTION...` | Not recursion: a function that calls the interface it implements, never itself (not reported). Recursion that runs again goes in `recursion-charged` |
 | `recursion-charged FUNCTION...` | Recursion reviewed: the cycle runs at most once more. Its deepest way round, each frame once, is added to the tasks that reach it (`recursion:` under the task); the build fails if more than 12 functions lie on its cycles |
 | `fpu FUNCTION...` | Runs floating point instructions the disassembly doesn't show (code it calls by address) |
 | `nofpu @NAME...` | Code outside the build that runs none, or never returns to the task |
@@ -160,7 +160,7 @@ counted faults at its first push there instead of writing over the RAM below. Th
 
 | Part | What |
 |---|---|
-| Where | The first 32-byte block at or above a stack's lowest address: within its lowest 56 bytes, inside the margin. No RAM of its own |
+| Where | The first 32-byte block at or above a stack's lowest address: within its lowest 56 bytes, inside the margin (64 bytes on these platforms). No RAM of its own |
 | Task stacks | One MPU region, moved to the running task's stack at each switch (`traceTASK_SWITCHED_IN`) |
 | Main stack | One region at its lowest address (`_end`), set before the scheduler starts |
 | Reads | Allowed: FreeRTOS' overflow check and the free-stack readouts read the bottom of a stack |

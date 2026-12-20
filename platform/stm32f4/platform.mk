@@ -17,6 +17,9 @@ CPUFLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
 # instruction has the FPU's part: the others take an 8-word frame plus 1 for alignment, and r4-r11 and lr (9 words): 18 words
 STACK_OVERHEAD := 208
 STACK_OVERHEAD_NOFPU := 72
+# Half the default margin: the MPU guard sits in it (platform/cortexm/stack_guard.h), so a stack the check
+# undercounts faults instead of overwriting RAM. The radio test still sees 64 bytes free (docs/dev/stack-check.md)
+STACK_MARGIN ?= 64
 
 HALDIR := third_party/stm32f4xx-hal-driver
 CMSIS_DEV := third_party/cmsis-device-f4
