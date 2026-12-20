@@ -19,7 +19,8 @@ NET_PID = 0x0096	# the network personality (CDC-NCM, docs/spec/usb-network.md)
 UDP_PORT = 3334		# the serial protocols over UDP at the radio's address in network mode
 PERIPHERAL_NET = ipaddress.IPv4Network("13.0.0.0/8")	# the host's address is 13.<DMR ID>, the radio's 12.<DMR ID>
 SOF1, SOF2 = 0xA5, 0x5A
-CMD_VERSION, CMD_INFO_CHIP, CMD_READ_MEM, CMD_HWOPT = 0x02, 0x0B, 0x0C, 0x21
+CMD_VERSION, CMD_INFO_CHIP, CMD_READ_MEM, CMD_REBOOT, CMD_HWOPT = 0x02, 0x0B, 0x0C, 0x0D, 0x21
+REBOOT_LOADER = 2	# REBOOT's mode: the first stage's loader (debuglink.md 3.11)
 HWOPT_LIST, HWOPT_SET = 0, 1
 
 

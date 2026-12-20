@@ -130,9 +130,11 @@ export class FakeRadio {
 	// hwoptRunning: the choice the radio runs with (a restart applies another; null: whatever is stored), hwoptRefuse:
 	// a choice the radio refuses (as one that can't match what it found on its board). rangeForeign (set on the
 	// instance): null a build whose STORAGE INFO ends before the flags byte; true an ID database range holding foreign
-	// data until a claim taken with the settings area ours, false a range that is ours
+	// data until a claim taken with the settings area ours, false a range that is ours. stubRam: the RAM RadioFoundry
+	// offers the stub; loaderRam: the RAM the first stage's loader offers after a restart into it (REBOOT mode 2), null
+	// a build without that loader (refused)
 	constructor(sim, { state = "stock", spiSize = 0x1000000, stubEntry = true, adopt = true, cutAfter = null, stubVersion = 5, stubConfig = "ok", openfw = {}, flashKb = 1024, cpsSecurity = true, noMap = false, radioInfo = noMap,
-		originalVersion = new Uint8Array([0x56, 0x00, 0x60, 0x09]), hwoptValue = -1, hwoptRunning = null, hwoptRefuse = null, usbCap = 0 } = {}) {
+		originalVersion = new Uint8Array([0x56, 0x00, 0x60, 0x09]), hwoptValue = -1, hwoptRunning = null, hwoptRefuse = null, usbCap = 0, stubRam = 8192, loaderRam = null } = {}) {
 		this.sim = sim;
 		Object.assign(this, { noMap, radioInfo });
 		this.rangeForeign = null;
@@ -154,6 +156,9 @@ export class FakeRadio {
 		this.mode = state === "bootloader" ? "bootloader" : "normal";
 		this.git = "5f034440";
 		this.stubEntry = stubEntry;
+		this.stubRam = stubRam;
+		this.loaderRam = loaderRam;
+		this.inLoader = false;
 		this.flashKb = flashKb;	// the chip's flash size register: some parts read less than the flash they have
 		this.adopt = adopt;
 		this.cutAfter = cutAfter;
@@ -672,7 +677,7 @@ export class FakeRadio {
 			}
 			if (f.cmd === 0x1A && this.stubEntry) {
 				const op = f.payload[0], q = f.payload;
-				if (op === 0) return ok(concat(le32(STUB_MAGIC), le32(0x2001E000), le32(8192), new Uint8Array([59, 0, 0]), le32(0)));
+				if (op === 0) return ok(concat(le32(STUB_MAGIC), le32(0x2001E000), le32(this.inLoader ? this.loaderRam : this.stubRam), new Uint8Array([59, 0, 0]), le32(0)));
 				if (op === 1) { this.stubLen = u32le(q, 5); this.stubCrc = u32le(q, 9); this.stubEntryAt = u32le(q, 13); this.loaded = new Uint8Array(this.stubLen); return ok(le32(0)); }
 				if (op === 2) { this.loaded.set(q.subarray(5), u32le(q, 1)); return ok(le32(u32le(q, 1) + q.length - 5)); }
 				if (op === 3) {
@@ -684,6 +689,15 @@ export class FakeRadio {
 					return ok(new Uint8Array(0));
 				}
 				return frame(f.cmd | 0x80, f.seq, new Uint8Array([3]));
+			}
+			if (f.cmd === 0x0D) {
+				// REBOOT (debuglink.md 3.11): mode 2 restarts into the first stage's loader, on a new port
+				if (f.payload[0] !== 2 || u32le(f.payload, 1) !== u32le(this.uid, 0)) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7, 1]));
+				if (this.loaderRam === null) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7, 6]));
+				this.inLoader = true;
+				this.events.push("restart into the loader");
+				this.port++;
+				return ok(new Uint8Array([0]));
 			}
 			if (f.cmd === 0x0F && this.noMap) return frame(f.cmd | 0x80, f.seq, new Uint8Array([4]));
 			if (f.cmd === 0x0F) {

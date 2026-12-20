@@ -1103,3 +1103,13 @@ test("a rerun that finds every sector in place ends the install: the commit chec
 	assert.equal(s.mayBeIncomplete(), false);
 	assert.ok(logs.some((m) => /already holds this build/.test(m)), logs.join("\n"));
 });
+
+test("a build with too little free RAM for the stub: restarted into the first stage's loader, the stub sent there", async () => {
+	const { radio } = await running("dm1701", { stubRam: image.length - 1, loaderRam: 0x10000 });
+	const s = await enter(radio);
+	assert.deepEqual(radio.events.slice(0, 2), ["restart into the loader", "stub (from RadioFoundry)"]);
+	assert.ok(s.configured);
+	const { radio: old } = await running("dm1701", { stubRam: image.length - 1 });
+	await assert.rejects(enter(old), /does not fit RadioFoundry's free RAM/, "no loader: refused, as before");
+	assert.deepEqual(old.events, []);
+});

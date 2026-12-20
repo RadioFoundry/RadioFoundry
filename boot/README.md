@@ -117,6 +117,9 @@ times their waits with the cycle counter.
 
 The application can restart into the loader, so a flash stub bigger than the application can stage (8 KB) still goes
 in. The loader takes a stub into the SRAM above the stage's own (`BOOT_RAM`), up to the platform's limit (table above).
+The flashing tools (`stubtool --rfoundry-enter` and the web flasher) take this route themselves when the stub is
+larger than the RAM the application offers (debug link STUB INFO), and send the stub to the loader. On a build without
+the loader, the radio refuses the restart, and the tools stop before sending anything.
 
 1. The application restarts with `HAL_REBOOT_LOADER` (debug link REBOOT mode 2, `rfoundry_debug.py reboot --loader`).
    The platform writes the loader reason (`L`, [crash-log.md](../docs/spec/crash-log.md) 1.3) to the kept restart

@@ -33,6 +33,7 @@ import zlib
 # the board registry (tools/boards.py generates it): the boards with a stub profile, their pins and memories
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "rfoundry"))
 from rfoundry import boards as rfoundryboards  # noqa: E402
+from rfoundry import debuglink as rfdl  # noqa: E402  (debug link command names)
 from rfoundry import protect  # noqa: E402  (protected flash regions, board.toml [[flash.protect]])
 from rfoundry import stamp as rfstamp  # noqa: E402  (the image stamp, docs/spec/image-stamp.md)
 
@@ -1466,7 +1467,42 @@ class Radio:
         self.check_left_board(board)
         self.log("RadioFoundry doesn't answer, but the loader an earlier run left running does: carrying on with it")
 
-    def rfoundry_enter(self, image=None, entry=None, board=None, force=False, version=None):
+    def restart_to_loader(self):
+        """The running build's free RAM is too small for the stub: RadioFoundry restarts into its first stage's loader
+        (debug link REBOOT mode 2), which offers the stub the RAM the application used. True once the loader offers stub
+        entry on the port, opened again through `reopen`; False when the radio refuses (no such loader) or the loader
+        doesn't answer within RECONNECT_S."""
+        if self.reopen is None:
+            return False
+        try:
+            r = self.dl_request(rfdl.CMD_INFO_CHIP, b"")
+            if r[0] != 0 or len(r) < 11:
+                return False
+            r = self.dl_request(rfdl.CMD_REBOOT, bytes([rfdl.REBOOT_LOADER]) + r[7:11])     # the UID's low word: the token
+        except (DumpError, OSError):
+            return False
+        if r[0] != 0:
+            return False
+        self.log("RadioFoundry has too little free RAM for the stub: restarting into its first stage's loader")
+        time.sleep(1.0)
+        try:
+            self.port.close()
+        except (OSError, AttributeError):
+            pass
+        end = time.monotonic() + RECONNECT_S
+        while time.monotonic() < end:
+            time.sleep(0.3)
+            try:
+                self.port = self.reopen()
+                r = self.dl_request(DL_STUB, b"\x00", retries=1)
+                if r[0] == 0 and int.from_bytes(r[1:5], "little") == STUB_MAGIC:
+                    self.rfoundry_answered = None       # the loader answers VERSION for itself
+                    return True
+            except (DumpError, OSError):
+                pass
+        return False
+
+    def rfoundry_enter(self, image=None, entry=None, board=None, force=False, version=None, restarted=False):
         """Load the stub into a running RadioFoundry's free RAM over its debug link and jump to it (radio ON, RadioFoundry running). Without
         `image` the embedded stub whose base is the span RadioFoundry reports in STUB INFO is used; a given image must be linked
         for that span (checked). Afterwards the stub answers on the same port; --boot reset leaves it. A stub an earlier
@@ -1499,6 +1535,7 @@ class Radio:
             raise DumpError("RadioFoundry's STUB info refused or malformed (%s): firmware built without CONFIG_STUB_ENTRY?" % r.hex())
         load, size = int.from_bytes(r[5:9], "little"), int.from_bytes(r[9:13], "little")
         chunk = min(int.from_bytes(r[13:15], "little"), 59)
+        given = image
         if image == "legacy":                   # the position-dependent stubs, one per span (the fallback)
             known = rfoundry_stubs()
             if load not in known:
@@ -1508,6 +1545,8 @@ class Radio:
             image = known[load][1]
         elif image is None:
             image = univ_for_board(stub_univ_image(), C7_BOARDS.get(board))
+        if len(image) > size and not restarted and self.restart_to_loader():
+            return self.rfoundry_enter(given, entry, board, force, restarted=True)
         self.check_stub(image, load, size)
         if len(image) > size:
             raise DumpError("stub image (%d bytes) does not fit RadioFoundry's free RAM (%d bytes)" % (len(image), size))
@@ -3094,8 +3133,10 @@ class FakeRFoundry:
     """A running RadioFoundry's debug link STUB command (docs/spec/debuglink.md 3.18) for the self-tests: offers `span`,
     takes the image, enters if its CRC matches. Also used by f4stub.py's self-test."""
 
-    def __init__(self, span=(0x17000, 0x18000)):
+    def __init__(self, span=(0x17000, 0x18000), loader=None):
         self.span = span                            # (base, size) the "firmware" offers in STUB INFO
+        self.loader = loader                        # the span the first stage's loader offers after REBOOT mode 2; None: refused
+        self.restarted = False
         self.timeout = 0.02
         self.out = b""
         self.mem = bytearray(span[1])
@@ -3115,6 +3156,16 @@ class FakeRFoundry:
         p = b[6:6 + n]
         if cmd == 0x02:                             # VERSION: the board rfoundry_enter picks the stub profile by
             rep = bytes([cmd | 0x80, seq]) + (14).to_bytes(2, "little") + b"\0board=DB25-D\n"
+            self.out = b"\xA5\x5A" + rep + crc16_ccitt(rep).to_bytes(2, "little")
+            return
+        if cmd in (rfdl.CMD_INFO_CHIP, rfdl.CMD_REBOOT):
+            st, body = 0, bytes(4) + bytes(2) + (0x1234ABCD).to_bytes(4, "little") + bytes(18)
+            if cmd == rfdl.CMD_REBOOT:
+                ok = self.loader is not None and p == bytes([rfdl.REBOOT_LOADER]) + (0x1234ABCD).to_bytes(4, "little")
+                st, body = (0, b"\x00") if ok else (7, b"\x06")
+                if ok:
+                    self.restarted, self.span = True, self.loader
+            rep = bytes([cmd | 0x80, seq]) + (1 + len(body)).to_bytes(2, "little") + bytes([st]) + body
             self.out = b"\xA5\x5A" + rep + crc16_ccitt(rep).to_bytes(2, "little")
             return
         assert cmd == DL_STUB
@@ -3688,6 +3739,21 @@ def self_test():
     ro.attach = lambda: None
     ro.rfoundry_enter(fake_stub(0x17000, 0x18000))
     check(rfoundry.entered, "rfoundry_enter loads a given image that fits the span")
+    # too little free RAM: a restart into the first stage's loader, which offers more, then the stub from there
+    img = fake_stub(0x17000, 0x18000)
+    rfoundry = FakeRFoundry((0x17000, len(img) - 1), loader=(0x17000, 0x18000))
+    ro = Radio(rfoundry, log=quiet, reopen=lambda: rfoundry)
+    ro.attach = lambda: None
+    ro.rfoundry_enter(img)
+    check(rfoundry.restarted and rfoundry.entered, "too little free RAM: restarted into the loader, the stub entered there")
+    rfoundry = FakeRFoundry((0x17000, len(img) - 1))
+    ro = Radio(rfoundry, log=quiet, reopen=lambda: rfoundry)
+    ro.attach = lambda: None
+    try:
+        ro.rfoundry_enter(img)
+        check(False, "too little free RAM and no loader: refused")
+    except DumpError as e:
+        check(not rfoundry.entered and not rfoundry.restarted, "too little free RAM and no loader: refused (%s)" % e)
     mute = FakeRadio(images)
     mute.out.clear()
     try:
