@@ -6144,6 +6144,10 @@ static void test_monitor_latch_fm_to_dmr(void)
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.channel_number == 2 && !sm.view.monitor);	// FM to FM ends it
 	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
 	CHECK(ui_svc_monitor(true) && sm.view.monitor);
+	int tunes = hw.rx_calls;
+	req(RREQ_RELOAD, 0);			// a retune of the same FM channel keeps it
+	run(50);
+	CHECK(hw.rx_calls > tunes && sm.view.channel_number == 2 && sm.view.monitor);
 	req(RREQ_MODE, RADIO_MODE_DMR);		// the same channel, DMR for now
 	run(50);
 	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.monitor && !d->hear_all);
