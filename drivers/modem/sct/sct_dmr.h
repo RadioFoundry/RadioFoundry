@@ -40,15 +40,18 @@ typedef struct {
 	uint8_t report_field;
 	bool no_own_id;		// the chip refuses DMR_OWN_ID: not sent
 	bool chip_squelch;	// CALL_OPTION squelch on: rx_ready goes out at each start, no board carrier
-	// The chip refuses DMR_CALL_OPTION once set up, and drops the whole packet with it: sent only in the first start
-	// after each boot
+	// The board sends DMR_CALL_OPTION itself when it sets the chip up, which then refuses it and drops the whole
+	// packet with it: the engine never sends it
 	bool call_option_at_boot;
 	// The board's carrier reading stays steady while the chip squelches itself: no deaf, hunt-stall or re-arm restarts,
 	// which judge the chip by that reading
 	bool cr_steady;
 	// The chip reports sync lost per slot, NEW_EVENT 8 for slot 1 and 17 for slot 2: a loss on one slot leaves a call
-	// on the other one
+	// on the other one. On a direct channel, where the chip searches both slots, a loss on either leaves the call
 	bool slot_sync;
+	// DMR_CALL_SLOT for receive on a direct channel: 0 (the Packet Interface's mobile to mobile value), or 3 (both
+	// slots) for a chip that wants it
+	uint8_t direct_slot;
 	// Optional: ms from WORK_MODE TX to the first frame, for a transmitter that needs to settle (0: at once)
 	uint16_t tx_first_ms;
 	// Optional: the CARRIER_READY value that says the receiver is ready (1, or 2 when the demodulated phase is
@@ -129,6 +132,12 @@ typedef struct {
 	void (*pcm_wait)(void *ctx);
 	// Optional: true once the chip has booted (start fails before). NULL: always
 	bool (*ready)(void *ctx);
+	// Optional: a chip the board keeps in another mode between DMR uses (FM audio through it). enter takes it out of
+	// that mode before the engine's first packet of a DMR start, play, record, PCM stream or ring session; false fails
+	// that start. leave puts it back once none of them is left. Both run with the engine's lock held and may wait for
+	// the chip; after a chip boot enter runs again
+	bool (*enter)(void *ctx);
+	void (*leave)(void *ctx);
 	// Optional: a recursive lock around the engine, taken by every entry (the stack's task calls the hal functions,
 	// the modem task feeds packets). Events are sent with it held. NULL: one task only
 	void (*lock)(void *ctx);
