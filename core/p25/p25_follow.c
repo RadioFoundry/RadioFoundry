@@ -1009,7 +1009,7 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 			count(&f->view.mbt);
 			f->view.mbt_op = h.opcode;
 			if (p25_mbt_status(u, blk)) {
-			f->view.unverified = false;
+				f->view.unverified = false;
 				f->view.blocks++;
 				on_block(f, blk, u->nac, now);
 			}
