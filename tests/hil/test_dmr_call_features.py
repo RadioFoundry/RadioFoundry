@@ -259,8 +259,12 @@ def test_one_shot_keeps_talkgroup(radio, sdr_bench, pytestconfig):
 @pytest.mark.feature("dmr_voice")
 def test_talk_target_requests(radio, pytestconfig):
     """Radio only (nothing transmits): a typed private ID, a contact and back to the channel's talk target; the
-    privacy key request. Every change shows in the dmr view."""
-    _on_dmr_channel(radio, pytestconfig)
+    privacy key request. Every change shows in the dmr view. On a stored channel: in the DMR VFO a typed target is the
+    VFO's own (dmr-voice.md 2.1), not one for now."""
+    if "DMR" not in radio.features():
+        skip("not_built", "built without DMR")
+    radio.go_home()
+    radio.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
     L = radio.link
     base = radio.view(["dmr"])
     try:
