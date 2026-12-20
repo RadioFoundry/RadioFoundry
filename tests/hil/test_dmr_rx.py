@@ -13,6 +13,7 @@ import time
 
 import pytest
 
+from hil_config import rig
 from rfoundry_hil import counter_deltas, skip
 
 CALLS, SUPERFRAMES, HEADERS, TERMINATORS = 2, 10, 8, 3
@@ -27,11 +28,9 @@ AIR_LOSS_MAX = 6
 def test_dmr_rx_counters(radio, sdr_bench, pytestconfig):
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
-    freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
+    freq = rig(pytestconfig, "dmr-freq")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
-    cc, tg, private = radio.dmr_call_target(cc, tg)
-    time.sleep(1.0)                      # the call stack settles on the channel
+    cc, tg, private = radio.dmr_vfo(round(freq * 1e6))
     radio.reset_counters()
     _, before = radio.counters()
     with sdr_bench.lease():
@@ -67,11 +66,9 @@ def test_dmr_rx_bs_direct(radio, sdr_bench, pytestconfig):
     and nearly every voice burst played: a few may be lost on the air (rx_lost_frames), as on any bench call."""
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
-    freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
+    freq = rig(pytestconfig, "dmr-freq")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
-    cc, tg, private = radio.dmr_call_target(cc, tg)
-    time.sleep(1.0)
+    cc, tg, private = radio.dmr_vfo(round(freq * 1e6))
     _, before = radio.counters()
     with sdr_bench.lease():
         sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=3, terminators=TERMINATORS,
@@ -113,11 +110,9 @@ def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
     less one superframe)"""
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
-    freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
+    freq = rig(pytestconfig, "dmr-freq")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
-    cc, tg, private = radio.dmr_call_target(cc, tg)
-    time.sleep(1.0)
+    cc, tg, private = radio.dmr_vfo(round(freq * 1e6))
     keys = ["call.rx_calls", "call.rx_voice_bursts", "call.rx_late_entries"]
     short = []
     with sdr_bench.lease():

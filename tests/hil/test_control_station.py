@@ -160,7 +160,7 @@ def _passthrough_session(radio, pytestconfig):
     _need(radio)
     freq = rig(pytestconfig, "dmr-freq")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
+    radio.dmr_vfo(round(freq * 1e6))
     own, host_ip, radio_ip = _addresses(radio)
     radio.link.usb_net_settings(passthrough=True)
     radio.link.usb_network(True)

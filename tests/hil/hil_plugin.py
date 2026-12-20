@@ -87,7 +87,14 @@ def radio(pytestconfig):
     if lang:
         print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
     r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
+    if r.dmr_vfo_put_back():
+        print("rfoundry-hil: the VFO's own settings were still the DMR tests' (a run killed before its end): put "
+              "back")
     yield r
+    try:
+        r.dmr_vfo_put_back()        # the VFO's own settings as the session found them (Radio.dmr_vfo)
+    except (DebugLinkError, OSError, AssertionError) as e:
+        print(f"rfoundry-hil: couldn't put the VFO's settings back ({e}); the next run does")
     try:
         r.tx_gate_end()
     except (DebugLinkError, OSError) as e:     # serial errors are OSErrors: the port may be gone

@@ -137,7 +137,7 @@ def test_dmr_tx_off_air(radio, sdr_bench, pytestconfig):
         skip("not_built", "built without DMR")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
+    radio.dmr_vfo(round(freq * 1e6))
     radio.lowest_power()
     d = radio.view(["dmr"])
     own, target, private = int(d["dmr.own_id"]), int(d["dmr.target_id"]), d.get("dmr.target_private") == "1"
@@ -252,7 +252,7 @@ def test_dmr_gps_tx(radio, sdr_bench, pytestconfig):
         skip("not_built", "needs CONFIG_DMR_GPS")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
+    radio.dmr_vfo(round(freq * 1e6))
     radio.lowest_power()
     if int(radio.view(["dmr"])["dmr.own_id"]) == 0:
         skip("state", "the radio has no DMR ID (dmr.own_id=0)")
@@ -279,12 +279,16 @@ def test_dmr_gps_tx(radio, sdr_bench, pytestconfig):
     assert err == 3, err        # a typed position: 200 m estimate, error code 3 (< 2 km)
 
 
-def _dmr_tx_setup(radio, pytestconfig):
+def _dmr_tx_setup(radio, pytestconfig, channel=False):
+    """The DMR test channel at the lowest power: (MHz, color code, zone position, dmr view). The DMR VFO; a stored
+    channel only for a test about channels (channel=True), with position None in the VFO."""
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
-    pos = radio.find_channel(round(freq * 1e6), "dmr")
+    pos = radio.find_channel(round(freq * 1e6), "dmr") if channel else None
+    if not channel:
+        radio.dmr_vfo(round(freq * 1e6))
     radio.lowest_power()
     d = radio.view(["dmr"])
     if int(d["dmr.own_id"]) == 0:
@@ -406,7 +410,7 @@ VISIT_MIN_VOICE = 12    # of the ~33 voice bursts in a 2 s over: the SDR heard t
 def test_dmr_tx_after_toned_fm_channel(radio, sdr_bench, pytestconfig, backup_dir):
     import cps_client
     from test_cps import codeplug_edited
-    freq, cc, pos, d = _dmr_tx_setup(radio, pytestconfig)
+    freq, cc, pos, d = _dmr_tx_setup(radio, pytestconfig, channel=True)
     own = int(d["dmr.own_id"])
     size = int(radio.core().get("zone_size") or 0)
     if size < 2:

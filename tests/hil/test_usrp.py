@@ -180,7 +180,7 @@ def test_usrp_dmr_rx(radio, sdr_bench, pytestconfig):
     tg = rig(pytestconfig, "dmr-tg")
     ambe = pytestconfig.getoption("--ambe")
     with usrp_session(radio) as (link, peer):
-        radio.find_channel(round(mhz * 1e6), "dmr")
+        radio.dmr_vfo(round(mhz * 1e6))
         cc = rig(pytestconfig, "dmr-cc")
         remote = sdr_bench.upload(ambe, "hil_speech.ambe") if ambe else None
         peer.hello()
@@ -333,7 +333,7 @@ def dmr_tx_tone(radio, sdr_bench, pytestconfig, adpcm):
     """A 3 s 1 kHz tone from the host in the given form keys one DMR call the bench hears, with voice in it"""
     mhz, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     with usrp_session(radio) as (link, peer):
-        radio.find_channel(round(mhz * 1e6), "dmr")
+        radio.dmr_vfo(round(mhz * 1e6))
         radio.lowest_power()
         own = int(link.view(["dmr"])["dmr.own_id"])
         if own == 0:
@@ -422,7 +422,7 @@ def test_usrp_dmr_tx_soak(radio, sdr_bench, pytestconfig):
     mhz, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     frames = speech_frames(seconds)
     with usrp_session(radio) as (link, peer):
-        radio.find_channel(round(mhz * 1e6), "dmr")
+        radio.dmr_vfo(round(mhz * 1e6))
         radio.lowest_power()
         own = int(link.view(["dmr"])["dmr.own_id"])
         if own == 0:
@@ -499,7 +499,7 @@ def test_usrp_dmr_rx_soak(radio, sdr_bench, pytestconfig):
     ambe = pytestconfig.getoption("--ambe")
     superframes = int(seconds / 0.36)
     with usrp_session(radio) as (link, peer):
-        radio.find_channel(round(mhz * 1e6), "dmr")
+        radio.dmr_vfo(round(mhz * 1e6))
         remote = sdr_bench.upload(ambe, "hil_speech.ambe") if ambe else None
         peer.hello()
         link.watchdog_clear_gap()

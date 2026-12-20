@@ -52,6 +52,8 @@ T3_OPT_LISTEN_ONLY = 0x0001
 # The start of every text message a HIL test sends the radio: test_delete_message deletes one of these without asking
 HIL_SMS_PREFIX = "RadioFoundry HIL "
 
+DMR_VFO_TG = 9      # the DMR VFO's talk target without --dmr-tg: the VFO's default (dmr-voice.md 2.1)
+
 
 def keys_tx(cmd, payload):
     """Where a debug link request transmits: "channel" (the channel's TX frequency), "position" (an APRS position, by
@@ -318,10 +320,10 @@ def need_radio_tx(radio):
 
 def bench_sms(radio, bench, freq_mhz, cc, src=9990301):
     """Have the bench send the radio a HIL text message (HIL_SMS_PREFIX, no ACK asked: the radio doesn't transmit)
-    on the DMR test channel, and wait until the inbox has it. Returns the radio's inbox count after. The inbox is RAM,
+    on the DMR test channel (the DMR VFO for the rest of the test, Radio.dmr_vfo), and wait until the inbox has it. Returns the radio's inbox count after. The inbox is RAM,
     so a test that needs a message of ours makes one rather than count on test_sms_rx and no restart since."""
     radio.go_home()
-    radio.find_channel(round(freq_mhz * 1e6), "dmr")
+    radio.dmr_vfo(round(freq_mhz * 1e6), cc=cc)
     own = int(radio.view(["dmr"])["dmr.own_id"])
     text = f"{HIL_SMS_PREFIX}{int(time.time()) % 10000}"
     with bench.lease():
@@ -450,6 +452,8 @@ class Radio:
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
+        self._vfo_found = None   # the VFO settings dmr_vfo saved, without pytest's cache (_kept)
+        self._bands = None
 
     @staticmethod
     def _uid(link):
@@ -693,7 +697,9 @@ class Radio:
 
     def bands(self):
         """The radio's bands, "lo-hi,..." in Hz: board.bands, or the core section's bands before view 7. None: neither"""
-        return self.link.view(["board"]).get("board.bands") or self.core().get("bands")
+        if self._bands is None:     # fixed for the firmware: asked once
+            self._bands = self.link.view(["board"]).get("board.bands") or self.core().get("bands") or ""
+        return self._bands or None
 
     def in_band(self, hz):
         """True if hz is inside one of the radio's bands (board view board.bands=, core bands= before view 7).
@@ -827,14 +833,14 @@ class Radio:
         return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
                                       "monitor", "channel_number", "hotspot")}
 
-    def _req_until(self, action, pred, what, timeout=6.0):
+    def _req_until(self, action, pred, what, timeout=6.0, sections=("core",)):
         """Send the request until pred holds. Right after a TX or an emergency the radio can take a zone or VFO
         request without acting on it, so one send is not enough. Every request sent here is idempotent."""
         end = time.monotonic() + timeout
         while True:
             action()
             try:
-                return self.wait_for(pred, min(1.5, max(0.1, end - time.monotonic())), what=what)
+                return self.wait_for(pred, min(1.5, max(0.1, end - time.monotonic())), sections=sections, what=what)
             except AssertionError:
                 if time.monotonic() >= end:
                     raise
@@ -964,6 +970,134 @@ class Radio:
                 self._req_until(lambda: self.link.vfo_set(hz), lambda v: v.get("rx_hz") == str(hz), "VFO frequency back")
             if self.core().get("mode") != mode:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
+
+    # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
+    VFO_KEPT = "rfoundry-hil/dmr-vfo"      # pytest cache: the VFO's own settings while the run has them changed
+
+    def _kept(self, state=None, clear=False):
+        """The VFO settings the session found, by radio UID in pytest's cache (state saves them, clear drops them),
+        so a run killed before its end still has them: the next run's radio fixture puts them back first
+        (dmr_vfo_put_back). Without the cache, this Radio's memory only."""
+        import hil_config
+        cache = getattr(hil_config.CONFIG, "cache", None)
+        every = (cache.get(self.VFO_KEPT, None) if cache is not None else None) or {}
+        key = str(self.uid)
+        if state is None and not clear:
+            return every.get(key, self._vfo_found)
+        if clear:
+            every.pop(key, None)
+            self._vfo_found = None
+        else:
+            every[key] = self._vfo_found = state
+        if cache is not None:
+            cache.set(self.VFO_KEPT, every)
+        return None
+
+    def _vfo_put(self, s):
+        """Put the VFO's settings s back (frequency, mode, color code, slot, talk target, power): the DMR ones in DMR,
+        then the frequency, the mode and the power, each only when it differs. Leaves the radio in the VFO."""
+        L = self.link
+        if self.core().get("hotspot") == "1":          # a hotspot test's radio takes no VFO request
+            L.hotspot_exit()
+            self.wait_for(lambda v: v.get("hostlink") == "idle", 25, sections=("hotspot",), what="hotspot exit")
+        if self.core().get("vfo") != "1":
+            self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
+        cc = s["cc"] if s["cc"] is not None and 0 <= s["cc"] <= 15 else None
+        ts = s["ts"] if s["ts"] in (1, 2) else None
+        v = self.view(["core", "dmr"])
+        if v.get("mode") != "dmr" or (cc is not None and v.get("dmr.cc") != str(cc)) or \
+                (ts is not None and v.get("dmr.ts") != str(ts)):
+            v = self._req_until(lambda: L.dmr_fields(mode="dmr", cc=cc, ts=ts),
+                                lambda x: x.get("mode") == "dmr" and (cc is None or x.get("dmr.cc") == str(cc))
+                                and (ts is None or x.get("dmr.ts") == str(ts)),
+                                "the VFO's color code and slot back", sections=("core", "dmr"))
+        want = (str(s["target"]), "1" if s["private"] else "0")
+        if s["target"] and (v.get("dmr.target_id"), v.get("dmr.target_private")) != want:
+            self._req_until(lambda: L.dmr_target(s["target"], private=s["private"]),
+                            lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
+                            "the VFO's talk target back", sections=("dmr",))
+        if v.get("rx_hz") != str(s["rx_hz"]):
+            self._req_until(lambda: L.vfo_set(s["rx_hz"]), lambda x: x.get("rx_hz") == str(s["rx_hz"]),
+                            "the VFO's frequency back")
+        if s["mode"] and s["mode"] != "dmr":
+            self._req_until(lambda: L.dmr_fields(mode=s["mode"]), lambda x: x.get("mode") == s["mode"],
+                            "the VFO's mode back")
+        if s["power"] is not None and as_int(self.core().get("power")) != s["power"]:
+            L.power_level(s["power"])
+
+    def dmr_vfo(self, hz=None, cc=None, ts=None, tg=None, private=False):
+        """Put the radio in the DMR VFO on the rig's DMR test channel: hz (default --dmr-freq), color code cc
+        (--dmr-cc, else 1), slot ts (1), talk target tg (--dmr-tg, else 9), a group call unless private. Returns
+        (cc, tg, private): the call the bench makes to be heard. Nothing comes from the codeplug, so any codeplug
+        will do. A radio without the VFO or DMR skips (not_built).
+
+        One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
+        code, slot, talk target and power are its own kept settings: the first call saves them (also in pytest's
+        cache), and the radio fixture puts them back at the end of the session, or at the start of the next run when
+        this one was killed. Between tests the VFO stays on the DMR test channel, so the next DMR test sets nothing."""
+        import hil_config
+        cfg = hil_config.CONFIG
+        if hz is None:
+            hz = round(hil_config.rig(cfg, "dmr-freq") * 1e6)
+        if cc is None and cfg is not None:
+            cc = cfg.getoption("--dmr-cc")
+        if tg is None and cfg is not None:
+            tg = cfg.getoption("--dmr-tg")
+        hz, cc, ts = int(hz), 1 if cc is None else int(cc), int(ts or 1)
+        tg = DMR_VFO_TG if tg is None else int(tg)
+        feats = self.features()
+        if "DMR" not in feats:
+            skip("not_built", "built without DMR")
+        if "VFO" not in feats:
+            skip("not_built", "built without the VFO (a radio with no keypad or display): the DMR tests run in it")
+        self.skip_out_of_band(hz)
+        L = self.link
+        v = first = self.view(["core", "dmr", "channel"])
+        if v.get("vfo") != "1":
+            v = self._req_until(lambda: L.vfo(True), lambda x: x.get("vfo") == "1", "VFO on",
+                                sections=("core", "dmr", "channel"))
+        if self._kept() is None:
+            self._kept({"rx_hz": int(v["rx_hz"]), "mode": v.get("mode"), "cc": as_int(v.get("ch.color_code")),
+                        "ts": as_int(v.get("ch.timeslot")), "power": as_int(v.get("power")),
+                        "target": as_int(v.get("dmr.target_id")) if v.get("mode") == "dmr" else None,
+                        "private": v.get("dmr.target_private") == "1"})
+        if v.get("rx_hz") != str(hz):
+            v = self._req_until(lambda: L.vfo_set(hz), lambda x: x.get("rx_hz") == str(hz), f"the VFO on {hz / 1e6} MHz",
+                                sections=("core", "dmr"))
+        if (v.get("mode"), v.get("dmr.cc"), v.get("dmr.ts")) != ("dmr", str(cc), str(ts)):
+            v = self._req_until(lambda: L.dmr_fields(mode="dmr", cc=cc, ts=ts),
+                                lambda x: (x.get("mode"), x.get("dmr.cc"), x.get("dmr.ts")) == ("dmr", str(cc), str(ts)),
+                                f"DMR VFO, color code {cc}, slot {ts}", sections=("core", "dmr"))
+        kept = self._kept()
+        if kept["target"] is None:          # the VFO was FM: its talk target shows in DMR only
+            kept["target"], kept["private"] = as_int(v.get("dmr.target_id")), v.get("dmr.target_private") == "1"
+            self._kept(kept)
+        want = (str(tg), "1" if private else "0")
+        if (v.get("dmr.target_id"), v.get("dmr.target_private")) != want:
+            v = self._req_until(lambda: L.dmr_target(tg, private=private),
+                                lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
+                                f"talk target {'private ' if private else 'TG '}{tg}", sections=("core", "dmr"))
+        if v.get("tx_hz") != v.get("rx_hz"):
+            # A split VFO keeps its offset on a new frequency, and the debug link has no op to make it simplex
+            skip("state", f"the VFO is split (TX {as_int(v.get('tx_hz'), 0) / 1e6} MHz): set its TX frequency to "
+                          "simplex on the radio for the DMR tests")
+        if v is not first or v.get("dmr.active") != "1":   # a change restarts the call stack: on air once it runs
+            self.wait_for(lambda x: x.get("dmr.active") == "1" and x.get("dmr.state") == "idle", 3.0, sections=("dmr",),
+                          what="the DMR call stack running on the VFO")
+        return cc, tg, private
+
+    def dmr_vfo_put_back(self):
+        """The VFO's own settings as the session found them (dmr_vfo saved them), put back: by the radio fixture at
+        the end of the session, and at its start after a run killed before its end. Returns True when it had to."""
+        s = self._kept()
+        if s is None:
+            return False
+        was_vfo = self.core().get("vfo") == "1"
+        self._vfo_put(s)
+        if not was_vfo:
+            self._req_until(lambda: self.link.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
+        self._kept(clear=True)
+        return True
 
     def leave_vfo(self):
         """Put the radio on its stored channel when it is in the VFO, and return the core view. restore() puts back the

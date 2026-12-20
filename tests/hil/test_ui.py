@@ -646,9 +646,9 @@ def test_ptt_when_locked_off(home, pytestconfig):
     """Settings > Key lock > PTT when locked Off: with the keys locked an injected PTT doesn't transmit and the UI
     says how to unlock. Marked radio_tx: if the block failed the radio would key up (lowest power), so it does that
     on the DMR test channel (--dmr-freq), not on whatever channel the radio was left on (a receive-only one is refused
-    by the TX guard before the radio sees the PTT)."""
+    by the TX guard before the radio sees the PTT). The DMR VFO: any codeplug will do."""
     r = home
-    r.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
+    r.dmr_vfo()
     r.go_home()
     flags = ui_flags(r)
     if flags is None:

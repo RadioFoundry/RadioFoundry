@@ -24,8 +24,7 @@ def _on_dmr_channel(radio, pytestconfig):
         skip("not_built", "built without DMR")
     freq = rig(pytestconfig, "dmr-freq")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
-    time.sleep(1.0)
+    radio.dmr_vfo(round(freq * 1e6))
 
 
 MODEM_EXTRA = 1     # modem-voice radios: bursts counted past a late entry's 20 (test_late_entry)
