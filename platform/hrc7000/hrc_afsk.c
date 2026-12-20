@@ -11,7 +11,7 @@
 //
 // Host audio (hrc_audio_tap.c, hrc_afsk_inject): the same transmitter with the chunks pulled from the host's jitter
 // buffer instead of made from tones, scaled so the host's nominal level (HRC_TAP_NOMINAL_PEAK) gives 1.5 kHz, half of
-// the board's level 50. Until the transmission ends or the injection stops.
+// the board's level 50, and clipped at HRC_TAP_PEAK_MAX. Until the transmission ends or the injection stops.
 //
 // Receive: the HR_C7000 copies its demodulated FM audio to the CPU (fm_rx_audio.c); the board's listen hook keeps the
 // receiver's audio on the HR_C7000's input. Needs the DMR glue's system interrupt (CONFIG_DMR).
@@ -59,7 +59,9 @@ static void fill(void)
 			if (pull != NULL) {
 				pull(chunk, C7_PROMPT_CHUNK);
 				for (size_t i = 0; i < C7_PROMPT_CHUNK; i++) {
-					chunk[i] = (int16_t)((chunk[i] * pull_gain) >> 14);
+					int32_t v = chunk[i];
+					v = v > HRC_TAP_PEAK_MAX ? HRC_TAP_PEAK_MAX : v < -HRC_TAP_PEAK_MAX ? -HRC_TAP_PEAK_MAX : v;
+					chunk[i] = (int16_t)((v * pull_gain) >> 14);
 				}
 				pending = true;
 				continue;
@@ -100,8 +102,8 @@ void hrc_afsk_attach(hrc7000_t *m, const hrc_afsk_board_t *b)
 	modem = m;
 	hooks = b;
 	if (b->modem_tx) {
-		// Only the tones use the modem's FM transmitter here, and the default 4 caps them near 1.65 kHz, the louder
-		// space tone most (modem-hrc7000.md 8.4)
+		// The default 4 caps the tones near 1.65 kHz, the louder space tone most (modem-hrc7000.md 8.4). With the
+		// limit open, host voice is held to 2.5 kHz in fill() (HRC_TAP_PEAK_MAX)
 		m->fm_tx_limit[0] = m->fm_tx_limit[1] = 0x0Fu;
 	}
 	hrc_fm_rx_listen_hook(b->listen);

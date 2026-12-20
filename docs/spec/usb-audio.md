@@ -434,8 +434,10 @@ On the HR_C7000 platform the host's FM audio takes the APRS paths every board th
 (`platform/hrc7000/hrc_audio_tap.c`, [aprs.md](aprs.md)). Transmit: the samples go through the modem's prompt FIFO into
 the FM modulator, as the APRS tones do, on the board's APRS route (`hrc_afsk_board_t.tx_route`). The level is the
 board's `tap_level`: the APRS level a 1 kHz tone at `fm_tx_nominal_peak` (16384) plays at for 1.5 kHz peak deviation,
-measured on the radio because the tones' levels don't predict 1 kHz. A board with no measurement (`tap_level` 0)
-refuses FM from the host (`usrp.refused`). Receive: the modem's FM receive copy, read by the audio task in place of
+measured on the radio because the tones' levels don't predict 1 kHz. The samples are clipped at 2.5 kHz
+(`HRC_TAP_PEAK_MAX`), a 12.5 kHz channel's peak deviation: the modem's own FM limiter is open for the tones. A board
+with no measurement uses `hrc_audio_tap_rx`, which has no `AUDIO_TAP_FM_TX`, so the host's FM keyup is refused
+(`usrp.refused`) before the radio keys; `tap_level` 0 also makes the transmitter refuse. Receive: the modem's FM receive copy, read by the audio task in place of
 the microphone while the session takes FM receive audio; it is primed with a half and a block, and an underrun plays
 a silent block and primes again. The board's APRS listen route (`hrc_afsk_board_t.listen`) keeps the FM audio on the
 modem's input. The tap is built with `CONFIG_NET_USRP` and `CONFIG_APRS_AFSK`, receive also with `CONFIG_APRS_RX`.

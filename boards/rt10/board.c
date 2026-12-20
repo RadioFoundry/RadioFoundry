@@ -88,7 +88,7 @@ const board_t board = {
 	.afsk = &hrc_afsk,	// through the HR_C7000 (hardware-rt10.md 7.2)
 #endif
 #if HRC_AUDIO_TAP
-	.audio_tap = &hrc_audio_tap,	// host audio (USRP) on the APRS paths
+	.audio_tap = &hrc_audio_tap_rx,	// host audio (USRP); FM transmit waits for a measured tap_level
 #endif
 #if CONFIG_HOSTLINK
 	.host_port = &hrc_host_uart_stream,

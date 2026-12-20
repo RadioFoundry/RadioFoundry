@@ -17,6 +17,8 @@
 #define HRC_AUDIO_TAP		(CONFIG_NET_USRP && CONFIG_APRS_AFSK && CONFIG_DMR)
 // The host audio level that gives 1.5 kHz deviation (hal_audio_tap_t.fm_tx_nominal_peak)
 #define HRC_TAP_NOMINAL_PEAK	16384
+// The host audio's limit: 2.5 kHz, a 12.5 kHz channel's peak deviation (a 25 kHz channel's 5 kHz is beyond full scale)
+#define HRC_TAP_PEAK_MAX	(HRC_TAP_NOMINAL_PEAK * 5 / 3)
 
 typedef struct {
 	// Transmit routing: on puts the prompt FIFO on the modulator with the microphone muted, off undoes it. Refuses
@@ -55,6 +57,7 @@ void hrc_afsk_modem_fm(bool listen, bool wide);
 #if HRC_AUDIO_TAP
 // The tap a board puts in its board_t (hrc_audio_tap.c)
 extern const hal_audio_tap_t hrc_audio_tap;
+extern const hal_audio_tap_t hrc_audio_tap_rx;	// no FM transmit: tap_level not measured
 // The host's FM transmit audio (hal_audio_tap_t.fm_tx_inject) through the APRS transmitter: pull non-NULL starts it
 // (false when the radio isn't transmitting FM or the tones play), NULL stops it. Radio task. The board's tx_end stops
 // it with the tones (hrc_afsk.tx_stop)
