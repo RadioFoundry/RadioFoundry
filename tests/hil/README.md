@@ -113,7 +113,7 @@ skips (kind `opt_in`) and names the three ways to give it. `tests/hil/hil_config
 | `--p25-voice-out-mhz` | where a second bench transmitter (`--bench-api-2`) plays the call the bench's control channel grants (`test_p25_trunk_rx`; the bench transmits) |
 | `--p25-site-mhz` | the control channel of a P25 site that one bench transmitter plays whole, with Phase 1 voice 12.5 kHz above it and two Phase 2 carriers 37.5 and 50 kHz above it (`test_p25_trunk_phase_mix`; the bench transmits) |
 | `--nxdn-mhz` | the NXDN test frequency (the radio's VFO; `test_nxdn_tx_off_air`, `test_nxdn_stored_channel_tx`, and `test_nxdn_rx_from_bench` and `test_nxdn_scan_from_bench`, where the bench transmits); default `--dmr-freq` |
-| `--ysf-mhz` | the YSF test frequency (the radio's VFO; `test_ysf_tx_off_air` and `test_ysf_tx_position`, and `test_ysf_rx_from_bench`, where the bench transmits) |
+| `--ysf-mhz` | the YSF test frequency (the radio's VFO; `test_ysf_tx_off_air` and `test_ysf_tx_position`, and `test_ysf_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
 | `--noaa-mhz` | a NOAA weather radio station heard at the rig (`test_fm`, receive only; optional tests) |
 | `--vhf-fm-mhz` | a VHF FM frequency the bench transmits on (`test_fm`: receive in the VHF band) |
 | `--aprs-test-mhz` | `test_aprs`'s AFSK frequency: an amateur simplex frequency that is not an APRS one |
@@ -359,7 +359,8 @@ The waveform and CACH tests skip as `bench` on a board without the feature (`bur
 ### Test voice set
 
 [tests/data/voice](../data/voice/README.md) holds synthesized speech in every digital voice format: AMBE+2 in 9-byte
-frames (DMR, NXDN) and full rate in 11-byte frames (P25 Phase 1), with the PCM it came from and decoded references.
+frames (DMR, NXDN, YSF DN) and full rate in 11-byte frames (P25 Phase 1, YSF VW), with the PCM it came from and
+decoded references.
 There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_countdown` (540 frames, 10.8 s).
 
 | Test | Default file | Frames sent |
@@ -369,6 +370,7 @@ There are two phrases: `test_transmission` (104 frames, 2.08 s) and `ten_second_
 | `test_nxdn_rx_speech[9600]` | `test_transmission.ambe` | the first 64 |
 | `test_nxdn_rx_speech[4800]` | `test_transmission.ambe` | all 104 |
 | `test_p25_rx_speech` | `test_transmission.imbe` | the first 72 (4 LDU pairs, the bench's symbol limit) |
+| `test_ysf_rx_speech` | `test_transmission.ambe` | the first 70 (14 DN frames) |
 | `test_speaker_ear.py` (the DMR calls) | `ten_second_countdown.ambe` | 540 |
 
 `--ambe FILE` replaces both AMBE+2 files, `--imbe FILE` the full-rate one. `test_usrp_dmr_rx` sends speech only with

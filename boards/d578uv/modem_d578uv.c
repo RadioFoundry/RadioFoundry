@@ -304,7 +304,7 @@ static sct_codec_write_t dmr_tx_writes[2] = { { 1, 0x10, 0x40 }, { 0, 0x58, MIC_
 // The ADC muted once the call is ending, left and right (TLV320AIC3204 page 0 register 82, bits 7 and 3)
 static const sct_codec_write_t mic_off = { 0, 0x52, 0x88 };
 static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
-// The codec's outputs muted while the encoder runs for a P25 or NXDN transmission: its loop-back plays the encoded
+// The codec's outputs muted while the encoder runs for a P25, NXDN or YSF transmission: its loop-back plays the encoded
 // microphone on them, and with the headphone and line drivers on, that audio went out on top of the transmission (off
 // air, about 2 dB more FM audio, most below 2 kHz). With them the microphone's gain. The first CODEC_REC of
 // codec_writes restore them
@@ -313,7 +313,7 @@ static sct_codec_write_t rec_mute[CODEC_REC] = {
 };
 
 #if CONFIG_AIR
-// P25 and NXDN transmit on the record path's speaker feed (d578uv_air_spk_pull): the right DAC takes the left
+// P25, NXDN and YSF transmit on the record path's speaker feed (d578uv_air_spk_pull): the right DAC takes the left
 // channel's data (page 0 register 63: 0xD6 -> 0xDA), the line output LOR carries it to chip 0's 4FSK entry. LOR's
 // level is the calibrated one (cal_values)
 static sct_codec_write_t spk_on[3] = { { 1, 0x13, 0 }, { 0, 0x3F, 0xDA }, { 1, 0x34, 0x80 } };
@@ -471,7 +471,7 @@ void d578uv_modem_unlock(void)
 #endif
 
 #if CONFIG_AIR
-// Each pass, booted or not: the samples of an open P25 or NXDN session (rxtap_d578uv.c)
+// Each pass, booted or not: the samples of an open P25, NXDN or YSF session (rxtap_d578uv.c)
 __attribute__((hot)) static void air_pass(void)
 {
 	(void)air_tap_poll();
@@ -503,8 +503,8 @@ bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write)
 	return sct_board_field(type, id, val, write);
 }
 
-// hal_radio_t.mic_gain's digital half: P25, NXDN and DMR take the microphone from the codec. A byte store each, taken
-// by the next transmission's codec writes
+// hal_radio_t.mic_gain's digital half: P25, NXDN, YSF and DMR take the microphone from the codec. A byte store each,
+// taken by the next transmission's codec writes
 void d578uv_modem_mic_gain(int8_t db)
 {
 	int g = MIC_GAIN + 2 * db;

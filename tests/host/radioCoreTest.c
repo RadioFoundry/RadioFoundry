@@ -10900,26 +10900,35 @@ static void test_nxdn_scan(void)
 }
 
 #if CONFIG_P25
-// Every mode in one zone scan, on one frequency: FM, DMR, P25 and NXDN channels on 446.1 MHz. Any of their signals
-// opens the FM squelch, so the FM stop (first in the zone) sees each call as a signal: the scan checks the frequency's
-// digital channels in turn and holds on the one whose call it is, never on FM. A plain FM signal (no digital mode
-// heard on any of them) holds the FM stop
+#if CONFIG_YSF
+static void ysf_mixed_add(uint16_t n, uint32_t hz);	// (the YSF tests' helpers, below)
+static void ysf_mix_call(void);
+static void ysf_mix_call_end(void);
+#endif
+// Every mode in one zone scan, on one frequency: FM, DMR, P25, NXDN and YSF channels on 446.1 MHz. Any of their
+// signals opens the FM squelch, so the FM stop (first in the zone) sees each call as a signal: the scan checks the
+// frequency's digital channels in turn and holds on the one whose call it is, never on FM. A plain FM signal (no
+// digital mode heard on any of them) holds the FM stop
 static void test_scan_every_mode(void)
 {
-	enum { M_FM, M_DMR, M_P25, M_NXDN, M_N };
-	static const char *const names[M_N] = { "FM", "DMR", "P25", "NXDN" };
-	static const uint16_t number[M_N] = { 2, 4, 3, 5 };	// the channel each signal should hold
+	enum { M_FM, M_DMR, M_P25, M_NXDN, M_YSF, M_N };
+	static const char *const names[M_N] = { "FM", "DMR", "P25", "NXDN", "YSF" };
+	static const uint16_t number[M_N] = { 2, 4, 3, 5, 6 };	// the channel each signal should hold
+	const int last = CONFIG_YSF ? M_YSF : M_NXDN;
 	const uint32_t hz = 446100000;
 	uint8_t lc[9];
 
 	mk_lc(lc, true, 201, 9991234);
-	for (int sig = M_FM; sig < M_N; sig++) {
+	for (int sig = M_FM; sig <= last; sig++) {
 		setup_codeplug();
-		// Zone Local: Simplex, then FM, P25, DMR and NXDN on one frequency (positions 1-4)
+		// Zone Local: Simplex, then FM, P25, DMR, NXDN and YSF on one frequency (positions 1-5)
 		add(2, "Mixed FM", hz, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
 		add(3, "Mixed P25", hz, RADIO_MODE_P25, false, 2);
 		chans[4].rx_hz = chans[4].tx_hz = hz;
 		add(5, "Mixed NXDN", hz, RADIO_MODE_NXDN, false, 2);
+#if CONFIG_YSF
+		ysf_mixed_add(6, hz);
+#endif
 		radio_p25_reset_stats();
 		radio_nxdn_reset_stats();
 		air_nofit = false;
@@ -10940,14 +10949,19 @@ static void test_scan_every_mode(void)
 			nfar_begin(true, 0, 2001, false, 20);
 			CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
 			nfar_tx = true;
+#if CONFIG_YSF
+		} else if (sig == M_YSF) {
+			ysf_mix_call();
+#endif
 		} else {
 			far_carrier = true;
 		}
-		// 6 s of the call: where the scan held, and for how long at the end
+		// 7 s of the call: where the scan held, and for how long at the end (an FM signal holds after a probe of
+		// each digital stop, up to 700 ms each)
 		uint16_t held[NCH + 1] = { 0 };
 		uint32_t last_ms = 0;
 		uint8_t vi = 0;
-		for (uint32_t t = 0; t < 6000; t += 60) {
+		for (uint32_t t = 0; t < 7000; t += 60) {
 			if (sig == M_DMR && hw.rx_hz == hz && sm.view.ch.mode == RADIO_MODE_DMR) {
 				burst_voice(vi, 2, lc);	// a call already on: voice with its embedded LC
 				vi = (uint8_t)((vi + 1u) % 6u);
@@ -10965,7 +10979,8 @@ static void test_scan_every_mode(void)
 		}
 		if (!ok) {
 			printf("  every mode, %s signal: held on channel %u for %u ms at the end; holds FM %u P25 %u DMR %u "
-			       "NXDN %u\n", names[sig], sm.view.channel_number, last_ms, held[2], held[3], held[4], held[5]);
+			       "NXDN %u YSF %u\n", names[sig], sm.view.channel_number, last_ms, held[2], held[3], held[4], held[5],
+			       held[6]);
 		}
 		CHECK(ok);
 		if (sig == M_P25) {
@@ -10976,6 +10991,11 @@ static void test_scan_every_mode(void)
 			nxdn_engine_tx_stop(&nfar);
 		} else if (sig == M_DMR) {
 			CHECK(sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.dst == 201);
+#if CONFIG_YSF
+		} else if (sig == M_YSF) {
+			CHECK(radio_ysf_running() && (sm.view.ysf.flags & RADIO_YSF_PLAYED));
+			ysf_mix_call_end();
+#endif
 		}
 		far_carrier = false;
 		run(600);
@@ -11433,6 +11453,33 @@ bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c)
 static char stored_ysf_call[YSF_CP_CALL_LEN + 1] = "N0CALL";	// the radio-wide record's callsign ("" none)
 void ysf_radio_load(ysf_radio_t *out) { strcpy(out->callsign, stored_ysf_call); }
 void ysf_radio_encode(const ysf_radio_t *r, uint8_t out[YSF_CP_CALL_LEN]) { memcpy(out, r->callsign, YSF_CP_CALL_LEN); }
+
+#if CONFIG_P25
+// test_scan_every_mode's YSF channel (hearing every DG-ID) and call
+static void ysf_mixed_add(uint16_t n, uint32_t hz)
+{
+	add(n, "Mixed YSF", hz, RADIO_MODE_DMR, false, 2);
+	chans[n].kind = CODEPLUG_KIND_YSF;
+	chans[n].system = 0xFF;
+	stored_ysf[n] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+	zones[0].channels[zones[0].count++] = n;
+}
+
+static void ysf_mix_call(void)
+{
+	yfar_vw = false;
+	yfar_begin(0);
+	CHECK(ysf_engine_tx_prepare(&yfar) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+}
+
+static void ysf_mix_call_end(void)
+{
+	ysf_engine_tx_stop(&yfar);
+	run(600);
+	yfar_stop();
+}
+#endif
 
 // No YSF callsign set (ysf.md 5.2): PTT and a room command are refused with TXDENY_NO_CALLSIGN, not the DMR ID's
 // reason, and nothing keys. The radio name (a callsign-like "N0CALL" in this codeplug) is never used instead
