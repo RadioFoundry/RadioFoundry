@@ -91,8 +91,8 @@ void ambeVoiceSetMixer(ambe_voice_mixer_t mixer);
 // While transmitting, asked before each mic block is encoded: true sends the block as silence. The speaker's sound
 // reaches the mic, so a beep the mixer plays during a transmission would go on air with the voice (issue 532); the
 // gate (radio/beep.h beep_mic_echo) covers the beep and its way back. The test signal and signaling tones go out as
-// they are. NULL = none
-typedef bool (*ambe_voice_mic_gate_t)(void);
+// they are. tx_start: the first ask of a transmission. NULL = none
+typedef bool (*ambe_voice_mic_gate_t)(bool tx_start);
 void ambeVoiceSetMicGate(ambe_voice_mic_gate_t gate);
 // Decoded voice's gain on the speaker, Q8 (radio/voice_gain.h: the board's hal_radio_t.spk_voice_db), through a peak
 // limiter before beeps are mixed in. MICLIMIT_UNITY (the default): as decoded. Any task; from the next block
