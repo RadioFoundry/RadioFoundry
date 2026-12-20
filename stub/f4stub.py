@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """f4stub: the host side of the Cortex-M flash stubs that share the protocol engine (stub/common): the STM32F4 stub
-(stub/stm32f4, docs/spec/stub-stm32f4.md), the GD32F30x stub (stub/gd32f30x, docs/spec/stub-gd32f30x.md) and the
-AT32F43x stub (stub/at32f43x, docs/spec/stub-at32f43x.md).
+(stub/stm32f4, docs/spec/stub-stm32f4.md), the GD32F30x stub (stub/gd32f30x, docs/spec/stub-gd32f30x.md), the
+AT32F43x stub (stub/at32f43x, docs/spec/stub-at32f43x.md) and the STM32U5 stub (stub/stm32u5, docs/spec/stub-stm32u5.md).
 
 A stub (built with `make -C stub/<target>`) is loaded by a running RadioFoundry built with CONFIG_STUB_ENTRY=y
 through the debug link's STUB command, over the radio's USB serial port. It then answers on the same port (or, if it
@@ -22,6 +22,7 @@ had to enumerate again, on a port with the same serial number). stubtool.py hand
     f4stub.py --embed build/stub-stm32f4/f4stub.bin                       put a new stub build into this file
     f4stub.py --embed build/stub-gd32f30x/gd32stub.bin                    (each target's image has its own place)
     f4stub.py --embed build/stub-at32f43x/at32stub.bin
+    f4stub.py --embed build/stub-stm32u5/u5stub.bin
     f4stub.py --check-embedded build/stub-stm32f4/f4stub.bin              exit 1 when the build differs from it
 
 The tool sends the stubs embedded below (checked by their SHA-256), so the host tools and the web flasher send the same
@@ -328,6 +329,95 @@ ATSTUB_B64 = (
     "L/y/6Pzqp55bWrUCoU/oP5XVCP03m3gVIQ=="
 )
 # --- ATSTUB end
+# --- U5STUB begin (f4stub.py --embed rewrites everything up to the end marker)
+U5STUB_SHA256 = "ece067453cd0d37bccc211a712412a090b73dcea6b0fa64282f977ca9dfc6ebe"
+U5STUB_B64 = (
+    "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"
+)
+# --- U5STUB end
 MAGIC = 0x46345342                     # 'F4SB': the STM32F4 stub's ERASE and RESET (stub/stm32f4/f4stub.h)
 OP_HELLO, OP_PEEK, OP_SUMS, OP_READ, OP_RESET, OP_ERASE, OP_PROGRAM = 0x01, 0x02, 0x07, 0x09, 0x0D, 0x10, 0x11
 OP_XERASE, OP_XPROGRAM, OP_CONFIG = 0x12, 0x13, 0x14
@@ -358,7 +448,7 @@ REC_LEN, REC_LAYOUT = 24, 1            # the board record (stub/stm32f4/f4stub.h
 BLOCK = 4096
 FLASH_BASE = 0x08000000
 UID_ADDR = 0x1FFF7A10                  # the chip's 96-bit unique ID: names this radio's sector copies
-UID_ADDRS = {"stm32f4": UID_ADDR, "gd32f30x": 0x1FFFF7E8, "at32f43x": 0x1FFFF7E8}   # each target's (its stub may PEEK it)
+UID_ADDRS = {"stm32f4": UID_ADDR, "gd32f30x": 0x1FFFF7E8, "at32f43x": 0x1FFFF7E8, "stm32u5": 0x0BFA0700}   # each target's (its stub may PEEK it)
 APP_BASE = 0x0800C000                  # sector 3: the bootloader starts the application here; 0-2 are never written
 SUM_MAX = 800                          # SUMS records per request (the stub allows 820)
 READ_PACK = 16                         # blocks per READ request
@@ -404,6 +494,16 @@ def at32_sectors(flash_kb=1024):
     return [(i, FLASH_BASE + i * AT32_SECTOR, AT32_SECTOR) for i in range(n)]
 
 
+U5_PAGE, U5_PAGES = 0x2000, 512  # stub/stm32u5/u5stub.h: 8 KB pages, up to 4 MB
+
+
+def u5_sectors(flash_kb=2048):
+    """[(index, addr, size)] the STM32U5 stub's engine sees: the 8 KB pages over the flash it reports, both banks
+    (docs/spec/stub-stm32u5.md 2)."""
+    n = min(flash_kb * 1024 // U5_PAGE, U5_PAGES)
+    return [(i, FLASH_BASE + i * U5_PAGE, U5_PAGE) for i in range(n)]
+
+
 class Target:
     """A stub target: its image (embedded in this file as <var>_B64), the header that names it, its HELLO name and op
     magic, the protocol versions, the flash map its engine sees, the board record CONFIG takes, and where RadioFoundry
@@ -434,6 +534,9 @@ TARGETS = {
                        gd32_sectors, "GDSTUB", "FWDGT"),
     "at32f43x": Target("at32f43x", "AT32F43x", b"ATSTUB", 0x41545342, 0x48535441, 1, 1, 1, 8, 0x20000000, 32 * 1024,
                        at32_sectors, "ATSTUB", "WDT"),
+    # Quad-word programming: PROGRAM and the commit go by 16 bytes
+    "stm32u5": Target("stm32u5", "STM32U5", b"U5STUB", 0x55355342, 0x48533555, 1, 1, 1, 8, 0x20000000, 32 * 1024,
+                      u5_sectors, "U5STUB", "IWDG", unit=16),
 }
 
 
@@ -493,8 +596,9 @@ def pin_byte(name):
 
 
 def record(b):
-    """The board record the stub's CONFIG takes, from a profile's fields (BOARDS): the GD32F30x and AT32F43x stubs'
-    8 bytes (stub/gd32f30x/gd32stub.h, stub/at32f43x/at32stub.h: board id, layout, 0, the bootloader's end), 16 with an SPI NAND, or the STM32F4 stub's 24 (stub/stm32f4/f4stub.h)"""
+    """The board record the stub's CONFIG takes, from a profile's fields (BOARDS): the GD32F30x, AT32F43x and STM32U5
+    stubs' 8 bytes (stub/gd32f30x/gd32stub.h, stub/at32f43x/at32stub.h, stub/stm32u5/u5stub.h: board id, layout, 0, the
+    bootloader's end), 16 with an SPI NAND, or the STM32F4 stub's 24 (stub/stm32f4/f4stub.h)"""
     if b.get("target", "stm32f4") != "stm32f4":
         nand = b.get("spi_nand")
         rec = bytes([b["id"], 2 if nand else 1, 0, 0]) + b["boot_end"].to_bytes(4, "big")
@@ -1040,7 +1144,7 @@ class F4Radio(stubtool.Radio):
         self.request(OP_ERASE, num + self.t.magic.to_bytes(4, "big"), retries=0, timeout=ERASE_TIMEOUT)
 
     def program(self, addr, data):
-        """Program data (whole program units) at addr in pieces of up to 4 KB, skipping
+        """Program data (whole program units: 4 bytes, 16 on the STM32U5) at addr in pieces of up to 4 KB, skipping
         all-0xFF pieces (erased)."""
         u = self.t.unit
         if addr % u or len(data) % u:
@@ -2005,7 +2109,7 @@ class FakeF4:
             rec = self.record
             on = bool(rec) and self.version >= self.t.config_version
             body = (self.t.hello + bytes([self.version]) + (4104).to_bytes(2, "big")
-                    + (self.flash_kb if self.t.key == "stm32f4" else min(self.flash_kb, 1024)).to_bytes(2, "big")
+                    + (self.flash_kb if self.t.key in ("stm32f4", "stm32u5") else min(self.flash_kb, 1024)).to_bytes(2, "big")
                     + bytes([0x55, 1 | (HELLO_CONFIGURED if on else 0)])
                     + self.app_base().to_bytes(4, "big")
                     + ((self.spi_report or len(self.spi)) if self.spi and rec else 0).to_bytes(4, "big") + self.jedec)
@@ -2014,7 +2118,7 @@ class FakeF4:
             self.frame(OK, body)
         elif op == OP_CONFIG and self.version >= self.t.config_version:
             self.configs += 1
-            # The GD32F30x stub also takes layout 2: layout 1 and an SPI NAND (8 more bytes)
+            # The GD32F30x and STM32U5 stubs also take layout 2: layout 1 and an SPI NAND (8 more bytes)
             nand = self.t.key != "stm32f4" and len(p) == self.t.rec_len + 8 and p[1:2] == b"\x02"
             ok = ((len(p) == self.t.rec_len and p[1] == REC_LAYOUT) or nand) and p[0] != 0 \
                 and self.base_ok(self.app_base(p)) and (self.t.key == "stm32f4" or p[2:4] == b"\0\0")
@@ -3256,12 +3360,13 @@ def self_test():
     check("/dev/ttyACM1" in FakeSerial.opened and "/dev/ttyACM0" in FakeSerial.opened,
           "follower: after 10 s it alternates between the original and the look-alike (%s)" % FakeSerial.opened)
 
-    # The GD32F30x and AT32F43x stubs (stub/gd32f30x, stub/at32f43x): their numbers match the
+    # The GD32F30x, AT32F43x and STM32U5 stubs (stub/gd32f30x, stub/at32f43x, stub/stm32u5): their numbers match the
     # headers, the embedded image is that target's, and an install on a board of that target commits the sector at the
     # board's application base. The board: any registry board whose platform builds that stub (none: these checks are
     # skipped)
     for gkey, gpfx, gsector, other, gfile in (("gd32f30x", "GD32", GD32_SECTOR, "at32f43x", "gd32stub"),
-                                              ("at32f43x", "AT32", AT32_SECTOR, "gd32f30x", "at32stub")):
+                                              ("at32f43x", "AT32", AT32_SECTOR, "gd32f30x", "at32stub"),
+                                              ("stm32u5", "U5", U5_PAGE, "at32f43x", "u5stub")):
         gt = TARGETS[gkey]
         if hdr_src is not None:
             try:

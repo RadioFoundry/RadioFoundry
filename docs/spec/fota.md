@@ -202,7 +202,7 @@ swap the flash stopped), the stage turns off every LED the radio's bootloader ma
 (`boot/loader.c`). The loader is a USB serial port that answers what a running RadioFoundry answers before the flash
 stub goes in (PING, VERSION with `stub=1`, STUB: `core/stubentry/stub_link.c`). The host sends the platform's stub,
 the loader checks it as RadioFoundry does, copies it to its run address and starts it with the USB device left
-configured, so the stub adopts the port. The stage holds no stub of its own:
+configured, so the stub adopts the port ([stub-stm32u5.md](stub-stm32u5.md) 3). The stage holds no stub of its own:
 `stubtool --rfoundry-enter --write-app` (or `--attach`, which finds the loader) recovers the radio over USB with no
 keys held. The power hold follows the power switch while the loader runs (`stage_board_t.stub_power`).
 

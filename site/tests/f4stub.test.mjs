@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { crc32, equal, fromHex, toHex } from "../static/js/flasher/bytes.js";
 import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fake.js";
-import { F4Stub, f4Image, f4StubHeader, gd32Sectors, at32Sectors, HDR, APP_BASE, GD32_MAGIC, AT32_MAGIC, MEM_SPI, OP, GFX, SCREEN_FACTORY, gfxText, TARGETS, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
+import { F4Stub, f4Image, f4StubHeader, gd32Sectors, at32Sectors, u5Sectors, HDR, APP_BASE, GD32_MAGIC, AT32_MAGIC, U5_MAGIC, MEM_SPI, OP, GFX, SCREEN_FACTORY, gfxText, TARGETS, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
 import { codecSegments, describedCodec, readCodec } from "../static/js/flasher/codecsave.js";
 import { OK, Stub, StubError, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
@@ -31,6 +31,7 @@ const boards = { ...fb.f4stub.boards, [vectors.test_board.id]: vectors.test_boar
 const OTHER = vectors.test_board.id;
 // the boards the fake radio simulates (fake.js: the STM32F4 stub); the GD32F30x and AT32F43x stubs have their own small
 // simulation below
+const u32be = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const f4Boards = Object.keys(fb.f4stub.boards).filter((id) => fb.f4stub.boards[id].target === "stm32f4");
 const image = f4Image(stubJson);
 const quiet = () => {};
@@ -870,12 +871,13 @@ test("protected regions: an SPI restore keeps the radio's bytes there, erases an
 });
 
 
-// ---- the GD32F30x and AT32F43x stubs (docs/spec/stub-gd32f30x.md, stub-at32f43x.md): the
+// ---- the GD32F30x, AT32F43x and STM32U5 stubs (docs/spec/stub-gd32f30x.md, stub-at32f43x.md, stub-stm32u5.md): the
 // same driver with each target's name, magic, sectors, program unit and 8 byte record. pfx: their headers' prefix;
 // other: another such target; kb: the flash the simulated chip reports
 const SHORT = [
 	{ key: "gd32f30x", pfx: "GD32", header: "stub/gd32f30x/gd32stub_header.h", defs: "stub/gd32f30x/gd32stub.h", more: ["platform/gd32f30x/fmc.h"], sectors: gd32Sectors, magic: GD32_MAGIC, other: "at32f43x" },
 	{ key: "at32f43x", pfx: "AT32", header: "stub/at32f43x/at32stub_header.h", defs: "stub/at32f43x/at32stub.h", sectors: at32Sectors, magic: AT32_MAGIC, other: "gd32f30x" },
+	{ key: "stm32u5", pfx: "U5", header: "stub/stm32u5/u5stub_header.h", defs: "stub/stm32u5/u5stub.h", sectors: u5Sectors, magic: U5_MAGIC, other: "at32f43x", kb: 2048 },
 ];
 const boardsOf = (key) => Object.keys(fb.f4stub.boards).filter((id) => fb.f4stub.boards[id].target === key);
 
@@ -1076,6 +1078,27 @@ for (const st of SHORT) {
 		}
 	});
 }
+
+test("f4stub: the STM32U5 writes whole 16-byte units; the commit is the first unit, written last", async () => {
+	const st = SHORT.find((x) => x.key === "stm32u5");
+	for (const gb of boardsOf("stm32u5")) {
+		const b = fb.f4stub.boards[gb];
+		const sim = new ShortSim(randomBytes(rng(9), st.kb * 1024), st);
+		const s = new F4Stub(sim, { log: quiet, board: b });
+		await s.hello();
+		await s.configure();
+		await assert.rejects(s.program(b.app_base + 0x2000, new Uint8Array(4)), /whole 16-byte units/);
+		const writes = [];
+		const send = sim.write.bind(sim);
+		sim.write = async (f) => { if (f[1] === OP.PROGRAM) writes.push([u32be(f, 6), ((f[2] << 8) | f[3]) - 4]); return send(f); };
+		await s.writeImage(b.owned, [[b.app_base, app(6, 0x30000)]]);
+		assert.deepEqual(writes[writes.length - 1], [b.app_base, 16], `${gb}: the first unit last`);
+		assert.ok(writes.slice(0, -1).every(([a]) => a !== b.app_base), `${gb}: the first unit once`);
+	}
+	assert.equal(u5Sectors().length, 256);
+	assert.equal(u5Sectors(4096).length, 512);
+	assert.equal(u5Sectors(8192).length, 512);	// never past the family's largest
+});
 
 test("f4stub: the GD32F30x and AT32F43x maps cover the flash a stub reports, past sector 255", () => {
 	const g = gd32Sectors(3072), a = at32Sectors(4032), old = gd32Sectors(1024);

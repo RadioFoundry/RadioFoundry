@@ -1557,6 +1557,23 @@ run-at32stub: at32stubTest at32stubSim
 	python3 f4stub_wire_check.py --at32 ./at32stubSim
 .PHONY: run-at32stub
 
+# The STM32U5 stub's portable parts with the same engine (stub/stm32u5/u5stub_board.c, docs/spec/stub-stm32u5.md)
+# The engine switches of stub/stm32u5/Makefile (ENGINE_OPTS)
+U5STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
+U5STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/stm32u5/u5stub_board.c $(ROOT)/stub/common/stubnand.c \
+	stubnand_sim.c
+U5STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/stm32u5/u5stub.h $(ROOT)/stub/stm32u5/u5stub_header.h \
+	$(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h $(ROOT)/stub/at32f43x/at32stub_header.h
+TESTS   += u5stubTest
+u5stubTest: u5stubTest.c $(U5STUB_SRC) $(U5STUB_H)
+	$(CC) $(CFLAGS) $(U5STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/stm32u5 -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
+		-I$(ROOT)/stub/at32f43x -o $@ u5stubTest.c $(U5STUB_SRC)
+
+run: run-u5stub
+run-u5stub: u5stubTest
+	./u5stubTest
+.PHONY: run-u5stub
+
 # FOTA: the BL2's swap install, rollback and record log under power cuts at every flash write
 # (core/fota, docs/spec/fota.md)
 FOTA     := $(CORE)/fota/fota_record.c $(CORE)/fota/fota_plan.c $(CORE)/support/sha256.c

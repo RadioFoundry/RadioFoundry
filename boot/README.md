@@ -4,7 +4,7 @@
 A BL2 is a small program in front of the application, for a radio whose loader starts the application
 directly. There are four. Three are on HR_C7000 radios: `db25d/` (Radioddity DB25-D), `gd88/` and `gd88b/` (the
 GD-88's two SoCs). The fourth is the FOTA install, one Cortex-M stage with a part for each platform
-(`gd32f30x/`). A board turns its stage on in `board.mk` (`BOOT_STAGE`, `BOOT_SIZE`, `BOOT_DEFS`, `BOOT_SIGNATURE`);
+(`stm32u5/`, `gd32f30x/`). A board turns its stage on in `board.mk` (`BOOT_STAGE`, `BOOT_SIZE`, `BOOT_DEFS`, `BOOT_SIGNATURE`);
 `boot.mk` builds it with the board's compiler, and `make` writes `build/<board>/rfoundry_<board>_install.bin`: the
 stage, padded to its sector, followed by the application.
 
@@ -76,6 +76,7 @@ code must fit the smallest. The size is fixed once a radio has users, because th
 
 | Platform | Flash page, program unit | Loader's stub | Sleep until a cable goes in |
 |---|---|---|---|
+| `stm32u5` | 8 KB, 16 bytes (ECC) | `U5STUB_LOADER_MAX`, power word `U5STUB_POWER` | Stop 2, woken by D+ |
 | `gd32f30x` (GD32F30x, AT32F403A) | 8 KB (two FMC sectors, `fmc.c`), 4 bytes | the stub itself (`GD32STUB_IMAGE_MAX`, 8 KB), no power word | deep sleep, woken by an event on D+ (PA12) |
 
 At every start the stage:
@@ -96,7 +97,7 @@ At every start the stage:
    memory the image was built for. Vector table entries 7 and 8 carry the mark `RFAP` and the image's SRAM and flash
    needs in KB (`platform/cortexm/app_need.h`, the platform's `common.ld` `__mem_need`); the platform reads the chip's
    (`stage_mem_have`: the GD32F30x's density word; on the AT32F403A, flash from the same word and SRAM from EOPB0;
-   a platform that can't tell always passes). A
+   a platform that can't tell, such as the STM32U5, always passes). A
    short chip gets the no-application screen with "Invalid Firmware" / "Too Large", then the loader. Otherwise it turns
    off every LED the radio's bootloader may have left lit (`leds_off`), flashes the board's no-application LED in Morse U
    (`led_no_app`) and runs the loader (`boot/loader.c`): a USB
@@ -186,7 +187,7 @@ The stage's flow is shared by every Cortex-M platform (`stage.S`, `stage.c`, `st
 gives its part in `boot/<platform>/` (`boot.c`, `stage_platform.h`, `stage.mk`, the interface in `stage_port.h`). The
 flash port (`platform/cortexm/fota_iflash.c`) is shared too, over the platform's flash writer (`iflash.h`). The
 page is the install's unit, and the plan holds a hash of every page in one page, so a platform's page is at least
-8 KB. On a flash with ECC, a read of a page left torn by a power cut may raise an NMI; the platform's NMI handler
+8 KB. On a flash with ECC (the STM32U5), a read of a page left torn by a power cut may raise an NMI; the platform's NMI handler
 clears it and the read reports the page as unreadable, which the install treats as a mismatch. In the application the same port
 writes the staging area only. A board whose image stages in SPI NAND reads it through `drivers/flash/nand_fota`
 (`nand_fota_stage_flash`), and an ST7735 panel on a GPIO 8080 bus shares its bus code with the application

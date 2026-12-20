@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The Cortex-M flash stubs over WebSerial (the STM32F4 stub, docs/spec/stub-stm32f4.md, the GD32F30x stub,
-// stub-gd32f30x.md, and the AT32F43x stub, stub-at32f43x.md; one protocol engine, stub/common): updating a radio that already runs RadioFoundry without its
+// stub-gd32f30x.md, the AT32F43x stub, stub-at32f43x.md, and the STM32U5 stub, stub-stm32u5.md; one protocol engine, stub/common): updating a radio that already runs RadioFoundry without its
 // bootloader, ported from stub/f4stub.py (its protocol, its write order, its checks). A running RadioFoundry built with
 // CONFIG_STUB_ENTRY=y takes the stub over its debug link and jumps to it; the stub then reads and writes the internal
 // flash from the application base up (and on the STM32F4 the SPI flash). The bootloader's sectors are never written, so
@@ -27,6 +27,7 @@ export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it (the STM32F4 stub)
 export const GD32_MAGIC = 0x47445342, GD32_SECTOR = 0x1000, GD32_SECTORS = 768;	// 'GDSB'; the GD32F30x stub's 4 KB sectors, up to 3 MB
 export const AT32_MAGIC = 0x41545342, AT32_SECTOR = 0x1000, AT32_SECTORS = 1008;	// 'ATSB'; the AT32F43x stub's 4 KB sectors, up to 4032 KB
+export const U5_MAGIC = 0x55355342, U5_PAGE = 0x2000, U5_PAGES = 512;	// 'U5SB'; the STM32U5 stub's 8 KB pages, up to 4 MB
 export const MEM_INTERNAL = 0, MEM_SPI = 1;
 export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15, DRAW: 0x17 };
 export const BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
@@ -102,6 +103,13 @@ export function at32Sectors(flashKb = 1024) {
 	return out;
 }
 
+// [{index, addr, size}] the STM32U5 stub's engine sees: the 8 KB pages over the flash it reports, both banks
+export function u5Sectors(flashKb = 2048) {
+	const out = [];
+	for (let i = 0; i < Math.min(flashKb * 1024 / U5_PAGE, U5_PAGES); i++) out.push({ index: i, addr: FLASH_BASE + i * U5_PAGE, size: U5_PAGE });
+	return out;
+}
+
 // The targets (stub/f4stub.py TARGETS): HELLO's name, the ERASE / RESET magic, the header's magic and the first header
 // version that may feed the watchdog, the first protocol with CONFIG, the flash map, the watchdog the stub feeds, the
 // program unit (PROGRAM's alignment and length in bytes, and what the install's commit writes)
@@ -109,6 +117,7 @@ export const TARGETS = {
 	stm32f4: { key: "stm32f4", label: "STM32F4", hello: "F4STUB", magic: F4_MAGIC, hdrMagic: 0x48533446, hdrMinVersion: 3, configVersion: CONFIG_VERSION, sectors: f405Sectors, watchdog: "IWDG", unit: 4 },
 	gd32f30x: { key: "gd32f30x", label: "GD32F30x", hello: "GDSTUB", magic: GD32_MAGIC, hdrMagic: 0x48534447, hdrMinVersion: 1, configVersion: 1, sectors: gd32Sectors, watchdog: "FWDGT", unit: 4 },
 	at32f43x: { key: "at32f43x", label: "AT32F43x", hello: "ATSTUB", magic: AT32_MAGIC, hdrMagic: 0x48535441, hdrMinVersion: 1, configVersion: 1, sectors: at32Sectors, watchdog: "WDT", unit: 4 },
+	stm32u5: { key: "stm32u5", label: "STM32U5", hello: "U5STUB", magic: U5_MAGIC, hdrMagic: 0x48533555, hdrMinVersion: 1, configVersion: 1, sectors: u5Sectors, watchdog: "IWDG", unit: 16 },
 };
 
 // Whether the chip's flash size register (the loader's HELLO, the debug link's INFO_CHIP: the same register) reads less
@@ -526,7 +535,7 @@ export class F4Stub extends Stub {
 		return this.request(OP.ERASE, concat(num, be32(this.t.magic)), { retries: 0, timeout: ERASE_TIMEOUT });
 	}
 
-	// data (whole program units) at addr in pieces of up to 4 KB, all-0xFF pieces skipped
+	// data (whole program units: 4 bytes, 16 on the STM32U5) at addr in pieces of up to 4 KB, all-0xFF pieces skipped
 	// (erased already)
 	async program(addr, data) {
 		this.needConfigured();

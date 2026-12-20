@@ -152,6 +152,7 @@ The chip's own reset flags come first where they say what happened. A chip witho
 |---|---|---|
 | STM32F4 | `RCC_CSR` (RM0090 7.3.21), read and cleared at start-up. Every reset also sets the pin flag, and a power-on sets the brown-out flag too, so the order is watchdog, software, power-on, brown-out, pin | the backup SRAM, after the record |
 | GD32F30x | `RCU_RSTSCK` (GD32F30x user manual, RCU), read and cleared at start-up. Every reset also sets the pin flag (`EPRSTF`); no brown-out flag (a power-down reset sets `PORRSTF`); the low-power reset flag is never set up and counts as none. Order: watchdog (free or window), software, power-on, pin | the top 16 bytes of SRAM, above the record (2.4) |
+| STM32U5 | `RCC_CSR` (RM0456, RCC), read and cleared at start-up. Every reset also sets the pin flag; a power-on and a brown-out both set `BORRSTF`; the low-power and option byte resets are never set up and count as none. Order: watchdog (independent or window), software, power-on, pin | the top 16 bytes of SRAM, above the record (2.4) |
 | HR_C7000 | none: the POR, the reset pin and the watchdog drive one global reset (manual 2, 4.1) | `HRC_CRASH_BOOT`, the 16 bytes below the record. `hrc_restart` runs from RAM and writes `soft` by address |
 
 The boot stubs mark their own reset, not their entry, so a stub that hangs and is reset by the watchdog reads as the
@@ -256,8 +257,9 @@ A platform that uses the file:
 | a store | the `.kept` section at the top of its SRAM (below), or `CRASH_CM_OWN_STORE` in `platform.h` with its own `hal_crash_store`, `hal_crash_boot` and `hal_crash_ram_addr` |
 | no fault handlers | the file defines the HardFault, MemManage, BusFault, UsageFault and NMI handlers |
 
-The GD32F30x (`platform/gd32f30x/crash_gd32.c`) and AT32F43x (`platform/at32f43x/crash_at32.c`) use it with the
-`.kept` store. The STM32F4 still has its own copy (2.1).
+The GD32F30x (`platform/gd32f30x/crash_gd32.c`), AT32F43x (`platform/at32f43x/crash_at32.c`) and STM32U5
+(`platform/stm32u5/crash_u5.c`, an M33: the snapshot reads PSPLIM and EXC_RETURN below r4-r11) use it with the `.kept`
+store. The STM32F4 still has its own copy (2.1).
 
 The `.kept` store is for parts without backup SRAM a reset keeps (the GD32F30x's backup registers, 42 of 16 bits, don't
 hold the record). The store is the top 272 bytes of the image's SRAM instead: each board's `memory.ld` ends its `RAM`

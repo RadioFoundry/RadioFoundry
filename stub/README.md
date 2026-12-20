@@ -254,6 +254,19 @@ takes the same options as on a GD32F30x radio.
 Status (2026-10-31): built and host tested (`tests/host/at32stubTest.c`, and `f4stub_wire_check.py --at32`: the host tool
 against the real engine through a pipe). `CONFIG_STUB_ENTRY` is on for the platform. Nothing has run on a radio.
 
+## STM32U5 radios
+
+A fifth target of the same engine, for the STM32U5 radios behind a radio bootloader: the AT32F43x stub's record,
+staging and host flow on this chip's flash controller (8 KB pages, 16-byte programs), IWDG and OTG_FS core. Spec:
+[docs/spec/stub-stm32u5.md](../docs/spec/stub-stm32u5.md).
+
+| File | What |
+|---|---|
+| `stm32u5/` | entry, the flash controller (both banks, SWAP_BANK aware), the board record check, linker script and Makefile: `make -C stub/stm32u5` writes `build/stub-stm32u5/u5stub.bin` (about 7.7 KB, at most 8 KB); `make check` fails while the copy `f4stub.py` embeds differs |
+| `common/stubusb_dwc2.c` | the polled CDC-ACM device on a Synopsys DWC2 full-speed core by its base address, adopting RadioFoundry's device when it can. The STM32U5 stub uses it; the other DWC2 stubs still carry their own copies |
+
+HELLO's name is `U5STUB`. Status: built, checked by `f4stub.py --self-test` and used on a radio.
+
 ## HR_C7000 status
 
 Status (2026-10-17), universal stub, entry from a running RadioFoundry: on the DM-1801 Pro and the DM-32UV (its first stub run),
