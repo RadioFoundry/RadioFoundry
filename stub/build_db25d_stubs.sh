@@ -3,7 +3,7 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 #
 # Build the DB25-D runtime-entry stubs (the ones stubtool loads with --rfoundry-enter) for both RAM layouts:
-#   stub_db25d_rfoundry.bin      linked for 0x30000, 128 KB window   (a build without CONFIG_DMR: boards/db25d/fm_only.ld)
+#   stub_db25d_rfoundry.bin      linked for 0x30000, 128 KB window   (older builds without CONFIG_DMR)
 #   stub_db25d_rfoundry_dmr.bin  linked for 0x1D000, 72 KB window    (CONFIG_DMR=y: boards/db25d/memory.ld)
 # The base and size must match HRC_STUB_BASE / HRC_STUB_SIZE in boards/db25d/config.mk: the running firmware reports
 # them in STUB INFO and stubtool picks the image by that base. The monitor is position dependent, so a stub linked for

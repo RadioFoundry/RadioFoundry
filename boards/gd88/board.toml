@@ -3,7 +3,7 @@
 # The GD-88's registry entry (tools/boards.py, docs/dev/adding-a-radio.md): everything the tools, CI, the docs and the
 # web site know about this radio. It has two HR_C7000 SoCs: this board is SoC A, the main one; SoC B, the second
 # receiver, is boards/gd88b (part_of this board). Build facts stay in board.mk and config.mk, the memory layout in
-# boards/gd88/memory.ld and boards/gd88/fm_only.ld.
+# boards/gd88/memory.ld.
 
 id = "gd88"
 name = "Radioddity GD-88"

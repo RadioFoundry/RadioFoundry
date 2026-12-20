@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # The DB25-D PRO's registry entry (tools/boards.py, docs/dev/adding-a-radio.md): everything the tools, CI, the docs and
-# the web site know about this radio. Build facts stay in board.mk and config.mk, the memory layout in boards/db25d/fm_only.ld and
+# the web site know about this radio. Build facts stay in board.mk and config.mk, the memory layout in
 # boards/db25d/memory.ld.
 
 id = "db25d"
