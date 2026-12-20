@@ -1574,6 +1574,21 @@ run-u5stub: u5stubTest
 	./u5stubTest
 .PHONY: run-u5stub
 
+# The update mode's protocol engine on a simulated NAND (core/appupdate/app_update.c, docs/spec/app-update.md)
+TESTS   += appUpdateTest
+appUpdateTest: appUpdateTest.c $(CORE)/appupdate/app_update.c $(CORE)/appupdate/app_update.h $(ROOT)/hal/hal_app_update.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ appUpdateTest.c $(CORE)/appupdate/app_update.c
+
+TESTS   += appUpdateSim
+appUpdateSim: appUpdateSim.c $(CORE)/appupdate/app_update.c $(CORE)/appupdate/app_update.h $(ROOT)/hal/hal_app_update.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ appUpdateSim.c $(CORE)/appupdate/app_update.c
+
+run: run-appupdate
+run-appupdate: appUpdateTest appUpdateSim
+	./appUpdateTest
+	python3 app_update_wire_check.py ./appUpdateSim
+.PHONY: run-appupdate
+
 # FOTA: the BL2's swap install, rollback and record log under power cuts at every flash write
 # (core/fota, docs/spec/fota.md)
 FOTA     := $(CORE)/fota/fota_record.c $(CORE)/fota/fota_plan.c $(CORE)/support/sha256.c

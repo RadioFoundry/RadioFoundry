@@ -30,6 +30,7 @@
 #include "hal_rx2.h"
 #include "hal_temp.h"
 #include "hal_hwopt.h"
+#include "hal_app_update.h"
 #include "hal_fota.h"
 #include "hal_traits.h"
 
@@ -250,6 +251,11 @@ typedef struct {
 #if RFOUNDRY_HWOPTS
 	const hal_hwopt_t *hwopts;
 	uint8_t hwopt_count;
+#endif
+	// Optional: the update mode the application serves for the radio's bootloader (hal_app_update.h). NULL: none.
+	// Only in a build whose board.mk says BOARD_APP_UPDATE := y
+#if RFOUNDRY_APP_UPDATE
+	const hal_app_update_t *app_update;
 #endif
 	// Optional: the FOTA staging area and the application region (hal_fota.h, docs/spec/fota.md). NULL: none. Only in a
 	// CONFIG_FOTA build

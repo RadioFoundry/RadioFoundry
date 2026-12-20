@@ -20,6 +20,9 @@
 // The radio task is above input so a PTT edge is acted on as soon as it is queued; input is above the UI so a busy
 // redraw never delays a key scan.
 #include "board.h"
+#if RFOUNDRY_APP_UPDATE && CONFIG_HOSTLINK
+#include "appupdate/app_update_mode.h"
+#endif
 #include "hal_time.h"
 #include "codeplug/codeplug.h"
 #include "storage/storage.h"
@@ -141,6 +144,11 @@ static void startup_task(void *arg)
 	board.display->set_backlight(100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
+#if RFOUNDRY_APP_UPDATE && CONFIG_HOSTLINK
+	if (app_update_wanted()) {
+		app_update_mode();	// the update keys held: before storage_init and the tasks start writing
+	}
+#endif
 	if (board.flash != NULL && board.flash->late_init && board.flash->init != NULL) {
 		board.flash->init();	// a slow mount (NAND): now, with the splash up, not in board_init
 	}

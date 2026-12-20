@@ -37,6 +37,12 @@
 #define RFOUNDRY_TEMP		1
 #endif
 
+// The application serves the radio's update mode (board_t.app_update, core/appupdate, docs/spec/app-update.md): the
+// radio's bootloader installs from a copy the application staged
+#ifndef RFOUNDRY_APP_UPDATE
+#define RFOUNDRY_APP_UPDATE	1
+#endif
+
 // A hand mic whose held * and # are Quick and Context, on a radio with no key lock (board_t.no_key_lock,
 // docs/spec/ui.md): the UI's paths for it (board_no_key_lock())
 #ifndef RFOUNDRY_HELD_STAR_QUICK

@@ -14,6 +14,31 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Glyphs: utf8\n"
 
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_STATE_RECEIVING"
+msgid "Receiving the update"
+msgstr "正在接收更新"
+
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_STATE_DONE"
+msgid "Done. Restart the radio."
+msgstr "完成。请重启电台。"
+
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_STATE_FAILED"
+msgid "The update failed"
+msgstr "更新失败"
+
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_STATE_WAITING"
+msgid "Waiting for the computer"
+msgstr "等待电脑连接"
+
+#: core/appupdate/app_update_mode.c
+msgctxt "UPDMODE_TITLE"
+msgid "Update mode"
+msgstr "更新模式"
+
 #: core/satellite/ui.c
 msgctxt "SATELLITE_ERR_TLE_SAVE"
 msgid "Couldn't save satellite TLE"
