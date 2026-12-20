@@ -20,7 +20,8 @@ MCU_DEFS   += $(D578UV_DEFS)
 # With make stack-check's overhead and margin (336 bytes) that's 842, 648, 526, 688, 202 and 228 words, 0 to 16
 # bytes to spare. The UI task's depth moves with link-time optimization: inlining across the whole image put
 # 8 more bytes in a codeplug read's frame when unrelated code changed elsewhere, so its 0 spare is that margin
-MCU_DEFS   += -DRADIO_TASK_STACK=842 -DHOSTLINK_TASK_STACK=648 -DUI_TASK_STACK_WORDS=526 -DSTART_TASK_STACK=$(if $(filter y,$(CONFIG_POCSAG)),704,688)
+# Pager builds reserve extra host, UI and startup space for the maximal configuration.
+MCU_DEFS   += -DRADIO_TASK_STACK=842 -DHOSTLINK_TASK_STACK=$(if $(filter y,$(CONFIG_POCSAG)),666,648) -DUI_TASK_STACK_WORDS=$(if $(filter y,$(CONFIG_POCSAG)),572,526) -DSTART_TASK_STACK=$(if $(filter y,$(CONFIG_POCSAG)),704,688)
 MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=228
 # The debug log ring (core/debuglink/dlog.h): 1 KB, about 15 lines, for RAM
 MCU_DEFS   += -DDLOG_RING_BYTES=1024

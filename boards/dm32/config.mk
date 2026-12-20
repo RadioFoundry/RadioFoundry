@@ -49,6 +49,7 @@ endif
 # Left out of tools/ci.sh's maximal configuration: Chinese (about 48 KB, 27 KB of it the glyphs). With every other
 # language and YSF the maximal image doesn't fit the app region; the maximal builds of the radios with room still
 # carry Chinese
-MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+# The full feature set plus the pager exceeds flash. CI builds the pager separately (board.toml).
+MAXIMAL_SKIP := POCSAG LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y

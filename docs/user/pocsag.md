@@ -12,7 +12,7 @@ This local trial is off by default. This revision has software tests only. Do no
 From the repository root in a Linux shell with the host build prerequisites, run
 
 ```sh
-make -C tests/host -j2 pager-test
+make -C tests/host -j2 pager-panel-test
 make -C tests/host radioCoreTest uiFlowTest
 tests/host/radioCoreTest
 tests/host/uiFlowTest
@@ -26,6 +26,8 @@ make BOARD=BOARD_ID CONFIG_POCSAG=n BUILD=build/pager-off
 ```
 
 Keep FM, DMR, channel editing and at least one air mode enabled. The example disables P25 trunking for memory headroom.
+
+Some boards cannot fit the pager alongside every feature in the maximal build. Their board files keep the original maximal configuration and add a separate **pager** CI build. To see the exact options, run `python3 tools/boards.py builds BOARD_ID --extra` and look for the pager row. Use its make assignments with a fresh build directory. The pager profile leaves out P25 trunking and Phase 2. On RAM-constrained boards it also leaves out APRS and either P25 and YSF or PPP and hotspot operation. These options apply only to that profile. Explicit combinations that exceed memory still fail at link time.
 
 ## Set up the pager
 

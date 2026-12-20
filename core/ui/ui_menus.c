@@ -1766,6 +1766,12 @@ static bool ced_is_p25(const channel_t *ch)
 }
 
 #if CONFIG_CHANNEL_LIST
+// Imported pager channels stay receive-only even without the mode editor.
+static bool ced_is_pager(const channel_t *ch)
+{
+	return ch->kind == CODEPLUG_KIND_POCSAG || ch->mode == RADIO_MODE_POCSAG;
+}
+
 // The same for NXDN
 static bool ced_is_nxdn(const channel_t *ch)
 {
@@ -3178,7 +3184,7 @@ enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_YSF, CED_PAGER, CED_KIND, CED_STE
 
 static uint8_t ced_step_of(const channel_t *ch)
 {
-	if (ch->kind == CODEPLUG_KIND_POCSAG || ch->mode == RADIO_MODE_POCSAG)
+	if (ced_is_pager(ch))
 		return CED_PAGER;
 	if (ced_is_p25(ch))
 		return CED_P25;
@@ -3451,7 +3457,7 @@ static void ced_build(void)
 #endif
 	ced_n = 0;
 	for (uint8_t r = 0; r < CE_COUNT; r++) {
-		if (ced_step_of(&ced_ch) == CED_PAGER && r > CE_MODE && r != CE_RX && r < CE_ZONES)
+		if (ced_is_pager(&ced_ch) && r > CE_MODE && r != CE_RX && r < CE_ZONES)
 			continue;
 		if (r == CE_AES && (!CONFIG_DMR_AES || (!ced_keys_available && ced_ch.kind != CODEPLUG_KIND_DMR_AES) || !dmr || into || (ced_ch.kind && ced_ch.kind != CODEPLUG_KIND_DMR_AES)))
 			continue;
@@ -3713,7 +3719,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		break;
 	case CE_MODE:
 		// What the radio does with it: a listen band is AM or FM whatever the channel says
-		if (ced_step_of(ch) == CED_PAGER)
+		if (ced_is_pager(ch))
 			sb_str(&b, "POCSAG RX");
 		else if (ced_is_p25(ch))
 			sb_str(&b, "P25");
