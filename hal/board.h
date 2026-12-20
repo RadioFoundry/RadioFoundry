@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "hal_display.h"
 #include "hal_input.h"
+#include "hal_bt.h"
 #include "hal_radio.h"
 #include "hal_power.h"
 #include "hal_flash.h"
@@ -156,13 +157,15 @@ typedef struct {
 	// Optional, a board whose modem plays the voice (CAP_MODEM_VOICE, no vocoder): VERSION's codec= for the modem's own
 	// voice code, "<chip>-<software version>" as the modem reports it, "<chip>-unknown" until it answers. NULL: none
 	const char *(*modem_codec)(void);
-	// Optional: true when the modem's software version can't carry the voice of the air modes (P25, NXDN); PTT there
-	// is refused (TXDENY_MODEM_VERSION). NULL, or false: supported, or not known yet
+	// Optional: true when the modem's software version can't carry the voice of the air modes (P25, NXDN, YSF); PTT
+	// there is refused (TXDENY_MODEM_VERSION). NULL, or false: supported, or not known yet
 	bool (*modem_version_unsupported)(void);
 	// True while something the boot screen should cover is still starting (a baseband booting); the UI holds the
 	// splash until it is false, so it must end by itself. NULL: the splash has its fixed time only
 	bool (*boot_busy)(void);
 	const hal_stream_t *host_port;	// the link to a host computer (MMDVM hotspot, CPS); NULL if none
+	// Optional: the Bluetooth module (CONFIG_BT; drivers/bluetooth, docs/spec/bluetooth.md). NULL: none
+	const hal_bt_t *bt;
 	// Optional: line i of a board diagnostics page (raw readings for bench checks); false past the last line
 	bool (*diag_line)(uint8_t i, char *buf, uint8_t len);
 	// Optional: zero the counters behind diag_line (the debug link's RESET_COUNTERS)
@@ -257,7 +260,18 @@ static inline const char *board_codec_id(void)
 	return hal_vocoder_id(board.vocoder);
 }
 
-// The entries of board.bands in force now: the receive-only extension counts only while it is on
+// The band table in force, band_count entries: board.bands, or on a board built with BOARD_BANDS_ALT (board.mk) the
+// board's own pick, one table per hardware variant start-up finds (another RF section with other synthesizer edges)
+#ifdef BOARD_BANDS_ALT
+const band_t *board_bands(void) __attribute__((pure));
+#else
+static inline const band_t *board_bands(void)
+{
+	return board.bands;
+}
+#endif
+
+// The entries of board_bands() in force now: the receive-only extension counts only while it is on
 static inline uint8_t board_band_count(void)
 {
 #if defined(CONFIG_RX_EXT) && !CONFIG_RX_EXT
@@ -290,11 +304,11 @@ static inline bool board_has_battery(void)
 	return (board.caps & CAP_NO_BATTERY) == 0;
 }
 
-// hz is in one of the radio's bands (board.bands), and one that may transmit when need_tx
+// hz is in one of the radio's bands (board_bands()), and one that may transmit when need_tx
 static inline bool board_in_band(uint32_t hz, bool need_tx)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		if (hz >= b->lo_hz && hz <= b->hi_hz && (b->tx || !need_tx)) {
 			return true;
 		}
@@ -339,18 +353,18 @@ static inline const hal_hwopt_t *board_hwopt_pending(void)
 static inline bool board_can_tx(void)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		if (board.bands[i].tx) {
+		if (board_bands()[i].tx) {
 			return true;
 		}
 	}
 	return false;
 }
 
-// The transmit band hz is in (an index into board.bands), or -1
+// The transmit band hz is in (an index into board_bands()), or -1
 static inline int board_tx_band(uint32_t hz)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		if (b->tx && hz >= b->lo_hz && hz <= b->hi_hz) {
 			return i;
 		}
@@ -397,26 +411,6 @@ static inline void board_gps_enable(bool on)
 	if (board.gps != NULL && board.gps->enable != NULL) {
 		board.gps->enable(on);
 	}
-}
-
-// Settings > Connections > Bluetooth took effect: use the module or ignore it (hal_input_t.bt_enable; a board
-// without a module has nothing to do)
-static inline void board_bt_enable(bool on)
-{
-	if (board.input != NULL && board.input->bt_enable != NULL) {
-		board.input->bt_enable(on);
-	}
-}
-
-// A Bluetooth module answered at start-up (hal_input_t.bt_stats, with CONFIG_BT_PTT): its setting does something
-static inline bool board_has_bt(void)
-{
-	if (board.input == NULL || board.input->bt_stats == NULL) {
-		return false;
-	}
-	hal_bt_stats_t st;
-	board.input->bt_stats(&st);
-	return st.present;
 }
 
 // The radio has a GPS receiver now: CAP_GPS with the driver built and, where the board detects the module at run time,

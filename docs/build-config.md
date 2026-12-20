@@ -11,7 +11,7 @@ before the platform's: both use `?=`, which keeps the first value set, so the bo
 make BOARD=<id>                          # the board's defaults
 make BOARD=<id> CONFIG_DMR=n             # FM only
 make BOARD=<id> CONFIG_VFO=n             # programmed channels only
-make BOARD=<id> CONFIG_DISPLAY_INSET=3   # smaller screen margins
+make BOARD=<id> DISPLAY_INSET=3          # smaller screen margins
 make BOARD=<id> BAND=vhf                 # a build option, on a board that has one: build/<id>-vhf
 ```
 
@@ -26,7 +26,7 @@ the resolved switches.
 
 Every feature is on by default wherever the radio has what it needs. A board turns a feature off only for hardware
 it lacks, for board code not written yet, or when the image doesn't fit, and then the most obscure large features go
-first. Bench diagnostics such as `CONFIG_AUDIO_PROBE` stay off.
+first. Bench diagnostics (`CONFIG_BENCH_DIAG`) stay off.
 
 A feature that needs a part only some radios have (a vibration motor, a GPS receiver, SPI NAND) is a hardware switch:
 `hardware = "..."` on its entry in `tests/hil/features.toml`. Each board then builds it, lists it in
@@ -97,13 +97,13 @@ below are for an STM32F4 radio.
 | `CONFIG_DTMF` | = FM (n where the tone path isn't written) | DTMF digits sent from the keys while PTT is held on FM (`docs/spec/radio-features.md` 3.7) |
 | `CONFIG_VOX` | = FM (n where the mic level hook isn't written) | voice-operated transmit on FM, from the microphone level (`hal_power_t.mic_level`; `docs/spec/radio-features.md` 3.4) |
 | `CONFIG_SPEAKER_SELECT` | y | Settings > Sound > Hand mic speaker: a speaker the radio has besides the one in its body, switched on beside it (`hal_radio_t.speaker_select`, `docs/spec/radio-features.md` 4.2a). A board with no such speaker shows no row, so the switch costs it only the setting's text |
-| `CONFIG_BATTERY_SAVE` | = FM | receiver duty cycling on an idle FM channel (`docs/spec/radio-features.md` 5.4) |
 | `CONFIG_VIBRATE` | n (radios with a vibration motor: y) | vibration alerts on the board's motor (`hal_power_t.vibrate`) for messages, call alerts, private calls and emergencies, and Settings > Sound > Vibrate (`docs/spec/radio-features.md` 4.1). No radio on main has a motor yet; a board without one shows the row dimmed |
-| `CONFIG_BT_PTT` | n (radios with a Bluetooth module on a UART: y) | Bluetooth PTT and keys: the module's PTT button and its hand mic's PTT and keys, read from the module's AT lines (`drivers/input/bt_at`, `hal_input_t.bt_stats`; `docs/spec/radio-features.md` 3.8). Audio stays with the module and isn't written |
+| `CONFIG_BT` | n (radios with a Bluetooth module on a UART: y) | Bluetooth: the module's set-up, its PTT button and speaker mics, pairing and the paired list, Settings > Connections > Bluetooth (`drivers/bluetooth`, `core/bt`, `hal_bt_t`; [bluetooth.md](spec/bluetooth.md)) |
+| `CONFIG_BT_AUDIO` | = BT | Bluetooth audio: received audio to a headset or car kit, its microphone into the transmitter, and the levels ([bluetooth.md](spec/bluetooth.md) 5). Needs BT |
+| `CONFIG_BT_HOSTLINK` | n | the host link over the module's serial data link, as its second port, and the module's bring-up commands on the debug link ([bluetooth.md](spec/bluetooth.md) 6, [debuglink.md](spec/debuglink.md) 3.31, 8). Anyone paired has every debug link command but STUB, so off by default. About 3 KB RAM. Needs BT and HOSTLINK |
 | `CONFIG_GPS` | y (radios without a GPS receiver: n) | the GPS receiver: the board's module driver and its NMEA input (`drivers/gps`, `platform/*/gps*`, `CAP_GPS`). Off, the radio has no GPS; DMR GPS Info, LRRP and APRS send the fixed position when one is set (`docs/spec/position.md`) |
-| `CONFIG_APRS` | = FM, where one backend can be on | APRS (`core/aprs`, `docs/spec/aprs.md`): the engine: our position sent by the beacon triggers, its settings and its page. It needs at least one of the two backends below, so `CONFIG_DMR=n` turns APRS off where AFSK is off (not written for the radio, or `CONFIG_APRS_AFSK=n`). Transmit stays off until the user turns it on. About 2.8 KB RAM with both |
+| `CONFIG_APRS` | = FM, where one backend can be on | APRS (`core/aprs`, `docs/spec/aprs.md`): the engine: our position sent by the beacon triggers, its settings and its page. With DMR it sends positions over DMR (LRRP or UDT reports to a gateway ID; it builds the DMR data core), and on FM through `CONFIG_APRS_AFSK` below. It needs one of the two, so `CONFIG_DMR=n` turns APRS off where AFSK is off (not written for the radio, or `CONFIG_APRS_AFSK=n`). Transmit stays off until the user turns it on. About 2.8 KB RAM with both |
 | `CONFIG_APRS_AFSK` | = APRS and FM | APRS on FM: position, status and message packets as AX.25 / Bell 202 AFSK through `board.afsk`, a KISS TNC on the host port. Off, APRS goes over DMR only and nothing of AX.25 is built |
-| `CONFIG_APRS_DMR` | = APRS and DMR | APRS over DMR: positions as LRRP or UDT reports to a gateway ID. It builds the DMR data core. Off, APRS is FM only |
 | `CONFIG_APRS_RX` | = APRS_AFSK (n where no receive audio is written) | APRS receive: the AFSK demodulator on the board's received audio, station list, messages to us with acks, the digipeater. Useful only where the board can sample received audio: its own AFSK receive path, or FM receive audio on the PCM stream (`docs/spec/aprs.md` 5.3). About 6 KB RAM more |
 | `CONFIG_GPS_SKY` | = GPS | the GPS screen under Tools > Position: satellites on a sky plot and signal bars, fix quality, grid locator (`core/position/nmea_sky.c`, `core/ui/ui_gps.c`; `docs/spec/ui.md` 2.3). Off, that page is text |
 | `CONFIG_SATELLITE_TLE` | y when `DEBUGLINK=y` (full and amateur; n in commercial or when `DEBUGLINK=n`; a board may default it off for flash limits) | satellite TLE inventory transfer and tracking support (`docs/spec/satellite.md`); radios with a dedicated data-flash range store up to 10 records, using 12 KB from update staging. The board must also have enough program flash for the feature |
@@ -111,13 +111,11 @@ below are for an STM32F4 radio.
 | `CONFIG_DMR` | y | DMR voice: modem driver, call stack, AMBE FEC, vocoder hosting, PCM audio |
 | `CONFIG_DMR_PRIVACY` | = DMR | basic privacy (Motorola / Anytone BP) on the voice path, `core/dmr/dmrPrivacy.c` (`docs/spec/dmr-voice.md` 5) |
 | `CONFIG_DMR_AES` | = DMR_PRIVACY | AES-256 voice encryption (DMRA, PI header ALG 0x25), RX and TX on channels bound to a traffic key in the codeplug, `core/dmr/dmrAes.c` (`docs/spec/dmr-voice.md` 5.1) |
-| `CONFIG_DMR_TALKER_ALIAS` | = DMR | talker alias decode and our own alias TX (`docs/spec/dmr-voice.md` 3) |
 | `CONFIG_DMR_GPS` | = DMR | ETSI GPS Info in the embedded LC (FLCO 8): the caller's position on the receive screen (with distance and bearing when ours is known), in Recent and on the debug link; ours sent in the alias superframes when Settings > Location > Send in DMR calls is on and there is a position (GPS, host, fixed: `docs/spec/position.md`; no APRS needed; `docs/spec/dmr-voice.md`) |
 | `CONFIG_DMR_SMS` | = DMR | text messages: ETSI IP text (the default format) and ETSI defined short data, received (inbox, ETSI response) and sent (docs/spec/dmr-data.md 5) |
 | `CONFIG_DMR_TMS` | = DMR_SMS | Motorola TMS format support for text messages: TMS receive (inbox, the TMS ACK) and send with retries, the Motorola entry of the format setting. Off: a TMS heard is neither kept nor acknowledged (confirmed data still gets its ETSI response; the IP gateway still forwards it) and a stored TMS default sends ETSI IP text (docs/spec/dmr-data.md 5.1) |
 | `CONFIG_DMR_ARS` | = DMR | ARS registration with a presence server, at power-up and channel change, refreshed (off until a server ID is set) |
 | `CONFIG_DMR_LRRP` | = DMR | LRRP location answers (a radio without GPS answers "no fix"); builds core/dmr/dmrLrrp.c into the image |
-| `CONFIG_DMR_SIGNALING` | = DMR | CSBK signaling: call alert and radio check, answered and sent |
 | `CONFIG_DMR_EMERGENCY` | = DMR | DMR emergency: the alarm CSBK, the emergency call with hot mic, the alert heard (`spec/dmr-emergency.md`) |
 | `CONFIG_DMR_ROAMING` | = DMR | DMR repeater roaming: per-zone roaming between repeater sites with the same talkgroup, chosen by base station sync with our color code and signal, passive (an optional wake probe sends a standard BS_Dwn_Act); Tools > Roaming, the Home chip (`docs/spec/dmr-roaming.md`). About 1 KB RAM |
 | `CONFIG_DMR_TRUNK` | = DMR | DMR Tier III trunking, the mobile station side (`docs/spec/dmr-trunking.md`): trunked systems and channels from the codeplug, the control channel receiver, calls followed to their payload channels. Off: a trunked channel is parked (`docs/spec/channel-modes.md` 6) |
@@ -131,7 +129,6 @@ below are for an STM32F4 radio.
 | `CONFIG_NET_TCP` | = DMR_IP_GATEWAY | a minimal TCP for the radio's own services on the USB network link, never over RF (`core/net`, `docs/spec/tcp-services.md`). About 4.6 KB RAM (4 connections) |
 | `CONFIG_NET_KISS` | = NET_TCP and APRS | KISS over TCP on port 8001 for APRS programs, bridged to the APRS KISS TNC (`docs/spec/tcp-services.md` 4). About 0.8 KB RAM |
 | `CONFIG_NET_HTTP` | = NET_TCP | the HTTP status server on port 80: a page, the status and the debug link's view sections as JSON, the screen as a BMP (`docs/spec/tcp-services.md` 5). About 3.2 KB RAM |
-| `CONFIG_NET_HTTP_GZIP` | = NET_HTTP | the status server's static files (`core/net/http_assets/`) stored gzip compressed at build time and served with `Content-Encoding: gzip` (`tools/gen_http_assets.py`, `docs/spec/tcp-services.md` 5); off: stored and served as they are, about 19 KB more flash with `CONFIG_NET_WEBCTL` |
 | `CONFIG_NET_WEBCTL` | = NET_HTTP | web control on the status server: `/ws` (WebSocket, RFC 6455) for the radio's front panel page, keys, status and receive audio, and for programs on the host: zone and channel select and step, the board GPS's fix (`docs/spec/tcp-services.md` 5.1, 8). About 13 KB flash with the page, 1 KB RAM |
 | `CONFIG_NET_RIGCTL` | = NET_TCP | Hamlib rigctld on port 4532: frequency, mode, PTT (from the host only, rate limited), S meter for loggers and SDR programs (`docs/spec/tcp-services.md` 6). About 0.8 KB RAM |
 | `CONFIG_NET_USRP` | = DMR_IP_GATEWAY | USRP voice over UDP on port 34001: the receiver's audio to AllStarLink / DVSwitch / a bridge with the squelch as keyup, the peer's keyup frames transmitted (FM through the board's audio tap, DMR through the encoder; `docs/spec/usb-audio.md` 9.1). About 5.6 KB RAM |
@@ -147,10 +144,9 @@ below are for an STM32F4 radio.
 | `CONFIG_P25_PHASE2` | = P25_TRUNK | P25 Phase 2 (TDMA) voice channel receive (`docs/spec/p25-phase2.md`): the follower takes a grant on a two-slot carrier, and the receive engine on the soft modem decodes the slot's signaling and voice, which plays through the DMR vocoder. Needs P25_TRUNK and DMR |
 | `CONFIG_NXDN` | = DMR | NXDN conventional voice at 4800 and 9600 bit/s (`docs/spec/nxdn.md`): the frame codec, receive, the call layer and its engine, and the air interface under them. The radio core's NXDN mode (the VFO's mode tile, a temporary mode change, the debug link), RAM settings, the home screen; NXDN conventional channels in the codeplug (`docs/spec/nxdn-codeplug.md`); voice through the DMR side's vocoder path. Needs `DMR`. With P25 on and no lending vocoder it shares P25's engine memory |
 | `CONFIG_NXDN_SCRAMBLER` | = NXDN | 15-bit NXDN Scrambler for conventional voice calls. Needs `NXDN`. |
-| `CONFIG_AIR_RAW` | n | diagnostics: debug link commands that open an air interface session and move raw symbols and tap samples, for bench tests (`docs/spec/debuglink.md`). Needs P25 or NXDN (an air-framed mode) and DEBUGLINK |
-| `CONFIG_SFR` | = DMR (n where the modem can't) | single frequency repeater: MMDVM SFR (the hotspot, duplex with RX = TX) and Standalone SFR (the repeater and user roles of a channel, `docs/spec/sfr.md`) |
-| `CONFIG_SFR_CWID` | = SFR | the standalone SFR repeater's periodic CW ID: the callsign from the radio name in Morse, in FM on the channel (`sfr.md` 4). Off: the setting isn't offered |
-| `CONFIG_SFR_DUALPATH_RX` | = SFR | the SFR user receive mode "Dual-path RX": a voice frame whose FEC failed is taken from the other copy of the call. Off: the mode isn't offered |
+| `CONFIG_YSF` | = DMR | YSF (C4FM) voice (`docs/spec/ysf.md`) in both of its submodes, DN and VW, which have no switches of their own: the frame codec, receive, the call layer and its engine, and the air interface under them. The radio core's YSF mode (the VFO's mode tile, a temporary mode change, the debug link), RAM DG-IDs, the home screen, positions in DN calls, the radio ID made from the MCU's unique ID; YSF channels in the codeplug (`docs/spec/ysf-codeplug.md`); DN's voice through the DMR side's vocoder path, VW's through the full-rate codec and voice path P25 uses too, which YSF brings where P25 is off. Needs `DMR`. Runs in P25's memory, or with no lending vocoder in a block it shares with NXDN |
+| `CONFIG_AIR_RX_ADAPT` | = YSF | the soft modem's adaptive receive options: an equalizer and a CTCSS / DCS remover that a mode's profile asks for in `rx_opts`, in memory its engine lends (`docs/spec/air-interface.md` 6.3). On with YSF, the mode that asks for them; P25 and NXDN don't. Needs P25, NXDN or YSF (an air-framed mode) and `SUBTONE` (the standard tone and code lists) |
+| `CONFIG_SFR` | = DMR (n where the modem can't) | single frequency repeater: MMDVM SFR (the hotspot, duplex with RX = TX) and Standalone SFR (the repeater and user roles of a channel, `docs/spec/sfr.md`), with the user's Dual-path RX mode and the repeater's periodic CW ID (`sfr.md` 4) |
 | `CONFIG_AM_RX` | = `CONFIG_FM` | air band AM receive: an FM channel or the VFO in 108-137 MHz is received in AM on a board with `CAP_AM_RX` and `rx_am`, transmit there refused, the board's AM squelch value, 8.33 kHz steps (`docs/spec/airband-and-broadcast.md` 3); needs FM. Off on boards whose receiver has no AM (`BOARD_UNSUPPORTED`) |
 | `CONFIG_BCAST_FM` | y | broadcast FM receive: an FM channel or the VFO in the range of a second receiver chip (`hal_bcast.h`) plays on it, transmit there refused, the FM broadcast step setting (`core/radio/radio_bcast.c`, the board's tuner glue; `docs/spec/airband-and-broadcast.md` 4). Off on boards without one |
 | `CONFIG_RX_EXT` | y (n on a radio whose chip documents give no range) | receive past the band table: the board's receive-only range, switched on in Settings > Advanced ([radio-features.md](spec/radio-features.md) 6.2) |
@@ -168,21 +164,16 @@ below are for an STM32F4 radio.
 | `CONFIG_DEBUG_MEM` | = DEBUGLINK | peek and poke on the debug link (`docs/spec/debuglink.md` 3.24): reads of any address, and, armed with a key, writes, bit sets and clears and GPIO pin changes (`core/debuglink/dl_mem.c`). On a second SoC with its own debug link server too. About 700 bytes flash |
 | `CONFIG_CPS_OPENFW` | = HOSTLINK | open-firmware CPS protocol on the host port (USB serial, or the programming cable's UART; qdmr, the open-firmware CPS, `tools/cps_client.py`): codeplug read / write, radio info (`docs/spec/cps-protocol.md` 2). The settings store and the sector journal (`docs/spec/settings-store.md`) are always built |
 | `CONFIG_CPS_FAST` | = CPS_OPENFW and (DEBUGLINK or STUB_ENTRY) | the fast codeplug protocol, command 0x1C on the debug link or the stub entry's own listener (`docs/spec/cps-fast.md`): the same codeplug image in 4 KB blocks, blank blocks reported and not sent, CRC-32 sums so a host moves only the blocks that changed, LZ4 both ways, writes staged and committed under a power-cut safe record where the board has a staging area (through the sector journal otherwise), the codeplug re-read at the end. Needs `CONFIG_CPS_OPENFW`, and `CONFIG_DEBUGLINK` or `CONFIG_STUB_ENTRY`. No buffer of its own (it streams through the storage sector buffer and the listener's reply). About 3.4 KB flash and 0.2 KB RAM |
-| `CONFIG_VFO` | y | tuning a frequency by hand, and Copy to VFO from a channel (about 0.6 to 0.7 KB, no switch of its own) |
-| `CONFIG_VFO_FM` | = VFO and FM | analog VFO |
-| `CONFIG_VFO_DMR` | = VFO and DMR | digital VFO: the VFO can be a DMR channel with its own color code, slot and talk target, and the Mode tile switches it FM / DMR (needs both VFO kinds; `docs/spec/dmr-voice.md` 2.1). About 0.3-1.1 KB flash. Off, the VFO is analog and nothing about it changes |
+| `CONFIG_VFO` | y | tuning a frequency by hand, and Copy to VFO from a channel: an analog VFO with `CONFIG_FM`, a digital one with `CONFIG_DMR` (its own color code, slot and talk target; the Mode tile switches it FM / DMR, `docs/spec/dmr-voice.md` 2.1) |
 | `CONFIG_DIAG` | y | the diagnostics page |
-| `CONFIG_BACKLIGHT_TEST` | n | backlight test pages for bench work ([backlight-curve.md](testing/backlight-curve.md)). About 1.5 KB |
+| `CONFIG_BENCH_DIAG` | n | bench diagnostics, never for a release. Each part is built where the build has what it needs: the audio path probe (debug link command 0x10 reads and writes the audio chip's registers and measures the PCM stream, `docs/spec/debuglink.md` 3.14; with DEBUGLINK and DMR; a board without an audio tap answers unavailable), raw air interface sessions (debug link commands that move raw symbols and tap samples, `docs/spec/debuglink.md` 3.28; with DEBUGLINK and P25, NXDN or YSF) and the backlight test pages (on a radio with a display, [backlight-curve.md](testing/backlight-curve.md)). About 6 KB flash and 2 KB RAM with all three. CI builds it in the `bench-diag` configuration of the boards that list one (`[ci] extra` in `board.toml`), not in maximal |
 | `CONFIG_CRASH_LOG` | y | the crash log: a CPU fault, a task stack overflow, running out of heap or a failed assertion keeps a record (registers, fault status, task, stack words) where a reset doesn't clear it and restarts the radio; the next start takes it up, the debug link and (with `CONFIG_CRASH_SCREEN`) **Settings > Advanced > Crash log** show it (`core/crash`, `docs/spec/crash-log.md`). Needs no other feature. About 2.8 KB flash and 1.4 KB RAM (mostly the fault path's own stack), and 32 bytes more idle task stack. Off: a crash stops the radio until a power cycle |
 | `CONFIG_CRASH_SCREEN` | = `CRASH_LOG` | **Settings > Advanced > Crash log**: the record's summary and Clear, and the controls of the crash report (`docs/spec/crash-log.md` 5.2). Needs `CONFIG_CRASH_LOG`. About 1.9 KB flash. Off, the debug link still shows the record |
-| `CONFIG_CRASH_REPORT` | = `CRASH_SCREEN` with DMR | sends the crash log's packed record as one UDP datagram (port 4090) over DMR to a codeplug contact, from the Crash log screen or after the restart (Off, Ask, Auto) (`docs/spec/crash-log.md` 5). Needs `CONFIG_CRASH_SCREEN` and `CONFIG_DMR`; brings in the DMR data core. About 1.5 KB flash |
-| `CONFIG_WATCHDOG` | y | the hardware watchdog: `main()` starts it (the STM32 IWDG, about 5 s; the HR_C7000's, 4 s) and the idle task feeds it, so a hang or a starved system resets the radio (`docs/spec/watchdog.md`). With the debug link, command 0x1D and the `watchdog` view section test it on the bench. Needs no other feature. About 0.6-1.2 KB flash, 1.4 KB on the HR_C7000 radios. Off: no watchdog runs |
 | `CONFIG_SUPPORT_INFO` | y | the support info (`docs/spec/support-info.md`): About shows the build's source, the firmware image's hash and the radio's chips, and debug link command 0x25 gives the same to the web site's support download. Worked out only when About opens or a host asks, never at start-up. Needs no other feature. About 2.5-3 KB flash and 515 bytes RAM. Off: VERSION keeps source= and repo=, command 0x25 answers status 4 |
 | `CONFIG_FAULT_TRACE` | y (n where the one UART is not free) | the fault trace: a CPU fault prints its registers on the host UART, three framed lines a second apart, then the record and the restart (`docs/spec/crash-log.md` 2.3, `tools/rfoundry_fault_trace.py`); without the crash log the radio restarts too. Needs a host port on a UART: the HR_C7000 radios. About 600 B flash. Off: straight to the record and the restart |
 | `CONFIG_NAND_STORAGE` | n (y on a radio with SPI NAND) | the core's storage (settings, sector journal, codeplug areas) on SPI NAND: the NOR-like 4 KB sector layer over the board's own block range (`drivers/flash/nand_sectors`, `docs/spec/nand-sectors.md`) and the NAND driver's write side. Off, a NAND radio runs on the default settings and stores nothing. Radios with SPI NOR don't use it. About 6.6 KB flash and 1.5 KB RAM where used (no page buffer). A board may add a block-mapped range for the ID database (`drivers/flash/nand_blocks`, `docs/spec/nand-blocks.md`): about 3.8 KB flash and 3 bytes of RAM per 128 KB block |
 | `CONFIG_CHANNEL_LIST` | y | the hub's Channels list: every codeplug channel by number, and a channel's settings (`docs/spec/ui.md` 2) |
 | `CONFIG_CHANNEL_EDIT` | = `CHANNEL_LIST` | editing a channel on the radio, New channel from current settings, keypad text entry (`docs/spec/ui.md` 2.1). Needs `CONFIG_CHANNEL_LIST`; without it the channel's settings are read only |
-| `CONFIG_VOLUME_BAR` | y | the volume bar over the screen for 3 s when a knob the MCU reads turns (`docs/spec/radio-features.md` 4.2). About 1 KB flash. Off, turning the knob shows nothing |
 | `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | the zone editor in a zone's list: add, move, copy here and remove channels; rename, copy and delete zones (`docs/spec/ui.md` 2.2). Needs `CONFIG_CHANNEL_EDIT`; without it a zone's list only goes to its channels |
 | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | the contact editor: a new contact from Find's Create contact or Save as contact in actions (`docs/spec/ui.md` 2.4). Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR`; without it contacts come only from a CPS |
 | `CONFIG_KEY_ASSIGN` | y | key assignment: Settings > Keys and the codeplug's quick-key slots say what the board's programmable keys do (`docs/spec/ui.md` 3.1) |
@@ -203,44 +194,53 @@ below are for an STM32F4 radio.
 | `CONFIG_LANG_DEFAULT_ZH` | n | The radio starts in Chinese, as `CONFIG_LANG_DEFAULT_ES`. Needs `CONFIG_LANG_ZH` |
 | `CONFIG_CJK_GLYPHS` | `CONFIG_LANG_ZH` | The CJK glyph table (`core/ui/cjk_font_data.c`, built by `tools/cjkfont.py`; the face's ~128 KB rodata). Off while `CONFIG_LANG_ZH` stays on keeps the translated Chinese menus but drops the glyphs, for a board too small to show Chinese (it draws boxes for any Chinese). Needs `CONFIG_LANG_ZH` |
 | `CONFIG_UI_COLOR` | y (n on a monochrome radio) | color screen settings: Theme, Highlight color and Filled status bar in Settings > Display (`docs/spec/ui.md` 5, 8). Off: no such rows, the dark theme's colors. About 600 B; off for radios whose only screen is monochrome |
-| `CONFIG_AUDIO_PROBE` | n | diagnostics: debug link command 0x10 reads / writes the audio chip's registers and measures the PCM stream, for the USB audio bench tests (`docs/spec/debuglink.md` 3.14); needs DEBUGLINK and DMR; about 2 KB RAM and 2.2 KB flash. Never for a release; CI builds it in one board's `audio-probe` configuration (with `LTO=1`: the default image has no room for it without), not in maximal. A bench image without LTO: add `CONFIG_SNMP=n` |
 | `CONFIG_UI_SETTINGS` | y | the Settings menu on the radio; off: settings keep their stored values and are set with qdmr (`docs/spec/ui.md` 5) |
 
 Derived (not set by hand): `CONFIG_DMR_DATA_CORE`, the shared packet data / CSBK code, on when any data feature is;
 `CONFIG_DMR_AIR_QUEUE`, the data service's TX queue (`docs/spec/dmr-data.md` 12.6), on with `CONFIG_DMR_IP_GATEWAY` or
-`CONFIG_ZONE_SHARE`. `CONFIG_AIR` (the air interface) is on with `CONFIG_P25` or `CONFIG_NXDN`; `CONFIG_IMBE` (the
-full-rate voice decoder) follows `CONFIG_P25` (except on a board with `BOARD_NO_PCM` and without `BOARD_MODEM_PCM`,
+`CONFIG_ZONE_SHARE`. `CONFIG_AIR` (the air interface) is on with `CONFIG_P25`, `CONFIG_NXDN` or `CONFIG_YSF`; `CONFIG_IMBE` (the
+full-rate voice codec and its voice path) follows `CONFIG_P25` or `CONFIG_YSF` (VW; except on a board with `BOARD_NO_PCM` and without `BOARD_MODEM_PCM`,
 below), `CONFIG_MBE2400` (the 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames,
 `docs/spec/mbe-2400.md`) the first mode that uses it (none yet: off in every firmware build, built by the host tests),
-`CONFIG_MBE` (the MBE core) `CONFIG_IMBE` or `CONFIG_MBE2400`; a command
+`CONFIG_MBE` (the MBE core) `CONFIG_IMBE` or `CONFIG_MBE2400`, `CONFIG_SYNTH_LOCK` (the synthesizer lock watch,
+[radio-features.md](spec/radio-features.md) 6.2.1) `CONFIG_RX_EXT` on a board with `BOARD_SYNTH_LOCK`; a command
 line or a board's `config.mk` that sets one stops the build. `CONFIG_MBE_OPTS` (the MBE core's per-frame options,
 `docs/spec/mbe.md` 1.1) is on with `CONFIG_MBE2400`, derived in `core/config.h`. `CONFIG_ZONE_SHARE_MODES`: zone sharing
 carries channels of a kind and their systems (`docs/spec/zone-share.md` 4.2), on with `CONFIG_ZONE_SHARE` and
-`CONFIG_P25`, `CONFIG_NXDN` or `CONFIG_DMR_TRUNK`. `CONFIG_LANG_ANY`
+`CONFIG_P25`, `CONFIG_NXDN`, `CONFIG_YSF` or `CONFIG_DMR_TRUNK`. `CONFIG_LANG_ANY`
 (`core/config.h`): on when any `CONFIG_LANG_*` is, the translation lookup and the fonts' Latin-1 glyphs.
 `CONFIG_RADIO_DETOUR` (`core/config.h`): the radio core's and the settings store's part of the detour, on with
 `CONFIG_DEBUGLINK_DMRIP`.
 
-## Values
+Parts of other features, also derived and stopping the build when set: each is built with its parent where the
+radio's hardware has what it needs. The hardware facts come from the board's `board.toml`: `display = "none"` (no display), `power = "receive
+only"` (no transmitter) and `part_of` without `variant_of` (a second SoC, which the radio it is part of powers up and
+down).
 
-| Value | Default | Meaning |
-|---|---|---|
-| `CONFIG_DMR_AIR_QUEUE_BYTES` | 2048 | octets in the data service's TX queue: each queued packet takes its length plus a 36-octet record header, rounded up to 4 (`docs/spec/dmr-data.md` 12.6.1). At least 1296 (two longest packets) |
-| `CONFIG_DMR_DATA_TX_GUARD_MS` | 250 | the gap the data service leaves after our own transmission before it starts another that isn't a reply. A workaround for receivers that lose a packet sent right after ours ended; the cause is open (`docs/spec/dmr-data.md` 12.6.3). 0 turns it off |
-| `CONFIG_DISPLAY_INSET` | 0 (a board sets its own) | pixels hidden by the bezel or lens at each edge; the UI draws inside them. A board may set the top and bottom to 0 when only the sides are covered |
-| `CONFIG_DISPLAY_INSET_TOP` / `_BOTTOM` / `_LEFT` / `_RIGHT` | = `CONFIG_DISPLAY_INSET` | one edge |
+| Part | Built with |
+|---|---|
+| `CONFIG_DMR_TALKER_ALIAS` | DMR, on a radio with a display or a transmitter: talker alias decode and our own alias TX (`docs/spec/dmr-voice.md` 3) |
+| `CONFIG_DMR_SIGNALING` | DMR, on a radio that transmits: CSBK call alert and radio check, answered and sent |
+| `CONFIG_BATTERY_SAVE` | FM, except on a second SoC: receiver duty cycling on an idle FM channel (`docs/spec/radio-features.md` 5.4) |
+| `CONFIG_CRASH_REPORT` | `CRASH_SCREEN` and DMR, on a radio that transmits: the crash log's packed record as one UDP datagram (port 4090) to a codeplug contact (`docs/spec/crash-log.md` 5); brings in the DMR data core |
+| `CONFIG_AUDIO_PROBE`, `CONFIG_AIR_RAW`, `CONFIG_BACKLIGHT_TEST` | `BENCH_DIAG`, as its row above says |
 
-### Board build variables
+## Board values and variables
 
-Not feature switches: they pick the hardware variant or set bench knobs, and `print-config` doesn't list them.
+Not feature switches: they pick the hardware variant, size a buffer or set bench knobs, and `print-config` doesn't list
+them. A board sets its own in `board.mk`; the command line overrides.
 
 | Variable | Board | Meaning |
 |---|---|---|
 | `BAND` | boards with a band option | A build option (`board.toml` `[[build_options]]`, `board.mk` `BUILD_OPTIONS`): a band such as `uhf` (the default) or `vhf`, which picks the band table, the frequency plan and the board name. Given on the command line, it adds its value to the build directory (`build/<id>-vhf`) |
 | bench defines | a board's `board.mk` | A board may take extra `-D` defines for the bench (panel type, switch polarity, battery divider, keeping the debug pins); they are listed in its bring-up page under [docs/testing](testing/README.md) |
 | `CFG_TUD_CDC_RX_BUFSIZE`, `CFG_TUD_CDC_TX_BUFSIZE` | a board's `board.mk` (`MCU_DEFS`) | the USB serial port's receive and transmit FIFOs in bytes, 512 each by default (`drivers/usb/tusb_config.h`). A board short of RAM may set less; a smaller transmit FIFO slows large replies |
+| `DMR_AIR_QUEUE_BYTES` | 2048 | octets in the data service's TX queue: each queued packet takes its length plus a 36-octet record header, rounded up to 4 (`docs/spec/dmr-data.md` 12.6.1). At least 1296 (two longest packets) |
+| `DMR_DATA_TX_GUARD_MS` | 250 | the gap the data service leaves after our own transmission before it starts another that isn't a reply. A workaround for receivers that lose a packet sent right after ours ended; the cause is open (`docs/spec/dmr-data.md` 12.6.3). 0 turns it off |
+| `DISPLAY_INSET` | 0 (a board sets its own in `board.mk`) | pixels hidden by the bezel or lens at each edge; the UI draws inside them. A board may set the top and bottom to 0 when only the sides are covered |
+| `DISPLAY_INSET_TOP` / `_BOTTOM` / `_LEFT` / `_RIGHT` | = `DISPLAY_INSET` | one edge |
 | `LTO` | 0 (STM32F4 platform: 1) | link time optimization (`-flto=auto` at compile and link): about 17 KB smaller (20 KB with `LTO_3P=1`). The STM32F4 boards needed it while their application areas were small; since the codec moved ([codec-placement.md](spec/codec-placement.md)) they have 464 KB or more, and it stays on for the smaller image. The csky builds don't use it |
-| `LTO_3P` | 0 (a board turns it on to fit) | with `LTO=1`, the third-party code too (HAL, CMSIS, FreeRTOS, TinyUSB): about 3 KB more. FreeRTOS marks what its port's assembly reaches `portDONT_DISCARD`; the vectors are referenced from the assembly start-up. `LTO_EXCLUDE` lists files kept out (file-scope assembly: `platform/stm32f4/codec_call.c`) |
+| `LTO_3P` | 0 (a board turns it on to fit) | with `LTO=1`, the third-party code too (HAL, CMSIS, FreeRTOS, TinyUSB): about 3 KB more. FreeRTOS marks what its port's assembly reaches `portDONT_DISCARD`; the vectors are referenced from the assembly start-up. `LTO_EXCLUDE` lists files kept out (file-scope assembly: `platform/cortexm/hrc/codec_call.c`) |
 | `AFSK_RATE_MAX` | 9600 (host tests: 57600) | the fastest APRS receive audio the board gives (`board.afsk` `rx_rate_hz`; the audio mux's copy is 8 kHz): sizes the AFSK demodulator's bit of input. A board with a faster receive path sets `AFSK_RATE_MAX` in `board.mk`: `HAL_AFSK_RX_RATE()` fails the build otherwise |
 | `TCP_CONNS` | HR_C7000 platform | TCP connections in all states (`core/net/tcp.h`, 4 elsewhere): 3 by default on the HR_C7000 platform, about 1.5 KB RAM each across TCP, HTTP and rigctld |
 | `MAXIMAL_VARS` | a board's own | set in a board's `config.mk`: make variables `tools/ci.sh` adds to that board's maximal build (`make print-maximal-vars`) |
@@ -248,10 +248,11 @@ Not feature switches: they pick the hardware variant or set bench knobs, and `pr
 | `BOARD_NOT_WRITTEN` | a board's own | the same form: switches the hardware can do but whose driver or glue isn't written for the radio yet; the maximal build leaves them off too (`make print-not-written`), and every switch that needs one of them |
 | `BOARD_DEFAULT_OFF` | a board's own | the same form: switches that work but carry a risk on this radio. The switch stays off by default (`CONFIG_X ?= n` next to it) and stays selectable in a custom build; the web flasher shows the comment by its checkbox, so write it for users |
 | `BOARD_REQUIRED` | a board's own | set in a board's `config.mk`: switches the board can't build without; ci.sh builds no `no-` configuration for them (`make print-required`) |
-| `BOARD_NO_PCM` | a board's own | `y` in a board's `config.mk`: the MCU has no PCM path to the speaker (the modem plays the voice itself). The full-rate voice codec (`CONFIG_IMBE`) is left out: P25 receives and shows calls without voice, and PTT on P25 is refused ([p25.md](spec/p25.md) 7). Also a hardware trait (below): beeps go through the radio's tone hook |
-| `BOARD_MODEM_PCM` | a board's own | `y` in a board's `config.mk`, beside `BOARD_NO_PCM`: the DMR modem carries the microphone and the speaker as PCM (`hal_dmr_modem_t.pcm_start`, [modem-sct.md](spec/modem-sct.md) 7.3). The full-rate voice codec stays in, and P25 voice runs on that stream |
+| `BOARD_NO_PCM` | a board's own | `y` in a board's `config.mk`: the MCU has no PCM path to the speaker (the modem plays the voice itself). The full-rate voice codec (`CONFIG_IMBE`) is left out: P25 and YSF VW receive and show calls without voice, and PTT on P25 is refused ([p25.md](spec/p25.md) 7). Also a hardware trait (below): beeps go through the radio's tone hook |
+| `BOARD_SYNTH_LOCK` | a board's own | `y` in a board's `config.mk`: the RF driver reports a synthesizer without lock (`radio_status_t.unlocked`). With `CONFIG_RX_EXT` the lock watch is built (`CONFIG_SYNTH_LOCK`) |
+| `BOARD_MODEM_PCM` | a board's own | `y` in a board's `config.mk`, beside `BOARD_NO_PCM`: the DMR modem carries the microphone and the speaker as PCM (`hal_dmr_modem_t.pcm_start`, [modem-sct.md](spec/modem-sct.md) 7.3). The full-rate voice codec stays in, and P25 and YSF VW voice run on that stream |
 | `BOARD_PACKET_MODEM`, `BOARD_SLOPE_TAP`, `BOARD_VOLUME_B`, `BOARD_TEMP`, `BOARD_HELD_STAR_QUICK` | a board's own | `y` in a board's `board.mk`: hardware traits few radios share (`hal/hal_traits.h`): a DMR modem the MCU talks to in packets, which plays the voice itself (`CAP_MODEM_VOICE` and that modem's hooks), an air tap that gives the demodulator's slope (`hal_baseband_t.rx_slope_hz`), a second volume knob (`hal_power_t.volume_b`), temperature sensors the board lists (`board_t.temp`: the debug link's `sensors` view and SNMP's rfoundryTempTable), a hand mic whose held * and # are Quick and Context on a radio with no key lock (`board_t.no_key_lock`, [ui.md](spec/ui.md)). Each reaches C as `RFOUNDRY_<TRAIT>` = 0 or 1, and the core builds that trait's code only where it is 1. Not switches: the board has the hardware or not. A board that sets the hook without the trait gets nothing from it |
-| `MAXIMAL_SKIP` | a board's own | set in a board's `config.mk`: switches that work on the radio but that it doesn't need or has no room for beside its other features, which the maximal build leaves off too (`make print-maximal-skip`). A switch that needs hardware (`tests/hil/features.toml`), is written for the radio and is off by default for room goes here, the reason in `config.mk`'s comment, not in `BOARD_NOT_WRITTEN`. `NET_PPP` stands in for the USB network adapter on UART-only radios. The maximal build also leaves `CONFIG_AUDIO_PROBE` off on every board (`MAXIMAL_SKIP` in `tools/ci.sh`); one board's `audio-probe` build covers it |
+| `MAXIMAL_SKIP` | a board's own | set in a board's `config.mk`: switches that work on the radio but that it doesn't need or has no room for beside its other features, which the maximal build leaves off too (`make print-maximal-skip`). A switch that needs hardware (`tests/hil/features.toml`), is written for the radio and is off by default for room goes here, the reason in `config.mk`'s comment, not in `BOARD_NOT_WRITTEN`. `NET_PPP` stands in for the USB network adapter on UART-only radios. The maximal build also leaves `CONFIG_BENCH_DIAG` off on every board (`MAXIMAL_SKIP` in `tools/ci.sh`); the `bench-diag` builds of the boards that list one cover it |
 
 ### Board defaults
 
@@ -267,7 +268,7 @@ make BOARD=<id> print-not-written       # what is not written yet
 
 [feature-matrix.md](feature-matrix.md) shows the result for every radio ("Built by default on each radio") and its
 notes give the reasons; a radio's hardware spec (`hardware-<id>.md`) holds the facts behind them. The switches off on
-most boards are `CONFIG_AUDIO_PROBE` (a bench diagnostic) and the ones that need a part the radio lacks.
+most boards are `CONFIG_BENCH_DIAG` (bench diagnostics) and the ones that need a part the radio lacks.
 
 ## Adding a feature
 

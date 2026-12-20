@@ -15,12 +15,14 @@
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
     rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ, power lowest|LEVEL|+1, copy-vfo, ...
-    rfoundry_debug.py radio mode fm|dmr|p25|nxdn     the channel's mode for now (the VFO's own in the VFO)
+    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
     rfoundry_debug.py radio nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N]
                                  [unit_id=N] [emergency=0|1]
                                                 the NXDN settings (CONFIG_NXDN; RAM only, view section nxdn)
+    rfoundry_debug.py radio ysf [dgid=N] [tx_dgid=N] [rx_dgid=N] [vw=on|off] [eq=on|off] [tone=on|off]
+                                [dcs=on|off]    the YSF DG-IDs and voice sent, VW or DN (CONFIG_YSF; RAM only, view section ysf)
     rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
     rfoundry_debug.py log [--follow]                 the firmware's dlog() ring
     rfoundry_debug.py chip                           chip ID, flash size, UID, option bytes (RDP, write protection)
@@ -31,7 +33,7 @@
     rfoundry_debug.py crash [show|clear|test trap|test assert|test hang|test stall]
                                                 the crash log (CONFIG_CRASH_LOG): the record kept from before this
                                                 start, forget it, or crash on purpose (the radio restarts)
-    rfoundry_debug.py watchdog [show|clear-gap]      the hardware watchdog (CONFIG_WATCHDOG): timeout, feeds, longest idle gap
+    rfoundry_debug.py watchdog [show|clear-gap]      the hardware watchdog: timeout, feeds, longest idle gap
     rfoundry_debug.py watchdog test starve|spin|irq-off
                                                 stop the feeds (docs/spec/watchdog.md 5): the radio resets. starve polls
                                                 until the link goes quiet and prints how long it lasted
@@ -46,13 +48,13 @@
     rfoundry_debug.py storage info                   the settings / journal region: ours or foreign, its addresses
     rfoundry_debug.py storage dump --out DIR         the region and the calibration copy (SPI flash) to files outside git
     rfoundry_debug.py storage claim --out DIR        dump, then the firmware erases a foreign region or ID range and uses it
-    rfoundry_debug.py aprobe OP [ARG...]             audio probe (CONFIG_AUDIO_PROBE builds; docs/spec/hardware-dm1701.md 21.3):
+    rfoundry_debug.py aprobe OP [ARG...]             audio probe (CONFIG_BENCH_DIAG builds; docs/spec/hardware-dm1701.md 21.3):
                                                 status | reg PAGE REG | wreg PAGE REG VAL | start [HZ [AMP [spk]]] |
                                                 stop | samples [-o FILE.raw] | ram PAGE ADDR LEN [-o FILE] |
                                                 wram PAGE ADDR HEXBYTES | watch MS MASK [RAMADDR] |
                                                 mod MS HZ STEPS [PAGE REG] |
                                                 music MS HZ AMP [le]
-    rfoundry_debug.py air status|close|restart|abort  the air interface on the bench (CONFIG_AIR_RAW; debuglink.md 3.28)
+    rfoundry_debug.py air status|close|restart|abort  the air interface on the bench (CONFIG_BENCH_DIAG; debuglink.md 3.28)
     rfoundry_debug.py air tap --seconds S --out F.raw [--bits 8|16]   the receive tap's samples
     rfoundry_debug.py air open --profile p25 [--dev HZ] [--hard-only]  a session on the board's provider
     rfoundry_debug.py air rx --seconds S --out F.jsonl                 its receive chunks
@@ -121,6 +123,8 @@ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, 
     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
+BT = 0x2A                           # the Bluetooth module's bring-up (CONFIG_BT_HOSTLINK; docs/spec/debuglink.md 3.32)
+BT_OP_AT, BT_OP_LINES = range(2)
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
 AIR_FIT = {0x1: "rx", 0x2: "tx", 0x4: "soft", 0x8: "shape_approx", 0x10: "dev_approx", 0x20: "rate_doubled",
@@ -135,7 +139,7 @@ AIR_PROFILES = {
 }
 CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4}
 CRASH_TOKEN = 0x48535243            # 'CRSH'
-WATCHDOG = 0x1D                     # the hardware watchdog's bench tests (CONFIG_WATCHDOG; docs/spec/debuglink.md 3.21)
+WATCHDOG = 0x1D                     # the hardware watchdog's bench tests (docs/spec/debuglink.md 3.21)
 WDT_OP_CLEAR_GAP, WDT_OP_TEST, WDT_OP_LOAD = range(3)
 WDT_TESTS = {"starve": 1, "spin": 2, "irq-off": 3}
 WDT_TOKEN = 0x474F4457              # 'WDOG'
@@ -192,7 +196,7 @@ SNMP_FLAGS = {"off": 0x01, "rf_off": 0x02, "rf_write": 0x04, "usb_traps_off": 0x
 APRS_FIELDS = {name: i for i, name in enumerate(
     ["tx", "region", "freq_hz", "ssid", "lat", "lon", "pos_src", "interval_s", "smart", "via", "dmr_dst", "level",
      "path", "kiss", "dmr_udt", "after_ptt", "distance_m", "rx", "igate", "igate_tx", "digi", "txdelay",
-     "dmr_gps", "to_is", "power", "ambiguity", "mute"])}
+     "dmr_gps", "to_is", "power", "ambiguity", "mute", "ysf_gps"])}
 APRS_REGIONS = {"na": 0, "eu": 1, "au": 2, "nz": 3, "jp": 4, "cn": 5, "custom": 6}
 APRS_POS_SRCS = {"auto": 0, "gps": 1, "host": 2, "fixed": 3}
 APRS_VIAS = {"rf": 0, "dmr": 1, "both": 2}
@@ -242,7 +246,8 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "storage", "dmr_ext", "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
-                 "sensors"]
+                 "sensors", "ysf", "ysf_rx",
+                 "ysf_rooms", "bt"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -267,8 +272,10 @@ OP_PA_KEYUP = 37
 OP_VFO_SFR = 38
 OP_P25 = 42
 OP_NXDN = 43
+OP_DMR_FOCUS = 44
+OP_YSF = 45
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
-CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3}
+CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
 SFR_ROLES = {"off": 0, "user": 1, "user-erdm": 2, "rpt": 3, "rpt-erdm": 4}
 OP_PA_SWEEP = 39
@@ -385,7 +392,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "bt": ("lines",), "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -887,6 +894,19 @@ class DebugLink:
             if progress is not None:
                 progress(int(kv.get("image.done", "0")), int(kv.get("image.size", "0")))
         raise DebugLinkError("image hash: no end")
+
+    def bt_lines(self, start=0):
+        """The Bluetooth module's raw log from line number start on: (next line number, [(n, line)])"""
+        kv = parse_kv(self.request(BT, struct.pack("<BI", BT_OP_LINES, start))[1].decode("ascii", "replace"))
+        lines = sorted((int(k[7:]), v) for k, v in kv.items() if k.startswith("bt.raw."))
+        return int(kv.get("bt.raw_seq", "0")), lines
+
+    def bt_at(self, line, wait=0.5):
+        """Send one AT line to the module as typed and return the lines after it ("> " before the ones sent)"""
+        start, _ = self.bt_lines(1 << 31)
+        self.request(BT, bytes([BT_OP_AT]) + line.encode("ascii"))
+        time.sleep(wait)
+        return self.bt_lines(start)[1]
 
     def hwopt_set(self, option, choice):
         """Store a choice; raises DebugLinkError (status 7) when the board refuses it or the radio transmits."""
@@ -1500,6 +1520,10 @@ class DebugLink:
     def dmr_target_clear(self):
         self.radio(OP_DMR_TARGET_CLEAR)
 
+    def dmr_focus(self, dmr_id, private=False):
+        """The focused row's target (0 = none): the next PTT calls it once, then the reply window."""
+        self.radio(OP_DMR_FOCUS, struct.pack("<I", (int(dmr_id) & 0xFFFFFF) | (1 << 24 if private else 0)))
+
     def dmr_privacy(self, kind, key=0):
         """Load a basic privacy key in RAM: kind off | moto (key 1-255) | anytone (key 0-65535)."""
         self.radio(OP_DMR_PRIVACY, struct.pack("<BH", PRIVACY_TYPES[kind] if isinstance(kind, str) else kind, key))
@@ -1556,7 +1580,7 @@ class DebugLink:
         self.radio(OP_VOLUME, bytes([VOLUME_KNOB if step == "knob" else int(step)]))
 
     def dmr_fields(self, mode=None, cc=None, ts=None):
-        """Mode ("fm" / "dmr" / "p25" / "nxdn"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
+        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
         are temporary changes, in the VFO the VFO's own settings (RADIO op 31). A mode the build lacks raises
         DebugLinkError "unavailable"."""
         m = 0xFF if mode is None else CHANNEL_MODES[mode]
@@ -1610,6 +1634,30 @@ class DebugLink:
                "emergency": v["nxdn.tx_emergency"] == "1"}
         cur.update(kw)
         self.nxdn_settings(**cur)
+
+    def ysf_settings(self, tx_dgid=0, rx_dgid=0, bench=None, vw=None):
+        """The YSF DG-IDs (RADIO op 45; debuglink.md 3.8; RAM only, the ysf view section shows them): sent and heard,
+        0..99 each, rx_dgid 0 hears every DG-ID. bench: the soft modem's options off for an A/B (bit 0 equalizer,
+        bit 1 tone notch, bit 2 DCS remover), None to leave it. vw: send VW (None: DN). The callsign and the radio ID can't be set here (ysf.md 6)."""
+        if not (0 <= tx_dgid <= 99 and 0 <= rx_dgid <= 99) or (bench is not None and not 0 <= bench <= 7):
+            raise ValueError("ysf_settings: DG-IDs 0..99, bench 0..7")
+        args = struct.pack("<BB", tx_dgid, rx_dgid) + (b"" if bench is None and vw is None else struct.pack("<B", 0xFF if bench is None else bench))
+        if vw is not None:
+            args += struct.pack("<B", 1 if vw else 0)
+        self.radio(OP_YSF, args)
+
+    def ysf_settings_update(self, **kw):
+        """ysf_settings with the DG-IDs in force (the ysf view section) changed only where kw says. In force means
+        ysf.run.*, not the RAM ones (ysf.tx_dgid): the keypad and a channel set the DG-IDs without op
+        45, and a bench switch alone (tone=off) reset them to the RAM's 0/0 (#999)."""
+        v = self.view(["ysf"])
+        if v.get("ysf.built") != "1":
+            raise DebugLinkError("unavailable")
+        cur = {"tx_dgid": int(v["ysf.run.tx_dgid"]), "rx_dgid": int(v["ysf.run.rx_dgid"])}
+        if "ysf.run.tx_vw" in v:
+            cur["vw"] = v["ysf.run.tx_vw"] == "1"
+        cur.update(kw)
+        self.ysf_settings(**cur)
 
     def vfo_sfr(self, role, inbound_ts=1, framing=0, hang=0):
         """The VFO's SFR role (RADIO op 38; sfr.md 4), saved with the VFO: role a SFR_ROLES name or 0..4, the inbound
@@ -2028,12 +2076,12 @@ def write_png(path, w, h, rows, scale=1):
 
 def parse_counters(lines):
     """Counters from the diagnostics lines as a flat dict: 'k=v' tokens (prefixed by the line's first word, e.g.
-    call.rx, voice.play), the HR_C6000 boards' tokens (V H T I C D crc rc, as modem.voice etc.) and its audio line
+    call.rx, voice.play), the HR_C6000 boards' tokens (V H T I C D crc cv rc, as modem.voice etc.) and its audio line
     (audio.blk, audio.ov, audio.dr) and BS outbound line (bs.slots, bs.cach, ...)."""
     import re
     out = {}
     board = {"V": "modem.voice", "H": "modem.headers", "T": "modem.terminators", "I": "modem.idle",
-             "C": "modem.csbk", "D": "modem.data", "crc": "modem.crc", "rc": "modem.rc", "tk": "modem.ticks",
+             "C": "modem.csbk", "D": "modem.data", "crc": "modem.crc", "cv": "modem.crc_voice", "rc": "modem.rc", "tk": "modem.ticks",
              "si": "modem.sys_ints"}
     for line in lines:
         words = line.split()
@@ -2162,6 +2210,18 @@ class ItemRecorder(DebugLink):
                                  "and waits)")
         self.items.append((cmd, bytes(payload)))
         return ST_OK, bytes(64)
+
+    # The view can't be read while recording, so a step's settings not named take their defaults
+    def p25_settings_update(self, **kw):
+        self.p25_settings(**kw)
+
+    def nxdn_settings_update(self, **kw):
+        self.nxdn_settings(**kw)
+
+    def ysf_settings_update(self, **kw):
+        if kw.get("bench") is not None:
+            raise DebugLinkError("a detour can't change the soft modem's bench options (eq, tone, dcs)")
+        self.ysf_settings(**kw)
 
 
 def detour_steps(steps):
@@ -2322,6 +2382,8 @@ def cmd_radio(link, a):
         link.dmr_call_back()
     elif op == "target-clear":
         link.dmr_target_clear()
+    elif op == "focus":               # focus ID [private], 0 = none
+        link.dmr_focus(num(0), args[1:2] == ["private"])
     elif op == "privacy":             # privacy off | moto KEY | anytone KEY
         link.dmr_privacy(args[0], int(args[1], 0) if len(args) > 1 else 0)
     elif op == "scan":                # scan stop|zone|vfo|dual POS|cancel|nuisance|toggle|select a|b
@@ -2339,7 +2401,7 @@ def cmd_radio(link, a):
         link.vibrate(args[0] if args else "message")
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
-    elif op == "mode":                # mode fm|dmr|p25|nxdn (the VFO's own in the VFO, else temporary)
+    elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf (the VFO's own in the VFO, else temporary)
         if not args or args[0] not in CHANNEL_MODES:
             raise SystemExit("mode " + "|".join(CHANNEL_MODES))
         link.dmr_fields(mode=args[0])
@@ -2380,6 +2442,23 @@ def cmd_radio(link, a):
             else:
                 raise SystemExit(usage)
         link.nxdn_settings_update(**kw)
+    elif op == "ysf":                 # ysf [dgid=N] [tx_dgid=N] [rx_dgid=N]
+        kw = {}
+        for a in args:
+            k, _, val = a.partition("=")
+            if k == "dgid":
+                kw["tx_dgid"] = kw["rx_dgid"] = int(val, 0)
+            elif k in ("tx_dgid", "rx_dgid"):
+                kw[k] = int(val, 0)
+            elif k == "vw" and val in ("on", "off"):
+                kw["vw"] = val == "on"
+            elif k in ("eq", "tone", "dcs") and val in ("on", "off"):
+                bit = {"eq": 1, "tone": 2, "dcs": 4}[k]
+                kw.setdefault("bench", 0)
+                kw["bench"] = (kw["bench"] | bit) if val == "off" else (kw["bench"] & ~bit)
+            else:
+                raise SystemExit("ysf [dgid=N] [tx_dgid=N] [rx_dgid=N] [vw=on|off] [eq=on|off] [tone=on|off] [dcs=on|off]")
+        link.ysf_settings_update(**kw)
     elif op == "cc":                  # cc 0..15
         link.dmr_fields(cc=num(0))
     elif op == "ts":                  # ts 1|2
@@ -3032,6 +3111,19 @@ def cmd_watchdog(link, a):
                 print(f"{k}={v}")
 
 
+def cmd_bt(link, a):
+    if a.op == "at":
+        if not a.line:
+            print("bt at: the AT line, e.g. bt at \"AT+CONN?\"", file=sys.stderr)
+            return 2
+        lines = link.bt_at(a.line, a.wait)
+    else:
+        lines = link.bt_lines(0)[1]
+    for n, line in lines:
+        print(f"{n} {line}")
+    return 0
+
+
 def cmd_hwopt(link, a):
     opts = link.hwopts()
     if a.option is not None:
@@ -3444,6 +3536,18 @@ def self_test():
     items = detour_steps(["radio freq 461.0875", "wait 500", "ptt 2"])
     check(items == [(RADIO, bytes([5]) + struct.pack("<I", 461087500)), (0, 500), (PTT, struct.pack("<BH", 1, 2300)),
                     (0, 2000), (PTT, struct.pack("<BH", 0, 0))], "detour steps: frequency, wait, PTT for 2 s")
+    # Air settings steps: built from the step alone, the view unread
+    check(detour_steps(["radio ysf dgid=5"]) == [(RADIO, bytes([OP_YSF, 5, 5]))], "detour steps: ysf dgid")
+    check(detour_steps(["radio ysf tx_dgid=7 vw=on"]) == [(RADIO, bytes([OP_YSF, 7, 0, 0xFF, 1]))],
+          "detour steps: ysf vw, bench options left")
+    check(detour_steps(["radio nxdn ran=3"])[0][1][2:4] == bytes([3, 3]), "detour steps: nxdn ran")
+    check(detour_steps(["radio p25 nac=0x123"])[0][1][1:5] == struct.pack("<HH", 0x123, 0x123), "detour steps: p25 nac")
+    try:
+        detour_steps(["radio ysf eq=off"])
+        refused = False
+    except DebugLinkError:
+        refused = True
+    check(refused, "detour steps: ysf bench options refused")
     try:
         detour_steps(["reg 0 1"])
         refused = False
@@ -3523,9 +3627,10 @@ def main(argv=None):
     p = sub.add_parser("radio")
     p.add_argument("op", choices=["channel", "pos", "zone", "vfo", "freq", "step", "power", "squelch", "bw", "tone",
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
-                                  "target-clear", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
+                                  "target-clear", "focus", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
-                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn"])
+                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
+                                  "roam"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
     p.add_argument("op", choices=["sms", "alert", "check", "settings", "inbox", "read", "emergency", "em-settings",
@@ -3573,8 +3678,13 @@ def main(argv=None):
     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
+    p = sub.add_parser("bt", help="the Bluetooth module's bring-up: at LINE (send one AT line, print the module's "
+                       "next lines), lines (the raw log); docs/spec/debuglink.md 3.32")
+    p.add_argument("op", choices=["at", "lines"])
+    p.add_argument("line", nargs="?", help="at: the line as typed, no CR LF")
+    p.add_argument("--wait", type=float, default=0.5, help="at: seconds to wait for the module's replies")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
-    p = sub.add_parser("air", help="the air interface on the bench (CONFIG_AIR_RAW builds; docs/spec/debuglink.md 3.28)")
+    p = sub.add_parser("air", help="the air interface on the bench (CONFIG_BENCH_DIAG builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
     p.add_argument("--seconds", type=float, default=5.0, help="tap, rx: how long")
     p.add_argument("--out", help="tap: raw samples; rx: one JSON chunk per line")
@@ -3637,7 +3747,7 @@ def main(argv=None):
     p = sub.add_parser("storage", help="the settings / journal region: info, dump, claim (docs/spec/settings-store.md 5)")
     p.add_argument("op", choices=["info", "dump", "claim"])
     p.add_argument("--out", help="dump directory outside any git tree (required for dump and claim)")
-    p = sub.add_parser("aprobe", help="audio probe: chip registers and PCM levels (CONFIG_AUDIO_PROBE builds)")
+    p = sub.add_parser("aprobe", help="audio probe: chip registers and PCM levels (CONFIG_BENCH_DIAG builds)")
     p.add_argument("op", choices=["status", "reg", "wreg", "start", "stop", "samples", "ram", "wram", "watch", "music",
                                      "mod"])
     p.add_argument("args", nargs="*")
@@ -3716,6 +3826,8 @@ def main(argv=None):
                 return cmd_pin(link, a)
             elif a.cmd == "hwopt":
                 return cmd_hwopt(link, a)
+            elif a.cmd == "bt":
+                return cmd_bt(link, a)
             elif a.cmd == "support":
                 return cmd_support(link, a)
             elif a.cmd == "air":

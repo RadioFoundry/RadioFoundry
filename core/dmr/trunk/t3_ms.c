@@ -737,6 +737,12 @@ static void finish(t3_ms_t *ms, uint32_t now, t3_res_t r)
 
 static void vote_end(t3_ms_t *ms, uint32_t now, bool moving);
 
+// The first slot the TSCC uses; a dedicated TSCC on both slots is reached on TS1
+static uint8_t access_slot(const t3_ms_t *ms)
+{
+	return (ms->tscc_slots & 1u) || ms->tscc_slots == 0 ? 1 : 2;
+}
+
 static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, bool emergency)
 {
 	if (ms->vote.on) {
@@ -757,8 +763,7 @@ static void start_access(t3_ms_t *ms, uint32_t now, t3_svc_t svc, uint32_t dst, 
 	ms->ax.supl = ms->cfg->supl_len > 0 && ms->cfg->supl_data != NULL &&
 		      (svc == T3_SVC_GROUP_VOICE || svc == T3_SVC_IND_VOICE || svc == T3_SVC_PDATA || svc == T3_SVC_SDATA ||
 		       svc == T3_SVC_STATUS);
-	// The first slot the TSCC uses; a dedicated TSCC on both slots is reached on TS1
-	ms->ax.slot = (ms->tscc_slots & 1u) || ms->tscc_slots == 0 ? 1 : 2;
+	ms->ax.slot = access_slot(ms);
 	ms->ax.frames = 0;
 	ms->ax.to_air = false;
 	ms->ax.tries = 0;
@@ -2599,6 +2604,11 @@ void t3_ms_slot(t3_ms_t *ms, uint32_t now, uint8_t slot, bool at_known, bool at_
 			return_to_tscc(ms, now);
 		}
 		return;
+	}
+	if (ms->state == T3_CAMPED && ms->ax.state == T3_AX_WAIT_SLOT) {
+		// Until a try goes, the slot follows what the Alohas showed: an access started on the TS2 Aloha of a
+		// dedicated TSCC before its TS1 one went on TS2, which the radio, on TS1, refused every try
+		ms->ax.slot = access_slot(ms);
 	}
 	if (ms->state == T3_CAMPED && ms->ax.state != T3_AX_IDLE && slot == ms->ax.slot) {
 		ra_slot(ms, now, at_known, at_busy);

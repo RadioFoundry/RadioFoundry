@@ -17,9 +17,7 @@
 #include "debuglink/dlog.h"
 #include "hostlink/build_info.h"
 #include "hostlink/hostlink.h"
-#if CONFIG_WATCHDOG
 #include "app/watchdog.h"
-#endif
 #include "hostlink/hostlink_view.h"
 #include "stubentry/stub_entry.h"
 #if CONFIG_HOTSPOT
@@ -123,7 +121,7 @@ static bool summary_line(uint8_t i, char *buf, uint8_t len)
 	switch (i) {
 	case 0:
 		dl_fmt(buf, len, "radio %s %s ch %u '%s' %u.%05u %s%s",
-		       v->ch.mode == RADIO_MODE_NXDN ? "NXDN" : v->ch.mode == RADIO_MODE_P25 ? "P25" : v->ch.mode == RADIO_MODE_DMR ? "DMR" : "FM", v->vfo ? "VFO" : "MEM", v->channel_number, v->ch.name, (unsigned)(v->ch.rx_hz / 1000000u),
+		       v->ch.mode == RADIO_MODE_YSF ? "YSF" : v->ch.mode == RADIO_MODE_NXDN ? "NXDN" : v->ch.mode == RADIO_MODE_P25 ? "P25" : v->ch.mode == RADIO_MODE_DMR ? "DMR" : "FM", v->vfo ? "VFO" : "MEM", v->channel_number, v->ch.name, (unsigned)(v->ch.rx_hz / 1000000u),
 		       (unsigned)((v->ch.rx_hz % 1000000u) / 10u), state_name((uint8_t)v->state),
 		       v->hotspot ? " HOTSPOT" : "");
 		return true;
@@ -203,6 +201,7 @@ static size_t cmd_reset(uint8_t *out)
 	debuglink_dmr_data_reset();
 	debuglink_p25_reset();
 	debuglink_nxdn_reset();
+	debuglink_ysf_reset();
 	uint32_t now = hal_millis();
 	dlog("debuglink: counters reset");
 	out[0] = DL_ST_OK;
@@ -552,7 +551,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		break;
 #if CONFIG_DMR
 	case DL_OP_DMR_TARGET:	// u32 LE: ID in bits 23:0, bit 24 private
-		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u);
+		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u, false);
 		break;
 	case DL_OP_DMR_CONTACT:
 		radio_req_dmr_contact(get16(a));
@@ -810,7 +809,7 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 
 // --- dispatch ---
 
-#define LINK_WATCH	(CONFIG_WATCHDOG && CONFIG_CRASH_LOG)	// the tick that acts on it needs both
+#define LINK_WATCH	CONFIG_CRASH_LOG	// the tick that acts on it needs the crash log
 #define LINK_WATCH_MIN_S	5u	// a typo must not become a restart loop
 
 #if LINK_WATCH
@@ -891,6 +890,9 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 	case DL_CMD_SNMP:
 		return debuglink_cmd_snmp(req, len, out, cap);
 	case DL_CMD_STUB:
+		if (hostlink_remote()) {
+			return status_only(out, DL_ST_UNAVAILABLE);	// the RAM monitor answers on the cable only
+		}
 		return stub_entry_request(req, len, out, cap);	// core/stubentry; unavailable without CONFIG_STUB_ENTRY
 	case DL_CMD_CRASH:
 		return debuglink_cmd_crash(req, len, out, cap);
@@ -925,6 +927,12 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 		return debuglink_cmd_detour(req, len, out, cap);
 	case DL_CMD_DMRIP:
 		return debuglink_cmd_dmrip(req, len, out, cap);
+#endif
+	case DL_CMD_BT:
+#if CONFIG_BT && CONFIG_BT_HOSTLINK
+		return debuglink_cmd_bt(req, len, out, cap);
+#else
+		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
 	case DL_CMD_CODEPLUG:
 #if CONFIG_CPS_FAST

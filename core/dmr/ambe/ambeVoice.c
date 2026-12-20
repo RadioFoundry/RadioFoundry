@@ -61,6 +61,7 @@ static bool have_last;
 static ambe_voice_stats_t stats;
 static ambe_voice_mixer_t mixer;
 static ambe_voice_mic_gate_t mic_gate;
+static bool cb_gate_fresh;		// the gate is not asked yet in this transmission (audio callback)
 static bool cb_mixing;
 // Simplex: nothing is decoded while a transmission runs. A platform may keep the encoder's and the decoder's state in
 // one block (hal_vocoder_t), so a decode then would cost the transmission its encoder. A call heard meanwhile plays as
@@ -525,6 +526,7 @@ static void tx_block(const int16_t *mic)
 		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		tx_have_prev = false;
 		test_blocks = 0;
+		cb_gate_fresh = true;
 #if CONFIG_SIG_TONES
 		tone_active = tone_mute = false;	// the request below may be for this transmission
 #endif
@@ -576,7 +578,11 @@ static void tx_block(const int16_t *mic)
 	replaced = replaced || tone_active || tone_mute;
 #endif
 	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
-	if (!replaced && gate != NULL && gate()) {
+	bool tx_start = cb_gate_fresh && !replaced;
+	if (tx_start) {
+		cb_gate_fresh = false;
+	}
+	if (!replaced && gate != NULL && gate(tx_start)) {
 		memset(scaled, 0, sizeof(scaled));
 		mic = scaled;
 		stats.tx_mic_muted++;
