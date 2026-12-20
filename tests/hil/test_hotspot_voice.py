@@ -69,14 +69,29 @@ def voice_burst(frames, sync=None):
 
 
 def in_order(got, sent):
-    """How many of got match sent, frame for frame, in sent's order (frames that aren't sent's, such as a lead-in of
-    silence, are skipped)"""
-    n, at = 0, 0
+    """How many of got match sent, frame for frame, in sent's order: the longest common subsequence. Frames that aren't
+    sent's, such as a lead-in of silence, are skipped. Greedy matching undercounts: a frame the recording repeats (a
+    silence frame) can match a later copy and skip every frame between"""
+    prev = [0] * (len(sent) + 1)
     for g in got:
-        if g in sent[at:]:
-            n += 1
-            at = sent.index(g, at) + 1
-    return n
+        cur = [0]
+        for j, x in enumerate(sent):
+            cur.append(prev[j] + 1 if g == x else max(prev[j + 1], cur[j]))
+        prev = cur
+    return prev[-1]
+
+
+STATUS_TX = 0x01     # GET_STATUS flags: transmitting (core/hotspot/mmdvm.h MMDVM_STATUS_TX)
+
+
+def wait_tx_end(link, deadline):
+    """Poll GET_STATUS until the radio no longer reports a transmission (its flags byte, the reply's third payload
+    byte), or the deadline passes"""
+    while time.monotonic() < deadline:
+        kind, f = link.request(GET_STATUS, timeout=1.0)
+        if kind == "reply" and len(f) > 5 and not f[5] & STATUS_TX:
+            return
+        time.sleep(0.2)
 
 
 def start_hotspot(link, hz, cc, rf_level):
@@ -155,19 +170,24 @@ def test_hotspot_voice_down(radio, sdr_bench, pytestconfig):
     rdir = sdr_bench.run_dir("hs_down")
     out = sdr_bench.run_path(rdir, "heard")
     with sdr_bench.lease():
-        lis = sdr_bench.listen_start(mhz, cc, seconds=len(bursts) * 0.06 + 6, ambe_out=out)
-        time.sleep(1.0)
         with radio.released() as port:
             link = mmdvm_probe.Link(port, dtr=False)
             try:
                 start_hotspot(link, hz, cc, rf_level)
+                # Listening starts once the hotspot is set up: started before, the port hand-over and set-up took
+                # seconds of the window and the call's last superframe and terminator fell outside it
+                lis = sdr_bench.listen_start(mhz, cc, seconds=len(bursts) * 0.06 + 6, ambe_out=out)
+                time.sleep(1.0)
                 # The host's pace: a burst each 60 ms, a few ahead
                 t0 = time.monotonic()
                 for i, (c, b) in enumerate(bursts):
                     link.s.write(mmdvm_probe.frame(DMR_DATA2, bytes([c]) + b))
                     due = t0 + max(0, i - 4) * 0.06
                     time.sleep(max(0, due - time.monotonic()))
-                time.sleep(1.5)
+                # The radio keys up after its prebuffer and sends at the air's pace, so it ends well after the host's
+                # last write, and closing the link ends the hotspot's transmission: wait until its status says it has
+                # stopped sending
+                wait_tx_end(link, t0 + len(bursts) * 0.06 + 10.0)
             finally:
                 link.s.close()
         heard = sdr_bench.listen_result(lis)
