@@ -18,6 +18,11 @@ function device({ opens = true } = {}) {
 	return d;
 }
 const usbWith = (...devices) => ({ getDevices: async () => devices });
+// a clock that moves 1 ms each time it is read, so a wait counts polls and not the machine's speed
+function ticks() {
+	let t = 0;
+	return () => t++;
+}
 // a serial API whose radio port shows up after `after` calls
 function serialAfter(after) {
 	let calls = 0;
@@ -49,14 +54,14 @@ test("a device the OS driver holds is skipped, and the next one tried", async ()
 
 test("over WebUSB no tab opens, and the port coming back ends the wait", async () => {
 	const opened = [];
-	const r = await toSerial({ usb: usbWith(device()), serial: serialAfter(2), open: (...a) => opened.push(a), step: 1, ms: 50 });
+	const r = await toSerial({ usb: usbWith(device()), serial: serialAfter(2), open: (...a) => opened.push(a), step: 1, ms: 50, now: ticks() });
 	assert.deepEqual(r, { how: "usb", back: true });
 	assert.equal(opened.length, 0);
 });
 
 test("where WebUSB can't open the radio, its own page opens in a tab that has no handle on this page", async () => {
 	const opened = [];
-	const r = await toSerial({ usb: usbWith(device({ opens: false })), serial: serialAfter(0), open: (...a) => opened.push(a), step: 1, ms: 50 });
+	const r = await toSerial({ usb: usbWith(device({ opens: false })), serial: serialAfter(0), open: (...a) => opened.push(a), step: 1, ms: 50, now: ticks() });
 	assert.deepEqual(r, { how: "http", back: true });
 	assert.deepEqual(opened, [[SERIAL_MODE_URL, "_blank", "noopener"]]);
 	assert.equal(SERIAL_MODE_URL, "http://12.255.255.254/api/usb?mode=serial");	// IPGW_ANY_RADIO_IP
