@@ -494,7 +494,7 @@ static void test_kinds(void)
 static bool line_is(bt_at_ctl_t *c, bt_t *b, const char *want)
 {
 	char out[BT_CTL_LINE];
-	uint8_t n = bt_at_ctl_line(c, b, out);
+	uint8_t n = bt_at_ctl_line(c, b, out, false);
 	size_t w = strlen(want);
 	if (n != w + 2u || memcmp(out, want, w) != 0 || out[w] != '\r' || out[w + 1u] != '\n') {
 		printf("  got \"%.*s\" want \"%s\"\n", n > 2u ? n - 2 : 0, out, want);
@@ -514,7 +514,7 @@ static void test_ctl(void)
 	b.audio = false;
 	c.audio = 0;
 	c.audio_sent = 0;
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
 	strcpy(b.name, "N4 radio");
 	strcpy(b.pin, "123456");
 	c.mic = 7;
@@ -541,27 +541,37 @@ static void test_ctl(void)
 	CHECK(line_is(&c, &b, "AT+CONN?"));
 	CHECK(line_is(&c, &b, "AT+MICGAIN=7"));
 	CHECK(line_is(&c, &b, "AT+SPKGAIN=230"));
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
 	// The longest name still fits the line
 	memset(b.name, 'x', HAL_BT_NAME_MAX);
 	b.name[HAL_BT_NAME_MAX] = '\0';
 	bt_at_ctl_ask(&c, BT_AT_DO_LENAME);
-	CHECK(bt_at_ctl_line(&c, &b, out) == 11u + HAL_BT_NAME_MAX + 1u + 2u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 11u + HAL_BT_NAME_MAX + 1u + 2u);
 	// The audio path: the link first when it opens, last when it closes
 	c.audio = BT_AUDIO_LINK | BT_AUDIO_SPK;
 	CHECK(line_is(&c, &b, "AT+AUDIO=1"));
 	CHECK(line_is(&c, &b, "AT+SPKEN=1"));
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
 	c.audio = 0;
 	CHECK(line_is(&c, &b, "AT+SPKEN=0"));
 	CHECK(line_is(&c, &b, "AT+AUDIO=0"));
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
+	// While audio is live only the switches go: a scan asked waits, the microphone path opens
+	bt_at_ctl_ask(&c, BT_AT_DO_SCAN);
+	c.audio = BT_AUDIO_LINK | BT_AUDIO_MIC;
+	CHECK(bt_at_ctl_line(&c, &b, out, true) == 12u && memcmp(out, "AT+AUDIO=1\r\n", 12) == 0);
+	CHECK(bt_at_ctl_line(&c, &b, out, true) == 12u && memcmp(out, "AT+MICEN=1\r\n", 12) == 0);
+	CHECK(bt_at_ctl_line(&c, &b, out, true) == 0u);
+	CHECK(line_is(&c, &b, "AT+SCAN=1"));		// quiet again: the scan
+	c.audio = 0;
+	CHECK(line_is(&c, &b, "AT+MICEN=0"));
+	CHECK(line_is(&c, &b, "AT+AUDIO=0"));
 	// Unknown after a restart: every switch goes out once
 	bt_at_ctl_reset(&c);
 	CHECK(line_is(&c, &b, "AT+SPKEN=0"));
 	CHECK(line_is(&c, &b, "AT+MICEN=0"));
 	CHECK(line_is(&c, &b, "AT+AUDIO=0"));
-	CHECK(bt_at_ctl_line(&c, &b, out) == 0u);
+	CHECK(bt_at_ctl_line(&c, &b, out, false) == 0u);
 	// What the path should be
 	CHECK(bt_audio_want(BT_RADIO_TX, true, true, 0) == (BT_AUDIO_LINK | BT_AUDIO_MIC));
 	CHECK(bt_audio_want(BT_RADIO_TX, false, true, 0) == BT_AUDIO_LINK);

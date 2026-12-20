@@ -12,8 +12,8 @@
 // with P25's vocoder task and larger stacks the heap's least free since start was 1216 bytes on the radio after P25
 // calls (the debug link's tasks view, tasks.heap_min_free). With the sizing, 20.5 KB + 64 bytes keeps 2.1 KB after P25
 // calls, above the 2 KB tests/hil/test_task_stacks.py asks for. Bluetooth's input and UI stacks took 80 bytes more, and
-// the heap grew by as much (board.mk takes them from the debug log ring)
-#define configTOTAL_HEAP_SIZE	(20 * 1024 + 656)
+// the heap grew by as much (board.mk takes them from the debug log ring); hands-free audio's input stack 8 more
+#define configTOTAL_HEAP_SIZE	(20 * 1024 + 664)
 #endif
 
 #endif

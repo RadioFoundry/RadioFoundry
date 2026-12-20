@@ -43,9 +43,9 @@ static bt_do_t at_tick(bt_session_t *s, bt_t *b, bool on, bool stored, uint32_t 
 	return bt_at_session_tick(s, &at, b, now);
 }
 
-static uint8_t at_request(bt_t *b, char *out)
+static uint8_t at_request(bt_t *b, char *out, bool audio_only)
 {
-	return bt_at_ctl_line(&ctl, b, out);
+	return bt_at_ctl_line(&ctl, b, out, audio_only);
 }
 
 static bool at_ask(bt_t *b, uint8_t what, const hal_bt_peer_t *p, uint8_t v)

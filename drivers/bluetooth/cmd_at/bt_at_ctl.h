@@ -76,11 +76,12 @@ static inline uint8_t bt_at_ctl_audio(bt_at_ctl_t *c, char *out)
 }
 
 // The next line to send into out (BT_CTL_LINE), CR LF included; 0 for none. b: the scan's list is emptied when a
-// scan goes out; the name and PIN to send are its
-static inline uint8_t bt_at_ctl_line(bt_at_ctl_t *c, bt_t *b, char *out)
+// scan goes out; the name and PIN to send are its. audio_only: only an audio switch, the rest wait (audio is live: a
+// hands-free path opens and closes then)
+static inline uint8_t bt_at_ctl_line(bt_at_ctl_t *c, bt_t *b, char *out, bool audio_only)
 {
 	uint8_t k = 0;
-	unsigned what = bt_ctl_take(&c->want, BT_AT_DO_COUNT);
+	unsigned what = audio_only ? BT_AT_DO_COUNT : bt_ctl_take(&c->want, BT_AT_DO_COUNT);
 	if (what < BT_AT_DO_COUNT) {
 		char hex[13];
 		switch (what) {
