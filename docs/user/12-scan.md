@@ -83,7 +83,8 @@ Home shows both channels, A over B, and "DUAL" in the status strip.
 
 If dual watch is on when you switch the radio off, it starts again when you switch it on. The radio also keeps the
 last B when you switch it off. It is found again by its channel number: in A's zone first, then in
-the first zone that holds it. If the channel is gone from the codeplug, B is the next channel again.
+the first zone that holds it. If the channel is gone from the codeplug, or is now a trunked channel,
+which dual watch can't use, B is the next channel again. The radio never chooses a trunked channel as B.
 
 If you stop dual watch with B selected, the radio stays on B. The next start watches the same two channels.
 

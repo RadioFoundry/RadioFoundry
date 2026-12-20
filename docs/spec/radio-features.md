@@ -158,7 +158,9 @@ A P25, NXDN or YSF channel (a stored one, or the VFO in that mode) can be either
 is one only where the board receives that mode at the channel's rate, never as a trunked channel, and a look there
 starts its engine, probes a carrier for up to 700 ms and holds for a call that plays. The air interface runs one engine
 at a time, so with two air modes on the two sides (P25 and NXDN, say) each hop stops one engine and starts the other. The UI
-refuses a trunked channel (P25 or Tier III) at once; a mode the board can't receive is refused by the radio core, and
+refuses a trunked channel (P25 or Tier III) at once, and a start from the Dual watch key or tile doesn't use one it
+remembers or finds itself: when the last B (or the last A, taken when the radio is on the last B) is trunked or can't be
+read, B is the next channel that can be watched. A mode the board can't receive is refused by the radio core, and
 the watch doesn't start. The panes name the mode and show no tone or bandwidth for it. They show the caller of a YSF
 call, not of a P25 or NXDN call.
 
