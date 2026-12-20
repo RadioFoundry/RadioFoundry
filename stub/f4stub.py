@@ -538,6 +538,20 @@ def config_record(board_id):
     return record(BOARDS[board_id])
 
 
+def behind_stage(board_id):
+    """The application's first byte behind the board's BL2, None for a board without one"""
+    fs = BOARDS[board_id].get("bl2") if board_id in BOARDS else None
+    return BOARDS[board_id]["boot_end"] + fs[0] if fs else None
+
+
+def starts_with_stage(board_id, head):
+    """Whether head, the bytes at the image's start (8 or more), begins the board's BL2: its signature and a reset vector
+    inside it"""
+    end = behind_stage(board_id)
+    return (end is not None and len(head) >= 8 and head.startswith(BOARDS[board_id]["bl2"][1])
+            and BOARDS[board_id]["boot_end"] <= int.from_bytes(head[4:8], "little") & ~1 < end)
+
+
 def board_by_id(num, target=None):
     """The board whose stub id is num (among target's boards when given: ids are unique per tool, the check is cheap)"""
     return next((bid for bid, b in BOARDS.items() if b["id"] == num and target in (None, b["target"])), None)
@@ -715,13 +729,11 @@ def check_bl2(board_id, segments, replace=False):
     fs = BOARDS[board_id].get("bl2")
     if fs is None or replace:
         return
-    size, sig = fs
     base = BOARDS[board_id]["boot_end"]
     head = next((d[base - a:] for a, d in segments if a <= base < a + len(d)), None)
     if head is None:
         return
-    reset = int.from_bytes(head[4:8], "little") & ~1 if len(head) >= 8 else 0
-    if head.startswith(sig) and len(head) >= size and base <= reset < base + size:
+    if len(head) >= fs[0] and starts_with_stage(board_id, head):
         return
     raise F4Refusal("the %s starts its firmware through RadioFoundry's BL2 at 0x%08X, and this image does not "
                   "start with one: write the install image (rfoundry_%s_install.bin), not the application alone. "
@@ -892,9 +904,17 @@ class F4Radio(stubtool.Radio):
         return self.bd(b)["boot_end"] if b in BOARDS else APP_BASE
 
     def committed(self, board_id=None):
-        """Whether the application's first word (the commit, programmed last) is there: an install cut short leaves
-        it erased (the commit sector first), and the bootloader doesn't start the application"""
-        return int.from_bytes(self.peek(self.commit_addr(board_id), 4), "little") != 0xFFFFFFFF
+        """Whether the firmware is complete: the image's first word (the commit, programmed last) is there, and behind a
+        BL2 the application's first word too, which an update that keeps the BL2 (keep_stage) commits instead. An
+        install cut short leaves one of them erased: the bootloader doesn't start the image, or the BL2 runs its
+        loader"""
+        b = board_id or self.board
+        if b not in BOARDS:
+            return int.from_bytes(self.peek(APP_BASE, 4), "little") != 0xFFFFFFFF
+        head = self.peek(BOARDS[b]["boot_end"], 8)
+        if starts_with_stage(b, head):
+            return int.from_bytes(self.peek(behind_stage(b), 4), "little") != 0xFFFFFFFF
+        return int.from_bytes(head[:4], "little") != 0xFFFFFFFF
 
     @staticmethod
     def mem_byte(mem):
@@ -3348,6 +3368,9 @@ def self_test():
                 gf.fail_after = None
                 check(bytes(gf.flash[o:o + size]) == image[:size] and gf.w(base + size) == 0xFFFFFFFF,
                       "%s: cut short: the stage whole, the application not committed" % gb)
+                fresh = F4Radio(gf, log=quiet)     # the next run: it knows nothing of the kept stage
+                fresh.hello()
+                check(not fresh.committed(gb), "%s: cut short: a new run doesn't take the stage for the firmware" % gb)
                 r.write_image(gb, [(base, image3)], backup_dir=tmp)
                 check(r.committed(gb) and bytes(gf.flash[o:o + len(image3)]) == image3,
                       "%s: the next run commits the application" % gb)

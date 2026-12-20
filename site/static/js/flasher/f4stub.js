@@ -130,6 +130,14 @@ export function withCodec(segs, codecSegs, codec) {
 	return [...segs, [lo, buf]];
 }
 
+// Whether head, the 8 bytes at base, begins the BL2 fs ({size, head}): its signature and a reset vector inside it
+// (f4stub.py starts_with_stage)
+export function startsWithStage(head, base, fs) {
+	if (head.length < 8 || !fromHex(fs.head).every((x, i) => head[i] === x)) return false;
+	const reset = (u32le(head, 4) & ~1) >>> 0;
+	return reset >= base && reset < base + fs.size;
+}
+
 export const registerShort = (flashKb, owned) => !!flashKb && owned.some(([, hi]) => hi > FLASH_BASE + flashKb * 1024);
 
 export class F4Stub extends Stub {
@@ -154,6 +162,7 @@ export class F4Stub extends Stub {
 		this.stageComing = false;	// the image being written carries a stage (draw)
 		this.planned = null;		// {segs, owned, plan}: an install's first plan, kept across its runs (writeImage)
 		this.keptApp = null;		// the application's start, while an install keeps the radio's BL2 (keepStage)
+		this.bl2 = null;		// the radio's BL2 {size, head} (data/flash-boards.json bl2), once known (committed)
 	}
 
 	async enterFromRFoundry(image, progress = () => {}, opts = {}) {
@@ -396,9 +405,14 @@ export class F4Stub extends Stub {
 			throw refusal(`the loader left running on this port serves another radio, not the ${this.board.name}: wrong port? Nothing was sent`);
 	}
 
-	// The application's first word is in: an install that stopped part way leaves it erased (the commit sector first)
-	async committed() {
-		return u32le(await this.peek(this.appBase, 4), 0) !== 0xFFFFFFFF;
+	// The firmware is complete: the image's first word (the commit, programmed last) is in, and behind a BL2 (fs) the
+	// application's first word too, which an update that keeps the BL2 (keepStage) commits instead. An install cut short
+	// leaves one of them erased: the bootloader doesn't start the image, or the BL2 runs its loader (f4stub.py committed)
+	async committed(fs = this.bl2) {
+		const base = this.board?.app_base ?? this.appBase;
+		const head = await this.peek(base, 8);
+		if (fs?.head && startsWithStage(head, base, fs)) return u32le(await this.peek(base + fs.size, 4), 0) !== 0xFFFFFFFF;
+		return u32le(head, 0) !== 0xFFFFFFFF;
 	}
 
 	// restartFirmware (Stub's one way out of the loader) leaves only once the commit word reads in (committed). A radio
@@ -639,6 +653,7 @@ export class F4Stub extends Stub {
 	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null, bl2 = null } = {}) {
 		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
+		if (bl2) this.bl2 = bl2;
 		const w = await this.keepStage(owned, segs, bl2);
 		this.needConfigured();
 		const first = this.commitSector(), base = this.appBase, u = this.t.unit;

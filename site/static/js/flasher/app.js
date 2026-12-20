@@ -521,7 +521,7 @@ async function leftLoaderNow(stub) {
 	const codec = (await describedCodec(stub, S.board, fb())) ?? ((await readCodec(stub, S.board, fb())) ? S.board.codec.id : null);
 	const probe = { board: S.board.debuglink_names[0], codec };
 	diag.note("loader left running", { codec, version: stub.info.version });
-	return { kind: "rfoundry", probe, stubOffer: { left: true }, left: { committed: await stub.committed() }, flashKb: stub.info.flashKb, storage: null, uid: null };
+	return { kind: "rfoundry", probe, stubOffer: { left: true }, left: { committed: await stub.committed(S.radio?.flash.bl2) }, flashKb: stub.info.flashKb, storage: null, uid: null };
 }
 
 // A loader left running by an earlier visit, as c7000ui.js connectPanel's "attach": the user may only want the radio
@@ -1028,7 +1028,7 @@ async function connectForUpdate(status) {
 		if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
 		if (left && !backendOf(found.card).loaderInstall) {
 			// this page installs on this radio through its update mode only: out of the loader when the firmware is complete
-			if (!(await left.committed())) throw new Error(t("flash.f4.left_update_mode", { radio: found.card.name, keys: keyList(holdKeys(found.card)) }));
+			if (!(await left.committed(found.card.flash.bl2))) throw new Error(t("flash.f4.left_update_mode", { radio: found.card.name, keys: keyList(holdKeys(found.card)) }));
 			await left.restartFirmware();
 			throw new Error(t("flash.f4.left_restarted"));
 		}

@@ -392,7 +392,7 @@ test("update page: a silent radio is looked for as a loader left running, with t
 	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
 	assert.match(conn, /found = left \? leftRadio\(left\)/);
 	assert.match(conn, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
-	assert.match(conn, /if \(left && !backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
+	assert.match(conn, /if \(left && !backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(found\.card\.flash\.bl2\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
 		"a radio this page installs on through its update mode: never restarted without firmware");
 	assert.match(conn, /S\.now = await leftLoaderNow\(left\);\s*await codecFromRadio\(left, S\.now\.probe, status\);/, "the codec read through the loader, as on the install task");
 	const upd = src.slice(src.indexOf("function updateView()"), src.indexOf("function radioView()"));

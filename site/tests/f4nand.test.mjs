@@ -141,10 +141,13 @@ test("nand: without the loader the backup of the NAND fails, it doesn't save a p
 });
 
 // An install over the radio's own BL2 (f4stub.js keepStage): the application alone is written, from its own
-// sector, its first word last. Cut short, the stage stays whole and the next run finishes
+// sector, its first word last. Cut short, the stage stays whole, the firmware reads as incomplete, and the next run
+// finishes
 test("BL2 kept: the application alone is written, and a cut-short install leaves the stage whole", async () => {
 	const id = NAND[0], b = fb.f4stub.boards[id], base = b.app_base, size = 0x4000, o = base - 0x08000000;
 	const sim = new FakeGd32Stub({ flash: randomBytes(rng(7), 0x100000), nandSize: 0x40000 });
+	const fs = { size, head: "52464232" };	// a made-up BL2 signature, then a reset vector inside the stage
+	sim.flash.set([0x52, 0x46, 0x42, 0x32, ...[0, 8, 16, 24].map((k) => ((base + 0x101) >>> k) & 0xFF)], o);
 	const stage = sim.flash.slice(o, o + size);
 	const image = (seed) => {
 		const img = randomBytes(rng(seed), 0x20000);
@@ -156,7 +159,7 @@ test("BL2 kept: the application alone is written, and a cut-short install leaves
 	const s = await attached(id, sim);
 	const img = image(8);
 	sim.erased = [];
-	await s.writeImage(b.owned, [[base, img]], { bl2: { size } });
+	await s.writeImage(b.owned, [[base, img]], { bl2: fs });
 	assert.equal(sim.erased[0], appSector, "the application's sector erased first");
 	assert.equal(Math.min(...sim.erased), appSector, "nothing of the stage erased");
 	assert.ok(equal(sim.flash.subarray(o, o + img.length), img));
@@ -168,10 +171,12 @@ test("BL2 kept: the application alone is written, and a cut-short install leaves
 		if (f[1] === OP.PROGRAM && ++programs > 3) throw new Error("cable pulled");
 		return write(f);
 	};
-	await assert.rejects(s.writeImage(b.owned, [[base, img2]], { bl2: { size } }));
+	await assert.rejects(s.writeImage(b.owned, [[base, img2]], { bl2: fs }));
 	sim.write = write;
 	assert.ok(equal(sim.flash.subarray(o, o + size), stage), "the stage whole");
 	assert.equal(sim.word(base + size), 0xFFFFFFFF, "the application not committed");
-	await s.writeImage(b.owned, [[base, img2]], { bl2: { size } });
-	assert.ok(equal(sim.flash.subarray(o, o + img2.length), img2) && (await s.committed()), "the next run commits");
+	const again = await attached(id, sim);	// a new page: it knows nothing of the kept stage
+	assert.equal(await again.committed(fs), false, "a new page doesn't take the stage for the firmware");
+	await again.writeImage(b.owned, [[base, img2]], { bl2: fs });
+	assert.ok(equal(sim.flash.subarray(o, o + img2.length), img2) && (await again.committed()), "the next run commits");
 });
