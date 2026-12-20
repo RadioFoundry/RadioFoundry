@@ -19,7 +19,7 @@ A blank callback disables automatic return. Otherwise the entire decoded text mu
 
 ## Local indications
 
-After exact sync and a valid first codeword, before address filtering, the radio task samples the board status while tuned to the pager channel. On DM-32 this reads the FD6818 RSSI register. This is an estimate near the beginning of a batch, subject to sample buffering and receiver calibration. Idle, unrelated and repeated traffic updates the held value. Invalid readings leave the previous value in place. The voice RSSI filter is bypassed. The shared strip uses its usual thresholds. The footer polls for current UTC once per second during paging.
+After exact sync and a valid first codeword, before address filtering, the radio task samples the board status while tuned to the pager channel. This is an estimate near the beginning of a batch, subject to sample buffering and receiver calibration. Idle, unrelated and repeated traffic updates the held value. Invalid readings leave the previous value in place. The voice RSSI filter is bypassed. The shared strip uses its usual thresholds. The footer polls for current UTC once per second during paging.
 
 One previously reserved configuration byte holds the play count. Zero or an invalid count selects one. The radio poll schedules the original call alert pattern at least 1.2 seconds apart. A new page replaces the remaining burst. A key cancels only pager audio. The 30-second unread timer starts on the last play, dismissal or first poll with unread messages after restart. It uses elapsed milliseconds and coalesces missed reminders after a gap. It does not wake a powered-off radio. Tone playback waits for idle and yields to voice or TX. Sound, LED and vibration remain separate.
 

@@ -33,7 +33,7 @@ Open **Settings > My Radio > POCSAG**. Check the saved settings after an update.
 
 1. Choose **RX frequency (Hz)**. Type whole Hz without punctuation and press **OK**. The receive default is 439.987500 MHz. A saved nonzero frequency takes precedence. For the default enter **439987500**. Only supported receive frequencies in 10 Hz increments are accepted. Voice tuning steps do not apply.
 2. Choose **Add RIC**, type your decimal address and press **OK**. Leading zeros are optional. RICs display as seven decimal digits and match by numeric value. Add up to eight different addresses from 1 through 2097151. Select **Remove RIC** beside an address and confirm with **OK** to remove it. A valid frequency is required. Leave the list empty for silent monitoring.
-3. Toggle **Sound**, **LED** and, where available, **Vibration** separately. They start off. Sound uses the existing alert tone and volume. Press **OK** on **Alert plays** to cycle from 1 through 5 plays per new page, including the first. The default is 1. On the DM-32UV, **LED color** cycles through Green (default), Red and Alternating. Each LED burst has 16 half-second flashes over 10.4 seconds separated by 150 ms of darkness. Alternating cycles red and green eight times, even with Sound off or one tone. Voice, transmit and error indications take priority. A board without a vibration driver omits that option.
+3. Toggle **Sound**, **LED** and, where available, **Vibration** separately. They start off. Sound uses the existing alert tone and volume. Press **OK** on **Alert plays** to cycle from 1 through 5 plays per new page, including the first. The default is 1. On boards with separate red and green outputs, **LED color** cycles through Green (default), Red and Alternating. Each LED burst has 16 half-second flashes over 10.4 seconds separated by 150 ms of darkness. Alternating cycles red and green eight times, even with Sound off or one tone. Voice, transmit and error indications take priority. A board without a vibration driver omits that option.
 4. Optional **Callback** opens the existing keypad text editor. Press **OK** to save up to 16 characters. Delete all characters with **Back** and press **OK** to disable. A match must cover the entire decoded message, including case and internal spacing. Leading and trailing spaces are ignored.
 
 5. **Time RX** selects how to interpret incoming time announcements. Use **UTC** (default) for DAPNET. Choose **Quebec** only on a network sending Eastern local wall time on the same addresses and formats. This assumes Toronto rules since 2007 (UTC-5 in winter, UTC-4 in summer). The missing spring hour and repeated fall hour are rejected. It cannot identify a network automatically.
@@ -68,7 +68,7 @@ A matching callback stores the page, returns to voice automatically when a valid
 
 See the [decoder limits](../spec/pocsag.md). Do not use this trial for safety-critical alerts.
 
-### Monitor on the DM-32UV and TYT MD-UV390 family
+### Monitor
 
 With no RICs, a POCSAG VFO, memory, long-0 entry or valid startup resume opens **All** with **MON** active. The display reads **No RIC configured - Monitoring Mode activated** until a monitored message arrives. Monitor and Star cannot switch to Self in this state. The temporary three-message buffer stays separate from the personal inbox. Personal alerts and reminders are silent and no callback runs. Stored alert preferences and previous personal messages are retained. A valid supported frequency and working receiver are still required.
 
@@ -86,61 +86,4 @@ The centered bottom clock prefers the radio's existing UTC source. Only when tha
 
 The receiver recognizes Swissphone RIC 200 (two identical XTIME=HHMMDDMMYY blocks) and AlphaPoc RIC 216 (literal YYYYMMDDHHMMSS followed by YYMMDDhhmmss), with years 2007–2099. No personal RIC entry is needed for these beacons. Skyper numeric time and German local RICs 208/224 are excluded. See the [DAPNET protocol examples](https://hampager.de/dokuwiki/doku.php?id=dapnetprotocol) for payloads and function numbers and the [updated RIC assignments](https://hampager.de/dokuwiki/doku.php?id=blog%3Auhrzeitsynchronisation_mit_lokaler_zeitzone) for addresses.
 
-## TYT MD-UV390 5 W bench candidate
-
-RadioFoundry groups the standard MD-UV390 and MD-UV390 Plus 5 W under
-`BOARD=mduv380 POWER=5w`. Verify the model and **5 W** output on the label
-behind the battery and confirm the board revision and bootloader layout
-before considering installation. Stop if uncertain. The software marker
-alone is unreliable. Other power variants can swap the backlight and PA
-select pins.
-
-    make -C tests/host pager-uv390-test
-    make BOARD=mduv380 POWER=5w CONFIG_POCSAG=y CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n BUILD=build/pager-uv390-5w build/pager-uv390-5w/rfoundry_mduv380.bin stack-check
-
-This raw STM32 image starts at 0x0800C000 with a 720 KiB budget. It has
-no vendor package or codec. Pager decoding needs no voice codec. Digital
-voice audio remains unverified. The HR_C6000 baseband tap supplies 8 kHz
-mono in 256-sample halves (32 ms each). Check for overruns under UI and
-storage load. The 5 W path allows 2 ms timestamp jitter between blocks.
-The UHF synthesizer represents 439.98750 MHz exactly.
-
-### Owner receive-only checks after independent installation review
-
-1. With transmission physically inhibited, configure a personal RIC and
-   Time RX. Hold 0 from idle FM and digital voice separately. Verify the
-   frequency, then use red Back to check the previous selection and audio.
-2. Browse past POCSAG with Star in Quick VFO. Check entry only on apply,
-   and check a POCSAG memory at its own frequency. Verify no TX indication.
-3. Observe known local traffic. Compare sync, text, timestamps and held
-   signal against a reference. Toggle Monitor and use Star for All/Self.
-   Other RICs should stay separate and silent.
-4. Check green OK, Down, deletion and cancel, clock and footer clipping.
-   Verify Sound, red/green/alternating LEDs and unread reminders separately.
-   Vibration is unavailable. Check settings and inbox after restart.
-
-## TYT MD-UV390 Plus 10 W bench candidate
-
-Use the separate 10 W target only for an MD-UV390 Plus marked **Output: 10 W**
-behind the battery. Plus alone, CPS type 6 and the security register marker
-cannot establish compatibility. A 10 W image may give no mismatch warning.
-If the label, hardware revision or bootloader layout is uncertain, stop
-and verify the board against docs/spec/hardware-mduv380.md first.
-
-    make -C tests/host pager-uv390-test
-    make BOARD=mduv380 POWER=10w CONFIG_POCSAG=y CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n BUILD=build/pager-uv390-plus-10w build/pager-uv390-plus-10w/rfoundry_mduv380-10w.bin stack-check
-
-The 10 W build uses PC6 for backlight, PD8 for PA band selection and its
-own volume and RF power coefficients. Preserve the unit's calibration and
-settings backup. Never copy another radio's calibration. The pager shares
-the 8 kHz HR_C6000 FM copy path and settings format with the 5 W build.
-The raw image has no stock wrapper or voice codec. No 10 W hardware tests
-have been performed for this candidate.
-
-After independent installation review, with transmission physically inhibited,
-check the support screen for MD-UV380 10W and verify backlight and volume
-operation. Stop on any unexpected behavior. Repeat the receive-only checks
-above, including FM and digital return, Quick VFO, memory frequency, All/Self,
-Time RX, unread reminders and reboot persistence. Compare reception against
-the verified 5 W receiver on the same frequency. Check for dropped blocks
-during saves and LCD activity. Do not use PTT to test the variant.
+See the [feature matrix](../feature-matrix.md) for board-specific installation and testing links.

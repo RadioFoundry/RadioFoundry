@@ -166,3 +166,62 @@ heard on USART1 (PA10, 9600 baud), switched off otherwise (unknown 8, `boards/md
 
 Record each result in [hardware-mduv380.md](../spec/hardware-mduv380.md) (unknowns table) and in this page's Status,
 and move the radio's `[status]` in `boards/mduv380/board.toml` on.
+
+## TYT MD-UV390 5 W bench candidate
+
+RadioFoundry groups the standard MD-UV390 and MD-UV390 Plus 5 W under
+`BOARD=mduv380 POWER=5w`. Verify the model and **5 W** output on the label
+behind the battery and confirm the board revision and bootloader layout
+before considering installation. Stop if uncertain. The software marker
+alone is unreliable. Other power variants can swap the backlight and PA
+select pins.
+
+    make -C tests/host pager-uv390-test
+    make BOARD=mduv380 POWER=5w CONFIG_POCSAG=y CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n BUILD=build/pager-uv390-5w build/pager-uv390-5w/rfoundry_mduv380.bin stack-check
+
+This raw STM32 image starts at 0x0800C000 with a 720 KiB budget. It has
+no vendor package or codec. Pager decoding needs no voice codec. Digital
+voice audio remains unverified. The HR_C6000 baseband tap supplies 8 kHz
+mono in 256-sample halves (32 ms each). Check for overruns under UI and
+storage load. The 5 W path allows 2 ms timestamp jitter between blocks.
+The UHF synthesizer represents 439.98750 MHz exactly.
+
+### Owner receive-only checks after independent installation review
+
+1. With transmission physically inhibited, configure a personal RIC and
+   Time RX. Hold 0 from idle FM and digital voice separately. Verify the
+   frequency, then use red Back to check the previous selection and audio.
+2. Browse past POCSAG with Star in Quick VFO. Check entry only on apply,
+   and check a POCSAG memory at its own frequency. Verify no TX indication.
+3. Observe known local traffic. Compare sync, text, timestamps and held
+   signal against a reference. Toggle Monitor and use Star for All/Self.
+   Other RICs should stay separate and silent.
+4. Check green OK, Down, deletion and cancel, clock and footer clipping.
+   Verify Sound, red/green/alternating LEDs and unread reminders separately.
+   Vibration is unavailable. Check settings and inbox after restart.
+
+## TYT MD-UV390 Plus 10 W bench candidate
+
+Use the separate 10 W target only for an MD-UV390 Plus marked **Output: 10 W**
+behind the battery. Plus alone, CPS type 6 and the security register marker
+cannot establish compatibility. A 10 W image may give no mismatch warning.
+If the label, hardware revision or bootloader layout is uncertain, stop
+and verify the board against docs/spec/hardware-mduv380.md first.
+
+    make -C tests/host pager-uv390-test
+    make BOARD=mduv380 POWER=10w CONFIG_POCSAG=y CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n BUILD=build/pager-uv390-plus-10w build/pager-uv390-plus-10w/rfoundry_mduv380-10w.bin stack-check
+
+The 10 W build uses PC6 for backlight, PD8 for PA band selection and its
+own volume and RF power coefficients. Preserve the unit's calibration and
+settings backup. Never copy another radio's calibration. The pager shares
+the 8 kHz HR_C6000 FM copy path and settings format with the 5 W build.
+The raw image has no stock wrapper or voice codec. No 10 W hardware tests
+have been performed for this candidate.
+
+After independent installation review, with transmission physically inhibited,
+check the support screen for MD-UV380 10W and verify backlight and volume
+operation. Stop on any unexpected behavior. Repeat the receive-only checks
+above, including FM and digital return, Quick VFO, memory frequency, All/Self,
+Time RX, unread reminders and reboot persistence. Compare reception against
+the verified 5 W receiver on the same frequency. Check for dropped blocks
+during saves and LCD activity. Do not use PTT to test the variant.

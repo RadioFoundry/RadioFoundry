@@ -3,7 +3,7 @@
 
 # RadioFoundry POCSAG quick start
 
-Use a pager-enabled build for your DM-32UV, MD-UV390 5 W or MD-UV390 Plus 10 W.
+Use a pager-enabled build for your exact [board](../feature-matrix.md).
 Check the TYT output rating behind the battery. The 5 W and 10 W images are different.
 Pager RX listens on one frequency at 1200 bit/s. PTT is blocked. A separate DAPNET
 transmitter provides coverage. You can use an existing transmitter without running a hotspot.
