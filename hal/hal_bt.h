@@ -89,6 +89,7 @@ typedef struct {
 	bool ptt_toggle;		// a PTT button press toggles transmit, else transmit while held
 	bool local_speaker;		// the radio's speaker plays too while a headset is linked
 	bool host_link;			// the host link may run over a serial data link (CONFIG_BT_HOSTLINK)
+	bool mic_power;			// a speaker microphone and the radio turn off together (CONFIG_BT01)
 	uint8_t mic_gain, spk_gain;	// 0..HAL_BT_GAIN_LEVELS - 1
 	bool has_paired;		// the paired list holds a device: a module that reconnects at start-up tries
 } hal_bt_config_t;
@@ -96,6 +97,16 @@ typedef struct {
 // What a speaker microphone with a screen shows (hal_bt_t.mic_view; CONFIG_BT01): the channel in use and the call
 #define HAL_BT_MIC_NAME		16u
 enum { HAL_BT_MIC_IDLE, HAL_BT_MIC_RX, HAL_BT_MIC_TX };
+
+// The other channel of a dual watch (hal_bt_mic_view_t.other): the microphone's second band shows it
+typedef struct {
+	uint32_t rx_10hz : 27;
+	uint32_t mode : 4;		// radio_mode_t
+	uint32_t vfo : 1;
+	uint16_t number;		// codeplug channel number, 1-based (0: the VFO)
+	char name[HAL_BT_MIC_NAME];
+	char zone_name[HAL_BT_MIC_NAME];
+} hal_bt_mic_side_t;
 
 // Packed: the board keeps a copy, and RAM is short on some radios. Names are HAL_BT_MIC_NAME bytes, NUL-padded, with
 // no terminator when full
@@ -116,13 +127,34 @@ typedef struct {
 	uint8_t zone_size;		// channels in the zone
 	char name[HAL_BT_MIC_NAME];
 	char zone_name[HAL_BT_MIC_NAME];
+	uint8_t dual : 1;		// a dual watch runs: the view is band side's channel, other the other band's
+	uint8_t side : 1;		// the selected band (PTT talks there), 0 A, 1 B
+	hal_bt_mic_side_t other;
 } hal_bt_mic_view_t;
 
 #define HAL_BT_MIC_LEVELS	5u
 
+// What a speaker microphone's clock and GPS page show (hal_bt_t.mic_fix; CONFIG_BT01): the radio's position and time
+#define HAL_BT_MIC_GPS_ON	0x01u	// Settings > Location > GPS is on, or there is a position
+#define HAL_BT_MIC_GPS_FIX	0x02u	// there is a position
+typedef struct {
+	int32_t lat, lon;		// 1e-7 degree
+	int32_t alt_m;			// INT32_MIN none
+	uint32_t date;			// ddmmyy, 0 none
+	uint32_t utc_hms;		// hhmmss, 0xFFFFFFFF none
+	uint16_t speed_kmh;		// 0xFFFF none
+	int16_t tz_min;			// the local time's offset from UTC (Settings > Location > Time zone)
+	uint8_t gps;			// HAL_BT_MIC_GPS_*
+} hal_bt_mic_fix_t;
+
 // A setting the speaker microphone's own menu changed (hal_bt_t.mic_setting). CHANNEL: a position in the zone, 0-based.
-// ASK_ZONE: its zone list wants another zone (value its index): the core answers with hal_bt_t.mic_zone
-enum { HAL_BT_MIC_SET_NONE, HAL_BT_MIC_SET_BACKLIGHT, HAL_BT_MIC_SET_ZONE, HAL_BT_MIC_SET_CHANNEL, HAL_BT_MIC_ASK_ZONE };
+// ASK_ZONE: its zone list wants another zone (value its index): the core answers with hal_bt_t.mic_zone.
+// POWER_OFF: the microphone is turning off (value non-zero): the radio follows if the user asked (hal_bt_config_t).
+// BAND: its band key picked band value (0 A, 1 B): in a dual watch, the channel PTT talks on
+enum {
+	HAL_BT_MIC_SET_NONE, HAL_BT_MIC_SET_BACKLIGHT, HAL_BT_MIC_SET_ZONE, HAL_BT_MIC_SET_CHANNEL, HAL_BT_MIC_ASK_ZONE,
+	HAL_BT_MIC_POWER_OFF, HAL_BT_MIC_SET_BAND,
+};
 
 typedef struct {
 	void (*status)(hal_bt_status_t *st);
@@ -157,6 +189,18 @@ typedef struct {
 	// The answer to HAL_BT_MIC_ASK_ZONE: the zone's name (HAL_BT_MIC_NAME bytes, NUL-padded) and channel count, NULL
 	// name for no such zone. The core reads the codeplug, so the board's key scan never does
 	void (*mic_zone)(uint8_t index, const char *name, uint8_t size);
+	// The position and time a linked speaker microphone's clock and GPS page show (CONFIG_BT01; NULL none), once a
+	// second from the core's task: copied at once
+	void (*mic_fix)(const hal_bt_mic_fix_t *f);
+	// The radio is turning off (CONFIG_BT01; NULL none): a linked speaker microphone is told to turn off too
+	void (*mic_off)(void);
+	// A microphone running RadioFoundry's mic firmware (CONFIG_BT01_RF, drivers/accessory/bt01_rf.h; NULL none): a frame
+	// for it, from the core's task (the latest wins until it goes, BT01_RF_INFO_LEN bytes); and what it asked the radio,
+	// taken once (bt01_rf.h's request word, *arg its value; 0 none); and whether the last frame has gone (a new one
+	// replaces one still waiting: a list's rows go one at a time, each when the one before has gone)
+	void (*mic_rf_frame)(const uint8_t *f, uint16_t n);
+	uint16_t (*mic_rf_take)(uint32_t *arg);
+	bool (*mic_rf_free)(void);
 } hal_bt_t;
 
 #endif

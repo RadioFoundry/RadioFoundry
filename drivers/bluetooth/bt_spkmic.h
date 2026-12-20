@@ -33,5 +33,22 @@ uint8_t bt_spkmic_key(void);
 void bt_spkmic_view(const hal_bt_mic_view_t *v);
 uint8_t bt_spkmic_setting(uint8_t *value);
 void bt_spkmic_zone(uint8_t index, const char *name, uint8_t size);
+// The radio is turning off: a linked microphone is told to turn off too (hal_bt_t.mic_off)
+void bt_spkmic_off(void);
+// The hands-free path changed (bt_dev.h BT_ROUTE_*): received audio to the microphone or not
+void bt_spkmic_audio(uint8_t route);
+// hal_bt_t.mic_fix, from the core's task
+void bt_spkmic_fix(const hal_bt_mic_fix_t *f);
+#if CONFIG_BT01_RF
+// hal_bt_t.mic_rf_frame and mic_rf_take (hal_bt.h), from the core's task
+void bt_spkmic_rf_frame(const uint8_t *f, uint16_t n);
+uint16_t bt_spkmic_rf_take(uint32_t *arg);
+bool bt_spkmic_rf_free(void);	// the last frame has gone (a flag read: no lock)
+// The microphone's own volume, 0 off or 1-BT01_RF_VOL_MAX (bt01_rf.h 7B); -1 none said: the radio's knobs. Any task:
+// a single byte, no lock
+int8_t bt_spkmic_volume(void);
+// Band B's in a dual watch (7B): its own, or band A's (an older mic, or none said). The same rules
+int8_t bt_spkmic_volume_b(void);
+#endif
 
 #endif

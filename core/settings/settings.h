@@ -256,8 +256,8 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t bt_off;			// Settings > Connections > Bluetooth off (bt_apply; was reserved11[0]: an
-					// older record reads 0, on, as before)
+	uint8_t bt_off;			// SETTINGS_BT_*: bit 0 Settings > Connections > Bluetooth off (bt_apply; was
+					// reserved11[0]: an older record reads 0, on, as before)
 	uint8_t bt_flags;		// Bluetooth's levels and options (core/bt/bt.h BT_FLAG_*; was reserved11: an older
 					// record reads the defaults)
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
@@ -276,6 +276,21 @@ typedef struct {
 // 2); app.c keeps it equal to codeplug_acceptance(), which a codeplug written by a CPS or TFTP drops
 #define SETTINGS_CP_ACCEPTED		0x01u
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
+// Settings > Location > Time zone in cp_flags' free bits 2-7 (not about the codeplug either): the local time's offset
+// from UTC in half hours, signed (-24..+28, UTC-12 to UTC+14); 0 in an older record, UTC
+#define SETTINGS_CP_TZ_SHIFT		2
+#define SETTINGS_TZ_MIN_LO		(-720)
+#define SETTINGS_TZ_MIN_HI		840
+static inline int32_t settings_tz_min(uint8_t cp_flags)
+{
+	return (int32_t)((int8_t)(cp_flags & 0xFCu) >> SETTINGS_CP_TZ_SHIFT) * 30;
+}
+static inline uint8_t settings_tz_set(uint8_t cp_flags, int32_t minutes)
+{
+	int32_t m = minutes < SETTINGS_TZ_MIN_LO ? SETTINGS_TZ_MIN_LO : minutes > SETTINGS_TZ_MIN_HI ? SETTINGS_TZ_MIN_HI : minutes;
+	int32_t h = m >= 0 ? (m + 15) / 30 : -((-m + 15) / 30);	// the nearest half hour
+	return (uint8_t)((cp_flags & 0x03u) | (uint8_t)((uint32_t)h << SETTINGS_CP_TZ_SHIFT));
+}
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
 
@@ -291,6 +306,14 @@ typedef struct {
 // (1) both accept
 static inline bool settings_zs_accept_of(uint8_t zs_offers) { return zs_offers != SETTINGS_ZS_OFF; }
 static inline bool settings_zs_accept(const settings_t *s) { return settings_zs_accept_of(s->zs_offers); }
+
+// settings_t.bt_off: bit 0 Bluetooth off; bit 2 Settings > Connections > Bluetooth > Mic powers radio turned off (on by
+// default: a speaker microphone and the radio turn off and on together; an older record reads 0, on). Bit 1, the
+// setting's first form (set = on), is no longer read and is cleared when the setting is written
+#define SETTINGS_BT_OFF			0x01u
+#define SETTINGS_BT_MIC_POWER_OLD	0x02u
+#define SETTINGS_BT_MIC_POWER_OFF	0x04u
+#define SETTINGS_BT_MIC_POWER_ON(v)	(((v) & SETTINGS_BT_MIC_POWER_OFF) == 0u)
 
 // The DMR VFO's talk target (docs/spec/settings-store.md 3): a 24-bit ID and a private call flag, packed into bytes
 // that were reserved or held a small value, so the record stays 236 bytes and an older record reads as "none" (0).

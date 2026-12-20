@@ -2577,6 +2577,20 @@ void bt_set_host_link(bool on) { sim_bt.host_link = on; }
 void bt_tick(void) {}
 #if CONFIG_BT01
 uint8_t bt_mic_view(const radio_view_t *v, uint8_t brightness) { (void)v; (void)brightness; return 0; }
+// The dual watch's other band for the mic and its band key (core/bt/bt.c): no mic here, no band key pressed
+void bt_mic_dual(uint8_t side, const hal_bt_mic_side_t *other) { (void)side; (void)other; }
+uint8_t bt_mic_band_take(void) { return 0xFFu; }
+#if CONFIG_BT01 && CONFIG_BT01_RF
+void bt_mic_rf_frame(const uint8_t *f, uint16_t n) { (void)f; (void)n; }
+uint16_t bt_mic_rf_take(uint32_t *arg) { *arg = 0; return 0; }
+bool bt_mic_rf_free(void) { return true; }
+uint8_t keyassign_action(uint8_t fn) { (void)fn; return 0; }
+input_inject_t input_inject_action(uint8_t action, uint8_t gesture, int8_t value)
+{
+	(void)action; (void)gesture; (void)value;
+	return INPUT_INJ_OK;
+}
+#endif
 #endif
 bool bt_set_uses(const uint8_t addr[6], uint8_t uses, uint8_t flags)
 {

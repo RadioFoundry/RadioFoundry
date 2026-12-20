@@ -499,6 +499,7 @@ typedef enum {
 	// Settings > Connections > Bluetooth (core/bt/bt.h; settings_t bt_flags): 1 on, 0 off; the levels 0-4
 	UI_SET_BT_PTT_TOGGLE,	// a PTT button press toggles transmit, else transmit while held
 	UI_SET_BT_LOCAL_SPK,	// the radio's speaker plays too while a headset is linked
+	UI_SET_BT_MIC_POWER,	// a speaker microphone and the radio turn off together (CONFIG_BT01)
 	UI_SET_BT_MIC_GAIN,	// a headset's microphone level
 	UI_SET_BT_SPK_GAIN,	// a headset's speaker level
 	UI_SET_BT_HOST_LINK,	// the host link over the serial link (CONFIG_BT_HOSTLINK): not stored, off at every start
@@ -508,6 +509,7 @@ typedef enum {
 	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
 	// service's, as UI_SET_POS_DMR_CALLS)
 	UI_SET_POS_YSF_CALLS,
+	UI_SET_TIME_ZONE,	// the local time's offset from UTC, minutes, -720..840 in 30 (settings_t.cp_flags, settings_tz_min)
 	UI_SET_COUNT
 } ui_setting_t;
 

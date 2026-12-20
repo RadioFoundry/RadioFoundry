@@ -205,6 +205,9 @@ receiving to a headset or headphones opens the link and its speaker path. Betwee
 so a reply right after an over doesn't wait for the link. The board routes the radio's audio to the module and
 back (`bt_port_t` route). **Radio speaker too** keeps the radio's own speaker playing with a headset linked.
 
+A speaker microphone hears of the path too (`bt_spkmic_audio`): the BT01 turns its speaker amplifier on with 5B 01
+while received audio goes to it, 5B 00 after (section 8), as a stock radio does with `AT+SPKEN`.
+
 ## 6. Host link (`CONFIG_BT_HOSTLINK`)
 
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
@@ -273,10 +276,11 @@ starts the link; the others say "Not on this radio". Settings are stored in `set
 ## 8. BT01 speaker microphone (`CONFIG_BT01`)
 
 A speaker microphone's protocol plugs in behind `drivers/bluetooth/bt_spkmic.h`: binary payloads in, the next payload
-due out, PTT and a key, and the screen view the core gives through `hal_bt_t.mic_view`, `mic_setting` and `mic_zone`.
-`bt_dev.c` keeps the module, the lock and the raw log; the command set gives the send header (`data_head`). A new
-protocol adds its switch to `BT_SPKMIC` and its own `bt_spkmic_<name>.c`; the core, the command sets and the boards don't
-change. The BT01 is the one written so far, and works over either command set.
+due out, PTT and a key, and the screen view the core gives through `hal_bt_t.mic_view`, `mic_setting` and `mic_zone`,
+and the position and time through `mic_fix`. `bt_dev.c` keeps the module, the lock and the raw log; the command set
+gives the send header (`data_head`). A new protocol adds its switch to `BT_SPKMIC` and its own `bt_spkmic_<name>.c`; the
+core, the command sets and the boards don't change. The BT01 is the one written so far, and works over either command
+set.
 
 `drivers/accessory/bt01.h`: one session for two transports, the microphone cable and a module's data link.
 Frame: `+ADATA:00,NNN` CR LF, NNN payload bytes, CR LF, 115200 8N1 on the cable. Over an AT+ module the radio sends
@@ -295,12 +299,56 @@ of the bytes before it, counted in NNN; the microphone's have none.
 Each frame restarts a 4.5 s timer. When it runs out, PTT and the key are let go, so a microphone that goes away
 mid-transmission doesn't hold the transmitter on. The session stays, because the microphone is silent while idle: the
 radio's pushes (a call, a channel change) still go to it. The session ends when the module goes off or no device is
-linked any more. Only the first 6 payload bytes are read; longer frames
+linked any more. The microphone answers the radio's pushes whether or not its PTT is down, so a release lost on the way
+could hold the transmitter for as long as it stays linked: a hold ends 60 s after PTT went down (`BT01_PTT_MAX`), and
+the microphone's next press keys again. Only the first 6 payload bytes are read; longer frames
 (up to 157 bytes) are counted past. RAM: 16 B for the session, 10 B more for a cable's frame assembler.
+
+On FM the radio sends no call push (0x5E), only the status (0x5A), as a stock radio does: with a call push the
+microphone sends hiss and no voice over Bluetooth (bench: 0 of 5 presses with voice with it, 5 of 5 without).
+
+**Clock and GPS.** The core gives the position and time once a second (`hal_bt_t.mic_fix`, `hal_bt_mic_fix_t`), with
+Settings > Location > Time zone ([position.md](position.md) 5). The status's byte 3 carries the GPS state in bits 3
+(GPS on: Settings > Location > GPS, or a position) and 4 (a position), in every 0x5A push and the 04 5A answer: it is
+all the microphone's GPS Info goes by ("GPS not turned on" without bit 3, "No GPS Position" without bit 4). The clock
+(04 51: hour, minute, second, 0, year little-endian, month, day, 0) is in local time, blank without the GPS time. The GPS
+page (04 52) is zero-padded text: latitude ("30.716093N") at data byte 0, longitude ("097.939455W") at 15, speed
+("V:12.4mph") at 30, altitude ("H:970ft") at 55, local date ("yy-mm-dd") at 65, time ("hh:mm:ss") at 75; blank without
+a position.
 
 Over Bluetooth the BT01 also sends text payloads, `+PTT=P`, `+PTT=R` and `+KEY=`, which the parser reads as for any
 speaker microphone. The cable transport (`bt01_cable_byte`) is written and tested on the host but not yet connected
 to a board's microphone UART.
+
+### 8.1 RadioFoundry's own frames (`CONFIG_BT01_RF`)
+
+A BT01 running RadioFoundry's mic firmware (`mic/bt01`) asks for more than the stock link carries, in frames of
+its own in the same framing. A stock mic never sends the hello, so a stock mic sees nothing new; a radio
+without this answers the hello as an unknown command and the mic carries on as with stock. The layout is in
+`drivers/accessory/bt01_rf.h`; `tests/host/bt01RfTest.c` checks the state, zone name, message, setting and page
+frames.
+
+| Frame | From | What |
+|---|---|---|
+| `7F 'R' 'F' ver`, 23 bytes | mic | Hello, sent before the start-up check ends. Answer `03 7F 'R' ver`; from then on the radio sends state frames |
+| `70 ver ...`, 64 bytes | radio | The radio's state: receiving / transmitting, the signal in dBm while receiving, the supply in mV, the channel's encryption (a short badge: `AES256` on an AES-256 channel, else `Priv` with a privacy key loaded), the caller's DMR ID and name (talker alias, else the contact), the band receiving in dual watch, the messages not read yet, and the channel's line for the mic's home screen (18 bytes: `TG 9 CC1 TS2` on DMR, the tone on FM, empty otherwise). Once a second, four times a second while receiving; not acknowledged |
+| `71 fn gesture`, 23 bytes | mic | A radio key function (`core/input/keyassign.h` KEYFN_*), a press or a long press, run as that key would. Answer `03 71 busy`. A function the radio doesn't have is ignored |
+| `72 kind value(4)`, 23 bytes | mic | Typed on the mic's keypad: kind 0 the zone's channel at that position (0-based, not in the VFO), kind 1 the VFO's frequency in Hz (in the VFO only). Answer `03 72 busy` |
+| `73 first(2)`, 23 bytes | mic | Zone names, for the mic's Zone list: answer `03 73 busy`, then a `73 ver first(2) count names` frame, 64 bytes, with up to three 16-byte names from zone `first` (0-based); count 0 past the last zone. The mic asks while its Zone list is open and keeps the names until the link restarts |
+| `74 ver text`, 64 bytes | radio | The radio's own one-line message (its toast: "Radio silence off", "Not used here"), sent once as it shows, in the state frame's place; the text is zero-padded, up to 61 bytes. Not acknowledged. The mic shows it small on its hint row, so the result of a key function reads on the mic with the radio out of sight |
+| `77 op g i id value(4)`, 23 bytes | mic | The radio's settings, a copy kept on the mic. op 0 sync: every setting again (the mic sends it when the radio answers its hello, and again when none came); op 1 put: row i of Settings group g (id its setting, a check: a row that moved is refused) to value, for an on / off row; op 2 step: a list or a number one step up (value 1) or down (-1), as the radio's own OK and editor do. Answer `03 77 busy`; the mic sends a busy one again. A setting the radio can't change now isn't changed: the radio's message (`74`) says why |
+| `78 ver gen g i id type flags count value(4) min(4) max(4) step(2) label(22) text(18)`, 64 bytes | radio | One setting, in the state frame's place, after a page's rows: after a sync every group's head (row `FF`: its name in label, its rows in count, the groups in value) and every row once, then a row again whenever it changes, on the radio, from the mic or otherwise (a few rows read at each UI tick); a row the mic changed goes back at once, as it now stands. type 0 on / off, 1 a list (value its index, max the last), 2 a number (min, max, step), 3 a row set on the radio only (it opens a screen). flags `01` can't be used now, `02` locked on the radio. text is the value as the radio shows it, alternates resolved. gen changes when rows came or went (a key slot, a GPS found): the mic drops its copy |
+| `79 page op index(2)`, 23 bytes | mic | One of the radio's pages for the mic's own screens: page 1 Recent (the calls heard and made), 2 Messages (the inbox), 3 Net (a build with a net: what its Net screen says, a line a row; else none), 4 menu (below). op 0 list: the rows from index (8 at most); op 1 open: message index's text (it is marked read); op 2 talk: PTT talks to row index's station for now, as OK on the radio's Recent (a message: its sender), and the radio goes home. Answer `03 79 busy` |
+| `7A ver page kind flags part count(2) index(2) label(26) value(27)`, 64 bytes | radio | What the mic asked for, one frame a row, in the state frame's place: kind 0 a row (Recent: the station and when; Messages: the sender and when; Net: a line in label), 1 part `part` of a message's text (label then value, 53 bytes a part, count the parts), 2 nothing there. count is the page's rows; flags `01` new (unread, or a call to this radio), `02` this radio's own (sent, or a call it made) |
+| `79 04 op ...`, 23 bytes | mic | Page 4, the radio's own menus as its screen has them, so the mic's menu is the radio's: op 3 `scr arg(2)` opens a screen (`FF 00 00`: the main menu) from its first row; op 0 `index(2)` its rows from index; op 4 `index(2)` OK on that row, as on the radio. The radio's own screen stays as it was: the screen is put on its UI stack for a moment, read or picked, and taken off before anything is drawn. A screen that isn't a list (typing a text, the key PIN) stays open on the radio, where it is finished |
+| `7A ... page 4 ...`, 64 bytes | radio | kind 3 a screen's head: index its number, count its arg, part the parts of the text above its rows (sent next as kind 1), label its title, flags `20` Settings (the mic shows its own copy of them, 77 / 78); the main menu's head has in value whose it is, `<the chip's ID, hashed, 8 hex> <the build>`, so the mic keeps each radio's menus apart and knows a new firmware. Kind 0 its rows (flags `04` not available now, `08` a line of text, `10` a warning). After op 4 first kind 4, part where it went: 0 stayed (its rows again), 1 a screen opened (index / count, its head and rows follow), 2 back, 3 home, 4 open on the radio (label its name) |
+| `7B level`, 23 bytes | mic | Its own volume, 0 off or 1-10, at the hello and on each change. Answer `03 7B`. While received audio goes to the mic alone (section 5) the radio's level follows it, where the board can (its level device: 1-10 onto its own steps); the knobs again once the path goes. A new link starts on the knobs until its mic says (an older mic never does) |
+
+The radio's frames are filled by the UI task (`core/ui/ui_bt01_rf.c`) and handed to the module's driver
+(`hal_bt_t.mic_rf_frame`, `bt_mic_rf_frame`): one slot, the latest wins, sent between the BT01's own payloads. The
+mic's requests are answered by the driver (`bt01_rf_request`, `bt_spkmic_bt01.c`) and taken by the UI task one at a
+time (`hal_bt_t.mic_rf_take`); one not taken yet makes the next answer busy. A new link (`01`), or the module off,
+stops the frames until the next hello.
 
 ## 9. RAM
 

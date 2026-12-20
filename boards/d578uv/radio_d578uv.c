@@ -49,6 +49,12 @@
 #include "hal_time.h"
 #if CONFIG_BT
 #include "bluetooth/bt_dev.h"
+// A BT01 running RadioFoundry's mic firmware sets the received audio's level with its own volume (bt01_rf.h 7B)
+#define BT_MIC_VOL	(CONFIG_BT_AUDIO && CONFIG_BT01 && CONFIG_BT01_RF && D578UV_LEVEL_IC)
+#if CONFIG_BT_AUDIO && CONFIG_BT01 && CONFIG_BT01_RF
+#include "bluetooth/bt_spkmic.h"
+#include "accessory/bt01_rf.h"
+#endif
 #endif
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
@@ -315,6 +321,9 @@ static bool vol_b_zero;			// knob B is at 0: side B stays silent
 static uint8_t vol_a_pct, vol_b_pct;	// knob A's percent (the core's volume) and knob B's
 static uint8_t beep_pct = 100;		// the beep level setting's percent, the loudest a beep gets
 static bool knobs_swapped;		// dual watch with chip 0 on side B: chip 0 takes knob B, chip 1 knob A
+#if BT_MIC_VOL
+static bool bt_one_on_b;		// dual watch on chip 0 alone (BT_ONE_RX) at band B: it takes the mic's band B volume
+#endif
 #if D578UV_LEVEL_IC
 static int16_t level_last[2] = { -1, -1 };	// level codes written, side A and B; -1 = none
 #endif
@@ -555,6 +564,19 @@ void d578uv_outputs_off(void)
 }
 
 #if CONFIG_BT
+// The standby with the Bluetooth module still powered (Mic powers radio): every other output off. False when the
+// module's supply was held off (no link to wake on)
+bool d578uv_standby_bt(void)
+{
+	if (bt_supply_off) {
+		return false;
+	}
+	sr_set(SR_BOOT, (uint8_t)~SR_BOOT);
+	return true;
+}
+#endif
+
+#if CONFIG_BT
 // No audio path live: not keyed, no receive audio to the speaker. The module loads the microphone line: its supply or
 // state changes only then, so a level never moves under a transmission or a call
 static bool bt_quiet(void)
@@ -570,6 +592,11 @@ bool d578uv_bt_quiet(void)
 {
 	return bt_quiet();
 }
+
+#if BT_MIC_VOL
+static int8_t bt_vol_done = -1;	// the mic's volume audio_route last applied
+static int8_t bt_vol_b_done = -1;	// and its band B's
+#endif
 
 uint8_t d578uv_bt_radio_audio(void)
 {
@@ -762,6 +789,24 @@ static void audio_route(void)
 	int16_t code_b = swap ? level_code_vol : kt_out || level_code_b < 0 ? level_code_vol : level_code_b;
 	bool zero_a = swap ? vol_b_zero : vol_zero;
 	bool zero_b = swap ? vol_zero : level_code_b < 0 ? vol_zero : vol_b_zero;
+#if BT_MIC_VOL
+	// Received audio to the hand mic alone: the module takes it after the level device, so a BT01 running our mic
+	// firmware sets it with its own volume (knob A at 6 of 16 was barely heard on it, and the module's speaker gain did
+	// nothing, 2026-12-12). The knobs again once the path or the link goes
+	// In a dual watch each band has its own (bt_spkmic_volume_b, as the stock mic): chip 0 takes the band it is on
+	// (knobs_swapped: band B), chip 1 the other; the KTMicro receiver band A's
+	int8_t bv = bt_spkmic_volume(), bvb = bt_spkmic_volume_b();
+	bt_vol_done = bv;
+	bt_vol_b_done = bvb;
+	if (bv >= 0 && bt_route == BT_ROUTE_RX && !bt_local && !transmitting) {
+		bool on_b = knobs_swapped || bt_one_on_b;
+		int8_t v0 = on_b && !kt_out ? bvb : bv, v1 = on_b || kt_out ? bv : bvb;
+		code_a = v0 == 0 ? 0 : level_code((uint8_t)((v0 * 32 + BT01_RF_VOL_MAX / 2) / BT01_RF_VOL_MAX));
+		code_b = v1 == 0 ? 0 : level_code((uint8_t)((v1 * 32 + BT01_RF_VOL_MAX / 2) / BT01_RF_VOL_MAX));
+		zero_a = v0 == 0;
+		zero_b = v1 == 0;
+	}
+#endif
 	// In DMR side A's RF chip audio is the demodulator's 4FSK, which the gate keeps off the speaker but for a beep or
 	// the KTMicro receiver; the baseband's voice reaches the speaker without it
 	// A beep's silent lead (beep_tone(): the chip's output held silent) opens the gate and powers the amplifier ahead
@@ -798,6 +843,13 @@ static void audio_route(void)
 // Every status poll: the amplifier off once its hang has run out (with a hang: front_io.h)
 static void amp_service(void)
 {
+#if BT_MIC_VOL
+	// The hand mic changed its volume: the level device follows (audio_route)
+	if (bt_spkmic_volume() != bt_vol_done || bt_spkmic_volume_b() != bt_vol_b_done) {
+		audio_route();
+		return;
+	}
+#endif
 	if (amp_hang.hanging && (int32_t)(hal_millis() - amp_hang.until) >= 0) {
 		audio_route();
 	}
@@ -1902,6 +1954,17 @@ static void b_status(rx2_status_t *st)
 {
 	if (b_task != NULL && xTaskGetCurrentTaskHandle() == b_task) {
 		rx2_status_t n = { .up = true, .tuned = b_on, .rssi_dbm = -160, .noise = 127 };
+#if BT_MIC_VOL
+		// Chip 0 alone follows the watch onto band B: the mic's volume for it is band B's (knobs_swapped only
+		// changes while chip 1 runs)
+		radio_dual_ref_t r1[2];
+		uint8_t s1 = 0, a1 = 0;
+		bool one_b = !b_on && radio_get_dual(r1, &s1, &a1) && a1 == 1;
+		if (one_b != bt_one_on_b) {
+			bt_one_on_b = one_b;
+			audio_route();
+		}
+#endif
 		if (b_on && !transmitting && !AM_ON) {
 			// Which side chip 0 is on: the core's dual watch state, read here (not under the bus lock)
 			radio_dual_ref_t ref[2];

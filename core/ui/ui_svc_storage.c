@@ -308,7 +308,11 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_GPS:
 		return SETTINGS_FIELD(gps) != 0;
 	case UI_SET_BLUETOOTH:
-		return SETTINGS_FIELD(bt_off) == 0;
+		return (SETTINGS_FIELD(bt_off) & SETTINGS_BT_OFF) == 0;
+#if CONFIG_BT01
+	case UI_SET_BT_MIC_POWER:
+		return SETTINGS_BT_MIC_POWER_ON(SETTINGS_FIELD(bt_off));
+#endif
 #if CONFIG_BT
 	case UI_SET_BT_PTT_TOGGLE:
 		return (SETTINGS_FIELD(bt_flags) & BT_FLAG_PTT_TOGGLE) != 0;
@@ -321,6 +325,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_BT_HOST_LINK:
 		return bt_host_link();
 #endif
+	case UI_SET_TIME_ZONE:
+		return settings_tz_min(SETTINGS_FIELD(cp_flags));
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= 2 ? format : 0;
@@ -519,9 +525,19 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return true;
 	case UI_SET_BLUETOOTH:
 		st = settings_begin();
-		st->bt_off = value == 0;
+		st->bt_off = (uint8_t)(value == 0 ? st->bt_off | SETTINGS_BT_OFF : st->bt_off & ~SETTINGS_BT_OFF);
 		settings_end(hal_millis());
 		return true;
+#if CONFIG_BT01
+	case UI_SET_BT_MIC_POWER:
+		st = settings_begin();
+		st->bt_off = (uint8_t)(st->bt_off & ~(SETTINGS_BT_MIC_POWER_OLD | SETTINGS_BT_MIC_POWER_OFF));
+		if (value == 0) {
+			st->bt_off |= SETTINGS_BT_MIC_POWER_OFF;
+		}
+		settings_end(hal_millis());
+		return true;
+#endif
 #if CONFIG_BT
 	case UI_SET_BT_PTT_TOGGLE:
 	case UI_SET_BT_LOCAL_SPK:
@@ -544,6 +560,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		bt_set_host_link(value != 0);
 		return true;
 #endif
+	case UI_SET_TIME_ZONE:
+		st = settings_begin();
+		st->cp_flags = settings_tz_set(st->cp_flags, value);
+		settings_end(hal_millis());
+		return true;
 	case UI_SET_THEME:
 	case UI_SET_ACCENT:
 	case UI_SET_STRIP:

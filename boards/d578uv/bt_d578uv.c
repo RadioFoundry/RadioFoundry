@@ -20,9 +20,24 @@
 #define BT_BAUD			115200u
 #define BT_IRQ_PRIORITY		6
 
+// The module's link notices ("+CONN") so far: the standby wakes on a new one (power_d578uv.c). Not any byte: the
+// module also says when a link ends ("+DISC", up to its supervision timeout after the mic went off), and noise on the
+// line is a byte too; both turned the radio back on by itself
+volatile uint32_t d578uv_bt_conn;
+static uint8_t conn_at;		// how much of "+CONN" the last bytes matched
+
 void MCU_UART4_HANDLER(void)
 {
+	static const char conn[] = "+CONN";
 	int32_t c = mcu_uart_take(MCU_UART4);
+	if (c >= 0 && (char)c == conn[conn_at]) {
+		if (++conn_at == sizeof conn - 1u) {
+			d578uv_bt_conn++;
+			conn_at = 0;
+		}
+	} else {
+		conn_at = c == '+' ? 1u : 0u;
+	}
 	if (c == MCU_UART_ERROR) {
 		bt_dev_error();
 	} else if (c != MCU_UART_NONE) {
