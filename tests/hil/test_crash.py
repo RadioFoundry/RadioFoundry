@@ -108,6 +108,24 @@ def test_crash_fault_kept(radio):
 
 @pytest.mark.feature("crash_log")
 @pytest.mark.reboot
+def test_crash_stack_guard(radio):
+    """A write into the running task's stack guard (docs/dev/stack-check.md, Stack guard): a Cortex-M radio faults with
+    a data access violation at that address; a radio without the guard records the assertion that follows."""
+    _need(radio)
+    v = _crash(radio, "stack")
+    assert v.get("crash.valid") == "1", v
+    assert v.get("crash.task") == "host", v
+    if as_int(v["crash.arch"]) == 1:                 # Cortex-M: the MPU guard
+        cfsr = int(v["crash.status"].split(",")[0], 16)
+        assert as_int(v["crash.kind"]) == CRASH_KIND_FAULT, v
+        assert cfsr & 0x82 == 0x82, v                  # DACCVIOL with MMFAR valid
+    else:
+        assert as_int(v["crash.kind"]) == CRASH_KIND_ASSERT, v
+    radio.link.crash_clear()
+
+
+@pytest.mark.feature("crash_log")
+@pytest.mark.reboot
 def test_crash_assert_kept(radio):
     _need(radio)
     v = _crash(radio, "assert")
