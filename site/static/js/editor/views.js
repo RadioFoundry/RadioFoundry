@@ -365,7 +365,7 @@ export function channelForm(m, t, { features = null } = {}) {
 		} },
 		sel("tot", "editor.col.tot", () => totOptions(t), { disabled: noTx }),
 		// a receive-only band makes the channel RX only on save (rxFreq): the box shows it as the RX frequency is typed
-		{ ...chk("rxOnly", "editor.col.rx_only"), implied: (value, r) => listening(value) || !!kindMod(r)?.receiveOnly, get: rxOnlyGet, set: rxOnlySet },
+		{ ...chk("rxOnly", "editor.col.rx_only"), implied: (value, r) => listening(value) || !!(r && kindMod(r)?.receiveOnly), get: rxOnlyGet, set: rxOnlySet },
 		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
 		...kindFields,
 		fm({ group: t("editor.form.analog") }),
