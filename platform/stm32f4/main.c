@@ -7,6 +7,7 @@
 #include "hal_watchdog.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "../cortexm/msp_stack.h"	// _end
 
 // gotchas.md 13.11: the syscall level must fit the 3 priority bits of the APM32F4 clones
 _Static_assert((configMAX_SYSCALL_INTERRUPT_PRIORITY & 0x1Fu) == 0u,
@@ -27,6 +28,7 @@ int main(void)
 	board_early_init();	// its busy waits feed (hal_delay_ms before the scheduler)
 	stm32_time_init();		// the clock changed; restart the count from the new rate
 	hal_watchdog_feed();
+	stack_guard_init(_end);	// the stacks' guards (../cortexm/stack_guard.h): before the first task runs
 	app_start();
 	hal_watchdog_feed();	// the start-up task's first work runs before the idle task does
 	vTaskStartScheduler();

@@ -115,6 +115,9 @@ bool hal_crash_code_addr(uint32_t addr);
 uint32_t hal_crash_task_where(const void *task);
 // Restart the radio after a capture: interrupts are off; does not return
 void hal_crash_restart(void) __attribute__((noreturn));
+// The debug link's stack test: write a word into the running task's stack guard, where the MPU set it
+// (docs/dev/stack-check.md, Stack guard), which faults. Returns at once on a platform without the guard
+void hal_crash_stack_probe(void);
 // The hang and stall checks (core/app/watchdog.c), from the RTOS tick interrupt: the transmitter off, the interrupted
 // task's registers into a record of kind (CRASH_KIND_HANG: cause the ms since the last feed; CRASH_KIND_STALL: since
 // the watched task's last pass; CRASH_KIND_LINK: the port's state), then crash_commit. Does not return

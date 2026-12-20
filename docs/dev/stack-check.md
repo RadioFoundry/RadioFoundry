@@ -94,6 +94,24 @@ stack check <b>: every task fits, the least free: prvIdleTask 176 bytes
 | `STACK_MARGIN=256` | A different margin |
 | `STACK_CHECK_REPORT_ONLY=1` | Reports without failing (a board's `config.mk` may set it while its graph is incomplete; none does) |
 
+## Stack guard
+
+On the Cortex-M platforms the MPU makes 32 bytes of the margin read-only, so a stack that runs past what the check
+counted faults at its first push there instead of writing over the RAM below. The crash log keeps the fault
+([crash-log.md](../spec/crash-log.md)).
+
+| Part | What |
+|---|---|
+| Where | The first 32-byte block at or above a stack's lowest address: within its lowest 56 bytes, inside the margin. No RAM of its own |
+| Task stacks | One MPU region, moved to the running task's stack at each switch (`traceTASK_SWITCHED_IN`) |
+| Main stack | One region at its lowest address (`_end`), set before the scheduler starts |
+| Reads | Allowed: FreeRTOS' overflow check and the free-stack readouts read the bottom of a stack |
+| Code | `platform/cortexm/stack_guard.h`. A part without an MPU runs without the guards |
+| Check | `rfoundry_debug.py crash test stack` writes into the host link task's guard: a fault record where the platform has the guard, an assertion where it has none |
+
+The guard catches a stack that grows into it. A frame of more than the margin, reserved in one step, can skip it.
+HR_C7000 has no guard.
+
 ## Limits
 
 * Recursion is counted once and listed. RadioFoundry has no deep recursion; the cycles found are mutual calls through callbacks

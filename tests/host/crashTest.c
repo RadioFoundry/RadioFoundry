@@ -539,6 +539,12 @@ radio_state_t radio_get_state(void)
 	return (radio_state_t)fake_radio_state;
 }
 
+static int probes;
+void hal_crash_stack_probe(void)
+{
+	probes++;
+}
+
 // The stall test waits for good: after a few waits the fake leaves it, as the stall check's restart would
 static jmp_buf stall_jmp;
 static bool stall_escape;
@@ -664,7 +670,7 @@ static void test_debuglink(void)
 	CHECK(crash_cmd(test, 5, &st) == 1 && st == DL_ST_BAD_ARG);
 	test[1] = 0;
 	CHECK(crash_cmd(test, 6, &st) == 1 && st == DL_ST_BAD_ARG);		// no such test
-	test[1] = DL_CRASH_TEST_STALL + 1;
+	test[1] = DL_CRASH_TEST_STACK + 1;
 	CHECK(crash_cmd(test, 6, &st) == 1 && st == DL_ST_BAD_ARG);
 	test[1] = DL_CRASH_TEST_HANG;
 	test[5] = 0;
@@ -700,6 +706,13 @@ static void test_debuglink(void)
 	debuglink_crash_service();
 	CHECK(asserts == 1 && delays == 2);
 
+	// The stack test: the guard write, then (no guard faulted) the assert
+	test[1] = DL_CRASH_TEST_STACK;
+	CHECK(crash_cmd(test, 6, &st) == 1 && st == DL_ST_OK);
+	debuglink_crash_service();
+	CHECK(probes == 1 && asserts == 2);
+	test[1] = DL_CRASH_TEST_ASSERT;
+
 	// The stall test: the same token, then the service waits and never returns, with no assert or trap
 	test[1] = DL_CRASH_TEST_STALL;
 	test[5] = 0;
@@ -713,7 +726,7 @@ static void test_debuglink(void)
 		CHECK(false);						// it came back
 	}
 	stall_escape = false;
-	CHECK(asserts == 1 && delays == 5);				// the 100 ms delay, then waits
+	CHECK(asserts == 2 && delays == 5);				// the 100 ms delay, then waits
 	debuglink_crash_service();					// not pending any more
 	CHECK(delays == 5);
 

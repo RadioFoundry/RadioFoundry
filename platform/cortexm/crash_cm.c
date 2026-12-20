@@ -21,6 +21,7 @@
 #include "board.h"
 #include "crash/crash.h"
 #include "cm_yield.h"
+#include "../cortexm/stack_guard.h"
 
 #define FAULT_STACK_WORDS	256
 #define FAULT_STACK_BYTES	1024		// the same, for the entry's assembly
@@ -124,6 +125,11 @@ uint32_t hal_crash_task_where(const void *task)
 // Every caller has turned the transmitter off just before (crash_commit, the soft capture), so this is the reboot's
 // mark and reset without its board_rf_safe: the restart then adds no frames under a capture on the idle task's small
 // stack, which an assertion in the kernel runs on (make stack-check)
+void hal_crash_stack_probe(void)
+{
+	stack_guard_probe();
+}
+
 void hal_crash_restart(void)
 {
 	__disable_irq();
