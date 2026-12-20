@@ -25,6 +25,8 @@ void usb_device_set_mode(usb_mode_t mode);
 // usb_device_mode() gives the old one until then. False if that personality isn't built
 bool usb_device_switch_mode(usb_mode_t mode);
 usb_mode_t usb_device_mode(void);
+// The personality a switch asked for, before the USB task made it (usb_device_mode() once it did)
+usb_mode_t usb_device_next_mode(void);
 // Off the bus and on again, from the USB task: the stack and the controller start from reset, again every few seconds
 // until a host takes the radio. Returns at once
 void usb_device_replug(void);

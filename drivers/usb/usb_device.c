@@ -92,6 +92,11 @@ usb_mode_t usb_device_mode(void)
 	return mode;
 }
 
+usb_mode_t usb_device_next_mode(void)
+{
+	return next_mode;
+}
+
 bool usb_device_configured(void)
 {
 	return live && tud_mounted();
