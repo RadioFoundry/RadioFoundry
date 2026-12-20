@@ -682,6 +682,10 @@ void radio_req_vfo(bool on);
 void radio_req_vfo_step(int8_t dir);
 void radio_req_vfo_set(uint32_t hz);		// RX frequency; TX keeps a split's offset where it can transmit, else = RX
 void radio_req_vfo_tx(uint32_t hz);		// the VFO's TX frequency (split), 0 = simplex; in the VFO only
+#if CONFIG_SPECTRUM
+// The spectrum screen takes the receiver for its sweep (radio/spectrum.h), or gives it back to the channel
+void radio_req_spectrum(bool on);
+#endif
 // Copy to VFO: what is in effect on the channel now (temporary changes too) becomes the VFO's own settings and the VFO
 // opens; the channel is unchanged (docs/spec/dmr-voice.md 2.2). Nothing changes when radio_vfo_copy_check refuses
 void radio_req_vfo_copy(void);

@@ -30,6 +30,9 @@
 #if CONFIG_BT
 #include "bt/bt.h"
 #endif
+#if CONFIG_SPECTRUM
+#include "ui_spectrum.h"
+#endif
 #if CONFIG_HOTSPOT || (CONFIG_USB_NETWORK && CONFIG_HOSTLINK)
 #include "hostlink/hostlink.h"
 #endif
@@ -165,7 +168,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_SPECTRUM
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -1257,6 +1260,12 @@ bool ui_home_key(const input_event_t *ev)
 		}
 		return true;
 	}
+#if CONFIG_SPECTRUM
+	if (d == 5 && ev->gesture == GESTURE_LONG) {
+		ui_push(SCR_SPECTRUM, 0);	// long 5: the spectrum, as on Karina's UV-K5
+		return true;
+	}
+#endif
 	if (d >= 0 && ev->gesture == GESTURE_LONG && !view->vfo) {
 		static char msg[48];
 		sbuf_t b;
@@ -2345,6 +2354,13 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	if (ev->action == ACT_PTT)
 		ptt_held = ev->gesture == GESTURE_DOWN;	// PTT sends only DOWN and UP (raw edges)
+#if CONFIG_SPECTRUM
+	// The spectrum's PTT (to the VFO) and SK1 (blacklist): the radio core ignores them while the sweep has the receiver
+	if ((ev->action == ACT_PTT || ev->action == ACT_MONITOR) && stack[sp].scr == SCR_SPECTRUM && !ui_st.locked) {
+		(void)ui_spectrum_key(ev);
+		return;
+	}
+#endif
 	if (ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_TONE_BURST)
 		return;		// the input layer already sent these to the radio
 	// While PTT keys the radio the digit keys do nothing: no Find, channel entry or speed dial under the TX screen.
@@ -2416,6 +2432,11 @@ void ui_app_key(const input_event_t *ev)
 		(void)ui_scr[SCR_INCOMING_CALL]->key(ev);
 		return;
 	}
+#endif
+#if CONFIG_SPECTRUM
+	// The spectrum's own keys come first: * and # are its threshold, SK2 its skip (not quick settings, A/B or scan)
+	if (stack[sp].scr == SCR_SPECTRUM && ui_spectrum_key(ev))
+		return;
 #endif
 	// Long BACK = Home from anywhere; long CONTEXT = the talk target picker (P3; as the keycap and the AnyTone radios)
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_LONG) {
@@ -2999,6 +3020,13 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	battery_tick(v);
 	// A banner's countdown ticks; one that waits for the user has none
 	bool fast = v->state == RS_TX || stack[sp].scr == SCR_DIAG || (ui_st.banner.kind != UI_BANNER_NONE && !ui_st.banner.hold);
+#if CONFIG_SPECTRUM
+	if (stack[sp].scr == SCR_SPECTRUM) {
+		fast = true;		// the sweep's levels as they come in
+		if (ui_spectrum_tick())
+			dirty = true;
+	}
+#endif
 #if CONFIG_SUPPORT_INFO
 	fast = fast || (stack[sp].scr == SCR_ABOUT && ui_about_busy());	// each redraw hashes a step of the image
 #endif

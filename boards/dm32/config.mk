@@ -52,3 +52,4 @@ endif
 MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y
+BOARD_NOT_WRITTEN += SPECTRUM	# no hal_radio_t.sweep_tune for the spectrum sweep yet

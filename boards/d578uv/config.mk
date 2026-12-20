@@ -64,3 +64,4 @@ BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
 BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
 BOARD_REQUIRED := FM
+BOARD_NOT_WRITTEN += SPECTRUM	# no hal_radio_t.sweep_tune for the spectrum sweep yet

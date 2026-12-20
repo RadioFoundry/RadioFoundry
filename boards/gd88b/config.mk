@@ -101,3 +101,4 @@ MCU_DEFS += -DGD88_DMR_TX=$(GD88B_DMR_TX)
 endif
 # B's IF: A's is 45 MHz
 MCU_DEFS += -DGD88_IF_HZ=51550000u
+BOARD_NOT_WRITTEN += SPECTRUM	# no hal_radio_t.sweep_tune for the spectrum sweep yet

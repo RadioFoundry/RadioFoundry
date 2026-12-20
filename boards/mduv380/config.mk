@@ -13,6 +13,8 @@ CONFIG_APRS_IGATE ?= n
 # elsewhere, CONFIG_YSF=n or CONFIG_LANG_ES=n (docs/user/23-radios.md)
 CONFIG_SNMP ?= n
 CONFIG_NET_RIGCTL ?= n
+# Tools > Spectrum (long 5 on Home): spectrum and waterfall (core/ui/ui_spectrum.c)
+CONFIG_SPECTRUM ?= y
 CONFIG_HOTSPOT_SPLIT ?= n
 MAXIMAL_VARS := LTO=1
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios

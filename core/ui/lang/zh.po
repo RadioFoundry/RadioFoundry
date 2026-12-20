@@ -3965,6 +3965,11 @@ msgid "Rooms"
 msgstr "房间"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_SPECTRUM"
+msgid "Spectrum"
+msgstr "扫频"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "双守候"

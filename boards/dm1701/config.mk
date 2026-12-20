@@ -22,6 +22,7 @@ MAXIMAL_VARS := LTO=1
 # too (its glyph table does not fit beside the rest); SNMP, rig control and split duplex, off by default (above), stay
 # out as well
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT
+MAXIMAL_SKIP += SPECTRUM	# written (uv380 family sweep_tune) but not tried on the radio; no room beside the rest
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off

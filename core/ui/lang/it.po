@@ -3963,6 +3963,11 @@ msgid "Rooms"
 msgstr "Stanze"
 
 #: core/ui/ui_menus.c
+msgctxt "TOOLS_ROW_SPECTRUM"
+msgid "Spectrum"
+msgstr "Spettro"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
 msgstr "Doppio ascolto"
