@@ -181,7 +181,9 @@ or an MFID `0xA4` group-targeted regroup command with a nonzero sequence number.
 grants (including single-block AMBTC with both CRCs valid) and updates, or ordinary group grants and updates
 for the learned supergroup. MFID `0x90` group user link control identifies the group and source on late entry.
 Two-slot grants use the same membership and the assigned slot on receivers that support
-[Phase 2](p25-phase2.md). A protected regroup call stays muted. Neither affiliation nor the PTT destination changes.
+[Phase 2](p25-phase2.md). A protected regroup call stays muted. Affiliation stays on the selected talkgroup.
+PTT still requests the selected talkgroup. That matches an MFID `0xA4` patch (AABH 2.3.1), but in an MFID
+`0x90` regroup AABH 3.3 has the radio talk on the supergroup with `MOT_GRG_V_REQ`, which is not written.
 
 A matching deletion, cancellation, replacement, new hunt, system change or 20 seconds without a refresh on
 control ends membership. Time on voice does not count. An ordinary grant for the member ends a two-way patch.
