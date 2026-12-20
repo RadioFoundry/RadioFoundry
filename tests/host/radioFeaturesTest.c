@@ -277,7 +277,7 @@ static bool t_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	tap_hw.pull = pull;
 	return true;
 }
-static const hal_audio_tap_t fake_tap = { .caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX, .fm_tx_inject = t_inject };
+static hal_audio_tap_t fake_tap = { .caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX, .fm_tx_inject = t_inject };
 
 static bool v_present(void) { return true; }
 static void v_reset(void) {}
@@ -6099,8 +6099,9 @@ static void test_sig_dmr_end_gate(void)
 	board.audio = saved;
 }
 
-// The DMR mic gate holds a beep's echo off the air unless the board's audio path drops the speaker audio while DMR is
-// on air (speaker_blocked). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be quiet in TX
+// The DMR mic gate holds a beep's echo off the air unless the board's audio path has dropped the speaker audio for the
+// echo's delay (speaker_blocked, live). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be
+// quiet in TX
 static void test_dmr_mic_gate_board(void)
 {
 	static const hal_audio_t gated = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_blocked = a_blocked };
@@ -6117,11 +6118,24 @@ static void test_dmr_mic_gate_board(void)
 	CHECK(beep_mix(blk));
 	CHECK(beep_mix(blk));
 	CHECK(beep_mic_echo());		// the beep's echo: muted
-	CHECK(gate());
+	CHECK(gate(true));
 	board.caps |= CAP_BEEP_NOT_ON_AIR;
-	CHECK(gate());			// a speaker only quiet in DMR TX: still muted
+	CHECK(gate(false));			// a speaker only quiet in DMR TX: still muted
+	gate_closed = false;
 	board.audio = &gated;
-	CHECK(!gate());			// the speaker audio is dropped on air: nothing to hear
+	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
+	gate_closed = true;
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(false));		// dropped, but the mic still hears what played before
+	}
+	CHECK(!gate(false));			// the speaker audio is dropped on air: nothing to hear
+	// The next transmission, dropped from its first block (the key beep just before the drop): the hold starts again
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		CHECK(gate(i == 0));
+	}
+	CHECK(!gate(false));
+	gate_closed = false;
+	CHECK(gate(false));
 	board.audio = saved;
 	board.caps = caps;
 	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
@@ -6595,6 +6609,15 @@ static void test_host_audio(void)
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE && hw.tx_off_calls == 3);
 	req(RREQ_PTT, 0);
 	tap_hw.ok = true;
+
+	// A board without host FM transmit (no AUDIO_TAP_FM_TX): refused before keying, so no bare carrier goes out
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	int keys = hw.tx_calls, injects = tap_hw.calls;
+	req(RREQ_PTT, 2);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE);
+	CHECK(hw.tx_calls == keys && tap_hw.calls == injects && hw.tx_off_calls == 3);
+	req(RREQ_PTT, 0);
+	fake_tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX;
 
 	// The local PTT afterwards is the microphone's again
 	int calls = tap_hw.calls;

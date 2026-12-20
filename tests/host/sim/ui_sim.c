@@ -833,7 +833,7 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 }
 
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// The block goes with the channel: a plain channel in P25 or NXDN becomes one of the kind, as the storage job makes it
+// The block goes with the channel: a plain channel in P25, NXDN or YSF becomes one of the kind, as the storage job makes it
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	(void)from;

@@ -364,7 +364,7 @@ void peer_clear(peer_t *p)
 
 void net_test_start(void)
 {
-	pcap = fopen("netSvcTest.pcap", "wb");
+	pcap = fopen(USRP_ADPCM ? "netSvcAdpcmTest.pcap" : "netSvcTest.pcap", "wb");
 	uint32_t hdr[6] = { 0xA1B2C3D4u, 0x00040002u, 0, 0, 65535, 1 };
 	fwrite(hdr, sizeof(hdr), 1, pcap);
 	ipGatewayInit(RADIO_MAC, HOST_MAC);

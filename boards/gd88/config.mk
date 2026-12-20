@@ -7,7 +7,6 @@
 CONFIG_NAND_STORAGE ?= y
 CONFIG_DMR ?= y
 # Not written yet (the list below)
-CONFIG_NET_USRP ?= n
 # The split-duplex roles need a continuous base-station outbound that the per-burst TX path (B keys the PA per
 # burst) doesn't have
 CONFIG_HOTSPOT_SPLIT ?= n
@@ -49,10 +48,12 @@ CONFIG_BCAST_FM ?= y
 CONFIG_AM_RX ?= n
 # Left out of tools/ci.sh's maximal configuration: the radio languages, so that the maximal build fits the app region
 MAXIMAL_SKIP := LANG_ES LANG_DEFAULT_ES LANG_FR LANG_DEFAULT_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH
+# and, so that audio linking (NET_USRP, about 7 KB of RAM) fits beside the rest, the satellite pass predictions, the
+# sky view and the hotspot, which the default configuration builds
+MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_GPS_SKY=n CONFIG_HOTSPOT=n
 # Off by default (docs/build-config.md, "Unsupported, not written, unconfirmed"), one switch a line with the reason.
 # The hardware has each of these; the code for it on this radio isn't written yet. USB and USB_NETWORK are the
 # platform's (no USB data port)
-BOARD_NOT_WRITTEN += NET_USRP	# the host link stalls under USRP's PCM; another HR_C7000 board carries it at the same 115200 baud
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound yet (above)
 BOARD_NOT_WRITTEN += AM_RX	# the air band isn't wired yet (board.radio->rx_am)
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs

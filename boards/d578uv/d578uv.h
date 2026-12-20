@@ -79,7 +79,7 @@ uint32_t d578uv_rxtap_time_us(void);
 void d578uv_rxtap_stop(void);
 #endif
 #if CONFIG_AIR
-// P25 and NXDN receive: the air tap on PC0 (rxtap_d578uv.c), polled by the modem task (modem_d578uv.c)
+// P25, NXDN and YSF receive: the air tap on PC0 (rxtap_d578uv.c), polled by the modem task (modem_d578uv.c)
 extern const hal_baseband_t d578uv_baseband;
 void d578uv_air_init(void);
 uint16_t d578uv_air_spk_pull(int16_t *s, uint16_t n, void *ctx);
@@ -89,7 +89,8 @@ bool d578uv_digital(void);		// the board is in its digital mode (radio_d578uv.c)
 // The modem task's lock (recursive), held around each of its polls
 void d578uv_modem_lock(void);
 void d578uv_modem_unlock(void);
-// The radio keyed for P25 or NXDN transmit: tx() on a digital channel while an air session is open (radio_d578uv.c)
+// The radio keyed for P25, NXDN or YSF transmit: tx() on a digital channel while an air session is open
+// (radio_d578uv.c)
 bool d578uv_air_keyed(void);
 #endif
 #if CONFIG_APRS

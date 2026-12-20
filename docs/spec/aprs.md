@@ -196,7 +196,8 @@ Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
    have one (shared `hrc_afsk`): the modem's FM receive audio at 8 kHz, not squelch gated
    ([modem-hrc7000.md](modem-hrc7000.md) 8.5). While it runs the
    speaker plays FM through the HR_C7000 instead of straight from the RF chip. A board whose RF chip demodulates FM
-   and feeds the modem's audio input sets a listen hook instead (`hrc_fm_rx_listen_hook`), run around the path's start
+   and feeds the modem's audio input gives a listen route instead (`hrc_afsk_board_t.listen`, attached by
+   `hrc_board_attach`), run around the path's start
    and stop. The hook turns the modem's copy on (`hrc_fm_rx_copy`), holds the RF chip's audio output on at a fixed
    level, and moves the speaker to the modem's playback of the copy (`hrc_fm_rx_play`), which follows the squelch and
    the volume. The demodulator then gets the same level with the squelch closed, the volume at zero or the APRS audio
