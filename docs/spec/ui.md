@@ -42,7 +42,11 @@ high (2.5). The 240 px class keeps 6 px between rows and a separate title row;
 class's small font (24 characters a line) and takes the 160 px class's channel and talk target fonts. The 240 px class
 also needs 200 rows (`UI_TALL_PX`): a wide but short panel (220x176) has large pixels and takes the 160 px class's
 fonts and row pitch. A board whose panel is found at start-up sets `hal_display_t.width` / `height` in its display's
-`init`, which runs before the UI lays out, so one image serves both sizes. Home's Activity region shows the last caller on two lines
+`init`, which runs before the UI lays out, so one image serves both sizes. Home's Activity region, DMR idle, lists the stations heard where it has
+three lines or more: Recent's entries newest first (calls we made are not listed), one line each, the name or ID on the
+left and where and when on the right ("TG 91 11s ago"; the name comes first, so a long one shortens the right side to
+"TG 3100 14s" before it is cut). The newest is in the text color, older ones dim, a call to us in the warning color; as
+many rows as the region has, up to the 12 Recent keeps. A smaller region shows the last caller on two lines
 (name, then "TG 91 11s ago") where it has the rows for them, else one line where the name gives way first; a single
 line ("No calls heard yet") is centered in the region. While a hardware option is pending (`board_hwopt_pending`: one
 the board asks for, or one waiting for a restart) the idle region says so first, in the warning color ("Set: Board
