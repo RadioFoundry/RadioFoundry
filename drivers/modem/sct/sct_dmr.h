@@ -46,6 +46,9 @@ typedef struct {
 	// The board's carrier reading stays steady while the chip squelches itself: no deaf, hunt-stall or re-arm restarts,
 	// which judge the chip by that reading
 	bool cr_steady;
+	// The chip reports sync lost per slot, NEW_EVENT 8 for slot 1 and 17 for slot 2: a loss on one slot leaves a call
+	// on the other one
+	bool slot_sync;
 	// Optional: ms from WORK_MODE TX to the first frame, for a transmitter that needs to settle (0: at once)
 	uint16_t tx_first_ms;
 	// Optional: the CARRIER_READY value that says the receiver is ready (1, or 2 when the demodulated phase is

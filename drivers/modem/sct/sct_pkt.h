@@ -99,6 +99,7 @@ enum {
 	SCT_EV_CARRIER_LOST	= 13,
 	SCT_EV_UNSUPPORTED_CALL	= 14,
 	SCT_EV_WRONG_VOCODER	= 15,
+	SCT_EV_SYNC_LOST_TS2	= 17,	// a port with slot_sync: slot 2's sync lost (8 is then slot 1's)
 };
 
 // A field of the DMR packet type (TYPE 5, the Packet Interface's table); the others used here are control (TYPE 0)

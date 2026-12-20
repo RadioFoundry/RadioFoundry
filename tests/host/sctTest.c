@@ -2192,6 +2192,57 @@ static void test_dmr_rx_outbound(void)
 	CHECK(ev_bursts[2].lc_valid && ev_bursts[2].lc[7] == 0x60);
 }
 
+// Voice bursts in slot ts the stack got from event from on
+static int voice_since(int from, int8_t ts)
+{
+	int n = 0;
+
+	for (int i = from; i < nev && i < EV_MAX; i++)
+		n += evs[i].kind == DMR_EV_BURST_RX && ev_bursts[i].kind == DMR_BURST_VOICE && ev_bursts[i].ts == ts;
+	return n;
+}
+
+// slot_sync, a chip that reports sync lost per slot (NEW_EVENT 8 slot 1, 17 slot 2): slot 2's loss during calls on
+// both slots ends only slot 2's call. Slot 1's call goes on and the stack hears of no loss. Slot 1's loss with no call
+// left on slot 2 is the receiver's. Without slot_sync, event 17 changes nothing
+static void test_dmr_rx_slot_sync(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t hdr1[16] = { SCT_F_DMR_SLOT_FOUND, 0x80, 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F,
+			     0x52, 0x5C };
+	uint8_t hdr2[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER | SCT_PROP_TS2, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x60, 0x5C };
+	static const uint8_t lost1[] = { SCT_F_NEW_EVENT, SCT_EV_SYNC_LOST };
+	static const uint8_t lost2[] = { SCT_F_NEW_EVENT, SCT_EV_SYNC_LOST_TS2 };
+
+	for (int per_slot = 1; per_slot >= 0; per_slot--) {
+		sct_dmr_port_t ps = port;
+		ps.slot_sync = per_slot != 0;
+		sct_dmr_init(&ps);
+		nsent = nev = 0;
+		fake_now = 0;
+		CHECK(m->start(&cfg, on_event, NULL));
+		m->configure(&rmo);
+		chip_packet(hdr1, 14, 0x30, 100);
+		chip_packet(hdr2, 12, 0x30, 200);
+		sct_dmr_poll(250);
+		sct_dmr_poll(310);
+		chip_packet(lost2, sizeof(lost2), 0x30, 320);
+		int n = nev;
+		for (uint32_t t = 370; t <= 670; t += 60)
+			sct_dmr_poll(t);
+		CHECK(count_ev(DMR_EV_SYNC_LOST) == 0 && voice_since(n, 1) > 0);
+		if (per_slot) {
+			CHECK(voice_since(n, 2) == 0);	// slot 2's call ended
+			chip_packet(lost1, sizeof(lost1), 0x30, 700);
+			CHECK(count_ev(DMR_EV_SYNC_LOST) == 1);
+		} else {
+			CHECK(voice_since(n, 2) > 0);	// event 17 unknown: slot 2's call goes on
+		}
+		m->stop();
+	}
+}
+
 // LCs among the bursts the stack got from event from on
 static int lcs_since(int from)
 {
@@ -5793,6 +5844,7 @@ int main(void)
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
 	test_dmr_rx_outbound();
+	test_dmr_rx_slot_sync();
 	test_dmr_rx_call_ended();
 	test_dmr_rx_bs_direct();
 	test_dmr_rx_voice_count();

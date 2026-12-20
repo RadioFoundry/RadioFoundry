@@ -1276,6 +1276,19 @@ static void rx_status(uint8_t code)
 	}
 }
 
+// slot_sync: slot k (0: TS 1) lost sync while the other slot carries a call. Only k's call ends; the receiver keeps
+// its sync and the stack its call. False: no call on the other slot, so the loss is the whole receiver's
+static bool slot_lost(uint8_t k)
+{
+	if (!s.rv[k ^ 1u].on)
+		return false;
+	if (s.rv[k].on) {
+		s.rv[k].on = false;
+		s.rv_cut_ms = s.now;
+	}
+	return true;
+}
+
 static void rx_event(uint8_t code)
 {
 	s.st.last_event = code;
@@ -1287,8 +1300,13 @@ static void rx_event(uint8_t code)
 	case SCT_EV_VOICE_SYNC:
 		s.fec_err = false;
 		break;
+	case SCT_EV_SYNC_LOST_TS2:
 	case SCT_EV_SYNC_LOST:
 	case SCT_EV_CARRIER_LOST:
+		if (code == SCT_EV_SYNC_LOST_TS2 && !s.port->slot_sync)
+			break;
+		if (code != SCT_EV_CARRIER_LOST && s.port->slot_sync && slot_lost(code == SCT_EV_SYNC_LOST_TS2))
+			break;
 		s.slot_verified = false;
 		s.slot_hunt = 0;
 		s.hunting = false;

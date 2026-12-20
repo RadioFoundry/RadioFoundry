@@ -119,7 +119,7 @@ Fields the driver uses:
 | 0x17 | ACK_MESSAGE | status code (0x00 OK, 0x01 reset ready, 0x02-0x06 errors, 0x0A far-end message sent, 0x0C-0x0E not activated / unsupported / not loaded) |
 | 0x18 | WORK_MODE | 0x01 receive, 0x02 transmit |
 | 0x1A | PROCESS_MODE | 0x02 layer 2 |
-| 0x1B | NEW_EVENT | 1 data sync with FEC error, 4 data sync, 5 voice sync, 8 sync lost, 12 carrier, 13 carrier lost, 14 unsupported call, 15 wrong vocoder |
+| 0x1B | NEW_EVENT | 1 data sync with FEC error, 4 data sync, 5 voice sync, 8 sync lost, 12 carrier, 13 carrier lost, 14 unsupported call, 15 wrong vocoder, 17 sync lost on slot 2 (a port with `slot_sync`) |
 | 0x19 | CARRIER_READY | bits 1-0: 0 carrier lost (the default), 1 carrier ready, 2 ready with the demodulated phase reversed; bit 2 mute on a code mismatch (never set by the driver) |
 | 0x1C | DEMOD_GAIN | 2 bytes, MSB first: the demodulator's gain in Q16.11 (2048 = 0 dB); 0 auto calibration (the default) |
 | 0x1D | REPORT_FIELD | which fields the chip reports. In DMR: bit 7 NEW_EVENT, bit 6 DMR_FLC, bit 5 CSBK, bit 0 slot type and EMB, bits 4-1 reserved. The chip's default is 0x70 |
@@ -163,6 +163,10 @@ works with SQ_LEVEL's thresholds, its defaults unless the board sends its own.
 A port whose carrier reading stays steady while the chip squelches itself sets `cr_steady`. The engine then never
 restarts the receiver on that reading: no re-arm after `SCT_DMR_CR_REARM_MS`, no deaf-outbound and no stalled-hunt
 restart.
+
+A port whose chip reports sync lost per slot sets `slot_sync`: NEW_EVENT 8 is then slot 1's loss and 17 slot 2's. A
+loss on one slot while the other carries a call ends only that slot's call. The receiver keeps its sync and the stack
+its call. Without a call on the other slot the loss is the receiver's, as NEW_EVENT 8 on other ports.
 
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
@@ -300,7 +304,7 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 | DMR_SLOT_FOUND, base station sync | also `DMR_EV_SLOT_TICK` with the slot from the TC bit (`ts` 0 with no CACH on air). A repeater's idle output reports no frames, so these keep it counted as up while a transmission waits for the verified report |
 | Color code, base station sync with no CACH | the chip also decodes the empty slot of a direct mode sender framed with base station sync, and reports noise there as frames with junk color codes, LC headers among them. With a color code to match (`set_cc_filter`), a frame of another color code neither starts a voice call nor keeps the carrier counted as heard: such a header started a second call, and its made-up voice bursts went to the stack |
 | NEW_EVENT 1 | the next frame is reported with its CRC failed |
-| NEW_EVENT 8 or 13 | `SYNC_LOST`; receive voice stops |
+| NEW_EVENT 8 or 13 | `SYNC_LOST`; receive voice stops. With `slot_sync`, NEW_EVENT 8 (slot 1) or 17 (slot 2) while the other slot carries a call ends only the lost slot's voice |
 | NEW_EVENT 14 or 15 | counted (`rx_unsupported`): a call the chip can't play |
 | DIGC_DATA_FRAME | a burst event to the stack |
 
