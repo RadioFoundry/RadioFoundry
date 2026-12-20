@@ -114,9 +114,10 @@ bool imbeVoiceStreaming(void);
 typedef bool (*imbe_voice_mixer_t)(int16_t *spk);
 void imbeVoiceSetMixer(imbe_voice_mixer_t mixer);
 // While transmitting, asked before each mic block is encoded: true sends the block as silence (a beep on the speaker
-// is in the mic too), as ambeVoiceSetMicGate. NULL = none
-typedef bool (*imbe_voice_mic_gate_t)(void);
+// is in the mic too), as ambeVoiceSetMicGate; tx_start on the first ask of a transmission. NULL = none
+typedef bool (*imbe_voice_mic_gate_t)(bool tx_start);
 void imbeVoiceSetMicGate(imbe_voice_mic_gate_t gate);
+imbe_voice_mic_gate_t imbeVoiceMicGate(void);	// the gate set, for the host tests
 // Provider's task. A call that plays begins; its next frame, errs what the FEC corrected (IMBE_ERRS): frames with no
 // call open begin one; it ended
 void imbeVoiceRxStart(void);

@@ -283,7 +283,7 @@ shortened. Saving as qdmr YAML lists what qdmr's format can't hold: SFR settings
 and locations, which are rounded to 6-character grid locators (about 5 km). The Tools page converts between qdmr YAML
 and codeplug files too, and converts an original firmware codeplug to either.
 
-Systems, channel modes (Tier III, P25, NXDN) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
+Systems, channel modes (Tier III, P25, NXDN, YSF) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
 block. qdmr opens the file and ignores the block, and never writes one: save from the Codeplug Editor to keep the block.
 Opening a file with the block replaces the codeplug's systems too. Opening a file without one, such as any file qdmr
 wrote, keeps the systems. Keys are never saved in the file: when the file is opened again in a codeplug that has the

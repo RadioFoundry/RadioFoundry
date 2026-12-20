@@ -68,7 +68,8 @@ void debuglink_start(void);
 	X(SENSORS, 41, "sensors")	/* the temperature sensors and the fan (core/app/temp.c) */ \
 	X(YSF, 42, "ysf")		/* YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c) */ \
 	X(YSF_RX, 43, "ysf_rx")	/* ... its voice paths (VW) and the soft modem's receive options (the same file) */ \
-	X(YSF_ROOMS, 44, "ysf_rooms")	/* ... its rooms: what was asked, the node's reply (the same file) */
+	X(YSF_ROOMS, 44, "ysf_rooms")	/* ... its rooms: what was asked, the node's reply (the same file) */ \
+	X(BT, 45, "bt")			/* the Bluetooth module: state, links, the raw log of its lines (debuglink_bt.c) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -282,6 +283,10 @@ void debuglink_watchdog_service(void);
 size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // DL_CMD_SUPPORT: the support info (debuglink_support.c, CONFIG_SUPPORT_INFO)
 size_t debuglink_cmd_support(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+// The Bluetooth module's bring-up (debuglink_bt.c, docs/spec/debuglink.md 3.32): DL_CMD_BT, and the raw log from line
+// number from on for the bt section (CONFIG_BT_HOSTLINK)
+size_t debuglink_cmd_bt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+void debuglink_bt_raw(dl_text_t *t, uint32_t from);
 
 // The debug link's own counters: frames answered, bad CRC, too long, timed out (debuglink.c)
 #define DL_LINK_COUNTERS	4

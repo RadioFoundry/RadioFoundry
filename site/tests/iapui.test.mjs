@@ -38,7 +38,7 @@ const strings = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.met
 globalThis.Node = El;
 globalThis.document = { createElement: (t) => new El(t), body: new El("body"), getElementById: (id) => (id === "i18n" ? { textContent: strings } : null) };
 
-const { makeStockRoutes } = await import("../static/js/flasher/iapui.js");
+const { makeStockRoutes, variantWarning } = await import("../static/js/flasher/iapui.js");
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -444,4 +444,15 @@ test("update mode: Install without a codec asks once more; Go Back returns to th
 	assert.equal(calls.listen, 1);
 	box.isConnected = false;
 	await sleep(300);
+});
+
+// A hardware variant in development: the sentence every radio shares, under the name of the radio picked, then what
+// the board lists for that variant
+test("variantWarning: the catalog's sentence names the radio picked, then the variant's notice", () => {
+	const en = JSON.parse(strings);
+	const vd = { kind: "dev", code: "X1", variant: { name: "Example hardware", level: "testing", notice: "FM works." } };
+	const text = variantWarning(vd, "Example XR-1").textContent;
+	const lead = en["flash.variant.dev_text"].replace("{radio}", "Example XR-1").replace("{variant}", "X1 (Example hardware)");
+	assert.equal(text, `${lead} FM works.`);
+	assert.equal(variantWarning({ ...vd, kind: "ok" }, "Example XR-1"), null);
 });

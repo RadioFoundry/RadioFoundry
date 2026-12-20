@@ -276,8 +276,8 @@ the answer is never taken as a frame's answer or a NAK, OK or not.
   plays and restarts the receiver. A call still on the air comes again with its LC, which the stack takes as a late
   entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
   after it ended.
-- CSBK, MBC header and data header come with the CRC the chip already checked. The engine rebuilds the CRC-CCITT
-  with its mask, so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
+- CSBK, MBC header, MBC continuation and data header come with the CRC the chip already checked (an MBC continuation
+  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
   mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted
   so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
   such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
@@ -556,7 +556,7 @@ While a fault stands:
   restarting". A data send (`dmr_call_data_tx`) is refused too.
 - The board's modem task restarts the chip (its reset line and the boot, section 2) when `sct_dmr_restart_due`
   says so: never while transmitting, on the PCM stream (`pcm_tx`) included. Restarts back off: at once, then after
-  1 s, 5 s, and every 30 s after that. While the PCM stream is open (P25 or NXDN voice), the first 6 restarts
+  1 s, 5 s, and every 30 s after that. While the PCM stream is open (P25, NXDN or YSF voice), the first 6 restarts
   (`SCT_HEALTH_SOON_TRIES`) wait no more than 2 s after the last one (`SCT_HEALTH_SOON_MS`), so the voice comes back
   sooner. A failed boot keeps the back-off's waits.
 - After the restart the board calls `sct_dmr_restarted`. A transmission begun during the boot is rejected. If the boot

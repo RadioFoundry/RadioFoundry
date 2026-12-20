@@ -551,7 +551,7 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		break;
 #if CONFIG_DMR
 	case DL_OP_DMR_TARGET:	// u32 LE: ID in bits 23:0, bit 24 private
-		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u);
+		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u, false);
 		break;
 	case DL_OP_DMR_CONTACT:
 		radio_req_dmr_contact(get16(a));
@@ -890,6 +890,9 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 	case DL_CMD_SNMP:
 		return debuglink_cmd_snmp(req, len, out, cap);
 	case DL_CMD_STUB:
+		if (hostlink_remote()) {
+			return status_only(out, DL_ST_UNAVAILABLE);	// the RAM monitor answers on the cable only
+		}
 		return stub_entry_request(req, len, out, cap);	// core/stubentry; unavailable without CONFIG_STUB_ENTRY
 	case DL_CMD_CRASH:
 		return debuglink_cmd_crash(req, len, out, cap);
@@ -928,6 +931,12 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 		return debuglink_cmd_detour(req, len, out, cap);
 	case DL_CMD_DMRIP:
 		return debuglink_cmd_dmrip(req, len, out, cap);
+#endif
+	case DL_CMD_BT:
+#if CONFIG_BT && CONFIG_BT_HOSTLINK
+		return debuglink_cmd_bt(req, len, out, cap);
+#else
+		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
 	case DL_CMD_CODEPLUG:
 #if CONFIG_CPS_FAST

@@ -268,6 +268,11 @@ static void test_items(void)
 		uint8_t p[4] = { ok_ops[i], 0, 0, 0 };
 		CHECK(dl_detour_item_allowed(DL_CMD_RADIO, p, sizeof(p)), "RADIO op %u", ok_ops[i]);
 	}
+	// The YSF settings, with the bench options left as they are (0xFF) or not given; never a bench option
+	const uint8_t ysf[] = { DL_OP_YSF, 1, 2, 0xFF, 1 }, ysf_bench[] = { DL_OP_YSF, 1, 2, 1, 0 };
+	CHECK(dl_detour_item_allowed(DL_CMD_RADIO, ysf, 3), "YSF DG-IDs");
+	CHECK(dl_detour_item_allowed(DL_CMD_RADIO, ysf, sizeof ysf), "YSF DG-IDs and VW");
+	CHECK(!dl_detour_item_allowed(DL_CMD_RADIO, ysf_bench, sizeof ysf_bench), "YSF bench option");
 	// What it cannot undo, or what hands the radio over: refused
 	static const uint8_t bad_ops[] = { 0, 13, 14, 19, 20, 21, 23, 25, 26, 27, 28, 29, 30, 33, 34, 35, 36, 37, 38,
 					   39, 40, 41, 44, 255 };

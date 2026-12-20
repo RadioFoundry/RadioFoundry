@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include "hal_display.h"
 #include "hal_input.h"
+#include "hal_bt.h"
 #include "hal_radio.h"
 #include "hal_power.h"
 #include "hal_flash.h"
@@ -157,13 +158,15 @@ typedef struct {
 	// Optional, a board whose modem plays the voice (CAP_MODEM_VOICE, no vocoder): VERSION's codec= for the modem's own
 	// voice code, "<chip>-<software version>" as the modem reports it, "<chip>-unknown" until it answers. NULL: none
 	const char *(*modem_codec)(void);
-	// Optional: true when the modem's software version can't carry the voice of the air modes (P25, NXDN); PTT there
-	// is refused (TXDENY_MODEM_VERSION). NULL, or false: supported, or not known yet
+	// Optional: true when the modem's software version can't carry the voice of the air modes (P25, NXDN, YSF); PTT
+	// there is refused (TXDENY_MODEM_VERSION). NULL, or false: supported, or not known yet
 	bool (*modem_version_unsupported)(void);
 	// True while something the boot screen should cover is still starting (a baseband booting); the UI holds the
 	// splash until it is false, so it must end by itself. NULL: the splash has its fixed time only
 	bool (*boot_busy)(void);
 	const hal_stream_t *host_port;	// the link to a host computer (MMDVM hotspot, CPS); NULL if none
+	// Optional: the Bluetooth module (CONFIG_BT; drivers/bluetooth, docs/spec/bluetooth.md). NULL: none
+	const hal_bt_t *bt;
 	// Optional: line i of a board diagnostics page (raw readings for bench checks); false past the last line
 	bool (*diag_line)(uint8_t i, char *buf, uint8_t len);
 	// Optional: zero the counters behind diag_line (the debug link's RESET_COUNTERS)
@@ -412,26 +415,6 @@ static inline void board_gps_enable(bool on)
 	if (board.gps != NULL && board.gps->enable != NULL) {
 		board.gps->enable(on);
 	}
-}
-
-// Settings > Connections > Bluetooth took effect: use the module or ignore it (hal_input_t.bt_enable; a board
-// without a module has nothing to do)
-static inline void board_bt_enable(bool on)
-{
-	if (board.input != NULL && board.input->bt_enable != NULL) {
-		board.input->bt_enable(on);
-	}
-}
-
-// A Bluetooth module answered at start-up (hal_input_t.bt_stats, with CONFIG_BT_PTT): its setting does something
-static inline bool board_has_bt(void)
-{
-	if (board.input == NULL || board.input->bt_stats == NULL) {
-		return false;
-	}
-	hal_bt_stats_t st;
-	board.input->bt_stats(&st);
-	return st.present;
 }
 
 // The radio has a GPS receiver now: CAP_GPS with the driver built and, where the board detects the module at run time,

@@ -85,10 +85,10 @@ typedef struct {
 	// vocoder) doesn't hold up the packets. pcm_wake asks for a run, from the task that feeds packets; pcm_wait
 	// returns once no run is under way (sct_dmr_pcm_busy), and pcm_stop calls it so the caller's buffer is free when
 	// it returns. NULL: pcm_start can't
-	// Optional (needs pcm_ctl): the speaker feed. While recording, and while a host stream (a P25 or NXDN transmission
-	// on the air tap) plays through the chip's DAC, the chip asks for a speaker block each frame and gets 160 samples
-	// (8 kHz) from this, zero-filled past what it returns; with spk_codec/spk_codec_end the codec writes that put the
-	// speaker data on the RF chip's entry and take it off again
+	// Optional (needs pcm_ctl): the speaker feed. While recording, and while a host stream (a P25, NXDN or YSF
+	// transmission on the air tap) plays through the chip's DAC, the chip asks for a speaker block each frame and gets
+	// 160 samples (8 kHz) from this, zero-filled past what it returns; with spk_codec/spk_codec_end the codec writes
+	// that put the speaker data on the RF chip's entry and take it off again
 	uint16_t (*spk_pull)(int16_t *s, uint16_t n, void *ctx);
 	const sct_codec_write_t *spk_codec, *spk_codec_end;
 	uint8_t spk_codec_count;
@@ -151,6 +151,8 @@ typedef struct {
 // After the last frame, how long to wait for the chip's "far end done" before reporting TX_DONE anyway
 #define SCT_DMR_DONE_MS		600
 #define SCT_DMR_SLOT_MS		60
+// A received frame this close after its slot's tick gives no tick of its own (slot_tick)
+#define SCT_DMR_TICK_SAME_MS	(SCT_DMR_SLOT_MS * 3 / 4)
 // After a voice header, no voice burst is reported for this long: two headers of the lead-in missed (180 ms) and a
 // little more. The bursts due by then (A at 90 ms, B, C) go together
 #define SCT_DMR_HDR_HOLD_MS	(3 * SCT_DMR_SLOT_MS + SCT_DMR_SLOT_MS / 2)
