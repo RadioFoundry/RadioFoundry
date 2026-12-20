@@ -154,6 +154,9 @@ const board_t board = {
 #if CONFIG_APRS_AFSK
 	.afsk = &hrc_afsk,	// through the modem's FM transmitter onto the reference (hardware-db25d.md 4.9)
 #endif
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap,	// host audio (USRP) on the APRS paths
+#endif
 #if CONFIG_DIAG
 	.diag_line = db25d_diag_line,
 	.diag_reset = db25d_diag_reset,

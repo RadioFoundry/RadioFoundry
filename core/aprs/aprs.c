@@ -99,7 +99,7 @@ static void cfg_to_settings(const aprs_cfg_t *c, settings_t *s)
 				   (c->messaging ? SETTINGS_APRS2_MESSAGING : 0) |
 				   (c->dmr_udt ? SETTINGS_APRS2_DMR_UDT : 0) | (c->to_is ? SETTINGS_APRS2_TO_IS : 0) |
 				   (c->mute ? SETTINGS_APRS2_MUTE : 0) |
-				   (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS));
+				   (s->aprs_flags2 & (SETTINGS_APRS2_DMR_GPS | SETTINGS_APRS2_YSF_GPS)));
 	s->aprs_region = c->region;
 	s->aprs_ssid = c->ssid;
 	s->aprs_freq_hz = c->freq_hz;
@@ -186,6 +186,8 @@ static bool beacon(uint8_t why, const position_fix_t *f)
 	bool any = aprs_ax25_beacon(f, via != APRS_VIA_DMR);
 #if CONFIG_APRS && CONFIG_DMR
 	if (via != APRS_VIA_RF) {
+		if (!aprs_s.dmr_due)
+			aprs_s.dmr_due_ms = aprs_s.now;
 		aprs_s.dmr_due = true;
 		any = true;
 	}
@@ -279,8 +281,12 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
 	}
 	aprs_s.v.next_s = aprs_beacon_next_s(&aprs_s.bc, &aprs_s.bcfg, &bp, now_ms);
 #if CONFIG_APRS && CONFIG_DMR
-	bool dmr_due = aprs_s.dmr_due;
-	aprs_s.dmr_due = false;
+	// A digital beacon goes out once the radio is on its DMR channel with the call stack running. Dual watch looks at
+	// the other channel and scan hops between channels, so it waits for that up to APRS_DMR_WAIT_MS before it counts
+	// as failed, rather than being lost to whichever channel the receiver happened to be on (aprs.md 8)
+	bool dmr_due = aprs_s.dmr_due && (r->on_dmr || now_ms - aprs_s.dmr_due_ms >= APRS_DMR_WAIT_MS);
+	if (dmr_due)
+		aprs_s.dmr_due = false;
 	aprs_dmr_pos_t dp;
 	memset(&dp, 0, sizeof(dp));
 	if (dmr_due && f != NULL) {

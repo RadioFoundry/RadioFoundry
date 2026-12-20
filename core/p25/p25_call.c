@@ -5,6 +5,9 @@
 // TIA-102.BAAA-A's.
 
 #include "p25.h"
+#if CONFIG_P25_TRUNK
+#include "p25_tsbk.h"
+#endif
 
 #include <string.h>
 
@@ -57,8 +60,14 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
 	if (p25_unit_sys_no_tx(u))
 		c->stats.sys_no_tx++;
 #if CONFIG_P25_TRUNK
+	// A conventional channel on a blocked system's control channel (a trunked one's follower checks the status itself)
+	if (!c->rx.trunk && p25_tsdu_sys_no_tx(u))
+		c->stats.sys_no_tx++;
 	if (c->sink->unit)
 		c->sink->unit(u, c->ctx);
+	// A stray header or late-entry voice unit on the control channel has no grant and may have no terminator.
+	if (c->control_only)
+		return;
 #endif
 	switch (u->duid) {
 	case P25_DUID_HDU:

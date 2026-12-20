@@ -196,7 +196,8 @@ Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
    have one (shared `hrc_afsk`): the modem's FM receive audio at 8 kHz, not squelch gated
    ([modem-hrc7000.md](modem-hrc7000.md) 8.5). While it runs the
    speaker plays FM through the HR_C7000 instead of straight from the RF chip. A board whose RF chip demodulates FM
-   and feeds the modem's audio input sets a listen hook instead (`hrc_fm_rx_listen_hook`), run around the path's start
+   and feeds the modem's audio input gives a listen route instead (`hrc_afsk_board_t.listen`, attached by
+   `hrc_board_attach`), run around the path's start
    and stop. The hook turns the modem's copy on (`hrc_fm_rx_copy`), holds the RF chip's audio output on at a fixed
    level, and moves the speaker to the modem's playback of the copy (`hrc_fm_rx_play`), which follows the squelch and
    the volume. The demodulator then gets the same level with the squelch closed, the volume at zero or the APRS audio
@@ -335,7 +336,10 @@ Without a known speed SmartBeaconing falls back to the interval. The defaults ar
 
 Built with `CONFIG_APRS` and `CONFIG_DMR`. Send via (AFSK / DMR / Both; DMR always in a build without the AX.25 half): DMR
 positions go out when the radio is on a DMR channel with the call stack running,
-as a private data call to the destination ID (default 310999). BrandMeister's APRS gateway is a private ID
+as a private data call to the destination ID (default 310999). With dual watch only while the receiver is on the
+selected channel (or a second receiver holds the other one). A beacon due elsewhere (dual watch looking at the other
+channel, a scan hop, an FM channel) waits for that up to `APRS_DMR_WAIT_MS` (30 s) and goes out as soon as the
+receiver is back; only then does it count as failed. BrandMeister's APRS gateway is a private ID
 "MCC999", with MCC replaced by the master's MCC (310999 for US masters, 204999 for a Dutch one). 310999 works from any master; your own master's prefix
 (`<MCC>999`) is recommended. The old 5057 was
 retired on 2019-03-01 (<https://news.brandmeister.network/gps-5057-destination/>,
@@ -484,7 +488,7 @@ debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native c
 
 `settings_t` (`core/settings/settings.h`), taken only when `aprs_stored` is 1, else the defaults: `aprs_flags`
 (TX, SmartBeaconing, compressed, after PTT, boot, KISS, narrow, RX), `aprs_flags2` (iGate, iGate TX, messaging, UDT,
-to APRS-IS, mute), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `aprs_interval_s`, `aprs_distance_m`,
+to APRS-IS, mute; the DMR and YSF position bits are the position service's), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `aprs_interval_s`, `aprs_distance_m`,
 `aprs_symbol`, `aprs_path`, `aprs_level`, `aprs_power` (0 = the radio's current level, n = the board's level n - 1),
 `aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater). The position fields in the same record (`aprs_lat`,
 `aprs_lon`, `aprs_alt_m`, `aprs_pos_src`, the DMR GPS Info flag, `aprs_misc` bits 4-7) are the position service's

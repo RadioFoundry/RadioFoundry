@@ -9,7 +9,7 @@
 #include "pins.h"
 #include "platform.h"
 #include "ui/fmt.h"
-#include "audio/afsk_tonegen/afsk_tonegen.h"
+#include "hrc_afsk.h"
 #if CONFIG_NET_PPP
 #include "hostlink/hostlink_ppp.h"
 #endif
@@ -120,8 +120,11 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_count = sizeof(side_keys),
 	.radio = &gd88_radio,
-#if CONFIG_APRS && GD88_TX
-	.afsk = &gd88_afsk,
+#if CONFIG_APRS_AFSK && GD88_TX
+	.afsk = &hrc_afsk_ungated,	// the receive copy doesn't follow the squelch
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap,	// host audio (USRP) on the APRS paths
+#endif
 #endif
 	.power = &gd88_power,
 	.battery_low_mv = 6200,	// 10 % on power_gd88.c's 6.0-8.0 V scale, as the other 2S radios

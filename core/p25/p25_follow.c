@@ -923,7 +923,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	if (!f->acc.rng)
 		f->acc.rng = 1;
 	f->view.reg = !tx_on(f) || (cfg->flags & P25_FOLLOW_NO_REG) ? P25_REG_OFF : P25_REG_IDLE;
-	if (p25_wacn_no_tx(cfg->wacn) || p25_sysid_no_tx(cfg->sysid) || (cfg->flags & P25_FOLLOW_BLOCKED)) {
+	if (p25_wacn_no_tx(cfg->wacn) || p25_sysid_no_tx(cfg->sysid)) {
 		f->acc.blocked = true;
 		f->view.reg = P25_REG_BLOCKED;
 	}

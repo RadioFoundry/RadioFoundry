@@ -64,7 +64,7 @@ static const char *state_key(uint8_t s)
 // The channel's mode (radio_mode_t) as the view names it
 static const char *mode_key(uint8_t m)
 {
-	static const char *const names[] = { "fm", "dmr", "p25", "nxdn" };
+	static const char *const names[] = { "fm", "dmr", "p25", "nxdn", "ysf" };
 	return m < sizeof(names) / sizeof(names[0]) ? names[m] : "?";
 }
 
@@ -75,10 +75,9 @@ static const char *deny_key(uint8_t d)
 					     "battery", "am", "bcast", "sfr_rpt", "hwopt", "refused", "ceased", "bench",
 					     "trunk", "air_no_tx", "aes_key", "aes_wait", "not_dmr",
 					     "data_encrypted", "modem_fault", "modem_version", "no_pa_cal",
-#if CONFIG_SYNTH_LOCK
-					     "unlocked",
-#endif
-	};
+					     "unlocked", "no_callsign" };
+	// A reason added to tx_deny_t (radio.h) needs its name here, at its place: a merge of two new ones keeps both
+	_Static_assert(sizeof(names) / sizeof(names[0]) == TXDENY_NO_CALLSIGN + 1, "a name for each tx_deny_t");
 	return d < sizeof(names) / sizeof(names[0]) ? names[d] : "?";
 }
 
@@ -463,13 +462,16 @@ static void link_section(dl_text_t *t)
 			(unsigned)hm.ptt, (unsigned)hm.key);
 		dl_text(t, "input.hmic_frames=%u\ninput.hmic_errors=%u\n", (unsigned)hm.frames, (unsigned)hm.errors);
 	}
-	hal_bt_stats_t bt;
-	if (CONFIG_BT_PTT && input_bt_stats(&bt)) {	// the test first: a build without the lines, LTO or not
+#if CONFIG_BT
+	if (board.bt != NULL) {
+		hal_bt_status_t bt;
+		board.bt->status(&bt);
 		dl_text(t, "input.bt_present=%u\ninput.bt_ptt=%u\ninput.bt_key=%u\ninput.bt_keys=%u\n", (unsigned)bt.present,
 			(unsigned)bt.ptt, (unsigned)bt.key, (unsigned)bt.keys);
 		dl_text(t, "input.bt_lines=%u\ninput.bt_errors=%u\ninput.bt_links=%u\n", (unsigned)bt.lines,
 			(unsigned)bt.errors, (unsigned)bt.links);
 	}
+#endif
 	dl_text(t, "input.long_ms=%u\ninput.ptt_downs=%u\n", (unsigned)input_long_ms(), (unsigned)input_ptt_downs());
 	if (board.system != NULL && board.system->irq_unhandled != NULL) {
 		// Interrupts with no handler, each masked for good by the platform's fallback: any count here is a bug
@@ -482,6 +484,9 @@ static void link_section(dl_text_t *t)
 	}
 	dl_text(t, "dl.frames=%u\ndl.bad_crc=%u\ndl.too_long=%u\ndl.timeouts=%u\n", (unsigned)c[0], (unsigned)c[1],
 		(unsigned)c[2], (unsigned)c[3]);
+#if CONFIG_BT_HOSTLINK
+	dl_text(t, "dlp.drops=%u\n", (unsigned)hostlink_port_drops());	// the port not active, while another held
+#endif
 	if (stats && es.stalls != 0) {
 		// Last, as the section is near the reply size: a full reply drops this detail, never the counters above.
 		// Three words each, hex: the interrupt controller's two mask words and request record, the GPIO bank's
@@ -602,6 +607,38 @@ static void cps_section(dl_text_t *t)
 	cps_fast_get_stats(&f);
 	dl_text(t, "cpsf.state=%u\ncpsf.read=%u\ncpsf.written=%u\ncpsf.commits=%u\ncpsf.refused=%u\n", f.state,
 		(unsigned)f.blocks_read, (unsigned)f.blocks_written, (unsigned)f.commits, (unsigned)f.refused);
+#endif
+}
+
+// The Bluetooth module (docs/spec/bluetooth.md): its state and names, then the raw log's last lines (bring-up)
+static void bt_section(dl_text_t *t)
+{
+#if CONFIG_BT
+	dl_text(t, "bt.built=1\n");
+	if (board.bt == NULL) {
+		dl_text(t, "bt.present=0\n");
+		return;
+	}
+	hal_bt_status_t st;
+	board.bt->status(&st);
+	dl_text(t, "bt.present=%u\nbt.state=%u\nbt.scanning=%u\nbt.audio=%u\nbt.links=%u\nbt.link_gen=%u\n",
+		(unsigned)st.present, (unsigned)st.state, (unsigned)st.scanning, (unsigned)st.audio, (unsigned)st.links,
+		(unsigned)st.link_gen);
+	dl_text(t, "bt.name_default=%u\n", (unsigned)st.name_default);
+	dl_text_kv_str(t, "bt.module", st.module);
+	dl_text_kv_str(t, "bt.name", st.name);
+	hal_bt_peer_t p;
+	for (uint8_t i = 0; i < st.links && board.bt->peers(HAL_BT_LINKED, i, &p, 1) == 1u; i++) {
+		dl_text(t, "bt.link.%u=%02X%02X%02X%02X%02X%02X,%u\n", (unsigned)i, p.addr[0], p.addr[1], p.addr[2],
+			p.addr[3], p.addr[4], p.addr[5], (unsigned)p.kind);	// which devices hold the links, and their kind
+	}
+#if CONFIG_BT_HOSTLINK
+	if (board.bt->raw != NULL) {
+		debuglink_bt_raw(t, st.raw_seq > 8u ? st.raw_seq - 8u : 0u);
+	}
+#endif
+#else
+	dl_text(t, "bt.built=0\n");
 #endif
 }
 
@@ -804,6 +841,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_SENSORS:
 		sensors_section(t);
 		break;
+	case DL_VIEW_BT:
+		bt_section(t);
+		break;
 	case DL_VIEW_T3:
 		debuglink_view_t3(v, t);
 		break;
@@ -833,6 +873,15 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_NXDN:
 		debuglink_view_nxdn(v, t);
+		break;
+	case DL_VIEW_YSF:
+		debuglink_view_ysf(v, t);
+		break;
+	case DL_VIEW_YSF_RX:
+		debuglink_view_ysf_rx(t);
+		break;
+	case DL_VIEW_YSF_ROOMS:
+		debuglink_view_ysf_rooms(t);
 		break;
 	case DL_VIEW_DMRIP:
 #if CONFIG_DEBUGLINK_DMRIP
