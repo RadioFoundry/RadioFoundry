@@ -65,8 +65,11 @@ async function respond(request, url) {
 	if (FIXED.has(url)) return kept;
 	try {
 		const got = await fromNetwork(request);
-		// the host's own error page is no better than no answer
-		return got.status >= 500 ? kept : got;
+		// the host's own error page, or a captive portal's redirect or login page, is no better than no answer. The host
+		// redirects none of the listed files but .../index.html, where the kept page is as good an answer
+		const portal = got.type === "opaqueredirect" || got.redirected ||
+			(url.endsWith(".json") && !/json/i.test(got.headers.get("content-type") || ""));
+		return got.status >= 500 || portal ? kept : got;
 	} catch (e) {
 		return kept;
 	}

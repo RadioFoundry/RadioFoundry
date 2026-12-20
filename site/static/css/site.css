@@ -572,6 +572,8 @@ dialog.beta-notice .confirm-actions { position: sticky; bottom: calc(-1 * var(--
 .ed-status { text-align: end; }
 .ed-messages .notice { position: relative; padding-right: var(--space-7); margin: 0; }
 .ed-dismiss { position: absolute; top: var(--space-1); right: var(--space-1); }
+.ed-messages .ed-update { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; justify-content: space-between; padding-right: var(--space-4); }
+.ed-update > p { margin: 0; }
 .ed-menu { position: relative; }
 .ed-menu > summary { list-style: none; }
 .ed-menu > summary::-webkit-details-marker { display: none; }

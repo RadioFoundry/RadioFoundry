@@ -120,15 +120,38 @@ test("a stamped file comes from the kept copy, with no request", async () => {
 	assert.deepEqual(w.calls, []);
 });
 
+// what a host answers: a data file as JSON, the rest as HTML
+const served = async (url) => body("net " + url, { headers: { "content-type": url.endsWith(".json") ? "application/json" : "text/html" } });
+
 test("a page and a data file come from the network when it answers", async () => {
-	const w = worker({ kept: full(), net: async (url) => body("net " + url) });
+	const w = worker({ kept: full(), net: served });
 	assert.equal(await (await w.answer(at("codeplug/"))).text(), "net " + at("codeplug/"));
 	assert.equal(await (await w.answer(at("data/radios.json"))).text(), "net " + at("data/radios.json"));
-	// a missing page is the host's answer, and so is a redirect the browser follows itself (status 0)
+	// a missing page is the host's answer
 	const gone = worker({ kept: full(), net: async () => body("no", { status: 404 }) });
 	assert.equal((await gone.answer(at("codeplug/"))).status, 404);
-	const moved = worker({ kept: full(), net: async () => ({ status: 0, type: "opaqueredirect" }) });
-	assert.equal((await moved.answer(at("codeplug/index.html"))).type, "opaqueredirect");
+});
+
+test("a captive portal's redirect for a page gets the kept copy", async () => {
+	// a page load doesn't follow a redirect: the worker sees it as status 0
+	const w = worker({ kept: full(), net: async () => ({ status: 0, type: "opaqueredirect", redirected: false }) });
+	assert.equal(await (await w.answer(at("codeplug/"))).text(), "kept codeplug/");
+	assert.equal(await (await w.answer(at("codeplug/index.html"))).text(), "kept codeplug/");
+});
+
+test("a captive portal's login page in place of a file gets the kept copy", async () => {
+	// a data file's request follows the redirect and gets the portal's page
+	const login = () => {
+		const r = body("<html>Accept the terms</html>", { headers: { "content-type": "text/html" } });
+		Object.defineProperty(r, "redirected", { value: true });
+		return r;
+	};
+	const followed = worker({ kept: full(), net: async () => login() });
+	assert.equal(await (await followed.answer(at("data/radios.json"))).text(), "kept data/radios.json");
+	assert.equal(await (await followed.answer(at("codeplug/"))).text(), "kept codeplug/");
+	// a portal that answers in place, with no redirect at all
+	const inPlace = worker({ kept: full(), net: async () => body("<html>Accept the terms</html>", { headers: { "content-type": "text/html" } }) });
+	assert.equal(await (await inPlace.answer(at("data/radios.json"))).text(), "kept data/radios.json");
 });
 
 test("with no network the kept page answers, under each of its names", async () => {
@@ -162,20 +185,110 @@ test("with the cache gone the worker gets out of the way", async () => {
 	assert.equal(await (await w.answer(at("codeplug/"))).text(), "net " + at("codeplug/"));
 });
 
-test("the page registers the worker at the site's root", async () => {
-	const asked = [];
-	const registration = { scope: SITE };
-	assert.equal(await keepOffline("../", { register: async (url) => { asked.push(url); return registration; } }), registration);
-	assert.deepEqual(asked, ["../sw.js"]);
-});
+// The page's side of a browser: a service worker container, a window and its document, each with events to fire by hand
+function page({ controller = null, refuse = false, standalone = false } = {}) {
+	const events = (target) => {
+		const on = {};
+		target.addEventListener = (type, fn) => { (on[type] ||= []).push(fn); };
+		target.fire = (type, event = {}) => { for (const fn of on[type] || []) fn(event); };
+		return target;
+	};
+	const asked = [], timers = [];
+	const reg = { scope: SITE, updates: 0, offline: false };
+	reg.update = async () => { reg.updates++; if (reg.offline) throw new TypeError("offline"); return reg; };
+	const workers = events({ controller, register: async (url) => { asked.push(url); if (refuse) throw new Error("SecurityError"); return reg; } });
+	const document = events({ visibilityState: "visible" });
+	const win = events({ document, setInterval: (fn, ms) => timers.push({ fn, ms }), matchMedia: (q) => ({ matches: standalone && q === "(display-mode: standalone)" }) });
+	return { workers, win, reg, asked, timers };
+}
 
-test("a browser without service workers, or one that refuses, leaves the editor as it was", async () => {
+const quiet = async (fn) => {
 	const debug = console.debug;
 	console.debug = () => {};
 	try {
-		assert.equal(await keepOffline("../", undefined), null);
-		assert.equal(await keepOffline("../", { register: async () => { throw new Error("SecurityError"); } }), null);
+		return await fn();
 	} finally {
 		console.debug = debug;
 	}
+};
+
+test("the page registers the worker at the site's root", async () => {
+	const p = page();
+	assert.equal(await keepOffline("../", { workers: p.workers, win: p.win }), p.reg);
+	assert.deepEqual(p.asked, ["../sw.js"]);
+});
+
+test("a browser without service workers, or one that refuses, leaves the editor as it was", async () => {
+	await quiet(async () => {
+		assert.equal(await keepOffline("../", { workers: null, win: page().win }), null);
+		const p = page({ refuse: true });
+		assert.equal(await keepOffline("../", { workers: p.workers, win: p.win }), null);
+		assert.deepEqual(p.timers, []);
+	});
+});
+
+test("an open page looks for a newer build when it's shown, back online, and hourly", async () => {
+	const p = page();
+	await keepOffline("../", { workers: p.workers, win: p.win });
+	assert.equal(p.reg.updates, 0);
+	p.win.document.fire("visibilitychange");
+	p.win.fire("online");
+	assert.deepEqual(p.timers.map((x) => x.ms), [60 * 60 * 1000]);
+	p.timers[0].fn();
+	assert.equal(p.reg.updates, 3);
+	// hidden: nothing to look for until it's shown again
+	p.win.document.visibilityState = "hidden";
+	p.win.document.fire("visibilitychange");
+	assert.equal(p.reg.updates, 3);
+	// with no network the check fails quietly
+	p.reg.offline = true;
+	p.win.fire("online");
+	await new Promise((r) => setImmediate(r));
+	assert.equal(p.reg.updates, 4);
+});
+
+test("a newer build taking over says so, and a page's first worker doesn't", async () => {
+	const updated = [];
+	const first = page();
+	await keepOffline("../", { workers: first.workers, win: first.win, onUpdate: () => updated.push("first") });
+	first.workers.fire("controllerchange");
+	assert.deepEqual(updated, []);
+	// the same page, open when the next build comes
+	first.workers.fire("controllerchange");
+	assert.deepEqual(updated, ["first"]);
+	const later = page({ controller: {} });
+	await keepOffline("../", { workers: later.workers, win: later.win, onUpdate: () => updated.push("later") });
+	later.workers.fire("controllerchange");
+	assert.deepEqual(updated, ["first", "later"]);
+});
+
+test("the install button comes with the browser's offer and goes once used or installed", async () => {
+	const p = page();
+	const offers = [];
+	await keepOffline("../", { workers: p.workers, win: p.win, onInstall: (fn) => offers.push(fn) });
+	assert.deepEqual(offers, []);
+	let stopped = false, prompted = 0;
+	p.win.fire("beforeinstallprompt", { preventDefault: () => { stopped = true; }, prompt: async () => { prompted++; return { outcome: "dismissed" }; } });
+	assert.ok(stopped);
+	assert.equal(typeof offers[0], "function");
+	await offers[0]();
+	assert.equal(prompted, 1);
+	assert.equal(offers[1], null);
+	p.win.fire("beforeinstallprompt", { preventDefault() {}, prompt: async () => {} });
+	assert.equal(typeof offers[2], "function");
+	p.win.fire("appinstalled");
+	assert.equal(offers[3], null);
+});
+
+test("the installed app, or a browser with no service workers, still gets what it can", async () => {
+	const app = page({ standalone: true });
+	const offers = [];
+	await keepOffline("../", { workers: app.workers, win: app.win, onInstall: (fn) => offers.push(fn) });
+	app.win.fire("beforeinstallprompt", { preventDefault() {}, prompt: async () => {} });
+	assert.deepEqual(offers, []);
+	assert.equal(app.timers.length, 1);
+	const bare = page();
+	await quiet(() => keepOffline("../", { workers: null, win: bare.win, onInstall: (fn) => offers.push(fn) }));
+	bare.win.fire("beforeinstallprompt", { preventDefault() {}, prompt: async () => {} });
+	assert.equal(offers.length, 1);
 });
