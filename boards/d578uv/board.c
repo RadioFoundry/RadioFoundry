@@ -105,7 +105,7 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_PB, ACT_ZONE_UP, ACT_ZONE_UP, false, false, 'B' },
 	{ KEY_MIC_PC, ACT_ZONE_DOWN, ACT_ZONE_DOWN, false, false, 'C' },
 	{ KEY_MIC_PD, ACT_BACK, ACT_BACK, false, false, 'D' },
-#if CONFIG_BT_PTT
+#if CONFIG_BT
 	// The Bluetooth hand mic's Monitor key: held from its press to its release, as P3's default
 	{ KEY_BT_MONITOR, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
 #endif
@@ -149,7 +149,6 @@ const board_t board = {
 	.context_label = "P2",
 	.lock_label = "EXIT",
 	.lock_on_back = true,
-	.backlight_dims_only = true,
 	.text_star_space = true,
 	.radio = &d578uv_radio,
 	.chip_reg = d578uv_chip_reg,
@@ -167,11 +166,14 @@ const board_t board = {
 	.afsk = &d578uv_afsk,
 #endif
 #if CONFIG_AIR
-	// P25 and NXDN through the soft modem: receive on PC0's samples (rxtap_d578uv.c), transmit as PWM on PB9
+	// P25, NXDN and YSF through the soft modem: receive on PC0's samples (rxtap_d578uv.c), transmit as PWM on PB9
 	.air = &air_tap,
 	.baseband = &d578uv_baseband,
 #endif
 	.power = &d578uv_power,
+#if CONFIG_BT
+	.bt = &bt_dev_hal,	// the Bluetooth module on UART4 (bt_d578uv.c)
+#endif
 #if CONFIG_USB
 	.host_port = &usb_cdc_stream,	// the debug link, CPS and the hotspot's MMDVM on the USB serial port
 #if CONFIG_NET_PPP

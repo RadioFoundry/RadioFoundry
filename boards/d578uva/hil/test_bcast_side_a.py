@@ -36,7 +36,7 @@ def wait_run_state(radio, want, what):
 @pytest.mark.feature("bcast_fm", optional=True)
 def test_broadcast_stops_channel_receiver(radio):
     features = radio.features()
-    if "BCAST_FM" not in features or "VFO_FM" not in features:
+    if "BCAST_FM" not in features or not {"VFO", "FM"} <= features:
         skip("not_built", "built without the broadcast receiver or the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":

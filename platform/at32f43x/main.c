@@ -14,20 +14,14 @@ void app_start(void);	// core/app: creates the tasks
 int main(void)
 {
 	board_rf_safe();	// transmitter off before anything that could hang (docs/spec/crash-log.md 8)
-#if CONFIG_WATCHDOG
 	hal_watchdog_start();
-#endif
 	NVIC_SetPriorityGrouping(3u);	// all 4 bits preemption (FreeRTOS needs this)
 	at32_time_init();
 	board_early_init();	// sets the clock; its busy waits feed (hal_delay_ms before the scheduler)
 	at32_time_init();	// the clock changed; restart the count from the new rate
-#if CONFIG_WATCHDOG
 	hal_watchdog_feed();
-#endif
 	app_start();
-#if CONFIG_WATCHDOG
 	hal_watchdog_feed();	// the start-up task's first work runs before the idle task does
-#endif
 	vTaskStartScheduler();
 	for (;;) {
 	}

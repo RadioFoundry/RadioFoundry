@@ -120,6 +120,13 @@ The protocol is the shared engine's ([stub-stm32f4.md](stub-stm32f4.md) 5 and 13
 PROGRAM, CONFIG, RESET, with the interlock on the commit sector (the application's first sector is erased first and its
 first word programmed last).
 
+The engine is built without its SPI NOR commands (`STUBENG_NO_NOR`): XERASE and XPROGRAM answer BADOP, and SREAD and
+SWRITE answer BADARG, as on a target with no SPI flash. That room goes to LZ4 on READ (`STUBENG_LZ4`, the firmware's
+encoder in `core/cps/cps_lz4.c`): when the request's compress byte is 1, a block that isn't blank goes out as method 1
+when its LZ4 block is shorter than 4096 bytes, else raw. A NAND block that is mostly 0xFF with a few bytes set takes a
+few dozen bytes on the wire. Some hosts handle long runs of 0xFF badly: Chrome's Web Serial on macOS loses the end of
+such a frame.
+
 The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI NAND:
 
 | Offset | Size | Field |
@@ -133,11 +140,12 @@ The CONFIG record is big endian: layout 1 is 8 bytes, layout 2 adds 8 for an SPI
 | 13 | 1 | layout 2: reserved, 0 |
 | 14 | 2 | layout 2: the NAND's size in MB, main areas, 1 to 2048 |
 
-With layout 2 the stub bit-bangs the NAND (`gd32stub_nand.c`) and serves its main areas as the external memory (the
-memory byte 1 of SUMS and READ; HELLO reports its size): page reads to the chip's cache, then the cache read, in dual
+With layout 2 the stub bit-bangs the NAND (`stub/common/stubnand.c`, shared with the AT32F43x stub; the pins in
+`stub/gd32f30x/gd32stub_nand.c`) and serves its main areas as the external memory (the
+memory byte 1 of SUMS and READ; HELLO reports its size and its ID, maker and device, which the host sizes the chip by): page reads to the chip's cache, then the cache read, in dual
 SPI with IO0 turned input when the flag says so. A page whose ECC fails is passed on as read. The external memory is
-read only here: XERASE and XPROGRAM answer BADOP. A NAND that doesn't answer its ID leaves the external memory absent
-and the rest of the record applied. The pins and size come from the board's `[flash.stub] spi_nand` and its `pins.h`
+read only here: XERASE and XPROGRAM answer BADOP. HELLO reports the maker and the first device ID byte as the external
+memory's ID. A NAND that doesn't answer its ID leaves the external memory absent and the rest of the record applied. The pins and size come from the board's `[flash.stub] spi_nand` and its `pins.h`
 (`PIN_NAND_CS`, `PIN_NAND_CLK`, `PIN_NAND_MOSI`, `PIN_NAND_MISO`); `stubtool.py --nand FILE` reads it.
 
 PEEK reads the chip's device information (flash size, UID), the option bytes and SRAM.
@@ -191,7 +199,7 @@ this platform yet.
 
 | Item | Why it matters |
 |---|---|
-| The vendor bootloader with an erased application | seen on a radio of this platform: its bootloader doesn't stay in its update mode when it finds the first application word erased. It starts nothing, shows nothing and doesn't come up on USB until the update-mode keys (that radio's bring-up page). An install cut short is finished by the same write again before any reset or power cycle; `--boot reset` refuses an uncommitted application (`--force` resets anyway) |
+| The bootloader with an erased application | seen on a radio of this platform: its bootloader doesn't stay in its update mode when it finds the first application word erased. It starts nothing, shows nothing and doesn't come up on USB until the update-mode keys (that radio's hardware page). So an install cut short is finished in one of two ways. While the radio is still on, the stub runs and holds the power latch: the same command again attaches to the stub and carries on, with no reset or power cycle ([stub-stm32f4.md](stub-stm32f4.md) 7). Once the radio was switched off: remove all power (supply or battery, and the USB cable) for 15 s, hold the update-mode keys while power is connected, and install in update mode. `--boot reset` refuses an uncommitted application (`--force` resets anyway) |
 | Hardware | nothing has run on a radio: the adopt and cold USB starts, the FMC erase and program, the entry itself |
 | A flasher route | the web flasher's update backends for these radios use the vendor update mode only |
 

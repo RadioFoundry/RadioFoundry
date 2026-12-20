@@ -53,10 +53,11 @@ the timeslot is agreed; on the first header it holds the old call. Late entry fr
 entry accept an embedded LC only when it differs from the stale one or is confirmed. Radios: HR_C6000, HR_C5000,
 HR_C7000.
 
-**1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 2-10 ms after it.**
+**1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 3-5 ms after it.**
 A received burst is reported 3-5 ms after the timeslot interrupt when the chip's slot timing matches the call, and
-25-30 ms after when it doesn't (locked to noise before the call). Rule: time every RX report against the timeslot
-interrupt; if it is out of step, resynchronize the receiver instead of transmitting on that timing (repeats came out
+later when it doesn't (locked to noise before the call, or started from FM: 1-29 ms). From 9 ms on, the TC read at
+the interrupt names the wrong slot, so a call is heard on the other slot. Rule: time every RX report against the timeslot
+interrupt; if it is 8 ms or later, resynchronize the receiver instead of transmitting on that timing (repeats came out
 68 ms instead of 90 ms after the inbound burst, over the next one). Radios: HR_C6000.
 
 **1.6 The DMO receiver locks to one slot.**
@@ -84,6 +85,9 @@ has its LC, look at page 2 again at the next burst A (and at F's repeated report
 driver logs every look (`dle` lines, `lt` diagnostics line) so the next HIL run shows exactly when the LC appeared.
 An unchanged page 2 at that A, after a whole superframe of this reception with a good F, is this call's LC: the same
 talker again (HIL 2026-11-14 on the HR_C5000: held back to the second F, 8 bursts played instead of 12; traced `Av`).
+Only a voice LC is kept, and only a voice LC ends the look. An unchanged page 2 at F can hold a talker alias or GPS
+block, and handing that over as the LC dropped the call's LC just read at the post-access interrupt, so the call was
+never joined (issue 1759, bench: traced `Pk` then `Fv`, and the core never took the `Fv` block as a call's LC).
 Radios: HR_C6000, HR_C5000.
 
 **1.4b Page 2 isn't per slot.**
@@ -94,7 +98,28 @@ keep each slot's call LC and check every embedded LC against both before handing
 become a slot's call LC, and alias and GPS blocks wait while the other slot is busy. While a slot's call goes on,
 never hand over another LC beside a call that may go on: page 2 can hold a mix of both that passes the 5-bit
 checksum, steady for as long as both talk (bench, the same day). Forget the slots on a new
-frequency or channel. Rules: [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios: HR_C6000, HR_C5000.
+frequency or channel, and start a new reception there. The call stack ends its call on each, so a call still on air
+across the change needs its LC again (issue 1759). The stack's changes on the same channel (slot, own ID, key, a
+fade) come as `rx_call_ended`: the reception goes on, and a new look captures page 2 again with its count at 0. The
+ended call's count must not carry over, because the next call heard can be another call on the other slot, and page
+2 can still hold the old call's LC at its first F. Without `rx_call_ended` the rest of a call stayed silent (bench:
+every LC after the change came from the post-access read, which runs only while a look is open). Digital monitor on
+or off moves only the slot lock and the color code filter, keeps the call and the look, and does not restart the
+receiver. When monitor goes off while the call heard is on the other slot or in another color code, the stack ends
+that call and sends `rx_call_ended`. Only a slot the bursts name counts: a direct mode label without a TDMA sync can be
+a guess, and no filter drops that call after the change. Rules: [modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios:
+HR_C6000, HR_C5000.
+
+**1.4c The HR_C5000 doesn't always assemble the read call's embedded LC.**
+Symptom: on a repeater outbound, a call with no header beside a call on the other slot showed the other slot's caller,
+and a call with no header joined at burst D showed no call (SDR bench, every run). Cause: page 2 never got the read
+call's embedded LC. Page 2 kept the other slot's, which the rule of 1.4b adopts after 8 superframes, or the last call's,
+which the stale rule of 1.4a gives after a superframe. The engine also counted the joined call from D as A, since the
+chip reports no voice burst. Rule: on the HR_C5000 put the slot's embedded LC together from the receive tap (page 2
+0x30, read with each burst from the voice port) and name A, B, E and F from the tap (a first C or D as C); page 2 only
+when that fails. A talker alias block from the tap still doesn't end the look (1.4a), but page 2 unchanged no longer
+counts at F or A after one, for the rest of the reception. Rules:
+[modem-hrc6000.md](modem-hrc6000.md) 5.2. Radios: HR_C5000.
 
 **1.9 Restore reg 0x10 to the driver's value, not the init value.**
 After a special mode, writing back the init value (0x6B) instead of the running value (0x6E: relay, aligned, slot 1)
@@ -149,13 +174,13 @@ of the speaker. Cause: a receive through the FM copy ([modem-hrc6000.md](modem-h
 mode (4:0x10 = 0x80), where I2S PCM doesn't reach the codec's line out ([modem-hrc6000.md](modem-hrc6000.md) 8). The
 I2S stream itself keeps running. No codec or system register lets I2S through in FM mode. Fix: while the FM copy holds
 the chip, the I2S stream copies each speaker block into a ring, and a feeder task writes it to the chip's prompt tone
-FIFO, which does reach the line out in FM mode (`platform/stm32f4/hrc/i2s_pcm.c`, `hrc_prompt_*`). Setting 0x06 bit 1
+FIFO, which does reach the line out in FM mode (`platform/cortexm/hrc/hrc_pcm.c`, `hrc_prompt_*`). Setting 0x06 bit 1
 alone plays nothing: the FIFO needs samples. The feeder runs at the top task priority. At the audio task's priority it
 missed its 8 ms turn whenever the copy interrupt read its 512 bytes with interrupts masked, which gave a gap every
 32 ms. The FIFO and the I2S stream share the chip's clock, so they never drift. Checked on the SDR bench by ear and by
 microphone: NXDN 4800 speech, every frame played, no gaps. The view keys `audio.fifo_chunks`, `audio.fifo_gaps` and
 `audio.fifo_full` count the path. The same cause made every beep silent in FM receive on a board whose FM audio comes
-through the chip: the board reports its chip in FM receive (`stm32_i2s_pcm_fm_chip`), and a beep goes through the
+through the chip: the board reports its chip in FM receive (`hrc_pcm_fm_chip`), and a beep goes through the
 FIFO while its PCM route is on (`audio.fifo_fm`, `test_beep_fm_fifo`). Radios: HR_C6000; the HR_C5000's FIFO is not
 known, so a board turns the path on with `prompt_fifo`.
 
@@ -201,6 +226,12 @@ for such a chip and pends the rest of the tick at the modem level (`hrc6000_dmr_
 mask the port read, so the read never lands inside one. The host test (`test_tick_rx_port_first`) models a port that
 holds the burst only until the tick's first other transfer. On a part with 3 priority bits (13.11) the two levels are
 one: the read stays the tick's first transfer but waits for a system interrupt already running. Radios: HR_C5000.
+
+**1.17 Just after a retune, an idle burst can come as a PI header.** Symptom: dual watch showed Busy for a repeater with
+nobody talking. Cause: until the receiver's slot timing settles, the chip reports some of a repeater's idle bursts as data
+type 0 (PI header) with no CRC error, about 1 ms after the timeslot interrupt, and the stack counted them as activity on
+the channel. The 12 bytes are the idle message's and fail the PI header's CRC. Rule: check the PI header's own CRC (mask
+0x6969) before it counts for anything (`pi_header_ok`, `dmrCallTest` test_pi_header_activity). Radios: HR_C6000.
 
 ## 2. DMR modem timing: HR_C7000
 
@@ -251,7 +282,7 @@ is unmasked, but a line still high after its request was taken never interrupts 
 and rises. A modem request whose cause stays set (the system interrupt handler stops after four passes with causes
 still listed) leaves its source silent for good. A dead timeslot interrupt means no repeater wake-up is ever sent. Rule: drop every pending modem request at each receiver restart and after a stalled
 transmission; drop a system request pending for 50 ms with no handler run; count both and keep the first one's PIC
-state (`modem-hrc7000.md` 3.3). An air session (P25, NXDN) halts the slot engine and that check with it, so a lost
+state (`modem-hrc7000.md` 3.3). An air session (P25, NXDN, YSF) halts the slot engine and that check with it, so a lost
 FM copy request there, or the modem's system source left masked at the PIC, leaves receive deaf until the session
 closes (suspected in #923; the masked source measured so, the lost request not reproduced): the session's poll sets
 the copy up again and unmasks the modem sources after 200 ms with no half (`airp.copy_restarts`, the first one's PIC
@@ -782,11 +813,17 @@ code.
 
 ## 14. SFR (single frequency repeater)
 
-**14.1 The HR_C6000's RX status is unreliable while it transmits.** CRC flag, color code (reg 0x52), sync type
+**14.1 An HRC modem's RX status is unreliable while it transmits.** The HR_C6000's CRC flag, color code (reg 0x52), sync type
 (reg 0x5F), data type (a second Sys interrupt) and a header or terminator's info bytes 5-11 come out wrong while
 keyed; CSBK and data headers heard while keyed failed CRC by 11-23 bits. Rule: check bursts heard while keyed with
 their own checksum (RS(12,9), CRC-CCITT with masks CSBK 0xA5A5, data header 0xCCCC); rebuild headers and terminators
-from the call's LC; hold data calls and repeat them whole after 130 ms quiet.
+from the call's LC; hold data calls and repeat them whole after 130 ms quiet. The HR_C7000 can report fresh voice
+with F's number or no number, then repeat the last voice RAM after the caller leaves. Its driver numbers fresh voice
+by slot cadence and drops unchanged RAM. Measured on air, for an unexplained reason, while keyed it can also stop
+updating voice RAM for about 540 ms about 1.3 s into a repeated over: reports continue with the same stale RAM and
+checksum, and up to about nine inbound bursts are not repeated. The driver drops those stale reports. The SFR runner
+uses the open call's color code while keyed; after a longer stale-RAM gap, it does so while the RF call's LC remains
+known and the last accepted inbound burst is no more than 2 s old.
 
 **14.2 Own echo and phantom voice.** The chip reports voice in empty inbound slots with what we sent. Drop voice or
 data matching anything we sent in the last 250 ms; voice counts only within a voice call; after a terminator, ignore
@@ -797,7 +834,10 @@ the repeat on a second transmitter (`tx_split`) there is no check, else a call o
 repeat goes out 90 ms later (measured 90.02-90.05 ms). Read bursts at their Sys interrupt (deferred reads found reg 0x51
 cleared). The raw 264-bit RX RAM areas (0x30 / 0x60) only held a fill pattern in this mode.
 
-**14.4 No idle fill inside a call; idle bursts without CRC_MCU_Control.**
+**14.4 Call gaps stay empty; voice call hang repeats its Terminator with LC.** A missed inbound burst leaves the
+outbound slot empty so the repeater can receive there. After an ended voice call, the configured call hang carries
+Terminator-with-LC bursts with that call's LC. Idle bursts are only for network gaps, non-voice hang and beacons, and
+are sent without CRC_MCU_Control.
 
 **14.5 Late entry needs A then B 60 ms later** (a lone voice A is noise).
 
@@ -937,8 +977,10 @@ A held key gives its break and bounce, then nothing, so a press waits only for i
 picked up on a coiled cable, also reads as a press: the line goes low with flagged characters and no good byte, and
 the press keeps the radio keyed, a latch (measured: a minute keyed, nothing touched). Rule: while the radio
 transmits, no new press starts on the shared line, and a held press ends at a flagged character after its own break,
-since a grounded line receives nothing. RF that holds a released line steadily low, with no character, still reads
-as held, and the transmit time-out ends it.
+since a grounded line receives nothing. A good byte that ends a held press while the radio transmits is the radio's
+own RF as well. The press then counts as released until the pin reads high, so the radio neither keys again into its
+own RF nor reads the line as latched. RF that holds a released line steadily low, with no character, still reads as
+held, and the transmit time-out ends it.
 
 **16.3 PTT on an empty mic jack.**
 Symptom: a radio powered on without its hand mic transmitted at once (RadioFoundry, issue #230). Cause: the PTT pin's
@@ -1030,7 +1072,8 @@ Symptom: with 17.2 fixed, the same radio still never held on a DMR call: on the 
 stayed at its idle 65-103 during a call at -41 dBm, where the signal strength rose from -117 dBm. The DMR scan probed
 only on the noise reading, so it never saw a carrier within the dwell. Rule: on a DMR channel the scan also counts the
 signal strength, past the settle, against its own squelch scale (`RADIO_DMR_SQL_L1_DBM`, 3 dB a level: -100 dBm at the
-default level), so a stop probes whichever reading shows the signal (`test_scan_dmr_noise_deaf`).
+default level), so a stop probes whichever reading shows the signal (`test_scan_dmr_noise_deaf`). Dual watch's looks at the
+other channel in the wait use the same test (`scan_carrier`, `test_dual_wait_dmr`).
 
 **17.4 A strength reading above the DMR scale with no signal.**
 Symptom: on one radio (2026-11-14) the zone scan never reached the DMR test channel during a 7 s call. Its strength
@@ -1039,3 +1082,13 @@ level), so every stop counted a carrier and probed for 700 ms instead of the 150
 took about 12 s. Rule: the scale also sits above the floor the scan reads, the lowest strength past the settle on the
 last 8 stops, by 6 dB plus 3 dB a level (`scan_floor`, `RADIO_DMR_SQL_L1_FLOOR_DB`). A call 20 dB over that floor
 still holds the scan, by the noise reading or by the strength alone (`test_scan_dmr_high_floor`).
+
+**17.5 A steady direct-mode sender joined on a scan stop.**
+Symptom: on an HR_C5000 radio the zone scan held on a DMR call from the SDR bench in about half the runs, only
+when the call keyed up while the scan sat on its channel. Cause: the bench sends a direct-mode (MS) call on a
+steady carrier. Every channel set reset the remembered steady family to BS, so 80 ms into each stop the hunt moved to
+BS for its 1.56 s key-up dwell, where the chip finds no MS sync; the 700 ms probe ended first, and the dwell went on
+over the next stops on the same frequency. Rule: the steady family is kept across channels, and a carrier already on at
+the channel set or a scan step's retune dwells 390 ms (`HUNT_JOIN_US`, `modem-hrc6000.md` 5.3). A joined call in the
+other family is then heard from its first voice A after the switch at 470 ms, at most 830 ms into the stop, within the
+150 ms dwell and the 700 ms probe (`test_rx_bs_direct_hunt_joined`).

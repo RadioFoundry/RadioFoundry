@@ -4,6 +4,7 @@
 #include "config.h"
 #include "usbaudio/audio_mux.h"
 #include "radio/spk_aux.h"
+#include "board.h"
 
 #include <string.h>
 
@@ -17,6 +18,7 @@ static void *volatile prim_ctx;
 static bool running;				// the board's stream runs (radio task)
 static volatile audio_mux_rx_t host_rx;
 static volatile bool host_tx_dmr;
+static volatile bool host_tx_on;	// a host keyed the radio and supplies its audio (audio_mux_host_tx), any mode
 #define host_rx_on	(host_rx != AUDIO_MUX_RX_OFF)
 static uint32_t retry_ms;
 static bool retry_armed;
@@ -34,6 +36,8 @@ static volatile uint32_t aprs_wr, aprs_rd;	// the audio task writes, the radio t
 #define stream_wanted	host_rx_on
 #endif
 static audio_mux_stats_t st;
+static uint32_t fm_in_retry_ms;	// the board's FM receive input refused: tried again from then
+static bool fm_in_wait;
 
 static void rx_put(const int16_t *pcm, uint32_t n)
 {
@@ -200,6 +204,7 @@ void audio_mux_host_push(const int16_t *pcm, uint32_t n)
 
 void audio_mux_host_tx(bool on, bool dmr)
 {
+	host_tx_on = on;
 	if (on) {
 		pcm_slip_reset(&slip);
 		host_tx_dmr = dmr;
@@ -211,6 +216,11 @@ void audio_mux_host_tx(bool on, bool dmr)
 bool audio_mux_host_mic(void)
 {
 	return host_tx_dmr;
+}
+
+bool audio_mux_host_transmits(void)
+{
+	return host_tx_on;
 }
 
 uint32_t audio_mux_host_pushes(void)
@@ -278,6 +288,34 @@ void audio_mux_service(uint32_t now_ms)
 	}
 }
 
+void audio_mux_fm_rx(bool fm_rx, uint32_t now_ms)
+{
+	const hal_audio_tap_t *tap = board.audio_tap;
+	if (hw == NULL || tap == NULL || tap->fm_rx_input == NULL) {
+		return;
+	}
+	bool want = fm_rx && running && host_rx == AUDIO_MUX_RX_INPUT;
+	if (want == st.fm_in) {
+		fm_in_wait = fm_in_wait && want;
+		return;
+	}
+	if (!want) {
+		tap->fm_rx_input(false);
+		st.fm_in = false;
+		return;
+	}
+	// A refusal (no memory, the receive audio busy) is tried again later, not every poll: each try reroutes the receiver
+	if (fm_in_wait && (int32_t)(now_ms - fm_in_retry_ms) < 0) {
+		return;
+	}
+	st.fm_in = tap->fm_rx_input(true);
+	fm_in_wait = !st.fm_in;
+	if (!st.fm_in) {
+		st.fm_in_fails++;
+		fm_in_retry_ms = now_ms + AUDIO_MUX_RETRY_MS;
+	}
+}
+
 // --- the board's FM transmit path ---
 
 void audio_mux_fm_pull(int16_t *pcm, uint16_t n)
@@ -306,6 +344,7 @@ void audio_mux_reset(void)
 	host_rx = AUDIO_MUX_RX_OFF;
 	host_tx_dmr = false;
 	retry_armed = false;
+	fm_in_wait = false;
 	rx_wr = rx_rd = 0;
 #if CONFIG_APRS_RX
 	aprs_on = false;

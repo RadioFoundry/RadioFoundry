@@ -167,7 +167,7 @@ from the board in `wx4818n_board_t` (the band table, 0x48 by channel, the microp
 | `wx4818n_tx_run` | the frequency, band table, transmit path, mode, channel words, 0x5C = 1, microphone, sub-audio, drive (0x31), keyed |
 
 Analog transmit takes the calibrated drive with the tone's level. Digital transmit writes 0x31 = 0, as the QA4818N
-class does for DMR: the baseband modulates. P25 and NXDN transmit the same way, with the soft modem's samples on the
+class does for DMR: the baseband modulates. P25, NXDN and YSF transmit the same way, with the soft modem's samples on the
 baseband's DAC.
 
 The audio input pin (`wx4818n_line_in`) replaces the microphone in FM transmit:

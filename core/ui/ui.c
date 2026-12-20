@@ -21,9 +21,8 @@
 #include "radio/radio.h"
 #include "radio/battery.h"
 #include "config.h"
-#if CONFIG_WATCHDOG
+#include "radio/host_tx.h"
 #include "app/watchdog.h"
-#endif
 
 #ifndef RFOUNDRY_RELEASE
 #define RFOUNDRY_RELEASE ""
@@ -43,6 +42,7 @@
 #define SPLASH_MS		1000
 #define SPLASH_POLL_MS		20
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
+#define HOST_TX_FRAME_MS	1000	// while a host transmits
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
 // (a full frame of a 240x320 panel on an 8-bit bus costs tens of ms). Not longer than this, so the screen keeps up
 // with a held key
@@ -73,13 +73,9 @@ static void ui_rest(void)
 {
 	if (xTaskGetCurrentTaskHandle() != ui_handle || hal_millis() - rested < BUSY_MAX_MS)
 		return;
-#if CONFIG_WATCHDOG
 	uint32_t feeds = watchdog_state()->feeds;
 	for (uint32_t t0 = hal_millis(); watchdog_state()->feeds == feeds && hal_millis() - t0 < REST_MAX_MS;)
 		vTaskDelay(1);
-#else
-	vTaskDelay(1);
-#endif
 	rested = hal_millis();
 }
 
@@ -232,7 +228,9 @@ static void ui_task(void *arg)
 		}
 		if (radio_view_wakes(&view))
 			radio_active_ms = now;
-		if (ui_app_tick(&view, now))
+		// While a host transmits a frame a second at most (radio/host_tx.h): the timer is all that changes, and a redraw
+		// costs the codec 30 ms
+		if (ui_app_tick(&view, now) && (!radio_host_tx() || now - last_draw >= HOST_TX_FRAME_MS))
 			dirty = true;
 		if (ui_app_take_wake())
 			radio_active_ms = now;

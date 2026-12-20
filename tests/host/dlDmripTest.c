@@ -194,7 +194,7 @@ static void test_air_policy(void)
 	const uint8_t beep[2] = { DL_OP_BEEP, 1 };
 	CHECK(dl_dmrip_air_allowed(DL_CMD_RADIO, beep, 2), "RADIO BEEP: a sound, taken directly");
 	static const uint8_t direct_ops[] = { 7, 8, 10, 11, 13, 14, 15, 16, 17, 18, DL_OP_BEEP, DL_OP_VIBRATE, DL_OP_VOLUME,
-					      DL_OP_VOICE_CAPTURE };
+					      DL_OP_VOICE_CAPTURE, DL_OP_DMR_FOCUS };
 	for (unsigned i = 0; i < sizeof direct_ops; i++) {
 		uint8_t p[2] = { direct_ops[i], 0 };
 		CHECK(dl_dmrip_air_allowed(DL_CMD_RADIO, p, 2), "RADIO op %u directly", direct_ops[i]);
@@ -205,7 +205,7 @@ static void test_air_policy(void)
 					      DL_OP_VOICE_TEST,
 					      DL_OP_TONE_BURST, DL_OP_ROAM, DL_OP_DMR_FIELDS, DL_OP_VFO_COPY, DL_OP_DTMF, DL_OP_TX_DRIVE,
 					      DL_OP_PA_KEYUP, DL_OP_VFO_SFR, DL_OP_PA_SWEEP, DL_OP_PA_KEYRUN, DL_OP_P25,
-					      DL_OP_NXDN };
+					      DL_OP_NXDN, DL_OP_YSF };
 	for (unsigned i = 0; i < sizeof detour_ops; i++) {
 		uint8_t p[2] = { detour_ops[i], 0 };
 		CHECK(!dl_dmrip_air_allowed(DL_CMD_RADIO, p, 2), "RADIO op %u not directly", detour_ops[i]);
@@ -268,6 +268,11 @@ static void test_items(void)
 		uint8_t p[4] = { ok_ops[i], 0, 0, 0 };
 		CHECK(dl_detour_item_allowed(DL_CMD_RADIO, p, sizeof(p)), "RADIO op %u", ok_ops[i]);
 	}
+	// The YSF settings, with the bench options left as they are (0xFF) or not given; never a bench option
+	const uint8_t ysf[] = { DL_OP_YSF, 1, 2, 0xFF, 1 }, ysf_bench[] = { DL_OP_YSF, 1, 2, 1, 0 };
+	CHECK(dl_detour_item_allowed(DL_CMD_RADIO, ysf, 3), "YSF DG-IDs");
+	CHECK(dl_detour_item_allowed(DL_CMD_RADIO, ysf, sizeof ysf), "YSF DG-IDs and VW");
+	CHECK(!dl_detour_item_allowed(DL_CMD_RADIO, ysf_bench, sizeof ysf_bench), "YSF bench option");
 	// What it cannot undo, or what hands the radio over: refused
 	static const uint8_t bad_ops[] = { 0, 13, 14, 19, 20, 21, 23, 25, 26, 27, 28, 29, 30, 33, 34, 35, 36, 37, 38,
 					   39, 40, 41, 44, 255 };
