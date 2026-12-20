@@ -126,12 +126,17 @@ void sfrRunnerStart(sfrRunner_t *r, const hal_dmr_modem_t *modem, const sfrConfi
 		r->up_ops = *up;
 	}
 	r->state = SFR_RUN_IDLE;
+	r->stats.tx_split = (modem->tx_split != NULL) && modem->tx_split(true);
 }
 
 void sfrRunnerStop(sfrRunner_t *r)
 {
 	if ((r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING)) {
 		r->modem->tx_abort();
+	}
+	if (r->stats.tx_split) {
+		r->modem->tx_split(false);
+		r->stats.tx_split = false;
 	}
 	r->state = SFR_RUN_OFF;
 	r->in_modem = 0;
@@ -445,10 +450,28 @@ static void rx_voice_fec(sfrRunner_t *r, const sfrBurst_t *s)
 	}
 }
 
+// The repeat goes out on the second transmitter now. A split given up meanwhile (the other SoC never ready, a send
+// failed) puts the repeat back on this modem, whose chip then reports its own bursts as heard: the echo check is needed again
+static bool split_now(sfrRunner_t *r)
+{
+	if (!r->stats.tx_split || (r->modem->tx_split_stats == NULL)) {
+		return r->stats.tx_split;
+	}
+	dmr_split_stats_t sp;
+	memset(&sp, 0, sizeof(sp));
+	r->modem->tx_split_stats(&sp);
+	if (!sp.on) {
+		r->stats.tx_split = false;
+	}
+	return r->stats.tx_split && sp.remote;
+}
+
 static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 {
 	sfrBurst_t s;
 	bool keyed = (r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING);
+	uint8_t cc = b->cc & 0x0F;
+	uint32_t rf_age_ms = now_ms - r->eng.rfLastMs;
 
 	r->stats.rx_bursts++;
 	r->stats.last_rx = (uint8_t)((to_sfr_sync(b->sync) << 6) |
@@ -468,9 +491,17 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	// not our echo (HIL 2026-10-12: 2 of the bench's 8 headers repeated; the SFR glue never echo-checked them)
 	bool lc_copy = r->eng.rfCall && (s.kind == SFR_BURST_DATA) &&
 		       ((s.type == DMR_TYPE_VOICE_LC_HEADER) || (s.type == DMR_TYPE_TERMINATOR_LC));
-	if (!lc_copy && is_echo(r, &s, now_ms)) {
+	// The echo is the sending chip's (gotchas 14.2): with a second transmitter (tx_split) the receiving one sends nothing,
+	// and its repeat runs late enough that a call of silence matched its own copy from the superframe before
+	if (!lc_copy && !split_now(r) && is_echo(r, &s, now_ms)) {
 		r->stats.rx_echo++;
 		return;
+	}
+	// The modem's voice EMB status is unreliable while sending; a known RF LC bounds recovery after a RAM stall.
+	if ((s.kind == SFR_BURST_VOICE) && keyed &&
+	    ((sfrEngineRfVoiceCall(&r->eng) && (rf_age_ms <= SFR_RF_LOSS_MS)) ||
+	     (sfrLcKnown(r->eng.rfLc) && (rf_age_ms <= SFR_RF_REJOIN_MS)))) {
+		cc = r->eng.cfg.inboundCC;
 	}
 	// A voice burst outside a voice call starts one only as A then B 60 ms later (a lone A is noise; gotchas 14.5)
 	if ((s.kind == SFR_BURST_VOICE) &&
@@ -481,7 +512,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		}
 	}
 
-	sfrRxResult_t res = sfrEngineRfBurst(&r->eng, &s, b->cc & 0x0F, to_sfr_sync(b->sync), now_ms);
+	sfrRxResult_t res = sfrEngineRfBurst(&r->eng, &s, cc, to_sfr_sync(b->sync), now_ms);
 
 	switch (res) {
 	case SFR_RX_REPEATED:
@@ -493,10 +524,10 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		break;
 	case SFR_RX_IGNORED:
 		r->stats.rx_ignored++;
-		if ((b->cc & 0x0F) != r->eng.cfg.inboundCC) {
+		if (cc != r->eng.cfg.inboundCC) {
 			r->stats.rx_ignored_cc++;
 		}
-		r->stats.last_ignored = (uint8_t)(((b->cc & 0x0F) << 4) | (s.type & 0x0F));
+		r->stats.last_ignored = (uint8_t)((cc << 4) | (s.type & 0x0F));
 		return;
 	case SFR_RX_DUPLICATE:
 		r->stats.rx_duplicate++;

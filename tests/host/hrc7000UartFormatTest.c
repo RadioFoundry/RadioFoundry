@@ -166,6 +166,16 @@ int main(void)
 	CHECK(hrc_uart_format(0, 547u) == 1);
 	CHECK(u.dll == (547u & 0xFFu) && u.dlh == 2 && u.lcr == 0x03);
 
+	// The line status read with a character: parity, framing or a break mark it bad; an overrun alone does not (an
+	// earlier character was lost, this one is good), so an overrun no longer loses two characters
+	CHECK(!hrc_uart_char_bad(0x01u));
+	CHECK(!hrc_uart_char_bad(0x03u));	// DR + overrun
+	CHECK(!hrc_uart_char_bad(0x63u));	// with the transmitter-empty bits
+	CHECK(hrc_uart_char_bad(0x05u));	// parity
+	CHECK(hrc_uart_char_bad(0x09u));	// framing
+	CHECK(hrc_uart_char_bad(0x11u));	// break
+	CHECK(hrc_uart_char_bad(0x0Bu));	// overrun + framing: the character itself is bad
+
 	printf("# hrc7000UartFormatTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

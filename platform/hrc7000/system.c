@@ -10,6 +10,9 @@
 #include "vocoder.h"
 #include "mem_window.h"
 #include "modem/hrc7000/hrc7000.h"
+#if CONFIG_DEBUG_MEM
+#include "debuglink/debuglink_proto.h"
+#endif
 
 #define WDT_KEY			0x5ADA7200u
 #define WDT_FEED		0x55AADD22u
@@ -165,13 +168,7 @@ HRC_RAMFUNC static bool enter_stub(uint32_t entry)
 	hrc_rf_safe();					// transmitter off: nothing may radiate while the stub runs
 	PIC_MASK = 0xFFFFFFFFu;				// mask every PIC source, both banks (no peripheral can interrupt)
 	PIC_MASK_1 = 0xFFFFFFFFu;
-#if CONFIG_WATCHDOG
 	hrc_watchdog_stretch();				// the watchdog keeps running, 32 s; the stub feeds it
-#else
-	REG32(WDT_BASE + 0x00) = WDT_KEY;		// watchdog off, whatever the loader left
-	REG32(WDT_BASE + 0x10) = 0;
-	REG32(WDT_BASE + 0x00) = 0;
-#endif
 	QUAD_ENABLE = 0;				// XIP controller back to reset mode: the program flash is the SSI's
 	LCSFC_BAUDR = 4;				// (both registers: a later soft reset keeps the divider)
 							// again, as hrc_restart does. No DMA reaches SRAM on this board
@@ -186,6 +183,26 @@ HRC_RAMFUNC static bool enter_stub(uint32_t entry)
 	((void (*)(void))(uintptr_t)entry)();		// run the stub; it serves the host until power-off
 	for (;;) {					// unreachable: the stub does not return
 	}
+}
+#endif
+
+#if CONFIG_DEBUG_MEM
+// hal_system_t.pin: pins 0-95 are PTA0-PTC31 (hardware-dm32.md 3.9). The pad's function (IO_DIPLEX) is left as it is
+static bool pin(uint8_t p, uint8_t action, uint8_t *state)
+{
+	if (p >= 96u) {
+		return false;
+	}
+	if (action == DL_MEM_PIN_INPUT) {
+		hrc_pin_in(p);
+	} else if (action != DL_MEM_PIN_READ) {
+		hrc_pin_out(p, action == DL_MEM_PIN_HIGH);
+	}
+	uint32_t bank = hrc_gpio_bank(p), bit = hrc_gpio_bit(p);
+	*state = (uint8_t)(((REG32(bank + GPIO_DDR) & bit) ? DL_MEM_PS_OUTPUT : 0u) |
+			   ((REG32(bank + GPIO_EXT) & bit) ? DL_MEM_PS_LEVEL : 0u) |
+			   ((REG32(bank + GPIO_DR) & bit) ? DL_MEM_PS_LATCH : 0u));
+	return true;
 }
 #endif
 
@@ -205,6 +222,9 @@ const hal_system_t hrc_system = {
 	.read = rd,
 	.mem_window = mem_window,
 	.reboot = reboot,
+#if CONFIG_DEBUG_MEM
+	.pin = pin,
+#endif
 #if CONFIG_STUB_ENTRY
 	.stub_region = stub_region,
 	.enter_stub = enter_stub,

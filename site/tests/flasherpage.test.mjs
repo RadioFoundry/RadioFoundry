@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The flasher page walked step by step in Node (flasherpage.mjs), in its practice mode: the simulated radio is the only
+// one it reaches. Run with site/tests/run.sh.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { openPage, fixture } from "./flasherpage.mjs";
+import { FakeVersionRadio } from "../static/js/flasher/fake.js";
+
+const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
+// the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
+const portCalls = (p) => p.calls.filter((c) => /^(serial|usb|port)\./.test(c));
+
+// A card that covers another board (board.toml variant_of): each board it covers, by the name its build reports on the
+// debug link, and the variant that runs it
+const RADIOS = fixture("radios.json").radios, FB = fixture("flash-boards.json");
+const CARD = RADIOS.find((r) => r.variant_boards?.length);
+const COVERED = [CARD.flash.board, ...CARD.variant_boards.map((vb) => vb.id)].map((id) => ({ id, name: FB.boards[id].debuglink_names[0],
+	code: CARD.variants.find((v) => v.runs?.board === id).code }));
+const builtFor = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b).board);
+
+// the variant that runs the card's own board, and a radio flashed through the C7 stub (practice on its stock firmware)
+const OWN = COVERED.find((b) => b.id === CARD.flash.board);
+const C7 = RADIOS.find((r) => r.flash.backend === "c7000-stub");
+
+
+test("practice mode: an install of the card with variants through Write Channels touches no port the browser granted", async () => {
+	const p = await openPage(`#sim=${CARD.id}`);
+	await p.press("Install");
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	await p.press("Next", 300);
+	await p.press("Read Channels", 50);
+	await p.until(/channels, \d+ zones/, 20000);
+	await p.press("Continue");
+	await p.press("Connect", 300);
+	await p.until(/can run RadioFoundry/);
+	await p.press("Continue");
+	await p.press("Write", 50);
+	await p.until(/Continue/, 30000);
+	await p.press("Continue");
+	await p.press("Write Channels", 300);
+	// nothing written anywhere: the step says the radio could not be read
+	await p.until(/channels could not be read from the radio/);
+	assert.doesNotMatch(p.text(), /channels from the original firmware are on the radio/);
+	assert.deepEqual(portCalls(p), []);
+});
+
+test("practice mode: Detect Radio connects nothing on a radio the practice run has no running simulation for", async () => {
+	for (const hash of [`#sim=${CARD.id}`, `#sim=${C7.id}-stock`]) {
+		const p = await openPage(hash);
+		await p.press("Install");
+		await p.press("Detect Radio", 200);
+		await p.until(NO_RADIO);
+		assert.deepEqual(portCalls(p), [], hash);
+	}
+});
+
+test("a running radio of each board a card covers is recognized by Update > Connect and Detect Radio, and its board is built", async () => {
+	for (const b of COVERED) {
+		const radio = new FakeVersionRadio(b.name);
+		let p = await openPage("#update", { radio });
+		await p.press("Connect", 300);
+		await p.until(new RegExp(CARD.name));
+		assert.doesNotMatch(p.text(), /does not know/, b.name);
+		await p.press("Update", 300);
+		assert.deepEqual(builtFor(p), [b.id], b.name);
+
+		p = await openPage("", { radio });
+		await p.press("Install");
+		await p.press("Detect Radio", 300);
+		await p.until(/Which variant is your radio/);
+		assert.deepEqual(p.find(`${b.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"], `${b.name}: the variant is picked`);
+		await p.press("Build Firmware", 300);
+		assert.deepEqual(builtFor(p), [b.id], b.name);
+	}
+});
+
+test("practice Update of each board a card covers: the running radio names its variant, then the update mode takes the write", async () => {
+	for (const b of COVERED) {
+		const p = await openPage(`#sim=${b.id}&update`);
+		const { keyLabel } = await import("../static/js/flasher/radiotop.js");
+		await p.press("Connect", 300);
+		await p.until(new RegExp(CARD.name));
+		await p.press("Update", 300);
+		await p.until(/Connect in Update Mode/);
+		// the keys from the radio's data, and no variant to pick: the running radio named the board
+		const keys = new Intl.ListFormat("en", { type: "conjunction" }).format(CARD.flash.bootloader_hold.map((k) => keyLabel(k)));
+		assert.ok(keys && p.text().includes(`hold ${keys} as the steps below describe`), b.id);
+		assert.deepEqual(p.find(`${b.code}: `), [], `${b.id}: no variant choice`);
+		await p.press("Connect", 300);
+		await p.until(/can run RadioFoundry/);
+		assert.match(p.text(), new RegExp(`Variant${b.code} \\(`));
+		await p.press("Continue");
+		await p.press("Write", 100);
+		// a variant that asks for a confirmation asks it before an update as before an install
+		if (CARD.variants.find((v) => v.code === b.code).confirm) {
+			await p.until(/I understand/);
+			const box = p.body.all().find((e) => e.tagName === "INPUT" && e.attrs.type === "checkbox");
+			box.checked = true;
+			await box.fire("change");
+			await p.press("Install");
+		}
+		await p.until(/Written\. The radio installs RadioFoundry/, 30000);
+		await p.press("Continue");
+		assert.equal(p.step(), "Done");
+		assert.deepEqual(portCalls(p), [], b.id);
+	}
+});
+
+// the variant that runs another board than the card's own
+const OTHER = COVERED.find((b) => b.id !== CARD.flash.board);
+
+test("a variant picked, then Back and the same card again: the pick and its board stay, and that board is built", async () => {
+	const p = await openPage("");
+	await p.press("Install");
+	await p.press(CARD.name);
+	await p.press(`${OTHER.code}: `);
+	await p.press("← Back");
+	await p.press(CARD.name);
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"]);
+	assert.doesNotMatch(p.text(), /Start Over and select|Start over and select/);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(builtFor(p), [OTHER.id]);
+	// another card's radio: the pick goes with it
+	await p.press("← Back");
+	await p.press(RADIOS.find((r) => r.id !== CARD.id && !r.variants?.length && r.flash.backend !== "none").name);
+	await p.press("← Back");
+	await p.press(CARD.name);
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["false"]);
+});
+
+test("the variant corrected at Connect: the page builds again for its board, then installs", async () => {
+	const p = await openPage(`#sim=${OTHER.id}`);
+	await p.press("Install");
+	await p.press(CARD.name);
+	await p.press(`${OWN.code}: `);
+	await p.press("Next", 300);
+	await p.press("Skip: Start Without Channels");
+	await p.press("Connect", 300);
+	await p.until(/The variant selected is not the radio's/);
+	assert.doesNotMatch(p.text(), /I don't know/);
+	// the radio's variant, as the message asks: back to the build step, the pick made
+	await p.press(`${OTHER.code}: `, 200);
+	assert.equal(p.step(), "Build");
+	assert.deepEqual(p.find(`${OTHER.code}: `).map((x) => x.attrs["aria-pressed"]), ["true"]);
+	assert.doesNotMatch(p.text(), /Start Over and select|Start over and select/);
+	await p.press("Next", 300);
+	await p.press("Skip: Start Without Channels");
+	await p.press("Connect", 300);
+	await p.until(/can run RadioFoundry/);
+	assert.match(p.text(), new RegExp(`Variant${OTHER.code} \\(`));
+	assert.deepEqual(portCalls(p), []);
+});
+
+test("a version link to an older version: the build leaves out the features that version lacks, and the page says which", async () => {
+	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none");
+	const board = FB.boards[r.flash.board], size = 64;
+	const sha = createHash("sha256").update(new Uint8Array(size)).digest("hex");
+	// the service as odr_build.py answers: built, the manifest naming what this version doesn't have
+	const service = (url) => /\/builds$|\/builds\/b1$/.test(url) ? { id: "b1", status: "done", manifest: "/v1/builds/b1/manifest.json", image: "/v1/builds/b1/image.bin" }
+		: url.endsWith("/manifest.json") ? { format: FB.manifest_format, board: board.id, version: "main-02733b34-custom-1", git: "02733b34",
+			image: { file: "x.bin", size, sha256: sha }, ranges: [{ addr: "0x" + board.app_base.toString(16), size }],
+			codec: { included: false, profile: board.codec.id }, features: "DMR", left_out: ["P25_PHASE2"] }
+		: url.endsWith("/image.bin") ? { size } : undefined;
+	const p = await openPage("", { service, search: "?version=02733b341" });
+	await p.press("Install");
+	await p.press(r.name);
+	await p.press("Build Version", 100);
+	await p.press("Build Version", 300);
+	// the page stays on the step to say so, then goes on as after any build
+	await p.until(/doesn't include/);
+	assert.equal(p.step(), "Build");
+	assert.match(p.text(), /Version 02733b3\S* doesn't include these features, so this build leaves them out:P25 Phase 2/);
+	await p.press("Next", 100);
+	assert.equal(p.step(), "Connect");
+});
+
+// The in-development notices are one text each from the catalog, filled with the name of the radio picked. The name
+// comes from the radio's record alone: here one renamed (a name no board has, as another name it is sold under would
+// be), while the board's own entry keeps its name
+const EN = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+const fill = (key, vars) => EN[key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
+const reName = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const OTHER_NAME = "Example XR-1";
+const named = (id, name) => (d) => ({ ...d, radios: d.radios.map((r) => (r.id === id ? { ...r, name } : r)) });
+const shown = (p, cls) => p.root.all().filter((e) => e.className.split(" ").includes(cls)).map((e) => e.textContent);
+
+test("every radio in development: the pre-release notice is the catalog's text under the radio's name, nothing else", async () => {
+	const dev = RADIOS.filter((r) => r.status !== "supported" && r.flash.backend !== "none");
+	assert.ok(dev.length, "a radio in development");
+	for (const r of dev) for (const name of [r.name, OTHER_NAME]) {
+		const p = await openPage("", { radios: named(r.id, name) });
+		await p.press("Install");
+		await p.press(name, 100);
+		assert.deepEqual(shown(p, "prerelease").slice(0, 1),
+			[`${EN["flash.prerelease.title"]} ${fill("flash.prerelease.text", { radio: name })}`], `${r.id} as ${name}`);
+		assert.match(p.text(), new RegExp(`still in development on the ${reName(name)}\\.`), `${r.id} as ${name}`);
+		if (name !== r.name) assert.doesNotMatch(p.text(), new RegExp(`the ${reName(r.name)}\\b`), `${r.id} as ${name}`);
+	}
+});
+
+test("a board's own notice shows on its own for every radio that has one, supported radios included", async () => {
+	const withNotice = RADIOS.filter((r) => r.flash.notice && r.flash.backend !== "none");
+	assert.ok(withNotice.some((r) => r.status === "supported"), "a supported radio with a notice");
+	for (const r of withNotice) {
+		const p = await openPage("");
+		await p.press("Install");
+		await p.press(r.name, 100);
+		assert.deepEqual(shown(p, "board-notice"), [r.flash.notice], r.id);
+		for (const pre of shown(p, "prerelease")) assert.ok(!pre.includes(r.flash.notice), `${r.id}: not inside the pre-release notice`);
+	}
+});

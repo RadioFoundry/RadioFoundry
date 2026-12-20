@@ -41,7 +41,11 @@ typedef struct {
 	dmr_timing_t last_timing;
 	int8_t last_ts;
 	dmr_access_t last_access;
-	unsigned tx_ends, tx_aborts, underflows;
+	unsigned tx_ends, tx_aborts, tx_releases, underflows;
+	bool split_offer;		// tx_split(true) answers true (a second transmitter)
+	bool split;			// on and not off since
+	bool split_lost;		// the split given up while on (tx_split_stats.on false): the repeat goes out here
+	unsigned split_ons, split_offs;	// tx_split calls
 	unsigned configures;	// configure calls (each restarts a real modem's receiver)
 	unsigned rx_restarts;	// rx_restart calls: the receiver drops its slot timing and searches again
 	uint8_t emb_lc[9];
@@ -55,7 +59,10 @@ typedef struct {
 				// transmit, its idle burst (BS sync, our CC) in every slot: a real repeater's bursts
 	uint8_t at_busy;	// repeater ticks: bit 0 / 1 = the CACH naming slot 1 / 2 has AT busy (flags known)
 	bool wake_repeater_on_csbk;	// a BS_Dwn_Act on air starts the repeater (repeater = true)
+	bool no_fill;		// tx_fill finds no placeholder (a modem without one, as a second transmitter)
 	bool stalled;		// no slot timing: no ticks, nothing sent, no tx_done (a modem chip that doesn't answer)
+	bool fault;		// the health hook reports a modem fault (a chip its driver is restarting)
+	uint32_t recovers;
 	bool held_slot_numbers;	// while transmitting, ticks carry slot numbers from the modem's own timing, repeater or
 				// not (the HR_C6000 engine keeps the timing it last had)
 	bool align_needs_repeater;	// an aligned start waits for repeater ticks; DMR_EV_TX_REJECTED, then
@@ -63,6 +70,7 @@ typedef struct {
 	bool listen_bursts;	// the repeater's idle bursts heard while transmitting too: after tx_listen, in the slots
 				// between ours
 	bool ticks_only;	// repeater: its slot numbers but none of its bursts (a modem's slot labels from noise, issue 721)
+	bool rx_ticks_only;	// no slot ticks while transmitting (a modem whose slot timing comes from received frames)
 	bool free_ticks;	// slot numbers alternate with the repeater down too (the modem's own timing, held)
 	bool listen_other_cc;	// the repeater's bursts carry another color code (a neighbor's repeater; no CC filter here)
 	bool lose_own_csbk;	// a CSBK begun on DMR_TIMING_ASAP or ALIGNED never goes on air: TX done, no slot started
