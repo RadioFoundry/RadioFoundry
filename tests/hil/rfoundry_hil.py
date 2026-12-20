@@ -456,6 +456,7 @@ class Radio:
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
         self._vfo_found = None   # the VFO settings dmr_vfo saved, without pytest's cache (_kept)
         self._bands = None
+        self._hil = None         # the HIL zone once set up (hil_zone_ensure)
 
     @staticmethod
     def _uid(link):
@@ -1107,14 +1108,73 @@ class Radio:
         self._kept(clear=True)
         return True
 
+    # ── the HIL zone: stored channels for the tests about channels (hil_zone.py) ──
+    def hil_zone_ensure(self, wanted):
+        """Make the codeplug's HIL zone hold the channels wanted ({key: spec}, hil_zone.specs): one read of the channel
+        and zone records over the fast codeplug protocol, and a write of only the blocks that changed (none when an
+        earlier run left them in place). Skips without the protocol or a stored codeplug. Returns the blocks written."""
+        import cps_fast
+        import hil_zone
+        if "CPS_FAST" not in self.features():
+            skip("not_built", "built without CONFIG_CPS_FAST: the HIL zone is written through it")
+        src = self.view(["storage"]).get("codeplug.source")
+        if src not in (None, "open-firmware"):
+            skip("state", f"the radio has no stored codeplug (codeplug.source={src}): no HIL zone to add")
+        t = time.monotonic()
+        with self.released() as port:
+            link = cps_fast.open_link(port=port, timeout=3.0)
+            try:
+                end = link.info()["end"]
+                regions = [(s, min(e, end)) for s, e in hil_zone.REGIONS if s < end]
+                img = link.read_image(regions)
+                before = bytes(img)
+                try:
+                    slot, pos = hil_zone.plan(img, wanted, end)
+                except hil_zone.PlanError as e:
+                    skip("state", f"no HIL zone: {e}")
+                blocks = 0
+                if bytes(img) != before:
+                    if not link.info()["writable"]:
+                        skip("state", "the HIL zone needs a write and the codeplug can't be written now (INFO)")
+                    blocks, _ = link.write_image(img, regions, cache=bytearray(before))
+            finally:
+                link.close()
+        self._hil = {"index": hil_zone.zone_index(img, slot), "pos": pos, "specs": dict(wanted), "blocks": blocks}
+        print(f"rfoundry-hil: HIL zone in slot {slot} (zone {self._hil['index']}), channels "
+              f"{', '.join(f'{k}@{p}' for k, p in pos.items())}: {blocks} blocks written, "
+              f"{time.monotonic() - t:.1f} s")
+        return blocks
+
+    def hil_channel(self, key):
+        """Select the HIL zone's channel key (a test marked hil_channels(key, ...)) directly, no search. Returns its
+        position in the zone (the HIL zone is then the current zone)."""
+        hil = getattr(self, "_hil", None)
+        if hil is None or key not in hil["pos"]:
+            raise AssertionError(f"HIL channel {key!r} not set up: mark the test @pytest.mark.hil_channels({key!r})")
+        import hil_zone
+        L = self.link
+        z, pos = hil["index"], hil["pos"][key]
+        v = self.leave_vfo()
+        if v.get("zone_index") != str(z):
+            v = self._req_until(lambda: L.zone(z), lambda x: x.get("zone_index") == str(z), f"zone {z} (HIL)")
+        if v.get("zone_pos") != str(pos):
+            v = self._req_until(lambda: L.zone_pos(pos), lambda x: x.get("zone_pos") == str(pos), f"HIL position {pos}")
+        name, rx, _, dmr = hil["specs"][key][:4]
+        if v.get("zone_name") != hil_zone.ZONE_NAME or v.get("rx_hz") != str(rx) or v.get("mode") != ("dmr" if dmr else "fm"):
+            raise AssertionError(f"the HIL zone's position {pos} is {v.get('zone_name')!r} {v.get('channel_name')!r} "
+                                 f"{v.get('rx_hz')} Hz {v.get('mode')}, not {name} on {rx} Hz: the codeplug changed "
+                                 "during the run, or a channel tag (codeplug key) changes its mode")
+        return pos
+
     def leave_vfo(self):
         """Put the radio on its stored channel when it is in the VFO, and return the core view. restore() puts back the
         state the session found, so a radio left in the VFO comes back to it before each test; a test that works on
         channels leaves the VFO itself instead of skipping."""
-        if self.core().get("vfo") == "1":
+        v = self.core()
+        if v.get("vfo") == "1":
             L = self.link
-            self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
-        return self.core()
+            v = self._req_until(lambda: L.vfo(False), lambda x: x.get("vfo") == "0", "VFO off")
+        return v
 
     def dmr_call_target(self, cc=None, tg=None):
         """After find_channel: (cc, dst, private) of a bench call the selected DMR channel plays. The channel's own
@@ -1419,34 +1479,12 @@ def scan_calls(kind, zone_size, calls=4):
 
 
 @contextlib.contextmanager
-def duplex_channel(radio, pytestconfig, backup_dir, freq):
-    """A duplex DMR channel receiving freq selected for the duration: the radio's own, else its simplex one with the
-    TX on --split-tx-mhz (a codeplug edit, restored afterwards)."""
-    no_duplex = None
-    try:
-        radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
-    except AssertionError as e:
-        no_duplex = str(e)
-    if no_duplex is None:
-        yield
-        return
-    split = pytestconfig.getoption("--split-tx-mhz")
-    if not split or abs(split - freq) < 0.0125:
-        skip("opt_in", f"the radio has no duplex DMR channel receiving {freq} MHz ({no_duplex}); give --split-tx-mhz "
-                       "to make its simplex one duplex")
-    if not pytestconfig.getoption("--allow-codeplug-write"):
-        skip("opt_in", f"no duplex DMR channel receiving {freq} MHz: making one needs --allow-codeplug-write")
-    try:
-        radio.find_channel(round(freq * 1e6), "dmr", duplex=False)
-    except AssertionError as e:
-        skip("opt_in", f"the radio has no DMR channel receiving {freq} MHz: {e}")
-    import cps_client
-    from test_cps import codeplug_edited
-    number = int(radio.core()["channel_number"])
-    tx_hz = round(split * 1e6)
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_tx(img, number, tx_hz), "outbound"):
-        radio.wait_for(lambda x: x.get("tx_hz") == str(tx_hz), timeout=5, what="the channel's TX frequency")
-        yield
+def duplex_channel(radio, freq):
+    """The HIL zone's duplex DMR channel (receiving --outbound-mhz, transmitting on --split-tx-mhz) selected for the
+    duration; the test carries @pytest.mark.hil_channels("dmr_duplex"). freq (MHz) must be its receive frequency."""
+    pos = radio.hil_channel("dmr_duplex")
+    assert radio.core().get("rx_hz") == str(round(freq * 1e6)), f"the HIL duplex channel doesn't receive {freq} MHz"
+    yield pos
 
 
 def counter_deltas(before, after, keys):

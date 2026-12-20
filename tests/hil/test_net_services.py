@@ -255,8 +255,10 @@ def _pick_channel(image, core):
 @pytest.mark.feature("tftp")
 @pytest.mark.usb_switch
 @pytest.mark.codeplug_write
+@pytest.mark.hil_channels("dmr")
 def test_tftp_write(radio, backup_dir):
     need(radio, "TFTP")
+    radio.hil_channel("dmr")        # the channel renamed: the HIL zone's, never one of the user's
     core = radio.core()
     with network_mode(radio) as (udp, radio_ip, own_id):
         if as_int(udp.view(["net_svc"]).get("tftp.write_allowed"), 1) == 0:

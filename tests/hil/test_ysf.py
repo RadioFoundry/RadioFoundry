@@ -199,6 +199,7 @@ def make_ysf(img, number, tx_hz=None):
     img[lo:hi] = area_with(area, KEY_CH_TAG + number - 1, tag + bytes([STORED_TX_DGID, STORED_RX_DGID]))
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ysf")
 @pytest.mark.codeplug_write
 def test_ysf_stored_channel(radio, backup_dir):
@@ -206,16 +207,14 @@ def test_ysf_stored_channel(radio, backup_dir):
     if "YSF" not in radio.features():
         skip("not_built", "YSF isn't in the radio's feature list")
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import codeplug_edited, read_backup, stored_channel
     regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
     probe, _ = read_backup(radio, backup_dir, "ysfprobe", regions)
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
         skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if core.get("am") == "1" or core.get("bcast") == "1":
         skip("state", "the channel is in a listen-only band: no YSF there")
     with codeplug_edited(radio, backup_dir, lambda img: make_ysf(img, number), "ysf", regions):
@@ -494,6 +493,7 @@ def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
 
 # --- A stored channel that transmits, PTT refused without the codec ---
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ysf")
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
@@ -626,6 +626,7 @@ def test_ysf_rx_speech(radio, sdr_bench, pytestconfig):
         assert fifo["gaps"] <= FIFO_GAPS_MAX and fifo["full"] == 0, f"speaker FIFO: {fifo}"
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ysf")
 @pytest.mark.feature("scan")
 @pytest.mark.needs_switch("YSF")    # "scan" is required on a radio without YSF: its skip there is excused

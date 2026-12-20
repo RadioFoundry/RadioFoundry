@@ -280,13 +280,13 @@ def test_dmr_gps_tx(radio, sdr_bench, pytestconfig):
 
 
 def _dmr_tx_setup(radio, pytestconfig, channel=False):
-    """The DMR test channel at the lowest power: (MHz, color code, zone position, dmr view). The DMR VFO; a stored
-    channel only for a test about channels (channel=True), with position None in the VFO."""
+    """The DMR test channel at the lowest power: (MHz, color code, zone position, dmr view). The DMR VFO; the HIL zone's
+    DMR channel for a test about channels (channel=True; marker hil_channels("dmr")), with position None in the VFO."""
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
-    pos = radio.find_channel(round(freq * 1e6), "dmr") if channel else None
+    pos = radio.hil_channel("dmr") if channel else None
     if not channel:
         radio.dmr_vfo(round(freq * 1e6))
     radio.lowest_power()
@@ -352,6 +352,7 @@ def test_dmr_tx_bursts_clean(radio, sdr_bench, pytestconfig):
         assert DEV_HZ[0] <= d_mean <= DEV_HZ[1], f"DMR deviation {d_mean:.0f} Hz, not 1944 Hz +-10%"
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("dmr_talker_alias")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
@@ -396,7 +397,6 @@ def test_dmr_tx_talker_alias(radio, sdr_bench, pytestconfig, backup_dir):
 
 
 FM_VISITS = 3
-FM_RX_TONE = 0x2336     # 233.6 Hz CTCSS, the codeplug's BCD word
 FM_DWELL_S = 1.5
 VISIT_OVER_S = 2.0
 VISIT_MIN_VOICE = 12    # of the ~33 voice bursts in a 2 s over: the SDR heard the over, not a stray burst
@@ -406,50 +406,34 @@ VISIT_MIN_VOICE = 12    # of the ~33 voice bursts in a 2 s over: the SDR heard t
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_or_modem
-@pytest.mark.codeplug_write
-def test_dmr_tx_after_toned_fm_channel(radio, sdr_bench, pytestconfig, backup_dir):
-    import cps_client
-    from test_cps import codeplug_edited
+@pytest.mark.hil_channels("dmr", "fm_tone")
+def test_dmr_tx_after_toned_fm_channel(radio, sdr_bench, pytestconfig):
+    """DMR overs after visits to an FM channel with a receive tone on the same frequency (the HIL zone's, receive only:
+    never keyed here): each over reaches the air"""
     freq, cc, pos, d = _dmr_tx_setup(radio, pytestconfig, channel=True)
     own = int(d["dmr.own_id"])
-    size = int(radio.core().get("zone_size") or 0)
-    if size < 2:
-        skip("state", "the test channel's zone has one channel: no FM channel next to it to visit")
-    other = pos + 1 if pos + 1 < size else pos - 1
     number = int(radio.core()["channel_number"])
-    fm_number = int(radio._req_until(lambda: radio.link.zone_pos(other), lambda x: x.get("zone_pos") == str(other),
-                                     f"position {other}")["channel_number"])
-
-    def edit(img):
-        cps_client.set_channel_fm(img, fm_number, FM_RX_TONE)
-        cps_client.set_channel_rx(img, fm_number, round(freq * 1e6))  # receive only: never keyed here
-        cps_client.set_channel_tx(img, fm_number, round(freq * 1e6))
-
-    def go(p, mode):  # radio.link each time: the CPS session reopens the port as a new link
-        return radio._req_until(lambda: radio.link.zone_pos(p), lambda x: x.get("zone_pos") == str(p) and x.get("mode") == mode,
-                                f"position {p} ({mode})")
-
     rows = []
-    with codeplug_edited(radio, backup_dir, edit, "fm_tone"):
-        radio.lowest_power()
-        for k in range(FM_VISITS):
-            go(other, "fm")
-            time.sleep(FM_DWELL_S)
-            v = go(pos, "dmr")
-            assert int(v["channel_number"]) == number, f"back on channel {v['channel_number']}, not {number}"
-            time.sleep(1.0)
-            _, before = radio.counters()
-            sdr, heard = _over(radio, sdr_bench, freq, cc, VISIT_OVER_S, f"hil_dmr_after_fm_{k + 1}")
-            _, after = radio.counters()
-            calls = after.get("call.tx_calls", 0) - before.get("call.tx_calls", 0)
-            voice = [b for b in sdr.get("bursts", []) if str(b.get("kind", "")).startswith("VOICE_")]
-            ours = [b for b in sdr.get("bursts", []) if (b.get("lc") or {}).get("src") == own]
-            modem = [r for r in heard if "call" in r and r.get("src") == own]
-            on_air = (bool(ours) and len(voice) >= VISIT_MIN_VOICE) or bool(modem)
-            print(f"over {k + 1} after the FM channel: call.tx_calls +{calls}; SDR {len(voice)} voice bursts, "
-                  f"{len(ours)} with our LC; bench modem {len(modem)} call(s), "
-                  f"{[r.get('voice') for r in modem]} voice bursts{'' if on_air else '  <- not on air'}")
-            rows.append((calls, on_air))
+    for k in range(FM_VISITS):
+        radio.hil_channel("fm_tone")
+        time.sleep(FM_DWELL_S)
+        radio.hil_channel("dmr")
+        radio.lowest_power()        # a channel change drops the temporary power level
+        v = radio.core()
+        assert int(v["channel_number"]) == number, f"back on channel {v['channel_number']}, not {number}"
+        time.sleep(1.0)
+        _, before = radio.counters()
+        sdr, heard = _over(radio, sdr_bench, freq, cc, VISIT_OVER_S, f"hil_dmr_after_fm_{k + 1}")
+        _, after = radio.counters()
+        calls = after.get("call.tx_calls", 0) - before.get("call.tx_calls", 0)
+        voice = [b for b in sdr.get("bursts", []) if str(b.get("kind", "")).startswith("VOICE_")]
+        ours = [b for b in sdr.get("bursts", []) if (b.get("lc") or {}).get("src") == own]
+        modem = [r for r in heard if "call" in r and r.get("src") == own]
+        on_air = (bool(ours) and len(voice) >= VISIT_MIN_VOICE) or bool(modem)
+        print(f"over {k + 1} after the FM channel: call.tx_calls +{calls}; SDR {len(voice)} voice bursts, "
+              f"{len(ours)} with our LC; bench modem {len(modem)} call(s), "
+              f"{[r.get('voice') for r in modem]} voice bursts{'' if on_air else '  <- not on air'}")
+        rows.append((calls, on_air))
     bad = [k + 1 for k, (calls, on_air) in enumerate(rows) if calls != 1 or not on_air]
     assert not bad, (f"after a visit to an FM channel with a receive tone, overs {bad} of {len(rows)} didn't reach the "
                      f"air (or the radio didn't count them: {rows})")
@@ -611,6 +595,7 @@ def _repeated_slots(outbound):
     return dict(collections.Counter(2 if 15.0 <= p < 45.0 else 1 for p in pos)), round(agree, 3)
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("split_duplex", optional=True)
 @pytest.mark.radio_tx
 @pytest.mark.bench_service

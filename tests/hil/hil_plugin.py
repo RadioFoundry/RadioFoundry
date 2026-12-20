@@ -47,6 +47,14 @@ def pytest_collection_modifyitems(config, items):
                 not (marked(item, "by_ear") and config.getoption("--microphone")):
             item.add_marker(skip_mark("opt_in", "needs a person at the radio: run with --manual -s" +
                                       (", or --microphone to listen with it" if marked(item, "by_ear") else "")))
+    # The HIL zone holds what the tests that will run declare, in the order they first ask for it (hil_zone fixture)
+    wanted = {}
+    for item in items:
+        if not marked(item, "skip"):
+            for m in item.iter_markers("hil_channels"):
+                for key in m.args:
+                    wanted.setdefault(key, None)
+    config._hil_wanted = list(wanted)
 
 
 _requests = {}      # nodeid -> debug link requests in its setup, call and teardown
@@ -239,6 +247,33 @@ def sdr_bench_2(pytestconfig):
                       "its receiver running")
     yield b
     b.remove_run_dirs()
+
+
+@pytest.fixture(scope="session")
+def hil_zone(pytestconfig, radio):
+    """The HIL zone, checked (and written where it lacks something) once per session for every channel the selected
+    tests declare (hil_zone.py). --keep-codeplug: skip."""
+    import hil_zone as hz
+    if pytestconfig.getoption("--keep-codeplug"):
+        skip("opt_in", "needs the HIL zone, and --keep-codeplug keeps the codeplug as it is")
+    specs = hz.specs(pytestconfig.getoption)
+    wanted = {k: specs[k] for k in getattr(pytestconfig, "_hil_wanted", []) if isinstance(specs.get(k), tuple)}
+    radio.hil_zone_ensure(wanted)
+    return specs
+
+
+@pytest.fixture(autouse=True)
+def hil_channels(request):
+    """A test marked hil_channels(...) gets the HIL zone, or skips (opt_in) for a channel whose option is missing"""
+    keys = [k for m in request.node.iter_markers("hil_channels") for k in m.args]
+    if not keys:
+        return
+    specs = request.getfixturevalue("hil_zone")
+    for key in keys:
+        if key not in specs:
+            raise AssertionError(f"no HIL channel {key!r} (hil_zone.specs)")
+        if not isinstance(specs[key], tuple):
+            skip("opt_in", f"HIL channel {key!r} {specs[key]}")
 
 
 @pytest.fixture

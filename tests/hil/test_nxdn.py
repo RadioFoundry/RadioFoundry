@@ -221,6 +221,7 @@ def make_nxdn(img, number, tx_hz=None):
     img[lo:hi] = area_with(area, KEY_UNIT, RADIO_UNIT.to_bytes(2, "little"))
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("nxdn")
 @pytest.mark.codeplug_write
 def test_nxdn_stored_channel(radio, backup_dir):
@@ -355,6 +356,7 @@ def check_over(over, rate, ran, src, dst):
         assert grew[3] <= MODEM_LATE, f"{grew[3]} silence frames stood in for the modem's"
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("nxdn")
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
@@ -650,6 +652,7 @@ SCAN_VOICE_FRAMES = 120 # 2.4 s a call: longer than a scan's round of a short zo
 SCAN_KEY_S = 8.0        # each repeats the call this long: a round of a 16-channel zone with two probes takes 5-6 s
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("nxdn")
 @pytest.mark.feature("scan")
 @pytest.mark.needs_switch("NXDN")   # "scan" is required on a radio without NXDN: its skip there is excused

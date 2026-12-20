@@ -276,6 +276,17 @@ for f in sys.argv[1:]:
 	else
 		skip "HIL fail fast and resume: pytest not installed"
 	fi
+	# the HIL zone's plan: added after the user's zones, idempotent (hil_zone.py; no radio)
+	if python3 -c 'import pytest' 2>/dev/null; then
+		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_hil_zone.py > "$OUT/hil-zone.log" 2>&1; then
+			ok "HIL zone plan ($(grep -oE '[0-9]+ passed' "$OUT/hil-zone.log"))"
+		else
+			tail -20 "$OUT/hil-zone.log"
+			bad "HIL zone plan (see $OUT/hil-zone.log)"
+		fi
+	else
+		skip "HIL zone plan: pytest not installed"
+	fi
 	# the speaker tests' and the carrier floor analysis on synthetic data, the bench board's APRS and FM records
 	# parsed, the ID database encoders against iddb_read.py (no radio, needs numpy)
 	if python3 -c 'import pytest, numpy' 2>/dev/null; then

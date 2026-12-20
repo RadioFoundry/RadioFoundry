@@ -229,17 +229,13 @@ def pick_channel(radio, image):
 
 
 def stored_channel(radio, image):
-    """The number of the stored channel on view. From the VFO, or a channel the image doesn't hold, the first stored DMR
-    channel is selected first (find_channel; the radio fixture puts the zone and the VFO back), so a test that edits a
-    stored channel never depends on where the last test left the radio. Fails if the codeplug holds no DMR channel."""
-    v = radio.core()
-    number = as_int(v.get("channel_number"), 0) if v.get("vfo") != "1" else 0
-    if number == 0 or cps_client.decode_channel(image, number) is None:
-        radio.find_channel(None, mode="dmr")
-        v = radio.core()
-        number = as_int(v.get("channel_number"), 0) if v.get("vfo") != "1" else 0
-        assert number and cps_client.decode_channel(image, number) is not None, \
-            f"no stored channel on view after selecting one: {v}"
+    """The HIL zone's DMR channel, selected, and its number: a test that edits a stored channel edits the harness's
+    own, never the user's, and doesn't depend on where the last test left the radio (it carries
+    @pytest.mark.hil_channels("dmr"); the radio fixture puts the zone and the VFO back)."""
+    radio.hil_channel("dmr")
+    number = as_int(radio.core().get("channel_number"), 0)
+    assert number and cps_client.decode_channel(image, number) is not None, \
+        f"the HIL DMR channel ({number}) isn't in the codeplug read before"
     return number
 
 
@@ -271,12 +267,11 @@ def test_cps_write_dry_run(radio, backup_dir):
 
 @pytest.mark.feature("cps_openfw")
 @pytest.mark.codeplug_write
+@pytest.mark.hil_channels("dmr")
 def test_cps_write_restore(radio, backup_dir):
     """Back up, rename one channel over CPS, read it back, restore the backup and verify it byte for byte"""
     probe, _ = read_backup(radio, backup_dir, "probe")
-    number = pick_channel(radio, probe)
-    if number == 0:
-        skip("state", "no stored channel to edit")
+    number = stored_channel(radio, probe)       # the HIL zone's: never a channel of the user's
     v = radio.core()
     old = cps_client.decode_channel(probe, number)["name"]
     new = "RadioFoundry HIL" if old != "RadioFoundry HIL" else "RadioFoundry HIL 2"

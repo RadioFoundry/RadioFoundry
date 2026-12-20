@@ -194,10 +194,11 @@ def _take_offer(peer, before, what):
 @pytest.mark.rf
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
+@pytest.mark.hil_channels("dmr")
 def test_zone_and_channel_between_radios(radio, pytestconfig, backup_dir):
     """The --radio-port radio sends its current zone, then one channel of it, to the --peer-port radio over a private
     contact (contact 1, written for the run and put back); the peer takes each offer from the banner and imports it.
-    Both radios on the first channel on --dmr-freq, the sender at its lowest power, offers turned on in the peer's RAM
+    The sender on the HIL zone's DMR channel, the peer on its first channel on --dmr-freq, the sender at its lowest power, offers turned on in the peer's RAM
     (debug link SETTING 32). Asserted from the peer's codeplug, read over CPS before and after: a new zone named as
     the sender's, holding the sender's channels that are in the peer's bands, and the channel added to the peer's
     first zone. The peer's codeplug is put back afterwards."""
@@ -217,7 +218,8 @@ def test_zone_and_channel_between_radios(radio, pytestconfig, backup_dir):
             skip("state", "the peer has no DMR ID (dmr.own_id=0)")
         for r in (radio, peer):
             r.go_home()
-            r.find_channel(freq, "dmr")
+        radio.hil_channel("dmr")        # the sender shares the HIL zone
+        peer.find_channel(freq, "dmr")
         radio.lowest_power()
         peer.lowest_power()
         sender_zone = radio.view(["core"])
@@ -225,7 +227,8 @@ def test_zone_and_channel_between_radios(radio, pytestconfig, backup_dir):
                 codeplug_kept(peer, backup_dir, "zs_peer") as peer_before:
             for r in (radio, peer):      # the CPS sessions left both on their channel; make sure
                 r.go_home()
-                r.find_channel(freq, "dmr")
+            radio.hil_channel("dmr")
+            peer.find_channel(freq, "dmr")
             peer.link.setting("zs_offers", 1)
             zones_before = _zones(peer_before)
             sender_zones = _zones(sent_img)

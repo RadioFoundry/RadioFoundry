@@ -25,12 +25,10 @@ on an outbound refuses the job (`unsupported`), which is a skip.
 | monitor_toggle | a 7 s call on TS1 and one on TS2; the radio turns digital monitor on and off mid-call | the rest of the TS1 call, never ended or joined again; never TS2's talker |
 | monitor_off_other_cc | a 7 s call on TS1, heard with digital monitor on a channel of another color code; the radio turns digital monitor off mid-call | the call ends at once (no end by sync loss or fade), never joined again |
 
-Needs --outbound-mhz (or outbound_mhz in the rig's file) and a duplex DMR channel receiving it (retune: also a DMR
-channel on --dmr-freq, another frequency); --dmr-cc is the
-channel's color code (the radio's own is read from the channel when it shows one). A radio with only a simplex DMR
-channel on it gets that channel's TX moved to --split-tx-mhz for the test (--allow-codeplug-write; restored after),
-as test_dmr_repeater_slots does. Every call goes to the channel's
-talk group (its contact), which the radio always listens to; on a channel whose contact is a private call, to --dmr-tg.
+Needs --outbound-mhz and --split-tx-mhz (or outbound_mhz, split_tx_mhz in the rig's file): the radio listens on the HIL
+zone's duplex DMR channel, receiving the outbound and transmitting on --split-tx-mhz (retune: also the HIL zone's DMR
+channel on --dmr-freq, another frequency); --dmr-cc is the channel's color code. Every call goes to the channel's
+talk group, which the radio always listens to.
 A call to a group the channel doesn't listen to is heard but never played: no voice counted, never the last call."""
 import json
 import time
@@ -120,7 +118,7 @@ def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, e
     freq = rig(pytestconfig, "outbound-mhz", "the repeater outbound the bench board sends on:")
     _speech(pytestconfig, calls)
     radio.go_home()
-    with duplex_channel(radio, pytestconfig, backup_dir, freq):
+    with duplex_channel(radio, freq):
         return _run_on(radio, bench, freq, *_setup(radio, pytestconfig, freq), calls, radio_ts, cc_offset, expect_up,
                        monitor)
 
@@ -244,7 +242,8 @@ def _heard(d, view, slot, ts, calls, late=False):
         assert d["call.rx_voice_bursts"] >= sent - 6, f"{d['call.rx_voice_bursts']} of {sent} voice bursts: {d}"
 
 
-MARKS = [pytest.mark.feature("dmr_voice"), pytest.mark.rf, pytest.mark.bench_service, pytest.mark.bench_modem]
+MARKS = [pytest.mark.feature("dmr_voice"), pytest.mark.rf, pytest.mark.bench_service, pytest.mark.bench_modem,
+         pytest.mark.hil_channels("dmr_duplex")]
 
 
 def _marked(f):
@@ -334,15 +333,15 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
         skip("not_built", "built without DMR")
     freq = rig(pytestconfig, "outbound-mhz", "the repeater outbound the bench board sends on:")
     radio.go_home()
-    with duplex_channel(radio, pytestconfig, backup_dir, freq):
+    with duplex_channel(radio, freq):
         cc, tg, listened = _setup(radio, pytestconfig, freq)
         if listened_only and not listened:
             skip("state", "the channel doesn't list the outbound's group, so the test needs digital monitor on")
         number = radio.core()["channel_number"]
 
         def home():
-            radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
-            assert radio.core()["channel_number"] == number, "another duplex channel receives the outbound"
+            radio.hil_channel("dmr_duplex")
+            assert radio.core()["channel_number"] == number, "not back on the HIL duplex channel"
             if radio.view(["dmr"]).get("dmr.ts") != "1":      # a channel change drops the temporary timeslot
                 radio.link.dmr_fields(ts=1)
 
@@ -417,14 +416,15 @@ def _other_channel(pytestconfig):
 
 
 @_marked
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.parametrize("how", ["onto", "away_back"])
 def test_outbound_voice_retune(radio, sdr_bench, pytestconfig, backup_dir, how):
     """A channel change mid-call (issue 1759): onto the outbound's channel from --dmr-freq's, or from the outbound's
     to --dmr-freq's and back 1.5 s later. The call goes on, so the radio joins it from the embedded LC."""
-    other = _other_channel(pytestconfig)
+    _other_channel(pytestconfig)
 
     def away(radio):
-        radio.find_channel(other, "dmr")
+        radio.hil_channel("dmr")
 
     def change(radio, home, mark):
         if how == "away_back":

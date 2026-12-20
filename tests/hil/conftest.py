@@ -66,6 +66,9 @@ def pytest_addoption(parser):
     g.addoption("--allow-codeplug-write", action="store_true",
                 help="tests may write the radio's codeplug over CPS (marker codeplug_write: backed up first, "
                      "restored and verified afterwards)")
+    g.addoption("--keep-codeplug", action="store_true",
+                help="don't add or update the HIL zone (README.md, The HIL zone): the tests that need its channels "
+                     "skip")
     g.addoption("--codeplug-backup-dir", default=None,
                 help="keep the codeplug backups the codeplug_write tests take here (default: the test's tmp "
                      "directory, which pytest prunes after a few runs); outside the repository")
@@ -188,6 +191,8 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "codeplug_write: writes the radio's codeplug over CPS, backed up and restored "
                             "(needs --allow-codeplug-write)")
     config.addinivalue_line("markers", "reboot: restarts the radio (needs --allow-reboot)")
+    config.addinivalue_line("markers", "hil_channels(*keys): the HIL zone channels the test selects "
+                            "(Radio.hil_channel; hil_zone.specs names them)")
     # pyserial's rfc2217 client warns on every port open, which buries the real summary
     config.addinivalue_line("filterwarnings", "ignore:set(Daemon|Name)\\(\\) is deprecated:DeprecationWarning")
     config.addinivalue_line("markers", "usb_switch: switches the USB personality (needs --allow-usb-switch)")

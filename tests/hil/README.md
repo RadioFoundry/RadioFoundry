@@ -90,11 +90,12 @@ which skips when the bench can't bring the radio near -75 or -55 dBm (coupled to
 | `--allow-codeplug-write` | tests that write the codeplug over CPS (marker `codeplug_write`): the qdmr regions are read and saved to the test's tmp directory first, one channel name is changed, and the backup is written back and verified in a `finally` block |
 | `--allow-reboot` | tests that restart the radio (marker `reboot`) through the debug link's REBOOT (mode 0) |
 | `--manual` | tests that ask a person at the radio to do something (marker `manual`; run with `-s` to see the prompts), e.g. turn the channel knob |
+| `--keep-codeplug` | turns the [HIL zone](#the-hil-zone) off: nothing is written at the start of the run, and the tests about stored channels skip (`opt_in`) |
 
 Other options: `--firmware-image FILE` (or `RFOUNDRY_HIL_FIRMWARE_IMAGE`: the `.bin` the radio was flashed with; `test_support_info` checks the radio's image hash against its SHA-256, the comparison a support report makes), `--codeplug-backup-dir` (where codeplug_write tests keep their backups, outside the repository), `--codeplug-image FILE` (or `RFOUNDRY_HIL_CODEPLUG_IMAGE`: the radio's codeplug as a file, taken as the backup; only the sectors an edit writes are read from the radio, to check the file against it, verify the write and verify the restore), `--rssi-floor` (FM test),
 `--ambe` / `$RFOUNDRY_HIL_AMBE` and `--imbe` / `$RFOUNDRY_HIL_IMBE` (other speech for the voice tests, in place of the [test voice set](#test-voice-set)), `--dmrip-relay route|HOST[:PORT]` /
 `$RFOUNDRY_DMRIP_RELAY` (test_debuglink_dmrip over the air: the IP gateway's way to the radio), `--shots DIR`, `--max-foff` (largest carrier offset the TX tests
-accept, default 500 Hz), `--aprs-ssid` (default 15), `--no-gps` (the radio has no GPS module fitted: test_gps_nmea skips), `--roam-beacon` / `--roam-beacon-len` (test_roaming's beacon interval and duration, default 20 s / 3 s), `--split-tx-mhz` (test_dmr_tx_split_repeater and test_dmr_repeater_slots: the radio's TX frequency on its DMR test channel made split, the bench repeater's input; no default), `--outbound-mhz` (test_dmr_outbound_voice: a repeater's output the bench board sends BS bursts and voice on; the radio needs a duplex DMR channel receiving it; no default), `--am-mhz` (test_am_rx and test_am_rx_speaker: the AM test frequency in the air band, 108-137 MHz, that the bench board sends full-carrier AM on and the radio's VFO receives; the bench transmits on it: a cabled setup unless the frequency is approved for the air; no default), `--repeater-out-mhz` / `--repeater-in-mhz` / `--repeater-cc` / `--repeater-keyups` (test_dmr_repeater_keyup: a real duplex DMR repeater that answers a wake-up, its output and input, its color code, default `--dmr-cc`, and the key-ups timed around its hang's end, default 14; no default frequencies), `--split-calls` (that test keys up this many times per run, default 1; the split is written and restored once), `--roam-rx` / `--roam-tx` (test_roaming's bench repeater site as the radio
+accept, default 500 Hz), `--aprs-ssid` (default 15), `--no-gps` (the radio has no GPS module fitted: test_gps_nmea skips), `--roam-beacon` / `--roam-beacon-len` (test_roaming's beacon interval and duration, default 20 s / 3 s), `--split-tx-mhz` (test_dmr_tx_split_repeater and test_dmr_repeater_slots: the radio's TX frequency on its DMR test channel made split, the bench repeater's input; no default), `--outbound-mhz` (test_dmr_outbound_voice: a repeater's output the bench board sends BS bursts and voice on; the HIL zone's duplex DMR channel receives it and transmits on `--split-tx-mhz`; no default), `--am-mhz` (test_am_rx and test_am_rx_speaker: the AM test frequency in the air band, 108-137 MHz, that the bench board sends full-carrier AM on and the radio's VFO receives; the bench transmits on it: a cabled setup unless the frequency is approved for the air; no default), `--repeater-out-mhz` / `--repeater-in-mhz` / `--repeater-cc` / `--repeater-keyups` (test_dmr_repeater_keyup: a real duplex DMR repeater that answers a wake-up, its output and input, its color code, default `--dmr-cc`, and the key-ups timed around its hang's end, default 14; no default frequencies), `--split-calls` (that test keys up this many times per run, default 1; the split is written and restored once), `--roam-rx` / `--roam-tx` (test_roaming's bench repeater site as the radio
 sees it: its receive and transmit MHz; no default; with `--allow-codeplug-write` the zone's sites are given TX
 frequencies the bench serves for the test and put back after). The rig's own values (frequencies, color code, talkgroup,
 callsign) are in the next section.
@@ -109,7 +110,7 @@ skips (kind `opt_in`) and names the three ways to give it. `tests/hil/hil_config
 
 | Option | Value |
 |---|---|
-| `--dmr-freq` / `--dmr-cc` / `--dmr-tg` | the DMR test channel: MHz (simplex), color code (default 1), the talkgroup the bench calls (default 9). The DMR tests put the radio's VFO there in DMR with this color code, slot 1 and this talk target (`Radio.dmr_vfo`), so the codeplug needs no channel on it. The few tests about stored channels (zones, scan, dual watch, roaming, duplex channels) select a DMR channel on it from the codeplug and call its own color code and group talk target (`dmr_call_target`) |
+| `--dmr-freq` / `--dmr-cc` / `--dmr-tg` | the DMR test channel: MHz (simplex), color code (default 1), the talkgroup the bench calls (default 9). The DMR tests put the radio's VFO there in DMR with this color code, slot 1 and this talk target (`Radio.dmr_vfo`), so the codeplug needs no channel on it. The tests about stored channels use the [HIL zone](#the-hil-zone)'s channels instead |
 | `--fm-mhz` | the FM test frequency (the radio's VFO) |
 | `--p25-mhz` | the P25 test frequency (the radio's VFO; `test_p25_tx_off_air`, `test_p25_stored_channel_tx`, and `test_p25_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
 | `--p25-trunk-channel` | the name of a stored P25 trunked channel whose system's control channel is heard at the rig (`test_p25_trunk_follow`, receive only) |
@@ -346,11 +347,37 @@ No test pulls raw I/Q. What the radio sent is what the bench board decoded and m
 The waveform and CACH tests skip as `bench` on a board without the feature (`bursts_envelope`, `bursts_cach` in its
 `info`).
 
+## The HIL zone
+
+The tests about stored channels (zone scan, dual watch, channel edits, Copy to VFO, a stored channel's mode) use
+channels of their own, so they run on any codeplug and never touch the user's zones and channels.
+
+- A test declares the channels it needs: `@pytest.mark.hil_channels("dmr", "watch")`, then selects one with
+  `pos = radio.hil_channel("dmr")` (its zone position). The `radio` fixture puts the user's zone and channel back.
+- Before the first such test the session reads the codeplug once over the fast codeplug protocol (`tools/cps_fast.py`)
+  and writes only the blocks that differ: a zone named `HIL`, after the user's zones so their numbers stay, holding
+  channels named `HIL ...` (the highest free channel numbers). The zone stays in the codeplug, so the next run
+  writes nothing. A changed option (another `--dmr-freq`) rewrites only that channel.
+- `--keep-codeplug` turns this off, and those tests skip. A build without the fast codeplug protocol (`CPS_FAST`), a
+  radio on its built-in codeplug, or a codeplug without zones also skips them.
+
+| Key | Channel | From |
+|---|---|---|
+| `dmr` | `HIL DMR`: DMR simplex, color code `--dmr-cc`, slot 1, talk target TG 9 | `--dmr-freq` |
+| `fm` | `HIL FM`: FM simplex | `--fm-mhz` |
+| `fm_tone` | `HIL FM tone`: FM, receive only, a 233.6 Hz CTCSS receive tone | `--dmr-freq` |
+| `watch` | `HIL watch`: FM, receive only, 100 kHz below the DMR test frequency (the other channel for scan and dual watch) | `--dmr-freq` |
+| `dmr_duplex` | `HIL DMR duplex`: DMR, receiving the repeater outbound, transmitting on the split | `--outbound-mhz`, `--split-tx-mhz` |
+
+A test whose channel can't be made (its option is missing) skips as `opt_in`. The code is in `hil_zone.py`; its
+plan is tested without a radio (`test_hil_zone.py`, run by `tools/ci.sh`).
+
 ## Rig assumptions
 
-- The radio on USB with any codeplug. The DMR tests run in the radio's VFO (`Radio.dmr_vfo`), so they need no
-  channel; the tests about stored channels (zones, scan, dual watch, roaming, duplex channels) need a DMR channel on
-  the DMR test frequency in some zone (they look for it by frequency and mode).
+- The radio on USB with any codeplug that has at least one zone. The DMR tests run in the radio's VFO
+  (`Radio.dmr_vfo`), so they need no channel; the tests about stored channels use the
+  [HIL zone](#the-hil-zone), which the run adds once. Only `test_roaming` (a zone of repeater sites) and the second
+  radio of `test_zone_share` and `test_split_pair` still look for a channel by frequency.
 - A bench board reachable over the bench line protocol (`--bench-api`), with the DMR test frequency inside its
   receive window.
 - For the TX tests: the radio has a DMR ID, a simplex VFO (a split VFO keeps its offset on a new frequency, so the
@@ -619,7 +646,8 @@ checks reported as not judged when the receiver clips, and the bench modem's tri
   so a test that changes them (Copy to VFO does) puts them back itself.
 - A test that needs DMR on a frequency calls `cc, tg, private = radio.dmr_vfo()` (the DMR VFO on `--dmr-freq`,
   `--dmr-cc`, slot 1, talk target `--dmr-tg`; arguments override each) and has the bench call `tg` on `cc`. Never
-  `find_channel` for that: a test must not depend on the codeplug. `dmr_vfo` reads the view once and sends only what
+  `find_channel` for that: a test must not depend on the codeplug. A test about stored channels uses the
+  [HIL zone](#the-hil-zone). `dmr_vfo` reads the view once and sends only what
   differs, so the next DMR test after one costs a single view read. The first call saves the VFO's own settings (also
   in `.pytest_cache`); the `radio` fixture puts them back at the end of the session, and at the start of the next run
   when one was killed.

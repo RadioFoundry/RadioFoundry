@@ -56,6 +56,7 @@ def _deltas(a, b):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.codeplug_write
+@pytest.mark.hil_channels("dmr")
 def test_dmr_repeater_keyup(radio, sdr_bench, pytestconfig, backup_dir):
     out_mhz = pytestconfig.getoption("--repeater-out-mhz")
     in_mhz = pytestconfig.getoption("--repeater-in-mhz")
@@ -71,7 +72,7 @@ def test_dmr_repeater_keyup(radio, sdr_bench, pytestconfig, backup_dir):
         cc = rig(pytestconfig, "dmr-cc")
     keyups = pytestconfig.getoption("--repeater-keyups")
     radio.go_home()
-    radio.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
+    radio.hil_channel("dmr")        # edited to the repeater's pair for the test, put back after
     radio.lowest_power()
     d = radio.view(["dmr", "core"])
     if int(d["dmr.own_id"]) == 0:

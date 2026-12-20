@@ -270,6 +270,7 @@ def make_p25(img, number, tx_hz=None):
     img[lo:hi] = area_with(img[lo:hi], KEY_CH_TAG + number - 1, tag + block)
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("p25")
 @pytest.mark.codeplug_write
 def test_p25_stored_channel(radio, backup_dir):
@@ -471,6 +472,7 @@ def check_over(lines, nac, tg, src, group, grew):
         skip("inconclusive", f"{voice}: within a bench receiver's noise, rerun with a cleaner receiver")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("p25")
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
@@ -673,6 +675,7 @@ SCAN_CALLS = 3          # keyings the bench sends while the scan comes round to 
 SCAN_KEY_S = 8.0        # each repeats the call this long: a round of a 16-channel zone with two probes takes 5-6 s
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("p25")
 @pytest.mark.feature("scan")
 @pytest.mark.needs_switch("P25")   # "scan" is required on a radio without P25: its skip there is excused
@@ -1012,6 +1015,7 @@ def inbound_blocks(job):
     return kinds
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("p25_trunk")
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
@@ -1085,6 +1089,7 @@ def test_p25_trunk_tx(radio, sdr_bench, backup_dir, pytestconfig):
 P25T_REG_BLOCKED = 8
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("p25_trunk")
 @pytest.mark.rf
 @pytest.mark.radio_tx
@@ -1182,6 +1187,7 @@ def start_together(*starts):
     return [(r, at) for r, at, _ in out]
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("p25_trunk")
 @pytest.mark.rf
 @pytest.mark.codeplug_write
@@ -1274,6 +1280,7 @@ MIX_PEAK_MIN = 1000     # decoded speech peaks at thousands; silence or a gain-0
 MIX_HEARD_DB = 6.0      # the microphone: a call's loud 10 % of 100 ms windows over the room before the first grant
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("p25_trunk")
 @pytest.mark.feature("p25_phase2")
 @pytest.mark.rf
