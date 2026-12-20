@@ -858,6 +858,31 @@ static void test_ext_dead(void)
 	CHECK(op(FOTA_OP_INFO) == FOTA_X_OK && get32(out + 15) == sizeof app_mem, "ext back: room again");
 }
 
+// Map blocks so small that the plan's FOTA_PLAN_MAP_MAX of them end before the running image's copy starts: INFO offers
+// no room, and START refuses, instead of a transfer the plan step can't map
+static const fota_image_t x_img_fine = { { NULL, sizeof x_phys, XU, XU, x_rd, x_er, x_pg }, 12u, x_map, x_ready };
+static const hal_fota_t hal_x_fine = {
+	.area = { &area_sim, FOTA_PG_META * UNIT, UNIT, QW, rd, er, pg },
+	.app = { &app_sim, sizeof app_mem, UNIT, QW, rd, er, pg },
+	.app_addr = APP_ADDR,
+	.app_max = sizeof app_mem,
+	.image = &x_img_fine,
+};
+static const fota_xfer_cfg_t cfg_x_fine = { &hal_x_fine, BOARD, restart, true, NULL, NULL, NULL, NULL, NULL };
+
+static void test_ext_map(void)
+{
+	uint32_t have;
+
+	fresh_x(0);
+	fota_xfer_init(&cfg_x_fine);
+	CHECK(op(FOTA_OP_INFO) == FOTA_X_OK && get32(out + 15) == 0, "ext map: largest full image %u",
+	      (unsigned)get32(out + 15));
+	CHECK(start(FOTA_KIND_FULL, new_img, new_len, &have) == FOTA_X_ROOM, "ext map: START refused");
+	CHECK(x_programs == 0, "ext map: nothing written");
+	fota_xfer_init(&cfg_x);
+}
+
 static void test_ext_delta(void)
 {
 	static uint8_t patch[APP_PAGES * UNIT * 2];
@@ -940,6 +965,7 @@ int main(void)
 	test_restart();
 	test_ext_full();
 	test_ext_dead();
+	test_ext_map();
 	test_ext_delta();
 	test_ext_resume();
 	test_ext_flash_error();

@@ -186,6 +186,14 @@ static uint32_t area_size(void)
 	return area()->size / unit() < MAX_PAGES ? area()->size : MAX_PAGES * unit();
 }
 
+// A copy plan's map reaches FOTA_PLAN_MAP_MAX blocks from the image's start, the running image's copy included: the
+// bytes an image may have past that copy's start (fota_plan_begin)
+static uint32_t map_room(void)
+{
+	const uint64_t reach = (uint64_t)FOTA_PLAN_MAP_MAX << ext()->shift;
+	return reach > old_off() ? (uint32_t)(reach - old_off() < 0xFFFFFFFFu ? reach - old_off() : 0xFFFFFFFFu) : 0u;
+}
+
 // Bytes a full image may have: the area after the fixed pages, the app region, the plan's hash lists. The swap takes
 // as many pages as the longer of the two images: a running image longer than the room leaves none
 static uint32_t full_max(void)
@@ -200,6 +208,9 @@ static uint32_t full_max(void)
 			       (2u * FOTA_HASH_LEN) * unit();
 	uint32_t m = room < x.cfg->hal->app_max ? room : x.cfg->hal->app_max;
 	m = m < lists ? m : lists;
+	if (ext() != NULL && map_room() < m) {
+		m = map_room();
+	}
 	if (page_bytes(running_len()) > m) {
 		return 0;
 	}
@@ -869,6 +880,9 @@ static uint8_t verify_step(void)
 				if (img_off() + (p + 1u) * unit() > top || !erase_unit(img_off() + p * unit())) {
 					return fail(FOTA_X_ROOM);
 				}
+			}
+			if (ext() != NULL && plan_units() * unit() > map_room()) {
+				return fail(FOTA_X_ROOM);	// before the copy goes over the delta: the plan couldn't map it
 			}
 			if (ext() != NULL) {
 				// The running image's copy for a rollback, over the delta (applied by now): the log's object is gone,
