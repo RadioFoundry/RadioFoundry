@@ -107,7 +107,6 @@ def _rx_on(radio):
 def _aprs(radio):
     v = radio.view(["aprs"])
     v.update(radio.view(["aprs_set"]))
-    v.update(radio.view(["aprs_rx"]))
     return v
 
 
@@ -665,7 +664,7 @@ def _rx_on_air(radio, sdr_bench, pytestconfig, mute=False):
         print(f"bench: {done}")
         try:
             v = radio.wait_for(lambda x: _n(x, "aprs.rx_frames") > _n(v0, "aprs.rx_frames"), timeout=5,
-                               sections=("aprs", "aprs_rx"), what="the bench's frame decoded")
+                               sections=("aprs",), what="the bench's frame decoded")
         except AssertionError:
             v = _aprs(radio)
             raise AssertionError("no frame decoded: " + " ".join(
@@ -745,7 +744,7 @@ def test_aprs_rx_third_party_message(radio, sdr_bench, pytestconfig):
         print(f"bench: {src}: {info}: {done}")
         v = radio.wait_for(lambda x: _n(x, "aprs.rx_frames") > _n(v0, "aprs.rx_frames"), timeout=5,
                            sections=("aprs",), what="the bench's frame decoded")
-        v = radio.wait_for(lambda x: x.get("aprs.msg_text") == text, timeout=2, sections=("aprs", "aprs_rx"),
+        v = radio.wait_for(lambda x: x.get("aprs.msg_text") == text, timeout=2, sections=("aprs",),
                            what="the wrapped message kept")
         assert v.get("aprs.msg_from") == inner, f"the message isn't from the inner sender {inner}: {v}"
         assert _n(v, "aprs.rf_sent") == _n(v0, "aprs.rf_sent"), f"the radio transmitted: {v}"
