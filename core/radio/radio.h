@@ -516,17 +516,18 @@ typedef struct {
 				// after a voice peak hold); 0 none yet
 #if CONFIG_ADAPTIVE_SQL
 	uint8_t adaptive_sql;	// RADIO_ADAPTIVE_SQL_*
-	bool adaptive_enabled;	// the applied preference, independent of the current reception state
+	// The view has several RAM-resident copies.
+	bool adaptive_enabled : 1;	// the applied preference, independent of the current reception state
+	bool adaptive_squelch_temp : 1;
+	bool fixed_squelch_temp : 1;
+#if CONFIG_DIAG || CONFIG_DEBUGLINK
+	bool sql_diag_valid : 1;	// the last noise reading belongs to the current FM receiver
+#endif
 	uint8_t adaptive_squelch;
-	bool adaptive_squelch_temp;
-	bool fixed_squelch_temp;
 #if CONFIG_DIAG || CONFIG_DEBUGLINK
 	int16_t adaptive_rssi_floor;
 	uint8_t adaptive_noise_floor, adaptive_bucket;
 #endif
-#endif
-#if CONFIG_ADAPTIVE_SQL && (CONFIG_DIAG || CONFIG_DEBUGLINK)
-	bool sql_diag_valid;	// the last noise reading belongs to the current FM receiver
 #endif
 	uint32_t tx_elapsed_ms;	// time in TX, while RS_TX
 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
