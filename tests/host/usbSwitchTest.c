@@ -140,6 +140,7 @@ void tud_task_ext(uint32_t ms, bool isr)
 	if (f != NULL) {
 		f(NULL);
 	}
+	usbNcmTick(now);	// the host link ticks the interface in either personality
 	if (usb_device_mode() == USB_MODE_NETWORK) {
 		static const uint8_t frame[60];
 		if (stuck_in) {
@@ -151,7 +152,6 @@ void tud_task_ext(uint32_t ms, bool isr)
 				(void)usbNcmSendFrame(b, 60);
 			}
 		}
-		usbNcmTick(now);
 	}
 	if (now >= run_until) {
 		longjmp(done, 1);

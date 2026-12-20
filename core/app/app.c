@@ -127,8 +127,14 @@ static void startup_task(void *arg)
 			hal_delay_ms(100);
 		}
 		board.power->latch(false);
-		for (;;) {
-			hal_delay_ms(1000);
+		for (uint32_t off_ms = 0;;) {
+			hal_delay_ms(100);
+			// Switched off and still running: external power holds the supply, so restart into the charging screen
+			// (as power_off; else the radio stays up, dark, for good)
+			off_ms = board.power->switch_on() ? 0 : off_ms + 100;
+			if (RFOUNDRY_CHARGE && board.power->switch_at_start && off_ms >= POWER_OFF_STAY_MS) {
+				(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_OFF);
+			}
 		}
 	}
 	board.display->init();

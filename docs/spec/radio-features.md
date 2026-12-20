@@ -915,6 +915,7 @@ trait `BOARD_CHARGE`):
 |---|---|
 | Starts with the switch off | The second-stage bootloader lets go of the supply and shows the charging screen: the battery with a bolt while it charges, its level, redrawn every 5 s. The switch on for 100 ms restarts the radio, which then starts as usual ([boot/README.md](../../boot/README.md)). |
 | Switched off and still running 2 s later | Restarts (crash log reason `O`): into the charging screen with the switch still off, or as usual when it was switched back on in those 2 s. |
+| Too flat to start (five red blinks, screen dark), then switched off and still running 2 s later | Restarts the same way, into the charging screen. |
 
 ### 5.6 Time of day
 

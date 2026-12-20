@@ -228,7 +228,8 @@ static void tick(uint32_t now_ms)
 	}
 #endif
 	if (switch_armed) {
-		if (usb_device_mode() != USB_MODE_NETWORK || usb_device_configured()) {
+		// The requested mode: the switch is made later, in the USB task, and is armed from the request
+		if (usb_device_next_mode() != USB_MODE_NETWORK || usb_device_configured()) {
 			switch_armed = false;
 		} else if (!tud_connected()) {
 			switch_ms = 0;
@@ -311,7 +312,7 @@ static bool netif_select(bool network)
 
 static bool netif_selected(void)
 {
-	return usb_device_mode() == USB_MODE_NETWORK;
+	return usb_device_next_mode() == USB_MODE_NETWORK;
 }
 
 const hal_netif_t usb_ncm_netif = {
