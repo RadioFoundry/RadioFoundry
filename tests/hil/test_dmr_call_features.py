@@ -42,7 +42,7 @@ def _bench_call(radio, sdr_bench, pytestconfig, **kw):
     _, before = radio.counters()
     with sdr_bench.lease():
         sdr_bench.voice_call(freq, cc, **kw)
-    time.sleep(1.0)                      # the call ends (terminator or fade) and the view settles
+    radio.dmr_call_ended()               # the call ends (terminator or fade)
     _, after = radio.counters()
     d = counter_deltas(before, after, STATS)
     v = radio.view(["dmr", "dmr_call"])

@@ -1088,6 +1088,12 @@ class Radio:
                           what="the DMR call stack running on the VFO")
         return cc, tg, private
 
+    def dmr_call_ended(self, timeout=5.0):
+        """Wait until the radio's DMR receiver is idle again after a bench call (terminator, or the fade of a call sent
+        without one), so the call's counters are final: no fixed wait. Returns the dmr view."""
+        return self.wait_for(lambda x: x.get("dmr.state") == "idle", timeout, sections=("dmr",),
+                             what="the DMR call ended in the radio")
+
     def dmr_vfo_put_back(self):
         """The VFO's own settings as the session found them (dmr_vfo saved them), put back: by the radio fixture at
         the end of the session, and at its start after a run killed before its end. Returns True when it had to."""

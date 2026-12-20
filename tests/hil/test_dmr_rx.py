@@ -9,8 +9,6 @@ Tolerances (documented in README.md): voice bursts 120 - 0 / + 0, headers 14..16
 fall in the receiver's acquisition), terminators 5..6, CRC errors 0, two calls seen by the call stack. Without modem.*
 counters (a baseband that plays the voice, or a build without the board's diagnostics lines, CONFIG_DIAG off), the call
 stack's voice bursts are counted instead, 120 with none lost."""
-import time
-
 import pytest
 
 from hil_config import rig
@@ -36,7 +34,7 @@ def test_dmr_rx_counters(radio, sdr_bench, pytestconfig):
     with sdr_bench.lease():
         recs = sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=HEADERS,
                                terminators=TERMINATORS, gap_ms=500)
-    time.sleep(1.5)                      # the last call times out / ends in the radio
+    radio.dmr_call_ended()               # the last call times out / ends in the radio
     _, after = radio.counters()
     d = counter_deltas(before, after, ["modem.voice", "modem.headers", "modem.terminators", "modem.crc",
                                        "call.rx_calls", "call.rx_dup_dropped", "call.rx_voice_bursts",
@@ -73,7 +71,7 @@ def test_dmr_rx_bs_direct(radio, sdr_bench, pytestconfig):
     with sdr_bench.lease():
         sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=3, terminators=TERMINATORS,
                              gap_ms=500, family="bs")
-    time.sleep(1.5)
+    radio.dmr_call_ended()
     _, after = radio.counters()
     d = counter_deltas(before, after, ["call.rx_calls", "call.rx_voice_bursts", "call.rx_lost_frames",
                                        "call.rx_late_entries", "call.rx_ts_dropped"])
@@ -120,7 +118,7 @@ def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
             _, before = radio.counters()
             sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SENDER_SUPERFRAMES, headers=3, family=family, late=late,
                                  lead_ms=lead, src=3100100 + i)
-            time.sleep(1.5)
+            radio.dmr_call_ended()
             _, after = radio.counters()
             d = counter_deltas(before, after, keys)
             # A late entry may also lose a superframe to the receiver's restart (gotchas.md 1.15)
