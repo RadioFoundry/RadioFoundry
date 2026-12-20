@@ -1707,8 +1707,8 @@ static void test_dmr_start(void)
 	m->tx_abort();
 }
 
-// call_option_at_boot: DMR_CALL_OPTION in the first start after each boot only, never in a later start or
-// configuration (the chip would drop the whole packet)
+// call_option_at_boot: the board sends DMR_CALL_OPTION itself, so the engine never does, in no start, configuration
+// or start after a boot (the chip would drop the whole packet)
 static void test_call_option_at_boot(void)
 {
 	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
@@ -1718,7 +1718,7 @@ static void test_call_option_at_boot(void)
 	sct_dmr_init(&p);
 	nsent = 0;
 	CHECK(m->start(&rmo, on_event, NULL));
-	CHECK(sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) != NULL && sent_field(1, SCT_F_DMR_CC, NULL) != NULL);
+	CHECK(sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) == NULL && sent_field(1, SCT_F_DMR_CC, NULL) != NULL);
 	answer_start(10);
 	nsent = 0;
 	CHECK(m->start(&rmo, on_event, NULL));
@@ -1729,7 +1729,7 @@ static void test_call_option_at_boot(void)
 	CHECK(nsent == 1 && sent_field(0, SCT_F_DMR_CALL_OPTION, NULL) == NULL);
 	nsent = 0;
 	sct_dmr_restarted(true, 3000);
-	CHECK(sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) != NULL);
+	CHECK(nsent > 1 && sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) == NULL && sent_field(1, SCT_F_DMR_CC, NULL) != NULL);
 	m->stop();
 	// Without the option: every start carries it
 	sct_dmr_init(&port);
@@ -1739,6 +1739,90 @@ static void test_call_option_at_boot(void)
 	CHECK(m->start(&rmo, on_event, NULL));
 	CHECK(sent_field(1, SCT_F_DMR_CALL_OPTION, NULL) != NULL);
 	m->stop();
+}
+
+// direct_slot: DMR_CALL_SLOT for receive on a direct channel is the port's (0 by default); a repeater channel's is
+// the engine's own
+static void test_direct_slot(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	sct_dmr_port_t p = port;
+	const uint8_t *d;
+
+	p.direct_slot = 3;
+	sct_dmr_init(&p);
+	nsent = 0;
+	CHECK(m->start(&cfg, on_event, NULL));
+	d = sent_field(3, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 3);
+	m->stop();
+	sct_dmr_init(&p);
+	nsent = 0;
+	CHECK(m->start(&rmo, on_event, NULL));
+	d = sent_field(3, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 3);	// both slots, as without the field: the engine's
+	m->stop();
+}
+
+static int enters, leaves;
+static bool enter_ok = true;
+
+static bool c_enter(void *ctx)
+{
+	(void)ctx;
+	enters++;
+	return enter_ok;
+}
+
+static void c_leave(void *ctx)
+{
+	(void)ctx;
+	leaves++;
+}
+
+// enter before the engine's first packet of each use of the chip, leave once none is left; one pair per use, and
+// enter again after a chip boot. A refused enter fails the start with nothing sent
+static void test_enter_leave(void)
+{
+	dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	sct_dmr_port_t p = port;
+	uint8_t f[9];
+
+	p.enter = c_enter;
+	p.leave = c_leave;
+	enters = leaves = 0;
+	enter_ok = true;
+	sct_dmr_init(&p);
+	nsent = 0;
+	CHECK(m->start(&cfg, on_event, NULL));
+	CHECK(enters == 1 && leaves == 0 && nsent > 0);
+	answer_start(10);
+	CHECK(m->start(&cfg, on_event, NULL));		// a channel change: still the same use
+	CHECK(enters == 1 && leaves == 0);
+	sct_dmr_restarted(true, 3000);			// the chip back in the board's mode: entered again
+	CHECK(enters == 2 && leaves == 0);
+	m->stop();
+	CHECK(enters == 2 && leaves == 1);
+	m->stop();
+	CHECK(leaves == 1);				// nothing left to leave
+	CHECK(m->rec_begin());
+	CHECK(enters == 3 && leaves == 1);
+	m->rec_end();
+	CHECK(leaves == 2);
+	CHECK(m->play_begin());
+	CHECK(enters == 4);
+	memset(f, 0x11, sizeof(f));
+	m->play_frame(f);
+	m->play_end();
+	CHECK(leaves == 3);
+	enter_ok = false;
+	nsent = 0;
+	CHECK(!m->start(&cfg, on_event, NULL) && nsent == 0);
+	CHECK(!m->rec_begin() && !m->play_begin() && nsent == 0);
+	CHECK(leaves == 3);				// never entered, so never left
+	enter_ok = true;
+	sct_dmr_init(&port);
 }
 
 static void test_dmr_voice_tx(void)
@@ -2241,6 +2325,25 @@ static void test_dmr_rx_slot_sync(void)
 		}
 		m->stop();
 	}
+	// A direct channel: the chip searches both slots, so a loss on either leaves the call; the carrier's loss ends it
+	static const uint8_t carrier[] = { SCT_F_NEW_EVENT, SCT_EV_CARRIER_LOST };
+	sct_dmr_port_t ps = port;
+	ps.slot_sync = true;
+	sct_dmr_init(&ps);
+	nsent = nev = 0;
+	fake_now = 0;
+	CHECK(m->start(&cfg, on_event, NULL));
+	chip_packet(hdr1, 14, 0x30, 100);
+	sct_dmr_poll(250);
+	chip_packet(lost2, sizeof(lost2), 0x30, 260);
+	chip_packet(lost1, sizeof(lost1), 0x30, 270);
+	int n = nev;
+	for (uint32_t t = 310; t <= 610; t += 60)
+		sct_dmr_poll(t);
+	CHECK(count_ev(DMR_EV_SYNC_LOST) == 0 && voice_since(n, 0) > 0);	// direct mode: bursts carry slot 0
+	chip_packet(carrier, sizeof(carrier), 0x30, 640);
+	CHECK(count_ev(DMR_EV_SYNC_LOST) == 1);
+	m->stop();
 }
 
 // LCs among the bursts the stack got from event from on
@@ -5834,6 +5937,8 @@ int main(void)
 	test_voice();
 	test_dmr_start();
 	test_call_option_at_boot();
+	test_direct_slot();
+	test_enter_leave();
 	test_dmr_voice_tx();
 	test_dmr_data_tx();
 	test_dmr_pi_header_tx();

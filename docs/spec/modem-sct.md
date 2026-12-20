@@ -166,7 +166,14 @@ restart.
 
 A port whose chip reports sync lost per slot sets `slot_sync`: NEW_EVENT 8 is then slot 1's loss and 17 slot 2's. A
 loss on one slot while the other carries a call ends only that slot's call. The receiver keeps its sync and the stack
-its call. Without a call on the other slot the loss is the receiver's, as NEW_EVENT 8 on other ports.
+its call. Without a call on the other slot the loss is the receiver's, as NEW_EVENT 8 on other ports. On a direct
+channel the chip searches both slots and the engine doesn't know which one carries the call, so a loss on either slot
+during a call leaves it: the call's terminator or NEW_EVENT 13 (carrier lost) ends it.
+
+A port whose chip the board keeps in another mode between DMR uses (FM audio through the chip) gives `enter` and
+`leave`. The engine calls `enter` before its first packet of a DMR start, a play, a recording, a PCM stream or a ring
+session, and again after a chip boot; a refused `enter` fails that start with nothing sent. It calls `leave` once
+none of them is left. Both run with the engine's lock held.
 
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
@@ -220,12 +227,12 @@ Start (`start`), all packets TYPE 0x05 (the voice set-up of section 2 ran once a
 | VOCODER_SEL | only when the board's `start_fields` hold one (a board whose FM uses the analog vocoder). First: a vocoder change puts the chip back in its default processing mode, and a transmission's layer 2 frames are then refused (status 6). Leaving FM, the board first sets CARRIER_READY 0 and WORK_MODE idle, as its analog set-up does: a vocoder change with the analog receiver running goes unanswered now and then, and the chip then needs a restart |
 | PROCESS_MODE | 2 |
 | REPORT_FIELD | 0xE1 (NEW_EVENT, FLC, CSBK, slot type and EMB) OR the board's `report_field` |
-| DMR_CALL_OPTION | the board's `call_option`, byte 0 bits 1-0 set to traffic mode 1, byte 3 bit 5 set (failed frames reported). With `call_option_at_boot`, only in the first start after each boot: a chip that refuses it once set up drops the whole packet |
+| DMR_CALL_OPTION | the board's `call_option`, byte 0 bits 1-0 set to traffic mode 1, byte 3 bit 5 set (failed frames reported). With `call_option_at_boot`, never: the board sends it when it sets the chip up, and a chip that refuses it once set up drops the whole packet |
 | DMR_CC, DMR_OWN_ID_BCD | the channel's |
 | the board's other `start_fields` | in order, as given (MODOUT_CONFIG, DMR_OFFSET, SQ_LEVEL, DEMOD_GAIN and the like) |
 
-Then a further packet each for WORK_MODE receive and DMR_CALL_SLOT: 3 or the locked slot on a repeater channel, 0
-in direct mode. A start field of the wrong length fails `start`. A slot locked before the chip answered the start's
+Then a further packet each for WORK_MODE receive and DMR_CALL_SLOT: 3 or the locked slot on a repeater channel, the
+port's `direct_slot` in direct mode (0 unless a chip wants 3). A start field of the wrong length fails `start`. A slot locked before the chip answered the start's
 DMR_CALL_SLOT goes out after that answer: the chip refuses a second one sent sooner, which would fail the start.
 
 A field of the start the chip refuses gets one more start, from the poll. The chip answers the start and a new
