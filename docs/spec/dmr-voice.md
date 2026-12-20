@@ -51,7 +51,8 @@ emergency calls carry the option (`dmr-emergency.md`).
 PTT sends to, in order:
 
 0. a one-shot target: the row with the focus in the talk target picker or a list (`radio_req_dmr_focus`, handed over
-   by the UI as the focus moves). PTT talks to it once; after the call the radio follows it (plays its calls and
+   by the UI as the focus moves). The focused row takes precedence even when it names the configured target
+   and a reply would go elsewhere. PTT talks to it once; after the call the radio follows it (plays its calls and
    sends to it on PTT) for the reply window, then goes back to the channel's target. The target the one-shot stands
    in for (the chosen or the channel's talk target, never a reply target), when a talkgroup, is still heard meanwhile
    on the one-shot's timeslot (the channel's; #1814). A call played meanwhile starts its own reply window (item 1),
@@ -61,11 +62,14 @@ PTT sends to, in order:
 1. the reply target while the reply window runs: after a call we played, its talkgroup (group call) or its caller
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
-   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it, and so
-   does a zone or VFO scan moving on from the stop it was heard on, a skip included (#1515); dual watch keeps it.
+   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. Changing stored channels ends
+   the old reception and its reply, even when both channels have the same contact, slot and color code. BACK on Home
+   ends the window, as does a zone or VFO scan leaving the stop (including a skip, #1515). Dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
-   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
-   until the channel changes or it is cleared.
+   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). An ID or
+   talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen (the
+   screens name a target by its ID: `radio_req_dmr_target` looks the contact up). It lasts until the channel changes
+   or it is cleared.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 

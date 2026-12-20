@@ -542,6 +542,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	cfg->unit_id = c->unit_id;
 	talk_lc(&cfg->tx_lc, false, l->talk_group);
 	cfg->trunk = true;
+	cfg->control_only = true;
 }
 
 // A skipped Phase 2 call stays on the screen this long after its last grant, in t_tdma's 64 ms steps
@@ -787,6 +788,7 @@ static void trunk_service(p25_mem_t *m)
 		uint32_t hz = t->hz;
 		p25_engine_cfg_t c = *engine_cfg(m);
 
+		c.control_only = t->what == P25_FOLLOW_TUNE_CONTROL;
 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
 #if P25_P2_RX
 		// A call on a two-slot carrier: its slot's receiver instead of the Phase 1 engine, opened after the tune

@@ -5,8 +5,8 @@
 
 The air interface carries channel symbols with time stamps between a radio's modem hardware and the core. It knows
 no mode. A digital mode the core frames itself (P25, [p25.md](p25.md)) describes what it needs as a profile, and
-every layer below works from that profile. Built with the modes on it: `CONFIG_P25`, `CONFIG_NXDN` ([nxdn.md](nxdn.md),
-[build-config.md](../build-config.md); `CONFIG_AIR` is derived from them). Which
+every layer below works from that profile. Built with the modes on it: `CONFIG_P25`, `CONFIG_NXDN` ([nxdn.md](nxdn.md)),
+`CONFIG_YSF` ([ysf.md](ysf.md); [build-config.md](../build-config.md): `CONFIG_AIR` is derived from them). Which
 radios have a provider: [feature-matrix.md](../feature-matrix.md).
 
 State: host tested. The HR_C6000 provider is also checked on air both ways with C4FM
@@ -356,7 +356,7 @@ it yet.
 
 ## 9. Bench access
 
-`CONFIG_BENCH_DIAG` adds, with P25 or NXDN, debug link commands that open a session and move raw symbols and tap
+`CONFIG_BENCH_DIAG` adds, with P25, NXDN or YSF, debug link commands that open a session and move raw symbols and tap
 samples, for bench tests ([debuglink.md](debuglink.md)). Off by default. While the bench holds the modem, PTT is refused with
 `tx_deny=bench` ("Air bench: PTT off").
 

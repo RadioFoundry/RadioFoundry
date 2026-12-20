@@ -184,6 +184,16 @@ PROFILES = {
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": ENTRIES_049,
     },
+    # DM-36 DM36.NRFB.01.015, the same code length, entry points and table addresses as 020
+    "6be78673da8da146f9f495fce15b69a2f8b7345081f2822a1daf8d5493809ed8": {
+        "name": "DM-36 program flash (DM36.NRFB.01.015)", "board": "dm36", "kind": "progmem", "tag": 15,
+        "size": 0x100000,
+        "code": (0x030C5CA8, 0x14600, 0x00016CDC),
+        "tables": (0x030714AC, 0x2F78, 0x18000EFC),
+        "code_sha256": "6be78673da8da146f9f495fce15b69a2f8b7345081f2822a1daf8d5493809ed8",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
     # DM-36 DM36.NRFB.01.020, known from a program flash read (hardware-dm36.md 2.1): the 049 codec code with the table
     # pointers 0x54 above the 049 build's; the tables are the 049 ones and end at 0x18003E74
     "fcf8d88bf29aab8f6b5404ae47ca75738eaa91483f218c40402054616f8fd834": {

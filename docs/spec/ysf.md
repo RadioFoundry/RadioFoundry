@@ -292,6 +292,9 @@ channel written over CPS (opt-in), and, opt-in with `--ysf-mhz`, both directions
 transmissions, and DN with its position, are decoded by the bench's 4FSK receiver; the bench sends DN, VW, V/D mode 1
 and DN with a position for the radio to receive. ysftool builds V/D mode 1 from the frame codec's channels as 3.6
 places them, so that test checks the receiver against this spec's layout, not against another maker's radio.
+`decode --voice` writes the voice frames a transmission handed on, DN's as AMBE+2 frames and VW's as full-rate
+frames, so a bench tool can measure the decoded level; `gen --voice-file` sends speech from `tests/data/voice` in DN
+or VW.
 
 ### 5.4 Receive through a repeater
 
