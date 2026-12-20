@@ -3,7 +3,8 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 #
 # Update RadioFoundry on the DB25-D with no keys: enter the stub from the running RadioFoundry, write the changed sectors of the install
-# image (build/db25d*/rfoundry_db25d_install.bin: BL2 + RadioFoundry), restart into RadioFoundry, check it answers.
+# image (build/db25d*/rfoundry_db25d_install.bin: BL2 + RadioFoundry; the application alone works too), restart into
+# RadioFoundry, check it answers.
 #   stub/db25d_update.sh rfoundry_db25d_install.bin [PORT]
 # The universal stub loads into whatever RAM span the running firmware reports and runs from 0x30000, so this one
 # command works from a build with or without CONFIG_DMR and installs either kind (stub/README.md). Needs stubtool.py
@@ -17,7 +18,6 @@ PORT=${2:-/dev/ttyUSB1}
 cd "$(dirname "$0")"
 DBG=${RFOUNDRY_DEBUG:-../tools/rfoundry_debug.py}
 [ -f "$DBG" ] || DBG=rfoundry_debug.py
-python3 stubtool.py "$PORT" --rfoundry-enter --write-app "$IMG"
-python3 stubtool.py "$PORT" --attach --board db25d --boot reset
+python3 stubtool.py "$PORT" --write-app "$IMG"
 sleep 4
 python3 "$DBG" --port "$PORT" --timeout 2 version | grep -E "board|git|uptime"

@@ -152,12 +152,14 @@ stubtool.py PORT --board gd88b --write-app build/gd88b/rfoundry_gd88b_install.bi
 
 ### The BL2
 
-On the DB25-D and the GD-88, 0xC000 holds RadioFoundry's BL2 and the application starts at 0xD000. `--write-app` writes at 0xC000,
-so these radios take the `_install.bin`, which starts with the stage. The tool reads the radio's word at 0xC000 first.
-When it is the stage's and the image does not start with it, the write is refused: the application alone there leaves
-the radio in its update loader (white screen, red LED) until an IAP install. No board list is involved, so any radio
-with the stage is covered, and a radio whose stage is already gone takes either image. `--replace-stage` overrides
-the check.
+On the DB25-D and the GD-88, 0xC000 holds RadioFoundry's BL2 and the application starts at 0xD000. `--write-app` writes the
+install image from 0xC000. Given the application alone (`rfoundry_<board>.bin`), the tool makes the install image itself:
+from `rfoundry_<board>_install.bin` next to it when that holds the same application (a changed BL2 then goes in too),
+else from the BL2 the radio holds, read back and checked by its first word. A radio with neither is refused before
+anything is erased: the application alone at 0xC000 leaves the radio in its update loader (white screen, red LED) until
+an IAP install. The board profile says which radios have a BL2; on one without a profile, the word at 0xC000 does.
+`f4stub.py` does the same for the Arm radios with a BL2, and also refuses an image linked to start at the application
+base (a build from before the BL2), by its reset vector.
 
 ### Older stubs
 
@@ -228,7 +230,7 @@ The RadioFoundry side (`platform/gd32f30x/stub_entry.c`) stages the image in the
 SRAM base and jumps. The image header (`gd32f30x/gd32stub_header.h`) has its own magic, so neither RadioFoundry nor a host
 takes one target's image for the other's.
 
-`stubtool.py PORT --rfoundry-enter --write-app build/<board>/rfoundry_<board>.bin` installs a build on a GD32F30x radio
+`stubtool.py PORT --write-app build/<board>/rfoundry_<board>.bin` installs a build on a GD32F30x radio
 as on an STM32F4 one; `--progmem`, `--verify-progmem`, `--peek` and `--boot reset` work too, the SPI flash options don't (the
 target has none). The web flasher's stub driver (`f4stub.js`) takes every target, but no flasher route offers it on a
 GD32F30x radio yet.

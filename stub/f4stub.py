@@ -9,15 +9,15 @@ A stub (built with `make -C stub/<target>`) is loaded by a running RadioFoundry 
 through the debug link's STUB command, over the radio's USB serial port. It then answers on the same port (or, if it
 had to enumerate again, on a port with the same serial number). stubtool.py hands the radios in BOARDS to it:
 
-    stubtool.py PORT --rfoundry-enter --write-app build/dm1701/rfoundry_dm1701.bin   install a build
-    stubtool.py PORT --rfoundry-enter --write-app build/dm1701/rfoundry_dm1701_codec.bin   a build merged with the codec
+    stubtool.py PORT --write-app build/dm1701/rfoundry_dm1701.bin   install a build, then restart into it
+    stubtool.py PORT --write-app build/dm1701/rfoundry_dm1701_codec.bin   a build merged with the codec
     stubtool.py PORT --rfoundry-enter --progmem flash.bin                      back up the whole internal flash (1 MB)
     stubtool.py PORT --rfoundry-enter --verify-progmem flash.bin               compare by CRC
     stubtool.py PORT --rfoundry-enter --q128 spi.bin                           back up the external SPI flash (16 MB)
     stubtool.py PORT --rfoundry-enter --write-q128 spi.bin                     put it back (changed 4 KB sectors only)
     stubtool.py PORT --rfoundry-enter --secreg secreg.bin                      back up the SPI flash's security registers
     stubtool.py PORT --attach --board md380 --write-secreg secreg.bin --confirm-secreg   put them back (changed registers only)
-    stubtool.py PORT --attach --board md380 --boot reset                  restart into the firmware
+    stubtool.py PORT --boot reset                                         restart into the firmware
     f4stub.py --self-test                                                 against a simulated radio, no hardware
     f4stub.py --embed build/stub-stm32f4/f4stub.bin                       put a new stub build into this file
     f4stub.py --embed build/stub-gd32f30x/gd32stub.bin                    (each target's image has its own place)
@@ -711,7 +711,7 @@ def load_segments(path, board_id, data=None):
 def check_bl2(board_id, segments, replace=False):
     """On a board whose build starts with RadioFoundry's BL2 (make's rfoundry_<board>_install.bin), refuse an image
     whose bytes at the application base are not one: the application alone there overwrites the stage, and the radio
-    stays dark until its factory update mode. replace: write it anyway (--replace-stage)"""
+    stays dark until its factory update mode. replace: write it anyway (the self-tests)"""
     fs = BOARDS[board_id].get("bl2")
     if fs is None or replace:
         return
@@ -1696,7 +1696,7 @@ def check_kept_files(paths):
 def leave_stub(radio, a, board, log=print):
     """After a refusal that wrote nothing: reset the radio out of the stub, so it starts its firmware as before, and
     say how to leave the stub by hand if the reset did not get through."""
-    cmd = "stubtool.py %s --attach --board %s --boot reset" % (getattr(a, "port", None) or "PORT", board)
+    cmd = "stubtool.py %s --boot reset" % (getattr(a, "port", None) or "PORT")
     try:
         radio.restart_firmware()            # refused unless the radio's commit word reads in (fails closed)
         log("nothing was written; the radio was reset out of the stub and starts its firmware as before")
@@ -1741,13 +1741,15 @@ def run(a, port, reopen, log=print):
     if a.write_app:
         if board is None:
             raise F4Error("which radio? pass --board (%s)" % ", ".join(sorted(BOARDS)))
-        segs = load_segments(a.write_app, board, stubtool.stamp_app(open(a.write_app, "rb").read(),
-                                                                    getattr(a, "model", None), radio, log))
+        base = BOARDS[board]["boot_end"]
+        data = stubtool.with_bl2(open(a.write_app, "rb").read(), BOARDS[board].get("bl2"),
+                                 lambda n: radio.read_flash(base, n), stubtool.sibling_install(a.write_app), base=base,
+                                 name=BOARDS[board]["name"], board_id=board, log=log)
+        segs = load_segments(a.write_app, board, stubtool.stamp_app(data, getattr(a, "model", None), radio, log))
         t0 = time.monotonic()
         try:
             nw, nk = stubtool.keep_installing(radio, lambda: radio.write_image(
                 board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"), kept_files=getattr(a, "kept", None) or (),
-                replace_stage=getattr(a, "replace_stage", False),
                 progress=lambda i, n: log("sector step %d of %d" % (i, n))), log=log)
         except stubtool.Refusal as e:
             if not radio.may_be_incomplete():
@@ -2280,6 +2282,27 @@ def self_test():
         except F4Error as e:
             check("_install.bin" in str(e), "%s: the refusal names the install image (%s)" % (bid, e))
         check_bl2(bid, [(base, body)], replace=True)
+        quiet = lambda m: None
+        held = lambda n: bytes(stage)[:n]
+        body = body + b"\x00" * 0x400            # long enough to hold its reset handler
+        got = stubtool.with_bl2(body, (size, sig), held, base=base, log=quiet)
+        check(got == bytes(stage) + body, "%s: the application alone takes the BL2 the radio holds" % bid)
+        try:
+            stubtool.with_bl2(body, (size, sig), lambda n: b"\xff" * n, base=base, log=quiet)
+            check(False, "%s: the application alone on a radio without a BL2 is refused" % bid)
+        except stubtool.Refusal as e:
+            check("_install.bin" in str(e), "%s: no BL2 on the radio: refused, naming the install image (%s)" % (bid, e))
+        inst = bytes(stage) + body
+        check(stubtool.with_bl2(body, (size, sig), lambda n: b"\xff" * n, install=inst, base=base, log=quiet) == inst,
+              "%s: no BL2 on the radio: the install image next to the application is taken" % bid)
+        old = (0x20000800).to_bytes(4, "little") + (base + 0x201).to_bytes(4, "little") + b"\x00" * 56
+        try:
+            stubtool.with_bl2(old, (size, sig), held, base=base, log=quiet)
+            check(False, "%s: a build linked at the application base (no BL2) is refused" % bid)
+        except stubtool.Refusal as e:
+            check("before the BL2" in str(e), "%s: a build from before the BL2 is refused (%s)" % (bid, e))
+        check(stubtool.with_bl2(inst, (size, sig), held, base=base, log=quiet) == inst,
+              "%s: an install image goes as it is" % bid)
     check(BOARDS["dm1701"].get("bl2") is None, "dm1701: no BL2, nothing to check")
     check_bl2("dm1701", [(APP_BASE, app(5000, 3))])
     short = os.path.join(tmp, "short_codec.bin")
@@ -2651,7 +2674,7 @@ def self_test():
     lines = []
     leave_stub(r, argparse.Namespace(port="/dev/ttyACM0"), "md380", log=lines.append)
     check(fake.resets == 1 and fake.erased == []
-          and any("stubtool.py /dev/ttyACM0 --attach --board md380 --boot reset" in x for x in lines),
+          and any("stubtool.py /dev/ttyACM0 --boot reset" in x for x in lines),
           "md380: after the refusal the radio is reset out of the stub and the command to leave it is shown (%s)" % lines)
     moved = app(0x08100000 - APP_BASE, 6)
     nw, _ = r.write_image("md380", [(APP_BASE, moved[:0xE0000 - 0xC000]), (0x080E0000, moved[0xE0000 - 0xC000:])],

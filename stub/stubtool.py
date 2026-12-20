@@ -8,9 +8,9 @@ stub/USER-GUIDE.md in the RadioFoundry repository.
     stubtool.py PORT --progmem progmem.bin --q128 q128.bin     both memories, one boot (1 MB + 16 MB)
     stubtool.py PORT --q128 q.bin --q128-range 0x7C000:0x7C200   part of one (any byte range)
     stubtool.py PORT --verify-q128 q128.bin                      compare flash with a file by CRC, no data transferred
-    stubtool.py PORT --rfoundry-enter --progmem p.bin --q128 q.bin     the same from a radio running RadioFoundry (built with CONFIG_STUB_ENTRY=y)
-    stubtool.py PORT --rfoundry-enter --write-app rfoundry_dm1801pro.bin   program an RadioFoundry build into the program flash (changed sectors only)
-    stubtool.py PORT --attach --board dm1801pro --boot reset    restart the radio into its firmware, no power cycle
+    (radio on and running RadioFoundry, or a loader left running: found by itself; radio off: the boot ROM at power-on)
+    stubtool.py PORT --write-app rfoundry_dm1801pro.bin   install a RadioFoundry build (changed sectors only), then restart into it
+    stubtool.py PORT --boot reset                         leave a loader left running: restart into the firmware, no power cycle
     stubtool.py PORT --probe                                    chip IDs and a few registers, no files
     stubtool.py PORT --peek 0x14020000:16                       read radio memory (registers, SRAM, flash window)
     stubtool.py PORT out.bin --mem q128                         the old form: one memory into out.bin
@@ -975,7 +975,7 @@ def leave_untouched(radio, board, log=print):
 
 
 def restart_hint(board):
-    return "to start the firmware: stubtool.py PORT --attach --board %s --boot reset" % (board or "<id>")
+    return "to start the firmware: stubtool.py PORT --boot reset"
 
 
 class Radio:
@@ -1901,8 +1901,7 @@ class Radio:
         head = stage[1] if stage else STAGE_MAGIC
         if not replace_stage and image[:len(head)] != head and (stage or self.read_flash(mem, APP_START, 4) == STAGE_MAGIC):
             raise Refusal("this radio starts with RadioFoundry's BL2 at 0x%X and the image does not: write the "
-                            "install image (rfoundry_<board>_install.bin), not the application alone (--replace-stage "
-                            "writes it anyway)" % APP_START)
+                            "install image (rfoundry_<board>_install.bin), not the application alone" % APP_START)
         todo = self.verify(mem, padded, APP_START)
         flag = self.rom_flag_wanted()           # its write range checked here, before the link check and any erase
         if (todo or flag) and APP_START not in todo:
@@ -3369,7 +3368,7 @@ def self_test():
             print("FAIL: " + what)
 
     quiet = lambda *a: None
-    check("--attach --board dm32 --boot reset" in restart_hint("dm32"), "the restart hint names the board")
+    check(restart_hint("dm32").endswith("stubtool.py PORT --boot reset"), "the restart hint needs no switches")
     try:
         import serial
     except ImportError:
@@ -3935,9 +3934,27 @@ def self_test():
                 check(len(radio.writes) == before and "install image" in str(e),
                       "the board's BL2 decides, not the blank flash: %s" % e)
             radio.images["progmem"] = bytes(pm)
+            size = prof["bl2"][0]
+            held = lambda n: r.read_flash("progmem", APP_START, n)
+            got = with_bl2(alone[size:], prof["bl2"], held, log=lambda m: None)
+            check(got[:size] == pm[APP_START:APP_START + size] and got[size:] == alone[size:],
+                  "the application alone takes the BL2 the radio holds")
+            nw, nk = r.write_image(got)
+            check(r.read_flash("progmem", APP_START, size) == pm[APP_START:APP_START + size],
+                  "the application alone is written after the BL2 the radio holds, which stays")
+            radio.images["progmem"] = bytes(stopped)
+            inst = bytes(pm[APP_START:APP_START + size]) + alone[size:]
+            check(with_bl2(alone[size:], prof["bl2"], held, install=inst, log=lambda m: None) == inst,
+                  "no BL2 on the radio: the install image next to the application is taken")
+            try:
+                with_bl2(alone[size:], prof["bl2"], held, install=inst[:-1] + b"\x00", log=lambda m: None)
+                check(False, "an install image holding another application is not taken")
+            except Refusal as e:
+                check("_install.bin" in str(e), "no BL2 on the radio, no matching install image: refused (%s)" % e)
+            radio.images["progmem"] = bytes(pm)
             app = alone
             nw, nk = r.write_image(app, replace_stage=True)
-            check(nw >= 1, "--replace-stage writes the application over the BL2")
+            check(nw >= 1, "the self-tests can still put the application over the BL2")
             radio.images["progmem"] = bytes(pm)
             nw, nk = r.write_image(bytes(pm[APP_START:APP_START + 4 * SECTOR]))
             check(nk == 4, "an install image over a BL2 is written")
@@ -4774,6 +4791,12 @@ def self_test():
     check(a.rfoundry_enter and not a.attach and not a.f4_stub, "picker: RadioFoundry answers, --attach sends the stub first")
     a = route(Answers(), attach=True)
     check(a.attach and not a.rfoundry_enter, "picker: nothing answers, the route given stays")
+    a = route(Answers(version=b"board=dm32\ngit=x\n"))
+    check(a.rfoundry_enter and not a.attach, "picker, no switches: RadioFoundry answers, the stub goes in over the debug link")
+    a = route(Answers(hello=b"C7STUB"))
+    check(a.attach and not a.rfoundry_enter, "picker, no switches: a stub left running is attached to")
+    a = route(Answers())
+    check(not a.attach and not a.rfoundry_enter, "picker, no switches: nothing answers, the boot ROM route (radio off)")
     print("stubtool self-test %s (%d failure%s)" % ("PASSED" if not fails else "FAILED", len(fails),
                                                     "" if len(fails) == 1 else "s"))
     return 0 if not fails else 1
@@ -4866,16 +4889,19 @@ def what_answers(radio):
 
 
 def pick_route(radio, a, log=print):
-    """--attach and --rfoundry-enter both mean "the radio is on": take whichever route what answers needs, so the
-    caller never has to know whether a stub or RadioFoundry (or BL2's loader) runs. Sets a.attach / a.rfoundry_enter."""
+    """The route what answers needs, so the caller never has to know whether a stub, RadioFoundry (or BL2's loader) or
+    nothing runs: a stub is attached to, RadioFoundry gets the stub over the debug link, and with nothing answering the
+    radio is taken to be off (the boot ROM route, waiting for power-on). --attach and --rfoundry-enter say only "the radio
+    is on". Sets a.attach / a.rfoundry_enter."""
     kind = what_answers(radio)
     a.f4_stub = kind == "f4stub"    # a Cortex-M stub: stub/f4stub.py drives it, with or without --board
-    if kind in ("stub", "f4stub") and a.rfoundry_enter:
+    if kind in ("stub", "f4stub") and not a.attach:
         log("a flash stub already runs: attaching to it")
         a.rfoundry_enter, a.attach = False, True
     elif kind == "rfoundry" and not a.rfoundry_enter:
         log("RadioFoundry answers (or the BL2's loader, with no application): sending the stub first")
         a.rfoundry_enter, a.attach = True, False
+    return kind
 
 
 def debuglink_version(radio):
@@ -4951,6 +4977,52 @@ def stamp_app(image, model=None, radio=None, log=print):
         raise DumpError(str(e))
     log("image stamp: model %s (%s)" % (model, why))
     return out
+
+
+def sibling_install(path):
+    """The install image make writes next to an application build (rfoundry_<board>.bin -> rfoundry_<board>_install.bin),
+    its bytes, or None"""
+    if not path or not path.endswith(".bin") or path.endswith("_install.bin"):
+        return None
+    try:
+        with open(path[:-4] + "_install.bin", "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def with_bl2(image, bl2, read_held, install=None, base=None, name="radio", board_id="<board>", log=print):
+    """--write-app's image as an install image, on a board that starts its firmware through RadioFoundry's BL2 (bl2:
+    (size, first bytes); None: the image as it is). An install image comes back as it is, and the installers keep a BL2
+    the radio already holds. The application alone takes the install image next to it when that holds this application
+    (install: its bytes), so a changed BL2 goes in too; else the BL2 the radio holds (read_held(size): the flash at the
+    application base), so the stage stays. A radio with neither is refused, before anything is written: the application
+    alone over the application base would leave the radio dark until its factory update mode.
+    base: on an Arm board, the application base. The image's reset vector then has to lie past the BL2, so a build
+    linked without a BL2 (an older release) is refused, not written after one; the BL2 read back has to start in its own
+    span"""
+    if bl2 is None:
+        return image
+    size, sig = bl2
+    if image.startswith(sig):
+        return image
+    if base is not None:
+        reset = int.from_bytes(image[4:8], "little") & ~1 if len(image) >= 8 else 0
+        if not base + size <= reset < base + size + len(image):
+            raise Refusal("this image is linked to start at 0x%08X, where the %s keeps RadioFoundry's BL2: a build "
+                          "from before the BL2. Install a current build (rfoundry_%s_install.bin). Nothing was written"
+                          % (base, name, board_id))
+    if install is not None and install.startswith(sig) and install[size:] == image:
+        log("the install image next to it holds this application: installing that, with its BL2")
+        return install
+    held = read_held(size)
+    reset = int.from_bytes(held[4:8], "little") & ~1 if len(held) >= 8 else 0
+    if len(held) == size and held.startswith(sig) and (base is None or base <= reset < base + size):
+        log("the radio holds RadioFoundry's BL2: it stays, and the application is written after it")
+        return bytes(held) + image
+    raise Refusal("the %s starts its firmware through RadioFoundry's BL2, and the radio holds none (an older "
+                  "release, or an install that stopped part way): install rfoundry_%s_install.bin, which carries "
+                  "it. Nothing was written" % (name, board_id))
 
 
 def find_running_radio():
@@ -5037,7 +5109,9 @@ def main(argv=None, raise_errors=False):
                     help="sequence to play when the run finishes (default: three green flashes; `none` to skip)")
     ap.add_argument("--led-test", action="store_true", help="walk the LEDs through red, green, both and PWM mixes (watch the radio)")
     ap.add_argument("--boot", metavar="reset|jump:ADDR", help="when done, restart the radio into its firmware: `reset` soft-resets the chip, "
-                    "`jump:0x0300C000` jumps to an address")
+                    "`jump:0x0300C000` jumps to an address. --write-app restarts by itself (reset) unless --stay")
+    ap.add_argument("--stay", action="store_true", help="after --write-app, leave the radio in the stub for further "
+                    "commands (--attach) instead of restarting it")
     ap.add_argument("--baud", metavar="N|auto|off", help="serial link rate after the boot. Default with a protocol 7 stub "
                     "and a read or --write-app: auto, the fastest rate that carries full frames both ways (the UART has "
                     "whole divisors only: clock / (16 * d)), remembered per port and radio; if it stops holding the link "
@@ -5054,8 +5128,6 @@ def main(argv=None, raise_errors=False):
                     "program flash at 0xC000: only changed 4 KB sectors are written, then verified; the bootloader is never touched. "
                     "Use with --rfoundry-enter (radio running RadioFoundry) or the boot-ROM load; finish with --boot reset. On a radio with "
                     "RadioFoundry's BL2 give the _install.bin, which starts with it")
-    ap.add_argument("--replace-stage", action="store_true", help="let --write-app put an image that does not start with "
-                    "RadioFoundry's BL2 over one (the radio then starts only what the image holds at the application base)")
     ap.add_argument("--attach", action="store_true", help="the radio is ON with the stub from an earlier run: skip the boot. "
                     "Where RadioFoundry or the BL2's loader answers instead, the stub is sent first (as --rfoundry-enter). "
                     "For a second SoC (--board gd88b): the main SoC's stub")
@@ -5097,8 +5169,8 @@ def main(argv=None, raise_errors=False):
         a.port = find_running_radio()
     if not a.port:
         ap.error("give PORT")
-    if a.port.startswith("udp:") and (a.write_app or a.write_q128) and not a.boot:
-        a.boot = "reset"	# the radio sits in the stub until reset, and comes back in network mode by itself
+    if (a.write_app or a.write_q128) and not a.boot and not a.stay and not a.via_bridge:
+        a.boot = "reset"	# an install ends in the new firmware; the restart is refused unless it is committed
     jobs = []                                   # (mem, file, start, end, twice)
     installed = False                           # --write-app finished and verified this run
     if a.out:
@@ -5107,8 +5179,9 @@ def main(argv=None, raise_errors=False):
     for mem, f, rng in (("progmem", a.progmem, a.progmem_range), ("q128", a.q128, a.q128_range), ("nand", a.nand, a.nand_range)):
         if f:
             jobs.append((mem, f, rng))
-    if not (jobs or a.probe or a.peek or a.verify_progmem or a.verify_q128 or a.verify_nand or a.led_test or a.led_seq or a.boot or a.write_test or a.write_app or a.write_q128
-            or a.secreg or a.write_secreg):
+    only_boot = not (jobs or a.probe or a.peek or a.verify_progmem or a.verify_q128 or a.verify_nand or a.led_test
+                     or a.led_seq or a.write_test or a.write_app or a.write_q128 or a.secreg or a.write_secreg)
+    if only_boot and not a.boot:
         ap.error("nothing to do: give --progmem, --q128, --verify-*, --probe, --peek or OUT")
     if (a.secreg or a.write_secreg) and a.board in C7_BOARDS:
         ap.error("--secreg and --write-secreg are for the STM32 radios; the HR_C7000 stub has no security register ops")
@@ -5141,8 +5214,10 @@ def main(argv=None, raise_errors=False):
             import f4stub
             reopen = f4stub.PortFollower(serial, a.port)
         radio = Radio(port, retries=a.retries, reopen=None if a.port.startswith("udp:") else reopen)
-        if (a.attach or a.rfoundry_enter) and not a.port.startswith("udp:"):
-            pick_route(radio, a)
+        if not a.port.startswith("udp:") and not (a.via_bridge or (C7_BOARDS.get(a.board) or {}).get("part_of")):
+            if pick_route(radio, a) == "rfoundry" and only_boot:
+                print("RadioFoundry (or its BL2) answers: no loader to leave")
+                return 0
         # The Cortex-M radios (STM32F4, GD32F30x, AT32F43x) run their own stub over USB: stub/f4stub.py
         a.dl_version = debuglink_version(radio) if a.rfoundry_enter else None    # the one debug link probe
         if a.board is None and a.rfoundry_enter:
@@ -5243,9 +5318,13 @@ def main(argv=None, raise_errors=False):
                     raise DumpError(why + ": wrong image or wrong port? Nothing was written (--force writes it anyway)")
                 if why:
                     print("warning: %s; writing it anyway (--force)" % why)
+            prof = radio.profile or {}
+            bid = a.board or next((k for k, b in C7_BOARDS.items() if b is radio.profile), "<board>")
+            image = with_bl2(image, prof.get("bl2"), lambda n: radio.read_flash("progmem", APP_START, n),
+                             sibling_install(a.write_app), name=prof.get("name", "radio"), board_id=bid)
             t0 = time.monotonic()
             try:
-                nw, nk = install_app(radio, image, a.replace_stage, lambda i, n: print(
+                nw, nk = install_app(radio, image, False, lambda i, n: print(
                     "\rwriting: %d of %d sectors written" % (i, n), end="", flush=True))
             except LinkError:
                 leave_untouched(radio, a.board)
