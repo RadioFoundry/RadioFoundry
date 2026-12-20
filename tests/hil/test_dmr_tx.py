@@ -362,7 +362,7 @@ def test_dmr_tx_talker_alias(radio, sdr_bench, pytestconfig, backup_dir):
         skip("not_built", "built without CONFIG_DMR_TALKER_ALIAS")
     import cps_client
     from test_cps import codeplug_edited
-    freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
+    freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig, channel=True)     # the edit is to a stored channel
     if d.get("dmr.ts") != "1":
         skip("state", "the test channel is on TS2: the edit sets the TS1 flag")
     number = int(radio.core()["channel_number"])
@@ -622,7 +622,7 @@ def test_dmr_tx_split_repeater(radio, sdr_bench, pytestconfig, backup_dir):
         skip("opt_in", "give the split channel's TX frequency: --split-tx-mhz MHz (one you may transmit on)")
     import cps_client
     from test_cps import codeplug_edited
-    freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
+    freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig, channel=True)     # the split is a stored channel's
     if abs(split - freq) < 0.0125:
         skip("opt_in", "--split-tx-mhz must differ from --dmr-freq")
     if radio.view().get("set.tx_inhibit") == "1":

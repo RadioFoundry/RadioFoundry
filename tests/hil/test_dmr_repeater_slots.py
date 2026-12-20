@@ -101,7 +101,7 @@ class _Session:
     def __init__(self, radio, sdr_bench, pytestconfig):
         self.radio, self.bench = radio, sdr_bench
         self.split = pytestconfig.getoption("--split-tx-mhz")
-        self.freq, self.cc, _, d = _dmr_tx_setup(radio, pytestconfig)
+        self.freq, self.cc, _, d = _dmr_tx_setup(radio, pytestconfig, channel=True)   # a stored channel made split
         self.ts = int(d["dmr.ts"])
         self.calls = []
         self.outbound = False       # the bench's outbound alone, no repeater input to judge the calls by
