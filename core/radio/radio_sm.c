@@ -7186,7 +7186,8 @@ static bool air_rx(const radio_sm_t *sm)
 
 #if CONFIG_SCAN
 // What a scan stop hears of the engine's call (AIR_HEARD_*): a call of the channel's NAC or RAN is pending while its
-// squelch waits for a field, a late entry's talk group (P25) or a call's VCALL (NXDN); played; or decided against
+// squelch waits for a field, a late entry's talk group (P25) or a call's VCALL (NXDN); YSF's DG-ID decides at once;
+// played; or decided against
 static uint8_t air_heard(const radio_sm_t *sm)
 {
 	bool rx = false, played = false, pending = false;
@@ -8170,7 +8171,7 @@ static void bench_unkey(radio_sm_t *sm)
 	changed(sm);
 }
 
-// The DMR stack and P25 stopped, the board receiving in its digital mode on the channel's frequency. Refused while
+// The DMR stack and the air modes stopped, the board receiving in its digital mode on the channel's frequency. Refused while
 // transmitting or a hotspot (the bench asks again)
 static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -8192,7 +8193,7 @@ static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.bcast = sm->view.bcast_fault = false;
 #endif
 	if (sm->board_mode == RADIO_MODE_DMR) {
-		dmr_end(sm);	// the call stack and P25 let go of the modem
+		dmr_end(sm);	// the call stack and the air modes let go of the modem
 	}
 	if (sm->board_mode != RADIO_MODE_DMR) {
 		sm->board_mode = RADIO_MODE_DMR;
@@ -8214,7 +8215,7 @@ static void bench_leave(radio_sm_t *sm, uint32_t now_ms)
 	}
 	bench_unkey(sm);
 	sm->air_bench = false;
-	tune(sm, now_ms);	// the channel again: DMR or P25 take the modem back
+	tune(sm, now_ms);	// the channel again: DMR or an air mode takes the modem back
 }
 
 // The core's transmit checks, the transmitter on the channel's TX frequency at the lowest power, then the provider's
@@ -8377,7 +8378,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 	}
 	sm->vfo_ch.rx_hz = v.rx_hz;
 	sm->vfo_ch.tx_hz = v.tx_hz != 0 ? v.tx_hz : v.rx_hz;
-	// The saved mode if this build has that VFO (P25: and the board runs it); an older record holds FM
+	// The saved mode if this build has that VFO (P25, NXDN, YSF: and the board runs it); an older record holds FM
 	sm->vfo_ch.mode = v.mode == RADIO_MODE_DMR && (CONFIG_VFO && CONFIG_DMR) ? RADIO_MODE_DMR :
 		v.mode == RADIO_MODE_FM && (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM :
 		v.mode == RADIO_MODE_P25 && p25_ok() ? RADIO_MODE_P25 :
@@ -8904,7 +8905,7 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_RADIO_DETOUR
 // A detour (docs/spec/debuglink.md 7.4): the debug link takes the radio off its home channel, mode or settings for a
 // while and a deadline brings it back. Mark keeps what the settings don't (the changes for now, the talk target, the
-// RAM-only P25 and NXDN settings) and holds the settings saves, so a power cut meanwhile finds the home state stored
+// RAM-only P25, NXDN and YSF settings) and holds the settings saves, so a power cut meanwhile finds the home state stored
 static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 {
 	radio_detour_view_t *d = &sm->view.detour;

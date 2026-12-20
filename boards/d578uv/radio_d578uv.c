@@ -2550,7 +2550,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		dac = drive_next;
 	}
 #if CONFIG_AIR
-	// P25 and NXDN: an air session's transmission, chip 0 on the 4FSK entry as for DMR, the soft modem's samples on it
+	// P25, NXDN, YSF: an air session's transmission, chip 0 on the 4FSK entry as for DMR, the soft modem's samples on it
 	// through the baseband's DAC (rxtap_d578uv.c)
 	bool air = mode == RADIO_MODE_DMR && air_tap_is_open();
 #else
