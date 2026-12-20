@@ -33,6 +33,11 @@ as the one radio in USB network mode that answers the debug link over UDP (`docs
 A run stops at the first rig error, and `--resume` carries on from there once the rig is fixed (`hil_run.py`). Use
 both in every run, not only long ones: a set-up problem costs one test, not dozens.
 
+Two checks run before the first test, so a rig mistake stops the run at once: every transmit frequency given must be
+in `tx_mhz` (all of them reported in one message, at start-up), and when a selected test uses the SDR bench, the bench
+board named by `--bench-api` must answer (the pre-flight, `hil_plugin.pytest_collection_finish`; skipped with
+`--rig-errors continue`). The summary ends with the run's debug link requests and the five tests that sent the most.
+
 | Stops the run | Why |
 |---|---|
 | A rig error (`RigError`): the bench board gone, busy past `--bench-wait-max`, refusing a job, or not answering when `--bench-api` named it; a missing `--allow-rf`, lease or `tx_mhz` frequency; a key-up longer than the bench's `max_key_s`; a transmit fault the bench board reports in one of the run's own keys (its transmitter sent zeros or fell behind), unless `--continue-on-bench-error` makes it a warning. Zeros in the last 5 s at a session's start only warn, since another session's key may have sent them | every bench test after it would fail or skip the same way; a test judged against a bench that wasn't on the air records a deaf or broken radio |

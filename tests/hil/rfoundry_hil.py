@@ -159,10 +159,12 @@ def _core_for_guard(link):
 
 
 _request = DebugLink.request
+LINK_REQUESTS = [0]     # debug link requests sent in this run, every link (hil_plugin counts them per test)
 
 
 def _guarded_request(self, cmd, payload=b"", *args, **kwargs):
     import hil_config
+    LINK_REQUESTS[0] += 1
     p = bytes(payload)
     if cmd == T3 and p[:1]:     # what tx_freqs needs to know of a system staged through this link
         staged = self.__dict__.setdefault("_t3_staged", {})
