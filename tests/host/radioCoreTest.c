@@ -364,6 +364,7 @@ static void air_ev(fake_air_t *p, uint8_t kind, const air_chunk_t *c)
 static struct {
 	bool on;
 	uint32_t cc_hz, voice_hz;
+	bool regroup_grant;
 	uint16_t grant_tg, grant_ch;	// a group voice grant sent, 0: none
 	bool grant_enc;
 	bool iden2;			// identifier 2 (out of the radio's bands) sent too
@@ -9072,6 +9073,10 @@ static void site_unit(void)
 		m.u.grant.tg = site.grant_tg;
 		m.u.grant.src = 1001;
 		p25_tsbk_make(&m, b[n++]);
+		if (site.regroup_grant) {
+			b[n - 1][0] = 2;
+			b[n - 1][1] = 0x90;
+		}
 	}
 	while (n < 2) {
 		p25_tsbk_t m = { 0 };
@@ -9424,6 +9429,8 @@ static void test_p25_trunk(void)
 enum { P2_IDLE, P2_PTT, P2_V4, P2_V2, P2_ACTIVE, P2_END };
 static struct {
 	uint64_t seed;
+	uint8_t tg;
+	bool regroup;
 	uint8_t slot;			// the call's slot
 	uint8_t algid;			// the call's: clear, or encrypted
 	uint16_t sfs;			// superframes of voice to send, then the end; 0: idle
@@ -9450,6 +9457,8 @@ static void p2_call(uint8_t slot, uint8_t algid, uint16_t sfs)
 {
 	uint8_t info[12] = { algid, 0x12, 0x34 };
 
+	p2s.tg = 201;
+	p2s.regroup = false;
 	p2s.slot = slot;
 	p2s.algid = algid;
 	p2s.sfs = sfs;
@@ -9473,20 +9482,25 @@ static void p2_pdu(uint8_t *pdu, uint8_t type)
 		pdu[13] = 0;
 		pdu[14] = (uint8_t)(1001 >> 8);
 		pdu[15] = (uint8_t)1001;
-		pdu[17] = 201;
+		pdu[17] = p2s.tg;
 	} else if (type == P2_ACTIVE) {
 		pdu[0] = P25P2_MAC_ACTIVE << 5;
 		pdu[1] = P25P2_MSG_GRP_VCU;
 		pdu[2] = p2s.algid != P25_ALGID_CLEAR ? P25_SVC_PROTECTED : 0;
-		pdu[4] = 201;
+		pdu[4] = p2s.tg;
 		pdu[6] = (uint8_t)(1001 >> 8);
 		pdu[7] = (uint8_t)1001;
+		if (p2s.regroup) {
+			memmove(pdu + 3, pdu + 2, 6);
+			pdu[1] = 0x80;
+			pdu[2] = 0x90;
+		}
 	} else if (type == P2_END) {
 		pdu[0] = P25P2_MAC_END_PTT << 5 | P25P2_OFFSET_NONE << 2;
 		pdu[2] = (uint8_t)(TS_NAC >> 8);
 		pdu[3] = (uint8_t)TS_NAC;
 		memset(pdu + 13, 0xFF, 3);
-		pdu[17] = 201;
+		pdu[17] = p2s.tg;
 	} else {
 		pdu[0] = P25P2_MAC_IDLE << 5 | P25P2_OFFSET_NONE << 2;
 	}
@@ -9507,6 +9521,8 @@ static void p2_burst(uint8_t pos)
 		// The burst's index among the slot's six: SACCH last
 		uint8_t n = sacch ? 5 : (uint8_t)(pos / 2);
 		type = p2s.sf_n == 0 ? first[n] : p2s.sf_n < p2s.sfs ? voice[n] : last[n];
+		if (p2s.regroup && type == P2_PTT)
+			type = P2_ACTIVE;	// late entry without MAC_PTT
 	}
 	if (type == P2_V4 || type == P2_V2) {
 		for (uint8_t n = 0; n < (type == P2_V4 ? 4 : 2); n++) {
@@ -9661,6 +9677,34 @@ static void test_p25_phase2(void)
 	site.grant_tg = 0;
 	run(1000);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+	// Common control channel, TDMA voice. MFID 90 late entry on slot 1,
+	// then an A4 simulselect member grant with the supergroup on slot 0.
+	for (int i = 0; i < 3; i++) {
+		uint8_t add[12] = { 0, 0x90, 0, 202, 0, 201 };
+		uint8_t cmd[12] = { 0x30, 0xA4, 0xE1, 0, 202, 0, 0, 0, 0, 201 };
+
+		ambeVoiceResetStats();
+		memcpy(site.out, i ? cmd : add, sizeof add);
+		site.out_reps = 3;
+		site.regroup_grant = i == 0;
+		site.grant_tg = i ? 201 : 202;
+		site.grant_ch = i ? 0x3018 : 0x3019;
+		p2_call(i ? 0 : 1, P25_ALGID_CLEAR, 7);
+		p2s.tg = i == 2 ? 203 : 202;
+		p2s.regroup = i == 0;
+		run(1200);
+		site.grant_tg = 0;
+		ambeVoiceGetStats(&as);
+		if (i == 2) {
+			CHECK(hw.rx_hz == TS_CC1 && !as.rx_in && !(v->flags & RADIO_P25_PLAYED));
+		} else {
+			CHECK(hw.rx_hz == TS_P2 && (v->flags & RADIO_P25_PLAYED) && v->dst == 202);
+			CHECK(as.rx_in > 0 && v->src == 1001);
+		}
+		run(2600);
+		CHECK(hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	}
 
 	// An encrypted call on slot 1 (encryption skip off): followed, shown encrypted, not played
 	ambeVoiceResetStats();

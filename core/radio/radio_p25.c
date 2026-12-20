@@ -47,7 +47,7 @@ typedef struct {
 	volatile uint32_t src, dst;
 	volatile uint8_t ends;		// calls the channel ended (END_PTT, IDLE, HANGTIME)
 	volatile uint8_t why;		// p25p2_why_t
-	volatile bool active, enc, unit;
+	volatile bool active, enc, unit, wrong;
 	bool tried, begun;		// voice_play_begin was called, and took the call (provider's task)
 	bool known;			// the call says whether it is encrypted: no voice plays before
 	uint16_t voice_seen;		// the radio task's
@@ -572,11 +572,19 @@ static void p2_fields(p25_p2_t *p, const p25p2_call_t *c)
 	p->unit = c->have_dst && !c->group;
 	p->enc = p25p2_call_encrypted(c);
 	p->known = c->have_alg || c->have_svc;
+	// A late entry may get encryption sync before a group address. Wait for
+	// the destination and latch a mismatch until the radio task retunes.
+	if (p->cfg.rx_tgid) {
+		if (!c->have_dst)
+			p->known = false;
+		else if (!c->group || (c->dst != p->cfg.rx_tgid && (!p->cfg.rx_alias || c->dst != p->cfg.rx_alias)))
+			p->wrong = true;
+	}
 }
 
 static void p2_play(p25_p2_t *p)
 {
-	if (!p->tried && p->known && !p->enc) {
+	if (!p->wrong && !p->tried && p->known && !p->enc) {
 		p->tried = true;
 		p->begun = voice_play_begin();
 	}
@@ -602,7 +610,7 @@ static void p2_voice(const uint8_t frame[P25P2_VOICE_BYTES], uint8_t errs, void 
 
 	(void)errs;	// the voice path's FEC judges the frame again
 	p2_play(p);
-	if (p->begun)
+	if (p->begun && !p->wrong && !p->enc)
 		voice_play_frame(frame);
 }
 
@@ -711,6 +719,10 @@ static void p2_follow(p25_mem_t *m, uint32_t now)
 	uint16_t voice = *(volatile uint16_t *)&p->rx.stats.voice;	// every frame heard, encrypted ones too
 	uint8_t ends = p->ends;
 
+	if (p->wrong) {
+		p25_follow_slot(f, P25_FOLLOW_SLOT_WRONG, 0, now);
+		return;
+	}
 	if (voice != p->voice_seen) {
 		p->voice_seen = voice;
 		p25_follow_slot(f, P25_FOLLOW_SLOT_VOICE, p->src, now);
@@ -788,6 +800,7 @@ static void trunk_service(p25_mem_t *m)
 		uint32_t hz = t->hz;
 		p25_engine_cfg_t c = *engine_cfg(m);
 
+		c.rx_alias = t->what == P25_FOLLOW_TUNE_GROUP ? p25_follow_alias(&t->f) : 0;
 		c.control_only = t->what == P25_FOLLOW_TUNE_CONTROL;
 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
 #if P25_P2_RX
@@ -1233,7 +1246,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 
 		if (p->active) {
 			n.flags |= RADIO_P25_RX;
-			if (p->begun && !p->enc)
+			if (p->begun && !p->wrong && !p->enc)
 				n.flags |= RADIO_P25_PLAYED;
 		}
 		if (p->enc)

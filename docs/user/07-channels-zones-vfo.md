@@ -378,6 +378,11 @@ On a radio that runs P25 trunking, a channel can belong to a P25 trunked system.
 (its control channels, its identity, your unit ID) and its channels (one talkgroup each) come from a codeplug written
 on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A new system is listen only. The channel's settings show "P25T" as the mode.
 
+For a dispatch patch or multiselect on Phase 1 or supported Phase 2 voice channels, stay on your usual talkgroup.
+When the system announces your talkgroup as a member, the radio can also receive calls to the combined group
+(supergroup). You can leave **Follow every group of the system** off. PTT still requests your selected talkgroup.
+If you join after an announcement, you may miss calls until the system repeats the announcement.
+
 Control-channel acquisition accepts both ordinary status broadcasts and explicit multi-block network/site status.
 The configured system identity still has to match; receive-only operation never registers with the system.
 
