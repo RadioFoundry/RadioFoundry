@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The STM32 codec descriptor: where the merge put the radio's stock codec in internal flash (docs/spec/codec-placement.md,
-// "STM32 radios"). 128 bytes at the end of sector 11, written with the codec by the merge tools
+// "STM32 radios"). 128 bytes at the end of the flash, written with the codec by the merge tools
 // (tools/rfoundry/rfoundry/stockfw.py, the web flasher's stockfw.js); keep the three in step. The codec runs in place
 // from flash, so the firmware only needs to know where its code is and that the bytes there are what the merge wrote.
 // No hardware here: the host tests run it (tests/host/codecDescTest.c).
@@ -13,7 +13,11 @@
 #include <stdint.h>
 #include <string.h>
 
-#define CODEC_DESC_ADDR		0x080FFF80u
+// The end of the part's flash (a board with more than 1 MB sets it); the descriptor is its last 128 bytes
+#ifndef CODEC_FLASH_END
+#define CODEC_FLASH_END		0x08100000u
+#endif
+#define CODEC_DESC_ADDR		(CODEC_FLASH_END - 0x80u)
 #define CODEC_DESC_MAGIC	0x43534544u	// "DESC" little-endian
 #define CODEC_DESC_VERSION	1u
 #define CODEC_DESC_WINDOWS	5u		// table windows: the most a stock file needs, its tables and four small ones

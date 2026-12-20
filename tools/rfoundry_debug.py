@@ -123,6 +123,8 @@ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, 
     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
+BT = 0x2A                           # the Bluetooth module's bring-up (CONFIG_BT_HOSTLINK; docs/spec/debuglink.md 3.32)
+BT_OP_AT, BT_OP_LINES = range(2)
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
 AIR_FIT = {0x1: "rx", 0x2: "tx", 0x4: "soft", 0x8: "shape_approx", 0x10: "dev_approx", 0x20: "rate_doubled",
@@ -245,7 +247,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
-                 "ysf_rooms"]
+                 "ysf_rooms", "bt"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -391,7 +393,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "bt": ("lines",), "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -893,6 +895,19 @@ class DebugLink:
             if progress is not None:
                 progress(int(kv.get("image.done", "0")), int(kv.get("image.size", "0")))
         raise DebugLinkError("image hash: no end")
+
+    def bt_lines(self, start=0):
+        """The Bluetooth module's raw log from line number start on: (next line number, [(n, line)])"""
+        kv = parse_kv(self.request(BT, struct.pack("<BI", BT_OP_LINES, start))[1].decode("ascii", "replace"))
+        lines = sorted((int(k[7:]), v) for k, v in kv.items() if k.startswith("bt.raw."))
+        return int(kv.get("bt.raw_seq", "0")), lines
+
+    def bt_at(self, line, wait=0.5):
+        """Send one AT line to the module as typed and return the lines after it ("> " before the ones sent)"""
+        start, _ = self.bt_lines(1 << 31)
+        self.request(BT, bytes([BT_OP_AT]) + line.encode("ascii"))
+        time.sleep(wait)
+        return self.bt_lines(start)[1]
 
     def hwopt_set(self, option, choice):
         """Store a choice; raises DebugLinkError (status 7) when the board refuses it or the radio transmits."""
@@ -2197,6 +2212,18 @@ class ItemRecorder(DebugLink):
         self.items.append((cmd, bytes(payload)))
         return ST_OK, bytes(64)
 
+    # The view can't be read while recording, so a step's settings not named take their defaults
+    def p25_settings_update(self, **kw):
+        self.p25_settings(**kw)
+
+    def nxdn_settings_update(self, **kw):
+        self.nxdn_settings(**kw)
+
+    def ysf_settings_update(self, **kw):
+        if kw.get("bench") is not None:
+            raise DebugLinkError("a detour can't change the soft modem's bench options (eq, tone, dcs)")
+        self.ysf_settings(**kw)
+
 
 def detour_steps(steps):
     """A detour's items from the command line: "radio OP ARG...", "wait MS", "ptt S" (key S seconds, then release),
@@ -3085,6 +3112,19 @@ def cmd_watchdog(link, a):
                 print(f"{k}={v}")
 
 
+def cmd_bt(link, a):
+    if a.op == "at":
+        if not a.line:
+            print("bt at: the AT line, e.g. bt at \"AT+CONN?\"", file=sys.stderr)
+            return 2
+        lines = link.bt_at(a.line, a.wait)
+    else:
+        lines = link.bt_lines(0)[1]
+    for n, line in lines:
+        print(f"{n} {line}")
+    return 0
+
+
 def cmd_hwopt(link, a):
     opts = link.hwopts()
     if a.option is not None:
@@ -3497,6 +3537,18 @@ def self_test():
     items = detour_steps(["radio freq 461.0875", "wait 500", "ptt 2"])
     check(items == [(RADIO, bytes([5]) + struct.pack("<I", 461087500)), (0, 500), (PTT, struct.pack("<BH", 1, 2300)),
                     (0, 2000), (PTT, struct.pack("<BH", 0, 0))], "detour steps: frequency, wait, PTT for 2 s")
+    # Air settings steps: built from the step alone, the view unread
+    check(detour_steps(["radio ysf dgid=5"]) == [(RADIO, bytes([OP_YSF, 5, 5]))], "detour steps: ysf dgid")
+    check(detour_steps(["radio ysf tx_dgid=7 vw=on"]) == [(RADIO, bytes([OP_YSF, 7, 0, 0xFF, 1]))],
+          "detour steps: ysf vw, bench options left")
+    check(detour_steps(["radio nxdn ran=3"])[0][1][2:4] == bytes([3, 3]), "detour steps: nxdn ran")
+    check(detour_steps(["radio p25 nac=0x123"])[0][1][1:5] == struct.pack("<HH", 0x123, 0x123), "detour steps: p25 nac")
+    try:
+        detour_steps(["radio ysf eq=off"])
+        refused = False
+    except DebugLinkError:
+        refused = True
+    check(refused, "detour steps: ysf bench options refused")
     try:
         detour_steps(["reg 0 1"])
         refused = False
@@ -3627,6 +3679,11 @@ def main(argv=None):
     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
+    p = sub.add_parser("bt", help="the Bluetooth module's bring-up: at LINE (send one AT line, print the module's "
+                       "next lines), lines (the raw log); docs/spec/debuglink.md 3.32")
+    p.add_argument("op", choices=["at", "lines"])
+    p.add_argument("line", nargs="?", help="at: the line as typed, no CR LF")
+    p.add_argument("--wait", type=float, default=0.5, help="at: seconds to wait for the module's replies")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_BENCH_DIAG builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
@@ -3770,6 +3827,8 @@ def main(argv=None):
                 return cmd_pin(link, a)
             elif a.cmd == "hwopt":
                 return cmd_hwopt(link, a)
+            elif a.cmd == "bt":
+                return cmd_bt(link, a)
             elif a.cmd == "support":
                 return cmd_support(link, a)
             elif a.cmd == "air":

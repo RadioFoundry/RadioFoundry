@@ -53,10 +53,11 @@ the timeslot is agreed; on the first header it holds the old call. Late entry fr
 entry accept an embedded LC only when it differs from the stale one or is confirmed. Radios: HR_C6000, HR_C5000,
 HR_C7000.
 
-**1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 2-10 ms after it.**
+**1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 3-5 ms after it.**
 A received burst is reported 3-5 ms after the timeslot interrupt when the chip's slot timing matches the call, and
-25-30 ms after when it doesn't (locked to noise before the call). Rule: time every RX report against the timeslot
-interrupt; if it is out of step, resynchronize the receiver instead of transmitting on that timing (repeats came out
+later when it doesn't (locked to noise before the call, or started from FM: 1-29 ms). From 9 ms on, the TC read at
+the interrupt names the wrong slot, so a call is heard on the other slot. Rule: time every RX report against the timeslot
+interrupt; if it is 8 ms or later, resynchronize the receiver instead of transmitting on that timing (repeats came out
 68 ms instead of 90 ms after the inbound burst, over the next one). Radios: HR_C6000.
 
 **1.6 The DMO receiver locks to one slot.**
@@ -173,13 +174,13 @@ of the speaker. Cause: a receive through the FM copy ([modem-hrc6000.md](modem-h
 mode (4:0x10 = 0x80), where I2S PCM doesn't reach the codec's line out ([modem-hrc6000.md](modem-hrc6000.md) 8). The
 I2S stream itself keeps running. No codec or system register lets I2S through in FM mode. Fix: while the FM copy holds
 the chip, the I2S stream copies each speaker block into a ring, and a feeder task writes it to the chip's prompt tone
-FIFO, which does reach the line out in FM mode (`platform/stm32f4/hrc/i2s_pcm.c`, `hrc_prompt_*`). Setting 0x06 bit 1
+FIFO, which does reach the line out in FM mode (`platform/cortexm/hrc/hrc_pcm.c`, `hrc_prompt_*`). Setting 0x06 bit 1
 alone plays nothing: the FIFO needs samples. The feeder runs at the top task priority. At the audio task's priority it
 missed its 8 ms turn whenever the copy interrupt read its 512 bytes with interrupts masked, which gave a gap every
 32 ms. The FIFO and the I2S stream share the chip's clock, so they never drift. Checked on the SDR bench by ear and by
 microphone: NXDN 4800 speech, every frame played, no gaps. The view keys `audio.fifo_chunks`, `audio.fifo_gaps` and
 `audio.fifo_full` count the path. The same cause made every beep silent in FM receive on a board whose FM audio comes
-through the chip: the board reports its chip in FM receive (`stm32_i2s_pcm_fm_chip`), and a beep goes through the
+through the chip: the board reports its chip in FM receive (`hrc_pcm_fm_chip`), and a beep goes through the
 FIFO while its PCM route is on (`audio.fifo_fm`, `test_beep_fm_fifo`). Radios: HR_C6000; the HR_C5000's FIFO is not
 known, so a board turns the path on with `prompt_fifo`.
 
@@ -281,7 +282,7 @@ is unmasked, but a line still high after its request was taken never interrupts 
 and rises. A modem request whose cause stays set (the system interrupt handler stops after four passes with causes
 still listed) leaves its source silent for good. A dead timeslot interrupt means no repeater wake-up is ever sent. Rule: drop every pending modem request at each receiver restart and after a stalled
 transmission; drop a system request pending for 50 ms with no handler run; count both and keep the first one's PIC
-state (`modem-hrc7000.md` 3.3). An air session (P25, NXDN) halts the slot engine and that check with it, so a lost
+state (`modem-hrc7000.md` 3.3). An air session (P25, NXDN, YSF) halts the slot engine and that check with it, so a lost
 FM copy request there, or the modem's system source left masked at the PIC, leaves receive deaf until the session
 closes (suspected in #923; the masked source measured so, the lost request not reproduced): the session's poll sets
 the copy up again and unmasks the modem sources after 200 ms with no half (`airp.copy_restarts`, the first one's PIC
@@ -833,7 +834,10 @@ the repeat on a second transmitter (`tx_split`) there is no check, else a call o
 repeat goes out 90 ms later (measured 90.02-90.05 ms). Read bursts at their Sys interrupt (deferred reads found reg 0x51
 cleared). The raw 264-bit RX RAM areas (0x30 / 0x60) only held a fill pattern in this mode.
 
-**14.4 No idle fill inside a call; idle bursts without CRC_MCU_Control.**
+**14.4 Call gaps stay empty; voice call hang repeats its Terminator with LC.** A missed inbound burst leaves the
+outbound slot empty so the repeater can receive there. After an ended voice call, the configured call hang carries
+Terminator-with-LC bursts with that call's LC. Idle bursts are only for network gaps, non-voice hang and beacons, and
+are sent without CRC_MCU_Control.
 
 **14.5 Late entry needs A then B 60 ms later** (a lone voice A is noise).
 

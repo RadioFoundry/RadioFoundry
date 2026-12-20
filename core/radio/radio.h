@@ -756,7 +756,8 @@ void radio_req_reply_cancel(void);		// BACK on Home: end the DMR reply window
 // a codeplug contact, or back to whoever was heard last (their ID for a private call, the talkgroup for a group call).
 // In the VFO a typed ID or a contact is the VFO's own talk target, kept with its settings (CONFIG_VFO with CONFIG_DMR); the call
 // back is for now as on a channel
-void radio_req_dmr_target(uint32_t id, bool private_call);
+// saving is true only for the provisional choice made while writing a channel's default contact.
+void radio_req_dmr_target(uint32_t id, bool private_call, bool saving);
 void radio_req_dmr_contact(uint16_t index);
 void radio_req_dmr_call_back(void);
 void radio_req_dmr_target_clear(void);

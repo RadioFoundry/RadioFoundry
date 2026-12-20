@@ -100,7 +100,7 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
 - While a VFO frequency is being typed in dual watch, its selected pane shows the digits and blanks for the remaining
   places in place of the old frequency, including on Large text Home. The other pane keeps its frequency. Back removes
   a digit; OK or # tunes the selected pane.
-- Dual watch derives P25 and NXDN pane modes from their channel kinds. DMR AES and Tier III retain the record's DMR
+- Dual watch derives P25, NXDN and YSF pane modes from their channel kinds. DMR AES and Tier III retain the record's DMR
   mode. An AES pane keeps its talk target, timeslot and color code; a call without caller details says "DMR call".
 - The RX and TX screens put the number in the title ("TG 91") and the talkgroup's or contact's name on a line of its
   own; a talker alias takes two lines when it needs them. A private call's title says "Private" where a group call's
@@ -798,8 +798,10 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   already gone and returns to Messages.
 - Save to channel and the permanent talk target write the codeplug as a storage job on the housekeeping task, so the
   UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
-  once and the job then says "Not a stored contact: for now only".
+  once and the job then says "Not a stored contact: for now only". The channel reload retires only the provisional
+  target for that save. A later choice on either channel stays in effect.
 - One-shot PTT: the row with the focus in the picker or a list is handed to the radio core (`radio_req_dmr_focus`);
   PTT then talks to it once, and the radio follows it for a reply window (the reply time setting, else the
   codeplug's hang time) before going back to the channel's talk target. A channel change, the call ending outside
-  the window, Reply cancel or a new manual target end it.
+  the window, Reply cancel or a new manual target end it. When Recent changes while open, it hands the radio the
+  target now at the focused row, even if the row number stayed the same.

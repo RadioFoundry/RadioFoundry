@@ -3,8 +3,8 @@
 """Two-slot voice on a repeater outbound (opt-in RF: --allow-rf, a bench board, --outbound-mhz). The bench board sends
 what a repeater's downlink carries: BS bursts with the CACH on both slots, with voice calls on them (the bench_tx job
 outbound --voice, up to 8 calls). The radio under test sits on a duplex DMR channel whose RX is that frequency and
-must show the call on its own timeslot, from the right talker and talkgroup, and nothing from the other slot or from
-another color code. The radio never transmits.
+must show the call on its own timeslot, from the right talker and talkgroup. With digital monitor off, it must show
+nothing from the other slot or from another color code. The radio never transmits.
 
 The board's own records are checked too: one `call` record per call sent, no late bursts. A board that can't push voice
 on an outbound refuses the job (`unsupported`), which is a skip.
@@ -17,6 +17,7 @@ on an outbound refuses the job (`unsupported`), which is a skip.
 | late | one call with no headers, joined at burst A-F | the call from the embedded LC, marked late entry |
 | late_beside | a call on the other slot, then one with no headers on the radio's slot 0.72 s later | its own slot's call from its own embedded LC, marked late entry; never the other slot's talker |
 | wrong_cc | one call on the radio's slot, sent with another color code | no call |
+| wrong_cc_monitor | the same call with digital monitor on | plays the call without marking its own repeater up |
 | retune | one 7 s call; the radio comes onto the channel mid-call, or leaves the channel and comes back | the rest of the call, joined from the embedded LC within JOIN_S |
 | slot_change | one 7 s call on TS1; the radio changes to TS2 and back mid-call, or from TS2 to TS1 | the same |
 | slot_change_other_call | a 7 s call on TS1 and one with no headers on TS2 0.72 s later; the radio changes to TS2 mid-call | TS2's call from its own embedded LC within JOIN_S; never TS1's talker |
@@ -31,14 +32,13 @@ channel on it gets that channel's TX moved to --split-tx-mhz for the test (--all
 as test_dmr_repeater_slots does. Every call goes to the channel's
 talk group (its contact), which the radio always listens to; on a channel whose contact is a private call, to --dmr-tg.
 A call to a group the channel doesn't listen to is heard but never played: no voice counted, never the last call."""
-import contextlib
 import json
 import time
 import warnings
 
 import pytest
 
-from rfoundry_hil import counter_deltas, skip, speech_file
+from rfoundry_hil import counter_deltas, duplex_channel, skip, speech_file
 from hil_config import rig
 
 SUPERFRAME_S = 0.360
@@ -88,37 +88,6 @@ def _span_s(c):
     return c["start_s"] + c.get("headers", 3) * 0.06 + c["superframes"] * SUPERFRAME_S + c.get("terminators", 3) * 0.06
 
 
-@contextlib.contextmanager
-def _duplex_channel(radio, pytestconfig, backup_dir, freq):
-    """A duplex DMR channel receiving freq selected for the duration: the radio's own, else its simplex one with the
-    TX on --split-tx-mhz (a codeplug edit, restored afterwards)."""
-    no_duplex = None
-    try:
-        radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
-    except AssertionError as e:
-        no_duplex = str(e)
-    if no_duplex is None:
-        yield
-        return
-    split = pytestconfig.getoption("--split-tx-mhz")
-    if not split or abs(split - freq) < 0.0125:
-        skip("opt_in", f"the radio has no duplex DMR channel receiving {freq} MHz ({no_duplex}); give --split-tx-mhz "
-                       "to make its simplex one duplex")
-    if not pytestconfig.getoption("--allow-codeplug-write"):
-        skip("opt_in", f"no duplex DMR channel receiving {freq} MHz: making one needs --allow-codeplug-write")
-    try:
-        radio.find_channel(round(freq * 1e6), "dmr", duplex=False)
-    except AssertionError as e:
-        skip("opt_in", f"the radio has no DMR channel receiving {freq} MHz: {e}")
-    import cps_client
-    from test_cps import codeplug_edited
-    number = int(radio.core()["channel_number"])
-    tx_hz = round(split * 1e6)
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_tx(img, number, tx_hz), "outbound"):
-        radio.wait_for(lambda x: x.get("tx_hz") == str(tx_hz), timeout=5, what="the channel's TX frequency")
-        yield
-
-
 def _setup(radio, pytestconfig, freq):
     """(cc, tg, listened) of the selected duplex channel: listened, tg is the channel's own group target"""
     cc = rig(pytestconfig, "dmr-cc")
@@ -143,7 +112,7 @@ def _hear_all(radio, on):
     return was
 
 
-def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, expect_up=True):
+def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, expect_up=True, monitor=False):
     """The calls on the outbound, with the radio on timeslot radio_ts; returns (radio deltas, radio view after, the
     board's records)."""
     if "DMR" not in radio.features():
@@ -151,8 +120,9 @@ def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, e
     freq = rig(pytestconfig, "outbound-mhz", "the repeater outbound the bench board sends on:")
     _speech(pytestconfig, calls)
     radio.go_home()
-    with _duplex_channel(radio, pytestconfig, backup_dir, freq):
-        return _run_on(radio, bench, freq, *_setup(radio, pytestconfig, freq), calls, radio_ts, cc_offset, expect_up)
+    with duplex_channel(radio, pytestconfig, backup_dir, freq):
+        return _run_on(radio, bench, freq, *_setup(radio, pytestconfig, freq), calls, radio_ts, cc_offset, expect_up,
+                       monitor)
 
 
 _setup_tries = []        # the current test's setup tries (setup_tries in its result, and a warning past one)
@@ -195,7 +165,7 @@ def _send_outbound(radio, bench, freq, cc, seconds, voice, before_try=None):
             time.sleep(2.0)
 
 
-def _run_on(radio, bench, freq, cc, tg, listened, calls, radio_ts, cc_offset, expect_up):
+def _run_on(radio, bench, freq, cc, tg, listened, calls, radio_ts, cc_offset, expect_up, monitor):
     for c in calls:
         c["dst"] = tg
     if radio.view(["dmr"]).get("dmr.ts") != str(radio_ts):
@@ -206,8 +176,8 @@ def _run_on(radio, bench, freq, cc, tg, listened, calls, radio_ts, cc_offset, ex
     try:
         # A call to a group the channel doesn't list is shown, not played: the hear-all latch for that case only. It
         # is digital monitor, which hears any color code and both slots, so the calls the radio must not hear (the
-        # other slot, another color code) would be heard with it on
-        latch = _hear_all(radio, not listened)
+        # other slot, another color code) would be heard with it on. A monitor run turns it on for any group
+        latch = _hear_all(radio, monitor or not listened)
         with bench.lease():
             if expect_up:
                 # Counters from the job the radio heard: a retried setup starts them again
@@ -219,6 +189,7 @@ def _run_on(radio, bench, freq, cc, tg, listened, calls, radio_ts, cc_offset, ex
                 job = bench._api_job("bench_tx", f"--freq {freq} --cc {sent_cc} outbound --seconds {seconds} "
                                                   f"--voice '{voice}'", seconds)
                 time.sleep(LEAD_S - 1.0)
+                outbound_up = radio.view(["dmr"]).get("dmr.repeater_up")
             bench.listen_result(job, timeout=seconds + 30)
             time.sleep(1.5)                 # the last call times out in the radio
             _, after = radio.counters()
@@ -231,6 +202,8 @@ def _run_on(radio, bench, freq, cc, tg, listened, calls, radio_ts, cc_offset, ex
         if "unsupported" in text:
             skip("bench", "the bench board can't push voice on an outbound (unsupported)")
         raise AssertionError(f"the bench job ended with {job.returncode}: {text[-400:]}")
+    if not expect_up:
+        assert outbound_up == "0", f"the foreign outbound qualified our repeater: repeater_up={outbound_up}"
     d = counter_deltas(before, after, ["call.rx_calls", "call.rx_late_entries", "call.rx_voice_bursts", "modem.crc"])
     recs = _records(job)
     print("radio deltas:", d, "last:", {k: v for k, v in view.items() if k.startswith(("last.", "call."))})
@@ -339,6 +312,16 @@ def test_outbound_voice_wrong_cc(radio, sdr_bench, pytestconfig, backup_dir):
     assert d["call.rx_calls"] == 0, f"the radio showed a call sent with another color code: {d}"
 
 
+@_marked
+def test_outbound_voice_wrong_cc_monitor(radio, sdr_bench, pytestconfig, backup_dir):
+    """Digital monitor hears the foreign outbound but doesn't qualify it for TX."""
+    calls = [_call(1, LEAD_S)]
+    d, view, recs = _run(radio, sdr_bench, pytestconfig, backup_dir, calls, 1, cc_offset=1, expect_up=False,
+                         monitor=True)
+    _board_calls(recs, calls)
+    _heard(d, view, 1, 1, calls)
+
+
 def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=None, monitor=False, extra=(),
                 listened_only=False):
     """One long call on TS1 of the outbound, and the calls in extra beside it. leave(radio), when given, runs once the
@@ -351,7 +334,7 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
         skip("not_built", "built without DMR")
     freq = rig(pytestconfig, "outbound-mhz", "the repeater outbound the bench board sends on:")
     radio.go_home()
-    with _duplex_channel(radio, pytestconfig, backup_dir, freq):
+    with duplex_channel(radio, pytestconfig, backup_dir, freq):
         cc, tg, listened = _setup(radio, pytestconfig, freq)
         if listened_only and not listened:
             skip("state", "the channel doesn't list the outbound's group, so the test needs digital monitor on")

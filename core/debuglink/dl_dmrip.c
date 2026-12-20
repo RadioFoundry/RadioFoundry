@@ -295,6 +295,8 @@ static bool radio_op_allowed(const uint8_t *p, uint8_t len)
 	case DL_OP_P25:			// RAM settings, kept and put back
 	case DL_OP_NXDN:
 		return true;
+	case DL_OP_YSF:			// RAM settings too; the soft modem's bench options are not kept, so not those
+		return len < 4 || p[3] == 0xFFu;
 	case DL_OP_BEEP:		// a sound, which ends by itself: nothing to undo (the speaker tests on air)
 		return true;
 	case DL_OP_SETTING: {		// radio_settings_t's fields only (TX inhibit among them): the settings come back
