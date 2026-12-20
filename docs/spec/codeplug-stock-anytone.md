@@ -58,8 +58,18 @@ block is current itself.
 | Contacts | 0x02680000 + (n / 1000) x 0x40000 | 100 bytes at n % 1000 x 100 | 10000 |
 | Scan lists | 0x01080000 + (n / 16) x 0x40000 | 0xB6 bytes at n % 16 x 0x200: the name at 0x0F, 50 channel numbers at 0x20 | 250 |
 
-Names are 17 bytes, NUL ended, in GBK. The reader keeps ASCII names; one with other bytes (Chinese) reads as no name
-and gets a default. The reader takes the zones first and reads only the channels they name.
+Names are 17 bytes, NUL ended, in GBK. The reader decodes them; a name with control bytes or invalid GBK reads as no
+name and gets a default. Half a character at the end of a name is dropped.
+
+The scan list's 50 channel numbers are u16 LE at 0x20-0x83; 0xFFFF is empty and gaps are allowed. The bytes before the
+name hold the list's priority channels (u16 LE at 0x02 and 0x04), its times, and its modes, which are not converted.
+Nothing after 0x83 is used.
+
+The reader takes every channel, RX group list, contact, and scan list the bitmaps say exists, up to what RadioFoundry
+holds (1024 channels, 76 RX group lists, 1024 contacts), the ones a zone or a channel refers to first and the rest in
+number order. A radio ID is read when a channel uses it. An erased radio has every zone's bit set and no zone name
+written (0xFF); the reader then stops at the zone names. The RX group lists have a block of their own, so a list
+without a name and without contacts doesn't count as one.
 
 ### 3.3 Bitmaps
 
@@ -76,7 +86,7 @@ Which records exist, one bit each, least significant bit first:
 | Contacts | 0x02640000 | 1250 | the contact is **free** (clear = in use) |
 
 The radio drops a channel's reference to a list or contact that doesn't exist; the reader does the same. An erased
-radio has every bit set, so a zone also needs a name.
+radio has every bit set, so a zone also needs a written name (the first byte is not 0xFF).
 
 ### 3.1 Channel (the first half)
 
@@ -119,13 +129,24 @@ with the same limits and notes:
 | Power low, mid, high, turbo | Low, Mid, High, High |
 | TX prohibited | RX only |
 | Talkaround, offset direction | the TX frequency |
-| The radio ID most channels use | the radio's DMR ID and name |
-| Scan lists | dropped (note `scan_lists`) |
-| A channel in no zone | not read (note `zone_only`) |
+| The radio ID most digital channels use | the radio's DMR ID and name |
+| A channel's other radio ID | the channel's own DMR ID |
+| A scan list | a zone of that name with the list's channels (note `scan_zones`): RadioFoundry scans a zone's channels |
+| A scan list with exactly the same channels as a zone, in any order | left out (note `scan_repeats`) |
+| A hidden zone | an ordinary zone (note `zone_hidden`): RadioFoundry has no hidden zones |
+| A channel in no zone | a channel, in a zone called Other; the zones are numbered (Other 2, Other 3) when a zone already has that name or there are more than 80 (note `unzoned`) |
+| A zone of more than 80 channels | zones of up to 80, the later ones numbered (note `zone_split`) |
+| A contact or RX group list no channel uses | kept, up to the limits above (notes `too_many_contacts`, `too_many_rxLists`) |
+| A name in GBK | the text, cut to the 16 bytes the field holds (Chinese takes three) |
+
+A zone name is never used twice: a second one is numbered, with a number none of the radio's own zones has. Past 68
+zones some are left out (note `too_many_zones`): first the scan lists, then Other, then the later parts of split zones,
+and the radio's own zones last. The other notes count only what was kept.
 
 ## 5. Open
 
 - Every address, marker and bitmap polarity is untested; a dump of a real radio would confirm them.
-- Which radio ID is the default; the reader takes the one most channels use.
+- Which radio ID is the default; the reader takes the one most digital channels use.
 - Bandwidth values 2 and 3; the squelch level and the channel's remaining bytes.
-- Names in GBK: converting Chinese names to the radio's character set.
+- The scan list's record is known for part of the radios with this layout and inferred for the rest.
+- The radio ID bitmap is not read.
