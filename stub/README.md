@@ -153,13 +153,12 @@ stubtool.py PORT --board gd88b --write-app build/gd88b/rfoundry_gd88b_install.bi
 ### The BL2
 
 On the DB25-D and the GD-88, 0xC000 holds RadioFoundry's BL2 and the application starts at 0xD000. `--write-app` writes the
-install image from 0xC000. Given the application alone (`rfoundry_<board>.bin`), the tool makes the install image itself:
-from `rfoundry_<board>_install.bin` next to it when that holds the same application (a changed BL2 then goes in too),
-else from the BL2 the radio holds, read back and checked by its first word. A radio with neither is refused before
-anything is erased: the application alone at 0xC000 leaves the radio in its update loader (white screen, red LED) until
-an IAP install. The board profile says which radios have a BL2; on one without a profile, the word at 0xC000 does.
-`f4stub.py` does the same for the Arm radios with a BL2, and also refuses an image linked to start at the application
-base (a build from before the BL2), by its reset vector.
+install image from 0xC000. Given the application alone (`rfoundry_<board>.bin`), the tool installs
+`rfoundry_<board>_install.bin` from the same directory when its application part is byte for byte the same, and refuses
+otherwise, before anything is erased. The tool never works out where an application runs: an image linked for the
+application base and written after the BL2 starts and crashes, and the application alone at 0xC000 leaves the radio in
+its update loader (white screen, red LED) until an IAP install. The board profile says which radios have a BL2; on one
+without a profile, the word at 0xC000 does. `f4stub.py` does the same for the Arm radios with a BL2.
 
 ### Older stubs
 

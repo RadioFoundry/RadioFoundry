@@ -24,6 +24,7 @@ needs only Python 3 and pyserial.
 import argparse
 import base64
 import hashlib
+import io
 import os
 import re
 import sys
@@ -409,6 +410,10 @@ TIMER2_VALUE = 0x14000018           # timer 2 current value (counts down; the st
 # checked on the radio). A board profile names its own (pins.h): on another radio these pins may be anything
 LED_RED, LED_GREEN = 33, 32
 OK, BADSUM, BADOP, SPITIMEOUT, TOOLONG, NOWEL = 0x05, 0x0A, 0x0B, 0x0C, 0x0E, 0x0F
+# BADOP is the stub's answer to any request it can't parse: an unknown op, a wrong length or an argument out of range
+# (a reply larger than its frame buffer, for one)
+STATUS_TEXT = {BADSUM: "checksum wrong", BADOP: "unknown op, or a length or argument out of range",
+               SPITIMEOUT: "SPI timeout", TOOLONG: "request too long", NOWEL: "flash not write-enabled"}
 # A NAND sector read or checksum (NAND_FLAG): a page of it has more bit errors than the chip's ECC corrects. It reads the
 # same every time, so it is never asked for again: nand_raw takes the pages as the chip holds them instead
 ECC = 0x0D
@@ -1285,7 +1290,8 @@ class Radio:
                 self.link_score = max(0, self.link_score - 1)
                 return body
             if status is not None:
-                raise StatusError("stub op 0x%02X refused: status 0x%02X" % (op, status), status)
+                raise StatusError("stub op 0x%02X refused: status 0x%02X (%s)" % (op, status, STATUS_TEXT.get(
+                    status, "unknown status")), status)
             why = body
             self.retried += 1
             if self.raised():
@@ -3935,22 +3941,15 @@ def self_test():
                       "the board's BL2 decides, not the blank flash: %s" % e)
             radio.images["progmem"] = bytes(pm)
             size = prof["bl2"][0]
-            held = lambda n: r.read_flash("progmem", APP_START, n)
-            got = with_bl2(alone[size:], prof["bl2"], held, log=lambda m: None)
-            check(got[:size] == pm[APP_START:APP_START + size] and got[size:] == alone[size:],
-                  "the application alone takes the BL2 the radio holds")
-            nw, nk = r.write_image(got)
-            check(r.read_flash("progmem", APP_START, size) == pm[APP_START:APP_START + size],
-                  "the application alone is written after the BL2 the radio holds, which stays")
-            radio.images["progmem"] = bytes(stopped)
             inst = bytes(pm[APP_START:APP_START + size]) + alone[size:]
-            check(with_bl2(alone[size:], prof["bl2"], held, install=inst, log=lambda m: None) == inst,
-                  "no BL2 on the radio: the install image next to the application is taken")
-            try:
-                with_bl2(alone[size:], prof["bl2"], held, install=inst[:-1] + b"\x00", log=lambda m: None)
-                check(False, "an install image holding another application is not taken")
-            except Refusal as e:
-                check("_install.bin" in str(e), "no BL2 on the radio, no matching install image: refused (%s)" % e)
+            check(with_bl2(alone[size:], prof["bl2"], install=inst, log=lambda m: None) == inst,
+                  "the application alone: the install image next to it that holds it is taken")
+            for other, what in ((None, "none"), (inst[:-1] + b"\x00", "one holding another application")):
+                try:
+                    with_bl2(alone[size:], prof["bl2"], install=other, log=lambda m: None)
+                    check(False, "the application alone with %s beside it is refused" % what)
+                except Refusal as e:
+                    check("_install.bin" in str(e), "the application alone, %s beside it: refused (%s)" % (what, e))
             radio.images["progmem"] = bytes(pm)
             app = alone
             nw, nk = r.write_image(app, replace_stage=True)
@@ -4991,38 +4990,22 @@ def sibling_install(path):
         return None
 
 
-def with_bl2(image, bl2, read_held, install=None, base=None, name="radio", board_id="<board>", log=print):
-    """--write-app's image as an install image, on a board that starts its firmware through RadioFoundry's BL2 (bl2:
-    (size, first bytes); None: the image as it is). An install image comes back as it is, and the installers keep a BL2
-    the radio already holds. The application alone takes the install image next to it when that holds this application
-    (install: its bytes), so a changed BL2 goes in too; else the BL2 the radio holds (read_held(size): the flash at the
-    application base), so the stage stays. A radio with neither is refused, before anything is written: the application
-    alone over the application base would leave the radio dark until its factory update mode.
-    base: on an Arm board, the application base. The image's reset vector then has to lie past the BL2, so a build
-    linked without a BL2 (an older release) is refused, not written after one; the BL2 read back has to start in its own
-    span"""
+def with_bl2(image, bl2, install=None, name="radio", board_id="<board>", log=print):
+    """--write-app's image on a board that starts its firmware through RadioFoundry's BL2 (bl2: (size, first bytes);
+    None: the image as it is). An install image comes back as it is (the installers keep a BL2 the radio already holds).
+    The application alone is taken only as the install image make wrote next to it (install: its bytes) when that holds
+    exactly this application: where an application runs is never guessed, as one written after the BL2 that was linked
+    for the application base starts and crashes. Anything else is refused before the radio is touched"""
     if bl2 is None:
         return image
     size, sig = bl2
     if image.startswith(sig):
         return image
-    if base is not None:
-        reset = int.from_bytes(image[4:8], "little") & ~1 if len(image) >= 8 else 0
-        if not base + size <= reset < base + size + len(image):
-            raise Refusal("this image is linked to start at 0x%08X, where the %s keeps RadioFoundry's BL2: a build "
-                          "from before the BL2. Install a current build (rfoundry_%s_install.bin). Nothing was written"
-                          % (base, name, board_id))
     if install is not None and install.startswith(sig) and install[size:] == image:
-        log("the install image next to it holds this application: installing that, with its BL2")
+        log("installing the install image next to it, which holds this application and the BL2")
         return install
-    held = read_held(size)
-    reset = int.from_bytes(held[4:8], "little") & ~1 if len(held) >= 8 else 0
-    if len(held) == size and held.startswith(sig) and (base is None or base <= reset < base + size):
-        log("the radio holds RadioFoundry's BL2: it stays, and the application is written after it")
-        return bytes(held) + image
-    raise Refusal("the %s starts its firmware through RadioFoundry's BL2, and the radio holds none (an older "
-                  "release, or an install that stopped part way): install rfoundry_%s_install.bin, which carries "
-                  "it. Nothing was written" % (name, board_id))
+    raise Refusal("the %s starts its firmware through RadioFoundry's BL2: install rfoundry_%s_install.bin, which "
+                  "carries it, not the application alone. Nothing was written" % (name, board_id))
 
 
 def find_running_radio():
@@ -5215,7 +5198,7 @@ def main(argv=None, raise_errors=False):
             reopen = f4stub.PortFollower(serial, a.port)
         radio = Radio(port, retries=a.retries, reopen=None if a.port.startswith("udp:") else reopen)
         if not a.port.startswith("udp:") and not (a.via_bridge or (C7_BOARDS.get(a.board) or {}).get("part_of")):
-            if pick_route(radio, a) == "rfoundry" and only_boot:
+            if pick_route(radio, a, log=(lambda m: None) if only_boot else print) == "rfoundry" and only_boot:
                 print("RadioFoundry (or its BL2) answers: no loader to leave")
                 return 0
         # The Cortex-M radios (STM32F4, GD32F30x, AT32F43x) run their own stub over USB: stub/f4stub.py
@@ -5320,8 +5303,12 @@ def main(argv=None, raise_errors=False):
                     print("warning: %s; writing it anyway (--force)" % why)
             prof = radio.profile or {}
             bid = a.board or next((k for k, b in C7_BOARDS.items() if b is radio.profile), "<board>")
-            image = with_bl2(image, prof.get("bl2"), lambda n: radio.read_flash("progmem", APP_START, n),
-                             sibling_install(a.write_app), name=prof.get("name", "radio"), board_id=bid)
+            try:
+                image = with_bl2(image, prof.get("bl2"), sibling_install(a.write_app), name=prof.get("name", "radio"),
+                                 board_id=bid)
+            except Refusal:
+                leave_untouched(radio, a.board)  # nothing written: back into the firmware as it was
+                raise
             t0 = time.monotonic()
             try:
                 nw, nk = install_app(radio, image, False, lambda i, n: print(

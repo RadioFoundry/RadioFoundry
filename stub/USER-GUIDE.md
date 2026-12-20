@@ -74,10 +74,10 @@ it is, and whether the radio starts through RadioFoundry's BL2. The same command
 `rfoundry flash rfoundry_dm1801pro.bin --board dm1801pro --port PORT` does the same, and checks the radio
 afterwards ([tools/rfoundry/README.md](../tools/rfoundry/README.md#the-dm-1801-pro)).
 
-**Radios with a BL2** (see [README.md, The BL2](README.md#the-bl2)): give either build. The install image
-(`rfoundry_<board>_install.bin`) carries the BL2. With the application alone (`rfoundry_<board>.bin`), the tool uses the
-install image next to it, or else keeps the BL2 the radio holds. A radio without a BL2 needs the install image, and the
-tool says so before writing anything. On the DB25-D, the script `db25d_update.sh IMAGE PORT` also checks that the radio
+**Radios with a BL2** (see [README.md, The BL2](README.md#the-bl2)): install the install image
+(`rfoundry_<board>_install.bin`), which carries the BL2. Given the application alone (`rfoundry_<board>.bin`), the tool
+installs the install image next to it when that holds the same application, and otherwise refuses before writing
+anything. On the DB25-D, the script `db25d_update.sh IMAGE PORT` also checks that the radio
 answers after the restart. The tool picks the loader that matches the running build by
 itself (a build with DMR keeps it in a different place than one without), so the same command installs a DMR build over
 a build without DMR, one DMR build over another, and a build without DMR over a DMR build. Use `--rfoundry-stub FILE` only

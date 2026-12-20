@@ -1741,10 +1741,13 @@ def run(a, port, reopen, log=print):
     if a.write_app:
         if board is None:
             raise F4Error("which radio? pass --board (%s)" % ", ".join(sorted(BOARDS)))
-        base = BOARDS[board]["boot_end"]
-        data = stubtool.with_bl2(open(a.write_app, "rb").read(), BOARDS[board].get("bl2"),
-                                 lambda n: radio.read_flash(base, n), stubtool.sibling_install(a.write_app), base=base,
-                                 name=BOARDS[board]["name"], board_id=board, log=log)
+        try:
+            data = stubtool.with_bl2(open(a.write_app, "rb").read(), BOARDS[board].get("bl2"),
+                                     stubtool.sibling_install(a.write_app), name=BOARDS[board]["name"], board_id=board,
+                                     log=log)
+        except stubtool.Refusal:
+            leave_stub(radio, a, board, log)   # nothing written: back into the firmware as it was
+            raise
         segs = load_segments(a.write_app, board, stubtool.stamp_app(data, getattr(a, "model", None), radio, log))
         t0 = time.monotonic()
         try:
@@ -2283,26 +2286,16 @@ def self_test():
             check("_install.bin" in str(e), "%s: the refusal names the install image (%s)" % (bid, e))
         check_bl2(bid, [(base, body)], replace=True)
         quiet = lambda m: None
-        held = lambda n: bytes(stage)[:n]
-        body = body + b"\x00" * 0x400            # long enough to hold its reset handler
-        got = stubtool.with_bl2(body, (size, sig), held, base=base, log=quiet)
-        check(got == bytes(stage) + body, "%s: the application alone takes the BL2 the radio holds" % bid)
-        try:
-            stubtool.with_bl2(body, (size, sig), lambda n: b"\xff" * n, base=base, log=quiet)
-            check(False, "%s: the application alone on a radio without a BL2 is refused" % bid)
-        except stubtool.Refusal as e:
-            check("_install.bin" in str(e), "%s: no BL2 on the radio: refused, naming the install image (%s)" % (bid, e))
         inst = bytes(stage) + body
-        check(stubtool.with_bl2(body, (size, sig), lambda n: b"\xff" * n, install=inst, base=base, log=quiet) == inst,
-              "%s: no BL2 on the radio: the install image next to the application is taken" % bid)
-        old = (0x20000800).to_bytes(4, "little") + (base + 0x201).to_bytes(4, "little") + b"\x00" * 56
-        try:
-            stubtool.with_bl2(old, (size, sig), held, base=base, log=quiet)
-            check(False, "%s: a build linked at the application base (no BL2) is refused" % bid)
-        except stubtool.Refusal as e:
-            check("before the BL2" in str(e), "%s: a build from before the BL2 is refused (%s)" % (bid, e))
-        check(stubtool.with_bl2(inst, (size, sig), held, base=base, log=quiet) == inst,
-              "%s: an install image goes as it is" % bid)
+        check(stubtool.with_bl2(inst, (size, sig), log=quiet) == inst, "%s: an install image goes as it is" % bid)
+        check(stubtool.with_bl2(body, (size, sig), install=inst, log=quiet) == inst,
+              "%s: the application alone: the install image next to it that holds it is taken" % bid)
+        for other in (None, inst + b"\x00"):
+            try:
+                stubtool.with_bl2(body, (size, sig), install=other, log=quiet)
+                check(False, "%s: the application alone without its install image is refused" % bid)
+            except stubtool.Refusal as e:
+                check("_install.bin" in str(e), "%s: refused, naming the install image (%s)" % (bid, e))
     check(BOARDS["dm1701"].get("bl2") is None, "dm1701: no BL2, nothing to check")
     check_bl2("dm1701", [(APP_BASE, app(5000, 3))])
     short = os.path.join(tmp, "short_codec.bin")
