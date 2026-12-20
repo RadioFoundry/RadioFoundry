@@ -84,7 +84,9 @@ typedef struct {
 	uint32_t begins, begin_fails;
 	uint32_t voice_switches;	// the PCM stream handed from one vocoder to the other
 	uint32_t voice_waits;		// voice frames dropped before the stream was with their vocoder
+#if CONFIG_YSF_GM
 	uint32_t gm_packets, sms_rx, sms_tx, ack_rx, ack_tx;
+#endif
 } radio_ysf_stats_t;
 
 #define RADIO_YSF_MSG_MAX	8
@@ -123,10 +125,15 @@ typedef struct {
 
 #if CONFIG_YSF
 #include "radio/radio_air.h"
+#if CONFIG_YSF_GM
 #include "ysf/ysf_gm.h"
+#endif
 #include "ysf/ysf_wx.h"
 
+#if CONFIG_YSF_GM
 void radio_ysf_set_lock(void (*lock_fn)(void), void (*unlock_fn)(void));
+void radio_ysf_set_beacon_reply(bool on);
+bool radio_ysf_beacon_reply(void);
 uint8_t radio_ysf_msg_count(void);
 uint8_t radio_ysf_msg_unread(void);
 bool radio_ysf_msg_get(uint8_t i, radio_ysf_msg_t *out, bool mark_read);
@@ -138,6 +145,7 @@ void radio_ysf_msg_last_event(radio_ysf_msg_ev_t *out);
 // Radio task: arm an outgoing GM text message (empty/NULL dst_call sends to All), or arm a due automatic ACK/beacon
 bool radio_ysf_sms_arm(const char *dst_rid, const char *dst_call, const char *text);
 bool radio_ysf_auto_tx_arm(uint32_t now_ms);
+#endif
 
 // Rooms (docs/spec/ysf.md 9): what the node said last, and what was asked of it
 typedef struct {

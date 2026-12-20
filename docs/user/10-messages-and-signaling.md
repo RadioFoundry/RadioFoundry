@@ -108,6 +108,9 @@ Messages sent to **All** transmit once and show `"Sent to All"`. Messages sent t
 radio's Group Monitor acknowledgment and report `"Delivered to ..."` or `"No answer from ..."`. When an individual YSF
 message addressed to your radio arrives, the radio sends the acknowledgment automatically after reception ends.
 
+To have the radio also reply to incoming Group Monitor presence beacons so other GM radios list it, turn on
+**Settings > Connections > Answer YSF beacons** (off by default).
+
 ## Message formats
 
 **Settings > Connections > Message format** picks the encoding of new DMR messages. The setting does not affect

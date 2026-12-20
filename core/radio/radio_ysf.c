@@ -35,15 +35,25 @@ _Static_assert(RADIO_YSF_RID_LEN == YSF_RID_LEN && RADIO_YSF_CALL_LEN == YSF_CS_
 
 
 static radio_ysf_settings_t set;
-// Short DT 1 data transmissions (Rooms commands, GM text messages, automatic ACKs and GM beacon replies)
-enum { DTX_NONE = 0, DTX_WX, DTX_SMS, DTX_AUTO };
+// Short DT 1 data transmissions (Rooms commands; GM text messages, automatic ACKs and GM beacon replies with CONFIG_YSF_GM)
+enum {
+	DTX_NONE = 0,
+	DTX_WX,
+#if CONFIG_YSF_GM
+	DTX_SMS,
+	DTX_AUTO,
+#endif
+};
 static uint8_t data_tx_buf[YSF_DATA_MAX], data_tx_len, data_tx_kind, active_dtx;
-static bool auto_is_ack;
 static uint8_t wx_cmd = YSF_WX_NONE;
 static uint32_t wx_arg;
 static uint16_t wx_first = 1;		// the first entry of the list asked for last: rooms_first once its answer is here
 static radio_ysf_wx_t wx_state = { .asked_cmd = YSF_WX_NONE };
 static volatile uint8_t wx_seq;
+
+#if CONFIG_YSF_GM
+static bool auto_is_ack;
+static bool gm_beacon_reply;		// opt-in (off by default): reply to GM 0x47/0x63 presence beacons
 
 // Group Monitor peers, SMS inbox and delivery state (guarded by ysf_lock when set)
 static void (*ysf_lock)(void);
@@ -85,6 +95,7 @@ static uint32_t auto_bcn_at, auto_bcn_queued_ms, last_bcn_tx_ms;
 static char dup_rx_id[YSF_GM_MSG_ID_LEN + 1];
 static char dup_rx_rid[RADIO_YSF_RID_LEN + 1];
 static uint32_t dup_rx_ms;
+#endif	// CONFIG_YSF_GM
 
 // This radio's RID and where it came from: worked out on the radio task only (init, and again at each begin while
 // it is the fallback, which follows the codeplug); other tasks copy it under rid_seq (odd while it is written)
@@ -96,10 +107,30 @@ static radio_ysf_stats_t stats;
 static ysf_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
 static radio_air_counts_t air_base;	// the same for the engine's and the session's
 
+#if CONFIG_YSF_GM
 void radio_ysf_set_lock(void (*lock_fn)(void), void (*unlock_fn)(void))
 {
 	ysf_lock = lock_fn;
 	ysf_unlock = unlock_fn;
+}
+
+void radio_ysf_set_beacon_reply(bool on)
+{
+	YLOCK();
+	gm_beacon_reply = on;
+	if (!on)
+		auto_bcn_due = false;
+	YUNLOCK();
+}
+
+bool radio_ysf_beacon_reply(void)
+{
+	bool on;
+
+	YLOCK();
+	on = gm_beacon_reply;
+	YUNLOCK();
+	return on;
 }
 
 static void emit_msg_ev_locked(uint8_t kind, const char *peer, const char *text)
@@ -147,6 +178,7 @@ static void peer_learn(const char *src_call, const char *src_rid, uint32_t now_m
 	peers[0].ms = now_ms;
 	YUNLOCK();
 }
+#endif	// CONFIG_YSF_GM
 
 static void rid_update(void)
 {
@@ -176,7 +208,9 @@ void radio_ysf_init(void)
 	data_tx_kind = active_dtx = DTX_NONE;
 	data_tx_len = 0;
 	wx_cmd = YSF_WX_NONE;
+#if CONFIG_YSF_GM
 	YLOCK();
+	gm_beacon_reply = false;
 	npeers = 0;
 	nmsg = 0;
 	memset(&last_msg_ev, 0, sizeof last_msg_ev);
@@ -186,6 +220,7 @@ void radio_ysf_init(void)
 	last_bcn_tx_ms = 0;
 	dup_rx_id[0] = '\0';
 	YUNLOCK();
+#endif
 	rid_update();		// the chip's ID now; a fallback is worked out again at each begin, once the codeplug is read
 }
 
@@ -414,14 +449,18 @@ static void v_kind(const ysf_call_t *c, bool start)
 static void v_start(const ysf_call_t *c, void *ctx)
 {
 	(void)ctx;
+#if CONFIG_YSF_GM
 	peer_learn(c->src, c->src_id, hal_millis());
+#endif
 	v_kind(c, true);
 }
 
 static void v_update(const ysf_call_t *c, void *ctx)
 {
 	(void)ctx;
+#if CONFIG_YSF_GM
 	peer_learn(c->src, c->src_id, hal_millis());
+#endif
 	v_kind(c, false);
 }
 
@@ -514,6 +553,7 @@ static void v_wx(const ysf_wx_t *w, void *ctx)
 	wx_seq++;
 }
 
+#if CONFIG_YSF_GM
 static void v_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx)
 {
 	uint32_t now = hal_millis();
@@ -528,7 +568,8 @@ static void v_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx)
 
 	YLOCK();
 	if (g->kind == YSF_GM_BEACON) {
-		if (!auto_ack_due && (last_bcn_tx_ms == 0 || (uint32_t)(now - last_bcn_tx_ms) >= AUTO_BCN_MIN_GAP_MS)) {
+		if (gm_beacon_reply && !auto_ack_due &&
+		    (last_bcn_tx_ms == 0 || (uint32_t)(now - last_bcn_tx_ms) >= AUTO_BCN_MIN_GAP_MS)) {
 			auto_bcn_due = true;
 			auto_bcn_at = 0;
 			auto_bcn_queued_ms = now;
@@ -592,6 +633,11 @@ static void v_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx)
 static const ysf_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, v_vw, v_end, v_tx, v_wx, v_gm };
 // A board whose vocoder lends no memory: VW calls show, and don't play
 static const ysf_engine_hooks_t dn_hooks = { v_start, v_update, v_voice, NULL, v_end, v_tx, v_wx, v_gm };
+#else
+static const ysf_engine_hooks_t voice_hooks = { v_start, v_update, v_voice, v_vw, v_end, v_tx, v_wx, NULL };
+// A board whose vocoder lends no memory: VW calls show, and don't play
+static const ysf_engine_hooks_t dn_hooks = { v_start, v_update, v_voice, NULL, v_end, v_tx, v_wx, NULL };
+#endif	// CONFIG_YSF_GM
 
 bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text)
 {
@@ -602,6 +648,7 @@ bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text)
 	return data_tx_len != 0;
 }
 
+#if CONFIG_YSF_GM
 bool radio_ysf_sms_arm(const char *dst_rid, const char *dst_call, const char *text)
 {
 	bool bcast = dst_call == NULL || dst_call[0] == '\0' || dst_call[0] == '*';
@@ -632,7 +679,7 @@ bool radio_ysf_auto_tx_arm(uint32_t now_ms)
 	YLOCK();
 	if (auto_ack_due && (uint32_t)(now_ms - auto_ack_queued_ms) > AUTO_EXPIRE_MS)
 		auto_ack_due = false;
-	if (auto_bcn_due && (uint32_t)(now_ms - auto_bcn_queued_ms) > AUTO_EXPIRE_MS)
+	if (!gm_beacon_reply || (auto_bcn_due && (uint32_t)(now_ms - auto_bcn_queued_ms) > AUTO_EXPIRE_MS))
 		auto_bcn_due = false;
 	if (auto_ack_due) {
 		if (auto_ack_at == 0) {
@@ -661,17 +708,24 @@ bool radio_ysf_auto_tx_arm(uint32_t now_ms)
 	YUNLOCK();
 	return armed;
 }
+#endif	// CONFIG_YSF_GM
 
 void radio_ysf_wx_disarm(void)
 {
+#if CONFIG_YSF_GM
 	YLOCK();
 	if (data_tx_kind == DTX_SMS && sms_tx_state == SMS_ARMED)
 		sms_tx_state = SMS_IDLE;
 	data_tx_kind = DTX_NONE;
 	wx_cmd = YSF_WX_NONE;
 	YUNLOCK();
+#else
+	data_tx_kind = DTX_NONE;
+	wx_cmd = YSF_WX_NONE;
+#endif
 }
 
+#if CONFIG_YSF_GM
 uint8_t radio_ysf_msg_count(void)
 {
 	YLOCK();
@@ -769,6 +823,7 @@ void radio_ysf_msg_last_event(radio_ysf_msg_ev_t *out)
 	*out = last_msg_ev;
 	YUNLOCK();
 }
+#endif	// CONFIG_YSF_GM
 
 void radio_ysf_wx(radio_ysf_wx_t *out)
 {
@@ -906,7 +961,9 @@ static void count(const ysf_engine_view_t *ev)
 	stats.vd1 += c->vd1 - call_base.vd1;
 	stats.vd1_bits += c->vd1_bits - call_base.vd1_bits;
 	stats.vd1_bad += c->vd1_bad - call_base.vd1_bad;
+#if CONFIG_YSF_GM
 	stats.gm_packets += c->gm_packets - call_base.gm_packets;
+#endif
 	call_base = *c;
 }
 
@@ -1012,12 +1069,14 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 	if (weak)
 		n.flags |= RADIO_YSF_RID_WEAK;
 	n.fit = (uint16_t)radio_ysf_fit();
+#if CONFIG_YSF_GM
 	YLOCK();
 	if (sms_tx_state == SMS_WAIT_ACK && (int32_t)(hal_millis() - sms_ack_deadline) >= 0) {
 		sms_tx_state = SMS_IDLE;
 		emit_msg_ev_locked(RADIO_YSF_MSG_EV_NO_ANSWER, sms_tx_peer, NULL);
 	}
 	YUNLOCK();
+#endif
 	bool changed = memcmp(&n, v, sizeof n) != 0;
 #if CONFIG_APRS_RX
 	// A caller's position into the APRS station list, as DMR's; not our own call coming back
@@ -1045,21 +1104,25 @@ static bool ysf_tx_prepare(void)
 		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
 		// path): started for a short data transmission too, its frames never read. tx_clear and tx_abort end it
 		if (radio_air_voice_modem() && !radio_air_voice_tx(true)) {
+#if CONFIG_YSF_GM
 			if (kind == DTX_SMS) {
 				YLOCK();
 				sms_tx_state = SMS_IDLE;
 				YUNLOCK();
 			}
+#endif
 			return false;
 		}
 		if (!ysf_engine_tx_prepare_data(eng, data_tx_buf, data_tx_len)) {
 			if (radio_air_voice_modem())
 				radio_air_voice_tx(false);
+#if CONFIG_YSF_GM
 			if (kind == DTX_SMS) {
 				YLOCK();
 				sms_tx_state = SMS_IDLE;
 				YUNLOCK();
 			}
+#endif
 			return false;
 		}
 		active_dtx = kind;
@@ -1072,6 +1135,7 @@ static bool ysf_tx_prepare(void)
 				eng->rx.wx.list_keep = false;
 			}
 			wx_seq++;
+#if CONFIG_YSF_GM
 		} else if (kind == DTX_SMS) {
 			stats.sms_tx++;
 			YLOCK();
@@ -1080,6 +1144,7 @@ static bool ysf_tx_prepare(void)
 			YUNLOCK();
 		} else if (kind == DTX_AUTO && auto_is_ack) {
 			stats.ack_tx++;
+#endif
 		}
 		return true;
 	}
@@ -1121,11 +1186,13 @@ static void ysf_tx_abort(void)
 		voice_tx(false);
 		ysf_engine_tx_abort(eng);
 	}
+#if CONFIG_YSF_GM
 	if (active_dtx == DTX_SMS) {
 		YLOCK();
 		sms_tx_state = SMS_IDLE;
 		YUNLOCK();
 	}
+#endif
 	active_dtx = DTX_NONE;
 }
 
@@ -1136,12 +1203,15 @@ static uint8_t ysf_tx_state(void)
 
 static void ysf_tx_clear(void)
 {
+#if CONFIG_YSF_GM
 	bool failed = eng != NULL && ysf_engine_tx_failed(eng);
+#endif
 
 	if (eng != NULL) {
 		voice_tx(false);
 		ysf_engine_tx_clear(eng);
 	}
+#if CONFIG_YSF_GM
 	if (active_dtx == DTX_SMS) {
 		YLOCK();
 		if (sms_tx_state == SMS_ON_AIR) {
@@ -1158,6 +1228,7 @@ static void ysf_tx_clear(void)
 		}
 		YUNLOCK();
 	}
+#endif
 	active_dtx = DTX_NONE;
 }
 

@@ -380,13 +380,16 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 		return;
 	}
 	{
+#if CONFIG_YSF_GM
 		bool valid_dt1 = c->wx.on && !c->wx.broken && c->wx.end != 0;
 		uint16_t gm_end = c->wx.end;
+#endif
 
 		if (ysf_wx_rx_end(&c->wx)) {
 			c->stats.wx_replies++;
 			if (c->sink->wx)
 				c->sink->wx(&c->wx.out, c->ctx);
+#if CONFIG_YSF_GM
 		} else if (valid_dt1) {
 			ysf_gm_t gm;
 
@@ -395,6 +398,7 @@ static void on_data(ysf_call_rx_t *c, const ysf_rx_frame_t *f)
 				if (c->sink->gm)
 					c->sink->gm(&gm, &c->call, c->ctx);
 			}
+#endif
 		}
 	}
 	if (f->fich.fi == YSF_FI_TERM)

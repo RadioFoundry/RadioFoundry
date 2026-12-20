@@ -224,7 +224,7 @@ msgctxt "YSF_BANNER_MSG_FROM"
 msgid "YSF message from "
 msgstr "YSF 信息来自 "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
+#: core/ui/ui_app.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "TOAST_SAVE_FAILED"
 msgid "Couldn't save: try again"
 msgstr "保存失败：请重试"
@@ -2076,8 +2076,8 @@ msgstr "暂时不能通话"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_MSG_TOAST_YSF_ONLY"
-msgid "Messages: on a YSF channel"
-msgstr "消息：仅限 YSF 信道"
+msgid "Select a YSF channel to send YSF messages"
+msgstr "选择 YSF 信道发送 YSF 消息"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
@@ -4558,6 +4558,11 @@ msgstr "应答呼叫提示"
 msgctxt "SET_LABEL_TFTP_CODEPLUG_WRITE"
 msgid "TFTP codeplug write"
 msgstr "TFTP 写入电台频率"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_ANSWER_YSF_BEACONS"
+msgid "Answer YSF beacons"
+msgstr "应答 YSF 信标"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MESSAGE_FORMAT"

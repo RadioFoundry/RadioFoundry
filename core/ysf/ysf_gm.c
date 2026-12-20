@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // YSF Group Monitor (0x47) beacons, text messages and acknowledgments (ysf_gm.h, docs/spec/ysf-app.md 4).
 #include "ysf/ysf_gm.h"
+#if CONFIG_YSF_GM
 
 #include <string.h>
 
@@ -207,3 +208,4 @@ bool ysf_gm_parse(const uint8_t *raw, uint16_t end_plus1, ysf_gm_t *out)
 		return false;
 	}
 }
+#endif	// CONFIG_YSF_GM

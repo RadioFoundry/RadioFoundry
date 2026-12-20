@@ -85,11 +85,13 @@ static radio_nxdn_settings_t pending_nxdn;	// radio_req_nxdn_settings -> the rad
 #if CONFIG_YSF
 static radio_ysf_settings_t pending_ysf;	// radio_req_ysf_settings -> the radio task, under view_lock
 static struct { uint8_t cmd; uint32_t arg; char text[YSF_WX_TEXT_LEN + 1]; } pending_wx;	// radio_req_ysf_wx
+#if CONFIG_YSF_GM
 static struct {
 	char dst_rid[RADIO_YSF_RID_LEN + 1];
 	char dst_call[RADIO_YSF_CALL_LEN + 1];
 	char text[RADIO_YSF_TEXT_MAX + 1];
 } pending_ysf_sms;	// radio_req_ysf_sms
+#endif
 #endif
 #if CONFIG_AIR_RAW
 static volatile bool bench_held, bench_keyed;	// published sm.air_bench, sm.bench_keyed
@@ -313,7 +315,7 @@ static void __attribute__((noinline)) loop_run(TickType_t now, TickType_t tick_p
 	}
 }
 
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 static bool __attribute__((noinline)) arm_pending_ysf_sms(void)
 {
 	char dst_rid[RADIO_YSF_RID_LEN + 1];
@@ -391,9 +393,11 @@ static void radio_task(void *arg)
 					xSemaphoreGive(view_lock);
 					if (radio_ysf_wx_arm(wcmd, warg, text))
 						radio_sm_request(&sm, &req, hal_millis());
+#if CONFIG_YSF_GM
 				} else if (req.type == RREQ_YSF_SMS) {
 					if (arm_pending_ysf_sms())
 						radio_sm_request(&sm, &req, hal_millis());
+#endif
 #endif
 				} else if (req.type == RREQ_SETTINGS) {
 					apply_pending_settings();
@@ -454,7 +458,7 @@ static void data_lock(void) { vTaskSuspendAll(); }
 static void data_unlock(void) { (void)xTaskResumeAll(); }
 #endif
 
-#if CONFIG_POSITION || CONFIG_YSF
+#if CONFIG_POSITION || CONFIG_YSF_GM
 // The position service's, APRS engine's and YSF inbox's any-task calls: short copies, the same way
 static void copy_lock(void) { vTaskSuspendAll(); }
 static void copy_unlock(void) { (void)xTaskResumeAll(); }
@@ -478,7 +482,7 @@ void radio_core_start(void)
 #if CONFIG_POSITION
 	position_set_lock(copy_lock, copy_unlock);
 #endif
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	radio_ysf_set_lock(copy_lock, copy_unlock);
 #endif
 #if CONFIG_DMR_DATA_CORE
@@ -913,6 +917,7 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 	post(RREQ_YSF_WX, 0, pdMS_TO_TICKS(50));
 }
 
+#if CONFIG_YSF_GM
 void radio_req_ysf_sms(const char *dst_rid, const char *dst_call, const char *text)
 {
 	if (view_lock == NULL || text == NULL || text[0] == '\0') {
@@ -928,6 +933,7 @@ void radio_req_ysf_sms(const char *dst_rid, const char *dst_call, const char *te
 	xSemaphoreGive(view_lock);
 	post(RREQ_YSF_SMS, 0, pdMS_TO_TICKS(50));
 }
+#endif
 #endif
 
 #if CONFIG_AIR_RAW

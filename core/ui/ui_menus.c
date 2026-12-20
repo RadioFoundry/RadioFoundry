@@ -422,7 +422,7 @@ static char aprs_to[AX25_CALL_LEN + 4];
 static char aprs_compose_to[AX25_CALL_LEN + 4];
 static uint8_t aprs_message_flags;
 static uint8_t compose_mode;
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 static char ysf_to_call[RADIO_YSF_CALL_LEN + 1];
 static char ysf_to_rid[RADIO_YSF_RID_LEN + 1];
 static char ysf_compose_call[RADIO_YSF_CALL_LEN + 1];
@@ -431,11 +431,11 @@ static char ysf_compose_rid[RADIO_YSF_RID_LEN + 1];
 #if CONFIG_APRS_AFSK
 static void ui_text_open_to(char *target, uint8_t max);
 #endif
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF_GM
 static void ui_text_open_message(uint8_t max);
 #endif
 static bool compose_aprs(void) { return compose_mode == COMPOSE_APRS; }
-static bool compose_ysf(void) { return CONFIG_YSF && compose_mode == COMPOSE_YSF; }
+static bool compose_ysf(void) { return CONFIG_YSF_GM && compose_mode == COMPOSE_YSF; }
 
 void ui_aprs_compose(const char *call)
 {
@@ -443,13 +443,13 @@ void ui_aprs_compose(const char *call)
 	ui_push(SCR_COMPOSE, COMPOSE_APRS);
 }
 
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 static bool ysf_sms_ready(void)
 {
 	const radio_view_t *v = ui_view();
 
 	if (v->ch.mode != RADIO_MODE_YSF) {
-		ui_toast(TR(YSF_MSG_TOAST_YSF_ONLY, "Messages: on a YSF channel"));
+		ui_toast(TR(YSF_MSG_TOAST_YSF_ONLY, "Select a YSF channel to send YSF messages"));
 		return false;
 	}
 	if ((v->ysf.flags & RADIO_YSF_NO_CALL) != 0) {
@@ -560,7 +560,7 @@ static void compose_item(uint16_t i, ui_item_t *it)
 		}
 		i--;
 	}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	if (compose_ysf()) {
 		if (i == 0) {
 			str_copy(it->label, sizeof it->label, TR(MSG_TITLE_TO, "To"));
@@ -594,7 +594,7 @@ static void send_text(const char *text, bool aprs, int reply_id)
 {
 	static char msg[40];
 	char name[24];
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	if (compose_ysf() && reply_id < 0 && !aprs) {
 		send_ysf_text(ysf_to_rid, ysf_to_call, text);
 		return;
@@ -643,7 +643,7 @@ static void compose_select(uint16_t i, bool hold)
 		}
 		i--;
 	}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	if (compose_ysf()) {
 		if (i == 0) {
 			ysf_cycle_to(1);
@@ -653,7 +653,7 @@ static void compose_select(uint16_t i, bool hold)
 	}
 #endif
 	if (i < CANNED_N) {
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 		if (compose_ysf()) {
 			send_ysf_text(ysf_to_rid, ysf_to_call, tr(canned[i]));
 			return;
@@ -662,7 +662,7 @@ static void compose_select(uint16_t i, bool hold)
 		send_text(tr(canned[i]), compose_aprs(), -1);
 	}
 	else if (i == CANNED_N) {
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF_GM
 		uint8_t max = compose_aprs() ? APRS_MSG_TEXT_MAX :
 			      compose_ysf() ? RADIO_YSF_TEXT_MAX : UI_MSG_TEXT_MAX;
 		ui_text_open_message(max);
@@ -674,7 +674,7 @@ static void compose_select(uint16_t i, bool hold)
 
 static bool compose_key(const input_event_t *ev)
 {
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	if (compose_ysf() && ui_frame()->focus == 0 &&
 	    (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT)) {
 		if (ev->action == ACT_NAV_LEFT) {
@@ -699,7 +699,7 @@ static const char *compose_title(void)
 	static char t[32];
 	if (compose_aprs())
 		str_copy(t, sizeof t, aprs_to[0] ? aprs_to : TR(TEXT_TITLE_CALLSIGN, "Callsign"));
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	else if (compose_ysf())
 		str_copy(t, sizeof t, ysf_to_call[0] ? ysf_to_call : TR(QUICK_VALUE_ALL, "All"));
 #endif
@@ -714,7 +714,7 @@ static void compose_enter(void)
 	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
 	aprs_compose_to[0] = 0;
 	aprs_message_flags = APRS_MSG_ACK;
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	str_copy(ysf_to_call, sizeof ysf_to_call, compose_ysf() ? ysf_compose_call : "");
 	str_copy(ysf_to_rid, sizeof ysf_to_rid, compose_ysf() ? ysf_compose_rid : "");
 	ysf_compose_call[0] = '\0';
@@ -961,7 +961,7 @@ static bool aprs_new_available(void)
 
 static bool ysf_new_available(void)
 {
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	char call[RADIO_YSF_CALL_LEN + 1];
 
 	if (ui_view()->ch.mode == RADIO_MODE_YSF)
@@ -978,7 +978,7 @@ static bool ysf_new_available(void)
 static uint16_t msgs_total(void)
 {
 	uint16_t n = ui_svc_msg_count() + ui_svc_aprs_msg_count();
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	n += ui_svc_ysf_msg_count();
 #endif
 	return n;
@@ -994,7 +994,7 @@ static bool msg_row(uint16_t row, uint8_t *src, uint16_t *index)
 {
 	uint16_t d = 0, a = 0;
 	uint16_t nd = ui_svc_msg_count(), na = ui_svc_aprs_msg_count();
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	uint16_t y = 0, ny = ui_svc_ysf_msg_count();
 #else
 	uint16_t ny = 0;
@@ -1023,7 +1023,7 @@ static bool msg_row(uint16_t row, uint8_t *src, uint16_t *index)
 				pick = MSG_SRC_APRS;
 			}
 		}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 		if (y < ny) {
 			radio_ysf_msg_t ym;
 			if (!ui_svc_ysf_msg((uint8_t)y, &ym, false))
@@ -1036,7 +1036,7 @@ static bool msg_row(uint16_t row, uint8_t *src, uint16_t *index)
 		}
 #endif
 		*src = pick;
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 		if (pick == MSG_SRC_YSF) {
 			*index = y++;
 			continue;
@@ -1101,7 +1101,7 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 			it->flags |= UI_ITEM_WARN;
 		return;
 	}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	if (src == MSG_SRC_YSF) {
 		radio_ysf_msg_t m;
 		if (!ui_svc_ysf_msg((uint8_t)index, &m, false))
@@ -1147,7 +1147,7 @@ static void msgs_select(uint16_t i, bool hold)
 		ui_aprs_compose("");
 		return;
 	}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	if ((int)i == ysf_row) {
 		ui_ysf_compose("", "");
 		return;
@@ -1188,7 +1188,7 @@ static void msgs_context(uint16_t i)
 			ui_aprs_compose(m.from);
 		return;
 	}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	if (src == MSG_SRC_YSF) {
 		radio_ysf_msg_t m;
 		if (ui_svc_ysf_msg((uint8_t)index, &m, false))
@@ -1214,7 +1214,7 @@ static const ui_scr_def_t messages_screen = {
 
 enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT };
 
-static bool message_ysf(void) { return CONFIG_YSF && (ui_frame()->arg & (MSG_APRS_ARG | MSG_YSF_ARG)) == (MSG_APRS_ARG | MSG_YSF_ARG); }
+static bool message_ysf(void) { return CONFIG_YSF_GM && (ui_frame()->arg & (MSG_APRS_ARG | MSG_YSF_ARG)) == (MSG_APRS_ARG | MSG_YSF_ARG); }
 static bool message_aprs(void) { return (ui_frame()->arg & (MSG_APRS_ARG | MSG_YSF_ARG)) == MSG_APRS_ARG; }
 static uint16_t message_id(void) { return MSG_INDEX(ui_frame()->arg); }
 static uint8_t message_sub_index(void) { return (uint8_t)MSG_SUB_INDEX(ui_frame()->arg); }
@@ -1234,7 +1234,7 @@ static void msg_enter(void)
 	if (message_aprs()) {
 		aprs_msg_t m;
 		(void)ui_svc_aprs_msg(message_sub_index(), &m, true);
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	} else if (message_ysf()) {
 		radio_ysf_msg_t m;
 		(void)ui_svc_ysf_msg(message_sub_index(), &m, true);
@@ -1290,7 +1290,7 @@ static void msg_select(uint16_t i, bool hold)
 				aprs_message_flags = APRS_MSG_ACK;
 				send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), true, -1);
 			}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 		} else if (message_ysf()) {
 			radio_ysf_msg_t m;
 			if (ui_svc_ysf_msg(message_sub_index(), &m, false))
@@ -1306,7 +1306,7 @@ static void msg_select(uint16_t i, bool hold)
 		break;
 	case MV_DELETE: {
 		bool deleted = message_aprs() ? ui_svc_aprs_msg_delete(message_sub_index()) :
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 			message_ysf() ? ui_svc_ysf_msg_delete(message_sub_index()) :
 #endif
 			ui_svc_msg_delete(message_id());
@@ -1338,7 +1338,7 @@ static void msg_context(uint16_t i)
 		aprs_msg_t m;
 		if (ui_svc_aprs_msg(message_sub_index(), &m, false))
 			ui_aprs_compose(m.from);
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	} else if (message_ysf()) {
 		radio_ysf_msg_t m;
 		if (ui_svc_ysf_msg(message_sub_index(), &m, false))
@@ -1386,7 +1386,7 @@ static const char *msg_body(void)
 		sb_str(&b, m.text);
 		return message_buffer;
 	}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	if (message_ysf()) {
 		radio_ysf_msg_t m;
 		if (!ui_svc_ysf_msg(message_sub_index(), &m, false))
@@ -1537,7 +1537,7 @@ static void recent_context(uint16_t i)
 	const ui_recent_t *r = ui_recent_get((uint8_t)i);
 	ui_target_t t;
 	if (r != NULL && ui_recent_ysf(r)) {
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 		ui_ysf_compose(r->name, "");
 #else
 		ui_toast(TR(TOAST_NO_ACTIONS_HERE, "No actions here"));
@@ -2502,8 +2502,7 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 }
 #endif
 
-#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_YSF || CONFIG_SATELLITE_TLE
-#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE || UI_BT
+#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_YSF_GM || CONFIG_SATELLITE_TLE || UI_BT
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
 // c); 1 cycles punctuation and 0 a space, 0 and a few signs (+, 0 and a few signs where * is the space). The same key
@@ -2559,7 +2558,7 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 	ui_push(screen, 0);
 }
 
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF_GM
 static void message_text_kept(void)
 {
 	if (message_buffer[0] != '\0')
@@ -2831,7 +2830,7 @@ static const ui_scr_def_t aprs_to_screen = {
 };
 #endif
 
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF_GM
 static const ui_scr_def_t message_text_screen = {
 	.name = "message-text", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
 };
@@ -7548,6 +7547,10 @@ static const set_item_t s_connections[] = {
 #if CONFIG_TFTP
 	TOGGLE(TRN(SET_LABEL_TFTP_CODEPLUG_WRITE, "TFTP codeplug write"), "network USB programming", UI_SET_TFTP_WRITE),
 #endif
+#if CONFIG_YSF_GM
+	TOGGLE(TRN(SET_LABEL_ANSWER_YSF_BEACONS, "Answer YSF beacons"), "GM Group Monitor beacon reply",
+		UI_SET_YSF_GM_BEACON),
+#endif
 #if CONFIG_DMR_SMS
 	LIST(TRN(SET_LABEL_MESSAGE_FORMAT, "Message format"), "SMS text ETSI TMS", UI_SET_MSG_FORMAT, v_msgfmt,
 		n_msgfmt),
@@ -8911,7 +8914,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_APRS_AFSK
 	[SCR_APRS_TO] = &aprs_to_screen,
 #endif
-#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF
+#if CONFIG_DMR_SMS || CONFIG_APRS_AFSK || CONFIG_YSF_GM
 	[SCR_MESSAGE_TEXT] = &message_text_screen,
 #endif
 #if CONFIG_CHANNEL_LIST

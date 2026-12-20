@@ -124,6 +124,7 @@ bool ui_svc_ysf_vw_can(void);
 bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
+#if CONFIG_YSF_GM
 uint8_t ui_svc_ysf_msg_count(void);
 uint8_t ui_svc_ysf_msg_unread(void);
 bool ui_svc_ysf_msg(uint8_t i, radio_ysf_msg_t *out, bool mark_read);
@@ -132,6 +133,7 @@ uint8_t ui_svc_ysf_peer_count(void);
 bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out);
 bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out);
 bool ui_svc_ysf_send_sms(const char *dst_rid, const char *dst_call, const char *text);
+#endif
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // A P25, NXDN or YSF channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
@@ -326,7 +328,7 @@ bool ui_svc_emergency_active(void);
 void ui_svc_emergency_poll(void);
 // Every UI pass: fire UI_EV_APRS_MESSAGE when a new message addressed to us arrives (CONFIG_APRS_RX; weak no-op without it)
 void ui_svc_aprs_msg_poll(void);
-// Every UI pass: fire UI_EV_YSF_MESSAGE or UI_EV_MESSAGE_SENT for YSF Group Monitor messages (CONFIG_YSF; weak no-op without it)
+// Every UI pass: fire UI_EV_YSF_MESSAGE or UI_EV_MESSAGE_SENT for YSF Group Monitor messages (CONFIG_YSF_GM; weak no-op without it)
 void ui_svc_ysf_msg_poll(void);
 // The emergency screen was acknowledged: the received alert is dismissed (weak no-op without dmr-ext)
 void ui_svc_emergency_dismiss(void);
@@ -518,6 +520,8 @@ typedef enum {
 	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
 	// service's, as UI_SET_POS_DMR_CALLS)
 	UI_SET_POS_YSF_CALLS,
+	// Opt-in reply to YSF Group Monitor 0x47/0x63 presence beacons (Settings > Connections, CONFIG_YSF_GM; off by default)
+	UI_SET_YSF_GM_BEACON,
 	UI_SET_COUNT
 } ui_setting_t;
 

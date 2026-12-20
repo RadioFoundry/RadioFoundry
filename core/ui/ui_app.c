@@ -801,7 +801,7 @@ static void handle_event(const ui_event_t *ev)
 		vibrate(UI_VIBE_MESSAGE);
 		break;
 #endif
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	case UI_EV_YSF_MESSAGE: {
 		radio_ysf_msg_t ym;
 		sb_str(&b, TR(YSF_BANNER_MSG_FROM, "YSF message from "));
@@ -913,7 +913,7 @@ static void banner_open(void)
 	else if (kind == UI_BANNER_APRS_MESSAGE)
 		ui_push(SCR_MESSAGES, 0);
 #endif
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	else if (kind == UI_BANNER_YSF_MESSAGE)
 		ui_push(SCR_MESSAGES, 0);
 #endif
@@ -2895,7 +2895,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		entry_cancel();
 	uint16_t unread = ui_svc_msg_unread();
 	unread += aprs_unread();
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	unread += ui_svc_ysf_msg_unread();
 #endif
 	if (unread != ui_st.unread) {

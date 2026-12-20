@@ -7,8 +7,13 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "config.h"
 
+#if CONFIG_YSF_GM
 #define YSF_DATA_MAX		140	// holds a 132-byte GM text message, a 28-byte ACK, or a 40-byte room command
+#else
+#define YSF_DATA_MAX		40	// holds a room command (YSF_WX_CMD_MAX)
+#endif
 #define YSF_GM_TEXT_LEN		80	// fixed ASCII text field in a 0x65 message
 #define YSF_GM_MSG_ID_LEN	6	// five decimal counter digits + '0' (e.g. "000010")
 #define YSF_GM_MODEL_DEFAULT	0x36	// measured GM transceiver model byte

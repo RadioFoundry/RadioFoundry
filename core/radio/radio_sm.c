@@ -7435,7 +7435,7 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_AIR
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 static void ysf_auto_tx_tick(radio_sm_t *sm, uint32_t now_ms);
 #endif
 
@@ -7493,7 +7493,7 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 		end_reception(sm, now_ms);
 		changed(sm);
 	}
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	ysf_auto_tx_tick(sm, now_ms);
 #endif
 	outputs(sm);
@@ -10124,7 +10124,8 @@ static void ysf_wx_request(radio_sm_t *sm, uint32_t now_ms)
 	}
 }
 
-// Automatic YSF Group Monitor answers (0x30 SMS ACK, 0x63 beacon reply) between calls: silent drop on any TX block
+#if CONFIG_YSF_GM
+// Automatic YSF Group Monitor answers (0x30 SMS ACK, opt-in 0x63 beacon reply) between calls: silent drop on any TX block
 static void __attribute__((noinline)) ysf_auto_tx_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
@@ -10168,6 +10169,7 @@ static void __attribute__((noinline)) ysf_auto_tx_tick(radio_sm_t *sm, uint32_t 
 	air_poll(sm);
 	changed(sm);
 }
+#endif
 #endif
 
 #if CONFIG_AIR_RAW
@@ -10357,7 +10359,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_YSF
 	case RREQ_YSF_SET: ysf_set_request(sm); break;
 	case RREQ_YSF_WX:
-	case RREQ_YSF_SMS: ysf_wx_request(sm, now_ms); break;
+#if CONFIG_YSF_GM
+	case RREQ_YSF_SMS:
+#endif
+		ysf_wx_request(sm, now_ms); break;
 #endif
 #if CONFIG_RADIO_DETOUR
 	case RREQ_DETOUR:

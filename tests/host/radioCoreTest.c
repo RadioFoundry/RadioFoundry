@@ -4850,11 +4850,13 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 	if (radio_ysf_wx_arm(cmd, arg, text))
 		req(RREQ_YSF_WX, 0);
 }
+#if CONFIG_YSF_GM
 void radio_req_ysf_sms(const char *dst_rid, const char *dst_call, const char *text)
 {
 	if (radio_ysf_sms_arm(dst_rid, dst_call, text))
 		req(RREQ_YSF_SMS, 0);
 }
+#endif
 #endif
 // Not under test here: debuglink_view_radio.c, linked for the volume operation, refers to them
 void radio_req_scan_dual(uint16_t pos) { (void)pos; }
@@ -12178,6 +12180,7 @@ static void test_ysf_wx(void)
 	run(50);
 }
 
+#if CONFIG_YSF_GM
 static void test_ysf_sms(void)
 {
 	uint8_t pkt[YSF_DATA_MAX], len;
@@ -12232,11 +12235,28 @@ static void test_ysf_sms(void)
 	CHECK(st.sms_rx >= 1 && st.sms_tx >= 1 && st.ack_rx >= 1 && st.ack_tx >= 1);
 	CHECK(radio_ysf_msg_delete(0) && radio_ysf_msg_count() == 0);
 
+	// 3. GM presence beacon (0x47/0x63): off by default (no reply TX); replies once enabled
+	yfar_gm_n = 0;
+	len = ysf_gm_beacon(0x06, pkt);
+	CHECK(ysf_engine_tx_prepare_data(&yfar, pkt, len) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(1200);
+	CHECK(yfar_gm_n == 0);
+
+	radio_ysf_set_beacon_reply(true);
+	len = ysf_gm_beacon(0x07, pkt);
+	CHECK(ysf_engine_tx_prepare_data(&yfar, pkt, len) && ysf_engine_tx_go(&yfar));
+	yfar_tx = true;
+	run(1200);
+	CHECK(yfar_gm_n == 1 && yfar_last_gm.kind == YSF_GM_BEACON);
+	radio_ysf_set_beacon_reply(false);
+
 	yfar_stop();
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
 	run(50);
 }
+#endif	// CONFIG_YSF_GM
 
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 // A watch of channels 3 (YSF) and other, nothing on the air, for ms: how many looks each got and that no two
@@ -15036,7 +15056,9 @@ int main(void)
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
+#if CONFIG_YSF_GM
 	test_ysf_sms();
+#endif
 	test_ysf_no_callsign();
 	test_ysf_vw();
 #if CONFIG_POSITION

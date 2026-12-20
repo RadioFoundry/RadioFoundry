@@ -219,6 +219,7 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 	radio_ysf_callsign(out);
 }
 
+#if CONFIG_YSF_GM
 uint8_t ui_svc_ysf_msg_count(void)
 {
 	return radio_ysf_msg_count();
@@ -289,7 +290,8 @@ void ui_svc_ysf_msg_poll(void)
 	}
 	ui_notify(&ev);
 }
-#endif
+#endif	// CONFIG_YSF_GM
+#endif	// CONFIG_YSF
 
 #if CONFIG_FM
 bool ui_svc_mode(uint8_t mode)
@@ -598,6 +600,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	case UI_SET_SCAN_TONE:
 		rs.scan_beep = value != 0;
 		break;
+#if CONFIG_YSF_GM
+	case UI_SET_YSF_GM_BEACON:
+		radio_ysf_set_beacon_reply(value != 0);
+		return;
+#endif
 	case UI_SET_SIG_DMR ... UI_SET_SIG_STEP:	// a job in ui_svc_storage.c (the settings area's record), which sets them
 		return;
 	case UI_SET_VFO_STEP:		// 10 Hz units; 833 is the exact 8.33 kHz grid

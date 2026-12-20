@@ -51,6 +51,7 @@ WEAK void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
 WEAK void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]) { out[0] = '\0'; }
 WEAK bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan) { (void)tx; (void)rx; (void)vw; (void)chan; return false; }
 WEAK bool ui_svc_ysf_vw_can(void) { return true; }
+#if CONFIG_YSF_GM
 WEAK uint8_t ui_svc_ysf_msg_count(void) { return 0; }
 WEAK uint8_t ui_svc_ysf_msg_unread(void) { return 0; }
 WEAK bool ui_svc_ysf_msg(uint8_t i, radio_ysf_msg_t *out, bool mark_read) { (void)i; (void)out; (void)mark_read; return false; }
@@ -60,6 +61,7 @@ WEAK bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out) { (void)i; (void)out
 WEAK bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out) { (void)call; (void)out; return false; }
 WEAK bool ui_svc_ysf_send_sms(const char *dst_rid, const char *dst_call, const char *text)
 { (void)dst_rid; (void)dst_call; (void)text; return false; }
+#endif
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 WEAK bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
@@ -112,7 +114,7 @@ WEAK void ui_svc_poll(void)
 #if CONFIG_APRS_RX
 	ui_svc_aprs_msg_poll();
 #endif
-#if CONFIG_YSF
+#if CONFIG_YSF_GM
 	ui_svc_ysf_msg_poll();
 #endif
 }
@@ -264,5 +266,18 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
 	return true;
 }
 
-WEAK int32_t ui_svc_setting_get(uint8_t id) { return ui_svc_ram_get(id); }
-WEAK bool ui_svc_setting_set(uint8_t id, int32_t value) { return ui_svc_ram_set(id, value); }
+static bool ysf_gm_beacon_stub;
+WEAK int32_t ui_svc_setting_get(uint8_t id)
+{
+	if (id == UI_SET_YSF_GM_BEACON)
+		return ysf_gm_beacon_stub ? 1 : 0;
+	return ui_svc_ram_get(id);
+}
+WEAK bool ui_svc_setting_set(uint8_t id, int32_t value)
+{
+	if (id == UI_SET_YSF_GM_BEACON) {
+		ysf_gm_beacon_stub = value != 0;
+		return true;
+	}
+	return ui_svc_ram_set(id, value);
+}

@@ -9,13 +9,19 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "config.h"
+
 // Commands
 enum { YSF_WX_DX, YSF_WX_CONNECT, YSF_WX_DISCONNECT, YSF_WX_ALL, YSF_WX_SEARCH, YSF_WX_NONE = 0xFF };
 #define YSF_WX_CMD_MAX		40	// a command's bytes, at most
 #define YSF_WX_TEXT_LEN		16	// a search's text
 #define YSF_WX_ROOMS		20	// rooms on one page of a list
 #define YSF_WX_ROOM_ID_MAX	99999u
+#if CONFIG_YSF_GM
 #define YSF_WX_HDR		140	// a reply's first bytes kept: status fields, a list's header, or a 132-byte GM text message
+#else
+#define YSF_WX_HDR		80	// a reply's first bytes kept: status fields, a list's header
+#endif
 
 // cmd's bytes for arg (CONNECT: the room ID; ALL and SEARCH: the first entry, 1-based; SEARCH: text) into out; their count, 0
 // for no such command

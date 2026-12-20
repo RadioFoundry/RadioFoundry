@@ -381,6 +381,10 @@
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
 #endif
+// YSF Group Monitor (0x47) text messages, delivery acknowledgments and peer presence (docs/spec/ysf.md 10)
+#ifndef CONFIG_YSF_GM
+#define CONFIG_YSF_GM			CONFIG_YSF
+#endif
 #ifndef CONFIG_AIR
 #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
 #endif
@@ -651,6 +655,9 @@
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_YSF_GM && !CONFIG_YSF
+#error "CONFIG_YSF_GM needs CONFIG_YSF"
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
