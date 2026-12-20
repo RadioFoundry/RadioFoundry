@@ -179,7 +179,7 @@ test("a version link to an older version: the build leaves out the features that
 	assert.equal(p.step(), "Connect");
 });
 
-test("a build too big for the radio: the page asks again without the language packs the radio doesn't start in, and says so", async () => {
+test("an update too big for the radio: asked again without the language packs the radio doesn't start in, and says so", async () => {
 	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
 	const board = FB.boards[r.flash.board], size = 64;
 	const sha = createHash("sha256").update(new Uint8Array(size)).digest("hex");
@@ -198,21 +198,22 @@ test("a build too big for the radio: the page asks again without the language pa
 			: url.endsWith("/image.bin") ? { size } : undefined;
 	};
 	// ?version= (empty) drops a version link an earlier page kept for the session
-	const p = await openPage("", { service, search: "?version=" });
-	await p.press("Install");
-	await p.press(r.name);
-	await p.press("Build Firmware", 300);
+	const p = await openPage("#update", { radio: new FakeVersionRadio(board.debuglink_names[0]), service, search: "?version=" });
+	await p.press("Connect", 300);
+	await p.until(new RegExp(r.name));
+	await p.press("Update", 300);
 	await p.until(/leaves out these radio languages/);
-	// the radio starts in English here: Spanish goes, the rest of the selection stays
+	// the radio starts in English: Spanish goes, the rest stays, and the update's plan (redrawn) keeps it out
+	await new Promise((ok) => setTimeout(ok, 300));
 	assert.equal(asked.length, 2);
 	assert.ok(asked[0].includes("LANG_ES") && !asked[1].includes("LANG_ES"));
 	assert.deepEqual(asked[0].filter((f) => f !== "LANG_ES"), asked[1]);
 	assert.match(p.text(), /To fit the radio's memory, this build leaves out these radio languages: Spanish\./);
 	assert.doesNotMatch(p.text(), /doesn't fit/);
-	// the page stays on the step to say so, then goes on as after any build
-	assert.equal(p.step(), "Build");
-	await p.press("Next", 100);
-	assert.equal(p.step(), "Connect");
+	// the page stays to say so, then goes on with the image it has
+	await p.press("Update", 300);
+	assert.notEqual(p.step(), "Update");
+	assert.equal(asked.length, 2);
 });
 
 // The in-development notices are one text each from the catalog, filled with the name of the radio picked. The name
