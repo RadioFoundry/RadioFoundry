@@ -70,21 +70,32 @@ static const fota_flash_t *image(void)
 	return nand_fota_stage_flash(&nand);
 }
 
+// No tick and nothing kept in RAM: a flash stub draws through the panel with the stage's RAM overwritten. A loop of at
+// least 3 cycles a pass at the core clock, so never shorter than asked
+static void wait_cycles(uint32_t n)
+{
+	n = n / 3u + 1u;
+	__asm volatile("1: subs %0, %0, #1\n\tbne 1b" : "+r"(n) : : "cc");
+}
+
+#define wait_us(us)	wait_cycles((us) * (D578UV_CORE_HZ / 1000000u))
+#define wait_ms(ms)	wait_cycles((ms) * (D578UV_CORE_HZ / 1000u))
+
 // The serial device on the RF bus: 4-bit address then 8 data bits, MSB first, data set while the clock is low
 static void aux_write(uint8_t addr, uint8_t val)
 {
 	const uint16_t frame = (uint16_t)((addr & 0xFu) << 8 | val);
 	mcu_pin_write(PIN_AUX_CS, false);
-	hal_delay_us(1);
+	wait_us(1);
 	for (int i = 11; i >= 0; i--) {
 		mcu_pin_write(PIN_RF_SCLK, false);
 		mcu_pin_write(PIN_RF_SDIO, ((frame >> i) & 1u) != 0);
-		hal_delay_us(1);
+		wait_us(1);
 		mcu_pin_write(PIN_RF_SCLK, true);
-		hal_delay_us(1);
+		wait_us(1);
 	}
 	mcu_pin_write(PIN_RF_SCLK, false);
-	hal_delay_us(1);
+	wait_us(1);
 	mcu_pin_write(PIN_AUX_CS, true);
 }
 
@@ -116,7 +127,7 @@ static void panel_start(void)
 	mcu_pin_out(PIN_RF_SDIO, false, false);
 	mcu_pin_out(PIN_POWER_LATCH, true, false);
 	mcu_pin_out(PIN_RAIL, true, false);
-	hal_delay_ms(RAIL_SETTLE_MS);
+	wait_ms(RAIL_SETTLE_MS);
 	d578uv_lcd_pins();
 	st7735_restart(&d578uv_panel);	// no reset pulse: no white between the application's screen and ours
 	panel_light(true);
