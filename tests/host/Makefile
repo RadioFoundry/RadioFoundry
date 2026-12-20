@@ -984,7 +984,8 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 # (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
 # (CONFIG_AM_RX=n): no 8.33 kHz VFO step.
-# uiFlowTest has P25 and NXDN (CONFIG_P25, CONFIG_NXDN) and this one not: their home screen flows run in the first
+# uiFlowTest has P25, NXDN and YSF (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF) and this one not: their home screen flows run
+# in the first
 uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_DMR_PRIVACY=0 \
 		-DCONFIG_AM_RX=0 -o $@ \
@@ -1844,12 +1845,13 @@ settingsTestNoNxdnAes: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_AES=0 -o $@ settingsTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest settingsTestNoNxdnAes spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest settingsTestNoNxdnAes spiNorTest spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest
 	./settingsTest
 	./settingsTestNoNxdnAes
 	./spiNorTest
 	./spiNandTest
 	./spiNandLutTest
+	./spiNandBbtTest
 	./nandSectorsTest
 	./nandBlocksTest
 .PHONY: run-settings
@@ -1917,6 +1919,12 @@ TESTS   += spiNandLutTest
 
 spiNandLutTest: spiNandLutTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ spiNandLutTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c
+
+# A per-block bad-block substitution table over an SPI NAND: no entries, a listed block, the offset within it, no table
+TESTS   += spiNandBbtTest
+
+spiNandBbtTest: spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
 
 # NOR-like 4 KB sectors over NAND (drivers/flash/nand_sectors) on a simulated NAND: bad and worn blocks, garbage
 # collection, wear leveling, a power cut at every operation of a write, an erase and a garbage collection (torn pages

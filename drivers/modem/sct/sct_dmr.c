@@ -2426,8 +2426,8 @@ void sct_dmr_field_cancel(void)
 bool sct_dmr_restart_due(uint32_t now_ms)
 {
 	lock();
-	// An open PCM stream carries P25 or NXDN voice: its restarts skip the back-off's longer waits. Never during its
-	// transmission (pcm_tx): the codec's state is unknown during the boot
+	// An open PCM stream carries P25, NXDN or YSF voice: its restarts skip the back-off's longer waits. Never during
+	// its transmission (pcm_tx): the codec's state is unknown during the boot
 	bool due = s.port != NULL && s.tx == TX_IDLE && !s.pcm_tx &&
 		   (s.pcm ? sct_health_due_soon(&s.health, now_ms) : sct_health_due(&s.health, now_ms));
 	unlock();

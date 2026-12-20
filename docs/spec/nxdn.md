@@ -239,7 +239,7 @@ Settings sent while transmitting take effect when the transmission ends; a rate 
 
 | Where | How |
 |---|---|
-| VFO | the mode tile: FM, DMR, P25, NXDN in turn, each where the board runs it (`radio_nxdn_fits`); saved with the VFO |
+| VFO | the mode tile: FM, DMR, P25, NXDN, YSF in turn, each where the board runs it (`radio_nxdn_fits`); saved with the VFO |
 | A channel | a channel of kind 4 ([nxdn-codeplug.md](nxdn-codeplug.md)), or a temporary mode change (debug link op 31, mode 3), which Save to channel stores as one |
 | Debug link | `rfoundry_debug.py radio mode nxdn` ([debuglink.md](debuglink.md) 3.8) |
 

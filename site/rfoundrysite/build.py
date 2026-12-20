@@ -503,10 +503,10 @@ class Site:
 		return " · ".join([b["bands"]] + extra)
 
 	def modes(self, lang, b):
-		"""The voice modes the board's default build runs, "FM·DMR·P25·NXDN": its switches, so a mode the board can't
-		run yet is left out. The names are the same in every language."""
+		"""The voice modes the board's default build runs, "FM·DMR·P25·NXDN·YSF": its switches, so a mode the board
+		can't run yet is left out. The names are the same in every language."""
 		on = b["config"]["full"]
-		return "·".join(["FM"] + [m for m in ("DMR", "P25", "NXDN") if m in on])
+		return "·".join(["FM"] + [m for m in ("DMR", "P25", "NXDN", "YSF") if m in on])
 
 	def radio_card(self, lang, b):
 		"""The board's card, then one per other body it ships in (board.toml looks), each with its own drawing and the
