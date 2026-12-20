@@ -4646,6 +4646,22 @@ static void test_gps_call(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.tx_gps_lcs == (uint32_t)(sfs / 2) && st.tx_alias_lcs == 0);
 
+	// A modem that can't send GPS Info mid-call (tx_no_gps_lc): the position set, the voice LC only
+	modem_under_test = &sim_modem_no_gps;
+	setup(&c);
+	dmr_call_set_tx_gps(&g);
+	dmr_call_ptt(true);
+	run_ms(360 * 4);
+	dmr_call_ptt(false);
+	run_ms(1200);
+	sfs = air_superframe_lcs(got, 20);
+	CHECK(sfs >= 4);
+	for (int k = 0; k < sfs; k++)
+		CHECK(memcmp(got[k], lc, 9) == 0);
+	dmr_call_get_stats(&st);
+	CHECK(st.tx_gps_lcs == 0);
+	modem_under_test = &sim_modem;
+
 	// With a talker alias: header, block 1, block 2, GPS in the odd superframes
 	strcpy(c.tx_alias, "Q0TEST Charlie");
 	c.tx_alias_format = DMR_TA_ISO8;

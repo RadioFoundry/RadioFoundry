@@ -27,6 +27,12 @@
 #include "sct_pkt.h"
 #include "sct_health.h"
 
+// The chip drops a GPS Info LC given mid-call, and with it the over's terminator and the next overs' headers: the core
+// leaves the position out of our overs (hal_dmr_modem_t.tx_no_gps_lc). A board.mk flag for the chips that do this
+#ifndef SCT_NO_GPS_LC
+#define SCT_NO_GPS_LC	0
+#endif
+
 typedef struct {
 	// One built packet to the chip, at task level. False if the bus failed
 	bool (*send)(const uint8_t *buf, uint16_t len, void *ctx);

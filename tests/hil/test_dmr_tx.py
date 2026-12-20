@@ -250,6 +250,8 @@ def test_dmr_gps_tx(radio, sdr_bench, pytestconfig):
     "gps"). The settings are put back afterwards."""
     if "DMR_GPS" not in radio.features():
         skip("not_built", "needs CONFIG_DMR_GPS")
+    if radio.view(["dmr"]).get("dmr.tx_gps") == "0":
+        skip("no_hw", "the modem can't send GPS Info in a call (dmr.tx_gps=0)")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")

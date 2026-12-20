@@ -175,6 +175,10 @@ A port whose chip the board keeps in another mode between DMR uses (FM audio thr
 session, and again after a chip boot; a refused `enter` fails that start with nothing sent. It calls `leave` once
 none of them is left. Both run with the engine's lock held.
 
+A chip that drops a GPS Info LC given mid-call, and with it the over's terminator and the next overs' headers, is
+built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem then sets `hal_dmr_modem_t.tx_no_gps_lc`, and the core
+leaves the position out of our overs. Receiving a caller's GPS Info is unchanged.
+
 After a transmission the chip looks for sync only once CARRIER_READY says ready, and a direct-mode reply (a link ACK,
 a response header) can start 30 ms after this radio's last burst, before the board's first carrier reading. A port
 sets `rx_ready`, the value that says ready (1, or 2 with the phase reversed), and `rx_settle_ms`, its receiver's
@@ -665,9 +669,9 @@ about an eighth of the receive tap's link use, and the MCU runs no soft modem.
 | Rate | 13 link bytes a word: about 15.6 kB/s at 4800 symbols/s, 7.8 kB/s at 2400 |
 | Timing | The first word read is timed back from the write pointer's reply; a running count slews 8 us at most a request. Accurate to a word |
 | Re-arm | Any word read back other than written (a mode change, a carrier loss or the chip's own DMR sync search): the words written again. A write pointer still for 100 ms: the same, and counted as a stall |
-| Call start | 2400 symbols/s only: the symbol timing is set at a call's start from the profile's `AIR_SYNC_START_ONLY` pattern |
+| Call start | The symbol timing starts at random, and the chip's loop takes up to 300 ms to correct it. So the first sync of a call sets it: the profile's `AIR_SYNC_START_ONLY` pattern, or a frame sync of 24 symbols or more (P25). Once a call is in, neither sets the timing again until 400 ms pass without a frame sync, or the receive channel changes. An error of a tenth of a symbol or less is left to the loop: a sample is a fifth of a symbol |
 | Stop | 0x3DE7 = 0, 0x3DD6 = 0, 0x3DE8 = 0x0800, 0x342A = 1, then WORK_MODE 0, or the PCM stream's work mode while the stream runs |
-| With the PCM stream | Either may start first. The stream's set-up goes over the ring's receive (WORK_MODE 1 first, then the stream's), then CARRIER_READY at the ready value again: the set-up's CARRIER_READY 0 stops the demodulator. The stream's stop goes back to the ring's receive, and the ring's stop to the stream's work mode |
+| With the PCM stream | Either may start first. The stream's set-up goes over the ring's receive (WORK_MODE 1 first, then the stream's), then CARRIER_READY at the ready value again: the set-up's CARRIER_READY 0 stops the demodulator. The stream's stop goes back to the ring's receive, and the ring's stop to the stream's work mode The exception is playback without the switch (`pcm_play_io`) started once the ring has received for 500 ms, as YSF VW does at a call's header: only `VOCODER_IO_SET` and the silent block go out, since a work mode change loses part of the call. Started together with the ring (a mode's entry), the whole set-up goes out: with the short one the chip stopped answering in 6 of 60 entries. The ring's stop at a key-up then sets the stream's work mode |
 | Transmit | The ring stops at the transmission's start (`tx_begin`), before the settle, and starts again once the base no longer transmits, or 2 s after a start that never reached the air. The receive work mode written to 0x1072 keeps the PCM stream's microphone recorder off; what the ring held is dropped |
 
 `sct_air` fits the ring to a 4-level continuous profile at 4800 or 2400 symbols/s with a raised-cosine family pulse
@@ -742,6 +746,8 @@ the core treats DMR as on and reports the fault, and DMR comes up after the rest
 
 While a fault stands:
 
+- A key-up of an air mode (P25, NXDN, YSF) is refused with `tx_deny=modem_fault` where the modem carries the voice: its
+  encoder gives none, so the over would be silent.
 - A DMR key-up is refused: `dmr.tx_error=modem_fault`, `tx_deny=modem_fault`, and the screen says "DMR modem is
   restarting". A data send (`dmr_call_data_tx`) is refused too.
 - The board's modem task restarts the chip (its reset line and the boot, section 2) when `sct_dmr_restart_due`

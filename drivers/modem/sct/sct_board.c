@@ -319,7 +319,8 @@ bool sct_board_ring_start(uint16_t sym_rate, uint16_t gain, const air_sync_t *le
 	bool ok = sct_dmr_raw_rx(true, brd->port->rx_ready);
 	if (ok) {
 		sct_ring_align(brd->ring, lead != NULL ? lead->syms : NULL, lead != NULL ? lead->nsyms : 0u,
-			       lead != NULL ? lead->max_errs : 0u);
+			       lead != NULL ? lead->max_errs : 0u,
+			       lead != NULL && lead->frame_at > 0 ? (uint8_t)(lead->nsyms - lead->frame_at) : 0xFFu);
 		sct_ring_start(brd->ring, brd->ring_dibits, brd->ring_size, sym_rate, gain);
 	} else {
 		(void)sct_dmr_raw_rx(false, 0);	// the engine's flag is set before the send: cleared, as ring_stop does

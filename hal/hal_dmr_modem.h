@@ -185,6 +185,8 @@ typedef struct {
 	// The chip's rate 3/4 encoder doesn't start each block in state 0 (TS 102 361-1 B.2.2), so receivers decode
 	// octets 0-1 wrong: the core sends no rate 3/4 of its own (confirmed data goes at rate 1/2)
 	bool tx_rate34_bad;
+	// The chip can't send a GPS Info LC mid-call: the core leaves it out of our overs
+	bool tx_no_gps_lc;
 	void (*configure)(const dmr_config_t *cfg);
 	void (*rx_restart)(void);
 	void (*rx_lock_slot)(int8_t ts);	// 1, 2, or 0 for both
