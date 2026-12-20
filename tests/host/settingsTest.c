@@ -1357,6 +1357,56 @@ static void test_read_field(void)
 
 int main(void)
 {
+#if CONFIG_POCSAG
+	sim_flash_create(FLASH_SIZE, &map);
+	settings_t legacy;
+	settings_defaults(&legacy);
+	CHECK(legacy.pager.config.hz == 439987500);
+	legacy.brightness = 61;
+	put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), 412 - SETTINGS_PAGE_BYTES,
+	           (const uint8_t *)&legacy + SETTINGS_PAGE_BYTES, true, true);
+	put_record(&map, 0, 1, 2, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &legacy, true, true);
+	boot();
+	settings_t *w = settings_begin();
+	CHECK(w->brightness == 61 && w->pager.config.hz == 439987500 && !w->pager.config.ric[0]);
+	settings_end(0);
+	legacy.pager.config.ric[0] = 42;
+	strcpy(legacy.pager.messages[0].text, "Legacy");
+	for (unsigned i = 0; i < 4; ++i) {
+		unsigned k = 3 - i;
+		put_record(&map, 0, 2 + i, 3 + i, SETTINGS_LAYOUT | (k << SETTINGS_PAGE_SHIFT),
+			   k == 3 ? 48 : SETTINGS_PAGE_BYTES, (uint8_t *)&legacy + k * SETTINGS_PAGE_BYTES, true, true);
+	}
+	boot();
+	w = settings_begin();
+	CHECK(w->pager.config.ric[0] == 42 && !strcmp(w->pager.messages[0].text, "Legacy"));
+	CHECK(!w->pager.resume.time_rx && !w->pager.resume.offset && !w->pager.resume.source && !w->pager.messages[0].responded);
+	w->pager.resume = (pager_resume_t){ .source = 1, .hz = 145512500, .offset = -14, .time_rx = 1 };
+	w->brightness = 73;
+	w->pager.config = (pager_config_t){ .hz = 145512500, .ric = { 9, 12346 }, .color = 2, .plays = 4, .alerts = 3 };
+	strcpy(w->pager.config.code, "ALERT");
+	w->pager.messages[2] = (pager_message_t){ .ric = 33, .unread = 1, .id = 14, .responded = 1, .text = "Saved" };
+	settings_end(1);
+	CHECK(settings_flush());
+	boot();
+	settings_t s;
+	settings_read(&s);
+	CHECK(s.brightness == 73 && s.pager.config.hz == 145512500 && s.pager.config.ric[1] == 12346);
+	CHECK(s.pager.resume.source == 1 && s.pager.resume.hz == 145512500 && s.pager.resume.offset == -14 && s.pager.resume.time_rx == 1);
+	CHECK(s.pager.config.plays == 4 && s.pager.config.color == 2);
+	CHECK(s.pager.config.alerts == 3 && !strcmp(s.pager.config.code, "ALERT"));
+	CHECK(s.pager.messages[2].unread && !strcmp(s.pager.messages[2].text, "Saved"));
+	settings_begin()->pager.messages[2].unread = 0;
+	settings_end(2);
+	CHECK(settings_flush());
+	boot();
+	settings_read(&s);
+	CHECK(!s.pager.messages[2].unread && s.pager.messages[2].responded && s.pager.messages[2].id == 14);
+	CHECK(!s.pager.messages[0].responded);
+	sim_flash_free();
+	printf("Pager settings: %d failures\n", failures);
+	return failures != 0;
+#endif
 	test_journal_basic();
 	test_journal_cuts();
 	test_settings_basic();

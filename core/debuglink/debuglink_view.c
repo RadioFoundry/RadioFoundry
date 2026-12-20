@@ -93,6 +93,10 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	static const char *const sources[] = { "none", "builtin", "open-firmware" };
 
 	dl_text(t, "view=%u\n", DL_VIEW_VERSION);
+#if CONFIG_POCSAG
+	dl_text(t, "pager.active=%u\npager.hz=%u\npager.pages=%u\n", v->pager.active,
+		(unsigned)v->pager.hz, (unsigned)v->pager.pages);
+#endif
 	dl_text(t, "state=%s\n", state_key((uint8_t)v->state));
 	dl_text(t, "tx_deny=%s\n", deny_key(v->tx_deny));
 	dl_text(t, "data_deny=%s\npacket_deny=%s\n", deny_key(v->data_deny), deny_key(v->packet_deny));

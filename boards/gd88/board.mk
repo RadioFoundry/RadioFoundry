@@ -22,6 +22,10 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=38400u -DGFX_MAX_ROWS=240u
 # Radio task: a TFTP write of the ID database over DMR IP down to a NAND page move, 2948 bytes; with make stack-check's
 # overhead and margin (196 bytes), 788 words
 MCU_DEFS   += -DRADIO_TASK_STACK=788
+ifeq ($(CONFIG_POCSAG),y)
+# Allow for the pager reader on the large-font UI.
+MCU_DEFS += -DUI_TASK_STACK_WORDS=680
+endif
 # The image starts where the IAP loader jumps with the first stage (boot/gd88): the stub window
 # on the PC cable at power-on, then the application right after it. It starts with the entry word the IAP loader
 # checks for

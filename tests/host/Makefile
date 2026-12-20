@@ -379,6 +379,13 @@ RCORE   := radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_ke
            $(CORE)/radio/pa_sweep.c $(CORE)/radio/pa_keyrun.c \
            $(POSLIB) $(CORE)/ui/ui_svc_position.c $(CORE)/ui/i18n.c
 
+pagerTytRadioTest: CFLAGS += -DPOCSAG_RX_JITTER_US=2000u
+pagerSlopeTest: CFLAGS += -DPAGER_TEST_SLOPE=1
+pagerRadioTest pagerTytRadioTest pagerSlopeTest: $(CORE)/radio/pocsag.c $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+               $(CORE)/ui/ui_svc.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_POCSAG=1 -o $@ $(RCORE) $(CORE)/radio/pocsag.c -lm $(CRC16)
+
 radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                $(CORE)/ui/ui_svc.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
@@ -964,6 +971,9 @@ UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
+
+pagerUiTest: uiFlowTest.c $(UIDEPS)
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_POCSAG=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz
@@ -1563,9 +1573,11 @@ hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
 # The HR_C7000 as an air interface provider and receive tap (drivers/modem/hrc7000/hrc7000_air.c) on a simulated
 # chip (the soft modem is the test's own stand-in: airSoftmodemTest covers the real one)
 TESTS   += hrc7000AirTest
-hrc7000AirTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h
+pagerHrc7Test: CFLAGS += -I$(CORE) -DCONFIG_POCSAG=1
+pagerHrc7Test: $(CORE)/radio/pocsag.c $(CORE)/radio/pocsag.h
+pagerHrc7Test hrc7000AirTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
-		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
+		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(if $(filter pagerHrc7Test,$@),$(CORE)/radio/pocsag.c)
 
 # The HR_C7000 BS outbound (drivers/modem/hrc7000/hrc7000_bs.c, split duplex TX half), and the slot engine's suite again
 # with its hooks built in
@@ -1826,6 +1838,9 @@ endif
 # The sector journal and the settings store on a simulated NOR flash, with power cuts at every point of a write
 STORE   := $(CORE)/storage/storage.c $(CORE)/settings/settings.c sim/sim_flash.c
 TESTS   += settingsTest
+
+pagerStoreTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -DCONFIG_POCSAG=1 -o $@ settingsTest.c $(STORE)
 
 settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
@@ -2412,3 +2427,27 @@ run: run-hrc-pcm
 run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
+
+pagerHrcTest: hrc6000AirTest.c $(HRCAIR) $(CORE)/radio/pocsag.c $(CORE)/radio/pocsag.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(CORE) -Wshadow -DCONFIG_P25=1 -DCONFIG_POCSAG=1 -o $@ hrc6000AirTest.c $(HRCAIR) $(CORE)/radio/pocsag.c $(CRC16)
+
+.PHONY: pager-panel-test
+pager-panel-test: pager-uv390-test pagerSlopeTest pagerHrc7Test
+	./pagerSlopeTest
+	./pagerHrc7Test
+
+.PHONY: pager-uv390-test
+pager-uv390-test: pagerHrcTest pagerTytRadioTest mduv380VariantTest calibrationTestMduv380 uvfPowerTest at1846sTest hrc6000AirTest pager-test
+	./pagerHrcTest
+	./pagerTytRadioTest
+	./mduv380VariantTest
+	./calibrationTestMduv380
+	./uvfPowerTest
+	./at1846sTest
+	./hrc6000AirTest
+
+.PHONY: pager-test
+pager-test: pagerRadioTest pagerUiTest pagerStoreTest
+	./pagerStoreTest
+	./pagerRadioTest
+	./pagerUiTest

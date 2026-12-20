@@ -16,6 +16,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "config.h"
+#if CONFIG_POCSAG
+#include "radio/pocsag.h"
+#endif
 
 #define SETTINGS_LAYOUT		1	// bumped only when a field changes meaning or moves (old records then reset)
 #define SETTINGS_SAVE_DELAY_MS	2000
@@ -263,6 +266,9 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+#if CONFIG_POCSAG
+	pager_store_t pager;
+#endif
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size

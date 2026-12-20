@@ -29,8 +29,12 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+#if CONFIG_POCSAG
+_Static_assert(offsetof(settings_t, pager) == 412 && offsetof(settings_t, pager.resume) == 756 && sizeof(settings_t) == 780, "pager settings layout");
+#else
 _Static_assert(sizeof(settings_t) == 412, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
+#endif
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
 static settings_t before;		// live at settings_begin
@@ -49,6 +53,9 @@ static bool held;			// settings_hold: nothing is saved until settings_release
 void settings_defaults(settings_t *s)
 {
 	memset(s, 0, sizeof(*s));
+#if CONFIG_POCSAG
+	s->pager.config.hz = PAGER_DEFAULT_HZ;
+#endif
 	s->squelch = SETTINGS_UNSET8;
 	s->vfo_power = SETTINGS_UNSET8;
 	s->vfo_ts = 1;
@@ -229,12 +236,32 @@ settings_load_t settings_init(void)
 			if (found && read_slot(sk, lk, r) == SLOT_VALID) {
 				uint16_t nk = (uint16_t)(r[10] | (r[11] << 8));
 				memcpy((uint8_t *)&live + k * SETTINGS_PAGE_BYTES, &r[HDR], nk < page_len(k) ? nk : page_len(k));
-				whole = whole && nk == page_len(k) && qk == seq0 - k;
+				bool complete = nk == page_len(k);
+#if CONFIG_POCSAG
+				// The previous four-page record ends immediately before the resume extension.
+				if (k == 3 && nk == offsetof(settings_t, pager.resume) - 3 * SETTINGS_PAGE_BYTES) {
+					memset(&live.pager.resume, 0, sizeof live.pager.resume);
+					complete = true;
+				}
+#endif
+				whole = whole && complete && qk == seq0 - k;
 				valid_mask |= 1u << sk;	// part of the set in force: saves must not erase it either
 			} else {
 				whole = false;
 			}
 		}
+		#if CONFIG_POCSAG
+		// A shorter legacy save may leave older extension pages in the ring. Never mix
+		// those with a newer frequency, RIC list, callback or partial message.
+		if (!whole)
+			memset(&live.pager, 0, sizeof live.pager);
+		if (live.pager.resume.offset < -48 || live.pager.resume.offset > 56)
+			live.pager.resume.offset = 0;
+		if (live.pager.resume.time_rx > 1)
+			live.pager.resume.time_rx = 0;
+		if (!live.pager.config.hz)
+			live.pager.config.hz = PAGER_DEFAULT_HZ;
+#endif
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
 	}
 	uint8_t levels = live.power_levels;	// as loaded (settings_power_levels_loaded reads it from saved)

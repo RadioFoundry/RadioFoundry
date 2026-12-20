@@ -336,6 +336,52 @@ static void test_pure(void)
 	CHECK((hrc7000_air_mod_bias(&p, DMR_MOD_BIAS) & 0xFFFFu) == 0x0101u);
 }
 
+#if CONFIG_POCSAG
+#include "radio/pocsag.h"
+// Fixed HELLO vector through the copy RAM, IRQ and real tap reader.
+static void test_pager_copy(void)
+{
+	setup();
+	CHECK(hrc7000_air_tap_start(A));
+	const uint32_t idle = 0x7a89c197u, sync = 0x7cd215d8u;
+	uint32_t words[23] = { 0xaaaaaaaau, sync };
+	for (unsigned i = 2; i < 16; ++i)
+		words[i] = idle;
+	words[16] = 0x4b5a1a25u;
+	words[17] = 0x89a2634du;
+	words[18] = sync;
+	words[19] = 0xccf92332u;
+	words[20] = 0x80000769u;
+	words[21] = words[22] = idle;
+	pocsag_t decoder = { .config.ric = { 1234567 } };
+	pager_view_t v = {0};
+	for (unsigned h = 0; h < 20; ++h) {
+		uint32_t base = C7_FM_RX_AUDIO + (next_sw - 1u) * HALF * 2u;
+		for (unsigned i = 0; i < HALF; ++i) {
+			unsigned bit = (HALF * h + i) * 3 / 20;
+			bool high = bit < 736 && ((words[bit / 32] >> (31 - bit % 32)) & 1);
+			uint16_t x = (uint16_t)(high ? 900 : -900);
+			buf[base + 2 * i] = x >> 8;
+			buf[base + 2 * i + 1] = (uint8_t)x;
+		}
+		now += HALF * 125;
+		REG(C7_FM_ADDR_SW) = next_sw;
+		next_sw = next_sw == 1 ? 2 : 1;
+		REG(C7_SYS_INTERP_LIST) = C7_SYS_FM_RX;
+		hrc7000_air_isr_sys(A);
+		REG(C7_SYS_INTERP_LIST) = 0;
+		for (unsigned j = 0; j < HALF; j += 64) {
+			int16_t samples[64];
+			CHECK(hrc7000_air_tap_read(A, samples, 64) == 64);
+			for (unsigned k = 0; k < 64; ++k)
+				pocsag_sample(&decoder, samples[k], now / 1000, &v);
+		}
+	}
+	CHECK(v.pages == 1 && v.ric == 1234567 && !strcmp(v.text, "HELLO"));
+	hrc7000_air_tap_stop(A);
+}
+#endif
+
 static void test_tap(void)
 {
 	setup();
@@ -891,6 +937,9 @@ int main(void)
 {
 	test_pure();
 	test_tap();
+#if CONFIG_POCSAG
+	test_pager_copy();
+#endif
 	test_rx_session();
 	test_tx();
 	test_underrun_and_end();

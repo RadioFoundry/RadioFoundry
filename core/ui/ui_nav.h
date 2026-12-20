@@ -53,6 +53,9 @@ typedef enum {
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
+#if CONFIG_POCSAG
+	SCR_PAGER, SCR_PAGER_TIME, SCR_PAGER_EDIT, SCR_PAGER_INBOX, SCR_PAGE_READ, SCR_PAGE_DELETE,
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
@@ -158,6 +161,9 @@ extern channel_t ui_tmp_ch;
 const radio_view_t *ui_view(void);
 ui_frame_t *ui_frame(void);
 uint8_t ui_depth(void);
+#if CONFIG_POCSAG
+void ui_pager_inbox(void);
+#endif
 void ui_push(uint8_t scr, uint16_t arg);
 void ui_pop(void);
 #if CONFIG_BACKLIGHT_TEST

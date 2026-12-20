@@ -35,6 +35,9 @@ typedef enum {
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ; PCM route only
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
+#if CONFIG_POCSAG
+	BEEP_PAGER,
+#endif
 	BEEP_COUNT
 } beep_t;
 
@@ -156,6 +159,9 @@ bool beep_mic_echo(void);
 #define BEEP_ECHO_BLOCKS	3	// 60 ms: the speaker's block is heard in the mic's two blocks later (I2S, on the radio)
 // Whether a pattern is still playing (as last seen by the audio side)
 bool beep_busy(void);
+#if CONFIG_POCSAG
+void beep_cancel_pager(void);
+#endif
 // The pattern's segments (for tests and docs); count returned
 uint8_t beep_pattern(beep_t b, const beep_seg_t **segs);
 void beep_get_stats(beep_stats_t *out);

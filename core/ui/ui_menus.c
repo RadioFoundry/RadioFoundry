@@ -5,6 +5,9 @@
 // picker, information pages and the one confirmation (factory reset, P7).
 #include <stddef.h>
 #include <string.h>
+#if CONFIG_POCSAG
+#include "settings/settings.h"
+#endif
 #include "board.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
@@ -777,9 +780,390 @@ static bool aprs_new_available(void)
 #endif
 }
 
+#if CONFIG_POCSAG
+// The active receiver owns its configuration snapshot. Menu edits affect the next session.
+static char pager_code[17], pager_digits[10];
+static uint8_t pager_len;
+static uint16_t page_first, page_last;
+static pager_message_t page_open;
+
+
+static const char *pager_title(void) { return "POCSAG"; }
+
+static void pager_keep_code(void)
+{
+	char *s = pager_code;
+	while (*s == ' ')
+		++s;
+	size_t n = strlen(s);
+	while (n && s[n - 1] == ' ')
+		--n;
+	char *dest = settings_begin()->pager.config.code;
+	memset(dest, 0, sizeof pager_code);
+	memcpy(dest, s, n);
+	settings_end(ui_st.now_ms);
+	ui_toast(n ? "Callback saved" : "Callback off");
+}
+
+static unsigned pager_slots(const pager_config_t *cfg)
+{
+	unsigned n = 0;
+	while (n < PAGER_RICS && cfg->ric[n])
+		++n;
+	return n;
+}
+
+static unsigned pager_base(void)
+{
+	return 8 + !!(board.caps & CAP_LED_RG) + !!(CONFIG_VIBRATE && (feats() & UI_FEAT_VIBRATE));
+}
+
+static void pager_offset(sbuf_t *b, int q)
+{
+	sb_str(b, "UTC");
+	if (!q)
+		return;
+	sb_chr(b, q < 0 ? '-' : '+');
+	if (q < 0)
+		q = -q;
+	sb_u32(b, q / 4, 2);
+	sb_chr(b, ':');
+	sb_u32(b, q % 4 * 15, 2);
+}
+
+static uint16_t pager_time_count(void) { return 105; }
+static const char *pager_time_title(void) { return "Time display"; }
+static void pager_time_item(uint16_t i, ui_item_t *it)
+{
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	pager_offset(&b, (int)i - 48);
+}
+static void pager_time_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	settings_begin()->pager.resume.offset = (int)i - 48;
+	settings_end(ui_st.now_ms);
+	ui_pop();
+}
+
+static const ui_scr_def_t pager_time_screen = {
+	.name = "pager-time", .flags = SF_LIST, .title = pager_time_title,
+	.count = pager_time_count, .item = pager_time_item, .select = pager_time_select,
+};
+
+static uint16_t pager_count(void)
+{
+	unsigned n = pager_slots(&settings_begin()->pager.config);
+	settings_end(ui_st.now_ms);
+	return pager_base() + n;
+}
+
+static void pager_item(uint16_t i, ui_item_t *it)
+{
+	pager_config_t c = settings_begin()->pager.config;
+	settings_end(ui_st.now_ms);
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	if (i == 0) {
+		strcpy(it->label, "RX frequency (Hz)");
+		if (c.hz)
+			sb_u32(&b, c.hz, 1);
+		else
+			sb_str(&b, "Unset");
+	} else if (i == 1) {
+		strcpy(it->label, "Add RIC");
+		sb_u32(&b, pager_slots(&c), 1);
+		sb_str(&b, "/8");
+	} else if (i == 2) {
+		strcpy(it->label, "Callback");
+		sb_str(&b, c.code[0] ? c.code : "Off");
+	} else if (i == 5) {
+		strcpy(it->label, "Alert plays");
+		sb_u32(&b, pager_plays(c.plays), 1);
+	} else if (i == pager_base() - 2) {
+		strcpy(it->label, "Time RX");
+		sb_str(&b, SETTINGS_FIELD(pager.resume.time_rx) == 1 ? "Quebec" : "UTC");
+	} else if (i == pager_base() - 1) {
+		strcpy(it->label, "Time display");
+		pager_offset(&b, SETTINGS_FIELD(pager.resume.offset));
+	} else if (i == 6 && (board.caps & CAP_LED_RG)) {
+		strcpy(it->label, "LED color");
+		sb_str(&b, c.color == 1 ? "Red" : c.color == 2 ? "Alternating" : "Green");
+	} else if (i < pager_base()) {
+		strcpy(it->label, i == 3 ? "Sound" : i == 4 ? "LED" : "Vibration");
+		if (i == 4 && !(board.caps & (CAP_LED_RG | CAP_LED_RGB)) && (board.caps & CAP_PAGER_RX))
+			sb_str(&b, "N/A");
+		else
+			sb_str(&b, (c.alerts & (i >= 6 ? PAGER_VIBE : 1u << (i - 3))) ? "On" : "Off");
+	} else {
+		strcpy(it->label, "Remove RIC");
+		sb_u32(&b, c.ric[i - pager_base()], 7);
+	}
+}
+
+static void pager_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	unsigned base = pager_base();
+	if (i == 4 && (board.caps & CAP_PAGER_RX) && !(board.caps & (CAP_LED_RG | CAP_LED_RGB)))
+		return;
+	if (i == base - 2) {
+		settings_t *st = settings_begin();
+		st->pager.resume.time_rx = !st->pager.resume.time_rx;
+		settings_end(ui_st.now_ms);
+		ui_dirty();
+		return;
+	}
+	if (i == base - 1) {
+		ui_push(SCR_PAGER_TIME, 0);
+		ui_frame()->focus = 48 + SETTINGS_FIELD(pager.resume.offset);
+		ui_dirty();
+		return;
+	}
+	pager_config_t *c = &settings_begin()->pager.config;
+	unsigned n = pager_slots(c);
+	if (i == 2)
+		memcpy(pager_code, c->code, sizeof pager_code);
+	else if (i == 5)
+		c->plays = pager_plays(c->plays) % PAGER_MAX_PLAYS + 1;
+	else if (i == 6 && (board.caps & CAP_LED_RG))
+		c->color = (c->color + 1) % 3;
+	else if (i >= 3 && i < base)
+		c->alerts ^= i >= 6 ? PAGER_VIBE : 1u << (i - 3);
+	settings_end(ui_st.now_ms);
+	if (i == 2) {
+		pager_code[16] = 0;
+		ui_menus_text(pager_code, 16, pager_keep_code);
+	} else if (i == 1 && n == PAGER_RICS) {
+		ui_toast("RIC list full");
+	} else if (i < 2 || i >= base) {
+		pager_len = 0;
+		pager_digits[0] = 0;
+		ui_push(SCR_PAGER_EDIT, i < 2 ? i : i - base + 2);
+	}
+	ui_dirty();
+}
+
+static void pager_edit_draw(void)
+{
+	uint16_t a = ui_frame()->arg;
+	char text[88];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	if (a >= 2) {
+		sb_str(&b, "Remove RIC ");
+		uint32_t ric = settings_begin()->pager.config.ric[a - 2];
+		settings_end(ui_st.now_ms);
+		sb_u32(&b, ric, 7);
+		sb_str(&b, "?\nOK remove");
+	} else {
+		sb_str(&b, a ? "Add RIC" : "RX frequency in Hz");
+		sb_str(&b, "\n");
+		if (a && pager_len)
+			for (unsigned i = pager_len; i < 7; ++i)
+				sb_chr(&b, '0');
+		sb_str(&b, pager_digits);
+		sb_str(&b, "_\nOK save");
+	}
+	uint16_t first = 0;
+	ui_draw_text_page(ui_view(), &ui_st, "POCSAG", text, &first, false);
+}
+
+static bool pager_edit_key(const input_event_t *ev)
+{
+	if (ev->gesture != GESTURE_PRESS)
+		return false;
+	unsigned a = ui_frame()->arg;
+	if (a < 2 && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
+		if (pager_len == (a ? 7 : 9)) {
+			pager_digits[0] = 0;
+			pager_len = 0;
+			ui_toast("Too long. Retry");
+		}
+		else {
+			pager_digits[pager_len++] = '0' + ev->action - ACT_DIGIT_0;
+			pager_digits[pager_len] = 0;
+		}
+		return true;
+	}
+	if (ev->action == ACT_BACK && pager_len) {
+		pager_digits[--pager_len] = 0;
+		return true;
+	}
+	if (ev->action != ACT_SELECT)
+		return false;
+	uint32_t v = 0;
+	for (unsigned j = 0; j < pager_len; ++j)
+		v = v * 10 + pager_digits[j] - '0';
+	if (!a && (!v || !board_in_band(v, false) || radio_listen_band(v) || v % 10)) {
+		ui_toast("Invalid RX Hz");
+		return true;
+	}
+	if (a == 1 && (!v || v > 2097151)) {
+		ui_toast("RIC 1-2097151");
+		return true;
+	}
+	pager_config_t *c = &settings_begin()->pager.config;
+	const char *error = NULL;
+	unsigned n = pager_slots(c);
+	if (!a)
+		c->hz = v;
+	else if (a == 1) {
+		for (unsigned j = 0; j < n; ++j)
+			if (c->ric[j] == v)
+				error = "Duplicate RIC";
+		if (n == PAGER_RICS)
+			error = "RIC list full";
+		if (!error)
+			c->ric[n] = v;
+	} else if (a - 2 < n) {
+		for (unsigned j = a - 2; j + 1 < n; ++j)
+			c->ric[j] = c->ric[j + 1];
+		c->ric[n - 1] = 0;
+	}
+	settings_end(ui_st.now_ms);
+	if (error)
+		ui_toast(error);
+	else {
+		ui_pop();
+		if (a >= 2)
+			ui_frame()->focus = 1;
+	}
+	return true;
+}
+
+static uint16_t pager_inbox_count(void)
+{
+	pager_message_t *m = settings_begin()->pager.messages;
+	unsigned n = 0;
+	while (n < PAGER_MESSAGES && m[n].ric)
+		++n;
+	settings_end(ui_st.now_ms);
+	return n;
+}
+
+static void pager_inbox_item(uint16_t i, ui_item_t *it)
+{
+	pager_message_t m = settings_begin()->pager.messages[i];
+	settings_end(ui_st.now_ms);
+	if (m.responded) {
+		sbuf_t label;
+		sb_init(&label, it->label, sizeof it->label);
+		sb_str(&label, "Responded ");
+		sb_str(&label, m.text);
+	} else
+		str_copy(it->label, sizeof it->label, m.text);
+	it->flags |= UI_ITEM_PREVIEW;
+	if (m.unread)
+		it->flags |= UI_ITEM_WARN;
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	if (m.unread)
+		sb_chr(&b, '*');
+	sb_u32(&b, m.ric, 7);
+}
+
+static void pager_open(uint16_t i, bool hold)
+{
+	(void)hold;
+	pager_message_t *m = &settings_begin()->pager.messages[i];
+	m->unread = 0;
+	page_open = *m;
+	settings_end(ui_st.now_ms);
+	page_first = 0;
+	ui_push(SCR_PAGE_READ, i);
+}
+
+void ui_pager_inbox(void)
+{
+	ui_push(SCR_PAGER_INBOX, 0);
+	if (pager_inbox_count())
+		pager_open(0, false);
+}
+
+static void page_draw(void)
+{
+	if (page_open.id && !page_open.responded) {
+		const pager_message_t *m = settings_begin()->pager.messages;
+		for (unsigned i = 0; i < PAGER_MESSAGES; ++i)
+			if (m[i].id == page_open.id && m[i].ric == page_open.ric && !strcmp(m[i].text, page_open.text))
+				page_open.responded = m[i].responded;
+		settings_end(ui_st.now_ms);
+	}
+	char text[160];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	sb_str(&b, "RIC ");
+	sb_u32(&b, page_open.ric, 7);
+	if (page_open.responded)
+		sb_str(&b, "\nResponded");
+	if (page_open.date) {
+		char stamp[32];
+		ui_pager_time(stamp, page_open.date, page_open.time, SETTINGS_FIELD(pager.resume.offset));
+		sb_chr(&b, '\n');
+		sb_str(&b, stamp);
+	}
+	sb_chr(&b, '\n');
+	sb_str(&b, page_open.text);
+	page_last = ui_draw_pager_message(ui_view(), &ui_st, text, &page_first);
+}
+
+static bool page_key(const input_event_t *ev)
+{
+	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
+		ui_push(SCR_PAGE_DELETE, ui_frame()->arg);
+		return true;
+	}
+	return text_page_key(ev, &page_first, page_last);
+}
+
+static void page_delete_draw(void)
+{
+	ui_draw_page_delete(ui_view(), &ui_st);
+}
+
+static bool page_delete_key(const input_event_t *ev)
+{
+	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
+		unsigned i = ui_frame()->arg;
+		pager_message_t *m = settings_begin()->pager.messages;
+		if (!memcmp(&m[i], &page_open, sizeof page_open)) {
+			for (; i + 1 < PAGER_MESSAGES; ++i)
+				m[i] = m[i + 1];
+			memset(&m[i], 0, sizeof *m);
+		}
+		settings_end(ui_st.now_ms);
+		ui_pop();
+		ui_pop();
+		ui_frame()->focus = 0;
+		return true;
+	}
+	return false;
+}
+
+static const ui_scr_def_t pager_screen = {
+	.name = "pager", .flags = SF_LIST, .title = pager_title,
+	.count = pager_count, .item = pager_item, .select = pager_select,
+};
+static const ui_scr_def_t pager_edit_screen = {
+	.name = "pager-edit", .draw = pager_edit_draw, .key = pager_edit_key,
+};
+static const ui_scr_def_t pager_inbox_screen = {
+	.name = "pager-inbox", .flags = SF_LIST, .title = pager_title, .empty = TRN(MSG_EMPTY, "No messages yet"),
+	.count = pager_inbox_count, .item = pager_inbox_item, .select = pager_open,
+};
+static const ui_scr_def_t page_delete_screen = {
+	.name = "pager-delete", .draw = page_delete_draw, .key = page_delete_key,
+};
+static const ui_scr_def_t page_screen = {
+	.name = "pager-read", .draw = page_draw, .key = page_key,
+};
+#endif
+
 static uint16_t msgs_count(void)
 {
-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u) + CONFIG_POCSAG;
 }
 
 // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
@@ -813,6 +1197,15 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 
 static void msgs_item(uint16_t i, ui_item_t *it)
 {
+#if CONFIG_POCSAG
+	if (i + 1 == msgs_count()) {
+		strcpy(it->label, "POCSAG");
+		sbuf_t b;
+		sb_init(&b, it->value, sizeof it->value);
+		sb_u32(&b, pager_inbox_count(), 1);
+		return;
+	}
+#endif
 	uint16_t dmr_count = ui_svc_msg_count();
 	uint16_t aprs_count = ui_svc_aprs_msg_count();
 	if (aprs_new_available() && i == dmr_count + aprs_count) {
@@ -860,6 +1253,12 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 static void msgs_select(uint16_t i, bool hold)
 {
 	(void)hold;
+#if CONFIG_POCSAG
+	if (i + 1 == msgs_count()) {
+		ui_push(SCR_PAGER_INBOX, 0);
+		return;
+	}
+#endif
 	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
 		ui_aprs_compose("");
 	else {
@@ -2775,10 +3174,12 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
 // The Mode row's steps, in the order OK goes through them (channel-modes.md 2.4): the plain modes, the air modes, then
 // a kind of its own (a trunked channel). Each is offered where it can run; the step back to the one the channel was
 // opened with restores it as stored (its system, its NAC or RAN), so a slip never costs a channel its mode
-enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_YSF, CED_KIND, CED_STEPS };
+enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_YSF, CED_PAGER, CED_KIND, CED_STEPS };
 
 static uint8_t ced_step_of(const channel_t *ch)
 {
+	if (ch->kind == CODEPLUG_KIND_POCSAG || ch->mode == RADIO_MODE_POCSAG)
+		return CED_PAGER;
 	if (ced_is_p25(ch))
 		return CED_P25;
 	if (ced_is_nxdn(ch))
@@ -2808,6 +3209,8 @@ static bool ced_step_ok(uint8_t s, bool listen)
 		return !listen && (orig || (!into && (feats() & UI_FEAT_P25) != 0));
 	case CED_NXDN:
 		return !listen && (orig || (!into && (feats() & UI_FEAT_NXDN) != 0));
+	case CED_PAGER:
+		return CONFIG_POCSAG && !listen && !into && (board.caps & CAP_PAGER_RX);
 	case CED_YSF:
 		return !listen && (orig || (!into && (feats() & UI_FEAT_YSF) != 0));
 	default:
@@ -2819,6 +3222,15 @@ static bool ced_step_ok(uint8_t s, bool listen)
 // the default settings (Save writes its tag)
 static void ced_step_set(channel_t *c, uint8_t s)
 {
+	if (s == CED_PAGER) {
+		c->kind = CODEPLUG_KIND_POCSAG;
+		c->system = CODEPLUG_SYSTEM_NONE;
+		c->mode = RADIO_MODE_DMR;
+		c->rx_only = true;
+		return;
+	}
+	if (c->kind == CODEPLUG_KIND_POCSAG)
+		c->rx_only = ced_orig.rx_only;
 	if (s == ced_step_of(&ced_orig)) {
 		c->kind = ced_orig.kind;
 		c->system = ced_orig.system;
@@ -2940,6 +3352,11 @@ static void ced_from_view(void)
 {
 	const radio_view_t *v = ui_view();
 	ced_ch = v->ch;
+	if (ced_ch.mode == RADIO_MODE_POCSAG) {
+		ced_ch.kind = CODEPLUG_KIND_POCSAG;
+		ced_ch.rx_only = true;
+		ced_ch.tx_hz = ced_ch.rx_hz;
+	}
 	if (v->temp & RADIO_TEMP_POWER)
 		ced_ch.power = v->power;
 	ced_ch.roam = false;
@@ -3034,6 +3451,8 @@ static void ced_build(void)
 #endif
 	ced_n = 0;
 	for (uint8_t r = 0; r < CE_COUNT; r++) {
+		if (ced_step_of(&ced_ch) == CED_PAGER && r > CE_MODE && r != CE_RX && r < CE_ZONES)
+			continue;
 		if (r == CE_AES && (!CONFIG_DMR_AES || (!ced_keys_available && ced_ch.kind != CODEPLUG_KIND_DMR_AES) || !dmr || into || (ced_ch.kind && ced_ch.kind != CODEPLUG_KIND_DMR_AES)))
 			continue;
 		bool fm_only = r == CE_BW || r == CE_RX_TONE || r == CE_TX_TONE || r == CE_VOX || r == CE_BURST;
@@ -3294,7 +3713,9 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		break;
 	case CE_MODE:
 		// What the radio does with it: a listen band is AM or FM whatever the channel says
-		if (ced_is_p25(ch))
+		if (ced_step_of(ch) == CED_PAGER)
+			sb_str(&b, "POCSAG RX");
+		else if (ced_is_p25(ch))
 			sb_str(&b, "P25");
 		else if (ced_is_nxdn(ch))
 			sb_str(&b, "NXDN");
@@ -6811,7 +7232,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_PAGER };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7286,6 +7707,9 @@ static const set_item_t s_my_radio[] = {
 	ACTION(TRN(SET_ROW_DMR_ID_AND_NAME, "DMR ID and name"), "callsign", SA_MY_RADIO),
 	// Also in Advanced, where users didn't look for it
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
+#if CONFIG_POCSAG
+	ACTION(TR_NONE, "paging", SA_PAGER),
+#endif
 };
 static const set_item_t s_advanced[] = {
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version license authors", SA_FIRMWARE),
@@ -7419,6 +7843,11 @@ uint8_t ui_set_item_count(uint8_t g)
 // after the key, built in the language in use (by set_hidden, which set_nth asked), the same text either way
 static const char *set_name(const set_item_t *s, bool english)
 {
+#if CONFIG_POCSAG
+	if (s->type == ST_ACTION && s->id == SA_PAGER)
+		return "POCSAG";
+#endif
+
 #if CONFIG_KEY_ASSIGN
 	if (s->name == TR_NONE)
 		return key_label[s->id - UI_SET_KEY_FIRST];
@@ -7977,6 +8406,9 @@ static void group_select(uint16_t i, bool hold)
 			break;
 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
+#if CONFIG_POCSAG
+		case SA_PAGER: ui_push(SCR_PAGER, 0); break;
+#endif
 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
@@ -8534,6 +8966,11 @@ static const ui_scr_def_t cpf_screen = {
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
+#if CONFIG_POCSAG
+	[SCR_PAGER_TIME] = &pager_time_screen, [SCR_PAGER] = &pager_screen, [SCR_PAGER_EDIT] = &pager_edit_screen,
+	[SCR_PAGER_INBOX] = &pager_inbox_screen, [SCR_PAGE_READ] = &page_screen,
+	[SCR_PAGE_DELETE] = &page_delete_screen,
+#endif
 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,
 	[SCR_MESSAGE_READ] = &message_read_screen,
 	[SCR_RECENT] = &recent_screen, [SCR_ZONES] = &channels_screen, [SCR_ZONE] = &zone_screen,

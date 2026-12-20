@@ -5,6 +5,9 @@
 #include <string.h>
 #include "board.h"
 #include "ui_screens.h"
+#if CONFIG_POCSAG
+#include "settings/settings.h"
+#endif
 #include "fmt.h"
 #include "i18n.h"
 #include "ui_svc.h"
@@ -424,6 +427,10 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (st == RS_IDLE && s->dual.on && s->dual.rx != UI_DUAL_NONE)
 		st = RS_RX;	// a channel's own receiver (two receivers) hears a call the view's one doesn't show
 #endif
+	#if CONFIG_POCSAG
+	if (v->pager.active)
+		st = v->pager.receiving ? RS_RX : RS_IDLE;
+#endif
 	switch (st) {
 	case RS_RX: word = "RX"; pbg = ui_col.rx; pfg = ui_col.pill_dark_fg; break;
 	case RS_TX: word = v->aprs_tx ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
@@ -495,7 +502,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		}
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;
-		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
+		int bars = rssi_bars(v->rssi_dbm);
+#if CONFIG_POCSAG
+		if (v->pager.active)
+			bars = v->pager.last_dbm ? rssi_bars(v->pager.last_dbm) : 0;
+#endif
+		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4,
+			      bars, sfg, filled ? ui_col.idle : ui_col.line);
 #if CONFIG_GPS
 		if (s->gps != UI_GPS_NONE) {
 			const gps_glyph_t *g = gps_glyph(bh + 1);
@@ -544,7 +557,18 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 #endif
 	if (v->aprs_tx)
 		mw = "FM";
+	#if CONFIG_POCSAG
+	if (v->pager.active) {
+		mw = gfx_text_width(f, "POCSAG") <= rx - x ? "POCSAG" : "PG";
+		if (v->pager.monitor)
+			mw = gfx_text_width(f, "POCSAG MON") <= rx - x ? "POCSAG MON" : "MON";
+	}
+#endif
 	int lx = gfx_text(f, x, ty, mw, sfg);
+#if CONFIG_POCSAG
+	if (v->pager.active && !titled)
+		return L->strip_h;
+#endif
 #if CONFIG_DUAL_WATCH
 	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
@@ -3461,18 +3485,237 @@ static size_t label_len(const char *t)
 	return 0;
 }
 
-int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
-	uint16_t *first, bool labels)
+#if CONFIG_POCSAG
+static int pager_days(int year, int month)
+{
+	static const uint8_t days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+	return days[month - 1] + (month == 2 && year % 4 == 0 && (year % 100 || year % 400 == 0));
+}
+
+void ui_pager_time(char out[32], uint32_t date, uint32_t time, int quarters)
+{
+	int year = 2000 + date % 100, month = date / 100 % 100, day = date / 10000;
+	int hour = time / 10000, minute = time / 100 % 100, second = time % 100;
+	if (month < 1 || month > 12 || day < 1 || day > pager_days(year, month) ||
+	    hour > 23 || minute > 59 || second > 59 || quarters < -48 || quarters > 56) {
+		strcpy(out, "---- -- -- --:--:--");
+		return;
+	}
+	int t = hour * 60 + minute + quarters * 15;
+	if (t < 0) {
+		t += 1440;
+		if (--day == 0) {
+			if (--month == 0) {
+				month = 12;
+				--year;
+			}
+			day = pager_days(year, month);
+		}
+	} else if (t >= 1440) {
+		t -= 1440;
+		if (++day > pager_days(year, month)) {
+			day = 1;
+			if (++month == 13) {
+				month = 1;
+				++year;
+			}
+		}
+	}
+	sbuf_t b;
+	sb_init(&b, out, 32);
+	sb_u32(&b, year, 4);
+	sb_chr(&b, '-');
+	sb_u32(&b, month, 2);
+	sb_chr(&b, '-');
+	sb_u32(&b, day, 2);
+	sb_chr(&b, ' ');
+	sb_u32(&b, t / 60, 2);
+	sb_chr(&b, ':');
+	sb_u32(&b, t % 60, 2);
+	sb_chr(&b, ':');
+	sb_u32(&b, second, 2);
+	if (!quarters)
+		sb_str(&b, " UTC");
+	else {
+		sb_chr(&b, quarters < 0 ? '-' : '+');
+		int q = quarters < 0 ? -quarters : quarters;
+		sb_u32(&b, q / 4, 2);
+		sb_u32(&b, q % 4 * 15, 2);
+	}
+}
+
+static void pager_count_text(sbuf_t *b, uint32_t count, uint32_t limit)
+{
+	sb_u32(b, count > limit ? limit : count, 1);
+	if (count > limit)
+		sb_chr(b, '+');
+}
+
+static int pager_footer(const pager_view_t *p, int bottom, bool main)
+{
+	const font_t *f = ui_layout.tiny;
+	char line[32];
+	sbuf_t b;
+	ui_pager_time(line, p->date, p->time, SETTINGS_FIELD(pager.resume.offset));
+	if (gfx_text_width(f, line) > gfx_width())
+		line[19] = 0;
+	bool notice = main && bottom <= 64 && p->monitor_pos && !p->ric && !p->monitor_count;
+	int y = bottom - (main && !notice ? 3 : 2) * f->h;
+	if (main) {
+		gfx_text(f, 0, bottom - f->h, "OK: inbox", ui_col.fg);
+		int left = gfx_text_width(f, "OK: inbox ");
+		int right = gfx_width() - gfx_text_width(f, " Back");
+		int hint = gfx_text_width(f, "Down: Read");
+		const char *toggle = !p->ric ? "All" : p->monitor_pos ? "*: Self" : "*: All";
+		if (p->monitor && right - left >= gfx_text_width(f, toggle))
+			gfx_text(f, left + (right - left - gfx_text_width(f, toggle)) / 2, bottom - f->h, toggle, ui_col.fg);
+		else if (right - left >= hint && (!p->preview_id || p->preview_id == SETTINGS_FIELD(pager.messages[0].id)) &&
+		    SETTINGS_FIELD(pager.messages[0].unread))
+			gfx_text(f, left + (right - left - hint) / 2, bottom - f->h, "Down: Read", ui_col.fg);
+		gfx_text(f, gfx_width() - gfx_text_width(f, "Back"), bottom - f->h, "Back", ui_col.fg);
+	}
+	gfx_hline(0, y - 1, gfx_width(), ui_col.line);
+	if (notice)
+		y -= f->h;
+	else
+		gfx_text(f, (gfx_width() - gfx_text_width(f, line)) / 2, y, line, ui_col.fg);
+	sb_init(&b, line, sizeof line);
+	sb_str(&b, p->alerts & PAGER_SOUND ? "Audio+" : "Audio-");
+	if (board.caps & (CAP_LED_RG | CAP_LED_RGB))
+		sb_str(&b, p->alerts & PAGER_LED ? " LED+" : " LED-");
+	if (CONFIG_VIBRATE && (ui_svc_features() & UI_FEAT_VIBRATE))
+		sb_str(&b, p->alerts & PAGER_VIBE ? " Vib+" : " Vib-");
+	int end = gfx_text(f, 0, y + f->h, line, ui_col.fg);
+	if (main) {
+		// Keep exact counts when possible. Only shorten the displayed numbers.
+		for (uint32_t limit = UINT32_MAX; limit; limit = limit == UINT32_MAX ? 99999u : limit / 10) {
+			sb_init(&b, line, sizeof line);
+			sb_str(&b, "P:");
+			pager_count_text(&b, p->pages, limit);
+			sb_str(&b, limit == 9 ? "/S:" : " / S:");
+			pager_count_text(&b, p->syncs, limit);
+			int x = gfx_width() - gfx_text_width(f, line);
+			if (x >= end + f->w) {
+				gfx_text(f, x, y + f->h, line, ui_col.fg);
+				break;
+			}
+		}
+	}
+	return y - 1 + (notice ? f->h : 0);
+}
+#endif
+
+static int draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
+	uint16_t *first, bool labels, const char *back)
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->tiny;
 	int w = gfx_width();
+#if CONFIG_POCSAG
+	if (v->pager.active && w >= 220 && gfx_height() >= UI_TALL_PX)
+		f = L->medium;
+#endif
 	char line[64];
 	gfx_clear(ui_col.bg);
 	// No status strip while idle: the page gets the whole height. A call or a transmission brings it back (P2: the
 	// TX / RX pill is never hidden)
 	int y = v->state != RS_IDLE ? ui_draw_top(v, s, NULL, title) : 0;
 	int y_end = list_bottom(s);
+#if CONFIG_POCSAG
+	char delivered[32];
+	int delivery_rows = 0;
+	int bottom = s->toast ? L->hint_y : gfx_height();
+	if (back) {
+		const font_t *key = L->tiny;
+		bottom -= key->h;
+		gfx_text(key, 0, bottom, "OK: Delete", ui_col.fg);
+		gfx_text(key, w - gfx_text_width(key, back), bottom, back, ui_col.fg);
+		y_end = bottom;
+	}
+	if (v->pager.active && title) {
+		y = ui_draw_top(v, s, NULL, NULL);
+		bool main = title && !strcmp(title, "Pager RX");
+		y_end = pager_footer(&v->pager, bottom, main);
+		if (main) {
+			const font_t *freq = w >= 220 ? L->small : L->tiny;
+			sbuf_t b;
+			sb_init(&b, line, sizeof line);
+			sb_u32(&b, v->pager.hz / 1000000, 1);
+			sb_chr(&b, '.');
+			sb_u32(&b, v->pager.hz / 10 % 100000, 5);
+			sb_str(&b, " MHz");
+			gfx_text(freq, (w - gfx_text_width(freq, line)) / 2, y, line, ui_col.fg);
+			y += freq->h;
+			// Share the voice meter. Reserve at least one message row on compact screens.
+			if (bottom <= 64 && v->pager.monitor_pos) {
+				if (v->pager.monitor_count) {
+					sb_init(&b, line, sizeof line);
+					sb_str(&b, "RIC ");
+					sb_u32(&b, v->pager.observed.ric, 7);
+					gfx_text(freq, 0, y, line, ui_col.fg);
+					y += freq->h;
+				}
+			} else if (y + freq->h + f->h <= y_end) {
+				int16_t held = v->pager.last_dbm;
+				sb_init(&b, line, sizeof line);
+				if (held < 0)
+					sb_i32(&b, held);
+				else
+					sb_str(&b, "--");
+				sb_str(&b, " dBm");
+				int x = gfx_text(freq, 0, y, "Signal:", ui_col.fg) + freq->w / 2;
+				int right = w - gfx_text_width(freq, line);
+				gfx_text(freq, right, y, line, ui_col.fg);
+				int width = right - x - freq->w / 2;
+				if (held < 0 && width >= 20)
+					draw_meter(x, y + freq->h / 4, width, freq->h / 2, held);
+				y += freq->h;
+			}
+			const font_t *stamp = L->tiny;
+			if (bottom > 64 && y + stamp->h + 2 * f->h <= y_end) {
+				ui_pager_time(line, v->pager.signal_date, v->pager.signal_time,
+					      SETTINGS_FIELD(pager.resume.offset));
+				if (gfx_text_width(stamp, line) > w)
+					line[19] = 0;
+				if (gfx_text_width(stamp, line) <= w) {
+					gfx_text(stamp, (w - gfx_text_width(stamp, line)) / 2, y, line, ui_col.fg);
+					gfx_hline(0, y + stamp->h, w, ui_col.line);
+					y += stamp->h + f->h;
+					if (v->pager.monitor_pos && v->pager.monitor_count) {
+						sb_init(&b, line, sizeof line);
+						sb_str(&b, "RIC ");
+						sb_u32(&b, v->pager.observed.ric, 7);
+						sb_str(&b, "  ");
+						sb_u32(&b, v->pager.monitor_pos, 1);
+						sb_chr(&b, '/');
+						sb_u32(&b, v->pager.monitor_count, 1);
+						gfx_text(stamp, 0, y - stamp->h, line, ui_col.fg);
+					} else if (!v->pager.monitor_pos && *text && v->pager.preview_id) {
+						if (v->pager.monitor) {
+							sb_init(&b, line, sizeof line);
+							sb_str(&b, "RIC ");
+							sb_u32(&b, v->pager.ric, 7);
+							gfx_text(stamp, 0, y - stamp->h, line, ui_col.fg);
+						}
+						// Recheck the ID after reading both fields in case a new page arrived.
+						uint32_t date = SETTINGS_FIELD(pager.messages[0].date);
+						uint32_t time = SETTINGS_FIELD(pager.messages[0].time);
+						if (v->pager.preview_id == SETTINGS_FIELD(pager.messages[0].id)) {
+							ui_pager_time(delivered, date, time, SETTINGS_FIELD(pager.resume.offset));
+							delivered[16] = 0;
+							int width = gfx_text_width(stamp, delivered);
+							int lines = gfx_text_width(stamp, "Delivered on ") + width <= w ? 1 : 2;
+							if (width <= w && y + f->h + lines * stamp->h <= y_end) {
+								delivery_rows = lines;
+								y_end -= lines * stamp->h;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+#endif
 	int rows = (y_end - y) / f->h;
 	if (rows < 1)
 		rows = 1;
@@ -3509,14 +3752,52 @@ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *ti
 			gfx_text(f, 0, y + r * f->h, line, ui_col.fg);
 		}
 	}
+#if CONFIG_POCSAG
+	if (delivery_rows) {
+		int visible = total - *first;
+		int dy = y + (visible < rows ? visible : rows) * f->h;
+		int x = gfx_text(L->tiny, 0, dy, "Delivered on", ui_col.fg);
+		if (delivery_rows == 2) {
+			dy += L->tiny->h;
+			x = 0;
+		} else {
+			x += gfx_text_width(L->tiny, " ");
+		}
+		gfx_text(L->tiny, x, dy, delivered, ui_col.fg);
+	}
+#endif
 	if (*first > 0)
 		gfx_fill(w - 3, y, 3, 2, ui_col.dim);
 	if (*first < max_first)
 		gfx_fill(w - 3, y + rows * f->h - 2, 3, 2, ui_col.dim);
 	ui_draw_banner(s);
+	#if CONFIG_POCSAG
+	if ((back || v->pager.active) && !s->toast)
+		return max_first;
+#endif
 	ui_draw_bottom(s, max_first > 0 ? TR(PAGE_HINT_MORE, "Up/Dn more  Back") : TR(HINT_BACK, "Back"));
 	return max_first;
 }
+
+int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
+	uint16_t *first, bool labels)
+{
+	return draw_text_page(v, s, title, text, first, labels, NULL);
+}
+
+#if CONFIG_POCSAG
+int ui_draw_pager_message(const radio_view_t *v, const ui_state_t *s, const char *text, uint16_t *first)
+{
+	return draw_text_page(v, s, "POCSAG", text, first, false, "Back");
+}
+
+void ui_draw_page_delete(const radio_view_t *v, const ui_state_t *s)
+{
+	uint16_t first = 0;
+	draw_text_page(v, s, NULL, "Are you sure you want to delete this message?", &first, false,
+		gfx_width() >= gfx_text_width(ui_layout.tiny, "OK: Delete Back: Cancel") ? "Back: Cancel" : "Back");
+}
+#endif
 
 // s shortened at the end, at a word if one ends late enough, with an ellipsis: for a preview of longer text (a
 // message), where the start is what matters
@@ -3993,7 +4274,12 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		return v->ch.mode == RADIO_MODE_FM;
 	}
 	case QT_MODE:
-		sb_str(&b, mode_word(v));	// what it is, as every other tile
+		#if CONFIG_POCSAG
+		if (s->pager_preview)
+			sb_str(&b, "POCSAG");
+		else
+#endif
+			sb_str(&b, mode_word(v));
 		// Only in the VFO (a channel's tile 4 is QT_TO_VFO), in a build with both VFO kinds; it keeps the mode like
 		// its other settings
 		return feat(UI_FEAT_MODE) && v->vfo && CONFIG_VFO && CONFIG_FM && CONFIG_DMR;

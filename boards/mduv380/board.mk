@@ -14,6 +14,10 @@ APP_BASE   := 0x0800C000
 # Bench knobs (docs/testing/mduv380-bringup.md): extra defines, MDUV380_DEFS="-DNAME=VALUE"
 MDUV380_DEFS ?=
 MCU_DEFS   += $(MDUV380_DEFS)
+ifeq ($(CONFIG_POCSAG),y)
+# The pager increases the deepest UI chain. HR_C6000 copy interrupts stamp whole 32 ms halves.
+MCU_DEFS += -DUI_TASK_STACK_WORDS=560 -DPOCSAG_RX_JITTER_US=2000u
+endif
 BOARD_DIRS := boards/mduv380 boards/uv380_family platform/cortexm/hrc platform/stm32f4/hrc platform/stm32f4/spi_flash platform/stm32f4/fsmc_keypad \
 	drivers/rf/at1846s drivers/rf/subaudio drivers/modem/hrc6000 drivers/modem/hrc_common drivers/display/st7735 \
 	drivers/flash/spi_nor drivers/input/quadrature drivers/gps/nmea_line drivers/gps/gps_rx platform/stm32f4/gps_uart

@@ -9,6 +9,10 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 #include "config.h"
+#if CONFIG_POCSAG
+#include "radio/pocsag.h"
+#endif
+
 #if CONFIG_SATELLITE_TLE
 #include "satellite/path.h"
 #include "satellite/store.h"
@@ -589,6 +593,9 @@ typedef struct {
 #if CONFIG_RADIO_DETOUR
 	radio_detour_view_t detour;
 #endif
+#if CONFIG_POCSAG
+	pager_view_t pager;
+#endif
 } radio_view_t;
 
 // view.temp bits
@@ -703,6 +710,14 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void);
 // The VFO's step (Up / Down, VFO scan), kept in the settings: 1 kHz .. 1 MHz; RADIO_AM_STEP_833 (8333) is the exact
 // 8.33 kHz air band grid (radio/radio_am.h); 0 = auto, the width's: 12.5 kHz, 25 kHz wide or in the air band
 void radio_req_vfo_step_size(uint32_t hz);
+#if CONFIG_POCSAG
+void radio_req_pager_nav(int8_t step);
+typedef enum { PAGER_CANCEL, PAGER_PREVIEW, PAGER_APPLY } pager_choice_t;
+bool radio_req_pager_preview(pager_choice_t choice);
+void radio_req_pager(bool on);
+void radio_req_pager_silence(void);
+void radio_req_ptt_local(bool down);
+#endif
 void radio_req_ptt(bool down);
 // PTT for a host audio session (USRP, docs/spec/usb-audio.md): the host's samples go on air instead of the microphone
 // (FM: through the board's audio tap, refused without one; DMR: into the encoder, core/usbaudio/audio_mux.c). Up is

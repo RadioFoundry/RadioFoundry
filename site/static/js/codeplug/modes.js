@@ -21,6 +21,11 @@ export const KINDS = [
 	{ id: 4, token: "NXDN", short: "NXDN", feature: "NXDN", module: nxdnKind },
 	{ id: 5, token: "DMR_AES", short: "AES", feature: "DMR_AES", module: aesKind },
 	{ id: 103, token: "YSF", short: "YSF", feature: "YSF", module: ysfKind },
+	{ id: 104, token: "POCSAG", short: "POCSAG", feature: "POCSAG", module: {
+		id: 104, receiveOnly: true, systemType: null, contacts: false, ownFreqs: true, defaultTx: false,
+		recordFields: [], flags: {}, newParams: () => ({}), decode: () => ({}),
+		encode: (_, prev) => prev ?? new Uint8Array(0), fields: () => [], validate() {},
+	} },
 ];
 
 export const SYSTEM_TYPES = [

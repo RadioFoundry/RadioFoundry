@@ -87,8 +87,15 @@ static void r_init(void) {}
 static radio_mode_t hw_mode;
 // As on the DM-1701: the modem starts only with the board in DMR mode (dm1701_dmr_enter)
 static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.refuse_start = m != RADIO_MODE_DMR; }
+#if CONFIG_POCSAG
+static bool reject_pager_rx;
+#endif
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
+#if CONFIG_POCSAG
+	if (reject_pager_rx && hz == 439987500u)
+		return false;
+#endif
 	hw.rx_hz = hz;
 	hw.rx_bw = bw;
 	hw.rx_tone = *t;
@@ -7340,7 +7347,7 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(452);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(sizeof(settings_t) + 20 * SETTINGS_PAGES);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
@@ -14838,8 +14845,667 @@ static void test_detour(void)
 }
 #endif
 
+#if CONFIG_POCSAG
+// Independent fixed vectors for RIC 1234567, function 3, HELLO + EOT.
+static int16_t stream[6000];
+static unsigned head, tail;
+static bool running, fail_start;
+static bool tap_start(void) { return running = !fail_start; }
+static void tap_stop(void) { running = false; }
+#ifdef POCSAG_RX_JITTER_US
+static bool missing_half;
+#endif
+static uint32_t tap_time(void)
+{
+	uint32_t t = tail * 125u;
+#ifdef POCSAG_RX_JITTER_US
+	// Model 32 ms half interrupts alternating between prompt and delayed.
+	if ((tail / 256) & 1)
+		t += 800;
+	if (missing_half && tail >= 3840)
+		t += 32000;
+#endif
+	return t;
+}
+static uint16_t tap_read(int16_t *buf, uint16_t max)
+{
+	unsigned n = head - tail;
+	if (n > max)
+		n = max;
+	#ifdef PAGER_TEST_SLOPE
+	// A positive or negative pulse at each transition, constant ADC bias and small ripple.
+	if (n > max / 2u)
+		n = max / 2u;
+	for (unsigned i = 0; i < n; ++i) {
+		int delta = stream[tail + i] - (tail + i ? stream[tail + i - 1] : 0);
+		buf[2 * i] = (int16_t)(delta / 2 + 2 + (int)(i % 3));
+		buf[2 * i + 1] = (int16_t)(delta / 2 + 4 - (int)(i % 3));
+	}
+	tail += n;
+	return 2 * n;
+#else
+	memcpy(buf, stream + tail, n * sizeof *buf);
+#endif
+	tail += n;
+	return n;
+}
+
+static void batch(bool invert, unsigned fault)
+{
+	const uint32_t sync = 0x7cd215d8u, idle = 0x7a89c197u;
+	uint32_t words[23] = { 0xaaaaaaaau, sync };
+	for (unsigned i = 2; i < 16; ++i)
+		words[i] = idle;
+	words[16] = fault == 1 ? 0x4b5a3cc9u : 0x4b5a1a25u;
+	words[17] = 0x89a2634du;
+	words[18] = sync;
+	words[19] = 0xccf92332u;
+	words[20] = 0x80000769u;
+	words[21] = words[22] = idle;
+	if (fault == 6 || fault == 7) {
+		for (int i = 2; i < 18; ++i)
+			words[i] = idle;
+		unsigned pos = fault == 6 ? 6 : 8; // frame 2 or 3, same upper address
+		words[pos] = 0xc0fa33u;
+		words[pos + 1] = 0x89a2634du;
+		words[pos + 2] = 0xccf92332u;
+		words[pos + 3] = 0x80000769u;
+	}
+	if (fault == 2)
+		words[19] ^= 1u;
+	if (fault == 3)
+		words[20] ^= 6u;
+	if (fault == 4)
+		words[18] ^= 1u;
+	if (fault == 8)
+		words[1] ^= 1u;
+	if (fault == 9)
+		words[16] = words[17] = idle;
+	unsigned len = fault >= 8 ? 18 : fault == 5 ? 21 : 23;
+	head = tail = 0;
+	while (head * 3 / 20 < len * 32) {
+		unsigned i = head * 3 / 20;
+		bool bit = (words[i / 32] >> (31 - i % 32)) & 1;
+		stream[head++] = bit == invert ? -900 : 900;
+	}
+	for (unsigned i = 0; tail < head && i < 80; ++i)
+		radio_sm_tick(&sm, now += 10);
+	CHECK(tail == head || (!running && sm.view.pager.callback));
+}
+
+static uint32_t clock_word(uint32_t data)
+{
+	uint32_t r = data >> 1;
+	for (int i = 20; i >= 0; --i)
+		if (r & (1024u << i))
+			r ^= 0x769u << i;
+	data |= r << 1;
+	return data | __builtin_parity(data);
+}
+
+// Frame zero for the two DAPNET text clocks and a control address.
+static void clock_batch(unsigned ric, unsigned function, const char *text)
+{
+	uint32_t words[18] = { 0xaaaaaaaau, 0x7cd215d8u, clock_word((ric << 10) | (function << 11)) };
+	unsigned n = 3;
+	for (unsigned bit = 0; bit < strlen(text) * 7; bit += 20) {
+		uint32_t data = 0x80000000u;
+		for (unsigned b = 0; b < 20 && bit + b < strlen(text) * 7; ++b)
+			if ((text[(bit + b) / 7] >> ((bit + b) % 7)) & 1)
+				data |= 1u << (30 - b);
+		words[n++] = clock_word(data);
+	}
+	while (n < 18)
+		words[n++] = 0x7a89c197u;
+	head = tail = 0;
+	while (head * 3 / 20 < 18 * 32) {
+		unsigned i = head * 3 / 20;
+		stream[head++] = (words[i / 32] >> (31 - i % 32)) & 1 ? 900 : -900;
+	}
+	for (unsigned i = 0; tail < head && i < 80; ++i)
+		radio_sm_tick(&sm, now += 10);
+	radio_sm_poll(&sm, now);
+}
+
+static void clock_checks(void)
+{
+	const char *alpha = "YYYYMMDDHHMMSS260712123456";
+	clock_batch(216, 2, alpha);
+	clock_batch(224, 3, alpha);
+	clock_batch(216, 3, "YYYYMMDDHHMMSS260229120000");
+	clock_batch(200, 3, "XTIME=1935161018XTIME=1936161018");
+	CHECK(!sm.beacon_date);
+	clock_batch(200, 3, "XTIME=1935161018XTIME=1935161018");
+	CHECK(sm.beacon_date == 161018 && sm.beacon_time == 193500);
+	clock_batch(216, 3, alpha);
+	CHECK(sm.beacon_date == 120726 && sm.beacon_time == 123456);
+	CHECK(sm.view.pager.date == 120726 && sm.view.pager.time == 123456);
+	settings_begin()->pager.resume.time_rx = 1;
+	settings_end(now);
+	clock_batch(216, 3, alpha);
+	CHECK(sm.beacon_date == 120726 && sm.beacon_time == 163456);
+	clock_batch(216, 3, "YYYYMMDDHHMMSS260308023000");
+	clock_batch(216, 3, "YYYYMMDDHHMMSS261101013000");
+	CHECK(sm.beacon_date == 120726 && sm.beacon_time == 163456);
+	clock_batch(216, 3, "YYYYMMDDHHMMSS261231193000");
+	CHECK(sm.beacon_date == 10127 && sm.beacon_time == 3000);
+	CHECK(!sm.view.pager.pages && !sm.view.pager.flashing && !sm.view.pager.ringing);
+	settings_begin()->pager.resume.time_rx = 0;
+	settings_end(now);
+	radio_sm_poll(&sm, now = sm.beacon_ms + 600000);
+	CHECK(!sm.beacon_date && !sm.view.pager.date);
+}
+
+static void pager_audio(void)
+{
+	static const int16_t mic[AUDIO_BLOCK_SAMPLES];
+	int16_t spk[AUDIO_BLOCK_SAMPLES];
+	for (unsigned i = 0; i < 60 && aud.started; ++i)
+		aud.cb(mic, spk, aud.ctx);
+	CHECK(!beep_busy());
+}
+
+static void test_pager(void)
+{
+	static const hal_baseband_t tap = {
+		#ifdef PAGER_TEST_SLOPE
+		.rx_rate_hz = 16000, .rx_slope_hz = 25,
+#else
+		.rx_rate_hz = 8000,
+#endif
+		.rx_channels = 1, .rx_start = tap_start, .rx_stop = tap_stop,
+		.rx_read = tap_read, .rx_time_us = tap_time
+	};
+	setup_codeplug();
+	start();
+	board.baseband = &tap;
+	board.caps &= ~CAP_PAGER_RX;
+	req(RREQ_PAGER, 1);
+	CHECK(!sm.view.pager.active);
+	board.caps |= CAP_PAGER_RX;
+	settings_begin()->pager.config.hz = 0;
+	settings_end(now);
+	req(RREQ_PAGER, 1);
+	CHECK(!sm.view.pager.active && !running);
+	pager_config_t *cfg = &settings_begin()->pager.config;
+	*cfg = (pager_config_t){ .hz = 439987500u, .ric = { 42, 1234567, 12346 }, .alerts = PAGER_LED };
+	strcpy(cfg->code, "HELL");
+	settings_end(now);
+	reject_pager_rx = true;
+	req(RREQ_PAGER, 1);
+	CHECK(sm.view.pager.failed && !running && hw.rx_hz == 146520000);
+	reject_pager_rx = false;
+	sm.view.scan = 1;
+	req(RREQ_PAGER, 1);
+	CHECK(!running && !sm.view.pager.active);
+	sm.view.scan = 0;
+	fail_start = true;
+	req(RREQ_PAGER, 1);
+	CHECK(!sm.view.pager.active && hw.rx_hz == 146520000);
+	fail_start = false;
+	req(RREQ_PAGER, 1);
+	CHECK(running && sm.view.pager.active && hw.rx_hz == 439987500u);
+	if (!running)
+		return;
+	clock_checks();
+#ifdef POCSAG_RX_JITTER_US
+	// Interrupt delay is allowed, but a lost half midway through HELLO must break the message.
+	missing_half = true;
+	batch(false, 0);
+	CHECK(!sm.view.pager.pages && !sm.view.pager.flashing);
+	missing_half = false;
+#endif
+	for (unsigned f = 1; f <= 5; ++f) {
+		batch(false, f);
+		CHECK(!sm.view.pager.pages);
+	}
+	CHECK(sm.view.pager.last_dbm == -125);
+	hw.st.rssi_dbm = -88;
+	sm.view.pager.signal_date = 123;
+	batch(false, 8);
+	CHECK(sm.view.pager.signal_date == 123);
+	CHECK(sm.view.pager.last_dbm == -125 && !sm.view.pager.pages);
+	batch(false, 9);
+	CHECK(sm.view.pager.signal_date != 123 && !sm.view.pager.preview_id);
+	CHECK(sm.view.pager.last_dbm == -88 && !sm.view.pager.pages);
+	hw.st.rssi_dbm = -76;
+	batch(true, 0);
+	CHECK(sm.view.pager.last_dbm == -76 && sm.view.pager.preview_id == SETTINGS_FIELD(pager.messages[0].id));
+	hw.st.rssi_dbm = -99;
+	CHECK(sm.view.pager.pages == 1 && !strcmp(sm.view.pager.text, "HELLO"));
+	batch(false, 0);
+	CHECK(sm.view.pager.pages == 1 && sm.view.pager.last_dbm == -99);
+	batch(false, 2);
+	hw.st.rssi_dbm = -81;
+	batch(false, 7);
+	CHECK(sm.view.pager.last_dbm == -81 && sm.view.pager.pages == 1);
+	hw.st.rssi_dbm = -99;
+	now += 30000;
+	batch(false, 0);
+	CHECK(sm.view.pager.pages == 2 && sm.view.pager.last_dbm == -99);
+	req(RREQ_PTT, 1);
+	req(RREQ_PAGER, 0);
+	poll_for(100);
+	CHECK(running && !hw.tx_calls && !hw.keyed);
+	req(RREQ_PTT, 0);
+	req(RREQ_PAGER, 0);
+	CHECK(!running && !hw.tx_calls && hw.rx_hz == 146520000 && !sm.view.pager.active);
+	cfg = &settings_begin()->pager.config;
+	CHECK(sm.view.pager.ric == 1234567);
+	strcpy(cfg->code, "HELLO");
+	settings_end(now);
+	req(RREQ_PAGER, 1);
+	req(RREQ_PTT, 1);
+	batch(false, 0);
+	CHECK(!sm.view.pager.active && sm.view.pager.callback && hw.rx_hz == 146520000);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.tx_calls);
+	req(RREQ_PTT, 0);
+	CHECK(!sm.pager_ptt && sm.view.pager.flashing);
+	pager_message_t latest = settings_begin()->pager.messages[0];
+	settings_end(now);
+	CHECK(latest.unread && latest.ric == 1234567 && !strcmp(latest.text, "HELLO"));
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.channel_number == 4);
+	req(RREQ_PAGER, 1);
+	CHECK(running && hw.rx_hz == 439987500u);
+	req(RREQ_PAGER, 0);
+	CHECK(!running && sm.view.ch.mode == RADIO_MODE_DMR && sm.view.channel_number == 4 &&
+	      hw.rx_hz == 438500000 && sm.dmr_running);
+	req(RREQ_VFO, 1);
+	channel_t prior = sm.view.ch;
+	req(RREQ_PAGER, 1);
+	CHECK(sm.view.vfo && running && hw.rx_hz == 439987500u);
+	sm.decoder.config.code[0] = 0;
+	batch(false, 7);
+	CHECK(!sm.view.pager.pages && sm.view.pager.samples && sm.view.pager.syncs);
+	batch(false, 6);
+	CHECK(sm.view.pager.pages == 1 && sm.view.pager.ric == 12346 && !strcmp(sm.view.pager.text, "HELLO"));
+	req(RREQ_PAGER, 0);
+	CHECK(!running && sm.view.vfo && !memcmp(&prior, &sm.view.ch, sizeof prior) && hw.rx_hz == prior.rx_hz);
+	CHECK(!hw.tx_calls && !hw.keyed);
+	cfg = &settings_begin()->pager.config;
+	cfg->code[0] = 0;
+	cfg->alerts = 0;
+	settings_end(now);
+	poll_for(1500);
+	req(RREQ_PAGER, 1);
+	batch(false, 0);
+	CHECK(sm.view.pager.active && !sm.view.pager.callback && !sm.view.pager.flashing);
+	radio_sm_poll(&sm, now += 31000);
+	CHECK(!sm.pager_armed && !sm.pager_left);
+	cfg = &settings_begin()->pager.config;
+	cfg->alerts = PAGER_SOUND;
+	cfg->plays = 3;
+	settings_end(now);
+	req(RREQ_PAGER, 0);
+	req(RREQ_ZONE_POS, 3);
+	cfg = &settings_begin()->pager.config;
+	strcpy(cfg->code, "HELLO");
+	settings_end(now);
+	req(RREQ_PAGER, 1);
+	batch(false, 0);
+	CHECK(!sm.view.pager.active && sm.view.pager.callback && !hw.tx_calls);
+	CHECK(sm.pager_left == 2 && sm.view.pager.ringing);
+	beep_stats_t bs;
+	beep_get_stats(&bs);
+	CHECK(bs.last == BEEP_PAGER);
+	pager_audio();
+	now = sm.pager_play_ms;
+	radio_sm_poll(&sm, now += 1199);
+	CHECK(sm.pager_left == 2);
+	radio_sm_poll(&sm, ++now);
+	CHECK(sm.pager_left == 1);
+	pager_audio();
+	radio_sm_poll(&sm, now += 1200);
+	CHECK(!sm.pager_left && sm.pager_play_ms == now);
+	pager_audio();
+	pager_message_t *msgs = settings_begin()->pager.messages;
+	msgs[0].unread = msgs[2].unread = 0;
+	settings_end(now);
+	radio_sm_poll(&sm, now += 29999);
+	CHECK(sm.pager_play_ms != now && !sm.view.pager.ringing);
+	radio_sm_poll(&sm, ++now);
+	CHECK(sm.pager_play_ms == now && !sm.pager_left);
+	pager_audio();
+	sm.view.state = RS_RX;
+	radio_sm_poll(&sm, now += 30000);
+	CHECK(sm.pager_play_ms != now && !sm.pager_left);
+	sm.view.state = RS_IDLE;
+	sm.pager_ptt = true;
+	radio_sm_poll(&sm, now += 93000);
+	CHECK(sm.pager_play_ms != now);
+	sm.pager_ptt = false;
+	radio_sm_poll(&sm, ++now);
+	CHECK(sm.pager_play_ms == now && !sm.pager_left);
+	pager_audio();
+	radio_sm_poll(&sm, now += 1300);
+	CHECK(sm.pager_play_ms == now - 1300);
+	req(RREQ_PAGER, 1);
+	batch(false, 0);
+	CHECK(sm.pager_left == 2);
+	req(RREQ_PAGER_SILENCE, 0);
+	CHECK(!sm.pager_left && !sm.view.pager.ringing);
+	pager_audio();
+	radio_sm_poll(&sm, now += 29999);
+	CHECK(!sm.view.pager.ringing);
+	radio_sm_poll(&sm, ++now);
+	CHECK(sm.view.pager.ringing && !sm.pager_left);
+	msgs = settings_begin()->pager.messages;
+	msgs[0].unread = 0;
+	msgs[1].unread = msgs[2].unread = 0;
+	settings_end(now);
+	radio_sm_poll(&sm, now += 30000);
+	CHECK(!sm.pager_armed && !sm.view.pager.ringing && !hw.tx_calls);
+	board.caps |= CAP_PAGER_RX | CAP_LED_RG;
+	cfg = &settings_begin()->pager.config;
+	cfg->alerts = PAGER_LED;
+	cfg->color = 2;
+	cfg->code[0] = 0;
+	settings_end(now);
+	req(RREQ_ZONE_POS, 0);
+	add(3, "Pager", 439962500, RADIO_MODE_DMR, false, 0);
+	chans[3].kind = CODEPLUG_KIND_POCSAG;
+	chans[3].tx_hz = 145000000;
+	pager_config_t saved = settings_begin()->pager.config;
+	*cfg = (pager_config_t){ .hz = 439987500, .alerts = PAGER_LED | PAGER_SOUND };
+	strcpy(cfg->code, "HELLO");
+	settings_end(now);
+	req(RREQ_PAGER, 1);
+	CHECK(running && sm.view.pager.monitor && sm.view.pager.monitor_pos == 1 && !sm.view.pager.alerts);
+	boot();
+	poll_for(100);
+	CHECK(running && sm.view.pager.monitor && hw.rx_hz == 439987500);
+	req(RREQ_PAGER, 0);
+	req(RREQ_VFO_SET, 439937500);
+	req(RREQ_PAGER_PREVIEW, PAGER_PREVIEW);
+	poll_for(75);
+	CHECK(!running);
+	req(RREQ_PAGER_PREVIEW, PAGER_APPLY);
+	poll_for(100);
+	CHECK(running && sm.view.vfo && sm.view.pager.monitor_pos && hw.rx_hz == 439937500);
+	req(RREQ_PAGER, 0);
+	CHECK(!running && sm.view.ch.mode == RADIO_MODE_FM);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	poll_for(100);
+	CHECK(running && sm.view.pager.selected && hw.rx_hz == 439962500);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	req(RREQ_PAGER_NAV, 0);
+	req(RREQ_PTT, 1);
+	batch(false, 0);
+	CHECK(running && sm.view.pager.monitor && sm.view.pager.monitor_pos == 1 && !hw.tx_calls);
+	CHECK(sm.view.pager.monitor_count == 1 && !strcmp(sm.view.pager.observed.text, "HELLO"));
+	CHECK(!sm.view.pager.pages && !sm.view.pager.flashing && !sm.view.pager.ringing && !sm.pager_response);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 0);
+	settings_begin()->pager.config = saved;
+	settings_end(now);
+	req(RREQ_ZONE_POS, 2);
+	poll_for(100);
+	CHECK(!sm.view.pager.monitor && !sm.view.pager.monitor_count);
+	CHECK(sm.view.pager.selected && running && hw.rx_hz == 439962500 && !sm.dmr_running);
+	if (!running)
+		return;
+	batch(false, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.pager.pages == 1);
+	poll_for(50);
+	CHECK(hw.led[LED_RED] && !hw.led[LED_GREEN]);
+	radio_sm_poll(&sm, sm.pager_led_ms - 1);
+	CHECK(hw.led[LED_RED] && !hw.led[LED_GREEN]);
+	radio_sm_poll(&sm, now = sm.pager_led_ms + 490);
+	CHECK(hw.led[LED_RED] && !hw.led[LED_GREEN]);
+	poll_for(70);
+	CHECK(!hw.led[LED_RED] && !hw.led[LED_GREEN]);
+	poll_for(150);
+	CHECK(!hw.led[LED_RED] && hw.led[LED_GREEN]);
+	poll_for(650);
+	CHECK(hw.led[LED_RED] && !hw.led[LED_GREEN]);
+	poll_for(650);
+	CHECK(!hw.led[LED_RED] && hw.led[LED_GREEN]);
+	poll_for(650);
+	CHECK(sm.view.pager.flashing && hw.led[LED_RED]);
+	radio_sm_poll(&sm, now = sm.pager_led_ms + 10000);
+	CHECK(sm.view.pager.flashing && !hw.led[LED_RED] && hw.led[LED_GREEN]);
+	radio_sm_poll(&sm, now = sm.pager_led_ms + 10400);
+	CHECK(!sm.view.pager.flashing);
+	CHECK(!hw.led[LED_RED] && !hw.led[LED_GREEN]);
+	settings_begin()->pager.config.color = 1;
+	settings_end(now);
+	now = sm.pager_remind_ms + 30000;
+	radio_sm_poll(&sm, now);
+	CHECK(sm.view.pager.flashing && hw.led[LED_RED] && !hw.led[LED_GREEN] && !sm.view.pager.ringing);
+	poll_for(450);
+	CHECK(hw.led[LED_RED] && !hw.led[LED_GREEN]);
+	req(RREQ_PAGER_SILENCE, 0);
+	CHECK(!sm.view.pager.flashing && !hw.led[LED_RED]);
+	settings_begin()->pager.config.color = 0;
+	settings_end(now);
+	radio_sm_poll(&sm, now = sm.pager_remind_ms + 30000);
+	poll_for(450);
+	CHECK(!hw.led[LED_RED] && hw.led[LED_GREEN]);
+	poll_for(650);
+	CHECK(!hw.led[LED_RED] && hw.led[LED_GREEN]);
+	radio_sm_poll(&sm, now = sm.pager_led_ms + 10000);
+	CHECK(hw.led[LED_GREEN] && !hw.led[LED_RED]);
+	poll_for(450);
+	CHECK(!hw.led[LED_GREEN] && !sm.view.pager.flashing);
+	cfg = &settings_begin()->pager.config;
+	cfg->alerts = PAGER_SOUND | PAGER_LED;
+	cfg->color = 2;
+	settings_end(now);
+	radio_sm_poll(&sm, now = sm.pager_remind_ms + 30000);
+	CHECK(sm.view.pager.ringing && hw.led[LED_RED]);
+	pager_audio();
+	poll_for(700);
+	CHECK(!sm.view.pager.ringing && hw.led[LED_GREEN] && !hw.led[LED_RED]);
+	poll_for(1300);
+	CHECK(sm.view.pager.flashing && hw.led[LED_GREEN]);
+	req(RREQ_PAGER_SILENCE, 0);
+	CHECK(!sm.view.pager.flashing && !hw.led[LED_GREEN]);
+	settings_begin()->pager.config.alerts = PAGER_LED;
+	settings_end(now);
+#if CONFIG_VIBRATE
+	settings_begin()->pager.config.alerts = PAGER_VIBE;
+	settings_end(now);
+	int before = vibrations;
+	radio_sm_poll(&sm, now += 30000);
+	CHECK(vibrations == before);
+	fake_power.vibrate = p_vibrate;
+	radio_sm_poll(&sm, now += 30000);
+	poll_for(100);
+	CHECK(vibrations > before && !sm.view.pager.flashing && !sm.view.pager.ringing);
+	fake_power.vibrate = NULL;
+#endif
+	req(RREQ_PTT, 1);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!hw.tx_calls && running);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(!running && hw.rx_hz == 146520000);
+	cfg = &settings_begin()->pager.config;
+	strcpy(cfg->code, "HELLO");
+	cfg->alerts = 0;
+	settings_end(now);
+	req(RREQ_ZONE_POS, 2);
+	poll_for(75);
+	req(RREQ_PTT, 1);
+	batch(false, 0);
+	CHECK(!running && !sm.view.vfo && hw.rx_hz == 146520000 && sm.view.channel_number == 1);
+	CHECK(sm.pager_response && !SETTINGS_FIELD(pager.messages[0].responded));
+	req(RREQ_PTT, 3);
+	CHECK(!SETTINGS_FIELD(pager.messages[0].responded));
+	CHECK(!hw.tx_calls);
+	req(RREQ_PTT, 0);
+	req(RREQ_VFO_SET, 439937500);
+	req(RREQ_PAGER_PREVIEW, 1);
+	req(RREQ_PTT, 1);
+	poll_for(75);
+	CHECK(!running && !hw.tx_calls && sm.pager_ptt && sm.view.ch.mode == RADIO_MODE_FM);
+	req(RREQ_PAGER_PREVIEW, 0);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.tx_calls && sm.pager_ptt);
+	req(RREQ_PTT, 0);
+	req(RREQ_PAGER_PREVIEW, PAGER_PREVIEW);
+	req(RREQ_PAGER_PREVIEW, PAGER_APPLY);
+	poll_for(100);
+	CHECK(running && sm.view.vfo && hw.rx_hz == 439937500);
+	pager_store_t saved_inbox = settings_begin()->pager;
+	settings_end(now);
+	clock_batch(800, 3, "HELLO");
+	CHECK(!sm.view.pager.monitor && !sm.view.pager.monitor_count);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 2);
+	CHECK(!sm.view.pager.monitor);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.pager.monitor && !sm.view.monitor);
+	req(RREQ_PAGER_NAV, 0);
+	CHECK(sm.view.pager.monitor_pos && !sm.view.pager.monitor_count);
+	req(RREQ_PTT, 1);
+	CHECK(!hw.tx_calls && sm.pager_ptt);
+	req(RREQ_PTT, 0);
+	req(RREQ_PAGER_NAV, 0);
+	CHECK(!sm.view.pager.monitor_pos);
+	clock_batch(800, 3, "HELLO");
+	CHECK(running && sm.view.pager.observed.ric == 800 && !strcmp(sm.view.pager.observed.text, "HELLO"));
+	CHECK(!sm.view.pager.callback && !sm.view.pager.pages && !sm.view.pager.flashing && !sm.view.pager.ringing);
+	clock_batch(808, 3, "YYYYMMDDHHMMSS260712123456");
+	CHECK(!sm.beacon_date);
+	clock_batch(816, 3, "THIRD");
+	clock_batch(824, 3, "FOURTH");
+	CHECK(sm.view.pager.monitor_count == 3 && sm.view.pager.observed.ric == 824);
+	req(RREQ_PAGER_NAV, 1);
+	CHECK(sm.view.pager.observed.ric == 816);
+	req(RREQ_PAGER_NAV, 1);
+	CHECK(sm.view.pager.observed.ric == 808);
+	req(RREQ_PAGER_NAV, 1);
+	CHECK(sm.view.pager.observed.ric == 824);
+	req(RREQ_PAGER_NAV, -1);
+	CHECK(sm.view.pager.observed.ric == 808);
+	req(RREQ_PAGER_NAV, 0);
+	CHECK(!sm.view.pager.monitor_pos);
+	CHECK(!memcmp(settings_begin()->pager.messages, saved_inbox.messages, sizeof saved_inbox.messages));
+	settings_end(now);
+	req(RREQ_PTT, 1);
+	poll_for(50);
+	CHECK(!hw.tx_calls && !hw.keyed && running);
+	req(RREQ_PTT, 0);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	clock_batch(824, 3, "OFF");
+	CHECK(!sm.view.pager.monitor && !sm.view.pager.monitor_count && !sm.view.pager.observed.ric);
+	batch(false, 0);
+	CHECK(!running && sm.view.vfo && sm.view.ch.mode == RADIO_MODE_FM && hw.rx_hz == 439937500);
+	req(RREQ_MODE, RADIO_MODE_POCSAG);
+	poll_for(75);
+	boot();
+	poll_for(75);
+	CHECK(running && sm.view.vfo && hw.rx_hz == 439937500 && !sm.pager_response);
+	req(RREQ_PAGER, 0);
+	CHECK(!running && sm.view.ch.mode == RADIO_MODE_FM && !hw.tx_calls);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	poll_for(75);
+	boot();
+	poll_for(75);
+	CHECK(running && hw.rx_hz == 439962500 && !sm.view.pager.pages && !sm.view.pager.flashing);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	clock_batch(832, 3, "HELLO");
+	CHECK(running && sm.view.pager.monitor_count == 1 && sm.view.pager.observed.ric == 832);
+	batch(false, 0);
+	CHECK(!sm.view.pager.monitor && !sm.view.pager.monitor_count);
+	CHECK(!running && sm.view.channel_number == 1 && sm.pager_response);
+	tx_fail = true;
+	req(RREQ_PTT, 3);
+	CHECK(!hw.keyed && !SETTINGS_FIELD(pager.messages[0].responded));
+	req(RREQ_PTT, 0);
+	tx_fail = false;
+	req(RREQ_PTT, 3);
+	CHECK(hw.keyed && SETTINGS_FIELD(pager.messages[0].responded) && SETTINGS_FIELD(pager.messages[0].unread));
+	req(RREQ_PTT, 0);
+	poll_for(200);
+	req(RREQ_PAGER, 1);
+	req(RREQ_POWER_OFF, 0);
+	CHECK(sm.power_off_req && !sm.power_off_busy);
+	boot();
+	poll_for(75);
+	CHECK(running && !sm.view.pager.selected && hw.rx_hz == 439987500 && !hw.tx_calls);
+	req(RREQ_PAGER, 0);
+	boot();
+	poll_for(75);
+	CHECK(!running && hw.rx_hz == 146520000 && !sm.pager_response && !hw.tx_calls);
+	settings_begin()->pager.resume.source = 255;
+	settings_end(now);
+	boot();
+	poll_for(75);
+	CHECK(!running && !sm.view.pager.active && !hw.tx_calls);
+	req(RREQ_PAGER, 1);
+	batch(false, 0);
+	CHECK(sm.pager_response && !SETTINGS_FIELD(pager.messages[0].responded));
+	req(RREQ_PTT, 1);	// host control, not the local PTT
+	CHECK(!SETTINGS_FIELD(pager.messages[0].responded));
+	req(RREQ_PTT, 0);
+	poll_for(150);
+	req(RREQ_ZONE_POS, 3);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_PTT, 3);
+	CHECK(!sm.pager_response && !SETTINGS_FIELD(pager.messages[0].responded));
+	req(RREQ_PTT, 0);
+	poll_for(150);
+	req(RREQ_ZONE_POS, 2);
+	poll_for(75);
+	sm.voice_valid = false;
+	batch(false, 0);
+	CHECK(running && !sm.pager_response);
+	req(RREQ_PAGER, 0);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_PAGER, 1);
+	batch(false, 0);
+	uint8_t pending = sm.pager_response;
+	CHECK(pending && SETTINGS_FIELD(pager.messages[0].id) == pending);
+	msgs = settings_begin()->pager.messages;
+	msgs[0] = msgs[1];	// deleted callback, identical text in the previous page
+	msgs[0].responded = 0;
+	settings_end(now);
+	req(RREQ_PTT, 3);
+	CHECK(!SETTINGS_FIELD(pager.messages[0].responded));
+	req(RREQ_PTT, 0);
+	poll_for(150);
+	req(RREQ_PAGER, 1);
+	batch(false, 0);
+	CHECK(sm.pager_response);
+	boot();
+	CHECK(!sm.pager_response);
+	req(RREQ_PTT, 3);
+	CHECK(!SETTINGS_FIELD(pager.messages[0].responded));
+	req(RREQ_PTT, 0);
+	poll_for(150);
+	req(RREQ_ZONE, 1);
+	CHECK(sm.view.channel_number == 6);
+	zones[0].channels[0] = 3;
+	req(RREQ_ZONE, 0);
+	poll_for(100);
+	CHECK(running);
+	boot();
+	poll_for(75);
+	CHECK(running && sm.view.pager.selected);
+	req(RREQ_PAGER, 0);
+	CHECK(!running && sm.view.zone_index == 1 && sm.view.channel_number == 6 && hw.rx_hz == 145500000);
+	board.caps &= ~(CAP_PAGER_RX | CAP_LED_RG);
+	board.baseband = NULL;
+}
+#endif
+
 int main(void)
 {
+#if CONFIG_POCSAG
+	test_pager();
+#endif
+
 #if FAKE_MODEM_VOICE
 	test_modem_voice();
 #if CONFIG_NXDN
@@ -14865,6 +15531,18 @@ int main(void)
 	return failures != 0;
 #endif
 	test_tx_limit_op();
+#if !CONFIG_POCSAG
+	setup_codeplug();
+	start();
+	chans[2].kind = CODEPLUG_KIND_POCSAG;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_PTT, 1);
+	poll_for(100);
+	CHECK(!hw.tx_calls && !hw.keyed);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 0);
+	CHECK(hw.rx_hz == 146520000);
+#endif
 	test_startup();
 #if CONFIG_SATELLITE_TLE
 	test_satellite_override();

@@ -362,6 +362,10 @@ spec = "docs/spec/aprs.md"
 requires = "APRS"
 spec = "docs/spec/aprs.md"
 
+[feature.pocsag]
+switch = "POCSAG"
+spec = "docs/spec/pocsag.md"
+
 [feature.aprs_rx]
 switch = "APRS_RX"
 hardware = "FM receive audio sampled by the processor (the AFSK input path)"

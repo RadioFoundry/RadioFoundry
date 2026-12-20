@@ -335,6 +335,9 @@ const int sim_geom_count = sizeof sim_geoms / sizeof sim_geoms[0];
 const sim_geom_t *sim_geom_find(const char *name)
 {
 	static sim_geom_t custom;
+	static const sim_geom_t tyt = { "mduv380", 160, 128, 4, 2, 1, false, false, false };
+	if (!strcmp(name, tyt.name))
+		return &tyt;
 	for (int i = 0; i < sim_geom_count; i++)
 		if (strcmp(name, sim_geoms[i].name) == 0)
 			return &sim_geoms[i];
@@ -1559,6 +1562,39 @@ static void set_temp(uint8_t bit)
 
 static void retune(void);
 static void to_selected(void);
+#if CONFIG_POCSAG
+#include "settings/settings.h"
+static settings_t sim_settings;
+uint32_t settings_read_field(size_t offset, size_t size)
+{
+	uint32_t v = 0;
+	memcpy(&v, (const char *)&sim_settings + offset, size);
+	return v;
+}
+settings_t *settings_begin(void) { return &sim_settings; }
+void settings_end(uint32_t ms) { (void)ms; }
+static bool pager_no_motor;
+static pager_monitor_item_t observed[PAGER_MONITOR_DEPTH];
+void radio_req_pager_nav(int8_t step)
+{
+	pager_monitor_nav(&view.pager, observed, step);
+	changed();
+}
+bool radio_req_pager_preview(pager_choice_t choice)
+{
+	return choice != PAGER_APPLY || ui_svc_mode(RADIO_MODE_POCSAG);
+}
+void radio_req_pager_silence(void) { view.pager.ringing = false; }
+void radio_req_pager(bool on)
+{
+	view.pager.active = on;
+	view.pager.alerts = sim_settings.pager.config.alerts;
+	view.pager.hz = sim_settings.pager.config.hz;
+	view.pager.ric = sim_settings.pager.config.ric[0];
+	view.pager.paused = !on;
+	pager_start_monitor(&view.pager);
+}
+#endif
 void radio_req_channel_step(int8_t dir)
 {
 	retune();
@@ -1683,6 +1719,16 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
 }
 void radio_req_monitor(bool down)
 {
+#if CONFIG_POCSAG
+	if (view.pager.active) {
+		if (!down && view.pager.ric) {
+			view.pager.monitor = !view.pager.monitor;
+			view.pager.monitor_count = view.pager.monitor_pos = 0;
+			changed();
+		}
+		return;
+	}
+#endif
 	if (down)
 		to_selected();
 	// As the radio core (#19): on DMR a short press toggles digital monitor on its release; FM holds it open
@@ -1900,7 +1946,12 @@ static bool knob_radio;
 static bool vol_held;		// ui_svc_volume_hold: the radio ignores the volume knob
 uint32_t ui_svc_features(void)
 {
-	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
+#if CONFIG_POCSAG
+	uint32_t caps = pager_no_motor ? ~UI_FEAT_VIBRATE : 0xFFFFFFFFu;
+#else
+	uint32_t caps = 0xFFFFFFFFu;
+#endif
+	return caps & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
 	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF);
@@ -2098,6 +2149,13 @@ bool ui_svc_mode(uint8_t mode)
 {
 	retune();
 	view.ch.mode = mode;
+#if CONFIG_POCSAG
+	if (mode == RADIO_MODE_POCSAG && view.vfo) {
+		radio_req_pager(true);
+		view.pager.selected = true;
+		view.pager.hz = view.ch.rx_hz;
+	}
+#endif
 	view.dmr.active = mode == RADIO_MODE_DMR;
 	if (view.vfo) {
 		vfo_mode = mode;
@@ -2986,6 +3044,12 @@ void ui_svc_next_aes_key(channel_t *c)
 
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+#if CONFIG_POCSAG
+	memset(&sim_settings, 0, sizeof sim_settings);
+	pager_no_motor = false;
+	sim_settings.pager.config.hz = PAGER_DEFAULT_HZ;
+#endif
+
 	emergency_on = false;
 	sim_foreign = sim_held = false;
 	disp.width = g->w;
@@ -2993,6 +3057,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	disp.bpp = g->bpp;
 	disp.inset_left = disp.inset_right = g->inset;
 	disp.inset_top = disp.inset_bottom = g->inset_tb;
+	if (!strcmp(g->name, "mduv380"))
+		disp.inset_right = disp.inset_bottom = 0;
 	disp.fb_safe_area = g->safe;
 	disp.fill_insets = d_fill_insets;
 	font_aa_on = g->aa;
@@ -3444,6 +3510,11 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "volbar_side") == 0) snprintf(got, sizeof got, "%s", s.volbar_side ? "b" : "a");	// the side marked
 	else if (strcmp(key, "pttblock") == 0) snprintf(got, sizeof got, "%u", ptt_blocked);
 	else if (strcmp(key, "poweroff") == 0) snprintf(got, sizeof got, "%u", ui_app_power_off_due());
+	#if CONFIG_POCSAG
+	else if (strcmp(key, "pageflags") == 0)
+		snprintf(got, sizeof got, "%u%u%u", (unsigned)sim_settings.pager.messages[0].unread,
+			 (unsigned)sim_settings.pager.messages[1].unread, (unsigned)sim_settings.pager.messages[0].responded);
+#endif
 	else if (strcmp(key, "wake") == 0) snprintf(got, sizeof got, "%u", ui_app_take_wake());	// the backlight asked for
 	else if (strncmp(key, "set", 3) == 0 && key[3] >= '0' && key[3] <= '9')	// set<N>: ui_setting_t N's value
 		snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get((uint8_t)atoi(key + 3)));
@@ -3833,6 +3904,83 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(100);
 		return true;
 	}
+#if CONFIG_POCSAG
+	if (strcmp(t, "pageralerts") == 0) {
+		pager_no_motor = !arg;
+		sim_settings.pager.config.alerts = PAGER_SOUND | PAGER_LED | PAGER_VIBE;
+		return true;
+	}
+	if (strcmp(t, "responded") == 0) {
+		sim_settings.pager.messages[0].responded = 1;
+		return true;
+	}
+	if (!strcmp(t, "otherpage") && view.pager.active) {
+		if (view.pager.monitor) {
+			memmove(observed + 1, observed, (PAGER_MONITOR_DEPTH - 1) * sizeof *observed);
+			if (view.pager.monitor_count < PAGER_MONITOR_DEPTH)
+				view.pager.monitor_count++;
+			view.pager.monitor_pos = 1;
+			observed[0].ric = 98765;
+			snprintf(observed[0].text, sizeof observed[0].text, "%s", arg ? arg : "LOCAL");
+			view.pager.observed = observed[0];
+			changed();
+			advance(100);
+		}
+		return true;
+	}
+	if (strcmp(t, "pagecounts") == 0 && view.pager.active) {
+		view.pager.pages = arg ? UINT32_MAX : 2;
+		view.pager.syncs = arg ? UINT32_MAX : 15;
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "traffic") == 0 && view.pager.active) {
+		view.pager.signal_date = view.pager.date;
+		view.pager.signal_time = view.pager.time;
+		view.pager.last_dbm = -95;
+		view.pager.syncs++;
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "pagerclock") == 0) {
+		view.pager.date = 120726;
+		view.pager.time = arg ? 123500 : 123456;
+		view.pager.receiving = true;
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "pagerempty") == 0) {
+		board.caps |= CAP_PAGER_RX | CAP_LED_RG;
+		sim_settings.pager.config = (pager_config_t){ .hz = 439987500 };
+		return true;
+	}
+	if (strcmp(t, "pagerready") == 0) {
+		board.caps |= CAP_PAGER_RX | CAP_LED_RG;
+		sim_settings.pager.config = (pager_config_t){ .hz = 439987500, .ric = { 42 } };
+		return true;
+	}
+	if (strcmp(t, "page") == 0 && arg && view.pager.active) {
+		snprintf(view.pager.text, sizeof view.pager.text, "%s", arg);
+		for (char *c = view.pager.text; *c; ++c)
+			if (*c == '_')
+				*c = ' ';
+		view.pager.pages++;
+		view.pager.signal_date = view.pager.date;
+		view.pager.signal_time = view.pager.time;
+		view.pager.preview_id = view.pager.pages;
+		view.pager.last_dbm = -83;
+		pager_message_t *m = sim_settings.pager.messages;
+		memmove(m + 1, m, (PAGER_MESSAGES - 1) * sizeof *m);
+		*m = (pager_message_t){ .id = view.pager.preview_id, .ric = view.pager.ric, .date = view.pager.date, .time = view.pager.time, .unread = 1 };
+		strcpy(m->text, view.pager.text);
+		changed();
+		advance(100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {	// the debug link sets the mode (DMR_FIELDS): fm, dmr, p25 or nxdn
 		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
 			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :

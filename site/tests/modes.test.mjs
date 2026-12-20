@@ -26,6 +26,23 @@ const area = (img) => decodeArea(img.bytes).entries;
 const round = (m) => decode(encode(m));
 const has = (p, code, c) => p.some((x) => x.code === code && (!c || x.item === c));
 
+test("POCSAG keeps exact RX and rejects TX flags on round trip", () => {
+	const m = empty();
+	const c = newChannel({ name: "Pager", rxHz: 439987500, txHz: 145500000 });
+	m.channels.push(c);
+	numberAll(m);
+	setKind(m, c, 104);
+	assert.equal(c.tagTx, false);
+	c.tagTx = true;
+	c.baseOwn = true;
+	const d = round(m).channels[0];
+	assert.equal(d.kind, 104);
+	assert.equal(d.rxHz, 439987500);
+	assert.equal(d.rxOnly, true);
+	assert.equal(d.tagTx, false);
+	assert.equal(d.baseOwn, false);
+});
+
 test("vectors: name check", () => {
 	const v = vectors("check");
 	assert.ok(v.length >= 4);

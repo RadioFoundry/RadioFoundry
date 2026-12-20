@@ -750,6 +750,17 @@ void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
+#if CONFIG_POCSAG
+void radio_req_ptt_local(bool down) { post(RREQ_PTT, down ? 3 : 0, pdMS_TO_TICKS(50)); }
+void radio_req_pager_nav(int8_t step) { post(RREQ_PAGER_NAV, step, pdMS_TO_TICKS(50)); }
+bool radio_req_pager_preview(pager_choice_t choice)
+{
+	radio_req_t req = { .type = RREQ_PAGER_PREVIEW, .arg = choice };
+	return requests && send(&req, pdMS_TO_TICKS(50));
+}
+void radio_req_pager_silence(void) { post(RREQ_PAGER_SILENCE, 0, 0); }
+void radio_req_pager(bool on) { post(RREQ_PAGER, on, pdMS_TO_TICKS(50)); }
+#endif
 void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
 void radio_req_ptt_host(bool down) { post(RREQ_PTT, down ? 2 : 0, pdMS_TO_TICKS(50)); }
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }

@@ -603,6 +603,20 @@ int main(void)
 #if CONFIG_DMR_AES
 	test_aes_reference();
 #endif
+	fresh();
+	channel_t pager = make("Pages", RADIO_MODE_FM, false);
+	pager.rx_hz = 439987500;
+	pager.kind = CODEPLUG_KIND_POCSAG;
+	CHECK(codeplug_set_channel(10, &pager));
+	channel_t readback = get(10);
+	CHECK(readback.kind == CODEPLUG_KIND_POCSAG && readback.rx_only && readback.rx_hz == 439987500);
+	codeplug_tag_t bad = { .kind = CODEPLUG_KIND_POCSAG, .flags = CODEPLUG_TAG_TX };
+	CHECK(codeplug_tag_write(10, pager.name, &bad, NULL, 0));
+	CHECK(get(10).rx_only);
+	strcpy(pager.name, "Pages new");
+	CHECK(codeplug_set_channel(10, &pager));
+	CHECK(get(10).rx_only && get(10).kind == CODEPLUG_KIND_POCSAG);
+	CHECK(codeplug_tag_remove(10) && get(10).rx_only);
 	test_name_check();
 	test_tag();
 	test_live_rule();

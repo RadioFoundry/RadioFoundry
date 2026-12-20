@@ -351,6 +351,9 @@
 #ifndef CONFIG_SYNTH_LOCK
 #define CONFIG_SYNTH_LOCK		CONFIG_RX_EXT
 #endif
+#ifndef CONFIG_POCSAG
+#define CONFIG_POCSAG 0
+#endif
 #ifndef CONFIG_APRS
 #define CONFIG_APRS			CONFIG_FM
 #endif

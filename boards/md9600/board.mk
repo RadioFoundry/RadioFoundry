@@ -5,6 +5,10 @@
 # 25Q128 flash on SPI2 (docs/spec/hardware-md9600.md). One image for every board revision: the revision is chosen at
 # run time (rfplan_md9600.h); the per-revision drivers are added in config.mk with their switches
 PLATFORM   := stm32f4
+ifeq ($(CONFIG_POCSAG),y)
+# HR_C6000 timestamps each 32 ms half in the copy interrupt.
+MCU_DEFS += -DUI_TASK_STACK_WORDS=560 -DPOCSAG_RX_JITTER_US=2000u
+endif
 MCU        := stm32f405
 # The 8 MHz crystal; the image starts at sector 3, behind the 48 KB TYT bootloader (hardware-md9600.md 1.3)
 HSE_VALUE  := 8000000U

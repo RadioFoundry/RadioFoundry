@@ -1389,7 +1389,7 @@ static void write_channel_job(void *ctx)
 #endif
 	if (!done && !air_save_now(job.channel, &job.now, &ok))
 		ok = codeplug_set_channel(job.channel, &job.now) &&
-		     (job.now.kind == CODEPLUG_KIND_NONE ||
+		     (job.now.kind == CODEPLUG_KIND_NONE || job.now.kind == CODEPLUG_KIND_POCSAG ||
 #if CONFIG_DMR_AES
 		      (job.now.kind == CODEPLUG_KIND_DMR_AES && job.now.aes_ref) ||
 #endif
@@ -1414,6 +1414,13 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	job.channel = number;
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
+	if (ch->mode == RADIO_MODE_POCSAG || ch->kind == CODEPLUG_KIND_POCSAG) {
+		job.now.kind = CODEPLUG_KIND_POCSAG;
+		job.now.system = CODEPLUG_SYSTEM_NONE;
+		job.now.mode = RADIO_MODE_DMR;
+		job.now.rx_only = true;
+		job.now.tx_hz = ch->rx_hz;
+	}
 	job.id = from;
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	job.air_set = conv != NULL;	// before the post: the job may run at once on its own task

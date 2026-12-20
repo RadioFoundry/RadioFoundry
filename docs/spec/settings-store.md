@@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
 ### 2.1 Pages
 
 `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
-`SETTINGS_PAGES` is the number its size needs (2 now, 412 bytes); the page field allows 16 (3776 bytes). Each page is
+`SETTINGS_PAGES` is the number its size needs (2 by default, 412 bytes, or 4 with the pager, 780 bytes); the page field allows 16 (3776 bytes). Each page is
 a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
 
 | Rule | Why |
@@ -135,6 +135,8 @@ callsign. The own DMR ID is always the codeplug's.
 4. **`SETTINGS_LAYOUT` is bumped only when a field moves or changes meaning.** Old records are then ignored and the
    radio starts from the defaults. Avoid this: append a new field instead.
 5. 8-bit "not set" is `SETTINGS_UNSET8` (0xFF), meaning the radio's or the codeplug's default applies.
+
+With CONFIG_POCSAG the [pager](pocsag.md) appends a 56-byte configuration at offset 412 and three 96-byte messages at offset 468. The last two message bytes hold a local ID and Responded flag. A 24-byte extension at offset 756 stores session source, tuning, return context and a signed time offset in quarter hours. A complete legacy 756-byte set keeps its pager data and defaults the extension to zero. A shorter or incomplete record keeps the base preferences and clears the extension, preventing a stale callback or a partial inbox from a different save. A build without the pager writes only the base format. Switching back after it saves requires new pager setup.
 
 | Group | Fields |
 |---|---|

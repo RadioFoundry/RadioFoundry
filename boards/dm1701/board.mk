@@ -3,6 +3,10 @@
 # Baofeng DM-1701 / Retevis RT84: STM32F405VG + HR_C6000 + AT1846S, the UV380 board family (boards/uv380_family has the
 # code; this directory the radio's own data)
 PLATFORM   := stm32f4
+ifeq ($(CONFIG_POCSAG),y)
+# HR_C6000 timestamps each 32 ms half in the copy interrupt.
+MCU_DEFS += -DUI_TASK_STACK_WORDS=560 -DPOCSAG_RX_JITTER_US=2000u
+endif
 MCU        := stm32f405
 # The 8 MHz crystal; the image starts at sector 3, where the bootloader starts it (hardware-dm1701.md 1.4)
 HSE_VALUE  := 8000000U

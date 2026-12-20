@@ -88,7 +88,7 @@ const recordField = (r, key) => !r.kind || !!kindMod(r)?.recordFields?.includes(
 // Frequencies of its own: a trunked kind's are its system's
 const ownFreqs = (r) => !r.kind || kindMod(r)?.ownFreqs !== false;
 // Receive only: for a channel of a kind, its tag's transmit allowed turned round (the record is receive only)
-const rxOnlyGet = (r) => (r.kind ? !r.tagTx : r.rxOnly);
+const rxOnlyGet = (r) => (r.kind ? kindMod(r)?.receiveOnly || !r.tagTx : r.rxOnly);
 // The TX timeouts the record can hold: the radio's default, then 15 s steps to 3825 s (the imports round up to them)
 export function totOptions(t) {
 	const out = [[0, t("editor.tot.default")]];
@@ -98,7 +98,7 @@ export function totOptions(t) {
 
 // no return value: a grid column's set returns an error text, and the assigned true would read as one
 const rxOnlySet = (r, v) => {
-	if (r.kind) r.tagTx = !v;
+	if (r.kind) r.tagTx = !kindMod(r)?.receiveOnly && !v;
 	else r.rxOnly = !!v;
 };
 
@@ -365,7 +365,7 @@ export function channelForm(m, t, { features = null } = {}) {
 		} },
 		sel("tot", "editor.col.tot", () => totOptions(t), { disabled: noTx }),
 		// a receive-only band makes the channel RX only on save (rxFreq): the box shows it as the RX frequency is typed
-		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, get: rxOnlyGet, set: rxOnlySet },
+		{ ...chk("rxOnly", "editor.col.rx_only"), implied: (value, r) => listening(value) || !!kindMod(r)?.receiveOnly, get: rxOnlyGet, set: rxOnlySet },
 		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
 		...kindFields,
 		fm({ group: t("editor.form.analog") }),
@@ -537,7 +537,7 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 				f.set ? f.set(work, v) : (work[f.key] = v);
 			}
 			if (f.implied) {
-				const on = f.implied(value);
+				const on = f.implied(value, work);
 				if (on) input.checked = true;
 				input.disabled = on;
 			}

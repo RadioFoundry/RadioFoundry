@@ -133,6 +133,10 @@ static const flow_t flows[] = {
 	{ "GPS icon: fix", "gps:fix", "", "gps=3 screen=home", 0, false },
 	{ "GPS icon: setting off hollows it", "gps:fix ok 7 5", "ok wait:1100", "gps=1 focus=GPS", 1, false },
 	{ "1 next channel", "", "up", "pos=4", 1, false },
+#if CONFIG_POCSAG
+	{ "Pager entry", "", "pagerready long:0", "screen=home shows=POCSAG", 1, false },
+	{ "Pager exit", "", "pagerready long:0 back", "screen=home hides=Signal:", 2, false },
+#endif
 	{ "1 channel 12 by number", "", "1 2 ok", "pos=12 screen=home", 3, false },
 	// A P25 channel (the debug link's mode): named P25 in the strip; FM's tiles say why they are off
 	{ "P25 channel shows its mode", "dlmode:p25", "", "mode=p25 screen=home shows=P25 hides=No_tone hides=12.5k hides=25k hides=SQ5", 0, false },
@@ -2721,6 +2725,18 @@ static int check_satellite_path_endpoint_colors(void)
 
 int main(void)
 {
+#if CONFIG_POCSAG
+	char stamp[32];
+	ui_pager_time(stamp, 311225, 235900, 23);
+	if (strcmp(stamp, "2026-01-01 05:44:00+0545"))
+		return 1;
+	ui_pager_time(stamp, 10324, 3000, -14);
+	if (strcmp(stamp, "2024-02-29 21:00:00-0330"))
+		return 1;
+	ui_pager_time(stamp, 10126, 0, -1);
+	if (strcmp(stamp, "2025-12-31 23:45:00-0015"))
+		return 1;
+#endif
 	if (check_name_is_id() != 0)
 		return 1;
 #if CONFIG_SATELLITE_TLE
@@ -2728,6 +2744,166 @@ int main(void)
 		return 1;
 	if (check_satellite_path_endpoint_colors() != 0)
 		return 1;
+#endif
+#if CONFIG_POCSAG
+	static const flow_t reader[] = {
+		{ "Auto All", "pagerempty", "long:0", "shows=No_RIC_configured shows=Monitoring shows=activated shows=MON shows=All hides=*:_Self hides=Audio+", 1, false },
+		{ "Auto VFO", "pagerempty ok 4 up ok quick 4 back quick 4", "back", "shows=Signal: shows=No_RIC shows=MON shows=All", 1, false },
+		{ "Auto forced", "pagerempty long:0 mon quick", "otherpage", "shows=LOCAL shows=0098765 shows=MON hides=*:_Self hides=No_RIC", 1, false },
+		{ "Configure and enter", "ok 7 0 down down ok ok 4 3 9 9 8 7 5 0 0 ok down ok 4 2 ok long:back",
+		  "long:0", "shows=POCSAG shows=439.98750_MHz hides=RIC hides=Waiting hides=Samples shows=P:0_/_S:0 hides=Sync_Counter", 1, false },
+		{ "Memory DMR", "pagerready dlmode:dmr", "long:0", "shows=POCSAG mode=dmr", 1, false },
+		{ "VFO pager", "pagerready ok 4 up ok", "long:0", "shows=POCSAG vfo=1", 1, false },
+		{ "Locked", "pagerready long:quick", "long:0", "hides=Signal: locked=1", 1, false },
+		{ "Invalid RIC", "ok 7 0 down down ok down", "ok 0 ok", "screen=pager-edit toast=RIC_1-2097151", 3, false },
+		{ "Callback edit", "ok 7 0 down down ok down down", "ok 2 ok", "screen=pager shows=A", 3, false },
+		{ "LED red", "pagerready ok 7 0 down down ok down down down down down down", "ok", "shows=Red", 1, false },
+		{ "LED alternate", "pagerready ok 7 0 down down ok down down down down down down", "ok ok", "shows=Alternating", 2, false },
+		{ "Memory mode", "pagerready ok 5 ok down down", "ok", "focus=Mode shows=POCSAG hides=Contact", 1, false },
+		{ "Saved memory", "pagerready ok 5 ok down down ok long:ok back back back", "ok 5 ok", "shows=POCSAG writes=1", 3, true },
+		{ "VFO mode", "pagerready ok 4 up ok quick 4 back", "quick 4", "screen=quick vfo=1 mode=dmr shows=POCSAG hides=Signal:", 2, false },
+		{ "VFO apply", "pagerready ok 4 up ok quick 4 back quick 4", "back", "screen=home shows=Signal: shows=POCSAG", 1, false },
+		{ "VFO star exit", "pagerready ok 4 up ok quick 4 back quick 4", "quick", "screen=home shows=Signal:", 1, false },
+		{ "VFO past pager", "pagerready ok 4 up ok quick 4 back quick 4", "ok back", "screen=home mode=fm hides=Signal:", 2, false },
+		{ "VFO cancel", "pagerready ok 4 up ok quick 4 back quick 4", "long:back", "screen=home mode=dmr hides=Signal:", 1, false },
+		{ "Monitor off", "pagerready long:0", "otherpage", "hides=LOCAL hides=MON hides=*:_All hides=*:_Self", 0, false },
+		{ "Empty All", "pagerready long:0 page:PERSONAL mon", "quick", "shows=*:_Self shows=No_monitored_pages hides=Delivered hides=PERSONAL pageflags=100", 1, false },
+		{ "Empty Self", "pagerready long:0 mon quick", "quick", "shows=*:_All hides=No_monitored_pages hides=*:_Self", 1, false },
+		{ "Older", "pagerready long:0 page:PERSONAL mon otherpage:OLD otherpage:NEW", "down", "shows=OLD shows=2/2 shows=*:_Self pageflags=100", 1, false },
+		{ "Newer", "pagerready long:0 mon otherpage:OLD otherpage:NEW down", "up", "shows=NEW shows=1/2 shows=*:_Self", 1, false },
+		{ "Direct Self", "pagerready long:0 page:PERSONAL mon otherpage:OLD otherpage:NEW", "quick", "shows=PERSONAL shows=*:_All hides=OLD hides=NEW pageflags=100", 1, false },
+		{ "Direct All", "pagerready long:0 page:PERSONAL mon otherpage:OLD otherpage:NEW down quick", "quick", "shows=NEW shows=*:_Self pageflags=100", 1, false },
+		{ "Read Self", "pagerready long:0 page:PERSONAL mon otherpage quick", "down", "hides=PERSONAL shows=*:_All pageflags=000", 1, false },
+		{ "Monitor burst", "pagerready long:0 page:PERSONAL", "mon otherpage", "shows=MON shows=LOCAL shows=0098765 shows=1/1 hides=Delivered pageflags=100", 1, false },
+		{ "Monitor personal", "pagerready long:0 page:PERSONAL mon otherpage", "quick", "shows=PERSONAL shows=0000042 pageflags=100 hides=LOCAL", 1, false },
+		{ "Monitor exit", "pagerready long:0 page:PERSONAL mon otherpage", "mon wait:100", "shows=PERSONAL hides=LOCAL hides=MON hides=*:_All hides=*:_Self pageflags=100", 1, false },
+		{ "Monitor OK", "pagerready long:0 page:PERSONAL mon otherpage", "ok", "screen=pager-read shows=PERSONAL pageflags=000", 1, false },
+		{ "Monitor VFO", "pagerready ok 4 up ok quick 4 back quick 4 back", "mon otherpage", "shows=LOCAL shows=0098765 vfo=1", 1, false },
+		{ "Empty shortcut", "pagerready long:0", "ok", "screen=pager-inbox shows=No_messages", 1, false },
+		{ "Down empty", "pagerready long:0", "down", "screen=home pageflags=000 shows=Signal: hides=Delivered hides=Down:_Read", 1, false },
+		{ "Preview stays", "pagerready long:0 pagerclock page:HELLO", "wait:90000 pagerclock:later", "shows=HELLO shows=12:34:56 shows=12:35:00", 0, false },
+		{ "Other RIC time", "pagerready long:0 pagerclock page:HELLO pagerclock:later", "traffic", "shows=HELLO shows=-95 hides=12:34:56 shows=12:35:00 shows=Delivered_on shows=2026-07-12_12:34 pageflags=100", 0, false },
+		{ "Dismiss read", "pagerready long:0 page:HELLO ok back back", "down", "hides=HELLO pageflags=000", 1, false },
+		{ "Delete preview", "pagerready long:0 page:OLD page:NEW ok ok ok", "back", "screen=home hides=OLD hides=NEW hides=Delivered shows=P:2 pageflags=100 hides=Down:_Read", 1, false },
+		{ "New after Down", "pagerready long:0 page:OLD down", "page:NEW", "hides=OLD shows=NEW pageflags=100", 0, false },
+		{ "Down hint", "pagerready long:0 page:ONE", "", "shows=Down:_Read pageflags=100", 0, false },
+		{ "Down single", "pagerready long:0 page:ONE", "down", "screen=home pageflags=000 hides=ONE hides=Delivered hides=Down:_Read", 1, false },
+		{ "Down newest", "pagerready long:0 page:ONE page:TWO responded", "down down", "screen=home pageflags=011 hides=TWO", 2, false },
+		{ "Down then OK", "pagerready long:0 page:ONE page:TWO down", "ok", "screen=pager-read shows=TWO pageflags=010", 1, false },
+		{ "Latest shortcut", "pagerready long:0 page:ONE page:TWO", "ok", "screen=pager-read shows=TWO shows=OK:_Delete shows=Back", 1, false },
+		{ "Still receiving", "pagerready long:0 page:ONE ok page:TWO", "back back", "shows=TWO shows=P:2", 2, false },
+		{ "Unread older", "pagerready long:0 page:ONE page:TWO ok", "back", "screen=pager-inbox shows=*0000042", 1, false },
+		{ "Back to voice", "pagerready long:0 page:ONE ok", "back back back", "screen=home hides=Signal:", 3, false },
+		{ "Count", "ok 7 0 down down ok down down down down down", "ok", "shows=Alert_plays shows=2", 1, false },
+		{ "Pager idle", "gps:none pagerready", "long:0", "shows=IDLE shows=POCSAG shows=--:--:-- shows=Audio- shows=LED- hides=Vib+", 1, false },
+		{ "No vibration motor", "pagerready pageralerts", "long:0", "shows=Audio+ shows=LED+ hides=Vib", 1, false },
+		{ "Vibration motor", "pagerready pageralerts:vib", "long:0", "shows=Audio+ shows=LED+ shows=Vib+", 1, false },
+		{ "Incoming default", "ok 7 0 down down ok", "up up", "screen=pager shows=Time_RX shows=UTC", 2, false },
+		{ "Incoming Quebec", "ok 7 0 down down ok up up", "ok", "screen=pager shows=Quebec", 1, false },
+		{ "Incoming UTC", "ok 7 0 down down ok up up ok", "ok", "screen=pager hides=Quebec shows=UTC", 1, false },
+		{ "Time display", "ok 7 0 down down ok up ok", "down ok", "screen=pager shows=UTC+00:15", 2, false },
+		{ "Delivery offset", "pagerready ok 7 0 down down ok up up ok up ok long:back long:0 pagerclock page:HELLO pagerclock:later", "traffic", "shows=Delivered_on shows=2026-07-12_12:19 shows=12:20:00", 0, false },
+		{ "Delivery unavailable", "pagerready long:0 page:ONE pagerclock", "traffic", "shows=Delivered_on shows=----_--_--_--:-- shows=12:34:56", 0, false },
+		{ "Negative offset", "pagerready ok 7 0 down down ok up up ok up ok long:back long:0", "pagerclock", "shows=2026-07-12_12:19:56", 0, false },
+		{ "Responded inbox", "pagerready long:0 page:ONE responded ok", "back", "shows=Responded", 1, false },
+		{ "Message time", "pagerready long:0 pagerclock page:ONE", "ok", "shows=2026-07-12 shows=12:34:56", 1, false },
+		{ "Responded detail", "pagerready long:0 page:ONE responded", "ok", "shows=Responded shows=ONE", 1, false },
+		{ "Pager clock", "gps:fix pagerready long:0", "pagerclock", "shows=RX shows=2026-07-12_12:34:56", 0, false },
+		{ "Signal unset", "pagerready", "long:0", "shows=Signal: shows=--_dBm hides=Pager_RX shows=OK:_inbox shows=Back", 1, false },
+		{ "Footer counters", "pagerready pageralerts long:0 page:ONE page:TWO pagecounts", "down", "shows=Audio+ shows=LED+ shows=P:2_/_S:15 hides=Pages hides=Sync_Counter pageflags=010", 1, false },
+		{ "Large counters", "pagerready pageralerts:vib long:0", "pagecounts:max", "shows=Vib+ shows=P:9 shows=+ shows=S:9 shows=OK:_inbox shows=Back", 0, false },
+		{ "Other traffic", "pagerready long:0", "traffic", "shows=-95_dBm shows=P:0_/_S:1", 0, false },
+		{ "Held level", "pagerready long:0", "page:HELLO", "shows=-83_dBm shows=HELLO", 0, false },
+		{ "Pager sound", "ok 7 0 down down ok down down down", "ok", "screen=pager shows=On", 1, false },
+		{ "Pager LED", "ok 7 0 down down ok down down down down", "ok", "screen=pager shows=On", 1, false },
+		{ "Padded entry", "ok 7 0 down down ok down ok", "0 0 1 2 3 4 6", "shows=0012346", 7, false },
+		{ "Padded list", "ok 7 0 down down ok down ok 0 0 1 2 3 4 6 ok", "up up", "shows=0012346", 2, false },
+		{ "Padded match", "ok 7 0 down down ok down ok 0 0 1 2 3 4 6 ok long:back", "long:0", "hides=0012346 shows=439.98750_MHz", 1, false },
+		{ "Padded inbox", "pagerready long:0 page:HELLO back ok 2 up ok", "", "shows=0000042", 0, false },
+		{ "Padded detail", "pagerready long:0 page:HELLO back ok 2 up ok", "ok", "shows=0000042", 1, false },
+		{ "Pager menu", "", "ok 7 0 down down ok", "screen=pager shows=439987500", 6, false },
+		{ "Pager Hz", "ok 7 0 down down ok", "ok 4 3 9 9 8 7 5 0 0 ok", "screen=pager shows=439987500", 11, false },
+		{ "Pager RIC", "ok 7 0 down down ok down", "ok 0 0 0 0 0 4 2 ok", "screen=pager shows=1/8", 9, false },
+		{ "Remove RIC", "ok 7 0 down down ok down ok 4 2 ok up up", "ok ok", "screen=pager shows=0/8", 2, false },
+		{ "Full RIC list", "ok 7 0 down down ok down ok 1 ok ok 2 ok ok 3 ok ok 4 ok ok 5 ok ok 6 ok ok 7 ok ok 8 ok",
+		  "ok", "screen=pager toast=RIC_list_full", 1, false },
+		{ "Cancel deletion", "pagerready long:0 page:HELLO back ok 2 up ok ok", "ok back", "screen=pager-read shows=HELLO shows=OK:_Delete shows=Back hides=Are_you_sure", 2, false },
+		{ "Pager duplicate", "ok 7 0 down down ok down ok 4 2 ok", "ok 4 2 ok", "screen=pager-edit toast=Duplicate_RIC", 4, false },
+		{ "Pager inbox", "pagerready long:0 page:HELLO back", "ok 2 up ok", "screen=pager-inbox shows=HELLO", 4, false },
+		{ "Pager read", "pagerready long:0 page:HELLO back ok 2 up ok", "ok", "screen=pager-read shows=HELLO", 1, false },
+		{ "Reader confirm", "pagerready long:0 page:HELLO ok", "ok", "screen=pager-delete shows=Are_you_sure shows=message? shows=OK:_Delete shows=Back:_Cancel hides=HELLO", 1, false },
+		{ "Cancel from RX", "pagerready long:0 page:HELLO ok ok", "back", "screen=pager-read shows=HELLO", 1, false },
+		{ "Delete last", "pagerready long:0 page:HELLO ok ok", "ok", "screen=pager-inbox shows=No_messages_yet", 1, false },
+		{ "Delete newest", "pagerready long:0 page:ONE page:TWO ok ok", "ok", "screen=pager-inbox shows=ONE hides=TWO", 1, false },
+		{ "Reader Back", "pagerready long:0 page:HELLO back ok 2 up ok ok", "back", "screen=pager-inbox shows=HELLO", 1, false },
+		{ "Reader scroll", "pagerready long:0 page:BEGIN_123456789012345678901234567890123456789012345678901234567890_END ok", "down down", "shows=END shows=OK:_Delete shows=Back", 2, false },
+		{ "Pager delete", "pagerready long:0 page:HELLO back ok 2 up ok ok", "ok ok", "screen=pager-inbox hides=HELLO", 2, false },
+		{ "Tall reader footer", "pagerready long:0 page:123456789_123456789_123456789_123456789_123456789_123456789_123456789_123456789",
+		  "down down down down down down down down down down", "shows=Back shows=OK:_inbox shows=Audio- shows=439.98750", 10, false },
+		{ "Tall reader scroll up", "pagerready long:0 page:123456789_123456789_123456789_123456789_123456789_123456789_123456789_123456789 long:down",
+		  "up up", "shows=POCSAG shows=123456789", 2, false },
+		{ "Blank payload", "pagerready long:0", "page:____", "shows=No_printable_text", 0, false },
+		{ "Short page", "pagerready long:0", "page:HELLO", "screen=home shows=HELLO shows=P:1 wake=1", 0, false },
+		{ "Wrapped page", "pagerready long:0", "page:BEGIN_123456789012345678901234567890123456789012345678901234567890_END",
+		  "screen=home shows=BEGIN shows=Delivered_on shows=OK:_inbox", 0, false },
+		{ "Scroll past delivery", "pagerready long:0 page:BEGIN_123456789012345678901234567890123456789012345678901234567890_END",
+		  "long:down long:down", "shows=END shows=Delivered_on shows=OK:_inbox pageflags=100", 2, false },
+		{ "Replace page", "pagerready long:0 page:FIRST", "page:SECOND", "shows=SECOND hides=FIRST shows=P:2", 0, false },
+		{ "Return to voice", "pagerready long:0 page:HELLO", "back", "screen=home hides=HELLO", 1, false },
+	};
+	static const flow_t tyt[] = {
+		{ "Auto All", "pagerempty", "long:0", "shows=No_RIC_configured shows=Monitoring shows=activated shows=MON shows=All hides=*:_Self hides=Audio+", 1, false },
+		{ "Auto VFO", "pagerempty ok 4 up ok quick 4 back quick 4", "back", "shows=Signal: shows=No_RIC shows=MON shows=All", 1, false },
+		{ "Auto forced", "pagerempty long:0 mon quick", "otherpage", "shows=LOCAL shows=0098765 shows=MON hides=*:_Self hides=No_RIC", 1, false },
+		{ "Setup", "ok 7 0 down down ok ok 4 3 9 9 8 7 5 0 0 ok down ok 4 2 ok long:back", "long:0", "shows=439.98750 shows=POCSAG", 1, false },
+		{ "RX clock", "pagerready pageralerts ok 7 0 down down ok up up up", "ok", "shows=Quebec", 1, false },
+		{ "LED", "pagerready pageralerts ok 7 0 down down ok down down down down down down", "ok ok", "shows=Alternating", 2, false },
+		{ "VFO preview", "pagerready ok 4 up ok quick 4 back", "quick 4", "screen=quick shows=POCSAG hides=Signal:", 2, false },
+		{ "VFO apply", "pagerready ok 4 up ok quick 4 back quick 4", "back", "screen=home shows=Signal:", 1, false },
+		{ "VFO cancel", "pagerready ok 4 up ok quick 4 back quick 4", "long:back", "mode=dmr hides=Signal:", 1, false },
+		{ "Memory", "pagerready ok 5 ok down down ok long:ok back back back", "ok 5 ok", "shows=POCSAG writes=1", 3, true },
+		{ "All", "pagerready pageralerts long:0 page:ONE mon", "quick", "shows=No_monitored_pages shows=*:_Self pageflags=100", 1, false },
+		{ "Self", "pagerready pageralerts long:0 page:ONE mon otherpage", "quick", "shows=ONE shows=*:_All pageflags=100", 1, false },
+		{ "Older", "pagerready pageralerts long:0 page:ONE mon otherpage:OLD otherpage:NEW", "down", "shows=OLD shows=2/2 shows=*:_Self pageflags=100", 1, false },
+		{ "Long preview", "pagerready pageralerts long:0 pagerclock page:BEGIN_123456789012345678901234567890123456789012345678901234567890_END", "long:down long:down long:down", "shows=END shows=Delivered_on shows=OK:_inbox", 3, false },
+		{ "Delete cancel", "pagerready long:0 page:HELLO ok ok", "back", "screen=pager-read shows=HELLO", 1, false },
+		{ "Delete", "pagerready long:0 page:HELLO ok ok", "ok", "screen=pager-inbox shows=No_messages", 1, false },
+		{ "Enter", "pagerready pageralerts", "long:0", "shows=439.98750 shows=Signal: shows=OK:_inbox shows=Back hides=Vib", 1, false },
+		{ "Receive", "pagerready long:0 pagerclock", "page:HELLO traffic", "shows=HELLO shows=Delivered_on shows=-95 shows=P:1 shows=S:1", 0, false },
+		{ "Down", "pagerready long:0 page:HELLO", "down", "pageflags=000 hides=HELLO shows=Signal:", 1, false },
+		{ "Read", "pagerready long:0 page:HELLO", "ok", "screen=pager-read shows=HELLO shows=OK:_Delete", 1, false },
+		{ "Back", "pagerready long:0 page:HELLO ok", "back back back", "screen=home hides=Signal:", 3, false },
+	};
+	for (size_t i = 0; i < sizeof tyt / sizeof tyt[0]; ++i)
+		run_flow(&tyt[i], sim_geom_find("mduv380"), SIM_MAP_K, "TYT MD-UV390 family");
+	// Test common key actions at each display size, including a mobile with its keypad mic.
+	static const struct { sim_map_t map; const char *geom; } panels[] = {
+		{ SIM_MAP_K, "160x120i5" }, { SIM_MAP_K, "128x64" }, { SIM_MAP_V, "128x64" },
+		{ SIM_MAP_V, "160x128" }, { SIM_MAP_K, "320x240" }, { SIM_MAP_K, "220x176" },
+		{ SIM_MAP_K, "240x320i10x5" },
+	};
+	static const flow_t bench[] = {
+		{ "No addresses", "pagerempty", "long:0", "shows=No_RIC shows=Monitoring shows=activated shows=All shows=Back", 1, false },
+		{ "Other address", "pagerready long:0 mon", "otherpage", "shows=0098765 shows=LOCAL shows=Back", 0, false },
+		{ "Self", "pagerready long:0 page:PERSONAL mon otherpage", "quick", "shows=PERSONAL hides=LOCAL", 1, false },
+		{ "Read", "pagerready long:0 page:TEST", "ok", "screen=pager-read shows=TEST shows=Back", 1, false },
+		{ "Exit", "pagerready long:0", "back", "screen=home hides=POCSAG", 1, false },
+		{ "VFO apply", "pagerempty ok 4 up ok quick 4 back quick 4", "back", "shows=No_RIC shows=All", 1, false },
+		{ "Memory", "pagerready ok 5 ok down down ok long:ok back back back", "ok 5 ok", "shows=POCSAG writes=1", 3, true },
+	};
+	for (size_t k = 0; k < sizeof panels / sizeof panels[0]; k++)
+		for (size_t j = 0; j < sizeof bench / sizeof bench[0]; j++)
+			run_flow(&bench[j], sim_geom_find(panels[k].geom), panels[k].map, panels[k].geom);
+	static const flow_t scroll[] = {
+		{ "Scroll to footer", "pagerready long:0 page:BEGIN_123456789012345678901234567890123456789012345678901234567890_END",
+		  "down down down down down down down down down down down down down down", "shows=Back shows=OK:_inbox", 14, false },
+		{ "New page resets scroll", "pagerready long:0 page:BEGIN_123456789012345678901234567890123456789012345678901234567890_END down down",
+		  "page:NEW", "shows=POCSAG shows=NEW", 0, false },
+	};
+	for (size_t i = 0; i < sizeof scroll / sizeof scroll[0]; ++i)
+		run_flow(&scroll[i], sim_geom_find("128x64"), SIM_MAP_K, "Pager compact");
+	for (size_t i = 0; i < sizeof reader / sizeof reader[0]; ++i)
+		run_flow(&reader[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "Pager 220x310");
 #endif
 	static const struct { sim_map_t map; const char *name, *geom; } runs[] = {
 		{ SIM_MAP_K, "K DM-1701", "160x120i5" },

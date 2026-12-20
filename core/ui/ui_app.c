@@ -16,6 +16,9 @@
 // (information-architecture.md 7.5).
 #include <string.h>
 #include "board.h"
+#if CONFIG_POCSAG
+#include "settings/settings.h"
+#endif
 #include "ui_app.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
@@ -71,6 +74,10 @@ static uint32_t volbar_until;
 static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = none yet: no bar for the first
 static int8_t knob_b_seen;		// the same for a second knob (side B's, radio_view_t.volume_b)
 static bool dirty = true;
+#if CONFIG_POCSAG
+static uint16_t pager_first;
+static bool pager_dismissed;
+#endif
 static uint32_t draws;
 static bool has_quick_key, has_context_key;
 // Long QUICK or long Back unlocks the keys. A radio with neither (side keys only) is never locked by auto lock: only a
@@ -165,14 +172,30 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_POCSAG
+static void quick_pager_finish(bool apply)
+{
+	if (!ui_st.pager_preview)
+		return;
+	if (radio_req_pager_preview(apply && view->vfo ? PAGER_APPLY : PAGER_CANCEL))
+		ui_st.pager_preview = false;
+}
+#endif
+
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_POCSAG
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
 {
 	for (uint8_t i = sp; i >= from && i > 0; i--) {
+#if CONFIG_POCSAG
+		if (stack[i].scr == SCR_QUICK)
+			quick_pager_finish(false);
+#endif
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
 		if (ui_scr[stack[i].scr]->leave != NULL)
 			ui_scr[stack[i].scr]->leave();
+#endif
 	}
 }
 #else
@@ -1608,21 +1631,40 @@ static void quick_activate(int tile)
 		uint32_t feat = ui_svc_features();
 		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0, ysf = (feat & UI_FEAT_YSF) != 0;
 		uint8_t m = view->ch.mode;
+#if CONFIG_POCSAG
+		if (ui_st.pager_preview)
+			m = RADIO_MODE_POCSAG;
+#endif
 		uint8_t to = m == RADIO_MODE_FM ? RADIO_MODE_DMR :
 			m == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25 || m == RADIO_MODE_NXDN) && ysf ? RADIO_MODE_YSF :
+			CONFIG_POCSAG && (board.caps & CAP_PAGER_RX) && m != RADIO_MODE_POCSAG ? RADIO_MODE_POCSAG :
 			RADIO_MODE_FM;
-		static char msg[12];	// the toast keeps the pointer
+		static char msg[16];	// the toast keeps the pointer
 		sbuf_t b;
 		if (to != RADIO_MODE_FM && (view->am || view->bcast)) {
 			ui_toast(view->am ? TR(QUICK_WHY_AM_ONLY_AIR_BAND, "AM only in the air band") :
 				TR(QUICK_WHY_FM_ONLY_BROADCAST, "FM only in the broadcast band"));
 			break;
 		}
-		if (!ui_svc_mode(to)) {
-			quick_unavailable(kind);
-			break;
+#if CONFIG_POCSAG
+		if (to == RADIO_MODE_POCSAG) {
+			if (!radio_req_pager_preview(PAGER_PREVIEW)) {
+				quick_unavailable(kind);
+				break;
+			}
+			ui_st.pager_preview = true;
+		} else
+#endif
+		{
+			if (!ui_svc_mode(to)) {
+				quick_unavailable(kind);
+				break;
+			}
+#if CONFIG_POCSAG
+			quick_pager_finish(false);
+#endif
 		}
 		sb_init(&b, msg, sizeof msg);
 		sb_str(&b, "VFO: ");	// the VFO keeps its mode; a mode's name is never translated
@@ -1810,6 +1852,9 @@ bool ui_quick_key(const input_event_t *ev)
 		} else if (press) {
 			if (ui_st.quick_edit)
 				quick_close_editor();
+#if CONFIG_POCSAG
+			quick_pager_finish(true);
+#endif
 			ui_pop();
 		}
 		return true;
@@ -1817,8 +1862,12 @@ bool ui_quick_key(const input_event_t *ev)
 		if (press) {
 			if (ui_st.quick_edit)
 				quick_close_editor();
-			else
+			else {
+#if CONFIG_POCSAG
+				quick_pager_finish(true);
+#endif
 				ui_pop();
+			}
 		}
 		return true;
 	default:
@@ -2309,6 +2358,56 @@ void ui_app_key(const input_event_t *ev)
 	if (radio_view != NULL)
 		view = ui_dual_view(radio_view);
 #endif
+#if CONFIG_POCSAG
+	if ((view->pager.ringing || view->pager.flashing) && (ev->gesture == GESTURE_DOWN || ev->gesture == GESTURE_PRESS ||
+				    ev->gesture == GESTURE_LONG))
+		radio_req_pager_silence();
+	if (view->pager.active && (!sp || stack[sp].scr == SCR_PAGER_INBOX ||
+			    stack[sp].scr == SCR_PAGE_READ || stack[sp].scr == SCR_PAGE_DELETE)) {
+		last_key_ms = last_use_ms = now;
+		dirty = true;
+		if (sp) {
+			const ui_scr_def_t *d = ui_scr[stack[sp].scr];
+			if (stack[sp].scr == SCR_PAGER_INBOX)
+				(void)list_key(d, ev);
+			else if (!d->key(ev) &&
+				 ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS)
+				ui_pop();
+			return;
+		}
+		if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS && view->pager.monitor)
+			radio_req_pager_nav(0);
+		else if (view->pager.monitor_pos && ev->gesture == GESTURE_PRESS &&
+			 (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN))
+			radio_req_pager_nav(ev->action == ACT_NAV_DOWN ? 1 : -1);
+		else if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS)
+			ui_pager_inbox();
+		else if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS)
+			radio_req_pager(false);
+		else if (!view->pager.monitor_pos && ev->action == ACT_NAV_DOWN && ev->gesture == GESTURE_PRESS) {
+			// The inbox is newest first. Never search past an already read page.
+			pager_message_t *latest = &settings_begin()->pager.messages[0];
+			if (latest->ric && (!view->pager.preview_id || latest->id == view->pager.preview_id)) {
+				if (latest->unread)
+					latest->unread = 0;
+				pager_dismissed = true;
+			}
+			settings_end(now);
+		} else if (is_nav(ev)) {
+			int line = (int)pager_first - focus_dir(ev) * steps(ev);
+			pager_first = line > 0 ? (uint16_t)line : 0;
+		}
+		return;
+	}
+	if (!sp && !ui_st.locked && !ui_st.entry && ev->action == ACT_DIGIT_0 && ev->gesture == GESTURE_LONG) {
+		if (!SETTINGS_FIELD(pager.config.hz)) {
+			ui_toast("Set POCSAG Hz");
+			return;
+		}
+		radio_req_pager(true);
+		return;
+	}
+#endif
 	// A programmed home key (P1, P2: board.home_keys): its function on Home, its arrow everywhere else. Home is the
 	// bottom of the stack, not while a frequency is typed there
 	input_event_t home_ev;
@@ -2732,6 +2831,40 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	ui_app_set_view(v);
 	now = now_ms;
 	ui_st.now_ms = now_ms;
+#if CONFIG_POCSAG
+	static bool paging, failed;
+	static uint32_t pages_seen;
+	static uint8_t observed_pos, observed_seq;
+	if (observed_pos != v->pager.monitor_pos || observed_seq != v->pager.monitor_seq) {
+		observed_seq = v->pager.monitor_seq;
+		observed_pos = v->pager.monitor_pos;
+		pager_first = 0;
+		dirty = true;
+	}
+	if (v->pager.active && (!paging || pages_seen != v->pager.pages)) {
+		pages_seen = v->pager.pages;
+		pager_dismissed = false;
+		pager_first = 0;
+		dirty = true;
+		if (pages_seen) {
+			wake_req = true;
+			last_use_ms = now;
+		}
+	}
+	if (paging != v->pager.active || failed != v->pager.failed) {
+		paging = v->pager.active;
+		if (paging && v->pager.selected && sp)
+			ui_go_home();
+		failed = v->pager.failed;
+		dirty = true;
+		if (failed)
+			ui_toast("Pager unavailable");
+		else if (!paging) {
+			ui_toast(v->pager.callback ? "Callback! Voice restored" : "Paging paused");
+			wake_req = true;
+		}
+	}
+#endif
 	knob_tick(v);
 	ui_svc_poll();
 	ui_svc_keys_poll();
@@ -3021,6 +3154,25 @@ static void draw_screen(void);
 
 void ui_app_draw(void)
 {
+#if CONFIG_POCSAG
+	if (view->pager.active && !sp) {
+		const char *text = view->pager.text;
+		while (*text == ' ')
+			++text;
+		if (pager_dismissed || !view->pager.preview_id ||
+		    view->pager.preview_id != SETTINGS_FIELD(pager.messages[0].id))
+			text = "";
+		else if (!*text)
+			text = "No printable text";
+		if (view->pager.monitor_pos)
+			text = view->pager.monitor_count ? view->pager.observed.text :
+				view->pager.ric ? "No monitored pages" : "No RIC configured\n- Monitoring Mode activated";
+		ui_draw_text_page(view, &ui_st, "Pager RX", text, &pager_first, false);
+		dirty = strip_ok = false;
+		draws++;
+		return;
+	}
+#endif
 	uint32_t before = ui_strip_draws;
 	dirty = false;
 	draws++;

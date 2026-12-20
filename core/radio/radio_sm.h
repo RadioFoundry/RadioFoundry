@@ -156,7 +156,7 @@ typedef enum {
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
 	RREQ_VFO_SET,		// arg: Hz
-	RREQ_PTT,		// arg: 1 down, 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
+	RREQ_PTT,		// arg: 1 down, 3 local down (pager build), 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
 	RREQ_MONITOR,		// arg: 1 down, 0 up
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
@@ -220,6 +220,9 @@ typedef enum {
 #endif
 	// New request types go above
 
+#if CONFIG_POCSAG
+	RREQ_PAGER, RREQ_PAGER_SILENCE, RREQ_PAGER_PREVIEW, RREQ_PAGER_NAV,
+#endif
 	RREQ_COUNT		// KEEP LAST: sizes req_flags[] (radio_sm.c)
 } radio_req_type_t;
 
@@ -317,6 +320,22 @@ typedef struct {
 #endif
 
 typedef struct {
+#if CONFIG_POCSAG
+	pocsag_t decoder;
+	pager_monitor_item_t observed[PAGER_MONITOR_DEPTH];
+	bool pager_monitor_down;
+	uint32_t beacon_date, beacon_time, beacon_ms;
+	bool pager_ptt, pager_preview;
+	uint32_t pager_clock_ms, pager_led_ms, pager_play_ms, pager_remind_ms;
+	uint32_t pager_traffic_ms;
+	uint8_t pager_left;
+	bool pager_armed;
+	uint8_t pager_color, pager_id, pager_response;
+	bool pager_local_ptt;
+	bool pager_pending, voice_valid, voice_vfo;
+	uint16_t voice_zone, voice_pos, voice_number;
+	channel_t voice_channel;
+#endif
 	radio_view_t view;
 	uint32_t serial;		// bumped on every visible change
 

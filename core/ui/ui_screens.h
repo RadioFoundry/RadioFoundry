@@ -107,6 +107,9 @@ typedef struct {
 	char entry_digits[UI_ENTRY_MAX + 1];
 	const char *toast;		// one-line message over the hint row, NULL = none
 	uint8_t quick_focus;		// 0..8 = tiles 1..9
+	#if CONFIG_POCSAG
+	bool pager_preview;
+#endif
 	bool quick_edit;		// the focused tile's value editor is open
 	uint8_t brightness;		// backlight percent chosen in quick settings
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
@@ -268,6 +271,11 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 // A page of text (About, a message) in the smallest font, word-wrapped, never shortened: lines from *first on (clamped
 // so the last page is full). labels: a line's "Label:" is dim (not in a message, whose sender wrote the colons). The
 // status strip only while the radio isn't idle. Returns the largest *first (0: all fits)
+#if CONFIG_POCSAG
+void ui_pager_time(char out[32], uint32_t date, uint32_t time, int quarters);
+void ui_draw_page_delete(const radio_view_t *v, const ui_state_t *s);
+int ui_draw_pager_message(const radio_view_t *v, const ui_state_t *s, const char *text, uint16_t *first);
+#endif
 int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
 	uint16_t *first, bool labels);
 // Rows that fit below the title (and header) on this display, for paging

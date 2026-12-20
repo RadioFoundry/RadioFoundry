@@ -67,6 +67,9 @@ static const struct {
 	[BEEP_SWEEP] = PAT(p_sweep),
 	[BEEP_SYSTEM_BACK] = PAT(p_system_back),
 	[BEEP_CALL_ALERT] = PAT(p_call_alert),
+#if CONFIG_POCSAG
+	[BEEP_PAGER] = PAT(p_call_alert),
+#endif
 };
 
 // One period of a sine, Q15
@@ -272,6 +275,22 @@ uint8_t beep_pattern(beep_t b, const beep_seg_t **segs)
 	*segs = patterns[b].segs;
 	return patterns[b].count;
 }
+
+#if CONFIG_POCSAG
+void beep_cancel_pager(void)
+{
+#if RFOUNDRY_NO_PCM
+	if (tone_on && stats.last == BEEP_PAGER) {
+		tone_pending = tone_on = false;
+		tone_fn(0, 0);
+	}
+#endif
+	if (req_pattern == BEEP_PAGER && beep_busy()) {
+		req_pattern = BEEP_NONE;
+		STORE(req_seq, (uint8_t)(req_seq + 1));
+	}
+}
+#endif
 
 bool beep_busy(void)
 {
@@ -493,6 +512,12 @@ static bool tone_mix(int16_t *spk)
 	if (seq != cb_seq) {
 		cb_seq = seq;
 		cb_pattern = req_pattern;
+#if CONFIG_POCSAG
+		if (cb_pattern == BEEP_NONE) {
+			cb_active = false;
+			return false;
+		}
+#endif
 		const beep_seg_t *segs;
 		uint8_t count;
 #if CONFIG_SIG_TONES

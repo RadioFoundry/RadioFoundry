@@ -69,6 +69,8 @@ enum {
 	// An FM start tone set to sound on the speaker then plays before keying: the transmitter keys once it has played
 	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in DMR TX
 	CAP_BEEP_NOT_IN_FM_TX = 1u << 12,
+	CAP_LED_RG = 1u << 13,	// independent green and red outputs
+	CAP_PAGER_RX = 1u << 14,	// supported receive tap available for paging
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)

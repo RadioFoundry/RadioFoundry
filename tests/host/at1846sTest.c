@@ -85,6 +85,7 @@ static int last_page(void)
 static void test_pure(void)
 {
 	// Datasheet example: 409.75 MHz -> 0x640960
+	CHECK(at1846s_freq_word(439987500) == 7039800);
 	CHECK(at1846s_freq_word(409750000) == 0x640960);
 	CHECK(at1846s_freq_word(145500000) == 2328000);
 	CHECK(at1846s_freq_word(146520031) == at1846s_freq_word(146520000));	// rounds to 62.5 Hz

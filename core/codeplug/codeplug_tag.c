@@ -141,12 +141,14 @@ bool codeplug_tag_copy(uint16_t from, uint16_t to, const channel_t *ch)
 	// A source whose record is a channel of its own: the copy was written as a stand-in (no tag followed it), so it
 	// takes that record's mode, receive-only bit and bandwidth before the tag says so. Where that fails the copy's
 	// tag says what its record is, a stand-in
+	if (ch->kind == CODEPLUG_KIND_POCSAG)
+		t.flags &= (uint8_t)~CODEPLUG_TAG_BASE_OWN;
 	if ((t.flags & CODEPLUG_TAG_BASE_OWN) != 0 && !codeplug_base_copy(from, to)) {
 		t.flags &= (uint8_t)~CODEPLUG_TAG_BASE_OWN;
 	}
 	v[1] = ch->system;
 	wr16(&v[2], codeplug_name_check(ch->name));
-	v[4] = (uint8_t)((t.flags & ~CODEPLUG_TAG_TX) | (ch->rx_only ? 0u : CODEPLUG_TAG_TX));
+	v[4] = (uint8_t)((t.flags & ~CODEPLUG_TAG_TX) | (ch->rx_only || ch->kind == CODEPLUG_KIND_POCSAG ? 0u : CODEPLUG_TAG_TX));
 	return codeplug_kv_set(tag_key(to), v, (uint16_t)len);
 }
 
@@ -192,7 +194,7 @@ void codeplug_tag_apply(uint16_t number, channel_t *ch)
 			      (uint16_t)(1u + block[1]) : 0;
 	}
 #endif
-	ch->rx_only = (t.flags & CODEPLUG_TAG_TX) == 0;
+	ch->rx_only = t.kind == CODEPLUG_KIND_POCSAG || (t.flags & CODEPLUG_TAG_TX) == 0;
 }
 
 uint8_t codeplug_tag_before_write(uint16_t number, const channel_t *ch, bool in_use, const char *old_name,
@@ -213,12 +215,16 @@ uint8_t codeplug_tag_before_write(uint16_t number, const channel_t *ch, bool in_
 	// A channel of a tagged kind keeps the base record every reader takes as harmless, also where its tag isn't (a
 	// copy at another number): DMR, receive only
 	*safe_shape = ch->kind != CODEPLUG_KIND_NONE &&
-		      !(action == CODEPLUG_TAG_W_FOLLOW && (t->flags & CODEPLUG_TAG_BASE_OWN) != 0);
+		      (ch->kind == CODEPLUG_KIND_POCSAG || !(action == CODEPLUG_TAG_W_FOLLOW && (t->flags & CODEPLUG_TAG_BASE_OWN) != 0));
 	return action;
 }
 
 bool codeplug_tag_after_write(uint16_t number, const channel_t *ch, uint8_t action, const codeplug_tag_t *t)
 {
+	if (ch->kind == CODEPLUG_KIND_POCSAG && action != CODEPLUG_TAG_W_FOLLOW) {
+		codeplug_tag_t pager = { .kind = ch->kind, .system = CODEPLUG_SYSTEM_NONE };
+		return codeplug_tag_write(number, ch->name, &pager, NULL, 0);
+	}
 #if CONFIG_DMR_AES
 	if (ch->kind == CODEPLUG_KIND_DMR_AES && ch->aes_ref >= 1 && ch->aes_ref <= 256) {
 		codeplug_tag_t aes = { .kind = ch->kind, .system = ch->system, .flags = ch->rx_only ? 0 : CODEPLUG_TAG_TX };
@@ -240,6 +246,8 @@ bool codeplug_tag_after_write(uint16_t number, const channel_t *ch, uint8_t acti
 	v[1] = ch->system;
 	wr16(&v[2], codeplug_name_check(ch->name));
 	v[4] = (uint8_t)((t->flags & ~CODEPLUG_TAG_TX) | (ch->rx_only ? 0u : CODEPLUG_TAG_TX));
+	if (ch->kind == CODEPLUG_KIND_POCSAG)
+		v[4] &= (uint8_t)~(CODEPLUG_TAG_TX | CODEPLUG_TAG_BASE_OWN);
 	codeplug_kv_op_t op = { tag_key(number), (uint16_t)(CODEPLUG_TAG_HDR | CODEPLUG_KV_HEAD), v };
 	return codeplug_kv_write(&op, 1);
 }

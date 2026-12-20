@@ -1035,6 +1035,47 @@ static void copy_half(int h, bool poll)
 	}
 }
 
+#if CONFIG_POCSAG
+#include "radio/pocsag.h"
+// The same fixed RIC 1234567 vector used in radioCoreTest, through the simulated
+// HR_C6000 receive RAM, real copy interrupt handler and four reads per half.
+static void pager_copy(void)
+{
+	const uint32_t idle = 0x7a89c197u, sync = 0x7cd215d8u;
+	uint32_t words[23] = { 0xaaaaaaaau, sync };
+	for (unsigned i = 2; i < 16; ++i)
+		words[i] = idle;
+	words[16] = 0x4b5a1a25u;
+	words[17] = 0x89a2634du;
+	words[18] = sync;
+	words[19] = 0xccf92332u;
+	words[20] = 0x80000769u;
+	words[21] = words[22] = idle;
+	pocsag_t decoder = { .config.ric = { 1234567 } };
+	pager_view_t v = {0};
+	for (unsigned h = 0; h < 20; h++) {
+		for (unsigned i = 0; i < 256; i++) {
+			unsigned bit = (256 * h + i) * 3 / 20;
+			bool high = bit < 736 && ((words[bit / 32] >> (31 - bit % 32)) & 1);
+			uint16_t sample = (uint16_t)((high ? 900 : -900) + (int)h);
+			unsigned off = (h % 2) * 512 + 2 * i;
+			copy_ram[off] = sample >> 8;
+			copy_ram[off + 1] = (uint8_t)sample;
+		}
+		regs[4][0x82] = 2;
+		t_us += 32000;
+		hrc6000_air_isr_sys(AIR);
+		for (unsigned j = 0; j < 4; j++) {
+			int16_t samples[64];
+			CHECK(hrc6000_air_tap_read(AIR, samples, 64) == 64);
+			for (unsigned k = 0; k < 64; k++)
+				pocsag_sample(&decoder, samples[k], t_us / 1000, &v);
+		}
+	}
+	CHECK(v.pages == 1 && v.ric == 1234567 && !strcmp(v.text, "HELLO"));
+}
+#endif
+
 static void test_copy(void)
 {
 	static const hal_baseband_t tap = { .rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_hi_hz = HRC6000_AIR_COPY_HI_HZ };
@@ -1215,6 +1256,9 @@ static void test_copy(void)
 	CHECK(hrc6000_air_tap_time(AIR) == t_us - 155u * 125u);
 	CHECK(hrc6000_air_tap_read(AIR, rd, 300) == 156 && rd[155] == (int16_t)(511 - 3000));
 	CHECK(hrc6000_air_tap_read(AIR, rd, 300) == 0);
+#if CONFIG_POCSAG
+	pager_copy();
+#endif
 	nx = 0;
 	hrc6000_air_tap_stop(AIR, true);
 	CHECK(last_write(4, 0x34) == 0xE4 && last_write(4, 0x81) == 0x19 && last_write(4, 0x10) == dev.chip->dmr_mode(false));

@@ -217,6 +217,10 @@ static void ui_task(void *arg)
 			set_backlight(backlight_wake());
 			if (!was_off || ui_app_key_while_dark(&ev))
 				ui_app_key(&ev);
+#if CONFIG_POCSAG
+			else if (view.pager.ringing)
+				radio_req_pager_silence();	// wake-only key: silence without opening a message
+#endif
 			dirty = true;
 		}
 		now = hal_millis();

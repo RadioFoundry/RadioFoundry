@@ -798,8 +798,15 @@ static void deny_led_start(radio_sm_t *sm)
 // scanned and never keyed, whatever its record says. A built kind's mode module took its channel when it was read
 // (channel_read), which gave it the mode's own: P25, NXDN or YSF. A Tier III channel runs on its record's DMR (the
 // trunking engine follows its system)
+static bool pager_selected(const channel_t *ch)
+{
+	return ch->kind == CODEPLUG_KIND_POCSAG || ch->mode == RADIO_MODE_POCSAG;
+}
+
 static bool parked(const channel_t *ch)
 {
+	if (pager_selected(ch))
+		return true;
 	if (ch->kind == CODEPLUG_KIND_NONE) {
 		return false;
 	}
@@ -944,6 +951,25 @@ static void outputs(radio_sm_t *sm)
 		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
 	}
 	led_signals(sm, &red, &green);
+#if CONFIG_POCSAG
+	if (sm->view.pager.flashing) {
+		uint32_t age = sm->led_now - sm->pager_led_ms;
+		// Sixteen visible pulses (10.4 seconds), separated by dark intervals even when alternating.
+		// A delayed event can carry a timestamp just before the alert started.
+		if ((int32_t)age < 0)
+			age = 0;
+		if (age >= 16u * 650u) {
+			sm->view.pager.flashing = false;
+			changed(sm);
+		}
+		if (sm->view.pager.flashing && age % 650u < 500u && !red && !green && !sm->deny_led &&
+		    !sm->led_timed && !sm->sfr_rpt && sm->view.state == RS_IDLE) {
+			red = (board.caps & CAP_LED_RG) && (sm->pager_color == 1 ||
+			      (sm->pager_color == 2 && age / 650u % 2 == 0));
+			green = !red;
+		}
+	}
+#endif
 	bool blue = false;
 	if ((board.caps & CAP_LED_RGB) != 0) {
 		blue = digital_rx && green && !red;	// cyan
@@ -1097,7 +1123,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		audio_mux_fm_rx(false, now_ms);	// a host session's FM receive audio holds the same, as APRS's above
 	}
 #endif
-	if (radio_listen_band(sm->view.ch.rx_hz)) {
+	if (!pager_selected(&sm->view.ch) && radio_listen_band(sm->view.ch.rx_hz)) {
 		// AM or broadcast there, whatever the channel says; the VFO stays FM when it leaves the band. The channel's
 		// own mode follows, so FM there is not a temporary change (dual watch brings a pane back already FM)
 		sm->view.ch.mode = RADIO_MODE_FM;
@@ -1131,6 +1157,21 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_AIR
 	if (!air && air_running()) {
 		air_stop(sm);		// to DMR: the engine closes and the vocoder's memory is back before DMR starts
+	}
+#endif
+	#if CONFIG_POCSAG
+	sm->pager_response = 0;	// retuning ends the association, even when returning later
+	sm->pager_local_ptt = false;
+	sm->pager_pending = pager_selected(&sm->view.ch);
+	sm->view.pager.selected = sm->pager_pending;
+	if (!sm->pager_pending && !sm->view.scan && !parked(&sm->view.ch) &&
+	    (sm->view.vfo || sm->view.channel_number) && !codeplug_kind_trunked(sm->view.ch.kind)) {
+		sm->voice_valid = true;
+		sm->voice_vfo = sm->view.vfo;
+		sm->voice_zone = sm->view.zone_index;
+		sm->voice_pos = sm->view.zone_pos;
+		sm->voice_number = sm->view.channel_number;
+		sm->voice_channel = sm->view.ch;
 	}
 #endif
 	radio_mode_t board_mode = air ? RADIO_MODE_DMR : mode;
@@ -1205,6 +1246,11 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			       bool targets_valid, uint32_t rx_hz, uint32_t tx_hz,
 			       int64_t rx_offset_hz, int64_t tx_offset_hz, uint32_t now_ms)
 {
+#if CONFIG_POCSAG
+	if (sm->view.pager.active)
+		return;
+#endif
+
 	if (!enabled) {
 		if (sm->satellite_session && satellite_same_channel(sm)) {
 			sm->satellite_session = false;
@@ -1685,9 +1731,35 @@ static bool sfr_repeats_now(void)
 // trunking, the hotspot, a CW ID, a beacon), is checked here and not only by each path: TX inhibit, a hardware option
 // still pending, a critical battery. The test TX limit (tx_limit.h) refuses what it doesn't allow, as a board that
 // can't key there would
+#if CONFIG_POCSAG
+// Called only at successful voice start, never on a PTT request or a keying attempt.
+static void pager_responded(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->pager_response || !sm->pager_local_ptt || !sm->ptt || sm->host_audio || sm->tx_no_ptt ||
+	    sm->view.tx_auto || sm->view.vfo != sm->voice_vfo || sm->view.channel_number != sm->voice_number ||
+	    sm->view.zone_index != sm->voice_zone || sm->view.zone_pos != sm->voice_pos ||
+	    sm->view.ch.mode != sm->voice_channel.mode || sm->view.ch.rx_hz != sm->voice_channel.rx_hz ||
+	    sm->view.ch.tx_hz != sm->voice_channel.tx_hz)
+		return;
+	pager_message_t *m = settings_begin()->pager.messages;
+	for (unsigned i = 0; i < PAGER_MESSAGES; ++i)
+		if (m[i].id == sm->pager_response) {
+			m[i].responded = 1;
+			break;
+		}
+	settings_end(now_ms);
+	sm->pager_response = 0;
+	changed(sm);
+}
+#endif
+
 static bool tx_held(const radio_sm_t *sm)
 {
-	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
+	#if CONFIG_POCSAG
+	if (sm->view.pager.active || sm->pager_pending || sm->pager_ptt || sm->pager_preview)
+		return true;
+#endif
+	return pager_selected(&sm->view.ch) || sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
 static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
@@ -2790,6 +2862,10 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 #endif
 			}
 		}
+#if CONFIG_POCSAG
+		if (st == RDMR_TX && sm->dmr_keyed && sm->view.state == RS_TX)
+			pager_responded(sm, now_ms);
+#endif
 		sm->dmr_prev_state = st;
 	}
 #if CONFIG_SIG_TONES
@@ -7323,6 +7399,9 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 		deny(sm, TXDENY_REFUSED);	// AIR_TX_DONE already: the tick switches off
 		return;
 	}
+#if CONFIG_POCSAG
+	pager_responded(sm, now_ms);
+#endif
 	air_poll(sm);			// the engine's transmit state in the view now, not at the next tick
 	changed(sm);
 }
@@ -7665,6 +7744,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		deny(sm, TXDENY_MODE);
 		return;
 	}
+#endif
+#if CONFIG_POCSAG
+	pager_responded(sm, now_ms);
 #endif
 	// The start of transmission tone on the speaker, now that it is keyed. On a board with CAP_BEEP_NOT_IN_FM_TX it already
 	// played before keying (above): none of them plays the speaker while it transmits FM
@@ -8383,6 +8465,7 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 		v.mode == RADIO_MODE_FM && (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM :
 		v.mode == RADIO_MODE_P25 && p25_ok() ? RADIO_MODE_P25 :
 		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN :
+		v.mode == RADIO_MODE_POCSAG ? RADIO_MODE_POCSAG :
 		v.mode == RADIO_MODE_YSF && ysf_ok() ? RADIO_MODE_YSF : VFO_MODE_DEFAULT;
 	if (sm->vfo_ch.mode != v.mode) {
 		sm->view.vfo_drop = (uint8_t)(v.mode + 1u);	// the debug link's vfo_drop: why the VFO came back changed
@@ -8781,6 +8864,10 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 // From radio_set_settings (the settings screen, the debug link): in effect at once, saved by the settings store
 void radio_sm_set_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms)
 {
+#if CONFIG_POCSAG
+	if (sm->view.pager.active)
+		return;
+#endif
 	use_settings(sm, s, now_ms);
 	tones_apply(&sm->set);	// a tone's key that is present holds against the change (codeplug-settings.md 5.2)
 	radio_to_settings(&sm->set, now_ms);
@@ -9189,7 +9276,11 @@ static bool imbe_mic_gate(bool tx_start)
 
 void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_POCSAG
+	static settings_t st;	// the inbox makes this too large for the startup task's stack
+#else
 	settings_t st;
+#endif
 	settings_read(&st);	// a zone add or delete a power cut interrupted is settled first (radio_core_start)
 #if CONFIG_POSITION
 	position_init();
@@ -9341,6 +9432,36 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 	} else {
 		tune(sm, now_ms);
 	}
+	#if CONFIG_POCSAG
+	const pager_resume_t *r = &st.pager.resume;
+	if (r->source == 1 && !sm->pager_pending && r->hz == st.pager.config.hz &&
+	    board_in_band(r->hz, false) && !radio_listen_band(r->hz) && (board.caps & CAP_PAGER_RX)) {
+		sm->pager_pending = true;
+	} else if (!sm->pager_pending && r->source) {
+		settings_begin()->pager.resume.source = 0;
+		settings_end(now_ms);
+	} else if (sm->pager_pending && r->source == (sm->view.vfo ? 3 : 2) &&
+		   r->hz == sm->view.ch.rx_hz && r->valid == 1 && r->vfo <= 1 &&
+		   r->mode <= RADIO_MODE_YSF && board_in_band(r->voice_rx, false)) {
+		sm->voice_zone = r->zone;
+		sm->voice_pos = r->pos;
+		sm->voice_number = r->number;
+		sm->voice_vfo = r->vfo;
+		if (r->vfo) {
+			sm->voice_channel = sm->vfo_ch;
+			sm->voice_channel.mode = r->mode;
+			sm->voice_valid = sm->voice_channel.rx_hz == r->voice_rx && sm->voice_channel.tx_hz == r->voice_tx &&
+				(r->mode == RADIO_MODE_FM || r->mode == RADIO_MODE_DMR ||
+				 (r->mode == RADIO_MODE_P25 && p25_ok()) || (r->mode == RADIO_MODE_NXDN && nxdn_ok()) ||
+				 (r->mode == RADIO_MODE_YSF && ysf_ok()));
+		} else if (r->zone < codeplug_zone_count() && r->pos < CODEPLUG_ZONE_MAX &&
+			   r->number && channel_read(r->number, &sm->voice_channel)) {
+			sm->voice_valid = !parked(&sm->voice_channel) && !codeplug_kind_trunked(sm->voice_channel.kind) &&
+				sm->voice_channel.rx_hz == r->voice_rx && sm->voice_channel.tx_hz == r->voice_tx &&
+				sm->voice_channel.mode == r->mode;
+		}
+	}
+#endif
 	sm->rssi_published = sm->view.rssi_dbm;
 #if CONFIG_APRS
 	aprs_init(now_ms);
@@ -9606,6 +9727,10 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		}
 		return;
 	}
+#endif
+	#if CONFIG_POCSAG
+	if (!req->arg || !sm->ptt)
+		sm->pager_local_ptt = req->arg == 3 && sm->pager_response && sm->view.state != RS_TX;
 #endif
 	if (req->arg == 0) {
 		ptt_up(sm, now_ms);
@@ -9887,6 +10012,8 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 		return p25_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	case RADIO_MODE_NXDN:
 		return nxdn_ok() && !radio_listen_band(sm->view.ch.rx_hz);
+	case RADIO_MODE_POCSAG:
+		return CONFIG_POCSAG && (board.caps & CAP_PAGER_RX) && sm->view.vfo && !radio_listen_band(sm->view.ch.rx_hz);
 	case RADIO_MODE_YSF:
 		return ysf_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	default:
@@ -10145,8 +10272,474 @@ static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_m
 }
 #endif
 
+#if CONFIG_POCSAG
+static void pager_monitor_reset(radio_sm_t *sm)
+{
+	pager_view_t *v = &sm->view.pager;
+	v->monitor = sm->pager_monitor_down = false;
+	v->monitor_count = v->monitor_pos = 0;
+	memset(&v->observed, 0, sizeof v->observed);
+	memset(sm->observed, 0, sizeof sm->observed);
+	if (!sm->decoder.addressed && !sm->decoder.beacon)
+		sm->decoder.collecting = false;
+}
+
+static void pager_enter(radio_sm_t *sm, uint32_t now_ms)
+{
+	const hal_baseband_t *tap = board.baseband;
+	pager_view_t *v = &sm->view.pager;
+	pager_config_t cfg = settings_begin()->pager.config;
+	settings_end(now_ms);
+	bool selected = pager_selected(&sm->view.ch);
+	sm->pager_pending = false;
+	sm->pager_response = 0;
+	uint32_t hz = selected ? sm->view.ch.rx_hz : cfg.hz;
+	v->failed = true;
+	changed(sm);
+	if (!(board.caps & CAP_PAGER_RX) || !tap || !tap->rx_start || !tap->rx_read || !tap->rx_stop || tap->rx_channels != 1 ||
+	    !((tap->rx_rate_hz == 8000 && !tap->rx_slope_hz) ||
+	      (RFOUNDRY_SLOPE_TAP && tap->rx_rate_hz == 16000 && tap->rx_slope_hz == 25)) || !board_in_band(hz, false) || radio_listen_band(hz) ||
+	    sm->view.state != RS_IDLE || !hz || sm->pager_ptt || sm->retune_pending ||
+	    sm->view.am || sm->view.bcast || sm->sfr_rpt || sm->dmr_keyed || dmr_tx_phase(dmr_call_view()->phase) ||
+	    sm->view.scan || sm->hotspot || sm->ptt || sm->tx_no_ptt || sm->view.monitor)
+		return;
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_on)
+		return;
+#endif
+#if CONFIG_DMR_ROAMING
+	if (sm->roam_shown)
+		return;
+#endif
+#if CONFIG_AIR_RAW
+	if (sm->air_bench)
+		return;
+#endif
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_session || sm->satellite_pending)
+		return;
+#endif
+#if CONFIG_APRS_AFSK
+	if (sm->aprs_phase != APRS_RF_OFF)
+		return;
+#endif
+#if CONFIG_APRS_RX
+	if (aprs_rx_listening())
+		aprs_rx_release();
+#endif
+	static const subtone_t none = { TONE_NONE, 0 };
+	if (sm->board_mode == RADIO_MODE_DMR)
+		dmr_end(sm);
+	sm->board_mode = RADIO_MODE_DMR;
+	board.radio->set_mode(RADIO_MODE_DMR);
+	if (!board.radio->rx(hz, RADIO_BW_12K5, &none) || !tap->rx_start()) {
+		tune(sm, now_ms);
+		sm->pager_pending = false;
+		return;
+	}
+	memset(&sm->decoder, 0, sizeof sm->decoder);
+	sm->decoder.config = cfg;
+	pager_monitor_reset(sm);
+	sm->beacon_date = 0;
+#if CONFIG_SYNTH_LOCK
+	sm->unlock_polls = 0;
+#endif
+	sm->pager_clock_ms = now_ms - 1000u;
+	sm->pager_traffic_ms = now_ms - 600u;
+	pager_resume_t *r = &settings_begin()->pager.resume;
+	*r = (pager_resume_t){ .source = selected ? (sm->view.vfo ? 3 : 2) : 1, .hz = hz,
+		.valid = sm->voice_valid, .vfo = sm->voice_vfo, .zone = sm->voice_zone, .pos = sm->voice_pos,
+		.number = sm->voice_number, .mode = sm->voice_channel.mode, .voice_rx = sm->voice_channel.rx_hz,
+		.voice_tx = sm->voice_channel.tx_hz, .offset = r->offset, .time_rx = r->time_rx };
+	settings_end(now_ms);
+	*v = (pager_view_t){ .active = true, .selected = selected, .alerts = cfg.alerts, .ringing = v->ringing,
+		.flashing = v->flashing, .hz = hz, .ric = cfg.ric[0] };
+	pager_start_monitor(v);
+}
+
+static void pager_leave(radio_sm_t *sm, uint32_t now_ms)
+{
+	board.baseband->rx_stop();
+	pager_monitor_reset(sm);
+	sm->view.pager.active = false;
+	sm->view.pager.paused = true;
+	settings_begin()->pager.resume.source = 0;
+	settings_end(now_ms);
+	tune(sm, now_ms);
+	sm->pager_pending = false;
+	changed(sm);
+}
+
+static void pager_callback(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->view.pager.selected) {
+		pager_leave(sm, now_ms);
+		return;
+	}
+	if (!sm->voice_valid)
+		return;
+	if (sm->voice_vfo) {
+		if (!board_in_band(sm->voice_channel.rx_hz, false))
+			return;
+		board.baseband->rx_stop();
+		sm->view.pager.active = false;
+		sm->vfo_ch = sm->voice_channel;
+		sm->vfo_seeded = true;
+		enter_vfo(sm, now_ms);
+	} else {
+		// Re-read the saved slot before changing anything. Radio task only, off its receive stack.
+		static zone_t saved_zone;
+		channel_t c;
+		if (sm->voice_zone >= codeplug_zone_count() || !read_zone(sm->voice_zone, &saved_zone) ||
+		    sm->voice_pos >= saved_zone.count || saved_zone.channels[sm->voice_pos] != sm->voice_number ||
+		    !channel_read(sm->voice_number, &c) ||
+		    pager_selected(&c) || parked(&c) || c.rx_hz != sm->voice_channel.rx_hz ||
+		    c.tx_hz != sm->voice_channel.tx_hz || c.mode != sm->voice_channel.mode || c.kind != sm->voice_channel.kind)
+			return;
+		board.baseband->rx_stop();
+		sm->view.pager.active = false;
+		set_zone(sm, sm->voice_zone, &saved_zone);
+		set_channel(sm, sm->voice_pos, &c);
+		tune(sm, now_ms);
+	}
+	sm->view.pager.paused = true;
+	settings_begin()->pager.resume.source = 0;
+	settings_end(now_ms);
+	persist(sm, now_ms);
+	changed(sm);
+}
+
+static void pager_indicate(radio_sm_t *sm, uint8_t alerts, uint32_t now_ms)
+{
+#if CONFIG_VIBRATE
+	if ((alerts & PAGER_VIBE) && board.power && board.power->vibrate)
+		vibe_play(VIBE_MESSAGE);
+#endif
+	if ((alerts & PAGER_LED) && board.power && board.power->led) {
+		sm->pager_color = SETTINGS_FIELD(pager.config.color);
+		sm->view.pager.flashing = true;
+		sm->pager_led_ms = sm->led_now = now_ms;
+		outputs(sm);
+		changed(sm);
+	}
+}
+
+static void pager_silence(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->view.pager.ringing)
+		return;
+#if CONFIG_BEEP
+	beep_cancel_pager();
+#endif
+	sm->pager_left = 0;
+	sm->pager_remind_ms = now_ms;
+	sm->view.pager.ringing = false;
+	changed(sm);
+}
+
+static void pager_dismiss(radio_sm_t *sm, uint32_t now_ms)
+{
+	pager_silence(sm, now_ms);
+	if (sm->view.pager.flashing) {
+		sm->view.pager.flashing = false;
+		sm->led_now = now_ms;
+		outputs(sm);
+		changed(sm);
+	}
+}
+
+static void pager_sound(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint8_t alerts = SETTINGS_FIELD(pager.config.alerts);
+	bool unread = false;
+	if (alerts && SETTINGS_FIELD(pager.config.ric[0]))
+		for (unsigned i = 0; i < PAGER_MESSAGES; ++i)
+			if (SETTINGS_FIELD(pager.messages[i].unread)) {
+				unread = true;
+				break;
+			}
+	if (!unread) {
+		pager_dismiss(sm, now_ms);
+		sm->pager_armed = false;
+		return;
+	}
+	if (!sm->pager_armed) {
+		sm->pager_armed = true;
+		sm->pager_remind_ms = now_ms;
+	}
+	bool busy = sm->view.state != RS_IDLE || sm->ptt || sm->pager_ptt || sm->tx_no_ptt ||
+		    sm->hotspot || sm->view.monitor || sm->view.bcast || sm->dmr_keyed ||
+		    dmr_tx_phase(dmr_call_view()->phase);
+	if (busy) {
+#if CONFIG_BEEP
+		beep_cancel_pager();
+#endif
+		return;
+	}
+	if (!(alerts & PAGER_SOUND))
+		pager_silence(sm, now_ms);
+#if CONFIG_BEEP
+	if ((alerts & PAGER_SOUND) && beep_busy())
+		return;
+#endif
+	if (!sm->pager_left && sm->view.pager.ringing) {
+		sm->view.pager.ringing = false;
+		changed(sm);
+	}
+	if (!sm->pager_left) {
+		if (now_ms - sm->pager_remind_ms < 30000u)
+			return;
+		sm->pager_remind_ms = now_ms;
+		pager_indicate(sm, alerts, now_ms);
+		if (!CONFIG_BEEP || !(alerts & PAGER_SOUND))
+			return;
+		sm->pager_left = 1;
+	} else if (now_ms - sm->pager_play_ms < 1200u)
+		return;
+	// A running digital stream can remain open even at idle. Use the normal mixer.
+	beep(sm, BEEP_PAGER);
+	--sm->pager_left;
+	sm->pager_remind_ms = sm->pager_play_ms = now_ms;
+	sm->view.pager.ringing = true;
+	changed(sm);
+}
+
+static void pager_accept(radio_sm_t *sm, uint32_t now_ms)
+{
+	const pager_view_t *v = &sm->view.pager;
+	uint8_t alerts = sm->decoder.config.alerts;
+	uint32_t date = 0, time = 0;
+#if CONFIG_POSITION
+	if (!position_utc_fields(&date, &time, now_ms))
+		date = time = 0;
+#endif
+	pager_message_t *m = settings_begin()->pager.messages;
+	// Skip every live ID and the pending callback, including after wrap or reboot.
+	bool used;
+	do {
+		++sm->pager_id;
+		used = !sm->pager_id || sm->pager_id == sm->pager_response;
+		for (unsigned i = 0; i < PAGER_MESSAGES; ++i)
+			used |= m[i].id == sm->pager_id;
+	} while (used);
+	memmove(m + 1, m, (PAGER_MESSAGES - 1) * sizeof *m);
+	*m = (pager_message_t){ .ric = v->ric, .date = date, .time = time, .unread = 1, .id = sm->pager_id };
+	sm->view.pager.monitor_pos = 0;
+	sm->view.pager.preview_id = m->id;
+	strcpy(m->text, v->text);
+	settings_end(now_ms);
+	// Tune before starting the local alert so restoration cannot cut it short.
+	if (v->callback) {
+		sm->pager_response = 0;
+		pager_callback(sm, now_ms);
+		if (!v->active)
+			pager_monitor_reset(sm);
+		if (!v->active && sm->voice_valid && !pager_selected(&sm->view.ch))
+			sm->pager_response = sm->pager_id;
+	}
+	sm->pager_remind_ms = now_ms;
+	sm->pager_armed = alerts != 0;
+	if (CONFIG_BEEP && (alerts & PAGER_SOUND)) {
+		sm->pager_left = pager_plays(sm->decoder.config.plays);
+		sm->pager_play_ms = now_ms - 1200u;
+		sm->view.pager.ringing = true;
+		pager_sound(sm, now_ms);
+	}
+	pager_indicate(sm, alerts, now_ms);
+	changed(sm);
+}
+
+// Half a sample for sample-clock timestamps. Interrupt-stamped blocks can allow
+// scheduling jitter well below one missing block, without changing the sample rate.
+#ifndef POCSAG_RX_JITTER_US
+#define POCSAG_RX_JITTER_US 62u
+#endif
+static void pager_read(radio_sm_t *sm, uint32_t now_ms)
+{
+	const hal_baseband_t *tap = board.baseband;
+	pocsag_t *p = &sm->decoder;
+	int16_t samples[64];
+	for (unsigned i = 0; i < 8; ++i) {
+		uint32_t t = tap->rx_time_us ? tap->rx_time_us() : 0;
+		unsigned n = tap->rx_read(samples, 64);
+		uint32_t syncs = sm->view.pager.syncs;
+		if (!n)
+			break;
+		if (tap->rx_time_us) {
+			if (p->timed && t - p->next_us + POCSAG_RX_JITTER_US > 2u * POCSAG_RX_JITTER_US) {
+				uint32_t last = p->last_ms;
+				// Keep the session's RICs and callback across a gap.
+				memset((uint8_t *)p + offsetof(pocsag_t, shift), 0, sizeof *p - offsetof(pocsag_t, shift));
+				p->last_ms = last;
+			}
+			p->timed = true;
+			p->next_us = t + (125u * n) / (tap->rx_slope_hz ? 2u : 1u);
+		}
+		for (unsigned j = 0; j < n; ++j) {
+			int16_t sample = samples[j];
+#if RFOUNDRY_SLOPE_TAP
+			if (tap->rx_slope_hz) {
+				// At 16 kHz, integrate the derivative over a short edge (about
+				// four samples), remove ADC bias and latch polarity between edges.
+				// Pairwise decimation preserves the slicer's 8 kHz time base.
+				p->baseline += (sample * 256 - p->baseline) / 128;
+				p->integral += sample - p->baseline / 256 - p->integral / 4;
+				p->half = !p->half;
+				if (p->half)
+					continue;
+				int32_t magnitude = p->integral < 0 ? -p->integral : p->integral;
+				p->peak -= p->peak / 512;
+				if (magnitude > p->peak)
+					p->peak = magnitude;
+				sample = (magnitude < p->peak / 3 ? p->level : p->integral > 0) ? 1 : -1;
+			}
+#endif
+			if (pocsag_sample(p, sample, now_ms, &sm->view.pager)) {
+				pager_accept(sm, now_ms);
+				if (!sm->view.pager.active)
+					return;
+			}
+			if (p->observed) {
+				p->observed = false;
+				pager_view_t *v = &sm->view.pager;
+				memmove(sm->observed + 1, sm->observed, (PAGER_MONITOR_DEPTH - 1) * sizeof *sm->observed);
+				sm->observed[0].ric = p->observed_ric;
+				strcpy(sm->observed[0].text, p->text);
+				if (v->monitor_count < PAGER_MONITOR_DEPTH)
+					v->monitor_count++;
+				v->monitor_seq++;
+				v->monitor_pos = 1;
+				v->observed = sm->observed[0];
+				changed(sm);
+			}
+			if (p->beacon_date) {
+				uint32_t date = p->beacon_date, time = p->beacon_time;
+				p->beacon_date = 0;
+				if (pager_beacon_utc(&date, &time, SETTINGS_FIELD(pager.resume.time_rx) == 1, 0)) {
+					sm->beacon_date = date;
+					sm->beacon_time = time;
+					sm->beacon_ms = now_ms;
+					sm->pager_clock_ms = now_ms - 1000u;
+				}
+			}
+			if (p->traffic) {
+				p->traffic = false;
+				sm->pager_traffic_ms = now_ms;
+				pager_view_t *pv = &sm->view.pager;
+				pv->signal_date = pv->signal_time = 0;
+#if CONFIG_POSITION
+				if (!position_utc_fields(&pv->signal_date, &pv->signal_time, now_ms))
+					pv->signal_date = pv->signal_time = 0;
+#endif
+				radio_status_t st = {0};
+				if (board.radio->status)
+					board.radio->status(&st);
+				if (st.rssi_dbm < 0 && st.rssi_dbm >= -150)
+					sm->view.pager.last_dbm = st.rssi_dbm;
+				changed(sm);
+			}
+		}
+		bool receiving = now_ms - sm->pager_traffic_ms < 600u;
+		if (sm->view.pager.receiving != receiving) {
+			sm->view.pager.receiving = receiving;
+			changed(sm);
+		}
+		if (!sm->view.pager.samples || syncs != sm->view.pager.syncs) {
+			sm->view.pager.samples = true;
+			changed(sm);
+		}
+	}
+}
+#endif
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+#if CONFIG_POCSAG
+	if (sm->view.pager.active && req->type == RREQ_MONITOR) {
+		if (sm->view.pager.ric && sm->pager_monitor_down && req->arg == 0) {
+			bool enable = !sm->view.pager.monitor;
+			pager_monitor_reset(sm);
+			sm->view.pager.monitor = enable;
+			changed(sm);
+		}
+		sm->pager_monitor_down = req->arg == 1;
+		return;
+	}
+	if (req->type == RREQ_PAGER_NAV) {
+		pager_monitor_nav(&sm->view.pager, sm->observed, req->arg);
+		changed(sm);
+		return;
+	}
+	if (req->type == RREQ_PAGER_PREVIEW) {
+		// Apply through the ordinary mode dispatcher, without an intervening TX window.
+		bool apply = sm->pager_preview && req->arg == PAGER_APPLY && sm->view.vfo;
+		sm->pager_preview = req->arg == PAGER_PREVIEW;
+		if (!apply)
+			return;
+		static const radio_req_t select_pager = { .type = RREQ_MODE, .arg = RADIO_MODE_POCSAG };
+		req = &select_pager;
+	}
+	// A press begun while browsing must be released even if the next tile is voice.
+	if (sm->pager_preview && req->type == RREQ_PTT && !sm->ptt) {
+		sm->pager_ptt = req->arg != 0;
+		return;
+	}
+	if (req->type == RREQ_PAGER_SILENCE) {
+		pager_dismiss(sm, now_ms);
+		return;
+	}
+	if (req->type == RREQ_PTT && req->arg && !sm->pager_ptt)
+		pager_dismiss(sm, now_ms);
+	if (sm->view.pager.active || sm->pager_pending || pager_selected(&sm->view.ch)) {
+		if (req->type == RREQ_POWER_OFF) {
+			// No data stack or deregistration in RX-only mode. app.c flushes the saved session.
+			sm->power_off_req = !req->arg;
+			sm->power_off_busy = false;
+			return;
+		}
+		if (req->type == RREQ_PTT) {
+			sm->pager_ptt = req->arg != 0;
+			return;
+		}
+		if (req->type == RREQ_PAGER && !sm->pager_ptt) {
+			if (sm->view.pager.active && !req->arg) {
+				sm->view.pager.callback = false;
+				if (sm->view.pager.selected && sm->voice_valid)
+					pager_callback(sm, now_ms);
+				if (sm->view.pager.active)
+					pager_leave(sm, now_ms);
+			} else if (!sm->view.pager.active && req->arg)
+				pager_enter(sm, now_ms);
+			return;
+		}
+		if (!pager_selected(&sm->view.ch) || sm->pager_ptt)
+			return;
+		if (req->type != RREQ_CH_STEP && req->type != RREQ_ZONE_POS && req->type != RREQ_ZONE &&
+		    req->type != RREQ_VFO && req->type != RREQ_VFO_STEP && req->type != RREQ_VFO_SET &&
+		    req->type != RREQ_MODE)
+			return;
+		if (sm->view.pager.active) {
+			if ((req->type == RREQ_ZONE_POS && !sm->view.vfo && req->arg == sm->view.zone_pos) ||
+			    (req->type == RREQ_MODE && !mode_allowed(sm, req->arg)) ||
+			    (req->type == RREQ_VFO && !!req->arg == sm->view.vfo))
+				return;
+			pager_leave(sm, now_ms);
+		}
+	}
+	if (sm->pager_ptt && req->type == RREQ_PTT) {
+		sm->pager_ptt = req->arg != 0;
+		return;
+	}
+	if (req->type == RREQ_PAGER) {
+		if (req->arg)
+			pager_enter(sm, now_ms);
+		return;
+	}
+#endif
+	#if !CONFIG_POCSAG
+	if (pager_selected(&sm->view.ch) && req->type != RREQ_CH_STEP && req->type != RREQ_ZONE_POS &&
+	    req->type != RREQ_ZONE && req->type != RREQ_VFO && req->type != RREQ_MODE)
+		return;
+#endif
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
@@ -10663,6 +11256,13 @@ static bool vox_enabled(const radio_sm_t *sm)
 static void vox_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (!sm->vox_keyed) {
+		#if CONFIG_POCSAG
+		// Never let a local pager tone trip VOX after a return to voice.
+		if (sm->view.pager.ringing || (sm->pager_play_ms && now_ms - sm->pager_play_ms < 1500u)) {
+			sm->vox_count = 0;
+			return;
+		}
+#endif
 		if (sm->ptt || !vox_enabled(sm)) {
 			sm->vox_count = 0;
 			return;
@@ -10772,6 +11372,74 @@ static int16_t rssi_service(radio_sm_t *sm, int16_t rssi_dbm, uint32_t now_ms)
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_POCSAG
+	sm->led_now = now_ms;
+	pager_sound(sm, now_ms);
+	if (sm->pager_pending) {
+		if (sm->pager_ptt || sm->ptt)
+			return;
+		pager_enter(sm, now_ms);
+	}
+	if (sm->view.pager.active && sm->view.pager.receiving && now_ms - sm->pager_traffic_ms >= 600u) {
+		sm->view.pager.receiving = false;
+		changed(sm);
+	}
+	if (sm->view.pager.flashing)
+		outputs(sm);
+	if (sm->view.pager.active) {
+		if (now_ms - sm->pager_clock_ms >= 1000u) {
+			sm->pager_clock_ms = now_ms;
+			pager_view_t *v = &sm->view.pager;
+			uint32_t date = 0, time = 0;
+			if (now_ms - sm->beacon_ms >= 600000u)
+				sm->beacon_date = 0;
+#if CONFIG_POSITION
+			if (!position_utc_fields(&date, &time, now_ms))
+#endif
+			{
+				date = sm->beacon_date;
+				time = sm->beacon_time;
+				if (!pager_beacon_utc(&date, &time, false, (now_ms - sm->beacon_ms) / 1000u))
+					date = time = 0;
+			}
+			if (v->date != date || v->time != time) {
+				v->date = date;
+				v->time = time;
+				changed(sm);
+			}
+		}
+		battery_poll(sm, now_ms);
+#if CONFIG_SYNTH_LOCK
+		radio_status_t status = {0};
+		board.radio->status(&status);
+		sm->unlock_polls = status.unlocked ? sm->unlock_polls + 1 : 0;
+		if (sm->unlock_polls >= RADIO_UNLOCK_POLLS) {
+			sm->view.pager.failed = true;
+			pager_leave(sm, now_ms);
+			return;
+		}
+#endif
+#if CONFIG_BEEP
+		beep_service(false, now_ms);
+#endif
+#if CONFIG_VIBRATE
+		vibe_service(now_ms, board.power ? board.power->vibrate : NULL);
+#endif
+		return;
+	}
+#endif
+	if (pager_selected(&sm->view.ch)) {
+		battery_poll(sm, now_ms);
+#if CONFIG_BEEP
+		beep_service(false, now_ms);
+#endif
+#if CONFIG_VIBRATE
+		vibe_service(now_ms, board.power ? board.power->vibrate : NULL);
+#endif
+		if (codeplug_serial() != sm->codeplug_serial && !ZONE_WRITE_BUSY())
+			reload(sm, now_ms);
+		return;
+	}
 	radio_status_t st;
 #if CONFIG_SYNTH_LOCK
 	st.unlocked = false;	// a board that can't tell leaves it
@@ -11141,6 +11809,17 @@ static void t3_kv_retry(radio_sm_t *sm)
 
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_POCSAG
+	if (sm->pager_pending)
+		return;
+	if (sm->view.pager.active) {
+		sm->led_now = now_ms;
+		pager_read(sm, now_ms);
+		return;
+	}
+#endif
+	if (pager_selected(&sm->view.ch))
+		return;
 	sm->led_now = now_ms;
 	if (codeplug_kv_serial() != kv_seen) {
 #if CONFIG_DMR_AES
