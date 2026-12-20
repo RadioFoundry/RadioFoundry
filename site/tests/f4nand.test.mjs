@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { equal } from "../static/js/flasher/bytes.js";
 import { randomBytes, rng } from "../static/js/flasher/fake.js";
-import { F4Stub, MEM_SPI } from "../static/js/flasher/f4stub.js";
+import { F4Stub, MEM_SPI, OP } from "../static/js/flasher/f4stub.js";
 import { nandSize } from "../static/js/flasher/nandparts.js";
 import { FakeGd32Stub } from "../static/js/flasher/fakegd32.js";
 import { BackupError, readRadio } from "../static/js/flasher/backup.js";
@@ -138,4 +138,40 @@ test("nand: the backup saves the whole NAND the loader reports as nand.bin", asy
 
 test("nand: without the loader the backup of the NAND fails, it doesn't save a partial one", async () => {
 	await assert.rejects(readRadio(link, board, radio, { what: { internal: false, spi: "none", security: false, nand: true }, readers: [] }), BackupError);
+});
+
+// An install over the radio's own first stage (f4stub.js keepStage): the application alone is written, from its own
+// sector, its first word last. Cut short, the stage stays whole and the next run finishes
+test("first stage kept: the application alone is written, and a cut-short install leaves the stage whole", async () => {
+	const id = NAND[0], b = fb.f4stub.boards[id], base = b.app_base, size = 0x4000, o = base - 0x08000000;
+	const sim = new FakeGd32Stub({ flash: randomBytes(rng(7), 0x100000), nandSize: 0x40000 });
+	const stage = sim.flash.slice(o, o + size);
+	const image = (seed) => {
+		const img = randomBytes(rng(seed), 0x20000);
+		img.set(stage);
+		img.set([0x00, 0x10, 0x00, 0x20], size);	// the application's stack pointer behind the stage
+		return img;
+	};
+	const appSector = (base + size - 0x08000000) / 0x1000;	// the simulated stub's 4 KB sectors
+	const s = await attached(id, sim);
+	const img = image(8);
+	sim.erased = [];
+	await s.writeImage(b.owned, [[base, img]], { firstStage: { size } });
+	assert.equal(sim.erased[0], appSector, "the application's sector erased first");
+	assert.equal(Math.min(...sim.erased), appSector, "nothing of the stage erased");
+	assert.ok(equal(sim.flash.subarray(o, o + img.length), img));
+
+	const img2 = image(9);
+	const write = sim.write.bind(sim);
+	let programs = 0;
+	sim.write = async (f) => {
+		if (f[1] === OP.PROGRAM && ++programs > 3) throw new Error("cable pulled");
+		return write(f);
+	};
+	await assert.rejects(s.writeImage(b.owned, [[base, img2]], { firstStage: { size } }));
+	sim.write = write;
+	assert.ok(equal(sim.flash.subarray(o, o + size), stage), "the stage whole");
+	assert.equal(sim.word(base + size), 0xFFFFFFFF, "the application not committed");
+	await s.writeImage(b.owned, [[base, img2]], { firstStage: { size } });
+	assert.ok(equal(sim.flash.subarray(o, o + img2.length), img2) && (await s.committed()), "the next run commits");
 });

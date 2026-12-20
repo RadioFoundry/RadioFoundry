@@ -153,6 +153,7 @@ export class F4Stub extends Stub {
 		this.screenOn = false;
 		this.stageComing = false;	// the image being written carries a stage (draw)
 		this.planned = null;		// {segs, owned, plan}: an install's first plan, kept across its runs (writeImage)
+		this.keptApp = null;		// the application's start, while an install keeps the radio's first stage (keepStage)
 	}
 
 	async enterFromRFoundry(image, progress = () => {}, opts = {}) {
@@ -213,7 +214,42 @@ export class F4Stub extends Stub {
 	// The last HELLO echoes exactly this radio's record, with the application base the page writes from
 	echoes() {
 		const b = this.board, i = this.info;
-		return !!(b && i && i.version >= this.t.configVersion && i.boardId === b.stub_id && i.appBase === this.appBase && equal(i.record, fromHex(b.record)));
+		return !!(b && i && i.version >= this.t.configVersion && i.boardId === b.stub_id && i.appBase === this.appBase && equal(i.record, this.record()));
+	}
+
+	// The board record this install sends: with the radio's first stage kept (keepStage), the application's start is
+	// the base, the stub's floor and the commit
+	record() {
+		const rec = fromHex(this.board.record);
+		if (this.keptApp !== null) new DataView(rec.buffer, rec.byteOffset).setUint32(this.t.key === "stm32f4" ? 8 : 4, this.keptApp, false);
+		return rec;
+	}
+
+	// An install image whose first stage the radio already holds (fs: data/flash-boards.json first_stage): the stage
+	// stays and the application alone is written, its first word the commit. An install cut short then leaves the stage
+	// whole, and the stage starts its loader, where erasing the stage's sector first left only the factory update mode
+	// (f4stub.py keep_stage). Configures the loader and returns the {owned, segs} to write
+	async keepStage(owned, segs, fs) {
+		const base = this.board?.app_base ?? APP_BASE;
+		let keep = null;
+		if (fs && this.board && this.configured && this.info.version >= this.t.configVersion) {
+			const app = base + fs.size;
+			const seg = segs.find(([a, d]) => a <= base && base < a + d.length);
+			const head = seg ? seg[1].subarray(base - seg[0], base - seg[0] + fs.size) : new Uint8Array(0);
+			if (head.length === fs.size && fs.size % BLOCK === 0 && this.sectors().some((x) => x.addr === app) && !(await this.diff(head, base)).length) keep = app;
+		}
+		if (keep !== this.keptApp) {	// the loader's base moves: configured again, its echo checked
+			this.keptApp = keep;
+			this.appBase = keep ?? base;
+			this.configured = this.echoes();
+			await this.configure();
+		}
+		if (keep === null) return { owned, segs };
+		this.log(`the radio already holds this image's first stage, so the stage stays and the application is written from 0x${keep.toString(16).padStart(8, "0")}`);
+		return {
+			owned: [[keep, owned[0][1]], ...owned.slice(1)],
+			segs: segs.filter(([a, d]) => a + d.length > keep).map(([a, d]) => [Math.max(a, keep), d.subarray(Math.max(0, keep - a))]),
+		};
 	}
 
 	// Send the radio's board record (CONFIG) and check the echo in the next HELLO; the stub writes nothing before. A stub
@@ -228,7 +264,7 @@ export class F4Stub extends Stub {
 			return;
 		}
 		if (this.configured) return;
-		const rec = fromHex(b.record);
+		const rec = this.record();
 		try {
 			await this.request(OP.CONFIG, rec, { retries: 0 });
 		} catch (e) {
@@ -567,8 +603,15 @@ export class F4Stub extends Stub {
 	// stage, a refusal skips only this draw; otherwise a refusal, an older stub or a command refused end the tries
 	async draw(cmds) {
 		if (!this.screen) return false;
+		const kept = this.keptApp !== null;
 		try {
-			await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
+			// the loader finds the screen at its base: the stage's for the draw, nothing written meanwhile
+			if (kept) await this.request(OP.CONFIG, fromHex(this.board.record), { retries: 0 });
+			try {
+				await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
+			} finally {
+				if (kept) await this.request(OP.CONFIG, this.record(), { retries: 0 });
+			}
 			return true;
 		} catch (e) {
 			if (e.status === undefined) throw e;
@@ -593,21 +636,22 @@ export class F4Stub extends Stub {
 	// keptFrom: Map(sector index => the copy saved before an earlier install erased it), for a radio whose install
 	// stopped part way: such a sector's read-back may be erased, so without its copy the install is refused (keptNeeded)
 	// rather than writing 0xFF over the bytes that are not the firmware's. Returns {written, same}.
-	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null } = {}) {
+	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null, firstStage = null } = {}) {
 		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
+		const w = await this.keepStage(owned, segs, firstStage);
 		this.needConfigured();
 		const first = this.commitSector(), base = this.appBase, u = this.t.unit;
 		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,
 		// so it keeps the first plan's content (and its copies already made) and only asks again which sectors differ
 		let p;
-		if (!plan && this.planned && this.planned.segs === segs && this.planned.owned === owned) {
+		if (!plan && this.planned && this.planned.segs === segs && this.planned.owned === owned && this.planned.keptApp === this.keptApp) {
 			p = this.planned.plan;
 			const changed = [];
 			for (const sec of p.sectors) if ((await this.diff(sec.data, sec.addr)).length) changed.push(sec.index);
 			p = { ...p, changed };
 		} else {
-			p = plan || await this.plan(owned, segs);
+			p = plan || await this.plan(w.owned, w.segs);
 			if (this.touched) p = this.keptBack(p, keptFrom);
 			for (const i of p.changed) {	// before the first erase
 				const sec = p.sectors.find((x) => x.index === i);
@@ -617,7 +661,7 @@ export class F4Stub extends Stub {
 				const sec = p.sectors.find((x) => x.index === i);
 				if (sec.kept) await onKept(sec);
 			}
-			this.planned = { segs, owned, plan: p };
+			this.planned = { segs, owned, keptApp: this.keptApp, plan: p };
 		}
 		if (!p.changed.length) {
 			// every sector holds the build already: the same build again, or a rerun after a stop that came once the
