@@ -17,6 +17,7 @@
 #include "mem_window.h"
 #if CONFIG_CRASH_LOG
 #include "hal_crash.h"
+#include "../cortexm/msp_stack.h"
 #endif
 
 #define SYSBOOT_MAGIC		0xB007DF11u	// in RTC_BKP19R: enter the ROM bootloader on the next start
@@ -145,12 +146,17 @@ static void image(uint32_t *addr, uint32_t *len)
 }
 #endif
 
+static uint32_t irq_stack_free(void)
+{
+	return msp_stack_free();
+}
+
 const hal_system_t stm32_system = {
 	.chip = chip,
 	.read = read,
 	.mem_window = mem_window,
 	.reboot = reboot,
-	.irq_stack_free = stm32_irq_stack_free,	// irq_stack.c
+	.irq_stack_free = irq_stack_free,
 #if CONFIG_DEBUGLINK
 	.reg = reg,
 #endif
