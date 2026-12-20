@@ -208,7 +208,7 @@ Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
    MCU ADC pin samples it from a timer interrupt into `drivers/audio/adc_pcm`, a ring that `rx_read` returns as
    signed PCM with the pin's bias tracked out; such a path is not squelch gated either. The optional `rx_stats` counts the
    blocks taken and the blocks lost because the radio task read too late (`aprs.rx_src_blocks`, `aprs.rx_src_lost`).
-   A board with `rx_frame` hands over decoded frames instead, read on the same polls.
+   A board with `rx_frame` hands over decoded frames instead, read on the same polls ([optboard.md](optboard.md)).
 2. Otherwise FM receive audio on the board's PCM stream, when its audio tap has `AUDIO_TAP_FM_RX` (`hal_audio_tap.h`):
    8 kHz, de-emphasized, squelch gated. An HR_C6000 puts it on I2S; that stream exists only while the FM
    feed-through is on, so the volume knob at zero mutes the amp but leaves the feed-through and the RX gain alone. The

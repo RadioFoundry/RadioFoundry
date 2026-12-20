@@ -857,6 +857,11 @@ TESTS   += sctNxdnTest
 sctNxdnTest: sctNxdnTest.c $(ROOT)/drivers/modem/sct/sct_nxdn.c $(ROOT)/drivers/modem/sct/sct_pkt.c $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_nxdn_modem.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_NXDN=1 -o $@ sctNxdnTest.c $(ROOT)/drivers/modem/sct/sct_nxdn.c $(ROOT)/drivers/modem/sct/sct_pkt.c
 
+# The option board link: hello, resends, state frames, received packets
+TESTS   += optbTest
+optbTest: optbTest.c $(ROOT)/drivers/optboard/optb_link.c $(ROOT)/drivers/optboard/optb_link.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ optbTest.c $(ROOT)/drivers/optboard/optb_link.c
+
 nmeaLineTest: nmeaLineTest.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c $(ROOT)/drivers/gps/nmea_line/nmea_line.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ nmeaLineTest.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c
 
@@ -898,11 +903,12 @@ adckeysTest: adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c $(ROOT)/drive
 	$(CC) $(CFLAGS) -Wshadow -o $@ adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c
 
 run: run-chips
-run-chips: sky72310Test hrc5000Test sctTest sctNxdnTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
+run-chips: sky72310Test hrc5000Test sctTest sctNxdnTest optbTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
 	./sky72310Test
 	./hrc5000Test
 	./sctTest
 	./sctNxdnTest
+	./optbTest
 	./nmeaLineTest
 	./gpsRxTest
 	./gpsBaudTest

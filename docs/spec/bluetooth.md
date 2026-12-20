@@ -92,7 +92,7 @@ write. The UI reads the lists and the status from its own task.
 
 A board port gives `bt_port` (a `bt_port_t`): the command set, a gather send (`send(parts, count)`, at most 255 bytes, no copy into a frame
 buffer), the supply switch, the audio route and the session's step list. The module sits on a UART of its own, or
-behind an option board that relays its text.
+behind an option board that relays its text ([optboard.md](optboard.md)).
 
 An option board takes the bytes A5 5A as a frame start wherever they are: a text frame to the module that holds the
 pair is lost, with no OK or ERR from the module. A lone A5, a lone 5A, 5A A5 and A5 A5 pass. Such a port sets
