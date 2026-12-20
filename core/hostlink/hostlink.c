@@ -3,6 +3,7 @@
 // The host link task (see hostlink.h)
 #include <string.h>
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hostlink/hostlink.h"
 #include "board.h"
 #include "hal_time.h"
@@ -43,6 +44,9 @@
 #if CONFIG_NET_PPP
 #include "hostlink/hostlink_ppp.h"
 #include "net/ppp.h"
+#endif
+#if USRP_ADPCM
+#include "usbaudio/usrp_net.h"
 #endif
 #include "debuglink/dlog.h"
 #include "settings/settings.h"
@@ -204,6 +208,11 @@ static uint32_t __attribute__((noinline)) poll_ms(hostlink_mode_t m)
 #if CONFIG_TFTP
 		if (tftp_codeplug_writing()) {
 			return POLL_MS;	// a TFTP codeplug commit copies one sector a pass too
+		}
+#endif
+#if USRP_ADPCM
+		if (usrp_net_voice()) {
+			return POLL_MS;	// a frame every 20 ms: sent as it comes, not three at a time a pass later
 		}
 #endif
 		return ppp_running() ? POLL_IDLE_MS : POLL_MS;
@@ -898,10 +907,12 @@ static void hostlink_task(void *arg)
 		}
 #endif
 #if CONFIG_SNMP
-		snmp_agent_poll(now);		// requests over RF, notifications (in either USB personality)
+		if (!radio_host_tx())	// held while a host transmits (radio/host_tx.h)
+			snmp_agent_poll(now);		// requests over RF, notifications (in either USB personality)
 #endif
 #if CONFIG_DEBUGLINK_DMRIP
-		debuglink_dmrip_poll(now);	// the debug link over the air, and a detour's items and deadline
+		if (!radio_host_tx())
+			debuglink_dmrip_poll(now);	// the debug link over the air, and a detour's items and deadline
 #endif
 #if CONFIG_CPS_FAST
 		cps_fast_tick(now);		// the fast codeplug protocol: session time-out, a commit's next sector

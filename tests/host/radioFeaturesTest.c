@@ -274,7 +274,7 @@ static bool t_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	tap_hw.pull = pull;
 	return true;
 }
-static const hal_audio_tap_t fake_tap = { .caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX, .fm_tx_inject = t_inject };
+static hal_audio_tap_t fake_tap = { .caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX, .fm_tx_inject = t_inject };
 
 static bool v_present(void) { return true; }
 static void v_reset(void) {}
@@ -6035,6 +6035,15 @@ static void test_host_audio(void)
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE && hw.tx_off_calls == 3);
 	req(RREQ_PTT, 0);
 	tap_hw.ok = true;
+
+	// A board without host FM transmit (no AUDIO_TAP_FM_TX): refused before keying, so no bare carrier goes out
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	int keys = hw.tx_calls, injects = tap_hw.calls;
+	req(RREQ_PTT, 2);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE);
+	CHECK(hw.tx_calls == keys && tap_hw.calls == injects && hw.tx_off_calls == 3);
+	req(RREQ_PTT, 0);
+	fake_tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX;
 
 	// The local PTT afterwards is the microphone's again
 	int calls = tap_hw.calls;
