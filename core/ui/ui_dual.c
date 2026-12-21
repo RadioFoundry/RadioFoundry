@@ -391,7 +391,7 @@ static void snap_seed(uint8_t i, const radio_view_t *v)
 	s->am = radio_am_channel(&s->ch);	// as the radio core's view has it: Home's chips, the mode tile's refusal
 	s->tot_s = v->tot_s;
 	s->power = s->ch.power != CODEPLUG_POWER_DEFAULT ? s->ch.power : v->power;	// the default level, as on the other
-	s->squelch = v->squelch;
+	s->squelch = !s->vfo && s->ch.squelch != 0 ? s->ch.squelch : v->squelch;	// likewise
 	// A stored duplex channel (radio-features.md 6.3), for the key's toast until the receiver visits it; the radio
 	// core has the last word (a trunked channel). No split yet (memset)
 	s->split_ok = !s->vfo && !s->ch.rx_only && s->ch.tx_hz != s->ch.rx_hz;

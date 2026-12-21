@@ -108,9 +108,9 @@ Settings also answer to other names. For example, "promiscuous" finds Digital mo
 Changes you make while operating (power, squelch, tone, timeslot, color code, mode, talk target) are temporary. They
 last until you change the channel or press **Back** on Home. Home marks the changed fields. To keep a change in the
 channel, hold **OK** on Home or in quick settings. The radio shows "Saved to channel".
-In the VFO, changes are kept automatically, so a hold says "VFO settings save automatically". Squelch is one
-setting for the whole radio, so squelch set in the VFO becomes the default squelch on every channel too (the same as
-holding **OK** to save it on a channel). If another
+In the VFO, changes are kept automatically, so a hold says "VFO settings save automatically". Squelch set in
+the VFO becomes the radio's default squelch, which every channel without a squelch level of its own uses
+([Saving changes to a channel](07-channels-zones-vfo.md#saving-changes-to-a-channel)). If another
 write is in progress, it says "Save busy: try again"; wait a moment and hold **OK** again.
 
 **Back** on Home clears one thing per press, in this order:

@@ -72,6 +72,7 @@ static uint32_t fl_base = DEFAULT_FLASH_BASE;
 #define FLAG4_ZONE_SKIP	0x20u	// zone scan skip
 #define FLAG4_RX_ONLY	0x04u
 #define FLAG4_25K	0x02u
+#define CH_SQUELCH	0x37u	// 0 = the radio's default, 1-21 = level
 #define LFLAG1_ID	0x80u	// per-channel DMR ID present
 #define LFLAG1_NO_BEEP	0x40u
 #define LFLAG1_NO_ECO	0x20u	// no power saving on this channel
@@ -707,6 +708,16 @@ static uint8_t power_to_byte(uint8_t level)
 	return (uint8_t)((level * 9u + (count - 1u) / 2u) / (count - 1u) + 1u);
 }
 
+// The record's squelch as a radio level (open-firmware-cps.md 7.3.3), 0 = the radio's default
+static uint8_t squelch_from_byte(uint8_t b)
+{
+	if (b > 21u) {
+		b = 10u;
+	}
+	uint8_t level = (uint8_t)((b + 1u) / 2u);
+	return level > 9u ? 9u : level;
+}
+
 bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
 {
 	memset(out, 0, sizeof(*out));
@@ -724,6 +735,7 @@ bool codeplug_openfw_decode(const uint8_t *r, channel_t *out)
 	out->timeslot = (r[CH_FLAG2] & FLAG2_TS2) ? 2 : 1;
 	out->contact = le16(&r[CH_CONTACT]);
 	out->listen_list = r[CH_RX_GROUP];
+	out->squelch = squelch_from_byte(r[CH_SQUELCH]);
 	if (r[CH_LFLAG1] & LFLAG1_ID) {
 		out->dmr_id = ((uint32_t)r[CH_DMR_ID] << 16) | ((uint32_t)r[CH_DMR_ID + 1] << 8) | r[CH_DMR_ID + 2];
 	}
@@ -778,6 +790,9 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *r)
 	r[CH_CC] = ch->color_code & 0x0Fu;
 	put16(&r[CH_CONTACT], ch->contact);
 	r[CH_RX_GROUP] = (uint8_t)(ch->listen_list <= 0xFFu ? ch->listen_list : 0);
+	if (squelch_from_byte(r[CH_SQUELCH]) != ch->squelch) {	// two or more bytes read as one level: keep the one stored
+		r[CH_SQUELCH] = (uint8_t)(ch->squelch * 2u);
+	}
 	r[CH_LFLAG1] = (uint8_t)((r[CH_LFLAG1] & ~(LFLAG1_ID | LFLAG1_NO_BEEP | LFLAG1_NO_ECO | LFLAG1_DMO)) |
 				 (ch->dmr_id != 0 ? LFLAG1_ID : 0) | (ch->no_beep ? LFLAG1_NO_BEEP : 0) |
 				 (ch->no_eco ? LFLAG1_NO_ECO : 0) | (ch->dmo ? LFLAG1_DMO : 0));

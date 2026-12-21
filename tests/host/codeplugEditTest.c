@@ -48,7 +48,7 @@ static bool same_channel(const channel_t *a, const channel_t *b)
 	       a->rx_only == b->rx_only && a->color_code == b->color_code && a->timeslot == b->timeslot &&
 	       a->contact == b->contact && a->listen_list == b->listen_list && a->dmr_id == b->dmr_id && a->dmo == b->dmo &&
 	       a->vox == b->vox && a->scan_skip == b->scan_skip && a->no_beep == b->no_beep && a->no_eco == b->no_eco &&
-	       a->tone_burst == b->tone_burst;
+	       a->tone_burst == b->tone_burst && a->squelch == b->squelch;
 }
 
 static channel_t make(const char *name, uint32_t rx, uint32_t tx)
@@ -115,7 +115,8 @@ static void test_encode(void)
 	CHECK(r[0x19] == 0 && r[0x27] == 0x00 && r[0x28] == 0x16 && r[0x29] == 0x00);
 	CHECK(r[1] == 0xFF && r[0] == 'x');
 
-	// Bytes the model doesn't own are kept: TOT, location, SFR bytes, vendor flags, VFO step, squelch
+	// Bytes the model doesn't own are kept: TOT, location, SFR bytes, vendor flags, VFO step. So is a squelch byte that
+	// still reads as the channel's level
 	uint8_t old[CODEPLUG_OPENFW_CHANNEL_SIZE];
 	memset(r, 0x00, sizeof(r));
 	codeplug_openfw_encode(&v[2], r);
@@ -170,6 +171,31 @@ static void test_encode(void)
 	CHECK(r[0x2A] == 0xAF && codeplug_openfw_decode(r, &d) && d.accept_bad_crc && !d.tone_burst);
 	r[0x2A] = 0x30;
 	CHECK(codeplug_openfw_decode(r, &d) && !d.accept_bad_crc);
+}
+
+// A channel's own squelch (0x37; open-firmware-cps.md 7.3.3) as a radio level, and back (#1310)
+static void test_channel_squelch(void)
+{
+	static const struct { uint8_t byte, level; } cases[] = {
+		{ 0, 0 }, { 1, 1 }, { 2, 1 }, { 3, 2 }, { 10, 5 }, { 17, 9 }, { 18, 9 }, { 21, 9 }, { 22, 5 }, { 0xFF, 5 },
+	};
+	uint8_t r[CODEPLUG_OPENFW_CHANNEL_SIZE];
+	channel_t d, c = make("sq", 446000000, 446000000);
+	memset(r, 0xFF, sizeof(r));
+	codeplug_openfw_encode(&c, r);
+	CHECK(r[0x37] == 0);		// a new record: the radio's default
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		r[0x37] = cases[i].byte;
+		CHECK(codeplug_openfw_decode(r, &d) && d.squelch == cases[i].level);
+		codeplug_openfw_encode(&d, r);
+		CHECK(r[0x37] == cases[i].byte);	// kept while the level is the same
+	}
+	for (uint8_t level = 0; level <= 9; level++) {
+		r[0x37] = level == 5 ? 1 : 10;
+		c.squelch = level;
+		codeplug_openfw_encode(&c, r);
+		CHECK(r[0x37] == 2 * level && codeplug_openfw_decode(r, &d) && d.squelch == level);
+	}
 }
 
 static void test_materialize(void)
@@ -871,6 +897,7 @@ static void test_foreign(void)
 int main(void)
 {
 	test_encode();
+	test_channel_squelch();
 	test_materialize();
 	test_unread();
 	test_zones();

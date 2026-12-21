@@ -141,9 +141,14 @@ static bool vfo_record(uint8_t *rec)
 {
 	channel_t ch;
 	uint32_t a = map()->openfw_eeprom + EE_VFO_A;
-	if (!vfo_from_settings(&ch) || !board.flash->read(a, rec, CODEPLUG_OPENFW_CHANNEL_SIZE)) {
+	if (!board.flash->read(a, rec, CODEPLUG_OPENFW_CHANNEL_SIZE)) {
 		return false;
 	}
+	uint8_t squelch = codeplug_openfw_decode(rec, &ch) ? ch.squelch : 0;	// not a VFO setting: the stored one stays
+	if (!vfo_from_settings(&ch)) {
+		return false;
+	}
+	ch.squelch = squelch;
 	codeplug_openfw_encode(&ch, rec);
 	return true;
 }

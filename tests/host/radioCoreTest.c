@@ -5423,6 +5423,35 @@ static void test_ui_glue(void)
 	CHECK(cp_writes == w + 1 && chans[4].timeslot == 2 && chans[4].color_code == 9 && !storage_job_busy());
 	run(100);			// the radio core re-reads the channel (codeplug serial)
 	CHECK(!sm.view.temporary && d->ts == 2 && d->cc == 9);
+	// The squelch: the radio's default on a channel without its own level, else the channel's, the default untouched
+	settings_t sq;
+	req(RREQ_SQUELCH, -1);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	settings_read(&sq);
+	CHECK(chans[4].squelch == 0 && sq.squelch == RADIO_SQUELCH_DEFAULT - 1);
+	chans[4].squelch = 7;
+	reload_channel();
+	CHECK(sm.view.squelch == 7 && !sm.view.temporary);
+	req(RREQ_SQUELCH, 1);
+	CHECK(sm.view.squelch == 8 && ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	settings_read(&sq);
+	CHECK(chans[4].squelch == 8 && sq.squelch == RADIO_SQUELCH_DEFAULT - 1 && sm.view.squelch == 8 && !sm.view.temporary);
+	req(RREQ_SQUELCH, -8);		// open can't be stored: the loosest level
+	CHECK(sm.view.squelch == 0 && ui_svc_save_channel());
+	storage_job_poll();
+	run(100);
+	CHECK(chans[4].squelch == 1 && sm.view.squelch == 1 && !sm.view.temporary);
+	// The default changed in the settings meanwhile: not on this channel
+	CHECK(ui_svc_setting_set(UI_SET_SQUELCH, RADIO_SQUELCH_DEFAULT));
+	run(100);
+	CHECK(sm.base_squelch == RADIO_SQUELCH_DEFAULT && sm.view.squelch == 1);
+	chans[4].squelch = 0;
+	reload_channel();
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT);
 	chans[4].timeslot = 1;
 	chans[4].color_code = 2;
 	reload_channel();

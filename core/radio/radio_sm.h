@@ -334,7 +334,7 @@ typedef struct {
 #endif
 	bool have_channels;		// some zone holds a readable channel
 
-	uint8_t base_squelch;		// squelch without the temporary change
+	uint8_t base_squelch;		// the radio's default squelch, for the VFO and channels without their own
 	bool temp_power;
 	bool temp_squelch;
 	bool squelch_save;		// a squelch set in the VFO: the radio's default, written by persist()
