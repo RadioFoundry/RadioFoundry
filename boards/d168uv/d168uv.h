@@ -80,6 +80,7 @@ void d168uv_modem_analog_step(void);
 bool d168uv_modem_analog_on(void);
 void d168uv_modem_carrier(bool carrier);		// the receiver's DMR carrier, each status poll (sct_board_carrier)
 bool d168uv_modem_analog_tx(bool on);
+void d168uv_modem_mic_gain(int8_t db);		// hal_radio_t.mic_gain: FM's and the digital modes' offset, dB (any task)
 #if CONFIG_AIR
 #include "hal_baseband.h"
 extern const hal_baseband_t d168uv_baseband;	// tap_d168uv.c

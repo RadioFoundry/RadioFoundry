@@ -146,8 +146,29 @@ static const sct_field_t rec_end_fields[] = { { SCT_F_DIGI_SPK_GAIN, sizeof(spk_
 
 // The microphone's codec gain (ADC-left PGA; bit 6 = +20 dB) while a digital transmission records: 0x00 in receive,
 // as int_codec_after sets it, leaves digital speech about 44 dB under the reference level
+// Its PGA in 0.5 dB codes, 0x00-0x2D; the digital modes' level and FM's (d168uv_modem_analog_tx), each moved by the
+// Mic gain setting (d168uv_modem_mic_gain)
 #define CODEC_MIC_GAIN	0x10u
-static const sct_codec_write_t mic_digi_tx = { 0, CODEC_MIC_GAIN, 0x5E }, mic_digi_rx = { 0, CODEC_MIC_GAIN, 0x00 };
+#define MIC_BOOST	0x40u
+#define MIC_GAIN_DIGI	0x0Bu	// with MIC_BOOST: nominal speech at -20 dBov active, peaks -6 dBFS at Mic gain 5
+#define MIC_GAIN_FM	0x1Eu	// nominal speech peaks (99 %) at 1.77 kHz on a 12.5 kHz channel
+#define MIC_CODE_MAX	0x2Du
+static sct_codec_write_t mic_digi_tx = { 0, CODEC_MIC_GAIN, MIC_BOOST | MIC_GAIN_DIGI };
+static const sct_codec_write_t mic_digi_rx = { 0, CODEC_MIC_GAIN, 0x00 };
+static volatile int8_t mic_codes;	// the Mic gain setting's offset, 2 codes a dB
+
+static uint8_t mic_code(uint8_t base)
+{
+	int c = (int)base + mic_codes;
+	return (uint8_t)(c < 0 ? 0 : c > (int)MIC_CODE_MAX ? (int)MIC_CODE_MAX : c);
+}
+
+// hal_radio_t.mic_gain: a store each, taken by the next transmission
+void d168uv_modem_mic_gain(int8_t db)
+{
+	mic_codes = (int8_t)(2 * db);
+	mic_digi_tx.value = MIC_BOOST | mic_code(MIC_GAIN_DIGI);
+}
 
 static uint8_t port_tx_fields(const sct_field_t **fields, void *ctx)
 {
@@ -300,7 +321,7 @@ bool d168uv_modem_analog_on(void)
 // the next status poll
 #define CFG_TX_FLAGS	0x05u
 static const uint8_t work_tx[3] = { 0x02, 0x00, 0x00 };
-static const uint8_t mic_gain_tx = 0x1E, mic_gain_rx = 0x00;	// the receive value as int_codec_after sets it
+static const uint8_t mic_gain_rx = 0x00;	// the receive value as int_codec_after sets it
 static const uint8_t subaudio_tx[2] = { 0x00, 0x00 };
 
 bool d168uv_modem_analog_tx(bool on)
@@ -316,6 +337,7 @@ bool d168uv_modem_analog_tx(bool on)
 	uint8_t cfg[sizeof(analog_cfg)];
 	memcpy(cfg, analog_cfg, sizeof(cfg));
 	cfg[0] |= CFG_TX_FLAGS;
+	uint8_t mic_gain_tx = mic_code(MIC_GAIN_FM);
 	const struct {
 		uint8_t type, id, n;
 		const uint8_t *d;

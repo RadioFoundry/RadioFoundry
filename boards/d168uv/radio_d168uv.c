@@ -1015,6 +1015,7 @@ const hal_radio_t d168uv_radio = {
 #if CONFIG_APRS_RX
 	.speaker_mute = speaker_mute,
 #endif
+	.mic_gain = d168uv_modem_mic_gain,
 	.beep_tone = beep_tone,
 	.beep_lead_ms = BEEP_LEAD_MS,
 	.dmr_tx_deaf = true,	// the RF chip stays in transmit for the whole DMR keying (chip_tx)
