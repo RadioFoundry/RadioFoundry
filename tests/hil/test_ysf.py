@@ -628,7 +628,7 @@ def test_ysf_rx_speech(radio, sdr_bench, pytestconfig):
         assert fifo["gaps"] <= FIFO_GAPS_MAX and fifo["full"] == 0, f"speaker FIFO: {fifo}"
 
 
-@pytest.mark.hil_channels("dmr")
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("ysf")
 @pytest.mark.feature("scan")
 @pytest.mark.needs_switch("YSF")    # "scan" is required on a radio without YSF: its skip there is excused

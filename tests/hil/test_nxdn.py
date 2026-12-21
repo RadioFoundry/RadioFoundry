@@ -658,7 +658,7 @@ SCAN_VOICE_FRAMES = 120 # 2.4 s a call: longer than a scan's round of a short zo
 SCAN_KEY_S = 8.0        # each keying repeats the call this long: a round of a 16-channel zone with two probes takes 5-6 s
 
 
-@pytest.mark.hil_channels("dmr")
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("nxdn")
 @pytest.mark.feature("scan")
 @pytest.mark.needs_switch("NXDN")   # "scan" is required on a radio without NXDN: its skip there is excused

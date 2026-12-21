@@ -677,7 +677,7 @@ SCAN_CALLS = 3          # chances the scan gets on the P25 channel before a scan
 SCAN_KEY_S = 8.0        # each keying repeats the call this long: a round of a 16-channel zone with two probes takes 5-6 s
 
 
-@pytest.mark.hil_channels("dmr")
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("p25")
 @pytest.mark.feature("scan")
 @pytest.mark.needs_switch("P25")   # "scan" is required on a radio without P25: its skip there is excused
