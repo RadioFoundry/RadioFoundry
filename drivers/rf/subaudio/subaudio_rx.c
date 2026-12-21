@@ -142,11 +142,17 @@ static void feed_dcs(subaudio_rx_t *d, float x)
 	// equal bits sags toward zero after its edge (to under half within a bit with a corner near 18 Hz); a slicer at
 	// the middle of the peaks reads the run's tail as noise. The sag never crosses to the other side, so holding the
 	// last bit reads the run right, and a flat input reads the same
+	// The DC starts as the mean of what came so far, so a retune's offset at the start doesn't hold the slicer off
+	// center for the tracker's whole time constant
 	if (!d->primed) {
 		d->primed = true;
 		d->dc = x;
+		d->dc_n = 1;
 	}
-	d->dc += (x - d->dc) / DCS_DC_TRACK;
+	if (d->dc_n < (uint16_t)DCS_DC_TRACK) {
+		d->dc_n++;
+	}
+	d->dc += (x - d->dc) / (float)d->dc_n;
 	x -= d->dc;
 	if (x > d->hi) {
 		d->hi = x;
