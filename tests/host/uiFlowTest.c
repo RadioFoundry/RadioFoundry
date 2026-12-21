@@ -459,6 +459,26 @@ static const flow_t flows[] = {
 	{ "9 power count=2 stays 2 steps", "powercfg:2,0 power:0",
 	  "quick 1 expect:power=1 1 back", "power=0 screen=home", 4, false },
 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
+#if CONFIG_SUBTONE
+	// Tone (quick 3) on an FM channel with TX 100.0, no RX tone: # picks the side(s), Up/Dn step, closing the editor
+	// applies what it shows; the tile shows both tones when they differ
+	{ "9 tone: # to RX, Up sets RX only", "down", "quick 3 ctx up ok",
+	  "screen=quick txtone=ctcss:1000 rxtone=ctcss:670", 5, false },
+	{ "9 tone: TX and RX differ, the tile shows both", "down quick 3 ctx up ok", "", "shows=T100.0 shows=R67.0", 0,
+	  false },
+	{ "9 tone: # to both, OK makes them the same", "down quick 3 ctx up ok", "3 ctx ctx ok",
+	  "txtone=ctcss:1000 rxtone=ctcss:1000 shows=100.0 hides=R67.0", 4, false },
+	{ "9 tone: RX only shows R", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok", "",
+	  "txtone=none:0 rxtone=ctcss:670 shows=R67.0", 0, false },
+	{ "9 tone: RX only, # to both, None, OK clears it", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
+	  "3 ctx ctx ok", "txtone=none:0 rxtone=none:0 shows=None", 4, false },
+	{ "9 tone: Down to None on RX clears only RX", "down quick 3 ctx up ok", "3 ctx down ok",
+	  "txtone=ctcss:1000 rxtone=none:0", 4, false },
+	{ "9 tone: BACK drops a # not applied", "down quick 3 ctx up ok", "3 ctx ctx back",
+	  "screen=home txtone=ctcss:1000 rxtone=ctcss:670", 4, false },
+	{ "9 tone: a digit to another tile applies it too", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
+	  "3 ctx ctx 2", "txtone=none:0 rxtone=none:0", 4, false },
+#endif
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 	{ "10 privacy", "", "quick 6 back", "privacy=1 screen=home", 3, false },
 #endif
@@ -727,6 +747,19 @@ static const flow_t flows[] = {
 	// The first channel of the zone is the other pane's: the next one
 	{ "11 dual watch: the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+", "homekey",
 	  "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 1, false },
+	// #1057: picking a zone in the Zones list moves B there too, past A's channel, and leaves A as it is; a move
+	// to A's own channel made elsewhere (debug link) still selects A
+	{ "11 dual watch: Zones list, the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "ok 4 up ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 4, false },
+	// A zone whose only channel is A's: B stays where it is
+	{ "11 dual watch: Zones list, the zone has only A's channel", "down down quick 7 ctx 3 5 ok ctx 1 zone+ zonesize:0,1",
+	  "ok 4 up ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=1 toast=No_other_channel_here:_A_has_it", 4, false },
+	{ "11 dual watch: Zones list, an empty zone", "zone+ quick 7 ctx 1 zonesize:0,1 cpdel:1", "ok 4 up ok wait:1000",
+	  "dual=1 sel=B azone=1 apos=1 bzone=1 bpos=2 toast=Empty_zone", 4, false },
+	{ "11 dual watch: Find, a zone whose first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "5 6 2 2 5 down ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 7, false },
+	{ "11 dual watch: A's channel tuned elsewhere selects A", "dlpos:1 wait:1000 quick 7 ctx 1 zone+ zone-",
+	  "dlpos:1 wait:1000", "dual=1 sel=A apos=1 bzone=0 bpos=2 toast=Talking_on_A", 0, false },
 	{ "11 dual watch: the zone key on the VFO", "quick 7 ctx 1 vfokey ctx 1 ctx 1", "zone+", "dual=1 sel=B bvfo=0 bzone=0 bpos=1", 1, false },
 	{ "11 dual watch: Up/Down on zone moves the selected", "ok 7 8 down down ok long:back quick 7 ctx 3 5 ok", "up",
 	  "dual=1 azone=1 bzone=0", 1, false },
@@ -1875,6 +1908,30 @@ static const flow_t ysf_dual_flows[] = {
 	  "dual=1 shows=VW:_N1ABC hides=87.6_km", 0, false },
 };
 #endif
+#if CONFIG_P25_TRUNK
+// #1744: the radio refuses to watch a trunked channel or one that can't be read, so a start never offers one as B: not
+// the next channel, not the last B, not the last A. Each setup checks where it leaves the radio
+#define TRUNKED_B_PICKED	"chkind:5,p25tr quick 7 ctx 1 expect:sel=B ok 5 5 ctx wait:1000 expect:dual=0 expect:pos=5 " \
+	"ok 5 up up up ctx wait:1000 expect:dual=0 expect:pos=2 expect:screen=home "
+#define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
+static const flow_t trunked_dual_flows[] = {
+	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
+	  2, false },
+	{ "11 dual watch: the next channel is conventional P25", "chkind:4,p25 expect:pos=3", "quick 7",
+	  "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: after a trunked channel picked for B", TRUNKED_B_PICKED, "quick 7", "dual=1 sel=A apos=2 bpos=3", 2,
+	  false },
+	{ "11 dual watch: after a trunked channel picked for B and power off", TRUNKED_B_PICKED "reboot expect:pos=2", "quick 7",
+	  "dual=1 sel=A apos=2 bpos=3", 2, false },
+	{ "11 dual watch: the last B made trunked", B_IS_5 "chkind:5,p25tr", "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: the last B can't be read", B_IS_5 "chbad:5", "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: the last B made conventional P25", B_IS_5 "chkind:5,p25", "quick 7", "dual=1 sel=A apos=3 bpos=5", 2,
+	  false },
+	{ "11 dual watch: on the last B, the last A trunked",
+	  "chkind:5,p25tr quick 7 expect:bpos=4 dlpos:5 wait:1000 expect:dual=0 dlpos:4 wait:1000 expect:dual=0 expect:pos=4",
+	  "quick 7", "dual=1 sel=A apos=4 bpos=6", 2, false },
+};
+#endif
 
 static void run_flow(const flow_t *f, const sim_geom_t *g, sim_map_t map, const char *mapname)
 {
@@ -2749,6 +2806,10 @@ int main(void)
 #if CONFIG_YSF
 	for (size_t i = 0; i < sizeof ysf_dual_flows / sizeof ysf_dual_flows[0]; i++)
 		run_flow(&ysf_dual_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+#endif
+#if CONFIG_P25_TRUNK
+	for (size_t i = 0; i < sizeof trunked_dual_flows / sizeof trunked_dual_flows[0]; i++)
+		run_flow(&trunked_dual_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
 #endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");
