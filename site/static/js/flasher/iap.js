@@ -119,6 +119,8 @@ const erased = (t) => {
 	return false;
 };
 const VERSION = /Read_\w+_V\d+\.\d+[A-Z]?/;
+// Fewer bytes than this, matching nothing, are line noise rather than a garbled reply
+const NOISE = 8;
 
 export class Iap {
 	// bl2: the board's flash.bl2, which every image the loader takes starts with
@@ -187,7 +189,8 @@ export class Iap {
 		if (!seen(text)) {
 			if (!text.length) return null;
 			await this.closeRead();
-			return { garbled: true };
+			// a few bytes are line noise (a radio switched off or on), not a reply
+			return text.length < NOISE ? null : { garbled: true };
 		}
 		this.s.clear();
 		if (!loader.test(text)) return all ? { version: null, stock: text, sum: await this.endRead(timeout) } : { version: null, stock: text };
@@ -201,7 +204,7 @@ export class Iap {
 			await this.closeRead();
 			return { garbled: true };
 		}
-		if (read && sum === null) return { garbled: true };
+		if (read && sum === null) return { garbled: true, heard: true };
 		return { version: v[0], sum };
 	}
 
@@ -240,8 +243,10 @@ export class Iap {
 		if (!this.s.setBaud) return null;
 		this.onTune?.(true);
 		try {
-			const rate = await this.measure(signal);
-			this.s.iapNoRate = !rate;	// the probe doesn't measure again; a failed write run does
+			const { rate, heard } = await this.measure(signal);
+			// a loader that answered at some rate but never whole: the probe doesn't measure again (a failed write run does).
+			// Nothing heard at all is no loader on the cable yet, which a later probe may find
+			this.s.iapNoRate = !rate && heard;
 			return rate;
 		} finally {
 			this.onTune?.(false);
@@ -251,10 +256,12 @@ export class Iap {
 	async measure(signal) {
 		const s = this.s;
 		const home = s.iapHome || s.baud || 115200, was = s.baud;
+		let heard = false;
 		const whole = async (rate) => {
 			if (signal?.aborted) throw new IapError("stopped");
 			if (s.baud !== rate) await s.setBaud(rate);
 			const r = await this.ask(TUNE_TIMEOUT, 0, { all: true });
+			heard ||= !!(r?.version || r?.heard);
 			return !!r?.version && r.sum !== null;
 		};
 		const rates = GRID.map((f) => Math.round(home * f)), ok = rates.map(() => undefined);
@@ -292,7 +299,7 @@ export class Iap {
 				if (await whole(rate)) {
 					s.iapRate = rate;
 					this.log(`update mode answers whole from ${lo} to ${hi} baud: the cable runs at ${rate}`);
-					return rate;
+					return { rate, heard };
 				}
 				// its middle didn't read whole: a rate that passed by luck; the sweep goes on without it
 				for (let i = a; i <= b; i++) ok[i] = false;
@@ -301,7 +308,7 @@ export class Iap {
 		}
 		if (s.baud !== was) await s.setBaud(was);
 		this.log("update mode: no rate stayed whole");
-		return null;
+		return { rate: null, heard };
 	}
 
 
@@ -450,7 +457,8 @@ export class Iap {
 		}
 		if (sent !== sum) throw Object.assign(new IapError("internal checksum error"), { final: true });
 		const got = theirs(reply);
-		if (got === sent || ours(reply)) return sent;
+		if (!LOADER_ERROR.test(reply) && (got === sent || ours(reply))) return sent;
+		if (LOADER_ERROR.test(reply)) throw new IapError("the radio reported an error after the last page.");
 		if (got === null) throw new IapError("the radio did not report a checksum after the last page.");
 		throw new IapError(`the radio's checksum 0x${hex8(got)} does not match the file's 0x${hex8(sent)}.`);
 	}

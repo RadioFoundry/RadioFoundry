@@ -596,6 +596,27 @@ test("IAP: a loader whose UART runs fast is tuned to, garbled replies still fini
 	assert.ok(k.events.includes("iap timeout"));
 });
 
+test("IAP: line noise is no reply, and bytes from no loader at any rate don't stop a later measure", { timeout: 20000 }, async () => {
+	// a cable that changes rate; noise: what each "Flash Read" brings, nothing at any other rate
+	const cable = (noise) => {
+		const p = new Pipe((b, q) => {
+			if (b.length === 19 && new TextDecoder().decode(b.subarray(0, 11)) === "Flash Read " && p.baud === 115200) q.push(noise);
+		});
+		p.baud = 115200;
+		p.rates = [];
+		p.setBaud = async (r) => { p.baud = r; p.rates.push(r); };
+		return p;
+	};
+	const few = cable(new Uint8Array([0x00, 0x80, 0xFF]));
+	assert.equal(await iapOn(few).probe(300), null);
+	assert.deepEqual(few.rates, [], "a few stray bytes start no measure");
+	const many = cable(new Uint8Array(24).fill(0x5A));
+	assert.equal(await iapOn(many).probe(300), null);
+	assert.ok(many.rates.length > 0, "a reply of some length is measured");
+	assert.equal(many.baud, 115200);
+	assert.ok(!many.iapNoRate, "no loader heard at any rate: a later probe may still measure");
+});
+
 test("IAP: a backup's application area goes back through update mode; one without an application entry is refused", async () => {
 	const pm = randomFlash(0x200000);
 	pm.set([0x2C, 0x11, 0x01, 0xC0], 0xC000);
