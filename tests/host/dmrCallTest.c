@@ -1178,6 +1178,29 @@ static void test_permit_in_slot_verify(void)
 	dmr_call_set_wake_listen(NULL);
 }
 
+// A modem whose ticks are CACHs (SCT) on another repeater's outbound: its CACHs carry no color code, its bursts the
+// neighbor's, so the ticks don't bring our repeater up; our own outbound's bursts still do
+static void test_cach_ticks_other_cc(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	setup(&c);
+	sim.repeater = true;
+	sim.listen_other_cc = true;
+	run_ms(1000);
+	CHECK(!V()->repeater_up);
+	sim.listen_other_cc = false;
+	run_ms(200);
+	CHECK(V()->repeater_up);
+	sim.repeater = false;
+	modem_under_test = NULL;
+}
+
 static void test_slot_verified(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -5151,6 +5174,7 @@ int main(void)
 	test_rmo_wakeup();
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
+	test_cach_ticks_other_cc();
 	test_slot_verified();
 	test_permit_in_slot_verify();
 	test_slot_verify_listens();

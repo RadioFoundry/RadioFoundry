@@ -152,6 +152,8 @@ static struct {
 	// repeater outbound
 	uint32_t rpt_last_ms;
 	bool rpt_seen;
+	uint32_t rpt_other_ms;	// a repeater outbound of another color code, with none of ours since (rpt_other)
+	bool rpt_other;
 	dmr_config_t mc;	// what the modem was last configured with (mc_ok)
 	bool mc_ok;
 	uint32_t tick_seen;
@@ -1216,6 +1218,12 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	}
 	s.last_any_ms = now;
 	s.any_seen = true;
+	if (own_bs) {
+		s.rpt_other = false;
+	} else if (b->sync == DMR_SYNC_BS && cc_known(b)) {
+		s.rpt_other_ms = now;
+		s.rpt_other = true;
+	}
 
 	if (cc_other(b)) {
 		stats.rx_cc_dropped++;
@@ -1424,6 +1432,12 @@ static void tx_deny(uint8_t err)
 	s.tx = s.ptt ? TX_DENIED : TX_NONE;
 	s.view.tx_error = err;
 	s.dirty = true;
+}
+
+// CACHs carry no color code: while another repeater's outbound is the one heard, they aren't ours
+static bool rpt_other_heard(uint32_t now)
+{
+	return s.rpt_other && !elapsed(now, s.rpt_other_ms, true, DMR_CALL_REPEATER_HOLD_MS);
 }
 
 static bool repeater_up(uint32_t now)
@@ -2426,6 +2440,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
 		s.rpt_seen = s.rpt_bursts = false;
+		s.rpt_other = false;
 		s.rpt_data_seen = false;
 		s.dmo_own_data_seen = false;
 	}
@@ -2631,6 +2646,7 @@ void dmr_call_poll(uint32_t now_ms)
 			// A modem whose ticks are CACHs heard (cach_ticks) reports no idle bursts: there they are the repeater's
 			// only sign, and noise doesn't give them
 			if (s.cfg.rmo && tick_alt > 3 && (MODEM_CACH_TICKS || repeater_up(now_ms)) && !tx_waiting() &&
+			    !(MODEM_CACH_TICKS && rpt_other_heard(now_ms)) &&
 			    !(s.rpt_bursts && !MODEM_CACH_TICKS && (!transmitting() || s.tx_listening))) {
 				s.rpt_last_ms = now_ms;
 				s.rpt_seen = true;
