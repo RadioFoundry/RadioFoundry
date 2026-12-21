@@ -700,9 +700,22 @@ like an AGC/gain table).
 **Enter FM**: 30=0000, 13=037E, 47=6042, 7E=302E, 2B=C000, 43=3028, 07=0470, 07=21CE, 51=0000, 3F=0000,
 37=1F0F, 30=0000, 30=BFF1, 47=6042, 48=BBBF.
 
-**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B03F, 2B=0700, 43=4048, 78=6968,
+**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B027, 2B=0700, 43=4048, 78=6968,
 30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140. 48 bits 3:0 (the AF level into the
 modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
+
+**TX DC filter in DMR (set-up A).** 0x7E bits 5:3 set the high-pass on the modem's 4FSK into the FD6818: 111 = 15 Hz,
+110 = 30, 101 = 60, 100 = 120, 011 = 240, 010 = 480 Hz, 000 = bypassed. At 15 Hz (7E=B03F) each burst's key-up step
+was still settling 4-7 ms into the burst: the hotspot downlink, heard by the SDR bench, had bit errors in the first voice
+frame of most bursts (bits 43 and 66-71), 80-85 of 105 frames bit-exact. Hotspot downlink by cutoff, frames bit-exact
+of 105:
+
+| 0x7E | B03F (15 Hz) | B037 (30) | B02F (60) | B027 (120) | B01F (240) | B017 (480) | B007 (bypassed) |
+|---|---|---|---|---|---|---|---|
+| Runs | 85, 83; 80 with bit 7 set | 104, 105 | 104, 103 | 105, 105, 105 | 103, 105 | 104, 105 | 6 |
+
+Errors left between 30 and 480 Hz were single bits, mostly in a burst's first symbol. 120 Hz is the only cutoff with no
+bit error in any run. Bypassed, the modem's DC reached the modulator.
 
 **AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
 73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
