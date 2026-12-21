@@ -911,6 +911,15 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_FOTA:
 		debuglink_view_fota(t);
 		break;
+	case DL_VIEW_DMR_MODEM:
+		debuglink_view_dmr(3, v, t);
+		break;
+	case DL_VIEW_P25_P2:
+		debuglink_view_p25_p2(t);
+		break;
+	case DL_VIEW_RADIO_SET:
+		debuglink_view_radio_set(t);
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);

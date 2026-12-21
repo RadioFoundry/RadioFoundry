@@ -122,11 +122,11 @@ WORDS = {"set.bcl": {"off": 0, "carrier": 1, "wrong_tone": 2}, "set.scan_resume"
 
 
 def features(radio):
-    return radio.link.view(["features"])
+    return radio.link.view(["features", "radio_set"])
 
 
 def wait_features(radio, pred, timeout=3.0, what="features"):
-    return radio.wait_for(pred, timeout, sections=("features",), what=what)
+    return radio.wait_for(pred, timeout, sections=("features", "radio_set"), what=what)
 
 
 def wait_ui_dual(radio):

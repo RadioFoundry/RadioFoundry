@@ -9272,6 +9272,7 @@ static void p25t_view_text(char *buf, size_t cap)
 	dl_text_t t;
 	dl_text_init(&t, buf, cap);
 	debuglink_view_p25_trunk(&t);
+	debuglink_view_p25_p2(&t);
 }
 
 static void test_p25_trunk(void)
