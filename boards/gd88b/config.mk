@@ -61,7 +61,7 @@ BOARD_UNSUPPORTED += BT_HOSTLINK	# B has no PTT or host port: SoC A runs the tra
 BOARD_UNSUPPORTED += BT01	# B has no PTT or host port: SoC A runs the transmit side
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += DTMF	# B has no transmitter
-BOARD_UNSUPPORTED += STUB_ENTRY	# B's stub comes through its first stage and A's bridge
+BOARD_UNSUPPORTED += STUB_ENTRY	# B's stub comes through its BL2 and A's bridge
 BOARD_UNSUPPORTED += NAND_STORAGE	# B keeps no settings: SoC A stores them
 BOARD_UNSUPPORTED += TASK_STACKS	# B has no storage or display to report on: SoC A does this
 BOARD_UNSUPPORTED += CRASH_SCREEN	# B has no storage or display to report on: SoC A does this
@@ -93,11 +93,10 @@ CPU_RAM_SECTION :=
 MCU_DEFS += -DHRC_STUB_BASE=0x00045000u -DHRC_STUB_SIZE=0x00013000u
 endif
 # No transmitter of its own for the user: the shared radio code refuses tx() in FM. In DMR it keys its own chip per
-# burst as A's second transmitter (GD88B_DMR_TX, core/rx2/rx2_dmr.h: an SFR's repeat while A receives). 0: receive only
-GD88B_DMR_TX ?= 1
+# burst as A's second transmitter (core/rx2/rx2_dmr.h: an SFR's repeat while A receives)
 MCU_DEFS += -DGD88_TX=0 -DGD88_BAND_LO_GPIO=0
 ifeq ($(CONFIG_DMR),y)
-MCU_DEFS += -DGD88_DMR_TX=$(GD88B_DMR_TX)
+MCU_DEFS += -DGD88_DMR_TX=1
 endif
 # B's IF: A's is 45 MHz
 MCU_DEFS += -DGD88_IF_HZ=51550000u

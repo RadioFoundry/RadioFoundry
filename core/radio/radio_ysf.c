@@ -16,7 +16,11 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
+#if CONFIG_YSF_GM
+#include "dmr/dmrDataService.h"
+#endif
 #include "imbe/imbeVoice.h"
+#include "radio/radio_imbe.h"
 #if !CONFIG_IMBE
 // VW's voice path is in every YSF build (features.mk turns CONFIG_IMBE on with YSF where the board has a PCM path or the
 // modem's stream): a board with neither builds YSF off
@@ -71,8 +75,6 @@ enum { SMS_IDLE = 0, SMS_ARMED, SMS_ON_AIR, SMS_WAIT_ACK };
 
 static radio_ysf_peer_t peers[RADIO_YSF_PEER_MAX];
 static uint8_t npeers;
-static radio_ysf_msg_t inbox[RADIO_YSF_MSG_MAX];
-static uint8_t nmsg;
 static radio_ysf_msg_ev_t last_msg_ev;
 static uint8_t gm_tx_seq;
 static uint32_t gm_msg_num;
@@ -133,15 +135,12 @@ bool radio_ysf_beacon_reply(void)
 	return on;
 }
 
-static void emit_msg_ev_locked(uint8_t kind, const char *peer, const char *text)
+static void emit_msg_ev_locked(uint8_t kind, const char *peer)
 {
 	last_msg_ev.kind = kind;
 	memset(last_msg_ev.peer, 0, sizeof last_msg_ev.peer);
-	memset(last_msg_ev.text, 0, sizeof last_msg_ev.text);
 	if (peer != NULL)
 		strncpy(last_msg_ev.peer, peer, RADIO_YSF_CALL_LEN);
-	if (text != NULL)
-		strncpy(last_msg_ev.text, text, RADIO_YSF_TEXT_MAX);
 	last_msg_ev.serial++;
 }
 
@@ -210,9 +209,7 @@ void radio_ysf_init(void)
 	wx_cmd = YSF_WX_NONE;
 #if CONFIG_YSF_GM
 	YLOCK();
-	gm_beacon_reply = false;
 	npeers = 0;
-	nmsg = 0;
 	memset(&last_msg_ev, 0, sizeof last_msg_ev);
 	sms_tx_state = SMS_IDLE;
 	auto_ack_due = false;
@@ -268,7 +265,7 @@ bool radio_ysf_take(channel_t *ch)
 // The board's vocoder lends VW its memory (hal_vocoder_t.lend)
 bool radio_ysf_vw_can(void)
 {
-	return board.vocoder != NULL && board.vocoder->lend != NULL;
+	return (RADIO_AIR_VW_OWN && radio_air_voice_modem()) || (board.vocoder != NULL && board.vocoder->lend != NULL);
 }
 
 // ── Who we are on air ──
@@ -350,6 +347,18 @@ static void *vw_mem(void)
 {
 	size_t len = 0;
 	void *m = board.vocoder != NULL && board.vocoder->lend != NULL ? board.vocoder->lend(&len) : NULL;
+#if RADIO_AIR_VW_OWN
+	if (m == NULL && radio_air_voice_modem()) {
+		radio_air_vw_mem_t *b = radio_air_engine_get(sizeof(radio_air_vw_mem_t));
+
+		if (b == NULL)
+			return NULL;
+#if RFOUNDRY_NO_PCM
+		radio_imbe_pcm_block(b->pcm);
+#endif
+		return &b->voice;
+	}
+#endif
 
 	return m != NULL && len >= sizeof(imbe_voice_mem_t) && ((uintptr_t)m & 7u) == 0 ? m : NULL;
 }
@@ -500,10 +509,21 @@ static bool v_tx(uint8_t *v, void *ctx)
 	return path == PATH_VW ? imbeVoiceTxNext(v) : radio_air_voice_tx_next(v);
 }
 
+// VW's transmission is on the modem stream's microphone (radio_imbe.h), from before key-up to after tx_off
+static bool vw_mic;
+
+static void vw_mic_set(bool on)
+{
+	if (vw_mic != on) {
+		vw_mic = on;
+		radio_imbe_pcm_tx(on);
+	}
+}
+
 static void voice_tx(bool on)
 {
 	if (path == PATH_VW) {
-		imbeVoiceTx(on);
+		radio_imbe_tx(on, 0);
 		// A room command's modem encoder runs whatever the path (ysf_tx_prepare)
 		if (!on && radio_air_voice_modem())
 			radio_air_voice_tx(false);
@@ -580,7 +600,7 @@ static void v_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx)
 		    strcmp(g->msg_id, sms_tx_id) == 0 &&
 		    (g->dst_rid[0] == '\0' || strcmp(g->dst_rid, me_rid) == 0)) {
 			sms_tx_state = SMS_IDLE;
-			emit_msg_ev_locked(RADIO_YSF_MSG_EV_DELIVERED, sms_tx_peer, NULL);
+			emit_msg_ev_locked(RADIO_YSF_MSG_EV_DELIVERED, sms_tx_peer);
 		}
 	} else if (g->kind == YSF_GM_SMS) {
 		bool for_us = g->broadcast ||
@@ -592,26 +612,17 @@ static void v_gm(const ysf_gm_t *g, const ysf_call_t *c, void *ctx)
 				   strcmp(dup_rx_rid, c->src_id) == 0 && (uint32_t)(now - dup_rx_ms) < DUP_SMS_WINDOW_MS;
 
 			if (!dup) {
-				uint8_t move = nmsg < RADIO_YSF_MSG_MAX ? nmsg : (uint8_t)(RADIO_YSF_MSG_MAX - 1u);
+				const char *from = c->src[0] ? c->src : "YSF";
 
-				if (move > 0)
-					memmove(&inbox[1], &inbox[0], move * sizeof inbox[0]);
-				if (nmsg < RADIO_YSF_MSG_MAX)
-					nmsg++;
-				memset(&inbox[0], 0, sizeof inbox[0]);
-				strncpy(inbox[0].from, c->src[0] ? c->src : "YSF", RADIO_YSF_CALL_LEN);
-				strncpy(inbox[0].from_rid, c->src_id, RADIO_YSF_RID_LEN);
-				strncpy(inbox[0].text, g->text, RADIO_YSF_TEXT_MAX);
-				inbox[0].ms = now;
-				inbox[0].read = false;
-				inbox[0].to_us = !g->broadcast;
 				strncpy(dup_rx_id, g->msg_id, YSF_GM_MSG_ID_LEN);
 				dup_rx_id[YSF_GM_MSG_ID_LEN] = '\0';
 				strncpy(dup_rx_rid, c->src_id, RADIO_YSF_RID_LEN);
 				dup_rx_rid[RADIO_YSF_RID_LEN] = '\0';
 				dup_rx_ms = now;
 				stats.sms_rx++;
-				emit_msg_ev_locked(RADIO_YSF_MSG_EV_RECEIVED, inbox[0].from, inbox[0].text);
+				YUNLOCK();
+				dmrDataServiceInboxAddYsf(from, c->src_id, g->broadcast, g->text);
+				YLOCK();
 			}
 			if (!g->broadcast && c->src[0] != '\0') {
 				auto_ack_due = true;
@@ -726,58 +737,6 @@ void radio_ysf_wx_disarm(void)
 }
 
 #if CONFIG_YSF_GM
-uint8_t radio_ysf_msg_count(void)
-{
-	YLOCK();
-	uint8_t n = nmsg;
-	YUNLOCK();
-	return n;
-}
-
-uint8_t radio_ysf_msg_unread(void)
-{
-	uint8_t u = 0;
-
-	YLOCK();
-	for (uint8_t i = 0; i < nmsg; i++) {
-		if (!inbox[i].read)
-			u++;
-	}
-	YUNLOCK();
-	return u;
-}
-
-bool radio_ysf_msg_get(uint8_t i, radio_ysf_msg_t *out, bool mark_read)
-{
-	bool ok;
-
-	YLOCK();
-	ok = i < nmsg;
-	if (ok) {
-		if (mark_read)
-			inbox[i].read = true;
-		if (out != NULL)
-			*out = inbox[i];
-	}
-	YUNLOCK();
-	return ok;
-}
-
-bool radio_ysf_msg_delete(uint8_t i)
-{
-	bool ok;
-
-	YLOCK();
-	ok = i < nmsg;
-	if (ok) {
-		if (i + 1u < nmsg)
-			memmove(&inbox[i], &inbox[i + 1u], (nmsg - i - 1u) * sizeof inbox[0]);
-		nmsg--;
-	}
-	YUNLOCK();
-	return ok;
-}
-
 uint8_t radio_ysf_peer_count(void)
 {
 	YLOCK();
@@ -917,6 +876,7 @@ void radio_ysf_end(void)
 	wx_state.rooms = 0;	// the list lived in the engine
 	wx_seq++;
 	ysf_engine_end(eng);	// the provider calls nothing after its close
+	vw_mic_set(false);
 	path_feeding = false;
 	(void)path_set(PATH_NONE, 0);
 	eng = NULL;
@@ -1073,7 +1033,7 @@ bool radio_ysf_poll(radio_ysf_view_t *v)
 	YLOCK();
 	if (sms_tx_state == SMS_WAIT_ACK && (int32_t)(hal_millis() - sms_ack_deadline) >= 0) {
 		sms_tx_state = SMS_IDLE;
-		emit_msg_ev_locked(RADIO_YSF_MSG_EV_NO_ANSWER, sms_tx_peer, NULL);
+		emit_msg_ev_locked(RADIO_YSF_MSG_EV_NO_ANSWER, sms_tx_peer);
 	}
 	YUNLOCK();
 #endif
@@ -1102,8 +1062,9 @@ static bool ysf_tx_prepare(void)
 		data_tx_kind = DTX_NONE;
 		wx_cmd = YSF_WX_NONE;
 		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
-		// path): started for a short data transmission too, its frames never read. tx_clear and tx_abort end it
-		if (radio_air_voice_modem() && !radio_air_voice_tx(true)) {
+		// path): started for a short data transmission too, its frames never read. tx_clear and tx_abort end it. It can't
+		// run beside the PCM stream, which a VW call leaves open
+		if (radio_air_voice_modem() && (!path_set(PATH_DN, PATH_PTT_MS) || !radio_air_voice_tx(true))) {
 #if CONFIG_YSF_GM
 			if (kind == DTX_SMS) {
 				YLOCK();
@@ -1160,6 +1121,8 @@ static bool ysf_tx_prepare(void)
 	if (!ysf_engine_tx_prepare(eng))
 		return false;
 	voice_tx(true);
+	if (path == PATH_VW)
+		vw_mic_set(true);
 	return true;
 }
 
@@ -1210,6 +1173,7 @@ static void ysf_tx_clear(void)
 	if (eng != NULL) {
 		voice_tx(false);
 		ysf_engine_tx_clear(eng);
+		vw_mic_set(false);	// the engine is off the air: the board's tx_off has run
 	}
 #if CONFIG_YSF_GM
 	if (active_dtx == DTX_SMS) {
@@ -1217,10 +1181,10 @@ static void ysf_tx_clear(void)
 		if (sms_tx_state == SMS_ON_AIR) {
 			if (failed) {
 				sms_tx_state = SMS_IDLE;
-				emit_msg_ev_locked(RADIO_YSF_MSG_EV_NO_ANSWER, sms_tx_peer, NULL);
+				emit_msg_ev_locked(RADIO_YSF_MSG_EV_NO_ANSWER, sms_tx_peer);
 			} else if (sms_tx_bcast) {
 				sms_tx_state = SMS_IDLE;
-				emit_msg_ev_locked(RADIO_YSF_MSG_EV_SENT_ALL, sms_tx_peer, NULL);
+				emit_msg_ev_locked(RADIO_YSF_MSG_EV_SENT_ALL, sms_tx_peer);
 			} else {
 				sms_tx_state = SMS_WAIT_ACK;
 				sms_ack_deadline = hal_millis() + SMS_ACK_WAIT_MS;

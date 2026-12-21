@@ -52,7 +52,7 @@ dark until a power cycle. Set LCSFC_BAUDR = 4 before the reset (measured).
 
 The Baofeng bootloader starts the PLL itself but leaves the XIP controller in single-bit mode at the reset divider
 (QUAD_ENABLE = 0, LCSFC_BAUDR = 4). Steps 2 and 3 must run anyway. Measured, 11.5 KB of straight-line code from flash: 2.9 ms as left, 0.9 ms with quad mode, 0.48 ms with quad mode and divider 2.
-Before the fix the idle radio used about 80% of the CPU and DMR voice encoding could not keep up (measured). The rule is [gotchas.md](gotchas.md) 2.7.
+Before the fix the idle radio used about 80% of the CPU and DMR voice encoding could not keep up (measured). The rule is [gotchas](gotchas/02-hrc7000-timing.md) 2.7.
 
 ### 1.2 Boot header and start-up
 
@@ -159,7 +159,7 @@ Registers at base +: RBR/THR/DLL 0x00, DLH/IER 0x04, IIR/FCR 0x08, LCR 0x0C, LSR
 A reset with the host polling left the debug link deaf until a power cycle (bench 2026-10-22; quiet resets came back every time): the host
 was still sending, the divisor write was dropped while the UART was busy, and the low divisor byte went out as data. Every UART set-up
 (`platform/hrc7000/uart_format.h`) therefore drains the RX FIFO, writes, reads LCR, DLL and DLH back and tries again until they stick (about
-100 ms at most). The general rule is [gotchas.md](gotchas.md) 2.8.
+100 ms at most). The general rule is [gotchas](gotchas/02-hrc7000-timing.md) 2.8.
 
 ### 3.2 SPI master (DesignWare SSI)
 
@@ -1256,8 +1256,9 @@ speaker plays FM through the HR_C7000 instead of straight from the FD6818. A fla
 For the USB audio design ([usb-audio.md](usb-audio.md) 2). Not measured.
 
 - **Host port**: the SoC's USB controller has no connector (3.11), so the host port is the programming cable's UART0
-  at 115200 baud (3.1). USB audio and the network personality are out. Serial audio (USRP over the link) would be the
-  transport, but its PCM needs more than 115200 baud carries: `NET_USRP` is not written for this radio.
+  at 115200 baud (3.1). USB audio and the network personality are out. Serial audio (USRP over the link) is the
+  transport, as IMA ADPCM ([usrp-adpcm.md](usrp-adpcm.md)): 16-bit PCM needs more than 115200 baud carries. USRP is
+  off by default for RAM (`CONFIG_NET_USRP=y` turns it on).
 - **DMR**: the SoC's mic and speaker PCM buffers feed the CPU's AMBE codec, as on the STM32 radios
   ([modem-hrc7000.md](modem-hrc7000.md) 1, 6.2).
 - **FM**: the C7000's FM block demodulates receive audio and plays it through the codec DAC (AUDIO_CONTROL bit 6), and
@@ -1691,7 +1692,7 @@ Runs on a radio: `docs/testing/dm32-bringup.md` is the bring-up checklist and li
 | Host link | UART0 115200 (divisor 46): debug link, CPS, MMDVM hotspot, PPP. Receive by interrupt into a 1,024-byte ring, transmit by polling. No USB: the radio has no USB data port (the USB-C socket is on the battery pack and only charges it; 3.11), so `CONFIG_USB=n`, `CONFIG_HOSTLINK=y` | `platform/hrc7000/uart.c` |
 | Display | 240x320 in 16 colors (a 33.3 KB frame buffer of palette indexes for the 220x310 safe area); MADCTL 0xC0, inversion on | `boards/dm32/display_dm32.c`, `drivers/display/st7789` |
 | Keys | matrix 5x4 on LCD DB0-DB4 / GPIO 0x31-0x34 under the LCD bus lock; SK1 / SK2 as column-to-ground keys; encoder on the GPIO B interrupt (B edges, acked); every other input without interrupts | `input_dm32.c`, `drivers/input/keymatrix` |
-| Data flash | SPI0 plus manual CS. The driver accepts any JEDEC ID with a known capacity, including GD25Q128, Puya and Boya. See the [16 MiB flash layout](platform-hrc7000.md#data-flash-layout). On this board the open-firmware region ends at 0xF00000. Optional satellite snapshots occupy 0x71B000–0x71DFFF. The stub uses 0x71E000–0x71FFFF for its data-flash write test. The map has no calibration window or TFTP staging area. | [SPI0 driver](../../platform/hrc7000/flash_spi0.c) |
+| Data flash | SPI0 plus manual CS. The driver accepts a part of a family in the shared table ([flash-parts.md](flash-parts.md)), which holds GD25Q128, Puya, Boya and Winbond. See the [16 MiB flash layout](platform-hrc7000.md#data-flash-layout). On this board the open-firmware region ends at 0xF00000. Optional satellite snapshots occupy 0x71B000–0x71DFFF. The stub uses 0x71E000–0x71FFFF for its data-flash write test. The map has no calibration window or TFTP staging area. | [SPI0 driver](../../platform/hrc7000/flash_spi0.c) |
 | Calibration | 11, read only; a decoded copy at 0x710000 as a fallback; UHF below 400 MHz clamps to the first point | `drivers/cal/baofeng/baofeng_cal.c` |
 | Radio | FD6818 bit-banged (each frame with interrupts off: the DMR interrupts switch it per burst); C7000 FM and TX sub-audio, FD6818 RX sub-audio; PA drive on DAC B from the calibration | `radio_dm32.c`, `drivers/rf/fd6818`, `drivers/modem/hrc7000` |
 | DMR | the HR_C7000 slot engine behind `hal_dmr_modem.h` (`modem-hrc7000.md` 3, 5, 6); FD6818 idle -> TX at the RF TX interrupt, PA keyed 28 ms after each burst is armed, off at the first tick 20 ms after the RF TX interrupt | `drivers/modem/hrc7000/hrc7000_dmr.c`, `platform/hrc7000/dmr_glue.c`, `boards/dm32/radio_dm32.c` (the RF and PA hooks) |

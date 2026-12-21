@@ -142,7 +142,7 @@ is `tools/bringup.py list --radio <id>`.
 | `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `net_webctl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | off | not recorded |
 | `net_rigctl` | not recorded | off | not recorded | not recorded | not recorded | off | pass, needs re-run | partial, needs re-run | off | off | not recorded |
-| `net_usrp` | not written | not recorded | not written | not written | not recorded | not recorded | pass, needs re-run | not written | not written | not written | not written |
+| `net_usrp` | off | not recorded | off | off | not recorded | not recorded | pass, needs re-run | off | not written | off | off |
 | `net_aprsis` | not recorded | not recorded | not recorded | not recorded | off | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `mdns` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
 | `tftp` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run | off | off | not recorded |
@@ -180,6 +180,8 @@ is `tools/bringup.py list --radio <id>`.
 | `air_raw` | off | off | off | off | off | off | off | off | off | off | off |
 | `air_rx_adapt` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `debuglink_dmrip` | off | off | off | off | off | off | off | off | off | off | off |
+| `fota` | not written | not written | not written | not written | not written | not written | not written | not written | off | not written | not written |
+| `fota_unsigned` | not written | not written | not written | not written | not written | not written | not written | not written | off | not written | not written |
 | `audio_probe` | off | off | off | off | off | off | off | off | off | off | off |
 <!-- end generated -->
 
@@ -189,7 +191,7 @@ What the records don't hold yet: limits and known problems from the bring-up pag
 |---|---|---|
 | DM-1701 | Not yet checked: split duplex with a real pair of radios, standalone SFR, roaming to a repeater, IP over DMR end to end, VOX with a voice, privacy scrambling against another radio | [on-air-coverage](testing/on-air-coverage.md) |
 | DM-32UV | GPS data seen, no fix yet. The transmit half of a split duplex pair not checked. FM transmit deviation at 12.5 kHz, both slots through a duplex hotspot. A DMR receive fault after hours of uptime (2026-10-16, cause unknown). USB not available | [dm32-bringup](testing/dm32-bringup.md) |
-| DM-1801 Pro | The receive half of a split duplex pair, VHF transmit, VOX and APRS receive not checked. Chinese is unavailable: the 5x8 words leave no 16 px line for a CJK glyph, so a hand-tuned small-height CJK face and a layout to match are needed, not a switch ([UI spec](spec/ui.md) 2.5) | [hardware-dm1801pro](spec/hardware-dm1801pro.md) |
+| DM-1801 Pro | The receive half of a split duplex pair, VHF transmit and VOX not checked. Chinese is unavailable: the 5x8 words leave no 16 px line for a CJK glyph, so a hand-tuned small-height CJK face and a layout to match are needed, not a switch ([UI spec](spec/ui.md) 2.5) | [hardware-dm1801pro](spec/hardware-dm1801pro.md) |
 | DB25-D PRO | The older FD6818 batches (D64, D66, D6T) are driven by the same image, untested on a radio. Split duplex not built. Standalone and MMDVM SFR checked on the SDR bench (experimental). DMR audio from the speaker, a GPS fix and settings kept across power off not confirmed | [hardware-db25d](spec/hardware-db25d.md) |
 | MD-380 | Fully operational (UHF)¹. DCS, the VHF image, tone deviation and data from a DMR VFO not checked. Split duplex and SFR not available (HR_C5000). The Chinese image builds in ci but is untested on a radio | [md380-bringup](testing/md380-bringup.md) |
 
@@ -237,7 +239,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `NET_WEBCTL` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `NET_RIGCTL` | ● | ○ | ● | ● | ● | ○ | ● | ● | ○ | ○ | ● |
 | `NET_APRSIS` | ● | ● | ● | ● | ○ | ● | ● | ● | ○ | ○ | ● |
-| `NET_USRP` | … | ● | … | … | ● | ● | ● | … | … | … | … |
+| `NET_USRP` | ○ | ● | ○ | ○ | ● | ● | ● | ○ | … | ○ | ○ |
 | `MDNS` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `TFTP` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
 | `TFTP_IDDB` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ○ | ● |
@@ -288,6 +290,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `BT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | ? |
 | `BT_AUDIO` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | … | ✕ | … |
 | `BT_HOSTLINK` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ○ | ✕ | … |
+| `FOTA` | … | … | … | … | … | … | … | … | ○ | … | … |
+| `FOTA_UNSIGNED` | … | … | … | … | … | … | … | … | ○ | … | … |
 | `BT01` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | ? |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ | ✕ |
 | `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
@@ -340,7 +344,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | NXDN Scrambler (15-bit) | `NXDN_SCRAMBLER` | 448 | — | Needs `NXDN`; supports conventional voice calls. The NXDN air interface must support the requested direction. Checked on air against another radio running RadioFoundry and a commercial portable ([bring-up record](testing/dm32-bringup.md#nxdn-scrambler-interoperability)). |
 | The soft modem's adaptive receive options: CTCSS notch, DCS remover and equalizer, for a mode that asks for them | `AIR_RX_ADAPT` | 4,320 | — | YSF asks for them, so they follow `YSF`; P25 and NXDN don't ([air-interface.md](spec/air-interface.md) 6.3). Needs `SUBTONE`. Off on the MD-380 with its receive ([hardware-md380.md](spec/hardware-md380.md) 4.11). RAM: 32 B on the DM-1701; on the DM-32UV 4,768 B of flash and 1,168 B of RAM (1,144 B of the RAM is the per-sample code, which runs from RAM) |
 | YSF (C4FM) voice, DN and VW, direct and through repeaters, with callsign, radio ID and DG-ID, positions in calls, V/D mode 1 receive and the Rooms page's node commands, on the air interface and shared FEC | `YSF` | 26,100 | — | Needs `DMR` (DN's voice is the DMR vocoder's) and a board with an air interface provider (`board.air`). Off on the MD-380 until its receive is written ([hardware-md380.md](spec/hardware-md380.md) 4.11). The figure includes `AIR_RX_ADAPT`, which follows it. Receive and transmit of DN, VW and DN with a position, and V/D mode 1 receive, checked on air against the SDR bench on the DM-32UV and the DB25-D PRO, and DN and Rooms through a hotspot; DN checked by a tester on the DM-1701 and the MD-UV380. What it leaves out is in [ysf.md](spec/ysf.md) 8. RAM: 968 B on the DM-1701 |
-| YSF Group Monitor text messages, delivery acknowledgments, opt-in beacon replies and the Messages UI integration | `YSF_GM` | — | — | Follows `YSF`; needs `YSF`. Set `CONFIG_YSF_GM=n` to omit the GM parser, peer table, inbox, auto-TX paths and UI hooks ([ysf.md](spec/ysf.md) 10) |
+| YSF Group Monitor text messages, delivery acknowledgments, opt-in beacon replies and the Messages UI integration | `YSF_GM` | — | — | Follows `YSF`; needs `YSF`. Set `CONFIG_YSF_GM=n` to omit the GM parser, peer table, shared inbox hook, auto-TX paths and UI hooks ([ysf.md](spec/ysf.md) 10) |
 | The 2400 bit/s MBE voice codec, compatible with D-STAR's voice frames | `MBE2400` | ~0* | ~0* | No mode uses the codec yet, so the link leaves the codec out; the code is about 6 KB, more without P25 (the MBE core) ([mbe-2400.md](spec/mbe-2400.md)) |
 | Basic privacy, 8-bit and 16-bit keys | `DMR_PRIVACY` | 6,260 | 7,340 |  |
 | AES-256 DMR voice, PI header and late-entry signaling | `DMR_AES` | 3,484 | 4,692 | Requires `DMR_PRIVACY`. DM-1701: 480 B RAM. TX to a receiver of another make needs the modem driver's burst F field (`set_burst_f`, [dmr-voice.md](spec/dmr-voice.md) 5.1): only the HR_C7000 driver has it (DM-32UV); on the HR_C6000 and other radios our AES overs reach radios running RadioFoundry only (#864). |
@@ -403,6 +407,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Open-firmware CPS protocol (qdmr) | `CPS_OPENFW` | 6,696 | 6,840 |  |
 | Fast codeplug protocol (debug link CODEPLUG) | `CPS_FAST` | 3,348 | 3,428 | Changed 4 KB blocks only, LZ4 both ways, staged commit ([cps-fast.md](spec/cps-fast.md)). |
 | Loader hand-over (stub entry, command 0x1A) | `STUB_ENTRY` | 1,224 | 392 | Updates and backups over the radio's own link without the bootloader key press: the web flasher and `stub/stubtool.py`. On by default on every radio, with or without the debug link ([stub-entry.md](spec/stub-entry.md)); on the STM32 radios a RAM flash stub that also takes 8 KB of RAM ([stub-stm32f4.md](spec/stub-stm32f4.md)) (the DM-1701's RAM is 95 % used with it on) |
+| FOTA updates: a new image or a delta over any host link port, installed by a BL2 with rollback | `FOTA` | — | — | Off by default; radios with a staging area only. About 9 KB flash, 2.5 KB RAM and the stage's page; a progress toast on the radio, resume after a restart. Signed images only; `FOTA_UNSIGNED` (development only) takes unsigned ones too ([fota.md](spec/fota.md)) |
 | Crash log | `CRASH_LOG` | 6,240 | 5,928 | A fault, stack overflow, heap exhaustion or failed assertion keeps a record across the restart; the debug link shows it ([crash-log.md](spec/crash-log.md)) |
 | Fault trace on the host UART | `FAULT_TRACE` | — | — | A CPU fault's registers in three framed lines before the restart, about 600 B ([crash-log.md](spec/crash-log.md) 2.3). The STM32 radios' host port is USB |
 | Crash log screen | `CRASH_SCREEN` | 3,384 | 3,176 | Settings > Advanced > Crash log: the record's summary and Clear |
@@ -420,7 +425,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | HTTP status page and JSON, port 80 | `NET_HTTP` | 20,304 | 19,548 |  |
 | Web control: the front panel page, keys, status and receive audio over `/ws`; zone and channel select and step, the board GPS's fix | `NET_WEBCTL` | 14,908 | 14,732 | The page and the radio's drawing included (about 6 KB gzip compressed); 1 KB RAM ([tcp-services.md](spec/tcp-services.md) 5.1) |
 | rigctld, port 4532 | `NET_RIGCTL` | 3,856 | 3,872 |  |
-| Audio linking (USRP over UDP, port 34001) | `NET_USRP` | 3,112 | 3,660 | DM-1701: DMR and FM both ways. MD-380: DMR only (FM audio doesn't reach the processor yet). Off where the host link is the programming cable at 115200 baud (about 11.5 KB/s): received audio alone needs about 17.6 KB/s |
+| Audio linking (USRP over UDP, port 34001) | `NET_USRP` | 3,112 | 3,660 | DM-1701, DM-32UV, DM-1801 Pro, DB25-D PRO and GD-88: DMR and FM both ways. RT10: DMR both ways and FM receive; FM transmit needs the radio's level measured first. MD-380: DMR only (FM audio doesn't reach the processor yet). Where the host link is the programming cable at 115200 baud (about 11.5 KB/s) the voice is IMA ADPCM ([usrp-adpcm.md](spec/usrp-adpcm.md)), and the switch is off by default for RAM: on in a custom build. |
 | APRS-IS client | `NET_APRSIS` | 2,824 | 2,816 | Needs NAT on the host |
 | mDNS / DNS-SD (rfoundry-<id>.local) | `MDNS` | 6,656 | 6,728 |  |
 | TFTP codeplug read / write | `TFTP` | 8,248 | 8,208 | Without the ID database below |
@@ -463,6 +468,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 |---|---|---:|---:|---|
 | Bench diagnostics: the audio path probe (debug link 0x10), raw air interface sessions (debug link 0x24), backlight test pages | `BENCH_DIAG` | 6,056* | 1,196* | Bench only, never in a release. The sum of its parts, each measured on its own: the probe 1,176, raw air sessions 3,560, the backlight pages 1,320 ([debuglink.md](spec/debuglink.md) 3.14 and 3.28, [backlight-curve.md](testing/backlight-curve.md)). Talker alias (1,088), signaling (1,044), the battery saver (272) and the crash report (1,564) are parts of DMR, FM and the crash screen now ([build-config.md](build-config.md#switches)) |
 | Debug link over the air (UDP 3335 over DMR IP) and the detour (debug link 0x27, 0x28) | `DEBUGLINK_DMRIP` | 6,836* | 6,524* | Bench only, never in a release. About 0.8 KB RAM ([debuglink.md](spec/debuglink.md) 7) |
+| FOTA updates without a signature check: any image the host sends is installed | `FOTA_UNSIGNED` | — | — | Development only, never in a release; needs `FOTA` ([fota.md](spec/fota.md)) |
 | Voice capture for receive tests: the next 32 voice frames received, read over the debug link | `VOICE_CAPTURE` | 264* | 284* | Bench only, never in a release ([debuglink](spec/debuglink.md)) |
 
 ## Whole images

@@ -89,7 +89,6 @@ typedef struct {
 #endif
 } radio_ysf_stats_t;
 
-#define RADIO_YSF_MSG_MAX	8
 #define RADIO_YSF_PEER_MAX	8
 #define RADIO_YSF_TEXT_MAX	80
 
@@ -99,18 +98,8 @@ typedef struct {
 	uint32_t ms;
 } radio_ysf_peer_t;
 
-typedef struct {
-	char from[RADIO_YSF_CALL_LEN + 1];
-	char from_rid[RADIO_YSF_RID_LEN + 1];
-	char text[RADIO_YSF_TEXT_MAX + 1];
-	uint32_t ms;
-	bool read;
-	bool to_us;
-} radio_ysf_msg_t;
-
 enum {
 	RADIO_YSF_MSG_EV_NONE = 0,
-	RADIO_YSF_MSG_EV_RECEIVED,
 	RADIO_YSF_MSG_EV_DELIVERED,
 	RADIO_YSF_MSG_EV_SENT_ALL,
 	RADIO_YSF_MSG_EV_NO_ANSWER,
@@ -120,7 +109,6 @@ typedef struct {
 	uint32_t serial;
 	uint8_t kind;
 	char peer[RADIO_YSF_CALL_LEN + 1];
-	char text[RADIO_YSF_TEXT_MAX + 1];
 } radio_ysf_msg_ev_t;
 
 #if CONFIG_YSF
@@ -134,10 +122,6 @@ typedef struct {
 void radio_ysf_set_lock(void (*lock_fn)(void), void (*unlock_fn)(void));
 void radio_ysf_set_beacon_reply(bool on);
 bool radio_ysf_beacon_reply(void);
-uint8_t radio_ysf_msg_count(void);
-uint8_t radio_ysf_msg_unread(void);
-bool radio_ysf_msg_get(uint8_t i, radio_ysf_msg_t *out, bool mark_read);
-bool radio_ysf_msg_delete(uint8_t i);
 uint8_t radio_ysf_peer_count(void);
 bool radio_ysf_peer_get(uint8_t i, radio_ysf_peer_t *out);
 bool radio_ysf_peer_find(const char *call, radio_ysf_peer_t *out);

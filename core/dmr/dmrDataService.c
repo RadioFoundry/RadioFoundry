@@ -2633,6 +2633,51 @@ void dmrDataServiceInboxAdd(uint32_t src, uint32_t dst, bool group, const char *
 	}
 }
 
+#if CONFIG_YSF_GM
+void dmrDataServiceInboxAddYsf(const char *call, const char *rid, bool broadcast, const char *text)
+{
+	if ((text == NULL) || (text[0] == '\0'))
+	{
+		return;
+	}
+	lock();
+	uint8_t next = (inboxUsed == 0) ? 0 : ((inboxNewest + 1) % DMR_DATA_INBOX_SIZE);
+	dmrDataMessage_t *message = &inbox[next];
+	if (++lastInboxId > DMR_DATA_INBOX_ID_MAX)
+	{
+		lastInboxId = 1;
+	}
+	message->inboxId = lastInboxId;
+	message->src = 0;
+	message->dst = 0;
+	message->group = broadcast;
+	message->seq = 0;
+	message->receivedAt = now;
+	message->unread = true;
+	message->format = DMR_SMS_FORMAT_YSF;
+	strncpy(message->text, text, sizeof(message->text) - 1);
+	message->text[sizeof(message->text) - 1] = '\0';
+	memset(message->ysf_call, 0, sizeof(message->ysf_call));
+	memset(message->ysf_rid, 0, sizeof(message->ysf_rid));
+	if (call != NULL)
+	{
+		strncpy(message->ysf_call, call, sizeof(message->ysf_call) - 1);
+	}
+	if (rid != NULL)
+	{
+		strncpy(message->ysf_rid, rid, sizeof(message->ysf_rid) - 1);
+	}
+	inboxNewest = next;
+	if (inboxUsed < DMR_DATA_INBOX_SIZE)
+	{
+		inboxUsed++;
+	}
+	unlock();
+	stats.smsReceived++;
+	post(DMR_DATA_EV_SMS_RECEIVED, 0);
+}
+#endif
+
 static uint32_t getId(const uint8_t *p)
 {
 	return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];

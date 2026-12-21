@@ -52,10 +52,6 @@ WEAK void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]) { out[0] = '\0';
 WEAK bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan) { (void)tx; (void)rx; (void)vw; (void)chan; return false; }
 WEAK bool ui_svc_ysf_vw_can(void) { return true; }
 #if CONFIG_YSF_GM
-WEAK uint8_t ui_svc_ysf_msg_count(void) { return 0; }
-WEAK uint8_t ui_svc_ysf_msg_unread(void) { return 0; }
-WEAK bool ui_svc_ysf_msg(uint8_t i, radio_ysf_msg_t *out, bool mark_read) { (void)i; (void)out; (void)mark_read; return false; }
-WEAK bool ui_svc_ysf_msg_delete(uint8_t i) { (void)i; return false; }
 WEAK uint8_t ui_svc_ysf_peer_count(void) { return 0; }
 WEAK bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out) { (void)i; (void)out; return false; }
 WEAK bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out) { (void)call; (void)out; return false; }
@@ -90,6 +86,9 @@ WEAK void ui_svc_t3_dial(const char *digits) { (void)digits; }
 WEAK bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len) { (void)gw; (void)out; (void)len; return false; }
 #endif
 WEAK bool ui_svc_scan_skip(void) { return false; }
+#if CONFIG_FOTA
+WEAK uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step) { *pct = 0; *step = 0; return UI_FOTA_NONE; }
+#endif
 WEAK bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel) { (void)ref; (void)sel; return false; }
 WEAK bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel) { (void)ref; (void)sel; return false; }
 WEAK bool ui_svc_vfo_get(uint8_t index, channel_t *out) { (void)index; (void)out; return false; }

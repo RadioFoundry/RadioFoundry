@@ -11,6 +11,7 @@
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #if CONFIG_HOTSPOT
 #include "hotspot/hotspot.h"
 #include "radio/radio_hotspot.h"
@@ -118,6 +119,7 @@ static bool shared_dual_on;
 static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
+static volatile bool transmitting;	// published view.state
 static SemaphoreHandle_t view_lock;
 static QueueHandle_t requests;
 
@@ -211,6 +213,7 @@ static void publish(void)
 #endif
 	xSemaphoreGive(view_lock);
 	power_off_wanted = sm.view.power_off;
+	transmitting = sm.view.state == RS_TX;
 	if (sm.power_off_req) {
 		power_off_busy = sm.power_off_busy;
 	}
@@ -426,7 +429,8 @@ static void radio_task(void *arg)
 			}
 		}
 		#if CONFIG_SATELLITE_TLE
-		satellite_run(hal_millis());
+		if (!radio_host_tx())	// no pass to follow while a host transmits (radio/host_tx.h)
+			satellite_run(hal_millis());
 		#endif
 		if ((int32_t)(now - next_poll) >= 0) {
 			radio_sm_poll(&sm, hal_millis());
@@ -474,7 +478,7 @@ static void satellite_set_locked(bool locked)
 }
 #endif
 
-void radio_core_start(void)
+void radio_core_locks(void)
 {
 #if CONFIG_APRS
 	aprs_set_lock(copy_lock, copy_unlock);
@@ -491,6 +495,10 @@ void radio_core_start(void)
 #if CONFIG_DMR_EMERGENCY
 	dmr_emergency_set_lock(data_lock, data_unlock);	// the same short copies
 #endif
+}
+
+void radio_core_start(void)
+{
 	view_lock = xSemaphoreCreateMutex();
 	requests = xQueueCreate(RADIO_QUEUE_LEN, sizeof(radio_req_t));
 	configASSERT(view_lock != NULL && requests != NULL);
@@ -540,6 +548,17 @@ void radio_get_view(radio_view_t *v)
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	*v = shared_view;
 	xSemaphoreGive(view_lock);
+}
+
+bool radio_battery_low(void)
+{
+	if (view_lock == NULL) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	const bool low = shared_view.battery != RADIO_BATT_OK;
+	xSemaphoreGive(view_lock);
+	return low;
 }
 
 void radio_get_channel_profile(channel_t *ch)
@@ -783,6 +802,7 @@ void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
 void radio_req_ptt_host(bool down) { post(RREQ_PTT, down ? 2 : 0, pdMS_TO_TICKS(50)); }
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
+void radio_req_monitor_latch(bool on) { post(RREQ_MONITOR, on ? 3 : 0, pdMS_TO_TICKS(50)); }
 void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }
 void radio_req_squelch(int8_t dir) { post(RREQ_SQUELCH, dir, 0); }
 // The level must not be lost: the user looks at the bar, and the setting is already saved
@@ -1103,6 +1123,11 @@ void radio_req_power_off_cancel(void)
 bool radio_power_off_busy(void)
 {
 	return power_off_busy;
+}
+
+bool radio_transmitting(void)
+{
+	return transmitting;
 }
 
 bool radio_power_off_wanted(void)

@@ -22,7 +22,7 @@ BOARD_DIRS := boards/db25d drivers/rf/rfbus drivers/rf/superhet drivers/rf/bk481
 	drivers/flash/spi_nand drivers/flash/nand_store drivers/modem/hrc7000
 # The core's storage on the NAND and the ID database's range, with CONFIG_NAND_STORAGE (hardware-db25d.md 6.6)
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks
-# The image starts where the IAP loader jumps (hardware-db25d.md 2) with the first stage (boot/db25d): the stub window
+# The image starts where the IAP loader jumps (hardware-db25d.md 2) with the BL2 (boot/db25d): the stub window
 # on the PC cable at power-on, then the application right after it. It starts with the stock entry the IAP loader checks
 # for
 APP_BASE   := 0x0300C000

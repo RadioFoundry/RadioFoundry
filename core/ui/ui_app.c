@@ -801,19 +801,6 @@ static void handle_event(const ui_event_t *ev)
 		vibrate(UI_VIBE_MESSAGE);
 		break;
 #endif
-#if CONFIG_YSF_GM
-	case UI_EV_YSF_MESSAGE: {
-		radio_ysf_msg_t ym;
-		sb_str(&b, TR(YSF_BANNER_MSG_FROM, "YSF message from "));
-		station(&b, ev);
-		banner(UI_BANNER_YSF_MESSAGE, false, 0, title,
-		       ui_svc_ysf_msg(0, &ym, false) ? ym.text : ev->text);
-		if (ui_st.message_tone)
-			ui_svc_beep(UI_BEEP_MESSAGE);
-		vibrate(UI_VIBE_MESSAGE);
-		break;
-	}
-#endif
 	case UI_EV_SAVE_FAILED: {
 		ui_toast(ev->why != TR_NONE ? tr(ev->why) : TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 		ui_menus_save_failed();
@@ -911,10 +898,6 @@ static void banner_open(void)
 #endif
 #if CONFIG_APRS_RX
 	else if (kind == UI_BANNER_APRS_MESSAGE)
-		ui_push(SCR_MESSAGES, 0);
-#endif
-#if CONFIG_YSF_GM
-	else if (kind == UI_BANNER_YSF_MESSAGE)
 		ui_push(SCR_MESSAGES, 0);
 #endif
 	else
@@ -1499,9 +1482,22 @@ static void quick_change(uint8_t kind, int8_t dir)
 	dirty = true;
 }
 
+// The Tone editor applies what it shows to the side(s) it edits when OK, * or a digit closes it. Up / Down apply as
+// they step; this catches the rest: # moved to sides that hold another tone ("None" on both, with an RX tone only,
+// clears it). BACK drops that, as it cancels a spinner
+static void tone_commit(void)
+{
+	uint8_t t = ui_st.tone_target;
+	if (((t & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_edit)) ||
+	    ((t & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_edit)))
+		radio_req_tone(t, ui_st.tone_edit);
+}
+
 static void quick_close_editor(void)
 {
 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
+	if (kind == QT_TONE && ui_st.quick_edit)
+		tone_commit();
 	if (kind == QT_SPLIT && ui_st.quick_edit && !split_commit())
 		return;		// the editor stays open on what was typed
 	if (kind == QT_CC && ui_st.quick_edit && !ui_svc_dmr_color_code(ui_st.cc_edit))
@@ -1583,7 +1579,7 @@ void ui_split_key(void)
 
 static void quick_activate(int tile)
 {
-	char label[20], value[12];
+	char label[20], value[16];
 	ui_st.quick_focus = (uint8_t)tile;
 	uint8_t kind = ui_quick_kind(tile, view);
 	if (!ui_quick_tile(tile, view, &ui_st, label, sizeof label, value, sizeof value)) {
@@ -1599,8 +1595,7 @@ static void quick_activate(int tile)
 		break;
 	}
 	case QT_TONE: {
-		bool same = view->ch.tx_tone.type == view->ch.rx_tone.type &&
-			(view->ch.tx_tone.type == TONE_NONE || view->ch.tx_tone.value == view->ch.rx_tone.value);
+		bool same = tones_same(&view->ch.tx_tone, &view->ch.rx_tone);
 		ui_st.tone_target = same ? RADIO_TONE_BOTH : RADIO_TONE_TX;
 		ui_st.tone_edit = view->ch.tx_tone;
 		ui_st.quick_edit = true;
@@ -1782,9 +1777,13 @@ bool ui_quick_key(const input_event_t *ev)
 			ui_st.brightness = (uint8_t)(d == 0 ? 100 : d * 10);
 			quick_close_editor();
 		} else if (d == 0) {
+			if (ui_st.quick_edit && kind == QT_TONE)
+				tone_commit();
 			ui_st.quick_edit = false;
 			ui_push(SCR_SETTINGS, 0);
 		} else {
+			if (ui_st.quick_edit && kind == QT_TONE)
+				tone_commit();	// before the jump: the next tile reads the view
 			ui_st.quick_edit = false;
 			quick_activate(d - 1);
 		}
@@ -1825,7 +1824,9 @@ bool ui_quick_key(const input_event_t *ev)
 			ui_st.entry_digits[--ui_st.entry_len] = 0;
 			dirty = true;
 		} else if (press) {
-			if (ui_st.quick_edit)
+			if (ui_st.quick_edit && kind == QT_TONE)
+				ui_st.quick_edit = false;	// a # not yet applied is dropped (Up/Down already applied theirs)
+			else if (ui_st.quick_edit)
 				quick_close_editor();
 			ui_pop();
 		}
@@ -2742,6 +2743,36 @@ void ui_app_set_view(const radio_view_t *v)
 
 // noinline: LTO inlines it into ui_task or not by how the build's partitions fall, and inlined, its frame (the
 // events' banner text and buffers) sits under every key path as well
+#if CONFIG_FOTA
+// A FOTA update says what it does: a toast on each chunk or verify step, so a transfer that stops stops showing
+static void fota_tick(void)
+{
+	static uint8_t seen;
+	static uint32_t seen_step;
+	static char msg[64];	// the toast keeps the pointer; a translation with its alternates is long
+	uint8_t pct;
+	uint32_t step;
+	const uint8_t o = ui_svc_fota(&pct, &step);
+	if (o != UI_FOTA_NONE && (o != seen || step != seen_step)) {
+		sbuf_t b;
+		sb_init(&b, msg, sizeof msg);
+		if (o == UI_FOTA_RECEIVING) {
+			sb_str(&b, TR(FOTA_TOAST_RECEIVING, TEXT_ALT_OPEN "Receiving update" TEXT_ALT_NEXT "Receiving" TEXT_ALT_CLOSE));
+			sb_chr(&b, ' ');
+			sb_u32(&b, pct, 1);
+			sb_chr(&b, '%');
+		} else {
+			sb_str(&b, o == UI_FOTA_VERIFYING ? TR(FOTA_TOAST_VERIFYING, TEXT_ALT_OPEN "Verifying update" TEXT_ALT_NEXT "Verifying" TEXT_ALT_CLOSE) :
+				   TR(FOTA_TOAST_RESTARTING, TEXT_ALT_OPEN "Restarting to install"
+				   TEXT_ALT_NEXT "Restarting" TEXT_ALT_CLOSE));
+		}
+		ui_toast(msg);
+	}
+	seen = o;
+	seen_step = step;
+}
+#endif
+
 __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	static uint32_t serial_seen;
@@ -2761,6 +2792,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 #if CONFIG_CRASH_SCREEN
 	ui_crash_tick(now_ms);
+#endif
+#if CONFIG_FOTA
+	fota_tick();
 #endif
 #if CONFIG_DMR_TRUNK
 	if (stack[sp].scr == SCR_INCOMING_CALL) {
@@ -2895,9 +2929,6 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		entry_cancel();
 	uint16_t unread = ui_svc_msg_unread();
 	unread += aprs_unread();
-#if CONFIG_YSF_GM
-	unread += ui_svc_ysf_msg_unread();
-#endif
 	if (unread != ui_st.unread) {
 		ui_st.unread = unread;
 		dirty = true;
@@ -3016,6 +3047,11 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		dirty = true;
 	}
 	ui_st.battery_pct = bat;
+	bool chg = RFOUNDRY_CHARGE && has_batt && board.power != NULL && board.power->charging != NULL && board.power->charging();
+	if (chg != ui_st.charging) {
+		ui_st.charging = chg;
+		dirty = true;
+	}
 	battery_tick(v);
 	// A banner's countdown ticks; one that waits for the user has none
 	bool fast = v->state == RS_TX || stack[sp].scr == SCR_DIAG || (ui_st.banner.kind != UI_BANNER_NONE && !ui_st.banner.hold);

@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "app/image_stamp.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
@@ -940,14 +941,12 @@ static bool text_page_key(const input_event_t *ev, uint16_t *first, uint16_t max
 
 #define MSG_APRS_ARG	0x8000u
 #define MSG_LONG_ARG	0x4000u	// the message screen shortens the text: Full message is the first row (set on entry)
-#define MSG_YSF_ARG	0x2000u	// paired with MSG_APRS_ARG: a YSF message index (leaves DMR_DATA_INBOX_ID_MAX at 0x3FFF)
 #define MSG_INDEX(arg)		((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG)))
-#define MSG_SUB_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG | MSG_YSF_ARG)))
-_Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_YSF_ARG && RADIO_YSF_MSG_MAX <= MSG_YSF_ARG,
+_Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
 	       "an inbox index must stay under the arg's flag bits");
 _Static_assert(DMR_DATA_INBOX_ID_MAX < MSG_LONG_ARG, "a DMR inbox ID must stay under the arg's flag bits");
 
-enum { MSG_SRC_DMR = 0, MSG_SRC_APRS = 1, MSG_SRC_YSF = 2 };
+enum { MSG_SRC_DMR = 0, MSG_SRC_APRS = 1 };
 
 static bool aprs_new_available(void)
 {
@@ -977,11 +976,7 @@ static bool ysf_new_available(void)
 
 static uint16_t msgs_total(void)
 {
-	uint16_t n = ui_svc_msg_count() + ui_svc_aprs_msg_count();
-#if CONFIG_YSF_GM
-	n += ui_svc_ysf_msg_count();
-#endif
-	return n;
+	return ui_svc_msg_count() + ui_svc_aprs_msg_count();
 }
 
 static uint16_t msgs_count(void)
@@ -989,17 +984,12 @@ static uint16_t msgs_count(void)
 	return msgs_total() + (aprs_new_available() ? 1u : 0u) + (ysf_new_available() ? 1u : 0u);
 }
 
-// All inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
+// Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
 static bool msg_row(uint16_t row, uint8_t *src, uint16_t *index)
 {
 	uint16_t d = 0, a = 0;
 	uint16_t nd = ui_svc_msg_count(), na = ui_svc_aprs_msg_count();
-#if CONFIG_YSF_GM
-	uint16_t y = 0, ny = ui_svc_ysf_msg_count();
-#else
-	uint16_t ny = 0;
-#endif
-	if (row >= nd + na + ny)
+	if (row >= nd + na)
 		return false;
 	for (uint16_t n = 0; n <= row; n++) {
 		uint8_t pick = MSG_SRC_DMR;
@@ -1023,25 +1013,7 @@ static bool msg_row(uint16_t row, uint8_t *src, uint16_t *index)
 				pick = MSG_SRC_APRS;
 			}
 		}
-#if CONFIG_YSF_GM
-		if (y < ny) {
-			radio_ysf_msg_t ym;
-			if (!ui_svc_ysf_msg((uint8_t)y, &ym, false))
-				return false;
-			uint32_t age = ui_st.now_ms - ym.ms;
-			if ((d == nd && a == na) || age < best_age) {
-				best_age = age;
-				pick = MSG_SRC_YSF;
-			}
-		}
-#endif
 		*src = pick;
-#if CONFIG_YSF_GM
-		if (pick == MSG_SRC_YSF) {
-			*index = y++;
-			continue;
-		}
-#endif
 		*index = pick == MSG_SRC_APRS ? a++ : d++;
 	}
 	return true;
@@ -1101,23 +1073,6 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 			it->flags |= UI_ITEM_WARN;
 		return;
 	}
-#if CONFIG_YSF_GM
-	if (src == MSG_SRC_YSF) {
-		radio_ysf_msg_t m;
-		if (!ui_svc_ysf_msg((uint8_t)index, &m, false))
-			return;
-		sbuf_t b;
-		sb_init(&b, it->label, sizeof it->label);
-		sb_str(&b, m.from);
-		sb_str(&b, ": ");
-		sb_str(&b, m.text);
-		ui_sb_age(it->value, sizeof it->value, ui_st.now_ms - m.ms);
-		it->flags |= UI_ITEM_PREVIEW;
-		if (!m.read)
-			it->flags |= UI_ITEM_WARN;
-		return;
-	}
-#endif
 	ui_msg_t m;
 	if (!ui_svc_msg_get(index, &m))
 		return;
@@ -1156,8 +1111,7 @@ static void msgs_select(uint16_t i, bool hold)
 	uint8_t src;
 	uint16_t index;
 	if (msg_row(i, &src, &index)) {
-		uint16_t arg = src == MSG_SRC_YSF ? (uint16_t)(MSG_APRS_ARG | MSG_YSF_ARG | index) :
-			       src == MSG_SRC_APRS ? (uint16_t)(MSG_APRS_ARG | index) :
+		uint16_t arg = src == MSG_SRC_APRS ? (uint16_t)(MSG_APRS_ARG | index) :
 			       ui_svc_msg_get(index, NULL);
 		if (arg != 0)
 			ui_push(SCR_MESSAGE, arg);
@@ -1188,16 +1142,15 @@ static void msgs_context(uint16_t i)
 			ui_aprs_compose(m.from);
 		return;
 	}
+	ui_target_t t;
+	ui_msg_t m;
+	uint16_t id = ui_svc_msg_get(index, &m);
 #if CONFIG_YSF_GM
-	if (src == MSG_SRC_YSF) {
-		radio_ysf_msg_t m;
-		if (ui_svc_ysf_msg((uint8_t)index, &m, false))
-			ui_ysf_compose(m.from, m.from_rid);
+	if (id != 0 && m.ysf) {
+		ui_ysf_compose(m.name, m.ysf_rid);
 		return;
 	}
 #endif
-	ui_target_t t;
-	uint16_t id = ui_svc_msg_get(index, NULL);
 	if (id != 0 && msg_target_of(id, &t))
 		ui_open_actions(&t);
 }
@@ -1214,10 +1167,19 @@ static const ui_scr_def_t messages_screen = {
 
 enum { MV_READ, MV_REPLY_OK, MV_REPLY_WAY, MV_CALL, MV_DELETE, MV_COUNT };
 
-static bool message_ysf(void) { return CONFIG_YSF_GM && (ui_frame()->arg & (MSG_APRS_ARG | MSG_YSF_ARG)) == (MSG_APRS_ARG | MSG_YSF_ARG); }
-static bool message_aprs(void) { return (ui_frame()->arg & (MSG_APRS_ARG | MSG_YSF_ARG)) == MSG_APRS_ARG; }
+static bool message_aprs(void) { return (ui_frame()->arg & MSG_APRS_ARG) != 0; }
 static uint16_t message_id(void) { return MSG_INDEX(ui_frame()->arg); }
-static uint8_t message_sub_index(void) { return (uint8_t)MSG_SUB_INDEX(ui_frame()->arg); }
+static uint8_t message_sub_index(void) { return (uint8_t)MSG_INDEX(ui_frame()->arg); }
+
+static bool message_ysf(void)
+{
+#if CONFIG_YSF_GM
+	ui_msg_t m;
+	return !message_aprs() && ui_svc_msg_find(message_id(), &m, false) >= 0 && m.ysf;
+#else
+	return false;
+#endif
+}
 
 static const char *msg_title(void);
 static const char *msg_body(void);
@@ -1234,11 +1196,6 @@ static void msg_enter(void)
 	if (message_aprs()) {
 		aprs_msg_t m;
 		(void)ui_svc_aprs_msg(message_sub_index(), &m, true);
-#if CONFIG_YSF_GM
-	} else if (message_ysf()) {
-		radio_ysf_msg_t m;
-		(void)ui_svc_ysf_msg(message_sub_index(), &m, true);
-#endif
 	} else {
 		(void)ui_svc_msg_find(message_id(), NULL, true);
 	}
@@ -1292,9 +1249,9 @@ static void msg_select(uint16_t i, bool hold)
 			}
 #if CONFIG_YSF_GM
 		} else if (message_ysf()) {
-			radio_ysf_msg_t m;
-			if (ui_svc_ysf_msg(message_sub_index(), &m, false))
-				send_ysf_text(m.from_rid, m.from, tr(i == MV_REPLY_OK ? canned[0] : canned[1]));
+			ui_msg_t m;
+			if (ui_svc_msg_find(message_id(), &m, false) >= 0)
+				send_ysf_text(m.ysf_rid, m.name, tr(i == MV_REPLY_OK ? canned[0] : canned[1]));
 #endif
 		} else {
 			send_text(tr(i == MV_REPLY_OK ? canned[0] : canned[1]), false, message_id());
@@ -1306,11 +1263,8 @@ static void msg_select(uint16_t i, bool hold)
 		break;
 	case MV_DELETE: {
 		bool deleted = message_aprs() ? ui_svc_aprs_msg_delete(message_sub_index()) :
-#if CONFIG_YSF_GM
-			message_ysf() ? ui_svc_ysf_msg_delete(message_sub_index()) :
-#endif
 			ui_svc_msg_delete(message_id());
-		if (deleted || (!message_aprs() && !message_ysf() && ui_svc_msg_find(message_id(), NULL, false) < 0)) {
+		if (deleted || (!message_aprs() && ui_svc_msg_find(message_id(), NULL, false) < 0)) {
 			ui_pop();
 			ui_toast(TR(MSG_TOAST_DELETED, "Message deleted"));
 		} else {
@@ -1340,9 +1294,9 @@ static void msg_context(uint16_t i)
 			ui_aprs_compose(m.from);
 #if CONFIG_YSF_GM
 	} else if (message_ysf()) {
-		radio_ysf_msg_t m;
-		if (ui_svc_ysf_msg(message_sub_index(), &m, false))
-			ui_ysf_compose(m.from, m.from_rid);
+		ui_msg_t m;
+		if (ui_svc_msg_find(message_id(), &m, false) >= 0)
+			ui_ysf_compose(m.name, m.ysf_rid);
 #endif
 	} else {
 		ui_target_t t;
@@ -1357,8 +1311,8 @@ static const char *msg_title(void)
 	sbuf_t b;
 	sb_init(&b, t, sizeof t);
 	uint16_t row = 0, index;
-	uint8_t src, want_src = message_ysf() ? MSG_SRC_YSF : message_aprs() ? MSG_SRC_APRS : MSG_SRC_DMR;
-	int selected = want_src != MSG_SRC_DMR ? (int)message_sub_index() : ui_svc_msg_find(message_id(), NULL, false);
+	uint8_t src, want_src = message_aprs() ? MSG_SRC_APRS : MSG_SRC_DMR;
+	int selected = want_src == MSG_SRC_APRS ? (int)message_sub_index() : ui_svc_msg_find(message_id(), NULL, false);
 	if (selected < 0)
 		return TR(MSG_TOAST_DELETED, "Message deleted");
 	while (msg_row(row, &src, &index) &&
@@ -1386,22 +1340,6 @@ static const char *msg_body(void)
 		sb_str(&b, m.text);
 		return message_buffer;
 	}
-#if CONFIG_YSF_GM
-	if (message_ysf()) {
-		radio_ysf_msg_t m;
-		if (!ui_svc_ysf_msg(message_sub_index(), &m, false))
-			return TR(MSG_TOAST_DELETED, "Message deleted");
-		sbuf_t b;
-		sb_init(&b, message_buffer, sizeof message_buffer);
-		sb_str(&b, TR(MSG_BODY_FROM, "From "));
-		sb_str(&b, m.from);
-		sb_str(&b, ", ");
-		sb_age_long(&b, ui_st.now_ms - m.ms);
-		sb_chr(&b, '\n');
-		sb_str(&b, m.text);
-		return message_buffer;
-	}
-#endif
 	ui_msg_t m;
 	if (ui_svc_msg_find(message_id(), &m, false) < 0)
 		return TR(MSG_TOAST_DELETED, "Message deleted");
@@ -1660,6 +1598,10 @@ static void chans_select(uint16_t i, bool hold)
 		return;
 	}
 	uint16_t zi = (uint16_t)(raw - CH_VFO);
+#if CONFIG_DUAL_WATCH
+	if (ui_dual_zone_pick(zi))	// dual watch: the selected channel goes there, past the other one
+		return;
+#endif
 	if (v->vfo)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
@@ -3092,11 +3034,6 @@ static bool ced_typed_tone(subtone_t *t);
 static char ced_digits[CE_DIGITS + 1];	// typed frequency or ID
 static uint8_t ced_len;
 
-static bool tone_same(const subtone_t *a, const subtone_t *b)
-{
-	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
-}
-
 // Where each row's field is in channel_t, for the changed mark: offset, size (0 = never changes), and the bit for the
 // rows that share alias_tx
 #define CE_FIELD(f)	{ offsetof(channel_t, f), sizeof(((channel_t *)0)->f), 0 }
@@ -3251,7 +3188,7 @@ static bool ced_changed(uint8_t r)
 	if (r == CE_NAME)
 		return strcmp((const char *)a, (const char *)b) != 0;	// the bytes past the end may differ
 	if (r == CE_RX_TONE || r == CE_TX_TONE)
-		return !tone_same((const subtone_t *)a, (const subtone_t *)b);
+		return !tones_same((const subtone_t *)a, (const subtone_t *)b);
 	if (ced_fields[r].bit != 0)
 		return ((*a ^ *b) & ced_fields[r].bit) != 0;
 	return memcmp(a, b, ced_fields[r].len) != 0;
@@ -5503,7 +5440,7 @@ static const char *dmr_id_body(void)
 	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);		// as the info page it replaces
+	sb_str(&b, image_stamp_display());		// as the info page it replaces
 	return id_body;
 }
 
@@ -6123,7 +6060,7 @@ static const char *about_text(void)
 	}
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);
+	sb_str(&b, image_stamp_display());
 	sb_chr(&b, '\n');
 #if CONFIG_YSF
 	{
@@ -6370,7 +6307,7 @@ static void bt_draw(void)
 			sb_str(&sb, "us");
 		}
 	}
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
 }
 
 // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50

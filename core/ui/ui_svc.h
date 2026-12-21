@@ -125,10 +125,6 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
 #if CONFIG_YSF_GM
-uint8_t ui_svc_ysf_msg_count(void);
-uint8_t ui_svc_ysf_msg_unread(void);
-bool ui_svc_ysf_msg(uint8_t i, radio_ysf_msg_t *out, bool mark_read);
-bool ui_svc_ysf_msg_delete(uint8_t i);
 uint8_t ui_svc_ysf_peer_count(void);
 bool ui_svc_ysf_peer(uint8_t i, radio_ysf_peer_t *out);
 bool ui_svc_ysf_peer_find(const char *call, radio_ysf_peer_t *out);
@@ -247,6 +243,10 @@ typedef struct {
 	bool group;		// sent to a talkgroup
 	bool unread;
 	bool sent;		// one we sent
+#if CONFIG_YSF_GM
+	bool ysf;		// YSF Group Monitor message (name = callsign, ysf_rid = 5-char radio ID)
+	char ysf_rid[6];
+#endif
 	uint32_t age_ms;	// how long ago
 	char name[17];		// sender's name if known
 	char text[UI_MSG_TEXT_MAX + 1];
@@ -279,6 +279,12 @@ typedef struct {
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
+#if CONFIG_FOTA
+// A FOTA update in progress (docs/spec/fota.md 9), for the toast: UI_FOTA_*, *pct the part received, *step a count that
+// moves with each chunk or verify step
+enum { UI_FOTA_NONE, UI_FOTA_RECEIVING, UI_FOTA_VERIFYING, UI_FOTA_INSTALLING };
+uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step);
+#endif
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif
@@ -328,7 +334,7 @@ bool ui_svc_emergency_active(void);
 void ui_svc_emergency_poll(void);
 // Every UI pass: fire UI_EV_APRS_MESSAGE when a new message addressed to us arrives (CONFIG_APRS_RX; weak no-op without it)
 void ui_svc_aprs_msg_poll(void);
-// Every UI pass: fire UI_EV_YSF_MESSAGE or UI_EV_MESSAGE_SENT for YSF Group Monitor messages (CONFIG_YSF_GM; weak no-op without it)
+// Every UI pass: fire UI_EV_MESSAGE_SENT for YSF Group Monitor transmit results (CONFIG_YSF_GM; weak no-op without it)
 void ui_svc_ysf_msg_poll(void);
 // The emergency screen was acknowledged: the received alert is dismissed (weak no-op without dmr-ext)
 void ui_svc_emergency_dismiss(void);
@@ -565,7 +571,6 @@ typedef enum {
 				// says why
 	UI_EV_CODEPLUG_FOREIGN,	// a codeplug write is held: ask what to do with another firmware's codeplug
 	UI_EV_APRS_MESSAGE,	// an APRS message addressed to us: name = sender callsign, text = message text
-	UI_EV_YSF_MESSAGE,	// a YSF Group Monitor text message: name = sender callsign, text = message text
 } ui_event_kind_t;
 
 typedef struct {

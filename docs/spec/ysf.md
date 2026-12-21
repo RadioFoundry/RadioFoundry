@@ -321,7 +321,10 @@ the DG-IDs are (5.1).
 
 DN's voice goes through the DMR side's voice path, VW's through the full-rate one (`core/imbe/imbeVoice.c`, P25's too).
 Each owns the PCM stream while it runs, and the full-rate one runs in the memory the DMR vocoder lends
-(`hal_vocoder_t.lend`), so one is on at a time. The radio task hands the stream over:
+(`hal_vocoder_t.lend`), so one is on at a time. A board whose baseband codes the DMR voice lends nothing; with
+`BOARD_YSF_VW_OWN` in its `board.mk` the full-rate voice runs in a block beside the YSF engine instead (`radio_air.h`,
+up to about 4.5 KB of RAM), and on a board with no PCM path of its own plays and records on the modem's PCM stream as
+P25's does ([modem-sct.md](modem-sct.md) 7.3). The radio task hands the stream over:
 
 | When | What |
 |---|---|
@@ -332,8 +335,8 @@ Each owns the PCM stream while it runs, and the full-rate one runs in the memory
 
 A call plays once one frame's five voice frames are queued. VW needs only the lent memory, not a codec in flash, and not
 `CONFIG_P25`: YSF links the full-rate codec without it. Which boards play and send VW: [the feature
-matrix](../feature-matrix.md). On a board whose vocoder has no `lend` a VW call shows and isn't played, Home shows DN,
-and PTT sends it.
+matrix](../feature-matrix.md). On a board with neither a `lend` nor that block a VW call shows and isn't played, Home
+shows DN, and PTT sends it.
 
 A VW transmission has 260 ms of air (preamble, header, CSD3) ahead of its first voice, so the encoder's queue holds
 320 ms; what is still queued when PTT is released isn't sent.
@@ -517,11 +520,12 @@ full-rate data transmissions (DT 1), sharing the framing and checksum of 9.1 ([y
 | Packet | Bytes 1-3 | Length | Behavior |
 |---|---|---|---|
 | Beacon | `47 63 5F` / `47 64 5F` | 8+ B (FT 1) | Records the sender's callsign and 5-character radio ID in the heard-peer table (`RADIO_YSF_PEER_MAX` = 8). When **Settings > Connections > Answer YSF beacons** (`UI_SET_YSF_GM_BEACON`, off by default) is enabled, triggers one `47 63 5F` beacon reply after 90 ms (at most once every 12 s while idle) so commercial GM transceivers list the radio |
-| Text message | `47 65 5F` | 132 B (FT 4) | 6-character message ID (`000010`..`999990`), two 12-character timestamps, 5-character destination radio ID (`"     "` for All), 10-character destination callsign (`"**********"` for All), 80-character space-padded ASCII body. Messages addressed to All or to our radio ID enter the RAM inbox (`RADIO_YSF_MSG_MAX` = 8), raise `UI_EV_YSF_MESSAGE`, and (when addressed individually to us) key an automatic `47 30 5F` acknowledgment 65 ms after the reception ends |
+| Text message | `47 65 5F` | 132 B (FT 4) | 6-character message ID (`000010`..`999990`), two 12-character timestamps, 5-character destination radio ID (`"     "` for All), 10-character destination callsign (`"**********"` for All), 80-character space-padded ASCII body. Messages addressed to All or to our radio ID are stored in the shared text message inbox (`sms_inbox_*()` / `dmrDataMessage_t`, format `DMR_SMS_FORMAT_YSF`), raise `DMR_DATA_EV_SMS_RECEIVED` (`UI_EV_MESSAGE`), and (when addressed individually to us) key an automatic `47 30 5F` acknowledgment 65 ms after the reception ends |
 | Acknowledgment | `47 30 5F` | 28 B (FT 2) | Echoes the 6-character message ID together with the original sender's radio ID and callsign. Matching our pending direct transmission raises `"Delivered to ..."` (`UI_EV_MESSAGE_SENT`); otherwise `"No answer from ..."` after 3.5 s |
 
-On the radio, received YSF messages merge by age into **Messages** (`OK`, `2`), update the status-strip unread counter,
-and support canned replies, `#` to open the composer addressed to the sender (also from YSF entries in **Recent**), and
-**New YSF message** (`To: All` or any recently heard YSF station, presets or **Write...** up to 80 characters). Debug
-link keys in the `ysf` view section: `ysf.gm_packets`, `ysf.sms_rx`, `ysf.sms_tx`, `ysf.ack_rx`, `ysf.ack_tx`.
+On the radio, received YSF messages live in the shared **Messages** inbox (`OK`, `2`) with `DMR_SMS_FORMAT_YSF`, update the
+status-strip unread counter, and support canned replies (sent back over YSF), `#` to open the composer addressed to the
+sender (also from YSF entries in **Recent**), and **New YSF message** (`To: All` or any recently heard YSF station,
+presets or **Write...** up to 80 characters). Debug link keys in the `ysf` view section: `ysf.gm_packets`, `ysf.sms_rx`,
+`ysf.sms_tx`, `ysf.ack_rx`, `ysf.ack_tx`.
 

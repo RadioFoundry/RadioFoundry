@@ -439,7 +439,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 #endif
 #if CONFIG_YSF_GM
 	case UI_SET_YSF_GM_BEACON:
-		return radio_ysf_beacon_reply() ? 1 : 0;
+		return (SETTINGS_FIELD(cp_flags) & SETTINGS_CP_YSF_GM_BEACON) != 0;
 #endif
 	default:
 		return ui_svc_ram_get(id);
@@ -794,7 +794,10 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #endif
 #if CONFIG_YSF_GM
 	case UI_SET_YSF_GM_BEACON:
-		radio_ysf_set_beacon_reply(value != 0);
+		st = settings_begin();
+		st->cp_flags = (uint8_t)(value != 0 ? (st->cp_flags | SETTINGS_CP_YSF_GM_BEACON) :
+					 (st->cp_flags & ~SETTINGS_CP_YSF_GM_BEACON));
+		settings_end(hal_millis());
 		return true;
 #endif
 #if CONFIG_POSITION

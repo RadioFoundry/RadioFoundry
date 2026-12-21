@@ -49,7 +49,18 @@ static void message_copy(ui_msg_t *out)
 	out->group = inbox_message.group;
 	out->unread = inbox_message.unread;
 	out->age_ms = hal_millis() - inbox_message.receivedAt;
-	contact_name(inbox_message.src, false, out->name, sizeof out->name);
+#if CONFIG_YSF_GM
+	if (inbox_message.format == DMR_SMS_FORMAT_YSF) {
+		out->ysf = true;
+		strncpy(out->name, inbox_message.ysf_call, sizeof out->name - 1);
+		out->name[sizeof out->name - 1] = 0;
+		strncpy(out->ysf_rid, inbox_message.ysf_rid, sizeof out->ysf_rid - 1);
+		out->ysf_rid[sizeof out->ysf_rid - 1] = 0;
+	} else
+#endif
+	{
+		contact_name(inbox_message.src, false, out->name, sizeof out->name);
+	}
 	strncpy(out->text, inbox_message.text, UI_MSG_TEXT_MAX);
 	out->text[UI_MSG_TEXT_MAX] = 0;
 }
@@ -85,8 +96,13 @@ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
 
 bool ui_svc_msg_reply(uint16_t id, const char *text)
 {
-	return sms_inbox_find(id, &inbox_message, false) >= 0 &&
-	       sms_send(inbox_message.src, false, text, true, (dmr_sms_format_t)inbox_message.format);
+	if (sms_inbox_find(id, &inbox_message, false) < 0)
+		return false;
+#if CONFIG_YSF_GM
+	if (inbox_message.format == DMR_SMS_FORMAT_YSF)
+		return ui_svc_ysf_send_sms(inbox_message.ysf_rid, inbox_message.ysf_call, text);
+#endif
+	return sms_send(inbox_message.src, false, text, true, (dmr_sms_format_t)inbox_message.format);
 }
 
 static uint32_t check_sent_ms;
@@ -141,6 +157,14 @@ void ui_svc_poll(void)
 		ev.index = 0;	// the newest
 		if (ui_svc_msg_get(0, &m)) {
 			strncpy(ev.text, m.text, sizeof ev.text - 1);
+#if CONFIG_YSF_GM
+			if (m.ysf) {
+				strncpy(ev.name, m.name, sizeof ev.name - 1);
+				ev.name[sizeof ev.name - 1] = 0;
+				ui_notify(&ev);
+				return;
+			}
+#endif
 		}
 		break;
 	}

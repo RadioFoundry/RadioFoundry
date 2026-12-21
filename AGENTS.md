@@ -83,7 +83,8 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
 
 ## How to work here
 
-- Read the spec for the subsystem first, and its section of [docs/spec/gotchas.md](docs/spec/gotchas.md).
+- Read the spec for the subsystem first, and its gotchas page: [docs/spec/gotchas.md](docs/spec/gotchas.md) is the
+  index, one page per section. Load only the page you need.
 - New behavior gets a host test. A bug fix gets the test that would have caught it. If a HIL test can check it on
   the radio, add one, opt-in as the README describes. Anything a HIL test needs to see goes in a debug link view key
   (`core/debuglink/debuglink_view*.c`). HIL skips use `rfoundry_hil.skip(kind, reason)`, a new feature gets an entry

@@ -36,6 +36,10 @@ typedef struct
 	uint8_t  seq;							// TMS sequence number, to spot a sender's retries
 	uint8_t  format;						// dmr_sms_format_t it came in (a reply goes the same way)
 	char     text[sizeof(((dmrDataTMS_t *)0)->text)];
+#if CONFIG_YSF_GM
+	char     ysf_call[11];					// YSF sender callsign (YSF_CS_LEN + 1) when format == DMR_SMS_FORMAT_YSF
+	char     ysf_rid[6];					// YSF sender radio ID (YSF_RID_LEN + 1)
+#endif
 } dmrDataMessage_t;
 
 // Confirmed delivery of IP packets: off, for the destinations and UDP ports in the rules, or every individual packet
@@ -356,6 +360,9 @@ uint32_t dmrDataServiceLocationNeededInMs(void);
 bool dmrDataServiceOwnPosition(lrrpPosition_t *position);
 
 // The inbox: the last DMR_DATA_INBOX_SIZE messages, newest first; a new message replaces the oldest
+#if CONFIG_YSF_GM
+void dmrDataServiceInboxAddYsf(const char *call, const char *rid, bool broadcast, const char *text);
+#endif
 int dmrDataServiceMessageCount(void);
 const dmrDataMessage_t *dmrDataServiceMessage(int index);	// 0: the newest
 

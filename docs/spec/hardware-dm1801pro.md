@@ -192,7 +192,7 @@ which gives receive audio on the speaker path (measured).
   still follows that order with 1 ms waits, and FM transmit works with it.
 - RSSI register 0x67, low 9 bits: dBm = value / 2 - 160 (FD6818 programming guide; 0x2C = 0x0022 sets 2 dB of external
   LNA gain). On this radio that formula reads high, by an amount that changes with frequency, so RadioFoundry adds a correction
-  table (`rssi_cal` in `radio_dm1801pro.c`, `fd6818_rssi_cal_db`), measured against another radio (2026-10-20).
+  table (`rssi_cal` in `radio_dm1801pro.c`, `rssi_cal_db`), measured against another radio (2026-10-20).
   - UHF: the SDR bench's carrier at three levels from -125 to -99 dBm, both radios side by side on identical dummy
     loads, read +16 dB at 451.5 MHz, +11 dB at two test frequencies near 461 MHz, +10 dB near 467 MHz (linear, an offset only; the
     same in FM and DMR). Corrections -16 dB at 400-451, -11 at 461, -10 at 467-470. 400-450 isn't measured: 451's value
@@ -322,7 +322,7 @@ The modem is the HR_C7000's, so the slot engine, the interrupt glue and the PCM 
 
 Voice-access slot polarity: this board kept the driver's old default of `HRC7000_RX_NEXT_SLOT_XOR` = 1 and played every DMR
 call silent (2026-10-22, bench speech: `voice.rx_peak` 6 with 1, 32768 with 0), every other counter clean. The board
-config sets 0 now, the driver's default ([gotchas.md](gotchas.md) 14.16, [modem-hrc7000.md](modem-hrc7000.md) 5.3).
+config sets 0 now, the driver's default ([gotchas](gotchas/14-sfr.md) 14.16, [modem-hrc7000.md](modem-hrc7000.md) 5.3).
 
 ### 5.7 FD6818 register fields
 

@@ -109,7 +109,7 @@ radio's Group Monitor acknowledgment and report `"Delivered to ..."` or `"No ans
 message addressed to your radio arrives, the radio sends the acknowledgment automatically after reception ends.
 
 To have the radio also reply to incoming Group Monitor presence beacons so other GM radios list it, turn on
-**Settings > Connections > Answer YSF beacons** (off by default).
+**Settings > Connections > Answer YSF beacons** (off by default, saved across restarts).
 
 ## Message formats
 

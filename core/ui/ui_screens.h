@@ -32,7 +32,6 @@ typedef enum {
 	UI_BANNER_INFO,		// anything else ("Hotspot started by host. Back to stop.")
 	UI_BANNER_ZONE_OFFER,	// another radio offers a zone or channel: CONTEXT opens the offer
 	UI_BANNER_APRS_MESSAGE,	// APRS message addressed to us: CONTEXT opens the APRS messages screen
-	UI_BANNER_YSF_MESSAGE,	// YSF Group Monitor message: CONTEXT opens Messages
 } ui_banner_kind_t;
 
 typedef struct {
@@ -102,6 +101,7 @@ typedef struct {
 	uint32_t now_ms;
 	uint8_t battery_pct;
 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
+	bool charging;			// the battery is charging (hal_power_t.charging)
 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
 	bool entry;			// VFO frequency entry in progress
 	uint8_t entry_len;

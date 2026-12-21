@@ -84,7 +84,7 @@ static void rs_send(const radio_settings_t *was)
 // FM monitor latch: the squelch held open until off (a press of the MONITOR key ends it too)
 bool ui_svc_monitor(bool on)
 {
-	radio_req_monitor(on);
+	radio_req_monitor_latch(on);
 	return true;
 }
 #endif
@@ -220,26 +220,6 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 }
 
 #if CONFIG_YSF_GM
-uint8_t ui_svc_ysf_msg_count(void)
-{
-	return radio_ysf_msg_count();
-}
-
-uint8_t ui_svc_ysf_msg_unread(void)
-{
-	return radio_ysf_msg_unread();
-}
-
-bool ui_svc_ysf_msg(uint8_t i, radio_ysf_msg_t *out, bool mark_read)
-{
-	return radio_ysf_msg_get(i, out, mark_read);
-}
-
-bool ui_svc_ysf_msg_delete(uint8_t i)
-{
-	return radio_ysf_msg_delete(i);
-}
-
 uint8_t ui_svc_ysf_peer_count(void)
 {
 	return radio_ysf_peer_count();
@@ -277,17 +257,11 @@ void ui_svc_ysf_msg_poll(void)
 	if (y.kind == RADIO_YSF_MSG_EV_NONE)
 		return;
 	memset(&ev, 0, sizeof ev);
-	if (y.kind == RADIO_YSF_MSG_EV_RECEIVED) {
-		ev.kind = UI_EV_YSF_MESSAGE;
-		strncpy(ev.name, y.peer, sizeof ev.name - 1);
-		strncpy(ev.text, y.text, sizeof ev.text - 1);
-	} else {
-		ev.kind = UI_EV_MESSAGE_SENT;
-		ev.ok = y.kind != RADIO_YSF_MSG_EV_NO_ANSWER;
-		ev.index = y.kind == RADIO_YSF_MSG_EV_SENT_ALL ? 1u : 0u;
-		strncpy(ev.name, y.kind == RADIO_YSF_MSG_EV_SENT_ALL ? TR(QUICK_VALUE_ALL, "All") : y.peer,
-			sizeof ev.name - 1);
-	}
+	ev.kind = UI_EV_MESSAGE_SENT;
+	ev.ok = y.kind != RADIO_YSF_MSG_EV_NO_ANSWER;
+	ev.index = y.kind == RADIO_YSF_MSG_EV_SENT_ALL ? 1u : 0u;
+	strncpy(ev.name, y.kind == RADIO_YSF_MSG_EV_SENT_ALL ? TR(QUICK_VALUE_ALL, "All") : y.peer,
+		sizeof ev.name - 1);
 	ui_notify(&ev);
 }
 #endif	// CONFIG_YSF_GM
