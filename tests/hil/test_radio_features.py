@@ -883,6 +883,9 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
     call_cc = (cc + 3) % 16 if how == "other_cc" else cc
     radio.go_home()
     radio.hil_channel("dmr")
+    # The scan reaches the call at this channel: the zone's FM channels may share its frequency (--fm-mhz), and an FM
+    # stop there isn't where the call plays
+    dmr_number = radio.core().get("channel_number")
     if how == "key_mid_scan":
         if radio.link.view(["dmr"]).get("dmr.hear_all_latch") == "1":
             radio.press("back")	# Monitor by default: off, the key turns it on
@@ -890,7 +893,7 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
     else:
         _dmon_on(radio)
     held, latched, done = [], set(), threading.Event()
-    arrived, played, pressed = [], [], []
+    arrived, played, pressed, missed = [], [], [], []
 
     def watch():
         was_here = False
@@ -898,7 +901,7 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
             v = radio.link.view(["core", "features", "dmr"])
             t = time.monotonic()
             scanning = v.get("scan") == "zone"
-            here = scanning and v.get("rx_hz") == str(hz)
+            here = scanning and v.get("channel_number") == dmr_number
             if here and not was_here:
                 arrived.append(t)
             was_here = here
@@ -906,15 +909,24 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
                 played.append(t)
             if v.get("scan_phase") == "hold":
                 held.append(v.get("rx_hz"))
-            # A DMR stop by the dmr section's own dmr.active: the sections are read one request each, and a scan step
-            # between them pairs one stop's mode with another's latch (an FM stop has none)
-            dmr_stop = scanning and v.get("dmr.active") == "1"
+            # A DMR stop by the core's mode and the dmr section's own dmr.active: the sections are read one request
+            # each, and a scan step between them pairs one stop's mode with another's latch (an FM stop has none)
+            dmr_stop = scanning and v.get("mode") == "dmr" and v.get("dmr.active") == "1"
             if how == "key_mid_scan" and not pressed and dmr_stop:
-                # A short press: down then up, as the key sends it (a click gesture doesn't reach the radio task)
-                radio.link.monitor(True)
-                time.sleep(0.1)
-                radio.link.monitor(False)
-                pressed.append(t)
+                if missed and v.get("dmr.hear_all_latch") == "1":
+                    pressed.append(t)       # the press counted as missed took after all
+                else:
+                    # A short press: down then up, as the key sends it (a click gesture doesn't reach the radio task)
+                    radio.link.monitor(True)
+                    time.sleep(0.1)
+                    radio.link.monitor(False)
+                    # A DMR stop lasts a few hundred ms when nothing is heard: the scan may have stepped to an FM
+                    # stop by the time the press arrived, where the key is FM monitor. Pressed again at the next one
+                    a = radio.link.view(["core", "dmr"])
+                    if a.get("channel_number") == v.get("channel_number") and a.get("dmr.active") == "1":
+                        pressed.append(t)
+                    else:
+                        missed.append((v.get("channel_number"), a.get("channel_number"), a.get("mode")))
             elif dmr_stop:
                 # The latch at every DMR stop; after the key, once the press took
                 if how != "key_mid_scan" or (pressed and t > pressed[0] + 0.3):
@@ -940,8 +952,10 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
         first = played[0] if played else None
         came = max((a for a in arrived if first is not None and a <= first), default=None)
         took = first - max(came, t_bench + SCAN_DMON_KEYUP_S) if first is not None and came is not None else None
+        if missed:
+            print(f"monitor key presses that left the DMR stop (stop, channel after, mode after): {missed}")
         print(f"held on {sorted(set(held))}; dmr.hear_all_latch while scanning {sorted(latched)}; "
-              f"played {'%.2f s' % took if took is not None else 'never'} after the scan reached {freq} MHz")
+              f"played {'%.2f s' % took if took is not None else 'never'} after the scan reached channel {dmr_number}")
         assert str(hz) in held, f"the scan never held on {freq} MHz for TG {SCAN_DMON_OTHER_TG} (CC {call_cc})"
         assert how != "key_mid_scan" or pressed, "the monitor key was never pressed (no DMR stop seen while scanning)"
         assert latched == {"1"}, "digital monitor off during the scan"
