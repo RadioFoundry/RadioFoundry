@@ -1543,6 +1543,7 @@
  "flash.iap.careful_text": "安装期间屏幕保持空白，约需几分钟。完成后电台会自动在 RadioFoundry 中开机。",
  "flash.iap.careful_text_gd88": "本页面写入固件期间，屏幕会一直显示更新模式，这需要几分钟。",
  "flash.iap.listening": "正在监听电台。请现在进入工厂更新模式。",
+ "flash.iap.tuning": "正在确定电台的连接速率…",
  "flash.iap.not_update_mode": "电台正在运行其常规固件。请关机，然后按照上面的步骤以升级模式开机。",
  "flash.iap.no_update_mode": "电台未进入更新模式。没有写入任何内容。",
  "flash.both.a": "接收机 A",

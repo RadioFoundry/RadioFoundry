@@ -1543,6 +1543,7 @@
  "flash.iap.careful_text": "Lo schermo resta vuoto durante l'installazione, che richiede diversi minuti. La radio si accende da sola in RadioFoundry al termine.",
  "flash.iap.careful_text_gd88": "Lo schermo continua a mostrare la modalità aggiornamento mentre questa pagina scrive il firmware, il che richiede alcuni minuti.",
  "flash.iap.listening": "In ascolto della radio. Entra ora nella modalità di aggiornamento di fabbrica.",
+ "flash.iap.tuning": "Ricerca della velocità di connessione della radio…",
  "flash.iap.not_update_mode": "La radio sta eseguendo il suo firmware normale. Spegnila, poi segui i passaggi qui sopra per accenderla in modalità di aggiornamento.",
  "flash.iap.no_update_mode": "La radio non è entrata in modalità aggiornamento. Non è stato scritto nulla.",
  "flash.both.a": "Ricevitore A",
