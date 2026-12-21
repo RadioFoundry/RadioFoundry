@@ -3374,6 +3374,12 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "toast") == 0) { snprintf(got, sizeof got, "%s", s.toast[0] ? s.toast : "none"); prefix = true; }
 	else if (strcmp(key, "power") == 0) snprintf(got, sizeof got, "%u", view.power);
 	else if (strcmp(key, "sq") == 0) snprintf(got, sizeof got, "%u", view.squelch);
+	// A tone as the debug link writes it, type:value ("ctcss:1000", "none:0")
+	else if (strcmp(key, "txtone") == 0 || strcmp(key, "rxtone") == 0) {
+		static const char *const kinds[] = { "none", "ctcss", "dcs", "dcs_inv" };
+		const subtone_t *t = key[0] == 't' ? &view.ch.tx_tone : &view.ch.rx_tone;
+		snprintf(got, sizeof got, "%s:%u", kinds[t->type & 3u], t->type == TONE_NONE ? 0u : (unsigned)t->value);
+	}
 	else if (strcmp(key, "ts") == 0) snprintf(got, sizeof got, "%u", view.dmr.ts);
 	else if (strcmp(key, "cc") == 0) snprintf(got, sizeof got, "%u", view.dmr.cc);
 	else if (strcmp(key, "temporary") == 0) snprintf(got, sizeof got, "%u", view.temporary);

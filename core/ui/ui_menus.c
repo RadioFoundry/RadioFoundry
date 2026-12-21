@@ -2757,11 +2757,6 @@ static bool ced_typed_tone(subtone_t *t);
 static char ced_digits[CE_DIGITS + 1];	// typed frequency or ID
 static uint8_t ced_len;
 
-static bool tone_same(const subtone_t *a, const subtone_t *b)
-{
-	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
-}
-
 // Where each row's field is in channel_t, for the changed mark: offset, size (0 = never changes), and the bit for the
 // rows that share alias_tx
 #define CE_FIELD(f)	{ offsetof(channel_t, f), sizeof(((channel_t *)0)->f), 0 }
@@ -2916,7 +2911,7 @@ static bool ced_changed(uint8_t r)
 	if (r == CE_NAME)
 		return strcmp((const char *)a, (const char *)b) != 0;	// the bytes past the end may differ
 	if (r == CE_RX_TONE || r == CE_TX_TONE)
-		return !tone_same((const subtone_t *)a, (const subtone_t *)b);
+		return !tones_same((const subtone_t *)a, (const subtone_t *)b);
 	if (ced_fields[r].bit != 0)
 		return ((*a ^ *b) & ced_fields[r].bit) != 0;
 	return memcmp(a, b, ced_fields[r].len) != 0;
