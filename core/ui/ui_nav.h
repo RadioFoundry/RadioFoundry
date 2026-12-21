@@ -47,6 +47,9 @@ typedef enum {
 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
 	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
+	// Settings > Connections > Bluetooth (UI_BT, ui_bt.c): the page, a search's devices, the paired devices, one,
+	// and the question for a device that linked unasked
+	SCR_BT, SCR_BT_FOUND, SCR_BT_PAIRED, SCR_BT_DEVICE, SCR_BT_ASK, SCR_BT_FORGET_ALL,
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
@@ -76,6 +79,17 @@ typedef struct {
 	bool saved;		// in the contacts
 	char name[CODEPLUG_NAME_LEN + 1];
 } ui_target_t;
+
+// The Bluetooth pages: only where Settings is built
+#define UI_BT		(CONFIG_BT && CONFIG_UI_SETTINGS)
+#if UI_BT
+// Type a name starting from start (at most max bytes, and the name entry's limit of CODEPLUG_NAME_LEN); done once
+// the text is kept, and reads it with ui_menus_text_kept (ui_menus.c)
+void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void));
+const char *ui_menus_text_kept(void);
+// After bt_tick: the pairing question up or down (ui_bt.c); true when it changed the screen
+bool ui_bt_tick(void);
+#endif
 
 #if CONFIG_SATELLITE_TLE
 void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void));
@@ -128,7 +142,7 @@ typedef struct {
 // Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
 void ui_rooms_open(void);
 #endif
-#if CONFIG_CHANNEL_EDIT
+#if CONFIG_CHANNEL_EDIT || UI_BT
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept
 void ui_menus_text(char *target, uint8_t max, void (*done)(void));
 #endif

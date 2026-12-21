@@ -70,6 +70,8 @@ static size_t port_read(uint8_t *b, size_t n) { (void)b; (void)n; return 0; }
 static bool port_wait(uint32_t t) { (void)t; return false; }
 static const hal_stream_t port = { port_true, port_true, port_read, port_wait, port_write, NULL };
 const board_t board = { .name = "pppPeer", .host_port = &port, .netif = &hostlink_ppp_netif };
+// The host link\'s port write (hostlink.c): the host port here
+size_t hostlink_port_write(const uint8_t *buf, size_t len) { return port_write(buf, len); }
 
 static uint8_t frame_buf[IPGW_MAX_FRAME];
 uint8_t *hostlink_net_frame(void) { return frame_buf; }
