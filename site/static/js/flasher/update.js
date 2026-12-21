@@ -169,7 +169,8 @@ function planSwitches(cur, sel, decided) {
 	// releases nothing counts as new (the newest language came up on every radio updated), and a build made after a
 	// language's merge but before the next release that starts in it would lose it. The service's record of the build
 	// (cur.known) is exact, so it decides when there is one
-	const names = sel.features.map((f) => f.name);
+	// A pager installation always needs a fresh opt-in from Edit Build.
+	const names = sel.features.map((f) => f.name).filter((n) => n !== "POCSAG");
 	const gitTime = cur.probe?.version?.git_time;
 	const had = (n) => (cur.known ? cur.known.has(n) : startKnownAt(n, gitTime));
 	const news = fresh(names).filter((n) => !(startCode(n) && had(n)));

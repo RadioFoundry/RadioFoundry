@@ -223,7 +223,7 @@ BOARD_SCHEMA = {
     "build_options": _opt(("list", {"name": _req(str), "title": _req(str), "help": _req(str),
                                     "values": _req(("list", {"id": _req(str), "title": _req(str), "text": _req(str),
                                                              "board_name": _req(str)}))})),
-    "ci": _opt({"extra": _req(("list", {"name": _req(str), "make": _req(STR_LIST)}))}),
+    "ci": _opt({"extra": _req(("list", {"name": _req(str), "make": _req(STR_LIST), "web_pager": _opt(bool)}))}),
     "flash": _req({
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),

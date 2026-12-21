@@ -7,6 +7,12 @@ Start with the [POCSAG quick start](pocsag-quick-start.md) for radio setup and D
 
 This local trial is off by default. This revision has software tests only. Do not flash a trial build or rely on it for alerts. Check the exact board, firmware layout, toolchain, RAM and stack margins first. Use a clean checkout without stock firmware or codec files.
 
+## Optional web build
+
+Choose **Install**, select the exact radio and power rating, then open **Custom** on the Build screen. Under **Radio and voice**, select **POCSAG pager (receive only)**. This turns off P25 trunking and Phase 2 to fit the tested profile. The standard presets leave the pager off. On an update choose **Edit Build** to opt in again.
+
+The option requires a matching web pager profile for that release and hardware. The build service makes the image on request. If the option is missing or the returned build does not match, stop and check the version and power rating. Do not substitute another model or rating. A manually supplied pager image needs its matching manifest with the enabled feature and exact hardware options.
+
 ## Software-only checks
 
 From the repository root in a Linux shell with the host build prerequisites, run

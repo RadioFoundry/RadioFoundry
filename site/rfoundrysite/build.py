@@ -162,7 +162,7 @@ class Site:
 		for b in self.boards:
 			r = {k: b[k] for k in ("id", "name", "maker", "model", "also", "kind", "order", "status", "bands",
 					       "power", "gallery", "cpu", "display", "docs", "flash", "backup", "unsupported",
-					       "unsupported_reasons", "not_written", "not_written_reasons", "unconfirmed", "unconfirmed_reasons", "default_off", "required", "config", "screens", "codeplug", "volts",
+					       "unsupported_reasons", "not_written", "not_written_reasons", "unconfirmed", "unconfirmed_reasons", "default_off", "required", "config", "pager", "screens", "codeplug", "volts",
 					       "clock", "variants", "variant_pattern", "variant_check")}
 			if b.get("variant_boards"):
 				r["variant_boards"] = b["variant_boards"]
@@ -212,7 +212,7 @@ class Site:
 		for m, img in self.releases:
 			out.append({"board": m["board"], "variant": m.get("variant", "full"), "version": m["version"],
 				    "git": m.get("git"), "git_time": m.get("git_time") or self.commit_time(m.get("git_full")),
-				    "features": m.get("features", ""), "off": m.get("off"),
+				    "features": m.get("features", ""), "off": m.get("off"), "pager_profile": m.get("pager_profile"),
 				    "image": "firmware/%s/%s" % (m["board"], m["image"]["file"]),
 				    "manifest": "firmware/%s/%s" % (m["board"], os.path.basename(img)[:-4] + ".json"),
 				    "size": m["image"]["size"], "sha256": m["image"]["sha256"]})

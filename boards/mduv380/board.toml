@@ -53,7 +53,8 @@ values = [
 # switches; this extra builds them
 [ci]
 extra = [
-	{ name = "pager", make = ["CONFIG_POCSAG=y", "CONFIG_P25_TRUNK=n", "CONFIG_P25_PHASE2=n"] },
+	{ name = "pager", web_pager = true, make = ["POWER=5w", "CONFIG_POCSAG=y", "CONFIG_P25_TRUNK=n", "CONFIG_P25_PHASE2=n"] },
+	{ name = "pager-10w", web_pager = true, make = ["POWER=10w", "CONFIG_POCSAG=y", "CONFIG_P25_TRUNK=n", "CONFIG_P25_PHASE2=n"] },
 	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n"] },
 ]
 

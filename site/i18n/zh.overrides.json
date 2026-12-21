@@ -12,6 +12,8 @@
  "variant.amateur.summary": "面向业余无线电，去掉商用功能。",
  "variant.commercial.title": "商用",
  "variant.commercial.summary": "面向商业和公共事业电台，去掉仅供业余使用的功能。",
+ "feature.POCSAG.title": "POCSAG 寻呼机（仅接收）",
+ "feature.POCSAG.help": "以 1200 bit/s 接收寻呼信息。网页寻呼配置不包含 P25 集群和第二阶段。",
  "feature.FM.title": "模拟 FM 收发",
  "feature.FM.help": "模拟 FM 收发",
  "feature.SUBTONE.title": "CTCSS / DCS 编解码",

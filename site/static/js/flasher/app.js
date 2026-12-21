@@ -32,7 +32,7 @@ import { Dfu, DfuError, NormalModeError, WebUsbTransport, checkKey, usbSupported
 import { Link, LinkError, CableError, SerialStream, RFOUNDRY_USB, RFOUNDRY_NET, CABLES, probe, whyNoAnswer, noAnswerKey, serialSupported, serialApi, browserErrorKey, noDeviceChosen, knownRadioPort } from "./link.js";
 import { readRadio, makeBundle, openBundle, bundleFolder, notBundle, bundleName, describeFirmware, CODEPLUG_SPAN } from "./backup.js";
 import { targets, planInternal, planStock, codeplugSectors, writeCodeplug, codeplugLayout } from "./restore.js";
-import { Selection, secondSelection } from "./select.js";
+import { Selection, secondSelection, pagerProfile, pagerMatches } from "./select.js";
 import { codecPresent, decideCodec, DecisionError } from "./decide.js";
 import { tooBig } from "./buildfit.js";
 import { suggestPack, packCode, startCode, startLanguages, startLanguage, setStartLanguage } from "./langsuggest.js";
@@ -459,6 +459,7 @@ const f4StubJson = async () => (f4Json ||= await (await fetch(`${ROOT}data/f4-st
 // Build options (radios.json flash.build_options, such as the MD-380's band): all chosen, and the value a radio
 // running RadioFoundry reports by its debug link name
 const buildOptions = () => S.radio?.flash.build_options || [];
+const currentPager = () => !S.sim && pagerProfile(S.radio, S.buildOptions || {}, S.data.releases, VERSION_REF);
 const optionsChosen = () => buildOptions().every((o) => S.buildOptions?.[o.name]);
 function optionsFromProbe(p) {
 	for (const o of buildOptions()) {
@@ -1199,6 +1200,7 @@ function updateView() {
 				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : edit)),
 			S.now.left ? leftNotice(status, () => { S.now = null; draw(); })
 				: cur.kind === "unknown" ? notice(t("flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
+			!S.editBuild && S.radio.pager?.length ? notice(t("flash.update.pager_opt_in"), "info") : null,
 			S.editBuild ? null : startAsk, S.editBuild ? null : dropped, S.editBuild ? null : asks, S.editBuild ? null : added, S.editBuild ? null : needed, S.now.left ? null : backup, backupPanel, image, status));
 		const busy = building && !S.build.error;
 		const go = async () => {
@@ -1349,11 +1351,13 @@ function buildView() {
 	const wrap = h("div", { class: "flasher" });
 	const vtitle = (v) => (t(`variant.${v.id}.title`) !== `variant.${v.id}.title` ? t(`variant.${v.id}.title`) : v.title);
 	const gtitle = (g) => (t(`group.${slug(g)}`) !== `group.${slug(g)}` ? t(`group.${slug(g)}`) : g);
-	const supportedCount = S.data.features.filter((f) => sel.supported(f.name) && !startCode(f.name)).length;
+	const supportedCount = () => S.data.features.filter((f) => sel.supported(f.name) && !startCode(f.name)
+		&& (f.name !== "POCSAG" || currentPager())).length;
 	// The build type follows the checkboxes: a selection equal to a prebuilt variant is that variant, anything else is
 	// custom. The Custom card can also be picked by hand before any change (it opens the groups).
 	const change = (name, value) => {
-		sel.set(name, value);
+		if (name === "POCSAG") sel.setPager(currentPager(), value);
+		else sel.set(name, value);
 		if (!value && name === S.langAdded) S.langAdded = null;
 		if (!value && packCode(name) && packCode(name) === S.startLang) S.startLang = "en";	// its language left out by hand
 		S.customPicked = false;
@@ -1424,12 +1428,16 @@ function buildView() {
 		const options = buildOptions().map((o) => h("div", {},
 			h("h3", {}, o.title), o.help ? h("p", { class: "small muted" }, o.help) : null,
 			h("div", { class: "choice-grid", role: "radiogroup" }, o.values.map((v) =>
-				card(S.buildOptions?.[o.name] === v.id, () => { S.buildOptions = { ...S.buildOptions, [o.name]: v.id }; draw(); },
+				card(S.buildOptions?.[o.name] === v.id, () => {
+					if (S.buildOptions?.[o.name] !== v.id) sel.setPager(null, false);
+					S.buildOptions = { ...S.buildOptions, [o.name]: v.id };
+					draw();
+				},
 					h("strong", {}, v.title), v.text ? h("span", { class: "small muted" }, v.text) : null)))));
 		const cards = S.data.variants.map((v) => card(match === v.id, () => { sel.useVariant(v.id); S.langAdded = null; S.customPicked = false; draw(); },
 			h("strong", {}, vtitle(v)),
 			h("span", { class: "small" }, v.summary),
-			h("span", { class: "small muted" }, t("flash.build.count", { n: S.radio.config[v.id].length, total: supportedCount }))));
+			h("span", { class: "small muted" }, t("flash.build.count", { n: S.radio.config[v.id].length, total: supportedCount() }))));
 		cards.push(card(!match, () => {
 			S.customPicked = true;
 			for (const g of S.data.groups) S.openGroups.add(g);
@@ -1437,11 +1445,12 @@ function buildView() {
 		},
 		h("strong", {}, t("flash.build.custom")),
 		h("span", { class: "small" }, t("flash.build.custom_card_text")),
-		h("span", { class: "small muted" }, t("flash.build.count", { n: [...sel.on].filter((n) => !startCode(n)).length, total: supportedCount }))));
+		h("span", { class: "small muted" }, t("flash.build.count", { n: [...sel.on].filter((n) => !startCode(n)).length, total: supportedCount() }))));
 		// every feature this radio supports, one collapsible group per feature-matrix group, each with its count
 		const groups = S.data.groups.map((g) => {
 			// what this radio can't run is listed too, grayed out, so nobody wonders where it went
-			const all = S.data.features.filter((f) => f.group === g && f.name !== "BENCH_DIAG" && !startCode(f.name));
+			const all = S.data.features.filter((f) => f.group === g && f.name !== "BENCH_DIAG" && !startCode(f.name))
+				.filter((f) => f.name !== "POCSAG" || (currentPager() && sel.supported(f.name)));
 			const items = all.filter((f) => sel.supported(f.name));
 			if (!all.length) return null;
 			const on = items.filter((f) => sel.on.has(f.name)).length;
@@ -1620,6 +1629,7 @@ async function buildImage({ board, flashBoard, ref, features, options, id }, sai
 	const [m, img] = await Promise.all([fetch(new URL(b.manifest, API)).then((r) => r.json()),
 		fetch(new URL(b.image, API)).then((r) => r.arrayBuffer()).then((x) => new Uint8Array(x))]);
 	await verify(m, img, fb(), flashBoard);
+	if (!pagerMatches(m, features.includes("POCSAG"), img)) throw new Error(t("flash.build.pager_mismatch"));
 	for (const [name, value] of Object.entries(options))
 		if (m.build_options?.[name] !== value) throw new Error(t("flash.build.wrong_options", { name, value }));
 	return { manifest: m, image: img, build: b.id };
@@ -1634,6 +1644,7 @@ async function requestBuild(redraw) {
 	S.build = { selection: key, text: t("flash.build.sending") };
 	redraw();
 	try {
+		if (sel.on.has("POCSAG") && !currentPager()) throw new Error(t("flash.build.pager_mismatch"));
 		const rels = S.data.releases.filter((x) => x.board === S.radio.id);
 		if (VERSION_REF && !validRef(VERSION_REF)) throw new Error(t("flash.version.bad", { ref: VERSION_REF }));
 		const ref = VERSION_REF || (rels.length ? rels[rels.length - 1].version : defaultRef(S.data.site.branch));
@@ -1715,7 +1726,10 @@ async function loadOwnImage(f, redraw) {
 		if (backend().ownImage) f = { ...f, data: await backend().ownImage(fb(), S.radio.flash.board, f.data) };
 		const m = S.ownManifest || await forDevBuild(S.board, f.data);
 		const board = await verify(m, f.data, fb(), S.board.id);
-		S.firmware = { manifest: m, image: f.data, source: f.name, origin: "own", board };
+		const wanted = S.selection.on.has("POCSAG");
+		if (!pagerMatches(m, wanted, f.data) || (wanted && (!currentPager() || Object.entries(S.buildOptions || {})
+			.some(([k, v]) => m.build_options?.[k] !== v)))) throw new Error(t("flash.build.pager_mismatch"));
+		S.firmware = { manifest: m, image: f.data, source: f.name, origin: "own", board, selection: selectionKey(S.selection) };
 	} catch (e) {
 		const text = errorText(e);
 		alert(reportingActive() && diag.currentError()?.eventId ? `${text}\n\n${t("report.reported_short")}` : text);

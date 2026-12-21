@@ -26,6 +26,8 @@ import struct
 import subprocess
 import sys
 
+from pager_profiles import profiles
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry"))
 from rfoundry import boards, manifest as mf, serialflash, stockfw  # noqa: E402
 
@@ -149,6 +151,13 @@ def main(argv=None):
         man["git_time"] = int(git("show", "-s", "--format=%ct", commit))
     except (subprocess.CalledProcessError, ValueError):
         pass
+    # Standard releases advertise an on-demand build only for their exact hardware.
+    # This does not add POCSAG to the standard image or change its feature list.
+    if not variant and args.features is None:
+        hardware = {o["name"]: options.get(o["name"], o["values"][0]["id"]) for o in board.build_options}
+        for profile in profiles(board.id):
+            if profile["options"] == hardware:
+                man["pager_profile"] = profile
     if options:
         man["build_options"] = dict(options)
     whole = image

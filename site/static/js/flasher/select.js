@@ -5,6 +5,33 @@
 // a prebuilt variant can be flashed right away; any other is a custom build, which the build API makes on request (or
 // the user builds with make).
 
+// A web pager profile is an extra CI build, including its exact hardware options.
+// A release older than the feature must not advertise it. With no releases the
+// installer builds the site branch and checks the returned manifest below.
+export function pagerProfile(radio, options, releases, ref) {
+	const list = releases.filter((r) => r.board === radio.id);
+	const version = ref || list.at(-1)?.version;
+	const matches = (p) => p?.options && Array.isArray(p.off) && Object.keys(p.options).length === Object.keys(options).length
+		&& Object.entries(p.options).every(([k, v]) => options[k] === v);
+	const profile = radio.pager?.find(matches);
+	if (!profile) return null;
+	if (version && !list.some((r) => (r.version === version || r.git === version)
+		&& matches(r.pager_profile) && profile.off.join() === r.pager_profile.off.join())) return null;
+	return profile;
+}
+
+// Called after the normal image, board, digest and range checks. An older build
+// service can complete a request while listing unsupported switches in left_out.
+export function pagerMatches(m, wanted, image) {
+	// A manually supplied raw image can have a generated dev manifest without
+	// feature metadata. Reject the known pager build in that case. This UI
+	// string is a veto only, never evidence that authorizes a pager install.
+	if (!wanted && image && new TextDecoder("latin1").decode(image).includes("POCSAG MON\0")) return false;
+	const enabled = String(m.features || "").split(",").includes("POCSAG");
+	return wanted === enabled && (!wanted || (!m.left_out?.includes("POCSAG")
+		&& !String(m.off || "").split(",").includes("POCSAG")));
+}
+
 export class Selection {
 	constructor(radio, features, variants) {
 		this.radio = radio;
@@ -34,6 +61,7 @@ export class Selection {
 
 	// the radio itself can have it, whatever it needs (supported: and the radio can have what it needs too)
 	allowed(name) {
+		if (name === "POCSAG" && !this.radio.pager?.length) return false;
 		return !this.radio.unsupported.includes(name) && !this.notWritten(name) && !this.unconfirmed(name) && name !== "BENCH_DIAG";
 	}
 
@@ -72,10 +100,25 @@ export class Selection {
 	useVariant(id) {
 		this.base = id;
 		this.on = new Set(this.radio.config[id]);
+		this.on.delete("POCSAG");
+		this.beforePager = null;
+	}
+
+	setPager(profile, value) {
+		if (value && profile && this.supported("POCSAG")) {
+			this.beforePager = new Set(this.on);
+			for (const n of profile.off) this.disable(n);
+			this.enable("POCSAG");
+		} else {
+			if (this.beforePager) this.on = this.beforePager;
+			this.on.delete("POCSAG");
+			this.beforePager = null;
+		}
 	}
 
 	// Turning a switch on turns on what it needs; off turns off what needs it. Returns the switches that changed.
 	set(name, value) {
+		if (this.on.has(name) !== value) this.beforePager = null;
 		const before = new Set(this.on);
 		if (value) this.enable(name);
 		else this.disable(name);

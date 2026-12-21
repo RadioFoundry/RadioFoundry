@@ -271,6 +271,7 @@ def boards(feature_names, variant_ids):
 		r["unconfirmed_reasons"] = r["unconfirmed"]
 		r["unconfirmed"] = list(r["unconfirmed"])
 		r["required"], r["config"] = switches(r["id"])
+		r["pager"] = _tool("tools", "pager_profiles.py").profiles(r["id"])
 	for r in reg["boards"]:
 		bid = r["id"]
 		r["status"] = LEVEL_STATUS[r["level"]]

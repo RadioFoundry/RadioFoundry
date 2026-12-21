@@ -44,7 +44,7 @@ release = "stable"
 
 [ci]
 extra = [
-	{ name = "pager", make = ["CONFIG_POCSAG=y", "CONFIG_P25_TRUNK=n", "CONFIG_P25_PHASE2=n"] },
+	{ name = "pager", web_pager = true, make = ["CONFIG_POCSAG=y", "CONFIG_P25_TRUNK=n", "CONFIG_P25_PHASE2=n"] },
 ]
 
 # The Baofeng serial updater erases the whole application area before it writes (hardware-dm32.md 13.2 step 7), so
