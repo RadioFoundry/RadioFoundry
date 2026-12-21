@@ -216,6 +216,8 @@ LC is one more entry at the end of the talker alias rotation in the odd superfra
 block 2, LC, GPS, ... with an alias, or LC, GPS, LC, GPS without (counter `tx_gps_lcs`). The position error says 20 m
 for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. It needs no APRS: the setting and the
 position are the position service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
+A modem that can't send the LC mid-call sets `hal_dmr_modem_t.tx_no_gps_lc`, and its overs carry no GPS Info
+(debug link `dmr.tx_gps=0`); receive is unchanged.
 
 The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c`).
 
@@ -360,7 +362,8 @@ driver clears it for voice (`modem-hrc6000.md`).
 
 The vocoder encodes each 20 ms of microphone audio (`core/dmr/ambe/ambeVoice.c`, in the audio task). Before that the
 samples are scaled by the mic gain (Settings > Talk & listen, 2 dB a step). The codec itself can also clean up the
-input. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
+input. Audio from a host (a USRP session, [usrp-adpcm.md](usrp-adpcm.md) 8) skips both: no mic gain and no options,
+the level sent is the level encoded. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
 codec bits.
 
 | Option | Effect | Default | Setting |

@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "app/image_stamp.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
@@ -2697,12 +2698,13 @@ static uint16_t ced_num;		// its number, 0 = no such channel
 static uint16_t ced_src;		// the stored channel it was read from (a copy's source), 0 = none (the VFO)
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-static ui_air_conv_t ced_air;		// a P25 or NXDN channel's own settings, read once on entry (the list redraws often)
+static ui_air_conv_t ced_air;		// a P25, NXDN or YSF channel's own settings, read once on entry (the list redraws often)
 #if CONFIG_CHANNEL_EDIT
 static ui_air_conv_t ced_air_orig;	// as stored
 #endif
 
-// A P25 or NXDN channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on RAN 1
+// A P25, NXDN or YSF channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on RAN 1;
+// YSF DG-ID 0 both ways (all zero)
 static void ced_air_default(uint8_t mode)
 {
 	memset(&ced_air, 0, sizeof ced_air);
@@ -2789,7 +2791,7 @@ static uint8_t ced_step_of(const channel_t *ch)
 	return CONFIG_DMR && ch->mode == RADIO_MODE_DMR ? CED_DMR : CED_FM;
 }
 
-// Whether OK may step to s. A listen band is FM (AM) only. P25 and NXDN where the board runs them, as the VFO's mode
+// Whether OK may step to s. A listen band is FM (AM) only. P25, NXDN and YSF where the board runs them, as the VFO's mode
 // tile (ui_svc_features), and not for Copy here: it writes through the zone job, which takes the source's tag and has
 // no block of its own. A kind only back to the one it was opened with: its system can't be picked here
 static bool ced_step_ok(uint8_t s, bool listen)
@@ -2814,8 +2816,8 @@ static bool ced_step_ok(uint8_t s, bool listen)
 	}
 }
 
-// c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25 or NXDN channel with the
-// default settings (Save writes its tag)
+// c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25, NXDN or YSF channel with
+// the default settings (Save writes its tag)
 static void ced_step_set(channel_t *c, uint8_t s)
 {
 	if (s == ced_step_of(&ced_orig)) {
@@ -2917,8 +2919,8 @@ static bool ced_changed(uint8_t r)
 }
 
 // RX in a receive-only band (the air band, broadcast FM: docs/spec/airband-and-broadcast.md 2): the copy becomes RX
-// only, and FM (AM there) in a listen band, which is all the radio does there: a P25 or NXDN channel becomes a plain
-// one (the radio core refuses those modes there), and Save asks before a stored one loses its tag
+// only, and FM (AM there) in a listen band, which is all the radio does there: a P25, NXDN or YSF channel becomes a
+// plain one (the radio core refuses those modes there), and Save asks before a stored one loses its tag
 static void ced_rx_band(channel_t *c)
 {
 	if (!board_in_band(c->rx_hz, false) || board_in_band(c->rx_hz, true))
@@ -2956,7 +2958,7 @@ static void ced_from_view(void)
 #endif
 
 // ced_air for ch: a stored channel's block, read at number (before a copy's rename: the tag is the source's name's); a
-// plain channel in P25 or NXDN, the radio's settings from its view
+// plain channel in P25, NXDN or YSF, the radio's settings from its view
 static void ced_air_read(uint16_t number, const channel_t *ch)
 {
 #if CONFIG_DMR_AES && CONFIG_CHANNEL_EDIT
@@ -3471,7 +3473,7 @@ static const char *ced_problem(void)
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && radio_listen_band(c->rx_hz))
 		return TR(CHAN_WHY_RX_ONLY_BAND_SET_FM, "Receive only band: set FM");
 	// The contact is whom PTT calls, so a channel that never transmits needs none
-	// (P25 and NXDN: none is talk group 1)
+	// (P25 and NXDN: none is talk group 1; YSF sends its DG-ID)
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && !c->rx_only && c->contact == 0 && !ced_is_p25(c) && !ced_is_nxdn(c) &&
 	    !ced_is_ysf(c))
 		return TR(CHAN_WHY_PICK_TX_CONTACT, "Pick a TX contact first");
@@ -3500,9 +3502,9 @@ static bool ced_write(uint16_t num, bool as_new)
 #endif
 	(void)as_new;
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-	// A changed NAC, RAN or rate goes with the channel, as does the whole block of one the Mode row made P25 or
-	// NXDN; unchanged, the tag is written as without the editor (a plain channel in P25 or NXDN takes the radio's
-	// settings, a copy its source's tag)
+	// A changed NAC, RAN, DG-ID, YSF voice or rate goes with the channel, as does the whole block of one the Mode row
+	// made P25, NXDN or YSF; unchanged, the tag is written as without the editor (a plain channel in P25, NXDN or YSF
+	// takes the radio's settings, a copy its source's tag)
 	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch) || ced_is_ysf(&ced_ch)) &&
 	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RX_DGID) || ced_air_changed(CE_YSF_VOICE) ||
 	     ced_air_changed(CE_RATE)))
@@ -5162,7 +5164,7 @@ static const char *dmr_id_body(void)
 	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);		// as the info page it replaces
+	sb_str(&b, image_stamp_display());		// as the info page it replaces
 	return id_body;
 }
 
@@ -5782,7 +5784,7 @@ static const char *about_text(void)
 	}
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);
+	sb_str(&b, image_stamp_display());
 	sb_chr(&b, '\n');
 #if CONFIG_YSF
 	{
@@ -6029,7 +6031,7 @@ static void bt_draw(void)
 			sb_str(&sb, "us");
 		}
 	}
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
 }
 
 // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50

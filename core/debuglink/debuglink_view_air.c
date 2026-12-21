@@ -32,7 +32,7 @@ void debuglink_view_air(dl_text_t *t)
 #if CONFIG_AIR
 	air_rx_counts_t rc;
 
-	// The air interface provider's receive side in the open P25 / NXDN session (hal_air.h air_rx_counts_t):
+	// The air interface provider's receive side in the open P25 / NXDN / YSF session (hal_air.h air_rx_counts_t):
 	// airp.open=0 while none is open or the provider doesn't count
 	if (board.air != NULL && board.air->rx_counts != NULL && board.air->rx_counts(&rc)) {
 		dl_text(t, "airp.open=1\nairp.records=%u\nairp.synced=%u\nairp.halves=%u\nairp.overruns=%u\nairp.chunks=%u\n"

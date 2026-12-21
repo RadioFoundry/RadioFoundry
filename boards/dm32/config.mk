@@ -22,9 +22,6 @@ CONFIG_FONT_BIG ?= $(CONFIG_FONT_AA)
 DM32_FB_BYTES := $(shell echo $$(( (240 - $(DISPLAY_INSET_LEFT) - $(DISPLAY_INSET_RIGHT) + 1) / 2 * \
 	(320 - $(DISPLAY_INSET_TOP) - $(DISPLAY_INSET_BOTTOM)) )))
 MCU_DEFS += -DGFX_FB_BYTES=$(DM32_FB_BYTES)u
-# USRP voice over UDP: received audio alone is 352 B every 20 ms (about 17.6 KB/s before PPP, IP and UDP headers),
-# more than the programming cable's 115200 baud PPP link carries (about 11.5 KB/s each way)
-CONFIG_NET_USRP ?= n
 # VOX reads the microphone level through hal_power_t.mic_level, which this board doesn't have yet
 CONFIG_VOX ?= n
 # The platform's three TCP connections; a fourth costs about 1.4 KB of main RAM. ci's maximal configuration has
@@ -37,7 +34,6 @@ MAXIMAL_VARS := CONFIG_SNMP=n
 # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
 # written, unconfirmed"): off by default, and off in ci's maximal configuration too
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
-BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
 BOARD_NOT_WRITTEN += BT_HOSTLINK	# no Bluetooth serial link is given as the host link's second port
 BOARD_NOT_WRITTEN += BT_AUDIO	# no hands-free audio path is switched to a Bluetooth module
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio

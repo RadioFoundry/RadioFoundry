@@ -23,11 +23,33 @@ MCU_DEFS   += -DINPUT_TASK_STACK=202 -DUSB_TASK_STACK=216
 MCU_DEFS   += -DDLOG_RING_BYTES=576
 # NXDN's receive filter in the soft modem (core/air/air_softmodem.h), on here first
 MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
-BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \
+BOARD_DIRS := boards/d578uv drivers/display/st7735 drivers/flash/spi_nand drivers/flash/nand_store drivers/input/quadrature drivers/modem/sct drivers/audio/sample_tap \
               drivers/rf/rfbus drivers/rf/subaudio drivers/rf/qa4818 drivers/gps/nmea_line drivers/gps/gps_rx \
               platform/gd32f30x/gps_uart drivers/bcast/ktamfm drivers/bcast/rda5807m drivers/bus/i2c_gpio drivers/bluetooth drivers/bluetooth/cmd_at
-# The core's storage on the NAND, with CONFIG_NAND_STORAGE
-BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks
+# The core's storage on the NAND, with CONFIG_NAND_STORAGE; the FOTA image's blocks there with CONFIG_FOTA
+BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks drivers/flash/nand_fota
+# FOTA (CONFIG_FOTA, docs/spec/fota.md): the image stages in the NAND (nand_d578uv.c, 4 KB units); the area at
+# 0x082E0000 holds the record and the plan only. It sits near the top of the 3 MB, below the radio's own data at
+# 0x082F5800, so the application can grow past 1 MB up to it (2896 KB). The first
+# stage (boot/gd32f30x, with the flash stub it starts when no application is whole) takes the 16 KB at APP_BASE
+# (boot/README.md) and starts the application after them; it reads the NAND through
+# stage_d578uv.c. The stack pointer at its first word is what the radio's loader checks. Built with or
+# without CONFIG_FOTA: the stage gives the boot screen and the way back to update mode either way, and the
+# application keeps one address
+BOARD_FOTA_AREA := 0x082E0000
+BOARD_FOTA_SIZE := 0x00008000
+BOARD_FOTA_IMAGE := y
+MCU_DEFS   += -DFOTA_XFER_PROG_MAX=4096u
+BOOT_STAGE := gd32f30x
+BOOT_SIZE := 0x4000
+# No battery: the stage leaves out the flat-battery and charging screens
+BOOT_NO_BATTERY := y
+# KEPT's origin in memory.ld: where the stage reads the restart word (the loader asked for)
+BOOT_KEPT := 0x20017EF0
+BOOT_SIGNATURE := 00c00020
+BOOT_BOARD_SRC := boards/d578uv/stage_d578uv.c
+BOOT_SHARED_SRC := drivers/flash/spi_nand/spi_nand.c drivers/flash/nand_fota/nand_fota.c drivers/display/st7735/st7735.c \
+	boards/d578uv/lcd_d578uv.c
 # The 160x128 panel in 16 colors (display_d578uv.c): the 4 bpp frame buffer is 10240 B and 128 rows, not the 40 KB / 160 row
 # RGB565 default. A screen has at most 16 colors (core/ui/gfx.h); with CONFIG_FONT_AA the edge grays compete for them
 MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u

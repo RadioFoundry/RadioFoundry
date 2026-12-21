@@ -119,6 +119,15 @@
 #ifndef CONFIG_USB_NETWORK
 #define CONFIG_USB_NETWORK		1
 #endif
+// USRP voice as IMA ADPCM where the radio's host port is a UART (PPP at 115200 baud, about 11.5 KB/s each way: PCM
+// needs about 19.4), 16-bit PCM over USB, PPP on CDC included (docs/spec/usrp-adpcm.md 5). Not a switch: the host port
+// decides. The host-transmit holds (radio/host_tx.h) follow it
+#ifndef HAL_HOST_PORT_UART
+#define HAL_HOST_PORT_UART		0
+#endif
+#ifndef USRP_ADPCM
+#define USRP_ADPCM			(CONFIG_NET_USRP && HAL_HOST_PORT_UART)
+#endif
 #ifndef CONFIG_NET_PPP
 #define CONFIG_NET_PPP			0
 #endif
@@ -308,6 +317,13 @@
 #endif
 #ifndef CONFIG_BT_HOSTLINK
 #define CONFIG_BT_HOSTLINK		0
+#endif
+// FOTA updates and their unsigned development path (docs/spec/fota.md)
+#ifndef CONFIG_FOTA
+#define CONFIG_FOTA			0
+#endif
+#ifndef CONFIG_FOTA_UNSIGNED
+#define CONFIG_FOTA_UNSIGNED		0
 #endif
 // The BT01 speaker microphone over Bluetooth (docs/spec/bluetooth.md 8)
 #ifndef CONFIG_BT01
@@ -620,6 +636,12 @@
 #endif
 #if CONFIG_BT_AUDIO && !CONFIG_BT
 #error "CONFIG_BT_AUDIO needs CONFIG_BT"
+#endif
+#if CONFIG_FOTA && !CONFIG_DEBUGLINK
+#error "CONFIG_FOTA needs CONFIG_DEBUGLINK"
+#endif
+#if CONFIG_FOTA_UNSIGNED && !CONFIG_FOTA
+#error "CONFIG_FOTA_UNSIGNED needs CONFIG_FOTA"
 #endif
 #if CONFIG_BT_HOSTLINK && !(CONFIG_BT && CONFIG_HOSTLINK)
 #error "CONFIG_BT_HOSTLINK needs CONFIG_BT and CONFIG_HOSTLINK"
