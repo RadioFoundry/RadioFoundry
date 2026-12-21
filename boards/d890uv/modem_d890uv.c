@@ -177,6 +177,21 @@ bool d890uv_modem_fm_tx(bool on)
 	return true;
 }
 
+#if CONFIG_AIR
+// An air transmission (P25, NXDN, YSF from PB9) in switch state 6: the baseband's digital output passes the microphone
+// on to the modulator beside PB9's samples and corrupts the symbols, so it is silent for the over. The encoder's
+// microphone stream comes before that output and keeps its level
+bool d890uv_modem_air_tx(bool on)
+{
+	static const uint8_t mute[2] = { 0, 0 };
+
+	if (!sct_board_booted())
+		return false;
+	return sct_board_field_io(SCT_TYPE_CONTROL, SCT_F_DIGI_SPK_GAIN, on ? mute : spk_gain, sizeof(spk_gain), false,
+				  NULL, 0) == 0;
+}
+#endif
+
 // ---- The DMR engine's port ----
 
 // The chip's link for the modem task (sct_link.h)

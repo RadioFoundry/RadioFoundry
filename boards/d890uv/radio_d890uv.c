@@ -79,8 +79,8 @@
 static const uint8_t mux_states[8] = { 0x0C, 0x1C, 0x0A, 0x03, 0x01, 0x0C, 0x02, 0x0B };
 #define MUX_DEFAULT	5u
 #define MUX_DMR_RX	5u	// DMR receive: the default, the baseband's microphone input connected
-#define MUX_DMR_TX	6u	// DMR transmit: the baseband's modulation in and the microphone connected (PE0 low, PD1)
-#define MUX_TX_TAP	2u	// PB9 alone into the modulator, the microphone off the baseband (PE0 high): APRS's tones, P25, NXDN and FM's tones
+#define MUX_DMR_TX	6u	// DMR and air transmit: the baseband's modulation and PB9 in, the microphone connected (PE0 low, PD1)
+#define MUX_TX_TAP	2u	// PB9 alone into the modulator, the microphone off the baseband (PE0 high): APRS's tones and FM's tones
 
 // ---- The RF bus ----
 
@@ -1291,7 +1291,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	d890uv_rf_safe();
 	wx4818n_run(c, WX4818N_RUN_OFF);
 	tx_lines(c, uhf);
-	mux_set(air ? MUX_TX_TAP : MUX_TX_MIC);
+	// An air session's encoder needs the microphone, which only state 6 connects (d890uv_modem_air_tx)
+	mux_set(air ? MUX_DMR_TX : MUX_TX_MIC);
 	tx_line = air;
 	wx4818n_path(c, true, false);
 	wx4818n_mode(c, false);
@@ -1320,6 +1321,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	mcu_pin_write(PIN_TX_GATE, true);
 #if CONFIG_AIR
 	if (air) {
+		(void)d890uv_modem_air_tx(true);
 		line_tap_pa_arm(dac);	// dark while the line input settles (line_tap.h)
 	} else
 #endif
@@ -1352,6 +1354,11 @@ static void tx_off(void)
 	dmr_armed = false;
 #endif
 	fm_top = 0u;		// before the ramp: a PA drive sweep's write can't land behind it (pa_sweep_gate)
+#if CONFIG_AIR
+	if (keyed && tx_line) {
+		(void)d890uv_modem_air_tx(false);
+	}
+#endif
 	if (keyed && fm_dac != 0u) {
 #if CONFIG_DMR
 		(void)d890uv_modem_fm_tx(false);

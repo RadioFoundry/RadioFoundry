@@ -160,6 +160,9 @@ bool d890uv_modem_booting(void);		// board_t.boot_busy
 void d890uv_modem_carrier(bool carrier);
 // FM voice transmit: the microphone through the baseband's codec into chip 0's modulator (on), or back to DMR
 bool d890uv_modem_fm_tx(bool on);
+#if CONFIG_AIR
+bool d890uv_modem_air_tx(bool on);
+#endif
 // hal_radio_t.mic_gain: FM's and the digital modes' microphone gain, db from their own levels (any task)
 void d890uv_modem_mic_gain(int8_t db);
 // The baseband has DMR sync (sct_dmr_synced): a DMR signal is heard
