@@ -122,7 +122,8 @@ python3 -m pytest tests/hil -v -rs -s -k cps --allow-reboot           # channel 
 ```
 
 The write tests edit only the HIL zone's entries (tests/hil/README.md, "The HIL zone") and take the edit back
-afterwards, so no codeplug is saved to a file.
+afterwards, so no codeplug is saved to a file. The HIL zone itself is written by any run without `--keep-codeplug`
+and stays in the codeplug.
 
 The UI controls (`test_ui.py`): the Quick tiles drive the radio core with injected keys and read it back (timeslot,
 color code and mode for now, hear all, monitor latch, VOX), the picker hands its focus row to the radio core, Settings
