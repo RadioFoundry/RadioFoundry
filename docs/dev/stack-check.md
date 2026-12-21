@@ -115,7 +115,7 @@ hide a deeper chain: add it to the table.
 | `lib FUNCTION BYTES` | A fixed stack for a function without call graph; also cuts the disassembly walk there |
 | `extern NAME BYTES` | Code outside the build, a target written `@NAME` (the codec) |
 | `recursion FUNCTION...` | Not recursion: a function that calls the interface it implements, never itself (not reported). Recursion that runs again goes in `recursion-charged` |
-| `recursion-charged FUNCTION...` | Recursion reviewed: the cycle runs at most once more. Its deepest way round, each frame once, is added to the tasks that reach it (`recursion:` under the task); the build fails if more than 12 functions lie on its cycles |
+| `recursion-charged FUNCTION...` | Recursion reviewed: the cycle runs at most once more. Its deepest way round, each frame once, is added at the function, so it counts on the chains through it only (`recursion:` under a task whose deepest chain has it); the build fails if more than 12 functions lie on its cycles |
 | `fpu FUNCTION...` | Runs floating point instructions the disassembly doesn't show (code it calls by address) |
 | `nofpu @NAME...` | Code outside the build that runs none, or never returns to the task |
 

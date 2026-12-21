@@ -1350,6 +1350,7 @@ class Analysis:
         self.assumed = {}		# functions without call graph -> bytes counted
         self.guessed = set()		# titles of those that are in the image: their bytes are a guess
         self.cache = {}
+        self.charge_errors = set()	# charged cycles too large to count (charge_at)
         self.reach = {}			# root -> {title: the caller it was reached from}
 
     def frame(self, title):
@@ -1468,7 +1469,7 @@ class Analysis:
             onstack.discard(title)
             b, nxt, loc = best[title]
             path = [(title, loc)] + (self.memo[nxt][1] if nxt is not None else [])
-            self.memo[title] = (self.frame(title) + b, path)
+            self.memo[title] = (self.frame(title) + self.charge_at(title) + b, path)
             if stack:
                 parent = stack[-1][0]
                 if self.memo[title][0] > best[parent][0]:
@@ -1599,12 +1600,20 @@ class Analysis:
         self.cache["cycle_cost"][title] = best
         return best
 
+    def charge_at(self, title):
+        """Bytes depth() adds at a function on a cycle a recursion-charged line names: one more trip around it, on the
+        chains through it only. A cycle over CYCLE_NODES adds nothing and is kept in charge_errors (the check fails)"""
+        if not self.table.charged or not self.charged(title):
+            return 0
+        try:
+            return self.cycle_cost(title)
+        except ValueError as e:
+            self.charge_errors.add(str(e))
+            return 0
+
     def charge(self, root):
-        """Bytes a root's deepest chain leaves out (after depth(root)): one more trip around each charged cycle it
-        reaches, as [(function, bytes)]"""
-        reach = self.reachable(root)
-        return [(self.g.display(t), self.cycle_cost(t)) for t in sorted(self.recursion, key=self.g.display)
-                if t in reach and self.charged(t)]
+        """The charged trips on a root's deepest chain (after depth(root)), as [(function, bytes)]: depth counts them"""
+        return [(self.g.display(t), self.charge_at(t)) for t, _l in self.depth(root)[1] if self.charge_at(t)]
 
     def incomplete(self, root):
         """Why a root's deepest chain may be short (after depth(root)): the first unresolved pointer call, function
@@ -1785,7 +1794,6 @@ def run(args):
     for title, name, limit, where, expr in tasks:
         worst, path = an.depth(title)
         more = an.charge(title)
-        worst += sum(b for _n, b in more)
         reach.update(an.reachable(title))
         fp = an.fpu_use(title) if split else None
         overhead = (args.overhead if fp or not split else args.overhead_nofpu) + RTOS_TOP
@@ -1832,7 +1840,6 @@ def run(args):
             fails += 1
         else:
             worst, path = an.depth(entry[0])
-            worst += sum(b for _n, b in an.charge(entry[0]))
             reach.update(an.reachable(entry[0]))
             free = startup - (worst + args.overhead + args.margin)
             status = "ok" if free >= 0 else "OVER"
@@ -1853,7 +1860,6 @@ def run(args):
             deep = None
             for title, where in irqs:
                 worst, path = an.depth(title)
-                worst += sum(b for _n, b in an.charge(title))
                 reach.update(an.reachable(title))
                 if deep is None or worst > deep[0]:
                     deep = (worst, title, where, path)
@@ -1905,6 +1911,9 @@ def run(args):
         print("  no call graph, %d bytes assumed each: %s" % (args.lib_default, ", ".join(lib)))
     elif lib:
         print("  %d functions without a call graph counted as %d bytes each (-v lists them)" % (len(lib), args.lib_default))
+    if an.charge_errors:
+        print("stack_check: recursion-charged %s" % "; ".join(sorted(an.charge_errors)), file=sys.stderr)
+        return 2
     if args.write_sizes:
         # A task whose chain may be short (an unresolved call, a guessed frame, recursion) keeps its fixed size; one
         # whose creation site doesn't read the header keeps it anyway
@@ -2234,8 +2243,11 @@ def self_test_fpu(check):
         t3.charged.add("t.c:rec")
         an6 = Analysis(g, model, t3, DEFAULT_LIB_BYTES, dis)
         an6.depth("t.c:task_a")
-        check(an6.incomplete("t.c:task_a") == [] and an6.charge("t.c:task_a") == [("rec", 8)] and
-              an6.charge("t.c:task_b") == [], "a charged cycle adds its frames: %s" % an6.charge("t.c:task_a"))
+        check(an6.incomplete("t.c:task_a") == [] and an6.depth("t.c:task_a")[0] == 8 + 208 and
+              an6.charge("t.c:task_a") == [] and an6.charge("t.c:task_b") == [],
+              "a charged cycle off the deepest chain adds nothing: %s" % (an6.depth("t.c:task_a"),))
+        check(an6.depth("t.c:rec")[0] == 8 + 8 and an6.charge("t.c:rec") == [("rec", 8)],
+              "a charged cycle on the deepest chain adds its frames: %s" % (an6.depth("t.c:rec"),))
         an6.cache.pop("cycle_cost")
         an6.CYCLE_NODES = 0
         try:
