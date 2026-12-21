@@ -7,7 +7,7 @@
 <!-- generated: tools/boards.py docs radios; edit boards/*/board.toml [status] -->
 | 电台 | 其他销售名称 | 可用功能 |
 |---|---|---|
-| [宝锋 DM-32UV](#baofeng-dm-32uv) |  | FM 与 DMR 语音双向、CTCSS/DCS、APRS 双向、GPS 数据、热点以及分离双工的每一半均已在空中验证。待完成：12.5 kHz 下的 FM 频偏和户外 GPS 定位。 |
+| [宝锋 DM-32UV](#baofeng-dm-32uv) |  | FM 与 DMR 语音双向、CTCSS/DCS、APRS 双向、GPS、热点以及分离双工的每一半均已在空中验证。待完成：12.5 kHz 下的 FM 频偏。 |
 | [宝锋 DM-1701](#baofeng-dm-1701) | Retevis RT84 | FM、DMR 语音与数据、文本消息、提示、紧急、扫描、热点、单频中继、分离双工的每一半以及 USB 网络服务均已在空中验证。待完成：独立 SFR 和两台电台组成的分离双工对。 |
 | [宝锋 DM-1801 Pro](#baofeng-dm-1801-pro) |  | 带 CTCSS/DCS 的 FM、使用电台自身编解码器的 DMR 语音、DMR 数据与文本、热点、单频中继、PPP 网络服务以及分离双工的每一半均已在空中验证。待完成：VHF 发射和 VOX。 |
 | [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV | FM 与 DMR 语音双向、热点、DMR VFO、PPP 网络服务、线缆编程和设置存储已在电台上验证。较旧的 FD6818 批次运行同一镜像，未在电台上测试。待完成：Retevis RT73。 |
@@ -374,7 +374,7 @@ Anytone AT-D578UV 是双接收机场景的目标机型：其硬件有两颗接�
 - 分离双工中继：每一半都用一台电台在空中通过（发射半的带 CACH 出向、主机送入的语音呼叫，5 分钟按键内 60 Hz；接收半的时隙标签）。作为一对中的接收半、由 DM-1801 Pro 发射时，它在 31 次会话中的 29 次为用户呼叫标出了正确时隙；另外两次尚未解释。尚未作为一对中的发射半尝试。
 - 本电台尚未验证：紧急、基础加密、通话者别名、文本和数据消息、漫游、扫描、MMDVM SFR、经 PPP 的网络服务和控制站模式。它们已构建并通过主机测试。
 - 没有 USB。串口在编程线上：热点模式、调试链路和网络（PPP，[USB 网络](15-usb-network.md#network-over-the-programming-cable-ppp)）都在那里运行。USB 网络模式不可用。
-- GPS 模块在启动时检查（必须 5 秒内应答），之后仅在**设置 > 位置 > GPS** 开启时供电，立即生效。户外定位尚未验证。
+- GPS 模块在启动时检查（必须 5 秒内应答），之后仅在**设置 > 位置 > GPS** 开启时供电，立即生效。在户外的三次测试中，首次定位用时 17 至 51 秒。
 - APRS 收听期间，APRS 频率上的 FM 经另一条音频通路播放，声音可能不同。
 - 航空波段和调频广播接收（[航空波段与调频广播](07-channels-zones-vfo.md#air-band-and-fm-broadcast)）已构建但尚未在电台上验证。广播覆盖 65 到 108 MHz。
 - 尚无 VOX：读取麦克风电平的板级代码尚未编写。

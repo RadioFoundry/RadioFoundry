@@ -301,9 +301,11 @@ Weak signal, -86 to -90 dBm, 3 calls each way (267 frames):
   answered that morning failed the same way, so the build wasn't the cause. Power-key cycles didn't help. A battery
   pull left the radio dead (flat battery); after charging and a cold start the link answered. Cause unknown: the
   battery or the full power cut. If it happens again, read `bat` on the diagnostics page first.
-- Boot stub, `stubtool.py --attach --boot reset` (warm reset into the new image): RadioFoundry came up but its host link never
-  answered, every time on the DM-32 (2026-10-16; 3 of 4 times on the DM-1801 Pro). A power cycle after the write
-  works. Until the reset path is fixed, power-cycle instead.
+- Boot stub, `stubtool.py --attach --boot reset` (warm reset): settled on the radio. On 2026-10-16 the host link never
+  answered after it (3 of 4 times on the DM-1801 Pro, not repeated there): with the host sending, the UART kept the
+  loader's divisor. The UART set-up now retries until the divisor sticks
+  ([hardware-dm32.md](../spec/hardware-dm32.md) 3.1), and the link answered after 3 of 3 resets with the host polling,
+  about 1.3 s after each (2026-12-21, no flash write before the reset). No power cycle is needed.
 - Boot stub LED: after a write finished and was verified by CRC, with no tool on the port, the LED kept blinking fast
   (the "data moving, don't power off" pattern) for minutes (2026-10-16). The pattern should follow the stub's state.
 - DMR receive degraded after hours of uptime (2026-10-16): one, later two, of the three AMBE frames in every voice
