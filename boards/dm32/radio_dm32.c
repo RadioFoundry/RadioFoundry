@@ -9,6 +9,7 @@
 #include "config.h"
 #include <pins.h>
 #include "power_levels.h"
+#include "af_bias.h"
 #ifdef BOARD_VOLUME_HEADER
 #include BOARD_VOLUME_HEADER
 #endif
@@ -24,7 +25,6 @@
 #include "radio/pa_keyup.h"
 #include "radio/pa_sweep.h"
 
-#define DAC_C_INIT		0x06E2u
 
 #define UHF_FROM_HZ		DM32_UHF_FROM_HZ	// PA / LNA band split (8.5, power_levels.h)
 #define MIC_GAIN_DB		11u		// GCR_ADCL at init (9.1)
@@ -494,7 +494,7 @@ static void init(void)
 {
 	hrc7000_attach(&modem, (volatile uint32_t *)HRC7000_REG_BASE, (volatile uint8_t *)HRC7000_BUF_BASE);
 	modem.tx_pre_on = TX_PRE_ON;
-	hrc_modem_analog_init(DAC_C_INIT);
+	hrc_modem_analog_init(DM32_DAC_C_INIT);
 	pa_off();
 	lna(0, false);
 	hrc7000_power_on_init(&modem, bf_cal_tx_center(), MIC_GAIN_DB);
@@ -555,6 +555,7 @@ static void set_mode(radio_mode_t m)
 		fd6818_set_mode(&fd, FD6818_MODE_DMR);	// the FM channel's receive tone off (0x51 would key it on the 4FSK)
 		css_words(false);
 		hrc_dac_b_power(true);	// FM receive powers DAC B down; DMR needs it (hardware-dm32.md 3.8)
+		DAC_DATA_C = dm32_dac_c(true, rf_b);
 		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)), MIC_GAIN_DB);
 		if (!rf_b) {	// set-up B keeps the board's own DMR table and the default gain
 			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
@@ -566,6 +567,7 @@ static void set_mode(radio_mode_t m)
 		hrc_dmr_leave();
 		pa_off();
 		fd6818_set_mode(&fd, FD6818_MODE_FM);
+		DAC_DATA_C = dm32_dac_c(false, rf_b);
 		hrc7000_fm_idle(&modem);
 		hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_INIT);	// FM as at start-up
 		mode = RADIO_MODE_FM;

@@ -8,11 +8,13 @@
 
 static uint32_t irq_save(void) { return 0; }
 static void irq_restore(uint32_t s) { (void)s; }
-static uint32_t dac;
+static uint32_t dac, dac_c;
 #define hrc_irq_save irq_save
 #define hrc_irq_restore irq_restore
 #undef DAC_DATA_B
 #define DAC_DATA_B dac
+#undef DAC_DATA_C
+#define DAC_DATA_C dac_c
 #include "../../dm32/radio_dm32.c"
 
 static uint16_t af, adc;

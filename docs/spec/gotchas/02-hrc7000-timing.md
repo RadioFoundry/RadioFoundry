@@ -94,3 +94,12 @@ the pin by the shared PTT gate. The disturbance can still corrupt a host request
 through a transmission retries. The line can also deliver clean bytes: a short low pulse reads as 0xE0 or 0xC0, so an idle
 port changes protocol only for a plausible request (mmdvm-protocol.md 5.1), and a debug client can hold it
 ([debuglink.md](../debuglink.md) 3.31).
+
+**2.14 Bit errors at the end of every burst from a sender in direct mode.** In AF receive, a burst followed by no
+carrier (every MS burst in direct mode, a hotspot's uplink) has its last 3-4 symbols pulled toward the level the AF
+input rests at with no carrier. Where the board's AF bias put an on-channel carrier half a symbol step from that rest
+level, the third voice frame's last bits came out one level wrong in nearly every burst, while no frame was lost or out
+of order, and a continuous carrier decoded clean. The receive delay, the RF chip's AF gate and its receive filters
+don't move it. Rule: a board sets its AF bias in DMR so an on-channel carrier sits at the no-carrier level
+([modem-hrc7000.md](../modem-hrc7000.md) 2.1), from a measurement of the burst ends, and keeps the RF chip's AFC on
+where it holds; the hotspot uplink test checks the frames bit-exact. HR_C7000; on air.

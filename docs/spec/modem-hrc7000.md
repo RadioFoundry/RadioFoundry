@@ -74,6 +74,14 @@ Document 1 says the AF bias is set through SIG_CENTER instead. A DC step on eith
 which the DMR receiver reads as a frequency offset. AF mode has no frequency offset compensation: RX_IF_FREQ applies
 to IF mode only.
 
+**AF bias and the end of a burst.** With no carrier the AF input rests at a level the bias sets, and the receive filter
+pulls the last 3-4 symbols of a burst followed by no carrier toward it. An on-channel carrier half a symbol step from
+that level puts those symbols a level wrong in most bursts from a sender in direct mode; a continuous carrier is not
+affected. Moving the bias moves the carrier's level against the rest level: on one board about 0.12 per bias count in
+the receive tap's soft values (5.4), where the symbol levels are 16 apart. A board sets its bias in DMR where the burst
+ends come out level. A carrier off frequency still pulls them in proportion to its offset, less with the RF chip's
+AFC on. Which radios set their own level: the boards' hardware pages.
+
 **Offset headroom.** A carrier off frequency adds DC to the AF, on top of the 4FSK's ±1944 Hz outer symbols. Every gain
 ahead of a limit in the RF chip's audio path must leave room for both: a 6 dB gain right after the RF chip's FM
 demodulator clipped the outer symbols about 1 kHz off, and the modem lost sync on every burst. Put the gain after the
