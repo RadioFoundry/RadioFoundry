@@ -2610,6 +2610,8 @@
  "report.try_again": "Riprova",
  "flash.backup.failed": "Il backup si è interrotto prima di finire e non è stato salvato nulla. {error}",
  "flash.backup.stopped": "Il backup è stato fermato. Non è stato salvato nulla. La radio è pronta per un altro tentativo.",
+ "flash.backup.stopped_not_back": "Il backup è stato fermato e non è stato salvato nulla. La radio non si è ancora riavviata. Spegni la radio, poi riaccendila e attendi la schermata home prima di continuare. Se l'interruttore di accensione non risponde, togli la batteria per qualche secondo.",
+ "flash.backup.stopped_not_back_noscreen": "Il backup è stato fermato e non è stato salvato nulla. La radio non si è ancora riavviata. Spegnila, riaccendila e attendi qualche secondo prima di continuare. Se l'interruttore non ha effetto, togli la batteria per qualche secondo.",
  "flash.backup.retry_how": "Scegli Riprova per ricominciare il backup. Se si interrompe di nuovo, spegni e riaccendi la radio, attendi la schermata principale e riprova. Se continua a interrompersi, scegli Solo calibrazione per salvare almeno la calibrazione di fabbrica, e segnala il problema.",
  "flash.backup.retry_how_noscreen": "Scegli Riprova per ricominciare il backup. Se si ferma di nuovo, spegni e riaccendi la radio, attendi qualche secondo e riprova. Se continua a fermarsi, scegli Solo calibrazione per salvare almeno la calibrazione di fabbrica e segnala il problema.",
  "flash.backup.retry_how_small": "Scegli Riprova. Se si interrompe di nuovo, spegni e riaccendi la radio, attendi la schermata principale e riprova. Se continua a interrompersi, segnala il problema.",

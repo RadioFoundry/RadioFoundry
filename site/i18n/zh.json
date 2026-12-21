@@ -2610,6 +2610,8 @@
  "report.try_again": "重试",
  "flash.backup.failed": "备份未完成即中断，未保存任何内容。{error}",
  "flash.backup.stopped": "备份已停止，未保存任何内容。电台可以再次备份。",
+ "flash.backup.stopped_not_back": "备份已停止，未保存任何内容。电台尚未重启。请关闭电台再开机，等出现主屏幕后继续。",
+ "flash.backup.stopped_not_back_noscreen": "备份已停止，未保存任何内容。电台尚未重启。请关闭电台再开机，等待几秒后继续。若电源开关无反应，取出电池几秒。",
  "flash.backup.retry_how": "选择“重试”重新开始备份。若再次中断，请关闭电台再开机，等待主屏幕出现后重试。若仍反复中断，请选择“仅校准”，至少保存出厂校准，并报告问题。",
  "flash.backup.retry_how_noscreen": "选择“重试”重新开始备份。若再次中断，请关闭电台再开机，等待几秒后重试。若仍反复中断，请选择“仅校准”，至少保存出厂校准，并报告问题。",
  "flash.backup.retry_how_small": "选择“重试”。若再次中断，请关闭电台再开机，等待主屏幕出现后重试。若仍反复中断，请报告问题。",

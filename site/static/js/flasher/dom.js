@@ -137,12 +137,12 @@ export const isStopped = (e) => e?.message === "stopped" || e?.code === "stopped
 export function stoppableProgress({ label = t("flash.stop"), stay } = {}) {
 	const bar = progressBar({ stay });
 	let ctl = null;
-	const stop = h("button", { class: "btn btn-quiet", type: "button", onclick: () => {
+	const stop = button(label, () => {
 		if (!ctl) return;
 		stop.disabled = true;
 		stop.textContent = t("flash.stopping");
 		ctl.abort();
-	} }, label);
+	}, { quiet: true });
 	stop.hidden = true;
 	const el = h("div", {}, bar.el, h("p", { class: "actions" }, stop));
 	return {

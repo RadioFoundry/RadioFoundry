@@ -2610,6 +2610,8 @@
  "report.try_again": "Try Again",
  "flash.backup.failed": "The backup stopped before it finished, and nothing was saved. {error}",
  "flash.backup.stopped": "The backup was stopped. Nothing was saved. The radio is ready for another try.",
+ "flash.backup.stopped_not_back": "The backup was stopped, and nothing was saved. The radio has not restarted yet. Turn the radio off, then on again, and wait for the home screen before continuing. If the power switch does nothing, take the battery out for a few seconds.",
+ "flash.backup.stopped_not_back_noscreen": "The backup was stopped, and nothing was saved. The radio has not restarted yet. Turn the radio off, then on again, and wait a few seconds before continuing. If the power switch does nothing, take the battery out for a few seconds.",
  "flash.backup.retry_how": "Choose Try Again to start the backup over. If it stops again, turn the radio off and on, wait for its home screen, and try again. If it keeps stopping, choose Calibration only so that at least the factory calibration is saved, and report the problem.",
  "flash.backup.retry_how_noscreen": "Choose Try Again to start the backup over. If it stops again, turn the radio off and on, wait a few seconds, and try again. If it keeps stopping, choose Calibration only so that at least the factory calibration is saved, and report the problem.",
  "flash.backup.retry_how_small": "Choose Try Again. If it stops again, turn the radio off and on, wait for its home screen, and try again. If it keeps stopping, report the problem.",

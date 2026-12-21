@@ -701,6 +701,21 @@ test("a backup stopped inside the loader restarts the radio, and the next backup
 	}
 });
 
+// A backup stopped inside the loader on a radio that does not answer again: the notice must not say the backup is saved or
+// the radio is ready. One stopped variant replaces both notices (the page's own text, as the checks above do)
+test("a stopped backup on a radio that stays silent shows one notice that says nothing was saved and the radio has not restarted", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const at = src.indexOf("if (isStopped(e)) {");
+	const stopped = src.slice(at, src.indexOf("} else {", at));
+	assert.match(stopped, /status\.replaceChildren\(back \? notice\(t\("flash\.backup\.stopped"\), "info"\) :\s*notice\(t\(noScreen\(\) \? "flash\.backup\.stopped_not_back_noscreen" : "flash\.backup\.stopped_not_back"\), "action"\)\);/);
+	assert.doesNotMatch(stopped, /flash\.backup\.not_back/, "the saved-backup notice is not shown for a stopped backup");
+	for (const lang of ["en", "es", "it", "zh"]) {
+		const cat = JSON.parse(readFileSync(new URL(`../i18n/${lang}.json`, import.meta.url), "utf8"));
+		for (const key of ["flash.backup.stopped_not_back", "flash.backup.stopped_not_back_noscreen"]) assert.ok(cat[key], `${lang}: ${key}`);
+	}
+	assert.match(JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"))["flash.backup.stopped_not_back"], /^The backup was stopped, and nothing was saved\. The radio has not restarted yet\./);
+});
+
 test("a backup stopped over the debug link ends the codeplug session, and the next backup completes", async () => {
 	const { sim, radio } = await running("dm1701");
 	const link = new Link(radio.serialStream());

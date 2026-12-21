@@ -2194,8 +2194,8 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 				// the user's word, not a failure: nothing was saved and no error is shown. The radio answers again (a loader was
 				// restarted into RadioFoundry by readRadio) and this step runs again at once
 				prog.el.remove();
-				status.replaceChildren(notice(t("flash.backup.stopped"), "info"),
-					back ? "" : notice(t(noScreen() ? "flash.backup.not_back_noscreen" : "flash.backup.not_back"), "action"));
+				status.replaceChildren(back ? notice(t("flash.backup.stopped"), "info") :
+					notice(t(noScreen() ? "flash.backup.stopped_not_back_noscreen" : "flash.backup.stopped_not_back"), "action"));
 			} else {
 				status.replaceChildren(errorNotice(t("flash.backup.failed", { error: errorText(e) }),
 					{ next: t(`flash.backup.${pick === "calibration" ? "retry_how_small" : "retry_how"}${noScreen() ? "_noscreen" : ""}`), retry: run }));
