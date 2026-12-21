@@ -34,14 +34,12 @@ def test_dmr_rx_counters(radio, sdr_bench, pytestconfig):
     with sdr_bench.lease():
         recs = sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=HEADERS,
                                terminators=TERMINATORS, gap_ms=500)
-    radio.dmr_call_ended()               # the last call times out / ends in the radio
-    _, after = radio.counters()
-    d = counter_deltas(before, after, ["modem.voice", "modem.headers", "modem.terminators", "modem.crc",
-                                       "call.rx_calls", "call.rx_dup_dropped", "call.rx_voice_bursts",
-                                       "call.rx_lost_frames",
-                                       # a call counted twice: joined again by late entry after a gap, or another
-                                       # station's call on the channel
-                                       "call.rx_late_entries", "call.rx_calls_played"])
+    keys = ["modem.voice", "modem.headers", "modem.terminators", "modem.crc", "call.rx_calls", "call.rx_dup_dropped",
+            "call.rx_voice_bursts", "call.rx_lost_frames",
+            # a call counted twice: joined again by late entry after a gap, or another station's call on the channel
+            "call.rx_late_entries", "call.rx_calls_played"]
+    after = radio.dmr_call_ended(keys)   # the last call times out / ends in the radio
+    d = counter_deltas(before, after, keys)
     print("bench:", recs[-1:] if recs else "no JSON", "radio deltas:", d)
     if "modem.voice" in after:
         assert d["modem.voice"] == CALLS * SUPERFRAMES * 6, d
@@ -71,10 +69,10 @@ def test_dmr_rx_bs_direct(radio, sdr_bench, pytestconfig):
     with sdr_bench.lease():
         sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SUPERFRAMES, calls=CALLS, headers=3, terminators=TERMINATORS,
                              gap_ms=500, family="bs")
-    radio.dmr_call_ended()
-    _, after = radio.counters()
-    d = counter_deltas(before, after, ["call.rx_calls", "call.rx_voice_bursts", "call.rx_lost_frames",
-                                       "call.rx_late_entries", "call.rx_ts_dropped"])
+    keys = ["call.rx_calls", "call.rx_voice_bursts", "call.rx_lost_frames", "call.rx_late_entries",
+            "call.rx_ts_dropped"]
+    after = radio.dmr_call_ended(keys)
+    d = counter_deltas(before, after, keys)
     print("radio deltas:", d)
     assert d["call.rx_ts_dropped"] == 0, d
     assert d["call.rx_calls"] == CALLS and d["call.rx_late_entries"] == 0, d
@@ -118,8 +116,7 @@ def test_dmr_rx_sender_change(radio, sdr_bench, pytestconfig):
             _, before = radio.counters()
             sdr_bench.voice_call(freq, cc, tg, private=private, superframes=SENDER_SUPERFRAMES, headers=3, family=family, late=late,
                                  lead_ms=lead, src=3100100 + i)
-            radio.dmr_call_ended()
-            _, after = radio.counters()
+            after = radio.dmr_call_ended(keys)
             d = counter_deltas(before, after, keys)
             # A late entry may also lose a superframe to the receiver's restart (gotchas.md 1.15)
             want = late_entry_bursts(late, SENDER_SUPERFRAMES) - 6 if late else 6 * SENDER_SUPERFRAMES

@@ -650,7 +650,8 @@ checks reported as not judged when the receiver clips, and the bench modem's tri
   unless the backup protocol is what it checks, and then keeps the data in memory: it writes its own HIL data and
   leaves it.
 - Use the `radio` fixture (an `rfoundry_hil.Radio`); the autouse `restore_radio` fixture snapshots the radio's channel or
-  VFO, zone, power, squelch and monitor before the test and puts them back afterwards, and releases PTT. A test that
+  VFO (with the VFO's frequency and mode, and in DMR its color code, slot and talk target), zone, power, squelch and
+  monitor before the test and puts back what changed afterwards, and releases PTT. A test that
   changes the VFO's frequency wraps that in `with radio.vfo_session():` (the VFO frequency isn't visible while on a
   channel). The session puts the VFO in FM and puts its frequency and mode back afterwards; `vfo_session(mode=None)`
   keeps the mode. The VFO's mode, color code, slot and talk target are its own settings and outlive a power cycle,
