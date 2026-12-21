@@ -7725,10 +7725,6 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
 	sb_init(&b, out, len);
 	switch (s->type) {
 	case ST_TOGGLE:
-		// GPS reads Off on a radio without one (#349). Only shown so: the stored value stays, as the module is
-		// detected after start-up and the driver follows the setting once it is heard (position.md 2)
-		if (s->id == UI_SET_GPS && !board_has_gps())
-			v = 0;
 		sb_str(&b, v ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		break;
 	case ST_LIST:
@@ -7893,8 +7889,12 @@ static void group_item(uint16_t i, ui_item_t *it)
 		return;
 	str_copy(it->label, sizeof it->label, set_name(s, false));
 	bool edit = set_editing && i == ui_frame()->focus;
+	const char *why = set_why_not(s);
+	// A switch the radio or build lacks reads Off (#349: GPS). Only shown so: the stored value stays, as a module
+	// can be detected after start-up and its driver follows the setting once heard (position.md 2)
+	int32_t v = edit ? set_value : why != NULL && s->type == ST_TOGGLE ? 0 : ui_svc_setting_get(s->id);
 	if (s->type != ST_ACTION)
-		set_value_text(s, edit ? set_value : ui_svc_setting_get(s->id), it->value, sizeof it->value);
+		set_value_text(s, v, it->value, sizeof it->value);
 	else if (s->id == SA_LANGUAGE)
 		str_copy(it->value, sizeof it->value, lang_name(lang_current()));
 #if CONFIG_SIG_TONES
@@ -7907,7 +7907,7 @@ static void group_item(uint16_t i, ui_item_t *it)
 		strcpy(it->value, "AGC");
 	if (edit)
 		it->flags |= UI_ITEM_EDIT;
-	if (set_why_not(s) != NULL)
+	if (why != NULL)
 		it->flags |= UI_ITEM_DIM;
 }
 

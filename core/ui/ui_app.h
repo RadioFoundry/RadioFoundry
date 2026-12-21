@@ -61,5 +61,6 @@ typedef struct {
 void ui_app_status(ui_app_status_t *st);
 // The label of the focused row on a list screen ("" otherwise), for scripted checks
 const char *ui_app_focus_label(void);
+const char *ui_app_focus_value(void);	// the focused row's value text ("" if none)
 
 #endif

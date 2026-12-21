@@ -3090,19 +3090,32 @@ static void draw_screen(void)
 		list_draw(d);
 }
 
-static const char *focus_label(void)
+// The focused row of a list screen, NULL on any other screen
+static const ui_item_t *focus_item(void)
 {
 	static ui_item_t it;
 	const ui_scr_def_t *d = ui_scr[stack[sp].scr];
 	if (!(d->flags & SF_LIST) || d->count == NULL || stack[sp].focus >= d->count())
-		return "";
+		return NULL;
 	list_item(d, stack[sp].focus, &it);
-	return it.label;
+	return &it;
+}
+
+static const char *focus_label(void)
+{
+	const ui_item_t *it = focus_item();
+	return it != NULL ? it->label : "";
 }
 
 const char *ui_app_focus_label(void)
 {
 	return focus_label();
+}
+
+const char *ui_app_focus_value(void)
+{
+	const ui_item_t *it = focus_item();
+	return it != NULL ? it->value : "";
 }
 
 void ui_app_status(ui_app_status_t *s)

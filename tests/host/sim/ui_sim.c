@@ -61,6 +61,7 @@
 //   autolock:<s>        Settings > Keys > Auto lock: s seconds, 0 off
 //   battery:<pct>       the battery reads pct; offfailed: auto power off couldn't switch off
 //   foreign             the codeplug is another firmware's: a channel write asks first (codeplug-foreign)
+//   novocopts           the vocoder takes no AGC or noise reduction (an SCT radio), until the next reset
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
 //                       aes_key, not_dmr or data_encrypted
@@ -78,6 +79,7 @@
 //   shot:<name>         save the screen (sim_set_shot_dir)
 //   expect:<key>=<value>   check (see check()); value "*" = anything; shows=<text> / hides=<text>: a drawn
 //                          text contains it / none does; markafter=<text> / nomarkafter=<text>: a mark is drawn just right of it / none is;
+//                          focusvalue=<text>: the focused row's value text;
 //                          centered=<text>: a text that contains it is centered on the screen, to a character cell
 #include <stdio.h>
 #include <stdlib.h>
@@ -482,7 +484,11 @@ static void afsk_tx_stop(void) {}
 static const hal_afsk_t afsk = { .tx_start = afsk_tx_start, .tx_busy = afsk_tx_busy, .tx_stop = afsk_tx_stop };
 // A vocoder with encode options (Settings > Talk & listen > Mic AGC and Mic noise reduction are live); only options()
 // is called
-static uint32_t v_options(void) { return VOCODER_OPT_NOISE_REDUCTION | VOCODER_OPT_TONE_FRAMES | VOCODER_OPT_AGC; }
+static bool sim_no_vocopts;	// novocopts
+static uint32_t v_options(void)
+{
+	return VOCODER_OPT_TONE_FRAMES | (sim_no_vocopts ? 0u : VOCODER_OPT_NOISE_REDUCTION | VOCODER_OPT_AGC);
+}
 static const hal_vocoder_t vocoder = { .options = v_options };
 
 // A receiver that does AM (the "am" token): radio_am_channel() reads only that rx_am is there
@@ -3041,6 +3047,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	ui_layout_init();
 	memset(&view, 0, sizeof view);
 	memset(&sim_rec, 0, sizeof sim_rec);
+	sim_no_vocopts = false;
 #if CONFIG_DMR_AES
 	sim_aes_keys = false;
 #endif
@@ -3333,6 +3340,7 @@ static bool check(const char *kv, char *err, size_t len)
 	bool prefix = false;
 	if (strcmp(key, "screen") == 0) snprintf(got, sizeof got, "%s", s.screen);
 	else if (strcmp(key, "focus") == 0) { snprintf(got, sizeof got, "%s", ui_app_focus_label()); prefix = true; }
+	else if (strcmp(key, "focusvalue") == 0) snprintf(got, sizeof got, "%s", ui_app_focus_value());
 	else if (strcmp(key, "zone") == 0) snprintf(got, sizeof got, "%u", view.zone_index);
 	else if (strcmp(key, "pos") == 0) snprintf(got, sizeof got, "%u", view.zone_pos + 1u);
 	else if (strcmp(key, "vfo") == 0) snprintf(got, sizeof got, "%u", view.vfo);
@@ -4233,6 +4241,10 @@ static bool run_token(char *t, char *err, size_t len)
 		ev.kind = UI_EV_POWER_OFF_FAILED;
 		ui_notify(&ev);
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "novocopts") == 0) {
+		sim_no_vocopts = true;
 		return true;
 	}
 #if CONFIG_DMR_AES

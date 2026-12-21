@@ -994,6 +994,11 @@ static const flow_t flows[] = {
 	{ "S hear all by default", "ok 7 3 down down down down down down down down ok long:back", "up up", "hearall=1 pos=5", 2, false },
 	{ "S hear all by default: BACK", "ok 7 3 down down down down down down down down ok long:back up up", "back", "hearall=0", 1, false },
 	{ "S mic noise reduction off", "", "ok 7 3 down down down down down down down ok", "set70=0", 11, false },
+	// A vocoder without noise reduction: the row reads Off though the setting is on, is dimmed and says why
+	{ "S mic noise reduction not on this radio", "novocopts ok 7 3 down down down down down down down", "",
+	  "set70=1 focus=Mic_noise_reduction focusvalue=Off", 0, false },
+	{ "S mic noise reduction not on this radio: OK", "novocopts ok 7 3 down down down down down down down", "ok",
+	  "set70=1 toast=Not_on_this_radio", 1, false },
 	// Mic AGC on: Mic gain (the row above) shows "AGC", is dimmed and says why
 	{ "S mic AGC on", "", "ok 7 3 down down down down down down ok", "set71=1 shows=AGC", 10, false },
 	{ "S mic gain while AGC is on", "ok 7 3 down down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },

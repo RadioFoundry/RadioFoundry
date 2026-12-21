@@ -504,7 +504,9 @@ at 6, 8, 11 and 13 pixels, the tallest no taller than the bars, so it keeps the 
 the waves' width, so the strip doesn't move when a fix comes. On is what the position service was last told
 (`position_gps_enabled`), so a change from the debug link counts as one from the menu. The UI checks once a second
 (`ui_state_t.gps`, debug link view key `ui.gps`). On a radio without a GPS, Settings > Location > GPS reads Off whatever is stored: the
-stored value stays, as the module is detected after start-up and its driver follows the setting once heard.
+stored value stays, as the module is detected after start-up and its driver follows the setting once heard. Every
+on/off setting the radio or build can't use (dimmed, OK says why) reads Off the same way, such as Mic noise reduction
+and Mic AGC on a vocoder without them.
 
 Small displays (under 200 px tall) merge a screen's title into the status strip: the state pill shows only when not
 idle, the bars, the GPS icon and the battery (icon and percent) give way, so the title is centered across the whole row; the lock

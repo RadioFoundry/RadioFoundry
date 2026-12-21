@@ -20,7 +20,7 @@ The bottom line of most screens is the hint row. It shows what the nearest keys 
 its right end, above the **Back** key.
 
 Menus initially select the first available item. You can still move to a dimmed item and press **OK** to see why
-it is unavailable. **Back** restores your previous menu selection.
+it is unavailable. A dimmed on/off setting reads Off, because the radio can't use it. **Back** restores your previous menu selection.
 
 ## Key reference
 
