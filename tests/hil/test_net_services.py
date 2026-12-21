@@ -280,7 +280,13 @@ def test_tftp_write(radio, pytestconfig):
             cps_client.set_channel_name(edited, number, "HIL TFTP")
             written["old"] = ch["name"]
             t0 = time.monotonic()
-            tftp_client.put(radio_ip, "codeplug.bin", bytes(edited[:IMAGE]), blksize=BLKSIZE)
+            try:
+                tftp_client.put(radio_ip, "codeplug.bin", bytes(edited[:IMAGE]), blksize=BLKSIZE)
+            except tftp_client.TftpError as e:
+                # docs/spec/tftp.md: a codeplug.bin write needs a staging area that holds the whole image
+                if "no staging area" in str(e):
+                    skip("no_hw", f"the radio has no staging area for a TFTP codeplug write ({e})")
+                raise
             t_put = time.monotonic() - t0
             back = _read_image(radio_ip)
             d = cps_client.compare(edited, back, QDMR)
