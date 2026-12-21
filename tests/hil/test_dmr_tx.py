@@ -27,14 +27,14 @@ transmission (from its first voice LC header, by source ID):
 - talker alias: when the channel sends one (dmr.tx_alias not empty), the alias assembled from the embedded talker
   alias LCs (FLCO 4-7) on air equals it.
 
-test_dmr_tx_talker_alias (also --allow-codeplug-write): the test channel's talker alias flag (TS1 text) is turned on
-over CPS (backed up first, restored and verified afterwards, test_cps.codeplug_edited); dmr.alias_tx=1 and
+test_dmr_tx_talker_alias (also --allow-codeplug-write): the HIL zone's DMR channel's talker alias flag (TS1 text) is
+turned on for the test (Radio.hil_edit, taken back after); dmr.alias_tx=1 and
 dmr.tx_alias = the radio name; a 4 s over: the alias the SDR decodes from the embedded LCs and the one the bench
 modem's listener assembles equal dmr.tx_alias (at least one of the two must have heard it complete; both, when they
 did, must agree), call.tx_alias_lcs grew.
 
-test_dmr_tx_after_toned_fm_channel (also --allow-codeplug-write): the zone position next to the test channel becomes
-an FM channel on --dmr-freq with a 233.6 Hz receive CTCSS tone (backed up first, restored and verified afterwards). Three
+test_dmr_tx_after_toned_fm_channel: the HIL zone's receive-only FM channel on --dmr-freq with a 233.6 Hz receive CTCSS
+tone (hil_channels "fm_tone"). Three
 times: the radio receives on that FM channel for 1.5 s, goes back to the DMR test channel and keys a 2 s over. Every
 over must reach the air: the SDR decodes voice bursts from the radio's ID, or the bench modem hears its call. The
 radio's own counters (call.tx_calls + 1) are not enough: an FM receive tone left on in the RF chip keyed the chip's
@@ -60,8 +60,8 @@ test_dmr_tx_encode_options: per vocoder encode option set (0x3 = the default fla
 over is the word (where the board reports it), and the options in force before are back afterwards. The AMBE
 parameter statistics of what the bench modem heard (a quiet room, nobody talking) are printed, not judged.
 
-test_dmr_tx_split_repeater (also --allow-codeplug-write and --split-tx-mhz): the test channel's TX frequency is set to
---split-tx-mhz over CPS (backed up first, restored and verified afterwards), so the channel is a repeater pair: RX
+test_dmr_tx_split_repeater (also --allow-codeplug-write and --split-tx-mhz): the HIL zone's DMR channel's TX frequency is set
+to --split-tx-mhz for the test (Radio.hil_edit, taken back after), so the channel is a repeater pair: RX
 --dmr-freq, TX --split-tx-mhz. The bench modem is a duplex repeater on that pair (a bench_repeater job, input
 --split-tx-mhz, output --dmr-freq), down at the key-up. A 4 s over: the radio sends its wake-up (BS_Dwn_Act, seen by
 the SDR on --split-tx-mhz) and listens; the repeater keys its outbound 0.6 s after the key-up, inside the first listen
@@ -358,30 +358,22 @@ def test_dmr_tx_bursts_clean(radio, sdr_bench, pytestconfig):
 @pytest.mark.bench_service
 @pytest.mark.sdr_or_modem
 @pytest.mark.codeplug_write
-def test_dmr_tx_talker_alias(radio, sdr_bench, pytestconfig, backup_dir):
+def test_dmr_tx_talker_alias(radio, sdr_bench, pytestconfig):
     if "DMR_TALKER_ALIAS" not in radio.features():
         skip("not_built", "built without CONFIG_DMR_TALKER_ALIAS")
     import cps_client
-    from test_cps import codeplug_edited
     freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig, channel=True)     # the edit is to a stored channel
     if d.get("dmr.ts") != "1":
         skip("state", "the test channel is on TS2: the edit sets the TS1 flag")
     number = int(radio.core()["channel_number"])
-    call = rig(pytestconfig, "callsign")
-
-    def edit(img):
-        cps_client.set_channel_alias(img, number, ts1=True)
-        # The alias is the radio name: a codeplug without one (a test codeplug made without --call) gets the callsign
-        if call and all(b in (0x00, 0xFF) for b in img[cps_client.GENERAL:cps_client.GENERAL + 8]):
-            raw = call.encode("ascii")[:8]
-            img[cps_client.GENERAL:cps_client.GENERAL + 8] = raw + b"\xff" * (8 - len(raw))
 
     _, before = radio.counters()
-    with codeplug_edited(radio, backup_dir, edit, "alias"):
+    with radio.hil_edit(lambda img: cps_client.set_channel_alias(img, number, ts1=True)):
         v = radio.wait_for(lambda x: x.get("dmr.alias_tx") == "1", timeout=5, sections=("dmr",),
                            what="talker alias TX on (dmr.alias_tx)")
         alias = v.get("dmr.tx_alias", "")
-        assert alias, "dmr.alias_tx=1 but dmr.tx_alias is empty (no radio name in the codeplug?)"
+        if not alias:
+            skip("state", "the codeplug has no radio name: the talker alias is the radio name")
         sdr, heard = _over(radio, sdr_bench, freq, cc, 4.0, "hil_dmr_alias")
     _, after = radio.counters()
     radio.wait_for(lambda x: x.get("dmr.alias_tx") == "0", timeout=5, sections=("dmr",), what="alias TX off again")
@@ -601,12 +593,11 @@ def _repeated_slots(outbound):
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.codeplug_write
-def test_dmr_tx_split_repeater(radio, sdr_bench, pytestconfig, backup_dir):
+def test_dmr_tx_split_repeater(radio, sdr_bench, pytestconfig):
     split = pytestconfig.getoption("--split-tx-mhz")
     if not split:
         skip("opt_in", "give the split channel's TX frequency: --split-tx-mhz MHz (one you may transmit on)")
     import cps_client
-    from test_cps import codeplug_edited
     freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig, channel=True)     # the split is a stored channel's
     if abs(split - freq) < 0.0125:
         skip("opt_in", "--split-tx-mhz must differ from --dmr-freq")
@@ -616,7 +607,7 @@ def test_dmr_tx_split_repeater(radio, sdr_bench, pytestconfig, backup_dir):
     number = int(radio.core()["channel_number"])
     tx_hz = round(split * 1e6)
     samples = []        # (s since key-up, dmr.phase, dmr.repeater_up, dmr.tx_error) while PTT is held
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_tx(img, number, tx_hz), "split"):
+    with radio.hil_edit(lambda img: cps_client.set_channel_tx(img, number, tx_hz)):
         v = radio.wait_for(lambda x: x.get("tx_hz") == str(tx_hz), timeout=5, what="the channel's TX frequency")
         assert v.get("rx_hz") == str(round(freq * 1e6)), v.get("rx_hz")
         def one_call():

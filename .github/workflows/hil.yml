@@ -75,7 +75,7 @@ jobs:
           else
             [ "$RF" = true ] && o="$o --allow-rf --allow-service-stop"
             [ "$USB" = true ] && o="$o --allow-usb-switch"
-            [ "$CPW" = true ] && o="$o --allow-codeplug-write --codeplug-backup-dir $RUNNER_TEMP/codeplug-backup"
+            [ "$CPW" = true ] && o="$o --allow-codeplug-write --iddb-backup-dir $RUNNER_TEMP/iddb-backup"
             [ "$REBOOT" = true ] && o="$o --allow-reboot"
             o="$o $EXTRA"
           fi

@@ -173,3 +173,193 @@ def plan(img, wanted, end=None):
     if (img[0x806F] <= 4) != (layout <= 4):
         raise PlanError("the HIL zone would change the codeplug's zone layout")
     return slot, {k: members.index(n) for k, n in numbers.items()}
+
+
+# --- Edits for one test (Radio.hil_edit): only the harness's own entries, put back by undo, never a backup ---
+
+def owned_channel(before, after, n):
+    """A channel record an edit may change: named "HIL ..." (the HIL zone's, or a scratch one the edit adds in a free
+    record), or free before and after"""
+    if _used(before, n):
+        return cps_client.decode_channel(before, n)["name"].startswith("HIL ")
+    return not _used(after, n) or cps_client.decode_channel(after, n)["name"].startswith("HIL ")
+
+
+def owned_zone(before, after, slot):
+    """A zone record an edit may change: a zone named "HIL ..." (the HIL zone, or a scratch one in a free slot)"""
+    if _zone_used(before, slot):
+        return _zone_name(before, slot).startswith(ZONE_NAME)
+    return not _zone_used(after, slot) or _zone_name(after, slot).startswith(ZONE_NAME)
+
+
+def scratch_zone(img, name, records):
+    """img with a scratch zone of new channels for one test, edited under Radio.hil_edit: records ([(name, 56-byte
+    record)], names "HIL ...") in free channel records below the HIL zone's channels (inside the codeplug's end, as
+    those are), and a zone name ("HIL ...") holding them in order, in the slot after the last zone in use (no zone of
+    the user's changes its index). Returns (zone slot, [channel numbers])."""
+    assert name.startswith(ZONE_NAME + " ") and all(n.startswith("HIL ") for n, _ in records), "not a HIL name"
+    hil = [n for n in range(1, CHANNELS + 1)
+           if _used(img, n) and cps_client.decode_channel(img, n)["name"].startswith("HIL ")]
+    if not hil:
+        raise PlanError("no HIL zone: the scratch channels go below its channels")
+    free = [n for n in range(min(hil) - 1, 0, -1) if not _used(img, n)][:len(records)]
+    if len(free) < len(records):
+        raise PlanError(f"the codeplug has no {len(records)} free channel records")
+    per, size = _zone_size(img)
+    if len(records) > per:
+        raise PlanError(f"{len(records)} channels, a zone holds {per}")
+    for n, (ch, rec) in zip(free, records):
+        _, at = cps_client.channel_addr(n)
+        img[at:at + cps_client.CHANNEL_SIZE] = rec
+        cps_client.set_channel_name(img, n, ch)
+        _set_used(img, n)
+    last = max(z for z in range(ZONE_SLOTS) if _zone_used(img, z))
+    if last + 1 >= ZONE_SLOTS:
+        raise PlanError("no free zone slot after the codeplug's last zone")
+    slot = last + 1
+    base = cps_client.ZONE_DATA + slot * size
+    rec = name.encode("ascii").ljust(16, b"\xff") + b"".join(n.to_bytes(2, "little") for n in free)
+    img[base:base + size] = rec.ljust(size, b"\0")
+    img[cps_client.ZONE_BITMAP + slot // 8] |= 1 << (slot % 8)
+    return slot, free
+
+
+def leftovers(img):
+    """img without what a test stopped in the middle of Radio.hil_edit left: scratch zones named "HIL ..." (not the
+    HIL zone) and channels named "HIL ..." that the HIL zone doesn't hold are freed, and the tags of the HIL zone's
+    channels leave a valid settings area (its channels have none). Returns what it removed, for the log."""
+    removed = []
+    lo, hi = cps_client.SETTINGS_AREA
+    members = set()
+    for slot in range(ZONE_SLOTS):
+        if not _zone_used(img, slot):
+            continue
+        name = _zone_name(img, slot)
+        if name == ZONE_NAME:
+            members |= set(next(m for s, _, m in cps_client.zones(img) if s == slot))
+        elif name.startswith(ZONE_NAME + " "):
+            img[cps_client.ZONE_BITMAP + slot // 8] &= ~(1 << (slot % 8)) & 0xFF
+            removed.append(f"zone {name!r}")
+    hil = []
+    for n in range(1, CHANNELS + 1):
+        if _used(img, n) and cps_client.decode_channel(img, n)["name"].startswith("HIL "):
+            if n in members:
+                hil.append(n)
+            else:
+                bitmap, _ = cps_client.channel_addr(n)
+                i = (n - 1) % cps_client.CHANNELS_PER_BANK
+                img[bitmap + i // 8] &= ~(1 << (i % 8)) & 0xFF
+                removed.append(f"channel {n}")
+    if len(img) >= hi and cps_client.area_state(img[lo:hi]) == "valid":
+        entries = area_entries(img[lo:hi])
+        tags = [k for k in entries if k - KEY_CH_TAG + 1 in hil]
+        if tags:
+            for k in tags:
+                del entries[k]
+            img[lo:hi] = area_build(img[lo:hi], entries)
+            removed += [f"tag of channel {k - KEY_CH_TAG + 1}" for k in tags]
+    return removed
+
+
+def area_entries(area):
+    """{key: value} of a valid settings area's entries (codeplug-settings.md 2), in their order"""
+    b = bytes(area)
+    hdr, n = b[5], int.from_bytes(b[6:8], "little")
+    out, at = {}, 0
+    while at < n:
+        key = int.from_bytes(b[hdr + at:hdr + at + 2], "little")
+        ln = int.from_bytes(b[hdr + at + 2:hdr + at + 4], "little")
+        out[key] = b[hdr + at + 4:hdr + at + 4 + ln]
+        at += 4 + ln
+    return out
+
+
+def area_build(area, entries):
+    """area's header with entries ({key: value}) as its data: length and CRC updated, the rest erased"""
+    import zlib
+    b = bytes(area)
+    hdr = b[5]
+    data = b"".join(k.to_bytes(2, "little") + len(v).to_bytes(2, "little") + v for k, v in entries.items())
+    head = bytearray(b[:hdr])
+    head[6:8] = len(data).to_bytes(2, "little")
+    head[8:12] = zlib.crc32(data).to_bytes(4, "little")
+    out = bytes(head) + data
+    if len(out) > len(b):
+        raise PlanError("the settings area is full")
+    return out + b"\xff" * (len(b) - len(out))
+
+
+KEY_CH_TAG = 0x0400             # codeplug-settings.md 3: channel tags, 0x0400 + channel - 1
+
+
+def _where(a):
+    """("channel", n, bitmap?) / ("zone", slot, bitmap?) / None for an image address in the HIL regions"""
+    for k in range(BANKS):
+        bitmap, rec = cps_client.channel_addr(1 + k * cps_client.CHANNELS_PER_BANK)
+        if bitmap <= a < bitmap + 16:
+            return "channel", 1 + k * cps_client.CHANNELS_PER_BANK + (a - bitmap) * 8, True
+        if rec <= a < rec + cps_client.CHANNELS_PER_BANK * cps_client.CHANNEL_SIZE:
+            return "channel", 1 + k * cps_client.CHANNELS_PER_BANK + (a - rec) // cps_client.CHANNEL_SIZE, False
+    if cps_client.ZONE_BITMAP <= a < cps_client.ZONE_DATA:
+        return "zone", (a - cps_client.ZONE_BITMAP) * 8, True
+    return None
+
+
+def check_edit(before, after):
+    """What an edit changes outside the harness's own entries (a list of problems, empty when none): bytes of a
+    channel or zone of the user's, or a settings area entry other than a HIL channel's tag. A new entry (a key the
+    area didn't hold) is the edit's own."""
+    problems = []
+    lo, hi = cps_client.SETTINGS_AREA
+    _, size = _zone_size(before)
+    for s, e in REGIONS:
+        for a in range(s, e):
+            diff = before[a] ^ after[a]
+            if not diff:
+                continue
+            w = _where(a)
+            if w is None and cps_client.ZONE_DATA <= a < cps_client.ZONE_DATA + ZONE_SLOTS * size:
+                w = ("zone", (a - cps_client.ZONE_DATA) // size, False)
+            if w is None:
+                problems.append(f"{a:#x}: not a channel or zone record")
+                continue
+            kind, first, bitmap = w
+            items = [first + i for i in range(8) if diff >> i & 1] if bitmap else [first]
+            for x in items:
+                ok = owned_channel(before, after, x) if kind == "channel" else owned_zone(before, after, x)
+                if not ok:
+                    problems.append(f"{a:#x}: {kind} {x} is the user's")
+    if bytes(before[lo:hi]) != bytes(after[lo:hi]):
+        if cps_client.area_state(before[lo:hi]) != "valid":
+            problems.append("the settings area isn't valid: an edit there can't be undone")
+        else:
+            was, now = area_entries(before[lo:hi]), area_entries(after[lo:hi])
+            for key, v in was.items():
+                if now.get(key) != v:
+                    n = key - KEY_CH_TAG + 1
+                    if not (1 <= n <= CHANNELS and owned_channel(before, after, n)):
+                        problems.append(f"settings area key {key:#06x} is the user's")
+    return sorted(set(problems))
+
+
+def undo(now, before, edited):
+    """now (what the radio holds after the test) with the edit taken back: every bit the edit changed back to
+    before's, and in the settings area the entries it added removed and those it changed restored, leaving what the
+    radio itself changed since"""
+    out = bytearray(now)
+    lo, hi = cps_client.SETTINGS_AREA
+    for s, e in REGIONS:
+        for a in range(s, e):
+            mask = before[a] ^ edited[a]
+            if mask:
+                out[a] = (now[a] & ~mask & 0xFF) | (before[a] & mask)
+    if bytes(before[lo:hi]) != bytes(edited[lo:hi]) and cps_client.area_state(now[lo:hi]) == "valid":
+        was, mine, cur = area_entries(before[lo:hi]), area_entries(edited[lo:hi]), area_entries(now[lo:hi])
+        for key in mine:
+            if key not in was:
+                cur.pop(key, None)
+        for key, v in was.items():
+            if mine.get(key) != v:
+                cur[key] = v
+        out[lo:hi] = area_build(now[lo:hi], cur)
+    return out

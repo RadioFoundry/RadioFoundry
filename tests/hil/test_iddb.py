@@ -8,7 +8,7 @@ are read (records from the start, middle and end; three record pages of format C
 The database the radio holds is the test data when it is in the format the test needs. When it isn't (or there is
 none), the test skips, unless the run passes --allow-codeplug-write: then the blocks a synthetic database of that
 format takes (600 made-up records, tools/iddb_write.py, a few blocks at the start of area 1) are backed up to
---codeplug-backup-dir (default the test's tmp directory) as iddb-<format>.bak, the synthetic database is written
+--iddb-backup-dir (default the test's tmp directory) as iddb-<format>.bak, the synthetic database is written
 over the fast protocol in the order of iddb-compact.md 4.3 (the header block erased first, written last), checked
 as above, and the backup written back in a finally block and read back byte for byte. The rest of the radio's
 database is never written. Should a run stop before the restore (the process killed, the cable pulled), the radio
@@ -23,7 +23,7 @@ import iddb_read
 import iddb_write
 
 
-def check_database(radio, want_format, pytestconfig, backup_dir):
+def check_database(radio, want_format, pytestconfig, iddb_backup_dir):
     if "DMR" not in radio.features():
         skip("not_built", "built without CONFIG_DMR: no ID database")
     if "CPS_FAST" not in radio.features():
@@ -48,7 +48,7 @@ def check_database(radio, want_format, pytestconfig, backup_dir):
             if not all(fi["flash_start"] <= a and a + cps_fast.BLOCK <= fi["end"] for a in synthetic):
                 skip("state", f"the radio holds {held}; a synthetic format {want_format} database would reach past "
                               f"its image end {fi['end']:#x}")
-            path = os.path.join(backup_dir, f"iddb-{want_format}.bak")
+            path = os.path.join(iddb_backup_dir, f"iddb-{want_format}.bak")
             backup = iddb_write.save(link, synthetic, path)
             print(f"\n# the radio holds {held}: blocks {[hex(a) for a in backup]} backed up to {path}; "
                   f"by hand: python3 tools/iddb_write.py restore {path}")
@@ -107,15 +107,15 @@ def lookups(link, want_format, info, want=None):
 
 
 @pytest.mark.feature("dmr_iddb")
-def test_iddb_lookup_format_n(radio, pytestconfig, backup_dir):
-    check_database(radio, "N", pytestconfig, backup_dir)
+def test_iddb_lookup_format_n(radio, pytestconfig, iddb_backup_dir):
+    check_database(radio, "N", pytestconfig, iddb_backup_dir)
 
 
 @pytest.mark.feature("iddb_compact")
-def test_iddb_lookup_format_c(radio, pytestconfig, backup_dir):
+def test_iddb_lookup_format_c(radio, pytestconfig, iddb_backup_dir):
     if "IDDB_COMPACT" not in radio.features():
         skip("not_built", "built without CONFIG_IDDB_COMPACT")
-    check_database(radio, "C", pytestconfig, backup_dir)
+    check_database(radio, "C", pytestconfig, iddb_backup_dir)
 
 
 def radioid_records(path):
@@ -186,7 +186,7 @@ def room_edges(fi, room):
 
 
 @pytest.mark.feature("iddb_compact")
-def test_iddb_room_edges(radio, pytestconfig, backup_dir):
+def test_iddb_room_edges(radio, pytestconfig, iddb_backup_dir):
     """The database room's edges written with pseudorandom bytes and read back (room_edges: 8 blocks, seconds),
     then put back as they were. What the room's size rests on, quickly: its end (cps_fast INFO) is really
     there, and a NAND range mapped in reads back what was written, a block written alone too. The whole room:
@@ -207,13 +207,13 @@ def test_iddb_room_edges(radio, pytestconfig, backup_dir):
             blocks = {a: rnd.randbytes(cps_fast.BLOCK) for a in room_edges(fi, room)}
             print(f"\n# room {len(room) * cps_fast.BLOCK / 2**20:.1f} MB, end {fi['end']:#x}: blocks "
                   f"{[hex(a) for a in blocks]}")
-            write_room(link, blocks, os.path.join(backup_dir, "iddb-edges.bak"), before)
+            write_room(link, blocks, os.path.join(iddb_backup_dir, "iddb-edges.bak"), before)
         finally:
             link.close()
 
 
 @pytest.mark.feature("iddb_compact")
-def test_iddb_whole_room(radio, pytestconfig, backup_dir):
+def test_iddb_whole_room(radio, pytestconfig, iddb_backup_dir):
     """The database's whole room, area 1 and area 2 up to the image end (cps_fast INFO), written and read back: a
     synthetic format C database the size of RadioID's list (or the room), or RadioID's own list (--iddb-users), and
     the blocks past its end with pseudorandom bytes. Then the lookups above (the database's start, middle and end),
@@ -270,6 +270,6 @@ def test_iddb_whole_room(radio, pytestconfig, backup_dir):
                 last = link.iddb(last_id)
                 assert last["found"] and last["text"] == last_text[:48], f"the last record {last_id}: {last}"
 
-            write_room(link, blocks, os.path.join(backup_dir, "iddb-room.bak"), before, check)
+            write_room(link, blocks, os.path.join(iddb_backup_dir, "iddb-room.bak"), before, check)
         finally:
             link.close()

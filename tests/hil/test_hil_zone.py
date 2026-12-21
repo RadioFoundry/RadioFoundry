@@ -98,3 +98,77 @@ def test_channels_past_the_end_not_taken():
     hil_zone.plan(img, wanted(["dmr"]), end=bank8)
     members = next(m for s, name, m in cps_client.zones(img) if name == hil_zone.ZONE_NAME)
     assert members == [896]     # the last channel of bank 7
+
+
+def hil_codeplug():
+    img = user_codeplug()
+    lo, hi = cps_client.SETTINGS_AREA
+    img[lo:hi] = hil_zone.area_build(b"RFKV\x01\x10" + bytes(10) + b"\xff" * (hi - lo - 16), {0x0010: b"\x01"})
+    assert cps_client.area_state(img[lo:hi]) == "valid"
+    hil_zone.plan(img, wanted(["dmr", "watch"]))
+    return img
+
+
+def test_edit_of_a_hil_channel_and_its_tag_is_allowed_and_undone():
+    before = hil_codeplug()
+    lo, hi = cps_client.SETTINGS_AREA
+    edited = bytearray(before)
+    cps_client.set_channel_tx(edited, 1024, 438_750_000)
+    entries = hil_zone.area_entries(edited[lo:hi])
+    entries[hil_zone.KEY_CH_TAG + 1024 - 1] = b"\x02\xff"
+    edited[lo:hi] = hil_zone.area_build(edited[lo:hi], entries)
+    assert hil_zone.check_edit(before, edited) == []
+    # The radio changed a setting of its own meanwhile: the undo keeps it
+    now = bytearray(edited)
+    entries = hil_zone.area_entries(now[lo:hi])
+    entries[0x0010] = b"\x02"
+    now[lo:hi] = hil_zone.area_build(now[lo:hi], entries)
+    out = hil_zone.undo(now, before, edited)
+    assert hil_zone.area_entries(out[lo:hi]) == {0x0010: b"\x02"}
+    assert bytes(out[:lo]) == bytes(before[:lo]) and bytes(out[hi:]) == bytes(before[hi:])
+
+
+def test_edit_of_the_users_entries_is_refused():
+    before = hil_codeplug()
+    lo, hi = cps_client.SETTINGS_AREA
+    edited = bytearray(before)
+    cps_client.set_channel_tx(edited, 1, 438_250_000)          # a channel of the user's
+    assert any("channel 1 " in p for p in hil_zone.check_edit(before, edited))
+    edited = bytearray(before)
+    entries = hil_zone.area_entries(edited[lo:hi])
+    entries[0x0010] = b"\x05"                                  # a setting of the user's
+    edited[lo:hi] = hil_zone.area_build(edited[lo:hi], entries)
+    assert any("0x0010" in p for p in hil_zone.check_edit(before, edited))
+
+
+def test_scratch_zone_of_new_hil_channels_is_allowed_and_undone():
+    before = hil_codeplug()
+    edited = bytearray(before)
+    rec = cps_client._channel_record("", 438_500_000, 438_500_000, False)
+    slot, numbers = hil_zone.scratch_zone(edited, "HIL mix", [("HIL mix FM", rec), ("HIL mix DMR", rec)])
+    assert slot == 3 and numbers == [1022, 1021]          # after the last zone; below the HIL zone's channels
+    assert cps_client.zones(edited)[-1] == (3, "HIL mix", [1022, 1021])
+    assert hil_zone.check_edit(before, edited) == []
+    assert hil_zone.undo(edited, before, edited) == before
+
+
+def test_scratch_zone_names_must_be_hil():
+    img = hil_codeplug()
+    with pytest.raises(AssertionError):
+        hil_zone.scratch_zone(img, "Mix", [("HIL mix FM", bytes(cps_client.CHANNEL_SIZE))])
+
+
+def test_leftovers_of_a_stopped_edit_removed():
+    clean = hil_codeplug()
+    img = bytearray(clean)
+    rec = cps_client._channel_record("", 438_500_000, 438_500_000, False)
+    hil_zone.scratch_zone(img, "HIL mix", [("HIL mix FM", rec)])
+    lo, hi = cps_client.SETTINGS_AREA
+    entries = hil_zone.area_entries(img[lo:hi])
+    entries[hil_zone.KEY_CH_TAG + 1024 - 1] = b"\x02\xff"
+    img[lo:hi] = hil_zone.area_build(img[lo:hi], entries)
+    gone = hil_zone.leftovers(img)
+    assert gone == ["zone 'HIL mix'", "channel 1022", "tag of channel 1024"]
+    assert cps_client.zones(img) == cps_client.zones(clean) and hil_zone.leftovers(img) == []
+    assert hil_zone.area_entries(img[lo:hi]) == {0x0010: b"\x01"}
+    assert hil_zone.check_edit(clean, img) == []

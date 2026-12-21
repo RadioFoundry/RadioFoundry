@@ -286,6 +286,6 @@ def shots(pytestconfig, tmp_path):
 
 
 @pytest.fixture
-def backup_dir(pytestconfig, tmp_path):
-    """Where codeplug_write tests keep their codeplug backups (--codeplug-backup-dir, else the test's tmp dir)."""
-    return pytestconfig.getoption("--codeplug-backup-dir") or str(tmp_path)
+def iddb_backup_dir(pytestconfig, tmp_path):
+    """Where test_iddb keeps the ID database blocks it backs up (--iddb-backup-dir, else the test's tmp dir)."""
+    return pytestconfig.getoption("--iddb-backup-dir") or str(tmp_path)

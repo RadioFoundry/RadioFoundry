@@ -1113,6 +1113,7 @@ class Radio:
         """Make the codeplug's HIL zone hold the channels wanted ({key: spec}, hil_zone.specs): one read of the channel
         and zone records over the fast codeplug protocol, and a write of only the blocks that changed (none when an
         earlier run left them in place). Skips without the protocol or a stored codeplug. Returns the blocks written."""
+        import cps_client
         import cps_fast
         import hil_zone
         if "CPS_FAST" not in self.features():
@@ -1125,9 +1126,13 @@ class Radio:
             link = cps_fast.open_link(port=port, timeout=3.0)
             try:
                 end = link.info()["end"]
-                regions = [(s, min(e, end)) for s, e in hil_zone.REGIONS if s < end]
+                regions = [(s, min(e, end)) for s, e in sorted(hil_zone.REGIONS + [cps_client.SETTINGS_AREA])
+                           if s < end]
                 img = link.read_image(regions)
                 before = bytes(img)
+                gone = hil_zone.leftovers(img)      # a run stopped inside Radio.hil_edit
+                if gone:
+                    print("rfoundry-hil: removed what a stopped run left: " + ", ".join(gone))
                 try:
                     slot, pos = hil_zone.plan(img, wanted, end)
                 except hil_zone.PlanError as e:
@@ -1144,6 +1149,99 @@ class Radio:
               f"{', '.join(f'{k}@{p}' for k, p in pos.items())}: {blocks} blocks written, "
               f"{time.monotonic() - t:.1f} s")
         return blocks
+
+    def _fast(self, job):
+        """job(link, regions) over the fast codeplug protocol (the debug link released meanwhile); regions: the HIL
+        zone's records and the codeplug settings area, inside the codeplug's end"""
+        import cps_client
+        import cps_fast
+        import hil_zone
+        if "CPS_FAST" not in self.features():
+            skip("not_built", "built without CONFIG_CPS_FAST: the tests' codeplug edits go through it")
+        with self.released() as port:
+            link = cps_fast.open_link(port=port, timeout=3.0)
+            try:
+                end = link.info()["end"]
+                regions = [(s, min(e, end)) for s, e in sorted(hil_zone.REGIONS + [cps_client.SETTINGS_AREA])
+                           if s < end]
+                return job(link, regions)
+            finally:
+                link.close()
+
+    def codeplug_read(self):
+        """The channel and zone records and the settings area, read once over the fast codeplug protocol, in memory
+        (never saved)"""
+        return self._fast(lambda link, regions: link.read_image(regions))
+
+    @contextlib.contextmanager
+    def hil_edit(self, edit):
+        """A codeplug edit for one test, in the harness's own entries only: edit(image) changes the HIL zone's
+        channels, their tags, or scratch channels and zones named "HIL ..." it adds in free records. Anything of the
+        user's it would change fails the test before a write (hil_zone.check_edit). Written over the fast codeplug
+        protocol (the blocks that differ) and verified; yields (before, edited). Afterwards the edit is taken back from
+        what the radio holds then (hil_zone.undo). Nothing is saved: the user's entries never need restoring."""
+        import hil_zone
+        t = time.monotonic()
+        state = {}
+
+        def write(link, regions):
+            before = link.read_image(regions)
+            edited = bytearray(before)
+            edit(edited)
+            outside = [i for i in range(0, len(edited), 4096) if edited[i:i + 4096] != before[i:i + 4096]
+                       and not all(any(s <= j < e for s, e in regions)
+                                   for j in range(i, i + 4096) if edited[j] != before[j])]
+            assert not outside, f"the edit changes bytes outside the codeplug's records, in the 4 KiB at {outside[0]:#x}"
+            problems = hil_zone.check_edit(before, edited)
+            assert not problems, "the test's codeplug edit reaches the user's entries: " + "; ".join(problems[:5])
+            assert edited != before, "the edit changes nothing"
+            blocks, _ = link.write_image(edited, regions, cache=bytearray(before))
+            bad = link.verify(edited, regions)
+            assert not bad, f"the edit didn't take at blocks {[hex(a) for a in bad]}"
+            state.update(before=bytes(before), edited=bytes(edited), regions=regions, blocks=blocks)
+        self._fast(write)
+        t_write = time.monotonic() - t
+        try:
+            yield state["before"], bytearray(state["edited"])
+        finally:
+            def back(link, regions):
+                now = link.read_image(regions, cache=bytearray(state["edited"]))   # only the blocks that moved
+                out = hil_zone.undo(now, state["before"], state["edited"])
+                n = 0
+                if out != now:
+                    n, _ = link.write_image(out, regions, cache=bytearray(now))
+                    bad = link.verify(out, regions)
+                    assert not bad, f"the edit wasn't taken back at blocks {[hex(a) for a in bad]}"
+                return n
+            t = time.monotonic()
+            n = self._fast(back)
+            print(f"rfoundry-hil: codeplug edit in HIL entries: {state['blocks']} blocks written in {t_write:.1f} s, "
+                  f"{n} put back in {time.monotonic() - t:.1f} s")
+
+    @contextlib.contextmanager
+    def hil_taken_back(self):
+        """For a test in which the radio itself adds HIL entries to its codeplug (a zone share import of the HIL zone):
+        yields the records read before, in memory. Afterwards everything the radio changed is taken back, after a
+        check that only entries named "HIL ..." changed (hil_zone.check_edit). Anything else fails the test and is
+        left as the radio wrote it, for the user to see."""
+        import hil_zone
+        before = self.codeplug_read()
+        try:
+            yield before
+        finally:
+            def back(link, regions):
+                now = link.read_image(regions, cache=bytearray(before))
+                problems = hil_zone.check_edit(before, now)
+                if problems:
+                    return problems
+                if now != before:
+                    out = hil_zone.undo(now, before, now)
+                    link.write_image(out, regions, cache=now)
+                    bad = link.verify(out, regions)
+                    assert not bad, f"the HIL entries weren't taken back at blocks {[hex(a) for a in bad]}"
+                return []
+            problems = self._fast(back)
+            assert not problems, "the radio changed entries of the user's codeplug: " + "; ".join(problems[:5])
 
     def hil_channel(self, key):
         """Select the HIL zone's channel key (a test marked hil_channels(key, ...)) directly, no search. Returns its
@@ -1902,6 +2000,20 @@ class SdrBench:
         if t.req.error is not None:
             self._api_fail(t.req.error, f"FM receive on {freq} MHz")
         return t
+
+    def can_fsk4_symbols(self):
+        """The TX board sends any FSK4 symbols (tx_start("fsk4", hex=...)): fsk4 among its transmit signal modes,
+        and no tx_air list, which a board names when its modem sends only those airs' own frames"""
+        modes = self._api_info().get("signal_modes") or {}
+        return "fsk4" in modes.get("tx", []) and not modes.get("tx_air")
+
+    def need_fsk4_symbols(self):
+        """Skip (bench) unless can_fsk4_symbols: called before any codeplug work, so a test that can't send its
+        signal writes nothing"""
+        if not self.can_fsk4_symbols():
+            modes = self._api_info().get("signal_modes") or {}
+            skip("bench", f"the bench board {self.api} doesn't send arbitrary FSK4 symbols (transmit modes "
+                          f"{modes.get('tx') or 'none'}, airs only {modes.get('tx_air') or 'none'})")
 
     def can_fsk4_rx(self):
         """True when the receive board has a 4-level FSK receiver (the rx op, mode fsk4)"""

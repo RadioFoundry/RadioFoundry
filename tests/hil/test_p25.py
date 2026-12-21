@@ -10,13 +10,12 @@ stack running again.
 
 test_p25_settings: the P25 settings (op 42, RAM only) round trip through the p25 view and are put back.
 
-test_p25_stored_channel (opt-in: --allow-codeplug-write; nothing is sent): the channel on view is made a stored P25
-channel over CPS (p25-codeplug.md 2): its record the safe stand-in, DMR and receive only, and a tag of kind 2 with no
+test_p25_stored_channel (opt-in: --allow-codeplug-write; nothing is sent): the HIL zone's DMR channel is made a stored
+P25 channel over the fast codeplug protocol (Radio.hil_edit) (p25-codeplug.md 2): its record the safe stand-in, DMR and receive only, and a tag of kind 2 with no
 system, receive only, NAC STORED_NAC both ways and normal squelch in the codeplug settings area. The radio must read it
 back as that kind (`ch.kind=2`), run P25 on it (`mode=p25`, `p25.on=1`) with the channel's parameters, not the
 settings' (`p25.run.rx_nac`, `p25.run.tx_nac`, `p25.run.rx_tgid=0`, `p25.run.talkaround` 1 on a simplex or direct-mode
-channel, else 2), and drop it again once the backup is written back. Skipped where the settings area isn't ours to write (not
-valid in the backup) and where the radio can't carry P25 (no P25 in its feature list).
+channel, else 2), and drop it again once the edit is taken back. Skipped where the settings area isn't valid and where the radio can't carry P25 (no P25 in its feature list).
 
 test_p25_stored_channel_tx (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --p25-mhz MHz; the radio
 transmits): the channel on view is made a stored P25 channel that transmits, simplex on --p25-mhz with NAC STORED_NAC,
@@ -77,8 +76,8 @@ test_p25_trunk_tx (opt-in: --allow-rf --allow-service-stop --allow-codeplug-writ
 --p25-voice-mhz MHz; the bench and the radio transmit): the channel on view is made a stored P25 trunked channel over
 CPS (p25-codeplug.md 3, channel-modes.md 7): its record the stand-in on the control channel pair, a tag of kind 3 with
 transmit on, and a system that takes WACN SITE_WACN, system SITE_SYSID, NAC SITE_NAC with one control channel at
---p25-cc-mhz, its inbound frequency --p25-cc-in-mhz (the offset a multiple of 250 kHz) and one identifier. The backup
-is written back afterwards. The bench plays a control channel that p25tool.py cc writes (p25-trunking.md 8) with, in
+--p25-cc-mhz, its inbound frequency --p25-cc-in-mhz (the offset a multiple of 250 kHz) and one identifier, taken back
+afterwards. The bench plays a control channel that p25tool.py cc writes (p25-trunking.md 8) with, in
 turn, one a unit, the answers to the radio's unit and talk group (p25.run.unit_id, p25.run.tx_dst) and a grant of a
 voice channel whose inbound side is --p25-voice-mhz: an answer counts only once the radio asked. Each play is PLAY_S
 long (inside a bench board's key time), and the bench's receive board records one frequency per play, from the request
@@ -103,7 +102,7 @@ board (--bench-api-2) plays that unit's call there, over and over: the two board
 and not together, so neither the grant nor the call has one moment. The radio must hold the control channel, follow
 a grant (p25t.follows) to the voice channel's frequency (p25t.voice_hz), receive the call (p25.rx_calls, at least one
 LDU pair's voice frames, its unit and talk group from the link control, frames played) and be back on the control
-channel while that still plays. The backup is written back afterwards. Skipped as test_p25_trunk_tx is, and without a
+channel while that still plays. The edit is taken back afterwards. Skipped as test_p25_trunk_tx is, and without a
 second transmitter.
 
 Skipped without CONFIG_P25, on a channel in a listen-only band, and in hotspot mode."""
@@ -273,15 +272,14 @@ def make_p25(img, number, tx_hz=None):
 @pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("p25")
 @pytest.mark.codeplug_write
-def test_p25_stored_channel(radio, backup_dir):
+def test_p25_stored_channel(radio):
     p25_ready(radio)
     import cps_client
-    from test_cps import codeplug_edited, read_backup, stored_channel
-    regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
-    probe, _ = read_backup(radio, backup_dir, "p25probe", regions)
+    from test_cps import stored_channel
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     number = stored_channel(radio, probe)
     core = radio.core()
     if core.get("am") == "1" or core.get("bcast") == "1":
@@ -289,7 +287,7 @@ def test_p25_stored_channel(radio, backup_dir):
     ch = cps_client.decode_channel(probe, number)
     _, a = cps_client.channel_addr(number)
     talkaround = ch["rx_hz"] == ch["tx_hz"] or bool(probe[a + 0x26] & 0x04)    # automatic, or direct mode set
-    with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number), "p25", regions):
+    with radio.hil_edit(lambda img: make_p25(img, number)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25) and x.get("p25.on") == "1", 5.0,
                            sections=("core", "channel", "p25"), what="the stored P25 channel running")
         assert v.get("mode") == "p25", v
@@ -479,7 +477,7 @@ def check_over(lines, nac, tg, src, group, grew):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.needs_switch("IMBE")
-def test_p25_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
+def test_p25_stored_channel_tx(radio, sdr_bench, pytestconfig):
     mhz = rig(pytestconfig, "p25-mhz")
     hz = round(mhz * 1e6)
     p25_ready(radio)
@@ -487,15 +485,14 @@ def test_p25_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     import cps_client
-    from test_cps import codeplug_edited, read_backup, stored_channel
-    regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
-    probe, _ = read_backup(radio, backup_dir, "p25txprobe", regions)
+    from test_cps import stored_channel
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     number = stored_channel(radio, probe)
     core = radio.core()
-    with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number, hz), "p25tx", regions):
+    with radio.hil_edit(lambda img: make_p25(img, number, hz)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25) and x.get("p25.on") == "1", 5.0,
                            sections=("core", "channel", "p25"), what="the stored P25 channel running")
         assert v.get("mode") == "p25", v
@@ -684,27 +681,27 @@ SCAN_KEY_S = 8.0        # each repeats the call this long: a round of a 16-chann
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("kind", ["zone", "dual"])
-def test_p25_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
+def test_p25_scan_from_bench(radio, sdr_bench, pytestconfig, kind):
     """A zone scan, or dual watch with the zone's next channel, holds on a stored P25 channel when the bench sends a
     call there (p25.md 7.1, radio-features.md 2.1): the current channel made a P25 channel on p25-mhz, the scan
     started, the bench's calls to RX_TG until it holds there"""
+    sdr_bench.need_fsk4_symbols()      # before any codeplug work
     import p25tool
     import cps_client
-    from test_cps import codeplug_edited, read_backup, stored_channel
+    from test_cps import stored_channel
     mhz = rig(pytestconfig, "p25-mhz")
     p25_ready(radio)
     if as_int(radio.link.view(["features"]).get("scan.built"), 0) != 1:
         skip("not_built", "built without CONFIG_SCAN")
-    regions = cps_client.REGIONS["radio"]
-    probe, _ = read_backup(radio, backup_dir, "p25scan", regions)
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     number = stored_channel(radio, probe)
     core = radio.core()
     if as_int(core.get("zone_size"), 0) < 2:
         skip("state", "the current zone needs two channels or more to scan")
-    with codeplug_edited(radio, backup_dir, lambda img: make_p25(img, number, round(mhz * 1e6)), "p25scan", regions):
+    with radio.hil_edit(lambda img: make_p25(img, number, round(mhz * 1e6))):
         radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25) and x.get("p25.on") == "1", 5.0,
                        sections=("core", "channel", "p25"), what="the stored P25 channel running")
         if kind == "dual":
@@ -939,18 +936,17 @@ def play_cc(sdr_bench, mhz, path, nsyms, seconds):
                               clip_hz=4064, repeat=max(1, int(seconds * 4800 / nsyms)))
 
 
-def trunk_slot(radio, backup_dir, free=False):
-    """Where a test writes its trunked channel: (the stored channel on view, the CPS regions with the settings area,
-    where the system and the tag go). Skip where the area isn't valid, or the
-    codeplug holds system 0 or the channel's tag already. free: take the first free system number and two free entry
-    numbers instead of system 0 (a codeplug with systems of its own), returned as a third and fourth value"""
+def trunk_slot(radio, free=False):
+    """Where a test writes its trunked channel: the HIL zone's DMR channel, selected (its tag and the system go in the
+    settings area, Radio.hil_edit takes them back). Skip where the area isn't valid, or the codeplug holds system 0 or
+    the channel's tag already. free: take the first free system number and two free entry numbers instead of system 0
+    (a codeplug with systems of its own), returned as a second and third value"""
     import cps_client
-    from test_cps import read_backup, stored_channel
-    regions = cps_client.REGIONS["radio"]
-    probe, _ = read_backup(radio, backup_dir, "p25tprobe", regions)
+    from test_cps import stored_channel
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the system back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     number = stored_channel(radio, probe)
     core = radio.core()
     keys = set(area_keys(probe[lo:hi]))
@@ -961,11 +957,11 @@ def trunk_slot(radio, backup_dir, free=False):
         entry = next((n for n in range(255) if not {KEY_SYS_ENTRY + n, KEY_SYS_ENTRY + n + 1} & keys), None)
         if sysn is None or entry is None:
             skip("state", "the codeplug has no free system or entry number")
-        return number, regions, sysn, entry
+        return number, sysn, entry
     used = {KEY_SYSTEM, KEY_SYS_ENTRY, KEY_SYS_ENTRY + 1, KEY_CH_TAG + number - 1} & keys
     if used:
         skip("state", f"the codeplug holds a system or this channel's tag already (keys {sorted(used)})")
-    return number, regions
+    return number
 
 
 def trunk_call(radio, sdr_bench, cc_mhz, cc, rx_mhz, need_ready):
@@ -1023,7 +1019,8 @@ def inbound_blocks(job):
 @pytest.mark.bench_modem
 @pytest.mark.sdr_rx
 @pytest.mark.needs_switch("IMBE")
-def test_p25_trunk_tx(radio, sdr_bench, backup_dir, pytestconfig):
+def test_p25_trunk_tx(radio, sdr_bench, pytestconfig):
+    sdr_bench.need_fsk4_symbols()      # before any codeplug work
     cc_mhz, in_mhz, voice_mhz = (rig(pytestconfig, k) for k in ("p25-cc-mhz", "p25-cc-in-mhz", "p25-voice-mhz"))
     if "P25_TRUNK" not in radio.features():
         skip("not_built", "built without CONFIG_P25_TRUNK")
@@ -1031,12 +1028,10 @@ def test_p25_trunk_tx(radio, sdr_bench, backup_dir, pytestconfig):
     p25_can_tx(radio)
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
-    from test_cps import codeplug_edited
     cc_hz, in_hz, voice_in_hz = (round(m * 1e6) for m in (cc_mhz, in_mhz, voice_mhz))
     plan = site_plan(cc_hz, in_hz, voice_in_hz)
-    number, regions = trunk_slot(radio, backup_dir)
-    with codeplug_edited(radio, backup_dir, lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz), "p25t",
-                         regions):
+    number = trunk_slot(radio)
+    with radio.hil_edit(lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
                            sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
         if v.get("mode") != "p25":
@@ -1098,26 +1093,24 @@ P25T_REG_BLOCKED = 8
 @pytest.mark.bench_modem
 @pytest.mark.sdr_rx
 @pytest.mark.parametrize("wacn,sysid", [("BEEFF", SITE_SYSID), (SITE_WACN, "00A")], ids=["wacn_beeff", "sysid_00a"])
-def test_p25_trunk_wacn_bee00(radio, sdr_bench, backup_dir, pytestconfig, wacn, sysid):
+def test_p25_trunk_wacn_bee00(radio, sdr_bench, pytestconfig, wacn, sysid):
     """A control channel naming a blocked system (WACN BEEFF, of BEE00..BEEFF, or system ID 00A), the system
     programmed as any WACN and system ID with transmit on: the follower holds it but blocks its transmit side. No
     registration goes out, PTT keys nothing, and nothing is heard on the inbound frequency (radio_tx: the radio could
     key there if the block failed)"""
+    sdr_bench.need_fsk4_symbols()      # before any codeplug work
     cc_mhz, in_mhz, voice_mhz = (rig(pytestconfig, k) for k in ("p25-cc-mhz", "p25-cc-in-mhz", "p25-voice-mhz"))
     if "P25_TRUNK" not in radio.features():
         skip("not_built", "built without CONFIG_P25_TRUNK")
     p25_ready(radio)
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
-    from test_cps import codeplug_edited
     cc_hz, in_hz, voice_in_hz = (round(m * 1e6) for m in (cc_mhz, in_mhz, voice_mhz))
     plan = site_plan(cc_hz, in_hz, voice_in_hz)
-    number, regions, sysn, entry = trunk_slot(radio, backup_dir, free=True)
+    number, sysn, entry = trunk_slot(radio, free=True)
 
-    with codeplug_edited(radio, backup_dir,
-                         lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz, wacn="FFFFFF", sysid="FFFF",
-                                                    sysn=sysn, entry=entry),
-                         "p25tbee", regions):
+    with radio.hil_edit(lambda img: make_p25_trunk(img, number, plan, cc_hz, in_hz, wacn="FFFFFF", sysid="FFFF",
+                                                    sysn=sysn, entry=entry)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
                            sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
         if v.get("mode") != "p25":
@@ -1193,18 +1186,17 @@ def start_together(*starts):
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, backup_dir, pytestconfig):
+def test_p25_trunk_rx(radio, sdr_bench, sdr_bench_2, pytestconfig):
+    sdr_bench.need_fsk4_symbols()      # before any codeplug work
     import p25tool
     cc_mhz, voice_mhz = rig(pytestconfig, "p25-cc-mhz"), rig(pytestconfig, "p25-voice-out-mhz")
     if "P25_TRUNK" not in radio.features():
         skip("not_built", "built without CONFIG_P25_TRUNK")
     p25_ready(radio)
-    from test_cps import codeplug_edited
     cc_hz, voice_hz = round(cc_mhz * 1e6), round(voice_mhz * 1e6)
     plan = site_plan(cc_hz, cc_hz, voice_hz)        # no offset: nothing is sent inbound
-    number, regions = trunk_slot(radio, backup_dir)
-    with codeplug_edited(radio, backup_dir, lambda img: make_p25_trunk(img, number, plan, cc_hz, cc_hz, tx=False),
-                         "p25trx", regions):
+    number = trunk_slot(radio)
+    with radio.hil_edit(lambda img: make_p25_trunk(img, number, plan, cc_hz, cc_hz, tx=False)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
                            sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
         if v.get("mode") != "p25":
@@ -1286,7 +1278,7 @@ MIX_HEARD_DB = 6.0      # the microphone: a call's loud 10 % of 100 ms windows o
 @pytest.mark.rf
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service
-def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig, tmp_path):
+def test_p25_trunk_phase_mix(radio, sdr_bench, pytestconfig, tmp_path):
     """A site whose grants alternate between Phase 2 (TDMA, each slot on its own carrier) and Phase 1 (FDMA), all to
     the channel's talk group, as a busy system's calls come: MIX_ROUNDS of each, every call the test voice set's
     countdown (10.8 s of speech; Phase 1 as IMBE, Phase 2 as AMBE+2) with a few seconds between calls.
@@ -1300,7 +1292,6 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig, tmp_pat
     if "P25_TRUNK" not in radio.features():
         skip("not_built", "built without CONFIG_P25_TRUNK")
     p25_ready(radio)
-    from test_cps import codeplug_edited
     imbe_path = speech_file(pytestconfig, "--imbe", 11, long=True)
     ambe_path = speech_file(pytestconfig, "--ambe", 9, long=True)
     with open(imbe_path, "rb") as f:
@@ -1313,10 +1304,9 @@ def test_p25_trunk_phase_mix(radio, sdr_bench, backup_dir, pytestconfig, tmp_pat
     freqs = [round(site_mhz * 1e6) + d for d in SITE_OFFSETS]
     cc_hz, fdma_hz, tdma_hz = freqs[0], freqs[1], freqs[2:]
     plan = site_plan(cc_hz, cc_hz, fdma_hz)
-    number, regions, sysn, entry = trunk_slot(radio, backup_dir, free=True)
-    with codeplug_edited(radio, backup_dir, lambda img: make_p25_trunk(img, number, plan, cc_hz, cc_hz, tx=False,
-                                                                      iden=False, sysn=sysn, entry=entry),
-                         "p25tmix", regions):
+    number, sysn, entry = trunk_slot(radio, free=True)
+    with radio.hil_edit(lambda img: make_p25_trunk(img, number, plan, cc_hz, cc_hz, tx=False,
+                                                                      iden=False, sysn=sysn, entry=entry)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
                            sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
         if v.get("mode") != "p25":

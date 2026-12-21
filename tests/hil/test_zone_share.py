@@ -14,10 +14,10 @@ a fragment of a valid record header.
 Opt-in RF: radio_tx + bench_service + bench_modem (--allow-rf), a DMR channel on --dmr-freq in the current zone and at
 least one contact in the codeplug.
 
-test_zone_and_channel_between_radios needs a second radio (--peer-port) and writes codeplugs (--allow-codeplug-write,
-both put back): the --radio-port radio sends a zone and then a channel over a private contact, the peer takes each
-offer and imports it, and its codeplug, read over CPS, must hold them (kept as a file for the Codeplug Editor)."""
-import os
+test_zone_and_channel_between_radios needs a second radio (--peer-port) and lets the peer's codeplug take a zone
+(--allow-codeplug-write): the --radio-port radio sends its HIL zone and then a channel of it to the peer's DMR ID, the
+peer takes each offer and imports it, and its records, read over the fast codeplug protocol, must hold them. The
+peer's imported HIL entries are taken back afterwards; nothing of the user's is edited."""
 import time
 
 import pytest
@@ -108,30 +108,10 @@ def test_send_channel_heard(radio, sdr_bench, pytestconfig):
 
 
 # ── Two radios: a zone and a channel sent from the --radio-port radio, offered on and imported by the --peer-port one ──
-CONTACT_BASE, CONTACT_SIZE = 0xA7620, 24        # contact 1 in the CPS image (tools/cps_client.py, open-firmware-cps.md)
-ZONE_BITMAP, ZONE_DATA, ZONE_SIZE, ZONE_SLOTS = 0x8010, 0x8030, 0xB0, 68
-
-
 def _zones(img):
-    """{name: [channel numbers]} of the zones in a CPS image (open-firmware-cps.md 7.3.4)."""
-    out = {}
-    for slot in range(ZONE_SLOTS):
-        if img[ZONE_BITMAP + slot // 8] & (1 << (slot % 8)):
-            rec = img[ZONE_DATA + slot * ZONE_SIZE:ZONE_DATA + (slot + 1) * ZONE_SIZE]
-            name = bytes(rec[:16]).split(b"\xff")[0].decode("ascii", "replace")
-            nums = [int.from_bytes(rec[16 + 2 * i:18 + 2 * i], "little") for i in range(80)]
-            out[name] = nums[:nums.index(0)] if 0 in nums else nums
-    return out
-
-
-def _private_contact_1(dmr_id):
-    """A CPS edit: contact 1 becomes a private contact for dmr_id, the first row of the Share To list."""
-    def edit(img):
-        name = b"HIL zone peer"
-        img[CONTACT_BASE:CONTACT_BASE + CONTACT_SIZE] = (name + b"\xff" * (16 - len(name)) +
-                                                        int(f"{dmr_id:08d}", 16).to_bytes(4, "big") +
-                                                        bytes([1, 0, 0, 0xFF]))
-    return edit
+    """{name: [channel numbers]} of the zones in a codeplug image (tools/cps_client.py)."""
+    import cps_client
+    return {name: chans for _, name, chans in cps_client.zones(img)}
 
 
 def _open_zone(radio):
@@ -144,9 +124,12 @@ def _open_zone(radio):
     _screen(radio, "zone")
 
 
-def _send(radio, before, what):
-    """On Share To: OK on the first contact; wait for the send to end and return the view."""
+def _send(radio, before, what, dmr_id):
+    """On Share To: the peer's DMR ID typed (the typed ID's first row is the private one), OK; wait for the send to
+    end and return the view."""
     _screen(radio, "zone_share_to")
+    for digit in str(dmr_id):
+        radio.press(digit)
     radio.press("ok")
     v = radio.wait_for(lambda x: int(x.get("zs.sends", 0)) > int(before["zs.sends"]) and
                        x.get("zs.send_state") in ("2", "3"), timeout=60, sections=("air",), what=f"{what}: the send ended")
@@ -195,18 +178,19 @@ def _take_offer(peer, before, what):
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
 @pytest.mark.hil_channels("dmr")
-def test_zone_and_channel_between_radios(radio, pytestconfig, backup_dir):
-    """The --radio-port radio sends its current zone, then one channel of it, to the --peer-port radio over a private
-    contact (contact 1, written for the run and put back); the peer takes each offer from the banner and imports it.
-    The sender on the HIL zone's DMR channel, the peer on its first channel on --dmr-freq, the sender at its lowest power, offers turned on in the peer's RAM
-    (debug link SETTING 32). Asserted from the peer's codeplug, read over CPS before and after: a new zone named as
-    the sender's, holding the sender's channels that are in the peer's bands, and the channel added to the peer's
-    first zone. The peer's codeplug is put back afterwards."""
+def test_zone_and_channel_between_radios(radio, pytestconfig):
+    """The --radio-port radio sends its HIL zone, then one channel of it, to the --peer-port radio, to the peer's DMR
+    ID typed on Share To (a private call); the peer takes each offer from the banner and imports it. The sender on the
+    HIL zone's DMR channel, the peer on its first channel on --dmr-freq, both at their lowest power, offers turned on
+    in the peer's RAM (debug link SETTING 32). Asserted from the peer's records, read before and after over the fast
+    codeplug protocol: a new zone named as the sender's, holding the sender's channels that are in the peer's bands,
+    then the channel added to that zone. The import may change only entries named "HIL ..." on the peer, and those are
+    taken back afterwards (Radio.hil_taken_back). Neither codeplug is saved."""
     peer_port = pytestconfig.getoption("--peer-port")
     if not peer_port:
         skip("opt_in", "needs a second radio to receive (--peer-port)")
     from rfoundry_hil import Radio
-    from test_cps import QDMR, codeplug_edited, codeplug_kept, cps_session
+    import hil_zone
     _zs(radio)
     freq = round(rig(pytestconfig, "dmr-freq") * 1e6)
     peer = Radio(peer_port)
@@ -216,28 +200,22 @@ def test_zone_and_channel_between_radios(radio, pytestconfig, backup_dir):
         peer_id = int(peer.view(["dmr"])["dmr.own_id"])
         if peer_id == 0:
             skip("state", "the peer has no DMR ID (dmr.own_id=0)")
+        sent_img = radio.codeplug_read()
         for r in (radio, peer):
             r.go_home()
         radio.hil_channel("dmr")        # the sender shares the HIL zone
-        peer.find_channel(freq, "dmr")
         radio.lowest_power()
         peer.lowest_power()
-        sender_zone = radio.view(["core"])
-        with codeplug_edited(radio, backup_dir, _private_contact_1(peer_id), "zs_sender") as (sent_img, _), \
-                codeplug_kept(peer, backup_dir, "zs_peer") as peer_before:
-            for r in (radio, peer):      # the CPS sessions left both on their channel; make sure
-                r.go_home()
-            radio.hil_channel("dmr")
+        with peer.hil_taken_back() as peer_before:
+            if any(n.startswith(hil_zone.ZONE_NAME) for n in _zones(peer_before)):
+                skip("state", "the peer has a HIL zone already: the import would update it, not add one")
+            peer.go_home()
             peer.find_channel(freq, "dmr")
             peer.link.setting("zs_offers", 1)
             zones_before = _zones(peer_before)
             sender_zones = _zones(sent_img)
-            # The sender's current zone: a stored zone of its size that holds the channel it is on
-            here = int(sender_zone["channel_number"])
-            zone_name = next((n for n, ch in sender_zones.items()
-                              if len(ch) == int(sender_zone["zone_size"]) and here in ch), None)
-            if zone_name is None:
-                skip("state", "the sender's channel on --dmr-freq is in no stored zone (only All channels)")
+            zone_name = hil_zone.ZONE_NAME
+            assert zone_name in sender_zones, f"the sender's zones {list(sender_zones)} have no HIL zone"
             # 1. The whole zone, from Zone options > Share zone to...
             b_r, b_p = radio.view(["air"]), peer.view(["air"])
             _open_zone(radio)
@@ -251,7 +229,7 @@ def test_zone_and_channel_between_radios(radio, pytestconfig, backup_dir):
             radio.press("ok")
             _screen(radio, "zoneedit")
             radio.press("3")
-            sent = _send(radio, b_r, "zone")
+            sent = _send(radio, b_r, "zone", peer_id)
             assert sent["zs.send_state"] == "2", f"the zone send failed: {sent}"
             _take_offer(peer, b_p, "zone")
             _wait_import(peer, lambda x: "Imported" in x.get("ui.banner", "") or "Updated" in x.get("ui.banner", ""),
@@ -262,40 +240,43 @@ def test_zone_and_channel_between_radios(radio, pytestconfig, backup_dir):
             _open_zone(radio)
             radio.press("hash")
             radio.press(_send_channel_menu(radio))
-            sent = _send(radio, b_r, "channel")
+            sent = _send(radio, b_r, "channel", peer_id)
             assert sent["zs.send_state"] == "2", f"the channel send failed: {sent}"
+            # Into the imported zone, so the peer's own zones stay as they are
+            mid = peer.codeplug_read()
+            names = list(_zones(mid))
+            new = [i for i, n in enumerate(names) if n.startswith(zone_name) and n not in zones_before]
+            assert len(new) == 1, f"the peer's zones after the zone import: {names}"
             _take_offer(peer, b_p, "channel")
             _screen(peer, "zone_offer_zone")
-            peer.press("ok")            # into the peer's first zone
+            for _ in range(new[0]):
+                peer.press("down")
+            peer.wait_for(lambda x: x.get("ui.focus") == str(new[0]), sections=("link",),
+                          what=f"zone {new[0]} focused")
+            peer.press("ok")
             _wait_import(peer, lambda x: x.get("ui.screen") == "home" and "Importing" not in x.get("ui.toast", ""),
                          120, "the channel import")
-            time.sleep(2)
-            peer_after = cps_session(peer, lambda c: c.read_image(QDMR))
-            kept = os.path.join(str(backup_dir), f"codeplug-zs_peer_imported-{time.strftime('%Y%m%d-%H%M%S')}.bin")
-            with open(kept, "wb") as f:
-                f.write(peer_after)     # for the Codeplug Editor check (site/tests, docs/spec/zone-share.md 5.3)
-            print("peer codeplug after the imports:", kept)
+            peer_after = peer.codeplug_read()
             zones_after = _zones(peer_after)
             print("sender zone:", zone_name, sender_zones[zone_name])
             print("peer zones before:", {n: len(c) for n, c in zones_before.items()})
             print("peer zones after:", {n: len(c) for n, c in zones_after.items()})
             new = [n for n in zones_after if n not in zones_before]
-            assert new, "the peer has no new zone after the import"
-            assert any(n.startswith(zone_name[:12]) for n in new), f"new zones {new}, sent {zone_name!r}"
-            assert len(new) == 1, f"new zones {new}"
+            assert len(new) == 1 and new[0].startswith(zone_name), f"new zones {new}, sent {zone_name!r}"
             imported = zones_after[new[0]]
-            # The channel went to the end of the first zone in the list, which may be the new one (a new zone takes
-            # the lowest free slot). Either way the zones hold the zone import's channels plus one more entry
-            added = sum(map(len, zones_after.values())) - sum(map(len, zones_before.values()))
-            n_zone = added - 1
+            # The zone holds what the zone import wrote (the sender's channels in the peer's bands) and then the
+            # channel; no other zone changed
+            n_zone = len(zones_at_import := _zones(mid)[new[0]])
             assert 0 < n_zone <= len(sender_zones[zone_name]), \
-                f"{added} zone entries added for a zone of {len(sender_zones[zone_name])} channels and one channel"
-            assert len(imported) in (n_zone, n_zone + 1), f"the new zone holds {len(imported)}, the import wrote {n_zone}"
+                f"{n_zone} channels imported for a zone of {len(sender_zones[zone_name])}"
+            assert imported[:n_zone] == zones_at_import and len(imported) in (n_zone, n_zone + 1), \
+                f"the zone holds {imported} after the channel import, {zones_at_import} before"
+            assert {n: c for n, c in zones_after.items() if n != new[0]} == zones_before, "another zone changed"
     finally:
         for r, s in ((radio, snap_r), (peer, snap_p)):
             try:
                 r.go_home()
                 r.restore(s)
-            except Exception as e:      # the codeplug restore matters more; report and go on
+            except Exception as e:      # the HIL entries going back matters more; report and go on
                 print(f"restore: {e}")
         peer.close()

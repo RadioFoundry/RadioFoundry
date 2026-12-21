@@ -1005,41 +1005,29 @@ def squelch_at(radio, level):
 
 
 def _mixed_zone(img, hz, dmr_number, modes):
-    """img with a zone MIX_ZONE of new channels, all receiving on hz: FM, then a copy of DMR channel dmr_number, then
-    a stored P25, NXDN and YSF channel for those in modes. Returns {mode: channel number}"""
+    """img with a scratch zone MIX_ZONE of new channels (hil_zone.scratch_zone), all receiving on hz: FM, then a copy
+    of the HIL zone's DMR channel dmr_number, then a stored P25, NXDN and YSF channel for those in modes. Returns
+    {mode: channel number}"""
     import cps_client
+    import hil_zone
     from test_nxdn import make_nxdn
     from test_p25 import make_p25
     from test_ysf import make_ysf
-    free = [n for n in range(1, 8 * cps_client.CHANNELS_PER_BANK + 1) if cps_client.decode_channel(img, n) is None]
-    if len(free) < len(modes):
-        skip("state", f"the codeplug has {len(free)} free channels, the zone needs {len(modes)}")
-    numbers = dict(zip(modes, free))
     _, dmr_at = cps_client.channel_addr(dmr_number)
+    records = [(f"HIL mix {m.upper()}", bytes(img[dmr_at:dmr_at + cps_client.CHANNEL_SIZE]) if m == "dmr"
+                else cps_client._channel_record("", hz, hz, False)) for m in modes]
+    try:
+        _, free = hil_zone.scratch_zone(img, MIX_ZONE, records)
+    except hil_zone.PlanError as e:
+        skip("state", f"no scratch zone: {e}")
+    numbers = dict(zip(modes, free))
     for mode, n in numbers.items():
-        _, a = cps_client.channel_addr(n)
-        if mode == "dmr":
-            img[a:a + cps_client.CHANNEL_SIZE] = img[dmr_at:dmr_at + cps_client.CHANNEL_SIZE]
-        else:
-            img[a:a + cps_client.CHANNEL_SIZE] = cps_client._channel_record(f"Mix {mode.upper()}", hz, hz, False)
-        cps_client.set_channel_name(img, n, f"Mix {mode.upper()}")
-        bitmap, _ = cps_client.channel_addr(n)
-        i = (n - 1) % cps_client.CHANNELS_PER_BANK
-        img[bitmap + i // 8] |= 1 << (i % 8)
         if mode == "p25":
             make_p25(img, n)
         elif mode == "nxdn":
             make_nxdn(img, n)
         elif mode == "ysf":
             make_ysf(img, n)
-    size = 0xB0 if img[0x806F] <= 4 else 0x30	# the 80- or 16-channel layout (cps_client.zones)
-    slot = next((z for z in range(68) if not img[cps_client.ZONE_BITMAP + z // 8] & (1 << (z % 8))), None)
-    if slot is None:
-        skip("state", "the codeplug has no free zone")
-    base = cps_client.ZONE_DATA + slot * size
-    zone = MIX_ZONE.encode("ascii").ljust(16, b"\xff") + b"".join(n.to_bytes(2, "little") for n in numbers.values())
-    img[base:base + size] = zone.ljust(size, b"\0")
-    img[cps_client.ZONE_BITMAP + slot // 8] |= 1 << (slot % 8)
     return numbers
 
 
@@ -1050,14 +1038,13 @@ def _mixed_zone(img, hz, dmr_number, modes):
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("DMR")
 @pytest.mark.hil_channels("dmr")
-def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
+def test_scan_every_mode(radio, sdr_bench, pytestconfig):
     """A zone scan over FM, DMR, P25, NXDN and YSF channels on one frequency (radio-features.md 2.1, the mixed frequency):
     the bench sends each mode in turn and the scan holds on that mode's channel only. A digital call opens the FM
     squelch, so the FM stop (first in the zone) checks the frequency's digital channels before it holds; an FM
     signal, which none of them hears, holds the FM stop. P25, NXDN and YSF where the radio has them"""
     import tempfile
     import cps_client
-    from test_cps import codeplug_edited, read_backup
     need_scan(radio)
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
@@ -1069,21 +1056,23 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
     # The DMR call goes in the channel's color code (an HR_C5000 hears no other) to its talk target, so it plays there
     cc, dmr_tg, _ = radio.dmr_call_target(cc, tg)
     modes = ["fm", "dmr"]
-    if "P25" in radio.features():
+    digital = sdr_bench.can_fsk4_symbols()      # P25, NXDN and YSF are FSK4 symbols the bench sends
+    if not digital:
+        print("the bench board sends no arbitrary FSK4 symbols: FM and DMR only")
+    if digital and "P25" in radio.features():
         modes.append("p25")
-    if "NXDN" in radio.features():
+    if digital and "NXDN" in radio.features():
         from test_nxdn import AIR_FIT_RX
         if (as_int(radio.link.view(["nxdn"]).get("nxdn.fit4800")) or 0) & AIR_FIT_RX:
             modes.append("nxdn")
-    if "YSF" in radio.features():
+    if digital and "YSF" in radio.features():
         from test_ysf import AIR_FIT_RX
         if (as_int(radio.link.view(["ysf"]).get("ysf.fit")) or 0) & AIR_FIT_RX:
             modes.append("ysf")
-    regions = cps_client.REGIONS["radio"]
-    probe, _ = read_backup(radio, backup_dir, "scanmodes", regions)
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if len(modes) > 2 and cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tags back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     numbers = {}
     dmr_dst = [dmr_tg]
 
@@ -1129,7 +1118,7 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
                                   baud=baud, dev_hz=dev, clip_hz=4064)
 
     results = {}
-    with codeplug_edited(radio, backup_dir, edit, "scanmodes", regions) as (_, edited):
+    with radio.hil_edit(edit) as (_, edited):
         index = next(i for i, z in enumerate(cps_client.zones(edited)) if z[1] == MIX_ZONE)
         radio.go_home()
         radio._req_until(lambda: radio.link.zone(index), lambda v: v.get("zone_name") == MIX_ZONE, MIX_ZONE)
@@ -1460,7 +1449,7 @@ def test_dual_watch_second_receiver_bench(radio, sdr_bench, pytestconfig):
 
 
 @contextlib.contextmanager
-def _dual_dmr_fm(radio, pytestconfig, backup_dir):
+def _dual_dmr_fm(radio, pytestconfig):
     """Dual watch at the lowest power: the FM VFO, selected, on --fm-mhz, and the duplex DMR channel receiving the bench's
     repeater outbound (--outbound-mhz). Yields that channel's (MHz, color code, talk group, timeslot); the VFO, the
     channel and the watch are put back after"""
@@ -1526,9 +1515,9 @@ def _over_busy(radio, wait_s=1.5):
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("DMR", "VFO", "FM")
-def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig, backup_dir):
+def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig):
     """A repeater between calls on the other channel isn't a call: no Busy after an over, and a steady level."""
-    with _dual_dmr_fm(radio, pytestconfig, backup_dir) as (dmr, cc, _, _):
+    with _dual_dmr_fm(radio, pytestconfig) as (dmr, cc, _, _):
         with sdr_bench.lease():
             out = sdr_bench.outbound_start(dmr, cc, 14)
             time.sleep(1.0)
@@ -1557,9 +1546,9 @@ def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig, backup_dir
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("DMR", "VFO", "FM")
-def test_dual_watch_busy_for_a_call(radio, sdr_bench, pytestconfig, backup_dir):
+def test_dual_watch_busy_for_a_call(radio, sdr_bench, pytestconfig):
     """A call in progress on the other channel shows Busy in the wait after an over; one on the other slot doesn't."""
-    with _dual_dmr_fm(radio, pytestconfig, backup_dir) as (dmr, cc, tg, ts):
+    with _dual_dmr_fm(radio, pytestconfig) as (dmr, cc, tg, ts):
         seen = {}
         for slot in (ts, 3 - ts):
             with sdr_bench.lease():

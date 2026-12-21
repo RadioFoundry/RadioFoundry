@@ -64,17 +64,15 @@ def pytest_addoption(parser):
                      "run stops there, as for any rig fault")
     g.addoption("--max-foff", type=float, default=500.0, help="Hz: largest carrier offset the TX tests accept")
     g.addoption("--allow-codeplug-write", action="store_true",
-                help="tests may write the radio's codeplug over CPS (marker codeplug_write: backed up first, "
-                     "restored and verified afterwards)")
+                help="tests may write the radio's codeplug (marker codeplug_write): only the HIL zone's entries "
+                     "and scratch entries named HIL, taken back afterwards; the ID database tests back up the blocks "
+                     "they write")
     g.addoption("--keep-codeplug", action="store_true",
                 help="don't add or update the HIL zone (README.md, The HIL zone): the tests that need its channels "
                      "skip")
-    g.addoption("--codeplug-backup-dir", default=None,
-                help="keep the codeplug backups the codeplug_write tests take here (default: the test's tmp "
-                     "directory, which pytest prunes after a few runs); outside the repository")
-    g.addoption("--codeplug-image", default=os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE"),
-                help="the radio's codeplug as a file (env RFOUNDRY_HIL_CODEPLUG_IMAGE): the codeplug_write tests take it "
-                     "as the backup instead of reading the radio, and restore and verify it afterwards")
+    g.addoption("--iddb-backup-dir", default=None,
+                help="keep the ID database blocks test_iddb backs up here (default: the test's tmp directory, which "
+                     "pytest prunes after a few runs); outside the repository")
     g.addoption("--iddb-users", default=os.environ.get("RFOUNDRY_HIL_IDDB_USERS"), metavar="CSV",
                 help="RadioID's user list (user.csv, env RFOUNDRY_HIL_IDDB_USERS): test_iddb_whole_room writes it, "
                      "each text as the editor's default (callsign, first name, city, state), instead of a synthetic one")
@@ -115,7 +113,7 @@ def pytest_addoption(parser):
                 help="test_sfr_chain_rfoundry_user: the listener's receive modes (setting sfr_rx), one call each")
     g.addoption("--peer-port", default=os.environ.get("RFOUNDRY_PEER_PORT"),
                 help="a second RadioFoundry radio that receives from the --radio-port radio (test_zone_share's "
-                     "receiver; its codeplug is backed up and put back)")
+                     "receiver; the HIL entries it imports are taken back)")
     g.addoption("--split-out-mhz", type=float, default=None,
                 help="MHz: test_split_pair, the repeater output the TX half sends on (its input is --dmr-freq, where "
                      "the bench calls); no default: one you may transmit on, inside the SDR's shared window")
@@ -166,8 +164,6 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     hil_config.configure(config)        # the rig's values: none has a default here
-    if config.getoption("--codeplug-image"):    # test_cps.codeplug_edited reads it from there
-        os.environ["RFOUNDRY_HIL_CODEPLUG_IMAGE"] = os.path.expanduser(config.getoption("--codeplug-image"))
     # The hooks and fixtures are a plugin, not this conftest, so they also reach the boards' own tests
     # (boards/<id>/hil), which lie outside this directory
     config.pluginmanager.register(hil_plugin, "rfoundry-hil")
@@ -188,8 +184,8 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "sdr_or_modem: the receiver or the transmitter, either will do (the test "
                             "accepts what one of them heard)")
     config.addinivalue_line("markers", "radio_tx: the radio under test transmits (needs --allow-rf)")
-    config.addinivalue_line("markers", "codeplug_write: writes the radio's codeplug over CPS, backed up and restored "
-                            "(needs --allow-codeplug-write)")
+    config.addinivalue_line("markers", "codeplug_write: writes the radio's codeplug, only the harness's own entries, "
+                            "taken back afterwards (needs --allow-codeplug-write)")
     config.addinivalue_line("markers", "reboot: restarts the radio (needs --allow-reboot)")
     config.addinivalue_line("markers", "hil_channels(*keys): the HIL zone channels the test selects "
                             "(Radio.hil_channel; hil_zone.specs names them)")

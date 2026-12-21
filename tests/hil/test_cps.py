@@ -5,12 +5,9 @@ radio, through tools/cps_client.py the way qdmr talks to it.
 
 Radio only, nothing written to the codeplug by default: radio info, two reads of the qdmr regions match, the current
 channel decoded from the read matches the radio view, a settings save after a channel change. Opt-in:
---allow-codeplug-write backs the codeplug up, writes one channel name, reads it back, restores the backup and
-verifies it; --allow-reboot checks the channel position survives a restart. test_cps_write_dry_run checks the backup and
-restore steps without writing; run it (and look at its output) before the first --allow-codeplug-write run on a
-radio. Backups go to --codeplug-backup-dir (default the test's tmp directory)."""
-import contextlib
-import os
+--allow-codeplug-write renames the HIL zone's DMR channel (tests/hil/README.md, "The HIL zone"), reads it back, writes
+the old name back and verifies the codeplug against the first read; --allow-reboot checks the channel position
+survives a restart. test_cps_write_dry_run checks those steps without writing. No codeplug is saved to a file."""
 import time
 
 import pytest
@@ -57,11 +54,10 @@ def test_cps_info(radio):
 
 
 @pytest.mark.feature("cps_openfw")
-def test_cps_readback_matches(radio, tmp_path):
+def test_cps_readback_matches(radio):
     """Two reads of the qdmr regions are identical; the current channel matches the decoded record"""
     a = cps_session(radio, lambda c: c.read_image(QDMR))
     b = cps_session(radio, lambda c: c.read_image(QDMR))
-    (tmp_path / "read.bin").write_bytes(a)
     d = cps_client.compare(a, b, QDMR, skip=())
     assert not d, f"{len(d)} bytes differ between two reads, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
 
@@ -128,95 +124,14 @@ def test_settings_survive_restart(radio):
     assert s["settings.load"] in ("loaded", "upgraded"), s
 
 
-def read_backup(radio, backup_dir, tag, regions=QDMR):
-    """Two reads of the regions (the qdmr ones unless given), identical byte for byte (else the codeplug isn't stable
-    enough to restore exactly), saved to backup_dir and read back from the file. Returns (image, path)."""
+def read_twice(radio, regions=QDMR):
+    """Two reads of the regions over CPS (the qdmr ones unless given), identical byte for byte, in memory: the codeplug
+    is stable enough to write against. Returns the image."""
     a = cps_session(radio, lambda c: c.read_image(regions))
     b = cps_session(radio, lambda c: c.read_image(regions))
     d = cps_client.compare(a, b, regions, skip=())
     assert not d, f"two codeplug reads differ at {len(d)} bytes: not writing (first {d[:4]})"
-    os.makedirs(backup_dir, exist_ok=True)
-    path = os.path.join(str(backup_dir), f"codeplug-{tag}-{time.strftime('%Y%m%d-%H%M%S')}.bin")
-    with open(path, "wb") as f:
-        f.write(a)
-    assert cps_client.load_image(path)[:len(a)] == a, f"the backup file {path} doesn't read back"
-    print(f"codeplug backup: {path} (restore: tools/cps_client.py write {path} --no-reboot)")
-    return a, path
-
-
-@contextlib.contextmanager
-def codeplug_edited(radio, backup_dir, edit, tag, regions=QDMR):
-    """Back the codeplug up (read_backup: regions, the qdmr ones unless given; an edit of the settings area needs
-    REGIONS["radio"]), write edit(copy of the backup) over CPS (only the sectors that differ),
-    check the radio reads back exactly the edit, yield (backup, edited); afterwards write the backup again over
-    whatever the radio holds then and verify it byte for byte. With --codeplug-image (RFOUNDRY_HIL_CODEPLUG_IMAGE) that
-    file is the backup and only the sectors the edit writes are read, before the write (a stale file fails there),
-    after it and after the restore."""
-    path = os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE")
-    if path:
-        backup = bytes(cps_client.load_image(path))
-    else:
-        backup, path = read_backup(radio, backup_dir, tag, regions)
-    edited = bytearray(backup)
-    edit(edited)
-    changed = cps_client.compare(backup, edited, regions, skip=())
-    assert changed, "the edit changes nothing"
-    check = regions                             # what is read back after the write and after the restore
-    if os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE"):
-        # Only the sectors the edit writes are read: they must hold the file's bytes, else the file is stale
-        spans = [(max(s, n * cps_client.SECTOR), min(e, (n + 1) * cps_client.SECTOR))
-                 for n, s, e in cps_client.plan_write(edited, regions, backup)]
-        radio_now = cps_session(radio, lambda c: c.read_image(spans))
-        stale = cps_client.compare(backup, radio_now, spans)
-        assert not stale, f"--codeplug-image {path} differs from the radio at {len(stale)} bytes: not writing"
-        print(f"codeplug backup: {path} (--codeplug-image; the {len(spans)} sectors to write match the radio)")
-        check = spans
-    try:
-        cps_session(radio, lambda c: c.write_image(edited, regions, reboot=False, base=backup))
-        back = cps_session(radio, lambda c: c.read_image(check))
-        d = cps_client.compare(edited, back, check)
-        assert not d, f"read back differs at {len(d)} bytes, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
-        yield backup, edited
-    finally:
-        # With --codeplug-image the radio holds the edit (checked above), so only the edited sectors go back
-        restore_backup(radio, backup, path, fallback=edited, check=check,
-                       now=edited if os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE") else None, regions=regions)
-
-
-def restore_backup(radio, backup, path, fallback, check=None, now=None, regions=QDMR):
-    """Write backup over whatever the radio holds now (only the sectors that differ) and verify the regions in check
-    byte for byte; fallback is the image to plan from when the radio can't be read first (None: write every sector).
-    now, when given, is what the radio is known to hold, so it isn't read."""
-    check = regions if check is None else check
-    if now is None:
-        try:
-            now = cps_session(radio, lambda c: c.read_image(regions))
-        except Exception:                       # write every sector the fallback's plan names if the read fails
-            now = fallback
-    changed = cps_client.compare(backup, now, regions, skip=()) if now is not None else "an unknown number of"
-    for attempt in range(3):                    # a radio busy just after a test can miss the session's first command
-        try:
-            cps_session(radio, lambda c: c.write_image(backup, regions, reboot=False, base=now))
-            break
-        except cps_client.CpsError:
-            if attempt == 2:
-                raise
-            time.sleep(3)
-    restored = cps_session(radio, lambda c: c.read_image(check))
-    d = cps_client.compare(backup, restored, check)
-    assert not d, f"RESTORE FAILED at {len(d)} bytes: write {path} back with tools/cps_client.py"
-    print(f"codeplug restored and verified ({len(changed) if now is not None else changed} bytes had been changed)")
-
-
-@contextlib.contextmanager
-def codeplug_kept(radio, backup_dir, tag):
-    """For a test whose radio changes its own codeplug (an import): back it up, yield the backup, then put it back
-    and verify it as codeplug_edited does."""
-    backup, path = read_backup(radio, backup_dir, tag)
-    try:
-        yield backup
-    finally:
-        restore_backup(radio, backup, path, fallback=None)
+    return a
 
 
 def pick_channel(radio, image):
@@ -240,48 +155,58 @@ def stored_channel(radio, image):
 
 
 @pytest.mark.feature("cps_openfw")
-def test_cps_write_dry_run(radio, backup_dir):
+def test_cps_write_dry_run(radio):
     """Radio only, nothing written: everything test_cps_write_restore relies on, checked before any write. Two reads
-    identical, the backup file reads back, the channel rename changes only that name's 16 bytes, writing the edit
-    and writing the backup back plan the same sectors, and the restore plan applied to the edited image gives the
-    backup back in every qdmr region byte."""
-    backup, _ = read_backup(radio, backup_dir, "dryrun")
-    number = pick_channel(radio, backup)
+    identical, the channel rename changes only that name's 16 bytes, writing the edit and writing the name back plan
+    the same sectors, and the second plan applied to the edited image gives the read back in every qdmr region
+    byte."""
+    first = read_twice(radio)
+    number = pick_channel(radio, first)
     if number == 0:
         skip("state", "no stored channel to edit")
-    old = cps_client.decode_channel(backup, number)["name"]
-    edited = bytearray(backup)
+    old = cps_client.decode_channel(first, number)["name"]
+    edited = bytearray(first)
     cps_client.set_channel_name(edited, number, "RadioFoundry HIL" if old != "RadioFoundry HIL" else "RadioFoundry HIL 2")
     _, rec = cps_client.channel_addr(number)
-    changed = cps_client.compare(backup, edited, QDMR, skip=())
+    changed = cps_client.compare(first, edited, QDMR, skip=())
     assert changed and all(rec <= a < rec + 16 for a, _, _ in changed), f"the edit touches {changed}"
-    write_plan = cps_client.plan_write(edited, QDMR, base=backup)
-    restore_plan = cps_client.plan_write(backup, QDMR, base=edited)
-    assert write_plan and write_plan == restore_plan, (write_plan, restore_plan)
-    radio_after_write = cps_client.apply_plan(bytearray(backup), edited, write_plan)
+    write_plan = cps_client.plan_write(edited, QDMR, base=first)
+    back_plan = cps_client.plan_write(first, QDMR, base=edited)
+    assert write_plan and write_plan == back_plan, (write_plan, back_plan)
+    radio_after_write = cps_client.apply_plan(bytearray(first), edited, write_plan)
     assert not cps_client.compare(edited, radio_after_write, QDMR, skip=()), "the write plan misses edited bytes"
-    radio_after_restore = cps_client.apply_plan(radio_after_write, backup, restore_plan)
-    assert not cps_client.compare(backup, radio_after_restore, QDMR, skip=()), "the restore plan doesn't restore"
+    radio_after_back = cps_client.apply_plan(radio_after_write, first, back_plan)
+    assert not cps_client.compare(first, radio_after_back, QDMR, skip=()), "the rename-back plan misses bytes"
     print(f"dry run: channel {number} {old!r}: {len(changed)} bytes, sectors {[hex(j[0]) for j in write_plan]}")
 
 
 @pytest.mark.feature("cps_openfw")
 @pytest.mark.codeplug_write
 @pytest.mark.hil_channels("dmr")
-def test_cps_write_restore(radio, backup_dir):
-    """Back up, rename one channel over CPS, read it back, restore the backup and verify it byte for byte"""
-    probe, _ = read_backup(radio, backup_dir, "probe")
+def test_cps_write_restore(radio):
+    """Rename the HIL zone's DMR channel over CPS, read it back, write the old name back the same way and verify the
+    qdmr regions byte for byte against the first read. Nothing of the user's is edited, so nothing is saved."""
+    probe = read_twice(radio)
     number = stored_channel(radio, probe)       # the HIL zone's: never a channel of the user's
-    v = radio.core()
     old = cps_client.decode_channel(probe, number)["name"]
-    new = "RadioFoundry HIL" if old != "RadioFoundry HIL" else "RadioFoundry HIL 2"
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_name(img, number, new), "rename") \
-            as (_, edited):
-        assert cps_client.decode_channel(edited, number)["name"] == new
-        if number == as_int(v.get("channel_number"), 0) and v.get("vfo") != "1":
-            radio.wait_for(lambda c: c.get("channel_name") == new, timeout=3.0, what="the radio shows the edit")
-    if number == as_int(v.get("channel_number"), 0) and v.get("vfo") != "1":
-        radio.wait_for(lambda c: c.get("channel_name") == old, timeout=3.0, what="the radio shows the old name")
+    new = "HIL renamed" if old != "HIL renamed" else "HIL renamed 2"
+    edited = bytearray(probe)
+    cps_client.set_channel_name(edited, number, new)
+    cps_session(radio, lambda c: c.write_image(edited, QDMR, reboot=False, base=probe))
+    back = None
+    try:
+        back = cps_session(radio, lambda c: c.read_image(QDMR))
+        d = cps_client.compare(edited, back, QDMR)
+        assert not d, f"read back differs at {len(d)} bytes, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
+        radio.wait_for(lambda c: c.get("channel_name") == new, timeout=3.0, what="the radio shows the edit")
+    finally:
+        now = back if back is not None else cps_session(radio, lambda c: c.read_image(QDMR))
+        undone = bytearray(now)
+        cps_client.set_channel_name(undone, number, old)
+        cps_session(radio, lambda c: c.write_image(undone, QDMR, reboot=False, base=now))
+    d = cps_client.compare(probe, cps_session(radio, lambda c: c.read_image(QDMR)), QDMR)
+    assert not d, f"after the name went back the codeplug differs at {len(d)} bytes, first {d[:4]}"
+    radio.wait_for(lambda c: c.get("channel_name") == old, timeout=3.0, what="the radio shows the old name")
     s = storage(radio)
     assert as_int(s["cps.commits"]) >= 2 and as_int(s["storage.errors"]) == 0, s
 

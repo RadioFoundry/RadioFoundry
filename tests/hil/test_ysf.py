@@ -8,11 +8,11 @@ Undoing the change brings the channel's own mode back with the engine stopped. N
 
 test_ysf_settings: the YSF DG-IDs (op 45, RAM only) round trip through the ysf view and are put back.
 
-test_ysf_stored_channel (opt-in: --allow-codeplug-write; nothing is sent): the channel on view is made a stored YSF
-channel over CPS (ysf-codeplug.md 2): its record the safe stand-in (DMR, receive only), a tag of kind 103 with no
+test_ysf_stored_channel (opt-in: --allow-codeplug-write; nothing is sent): the HIL zone's DMR channel is made a stored
+YSF channel over the fast codeplug protocol (ysf-codeplug.md 2): its record the safe stand-in (DMR, receive only), a tag of kind 103 with no
 system and receive only, transmit DG-ID STORED_TX_DGID and receive DG-ID STORED_RX_DGID. A settings area that is
 erased is made new. The radio must read it back as that kind (`ch.kind=103`), run YSF on it (`mode=ysf`, `ysf.on=1`)
-with the channel's DG-IDs, not the settings' (`ysf.run.*`), and drop it again once the backup is written back.
+with the channel's DG-IDs, not the settings' (`ysf.run.*`), and drop it again once the edit is taken back.
 
 test_ysf_tx_off_air (opt-in: --allow-rf --allow-service-stop --ysf-mhz MHz; the radio transmits, the bench only
 receives): the VFO on --ysf-mhz in YSF at the lowest power, transmit DG-ID TEST_DGID, keys for PTT_S through the
@@ -202,22 +202,21 @@ def make_ysf(img, number, tx_hz=None):
 @pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ysf")
 @pytest.mark.codeplug_write
-def test_ysf_stored_channel(radio, backup_dir):
+def test_ysf_stored_channel(radio):
     old = settings_of(ysf_view(radio))
     if "YSF" not in radio.features():
         skip("not_built", "YSF isn't in the radio's feature list")
     import cps_client
-    from test_cps import codeplug_edited, read_backup, stored_channel
-    regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
-    probe, _ = read_backup(radio, backup_dir, "ysfprobe", regions)
+    from test_cps import stored_channel
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     number = stored_channel(radio, probe)
     core = radio.core()
     if core.get("am") == "1" or core.get("bcast") == "1":
         skip("state", "the channel is in a listen-only band: no YSF there")
-    with codeplug_edited(radio, backup_dir, lambda img: make_ysf(img, number), "ysf", regions):
+    with radio.hil_edit(lambda img: make_ysf(img, number)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_YSF) and x.get("ysf.on") == "1", 5.0,
                            sections=("core", "channel", "ysf"), what="the stored YSF channel running")
         assert v.get("mode") == "ysf", v
@@ -499,7 +498,7 @@ def test_ysf_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
-def test_ysf_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
+def test_ysf_stored_channel_tx(radio, sdr_bench, pytestconfig):
     mhz = rig(pytestconfig, "ysf-mhz")
     hz = round(mhz * 1e6)
     v = ysf_view(radio)
@@ -516,14 +515,13 @@ def test_ysf_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
     if not sdr_bench.can_fsk4_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
     import cps_client
-    from test_cps import codeplug_edited, read_backup, stored_channel
-    regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
-    probe, _ = read_backup(radio, backup_dir, "ysftxprobe", regions)
+    from test_cps import stored_channel
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     number = stored_channel(radio, probe)
-    with codeplug_edited(radio, backup_dir, lambda img: make_ysf(img, number, hz), "ysftx", regions):
+    with radio.hil_edit(lambda img: make_ysf(img, number, hz)):
         v0 = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_YSF) and x.get("ysf.on") == "1", 5.0,
                             sections=("core", "channel", "ysf", "ysf_rx"), what="the stored YSF channel running")
         assert v0.get("mode") == "ysf" and v0.get("ysf.run.tx_dgid") == str(STORED_TX_DGID), v0
@@ -635,9 +633,10 @@ def test_ysf_rx_speech(radio, sdr_bench, pytestconfig):
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("kind", ["zone", "dual"])
-def test_ysf_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
+def test_ysf_scan_from_bench(radio, sdr_bench, pytestconfig, kind):
+    sdr_bench.need_fsk4_symbols()      # before any codeplug work
     import cps_client
-    from test_cps import codeplug_edited, read_backup, stored_channel
+    from test_cps import stored_channel
     mhz = rig(pytestconfig, "ysf-mhz")
     call = rig(pytestconfig, "callsign").upper()
     v = ysf_view(radio)
@@ -647,18 +646,17 @@ def test_ysf_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
         skip("no_hw", "the radio's air interface can't receive YSF")
     if as_int(radio.link.view(["features"]).get("scan.built"), 0) != 1:
         skip("not_built", "built without CONFIG_SCAN")
-    regions = cps_client.REGIONS["radio"]
-    probe, _ = read_backup(radio, backup_dir, "ysfscan", regions)
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     number = stored_channel(radio, probe)
     core = radio.core()
     if as_int(core.get("zone_size"), 0) < 2:
         skip("state", "the current zone needs two channels or more to scan")
     held = None
     calls = 0
-    with codeplug_edited(radio, backup_dir, lambda img: make_ysf(img, number, round(mhz * 1e6)), "ysfscan", regions):
+    with radio.hil_edit(lambda img: make_ysf(img, number, round(mhz * 1e6))):
         radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_YSF) and x.get("ysf.on") == "1", 5.0,
                        sections=("core", "channel", "ysf"), what="the stored YSF channel running")
         if kind == "dual":
