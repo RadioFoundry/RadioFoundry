@@ -3,8 +3,8 @@
 // The storage locks on FreeRTOS: recursive mutexes, created on first use (storage_init, from the start-up task
 // before the other tasks exist). Before the scheduler runs the lock is a no-op.
 //
-// A long run of writes (a zone import, in the start task's storage job at priority 5) takes and gives the lock once
-// per record. A give only makes a lower-priority waiter ready; the writer keeps the CPU and takes the lock again
+// A long run of writes (a zone import, in the start task's storage job) takes and gives the lock once per record. A
+// give only makes a waiter of the same or a lower priority ready; the writer keeps the CPU and takes the lock again
 // before the waiter runs, so the waiter (the host link's SNMP poll, the UI reading a channel name) would wait for the
 // whole run. The last give therefore yields a tick when someone is waiting.
 #include "storage/storage.h"

@@ -143,7 +143,7 @@ Names are the manual's. Only the bits we rely on are listed.
 | 0xE0 | codec control (MCU control, line in, mic, line out, I2S slave) | **0xC9** in DMR and FM TX (mic on); 0x89 FM RX (mic off). bit 6 = mic input enable |
 | 0xE1, 0xE3, 0xE5 | codec defaults (unexplained) | 0x0F, 0x52, 0x1A |
 | 0xE2 | codec config; bit 1 = DAC to line-out | 0x06 at init; bit 1 cleared mutes the line out |
-| 0xE4 | line-out gain (7-6) / mic gain | 0x20 + mic gain (0..15, 3 dB a step: bits 3-0, the second stage, over the first stage's -12 dB). Above 15, bit 4 is set: the first stage stays at -12 dB and the steps start again, so the driver clamps to 15 |
+| 0xE4 | line-out gain (7-6) / mic gain | 0x20 + mic gain (0..15, 3 dB a step: bits 3-0, the second stage, over the BL2's -12 dB). Above 15, bit 4 is set: the BL2 stays at -12 dB and the steps start again, so the driver clamps to 15 |
 
 Page 1 0x04-0x09 holds the 6-byte **data** sync pattern the chip transmits. The chip sends the voice sync as its
 bitwise inverse. Write the MS-sourced data sync for normal operation. The values are the ETSI ones, and the voice syncs
@@ -245,8 +245,12 @@ slot, and every idle burst has the same bits, so on a carrier idle on both slots
 of the one before. Dropped, the carrier looked silent and a trunked call's hang of idles timed out.
 
 **Timing of a burst report.** For a burst received in step with the chip's slot timing, the received-data interrupt
-comes 3-5 ms after the timeslot interrupt (2-10 ms observed). A delay of 25-30 ms means the chip's timing is out of
-step with the sender, because it locked to noise or to another station. The receiver should then be resynchronized.
+comes 3-5 ms after the timeslot interrupt. A delay of 8 ms or more means the chip's timing is out of step with the
+sender, because it locked to noise or to another station. A receiver started from FM can land anywhere in the slot
+(1-29 ms on the bench). From 9 ms on, the TC read at the timeslot interrupt names the wrong slot (5.3). The driver
+restarts the receiver after two such reports in a row, and the chip's timing comes back in step (3-5 ms). A report
+serviced late because its interrupt edge was lost (`hrc6000_dmr_isr_sys_late`) carries the service's time, so it
+doesn't count.
 
 ### 4.3 RF TX interrupt
 
@@ -262,7 +266,7 @@ know whether a transmission is in progress must use the modem slot state (sectio
 ### 4.4 Lost interrupts
 
 The three lines are edge triggered. A system line still low after its handler (a flag set again, or one whose edge
-was missed) gives no further edge, so no later request interrupts. The STM32F4 glue (`platform/stm32f4/hrc/dmr_glue.c`)
+was missed) gives no further edge, so no later request interrupts. The Cortex-M glue (`platform/cortexm/hrc/dmr_glue.c`)
 recovers and counts (`hal_dmr_modem_t.health`, the debug link's `dmr.modem_*` keys):
 
 | Count | Found | Recovery |
@@ -321,6 +325,13 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   stale and dropped. If the chip misses voice sync at A, a class 0 report exactly two slot ticks after F counts as A
   when its voice payload checksum differs from F's. With no timing, or when a longer gap crosses into A, the driver
   uses the chip's number.
+- **Activity of a call not joined** (`DMR_EV_ACTIVITY`, [dmr-modem.md](dmr-modem.md)). A numbered voice report on time
+  in a slot that no call takes counts once its number follows the one two slot ticks before on the same slot phase
+  (F then A too). A lone number, a repeated one (a stale report), a report at a retune or a pair across a receiver
+  restart counts for nothing. The voice
+  port can't tell: the chip may not refresh it for a call it hasn't joined. On the HR_C5000, which reports no voice
+  burst of a call it hasn't joined, a late entry report counts instead. At most one per slot, with the slot phase's TS
+  (0 through a repeater with no CACH heard yet).
 - **The LC registers are sticky.** Page 2 keeps the previous call's LC until the new one is decoded. On a new
   reception, the first LC read may be the last call's. Either wait for two superframes (burst A seen twice after the
   slot lock) before trusting it, or capture page 2 when the reception starts and accept an LC only when it differs
@@ -717,8 +728,7 @@ byte 2 and 6 characters), and FLCO 8 for GPS (7 bytes: longitude as 25-bit two's
 2. Next timeslot interrupt: arm the 29 ms PA-off timer, restart the receiver (passive).
 3. Wait for the repeater: the received TC must toggle correctly more than 3 times in a row. Then treat it as the
    "already receiving the repeater" case above.
-4. No answer in 600 ms (the retry period): send the CSBK again, up to the codeplug's wake attempt
-   count, then fail.
+4. The [call stack](dmr-modem.md#27-bs-activation-repeater-wake-up) handles the response timeout and retries.
 
 ### 6.6 Data transmission
 
@@ -782,7 +792,7 @@ heard, so the first burst lands in the opposite slot.
    deferred re-read of 0x51 at the next timeslot interrupt often reads 0x00. Treat what is heard while transmitting as
    suspect (an SFR holds data calls until it stops sending).
 9. **Bursts in step**: a received-data interrupt 3-5 ms after the timeslot interrupt means the sender is in step;
-   25-30 ms means out of step: resynchronize the receiver (section 5.1).
+   8 ms or more means out of step: resynchronize the receiver (4.2, 5.1).
 10. **The color-code probe busy-waits 3 ms in the interrupt** after rewriting 0x40; don't run it while transmitting.
 11. **SPI contention**: the U_SPI is shared by interrupt and thread code with a simple in-use flag; a transfer
     attempted while another is running is refused (counted on SFR builds). Mask the modem interrupts
@@ -790,6 +800,11 @@ heard, so the first burst lands in the opposite slot.
 12. **Retuning the instant "transmitting" clears is safe** once (1)-(3) hold: measured 0.70-0.73 s after the host
     writes its terminator (buffered voice + the rest of the superframe + the terminator), never before the terminator
     is on air.
+13. **A report echoed at the next timeslot interrupt.** On some radios, about 1 ms after a timeslot interrupt, the
+    chip raises the received-data interrupt again for the report it gave in the slot before: 0x52 the same, 0x51's low
+    nibble the same and its type nibble cleared. Taken as the new slot's report, it was delivered as a header with PI
+    and the real report of that slot, in step, was dropped as a second one. The driver drops such a report within 2 ms
+    of the interrupt (`e` in the stats line).
 
 ---
 
@@ -819,7 +834,7 @@ chip must stay in FM, the prompt tone FIFO (8.1) carries the speaker's PCM inste
 ([gotchas.md](gotchas.md) 1.14). That is the FM copy (10.6), which plays every block there, and FM receive on a board
 whose FM audio comes through the chip, which plays a beep there only while the PCM route is on. The FM feed-through
 (0x36) is off for that time, so the beep and the FM audio take turns on the line out. The board reports its chip in
-FM receive (`stm32_i2s_pcm_fm_chip`), and clears that report before a DMR set-up or a transmission: a beep while keyed stays
+FM receive (`hrc_pcm_fm_chip`), and clears that report before a DMR set-up or a transmission: a beep while keyed stays
 off the speaker, and the FIFO doesn't reach the modulator (8.1).
 
 **Tones (0xA1 mode)**: 0x80 off, 0x88 CTCSS, 0x84 DCS, 0x82 DTMF, as traced. The manual's register table differs:
@@ -917,7 +932,7 @@ that off the air as harm:
 |---|---|
 | At the key and while it waits for the TS1 slot, both halves hold an idle TS2 burst with the default CACH (LCSS last, no short LC) | the slot before the first frame otherwise sent whatever TX RAM last held: an out-of-sequence CACH |
 | The first two slots set up get the default CACH, not the core's | a CACH clipped by the rising PA can decode as LCSS first; with the core's fragments after it, the decoder assembled a short LC with a bad CRC (about one key-up in three). The next fragment now breaks the sequence. The first short LC comes 60 ms later |
-| A board whose key-up is slower than the CACH times it from the slot clock (`stm32_hrc_dmr_bs_boundary_us`) | full power after the slot's sync and ahead of the next CACH |
+| A board whose key-up is slower than the CACH times it from the slot clock (`hrc_glue_dmr_bs_boundary_us`) | full power after the slot's sync and ahead of the next CACH |
 
 On the SDR bench, 10 key-ups of 10 s each: no bad short LC, TC alternating, against a bad short LC in two of four
 before.
@@ -989,7 +1004,7 @@ engine restarts the receiver (5.1). Host test: `tests/host/hrc6000AirTest.c`. Th
 | transmit deviation outside 1050-2400 Hz (C4FM: of the target below) by more than a tenth | DEV_APPROX |
 | TDMA, 1200 symbols/s, 3 levels | none |
 
-The board adds UNTESTED until its `stm32_hrc_dmr_board_t.air_verified` is set.
+The board adds UNTESTED until its `hrc_glue_dmr_board_t.air_verified` is set.
 
 ### 10.2 Receive
 
@@ -1103,15 +1118,15 @@ and drop against the chunks.
 ### 10.6 Receive through the FM copy
 
 For a profile the correlator can't take, on a board whose RF chip gives the chip the unfiltered discriminator in its
-DMR set-up (`stm32_hrc_dmr_board_t.air_tap`). A board whose correlator records don't read right sets `air_rx_copy`
+DMR set-up (`hrc_glue_dmr_board_t.air_tap`). A board whose correlator records don't read right sets `air_rx_copy`
 as well, and receives every profile this way: the fit drops the correlator's receive, as for a chip without it (10.7).
 Which boards do is on their hardware pages. The chip's FM receive RAM is a copy of what its FM demodulator hears;
 the driver feeds the core's soft modem (`core/air/air_softmodem.c`, [air-interface.md](air-interface.md)) from it.
 Transmit stays 10.3, so a profile the chip can't send gets no fit at all.
 
-Set-up (`copy_on`): 0x41 = 0x00, 0x36 = 0x00, 0x60 = 0x00, 0x34 = 0x00 (every receive audio filter off), 0x10 = 0x80
-(FM), 0x81 with bit 1 set (the FM receive RAM's interrupt), 0x83 = 0xFF. 0x34 and 0x81 are read first and written
-back at close.
+Set-up (`copy_on`): 0x41 = 0x00, 0x40 = 0xC3 (passive timing), 0x36 = 0x00, 0x60 = 0x00, 0x34 = 0x00 (every
+receive audio filter off), 0x10 = 0x80 (FM), 0x81 with bit 1 set (the FM receive RAM's interrupt), 0x83 = 0xFF. 0x34
+and 0x81 are read first and written back at close.
 
 - The RAM is page 2 0x030: two halves of 256 samples, 16 bits big endian, 8 kHz. 0x82 bit 1 comes when a half is
   full, every 32 ms. With 0x10 back at its DMR value the RAM stops filling, so the chip stays in FM for the whole
@@ -1124,17 +1139,23 @@ back at close.
   after it starts the soft modem over, as does the first half after open, `rx_restart` or a transmission.
 - The task runs the soft modem on each half. Its state lies in the halted slot engine's transmit queue, at the first
   address aligned for it (the queue is bytes; an unaligned state faults).
+- While a transmission is queued and not yet begun (`tx_queue` before `tx_begin`), the task drops each half instead,
+  and the first half after starts the soft modem over. The voice encoder starts at that point, and the encoder and
+  the soft modem together can take more CPU than the radio has, so the task that begins the transmission never runs. A
+  `tx_begin` that refuses drops the queue, so receive comes back.
 - The band is 0 to 2750 Hz flat (`HRC6000_AIR_COPY_HI_HZ`, the -3 dB edge through the RF chip). A board that gives its
   measured inverse of the copy (`rx_eq`) states the wider edge it reaches with it. The counts per kHz are not known (`rx_counts_per_khz` 0): the soft modem takes the level
   from each sync. Positive is above the carrier.
-- For a transmission the chip leaves FM for the set-up of 10.3, and `rx_setup` after it is `copy_on` again.
+- For a transmission the chip leaves FM for the set-up of 10.3, and `rx_setup` after it is `copy_on` again. That
+  puts 0x40 back from the transmission's own timing (0xE3): left there, the copy's samples came garbled (DCH errors
+  on about a third of YSF frames, measured on a radio) until the channel was entered again.
 - No half for 200 ms (`AIR_COPY_STALL_US`) while a session or the tap receives this way, not transmitting and not
   suspended: the poll reads 0x82, runs `copy_on` again (which clears 0x82), and the next half is a gap. Each one counts
   in `copy_restarts` (`airp.copy_restarts`); the board keeps the first one's 0x82, EXTI_PR, the interrupt port's IDR
   and the three lines' NVIC bits (`airp.copy_lost_regs`, laid out as `dmr.modem_lost_regs`). A lost edge on the
   system line alone doesn't get here: the board's check for a line left low keeps running under a session and pends
   the handler. A half dropped for a full ring holds the watchdog off (the copy runs; the task is behind).
-- The same ring is the board's `hal_baseband_t` receive tap while no session is open (the board's own `hal_baseband_t`, built with `STM32_HRC_BASEBAND`: its measured band and `rx_eq`). The
+- The same ring is the board's `hal_baseband_t` receive tap while no session is open (the board's own `hal_baseband_t`, built with `HRC_GLUE_BASEBAND`: its measured band and `rx_eq`). The
   board's mode change suspends the tap the same way as a session, and the mode entry (`rx_restart`) sets the tap's
   copy up again. A retune (`rx_restart` with the copy running) leaves a running tap copy unchanged.
 - `rx_load` counts the soft modem's time for a session that receives this way and reports false for one the

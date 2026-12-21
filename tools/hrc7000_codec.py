@@ -10,7 +10,7 @@ a stock file keeps the codec). The recipe, for the DM-32UV from docs/spec/codec-
      header; DB25-D PRO: a plain 909E.D6x.EARSAB.018 image of 2024-05-09 or later);
   2. carve the codec code window and the codec table window (file offset = address - 0x0300C000 + the file's header);
   3. check the code's first two words (0x152514D8, 0x74C776CD);
-  4. write a new raw image: the built image from 0x0300C000 (the DB25-D's includes its first stage), 0xFF padding,
+  4. write a new raw image: the built image from 0x0300C000 (the DB25-D's includes its BL2), 0xFF padding,
      then the codec slot at 0x030E8000: a 128-byte header (platform/hrc7000/codec_slot.h, codec_slot_t), the code, the
      tables and the relocation list. The code and tables are the stock bytes. At boot the firmware copies the code to
      the start of the board's codec window and moves the words the list names (the build's codec map, self_refs:
@@ -181,6 +181,16 @@ PROFILES = {
         "code": (0x030C72D8, 0x14600, 0x00016CDC),
         "tables": (0x03072810, 0x2F78, 0x18000EC0),
         "code_sha256": "8d7f57eb84147dc6fc85d7ca4dd80fe6f2256cfb2cfe5b822bae07088a642db7",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
+    # DM-36 DM36.NRFB.01.015, the same code length, entry points and table addresses as 020
+    "6be78673da8da146f9f495fce15b69a2f8b7345081f2822a1daf8d5493809ed8": {
+        "name": "DM-36 program flash (DM36.NRFB.01.015)", "board": "dm36", "kind": "progmem", "tag": 15,
+        "size": 0x100000,
+        "code": (0x030C5CA8, 0x14600, 0x00016CDC),
+        "tables": (0x030714AC, 0x2F78, 0x18000EFC),
+        "code_sha256": "6be78673da8da146f9f495fce15b69a2f8b7345081f2822a1daf8d5493809ed8",
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": ENTRIES_049,
     },
@@ -704,7 +714,7 @@ def self_test():
     expect_error(lambda: merge(b"\0" * (slot_base - APP_BASE + 1), p, c, t, maps), "image too big")
     expect_error(lambda: check_output_path(os.path.join(repo_root(), "codec.bin")), "output outside build/")
 
-    # The DB25-D: a plain image (no header, no magic), the first stage inside the merged image's low part
+    # The DB25-D: a plain image (no header, no magic), the BL2 inside the merged image's low part
     d25 = PROFILES["341536cbac0c1b2471f8198ebc456946e5fe026d96d153df14d6aa5566304f8b"]
     plain = bytearray(d25["size"])
     caddr, clen, crun = d25["code"]

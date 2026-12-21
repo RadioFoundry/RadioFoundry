@@ -47,6 +47,16 @@ const board_t board = {
 	.power_default = 4, .display = &disp,
 };
 
+static int lit_pixels(void)
+{
+	int n = 0;
+	color_t bg = gfx_get_pixel(0, gfx_height() - 1);
+	for (int y = 0; y < gfx_height(); y++)
+		for (int x = 0; x < gfx_width(); x++)
+			n += gfx_get_pixel(x, y) != bg;
+	return n;
+}
+
 static void save(const char *name)
 {
 	char path[128];
@@ -138,6 +148,16 @@ static void render_set(const char *cls)
 	ui_draw_home(&v, &s);
 	snprintf(name, sizeof name, "%s_home_toast", cls); save(name);
 	s.toast = NULL;
+
+	// Charging: a bolt inside the battery in place of the level, so the status bar changes
+	ui_draw_home(&v, &s);
+	int lit_off = lit_pixels(), lit_on;
+	s.charging = true;
+	ui_draw_home(&v, &s);
+	lit_on = lit_pixels();
+	CHECK(lit_on != lit_off);
+	snprintf(name, sizeof name, "%s_home_charging", cls); save(name);
+	s.charging = false;
 
 	s.quick_focus = QT_SQUELCH; s.quick_edit = true;
 	ui_draw_quick(&v, &s);

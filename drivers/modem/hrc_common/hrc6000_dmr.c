@@ -77,6 +77,12 @@
 #define OUT_OF_STEP_US		22000u
 #endif
 #define OUT_OF_STEP_RESYNC	2	// consecutive out-of-step reports before the receiver is restarted
+// A report this late is off the chip's normal 3-5 ms: its slot timing is off the sender's, and the TC read at the tick
+// names the wrong slot from 9 ms on (gotchas 1.5). Lower than OUT_OF_STEP_US, which only bounds a report's own slot
+#ifndef RESYNC_US
+#define RESYNC_US		8000u
+#endif
+#define ECHO_US			2000u	// a report this soon after the tick can be the last slot's again (rx_report)
 #define VOICE_DEDUP_US		45000u	// the same burst reported again
 #define VOICE_DEDUP_BOTH_US	28000u	// any two voice bursts
 #define PA_MIN_ON_US		20000u
@@ -497,6 +503,14 @@ static void set_ctl(hrc6000_dmr_t *e, uint8_t ctl)
 	e->ctl_next = ctl;
 }
 
+// Ticks that no later tick can match as two before (voice_seen) or the one before (the echo rule): a report from
+// before a restart pairs with none after it
+static void seq_forget(hrc6000_dmr_t *e)
+{
+	e->seq_tick[0] = e->seq_tick[1] = e->tick - 3u;
+	e->raw_tick = e->tick - 3u;
+}
+
 static void forget_slots(hrc6000_dmr_t *e)
 {
 	e->phase_ts[0] = 0;
@@ -529,6 +543,7 @@ static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 	hrc6000_dmr_chip_rx_restart(e->dev, rx_ctl(e));
 	e->ctl_next = rx_ctl(e);
 	forget_slots(e);
+	seq_forget(e);
 	e->held[0].valid = false;	// the timing they were heard in is gone
 	e->held[1].valid = false;
 	e->rx_any = false;
@@ -1636,6 +1651,39 @@ static void soft_stage(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, bool tx)
 	e->soft_pending = tag;
 }
 
+// A late entry report on a chip that reports no voice burst of a call it hasn't joined (rx_voice_read, the HR_C5000):
+// the chip put together the embedded LC of a call in our color code, a superframe in, the earliest word of the call.
+// A call already joined counts the same either way. Chips with voice reports have voice_seen, earlier and with a
+// surer slot
+static void late_seen(hrc6000_dmr_t *e)
+{
+	if (e->dev->chip->rx_voice_read == NULL || e->cc_filter < 0 || e->tx_state != TXS_IDLE || e->seen_tick == e->tick) {
+		return;
+	}
+	e->seen_tick = e->tick;
+	push(e, DMR_EV_ACTIVITY, e->phase_ts[(e->tick - 1u) & 1u], e->tick);
+}
+
+// A numbered voice report of our color code that no call takes (one not joined yet), as DMR_EV_ACTIVITY: a call's,
+// once its number follows the one two ticks before on the same slot phase. A stale report repeats its number, and a
+// report at the end of a slot (at a retune) can carry a number with no voice behind it, so neither counts. The port
+// can't tell: a chip may not refresh it for a call it hasn't joined
+static void voice_seen(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, bool on_time)
+{
+	if (!on_time || s->voice_index == HRC6000_INDEX_UNKNOWN) {
+		return;
+	}
+	uint8_t ph = (uint8_t)((e->tick - 1u) & 1u);
+	bool next = e->seq_tick[ph] == e->tick - 2u && s->voice_index == (e->seq_index[ph] + 1u) % 6u;
+	e->seq_index[ph] = s->voice_index;
+	e->seq_tick[ph] = e->tick;
+	if (!next || e->cc_filter < 0 || e->tx_state != TXS_IDLE || e->seen_tick == e->tick) {
+		return;
+	}
+	e->seen_tick = e->tick;
+	push(e, DMR_EV_ACTIVITY, s->sync == DMR_SYNC_BS && !cach_on_air(e) ? 0 : e->phase_ts[ph], e->tick);
+}
+
 static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 {
 	e->soft_pending = 0;	// staged for this report's burst only
@@ -1660,6 +1708,19 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		rc_report(e, &s, r51);
 	}
 
+	// The system line can fall again at the next tick for a report already read: the same 0x52, the type nibble
+	// cleared (bench: 0x92 then 0x02, 1 ms into the next slot). Taken as the new slot's report, it was delivered as
+	// a PI header and the slot's own report, 3-20 ms later, was dropped as a second one in the slot
+	bool echo = e->timing && !at_tick && dt < ECHO_US && e->raw_tick == e->tick - 1u && (r51 & 0xF0u) == 0u &&
+		    (e->raw_r51 & 0xF0u) != 0u && (r51 & 0x0Fu) == (e->raw_r51 & 0x0Fu) && r52 == e->raw_r52;
+	if (echo) {
+		e->st.rx_dup++;
+		e->st.rx_echo++;
+		return false;
+	}
+	e->raw_r51 = r51;
+	e->raw_r52 = r52;
+	e->raw_tick = e->tick;
 	if (s.kind == HRC6000_KIND_NONE) {
 		e->st.rx_rc++;
 		return false;
@@ -1674,7 +1735,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		e->st.last_data_r51 = r51;
 	}
 	// The HR_C5000 reports data 25 ms after the tick as a rule, so its reports never count as out of step
-	if (e->timing && !at_tick && dt >= OUT_OF_STEP_US && e->dev->chip->rx_voice_read == NULL) {
+	if (e->timing && !at_tick && !e->sys_late && dt >= RESYNC_US && e->dev->chip->rx_voice_read == NULL) {
 		e->st.rx_out_of_step++;
 		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5)
 		if (!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) {
@@ -1763,6 +1824,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		if (s.sync_class == 1) {
 			s.voice_index = 0;
 			if (!live) {
+				voice_seen(e, &s, on_time);
 				held_drop(e, hd);	// an earlier lone A that nothing followed
 				hd->valid = true;
 				hd->s = s;
@@ -1789,6 +1851,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			bool stale_numbers = (rx_ctl(e) & CTL_CC_ANY) != 0u && hd->valid && sum != hrc_voice_sum(hd->nb.payload);
 			if (!(hd->valid && (uint32_t)(e->tick - hd->tick) == 2u && (s.voice_index == 1u || stale_numbers))) {
 				e->st.rx_no_call++;	// stale status on the empty slot, or after the call: never voice
+				voice_seen(e, &s, on_time);
 				capture_early(e);
 				return cc_real;
 			}
@@ -2309,6 +2372,7 @@ static void sys_service(hrc6000_dmr_t *e, uint32_t t, bool at_tick)
 		}
 		if ((flags & INT_LATE_ENTRY) != 0) {
 			e->st.late_entry++;
+			late_seen(e);
 			lc_post_access(e);
 		}
 		bool cc_real = true;
@@ -2351,6 +2415,13 @@ void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e)
 	e->st.sys_ints++;
 	sys_service(e, t, false);
 	isr_done(e);
+}
+
+void hrc6000_dmr_isr_sys_late(hrc6000_dmr_t *e)
+{
+	e->sys_late = true;
+	hrc6000_dmr_isr_sys(e);
+	e->sys_late = false;
 }
 
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e)
@@ -2400,6 +2471,8 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	txq_flush(e);
 	e->tick = 0;
+	e->seen_tick = UINT32_MAX;
+	seq_forget(e);
 	e->timing = false;
 	e->pa_on = false;
 	e->rmo_seen = false;

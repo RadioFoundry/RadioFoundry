@@ -9,10 +9,10 @@
 |---|---|---|
 | [宝锋 DM-32UV](#baofeng-dm-32uv) |  | FM 与 DMR 语音双向、CTCSS/DCS、APRS 双向、GPS 数据、热点以及分离双工的每一半均已在空中验证。待完成：12.5 kHz 下的 FM 频偏和户外 GPS 定位。 |
 | [宝锋 DM-1701](#baofeng-dm-1701) | Retevis RT84 | FM、DMR 语音与数据、文本消息、提示、紧急、扫描、热点、单频中继、分离双工的每一半以及 USB 网络服务均已在空中验证。待完成：独立 SFR 和两台电台组成的分离双工对。 |
-| [宝锋 DM-1801 Pro](#baofeng-dm-1801-pro) | 宝锋 DM-1801 | 带 CTCSS/DCS 的 FM、使用电台自身编解码器的 DMR 语音、DMR 数据与文本、热点、单频中继、PPP 网络服务以及分离双工的每一半均已在空中验证。待完成：VHF 发射和 VOX。 |
+| [宝锋 DM-1801 Pro](#baofeng-dm-1801-pro) |  | 带 CTCSS/DCS 的 FM、使用电台自身编解码器的 DMR 语音、DMR 数据与文本、热点、单频中继、PPP 网络服务以及分离双工的每一半均已在空中验证。待完成：VHF 发射和 VOX。 |
 | [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV | FM 与 DMR 语音双向、热点、DMR VFO、PPP 网络服务、线缆编程和设置存储已在电台上验证。较旧的 FD6818 批次运行同一镜像，未在电台上测试。待完成：Retevis RT73。 |
 | [TYT MD-380](#tyt-md-380) | TYT MD-390、Retevis RT3 | 带 CTCSS 的 FM 双向、单工以及经中继台或热点任一时隙的 DMR 语音与 SMS，电台频率和 ID 数据库编程已在 UHF 电台上验证。待完成：DCS、亚音频偏和未测试的 VHF 镜像。 |
-| [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390、Retevis RT3S、TYT MD-UV390 Plus 10 W | 基于 UV380 系列代码，使用 MD-UV380 的按键、显示屏、功率表和 GPS；尚未在电台上运行任何功能。待完成：所有空中功能。 |
+| [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390、Retevis RT3S、TYT MD-UV390 Plus 5 W、TYT MD-UV390 Plus 10 W | 基于 UV380 系列代码，使用 MD-UV380 的按键、显示屏、功率表和 GPS；尚未在电台上运行任何功能。待完成：所有空中功能。 |
 <!-- end generated -->
 
 [计划中的电台](#planned-radios)列出尚未构建的机型。
@@ -270,7 +270,7 @@ Anytone AT-D578UV 是双接收机场景的目标机型：其硬件有两颗接�
 
 ## TYT MD-UV380
 
-涵盖 TYT MD-UV380、MD-UV390、Retevis RT3S 和 MD-UV390 Plus 10 W，带或不带 GPS。**处于 bring-up 阶段：尚未在电台上运行任何功能。** 它采用 DM-1701 的板级设计，镜像基于 DM-1701 的代码，使用本机的按键、显示屏、功率表和 GPS（[bring-up 检查表](../testing/mduv380-bringup.md)）。
+涵盖 TYT MD-UV380、MD-UV390、Retevis RT3S、MD-UV390 Plus 5 W 和 MD-UV390 Plus 10 W，带或不带 GPS。**处于 bring-up 阶段：尚未在电台上运行任何功能。** 它采用 DM-1701 的板级设计，镜像基于 DM-1701 的代码，使用本机的按键、显示屏、功率表和 GPS（[bring-up 检查表](../testing/mduv380-bringup.md)）。
 
 设置 > 通话与收听 > 麦克风增益在此电台上设置 FM 和 DMR 的麦克风电平。电台以 3 dB 为一级设置电平，因此相邻两级麦克风增益可能得到相同的电平。
 
@@ -282,7 +282,7 @@ Anytone AT-D578UV 是双接收机场景的目标机型：其硬件有两颗接�
 |---|---|
 | 原厂固件文件 | 任何受支持的 TYT 或 Retevis 文件：18.11、18.16、19.06、19.26、19.74、219.60 或 219.74（[列表](../spec/codec-mduv380.md#stock-files)）。它提供引导程序密钥和语音编解码器；所有文件中的编解码器相同，因此任一文件都适用于这些电台中的任一款 |
 | 引导程序按键 | 开机时按住 **PTT** 和其正上方的侧键（SK1） |
-| 镜像 | 两个：5 W（MD-UV380、MD-UV390 和 RT3S）和 10 W（MD-UV390 Plus）。rfoundry 接受 `--option POWER=10w`。**请按电台或其包装上的标签选择**：两个版本交换了发射机的频段选择和背光引脚，电台尚无法区分，因此错误的镜像不会被发现 |
+| 镜像 | 两个：5 W（MD-UV380、MD-UV390、RT3S 和 MD-UV390 Plus 5 W）和 10 W（MD-UV390 Plus 10 W）。rfoundry 接受 `--option POWER=10w`。**请按电台或其包装上的标签选择**：两个版本交换了发射机的频段选择和背光引脚，电台尚无法区分，因此错误的镜像不会被发现 |
 | 引导程序 USB 设备（Zadig） | “Digital Radio in USB mode”（0483:DF11），[驱动步骤](02-installing.md#windows-the-bootloader-driver)（假定与 DM-1701 相同） |
 | 板名 | `mduv380` |
 
@@ -488,7 +488,7 @@ GPS 模块在启动时检查：若 5 秒内应答，电台就有 GPS（APRS 位�
 
 | 电台运行 | rfoundry |
 |---|---|
-| 使用 `CONFIG_STUB_ENTRY=y` 构建的 RadioFoundry | 从 RadioFoundry 进入加载器（屏幕显示“PC 加载器已连接”），只写入变化的部分并重启电台。无需按键。电台中的编解码器保留 |
+| 使用 `CONFIG_STUB_ENTRY=y` 构建的 RadioFoundry | 从 RadioFoundry 进入加载器（屏幕显示“请别关机”），只写入变化的部分并重启电台。无需按键。电台中的编解码器保留 |
 | 其他任何情况 | 要求你把电台置于更新模式（开机时 PTT 和 SK1）。更新模式会擦除编解码器，因此镜像必须携带它（构建的 `rfoundry_dm1801pro_codec.bin`），或提供 `--stock` 及本电台的程序闪存读取（`stub/stubtool.py PORT --progmem FILE`） |
 
 `--route stub` 或 `--route bootloader` 可手动选择，`--dry-run` 显示计划而不写入。rfoundry 的两条途径都尚未刷写过电台；`tools/serial_loader.py` 和 `stub/stubtool.py` 已刷写过。
@@ -533,7 +533,7 @@ GPS 模块在启动时检查：若 5 秒内应答，电台就有 GPS（APRS 位�
 | 电台 | 状态 |
 |---|---|
 | TYT MD-9600、Retevis RT90（移动台） | 进行中（[#112](https://github.com/radiofoundry/radiofoundry/pull/112)）。使用同一 STM32F405 和 HR_C6000 组合的移动台，带 SKY72310 合成器（较旧板子）和 128x64 单色 LCD。 |
-| Radioddity GD-77、TYT MD-760、GD-77S、宝锋 DM-1801 v1 / DM-860、RD-5R | 进行中（[#111](https://github.com/radiofoundry/radiofoundry/pull/111)）。新平台：不同 MCU（NXP MK22FN512），相同的 HR_C6000 和 AT1846S，128x64 单色 LCD。今天新买的 DM-1801 不是 v1，外观相似的 DR-1801 无关。 |
+| Radioddity GD-77、TYT MD-760、GD-77S、宝锋 DM-1801（2018-2021）/ DM-860、RD-5R | 进行中（[#111](https://github.com/radiofoundry/radiofoundry/pull/111)）。新平台：不同 MCU（NXP MK22FN512），相同的 HR_C6000 和 AT1846S，128x64 单色 LCD。今天新买的 DM-1801 不是 v1，外观相似的 DR-1801 无关。 |
 | Radioddity GD-88 | 进行中（[#132](https://github.com/radiofoundry/radiofoundry/pull/132)）。HR_C7000 平台上的双接收机（芯片数量尚未确认）；应可复用 DM-32UV 移植的大部分内容。 |
 | Anytone AT-D868UV / AT-D878UV / AT-D878UVII Plus、BTECH DMR-6X2、Alinco DJ-MD5、Radioddity GD-AT10G | 计划中。新平台（GD32F30x）和新 DMR 芯片（SCT3258，自行运行声码器），因此它开启 Anytone 系列（[hardware-anytone.md](../spec/hardware-anytone.md)）。 |
 | Radioddity DB40-D、Kydera CDR-700UV（移动台） | 计划中。需要硬件。两颗 HR_C7000 级处理器（A 和 B），与 GD-88 类似，因此跟随 GD-88 移植。 |

@@ -336,7 +336,11 @@ def flash_boards():
 			"rom_base": b.rom_base, "cps_radio_types": list(b.cps_radio_types),
 			# the anytone-update family (anytone.js): the model names its update mode answers, per [hardware]
 			# variants code
-			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()}}
+			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()},
+			"anytone_sets": {k: list(v) for k, v in getattr(b, "anytone_sets", {}).items()},
+			"anytone_hello": getattr(b, "anytone_hello", "UPDATE"), "anytone_channels": getattr(b, "anytone_channels", True),
+			# the image stamp's models (stamp.js; docs/spec/image-stamp.md), or null: the board stamps nothing
+			"stamp": b.stamp}
 	for sha, p in stockfw.PROFILES.items():
 		q = dict(p)
 		q["segments"] = [list(s) for s in p["segments"]]
@@ -348,6 +352,9 @@ def flash_boards():
 	out["codec_maps"] = codecmap.load_maps()
 	out["c7000"] = c7000_flash()
 	out["f4stub"] = f4_flash()
+	# the SPI NAND parts the firmware driver knows by ID, [maker, device, blocks of 128 KB]: every loader sizes a NAND
+	# by them (nandparts.js)
+	out["nand_parts"] = [list(p) for p in _tool("stub", "f4stub.py").rfoundryboards.NAND_PARTS]
 	return out
 
 
@@ -441,7 +448,9 @@ def f4_flash():
 		"boards": {bid: {"target": b["target"], "app_base": b["boot_end"],
 				 "owned": [list(r) for r in b["owned"]], "codec": list(b["codec"]) if b["codec"] else None,
 				 "name": b["name"], "stub_id": b["id"], "record": f4.config_record(bid).hex(),
-				 "v2_wiring": b["target"] == "stm32f4" and f4.config_record(bid)[1:] == v2, "protect": b["protect"]}
+				 "v2_wiring": b["target"] == "stm32f4" and f4.config_record(bid)[1:] == v2, "protect": b["protect"],
+				 # an SPI NAND the stub reads: its largest size and wiring (the chip's own size: nand_parts)
+				 "spi_nand": b["spi_nand"]}
 			   for bid, b in f4.BOARDS.items()}}
 
 

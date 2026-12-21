@@ -10,7 +10,8 @@
 
 #include "config.h"
 #include "nxdn.h"
-#include "../air/air_session.h"
+#include "../air/air_voice.h"
+#include "hal_nxdn_modem.h"
 
 typedef struct {
 	// Receive, from the provider's task. start: a call we take began (its fields may still fill in: update). voice:
@@ -58,21 +59,17 @@ typedef struct {
 } nxdn_engine_view_t;
 
 typedef struct {
-	air_session_t session;
-	const air_mode_t *mode;
+	air_voice_t av;			// the session, the call in hand, the view, transmit (air_voice.h)
+	const hal_nxdn_modem_t *modem;	// NULL: av's session; else the modem runs NXDN and av keeps the call and view
 	nxdn_call_rx_t rx;
 	nxdn_call_tx_t tx;
 	nxdn_engine_cfg_t cfg;
 	nxdn_engine_hooks_t hooks;
 	void *ctx;
-	volatile bool tx_stop;		// the radio core let go: end at the next frame boundary
-	bool tx_ended;			// ... and the call layer knows
-	bool played;			// the call in hand passes the squelch
-	volatile bool recheck;		// nxdn_engine_set changed what passes it
-	volatile uint8_t seq;		// odd while the provider's task writes view
-	nxdn_engine_view_t view;
+	nxdn_call_t heard;		// the call heard as published with av's view
 	uint8_t frame[NXDN_FRAME_BYTES];	// the framer's frame buffer ...
 	int8_t soft[NXDN_FRAME_SYMS];		// ... and its soft values, for the Viterbi decoder
+	uint8_t prior[NXDN_FRAME_BYTES];	// the framer's history: the frame before a lock
 } nxdn_engine_t;
 
 // The mode for a rate
@@ -82,6 +79,10 @@ uint32_t nxdn_engine_fit(const hal_air_t *air, bool rate9600);
 // Start on the tuned channel (the board in its digital mode, its DMR stack stopped). False: no provider, no fit
 bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine_cfg_t *cfg,
 		       const nxdn_engine_hooks_t *hooks, void *ctx);
+// Start on a modem that runs NXDN itself (hal_nxdn_modem.h) instead of an air interface: the same calls, squelch and
+// view; the modem plays and encodes the voice, so rx_voice and tx_voice are never called (no cipher on transmit)
+bool nxdn_engine_begin_modem(nxdn_engine_t *e, const hal_nxdn_modem_t *modem, const nxdn_engine_cfg_t *cfg,
+			     const nxdn_engine_hooks_t *hooks, void *ctx);
 void nxdn_engine_end(nxdn_engine_t *e);
 // The receiver is on a new frequency: what it held is dropped
 void nxdn_engine_retuned(nxdn_engine_t *e);
