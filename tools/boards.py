@@ -237,6 +237,9 @@ BOARD_SCHEMA = {
         "led_hints": _opt(bool),
         "stock_versions": _req(STR_LIST),
         "backup": _req({"stock": _req(("none", "full")), "rfoundry": _req(("none", "full")), "spi_size": _req(int)}),
+        # the largest SPI NAND the radios are fitted with, in blocks, when they carry more than one size and the
+        # spi_nand_t declares the smallest: the NAND is sized by it, so [[flash.protect]] can cover every part
+        "nand_blocks": _opt(int),
         # hold: the keys held to enter it, by their key names (the board's KEY_* in lower case, as the drawing's
         # key-<name> ids), for the web flasher's picture; steps stays the instructions
         "bootloader": _req({"keys": _opt(str), "steps": _req(STR_LIST), "id": _opt(str), "sign": _opt(str),
@@ -617,6 +620,30 @@ def nand_geometry(board_dir):
     return out
 
 
+NAND_PARTS_SRC = os.path.join("drivers", "flash", "spi_nand", "spi_nand.c")
+
+
+def nand_parts(root=ROOT):
+    """[[maker, device, blocks]] of the SPI NAND parts the driver knows by ID (spi_nand_blocks_of's table in
+    spi_nand.c, its maker macros from spi_nand.h): the host tools size the NAND a flash stub reads by the ID it reports,
+    from the same table the firmware uses."""
+    src = os.path.join(root, NAND_PARTS_SRC)
+    with open(os.path.splitext(src)[0] + ".h", encoding="utf-8") as f:
+        macros = {m.group(1): int(m.group(2), 16)
+                  for m in re.finditer(r"(?m)^\s*#\s*define\s+(SPI_NAND_MFR_\w+)\s+0[xX]([0-9A-Fa-f]+)[uU]?\b", f.read())}
+    with open(src, encoding="utf-8") as f:
+        text = _strip_c_comments(f.read())
+    m = re.search(r"\bspi_nand_blocks_of\s*\([^)]*\)\s*\{.*?\bparts\s*\[\s*\]\s*=\s*\{", text, re.S)
+    if not m:
+        raise RegistryError("%s: no parts[] table in spi_nand_blocks_of" % NAND_PARTS_SRC)
+    num = lambda v: macros[v] if v in macros else int(v.rstrip("uU"), 0)
+    out = [[num(a), num(b), num(c)] for a, b, c in
+           re.findall(r"\{\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\}", _braced(text, m.end()))]
+    if not out:
+        raise RegistryError("%s: spi_nand_blocks_of's parts[] table reads empty" % NAND_PARTS_SRC)
+    return out
+
+
 UNSUPPORTED_RE = re.compile(r"^\s*BOARD_UNSUPPORTED\s*[:+]?=([^#]*)(?:#(.*))?$")
 
 
@@ -730,6 +757,15 @@ def pin_defines(path):
     return out
 
 
+def board_pins(bdir, shared):
+    """The board's pins.h defines; a board without its own builds with the first shared board directory's (BOARD_DIRS
+    order), as the compiler's include path finds it: a variant on another MCU with the same wiring"""
+    for d in [bdir] + list(shared):
+        if os.path.isfile(os.path.join(d, "pins.h")):
+            return pin_defines(os.path.join(d, "pins.h"))
+    return {}
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # the loader
 
@@ -819,7 +855,8 @@ class Board:
             out["secreg"] = (SECREG_LEN * SECREG_COUNT, SECREG_LEN)
         geo = getattr(self, "nand_geo", None)
         if self.nand and geo:
-            out["nand"] = (geo[0] * geo[1], geo[0])
+            # the largest part fitted, where the radios carry more than one size ([flash] nand_blocks)
+            out["nand"] = (geo[0] * max(geo[1], self.data["flash"].get("nand_blocks", 0)), geo[0])
         return out
 
     @property
@@ -1059,15 +1096,15 @@ def load(root=ROOT, only=None):
         srcs = [bdir] + shared_board_dirs(root, bid, mk)
         # .name = BOARD_T_NAME: the Makefile defines it from board.mk, so its value is the board's literal
         names = [(mk["BOARD_T_NAME"], None) if macro == "BOARD_T_NAME" and mk.get("BOARD_T_NAME") else (lit, macro)
-                 for lit, macro in board_t_names(srcs)]
+                 for lit, macro in (board_t_names(bdir) or board_t_names(srcs))]
         out[bid] = Board(data, plat, mk, _layout(root, bid, mk), names,
-                         pin_defines(os.path.join(bdir, "pins.h")),
+                         board_pins(bdir, srcs[1:]),
                          # config/features.mk lists the switches a build rules out for every board (FONT_BIG on a
                          # narrow panel); the platform's config.mk adds its own (no USB on a platform without it);
                          # the board's reason wins for a switch both list
                          {**unsupported_reasons(os.path.join(root, "config", "features.mk")),
                           **unsupported_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
-                          **unsupported_reasons(os.path.join(bdir, "config.mk"))}, flash_map(srcs))
+                          **unsupported_reasons(os.path.join(bdir, "config.mk"))}, flash_map(bdir) or flash_map(srcs))
         out[bid].write_floor = write_floor(srcs)
         out[bid].volts = source_volts(srcs)
         out[bid].nand_geo = nand_geometry(srcs) if out[bid].nand else None
@@ -1552,6 +1589,12 @@ def check(root=ROOT):
             if "nand" in stub and (not stub["nand"] or b.nand):
                 bad("flash.stub nand is only for a board with SPI NAND and no %s in BOARD_DIRS (else it follows "
                     "BOARD_DIRS)" % NAND_DRIVER)
+            nb = fl.get("nand_blocks")
+            if nb is not None and not (b.nand and getattr(b, "nand_geo", None)):
+                bad("flash.nand_blocks is for a board with a spi_nand_t in its sources")
+            elif nb is not None and nb < b.nand_geo[1]:
+                bad("flash.nand_blocks (%d) is below the spi_nand_t's blocks (%d): it is the largest part fitted"
+                    % (nb, b.nand_geo[1]))
             if stub.get("bridge") and d.get("part_of") is None:
                 bad("flash.stub bridge is for a board that is part_of another (its second receiver)")
             if stub.get("hold_power") and not {"PIN_POWER_LATCH", "PIN_POWER_KEY"} <= set(b.pins):
@@ -1686,7 +1729,9 @@ def rfoundry_view(boards):
     return {"format": "rfoundry-board-registry/2",
             "_about": "Generated by tools/boards.py json --for rfoundry from boards/*/board.toml, platform/*/platform.toml "
                       "and the boards' build files. Don't edit: change the sources and run it again.",
-            "boards": out}
+            "boards": out,
+            # the SPI NAND parts the driver knows by ID: [maker, device, blocks of 128 KB] (nand_parts)
+            "nand_parts": nand_parts()}
 
 
 BUILD_FORMAT = "rfoundry-build-matrix/1"

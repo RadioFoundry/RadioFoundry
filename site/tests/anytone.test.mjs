@@ -278,12 +278,13 @@ test("anytone: a bad answer to a read is asked again, then refused; no PROGRAM a
 	await assert.rejects(new at.AnytoneProgram(fake.stream, { timeout: 20 }).hello(), /PROGRAM/);
 });
 
-test("anytone backend: install and restore steps, no backup, Web Serial for the channels and connect steps", async () => {
+test("anytone backend: install and restore steps, a backup where the board backs up, Web Serial for the channels and connect steps", async () => {
 	await import("../static/js/flasher/anytoneui.js");
 	const b = backendOf(RADIO);
 	assert.equal(b.id, "anytone-update");
 	assert.ok(b.available(RADIO, FB, "install"));
-	assert.ok(!b.available(RADIO, FB, "backup"));
+	assert.equal(b.available(RADIO, FB, "backup"), RADIO.backup.rfoundry === "full");
+	assert.ok(!b.available({ ...RADIO, backup: { ...RADIO.backup, rfoundry: "none" } }, FB, "backup"));
 	assert.deepEqual(b.steps("install", { recovering: false }), ["radio", "build", "at_channels", "connect", "write", "done"]);
 	assert.deepEqual(b.steps("install", { recovering: true }), ["build", "connect", "write", "done"]);
 	assert.deepEqual(b.steps("restore", { recovering: false }), ["at_files", "connect", "restore"]);

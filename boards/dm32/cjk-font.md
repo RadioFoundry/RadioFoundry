@@ -219,7 +219,7 @@ This guide applies only to radios whose flash map has a face area. Today only th
 
 A Chinese radio without a face area:
 - draws menus and text normally;
-- draws channel and zone names from the built-in glyphs (506 catalog characters plus a 297-character
+- draws channel and zone names from the built-in glyphs (512 catalog characters plus a 293-character
   name table);
 - shows boxes for characters outside that table;
 - refuses `cjkfont.bin` (it has no area).
