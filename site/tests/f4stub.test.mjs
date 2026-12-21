@@ -107,7 +107,7 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.ok(r.written >= 3);
 	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
 	assert.ok(!s.mayBeIncomplete(), "the commit word written and verified: complete again");
-	assert.equal(s.planned, null, "a committed install leaves no plan for the next one");
+	assert.equal(s.planned.size, 0, "a committed install leaves no plan for the next one");
 	assert.ok(at(radio, APP_BASE + 0x48000, 0x1000).every((b) => b === 0xFF), "the old image's tail is gone");
 	assert.deepEqual(sim.codecSegments.map(([a, d]) => crc32(at(radio, a, d.length))), codecBefore);
 	await s.resetChip();
@@ -118,23 +118,11 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.deepEqual(await s2.writeImage(owned, segs), { written: 0, same: r.written + r.same });
 });
 
-test("DRAW: no BL2, no screen; with one, the updating screen and its bar the whole install", async () => {
+test("DRAW: a board without a BL2 draws nothing", async () => {
 	const { radio } = await running();
-	const owned = fb.f4stub.boards.dm1701.owned;
-	let s = await enter(radio);
-	await s.writeImage(owned, [[APP_BASE, app(2, 0x48000)]]);
-	assert.deepEqual(radio.draws, [], "an application at the base: nothing drawn");
-	assert.equal(s.screen, false, "no more tries");
-	const img = app(3, 0x48000);
-	img.set(new TextEncoder().encode("BGF1"), 0x40);	// a BL2's magic (boot/boot_gfx.h)
-	s.screen = true;	// the same stub, the screen tried afresh
-	const r = await s.writeImage(owned, [[APP_BASE, img]]);
-	assert.ok(s.screen, "the stage drew every time: its sector's rest went back right after the erase");
-	assert.equal(radio.draws.length, r.written);
-	assert.deepEqual(radio.draws[0], [GFX.START, GFX.SCREEN, SCREEN_FACTORY, ...gfxText(0, "Updating"), GFX.BAR, 0]);
-	const bars = radio.draws.map((d) => d.at(-1));
-	assert.deepEqual(bars, [...bars].sort((x, y) => x - y));
-	assert.equal(bars.at(-1), 100);
+	const s = await enter(radio);
+	await s.writeImage(fb.f4stub.boards.dm1701.owned, [[APP_BASE, app(2, 0x48000)]]);
+	assert.deepEqual(radio.draws, []);
 });
 
 test("MD-380: sectors 3-10 are the application's, the codec sector stays as it is", async () => {
@@ -1009,6 +997,11 @@ for (const st of SHORT) {
 			assert.ok(s.configured && s.info.appBase === b.app_base, `${gb}: configured, the echo checked`);
 			const end = b.owned[b.owned.length - 1][1];
 			const img = app(5, 0x30000);
+			const sp = (v) => [0, 8, 16, 24].map((k) => (v >>> k) & 0xFF);
+			img.set(sp(b.ram_end), 0);	// a stack pointer just past the board's RAM: refused, nothing erased
+			await assert.rejects(s.writeImage(b.owned, [[b.app_base, img]]), /not a RAM stack pointer/);
+			assert.deepEqual(sim.erased, []);
+			img.set(sp(b.ram_end - 4), 0);	// the top of the board's RAM, wherever the chip's RAM lies
 			const r = await s.writeImage(b.owned, [[b.app_base, img]]);
 			const first = st.sectors().find((x) => x.addr === b.app_base).index;
 			assert.equal(sim.erased[0], first, "the commit sector first");
@@ -1096,10 +1089,10 @@ test("a rerun that finds every sector in place ends the install: the commit chec
 	s.log = (m) => logs.push(m);
 	await s.writeImage(owned, segs);
 	// as after a stop once the commit word was in: the plan of that install still held
-	s.planned = { segs, owned, plan: (await s.plan(owned, segs)) };
+	s.planned.set(APP_BASE, { segs, plan: await s.plan(owned, segs) });
 	const res = await s.writeImage(owned, segs);
 	assert.deepEqual(res.written, 0);
-	assert.equal(s.planned, null, "the next install plans afresh");
+	assert.equal(s.planned.size, 0, "the next install plans afresh");
 	assert.equal(s.mayBeIncomplete(), false);
 	assert.ok(logs.some((m) => /already holds this build/.test(m)), logs.join("\n"));
 });

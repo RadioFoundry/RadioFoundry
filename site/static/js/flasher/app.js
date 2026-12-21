@@ -2779,9 +2779,9 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 					if (!S.sim) download(file, sec.kept);
 					log.add(t("flash.f4.kept", { sector: sec.index, file }));
 				},
-				progress: (done, todo) => {
+				progress: (done, total) => {	// bytes programmed
 					if (done > 0) flashMark(started, "first_byte");
-					prog.set(done, todo, t("flash.f4.writing", { done, todo }));
+					prog.set(done, total, t("flash.write.writing"));
 				} }), { log: log.add });
 			flashMark(started, "last_byte");
 			prog.set(1, 1, t("flash.c7.write.verified"));

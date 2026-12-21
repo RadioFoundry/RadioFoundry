@@ -874,7 +874,6 @@
  "flash.f4.go": "安装",
  "flash.f4.sending": "正在准备电台",
  "flash.f4.reading": "正在与电台比对",
- "flash.f4.writing": "正在安装第 {done}/{todo} 部分",
  "flash.f4.enter_failed": "电台未开始安装：{error}。未做任何更改。请改用下方的更新模式。",
  "flash.f4.failed": "安装已停止：{error}",
  "flash.f4.after_fail": "如果电台仍被关闭，电台会进入更新模式，可以在下方的更新模式中完成安装。",

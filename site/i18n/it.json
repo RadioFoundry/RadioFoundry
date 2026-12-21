@@ -874,7 +874,6 @@
  "flash.f4.go": "Installa",
  "flash.f4.sending": "Preparazione della radio",
  "flash.f4.reading": "Confronto con la radio",
- "flash.f4.writing": "Installazione parte {done} di {todo}",
  "flash.f4.enter_failed": "La radio non ha avviato l'installazione: {error}. Nulla è stato modificato. Usa invece la modalità aggiornamento qui sotto.",
  "flash.f4.failed": "L'installazione si è interrotta: {error}",
  "flash.f4.after_fail": "Se la radio è stata spenta comunque, parte in modalità aggiornamento e l'installazione può essere completata qui sotto in modalità aggiornamento.",

@@ -462,6 +462,24 @@ BOARDS = {b.id: {"name": b.name, "names": tuple(b.debuglink_names), "owned": [(b
           for b in rfoundryboards.BOARDS.values() if b.stub and b.stub["tool"] == "f4stub"}
 
 
+class Part:
+    """One image of an install, with its own commit (F4Radio.parts): written with the stub's base at `base` (so the
+    stub's interlock holds for it alone), its first word programmed last. owned: the flash it may write, [(lo, hi)];
+    segments: its bytes. screen: the BL2's screen may be drawn while it is written, because the part lies behind the
+    BL2: a part that holds the screen's code never calls into it half written"""
+
+    def __init__(self, name, base, owned, segments, screen):
+        self.name, self.base, self.owned, self.segments, self.screen = name, base, owned, segments, screen
+
+
+def blocks_to_program(addr, data):
+    """The 4 KB program requests that put data at addr: (address, bytes), all-0xFF pieces skipped (erased already)"""
+    for off in range(0, len(data), BLOCK):
+        piece = data[off:off + BLOCK]
+        if piece != b"\xff" * len(piece):
+            yield addr + off, piece
+
+
 def sector_of(sectors, addr):
     """The (index, addr, size) of the sector starting at addr, or None"""
     return next((s for s in sectors if s[1] == addr), None)
@@ -754,11 +772,12 @@ class F4Radio(stubtool.Radio):
         self.adopted = False
         self.version = 0           # from HELLO
         self.board = None          # the BOARDS key the stub is configured for (version 4), or None
-        self.planned = None        # (key, new, kept, saved): an install's first plan, kept across its runs (write_image)
+        self.planned = {}          # {part key: (new, changed, kept, saved)}: an install's first plans, kept across its runs
         self.record = b""          # the board record HELLO echoes
         self.screen = True         # draw on the BL2's screen until the radio says it has none
-        self.stage_coming = False  # the image being written carries a stage (draw)
-        self.app_at = {}           # board id: the application's start, while an install keeps the radio's stage (keep_stage)
+        self.part = None           # the Part being written: the stub's base is its base (base)
+        self.done = self.total = 0  # bytes programmed of the install's total (program, write_image)
+        self.progress = None       # write_image's progress(done, total)
         self.screen_on = False     # the screen started (GFX_START sent)
         self.packed = 0            # READ blocks that came LZ4-compressed
 
@@ -827,17 +846,19 @@ class F4Radio(stubtool.Radio):
             if self.board is not None:
                 self.log("stub already configured for the %s" % BOARDS[self.board]["name"])
             return
-        rec = record(self.bd(board_id))
+        rec = record(dict(BOARDS[board_id], boot_end=self.base(board_id)))
         if self.board == board_id and self.record == rec:
             return
+        moved = self.board == board_id         # the same radio, the base moved to another part (parts)
         self.request(OP_CONFIG, rec, retries=0)
         self.hello()
-        if self.board != board_id or self.record != rec or self.app_base != self.bd(board_id)["boot_end"]:
+        if self.board != board_id or self.record != rec or self.app_base != self.base(board_id):
             self.board = None
             raise F4Error("the stub did not take the %s's board record (HELLO echoes %s): nothing written"
                           % (BOARDS[board_id]["name"], self.record.hex() or "none"))
-        self.log("stub configured for the %s: %s" % (BOARDS[board_id]["name"], "SPI flash %d KB (JEDEC %s)" % (
-            self.spi_size // 1024, self.spi_id) if self.spi_size else "no SPI flash answered"))
+        if not moved:
+            self.log("stub configured for the %s: %s" % (BOARDS[board_id]["name"], "SPI flash %d KB (JEDEC %s)" % (
+                self.spi_size // 1024, self.spi_id) if self.spi_size else "no SPI flash answered"))
 
     def need_board(self, board_id=None):
         """Writes need the stub configured, for board_id when given"""
@@ -888,24 +909,20 @@ class F4Radio(stubtool.Radio):
     def peek(self, addr, n):
         return self.request(OP_PEEK, addr.to_bytes(4, "big") + n.to_bytes(2, "big"))
 
-    def bd(self, board_id):
-        """The board as this install writes it. With the radio's BL2 kept (keep_stage), the application's start
-        is the image's start, the stub's base and the commit, so the stage is never erased"""
-        b = BOARDS[board_id]
-        app = self.app_at.get(board_id)
-        if app is None:
-            return b
-        return dict(b, boot_end=app, owned=[(app, b["owned"][0][1])] + b["owned"][1:])
+    def base(self, board_id):
+        """The stub's base for board_id: the start of the part being written (parts()), else the board's own"""
+        b = BOARDS[board_id]["boot_end"]
+        return self.part.base if self.part is not None and self.board == board_id else b
 
     def commit_addr(self, board_id=None):
         """The application base, whose first word is the commit: the board's (board_id, else the one the stub is
         configured for), or the STM32F4 one when neither is known"""
         b = board_id or self.board
-        return self.bd(b)["boot_end"] if b in BOARDS else APP_BASE
+        return self.base(b) if b in BOARDS else APP_BASE
 
     def committed(self, board_id=None):
         """Whether the firmware is complete: the image's first word (the commit, programmed last) is there, and behind a
-        BL2 the application's first word too, which an update that keeps the BL2 (keep_stage) commits instead. An
+        BL2 the application's first word too, which its own part commits (parts). An
         install cut short leaves one of them erased: the bootloader doesn't start the image, or the BL2 runs its
         loader"""
         b = board_id or self.board
@@ -1046,10 +1063,23 @@ class F4Radio(stubtool.Radio):
         if addr % u or len(data) % u:
             raise F4Error("program 0x%08X+%d: whole %d-byte units only" % (addr, len(data), u))
         self.guard("progmem", addr - FLASH_BASE, addr + len(data) - FLASH_BASE)
-        for off in range(0, len(data), BLOCK):
-            piece = data[off:off + BLOCK]
-            if piece != b"\xff" * len(piece):
-                self.request(OP_PROGRAM, (addr + off).to_bytes(4, "big") + piece, retries=0, timeout=2.0)
+        for a, piece in blocks_to_program(addr, data):
+            self.request(OP_PROGRAM, a.to_bytes(4, "big") + piece, retries=0, timeout=2.0)
+            self.advance(len(piece))
+
+    def advance(self, n):
+        """n more bytes programmed: the caller's progress, and the bar on the BL2's screen where the part being
+        written may draw (Part.screen), each only when the whole percent moves"""
+        if not self.total:
+            return
+        was = self.done * 100 // self.total
+        self.done = min(self.total, self.done + n)
+        now = self.done * 100 // self.total
+        if now != was:
+            if self.progress:
+                self.progress(self.done, self.total)
+            if self.part is not None and self.part.screen:
+                self.show_progress(self.done, self.total)
 
     def reset_chip(self):
         """System reset: the bootloader runs, then the application, unless the application's first word is blank."""
@@ -1070,20 +1100,18 @@ class F4Radio(stubtool.Radio):
             raise F4Error("the %s stub sees %d KB of flash; the %s's runs to 0x%08X" % (
                 self.t.label, self.flash_kb, b["name"], end))
 
-    def commit_sector(self, board_id):
-        """The sector holding the board's application base: erased first, its first word programmed last (the commit)"""
-        s = sector_of(self.sectors(), self.bd(board_id)["boot_end"])
+    def commit_sector(self, base):
+        """The sector at a part's base: erased first, its first word programmed last (the commit)"""
+        s = sector_of(self.sectors(), base)
         if s is None:
-            raise F4Error("the %s's application base 0x%08X is not a sector start of the %s stub's map" % (
-                BOARDS[board_id]["name"], BOARDS[board_id]["boot_end"], self.t.label))
+            raise F4Error("0x%08X is not a sector start of the %s stub's map" % (base, self.t.label))
         return s[0]
 
-    def plan(self, board_id, segments, backup_dir=None, kept_files=()):
+    def plan(self, board_id, part, backup_dir=None, kept_files=()):
         """{sector index: new content} for every sector that holds firmware-owned flash, and which of those differ
         from the radio. Owned bytes come from the segments (0xFF where they have none); the rest is read back. A
         segment that covers the codec sectors whole (load_segments) makes them owned too."""
-        base = self.bd(board_id)["boot_end"]
-        owned = list(self.bd(board_id)["owned"])
+        base, owned, segments = part.base, list(part.owned), part.segments
         codec = BOARDS[board_id]["codec"]
         if codec and any(a == codec[0] and len(d) == codec[1] - codec[0] for a, d in segments):
             owned.append(codec)
@@ -1242,24 +1270,22 @@ class F4Radio(stubtool.Radio):
                           % (", ".join(map(str, hit)), at))
 
     def draw(self, cmds):
-        """Draw commands on the BL2's screen; False when nothing was drawn. While the image being written
-        carries a stage, a refusal (that stage not whole in flash yet) skips only this draw; otherwise a refusal, an
-        older stub or a command refused end the tries"""
+        """Draw commands on the BL2's screen; False when nothing was drawn. The stub finds the screen at its base, so
+        while a part behind the BL2 is written the board's own record goes in for the draw and the part's back after.
+        A refusal (no BL2 there), an older stub or a command refused end the tries"""
         if not self.screen:
             return False
-        kept = self.board is not None and self.app_at.get(self.board) is not None
+        moved = self.board is not None and self.base(self.board) != BOARDS[self.board]["boot_end"]
         try:
-            if kept:    # the stub finds the screen at its base: the stage's for the draw, nothing written meanwhile
+            if moved:
                 self.request(OP_CONFIG, config_record(self.board), retries=0)
             try:
                 self.request(OP_DRAW, bytes(cmds), retries=0)
             finally:
-                if kept:
+                if moved:
                     self.request(OP_CONFIG, self.record, retries=0)
             return True
         except stubtool.StatusError as e:
-            if e.status == REFUSED and self.stage_coming:  # the image's stage not whole in flash yet: next time
-                return False
             if e.status == BADARG:
                 self.log("the BL2 refused a draw command: no screen from here on")
             self.screen = False
@@ -1272,72 +1298,95 @@ class F4Radio(stubtool.Radio):
         start = [] if self.screen_on else [GFX_START, GFX_SCREEN, SCREEN_FACTORY] + gfx_text(0, "Updating")
         self.screen_on = self.draw(start + [GFX_BAR, min(100, done * 100 // max(total, 1))]) or self.screen_on
 
-    def keep_stage(self, board_id, segments, replace=False):
-        """An install image whose BL2 the radio already holds: the stage stays and the application alone is
-        written, its first word the commit. An install cut short then leaves the stage whole, and the stage starts its
-        loader, where erasing the stage's sector first left only the factory update mode. Returns the segments to
-        write, and configures the stub for them"""
-        self.app_at.pop(board_id, None)
-        fs = BOARDS[board_id].get("bl2")
-        if fs is not None and not replace and self.version >= self.t.config_version:
-            base = BOARDS[board_id]["boot_end"]
-            app = base + fs[0]
-            head = next((d[base - a:base - a + fs[0]] for a, d in segments if a <= base < a + len(d)), b"")
-            if len(head) == fs[0] and fs[0] % BLOCK == 0 and sector_of(self.sectors(), app) is not None and \
-                    not self.differs(base, head):
-                self.app_at[board_id] = app
-                self.log("the radio already holds this image's BL2, so the stage stays and the application is written from 0x%08X" % app)
-                segments = [(max(a, app), d[max(0, app - a):]) for a, d in segments if a + len(d) > app]
-        self.configure(board_id)
-        return segments
+    def parts(self, board_id, segments, replace=False):
+        """The images an install writes, in order, each with its own commit (Part). Behind RadioFoundry's BL2 there
+        are two, each started by the one before it: the application, which the BL2 starts and stands in for with its
+        loader while it is missing, then the BL2, which the radio's own bootloader starts and only its update mode
+        stands in for. So the application goes first, under the BL2 the radio holds, and the BL2 follows only when
+        the image's differs: a stop anywhere but in the BL2's own sectors leaves the radio a loader to finish with.
+        Otherwise one part, the whole image, with no drawing (its screen code is being rewritten): a board without a
+        BL2, a radio that holds none (a first install, or a rerun after a stop in the BL2's sectors), --replace-stage,
+        or a stub before CONFIG (which takes no other base)"""
+        b = BOARDS[board_id]
+        base, fs = b["boot_end"], b.get("bl2")
+        whole = [Part("firmware", base, list(b["owned"]), segments, screen=False)]
+        if (fs is None or replace or self.version < self.t.config_version
+                or not starts_with_stage(board_id, self.peek(base, 8))):
+            return whole
+        app = base + fs[0]
+        head = next((d[base - a:base - a + fs[0]] for a, d in segments if a <= base < a + len(d)), b"")
+        if len(head) != fs[0] or sector_of(self.sectors(), app) is None:
+            return whole
+        out = [Part("application", app, [(app, b["owned"][0][1])] + list(b["owned"][1:]),
+                    [(max(a, app), d[max(0, app - a):]) for a, d in segments if a + len(d) > app], screen=True)]
+        if self.differs(base, head):
+            out.append(Part("BL2", base, [(base, app)], [(base, head)], screen=False))
+        return out
+
+    def plan_part(self, board_id, part, backup_dir, kept_files):
+        """A part's plan, (new, changed, kept, saved): plan() and the copies of the bytes that are not the firmware's.
+        Made once per install and kept across its runs (keep_installing): a later run would read sectors this one left
+        erased or half written, so it keeps the first plan's content and asks again only which sectors differ"""
+        sec = {i: (a, s) for i, a, s in self.sectors()}
+        key = (board_id, part.base, tuple((a, hashlib.sha256(d).digest()) for a, d in part.segments))
+        if key in self.planned:
+            new, _, kept, saved = self.planned[key]
+            return new, [i for i in new if self.differs(sec[i][0], new[i])], kept, saved
+        new, changed, kept = self.plan(board_id, part, backup_dir, kept_files)
+        for idx in changed:			# refused before the first erase, not halfway through
+            self.guard("progmem", sec[idx][0] - FLASH_BASE, sum(sec[idx]) - FLASH_BASE, "erase")
+        saved = {}
+        for idx in changed:
+            if idx in kept:			# bytes that are not ours: a copy first
+                if backup_dir is None:
+                    raise F4Refusal("sector %d holds bytes that are not the firmware's (the codec): give a backup "
+                                  "directory outside any git tree" % idx)
+                saved[idx] = self.save_backup(board_id, idx, sec[idx][0], kept[idx], backup_dir)
+        self.planned[key] = (new, changed, kept, saved)
+        return self.planned[key]
 
     def write_image(self, board_id, segments, backup_dir=None, progress=None, kept_files=(), replace_stage=False):
-        """Install a build. Order (the stub's interlock enforces it): erase the commit sector (the one holding the
-        application base) first, so the bootloader doesn't start the application from here until the end; erase and program
-        every other changed sector; program the commit sector except its first program unit; verify everything by CRC;
-        program the first unit, which holds the first word (the commit); verify it. Returns (written, unchanged).
-        The commit sector's rest goes back right after its erase: on a radio with a BL2 it holds the stage's
-        screen (boot/boot_gfx.h), which then shows the progress the whole way. The first word stays blank until the
-        commit all the same. An image that would overwrite the BL2 with the application alone is refused
-        first (check_bl2)."""
+        """Install a build: its parts (parts()) one after the other, every one planned first, so a refusal comes
+        before anything is erased. An image that would overwrite the BL2 with the application alone is refused first
+        (check_bl2). progress(done, total) goes by the bytes programmed, and so does the bar on the BL2's screen.
+        Returns (written, unchanged) sectors"""
         check_kept_files(kept_files)
         self.read_state()                       # first, before any step that can fail: an earlier install that stopped
         self.check_board()
         self.need_board(board_id)
         check_bl2(board_id, segments, replace_stage)
-        segments = self.keep_stage(board_id, segments, replace_stage)
-        base = self.bd(board_id)["boot_end"]
-        first = self.commit_sector(board_id)
-        u = self.t.unit                         # the commit: the first program unit, written last
+        parts = self.parts(board_id, segments, replace_stage)
+        plans = [self.plan_part(board_id, p, backup_dir, kept_files) for p in parts]
+        if not any(changed for _, changed, _, _ in plans) and backup_dir and not self.may_be_incomplete():
+            self.clear_marker(board_id, backup_dir)     # a complete radio: a marker left behind names nothing now
+        sec = {i: a for i, a, _ in self.sectors()}
+        self.done, self.progress = 0, progress
+        self.total = sum(len(d) for new, changed, _, _ in plans for i in changed for _, d in blocks_to_program(sec[i], new[i]))
+        written = unchanged = 0
+        for part, plan in zip(parts, plans):
+            w, u = self.write_part(board_id, part, plan, backup_dir)
+            written, unchanged = written + w, unchanged + u
+        self.planned = {}                       # the next install plans afresh
+        if written and self.screen_on and not parts[-1].screen:
+            self.show_progress(1, 1)            # the BL2 written last, undrawn, and whole again: the bar full
+        return written, unchanged
+
+    def write_part(self, board_id, part, plan, backup_dir):
+        """Write one part. Order (the stub's interlock enforces it, with the stub's base at the part's): erase the
+        commit sector (the one at the base) first, so the part's starter doesn't take it until the end, and program
+        it except its first program unit; erase and program every other changed sector; verify everything by CRC;
+        program the first unit, which holds the first word (the commit); verify it. Returns (written, unchanged)."""
+        new, changed, _, saved = plan
+        self.part = part
+        self.configure(board_id)                # the stub's base at the part's, its echo checked
+        base, first, u = part.base, self.commit_sector(part.base), self.t.unit
         sec = {i: (a, s) for i, a, s in self.sectors()}
-        # Planned once per install: a later run (keep_installing) would read sectors this one left erased or half
-        # written, so it keeps the first plan's content and only asks again which sectors still differ
-        key = (board_id, tuple((a, hashlib.sha256(d).digest()) for a, d in segments))
-        if self.planned and self.planned[0] == key:
-            new, kept, saved = self.planned[1], self.planned[2], self.planned[3]
-            changed = [i for i in new if self.differs(sec[i][0], new[i])]
-        else:
-            new, changed, kept = self.plan(board_id, segments, backup_dir, kept_files)
-            for idx in changed:			# refused before the first erase, not halfway through
-                self.guard("progmem", sec[idx][0] - FLASH_BASE, sum(sec[idx]) - FLASH_BASE, "erase")
-            saved = {}
-            for idx in changed:
-                if idx in kept:			# bytes that are not ours: a copy first
-                    if backup_dir is None:
-                        raise F4Refusal("sector %d holds bytes that are not the firmware's (the codec): give a backup "
-                                      "directory outside any git tree" % idx)
-                    saved[idx] = self.save_backup(board_id, idx, sec[idx][0], kept[idx], backup_dir)
-            if not saved and backup_dir and not self.may_be_incomplete():
-                self.clear_marker(board_id, backup_dir)     # a complete radio: a marker left behind names nothing now
-            self.planned = (key, new, kept, saved)
         if not changed:
-            # every sector holds the build already: the same build again, or a rerun after a stop that came once the
-            # commit word was in. The commit checked as at the end of an install, then the same clean-up
+            # every sector holds the part already: the same build again, or a rerun after a stop that came once the
+            # commit word was in. The commit checked as at the end of an install
             if self.differs(base, new[first][:BLOCK]):
                 raise F4Error("the commit word did not verify")
-            self.log("every sector already holds this build: the install is complete")
-            self.flash_touched = False
-            self.planned = None
+            self.log("the radio already holds this build's %s" % part.name)
             if saved:
                 self.clear_marker(board_id, backup_dir)
             return 0, len(new)
@@ -1350,24 +1399,18 @@ class F4Radio(stubtool.Radio):
             self.link_checked = True
         if saved:                       # right before the first erase: a link check that failed leaves no marker
             self.write_marker(board_id, backup_dir, saved)
-        at = base - sec[first][0] + 0x40  # boot_gfx.h BOOT_GFX_OFFSET
-        self.stage_coming = new[first][at:at + 4] == b"BGF1"
-        self.show_progress(0, steps)  # the factory screen from the start, while an old stage is whole
+        if part.screen:
+            self.show_progress(self.done, self.total)   # the factory screen from the start, the BL2 whole
+        self.log("writing the %s: %d sector(s)" % (part.name, steps))
         self.flash_touched = self.run_wrote = True
         try:
             self.erase(first)		# a failure in it leaves the commit sector partly erased: no longer committed either
             self.sector_again("sector %d" % first, lambda: self.program(base + u, new[first][u:]),
                               lambda: (self.erase(first), self.program(base + u, new[first][u:])))
             for n, idx in enumerate(order[1:], 1):
-                self.show_progress(n - 1, steps)
-                if progress:
-                    progress(n, steps)
                 a, _ = sec[idx]
                 self.sector_again("sector %d" % idx, lambda: (self.erase(idx), self.program(a, new[idx])))
             n = steps
-            self.show_progress(steps, steps)
-            if progress:
-                progress(steps, steps)
             expect = {i: new[i] for i in order}
             expect[first] = b"\xff" * u + new[first][u:]
             bad = [i for i in order if self.differs(sec[i][0], expect[i])]
@@ -1377,16 +1420,15 @@ class F4Radio(stubtool.Radio):
             try:
                 self.program(base, new[first][:u])
             except stubtool.StatusError:
-                raise
+                raise                           # refused: not a lost reply
             except stubtool.DumpError as e:
                 # Its reply lost: the word may be in. Written or still erased, the CRC below says which
                 self.resync("the commit word", e)
-                if not self.committed(board_id):
+                if self.differs(base, new[first][:BLOCK]):
                     self.program(base, new[first][:u])
             if self.differs(base, new[first][:BLOCK]):
                 raise F4Error("the commit word did not verify")
             self.flash_touched = False          # the commit word written and verified: complete again
-            self.planned = None                 # the next install plans afresh
             if saved:
                 self.clear_marker(board_id, backup_dir)
         except (stubtool.DumpError, OSError) as e:
@@ -1773,7 +1815,7 @@ def run(a, port, reopen, log=print):
         try:
             nw, nk = stubtool.keep_installing(radio, lambda: radio.write_image(
                 board, segs, backup_dir=a.backup_dir or os.path.expanduser("~"), kept_files=getattr(a, "kept", None) or (),
-                progress=lambda i, n: log("sector step %d of %d" % (i, n))), log=log)
+                progress=lambda d, t: d * 100 // t % 10 or log("written %d%%" % (d * 100 // t))), log=log)
         except stubtool.Refusal as e:
             if not radio.may_be_incomplete():
                 if isinstance(e, CodecGuardError):
@@ -2212,23 +2254,11 @@ def self_test():
     check(bytes(fl[0xC000:0xC000 + 300000]) == segs[0][1], "dm1701: application in place")
     check(bytes(fl[0xC000 + 300000:0xC0000]) == b"\xff" * (0xC0000 - 0xC000 - 300000), "dm1701: the old tail is cleared")
     check(not r.may_be_incomplete(), "dm1701: the commit word written and verified: complete again")
-    check(r.planned is None, "dm1701: a committed install leaves no plan for the next one")
+    check(not r.planned, "dm1701: a committed install leaves no plan for the next one")
     fake.erased = []
     nw, nk = r.write_image("dm1701", segs, backup_dir=tmp)
     check(nw == 0 and nk == 7 and fake.erased == [], "dm1701: the same image again writes nothing")
-    check(not r.screen and fake.draws == [], "draw: no BL2 at the application base, no screen, the write goes on")
-
-    # A BL2 at the application base (boot/boot_gfx.h): its screen shows the progress the whole way, because the
-    # commit sector's rest goes back right after its erase. The fake draws only while the stage's magic is in flash
-    staged = bytearray(app(300000, 4))
-    staged[0x40:0x44] = b"BGF1"
-    fake.erased = []
-    r.screen, r.screen_on = True, False
-    nw, _ = r.write_image("dm1701", [(APP_BASE, bytes(staged))], backup_dir=tmp)
-    bars = [d[-1] for d in fake.draws]
-    check(r.screen and len(fake.draws) == nw and fake.draws[0][:3] == bytes([GFX_START, GFX_SCREEN, SCREEN_FACTORY])
-          and bars == sorted(bars) and bars[-1] == 100 and all(d[-2] == GFX_BAR for d in fake.draws),
-          "draw: the updating screen, then the bar from 0 to 100 (%r)" % fake.draws)
+    check(fake.draws == [], "draw: a board without a BL2 draws nothing")
     old = F4Radio(FakeF4(fake.flash, version=VERSION), log=quiet)
     old.hello()
     old.configure("dm1701")
@@ -2974,7 +3004,7 @@ def self_test():
         logs = []
         r.log = logs.append
         nw, nk = stubtool.keep_installing(r, lambda: r.write_image("shared", segs3, backup_dir=tmp), log=logs.append)
-        check(fake.cut == 1 and nw == 0 and not r.may_be_incomplete() and r.planned is None
+        check(fake.cut == 1 and nw == 0 and not r.may_be_incomplete() and not r.planned
               and not os.path.exists(r.marker_path("shared", tmp)) and any("already holds" in m for m in logs),
               "shared, a stop after the commit word: the rerun ends the install (%d written, %s)" % (nw, logs[-3:]))
         # No marker (no install of this tool stopped after saving a copy): a copy of this radio's sector whose bytes
@@ -3353,11 +3383,56 @@ def self_test():
                     return image[:size] + with_stage(gb, app(250000, seed))[size:]
                 appsec = sector_of(gt.sectors(gkb), base + size)[0]
                 image2 = over_stage(5)
-                gf.erased = []
-                r.write_image(gb, [(base, image2)], backup_dir=tmp)
+                gf.erased, gf.draws, gf.gfx_at = [], [], o
+                gf.flash[o + 0x40:o + 0x44] = b"BGF1"     # the fake draws while the stage's magic is in flash
+                image = bytes(gf.flash[o:o + size]) + image[size:]
+                image2 = over_stage(5)
+                r.screen, r.screen_on = True, False
+                steps = []
+                r.write_image(gb, [(base, image2)], backup_dir=tmp, progress=lambda d, t: steps.append((d, t)))
                 check(gf.erased and gf.erased[0] == appsec and min(gf.erased) == appsec,
                       "%s: the stage kept, the application's sector %d erased first (%s)" % (gb, appsec, gf.erased[:3]))
                 check(bytes(gf.flash[o:o + len(image2)]) == image2, "%s: the new application behind the stage" % gb)
+                bars = [d[-1] for d in gf.draws]
+                check(gf.draws and gf.draws[0][:3] == bytes([GFX_START, GFX_SCREEN, SCREEN_FACTORY]) and
+                      all(d[-2] == GFX_BAR for d in gf.draws) and bars == sorted(set(bars)) and bars[-1] == 100,
+                      "%s: the updating screen, then the bar by the percent, 0 to 100 (%s)" % (gb, bars))
+                check(steps and steps[-1][0] == steps[-1][1] and [d for d, _ in steps] == sorted(d for d, _ in steps)
+                      and len({d * 100 // t for d, t in steps}) == len(steps),
+                      "%s: progress by the bytes programmed, not by the sector (%d steps)" % (gb, len(steps)))
+                # A new BL2: the application first under the old one, then the BL2's own sectors, last, undrawn
+                stage2 = bytearray(image[:size])
+                stage2[0x100:0x104] = b"NEW2"
+                image4 = bytes(stage2) + image2[size:]
+                gf.erased, gf.draws = [], []
+                r.write_image(gb, [(base, image4)], backup_dir=tmp)
+                stage_secs = {i for i, a, _ in gt.sectors(gkb) if base <= a < base + size}
+                check(gf.erased and set(gf.erased) <= stage_secs and gf.erased[0] == sector_of(gt.sectors(gkb), base)[0],
+                      "%s: a new BL2 alone rewrites the BL2's sectors (%s)" % (gb, gf.erased))
+                check(bytes(gf.flash[o:o + len(image4)]) == image4 and r.committed(gb), "%s: the new BL2 in, committed" % gb)
+                image5 = image[:size] + over_stage(6)[size:]
+                gf.erased = []
+                r.write_image(gb, [(base, image5)], backup_dir=tmp)
+                first_stage = min(n for n, i in enumerate(gf.erased) if i in stage_secs)
+                check(0 < first_stage and all(i not in stage_secs for i in gf.erased[:first_stage]) and
+                      all(i in stage_secs for i in gf.erased[first_stage:]),
+                      "%s: both changed: the application's sectors first, the BL2's last (%s)" % (gb, gf.erased))
+                check(bytes(gf.flash[o:o + len(image5)]) == image5 and r.committed(gb), "%s: both in, committed" % gb)
+                # Cut short in the BL2's sectors: no BL2 on the radio, so the rerun writes the image whole
+                image6 = bytes(stage2) + image5[size:]
+                gf.fail_after = gf.programs + 1
+                try:
+                    r.write_image(gb, [(base, image6)], backup_dir=tmp)
+                    check(False, "%s: a pulled cable fails the install" % gb)
+                except (OSError, F4Error, stubtool.DumpError):
+                    pass
+                gf.fail_after = None
+                check(not r.committed(gb), "%s: cut short in the BL2: not committed" % gb)
+                r.write_image(gb, [(base, image6)], backup_dir=tmp)
+                check(bytes(gf.flash[o:o + len(image6)]) == image6 and r.committed(gb),
+                      "%s: the rerun after a stop in the BL2 commits it" % gb)
+                gf.draws = []
+                r.write_image(gb, [(base, image)], backup_dir=tmp)  # the first stage back, for the tests below
                 image3 = over_stage(7)
                 gf.fail_after = gf.programs + 3
                 try:
