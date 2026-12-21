@@ -44,8 +44,10 @@ that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry))
    under a minute. When your browser asks for a language the radio can show but the build leaves out, the page offers
    to include it (Settings > Display > Language on the radio, [Settings](17-settings.md)). **Radio language** picks
    the language the radio starts in, preset to the page's language when the build has it. Picking a language the
-   build leaves out adds it to the build. You can change it on the radio later. A build too big for the radio says
-   by how much: turn some features off in **Custom**, or pick a smaller build, and build again.
+   build leaves out adds it to the build. You can change it on the radio later. When a build is too big for the
+   radio, the page first leaves out the languages other than the radio language, builds again and lists the languages
+   it left out. If the build still doesn't fit, the page says by how much: turn some features off in **Custom**, or
+   pick a smaller build, and build again.
 3. **Current firmware.** Say what the radio runs now:
 
    | Choice | When |

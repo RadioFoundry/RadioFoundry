@@ -179,6 +179,43 @@ test("a version link to an older version: the build leaves out the features that
 	assert.equal(p.step(), "Connect");
 });
 
+test("an update too big for the radio: asked again without the language packs the radio doesn't start in, and says so", async () => {
+	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
+	const board = FB.boards[r.flash.board], size = 64;
+	const sha = createHash("sha256").update(new Uint8Array(size)).digest("hex");
+	// the service: too big while a language pack is in, built without one
+	const asked = [];
+	const service = (url, init) => {
+		if (/\/builds$/.test(url)) {
+			const features = JSON.parse(init.body).features;
+			asked.push(features);
+			return features.some((f) => /^LANG_[A-Z]+$/.test(f)) ? { id: "big", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" }
+				: { id: "b1", status: "done", manifest: "/v1/builds/b1/manifest.json", image: "/v1/builds/b1/image.bin" };
+		}
+		return url.endsWith("/manifest.json") ? { format: FB.manifest_format, board: board.id, version: "main-02733b34-custom-1", git: "02733b34",
+			image: { file: "x.bin", size, sha256: sha }, ranges: [{ addr: "0x" + board.app_base.toString(16), size }],
+			codec: { included: false, profile: board.codec.id }, features: "DMR" }
+			: url.endsWith("/image.bin") ? { size } : undefined;
+	};
+	// ?version= (empty) drops a version link an earlier page kept for the session
+	const p = await openPage("#update", { radio: new FakeVersionRadio(board.debuglink_names[0]), service, search: "?version=" });
+	await p.press("Connect", 300);
+	await p.until(new RegExp(r.name));
+	await p.press("Update", 300);
+	await p.until(/leaves out these radio languages/);
+	// the radio starts in English: Spanish goes, the rest stays, and the update's plan (redrawn) keeps it out
+	await new Promise((ok) => setTimeout(ok, 300));
+	assert.equal(asked.length, 2);
+	assert.ok(asked[0].includes("LANG_ES") && !asked[1].includes("LANG_ES"));
+	assert.deepEqual(asked[0].filter((f) => f !== "LANG_ES"), asked[1]);
+	assert.match(p.text(), /To fit the radio's memory, this build leaves out these radio languages: Spanish\./);
+	assert.doesNotMatch(p.text(), /doesn't fit/);
+	// the page stays to say so, then goes on with the image it has
+	await p.press("Update", 300);
+	assert.notEqual(p.step(), "Update");
+	assert.equal(asked.length, 2);
+});
+
 // A radio sold under other names has a card for each (radios.json looks): the texts on the steps after it name the
 // model the user picked, not the radio's own name, and a radio in development says so under that name
 const reName = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
