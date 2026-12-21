@@ -63,6 +63,7 @@ static struct {
 	uint8_t pay[PAYLOAD_MAX];
 	uint32_t rx_ms, ping_ms, status_ms;
 	uint32_t status_hash;
+	bool hash_changes;	// status_hash is a change key's (status?changes), not a whole status's
 	uint32_t held;		// key bits this client holds down (not PTT)
 	bool ptt;		// this client holds PTT
 	bool ptt_expired;	// held to WEBCTL_PTT_MAX_MS: not again until the page lets go
@@ -744,6 +745,11 @@ void webctl_poll(uint32_t now_ms)
 
 			change_key(net_radio_view(), &k);
 			h = fnv(&k, sizeof(k));
+			// A whole status sent before status?changes already gave this place: not a change
+			if (!w.hash_changes && (w.status_hash != 0)) {
+				w.status_hash = h;
+				w.hash_changes = true;
+			}
 		}
 		if (!w.changes || (h != w.status_hash)) {
 			dl_text_init(&t, json, sizeof(json));
@@ -753,6 +759,7 @@ void webctl_poll(uint32_t now_ms)
 			}
 			if (!t.full && (h != w.status_hash) && send_frame(WS_OP_TEXT, json, (uint32_t)t.len)) {
 				w.status_hash = h;
+				w.hash_changes = w.changes;
 			}
 		}
 		w.status_ms = now_ms;
