@@ -1062,6 +1062,7 @@
  "flash.err.rfoundry_nodebug_next": "Per controllare o fare il backup della radio qui, installa di nuovo con il collegamento di debug attivo.",
  "flash.err.not_rfoundry": "Qualcosa ha risposto su questa porta, ma non RadioFoundry. La radio potrebbe eseguire ancora il firmware originale o un altro firmware, oppure è stata scelta la porta di un altro dispositivo.",
  "flash.err.unknown_board": "La radio si identifica come “{board}”, che questa pagina non conosce. Ricarica la pagina per avere l'ultima versione. Se la radio resta sconosciuta, segnala il problema.",
+ "flash.err.unsupported_radio": "Questa pagina non supporta ancora la {radio}.",
  "flash.err.wrong_board": "La radio indica di essere {board}, non {name}. Torna al primo passaggio e scegli la radio collegata.",
  "flash.err.not_in_bootloader": "La radio non è in modalità aggiornamento. Spegnila, mettila in modalità aggiornamento come indicano i passaggi e riprova.",
  "flash.err.normal_mode": "La radio è accesa normalmente, non in modalità aggiornamento. Scrivere ora potrebbe danneggiare il suo bootloader, quindi non è stato inviato nulla. Spegnila, mettila in modalità aggiornamento come indicano i passi e riprova.",

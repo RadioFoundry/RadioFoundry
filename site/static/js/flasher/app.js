@@ -1249,6 +1249,8 @@ function radioView() {
 			if (!p) throw await noAnswer(link);
 			const found = cardForName(S.data.radios, S.data.fb, p.board);
 			if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
+			// a radio the page has no route for (its card isn't offered either): said here, not met as a step without a view
+			if (!available(found.card, S.task)) throw new Error(t("flash.err.unsupported_radio", { radio: found.card.name }));
 			selectReported(found);
 			optionsFromProbe(p);
 			S.now = await rfoundryNow(link, p);

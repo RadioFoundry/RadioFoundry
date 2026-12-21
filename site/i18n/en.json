@@ -1062,6 +1062,7 @@
  "flash.err.rfoundry_nodebug_next": "To check or back up the radio here, install again with the debug link turned on.",
  "flash.err.not_rfoundry": "Something answered on this port, but not RadioFoundry. The radio may still run its original firmware or another firmware, or another device's port was chosen.",
  "flash.err.unknown_board": "The radio reports itself as “{board}”, which this page does not know. Reload the page to get the latest version. If the radio is still unknown, report the problem.",
+ "flash.err.unsupported_radio": "This page doesn't support the {radio} yet.",
  "flash.err.wrong_board": "The radio reports that it is a {board}, not a {name}. Go back to the first step and select the radio that is connected.",
  "flash.err.not_in_bootloader": "The radio is not in update mode. Turn it off, put it in update mode as the steps say, and try again.",
  "flash.err.normal_mode": "The radio is switched on normally, not in update mode. Writing now could damage its bootloader, so nothing was sent. Switch it off, put it in update mode as the steps say and try again.",

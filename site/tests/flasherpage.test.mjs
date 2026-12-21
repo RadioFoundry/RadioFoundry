@@ -79,6 +79,16 @@ test("a running radio of each board a card covers is recognized by Update > Conn
 	}
 });
 
+test("Detect Radio on a running radio the page has no install route for: said so, and the steps don't start", async () => {
+	const none = RADIOS.find((r) => r.flash.backend === "none" && FB.boards[r.flash.board]?.debuglink_names?.length);
+	if (!none) return;	// every radio has a route
+	const p = await openPage("", { radio: new FakeVersionRadio(FB.boards[none.flash.board].debuglink_names[0]) });
+	await p.press("Install");
+	await p.press("Detect Radio", 300);
+	await p.until(new RegExp(`This page doesn't support the ${none.name} yet`));
+	assert.match(p.text(), /Select Your Radio/, "still on the radio step");
+});
+
 test("practice Update of each board a card covers: the running radio names its variant, then the update mode takes the write", async () => {
 	for (const b of COVERED) {
 		const p = await openPage(`#sim=${b.id}&update`);
