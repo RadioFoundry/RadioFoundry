@@ -110,7 +110,7 @@ NO_PIN = 255			# the universal stub's "no pin"
 # board.mk values the registry reads, through make (conditionals and config.mk included)
 MAKE_VARS = ("PLATFORM", "APP_BASE", "LDSCRIPT", "BOOT_STAGE", "BOOT_SIZE", "BOOT_SIGNATURE", "BOARD_DIRS",
              "BUILD_OPTIONS", "BOARD_UNSUPPORTED", "BOARD_NOT_WRITTEN", "BOARD_DEFAULT_OFF", "HSE_VALUE", "MCU_DEFS",
-             "BOARD_T_NAME")
+             "BOARD_T_NAME", "CORE_BASE_DIRS")
 # The frame buffer core/ui/gfx.h builds when a board's MCU_DEFS don't size it (RGB565, 160x128, at most 160 rows)
 GFX_DEFAULTS = {"GFX_FB_BYTES": 160 * 128 * 2, "GFX_MAX_ROWS": 160, "GFX_INDEXED": 0, "GFX_FB_SAFE_AREA": 0}
 # The [flash.stub] id every stub keeps for its tools' test profiles (stub/f4stub.py test_board()), so a test record
@@ -1765,6 +1765,9 @@ def rfoundry_view(boards):
         dfu = fl.get("dfu")
         e = {
             "id": bid, "name": d["name"], "model": d["model"], "part_of": d.get("part_of"),
+            # the image carries the stamp record (core/app/image_stamp.c, docs/spec/image-stamp.md): not a second SoC
+            # that runs none of the radio core
+            "image_stamp": "core/app" in b.mk.get("CORE_BASE_DIRS", "core/app").split(),
             "platform": b.platform.id, "platform_stubs": list(b.platform.data["stubs"]), "family": fl["family"],
             "link": b.link, "release": d["status"]["release"], "debuglink_names": b.debuglink_names(),
             # rom_base: the MCU flash's first byte (the platform's flash_base), where the open-firmware CPS's area 5
