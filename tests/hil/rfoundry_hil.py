@@ -479,7 +479,7 @@ class Radio:
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
-        self._vfo_found = None   # the VFO settings dmr_vfo saved, without pytest's cache (_kept)
+        self._vfo_found = None   # the VFO settings dmr_vfo found, in memory only (_kept)
         self._bands = None
 
     @staticmethod
@@ -740,10 +740,10 @@ class Radio:
                 return True
         return False
 
-    def skip_out_of_band(self, hz):
-        """Skip the test (no_hw) when hz is outside the radio's bands."""
+    def skip_out_of_band(self, hz, note=""):
+        """Skip the test (no_hw) when hz is outside the radio's bands. note: put before the reason"""
         if not self.in_band(hz):
-            skip("no_hw", f"{hz / 1e6:.4f} MHz is outside the radio's bands ({self.bands()})")
+            skip("no_hw", f"{note}{hz / 1e6:.4f} MHz is outside the radio's bands ({self.bands()})")
 
     def unlock_key(self, v=None):
         """The key held to unlock: "quick", "back" or "none" (a key map with neither; auto lock never locks it). Firmware
@@ -858,7 +858,8 @@ class Radio:
     def snapshot(self):
         v = self.view(["core", "dmr"])
         return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
-                                      "monitor", "channel_number", "hotspot")}
+                                      "monitor", "channel_number", "hotspot", "mode", "dmr.cc", "dmr.ts",
+                                      "dmr.target_id", "dmr.target_private")}
 
     def _req_until(self, action, pred, what, timeout=6.0, sections=("core",)):
         """Send the request until pred holds. Right after a TX or an emergency the radio can take a zone or VFO
@@ -873,7 +874,8 @@ class Radio:
                     raise
 
     def restore(self, snap):
-        """Put back what snapshot() saw: monitor, zone, VFO or channel position, temporary changes, power and squelch.
+        """Put back what snapshot() saw: monitor, zone, VFO or channel position, temporary changes, power and squelch;
+        in the VFO also its mode, and in a DMR VFO its color code, slot and talk target, each only when it differs.
         The VFO's own frequency is not known while on a channel; tests that change it restore it themselves
         (vfo_session)."""
         L = self.link
@@ -887,11 +889,7 @@ class Radio:
             self._req_until(lambda: L.zone(int(snap["zone_index"])),
                             lambda v: v.get("zone_index") == snap["zone_index"], "zone restored")
         if snap["vfo"] == "1":
-            if self.core().get("vfo") != "1":
-                self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-            if self.core().get("rx_hz") != snap["rx_hz"]:
-                self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])),
-                                lambda v: v.get("rx_hz") == snap["rx_hz"], "VFO frequency restored")
+            self._restore_vfo(snap)
         else:
             if self.core().get("vfo") != "0":
                 self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
@@ -907,6 +905,36 @@ class Radio:
             cur = self.core()
         self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True)
         self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False)
+
+    def _restore_vfo(self, snap):
+        """The VFO as snapshot() saw it: frequency and mode, and in DMR the color code, slot and talk target (a DMR test
+        leaves the VFO in DMR on its test channel). One view read when nothing changed"""
+        L = self.link
+        dmr = snap.get("mode") == "dmr"
+        secs = ("core", "dmr") if dmr else ("core",)
+        v = self.view(list(secs))
+        if v.get("vfo") != "1":
+            v = self._req_until(lambda: L.vfo(True), lambda x: x.get("vfo") == "1", "VFO on", sections=secs)
+        if v.get("rx_hz") != snap["rx_hz"]:
+            v = self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])), lambda x: x.get("rx_hz") == snap["rx_hz"],
+                                "VFO frequency restored", sections=secs)
+        if snap.get("mode") and v.get("mode") != snap["mode"]:
+            v = self._req_until(lambda: L.dmr_fields(mode=snap["mode"]), lambda x: x.get("mode") == snap["mode"],
+                                "VFO mode restored", sections=secs)
+        if not dmr:
+            return
+        cc, ts = as_int(snap.get("dmr.cc")), as_int(snap.get("dmr.ts"))
+        if cc is not None and 0 <= cc <= 15 and ts in (1, 2) and \
+                (v.get("dmr.cc"), v.get("dmr.ts")) != (snap["dmr.cc"], snap["dmr.ts"]):
+            v = self._req_until(lambda: L.dmr_fields(cc=cc, ts=ts),
+                                lambda x: (x.get("dmr.cc"), x.get("dmr.ts")) == (snap["dmr.cc"], snap["dmr.ts"]),
+                                "VFO color code and slot restored", sections=secs)
+        target = as_int(snap.get("dmr.target_id"))
+        want = (snap.get("dmr.target_id"), snap.get("dmr.target_private"))
+        if target and (v.get("dmr.target_id"), v.get("dmr.target_private")) != want:
+            self._req_until(lambda: L.dmr_target(target, private=want[1] == "1"),
+                            lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
+                            "VFO talk target restored", sections=("dmr",))
 
     def _step_to(self, key, step, target, limit, wraps):
         for _ in range(limit + 1):
@@ -999,25 +1027,15 @@ class Radio:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
 
     # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
-    VFO_KEPT = "rfoundry-hil/dmr-vfo"      # pytest cache: the VFO's own settings while the run has them changed
-
     def _kept(self, state=None, clear=False):
-        """The VFO settings the session found, by radio UID in pytest's cache (state saves them, clear drops them),
-        so a run killed before its end still has them: the next run's radio fixture puts them back first
-        (dmr_vfo_put_back). Without the cache, this Radio's memory only."""
-        import hil_config
-        cache = getattr(hil_config.CONFIG, "cache", None)
-        every = (cache.get(self.VFO_KEPT, None) if cache is not None else None) or {}
-        key = str(self.uid)
-        if state is None and not clear:
-            return every.get(key, self._vfo_found)
+        """The VFO settings the session found (state keeps them, clear drops them), in memory only: HIL tests save
+        nothing of the radio's to disk. A run killed before its end leaves the VFO on the DMR test channel"""
         if clear:
-            every.pop(key, None)
             self._vfo_found = None
+        elif state is not None:
+            self._vfo_found = state
         else:
-            every[key] = self._vfo_found = state
-        if cache is not None:
-            cache.set(self.VFO_KEPT, every)
+            return self._vfo_found
         return None
 
     def _vfo_put(self, s):
@@ -1052,16 +1070,17 @@ class Radio:
         if s["power"] is not None and as_int(self.core().get("power")) != s["power"]:
             L.power_level(s["power"])
 
-    def dmr_vfo(self, hz=None, cc=None, ts=None, tg=None, private=False):
+    def dmr_vfo(self, hz=None, cc=None, ts=None, tg=None, private=False, note=""):
         """Put the radio in the DMR VFO on the rig's DMR test channel: hz (default --dmr-freq), color code cc
         (--dmr-cc, else 1), slot ts (1), talk target tg (--dmr-tg, else 9), a group call unless private. Returns
         (cc, tg, private): the call the bench makes to be heard. Nothing comes from the codeplug, so any codeplug
-        will do. A radio without the VFO or DMR skips (not_built).
+        will do. A radio without the VFO or DMR skips (not_built); note goes before every skip's reason (a marker the
+        run's report looks for).
 
         One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
-        code, slot, talk target and power are its own kept settings: the first call saves them (also in pytest's
-        cache), and the radio fixture puts them back at the end of the session, or at the start of the next run when
-        this one was killed. Between tests the VFO stays on the DMR test channel, so the next DMR test sets nothing."""
+        code, slot, talk target and power are its own kept settings: the first call keeps them in memory, and the radio
+        fixture puts them back at the end of the session (a run killed before then leaves the DMR test channel).
+        restore() puts the VFO back as each test found it (frequency, mode, color code, slot, talk target)."""
         import hil_config
         cfg = hil_config.CONFIG
         if hz is None:
@@ -1074,10 +1093,11 @@ class Radio:
         tg = DMR_VFO_TG if tg is None else int(tg)
         feats = self.features()
         if "DMR" not in feats:
-            skip("not_built", "built without DMR")
+            skip("not_built", f"{note}built without DMR")
         if "VFO" not in feats:
-            skip("not_built", "built without the VFO (a radio with no keypad or display): the DMR tests run in it")
-        self.skip_out_of_band(hz)
+            skip("not_built", f"{note}built without the VFO (a radio with no keypad or display): the DMR tests run "
+                              "in it")
+        self.skip_out_of_band(hz, note)
         L = self.link
         v = first = self.view(["core", "dmr", "channel"])
         if v.get("vfo") != "1":
@@ -1106,22 +1126,40 @@ class Radio:
                                 f"talk target {'private ' if private else 'TG '}{tg}", sections=("core", "dmr"))
         if v.get("tx_hz") != v.get("rx_hz"):
             # A split VFO keeps its offset on a new frequency, and the debug link has no op to make it simplex
-            skip("state", f"the VFO is split (TX {as_int(v.get('tx_hz'), 0) / 1e6} MHz): set its TX frequency to "
+            skip("state", f"{note}the VFO is split (TX {as_int(v.get('tx_hz'), 0) / 1e6} MHz): set its TX frequency to "
                           "simplex on the radio for the DMR tests")
         if v is not first or v.get("dmr.active") != "1":   # a change restarts the call stack: on air once it runs
             self.wait_for(lambda x: x.get("dmr.active") == "1" and x.get("dmr.state") == "idle", 3.0, sections=("dmr",),
                           what="the DMR call stack running on the VFO")
         return cc, tg, private
 
-    def dmr_call_ended(self, timeout=5.0):
+    # Counters a received call moves up to its end (dmr_call_ended): not the ones that tick on their own (interrupts)
+    CALL_END_KEYS = ("call.rx_calls", "call.rx_calls_played", "call.rx_voice_bursts", "call.rx_lost_frames",
+                     "call.rx_late_entries", "voice.rx_in", "voice.rx_frames", "modem.voice", "modem.headers",
+                     "modem.terminators", "modem.crc")
+
+    def dmr_call_ended(self, keys=None, timeout=5.0):
         """Wait until the radio's DMR receiver is idle again after a bench call (terminator, or the fade of a call sent
-        without one), so the call's counters are final: no fixed wait. Returns the dmr view."""
-        return self.wait_for(lambda x: x.get("dmr.state") == "idle", timeout, sections=("dmr",),
-                             what="the DMR call ended in the radio")
+        without one), then until the call's counters (keys, default CALL_END_KEYS) read the same twice in a row: the
+        voice path and the modem count the call's last frames after the stack's state is idle. No fixed wait. Firmware
+        without dmr.state: the counters alone. Returns counters() of the last read"""
+        end = time.monotonic() + timeout
+        if "dmr.state" in self.view(["dmr"]):
+            self.wait_for(lambda x: x.get("dmr.state") == "idle", timeout, sections=("dmr",),
+                          what="the DMR call ended in the radio")
+        keys = self.CALL_END_KEYS if keys is None else keys
+        pick = (lambda c: {k: c.get(k) for k in keys})
+        _, last = self.counters()
+        while True:
+            time.sleep(0.05)
+            _, now = self.counters()
+            if pick(now) == pick(last) or time.monotonic() >= end:
+                return now
+            last = now
 
     def dmr_vfo_put_back(self):
-        """The VFO's own settings as the session found them (dmr_vfo saved them), put back: by the radio fixture at
-        the end of the session, and at its start after a run killed before its end. Returns True when it had to."""
+        """The VFO's own settings as the session found them (dmr_vfo kept them), put back by the radio fixture at the
+        end of the session. Returns True when it had to."""
         s = self._kept()
         if s is None:
             return False

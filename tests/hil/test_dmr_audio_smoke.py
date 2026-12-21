@@ -111,7 +111,7 @@ def dmr_channel(radio, pytestconfig, modem_ok=False):
         skip("not_built", "DMR AUDIO NOT CHECKED: firmware built without DMR")
     freq = rig(pytestconfig, "dmr-freq")
     radio.go_home()
-    cc, dst, private = radio.dmr_vfo(round(freq * 1e6))
+    cc, dst, private = radio.dmr_vfo(round(freq * 1e6), note="DMR AUDIO NOT CHECKED: ")
     d = radio.view(["dmr"])
     modem = d.get("dmr.modem_voice") == "1"
     if modem and not modem_ok:
