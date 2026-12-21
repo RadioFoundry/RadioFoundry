@@ -83,6 +83,18 @@ static void ui_rest(void)
 void ui_crit_enter(void) { taskENTER_CRITICAL(); }
 void ui_crit_exit(void) { taskEXIT_CRITICAL(); }
 
+static volatile bool quiet_screen;
+
+void ui_quiet_screen_set(bool on)
+{
+	quiet_screen = on;
+}
+
+bool ui_quiet_screen(void)
+{
+	return quiet_screen;
+}
+
 void ui_brightness_override(uint8_t pct)
 {
 	brightness_override = pct;
@@ -215,11 +227,16 @@ static void ui_task(void *arg)
 #if CONFIG_BACKLIGHT_TEST
 			was_off = was_off && ui_app_backlight_hold() < 0;	// a key wakes the light, but not in the tests
 #endif
+      bool was_quiet = ui_app_quiet_screen();
 			set_backlight(backlight_wake());
 			if (!was_off || ui_app_key_while_dark(&ev))
 				ui_app_key(&ev);
+      if (was_quiet)	// any key ends it; the toggle key has already switched it off itself
+        ui_app_quiet_screen_set(false);
 			dirty = true;
 		}
+    if (!ui_app_quiet_screen() && radio_view_wakes(&view))
+      radio_active_ms = now;
 		now = hal_millis();
 		s = radio_view_serial();
 		if (s != serial) {	// and after it: what the key changed shows in this pass

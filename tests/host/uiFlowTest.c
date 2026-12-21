@@ -1150,6 +1150,9 @@ static const flow_t flows[] = {
 	{ "S a private call lights the screen", "", "privcall:91", "wake=1", 0, false },
 	{ "S an emergency lights the screen", "", "emergency:91", "wake=1", 0, false },
 	{ "S nothing new, no wake", "", "wait:1000", "wake=0", 0, false },
+	{ "S quiet screen key turns it on", "", "quietkey", "quiet=1", 1, false },
+	{ "S quiet screen key again turns it off", "quietkey", "quietkey", "quiet=0", 2, false },
+	{ "S quiet screen: off by default", "", "wait:1000", "quiet=0", 0, false },
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 	{ "S privacy key typed", "", "ok 7 4 ok down ok 1 2 3 ok", "set31=1 set32=123", 10, false },
 	{ "S privacy key out of range", "ok 7 4 ok down", "ok 3 0 0 ok", "toast=Not_changed set32=0", 5, false },

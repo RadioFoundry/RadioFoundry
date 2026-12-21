@@ -21,5 +21,9 @@ uint8_t ui_backlight(void);
 // The debug link's brightness over the stored one, 10-100 %, RAM only; 0 ends it (any task). Dim and off times still
 // apply. Lets a test hold a level whose PWM it measures
 void ui_brightness_override(uint8_t pct);
+// Quiet screen: the radio's own activity (a call, an open squelch, their own PTT) doesn't light the screen; a key,
+// a banner or the emergency screen still does. RAM only; a key press ends it
+void ui_quiet_screen_set(bool on);
+bool ui_quiet_screen(void);
 
 #endif
