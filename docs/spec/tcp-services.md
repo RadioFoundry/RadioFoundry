@@ -190,8 +190,8 @@ until it goes. The radio's rules:
 
 | Rule | Value |
 |---|---|
-| Client frames | masked, unfragmented, payload up to 125 bytes; else close 1002 (protocol) or 1009 (too big) |
-| Binary from the client | close 1003 (nothing takes it yet) |
+| Client frames | masked, unfragmented, payload up to 125 bytes (with `CONFIG_FOTA`, binary frames up to 266); else close 1002 (protocol) or 1009 (too big) |
+| Binary from the client | `'O'` and a FOTA request, with `CONFIG_FOTA` (below); any other close 1003 |
 | Close | the client's close code is sent back, then the connection closes |
 | Ping | one every 5 s; nothing from the client for 15 s and it is dropped |
 | Status | `/status`'s JSON as a text frame, rendered every 250 ms and sent when it changed; after `status?changes` only when the zone or channel changed (below) |
@@ -205,7 +205,9 @@ The first frame is the hello:
 client checks these instead of guessing from the firmware version; then the keymap's bits, the PTT key's bit or -1,
 whether the radio has an encoder). `screen` is the panel's width, height
 and bpp, then the visible part inside the insets: left, top, width, height. It is left out when the frame buffer
-can't be sent (as `/api/screen.bmp`'s 404) or a raw row doesn't fit a frame. Commands are text frames:
+can't be sent (as `/api/screen.bmp`'s 404) or a raw row doesn't fit a frame. With `CONFIG_FOTA`: `fota` in `caps` when
+the board has a staging area, `model` the stamped model when there is one ([image-stamp.md](image-stamp.md)), and
+`fota_token` (INSTALL's restart token, the chip UID's low word) to the host only. Commands are text frames:
 
 | Command | Effect |
 |---|---|
@@ -272,6 +274,11 @@ A row is sent raw when its runs would not be shorter, and always at bpp 16. The 
 one color: on the UI gallery a 240 x 320 bpp 4 screen is about 5 KB as runs against 38 KB as a BMP, 160 x 128 about
 2 KB against 10 KB. After the first frame a redraw sends only its rows (a signal bar, a clock digit).
 
+**FOTA.** A binary frame `'O'` followed by a transfer engine request (operation first, [fota.md](fota.md) 7) goes to the
+engine; the reply comes back as a binary frame, `'O'` and the engine's reply. Requests are answered in order; send
+one at a time (a reply has no sequence number). From the host only: from beyond, `{"err":403}`. After INSTALL the
+radio restarts once the reply had time to leave. `tools/fota/fota_push.py --port ws://RADIO` is the client.
+
 Keys, PTT and the encoder are taken only from the computer the radio is plugged into (`control:false` for a client
 beyond it, as rigctld's PTT); audio and status go to any client. Everything the client holds is released when it
 closes, its TCP ends, or it is dropped. Unknown commands are counted and ignored.
@@ -279,7 +286,7 @@ closes, its TCP ends, or it is dropped. Unknown commands are counted and ignored
 View keys: `webctl.client` (its TCP slot, -1 none) `webctl.control webctl.conns webctl.commands webctl.refused`
 (control from beyond the host, an unknown key) `webctl.busy` (another injected key held) `webctl.errors
 webctl.frames_out webctl.audio_out webctl.audio_dropped webctl.screen` (the client asked for it) `webctl.screen_out`
-(screen frames) `webctl.ptt webctl.ptt_downs webctl.gps` (fixes on) `webctl.changes` (`status?changes` on). Requests
+(screen frames) `webctl.ptt webctl.ptt_downs webctl.gps` (fixes on) `webctl.changes` (`status?changes` on) `webctl.fota` (FOTA requests taken). Requests
 in words count in `webctl.commands`, refusals in `webctl.refused`.
 
 ## 6. rigctld (port 4532)

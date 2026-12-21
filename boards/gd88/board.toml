@@ -34,7 +34,7 @@ Analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the s
 host link work on the radio. Open: a wattmeter check of the power levels."""
 release = "testing"
 
-# The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's first stage fills the sector at 0x0300C000
+# The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's BL2 fills the sector at 0x0300C000
 # (board.mk BOOT_*), the application follows it, the codec slot is the platform's (boards/gd88/memory.ld). The web
 # flasher (IAP loader, or the stub from RadioFoundry) and stub/stubtool.py flash it, then SoC B through A's bridge
 [flash]

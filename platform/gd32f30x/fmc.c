@@ -3,12 +3,20 @@
 // GD32F30x internal flash: page erase and word program through the FMC (GD32F30x user manual, "Flash memory
 // controller": the KEY unlock sequence, PER / PG with START, the STAT busy and error flags, written 1 to clear). Parts
 // over 512 KB have a second bank with its own key, status and control registers and 4 KB pages; bank 0 has 2 KB pages.
-// The stub runs from SRAM, so the CPU keeps going while the flash is busy; the erase wait services USB meanwhile.
-// Nothing here touches the option byte key or the option bytes (security protection, erase/program protection).
+// The AT32F403A has the same registers and 2 KB pages in both banks (fmc_erase).
+// Code running from SRAM (the stub) keeps going while the flash is busy, and its erase wait services USB meanwhile
+// (FMC_POLL); code in the flash stalls on a write to its own bank. Nothing here touches the option byte key or the
+// option bytes (security protection, erase/program protection).
 #include "gd32f30x.h"
-#include "gd32stub.h"
-#include "gd32stub_flash.h"
-#include "gd32stub_usb.h"
+#include "fmc.h"
+
+#ifndef FMC_MS
+#define FMC_MS	hal_millis
+#endif
+uint32_t FMC_MS(void);
+#ifdef FMC_POLL
+void FMC_POLL(void);
+#endif
 
 #define FMC_KEY(b)	GD32_REG(FMC_BASE + ((b) ? 0x44u : 0x04u))
 #define FMC_STAT(b)	GD32_REG(FMC_BASE + ((b) ? 0x4Cu : 0x0Cu))
@@ -53,21 +61,25 @@ static void lock(unsigned b)
 	FMC_CTL(b) = CTL_LK;
 }
 
-static bool wait_idle(unsigned b, uint32_t ms, bool poll_usb)
+static bool wait_idle(unsigned b, uint32_t ms, bool poll)
 {
-	uint32_t t0 = stub_ms();
+	uint32_t t0 = FMC_MS();
 	while (FMC_STAT(b) & STAT_BUSY) {
-		if (poll_usb) {
-			usb_poll();
+#ifdef FMC_POLL
+		if (poll) {
+			FMC_POLL();
 		}
-		if (stub_ms() - t0 > ms) {
+#else
+		(void)poll;
+#endif
+		if (FMC_MS() - t0 > ms) {
 			return false;
 		}
 	}
 	return (FMC_STAT(b) & (STAT_PGERR | STAT_WPERR)) == 0;
 }
 
-void gd32flash_init(uint16_t flash_kb)
+void fmc_init(uint16_t flash_kb)
 {
 	two_banks = (uint32_t)flash_kb * 1024u > GD32_BANK0_END - GD32_FLASH_START;
 	lock(0);
@@ -95,11 +107,10 @@ static bool erase_page(uint32_t addr)
 	return ok;
 }
 
-bool gd32flash_erase(uint32_t addr)
+// Two erases for the 4 KB: bank 0's pages are 2 KB on both parts, bank 1's 4 KB on the GD32F30x (the second erase
+// repeats the first there) and 2 KB on the AT32F403A
+bool fmc_erase(uint32_t addr)
 {
-	if (bank_of(addr) == 1u) {
-		return erase_page(addr);	// one 4 KB page
-	}
 	return erase_page(addr) && erase_page(addr + PAGE0);
 }
 
@@ -125,7 +136,7 @@ static bool program_run(uint32_t addr, const uint32_t *words, uint32_t n)
 	return ok;
 }
 
-bool gd32flash_program(uint32_t addr, const uint32_t *words, uint32_t n)
+bool fmc_program(uint32_t addr, const uint32_t *words, uint32_t n)
 {
 	// A request that crosses from bank 0 into bank 1 goes to each bank's registers in turn
 	uint32_t first = n;

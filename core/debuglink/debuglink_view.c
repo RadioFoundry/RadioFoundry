@@ -15,6 +15,7 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
+#include "radio/radio_am.h"
 #include "radio/ref_trim.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
@@ -95,6 +96,7 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "view=%u\n", DL_VIEW_VERSION);
 	dl_text(t, "state=%s\n", state_key((uint8_t)v->state));
 	dl_text(t, "tx_deny=%s\n", deny_key(v->tx_deny));
+	dl_text(t, "tx_check=%s\n", deny_key(v->tx_check));
 	dl_text(t, "data_deny=%s\npacket_deny=%s\n", deny_key(v->data_deny), deny_key(v->packet_deny));
 	dl_text(t, "can_tx=%u\n", board_can_tx() ? 1u : 0u);
 	{
@@ -210,6 +212,7 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "ch.contact=%u\nch.listen_list=%u\n", c->contact, c->listen_list);
 	dl_text(t, "ch.dmr_id=%u\nch.dmo=%u\n", (unsigned)c->dmr_id, c->dmo);
 	dl_text(t, "ch.tone_burst=%u\n", c->tone_burst);
+	dl_text(t, "ch.no_beep=%u\n", c->no_beep);	// the channel turns off the talk permit and call end tones
 	// The SFR bytes A and B as stored (sfr.h; 0,0 = none); dmr.sfr_role is the role in force
 	dl_text(t, "ch.sfr=%u,%u\n", c->sfr_flag1 ? c->sfr_a : 0u, c->sfr_flag1 ? c->sfr_b : 0u);
 	// The second receiver while it has dual watch's other channel (v->rx2): a signal or a call for us there, and the
@@ -688,6 +691,18 @@ static void board_section(dl_text_t *t)
 	for (uint8_t i = 0; i < board_band_count(); i++) {
 		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board_bands()[i].lo_hz, (unsigned)board_bands()[i].hi_hz);
 	}
+	// The bands that transmit, so a host tool never plans a key-up the radio refuses: a band starting in the air band
+	// transmits only above it on a radio that receives AM there (radio_am_tx_refused)
+	dl_text(t, "\nboard.bands_tx=");
+	for (uint8_t i = 0, n = 0; i < board_band_count(); i++) {
+		uint32_t lo = board_bands()[i].lo_hz, hi = board_bands()[i].hi_hz;
+		if (radio_am_tx_refused(lo)) {
+			lo = RADIO_AM_HI_HZ;
+		}
+		if (board_bands()[i].tx && lo < hi) {
+			dl_text(t, "%s%u-%u", n++ != 0 ? "," : "", (unsigned)lo, (unsigned)hi);
+		}
+	}
 	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
 		if (!board.view_line(i, line, sizeof(line))) {
@@ -889,6 +904,12 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 #else
 		dl_text(t, "dmrip.built=0\n");
 #endif
+		break;
+	case DL_VIEW_APRS_RX:
+		debuglink_view_aprs(2, t);
+		break;
+	case DL_VIEW_FOTA:
+		debuglink_view_fota(t);
 		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP

@@ -212,6 +212,15 @@ int main(void)
 		check(spi_nand_bbt_map_at(block0_read, NULL, slot, BLOCKS, 3u << 17, &p) && p == (384u << 17),
 		      "map_at(): garbage at 0x1F7 doesn't affect the count");
 	}
+	// reserved_at(): a listed block and its replacement are never RadioFoundry's; any other block is
+	{
+		bool r = false;
+		check(spi_nand_bbt_reserved_at(block0_read, NULL, 0, 3, &r) && r, "reserved_at(): the listed bad block");
+		check(spi_nand_bbt_reserved_at(block0_read, NULL, 0, 384, &r) && r, "reserved_at(): its replacement");
+		check(spi_nand_bbt_reserved_at(block0_read, NULL, 0, 4, &r) && !r, "reserved_at(): an unlisted block");
+		block0[0][0x1F6] = 0xFFu;
+		check(!spi_nand_bbt_reserved_at(block0_read, NULL, 0, 3, &r), "reserved_at(): an erased count is refused");
+	}
 	block0_reset();
 	{
 		uint32_t slot = 0xFFFFFFFFu;

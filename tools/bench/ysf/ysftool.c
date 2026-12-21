@@ -13,9 +13,10 @@
 //						its end. DN and VW as the transmit path builds them, DN with LAT LON (degrees)
 //						carrying that position; V/D mode 1, which the firmware never sends, from the
 //						frame codec's channels as the standard places them (docs/spec/ysf.md 3.6).
-//						--voice-file: the voice frames from F instead of the patterns, DN's 9-byte AMBE+2
-//						frames as the DMR side's voice path takes them (.ambe), VW's 11-byte full-rate
-//						frames (.imbe; tests/data/voice); past its end, its last frame again
+//						--voice-file: the voice frames from F instead of the patterns, DN's and V/D
+//						mode 1's 9-byte AMBE+2 frames as the DMR side's voice path takes them (.ambe),
+//						VW's 11-byte full-rate frames (.imbe; tests/data/voice); past its end, its last
+//						frame again
 //
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
@@ -198,7 +199,7 @@ static void made_up(int made, int vw, uint8_t *v)
 }
 
 // V/D mode 1 (DT 0): preamble, header, communications frames FN 0..2 (CSD1, CSD2, CSD3 in the DCH), terminator
-static size_t gen_vd1(FILE *f, const ysf_tx_id_t *id, int frames)
+static size_t gen_vd1(FILE *f, const ysf_tx_id_t *id, int frames, FILE *vf)
 {
 	static uint8_t frame[YSF_FRAME_BYTES];
 	uint8_t a[YSF_CSD_BYTES], b[YSF_CSD_BYTES], c3[YSF_CSD_BYTES], v[YSF_VOICE_BYTES], byte = 0;
@@ -228,7 +229,16 @@ static size_t gen_vd1(FILE *f, const ysf_tx_id_t *id, int frames)
 		ysf_fich_put(frame, &fi);
 		ysf_vd1_dch_put(frame, dch[fi.fn]);
 		for (uint8_t n = 0; n < YSF_VCH_PER_FRAME; n++) {
-			made_up(made++, 0, v);
+			uint8_t r[YSF_VOICE_BYTES];
+
+			// As DN's: a partial frame at the file's end is left out, v keeps the last whole one
+			if (vf && fread(r, 1, sizeof r, vf) == sizeof r)
+				memcpy(v, r, sizeof r);
+			else if (vf && made == 0)
+				die("no whole voice frame in the voice file", NULL);
+			else if (!vf)
+				made_up(made, 0, v);
+			made++;
 			ysf_vd1_put(frame, n, v);
 		}
 		put_syms(f, frame, 0, YSF_FRAME_SYMS, &total, &byte);
@@ -262,8 +272,6 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 		die("a position goes in DN only", NULL);
 	FILE *vf = NULL;
 	if (voice_file) {
-		if (vd1)
-			die("a voice file goes in DN or VW only", NULL);
 		vf = fopen(voice_file, "rb");
 		if (!vf)
 			die("can't open", voice_file);
@@ -278,7 +286,9 @@ static int cmd_gen(const char *out, const char *call, int dgid, int frames, cons
 		id.lon = (int32_t)(atof(lon) * 1e7 + (atof(lon) < 0 ? -0.5 : 0.5));
 	}
 	if (vd1) {
-		gen_vd1(f, &id, frames);
+		gen_vd1(f, &id, frames, vf);
+		if (vf)
+			fclose(vf);
 		fclose(f);
 		return 0;
 	}

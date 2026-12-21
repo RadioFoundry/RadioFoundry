@@ -53,12 +53,15 @@ def pytest_addoption(parser):
     g.addoption("--bench-api-rx", default=os.environ.get("RFOUNDRY_BENCH_API_RX"), metavar="HOST[:PORT]",
                 help="a second bench board for bursts and captures (default: --bench-api's): a half-duplex board "
                      "can't hear while it transmits")
-    g.addoption("--bench-api-2", default=os.environ.get("RFOUNDRY_BENCH_API_2"), metavar="HOST[:PORT]",
-                help="a second bench transmitter, for a test that needs two signals at once (test_p25_trunk_rx: the "
-                     "voice channel, while --bench-api's plays the control channel)")
     g.addoption("--bench-api-level", type=int, default=(int(os.environ["RFOUNDRY_BENCH_API_LEVEL"])
                                                         if os.environ.get("RFOUNDRY_BENCH_API_LEVEL") else None),
                 metavar="0-255", help="the bench board's transmit level for its jobs and FM (default: the board's own)")
+    g.addoption("--bench-api-tx-port", type=int, choices=(1, 2),
+                default=(int(os.environ["RFOUNDRY_BENCH_API_TX_PORT"])
+                         if os.environ.get("RFOUNDRY_BENCH_API_TX_PORT") else None),
+                metavar="1|2", help="the bench board's transmit port for its jobs and signals, on a board with two "
+                                    "(bench-api.md 14.11): 2 when the radio is cabled to the second; a job that keys "
+                                    "on port 1 only (a repeater, the data responder) then skips")
     g.addoption("--continue-on-bench-error", action="store_true",
                 help="a bench transmit fault (the bench board sent zeros or fell behind) is a warning; without it the "
                      "run stops there, as for any rig fault")
@@ -80,7 +83,16 @@ def pytest_addoption(parser):
                      "minutes on a radio with a NAND range); with --allow-codeplug-write")
     g.addoption("--firmware-image", default=os.environ.get("RFOUNDRY_HIL_FIRMWARE_IMAGE"),
                 help="the .bin the radio was flashed with (env RFOUNDRY_HIL_FIRMWARE_IMAGE; _install.bin for a board with a "
-                     "first stage): test_support_info checks the radio's image hash against its SHA-256")
+                     "BL2): test_support_info checks the radio's image hash against its SHA-256")
+    g.addoption("--fota-from", default=os.environ.get("RFOUNDRY_HIL_FOTA_FROM"), metavar="OLD.bin",
+                help="test_fota: the application image the radio runs (rfoundry_<board>.bin, not _install.bin; env "
+                     "RFOUNDRY_HIL_FOTA_FROM); with --fota-image and --allow-reboot")
+    g.addoption("--fota-image", default=os.environ.get("RFOUNDRY_HIL_FOTA_IMAGE"), metavar="NEW.bin",
+                help="test_fota: a rebuild of the same board with another build time, sent as a delta from --fota-from, "
+                     "then back (env RFOUNDRY_HIL_FOTA_IMAGE)")
+    g.addoption("--fota-key", default=os.environ.get("RFOUNDRY_HIL_FOTA_KEY"), metavar="KEY.pem",
+                help="test_fota: sign every push with this private key, the one in the radio's key slot 0 (env "
+                     "RFOUNDRY_HIL_FOTA_KEY)")
     g.addoption("--manual", action="store_true",
                 help="a person is at the radio: run the tests that ask for something done by hand (marker manual)")
     g.addoption("--mic-inject", action="store_true",
