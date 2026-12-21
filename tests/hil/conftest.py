@@ -76,6 +76,9 @@ def pytest_addoption(parser):
     g.addoption("--iddb-users", default=os.environ.get("RFOUNDRY_HIL_IDDB_USERS"), metavar="CSV",
                 help="RadioID's user list (user.csv, env RFOUNDRY_HIL_IDDB_USERS): test_iddb_whole_room writes it, "
                      "each text as the editor's default (callsign, first name, city, state), instead of a synthetic one")
+    g.addoption("--full-transfer", action="store_true",
+                help="run the slow protocols' whole-image tests (test_cps_full_image, test_tftp_write): the codeplug "
+                     "read and written whole over CPS or TFTP; the default tests move one sector")
     g.addoption("--iddb-whole-room", action="store_true",
                 help="run test_iddb_whole_room: the ID database's whole room written and read back (long: about 40 "
                      "minutes on a radio with a NAND range); with --allow-codeplug-write")

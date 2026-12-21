@@ -117,6 +117,7 @@ compare, and check a channel change is saved. Two opt-in flags change the radio 
 
 ```
 python3 -m pytest tests/hil -v -rs -s -k cps --allow-codeplug-write   # renames the HIL channel and back
+python3 -m pytest tests/hil -v -rs -s -k cps --allow-codeplug-write --full-transfer   # also the whole image
 python3 -m pytest tests/hil -v -rs -s -k cps --allow-reboot           # channel position survives a restart
 ```
 

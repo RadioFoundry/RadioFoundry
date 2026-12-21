@@ -162,8 +162,8 @@ A read of codeplug.bin stays 716,384 bytes without the database: read `iddb.bin`
   one too long and one too short leaving no database, a combined codeplug.bin past 1,179,648 bytes, the old-size
   image, a combined one without `tsize` and one cut short inside its database each keeping the radio's, and a
   refused codeplug that keeps its database. The short transfers go to `tftpTest.pcap`, checked by tshark.
-- HIL: `tests/hil/test_net_services.py` (`--allow-usb-switch`): `info.txt`, two reads of `codeplug.bin` identical and
-  equal to the stored image; with `--allow-codeplug-write` also: rename the HIL zone's DMR channel, read it back,
-  write the old name back and verify the image byte for byte, as `test_cps.py` does over the CPS.
+- HIL: `tests/hil/test_net_services.py` (`--allow-usb-switch`): `info.txt`, one read of `codeplug.bin` checked against the
+  flash by the fast codeplug protocol's block CRCs; with `--allow-codeplug-write --full-transfer` also: `codeplug.bin`
+  with the HIL zone's DMR channel renamed written and read back, the block CRCs showing nothing else changed.
   Debug link view keys (section `net_svc`): `tftp.state` (0 idle, 1 reading, 2 writing, 3 committing, 4 dallying)
   `tftp.reads tftp.writes tftp.errors tftp.timeouts tftp.retransmits tftp.last_size tftp.blksize tftp.write_allowed`.
