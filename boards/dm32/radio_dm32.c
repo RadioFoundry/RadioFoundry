@@ -101,7 +101,7 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #define TX_PRE_ON		4u
 // FM TX limiter (FM_DEV_COEF b23:16, hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: for audio through the modem's codec ADC
 // (modem-hrc7000.md 8.4). In FM the microphone goes to the FD6818 (PIN_MIC_PATH), whose 0x7D sets its level; these
-// values don't seem to limit it (hardware-dm32.md 9.1)
+// values don't seem to limit it (hardware-dm32.md 9)
 #define FM_TX_LIMIT_12K5	5u
 #define FM_TX_LIMIT_25K		0x0Fu
 #define FD_REG_NOISE		0x65u

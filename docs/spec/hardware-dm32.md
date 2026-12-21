@@ -1264,7 +1264,7 @@ For the USB audio design ([usb-audio.md](usb-audio.md) 2). Not measured.
 - **DMR**: the SoC's mic and speaker PCM buffers feed the CPU's AMBE codec, as on the STM32 radios
   ([modem-hrc7000.md](modem-hrc7000.md) 1, 6.2).
 - **FM**: the C7000's FM block demodulates receive audio and plays it through the codec DAC (AUDIO_CONTROL bit 6), and
-  the microphone goes to the FD6818 in FM transmit and into the codec ADC in DMR (GPIO 0x2E, 9.1). The C7000 has more
+  the microphone goes to the FD6818 in FM transmit and into the codec ADC in DMR (GPIO 0x2E, 9). The C7000 has more
   than the HR_C6000 here: "FM RX data" and "FM TX data" interrupt sources, and AUDIO_CONTROL bits for mic PCM to the
   CPU (bit 4), CPU-fed speaker PCM (bit 5) and the voice source (bit 0: codec or TX RAM)
   ([modem-hrc7000.md](modem-hrc7000.md) 2.4, 8.1). FM receive audio reaches the CPU through the RX RAM
