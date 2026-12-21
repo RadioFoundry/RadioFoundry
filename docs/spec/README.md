@@ -69,6 +69,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [mdns.md](mdns.md) | mDNS and DNS-SD |
 | [snmp.md](snmp.md) | SNMP agent ([RFOUNDRY-MIB.txt](RFOUNDRY-MIB.txt)) |
 | [usb-audio.md](usb-audio.md) | Analog and DMR voice over USB: design |
+| [usrp-adpcm.md](usrp-adpcm.md) | USRP ADPCM voice for subscribers and AllStarLink: design |
 
 ## Codeplug and storage
 
@@ -120,6 +121,8 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 | Spec | Covers |
 |---|---|
 | [stub-entry.md](stub-entry.md) | The stub entry: loading the flashing tools' RAM monitor at run time, with or without the debug link |
+| [fota.md](fota.md) | FOTA updates: staging, the transfer engine, deltas, the BL2's install and rollback, the host tool |
+| [image-stamp.md](image-stamp.md) | The record an installer fills in the image: a model the radio can't read |
 | [stub-stm32f4.md](stub-stm32f4.md) | The STM32F4 flash stub: entry from RadioFoundry, USB, protocol, safety rules, update order |
 
 ## Reliability

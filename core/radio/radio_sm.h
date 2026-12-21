@@ -472,6 +472,8 @@ typedef struct {
 	uint8_t roger_n, roger_i;	// its steps and the one sounding
 	bool roger_lead;		// the tone running is the start tone on air (PTT is down): it ends with the microphone live
 	beep_seg_t roger_seg[SIG_STEPS];
+#else
+	bool roger_second;		// the roger beep's second tone sounds
 #endif
 #endif
 #if CONFIG_SIG_TONES

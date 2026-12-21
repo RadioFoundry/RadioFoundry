@@ -11,6 +11,7 @@
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hal_dtmf.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
 #include "codeplug/codeplug_tag.h"	// CODEPLUG_SYSTEM_NONE
@@ -46,6 +47,7 @@
 #endif
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
+#include "radio/radio_imbe.h"
 #endif
 #if AUDIO_MUX_BUILT
 #include "usbaudio/audio_mux.h"	// the PCM stream shared with a host audio session and APRS
@@ -1134,6 +1136,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	// the next tune: the channel was left with no engine, and PTT refused ("NO TX") until a retune or power cycle
 	if (aprs_rx_listening() && !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq())) {
 		aprs_rx_release();
+	}
+#endif
+#if AUDIO_MUX_BUILT
+	if (sm->view.ch.mode != RADIO_MODE_FM) {
+		audio_mux_fm_rx(false, now_ms);	// a host session's FM receive audio holds the same, as APRS's above
 	}
 #endif
 	if (radio_listen_band(sm->view.ch.rx_hz)) {
@@ -6959,6 +6966,9 @@ static void roger_poll(radio_sm_t *sm, uint32_t now_ms)
 			fm_unkey(sm, false, now_ms);
 			return;
 		}
+		if ((int32_t)(now_ms - sm->roger_ms) >= RADIO_POLL_MS) {
+			sm->roger_ms = now_ms;	// a poll came late: the next step still sounds whole
+		}
 		chain_tone(sm->roger_seg, sm->roger_n, sm->roger_i);
 	}
 }
@@ -6982,6 +6992,7 @@ static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 		return false;
 	}
 	sm->roger_ms = now_ms != 0 ? now_ms : 1;
+	sm->roger_second = false;
 	return true;
 }
 
@@ -6989,14 +7000,20 @@ static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 static void roger_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint32_t t = now_ms - sm->roger_ms;
-	if (t >= 2u * RADIO_ROGER_STEP_MS) {
-		tx_tone(0);
-		sm->roger_ms = 0;
-		sm->view.roger = false;
-		fm_unkey(sm, false, now_ms);
-	} else if (t >= RADIO_ROGER_STEP_MS && t < RADIO_ROGER_STEP_MS + RADIO_POLL_MS) {
-		tx_tone(RADIO_ROGER_HZ2);
+	if (t < RADIO_ROGER_STEP_MS) {
+		return;
 	}
+	if (!sm->roger_second) {
+		tx_tone(RADIO_ROGER_HZ2);
+		sm->roger_second = true;
+		// from the step's own start, or from now after a late poll: the second tone still sounds whole
+		sm->roger_ms = t >= RADIO_ROGER_STEP_MS + RADIO_POLL_MS ? now_ms : sm->roger_ms + RADIO_ROGER_STEP_MS;
+		return;
+	}
+	tx_tone(0);
+	sm->roger_ms = 0;
+	sm->view.roger = false;
+	fm_unkey(sm, false, now_ms);
 }
 
 static void roger_cancel(radio_sm_t *sm)
@@ -7338,6 +7355,10 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 		deny(sm, TXDENY_MODEM_VERSION);
 		return;
 	}
+	if (board_modem_voice() && dmr_call_modem_fault()) {
+		deny(sm, TXDENY_MODEM_FAULT);	// its encoder gives no voice while it restarts: the over would be silent
+		return;
+	}
 	bool primed = o->tx_prepare();
 	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
 	if (!primed) {
@@ -7669,7 +7690,7 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_NET_USRP
 	// The host's audio replaces the microphone: never key without a way to send it
 	const hal_audio_tap_t *tap = board.audio_tap;
-	if (sm->host_audio && (tap == NULL || tap->fm_tx_inject == NULL)) {
+	if (sm->host_audio && (tap == NULL || tap->fm_tx_inject == NULL || (tap->caps & AUDIO_TAP_FM_TX) == 0)) {
 		deny(sm, TXDENY_MODE);
 		return;
 	}
@@ -9361,7 +9382,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());	// starts the full-rate voice path too, on the modem's PCM stream where the board has none
 #elif CONFIG_IMBE
-	imbeVoiceInit(pcm_audio());
+	radio_imbe_pcm_init(pcm_audio());
 	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
 #endif
 #if CONFIG_IMBE
@@ -10566,8 +10587,9 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	} else if (ev == BATT_EV_CRITICAL) {
 		beep(sm, BEEP_BATTERY_CRIT);
 	}
-	bool off = sm->set.battery_off_s != 0 &&
-		batt_critical_for(&sm->batt, now_ms) >= (uint32_t)sm->set.battery_off_s * 1000u;
+	bool empty = batt_empty(&sm->batt, mv, board.battery_empty_mv);
+	bool off = empty || (sm->set.battery_off_s != 0 &&
+		batt_critical_for(&sm->batt, now_ms) >= (uint32_t)sm->set.battery_off_s * 1000u);
 	if (off != sm->view.power_off) {
 		sm->view.power_off = off;
 		changed(sm);
@@ -10858,13 +10880,18 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
 #endif
 #if AUDIO_MUX_BUILT
+	if (board.audio == NULL) {
+		audio_mux_host_only(board.host_audio);	// once; NULL or later calls do nothing
+	}
 	audio_mux_service(now_ms);	// the stream for a host audio session or APRS (after the beep: it may have stopped it)
+	audio_mux_fm_rx(sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && sm->view.state != RS_TX, now_ms);
 #endif
 #if CONFIG_NET_USRP
 	host_audio_watch(sm, now_ms);
 #endif
 #if CONFIG_APRS
-	aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
+	if (!radio_host_tx())	// nothing to beacon or hear while a host transmits (radio/host_tx.h)
+		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
@@ -11189,6 +11216,11 @@ static void t3_kv_retry(radio_sm_t *sm)
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+	uint8_t would = tx_check(sm);
+	if (would != sm->view.tx_check) {
+		sm->view.tx_check = would;
+		changed(sm);
+	}
 	if (codeplug_kv_serial() != kv_seen) {
 #if CONFIG_DMR_AES
 		if (sm->dmr_running && sm->view.ch.kind == CODEPLUG_KIND_DMR_AES)
@@ -11226,7 +11258,11 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_DMR_DATA_CORE
-	data_tick(sm, now_ms);	// also off DMR: requests fail at once, ARS keeps its state. A list it starts is queued
+	// While a host transmits (radio/host_tx.h) the data service waits: it can't send while the host has the
+	// transmitter, and its passes cost the codec time. It still runs for a power off (the ARS deregistration).
+	// Trunking runs (a host key on a trunked channel needs its grant) and so does an emergency in progress
+	if (!radio_host_tx() || sm->power_off_req)
+		data_tick(sm, now_ms);	// also off DMR: requests fail at once, ARS keeps its state. A list it starts is queued
 				// to the modem at once (dmr_call_data_tx)
 #endif
 #if CONFIG_DMR_EMERGENCY

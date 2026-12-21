@@ -388,6 +388,11 @@ static const flow_t flows[] = {
 	{ "1 USB serial again: no word", "usbnet:on", "usbnet:off", "hides=IP", 0, false },
 	{ "1 USB network: the PC brings the link up, the arrows appear", "usbnet:on", "usbnet:up", "markafter=IP", 0, false },
 	{ "1 USB network: the link goes down, the arrows go", "usbnet:up", "usbnet:on", "shows=IP nomarkafter=IP", 0, false },
+	// A FOTA update (docs/spec/fota.md 9): a toast on each step; a transfer that stops stops showing
+	{ "1 FOTA: the part received", "", "fota:42", "screen=home toast=Receiving_update_42%", 0, false },
+	{ "1 FOTA: verifying", "fota:100", "fota:verify", "toast=Verifying_update", 0, false },
+	{ "1 FOTA: the restart to install", "fota:verify", "fota:install", "toast=Restarting_to_install", 0, false },
+	{ "1 FOTA: a transfer that stops", "fota:42", "wait:3000", "toast=none", 0, false },
 	{ "1 USB network: SCAN wins the strip's word", "usbnet:on", "ok 6 1", "scanning=1 shows=SCAN hides=IP", 3, false },
 	{ "1 USB network from Tools: IP", "", "ok 6 4 ok", "usbnet=1 shows=IP", 4, false },
 	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },

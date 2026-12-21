@@ -314,6 +314,12 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   - The receiver, back from our own over, takes 200-380 ms to hear the outbound again. The repeater therefore counts
     as up for `DMR_CALL_OWN_ECHO_MS` (700 ms) after our over ends, and for `DMR_CALL_WAKEUP_LISTEN_MS` (600 ms) into
     the wait. Not heard by then, the repeater is woken.
+  - A modem that knows when a carrier returned gives `rx_acquiring`: true while a carrier that came back within the
+    last second has not given it the outbound's verified slots yet. A key-up then listens for up to
+    `DMR_CALL_WAKEUP_LISTEN_MS` before waking the repeater, even with the receiver on long before. A repeater that
+    rekeyed just before the key-up is usually still unverified then, and a wake-up to it cost the call about 0.9 s.
+  - The talk permit sounds only once the call is admitted, after the slot verify: a verify can still end in a deny
+    or a wake-up.
 
   A data list waits the same way, shown as its transmission (`DMR_CALL_PHASE_TX_DATA`); a repeater that drops
   meanwhile is woken again, as for voice.

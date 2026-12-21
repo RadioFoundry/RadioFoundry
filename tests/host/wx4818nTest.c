@@ -8,6 +8,7 @@
 #include "rf/wx4818n/wx4818n.h"
 #include "rf/qa4818/qa4818.h"
 #include "rf/subaudio/subaudio.h"
+#include "radio/radio_squelch.h"
 
 static int failures;
 
@@ -476,13 +477,25 @@ static void test_tx(void)
 	wx4818n_mic(&c, false, 0x25);
 	wx4818n_mic(&c, true, 0);
 	SEQ(&f, n, { 0x10, 0xA3A5 }, { 0x11, 0x0000 }, { 0x18, 0x0068 }, { 0x10, 0xA3E0 }, { 0x11, 0x0423 });
-	// The audio input pin: the line words and 0x19 bit 2; off puts the microphone's 0x11, 0x18 and 0x19 back and
-	// leaves 0x10 at the line word
+	// The audio input pin: the line words, then the board's extras; off puts the microphone's 0x11 and 0x18 back
+	// and leaves 0x10 at the line word unless the board gives its microphone word
+	static const wx4818n_line_t plain = { 0 };
+	static const wx4818n_line_t bit19 = { .digital_bit = true };
+	static const wx4818n_line_t all = { .mic_word = 0xA3A3, .r30_line = 0x4006, .r30_mic = 0x4026 };
 	n = f.n;
-	wx4818n_line_in(&c, true);
-	wx4818n_line_in(&c, false);
+	wx4818n_line_in(&c, true, &plain);
+	wx4818n_line_in(&c, false, &plain);
+	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x11, 0x0000 }, { 0x18, 0x0068 });
+	n = f.n;
+	wx4818n_line_in(&c, true, &bit19);
+	wx4818n_line_in(&c, false, &bit19);
 	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x19, 0x03A5 }, { 0x11, 0x0000 },
 	    { 0x18, 0x0068 }, { 0x19, 0x03A1 });
+	n = f.n;
+	wx4818n_line_in(&c, true, &all);
+	wx4818n_line_in(&c, false, &all);
+	SEQ(&f, n, { 0x10, 0xA0A3 }, { 0x11, 0x000A }, { 0x18, 0x2068 }, { 0x30, 0x4006 }, { 0x10, 0xA3A3 },
+	    { 0x11, 0x0000 }, { 0x18, 0x0068 }, { 0x30, 0x4026 });
 	n = f.n;
 	wx4818n_compander(&c, true, false);
 	wx4818n_compander(&c, true, true);
@@ -502,6 +515,50 @@ static void test_tx(void)
 	n = f.n;
 	wx4818n_squelch(&c, 0x50);
 	SEQ(&f, n, { 0x49, 0x0050 });
+}
+
+// The noise reading on the core's squelch scale: no signal and the weakest carrier measured stay shut at level 1, the
+// reading at level 1's and level 9's dBm opens those levels, and a stronger signal never reads noisier
+static void test_noise_scale(void)
+{
+	for (int b = 0; b < 2; b++) {
+		uint32_t hz = b == 0 ? 155100000u : 440000000u;
+		const wx4818n_noise_pt_t *c = b == 0 ? wx4818n_noise_vhf : wx4818n_noise_uhf;
+		size_t n = b == 0 ? wx4818n_noise_vhf_n : wx4818n_noise_uhf_n;
+		CHECK(wx4818n_noise_db(hz, 0xFF) >= radio_squelch_open_below(1) + RADIO_SQL_HYST_DB);
+		CHECK(wx4818n_noise_db(hz, c[0].raw) >= radio_squelch_open_below(1) + RADIO_SQL_HYST_DB);
+		CHECK(wx4818n_noise_db(hz, c[1].raw) >= radio_squelch_open_below(1) + RADIO_SQL_HYST_DB);	// -130.6 dBm
+		CHECK(wx4818n_noise_db(hz, c[n - 1].raw) < radio_squelch_open_below(RADIO_SQUELCH_MAX));
+		uint8_t last = 255;
+		for (int raw = 255; raw >= 0; raw--) {
+			uint8_t v = wx4818n_noise_db(hz, (uint8_t)raw);
+			CHECK(v <= last);
+			last = v;
+		}
+		// Each level opens on a stronger signal than the one below it
+		for (uint8_t l = 2; l <= RADIO_SQUELCH_MAX; l++) {
+			int need_lo = -1, need_hi = -1;
+			for (int raw = 255; raw >= 0; raw--) {
+				uint8_t v = wx4818n_noise_db(hz, (uint8_t)raw);
+				if (need_lo < 0 && v < radio_squelch_open_below((uint8_t)(l - 1))) {
+					need_lo = raw;
+				}
+				if (need_hi < 0 && v < radio_squelch_open_below(l)) {
+					need_hi = raw;
+				}
+			}
+			CHECK(need_hi >= 0 && need_hi < need_lo);
+		}
+	}
+	// Level 1 opens between the -134 and -132 dBm points, just over the floor; level 9 between -120 and -115 dBm
+	CHECK(wx4818n_noise_db(155100000u, 66) >= radio_squelch_open_below(1));
+	CHECK(wx4818n_noise_db(155100000u, 53) < radio_squelch_open_below(1));
+	CHECK(wx4818n_noise_db(155100000u, 2) >= radio_squelch_open_below(9));
+	CHECK(wx4818n_noise_db(155100000u, 1) < radio_squelch_open_below(9));
+	CHECK(wx4818n_noise_db(440000000u, 58) >= radio_squelch_open_below(1));
+	CHECK(wx4818n_noise_db(440000000u, 40) < radio_squelch_open_below(1));
+	CHECK(wx4818n_noise_db(440000000u, 12) >= radio_squelch_open_below(9));
+	CHECK(wx4818n_noise_db(440000000u, 6) < radio_squelch_open_below(9));
 }
 
 static void test_gpio_status(void)
@@ -651,6 +708,7 @@ int main(void)
 	test_tones();
 	test_tx();
 	test_gpio_status();
+	test_noise_scale();
 	test_jobs();
 
 	if (failures) {
