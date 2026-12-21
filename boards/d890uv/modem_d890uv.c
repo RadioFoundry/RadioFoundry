@@ -80,8 +80,10 @@ static const uint8_t codec_before[][2] = { { 0x0B, 0x02 }, { 0x0B, 0x82 }, { 0x1
 // The microphone's gain register: its PGA in 0.5 dB codes, 0x00-0x2D (0x2E mutes; bit 6, a 20 dB boost, never set).
 // The digital modes' level and FM's (d890uv_modem_fm_tx), each moved by the Mic gain setting (d890uv_modem_mic_gain)
 #define CODEC_MIC_GAIN	0x10u
-#define MIC_GAIN_DMR	0x14u
-#define MIC_GAIN_FM	0x1Eu	// 1.8 kHz peaks (99.5 %) on a 12.5 kHz channel for speech at the microphone
+// At Mic gain 5, nominal speech (ITU-T P.64, 89 dB SPL at 25 mm): digital modes -19 dBov active, peaks -6 dBFS;
+// FM peaks (99 %) at 66 % of 2.5 kHz, so louder talkers reach the limiter, not clipping
+#define MIC_GAIN_DMR	0x0Du
+#define MIC_GAIN_FM	0x17u
 #define MIC_CODE_MAX	0x2Du	// +22.5 dB, the PGA's top
 static const uint8_t codec_after[][2] = { { 0x08, 0x00 }, { 0x09, 0x00 }, { 0x11, 0x00 }, { 0x08, 0x00 }, { 0x0F, 0x90 },
 					   { CODEC_MIC_GAIN, MIC_GAIN_DMR } };
