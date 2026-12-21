@@ -32,7 +32,6 @@ import pytest
 
 from rfoundry_hil import skip
 from hil_config import rig
-from test_dmr_audio_smoke import find_dmr_channel
 
 KEY_S = 1.5             # each key-up's length
 HANG_MAX_S = 20.0       # a repeater that holds its output longer is never down between key-ups here
@@ -72,7 +71,7 @@ def test_dmr_repeater_keyup(radio, sdr_bench, pytestconfig, backup_dir):
         cc = rig(pytestconfig, "dmr-cc")
     keyups = pytestconfig.getoption("--repeater-keyups")
     radio.go_home()
-    find_dmr_channel(radio, round(rig(pytestconfig, "dmr-freq") * 1e6))
+    radio.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
     radio.lowest_power()
     d = radio.view(["dmr", "core"])
     if int(d["dmr.own_id"]) == 0:

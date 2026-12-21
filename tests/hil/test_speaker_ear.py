@@ -214,7 +214,7 @@ def _call_heard(radio, ear, sdr_bench, pytestconfig, what):
 @pytest.mark.bench_modem
 def test_speaker_dmr_voice(ready, ear, sdr_bench, pytestconfig):
     hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
-    ready.find_channel(hz, "dmr")
+    ready.dmr_vfo(hz)
     assert _call_heard(ready, ear, sdr_bench, pytestconfig, "a DMR call from the bench"), \
         "the bench call wasn't heard"
 
