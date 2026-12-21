@@ -51,18 +51,25 @@ two cross toolchains) and what `tools/rfoundry` needs to flash (pyusb, pyserial,
 makes it from the two toolchain images without rebuilding either. It keeps only the Arm multilibs in its `MULTILIBS`
 list, so a board on another Arm core needs that core's directory added there first.
 
-Flashing from the image needs a Linux host, which can pass the radio's USB bus or serial port in. Apple's `container`
+Flashing from the image needs a Linux host, which can pass the radio's USB and serial devices in. Apple's `container`
 and Docker Desktop on a Mac run each container in a VM without USB or serial devices, so on a Mac flash with
-`rfoundry` installed natively ([tools/rfoundry](../../rfoundry/README.md)) or the web installer. On Linux, pass in the
-whole USB bus with a cgroup rule, so the radio is still reachable after it re-enumerates in its bootloader:
+`rfoundry` installed natively ([tools/rfoundry](../../rfoundry/README.md)) or the web installer. On Linux, set up the
+host as for a native `rfoundry` (the udev rule and the `dialout` group, [tools/rfoundry](../../rfoundry/README.md)),
+then run it as yourself:
 
 ```
-docker run --rm -it -v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule='c 189:* rmw' -v "$PWD:$PWD" -w "$PWD" \
-	-e PYTHONPATH="$PWD/tools/rfoundry" ghcr.io/radiofoundry/rfoundry-gcc15:latest \
+mkdir -p ~/.config/rfoundry
+docker run --rm -it --user "$(id -u):$(id -g)" $(id -G | sed 's/[0-9][0-9]*/--group-add &/g') \
+	-v /dev:/dev --device-cgroup-rule='c 166:* rmw' --device-cgroup-rule='c 188:* rmw' \
+	--device-cgroup-rule='c 189:* rmw' -e HOME="$HOME" -v "$HOME/.config/rfoundry:$HOME/.config/rfoundry" \
+	-v "$PWD:$PWD" -w "$PWD" -e PYTHONPATH="$PWD/tools/rfoundry" ghcr.io/radiofoundry/rfoundry-gcc15:latest \
 	python3 -m rfoundry flash build/<radio>/rfoundry_<radio>.bin --board <radio>
 ```
 
-A serial route passes the port instead: `--device /dev/ttyUSB0`.
+- `/dev` and the three device rules (USB serial ports 166 and 188, USB devices 189): the radio's serial port and its
+  bootloader stay reachable after the radio restarts into the bootloader and comes back.
+- `~/.config/rfoundry`: the codecs, boot keys and radio details rfoundry saves outlive the container and are the same
+  as a native `rfoundry`'s, so an installation that stopped halfway can resume from either.
 
 ### The C-SKY compiler CI uses, natively
 
