@@ -63,6 +63,7 @@
 //   aeskeys             system 3 is a DMR AES one holding traffic keys 0 and 7 (the channel editor's AES key row)
 //   datadeny:<d>[,<p>]  why the channel can't send data now: view.data_deny d, packet_deny p (default d), each none,
 //                       aes_key, not_dmr or data_encrypted
+//   charging:on|off     a charger is charging the battery (hal_power_t.charging)
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
@@ -456,7 +457,9 @@ static hal_display_t disp = { .width = 160, .height = 120, .bpp = 16, .init = d_
 static uint8_t battery = 84;
 static uint8_t p_battery(void) { return battery; }
 static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
-static hal_power_t power = { .battery_pct = p_battery };
+static bool sim_charging;
+static bool p_charging(void) { return sim_charging; }
+static hal_power_t power = { .battery_pct = p_battery, .charging = p_charging };
 
 // The air band receive only, as on radios that have it (docs/spec/airband-and-broadcast.md 3.2)
 static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true },
@@ -3082,6 +3085,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	check_due = 0;
 	ptt_up_at = 0;
 	battery = 84;
+	sim_charging = false;
 	now_ms = 1000;
 	load_channel();
 	soft_volume = false;
@@ -4274,6 +4278,11 @@ static bool run_token(char *t, char *err, size_t len)
 		ui_svc_setting_set(id, v);
 		ui_apply_setting(id, v);
 		advance(200);
+		return true;
+	}
+	if (strcmp(t, "charging") == 0 && arg != NULL) {
+		sim_charging = strcmp(arg, "on") == 0;
+		advance(1100);
 		return true;
 	}
 	if (strcmp(t, "battery") == 0 && arg != NULL) {

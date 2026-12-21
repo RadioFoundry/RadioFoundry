@@ -47,12 +47,12 @@ class WebControl:
         if self.hello is None or "hello" not in self.hello:
             raise WebControlError(f"no hello from the radio: {self.hello}")
 
-    def send(self, text):
-        """A text frame, masked as a client's must be (RFC 6455 5.3)"""
-        data = text.encode()
+    def send(self, text, op=OP_TEXT):
+        """A text frame (bytes with op OP_BINARY), masked as a client's must be (RFC 6455 5.3)"""
+        data = text.encode() if isinstance(text, str) else bytes(text)
         mask = os.urandom(4)
-        hdr = bytes([0x80 | OP_TEXT, 0x80 | len(data)]) if len(data) < 126 else \
-            bytes([0x80 | OP_TEXT, 0x80 | 126]) + struct.pack(">H", len(data))
+        hdr = bytes([0x80 | op, 0x80 | len(data)]) if len(data) < 126 else \
+            bytes([0x80 | op, 0x80 | 126]) + struct.pack(">H", len(data))
         self.s.sendall(hdr + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
 
     def _need(self, n, end):
@@ -63,7 +63,9 @@ class WebControl:
                 raise WebControlError("the radio closed /ws")
             self.buf += d
 
-    def recv(self, timeout=1.0):
+    def recv(self, timeout=1.0, binary=None):
+        """The next text message as a dict; with binary (a first byte, b"O"), the next binary frame starting with it
+        instead, as bytes, the text messages meanwhile dropped"""
         end = time.monotonic() + timeout
         while True:
             try:
@@ -80,7 +82,10 @@ class WebControl:
             except socket.timeout:
                 return None
             data, self.buf = self.buf[at:at + n], self.buf[at + n:]
-            if op == OP_TEXT:
+            if binary is not None:
+                if op == OP_BINARY and data[:1] == binary:
+                    return bytes(data)
+            elif op == OP_TEXT:
                 return json.loads(data)
             if op == OP_PING:
                 mask = os.urandom(4)

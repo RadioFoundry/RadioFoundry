@@ -304,9 +304,9 @@ BOARD_SCHEMA = {
                       # (F4_SPI_PINS), and idle_cs names other chip selects on that bus to hold high
                       "spi": _opt({"bus": _req(int), "mode": _req(int), "hz": _req(int)}),
                       "idle_cs": _opt(STR_LIST),
-                      # the GD32F30x / AT32F43x stubs: a bit-banged SPI NAND they read as the external memory (its
+                      # the GD32F30x stub: a bit-banged SPI NAND it reads as the external memory (its
                       # size in MB, whether it reads in dual SPI); the pins come from pins.h (PIN_NAND_CS, _CLK,
-                      # _MOSI, _MISO)
+                      # _MOSI, _MISO), the page size from the board's spi_nand_t
                       "spi_nand": _opt({"mb": _req(int), "dual": _opt(bool)})}),
     }),
     # stock_version: the stock firmware version whose file carries the codec, as the web flasher asks for the file.
@@ -348,9 +348,10 @@ PLATFORM_SCHEMA = {
                        "sha256": _opt(str), "image": _opt(str)}),
     "stubs": _req(STR_LIST),
     # the stub that takes board profiles ([flash.stub]): its tool, the profile keys every board must give, the keys
-    # it takes besides id and tested, and the SoC's SPI alternate function per bus (STM32F4); absent: no board profiles
+    # it takes besides id and tested, the SoC's SPI alternate function per bus (STM32F4) and the end of the SRAM an
+    # image's stack pointer may sit in; absent: no board profiles
     "board_stub": _opt({"tool": _req(str), "keys": _req(STR_LIST), "optional": _req(STR_LIST),
-                        "spi_af": _opt(("list", int))}),
+                        "spi_af": _opt(("list", int)), "ram_end": _opt(int)}),
     "codec_symbols": _req(STR_LIST),
     "flash_base": _req(int),
     "default_sectors": _req(str),
@@ -517,6 +518,11 @@ def source_volts(board_dir):
     return "supply" if any(re.search(r"\.supply_mv\s*=", t) for t in texts) else "none"
 
 
+def source_charging(board_dir):
+    """Whether a board reports charging: a hal_power_t in its sources sets .charging (hal/hal_power.h)."""
+    return any(re.search(r"\.charging\s*=", t) for _, t in _c_sources(board_dir))
+
+
 def board_t_names(board_dir):
     """What board_t .name is set to in a board's sources: [(literal or None, macro or None)], one per board_t
     definition. The one parser of it (bringup.py uses it too): any whitespace, comments ignored; a macro is returned by
@@ -603,17 +609,42 @@ def iddb_room_problem(room, data, reason):
     return None
 
 
+def _board_defines(board_dir):
+    """The board directory's #defines of a number, or of another such name (pins.h's chip facts, a file's short
+    alias of one), resolved to the number's text"""
+    raw = {}
+    for f in sorted(os.listdir(board_dir)):
+        if f.endswith((".c", ".h")):
+            with open(os.path.join(board_dir, f), encoding="utf-8") as fh:
+                raw.update(re.findall(r"^[ \t]*#define[ \t]+(\w+)[ \t]+(\w+)[ \t]*$", _strip_c_comments(fh.read()),
+                                      re.M))
+    out = {}
+    for k in raw:
+        v, seen = raw[k], {k}
+        while v in raw and v not in seen:
+            seen.add(v)
+            v = raw[v]
+        out[k] = re.sub(r"[uU]$", "", v)
+    return out
+
+
 def nand_geometry(board_dir):
-    """(block bytes, blocks) of the board's spi_nand_t definition (drivers/flash/spi_nand): the main area only, as the
-    stub tools address it. None without one; a second one with other numbers is an error."""
+    """(block bytes, blocks, page bytes) of the board's spi_nand_t definition (drivers/flash/spi_nand): the main area
+    only, as the stub tools address it. A field may name a number #defined in the board's directory. None without
+    one; a second one with other numbers is an error."""
     out, where = None, None
+    num = r"(0[xX][0-9A-Fa-f]+|\d+)[uU]?\b"
+    defs = {}
+    for d in [board_dir] if isinstance(board_dir, str) else board_dir:
+        defs.update(_board_defines(d))
     for f, text in _c_sources(board_dir):
         for m in re.finditer(r"\bspi_nand_t\s+\w+\s*=\s*\{", text):
-            found = {k: int(v, 0) for k, v in re.findall(r"\.(\w+)\s*=\s*(0[xX][0-9A-Fa-f]+|\d+)[uU]?\b",
-                                                        _braced(text, m.end())) if k in NAND_FIELDS}
+            found = {k: int(defs.get(v, v), 0) for k, v in re.findall(r"\.(\w+)\s*=\s*(\w+?)[uU]?\b(?=\s*[,}])",
+                                                                      _braced(text, m.end()))
+                     if k in NAND_FIELDS and re.fullmatch(num, defs.get(v, v))}
             if set(found) != set(NAND_FIELDS):
                 continue
-            geo = (found["page_size"] * found["pages_per_block"], found["blocks"])
+            geo = (found["page_size"] * found["pages_per_block"], found["blocks"], found["page_size"])
             if where is not None and geo != out:
                 raise RegistryError("%s: spi_nand_t in %s and %s differ" % (os.path.relpath(board_dir, ROOT), where, f))
             out, where = geo, f
@@ -884,10 +915,15 @@ class Board:
             return None
         out = {"tool": bs["tool"], "id": s["id"], "tested": s["tested"]}
         if bs["tool"] == "f4stub":
-            out.update(boot_end=self.app_base, hse=None, spi=None, spi_nand=None)
+            out.update(boot_end=self.app_base, hse=None, spi=None, spi_nand=None, ram_end=bs.get("ram_end"))
             if "spi_nand" in s:
                 n = s["spi_nand"]
+                geo = getattr(self, "nand_geo", None)
+                if geo and n["mb"] != geo[0] * geo[1] >> 20:
+                    raise RegistryError("%s: [flash.stub] spi_nand mb = %d, but its spi_nand_t holds %d MB"
+                                        % (self.id, n["mb"], geo[0] * geo[1] >> 20))
                 out.update(spi_nand={"mb": n["mb"], "dual": bool(n.get("dual", False)),
+                                     "page": geo[2] if geo else None,
                                      "cs": self.pins.get("PIN_NAND_CS"), "clk": self.pins.get("PIN_NAND_CLK"),
                                      "io0": self.pins.get("PIN_NAND_MOSI"), "io1": self.pins.get("PIN_NAND_MISO")})
         if "spi" in s:
@@ -1106,8 +1142,11 @@ def load(root=ROOT, only=None):
                           **unsupported_reasons(os.path.join(bdir, "config.mk"))}, flash_map(bdir) or flash_map(srcs))
         out[bid].write_floor = write_floor(srcs)
         out[bid].volts = source_volts(srcs)
+        out[bid].charging = source_charging(srcs)
         out[bid].nand_geo = nand_geometry(srcs) if out[bid].nand else None
-        nw = {**not_written_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
+        # features.mk adds what a board lacks the board.mk part for (FOTA without a staging area)
+        nw = {**not_written_reasons(os.path.join(root, "config", "features.mk")),
+              **not_written_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
               **not_written_reasons(os.path.join(bdir, "config.mk"))}
         out[bid].not_written = {s: nw.get(s, "") for s in mk.get("BOARD_NOT_WRITTEN", "").split()}
         off = {**default_off_reasons(os.path.join(root, "platform", plat.id, "config.mk")),
@@ -1219,7 +1258,7 @@ def codec_from_problems(bid, b, boards):
 
 def hardware_problems(bid, unsupported, unconfirmed, built, hw, no_room=()):
     """A board's hardware switches that read "off by default": each must be built (built: switch -> "y"/"n"), listed in
-    BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN (unsupported: both, with their reasons), in MAXIMAL_SKIP (no_room: written,
+    BOARD_UNSUPPORTED or BOARD_NOT_WRITTEN (unsupported: both, with their reasons), in MAXIMAL_SKIP or BOARD_DEFAULT_OFF (no_room: written,
     but the radio has no room for it beside its other features; config.mk says why), or, while the fact is unknown, in
     board.toml [hardware] unconfirmed. That one in either list is also off by default is listed_off_problems' check."""
     out = []
@@ -1400,7 +1439,9 @@ def check(root=ROOT):
                 if b.default_off:
                     problems += default_off_problems(bid, b, built)
                 if hw:
-                    problems += hardware_problems(bid, listed, d["hardware"].get("unconfirmed", {}), built, hw, no_room)
+                    # off by default with a reason users read (BOARD_DEFAULT_OFF) is left off on purpose too
+                    problems += hardware_problems(bid, listed, d["hardware"].get("unconfirmed", {}), built, hw,
+                                                  tuple(no_room) + tuple(b.default_off))
         for k, p in d.get("docs", {}).items():
             if not os.path.isfile(os.path.join(root, p)):
                 bad("docs.%s %s doesn't exist" % (k, p))
@@ -2263,6 +2304,10 @@ def self_test():
                     "static const hal_power_t p = { .supply_mv = rd };") == "supply", "volts: the supply")
         ok(volts_of("// .caps = CAP_NO_BATTERY\nconst board_t board = { .caps = 0 };") == "battery",
            "volts: a comment doesn't count")
+        ok(source_charging(tmpv) is False, "charging: none set")
+        with open(os.path.join(tmpv, "board.c"), "a") as f:
+            f.write("static const hal_power_t p = { .charging = chg };\n")
+        ok(source_charging(tmpv) is True, "charging: a hal_power_t sets it")
     finally:
         shutil.rmtree(tmpv)
 

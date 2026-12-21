@@ -103,6 +103,7 @@ enum {
 	DL_AIR_OP_TX_KEY	= 9,	// max_ms u16 -> none
 	DL_AIR_OP_TX_END	= 10,	// none -> none
 	DL_AIR_OP_TX_ABORT	= 11,	// none -> none
+	DL_AIR_OP_TX_SIGNAL	= 12,	// step u64, grow u32, n u32, lead u32, tail u32, fade u16, dev_hz u16 -> none
 };
 
 // DL_CMD_SATELLITE operations (first payload byte; docs/spec/satellite.md 6)

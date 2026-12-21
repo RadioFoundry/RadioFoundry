@@ -53,12 +53,15 @@ def pytest_addoption(parser):
     g.addoption("--bench-api-rx", default=os.environ.get("RFOUNDRY_BENCH_API_RX"), metavar="HOST[:PORT]",
                 help="a second bench board for bursts and captures (default: --bench-api's): a half-duplex board "
                      "can't hear while it transmits")
-    g.addoption("--bench-api-2", default=os.environ.get("RFOUNDRY_BENCH_API_2"), metavar="HOST[:PORT]",
-                help="a second bench transmitter, for a test that needs two signals at once (test_p25_trunk_rx: the "
-                     "voice channel, while --bench-api's plays the control channel)")
     g.addoption("--bench-api-level", type=int, default=(int(os.environ["RFOUNDRY_BENCH_API_LEVEL"])
                                                         if os.environ.get("RFOUNDRY_BENCH_API_LEVEL") else None),
                 metavar="0-255", help="the bench board's transmit level for its jobs and FM (default: the board's own)")
+    g.addoption("--bench-api-tx-port", type=int, choices=(1, 2),
+                default=(int(os.environ["RFOUNDRY_BENCH_API_TX_PORT"])
+                         if os.environ.get("RFOUNDRY_BENCH_API_TX_PORT") else None),
+                metavar="1|2", help="the bench board's transmit port for its jobs and signals, on a board with two "
+                                    "(bench-api.md 14.11): 2 when the radio is cabled to the second; a job that keys "
+                                    "on port 1 only (a repeater, the data responder) then skips")
     g.addoption("--continue-on-bench-error", action="store_true",
                 help="a bench transmit fault (the bench board sent zeros or fell behind) is a warning; without it the "
                      "run stops there, as for any rig fault")

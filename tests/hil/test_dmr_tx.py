@@ -250,6 +250,8 @@ def test_dmr_gps_tx(radio, sdr_bench, pytestconfig):
     "gps"). The settings are put back afterwards."""
     if "DMR_GPS" not in radio.features():
         skip("not_built", "needs CONFIG_DMR_GPS")
+    if radio.view(["dmr"]).get("dmr.tx_gps") == "0":
+        skip("no_hw", "the modem can't send GPS Info in a call (dmr.tx_gps=0)")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
     radio.find_channel(round(freq * 1e6), "dmr")
@@ -345,6 +347,7 @@ def test_dmr_tx_bursts_clean(radio, sdr_bench, pytestconfig):
     dev = [r["dev_hz"] for r in rows if r.get("dev_hz")]
     if dev:     # a bench that reports it: the outer symbols' deviation
         d_mean = sum(dev) / len(dev)
+        print(f"DMR deviation {d_mean:.0f} Hz over {len(dev)} bursts")
         assert DEV_HZ[0] <= d_mean <= DEV_HZ[1], f"DMR deviation {d_mean:.0f} Hz, not 1944 Hz +-10%"
 
 
@@ -514,6 +517,11 @@ def test_dmr_tx_permit_before_key(radio, sdr_bench, pytestconfig):
     (dmr.modem_voice=1) that gate isn't in the path, and the mute is not judged."""
     gate = _gate(radio)
     freq, cc, _, d = _dmr_tx_setup(radio, pytestconfig)
+    v = radio.view()
+    if v.get("ch.no_beep") == "1":
+        skip("state", f"the channel on {freq} MHz turns its beeps off (no beep): no talk permit to judge")
+    if v.get("volume.sent") == "0" and v.get("volume.src") not in (None, "none"):
+        skip("state", "the volume is at zero: the talk permit is silent (beeps follow the volume)")
     own = int(d["dmr.own_id"])
     # A knob turned down drops the beep before it is counted (test_radio_features.py): hold a volume for the over
     knob_down = radio.view(["features"]).get("volume.sent") == "0"

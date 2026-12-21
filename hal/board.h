@@ -14,6 +14,7 @@
 #include "hal_power.h"
 #include "hal_flash.h"
 #include "hal_dmr_modem.h"
+#include "hal_nxdn_modem.h"
 #include "hal_audio.h"
 #include "hal_audio_tap.h"
 #include "hal_vocoder.h"
@@ -188,12 +189,18 @@ typedef struct {
 	// battery_critical_mv it refuses to transmit (and may switch off). 0 = no warning of that kind
 	uint16_t battery_low_mv;
 	uint16_t battery_critical_mv;
+	// Below battery_empty_mv the radio can't run its loads: it switches off (whatever the battery_off_s setting) and
+	// starts only BATT_START_MARGIN_MV above it, instead of resetting under load again and again. 0 = no such level
+	uint16_t battery_empty_mv;
 	// Optional: the open-firmware CPS shim's view of the radio (hal_cps.h)
 	const hal_cps_t *cps;
 	// Optional: the USB network personality (hal_netif.h); NULL when not built
 	const hal_netif_t *netif;
 	// Optional: taps on the audio path (hal_audio_tap.h); NULL when the board has none
 	const hal_audio_tap_t *audio_tap;
+	// Optional: a PCM stream for a host audio session only (USRP), on a board whose radio has no PCM stream of its
+	// own (audio NULL): FM receive audio as its input (drivers/audio/tap_stream). The radio's users never see it
+	const hal_audio_t *host_audio;
 	// Optional: the broadcast FM receiver (hal_bcast.h); NULL when the board has none or it isn't built
 	const hal_bcast_t *bcast;
 	// Optional: APRS AFSK through the FM transmitter, and received audio for the demodulator (hal_afsk.h); NULL when
@@ -202,6 +209,8 @@ typedef struct {
 	// Optional: the air interface of the board's modem chip, for digital modes the core frames itself (hal_air.h);
 	// NULL when not built or the chip has no such mode
 	const hal_air_t *air;
+	// Optional: a modem that runs NXDN and its voice itself (hal_nxdn_modem.h). When given, NXDN runs on it, not on air
+	const hal_nxdn_modem_t *nxdn;
 	// Optional: sample taps on the discriminator and the modulator (hal_baseband.h); NULL when the board has none
 	const hal_baseband_t *baseband;
 	// Optional, with CAP_GPS: the GPS receiver (hal_gps.h); NULL when not built

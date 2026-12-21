@@ -43,6 +43,9 @@ void st7735_write_rows(const st7735_t *p, const uint16_t *fb, uint16_t y0, uint1
 // the driver needs no line buffer
 void st7735_write_rows_indexed(const st7735_t *p, const uint8_t *fb, const uint16_t *palette, uint16_t y0, uint16_t y1);
 
+// w x h pixels at (x, y) of the visible area, px holding them rows first (RGB565, native order)
+void st7735_write_rect(const st7735_t *p, uint16_t x, uint16_t y, uint16_t w, uint16_t h, const uint16_t *px);
+
 // Fill a rectangle of panel addresses (offsets not applied: for clearing hidden rows); x1, y1 exclusive
 void st7735_fill_raw(const st7735_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color);
 

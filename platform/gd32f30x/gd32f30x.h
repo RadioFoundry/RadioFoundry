@@ -122,6 +122,9 @@ typedef enum {
 #define RCU_RSTSCK		GD32_REG(RCU_BASE + 0x24u)
 #define RCU_AHBRST		GD32_REG(RCU_BASE + 0x28u)
 #define RCU_CFG1		GD32_REG(RCU_BASE + 0x2Cu)
+// AT32F403A only (clock.c): CRM_MISC2's automatic steps for a system clock switch above 108 MHz
+#define RCU_AT32_MISC2		GD32_REG(RCU_BASE + 0x54u)
+#define RCU_AT32_MISC2_AUTO_STEP	(3u << 4)
 
 #define RCU_CTL_IRC8MEN		(1u << 0)
 #define RCU_CTL_IRC8MSTB	(1u << 1)
@@ -166,11 +169,14 @@ static inline uint32_t rcu_pllmf(uint32_t mul)
 #define RCU_APB2EN_TIMER0EN	(1u << 11)
 #define RCU_APB2EN_TIMER7EN	(1u << 13)
 #define RCU_APB2EN_ADC2EN	(1u << 15)
+#define RCU_APB2EN_SPI0EN	(1u << 12)
 #define RCU_APB2EN_USART0EN	(1u << 14)
 #define RCU_APB1EN_TIMER1EN	(1u << 0)	// TIMER1..TIMER6: bits 0..5
 #define RCU_APB1EN_TIMER3EN	(1u << 2)
 #define RCU_APB1EN_TIMER4EN	(1u << 3)
 #define RCU_APB1EN_WWDGTEN	(1u << 11)
+#define RCU_APB1EN_SPI1EN	(1u << 14)
+#define RCU_APB1EN_SPI2EN	(1u << 15)
 #define RCU_APB1EN_USART1EN	(1u << 17)
 #define RCU_APB1EN_USART2EN	(1u << 18)
 #define RCU_APB1EN_UART3EN	(1u << 19)
@@ -260,12 +266,14 @@ typedef struct {
 #define TIMER_DMAINTEN(b)	GD32_REG((b) + 0x0Cu)
 #define TIMER_INTF(b)		GD32_REG((b) + 0x10u)	// flags cleared by writing 0
 #define TIMER_SWEVG(b)		GD32_REG((b) + 0x14u)
+#define TIMER_CHCTL0(b)		GD32_REG((b) + 0x18u)
 #define TIMER_CHCTL1(b)		GD32_REG((b) + 0x1Cu)
 #define TIMER_CHCTL2(b)		GD32_REG((b) + 0x20u)
 #define TIMER_CNT(b)		GD32_REG((b) + 0x24u)
 #define TIMER_PSC(b)		GD32_REG((b) + 0x28u)
 #define TIMER_CAR(b)		GD32_REG((b) + 0x2Cu)
-#define TIMER_CH3CV(b)		GD32_REG((b) + 0x40u)
+#define TIMER_CHCV(b, ch)	GD32_REG((b) + 0x34u + 4u * (ch))	// channel ch's compare value (ch 0..3)
+#define TIMER_CH3CV(b)		TIMER_CHCV(b, 3u)
 #define TIMER_CTL0_CEN		(1u << 0)
 #define TIMER_CTL0_UPS		(1u << 2)	// only an overflow raises the update interrupt, not SWEVG
 #define TIMER_CTL0_SPM		(1u << 3)	// single pulse: the counter stops at the update
@@ -273,11 +281,38 @@ typedef struct {
 #define TIMER_CHCTL1_CH3_PWM1	(7u << 12)	// CH3 compare mode 111: PWM mode 1
 #define TIMER_CHCTL1_CH3_PRELOAD	(1u << 11)
 #define TIMER_CHCTL2_CH3EN	(1u << 12)
+// Any channel: its compare byte in CHCTL0 (channels 0, 1) or CHCTL1 (2, 3), 8 higher for the odd one; its output
+// enable in CHCTL2, 4 higher a channel
+#define TIMER_CHCTL_PWM0	(6u << 4)	// compare mode 110: PWM mode 0, high while the counter is below the value
+#define TIMER_CHCTL_PRELOAD	(1u << 3)
+#define TIMER_CHCTL2_CH0EN	(1u << 0)
 #define TIMER_DMAINTEN_UPIE	(1u << 0)
 #define TIMER_DMAINTEN_UPDEN	(1u << 8)	// the update's DMA request
 #define TIMER_SWEVG_UPG		(1u << 0)	// loads PSC and CAR
 
 // USART: STAT0, DATA, BAUD, CTL0..2 (the layout of the STM32F1's USART)
+// SPI: CTL0 CKPH (0), CKPL (1), MSTMOD (2), PSC (3-5: PCLK / 2^(PSC + 1)), SPIEN (6), SWNSS (8), SWNSSEN (9);
+// STAT RBNE (0), TBE (1), TRANS (7)
+typedef struct {
+	volatile uint32_t CTL0;
+	volatile uint32_t CTL1;
+	volatile uint32_t STAT;
+	volatile uint32_t DATA;
+} gd32_spi_t;
+
+#define SPI0			((gd32_spi_t *)0x40013000u)	// APB2
+#define SPI1			((gd32_spi_t *)0x40003800u)	// APB1
+#define SPI2			((gd32_spi_t *)0x40003C00u)	// APB1
+#define SPI_CTL0_CKPH		(1u << 0)
+#define SPI_CTL0_CKPL		(1u << 1)
+#define SPI_CTL0_MSTMOD		(1u << 2)
+#define SPI_CTL0_PSC_POS	3u
+#define SPI_CTL0_SPIEN		(1u << 6)
+#define SPI_CTL0_SWNSS		(1u << 8)
+#define SPI_CTL0_SWNSSEN	(1u << 9)
+#define SPI_STAT_RBNE		(1u << 0)
+#define SPI_STAT_TBE		(1u << 1)
+
 typedef struct {
 	volatile uint32_t STAT0;
 	volatile uint32_t DATA;
@@ -381,5 +416,18 @@ typedef struct {
 // USBD: the full-speed device core and its 512-byte packet buffer (the STM32F103's USB device, register for register)
 #define USBD_BASE		0x40005C00u
 #define USBD_PMA_BASE		0x40006000u
+
+// The 96-bit unique ID as 24 hex digits: RadioFoundry's USB serial number, kept by the flash stub and the first stage so
+// the host keeps the port's name
+static inline void gd32_uid_hex(char out[25])
+{
+	static const char hex[] = "0123456789ABCDEF";
+	const uint8_t *uid = (const uint8_t *)GD32_UID_BASE;
+	for (unsigned i = 0; i < 12u; i++) {
+		out[2u * i] = hex[uid[i] >> 4];
+		out[2u * i + 1u] = hex[uid[i] & 0x0Fu];
+	}
+	out[24] = '\0';
+}
 
 #endif

@@ -48,6 +48,7 @@ What each radio offers the design. Radios not listed have not been studied.
 | STM32 with an HR_C6000 | USB | I2S | the I2S stream (squelch gated) or the modem's RX RAM (ungated), 8 kHz | PWM into the mic input, or the modulator offset register (about 6 bits); AFSK from the modem's tone generator | the board's hardware page |
 | STM32 with an HR_C5000 | USB | I2S | the discriminator on an MCU ADC, unused so far | through the modem's codec, as with the HR_C6000; the C5000's FM registers are unconfirmed | the board's hardware page |
 | STM32 with an HR_C6000 and an IF chip | USB | I2S | the IF chip's discriminator on an MCU ADC; FM doesn't pass through the modem | as the HR_C6000 row | the board's hardware page |
+| STM32 with an FM chip and a DMR modem that keeps the voice | USB | none: the voice stays in the modem | the FM chip's audio on an MCU ADC (the receive tap), 16 kHz | PWM into the FM chip's line input (the transmit line) | the board's hardware page |
 | HR_C7000 without USB | UART on the programming cable (no USB connector) | the SoC's mic and speaker PCM buffers | plausible (documented FM data interrupts and PCM bits), unverified | plausible, unverified | the board's hardware page |
 
 A discriminator signal is flat (before de-emphasis and the voice filters). Voice needs de-emphasis and a 300 Hz high
@@ -401,6 +402,8 @@ over USB.
 | USRP on the network address | `core/usbaudio/usrp_net.h`, `usrp_net.c`; `tools/usrp_client.py` (reference peer) | `tests/host/usrpNetTest.c`, `tests/hil/test_usrp.py` |
 | host audio PTT in the radio core | `radio_req_ptt_host()`, `radio_sm.c` (`host_audio`, its watchdog) | `tests/host/radioFeaturesTest.c` |
 | audio tap: FM transmit audio from the MCU | `hal/hal_audio_tap.h`; the HR_C6000 board's audio file (PWM) and radio file (`<id>_fm_tx_inject`) under `boards/`; on the HR_C7000 platform `platform/hrc7000/hrc_audio_tap.c` with `hrc_afsk.c` (transmit) and `fm_rx_audio.c`, `audio_pcm.c` (receive) | `tests/host/usrpNetTest.c`, `hrc7000PcmTest.c`, HIL `test_usrp.py` |
+| a host-only stream for a radio without its own PCM stream (`board.audio` NULL): FM receive audio as the input, used by USRP alone; DMR receive is silence and DMR transmit is refused | `hal/board.h` (`host_audio`), `audio_mux_host_only()`; `drivers/audio/tap_stream` (16 kHz receive tap to 8 kHz: half-band decimator, optional de-emphasis, 300 Hz high pass) | `tests/host/usrpNetTest.c`, `tests/host/tapStreamTest.c` |
+| FM transmit audio on the transmit line: 8 kHz pulled samples interpolated to 24 kHz, optional pre-emphasis | `drivers/audio/line_tap` (`line_tap_pcm_start`), `sample_tap_tx_source()` | `tests/host/lineTapTest.c` |
 | the probe: registers, PCM levels, HR_C6000 RAM, FM flag watch | `core/debuglink/debuglink_audio_probe.c`, the board's audio and radio files (`CONFIG_AUDIO_PROBE` parts), `hrc6000_ram()`, `tools/rfoundry_debug.py aprobe` | `tests/hil/test_audio_probe.py` |
 
 Running the probe: `tools/rfoundry_debug.py aprobe`, in a `CONFIG_BENCH_DIAG` build.

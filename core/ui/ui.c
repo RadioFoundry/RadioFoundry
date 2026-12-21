@@ -250,7 +250,7 @@ static void ui_task(void *arg)
 	}
 }
 
-void ui_boot_splash(void)
+void ui_boot_message(const char *line1, const char *line2)
 {
 	if (!gfx_init(board.display))
 		return;
@@ -258,6 +258,11 @@ void ui_boot_splash(void)
 	gfx_frame_begin();
 	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, "", "");
 	gfx_flush();
+}
+
+void ui_boot_splash(void)
+{
+	ui_boot_message("", "");
 }
 
 void ui_start(void)

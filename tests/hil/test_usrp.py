@@ -32,6 +32,7 @@ tools/usrp_client.py from the host's side of the link, and switches it back to s
                      goes on air (the SDR bench measures it); the radio unkeys on keyup 0, and on its own when the
                      host stops sending (the keyup watchdog)"""
 import contextlib
+import math
 import os
 import sys
 import time
@@ -92,10 +93,23 @@ def check_fm_frames(rows, v):
     # A radio whose stream doesn't carry FM receive audio sends the frames as silence (usrp.fm_rx_audio=0)
     if v.get("usrp.fm_rx_audio", "1") == "1":
         assert levels[len(levels) // 2] > 50, "keyup frames but no audio in them"
+    pcm = [s for r in k for s in r[3]]
+    clipped = sum(1 for s in pcm if abs(s) >= 32767) / len(pcm)
+    assert clipped < 0.001, f"{clipped:.1%} of the samples at full scale: the receive gain clips"
     seqs = [r[1] for r in rows]
     gaps = sum(1 for a, b in zip(seqs, seqs[1:]) if b != a + 1)
     assert gaps <= 3, f"{gaps} sequence gaps (frames lost on the link)"
     assert int(v["usrp.peer"].split(".")[0]) != 0, v
+
+
+def tone_db(pcm, hz, harmonics=(2, 3), fs=8000):
+    """The tone's second and third harmonics against it, in dB: clipping anywhere before the host shows here"""
+    def amp(f):
+        c = sum(v * math.cos(2 * math.pi * f * i / fs) for i, v in enumerate(pcm))
+        s = sum(v * math.sin(2 * math.pi * f * i / fs) for i, v in enumerate(pcm))
+        return math.hypot(c, s)
+    h = math.sqrt(sum(amp(hz * k) ** 2 for k in harmonics))
+    return 20 * math.log10(max(h, 1e-9) / max(amp(hz), 1e-9))
 
 
 def check_closed(rows):
@@ -156,6 +170,10 @@ def test_usrp_fm_rx_bench(radio, sdr_bench, pytestconfig):
                                what="the bench's carrier opens the squelch")
                 rows = peer.receive(5)
                 check_fm_frames(rows, usrp_view(link))
+                # 1.5 kHz deviation, a usual voice level: the receive audio must carry it without clipping
+                thd = tone_db([x for r in keyed(rows)[:50] for x in r[3]], 1000)
+                print(f"1 kHz tone: harmonics {thd:.1f} dB")
+                assert thd < -26, f"the 1 kHz tone's harmonics at {thd:.1f} dB (5 % is -26): the receive audio clips"
                 while tx.poll() is None:          # the rest of the tone, frames read so they don't queue up
                     peer.receive(0.2)
                 done = tx.wait(5)
@@ -260,6 +278,25 @@ def test_usrp_fm_tx(radio, sdr_bench, pytestconfig):
         assert any(abs(f - 1000) < 15 for f in tones), f"no 1 kHz tone on air: {tones}"
         rms = r["voice"][0].get("rms") if r["voice"] else None
         assert rms is not None and 500 <= rms <= 2500, f"voice band rms deviation out of range: {r['voice']}"
+    # After the session, the radio's own FM tones (the same transmit line) still key
+    burst = None
+    if "FM_TX_TONES" in radio.features():
+        with radio.vfo_session():
+            radio.link.vfo_set(hz)
+            radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
+            radio.lowest_power()
+            with sdr_bench.lease():
+                radio.link.tone_burst(True, 500)
+                try:
+                    radio.wait_for(lambda v: v.get("tone_burst") == "1", 1.0, sections=("features",),
+                                   what="the tone burst after a host session")
+                    burst = True
+                except AssertionError:
+                    burst = False
+                finally:
+                    radio.link.tone_burst(False)
+                radio.wait_for(lambda v: v.get("state") != "tx", 2, what="burst unkeyed")
+    assert burst is not False, "tone burst refused after a host session: host audio still holds the line"
 
 
 def overflow_frames(v0, v):

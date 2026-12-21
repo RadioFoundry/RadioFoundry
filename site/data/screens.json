@@ -40,6 +40,10 @@
     "FM"
    ]
   },
+  "home_charging": {
+   "group": "home",
+   "needs": []
+  },
   "home_gps_off": {
    "group": "home",
    "needs": [

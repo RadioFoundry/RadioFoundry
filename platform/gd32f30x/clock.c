@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD32F30x system clock: HXTAL through the PLL, with the high-driver mode the core needs above 108 MHz (GD32F30x user
-// manual, RCU and PMU chapters). The USB clock is IRC48M (gd32_clock_init)
+// manual, RCU and PMU chapters). The USB clock is IRC48M (gd32_clock_init).
+//
+// The AT32F403A (MCU_AT32F403A) has the same clock registers for what this sets (the PLL source, the multiplier up to
+// x16, the bus and ADC prescalers, the USB divider's 2.5) but no high-driver mode and no IRC48M: it takes the switch to
+// a PLL above 108 MHz in automatic steps (CRM_MISC2), and the USB clock is the PLL / 2.5
 #include "platform.h"
 #include "../cortexm/dwt_clock.h"
 
@@ -56,10 +60,15 @@ bool gd32_clock_init(const gd32_clock_t *c)
 		return false;
 	}
 
+#if MCU_AT32F403A
+	// The USB divider takes a new value only with the USB clock off (a bootloader may have left it on)
+	RCU_APB1EN &= ~RCU_APB1EN_USBDEN;
+#else
 	// The core voltage and high-driver mode for 120 MHz, before the switch to the PLL
 	RCU_APB1EN |= RCU_APB1EN_PMUEN;
 	(void)RCU_APB1EN;
 	PMU_CTL = (PMU_CTL & ~PMU_CTL_LDOVS_MASK) | PMU_CTL_LDOVS_HIGH;
+#endif
 
 	uint32_t sys_hz = (c->hxtal_hz / (c->hxtal_div2 ? 2u : 1u)) * c->pll_mul;
 	uint32_t cfg = RCU_CFG0;
@@ -74,6 +83,18 @@ bool gd32_clock_init(const gd32_clock_t *c)
 		return false;
 	}
 
+#if MCU_AT32F403A
+	// Above 108 MHz the switch steps the clock up on its own (AUTO_STEP_EN), then the steps are turned off
+	RCU_AT32_MISC2 |= RCU_AT32_MISC2_AUTO_STEP;
+	RCU_CFG0 = (RCU_CFG0 & ~RCU_CFG0_SCS_MASK) | RCU_CFG0_SCS_PLL;
+	bool switched = wait_set(&RCU_CFG0, RCU_CFG0_SCSS_PLL);
+	RCU_AT32_MISC2 &= ~RCU_AT32_MISC2_AUTO_STEP;
+	if (!switched) {
+		return false;
+	}
+	SystemCoreClock = sys_hz;
+	return true;
+#else
 	if (sys_hz > 108000000u) {
 		PMU_CTL |= PMU_CTL_HDEN;
 		if (!wait_set(&PMU_CS, PMU_CS_HDRF)) {
@@ -98,6 +119,7 @@ bool gd32_clock_init(const gd32_clock_t *c)
 		RCU_ADDCTL |= RCU_ADDCTL_CK48MSEL;
 	}
 	return true;
+#endif
 }
 
 uint32_t gd32_apb1_hz(void)
