@@ -766,31 +766,56 @@ void ui_dual_ab_key(void)
 			TEXT_ALT_NEXT "Dual watch is off" TEXT_ALT_CLOSE));
 }
 
+// The selected channel to zone zi, on its first channel that isn't the other one. False: the zone has no such channel
+static bool zone_enter_first(uint16_t zi)
+{
+	ui_dual_t *d = dual();
+	static char msg[CODEPLUG_NAME_LEN + 12];
+	if (!codeplug_zone(zi, z))
+		return false;
+	ui_dual_ref_t r = { false, zi, 0 };
+	while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
+		r.pos++;
+	if (r.pos >= z->count)
+		return false;
+	sbuf_t b;	// the name first: set_pane reads zones into ui_tmp_zone
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
+	sb_str(&b, z->name);
+	if (ref_same(&r, &ref[d->sel]) || set_pane(d->sel, &r))
+		ui_toast(msg);
+	return true;
+}
+
 // The zone keys while it runs: the selected channel goes to the next or previous zone (from the VFO, the zone the
 // radio was last on), on its first channel that isn't the other one. A zone with no such channel is passed over
 static void zone_to(uint16_t zi, int dir)
 {
-	ui_dual_t *d = dual();
 	uint16_t n = codeplug_zone_count();
-	static char msg[CODEPLUG_NAME_LEN + 12];
-	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n)) {
-		if (!codeplug_zone(zi, z))
-			continue;
-		ui_dual_ref_t r = { false, zi, 0 };
-		while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
-			r.pos++;
-		if (r.pos >= z->count)
-			continue;
-		sbuf_t b;	// the name first: set_pane reads zones into ui_tmp_zone
-		sb_init(&b, msg, sizeof msg);
-		sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
-		sb_str(&b, z->name);
-		if (!ref_same(&r, &ref[d->sel]) && !set_pane(d->sel, &r))
+	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n))
+		if (zone_enter_first(zi))
 			return;
-		ui_toast(msg);
-		return;
-	}
 	ui_toast(TR(DUAL_TOAST_NO_OTHER_ZONE, "No other zone"));
+}
+
+// A zone picked in the Zones list or Find: as the zone keys, but a zone with no channel but the other one stays
+// unpicked. A plain zone request would tune its first channel, and that being the other one selects it (#1057)
+bool ui_dual_zone_pick(uint16_t zi)
+{
+	ui_dual_t *d = dual();
+	if (!d->on)
+		return false;
+	ui_go_home();
+	if (zone_enter_first(zi))
+		return true;
+	if (!codeplug_zone(zi, z) || z->count == 0)
+		ui_toast(TR(ZONE_EMPTY_NO_CHANNELS, "Empty zone"));
+	else
+		ui_toast(d->sel ? TR(DUAL_TOAST_A_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: A has it"
+				     TEXT_ALT_NEXT "A has the other channel" TEXT_ALT_CLOSE) :
+				  TR(DUAL_TOAST_B_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: B has it"
+				     TEXT_ALT_NEXT "B has the other channel" TEXT_ALT_CLOSE));
+	return true;
 }
 
 bool ui_dual_zone_step(int dir)
