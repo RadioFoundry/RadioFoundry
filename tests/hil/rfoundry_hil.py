@@ -481,6 +481,7 @@ class Radio:
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
         self._vfo_found = None   # the VFO settings dmr_vfo found, in memory only (_kept)
         self._bands = None
+        self._hil = None         # the HIL zone once set up (hil_zone_ensure)
 
     @staticmethod
     def _uid(link):
@@ -1074,8 +1075,8 @@ class Radio:
         """Put the radio in the DMR VFO on the rig's DMR test channel: hz (default --dmr-freq), color code cc
         (--dmr-cc, else 1), slot ts (1), talk target tg (--dmr-tg, else 9), a group call unless private. Returns
         (cc, tg, private): the call the bench makes to be heard. Nothing comes from the codeplug, so any codeplug
-        will do. A radio without the VFO or DMR skips (not_built); note goes before every skip's reason (a marker the
-        run's report looks for).
+        will do. A radio without DMR skips (not_built); one without the VFO uses the HIL zone's DMR channel (_dmr_hil).
+        note goes before every skip's reason (a marker the run's report looks for).
 
         One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
         code, slot, talk target and power are its own kept settings: the first call keeps them in memory, and the radio
@@ -1094,10 +1095,9 @@ class Radio:
         feats = self.features()
         if "DMR" not in feats:
             skip("not_built", f"{note}built without DMR")
-        if "VFO" not in feats:
-            skip("not_built", f"{note}built without the VFO (a radio with no keypad or display): the DMR tests run "
-                              "in it")
         self.skip_out_of_band(hz, note)
+        if "VFO" not in feats:      # a radio with no keypad or display: the HIL zone's DMR channel instead
+            return self._dmr_hil(hz, cc, ts, tg, private, note)
         L = self.link
         v = first = self.view(["core", "dmr", "channel"])
         if v.get("vfo") != "1":
@@ -1138,6 +1138,42 @@ class Radio:
                      "call.rx_late_entries", "voice.rx_in", "voice.rx_frames", "modem.voice", "modem.headers",
                      "modem.terminators", "modem.crc")
 
+    def _dmr_hil(self, hz, cc, ts, tg, private, note):
+        """dmr_vfo on a radio without the VFO: the HIL zone's DMR channel (set up here when no test of the session
+        declared it), its color code, slot and talk target set as temporary changes where they differ, which restore()
+        undoes. Skips when that channel isn't on hz (it is on --dmr-freq), or the HIL zone can't be made"""
+        import hil_config
+        import hil_zone
+        cfg = hil_config.CONFIG
+        if cfg is not None and cfg.getoption("--keep-codeplug"):
+            skip("opt_in", f"{note}built without the VFO, and --keep-codeplug keeps out the HIL zone's DMR channel")
+        spec = hil_zone.specs(cfg.getoption)["dmr"] if cfg is not None else "needs the run's options"
+        if not isinstance(spec, tuple):
+            skip("opt_in", f"{note}built without the VFO, and HIL channel 'dmr' {spec}")
+        if spec[1] != hz:
+            skip("not_built", f"{note}built without the VFO, and the HIL DMR channel is on {spec[1] / 1e6} MHz, not "
+                              f"{hz / 1e6}")
+        if self._hil is None or "dmr" not in self._hil["pos"]:
+            wanted = dict(self._hil["specs"]) if self._hil is not None else {}
+            wanted["dmr"] = spec
+            self.hil_zone_ensure(wanted)
+        self.hil_channel("dmr")
+        L = self.link
+        v = first = self.view(["core", "dmr"])
+        if (v.get("dmr.cc"), v.get("dmr.ts")) != (str(cc), str(ts)):
+            v = self._req_until(lambda: L.dmr_fields(cc=cc, ts=ts),
+                                lambda x: (x.get("dmr.cc"), x.get("dmr.ts")) == (str(cc), str(ts)),
+                                f"color code {cc}, slot {ts} on the HIL DMR channel", sections=("core", "dmr"))
+        want = (str(tg), "1" if private else "0")
+        if (v.get("dmr.target_id"), v.get("dmr.target_private")) != want:
+            v = self._req_until(lambda: L.dmr_target(tg, private=private),
+                                lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
+                                f"talk target {'private ' if private else 'TG '}{tg}", sections=("core", "dmr"))
+        if v is not first or v.get("dmr.active") != "1":
+            self.wait_for(lambda x: x.get("dmr.active") == "1" and x.get("dmr.state") == "idle", 3.0, sections=("dmr",),
+                          what="the DMR call stack running on the HIL DMR channel")
+        return cc, tg, private
+
     def dmr_call_ended(self, keys=None, timeout=5.0):
         """Wait until the radio's DMR receiver is idle again after a bench call (terminator, or the fade of a call sent
         without one), then until the call's counters (keys, default CALL_END_KEYS) read the same twice in a row: the
@@ -1170,14 +1206,180 @@ class Radio:
         self._kept(clear=True)
         return True
 
+    # ── the HIL zone: stored channels for the tests about channels (hil_zone.py) ──
+    def hil_zone_ensure(self, wanted):
+        """Make the codeplug's HIL zone hold the channels wanted ({key: spec}, hil_zone.specs): one read of the channel
+        and zone records over the fast codeplug protocol, and a write of only the blocks that changed (none when an
+        earlier run left them in place). Skips without the protocol or a stored codeplug. Returns the blocks written."""
+        import cps_client
+        import cps_fast
+        import hil_zone
+        if "CPS_FAST" not in self.features():
+            skip("not_built", "built without CONFIG_CPS_FAST: the HIL zone is written through it")
+        src = self.view(["storage"]).get("codeplug.source")
+        if src not in (None, "open-firmware"):
+            skip("state", f"the radio has no stored codeplug (codeplug.source={src}): no HIL zone to add")
+        t = time.monotonic()
+        with self.released() as port:
+            link = cps_fast.open_link(port=port, timeout=3.0)
+            try:
+                end = link.info()["end"]
+                regions = [(s, min(e, end)) for s, e in sorted(hil_zone.REGIONS + [cps_client.SETTINGS_AREA])
+                           if s < end]
+                img = link.read_image(regions)
+                before = bytes(img)
+                gone = hil_zone.leftovers(img)      # a run stopped inside Radio.hil_edit
+                if gone:
+                    print("rfoundry-hil: removed what a stopped run left: " + ", ".join(gone))
+                try:
+                    slot, pos = hil_zone.plan(img, wanted, end)
+                except hil_zone.PlanError as e:
+                    skip("state", f"no HIL zone: {e}")
+                blocks = 0
+                if bytes(img) != before:
+                    if not link.info()["writable"]:
+                        skip("state", "the HIL zone needs a write and the codeplug can't be written now (INFO)")
+                    blocks, _ = link.write_image(img, regions, cache=bytearray(before))
+            finally:
+                link.close()
+        self._hil = {"index": hil_zone.zone_index(img, slot), "pos": pos, "specs": dict(wanted), "blocks": blocks}
+        print(f"rfoundry-hil: HIL zone in slot {slot} (zone {self._hil['index']}), channels "
+              f"{', '.join(f'{k}@{p}' for k, p in pos.items())}: {blocks} blocks written, "
+              f"{time.monotonic() - t:.1f} s")
+        return blocks
+
+    def _fast(self, job):
+        """job(link, regions) over the fast codeplug protocol (the debug link released meanwhile); regions: the HIL
+        zone's records and the codeplug settings area, inside the codeplug's end"""
+        import cps_client
+        import cps_fast
+        import hil_zone
+        if "CPS_FAST" not in self.features():
+            skip("not_built", "built without CONFIG_CPS_FAST: the tests' codeplug edits go through it")
+        with self.released() as port:
+            link = cps_fast.open_link(port=port, timeout=3.0)
+            try:
+                end = link.info()["end"]
+                regions = [(s, min(e, end)) for s, e in sorted(hil_zone.REGIONS + [cps_client.SETTINGS_AREA])
+                           if s < end]
+                return job(link, regions)
+            finally:
+                link.close()
+
+    def codeplug_read(self):
+        """The channel and zone records and the settings area, read once over the fast codeplug protocol, in memory
+        (never saved)"""
+        return self._fast(lambda link, regions: link.read_image(regions))
+
+    @contextlib.contextmanager
+    def hil_edit(self, edit):
+        """A codeplug edit for one test, in the harness's own entries only: edit(image) changes the HIL zone's
+        channels, their tags, or scratch channels and zones it adds in free records (hil_zone's harness names), and
+        settings area entries it adds. Anything of the user's it would change fails the test before a write
+        (hil_zone.check_edit). Written over the fast codeplug protocol (the blocks that differ) and verified; yields
+        (before, edited). Afterwards, and after a write that failed or didn't verify, the edit is taken back from what
+        the radio holds then (hil_zone.undo). Nothing is saved: the user's entries never need restoring."""
+        import hil_zone
+        t = time.monotonic()
+        state = {}
+
+        def write(link, regions):
+            before = link.read_image(regions)
+            edited = bytearray(before)
+            edit(edited)
+            outside = [i for i in range(0, len(edited), 4096) if edited[i:i + 4096] != before[i:i + 4096]
+                       and not all(any(s <= j < e for s, e in regions)
+                                   for j in range(i, i + 4096) if edited[j] != before[j])]
+            assert not outside, f"the edit changes bytes outside the codeplug's records, in the 4 KiB at {outside[0]:#x}"
+            problems = hil_zone.check_edit(before, edited)
+            assert not problems, "the test's codeplug edit reaches the user's entries: " + "; ".join(problems[:5])
+            assert edited != before, "the edit changes nothing"
+            # From here on the undo runs, whatever happens: a write cut short leaves part of the edit on the radio
+            state.update(before=bytes(before), edited=bytes(edited), regions=regions, blocks=0)
+            state["blocks"], _ = link.write_image(edited, regions, cache=bytearray(before))
+            bad = link.verify(edited, regions)
+            assert not bad, f"the edit didn't take at blocks {[hex(a) for a in bad]}"
+        try:
+            self._fast(write)
+            state["t_write"] = time.monotonic() - t
+            yield state["before"], bytearray(state["edited"])
+        finally:
+            if "edited" in state:           # else refused before any write
+                self._hil_edit_back(state)
+
+    def _hil_edit_back(self, state):
+        """Radio.hil_edit's undo"""
+        import hil_zone
+
+        def back(link, regions):
+            now = link.read_image(regions, cache=bytearray(state["edited"]))   # only the blocks that moved
+            out = hil_zone.undo(now, state["before"], state["edited"])
+            n = 0
+            if out != now:
+                n, _ = link.write_image(out, regions, cache=bytearray(now))
+                bad = link.verify(out, regions)
+                assert not bad, f"the edit wasn't taken back at blocks {[hex(a) for a in bad]}"
+            return n
+        t = time.monotonic()
+        n = self._fast(back)
+        print(f"rfoundry-hil: codeplug edit in HIL entries: {state['blocks']} blocks written in "
+              f"{state.get('t_write', 0):.1f} s, {n} put back in {time.monotonic() - t:.1f} s")
+
+    @contextlib.contextmanager
+    def hil_taken_back(self):
+        """For a test in which the radio itself adds HIL entries to its codeplug (a zone share import of the HIL zone):
+        yields the records read before, in memory. Afterwards everything the radio changed is taken back, after a
+        check that only entries named "HIL ..." changed (hil_zone.check_edit). Anything else fails the test and is
+        left as the radio wrote it, for the user to see."""
+        import hil_zone
+        before = self.codeplug_read()
+        try:
+            yield before
+        finally:
+            def back(link, regions):
+                now = link.read_image(regions, cache=bytearray(before))
+                problems = hil_zone.check_edit(before, now)
+                if problems:
+                    return problems
+                if now != before:
+                    out = hil_zone.undo(now, before, now)
+                    link.write_image(out, regions, cache=now)
+                    bad = link.verify(out, regions)
+                    assert not bad, f"the HIL entries weren't taken back at blocks {[hex(a) for a in bad]}"
+                return []
+            problems = self._fast(back)
+            assert not problems, "the radio changed entries of the user's codeplug: " + "; ".join(problems[:5])
+
+    def hil_channel(self, key):
+        """Select the HIL zone's channel key (a test marked hil_channels(key, ...)) directly, no search. Returns its
+        position in the zone (the HIL zone is then the current zone)."""
+        hil = getattr(self, "_hil", None)
+        if hil is None or key not in hil["pos"]:
+            raise AssertionError(f"HIL channel {key!r} not set up: mark the test @pytest.mark.hil_channels({key!r})")
+        import hil_zone
+        L = self.link
+        z, pos = hil["index"], hil["pos"][key]
+        v = self.leave_vfo()
+        if v.get("zone_index") != str(z):
+            v = self._req_until(lambda: L.zone(z), lambda x: x.get("zone_index") == str(z), f"zone {z} (HIL)")
+        if v.get("zone_pos") != str(pos):
+            v = self._req_until(lambda: L.zone_pos(pos), lambda x: x.get("zone_pos") == str(pos), f"HIL position {pos}")
+        name, rx, _, dmr = hil["specs"][key][:4]
+        if v.get("zone_name") != hil_zone.ZONE_NAME or v.get("rx_hz") != str(rx) or v.get("mode") != ("dmr" if dmr else "fm"):
+            raise AssertionError(f"the HIL zone's position {pos} is {v.get('zone_name')!r} {v.get('channel_name')!r} "
+                                 f"{v.get('rx_hz')} Hz {v.get('mode')}, not {name} on {rx} Hz: the codeplug changed "
+                                 "during the run, or a channel tag (codeplug key) changes its mode")
+        return pos
+
     def leave_vfo(self):
         """Put the radio on its stored channel when it is in the VFO, and return the core view. restore() puts back the
         state the session found, so a radio left in the VFO comes back to it before each test; a test that works on
         channels leaves the VFO itself instead of skipping."""
-        if self.core().get("vfo") == "1":
+        v = self.core()
+        if v.get("vfo") == "1":
             L = self.link
-            self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
-        return self.core()
+            v = self._req_until(lambda: L.vfo(False), lambda x: x.get("vfo") == "0", "VFO off")
+        return v
 
     def dmr_call_target(self, cc=None, tg=None):
         """After find_channel: (cc, dst, private) of a bench call the selected DMR channel plays. The channel's own
@@ -1520,34 +1722,12 @@ def scan_until_held(radio, kind, zone_size, number, section, start, calls=4, tim
 
 
 @contextlib.contextmanager
-def duplex_channel(radio, pytestconfig, backup_dir, freq):
-    """A duplex DMR channel receiving freq selected for the duration: the radio's own, else its simplex one with the
-    TX on --split-tx-mhz (a codeplug edit, restored afterwards)."""
-    no_duplex = None
-    try:
-        radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
-    except AssertionError as e:
-        no_duplex = str(e)
-    if no_duplex is None:
-        yield
-        return
-    split = pytestconfig.getoption("--split-tx-mhz")
-    if not split or abs(split - freq) < 0.0125:
-        skip("opt_in", f"the radio has no duplex DMR channel receiving {freq} MHz ({no_duplex}); give --split-tx-mhz "
-                       "to make its simplex one duplex")
-    if not pytestconfig.getoption("--allow-codeplug-write"):
-        skip("opt_in", f"no duplex DMR channel receiving {freq} MHz: making one needs --allow-codeplug-write")
-    try:
-        radio.find_channel(round(freq * 1e6), "dmr", duplex=False)
-    except AssertionError as e:
-        skip("opt_in", f"the radio has no DMR channel receiving {freq} MHz: {e}")
-    import cps_client
-    from test_cps import codeplug_edited
-    number = int(radio.core()["channel_number"])
-    tx_hz = round(split * 1e6)
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_tx(img, number, tx_hz), "outbound"):
-        radio.wait_for(lambda x: x.get("tx_hz") == str(tx_hz), timeout=5, what="the channel's TX frequency")
-        yield
+def duplex_channel(radio, freq):
+    """The HIL zone's duplex DMR channel (receiving --outbound-mhz, transmitting on --split-tx-mhz) selected for the
+    duration; the test carries @pytest.mark.hil_channels("dmr_duplex"). freq (MHz) must be its receive frequency."""
+    pos = radio.hil_channel("dmr_duplex")
+    assert radio.core().get("rx_hz") == str(round(freq * 1e6)), f"the HIL duplex channel doesn't receive {freq} MHz"
+    yield pos
 
 
 def counter_deltas(before, after, keys):
@@ -1991,6 +2171,27 @@ class SdrBench:
         if t.req.error is not None:
             self._api_fail(t.req.error, f"FM receive on {freq} MHz")
         return t
+
+    def can_fsk4_symbols(self):
+        """The TX board sends any FSK4 symbols (tx_start("fsk4", hex=...)): fsk4 among its transmit signal modes,
+        and no tx_air list, which a board names when its modem sends only those airs' own frames"""
+        modes = self._api_info().get("signal_modes") or {}
+        return "fsk4" in modes.get("tx", []) and not modes.get("tx_air")
+
+    def need_fsk4_symbols(self):
+        """Skip (bench) unless can_fsk4_symbols: called before any codeplug work, so a test that can't send its
+        signal writes nothing"""
+        if not self.can_fsk4_symbols():
+            modes = self._api_info().get("signal_modes") or {}
+            skip("bench", f"the bench board {self.api} doesn't send arbitrary FSK4 symbols (transmit modes "
+                          f"{modes.get('tx') or 'none'}, airs only {modes.get('tx_air') or 'none'})")
+
+    def need_tx_mode(self, mode):
+        """Skip (bench) unless the TX board has the signal mode (tx_start's own check, made before any codeplug work)"""
+        modes = (self._api_info().get("signal_modes") or {}).get("tx", [])
+        if mode not in modes:
+            skip("bench", f"the bench board {self.api} doesn't transmit {mode.upper()} (its signal modes: "
+                          f"{modes or 'none'})")
 
     def can_fsk4_rx(self):
         """True when the receive board has a 4-level FSK receiver (the rx op, mode fsk4)"""

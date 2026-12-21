@@ -130,11 +130,8 @@ def test_dmr_modem_mode_switch(board):
     radio = board.radio
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
-    try:
-        radio.find_channel(None, "dmr")
-    except AssertionError as e:
-        skip("state", f"no DMR channel: {e}")
-    radio.wait_for(lambda v: v.get("mode") == "dmr", what="DMR channel")
+    radio.dmr_vfo()     # the DMR VFO: no codeplug channel needed
+    radio.wait_for(lambda v: v.get("mode") == "dmr", what="DMR VFO")
     time.sleep(2)
     dmr = radio.view(["dmr"])
     if "dmr.modem_recovers" not in dmr:
@@ -144,7 +141,6 @@ def test_dmr_modem_mode_switch(board):
         with radio.vfo_session():
             radio.wait_for(lambda v: v.get("mode") == "fm", what="FM VFO")
             time.sleep(MODE_FM_S)
-        radio.leave_vfo()       # the session ends in the VFO: back to the DMR channel
         radio.wait_for(lambda v: v.get("mode") == "dmr", what="DMR again")
         time.sleep(2)
         dmr = radio.view(["dmr"])
