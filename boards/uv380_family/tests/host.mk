@@ -21,14 +21,8 @@ TESTS   += backlightTest
 backlightTest: $(HERE)backlightTest.c $(HERE)../backlight_uvf.h $(ROOT)/tests/host/fuzz.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/tests/host -Wshadow -o $@ $(filter %.c,$^)
 
-# The data flash parts the family accepts (flash_uvf.h, the shared spi_flash_part.h) (#1701)
-TESTS   += uvfFlashPartTest
-uvfFlashPartTest: $(HERE)flashPartTest.c $(HERE)../flash_uvf.h $(ROOT)/platform/stm32f4/spi_flash/spi_flash_part.h
-	$(CC) $(CFLAGS) -I$(ROOT)/platform/stm32f4 -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
-
-run-boards:: calibrationTest calibrationTestMduv380 uvfPowerTest backlightTest uvfFlashPartTest
+run-boards:: calibrationTest calibrationTestMduv380 uvfPowerTest backlightTest
 	./calibrationTest
 	./calibrationTestMduv380
 	./uvfPowerTest
 	./backlightTest
-	./uvfFlashPartTest

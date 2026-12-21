@@ -1574,7 +1574,7 @@ HR_C6000 FM TX deviation coefficients used instead of the table rows:
 | Bus | SPI1 master, mode 0 (CPOL 0, CPHA first edge), MSB first, 8 bit, APB2/16 = 4.5 MHz; CS = PD7 (GPIO) |
 | Commands used | 0x03 read, 0x02 page program (256 B), 0x20 4 KB sector erase, 0x06 write enable, 0x05/0x35/0x15 status 1/2/3, 0x9F JEDEC ID, 0x48 read security register (3 address bytes + 1 dummy) |
 | Busy wait | poll status 1 bit 0 with 1 ms sleeps |
-| Init check | device ID 0x4018 or 0x2018 (`boards/uv380_family/flash_uvf.h`); any other is a flash failure (safe mode). The manufacturer byte is not checked |
+| Init check | a part of a family in the shared table ([flash-parts.md](flash-parts.md)) that holds the map (13.2); any other is a flash failure (safe mode) |
 
 ### 13.2 Map
 

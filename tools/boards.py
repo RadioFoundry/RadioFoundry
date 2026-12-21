@@ -660,28 +660,29 @@ def nand_geometry(board_dir):
     return out
 
 
-NAND_PARTS_SRC = os.path.join("drivers", "flash", "spi_nand", "spi_nand.c")
+FLASH_PARTS_SRC = os.path.join("drivers", "flash", "flash_parts.h")
+
+
+def flash_parts(root=ROOT):
+    """(NOR families {(maker, memory type)}, NAND parts [[maker, device, blocks]]) from the one parts table the firmware
+    uses (FLASH_PARTS_TABLE in drivers/flash/flash_parts.h): the host tools size the NAND a flash stub reads by the ID it
+    reports, and check() holds each board.toml flash_jedec to the NOR families."""
+    with open(os.path.join(root, FLASH_PARTS_SRC), encoding="utf-8") as f:
+        text = _strip_c_comments(f.read())
+    m = re.search(r"#\s*define\s+FLASH_PARTS_TABLE\s*\{(.*?)\}\s*\n", text.replace("\\\n", " "), re.S)
+    if not m:
+        raise RegistryError("%s: no FLASH_PARTS_TABLE" % FLASH_PARTS_SRC)
+    num = lambda v: int(v.strip().rstrip("uU"), 0)
+    nor = {(num(a), num(b)) for a, b in re.findall(r"\bFLASH_NOR\(([^,]+),([^)]+)\)", m.group(1))}
+    nand = [[num(a), num(b), num(c)] for a, b, c in re.findall(r"\bFLASH_NAND\(([^,]+),([^,]+),([^)]+)\)", m.group(1))]
+    if not nor or not nand:
+        raise RegistryError("%s: FLASH_PARTS_TABLE reads empty" % FLASH_PARTS_SRC)
+    return nor, nand
 
 
 def nand_parts(root=ROOT):
-    """[[maker, device, blocks]] of the SPI NAND parts the driver knows by ID (spi_nand_blocks_of's table in
-    spi_nand.c, its maker macros from spi_nand.h): the host tools size the NAND a flash stub reads by the ID it reports,
-    from the same table the firmware uses."""
-    src = os.path.join(root, NAND_PARTS_SRC)
-    with open(os.path.splitext(src)[0] + ".h", encoding="utf-8") as f:
-        macros = {m.group(1): int(m.group(2), 16)
-                  for m in re.finditer(r"(?m)^\s*#\s*define\s+(SPI_NAND_MFR_\w+)\s+0[xX]([0-9A-Fa-f]+)[uU]?\b", f.read())}
-    with open(src, encoding="utf-8") as f:
-        text = _strip_c_comments(f.read())
-    m = re.search(r"\bspi_nand_blocks_of\s*\([^)]*\)\s*\{.*?\bparts\s*\[\s*\]\s*=\s*\{", text, re.S)
-    if not m:
-        raise RegistryError("%s: no parts[] table in spi_nand_blocks_of" % NAND_PARTS_SRC)
-    num = lambda v: macros[v] if v in macros else int(v.rstrip("uU"), 0)
-    out = [[num(a), num(b), num(c)] for a, b, c in
-           re.findall(r"\{\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\}", _braced(text, m.end()))]
-    if not out:
-        raise RegistryError("%s: spi_nand_blocks_of's parts[] table reads empty" % NAND_PARTS_SRC)
-    return out
+    """[[maker, device, blocks]] of the SPI NAND parts the driver knows by ID (flash_parts)."""
+    return flash_parts(root)[1]
 
 
 UNSUPPORTED_RE = re.compile(r"^\s*BOARD_UNSUPPORTED\s*[:+]?=([^#]*)(?:#(.*))?$")
@@ -1460,6 +1461,12 @@ def check(root=ROOT):
                 if n not in d["also"]:
                     bad("looks %s: %r is not in also" % (lk["id"], n))
         stamp_problems(d, bad)
+        nor = flash_parts(root)[0]
+        for j in d.get("hil", {}).get("flash_jedec", []):
+            if not re.fullmatch(r"[0-9A-F]{6}", j):
+                bad("hil.flash_jedec %r is not six hex digits (maker, type, capacity)" % j)
+            elif (int(j[0:2], 16), int(j[2:4], 16)) not in nor:
+                bad("hil.flash_jedec %s: its family isn't in drivers/flash/flash_parts.h, so the radio refuses it" % j)
         if b.family["update_mode"] and not d["flash"]["bootloader"]["steps"]:
             bad("flash.bootloader.steps is empty: the web flasher walks the user into the %s update mode with them"
                 % b.family["update_mode"])
