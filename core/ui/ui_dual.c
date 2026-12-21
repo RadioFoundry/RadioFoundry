@@ -806,7 +806,11 @@ bool ui_dual_zone_pick(uint16_t zi)
 	if (!d->on)
 		return false;
 	ui_go_home();
-	if (!zone_enter_first(zi))
+	if (zone_enter_first(zi))
+		return true;
+	if (!codeplug_zone(zi, z) || z->count == 0)
+		ui_toast(TR(ZONE_EMPTY_NO_CHANNELS, "Empty zone"));
+	else
 		ui_toast(d->sel ? TR(DUAL_TOAST_A_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: A has it"
 				     TEXT_ALT_NEXT "A has the other channel" TEXT_ALT_CLOSE) :
 				  TR(DUAL_TOAST_B_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: B has it"

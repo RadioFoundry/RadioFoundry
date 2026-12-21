@@ -144,7 +144,7 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 | **\*** | Quick settings of the selected channel |
 | **VFO** key | The selected channel becomes its own VFO ("A: VFO"); again, back to the channel it was ("Back to channels"). Each channel has its own VFO: with the other channel on one, this one gets the second |
 | Copy to VFO | The selected channel is copied into its own VFO, which becomes the selected channel. With the other channel on a VFO, the copy goes to the second; the other's frequency doesn't change |
-| Find, Channels, Zones | A channel picked there becomes the selected channel; the other channel picked selects it. A zone picked there (Menu › Zones, a Find zone result) moves the selected channel to the zone's first channel that isn't the other one, as the zone keys do; a zone whose only channel is the other one leaves it where it is ("No other channel here: A has it") |
+| Find, Channels, Zones | A channel picked there becomes the selected channel; the other channel picked selects it. A zone picked there (Menu › Zones, a Find zone result) moves the selected channel to the zone's first channel that isn't the other one, as the zone keys do; a zone whose only channel is the other one leaves it where it is ("No other channel here: A has it"), and so does an empty zone ("Empty zone") |
 | **Back**, twice | Stops, staying on the selected channel (section 2) |
 
 <img src="screens/160x120i5/dual_actions.png" width="200" alt="Dual watch actions">
