@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// UV380 family data flash: W25Q128 on SPI1 (PB3 SCK, PB4 MISO, PB5 MOSI, AF5), mode 0, APB2/16, chip select PD7
+// UV380 family data flash: a 16 MB part (flash_uvf.h) on SPI1 (PB3 SCK, PB4 MISO, PB5 MOSI, AF5), mode 0, APB2/16, chip select PD7
 // (docs/spec/hardware-dm1701.md 13), through the shared driver (platform/stm32f4/spi_flash).
 #include "uvf.h"
 #include "pins.h"
 #include "config.h"
 #include "spi_flash/spi_flash_board.h"
+#include "flash_uvf.h"
 
 // docs/spec/hardware-dm1701.md 13.2. The open-firmware codeplug stays where the CPS tools expect it; our own areas sit
 // in the gap between the calibration copy and the open-firmware flash image (0x011000..0x01FFFF, which no CPS address
@@ -36,7 +37,7 @@ static const stm32_spi_flash_cfg_t cfg = {
 	.cs_pin = PIN_MASK(PIN_FLASH_CS),
 	.cpol = false, .cpha = false,		// mode 0
 	.br = 3,				// APB2 72 MHz / 16 = 4.5 MHz
-	.device = 0x4018u, .device_mask = 0xFFFFu,	// W25Q128: memory type 0x40, capacity 0x18
+	.device = UVF_FLASH_DEVICE, .device_alt = UVF_FLASH_DEVICE_ALT, .device_mask = 0xFFFFu,
 	.map = &map,
 };
 
