@@ -12,8 +12,9 @@ image is built for the host's own architecture, so an Apple silicon Mac runs it 
 | `rfoundry-gcc15` | Both of the above in one image, for every board: the C-SKY tree as built, the Arm tree trimmed to C, LTO and the Cortex-M4, M7 and M33 hard-float multilibs, plus what `rfoundry` needs to flash (below) | `build-gcc.sh` |
 | `rfoundry-arm-ci` | The Arm toolchain CI pins, as `tools/install-arm-toolchain.sh` installs it (x86_64 only, no shell): CI copies it out instead of downloading Arm's archive | `build-arm-ci.sh` |
 
-Tags: `<version>-<yyyymmdd>` and `latest` for amd64; the same with `-arm64` for arm64 (`latest-arm64`). The images
-CI uses are the ones `platform/<platform>/platform.toml` `[toolchain]` names.
+Tags: `<version>-<yyyymmdd>` and `latest` for amd64; the same with `-arm64` for arm64 (`latest-arm64`).
+`rfoundry-gcc15` is the exception: its `latest` and `<yyyymmdd>` hold both architectures, and `-amd64` or `-arm64`
+names one. The images CI uses are the ones `platform/<platform>/platform.toml` `[toolchain]` names.
 
 ## Engine
 
@@ -42,14 +43,14 @@ organization for now: log in first (`gh auth token | container registry login gh
 `rfoundry-gcc15` builds both platforms' boards, so one image covers the whole tree:
 
 ```
-tools/docker/toolchains/run.sh ghcr.io/radiofoundry/rfoundry-gcc15:latest-arm64 make BOARD=<radio>
+tools/docker/toolchains/run.sh ghcr.io/radiofoundry/rfoundry-gcc15:latest make BOARD=<radio>
 ```
 
-On an x86_64 host the tag is `latest`. The image holds what `make BOARD=<radio>` runs (`make`, `python3`, `git` and the
-two cross toolchains) and what `tools/rfoundry` needs to flash (pyusb, pyserial, libusb and CA certificates, about
-4 MB). The host tests (`make -C tests/host`), the site and the rest of `tools/ci.sh` run on the host. `build-gcc.sh`
-makes it from the two toolchain images without rebuilding either. It keeps only the Arm multilibs in its `MULTILIBS`
-list, so a board on another Arm core needs that core's directory added there first.
+`latest` holds the amd64 and arm64 images, so each host pulls its own. The image holds what `make BOARD=<radio>` runs
+(`make`, `python3`, `git` and the two cross toolchains) and what `tools/rfoundry` needs to flash (pyusb, pyserial,
+libusb and CA certificates, about 4 MB). The host tests (`make -C tests/host`), the site and the rest of `tools/ci.sh`
+run on the host. `build-gcc.sh` makes it from the two toolchain images without rebuilding either. It keeps only the Arm
+multilibs in its `MULTILIBS` list, so a board on another Arm core needs that core's directory added there first.
 
 Flashing from the image needs a Linux host, which can pass the radio's USB and serial devices in. Apple's `container`
 and Docker Desktop on a Mac run each container in a VM without USB or serial devices, so on a Mac flash with
@@ -95,8 +96,12 @@ tools/docker/toolchains/build-gcc.sh                          # from the two ima
 tools/docker/toolchains/push.sh rfoundry/arm-gcc15:15.2.rel1-<date>-arm64 ghcr.io/radiofoundry/rfoundry-arm-gcc15
 ```
 
-`push.sh` pushes the image's own tag and `latest` (or `latest-arm64`). Log in to the registry first and out
-afterwards; the scripts never handle a token.
+`push.sh` pushes the image's own tag and `latest` (or `latest-arm64`), or the tags given after the repository. Log in
+to the registry first and out afterwards; the scripts never handle a token.
+
+`rfoundry-gcc15` goes up from an x86_64 and an arm64 host, each as `<yyyymmdd>-<arch>` and `latest-<arch>`
+(`push.sh rfoundry/gcc15:<date>[-arm64] ghcr.io/radiofoundry/rfoundry-gcc15 <date>-<arch> latest-<arch>`).
+`multiarch.sh` then joins the two under `<date>` and under `latest`.
 
 CI's C-SKY image goes up for amd64 and arm64 hosts under one tag. `publish-csky-gcc.sh` builds it on each
 architecture, checks with `csky-firmware-sums.sh` that it builds the same firmware as the pinned image, and pushes it
