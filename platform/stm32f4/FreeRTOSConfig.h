@@ -63,7 +63,9 @@ extern uint32_t SystemCoreClock;
 #include "app/task_stack.h"
 #define traceTASK_CREATE(tcb)			task_stack_created(tcb)
 #define traceTASK_DELETE(tcb)			task_stack_deleted(tcb)
-// The MPU's guard follows the running task's stack (../cortexm/stack_guard.h)
+#endif
+// The MPU's guard follows the running task's stack (../cortexm/stack_guard.h), in every build
+#ifndef __ASSEMBLER__
 #include "../cortexm/stack_guard.h"
 #define traceTASK_SWITCHED_IN()			stack_guard_switch(pxCurrentTCB->pxStack)
 #endif
