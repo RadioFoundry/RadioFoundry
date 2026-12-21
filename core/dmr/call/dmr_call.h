@@ -163,6 +163,9 @@ typedef struct {
 	// Receive both slots through a repeater (rmo): a trunked control channel (CONFIG_DMR_TRUNK). The stack still
 	// takes calls on ts only; the other slot reaches the RX tap (dmr_call_set_rx_tap)
 	bool both_slots;
+	// A channel the system assigned to the call followed (a trunked payload channel, CONFIG_DMR_TRUNK): the system
+	// keeps it up for the call, so a key-up talks at once, with no BS activation
+	bool granted;
 } dmr_call_config_t;
 
 // Caller info for the UI
