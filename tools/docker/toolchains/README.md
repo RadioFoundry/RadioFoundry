@@ -48,9 +48,11 @@ tools/docker/toolchains/run.sh ghcr.io/radiofoundry/rfoundry-gcc15:latest-arm64 
 It holds what `make BOARD=<radio>` runs (`make`, `python3`, `git` and the two cross toolchains) and what
 `tools/rfoundry` needs to flash (pyusb, pyserial, libusb and CA certificates, about 4 MB). The host tests
 (`make -C tests/host`), the site and the rest of `tools/ci.sh` run on the host. `build-gcc.sh` makes it from the two
-toolchain images without rebuilding either.
+toolchain images without rebuilding either. It keeps only the Arm multilibs in its `MULTILIBS` list, so a board on
+another Arm core needs that core's directory added there first. The registry has the arm64 image so far
+(`latest-arm64`); on an x86_64 host, run `build-gcc.sh` to make `rfoundry/gcc15:<date>` and use that name.
 
-Flashing from the image works only on a Linux host, which can pass the radio's USB bus or serial port in. Apple's
+Flashing from the image needs a Linux host, which can pass the radio's USB bus or serial port in. Apple's
 `container` and Docker Desktop on a Mac run each container in a VM without USB or serial devices, so on a Mac flash
 with `rfoundry` installed natively ([tools/rfoundry](../../rfoundry/README.md)) or the web installer. On Linux, pass
 in the whole USB bus with a cgroup rule, so the radio is still reachable after it re-enumerates in its bootloader:
@@ -61,8 +63,7 @@ docker run --rm -it -v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule='c 189:* r
 	python3 -m rfoundry flash build/<radio>/rfoundry_<radio>.bin --board <radio>
 ```
 
-A serial route passes the port instead: `--device /dev/ttyUSB0`. It keeps only the Arm multilibs
-in its `MULTILIBS` list, so a board on another Arm core needs that core's directory added there first.
+A serial route passes the port instead: `--device /dev/ttyUSB0`.
 
 ### The C-SKY compiler CI uses, natively
 
