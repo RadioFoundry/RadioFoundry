@@ -192,7 +192,7 @@ which gives receive audio on the speaker path (measured).
   still follows that order with 1 ms waits, and FM transmit works with it.
 - RSSI register 0x67, low 9 bits: dBm = value / 2 - 160 (FD6818 programming guide; 0x2C = 0x0022 sets 2 dB of external
   LNA gain). On this radio that formula reads high, by an amount that changes with frequency, so RadioFoundry adds a correction
-  table (`rssi_cal` in `radio_dm1801pro.c`, `fd6818_rssi_cal_db`), measured against another radio (2026-10-20).
+  table (`rssi_cal` in `radio_dm1801pro.c`, `rssi_cal_db`), measured against another radio (2026-10-20).
   - UHF: the SDR bench's carrier at three levels from -125 to -99 dBm, both radios side by side on identical dummy
     loads, read +16 dB at 451.5 MHz, +11 dB at two test frequencies near 461 MHz, +10 dB near 467 MHz (linear, an offset only; the
     same in FM and DMR). Corrections -16 dB at 400-451, -11 at 461, -10 at 467-470. 400-450 isn't measured: 451's value

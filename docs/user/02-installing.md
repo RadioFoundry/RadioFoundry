@@ -37,14 +37,17 @@ backup. The web installer's own backup (below) holds it too.
 Open the [web installer](https://radiofoundry.org/flash/index.html), choose **Install**, and follow the steps (a radio
 that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry)):
 
-1. **Radio.** Pick your radio.
+1. **Radio.** Pick your radio. A radio sold under several names has a card for each name: pick the name on your
+   radio's label. The radio shows that model on its start screen and in About, and an update keeps it.
 2. **Build.** Pick **Full** (every feature the radio supports), **Amateur**, **Commercial**, or **Custom** to choose
    features one by one. Features the radio can't have are marked. A custom build is made when you continue and takes
    under a minute. When your browser asks for a language the radio can show but the build leaves out, the page offers
    to include it (Settings > Display > Language on the radio, [Settings](17-settings.md)). **Radio language** picks
    the language the radio starts in, preset to the page's language when the build has it. Picking a language the
-   build leaves out adds it to the build. You can change it on the radio later. A build too big for the radio says
-   by how much: turn some features off in **Custom**, or pick a smaller build, and build again.
+   build leaves out adds it to the build. You can change it on the radio later. When a build is too big for the
+   radio, the page first leaves out the languages other than the radio language, builds again and lists the languages
+   it left out. If the build still doesn't fit, the page says by how much: turn some features off in **Custom**, or
+   pick a smaller build, and build again.
 3. **Current firmware.** Say what the radio runs now:
 
    | Choice | When |
@@ -93,7 +96,9 @@ that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry))
    DMR voice.
 
    The same choice comes when the backup finds a firmware version whose codec RadioFoundry has not mapped yet. The
-   backup is still complete; the codec step asks for a supported stock firmware file instead.
+   backup is still complete; the codec step asks for a supported stock firmware file instead. The installer also offers
+   to send the firmware it read to the RadioFoundry team, so the version can be mapped. It sends nothing unless you
+   select the button.
 
 5. **Install.** Put the radio in its bootloader when asked ([your radio's keys](23-radios.md)). The installer writes
    the changed parts and restarts the radio. Do not unplug the radio until it says the installation is complete.
@@ -393,9 +398,17 @@ uncheck it to leave it out. Attached files and your email address are deleted wi
 a radio in its loader (update mode), where the power switch may do nothing. Choose **Radio Stuck in Update Mode** on the
 installer's first page and pick the radio. On a radio the installer programs through its cable, pick the cable too, and
 the installer restarts it into normal mode; for the others the page says how to restart it by hand. When you connect
-for any other task and the loader is already running, the connect step offers **Restart Radio** next to **Continue**.
+again and the loader is already running (after a page reload, in a new tab or for another task), the installer finds
+the loader and offers **Continue**, and **Restart Radio** next to it when the radio's firmware is complete.
 If the loader does not answer at all, turn the radio off and on; if the power switch does nothing, take the battery out
-for a few seconds. After a **Back Up**, **Restart Radio** ends the task on a finished screen that offers Install or
+for a few seconds.
+
+**An install that stops part way:** the installer first retries by itself, through the loader that still runs. If that
+fails too, the page says that the radio has no complete firmware and not to turn the radio off. The loader keeps the
+radio powered, and the radio's screen shows "Do Not Power Off". Leave the radio on and connected, fix the cable, and
+select **Try Again**: the install carries on from the last finished step. A page reload or a new tab doesn't lose the
+install: start the install or the update again, and the installer finds the loader and carries on. A radio switched off anyway is recovered through update
+mode ([Troubleshooting](20-troubleshooting.md#installing)). After a **Back Up**, **Restart Radio** ends the task on a finished screen that offers Install or
 Finish (and Update when the radio runs RadioFoundry).
 
 **Programming cables:** cables with a CH340 chip can be unreliable for backups and installs. If one fails, try a cable
@@ -410,6 +423,7 @@ says what to do about it.
 | The cable disconnected from the computer | The cable left the computer's USB while the page used it |
 | The cable stopped taking data from the computer | The cable's adapter or its driver stopped sending. The page checks this each time it opens the cable. Some adapters stay that way until they are unplugged |
 | The radio received none of this page's answers | The radio's greeting came through when it was turned on, but nothing the page sent reached the radio, and it started normally. The cable carries data from the radio only. Such a cable can also hold the radio's PTT line: unplug it from the radio |
+| A check before the installation found damaged data | Before an install erases anything, the installer sends a few seconds of data both ways through the loader and checks every frame. A damaged one stops the install, and the radio is unchanged. Plug the radio straight into the computer, with no USB extension cable or hub |
 
 For each: unplug the cable from the computer, wait a few seconds, plug it back in (not through a hub), push the plug
 fully into the radio and select **Try Again**. If it returns, replace the cable with a better one, preferably one with

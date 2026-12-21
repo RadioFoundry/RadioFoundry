@@ -118,6 +118,8 @@ bool codeplug_zone(uint16_t index, zone_t *out);
 // The name alone, false as codeplug_channel / codeplug_zone: a search by name reads 16 bytes a record, not all of it
 bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1]);
 bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1]);
+// The channels zone index holds, as codeplug_zone counts them, a few entries a flash read (CONFIG_BT01)
+uint16_t codeplug_zone_size(uint16_t index);
 // Channel to's record takes channel from's mode, receive-only bit and bandwidth, the rest of it kept: a copy of a
 // channel whose tag says the record is a channel of its own (codeplug_tag_copy, docs/spec/channel-modes.md 2.4).
 // False when either number holds no channel or the write fails

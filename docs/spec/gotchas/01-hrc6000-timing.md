@@ -77,10 +77,11 @@ when that fails. A talker alias block from the tap still doesn't end the look (1
 counts at F or A after one, for the rest of the reception. Rules:
 [modem-hrc6000.md](../modem-hrc6000.md) 5.2. Radios: HR_C5000.
 
-**1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 2-10 ms after it.**
+**1.5 Burst timing comes from the timeslot interrupt; a burst is "in step" 3-5 ms after it.**
 A received burst is reported 3-5 ms after the timeslot interrupt when the chip's slot timing matches the call, and
-25-30 ms after when it doesn't (locked to noise before the call). Rule: time every RX report against the timeslot
-interrupt; if it is out of step, resynchronize the receiver instead of transmitting on that timing (repeats came out
+later when it doesn't (locked to noise before the call, or started from FM: 1-29 ms). From 9 ms on, the TC read at
+the interrupt names the wrong slot, so a call is heard on the other slot. Rule: time every RX report against the timeslot
+interrupt; if it is 8 ms or later, resynchronize the receiver instead of transmitting on that timing (repeats came out
 68 ms instead of 90 ms after the inbound burst, over the next one). Radios: HR_C6000.
 
 **1.6 The DMO receiver locks to one slot.**
@@ -149,13 +150,13 @@ of the speaker. Cause: a receive through the FM copy ([modem-hrc6000.md](../mode
 mode (4:0x10 = 0x80), where I2S PCM doesn't reach the codec's line out ([modem-hrc6000.md](../modem-hrc6000.md) 8). The
 I2S stream itself keeps running. No codec or system register lets I2S through in FM mode. Fix: while the FM copy holds
 the chip, the I2S stream copies each speaker block into a ring, and a feeder task writes it to the chip's prompt tone
-FIFO, which does reach the line out in FM mode (`platform/stm32f4/hrc/i2s_pcm.c`, `hrc_prompt_*`). Setting 0x06 bit 1
+FIFO, which does reach the line out in FM mode (`platform/cortexm/hrc/hrc_pcm.c`, `hrc_prompt_*`). Setting 0x06 bit 1
 alone plays nothing: the FIFO needs samples. The feeder runs at the top task priority. At the audio task's priority it
 missed its 8 ms turn whenever the copy interrupt read its 512 bytes with interrupts masked, which gave a gap every
 32 ms. The FIFO and the I2S stream share the chip's clock, so they never drift. Checked on the SDR bench by ear and by
 microphone: NXDN 4800 speech, every frame played, no gaps. The view keys `audio.fifo_chunks`, `audio.fifo_gaps` and
 `audio.fifo_full` count the path. The same cause made every beep silent in FM receive on a board whose FM audio comes
-through the chip: the board reports its chip in FM receive (`stm32_i2s_pcm_fm_chip`), and a beep goes through the
+through the chip: the board reports its chip in FM receive (`hrc_pcm_fm_chip`), and a beep goes through the
 FIFO while its PCM route is on (`audio.fifo_fm`, `test_beep_fm_fifo`). Radios: HR_C6000; the HR_C5000's FIFO is not
 known, so a board turns the path on with `prompt_fifo`.
 
@@ -187,3 +188,9 @@ for such a chip and pends the rest of the tick at the modem level (`hrc6000_dmr_
 mask the port read, so the read never lands inside one. The host test (`test_tick_rx_port_first`) models a port that
 holds the burst only until the tick's first other transfer. On a part with 3 priority bits ([13.11](13-build.md)) the two levels are
 one: the read stays the tick's first transfer but waits for a system interrupt already running. Radios: HR_C5000.
+
+**1.17 Just after a retune, an idle burst can come as a PI header.** Symptom: dual watch showed Busy for a repeater with
+nobody talking. Cause: until the receiver's slot timing settles, the chip reports some of a repeater's idle bursts as data
+type 0 (PI header) with no CRC error, about 1 ms after the timeslot interrupt, and the stack counted them as activity on
+the channel. The 12 bytes are the idle message's and fail the PI header's CRC. Rule: check the PI header's own CRC (mask
+0x6969) before it counts for anything (`pi_header_ok`, `dmrCallTest` test_pi_header_activity). Radios: HR_C6000.

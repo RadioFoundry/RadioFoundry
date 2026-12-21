@@ -1094,7 +1094,7 @@ interrupt itself (about 1.3 ms ahead of the slot), every burst was 31.7-31.9 ms 
 after the slot boundary, inside the guard ahead of the payload. The split duplex TX half (a BS outbound) keys once and
 has no guard: its slot starts with the CACH. Its key-up is timed from the slot clock instead, full power 6 ms ahead of
 a timeslot interrupt, after that slot's sync (`docs/spec/modem-hrc6000.md` 9.1). The receiver comes back at the last burst's PA
-drop when the engine says no burst follows (`stm32_hrc_dmr_tx_last_out`), else at the slot engine's TX done, on every
+drop when the engine says no burst follows (`hrc_glue_dmr_tx_last_out`), else at the slot engine's TX done, on every
 channel, with the receive column's synthesizer, front-end and line steps and no waits. Back only at TX done, the
 receiver was set up a slot later, as an answer starting at our last burst's end came in. On a split channel a
 wake-up then hears the repeater's answer (left on the carrier, every key-up to a repeater that was down ended in
@@ -1225,7 +1225,7 @@ Feature switches that differ from the platform's defaults (`config.mk`; the two 
 the 450 kHz IF itself (4.2), so its FM copy (10.6 there) is the discriminator: the board sets `air_tap` and gives
 `board.baseband`, and the soft modem receives what the correlator can't, NXDN among it. Both switches are on by
 default. A transmission in the physical layer mode keys the PA once and holds it to the end
-(`stm32_hrc_dmr_tx_continuous`), where a DMR burst's key-up drops it after `KEY_HOLD_US`. Checked on a V1-V3 radio,
+(`hrc_glue_dmr_tx_continuous`), where a DMR burst's key-up drops it after `KEY_HOLD_US`. Checked on a V1-V3 radio,
 UHF, against the SDR bench:
 
 | What | Result |
