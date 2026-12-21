@@ -9,6 +9,7 @@ image is built for the host's own architecture, so an Apple silicon Mac runs it 
 |---|---|---|
 | `rfoundry-arm-gcc15` | Arm GNU Toolchain 15.2.rel1, Arm's prebuilt release | `build-arm-gcc.sh` |
 | `rfoundry-csky-gcc15` | csky-elf GCC 15.2.0, built by `tools/build-csky-toolchain.sh` (`build-csky-gcc.sh 15.2.0`) | `build-csky-gcc.sh` |
+| `rfoundry-gcc15` | Both of the above in one image, for every board: the C-SKY tree as built, the Arm tree trimmed to C, LTO and the Cortex-M4, M7 and M33 hard-float multilibs (below) | `build-gcc.sh` |
 | `rfoundry-arm-ci` | The Arm toolchain CI pins, as `tools/install-arm-toolchain.sh` installs it (x86_64 only, no shell): CI copies it out instead of downloading Arm's archive | `build-arm-ci.sh` |
 
 Tags: `<version>-<yyyymmdd>` and `latest` for amd64; the same with `-arm64` for arm64 (`latest-arm64`). The images
@@ -36,6 +37,19 @@ organization for now: log in first (`gh auth token | container registry login gh
 --password-stdin`). Apple's `container` gives each container a VM; `run.sh` gives it every CPU and 6 GB of memory
 (`RFOUNDRY_MEM`).
 
+### One image for every board
+
+`rfoundry-gcc15` builds both platforms' boards, so one image covers the whole tree:
+
+```
+tools/docker/toolchains/run.sh ghcr.io/radiofoundry/rfoundry-gcc15:latest-arm64 make BOARD=<radio>
+```
+
+It holds what `make BOARD=<radio>` runs and nothing else: `make`, `python3` (standard library only), `git` and the two
+cross toolchains. Flashing, the host tests (`make -C tests/host`), the site and the rest of `tools/ci.sh` run on the
+host. `build-gcc.sh` makes it from the two toolchain images without rebuilding either. It keeps only the Arm multilibs
+in its `MULTILIBS` list, so a board on another Arm core needs that core's directory added there first.
+
 ### The C-SKY compiler CI uses, natively
 
 CI's csky-elf image (`platform/hrc7000/platform.toml` `[toolchain] image`) is x86_64 only, so on Apple silicon
@@ -56,6 +70,7 @@ Build it again when `[toolchain] version` changes.
 ```
 tools/docker/toolchains/build-arm-gcc.sh [VERSION]            # about 3 GB free while it builds
 tools/docker/toolchains/build-csky-gcc.sh [GCC_VERSION] [WORK] # about 6 GB free; 15 minutes on 8 cores
+tools/docker/toolchains/build-gcc.sh                          # from the two images above; about 1.5 GB free
 tools/docker/toolchains/push.sh rfoundry/arm-gcc15:15.2.rel1-<date>-arm64 ghcr.io/radiofoundry/rfoundry-arm-gcc15
 ```
 
