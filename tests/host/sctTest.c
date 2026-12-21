@@ -2666,6 +2666,54 @@ static void test_dmr_rx_voice_count(void)
 	}
 }
 
+// Direct mode: a call's terminator drops the carrier, then ready again at the board's next reading, so the chip
+// searches for sync again even when the next sender keeps the carrier up. Not on a repeater, and not before the
+// board gave a carrier
+static void test_dmr_rx_end_carrier(void)
+{
+	static const uint8_t hdr[16] = { 0x43, DMR_BURST_VOICE_LC_HEADER, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	static const uint8_t term[16] = { 0x43, DMR_BURST_TERMINATOR_LC, 9, 0, 0, 0, 0, 0, 0x09, 0x2F, 0x52, 0x5C };
+	dmr_config_t rmo = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	const uint8_t *d;
+	sct_dmr_stats_t st;
+
+	for (int mode = 0; mode < 3; mode++) {
+		if (mode == 1) {
+			sct_dmr_init(&port);
+			nsent = nev = 0;
+			fake_now = 0;
+			CHECK(m->start(&rmo, on_event, NULL));
+			answer_start(10);
+		} else {
+			start();
+		}
+		sct_dmr_poll(1000);
+		if (mode != 2)
+			sct_dmr_carrier(2);
+		chip_packet(hdr, 12, 0x30, 1100);
+		for (uint32_t t = 1105; t < 2000; t += 5)
+			sct_dmr_poll(t);
+		int n = nsent;
+
+		chip_packet(term, 12, 0x30, 2000);
+		sct_dmr_poll(2005);
+		d = n < nsent ? sent_field(n, SCT_F_CARRIER_READY, NULL) : NULL;
+		CHECK((mode == 0) == (d != NULL && d[0] == 0));
+		sct_dmr_get_stats(&st);
+		CHECK(st.carrier_rearms == (mode == 0 ? 1u : 0u));
+		if (mode == 0) {
+			sct_dmr_carrier(2);	// the board's next reading: ready again
+			d = sent_field(nsent - 1, SCT_F_CARRIER_READY, NULL);
+			CHECK(d != NULL && d[0] == 2);
+			// A second terminator of the same call: nothing more
+			n = nsent;
+			chip_packet(term, 12, 0x30, 2060);
+			sct_dmr_poll(2065);
+			CHECK(nsent == n);
+		}
+	}
+}
+
 // Slot counts across the ms clock's wrap, and through a stall the driver gives up catching up on: a call's bursts
 // step one burst apart from its header, and a repeated header during the call takes the call's next count
 static void test_dmr_rx_slot_count(void)
@@ -6218,6 +6266,7 @@ int main(void)
 	test_dmr_rx_call_ended();
 	test_dmr_rx_bs_direct();
 	test_dmr_rx_voice_count();
+	test_dmr_rx_end_carrier();
 	test_dmr_rx_fec_lc();
 	test_dmr_options();
 	test_dmr_carrier();

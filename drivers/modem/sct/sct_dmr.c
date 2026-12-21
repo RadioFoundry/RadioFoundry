@@ -1047,6 +1047,8 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	if (slotted)
 		b.ts = (int8_t)((prop & SCT_PROP_TS2) ? 2 : 1);	// each frame's own slot: both slots come in turn
 	b.in_step = true;
+	bool end_restart = false;
+
 	b.crc_ok = !s.fec_err && !(prop & SCT_PROP_BAD);
 	if (!b.crc_ok)
 		s.st.rx_fec++;
@@ -1114,6 +1116,11 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			memcpy(b.payload, data, LC_BYTES);
 			b.len = LC_BYTES;
 			if (b.kind == DMR_BURST_TERMINATOR_LC) {
+				// Direct mode: the receiver ends a call by dropping the carrier, which starts the sync search
+				// again. A sender keyed right after keeps the board's carrier up, so the chip stays on the ended
+				// call's sync and misses a sender of the other family
+				end_restart = s.rv[slot].on && !s.cfg.repeater && !s.rv[slot ^ 1].on && s.cr_used &&
+					      s.cr_sent != 0 && s.cr_sent != CR_UNSENT;
 				s.rv[slot].on = false;
 			} else {
 				// The chip voices the call from here on and says no more until it ends: the stack gets a voice
@@ -1150,6 +1157,8 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 	emit(DMR_EV_BURST_RX, b.ts, slot_n != 0 ? slot_n : air_slot_take(b.ts), &b);
 	if (slotted)
 		slot_tick(b.ts, true);
+	if (end_restart)
+		carrier_restart();
 }
 
 // The voice bursts of a call the chip plays, one per 60 ms: no payload, or with voice_frames on the frames the chip
