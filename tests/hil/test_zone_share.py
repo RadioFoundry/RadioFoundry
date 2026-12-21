@@ -183,9 +183,10 @@ def test_zone_and_channel_between_radios(radio, pytestconfig):
     ID typed on Share To (a private call); the peer takes each offer from the banner and imports it. The sender on the
     HIL zone's DMR channel, the peer on its first channel on --dmr-freq, both at their lowest power, offers turned on
     in the peer's RAM (debug link SETTING 32). Asserted from the peer's records, read before and after over the fast
-    codeplug protocol: a new zone named as the sender's, holding the sender's channels that are in the peer's bands,
-    then the channel added to that zone. The import may change only entries named "HIL ..." on the peer, and those are
-    taken back afterwards (Radio.hil_taken_back). Neither codeplug is saved."""
+    codeplug protocol: a new zone named as the sender's (" 2" added where the peer has a HIL zone of its own), holding
+    the sender's channels that are in the peer's bands, then the channel added to that zone. The import may change
+    only the harness's entries on the peer (hil_zone's names), and those are taken back afterwards
+    (Radio.hil_taken_back). Neither codeplug is saved."""
     peer_port = pytestconfig.getoption("--peer-port")
     if not peer_port:
         skip("opt_in", "needs a second radio to receive (--peer-port)")
@@ -207,8 +208,6 @@ def test_zone_and_channel_between_radios(radio, pytestconfig):
         radio.lowest_power()
         peer.lowest_power()
         with peer.hil_taken_back() as peer_before:
-            if any(n.startswith(hil_zone.ZONE_NAME) for n in _zones(peer_before)):
-                skip("state", "the peer has a HIL zone already: the import would update it, not add one")
             peer.go_home()
             peer.find_channel(freq, "dmr")
             peer.link.setting("zs_offers", 1)
@@ -245,7 +244,7 @@ def test_zone_and_channel_between_radios(radio, pytestconfig):
             # Into the imported zone, so the peer's own zones stay as they are
             mid = peer.codeplug_read()
             names = list(_zones(mid))
-            new = [i for i, n in enumerate(names) if n.startswith(zone_name) and n not in zones_before]
+            new = [i for i, n in enumerate(names) if hil_zone.harness_zone(n) and n not in zones_before]
             assert len(new) == 1, f"the peer's zones after the zone import: {names}"
             _take_offer(peer, b_p, "channel")
             _screen(peer, "zone_offer_zone")
@@ -262,7 +261,7 @@ def test_zone_and_channel_between_radios(radio, pytestconfig):
             print("peer zones before:", {n: len(c) for n, c in zones_before.items()})
             print("peer zones after:", {n: len(c) for n, c in zones_after.items()})
             new = [n for n in zones_after if n not in zones_before]
-            assert len(new) == 1 and new[0].startswith(zone_name), f"new zones {new}, sent {zone_name!r}"
+            assert len(new) == 1 and hil_zone.harness_zone(new[0]), f"new zones {new}, sent {zone_name!r}"
             imported = zones_after[new[0]]
             # The zone holds what the zone import wrote (the sender's channels in the peer's bands) and then the
             # channel; no other zone changed

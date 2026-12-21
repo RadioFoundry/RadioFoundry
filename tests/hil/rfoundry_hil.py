@@ -1274,10 +1274,11 @@ class Radio:
     @contextlib.contextmanager
     def hil_edit(self, edit):
         """A codeplug edit for one test, in the harness's own entries only: edit(image) changes the HIL zone's
-        channels, their tags, or scratch channels and zones named "HIL ..." it adds in free records. Anything of the
-        user's it would change fails the test before a write (hil_zone.check_edit). Written over the fast codeplug
-        protocol (the blocks that differ) and verified; yields (before, edited). Afterwards the edit is taken back from
-        what the radio holds then (hil_zone.undo). Nothing is saved: the user's entries never need restoring."""
+        channels, their tags, or scratch channels and zones it adds in free records (hil_zone's harness names), and
+        settings area entries it adds. Anything of the user's it would change fails the test before a write
+        (hil_zone.check_edit). Written over the fast codeplug protocol (the blocks that differ) and verified; yields
+        (before, edited). Afterwards, and after a write that failed or didn't verify, the edit is taken back from what
+        the radio holds then (hil_zone.undo). Nothing is saved: the user's entries never need restoring."""
         import hil_zone
         t = time.monotonic()
         state = {}
@@ -1293,28 +1294,36 @@ class Radio:
             problems = hil_zone.check_edit(before, edited)
             assert not problems, "the test's codeplug edit reaches the user's entries: " + "; ".join(problems[:5])
             assert edited != before, "the edit changes nothing"
-            blocks, _ = link.write_image(edited, regions, cache=bytearray(before))
+            # From here on the undo runs, whatever happens: a write cut short leaves part of the edit on the radio
+            state.update(before=bytes(before), edited=bytes(edited), regions=regions, blocks=0)
+            state["blocks"], _ = link.write_image(edited, regions, cache=bytearray(before))
             bad = link.verify(edited, regions)
             assert not bad, f"the edit didn't take at blocks {[hex(a) for a in bad]}"
-            state.update(before=bytes(before), edited=bytes(edited), regions=regions, blocks=blocks)
-        self._fast(write)
-        t_write = time.monotonic() - t
         try:
+            self._fast(write)
+            state["t_write"] = time.monotonic() - t
             yield state["before"], bytearray(state["edited"])
         finally:
-            def back(link, regions):
-                now = link.read_image(regions, cache=bytearray(state["edited"]))   # only the blocks that moved
-                out = hil_zone.undo(now, state["before"], state["edited"])
-                n = 0
-                if out != now:
-                    n, _ = link.write_image(out, regions, cache=bytearray(now))
-                    bad = link.verify(out, regions)
-                    assert not bad, f"the edit wasn't taken back at blocks {[hex(a) for a in bad]}"
-                return n
-            t = time.monotonic()
-            n = self._fast(back)
-            print(f"rfoundry-hil: codeplug edit in HIL entries: {state['blocks']} blocks written in {t_write:.1f} s, "
-                  f"{n} put back in {time.monotonic() - t:.1f} s")
+            if "edited" in state:           # else refused before any write
+                self._hil_edit_back(state)
+
+    def _hil_edit_back(self, state):
+        """Radio.hil_edit's undo"""
+        import hil_zone
+
+        def back(link, regions):
+            now = link.read_image(regions, cache=bytearray(state["edited"]))   # only the blocks that moved
+            out = hil_zone.undo(now, state["before"], state["edited"])
+            n = 0
+            if out != now:
+                n, _ = link.write_image(out, regions, cache=bytearray(now))
+                bad = link.verify(out, regions)
+                assert not bad, f"the edit wasn't taken back at blocks {[hex(a) for a in bad]}"
+            return n
+        t = time.monotonic()
+        n = self._fast(back)
+        print(f"rfoundry-hil: codeplug edit in HIL entries: {state['blocks']} blocks written in "
+              f"{state.get('t_write', 0):.1f} s, {n} put back in {time.monotonic() - t:.1f} s")
 
     @contextlib.contextmanager
     def hil_taken_back(self):

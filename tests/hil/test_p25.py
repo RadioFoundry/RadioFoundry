@@ -890,7 +890,7 @@ def make_p25_trunk(img, number, plan, cc_hz, in_hz, tx=True, wacn=SITE_WACN, sys
     img[a + 0x14:a + 0x18] = bcd_hz(in_hz)
     lo, hi = cps_client.SETTINGS_AREA
     area = bytes(img[lo:hi])
-    # channel-modes.md 7.1: type 3 (P25 trunked), flags, the name, WACN, system ID, NAC
+    # channel-modes.md 7.1: type 3 (P25 trunked), flags, the name (hil_zone.HARNESS_SYSTEMS), WACN, system ID, NAC
     system = bytes([3, 0x02 if tx else 0, 0, 5]) + bytes(8) + b"HIL P25T".ljust(16, b"\0") \
         + int(wacn, 16).to_bytes(3, "little") + int(sysid, 16).to_bytes(2, "little") \
         + (0x8000 | int(SITE_NAC, 16)).to_bytes(2, "little") + bytes(3)

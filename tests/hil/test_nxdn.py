@@ -11,7 +11,8 @@ test_nxdn_settings: the NXDN settings (op 43, RAM only) round trip through the n
 test_nxdn_stored_channel (opt-in: --allow-codeplug-write; nothing is sent): the channel on view is made a stored NXDN
 channel over CPS (nxdn-codeplug.md 2): its record the safe stand-in (DMR, receive only, no contact, its own unit ID
 STORED_UNIT), a tag of kind 4 with no system and receive only, 4800 bit/s, selective squelch, RX RAN STORED_RAN and TX
-RAN STORED_TX_RAN, and the radio-wide unit ID record RADIO_UNIT (1). A settings area that is erased is made new. The
+RAN STORED_TX_RAN, and, where the codeplug has none, the radio-wide unit ID record RADIO_UNIT (1); a radio-wide
+record of the user's stays as it is. A settings area that is erased is made new. The
 radio must read it back as that kind (`ch.kind=4`), run NXDN on it (`mode=nxdn`, `nxdn.on=1`) with the channel's
 parameters, not the settings' (`nxdn.run.*`: the rate, both RANs, the unit ID the channel's own, a group call to group
 1, `rx_gid` 1), and drop it again once the edit is taken back. Skipped where the settings area is neither valid
@@ -76,6 +77,7 @@ import pytest
 from rfoundry_hil import DebugLinkError, as_int, counter_deltas, scan_until_held, skip, speech_file
 from rfoundry_debug import CHIP_HRC7000, CHIP_STM32F4
 from hil_config import rig
+import hil_zone
 
 AIR_FIT_RX, AIR_FIT_TX = 0x1, 0x2
 RX_VOICE_FRAMES = 40
@@ -187,7 +189,9 @@ KEY_UNIT = 0x0A00 + KIND_NXDN   # the radio-wide record (channel-modes.md 5.5)
 STORED_RAN = 9
 STORED_TX_RAN = 5
 STORED_UNIT = 2345          # the channel's own
-RADIO_UNIT = 4321           # the radio-wide record's: the channel's own comes first
+# The radio-wide record's, written only where the codeplug has none (hil_zone.HARNESS_RADIO_WIDE): the channel's own
+# comes first
+RADIO_UNIT = int.from_bytes(hil_zone.HARNESS_RADIO_WIDE[KEY_UNIT], "little")
 # The channel record (codeplug.md)
 CH_LFLAG1, LFLAG1_ID, CH_DMR_ID, CH_RX_GROUP, CH_CONTACT = 0x26, 0x80, 0x27, 0x2B, 0x2E
 
@@ -201,7 +205,8 @@ def new_area(size):
 
 def make_nxdn(img, number, tx_hz=None):
     """Channel number of img made a stored NXDN channel: the stand-in record, then its tag. Receive only on the
-    record's frequencies, or with tx_hz a simplex channel there that transmits"""
+    record's frequencies, or with tx_hz a simplex channel there that transmits. The radio-wide unit ID record only
+    where the codeplug has none: a user's stays as it is"""
     import cps_client
     from test_p25 import area_with, bcd_hz, name_check
     _, a = cps_client.channel_addr(number)
@@ -221,7 +226,9 @@ def make_nxdn(img, number, tx_hz=None):
     if cps_client.area_state(area) != "valid":
         area = new_area(hi - lo)
     area = area_with(area, KEY_CH_TAG + number - 1, tag + block)
-    img[lo:hi] = area_with(area, KEY_UNIT, RADIO_UNIT.to_bytes(2, "little"))
+    if KEY_UNIT not in hil_zone.area_entries(area):
+        area = area_with(area, KEY_UNIT, hil_zone.HARNESS_RADIO_WIDE[KEY_UNIT])
+    img[lo:hi] = area
 
 
 @pytest.mark.hil_channels("dmr")

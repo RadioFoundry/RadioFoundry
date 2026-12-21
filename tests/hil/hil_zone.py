@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """The HIL zone (README.md, "The HIL zone"): the channels the tests about stored channels need, kept in the radio's
-codeplug as a zone named HIL and channels named "HIL ...", written once and reused by every later run.
+codeplug as a zone named HIL and channels named as its specs, written once and reused by every later run.
 
 At the session's first such test the harness reads the codeplug's channel and zone records over the fast codeplug
 protocol (docs/spec/cps-fast.md, tools/cps_fast.py), checks that the HIL zone holds what the run's tests declared
 (@pytest.mark.hil_channels), and writes only the blocks it had to change: nothing at all when an earlier run left
-everything in place. It never touches another zone or a channel not named "HIL ...". The record formats are
+everything in place. It never touches a zone, channel or system not named by the harness (HARNESS_CHANNELS and the
+other name lists below, matched exactly: a user's "HIL North" stays the user's). The record formats are
 tools/cps_client.py's (open-firmware-cps.md 7.3): no second codeplug parser.
 
 No serial imports here beyond the tools': the planning (plan, zone_index) is plain bytes, so the host tests run it."""
@@ -22,6 +23,33 @@ ZONE_SLOTS = 68                 # zone records (CODEPLUG_ZONES_MAX)
 CHANNELS = 1024                 # channel records (CODEPLUG_CHANNELS_MAX)
 FLAG_RX_ONLY = 0x04             # channel byte 0x33 (open-firmware-cps.md 7.3.3)
 BANKS = CHANNELS // cps_client.CHANNELS_PER_BANK
+
+# Every name the harness gives a channel, zone or system. Leftovers and the edit checks match these exactly, never the
+# "HIL" prefix, so a user's own "HIL North" or "HILLTOP" is never taken for the harness's. A test that adds a
+# scratch name declares it here (scratch_zone refuses any other).
+SPEC_NAMES = ("HIL DMR", "HIL FM", "HIL FM tone", "HIL watch", "HIL DMR duplex")       # specs()
+SCRATCH_CHANNELS = ("HIL renamed", "HIL renamed 2", "HIL TFTP", "HIL TFTP 2",           # test_cps, test_net_services
+                    "HIL roam bench", "HIL roam other") \
+    + tuple(f"HIL mix {m}" for m in ("FM", "DMR", "P25", "NXDN", "YSF"))                # test_roaming, every mode scan
+HARNESS_CHANNELS = frozenset(SPEC_NAMES + SCRATCH_CHANNELS)
+SCRATCH_ZONES = ("HIL roam", "HIL every mode")
+# A zone share import of the HIL zone on a radio that has one gets " 2" ... " 99" (zone-share.md: a name no other
+# zone has)
+HARNESS_ZONES = frozenset((ZONE_NAME,) + SCRATCH_ZONES + tuple(f"{ZONE_NAME} {k}" for k in range(2, 100)))
+HARNESS_SYSTEMS = frozenset({"HIL P25T"})       # test_p25's trunked system
+KEY_SYSTEM, KEY_SYS_ENTRY = 0x0100, 0x0200      # codeplug-settings.md 3: systems 0-254, system entries 0-255
+# Radio-wide records a test adds only where the codeplug has none (channel-modes.md 5.5), with a value the user's
+# would hardly have: the NXDN unit ID test_nxdn writes. A leftover one goes only with a harness channel's tag of the
+# same kind, so a user's record with that value stays.
+HARNESS_RADIO_WIDE = {0x0A00 + 4: (4321).to_bytes(2, "little")}
+
+
+def harness_channel(name):
+    return name in HARNESS_CHANNELS
+
+
+def harness_zone(name):
+    return name in HARNESS_ZONES
 # What the plan reads and writes: the channel banks (bitmaps and records) and the zone table
 REGIONS = sorted([(cps_client.ZONE_BITMAP, cps_client.ZONE_DATA + ZONE_SLOTS * 0xB0)] +
                  [(b, b + 16 + cps_client.CHANNELS_PER_BANK * cps_client.CHANNEL_SIZE)
@@ -38,17 +66,17 @@ def specs(getoption):
     dmr, fm, cc = mhz("--dmr-freq"), mhz("--fm-mhz"), getoption("--dmr-cc")
     cc = 1 if cc is None else int(cc)
     out = {}
-    out["dmr"] = ("HIL DMR", dmr, dmr, True, cc, False, 0) if dmr else "needs --dmr-freq"
-    out["fm"] = ("HIL FM", fm, fm, False, 0, False, 0) if fm else "needs --fm-mhz"
+    out["dmr"] = (SPEC_NAMES[0], dmr, dmr, True, cc, False, 0) if dmr else "needs --dmr-freq"
+    out["fm"] = (SPEC_NAMES[1], fm, fm, False, 0, False, 0) if fm else "needs --fm-mhz"
     # FM with a receive tone (233.6 Hz CTCSS) on the DMR test channel, receive only
-    out["fm_tone"] = ("HIL FM tone", dmr, dmr, False, 0, True, 0x2336) if dmr else "needs --dmr-freq"
+    out["fm_tone"] = (SPEC_NAMES[2], dmr, dmr, False, 0, True, 0x2336) if dmr else "needs --dmr-freq"
     # Another frequency in the same zone (scan, dual watch): 100 kHz under the DMR test channel, receive only, so
     # nothing can key there
-    out["watch"] = ("HIL watch", dmr - 100000, dmr - 100000, False, 0, True, 0) if dmr else "needs --dmr-freq"
+    out["watch"] = (SPEC_NAMES[3], dmr - 100000, dmr - 100000, False, 0, True, 0) if dmr else "needs --dmr-freq"
     out["dmr_duplex"] = "needs --outbound-mhz and --split-tx-mhz"
     rx, tx = mhz("--outbound-mhz"), mhz("--split-tx-mhz")
     if rx and tx:
-        out["dmr_duplex"] = ("HIL DMR duplex", rx, tx, True, cc, False, 0)
+        out["dmr_duplex"] = (SPEC_NAMES[4], rx, tx, True, cc, False, 0)
     return out
 
 
@@ -98,6 +126,32 @@ def _zone_name(img, slot):
     return bytes(img[a:a + 16]).split(b"\xff")[0].split(b"\0")[0].decode("ascii", "replace")
 
 
+def _zone_list(img, slot):
+    """The channel numbers zone slot lists, used or not (a stale entry too), up to its end"""
+    per, size = _zone_size(img)
+    a = cps_client.ZONE_DATA + slot * size + 16
+    out = []
+    for k in range(per):
+        n = int.from_bytes(img[a + 2 * k:a + 2 * k + 2], "little")
+        if n in (0, 0xFFFF):
+            break
+        out.append(n)
+    return out
+
+
+def _listed_by_user(img):
+    """Every channel number a zone of the user's lists, even one whose record is free (a stale entry): never taken
+    for a harness channel, which would turn up in that zone"""
+    return {n for s in range(ZONE_SLOTS) if _zone_used(img, s) and not harness_zone(_zone_name(img, s))
+            for n in _zone_list(img, s)}
+
+
+def _free_channel(img, n):
+    bitmap, _ = cps_client.channel_addr(n)
+    i = (n - 1) % cps_client.CHANNELS_PER_BANK
+    img[bitmap + i // 8] &= ~(1 << (i % 8)) & 0xFF
+
+
 def zone_index(img, slot):
     """The zone's index on the radio (the debug link's zone op): its place among the zones in use, in slot order"""
     return sum(1 for s in range(slot) if _zone_used(img, s))
@@ -110,10 +164,11 @@ class PlanError(Exception):
 def plan(img, wanted, end=None):
     """Edit img so the HIL zone holds the channels wanted ({key: spec}). Returns (zone slot, {key: position in the
     zone}). A channel named as a spec is reused, its record rewritten when it differs (an option changed since);
-    otherwise the highest free channel number is taken. The HIL zone keeps the HIL channels it holds (another run's
-    selection) and gets the missing ones appended, so runs of different tests don't rewrite it back and forth. The
-    zone is the slot named HIL, else the slot after the last zone in use (the user's zones keep their numbers).
-    end: the codeplug's end (INFO); a channel record past it isn't taken. Nothing else changes."""
+    otherwise the highest free channel number that no zone of the user's lists is taken. The HIL zone keeps the spec
+    channels it holds (another run's selection; any other is dropped) and gets the missing ones appended, so runs of
+    different tests don't rewrite it back and forth. The zone is the slot named HIL, else the slot after the last
+    zone in use (the user's zones keep their numbers). end: the codeplug's end (INFO); a channel record past it isn't
+    taken. Nothing else changes."""
     if not any(_zone_used(img, s) for s in range(ZONE_SLOTS)):
         raise PlanError("the codeplug has no zones: a HIL zone would hide the radio's All channels list")
     layout = img[0x806F]
@@ -122,18 +177,13 @@ def plan(img, wanted, end=None):
     for n in range(1, CHANNELS + 1):
         if _used(img, n):
             ch = cps_client.decode_channel(img, n)
-            if ch and ch["name"].startswith("HIL "):
+            if ch and ch["name"] in SPEC_NAMES:
                 names.setdefault(ch["name"], n)
     slot = next((s for s in range(ZONE_SLOTS) if _zone_used(img, s) and _zone_name(img, s) == ZONE_NAME), None)
     members = []
     if slot is not None:
-        a = cps_client.ZONE_DATA + slot * size + 16
-        for k in range(per):
-            n = int.from_bytes(img[a + 2 * k:a + 2 * k + 2], "little")
-            if n in (0, 0xFFFF):
-                break
-            if 1 <= n <= CHANNELS and _used(img, n) and n in names.values():
-                members.append(n)
+        # Only channels named as a spec stay: one a test left renamed is dropped, not kept beside a new one
+        members = [n for n in _zone_list(img, slot) if 1 <= n <= CHANNELS and n in names.values()]
     else:
         # After the last zone in use, so no zone of the user's changes its index (the radio's zone numbers)
         last = max(s for s in range(ZONE_SLOTS) if _zone_used(img, s))
@@ -143,7 +193,8 @@ def plan(img, wanted, end=None):
     def stored(n):
         bitmap, a = cps_client.channel_addr(n)
         return end is None or max(bitmap + 16, a + cps_client.CHANNEL_SIZE) <= end
-    free = (n for n in range(CHANNELS, 0, -1) if stored(n) and not _used(img, n))
+    listed = _listed_by_user(img)
+    free = (n for n in range(CHANNELS, 0, -1) if stored(n) and not _used(img, n) and n not in listed)
     numbers = {}
     for key, spec in wanted.items():
         n = names.get(spec[0])
@@ -178,31 +229,34 @@ def plan(img, wanted, end=None):
 # --- Edits for one test (Radio.hil_edit): only the harness's own entries, put back by undo, never a backup ---
 
 def owned_channel(before, after, n):
-    """A channel record an edit may change: named "HIL ..." (the HIL zone's, or a scratch one the edit adds in a free
-    record), or free before and after"""
+    """A channel record an edit may change: a harness channel (the HIL zone's, or a scratch one the edit adds in a
+    free record), or free before and after"""
     if _used(before, n):
-        return cps_client.decode_channel(before, n)["name"].startswith("HIL ")
-    return not _used(after, n) or cps_client.decode_channel(after, n)["name"].startswith("HIL ")
+        return harness_channel(cps_client.decode_channel(before, n)["name"])
+    return not _used(after, n) or harness_channel(cps_client.decode_channel(after, n)["name"])
 
 
 def owned_zone(before, after, slot):
-    """A zone record an edit may change: a zone named "HIL ..." (the HIL zone, or a scratch one in a free slot)"""
+    """A zone record an edit may change: a harness zone (the HIL zone, or a scratch one in a free slot)"""
     if _zone_used(before, slot):
-        return _zone_name(before, slot).startswith(ZONE_NAME)
-    return not _zone_used(after, slot) or _zone_name(after, slot).startswith(ZONE_NAME)
+        return harness_zone(_zone_name(before, slot))
+    return not _zone_used(after, slot) or harness_zone(_zone_name(after, slot))
 
 
 def scratch_zone(img, name, records):
     """img with a scratch zone of new channels for one test, edited under Radio.hil_edit: records ([(name, 56-byte
-    record)], names "HIL ...") in free channel records below the HIL zone's channels (inside the codeplug's end, as
-    those are), and a zone name ("HIL ...") holding them in order, in the slot after the last zone in use (no zone of
-    the user's changes its index). Returns (zone slot, [channel numbers])."""
-    assert name.startswith(ZONE_NAME + " ") and all(n.startswith("HIL ") for n, _ in records), "not a HIL name"
+    record)], names from SCRATCH_CHANNELS) in free channel records below the HIL zone's channels (inside the
+    codeplug's end, as those are) that no zone of the user's lists, and a zone name (SCRATCH_ZONES) holding them in
+    order, in the slot after the last zone in use (no zone of the user's changes its index). Returns (zone slot,
+    [channel numbers])."""
+    assert name in SCRATCH_ZONES and all(n in SCRATCH_CHANNELS for n, _ in records), \
+        "not a declared scratch name (hil_zone.SCRATCH_ZONES, SCRATCH_CHANNELS)"
     hil = [n for n in range(1, CHANNELS + 1)
-           if _used(img, n) and cps_client.decode_channel(img, n)["name"].startswith("HIL ")]
+           if _used(img, n) and cps_client.decode_channel(img, n)["name"] in SPEC_NAMES]
     if not hil:
         raise PlanError("no HIL zone: the scratch channels go below its channels")
-    free = [n for n in range(min(hil) - 1, 0, -1) if not _used(img, n)][:len(records)]
+    listed = _listed_by_user(img)
+    free = [n for n in range(min(hil) - 1, 0, -1) if not _used(img, n) and n not in listed][:len(records)]
     if len(free) < len(records):
         raise PlanError(f"the codeplug has no {len(records)} free channel records")
     per, size = _zone_size(img)
@@ -225,9 +279,11 @@ def scratch_zone(img, name, records):
 
 
 def leftovers(img):
-    """img without what a test stopped in the middle of Radio.hil_edit left: scratch zones named "HIL ..." (not the
-    HIL zone) and channels named "HIL ..." that the HIL zone doesn't hold are freed, and the tags of the HIL zone's
-    channels leave a valid settings area (its channels have none). Returns what it removed, for the log."""
+    """img without what a test stopped in the middle of Radio.hil_edit (or a zone share import) left, matched by the
+    harness's names: harness zones other than the HIL zone and harness channels other than the HIL zone's spec ones
+    are freed; in a valid settings area, the tags of the HIL zone's channels and of the freed ones, systems named in
+    HARNESS_SYSTEMS with their entries, and a HARNESS_RADIO_WIDE record beside a harness tag of its kind go. Returns
+    what it removed, for the log."""
     removed = []
     lo, hi = cps_client.SETTINGS_AREA
     members = set()
@@ -236,28 +292,39 @@ def leftovers(img):
             continue
         name = _zone_name(img, slot)
         if name == ZONE_NAME:
-            members |= set(next(m for s, _, m in cps_client.zones(img) if s == slot))
-        elif name.startswith(ZONE_NAME + " "):
+            members |= set(_zone_list(img, slot))
+        elif harness_zone(name):
             img[cps_client.ZONE_BITMAP + slot // 8] &= ~(1 << (slot % 8)) & 0xFF
             removed.append(f"zone {name!r}")
-    hil = []
+    tagged = []
     for n in range(1, CHANNELS + 1):
-        if _used(img, n) and cps_client.decode_channel(img, n)["name"].startswith("HIL "):
-            if n in members:
-                hil.append(n)
-            else:
-                bitmap, _ = cps_client.channel_addr(n)
-                i = (n - 1) % cps_client.CHANNELS_PER_BANK
-                img[bitmap + i // 8] &= ~(1 << (i % 8)) & 0xFF
-                removed.append(f"channel {n}")
+        if not _used(img, n):
+            continue
+        name = cps_client.decode_channel(img, n)["name"]
+        if not harness_channel(name):
+            continue
+        tagged.append(n)
+        if not (n in members and name in SPEC_NAMES):
+            _free_channel(img, n)
+            removed.append(f"channel {n}")
     if len(img) >= hi and cps_client.area_state(img[lo:hi]) == "valid":
         entries = area_entries(img[lo:hi])
-        tags = [k for k in entries if k - KEY_CH_TAG + 1 in hil]
-        if tags:
-            for k in tags:
-                del entries[k]
+        tags = [k for k in entries if k - KEY_CH_TAG + 1 in tagged]
+        kinds = {entries[k][0] for k in tags if entries[k]}
+        systems = [k for k, v in entries.items() if KEY_SYSTEM <= k < KEY_SYSTEM + 255 and len(v) >= 28
+                   and v[12:28].split(b"\0")[0].decode("latin-1") in HARNESS_SYSTEMS]
+        numbers = {k - KEY_SYSTEM for k in systems}
+        sys_entries = [k for k, v in entries.items()
+                       if KEY_SYS_ENTRY <= k < KEY_SYS_ENTRY + 256 and v and v[0] in numbers]
+        wide = [k for k, v in HARNESS_RADIO_WIDE.items() if entries.get(k) == v and k - 0x0A00 in kinds]
+        for k in tags + systems + sys_entries + wide:
+            del entries[k]
+        if tags or systems or wide:
             img[lo:hi] = area_build(img[lo:hi], entries)
-            removed += [f"tag of channel {k - KEY_CH_TAG + 1}" for k in tags]
+        removed += [f"tag of channel {k - KEY_CH_TAG + 1}" for k in tags]
+        removed += [f"system {k - KEY_SYSTEM}" for k in systems]
+        removed += [f"system entry {k - KEY_SYS_ENTRY}" for k in sys_entries]
+        removed += [f"radio-wide record {k:#06x}" for k in wide]
     return removed
 
 
@@ -345,7 +412,7 @@ def check_edit(before, after):
 def undo(now, before, edited):
     """now (what the radio holds after the test) with the edit taken back: every bit the edit changed back to
     before's, and in the settings area the entries it added removed and those it changed restored, leaving what the
-    radio itself changed since"""
+    radio itself changed since. An area left invalid (a write cut short) gets before's back whole."""
     out = bytearray(now)
     lo, hi = cps_client.SETTINGS_AREA
     for s, e in REGIONS:
@@ -362,4 +429,6 @@ def undo(now, before, edited):
             if mine.get(key) != v:
                 cur[key] = v
         out[lo:hi] = area_build(now[lo:hi], cur)
+    elif bytes(before[lo:hi]) != bytes(edited[lo:hi]) and len(now) >= hi:
+        out[lo:hi] = before[lo:hi]
     return out

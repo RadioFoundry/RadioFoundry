@@ -29,7 +29,7 @@ def user_part(img):
     """The user's zones and every channel not named HIL"""
     zones = [z for z in cps_client.zones(img) if z[1] != hil_zone.ZONE_NAME]
     chans = {n: cps_client.decode_channel(img, n) for n in range(1, hil_zone.CHANNELS + 1) if hil_zone._used(img, n)}
-    return zones, {n: c for n, c in chans.items() if not c["name"].startswith("HIL ")}
+    return zones, {n: c for n, c in chans.items() if not hil_zone.harness_channel(c["name"])}
 
 
 def test_added_after_the_users_zones():
@@ -145,30 +145,161 @@ def test_scratch_zone_of_new_hil_channels_is_allowed_and_undone():
     before = hil_codeplug()
     edited = bytearray(before)
     rec = cps_client._channel_record("", 438_500_000, 438_500_000, False)
-    slot, numbers = hil_zone.scratch_zone(edited, "HIL mix", [("HIL mix FM", rec), ("HIL mix DMR", rec)])
+    slot, numbers = hil_zone.scratch_zone(edited, "HIL every mode", [("HIL mix FM", rec), ("HIL mix DMR", rec)])
     assert slot == 3 and numbers == [1022, 1021]          # after the last zone; below the HIL zone's channels
-    assert cps_client.zones(edited)[-1] == (3, "HIL mix", [1022, 1021])
+    assert cps_client.zones(edited)[-1] == (3, "HIL every mode", [1022, 1021])
     assert hil_zone.check_edit(before, edited) == []
     assert hil_zone.undo(edited, before, edited) == before
 
 
-def test_scratch_zone_names_must_be_hil():
+def test_scratch_zone_names_must_be_declared():
     img = hil_codeplug()
-    with pytest.raises(AssertionError):
-        hil_zone.scratch_zone(img, "Mix", [("HIL mix FM", bytes(cps_client.CHANNEL_SIZE))])
+    for zone, ch in (("Mix", "HIL mix FM"), ("HIL North", "HIL mix FM"), ("HIL every mode", "HIL North")):
+        with pytest.raises(AssertionError):
+            hil_zone.scratch_zone(img, zone, [(ch, bytes(cps_client.CHANNEL_SIZE))])
 
 
 def test_leftovers_of_a_stopped_edit_removed():
     clean = hil_codeplug()
     img = bytearray(clean)
     rec = cps_client._channel_record("", 438_500_000, 438_500_000, False)
-    hil_zone.scratch_zone(img, "HIL mix", [("HIL mix FM", rec)])
+    hil_zone.scratch_zone(img, "HIL every mode", [("HIL mix FM", rec)])
     lo, hi = cps_client.SETTINGS_AREA
     entries = hil_zone.area_entries(img[lo:hi])
     entries[hil_zone.KEY_CH_TAG + 1024 - 1] = b"\x02\xff"
     img[lo:hi] = hil_zone.area_build(img[lo:hi], entries)
     gone = hil_zone.leftovers(img)
-    assert gone == ["zone 'HIL mix'", "channel 1022", "tag of channel 1024"]
+    assert gone == ["zone 'HIL every mode'", "channel 1022", "tag of channel 1024"]
     assert cps_client.zones(img) == cps_client.zones(clean) and hil_zone.leftovers(img) == []
     assert hil_zone.area_entries(img[lo:hi]) == {0x0010: b"\x01"}
     assert hil_zone.check_edit(clean, img) == []
+
+
+# --- The harness's names, matched exactly: a user's entries that only start with "HIL" stay the user's ---
+
+def set_zone(img, slot, name, numbers):
+    """A zone of the user's in slot: name, the numbers listed (used or not)"""
+    _, size = hil_zone._zone_size(img)
+    a = cps_client.ZONE_DATA + slot * size
+    rec = name.encode("ascii").ljust(16, b"\xff") + b"".join(n.to_bytes(2, "little") for n in numbers)
+    img[a:a + size] = rec.ljust(size, b"\0")
+    img[cps_client.ZONE_BITMAP + slot // 8] |= 1 << (slot % 8)
+
+
+def set_channel(img, n, name, hz=438_500_000):
+    _, a = cps_client.channel_addr(n)
+    img[a:a + cps_client.CHANNEL_SIZE] = cps_client._channel_record("", hz, hz, False)
+    cps_client.set_channel_name(img, n, name)
+    hil_zone._set_used(img, n)
+
+
+def set_entries(img, **changes):
+    lo, hi = cps_client.SETTINGS_AREA
+    entries = hil_zone.area_entries(img[lo:hi])
+    for k, v in changes.items():
+        entries[int(k[1:], 16)] = v
+    img[lo:hi] = hil_zone.area_build(img[lo:hi], entries)
+
+
+def test_users_hil_like_names_stay():
+    """A user's channel "HIL North" outside any zone and a zone "HILLTOP": not the harness's, so leftovers keeps
+    them and an edit of either is refused"""
+    clean = hil_codeplug()
+    set_channel(clean, 900, "HIL North")
+    set_zone(clean, 3, "HILLTOP", [1])
+    img = bytearray(clean)
+    assert hil_zone.leftovers(img) == [] and img == clean
+    edited = bytearray(clean)
+    cps_client.set_channel_tx(edited, 900, 438_750_000)
+    assert any("channel 900 " in p for p in hil_zone.check_edit(clean, edited))
+    edited = bytearray(clean)
+    set_zone(edited, 3, "HILLTOP", [1, 2])
+    assert any("zone 3 " in p for p in hil_zone.check_edit(clean, edited))
+    # A scratch zone goes after HILLTOP, and its channels and the plan's skip the user's HIL North
+    edited = bytearray(clean)
+    rec = cps_client._channel_record("", 438_500_000, 438_500_000, False)
+    slot, numbers = hil_zone.scratch_zone(edited, "HIL roam", [("HIL roam bench", rec)])
+    assert slot == 4 and 900 not in numbers and hil_zone.check_edit(clean, edited) == []
+
+
+def test_imported_hil_zone_is_the_harness():
+    """A zone share import of the HIL zone on a radio that has one is named "HIL 2": the harness's"""
+    assert hil_zone.harness_zone("HIL 2") and hil_zone.harness_zone("HIL")
+    assert not hil_zone.harness_zone("HILLTOP") and not hil_zone.harness_zone("HIL North")
+    clean = hil_codeplug()
+    img = bytearray(clean)
+    set_zone(img, 3, "HIL 2", [1024])
+    assert hil_zone.check_edit(clean, img) == []
+    assert hil_zone.leftovers(img) == ["zone 'HIL 2'"]
+
+
+def test_stale_entries_of_a_users_zone_not_taken():
+    """A user's zone that still lists free channel numbers (1024, 1022): neither the plan nor a scratch zone takes
+    them, or the harness's channel would turn up in that zone"""
+    img = user_codeplug()
+    set_zone(img, 1, "Two", [1, 1024, 1022])
+    _, pos = hil_zone.plan(img, wanted(["dmr", "watch"]))
+    members = next(m for s, name, m in cps_client.zones(img) if name == hil_zone.ZONE_NAME)
+    assert members == [1023, 1021]
+    rec = cps_client._channel_record("", 438_500_000, 438_500_000, False)
+    _, numbers = hil_zone.scratch_zone(img, "HIL every mode", [("HIL mix FM", rec)])
+    assert numbers == [1020]
+
+
+def test_renamed_member_dropped():
+    """A test stopped with the HIL DMR channel renamed ("HIL renamed"): leftovers frees it and the plan makes a
+    new HIL DMR channel in its place in the zone, so the zone doesn't grow run by run"""
+    img = hil_codeplug()
+    cps_client.set_channel_name(img, 1024, "HIL renamed")
+    assert hil_zone.leftovers(img) == ["channel 1024"]
+    hil_zone.plan(img, wanted(["dmr", "watch"]))
+    members = next(m for s, name, m in cps_client.zones(img) if name == hil_zone.ZONE_NAME)
+    assert members == [1023, 1024] and cps_client.decode_channel(img, 1024)["name"] == "HIL DMR"
+    # The plan alone drops a member not named as a spec
+    img = hil_codeplug()
+    cps_client.set_channel_name(img, 1024, "HIL TFTP")
+    hil_zone.plan(img, wanted(["watch"]))
+    assert next(m for s, name, m in cps_client.zones(img) if name == hil_zone.ZONE_NAME) == [1023]
+
+
+def test_leftovers_take_the_radio_wide_entries_an_edit_added():
+    """What a stopped P25 trunk edit and NXDN edit leave in the settings area: the harness's system and its entries,
+    the tags of the HIL channel and of a freed scratch channel, and the NXDN unit ID record beside the harness's NXDN
+    tag. A system and entries of the user's, and the user's own unit ID record, stay."""
+    clean = hil_codeplug()
+    user_system = bytes([3, 2, 0, 5]) + bytes(8) + b"Metro".ljust(16, b"\0") + bytes(10)
+    set_entries(clean, k0100=user_system, k0200=bytes([0, 0, 0, 1]) + bytes(10))
+    img = bytearray(clean)
+    hil_system = bytes([3, 2, 0, 5]) + bytes(8) + b"HIL P25T".ljust(16, b"\0") + bytes(10)
+    rec = cps_client._channel_record("", 438_500_000, 438_500_000, False)
+    hil_zone.scratch_zone(img, "HIL every mode", [("HIL mix NXDN", rec)])
+    set_entries(img, k0101=hil_system, k0201=bytes([1, 0, 0, 1]) + bytes(10), k0202=bytes([1, 2, 1, 0]) + bytes(18),
+                k07ff=bytes([5, 1, 0, 0, 1, 0]), k07fd=bytes([4, 0xFF, 0, 0, 0]),
+                k0a04=hil_zone.HARNESS_RADIO_WIDE[0x0A04])
+    gone = hil_zone.leftovers(img)
+    assert gone == ["zone 'HIL every mode'", "channel 1022", "tag of channel 1024", "tag of channel 1022",
+                    "system 1", "system entry 1", "system entry 2", "radio-wide record 0x0a04"]
+    lo, hi = cps_client.SETTINGS_AREA
+    assert bytes(img[lo:hi]) == bytes(clean[lo:hi]) and cps_client.zones(img) == cps_client.zones(clean)
+    assert hil_zone.leftovers(img) == []
+    # The same unit ID value with no harness NXDN tag beside it is the user's
+    set_entries(clean, k0a04=hil_zone.HARNESS_RADIO_WIDE[0x0A04])
+    img = bytearray(clean)
+    assert hil_zone.leftovers(img) == [] and img == clean
+
+
+def test_nxdn_edit_keeps_the_users_unit_id():
+    """make_nxdn on the HIL DMR channel: with no radio-wide NXDN record it adds the harness's (taken back by the
+    undo); with one of the user's it leaves that as it is, so the edit check passes either way"""
+    from test_nxdn import KEY_UNIT, make_nxdn
+    lo, hi = cps_client.SETTINGS_AREA
+    for user in (None, (777).to_bytes(2, "little")):
+        before = hil_codeplug()
+        if user:
+            set_entries(before, k0a04=user)
+        edited = bytearray(before)
+        make_nxdn(edited, 1024)
+        assert hil_zone.check_edit(before, edited) == []
+        unit = hil_zone.area_entries(edited[lo:hi])[KEY_UNIT]
+        assert unit == (user or hil_zone.HARNESS_RADIO_WIDE[KEY_UNIT])
+        assert hil_zone.undo(edited, before, edited) == before

@@ -29,6 +29,7 @@ import pytest
 
 from rfoundry_hil import as_int, host_network_kind, ppp_network, skip
 import cps_client
+import hil_zone
 import tftp_client
 
 from test_usb_network import INDIVIDUAL_NET, PERIPHERAL_NET, _udp_link
@@ -264,31 +265,34 @@ def test_tftp_write(radio, pytestconfig):
     radio.hil_channel("dmr")        # the channel renamed: the HIL zone's, never one of the user's
     number = as_int(radio.core().get("channel_number"), 0)
     before = fast(radio, lambda link: fast_before(link, number))
-    with network_mode(radio) as (udp, radio_ip, own_id):
-        if as_int(udp.view(["net_svc"]).get("tftp.write_allowed"), 1) == 0:
-            skip("state", "TFTP codeplug writes are off on the radio (Settings > Connections)")
-        t0 = time.monotonic()
-        first = _read_image(radio_ip)
-        t_get = time.monotonic() - t0
-        ch = cps_client.decode_channel(first, number)
-        assert ch and ch["name"].startswith("HIL "), f"channel {number} isn't the HIL zone's: {ch}"
-        old = ch["name"]
-        edited = bytearray(first)
-        cps_client.set_channel_name(edited, number, "HIL TFTP" if old != "HIL TFTP" else "HIL TFTP 2")
-        t0 = time.monotonic()
-        tftp_client.put(radio_ip, "codeplug.bin", bytes(edited[:IMAGE]), blksize=BLKSIZE)
-        t_put = time.monotonic() - t0
-        back = _read_image(radio_ip)
-        d = cps_client.compare(edited, back, QDMR)
-        assert not d, f"read back differs at {len(d)} bytes, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
-        v = udp.view(["net_svc"])
-        assert as_int(v.get("tftp.writes"), 0) >= 1, v
-        # a wrong file is refused and changes nothing (the block CRCs below)
-        with pytest.raises(tftp_client.TftpError):
-            tftp_client.put(radio_ip, "codeplug.bin", b"\x00" * 1000, blksize=BLKSIZE)
+    written = {}
+    # From the write on, the name goes back whatever fails: a channel left renamed would stay outside the HIL zone
     try:
+        with network_mode(radio) as (udp, radio_ip, own_id):
+            if as_int(udp.view(["net_svc"]).get("tftp.write_allowed"), 1) == 0:
+                skip("state", "TFTP codeplug writes are off on the radio (Settings > Connections)")
+            t0 = time.monotonic()
+            first = _read_image(radio_ip)
+            t_get = time.monotonic() - t0
+            ch = cps_client.decode_channel(first, number)
+            assert ch and ch["name"] in hil_zone.SPEC_NAMES, f"channel {number} isn't the HIL zone's: {ch}"
+            edited = bytearray(first)
+            cps_client.set_channel_name(edited, number, "HIL TFTP")
+            written["old"] = ch["name"]
+            t0 = time.monotonic()
+            tftp_client.put(radio_ip, "codeplug.bin", bytes(edited[:IMAGE]), blksize=BLKSIZE)
+            t_put = time.monotonic() - t0
+            back = _read_image(radio_ip)
+            d = cps_client.compare(edited, back, QDMR)
+            assert not d, f"read back differs at {len(d)} bytes, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
+            v = udp.view(["net_svc"])
+            assert as_int(v.get("tftp.writes"), 0) >= 1, v
+            # a wrong file is refused and changes nothing (the block CRCs below)
+            with pytest.raises(tftp_client.TftpError):
+                tftp_client.put(radio_ip, "codeplug.bin", b"\x00" * 1000, blksize=BLKSIZE)
         fast(radio, lambda link: only_record_changed(link, before, number, edited))
     finally:
-        fast(radio, lambda link: name_back(link, number, old, before))
+        if "old" in written:
+            fast(radio, lambda link: name_back(link, number, written["old"], before))
     print(f"TFTP: GET {IMAGE} bytes in {t_get:.1f} s, PUT {IMAGE} in {t_put:.1f} s, GET again; fast protocol: "
           f"{3 * len(before[0])} block CRCs and the name back")

@@ -18,6 +18,7 @@ import pytest
 from rfoundry_hil import DebugLinkError, as_int, board_entry, board_id, skip
 import cps_client
 import cps_fast
+import hil_zone
 
 QDMR = cps_client.REGIONS["qdmr"]
 
@@ -136,13 +137,14 @@ def test_cps_full_image(radio, pytestconfig):
     lo, hi = cps_client.VFO_A
     img[lo:hi] = blk[lo - a:hi - a]              # the stored VFO record, not the live one
     old = cps_client.decode_channel(img, number)["name"]
-    assert old.startswith("HIL "), f"channel {number} isn't the HIL zone's: {old}"
+    assert old in hil_zone.SPEC_NAMES, f"channel {number} isn't the HIL zone's: {old}"
     edited = bytearray(img)
-    cps_client.set_channel_name(edited, number, "HIL renamed" if old != "HIL renamed" else "HIL renamed 2")
-    t = time.monotonic()
-    cps_session(radio, lambda c: c.write_image(edited, QDMR, reboot=False))
-    t_write = time.monotonic() - t
+    cps_client.set_channel_name(edited, number, "HIL renamed")
+    # From the write on, the name goes back whatever fails: a channel left renamed would stay outside the HIL zone
     try:
+        t = time.monotonic()
+        cps_session(radio, lambda c: c.write_image(edited, QDMR, reboot=False))
+        t_write = time.monotonic() - t
         t = time.monotonic()
         back = cps_session(radio, lambda c: c.read_image(QDMR))
         t_back = time.monotonic() - t
@@ -295,10 +297,10 @@ def test_cps_write_dry_run(radio):
     region = [(rec, rec + cps_client.CHANNEL_SIZE)]
     first = cps_session(radio, lambda c: c.read_image(region))
     ch = cps_client.decode_channel(first, number)
-    assert ch and ch["name"].startswith("HIL "), f"channel {number} isn't the HIL zone's: {ch}"
+    assert ch and ch["name"] in hil_zone.SPEC_NAMES, f"channel {number} isn't the HIL zone's: {ch}"
     old = ch["name"]
     edited = bytearray(first)
-    cps_client.set_channel_name(edited, number, "HIL renamed" if old != "HIL renamed" else "HIL renamed 2")
+    cps_client.set_channel_name(edited, number, "HIL renamed")
     changed = cps_client.compare(first, edited, region, skip=())
     assert changed and all(rec <= a < rec + 16 for a, _, _ in changed), f"the edit touches {changed}"
     write_plan = cps_client.plan_write(edited, region, base=first)
@@ -325,26 +327,30 @@ def test_cps_write_restore(radio):
     region = [(rec, rec + cps_client.CHANNEL_SIZE)]
     before = fast(radio, lambda link: fast_before(link, number))
     t = time.monotonic()
+    written = {}
 
     def rename(c):
         img = c.read_image(region)
         ch = cps_client.decode_channel(img, number)
-        assert ch and ch["name"].startswith("HIL "), f"channel {number} isn't the HIL zone's: {ch}"
+        assert ch and ch["name"] in hil_zone.SPEC_NAMES, f"channel {number} isn't the HIL zone's: {ch}"
         edited = bytearray(img)
-        cps_client.set_channel_name(edited, number, "HIL renamed" if ch["name"] != "HIL renamed" else "HIL renamed 2")
+        cps_client.set_channel_name(edited, number, "HIL renamed")
+        written["old"] = ch["name"]
         c.write_image(edited, region, reboot=False, base=img)    # write_sector reads the region back too
         back = c.read_image(region)
         d = cps_client.compare(edited, back, region)
         assert not d, f"read back differs at {[(hex(x), y, z) for x, y, z in d[:4]]}"
         return ch["name"], edited
-    old, edited = cps_session(radio, rename)
-    t_cps = time.monotonic() - t
-    new = cps_client.decode_channel(edited, number)["name"]
+    # From the write on, the name goes back whatever fails: a channel left renamed would stay outside the HIL zone
     try:
+        old, edited = cps_session(radio, rename)
+        t_cps = time.monotonic() - t
+        new = cps_client.decode_channel(edited, number)["name"]
         radio.wait_for(lambda c: c.get("channel_name") == new, timeout=3.0, what="the radio shows the edit")
         moved = fast(radio, lambda link: only_record_changed(link, before, number, edited))
     finally:
-        fast(radio, lambda link: name_back(link, number, old, before))
+        if "old" in written:
+            fast(radio, lambda link: name_back(link, number, written["old"], before))
     radio.wait_for(lambda c: c.get("channel_name") == old, timeout=3.0, what="the radio shows the old name")
     s = storage(radio)
     assert as_int(s["cps.commits"]) >= 1 and as_int(s["storage.errors"]) == 0, s
