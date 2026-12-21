@@ -9,7 +9,7 @@ image is built for the host's own architecture, so an Apple silicon Mac runs it 
 |---|---|---|
 | `rfoundry-arm-gcc15` | Arm GNU Toolchain 15.2.rel1, Arm's prebuilt release | `build-arm-gcc.sh` |
 | `rfoundry-csky-gcc15` | csky-elf GCC 15.2.0, built by `tools/build-csky-toolchain.sh` (`build-csky-gcc.sh 15.2.0`) | `build-csky-gcc.sh` |
-| `rfoundry-gcc15` | Both of the above in one image, for every board: the C-SKY tree as built, the Arm tree trimmed to C, LTO and the Cortex-M4, M7 and M33 hard-float multilibs (below) | `build-gcc.sh` |
+| `rfoundry-gcc15` | Both of the above in one image, for every board: the C-SKY tree as built, the Arm tree trimmed to C, LTO and the Cortex-M4, M7 and M33 hard-float multilibs, plus what `rfoundry` needs to flash (below) | `build-gcc.sh` |
 | `rfoundry-arm-ci` | The Arm toolchain CI pins, as `tools/install-arm-toolchain.sh` installs it (x86_64 only, no shell): CI copies it out instead of downloading Arm's archive | `build-arm-ci.sh` |
 
 Tags: `<version>-<yyyymmdd>` and `latest` for amd64; the same with `-arm64` for arm64 (`latest-arm64`). The images
@@ -45,9 +45,23 @@ organization for now: log in first (`gh auth token | container registry login gh
 tools/docker/toolchains/run.sh ghcr.io/radiofoundry/rfoundry-gcc15:latest-arm64 make BOARD=<radio>
 ```
 
-It holds what `make BOARD=<radio>` runs and nothing else: `make`, `python3` (standard library only), `git` and the two
-cross toolchains. Flashing, the host tests (`make -C tests/host`), the site and the rest of `tools/ci.sh` run on the
-host. `build-gcc.sh` makes it from the two toolchain images without rebuilding either. It keeps only the Arm multilibs
+It holds what `make BOARD=<radio>` runs (`make`, `python3`, `git` and the two cross toolchains) and what
+`tools/rfoundry` needs to flash (pyusb, pyserial, libusb and CA certificates, about 4 MB). The host tests
+(`make -C tests/host`), the site and the rest of `tools/ci.sh` run on the host. `build-gcc.sh` makes it from the two
+toolchain images without rebuilding either.
+
+Flashing from the image works only on a Linux host, which can pass the radio's USB bus or serial port in. Apple's
+`container` and Docker Desktop on a Mac run each container in a VM without USB or serial devices, so on a Mac flash
+with `rfoundry` installed natively ([tools/rfoundry](../../rfoundry/README.md)) or the web installer. On Linux, pass
+in the whole USB bus with a cgroup rule, so the radio is still reachable after it re-enumerates in its bootloader:
+
+```
+docker run --rm -it -v /dev/bus/usb:/dev/bus/usb --device-cgroup-rule='c 189:* rmw' -v "$PWD:$PWD" -w "$PWD" \
+	-e PYTHONPATH="$PWD/tools/rfoundry" ghcr.io/radiofoundry/rfoundry-gcc15:latest \
+	python3 -m rfoundry flash build/<radio>/rfoundry_<radio>.bin --board <radio>
+```
+
+A serial route passes the port instead: `--device /dev/ttyUSB0`. It keeps only the Arm multilibs
 in its `MULTILIBS` list, so a board on another Arm core needs that core's directory added there first.
 
 ### The C-SKY compiler CI uses, natively
