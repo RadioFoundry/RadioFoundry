@@ -65,14 +65,11 @@ def pytest_addoption(parser):
     g.addoption("--max-foff", type=float, default=500.0, help="Hz: largest carrier offset the TX tests accept")
     g.addoption("--allow-codeplug-write", action="store_true",
                 help="tests may write the radio's codeplug (marker codeplug_write): only the HIL zone's entries "
-                     "and scratch entries named HIL, taken back afterwards; the ID database tests back up the blocks "
-                     "they write")
+                     "and scratch entries named HIL, taken back afterwards; the ID database tests write the test ID list "
+                     "and leave it (nothing is backed up)")
     g.addoption("--keep-codeplug", action="store_true",
                 help="don't add or update the HIL zone (README.md, The HIL zone): the tests that need its channels "
                      "skip")
-    g.addoption("--iddb-backup-dir", default=None,
-                help="keep the ID database blocks test_iddb backs up here (default: the test's tmp directory, which "
-                     "pytest prunes after a few runs); outside the repository")
     g.addoption("--iddb-users", default=os.environ.get("RFOUNDRY_HIL_IDDB_USERS"), metavar="CSV",
                 help="RadioID's user list (user.csv, env RFOUNDRY_HIL_IDDB_USERS): test_iddb_whole_room writes it, "
                      "each text as the editor's default (callsign, first name, city, state), instead of a synthetic one")

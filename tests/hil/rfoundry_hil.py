@@ -454,7 +454,7 @@ class Radio:
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
-        self._vfo_found = None   # the VFO settings dmr_vfo saved, without pytest's cache (_kept)
+        self._vfo_found = None   # the VFO settings dmr_vfo found, in memory only (_kept)
         self._bands = None
         self._hil = None         # the HIL zone once set up (hil_zone_ensure)
 
@@ -975,25 +975,15 @@ class Radio:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
 
     # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
-    VFO_KEPT = "rfoundry-hil/dmr-vfo"      # pytest cache: the VFO's own settings while the run has them changed
-
     def _kept(self, state=None, clear=False):
-        """The VFO settings the session found, by radio UID in pytest's cache (state saves them, clear drops them),
-        so a run killed before its end still has them: the next run's radio fixture puts them back first
-        (dmr_vfo_put_back). Without the cache, this Radio's memory only."""
-        import hil_config
-        cache = getattr(hil_config.CONFIG, "cache", None)
-        every = (cache.get(self.VFO_KEPT, None) if cache is not None else None) or {}
-        key = str(self.uid)
-        if state is None and not clear:
-            return every.get(key, self._vfo_found)
+        """The VFO settings the session found (state keeps them, clear drops them), in memory only: HIL tests save
+        nothing of the radio's to disk. A run killed before its end leaves the VFO on the DMR test channel"""
         if clear:
-            every.pop(key, None)
             self._vfo_found = None
+        elif state is not None:
+            self._vfo_found = state
         else:
-            every[key] = self._vfo_found = state
-        if cache is not None:
-            cache.set(self.VFO_KEPT, every)
+            return self._vfo_found
         return None
 
     def _vfo_put(self, s):
@@ -1035,9 +1025,8 @@ class Radio:
         will do. A radio without the VFO or DMR skips (not_built).
 
         One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
-        code, slot, talk target and power are its own kept settings: the first call saves them (also in pytest's
-        cache), and the radio fixture puts them back at the end of the session, or at the start of the next run when
-        this one was killed. Between tests the VFO stays on the DMR test channel, so the next DMR test sets nothing."""
+        code, slot, talk target and power are its own kept settings: the first call keeps them in memory, and the radio
+        fixture puts them back at the end of the session (a run killed before then leaves the DMR test channel). Between tests the VFO stays on the DMR test channel, so the next DMR test sets nothing."""
         import hil_config
         cfg = hil_config.CONFIG
         if hz is None:
@@ -1096,8 +1085,8 @@ class Radio:
                              what="the DMR call ended in the radio")
 
     def dmr_vfo_put_back(self):
-        """The VFO's own settings as the session found them (dmr_vfo saved them), put back: by the radio fixture at
-        the end of the session, and at its start after a run killed before its end. Returns True when it had to."""
+        """The VFO's own settings as the session found them (dmr_vfo kept them), put back by the radio fixture at the
+        end of the session. Returns True when it had to."""
         s = self._kept()
         if s is None:
             return False
