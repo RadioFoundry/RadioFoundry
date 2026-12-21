@@ -17,6 +17,7 @@ from . import dfu as dfumod
 from . import release as relmod
 from . import origversion, serialflash, stubroute
 from . import anytone as atmod
+from . import stamp as stampmod
 
 EPILOG = """\
 examples:
@@ -318,6 +319,29 @@ def load_image(args, board_hint):
     mf.verify(m, image, board.id)
     warn("no manifest: treating %s as a local %s build (nothing to verify it against)" % (img_path, board.name))
     return board, m, image, None
+
+
+STAMP_WHY = {"given": "--model", "running": "the model the radio reports now, kept",
+             "identity": "the update mode's identity names it", "default": "the %s's own; --model names another"}
+
+
+def stamp_image(args, board, man, image, running=None, identity=None):
+    """The image with the radio's model in its image stamp (docs/spec/image-stamp.md), patched after the manifest check.
+    running: VERSION model= of the RadioFoundry the install replaces; identity: the update mode's identity
+    answer. A board with no look models, and an image without a stamp record, are written as they are."""
+    try:
+        given = stampmod.model_arg(board.stamp, getattr(args, "model", None))
+        model, why = stampmod.choose(board.stamp, given, running, identity)
+        if model is None:
+            return image
+        if stampmod.find(image, man) is None and why != "given":
+            say("stamp    the image has no image stamp (a build from before it): the radio shows %s" % board.name)
+            return image
+        out = stampmod.patch(image, model, man)
+    except stampmod.StampError as e:
+        raise UsageError(str(e))
+    say("stamp    model %s (%s)" % (model, STAMP_WHY[why] % board.name if why == "default" else STAMP_WHY[why]))
+    return out
 
 
 def stock_codec(stock, key, board=None):
@@ -887,6 +911,7 @@ def cmd_flash(args):
         codec_prof, codec_segs, key = codec_from_source(args, board, d, saved, None if merged else stock, merged,
                                                         sim_key)
 
+    image = stamp_image(args, board, man, image, running=(probe or {}).get("model"))
     p = planmod.make_plan(board, mf.segments(man, image), d.mode, codec_segs,
                           board.merge_windows(codec_prof) if codec_segs else None, vector_last=d.moves)
     say("")
@@ -1063,6 +1088,12 @@ def cmd_flash_stub(args, board, image, merged):
     if args.simulate:
         raise UsageError("--simulate does not cover the stub route")
     image, source = stub_codec_move(args, board, image, merged)
+    if board.stamp or args.model:
+        # the model the radio reports now; with no answer here the image stays blank, and stubtool, which asks the radio
+        # for its VERSION before the stub goes in, keeps the radio's model in it
+        probe = get_probe(args, log=lambda *a: None)
+        if args.model or (probe and "age_s" not in probe):
+            image = stamp_image(args, board, None, image, running=(probe or {}).get("model"))
     if merged and source is None:
         warn("the codec in this image is ignored: the stub route keeps the radio's own codec")
     if source is None and (args.codec == "merge" or (args.stock and args.codec == "auto")):
@@ -1139,6 +1170,7 @@ def cmd_flash_serial(args, board, man, app, slot):
     say("codec    %s: %s" % (mode.upper(), cwhy))
     if risk:
         warn(risk)
+    app = stamp_image(args, board, man, app, running=(probe or {}).get("model"))
     raw = sf.contiguous(board, app, slot if mode == planmod.MERGE else None)
 
     say("")
@@ -1191,7 +1223,7 @@ def _anytone_connect(args, board):
     """The radio in update mode: (Radio, model, variant code). Nothing is written."""
     for line in bootloader_steps_lines(board):
         say(line)
-    radio = atmod.Radio(atmod.open_port(args.port), log=say)
+    radio = atmod.Radio(atmod.open_port(args.port), log=say, hello=atmod.hello_of(board))
     radio.hello()
     model, hw, ver = radio.identify()
     got = atmod.variant_of(board, model)
@@ -1231,12 +1263,22 @@ def cmd_flash_anytone(args, board, man, data):
     say("plan:")
     say("  write %d bytes at 0x%08X through the update mode (%d frames)"
         % (len(data), board.app_base, atmod.frames_needed(len(data))))
+    if board.stamp or args.model:
+        say("  the model goes in the image stamp once the update mode answers (docs/spec/image-stamp.md)")
     say("")
     if args.dry_run:
         say("dry run: nothing was written")
         return 0
+    # a radio that runs RadioFoundry now keeps its model: asked before it goes into update mode
+    running = None
+    if (board.stamp or args.model) and not args.no_probe:
+        p = debuglink.probe() or state.recent_probe()
+        pb = boards.from_debuglink_name((p or {}).get("board") or "")
+        running = p.get("model") if pb is not None and pb.id == board.id else None
     radio, model = _anytone_connect(args, board)
     got = atmod.check_install(board, model, args.variant)
+    # the application starts the data, so the manifest's stamp offset holds there too
+    data = stamp_image(args, board, man, data, running=running, identity=model)
     note = board.variant_notice(got)
     if note:
         say("note: %s" % note)
@@ -1545,6 +1587,9 @@ def build_parser():
     f.add_argument("--variant", metavar="CODE", help="radios with a vendor update mode: the hardware variant you know "
                    "the radio is (board.toml [hardware] variants); refused if the radio says otherwise")
     f.add_argument("--no-verify", action="store_true", help="don't check the radio after it restarts")
+    f.add_argument("--model", metavar="MODEL", help="radios sold under several names: the model the radio shows (a "
+                   "look id or model from the board's registry entry). Default: the model the radio reports, else what "
+                   "its update mode's identity settles, else the board's own")
     f.add_argument("--no-version-read", action="store_true",
                    help="a radio whose hardware revision follows its original firmware (board.toml "
                         "[flash.original_version]): don't read that firmware's version before the bootloader")

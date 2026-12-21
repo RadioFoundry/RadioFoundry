@@ -114,6 +114,9 @@ def pytest_runtest_makereport(item, call):
     return report
 
 
+_live = None    # the session's radio once its fixture ran (restore_radio pauses its hold)
+
+
 @pytest.fixture(scope="session")
 def radio(pytestconfig):
     port = pytestconfig.getoption("--radio-port")
@@ -141,7 +144,10 @@ def radio(pytestconfig):
     if lang:
         print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
     r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
+    global _live
+    _live = r
     yield r
+    _live = None
     try:
         r.dmr_vfo_put_back()        # the VFO's own settings as the session found them (Radio.dmr_vfo)
     except (DebugLinkError, OSError, AssertionError) as e:
@@ -186,6 +192,13 @@ def restore_radio(request):
     # "ws", whose test puts the radio back where it was. test_ppp_link.py's "ppp" has PPP on the serial port, which
     # a debug link frame there would end (ppp.md 4); its tests change nothing
     if "radio" not in request.fixturenames or any(f in request.fixturenames for f in SERIAL_OFF):
+        if "radio" not in request.fixturenames and _live is not None:
+            # A test without the radio can run for minutes (test_bringup.py's): the session link lets go of its hold,
+            # whose link watch would otherwise restart the radio, and holds again at its next request
+            try:
+                _live.link.pause_hold()
+            except (DebugLinkError, OSError):
+                pass
         yield
         return
     r = request.getfixturevalue("radio")
@@ -219,6 +232,7 @@ def sdr_bench(pytestconfig):
                  wait_max=pytestconfig.getoption("--bench-wait-max"), api=pytestconfig.getoption("--bench-api"),
                  api_rx=pytestconfig.getoption("--bench-api-rx"),
                  api_level=pytestconfig.getoption("--bench-api-level"),
+                 api_tx_port=pytestconfig.getoption("--bench-api-tx-port"),
                  continue_on_bench_error=pytestconfig.getoption("--continue-on-bench-error"))
     if not b.api:
         skip("bench", "no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)")
@@ -226,22 +240,6 @@ def sdr_bench(pytestconfig):
         # Given and not there: the rig is broken, and every bench test would skip; the run stops (hil_run.py)
         raise RigError(f"bench board {b.api} (receive {b.api_rx}) not answering on the line protocol, with a TX "
                        "frequency and its receiver running")
-    yield b
-    b.remove_run_dirs()
-
-
-@pytest.fixture(scope="session")
-def sdr_bench_2(pytestconfig):
-    """A second bench transmitter (--bench-api-2), for a test that needs two signals at once"""
-    api = pytestconfig.getoption("--bench-api-2")
-    if not api:
-        skip("bench", "no second bench transmitter: give --bench-api-2 HOST[:PORT]")
-    b = SdrBench(allow_rf=pytestconfig.getoption("--allow-rf"), wait_max=pytestconfig.getoption("--bench-wait-max"),
-                 api=api, api_level=pytestconfig.getoption("--bench-api-level"),
-                 continue_on_bench_error=pytestconfig.getoption("--continue-on-bench-error"))
-    if not b.reachable():
-        skip("bench", f"the second bench board {b.api} not answering on the line protocol, with a TX frequency and "
-                      "its receiver running")
     yield b
     b.remove_run_dirs()
 
@@ -271,7 +269,6 @@ def hil_channels(request):
             raise AssertionError(f"no HIL channel {key!r} (hil_zone.specs)")
         if not isinstance(specs[key], tuple):
             skip("opt_in", f"HIL channel {key!r} {specs[key]}")
-
 
 @pytest.fixture
 def shots(pytestconfig, tmp_path):

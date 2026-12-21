@@ -106,7 +106,7 @@ import time
 
 import pytest
 
-from rfoundry_hil import duplex_channel, need_radio_tx, skip
+from rfoundry_hil import duplex_channel, need_radio_tx, skip, speech_file
 from rfoundry_debug import DebugLinkError, as_int
 from hil_config import rig
 
@@ -457,7 +457,7 @@ def test_dual_watch(radio):
     radio.wait_for(lambda v: v.get("zone_pos") == str(a), 1.0, what="back on the first channel")
 
 
-@pytest.mark.feature("dual_watch")
+@pytest.mark.feature("dual_watch", optional=True)    # a second receiver: most radios have one, and alternate
 def test_dual_watch_both_receivers(radio):
     """A radio with a second receiver gives it the channel not selected (dual.both), and keeps it: the main receiver
     stays on the selected one instead of alternating (radio-features.md 2.1)."""
@@ -1105,11 +1105,12 @@ def test_scan_every_mode(radio, sdr_bench, pytestconfig):
             import p25tool
             from test_p25 import RX_SRC, RX_TG, STORED_NAC
             p25tool.run(["gen", path, exp, "--nac", f"{STORED_NAC:x}", "--tg", RX_TG, "--src", RX_SRC,
-                         "--pairs", 16, "--lead", 96, "--tail", 48])
+                         "--pairs", 16, "--lead", 96, "--tail", 48,
+                         "--voice-file", speech_file(pytestconfig, "--imbe", 11)])
             with open(path, "rb") as f:
                 data = f.read()
             n = len(data) * 4
-            return sdr_bench.tx_start("fsk4", freq, None, max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
+            return sdr_bench.tx_start("fsk4", freq, None, air="p25", max_s=n / 4800 + 2, symbols=n, hex=data.hex(),
                                       shape="c4fm", clip_hz=4064)
         if mode == "ysf":
             # To the channel's receive DG-ID, repeated for a zone round or more inside the board's key-up
@@ -1123,12 +1124,13 @@ def test_scan_every_mode(radio, sdr_bench, pytestconfig):
         from test_nxdn import FSK4_HEX_MAX, RATES, SCAN_VOICE_FRAMES, SHAPE, STORED_RAN, TEST_UNIT
         baud, dev = RATES["4800"]
         nxdntool.run(["gen", path, exp, "--ran", STORED_RAN, "--group", 1, "--src", TEST_UNIT,
-                      "--voice-frames", SCAN_VOICE_FRAMES, "--lead", baud // 4])
+                      "--voice-frames", SCAN_VOICE_FRAMES, "--lead", baud // 4,
+                      "--voice-file", speech_file(pytestconfig, "--ambe", 9)])
         with open(path, "rb") as f:
             data = f.read()
         n = len(data) * 4
         assert n <= FSK4_HEX_MAX, f"the NXDN call holds {n} symbols, past {FSK4_HEX_MAX}"
-        return sdr_bench.tx_start("fsk4", freq, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
+        return sdr_bench.tx_start("fsk4", freq, None, air="nxdn", max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
                                   baud=baud, dev_hz=dev, clip_hz=4064)
 
     results = {}
@@ -1337,7 +1339,7 @@ def test_dual_watch_stops_on_call(radio, sdr_bench, pytestconfig):
 def test_dual_watch_second_receiver_dmr_bench(radio, sdr_bench, pytestconfig):
     need_scan(radio)
     if features(radio).get("dual.receivers") != "2":
-        skip("no_hw", "one receiver: dual watch alternates (test_dual_watch_stops_on_call)")
+        skip("other_board", "a test of two-receiver radios; this one alternates (test_dual_watch_stops_on_call)")
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     cc = int(pytestconfig.getoption("--dmr-cc"))
@@ -1395,7 +1397,7 @@ def test_dual_watch_second_receiver_dmr_bench(radio, sdr_bench, pytestconfig):
 def test_dual_watch_second_receiver_bench(radio, sdr_bench, pytestconfig):
     need_scan(radio)
     if features(radio).get("dual.receivers") != "2":
-        skip("no_hw", "one receiver: dual watch alternates (test_dual_watch)")
+        skip("other_board", "a test of two-receiver radios; this one alternates (test_dual_watch)")
     if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     if not hasattr(sdr_bench, "fm_tx_start"):

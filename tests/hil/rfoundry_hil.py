@@ -281,6 +281,31 @@ def skip_reason(kind, reason):
     return f"[{kind}] {reason}"
 
 
+# Symbol rate of each air a bench modem sends (bench API signal_modes.tx_air): NXDN at 4800 bit/s only
+AIR_BAUD = {"ysf": 4800, "p25": 4800, "nxdn": 2400}
+# Each air's frame sync as hex, where a frame starts (NXDN's is 20 bits)
+AIR_SYNC = {"ysf": "d471c9634d", "p25": "5575f5ff77ff", "nxdn": "cdf59"}
+AIR_FRAME = {"ysf": 120, "nxdn": 48}    # bytes a frame, sync included
+P25_FRAME = {0x0: 99, 0x3: 18, 0x5: 216, 0x7: 45, 0xA: 216, 0xF: 54}  # bytes by the NID's DUID: HDU TDU LDU1 TSDU LDU2 TDULC
+
+
+def air_frames(air, data):
+    """The whole frames of hex data, from its first sync: the lead and tail around them dropped (a bench modem sends
+    its own). Unchanged when no frame is found"""
+    sync, i = AIR_SYNC[air], data.find(AIR_SYNC[air])
+    while i > 0 and i % 2:
+        i = data.find(sync, i + 1)
+    if i < 0:
+        return data
+    end = i
+    while data.startswith(sync, end):
+        n = AIR_FRAME.get(air) or P25_FRAME.get(int(data[end + 15], 16) if end + 16 <= len(data) else -1)
+        if n is None or end + 2 * n > len(data):
+            break
+        end += 2 * n
+    return data[i:end] if end > i else data
+
+
 def skip(kind, reason, module=False):
     """Skip the running test (or fixture) as pytest.skip does, with its kind. module=True skips the whole module from
     its top level, as pytest.skip(allow_module_level=True)."""
@@ -1557,12 +1582,50 @@ def host_network(radio, own_id, timeout=30.0):
         yield link
 
 
+SCAN_CHANCE_S = 1.0     # a scan stop with a call on air this long has time to probe (700 ms) and hear the call
+SCAN_CARRIER_DBM = -100 # the scan's carrier gate at the default squelch (radio_sm.h RADIO_DMR_SQL_L1_DBM + 4 steps)
+
+
 def scan_calls(kind, zone_size, calls=4):
-    """How many bench calls a scan test sends before it gives up: calls for dual watch (two channels); for a zone scan
-    enough more that they span several passes over the zone. With nothing heard a pass takes about 150 ms per
-    channel (RADIO_SCAN_DWELL_MS plus the retune), and a test call is on air about 1.5 s of every 12 s, so one call
-    per four channels."""
+    """How many chances a scan test gives the scan: calls on air while the scan was on the channel. Dual watch has two
+    channels, so a few; a zone scan more, one per four channels, since the scan may reach the channel at the end of a
+    call and leave before its probe ends."""
     return calls if kind == "dual" else max(calls, zone_size // 4)
+
+
+def scan_until_held(radio, kind, zone_size, number, section, start, calls=4, timeout=None):
+    """Sends bench calls (start() starts one and returns its job) until the scan holds on channel number, or dual
+    watch on a radio with a second receiver (dual.both=1) hears the call there (<section>.rx=1 or a new
+    <section>.rx_calls; that receiver takes the other channel and the main one hears the call with no hold). A call counts as a
+    chance only when the scan stopped on that channel and the radio read the call there (rssi_dbm at or above
+    SCAN_CARRIER_DBM) for SCAN_CHANCE_S from the stop's start: a pass over a busy zone (other channels' carriers make
+    the scan probe each for 700 ms) can outlast a call, a stop at the call's end has no time to probe, and a source too
+    weak for the gate gives no chance at all. Gives up after scan_calls chances, or three times as many calls. Returns
+    (the view that held or None, calls sent, chances)."""
+    want = scan_calls(kind, zone_size, calls)
+    held, sent, chances = None, 0, 0
+    calls0 = as_int(radio.link.view([section]).get(section + ".rx_calls"), 0)
+    while held is None and chances < want and sent < 3 * want:
+        job = start()
+        sent += 1
+        came = heard = None
+        chance = False
+        while held is None and not job.req.done.is_set():
+            v = radio.link.view(["core", "features", section])
+            now = time.monotonic()
+            if v.get("channel_number") != str(number):
+                came = heard = None
+                continue
+            came = now if came is None else came
+            if (as_int(v.get("rssi_dbm")) or -200) >= SCAN_CARRIER_DBM:
+                heard = now
+            chance = chance or (heard is not None and heard - came >= SCAN_CHANCE_S)
+            if v.get("scan_phase") == "hold" or (v.get("dual.both") == "1" and (
+                    v.get(section + ".rx") == "1" or as_int(v.get(section + ".rx_calls"), 0) > calls0)):
+                held = v
+        job.wait(timeout)
+        chances += chance
+    return held, sent, chances
 
 
 @contextlib.contextmanager
@@ -1603,11 +1666,12 @@ class SdrBench:
     Nothing transmits unless the run allowed it (--allow-rf)."""
 
     def __init__(self, allow_rf=False, lease_max=300, wait_max=None, api=None, api_rx=None, api_level=None,
-                 continue_on_bench_error=False):
+                 api_tx_port=None, continue_on_bench_error=False):
         self.api = api
         self.continue_on_bench_error = continue_on_bench_error  # a transmit fault warns instead of stopping the run
         self.api_rx = api_rx or api
         self.api_level = api_level      # the board's transmit level 0-255 (None: its own; an SDR ignores it)
+        self.api_tx_port = api_tx_port  # the board's transmit port, 1 or 2 (bench-api.md 14.11; None: port 1)
         self.power_dbm = None           # an SDR's level, dBm at its antenna (None: its own); the steps are exact
         self.dev_scale = None           # the DMR deviation, a share of the standard's (0.5-1.5; None: 1)
         self.lease_max = lease_max
@@ -1666,6 +1730,12 @@ class SdrBench:
         """True when the receive board decodes while the TX board keys: a second board, or one board that runs duplex
         jobs (a half-duplex board says why it can't in info.jobs.bench_repeater)"""
         return self.api_rx != self.api or not (self._api_info().get("jobs") or {}).get("bench_repeater")
+
+    def _port1_only(self, what):
+        """A job the board keys on port 1 only (bench-api.md 14.11) skips when the radio is cabled to port 2: it
+        would go out where the radio isn't"""
+        if self.api_tx_port not in (None, 1):
+            skip("bench", f"{what} keys on the bench board's port 1 only; this run sends on port {self.api_tx_port}")
 
     @staticmethod
     def _api_fail(e, what):
@@ -1735,6 +1805,8 @@ class SdrBench:
         key_s: the longest single key-up the job asks for, checked against the board's max_key_s (a repeater's
         or a listen job's length is not one)."""
         L = self._line()
+        if tool == "bench_repeater" and not rx:
+            self._port1_only("a repeater")
         if self.api_level is not None and tool in ("bench_tx", "bench_repeater"):
             args = f"--power {self.api_level} {args}"
         if self.power_dbm is not None and tool in ("bench_tx", "bench_repeater"):
@@ -1761,6 +1833,8 @@ class SdrBench:
                "wait_max": self.wait_max}
         if board == self.api:           # the lease's session is the TX board's; another board has none of ours
             req["session"] = self._api_session
+        if tool == "bench_tx" and not rx and self.api_tx_port is not None:
+            req["tx_port"] = self.api_tx_port
         if expect_s:
             req["expect_s"] = round(float(expect_s), 1)
         p = _LineJob(L, L.address(board), req, ambe_dir, on_fault=None if rx else self._tx_fault)
@@ -1782,21 +1856,33 @@ class SdrBench:
         return p
 
     # ── a bench board's transmitter (the line protocol's tx op, the gateway's bench-api.md 14.6) ──
-    def tx_start(self, mode, freq, program, max_s=10.0, audio=None, **fields):
+    def tx_start(self, mode, freq, program, max_s=10.0, audio=None, air=None, **fields):
         """The TX board's signal mode (fm, am: its info's signal_modes) on freq (MHz), started in the background:
         program is a list of segments ({"kind": "tone", "hz": 1000, "s": 2}, "fsk", "dtmf", "sweep", "noise",
         "silence"), fields the mode's others (FM: ctcss, dcs, dev_hz, sub_dev_hz, lead_s, tail_s, repeat; AM: depth
         ...; None left out). audio (FM): (rate, int16 samples) sent as the input, played where the program has a
         {"kind": "pcm"} segment, or as the whole program when program is None. Returns once the board keyed: a _LineTx whose wait() gives the board's done record. Needs
-        the lease (tests mark it bench_service and rf). A board without the mode skips."""
+        the lease (tests mark it bench_service and rf). A board without the mode skips. air (fsk4: ysf, p25, nxdn):
+        hex is whole frames of that air; a board whose modem sends the air (signal_modes.tx_air) takes them without
+        the shape fields, and skips a rate other than the air's standard one."""
         name = mode.upper()
         if not self.allow_rf:
             raise RigError(f"the bench board's {name} transmitter keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
-        modes = (self._api_info().get("signal_modes") or {}).get("tx", [])
+        signal = self._api_info().get("signal_modes") or {}
+        modes = signal.get("tx", [])
         if mode not in modes:
             skip("bench", f"the bench board {self.api} doesn't transmit {name} (its signal modes: {modes or 'none'})")
+        if air is not None and air in (signal.get("tx_air") or []):
+            # The board's modem shapes the air's standard signal itself
+            if fields.get("baud") not in (None, AIR_BAUD[air]):
+                skip("bench", f"the bench board {self.api} sends {air.upper()} at {AIR_BAUD[air]} baud only, "
+                              f"not {fields['baud']}")
+            for k in ("shape", "baud", "dev_hz", "symbols", "clip_hz"):
+                fields.pop(k, None)
+            fields["air"] = air
+            fields["hex"] = air_frames(air, fields.get("hex") or "")
         L = self._line()
         self._api_reach(freq)
         self._api_claim(freq)
@@ -1811,6 +1897,8 @@ class SdrBench:
             req["pcm"] = {"rate": int(rate), "samples": len(data) // 2}
         if self.api_level is not None:
             req["power"] = self.api_level
+        if self.api_tx_port is not None:
+            req["tx_port"] = self.api_tx_port
         if mode == "fsk4":
             # A bench board can lose about the first 30 ms of a keying: lead with carrier so no symbols go there
             fields.setdefault("lead_s", 0.04)
@@ -1853,6 +1941,7 @@ class SdrBench:
         slots: the answer's first burst this many 30 ms slots after the end burst's start, end: terminator or block,
         to, from: bench-api.md). It holds the board's transmitter until mssim_disarm() or `seconds`. Needs the lease and
         --allow-rf; a board without the responder skips."""
+        self._port1_only("the confirmed data responder")
         if not self.allow_rf:
             raise RigError("the bench board's confirmed data responder keys up: needs --allow-rf")
         self._tx_check(freq)
@@ -2003,6 +2092,13 @@ class SdrBench:
             modes = self._api_info().get("signal_modes") or {}
             skip("bench", f"the bench board {self.api} doesn't send arbitrary FSK4 symbols (transmit modes "
                           f"{modes.get('tx') or 'none'}, airs only {modes.get('tx_air') or 'none'})")
+
+    def need_tx_mode(self, mode):
+        """Skip (bench) unless the TX board has the signal mode (tx_start's own check, made before any codeplug work)"""
+        modes = (self._api_info().get("signal_modes") or {}).get("tx", [])
+        if mode not in modes:
+            skip("bench", f"the bench board {self.api} doesn't transmit {mode.upper()} (its signal modes: "
+                          f"{modes or 'none'})")
 
     def can_fsk4_rx(self):
         """True when the receive board has a 4-level FSK receiver (the rx op, mode fsk4)"""
