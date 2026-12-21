@@ -12,6 +12,7 @@
 #include <string.h>
 #include "sim/ui_sim.h"
 #include "ui/ui_app.h"
+#include "ui/ui_svc.h"
 #include "ui/ui_screens.h"
 #include "ui/gfx.h"
 #include "ui/i18n.h"
@@ -2463,6 +2464,35 @@ static void no_battery_checks(void)
 	}
 }
 
+// The channel page has a Battery saver row only while the saver is on in Settings, on any kind of channel (#1794).
+// From the top row, Up goes round to the last ones: Zones is the 4th, Scan and the saver come before it
+static void channel_saver_checks(void)
+{
+	static const struct { const char *name; bool saver; const char *script; } cases[] = {
+		{ "off, FM channel", false, "dlpos:2 ok 5 ok expect:screen=channel up up up up expect:focus=Zones "
+		  "up expect:focus=Scan expect:hides=Battery_saver" },
+		{ "off, DMR channel", false, "ok 5 ok expect:screen=channel up up up up expect:focus=Zones "
+		  "up expect:focus=Scan expect:hides=Battery_saver" },
+		{ "on, FM channel", true, "dlpos:2 ok 5 ok expect:screen=channel up up up up expect:focus=Zones "
+		  "up expect:focus=Battery_saver expect:shows=On up expect:focus=Scan" },
+		{ "on, DMR channel", true, "ok 5 ok expect:screen=channel up up up up expect:focus=Zones "
+		  "up expect:focus=Battery_saver expect:shows=On up expect:focus=Scan" },
+		{ "on, turned off for the channel", true, "dlpos:2 ok 5 ok up up up up up expect:focus=Battery_saver "
+		  "ok expect:focus=Battery_saver expect:hides=On expect:shows=Off long:ok expect:writes=1" },
+	};
+	char err[300];
+	for (int g = 0; g < sim_geom_count; g++) {
+		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			ui_svc_setting_set(UI_SET_BATTERY_SAVER, cases[i].saver);
+			if (!sim_run(cases[i].script, err, sizeof err)) {
+				printf("FAIL channel battery saver %s [%s]: %s\n", cases[i].name, sim_geoms[g].name, err);
+				fails++;
+			}
+		}
+	}
+}
+
 // A key with the backlight off only wakes it, except PTT, Monitor and Emergency, which act at once: Emergency sends
 // only its long press, so waking on it alone would lose the alarm
 static void dark_key_checks(void)
@@ -2853,6 +2883,7 @@ int main(void)
 	vfo_split_dmr_checks();
 	fm_duplex_home_checks();
 	no_battery_checks();
+	channel_saver_checks();
 	dark_key_checks();
 	volume_bar_checks();
 	title_row_checks();

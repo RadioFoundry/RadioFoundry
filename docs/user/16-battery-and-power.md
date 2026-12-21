@@ -83,7 +83,8 @@ These stop the battery saver:
 
 - a key press, monitor, scan or VOX;
 - a DMR channel, or hotspot mode;
-- a channel the codeplug marks "no battery saving".
+- a channel the codeplug marks "no battery saving". To change this on the radio, turn on the battery saver, then open the
+  channel's [settings](07-channels-zones-vfo.md#editing-a-channel) and select **Battery saver**.
 
 ## Auto power off
 
