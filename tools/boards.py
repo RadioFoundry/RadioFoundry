@@ -2516,6 +2516,8 @@ def self_test():
         shutil.copy(os.path.join(ROOT, "Makefile"), tmp)
         os.makedirs(os.path.join(tmp, "boot"))
         shutil.copy(os.path.join(ROOT, "boot", "boot.mk"), os.path.join(tmp, "boot"))
+        os.makedirs(os.path.dirname(os.path.join(tmp, FLASH_PARTS_SRC)))
+        shutil.copy(os.path.join(ROOT, FLASH_PARTS_SRC), os.path.join(tmp, FLASH_PARTS_SRC))
         shutil.copytree(os.path.join(ROOT, "tools", "rfoundry", "rfoundry"), os.path.join(tmp, "tools", "rfoundry", "rfoundry"))
         for t in CODEC_TOOLS:
             open(os.path.join(tmp, "tools", t + ".py"), "w").close()
