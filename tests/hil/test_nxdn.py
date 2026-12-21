@@ -33,6 +33,7 @@ slicer (mode fsk4) is not used: at 2400 baud it loses frames of an over the disc
 - at least as many frames as the over's length gives, less MISSING_FRAMES (80 ms a frame at both rates);
 - voice frames handed on; at most MAX_CRC_FAIL SACCH and FACCH1 CRC failures;
 - on the radio: nxdn.tx_calls one more, no nxdn.tx_underruns.
+- With the default digital start tone, one permit when enabled and the tone volume is up, otherwise none.
 Skipped where the radio's air interface can't transmit the rate (`nxdn.fit4800` / `nxdn.fit9600` without TX).
 
 test_nxdn_rx_from_bench[9600|4800] (opt-in: --allow-rf --allow-service-stop --nxdn-mhz MHz; the bench transmits, the
@@ -319,7 +320,8 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
                                what=f"NXDN at {rate} bit/s on the VFO")
             assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
             radio.lowest_power()
-            over = key_over(radio, sdr_bench, mhz, rate, v)
+            with radio.check_talk_permit():
+                over = key_over(radio, sdr_bench, mhz, rate, v)
         finally:
             L.nxdn_settings(**old)
     check_over(over, rate, TEST_RAN, TEST_UNIT, TEST_GROUP)

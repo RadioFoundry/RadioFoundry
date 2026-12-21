@@ -23,6 +23,7 @@ for the host) decodes the symbols. Pass criteria:
 - at least as many frames as the over's length gives, less MISSING_FRAMES (100 ms a frame);
 - voice frames handed on; at most MAX_FICH_FAIL FICH failures;
 - on the radio: ysf.tx_calls one more, no ysf.tx_underruns.
+- With the default digital start tone, one permit when enabled and the tone volume is up, otherwise none.
 Skipped where the radio's air interface can't transmit YSF (`ysf.fit` without TX) or the radio has no callsign
 (`ysf.callsign` empty: PTT is refused, ysf.md 5.2). Parametrized by what PTT sends: [dn] DN (DT 2), [vw] VW (DT 3,
 ysf.md 5.5: the full-rate vocoder encodes the mic; `ysf.vw_tx_encoded` grows, no `ysf.vw_tx_dropped`).
@@ -352,7 +353,8 @@ def tx_over(radio, sdr_bench, pytestconfig, vw, before=None):
         if before is not None:
             before()
         v0.update(radio.view(["ysf", "ysf_rx"]))
-        lines, stats, grew = key_off_air(radio, sdr_bench, mhz, v0, lambda: radio.ptt_for(PTT_S))
+        with radio.check_talk_permit():
+            lines, stats, grew = key_off_air(radio, sdr_bench, mhz, v0, lambda: radio.ptt_for(PTT_S))
     print(f"\nysf tx ({'VW' if vw else 'DN'}): radio {grew}; decoded {stats}")
     return lines, stats, v0, grew
 

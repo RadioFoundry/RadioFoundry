@@ -318,17 +318,11 @@ static void beep(radio_sm_t *sm, uint8_t b)
 _Static_assert(SIG_EV_COUNT == 3, "radio_settings_t.sig_* hold three events");
 _Static_assert(SIG_STEPS == 10, "radio_settings_t.sig_hz / sig_ms hold ten steps");
 
-// P25 and NXDN share the DMR start tone (#803). YSF shares their key-up path but has no talk permit.
-static inline bool permit_mode(uint8_t mode)
-{
-	return mode == RADIO_MODE_DMR || mode == RADIO_MODE_P25 || mode == RADIO_MODE_NXDN;
-}
-
-// Where the event's tone goes on this channel's mode (sig_out_t)
+// P25, NXDN and YSF share the DMR start tone for voice calls (#803). FM has its own signaling tones.
 static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
 {
 #if CONFIG_SIG_TONES
-	return permit_mode(sm->view.ch.mode) ? sm->set.sig_dmr[ev] : sm->set.sig_fm[ev];
+	return sm->view.ch.mode == RADIO_MODE_FM ? sm->set.sig_fm[ev] : sm->set.sig_dmr[ev];
 #else
 	(void)sm;
 	(void)ev;
@@ -1981,7 +1975,7 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 #define DMR_END_WAIT_MS		400u
 #endif
 
-// The talk permit, DMR's and the air modes' (P25, NXDN: air_talk)
+// The talk permit, DMR's and the air modes' (P25, NXDN, YSF: air_talk)
 #if CONFIG_DMR || CONFIG_AIR
 // The talk permit before keying (CAP_BEEP_NOT_ON_AIR): the hold's minimum covers the beep's start (beep_busy is true
 // from beep_play on); the hold lasts while the beep plays or its audio is still in the board's buffers, so none of it
@@ -1992,9 +1986,6 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 // talk permit is on), else the start of transmission tone's sequence when it is set to sound there
 static bool permit_local(const radio_sm_t *sm)
 {
-	if (!permit_mode(sm->view.ch.mode)) {
-		return false;
-	}
 	return sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT ? sm->set.talk_permit : sig_local_on(sm, SIG_EV_BEGIN);
 }
 
@@ -7367,7 +7358,8 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 		deny(sm, TXDENY_REFUSED);	// AIR_TX_DONE already: the tick switches off
 		return;
 	}
-	if ((board.caps & CAP_BEEP_NOT_ON_AIR) == 0) {
+	// Only voice calls have PTT held here. A YSF room command also keys the transmitter.
+	if (sm->ptt && (board.caps & CAP_BEEP_NOT_ON_AIR) == 0) {
 		permit_play(sm, BEEP_TX_PERMIT);	// the voice goes on air now (else it played before keying: air_talk)
 	}
 	air_poll(sm);			// the engine's transmit state in the view now, not at the next tick

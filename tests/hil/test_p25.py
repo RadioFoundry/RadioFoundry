@@ -362,25 +362,9 @@ def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
         if src == 0:        # no P25 unit ID set: the radio's DMR ID
             src = as_int(radio.view(["dmr"]).get("dmr.own_id")) or 0
         group = v.get("p25.unit_call") != "1"
-        tones = radio.view(["features"])
-        permit = radio.view(["audio"]).get("beep.talk_permit")
-        job, grew = key_over(radio, sdr_bench, mhz, v)
-        played = (as_int(radio.view(["features"]).get("beep.played")) or 0) - (as_int(tones.get("beep.played")) or 0)
+        with radio.check_talk_permit():
+            job, grew = key_over(radio, sdr_bench, mhz, v)
     check_over(p25_decode(job), nac, tg, src, group, grew)
-    check_permit(tones, permit, played)
-
-
-def check_permit(tones, permit, played):
-    """The talk permit over one over: played once when the switch (permit, beep.talk_permit) is on and the tone volume
-    isn't 0, else not at all. Judged after the decode, so an over that failed on air says that first"""
-    if tones.get("beep.built") != "1" or permit is None:
-        print("talk permit: not judged (firmware without beeps or without beep.talk_permit)")
-        return
-    want = 1 if permit == "1" and as_int(tones.get("set.beep_level")) else 0
-    print(f"talk permit: switch {permit}, tone volume {tones.get('set.beep_level')}, beep.played +{played}")
-    assert played == want, (f"beep.played +{played} over the over, expected {want}: the talk permit "
-                            f"{'should play once' if want else 'should not play'} (a custom DMR start tone "
-                            f"set to Off or On air plays none on the speaker)")
 
 
 # Optional: only a build without the P25 voice codec can run it, and the default build has the codec

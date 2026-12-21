@@ -8391,7 +8391,7 @@ static void test_p25_permit(void)
 	dl_text_t t;
 	dl_text_init(&t, dl, sizeof dl);
 	debuglink_view_audio(&t);
-	CHECK(strstr(dl, "beep.talk_permit=1\n") != NULL);
+	CHECK(strstr(dl, "beep.talk_permit=1\n") != NULL && strstr(dl, "beep.start_default=1\n") != NULL);
 	ui_svc_apply(UI_SET_TALK_PERMIT, 0);
 	run(20);
 	dl_text_init(&t, dl, sizeof dl);
@@ -8426,6 +8426,9 @@ static void test_p25_permit(void)
 	sr.sig_ms[SIG_EV_BEGIN][0] = 10;
 	radio_set_settings(&sr);
 	run(20);
+	dl_text_init(&t, dl, sizeof dl);
+	debuglink_view_audio(&t);
+	CHECK(strstr(dl, "beep.start_default=0\n") != NULL);
 	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
 	beep_get_stats(&b1);
@@ -11915,25 +11918,84 @@ static void test_ysf_no_callsign(void)
 	kv_serial++;
 	run(50);
 	CHECK((sm.view.ysf.flags & RADIO_YSF_NO_CALL) == 0);
-	// YSF shares the key-up path but has no talk permit, even on boards that play it before keying.
-	uint32_t caps = board.caps;
-	for (int before = 0; before < 2; before++) {
-		beep_stats_t b0, b1;
-		board.caps = before ? caps | CAP_BEEP_NOT_ON_AIR : caps & ~CAP_BEEP_NOT_ON_AIR;
-		beep_get_stats(&b0);
-		req(RREQ_PTT, 1);
-		beep_get_stats(&b1);
-		CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed0 + 1 + before);
-		CHECK(b1.played == b0.played && sm.air_permit_ms == 0);
-		run(100);
-		req(RREQ_PTT, 0);
-		for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
-			run(10);
-	}
-	board.caps = caps;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed0 + 1);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
+		run(10);
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
 	run(50);
+}
+
+// Both YSF voice modes use the digital talk permit. Only a held press may key after the short tone.
+static void test_ysf_permit(void)
+{
+	uint32_t caps = board.caps;
+	beep_stats_t b0, b1;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ 0 };
+	air_nofit = false;
+	codec_present = true;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	aud.feed = true;
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+
+	for (int vw = 0; vw < 2; vw++) {
+		CHECK(ui_svc_ysf_set(0, 0, vw != 0, 3));
+		run(100);
+		CHECK(sm.view.ysf.tx_vw == (vw != 0));
+		board.caps &= ~CAP_BEEP_NOT_ON_AIR;
+		beep_get_stats(&b0);
+		req(RREQ_PTT, 1);
+		beep_get_stats(&b1);
+		CHECK(sm.view.state == RS_TX && hw.keyed && b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT);
+		run(300);
+		req(RREQ_PTT, 0);
+		run(600);
+
+		board.caps |= CAP_BEEP_NOT_ON_AIR;
+		int calls = hw.tx_calls;
+		beep_get_stats(&b0);
+		req(RREQ_PTT, 1);
+		beep_get_stats(&b1);
+		CHECK(!hw.keyed && sm.air_permit_ms != 0 && b1.last == BEEP_TX_PERMIT_SHORT);
+		run(400);
+		beep_get_stats(&b1);
+		CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == calls + 1 && b1.played == b0.played + 1);
+		req(RREQ_PTT, 0);
+		run(600);
+
+		calls = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		run(10);
+		CHECK(sm.air_permit_ms != 0);
+		req(RREQ_PTT, 0);
+		run(1500);
+		CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_calls == calls && sm.air_permit_ms == 0);
+	}
+
+	// No permit requested, so there is no hold even when the board cannot play beeps on air.
+	ui_svc_apply(UI_SET_TALK_PERMIT, 0);
+	run(20);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.keyed && b1.played == b0.played);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	ui_svc_apply(UI_SET_TALK_PERMIT, 1);
+	board.caps = caps;
+	aud.feed = false;
 }
 
 // A far call of ms, DN or VW
@@ -12500,8 +12562,12 @@ static void test_ysf_wx(void)
 	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
 	yfar_begin(0);
 	data0 = yfar.rx.stats.data_frames;
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
 	radio_req_ysf_wx(YSF_WX_CONNECT, 27299, NULL);
+	beep_get_stats(&b1);
 	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == keyed0 + 1);
+	CHECK(b1.played == b0.played && sm.air_permit_ms == 0);	// a data command has no talk permit
 	radio_ysf_wx(&w);
 	CHECK(w.asked == 1 && w.asked_cmd == YSF_WX_CONNECT);
 	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
@@ -15532,6 +15598,7 @@ int main(void)
 #if CONFIG_YSF
 	test_ysf_wx();
 	test_ysf_no_callsign();
+	test_ysf_permit();
 	test_ysf_vw();
 #if CONFIG_POSITION
 	test_ysf_gps();

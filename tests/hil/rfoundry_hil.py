@@ -849,6 +849,21 @@ class Radio:
         self.go_home()
         return lang
 
+    @contextlib.contextmanager
+    def check_talk_permit(self):
+        """Count speaker beeps during one digital voice transmission on the VFO with the default start tone."""
+        before = self.view(["audio", "features"])
+        yield
+        if before.get("beep.built") != "1" or "beep.talk_permit" not in before:
+            print("Firmware lacks talk permit diagnostics. The tone was not checked.")
+            return
+        if before.get("beep.start_default") != "1":
+            print("The default digital start tone could not be confirmed. The tone was not checked.")
+            return
+        played = int(self.view(["features"])["beep.played"]) - int(before["beep.played"])
+        want = int(before["beep.talk_permit"] == "1" and int(before["set.beep_level"]) > 0)
+        assert played == want, f"Expected {want} talk permit beep(s), counted {played}"
+
     def ptt_for(self, seconds):
         try:
             self.link.ptt_for(seconds)

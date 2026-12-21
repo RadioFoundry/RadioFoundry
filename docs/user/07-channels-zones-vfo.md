@@ -473,6 +473,9 @@ and room nodes hear it as they hear a commercial portable.
 - **Voice**: quick settings tile **6** changes what PTT sends, DN or VW. Home's "TX DG 00" line ends in
   what goes out: "DN", "DN+GPS" (with your position) or "VW". A call heard shows what it is before its callsign: "DN: N1ABC", "VW: N1ABC", or "DATA: N0RPT" for room data. Tuning in to a VW call after its start, the voice plays but the
   callsign is known only at the call's end: VW names its sender at its start and its end.
+- For both DN and VW voice calls, **PTT** plays the [talk permit tone](09-dmr.md#the-talk-permit-tone) when
+  enabled. If your radio plays the tone before transmitting, releasing **PTT** during the tone cancels the call.
+  Room commands do not play the tone.
 - PTT sends with DG-ID 0, your callsign and your radio ID. The callsign is the one set for YSF, in **Settings > My radio > YSF
   callsign** or the Codeplug Editor. The radio name isn't used. Without one, Home says "No callsign", and PTT shows
   "No callsign set".
