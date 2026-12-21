@@ -199,9 +199,11 @@ zone's list ([Editing a zone](#editing-a-zone)), or use **Copy here** there to m
 Change power, squelch, tone, bandwidth, timeslot, color code or mode with quick settings. Then hold **OK** on Home or
 in quick settings. The radio writes the channel in the background and shows "Saved to channel".
 
-A channel can have its own squelch level, which you set in the channel editor on the website. On such a channel, the
-squelch is saved in the channel. Level 0 (always open) can't be saved there, so the radio saves level 1 instead. On
-any other channel, the squelch is saved as the radio's default squelch.
+A channel can have its own squelch level, which you set in the channel editor on the website. The editor's levels go
+from 1 to 21 and the radio's from 1 to 9, so the radio uses about half the number: 10 in the editor is level 5 on the
+radio, and 17 or higher is level 9. On such a channel, the squelch is saved in the channel. Level 0 (always open)
+can't be saved there, so the radio saves level 1 instead. On any other channel, the squelch is saved as the radio's
+default squelch.
 
 A save that fails shows "Couldn't save: ..." and the change stays for now only.
 
