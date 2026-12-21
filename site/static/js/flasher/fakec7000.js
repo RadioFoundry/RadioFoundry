@@ -42,7 +42,8 @@
 // pages differ between the two (faults.iapBlankCal: erased on both); the second SoC's loader leaves a "Read" unanswered
 // now and then. An Erase sent while a read is open fails as on the radio. Erase, then one acknowledged page after another
 // and the checksum (iap.js write) put the image in that SoC's application area; the radio then stays in update mode.
-// Outside update mode the radio answers the same read in full for the main SoC (its NAND). unplug() and plug() pull the cable
+// faults.iapRate: the loader's UART at that rate, so a cable far from it garbles and loses bytes (IAP_CLEAN). Outside
+// update mode the radio answers the same read in full for the main SoC (its NAND). unplug() and plug() pull the cable
 // out and put it back: the page's stream is lost, as a real port's is, and a new one is offered.
 //
 // The stock firmware and codec here are random bytes shaped like the real ones: no vendor code is in RadioFoundry.
@@ -78,6 +79,11 @@ const runtimeVersion = (build, variant) => {
 // sector, so the simulated radio answers a whole-chip read without holding the chip
 const BLANK_SECTOR = new Uint8Array(SECTOR).fill(0xFF);
 const BLANK_CRC = crc32(BLANK_SECTOR);
+// The update mode loader at another rate than the cable's (faults.iapRate): within IAP_CLEAN of it everything arrives
+// whole; further off every IAP_GARBLE_EVERY-th byte to the host arrives garbled and every IAP_LOSE_EVERY-th byte to the
+// radio is lost; beyond IAP_SILENT nothing gets through. A page left short ends the write after IAP_TIMEOUT_MS
+const IAP_CLEAN = 0.025, IAP_SILENT = 0.06, IAP_GARBLE_EVERY = 9, IAP_LOSE_EVERY = 30000, IAP_TIMEOUT_MS = 7000;
+
 class SparseNand {
 	constructor(size = 0x10000000) {
 		this.length = size;
@@ -356,7 +362,9 @@ export class FakeC7000 {
 		// badWrite: how many of the next WRITEs (op 0x0E) leave a bit wrong in their sector; writeStatus: the status every
 		// WRITE answers instead (0x0F write protected, 0x0C flash busy too long), 0 = none; probeDamage: how many of the
 		// link check's frames (op 0x0E, flag 0x80) arrive damaged (the stub answers BADSUM)
-		this.faults = { flip: 0, misplace: [], silentAfterReset: false, romEcho: false, romNak: false, romAckHigh: false, slowCable: 0, deafCable: false, badWrite: 0,
+		this.iapLost = 0;
+		this.iapGarbled = 0;
+		this.faults = { iapRate: 0, flip: 0, misplace: [], silentAfterReset: false, romEcho: false, romNak: false, romAckHigh: false, slowCable: 0, deafCable: false, badWrite: 0,
 			writeStatus: 0, nandEcc: [], iapBlankCal: false, probeDamage: 0, ...faults };
 		this.rand = rng(11);
 		this.state = "off";		// off | rom | booting | firmware | stub | bfloader
@@ -397,8 +405,12 @@ export class FakeC7000 {
 			clear() { s.buf = new Uint8Array(0); },
 			take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
 			async write(data) {
-				const d = data.slice();
+				let d = data.slice();
 				if (radio.faults.deafCable) return;
+				const off = radio.iapOff();
+				if (off > IAP_SILENT) return;
+				// bytes framed too far off: now and then one lost
+				if (off > IAP_CLEAN) d = d.filter(() => ++radio.iapLost % IAP_LOSE_EVERY !== 0);
 				if (radio.faults.slowCable) setTimeout(() => radio.receive(d), radio.faults.slowCable);
 				else radio.receive(d);
 			},
@@ -410,6 +422,9 @@ export class FakeC7000 {
 	// Each reply arrives when a cable at 115200 baud (times speed) would have carried it, in order
 	send(bytes) {
 		const s = this.stream, now = performance.now();
+		const off = this.iapOff();
+		if (off > IAP_SILENT) return;
+		if (off > IAP_CLEAN) bytes = bytes.map((b) => (++this.iapGarbled % IAP_GARBLE_EVERY ? b : b ^ 0x5A));
 		this.wireFree = Math.max(now, this.wireFree || 0) + (bytes.length * 1000) / (11520 * this.speed);
 		const gen = this.gen;
 		setTimeout(() => {
@@ -419,6 +434,13 @@ export class FakeC7000 {
 
 	stop() {
 		this.stream.closed = true;
+	}
+
+	// How far the cable's rate is from the update mode loader's (faults.iapRate, its UART's real rate), as a share; 0 outside
+	// update mode or with no rate set
+	iapOff() {
+		const r = this.faults.iapRate;
+		return r && this.state === "iap" ? Math.abs(this.stream.baud / r - 1) : 0;
 	}
 
 	// ---- power and resets
@@ -522,6 +544,18 @@ export class FakeC7000 {
 		if (this.state === "iap") {
 			this.inb = concat(this.inb, data);
 			while (this.iapFeed());
+			// a page that stays short: the loader gives up on the write and waits for a new Erase
+			if (this.iapPhase === "pages" && this.inb.length) {
+				clearTimeout(this.iapTimer);
+				const gen = this.gen;
+				this.iapTimer = setTimeout(() => {
+					if (this.gen !== gen || this.state !== "iap" || this.iapPhase !== "pages" || !this.inb.length) return;
+					this.inb = new Uint8Array(0);
+					this.iapPhase = null;
+					this.events.push("iap timeout");
+					this.send(new TextEncoder().encode("TimeOut!ChecksumI\0\0\0\0Flash operation fail!\r\n"));
+				}, IAP_TIMEOUT_MS / this.speed);
+			}
 			return;
 		}
 		if (this.state === "firmware" && this.softReset && this.faults.silentAfterReset) return;
@@ -753,7 +787,7 @@ export class FakeC7000 {
 	screen() {
 		if (this.state === "off") return "off";
 		if (this.state === "iap") return this.iapPhase === "erase" ? `IAP_${this.iapSoc} erasing` : this.iapPhase === "pages" ? `IAP_${this.iapSoc} writing`
-			: this.iapPhase === "done" ? `IAP_${this.iapSoc} Rec Done!` : `IAP_${this.iapSoc}`;
+			: this.iapDone ? `IAP_${this.iapSoc} Rec Done!` : `IAP_${this.iapSoc}`;
 		if (this.state === "firmware") return this.firmware() === "rfoundry" ? "RadioFoundry" : this.firmware() === "empty" ? "blank" : "original firmware";
 		return this.state;
 	}
@@ -794,7 +828,7 @@ export class FakeC7000 {
 	iapFeed() {
 		const ib = this.inb, enc = (x) => new TextEncoder().encode(x);
 		if (ib.length) this.iapRequestAt = Date.now();
-		if (this.iapPhase === "erase" || this.iapPhase === "done") {
+		if (this.iapPhase === "erase") {
 			this.inb = new Uint8Array(0);
 			return 0;
 		}
@@ -810,7 +844,8 @@ export class FakeC7000 {
 				this.send(enc("kyd"));
 				return 1;
 			}
-			this.iapPhase = "done";
+			this.iapPhase = null;	// as on the radio: the loader answers requests again after a write
+			this.iapDone = true;
 			this.fwKind = null;
 			if (this.iapSoc === "B") this.rx2.stock = !this.hasMark(this.rx2.progmem);
 			this.events.push(`written ${this.iapSoc}`);
@@ -843,6 +878,7 @@ export class FakeC7000 {
 			const soc = this.iapSoc, gen = this.gen;
 			this.iapWrite = { want: u32be(ib, 15) + 1, k: 0, sum: 0 };
 			this.iapPhase = "erase";
+			this.iapDone = false;
 			this.send(enc("  IAPV1.08BZSRMar 28 202508:43:56"));
 			const flash = this.socFlash(soc);
 			flash.fill(0xFF, 0xC000, Math.min(flash.length, 0x1FD000));
