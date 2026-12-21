@@ -61,7 +61,7 @@ void USBD_LP_CAN0_RX0_IRQHandler(void)
 	tud_int_handler(0);
 }
 
-// The same serial as the flash stub's and the first stage's (gd32_uid_hex), cut to len
+// The same serial as the flash stub's and the BL2's (gd32_uid_hex), cut to len
 void gd32_usb_serial_number(char *buf, uint8_t len)
 {
 	char s[25];

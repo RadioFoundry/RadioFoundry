@@ -905,6 +905,12 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		dl_text(t, "dmrip.built=0\n");
 #endif
 		break;
+	case DL_VIEW_APRS_RX:
+		debuglink_view_aprs(2, t);
+		break;
+	case DL_VIEW_FOTA:
+		debuglink_view_fota(t);
+		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP
 		usrp_net_view(t);

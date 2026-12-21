@@ -50,7 +50,7 @@ platform. `make -C tests/host check-run` (part of `run`) fails when a test in `T
 group; a program a test script drives (a simulated peer) goes in `HELPERS` instead. Build without warnings; ci.sh
 fails on any. A parser of bytes from outside (USB, the air, the network) also gets a fuzz loop with `fuzz.h`.
 
-A test of one board's own code (its calibration reader, its pin tables, its first stage) lives with the board, in
+A test of one board's own code (its calibration reader, its pin tables, its BL2) lives with the board, in
 `boards/<b>/tests/`. Its `host.mk` adds the test to `TESTS` and to the `run-boards::` target. `tests/host` includes
 every `boards/*/tests/host.mk`; a fragment names its own files through `HERE := $(dir $(lastword $(MAKEFILE_LIST)))`
 in its prerequisites, and its recipes use `$<` and `$^`, since `HERE` changes with the next fragment. The binaries are built in `tests/host/` like the rest.

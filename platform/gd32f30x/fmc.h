@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD32F30x / AT32F403A internal flash erase and program (fmc.c), shared by the flash stub, the first stage and the
+// GD32F30x / AT32F403A internal flash erase and program (fmc.c), shared by the flash stub, the BL2 and the
 // application's FOTA area (iflash_gd32.c). Callers apply their own safety rules; these only drive the controller.
 // A build names its clock and the work done while an erase runs: FMC_MS (default hal_millis) and FMC_POLL (none)
 #ifndef FMC_H

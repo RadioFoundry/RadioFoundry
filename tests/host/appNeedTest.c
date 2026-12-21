@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The first stage's memory check (platform/cortexm/app_need.h): an image refused only on a chip that reports less SRAM
+// The BL2's memory check (platform/cortexm/app_need.h): an image refused only on a chip that reports less SRAM
 // or flash than the image needs; an unknown field (0, 0xFFFF) in either word passes
 #include <stdio.h>
 #include "../../platform/cortexm/app_need.h"

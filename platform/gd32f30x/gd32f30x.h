@@ -145,13 +145,16 @@ typedef enum {
 #define RCU_CFG0_APB1PSC_MASK	(7u << 8)
 #define RCU_CFG0_APB1PSC_DIV2	(4u << 8)
 #define RCU_CFG0_APB2PSC_MASK	(7u << 11)
+#define RCU_CFG0_APB2PSC_DIV2	(4u << 11)
 #define RCU_CFG0_ADCPSC_MASK	((3u << 14) | (1u << 28))
 #define RCU_CFG0_ADCPSC_DIV6	(2u << 14)	// with ADCPSC[2] clear
+#define RCU_CFG0_ADCPSC_DIV4	(1u << 14)	// with ADCPSC[2] clear
 #define RCU_CFG0_PLLSEL		(1u << 16)	// the PLL runs from HXTAL (through PREDV0), not IRC8M / 2
 #define RCU_CFG0_PREDV0		(1u << 17)	// HXTAL / 2 into the PLL
 #define RCU_CFG0_PLLMF_MASK	((0xFu << 18) | (1u << 27) | (1u << 30))
 #define RCU_CFG0_USBDPSC_MASK	((3u << 22) | (1u << 29))
 #define RCU_CFG0_USBDPSC_DIV2_5	(2u << 22)	// CK_PLL / 2.5: 48 MHz from 120 MHz
+#define RCU_AT32_CFG_PLLRANGE	(1u << 31)	// AT32F403A only: a PLL output above 72 MHz
 
 // The PLL multiplier field for x mul (2..63): PLLMF[3:0] at 18, PLLMF[4] at 27, PLLMF[5] at 30 (the user manual's
 // table: x2..x16 are 0..14 with PLLMF[4] clear, x17..x32 are 0..15 with it set; x33..x63 set PLLMF[5])
@@ -417,7 +420,7 @@ typedef struct {
 #define USBD_BASE		0x40005C00u
 #define USBD_PMA_BASE		0x40006000u
 
-// The 96-bit unique ID as 24 hex digits: RadioFoundry's USB serial number, kept by the flash stub and the first stage so
+// The 96-bit unique ID as 24 hex digits: RadioFoundry's USB serial number, kept by the flash stub and the BL2 so
 // the host keeps the port's name
 static inline void gd32_uid_hex(char out[25])
 {

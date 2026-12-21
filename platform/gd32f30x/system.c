@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD32F30x system services (hal_system.h): chip identity, memory reads, reboot (to the first stage's loader with
+// GD32F30x system services (hal_system.h): chip identity, memory reads, reboot (to the BL2's loader with
 // CONFIG_FOTA). No ROM bootloader entry from software
 #include <string.h>
 #include "config.h"
@@ -35,6 +35,11 @@ static void read(uint32_t addr, void *dst, size_t n)
 
 static bool mem_window(unsigned i, hal_mem_window_t *w)
 {
+	if (i == 4u) {
+		// The density word (flash and SRAM size) and the unique ID, for tools that size the chip
+		*w = (hal_mem_window_t){ 0x1FFFF7E0u, 0x1FFFF7F3u, false };
+		return true;
+	}
 	return cortexm_mem_window(i, w, GD32_FLASH_SIZE_KB);
 }
 

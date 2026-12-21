@@ -7,6 +7,8 @@ line tool and Python module (tools/rfoundry_gps.py and tests/hil use the WebCont
     rfoundry_ws.py --radio 12.0.39.20                         the hello and every message after it, as JSON lines
     rfoundry_ws.py --radio 12.0.39.20 "status?changes" gps    send these first (the radio's requests, in words)
 
+tools/fota/fota_push.py --port ws://RADIO sends FOTA updates through it.
+
 The radio takes one /ws client: while this runs, the radio's own page and takRF get 503."""
 import argparse
 import base64

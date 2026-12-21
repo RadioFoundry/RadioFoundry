@@ -106,7 +106,7 @@ typedef void (*vector_t)(void);
 	MemManage_Handler, \
 	BusFault_Handler, \
 	UsageFault_Handler, \
-	(vector_t)(uintptr_t)APP_MARK, (vector_t)(uintptr_t)__mem_need, 0, 0,	/* reserved: for the first stage (app_need.h) */ \
+	(vector_t)(uintptr_t)APP_MARK, (vector_t)(uintptr_t)__mem_need, 0, 0,	/* reserved: for the BL2 (app_need.h) */ \
 	SVC_Handler, \
 	DebugMon_Handler, \
 	0, \

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // hal_system_t.reboot on a Cortex-M radio: a system reset, after the transmitter is off and the restart cause marked.
-// HAL_REBOOT_LOADER only with a first stage (CONFIG_FOTA) and the kept restart word it reads (boot/stage.c)
+// HAL_REBOOT_LOADER only with a BL2 (CONFIG_FOTA) and the kept restart word it reads (boot/stage.c)
 #ifndef REBOOT_CM_H
 #define REBOOT_CM_H
 

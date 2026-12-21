@@ -121,6 +121,8 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 | Spec | Covers |
 |---|---|
 | [stub-entry.md](stub-entry.md) | The stub entry: loading the flashing tools' RAM monitor at run time, with or without the debug link |
+| [fota.md](fota.md) | FOTA updates: staging, the transfer engine, deltas, the BL2's install and rollback, the host tool |
+| [image-stamp.md](image-stamp.md) | The record an installer fills in the image: a model the radio can't read |
 | [stub-stm32f4.md](stub-stm32f4.md) | The STM32F4 flash stub: entry from RadioFoundry, USB, protocol, safety rules, update order |
 
 ## Reliability

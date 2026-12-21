@@ -23,7 +23,7 @@
    "flash_end": 135266304,
    "restore_end": 135266304,
    "app_region": [
-    134242304,
+    134258688,
     135266304
    ],
    "sectors": [
@@ -1903,7 +1903,10 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": [
+    16384,
+    "00c00020"
+   ],
    "codec_tool": null,
    "codec_stock": [],
    "codec_from": [],
@@ -1989,6 +1992,10 @@
      "D578UVA"
     ]
    },
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -4533,7 +4540,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": null,
    "codec_stock": [],
    "codec_from": [],
@@ -4619,6 +4626,10 @@
      "D578UVA"
     ]
    },
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -4696,7 +4707,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": [
+   "bl2": [
     4096,
     "2c1101c0"
    ],
@@ -4801,6 +4812,10 @@
     ]
    },
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     6
@@ -4898,7 +4913,7 @@
     }
    ],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
     "0314efd4c62625661a2d693261ae682dff8a1b075a30620f3dbda4be065de32d",
@@ -4983,6 +4998,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     8,
@@ -5039,7 +5058,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
    "codec_from": [],
@@ -5112,6 +5131,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5171,7 +5194,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
    "codec_from": [],
@@ -5245,6 +5268,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5327,7 +5354,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
    "codec_from": [],
@@ -5396,6 +5423,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5466,7 +5497,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": [
+   "bl2": [
     4096,
     "2c1101c0"
    ],
@@ -5539,6 +5570,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     6
@@ -5611,7 +5646,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": [
+   "bl2": [
     4096,
     "2c1101c0"
    ],
@@ -5695,6 +5730,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5785,7 +5824,7 @@
     }
    ],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
     "e1a1a11a84d9afd2d2ceed61be8395e32a8034785abd0be0236478f7d8609f43",
@@ -5868,6 +5907,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [
     {
      "name": "BAND",
@@ -5974,7 +6017,7 @@
    ],
    "protect": [],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
     "79a561eda2f5843334ea5974f5de511b6e172a1643f9163806d54a94404f0f09@md9600",
@@ -6093,6 +6136,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     5
@@ -6191,7 +6238,7 @@
     }
    ],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
     "75e4d470b451cb5d191a647c0836c71801433b826cc4a7fe2c48d750036bd98e",
@@ -6290,6 +6337,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [
     {
      "name": "POWER",
@@ -6364,7 +6415,7 @@
     }
    ],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
    "codec_from": [],
@@ -6431,6 +6482,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   }

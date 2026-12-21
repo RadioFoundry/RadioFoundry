@@ -86,9 +86,11 @@ static void cmd1(const st7735_bus_t *b, uint8_t c, uint8_t v)
 	b->data(&v, 1);
 }
 
-// Runs a table inside a session; pauses end the session so the bus is free while the panel settles
-static void run_table(const st7735_bus_t *b, const uint8_t *t, uint32_t len)
+// Runs a table inside a session; pauses end the session so the bus is free while the panel settles. True when the
+// table sent SLPOUT, with its own wait after it
+static bool run_table(const st7735_bus_t *b, const uint8_t *t, uint32_t len)
 {
+	bool slpout = false;
 	uint32_t i = 0;
 	while (i + 1 < len) {
 		uint8_t c = t[i];
@@ -101,11 +103,13 @@ static void run_table(const st7735_bus_t *b, const uint8_t *t, uint32_t len)
 			continue;
 		}
 		b->cmd(c);
+		slpout |= c == CMD_SLPOUT;
 		if (n > 0) {
 			b->data(&t[i], n);
 		}
 		i += n;
 	}
+	return slpout;
 }
 
 static void put_range(const st7735_bus_t *b, uint8_t c, uint16_t first, uint16_t last)
@@ -138,19 +142,24 @@ static void setup(const st7735_t *p, bool pulse)
 	b->delay_ms(20);
 
 	b->begin();
+	bool slpout;
 	if (type <= 1) {
-		run_table(b, init_st7735, sizeof(init_st7735));
+		slpout = run_table(b, init_st7735, sizeof(init_st7735));
 	} else {
-		run_table(b, init_unlock_a, sizeof(init_unlock_a));
+		slpout = run_table(b, init_unlock_a, sizeof(init_unlock_a));
 		cmd1(b, 0xFD, type == 2 ? 0x4F : 0x40);
-		run_table(b, init_unlock_b, sizeof(init_unlock_b));
+		slpout |= run_table(b, init_unlock_b, sizeof(init_unlock_b));
 	}
 	cmd1(b, CMD_MADCTL, madctl_by_type[type] ^ p->madctl_xor);
 	cmd1(b, CMD_COLMOD, 0x05);	// 16 bits per pixel
 	b->cmd(CMD_INVOFF);		// the reset's state, for a panel not reset (st7735_invert)
-	b->cmd(CMD_SLPOUT);
-	b->end();
-	b->delay_ms(120);
+	if (slpout) {
+		b->end();		// awake since the table's SLPOUT and its wait: another would cost 120 ms more
+	} else {
+		b->cmd(CMD_SLPOUT);
+		b->end();
+		b->delay_ms(120);
+	}
 
 	// Clear the panel RAM, hidden rows included, before the display turns on
 	st7735_fill_raw(p, 0, 0, p->col_offset + p->width, p->row_offset + p->height, 0x0000);

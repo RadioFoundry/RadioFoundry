@@ -25,7 +25,9 @@ Code: `hal/hal_watchdog.h`, `core/app/watchdog.c` (the feed), `platform/stm32f4/
 `vApplicationIdleHook` (`configUSE_IDLE_HOOK` is on in every platform's `FreeRTOSConfig.h`) calls
 `watchdog_idle(hal_millis())` on every pass of the idle loop. It feeds the watchdog and notes how long the idle task
 was away since its last pass: the longest such gap since start is `watchdog.max_gap_ms` on the debug link (6). That
-number shows how close legitimate work comes to the timeout.
+number shows how close legitimate work comes to the timeout. Then the hook calls `hal_idle_wait()`, which stops the
+core until the next interrupt (the tick at the latest) on a platform whose clock keeps time through that wait; elsewhere
+the call returns at once and the idle loop spins.
 
 | Phase | Who feeds |
 |---|---|

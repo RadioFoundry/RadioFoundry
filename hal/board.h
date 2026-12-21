@@ -30,6 +30,7 @@
 #include "hal_rx2.h"
 #include "hal_temp.h"
 #include "hal_hwopt.h"
+#include "hal_fota.h"
 #include "hal_traits.h"
 
 typedef struct {
@@ -88,6 +89,14 @@ typedef struct {
 
 typedef struct {
 	const char *name;
+	// Optional: the model the radio finds itself where the image stamp is blank (docs/spec/image-stamp.md), such as in
+	// the flash past this image; NULL or "" for none (the name shows)
+	const char *(*model_found)(void);
+	// Optional, with model_found: a 16-byte flash word no install, update or FOTA stage writes (the top of the flash),
+	// where the radio keeps the model it found, read while the stamp is blank; erased (0xFF) until then. model_program
+	// programs it once; false on a refusal
+	const volatile uint8_t *model_word;
+	bool (*model_program)(const volatile uint8_t *word, const uint8_t src[16]);
 	uint32_t caps;
 	const band_t *bands;
 	uint8_t band_count;
@@ -241,6 +250,11 @@ typedef struct {
 #if RFOUNDRY_HWOPTS
 	const hal_hwopt_t *hwopts;
 	uint8_t hwopt_count;
+#endif
+	// Optional: the FOTA staging area and the application region (hal_fota.h, docs/spec/fota.md). NULL: none. Only in a
+	// CONFIG_FOTA build
+#if defined(CONFIG_FOTA) && CONFIG_FOTA
+	const hal_fota_t *fota;
 #endif
 } board_t;
 

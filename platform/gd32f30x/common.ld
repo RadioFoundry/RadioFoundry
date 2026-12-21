@@ -59,7 +59,7 @@ SECTIONS
 	} >RAM AT> FLASH
 	/* the end of the .bin (the last section copied into it): the support info's image hash runs __app_base .. here */
 	__image_end = _sidata + SIZEOF(.data);
-	/* What the image needs, for the first stage (platform/cortexm/app_need.h, vector table entry 8): SRAM up to KEPT's
+	/* What the image needs, for the BL2 (platform/cortexm/app_need.h, vector table entry 8): SRAM up to KEPT's
 	 * end, flash up to the image's end or a board's __flash_need_end */
 	__ram_need_kb = (ORIGIN(KEPT) + LENGTH(KEPT) - ORIGIN(RAM) + 1023) / 1024;
 	__flash_need_kb = ((DEFINED(__flash_need_end) ? __flash_need_end : __image_end) - 0x08000000 + 1023) / 1024;

@@ -402,6 +402,8 @@ from `aprs` to `aprs_rx` (47), as `aprs` with a position outgrew a reply. Each r
 | 43 | `ysf_rx` | YSF's voice paths and receive options, split from `ysf`: VW's counters `ysf.vw vw_bits` (voice frames, bits their codes corrected), `ysf.voice_switches voice_waits` (the PCM stream handed between the vocoders; voice frames that came before it was), V/D mode 1's `ysf.vd1 vd1_bits vd1_bad` (voice frames, bits their code corrected, frames whose first code word failed; [ysf.md](ysf.md) 3.6), the full-rate voice path's `ysf.vw_frames vw_bad vw_concealed vw_underruns vw_overflows vw_peak vw_tx_encoded vw_tx_dropped vw_mic_peak`, and with `CONFIG_AIR_RX_ADAPT` the soft modem's options ([air-interface.md](air-interface.md) 6.1) `ysf.rx_eq rx_tone_on` (running now), `ysf.rx_tone` (Hz notched, 0.0 none), `ysf.rx_eq_center` (x 16384) `rx_eq_resets rx_tone_blocks rx_tone_picks rx_bench_off`. DN's voice path is the DMR side's (`ambe.*` in `dmr_stats`). `ysf.built` 0 without `CONFIG_YSF`. RESET_COUNTERS zeroes the counters |
 | 44 | `ysf_rooms` | YSF's rooms ([ysf.md](ysf.md) 9) `ysf.wx_asked wx_asked_cmd` (commands sent, the last one's `YSF_WX_*`), `ysf.wx_serial wx_kind wx_connected wx_node wx_node_call wx_room wx_rooms wx_rooms_total` (the node's last reply), `ysf.wx_raw_len wx_raw_end wx_raw` (the last data transmission heard: its bytes, the end marker + 1 or 0, and its first 80 bytes in hex, as received until the next transmission starts). `ysf.built` 0 without `CONFIG_YSF` |
 | 45 | `bt` | the Bluetooth module ([bluetooth.md](bluetooth.md)): `bt.built` (0 without `CONFIG_BT`, and nothing else) `bt.present` (0 without a module, and nothing else after it) `bt.state` (`hal_bt_state_t`) `bt.scanning bt.audio bt.links bt.link_gen bt.name_default bt.module bt.name`, `bt.link.<n>=<address>,<kind>` per linked device (`hal_bt_kind_t`); in `CONFIG_BT_HOSTLINK` builds the raw log's last 8 lines as 3.31 LINES gives them (`bt.raw_seq`, `bt.raw.<n>`) |
+| 46 | `fota` | FOTA updates ([fota.md](fota.md)): `fota.built` (0 without `CONFIG_FOTA`, and nothing else) `fota.area` (1: the board has a staging area) `fota.unsigned` (`CONFIG_FOTA_UNSIGNED`), the record's `fota.rec` (state, [fota.md](fota.md) 4) `fota.rec_value`, the transfer's `fota.xfer` (0 idle, 1 receiving, 2 verifying, 3 ready, 4 failed) `fota.kind` (0 full, 1 delta) `fota.len fota.have fota.chunks`, VERIFY's `fota.phase fota.done fota.total` and `fota.fail` (the status that stopped it) |
+| 47 | `aprs_rx` | the APRS receiver and the newest message, split from `aprs` for the reply size: `aprs.built aprs.rx_built`; in RX builds `aprs.rx_peak` (largest sample since the path started: 0 = only silence) `rx_bits` (tone decisions) `rx_hdlc_frames rx_fcs_errors rx_aborts` (the HDLC decoder's) `rx_start_fails` (starts the board's receive path refused, or a receive rate over the build's `AFSK_RATE_MAX`; tried again 1 s later), `aprs.rx_src_blocks rx_src_lost` (the board's receive audio blocks taken and lost to a late read, `hal_afsk_t.rx_stats`; 0 where not counted), `aprs.msg_from msg_text` (the newest received message, when there is one). Built without APRS: `aprs.built=0` |
 
 With `CONFIG_KEY_ASSIGN` and at least one assignable key, `link` also reports `key.first.bit` (the first
 `board.side_keys` entry, for KEY kind 1) and `key.first.press` (its saved `keyfn_t`, [ui.md](ui.md#31-key-assignment)).
@@ -597,6 +599,7 @@ Request: mode u8, token u32. Reply: the status and a reason byte.
 |---|---|
 | 0 | normal reset (`NVIC_SystemReset`; on the HR_C7000 a watchdog reset, transmitter off first ([watchdog.md](watchdog.md) 3)): the vendor bootloader runs, then the application |
 | 1 | ROM DFU: reset, then straight into ST's system-memory bootloader (USB DfuSe, `0483:DF11`). Only at RDP level 0 |
+| 2 | loader: reset, then the BL2's loader instead of the application ([boot/README.md](../../boot/README.md)). Only on a radio whose BL2 keeps a restart word (`board.mk` `BOOT_KEPT`), in a build with the crash log (`CONFIG_CRASH_LOG`) |
 
 The token must be the low 32 bits of the chip UID (INFO_CHIP offset 7), so a stray frame can't reboot the radio.
 The checks, at the request and again just before the reset:
@@ -608,6 +611,7 @@ The checks, at the request and again just before the reset:
 | 3 | transmitting: radio state TX, or the hotspot sending (both modes) |
 | 4 | the chip info could not be read |
 | 5 | (logged only) the ROM DFU flag could not be stored in the backup register |
+| 6 | mode 2 in a build without a BL2 or the crash log |
 
 On OK the reply goes out first and the firmware resets 250 ms later. If a check fails at that point (a PTT came
 in), it logs `debuglink: reboot ... aborted` and stays up. Mode 1 stores a flag in an RTC backup
@@ -858,7 +862,7 @@ a radio with one SoC, INFO answers no flags and the rest `DL_ST_UNAVAILABLE`.
 | Op | Name | Arguments | Reply / effect |
 |---|---|---|---|
 | 0 | INFO | none | flags u8: bit 0 a second receiver, 1 it answers, 2 the update bridge is there, 3 so is RESTART, 4 so is FORWARD |
-| 1 | BRIDGE | token u32 | about 100 ms after the reply: the second SoC is sent to its first stage, and the cable is bridged to it ([rx2-link.md](rx2-link.md) 4). Never returns; the radio restarts when the host has been quiet for a while |
+| 1 | BRIDGE | token u32 | about 100 ms after the reply: the second SoC is sent to its BL2, and the cable is bridged to it ([rx2-link.md](rx2-link.md) 4). Never returns; the radio restarts when the host has been quiet for a while |
 | 2 | RESTART | token u32 | the second SoC restarts |
 | 3 | FORWARD | command u8, its payload (at most 62 bytes: the request's 64 less the op and the command) | status OK (0), then the second SoC's reply payload, its own status first ([rx2-link.md](rx2-link.md) 2.3). `DL_ST_UNAVAILABLE` (4) when it is down or did not answer within 1 s. No token: the second SoC never transmits |
 
@@ -1216,6 +1220,23 @@ before it. Bytes outside the printable range show as `.`. Tunnel payloads are no
 
 `rfoundry_debug.py bt at "AT+CONN?"` reads `bt.raw_seq`, sends the line, waits 0.5 s (`--wait`) and prints the lines
 logged after it. `bt lines` prints the whole log.
+
+### 3.33 FOTA
+
+`DL_CMD_FOTA` (`0x2B`) carries FOTA updates ([fota.md](fota.md)) on every host link port: USB, a UART cable and the
+Bluetooth host link (section 8). Built with `CONFIG_FOTA`. The request payload is the transfer engine's request,
+operation first, and the reply payload is its reply, status first: the operations, layouts and status codes are in
+[fota.md](fota.md) 7. The engine's own codes (0x10 and up) are reply statuses here too.
+
+| Item | Behavior |
+|---|---|
+| Request size | 272 bytes in `CONFIG_FOTA` builds, so a DATA request (9 bytes and a 256-byte chunk) fits one frame |
+| STATUS | The bitmap fills the listener's reply room (less over Bluetooth); the host asks again from where it ended |
+| INSTALL | Refused with status 0x16 while the battery is low or critical ([fota.md](fota.md) 5). The token and the gate are REBOOT's (3.11): refused while transmitting or with a wrong token, with REBOOT's reason. Accepted: the reply goes out, then the radio restarts into the BL2 |
+| Over the air (section 7) | Refused (status 7), as every flash write is (7.3). A FOTA carrier on the DMR IP port is planned separately |
+
+`tools/fota/fota_push.py` is the host side ([fota.md](fota.md) 9). The `fota` view section (43) shows the record and the
+transfer.
 
 ## 4. Safety
 

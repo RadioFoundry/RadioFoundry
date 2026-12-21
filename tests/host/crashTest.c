@@ -255,7 +255,7 @@ static void test_reset(void)
 	CHECK(strcmp(crash_why_name(CRASH_WHY_POWER_KEY), "power_key") == 0);
 	CHECK(strcmp(crash_why_name('?'), "other") == 0);
 	CHECK(strcmp(crash_why_name(CRASH_WHY_LOADER), "loader") == 0);
-	// The first stage's loader: asked once, the word then a plain software restart; nothing else asks for it
+	// The BL2's loader: asked once, the word then a plain software restart; nothing else asks for it
 	volatile uint32_t w = CRASH_BOOT_SOFT_TAG | CRASH_WHY_LOADER;
 	CHECK(crash_loader_asked(&w) && w == CRASH_BOOT_SOFT);
 	CHECK(!crash_loader_asked(&w) && w == CRASH_BOOT_SOFT);

@@ -175,7 +175,7 @@ nobody asked for isn't read as software's.
 | `N` | `capture_fault` | a fault inside a capture: no record |
 | `W` | `power_key` | the power key, after a standby the board holds in a loop |
 | `O` | `power_off` | the reset into a standby the board holds after the restart, or into and out of the charging screen (radio-features.md 5.5) |
-| `L` | `loader` | the restart into the first stage's loader (debug link REBOOT mode 2). The first stage clears the mark to `S` before running the loader |
+| `L` | `loader` | the restart into the BL2's loader (debug link REBOOT mode 2). The BL2 clears the mark to `S` before running the loader |
 
 The debug link's view section `reset` (23) shows it with or without a record: `reset.cause`, `reset.flags` (the chip's
 register as read, 0 without one), `reset.uptime_ms`, `reset.warm`, `reset.why`.
@@ -410,7 +410,7 @@ before the watchdog resets, with the UI and radio tasks in its snapshot and at l
 again.
 `tests/host/crashCaptureTest.c`: `crash_capture.c` on a stand-in RTOS; every way in (a fault record, a stack
 overflow, out of heap, an assertion inside the capture) calls `board_rf_safe` first, with interrupts off, before the
-store and the restart; the snapshot's order, the running and idle tasks left out, names cut, the count of the rest. A board with a first stage tests that it drives the transmitter pins off (`boards/<id>/tests/`).
+store and the restart; the snapshot's order, the running and idle tasks left out, names cut, the count of the rest. A board with a BL2 tests that it drives the transmitter pins off (`boards/<id>/tests/`).
 `tests/host/dmrDataServiceTest.c` (`testUdpSend`): the UDP mailbox. `tests/host/radioCoreTest.c`
 (`test_ui_settings`): the two settings through the UI service, their clamps, and that they leave the theme, Up/Down
 and the accent alone. `tests/host/uiFlowTest.c` ("C crash ..."): the screen, Send to, the three modes after a
@@ -445,13 +445,13 @@ Where it is called:
 | Software reset | `reboot()` (normal and ROM DFU) before `NVIC_SystemReset`; the ROM DFU entry at start-up (`stm32_sysboot_check`) | `hrc_restart`, before the loader's clocks and the flash controller are put back |
 | Stub entry | `stm32_enter_stub` (replaces `board_stub_prepare`) | `enter_stub`, before the PIC, watchdog and flash controller changes |
 | Start-up | first thing in `main()`, before the ROM DFU check and the clocks | first thing in `main()`, before `hrc_clock_init` |
-| First stage (a board that has one) | | `boot/<id>/boot.c` drives the TX supplies and PA selects low and the RX supply high right after the power latch, before it offers the handshake (it may wait there for a host) |
+| BL2 (a board that has one) | | `boot/<id>/boot.c` drives the TX supplies and PA selects low and the RX supply high right after the power latch, before it offers the handshake (it may wait there for a host) |
 
 The GD32F30x takes the STM32F4's paths: `cm_fault` (`platform/cortexm/crash_cm.c`), the capture, `reboot()` in
 `system.c`, first thing in `main()`; it has no stub entry or ROM DFU entry yet.
 
 Every reboot request (the debug link's REBOOT, the CPS's reset, the storage UI) goes through `board.system->reboot`, so
-it is covered by the reset row. The time from power-on to the first `board_rf_safe` is the vendor bootloader's (and, on a board with a first stage, its handful of instructions), which RadioFoundry can't change.
+it is covered by the reset row. The time from power-on to the first `board_rf_safe` is the factory bootloader's (and, on a board with a BL2, its handful of instructions), which RadioFoundry can't change.
 
 Unverified on hardware: that each radio's transmitter actually stops (current and RF) at a crash while keyed, and that
 the DAC B write before `hrc_clock_init` is harmless on every HR_C7000 radio (the vendor loaders leave the peripheral

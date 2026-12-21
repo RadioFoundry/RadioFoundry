@@ -906,6 +906,9 @@ static void hostlink_task(void *arg)
 #endif
 		}
 #endif
+#if CONFIG_FOTA
+		debuglink_fota_service(now);	// a new app on trial confirms once it ran long enough
+#endif
 #if CONFIG_SNMP
 		if (!radio_host_tx())	// held while a host transmits (radio/host_tx.h)
 			snmp_agent_poll(now);		// requests over RF, notifications (in either USB personality)

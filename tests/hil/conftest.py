@@ -83,7 +83,16 @@ def pytest_addoption(parser):
                      "minutes on a radio with a NAND range); with --allow-codeplug-write")
     g.addoption("--firmware-image", default=os.environ.get("RFOUNDRY_HIL_FIRMWARE_IMAGE"),
                 help="the .bin the radio was flashed with (env RFOUNDRY_HIL_FIRMWARE_IMAGE; _install.bin for a board with a "
-                     "first stage): test_support_info checks the radio's image hash against its SHA-256")
+                     "BL2): test_support_info checks the radio's image hash against its SHA-256")
+    g.addoption("--fota-from", default=os.environ.get("RFOUNDRY_HIL_FOTA_FROM"), metavar="OLD.bin",
+                help="test_fota: the application image the radio runs (rfoundry_<board>.bin, not _install.bin; env "
+                     "RFOUNDRY_HIL_FOTA_FROM); with --fota-image and --allow-reboot")
+    g.addoption("--fota-image", default=os.environ.get("RFOUNDRY_HIL_FOTA_IMAGE"), metavar="NEW.bin",
+                help="test_fota: a rebuild of the same board with another build time, sent as a delta from --fota-from, "
+                     "then back (env RFOUNDRY_HIL_FOTA_IMAGE)")
+    g.addoption("--fota-key", default=os.environ.get("RFOUNDRY_HIL_FOTA_KEY"), metavar="KEY.pem",
+                help="test_fota: sign every push with this private key, the one in the radio's key slot 0 (env "
+                     "RFOUNDRY_HIL_FOTA_KEY)")
     g.addoption("--manual", action="store_true",
                 help="a person is at the radio: run the tests that ask for something done by hand (marker manual)")
     g.addoption("--mic-inject", action="store_true",

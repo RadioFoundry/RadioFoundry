@@ -60,7 +60,7 @@ typedef struct {
 
 static kept_t kept __attribute__((section(".kept"), used));
 _Static_assert(sizeof(kept_t) == 272, "the .kept region of each board's memory.ld (the platform's common.ld)");
-_Static_assert(offsetof(kept_t, boot) == sizeof(crash_record_t), "a first stage finds the words there (BOOT_KEPT)");
+_Static_assert(offsetof(kept_t, boot) == sizeof(crash_record_t), "a BL2 finds the words there (BOOT_KEPT)");
 
 crash_record_t *hal_crash_store(void)
 {

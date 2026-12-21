@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The FOTA staging area (docs/spec/fota.md): flash where a new image is received before the first stage installs it.
+// The FOTA staging area (docs/spec/fota.md): flash where a new image is received before the BL2 installs it.
 // Internal flash, NAND or NOR behind one interface, which the application and the stage both use. Offsets are inside
 // the area; an implementation refuses anything outside it.
 #ifndef HAL_FOTA_H
