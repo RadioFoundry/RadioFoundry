@@ -117,7 +117,7 @@ MMDVMHost or a CPS on the same serial port: the host link switches by what it re
 |---|---|
 | Carrier on frequency within a few hundred Hz | TX center / SIG_CENTER (factory TX center byte) |
 | The five power levels read 500 mW, 1 W, 2.5 W, 5 W and 8 W (UHF) / 9 W (VHF) (a receiver through a pad under 1 W: a wattmeter reads low there) | the drives in `boards/dm32/power_levels.h` on the rows of 11.3 (hardware-dm32.md 11.4); DAC B must be powered (PD_CTRL bit 1 clear) |
-| A loud steady tone at the microphone levels off near 2.3 kHz (12.5 kHz channel) and 4.7 kHz (25 kHz); speech stays under that; no distortion | FD6818 0x7D (the mic step) and 0x40 (deviation, from the calibration). Not the modem's limiter: the microphone doesn't pass it (hardware-dm32.md 9.1) |
+| A loud steady tone at the microphone levels off near 2.3 kHz (12.5 kHz channel) and 4.7 kHz (25 kHz); speech stays under that; no distortion | FD6818 0x7D (the mic step) and 0x40 (deviation, from the calibration). The modem's limiter doesn't seem to act on the microphone (hardware-dm32.md 9.1) |
 | CTCSS on the air at the right frequency | C7000 TX sub-audio; or switch to the FD6818's (`fd6818_set_tx_ctcss`) |
 | PA off and receiver back on PTT release | `tx_off()` |
 
@@ -289,11 +289,11 @@ Weak signal, -86 to -90 dBm, 3 calls each way (267 frames):
   REG 0x9B, sub-audio residue, the sender), and whether a hardware setting removes it. REG 0x9B (the receive
   de-emphasis and filter bypasses) is on the FD6818's page 1: writing 0x7F = 1 over the 3-wire bus didn't select it
   (page 1 reads matched page 0), so the page switch is still to find. Weak packets below the squelch are untested.
-- FM transmit voice deviation (section 7): settled on a set-up A radio with an RTL-SDR (2026-12-21). A 1 kHz tone at
+- FM transmit voice deviation (section 7): measured on a set-up A radio with an RTL-SDR (2026-12-21). A 1 kHz tone at
   the microphone levels off at 2.3 kHz peak at 12.5 kHz and 4.7 kHz at 25 kHz, and follows the sound level below that.
-  One over of ordinary speech at 12.5 kHz: 1.8 kHz (99.9 %), rms 162 Hz. The 1.3 kHz of 2026-10-16 (rms 167 Hz) was
-  the level of the sound, not a limit. Open: the same on set-up B. The K-plug cable cuts the mic, so key by hand with
-  the cable out.
+  One over of ordinary speech at 12.5 kHz: 1.8 kHz (99.9 %), rms 162 Hz. The 1.3 kHz of 2026-10-16
+  (rms 167 Hz) was before #1156 changed the FD6818's 0x40 and 0x50 in transmit; whether that explains it is not
+  tested. Open: the same on set-up B. The K-plug cable cuts the mic, so key by hand with the cable out.
 - APRS transmit (section 13): decodes off air at 3.1 kHz peak (settled on the SDR bench). `test_aprs.py` on air
   is still to run.
 - Host link lost with the UI running (2026-10-16, after a day of transmit tests): the debug link stopped answering,
