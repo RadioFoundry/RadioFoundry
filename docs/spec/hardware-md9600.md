@@ -597,8 +597,8 @@ are linear between neighbors and held at the end points outside the range, clamp
 W25Q128 class, 16 MB, JEDEC 0x4018, on SPI2 with CS PB12, shared with the LCD (7.1). The bus runs in mode 3
 at PCLK1 / 2 = 18 MHz for both the flash and the LCD (unverified). Commands in use: 0x03 read, 0x06 write enable, 0x05
 status, 0x02 page program, 0x20 4 KB erase, 0xD8 64 KB erase, 0x44 / 0x42 / 0x48 security register erase / program /
-read with the register number in address bits 15-12. RadioFoundry reads the JEDEC ID but accepts any part that answers with a
-size. Security registers hold the calibration (11.1).
+read with the register number in address bits 15-12. RadioFoundry accepts a part of a family in the shared table
+([flash-parts.md](flash-parts.md)) that answers with a size. Security registers hold the calibration (11.1).
 
 ### 12.2 Map
 

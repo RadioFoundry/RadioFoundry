@@ -1122,8 +1122,8 @@ clamped to the first and last point outside them. Power and tuning bytes go to t
 ### 12.1 Device and bus
 
 Winbond W25Q128FV, 16 MB, on SPI1 (PB3-PB5, AF5) with chip select PD7, mode 0, 4.5 MHz (unverified). Some
-early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). `flash_md380.c` accepts any W25Q (JEDEC type 0x40) and probes the
-size.
+early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). RadioFoundry accepts a part of any family in the
+shared table ([flash-parts.md](flash-parts.md)) and probes the size.
 
 ### 12.2 Map
 
