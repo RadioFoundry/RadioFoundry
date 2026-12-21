@@ -216,6 +216,6 @@ RadioFoundry 建立在社区多年来开放这些电台的努力之上。那些�
 | `tools/` | 刷写（`rfoundry`）、发行打包、声码器合并、写频客户端、调试链路客户端（`rfoundry_debug.py`）、CI、SDR 实验台工具 |
 | `tests/host/` | 单元与软件在环测试、界面模拟器（`tests/host/sim`） |
 | `tests/hil/` | 硬件在环测试：用 pytest 连接电台与 SDR 实验台 |
-| `docs/spec/` | 行为、硬件事实与协议；`gotchas.md` 按子系统列出过往的坑 |
+| `docs/spec/` | 行为、硬件事实与协议；`gotchas.md` 是过往的坑的索引，每个子系统一页，位于 `gotchas/` |
 | `docs/ux/` | 界面原则、流程、截图库 |
 | `docs/user/`、`docs/dev/`、`docs/testing/` | 用户手册（发行标签上构建为 PDF）、开发者文档、测试流程 |

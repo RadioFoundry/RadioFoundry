@@ -245,7 +245,7 @@ clock is on. The AT1846S and HR_C6000 keep their state until the next start.
 ### 3.1 Interrupt priorities
 
 RTOS kernel at the lowest priority; RTOS "max syscall" priority 4: ISRs that call RTOS APIs must be at 4..15. No
-interrupt uses 4. The level is even so a part with 3 priority bits can hold it (14.1, [gotchas.md](gotchas.md) 13.11).
+interrupt uses 4. The level is even so a part with 3 priority bits can hold it (14.1, [gotchas](gotchas/13-build.md) 13.11).
 
 | IRQ | Priority | Source |
 |---|---|---|
@@ -970,7 +970,7 @@ ripple there (0.3 dB at UHF), in a pattern that repeats every fifth burst, and t
 level at 146 MHz.
 
 Key-down: TIM7 drops the PA 30 ms after the RF TX interrupt, when the burst's last symbol ends
-([gotchas.md](gotchas.md) 3.4); the timeslot interrupt after it puts the receiver back and stays the fallback. The
+([gotchas](gotchas/03-tx-rx-pa.md) 3.4); the timeslot interrupt after it puts the receiver back and stays the fallback. The
 carrier is 30 dB down 0.5-0.9 ms after the last symbol's end, inside the 1.25 ms guard time. Dropped at the timeslot
 interrupt alone it fell 1.7-1.8 ms after the last symbol, about 0.5 ms into the next slot. By level at 432, 445 and
 449.9 MHz: 100 mW to 2.5 W reach -3 dB 0.43-0.47 ms after the last symbol's end and are 30 dB down by 0.49-0.58 ms;
@@ -1623,7 +1623,7 @@ can't tell the two apart that way. The differences that matter here:
 
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
-| NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas.md](gotchas.md) 13.11) |
+| NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas](gotchas/13-build.md) 13.11) |
 | ADC and temperature calibration in system memory | missing (user reports) | none: nothing reads them |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
