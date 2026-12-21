@@ -47,6 +47,9 @@
 #include "pins.h"
 #include "mcu_io.h"
 #include "hal_time.h"
+#if CONFIG_BT
+#include "bluetooth/bt_dev.h"
+#endif
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
 #endif
@@ -551,7 +554,7 @@ void d578uv_outputs_off(void)
 	sr_set(0, 0xFFu);
 }
 
-#if CONFIG_BT_PTT
+#if CONFIG_BT
 // No audio path live: not keyed, no receive audio to the speaker. The module loads the microphone line: its supply or
 // state changes only then, so a level never moves under a transmission or a call
 static bool bt_quiet(void)
@@ -566,6 +569,15 @@ static bool bt_quiet(void)
 bool d578uv_bt_quiet(void)
 {
 	return bt_quiet();
+}
+
+uint8_t d578uv_bt_radio_audio(void)
+{
+	bool rx = main_audio;
+#if CONFIG_DUAL_WATCH
+	rx = rx || (b_audio && b_open);
+#endif
+	return transmitting ? BT_RADIO_TX : rx ? BT_RADIO_RX : BT_RADIO_IDLE;
 }
 
 // The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c); false, not now
@@ -811,14 +823,15 @@ static void volume(uint8_t percent)
 static bool cal_read(uint32_t off, void *buf, uint32_t len)
 {
 	// The factory wrote the calibration's first page with the chip's ECC off: it reads back as an ECC failure
-	// (measured on a radio, both blocks), so the failure is passed on
-	return cal_base != 0 && d578uv_nand_read_any(cal_base + off, buf, len, NULL);
+	// (measured on a radio, both blocks), so the failure is passed on. Through the bad-block table
+	// (d578uv_nand_read_factory_any, spi-nand-bbt.md)
+	return cal_base != 0 && d578uv_nand_read_factory_any(cal_base + off, buf, len, NULL);
 }
 
 static bool cal_current(uint32_t base)
 {
 	uint8_t m[8];
-	if (!d578uv_nand_read(base + CAL_MARKS, m, sizeof(m))) {
+	if (!d578uv_nand_read_factory(base + CAL_MARKS, m, sizeof(m))) {
 		return false;
 	}
 	bool superseded = m[0] == 0xAA && m[1] == 0xAA && m[2] == 0x55 && m[3] == 0x55;
@@ -1401,6 +1414,11 @@ static const rfbus_regval_t wx_band[] = { WX_BAND_53 };
 static const wx4818n_board_t wx_board = {
 	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD, wx_tx_cal,
 };
+
+#if D578UV_RF_WX
+// PB9 into side A's modulator: 0x19 bit 2 with it, from the analog transmit word; 0x10 keeps the line word
+static const wx4818n_line_t wx_line = { .digital_bit = true };
+#endif
 
 static void wx_init_lo(uint8_t i)
 {
@@ -2537,7 +2555,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		dac = drive_next;
 	}
 #if CONFIG_AIR
-	// P25 and NXDN: an air session's transmission, chip 0 on the 4FSK entry as for DMR, the soft modem's samples on it
+	// P25, NXDN, YSF: an air session's transmission, chip 0 on the 4FSK entry as for DMR, the soft modem's samples on it
 	// through the baseband's DAC (rxtap_d578uv.c)
 	bool air = mode == RADIO_MODE_DMR && air_tap_is_open();
 #else
@@ -2633,7 +2651,7 @@ static void mic_again(void)
 #if D578UV_RF_WX
 	if (IS_WX(0)) {
 		if (mode == RADIO_MODE_FM) {	// an air session keys with no voice set-up
-			wx4818n_line_in(&wx[0], false);
+			wx4818n_line_in(&wx[0], false, &wx_line);
 			wx4818n_mic(&wx[0], false, wx_board.mic_word);	// line_in left 0x10 at the line's gain
 			wx4818n_tx_drive(&wx[0], wx_drive, wx_level);	// the APRS step (d578uv_line_in) undone
 		}
@@ -2744,7 +2762,7 @@ static void line_in(void)
 		}
 #if D578UV_RF_WX
 		if (IS_WX(0)) {
-			wx4818n_line_in(&wx[0], true);
+			wx4818n_line_in(&wx[0], true, &wx_line);
 		} else
 #endif
 		{

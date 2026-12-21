@@ -282,7 +282,7 @@ is unmasked, but a line still high after its request was taken never interrupts 
 and rises. A modem request whose cause stays set (the system interrupt handler stops after four passes with causes
 still listed) leaves its source silent for good. A dead timeslot interrupt means no repeater wake-up is ever sent. Rule: drop every pending modem request at each receiver restart and after a stalled
 transmission; drop a system request pending for 50 ms with no handler run; count both and keep the first one's PIC
-state (`modem-hrc7000.md` 3.3). An air session (P25, NXDN) halts the slot engine and that check with it, so a lost
+state (`modem-hrc7000.md` 3.3). An air session (P25, NXDN, YSF) halts the slot engine and that check with it, so a lost
 FM copy request there, or the modem's system source left masked at the PIC, leaves receive deaf until the session
 closes (suspected in #923; the masked source measured so, the lost request not reproduced): the session's poll sets
 the copy up again and unmasks the modem sources after 200 ms with no half (`airp.copy_restarts`, the first one's PIC
@@ -834,7 +834,10 @@ the repeat on a second transmitter (`tx_split`) there is no check, else a call o
 repeat goes out 90 ms later (measured 90.02-90.05 ms). Read bursts at their Sys interrupt (deferred reads found reg 0x51
 cleared). The raw 264-bit RX RAM areas (0x30 / 0x60) only held a fill pattern in this mode.
 
-**14.4 No idle fill inside a call; idle bursts without CRC_MCU_Control.**
+**14.4 Call gaps stay empty; voice call hang repeats its Terminator with LC.** A missed inbound burst leaves the
+outbound slot empty so the repeater can receive there. After an ended voice call, the configured call hang carries
+Terminator-with-LC bursts with that call's LC. Idle bursts are only for network gaps, non-voice hang and beacons, and
+are sent without CRC_MCU_Control.
 
 **14.5 Late entry needs A then B 60 ms later** (a lone voice A is noise).
 

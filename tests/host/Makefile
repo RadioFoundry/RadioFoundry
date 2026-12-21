@@ -43,7 +43,7 @@ CRC16_TESTS := airQueueTest sctTest debuglinkDmrDataTest dmrCallTest dmrDataChai
                dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
                hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000RxChainTest \
                ipGatewayTest ipGatewayTest16 ipGatewayTestAir440 ipGatewayTestShared lrrpTest mdnsTest mmdvmTest \
-               mmdvmTestSplit netSvcTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
+               mmdvmTestSplit netSvcTest netSvcAdpcmTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
                radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestNoVfoDmr radioFeaturesTest radioFeaturesTestNoDual \
                radioListenBandsTest roamTest sfrTest snmpAgentTest splitDuplexTest splitSim t3AccessTest t3MsTest t3PduTest \
                t3ReplayTest t3SiteTest tftpTest zoneShareSvcTest
@@ -84,7 +84,7 @@ spkAuxTestMux: spkAuxTest.c $(CORE)/radio/spk_aux.c $(CORE)/radio/spk_aux.h $(CO
 	      $(CORE)/radio/spk_aux.c $(CORE)/usbaudio/audio_mux.c $(CORE)/usbaudio/pcm_slip.c
 
 ipGatewayTest: $(IPGW) $(CORE)/dmr/ipGateway.h
-	$(CC) $(CFLAGS) -o $@ $(IPGW) $(CRC16)
+	$(CC) $(CFLAGS) -DUSRP_ADPCM=1 -o $@ $(IPGW) $(CRC16)
 
 # The same gateway test with a /16 plan on a shared /15 link: radios 10.250.0.0/16, their hosts (the peripheral range)
 # 10.251.0.0/16, talkgroups 10.252.0.0/16, multicast 239.250.0.0/16
@@ -272,7 +272,7 @@ dmrPrivacyTest: dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrPrivacy
 	$(CC) $(CFLAGS) -o $@ dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
 
 # The single frequency repeater's generic logic (with BPTC for the idle message)
-SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME)
+SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(CORE)/dmr/call/dmr_lc.c $(DATA) $(FRAME)
 
 sfrTest: $(SFRSRC) $(CORE)/dmr/sfr.h
 	$(CC) $(CFLAGS) -DHAS_SFR -o $@ $(SFRSRC) $(CRC16)
@@ -332,6 +332,8 @@ run: $(TESTS)
 	./sfrTest
 	./aprsTest
 	$(PYTHON) satelliteTleTest.py
+	@# Its log lines only on a failure; the exit status stays the test's
+	@$(PYTHON) bleBridgeTest.py > bleBridgeTest.out 2>&1 || { cat bleBridgeTest.out; exit 1; }; tail -1 bleBridgeTest.out
 ifneq ($(TSHARK),)
 	@# Independent check of the frames the gateway sent: no malformed packets or bad checksums
 	@for f in ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap; do "$(TSHARK)" -r $$f -o ip.check_checksum:TRUE -o udp.check_checksum:TRUE -z expert,note -q; done > ipGatewayTest.expert
@@ -352,7 +354,7 @@ clean:
 
 # The radio core's state machine and the input gesture engine, against a fake board and codeplug (no RTOS)
 CORE_HAL := -I$(ROOT)/hal -Wshadow
-TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest anytoneMicTest btAtTest
+TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest anytoneMicTest btAtTest btDevTest bt01Test
 
 # A Tier III trunked system on the radio (radio_sm.c's trunk block): the engine and what it reads PDUs with
 T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c \
@@ -607,8 +609,17 @@ serialmicTest: serialmicTest.c $(ROOT)/drivers/input/serialmic/serialmic.c $(ROO
 anytoneMicTest: anytoneMicTest.c $(ROOT)/drivers/input/anytone_mic/anytone_mic.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ anytoneMicTest.c
 
-btAtTest: btAtTest.c $(ROOT)/drivers/input/bt_at/bt_at.h $(ROOT)/drivers/input/bt_at/bt_at_session.h
-	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ btAtTest.c
+btAtTest: btAtTest.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ btAtTest.c
+
+# The device layer over each command set (drivers/bluetooth/bt_dev.c), with the host stream and the BT01
+BTDEV := $(ROOT)/drivers/bluetooth/bt_dev.c $(ROOT)/drivers/bluetooth/bt_spkmic_bt01.c
+BTDEV_FLAGS := -I$(ROOT)/hal -Wshadow -DCONFIG_BT=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1
+btDevTest: btDevTest.c $(BTDEV) $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) $(BTDEV_FLAGS) -o $@ btDevTest.c $(BTDEV) $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at.c
+
+bt01Test: bt01Test.c $(ROOT)/drivers/accessory/bt01.h $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ bt01Test.c
 
 # The VOX mic level (drivers/audio/miclevel): the boards' analog-tap scale and the level from PCM blocks
 # The second receiver's link (core/rx2): frames and both ends back to back
@@ -663,7 +674,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 
 run: run-core
 run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs
+          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs bt01Test btDevTest
 	./aprsRadioTest
 	./afskTonegenTest
 	./radioCoreTest
@@ -692,6 +703,8 @@ run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP
 	./serialmicTest
 	./anytoneMicTest
 	./btAtTest
+	./btDevTest
+	./bt01Test
 	./miclevelTest
 	./adcPcmTest
 	./sampleTapTest
@@ -781,7 +794,9 @@ qa4818Test: qa4818Test.c $(ROOT)/drivers/rf/qa4818/qa4818.c $(ROOT)/drivers/rf/q
 
 # The WX4818N-class transceiver: the bus's two address formats, the probe beside the QA4818N's, pure helpers and
 # register sequences on a fake bus
-TESTS   += wx4818nTest
+TESTS   += wx4818nTest rssiCalTest
+rssiCalTest: rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c
 
 wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/wx4818n/wx4818n.h \
              $(ROOT)/drivers/rf/superhet/superhet.h \
@@ -790,11 +805,12 @@ wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/
 		$(RFBUS) $(SUBAUDIO)
 
 run: run-rf
-run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest
+run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest rssiCalTest
 	./at1846sTest
 	./subaudioTest
 	./qa4818Test
 	./wx4818nTest
+	./rssiCalTest
 .PHONY: run-rf
 
 # The SKY72310 synthesizer's divider words against the data sheet and a register model, the HR_C5000 variant of the
@@ -935,7 +951,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_bt.c $(CORE)/bt/bt_kind.c $(CORE)/radio/tones.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
@@ -943,7 +959,8 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
-           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE
+           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE \
+           -DCONFIG_BT=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
@@ -956,7 +973,8 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 # (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
 # (CONFIG_AM_RX=n): no 8.33 kHz VFO step.
-# uiFlowTest has P25 and NXDN (CONFIG_P25, CONFIG_NXDN) and this one not: their home screen flows run in the first
+# uiFlowTest has P25, NXDN and YSF (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF) and this one not: their home screen flows run
+# in the first
 uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_DMR_PRIVACY=0 \
 		-DCONFIG_AM_RX=0 -o $@ \
@@ -1813,13 +1831,15 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest nandStoreTest
 	./settingsTest
 	./spiNorTest
 	./spiNandTest
 	./spiNandLutTest
+	./spiNandBbtTest
 	./nandSectorsTest
 	./nandBlocksTest
+	./nandStoreTest
 .PHONY: run-settings
 
 TESTS   += satelliteStoreTest
@@ -1886,6 +1906,12 @@ TESTS   += spiNandLutTest
 spiNandLutTest: spiNandLutTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ spiNandLutTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c
 
+# A per-block bad-block substitution table over an SPI NAND: no entries, a listed block, the offset within it, no table
+TESTS   += spiNandBbtTest
+
+spiNandBbtTest: spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
+
 # NOR-like 4 KB sectors over NAND (drivers/flash/nand_sectors) on a simulated NAND: bad and worn blocks, garbage
 # collection, wear leveling, a power cut at every operation of a write, an erase and a garbage collection (torn pages
 # of several kinds), then core/storage and core/settings on top across reboots and cuts
@@ -1907,13 +1933,24 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
                 $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c
 
+# The shared SPI NAND and the core's data flash on it (drivers/flash/nand_store) over a simulated chip: layer routing,
+# the late mount, sector_blocks, a span, and the mutex around every chip access
+NSTORE  := $(ROOT)/drivers/flash/nand_store/nand_store.c $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(NBLK) \
+           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
+TESTS   += nandStoreTest
+nandStoreTest: nandStoreTest.c $(NSTORE) $(ROOT)/drivers/flash/nand_store/nand_store.h \
+               $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
+               $(wildcard stubs/nand_store/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Istubs/nand_store -Wshadow -DCONFIG_NAND_STORAGE=1 -DNAND_STORE_BLOCKS=1 \
+		-DCONFIG_WATCHDOG=1 -o $@ nandStoreTest.c $(NSTORE)
+
 # Codeplug editing: the open-firmware record encoder, the built-in set made a stored codeplug, zones / contacts / lists,
 # the round trip read -> write -> read, power cuts during an edit
 CPEDIT  := $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/storage/storage.c sim/sim_flash.c
 TESTS   += codeplugEditTest
 
 codeplugEditTest: codeplugEditTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugEditTest.c $(CPEDIT)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT01=1 -o $@ codeplugEditTest.c $(CPEDIT)
 
 # The channels' power bytes after the board's level count changed (codeplug_power_migrate)
 TESTS   += codeplugPowerMigrateTest
@@ -1928,14 +1965,22 @@ run-cpedit: codeplugEditTest codeplugPowerMigrateTest
 .PHONY: run-cpedit
 
 # The codeplug settings area: keyed values, unknown keys kept, invalid and newer areas, power cuts during a write
-TESTS   += codeplugKvTest
+TESTS   += codeplugKvTest btServiceTest btServiceTestHostLink
 
 codeplugKvTest: codeplugKvTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugKvTest.c $(CPEDIT)
 
+BTSVC := $(CORE)/bt/bt.c $(CORE)/bt/bt_kind.c $(CPEDIT)
+btServiceTest: btServiceTest.c $(BTSVC) $(wildcard $(CORE)/bt/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT=1 -o $@ btServiceTest.c $(BTSVC)
+btServiceTestHostLink: btServiceTest.c $(BTSVC) $(wildcard $(CORE)/bt/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1 -o $@ btServiceTest.c $(BTSVC)
+
 run: run-cpkv
-run-cpkv: codeplugKvTest
+run-cpkv: codeplugKvTest btServiceTest btServiceTestHostLink
 	./codeplugKvTest
+	./btServiceTest
+	./btServiceTestHostLink
 .PHONY: run-cpkv
 
 # The generic channel-mode layer (core/codeplug/codeplug_tag.c, codeplug_records.c) with a synthetic kind: tags, the
@@ -2139,21 +2184,30 @@ UAUDIO  := usrpTest.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c
 TESTS   += usrpTest
 
 usrpTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) -Wshadow -o $@ $(UAUDIO) -lm
+	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=1 -o $@ $(UAUDIO) -lm
 
 # The shared PCM stream and USRP on the network address (core/usbaudio/audio_mux.c, usrp_net.c) against fake
 # gateway, radio core and board
 UNET    := usrpNetTest.c $(CORE)/usbaudio/usrp_net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c \
            $(CORE)/usbaudio/audio_mux.c $(CORE)/debuglink/dl_fmt.c
-TESTS   += usrpNetTest
+TESTS   += usrpNetTest usrpPcmTest usrpNetPcmTest
 
 usrpNetTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -o $@ $(UNET) -lm
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=1 -o $@ $(UNET) -lm
+
+# The same two as a radio with USB networking builds them (USRP_ADPCM 0, config.h): USRP in 16-bit PCM
+usrpPcmTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=0 -o $@ $(UAUDIO) -lm
+
+usrpNetPcmTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=0 -o $@ $(UNET) -lm
 
 run: run-usbaudio
-run-usbaudio: usrpTest usrpNetTest
+run-usbaudio: usrpTest usrpNetTest usrpPcmTest usrpNetPcmTest
 	./usrpTest
 	./usrpNetTest
+	./usrpPcmTest
+	./usrpNetPcmTest
 .PHONY: run-usbaudio
 
 # The minimal TCP (core/net/tcp.c) against a scripted peer; tshark checks the segments it wrote to tcpTest.pcap
@@ -2173,22 +2227,32 @@ endif
 .PHONY: run-tcp
 
 # The TCP services (core/net) through the real gateway and TCP, against a scripted TCP peer and fakes of the APRS
-# engine and the radio core; tshark checks netSvcTest.pcap
+# engine and the radio core; tshark checks netSvcTest.pcap and netSvcAdpcmTest.pcap
 NETSVC  := netSvcTest.c netSvcCases.c $(CORE)/net/net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/net/tcp.c $(CORE)/net/kiss_tcp.c $(CORE)/aprs/kiss.c \
            $(CORE)/net/http.c $(CORE)/net/radio_ctl.c $(CORE)/net/rigctld.c $(CORE)/net/aprsis.c $(CORE)/net/webctl.c $(CORE)/net/ws.c \
            $(CORE)/dmr/ipGateway.c $(CORE)/debuglink/dl_fmt.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(DATA)
+NETSVC_DEPS  := $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
+NETSVC_FLAGS := -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1
 TESTS   += netSvcTest
 
-netSvcTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1 -o $@ $(NETSVC) $(CRC16)
+netSvcTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -o $@ $(NETSVC) $(CRC16)
+
+# The same as a radio without USB networking builds it (USRP_ADPCM 1): GPS fixes slow down while USRP voice is on
+TESTS   += netSvcAdpcmTest
+netSvcAdpcmTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DUSRP_ADPCM=1 -o $@ $(NETSVC) $(CRC16)
 
 run: run-netsvc
-run-netsvc: netSvcTest
+run-netsvc: netSvcTest netSvcAdpcmTest
 	./netSvcTest
+	./netSvcAdpcmTest
 ifneq ($(TSHARK),)
-	@"$(TSHARK)" -r netSvcTest.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
-		| grep -i -E "malformed|bad checksum|checksum.*incorrect" > netSvcTest.expert || true
-	@if [ -s netSvcTest.expert ]; then echo "# tshark found problems in netSvcTest.pcap"; cat netSvcTest.expert; exit 1; else echo "# tshark: netSvcTest.pcap has no malformed segments or bad checksums"; fi
+	@for t in netSvcTest netSvcAdpcmTest; do \
+		"$(TSHARK)" -r $$t.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
+			| grep -i -E "malformed|bad checksum|checksum.*incorrect" > $$t.expert || true; \
+		if [ -s $$t.expert ]; then echo "# tshark found problems in $$t.pcap"; cat $$t.expert; exit 1; else echo "# tshark: $$t.pcap has no malformed segments or bad checksums"; fi; \
+	done
 endif
 .PHONY: run-netsvc
 

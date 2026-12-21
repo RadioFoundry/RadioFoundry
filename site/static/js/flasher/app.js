@@ -35,7 +35,7 @@ import { targets, planInternal, planStock, codeplugSectors, writeCodeplug, codep
 import { Selection, secondSelection } from "./select.js";
 import { codecPresent, decideCodec, DecisionError } from "./decide.js";
 import { tooBig } from "./buildfit.js";
-import { suggestPack, packCode, startCode, startLanguages, startLanguage, setStartLanguage } from "./langsuggest.js";
+import { suggestPack, packCode, startCode, startLanguages, startLanguage, setStartLanguage, dropOtherPacks } from "./langsuggest.js";
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, describedCodec, loadCodec, readCodec, saveCodec } from "./codecsave.js";
 import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
@@ -1124,6 +1124,8 @@ function updateView() {
 		// the radio's own build, unless the build step has the selection (edits kept when the user comes back)
 		const plan = S.editBuild ? { preset: S.selection.matches(startCode), added: [], needed: [], dropped: [], ask: [], startAsk: [], ready: true }
 			: planUpdate(cur, S.selection, S.decided);
+		// planUpdate sets the selection from the radio's build: the language packs a too-big build left out stay out
+		if (!S.editBuild) for (const n of S.firmware?.dropped || S.build?.dropped || []) S.selection.set(n, false);
 		// an image built for another selection no longer applies
 		if (S.firmware?.selection && S.firmware.selection !== selectionKey(S.selection)) S.firmware = null;
 		const vtitle = (id) => (t(`variant.${id}.title`) !== `variant.${id}.title` ? t(`variant.${id}.title`) : S.data.variants.find((v) => v.id === id)?.title || id);
@@ -1206,7 +1208,7 @@ function updateView() {
 			if (!S.firmware && S.sim) await ensureFirmware();
 			if (!S.firmware && !S.sim) {
 				await requestBuild(draw);
-				if (leftOut(S.firmware).length) return;	// stays on the step until its notice was read (leftOutNotice)
+				if (mustRead(S.firmware)) return;	// stays on the step until its notice was read (leftOutNotice, droppedNotice)
 			}
 			if (S.firmware) next();
 		};
@@ -1371,7 +1373,7 @@ function buildView() {
 		if (!S.firmware && S.sim) await ensureFirmware();
 		if (!S.firmware && !S.sim) {
 			await requestBuild(draw);
-			if (leftOut(S.firmware).length) return;	// stays on the step until its notice was read (leftOutNotice)
+			if (mustRead(S.firmware)) return;	// stays on the step until its notice was read (leftOutNotice, droppedNotice)
 		}
 		if (S.firmware || S.sim) next();
 	};
@@ -1627,11 +1629,12 @@ async function buildImage({ board, flashBoard, ref, features, options, id }, sai
 
 // Ask the build API for the current selection, wait for it, and take the image like a release's. A radio with a second
 // chip (flash.second) gets both images from the one request: the second chip's is its own board's build of the same
-// version (select.js secondSelection), kept with the radio's as S.firmware.second
-async function requestBuild(redraw) {
+// version (select.js secondSelection), kept with the radio's as S.firmware.second. A build too big for the radio is
+// asked for again without the language packs the radio doesn't start in; dropped: those packs, told with the image
+async function requestBuild(redraw, dropped = []) {
 	const sel = S.selection, key = selectionKey(sel);
 	const current = () => S.build?.selection === key && selectionKey(S.selection) === key;
-	S.build = { selection: key, text: t("flash.build.sending") };
+	S.build = { selection: key, text: t("flash.build.sending"), dropped };
 	redraw();
 	try {
 		const rels = S.data.releases.filter((x) => x.board === S.radio.id);
@@ -1660,9 +1663,14 @@ async function requestBuild(redraw) {
 		// A build that left features out is not the variant the selection matches
 		const variant = leftOut({ ...first, second: other }).length ? "custom" : sel.matches(startCode) || "custom";
 		S.firmware = { ...first, source: t("flash.build.built", { version: first.manifest.version }), origin: "custom", variant, selection: key, pinned: !!VERSION_REF,
-			second: other ? { ...other, source: t("flash.build.built", { version: other.manifest.version }), origin: "custom", variant } : null };
+			second: other ? { ...other, source: t("flash.build.built", { version: other.manifest.version }), origin: "custom", variant } : null,
+			dropped };
 		S.build = null;
 	} catch (e) {
+		if (e instanceof FitError && current()) {
+			const off = dropOtherPacks(S.data.features, sel);
+			if (off.length) return requestBuild(redraw, [...dropped, ...off]);
+		}
 		if (S.build?.selection === key) S.build.error = e instanceof FitError ? { text: fitText(e.fit), fit: e.fit }
 			: { text: t("flash.build.unavailable", { error: errorText(e) }), rec: diag.currentError() };
 	}
@@ -1676,8 +1684,16 @@ function imageReady() {
 	const ready = !S.radio.flash.second ? notice(t("flash.build.image_ready", { what: fw.source }), "ok")
 		: fw.second ? notice(t("flash.build.image_ready_both", { what: fw.source, second: fw.second.source }), "ok")
 		: notice(t("flash.build.image_ready_first_only", { what: fw.source }), "info");
-	return [ready, leftOutNotice(fw)];
+	return [ready, leftOutNotice(fw), droppedNotice(fw)];
 }
+
+// Language packs a too-big build left out (requestBuild): the radio still starts in its own language
+function droppedNotice(fw) {
+	if (!fw?.dropped?.length) return null;
+	return notice(t("flash.build.langs_dropped", { languages: fw.dropped.map((n) => languageName(packCode(n))).join(", ") }), "info");
+}
+// The step waits for a click after a build with a notice to read
+const mustRead = (fw) => leftOut(fw).length > 0 || fw?.dropped?.length > 0;
 
 // Features the version being built doesn't have yet (the latest release, or a version link to an older one): the build
 // service leaves them out and lists them in the manifest
