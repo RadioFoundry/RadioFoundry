@@ -659,8 +659,9 @@ checks reported as not judged when the receiver clips, and the bench modem's tri
 - A test that needs DMR on a frequency calls `cc, tg, private = radio.dmr_vfo()` (the DMR VFO on `--dmr-freq`,
   `--dmr-cc`, slot 1, talk target `--dmr-tg`; arguments override each) and has the bench call `tg` on `cc`. Never
   `find_channel` for that: a test must not depend on the codeplug. A test about stored channels uses the
-  [HIL zone](#the-hil-zone). `dmr_vfo` reads the view once and sends only what
-  differs, so the next DMR test after one costs a single view read. The first call keeps the VFO's own settings in
+  [HIL zone](#the-hil-zone). `dmr_vfo` reads the view once and sends only what differs. On a radio built without the
+  VFO it selects the HIL zone's DMR channel and sets the call's color code, slot and talk target there as temporary
+  changes; a frequency other than `--dmr-freq` skips there. The first call keeps the VFO's own settings in
   memory, and the `radio` fixture puts them back at the end of the session. A run killed before then leaves the VFO
   on the DMR test channel.
 - Don't depend on the state the radio starts in: an earlier test or run may leave a temporary change (the lowest

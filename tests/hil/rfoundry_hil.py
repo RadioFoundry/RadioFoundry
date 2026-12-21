@@ -1075,8 +1075,8 @@ class Radio:
         """Put the radio in the DMR VFO on the rig's DMR test channel: hz (default --dmr-freq), color code cc
         (--dmr-cc, else 1), slot ts (1), talk target tg (--dmr-tg, else 9), a group call unless private. Returns
         (cc, tg, private): the call the bench makes to be heard. Nothing comes from the codeplug, so any codeplug
-        will do. A radio without the VFO or DMR skips (not_built); note goes before every skip's reason (a marker the
-        run's report looks for).
+        will do. A radio without DMR skips (not_built); one without the VFO uses the HIL zone's DMR channel (_dmr_hil).
+        note goes before every skip's reason (a marker the run's report looks for).
 
         One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
         code, slot, talk target and power are its own kept settings: the first call keeps them in memory, and the radio
@@ -1095,10 +1095,9 @@ class Radio:
         feats = self.features()
         if "DMR" not in feats:
             skip("not_built", f"{note}built without DMR")
-        if "VFO" not in feats:
-            skip("not_built", f"{note}built without the VFO (a radio with no keypad or display): the DMR tests run "
-                              "in it")
         self.skip_out_of_band(hz, note)
+        if "VFO" not in feats:      # a radio with no keypad or display: the HIL zone's DMR channel instead
+            return self._dmr_hil(hz, cc, ts, tg, private, note)
         L = self.link
         v = first = self.view(["core", "dmr", "channel"])
         if v.get("vfo") != "1":
@@ -1138,6 +1137,42 @@ class Radio:
     CALL_END_KEYS = ("call.rx_calls", "call.rx_calls_played", "call.rx_voice_bursts", "call.rx_lost_frames",
                      "call.rx_late_entries", "voice.rx_in", "voice.rx_frames", "modem.voice", "modem.headers",
                      "modem.terminators", "modem.crc")
+
+    def _dmr_hil(self, hz, cc, ts, tg, private, note):
+        """dmr_vfo on a radio without the VFO: the HIL zone's DMR channel (set up here when no test of the session
+        declared it), its color code, slot and talk target set as temporary changes where they differ, which restore()
+        undoes. Skips when that channel isn't on hz (it is on --dmr-freq), or the HIL zone can't be made"""
+        import hil_config
+        import hil_zone
+        cfg = hil_config.CONFIG
+        if cfg is not None and cfg.getoption("--keep-codeplug"):
+            skip("opt_in", f"{note}built without the VFO, and --keep-codeplug keeps out the HIL zone's DMR channel")
+        spec = hil_zone.specs(cfg.getoption)["dmr"] if cfg is not None else "needs the run's options"
+        if not isinstance(spec, tuple):
+            skip("opt_in", f"{note}built without the VFO, and HIL channel 'dmr' {spec}")
+        if spec[1] != hz:
+            skip("not_built", f"{note}built without the VFO, and the HIL DMR channel is on {spec[1] / 1e6} MHz, not "
+                              f"{hz / 1e6}")
+        if self._hil is None or "dmr" not in self._hil["pos"]:
+            wanted = dict(self._hil["specs"]) if self._hil is not None else {}
+            wanted["dmr"] = spec
+            self.hil_zone_ensure(wanted)
+        self.hil_channel("dmr")
+        L = self.link
+        v = first = self.view(["core", "dmr"])
+        if (v.get("dmr.cc"), v.get("dmr.ts")) != (str(cc), str(ts)):
+            v = self._req_until(lambda: L.dmr_fields(cc=cc, ts=ts),
+                                lambda x: (x.get("dmr.cc"), x.get("dmr.ts")) == (str(cc), str(ts)),
+                                f"color code {cc}, slot {ts} on the HIL DMR channel", sections=("core", "dmr"))
+        want = (str(tg), "1" if private else "0")
+        if (v.get("dmr.target_id"), v.get("dmr.target_private")) != want:
+            v = self._req_until(lambda: L.dmr_target(tg, private=private),
+                                lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
+                                f"talk target {'private ' if private else 'TG '}{tg}", sections=("core", "dmr"))
+        if v is not first or v.get("dmr.active") != "1":
+            self.wait_for(lambda x: x.get("dmr.active") == "1" and x.get("dmr.state") == "idle", 3.0, sections=("dmr",),
+                          what="the DMR call stack running on the HIL DMR channel")
+        return cc, tg, private
 
     def dmr_call_ended(self, keys=None, timeout=5.0):
         """Wait until the radio's DMR receiver is idle again after a bench call (terminator, or the fade of a call sent

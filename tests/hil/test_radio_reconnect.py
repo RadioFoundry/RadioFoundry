@@ -283,3 +283,36 @@ def test_dmr_call_ended_waits_for_the_counters(bench, monkeypatch):
         r = _vfo_radio(bench, monkeypatch, view, [])
         monkeypatch.setattr(r, "counters", lambda: (0, {"voice.rx_in": next(reads), "modem.irqs": 0}))
         assert r.dmr_call_ended(["voice.rx_in"])["voice.rx_in"] == 15
+
+
+def test_dmr_vfo_without_a_vfo_takes_the_hil_channel(bench, monkeypatch):
+    """A build without the VFO: dmr_vfo selects the HIL zone's DMR channel (made when no test declared it) and sets
+    the call's color code, slot and talk target there as temporary changes, instead of skipping"""
+    import hil_config
+    opts = {"--dmr-freq": 438.5, "--dmr-cc": 1, "--dmr-tg": 9, "--fm-mhz": None, "--outbound-mhz": None,
+            "--split-tx-mhz": None, "--keep-codeplug": False}
+
+    class Config:
+        def getoption(self, name):
+            return opts[name]
+    monkeypatch.setattr(hil_config, "CONFIG", Config())
+    state = {"vfo": "0", "mode": "dmr", "rx_hz": "438500000", "dmr.cc": "2", "dmr.ts": "1", "dmr.target_id": "201",
+             "dmr.target_private": "0", "dmr.active": "1", "dmr.state": "idle"}
+    sent = []
+    r = _vfo_radio(bench, monkeypatch, state, sent)
+    monkeypatch.setattr(r, "features", lambda: {"DMR"})
+    monkeypatch.setattr(r, "bands", lambda: None)
+    ensured = []
+
+    def ensure(wanted):
+        ensured.append(sorted(wanted))
+        r._hil = {"index": 7, "pos": {"dmr": 1}, "specs": dict(wanted), "blocks": 0}
+    monkeypatch.setattr(r, "hil_zone_ensure", ensure)
+    monkeypatch.setattr(r, "hil_channel", lambda key: sent.append(f"hil {key}") or 1)
+    assert r.dmr_vfo() == (1, 9, False)
+    assert ensured == [["dmr"]] and sent == ["hil dmr", "fields", "target"]
+    assert (state["dmr.cc"], state["dmr.target_id"]) == ("1", "9")
+    opts["--dmr-freq"] = 438.75         # the HIL channel is on --dmr-freq only
+    with pytest.raises(BaseException, match="HIL DMR channel is on") as e:
+        r.dmr_vfo(438500000)
+    assert rfoundry_hil.skip_kind(e.value) == "not_built"
