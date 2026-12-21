@@ -222,6 +222,24 @@ static void sf_part(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f)
 	}
 }
 
+// The frame before this one's lock, whose FSW was lost: a header starts the call, a superframe's SACCH is its first
+// part (the voice it carried was never playable)
+static void prior_frame(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f)
+{
+	const nxdn_rx_prior_t *p = f->prior;
+
+	for (uint8_t i = 0; i < p->nmsg && !c->active; i++)
+		on_msg(c, f, p->msg[i], true, false);
+	if (!c->active && p->lich >= 0 && (NXDN_LICH_USC(p->lich) == NXDN_USC_SACCH_SF ||
+					    NXDN_LICH_USC(p->lich) == NXDN_USC_SACCH_SF_IDLE)) {
+		nxdn_rx_frame_t pf = { .lich = p->lich, .sacch_errs = 0, .rssi_dbm = f->rssi_dbm };
+
+		memcpy(pf.sacch, p->sacch, sizeof pf.sacch);
+		call_start(c, &pf, true);
+		sf_part(c, &pf);
+	}
+}
+
 static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 {
 	nxdn_call_rx_t *c = ctx;
@@ -231,6 +249,8 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 	bool sf = usc == NXDN_USC_SACCH_SF || usc == NXDN_USC_SACCH_SF_IDLE;
 
 	c->stats.frames++;
+	if (f->prior && !c->active)
+		prior_frame(c, f);
 	if (f->lich < 0)
 		c->stats.lich_fail++;
 	if (f->rssi_dbm)
@@ -321,6 +341,40 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 static void on_lost(void *ctx)
 {
 	call_end(ctx);
+}
+
+void nxdn_call_rx_decoded(nxdn_call_rx_t *c, uint8_t lich, int8_t ran, int16_t rssi_dbm, const uint8_t (*msg)[NXDN_FACCH1_BYTES],
+			  const bool *sacch, uint8_t n, uint8_t fails)
+{
+	uint8_t usc = NXDN_LICH_USC(lich);
+	bool sf = usc == NXDN_USC_SACCH_SF || usc == NXDN_USC_SACCH_SF_IDLE;
+	// What call_start and on_msg read of a frame: its SACCH's RAN and its level
+	nxdn_rx_frame_t f = { .lich = lich, .sacch_errs = (int8_t)(ran >= 0 ? 0 : -1), .rssi_dbm = rssi_dbm };
+
+	f.sacch[0] = NXDN_SR(3, ran >= 0 ? (uint8_t)ran : 0);
+	c->stats.frames++;
+	c->stats.facch_fail += fails;
+	if (rssi_dbm)
+		c->call.rssi_dbm = rssi_dbm;
+	if (c->rx.ran != NXDN_RAN_ANY && ran >= 0 && (uint8_t)ran != c->rx.ran) {
+		c->rx.ran_rejects++;
+		return;
+	}
+	if (ran >= 0 && c->active && c->call.ran != (uint8_t)ran) {
+		c->call.ran = (uint8_t)ran;
+		if (c->sink->update)
+			c->sink->update(&c->call, c->ctx);
+	}
+	// A late entry: the call is there, its fields come with the superframe's SACCH message
+	if (sf && !c->active && ran >= 0)
+		call_start(c, &f, true);
+	for (uint8_t i = 0; i < n; i++)
+		on_msg(c, &f, msg[i], !sf && !sacch[i], sacch[i]);
+}
+
+void nxdn_call_rx_lost(nxdn_call_rx_t *c)
+{
+	call_end(c);
 }
 
 void nxdn_call_rx_init(nxdn_call_rx_t *c, uint8_t ran, const nxdn_call_sink_t *sink, void *ctx)

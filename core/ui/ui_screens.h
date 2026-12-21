@@ -104,6 +104,7 @@ typedef struct {
 	uint32_t now_ms;
 	uint8_t battery_pct;
 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
+	bool charging;			// the battery is charging (hal_power_t.charging)
 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
 	bool entry;			// VFO frequency entry in progress
 	uint8_t entry_len;

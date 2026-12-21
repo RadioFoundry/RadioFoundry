@@ -99,13 +99,19 @@ static void rx_fields(nxdn_engine_t *e, const nxdn_call_t *c, bool start)
 			e->rx.aes_have_key = aes_expand(e, c->vcall.key_id, &e->rx.aes_key);
 #endif
 	}
-	bool play = wanted(e, c) && !c->iv && (c->vcall.cipher == NXDN_CIPHER_NONE || e->rx.scramble_key);
+	// A field that came in late may say the call is not for us after all, or that it turned encrypted. A modem plays
+	// what it receives as it is: a scrambled call is never played there
+	bool play = wanted(e, c) && !c->iv &&
+		    (c->vcall.cipher == NXDN_CIPHER_NONE || (e->modem == NULL && e->rx.scramble_key));
 #if CONFIG_NXDN_AES
 	if (c->vcall.cipher == NXDN_CIPHER_AES)
-		play = wanted(e, c) && c->aes_ready && e->rx.aes_have_key;
+		play = e->modem == NULL && wanted(e, c) && c->aes_ready && e->rx.aes_have_key;
 #endif
+	air_voice_event_t ev = air_voice_rx_fields(&e->av, c, start, play, &e->heard, sizeof e->heard);
 
-	notify(e, c, air_voice_rx_fields(&e->av, c, start, play, &e->heard, sizeof e->heard));
+	if (e->modem != NULL && e->modem->play != NULL && (ev == AIR_VOICE_START || ev == AIR_VOICE_END))
+		e->modem->play(ev == AIR_VOICE_START);
+	notify(e, c, ev);
 }
 
 static void on_start(const nxdn_call_t *c, void *ctx)
@@ -133,7 +139,11 @@ static void on_end(void *ctx)
 {
 	nxdn_engine_t *e = ctx;
 
-	notify(e, NULL, air_voice_rx_end(&e->av));
+	air_voice_event_t ev = air_voice_rx_end(&e->av);
+
+	if (ev == AIR_VOICE_END && e->modem != NULL && e->modem->play != NULL)
+		e->modem->play(false);
+	notify(e, NULL, ev);
 }
 
 static const nxdn_call_sink_t sink = { on_start, on_update, on_voice, on_end };
@@ -170,12 +180,56 @@ bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine
 	e->hooks = *hooks;
 	e->ctx = ctx;
 	nxdn_call_rx_init(&e->rx, cfg->rx_ran, &sink, e);
-	return air_voice_open(&e->av, air, nxdn_engine_mode(cfg->rate9600), &e->rx.rx, e->frame, e->soft,
-			      NXDN_FRAME_SYMS, &tx_ops);
+	if (!air_voice_open(&e->av, air, nxdn_engine_mode(cfg->rate9600), &e->rx.rx, e->frame, e->soft,
+			    NXDN_FRAME_SYMS, &tx_ops))
+		return false;
+	air_framer_prior(&e->av.session.fr, e->prior);
+	return true;
+}
+
+// ── On a modem (the driver's task) ──
+_Static_assert(NXDN_MODEM_MSG_BYTES == NXDN_FACCH1_BYTES, "a modem's message is a FACCH1's");
+
+static void m_frame(const nxdn_modem_frame_t *f, void *ctx)
+{
+	nxdn_engine_t *e = ctx;
+
+	// The squelch settings changed: the call in hand is judged again with the fields it has
+	if (air_voice_recheck_due(&e->av) && e->rx.active)
+		rx_fields(e, &e->rx.call, false);
+	nxdn_call_rx_decoded(&e->rx, f->lich, f->ran, f->rssi_dbm, (const uint8_t (*)[NXDN_FACCH1_BYTES])f->msg, f->sacch,
+			     f->nmsg > NXDN_MODEM_MSGS ? NXDN_MODEM_MSGS : f->nmsg, f->fails);
+}
+
+static void m_lost(void *ctx)
+{
+	nxdn_call_rx_lost(&((nxdn_engine_t *)ctx)->rx);
+}
+
+static const nxdn_modem_events_t modem_events = { m_frame, m_lost };
+
+bool nxdn_engine_begin_modem(nxdn_engine_t *e, const hal_nxdn_modem_t *modem, const nxdn_engine_cfg_t *cfg,
+			     const nxdn_engine_hooks_t *hooks, void *ctx)
+{
+	memset(e, 0, sizeof *e);
+	e->modem = modem;
+	e->cfg = *cfg;
+	e->hooks = *hooks;
+	e->ctx = ctx;
+	nxdn_call_rx_init(&e->rx, cfg->rx_ran, &sink, e);
+	if (!modem->begin(cfg->rate9600, &modem_events, e)) {
+		e->modem = NULL;
+		return false;
+	}
+	return true;
 }
 
 void nxdn_engine_end(nxdn_engine_t *e)
 {
+	if (e->modem != NULL) {
+		e->modem->end();
+		return;
+	}
 	air_voice_close(&e->av);
 #if CONFIG_NXDN_AES
 	nxdn_call_rx_clear_aes(&e->rx);
@@ -186,6 +240,10 @@ void nxdn_engine_end(nxdn_engine_t *e)
 
 void nxdn_engine_retuned(nxdn_engine_t *e)
 {
+	if (e->modem != NULL) {
+		nxdn_call_rx_lost(&e->rx);	// (the modem's receiver follows the tuning itself)
+		return;
+	}
 	air_voice_retuned(&e->av);
 #if CONFIG_NXDN_AES
 	e->rx.rx.lost(e->rx.rx.ctx);
@@ -211,6 +269,27 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 
 	if (cfg->tx_inhibit)
 		return false;
+	if (e->modem != NULL) {
+		// The modem's voice is its own: no cipher
+		if (cipher != NXDN_CIPHER_NONE)
+			return false;
+		if (e->modem->tx_state() != AIR_TX_IDLE)
+			return e->modem->tx_state() == AIR_TX_PRIMING;
+		nxdn_vcall_t v = {
+			.msg = NXDN_MSG_VCALL,
+			.cc_opt = cfg->emergency ? NXDN_CC_EMERGENCY : 0,
+			.call_type = cfg->tx_call_type,
+			.voice_opt = cfg->rate9600 ? NXDN_VOICE_9600_EHR : NXDN_VOICE_4800_EHR,
+			.src = cfg->unit_id,
+			.dst = cfg->tx_dst,
+		};
+		uint8_t call[NXDN_FACCH1_BYTES], rel[NXDN_FACCH1_BYTES];
+
+		nxdn_vcall_build(&v, call, NXDN_FACCH1_BYTES);
+		v.msg = NXDN_MSG_TX_REL;
+		nxdn_vcall_build(&v, rel, NXDN_FACCH1_BYTES);
+		return e->modem->tx_begin(call, rel, cfg->tx_ran);
+	}
 	uint16_t key = key_for(e, cipher, id);
 	if (cipher != NXDN_CIPHER_NONE && !(CONFIG_NXDN_AES && cipher == NXDN_CIPHER_AES) && !key)
 		return false;
@@ -252,21 +331,36 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 
 bool nxdn_engine_tx_go(nxdn_engine_t *e)
 {
-	return air_voice_tx_go(&e->av);
+	if (e->modem == NULL)
+		return air_voice_tx_go(&e->av);
+	if (!e->modem->tx_go())
+		return false;
+	e->av.view.tx_calls++;
+	return true;
 }
 
 void nxdn_engine_tx_stop(nxdn_engine_t *e)
 {
+	if (e->modem != NULL) {
+		e->modem->tx_end();
+		return;
+	}
 	air_voice_tx_stop(&e->av);
 }
 
 void nxdn_engine_tx_abort(nxdn_engine_t *e)
 {
+	if (e->modem != NULL) {
+		e->modem->tx_abort();
+		return;
+	}
 	air_voice_tx_abort(&e->av);
 }
 
 air_tx_state_t nxdn_engine_tx_state(const nxdn_engine_t *e)
 {
+	if (e->modem != NULL)
+		return (air_tx_state_t)e->modem->tx_state();
 	return air_voice_tx_state(&e->av);
 }
 
@@ -277,6 +371,10 @@ bool nxdn_engine_tx_failed(const nxdn_engine_t *e)
 
 void nxdn_engine_tx_clear(nxdn_engine_t *e)
 {
+	if (e->modem != NULL) {
+		e->modem->tx_clear();
+		return;
+	}
 	air_voice_tx_clear(&e->av);
 #if CONFIG_NXDN_AES
 	if (air_voice_tx_state(&e->av) == AIR_TX_IDLE) {
@@ -293,7 +391,7 @@ void nxdn_engine_view(const nxdn_engine_t *e, nxdn_engine_view_t *out)
 	air_voice_view(&e->av, &v, &e->heard, &out->rx, sizeof out->rx);
 	out->rx_active = v.rx_active;
 	out->rx_played = v.rx_played;
-	out->tx = v.tx;
+	out->tx = e->modem != NULL ? (uint8_t)e->modem->tx_state() : v.tx;
 	out->rx_calls = v.rx_calls;
 	out->tx_calls = v.tx_calls;
 	out->tx_filler = v.tx_filler;

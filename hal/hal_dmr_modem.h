@@ -185,6 +185,8 @@ typedef struct {
 	// The chip's rate 3/4 encoder doesn't start each block in state 0 (TS 102 361-1 B.2.2), so receivers decode
 	// octets 0-1 wrong: the core sends no rate 3/4 of its own (confirmed data goes at rate 1/2)
 	bool tx_rate34_bad;
+	// The chip can't send a GPS Info LC mid-call: the core leaves it out of our overs
+	bool tx_no_gps_lc;
 	void (*configure)(const dmr_config_t *cfg);
 	void (*rx_restart)(void);
 	void (*rx_lock_slot)(int8_t ts);	// 1, 2, or 0 for both
@@ -244,6 +246,9 @@ typedef struct {
 	// Optional (NULL: at once). A repeater's outbound being received: true once the modem has settled which of its
 	// slots is which, so an aligned tx_begin lands on the slot asked and not the other one
 	bool (*slot_verified)(void);
+	// Optional (NULL: never). A carrier came back moments ago and the modem has not settled on it yet (a repeater's
+	// outbound may be there, not yet heard: a key-up listens for it before waking the repeater)
+	bool (*rx_acquiring)(void);
 	// Optional (NULL: the driver can't). For the transmission begun last: receive in the slots between our bursts and
 	// report what is heard there, with the RF switched back to receive per burst (an SFR's inbound slot, sfr.md 3)
 	void (*tx_listen)(void);

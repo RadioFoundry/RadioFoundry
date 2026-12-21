@@ -104,11 +104,14 @@ MCU_DEFS += $(OPTION_DEFS)
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
-BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
 # APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
 # AUDIO_TAP_FM_RX) says BOARD_APRS_TAP := y in its board.mk. The others receive through board.afsk and build no stream
 # for APRS (its buffers cost about 6.5 KB of RAM)
+# YSF VW on a board whose vocoder lends no memory (its modem codes the DMR voice): BOARD_YSF_VW_OWN := y in its
+# board.mk gives the full-rate voice a block of its own beside the YSF engine (radio_air.h), up to about 4.5 KB of RAM
+MCU_DEFS += -DRFOUNDRY_YSF_VW_OWN=$(if $(filter y,$(BOARD_YSF_VW_OWN)),1,0)
 MCU_DEFS += -DRFOUNDRY_APRS_TAP=$(if $(filter y,$(BOARD_APRS_TAP)),1,0)
 # The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
 # (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
@@ -195,6 +198,11 @@ CORE_DIRS += $(BOARD_CORE_DIRS)
 ifeq ($(CONFIG_SUPPORT_INFO),y)
 CORE_DIRS += core/support
 endif
+# FOTA updates (core/fota, docs/spec/fota.md): the transfer engine, the delta applier and the plan; the install itself
+# (fota_stage.c) runs in the BL2 (boot/<platform>, boot/boot.mk), not in the application
+ifeq ($(CONFIG_FOTA),y)
+CORE_DIRS += core/fota
+endif
 # The storage layer over SPI NAND, for the boards that list it (BOARD_NAND_DIRS in their board.mk)
 ifeq ($(CONFIG_NAND_STORAGE),y)
 BOARD_DIRS += $(BOARD_NAND_DIRS)
@@ -207,6 +215,16 @@ APP_DIRS := $(CORE_DIRS) $(PLATFORM_DIRS) $(BOARD_DIRS)
 # Sorted: the link order steers LTO's code, and $(wildcard)'s order depends on the make (gotchas 13.10)
 APP_SRC := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.c)))
 APP_ASM := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.S)))
+# A board's steps in its BL2 (boot/stage_board.h) build into the stage only
+APP_SRC := $(filter-out $(BOOT_BOARD_SRC),$(APP_SRC))
+ifeq ($(CONFIG_FOTA),y)
+APP_SRC := $(filter-out core/fota/fota_stage.c,$(APP_SRC))
+# Another key list than the project's (tools/fota/fota_sign.py pubkey)
+ifneq ($(FOTA_KEYS),)
+APP_SRC := $(filter-out core/fota/fota_keys.c,$(APP_SRC)) $(FOTA_KEYS)
+endif
+APP_SRC += $(filter-out $(APP_SRC),core/support/sha256.c core/support/rsa_verify.c core/cps/cps_lz4.c)
+endif
 # The stub entry without the debug link: its listener uses the debug link's framing (dl_frame.c, no RTOS or board)
 ifeq ($(CONFIG_STUB_ENTRY)$(CONFIG_DEBUGLINK),yn)
 APP_SRC += core/debuglink/dl_frame.c
@@ -379,6 +397,32 @@ $(if $(RFOUNDRY_GIT_SOURCE),,$(error tools/build_source.py failed (above)))
 # RFOUNDRY_BOARD_ID: the board's id (boards/<id>), for platform code that names things after the board (the HR_C7000 codec
 # host's profile ids, "<id>-<stock tag>"); core/ never uses it
 DEFS := $(MCU_DEFS) $(FEATURE_DEFS) $(BOARD_VALUE_DEFS) -DRFOUNDRY_BOARD_ID=\"$(BOARD)\"
+# FOTA: the staging area (board.mk BOARD_FOTA_AREA, BOARD_FOTA_SIZE) and the application's first byte, after the first
+# stage. The stage gets them whenever the board has the area: it is built with or without CONFIG_FOTA, and the layout
+# it starts the application from is the same either way. The application gets them with CONFIG_FOTA
+ifneq ($(BOARD_FOTA_AREA),)
+FOTA_DEFS := -DFOTA_AREA_ADDR=$(BOARD_FOTA_AREA)u -DFOTA_AREA_SIZE=$(BOARD_FOTA_SIZE)u \
+	-DFOTA_APP_ADDR=$(shell printf '0x%08Xu' $$(($(APP_BASE)+$(BOOT_SIZE))))
+BOOT_DEFS += $(FOTA_DEFS)
+# BOARD_FOTA_IMAGE (board.mk): the image stages in the board's external flash (board_fota_image, hal_fota.h), the area
+# holds the plan and the record only; the BL2 reads the image through the board's step (boot/stage_board.h)
+ifeq ($(BOARD_FOTA_IMAGE),y)
+BOOT_DEFS += -DFOTA_STAGE_SWAP=0
+else
+BOOT_DEFS += -DFOTA_STAGE_COPY=0
+endif
+ifeq ($(CONFIG_FOTA),y)
+DEFS += $(FOTA_DEFS)
+ifeq ($(BOARD_FOTA_IMAGE),y)
+DEFS += -DFOTA_BOARD_IMAGE=1
+endif
+endif
+endif
+# BOOT_KEPT (board.mk): the BL2 reads the restart word in the kept RAM, so the application can restart into its
+# loader (HAL_REBOOT_LOADER)
+ifneq ($(BOOT_KEPT),)
+DEFS += -DBOOT_LOADER_KEPT=1
+endif
 # BOARD_T_NAME (board.mk): board_t .name for boards that build one board_t between them (part_of), so each reports its
 # own name over the debug link; the registry reads it from board.mk (tools/boards.py). No spaces: the flags pass through
 # shell words (make stack-check)
@@ -402,10 +446,20 @@ CFLAGS_3P := $(COMMON) -std=gnu11 -w $(DEFS) $(INCLUDES)
 # The C library flavor and linker extras come from the platform (platform.mk); these are the arm-none-eabi ones
 LDSPECS ?= --specs=nano.specs --specs=nosys.specs -Wl,--no-warn-rwx-segments
 # The image address (board.mk APP_BASE) reaches the linker scripts as __app_base, and the application's first byte, after
-# a first stage when there is one, as __app_start. A board's memory.ld INCLUDEs the platform's common.ld (-L)
+# a BL2 when there is one, as __app_start. A board's memory.ld INCLUDEs the platform's common.ld (-L)
 APP_START := $(APP_BASE)$(if $(BOOT_STAGE),+$(BOOT_SIZE))
 LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -Wl,--defsym=__app_base=$(APP_BASE) \
 	-Wl,--defsym=__app_start=$(APP_START) -Wl,--gc-sections -Wl,-Map=$(TARGET).map -Wl,--print-memory-usage $(LDSPECS)
+# The FOTA staging area's start: the image must end below it (the platform's linker script checks), with or without
+# CONFIG_FOTA, since the BL2 starts only an application that does
+ifneq ($(BOARD_FOTA_AREA),)
+LDFLAGS += -Wl,--defsym=__fota_area=$(BOARD_FOTA_AREA)
+endif
+# Where the BL2 reads the kept RAM (board.mk BOOT_KEPT): the platform's linker script checks it is KEPT's, and
+# the application can restart into the stage's loader through it (HAL_REBOOT_LOADER)
+ifneq ($(BOOT_KEPT),)
+LDFLAGS += -Wl,--defsym=__boot_kept=$(BOOT_KEPT)
+endif
 # Link time optimization: LTO=1 compiles our sources to GCC's IR and optimizes them together at the link (inlining and
 # dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A board's config.mk may default
 # it (some STM32 radios do: without it their images don't hold their features). LTO_3P=1 takes the
@@ -417,7 +471,7 @@ LTO_3P ?= 0
 LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
-LDFLAGS += $(OPT) -flto=auto $(STACK_INFO)
+LDFLAGS += $(OPT) -flto=auto $(STACK_INFO) $(LTO_LD_EXTRA)
 ifeq ($(LTO_3P),1)
 CFLAGS_3P += -flto=auto
 endif
@@ -440,7 +494,7 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
 all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) codec
 
 # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
-# A board with a first stage (BOOT_STAGE) merges the codec into the install image, so the merged file starts with the stage
+# A board with a BL2 (BOOT_STAGE) merges the codec into the install image, so the merged file starts with the stage
 codec: $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin)
 	@python3 tools/codec_auto.py --board $(BOARD) --image $(if $(BOOT_STAGE),$(TARGET)_install.bin,$(TARGET).bin) \
 		$(if $(BOOT_STAGE),-o $(TARGET)_codec.bin)
@@ -524,7 +578,7 @@ $(TARGET).bin: $(TARGET).elf
 	$(OBJCOPY) -O binary $(addprefix -j ,$(BIN_SECTIONS)) $< $@
 	@echo "image $@: $$(wc -c < $@ | tr -d ' ') bytes, version $(RFOUNDRY_VERSION)$(if $(RFOUNDRY_RELEASE), ($(RFOUNDRY_RELEASE)))"
 
-# A first stage in front of the application (boot/), for a board that sets BOOT_STAGE
+# A BL2 in front of the application (boot/), for a board that sets BOOT_STAGE
 ifneq ($(BOOT_STAGE),)
 include boot/boot.mk
 endif

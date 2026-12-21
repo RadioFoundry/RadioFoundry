@@ -490,8 +490,14 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
 		int bw = bh * 2;
 		if (!s->no_battery) {
+			// Charging: a longer battery, so the bolt through it leaves the level readable on both sides
+			if (RFOUNDRY_CHARGE && s->charging)
+				bw = bh * 5 / 2;
 			rx -= bw + 2;
-			gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
+			if (RFOUNDRY_CHARGE && s->charging)
+				gfx_icon_battery_charging(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc, sbg);
+			else
+				gfx_icon_battery(rx, ty + f->ascent - bh, bw, bh, s->battery_pct, sfg, bc);
 		}
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;

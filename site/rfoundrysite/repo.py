@@ -336,7 +336,11 @@ def flash_boards():
 			"rom_base": b.rom_base, "cps_radio_types": list(b.cps_radio_types),
 			# the anytone-update family (anytone.js): the model names its update mode answers, per [hardware]
 			# variants code
-			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()}}
+			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()},
+			"anytone_sets": {k: list(v) for k, v in getattr(b, "anytone_sets", {}).items()},
+			"anytone_hello": getattr(b, "anytone_hello", "UPDATE"), "anytone_channels": getattr(b, "anytone_channels", True),
+			# the image stamp's models (stamp.js; docs/spec/image-stamp.md), or null: the board stamps nothing
+			"stamp": b.stamp}
 	for sha, p in stockfw.PROFILES.items():
 		q = dict(p)
 		q["segments"] = [list(s) for s in p["segments"]]
