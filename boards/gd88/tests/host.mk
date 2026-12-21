@@ -12,7 +12,7 @@ gd88CalTest: $(HERE)gd88CalTest.c $(HERE)../common/calibration_gd88.c $(HERE)../
 		$(ROOT)/platform/hrc7000/dmr_rfburst_timing.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -I$(dir $<)../common -Wshadow -o $@ $(filter %.c,$^)
 
-# The two first stages (boot/gd88, boot/gd88b): the RF chain and UART1 on A, UART3 and the long window on B. One test,
+# The two BL2s (boot/gd88, boot/gd88b): the RF chain and UART1 on A, UART3 and the long window on B. One test,
 # built for each SoC; it includes the stage's boot.c
 TESTS   += bootGd88Test bootGd88bTest
 bootGd88Test: $(HERE)bootGd88Test.c $(ROOT)/boot/gd88/boot.c $(ROOT)/boot/hrc7000/stage.c

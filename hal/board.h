@@ -14,6 +14,7 @@
 #include "hal_power.h"
 #include "hal_flash.h"
 #include "hal_dmr_modem.h"
+#include "hal_nxdn_modem.h"
 #include "hal_audio.h"
 #include "hal_audio_tap.h"
 #include "hal_vocoder.h"
@@ -30,6 +31,7 @@
 #include "hal_rx2.h"
 #include "hal_temp.h"
 #include "hal_hwopt.h"
+#include "hal_fota.h"
 #include "hal_traits.h"
 
 typedef struct {
@@ -88,6 +90,14 @@ typedef struct {
 
 typedef struct {
 	const char *name;
+	// Optional: the model the radio finds itself where the image stamp is blank (docs/spec/image-stamp.md), such as in
+	// the flash past this image; NULL or "" for none (the name shows)
+	const char *(*model_found)(void);
+	// Optional, with model_found: a 16-byte flash word no install, update or FOTA stage writes (the top of the flash),
+	// where the radio keeps the model it found, read while the stamp is blank; erased (0xFF) until then. model_program
+	// programs it once; false on a refusal
+	const volatile uint8_t *model_word;
+	bool (*model_program)(const volatile uint8_t *word, const uint8_t src[16]);
 	uint32_t caps;
 	const band_t *bands;
 	uint8_t band_count;
@@ -189,12 +199,18 @@ typedef struct {
 	// battery_critical_mv it refuses to transmit (and may switch off). 0 = no warning of that kind
 	uint16_t battery_low_mv;
 	uint16_t battery_critical_mv;
+	// Below battery_empty_mv the radio can't run its loads: it switches off (whatever the battery_off_s setting) and
+	// starts only BATT_START_MARGIN_MV above it, instead of resetting under load again and again. 0 = no such level
+	uint16_t battery_empty_mv;
 	// Optional: the open-firmware CPS shim's view of the radio (hal_cps.h)
 	const hal_cps_t *cps;
 	// Optional: the USB network personality (hal_netif.h); NULL when not built
 	const hal_netif_t *netif;
 	// Optional: taps on the audio path (hal_audio_tap.h); NULL when the board has none
 	const hal_audio_tap_t *audio_tap;
+	// Optional: a PCM stream for a host audio session only (USRP), on a board whose radio has no PCM stream of its
+	// own (audio NULL): FM receive audio as its input (drivers/audio/tap_stream). The radio's users never see it
+	const hal_audio_t *host_audio;
 	// Optional: the broadcast FM receiver (hal_bcast.h); NULL when the board has none or it isn't built
 	const hal_bcast_t *bcast;
 	// Optional: APRS AFSK through the FM transmitter, and received audio for the demodulator (hal_afsk.h); NULL when
@@ -203,6 +219,8 @@ typedef struct {
 	// Optional: the air interface of the board's modem chip, for digital modes the core frames itself (hal_air.h);
 	// NULL when not built or the chip has no such mode
 	const hal_air_t *air;
+	// Optional: a modem that runs NXDN and its voice itself (hal_nxdn_modem.h). When given, NXDN runs on it, not on air
+	const hal_nxdn_modem_t *nxdn;
 	// Optional: sample taps on the discriminator and the modulator (hal_baseband.h); NULL when the board has none
 	const hal_baseband_t *baseband;
 	// Optional, with CAP_GPS: the GPS receiver (hal_gps.h); NULL when not built
@@ -236,6 +254,11 @@ typedef struct {
 #if RFOUNDRY_HWOPTS
 	const hal_hwopt_t *hwopts;
 	uint8_t hwopt_count;
+#endif
+	// Optional: the FOTA staging area and the application region (hal_fota.h, docs/spec/fota.md). NULL: none. Only in a
+	// CONFIG_FOTA build
+#if defined(CONFIG_FOTA) && CONFIG_FOTA
+	const hal_fota_t *fota;
 #endif
 } board_t;
 

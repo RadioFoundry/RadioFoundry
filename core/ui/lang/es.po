@@ -768,6 +768,21 @@ msgid "%: charge soon"
 msgstr "%: cargar pronto"
 
 #: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RECEIVING"
+msgid "{Receiving update|Receiving}"
+msgstr "{Recibiendo actualización|Recibiendo}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_VERIFYING"
+msgid "{Verifying update|Verifying}"
+msgstr "{Verificando actualización|Verificando}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RESTARTING"
+msgid "{Restarting to install|Restarting}"
+msgstr "{Reiniciando para instalar|Reiniciando}"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "De vuelta en "

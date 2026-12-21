@@ -23,10 +23,10 @@ const bin = (n) => new Uint8Array(readFileSync(join(DIR, n)));
 const C = json("flash-boards.json").c7000;
 const fx = json("db25d.json");
 const radio = json("radios.json").radios.find((r) => r.id === "db25d");
-const FS = radio.flash.first_stage;
+const FS = radio.flash.bl2;
 const checkInstallImage = (image) => checkInstall(image, FS);
 const checkRestoreImage = (image) => checkRestore(image, FS);
-const iapOn = (stream) => new Iap(stream, { firstStage: FS });
+const iapOn = (stream) => new Iap(stream, { bl2: FS });
 
 test("the DB25-D's data in the flasher tables", () => {
 	const b = C.boards.db25d;
@@ -374,6 +374,12 @@ function iapRadio({ corrupt = false, fill = 0xA5, lose = 0 } = {}) {
 			p.push("ChecksumR\0\0\0\0Flash operation fail!");
 			return;
 		}
+		// the loader stays in update mode after a write and takes a new Erase
+		if (phase === "done" && b.length === 19 && new TextDecoder().decode(b.subarray(0, 5)) === "Erase") {
+			phase = "banner";
+			got.pages = [];
+			sum = 0;
+		}
 		if (phase === "banner") {
 			got.erase = b.slice();
 			const n = (b[15] << 24 | b[16] << 16 | b[17] << 8 | b[18]) >>> 0;
@@ -535,9 +541,80 @@ test("GD-88 practice radio: each receiver's loader reads its own pages, the stoc
 test("IAP: a checksum that differs is reported, and silence after the erase stops before any data", async () => {
 	const img = installImage();
 	const { pipe } = iapRadio({ corrupt: true });
-	await assert.rejects(iapOn(pipe).write(img), /checksum/);
+	let erases = 0;
+	await assert.rejects(iapOn(pipe).write(img, { resetWait: 50, onPhase: (p) => { if (p === "erase") erases++; } }), /checksum/);
+	assert.equal(erases, 3, "a failed run starts again from the erase, three runs in all");
 	const quiet = new Pipe(() => {});
-	await assert.rejects(iapOn(quiet).write(img, { eraseTimeout: 200 }), /erase/);
+	await assert.rejects(iapOn(quiet).write(img, { eraseTimeout: 200, resetWait: 50 }), /erase/);
+});
+
+test("IAP: a loader whose UART runs fast is tuned to, garbled replies still finish a write, and the cable ends at 115200", { timeout: 60000 }, async (t) => {
+	const { FakeC7000, c7000Simulation, fakeC7000Options } = await import("../static/js/flasher/fakec7000.js");
+	const fb = json("flash-boards.json");
+	const gd88 = json("radios.json").radios.find((x) => x.id === "gd88");
+	const sim = await c7000Simulation(C, "gd88", 7000, gd88);
+	const simB = await c7000Simulation(C, gd88.flash.second.board, 7001);
+	const bl2 = gd88.flash.bl2;
+	const image = (len) => {
+		const img = randomFlash(len);
+		img.set(bl2.head.match(/../g).map((x) => parseInt(x, 16)), 0);
+		img.set([0x80, 0xC0, 0x20, 0x70], bl2.size);
+		return img;
+	};
+	const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+	const make = async () => {
+		const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 200, romWindow: 50, bootTime: 50, ...fakeC7000Options(gd88, fb),
+			rx2: { progmem: simB.progmem.slice(), stock: true } });
+		t.after(() => r.stop());
+		r.faults.iapRate = 121000;	// one GD-88's loader, measured
+		r.powerOn({ keys: true });
+		await wait(100);
+		return r;
+	};
+	const written = (r, img) => equal(r.progmem.subarray(0xC000, 0xC000 + img.length), img);
+	// a cable that follows: the garbled answer at 115200 finds update mode and the rate; each call ends back at 115200
+	const r = await make();
+	const iap = new Iap(r.stream, { bl2, log: () => {} });
+	assert.ok((await iap.probe())?.version);
+	assert.ok(Math.abs(r.stream.iapRate / 121000 - 1) < 0.025, `tuned to ${r.stream.iapRate}`);
+	assert.equal(r.stream.baud, 115200);
+	const img = image(bl2.size + 60000);
+	await iap.write(img);
+	assert.ok(written(r, img));
+	assert.equal(r.stream.baud, 115200, "RadioFoundry is met at its own rate");
+	// a cable that keeps 115200: some replies arrive garbled, and a page that loses a byte ends that run, which starts over
+	const k = await make();
+	delete k.stream.setBaud;
+	const small = image(bl2.size + 20000);
+	await new Iap(k.stream, { bl2 }).write(small, { resetWait: 100 });
+	assert.ok(written(k, small), "garbled acknowledgements");
+	assert.ok(!k.events.includes("iap timeout"));
+	k.progmem.fill(0, 0xC000, 0xC000 + small.length);
+	k.iapLost = -10000;	// the next byte lost 10000 bytes into the write, and none in the run after
+	await new Iap(k.stream, { bl2 }).write(small, { resetWait: 100 });
+	assert.ok(written(k, small), "a lost byte, then a run that gets every page");
+	assert.ok(k.events.includes("iap timeout"));
+});
+
+test("IAP: line noise is no reply, and bytes from no loader at any rate don't stop a later measure", { timeout: 20000 }, async () => {
+	// a cable that changes rate; noise: what each "Flash Read" brings, nothing at any other rate
+	const cable = (noise) => {
+		const p = new Pipe((b, q) => {
+			if (b.length === 19 && new TextDecoder().decode(b.subarray(0, 11)) === "Flash Read " && p.baud === 115200) q.push(noise);
+		});
+		p.baud = 115200;
+		p.rates = [];
+		p.setBaud = async (r) => { p.baud = r; p.rates.push(r); };
+		return p;
+	};
+	const few = cable(new Uint8Array([0x00, 0x80, 0xFF]));
+	assert.equal(await iapOn(few).probe(300), null);
+	assert.deepEqual(few.rates, [], "a few stray bytes start no measure");
+	const many = cable(new Uint8Array(24).fill(0x5A));
+	assert.equal(await iapOn(many).probe(300), null);
+	assert.ok(many.rates.length > 0, "a reply of some length is measured");
+	assert.equal(many.baud, 115200);
+	assert.ok(!many.iapNoRate, "no loader heard at any rate: a later probe may still measure");
 });
 
 test("IAP: a backup's application area goes back through update mode; one without an application entry is refused", async () => {
@@ -598,9 +675,9 @@ test("the stub reads the DB25-D's whole 2 MB program flash only once told its si
 	assert.ok(equal(await s.dump("progmem", 0x1F0000, 0x1F2000), progmem.subarray(0x1F0000, 0x1F2000)));
 });
 
-test("IAP: a loader without the board's first stage writes nothing", async () => {
+test("IAP: a loader without the board's BL2 writes nothing", async () => {
 	let sent = 0;
-	await assert.rejects(new Iap(new Pipe(() => { sent++; })).write(new Uint8Array(0x2000)), /no first stage/);
+	await assert.rejects(new Iap(new Pipe(() => { sent++; })).write(new Uint8Array(0x2000)), /no BL2/);
 	assert.equal(sent, 0);
 });
 
@@ -608,7 +685,7 @@ test("IAP: an erase that reaches a protected region writes nothing", async () =>
 	let sent = 0;
 	const img = installImage();
 	const cal = [{ mem: "progmem", start: 0xD000, end: 0xE000, what: "test (x.md 1)" }];
-	await assert.rejects(new Iap(new Pipe(() => { sent++; }), { firstStage: FS, protect: cal }).write(img), /protected region/);
+	await assert.rejects(new Iap(new Pipe(() => { sent++; }), { bl2: FS, protect: cal }).write(img), /protected region/);
 	assert.equal(sent, 0);
 });
 

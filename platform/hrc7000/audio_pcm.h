@@ -23,6 +23,11 @@ void hrc_audio_pcm_attach(hrc7000_t *modem, void (*speaker_pcm)(bool on));
 void hrc_audio_pcm_on_sound(void (*sound)(bool on));
 // Keep speaker PCM out of the prompt FIFO while another user owns it (APRS AFSK); what is queued plays after
 void hrc_audio_pcm_hold(bool on);
+// The stream's input: the modem's FM receive copy (fm_rx_audio.h, the stream's reader) while on, the microphone off.
+// Task level, with the reader started before on and stopped after off (hrc_audio_tap.c)
+void hrc_audio_pcm_fm_input(bool on);
+// Blocks of the FM input that came short and went out as silence (counted once per run-out)
+uint32_t hrc_audio_pcm_fm_underruns(void);
 // A gain on the speaker samples, Q15 (32768 = as they come), for a volume below the codec DAC's floor
 // (hrc7000_sample_gain_q15). From the next block on
 void hrc_audio_pcm_spk_gain(uint16_t q15);

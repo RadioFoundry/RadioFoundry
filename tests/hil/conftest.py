@@ -40,6 +40,9 @@ def pytest_addoption(parser):
     g.addoption("--imbe", default=os.environ.get("RFOUNDRY_HIL_IMBE"),
                 help="full-rate speech, 11-byte frames ($RFOUNDRY_HIL_IMBE), in place of the test voice set's "
                      "(tests/data/voice/test_transmission.imbe) in test_p25_rx_speech")
+    g.addoption("--usrp-seconds", type=float, default=60.0,
+                help="s: the length of test_usrp's long transmit and receive soaks (up to 175: the radio unkeys a host "
+                     "transmission at 180 s)")
     g.addoption("--rssi-floor", type=int, default=-115, help="dBm: test_fm passes above this")
     g.addoption("--shots", default=None, help="directory for screenshots taken by the tests")
     g.addoption("--bench-wait-max", type=float, default=float(os.environ.get("RFOUNDRY_SDR_BENCH_WAIT_MAX", "900")),
@@ -50,34 +53,47 @@ def pytest_addoption(parser):
     g.addoption("--bench-api-rx", default=os.environ.get("RFOUNDRY_BENCH_API_RX"), metavar="HOST[:PORT]",
                 help="a second bench board for bursts and captures (default: --bench-api's): a half-duplex board "
                      "can't hear while it transmits")
-    g.addoption("--bench-api-2", default=os.environ.get("RFOUNDRY_BENCH_API_2"), metavar="HOST[:PORT]",
-                help="a second bench transmitter, for a test that needs two signals at once (test_p25_trunk_rx: the "
-                     "voice channel, while --bench-api's plays the control channel)")
     g.addoption("--bench-api-level", type=int, default=(int(os.environ["RFOUNDRY_BENCH_API_LEVEL"])
                                                         if os.environ.get("RFOUNDRY_BENCH_API_LEVEL") else None),
                 metavar="0-255", help="the bench board's transmit level for its jobs and FM (default: the board's own)")
+    g.addoption("--bench-api-tx-port", type=int, choices=(1, 2),
+                default=(int(os.environ["RFOUNDRY_BENCH_API_TX_PORT"])
+                         if os.environ.get("RFOUNDRY_BENCH_API_TX_PORT") else None),
+                metavar="1|2", help="the bench board's transmit port for its jobs and signals, on a board with two "
+                                    "(bench-api.md 14.11): 2 when the radio is cabled to the second; a job that keys "
+                                    "on port 1 only (a repeater, the data responder) then skips")
     g.addoption("--continue-on-bench-error", action="store_true",
                 help="a bench transmit fault (the bench board sent zeros or fell behind) is a warning; without it the "
                      "run stops there, as for any rig fault")
     g.addoption("--max-foff", type=float, default=500.0, help="Hz: largest carrier offset the TX tests accept")
     g.addoption("--allow-codeplug-write", action="store_true",
-                help="tests may write the radio's codeplug over CPS (marker codeplug_write: backed up first, "
-                     "restored and verified afterwards)")
-    g.addoption("--codeplug-backup-dir", default=None,
-                help="keep the codeplug backups the codeplug_write tests take here (default: the test's tmp "
-                     "directory, which pytest prunes after a few runs); outside the repository")
-    g.addoption("--codeplug-image", default=os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE"),
-                help="the radio's codeplug as a file (env RFOUNDRY_HIL_CODEPLUG_IMAGE): the codeplug_write tests take it "
-                     "as the backup instead of reading the radio, and restore and verify it afterwards")
+                help="tests may write the radio's codeplug (marker codeplug_write): only the HIL zone's entries "
+                     "and the scratch entries hil_zone.py names, taken back afterwards; the ID database tests replace "
+                     "the radio's DMR ID database with the test ID list and leave it (nothing is backed up)")
+    g.addoption("--keep-codeplug", action="store_true",
+                help="don't add or update the HIL zone (README.md, The HIL zone), which a run writes by default and "
+                     "leaves in the codeplug: the tests that need its channels skip")
     g.addoption("--iddb-users", default=os.environ.get("RFOUNDRY_HIL_IDDB_USERS"), metavar="CSV",
                 help="RadioID's user list (user.csv, env RFOUNDRY_HIL_IDDB_USERS): test_iddb_whole_room writes it, "
                      "each text as the editor's default (callsign, first name, city, state), instead of a synthetic one")
+    g.addoption("--full-transfer", action="store_true",
+                help="run the slow protocols' whole-image tests (test_cps_full_image, test_tftp_write): the codeplug "
+                     "read and written whole over CPS or TFTP; the default tests move one sector")
     g.addoption("--iddb-whole-room", action="store_true",
                 help="run test_iddb_whole_room: the ID database's whole room written and read back (long: about 40 "
                      "minutes on a radio with a NAND range); with --allow-codeplug-write")
     g.addoption("--firmware-image", default=os.environ.get("RFOUNDRY_HIL_FIRMWARE_IMAGE"),
                 help="the .bin the radio was flashed with (env RFOUNDRY_HIL_FIRMWARE_IMAGE; _install.bin for a board with a "
-                     "first stage): test_support_info checks the radio's image hash against its SHA-256")
+                     "BL2): test_support_info checks the radio's image hash against its SHA-256")
+    g.addoption("--fota-from", default=os.environ.get("RFOUNDRY_HIL_FOTA_FROM"), metavar="OLD.bin",
+                help="test_fota: the application image the radio runs (rfoundry_<board>.bin, not _install.bin; env "
+                     "RFOUNDRY_HIL_FOTA_FROM); with --fota-image and --allow-reboot")
+    g.addoption("--fota-image", default=os.environ.get("RFOUNDRY_HIL_FOTA_IMAGE"), metavar="NEW.bin",
+                help="test_fota: a rebuild of the same board with another build time, sent as a delta from --fota-from, "
+                     "then back (env RFOUNDRY_HIL_FOTA_IMAGE)")
+    g.addoption("--fota-key", default=os.environ.get("RFOUNDRY_HIL_FOTA_KEY"), metavar="KEY.pem",
+                help="test_fota: sign every push with this private key, the one in the radio's key slot 0 (env "
+                     "RFOUNDRY_HIL_FOTA_KEY)")
     g.addoption("--manual", action="store_true",
                 help="a person is at the radio: run the tests that ask for something done by hand (marker manual)")
     g.addoption("--mic-inject", action="store_true",
@@ -109,7 +125,7 @@ def pytest_addoption(parser):
                 help="test_sfr_chain_rfoundry_user: the listener's receive modes (setting sfr_rx), one call each")
     g.addoption("--peer-port", default=os.environ.get("RFOUNDRY_PEER_PORT"),
                 help="a second RadioFoundry radio that receives from the --radio-port radio (test_zone_share's "
-                     "receiver; its codeplug is backed up and put back)")
+                     "receiver; the HIL entries it imports are taken back)")
     g.addoption("--split-out-mhz", type=float, default=None,
                 help="MHz: test_split_pair, the repeater output the TX half sends on (its input is --dmr-freq, where "
                      "the bench calls); no default: one you may transmit on, inside the SDR's shared window")
@@ -160,8 +176,6 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     hil_config.configure(config)        # the rig's values: none has a default here
-    if config.getoption("--codeplug-image"):    # test_cps.codeplug_edited reads it from there
-        os.environ["RFOUNDRY_HIL_CODEPLUG_IMAGE"] = os.path.expanduser(config.getoption("--codeplug-image"))
     # The hooks and fixtures are a plugin, not this conftest, so they also reach the boards' own tests
     # (boards/<id>/hil), which lie outside this directory
     config.pluginmanager.register(hil_plugin, "rfoundry-hil")
@@ -182,9 +196,11 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "sdr_or_modem: the receiver or the transmitter, either will do (the test "
                             "accepts what one of them heard)")
     config.addinivalue_line("markers", "radio_tx: the radio under test transmits (needs --allow-rf)")
-    config.addinivalue_line("markers", "codeplug_write: writes the radio's codeplug over CPS, backed up and restored "
-                            "(needs --allow-codeplug-write)")
+    config.addinivalue_line("markers", "codeplug_write: writes the radio's codeplug, only the harness's own entries, "
+                            "taken back afterwards (needs --allow-codeplug-write)")
     config.addinivalue_line("markers", "reboot: restarts the radio (needs --allow-reboot)")
+    config.addinivalue_line("markers", "hil_channels(*keys): the HIL zone channels the test selects "
+                            "(Radio.hil_channel; hil_zone.specs names them)")
     # pyserial's rfc2217 client warns on every port open, which buries the real summary
     config.addinivalue_line("filterwarnings", "ignore:set(Daemon|Name)\\(\\) is deprecated:DeprecationWarning")
     config.addinivalue_line("markers", "usb_switch: switches the USB personality (needs --allow-usb-switch)")

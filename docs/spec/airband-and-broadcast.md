@@ -95,8 +95,11 @@ On an FD6818 (`fd6818_set_am`, `fd6818_am_status`, `fd6818_am_noise`):
 The gain loop runs at the core's status poll (`RADIO_POLL_MS`). The FD6818 radios' hardware pages have these air
 band settings. `rx()` and `set_mode()` end AM.
 
-With an AM receiver chip behind a mixer, `rx_am` tunes the mixer's LO to hz plus the IF and the chip to the IF, and
-`status()` turns the chip's level reading into the squelch value and the RSSI.
+With an AM receiver chip behind a mixer, `rx_am` tunes the mixer's LO to hz plus or minus the IF and the chip to the
+IF, and `status()` turns the chip's level reading into the squelch value and the RSSI. A retune inside the air band
+moves only the LO. A front-end setting the factory calibrates at three points across the air band (108, 127 and 145
+MHz) is read from `rf/cal_curve` (`trim_am`): one table of byte cells for the range, the shared rule for every board
+whose calibration has it.
 
 Why the squelch stays on noise_sq: the chip's own squelch (programming guide, squelch section) needs both RSSI 0x67 over
 0x78 and noise_sq under 0x4F. In AM the gain loop holds 0x67 near its target whether or not a signal is there, so only
@@ -174,7 +177,8 @@ broadcast plays, so the two never ask for the speaker at once (hal_bcast.h `audi
 A board whose air band and broadcast receivers are one chip in two modes keeps one owner for it. The core's `tune()`
 calls `rx_am()` before it powers the broadcast receiver off, and powers the broadcast receiver on without a channel
 receiver call in between. So `power(true)` takes the chip back from AM, and `power(false)` leaves an AM set-up made
-since alone. The chip's level follows whichever mode owns it.
+since alone. The chip's level follows whichever mode owns it. A board that can put the chip in standby does so when
+neither mode owns it, never between the two modes (standby and the set-up cost about 60 ms).
 
 ### 4.6 KTMicro AM/FM receiver, FM mode (drivers/bcast/ktamfm)
 
@@ -187,7 +191,8 @@ No public register map: the values' roles are inferred.
 | Set-apart channels | 0x699, 0x81A, 0x840 (84.45, 103.70, 105.60 MHz) set 0x87 bit 3 instead and 0x85 bits 3:0 to 3 (0x699) or 8 |
 | Readings | 0xE6 bits 6:0 (signal strength), 0xE2 bits 5:0, 0x79 bits 6:0 and 0xE9 |
 | Station | 0xE6 > 14, 0xE2 >= 12 and \|2 x 0x79 - 0xE9\| < 12, three polls in a row (the board debounces it) |
-| Level | 0x0F bits 4:0, 0x1A while it plays, 1 muted |
+| Level | 0x0F bits 4:0, 1 muted; the playing level is the board's (`KTAMFM_VOL_AM` / `KTAMFM_VOL_FM`, or a fixed level with the loudness set after the chip) |
+| Standby | `ktamfm_sleep`: 0x10 bit 6 set, 5 ms, 0x76 bit 1 clear, 1 ms, 0x0E bit 5 set (the set-up's wake in reverse); the next use runs the set-up again |
 
 The driver has no seek, tune-done flag or stereo reading: none is known. The RSSI's scale against dBuV isn't known, so
 the core's squelch levels (4.3) may not match it.
@@ -208,6 +213,7 @@ The board must also set the capability bits; without them the code does nothing 
 |---|---|
 | `tests/host/radioListenBandsTest.c` | AM and broadcast channels and VFO, TX refusal, squelch, the steps, a dead receiver |
 | `tests/host/fd6818Test.c` | the AF output word for AM and back to FM |
-| `tests/host/ktamfmTest.c` | the KTMicro receiver's set-up, AM mode, AM tune word, FM mode, FM tune word and set-apart channels, level, readings and the FM station test |
+| `tests/host/ktamfmTest.c` | the KTMicro receiver's set-up, AM mode, AM tune word, FM mode, FM tune word and set-apart channels, level, readings, the FM station test and standby |
+| `boards/*/tests` | each board's air band plan: the LO, the calibrated front-end setting (`trim_am`) and the squelch value |
 | `tests/host/uiFlowTest.c` | the FM broadcast step row on a radio with the receiver; AM in dual watch (a VFO and a channel pane, the signal line) |
 | `tests/hil/test_listen_bands.py` | the VFO at 118.0 MHz gives `am=1` (skipped with `am_fault=1`: this unit has no AM receiver); at 100.1 MHz `bcast=1` and `bcast_fault=0`. Nothing keys |

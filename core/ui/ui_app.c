@@ -2725,6 +2725,36 @@ void ui_app_set_view(const radio_view_t *v)
 
 // noinline: LTO inlines it into ui_task or not by how the build's partitions fall, and inlined, its frame (the
 // events' banner text and buffers) sits under every key path as well
+#if CONFIG_FOTA
+// A FOTA update says what it does: a toast on each chunk or verify step, so a transfer that stops stops showing
+static void fota_tick(void)
+{
+	static uint8_t seen;
+	static uint32_t seen_step;
+	static char msg[64];	// the toast keeps the pointer; a translation with its alternates is long
+	uint8_t pct;
+	uint32_t step;
+	const uint8_t o = ui_svc_fota(&pct, &step);
+	if (o != UI_FOTA_NONE && (o != seen || step != seen_step)) {
+		sbuf_t b;
+		sb_init(&b, msg, sizeof msg);
+		if (o == UI_FOTA_RECEIVING) {
+			sb_str(&b, TR(FOTA_TOAST_RECEIVING, TEXT_ALT_OPEN "Receiving update" TEXT_ALT_NEXT "Receiving" TEXT_ALT_CLOSE));
+			sb_chr(&b, ' ');
+			sb_u32(&b, pct, 1);
+			sb_chr(&b, '%');
+		} else {
+			sb_str(&b, o == UI_FOTA_VERIFYING ? TR(FOTA_TOAST_VERIFYING, TEXT_ALT_OPEN "Verifying update" TEXT_ALT_NEXT "Verifying" TEXT_ALT_CLOSE) :
+				   TR(FOTA_TOAST_RESTARTING, TEXT_ALT_OPEN "Restarting to install"
+				   TEXT_ALT_NEXT "Restarting" TEXT_ALT_CLOSE));
+		}
+		ui_toast(msg);
+	}
+	seen = o;
+	seen_step = step;
+}
+#endif
+
 __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 {
 	static uint32_t serial_seen;
@@ -2744,6 +2774,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 #if CONFIG_CRASH_SCREEN
 	ui_crash_tick(now_ms);
+#endif
+#if CONFIG_FOTA
+	fota_tick();
 #endif
 #if CONFIG_DMR_TRUNK
 	if (stack[sp].scr == SCR_INCOMING_CALL) {
@@ -2996,6 +3029,11 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		dirty = true;
 	}
 	ui_st.battery_pct = bat;
+	bool chg = RFOUNDRY_CHARGE && has_batt && board.power != NULL && board.power->charging != NULL && board.power->charging();
+	if (chg != ui_st.charging) {
+		ui_st.charging = chg;
+		dirty = true;
+	}
 	battery_tick(v);
 	// A banner's countdown ticks; one that waits for the user has none
 	bool fast = v->state == RS_TX || stack[sp].scr == SCR_DIAG || (ui_st.banner.kind != UI_BANNER_NONE && !ui_st.banner.hold);

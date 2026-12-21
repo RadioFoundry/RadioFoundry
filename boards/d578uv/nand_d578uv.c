@@ -1,317 +1,155 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT-D578UV SPI NAND: Kioxia TC58CVG1S3HRAIG-class (2 Gbit) or a GigaDevice part (manufacturer 0x98 or 0xC8), on GPIO
-// pins, bit-banged. The factory calibration is read from it, through the bad-block table in physical block 0
-// (spi-nand-bbt.md: d578uv_nand_read_factory, d578uv_nand_read_factory_any). With CONFIG_NAND_STORAGE the core's
-// storage lives in RadioFoundry's own block range (6.3, flash_d578uv.c), the only blocks the driver will program or
-// erase. One recursive mutex serializes every NAND transaction once the scheduler runs: the storage layer holds it
-// across a whole read-modify-program sequence, which uses the chip's page buffer.
+// pins, bit-banged, shared through drivers/flash/nand_store. The factory calibration is read from it; with
+// CONFIG_NAND_STORAGE the core's storage lives in RadioFoundry's own block range (6.3), the only blocks the driver will
+// program or erase.
 #include "d578uv.h"
 #include "config.h"
 #include "pins.h"
 #include "mcu_io.h"
-#include "flash/spi_nand/spi_nand.h"
-#include "flash/spi_nand/spi_nand_bbt.h"
-#include "hal_time.h"
-#include "app/watchdog.h"
-#include "FreeRTOS.h"
-#include "semphr.h"
-#include "task.h"
+#include "flash/nand_store/nand_store.h"
+#include "bus/spi_gpio/spi_gpio.h"
 
 static void chip_select(bool active)
 {
 	mcu_pin_write(PIN_NAND_CS, !active);
 }
 
-// Mode 0, MSB first: data out while the clock is low, sampled on the rising edge. GPIO stores at 120 MHz keep each
-// half period well above the chip's 7.5 ns minimum
-static uint8_t xfer_byte(uint8_t out)
-{
-	uint8_t in = 0;
-	for (uint8_t m = 0x80; m != 0; m >>= 1) {
-		mcu_pin_write(PIN_NAND_MOSI, (out & m) != 0);
-		mcu_pin_write(PIN_NAND_CLK, true);
-		if (mcu_pin_read(PIN_NAND_MISO)) {
-			in |= m;
-		}
-		mcu_pin_write(PIN_NAND_CLK, false);
-	}
-	return in;
-}
-
-static bool xfer(const uint8_t *tx, uint8_t *rx, uint32_t len)
-{
-	for (uint32_t i = 0; i < len; i++) {
-		uint8_t v = xfer_byte(tx != NULL ? tx[i] : 0xFF);
-		if (rx != NULL) {
-			rx[i] = v;
-		}
-	}
-	return true;
-}
+// Mode 0 through the shared bit-banged SPI (bus/spi_gpio). GPIO stores at 120 MHz keep each half period well above
+// the chip's 7.5 ns minimum
+#define NAND_CLK(v)	mcu_pin_write(PIN_NAND_CLK, v)
+#define NAND_MOSI(v)	mcu_pin_write(PIN_NAND_MOSI, v)
+#define NAND_MISO()	mcu_pin_read(PIN_NAND_MISO)
+SPI_GPIO_XFER(xfer, NAND_CLK, NAND_MOSI, NAND_MISO)
 
 static const spi_bus_t bus = { .select = chip_select, .xfer = xfer };
-// 2 KB pages with 64 spare bytes (on-die ECC on, its default), 64 pages per block, 2048 blocks
+#define PPB	NAND_PAGES_PER_BLOCK
 static spi_nand_t nand = {
 	.bus = &bus,
-	.page_size = 2048,
-	.spare_size = 64,
-	.pages_per_block = 64,
-	.blocks = 2048,
+	.page_size = NAND_PAGE_SIZE,
+	.spare_size = NAND_SPARE_SIZE,
+	.pages_per_block = PPB,
+	.blocks = NAND_BLOCKS,
 #if CONFIG_NAND_STORAGE
-	// Feature 0xB0: ECC on (both parts' default), Kioxia's high speed read off
-	// (the internal data move needs it off). Every block locked (0xA0 = 0x38) except during a program or erase.
-	// Writes only in RadioFoundry's ranges: the ID database's, and the sectors' right after it
-	.config = 0x10,
-	.lock_all = 0x38,
+	// Writes only in RadioFoundry's ranges: the ID database's and the sectors' right after it, and the FOTA image's
+	// (CONFIG_FOTA) in the second window
+	.config = NAND_CONFIG,
+	.lock_all = NAND_LOCK_ALL,
 	.write_first = D578UV_NAND_IDDB_FIRST,
 	.write_blocks = D578UV_NAND_IDDB_BLOCKS + D578UV_NAND_RFOUNDRY_BLOCKS,
+#if CONFIG_FOTA
+	.write2_first = D578UV_NAND_FOTA_FIRST,
+	.write2_blocks = D578UV_NAND_FOTA_BLOCKS,
+#endif
 #endif
 };
+#if CONFIG_FOTA && !CONFIG_NAND_STORAGE
+#error "FOTA on this radio stages in the NAND through the storage's block layer: CONFIG_FOTA needs CONFIG_NAND_STORAGE"
+#endif
+_Static_assert(D578UV_NAND_FOTA_FIRST + D578UV_NAND_FOTA_BLOCKS <= 127u,
+	       "the FOTA image's range stays in blocks 65-126, which the radio's own data doesn't use");
 #if CONFIG_NAND_STORAGE
 _Static_assert(D578UV_NAND_IDDB_FIRST + D578UV_NAND_IDDB_BLOCKS == D578UV_NAND_RFOUNDRY_FIRST,
 	       "the write window is one run of blocks: the ID database's range right below the sectors'");
+
+// The core's data flash, laid out as the SPI NOR radios' so the open-firmware codeplug images sit at the addresses the
+// core's defaults use: the 64 KB "EEPROM" image at 0, the settings ring and the sector journal in the gap after it, the
+// 1 MB "flash" image at 0x20000 and the ID database's 24 MB right after it (the image's end), then the native codeplug
+// and the staging area. The sector layer holds all but the 24 MB: its addresses from 0x120000 show above the ID
+// database's (EXT_END). The factory calibration stays in the factory NAND blocks, read only, so there is no
+// calibration window
+#define SECTORS		(0x260000u / NAND_SECTORS_SECTOR)
+#define EXT		0x120000u					// where the ID database's range starts
+#define EXT_SIZE	((uint32_t)D578UV_NAND_IDDB_LOGICAL * PPB * NAND_PAGE_SIZE)
+#define EXT_END		(EXT + EXT_SIZE)
+
+static const hal_flash_map_t map = {
+	.settings_addr = 0x011000u,
+	.settings_size = 0x008000u,	// 8 sectors
+	.journal_addr = 0x019000u,	// 2 sectors
+	.openfw_eeprom = 0x000000u,
+	.openfw_flash = 0x020000u,
+	.openfw_end = 0x1920000u,	// EXT_END
+	.calibration_addr = 0,
+	.calibration_size = 0,
+	.native_addr = 0x1920000u,	// the sector layer's 0x120000
+	.native_size = 0x100000u,
+	.staging_addr = 0x1A20000u,	// its 0x220000
+	.staging_size = 0x040000u,
+};
+_Static_assert(EXT_END == 0x1920000u, "the map's literals (tools/boards.py reads them) follow EXT_END");
+
+// The factory's block test leaves ten 0x55 bytes at the start of each block, the rest erased (read on a radio, in
+// RadioFoundry's range too): blank to the sector layer
+static const uint8_t factory_mark[] = NAND_FACTORY_MARK_55;
+
+// The sector layer's RAM: 2 bytes per sector, 6 per block (1408 bytes); the ID database's: 2 bytes per logical block,
+// 1 per physical (416 bytes)
+static uint16_t sector_map[SECTORS];
+static uint8_t block_live[D578UV_NAND_RFOUNDRY_BLOCKS];
+static uint8_t block_flags[D578UV_NAND_RFOUNDRY_BLOCKS];
+static uint32_t block_order[D578UV_NAND_RFOUNDRY_BLOCKS];
+static uint16_t ext_map[D578UV_NAND_IDDB_LOGICAL];
+static uint8_t ext_flags[D578UV_NAND_IDDB_BLOCKS];
 #endif
-static bool ready;
-static SemaphoreHandle_t lock;
 
-void d578uv_nand_lock(void)
-{
-	if (lock != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
-		xSemaphoreTakeRecursive(lock, portMAX_DELAY);
-	}
-}
-
-void d578uv_nand_unlock(void)
-{
-	if (lock != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
-		xSemaphoreGiveRecursive(lock);
-	}
-}
+static const nand_store_cfg_t store = {
+	.nand = &nand,
+	.bbt = true,	// the calibration and the other factory data are read through the chip's table
+#if CONFIG_NAND_STORAGE
+	.map = &map,
+	.sectors = SECTORS,
+	.sector_map = sector_map,
+	.block_live = block_live,
+	.block_flags = block_flags,
+	.block_order = block_order,
+	.factory_mark = factory_mark,
+	.factory_mark_len = sizeof(factory_mark),
+	.ext_blocks = D578UV_NAND_IDDB_BLOCKS,
+	.ext_logical = D578UV_NAND_IDDB_LOGICAL,
+	.ext_addr = EXT,
+	.ext_map = ext_map,
+	.ext_flags = ext_flags,
+#endif
+};
 
 bool d578uv_nand_init(void)
 {
-	if (lock == NULL) {
-		lock = xSemaphoreCreateRecursiveMutex();
-	}
 	mcu_pin_out(PIN_NAND_CS, true, false);
 	mcu_pin_out(PIN_NAND_CLK, false, false);
 	mcu_pin_out(PIN_NAND_MOSI, false, false);
 	mcu_pin_in(PIN_NAND_MISO, MCU_PULL_UP);
-	d578uv_nand_lock();
-	ready = spi_nand_probe(&nand);
-	d578uv_nand_unlock();
-	return ready;
+	return nand_store_init(&store);
 }
 
-bool d578uv_nand_ready(void)
-{
-	return ready;
-}
+#if CONFIG_FOTA
+// The FOTA image (drivers/flash/nand_fota): the block layer over the FOTA range. The BL2 reads the blocks the
+// plan names raw (stage_d578uv.c)
+#include "flash/nand_fota/nand_fota.h"
 
-uint16_t d578uv_nand_id(void)
-{
-	return (uint16_t)(nand.manufacturer << 8 | nand.device);
-}
-
-bool d578uv_nand_read(uint32_t addr, void *buf, uint32_t len)
-{
-	d578uv_nand_lock();
-	bool ok = ready && spi_nand_read(&nand, addr, buf, len);
-	d578uv_nand_unlock();
-	return ok;
-}
-
-bool d578uv_nand_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed)
-{
-	d578uv_nand_lock();
-	bool ok = ready && spi_nand_read_any(&nand, addr, buf, len, ecc_failed);
-	d578uv_nand_unlock();
-	return ok;
-}
-
-// The bad-block table (spi-nand-bbt.md): RadioFoundry never writes physical block 0, so it can't change across a
-// boot. This board's RAM is too tight to keep a whole copy (SPI_NAND_BBT_COPY_LEN bytes) cached, as the d8x8 family
-// does, so only the current copy's slot is cached (spi_nand_bbt_find, once) and each lookup reads just the entry
-// count and the entries it needs (spi_nand_bbt_map_at) rather than a whole copy. bbt_loaded is set only once a
-// table was actually found, so a chip with none is re-probed on every factory read (cheap: the scan stops at copy
-// 0) rather than having one failed read latch "no table" for the rest of the boot. With no table, a read falls
-// back to its own address unmapped: cal_current() only accepts a block whose own written marks check out, so an
-// address that happens to be a genuinely bad block still falls back to the calibration defaults, just one step
-// later
-static uint32_t bbt_slot;
-static bool bbt_valid;
-static bool bbt_loaded;
-
-static bool bbt_read(void *ctx, uint32_t addr, void *buf, uint32_t len)
-{
-	(void)ctx;
-	return d578uv_nand_read_any(addr, buf, len, NULL);
-}
-
-static bool factory_map(uint32_t addr, uint32_t len, uint32_t *phys)
-{
-	if (len > SPI_NAND_BBT_BLOCK_SIZE - (addr % SPI_NAND_BBT_BLOCK_SIZE)) {
-		return false;
-	}
-	d578uv_nand_lock();
-	if (!bbt_loaded) {
-		bbt_valid = spi_nand_bbt_find(bbt_read, NULL, &bbt_slot);
-		bbt_loaded = bbt_valid;
-	}
-	*phys = addr;
-	bool mapped = !bbt_valid || spi_nand_bbt_map_at(bbt_read, NULL, bbt_slot, nand.blocks, addr, phys);
-	d578uv_nand_unlock();
-	return mapped;
-}
-
-bool d578uv_nand_read_factory(uint32_t addr, void *buf, uint32_t len)
-{
-	uint32_t phys;
-	return factory_map(addr, len, &phys) && d578uv_nand_read(phys, buf, len);
-}
-
-bool d578uv_nand_read_factory_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed)
-{
-	uint32_t phys;
-	return factory_map(addr, len, &phys) && d578uv_nand_read_any(phys, buf, len, ecc_failed);
-}
-
-#if CONFIG_NAND_STORAGE
-// RadioFoundry's ranges as the layers see them (nand_dev_t): blocks and pages from the range's first block, the range
-// in ctx. The driver's write window refuses anything outside both as well
-typedef struct {
-	uint16_t first, blocks;
-} range_t;
-
-static const range_t sectors_range = { D578UV_NAND_RFOUNDRY_FIRST, D578UV_NAND_RFOUNDRY_BLOCKS };
-static const range_t iddb_range = { D578UV_NAND_IDDB_FIRST, D578UV_NAND_IDDB_BLOCKS };
-
-#define PPB		64u
-#define MAX_CHUNKS	2u
-
-static uint32_t pages(const range_t *r)
-{
-	return (uint32_t)r->blocks * PPB;
-}
-
-static uint32_t first_page(const range_t *r)
-{
-	return (uint32_t)r->first * PPB;
-}
-
-static bool dev_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint32_t len)
-{
-	const range_t *r = ctx;
-	d578uv_nand_lock();
-	bool ok = ready && page < pages(r) && spi_nand_read_page(&nand, first_page(r) + page, column, buf, len);
-	d578uv_nand_unlock();
-	return ok;
-}
-
-static nand_result_t result(spi_nand_result_t r)
-{
-	return r == SPI_NAND_DONE ? NAND_OK : r == SPI_NAND_FAILED ? NAND_FAILED : NAND_ERROR;
-}
-
-static nand_result_t dev_program(void *ctx, uint32_t page, uint32_t src, const nand_chunk_t *chunks, unsigned n)
-{
-	const range_t *rg = ctx;
-	spi_nand_chunk_t c[MAX_CHUNKS];
-	if (!ready || page >= pages(rg) || (src != NAND_SECTORS_NO_PAGE && src >= pages(rg)) || n > MAX_CHUNKS) {
-		return NAND_ERROR;
-	}
-	for (unsigned i = 0; i < n; i++) {
-		c[i].column = chunks[i].column;
-		c[i].len = chunks[i].len;
-		c[i].data = chunks[i].data;
-	}
-	d578uv_nand_lock();
-	spi_nand_result_t r = spi_nand_program(&nand, first_page(rg) + page,
-					       src == NAND_SECTORS_NO_PAGE ? SPI_NAND_NO_PAGE : first_page(rg) + src, c, n);
-	d578uv_nand_unlock();
-	return result(r);
-}
-
-static nand_result_t dev_erase(void *ctx, uint16_t block)
-{
-	const range_t *rg = ctx;
-	if (!ready || block >= rg->blocks) {
-		return NAND_ERROR;
-	}
-	d578uv_nand_lock();
-	spi_nand_result_t r = spi_nand_erase(&nand, rg->first + block);
-	d578uv_nand_unlock();
-	return result(r);
-}
-
-static bool dev_block_bad(void *ctx, uint16_t block, bool *bad)
-{
-	const range_t *rg = ctx;
-	d578uv_nand_lock();
-	bool ok = ready && block < rg->blocks && spi_nand_block_bad(&nand, rg->first + block, bad);
-	d578uv_nand_unlock();
-	return ok;
-}
-
-static void dev_mark_bad(void *ctx, uint16_t block)
-{
-	const range_t *rg = ctx;
-	if (ready && block < rg->blocks) {
-		d578uv_nand_lock();
-		spi_nand_mark_bad(&nand, rg->first + block);
-		d578uv_nand_unlock();
-	}
-}
-
-// The sector layer's long loops keep the CPU with busy waits: the watchdog is fed per block or sector, and every
-// DEV_BUSY_YIELD_MS of such work gives the other tasks one tick (docs/spec/watchdog.md 4)
-#define DEV_BUSY_YIELD_MS	20u
-
-static void dev_busy(void *ctx)
-{
-	static uint32_t last_yield;
-	(void)ctx;
-	uint32_t now = hal_millis();
-	watchdog_kick(now);
-	if (now - last_yield >= DEV_BUSY_YIELD_MS && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
-		vTaskDelay(1);
-		last_yield = hal_millis();
-	}
-}
-
-// The factory's block test leaves ten 0x55 bytes at the start of each block, the rest erased (read on a radio, in
-// RadioFoundry's range too): blank to the sector layer
-static const uint8_t factory_mark[10] = { 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55 };
-
-const nand_dev_t d578uv_nand_dev = {
-	.ctx = (void *)&sectors_range,
+static nand_store_span_t fota_range = { .first = D578UV_NAND_FOTA_FIRST, .blocks = D578UV_NAND_FOTA_BLOCKS };
+static const nand_dev_t fota_dev = {
+	.ctx = &fota_range,
 	.pages_per_block = PPB,
-	.blocks = D578UV_NAND_RFOUNDRY_BLOCKS,
-	.spare_size = 64,
-	.read = dev_read,
-	.program = dev_program,
-	.erase = dev_erase,
-	.block_bad = dev_block_bad,
-	.mark_bad = dev_mark_bad,
-	.busy = dev_busy,
+	.blocks = D578UV_NAND_FOTA_BLOCKS,
+	.spare_size = NAND_SPARE_SIZE,
+	.page_size = NAND_PAGE_SIZE,
+	NAND_STORE_DEV_OPS,
 	.factory_mark = factory_mark,
 	.factory_mark_len = sizeof(factory_mark),
 };
+static uint16_t fota_map[D578UV_NAND_FOTA_LOGICAL];
+static uint8_t fota_flags[D578UV_NAND_FOTA_BLOCKS];
+static nand_blocks_t fota_nb = { .dev = &fota_dev, .blocks = D578UV_NAND_FOTA_LOGICAL, .map = fota_map, .flags = fota_flags };
 
-const nand_dev_t d578uv_nand_iddb_dev = {
-	.ctx = (void *)&iddb_range,
-	.pages_per_block = PPB,
-	.blocks = D578UV_NAND_IDDB_BLOCKS,
-	.spare_size = 64,
-	.read = dev_read,
-	.program = dev_program,
-	.erase = dev_erase,
-	.block_bad = dev_block_bad,
-	.mark_bad = dev_mark_bad,
-	.busy = dev_busy,
-	.factory_mark = factory_mark,
-	.factory_mark_len = sizeof(factory_mark),
-};
-
+const nand_fota_t board_nand_fota = { &fota_nb, D578UV_NAND_FOTA_FIRST, nand_store_ready, nand_store_lock,
+				      nand_store_unlock };
+#define FOTA_BLOCK	(NAND_PAGE_SIZE * PPB)
+NAND_FOTA_IMAGE(D578UV_NAND_FOTA_LOGICAL, FOTA_BLOCK, 17u);
+// The new image, then the running one's copy from the next block (docs/spec/fota.md 3)
+#define FOTA_APP_MAX	(FOTA_AREA_ADDR - FOTA_APP_ADDR)
+_Static_assert((uint32_t)D578UV_NAND_FOTA_LOGICAL * FOTA_BLOCK >=
+		       (FOTA_APP_MAX + FOTA_BLOCK - 1u) / FOTA_BLOCK * FOTA_BLOCK + FOTA_APP_MAX,
+	       "the FOTA image's blocks hold the largest application and its copy");
 #endif

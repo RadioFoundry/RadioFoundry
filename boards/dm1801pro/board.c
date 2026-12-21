@@ -132,6 +132,9 @@ const board_t board = {
 #if CONFIG_APRS_AFSK
 	.afsk = &hrc_afsk,
 #endif
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap,	// host audio (USRP) on the APRS paths
+#endif
 };
 
 // IO mux: only the fields this firmware needs are changed; the rest stay as the boot loader left them. Bit = 1 makes a
