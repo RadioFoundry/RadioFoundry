@@ -63,7 +63,7 @@ A 48-byte record at offset 0x400 from the application's first byte, after the ve
 | 12 | 4 | `app_end`: the end of the image; the image is `app_end - app_start` bytes |
 | 16 | 4 | `build_seq`: the commit time in seconds |
 | 20 | 2 | `stage_abi`: the oldest stage the app works with |
-| 22 | 2 | flags: bit 0, the app confirms after an install |
+| 22 | 2 | flags: bit 0, the app confirms after an install; bit 1, it takes unsigned updates (`CONFIG_FOTA_UNSIGNED`); bit 2, it takes updates over Bluetooth (`CONFIG_BT_HOSTLINK`) |
 | 24 | 16 | the board id (`boards/<id>`), NUL padded |
 | 40 | 8 | reserved, 0 |
 
@@ -374,6 +374,7 @@ tools/fota/fota_push.py --port PORT info
 tools/fota/fota_push.py --port PORT push build/<board>/rfoundry_<board>.bin
 tools/fota/fota_push.py --port PORT push NEW.bin --from OLD.bin
 tools/fota/fota_push.py --port PORT push NEW.bin --sig NEW.bin.rfsig     (or --key KEY.pem: signs on the fly)
+tools/fota/fota_push.py --port PORT push NEW.bin --force     (an image that drops a way updates arrive now)
 tools/fota/fota_push.py --port PORT cancel
 ```
 
@@ -383,7 +384,9 @@ tools/fota/fota_push.py --port PORT cancel
 tool:
 
 1. Reads INFO and checks the image: its app header, its board, its length; a signature file that names this image,
-   or unsigned images taken.
+   or unsigned images taken. It refuses, unless `--force`, an image that would take away a way the radio takes updates
+   now, so the next update would need a signature or the cable: unsigned images (INFO bit 0, but the image's header
+   lacks bit 1) and Bluetooth (VERSION `features=` has `BT_HOSTLINK`, but the header lacks bit 2).
 2. Stamps the image ([image-stamp.md](image-stamp.md)) with `--model` or the radio's VERSION `model=`. The `--from`
    image is made the bytes the radio holds: stamped with the running model when `model_from=stamp` (or the key is
    missing, firmware from before it), else left blank, because a kept or found model isn't in the image.
@@ -413,7 +416,7 @@ Give `--timeout 3` or more over Bluetooth.
 | `rsaVerifyTest` | the RSA-2048 check against a signature from `fota_sign.py`: flipped bits in the signature, digest and key, a signature not below the modulus, an even or empty key, another key |
 | `fotaXferTest` | the engine as a carrier drives it: chunks lost, repeated, damaged, out of order; resume, after a restart too (a torn log entry, another object, cancel, a failed VERIFY); full image and delta through the stage; the same through an external image (whole units in order, busy, a lost chunk, a restart, the rollback from the copy, a failed program, a chip that doesn't answer); refusals, a delta from another base; the VERIFY time budget; the confirm |
 | `fota_delta_check.py` | patches from the differ applied by the radio's applier on pairs of images, random edits, relinked code (calls and pointers moved), records and runs cut by tiny blocks; damaged patches refused |
-| `fota_push_check.py` | the host tool against the engine and the stage (`fotaXferSim`), on a clean and a lossy link, staged in the area and in an external image (`FOTA_SIM_EXT=1`), with damaged requests answered by error replies, resumed, stamped, refusals; signed full image and delta (another model stamped), and a bad signature, an empty slot, an older build, another image under a valid signature, DATA before SIGN refused |
+| `fota_push_check.py` | the host tool against the engine and the stage (`fotaXferSim`), on a clean and a lossy link, staged in the area and in an external image (`FOTA_SIM_EXT=1`), with damaged requests answered by error replies, resumed, stamped, refusals; signed full image and delta (another model stamped), and a bad signature, an empty slot, an older build, another image under a valid signature, DATA before SIGN refused; an image that drops unsigned updates or the Bluetooth link refused, and sent with `--force` |
 | `uiFlowTest` | the progress toast: received part, verifying, the restart to install, a transfer that stops |
 | `netSvcTest` | `/ws` FOTA frames to the engine and back, the hello's model and token (the host only), INSTALL's restart deferred, other binary frames and long text frames still closed |
 | `tests/hil/test_fota.py` | on the radio, opt-in (`--allow-reboot`, `--fota-from`, `--fota-image`): a delta to a rebuild, the restart, the install and the confirm, then a delta back; the same delta over `/ws` (also `--allow-usb-switch`) |
