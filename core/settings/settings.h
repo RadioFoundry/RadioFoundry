@@ -228,8 +228,9 @@ typedef struct {
 	// Zone share: the zones imported last, so the same zone sent again updates its import instead of adding a copy
 	// (docs/spec/zone-share.md 5.4); key 0 = unused, the oldest replaced first
 	settings_zs_import_t zs_import[SETTINGS_ZS_IMPORTS];
-	// Sound options (appended; was knob_flags, bit 0 only): SETTINGS_KNOB_LOCK, then the Settings > Sound tones off
-	// in bits 4..7 (settings_tones_off). 0 = the knob works and every tone is on, as an older record reads
+	// Sound options (appended; was knob_flags, bit 0 only): SETTINGS_KNOB_LOCK, the power-on tone in bits 2..3
+	// (settings_sig_power), then the Settings > Sound tones off in bits 4..7 (settings_tones_off). 0 = the knob works,
+	// no power-on tone and every tone is on, as an older record reads
 	uint8_t sound_flags;
 	// The VFOs' SFR role (docs/spec/sfr.md 4): byte A of a codeplug channel's SFR bytes (core/dmr/sfr.h), role bits 0 =
 	// none (was reserved9[0..1]: an older record reads none). The VFO's outbound color code is its own (no byte B)
@@ -256,11 +257,10 @@ typedef struct {
 	// copy 60 bytes
 	uint8_t sig_dmr[3];
 	uint8_t sig_fm[3];
-	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; was reserved11[0]: an
+	uint8_t bt_off;			// Settings > Connections > Bluetooth off (bt_apply; was reserved11[0]: an
 					// older record reads 0, on, as before)
-	// The power-on tone (SIG_EV_POWER_ON): one output for every mode, its chain in CODEPLUG_KEY_SIG_POWER_ON (was
-	// reserved11[1]: an older record reads 0, the default, no tone)
-	uint8_t sig_power;
+	uint8_t bt_flags;		// Bluetooth's levels and options (core/bt/bt.h BT_FLAG_*; was reserved11: an older
+					// record reads the defaults)
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
@@ -401,10 +401,12 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
 }
 
-// settings_t.sound_flags (bits 2..3 reserved, 0)
+// settings_t.sound_flags
 #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
 #define SETTINGS_SOUND_HANDSET_SPK	0x02u	// the hand microphone's speaker plays beside the radio's own (Settings > Sound > Hand mic
 						// speaker; 0 = off, as an older record reads). radio_set_speaker_out, SPK_OUT_HANDSET
+#define SETTINGS_SIG_POWER_SHIFT	2	// the power-on tone's one setting (SIG_POWER_*, core/radio/sigtone.h)
+#define SETTINGS_SIG_POWER_MASK		0x0Cu
 #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
 #define SETTINGS_TONES_OFF_MASK		0xF0u
 
@@ -418,6 +420,18 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 {
 	s->sound_flags = (uint8_t)((s->sound_flags & ~SETTINGS_TONES_OFF_MASK) |
 				   ((off << SETTINGS_TONES_OFF_SHIFT) & SETTINGS_TONES_OFF_MASK));
+}
+
+// The power-on tone (SIG_EV_POWER_ON): 0 none, as an older record reads, to 3 (SIG_POWER_*). Bits 2..3 were reserved,
+// and firmware from before it changes sound_flags a bit at a time, so the setting survives it
+static inline uint8_t settings_sig_power(const settings_t *s)
+{
+	return (uint8_t)((s->sound_flags & SETTINGS_SIG_POWER_MASK) >> SETTINGS_SIG_POWER_SHIFT);
+}
+static inline void settings_set_sig_power(settings_t *s, uint8_t out)
+{
+	s->sound_flags = (uint8_t)((s->sound_flags & ~SETTINGS_SIG_POWER_MASK) |
+				   ((out << SETTINGS_SIG_POWER_SHIFT) & SETTINGS_SIG_POWER_MASK));
 }
 
 // settings_t.ui_flags (defaults: hints, message tone, talker alias, PTT when locked and vibrate on)

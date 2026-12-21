@@ -66,8 +66,10 @@ PTT sends to, in order:
    the old reception and its reply, even when both channels have the same contact, slot and color code. BACK on Home
    ends the window, as does a zone or VFO scan leaving the stop (including a skip, #1515). Dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
-   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
-   until the channel changes or it is cleared.
+   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). An ID or
+   talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen (the
+   screens name a target by its ID: `radio_req_dmr_target` looks the contact up). It lasts until the channel changes
+   or it is cleared.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 
@@ -214,6 +216,8 @@ LC is one more entry at the end of the talker alias rotation in the odd superfra
 block 2, LC, GPS, ... with an alias, or LC, GPS, LC, GPS without (counter `tx_gps_lcs`). The position error says 20 m
 for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. It needs no APRS: the setting and the
 position are the position service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
+A modem that can't send the LC mid-call sets `hal_dmr_modem_t.tx_no_gps_lc`, and its overs carry no GPS Info
+(debug link `dmr.tx_gps=0`); receive is unchanged.
 
 The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c`).
 
@@ -358,7 +362,8 @@ driver clears it for voice (`modem-hrc6000.md`).
 
 The vocoder encodes each 20 ms of microphone audio (`core/dmr/ambe/ambeVoice.c`, in the audio task). Before that the
 samples are scaled by the mic gain (Settings > Talk & listen, 2 dB a step). The codec itself can also clean up the
-input. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
+input. Audio from a host (a USRP session, [usrp-adpcm.md](usrp-adpcm.md) 8) skips both: no mic gain and no options,
+the level sent is the level encoded. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
 codec bits.
 
 | Option | Effect | Default | Setting |

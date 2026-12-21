@@ -15,6 +15,7 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/zone_edit.h"
 #include "settings/settings.h"
+#include "radio/radio_am.h"
 #include "radio/ref_trim.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
@@ -95,6 +96,7 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "view=%u\n", DL_VIEW_VERSION);
 	dl_text(t, "state=%s\n", state_key((uint8_t)v->state));
 	dl_text(t, "tx_deny=%s\n", deny_key(v->tx_deny));
+	dl_text(t, "tx_check=%s\n", deny_key(v->tx_check));
 	dl_text(t, "data_deny=%s\npacket_deny=%s\n", deny_key(v->data_deny), deny_key(v->packet_deny));
 	dl_text(t, "can_tx=%u\n", board_can_tx() ? 1u : 0u);
 	{
@@ -210,6 +212,7 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "ch.contact=%u\nch.listen_list=%u\n", c->contact, c->listen_list);
 	dl_text(t, "ch.dmr_id=%u\nch.dmo=%u\n", (unsigned)c->dmr_id, c->dmo);
 	dl_text(t, "ch.tone_burst=%u\n", c->tone_burst);
+	dl_text(t, "ch.no_beep=%u\n", c->no_beep);	// the channel turns off the talk permit and call end tones
 	// The SFR bytes A and B as stored (sfr.h; 0,0 = none); dmr.sfr_role is the role in force
 	dl_text(t, "ch.sfr=%u,%u\n", c->sfr_flag1 ? c->sfr_a : 0u, c->sfr_flag1 ? c->sfr_b : 0u);
 	// The second receiver while it has dual watch's other channel (v->rx2): a signal or a call for us there, and the
@@ -462,13 +465,16 @@ static void link_section(dl_text_t *t)
 			(unsigned)hm.ptt, (unsigned)hm.key);
 		dl_text(t, "input.hmic_frames=%u\ninput.hmic_errors=%u\n", (unsigned)hm.frames, (unsigned)hm.errors);
 	}
-	hal_bt_stats_t bt;
-	if (CONFIG_BT_PTT && input_bt_stats(&bt)) {	// the test first: a build without the lines, LTO or not
+#if CONFIG_BT
+	if (board.bt != NULL) {
+		hal_bt_status_t bt;
+		board.bt->status(&bt);
 		dl_text(t, "input.bt_present=%u\ninput.bt_ptt=%u\ninput.bt_key=%u\ninput.bt_keys=%u\n", (unsigned)bt.present,
 			(unsigned)bt.ptt, (unsigned)bt.key, (unsigned)bt.keys);
 		dl_text(t, "input.bt_lines=%u\ninput.bt_errors=%u\ninput.bt_links=%u\n", (unsigned)bt.lines,
 			(unsigned)bt.errors, (unsigned)bt.links);
 	}
+#endif
 	dl_text(t, "input.long_ms=%u\ninput.ptt_downs=%u\n", (unsigned)input_long_ms(), (unsigned)input_ptt_downs());
 	if (board.system != NULL && board.system->irq_unhandled != NULL) {
 		// Interrupts with no handler, each masked for good by the platform's fallback: any count here is a bug
@@ -481,6 +487,9 @@ static void link_section(dl_text_t *t)
 	}
 	dl_text(t, "dl.frames=%u\ndl.bad_crc=%u\ndl.too_long=%u\ndl.timeouts=%u\n", (unsigned)c[0], (unsigned)c[1],
 		(unsigned)c[2], (unsigned)c[3]);
+#if CONFIG_BT_HOSTLINK
+	dl_text(t, "dlp.drops=%u\n", (unsigned)hostlink_port_drops());	// the port not active, while another held
+#endif
 	if (stats && es.stalls != 0) {
 		// Last, as the section is near the reply size: a full reply drops this detail, never the counters above.
 		// Three words each, hex: the interrupt controller's two mask words and request record, the GPIO bank's
@@ -604,6 +613,38 @@ static void cps_section(dl_text_t *t)
 #endif
 }
 
+// The Bluetooth module (docs/spec/bluetooth.md): its state and names, then the raw log's last lines (bring-up)
+static void bt_section(dl_text_t *t)
+{
+#if CONFIG_BT
+	dl_text(t, "bt.built=1\n");
+	if (board.bt == NULL) {
+		dl_text(t, "bt.present=0\n");
+		return;
+	}
+	hal_bt_status_t st;
+	board.bt->status(&st);
+	dl_text(t, "bt.present=%u\nbt.state=%u\nbt.scanning=%u\nbt.audio=%u\nbt.links=%u\nbt.link_gen=%u\n",
+		(unsigned)st.present, (unsigned)st.state, (unsigned)st.scanning, (unsigned)st.audio, (unsigned)st.links,
+		(unsigned)st.link_gen);
+	dl_text(t, "bt.name_default=%u\n", (unsigned)st.name_default);
+	dl_text_kv_str(t, "bt.module", st.module);
+	dl_text_kv_str(t, "bt.name", st.name);
+	hal_bt_peer_t p;
+	for (uint8_t i = 0; i < st.links && board.bt->peers(HAL_BT_LINKED, i, &p, 1) == 1u; i++) {
+		dl_text(t, "bt.link.%u=%02X%02X%02X%02X%02X%02X,%u\n", (unsigned)i, p.addr[0], p.addr[1], p.addr[2],
+			p.addr[3], p.addr[4], p.addr[5], (unsigned)p.kind);	// which devices hold the links, and their kind
+	}
+#if CONFIG_BT_HOSTLINK
+	if (board.bt->raw != NULL) {
+		debuglink_bt_raw(t, st.raw_seq > 8u ? st.raw_seq - 8u : 0u);
+	}
+#endif
+#else
+	dl_text(t, "bt.built=0\n");
+#endif
+}
+
 // The temperature sensors and the fan (docs/spec/temperature.md): each sensor's kind, output in mV and temperature in
 // 0.1 degree C, "-" where the board has none
 static void sensors_section(dl_text_t *t)
@@ -649,6 +690,18 @@ static void board_section(dl_text_t *t)
 	dl_text(t, "board.bands=");
 	for (uint8_t i = 0; i < board_band_count(); i++) {
 		dl_text(t, "%s%u-%u", i != 0 ? "," : "", (unsigned)board_bands()[i].lo_hz, (unsigned)board_bands()[i].hi_hz);
+	}
+	// The bands that transmit, so a host tool never plans a key-up the radio refuses: a band starting in the air band
+	// transmits only above it on a radio that receives AM there (radio_am_tx_refused)
+	dl_text(t, "\nboard.bands_tx=");
+	for (uint8_t i = 0, n = 0; i < board_band_count(); i++) {
+		uint32_t lo = board_bands()[i].lo_hz, hi = board_bands()[i].hi_hz;
+		if (radio_am_tx_refused(lo)) {
+			lo = RADIO_AM_HI_HZ;
+		}
+		if (board_bands()[i].tx && lo < hi) {
+			dl_text(t, "%s%u-%u", n++ != 0 ? "," : "", (unsigned)lo, (unsigned)hi);
+		}
 	}
 	dl_text(t, "\n");
 	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
@@ -803,6 +856,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 	case DL_VIEW_SENSORS:
 		sensors_section(t);
 		break;
+	case DL_VIEW_BT:
+		bt_section(t);
+		break;
 	case DL_VIEW_T3:
 		debuglink_view_t3(v, t);
 		break;
@@ -848,6 +904,12 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 #else
 		dl_text(t, "dmrip.built=0\n");
 #endif
+		break;
+	case DL_VIEW_APRS_RX:
+		debuglink_view_aprs(2, t);
+		break;
+	case DL_VIEW_FOTA:
+		debuglink_view_fota(t);
 		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP

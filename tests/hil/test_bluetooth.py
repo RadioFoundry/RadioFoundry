@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""Bluetooth PTT and keys (CONFIG_BT_PTT, hal_input_t.bt_stats, the debug link's input.bt_* keys;
+"""Bluetooth PTT and keys (CONFIG_BT, board.bt status, the debug link's input.bt_* keys;
 docs/spec/radio-features.md 3.8).
 
 test_bt_idle runs unattended: a radio with the module has it answer the start-up probe, no PTT is held at rest and few
@@ -19,7 +19,7 @@ PRESSES = 4          # the module's key codes: 01-04
 def _bt(r):
     v = r.link.view(["link"])
     if "input.bt_present" not in v:
-        skip("no_hw", "no Bluetooth module on this radio, or firmware without CONFIG_BT_PTT")
+        skip("no_hw", "no Bluetooth module on this radio, or firmware without CONFIG_BT")
     return {k[len("input.bt_"):]: as_int(v[k]) for k in v if k.startswith("input.bt_")}
 
 

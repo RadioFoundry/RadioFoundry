@@ -46,7 +46,7 @@ typedef enum {
 	SIG_OUT_COUNT
 } sig_out_t;
 
-// The power-on tone's setting: its one output (sig_dmr[SIG_EV_POWER_ON], settings_t.sig_power, its record's first
+// The power-on tone's setting: its one output (sig_dmr[SIG_EV_POWER_ON], settings_sig_power, its record's first
 // byte) says what plays, all on the speaker. NONE is what a radio from before the setting reads; OFF (a CPS's Off) is no
 // tone too. STANDARD is the standard sound whatever the chain holds, CUSTOM the chain (the standard sound while it has
 // no step), so switching between them keeps the melody

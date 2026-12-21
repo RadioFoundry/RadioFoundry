@@ -2471,6 +2471,66 @@ static void test_rx_board_only(void)
 	CHECK(!aprs_rx_listening() && brx.starts == 0 && rs.start_fails >= fails + 2u && rs.start_fails <= fails + 4u);
 	fake_afsk = saved;
 }
+
+// A board whose receiver decodes the packets itself (rx_frame, no audio): its frames reach the station list only
+// while the core listens, and nothing is taken from it after the stop
+static struct {
+	uint8_t frame[AX25_FRAME_MAX];
+	uint16_t n;
+	int reads;
+} bfr;
+static uint16_t b_rx_frame(const uint8_t **frame)
+{
+	uint16_t n = bfr.n;
+	bfr.reads++;
+	bfr.n = 0;
+	*frame = bfr.frame;
+	return n;
+}
+
+static void put_frame(const char *line)
+{
+	ax25_frame_t f;
+	CHECK(ax25_from_tnc2(line, strlen(line), &f));
+	bfr.n = (uint16_t)ax25_encode(&f, bfr.frame, sizeof(bfr.frame));
+	CHECK(bfr.n != 0);
+}
+
+static void test_rx_board_frames(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_start = b_rx_start, .rx_frame = b_rx_frame, .rx_stop = b_rx_stop };
+	reset();	// may stop a path the last test left running
+	memset(&brx, 0, sizeof(brx));
+	memset(&bfr, 0, sizeof(bfr));
+	CHECK(aprs_can_receive());
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	strcpy(cp_name, "Q1TST");
+	configure(60, false);
+	run(200);
+	CHECK(aprs_rx_listening() && brx.starts == 1);
+	put_frame("Q1ABC-9>APRS,WIDE2-1:!4903.50N/07201.75W-Board TNC");
+	run(100);
+	aprs_station_t st;
+	CHECK(aprs_station_count() == 1 && aprs_station(0, &st) && strcmp(st.call, "Q1ABC-9") == 0);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rx_frames == 1);
+	// Receive off: the board is no longer read, and a frame it holds stays there
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.rx_on = false;
+	aprs_set_cfg(&c, now);
+	run(200);
+	CHECK(!aprs_rx_listening() && brx.stops == 1);
+	int reads = bfr.reads;
+	put_frame("Q1XYZ>APRS:>status");
+	run(500);
+	CHECK(bfr.reads == reads && bfr.n != 0 && aprs_station_count() == 1);
+	fake_afsk = saved;
+}
 #endif
 
 // ui_svc_aprs_msg_poll: fires UI_EV_APRS_MESSAGE on a new inbound message; does not re-fire for the same message;
@@ -2631,6 +2691,7 @@ int main(void)
 	test_mute();
 	test_aprs_squelch_hold();
 	test_rx_board_only();
+	test_rx_board_frames();
 	test_station_lookup();
 	test_station_range();
 #endif

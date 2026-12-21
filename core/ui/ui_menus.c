@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "app/image_stamp.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
@@ -30,6 +31,9 @@
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
 #include "input/keyassign.h"
+#if CONFIG_BT
+#include "bt/bt.h"
+#endif
 #if CONFIG_HOTSPOT || CONFIG_USB_NETWORK
 #include "hostlink/hostlink.h"
 #endif
@@ -70,6 +74,10 @@ extern const ui_scr_def_t ui_dual_screen, ui_dual_pick_screen, ui_dual_zone_scre
 #endif
 #if CONFIG_YSF
 extern const ui_scr_def_t ui_rooms_screen, ui_room_list_screen;	// ui_rooms.c
+#endif
+#if UI_BT
+extern const ui_scr_def_t ui_bt_screen, ui_bt_found_screen, ui_bt_paired_screen, ui_bt_device_screen, ui_bt_ask_screen,
+	ui_bt_forget_all_screen;	// ui_bt.c
 #endif
 
 static void item_num(ui_item_t *it, uint16_t n)
@@ -2155,7 +2163,7 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 }
 #endif
 
-#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
+#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE || UI_BT
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
 // c); 1 cycles punctuation and 0 a space, 0 and a few signs (+, 0 and a few signs where * is the space). The same key
@@ -2228,11 +2236,25 @@ static void ui_text_open_message(bool aprs)
 
 #if CONFIG_CHANNEL_EDIT
 static void ui_text_open(char *target, uint8_t max) { text_open(target, max, SCR_TEXT); }
-
+#endif
+#if CONFIG_CHANNEL_EDIT
 void ui_menus_text(char *target, uint8_t max, void (*done)(void))
 {
 	text_open(target, max, SCR_TEXT);
 	text_done = done;
+}
+#endif
+#if UI_BT
+void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void))
+{
+	str_copy(text_name_buf, sizeof text_name_buf, start);
+	text_open(text_name_buf, max, SCR_TEXT);	// typed in place: no buffer of the caller's
+	text_done = done;
+}
+
+const char *ui_menus_text_kept(void)
+{
+	return text_name_buf;
 }
 #endif
 #if CONFIG_SATELLITE_TLE
@@ -2452,7 +2474,7 @@ static bool text_key_fn(const input_event_t *ev)
 	return false;
 }
 
-#if CONFIG_CHANNEL_EDIT
+#if CONFIG_CHANNEL_EDIT || UI_BT
 static const ui_scr_def_t text_screen = {
 	.name = "text", .flags = 0, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
 };
@@ -2676,12 +2698,13 @@ static uint16_t ced_num;		// its number, 0 = no such channel
 static uint16_t ced_src;		// the stored channel it was read from (a copy's source), 0 = none (the VFO)
 #endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-static ui_air_conv_t ced_air;		// a P25 or NXDN channel's own settings, read once on entry (the list redraws often)
+static ui_air_conv_t ced_air;		// a P25, NXDN or YSF channel's own settings, read once on entry (the list redraws often)
 #if CONFIG_CHANNEL_EDIT
 static ui_air_conv_t ced_air_orig;	// as stored
 #endif
 
-// A P25 or NXDN channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on RAN 1
+// A P25, NXDN or YSF channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on RAN 1;
+// YSF DG-ID 0 both ways (all zero)
 static void ced_air_default(uint8_t mode)
 {
 	memset(&ced_air, 0, sizeof ced_air);
@@ -2768,7 +2791,7 @@ static uint8_t ced_step_of(const channel_t *ch)
 	return CONFIG_DMR && ch->mode == RADIO_MODE_DMR ? CED_DMR : CED_FM;
 }
 
-// Whether OK may step to s. A listen band is FM (AM) only. P25 and NXDN where the board runs them, as the VFO's mode
+// Whether OK may step to s. A listen band is FM (AM) only. P25, NXDN and YSF where the board runs them, as the VFO's mode
 // tile (ui_svc_features), and not for Copy here: it writes through the zone job, which takes the source's tag and has
 // no block of its own. A kind only back to the one it was opened with: its system can't be picked here
 static bool ced_step_ok(uint8_t s, bool listen)
@@ -2793,8 +2816,8 @@ static bool ced_step_ok(uint8_t s, bool listen)
 	}
 }
 
-// c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25 or NXDN channel with the
-// default settings (Save writes its tag)
+// c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25, NXDN or YSF channel with
+// the default settings (Save writes its tag)
 static void ced_step_set(channel_t *c, uint8_t s)
 {
 	if (s == ced_step_of(&ced_orig)) {
@@ -2896,8 +2919,8 @@ static bool ced_changed(uint8_t r)
 }
 
 // RX in a receive-only band (the air band, broadcast FM: docs/spec/airband-and-broadcast.md 2): the copy becomes RX
-// only, and FM (AM there) in a listen band, which is all the radio does there: a P25 or NXDN channel becomes a plain
-// one (the radio core refuses those modes there), and Save asks before a stored one loses its tag
+// only, and FM (AM there) in a listen band, which is all the radio does there: a P25, NXDN or YSF channel becomes a
+// plain one (the radio core refuses those modes there), and Save asks before a stored one loses its tag
 static void ced_rx_band(channel_t *c)
 {
 	if (!board_in_band(c->rx_hz, false) || board_in_band(c->rx_hz, true))
@@ -2935,7 +2958,7 @@ static void ced_from_view(void)
 #endif
 
 // ced_air for ch: a stored channel's block, read at number (before a copy's rename: the tag is the source's name's); a
-// plain channel in P25 or NXDN, the radio's settings from its view
+// plain channel in P25, NXDN or YSF, the radio's settings from its view
 static void ced_air_read(uint16_t number, const channel_t *ch)
 {
 #if CONFIG_DMR_AES && CONFIG_CHANNEL_EDIT
@@ -3450,7 +3473,7 @@ static const char *ced_problem(void)
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && radio_listen_band(c->rx_hz))
 		return TR(CHAN_WHY_RX_ONLY_BAND_SET_FM, "Receive only band: set FM");
 	// The contact is whom PTT calls, so a channel that never transmits needs none
-	// (P25 and NXDN: none is talk group 1)
+	// (P25 and NXDN: none is talk group 1; YSF sends its DG-ID)
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && !c->rx_only && c->contact == 0 && !ced_is_p25(c) && !ced_is_nxdn(c) &&
 	    !ced_is_ysf(c))
 		return TR(CHAN_WHY_PICK_TX_CONTACT, "Pick a TX contact first");
@@ -3479,9 +3502,9 @@ static bool ced_write(uint16_t num, bool as_new)
 #endif
 	(void)as_new;
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-	// A changed NAC, RAN or rate goes with the channel, as does the whole block of one the Mode row made P25 or
-	// NXDN; unchanged, the tag is written as without the editor (a plain channel in P25 or NXDN takes the radio's
-	// settings, a copy its source's tag)
+	// A changed NAC, RAN, DG-ID, YSF voice or rate goes with the channel, as does the whole block of one the Mode row
+	// made P25, NXDN or YSF; unchanged, the tag is written as without the editor (a plain channel in P25, NXDN or YSF
+	// takes the radio's settings, a copy its source's tag)
 	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch) || ced_is_ysf(&ced_ch)) &&
 	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RX_DGID) || ced_air_changed(CE_YSF_VOICE) ||
 	     ced_air_changed(CE_RATE)))
@@ -5141,7 +5164,7 @@ static const char *dmr_id_body(void)
 	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);		// as the info page it replaces
+	sb_str(&b, image_stamp_display());		// as the info page it replaces
 	return id_body;
 }
 
@@ -5761,7 +5784,7 @@ static const char *about_text(void)
 	}
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);
+	sb_str(&b, image_stamp_display());
 	sb_chr(&b, '\n');
 #if CONFIG_YSF
 	{
@@ -6008,7 +6031,7 @@ static void bt_draw(void)
 			sb_str(&sb, "us");
 		}
 	}
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
 }
 
 // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50
@@ -6789,7 +6812,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_SIG_POWER_ON };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE, SA_SIG_POWER_ON };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -7210,8 +7233,8 @@ static const set_item_t s_connections[] = {
 	LIST(TRN(SET_LABEL_USB_ADDRESS, "USB address"), "dispatch IP link", UI_SET_USB_FIXED_LINK, v_netlink,
 		n_netlink),
 #endif
-#if CONFIG_BT_PTT
-	TOGGLE(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT hand mic key fob", UI_SET_BLUETOOTH),
+#if CONFIG_BT
+	ACTION(TRX(WORD_BLUETOOTH, "Bluetooth"), "PTT button headset hand mic key fob pair", SA_BLUETOOTH),
 #endif
 #if DATA_IDS	// last, so the rows above keep their places
 	ACTION(TRN(SET_ROW_DATA_SERVICES, "Data services"), "ARS registration presence server IP gateway off-net",
@@ -7773,6 +7796,10 @@ static bool mic_agc_on(void)
 // Why a setting can't be used on this radio or in this build (the row is dimmed and OK says it), NULL if it can
 static const char *set_why_not(const set_item_t *s)
 {
+#if CONFIG_BT
+	if (s->type == ST_ACTION && s->id == SA_BLUETOOTH)
+		return bt_present() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
+#endif
 	if (s->type == ST_ACTION)
 		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_POWER_ON && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
@@ -7847,8 +7874,6 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_POS_FORMAT:
 	case UI_SET_POS_SEND_S:
 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
-	case UI_SET_BLUETOOTH:
-		return board_has_bt() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 	case UI_SET_POS_DMR_CALLS:
 		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
 	default:
@@ -7966,6 +7991,9 @@ static void group_select(uint16_t i, bool hold)
 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
+#if UI_BT
+		case SA_BLUETOOTH: ui_push(SCR_BT, 0); break;
+#endif
 #if CONFIG_SIG_TONES
 		case SA_SIG_BEGIN ... SA_SIG_POWER_ON: ui_push(SCR_SIG_CHAIN, (uint16_t)(s->id - SA_SIG_BEGIN)); break;
 #endif
@@ -8595,6 +8623,14 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #if CONFIG_ZONE_SHARE
 	[SCR_SHARE_TO] = &share_to_screen, [SCR_OFFER] = &offer_screen,
 	[SCR_OFFER_PREVIEW] = &preview_screen, [SCR_OFFER_ZONE] = &offer_zone_screen,
+#endif
+#if UI_BT
+	[SCR_BT] = &ui_bt_screen, [SCR_BT_FOUND] = &ui_bt_found_screen, [SCR_BT_PAIRED] = &ui_bt_paired_screen,
+	[SCR_BT_DEVICE] = &ui_bt_device_screen, [SCR_BT_ASK] = &ui_bt_ask_screen,
+	[SCR_BT_FORGET_ALL] = &ui_bt_forget_all_screen,
+#if !(CONFIG_CHANNEL_LIST && CONFIG_CHANNEL_EDIT)
+	[SCR_TEXT] = &text_screen,
+#endif
 #endif
 #if CONFIG_DUAL_WATCH
 	[SCR_DUAL] = &ui_dual_screen, [SCR_DUAL_PICK] = &ui_dual_pick_screen,

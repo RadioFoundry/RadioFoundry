@@ -3,20 +3,22 @@
 """The open-firmware CPS shim (docs/spec/cps-protocol.md 2) and the settings store (docs/spec/settings-store.md) on the
 radio, through tools/cps_client.py the way qdmr talks to it.
 
-Radio only, nothing written to the codeplug by default: radio info, two reads of the qdmr regions match, the current
-channel decoded from the read matches the radio view, a settings save after a channel change. Opt-in:
---allow-codeplug-write backs the codeplug up, writes one channel name, reads it back, restores the backup and
-verifies it; --allow-reboot checks the channel position survives a restart. test_cps_write_dry_run checks the backup and
-restore steps without writing; run it (and look at its output) before the first --allow-codeplug-write run on a
-radio. Backups go to --codeplug-backup-dir (default the test's tmp directory)."""
-import contextlib
-import os
+CPS moves little by default, and the fast codeplug protocol's block CRCs (debuglink.md 3.20) check the rest: a block
+is read over the fast protocol only where its CRC differs. Radio only, nothing written by default: radio info, a CPS
+read of the HIL DMR channel's sector and the settings area matches the flash and the radio's view, a settings save
+after a channel change. Opt-in: --allow-codeplug-write renames the HIL zone's DMR channel over CPS (its record written
+and read back; tests/hil/README.md, "The HIL zone"), the block CRCs show nothing else changed, and the fast protocol
+writes the old name back; --full-transfer with it reads, writes and reads back the whole qdmr image over CPS
+(test_cps_full_image); --allow-reboot checks the channel position survives a restart. No codeplug is saved to a
+file."""
 import time
 
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int, board_entry, board_id, skip
 import cps_client
+import cps_fast
+import hil_zone
 
 QDMR = cps_client.REGIONS["qdmr"]
 
@@ -56,29 +58,103 @@ def test_cps_info(radio):
     assert info["git"], info
 
 
+def check_against_flash(link, img, regions):
+    """img (a CPS or TFTP read of the regions) against the flash: the fast protocol's block CRCs, and a block read
+    only where a CRC differs or a region covers the block in part, compared byte for byte (the live VFO aside).
+    Returns (blocks summed, blocks read)."""
+    sums = fast_sums(link, regions)
+    read = 0
+    for addr, (crc, blank) in sums.items():
+        if blank and all(img[lo:hi] == b"\xff" * (hi - lo) for lo, hi in _in_block(regions, addr)):
+            continue
+        if not blank and cps_fast.covers(regions, addr) and cps_fast.crc32(bytes(img[addr:addr + cps_fast.BLOCK])) == crc:
+            continue
+        got = cps_fast.BLANK if blank else link.read_block(addr)
+        read += 1
+        for lo, hi in _in_block(regions, addr):
+            assert cps_client.same_but_vfo(got[lo - addr:hi - addr], img[lo:hi], lo), \
+                f"the read differs from the flash in {lo:#x}..{hi:#x}"
+    return len(sums), read
+
+
+def small_regions(number):
+    """The default tests' CPS range: the sector holding the HIL channel's record, and the codeplug settings area"""
+    _, rec = cps_client.channel_addr(number)
+    s = rec - rec % cps_client.SECTOR
+    return sorted({(s, s + cps_client.SECTOR), cps_client.SETTINGS_AREA})
+
+
 @pytest.mark.feature("cps_openfw")
-def test_cps_readback_matches(radio, tmp_path):
-    """Two reads of the qdmr regions are identical; the current channel matches the decoded record"""
-    a = cps_session(radio, lambda c: c.read_image(QDMR))
-    b = cps_session(radio, lambda c: c.read_image(QDMR))
-    (tmp_path / "read.bin").write_bytes(a)
-    d = cps_client.compare(a, b, QDMR, skip=())
-    assert not d, f"{len(d)} bytes differ between two reads, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
-
-    v = radio.leave_vfo()
-    if v.get("codeplug") != "open-firmware":
-        skip("state", f"the radio runs the {v.get('codeplug')} codeplug: nothing stored to compare with")
-    if v.get("vfo") == "1" or as_int(v.get("channel_number"), 0) == 0:
-        skip("state", "the radio is in the VFO: no channel to compare")
-    ch = cps_client.decode_channel(a, as_int(v["channel_number"]))
-    assert ch is not None, f"channel {v['channel_number']} not marked used in the read"
+@pytest.mark.hil_channels("dmr")
+def test_cps_readback_matches(radio):
+    """A CPS read of a small range (the sector holding the HIL DMR channel and the settings area) matches the flash,
+    checked against the fast codeplug protocol's block CRCs, and the channel decoded from it matches the radio's
+    view. The whole qdmr image is test_cps_full_image's (--full-transfer)."""
+    radio.hil_channel("dmr")
+    v = radio.core()
+    number = as_int(v.get("channel_number"), 0)
+    regions = small_regions(number)
+    t = time.monotonic()
+    a = cps_session(radio, lambda c: c.read_image(regions))
+    t_cps = time.monotonic() - t
+    summed, read = fast(radio, lambda link: check_against_flash(link, a, regions))
+    print(f"CPS read {sum(e - s for s, e in regions)} bytes in {t_cps:.1f} s; fast protocol: {summed} block CRCs, "
+          f"{read} blocks read")
+    ch = cps_client.decode_channel(a, number)
+    assert ch is not None, f"channel {number} not marked used in the read"
     assert ch["name"] == v["channel_name"], (ch, v["channel_name"])
-    if v.get("temp") in ("0x00", "0"):
-        assert ch["rx_hz"] == as_int(v["rx_hz"]) and ch["tx_hz"] == as_int(v["tx_hz"]), (ch, v)
-
+    assert ch["rx_hz"] == as_int(v["rx_hz"]) and ch["tx_hz"] == as_int(v["tx_hz"]), (ch, v)
     s = storage(radio)
     assert s.get("cps.built") == "1"
     assert as_int(s.get("cps.overflows"), 0) == 0 and as_int(s.get("storage.errors"), 0) == 0, s
+
+
+@pytest.mark.feature("cps_openfw")
+@pytest.mark.codeplug_write
+@pytest.mark.hil_channels("dmr")
+def test_cps_full_image(radio, pytestconfig):
+    """Opt-in (--full-transfer, about two minutes): the whole qdmr image read over CPS and checked against the fast
+    protocol's block CRCs; then written whole over CPS with the HIL DMR channel renamed (every sector, the stored VFO
+    record in place of the live one the read shows) and read back whole. The block CRCs show only the record
+    changed; the fast protocol writes the old name back and every block is as before."""
+    if not pytestconfig.getoption("--full-transfer"):
+        skip("opt_in", "the whole-image CPS transfer takes minutes: run with --full-transfer")
+    radio.hil_channel("dmr")
+    number = as_int(radio.core().get("channel_number"), 0)
+    n = sum(e - s for s, e in QDMR)
+    t = time.monotonic()
+    img = cps_session(radio, lambda c: c.read_image(QDMR))
+    t_read = time.monotonic() - t
+    before, vfo = [], {}
+
+    def first(link):
+        before.extend(fast_before(link, number))
+        a = cps_client.VFO_A[0] - cps_client.VFO_A[0] % cps_fast.BLOCK
+        vfo["block"] = (a, link.read_block(a))
+        return check_against_flash(link, img, QDMR)
+    summed, read = fast(radio, first)
+    a, blk = vfo["block"]
+    lo, hi = cps_client.VFO_A
+    img[lo:hi] = blk[lo - a:hi - a]              # the stored VFO record, not the live one
+    old = cps_client.decode_channel(img, number)["name"]
+    assert old in hil_zone.SPEC_NAMES, f"channel {number} isn't the HIL zone's: {old}"
+    edited = bytearray(img)
+    cps_client.set_channel_name(edited, number, "HIL renamed")
+    # From the write on, the name goes back whatever fails: a channel left renamed would stay outside the HIL zone
+    try:
+        t = time.monotonic()
+        cps_session(radio, lambda c: c.write_image(edited, QDMR, reboot=False))
+        t_write = time.monotonic() - t
+        t = time.monotonic()
+        back = cps_session(radio, lambda c: c.read_image(QDMR))
+        t_back = time.monotonic() - t
+        d = [x for x in cps_client.compare(edited, back, QDMR) if not lo <= x[0] < hi]
+        assert not d, f"read back differs at {len(d)} bytes, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
+        fast(radio, lambda link: only_record_changed(link, before, number, edited))
+    finally:
+        fast(radio, lambda link: name_back(link, number, old, before))
+    print(f"CPS: {n} bytes read in {t_read:.1f} s, written in {t_write:.1f} s, read back in {t_back:.1f} s; "
+          f"fast protocol: {summed} block CRCs ({read} blocks read), then the check and the name back")
 
 
 @pytest.mark.feature("settings_store")
@@ -128,167 +204,159 @@ def test_settings_survive_restart(radio):
     assert s["settings.load"] in ("loaded", "upgraded"), s
 
 
-def read_backup(radio, backup_dir, tag, regions=QDMR):
-    """Two reads of the regions (the qdmr ones unless given), identical byte for byte (else the codeplug isn't stable
-    enough to restore exactly), saved to backup_dir and read back from the file. Returns (image, path)."""
-    a = cps_session(radio, lambda c: c.read_image(regions))
-    b = cps_session(radio, lambda c: c.read_image(regions))
-    d = cps_client.compare(a, b, regions, skip=())
-    assert not d, f"two codeplug reads differ at {len(d)} bytes: not writing (first {d[:4]})"
-    os.makedirs(backup_dir, exist_ok=True)
-    path = os.path.join(str(backup_dir), f"codeplug-{tag}-{time.strftime('%Y%m%d-%H%M%S')}.bin")
-    with open(path, "wb") as f:
-        f.write(a)
-    assert cps_client.load_image(path)[:len(a)] == a, f"the backup file {path} doesn't read back"
-    print(f"codeplug backup: {path} (restore: tools/cps_client.py write {path} --no-reboot)")
-    return a, path
-
-
-@contextlib.contextmanager
-def codeplug_edited(radio, backup_dir, edit, tag, regions=QDMR):
-    """Back the codeplug up (read_backup: regions, the qdmr ones unless given; an edit of the settings area needs
-    REGIONS["radio"]), write edit(copy of the backup) over CPS (only the sectors that differ),
-    check the radio reads back exactly the edit, yield (backup, edited); afterwards write the backup again over
-    whatever the radio holds then and verify it byte for byte. With --codeplug-image (RFOUNDRY_HIL_CODEPLUG_IMAGE) that
-    file is the backup and only the sectors the edit writes are read, before the write (a stale file fails there),
-    after it and after the restore."""
-    path = os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE")
-    if path:
-        backup = bytes(cps_client.load_image(path))
-    else:
-        backup, path = read_backup(radio, backup_dir, tag, regions)
-    edited = bytearray(backup)
-    edit(edited)
-    changed = cps_client.compare(backup, edited, regions, skip=())
-    assert changed, "the edit changes nothing"
-    check = regions                             # what is read back after the write and after the restore
-    if os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE"):
-        # Only the sectors the edit writes are read: they must hold the file's bytes, else the file is stale
-        spans = [(max(s, n * cps_client.SECTOR), min(e, (n + 1) * cps_client.SECTOR))
-                 for n, s, e in cps_client.plan_write(edited, regions, backup)]
-        radio_now = cps_session(radio, lambda c: c.read_image(spans))
-        stale = cps_client.compare(backup, radio_now, spans)
-        assert not stale, f"--codeplug-image {path} differs from the radio at {len(stale)} bytes: not writing"
-        print(f"codeplug backup: {path} (--codeplug-image; the {len(spans)} sectors to write match the radio)")
-        check = spans
-    try:
-        cps_session(radio, lambda c: c.write_image(edited, regions, reboot=False, base=backup))
-        back = cps_session(radio, lambda c: c.read_image(check))
-        d = cps_client.compare(edited, back, check)
-        assert not d, f"read back differs at {len(d)} bytes, first {[(hex(x), y, z) for x, y, z in d[:4]]}"
-        yield backup, edited
-    finally:
-        # With --codeplug-image the radio holds the edit (checked above), so only the edited sectors go back
-        restore_backup(radio, backup, path, fallback=edited, check=check,
-                       now=edited if os.environ.get("RFOUNDRY_HIL_CODEPLUG_IMAGE") else None, regions=regions)
-
-
-def restore_backup(radio, backup, path, fallback, check=None, now=None, regions=QDMR):
-    """Write backup over whatever the radio holds now (only the sectors that differ) and verify the regions in check
-    byte for byte; fallback is the image to plan from when the radio can't be read first (None: write every sector).
-    now, when given, is what the radio is known to hold, so it isn't read."""
-    check = regions if check is None else check
-    if now is None:
+# ── the fast codeplug protocol as the reference: block CRCs (debuglink.md 3.20), a block read only where they differ ──
+def fast(radio, job):
+    """job(link) over the fast codeplug protocol, the debug link released meanwhile"""
+    if "CPS_FAST" not in radio.features():
+        skip("not_built", "built without CONFIG_CPS_FAST: the test checks the codeplug through it")
+    with radio.released() as port:
+        link = cps_fast.open_link(port=port, timeout=3.0)
         try:
-            now = cps_session(radio, lambda c: c.read_image(regions))
-        except Exception:                       # write every sector the fallback's plan names if the read fails
-            now = fallback
-    changed = cps_client.compare(backup, now, regions, skip=()) if now is not None else "an unknown number of"
-    for attempt in range(3):                    # a radio busy just after a test can miss the session's first command
-        try:
-            cps_session(radio, lambda c: c.write_image(backup, regions, reboot=False, base=now))
-            break
-        except cps_client.CpsError:
-            if attempt == 2:
-                raise
-            time.sleep(3)
-    restored = cps_session(radio, lambda c: c.read_image(check))
-    d = cps_client.compare(backup, restored, check)
-    assert not d, f"RESTORE FAILED at {len(d)} bytes: write {path} back with tools/cps_client.py"
-    print(f"codeplug restored and verified ({len(changed) if now is not None else changed} bytes had been changed)")
+            return job(link)
+        finally:
+            link.close()
 
 
-@contextlib.contextmanager
-def codeplug_kept(radio, backup_dir, tag):
-    """For a test whose radio changes its own codeplug (an import): back it up, yield the backup, then put it back
-    and verify it as codeplug_edited does."""
-    backup, path = read_backup(radio, backup_dir, tag)
-    try:
-        yield backup
-    finally:
-        restore_backup(radio, backup, path, fallback=None)
+def fast_sums(link, regions):
+    """{block address: (CRC-32, blank)} of the blocks the regions touch, inside the codeplug's end"""
+    end = link.info()["end"]
+    return link.sums(cps_fast.blocks_of([(s, min(e, end)) for s, e in regions if s < end]))
 
 
-def pick_channel(radio, image):
-    """The current channel's number when it is stored, else the first stored channel (0: none)."""
-    v = radio.core()
-    number = as_int(v.get("channel_number"), 0) if v.get("vfo") != "1" else 0
-    if number == 0 or cps_client.decode_channel(image, number) is None:
-        number = next((n for n in range(1, 1025) if cps_client.decode_channel(image, n)), 0)
-    return number
+def _in_block(regions, addr):
+    """The parts of the regions inside the block at addr"""
+    return [(max(s, addr), min(e, addr + cps_fast.BLOCK)) for s, e in regions
+            if max(s, addr) < min(e, addr + cps_fast.BLOCK)]
+
+
+def record_blocks(number):
+    """The channel record's address and the fast protocol blocks that hold it"""
+    _, rec = cps_client.channel_addr(number)
+    return rec, cps_fast.blocks_of([(rec, rec + cps_client.CHANNEL_SIZE)])
+
+
+def fast_before(link, number, regions=QDMR):
+    """Before a write of channel number's record: the block CRCs of the regions, and the bytes of the record's
+    blocks (one or two 4 KB blocks, in memory for the test)"""
+    _, blocks = record_blocks(number)
+    return fast_sums(link, regions), {a: link.read_block(a) for a in blocks}
+
+
+def only_record_changed(link, before, number, want, regions=QDMR):
+    """After a write of channel number's record: every block CRC in the regions is as before, except the record's
+    blocks, which hold want's record bytes and before's everywhere else (the live VFO aside). before: fast_before's.
+    Returns the blocks read."""
+    sums, old = before
+    rec, _ = record_blocks(number)
+    end = rec + cps_client.CHANNEL_SIZE
+    now = fast_sums(link, regions)
+    moved = [a for a in now if now[a] != sums[a]]
+    assert set(moved) <= set(old), f"blocks other than the record's changed: {[hex(a) for a in moved]}"
+    for a in moved:
+        got, exp = link.read_block(a), bytearray(old[a])
+        lo, hi = max(rec, a), min(end, a + cps_fast.BLOCK)
+        exp[lo - a:hi - a] = want[lo:hi]
+        assert cps_client.same_but_vfo(got, exp, a), f"block {a:#x} differs outside the record or in it"
+    return moved
+
+
+def name_back(link, number, old, before):
+    """The HIL channel's old name written back over the fast protocol, then every block CRC as before (before:
+    fast_before's)"""
+    rec, _ = record_blocks(number)
+    img = link.read_image([(rec, rec + cps_client.CHANNEL_SIZE)])
+    now = bytearray(img)
+    cps_client.set_channel_name(img, number, old)
+    if img != now:
+        link.write_image(img, [(rec, rec + cps_client.CHANNEL_SIZE)], cache=now)
+    after = fast_sums(link, QDMR)
+    moved = [a for a in after if after[a] != before[0][a]]
+    assert not moved, f"after the name went back, blocks differ from before: {[hex(a) for a in moved]}"
 
 
 def stored_channel(radio, image):
-    """The number of the stored channel on view. From the VFO, or a channel the image doesn't hold, the first stored DMR
-    channel is selected first (find_channel; the radio fixture puts the zone and the VFO back), so a test that edits a
-    stored channel never depends on where the last test left the radio. Fails if the codeplug holds no DMR channel."""
-    v = radio.core()
-    number = as_int(v.get("channel_number"), 0) if v.get("vfo") != "1" else 0
-    if number == 0 or cps_client.decode_channel(image, number) is None:
-        radio.find_channel(None, mode="dmr")
-        v = radio.core()
-        number = as_int(v.get("channel_number"), 0) if v.get("vfo") != "1" else 0
-        assert number and cps_client.decode_channel(image, number) is not None, \
-            f"no stored channel on view after selecting one: {v}"
+    """The HIL zone's DMR channel, selected, and its number: a test that edits a stored channel edits the harness's
+    own, never the user's, and doesn't depend on where the last test left the radio (it carries
+    @pytest.mark.hil_channels("dmr"); the radio fixture puts the zone and the VFO back)."""
+    radio.hil_channel("dmr")
+    number = as_int(radio.core().get("channel_number"), 0)
+    assert number and cps_client.decode_channel(image, number) is not None, \
+        f"the HIL DMR channel ({number}) isn't in the codeplug read before"
     return number
 
 
 @pytest.mark.feature("cps_openfw")
-def test_cps_write_dry_run(radio, backup_dir):
-    """Radio only, nothing written: everything test_cps_write_restore relies on, checked before any write. Two reads
-    identical, the backup file reads back, the channel rename changes only that name's 16 bytes, writing the edit
-    and writing the backup back plan the same sectors, and the restore plan applied to the edited image gives the
-    backup back in every qdmr region byte."""
-    backup, _ = read_backup(radio, backup_dir, "dryrun")
-    number = pick_channel(radio, backup)
-    if number == 0:
-        skip("state", "no stored channel to edit")
-    old = cps_client.decode_channel(backup, number)["name"]
-    edited = bytearray(backup)
-    cps_client.set_channel_name(edited, number, "RadioFoundry HIL" if old != "RadioFoundry HIL" else "RadioFoundry HIL 2")
-    _, rec = cps_client.channel_addr(number)
-    changed = cps_client.compare(backup, edited, QDMR, skip=())
+@pytest.mark.hil_channels("dmr")
+def test_cps_write_dry_run(radio):
+    """Radio only, nothing written: what test_cps_write_restore relies on. The HIL DMR channel's record read over CPS;
+    the rename changes only that name's 16 bytes; writing the edit and writing the name back plan the same one
+    sector, and the second plan applied after the first gives the read back."""
+    radio.hil_channel("dmr")
+    number = as_int(radio.core().get("channel_number"), 0)
+    rec, _ = record_blocks(number)
+    region = [(rec, rec + cps_client.CHANNEL_SIZE)]
+    first = cps_session(radio, lambda c: c.read_image(region))
+    ch = cps_client.decode_channel(first, number)
+    assert ch and ch["name"] in hil_zone.SPEC_NAMES, f"channel {number} isn't the HIL zone's: {ch}"
+    old = ch["name"]
+    edited = bytearray(first)
+    cps_client.set_channel_name(edited, number, "HIL renamed")
+    changed = cps_client.compare(first, edited, region, skip=())
     assert changed and all(rec <= a < rec + 16 for a, _, _ in changed), f"the edit touches {changed}"
-    write_plan = cps_client.plan_write(edited, QDMR, base=backup)
-    restore_plan = cps_client.plan_write(backup, QDMR, base=edited)
-    assert write_plan and write_plan == restore_plan, (write_plan, restore_plan)
-    radio_after_write = cps_client.apply_plan(bytearray(backup), edited, write_plan)
-    assert not cps_client.compare(edited, radio_after_write, QDMR, skip=()), "the write plan misses edited bytes"
-    radio_after_restore = cps_client.apply_plan(radio_after_write, backup, restore_plan)
-    assert not cps_client.compare(backup, radio_after_restore, QDMR, skip=()), "the restore plan doesn't restore"
-    print(f"dry run: channel {number} {old!r}: {len(changed)} bytes, sectors {[hex(j[0]) for j in write_plan]}")
+    write_plan = cps_client.plan_write(edited, region, base=first)
+    back_plan = cps_client.plan_write(first, region, base=edited)
+    assert len(write_plan) == 1 and write_plan == back_plan, (write_plan, back_plan)
+    radio_after_write = cps_client.apply_plan(bytearray(first), edited, write_plan)
+    assert not cps_client.compare(edited, radio_after_write, region, skip=()), "the write plan misses edited bytes"
+    radio_after_back = cps_client.apply_plan(radio_after_write, first, back_plan)
+    assert not cps_client.compare(first, radio_after_back, region, skip=()), "the rename-back plan misses bytes"
+    print(f"dry run: channel {number} {old!r}: {len(changed)} bytes, sector {write_plan[0][0]:#x}; "
+          f"CPS read {cps_client.CHANNEL_SIZE} bytes")
 
 
 @pytest.mark.feature("cps_openfw")
 @pytest.mark.codeplug_write
-def test_cps_write_restore(radio, backup_dir):
-    """Back up, rename one channel over CPS, read it back, restore the backup and verify it byte for byte"""
-    probe, _ = read_backup(radio, backup_dir, "probe")
-    number = pick_channel(radio, probe)
-    if number == 0:
-        skip("state", "no stored channel to edit")
-    v = radio.core()
-    old = cps_client.decode_channel(probe, number)["name"]
-    new = "RadioFoundry HIL" if old != "RadioFoundry HIL" else "RadioFoundry HIL 2"
-    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_name(img, number, new), "rename") \
-            as (_, edited):
-        assert cps_client.decode_channel(edited, number)["name"] == new
-        if number == as_int(v.get("channel_number"), 0) and v.get("vfo") != "1":
-            radio.wait_for(lambda c: c.get("channel_name") == new, timeout=3.0, what="the radio shows the edit")
-    if number == as_int(v.get("channel_number"), 0) and v.get("vfo") != "1":
-        radio.wait_for(lambda c: c.get("channel_name") == old, timeout=3.0, what="the radio shows the old name")
+@pytest.mark.hil_channels("dmr")
+def test_cps_write_restore(radio):
+    """The HIL zone's DMR channel renamed over CPS (the one record written, then read back over CPS) and shown by the
+    radio. The fast codeplug protocol's block CRCs, taken before, show that nothing else changed; it writes the old
+    name back and checks every block is as before. Nothing of the user's is edited, so nothing is saved."""
+    radio.hil_channel("dmr")
+    number = as_int(radio.core().get("channel_number"), 0)
+    rec, _ = record_blocks(number)
+    region = [(rec, rec + cps_client.CHANNEL_SIZE)]
+    before = fast(radio, lambda link: fast_before(link, number))
+    t = time.monotonic()
+    written = {}
+
+    def rename(c):
+        img = c.read_image(region)
+        ch = cps_client.decode_channel(img, number)
+        assert ch and ch["name"] in hil_zone.SPEC_NAMES, f"channel {number} isn't the HIL zone's: {ch}"
+        edited = bytearray(img)
+        cps_client.set_channel_name(edited, number, "HIL renamed")
+        written["old"] = ch["name"]
+        c.write_image(edited, region, reboot=False, base=img)    # write_sector reads the region back too
+        back = c.read_image(region)
+        d = cps_client.compare(edited, back, region)
+        assert not d, f"read back differs at {[(hex(x), y, z) for x, y, z in d[:4]]}"
+        return ch["name"], edited
+    # From the write on, the name goes back whatever fails: a channel left renamed would stay outside the HIL zone
+    try:
+        old, edited = cps_session(radio, rename)
+        t_cps = time.monotonic() - t
+        new = cps_client.decode_channel(edited, number)["name"]
+        radio.wait_for(lambda c: c.get("channel_name") == new, timeout=3.0, what="the radio shows the edit")
+        moved = fast(radio, lambda link: only_record_changed(link, before, number, edited))
+    finally:
+        if "old" in written:
+            fast(radio, lambda link: name_back(link, number, written["old"], before))
+    radio.wait_for(lambda c: c.get("channel_name") == old, timeout=3.0, what="the radio shows the old name")
     s = storage(radio)
-    assert as_int(s["cps.commits"]) >= 2 and as_int(s["storage.errors"]) == 0, s
+    assert as_int(s["cps.commits"]) >= 1 and as_int(s["storage.errors"]) == 0, s
+    n = cps_client.CHANNEL_SIZE
+    print(f"CPS: {n} bytes read, {n} written and read back, {n} read again, {t_cps:.1f} s; fast protocol: "
+          f"{3 * len(before[0])} block CRCs, {len(before[1]) + len(moved)} blocks read, the name back")
 
 
 @pytest.mark.feature("settings_store")
