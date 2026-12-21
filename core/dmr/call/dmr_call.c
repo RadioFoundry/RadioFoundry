@@ -1428,7 +1428,7 @@ static void tx_deny(uint8_t err)
 
 static bool repeater_up(uint32_t now)
 {
-	return s.rpt_seen && !elapsed(now, s.rpt_last_ms, true, DMR_CALL_REPEATER_HOLD_MS);
+	return s.cfg.granted || (s.rpt_seen && !elapsed(now, s.rpt_last_ms, true, DMR_CALL_REPEATER_HOLD_MS));
 }
 
 // Our own over echoed by the repeater (the voice restarted after it dropped under us) doesn't make the channel busy
