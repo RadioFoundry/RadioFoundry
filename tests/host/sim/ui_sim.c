@@ -3367,7 +3367,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "vfo") == 0) snprintf(got, sizeof got, "%u", view.vfo);
 #if CONFIG_FREQ_SEARCH
 	else if (strcmp(key, "fsearch") == 0) snprintf(got, sizeof got, "%u", view.fs_state);	// fs_state_t, 0 off
-	else if (strcmp(key, "rxtone") == 0) {
+	else if (strcmp(key, "rxtonetext") == 0) {
 		sbuf_t tb;
 		sb_init(&tb, got, sizeof got);
 		sb_tone(&tb, &view.ch.rx_tone);

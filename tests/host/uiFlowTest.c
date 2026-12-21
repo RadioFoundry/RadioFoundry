@@ -68,7 +68,7 @@ static const flow_t flows[] = {
 	{ "Frequency search: Use in VFO is off while nothing is found", "", "ok 6 up ok down down down ok",
 	  "screen=fsearch fsearch=1 vfo=0", 8, false },
 	{ "Frequency search: Use in VFO keeps the frequency and tone", "", "ok 6 up ok fsfound:446099800,d023,-3 down down down ok",
-	  "screen=home vfo=1 freq=446099800 mode=fm rxtone=D023N fsearch=0 toast=VFO_set", 8, false },
+	  "screen=home vfo=1 freq=446099800 mode=fm rxtonetext=D023N fsearch=0 toast=VFO_set", 8, false },
 	{ "Frequency search: a CTCSS tone shows", "", "ok 6 up ok fsfound:146550000,c1000,-42",
 	  "screen=fsearch shows=146.550 shows=100.0 shows=-42_dBm", 4, false },
 	{ "Frequency search: Back stops it", "", "ok 6 up ok back", "screen=tools fsearch=0 vfo=0", 5, false },
