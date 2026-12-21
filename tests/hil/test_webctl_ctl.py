@@ -86,8 +86,8 @@ def test_webctl_zone_channel(ws):
         time.sleep(1.0)
         back = link.view(["core", "channel"])
         assert (back["zone_name"], back["channel_number"]) == (ch["zone_name"], ch["channel_number"]), back
-    v = link.view(["net_svc"])
-    assert int(v["radio_ctl.selects"]) >= 1, v
+    v = link.view(["net"])
+    assert int(v["webctl.commands"]) >= 1, v    # the requests in words (tcp-services.md 5.1)
 
 
 @pytest.mark.feature("net_webctl")
@@ -96,7 +96,7 @@ def test_webctl_gps(ws, radio):
     w, link = ws
     if "gps" not in w.hello["caps"]:
         skip("no_hw", "no GPS (or built without CONFIG_GPS)")
-    pos = link.view(["aprs_set"])
+    pos = link.view(["aprs", "aprs_set"])     # the fix in aprs_set, the position (pos.lat) in aprs
     if pos.get("pos.gps_fix") != "1":
         skip("bench", "no GPS fix: take the radio where it sees the sky")
     w.send("status?changes")
