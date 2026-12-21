@@ -15,7 +15,7 @@ import pytest
 
 from hil_config import rig
 from rfoundry_hil import HIL_SMS_PREFIX, LONG, as_int, bench_sms, skip, skip_if
-from rfoundry_debug import DOWN, UP
+from rfoundry_debug import DOWN, SFR_ROLES, UP
 
 
 def diff_fraction(a, b):
@@ -263,6 +263,9 @@ def temp_bits(v):
     return as_int(v.get("temp"), 0)
 
 
+SFR_USER_ROLES = (SFR_ROLES["user"], SFR_ROLES["user-erdm"])   # dmr.sfr_role
+
+
 def leave_quick(r):
     if r.screen() == "quick":
         r.press("back")
@@ -272,12 +275,20 @@ def leave_quick(r):
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.needs_switch("DMR")
 def test_quick_timeslot_for_now(home):
-    """Quick 2 flips the timeslot for now (temp bit 0x20); BACK on Home undoes it."""
+    """Quick 2 flips the timeslot for now (temp bit 0x20); BACK on Home undoes it. On an SFR user channel the role's
+    inbound slot is the timeslot (sfr.md 4): Quick 2 says so and changes nothing."""
     r = dmr_home(home)
-    ts = as_int(r.view(["dmr"]).get("dmr.ts"), 1)
+    d = r.view(["dmr"])
+    ts = as_int(d.get("dmr.ts"), 1)
     r.press("quick")
     wait_screen(r, "quick")
     r.press("2")
+    if as_int(d.get("dmr.sfr_role"), 0) in SFR_USER_ROLES:
+        time.sleep(1.0)              # the change, had it been taken, shows within a few polls
+        v = r.view(["core", "dmr"])
+        assert as_int(v.get("dmr.ts")) == ts and not temp_bits(v) & 0x20, v
+        leave_quick(r)
+        return
     v = r.wait_for(lambda x: as_int(x.get("dmr.ts")) == (1 if ts == 2 else 2) and temp_bits(x) & 0x20,
                    sections=("core", "dmr"), what="the other timeslot, marked temporary")
     assert v["temporary"] == "1", v
@@ -635,9 +646,9 @@ def test_ptt_when_locked_off(home, pytestconfig):
     """Settings > Key lock > PTT when locked Off: with the keys locked an injected PTT doesn't transmit and the UI
     says how to unlock. Marked radio_tx: if the block failed the radio would key up (lowest power), so it does that
     on the DMR test channel (--dmr-freq), not on whatever channel the radio was left on (a receive-only one is refused
-    by the TX guard before the radio sees the PTT)."""
+    by the TX guard before the radio sees the PTT). The DMR VFO: any codeplug will do."""
     r = home
-    r.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
+    r.dmr_vfo()
     r.go_home()
     flags = ui_flags(r)
     if flags is None:

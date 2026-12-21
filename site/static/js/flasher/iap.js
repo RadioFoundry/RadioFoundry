@@ -2,9 +2,9 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // IAP, a vendor loader's update mode on the programming cable (a board's radios.json flash.update_mode "iap"; the
 // DB25-D PRO's, entered with P1 held at power-on, docs/spec/hardware-db25d.md 7). It writes an image to the
-// application area: the recovery route when neither a stock console, RadioFoundry nor the first stage's power-on window answers.
-// The loader starts what it wrote at a power-on when it begins with the board's first stage signature
-// (flash.first_stage, from board.mk BOOT_SIZE and BOOT_SIGNATURE).
+// application area: the recovery route when neither a factory console, RadioFoundry nor the BL2's power-on window answers.
+// The loader starts what it wrote at a power-on when it begins with the board's BL2 signature
+// (flash.bl2, from board.mk BOOT_SIZE and BOOT_SIGNATURE).
 
 import { be32, concat, sleep } from "./bytes.js";
 import * as protect from "./protect.js";
@@ -19,7 +19,7 @@ const latin = (b) => {
 };
 
 const hex8 = (n) => (n >>> 0).toString(16).padStart(8, "0");
-// RadioFoundry's application starts with its reset handler (psrclr ie), right after the first stage
+// RadioFoundry's application starts with its reset handler (psrclr ie), right after the BL2
 export const APP_ENTRY = [0x80, 0xC0, 0x20, 0x70];
 const headBytes = (fs) => fs.head.match(/../g).map((x) => parseInt(x, 16));
 
@@ -63,19 +63,19 @@ export const socPages = (cal) => [0, ...(cal?.nand != null ? [0, 1, 2].map((k) =
 export const telling = (print) => !!print && print.split(".").slice(1).some((s) => s !== hex8(0) && s !== hex8(2048 * 0xFF));
 export const erasePacket = (n) => concat(new TextEncoder().encode("Erase      "), be32(0), be32(n));
 
-// What the loader takes: the first stage (firstStage.size bytes, starting with its signature so the loader boots it at
+// What the loader takes: the BL2 (bl2.size bytes, starting with its signature so the loader boots it at
 // a normal power-on) and RadioFoundry's application (starting with its reset handler), as the image builder checks
-export function checkInstallImage(image, firstStage) {
-	const { size } = firstStage, head = headBytes(firstStage);
-	if (image.length <= size) throw new IapError("this file holds only the first stage; the install image is the first stage and the application");
-	if (!head.every((b, i) => image[i] === b)) throw new IapError(`this is not an install image for this radio (it does not start with the first stage's ${firstStage.head.toUpperCase()})`);
-	if (!APP_ENTRY.every((b, i) => image[size + i] === b)) throw new IapError("the application after the first stage does not start with RadioFoundry's reset handler");
+export function checkInstallImage(image, bl2) {
+	const { size } = bl2, head = headBytes(bl2);
+	if (image.length <= size) throw new IapError("this file holds only the BL2; the install image is the BL2 and the application");
+	if (!head.every((b, i) => image[i] === b)) throw new IapError(`this is not an install image for this radio (it does not start with the BL2's ${bl2.head.toUpperCase()})`);
+	if (!APP_ENTRY.every((b, i) => image[size + i] === b)) throw new IapError("the application after the BL2 does not start with RadioFoundry's reset handler");
 }
 
 // A program memory backup's application area put back through the loader (a backup of the original firmware, or of
 // RadioFoundry): it must start with the entry the loader checks at power-on, or the radio would stay in update mode
-export function checkRestoreImage(image, firstStage) {
-	if (image.length <= firstStage.size || !headBytes(firstStage).every((b, i) => image[i] === b))
+export function checkRestoreImage(image, bl2) {
+	if (image.length <= bl2.size || !headBytes(bl2).every((b, i) => image[i] === b))
 		throw new IapError("the backup's application area does not start with an application the loader would start");
 }
 
@@ -89,12 +89,12 @@ export function trimTail(data) {
 const isBanner = (t) => t.includes("IAPReady");
 
 export class Iap {
-	// firstStage: the board's flash.first_stage, which every image the loader takes starts with
+	// bl2: the board's flash.bl2, which every image the loader takes starts with
 	// protect: the board's protected regions (board.toml [[flash.protect]]); a write whose erase reaches one is refused
-	constructor(stream, { log = () => {}, firstStage = null, protect = [] } = {}) {
+	constructor(stream, { log = () => {}, bl2 = null, protect = [] } = {}) {
 		this.s = stream;
 		this.log = log;
-		this.firstStage = firstStage;
+		this.bl2 = bl2;
 		this.protect = protect || [];
 	}
 
@@ -199,8 +199,8 @@ export class Iap {
 	// Erase and write `image`. onPage(i, total). Returns the checksum the radio reported (it matches ours or this throws).
 	// restore: the image is a backup's application area (checkRestoreImage), not an install image
 	async write(image, { onPage = () => {}, onPhase = () => {}, signal, eraseTimeout = 60000, pageTimeout = 10000, restore = false } = {}) {
-		if (!this.firstStage) throw new IapError("this radio has no first stage: the loader would not start the image");
-		(restore ? checkRestoreImage : checkInstallImage)(image, this.firstStage);
+		if (!this.bl2) throw new IapError("this radio has no BL2: the loader would not start the image");
+		(restore ? checkRestoreImage : checkInstallImage)(image, this.bl2);
 		const { n, pages, sum } = iapPlan(image);
 		// the loader erases n + 1 pages from the application's start: no carving there, so a protected one refuses it
 		try {

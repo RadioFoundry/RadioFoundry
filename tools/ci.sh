@@ -30,8 +30,8 @@
 #      self-test
 #   1. host tests (make -C tests/host, with each board's boards/<b>/tests/host.mk), and with RFOUNDRY_CI_SANITIZE=1 again
 #      under ASan and UBSan
-#   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25 and NXDN
-#      tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
+#   1b. bench: each bench tool under tools/bench/*/ (its Makefile builds it from core/ sources, e.g. the P25, NXDN and
+#      YSF tools), with zero warnings, so a core change that breaks a bench tool fails here and not on the bench
 #   2. Python: every tool and HIL test parses; pytest collects tests/hil and runs the HIL fail-fast plugin's tests
 #      (when pytest is installed); rfoundry's tests
 #      (tools/rfoundry/tests) and every tool's --self-test (the tools under tools/ and stub/ that have one); the stack
@@ -391,6 +391,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/glossary.log"
 		bad "glossary (see $OUT/glossary.log)"
+	fi
+	if python3 tools/boot_glyphs.py --check > "$OUT/boot-glyphs.log" 2>&1; then
+		ok "BL2 icons: boot/boot_glyphs.inc up to date"
+	else
+		head -20 "$OUT/boot-glyphs.log"
+		bad "BL2 icons (see $OUT/boot-glyphs.log)"
 	fi
 	# translations (docs/dev/translating.md): the radio's catalogs in step with the source, every translation drawable,
 	# none missing or fuzzy, on the radio or the site

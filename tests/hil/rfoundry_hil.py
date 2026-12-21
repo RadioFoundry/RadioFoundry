@@ -32,7 +32,7 @@ from rfoundry_debug import (DebugLink, DebugLinkError, as_int, find_network_radi
                        APRS_OP_STATUS, DATA_OP_CALL_ALERT, DATA_OP_EMERGENCY, DATA_OP_IP_SEND,
                        DATA_OP_RADIO_CHECK, DATA_OP_SMS, DETOUR, DMR_DATA, KEY, OP_CHANNEL_STEP, OP_CLEAR_TEMP,
                        OP_DMR_FIELDS, OP_NXDN, OP_P25, OP_SETTING, OP_TONE_BURST, OP_VFO, OP_VFO_COPY, OP_VFO_SET,
-                       OP_VFO_STEP, OP_ZONE, OP_ZONE_POS, PTT, RADIO, T3)
+                       OP_VFO_STEP, OP_YSF, OP_ZONE, OP_ZONE_POS, PTT, RADIO, T3)
 
 
 # Layer 1 of the TX guard (README.md, "Transmit frequencies"): with --allow-rf, every debug link request that keys the
@@ -51,6 +51,8 @@ T3_OPT_LISTEN_ONLY = 0x0001
 
 # The start of every text message a HIL test sends the radio: test_delete_message deletes one of these without asking
 HIL_SMS_PREFIX = "RadioFoundry HIL "
+
+DMR_VFO_TG = 9      # the DMR VFO's talk target without --dmr-tg: the VFO's default (dmr-voice.md 2.1)
 
 
 def keys_tx(cmd, payload):
@@ -86,7 +88,7 @@ def keys_tx(cmd, payload):
 # A detour never changes TX inhibit (SETTING 5) in a HIL run: layer 2 would be lifted where no test asked for it.
 DETOUR_RUN_OP = 1
 DETOUR_RETUNES = {OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_STEP, OP_CLEAR_TEMP, OP_DMR_FIELDS, OP_VFO_COPY,
-                  OP_P25, OP_NXDN}
+                  OP_P25, OP_NXDN, OP_YSF}
 SETTING_TX_INHIBIT = 5
 
 
@@ -157,10 +159,12 @@ def _core_for_guard(link):
 
 
 _request = DebugLink.request
+LINK_REQUESTS = [0]     # debug link requests sent in this run, every link (hil_plugin counts them per test)
 
 
 def _guarded_request(self, cmd, payload=b"", *args, **kwargs):
     import hil_config
+    LINK_REQUESTS[0] += 1
     p = bytes(payload)
     if cmd == T3 and p[:1]:     # what tx_freqs needs to know of a system staged through this link
         staged = self.__dict__.setdefault("_t3_staged", {})
@@ -277,6 +281,31 @@ def skip_reason(kind, reason):
     return f"[{kind}] {reason}"
 
 
+# Symbol rate of each air a bench modem sends (bench API signal_modes.tx_air): NXDN at 4800 bit/s only
+AIR_BAUD = {"ysf": 4800, "p25": 4800, "nxdn": 2400}
+# Each air's frame sync as hex, where a frame starts (NXDN's is 20 bits)
+AIR_SYNC = {"ysf": "d471c9634d", "p25": "5575f5ff77ff", "nxdn": "cdf59"}
+AIR_FRAME = {"ysf": 120, "nxdn": 48}    # bytes a frame, sync included
+P25_FRAME = {0x0: 99, 0x3: 18, 0x5: 216, 0x7: 45, 0xA: 216, 0xF: 54}  # bytes by the NID's DUID: HDU TDU LDU1 TSDU LDU2 TDULC
+
+
+def air_frames(air, data):
+    """The whole frames of hex data, from its first sync: the lead and tail around them dropped (a bench modem sends
+    its own). Unchanged when no frame is found"""
+    sync, i = AIR_SYNC[air], data.find(AIR_SYNC[air])
+    while i > 0 and i % 2:
+        i = data.find(sync, i + 1)
+    if i < 0:
+        return data
+    end = i
+    while data.startswith(sync, end):
+        n = AIR_FRAME.get(air) or P25_FRAME.get(int(data[end + 15], 16) if end + 16 <= len(data) else -1)
+        if n is None or end + 2 * n > len(data):
+            break
+        end += 2 * n
+    return data[i:end] if end > i else data
+
+
 def skip(kind, reason, module=False):
     """Skip the running test (or fixture) as pytest.skip does, with its kind. module=True skips the whole module from
     its top level, as pytest.skip(allow_module_level=True)."""
@@ -288,7 +317,7 @@ def skip(kind, reason, module=False):
 
 
 # The test voice set (tests/data/voice/README.md): synthesized speech as the frames each digital mode carries, AMBE+2
-# in 9-byte frames (DMR, NXDN) and full rate in 11-byte frames (P25 Phase 1). A short test transmission (104 frames,
+# in 9-byte frames (DMR, NXDN, YSF DN) and full rate in 11-byte frames (P25 Phase 1, YSF VW). A short test transmission (104 frames,
 # 2.08 s) and a countdown for longer overs (540 frames, 10.8 s). The voice tests send these unless --ambe / --imbe
 # names another file
 VOICE_DIR = os.path.join(ROOT, "tests", "data", "voice")
@@ -318,10 +347,10 @@ def need_radio_tx(radio):
 
 def bench_sms(radio, bench, freq_mhz, cc, src=9990301):
     """Have the bench send the radio a HIL text message (HIL_SMS_PREFIX, no ACK asked: the radio doesn't transmit)
-    on the DMR test channel, and wait until the inbox has it. Returns the radio's inbox count after. The inbox is RAM,
+    on the DMR test channel (the DMR VFO for the rest of the test, Radio.dmr_vfo), and wait until the inbox has it. Returns the radio's inbox count after. The inbox is RAM,
     so a test that needs a message of ours makes one rather than count on test_sms_rx and no restart since."""
     radio.go_home()
-    radio.find_channel(round(freq_mhz * 1e6), "dmr")
+    radio.dmr_vfo(round(freq_mhz * 1e6), cc=cc)
     own = int(radio.view(["dmr"])["dmr.own_id"])
     text = f"{HIL_SMS_PREFIX}{int(time.time()) % 10000}"
     with bench.lease():
@@ -450,6 +479,8 @@ class Radio:
         self._txlim = None      # the firmware has the test TX limit (tx_gate); None: not asked yet
         self._last_shot = 0.0
         self._last_key = 0.0     # when this host last pressed a key (ensure_awake is asked only after a pause)
+        self._vfo_found = None   # the VFO settings dmr_vfo found, in memory only (_kept)
+        self._bands = None
 
     @staticmethod
     def _uid(link):
@@ -693,7 +724,9 @@ class Radio:
 
     def bands(self):
         """The radio's bands, "lo-hi,..." in Hz: board.bands, or the core section's bands before view 7. None: neither"""
-        return self.link.view(["board"]).get("board.bands") or self.core().get("bands")
+        if self._bands is None:     # fixed for the firmware: asked once
+            self._bands = self.link.view(["board"]).get("board.bands") or self.core().get("bands") or ""
+        return self._bands or None
 
     def in_band(self, hz):
         """True if hz is inside one of the radio's bands (board view board.bands=, core bands= before view 7).
@@ -707,10 +740,10 @@ class Radio:
                 return True
         return False
 
-    def skip_out_of_band(self, hz):
-        """Skip the test (no_hw) when hz is outside the radio's bands."""
+    def skip_out_of_band(self, hz, note=""):
+        """Skip the test (no_hw) when hz is outside the radio's bands. note: put before the reason"""
         if not self.in_band(hz):
-            skip("no_hw", f"{hz / 1e6:.4f} MHz is outside the radio's bands ({self.bands()})")
+            skip("no_hw", f"{note}{hz / 1e6:.4f} MHz is outside the radio's bands ({self.bands()})")
 
     def unlock_key(self, v=None):
         """The key held to unlock: "quick", "back" or "none" (a key map with neither; auto lock never locks it). Firmware
@@ -825,22 +858,24 @@ class Radio:
     def snapshot(self):
         v = self.view(["core", "dmr"])
         return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
-                                      "monitor", "channel_number", "hotspot")}
+                                      "monitor", "channel_number", "hotspot", "mode", "dmr.cc", "dmr.ts",
+                                      "dmr.target_id", "dmr.target_private")}
 
-    def _req_until(self, action, pred, what, timeout=6.0):
+    def _req_until(self, action, pred, what, timeout=6.0, sections=("core",)):
         """Send the request until pred holds. Right after a TX or an emergency the radio can take a zone or VFO
         request without acting on it, so one send is not enough. Every request sent here is idempotent."""
         end = time.monotonic() + timeout
         while True:
             action()
             try:
-                return self.wait_for(pred, min(1.5, max(0.1, end - time.monotonic())), what=what)
+                return self.wait_for(pred, min(1.5, max(0.1, end - time.monotonic())), sections=sections, what=what)
             except AssertionError:
                 if time.monotonic() >= end:
                     raise
 
     def restore(self, snap):
-        """Put back what snapshot() saw: monitor, zone, VFO or channel position, temporary changes, power and squelch.
+        """Put back what snapshot() saw: monitor, zone, VFO or channel position, temporary changes, power and squelch;
+        in the VFO also its mode, and in a DMR VFO its color code, slot and talk target, each only when it differs.
         The VFO's own frequency is not known while on a channel; tests that change it restore it themselves
         (vfo_session)."""
         L = self.link
@@ -854,11 +889,7 @@ class Radio:
             self._req_until(lambda: L.zone(int(snap["zone_index"])),
                             lambda v: v.get("zone_index") == snap["zone_index"], "zone restored")
         if snap["vfo"] == "1":
-            if self.core().get("vfo") != "1":
-                self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-            if self.core().get("rx_hz") != snap["rx_hz"]:
-                self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])),
-                                lambda v: v.get("rx_hz") == snap["rx_hz"], "VFO frequency restored")
+            self._restore_vfo(snap)
         else:
             if self.core().get("vfo") != "0":
                 self._req_until(lambda: L.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
@@ -874,6 +905,36 @@ class Radio:
             cur = self.core()
         self._step_to("power", L.power_step, snap["power"], int(cur.get("power_count") or 9), wraps=True)
         self._step_to("squelch", L.squelch_step, snap["squelch"], 10, wraps=False)
+
+    def _restore_vfo(self, snap):
+        """The VFO as snapshot() saw it: frequency and mode, and in DMR the color code, slot and talk target (a DMR test
+        leaves the VFO in DMR on its test channel). One view read when nothing changed"""
+        L = self.link
+        dmr = snap.get("mode") == "dmr"
+        secs = ("core", "dmr") if dmr else ("core",)
+        v = self.view(list(secs))
+        if v.get("vfo") != "1":
+            v = self._req_until(lambda: L.vfo(True), lambda x: x.get("vfo") == "1", "VFO on", sections=secs)
+        if v.get("rx_hz") != snap["rx_hz"]:
+            v = self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])), lambda x: x.get("rx_hz") == snap["rx_hz"],
+                                "VFO frequency restored", sections=secs)
+        if snap.get("mode") and v.get("mode") != snap["mode"]:
+            v = self._req_until(lambda: L.dmr_fields(mode=snap["mode"]), lambda x: x.get("mode") == snap["mode"],
+                                "VFO mode restored", sections=secs)
+        if not dmr:
+            return
+        cc, ts = as_int(snap.get("dmr.cc")), as_int(snap.get("dmr.ts"))
+        if cc is not None and 0 <= cc <= 15 and ts in (1, 2) and \
+                (v.get("dmr.cc"), v.get("dmr.ts")) != (snap["dmr.cc"], snap["dmr.ts"]):
+            v = self._req_until(lambda: L.dmr_fields(cc=cc, ts=ts),
+                                lambda x: (x.get("dmr.cc"), x.get("dmr.ts")) == (snap["dmr.cc"], snap["dmr.ts"]),
+                                "VFO color code and slot restored", sections=secs)
+        target = as_int(snap.get("dmr.target_id"))
+        want = (snap.get("dmr.target_id"), snap.get("dmr.target_private"))
+        if target and (v.get("dmr.target_id"), v.get("dmr.target_private")) != want:
+            self._req_until(lambda: L.dmr_target(target, private=want[1] == "1"),
+                            lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
+                            "VFO talk target restored", sections=("dmr",))
 
     def _step_to(self, key, step, target, limit, wraps):
         for _ in range(limit + 1):
@@ -964,6 +1025,150 @@ class Radio:
                 self._req_until(lambda: self.link.vfo_set(hz), lambda v: v.get("rx_hz") == str(hz), "VFO frequency back")
             if self.core().get("mode") != mode:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
+
+    # ── the DMR VFO: a test's DMR channel without a codeplug channel behind it ──
+    def _kept(self, state=None, clear=False):
+        """The VFO settings the session found (state keeps them, clear drops them), in memory only: HIL tests save
+        nothing of the radio's to disk. A run killed before its end leaves the VFO on the DMR test channel"""
+        if clear:
+            self._vfo_found = None
+        elif state is not None:
+            self._vfo_found = state
+        else:
+            return self._vfo_found
+        return None
+
+    def _vfo_put(self, s):
+        """Put the VFO's settings s back (frequency, mode, color code, slot, talk target, power): the DMR ones in DMR,
+        then the frequency, the mode and the power, each only when it differs. Leaves the radio in the VFO."""
+        L = self.link
+        if self.core().get("hotspot") == "1":          # a hotspot test's radio takes no VFO request
+            L.hotspot_exit()
+            self.wait_for(lambda v: v.get("hostlink") == "idle", 25, sections=("hotspot",), what="hotspot exit")
+        if self.core().get("vfo") != "1":
+            self._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
+        cc = s["cc"] if s["cc"] is not None and 0 <= s["cc"] <= 15 else None
+        ts = s["ts"] if s["ts"] in (1, 2) else None
+        v = self.view(["core", "dmr"])
+        if v.get("mode") != "dmr" or (cc is not None and v.get("dmr.cc") != str(cc)) or \
+                (ts is not None and v.get("dmr.ts") != str(ts)):
+            v = self._req_until(lambda: L.dmr_fields(mode="dmr", cc=cc, ts=ts),
+                                lambda x: x.get("mode") == "dmr" and (cc is None or x.get("dmr.cc") == str(cc))
+                                and (ts is None or x.get("dmr.ts") == str(ts)),
+                                "the VFO's color code and slot back", sections=("core", "dmr"))
+        want = (str(s["target"]), "1" if s["private"] else "0")
+        if s["target"] and (v.get("dmr.target_id"), v.get("dmr.target_private")) != want:
+            self._req_until(lambda: L.dmr_target(s["target"], private=s["private"]),
+                            lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
+                            "the VFO's talk target back", sections=("dmr",))
+        if v.get("rx_hz") != str(s["rx_hz"]):
+            self._req_until(lambda: L.vfo_set(s["rx_hz"]), lambda x: x.get("rx_hz") == str(s["rx_hz"]),
+                            "the VFO's frequency back")
+        if s["mode"] and s["mode"] != "dmr":
+            self._req_until(lambda: L.dmr_fields(mode=s["mode"]), lambda x: x.get("mode") == s["mode"],
+                            "the VFO's mode back")
+        if s["power"] is not None and as_int(self.core().get("power")) != s["power"]:
+            L.power_level(s["power"])
+
+    def dmr_vfo(self, hz=None, cc=None, ts=None, tg=None, private=False, note=""):
+        """Put the radio in the DMR VFO on the rig's DMR test channel: hz (default --dmr-freq), color code cc
+        (--dmr-cc, else 1), slot ts (1), talk target tg (--dmr-tg, else 9), a group call unless private. Returns
+        (cc, tg, private): the call the bench makes to be heard. Nothing comes from the codeplug, so any codeplug
+        will do. A radio without the VFO or DMR skips (not_built); note goes before every skip's reason (a marker the
+        run's report looks for).
+
+        One view read when the VFO is set already; a request only for what differs. The VFO's frequency, mode, color
+        code, slot, talk target and power are its own kept settings: the first call keeps them in memory, and the radio
+        fixture puts them back at the end of the session (a run killed before then leaves the DMR test channel).
+        restore() puts the VFO back as each test found it (frequency, mode, color code, slot, talk target)."""
+        import hil_config
+        cfg = hil_config.CONFIG
+        if hz is None:
+            hz = round(hil_config.rig(cfg, "dmr-freq") * 1e6)
+        if cc is None and cfg is not None:
+            cc = cfg.getoption("--dmr-cc")
+        if tg is None and cfg is not None:
+            tg = cfg.getoption("--dmr-tg")
+        hz, cc, ts = int(hz), 1 if cc is None else int(cc), int(ts or 1)
+        tg = DMR_VFO_TG if tg is None else int(tg)
+        feats = self.features()
+        if "DMR" not in feats:
+            skip("not_built", f"{note}built without DMR")
+        if "VFO" not in feats:
+            skip("not_built", f"{note}built without the VFO (a radio with no keypad or display): the DMR tests run "
+                              "in it")
+        self.skip_out_of_band(hz, note)
+        L = self.link
+        v = first = self.view(["core", "dmr", "channel"])
+        if v.get("vfo") != "1":
+            v = self._req_until(lambda: L.vfo(True), lambda x: x.get("vfo") == "1", "VFO on",
+                                sections=("core", "dmr", "channel"))
+        if self._kept() is None:
+            self._kept({"rx_hz": int(v["rx_hz"]), "mode": v.get("mode"), "cc": as_int(v.get("ch.color_code")),
+                        "ts": as_int(v.get("ch.timeslot")), "power": as_int(v.get("power")),
+                        "target": as_int(v.get("dmr.target_id")) if v.get("mode") == "dmr" else None,
+                        "private": v.get("dmr.target_private") == "1"})
+        if v.get("rx_hz") != str(hz):
+            v = self._req_until(lambda: L.vfo_set(hz), lambda x: x.get("rx_hz") == str(hz), f"the VFO on {hz / 1e6} MHz",
+                                sections=("core", "dmr"))
+        if (v.get("mode"), v.get("dmr.cc"), v.get("dmr.ts")) != ("dmr", str(cc), str(ts)):
+            v = self._req_until(lambda: L.dmr_fields(mode="dmr", cc=cc, ts=ts),
+                                lambda x: (x.get("mode"), x.get("dmr.cc"), x.get("dmr.ts")) == ("dmr", str(cc), str(ts)),
+                                f"DMR VFO, color code {cc}, slot {ts}", sections=("core", "dmr"))
+        kept = self._kept()
+        if kept["target"] is None:          # the VFO was FM: its talk target shows in DMR only
+            kept["target"], kept["private"] = as_int(v.get("dmr.target_id")), v.get("dmr.target_private") == "1"
+            self._kept(kept)
+        want = (str(tg), "1" if private else "0")
+        if (v.get("dmr.target_id"), v.get("dmr.target_private")) != want:
+            v = self._req_until(lambda: L.dmr_target(tg, private=private),
+                                lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
+                                f"talk target {'private ' if private else 'TG '}{tg}", sections=("core", "dmr"))
+        if v.get("tx_hz") != v.get("rx_hz"):
+            # A split VFO keeps its offset on a new frequency, and the debug link has no op to make it simplex
+            skip("state", f"{note}the VFO is split (TX {as_int(v.get('tx_hz'), 0) / 1e6} MHz): set its TX frequency to "
+                          "simplex on the radio for the DMR tests")
+        if v is not first or v.get("dmr.active") != "1":   # a change restarts the call stack: on air once it runs
+            self.wait_for(lambda x: x.get("dmr.active") == "1" and x.get("dmr.state") == "idle", 3.0, sections=("dmr",),
+                          what="the DMR call stack running on the VFO")
+        return cc, tg, private
+
+    # Counters a received call moves up to its end (dmr_call_ended): not the ones that tick on their own (interrupts)
+    CALL_END_KEYS = ("call.rx_calls", "call.rx_calls_played", "call.rx_voice_bursts", "call.rx_lost_frames",
+                     "call.rx_late_entries", "voice.rx_in", "voice.rx_frames", "modem.voice", "modem.headers",
+                     "modem.terminators", "modem.crc")
+
+    def dmr_call_ended(self, keys=None, timeout=5.0):
+        """Wait until the radio's DMR receiver is idle again after a bench call (terminator, or the fade of a call sent
+        without one), then until the call's counters (keys, default CALL_END_KEYS) read the same twice in a row: the
+        voice path and the modem count the call's last frames after the stack's state is idle. No fixed wait. Firmware
+        without dmr.state: the counters alone. Returns counters() of the last read"""
+        end = time.monotonic() + timeout
+        if "dmr.state" in self.view(["dmr"]):
+            self.wait_for(lambda x: x.get("dmr.state") == "idle", timeout, sections=("dmr",),
+                          what="the DMR call ended in the radio")
+        keys = self.CALL_END_KEYS if keys is None else keys
+        pick = (lambda c: {k: c.get(k) for k in keys})
+        _, last = self.counters()
+        while True:
+            time.sleep(0.05)
+            _, now = self.counters()
+            if pick(now) == pick(last) or time.monotonic() >= end:
+                return now
+            last = now
+
+    def dmr_vfo_put_back(self):
+        """The VFO's own settings as the session found them (dmr_vfo kept them), put back by the radio fixture at the
+        end of the session. Returns True when it had to."""
+        s = self._kept()
+        if s is None:
+            return False
+        was_vfo = self.core().get("vfo") == "1"
+        self._vfo_put(s)
+        if not was_vfo:
+            self._req_until(lambda: self.link.vfo(False), lambda v: v.get("vfo") == "0", "VFO off")
+        self._kept(clear=True)
+        return True
 
     def leave_vfo(self):
         """Put the radio on its stored channel when it is in the VFO, and return the core view. restore() puts back the
@@ -1268,12 +1473,81 @@ def host_network(radio, own_id, timeout=30.0):
         yield link
 
 
+SCAN_CHANCE_S = 1.0     # a scan stop with a call on air this long has time to probe (700 ms) and hear the call
+SCAN_CARRIER_DBM = -100 # the scan's carrier gate at the default squelch (radio_sm.h RADIO_DMR_SQL_L1_DBM + 4 steps)
+
+
 def scan_calls(kind, zone_size, calls=4):
-    """How many bench calls a scan test sends before it gives up: calls for dual watch (two channels); for a zone scan
-    enough more that they span several passes over the zone. With nothing heard a pass takes about 150 ms per
-    channel (RADIO_SCAN_DWELL_MS plus the retune), and a test call is on air about 1.5 s of every 12 s, so one call
-    per four channels."""
+    """How many chances a scan test gives the scan: calls on air while the scan was on the channel. Dual watch has two
+    channels, so a few; a zone scan more, one per four channels, since the scan may reach the channel at the end of a
+    call and leave before its probe ends."""
     return calls if kind == "dual" else max(calls, zone_size // 4)
+
+
+def scan_until_held(radio, kind, zone_size, number, section, start, calls=4, timeout=None):
+    """Sends bench calls (start() starts one and returns its job) until the scan holds on channel number, or dual
+    watch on a radio with a second receiver (dual.both=1) hears the call there (<section>.rx=1 or a new
+    <section>.rx_calls; that receiver takes the other channel and the main one hears the call with no hold). A call counts as a
+    chance only when the scan stopped on that channel and the radio read the call there (rssi_dbm at or above
+    SCAN_CARRIER_DBM) for SCAN_CHANCE_S from the stop's start: a pass over a busy zone (other channels' carriers make
+    the scan probe each for 700 ms) can outlast a call, a stop at the call's end has no time to probe, and a source too
+    weak for the gate gives no chance at all. Gives up after scan_calls chances, or three times as many calls. Returns
+    (the view that held or None, calls sent, chances)."""
+    want = scan_calls(kind, zone_size, calls)
+    held, sent, chances = None, 0, 0
+    calls0 = as_int(radio.link.view([section]).get(section + ".rx_calls"), 0)
+    while held is None and chances < want and sent < 3 * want:
+        job = start()
+        sent += 1
+        came = heard = None
+        chance = False
+        while held is None and not job.req.done.is_set():
+            v = radio.link.view(["core", "features", section])
+            now = time.monotonic()
+            if v.get("channel_number") != str(number):
+                came = heard = None
+                continue
+            came = now if came is None else came
+            if (as_int(v.get("rssi_dbm")) or -200) >= SCAN_CARRIER_DBM:
+                heard = now
+            chance = chance or (heard is not None and heard - came >= SCAN_CHANCE_S)
+            if v.get("scan_phase") == "hold" or (v.get("dual.both") == "1" and (
+                    v.get(section + ".rx") == "1" or as_int(v.get(section + ".rx_calls"), 0) > calls0)):
+                held = v
+        job.wait(timeout)
+        chances += chance
+    return held, sent, chances
+
+
+@contextlib.contextmanager
+def duplex_channel(radio, pytestconfig, backup_dir, freq):
+    """A duplex DMR channel receiving freq selected for the duration: the radio's own, else its simplex one with the
+    TX on --split-tx-mhz (a codeplug edit, restored afterwards)."""
+    no_duplex = None
+    try:
+        radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
+    except AssertionError as e:
+        no_duplex = str(e)
+    if no_duplex is None:
+        yield
+        return
+    split = pytestconfig.getoption("--split-tx-mhz")
+    if not split or abs(split - freq) < 0.0125:
+        skip("opt_in", f"the radio has no duplex DMR channel receiving {freq} MHz ({no_duplex}); give --split-tx-mhz "
+                       "to make its simplex one duplex")
+    if not pytestconfig.getoption("--allow-codeplug-write"):
+        skip("opt_in", f"no duplex DMR channel receiving {freq} MHz: making one needs --allow-codeplug-write")
+    try:
+        radio.find_channel(round(freq * 1e6), "dmr", duplex=False)
+    except AssertionError as e:
+        skip("opt_in", f"the radio has no DMR channel receiving {freq} MHz: {e}")
+    import cps_client
+    from test_cps import codeplug_edited
+    number = int(radio.core()["channel_number"])
+    tx_hz = round(split * 1e6)
+    with codeplug_edited(radio, backup_dir, lambda img: cps_client.set_channel_tx(img, number, tx_hz), "outbound"):
+        radio.wait_for(lambda x: x.get("tx_hz") == str(tx_hz), timeout=5, what="the channel's TX frequency")
+        yield
 
 
 def counter_deltas(before, after, keys):
@@ -1305,11 +1579,12 @@ class SdrBench:
     Nothing transmits unless the run allowed it (--allow-rf)."""
 
     def __init__(self, allow_rf=False, lease_max=300, wait_max=None, api=None, api_rx=None, api_level=None,
-                 continue_on_bench_error=False):
+                 api_tx_port=None, continue_on_bench_error=False):
         self.api = api
         self.continue_on_bench_error = continue_on_bench_error  # a transmit fault warns instead of stopping the run
         self.api_rx = api_rx or api
         self.api_level = api_level      # the board's transmit level 0-255 (None: its own; an SDR ignores it)
+        self.api_tx_port = api_tx_port  # the board's transmit port, 1 or 2 (bench-api.md 14.11; None: port 1)
         self.power_dbm = None           # an SDR's level, dBm at its antenna (None: its own); the steps are exact
         self.dev_scale = None           # the DMR deviation, a share of the standard's (0.5-1.5; None: 1)
         self.lease_max = lease_max
@@ -1368,6 +1643,12 @@ class SdrBench:
         """True when the receive board decodes while the TX board keys: a second board, or one board that runs duplex
         jobs (a half-duplex board says why it can't in info.jobs.bench_repeater)"""
         return self.api_rx != self.api or not (self._api_info().get("jobs") or {}).get("bench_repeater")
+
+    def _port1_only(self, what):
+        """A job the board keys on port 1 only (bench-api.md 14.11) skips when the radio is cabled to port 2: it
+        would go out where the radio isn't"""
+        if self.api_tx_port not in (None, 1):
+            skip("bench", f"{what} keys on the bench board's port 1 only; this run sends on port {self.api_tx_port}")
 
     @staticmethod
     def _api_fail(e, what):
@@ -1437,6 +1718,8 @@ class SdrBench:
         key_s: the longest single key-up the job asks for, checked against the board's max_key_s (a repeater's
         or a listen job's length is not one)."""
         L = self._line()
+        if tool == "bench_repeater" and not rx:
+            self._port1_only("a repeater")
         if self.api_level is not None and tool in ("bench_tx", "bench_repeater"):
             args = f"--power {self.api_level} {args}"
         if self.power_dbm is not None and tool in ("bench_tx", "bench_repeater"):
@@ -1463,6 +1746,8 @@ class SdrBench:
                "wait_max": self.wait_max}
         if board == self.api:           # the lease's session is the TX board's; another board has none of ours
             req["session"] = self._api_session
+        if tool == "bench_tx" and not rx and self.api_tx_port is not None:
+            req["tx_port"] = self.api_tx_port
         if expect_s:
             req["expect_s"] = round(float(expect_s), 1)
         p = _LineJob(L, L.address(board), req, ambe_dir, on_fault=None if rx else self._tx_fault)
@@ -1484,21 +1769,33 @@ class SdrBench:
         return p
 
     # ── a bench board's transmitter (the line protocol's tx op, the gateway's bench-api.md 14.6) ──
-    def tx_start(self, mode, freq, program, max_s=10.0, audio=None, **fields):
+    def tx_start(self, mode, freq, program, max_s=10.0, audio=None, air=None, **fields):
         """The TX board's signal mode (fm, am: its info's signal_modes) on freq (MHz), started in the background:
         program is a list of segments ({"kind": "tone", "hz": 1000, "s": 2}, "fsk", "dtmf", "sweep", "noise",
         "silence"), fields the mode's others (FM: ctcss, dcs, dev_hz, sub_dev_hz, lead_s, tail_s, repeat; AM: depth
         ...; None left out). audio (FM): (rate, int16 samples) sent as the input, played where the program has a
         {"kind": "pcm"} segment, or as the whole program when program is None. Returns once the board keyed: a _LineTx whose wait() gives the board's done record. Needs
-        the lease (tests mark it bench_service and rf). A board without the mode skips."""
+        the lease (tests mark it bench_service and rf). A board without the mode skips. air (fsk4: ysf, p25, nxdn):
+        hex is whole frames of that air; a board whose modem sends the air (signal_modes.tx_air) takes them without
+        the shape fields, and skips a rate other than the air's standard one."""
         name = mode.upper()
         if not self.allow_rf:
             raise RigError(f"the bench board's {name} transmitter keys up: needs --allow-rf")
         self._tx_check(freq)
         self._need_lease()
-        modes = (self._api_info().get("signal_modes") or {}).get("tx", [])
+        signal = self._api_info().get("signal_modes") or {}
+        modes = signal.get("tx", [])
         if mode not in modes:
             skip("bench", f"the bench board {self.api} doesn't transmit {name} (its signal modes: {modes or 'none'})")
+        if air is not None and air in (signal.get("tx_air") or []):
+            # The board's modem shapes the air's standard signal itself
+            if fields.get("baud") not in (None, AIR_BAUD[air]):
+                skip("bench", f"the bench board {self.api} sends {air.upper()} at {AIR_BAUD[air]} baud only, "
+                              f"not {fields['baud']}")
+            for k in ("shape", "baud", "dev_hz", "symbols", "clip_hz"):
+                fields.pop(k, None)
+            fields["air"] = air
+            fields["hex"] = air_frames(air, fields.get("hex") or "")
         L = self._line()
         self._api_reach(freq)
         self._api_claim(freq)
@@ -1513,6 +1810,8 @@ class SdrBench:
             req["pcm"] = {"rate": int(rate), "samples": len(data) // 2}
         if self.api_level is not None:
             req["power"] = self.api_level
+        if self.api_tx_port is not None:
+            req["tx_port"] = self.api_tx_port
         if mode == "fsk4":
             # A bench board can lose about the first 30 ms of a keying: lead with carrier so no symbols go there
             fields.setdefault("lead_s", 0.04)
@@ -1555,6 +1854,7 @@ class SdrBench:
         slots: the answer's first burst this many 30 ms slots after the end burst's start, end: terminator or block,
         to, from: bench-api.md). It holds the board's transmitter until mssim_disarm() or `seconds`. Needs the lease and
         --allow-rf; a board without the responder skips."""
+        self._port1_only("the confirmed data responder")
         if not self.allow_rf:
             raise RigError("the bench board's confirmed data responder keys up: needs --allow-rf")
         self._tx_check(freq)
@@ -1593,6 +1893,76 @@ class SdrBench:
             L.request(L.address(self.api), {"op": "mssim", "action": "disarm", "session": self._api_session})
         except L.BenchLineError:
             pass
+
+    # ── a test site the board runs (RadioFoundry Gateway's site op) ──
+    def site_start(self, kind, carriers, cc, tier3=None, air_ms=2, air_id=1000001, air_tg=1, ambe=None, seconds=3600,
+                   wait_s=120.0):
+        """The TX board runs a site in place of its settings until site_stop() or `seconds`: kind "t3", carriers
+        [(out, in) MHz] (the first the control channel), the tier3 app's other settings, air_ms simulated radios
+        (air_id on, registered to air_tg) whose voice is the AMBE file ambe. The board starts again for it (its
+        sessions end), so this comes before any lease. Returns once it runs with every simulated radio registered.
+        Needs --allow-rf; a board without the site op skips."""
+        if not self.allow_rf:
+            raise RigError("the bench board's site transmits: needs --allow-rf")
+        for out, _ in carriers:
+            self._tx_check(out)
+        L = self._line()
+        req = {"op": "site", "action": "start", "kind": kind, "cc": int(cc), "seconds": int(seconds),
+               "air_ms": int(air_ms), "air_id": int(air_id), "air_tg": int(air_tg),
+               "carriers": [{"out": o, "in": i, "chan": k + 1} for k, (o, i) in enumerate(carriers)]}
+        if tier3:
+            req["tier3"] = tier3
+        if ambe:
+            with open(ambe, "rb") as f:
+                req["air_ambe_hex"] = f.read().hex()
+        try:
+            L.request(L.address(self.api), req, timeout=30)
+        except L.BenchLineError as e:
+            self._api_fail(e, f"a {kind} site on {carriers}")
+        st = self._site_wait(lambda s: s.get("running") and not s.get("starting")
+                             and all(m.get("registered") for m in s.get("air") or []), wait_s)
+        if st is None:
+            raise RigError(f"the bench board's {kind} site isn't running {wait_s:g} s after its start: "
+                           f"{self.site_status()}")
+        self._api_info_tx = self._api_info_rx = None      # the board started again
+        return st
+
+    def _site_wait(self, pred, wait_s):
+        end = time.monotonic() + wait_s
+        time.sleep(1.0)
+        while time.monotonic() < end:
+            st = self.site_status()
+            if st is not None and pred(st):
+                return st
+            time.sleep(1.0)
+        return None
+
+    def site_status(self):
+        """The board's site (running, left_s, carriers, air: each simulated radio's state); None while it restarts"""
+        L = self._line()
+        try:
+            return L.request(L.address(self.api), {"op": "site", "action": "status"}, timeout=10).get("site", {})
+        except L.BenchLineError:
+            return None
+
+    def site_air(self, line):
+        """A line for the site's simulated radios, as RFG tier3.md 9.4 has them ("1000001 group 1 3000")"""
+        L = self._line()
+        try:
+            L.request(L.address(self.api), {"op": "site", "action": "air", "line": line})
+        except L.BenchLineError as e:
+            raise RigError(f"the bench board's site refused {line!r}: {e}")
+
+    def site_stop(self, wait_s=60.0):
+        """The board back to its settings; True once they run"""
+        L = self._line()
+        try:
+            L.request(L.address(self.api), {"op": "site", "action": "stop"})
+        except L.BenchLineError:
+            return False
+        ok = self._site_wait(lambda s: not s.get("running") and not s.get("stopping"), wait_s) is not None
+        self._api_info_tx = self._api_info_rx = None
+        return ok
 
     def can_fm_rx(self):
         """True when the receive board demodulates FM itself (the rx op, mode fm): what the FM tests measure the radio
@@ -1920,16 +2290,18 @@ class SdrBench:
 
     repeater_result = listen_result
 
-    def outbound_start(self, freq, cc, seconds):
+    def outbound_start(self, freq, cc, seconds, voice=None):
         """A repeater's idle outbound on freq (MHz) for `seconds` in the background: BS-sync idle bursts on both slots
         with the CACH, no repeater behind it (a bench_tx outbound job). A radio on a split channel
-        receiving freq locks to it. Its records (start, one per burst with slot, sc, t; summary) are collected as the
-        job's lines; repeater_result() waits for them. Needs the lease and --allow-rf."""
+        receiving freq locks to it. voice: calls in it, a list of {slot, src, dst, group, start_s, superframes}. Its
+        records (start, one per burst with slot, sc, t; summary) are collected as the job's lines; repeater_result()
+        waits for them. Needs the lease and --allow-rf."""
         if not self.allow_rf:
             raise RigError("the bench outbound keys up: needs --allow-rf")
         self._need_lease()
+        calls = f" --voice {shlex.quote(json.dumps(voice))}" if voice else ""
         return self._api_job("bench_tx", f"--freq {freq} --cc {cc} outbound "
-                                         f"--seconds {seconds}", seconds, key_s=seconds)
+                                         f"--seconds {seconds}{calls}", seconds, key_s=seconds)
 
 
     # ── DMR bursts decoded on the receive board: no raw I/Q, only one record per burst ──

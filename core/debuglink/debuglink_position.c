@@ -26,10 +26,13 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 		dl_text_deg(t, "set.pos_lat", c.fix_lat);
 		dl_text_deg(t, "set.pos_lon", c.fix_lon);
 #if CONFIG_GPS
-		// The board's receiver (board_t.gps): the module heard, powered and listened to now, its counters and rate.
-		// Here, not with the pos.gps_* fix keys: with them the aprs section outgrew a reply on radios with APRS
-		// receive (truncated=1 before pos.gps_present)
+		// The board's receiver (board_t.gps): its fix, the module heard, powered and listened to now, its counters
+		// and rate. Here, not in the aprs part: that part outgrew a reply on radios with APRS receive and a fix
 		uint32_t good, bad, bytes, baud;
+		uint32_t now_ms = hal_millis();
+		position_gps_t g;
+		bool heard = position_gps(&g, now_ms);
+		dl_text(t, "pos.gps_heard=%u\npos.gps_fix=%u\npos.gps_sats=%u\n", heard, heard && g.fix, heard ? g.sats : 0u);
 		board_gps_counts(&good, &bad, &bytes, &baud);
 		dl_text(t, "pos.gps_present=%u\npos.gps_on=%u\npos.gps_nmea=%u/%u/%u\npos.gps_baud=%u\n", board_has_gps(),
 			board_gps_running(), (unsigned)good, (unsigned)bad, (unsigned)bytes, (unsigned)baud);
@@ -46,11 +49,6 @@ void debuglink_view_position(uint8_t part, dl_text_t *t)
 		dl_text_deg(t, "pos.lon", f.lon);
 		dl_text(t, "pos.err_m=%u\npos.age_s=%u\n", (unsigned)err_m, (unsigned)((now_ms - f.ms) / 1000u));
 	}
-#if CONFIG_GPS
-	position_gps_t g;
-	bool heard = position_gps(&g, now_ms);
-	dl_text(t, "pos.gps_heard=%u\npos.gps_fix=%u\npos.gps_sats=%u\n", heard, heard && g.fix, heard ? g.sats : 0u);
-#endif
 }
 
 static uint32_t get32(const uint8_t *p)
