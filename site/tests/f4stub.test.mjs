@@ -20,6 +20,7 @@ import { OK, Stub, StubError, UncommittedError, keepWriting } from "../static/js
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import { readRadio } from "../static/js/flasher/backup.js";
 import { f4LoaderReader } from "../static/js/flasher/readers.js";
+import { openPage } from "./flasherpage.mjs";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -347,6 +348,17 @@ test("a reload finds no loader where none runs, and refuses one left running for
 	assert.equal(radio.mode, "normal");
 });
 
+// Install's Detect Radio after a stop (a reload or a new tab): RadioFoundry is silent and the loader answers, as on the
+// update's connect step, so the radio its record names is picked and the install goes on through it
+test("Detect Radio after a stop: the loader left running names the radio, and the install goes on", async () => {
+	const p = await openPage("#sim=dm1701-left");	// practice: the loader a stopped install left running, RadioFoundry silent
+	await p.press("Install");
+	await p.press("Detect Radio", 300);
+	await p.until(/Select Features|did not respond/);
+	assert.doesNotMatch(p.text(), /did not respond/);
+	assert.match(p.step() || "", /Build/, "on to the build, the radio picked");
+});
+
 // The update task's connect step doesn't know the radio before it answers: a loader left running is taken without a board,
 // and the board id in its record names the radio (app.js leftRadio); an unconfigured loader names none
 test("a reload during an update: a loader left running is taken without a board and its record names the radio", async () => {
@@ -378,10 +390,13 @@ test("update page: a silent radio is looked for as a loader left running, with t
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const conn = src.slice(src.indexOf("async function connectForUpdate("), src.indexOf("async function buildRecord("));
 	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
-	assert.match(conn, /found = left \? leftRadio\(left\)/);
-	assert.match(conn, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
-	assert.match(conn, /if \(left && !backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(found\.card\.flash\.bl2\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
+	assert.match(conn, /found = left \? await leftCard\(left\)/);
+	// one judgment of the radio a loader names, shared with Detect Radio
+	const card = src.slice(src.indexOf("async function leftCard("), src.indexOf("async function leftLoaderNow("));
+	assert.match(card, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
+	assert.match(card, /if \(!backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(found\.card\.flash\.bl2\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
 		"a radio this page installs on through its update mode: never restarted without firmware");
+	assert.equal((src.match(/await leftCard\(left\)/g) || []).length, 2, "the update's connect step and Detect Radio");
 	assert.match(conn, /S\.now = await leftLoaderNow\(left\);\s*await codecFromRadio\(left, S\.now\.probe, status\);/, "the codec read through the loader, as on the install task");
 	const upd = src.slice(src.indexOf("function updateView()"), src.indexOf("function radioView()"));
 	assert.match(upd, /S\.now\.left \? leftNotice\(status,/, "the same notice as the install task");
