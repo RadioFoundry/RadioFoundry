@@ -15,9 +15,9 @@
 #include "board.h"
 #include "hal_system.h"
 #include "mem_window.h"
+#include "../cortexm/msp_stack.h"
 #if CONFIG_CRASH_LOG
 #include "hal_crash.h"
-#include "../cortexm/msp_stack.h"
 #endif
 
 #define SYSBOOT_MAGIC		0xB007DF11u	// in RTC_BKP19R: enter the ROM bootloader on the next start
