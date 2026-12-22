@@ -117,6 +117,53 @@ test("a partial file changes only its columns", () => {
 	assert.equal(ch.power, 9);
 });
 
+test("a new channel without a TX frequency in the file transmits where it listens, or not at all", () => {
+	// no TX column: simplex on the row's frequency, never the blank channel's default
+	let m = empty();
+	let r = importTable(m, "Name,RX Frequency\nCalling,145.500\n");
+	assert.equal(r.added, 1);
+	assert.equal(m.channels[0].rxHz, 145500000);
+	assert.equal(m.channels[0].txHz, 145500000);
+	assert.equal(m.channels[0].rxOnly, false);
+	// a TX cell that is empty or can't be read: listed, and the channel is receive only
+	for (const cell of ["", "abc"]) {
+		m = empty();
+		r = importTable(m, `Name,RX Frequency,TX Frequency,RX Only\nCalling,145.500,${cell},No\n`);
+		assert.deepEqual(r.problems.map((p) => [p.code, !!p.skipped]), [["bad_freq", false]]);
+		assert.equal(m.channels[0].txHz, 145500000);
+		assert.equal(m.channels[0].rxOnly, true);
+	}
+	// an existing channel keeps its TX frequency either way
+	m = empty();
+	const ch = newChannel({ number: 1, name: "Rpt", rxHz: 444000000, txHz: 449000000 });
+	m.channels.push(ch);
+	importTable(m, "Name,RX Frequency,TX Frequency\nRpt,444.1,\n");
+	assert.equal(ch.txHz, 449000000);
+	assert.equal(ch.rxOnly, false);
+});
+
+test("a new channel whose Mode can't be read is skipped, never added in another mode (#1416)", () => {
+	// a file with no Mode column, or an empty cell, gives an FM channel that transmits
+	for (const text of ["Name,RX Frequency,TX Frequency\nCalling,446.3,446.3\n", "Name,RX Frequency,TX Frequency,Mode\nCalling,446.3,446.3,\n"]) {
+		const m = empty();
+		assert.deepEqual(importTable(m, text).problems, []);
+		assert.deepEqual(m.channels.map((c) => [c.mode, c.rxOnly]), [["fm", false]]);
+	}
+	const text = "Name,RX Frequency,TX Frequency,Mode\nCalling,446.3,446.3,NXDN\n";
+	// an existing channel keeps its mode
+	let m = empty();
+	m.channels.push(newChannel({ number: 1, name: "Calling", mode: "dmr" }));
+	let r = importTable(m, text);
+	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, p.skipped]), [[2, "Mode", "bad_value", false]]);
+	assert.deepEqual(m.channels.map((c) => [c.mode, c.rxOnly]), [["dmr", false]]);
+	// a new one is listed and skipped, and the rows after it are still added
+	m = empty();
+	r = importTable(m, text + "Local,145.5,145.5,FM\n");
+	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, p.skipped]), [[2, "Mode", "bad_value", true]]);
+	assert.equal(r.added, 1);
+	assert.deepEqual(m.channels.map((c) => [c.name, c.mode]), [["Local", "fm"]]);
+});
+
 test("references by name, '#n' for duplicate names, and problems for unknown ones", () => {
 	const m = empty();
 	const c1 = newChannel({ number: 1, name: "Same" }), c2 = newChannel({ number: 2, name: "Same" }), c3 = newChannel({ number: 3, name: "Other" });

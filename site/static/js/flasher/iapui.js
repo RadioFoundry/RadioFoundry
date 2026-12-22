@@ -2,15 +2,15 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The flasher's stock-side steps for an HR_C7000 radio that does not run RadioFoundry yet, as its radios.json flash data names
 // them (the DB25-D PRO's: docs/spec/hardware-db25d.md 7). The radio is otherwise handled by c7000ui.js (RadioFoundry's stub
-// hand-over, the first stage's power-on window). Two things are added:
+// hand-over, the BL2's power-on window). Two things are added:
 //
 //   stock    flash.stock_console: the radio runs its original firmware, and the universal stub goes into its RAM
 //            through the stock debug console (usmart.js) and starts there. From then on the radio is handled as any
 //            HR_C7000 radio with the stub running: the backup, the install and a restore all go through the stub
 //   update   flash.update_mode: the radio's own factory update mode, entered at power-on, takes an install image
-//            (RadioFoundry and the codec slot; through "iap", iap.js, the first stage too) or a backup's application
+//            (RadioFoundry and the codec slot; through "iap", iap.js, the BL2 too) or a backup's application
 //            area. "baofeng" (bfloader.js) is the Baofeng updater, which erases the whole application area first. The
-//            recovery route, for a radio that answers neither the console, RadioFoundry, the first stage's power-on
+//            recovery route, for a radio that answers neither the console, RadioFoundry, the BL2's power-on
 //            window nor the boot ROM. Nothing is read from the radio this way, so the codec comes from a file
 //
 // Neither ever writes the vendor loader, so update mode always remains.
@@ -26,6 +26,8 @@ import { CodecError } from "./c7000.js";
 import { errorNotice, reportLine } from "../report.js";
 import { radioPicture, holdKeys } from "./radiotop.js";
 import { confirmNoCodec } from "./nocodec.js";
+import { acceptVariant, identifyLink } from "./variantdialogs.js";
+import { stampedImage } from "./stamp.js";
 
 const ERASE_TAU_MS = 4000;	// the erase bar's time constant: about 60 % of its way in 4 s
 const LISTEN_MS = 180000;	// how long the page waits for update mode
@@ -86,16 +88,17 @@ export function variantVerdict(state, boardId) {
 	return v?.code ? verdict(state.radio, v.code, boardId, state.buildOptions || {}) : null;
 }
 
-// A variant in development (variant.js verdict "dev"): its notice, as the pre-release banner shows it; else null
-export function variantWarning(vd) {
+// A variant in development (variant.js verdict "dev"), as the pre-release banner shows it: the one sentence every
+// radio shares, under the name of the radio picked, then what the board says doesn't work yet; else null
+export function variantWarning(vd, radio) {
 	return vd?.kind === "dev" ? h("div", { class: "notice prerelease", role: "note" },
-		h("p", {}, h("strong", {}, t("flash.variant.dev_title", { variant: `${vd.code} (${vd.variant.name})` })), " ", vd.variant.notice)) : null;
+		h("p", {}, h("strong", {}, t("flash.variant.dev_text", { radio, variant: `${vd.code} (${vd.variant.name})` })), " ", vd.variant.notice)) : null;
 }
 
 // What the connect step says of the variant: its warning, or for one the image doesn't run on (only a backup gets
 // that far) that the backup is still safe
-function variantNote(vd) {
-	if (!vd || writable(vd)) return variantWarning(vd);
+function variantNote(vd, radio) {
+	if (!vd || writable(vd)) return variantWarning(vd, radio);
 	const what = vd.variant?.name ? `${vd.code} (${vd.variant.name})` : vd.code;
 	return notice(t("flash.variant.backup_only", { variant: what }), "info");
 }
@@ -104,6 +107,19 @@ function variantNote(vd) {
 // the update mode's protocol object (listen, write)
 export function makeStockRoutes(host) {
 	const { S, ctx, C, boardId, session, busy, loader: makeLoader, fill, stubImage, cableBanner = () => null, reopen } = host;
+	// While the loader's rate is measured (Iap.tune, 10-15 s, only after a garbled reply) the status says so, then shows what it showed before
+	const tuningIn = (status) => {
+		let before = null;
+		return (on) => {
+			if (on) {
+				before = [...status.childNodes];
+				fill(status, h("p", { class: "muted c7-big" }, spinner(), " ", t("flash.iap.tuning")));
+			} else if (before) {
+				fill(status, ...before);
+				before = null;
+			}
+		};
+	};
 	const protocol = () => S().radio.flash.update_mode;
 	// a text in the radio's own words where en.json has one (<key>_<radio id>, what its update mode shows), else the
 	// common one. A second SoC takes its own board's text first, then its radio's
@@ -151,7 +167,7 @@ export function makeStockRoutes(host) {
 		const g = groups(radio);
 		const line = (key, vs) => (vs.length ? h("li", {}, t(key, { codes: vs.map((v) => `${v.code} (${v.name})`).join(", ") })) : null);
 		return h("details", { class: "small", open: open || null }, h("summary", {}, t("flash.variant.how_title")),
-			h("p", {}, radio.variant_check),
+			h("p", {}, radio.variant_check), identifyLink(radio),
 			h("ul", {}, line("flash.variant.list_supported", g.supported), line("flash.variant.list_dev", g.dev), line("flash.variant.list_none", g.none)));
 	}
 
@@ -174,10 +190,10 @@ export function makeStockRoutes(host) {
 				return onChange(true);
 			}
 			const vd = seen(null, "user", ch.code);
-			fill(say, writable(vd) ? variantWarning(vd) : variantStop(vd));
+			fill(say, writable(vd) ? variantWarning(vd, S().radio.name) : variantStop(vd));
 			onChange(writable(vd));
 		}
-		out.append(h("p", {}, h("b", {}, t("flash.variant.pick_title"))), h("p", {}, radio.variant_check),
+		out.append(h("p", {}, h("b", {}, t("flash.variant.pick_title"))), h("p", {}, radio.variant_check), identifyLink(radio),
 			h("div", { class: "choice-grid" }, buttons), say);
 		onChange(false);
 		return out;
@@ -203,7 +219,7 @@ export function makeStockRoutes(host) {
 		show({ led: "off", screen: "on" },
 			h("p", { class: "c7-big" }, h("b", {}, t("flash.usmart.found"))),
 			version ? h("dl", { class: "kv-list" }, h("dt", {}, t("flash.usmart.version")), h("dd", {}, version)) : null,
-			variantNote(vd),
+			variantNote(vd, S().radio.name),
 			notice(t(lead), "info"),
 			failed ? h("details", { class: "small" }, h("summary", {}, t("flash.problem.details")), h("pre", { class: "log" }, failed)) : null,
 			one ? h("p", {}, ...ways[0]) : h("ol", { class: "steps" }, ...ways.map((w) => h("li", {}, ...w))),
@@ -292,7 +308,7 @@ export function makeStockRoutes(host) {
 		show({ led: "off", screen: "on" },
 			h("p", { class: "c7-big" }, h("b", {}, t("flash.usmart.found"))),
 			version ? h("dl", { class: "kv-list" }, h("dt", {}, t("flash.usmart.version")), h("dd", {}, version)) : null,
-			variantNote(vd),
+			variantNote(vd, S().radio.name),
 			untried ? notice(t("flash.variant.try_note"), "info") : null,
 			h("p", {}, t("flash.usmart.lead", { min: Math.ceil((2 * words) / WORD_RATE / 60) })),
 			h("p", { class: "small muted" }, t("flash.usmart.note")), prog.el, status);
@@ -371,7 +387,7 @@ export function makeStockRoutes(host) {
 		const d = session().decision;
 		let image;
 		try {
-			image = factoryInstallImage(C(), boardId(), fw.image, d);
+			image = factoryInstallImage(C(), boardId(), stampedImage(S(), fw).image, d);
 		} catch (e) {
 			return panel(t("flash.write.title"), errorNotice(ctx.errorText(e)));
 		}
@@ -389,7 +405,8 @@ export function makeStockRoutes(host) {
 		};
 		return iapPanel({ title: t("flash.c7.write.title"), image, restore: false, gate, allowed,
 			notices: d.mode === "none" ? [noCodecNotice(true)] : [],
-			confirm: d.mode === "none" ? () => confirmNoCodec(() => { S().c7none = false; ctx.back(); }) : null,
+			confirm: async () => (await acceptVariant(variantVerdict(S(), boardId())))
+				&& (d.mode !== "none" || confirmNoCodec(() => { S().c7none = false; ctx.back(); })),
 			rows: [[t("flash.c7.write.firmware"), `${fw.source} (${Math.round(fw.image.length / 1024)} KB)`], [t("flash.c7.write.codec"), what]],
 			report: { task: "install", source: fw.origin || "", radio: boardId(), firmware: String(fw.manifest.version || ""),
 				variant: fw.variant || fw.manifest.variant || (fw.manifest.dev_build ? "dev" : ""), features: fw.manifest.features || "", build: fw.build || null },
@@ -416,9 +433,9 @@ export function makeStockRoutes(host) {
 		const c = session();
 		const radio = S().radio, fw = S().firmware, d = c.decision;
 		const parts = [
-			{ key: "a", board: radio.flash.board, firstStage: radio.flash.first_stage, image: fw.image,
+			{ key: "a", board: radio.flash.board, bl2: radio.flash.bl2, image: fw.image,
 				steps: radio.flash.bootloader || [], screen: radio.flash.update_screen || null },
-			{ key: "b", board: radio.flash.second.board, firstStage: radio.flash.second.first_stage, image: fw.second.image,
+			{ key: "b", board: radio.flash.second.board, bl2: radio.flash.second.bl2, image: fw.second.image,
 				steps: [t(own("flash.both.switch"))], screen: radio.flash.second.update_screen || null },
 		];
 		try {
@@ -487,7 +504,8 @@ export function makeStockRoutes(host) {
 			const pages = socPages(C().boards[p.board].calibration);
 			let started = null, erasing = null;
 			try {
-				let loader = new Iap(await cable(), { log: (l) => c.log.add(l), firstStage: p.firstStage, protect: C().boards[p.board].protect });
+				let loader = new Iap(await cable(), { log: (l) => c.log.add(l), bl2: p.bl2, protect: C().boards[p.board].protect });
+				loader.onTune = tuningIn(status);
 				// what the user is told while the page waits; said again only when it changes
 				let said = null;
 				// spin: the page is listening (not while the cable is out)
@@ -521,7 +539,8 @@ export function makeStockRoutes(host) {
 						});
 						if (stop.signal.aborted) throw new Error("stopped");
 						try {
-							loader = new Iap(await cable(), { log: (l) => c.log.add(l), firstStage: p.firstStage, protect: C().boards[p.board].protect });
+							loader = new Iap(await cable(), { log: (l) => c.log.add(l), bl2: p.bl2, protect: C().boards[p.board].protect });
+							loader.onTune = tuningIn(status);
 							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
 							quietSince = Date.now();
 							say(null);
@@ -533,7 +552,7 @@ export function makeStockRoutes(host) {
 					}
 					let um = null;
 					try {
-						um = await loader.probe(1500);
+						um = await loader.probe(1500, 0, { hunt: true });
 					} catch (e) {
 						// a port whose device went away refuses writes before its reading ends (link.js SerialStream)
 						if (e?.name !== "NetworkError" && !c.stream?.lost) throw e;
@@ -701,7 +720,7 @@ export function makeStockRoutes(host) {
 			let normal = false;
 			while (Date.now() < until) {
 				if (signal.aborted) throw new Error("stopped");
-				const um = await loader.probe(1500);
+				const um = await loader.probe(1500, 0, { hunt: true });
 				if (um?.version) return;
 				if (um?.stock && !normal) {
 					normal = true;
@@ -732,6 +751,7 @@ export function makeStockRoutes(host) {
 				// for the next try. After a write started, a try needs the radio switched off and into update mode again
 				// (flash.iap.retry_how), which a new listen waits for
 				const loader = c.loader?.ready && c.loader.s === c.stream ? c.loader : (c.loader = makeLoader(c));
+				loader.onTune = tuningIn(status);
 				// a loader that answered the probe is waiting already: its banner was printed before the page asked
 				if (c.iapReady) c.iapReady = false;
 				else if (!loader.ready && silent) await probeUntil(loader, stop.signal);

@@ -10,6 +10,7 @@
 // four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
 // sends them to the radio directly).
 #include "board.h"
+#include "app/image_stamp.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -21,9 +22,8 @@
 #include "radio/radio.h"
 #include "radio/battery.h"
 #include "config.h"
-#if CONFIG_WATCHDOG
+#include "radio/host_tx.h"
 #include "app/watchdog.h"
-#endif
 
 #ifndef RFOUNDRY_RELEASE
 #define RFOUNDRY_RELEASE ""
@@ -36,10 +36,14 @@
 // the dual Home's layout table (dual_choose) live in frames of their own to stay below it, as a 4 bpp panel's palette
 // lookup adds 48 bytes under every fill. 516 words (2064 bytes) leave the 208 byte port overhead, the 128 byte margin and 8 bytes.
 // Every word here is RAM on all radios: raise it only by what the check shows
+#ifndef UI_TASK_STACK_WORDS		// a board may set more (board.mk) for a deeper chain on its platform
 #define UI_TASK_STACK_WORDS	516
+#endif
 
 #define SPLASH_MS		1000
+#define SPLASH_POLL_MS		20
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
+#define HOST_TX_FRAME_MS	1000	// while a host transmits
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
 // (a full frame of a 240x320 panel on an 8-bit bus costs tens of ms). Not longer than this, so the screen keeps up
 // with a held key
@@ -70,13 +74,9 @@ static void ui_rest(void)
 {
 	if (xTaskGetCurrentTaskHandle() != ui_handle || hal_millis() - rested < BUSY_MAX_MS)
 		return;
-#if CONFIG_WATCHDOG
 	uint32_t feeds = watchdog_state()->feeds;
 	for (uint32_t t0 = hal_millis(); watchdog_state()->feeds == feeds && hal_millis() - t0 < REST_MAX_MS;)
 		vTaskDelay(1);
-#else
-	vTaskDelay(1);
-#endif
 	rested = hal_millis();
 }
 
@@ -170,7 +170,7 @@ static void ui_task(void *arg)
 		ui_svc_boot_text(line1, line2);
 		// the release name when this is one (v26.11), else the commit
 		gfx_frame_begin();
-		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+		ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 		gfx_flush();
 	}
 	ui_app_init();
@@ -178,9 +178,12 @@ static void ui_task(void *arg)
 	gfx_set_rest(ui_rest);
 	set_backlight(backlight_wake());
 	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
+	while (board.boot_busy != NULL && board.boot_busy())
+		vTaskDelay(pdMS_TO_TICKS(SPLASH_POLL_MS));
 	while (input_next(&ev, 0))
 		;	// keys pressed during the splash are dropped
 	radio_get_view(&view);
+	radio_view_for_screen(&view);
 	ui_app_status(&status);
 
 	uint32_t serial = radio_view_serial() - 1u;
@@ -197,12 +200,15 @@ static void ui_task(void *arg)
 		if (rests)
 			rested = hal_millis();
 		// The view before the key: the radio core may have changed while this task waited (the VFO turned off from
-		// the host link, a scan stopping), and a key read against the old view sends the wrong request (a VFO step
-		// the core drops on a channel)
+		// the host link, a scan stopping, a channel change from the debug link), and a key read against the old view
+		// sends the wrong request (a VFO step the core drops on a channel)
 		uint32_t s = radio_view_serial();
 		if (s != serial) {
 			serial = s;
 			radio_get_view(&view);
+			radio_view_for_screen(&view);
+			if (got)
+				ui_app_set_view(&view);	// the key acts on the view as it is now
 		}
 		if (got) {
 			bool was_off = backlight_now == 0;
@@ -219,10 +225,13 @@ static void ui_task(void *arg)
 		if (s != serial) {	// and after it: what the key changed shows in this pass
 			serial = s;
 			radio_get_view(&view);
+			radio_view_for_screen(&view);
 		}
 		if (radio_view_wakes(&view))
 			radio_active_ms = now;
-		if (ui_app_tick(&view, now))
+		// While a host transmits a frame a second at most (radio/host_tx.h): the timer is all that changes, and a redraw
+		// costs the codec 30 ms
+		if (ui_app_tick(&view, now) && (!radio_host_tx() || now - last_draw >= HOST_TX_FRAME_MS))
 			dirty = true;
 		if (ui_app_take_wake())
 			radio_active_ms = now;
@@ -240,6 +249,21 @@ static void ui_task(void *arg)
 		}
 		ui_app_status(&status);
 	}
+}
+
+void ui_boot_message(const char *line1, const char *line2)
+{
+	if (!gfx_init(board.display))
+		return;
+	ui_layout_init();
+	gfx_frame_begin();
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+	gfx_flush();
+}
+
+void ui_boot_splash(void)
+{
+	ui_boot_message("", "");
 }
 
 void ui_start(void)

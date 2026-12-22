@@ -19,7 +19,7 @@ change.
 
 test_sfr_cwid (rf, radio_tx, bench_service): with the CW ID on (setting sfr_cwid 1, 5 minutes) the first ID follows
 the first repeated call once the channel has been quiet 2 s. Pass: dmr.sfr_cwid_sent or dmr.sfr_cwid_cut (a radio
-name that isn't a callsign: nothing keyed) went up by one. Built without CONFIG_SFR_CWID: skipped.
+name that isn't a callsign: nothing keyed) went up by one. Built without CONFIG_SFR: skipped.
 
 test_sfr_user_modes (rf, bench_service): a user-role channel (User or User ERDM) hears the talker's direct copy only.
 Receive mode 0 (repeater only) drops it (call.rx_sfr_direct counts its voice bursts, nothing plays); mode 1 (first
@@ -42,6 +42,7 @@ import time
 import pytest
 from _pytest.outcomes import Skipped
 
+from rfoundry_debug import DebugLinkError, ST_UNAVAILABLE
 from rfoundry_hil import counter_deltas, skip
 from hil_config import rig
 
@@ -82,12 +83,14 @@ def _vfo_role(radio, hz, role, cc, tg=None):
     if "ch.sfr" not in ch:
         skip("not_built", "the firmware has no VFO SFR role (ch.sfr missing)")
     old_sfr, old_cc = ch["ch.sfr"], ch.get("ch.color_code")
+    role_set = []      # the role op went through: only then put the old role back
 
     def back():
         if radio.core().get("vfo") != "1":
             radio._req_until(lambda: L.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
-        L.vfo_sfr_byte(int(old_sfr.split(",")[0]))
-        radio.wait_for(lambda v: v.get("ch.sfr") == old_sfr, 5, sections=("channel",), what="VFO SFR role back")
+        if role_set:
+            L.vfo_sfr_byte(int(old_sfr.split(",")[0]))
+            radio.wait_for(lambda v: v.get("ch.sfr") == old_sfr, 5, sections=("channel",), what="VFO SFR role back")
         if old_cc is not None and radio.view(["channel"]).get("ch.color_code") != old_cc:
             radio._req_until(lambda: L.dmr_fields(mode="dmr", cc=int(old_cc)),
                              lambda v: v.get("mode") == "dmr", "VFO color code back")
@@ -97,7 +100,14 @@ def _vfo_role(radio, hz, role, cc, tg=None):
     ch = radio.view(["channel"])
     if ch.get("ch.tx_hz") != ch.get("ch.rx_hz"):
         skip("state", f"the VFO has a split (TX {int(ch['ch.tx_hz']) / 1e6:.5f} MHz): an SFR role needs one frequency")
-    L.vfo_sfr(role, inbound_ts=1)
+    try:
+        L.vfo_sfr(role, inbound_ts=1)
+    except DebugLinkError as e:
+        # The view shows a channel's SFR bytes on every build; the op itself needs CONFIG_SFR
+        if e.status == ST_UNAVAILABLE:
+            skip("not_built", "built without the SFR (VFO SFR op unavailable)")
+        raise
+    role_set.append(True)
     d = radio.wait_for(lambda v: v.get("dmr.sfr_role") == str(role), 5, sections=("dmr",),
                        what=f"VFO SFR role {role}")
     if tg is not None:
@@ -232,8 +242,8 @@ def test_sfr_cwid(radio, sdr_bench, pytestconfig, tx_allowed):
     old = int(d.get("dmr.sfr_cwid", 0))
     try:
         _setting(radio, "sfr_cwid", 1)
-    except Exception as e:  # the setting is refused without CONFIG_SFR_CWID
-        skip("not_built", f"built without the CW ID (CONFIG_SFR_CWID): {e}")
+    except Exception as e:  # the setting is refused without CONFIG_SFR
+        skip("not_built", f"built without the CW ID (CONFIG_SFR): {e}")
     try:
         radio.wait_for(lambda x: x.get("dmr.sfr_rpt") == "1", 5, sections=("dmr",), what="repeater role running")
         d0 = radio.view(["dmr"])

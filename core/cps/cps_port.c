@@ -7,6 +7,7 @@
 #include "cps/cps_openfw.h"
 #include "hostlink/hostlink.h"
 #include "board.h"
+#include "crash/crash.h"
 #include "hal_time.h"
 #include "debuglink/dlog.h"
 
@@ -21,9 +22,7 @@ static void port_reboot(bool save)
 {
 	dlog("cps: %s", save ? "save and reboot" : "reboot");
 	hal_delay_ms(REBOOT_DELAY_MS);
-	if (board.system != NULL && board.system->reboot != NULL) {
-		board.system->reboot(HAL_REBOOT_NORMAL);
-	}
+	(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_CPS);
 }
 
 static const cps_io_t io = { .write = port_write, .reboot = port_reboot };

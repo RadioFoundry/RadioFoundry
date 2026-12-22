@@ -118,7 +118,7 @@ Nothing on the page names a screen, a group or a radio:
 
 | To add | Touch |
 |---|---|
-| A screen | `tests/host/uiSim.c` (`gallery[]`) and `make -C tests/host ui-gallery`; its entry in `site/data/screens.json` (group, needs); its caption `screen.<name>` in `site/i18n/en.json` |
+| A screen | `tests/host/uiSim.c` (`gallery[]`) and `make -C tests/host ui-gallery`; its entry in `site/data/screens.json` (group, needs, and `knobs: 2` for a screen only a radio with a volume knob per side shows, from `knobs` in its `board.toml` `[hardware]`); its caption `screen.<name>` in `site/i18n/en.json` |
 | A group | `groups` in `screens.json` and its heading `screens.group.<group>` in `en.json` |
 | A radio | `boards/<radio>/` as [Adding a radio](adding-a-radio.md) says; `board.toml` `hardware.gallery` must name a display class the gallery has (`tools/boards.py check`) |
 
@@ -174,10 +174,11 @@ Markup lives in `site/templates/*.html` and `partials/`, with four kinds of plac
 root (static files, data) and `{{home}}` the path to the root of the page's language (links between pages). Loops
 stay in Python, which renders a partial per item.
 
-Every page's footer has two help cards: the community group (`COMMUNITY_URL` in `site/rfoundrysite/build.py`, also
-`community` in `data/site.json`) and the GitHub issues. The web tools' report line under an error (`reportLine()` in
-`static/js/report.js`) links the same two. Their icons are CSS masks (`.icon-*` in `site.css`), drawn in the text
-color.
+Every page's footer has three help cards: Discord (`DISCORD_URL` in `site/rfoundrysite/build.py`, `discord` in
+`data/site.json`), the Facebook community group (`COMMUNITY_URL`, `community` in `data/site.json`), and GitHub issues.
+The web tools' report line under an error (`reportLine()` in `static/js/report.js`) links the same three. Their icons
+are CSS masks (`.icon-*` in `site.css`): `.icon-discord` keeps official Discord Blurple `#5865F2` per
+`discord.com/branding`, while the other `.icon-*` marks draw in the text color.
 
 Every page's footer ends with a faint build stamp: the firmware release the flasher installs (linked to its GitHub
 release; left out before the first release), a Changelog link to the GitHub releases, the commit the site was built from

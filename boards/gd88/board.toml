@@ -25,16 +25,16 @@ display = "color, 320 × 240"
 gallery = "320x240"
 clock = { rtc = "unknown", note = "an RTC on SoC A's internal I2C2 (0x70); whether a backup supply keeps it through power-off is not known" }
 # hardware switches whose part no source confirms or rules out yet
-unconfirmed = { VIBRATE = "no source names a vibration motor or a pin for one" }
+unconfirmed = { VIBRATE = "no source names a vibration motor or a pin for one", BT = "whether a Bluetooth module is fitted is not known", BT01 = "whether a Bluetooth module is fitted is not known", BT_AUDIO = "whether a Bluetooth module is fitted is not known", BT_HOSTLINK = "whether a Bluetooth module is fitted is not known" }
 
 [status]
 level = "bring-up"
 summary = """\
-Analog FM, DMR voice and data, P25 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the \
+Analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, transmit, saved settings and the \
 host link work on the radio. Open: a wattmeter check of the power levels."""
 release = "testing"
 
-# The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's first stage fills the sector at 0x0300C000
+# The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's BL2 fills the sector at 0x0300C000
 # (board.mk BOOT_*), the application follows it, the codec slot is the platform's (boards/gd88/memory.ld). The web
 # flasher (IAP loader, or the stub from RadioFoundry) and stub/stubtool.py flash it, then SoC B through A's bridge
 [flash]
