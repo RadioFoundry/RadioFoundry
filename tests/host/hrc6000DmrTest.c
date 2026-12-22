@@ -27,6 +27,7 @@ static uint8_t rd[8][256];	// what reads return (page 4 status registers, page 2
 static uint8_t voice_rx[27];
 static uint8_t voice_tx_last[27];
 static int voice_writes, voice_reads;
+static int p2_torn;	// page 2 LC reads still to come back torn, each with another bit of neither LC
 
 static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uint8_t *tx, uint8_t *rx, uint16_t len)
 {
@@ -46,6 +47,10 @@ static bool fake_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const 
 	if (read && rx != NULL) {
 		for (uint16_t i = 0; i < len; i++) {
 			rx[i] = rd[page][(uint8_t)(reg + i)];
+		}
+		if (page == 2 && reg == 0 && len == 9 && p2_torn > 0) {
+			p2_torn--;
+			rx[8] ^= (uint8_t)(1u << (p2_torn % 8));
 		}
 	}
 	return true;
@@ -180,6 +185,7 @@ static const dmr_burst_t *last_burst(void)
 static void fresh_engine(void)
 {
 	memset(rd, 0, sizeof(rd));
+	p2_torn = 0;
 	t_us = 1000000;
 	rf_on_calls = rf_off_calls = 0;
 	rf_ok = true;
@@ -417,6 +423,74 @@ static void test_rx(void)
 // One late entry on a chip still holding old_lc in page 2: 12 voice bursts (two superframes) from burst A, page 2
 // becoming new_lc (NULL: never) after `after` bursts. bad_f: the F of the first superframe flags a CRC error. Returns
 // the voice index and number (1-based) of the first burst whose LC is valid, -1 if none
+// Voice burst idx (B-F) of a superframe carrying lc into the receive tap's area (the EMB around its 32 embedded
+// bits), the two areas in turn as the chip fills them
+static uint8_t tap_cc = 2;	// the color code on air
+
+static void tap_put_cs(int idx, const uint8_t lc[9], int cs)
+{
+	uint8_t frag[4][4];
+	dmr_emb_lc_encode_cs(lc, cs >= 0 ? (uint8_t)cs : dmr_emb_lc_checksum(lc), frag);
+	uint16_t emb = dmrFecEmbEncode(tap_cc, false, dmr_emb_lcss((uint8_t)idx));
+	uint8_t *f = &rd[2][(idx % 2 != 0 ? 0x30 : 0x60) + 3];
+	f[0] = (uint8_t)(emb >> 8);
+	memcpy(&f[1], idx <= 4 ? frag[idx - 1] : (const uint8_t[4]){ 0 }, 4);
+	f[5] = (uint8_t)emb;
+}
+
+static void tap_put(int idx, const uint8_t lc[9])
+{
+	tap_put_cs(idx, lc, -1);
+}
+
+static int8_t tap_filter = -1;	// the engine's color code filter, -1 any (digital monitor)
+
+// Page 2 holding old_lc for 12 voice bursts of a late entry, the tap carrying tap_lc with checksum cs (none: the tap
+// never changes). Returns the first burst with a valid LC (-1: none); bad: bursts flagged lc_bad with tap_lc.
+// torn: page 2 reads torn from the first burst on; blank_e: every E comes with its 32 bits cleared
+static int tap_stale_entry_x(const uint8_t *old_lc, const uint8_t *tap_lc, int cs, int *bad, int torn, bool blank_e)
+{
+	fresh_engine();
+	if (tap_filter >= 0) {
+		hrc6000_dmr_set_cc_filter(&eng, tap_filter);
+	}
+	memcpy(&rd[2][0], old_lc, 9);
+	p2_torn = torn;
+	uint32_t t = 3000000;
+	int first = -1, voices = 0;
+	*bad = 0;
+	for (int n = 0; n < 12; n++) {
+		ts_at(t);
+		t += 30000;
+		ts_at(t);
+		if (tap_lc != NULL && n % 6 != 0) {
+			tap_put_cs(n % 6, tap_lc, cs);
+			if (blank_e && n % 6 == 4) {
+				memset(&rd[2][0x60 + 4], 0, 4);
+			}
+		}
+		report_at(t + 4000, (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0)), 0x20, 0x00);
+		t += 30000;
+		drain();
+		for (int i = 0; i < nev; i++) {
+			if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].kind == DMR_BURST_VOICE) {
+				voices++;
+				if (bursts[i].lc_valid && first < 0) {
+					first = voices;
+				}
+				*bad += bursts[i].lc_bad && memcmp(bursts[i].lc, tap_lc, 9) == 0;
+			}
+		}
+		nev = 0;
+	}
+	return first;
+}
+
+static int tap_stale_entry(const uint8_t *old_lc, const uint8_t *tap_lc, int cs, int *bad)
+{
+	return tap_stale_entry_x(old_lc, tap_lc, cs, bad, 0, false);
+}
+
 static int stale_lc_entry(const uint8_t *old_lc, const uint8_t *new_lc, int after, bool bad_f, int *at)
 {
 	fresh_engine();
@@ -432,6 +506,9 @@ static int stale_lc_entry(const uint8_t *old_lc, const uint8_t *new_lc, int afte
 		t += 30000;
 		ts_at(t);
 		uint8_t r51 = (uint8_t)(((0x8 | (n % 6 + 1)) << 4) | (n % 6 == 0 ? 1 : 0));
+		if (n % 6 != 0) {
+			tap_put(n % 6, new_lc != NULL && n >= after ? new_lc : old_lc);
+		}
 		if (bad_f && n == 5) {
 			r51 |= 0x04;
 		}
@@ -532,6 +609,117 @@ static void test_call_ended_alias_in_page2(void)
 	CHECK(eng.st.lc_pa_new >= 1 && eng.st.lc_kept >= 1);
 	at = forget_alias_entry(true);
 	CHECK(at >= 12 && at <= 18);		// by the burst after the read that had the call's LC (burst 18)
+}
+
+// The HR_C6000 never puts an embedded LC whose checksum failed in page 2 (modem-hrc6000.md 5.2): page 2 unchanged is
+// then the last call's. The tap shows the call's own: flagged up for Accept invalid CRC, never the last caller. Page 2
+// unchanged counts only once the tap showed the capture's LC, so a tap that showed nothing takes no stale caller
+static void test_rx_stale_lc_tap(void)
+{
+	static const uint8_t old_lc[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x28 };
+	static const uint8_t new_lc[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x29 };
+	int bad;
+	CHECK(tap_stale_entry(old_lc, new_lc, (dmr_emb_lc_checksum(new_lc) + 1) % 31, &bad) < 0 && bad >= 1);
+	CHECK(tap_stale_entry(old_lc, NULL, -1, &bad) < 0 && bad == 0);
+	CHECK(tap_stale_entry(old_lc, old_lc, -1, &bad) == 7 && bad == 0);
+}
+
+// Reads taken while the chip rewrites page 2 or the tap (modem-hrc6000.md 5.2). A capture that never settled is
+// retaken from the next settled read, so the last call's LC is not taken for a new one. A superframe whose E is
+// unreadable gives its LC from B-D: both superframes are flagged
+static void test_rx_unsettled_reads(void)
+{
+	static const uint8_t old_lc[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x28 };
+	static const uint8_t new_lc[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x2A };
+	int cs = (dmr_emb_lc_checksum(new_lc) + 1) % 31, bad;
+	CHECK(tap_stale_entry_x(old_lc, new_lc, cs, &bad, 4, false) < 0 && bad >= 1);
+	CHECK(tap_stale_entry_x(old_lc, new_lc, cs, &bad, 0, true) < 0 && bad == 2 && eng.st.tr_emb_bd == 2);
+	CHECK(tap_stale_entry_x(old_lc, new_lc, cs, &bad, 0, false) < 0 && bad == 2 && eng.st.tr_emb_bd == 0);
+}
+
+// The stack ended a call and the tap shows no LC of the next one: page 2 keeps the ended call's, and the tap having
+// shown that one before the end proves nothing after it
+static void test_rx_stale_lc_call_ended(void)
+{
+	static const uint8_t old_lc[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x28 };
+	uint32_t t = 3000000;
+	bool heard = false, stale = false;
+	fresh_engine();
+	for (int n = 0; n < 24; n++) {
+		if (n == 12) {
+			hrc6000_dmr_rx_call_ended(&eng);
+		}
+		if (n < 12 && n % 6 != 0) {
+			tap_put(n % 6, old_lc);
+		}
+		bool got = lc_burst(&t, n, old_lc, NULL, old_lc);
+		heard |= n < 12 && got;
+		stale |= n >= 12 && got;
+	}
+	CHECK(heard && !stale);
+}
+
+// After a scan step page 2 may keep the last channel's LC through the whole next call (modem-hrc6000.md 5.2). The next
+// call's own LC comes from the tap, once it repeats, and the last call's never comes. two: a call on the other slot
+// too, its superframes aligned with ours, each slot's bursts in a tap area of their own: whose LC is whose can't be told
+static int scan_step_entry(const uint8_t *a, const uint8_t *b, int voices, bool two)
+{
+	static const uint8_t other_lc[9] = { 0, 0, 0, 0, 0, 7, 0x2F, 0x4E, 0x33 };
+	uint32_t t = 3000000;
+	int first = -1;
+	fresh_engine();
+	for (int n = 0; n < 12; n++) {	// a's call
+		if (n % 6 != 0) {
+			tap_put(n % 6, a);
+		}
+		(void)lc_burst(&t, n, a, NULL, a);
+	}
+	hrc6000_dmr_rx_restart(&eng);
+	t += 90000;
+	for (int n = 0; n < voices; n++) {
+		if (n % 6 != 0) {
+			tap_put(n % 6, b);
+			if (two) {
+				memmove(&rd[2][0x60 + 3], &rd[2][(n % 2 != 0 ? 0x30 : 0x60) + 3], 6);
+				uint8_t ours[6];
+				memcpy(ours, &rd[2][0x60 + 3], 6);
+				tap_put(n % 6, other_lc);
+				memmove(&rd[2][0x30 + 3], &rd[2][(n % 2 != 0 ? 0x30 : 0x60) + 3], 6);
+				memcpy(&rd[2][0x60 + 3], ours, 6);
+			}
+		}
+		if (lc_burst(&t, n, a, NULL, b) && first < 0) {
+			first = n + 1;
+		}
+		if (eng.lc_given && first < 0) {
+			return 0;	// somebody else's
+		}
+	}
+	return first;
+}
+
+static void test_rx_scan_step(void)
+{
+	static const uint8_t a[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x28 };
+	static const uint8_t b[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x29 };
+	CHECK(scan_step_entry(a, b, 24, false) == 12);	// the second superframe's F
+	CHECK(scan_step_entry(a, b, 6, false) < 0);	// once isn't enough
+	CHECK(scan_step_entry(a, b, 24, true) < 0);	// nobody's, neither the last call's nor the other slot's
+}
+
+// Digital monitor hears any color code: a call in a code the engine didn't follow yet is found all the same
+static void test_rx_tap_other_cc(void)
+{
+	static const uint8_t old_lc[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x28 };
+	static const uint8_t new_lc[9] = { 0, 0, 0, 0, 0, 9, 0x2F, 0x4E, 0x29 };
+	int bad;
+	tap_cc = 7;
+	CHECK(tap_stale_entry(old_lc, old_lc, -1, &bad) == 7);	// the same talker again
+	CHECK(tap_stale_entry(old_lc, new_lc, -1, &bad) == 12);
+	tap_filter = 2;
+	CHECK(tap_stale_entry(old_lc, old_lc, -1, &bad) < 0);	// the channel's code only
+	tap_filter = -1;
+	tap_cc = 2;
 }
 
 static void test_rx_stale_lc(void)
@@ -2952,6 +3140,11 @@ int main(void)
 	test_decode();
 	test_rx();
 	test_rx_stale_lc();
+	test_rx_stale_lc_tap();
+	test_rx_stale_lc_call_ended();
+	test_rx_unsettled_reads();
+	test_rx_scan_step();
+	test_rx_tap_other_cc();
 	test_call_ended_alias_in_page2();
 	test_out_of_step_resync();
 	test_tx_voice_dmo();

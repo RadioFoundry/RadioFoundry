@@ -2180,6 +2180,18 @@ static void dmr_configure(radio_sm_t *sm)
 	}
 #endif
 	dmr_call_configure(&cfg);
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_on && t3m.state == T3_FOLLOW && !t3m.call.data) {
+		const t3_call_t *c = &t3m.call;
+		if (!c->ours) {
+			dmr_call_expect(c->group, c->dst, c->src);
+		} else if (c->group) {
+			dmr_call_expect(true, c->dst, 0);	// who answers our call is anybody
+		} else {
+			dmr_call_expect(false, cfg.own_id, c->dst);
+		}
+	}
+#endif
 #if CONFIG_SIG_TONES
 	sm->dmr_end_wait = false;	// a pending end tone belongs to the channel it was sent on
 #endif
@@ -2449,6 +2461,7 @@ static void dmr_begin(radio_sm_t *sm)
 	// restart, 390-600 ms later: longer than a scan's dwell (gotchas 17.2). A start (set_mode) searches anyway
 	if (sm->dmr_running && sm->dmr_rx_hz != sm->view.ch.rx_hz) {
 		board.dmr->rx_restart();
+		dmr_call_moved();
 	}
 	sm->dmr_rx_hz = sm->view.ch.rx_hz;
 	dmr_load_channel(sm);
@@ -8764,8 +8777,9 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms)
 {
 #if CONFIG_DMR
+	uint16_t old_tot = sm->view.tot_s;
 	bool inhibit_changed = s->tx_inhibit != sm->set.tx_inhibit;
-	bool reply_changed = s->reply_s != sm->set.reply_s || s->sfr_rx != sm->set.sfr_rx ||
+	bool call_changed = s->reply_s != sm->set.reply_s || s->sfr_rx != sm->set.sfr_rx ||
 		s->talk_permit != sm->set.talk_permit	// the permit hold (permit_before_key)
 #if CONFIG_SIG_TONES
 		|| s->sig_dmr[SIG_EV_BEGIN] != sm->set.sig_dmr[SIG_EV_BEGIN]
@@ -8785,8 +8799,8 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 	if (inhibit_changed) {
 		hotspot_arm(sm);	// the hotspot's keying stays armed between bursts: dropped or armed again
 	}
-	if (reply_changed && sm->dmr_running) {
-		dmr_configure(sm);	// the reply window, an SFR user's copies, the talk permit
+	if (sm->dmr_running && (call_changed || sm->view.tot_s != old_tot)) {
+		dmr_configure(sm);	// the call enforces the effective time-out, including a channel override
 	}
 #endif
 #if CONFIG_VOX
@@ -9564,12 +9578,23 @@ static void vfo_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint3
 	}
 }
 
+// arg2 names the TX frequency (the debug link); 0 keeps a split's offset, as a frequency typed on the keypad does
 static void vfo_set_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	if (busy || !VFO_AVAILABLE || req->arg <= 0 || !board_in_band((uint32_t)req->arg, false)) {
 		return;
 	}
+	uint32_t tx = req->arg2;
+	if (tx != 0 && tx != (uint32_t)req->arg && !board_in_band(tx, true)) {
+		return;
+	}
 	vfo_set_hz(sm, (uint32_t)req->arg);
+	if (tx != 0) {
+		sm->vfo_ch.tx_hz = tx;
+		if (sm->view.vfo) {
+			sm->view.ch.tx_hz = tx;
+		}
+	}
 	if (sm->view.vfo) {
 		tune(sm, now_ms);
 	} else {
