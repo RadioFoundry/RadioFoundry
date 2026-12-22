@@ -15,6 +15,12 @@
 #define TONES_DCS_COUNT		104
 #define TONES_PICKER_COUNT	(1 + TONES_CTCSS_COUNT + 2 * TONES_DCS_COUNT)
 
+// Whether two tones are the same (any two "none" are, whatever their value)
+static inline bool tones_same(const subtone_t *a, const subtone_t *b)
+{
+	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
+}
+
 #if CONFIG_SUBTONE
 
 // Hz x 10, ascending

@@ -49,7 +49,8 @@ def release_and_beta(versions, beta):
 BENCH_ONLY = {"Bench"}
 # the production address: link previews need absolute URLs (og:url, og:image)
 SITE_URL = "https://radiofoundry.org/"
-# where users help each other: the footer and every failure message link it, next to the GitHub issues
+# where users help each other: the footer and every failure message link them, next to the GitHub issues
+DISCORD_URL = "https://discord.gg/V5qZWtJwXk"
 COMMUNITY_URL = "https://www.facebook.com/groups/radiofoundry/"
 BOARD_ORDER = {"supported": 0, "testing": 1, "in_progress": 2, "planned": 3}
 # a radio page's documentation links (board.toml [docs]), in this order
@@ -169,6 +170,10 @@ class Site:
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
 			r["frame_image"] = "static/img/radios/%s-frame.svg" % b["id"]
 			r["frame_geometry"] = b["frame_geometry"]
+			# the other bodies it ships in (board.toml looks): the flasher's radio step shows each as its own card, and
+			# the one picked is the model it stamps (stamp.js)
+			r["looks"] = [{"id": lk["id"], "name": lk["name"], "also": list(lk.get("also", [])), "model": lk.get("model"),
+				       "image": "static/img/radios/%s-%s.svg" % (b["id"], lk["id"])} for lk in b["looks"]]
 			radios.append(r)
 		planned = [{"radio": p["radio"], "support": p["support"], "status": p["status"], "pr": p["pr"],
 			    "hardware_needed": p["hardware_needed"]} for p in self.planned]
@@ -177,7 +182,7 @@ class Site:
 		return {
 			"site.json": {"format": "rfoundry-site/1", "git": self.git, "version": self.version, "built": self.built,
 				      "release": self.release, "beta": self.beta,
-				      "branch": self.branch, "repo": self.repo_url, "community": COMMUNITY_URL, "languages": self.i18n.languages, "default_language": self.i18n.default,
+				      "branch": self.branch, "repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "languages": self.i18n.languages, "default_language": self.i18n.default,
 				      "reports": {"sentry_dsn": self.sentry_dsn}, "tool": self.tool},
 			"radios.json": {"radios": radios, "planned": planned},
 			"features.json": {"groups": self.groups, "features": features, "reported": repo.reported_features()},
@@ -259,7 +264,7 @@ class Site:
 		       "git": self.git, "assets": self.asset_version, "version": self.version, "built": self.built,
 		       "built_at": self.built_at, "built_iso": self.built_iso, "git_full": self.git_full,
 		       "git_stamp": self.git + ("-dirty" if self.git_dirty else ""), "firmware_release": self.firmware_line(lang),
-		       "repo": self.repo_url, "community": COMMUNITY_URL, "nav_current": nav,
+		       "repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "nav_current": nav,
 		       "url": SITE_URL + (full[:-len("index.html")] if full.endswith("index.html") else full),
 		       "og_image": SITE_URL + "static/img/social.png?v=" + self.asset_version,
 		       "og_width": social.W * social.ZOOM, "og_height": social.H * social.ZOOM}
@@ -496,16 +501,16 @@ class Site:
 
 	def bands(self, lang, b):
 		"""The board's transmit bands, then the receive-only ones its hardware can have: air band AM and broadcast FM
-		unless the board lists the switch unsupported (a part the board's code doesn't drive yet still counts)."""
+		unless the board lists the switch unsupported or its code isn't written yet."""
 		extra = [self.t(lang, "radio.bands_" + k) for sw, k in (("AM_RX", "am"), ("BCAST_FM", "bcast"))
-			 if sw not in b["unsupported"]]
+			 if sw not in b["unsupported"] and sw not in b["not_written"]]
 		return " · ".join([b["bands"]] + extra)
 
 	def modes(self, lang, b):
-		"""The voice modes the board's default build runs, "FM·DMR·P25·NXDN": its switches, so a mode the board can't
-		run yet is left out. The names are the same in every language."""
+		"""The voice modes the board's default build runs, "FM·DMR·P25·NXDN·YSF": its switches, so a mode the board
+		can't run yet is left out. The names are the same in every language."""
 		on = b["config"]["full"]
-		return "·".join(["FM"] + [m for m in ("DMR", "P25", "NXDN") if m in on])
+		return "·".join(["FM"] + [m for m in ("DMR", "P25", "NXDN", "YSF") if m in on])
 
 	def radio_card(self, lang, b):
 		"""The board's card, then one per other body it ships in (board.toml looks), each with its own drawing and the
@@ -772,7 +777,7 @@ class Site:
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   '<script type="module" src="{{root}}static/js/flasher/app.js?v=%s"></script>' % (strings, self.asset_version))
 		# the beta notice, opened once per browser session (static/js/flasher/beta.js)
-		beta = self.tpl.partial("beta_notice", {"repo": self.repo_url, "community": COMMUNITY_URL, "home": "{{home}}"}, lang)	# page() fills in home
+		beta = self.tpl.partial("beta_notice", {"repo": self.repo_url, "community": COMMUNITY_URL, "discord": DISCORD_URL, "home": "{{home}}"}, lang)	# page() fills in home
 		self.page(lang, "flash/index.html", self.t(lang, "flash.title"), self.tpl.render("flash", {"beta": beta}, lang),
 			  "flash", scripts=scripts, nav="flash", footer=self.tpl.partial("flash_log", {"errors": self.errors_paragraph(lang)}, lang))
 
