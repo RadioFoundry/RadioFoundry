@@ -57,6 +57,7 @@ import { register, backendOf, bundleBackend, allBackends } from "./backends.js";
 import * as diag from "../diag.js";
 import { initReporting, reportLine, reportingActive, errorNotice, reportButton, setAdapter } from "../report.js";
 import * as adapter from "./adapter.js";
+import * as stockline from "./stockline.js";
 import * as crumbs from "./trail.js";
 import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
@@ -483,6 +484,9 @@ function optionMismatch(p) {
 	}
 	return null;
 }
+
+// the option the original firmware version the user picked settles, if it contradicts the one chosen (stockline.js)
+const stockOptionMismatch = (version) => stockline.stockOptionMismatch(buildOptions(), S.buildOptions, version);
 
 // ---------------------------------------------------------------------------------------------------------------
 // connections (real or simulated)
@@ -1942,10 +1946,17 @@ function nowView() {
 		} else if (S.now?.kind === "stock") {
 			const versions = S.radio.flash.stock_versions;
 			detail.append(h("label", {}, t("flash.now.which_version"), " ",
-				h("select", { onchange: (e) => { S.now.version = e.target.value || null; } },
+				h("select", { onchange: (e) => { S.now.version = e.target.value || null; S.now.optionConfirmed = false; draw(); } },
 					h("option", { value: "" }, t("flash.now.version_unknown")),
 					versions.map((v) => h("option", { value: v, selected: S.now.version === v }, v)))),
 			notice(t(S.radio.backup.stock === "none" ? "flash.now.stock_backup_later" : "flash.now.stock_backup_planned"), "info"));
+			const odd = stockOptionMismatch(S.now.version);
+			// the label outranks the version: a radio may run original firmware of the other power (any file updates any
+			// radio), so the user can confirm the chosen image
+			if (odd) detail.append(notice([t("flash.now.stock_option", { version: S.now.version, value: odd[1].title }), h("br"),
+				h("label", {}, h("input", { type: "checkbox", checked: !!S.now.optionConfirmed,
+					onchange: (e) => { S.now.optionConfirmed = e.target.checked; draw(); } }), " ",
+				t("flash.now.stock_option_confirm", { value: odd[0].values.find((v) => v.id === S.buildOptions[odd[0].name])?.title || "" }))], "bad"));
 		} else if (openfwShown()) {
 			detail.append(openfwDetail({ draw, check: checkRFoundry, setRun: (b) => { runBackup = b; } }));
 		}
@@ -1962,7 +1973,8 @@ function nowView() {
 		const skip = (S.now?.kind === "rfoundry" || openfwRecognizedNow()) && !S.backupDone && runBackup;
 		if (S.now) render.stepper?.();	// the steps change when the radio turns out to update over the cable
 		forward(skip ? [button(t("flash.nav.skip_backup"), next, { quiet: true }), runBackup]
-			: button(t(S.now?.left ? "flash.c7.connect.continue" : "flash.nav.to_codec"), next, { primary: true, disabled: !S.now || (S.now.kind === "rfoundry" && !S.now.probe) }));
+			: button(t(S.now?.left ? "flash.c7.connect.continue" : "flash.nav.to_codec"), next, { primary: true, disabled: !S.now || (S.now.kind === "rfoundry" && !S.now.probe)
+				|| (S.now.kind === "stock" && !S.now.optionConfirmed && !!stockOptionMismatch(S.now.version)) }));
 	};
 	const status = h("div");
 	async function checkRFoundry() {
