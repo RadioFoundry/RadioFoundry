@@ -583,9 +583,12 @@ static void level_write(uint8_t percent)
 static bool beeping;		// beep_tone(): a beep holds the speaker and the level device
 static uint8_t vol_pct;		// the receiver's level, set again after a beep
 
+static bool spk_amp(void);
+
 static void volume(uint8_t percent)
 {
 	vol_pct = percent;
+	mcu_pin_write(PIN_SPK_AMP, spk_amp());
 	if (!beeping) {
 		level_write(percent);
 	}
@@ -1665,7 +1668,8 @@ static uint8_t spk_line = 0xFFu;	// chip 1 line 2 as last written (0xFF: not yet
 
 static bool spk_amp(void)
 {
-	return ((rx_audio || (BC_HEARD && !keyed)) && !spk_muted && (bt_path == 0u || bt_local)) || beeping;
+	// The level device still passes some audio at 0: the amplifier off makes it silent
+	return ((rx_audio || (BC_HEARD && !keyed)) && !spk_muted && vol_pct != 0u && (bt_path == 0u || bt_local)) || beeping;
 }
 
 static void audio_route(void)
