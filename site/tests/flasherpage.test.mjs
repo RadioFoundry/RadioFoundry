@@ -79,6 +79,27 @@ test("a running radio of each board a card covers is recognized by Update > Conn
 	}
 });
 
+// The radio step checks a radio against the install for every task but the backup, as its cards do: the restart task
+// takes a radio whose page route offers only the install
+test("Detect Radio in the restart task: a radio its cards offer is taken, not called unsupported", async () => {
+	const at = RADIOS.find((r) => r.flash.backend === "anytone-update");
+	const p = await openPage("", { radio: new FakeVersionRadio(FB.boards[at.flash.board].debuglink_names?.[0] || at.name) });
+	await p.press("Radio Stuck in Update Mode");
+	await p.press("Detect Radio", 300);
+	await p.until(/./);
+	assert.doesNotMatch(p.text(), /doesn't support/);
+});
+
+test("Detect Radio on a running radio the page has no install route for: said so, and the steps don't start", async () => {
+	const none = RADIOS.find((r) => r.flash.backend === "none" && FB.boards[r.flash.board]?.debuglink_names?.length);
+	if (!none) return;	// every radio has a route
+	const p = await openPage("", { radio: new FakeVersionRadio(FB.boards[none.flash.board].debuglink_names[0]) });
+	await p.press("Install");
+	await p.press("Detect Radio", 300);
+	await p.until(new RegExp(`This page doesn't support the ${none.name} yet`));
+	assert.match(p.text(), /Select Your Radio/, "still on the radio step");
+});
+
 test("practice Update of each board a card covers: the running radio names its variant, then the update mode takes the write", async () => {
 	for (const b of COVERED) {
 		const p = await openPage(`#sim=${b.id}&update`);
@@ -179,12 +200,69 @@ test("a version link to an older version: the build leaves out the features that
 	assert.equal(p.step(), "Connect");
 });
 
+test("an update too big for the radio: asked again without the language packs the radio doesn't start in, and says so", async () => {
+	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
+	const board = FB.boards[r.flash.board], size = 64;
+	const sha = createHash("sha256").update(new Uint8Array(size)).digest("hex");
+	// the service: too big while a language pack is in, built without one
+	const asked = [];
+	const service = (url, init) => {
+		if (/\/builds$/.test(url)) {
+			const features = JSON.parse(init.body).features;
+			asked.push(features);
+			return features.some((f) => /^LANG_[A-Z]+$/.test(f)) ? { id: "big", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" }
+				: { id: "b1", status: "done", manifest: "/v1/builds/b1/manifest.json", image: "/v1/builds/b1/image.bin" };
+		}
+		return url.endsWith("/manifest.json") ? { format: FB.manifest_format, board: board.id, version: "main-02733b34-custom-1", git: "02733b34",
+			image: { file: "x.bin", size, sha256: sha }, ranges: [{ addr: "0x" + board.app_base.toString(16), size }],
+			codec: { included: false, profile: board.codec.id }, features: "DMR" }
+			: url.endsWith("/image.bin") ? { size } : undefined;
+	};
+	// ?version= (empty) drops a version link an earlier page kept for the session
+	const p = await openPage("#update", { radio: new FakeVersionRadio(board.debuglink_names[0]), service, search: "?version=" });
+	await p.press("Connect", 300);
+	await p.until(new RegExp(r.name));
+	await p.press("Update", 300);
+	await p.until(/leaves out these radio languages/);
+	// the radio starts in English: Spanish goes, the rest stays, and the update's plan (redrawn) keeps it out
+	await new Promise((ok) => setTimeout(ok, 300));
+	assert.equal(asked.length, 2);
+	assert.ok(asked[0].includes("LANG_ES") && !asked[1].includes("LANG_ES"));
+	assert.deepEqual(asked[0].filter((f) => f !== "LANG_ES"), asked[1]);
+	assert.match(p.text(), /To fit the radio's memory, this build leaves out these radio languages: Spanish\./);
+	assert.doesNotMatch(p.text(), /doesn't fit/);
+	// the page stays to say so, then goes on with the image it has
+	await p.press("Update", 300);
+	assert.notEqual(p.step(), "Update");
+	assert.equal(asked.length, 2);
+});
+
+// A radio sold under other names has a card for each (radios.json looks): the texts on the steps after it name the
+// model the user picked, not the radio's own name, and a radio in development says so under that name
+const reName = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+test("a look card picked: the notices and feature notes name that model", async () => {
+	const looked = RADIOS.filter((r) => r.looks?.length && r.flash.backend !== "none");
+	assert.ok(looked.length, "a radio with looks");
+	for (const r of looked) for (const lk of [null, ...r.looks]) {
+		const name = lk ? lk.name : r.name;
+		const p = await openPage("");
+		await p.press("Install");
+		await p.press(name, 100);
+		assert.equal(p.step(), "Build", name);
+		assert.match(p.text(), new RegExp(`the ${reName(name)}\\b`), name);
+		if (r.status !== "supported") {
+			assert.match(p.text(), new RegExp(`RadioFoundry for the ${reName(name)} is in development`), name);
+			assert.match(p.text(), new RegExp(`still in development on the ${reName(name)}\\.`), name);
+		}
+		if (lk) assert.doesNotMatch(p.text(), new RegExp(`the ${reName(r.name)}\\b`), name);
+	}
+});
+
 // The in-development notices are one text each from the catalog, filled with the name of the radio picked. The name
 // comes from the radio's record alone: here one renamed (a name no board has, as another name it is sold under would
 // be), while the board's own entry keeps its name
 const EN = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
 const fill = (key, vars) => EN[key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
-const reName = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const OTHER_NAME = "Example XR-1";
 const named = (id, name) => (d) => ({ ...d, radios: d.radios.map((r) => (r.id === id ? { ...r, name } : r)) });
 const shown = (p, cls) => p.root.all().filter((e) => e.className.split(" ").includes(cls)).map((e) => e.textContent);

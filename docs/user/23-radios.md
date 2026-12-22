@@ -9,7 +9,7 @@ and what has been checked on it.
 <!-- generated: tools/boards.py docs radios; edit boards/*/board.toml [status] -->
 | Radio | Also sold as | What works |
 |---|---|---|
-| [Baofeng DM-32UV](#baofeng-dm-32uv) |  | FM and DMR voice both ways, CTCSS/DCS, APRS both ways, GPS data, the hotspot and each split duplex half work on air. Open: FM deviation at 12.5 kHz and an outdoor GPS fix. |
+| [Baofeng DM-32UV](#baofeng-dm-32uv) |  | FM and DMR voice both ways, CTCSS/DCS, APRS both ways, GPS, the hotspot and each split duplex half work on air. Open: both slots through a duplex hotspot. |
 | [Baofeng DM-1701](#baofeng-dm-1701) | Retevis RT84 | FM, DMR voice and data, text messages, alerts, emergency, scan, the hotspot, single frequency repeating, each split duplex half and the USB network services work on air. Open: standalone SFR and a two-radio split duplex pair. |
 | [Baofeng DM-1801 Pro](#baofeng-dm-1801-pro) |  | FM with CTCSS/DCS, DMR voice with the radio's own codec, DMR data and text, the hotspot, single frequency repeating, the PPP network services and each split duplex half work on air. Open: VHF transmit and VOX. |
 | [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV | FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings storage work on the radio. The older FD6818 batches run the same image, untested on a radio. Open: the Retevis RT73. |
@@ -539,7 +539,7 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
   [USB network](15-usb-network.md#network-over-the-programming-cable-ppp)) all run there. USB network mode isn't
   available.
 - The GPS module is checked at start-up (it must answer within 5 s) and is then powered only while **Settings >
-  Location > GPS** is on, which takes effect at once. A fix outdoors hasn't been checked yet.
+  Location > GPS** is on, which takes effect at once. Outdoors, the first fix took 17 to 51 seconds in three tests.
 - While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different.
 - Air band and FM broadcast receive
   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) are built in but not checked on
@@ -548,8 +548,11 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 - The microphone reaches the digital voice codec quieter than on other radios (measured 13 dB under another
   maker's handheld), so DMR adds 12 dB at **Mic gain** 5 and holds a loud voice back rather than letting it distort.
   **Mic gain** moves it 2 dB a step either way. Not yet checked on air.
-- No audio linking (USRP): its received audio needs about 17.6 KB/s, more than the programming cable's PPP link
-  carries (about 11.5 KB/s).
+- Audio linking (USRP, [USB network](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) over the programming
+  cable's PPP link as ADPCM (about 7.6 KB/s of its 11.5 KB/s); plain 16-bit audio doesn't fit. DMR and FM both work
+  in both directions, checked on the radio. The standard installation leaves audio linking out to save memory. To add
+  it, turn on **Audio linking (USRP over UDP, port 34001)** in a **Custom** build
+  ([Installing](02-installing.md#install-with-the-web-installer)).
 - No beeps while transmitting: the radio's beep path would put them on the air. A beep still playing when the
   transmission ends is heard from then on. The DMR talk permit tone is a single short beep played just before the
   radio transmits, while the screen shows ADMITTED ([DMR](09-dmr.md#the-talk-permit-tone)).
@@ -593,7 +596,7 @@ There is no rfoundry route.
 | The original firmware (909E.DBB.EARSAB.018 or .020) | Switches the radio to update mode through the original firmware's diagnostic console: about 4 minutes, with no keys and nothing written to the radio's memory. Then it backs up the whole 2 MB program memory (about a minute), installs, and restarts the radio, as for a radio that runs RadioFoundry. The voice codec is taken from the backup when the version is 020 or one of the 018 builds (2024-05-09 or later). For any other version the backup is still complete; the utility says so and asks for a stock 018 file from the manufacturer, whose codec works on every version |
 | Another version of the original firmware, or a radio that does not start | Installs through the factory update mode of the original loader: turn the radio off, hold P1 and press power. The red LED lights and the display stays blank. No backup is taken this way. The loader itself is never written |
 | RadioFoundry | Hands over to a loader in RAM over the debug link (no keys, no power cycle), writes only the changed sectors and restarts the radio. The backup of the program memory is optional |
-| RadioFoundry that does not answer | "Recover at Power-On": the first stage answers for half a second at every power-on, and the radio programming utility loads the loader then |
+| RadioFoundry that does not answer | "Recover at Power-On": RadioFoundry's bootloader answers for half a second at every power-on, and the radio programming utility loads the loader then |
 
 A radio that shows a white, backlit screen and a solid red LED at every power-on, without P1 held, is stuck in the
 factory update mode because its application is missing or incomplete. It needs no keys: the utility asks the loader a
@@ -720,6 +723,10 @@ If RadioFoundry finds data there it didn't write, it leaves it alone and keeps n
 foreign`). Only the PRO (two BK4819 receiver chips) is supported, not the
 earlier batches.
 
+Audio linking ([USRP](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) works over the programming cable's
+PPP link as ADPCM, with DMR and FM in both directions, checked on the radio. The standard installation leaves audio
+linking out to save memory. To add it, turn on **Audio linking (USRP over UDP, port 34001)** in a **Custom** build.
+
 ## Baofeng DM-1801 Pro
 
 A handheld for 136-174 and 400-470 MHz with a keypad, direction keys and a 128 x 64 monochrome screen. FM and DMR
@@ -782,15 +789,18 @@ The radio vibrates for messages, call alerts and emergencies (**Settings > Sound
 
 - Split duplex repeater: each half passes on air with one radio (the transmit half's outbound with its CACH and a
   host-fed voice call, the receive half's slot labels). A real pair of radios hasn't been tested.
-- APRS receive is unchecked. APRS sending works on FM and over DMR.
+- APRS works on FM in both directions, checked on the radio in the 70 cm band, and positions also go out over DMR.
 - VHF transmit is unchecked on air. UHF transmit and receive on both bands work.
 - VOX is unchecked. RadioFoundry now reads the microphone level from the microphone's digital audio, but that hasn't been
   tried on the radio yet.
 - Air band and FM broadcast receive
   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) are built in but not checked on
   the radio yet. Broadcast covers 65 to 108 MHz.
-- No audio linking (USRP): its received audio needs about 17.6 KB/s, more than the programming cable's PPP link
-  carries (about 11.5 KB/s).
+- Audio linking (USRP, [USB network](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) over the programming
+  cable's PPP link as ADPCM (about 7.6 KB/s of its 11.5 KB/s); plain 16-bit audio doesn't fit. DMR and FM both work
+  in both directions, checked on the radio. The standard installation leaves audio linking out to save memory. To add
+  it, turn on **Audio linking (USRP over UDP, port 34001)** in a **Custom** build
+  ([Installing](02-installing.md#install-with-the-web-installer)).
 
 ## AnyTone AT-D578UV
 
@@ -882,7 +892,7 @@ receiving or transmitting and **MAIN** the selected side.
 
 A keypad microphone unplugged while the radio is on stops its PTT within 3 seconds.
 
-**Mic gain** (Settings > Talk & listen) sets the microphone level for FM, DMR, P25 and NXDN. The digital modes move
+**Mic gain** (Settings > Talk & listen) sets the microphone level for FM, DMR, P25, NXDN and YSF. The digital modes move
 2 dB a step. FM follows the radio's own steps: about 6 dB lower at 0 and 10 dB higher at 10.
 
 ### What the AT-D578UV lacks today
@@ -899,13 +909,14 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)). While the air band plays, dual
   watch pauses: it uses the second receiver's parts. FM broadcast receive (87.5-108 MHz) works; stereo isn't
   written.
-- A Bluetooth PTT button or Bluetooth hand mic paired before installing RadioFoundry keys the radio. The hand
-  mic's channel keys step the channel and its Monitor key opens the squelch while held. **Settings > Connections >
-  Bluetooth** off makes the radio ignore the module. A module that doesn't answer at power-on is restarted once.
+- Bluetooth: pair a PTT button, a hand mic or a BT01 speaker microphone in **Settings > Connections > Bluetooth**
+  ([Bluetooth](17-settings.md#bluetooth)); devices paired before installing RadioFoundry key the radio too. The hand
+  mic's channel keys step the channel and its Monitor key opens the squelch while held; a BT01's keys work like the
+  keypad microphone's. Bluetooth **Off** makes the radio ignore the module. A module that doesn't answer at power-on is restarted once.
   A P25 or NXDN transmission made while no Bluetooth device is connected powers the module off; the module starts
   again after the transmission, and a PTT button or hand mic reconnects a few seconds after the channel goes quiet.
   The PLUS models' APRS board passes the module through and receives APRS itself; RadioFoundry counts its frames
-  but decodes APRS on its own. Pairing and Bluetooth audio aren't written: the microphone and speaker stay the
+  but decodes APRS on its own. Bluetooth audio isn't written: the microphone and speaker stay the
   radio's own. The built-in GPS works.
 - For VOX, RadioFoundry reads the microphone's level from the RF
   chip, and how loud a voice must be to key it may need a different **VOX level** than on other radios.
@@ -1082,8 +1093,15 @@ this radio yet.
 
 GD-88 units differ in their RF chips: some have BK4819 chips, others FD6818 and WX4818N chips or an AT1141 synthesizer.
 RadioFoundry reads the chips at start-up and drives whichever the radio has. So far only a unit with a BK4819 and an
-AT1141 has been tested; APRS transmit on units with an FD6818 receiver chip is written but untested. **Settings >
-About** lists the RF chips of the main receiver (RF chip lines); the second receiver's chips are not shown.
+AT1141 has been tested. **Settings > About** lists the RF chips of the main receiver (RF chip lines); the second
+receiver's chips are not shown.
+
+APRS works on FM in both directions, checked on the radio in the 70 cm band.
+
+Audio linking ([USRP](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)) works over the programming cable's
+PPP link as ADPCM, as on the other radios without USB, with FM in both directions, checked on the radio. The
+standard installation leaves audio linking out, and a **Custom** build with audio linking fits in memory only with
+the hotspot turned off.
 
 Once there is a release, the web installer builds the firmware for both chips and installs it in one step over the
 programming cable, first chip then second. The first time, the second chip still runs its original firmware, so the
@@ -1121,6 +1139,8 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 ## Baofeng DM-36
 
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
+
+On radios with RF set-up B, P25 Phase 1 reception uses a wider filter to reduce dropouts when the signal is slightly off frequency. The radio selects the filter automatically.
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 

@@ -8,7 +8,7 @@
 // gd88_pa_arm() hands B the drive and delays before a transmission (RX2_TX) and waits for B to take them; B then keys
 // the PA on A's TX line.
 //
-// B's update route (rx2-link.md 4): bridge() sends B to its first stage, then copies bytes between the PC cable
+// B's update route (rx2-link.md 4): bridge() sends B to its BL2, then copies bytes between the PC cable
 // (UART1) and the link (UART3) in a polled loop with interrupts off and the transmitter off, until the host sends the
 // exit sequence (4.1) or has been quiet 10 s (90 s if it never sent anything), then restarts A. Not a break: the
 // cable's RX line is also the PTT line, so a press or a loose plug would end a write half done.

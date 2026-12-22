@@ -102,6 +102,7 @@ typedef struct {
 extern sim_modem_t sim;
 extern const hal_dmr_modem_t sim_modem;
 extern const hal_dmr_modem_t sim_modem_gaps;	// the same with tx_listen_gaps
+extern const hal_dmr_modem_t sim_modem_no_gps;	// the same with tx_no_gps_lc
 
 void sim_reset(void);
 // Advance one 30 ms slot: tick, send our burst if it is our slot, tx_done when drained

@@ -33,6 +33,7 @@ class El {
 	get textContent() { return this.children.map((c) => (c instanceof El ? c.textContent : c.text)).join(""); }
 	set textContent(v) { this.children = [{ text: String(v) }]; }
 	get firstChild() { return this.children[0]; }
+	get childNodes() { return this.children; }
 }
 const strings = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
 globalThis.Node = El;
@@ -69,7 +70,7 @@ function route(r = radio, host = {}) {
 				calls.found = () => { l.ready = true; resolve({ id: "x" }); };
 				signal.addEventListener("abort", () => { calls.aborted = true; reject(new Error("stopped")); });
 			}),
-			write: async () => { calls.write++; l.ready = false; },
+			write: async () => { calls.write++; await host.onWrite?.(l); l.ready = false; },
 		};
 		return l;
 	};
@@ -157,6 +158,28 @@ test("factory update mode: a loader that identified itself is kept for the next 
 	assert.deepEqual([calls.made, calls.listen], [2, 2]);
 	third.isConnected = false;
 	await sleep(300);
+});
+
+test("factory update mode: while the loader's rate is measured the status says so, then shows what it showed before", async () => {
+	const seen = [];
+	const { forwards, calls, routes } = route(radio, {
+		onWrite: async (l) => {
+			const text = () => box.textContent;
+			const before = text();
+			l.onTune(true);
+			seen.push(text().includes("Finding the radio's connection speed"));
+			l.onTune(false);
+			seen.push(text() === before);
+		},
+	});
+	const box = routes.iapRestoreView(backup(), null, () => {});
+	box.isConnected = true;
+	forwards.at(-1).click();
+	await sleep(10);
+	calls.found();
+	await sleep(1500);
+	assert.equal(calls.write, 1);
+	assert.deepEqual(seen, [true, true]);
 });
 
 test("factory update mode: a second data step failure in a row on one cable says the cable loses data", async () => {

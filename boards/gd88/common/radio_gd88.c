@@ -30,8 +30,9 @@
 #include "rf/superhet/superhet_chips.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "audio_pcm.h"
-#include "audio/afsk_tonegen/afsk_tonegen.h"
+#include "hrc_afsk.h"
 #include "fm_rx_audio.h"
+#include "hrc_board.h"
 #if CONFIG_DMR && GD88_TX && CONFIG_SFR
 #include "rx2/rx2_dmr.h"
 #endif
@@ -57,15 +58,6 @@
 // at the calibration point at or below the frequency (gd88_cal_main_pa); a BK4819 the top, its fixed level. The power
 // is set by the PA after it (B's DAC B)
 #define MAIN_PA_GAIN		GD88_MAIN_PA_MAX
-// AFSK at level 50 on a BK4819 main: about 3 kHz peak (aprs.md 5.2) through 0x40's deviation scale
-// (bk4819_tone_deviation), not the tone's gain (the voice word gave 4.8 kHz at any gain from 13 to 48). The deviation
-// rises about 10 Hz per count from GD88_AFSK_DEV_ZERO (SDR bench, 0x448 to 0x4D9); level 50 adds GD88_AFSK_DEV_SPAN
-// (3.0 kHz measured; level 25 2.1 kHz). Never above the voice word (4.8 kHz): level 100 would give 6.8 kHz
-#ifndef GD88_AFSK_DEV_SPAN
-#define GD88_AFSK_DEV_SPAN	0x129u
-#endif
-#define GD88_AFSK_DEV_ZERO	0x2FAu
-#define GD88_AFSK_DEV_MAX	0x4D0u
 // Speaker volume steps 1..RADIO_VOLUME_MAX as one level in dB for both paths: 3 dB a step, GD88_VOL_TOP_DB at the
 // top, so step 1 is 45 dB below it. Step 0 is mute. FM: the main chip's AF level (bk4819_set_af_level_db). Beeps and
 // DMR voice leave the modem's line out: its DAC gain down to the DAC's floor, then a gain on the samples. The speaker
@@ -206,12 +198,16 @@ static uint8_t tx_power;
 #endif
 static radio_mode_t mode = RADIO_MODE_FM;
 static uint16_t last_rssi_raw, last_noise_raw;
-#if CONFIG_APRS && GD88_TX
-static volatile bool afsk_on;	// AFSK tones playing: the chip's bus belongs to the symbol interrupt
-static const afsk_tonegen_board_t afsk_board;
 #if CONFIG_APRS_RX && CONFIG_DMR
 static void aprs_listen(bool on);
 #endif
+// APRS for the platform (hrc_board_t.aprs): the transmit route with GD88_TX, else only the listen route
+#define GD88_APRS_BOARD	((CONFIG_APRS_AFSK && GD88_TX) || (CONFIG_APRS_RX && CONFIG_DMR))
+#if GD88_APRS_BOARD
+static const hrc_afsk_board_t afsk_board;
+#endif
+#if CONFIG_APRS_AFSK && GD88_TX
+static bool afsk_tx;	// the prompt FIFO is on the modulator (afsk_tx_route)
 #endif
 
 // ---- 3-wire bus: clock and data shared, one enable per chip ----
@@ -369,12 +365,17 @@ static void init(void)
 
 	rfbus_3w_attach(&bus_main, &pins_main);
 	rfbus_3w_attach(&bus_lo, &pins_lo);
-#if CONFIG_DMR
 	// Before the chip check: the modem's PCM audio (beeps, DMR voice) needs it attached even on a radio whose RF chips
 	// aren't driven here. A beep on a NULL modem faulted the radio task at every PTT press (LO chip 0x1100).
 	// set_mode(), rx() and tx() still refuse to use DMR or RF on such a radio
-	gd88_dmr_init(rf_main, &modem);
+	hrc_board_t hb = { 0 };
+#if GD88_APRS_BOARD
+	hb.aprs = &afsk_board;
 #endif
+#if CONFIG_DMR
+	gd88_dmr_init(rf_main, &modem, &hb);
+#endif
+	hrc_board_attach(&modem, &hb);
 	// A pair with a part not driven here (an RDA1846 main chip, an unknown ID) leaves the radio receive-less
 	supported = superhet_chips_init(&rf, &rf_cfg);
 	if (!supported) {
@@ -384,12 +385,6 @@ static void init(void)
 	hrc_pin_in(GD88_PIN_RF_SQ);
 #if !GD88_TX
 	main_gpio_map();
-#endif
-#if CONFIG_APRS && GD88_TX
-	afsk_tonegen_attach(&afsk_board);
-#endif
-#if CONFIG_APRS_RX && CONFIG_DMR
-	hrc_fm_rx_listen_hook(aprs_listen);
 #endif
 }
 
@@ -794,6 +789,11 @@ static bool tx_stop(void)
 	}
 #if GD88_TX
 	fm_top = 0u;
+#if CONFIG_APRS_AFSK
+	if (afsk_tx) {
+		hrc_afsk.tx_stop();	// the core stops the tones first; this is the safety net
+	}
+#endif
 	tx_paths_off();
 	hal_delay_us(tx_off_us + PA_RAMP_US + PA_SLACK_US);
 	rf_main->ops->tx_end(rf_main->chip);
@@ -875,54 +875,32 @@ static bool tx_tone(uint16_t hz)
 	return true;
 }
 
-#if CONFIG_APRS && GD88_TX
-// APRS AFSK (afsk_tonegen.h): the main chip's tone generator, retuned at each symbol by timer 4; level 50 is the tone
-// burst's level. A BK4819 takes the level on its deviation scale (measured, above). Another part (the FD6818 family)
-// has no such scale: the tone's gain is the level, the tone burst's gain at level 50 (untested on the radio: the
-// bench unit's main is a BK4819), and a retune writes the tone word and gain again
-static uint8_t afsk_gain;
-
-static bool afsk_begin(uint16_t hz, uint8_t level)
+#if CONFIG_APRS_AFSK && GD88_TX
+// APRS AFSK (hrc_afsk.h): the modem's FM transmitter plays the tones from its prompt FIFO onto the reference
+// oscillator, as DMR does, with the main chip's microphone off: the RF chip modulates only its microphone
+static bool afsk_tx_route(bool on)
 {
-	if (!transmitting || mode != RADIO_MODE_FM) {
+	if (on && (!transmitting || mode != RADIO_MODE_FM)) {
 		return false;
 	}
-	if (main_is_bk4819()) {
-		uint32_t scale = GD88_AFSK_DEV_ZERO + (uint32_t)GD88_AFSK_DEV_SPAN * level / 50u;
-		bk4819_tone_start(&rf.m.bk, hz, GD88_TX_TONE_GAIN);
-		bk4819_tone_deviation(&rf.m.bk, (uint16_t)(scale > GD88_AFSK_DEV_MAX ? GD88_AFSK_DEV_MAX : scale));
-	} else {
-		uint32_t g = (uint32_t)GD88_TX_TONE_GAIN * level / 50u;
-		afsk_gain = (uint8_t)(g > 0x7Fu ? 0x7Fu : g);
-		rf_main->ops->tone(rf_main->chip, hz, afsk_gain);
+	if (on == afsk_tx) {
+		return true;
 	}
-	afsk_on = true;
+	afsk_tx = on;
+	bool wide = rx_bw == RADIO_BW_25K;
+	if (on) {
+		rf_main->ops->mic_off(rf_main->chip, true);
+		write_bias(fm_hz);
+		hrc_afsk_modem_tx(true, wide);
+	} else {
+		hrc_afsk_modem_tx(false, wide);
+		hrc_afsk_modem_fm(aprs_on, wide);
+		write_bias(have_rx ? rx_hz : BIAS_DEFAULT_HZ);
+		rf_main->ops->mic_off(rf_main->chip, false);
+	}
 	return true;
 }
-
-static void afsk_tone(uint16_t hz)
-{
-	if (main_is_bk4819()) {
-		bk4819_tone_freq(&rf.m.bk, hz);
-	} else {
-		rf_main->ops->tone(rf_main->chip, hz, afsk_gain);
-	}
-}
-
-static void afsk_end(void)
-{
-	afsk_on = false;
-	if (main_is_bk4819()) {
-		bk4819_tone_stop(&rf.m.bk);
-	} else {
-		rf_main->ops->tone(rf_main->chip, 0, 0);
-	}
-}
-
-static bool afsk_ready(void)
-{
-	return supported;
-}
+#endif
 
 #if CONFIG_APRS_RX && CONFIG_DMR
 // APRS receive (hal_afsk.h): the core listens only while receiving FM on the APRS frequency
@@ -938,13 +916,23 @@ static void aprs_listen(bool on)
 }
 #endif
 
-// The tone generator for transmit, the modem's FM receive copy for receive
-const hal_afsk_t gd88_afsk = { AFSK_TONEGEN_TX, HRC_FM_RX_AFSK, .rx_ungated = true };
-
-static const afsk_tonegen_board_t afsk_board = {
-	.begin = afsk_begin, .tone = afsk_tone, .end = afsk_end,
-	.timer_start = hrc_symbol_timer_start, .timer_stop = hrc_symbol_timer_stop, .ready = afsk_ready,
+#if CONFIG_APRS_AFSK && GD88_TX
+// PCM amplitude per AFSK level step (level 50 is the nominal 3 kHz peak): the reference's modulation slope at the
+// page's modulation level, set on the SDR bench
+#ifndef GD88_AFSK_AMP
+#define GD88_AFSK_AMP	44
+#endif
+static const hrc_afsk_board_t afsk_board = {
+	.tx_route = afsk_tx_route,
+#if CONFIG_APRS_RX && CONFIG_DMR
+	.listen = aprs_listen,
+#endif
+	.amp_per_level = GD88_AFSK_AMP,
+	.modem_tx = true,
+	.tap_level = 52,	// SDR bench: 1 kHz at 13800 gave 1709 Hz rms at level 99
 };
+#elif GD88_APRS_BOARD
+static const hrc_afsk_board_t afsk_board = { .listen = aprs_listen };	// receive only
 #endif
 
 #if CONFIG_DTMF
@@ -987,16 +975,6 @@ static void status(radio_status_t *st)
 		st->tone_ok = false;
 		return;
 	}
-#if CONFIG_APRS && GD88_TX
-	if (afsk_on) {
-		// The AFSK interrupt owns the bus: the last reading
-		st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
-		st->noise = (uint8_t)(last_noise_raw & 0x7Fu);
-		st->carrier = false;
-		st->tone_ok = false;
-		return;
-	}
-#endif
 	// 0x0C only where the sub-audio check reads it: a BK4819 with a tone set
 	uint16_t r0c = 0;
 	bool css = rx_tone.type != TONE_NONE && main_is_bk4819();

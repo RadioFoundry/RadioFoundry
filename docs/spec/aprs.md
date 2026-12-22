@@ -173,10 +173,13 @@ on RF for the iGate rules (section 9.1).
 
 `hal/hal_afsk.h`: `tx_start(tones, nbits, baud, mark, space, level)` plays a symbol string (one bit per symbol,
 1 = mark), `tx_busy`, `tx_stop`; `rx_rate_hz`, `rx_start`, `rx_read`, `rx_stop` deliver received audio samples.
-`board.afsk` is NULL on boards without a tone path. A board that can only receive sets the `rx_*` members and leaves
-`tx_start` NULL. Without a transmit path the reason is "no AFSK" and only DMR positions go out. The optional
-`tx_ready` returns false while the board can't send AFSK, for example when a unit carries an RF part without the tone
-path. The core checks `tx_ready` before keying up, so a refusal never leaves a bare carrier on air.
+A board with a receiver that decodes the packets itself (an option board's TNC) also sets `rx_frame`: the core takes
+its AX.25 frames (FCS checked and removed) from `rx_start` to `rx_stop`, as well as any audio; `rx_rate_hz` and
+`rx_read` may then be 0 and NULL. `board.afsk` is NULL on boards without a tone path. A board that can only receive
+sets the `rx_*` members and leaves `tx_start` NULL. Without a transmit path the reason is "no AFSK" and only DMR
+positions go out. The optional `tx_ready` returns false while the board can't send AFSK, for example when a unit
+carries an RF part without the tone path. The core checks `tx_ready` before keying up, so a refusal never leaves a
+bare carrier on air.
 
 ### 5.2 Transmit
 
@@ -199,7 +202,8 @@ Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
    have one (shared `hrc_afsk`): the modem's FM receive audio at 8 kHz, not squelch gated
    ([modem-hrc7000.md](modem-hrc7000.md) 8.5). While it runs the
    speaker plays FM through the HR_C7000 instead of straight from the RF chip. A board whose RF chip demodulates FM
-   and feeds the modem's audio input sets a listen hook instead (`hrc_fm_rx_listen_hook`), run around the path's start
+   and feeds the modem's audio input gives a listen route instead (`hrc_afsk_board_t.listen`, attached by
+   `hrc_board_attach`), run around the path's start
    and stop. The hook turns the modem's copy on (`hrc_fm_rx_copy`), holds the RF chip's audio output on at a fixed
    level, and moves the speaker to the modem's playback of the copy (`hrc_fm_rx_play`), which follows the squelch and
    the volume. The demodulator then gets the same level with the squelch closed, the volume at zero or the APRS audio
@@ -207,6 +211,7 @@ Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
    MCU ADC pin samples it from a timer interrupt into `drivers/audio/adc_pcm`, a ring that `rx_read` returns as
    signed PCM with the pin's bias tracked out; such a path is not squelch gated either. The optional `rx_stats` counts the
    blocks taken and the blocks lost because the radio task read too late (`aprs.rx_src_blocks`, `aprs.rx_src_lost`).
+   A board with `rx_frame` hands over decoded frames instead, read on the same polls.
 2. Otherwise FM receive audio on the board's PCM stream, when its audio tap has `AUDIO_TAP_FM_RX` (`hal_audio_tap.h`):
    8 kHz, de-emphasized, squelch gated. An HR_C6000 puts it on I2S; that stream exists only while the FM
    feed-through is on, so the volume knob at zero mutes the amp but leaves the feed-through and the RX gain alone. The
