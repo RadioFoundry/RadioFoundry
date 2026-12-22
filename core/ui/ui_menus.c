@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "app/image_stamp.h"
 #include "ui_nav.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
@@ -1320,6 +1321,10 @@ static void chans_select(uint16_t i, bool hold)
 		return;
 	}
 	uint16_t zi = (uint16_t)(raw - CH_VFO);
+#if CONFIG_DUAL_WATCH
+	if (ui_dual_zone_pick(zi))	// dual watch: the selected channel goes there, past the other one
+		return;
+#endif
 	if (v->vfo)
 		radio_req_vfo(false);
 	radio_req_zone(zi);
@@ -2752,11 +2757,6 @@ static bool ced_typed_tone(subtone_t *t);
 static char ced_digits[CE_DIGITS + 1];	// typed frequency or ID
 static uint8_t ced_len;
 
-static bool tone_same(const subtone_t *a, const subtone_t *b)
-{
-	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
-}
-
 // Where each row's field is in channel_t, for the changed mark: offset, size (0 = never changes), and the bit for the
 // rows that share alias_tx
 #define CE_FIELD(f)	{ offsetof(channel_t, f), sizeof(((channel_t *)0)->f), 0 }
@@ -2911,7 +2911,7 @@ static bool ced_changed(uint8_t r)
 	if (r == CE_NAME)
 		return strcmp((const char *)a, (const char *)b) != 0;	// the bytes past the end may differ
 	if (r == CE_RX_TONE || r == CE_TX_TONE)
-		return !tone_same((const subtone_t *)a, (const subtone_t *)b);
+		return !tones_same((const subtone_t *)a, (const subtone_t *)b);
 	if (ced_fields[r].bit != 0)
 		return ((*a ^ *b) & ced_fields[r].bit) != 0;
 	return memcmp(a, b, ced_fields[r].len) != 0;
@@ -5163,7 +5163,7 @@ static const char *dmr_id_body(void)
 	sb_str(&b, TR(BODY_SAVED_IN_CODEPLUG, "Saved in the codeplug"));
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);		// as the info page it replaces
+	sb_str(&b, image_stamp_display());		// as the info page it replaces
 	return id_body;
 }
 
@@ -5783,7 +5783,7 @@ static const char *about_text(void)
 	}
 	sb_chr(&b, '\n');
 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
-	sb_str(&b, board.name);
+	sb_str(&b, image_stamp_display());
 	sb_chr(&b, '\n');
 #if CONFIG_YSF
 	{
@@ -6030,7 +6030,7 @@ static void bt_draw(void)
 			sb_str(&sb, "us");
 		}
 	}
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, a, b);
 }
 
 // A step from the knob (1) or Up / Down: 1 on a knob with end stops, which can't turn far, else 50

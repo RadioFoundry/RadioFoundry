@@ -404,6 +404,38 @@ static void test_span(void)
 	CHECK(depth == 0 && chip.unlocked == 0 && chip.outside == 0);
 }
 
+// A chip with a bad-block table in block 0 (spi-nand-bbt.md, 128 KB table blocks: two of this chip's): reads at a byte
+// address go through it, and the blocks it lists, bad or spare, are bad to every range
+static void test_bbt(void)
+{
+	chip_create();
+	uint8_t *t = chip.data[0];
+	t[0x1F4] = 0x55;
+	t[0x1F6] = 1;
+	t[0x1F7] = 0x01;			// the byte after the count isn't part of it
+	t[0] = 11;				// table block 11 (chip blocks 22-23, in the span) is bad...
+	t[1] = 0;
+	t[0x0FA] = 12;				// ...its data moved to table block 12 (chip blocks 24-25, the radio's own)
+	t[0x0FB] = 0;
+	chip.data[24 * PPB][5] = 0xA5;
+	cfg.bbt = true;
+	CHECK(mount());
+	CHECK(nand_store_read((11u << 17) + 5u, b, 1) && b[0] == 0xA5);
+	CHECK(nand_store_read_any((11u << 17) + 5u, b, 1, NULL) && b[0] == 0xA5);
+	bool bad = true;
+	CHECK(nand_store_dev_block_bad(&span, 0, &bad) && !bad);	// chip block 21
+	CHECK(nand_store_dev_block_bad(&span, 1, &bad) && bad);		// 22: listed as bad
+	CHECK(nand_store_dev_block_bad(&span, 2, &bad) && bad);		// 23: the same table block
+	// No table: addresses as given, nothing reserved
+	chip_create();
+	chip.data[11u * 2u * PPB][5] = 0x5A;
+	CHECK(mount());
+	CHECK(nand_store_read((11u << 17) + 5u, b, 1) && b[0] == 0x5A);
+	CHECK(nand_store_dev_block_bad(&span, 1, &bad) && !bad);
+	cfg.bbt = false;
+	CHECK(depth == 0 && chip.unlocked == 0);
+}
+
 static void test_no_chip(void)
 {
 	// Nothing answers: no mount, nothing stored, every call refused
@@ -436,6 +468,7 @@ int main(void)
 	test_composite();
 	test_ext_fallback();
 	test_span();
+	test_bbt();
 	test_no_chip();
 	test_sector_blocks_too_many();
 	printf("nandStoreTest: %s\n", failures == 0 ? "PASSED" : "FAILED");

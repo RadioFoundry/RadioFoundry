@@ -47,6 +47,7 @@
 #endif
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
+#include "radio/radio_imbe.h"
 #endif
 #if AUDIO_MUX_BUILT
 #include "usbaudio/audio_mux.h"	// the PCM stream shared with a host audio session and APRS
@@ -1116,6 +1117,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	sm->save_on = sm->save_asleep = false;	// rx() below wakes the receiver
 	sm->view.rx_sleeping = false;
 #endif
+	if (sm->monitor_latch && (sm->view.ch.mode != RADIO_MODE_FM || sm->monitor_vfo != sm->view.vfo ||
+				  sm->monitor_ch != sm->view.channel_number)) {
+		// The FM latch belongs to its channel, as digital monitor does. Kept, DMR would read it as digital monitor
+		sm->view.monitor = sm->monitor_latch = false;
+	}
 	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && !parked(&sm->view.ch)) ?
 		RADIO_MODE_DMR : RADIO_MODE_FM;
 	// P25, NXDN and YSF run with the board in its digital mode, the DMR stack stopped; a retune starts the engine over
@@ -6920,6 +6926,9 @@ static void roger_poll(radio_sm_t *sm, uint32_t now_ms)
 			fm_unkey(sm, false, now_ms);
 			return;
 		}
+		if ((int32_t)(now_ms - sm->roger_ms) >= RADIO_POLL_MS) {
+			sm->roger_ms = now_ms;	// a poll came late: the next step still sounds whole
+		}
 		chain_tone(sm->roger_seg, sm->roger_n, sm->roger_i);
 	}
 }
@@ -6943,6 +6952,7 @@ static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 		return false;
 	}
 	sm->roger_ms = now_ms != 0 ? now_ms : 1;
+	sm->roger_second = false;
 	return true;
 }
 
@@ -6950,14 +6960,20 @@ static bool roger_start(radio_sm_t *sm, uint32_t now_ms)
 static void roger_poll(radio_sm_t *sm, uint32_t now_ms)
 {
 	uint32_t t = now_ms - sm->roger_ms;
-	if (t >= 2u * RADIO_ROGER_STEP_MS) {
-		tx_tone(0);
-		sm->roger_ms = 0;
-		sm->view.roger = false;
-		fm_unkey(sm, false, now_ms);
-	} else if (t >= RADIO_ROGER_STEP_MS && t < RADIO_ROGER_STEP_MS + RADIO_POLL_MS) {
-		tx_tone(RADIO_ROGER_HZ2);
+	if (t < RADIO_ROGER_STEP_MS) {
+		return;
 	}
+	if (!sm->roger_second) {
+		tx_tone(RADIO_ROGER_HZ2);
+		sm->roger_second = true;
+		// from the step's own start, or from now after a late poll: the second tone still sounds whole
+		sm->roger_ms = t >= RADIO_ROGER_STEP_MS + RADIO_POLL_MS ? now_ms : sm->roger_ms + RADIO_ROGER_STEP_MS;
+		return;
+	}
+	tx_tone(0);
+	sm->roger_ms = 0;
+	sm->view.roger = false;
+	fm_unkey(sm, false, now_ms);
 }
 
 static void roger_cancel(radio_sm_t *sm)
@@ -7297,6 +7313,10 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	}
 	if (board.modem_version_unsupported != NULL && board.modem_version_unsupported()) {
 		deny(sm, TXDENY_MODEM_VERSION);
+		return;
+	}
+	if (board_modem_voice() && dmr_call_modem_fault()) {
+		deny(sm, TXDENY_MODEM_FAULT);	// its encoder gives no voice while it restarts: the over would be silent
 		return;
 	}
 	bool primed = o->tx_prepare();
@@ -8920,6 +8940,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 	memset(h, 0, sizeof(*h));
 	keep_save(sm, &h->keep);
 	h->monitor = sm->view.monitor;
+	h->monitor_latch = sm->monitor_latch;
+	h->monitor_vfo = sm->monitor_vfo;
+	h->monitor_ch = sm->monitor_ch;
 	h->vfo = sm->view.vfo;
 	h->zone = sm->view.zone_index;
 	h->pos = sm->view.zone_pos;
@@ -8999,6 +9022,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	detour_vfo(sm, st, 0);
 #endif
 	sm->view.monitor = h->monitor;
+	sm->monitor_latch = h->monitor_latch;
+	sm->monitor_vfo = h->monitor_vfo;
+	sm->monitor_ch = h->monitor_ch;
 #if CONFIG_DMR
 	sm->one_shot = false;
 #endif
@@ -9312,7 +9338,7 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());	// starts the full-rate voice path too, on the modem's PCM stream where the board has none
 #elif CONFIG_IMBE
-	imbeVoiceInit(pcm_audio());
+	radio_imbe_pcm_init(pcm_audio());
 	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
 #endif
 #if CONFIG_IMBE
@@ -9629,8 +9655,17 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 }
 
-static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+static void monitor_request(radio_sm_t *sm, const radio_req_t *in, uint32_t now_ms)
 {
+	// The latch is a press that has no release: from here on the same as one, but remembered so tune() can end it
+	bool latch = in->arg == 3;
+	radio_req_t one = *in;
+	const radio_req_t *req = &one;
+	if (latch) {
+		one.arg = 1;
+	} else if (in->arg == 1) {
+		sm->monitor_latch = false;	// the key pressed over the latch takes it: its release ends it, wherever
+	}
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	// Before the DMR test: the receiver may be on the other channel, of the other mode
 	if (req->arg == 1 && dual_running(sm)) {
@@ -9666,6 +9701,9 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now
 #endif
 	if (sm->view.monitor != (req->arg == 1)) {
 		sm->view.monitor = req->arg == 1;
+		sm->monitor_latch = latch;
+		sm->monitor_ch = sm->view.channel_number;
+		sm->monitor_vfo = sm->view.vfo;
 #if CONFIG_DMR
 		if (sm->dmr_running) {
 			dmr_configure(sm);	// DMR: hear all while held
@@ -10517,8 +10555,9 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	} else if (ev == BATT_EV_CRITICAL) {
 		beep(sm, BEEP_BATTERY_CRIT);
 	}
-	bool off = sm->set.battery_off_s != 0 &&
-		batt_critical_for(&sm->batt, now_ms) >= (uint32_t)sm->set.battery_off_s * 1000u;
+	bool empty = batt_empty(&sm->batt, mv, board.battery_empty_mv);
+	bool off = empty || (sm->set.battery_off_s != 0 &&
+		batt_critical_for(&sm->batt, now_ms) >= (uint32_t)sm->set.battery_off_s * 1000u);
 	if (off != sm->view.power_off) {
 		sm->view.power_off = off;
 		changed(sm);
@@ -10809,6 +10848,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
 #endif
 #if AUDIO_MUX_BUILT
+	if (board.audio == NULL) {
+		audio_mux_host_only(board.host_audio);	// once; NULL or later calls do nothing
+	}
 	audio_mux_service(now_ms);	// the stream for a host audio session or APRS (after the beep: it may have stopped it)
 	audio_mux_fm_rx(sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && sm->view.state != RS_TX, now_ms);
 #endif
@@ -11142,6 +11184,11 @@ static void t3_kv_retry(radio_sm_t *sm)
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	sm->led_now = now_ms;
+	uint8_t would = tx_check(sm);
+	if (would != sm->view.tx_check) {
+		sm->view.tx_check = would;
+		changed(sm);
+	}
 	if (codeplug_kv_serial() != kv_seen) {
 #if CONFIG_DMR_AES
 		if (sm->dmr_running && sm->view.ch.kind == CODEPLUG_KIND_DMR_AES)

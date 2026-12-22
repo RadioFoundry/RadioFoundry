@@ -10,6 +10,7 @@ ENTRY(Reset_Handler)
 
 /* The initial stack pointer: the top of the board's RAM region, which ends where KEPT starts */
 _estack = ORIGIN(RAM) + LENGTH(RAM);
+__ram_end = _estack;	/* the debug link's readable SRAM (../cortexm/sys_windows.h) */
 _Min_Heap_Size = 0;	/* no C heap: _sbrk refuses (syscalls.c); FreeRTOS has its own */
 /* Main stack: start-up and interrupts. 320 bytes were used on a radio after P25 calls (debug link tasks.irq_free); the
  * link fails if less than this is left above .bss */

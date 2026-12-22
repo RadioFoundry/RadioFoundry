@@ -474,6 +474,9 @@ typedef struct {
 typedef struct {
 	radio_state_t state;
 	uint8_t tx_deny;	// tx_deny_t, while RS_TX_DENIED
+	// The tx_deny_t a PTT on the channel would get now (TXDENY_NONE: it would key), kept current without keying, so a
+	// host tool checks a frequency before it plans a transmission there
+	uint8_t tx_check;
 	// Why the channel can't send DMR data now (tx_deny_t, TXDENY_NONE: it can), asked before a send so the user sees
 	// the reason instead of a send that never went: data_deny for signaling (radio check, call alert), packet_deny for
 	// packet data (text, positions), which the channel's encryption can also hold back
@@ -612,9 +615,14 @@ typedef struct {
 #define RADIO_TONE_RX		0x02u
 #define RADIO_TONE_BOTH		(RADIO_TONE_TX | RADIO_TONE_RX)
 
+// The locks of the services any task calls. Before board_init: a task it creates (the GPS driver's) that was inside a
+// service without the lock would leave through the unlock
+void radio_core_locks(void);
 void radio_core_start(void);
 // A consistent copy of the current state
 void radio_get_view(radio_view_t *v);
+// The battery monitor's level is low or critical (any task, without copying the view); false before the radio task runs
+bool radio_battery_low(void);
 // The current channel settings, with nominal satellite frequencies when Doppler tracking is active
 void radio_get_channel_profile(channel_t *ch);
 #if CONFIG_SATELLITE_TLE
@@ -711,6 +719,8 @@ void radio_req_ptt_host(bool down);
 void radio_req_monitor(bool down);
 // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle
 void radio_req_monitor_held_up(void);
+// The FM monitor latch on (a press on DMR) or off; tune() ends it on another channel or a mode that isn't FM
+void radio_req_monitor_latch(bool on);
 void radio_req_power(int8_t dir);		// temporary change of power level, wraps
 void radio_req_squelch(int8_t dir);
 void radio_req_clear_temporary(void);		// BACK on Home: revert temporary changes
@@ -892,6 +902,8 @@ void radio_get_settings(radio_settings_t *s);
 void radio_get_sfr_settings(uint8_t *rx, uint8_t *cwid);
 // view.power_off without copying the view (the housekeeping task polls it)
 bool radio_power_off_wanted(void);
+// A transmission runs (radio_get_view's state, without the copy)
+bool radio_transmitting(void);
 // Switching off: the radio core sends what has to go out first (the ARS deregistration). radio_power_off_busy() is
 // true until that is done; the caller gives up after a few seconds (gotcha 7.4)
 void radio_req_power_off(void);

@@ -6,7 +6,7 @@
 PLATFORM   := hrc7000
 # The IAP loader leaves the PLL at 72 MHz; RadioFoundry re-programs it to 168 MHz CPU / 84 MHz APB at start-up and puts the
 # loader's clocks back before it hands over to the runtime stub or resets (platform/hrc7000/clock.c), as on the other
-# radios with a first stage (boot/README.md)
+# radios with a BL2 (boot/README.md)
 MCU_DEFS   := -DHRC_HOST_UART=1 -DHRC_LOADER_CPU_HZ=72000000u
 # 2 MB program flash: the debug link's READ_MEM window over it (platform/hrc7000/mem_window.h)
 MCU_DEFS   += -DHRC_XIP_FLASH_SIZE=0x200000u
@@ -22,7 +22,7 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=38400u -DGFX_MAX_ROWS=240u
 # Radio task: a TFTP write of the ID database over DMR IP down to a NAND page move, 2948 bytes; with make stack-check's
 # overhead and margin (196 bytes), 788 words
 MCU_DEFS   += -DRADIO_TASK_STACK=788
-# The image starts where the IAP loader jumps with the first stage (boot/gd88): the stub window
+# The image starts where the IAP loader jumps with the BL2 (boot/gd88): the stub window
 # on the PC cable at power-on, then the application right after it. It starts with the entry word the IAP loader
 # checks for
 APP_BASE   := 0x0300C000

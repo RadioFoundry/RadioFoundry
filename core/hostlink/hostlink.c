@@ -65,10 +65,10 @@
 // or two from build to build (three words)
 #define HOSTLINK_TASK_STACK	752
 #else
-// words: MMDVM frames are built on the stack. The deepest chain without the debug link is a CPS write through the stub
-// entry's listener into the VFO record, which copies the settings: 1768 bytes on the deepest board with the CI's
-// toolchain, and stack-check.md's overhead and margin come on top
-#define HOSTLINK_TASK_STACK	544
+// words: MMDVM frames are built on the stack. The deepest chain without the debug link is a hotspot start into an SCT
+// baseband (its PCM switch sends a vocoder block): 2176 bytes on the deepest board with the CI's toolchain, and
+// stack-check.md's overhead and margin come on top, with three words for link-time inlining
+#define HOSTLINK_TASK_STACK	640
 #endif
 #define POLL_IDLE_MS		20	// the housekeeping pass while nothing arrives: each costs 150-400 us of cold code
 #define POLL_MS			5	// hotspot, CPS, a codeplug commit and USB network housekeeping while nothing arrives
@@ -905,6 +905,9 @@ static void hostlink_task(void *arg)
 			net_poll(now, false);		// back to serial: the services see the link go down (USRP's audio stops)
 #endif
 		}
+#endif
+#if CONFIG_FOTA
+		debuglink_fota_service(now);	// a new app on trial confirms once it ran long enough
 #endif
 #if CONFIG_SNMP
 		if (!radio_host_tx())	// held while a host transmits (radio/host_tx.h)

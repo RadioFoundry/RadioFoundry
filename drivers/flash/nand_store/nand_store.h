@@ -42,6 +42,9 @@ typedef struct {
 	uint8_t tail_reserved;
 	// Optional (false: refuse foreign data): blocks in the sector range without our valid tag count as free
 	bool claimed;
+	// Optional: the chip carries a bad-block table in block 0 (docs/spec/spi-nand-bbt.md). Reads at a byte address go
+	// through it, and the blocks it lists, bad or spare, count as bad in every range
+	bool bbt;
 	// Optional (NAND_STORE_BLOCKS builds, whose board lists drivers/flash/nand_blocks): the ID database's block-mapped
 	// range (docs/spec/nand-blocks.md). When ext_first is 0, it is the window's first ext_blocks blocks and the sector
 	// layer gets the rest. When ext_first is non-zero, it is ext_blocks blocks from ext_first (covered by write2_*)
@@ -67,7 +70,7 @@ bool nand_store_init(const nand_store_cfg_t *cfg);
 bool nand_store_ready(void);
 uint16_t nand_store_id(void);			// manufacturer << 8 | device, 0 if nothing answered
 uint32_t nand_store_blocks(void);		// the chip's blocks as in use (from the ID, else the board's)
-// The main areas as one linear space, through the mutex (spi_nand_read)
+// The main areas as one linear space, through the mutex (spi_nand_read) and the bad-block table (bbt)
 bool nand_store_read(uint32_t addr, void *buf, uint32_t len);
 // The same with a page whose ECC failed passed on and counted (spi_nand_read_any)
 bool nand_store_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);

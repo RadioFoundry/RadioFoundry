@@ -157,7 +157,7 @@ typedef enum {
 	RREQ_VFO_STEP,		// arg: direction
 	RREQ_VFO_SET,		// arg: Hz
 	RREQ_PTT,		// arg: 1 down, 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
-	RREQ_MONITOR,		// arg: 1 down, 0 up
+	RREQ_MONITOR,		// arg: 1 down, 0 up, 2 up after the key's hold function, 3 FM latch on
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
 	RREQ_CLEAR_TEMP,
@@ -295,6 +295,8 @@ typedef struct {
 typedef struct {
 	radio_dual_keep_t keep;		// the channel's changes for now and its talk target
 	bool monitor;
+	bool monitor_latch, monitor_vfo;
+	uint16_t monitor_ch;
 	bool vfo;			// where it was: the VFO, or zone / position
 	uint16_t zone, pos;
 	uint32_t rx_hz, tx_hz;		// for the restored check
@@ -470,6 +472,8 @@ typedef struct {
 	uint8_t roger_n, roger_i;	// its steps and the one sounding
 	bool roger_lead;		// the tone running is the start tone on air (PTT is down): it ends with the microphone live
 	beep_seg_t roger_seg[SIG_STEPS];
+#else
+	bool roger_second;		// the roger beep's second tone sounds
 #endif
 #endif
 #if CONFIG_SIG_TONES
@@ -511,6 +515,9 @@ typedef struct {
 #endif
 	bool power_off_req;		// RREQ_POWER_OFF seen
 	bool power_off_busy;		// still sending what has to go out before the supply drops
+	// view.monitor is the FM latch (RREQ_MONITOR 3), not a held key: it lasts as long as its channel (#1016)
+	bool monitor_latch, monitor_vfo;
+	uint16_t monitor_ch;
 #if CONFIG_DMR
 	uint8_t dmr_wake_admits;	// the stack's wake_admits at the last tick (the permit tone for a short press)
 	uint8_t dmr_permit_seq;		// the stack's permit_seq at the last tick (the permit tone before keying)

@@ -11,16 +11,16 @@
 #include "gd32stub_header.h"
 #include "stubeng.h"
 #include "stubnand.h"
+#include "fmc.h"
 
 #define GD32STUB_NAME		"GDSTUB"
 #define GD32STUB_MAGIC		0x47445342u	// 'GDSB': ERASE and RESET carry it (big endian on the wire)
 
-#define GD32_FLASH_START	0x08000000u
-#define GD32_BANK0_END		0x08080000u	// bank 0 (2 KB pages) ends here; bank 1 (4 KB pages) follows on larger parts
 // The engine's sectors are 4 KB everywhere: two 2 KB pages in bank 0, one page in bank 1. The map covers the part's
 // flash, up to the family's largest (3 MB, 768 sectors); ERASE carries a sector past 255 in two bytes
 // (docs/spec/stub-gd32f30x.md 2)
-#define GD32_SECTOR_SIZE	0x1000u
+#define GD32_SECTOR_SIZE	0x1000u		// a number, not FMC_SECTOR: the site's tests read it from this file
+_Static_assert(GD32_SECTOR_SIZE == FMC_SECTOR, "the engine's sector is the flash driver's erase unit");
 #define GD32_STUB_SECTORS	768u
 #define GD32_STUB_FLASH_MAX	(GD32_STUB_SECTORS * GD32_SECTOR_SIZE)
 // No board record opens sector 0 (the vector table the chip boots from) for writing; each board's bootloader end
