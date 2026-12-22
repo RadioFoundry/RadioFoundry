@@ -808,7 +808,7 @@ static void testFollowHand(void)
 	retune(&f);
 	run_ms(&f, 20);
 	unit_duid(&f, P25_DUID_LDU1);
-	for (unsigned k = 0; k < 20; k++) {
+	for (unsigned k = 0; k < 20 && view(&f).state == P25_FOLLOW_VOICE; k++) {
 		run_ms(&f, 200);
 		unit_duid(&f, P25_DUID_TDU);
 	}
@@ -816,20 +816,38 @@ static void testFollowHand(void)
 	retune(&f);
 	// Its updates go on for nobody: not joined again for a while, a new grant is
 	p25_follow_tsbk(&f, b, NAC, now_ms);
-	run_ms(&f, P25_FOLLOW_CC_LOST_MS - 100);
+	run_ms(&f, P25_FOLLOW_REJOIN_MS - 100);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 6, "a silent channel's updates skipped");
-	// ... and the updates are followed again after that while
+	// ... then looked at again and again, each look over at the first terminator (a released one too)
 	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100A, 100, 0);
-	uint32_t left = f.t_left;
-	while (view(&f).state == P25_FOLLOW_CONTROL && now_ms - left < 2 * P25_FOLLOW_SILENT_MS) {
+	for (unsigned k = 0; k < 4; k++) {
+		uint32_t left = f.t_left;
+
+		while (view(&f).state == P25_FOLLOW_CONTROL && now_ms - left < 2 * P25_FOLLOW_SILENT_MS) {
+			run_ms(&f, 100);
+			p25_follow_tsbk(&f, b, NAC, now_ms);
+		}
+		CHECK(view(&f).state == P25_FOLLOW_VOICE && now_ms - left - P25_FOLLOW_REJOIN_MS <= 100, "silent channel: look %u after %u ms",
+		      k, (unsigned)(now_ms - left));
+		retune(&f);
+		n++;
+		if (k == 3)
+			break;
 		run_ms(&f, 100);
-		p25_follow_tsbk(&f, b, NAC, now_ms);
+		term_lc(&f, k & 1 ? P25_LCF_RELEASE : P25_LCF_GROUP);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 7 && !f.look, "look %u: still nobody", k);
+		retune(&f);
+		n++;
 	}
-	CHECK(view(&f).state == P25_FOLLOW_VOICE && now_ms - left - P25_FOLLOW_SILENT_MS <= 100, "silent channel: looked at again after %u ms",
-	      (unsigned)(now_ms - left));
-	retune(&f);
-	n += 4;
+	// The late reply: stayed on, between its overs too
+	run_ms(&f, 20);
+	unit_duid(&f, P25_DUID_LDU2);
+	run_ms(&f, 200);
+	unit_duid(&f, P25_DUID_TDU);
+	run_ms(&f, 200);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 6, "a late reply heard by a look: kept");
+	n += 3;
 	// The voice channel carries another group's call: back
 	{
 		p25_call_t c = { .nac = NAC, .have_lc = true, .lc = { .lcf = P25_LCF_GROUP, .tgid = 999, .src = 1 } };
@@ -1273,7 +1291,10 @@ static void testAccess(void)
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "a terminator heard while we talk: ours to end");
 	p25_follow_ptt(&f, false, now_ms);
 	CHECK(view(&f).req == P25_REQ_TALK, "release while talking: the caller ends it");
+	cfg.hold_ms = 3000;
 	p25_follow_talk_end(&f, now_ms);
+	cfg.hold_ms = 0;
+	CHECK(f.hold_tg == 100 && f.t_hold == now_ms, "our own call: the hold counts from its end");
 	v = view(&f);
 	CHECK(v.req == P25_REQ_IDLE && v.state == P25_FOLLOW_CONTROL && tunes[ntunes - 1].hz == HZ_CC1 &&
 	      tunes[ntunes - 1].what == P25_FOLLOW_TUNE_CONTROL, "talk end: back to the control channel");
@@ -1844,6 +1865,48 @@ static void testFollowOptions(void)
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "hold: another group waits after a fade");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	// Looks at a channel held for nobody don't start the hold again: another group of ours is heard meanwhile
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	voice = now_ms;
+	uint32_t nlook = 0, other = 0;
+	while (now_ms - voice < 12000) {
+		run_ms(&f, 100);
+		if (view(&f).state == P25_FOLLOW_VOICE) {
+			if (view(&f).tg == 200) {
+				other = now_ms - voice;
+				break;
+			}
+			unit_duid(&f, P25_DUID_TDU);
+			if (view(&f).state == P25_FOLLOW_CONTROL)
+				nlook++;
+		} else {
+			mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100A, 100, 0);
+			p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+			if (view(&f).state == P25_FOLLOW_CONTROL && now_ms - voice > 5500) {
+				mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
+				p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+			}
+		}
+		if (f.tuning)
+			retune(&f);
+	}
+	CHECK(nlook && other && other < 6000, "another group after %u ms, %u looks before", (unsigned)other, (unsigned)nlook);
+	call_done(&f);
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	run_ms(&f, 3100);
+	mk_net(b, 1, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	retune(&f);

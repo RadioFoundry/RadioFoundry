@@ -217,14 +217,13 @@ MAC_END_PTT, MAC_HANGTIME) while it does, and it can send them ahead of a call's
 | A terminator before any voice | stay while they come, for up to 2.5 s after the grant, then 1 s more for voice |
 | A terminator after voice, one group or a list followed | stay while they come, for up to 2.5 s after the last voice or `hold_ms` if that is longer, then 400 ms more. With `P25_FOLLOW_ALL_GROUPS`, up to `hold_ms`: the other groups wait that long anyway. A reply on the channel is heard from its start, and the longest call counts from it |
 | Terminators stop and no voice comes | back after 400 ms (1 s if no voice was heard yet). The next update is followed |
-| Terminators go on past either limit: the site holds the channel for nobody | back; its updates are not followed for 5 s (longer than one stay, so the control channel is heard most of the time); a new grant is |
+| Terminators go on past either limit: the site holds the channel for nobody | back; its updates are not followed for 1.5 s, then for a look: voice there (a late reply) is stayed on, a terminator ends the look and the next is 1.5 s later. A look without voice starts no `hold_ms`. A new grant, or an update more than 5 s after the last look, is followed as any |
 | The channel released: a TDULC with link control `0x4F` (TIA-102.AABF 7.3.8), or MAC_IDLE in the slot | back at once if voice was heard. The next update is a new call's and is followed |
 | A terminator after voice in a unit call, or with `P25_FOLLOW_ALL_GROUPS` and `hold_ms` 0 (others may be talking) | back at once |
 | PTT | back at once, to ask for a channel |
 
 Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 3 s (a weak control channel can lose every
-block for a second or more, and a hunt costs more than the wait), backoff 2 s to 30 s, rejoin 1.5 s (5 s after a
-silent channel), voice lost 1 s
+block for a second or more, and a hunt costs more than the wait), backoff 2 s to 30 s, rejoin 1.5 s, voice lost 1 s
 (`cfg.voice_lost_ms`), hang 2.5 s and its loss 400 ms, longest call 120 s (`cfg.call_max_ms`).
 
 **A bad CRC.** A TSDU block whose CRC fails is dropped and counted. With `P25_FOLLOW_BAD_CRC` (the channel's Accept

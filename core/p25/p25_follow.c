@@ -20,7 +20,7 @@ _Static_assert(sizeof(p25_follow_t) <= 480 || sizeof(void *) > 4, "the trunking 
 
 enum { PH_DWELL, PH_IDENT, PH_BACKOFF };
 // Why a voice channel is left
-enum { LEAVE_TERM, LEAVE_ENC, LEAVE_WRONG, LEAVE_SILENT, LEAVE_OTHER };
+enum { LEAVE_TERM, LEAVE_SILENT, LEAVE_OTHER, LEAVE_ENC, LEAVE_WRONG };	// (from LEAVE_ENC on: its grants are skipped too)
 
 static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
 {
@@ -279,9 +279,9 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	// The call just left on its terminator: its updates go on a little while, and so do the grants of our own call
 	// (we talked, the site repeats them). An encrypted call skipped: its grants repeated and its updates (which carry
 	// no service options) are skipped for as long as they come
-	if ((update || f->left_wrong || f->left_enc || (src && src == c->unit_id)) && ch == f->left_ch && tg == f->left_tg &&
-	    !elapsed(now, f->t_left, f->left_silent ? P25_FOLLOW_SILENT_MS : P25_FOLLOW_REJOIN_MS)) {
-		if (f->left_enc)
+	if ((update || f->left_why >= LEAVE_ENC || (src && src == c->unit_id)) && ch == f->left_ch && tg == f->left_tg &&
+	    !elapsed(now, f->t_left, P25_FOLLOW_REJOIN_MS)) {
+		if (f->left_why == LEAVE_ENC)
 			f->t_left = now;
 		return false;
 	}
@@ -290,8 +290,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		refuse(f, P25_REFUSE_ENC, tg);
 		f->left_ch = ch;
 		f->left_tg = tg;
-		f->left_wrong = f->left_silent = false;
-		f->left_enc = true;
+		f->left_why = LEAVE_ENC;
 		f->t_left = now;
 		return false;
 	}
@@ -316,6 +315,8 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	f->view.tg = unit ? 0 : tg;
 	f->view.dst = unit ? dst : 0;
 	f->view.src = src;
+	// A channel the site held for nobody a moment ago: a look, for a late reply
+	f->look = update && f->left_why == LEAVE_SILENT && ch == f->left_ch && tg == f->left_tg && !elapsed(now, f->t_left, P25_FOLLOW_SILENT_MS);
 	f->left_ch = ch;
 	f->t_call = f->t_good = f->t_state = now;
 	count(&f->view.follows);
@@ -335,15 +336,15 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 {
 	bool keep = why != LEAVE_OTHER;
 
-	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC && why != LEAVE_WRONG) {
+	// (a look that heard no voice holds nothing: repeated, it would keep the other groups waiting for good)
+	if (!f->view.unit_call && f->cfg->hold_ms && !(f->look && f->t_state == f->t_call) && why < LEAVE_ENC) {
 		f->hold_tg = f->view.tg;
 		f->t_hold = between_overs(f) ? f->t_state : now;	// our stay between overs was part of the hold
 	}
 	f->left_tg = keep ? f->view.tg : 0;
 	f->left_ch = keep ? f->left_ch : 0;
-	f->left_wrong = why == LEAVE_WRONG;
-	f->left_enc = why == LEAVE_ENC;
-	f->left_silent = why == LEAVE_SILENT;
+	f->left_why = why;
+	f->look = false;
 	f->t_left = now;
 	f->view.slot = 0xFF;
 	f->view.cc = f->good;
@@ -1000,6 +1001,8 @@ static void over_end(p25_follow_t *f, bool released, uint32_t now)
 	if (heard && (released || f->view.unit_call || !hang_ms(f))) {
 		// (released, the updates that come next are a new call's: joined at once)
 		leave(f, released ? LEAVE_OTHER : LEAVE_TERM, now);
+	} else if (!heard && f->look) {
+		leave(f, LEAVE_SILENT, now);	// still held for nobody
 	} else if (!elapsed(now, f->t_state, hang_ms(f))) {
 		f->t_good = now;
 		if (heard)

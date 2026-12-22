@@ -31,7 +31,7 @@
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_REGROUP_MS	20000	// Tgrp_rgrp, AABH Annex A
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
-#define P25_FOLLOW_SILENT_MS	5000	// ... nor a channel's the site still held when its silence ended our stay
+#define P25_FOLLOW_SILENT_MS	5000	// left silent, still held by the site: an update this soon gets a look, not a stay
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_HANG_MS	2500	// a group's channel is kept this long after voice while terminators come
 #define P25_FOLLOW_HANG_LOST_MS	400	// ... and left this soon once they stop
@@ -233,9 +233,8 @@ typedef struct {
 	uint8_t tried;		// candidates tried in this pass
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	uint8_t regroup_opts;	// A4 options including SSN, zero for MFID 90
-	bool left_wrong : 1;
-	bool left_silent : 1;
-	bool left_enc : 1;		// left_ch / left_tg is an encrypted call skipped
+	uint8_t left_why;	// why left_ch / left_tg was left (LEAVE_* in p25_follow.c)
+	bool look : 1;			// on the voice channel for a late reply: the first terminator ends it
 	bool tuning : 1;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool have_id : 1;		// the candidate's system identity matched
 	volatile uint8_t seq;	// odd while view is written
