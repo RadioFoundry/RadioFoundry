@@ -6,7 +6,7 @@ What the firmware does and what the hardware needs: one page per subsystem, writ
 it. Behavior specs are radio-independent. A radio's own facts (pins, chips, quirks, measurements) are on its pages,
 named by the board id: `hardware-<id>.md`, `codec-<id>.md` and, for some, `<id>-migration.md`. The radios and their
 chips are in [radios.md](radios.md); which radio has which feature is in [feature-matrix.md](../feature-matrix.md).
-Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](../dev/README.md) for process.
+Past bugs, one page per subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](../dev/README.md) for process.
 
 ## Radio features and the user interface
 
@@ -32,6 +32,14 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [dmr-trunking.md](dmr-trunking.md) | DMR Tier III trunking, mobile station |
 | [sfr.md](sfr.md) | Single frequency repeater |
 | [split-duplex.md](split-duplex.md) | Two radios as one duplex MMDVM modem |
+
+## YSF
+
+| Spec | Covers |
+|---|---|
+| [ysf.md](ysf.md) | YSF (C4FM) in RadioFoundry: DN calls, the radio core, the radio ID, rooms |
+| [ysf-air.md](ysf-air.md) | YSF on the air: every data type (DN, VW, V/D mode 1, data), the standard and what was measured |
+| [ysf-app.md](ysf-app.md) | What YSF carries: the voice codecs, positions, Group Monitor, text messages, rooms |
 
 ## DMR modem chips
 
@@ -61,6 +69,7 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [mdns.md](mdns.md) | mDNS and DNS-SD |
 | [snmp.md](snmp.md) | SNMP agent ([RFOUNDRY-MIB.txt](RFOUNDRY-MIB.txt)) |
 | [usb-audio.md](usb-audio.md) | Analog and DMR voice over USB: design |
+| [usrp-adpcm.md](usrp-adpcm.md) | USRP ADPCM voice for subscribers and AllStarLink: design |
 
 ## Codeplug and storage
 
@@ -76,10 +85,13 @@ Past bugs, by subsystem: [gotchas.md](gotchas.md). Contributors read [docs/dev](
 | [p25-codeplug.md](p25-codeplug.md) | P25 conventional and trunked channels and systems in the codeplug |
 | [ham-trunking.md](ham-trunking.md) | The recommended ham Tier III and P25 trunked systems, and their templates |
 | [nxdn-codeplug.md](nxdn-codeplug.md) | NXDN conventional channels in the codeplug |
+| [ysf-codeplug.md](ysf-codeplug.md) | YSF (C4FM) channels in the codeplug |
 | [settings-store.md](settings-store.md) | Settings store and safe flash writes |
+| [flash-parts.md](flash-parts.md) | The one table of the external flash parts every radio accepts, NOR and NAND |
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |
 | [nand-blocks.md](nand-blocks.md) | A large block-mapped device over NAND, for the ID database: copies in address order, 2 bytes of RAM per 128 KB |
 | [spi-nand-lut.md](spi-nand-lut.md) | The factory block map over an SPI NAND, for reading factory data |
+| [spi-nand-bbt.md](spi-nand-bbt.md) | A per-block bad-block substitution table over an SPI NAND, for reading factory data |
 
 ## Codecs
 
@@ -110,6 +122,8 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 | Spec | Covers |
 |---|---|
 | [stub-entry.md](stub-entry.md) | The stub entry: loading the flashing tools' RAM monitor at run time, with or without the debug link |
+| [fota.md](fota.md) | FOTA updates: staging, the transfer engine, deltas, the BL2's install and rollback, the host tool |
+| [image-stamp.md](image-stamp.md) | The record an installer fills in the image: a model the radio can't read |
 | [stub-stm32f4.md](stub-stm32f4.md) | The STM32F4 flash stub: entry from RadioFoundry, USB, protocol, safety rules, update order |
 
 ## Reliability
@@ -118,7 +132,7 @@ Reading a vendor codeplug and moving a radio from the vendor firmware. User step
 |---|---|
 | [crash-log.md](crash-log.md) | The crash log: fault capture on each platform, the record kept across the restart, the fault trace, the packed report |
 | [watchdog.md](watchdog.md) | The hardware watchdog: the idle task's feed, timeouts, long operations, leaving the application, bench tests |
-| [gotchas.md](gotchas.md) | Past bugs and traps, by subsystem |
+| [gotchas.md](gotchas.md) | Past bugs and traps: the index of the per-subsystem pages in `gotchas/` |
 
 ## Radios
 

@@ -10,7 +10,7 @@ Bringing it back means adding the routing to the workflows again; the rest of th
 
 | File | What |
 |---|---|
-| `Dockerfile` | the runner image: the C-SKY image (Ubuntu 24.04 + csky-elf GCC) plus the Arm toolchain, host GCC, Python packages, gcovr, tshark, Node.js, gh, reuse |
+| `Dockerfile` | the runner image: the C-SKY image (Debian + csky-elf GCC) plus the Arm toolchain, host GCC, Python packages, gcovr, tshark, Node.js, gh, reuse |
 | `entrypoint.sh` | in the container: empties `/work`, gets the pinned runner release (checksummed, cached in `/work/.cache`), then runs one job or registers |
 | `runner-loop.sh` | on the host: `setup` (networks and proxy), `register` (once), and the loop (one container per job) |
 | `runner.env.example` | the loop's settings |
@@ -59,13 +59,14 @@ On the Docker host, as a user in the `docker` group (no root needed):
 
 ```sh
 mkdir -p ~/rfoundry-ci-runner/context
-# the Arm toolchain's pin, from platform/stm32f4/platform.toml (the Dockerfile has no copy of it)
+# the toolchain pins, from platform/stm32f4 and platform/hrc7000 platform.toml (the Dockerfile has no copy of them)
 ARM_V=$(tools/platform_toolchain.sh stm32f4 version); ARM_S=$(tools/platform_toolchain.sh stm32f4 sha256)
+CSKY_IMG=$(tools/platform_toolchain.sh hrc7000 image)
 cp -r tools/install-arm-toolchain.sh tools/ci-runner ~/rfoundry-ci-runner/context/
 cp tools/ci-runner/runner-loop.sh ~/rfoundry-ci-runner/
 cp tools/ci-runner/runner.env.example ~/rfoundry-ci-runner/runner-1.env   # then edit: REPO, directories, subnet, limits
 cd ~/rfoundry-ci-runner/context
-docker build -t rfoundry/ci-runner:latest --build-arg BASE=rfoundry/csky-gcc14:latest --build-arg RUNNER_UID="$(id -u)" \
+docker build -t rfoundry/ci-runner:latest --build-arg BASE="$CSKY_IMG" --build-arg RUNNER_UID="$(id -u)" \
 	--build-arg ARM_GCC_VERSION="$ARM_V" --build-arg ARM_GCC_SHA256="$ARM_S" -f ci-runner/Dockerfile .
 docker build -t rfoundry/ci-proxy:latest ci-runner/proxy
 ~/rfoundry-ci-runner/runner-loop.sh setup

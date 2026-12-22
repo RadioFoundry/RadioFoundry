@@ -138,7 +138,7 @@ bits are.
 | Register | Use |
 |---|---|
 | 0x0E | bit 14 carrier; bit 0 CTCSS heard; bit 6 DCS heard, normal; bit 7 DCS heard, inverted |
-| 0x01 | bits 15:8 noise; the squelch closes above 0x50. With no signal in FM it wanders around a level 1 squelch (measured), so a board takes it as full in FM unless 0x0E has the carrier |
+| 0x01 | bits 15:8 noise; the squelch closes above 0x50. With no signal in FM it reads 72-85; it starts to fall near -140 dBm (VHF) and -136 dBm (UHF) and reaches 0 within 30-35 dB, faster at VHF than at UHF. `wx4818n_noise_db` straightens it by a curve per band onto the core's squelch scale, so the levels sit at even steps of quieting; the squelch never reads the RSSI. On the radio measured, level 1 opened at -133 dBm, just over the floor, and level 9 at -117 dBm, 2 dB a level; a radio with another sensitivity opens at its own levels: a whole-number reading near 0 is a few dB a step, so a wider span would put two levels on one reading. A board without the conversion takes it as full in FM unless 0x0E has the carrier |
 | 0x02 | bits 9:0 RSSI: quarter-dB steps, dBm = (word - 652) / 4. Measured within 0.5 dB from -115 to -50 dBm; below about -115 dBm the receiver's noise holds the word up |
 | 0x14 | tone generator: Hz × 0x28F5 / 1000. A beep: 0x14, 0x3C = 0x00FC, 0x3F = 0x3232, 0x2A = 0x1085, 0x16 = 0xB000, 0x18 = 0x2868; stop: the channel's mode words (0x2A, 0x19), 0x16 = 0, 0x3F = 0x3232, then the receive 0x18 (0x006E analog, 0x026E digital) |
 | 0x52 | one output a write: index << 12 \| 0x40 \| level. The index is the bit number of the same output in the QA4818N class's 0x25 |
@@ -167,7 +167,7 @@ from the board in `wx4818n_board_t` (the band table, 0x48 by channel, the microp
 | `wx4818n_tx_run` | the frequency, band table, transmit path, mode, channel words, 0x5C = 1, microphone, sub-audio, drive (0x31), keyed |
 
 Analog transmit takes the calibrated drive with the tone's level. Digital transmit writes 0x31 = 0, as the QA4818N
-class does for DMR: the baseband modulates. P25 and NXDN transmit the same way, with the soft modem's samples on the
+class does for DMR: the baseband modulates. P25, NXDN and YSF transmit the same way, with the soft modem's samples on the
 baseband's DAC.
 
 The audio input pin (`wx4818n_line_in`) replaces the microphone in FM transmit:
@@ -179,8 +179,11 @@ The audio input pin (`wx4818n_line_in`) replaces the microphone in FM transmit:
 | 0x18 | 0x2068: bit 13 takes the pin around the voice filters | 0x0068 |
 | 0x19 | 0x03A5, the analog mode word with bit 2 | 0x03A1 |
 
-FM transmit's tones (1750 Hz, keyed tones), DTMF and APRS go into the pin from the MCU. The tone generator (0x14) is
-not used in transmit. APRS takes one coarse drive step up (0x31 + 0x0100) while the tones play.
+FM transmit's tones (the 1750 Hz burst, keyed tones, DTMF, the roger beep) and APRS go into the pin from the MCU, on a
+board that drives the pin (a PWM pin through the shared sample tap). The tone generator (0x14) is not used in
+transmit. Because the gain on 0x10 settles slowly, a board that switches between tones within one transmission (DTMF
+digits) keeps the line word until the transmission ends. APRS takes one coarse drive step up (0x31 + 0x0100) while
+the tones play.
 
 Not written yet for this class: the voice level for VOX. VOX never keys with a WX4818N transceiver.
 
@@ -194,5 +197,5 @@ it (79-108 MHz) is untested on this class.
 | Upper bits of 0x56 | other values with high bits set were seen in use; their meaning is unknown |
 | 0x0E bits 1-5, 0x01 bits 7:0 | unknown |
 | Transmit bandwidth | no register found; 0x48 differs by bandwidth in receive |
-| Noise scale | inferred from the squelch comparisons, not measured. The RSSI slope (quarter-dB steps) is measured on both bands; the offset depends on the board's front end, so a board adds its own correction by frequency (`drivers/rf/rssi_cal`) |
+| Noise scale | measured in FM on one radio at 155.1 and 440 MHz from -150 dBm; in DMR, P25 and NXDN the reading is raw and its curve not measured. The RSSI slope (quarter-dB steps) is measured on both bands; the offset depends on the board's front end, so a board adds its own correction by frequency (`drivers/rf/rssi_cal`) |
 | Microphone level table | five levels seen; a sixth may exist |
